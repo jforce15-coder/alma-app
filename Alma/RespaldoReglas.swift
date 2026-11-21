@@ -36,6 +36,19 @@ enum RespaldoReglas {
          NSURLErrorSecureConnectionFailed, NSURLErrorCallIsActive].contains(codigo)
     }
 
+    /// Cuánto se espera la ficha de inicio del Hub, y la segunda vez (Hub #976).
+    static let esperaFicha: TimeInterval = 20, esperaReintentoFicha: TimeInterval = 30
+
+    /// Guardia (Hub #976): ¿se pide la ficha una vez más? Solo al primer intento, con internet y si el Hub estaba lento (tardó
+    /// más de 20 s) o contestó algo que no es la ficha (ocupado, p. ej. mientras se publica). Si la llamada tiene voz de
+    /// respaldo, un tiempo agotado la sigue llevando a ella enseguida (como siempre); la llamada que abre un aviso, la
+    /// conferencia y el Modo calle no la tienen: ahí, en vez de terminar, se reintenta.
+    static func reintentarFicha(codigo: Int?, hubRaro: Bool, intento: Int, hayRed: Bool, hayRespaldo: Bool) -> Bool {
+        guard intento == 1, hayRed else { return false }
+        if hubRaro { return true }
+        return codigo == NSURLErrorTimedOut && !hayRespaldo
+    }
+
     // MARK: - Cuándo sale
 
     /// Segundos de señal estable para volver a la voz de siempre, y la espera tras un intento que no resultó.

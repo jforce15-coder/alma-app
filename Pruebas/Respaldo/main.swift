@@ -21,6 +21,16 @@ revisa(c.count == 2 && c.last == t0, "los cortes viejos se olvidan y el de ahora
 revisa(R.esDeRed(NSURLErrorNotConnectedToInternet) && R.esDeRed(NSURLErrorTimedOut) && R.esDeRed(NSURLErrorNetworkConnectionLost), "sin internet, red caída o red lenta son de la red")
 revisa(!R.esDeRed(NSURLErrorBadServerResponse) && !R.esDeRed(NSURLErrorCancelled), "un error del Hub o una cancelación no son de la red")
 
+// La ficha que tarda (Hub #976)
+revisa(R.reintentarFicha(codigo: NSURLErrorTimedOut, hubRaro: false, intento: 1, hayRed: true, hayRespaldo: false), "la llamada de un aviso: si el Hub tarda más de 20 s, pide la ficha otra vez")
+revisa(!R.reintentarFicha(codigo: NSURLErrorTimedOut, hubRaro: false, intento: 2, hayRed: true, hayRespaldo: false), "solo una vez: al segundo tiempo agotado, termina")
+revisa(!R.reintentarFicha(codigo: NSURLErrorTimedOut, hubRaro: false, intento: 1, hayRed: false, hayRespaldo: false), "sin internet no se reintenta")
+revisa(!R.reintentarFicha(codigo: NSURLErrorTimedOut, hubRaro: false, intento: 1, hayRed: true, hayRespaldo: true), "con voz de respaldo, el tiempo agotado va a ella como siempre")
+revisa(R.reintentarFicha(codigo: nil, hubRaro: true, intento: 1, hayRed: true, hayRespaldo: true), "si el Hub contestó algo que no es la ficha, se pide otra vez")
+revisa(!R.reintentarFicha(codigo: nil, hubRaro: false, intento: 1, hayRed: true, hayRespaldo: false), "un error claro del Hub (sesión vencida) no se reintenta")
+revisa(!R.reintentarFicha(codigo: NSURLErrorNotConnectedToInternet, hubRaro: false, intento: 1, hayRed: true, hayRespaldo: false), "sin conexión no es lentitud del Hub")
+revisa(R.esperaReintentoFicha > R.esperaFicha, "la segunda vez se espera más")
+
 // Cuándo sale
 revisa(!R.volver(hayRed: true, buenaDesde: t0.addingTimeInterval(-10), quieto: true, ultimoIntento: nil, ahora: t0), "con 10 s de señal todavía no vuelve")
 revisa(R.volver(hayRed: true, buenaDesde: t0.addingTimeInterval(-21), quieto: true, ultimoIntento: nil, ahora: t0), "con 20 s de señal estable y en silencio, vuelve a su voz")
