@@ -120,6 +120,12 @@ revisa(K.aGratis(["motor": "kokoro", "voz": "em_santa"])?["motor"] as? String ==
        "lo guardado con Kokoro pasa a la voz gratis y Kokoro queda con su voz de respaldo")
 revisa(K.aGratis(["motor": "iphone"])?["motor"] as? String == "iphone" && K.aGratis(nil) == nil, "lo de la voz del iPhone se respeta")
 revisa(K.leer(["motor": "pocket"], .maricarmen).motor == .pocket, "la voz gratis se lee")
+// Alma · voz de respaldo (Hub #966): tercer personaje, de fábrica la voz del iPhone y sin voz gratis propia.
+revisa(K.deFabrica(.alma).motor == .iphone, "Alma: de fábrica, la voz del iPhone (nada cambia hasta que Juan elija)")
+revisa(!K.motores(.alma).contains(.pocket) && K.motores(.claudio) == K.Motor.allCases, "Alma sin voz gratis; Claudio con las tres")
+revisa(K.leer(["motor": "pocket"], .alma).motor == .kokoro, "Alma con «gratis» guardado pasa a Kokoro")
+revisa(K.leer(["motor": "kokoro", "voz": "ef_dora"], .alma).motor == .kokoro, "Alma con Kokoro se lee")
+revisa(K.Personaje.allCases.count == 3 && K.nombre(.alma).hasPrefix("Alma"), "tres personajes con su nombre")
 let leido = K.leer(["motor": "iphone", "voz": "propia_1", "velocidad": 9, "acento": "es"], .claudio)
 revisa(leido.motor == .iphone && leido.voz == "propia_1" && leido.velocidad == 1.4 && leido.acento == .espana, "se leen y la velocidad tiene tope")
 revisa(K.leer(["voz": "../../etc", "motor": "otro"], .maricarmen) == K.deFabrica(.maricarmen), "lo que no sirve, de fábrica")

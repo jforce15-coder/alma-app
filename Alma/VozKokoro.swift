@@ -371,6 +371,8 @@ final class VocesLocales: ObservableObject {
     func ajustes(_ p: VozKokoroReglas.Personaje) -> VozKokoroReglas.Ajustes { porPersonaje[p] ?? VozKokoroReglas.deFabrica(p) }
 
     func poner(_ a: VozKokoroReglas.Ajustes, para p: VozKokoroReglas.Personaje) {
+        var a = a
+        if !VozKokoroReglas.motores(p).contains(a.motor) { a.motor = .kokoro }   // Alma no tiene voz gratis
         porPersonaje[p] = a
         UserDefaults.standard.set(VozKokoroReglas.guardar(a), forKey: "voz_local_" + p.rawValue)
         if a.motor == .kokoro && !vozLista(a.voz) { descargarVoz(a.voz, celular: true) }

@@ -37,7 +37,7 @@ struct VocesLocalesVista: View {
                             Text("Voces")
                             Text("locales").italic()
                         }.font(Tipo.serif(44)).lineSpacing(-4).accessibilityAddTraits(.isHeader)
-                        Text("Con qué voz hablan Claudio local y Maricarmen. Por ahora, la voz gratis (de prueba, mientras se hacen las definitivas); Kokoro queda de respaldo. Las dos trabajan en tu iPhone, sin internet ni créditos. Si un día fallan o tardan, sigue la voz del iPhone sin cortar la conversación.")
+                        Text("Con qué voz hablan Claudio local, Maricarmen y Alma cuando falla la señal. Por ahora, la voz gratis (de prueba, mientras se hacen las definitivas); Kokoro queda de respaldo. Las dos trabajan en tu iPhone, sin internet ni créditos. Si un día fallan o tardan, sigue la voz del iPhone sin cortar la conversación. Abajo, en «Escuchar las voces», las oyes todas y con «Usar» se la pones a quien quieras.")
                             .font(Tipo.sans(13)).foregroundStyle(Tinta.suave)
                     }
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4))
@@ -132,9 +132,9 @@ struct VocesLocalesVista: View {
                 }
             }
             Picker("Motor", selection: Binding(get: { a.motor }, set: { m in poner { $0.motor = m } })) {
-                Text("Gratis").tag(VozKokoroReglas.Motor.pocket)
-                Text("Kokoro").tag(VozKokoroReglas.Motor.kokoro)
-                Text("iPhone").tag(VozKokoroReglas.Motor.iphone)
+                ForEach(VozKokoroReglas.motores(p), id: \.self) { m in
+                    Text(m == .pocket ? "Gratis" : m == .kokoro ? "Kokoro" : "iPhone").tag(m)
+                }
             }.pickerStyle(.segmented)
             if a.motor == .pocket {
                 Text("Habla con \(VozPocketReglas.voz(p).nombre). Si falla, sigue Kokoro con esta voz:").font(Tipo.sans(13)).foregroundStyle(Tinta.suave)
@@ -162,8 +162,9 @@ struct VocesLocalesVista: View {
                 Label(prueba.sonando == p ? "Sonando…" : "Probar", systemImage: "play.circle.fill").font(Tipo.sans(15, .medium))
             }.foregroundStyle(Tinta.peach).disabled(llamada.estado == .hablando || llamada.estado == .conectando)
             if prueba.sonando == p, !prueba.nota.isEmpty { Text(prueba.nota).font(Tipo.sans(11)).foregroundStyle(Tinta.suave) }
-        } header: { Text(p == .claudio ? "Claudio local" : "Maricarmen").font(Tipo.sans(12, .medium)) } footer: {
+        } header: { Text(VozKokoroReglas.nombre(p)).font(Tipo.sans(12, .medium)) } footer: {
             if p == .claudio && a.motor == .kokoro { Text("Provisional: Alex. Las voces definitivas se harán con grabaciones propias.").font(Tipo.sans(11)) }
+            if p == .alma { Text("La voz con la que Alma sigue la llamada cuando falla la señal (sin ElevenLabs). De fábrica, la del iPhone. Su voz de siempre, en las llamadas con señal, no cambia.").font(Tipo.sans(11)) }
         }
     }
 }
@@ -181,12 +182,18 @@ final class PruebaVoz: ObservableObject {
         sonando = p; nota = ""; pcm = Data()
         var a = ClaudioLocalReglas.Ajustes()
         if p == .maricarmen { a.hombre = false; a.idiomas = MaricarmenReglas.idiomas; a.tono = MaricarmenReglas.tono; a.velocidad = MaricarmenReglas.velocidad }
-        let iphone = MotorIphone(voz: p == .maricarmen ? VozIphone.elegida : AVSpeechSynthesisVoice(language: "es-MX"), ajustes: a)
+        if p == .alma { a.hombre = false; a.tono = 1 }
+        let iphone = MotorIphone(voz: p == .claudio ? AVSpeechSynthesisVoice(language: "es-MX") : VozIphone.elegida, ajustes: a)
         let hz = ClaudioLocalReglas.hzIphone
         let h = HablaPorFrases(principal: VocesLocales.shared.motor(para: p), respaldo: iphone, hz: hz)
         h.paso = { [weak self] t in self?.nota = t }
         habla = h
-        let frase = p == .claudio ? "Listo, Juan. Ya subí el cambio y las pruebas están en verde. ¿Quieres que lo una?" : MaricarmenReglas.saludo
+        let frase: String
+        switch p {
+        case .claudio: frase = "Listo, Juan. Ya subí el cambio y las pruebas están en verde. ¿Quieres que lo una?"
+        case .maricarmen: frase = MaricarmenReglas.saludo
+        case .alma: frase = "Aquí sigo, Juan. Se fue la señal, pero no te dejo. ¿En qué íbamos?"
+        }
         h.decir(frase, trozo: { [weak self] d in self?.pcm.append(d) }, fin: { [weak self] in
             guard let self else { return }
             guard !self.pcm.isEmpty else { self.sonando = nil; return }
