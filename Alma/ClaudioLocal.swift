@@ -91,7 +91,7 @@ final class ClaudioLocal: NSObject {
         var a = ClaudioLocalReglas.Ajustes(); a.hombre = false; a.tono = 1
         ajustes = a
         voz = VozIphone.elegida ?? ClaudioLocal.elegirVoz(a)
-        let vl = ClaudioLocal.voces(nil, voz: voz, ajustes: a, hz: hz)
+        let vl = ClaudioLocal.voces(.alma, voz: voz, ajustes: a, hz: hz)   // Ajustes → Voces locales → Alma (Hub #966); de fábrica, la del iPhone
         habla = vl.0; vozLocal = vl.1
         super.init()
     }
@@ -115,7 +115,7 @@ final class ClaudioLocal: NSObject {
     }
 
     /// Kokoro del personaje (si lo tiene elegido y ya está en el teléfono) con la voz del iPhone de respaldo. La voz de
-    /// respaldo de Alma (sin personaje) habla solo con la del iPhone.
+    /// respaldo de Alma usa su personaje .alma (de fábrica, la voz del iPhone; Kokoro si Juan lo elige, Hub #966).
     private static func voces(_ p: VozKokoroReglas.Personaje?, voz: AVSpeechSynthesisVoice?, ajustes: ClaudioLocalReglas.Ajustes, hz: Int) -> (HablaPorFrases, String) {
         let iphone = MotorIphone(voz: voz, ajustes: ajustes)
         guard let p else { return (HablaPorFrases(principal: nil, respaldo: iphone, hz: hz), "") }

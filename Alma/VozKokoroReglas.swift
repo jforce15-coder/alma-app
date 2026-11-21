@@ -24,7 +24,9 @@ enum VozKokoroReglas {
 
     // MARK: - Personajes y su voz
 
-    enum Personaje: String, CaseIterable { case claudio, maricarmen }
+    /// alma: la voz de respaldo de Alma (cuando falla la señal o habla sin ElevenLabs; Hub #966). Sin voz gratis propia:
+    /// Kokoro o la voz del iPhone (de fábrica, la del iPhone, como siempre).
+    enum Personaje: String, CaseIterable { case claudio, maricarmen, alma }
     /// pocket: la voz gratis (VozPocketReglas.swift, temporal), con Kokoro de respaldo.
     enum Motor: String, CaseIterable { case pocket, kokoro, iphone }
 
@@ -43,6 +45,19 @@ enum VozKokoroReglas {
         switch p {
         case .claudio: return Ajustes(motor: .pocket, voz: "em_alex", velocidad: 1.05, acento: .latino)
         case .maricarmen: return Ajustes(motor: .pocket, voz: "ef_dora", velocidad: 1.0, acento: .espana)
+        case .alma: return Ajustes(motor: .iphone, voz: "ef_dora", velocidad: 1.0, acento: .latino)
+        }
+    }
+
+    /// Los motores que puede usar cada personaje: Alma no tiene voz gratis (las de Pocket son clones de Claudio y Maricarmen).
+    static func motores(_ p: Personaje) -> [Motor] { p == .alma ? [.kokoro, .iphone] : Motor.allCases }
+
+    /// Cómo se llama el personaje en Ajustes → Voces locales.
+    static func nombre(_ p: Personaje) -> String {
+        switch p {
+        case .claudio: return "Claudio local"
+        case .maricarmen: return "Maricarmen"
+        case .alma: return "Alma · voz de respaldo"
         }
     }
 
@@ -59,7 +74,7 @@ enum VozKokoroReglas {
     static func leer(_ d: [String: Any]?, _ p: Personaje) -> Ajustes {
         var a = deFabrica(p)
         guard let d else { return a }
-        if let m = (d["motor"] as? String).flatMap { Motor(rawValue: $0) } { a.motor = m }
+        if let m = (d["motor"] as? String).flatMap { Motor(rawValue: $0) } { a.motor = motores(p).contains(m) ? m : .kokoro }
         if let v = d["voz"] as? String, idValido(v) { a.voz = v }
         if let v = (d["velocidad"] as? NSNumber)?.floatValue, v.isFinite { a.velocidad = min(velocidades.upperBound, max(velocidades.lowerBound, v)) }
         if let c = (d["acento"] as? String).flatMap { FonemasES.Acento(rawValue: $0) } { a.acento = c }
