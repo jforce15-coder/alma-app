@@ -946,23 +946,45 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             fichaLista = nil; paso("Ficha lista de antemano"); conectar(agente: f.j["agent_id"] as? String ?? "", ficha: f.j); return
         }
         paso("Pidiendo tu ficha al Hub" + (UIApplication.shared.applicationState == .active ? "" : " (en segundo plano)"))
+        pedirFicha(u, token: token, sesion: sesion, intento: 1)
+    }
+
+    /// Pide la ficha de inicio al Hub. Guardia (Hub #976): si el Hub tardó más de 20 s o contestó algo que no es la ficha
+    /// (ocupado, p. ej. mientras se publica) y hay internet, se pide una vez más con más paciencia antes de terminar la llamada
+    /// (RespaldoReglas.reintentarFicha). Sin internet sigue como siempre: la voz de respaldo, si la llamada la permite.
+    private func pedirFicha(_ u: URL, token: String, sesion: String, intento: Int) {
+        let llamada = inicioLlamada
         var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type")
-        r.timeoutInterval = 20   // con poca señal no se espera el minuto de iOS: a los 20 s entra la voz de respaldo
+        r.timeoutInterval = intento == 1 ? RespaldoReglas.esperaFicha : RespaldoReglas.esperaReintentoFicha   // con poca señal no se espera el minuto de iOS
         r.httpBody = try? JSONSerialization.data(withJSONObject: AgenteVoz.pedido(.alma, token: token, sesion: sesion))   // con «claudio»: esta app sabe pasar a Claudio
+        let desde = Date()
         URLSession.shared.dataTask(with: r) { [weak self] data, resp, err in
             guard let self else { return }
+            let segundos = Int(Date().timeIntervalSince(desde).rounded())
             guard let d = data, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], (j["ok"] as? Bool) == true,
                   let agente = j["agent_id"] as? String else {
-                let por = err?.localizedDescription ?? (data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["error"] as? String) ?? "sin respuesta del Hub"
-                let deRed = data == nil && err.map { RespaldoReglas.esDeRed(($0 as NSError).code) } == true
+                let respuesta = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                let por = err?.localizedDescription ?? (respuesta?["error"] as? String) ?? "sin respuesta del Hub"
+                let codigo = err.map { ($0 as NSError).code }
+                let deRed = data == nil && codigo.map { RespaldoReglas.esDeRed($0) } == true
                 DispatchQueue.main.async {
-                    if deRed, self.puedeRespaldo, self.estado == .conectando {   // la red no alcanzó: Alma sigue con la voz de respaldo
+                    guard self.estado == .conectando, self.inicioLlamada == llamada else { return }   // ya colgó o es otra llamada
+                    if RespaldoReglas.reintentarFicha(codigo: codigo, hubRaro: data != nil && respuesta == nil, intento: intento,
+                                                      hayRed: Senal.shared.hayRed, hayRespaldo: self.puedeRespaldo) {
+                        self.paso("La ficha no llegó en \(segundos) s (\(por)): la pido otra vez al Hub")
+                        self.pedirFicha(u, token: token, sesion: sesion, intento: intento + 1); return
+                    }
+                    if deRed, self.puedeRespaldo {   // la red no alcanzó: Alma sigue con la voz de respaldo
                         self.paso("La ficha no llegó (\(por)): Alma va con la voz de respaldo"); self.conectar(agente: "", ficha: VozNativa.fichaRespaldo); return
                     }
-                    self.fallo("No pude pedir tu ficha: \(por)", conexion: true)
+                    self.fallo("No pude pedir tu ficha: \(por)" + (intento > 1 ? " (dos intentos)" : ""), conexion: true)
                 }; return
             }
-            DispatchQueue.main.async { self.paso("Ficha lista" + (j["signed_url"] != nil ? " (URL firmada)" : "")); self.conectar(agente: agente, ficha: j) }
+            DispatchQueue.main.async {
+                guard self.inicioLlamada == llamada else { return }
+                self.paso("Ficha lista en \(segundos) s" + (intento > 1 ? " (segundo intento)" : "") + (j["signed_url"] != nil ? " (URL firmada)" : ""))
+                self.conectar(agente: agente, ficha: j)
+            }
         }.resume()
     }
 
