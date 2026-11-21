@@ -245,6 +245,17 @@ enum LlamadaContinua {
         return t
     }
 
+    /// Guardia Hub #907 parte 2 (21-nov-2026): una llamada se cortó con 1006 a los 125 s mientras la secretaria tardaba 28 s.
+    /// Para saber si la red ya estaba muda antes del corte: cuánto llevaba ElevenLabs sin mandar nada (ni ping). Corto (menos
+    /// de `redViva` s) no se anota: la red estaba viva y el corte fue de golpe.
+    static let redViva: TimeInterval = 5
+    static func notaSilencioRed(ultimo: Date, ahora: Date) -> String {
+        if ultimo == .distantPast { return " · ElevenLabs no había mandado nada" }
+        let hace = ahora.timeIntervalSince(ultimo)
+        guard hace >= redViva else { return "" }
+        return String(format: " · ElevenLabs llevaba %.0f s sin mandar nada (ni ping): la red ya estaba muda", hace)
+    }
+
     /// El audio cambió de ruta poco antes del corte (Juan, 19-nov-2026: el Modo compañero pasó el micrófono al del iPhone con
     /// audífonos Bluetooth y 11 s después se cayó el socket). Si fue en los últimos `rutaReciente` s, va en el paso del corte.
     static let rutaReciente: TimeInterval = 15

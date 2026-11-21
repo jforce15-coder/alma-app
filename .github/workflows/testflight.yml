@@ -375,6 +375,14 @@ jobs:
           xcrun swiftc Alma/LlamadaContinua.swift Alma/SuenoCalle.swift Pruebas/LlamadaContinua/main.swift -o /tmp/llamada-continua
           /tmp/llamada-continua
 
+      # Guardia Hub #907 parte 2: con manos libres (Bluetooth HFP o el carro) el eco de Alma no la corta: umbral sobre el
+      # ruido del carro, colita de 0,6 s y la voz tiene que seguir fuerte 0,25 s. Lógica pura.
+      - name: Probar el eco con manos libres
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/EcoManosLibres.swift Pruebas/EcoManosLibres/main.swift -o /tmp/eco-manos-libres
+          /tmp/eco-manos-libres
+
       # La foto del contacto (Hub #567 T4): solo los números que pide el Hub (máximo 40, sin repetir), coincide por los últimos
       # 8 dígitos y gana el que comparte más (empate: ninguno), recorte cuadrado de 256 px o menos y el permiso. Lógica pura.
       - name: Probar la foto del contacto
