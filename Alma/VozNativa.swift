@@ -871,7 +871,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             guard self.modoAnillo || (enLlamada && !self.engine.isRunning) else { return }
             guard self.interrumpidaDesde == nil else { return }   // iOS tiene el audio: se vuelve a abrir cuando lo devuelva
             // Sin llamada y con otra app dueña del audio, abrirlo falla y iOS vuelve a avisar: sin bucle (guardia 20-nov-2026).
-            guard AnilloVuelve.revivirAlReacomodar(enLlamada: enLlamada, ultimoFallo: self.falloMicrofono, ahora: Date()) else { return }
+            // Con música sonando y sin llamada, el audio ya se soltó para la música: abrirlo cerraba la app (guardia 21-nov-2026).
+            guard AnilloVuelve.revivirAlReacomodar(enLlamada: enLlamada, ultimoFallo: self.falloMicrofono, ahora: Date(), otraSuena: VozNativa.otraAppSuena) else { return }
             self.paso("iOS reacomodó el audio" + (self.engine.isRunning ? "" : " y apagó el micrófono"))
             self.revivirMicrofono()
         }
@@ -1190,6 +1191,12 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         if engine.inputNode.isVoiceProcessingEnabled != eco { try engine.inputNode.setVoiceProcessingEnabled(eco) }
         // La cancelación de eco baja el volumen de las otras apps; se deja en lo mínimo (iOS 17+, el mínimo de la app).
         if eco { engine.inputNode.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min) }
+        // Con la sesión de audio suelta la salida queda en 0 Hz y conectar a ella cierra la app (una excepción que Swift no
+        // atrapa): mejor un error normal, que ya sabe manejar quien llama (guardia 21-nov-2026).
+        let fOut = engine.outputNode.outputFormat(forBus: 0)
+        guard fOut.sampleRate > 0, fOut.channelCount > 0 else {
+            throw NSError(domain: "Alma", code: -2, userInfo: [NSLocalizedDescriptionKey: "la salida de audio no está disponible"])
+        }
         engine.connect(player, to: engine.mainMixerNode, format: formatoSalida)
         if let fc = coro.formato { engine.connect(coro.nodo, to: engine.mainMixerNode, format: fc) }
         let fIn = engine.inputNode.outputFormat(forBus: 0)

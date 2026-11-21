@@ -73,9 +73,13 @@ enum AnilloVuelve {
     /// Guardia 20-nov-2026: con otra app dueña del audio, cada intento de volver a abrir el micrófono fallaba (2003329396),
     /// iOS reacomodaba el audio y se volvía a intentar: un bucle cada 3 s en el registro. Fuera de una llamada, después de
     /// un fallo se espera `pausaTrasFallo` s (el anillo vuelve por su cuenta cuando la otra app suelta el audio).
+    /// Guardia 21-nov-2026 (la app se cerró sola con Spotify sonando): al soltar el audio por la música iOS avisa que reacomodó
+    /// el audio; volver a abrir el micrófono con la sesión ya suelta cerraba la app (formato de 0 Hz). Fuera de una llamada y
+    /// con música sonando no se intenta: el anillo vuelve cuando pare la música (esperarQuePareLaMusica).
     static let pausaTrasFallo: TimeInterval = 30
-    static func revivirAlReacomodar(enLlamada: Bool, ultimoFallo: Date, ahora: Date) -> Bool {
-        enLlamada || ahora.timeIntervalSince(ultimoFallo) >= pausaTrasFallo
+    static func revivirAlReacomodar(enLlamada: Bool, ultimoFallo: Date, ahora: Date, otraSuena: Bool) -> Bool {
+        if enLlamada { return true }
+        return !otraSuena && ahora.timeIntervalSince(ultimoFallo) >= pausaTrasFallo
     }
 
     static func avisar(activo: Bool, silencio: Bool, microfono: Bool, appActiva: Bool, yaAvisado: Bool) -> Bool {
