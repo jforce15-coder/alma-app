@@ -102,6 +102,13 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private var motorListo = false
     private var formatoMono: AVAudioFormat?
     private var sinEco = false
+    /// Guardia Hub #907 parte 2 (EcoManosLibres.swift): la llamada va por un manos libres (Bluetooth HFP o el carro). Lo pone
+    /// el hilo principal al conectar y al cambiar la ruta; lo lee el micrófono. El ruido del carro y la voz que sigue fuerte
+    /// solo los toca el hilo del micrófono.
+    private var manosLibres = false
+    private var pisoCarro = EcoManosLibres.pisoInicial, fuerteSeguido: TimeInterval = 0
+    /// Cuándo llegó el último mensaje de ElevenLabs: si el socket se cae (1006), el registro dice cuánto llevaba callado.
+    private var ultimoDeEleven = Date.distantPast
     /// Hasta cuándo suena la voz de Alma (lo que ya está en cola en el parlante, no solo lo que llegó).
     private var finVozAlma = Date.distantPast
     private var vozEnviada = 0.0          // segundos de tu voz mandados a Alma en este tramo
@@ -368,7 +375,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     }
 
     /// Lo que se suma al paso de un cierre: si el último turno de Juan quedó sin respuesta (guardia 18-nov-2026).
-    private func cierreNota() -> String { LlamadaContinua.notaCierre(juan: turnoJuan, voz: respuestaVoz, ahora: Date(), palabras: palabrasTurnoJuan) + corteNota() }
+    private func cierreNota() -> String {
+        LlamadaContinua.notaCierre(juan: turnoJuan, voz: respuestaVoz, ahora: Date(), palabras: palabrasTurnoJuan) + corteNota()
+            + LlamadaContinua.notaSilencioRed(ultimo: ultimoDeEleven, ahora: Date())
+    }
     /// Lo que se suma a un corte para saber la causa (guardia 19-nov-2026): herramienta en curso, salida del audio (el tipo,
     /// no el nombre), si la app estaba en segundo plano y si había una llamada de teléfono.
     private func corteNota() -> String {
@@ -876,6 +886,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             let salida = AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType.rawValue ?? "?"
             self.paso("Cambió la salida de audio (motivo \(r)) → \(salida)")
             self.cambioRuta = (Date(), r, salida)
+            self.revisarManosLibres()
             if LlamadaContinua.aParlante(salida: salida) { self.asegurarSalida("Cambió la salida") }   // al auricular de oreja: de vuelta al parlante
             AudioLlamada.shared.rutaCambio()   // se conectaron o quitaron audífonos: vuelve lo que eligió Juan
             // Modo calle: se desconectaron los audífonos: cuelga sin reintentar y el Modo calle vuelve a esperar «Alma».
@@ -1223,7 +1234,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
            eco el eco es más fuerte, así que el umbral sube. */
         // En una bocina de Google (BocinasGoogle.swift) la voz llega unos segundos tarde y la cancelación de eco no la ve.
         let enBocina = BocinasGoogle.shared.sonando
-        let suenaAlma = Date() < finVozAlma.addingTimeInterval(0.35 + BocinasGoogleReglas.colitaEco(enBocina: enBocina))
+        let suenaAlma = Date() < finVozAlma.addingTimeInterval(0.35 + max(BocinasGoogleReglas.colitaEco(enBocina: enBocina), EcoManosLibres.colitaEco(manosLibres: manosLibres)))
         // El saludo se oye entero: mientras suena (o todavía no llega), lo del micrófono va como silencio.
         let saludando = (saludoDesde.map { LlamadaContinua.saludoSigue(desde: $0, ahora: Date(), sono: sono, finVoz: finVozAlma) } ?? false) || Date() < finGrabado   // también el saludo grabado (Hub #724)
         /* La señal de la llamada (alma-inicio, ~1 s fuerte) suena por el parlante mientras conecta: si llegaba a ElevenLabs
@@ -1234,9 +1245,16 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
            señal no aprende (su eco no es tu voz ni tu ruido). */
         // El coro de «Alma está trabajando» cuenta como el eco de su voz: no se aprende como ruido y solo pasa lo que suena más fuerte.
         let suenaCoro = coro.audible
-        limpieza.limpiar(dst[0], cuenta: Int(buf.frameLength), aprender: !suenaAlma && !suenaSenal && !saludando && !suenaCoro)
+        let aprende = !suenaAlma && !suenaSenal && !saludando && !suenaCoro
+        limpieza.limpiar(dst[0], cuenta: Int(buf.frameLength), aprender: aprende)
+        // Manos libres (EcoManosLibres): umbral más alto, sobre el ruido del carro, y la voz tiene que seguir fuerte 0,25 s.
+        let dtBuf = Double(buf.frameLength) / buf.format.sampleRate, ml = manosLibres
+        if aprende { pisoCarro = EcoManosLibres.piso(pisoCarro, rms: rmsTu, dt: dtBuf) }
+        let umbralEco = EcoManosLibres.umbral(sinEco: sinEco, enBocina: enBocina, manosLibres: ml, piso: pisoCarro)
+        let decide = EcoManosLibres.pasa(fuerte: rmsTu >= umbralEco, suena: suenaAlma || suenaCoro, manosLibres: ml, seguido: fuerteSeguido, dt: dtBuf)
+        fuerteSeguido = decide.seguido
         if saludando { for i in 0..<Int(buf.frameLength) { dst[0][i] = 0 } }
-        else if (suenaAlma || suenaCoro) && rmsTu < (sinEco || enBocina ? 0.12 : 0.045) { for i in 0..<Int(buf.frameLength) { dst[0][i] = 0 } }
+        else if !decide.pasa { for i in 0..<Int(buf.frameLength) { dst[0][i] = 0 } }
         else if suenaSenal && rmsTu < (sinEco ? 0.15 : 0.08) { for i in 0..<Int(buf.frameLength) { dst[0][i] = 0 } }
         let cap = AVAudioFrameCount(Double(buf.frameLength) * 16000 / buf.format.sampleRate) + 32
         guard let out = AVAudioPCMBuffer(pcmFormat: formatoEntrada, frameCapacity: cap) else { return }
@@ -1276,7 +1294,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 var texto: String?
                 if case .string(let s) = m { texto = s } else if case .data(let d) = m { texto = String(data: d, encoding: .utf8) }
                 if let t = texto, let d = t.data(using: .utf8), let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
-                    DispatchQueue.main.async { if AgenteVoz.esSocketActual(tarea, self.ws) { self.mensaje(j) } }
+                    DispatchQueue.main.async { if AgenteVoz.esSocketActual(tarea, self.ws) { self.ultimoDeEleven = Date(); self.mensaje(j) } }
                 }
                 self.escuchar()
             case .failure(let e):
@@ -1647,7 +1665,16 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// Con la cancelación de eco, iOS a veces manda la voz al auricular de oreja aunque la sesión pida el parlante: con el
     /// teléfono lejos de la cara suena como si estuviera en mudo. Si sale por ahí, se pasa al parlante (con audífonos,
     /// Bluetooth o el carro no se toca). También queda en el registro por dónde sale, el volumen del teléfono y si hay eco.
+    /// ¿La llamada va por un manos libres (EcoManosLibres)? Se mira al conectar y cada vez que cambia la ruta.
+    private func revisarManosLibres() {
+        let r = AVAudioSession.sharedInstance().currentRoute
+        let ahora = EcoManosLibres.esManosLibres(entrada: r.inputs.first?.portType.rawValue ?? "", salida: r.outputs.first?.portType.rawValue ?? "")
+        if ahora != manosLibres { paso(ahora ? "Manos libres: mientras Alma habla, el eco del carro va como silencio (umbral más alto)" : "Ya no va por manos libres: el eco se filtra como siempre") }
+        manosLibres = ahora
+    }
+
     private func asegurarSalida(_ cuando: String) {
+        revisarManosLibres()
         let s = AVAudioSession.sharedInstance()
         if player.volume < LlamadaContinua.volumenVoz { player.volume = LlamadaContinua.volumenVoz }
         if !player.isPlaying, engine.isRunning { player.play() }

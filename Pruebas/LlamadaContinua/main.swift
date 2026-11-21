@@ -305,5 +305,11 @@ revisa(C.repetirTrasInterrupcion(empezoDecir: tI.addingTimeInterval(-2), finVoz:
 revisa(!C.repetirTrasInterrupcion(empezoDecir: tI.addingTimeInterval(-9), finVoz: tI.addingTimeInterval(-4), interrumpida: tI), "lo que ya había sonado entero no se repite")
 revisa(!C.repetirTrasInterrupcion(empezoDecir: nil, finVoz: nil, interrumpida: tI), "si no había dicho nada, vuelve a escuchar")
 
+// Guardia Hub #907 parte 2: si el socket se cae (1006), cuánto llevaba ElevenLabs sin mandar nada.
+let tR = Date(timeIntervalSince1970: 2_000_000)
+revisa(C.notaSilencioRed(ultimo: tR.addingTimeInterval(-2), ahora: tR).isEmpty, "la red estaba viva (mensaje hace 2 s): no se anota")
+revisa(C.notaSilencioRed(ultimo: tR.addingTimeInterval(-28), ahora: tR).contains("28 s sin mandar nada"), "28 s callada antes del corte: lo dice")
+revisa(C.notaSilencioRed(ultimo: .distantPast, ahora: tR).contains("no había mandado nada"), "sin ningún mensaje: lo dice")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")
