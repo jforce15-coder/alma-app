@@ -1,0 +1,142 @@
+import Foundation
+
+/// Filtro de la voz (Hub pc1795362470439; Juan, 22-nov-2026): lo que Alma no debe decir aunque ElevenLabs ya lo haya
+/// convertido en voz. En una conferencia con gente al lado, Alma dijo «skip_turn» en voz alta 5 veces aunque la app ya lo
+/// detectaba (ComandoInterno): la marca para callarla se borraba con cualquier voz que llegara (otra persona hablando, el
+/// resultado de una herramienta) y el audio de esa misma respuesta, que llegaba después, sonaba. Y repetía frases seguidas
+/// («Te leo. Te leo.», «Te dejo, Juan. Si me necesitas, aquí estoy.» dos veces).
+/// Ahora:
+///   1. Cada respuesta que se calla se recuerda por su número (`event_id`, el mismo en su texto y en todo su audio): su
+///      audio no suena llegue cuando llegue, y nada de lo que pase alrededor la vuelve a encender.
+///   2. Con el texto por letra que trae cada trozo de audio (`alignment`), la app quita del audio solo el pedazo que no va:
+///      el nombre de una herramienta y una oración igual a la anterior. Se decide antes de que suene.
+///   3. Una respuesta entera igual a la anterior (de 3 palabras o más, en menos de `ventana`) se calla. Una oración igual
+///      a la anterior solo se quita dentro de la misma respuesta: un «Sí.» a dos preguntas distintas suena las dos veces.
+/// Si ElevenLabs cortó a Alma (oyó voz), lo que diga después sí suena aunque sea igual: puede que no se haya oído.
+/// Lógica pura, sin iOS: se prueba sola en Pruebas/FiltroVoz.
+struct FiltroVoz {
+    enum Motivo: Equatable { case comando, repetida }
+
+    /// Una letra del trozo de audio y cuándo suena (ms desde el principio del trozo).
+    struct Letra: Equatable { let c: String; let inicio: Int; let dura: Int }
+
+    /// Cuánto tiempo cuenta una respuesta como «la anterior».
+    static let ventana: TimeInterval = 30
+    /// Una respuesta repetida se calla solo si tiene al menos estas palabras («Sí.» dos veces puede ser a dos preguntas).
+    static let palabrasRepetida = 3
+
+    private(set) var callados: Set<Int> = []
+    private var anterior: (texto: String, t: Date)?          // la última respuesta completa (normalizada)
+    private var ultimaOracion: (texto: String, t: Date)?     // la última oración que sonó en esta respuesta (normalizada)
+    private var evento: Int?
+    private var arrastre = ""                                 // la oración que viene de un trozo anterior de esta respuesta
+
+    /// La respuesta completa de Alma (agent_response). Si hay que callarla, queda callada por su número y dice por qué.
+    mutating func respuesta(_ texto: String, evento e: Int?, ahora: Date = Date()) -> Motivo? {
+        let n = FiltroVoz.normalizar(texto)
+        var m: Motivo?
+        if ComandoInterno.callar(texto) { m = .comando }
+        else if n.split(separator: " ").count >= FiltroVoz.palabrasRepetida, let a = anterior, a.texto == n, ahora.timeIntervalSince(a.t) < FiltroVoz.ventana { m = .repetida }
+        if !n.isEmpty, m != .comando { anterior = (n, ahora) }
+        if m != nil, let e = e { callar(e) }
+        return m
+    }
+
+    mutating func callar(_ e: Int) {
+        callados.insert(e)
+        if callados.count > 200, let menor = callados.min() { callados.remove(menor) }
+    }
+
+    func callado(_ e: Int?) -> Bool { e.map { callados.contains($0) } ?? false }
+
+    /// ElevenLabs cortó a Alma: lo que viene después no cuenta como repetido.
+    mutating func corte() { anterior = nil; ultimaOracion = nil; arrastre = "" }
+
+    /// Un trozo de audio con su texto por letra: los tramos (ms, inicio..<fin) que no deben sonar. `nil` = todo el trozo.
+    mutating func trozo(evento e: Int?, letras: [Letra], ahora: Date = Date()) -> [Range<Int>]? {
+        if e != evento { evento = e; arrastre = ""; ultimaOracion = nil }   // respuesta nueva: la oración anterior no cuenta
+        guard !letras.isEmpty else { return [] }
+        let todo = letras.map { $0.c }.joined()
+        // Todo el trozo es un comando («skip_turn», «Claro. skip_turn»): no suena nada.
+        if ComandoInterno.callar(todo) { arrastre = ""; return nil }
+        var cortes: [Range<Int>] = []
+        var desde = 0                       // índice donde empieza la oración en curso dentro de este trozo
+        var venia = !arrastre.isEmpty       // la oración en curso empezó en otro trozo: no se puede quitar entera
+        var texto = arrastre
+        for (i, l) in letras.enumerated() {
+            texto += l.c
+            let fin = FiltroVoz.cierra(l.c) && (i + 1 == letras.count || letras[i + 1].c.trimmingCharacters(in: .whitespaces).isEmpty)
+            guard fin else { continue }
+            if let r = cerrarOracion(texto, letras: letras, desde: desde, hasta: i, venia: venia, ahora: ahora) { cortes.append(r) }
+            texto = ""; desde = i + 1; venia = false
+        }
+        // Lo que queda sin punto al final: si es solo un comando y empezó aquí, se quita; si no, sigue en el próximo trozo.
+        let resto = texto
+        if !resto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let q = ComandoInterno.quitar(resto)
+            if q.habia, q.palabras.isEmpty, !venia, desde < letras.count {
+                cortes.append(FiltroVoz.tramo(letras, desde, letras.count - 1)); arrastre = ""
+            } else { arrastre = resto }
+        } else { arrastre = "" }
+        return FiltroVoz.unir(cortes)
+    }
+
+    private mutating func cerrarOracion(_ texto: String, letras: [Letra], desde: Int, hasta: Int, venia: Bool, ahora: Date) -> Range<Int>? {
+        let q = ComandoInterno.quitar(texto)
+        if q.habia, q.palabras.isEmpty { return venia ? nil : FiltroVoz.tramo(letras, desde, hasta) }   // la oración es solo un comando
+        let n = FiltroVoz.normalizar(texto)
+        guard !n.isEmpty else { return nil }
+        let igual = ultimaOracion.map { $0.texto == n && ahora.timeIntervalSince($0.t) < FiltroVoz.ventana } ?? false
+        ultimaOracion = (n, ahora)
+        return igual && !venia ? FiltroVoz.tramo(letras, desde, hasta) : nil
+    }
+
+    /// El tramo de audio de las letras `a...b` (con el espacio que las separa de lo anterior).
+    private static func tramo(_ letras: [Letra], _ a: Int, _ b: Int) -> Range<Int> {
+        let ini = letras[a].inicio, fin = max(ini, letras[b].inicio + letras[b].dura)
+        return ini..<fin
+    }
+
+    private static func unir(_ r: [Range<Int>]) -> [Range<Int>] {
+        var out: [Range<Int>] = []
+        for x in r.sorted(by: { $0.lowerBound < $1.lowerBound }) where !x.isEmpty {
+            if let u = out.last, x.lowerBound <= u.upperBound { out[out.count - 1] = u.lowerBound..<max(u.upperBound, x.upperBound) }
+            else { out.append(x) }
+        }
+        return out
+    }
+
+    private static func cierra(_ c: String) -> Bool { [".", "!", "?", "…"].contains(c) }
+
+    /// Sin acentos, en minúsculas, solo letras y números separados por un espacio.
+    static func normalizar(_ t: String) -> String {
+        let s = t.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es"))
+            .map { $0.isLetter || $0.isNumber ? String($0) : " " }.joined()
+        return s.split(separator: " ").joined(separator: " ")
+    }
+
+    /// Las letras del `alignment` de ElevenLabs (acepta las dos formas de las claves).
+    static func letras(_ a: Any?) -> [Letra] {
+        guard let d = a as? [String: Any] else { return [] }
+        let cs = (d["chars"] as? [Any])?.map { "\($0)" } ?? []
+        let ini = ((d["char_start_times_ms"] ?? d["charStartTimesMs"]) as? [Any])?.map { ($0 as? NSNumber)?.intValue ?? 0 } ?? []
+        let du = ((d["char_durations_ms"] ?? d["charDurationsMs"]) as? [Any])?.map { ($0 as? NSNumber)?.intValue ?? 0 } ?? []
+        guard !cs.isEmpty, cs.count == ini.count, cs.count == du.count else { return [] }
+        return cs.indices.map { Letra(c: cs[$0], inicio: ini[$0], dura: du[$0]) }
+    }
+
+    /// Quita del audio PCM de 16 bits los tramos en ms (con `hz` muestras por segundo).
+    static func recortar(_ pcm: Data, hz: Double, quitar: [Range<Int>]) -> Data {
+        guard !quitar.isEmpty, hz > 0 else { return pcm }
+        let n = pcm.count / 2
+        var out = Data(); out.reserveCapacity(pcm.count)
+        var pos = 0
+        for r in quitar {
+            let a = min(n, max(pos, Int(Double(r.lowerBound) * hz / 1000))), b = min(n, max(a, Int(Double(r.upperBound) * hz / 1000)))
+            if a > pos { out.append(pcm.subdata(in: (pos * 2)..<(a * 2))) }
+            pos = b
+        }
+        if pos < n { out.append(pcm.subdata(in: (pos * 2)..<(n * 2))) }
+        return out
+    }
+}
