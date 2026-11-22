@@ -228,6 +228,13 @@ jobs:
         run: |
           xcrun swiftc Alma/ComandoInterno.swift Pruebas/ComandoInterno/main.swift -o /tmp/comando-interno
           /tmp/comando-interno
+      # Filtro de la voz (Hub pc1795362470439, 22-nov-2026): qué no suena aunque ya sea voz (comandos, frases repetidas) y
+      # el recorte del audio por letra. Lógica pura.
+      - name: Probar el filtro de la voz
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/ComandoInterno.swift Alma/FiltroVoz.swift Pruebas/FiltroVoz/main.swift -o /tmp/filtro-voz
+          /tmp/filtro-voz
       # Despedida única (Juan, 19-nov-2026): qué es una despedida de Alma y cuándo cuelga la app si nadie responde. Lógica pura.
       - name: Probar la despedida única
         if: env.SUBIR != 'true'

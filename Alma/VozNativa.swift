@@ -119,17 +119,29 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// Su voz no suena hasta que Juan hable o Alma diga otra cosa; la llamada sigue escuchando en silencio.
     private var sinVozPregunta = false
     private var sinSiguesAhi: Bool { desdeCalle || conferencia != nil }
-    private func callarPregunta() {
-        sinVozPregunta = true
+    /// Filtro de la voz (Hub pc1795362470439, FiltroVoz.swift): las respuestas calladas por su número (`event_id`) y los
+    /// pedazos de audio que no suenan (comandos, frases repetidas). Una respuesta callada no se vuelve a encender con lo que
+    /// pase alrededor (antes, cualquier voz de fondo o el resultado de una herramienta dejaba sonar su audio).
+    private var filtro = FiltroVoz()
+    /// El número de la respuesta cuyo audio está sonando (para cortar solo esa, no la anterior).
+    private var eventoSonando: Int?
+    /// Calla la respuesta `evento`: su audio no suena, y si ya estaba sonando se corta. Sin número, como antes: hasta lo próximo.
+    private func callarRespuesta(_ evento: Int?) {
+        if let e = evento {
+            filtro.callar(e)
+            guard eventoSonando == e else { return }
+        } else { sinVozPregunta = true }
         player.stop(); if engine.isRunning { player.play() }; finVozAlma = Date(); ventanasAlma = []; Retransmision.shared.corte(); BocinasGoogle.shared.corte()
+    }
+    private func callarPregunta(evento: Int?) {
+        callarRespuesta(evento)
         paso("Alma iba a preguntar si sigues ahí: no suena (calle o conferencia)")
         mandar(["type": "contextual_update", "text": "No preguntes si Juan sigue ahí ni insistas: en este modo el silencio y el ruido son normales. Quédate en silencio con skip_turn hasta que te llamen."])
     }
     /// Comandos internos (Juan, 20-nov-2026: «no estés diciendo skip turn»): si Alma iba a decir solo el nombre de una
     /// herramienta («skip turn», «end call», «nivel weebo dos»), su voz no suena, en cualquier llamada (ComandoInterno).
-    private func callarComando() {
-        sinVozPregunta = true
-        player.stop(); if engine.isRunning { player.play() }; finVozAlma = Date(); ventanasAlma = []; Retransmision.shared.corte(); BocinasGoogle.shared.corte()
+    private func callarComando(evento: Int?) {
+        callarRespuesta(evento)
         paso("Alma iba a decir un comando interno en voz alta: no suena")
         mandar(["type": "contextual_update", "text": "Nunca digas en voz alta el nombre de una herramienta ni un comando (como «skip turn» o «end call»): úsala en silencio, sin decir nada."])
     }
@@ -1384,9 +1396,21 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if agente == .claudio, let id = ev["conversation_id"] as? String { idClaudio = id; pedirPanelClaudio(intento: 0) }   // Panel de Claudio: la lista al entrar
         case "audio":
             let ev = j["audio_event"] as? [String: Any] ?? [:]
+            let eid = (ev["event_id"] as? NSNumber)?.intValue
+            if filtro.callado(eid) { break }   // una respuesta callada (comando, repetida, «¿sigues ahí?») no suena, llegue cuando llegue
             if sinVozPregunta { break }   // la pregunta de «¿sigues ahí?» no suena
             ultimaActividad = Date()
-            if let b = ev["audio_base_64"] as? String, let d = Data(base64Encoded: b) {
+            if let b = ev["audio_base_64"] as? String, var d = Data(base64Encoded: b) {
+                // Con el texto por letra de este trozo, se quita solo lo que no va (FiltroVoz): un comando, una frase repetida.
+                let letras = FiltroVoz.letras(ev["alignment"])
+                if !letras.isEmpty {
+                    let texto = letras.map { $0.c }.joined()
+                    if let cortes = filtro.trozo(evento: eid, letras: letras) {
+                        if !cortes.isEmpty { d = FiltroVoz.recortar(d, hz: formatoSalida.sampleRate, quitar: cortes); paso("Filtro de la voz: quité \(cortes.reduce(0) { $0 + $1.count }) ms (comando o frase repetida)") }
+                    } else { d = Data(); paso("Filtro de la voz: un trozo era solo un comando («\(texto.prefix(30))»): no suena") }
+                    if d.count < 2 { break }
+                }
+                eventoSonando = eid
                 let primera = !sono
                 if primera { sono = true; paso("Alma está hablando"); asegurarSalida("Su primera frase") }
                 sonar(d, respiro: primera)
@@ -1423,14 +1447,22 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             let tirada = max(0, finVozAlma.timeIntervalSinceNow); cortesVoz += 1
             if tirada > 0.3 { paso(String(format: "ElevenLabs cortó a Alma (oyó voz): %.1f s de su voz no sonaron (corte %d)", tirada, cortesVoz)) }
             player.stop(); if engine.isRunning { player.play() }; finVozAlma = Date(); ventanasAlma = []; Retransmision.shared.corte(); BocinasGoogle.shared.corte()
+            filtro.corte()   // lo que diga después sí suena aunque sea igual: lo de antes puede que no se oyó
+            // Conferencia: si el ruido cortó a Alma mientras la secretaria trabajaba, ElevenLabs ya no espera su respuesta; el
+            // Hub la dice al oído cuando llegue (Hub seccortada.js).
+            if herramienta, herramientaNombre == "secretaria", conferencia != nil, agente == .alma, let id = idLlamada { secretariaCortada(id) }
             coro.corta()   // Juan interrumpió: el coro se corta
         case "ping":
             let ev = j["ping_event"] as? [String: Any] ?? [:]
             mandar(["type": "pong", "event_id": ev["event_id"] ?? 0])
         case "agent_response":
             let ev = j["agent_response_event"] as? [String: Any] ?? [:]
-            if let t = ev["agent_response"] as? String, sinSiguesAhi, LlamadaContinua.esPreguntaDeSilencio(t) { callarPregunta(); break }
-            if let t = ev["agent_response"] as? String, ComandoInterno.callar(t) { callarComando(); break }
+            let eid = (ev["event_id"] as? NSNumber)?.intValue
+            if let t = ev["agent_response"] as? String, sinSiguesAhi, LlamadaContinua.esPreguntaDeSilencio(t) { callarPregunta(evento: eid); break }
+            if let t = ev["agent_response"] as? String, let m = filtro.respuesta(t, evento: eid) {
+                if m == .comando { callarComando(evento: eid) } else { callarRespuesta(eid); paso("Alma iba a repetir la misma respuesta: no suena") }
+                break
+            }
             sinVozPregunta = false; textoAlmaCoro = Date()
             if let t = ev["agent_response"] as? String { emitir(["tipo": "alma", "texto": t]); linea(true, t); Companero.shared.sub(alma: true, t) }   // modo compañero (Hub #607)
             // Despedida única (Juan, 19-nov-2026): si Alma se despidió en una llamada normal y nadie habla en unos segundos, la app cuelga.
@@ -1795,6 +1827,17 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         }.resume()
     }
 
+    /// Conferencia (Hub pc1795362470439): ElevenLabs cortó a Alma (oyó voz) mientras la secretaria trabajaba, así que su
+    /// respuesta ya no entra a la llamada. Se avisa al Hub: cuando la secretaria termine, la deja como aviso al oído de la
+    /// conferencia y la app la dice en la misma llamada (como lo que termina en segundo plano).
+    private func secretariaCortada(_ id: String) {
+        guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else { return }
+        paso("El ruido cortó a Alma mientras la secretaria trabajaba: su respuesta llegará al oído")
+        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["hub": 1, "action": "vozSecCortada", "app": "alma", "conv_id": id, "token": token, "session": sesion] as [String: Any])
+        URLSession.shared.dataTask(with: r).resume()
+    }
+
     /// La secretaria empezó a trabajar en una llamada del modo conferencia: si pasa de `tras` segundos, «Sigo en eso, ya casi».
     /// Suena por la misma salida que la voz de Alma (sonar), así el micrófono no la toma como si Juan hablara.
     private func armarEspera() {
@@ -1884,7 +1927,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // El porqué queda en el registro (antes decía solo «Pausa» y no se sabía quién había colgado).
         if habia { paso("Llamada terminada" + (motivoFin.map { " · " + $0 } ?? "")) }
         motivoFin = nil
-        UserDefaults.standard.set(false, forKey: "voz_abierta"); sono = false; sinVozPregunta = false
+        UserDefaults.standard.set(false, forKey: "voz_abierta"); sono = false; sinVozPregunta = false; filtro = FiltroVoz(); eventoSonando = nil
         // Cierre normal de verdad: se deja salir el aviso de cierre antes de soltar la sesión (invalidateAndCancel lo
         // cortaba a veces y ElevenLabs lo anotaba como corte anormal, 1006, aunque hubiera colgado la app).
         // Guardia 20-nov-2026: en segundo plano iOS suspendía la app antes de que saliera ese aviso (ElevenLabs veía 1006):
@@ -1996,7 +2039,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         viejo?.cancel(with: .normalClosure, reason: nil); viejaSesion?.finishTasksAndInvalidate()
         local?.parar(); local = nil   // Claudio local se va: vuelve Alma
         player.stop(); if engine.isRunning { player.play() }; finVozAlma = Date(); ventanasAlma = []; Retransmision.shared.corte(); BocinasGoogle.shared.corte()
-        inicioEnviado = false; antesDeFicha = []; colaVoz = []; sono = false; sinVozPregunta = false
+        inicioEnviado = false; antesDeFicha = []; colaVoz = []; sono = false; sinVozPregunta = false; filtro = FiltroVoz(); eventoSonando = nil
         idLlamada = nil; idClaudio = nil; reglasTarjeta.terminar(); publicarTarjeta()   // vuelve Alma: el Panel de Claudio se quita
         volviendo = nuevo == .alma
         agente = nuevo
