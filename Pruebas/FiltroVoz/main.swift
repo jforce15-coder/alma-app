@@ -53,7 +53,7 @@ do {
 
     let ti = "Te pido el itinerario. Te pido el itinerario. ¿Me lo mandas?"
     let c = f.trozo(evento: 5, letras: letras(ti), ahora: t0)
-    revisa(c?.count == 1 && c?.first?.lowerBound == 22 * 50 && c?.first?.upperBound == 44 * 50, "la oración repetida se quita y lo nuevo sigue")
+    revisa(c?.count == 1 && c?.first?.lowerBound == 22 * 50 && c?.first?.upperBound == 45 * 50, "la oración repetida se quita y lo nuevo sigue")
 
     revisa(f.trozo(evento: 6, letras: letras("Listo, ya quedó la reserva del viernes. skip_turn"), ahora: t0) == [(39 * 50)..<(49 * 50)],
            "el comando al final de una respuesta de verdad se quita solo")
