@@ -2,23 +2,21 @@ import CoreLocation
 import MapKit
 import SwiftUI
 
-/// La pantalla de la Guía de camino (GuiaCamino.swift) con dos paneles, como la de un Tesla (Juan, 20-nov-2026: «A
-/// teléfono, A iPad y B teléfono girado»):
-///   · A (vertical, iPhone y iPad), sin hueco (Juan, 21-nov-2026: «demasiado espacio muerto arriba»): arriba, pegada al
-///     área segura, la tarjeta del giro con su punto de referencia y el «Luego»; debajo el panel del medio (GuiaPanelMedio:
-///     selector compacto, escena animada, velocidad; ~40 %) y el mapa hasta abajo (~60 %) con la llegada encima
-///     (GuiaPantalla.cortesA).
-///   · B (pantalla acostada): lado a lado, el panel del medio a la izquierda (~40 %) con la frase de Alma abajo y el
-///     mapa a la derecha con la tarjeta del giro arriba.
+/// La pantalla de la Guía de camino (GuiaCamino.swift) con la 3D (prototipo aprobado por Juan el 23-nov-2026: «el 3D de
+/// navegación y sus diferentes pantallas están bien»). Cuatro vistas, con el selector siempre a la vista:
+///   · 3D + minimapa: la 3D a pantalla completa (Guia3D.swift) y un minimapa redondo abajo a la izquierda, con los bordes
+///     difuminados, que gira con tu rumbo y lleva la roca al centro; tocarlo abre Mapa.
+///   · Dividida: en vertical, la 3D arriba (55 %) y el mapa abajo (45 %) con la tarjeta del giro sobre la unión; con el
+///     teléfono acostado y en el iPad, lado a lado (el mapa a la izquierda, 42 %, y la 3D a la derecha).
+///   · Mapa: el mapa entero. · 3D: la 3D entera, sin minimapa.
+///   Por defecto: teléfono vertical → 3D + minimapa; teléfono acostado e iPad → Dividida. Lo que eliges se queda para esa
+///   orientación mientras dura la guía.
+///   · Arriba la tarjeta del giro (su punto de referencia y el «Luego») y el selector del medio; la velocidad en grande
+///     sobre la 3D; abajo la llegada (hora, minutos, distancia y «Terminar»).
 ///   · En el mapa, tu punto es la roca de Alma (RocaAlma, con su halo y su pulso) y de ella sale la luz de rumbo: un cono
-///     de 90° con los colores del halo que apunta hacia donde mira el teléfono («me gusta mucho la luz que indica hacia
-///     dónde ve el usuario, pero hay que incrementar el ángulo»). Con «Reducir movimiento» la roca no late, pero la luz
-///     sigue el rumbo: es información.
-///   · Abajo, la llegada: hora, minutos, distancia y «Terminar».
-///   · La roca va al centro (a lo ancho) de lo que se ve del mapa y un poco abajo, para ver las calles que siguen
-///     (GuiaPantalla.margenMapa). «Ver ruta» muestra la ruta entera en 2D; «Centrar», o 10 s sin tocar, vuelve a seguirte.
-/// El mapa es de Google Maps (MapaGoogle.swift); sin su llave, el de Apple con la misma pantalla. Al girar el teléfono
-/// los paneles se acomodan con una transición suave (el mapa es el mismo, no se vuelve a crear).
+///     de 90° que apunta hacia donde mira el teléfono. «Ver ruta» muestra la ruta entera en 2D; «Centrar», o 10 s sin
+///     tocar, vuelve a seguirte (GuiaPantalla.margenMapa: la roca al centro de lo que se ve y un poco abajo).
+/// El mapa es de Google Maps (MapaGoogle.swift); sin su llave, el de Apple con la misma pantalla.
 struct MapaCaminoVista: View {
     @ObservedObject var guia = GuiaCamino.shared
     @Environment(\.dismiss) private var cerrar
@@ -29,66 +27,60 @@ struct MapaCaminoVista: View {
     @State private var verRuta = false
     /// Cuenta cada vez que tocas el mapa o pides «Ver ruta»: desde el último, a los 10 s vuelve a seguir a la roca.
     @State private var toque = 0
-    /// El alto de la tarjeta del giro en A (para que el panel empiece justo debajo).
+    /// El alto de la tarjeta del giro (para dejarle lugar al mapa).
     @State private var altoGiro: CGFloat = 104
+    /// La vista que elegiste, una para vertical y otra para acostado (nil = la de por defecto).
+    @State private var elegidaVertical: GuiaPantalla.Vista?
+    @State private var elegidaAcostada: GuiaPantalla.Vista?
 
     private var puntos: [CLLocationCoordinate2D] { guia.linea.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lng) } }
     private var fin: CLLocationCoordinate2D? { guia.fin.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lng) } }
 
     var body: some View {
         GeometryReader { geo in
-            let d = GuiaPantalla.distribucion(ancho: Double(geo.size.width), alto: Double(geo.size.height))
-            let m = Medidas(d, geo.size, geo.safeAreaInsets, altoGiro: altoGiro)
+            let f = GuiaPantalla.forma(ancho: Double(geo.size.width), alto: Double(geo.size.height))
+            let v = GuiaPantalla.vista(elegida: f == .vertical ? elegidaVertical : elegidaAcostada, forma: f)
+            let pn = GuiaPantalla.paneles(v, f, ancho: Double(geo.size.width), alto: Double(geo.size.height))
+            let i = geo.safeAreaInsets
             ZStack(alignment: .topLeading) {
-                mapa(m)
-                    .overlay { if MapaGoogle.listo { RocaSobreMapa() } }
-                    .frame(width: m.mapa.width, height: m.mapa.height)
-                    .clipped()
-                    .offset(x: m.mapa.minX, y: m.mapa.minY)
-
-                GuiaPanelMedio(guia: guia, distribucion: d, bordes: m.bordesPanel, amplio: m.amplio, bajar: { cerrar() })
-                    .frame(width: m.panel.width, height: m.panel.height)
-                    .offset(x: m.panel.minX, y: m.panel.minY)
-
-                // Con offset y no con una guía de alineación: la guía (centro de la tarjeta = unión de los paneles) se
-                // pasaba al ZStack y bajaba el panel y el mapa (el hueco de arriba de build 379).
-                tarjetaGiro(d, luego: d == .dividido || m.amplio)
-                    .frame(width: m.giroAncho)
-                    .background {
-                        GeometryReader { g in Color.clear.preference(key: AltoGiroClave.self, value: g.size.height) }
-                    }
-                    .offset(x: d == .dividido ? ((geo.size.width - m.giroAncho) / 2).rounded() : m.mapa.minX + 12, y: m.giroArriba)
-
-                HStack(alignment: .bottom, spacing: 0) {
-                    Spacer(minLength: 0)
-                    VStack(alignment: .trailing, spacing: 10) {
-                        if d == .dividido { botonesMapa }
-                        llegadaVista.frame(maxWidth: m.llegadaAncho)
-                    }
+                if v.conTres {
+                    Guia3DVista(activa: true)
+                        .frame(width: CGFloat(pn.tres.ancho), height: CGFloat(pn.tres.alto))
+                        .offset(x: CGFloat(pn.tres.x), y: CGFloat(pn.tres.y))
+                        .transition(.opacity)
                 }
-                .padding(.trailing, m.derecha)
-                .padding(.bottom, m.abajo)
-                .frame(width: geo.size.width, height: geo.size.height, alignment: .bottomTrailing)
-
-                if d == .ladoALado {
-                    botonesMapa
-                        .padding(.top, 12).padding(.trailing, m.derecha)
-                        .frame(width: geo.size.width, height: geo.size.height, alignment: .topTrailing)
+                if v.conMapa {
+                    mapa(margen: margen(v, f, geo.size, i, pn.mapa))
+                        .overlay { if MapaGoogle.listo { RocaSobreMapa() } }
+                        .frame(width: CGFloat(pn.mapa.ancho), height: CGFloat(pn.mapa.alto))
+                        .clipped()
+                        .overlay(alignment: f == .vertical ? .top : .trailing) {
+                            Rectangle().fill(GuiaColor.sombra.opacity(0.1)).frame(width: f == .vertical ? nil : 1, height: f == .vertical ? 1 : nil)
+                        }
+                        .offset(x: CGFloat(pn.mapa.x), y: CGFloat(pn.mapa.y))
+                        .transition(.opacity)
                 }
+                capas(v, f, geo.size, i, pn)
             }
-            .animation(quieto ? nil : .smooth(duration: 0.4), value: d)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .animation(quieto ? nil : .smooth(duration: 0.35), value: v)
+            .animation(quieto ? nil : .smooth(duration: 0.4), value: f)
             .onAppear { orientar() }
-            .onChange(of: d) { _, _ in orientar() }
+            .onChange(of: f) { _, _ in orientar() }
             .onPreferenceChange(AltoGiroClave.self) { h in
-                if d == .dividido, h > 20, abs(h - altoGiro) > 0.5 { altoGiro = h }
+                if h > 20, abs(h - altoGiro) > 0.5 { altoGiro = h }
             }
         }
         .ignoresSafeArea()
         .background(GuiaColor.fondo)
         .preferredColorScheme(.light)
-        .onAppear { guia.rumbo(true) }
+        .onAppear { guia.rumbo(true); alimentar() }
         .onDisappear { guia.rumbo(false); RumboGuia.shared.apagar() }
-        .onChange(of: guia.activa) { _, a in if !a { cerrar() } }
+        .onChange(of: guia.activa) { _, a in if !a { MotorGuia3D.shared.reiniciar(); cerrar() } }
+        .onChange(of: guia.posicion) { _, _ in alimentar() }
+        .onChange(of: guia.linea) { _, _ in alimentar() }
+        .onChange(of: guia.medio) { _, _ in alimentar() }
+        .onReceive(RumboGuia.shared.$grados) { _ in alimentar(soloRumbo: true) }
         .task(id: toque) {
             // Tras «Ver ruta» o mover el mapa con el dedo: unos segundos sin tocar y vuelve a seguir a la roca.
             guard toque > 0, !siguiendo else { return }
@@ -97,55 +89,161 @@ struct MapaCaminoVista: View {
         }
     }
 
+    /// Le pasa a la 3D la ruta, tu ubicación, el medio y el rumbo del teléfono.
+    private func alimentar(soloRumbo: Bool = false) {
+        let medio = guia.medio.isEmpty ? GuiaPantalla.medioVisto(hub: guia.modo, elegido: "") : guia.medio
+        let r = RumboGuia.shared
+        MotorGuia3D.shared.datos(linea: guia.linea, posicion: soloRumbo ? nil : guia.posicion, medio: medio,
+                                 rumbo: r.hay ? Double(r.grados) : nil, reducir: quieto)
+    }
+
+    private func elegir(_ v: GuiaPantalla.Vista, _ f: GuiaPantalla.Forma) {
+        if f == .vertical { elegidaVertical = v } else { elegidaAcostada = v }
+        if v.conMapa { verRuta = false }
+    }
+
     private func orientar() {
         let o = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.interfaceOrientation ?? .portrait
         guia.orientarRumbo(o)
     }
 
-    // MARK: - Medidas de cada distribución
+    // MARK: - Lo que va encima, según la vista
 
-    struct Medidas {
-        var panel: CGRect, mapa: CGRect
-        var bordesPanel: EdgeInsets
-        var amplio: Bool
-        var giroAncho: CGFloat, giroArriba: CGFloat
-        var llegadaAncho: CGFloat, derecha: CGFloat, abajo: CGFloat
-        /// Lo que tapan las tarjetas sobre el mapa (Google centra la cámara en lo que queda libre).
-        var margen: UIEdgeInsets
+    @ViewBuilder
+    private func capas(_ v: GuiaPantalla.Vista, _ f: GuiaPantalla.Forma, _ s: CGSize, _ i: EdgeInsets, _ pn: (tres: GuiaPantalla.Recuadro, mapa: GuiaPantalla.Recuadro)) -> some View {
+        let gut: CGFloat = f == .grande ? 20 : (f == .horizontal ? 10 : 12)
+        let arriba = i.top + (f == .vertical ? 6 : gut)
+        let abajo = max(i.bottom, gut) + (f == .vertical ? 4 : 0)
+        let selector = SelectorVista(actual: v, forma: f) { elegir($0, f) }
+        let medios = SelectorMedio(guia: guia, nombres: true, fila: f != .vertical, bajar: { cerrar() })
+        let vel: CGFloat = f == .grande ? 84 : (f == .horizontal ? 50 : 64)
+        if f == .vertical {
+            switch v {
+            case .mini, .tres:
+                VStack(alignment: .leading, spacing: 10) {
+                    tarjetaGiro(grande: true, luego: true).medirGiro()
+                    medios
+                    HStack(alignment: .top) {
+                        VelocidadGuia(guia: guia, grande: vel).padding(.leading, 8)
+                        Spacer(minLength: 8)
+                        selector
+                    }
+                    Spacer(minLength: 0)
+                    if v == .mini {
+                        VStack(alignment: .leading, spacing: 6) {
+                            FuenteChip()
+                            MinimapaGuia3D(tam: 184) { elegir(.mapa, f) }.padding(.leading, -gut + 2)
+                        }
+                    } else {
+                        FuenteChip()
+                    }
+                    llegadaVista.frame(maxWidth: 560)
+                }
+                .padding(.top, arriba).padding(.bottom, abajo)
+                .padding(.leading, gut + i.leading).padding(.trailing, gut + i.trailing)
+                .frame(width: s.width, height: s.height, alignment: .topLeading)
+            case .dividida:
+                ZStack(alignment: .topLeading) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        medios
+                        HStack(alignment: .top) {
+                            VelocidadGuia(guia: guia, grande: vel).padding(.leading, 8)
+                            Spacer(minLength: 8)
+                            selector
+                        }
+                        Spacer(minLength: 0)
+                        HStack { Spacer(minLength: 0); botonesMapa }
+                        llegadaVista.frame(maxWidth: 560)
+                    }
+                    .padding(.top, arriba).padding(.bottom, abajo)
+                    .padding(.leading, gut + i.leading).padding(.trailing, gut + i.trailing)
+                    .frame(width: s.width, height: s.height, alignment: .topLeading)
+                    // La tarjeta del giro sobre la unión de la 3D y el mapa.
+                    tarjetaGiro(grande: true, luego: true).medirGiro()
+                        .frame(maxWidth: min(s.width - 2 * gut, 560))
+                        .position(x: s.width / 2, y: CGFloat(pn.tres.alto))
+                }
+            case .mapa:
+                VStack(alignment: .leading, spacing: 10) {
+                    tarjetaGiro(grande: true, luego: true).medirGiro()
+                    medios
+                    Spacer(minLength: 0)
+                    HStack(alignment: .bottom) { selector; Spacer(minLength: 8); botonesMapa }
+                    llegadaVista.frame(maxWidth: 560)
+                }
+                .padding(.top, arriba).padding(.bottom, abajo)
+                .padding(.leading, gut + i.leading).padding(.trailing, gut + i.trailing)
+                .frame(width: s.width, height: s.height, alignment: .topLeading)
+            }
+        } else {
+            // Acostado o iPad: la columna de la guía a la izquierda (sobre el mapa en Dividida).
+            let col = v == .dividida ? CGFloat(pn.mapa.ancho) : min(CGFloat(pn.tres.ancho > 0 ? pn.tres.ancho : pn.mapa.ancho) * 0.42, 480)
+            ZStack(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: f == .horizontal ? 8 : 10) {
+                    tarjetaGiro(grande: f == .grande, luego: f == .grande).medirGiro()
+                    medios
+                    Spacer(minLength: 0)
+                    if v == .mini {
+                        MinimapaGuia3D(tam: f == .grande ? 220 : 150) { elegir(.mapa, f) }.padding(.leading, -gut + 2)
+                    }
+                    if v.conMapa { HStack { Spacer(minLength: 0); botonesMapa } }
+                    llegadaVista
+                }
+                .frame(maxWidth: 480, alignment: .leading)
+                .padding(.top, arriba).padding(.bottom, abajo)
+                .padding(.leading, gut + i.leading).padding(.trailing, gut)
+                .frame(width: col, height: s.height, alignment: .topLeading)
 
-        init(_ d: GuiaPantalla.Distribucion, _ s: CGSize, _ i: EdgeInsets, altoGiro: CGFloat) {
-            amplio = s.height >= 600
-            switch d {
-            case .dividido:
-                // Sin hueco: tarjeta pegada al área segura, panel ~40 % y mapa ~60 % de lo que queda.
-                let c = GuiaPantalla.cortesA(alto: Double(s.height), arriba: Double(i.top), tarjeta: Double(altoGiro))
-                panel = CGRect(x: 0, y: c.panelY, width: s.width, height: c.panelAlto)
-                mapa = CGRect(x: 0, y: c.mapaY, width: s.width, height: c.mapaAlto)
-                bordesPanel = EdgeInsets(top: 0, leading: i.leading, bottom: 0, trailing: i.trailing)
-                giroAncho = min(s.width - 32, 560); giroArriba = c.tarjetaY
-                let bajo = max(i.bottom, 12) + 4
-                llegadaAncho = min(s.width - 32, 560); derecha = 16 + i.trailing; abajo = bajo
-                // La roca al centro a lo ancho y un poco abajo de lo que se ve (encima de la llegada, ~76 de alto).
-                let b = GuiaPantalla.margenMapa(ancho: Double(s.width), alto: c.mapaAlto, tapaArriba: 0, tapaAbajo: 76 + Double(bajo),
-                                                derecha: Double(i.trailing), izquierda: Double(i.leading))
-                margen = UIEdgeInsets(top: b.arriba, left: b.izquierda, bottom: b.abajo, right: b.derecha)
-            case .ladoALado:
-                let ancho = (s.width * CGFloat(GuiaPantalla.partePanel)).rounded()
-                panel = CGRect(x: 0, y: 0, width: ancho, height: s.height)
-                mapa = CGRect(x: ancho, y: 0, width: s.width - ancho, height: s.height)
-                bordesPanel = EdgeInsets(top: i.top, leading: i.leading, bottom: i.bottom, trailing: 0)
-                giroAncho = min((s.width - ancho) * 0.62, 440); giroArriba = i.top + 12
-                llegadaAncho = min(s.width - ancho - 24, 480); derecha = 12 + i.trailing; abajo = max(i.bottom, 12)
-                margen = UIEdgeInsets(top: 110, left: 0, bottom: 96 + i.bottom, right: i.trailing)
+                // Sobre la 3D: la velocidad arriba a la derecha y el selector (arriba en Dividida; abajo si la 3D va entera).
+                if v.conTres {
+                    VelocidadGuia(guia: guia, grande: vel, aLaDerecha: true)
+                        .padding(.top, arriba).padding(.trailing, gut + 8 + i.trailing)
+                        .frame(width: s.width, height: s.height, alignment: .topTrailing)
+                        .allowsHitTesting(false)
+                }
+                if v == .dividida {
+                    selector
+                        .padding(.top, arriba).padding(.leading, CGFloat(pn.tres.x) + gut)
+                        .frame(width: s.width, height: s.height, alignment: .topLeading)
+                    FuenteChip()
+                        .padding(.bottom, abajo).padding(.leading, CGFloat(pn.tres.x) + gut)
+                        .frame(width: s.width, height: s.height, alignment: .bottomLeading)
+                } else if v == .mapa {
+                    selector
+                        .padding(.top, arriba).padding(.trailing, gut + i.trailing)
+                        .frame(width: s.width, height: s.height, alignment: .topTrailing)
+                } else {
+                    VStack(alignment: .trailing, spacing: 8) { FuenteChip(); selector }
+                        .padding(.bottom, abajo).padding(.trailing, gut + i.trailing)
+                        .frame(width: s.width, height: s.height, alignment: .bottomTrailing)
+                }
             }
         }
     }
 
+    /// Lo que tapan las tarjetas sobre el mapa (Google centra la cámara —la roca— en lo que queda libre).
+    private func margen(_ v: GuiaPantalla.Vista, _ f: GuiaPantalla.Forma, _ s: CGSize, _ i: EdgeInsets, _ m: GuiaPantalla.Recuadro) -> UIEdgeInsets {
+        let bajo = Double(max(i.bottom, 12) + 4), giro = Double(altoGiro)
+        if f == .vertical {
+            let arriba = v == .dividida ? giro / 2 + 8 : Double(i.top) + 6 + giro + 10 + 64
+            let b = GuiaPantalla.margenMapa(ancho: m.ancho, alto: m.alto, tapaArriba: arriba, tapaAbajo: 76 + bajo + 50,
+                                            derecha: Double(i.trailing), izquierda: Double(i.leading))
+            return UIEdgeInsets(top: b.arriba, left: b.izquierda, bottom: b.abajo, right: b.derecha)
+        }
+        if v == .dividida {
+            let b = GuiaPantalla.margenMapa(ancho: m.ancho, alto: m.alto, tapaArriba: Double(i.top) + 12 + giro + 54, tapaAbajo: 70 + 50 + Double(i.bottom),
+                                            derecha: 0, izquierda: Double(i.leading))
+            return UIEdgeInsets(top: b.arriba, left: b.izquierda, bottom: b.abajo, right: b.derecha)
+        }
+        let col = min(m.ancho * 0.42, 480)
+        return UIEdgeInsets(top: 20 + i.top, left: col + 24, bottom: 20 + i.bottom, right: 20 + i.trailing)
+    }
+
     // MARK: - El mapa
 
-    @ViewBuilder private func mapa(_ m: Medidas) -> some View {
+    @ViewBuilder private func mapa(margen: UIEdgeInsets) -> some View {
         if MapaGoogle.listo {
-            MapaGoogleVista(puntos: puntos, fin: fin, destino: guia.destino, posicion: guia.posicion, modo: guia.modo, margen: m.margen,
+            MapaGoogleVista(puntos: puntos, fin: fin, destino: guia.destino, posicion: guia.posicion, modo: guia.modo, margen: margen,
                             verRuta: verRuta, siguiendo: $siguiendo, tocaste: { verRuta = false; toque += 1 })
         } else {
             Map(position: $camara) {
@@ -161,7 +259,7 @@ struct MapaCaminoVista: View {
                 }
             }
             .mapStyle(.standard(elevation: .realistic, emphasis: .muted))
-            .safeAreaPadding(EdgeInsets(top: m.margen.top, leading: m.margen.left, bottom: m.margen.bottom, trailing: m.margen.right))
+            .safeAreaPadding(EdgeInsets(top: margen.top, leading: margen.left, bottom: margen.bottom, trailing: margen.right))
             .onMapCameraChange(frequency: .continuous) { ctx in
                 RumboGuia.shared.mapa(giro: ctx.camera.heading)
                 if !camara.followsUserLocation, !verRuta {
@@ -197,9 +295,8 @@ struct MapaCaminoVista: View {
 
     // MARK: - La tarjeta del giro
 
-    private func tarjetaGiro(_ d: GuiaPantalla.Distribucion, luego: Bool) -> some View {
+    private func tarjetaGiro(grande: Bool, luego: Bool) -> some View {
         let t = GuiaPantalla.tarjeta(faltan: guia.faltan, proximo: guia.proximo, luego: luego ? guia.luego : "", llego: guia.llego)
-        let grande = d == .dividido
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 14) {
                 Image(systemName: guia.llego ? "checkmark" : GuiaCaminoReglas.simbolo(guia.giro))
@@ -294,10 +391,16 @@ struct MapaCaminoVista: View {
     }
 }
 
-/// El alto de la tarjeta del giro (A pone el panel justo debajo).
+/// El alto de la tarjeta del giro (para dejarle lugar al mapa).
 private struct AltoGiroClave: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+private extension View {
+    func medirGiro() -> some View {
+        background { GeometryReader { g in Color.clear.preference(key: AltoGiroClave.self, value: g.size.height) } }
+    }
 }
 
 // MARK: - La brújula

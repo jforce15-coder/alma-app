@@ -71,11 +71,13 @@ jobs:
           /tmp/limpieza-voz
 
       # La Guía de camino (Hub #661): cada paso justo a tiempo, «llegaste» una vez y recalcular fuera del camino; la pantalla de
-      # dos paneles (distribución, luz de rumbo, tarjeta del giro). Lógica pura.
+      # dos paneles (distribución, luz de rumbo, tarjeta del giro). La 3D (Juan, 23-nov-2026): la vista por defecto según la
+      # orientación, las vías de OpenStreetMap a carriles y aceras, la simulación (carros en su carril y sentido que frenan en
+      # el rojo, personas solo por aceras y pasos de cebra) y la fuente de objetos. Lógica pura.
       - name: Probar la Guía de camino
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/GuiaCaminoReglas.swift Alma/GuiaPantallaReglas.swift Pruebas/GuiaCamino/main.swift -o /tmp/guia-camino
+          xcrun swiftc Alma/GuiaCaminoReglas.swift Alma/GuiaPantallaReglas.swift Alma/Guia3DReglas.swift Alma/MapaOSM.swift Alma/FuenteObjetos.swift Pruebas/GuiaCamino/main.swift -o /tmp/guia-camino
           /tmp/guia-camino
 
       # El Navegador de Alma en sus modos (Hub #773): la pausa de privacidad (contraseña, código, tarjeta,

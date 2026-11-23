@@ -1,5 +1,6 @@
 // Pruebas de la lógica pura de la Guía de camino (Alma/GuiaCaminoReglas.swift). Corren solas, sin iOS:
-//   swiftc Alma/GuiaCaminoReglas.swift Alma/GuiaPantallaReglas.swift Pruebas/GuiaCamino/main.swift -o /tmp/guia-camino && /tmp/guia-camino
+//   swiftc Alma/GuiaCaminoReglas.swift Alma/GuiaPantallaReglas.swift Alma/Guia3DReglas.swift Alma/MapaOSM.swift Alma/FuenteObjetos.swift \
+//     Pruebas/GuiaCamino/main.swift -o /tmp/guia-camino && /tmp/guia-camino
 // Las corre el robot en cada PR (testflight.yml, «Probar la Guía de camino»).
 import Foundation
 
@@ -169,6 +170,228 @@ do {
     revisa(R.avisoEnLlamada("En media cuadra, cruza a la izquierda.", llego: false).contains("«En media cuadra, cruza a la izquierda.»"), "el paso del GPS le llega a Alma tal cual")
     revisa(R.avisoEnLlamada("", llego: true).contains("CONFIRMÓ QUE JUAN LLEGÓ"), "la llegada le llega a Alma confirmada")
     revisa(R.reglasLlamada.contains("skip_turn") && R.reglasLlamada.contains("donde: true"), "las reglas: «...» = skip_turn y «¿voy bien?» = donde")
+}
+
+// MARK: - Guía de camino 3D (Juan, 23-nov-2026)
+
+do {
+    let G = GuiaPantalla.self
+    revisa(G.forma(ancho: 390, alto: 844) == .vertical && G.vistaPorDefecto(.vertical) == .mini, "teléfono vertical: 3D + minimapa por defecto")
+    revisa(G.forma(ancho: 844, alto: 390) == .horizontal && G.vistaPorDefecto(.horizontal) == .dividida, "teléfono acostado: Dividida por defecto")
+    revisa(G.forma(ancho: 820, alto: 1180) == .grande && G.forma(ancho: 1180, alto: 820) == .grande && G.vistaPorDefecto(.grande) == .dividida, "iPad (de pie o acostado): Dividida por defecto")
+    revisa(G.vista(elegida: .mapa, forma: .vertical) == .mapa && G.vista(elegida: nil, forma: .vertical) == .mini, "lo que eliges se respeta; sin elegir, el de por defecto")
+    revisa(Set(G.vistasDelSelector(.vertical)) == Set(G.Vista.allCases) && Set(G.vistasDelSelector(.horizontal)).count == 4, "el selector tiene las 4 vistas")
+    let dv = G.paneles(.dividida, .vertical, ancho: 400, alto: 800)
+    revisa(dv.tres.alto == 440 && dv.mapa.y == 440 && dv.mapa.alto == 360, "Dividida vertical: 3D arriba 55 % y mapa abajo 45 %")
+    let dh = G.paneles(.dividida, .horizontal, ancho: 1000, alto: 400)
+    revisa(dh.mapa.x == 0 && dh.mapa.ancho == 420 && dh.tres.x == 420 && dh.tres.ancho == 580, "Dividida acostada: mapa a la izquierda 42 % y 3D 58 %")
+    let mi = G.paneles(.mini, .vertical, ancho: 400, alto: 800)
+    revisa(mi.tres.alto == 800 && mi.mapa == .nada && G.paneles(.mapa, .vertical, ancho: 400, alto: 800).tres == .nada, "3D + minimapa: la 3D entera; Mapa: sin 3D")
+    revisa(G.medio3D("metro") == .bus && G.medio3D("caminando") == .pie && G.medio3D("bici") == .bici, "bus y metro van como vehículo grande; a pie, persona")
+    revisa(abs(G.desplazamiento(.carro, calle: nil) - 1.65) < 1e-9, "en carro vas al centro de tu carril (1,65 m del eje)")
+    revisa(abs(G.desplazamiento(.pie, calle: nil) - (3.3 + 1.75 + 0.55)) < 1e-9, "a pie vas por la acera")
+}
+
+// Un cruce: una calle norte-sur (nodos 1-2-3) y otra este-oeste (4-2-5) que se tocan en el nodo 2, en (0, 0).
+func via(_ id: Int64, _ nodos: [Int64], _ pts: [P2], _ tags: [String: String]) -> OSMVia { OSMVia(id: id, nodos: nodos, puntos: pts, tags: tags) }
+let ns = via(10, [1, 2, 3], [P2(0, -100), P2(0, 0), P2(0, 100)], ["highway": "residential", "name": "Calle Luna"])
+let eo = via(11, [4, 2, 5], [P2(-100, 0), P2(0, 0), P2(100, 0)], ["highway": "primary", "lanes": "4", "maxspeed": "50", "cycleway": "lane"])
+
+do {
+    let c = Calle.desde(ns)!
+    revisa(c.ida == 1 && c.vuelta == 1 && c.aceraDerecha && c.aceraIzquierda && c.maxKmh == 30 && c.nombre == "Calle Luna", "residencial: un carril por sentido, aceras y 30 km/h")
+    revisa(abs(c.carril(ida: true, 0) - 1.65) < 1e-9 && abs(c.carril(ida: false, 0) + 1.65) < 1e-9, "la ida va a la derecha del eje y la vuelta a la izquierda")
+    let u = Calle.desde(via(1, [1, 2], [P2(0, 0), P2(0, 50)], ["highway": "tertiary", "oneway": "yes", "lanes": "3"]))!
+    revisa(u.ida == 3 && u.vuelta == 0, "un solo sentido con 3 carriles: los 3 de ida")
+    let r = Calle.desde(via(1, [1, 2], [P2(0, 0), P2(0, 50)], ["highway": "residential", "oneway": "-1", "sidewalk": "right"]))!
+    revisa(r.puntos.first == P2(0, 50) && r.nodos == [2, 1] && r.aceraIzquierda && !r.aceraDerecha, "oneway=-1: la vía va al revés del dibujo (y la acera cambia de lado)")
+    let a = Calle.desde(eo)!
+    revisa(a.ida == 2 && a.vuelta == 2 && a.bici && a.principal && a.maxKmh == 50, "avenida: 4 carriles, ciclovía, 50 km/h")
+    let f = Calle.desde(via(1, [1, 2], [P2(0, 0), P2(0, 50)], ["highway": "residential", "lanes": "4", "lanes:forward": "3"]))!
+    revisa(f.ida == 3 && f.vuelta == 1, "lanes:forward manda")
+    revisa(Calle.numero("50 mph").map { abs($0 - 80.45) < 0.1 } == true && Calle.numero("none") == nil, "maxspeed en mph se pasa a km/h")
+    revisa(Calle.desde(via(1, [1, 2], [P2(0, 0), P2(0, 9)], ["highway": "footway"]))?.clase == .peatonal, "una acera suelta es peatonal")
+    revisa(Calle.desde(via(1, [1, 2], [P2(0, 0), P2(0, 9)], ["waterway": "river"])) == nil, "lo que no es para andar no entra")
+}
+
+do {
+    let m = MapaLocal(vias: [ns, eo], edificios: [], real: true)
+    revisa(m.cruces.count == 1 && m.cruces[0].punto == P2(0, 0), "dos calles que se cruzan: un cruce")
+    let seguidas = MapaLocal(vias: [via(1, [1, 2], [P2(0, 0), P2(0, 50)], ["highway": "residential"]), via(2, [2, 3], [P2(0, 50), P2(0, 90)], ["highway": "residential"])], edificios: [], real: true)
+    revisa(seguidas.cruces.isEmpty, "una calle partida en dos vías no es un cruce")
+    revisa(seguidas.pistas.contains { $0.tipo == .auto && !$0.siguientes.isEmpty }, "un carril sigue en la vía que continúa")
+    let autos = m.pistas.filter { $0.tipo == .auto }, gente = m.pistas.filter { $0.tipo == .peaton }, bicis = m.pistas.filter { $0.tipo == .bici }
+    revisa(autos.count == 6 && gente.count == 8 && bicis.count == 2, "pistas: 6 carriles, 8 de acera (dos sentidos por acera) y 2 de ciclovía")
+    let idaNS = m.pistas.first { $0.tipo == .auto && $0.calle == 0 && ($0.puntos.last!.y > $0.puntos.first!.y) }!
+    revisa(abs(idaNS.puntos[0].x - 1.65) < 1e-6, "yendo al norte, tu carril va a la derecha (al este) del eje")
+    let vueltaNS = m.pistas.first { $0.tipo == .auto && $0.calle == 0 && ($0.puntos.last!.y < $0.puntos.first!.y) }!
+    revisa(abs(vueltaNS.puntos[0].x + 1.65) < 1e-6, "el carril que baja va del otro lado")
+    let alto = 100 - (m.cruces[0].medio + MedidaCalle.acera + 1.2)
+    revisa(idaNS.paradas.count == 1 && abs(idaNS.paradas[0].u - alto) < 0.01, "el carro para antes del paso de cebra del cruce")
+    let idaEO = m.pistas.first { $0.tipo == .auto && $0.calle == 1 }!
+    revisa(idaNS.paradas[0].grupo != idaEO.paradas[0].grupo, "las dos calles del cruce tienen el verde en turnos distintos")
+    let c = m.cruces[0]
+    var verdes = 0
+    for k in 0..<260 { let t = Double(k) * 0.1; if Semaforo.luz(c, grupo: 0, t: t) == .verde && Semaforo.luz(c, grupo: 1, t: t) == .verde { verdes += 1 } }
+    revisa(verdes == 0, "nunca hay verde para las dos calles a la vez")
+    revisa(m.pistaCercana(P2(1.6, -40), rumbo: .pi / 2, tipo: .auto)?.pista == m.pistas.firstIndex(of: idaNS), "encuentra tu carril por dónde estás y hacia dónde vas")
+    revisa(m.pistaCercana(P2(1.6, -40), rumbo: -.pi / 2, tipo: .auto) == nil, "en contra del carril no es tu carril")
+    revisa(m.calleCercana(P2(3, 40)) == 0, "la calle más cerca")
+}
+
+do {
+    // Overpass (out geom): una calle y un edificio de 4 niveles.
+    let json = """
+    {"elements":[
+     {"type":"way","id":7,"nodes":[1,2],"geometry":[{"lat":14.6,"lon":-90.5},{"lat":14.601,"lon":-90.5}],"tags":{"highway":"residential","name":"6a Calle"}},
+     {"type":"way","id":8,"nodes":[3,4,5,3],"geometry":[{"lat":14.6,"lon":-90.4999},{"lat":14.6,"lon":-90.4998},{"lat":14.6001,"lon":-90.4998},{"lat":14.6,"lon":-90.4999}],"tags":{"building":"yes","building:levels":"4"}},
+     {"type":"node","id":9,"lat":14.6,"lon":-90.5}
+    ]}
+    """
+    let pr = Proyeccion(origen: GuiaPunto(lat: 14.6, lng: -90.5))
+    let r = MapaLocal.leer(Data(json.utf8), pr)
+    revisa(r?.vias.count == 1 && r?.vias[0].tags["name"] == "6a Calle" && r?.vias[0].nodos == [1, 2], "lee las vías de Overpass con sus nodos y etiquetas")
+    revisa(r.map { abs($0.vias[0].puntos[1].y - 110.5) < 1 } == true, "y las pasa a metros")
+    revisa(r?.edificios.count == 1 && r?.edificios[0].puntos.count == 3 && abs((r?.edificios[0].alto ?? 0) - 12.8) < 0.01, "los edificios con su planta y su alto (4 niveles)")
+    revisa(MapaLocal.leer(Data("no".utf8), pr) == nil, "una respuesta rota no rompe nada")
+    let g = GuiaPunto(lat: 14.61, lng: -90.52), m = pr.metros(g), v = pr.punto(m)
+    revisa(abs(v.lat - g.lat) < 1e-9 && abs(v.lng - g.lng) < 1e-9, "metros y lat/lng van y vuelven")
+}
+
+do {
+    // Sin datos: una calle genérica sobre la ruta, con cruces cada 110 m.
+    let m = MapaLocal.generico(ruta: [P2(0, 0), P2(0, 300)])
+    revisa(!m.real && m.cruces.count == 3 && m.calles.count == 4, "sin datos: la calle de la ruta y 3 que la cruzan")
+    revisa(m.pistas.contains { $0.tipo == .auto } && m.pistas.contains { $0.tipo == .peaton }, "la genérica también tiene carriles y aceras")
+}
+
+do {
+    // La simulación sobre un barrio de cuadrícula (3 x 3 calles cada 110 m).
+    var vias: [OSMVia] = [], id: Int64 = 100
+    func n(_ i: Int, _ j: Int) -> Int64 { Int64(i * 10 + j + 1) }
+    for i in 0..<3 {
+        id += 1; vias.append(via(id, (0..<3).map { n(i, $0) }, (0..<3).map { P2(Double(i) * 110, Double($0) * 110) }, ["highway": i == 1 ? "primary" : "residential", "lanes": i == 1 ? "4" : "2"]))
+        id += 1; vias.append(via(id, (0..<3).map { n($0, i) }, (0..<3).map { P2(Double($0) * 110, Double(i) * 110) }, ["highway": "residential"]))
+    }
+    let m = MapaLocal(vias: vias, edificios: [], real: true)
+    revisa(m.cruces.count == 5, "la cuadrícula tiene 5 cruces (las 4 esquinas de afuera son curvas, no cruces)")
+    let sim = FuenteSimulada(mapa: m)
+    revisa(sim.agentes.contains { $0.tipo == .carro } && sim.agentes.contains { $0.tipo == .persona }, "hay carros y personas")
+    let antes = sim.agentes
+    sim.avanzar(dt: 0.1, t: 0.1, yo: nil)
+    var enSentido = true
+    for (a, b) in zip(antes, sim.agentes) where a.tipo == .carro && a.pista == b.pista { if b.u < a.u - 1e-9 { enSentido = false } }
+    revisa(enSentido, "los carros avanzan en el sentido de su carril (nunca para atrás)")
+    sim.calentar(segundos: 90)
+    var enCarril = true, gentePorAcera = true, carrosPorCalle = true
+    for a in sim.agentes {
+        let p = m.pistas[a.pista], lugar = sim.lugar(a)
+        if p.proyectar(lugar).d > 0.01 { enCarril = false }
+        switch a.tipo {
+        case .carro, .camion: if p.tipo != .auto { carrosPorCalle = false }
+        case .persona:
+            if p.tipo != .peaton { gentePorAcera = false }
+            // En la calzada solo si está cruzando (cerca de un cruce).
+            for c in m.calles where c.clase == .autos {
+                let d = Pista(tipo: .auto, calle: 0, puntos: c.puntos, maxMs: 0).proyectar(lugar).d
+                if d < c.medio - 0.05, !m.cruces.contains(where: { $0.punto.dist(lugar) < $0.medio + MedidaCalle.acera + 2.5 }) { gentePorAcera = false }
+            }
+        case .bici: break
+        }
+    }
+    revisa(enCarril, "después de 90 s todos siguen sobre su pista")
+    revisa(carrosPorCalle, "los carros y camiones solo van por carriles")
+    revisa(gentePorAcera, "las personas solo van por las aceras y los pasos de cebra")
+    let f: FuenteObjetos = sim
+    let yo = YoEnMapa(x: 110, y: 55, rumbo: .pi / 2, v: 0, pista: nil, u: 0, largo: 4.6)
+    let vistos = f.objetos(yo: yo, t: 90, radio: 120)
+    revisa(f.lista && f.nombre == "Simulación" && !vistos.isEmpty && vistos.allSatisfy { $0.x * $0.x + $0.y * $0.y < 120 * 120 }, "la fuente da lo que hay alrededor, relativo a ti")
+    let cam: FuenteObjetos = FuenteCamara()
+    revisa(!cam.lista && cam.objetos(yo: yo, t: 0, radio: 100).isEmpty, "la cámara todavía no da nada (pronto)")
+    let r = FuenteSimulada.relativo(P2(5, 10), rumbo: .pi / 2)
+    revisa(abs(r.x - 5) < 1e-9 && abs(r.y - 10) < 1e-9, "yendo al norte: lo que está al este queda a tu derecha")
+    let r2 = FuenteSimulada.relativo(P2(0, 10), rumbo: 0)
+    revisa(abs(r2.x + 10) < 1e-9 && abs(r2.y) < 1e-9, "yendo al este: lo que está al norte queda a tu izquierda")
+    let ida = FuenteSimulada.absoluto(FuenteSimulada.relativo(P2(3, -7), rumbo: 0.7), rumbo: 0.7)
+    revisa(abs(ida.x - 3) < 1e-9 && abs(ida.y + 7) < 1e-9, "relativo y absoluto van y vuelven")
+}
+
+do {
+    // Frenar en el rojo: un carro a 40 m de la línea, a 10 m/s, con el rojo fijo.
+    let c = Cruce(nodo: 1, punto: P2(0, 0), eje: 0, desfase: 0, medio: 5)
+    let rojo = 15.0
+    revisa(Semaforo.luz(c, grupo: 0, t: rojo) == .rojo, "en el segundo 15 el grupo 0 tiene rojo")
+    let parada = Pista.Parada(u: 50, cruce: 0, grupo: 0)
+    var a = FuenteSimulada.Agente(id: 0, pista: 0, u: 10, v: 10, v0: 12, tipo: .carro, largo: 4.6, fase: 0)
+    for _ in 0..<600 { a.v = FuenteSimulada.idm(a, lider: nil, paradas: [parada], cruces: [c], t: rojo, dt: 0.05); a.u += a.v * 0.05 }
+    revisa(a.v < 0.05 && a.u + a.largo / 2 <= parada.u + 0.5, "con el rojo, el carro frena y se queda antes de la línea")
+    var b = FuenteSimulada.Agente(id: 1, pista: 0, u: 10, v: 10, v0: 12, tipo: .carro, largo: 4.6, fase: 0)
+    for _ in 0..<200 { b.v = FuenteSimulada.idm(b, lider: nil, paradas: [parada], cruces: [c], t: 2, dt: 0.05); b.u += b.v * 0.05 }
+    revisa(b.u > parada.u, "con el verde, pasa")
+    var d = FuenteSimulada.Agente(id: 2, pista: 0, u: 0, v: 10, v0: 12, tipo: .carro, largo: 4.6, fase: 0)
+    for _ in 0..<400 { d.v = FuenteSimulada.idm(d, lider: (u: 40, v: 0, largo: 4.6), paradas: [], cruces: [], t: 0, dt: 0.05); d.u += d.v * 0.05 }
+    revisa(d.u < 40 - 4.6 && d.v < 0.05, "no choca con el carro parado de adelante")
+}
+
+do {
+    // Tú sobre la ruta.
+    let r = RutaLocal([P2(0, 0), P2(0, 100)], desplazamiento: [1.65])
+    revisa(abs(r.total - 100) < 1e-6 && abs(r.puntos[0].x - 1.65) < 1e-9, "la ruta corrida a tu carril")
+    let p = r.pose(50)
+    revisa(abs(p.p.y - 50) < 1e-6 && abs(p.rumbo - .pi / 2) < 1e-9, "a mitad de la ruta, mirando al norte")
+    revisa(abs(r.proyectar(P2(4, 30)).s - 30) < 1e-6, "tu ubicación cae en su lugar de la ruta")
+    revisa(r.desde(40).count < r.puntos.count && abs(r.desde(40)[0].y - 40) < 1e-6, "el camino azul empieza donde vas")
+    var sg = SeguidorRuta()
+    sg.gps(s: 0, v: 10, t: 0)
+    var t = 0.0
+    for _ in 0..<30 { t += 1.0 / 30; sg.avanzar(dt: 1.0 / 30, t: t, total: 100) }
+    revisa(abs(sg.s - 10) < 1.5, "entre dos ubicaciones avanzas a tu velocidad (\(String(format: "%.1f", sg.s)) m)")
+    let antes = sg.s
+    sg.gps(s: 8, v: 10, t: t)
+    t += 1.0 / 30; sg.avanzar(dt: 1.0 / 30, t: t, total: 100)
+    revisa(abs(sg.s - antes) < 1, "si el GPS dice un poco menos, no brinca para atrás")
+    sg.gps(s: 90, v: 0, t: t)
+    t += 1.0 / 30; sg.avanzar(dt: 1.0 / 30, t: t, total: 100)
+    revisa(abs(sg.s - 90) < 1e-6, "si la ruta cambió (más de 60 m), va directo")
+    for _ in 0..<300 { t += 1.0 / 30; sg.avanzar(dt: 1.0 / 30, t: t, total: 100) }
+    revisa(sg.v < 0.1 && sg.s <= 100, "quieto, se queda quieto")
+}
+
+do {
+    // Los techos de los edificios.
+    let cuadro = Planta.triangulos([P2(0, 0), P2(10, 0), P2(10, 10), P2(0, 10)])
+    revisa(cuadro.count == 6, "un techo cuadrado son 2 triángulos")
+    let ele = [P2(0, 0), P2(20, 0), P2(20, 10), P2(10, 10), P2(10, 20), P2(0, 20)]
+    let t = Planta.triangulos(ele)
+    var area = 0.0
+    for k in stride(from: 0, to: t.count, by: 3) {
+        let a = ele[t[k]], b = ele[t[k + 1]], c = ele[t[k + 2]]
+        area += ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / 2
+    }
+    revisa(t.count == 12 && abs(area - 300) < 1e-6, "un techo en L: 4 triángulos que cubren sus 300 m² (sin salirse)")
+    revisa(Planta.triangulos(ele.reversed()).count == 12, "aunque la planta venga al revés")
+}
+
+do {
+    // Overpass: zonas, consulta y tope.
+    let k = ZonaOSM.clave(GuiaPunto(lat: 14.6049, lng: -90.5151))
+    let c = ZonaOSM.caja(k)!
+    revisa(c.sur <= 14.6049 && 14.6049 < c.norte && c.oeste <= -90.5151 && -90.5151 < c.este, "la zona contiene el punto")
+    revisa(ZonaOSM.cerca(GuiaPunto(lat: 14.6001, lng: -90.5151)).count == 2, "cerca del borde también pide la zona de al lado")
+    revisa(ZonaOSM.cerca(GuiaPunto(lat: 14.6049, lng: -90.5151)).count == 1, "en medio de la zona, solo esa")
+    revisa(ZonaOSM.consulta(c).contains("out geom") && ZonaOSM.consulta(c).contains("highway") && ZonaOSM.consulta(c).contains("building"), "la consulta pide calles y edificios con su forma")
+    revisa(ZonaOSM.vigente(guardado: 0, ahora: 13 * 86400) && !ZonaOSM.vigente(guardado: 0, ahora: 15 * 86400), "lo guardado sirve 14 días")
+    var l = LimiteOSM()
+    revisa(l.puede(0), "el primer pedido sale")
+    l.pedido(0)
+    revisa(!l.puede(30), "uno a la vez")
+    l.listo(1, codigo: 200)
+    revisa(!l.puede(10) && l.puede(16), "al menos 15 s entre pedidos")
+    l.pedido(16); l.listo(17, codigo: 429)
+    revisa(!l.puede(100) && l.puede(140), "si Overpass está ocupado, 2 minutos de pausa")
+    var h = LimiteOSM()
+    for i in 0..<20 { h.pedido(Double(i) * 20); h.listo(Double(i) * 20 + 1, codigo: 200) }
+    revisa(!h.puede(420) && h.puede(3700), "máximo 20 por hora")
 }
 
 print(fallos == 0 ? "Todo bien." : "\(fallos) fallo(s).")
