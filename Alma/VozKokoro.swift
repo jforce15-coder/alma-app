@@ -357,6 +357,15 @@ final class VocesLocales: ObservableObject {
             porPersonaje[p] = VozKokoroReglas.leer(d, p)
         }
         u.set(true, forKey: VozKokoroReglas.claveGratis)
+        // Respaldo de voz local (23-nov-2026): una sola vez, Alma con la voz del iPhone guardada pasa a la voz gratis.
+        if !u.bool(forKey: VozKokoroReglas.claveAlmaLocal) {
+            let k = "voz_local_" + VozKokoroReglas.Personaje.alma.rawValue
+            if let d = u.dictionary(forKey: k) {
+                let n = VozKokoroReglas.almaALocal(d)
+                u.set(n, forKey: k); porPersonaje[.alma] = VozKokoroReglas.leer(n, .alma)
+            }
+            u.set(true, forKey: VozKokoroReglas.claveAlmaLocal)
+        }
         modelo = modeloListo ? .listo : .falta
         gratis = gratisLista ? .listo : .falta
         cargarCatalogo(try? Data(contentsOf: catalogoLocal))
@@ -372,7 +381,7 @@ final class VocesLocales: ObservableObject {
 
     func poner(_ a: VozKokoroReglas.Ajustes, para p: VozKokoroReglas.Personaje) {
         var a = a
-        if !VozKokoroReglas.motores(p).contains(a.motor) { a.motor = .kokoro }   // Alma no tiene voz gratis
+        if !VozKokoroReglas.motores(p).contains(a.motor) { a.motor = .kokoro }
         porPersonaje[p] = a
         UserDefaults.standard.set(VozKokoroReglas.guardar(a), forKey: "voz_local_" + p.rawValue)
         if a.motor == .kokoro && !vozLista(a.voz) { descargarVoz(a.voz, celular: true) }

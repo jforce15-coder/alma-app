@@ -1390,7 +1390,11 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     /// registro de la voz del Hub (acción «vozCaida», #509: solo dónde, el motivo y cuánto tardó; nunca la frase).
     /// En un aviso nunca habla el iPhone (Juan, 14-nov-2026: «únicamente la voz de ElevenLabs»): suena la señal de Alma y
     /// el aviso queda en la notificación y en Pendientes.
-    private func hablarIphone(_ t: String, por: String, donde: String = "calle", ms: Int = 0) {
+    /// Respaldo de voz local (Juan, 23-nov-2026: «no la del iPhone, sino la local»): antes que el iPhone habla la voz local
+    /// de Alma (la voz gratis o Kokoro, en el teléfono). La del iPhone solo si la local no está o no sonó (queda anotado).
+    private func hablarIphone(_ t: String, por: String, donde: String = "calle", ms: Int = 0, soloIphone: Bool = false) {
+        // Un aviso tampoco lo dice el iPhone; la voz local de Alma sí (Respaldo de voz local): si no está, la señal.
+        if !soloIphone, !EstadoCalle.vozIphone(donde: donde), hablarLocal(t, por: por, donde: donde, ms: ms) { return }
         guard EstadoCalle.vozIphone(donde: donde) else {
             vozUsada = "Señal de Alma (" + por + ")"
             anotar("Aviso sin la voz de Alma (" + por + "): suena la señal y queda en la notificación; el iPhone no habla")
@@ -1403,6 +1407,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
             }
             return
         }
+        if !soloIphone, hablarLocal(t, por: por, donde: donde, ms: ms) { return }
         let u = AVSpeechUtterance(string: t)
         u.voice = VozIphone.elegida
         u.rate = AVSpeechUtteranceDefaultSpeechRate
@@ -1410,6 +1415,31 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         anotar("Voz del iPhone: " + VozIphone.nombre + " · " + por)
         sintetizador.speak(u)
         if !sinRed { llamarHub(["donde": "app · " + donde, "motivo": por, "ms": ms], accion: "vozCaida", timeout: 20) { _ in } }
+    }
+
+    /// La voz local de Alma para una frase: se arma entera en el teléfono y suena como el audio de Alma (VozKokoroReglas.wav).
+    /// false: no hay voz local lista (la voz gratis y Kokoro aún sin bajar).
+    private var hablaLocal: HablaPorFrases?
+    private func hablarLocal(_ t: String, por: String, donde: String, ms: Int) -> Bool {
+        guard let m = VocesLocales.shared.motor(para: .alma) else { return false }
+        var a = ClaudioLocalReglas.Ajustes(); a.hombre = false; a.tono = 1
+        let hz = ClaudioLocalReglas.hzIphone
+        let h = HablaPorFrases(principal: m, respaldo: MotorIphone(voz: VozIphone.elegida, ajustes: a), hz: hz)
+        hablaLocal?.cancelar(); hablaLocal = h
+        h.paso = { [weak self] x in self?.anotar(x) }
+        var pcm = Data()
+        let mio = turnoVoz
+        vozUsada = "Alma (voz local · " + por + ")"
+        anotar("Voz local de Alma (" + m.nombre + ") · " + por)
+        h.decir(ClaudioLocalReglas.paraDecir(t), trozo: { pcm.append($0) }, fin: { [weak self] in
+            guard let self, self.turnoVoz == mio, self.hablaLocal === h else { return }
+            self.hablaLocal = nil
+            if pcm.isEmpty || !self.tocar(VozKokoroReglas.wav(pcm, hz: hz), voz: "Alma (voz local)") {
+                self.hablarIphone(t, por: por + " · la voz local no sonó", donde: donde, ms: ms, soloIphone: true)
+            }
+        })
+        if !sinRed { llamarHub(["donde": "app · " + donde, "motivo": por + " (habla la voz local)", "ms": ms], accion: "vozCaida", timeout: 20) { _ in } }
+        return true
     }
 
     /// Las frases cortas quedan con la voz de Alma (en memoria, 40 como mucho): la próxima vez suenan sin esperar al Hub.
@@ -1444,6 +1474,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     private func callar() {
         trasHablar = nil
         turnoVoz += 1
+        hablaLocal?.cancelar(); hablaLocal = nil
         if sintetizador.isSpeaking { sintetizador.stopSpeaking(at: .immediate) }
         reproductor?.stop(); reproductor = nil
     }

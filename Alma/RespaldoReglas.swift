@@ -97,6 +97,105 @@ enum RespaldoReglas {
         return a.count % 2 == 0 ? a : a.dropLast()
     }
 
+    // MARK: - Respaldo de voz local (sin créditos de ElevenLabs; Juan, 23-nov-2026)
+
+    /// Juan: «cuando los créditos de ElevenLabs llegan a su límite, deberíamos pasar inmediatamente a voz local. No la del
+    /// iPhone, sino la local que estuvimos desarrollando». En TODOS los modos (llamada, Modo calle, conferencia), Alma sigue
+    /// con esta misma conversación local (ClaudioLocal en modo .respaldo: dictado, el Hub piensa por la acción calle y habla
+    /// la voz local del teléfono). Por qué entra:
+    ///   · creditos: ElevenLabs dijo que no (cuota, créditos, 402/429, «agent not available», call_initialization_error,
+    ///     cierre 3000) o el Hub ya sabe que no hay (elevenlabs_disponible falso). No vuelve sola en la misma llamada: así
+    ///     no se reintenta ElevenLabs en bucle; la próxima llamada pregunta al Hub.
+    ///   · otra: con internet, ElevenLabs no conectó al empezar (otro error o `esperaLocal` s sin contestar). Vuelve sola
+    ///     como la voz de respaldo (20 s de señal estable, en un silencio, y 2 min entre intentos).
+    ///   · red: sin internet (la voz de respaldo de siempre).
+    enum Causa: String { case creditos, red, otra }
+
+    /// Lo que dice ElevenLabs cuando no hay con qué pagar la voz (o el agente no está disponible por eso).
+    static func esDeCreditos(codigo: Int, motivo: String) -> Bool {
+        if [3000, 402, 429].contains(codigo) { return true }
+        return motivo.range(of: "quota|credit|crédito|usage limit|character limit|insufficient|payment|not available|call_initialization|\\b(3000|402|429)\\b",
+                            options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// Por qué no siguió ElevenLabs: sin internet, por créditos o por otra cosa.
+    static func causa(hayRed: Bool, codigo: Int, motivo: String) -> Causa {
+        if !hayRed { return .red }
+        return esDeCreditos(codigo: codigo, motivo: motivo) ? .creditos : .otra
+    }
+
+    /// Cuánto se espera a que ElevenLabs conteste al empezar antes de seguir con la voz local (Juan: «no conecta en ~4 s»).
+    static let esperaLocal: TimeInterval = 4
+
+    /// Tras un fallo por créditos en este teléfono, la llamada siguiente empieza en local aunque la ficha (pedida de antemano)
+    /// todavía diga que hay: hasta que el Hub lo sepa. 30 min; la prueba ligera del Hub (probar) la salta.
+    static let memoriaFallo: TimeInterval = 30 * 60
+
+    enum Motor: String { case elevenlabs, local }
+
+    /// ¿Con qué empieza la llamada de Alma? `disponible` y `probar` vienen de la ficha del Hub (vozlocal.js): sin el dato
+    /// (un Hub viejo), ElevenLabs. `probar`: la prueba ligera (una cada 6 h mientras no hay créditos) intenta ElevenLabs.
+    static func motorAlEmpezar(disponible: Bool?, probar: Bool, falloLocal: Date?, ahora: Date) -> Motor {
+        if probar { return .elevenlabs }
+        if disponible == false { return .local }
+        if let f = falloLocal, ahora.timeIntervalSince(f) < memoriaFallo, disponible != true || ahora.timeIntervalSince(f) < 120 { return .local }
+        return .elevenlabs
+    }
+
+    /// ¿La voz local sigue tras este fallo de ElevenLabs? Por créditos, siempre (también a media llamada). Al empezar (nunca
+    /// conectó), siempre: con internet es «otra» y sin internet la voz de respaldo. Ya conectada y por otra cosa: no (se
+    /// reabre como siempre; la voz de respaldo decide con trasCorte).
+    static func aLocal(causa: Causa, conectada: Bool) -> Bool { causa == .creditos || !conectada }
+
+    /// Un cierre en los primeros segundos tras conectar cuenta como «no conectó» (el error de inicio puede llegar justo
+    /// después del saludo del socket).
+    static let inicioCorto: TimeInterval = 3
+    static func llegoAConectar(_ conectada: TimeInterval?) -> Bool { (conectada ?? 0) >= inicioCorto }
+
+    /// ¿Vuelve sola a ElevenLabs en esta misma llamada? Solo si no fue por créditos (no se reintenta en bucle).
+    static func vuelveSola(_ c: Causa) -> Bool { c != .creditos }
+
+    /// El aviso corto que se ve (pantalla de bloqueo, la llamada y los pasos). Nunca «poca señal» si la causa es otra.
+    static func aviso(_ c: Causa) -> String {
+        switch c {
+        case .creditos: return "Voz local: sin créditos de ElevenLabs"
+        case .otra: return "Voz local: ElevenLabs no conectó"
+        case .red: return "Voz local: sin internet"
+        }
+    }
+
+    /// Lo que Alma dice al pasar a su voz local. Con un pedido ya dicho (Modo calle, conferencia) no saluda: va directo a
+    /// contestarlo (frase vacía). A media llamada dice qué pasó y pregunta qué le decían.
+    static func frase(_ c: Causa, conectada: Bool, conPedido: Bool) -> String {
+        if c == .red { return conectada ? fraseSeFue : fraseAlEmpezar }
+        if conPedido && !conectada { return "" }
+        switch (c, conectada) {
+        case (.creditos, false): return "Voz local: sin créditos de ElevenLabs. Te escucho."
+        case (.creditos, true): return "Se acabaron los créditos de ElevenLabs; sigo con mi voz local. ¿Qué me decías?"
+        case (_, false): return "ElevenLabs no conectó; sigo con mi voz local. Te escucho."
+        default: return "Se cortó ElevenLabs; sigo con mi voz local. ¿Qué me decías?"
+        }
+    }
+
+    /// Lo que se le avisa al Hub (acción vozLocal): el registro de la voz local y si ElevenLabs falló por créditos.
+    /// evento: entra · sale · eleven_ok · eleven_fallo. modo: llamada · calle · conferencia. Sin nada de la plática.
+    static func registro(token: String, sesion: String, evento: String, causa: Causa?, modo: String, voz: String = "", detalle: String = "") -> [String: Any] {
+        var b: [String: Any] = ["hub": 1, "action": "vozLocal", "app": "alma", "token": token, "session": sesion, "evento": evento, "modo": modo]
+        if let c = causa { b["causa"] = c.rawValue }
+        if !voz.isEmpty { b["voz"] = String(voz.prefix(60)) }
+        if !detalle.isEmpty { b["detalle"] = String(detalle.prefix(120)) }
+        return b
+    }
+
+    /// El modo de la llamada, para el registro.
+    static func modo(calle: Bool, conferencia: Bool) -> String { calle ? "calle" : conferencia ? "conferencia" : "llamada" }
+
+    /// En conferencia, la voz local no tiene la ficha de ElevenLabs: lo último que se dijo va como nota del primer turno.
+    static func notaConferencia(_ charla: String) -> String {
+        let t = charla.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "Modo conferencia: Juan está en una reunión; contesta solo lo que te piden, corto." + (t.isEmpty ? "" : " Lo último que se dijo: " + String(t.suffix(300)))
+    }
+
     // MARK: - Lo guardado sin internet
 
     struct Pendiente: Codable, Equatable { let texto: String; let cuando: Date }

@@ -120,10 +120,13 @@ revisa(K.aGratis(["motor": "kokoro", "voz": "em_santa"])?["motor"] as? String ==
        "lo guardado con Kokoro pasa a la voz gratis y Kokoro queda con su voz de respaldo")
 revisa(K.aGratis(["motor": "iphone"])?["motor"] as? String == "iphone" && K.aGratis(nil) == nil, "lo de la voz del iPhone se respeta")
 revisa(K.leer(["motor": "pocket"], .maricarmen).motor == .pocket, "la voz gratis se lee")
-// Alma · voz de respaldo (Hub #966): tercer personaje, de fábrica la voz del iPhone y sin voz gratis propia.
-revisa(K.deFabrica(.alma).motor == .iphone, "Alma: de fábrica, la voz del iPhone (nada cambia hasta que Juan elija)")
-revisa(!K.motores(.alma).contains(.pocket) && K.motores(.claudio) == K.Motor.allCases, "Alma sin voz gratis; Claudio con las tres")
-revisa(K.leer(["motor": "pocket"], .alma).motor == .kokoro, "Alma con «gratis» guardado pasa a Kokoro")
+// Alma · voz local (Hub #966 y Respaldo de voz local, 23-nov-2026: «no la del iPhone, sino la local»): de fábrica la voz gratis.
+revisa(K.deFabrica(.alma).motor == .pocket, "Alma: de fábrica, la voz gratis (no la del iPhone)")
+revisa(K.motores(.alma) == K.Motor.allCases && K.motores(.claudio) == K.Motor.allCases, "Alma también con las tres (voz gratis, Kokoro, iPhone)")
+revisa(K.leer(["motor": "pocket"], .alma).motor == .pocket, "Alma con «gratis» guardado se lee")
+revisa(K.almaALocal(["motor": "iphone", "voz": "ef_dora"])?["motor"] as? String == "pocket" && K.almaALocal(["motor": "iphone", "voz": "ef_dora"])?["voz"] as? String == "ef_dora",
+       "una sola vez: Alma con la voz del iPhone guardada pasa a la voz gratis (Kokoro con su voz, detrás)")
+revisa(K.almaALocal(["motor": "kokoro"])?["motor"] as? String == "kokoro" && K.almaALocal(nil) == nil, "lo que Juan eligió con Kokoro se respeta")
 revisa(K.leer(["motor": "kokoro", "voz": "ef_dora"], .alma).motor == .kokoro, "Alma con Kokoro se lee")
 revisa(K.Personaje.allCases.count == 3 && K.nombre(.alma).hasPrefix("Alma"), "tres personajes con su nombre")
 let leido = K.leer(["motor": "iphone", "voz": "propia_1", "velocidad": 9, "acento": "es"], .claudio)

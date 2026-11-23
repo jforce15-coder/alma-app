@@ -81,7 +81,8 @@ final class ClaudioLocal: NSObject {
         super.init()
     }
 
-    /// La voz de respaldo de Alma (Hub #657): sin ficha (con poca señal no hace falta pedirla); abre con `frase`.
+    /// La voz de respaldo de Alma (Hub #657): sin ficha (con poca señal no hace falta pedirla); abre con `frase`. También el
+    /// Respaldo de voz local (sin créditos de ElevenLabs): la misma conversación; `frase` vacía no saluda.
     init?(respaldo frase: String) {
         guard SFSpeechRecognizer.authorizationStatus() == .authorized,
               let r = SFSpeechRecognizer(locale: Locale(identifier: "es-MX")), r.isAvailable else { return nil }
@@ -138,7 +139,7 @@ final class ClaudioLocal: NSObject {
         } ?? "la de por defecto"
         let lv = vozLocal.isEmpty || vozLocal == "voz del iPhone" ? v : vozLocal + " (respaldo: " + v + ")"
         if modo == .maricarmen { return "Maricarmen · " + (vozES ? "voz de ElevenLabs " + MaricarmenReglas.vozElevenLabs + " (respaldo: " + lv + ")" : lv) + (reconocedor.supportsOnDeviceRecognition ? " · dictado en el teléfono" : " · dictado de Apple") }
-        if modo == .respaldo { return "voz de respaldo de Alma · " + v + (reconocedor.supportsOnDeviceRecognition ? " · dictado en el teléfono" : " · dictado de Apple") }
+        if modo == .respaldo { return "voz local de Alma · " + lv + (reconocedor.supportsOnDeviceRecognition ? " · dictado en el teléfono" : " · dictado de Apple") }
         return (saludoAudio != nil ? "voz de ElevenLabs (respaldo: " + lv + ")" : lv) + (reconocedor.supportsOnDeviceRecognition ? " · dictado en el teléfono" : " · dictado de Apple")
     }
 
@@ -163,7 +164,9 @@ final class ClaudioLocal: NSObject {
         paso?(modo == .respaldo ? "Alma con la voz de respaldo · " + descripcion : modo == .maricarmen ? "Con " + descripcion : "Claudio local · " + descripcion)
         historial = ClaudioLocalReglas.sumar(historial, .init(deClaudio: true, texto: saludo))
         habla.paso = { [weak self] t in self?.paso?(t) }
-        if vozES { conVozES(saludo) { [weak self] a in self?.decir(self?.saludo ?? "", audio: a) } } else { decir(saludo, audio: saludoAudio) }
+        // Respaldo de voz local (23-nov-2026): con el pedido ya dicho (Modo calle, conferencia) no hay saludo: escucha y contesta.
+        if saludo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { if ocupadoHasta == .distantFuture { ocupadoHasta = Date() } }
+        else if vozES { conVozES(saludo) { [weak self] a in self?.decir(self?.saludo ?? "", audio: a) } } else { decir(saludo, audio: saludoAudio) }
         reloj = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in self?.revisar() }
     }
 

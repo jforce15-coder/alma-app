@@ -24,8 +24,9 @@ enum VozKokoroReglas {
 
     // MARK: - Personajes y su voz
 
-    /// alma: la voz de respaldo de Alma (cuando falla la señal o habla sin ElevenLabs; Hub #966). Sin voz gratis propia:
-    /// Kokoro o la voz del iPhone (de fábrica, la del iPhone, como siempre).
+    /// alma: la voz local de Alma (cuando falla la señal o se acaban los créditos de ElevenLabs; Hub #966 y Respaldo de voz
+    /// local, 23-nov-2026). Juan: «no la del iPhone, sino la local que estuvimos desarrollando»: de fábrica la voz gratis
+    /// (Alma todavía no tiene la suya: por ahora la de Maricarmen, VozPocketReglas.alma), Kokoro detrás y la del iPhone al final.
     enum Personaje: String, CaseIterable { case claudio, maricarmen, alma }
     /// pocket: la voz gratis (VozPocketReglas.swift, temporal), con Kokoro de respaldo.
     enum Motor: String, CaseIterable { case pocket, kokoro, iphone }
@@ -45,19 +46,28 @@ enum VozKokoroReglas {
         switch p {
         case .claudio: return Ajustes(motor: .pocket, voz: "em_alex", velocidad: 1.05, acento: .latino)
         case .maricarmen: return Ajustes(motor: .pocket, voz: "ef_dora", velocidad: 1.0, acento: .espana)
-        case .alma: return Ajustes(motor: .iphone, voz: "ef_dora", velocidad: 1.0, acento: .latino)
+        case .alma: return Ajustes(motor: .pocket, voz: "ef_dora", velocidad: 1.0, acento: .latino)
         }
     }
 
-    /// Los motores que puede usar cada personaje: Alma no tiene voz gratis (las de Pocket son clones de Claudio y Maricarmen).
-    static func motores(_ p: Personaje) -> [Motor] { p == .alma ? [.kokoro, .iphone] : Motor.allCases }
+    /// Los motores que puede usar cada personaje: los tres (Alma, desde el Respaldo de voz local, también la voz gratis).
+    static func motores(_ p: Personaje) -> [Motor] { Motor.allCases }
+
+    /// Una sola vez (Respaldo de voz local, 23-nov-2026): Alma con la voz del iPhone guardada pasa a la voz gratis (Juan: «no
+    /// la del iPhone»). La del iPhone queda solo como último recurso, si la local no carga.
+    static let claveAlmaLocal = "voz_local_alma_local_v1"
+    static func almaALocal(_ d: [String: Any]?) -> [String: Any]? {
+        guard var d, (d["motor"] as? String) == Motor.iphone.rawValue else { return d }
+        d["motor"] = Motor.pocket.rawValue
+        return d
+    }
 
     /// Cómo se llama el personaje en Ajustes → Voces locales.
     static func nombre(_ p: Personaje) -> String {
         switch p {
         case .claudio: return "Claudio local"
         case .maricarmen: return "Maricarmen"
-        case .alma: return "Alma · voz de respaldo"
+        case .alma: return "Alma · voz local"
         }
     }
 
