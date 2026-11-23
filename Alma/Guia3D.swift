@@ -65,6 +65,7 @@ final class MotorGuia3D: NSObject, ObservableObject, SCNSceneRendererDelegate {
 
     // Nodos fijos de la escena.
     private let ciudad = SCNNode()
+    private let suelo = Guia3DMallas.suelo()
     private let rutaNodo = SCNNode()
     private let yoNodo = SCNNode()
     private let conoNodo = SCNNode()
@@ -209,7 +210,7 @@ final class MotorGuia3D: NSObject, ObservableObject, SCNSceneRendererDelegate {
         let sol = SCNNode(); sol.light = SCNLight(); sol.light?.type = .directional; sol.light?.intensity = 620
         sol.eulerAngles = SCNVector3(-1.05, -0.6, 0)
         escena.rootNode.addChildNode(amb); escena.rootNode.addChildNode(sol)
-        escena.rootNode.addChildNode(Guia3DMallas.suelo())
+        escena.rootNode.addChildNode(suelo)
         escena.rootNode.addChildNode(ciudad)
         escena.rootNode.addChildNode(rutaNodo)
 
@@ -289,6 +290,7 @@ final class MotorGuia3D: NSObject, ObservableObject, SCNSceneRendererDelegate {
         if cadaSemaforo > 0.25 { cadaSemaforo = 0; semaforos(pq.mapa) }
 
         // Tu medio, la luz de Alma y la de rumbo (hacia donde mira el teléfono; sin brújula, hacia donde vas).
+        suelo.position = SCNVector3(Float(yo.x), 0, Float(-yo.y))   // el suelo te sigue (viajes largos)
         yoNodo.position = SCNVector3(Float(yo.x), medio == .pie ? 0.14 : 0.04, Float(-yo.y))
         yoNodo.eulerAngles.y = Float(yo.rumbo)
         animarTuyo(medio, v: v, quieto: q)
