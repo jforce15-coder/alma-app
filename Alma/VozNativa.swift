@@ -34,6 +34,10 @@ import UserNotifications
 ///   iPhone, el Hub contesta con su mismo prompt): las sesiones largas de trabajo no gastan créditos de voz.
 /// · Voz de respaldo (Hub #657, RespaldoReglas.swift): con problemas de conexión Alma sigue la llamada sin ElevenLabs (dictado
 ///   y voz de mujer del iPhone; el Hub contesta por la acción calle). Vuelve sola a su voz cuando la señal está estable.
+/// · Respaldo de voz local (Juan, 23-nov-2026; RespaldoReglas.swift): sin créditos de ElevenLabs (lo dice la ficha del Hub,
+///   elevenlabs_disponible) o si ElevenLabs no conecta al empezar (créditos, error 3000, o 4 s sin contestar), Alma sigue en
+///   esa misma llamada, en todos los modos, con la misma conversación local y su voz local del teléfono (la voz gratis; la
+///   del iPhone solo si la local no carga). Avisa «Voz local: sin créditos de ElevenLabs» y lo anota en el Hub (vozLocal).
 /// · Saludos grabados (Hub #724, SaludosGrabados.swift): pasada la señal, Alma saluda al instante con una frase ya grabada con
 ///   su voz (guardada en el teléfono) mientras ElevenLabs conecta, y ElevenLabs no saluda otra vez. Si la llamada termina
 ///   porque no conectó, Alma dice el Aviso de volver a llamar con su voz.
@@ -88,6 +92,20 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private var cortesRed: [Date] = []
     private var relojRespaldo: Timer?
     private var intentoVolver: Date?
+    /// Respaldo de voz local (RespaldoReglas, 23-nov-2026): por qué Alma va con su voz local en esta llamada (nil: no va),
+    /// el modo en que entró (para el registro), si esta conexión con ElevenLabs es la prueba ligera del Hub (o la primera
+    /// tras un fallo: al conectar se avisa) y si ya volvió una vez a ElevenLabs tras un fallo que no fue por créditos.
+    private var causaLocal: RespaldoReglas.Causa?
+    private var modoLocal = "llamada"
+    private var probandoEleven = false
+    private var volvioOtra = false
+    /// El último fallo de ElevenLabs por créditos en este teléfono (RespaldoReglas.memoriaFallo).
+    private var falloCreditos: Date? {
+        get { UserDefaults.standard.object(forKey: "voz_eleven_fallo_creditos") as? Date }
+        set { if let n = newValue { UserDefaults.standard.set(n, forKey: "voz_eleven_fallo_creditos") } else { UserDefaults.standard.removeObject(forKey: "voz_eleven_fallo_creditos") } }
+    }
+    /// Despedida única también con la voz local de Alma (no con Claudio local ni con Maricarmen).
+    private var despideAlma: Bool { agente == .alma && (local == nil || local?.modo == .respaldo) }
     /// Alma sin ElevenLabs por el Chat con Alma: la voz de respaldo o Maricarmen, su alter ego (Hub #666).
     private var enRespaldo: Bool { local?.modo == .respaldo || local?.modo == .maricarmen }
     /// Solo en una llamada normal con Alma: el Modo calle y la conferencia tienen su propio camino sin ElevenLabs.
@@ -953,7 +971,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         }
         sonido("alma-inicio", llamada: true)   // el segundo beep: el de la llamada a Alma, suena siempre (también en conferencia): lo que digas se guarda mientras conecta
         infoBloqueo("Te escucho…")
-        cortesRed = []; intentoVolver = nil
+        cortesRed = []; intentoVolver = nil; causaLocal = nil; probandoEleven = false; volvioOtra = false
         if puedeRespaldo && !Senal.shared.hayRed {   // sin internet: ni se pide la ficha
             paso("Sin internet: Alma va con la voz de respaldo"); conectar(agente: "", ficha: VozNativa.fichaRespaldo); return
         }
@@ -1037,6 +1055,21 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if !arrancarRespaldo(frase: RespaldoReglas.fraseAlEmpezar) { fallo("No hay internet y la voz de respaldo no está lista: falta el permiso del dictado (Ajustes del iPhone → Alma → Reconocimiento de voz).", conexion: true) }
             return
         }
+        // Respaldo de voz local (RespaldoReglas, 23-nov-2026): si el Hub ya sabe que no hay créditos de ElevenLabs (o este
+        // teléfono acaba de fallar por eso), Alma empieza directo con su voz local, en cualquier modo, sin perder segundos.
+        if self.agente == .alma {
+            let disponible = ficha["elevenlabs_disponible"] as? Bool, probar = (ficha["elevenlabs_probar"] as? Bool) == true
+            probandoEleven = probar || falloCreditos != nil
+            if RespaldoReglas.motorAlEmpezar(disponible: disponible, probar: probar, falloLocal: falloCreditos, ahora: Date()) == .local {
+                let por = (ficha["elevenlabs_motivo"] as? String) ?? "este teléfono falló por créditos hace poco"
+                paso("ElevenLabs sin créditos (" + String(por.prefix(90)) + "): Alma empieza con su voz local")
+                if !arrancarLocal(.creditos, conectada: false, detalle: "el Hub dice que no hay créditos") {
+                    fallo("No hay créditos de ElevenLabs y la voz local no está lista: falta el permiso del dictado (Ajustes del iPhone → Alma → Reconocimiento de voz).", conexion: true)
+                }
+                return
+            }
+            if probar { paso("Prueba ligera: intento ElevenLabs una vez (el Hub lo deja cada 6 h sin créditos)") }
+        }
         // Claudio local (Hub #629): Claudio va sin ElevenLabs (sin créditos de voz). Juan, 19-nov-2026: «Claudio y Maricarmen
         // solo deben trabajar con voz local»: si Claudio local no está listo, ya no se abre su agente de ElevenLabs.
         if self.agente == .claudio {
@@ -1065,9 +1098,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // llamada anterior (o del agente de antes de cambiar) ya no puede cortar la conexión de ahora.
         intentoConexion += 1
         let intento = intentoConexion, quien = self.agente.nombre
-        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+        // Respaldo de voz local: con Alma se espera 4 s (RespaldoReglas.esperaLocal) y sigue su voz local en esa llamada.
+        let esperaConexion: TimeInterval = self.agente == .alma ? RespaldoReglas.esperaLocal : 12
+        DispatchQueue.main.asyncAfter(deadline: .now() + esperaConexion) { [weak self] in
             guard let self, LlamadaContinua.vencio(intentoDelReloj: intento, intentoActual: self.intentoConexion, conectando: self.estado == .conectando) else { return }
-            self.corte(quien + " no contestó. Revisa tu internet.")
+            self.corte(quien + String(format: " no contestó en %.0f s", esperaConexion) + (Senal.shared.hayRed ? "" : ". Revisa tu internet."))
         }
         var dv = ficha["dynamic_variables"] as? [String: Any] ?? [:]
         segundosLargo = (ficha["conferencia_tras"] as? NSNumber).map { max(30, $0.doubleValue) } ?? 240
@@ -1358,6 +1393,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                     if LlamadaContinua.cierreVistoAlEscuchar(codigo: tarea.closeCode.rawValue) {
                         self.cerrado(tarea, code: tarea.closeCode, reason: tarea.closeReason); return
                     }
+                    // El saludo del socket contestó 402 o 429 (sin créditos o cuota): Respaldo de voz local.
+                    let http = (tarea.response as? HTTPURLResponse)?.statusCode ?? 0
+                    if http == 402 || http == 429 { self.corte("ElevenLabs contestó \(http) al conectar", sinCreditos: true); return }
                     self.corte("La voz se cortó: \(e.localizedDescription)")
                 }
             }
@@ -1393,6 +1431,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 }
             }
             turnoJuan = nil; respuestaVoz = nil; palabrasTurnoJuan = 0   // conversación nueva: sin turnos pendientes
+            // Respaldo de voz local: ElevenLabs sí conectó (la prueba ligera o tras volver): el Hub lo sabe y Alma deja la local.
+            if agente == .alma, local == nil {
+                if probandoEleven { probandoEleven = false; falloCreditos = nil; reportarLocal("eleven_ok", nil, detalle: "ElevenLabs conectó") }
+                if let c = causaLocal { causaLocal = nil; reportarLocal("sale", c, detalle: "volvió ElevenLabs") }
+            }
             paso("Alma conectada · te escucha" + (colaVoz.isEmpty ? "" : String(format: " (%.1f s dichos mientras conectaba)", Double(colaVoz.count) * 0.128)))
             if inicioEnviado { for c in colaVoz { mandar(["user_audio_chunk": c]) }; colaVoz = [] }   // si no, se mandan tras la ficha
             // Hub #679: «Alma, pásame con Maricarmen» dicho al Modo calle o al inicio con escucha llega aquí como el primer
@@ -1477,7 +1520,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             }
             // Despedida única (guardia 23-nov-2026): una segunda despedida sin nada nuevo de Juan no suena y la llamada se corta.
             // Si Alma ya usó end_call, la despedida que lo acompaña sí suena (es la única; ElevenLabs cuelga después).
-            if let t = ev["agent_response"] as? String, agente == .alma, local == nil, !endCallVisto, DespedidaUnica.esDespedida(t),
+            if let t = ev["agent_response"] as? String, despideAlma, !endCallVisto, DespedidaUnica.esDespedida(t),
                DespedidaUnica.queHace(antes: ultimaDespedida, juanSiguio: juanSiguio, continua: despedidaContinua) == .segunda {
                 callarRespuesta(eid); paso("Alma iba a despedirse otra vez: no suena")
                 if !herramienta { cortarPorDespedida("Alma iba a despedirse por segunda vez: se corta ya") }
@@ -1487,7 +1530,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if let t = ev["agent_response"] as? String { emitir(["tipo": "alma", "texto": t]); linea(true, t); Companero.shared.sub(alma: true, t) }   // modo compañero (Hub #607)
             // Despedida única (Juan, 19-nov-2026): si Alma se despidió en una llamada normal y nadie habla en unos segundos, la app cuelga.
             // Guardia 23-nov-2026: también en conversación continua (calle, conferencia, llamada larga), ahí con corte rápido.
-            if let t = ev["agent_response"] as? String, agente == .alma, local == nil, DespedidaUnica.esDespedida(t) { cerrarTrasDespedida() }
+            if let t = ev["agent_response"] as? String, despideAlma, DespedidaUnica.esDespedida(t) { cerrarTrasDespedida() }   // también con su voz local
             if let j = turnoJuan, respuestaVoz.map({ $0 < j }) ?? true { paso(String(format: "%@ contestó en %.1f s", agente.nombre, Date().timeIntervalSince(j))) }
             respuestaVoz = Date()
         case "user_transcript":
@@ -1952,6 +1995,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let charla = pasarAConferencia ? charlaReciente : []   // de qué se hablaba: el modo conferencia lo lleva de contexto
         pausaT?.cancel(); pausaT = nil; pausada = false; cerrarTrasRespuesta = false; colaVoz = []; saludoDesde = nil; inicioEnviado = false; antesDeFicha = []; mudo = false; enChat = false; player.volume = LlamadaContinua.volumenVoz
         let habia = estado == .hablando || estado == .conectando
+        if let c = causaLocal { causaLocal = nil; reportarLocal("sale", c, detalle: "terminó la llamada") }   // Respaldo de voz local
         relojEspera?.invalidate(); relojEspera = nil; espera = nil
         conferencia = nil; textoInicial = nil; alOir = false; pantalla = nil; vistaPendiente = nil; porAviso = nil
         cambiando = false; volviendo = false; reabierta = nil; despedidaDesde = nil; ultimaDespedida = nil; endCallVisto = false
@@ -2065,7 +2109,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let espera = continua ? DespedidaUnica.trasContinua : DespedidaUnica.tras
         paso((porEndCall ? "Alma usó end_call" : "Alma se despidió") + String(format: ": cuelga si no dices nada en %.1f s", espera) + (continua ? " (conversación continua)" : ""))
         Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] t in
-            guard let self, self.despedidaDesde == desde, self.inicioLlamada == llamada, self.agente == .alma, self.local == nil,
+            guard let self, self.despedidaDesde == desde, self.inicioLlamada == llamada, self.despideAlma,
                   self.estado == .hablando || self.estado == .conectando else { t.invalidate(); return }
             let colgo = self.endCallVisto
             if !colgo, let j = self.juanSiguio, j >= desde { t.invalidate(); self.despedidaDesde = nil; self.paso("Hablaste tras la despedida: la llamada sigue"); return }
@@ -2545,9 +2589,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         guard estado == .conectando || estado == .hablando else { return }
         // Guardia 18-nov-2026: por qué se cerró (código y motivo de ElevenLabs) y si Juan quedó esperando respuesta.
         paso("Cierre del socket: \(code.rawValue)" + (por.isEmpty ? "" : " (" + String(por.prefix(60)) + ")") + cierreNota())
-        // Sin créditos de voz: decirlo claro, no solo colgar.
-        if por.range(of: "quota_exceeded|credits|quota", options: [.regularExpression, .caseInsensitive]) != nil {
-            corte("Se acabaron los créditos de voz de Alma en ElevenLabs. Recárgalos y vuelve a llamarla; mientras, escríbele por el chat.", sinCreditos: true); return
+        // Sin créditos de voz (cuota, 402/429, error 3000 «agent not available»): Alma sigue con su voz local (Respaldo de voz
+        // local, RespaldoReglas.esDeCreditos); solo si la voz local no está lista se dice el error.
+        if RespaldoReglas.esDeCreditos(codigo: code.rawValue, motivo: por) {
+            corte("ElevenLabs sin créditos (cierre \(code.rawValue)" + (por.isEmpty ? "" : ": " + String(por.prefix(60))) + ")", sinCreditos: true); return
         }
         if code == .normalClosure && estado == .hablando {
             let conectada = Date().timeIntervalSince(conectadaDesde)
@@ -2579,6 +2624,16 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             corteEnInterrupcion = m; return
         }
         let conectada: TimeInterval? = estado == .hablando ? Date().timeIntervalSince(conectadaDesde) : nil
+        // Respaldo de voz local (RespaldoReglas, 23-nov-2026): sin créditos, siempre; si ElevenLabs no llegó a conectar con
+        // internet, también (en ese mismo intento, en cualquier modo). Sin internet sigue la voz de respaldo de siempre.
+        if agente == .alma, local == nil, !cambiando {
+            let c: RespaldoReglas.Causa = !Senal.shared.hayRed ? .red : sinCreditos ? .creditos : .otra
+            let llego = RespaldoReglas.llegoAConectar(conectada)
+            if RespaldoReglas.aLocal(causa: c, conectada: c == .red ? conectada != nil : llego), c != .red || puedeRespaldo {
+                if c == .red { cortesRed = RespaldoReglas.sumarCorte(cortesRed, ahora: Date()); Senal.shared.anotarCorte() }
+                pasarALocal(c, por: m, conectada: llego); return
+            }
+        }
         // Voz de respaldo (Hub #657): sin internet, si ElevenLabs no conectó o si es el segundo corte en 3 min, Alma sigue
         // con la voz del teléfono en vez de volver a abrir (o de colgar con el error).
         if puedeRespaldo, !sinCreditos, local == nil {
@@ -2651,8 +2706,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     /// Alma sigue con la voz del teléfono. Habla como el socket (igual que Claudio local), así el resto de la llamada no cambia.
     /// false: el dictado no tiene permiso o no está disponible.
+    /// `nota`: lo que la voz local sabe antes del primer turno (en conferencia, lo último que se dijo). `vigilar`: vuelve sola
+    /// a ElevenLabs con la señal estable (no sin créditos: RespaldoReglas.vuelveSola).
     @discardableResult
-    private func arrancarRespaldo(frase: String) -> Bool {
+    private func arrancarRespaldo(frase: String, nota: String? = nil, vigilar: Bool = true) -> Bool {
         guard let l = ClaudioLocal(respaldo: frase) else { paso("La voz de respaldo no está lista (falta el permiso del dictado o no está disponible)"); return false }
         local = l
         l.paso = { [weak self] t in self?.paso(t) }
@@ -2665,9 +2722,60 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             l.avisar(RespaldoReglas.fraseMandado + " " + h)
         }
         inicioEnviado = true; saludoDesde = nil; colaVoz = []; antesDeFicha = []; cambiando = false
+        if let n = nota, !n.isEmpty { l.recibir(["type": "contextual_update", "text": n]) }
         l.empezar()
-        vigilarRespaldo()
+        if vigilar { vigilarRespaldo() }
         return true
+    }
+
+    // MARK: - Respaldo de voz local (RespaldoReglas, 23-nov-2026)
+
+    /// Alma sigue con su voz local en esta misma llamada (cualquier modo): la misma conversación que la voz de respaldo, con
+    /// la frase y el aviso de la causa. En conferencia, lo último que se dijo va como nota del primer turno. Sin créditos no
+    /// vuelve sola a ElevenLabs (sin bucle); por otra causa, una vez por llamada. false: el dictado no está listo.
+    @discardableResult
+    private func arrancarLocal(_ c: RespaldoReglas.Causa, conectada: Bool, detalle: String) -> Bool {
+        let conPedido = !(textoInicial ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let nota = conferencia.map { RespaldoReglas.notaConferencia($0) }
+        modoLocal = RespaldoReglas.modo(calle: desdeCalle, conferencia: conferencia != nil)
+        causaLocal = c
+        guard arrancarRespaldo(frase: RespaldoReglas.frase(c, conectada: conectada, conPedido: conPedido), nota: nota,
+                               vigilar: RespaldoReglas.vuelveSola(c) && !volvioOtra) else { causaLocal = nil; return false }
+        let aviso = RespaldoReglas.aviso(c)
+        paso(aviso + " · " + (local?.descripcion ?? ""))
+        infoBloqueo(aviso)
+        UserDefaults.standard.set(aviso, forKey: "voz_ultimo_aviso")
+        reportarLocal("entra", c, detalle: detalle)
+        return true
+    }
+
+    /// ElevenLabs no siguió (sin créditos o no conectó al empezar): se cierra ese socket y Alma sigue con su voz local.
+    private func pasarALocal(_ c: RespaldoReglas.Causa, por m: String, conectada: Bool) {
+        paso((conectada ? "Se cortó la voz (" : "ElevenLabs no conectó (") + m + "): " + RespaldoReglas.aviso(c))
+        if c == .creditos { falloCreditos = Date(); probandoEleven = false; reportarLocal("eleven_fallo", c, detalle: m) }
+        relojLargo?.invalidate(); relojLargo = nil; vigiaLargo?.invalidate(); vigiaLargo = nil; aConferencia = false
+        relojEspera?.invalidate(); relojEspera = nil; herramienta = false
+        relojRespaldo?.invalidate(); relojRespaldo = nil
+        let viejo = ws, viejaSesion = sesionURL
+        ws = nil; sesionURL = nil
+        viejo?.cancel(with: .goingAway, reason: nil); viejaSesion?.finishTasksAndInvalidate()
+        local?.parar(); local = nil
+        player.stop(); if engine.isRunning { player.play() }; finVozAlma = Date(); ventanasAlma = []; Retransmision.shared.corte(); BocinasGoogle.shared.corte()
+        intentoConexion += 1   // el reloj de «no contestó» de ese intento ya no cuenta
+        if !arrancarLocal(c, conectada: conectada, detalle: m) {
+            fallo(c == .creditos ? "Se acabaron los créditos de voz de ElevenLabs y la voz local no está lista: falta el permiso del dictado (Ajustes del iPhone → Alma → Reconocimiento de voz). Mientras, escríbele por el chat." : m, conexion: true)
+        }
+    }
+
+    /// El registro de la voz local en el Hub (acción vozLocal): entra, sale, y si ElevenLabs falló por créditos o volvió a
+    /// conectar. Sin nada de la plática. Sin internet no se manda (no hace falta: la voz de respaldo ya lo dice en los pasos).
+    private func reportarLocal(_ evento: String, _ c: RespaldoReglas.Causa?, detalle: String) {
+        guard Senal.shared.hayRed, let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"),
+              let u = URL(string: url) else { return }
+        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 20
+        r.httpBody = try? JSONSerialization.data(withJSONObject: RespaldoReglas.registro(token: token, sesion: sesion, evento: evento, causa: c, modo: modoLocal,
+                                                                                        voz: local?.descripcion ?? "", detalle: detalle))
+        URLSession.shared.dataTask(with: r) { _, _, _ in }.resume()
     }
 
     /// Se cortó la voz de ElevenLabs con la señal mala: se cierra ese socket y Alma sigue sin colgar.
@@ -2728,7 +2836,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             guard RespaldoReglas.volver(hayRed: s.hayRed, buenaDesde: s.buenaDesde, quieto: l.quieto && !self.cambiando, ultimoIntento: self.intentoVolver, ahora: Date()) else { return }
             t.invalidate(); self.relojRespaldo = nil
             self.intentoVolver = Date()
-            self.reabrir(por: "volvió la señal", frase: RespaldoReglas.fraseVuelve, porClaudio: false)
+            if self.causaLocal == .otra { self.volvioOtra = true }   // Respaldo de voz local: una sola vuelta por llamada
+            self.reabrir(por: self.causaLocal == .otra ? "vuelvo a intentar ElevenLabs" : "volvió la señal",
+                         frase: self.causaLocal == .otra ? "Ya volvió mi voz de siempre." : RespaldoReglas.fraseVuelve, porClaudio: false)
         }
     }
 

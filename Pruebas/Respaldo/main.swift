@@ -56,5 +56,45 @@ revisa(R.guardar(l, texto: "uno más", ahora: t0.addingTimeInterval(31 * 60))?.c
 revisa(R.guardar([], texto: "   ", ahora: t0)?.isEmpty == true, "lo vacío no se guarda")
 revisa(R.vigentes([.init(texto: "a", cuando: t0.addingTimeInterval(-60)), .init(texto: "b", cuando: t0.addingTimeInterval(-3600))], ahora: t0).map { $0.texto } == ["a"], "solo se mandan los vigentes")
 
+// Respaldo de voz local (sin créditos de ElevenLabs; Juan, 23-nov-2026)
+revisa(R.esDeCreditos(codigo: 3000, motivo: "") && R.esDeCreditos(codigo: 1008, motivo: "The AI agent you are trying to reach is not available"),
+       "el error 3000 («agent not available») es de créditos")
+revisa(R.esDeCreditos(codigo: 1002, motivo: "quota_exceeded") && R.esDeCreditos(codigo: 0, motivo: "call_initialization_error") && R.esDeCreditos(codigo: 402, motivo: "") && R.esDeCreditos(codigo: 429, motivo: ""),
+       "cuota, call_initialization_error, 402 y 429 también")
+revisa(!R.esDeCreditos(codigo: 1006, motivo: "") && !R.esDeCreditos(codigo: 1000, motivo: "end_call"), "un corte o un cierre normal no son de créditos")
+revisa(!R.esDeCreditos(codigo: 1000, motivo: "Maximum duration limit reached"), "el tope de 15 min de la conversación no es de créditos")
+revisa(R.causa(hayRed: false, codigo: 3000, motivo: "quota") == .red, "sin internet manda la red (la voz de respaldo de siempre)")
+revisa(R.causa(hayRed: true, codigo: 3000, motivo: "") == .creditos && R.causa(hayRed: true, codigo: 1006, motivo: "") == .otra, "con internet: créditos u otra")
+revisa(R.esperaLocal <= 4, "si ElevenLabs no contesta en 4 s, voz local")
+
+// Con qué empieza
+revisa(R.motorAlEmpezar(disponible: false, probar: false, falloLocal: nil, ahora: t0) == .local, "el Hub dice que no hay créditos: empieza directo en local")
+revisa(R.motorAlEmpezar(disponible: true, probar: false, falloLocal: nil, ahora: t0) == .elevenlabs, "con créditos: ElevenLabs")
+revisa(R.motorAlEmpezar(disponible: nil, probar: false, falloLocal: nil, ahora: t0) == .elevenlabs, "un Hub viejo (sin el dato): ElevenLabs como siempre")
+revisa(R.motorAlEmpezar(disponible: false, probar: true, falloLocal: t0.addingTimeInterval(-60), ahora: t0) == .elevenlabs, "la prueba ligera del Hub intenta ElevenLabs una vez")
+revisa(R.motorAlEmpezar(disponible: nil, probar: false, falloLocal: t0.addingTimeInterval(-300), ahora: t0) == .local, "falló por créditos hace 5 min: la siguiente llamada no lo reintenta (sin bucle)")
+revisa(R.motorAlEmpezar(disponible: true, probar: false, falloLocal: t0.addingTimeInterval(-60), ahora: t0) == .local, "la ficha pedida de antemano todavía dice que hay: un fallo de hace 1 min manda")
+revisa(R.motorAlEmpezar(disponible: true, probar: false, falloLocal: t0.addingTimeInterval(-600), ahora: t0) == .elevenlabs, "si el Hub ya dice que hay (después del fallo), vuelve ElevenLabs")
+revisa(R.motorAlEmpezar(disponible: nil, probar: false, falloLocal: t0.addingTimeInterval(-31 * 60), ahora: t0) == .elevenlabs, "a los 30 min el teléfono olvida el fallo")
+
+// Cuándo sigue en local y si vuelve sola
+revisa(R.aLocal(causa: .creditos, conectada: true) && R.aLocal(causa: .creditos, conectada: false), "por créditos, voz local siempre (también a media llamada)")
+revisa(R.aLocal(causa: .otra, conectada: false), "no conectó al empezar con internet: voz local en ese mismo intento")
+revisa(!R.aLocal(causa: .otra, conectada: true), "un corte a media llamada sigue la regla de siempre (se reabre)")
+revisa(!R.llegoAConectar(nil) && !R.llegoAConectar(1.5) && R.llegoAConectar(10), "un cierre en los primeros 3 s cuenta como «no conectó» (error de inicio)")
+revisa(!R.vuelveSola(.creditos) && R.vuelveSola(.otra) && R.vuelveSola(.red), "sin créditos no se reintenta ElevenLabs en la misma llamada (sin bucle)")
+
+// Lo que dice y lo que se ve
+revisa(R.aviso(.creditos) == "Voz local: sin créditos de ElevenLabs", "el aviso corto")
+revisa(!R.aviso(.creditos).lowercased().contains("señal") && !R.aviso(.otra).lowercased().contains("señal"), "nunca «poca señal» si la causa es otra")
+revisa(!R.frase(.creditos, conectada: false, conPedido: false).lowercased().contains("señal") && R.frase(.creditos, conectada: false, conPedido: false).contains("ElevenLabs"), "Alma dice por qué cambió de voz")
+revisa(R.frase(.creditos, conectada: false, conPedido: true).isEmpty, "con el pedido ya dicho (calle, conferencia) no saluda: lo contesta")
+revisa(R.frase(.red, conectada: false, conPedido: true) == R.fraseAlEmpezar, "sin internet, la voz de respaldo de siempre")
+let rg = R.registro(token: "t", sesion: "s", evento: "entra", causa: .creditos, modo: R.modo(calle: true, conferencia: false), voz: "voz gratis")
+revisa(rg["action"] as? String == "vozLocal" && rg["evento"] as? String == "entra" && rg["causa"] as? String == "creditos" && rg["modo"] as? String == "calle" && rg["texto"] == nil,
+       "el registro va al Hub (vozLocal) sin nada de la plática")
+revisa(R.modo(calle: false, conferencia: true) == "conferencia" && R.modo(calle: false, conferencia: false) == "llamada", "el modo de la llamada")
+revisa(R.notaConferencia("Hablábamos del precio de 301").contains("precio de 301") && R.notaConferencia("").hasPrefix("Modo conferencia"), "en conferencia la voz local sabe lo último que se dijo")
+
 print(fallos == 0 ? "Todo bien." : "\(fallos) fallos.")
 exit(fallos == 0 ? 0 : 1)

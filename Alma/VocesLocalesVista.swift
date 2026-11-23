@@ -37,7 +37,7 @@ struct VocesLocalesVista: View {
                             Text("Voces")
                             Text("locales").italic()
                         }.font(Tipo.serif(44)).lineSpacing(-4).accessibilityAddTraits(.isHeader)
-                        Text("Con qué voz hablan Claudio local, Maricarmen y Alma cuando falla la señal. Por ahora, la voz gratis (de prueba, mientras se hacen las definitivas); Kokoro queda de respaldo. Las dos trabajan en tu iPhone, sin internet ni créditos. Si un día fallan o tardan, sigue la voz del iPhone sin cortar la conversación. Abajo, en «Escuchar las voces», las oyes todas y con «Usar» se la pones a quien quieras.")
+                        Text("Con qué voz hablan Claudio local, Maricarmen y Alma cuando falla la señal o no hay créditos de ElevenLabs. Por ahora, la voz gratis (de prueba, mientras se hacen las definitivas); Kokoro queda de respaldo. Las dos trabajan en tu iPhone, sin internet ni créditos. Si un día fallan o tardan, sigue la voz del iPhone sin cortar la conversación. Abajo, en «Escuchar las voces», las oyes todas y con «Usar» se la pones a quien quieras.")
                             .font(Tipo.sans(13)).foregroundStyle(Tinta.suave)
                     }
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4))
@@ -164,7 +164,7 @@ struct VocesLocalesVista: View {
             if prueba.sonando == p, !prueba.nota.isEmpty { Text(prueba.nota).font(Tipo.sans(11)).foregroundStyle(Tinta.suave) }
         } header: { Text(VozKokoroReglas.nombre(p)).font(Tipo.sans(12, .medium)) } footer: {
             if p == .claudio && a.motor == .kokoro { Text("Provisional: Alex. Las voces definitivas se harán con grabaciones propias.").font(Tipo.sans(11)) }
-            if p == .alma { Text("La voz con la que Alma sigue la llamada cuando falla la señal (sin ElevenLabs). De fábrica, la del iPhone. Su voz de siempre, en las llamadas con señal, no cambia.").font(Tipo.sans(11)) }
+            if p == .alma { Text("La voz con la que Alma sigue cuando falla la señal o se acaban los créditos de ElevenLabs (Respaldo de voz local). De fábrica, la voz gratis; Alma todavía no tiene la suya, así que por ahora usa la de Maricarmen. La del iPhone, solo si la local no carga. Con créditos y señal, su voz de siempre no cambia.").font(Tipo.sans(11)) }
         }
     }
 }

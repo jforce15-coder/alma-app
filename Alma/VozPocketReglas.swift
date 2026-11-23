@@ -69,7 +69,10 @@ enum VozPocketReglas {
     }
     static let claudio = Voz(id: "claudio_gratis", nombre: "Claudio (gratis)", personaje: .claudio)
     static let maricarmen = Voz(id: "maricarmen_gratis", nombre: "Maricarmen (gratis)", personaje: .maricarmen)
-    static func voz(_ p: VozKokoroReglas.Personaje) -> Voz { p == .claudio ? claudio : maricarmen }
+    /// Alma todavía no tiene voz gratis propia (Respaldo de voz local, 23-nov-2026): la mejor voz local de mujer en español
+    /// que hay es la de Maricarmen; Alma la usa hasta tener la suya (un clon de su voz de ElevenLabs, como las otras dos).
+    static let alma = Voz(id: "maricarmen_gratis", nombre: "Alma (gratis, con la voz de Maricarmen por ahora)", personaje: .alma)
+    static func voz(_ p: VozKokoroReglas.Personaje) -> Voz { p == .claudio ? claudio : p == .alma ? alma : maricarmen }
 
     /// Las embeddings de una voz: float32 en filas de 1024 (la primera es el BOS). Otro tamaño o algo que no sea número: nil.
     static func embeddings(_ d: Data) -> [Float]? {

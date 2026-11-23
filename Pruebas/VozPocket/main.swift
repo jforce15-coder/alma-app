@@ -61,6 +61,7 @@ for v in [G.claudio, G.maricarmen] {
     revisa(e != nil && e!.count / G.condicion > 100 && e!.count / G.condicion < 400, "la voz \(v.nombre) viene en la app (\(e.map { $0.count / G.condicion } ?? 0) filas de 1024)")
 }
 revisa(G.voz(.claudio) == G.claudio && G.voz(.maricarmen).nombre == "Maricarmen (gratis)", "cada personaje con su voz gratis")
+revisa(G.voz(.alma).id == "maricarmen_gratis" && G.voz(.alma).personaje == .alma, "Alma, sin voz gratis propia todavía, usa la de Maricarmen (la mejor local de mujer)")
 revisa(G.embeddings(Data(count: 1000)) == nil, "un archivo de otro tamaño no es una voz")
 revisa(G.archivos.count == 6 && G.archivos.allSatisfy { $0.sha256.count == 64 && ($0.url.hasPrefix("https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/\(G.revision)/") || $0.url.hasPrefix(G.version)) },
        "lo que se baja: versión fija y suma de cada archivo")
