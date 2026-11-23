@@ -1209,6 +1209,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         if !sinEco {
             do { try armarMotor(eco: true); return }
             catch {
+                // El micrófono está cambiando de ruta: no es culpa del eco; se reintenta en un momento con el eco puesto.
+                if (error as NSError).code == -3 { engine.inputNode.removeTap(onBus: 0); if engine.isRunning { engine.stop() }; throw error }
                 paso("La cancelación de eco falló (\((error as NSError).code)); abro el micrófono sin ella")
                 engine.inputNode.removeTap(onBus: 0); engine.stop(); engine.reset()
                 sinEco = true
@@ -1236,6 +1238,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         engine.connect(player, to: engine.mainMixerNode, format: formatoSalida)
         if let fc = coro.formato { engine.connect(coro.nodo, to: engine.mainMixerNode, format: fc) }
         let fIn = engine.inputNode.outputFormat(forBus: 0)
+        // Tras un cambio de ruta (el Bluetooth del carro a manos libres) la escucha con un formato que no es el del micrófono
+        // de ahora cerraba la app (guardia 23-nov-2026): se compara con el del micrófono y, si no coincide, un error normal.
+        guard AnilloVuelve.escuchaSegura(frecuencia: fIn.sampleRate, canales: fIn.channelCount, frecuenciaMicrofono: engine.inputNode.inputFormat(forBus: 0).sampleRate) else {
+            throw NSError(domain: "Alma", code: -3, userInfo: [NSLocalizedDescriptionKey: "el micrófono está cambiando de ruta"])
+        }
         guard fIn.sampleRate > 0, fIn.channelCount > 0, let mono = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: fIn.sampleRate, channels: 1, interleaved: false) else {
             throw NSError(domain: "Alma", code: -1, userInfo: [NSLocalizedDescriptionKey: "el micrófono no está disponible"])
         }
@@ -1903,10 +1910,21 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// Si no se deja abrir a la primera (iOS a veces tarda un momento en soltar el audio), se intenta una vez más antes de
     /// dar la llamada por perdida.
     private func revivirMicrofono(segundoIntento: Bool = false) {
+        // Primero se suelta lo viejo: con el motor andando y la escucha puesta, el formato que se lee es el de antes del cambio
+        // de ruta y volver a ponerla cerraba la app (guardia 23-nov-2026, Bluetooth del carro en plena llamada).
+        engine.inputNode.removeTap(onBus: 0); if engine.isRunning { engine.stop() }
         do { try prepararMotor(); paso("Micrófono abierto otra vez"); if estado == .hablando { asegurarSalida("Audio abierto otra vez") } }
         catch {
             falloMicrofono = Date()
             paso("No pude volver a abrir el micrófono (\((error as NSError).code))" + (segundoIntento ? "" : ": lo intento otra vez"))
+            // Lista para el anillo y el micrófono a media ruta nueva: un segundo intento en un momento (guardia 23-nov-2026).
+            if estado == .lista, !segundoIntento, (error as NSError).code == -3 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                    guard let self, self.estado == .lista else { return }
+                    self.revivirMicrofono(segundoIntento: true)
+                }
+                return
+            }
             guard estado == .hablando else { return }
             if segundoIntento { fallo("iOS apagó el micrófono y no dejó volver a abrirlo. Abre Alma y vuelve a intentar."); return }
             let llamada = inicioLlamada

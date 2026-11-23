@@ -640,7 +640,9 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
             try? s.setActive(true)
         }
         let entrada = motor.inputNode, f = entrada.outputFormat(forBus: 0)
-        guard f.sampleRate > 0, f.channelCount > 0 else { anotar("El micrófono no dio formato (0 Hz)"); return false }
+        guard AnilloVuelve.escuchaSegura(frecuencia: f.sampleRate, canales: f.channelCount, frecuenciaMicrofono: entrada.inputFormat(forBus: 0).sampleRate) else {
+            anotar("El micrófono no dio formato (\(Int(f.sampleRate)) Hz) o está cambiando de ruta"); return false
+        }
         entrada.removeTap(onBus: 0)
         // Trozos de ~85 ms: menos despertares del procesador que con trozos chicos.
         entrada.installTap(onBus: 0, bufferSize: 4096, format: f) { [weak self] b, _ in self?.oir(b) }

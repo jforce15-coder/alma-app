@@ -82,6 +82,15 @@ enum AnilloVuelve {
         return !otraSuena && ahora.timeIntervalSince(ultimoFallo) >= pausaTrasFallo
     }
 
+    /// ¿Se puede poner la escucha del micrófono con este formato? (guardia 23-nov-2026: en llamada con el Bluetooth del carro,
+    /// iOS cambió la ruta a manos libres y la app se cerró al reabrir el micrófono). Poner la escucha con un formato de 0 Hz,
+    /// sin canales, o con una frecuencia distinta a la que da el micrófono de verdad (el viejo, de antes del cambio) lanza una
+    /// excepción que Swift no atrapa y cierra la app. Si no coincide, mejor un error normal y otro intento en un momento.
+    static func escuchaSegura(frecuencia: Double, canales: UInt32, frecuenciaMicrofono: Double) -> Bool {
+        guard frecuencia > 0, canales > 0, frecuenciaMicrofono > 0 else { return false }
+        return abs(frecuencia - frecuenciaMicrofono) < 1
+    }
+
     static func avisar(activo: Bool, silencio: Bool, microfono: Bool, appActiva: Bool, yaAvisado: Bool) -> Bool {
         guard !appActiva, !yaAvisado else { return false }
         return !activo || !silencio || !microfono
