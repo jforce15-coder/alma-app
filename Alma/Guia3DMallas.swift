@@ -259,8 +259,18 @@ enum Guia3DMallas {
     // MARK: - El minimapa
 
     static func mini(_ mapa: MapaLocal, _ r: RutaLocal) -> MotorGuia3D.DibujoMini {
+        // Solo las calles cerca de la ruta (a ~250 m): el minimapa muestra unos 300 m y así cada cuadro dibuja poco.
+        let celda = 100.0
+        func clave(_ p: P2) -> Int64 { Int64((p.x / celda).rounded(.down)) &* 1_000_003 &+ Int64((p.y / celda).rounded(.down)) }
+        var cerca = Set<Int64>()
+        var u = 0.0
+        while u <= r.total {
+            let p = r.pose(u).p
+            for dx in -3...3 { for dy in -3...3 { cerca.insert(clave(P2(p.x + Double(dx) * celda, p.y + Double(dy) * celda))) } }
+            u += 50
+        }
         var porAncho: [Int: Path] = [:]
-        for k in mapa.calles where k.puntos.count >= 2 {
+        for k in mapa.calles where k.puntos.count >= 2 && (cerca.isEmpty || k.puntos.contains { cerca.contains(clave($0)) }) {
             let ancho = Int((2 * (k.clase == .autos ? k.medio + MedidaCalle.acera * 0.5 : k.medio)).rounded())
             var p = porAncho[ancho] ?? Path()
             p.move(to: CGPoint(x: k.puntos[0].x, y: k.puntos[0].y))
