@@ -4,7 +4,6 @@ import UIKit
 /// App Intents de Alma (#396 T4): así Siri, el botón de acción y la app Atajos le hablan a Alma.
 /// · «Pregúntale a Alma»: abre la app y empieza la voz (con texto, ese es el primer mensaje y Alma responde a eso).
 /// · «Modo calle»: enciende o apaga el Modo calle (ModoCalle.swift). Sin decir cuál, lo cambia.
-/// · «Modo Alice» («Tradúceme con Alma»): abre la traducción en vivo al oído (ModoAlice.swift).
 /// · «Mándale a Alma»: le escribe a Alma en tu chat, como el cuadro de texto de la app (opEnviar, canal «app»), y te dice
 ///   en corto lo que contestó.
 /// Con el Modo calle encendido Siri no lee nada en voz alta (su voz es otra, de hombre en el teléfono de Juan): el diálogo
@@ -55,20 +54,6 @@ struct ModoCalleAlma: AppIntent {
     }
 }
 
-/// «Tradúceme con Alma» (Modo Alice, Hub #988): abre la traducción en vivo al oído y empieza a escuchar.
-struct TraducemeAlma: AppIntent {
-    static var title: LocalizedStringResource = "Modo Alice"
-    static var description = IntentDescription("Abre el Modo Alice de Alma: tu iPhone oye a quien te habla en otro idioma y Alma te lo dice traducido al oído.")
-    static var openAppWhenRun: Bool = true
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        if UIApplication.shared.applicationState != .active { try? await Task.sleep(nanoseconds: 800_000_000) }
-        NotificationCenter.default.post(name: .abrirAlice, object: nil)
-        return .result()
-    }
-}
-
 struct MandaleAAlma: AppIntent {
     static var title: LocalizedStringResource = "Mándale a Alma"
     static var description = IntentDescription("Le escribe a Alma en tu chat, como si lo escribieras en la app, y te dice lo que contestó.")
@@ -93,9 +78,6 @@ struct AtajosDeAlma: AppShortcutsProvider {
         AppShortcut(intent: ModoCalleAlma(),
                     phrases: ["Modo calle de \(.applicationName)", "Activa el modo calle de \(.applicationName)", "\(.applicationName) modo calle"],
                     shortTitle: "Modo calle", systemImageName: "figure.walk")
-        AppShortcut(intent: TraducemeAlma(),
-                    phrases: ["Tradúceme con \(.applicationName)", "\(.applicationName) tradúceme", "Modo Alice de \(.applicationName)", "Traduce con \(.applicationName)"],
-                    shortTitle: "Modo Alice", systemImageName: "character.bubble")
         AppShortcut(intent: MandaleAAlma(),
                     phrases: ["Mándale a \(.applicationName)", "Escríbele a \(.applicationName)", "Manda un mensaje a \(.applicationName)"],
                     shortTitle: "Mándale a Alma", systemImageName: "paperplane")
