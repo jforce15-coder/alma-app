@@ -4,7 +4,8 @@ import Translation
 #endif
 
 extension Notification.Name {
-    /// Abre el Modo Alice (Ajustes del Hub → Voz y modos, Siri «Tradúceme con Alma» o alma://alice).
+    /// Abre el Modo Alice (Ajustes del Hub → Voz y modos o alma://alice, también desde un atajo de la app Atajos). Sin App Intent
+    /// propio: con él Apple no procesaba la build (desaparecía de TestFlight; probado el 23-nov-2026 con las builds 406 a 426).
     static let abrirAlice = Notification.Name("alma.alice.abrir")
 }
 
