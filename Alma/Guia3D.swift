@@ -370,7 +370,7 @@ final class MotorGuia3D: NSObject, ObservableObject, SCNSceneRendererDelegate {
         var k = 0
         for (cr, _) in cerca.prefix(postes.count / 4) {
             let r = cr.medio + 0.8
-            for (j, ang) in [0.0, .pi / 2, .pi, 3 * .pi / 2].enumerated() {
+            for (j, ang) in ([0, Double.pi / 2, Double.pi, 3 * Double.pi / 2] as [Double]).enumerated() {
                 let a = cr.eje + ang + .pi / 4
                 let p = P2(cr.punto.x + cos(a) * r * 1.414, cr.punto.y + sin(a) * r * 1.414)
                 postes[k].position = SCNVector3(Float(p.x), 0.14, Float(-p.y)); postes[k].isHidden = false

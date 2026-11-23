@@ -327,22 +327,22 @@ struct MapaLocal {
     private mutating func armarCruces() {
         // Ramas que salen de cada nodo: un nodo del medio de una vía cuenta 2, una punta cuenta 1. Con 3 o más es un
         // cruce (dos vías que solo se continúan, sin cruzar nada, suman 2: no es cruce).
-        var ramas: [Int64: Int] = [:], donde: [Int64: (P2, Int, Int)] = [:]
+        var ramas: [Int64: Int] = [:], donde: [Int64: (P2, Int, Int)] = [:], ancho: [Int64: Double] = [:]
         for (ci, c) in calles.enumerated() where c.clase == .autos {
             for (k, n) in c.nodos.enumerated() {
                 ramas[n, default: 0] += (k == 0 || k == c.nodos.count - 1) ? 1 : 2
+                ancho[n] = max(ancho[n] ?? 0, c.medio)
                 if donde[n] == nil { donde[n] = (c.puntos[k], ci, k) }
             }
         }
         var lista: [Cruce] = []
         for (n, v) in ramas where v >= 3 {
-            guard let (p, ci, k) = donde[n] else { continue }
+            guard let d = donde[n] else { continue }
+            let (p, ci, k) = d
             let c = calles[ci]
             let a = c.puntos[max(0, k - 1)], b = c.puntos[min(c.puntos.count - 1, k + 1)]
             let eje = atan2(b.y - a.y, b.x - a.x)
-            var medio = 0.0
-            for o in calles where o.clase == .autos && o.nodos.contains(n) { medio = max(medio, o.medio) }
-            lista.append(Cruce(nodo: n, punto: p, eje: eje, desfase: 0, medio: medio))
+            lista.append(Cruce(nodo: n, punto: p, eje: eje, desfase: 0, medio: ancho[n] ?? 0))
         }
         // Orden fijo (el diccionario no tiene orden) y un desfase distinto por cruce.
         lista.sort { $0.nodo < $1.nodo }
