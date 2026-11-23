@@ -1,5 +1,5 @@
 import SwiftUI
-#if canImport(Translation)
+#if ALICE_TRADUCCION_APPLE
 import Translation
 #endif
 
@@ -48,7 +48,7 @@ struct ModoAliceVista: View {
 
     /// Las sesiones de la traducción de Apple (iOS 18+): una vista invisible por par de idiomas.
     @ViewBuilder private var traductores: some View {
-        #if canImport(Translation)
+        #if ALICE_TRADUCCION_APPLE
         if #available(iOS 18.0, *) {
             ForEach(apple.pares, id: \.self) { par in TraductorAppleVista(par: par, apple: apple) }
         }
@@ -379,7 +379,7 @@ struct AjustesAlice: View {
     }
 }
 
-#if canImport(Translation)
+#if ALICE_TRADUCCION_APPLE
 /// Una sesión de la traducción de Apple para un par de idiomas («en|es»). Si el idioma no está bajado, Apple pregunta si
 /// bajarlo (con la app a la vista); mientras tanto, y si no se baja, traduce el Hub.
 @available(iOS 18.0, *)
