@@ -8,6 +8,11 @@ func revisa(_ ok: Bool, _ que: String, linea: Int = #line) {
     if ok { print("✓ " + que) } else { fallos += 1; print("✗ " + que + " (línea \(linea))") }
 }
 let D = DespedidaUnica.self
+/// Los saludos de la app (VozNativa.saludosBase): ninguno puede parecer despedida, o la llamada se cortaría al abrir.
+enum VozDeAlmaSaludos {
+    static let lista = ["Hola, cuéntame.", "Aquí estoy, ¿qué necesitas?", "Dime, ¿en qué te ayudo?", "Hola, ¿cómo vamos?",
+                        "Te escucho.", "Hola, aquí contigo. ¿Qué se te ofrece?", "¿Qué tal? Cuéntame.", "Aquí estoy. ¿Por dónde empezamos?"]
+}
 
 // Qué es una despedida
 revisa(D.esDespedida("Listo, queda así. Que descanses."), "«Listo, queda así. Que descanses.» es despedida")
@@ -30,16 +35,15 @@ func c(_ fin: Double, _ ahora: Double, juan: Double? = nil, voz: Date = lejos, t
              trabajando: trabajando, ahora: t0.addingTimeInterval(ahora))
 }
 revisa(!c(3, 2), "mientras suena la despedida, no cuelga")
-revisa(!c(3, 7), "a los 4 s del final todavía espera")
-revisa(c(3, 8.1), "5 s de silencio después de la despedida: cuelga")
-revisa(!c(3, 30, juan: 6), "Juan respondió después de la despedida: no cuelga (la llamada sigue)")
-revisa(c(3, 8.1, juan: -10), "lo que Juan dijo antes de la despedida no cuenta")
-revisa(!c(3, 8.1, voz: t0.addingTimeInterval(7.5)), "Juan está hablando (el micrófono lo oye): no cuelga encima")
-revisa(!c(3, 10, voz: t0.addingTimeInterval(6)), "la cuenta de 5 s empieza de nuevo desde que Juan dejó de sonar")
-revisa(c(3, 11.1, voz: t0.addingTimeInterval(6)), "y si no llega nada escrito, a los 5 s de su último sonido cuelga")
-revisa(!c(3, 20, trabajando: true), "con una herramienta en curso no cuelga")
-revisa(!c(-1, 10) && c(-1, 25.1), "si la voz nunca sonó, cuelga al tope")
-revisa(c(3, 43.1, voz: t0.addingTimeInterval(43)), "ruido sin palabras 40 s después de la despedida: cuelga igual")
+revisa(!c(3, 4.3), "a 1.3 s del final todavía espera")
+revisa(c(3, 4.6), "1.5 s de silencio después de la despedida: cuelga (Juan, 23-nov-2026: una despedida y se corta)")
+revisa(!c(3, 30, juan: 3.5), "Juan dijo algo nuevo después de la despedida: no cuelga (la llamada sigue)")
+revisa(c(3, 4.6, juan: -10), "lo que Juan dijo antes de la despedida no cuenta")
+revisa(!c(3, 4.6, voz: t0.addingTimeInterval(4.2)), "Juan está sonando (el micrófono lo oye): espera un poco")
+revisa(c(3, 6.1, voz: t0.addingTimeInterval(5.5)), "respaldo final: a 3 s del fin de su voz corta aunque siga sonando ruido")
+revisa(!c(3, 5.5, trabajando: true) && c(3, 6.1, trabajando: true), "con una herramienta en curso espera, pero no más de 3 s")
+revisa(!c(-1, 7) && c(-1, 8.1), "si la voz nunca sonó, cuelga al tope (8 s)")
+revisa(D.tras <= 2 && D.forzado <= 3, "la llamada normal corta en ≤ 2 s y el respaldo forzado es de 3 s")
 
 // Guardia 23-nov-2026 (Juan: «se despide 2 o 3 veces en modo conferencia y la llamada queda activa»).
 // Casos de llamadas reales (anonimizados): en conferencia Alma decía «Te dejo; si me necesitas, aquí estoy», ElevenLabs le
@@ -81,8 +85,33 @@ revisa(D.trasContinua < 10, "corta antes del aviso de silencio de ElevenLabs (~1
 revisa(!cc(3, 4.6, juan: 3.5), "conferencia: Juan dijo algo nuevo justo después: no corta")
 revisa(!cc(3, 4.6, voz: t0.addingTimeInterval(4.0)), "conferencia: Juan está sonando: espera a que termine")
 revisa(cc(3, 5.6, voz: t0.addingTimeInterval(4.0)), "conferencia: y 1.5 s después de su último sonido corta")
-revisa(cc(3, 11.1, voz: t0.addingTimeInterval(11)), "conferencia: ruido sin palabras no la deja abierta más de 8 s")
-revisa(!cc(3, 6, trabajando: true), "conferencia: con una herramienta en curso no corta")
+revisa(cc(3, 6.1, voz: t0.addingTimeInterval(6)), "conferencia: ruido sin palabras no la deja abierta más de 3 s (respaldo final)")
+revisa(!cc(3, 5.5, trabajando: true) && cc(3, 6.1, trabajando: true), "conferencia: una herramienta en curso no la deja abierta más de 3 s")
+
+// Guardia 23-nov-2026, tarde (Juan: «Alma se despide pero nunca cuelga la llamada»). Llamada real en conferencia: Alma dijo
+// «Gracias por tu tiempo, ¡que tengas un excelente día!» y la lista de frases no la reconoció. Ahora se mira la forma.
+revisa(D.esDespedida("Gracias por tu tiempo, ¡que tengas un excelente día!"), "«Gracias por tu tiempo, ¡que tengas un excelente día!» es despedida (la del reporte)")
+revisa(D.esDespedida("¡Que tengas un excelente día!"), "«¡Que tengas un excelente día!» es despedida")
+revisa(D.esDespedida("Gracias por tu tiempo."), "«Gracias por tu tiempo» es despedida")
+revisa(D.esDespedida("Listo, quedó. Que pases una linda tarde."), "«Que pases una linda tarde» es despedida")
+revisa(D.esDespedida("Perfecto. ¡Que tengas muy buena noche, Juan!"), "«Que tengas muy buena noche» es despedida")
+revisa(D.esDespedida("Que disfrutes la cena."), "«Que disfrutes la cena» es despedida")
+revisa(D.esDespedida("Excelente viaje, Juan."), "«Excelente viaje» es despedida")
+revisa(D.esDespedida("Bonito fin de semana."), "«Bonito fin de semana» es despedida")
+revisa(D.esDespedida("Fue un gusto. Me despido."), "«Me despido» es despedida")
+revisa(D.esDespedida("Hasta otra, Juan."), "«Hasta otra» es despedida")
+revisa(!D.esDespedida("¡Buenos días, Juan! Aquí estoy."), "un saludo con «buenos días» no es despedida")
+revisa(!D.esDespedida("Buenas tardes. Te escucho."), "«Buenas tardes. Te escucho.» no es despedida")
+revisa(!D.esDespedida("Hola, buen día."), "«Hola, buen día» no es despedida")
+revisa(!D.esDespedida("Que tengas un excelente día. ¿Algo más?"), "si termina preguntando, no es despedida")
+revisa(!D.esDespedida("La limpieza del viernes quedó para las tres con Flor."), "un dato con un día no es despedida")
+revisa(!D.esDespedida("Mañana llegan cuatro huéspedes, dos todavía sin registro."), "«Mañana llegan…» no es despedida")
+for s in VozDeAlmaSaludos.lista { revisa(!D.esDespedida(s), "el saludo «\(s)» no es despedida") }
+
+
+// Pedido nuevo de Juan tras la despedida: la llamada sigue; una cortesía no.
+revisa(!D.esCortesia("Ah, espera, mándale a Flor lo de mañana."), "«Ah, espera, mándale a Flor…» mantiene la llamada")
+revisa(D.esCortesia("Igualmente, gracias."), "«Igualmente, gracias» no la mantiene")
 
 print(fallos == 0 ? "Todo bien" : "\(fallos) fallos")
 exit(fallos == 0 ? 0 : 1)

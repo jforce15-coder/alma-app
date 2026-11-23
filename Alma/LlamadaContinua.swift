@@ -14,8 +14,10 @@ import Foundation
 /// Lógica pura, sin iOS: se prueba sola en Pruebas/LlamadaContinua.
 enum LlamadaContinua {
     /// Lo que la ficha le dice a Alma en el Modo calle y en conferencia. El Hub (voz.js) habla de «CONVERSACIÓN CONTINUA
-    /// (lo dice la ficha)»: con estas dos palabras Alma sabe que la app cierra sola y que ella no cuelga.
-    static let regla = "CONVERSACIÓN CONTINUA: no te despidas, no digas «aquí sigo» y NUNCA uses end_call. Cuando ya respondiste, quédate escuchando en silencio: Juan puede seguir hablándote sin volver a decir «Alma». Si lo que oyes no es para ti (hablan entre ellos, ruido) o nadie dice nada, usa skip_turn y no contestes. Si lo dejas trabajando en segundo plano, di solo una frase corta y nueva cada vez de que lo haces y le avisas (como «Entendido, te aviso» o «Me encargo y te cuento»; nunca la misma seguida) y sigue escuchando: cuando esté, tú le avisas. La app cierra sola tras un silencio, sin que digas nada."
+    /// (lo dice la ficha)»: con estas dos palabras Alma sabe que la app cierra sola tras un silencio y que ella no cuelga por él.
+    /// Despedida única (Juan, 23-nov-2026: «se despide una sola vez, después silencio y debe desconectar», en todos los
+    /// modos): si Juan cierra la plática, Alma se despide una vez con end_call en el mismo turno (DespedidaUnica).
+    static let regla = "CONVERSACIÓN CONTINUA: no te despidas por tu cuenta ni digas «aquí sigo». Cuando ya respondiste, quédate escuchando en silencio: Juan puede seguir hablándote sin volver a decir «Alma». Si lo que oyes no es para ti (hablan entre ellos, ruido) o nadie dice nada, usa skip_turn y no contestes; nunca uses end_call por un silencio ni después de responder. Solo si Juan se despide o dice que es todo, despídete UNA sola vez, corto, y usa end_call en ese mismo turno; después, nada más. Si lo dejas trabajando en segundo plano, di solo una frase corta y nueva cada vez de que lo haces y le avisas (como «Entendido, te aviso» o «Me encargo y te cuento»; nunca la misma seguida) y sigue escuchando: cuando esté, tú le avisas. La app cierra sola tras un silencio, sin que digas nada."
 
     // MARK: - Cuándo cierra sola la app
 

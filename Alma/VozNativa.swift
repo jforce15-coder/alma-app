@@ -1367,7 +1367,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             asegurarSalida("Al conectar")
             vigilar()
             aConferencia = false; relojLargo?.invalidate(); relojLargo = nil; vigiaLargo?.invalidate(); vigiaLargo = nil; ultimaActividad = Date(); herramienta = false
-            despedidaDesde = nil; ultimaDespedida = nil   // conversación nueva: la despedida vuelve a ser la primera
+            despedidaDesde = nil; ultimaDespedida = nil; endCallVisto = false   // conversación nueva: la despedida vuelve a ser la primera
             if tiemposCierre != nil { vigilarCalle() }   // Modo calle, conferencia (conversación continua) o la que abrió un aviso
             if conferencia == nil && !desdeCalle && agente == .alma && !enRespaldo {   // en el Modo calle manda el sueño (más corto); pasar a conferencia apagaría el Modo calle
                 relojLargo = Timer.scheduledTimer(withTimeInterval: segundosLargo, repeats: false) { [weak self] _ in
@@ -1421,6 +1421,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             herramientaNombre = tr["tool_name"] as? String ?? ""
             herramienta = true; ultimaActividad = Date()
             coro.empieza(tr["tool_call_id"] as? String ?? "", nombre: tr["tool_name"] as? String ?? "")
+            if (tr["tool_name"] as? String) == "end_call", agente == .alma, local == nil { cerrarTrasDespedida(porEndCall: true) }   // Alma cuelga: la app corta al terminar su voz
             if conferencia != nil, (tr["tool_name"] as? String ?? "secretaria") == "secretaria" { armarEspera() }
             // El tablero se queda mientras Alma busca otra cosa: lo reemplaza la próxima tarjeta (Hub #508, por estado)
         case "client_tool_call":
@@ -1436,6 +1437,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             let rt = j["agent_tool_response"] as? [String: Any] ?? [:]
             coro.termina(rt["tool_call_id"] as? String ?? "")
             if (rt["tool_name"] as? String) == "skip_turn" { saltoTurno = Date() }   // Alma calló a propósito: la conversación está viva
+            if (rt["tool_name"] as? String) == "end_call", agente == .alma, local == nil { cerrarTrasDespedida(porEndCall: true) }   // Alma cuelga: la app corta al terminar su voz
             if (rt["tool_name"] as? String ?? "") == "secretaria" { pedirTarjeta(intento: 0) }
             if agente == .claudio, (rt["tool_name"] as? String ?? "").hasPrefix("claudio_") { pedirPanelClaudio(intento: 0) }   // lo que dejó la herramienta de Claudio
             // Modo Creator (Hub #770): Claudio cambió el diseño; el Modo Creator sube a pantalla completa y la llamada sigue abajo.
@@ -1465,7 +1467,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 break
             }
             // Despedida única (guardia 23-nov-2026): una segunda despedida sin nada nuevo de Juan no suena y la llamada se corta.
-            if let t = ev["agent_response"] as? String, agente == .alma, local == nil, DespedidaUnica.esDespedida(t),
+            // Si Alma ya usó end_call, la despedida que lo acompaña sí suena (es la única; ElevenLabs cuelga después).
+            if let t = ev["agent_response"] as? String, agente == .alma, local == nil, !endCallVisto, DespedidaUnica.esDespedida(t),
                DespedidaUnica.queHace(antes: ultimaDespedida, juanSiguio: juanSiguio, continua: despedidaContinua) == .segunda {
                 callarRespuesta(eid); paso("Alma iba a despedirse otra vez: no suena")
                 if !herramienta { cortarPorDespedida("Alma iba a despedirse por segunda vez: se corta ya") }
@@ -1931,7 +1934,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let habia = estado == .hablando || estado == .conectando
         relojEspera?.invalidate(); relojEspera = nil; espera = nil
         conferencia = nil; textoInicial = nil; alOir = false; pantalla = nil; vistaPendiente = nil; porAviso = nil
-        cambiando = false; volviendo = false; reabierta = nil; despedidaDesde = nil; ultimaDespedida = nil
+        cambiando = false; volviendo = false; reabierta = nil; despedidaDesde = nil; ultimaDespedida = nil; endCallVisto = false
         reglasTarjeta.terminar(); publicarTarjeta(); idLlamada = nil; idClaudio = nil   // lo que hubo queda en el Chat con Alma (lo guarda el Hub)
         avisoPantalla.forEach { NotificationCenter.default.removeObserver($0) }; avisoPantalla = []
         // El porqué queda en el registro (antes decía solo «Pausa» y no se sabía quién había colgado).
@@ -2031,19 +2034,50 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private var juanSiguio: Date?
     /// ¿La despedida corta rápido? Calle, conferencia o la que abrió un aviso (tiemposCierre), y la llamada larga.
     private var despedidaContinua: Bool { tiemposCierre != nil || aConferencia }
-    private func cerrarTrasDespedida() {
+    /// `porEndCall`: Alma usó end_call (guardia 23-nov-2026, tarde): la app corta en cuanto termina su voz, aunque Juan hable
+    /// (ElevenLabs ya está colgando). Además, siempre queda el respaldo final (`vigilarDespedida`).
+    private func cerrarTrasDespedida(porEndCall: Bool = false) {
         let llamada = inicioLlamada, desde = Date(), continua = despedidaContinua
-        despedidaDesde = desde; ultimaDespedida = desde
+        let vigilada = despedidaDesde.map { desde.timeIntervalSince($0) < 30 } ?? false
+        if porEndCall, vigilada { endCallVisto = true; return }   // ya se vigila esta despedida: solo se marca
+        let yaColgo = endCallVisto && vigilada   // el end_call llegó antes que el texto de su despedida
+        despedidaDesde = desde; ultimaDespedida = desde; endCallVisto = porEndCall || yaColgo
         let espera = continua ? DespedidaUnica.trasContinua : DespedidaUnica.tras
-        paso(String(format: "Alma se despidió: cuelga si no dices nada en %.1f s", espera) + (continua ? " (conversación continua)" : ""))
+        paso((porEndCall ? "Alma usó end_call" : "Alma se despidió") + String(format: ": cuelga si no dices nada en %.1f s", espera) + (continua ? " (conversación continua)" : ""))
         Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] t in
             guard let self, self.despedidaDesde == desde, self.inicioLlamada == llamada, self.agente == .alma, self.local == nil,
                   self.estado == .hablando || self.estado == .conectando else { t.invalidate(); return }
-            if let j = self.juanSiguio, j >= desde { t.invalidate(); self.despedidaDesde = nil; self.paso("Hablaste tras la despedida: la llamada sigue"); return }
-            guard DespedidaUnica.cuelga(desde: desde, finVoz: self.finVozAlma, juanHablo: self.juanSiguio, vozJuan: self.sonidoCalle,
-                                        trabajando: self.herramienta, ahora: Date(), continua: continua) else { return }
+            let colgo = self.endCallVisto
+            if !colgo, let j = self.juanSiguio, j >= desde { t.invalidate(); self.despedidaDesde = nil; self.paso("Hablaste tras la despedida: la llamada sigue"); return }
+            guard DespedidaUnica.cuelga(desde: desde, finVoz: self.finVozAlma, juanHablo: colgo ? nil : self.juanSiguio, vozJuan: colgo ? Date.distantPast : self.sonidoCalle,
+                                        trabajando: colgo ? false : self.herramienta, ahora: Date(), continua: continua) else { return }
             t.invalidate(); self.despedidaDesde = nil
-            self.cortarPorDespedida(String(format: "Alma se despidió y no hubo nada nuevo en %.1f s", espera))
+            self.cortarPorDespedida(colgo ? "Alma usó end_call: la app cortó al terminar su voz" : String(format: "Alma se despidió y no hubo nada nuevo en %.1f s", espera))
+        }
+        vigilarDespedida(desde: desde, llamada: llamada)
+    }
+    /// Alma usó end_call en esta despedida (ElevenLabs ya cuelga): nada de Juan la deja abierta.
+    private var endCallVisto = false
+
+    /// Respaldo final de la despedida (guardia 23-nov-2026, tarde): un reloj aparte, que no depende de quién habla ni de las
+    /// otras guardias del reloj de arriba. `DespedidaUnica.forzado` s después de que la voz de Alma terminó, si la misma
+    /// llamada sigue viva y Juan no dijo nada nuevo (o Alma usó end_call), la cierra a la fuerza. Vigila hasta 60 s.
+    private func vigilarDespedida(desde: Date, llamada: Date) {
+        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] t in
+            guard let self, self.inicioLlamada == llamada, self.estado == .hablando || self.estado == .conectando,
+                  Date().timeIntervalSince(desde) < 60 else { t.invalidate(); return }
+            guard let u = self.ultimaDespedida, u >= desde else { t.invalidate(); return }   // terminó o empezó otra conversación
+            if u > desde { t.invalidate(); return }   // hubo otra despedida: la vigila su propio reloj
+            if !self.endCallVisto, let j = self.juanSiguio, j >= desde { t.invalidate(); return }   // Juan siguió: la llamada sigue
+            let ahora = Date(), sono = self.finVozAlma > desde
+            guard sono ? ahora.timeIntervalSince(self.finVozAlma) >= DespedidaUnica.forzado
+                       : ahora.timeIntervalSince(desde) >= DespedidaUnica.tope else { return }
+            t.invalidate()
+            self.paso("Respaldo de la despedida: la llamada seguía viva tras la despedida; se cierra a la fuerza")
+            self.cortarPorDespedida("respaldo final de la despedida (seguía abierta)")
+            if self.estado == .hablando || self.estado == .conectando {   // nada la cerró: se suelta el socket a mano
+                self.motivoFin = "respaldo final de la despedida (cierre forzado)"; self.terminar()
+            }
         }
     }
 
