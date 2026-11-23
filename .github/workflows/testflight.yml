@@ -267,6 +267,13 @@ jobs:
         run: |
           xcrun swiftc Alma/MaricarmenReglas.swift Alma/RespaldoReglas.swift Pruebas/Maricarmen/main.swift -o /tmp/maricarmen
           /tmp/maricarmen
+      # Modo Alice (Hub #988; Juan, 23-nov-2026): el cortador de frases, el filtro de eco, la voz según los interruptores y el
+      # idioma, y la ruta del audio (micrófono del iPhone, audífonos en alta calidad, nunca manos libres). Lógica pura.
+      - name: Probar el Modo Alice
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/AudioCalle.swift Alma/AliceReglas.swift Pruebas/ModoAlice/main.swift -o /tmp/modo-alice
+          /tmp/modo-alice
       # La voz local con Kokoro (Juan, 17-nov-2026): los fonemas en español sin espeak (latino y España), números y siglas,
       # el archivo de la voz (.bin / .npy), el catálogo, por frases y cuándo cae a la voz del iPhone. Lógica pura.
       - name: Probar la voz local con Kokoro
