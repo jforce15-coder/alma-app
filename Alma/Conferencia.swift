@@ -141,7 +141,6 @@ final class Conferencia {
                         self.alEvento?(["tipo": "conferencia", "activa": false, "error": "Activa el micrófono y el reconocimiento de voz para Alma en Ajustes del iPhone."]); alFallar?(); return
                     }
                     EscuchaInicio.shared.detener()   // el modo conferencia tiene su propio despertar
-                    if ModoAlice.shared.activo { ModoAlice.shared.apagar() }   // un modo a la vez (Modo Alice, Hub #988)
                     if ModoCalle.shared.encendido { ModoCalle.shared.poner(false, por: .conferencia) }   // uno u otro: no van juntos
                     self.activa = true; self.mudo = false; self.id = "cf" + String(Int(Date().timeIntervalSince1970)); self.inicio = Date()
                     self.pendiente = []; self.reciente = Array(contexto.suffix(8)); self.enLlamada = false
