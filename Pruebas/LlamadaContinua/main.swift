@@ -12,7 +12,9 @@ typealias C = LlamadaContinua
 // MARK: - Lo que la ficha le dice a Alma: no se despide y NO cuelga
 
 revisa(C.regla.hasPrefix("CONVERSACIÓN CONTINUA:"), "la ficha lo nombra como el Hub: «CONVERSACIÓN CONTINUA»")
-revisa(C.regla.contains("NUNCA uses end_call"), "Alma nunca cuelga en el Modo calle ni en conferencia")
+revisa(C.regla.contains("nunca uses end_call por un silencio ni después de responder"), "Alma no cuelga por un silencio ni tras responder en el Modo calle ni en conferencia")
+revisa(C.regla.contains("Solo si Juan se despide o dice que es todo, despídete UNA sola vez, corto, y usa end_call en ese mismo turno"),
+       "despedida única también aquí (Juan, 23-nov-2026): si Juan cierra, una despedida con end_call y nada más")
 revisa(!C.regla.contains("cuelga con end_call") && !C.regla.lowercased().contains("y cuelga"), "nada le pide colgar (así se cortaba: «cuelga con end_call en ese mismo turno»)")
 revisa(C.regla.contains("sin volver a decir «Alma»"), "Juan sigue sin volver a decir «Alma»")
 revisa(C.regla.contains("skip_turn"), "lo que no es para ella (o el silencio): skip_turn, sin contestar")
