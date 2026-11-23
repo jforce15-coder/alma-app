@@ -78,5 +78,13 @@ revisa(V.revivirAlReacomodar(enLlamada: true, ultimoFallo: fallo0, ahora: fallo0
 revisa(!V.revivirAlReacomodar(enLlamada: false, ultimoFallo: .distantPast, ahora: fallo0, otraSuena: true), "sin llamada y con música sonando no se reabre el micrófono (cerraba la app)")
 revisa(V.revivirAlReacomodar(enLlamada: true, ultimoFallo: .distantPast, ahora: fallo0, otraSuena: true), "en una llamada con música sí se intenta")
 
+// Guardia 23-nov-2026: en llamada, el Bluetooth del carro pasó a manos libres (16 kHz) y la escucha se ponía con el formato viejo.
+revisa(V.escuchaSegura(frecuencia: 48000, canales: 1, frecuenciaMicrofono: 48000), "el formato coincide con el micrófono: se pone la escucha")
+revisa(V.escuchaSegura(frecuencia: 16000, canales: 1, frecuenciaMicrofono: 16000), "manos libres del carro (16 kHz) leído de nuevo: se pone la escucha")
+revisa(!V.escuchaSegura(frecuencia: 48000, canales: 1, frecuenciaMicrofono: 16000), "formato viejo (48 kHz) con el carro ya en 16 kHz: no se pone (cerraba la app)")
+revisa(!V.escuchaSegura(frecuencia: 0, canales: 1, frecuenciaMicrofono: 48000), "formato de 0 Hz: no se pone")
+revisa(!V.escuchaSegura(frecuencia: 48000, canales: 0, frecuenciaMicrofono: 48000), "sin canales: no se pone")
+revisa(!V.escuchaSegura(frecuencia: 48000, canales: 1, frecuenciaMicrofono: 0), "el micrófono todavía sin formato (en pleno cambio): no se pone")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")
