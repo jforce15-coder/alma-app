@@ -319,7 +319,6 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     func poner(_ on: Bool, por origen: EstadoCalle.Origen = .ajustes) {
         VigiaMusica.tomo(on ? "al encender el Modo calle" : "al apagar el Modo calle")
         if let g = EstadoCalle.guardar(origen, on: on) { UserDefaults.standard.set(g, forKey: EstadoCalle.clave) }
-        if on, ModoAlice.shared.activo { ModoAlice.shared.apagar() }   // un modo a la vez (Modo Alice, Hub #988)
         if on { encender() } else { apagar() }
     }
 

@@ -625,7 +625,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         var r: [String: Any] = ["tipo": "estado", "estado": estado.rawValue, "modoAnillo": modoAnillo, "pausada": pausada, "ultimoError": UserDefaults.standard.string(forKey: "voz_ultimo_error") ?? "",
                                 "pasos": UserDefaults.standard.stringArray(forKey: "voz_pasos") ?? [],
                                 "microfono": AVAudioSession.sharedInstance().recordPermission == .granted ? "si" : AVAudioSession.sharedInstance().recordPermission == .denied ? "no" : "sin preguntar",
-                                "agente": agente.rawValue, "diagBle": true, "dispositivos": true, "tarjetas": true, "vocesLocales": true, "alice": true,
+                                "agente": agente.rawValue, "diagBle": true, "dispositivos": true, "tarjetas": true, "vocesLocales": true,
                                 "wearables": WearablesReglas.resumenWeb(WearablesModelo.shared.lista)]   // Ajustes → Wearables: una tarjeta por wearable con su batería   // la app sabe abrir el Diagnóstico del anillo (Bluetooth) y las Tarjetas de clubes (TarjetasClub.swift)
         // la página que se abre a media llamada (o se recarga) pinta los chips con esto
         if estado == .hablando || estado == .conectando, let p = personalidad { r["personalidad"] = p }
@@ -713,7 +713,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     static func soltarAudio() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             let v = VozNativa.shared
-            guard !v.anilloListo, v.estado == .apagada, !Conferencia.shared.activa, !EscuchaInicio.shared.escuchando, !ModoAlice.shared.activo,
+            guard !v.anilloListo, v.estado == .apagada, !Conferencia.shared.activa, !EscuchaInicio.shared.escuchando,
                   !ModoCalle.shared.ocupaMicrofono, MejoraCampo.shared.estado == .apagada, !v.campanas.values.contains(where: { $0.isPlaying }) else { return }
             let s = AVAudioSession.sharedInstance()
             VigiaMusica.tomo("al soltar el audio")
@@ -929,8 +929,6 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             guard let self else { return .commandFailed }
             if Date().timeIntervalSince(self.ultimoToque) < 0.9 { return .success }
             self.ultimoToque = Date()
-            // Modo Alice (Hub #988): reproducir/pausar de los audífonos o de la pantalla de bloqueo pausa o sigue la traducción.
-            if ModoAlice.shared.activo { DispatchQueue.main.async { ModoAlice.shared.alternarPausa() }; return .success }
             DispatchQueue.main.async {
                 // Lista «un rato» (sin el modo anillo): el toque del anillo enciende «Alma con el anillo» y habla.
                 if !self.modoAnillo && self.unRato { UserDefaults.standard.set(true, forKey: "voz_modo_anillo"); self.unRato = false; self.paso("El anillo encendió «Alma con el anillo»") }

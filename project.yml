@@ -60,9 +60,7 @@ targets:
         PRODUCT_NAME: Alma
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        # Modo Alice (Hub #988): la traducción de Apple (Translation) existe desde iOS 17.4 y se usa desde iOS 18; la app sigue
-        # pidiendo iOS 17.0, así que se enlaza débil (en un iPhone sin ella no se cae: traduce el Hub).
-        OTHER_LDFLAGS: $(inherited) -lc++ -weak_framework Translation
+        OTHER_LDFLAGS: $(inherited) -lc++
     # Apple Salud (solo lectura). El robot de TestFlight le pone estos permisos a la app antes de firmarla.
     # Notificaciones por tipo (Hub #551): de comunicación (Siri las anuncia con su voz) y urgentes (time-sensitive).
     # La exportación las activa en el App ID con -allowProvisioningUpdates, como Apple Salud.
@@ -131,8 +129,8 @@ targets:
           - CFBundleURLName: com.spacioam.alma
             CFBundleURLSchemes:
               - alma
-        NSMicrophoneUsageDescription: Alma usa el micrófono para hablar contigo por voz; en el Modo calle, para esperar en tu teléfono a que digas «Alma» (sin grabar ni enviar audio), y en el Modo Alice, para oír a quien te habla en otro idioma y traducírtelo al oído.
-        NSSpeechRecognitionUsageDescription: Alma entiende en tu teléfono lo que le pides para escribirlo por ti, despierta en el inicio cuando dices «Alma», en el Modo calle escribe solo lo que le pides después de «Alma», en modo conferencia transcribe la reunión sin enviar audio y, en el Modo Alice, oye a quien te habla en otro idioma para traducírtelo.
+        NSMicrophoneUsageDescription: Alma usa el micrófono para hablar contigo por voz y, en el Modo calle, para esperar en tu teléfono a que digas «Alma» (sin grabar ni enviar audio).
+        NSSpeechRecognitionUsageDescription: Alma entiende en tu teléfono lo que le pides para escribirlo por ti, despierta en el inicio cuando dices «Alma», en el Modo calle escribe solo lo que le pides después de «Alma» y, en modo conferencia, transcribe la reunión sin enviar audio.
         # Modo compañero con sonido (Hub #727, Retransmision.swift): la voz de la llamada pasa al otro dispositivo por la red de cerca.
         # Bocinas de Google Home (BocinasGoogle.swift): busca tus bocinas y grupos en el Wi-Fi y les manda la voz de la llamada.
         NSLocalNetworkUsageDescription: Alma usa tu red para que la voz de la llamada suene en tus bocinas o grupos de Google Home cuando estás en casa y, en el Modo compañero, para pasar el sonido de la llamada de tu iPhone a tu iPad (o al revés).

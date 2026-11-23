@@ -28,13 +28,11 @@ struct AlmaApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(navegador)
-                // alma://abrir?u=<enlace> (atajo de Compartir de iOS) o alma://https://… · alma://calle?on=1|0 (Modo calle) · alma://alice (Modo Alice)
+                // alma://abrir?u=<enlace> (atajo de Compartir de iOS) o alma://https://… · alma://calle?on=1|0 (Modo calle)
                 // Un archivo («Compartir» o «Abrir en Alma» desde Archivos, Mail…): queda cargado en el chat del inicio (ArchivosEntrada.swift)
                 .onOpenURL { u in
                     if u.isFileURL { AlmaApp.recibirArchivo(u, navegador) }
-                    else if u.host?.lowercased() == "calle" { ModoCalle.shared.abrirEnlace(u) }
-                    else if u.host?.lowercased() == "alice" { NotificationCenter.default.post(name: .abrirAlice, object: nil) }   // Modo Alice (Hub #988)
-                    else { navegador.abrir(desdeEnlace: u) }
+                    else if u.host?.lowercased() == "calle" { ModoCalle.shared.abrirEnlace(u) } else { navegador.abrir(desdeEnlace: u) }
                 }
         }
     }
