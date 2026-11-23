@@ -93,9 +93,6 @@ struct AtajosDeAlma: AppShortcutsProvider {
         AppShortcut(intent: ModoCalleAlma(),
                     phrases: ["Modo calle de \(.applicationName)", "Activa el modo calle de \(.applicationName)", "\(.applicationName) modo calle"],
                     shortTitle: "Modo calle", systemImageName: "figure.walk")
-        AppShortcut(intent: TraducemeAlma(),
-                    phrases: ["Tradúceme con \(.applicationName)", "\(.applicationName) tradúceme", "Modo Alice de \(.applicationName)", "Traduce con \(.applicationName)"],
-                    shortTitle: "Modo Alice", systemImageName: "character.bubble")
         AppShortcut(intent: MandaleAAlma(),
                     phrases: ["Mándale a \(.applicationName)", "Escríbele a \(.applicationName)", "Manda un mensaje a \(.applicationName)"],
                     shortTitle: "Mándale a Alma", systemImageName: "paperplane")
