@@ -79,7 +79,7 @@ struct ContentView: View {
     /// Las hojas que suben sobre la pantalla (anillo, Wearables, Guía de camino, tarjetas de clubes), aparte del body
     /// para que el compilador no se tarde de más.
     private var conHojas: some View {
-        conRoca
+        conAlice
             .background { Color.clear.sheet(isPresented: $diagAnillo) { DiagnosticoAnilloVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirDiagnosticoAnillo)) { _ in diagAnillo = true }
             // Wearables (el anillo, los lentes y los audífonos): desde Ajustes o cuando Alma la abre (anillo_estado con mostrar);
@@ -95,13 +95,18 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirTarjetasClub)) { _ in llamadaOculta = true; tarjetasClub = true }
             .background { Color.clear.sheet(isPresented: $vocesLocales) { VocesLocalesVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirVocesLocales)) { _ in vocesLocales = true }
-            .background { Color.clear.fullScreenCover(isPresented: $alice) { ModoAliceVista() } }
-            .onReceive(NotificationCenter.default.publisher(for: .abrirAlice)) { _ in llamadaOculta = true; alice = true }
             .background { Color.clear.fullScreenCover(isPresented: $creator) { CreatorVista() } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirCreator)) { _ in
                 guard !CreatorReglas.esCreator(nav.web.url) else { llamadaOculta = true; return }   // ya lo ve en el navegador
                 llamadaOculta = true; creator = true
             }
+    }
+
+    /// Modo Alice (ModoAliceVista.swift, Hub #988): a pantalla completa; aparte para que el compilador no se tarde de más.
+    private var conAlice: some View {
+        conRoca
+            .background { Color.clear.fullScreenCover(isPresented: $alice) { ModoAliceVista() } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirAlice)) { _ in llamadaOculta = true; alice = true }
     }
 
     /// La roca del navegador: se aparta de los cuadros de texto, brilla mientras escucha y cuenta los toques.
