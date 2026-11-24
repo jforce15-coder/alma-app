@@ -335,6 +335,10 @@ final class VocesLocales: ObservableObject {
     @Published var maricarmenElevenLabs: Bool = MaricarmenReglas.vozElevenLabsAlAbrir() {
         didSet { UserDefaults.standard.set(maricarmenElevenLabs, forKey: MaricarmenReglas.claveVozElevenLabs) }
     }
+    /// Duplex A (Juan, 24-nov-2026; VozFluidaReglas): el «ajá» muy bajito cuando hablas largo con la voz local. De fábrica, encendido.
+    @Published var aja: Bool = (UserDefaults.standard.object(forKey: "voz_local_aja") as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(aja, forKey: "voz_local_aja") }
+    }
 
     let carpeta: URL
     var modeloURL: URL { carpeta.appendingPathComponent("model_quantized.onnx") }

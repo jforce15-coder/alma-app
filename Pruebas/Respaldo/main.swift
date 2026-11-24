@@ -85,9 +85,14 @@ revisa(!R.llegoAConectar(nil) && !R.llegoAConectar(1.5) && R.llegoAConectar(10),
 revisa(!R.vuelveSola(.creditos) && R.vuelveSola(.otra) && R.vuelveSola(.red), "sin créditos no se reintenta ElevenLabs en la misma llamada (sin bucle)")
 
 // Lo que dice y lo que se ve
-revisa(R.aviso(.creditos) == "Voz local: sin créditos de ElevenLabs", "el aviso corto")
+revisa(R.aviso(.creditos).count < 25, "la marca del diagnóstico es chica")
 revisa(!R.aviso(.creditos).lowercased().contains("señal") && !R.aviso(.otra).lowercased().contains("señal"), "nunca «poca señal» si la causa es otra")
-revisa(!R.frase(.creditos, conectada: false, conPedido: false).lowercased().contains("señal") && R.frase(.creditos, conectada: false, conPedido: false).contains("ElevenLabs"), "Alma dice por qué cambió de voz")
+revisa(R.frase(.creditos, conectada: false, conPedido: false) == R.saludo, "sin créditos Alma saluda normal")
+// Juan, 24-nov-2026: «Eso de que diga "voz local, sin créditos de ElevenLabs", quiero eliminarlo»
+let habladas = [R.fraseAlEmpezar, R.fraseSeFue, R.fraseSigue, R.fraseVuelve, R.fraseVolvio, R.saludo, R.fraseCorte] +
+    [R.Causa.creditos, .otra, .red].flatMap { c in [true, false].map { R.frase(c, conectada: $0, conPedido: false) } }
+revisa(habladas.allSatisfy { f in let x = f.lowercased(); return !x.contains("voz local") && !x.contains("crédito") && !x.contains("credito") && !x.contains("elevenlabs") && !x.contains("teléfono") },
+       "nada de lo que dice en voz local menciona la voz local, créditos ni ElevenLabs")
 revisa(R.frase(.creditos, conectada: false, conPedido: true).isEmpty, "con el pedido ya dicho (calle, conferencia) no saluda: lo contesta")
 revisa(R.frase(.red, conectada: false, conPedido: true) == R.fraseAlEmpezar, "sin internet, la voz de respaldo de siempre")
 let rg = R.registro(token: "t", sesion: "s", evento: "entra", causa: .creditos, modo: R.modo(calle: true, conferencia: false), voz: "voz gratis")

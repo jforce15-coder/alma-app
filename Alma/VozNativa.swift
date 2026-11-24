@@ -2741,10 +2741,12 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         causaLocal = c
         guard arrancarRespaldo(frase: RespaldoReglas.frase(c, conectada: conectada, conPedido: conPedido), nota: nota,
                                vigilar: RespaldoReglas.vuelveSola(c) && !volvioOtra) else { causaLocal = nil; return false }
+        // Juan, 24-nov-2026: ni se dice ni se ve en grande; solo la marca chica del diagnóstico (los pasos).
         let aviso = RespaldoReglas.aviso(c)
         paso(aviso + " · " + (local?.descripcion ?? ""))
-        infoBloqueo(aviso)
+        infoBloqueo("Te escucho…")
         UserDefaults.standard.set(aviso, forKey: "voz_ultimo_aviso")
+        local?.modoRegistro = modoLocal   // el tiempo de cada turno va al Hub con su modo (VozFluidaReglas)
         reportarLocal("entra", c, detalle: detalle)
         return true
     }
@@ -2838,7 +2840,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             self.intentoVolver = Date()
             if self.causaLocal == .otra { self.volvioOtra = true }   // Respaldo de voz local: una sola vuelta por llamada
             self.reabrir(por: self.causaLocal == .otra ? "vuelvo a intentar ElevenLabs" : "volvió la señal",
-                         frase: self.causaLocal == .otra ? "Ya volvió mi voz de siempre." : RespaldoReglas.fraseVuelve, porClaudio: false)
+                         frase: self.causaLocal == .otra ? RespaldoReglas.fraseVolvio : RespaldoReglas.fraseVuelve, porClaudio: false)
         }
     }
 
