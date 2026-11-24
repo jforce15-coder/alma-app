@@ -62,10 +62,16 @@ enum RespaldoReglas {
 
     // MARK: - Lo que dice
 
-    static let fraseAlEmpezar = "Hay poca señal; te escucho con mi voz del teléfono."
-    static let fraseSeFue = "Se fue la señal; sigo con mi voz del teléfono. ¿Qué me decías?"
-    static let fraseSigue = "Sigo con mi voz del teléfono."
-    static let fraseVuelve = "Ya volvió la señal; sigo con mi voz de siempre."
+    // Juan, 24-nov-2026: «No es indispensable que Alma mencione que es una voz local y que no se están consumiendo créditos».
+    // Nada hablado dice «voz local», «del teléfono», créditos ni ElevenLabs: Alma saluda y conversa normal.
+    static let fraseAlEmpezar = "Hay poca señal, pero te escucho."
+    static let fraseSeFue = "Se fue la señal un momento. ¿Qué me decías?"
+    static let fraseSigue = "Sigo aquí."
+    static let fraseVuelve = "Ya volvió la señal."
+    static let fraseVolvio = "Listo, sigo aquí."
+    /// El saludo normal y lo que dice si se cortó a media plática (sin explicar por qué).
+    static let saludo = "Hola, aquí estoy. ¿En qué te ayudo?"
+    static let fraseCorte = "Perdón, se me fue el audio un momento. ¿Qué me decías?"
     static let fraseGuardado = "Estoy sin internet. Lo guardo y lo mando en cuanto vuelva la señal."
     static let fraseLleno = "Estoy sin internet y ya guardé varios pedidos. Mejor dímelo cuando vuelva la señal."
     static let fraseSinRespuesta = "Perdón, no me llegó la respuesta. ¿Me lo repites?"
@@ -155,26 +161,21 @@ enum RespaldoReglas {
     /// ¿Vuelve sola a ElevenLabs en esta misma llamada? Solo si no fue por créditos (no se reintenta en bucle).
     static func vuelveSola(_ c: Causa) -> Bool { c != .creditos }
 
-    /// El aviso corto que se ve (pantalla de bloqueo, la llamada y los pasos). Nunca «poca señal» si la causa es otra.
+    /// La marca chica del diagnóstico (los pasos de la llamada): nunca se dice ni va a la pantalla de bloqueo (Juan, 24-nov-2026).
     static func aviso(_ c: Causa) -> String {
         switch c {
-        case .creditos: return "Voz local: sin créditos de ElevenLabs"
-        case .otra: return "Voz local: ElevenLabs no conectó"
-        case .red: return "Voz local: sin internet"
+        case .creditos: return "local · sin créditos"
+        case .otra: return "local · no conectó"
+        case .red: return "local · sin internet"
         }
     }
 
-    /// Lo que Alma dice al pasar a su voz local. Con un pedido ya dicho (Modo calle, conferencia) no saluda: va directo a
-    /// contestarlo (frase vacía). A media llamada dice qué pasó y pregunta qué le decían.
+    /// Lo que Alma dice al pasar a su voz local: saluda normal (o, a media llamada, pregunta qué le decían). Con un pedido ya
+    /// dicho (Modo calle, conferencia) no saluda: va directo a contestarlo (frase vacía). Sin decir por qué cambió.
     static func frase(_ c: Causa, conectada: Bool, conPedido: Bool) -> String {
         if c == .red { return conectada ? fraseSeFue : fraseAlEmpezar }
         if conPedido && !conectada { return "" }
-        switch (c, conectada) {
-        case (.creditos, false): return "Voz local: sin créditos de ElevenLabs. Te escucho."
-        case (.creditos, true): return "Se acabaron los créditos de ElevenLabs; sigo con mi voz local. ¿Qué me decías?"
-        case (_, false): return "ElevenLabs no conectó; sigo con mi voz local. Te escucho."
-        default: return "Se cortó ElevenLabs; sigo con mi voz local. ¿Qué me decías?"
-        }
+        return conectada ? fraseCorte : saludo
     }
 
     /// Lo que se le avisa al Hub (acción vozLocal): el registro de la voz local y si ElevenLabs falló por créditos.

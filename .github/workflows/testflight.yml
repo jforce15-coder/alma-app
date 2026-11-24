@@ -265,6 +265,13 @@ jobs:
         run: |
           xcrun swiftc Alma/RespaldoReglas.swift Pruebas/Respaldo/main.swift -o /tmp/respaldo
           /tmp/respaldo
+      # Voz local fluida y Duplex A (Juan, 24-nov-2026): la frase de espera en vez del tecleo, la respuesta rápida del Hub,
+      # pensar antes, interrumpir (eco vs voz real), el «ajá» y el tiempo de cada tramo. Lógica pura.
+      - name: Probar la voz local fluida
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/VozFluidaReglas.swift Pruebas/VozFluida/main.swift -o /tmp/voz-fluida
+          /tmp/voz-fluida
       # Apple Pay por voz (Hub #662): qué atajo permitido abre la vista de pago y, si no hay, Wallet directo. Lógica pura.
       - name: Probar Apple Pay por voz
         if: env.SUBIR != 'true'

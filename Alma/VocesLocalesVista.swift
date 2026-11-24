@@ -43,6 +43,15 @@ struct VocesLocalesVista: View {
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4))
                 }
                 gratisSeccion
+                Section {
+                    Toggle(isOn: $v.aja) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("«Ajá» mientras hablas").font(Tipo.sans(15, .medium))
+                            Text("Si hablas largo, la voz local dice un «ajá» muy bajito en una pausa, como quien escucha (uno cada 8 s como mucho, nunca encima de tu voz). Siempre la puedes interrumpir hablando.")
+                                .font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
+                        }
+                    }
+                } header: { Text("Conversación").font(Tipo.sans(12, .medium)) }
                 modelo
                 ForEach(VozKokoroReglas.Personaje.allCases, id: \.self) { p in personaje(p) }
                 EscucharVocesSeccion(muestra: muestra, antes: { prueba.parar() })   // cada voz con su botón, sin llamada (Hub #780, EscucharVoces.swift)
