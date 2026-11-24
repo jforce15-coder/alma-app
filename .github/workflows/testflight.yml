@@ -128,7 +128,8 @@ jobs:
           /tmp/pantalla-vista
 
       # Tarjetas de clubes (Juan, 17-nov-2026): los códigos EAN y Code 39, el formato sugerido, encontrar la que pidió por
-      # voz y qué se le contesta a Alma. Lógica pura.
+      # voz y qué se le contesta a Alma; al subir una imagen (24-nov-2026), elegir entre uno, varios o ningún código y qué
+      # se prellena del texto (nombre, fecha, tipo, pase de abordar). Lógica pura.
       - name: Probar las tarjetas de clubes
         if: env.SUBIR != 'true'
         run: |
