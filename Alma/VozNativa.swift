@@ -1071,6 +1071,13 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 return
             }
             if probar { paso("Prueba ligera: intento ElevenLabs una vez (el Hub lo deja cada 6 h sin créditos)") }
+            // Voz híbrida (Hub #1012, VozHibridaReglas): oye el iPhone, piensa el Hub y ElevenLabs solo pone la voz de Alma.
+            // Apagada de fábrica (VOZ_HIBRIDA_ON en el Hub); cada quien la enciende o apaga en Ajustes → Voces locales.
+            let fh = VozHibridaReglas.ficha(ficha), aj = VozHibridaReglas.ajuste(UserDefaults.standard.string(forKey: VozHibridaReglas.claveAjuste))
+            if !probar, VozHibridaReglas.usar(fh, ajuste: aj, eleven: disponible) {
+                if arrancarHibrida(ficha, aviso: VozHibridaReglas.aviso(fh, ajuste: aj)) { return }
+                paso("La voz híbrida no está lista (falta el permiso del dictado): sigue el agente de ElevenLabs")
+            }
         }
         // Claudio local (Hub #629): Claudio va sin ElevenLabs (sin créditos de voz). Juan, 19-nov-2026: «Claudio y Maricarmen
         // solo deben trabajar con voz local»: si Claudio local no está listo, ya no se abre su agente de ElevenLabs.
@@ -2216,6 +2223,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
               let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else { return }
         var b: [String: Any] = ["hub": 1, "action": "vozTurno", "conv_id": idLlamada ?? "", "token": token, "session": sesion]
         cuerpo.forEach { b[$0.key] = $0.value }
+        if local?.hibrida == true { b["hibrida"] = true }   // turnos con tarjeta, por modelo (Hub vozhibrida.js)
         var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 12
         r.httpBody = try? JSONSerialization.data(withJSONObject: b)
         let llamada = inicioLlamada
@@ -2736,8 +2744,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// `nota`: lo que la voz local sabe antes del primer turno (en conferencia, lo último que se dijo). `vigilar`: vuelve sola
     /// a ElevenLabs con la señal estable (no sin créditos: RespaldoReglas.vuelveSola).
     @discardableResult
-    private func arrancarRespaldo(frase: String, nota: String? = nil, vigilar: Bool = true) -> Bool {
-        guard let l = ClaudioLocal(respaldo: frase) else { paso("La voz de respaldo no está lista (falta el permiso del dictado o no está disponible)"); return false }
+    private func arrancarRespaldo(frase: String, nota: String? = nil, vigilar: Bool = true, hibrida: Bool = false) -> Bool {
+        guard let l = ClaudioLocal(respaldo: frase, hibrida: hibrida) else { paso("La voz de respaldo no está lista (falta el permiso del dictado o no está disponible)"); return false }
         local = l
         l.paso = { [weak self] t in self?.paso(t) }
         l.alEvento = { [weak self, weak l] ev in
@@ -2752,6 +2760,22 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         if let n = nota, !n.isEmpty { l.recibir(["type": "contextual_update", "text": n]) }
         l.empezar()
         if vigilar { vigilarRespaldo() }
+        return true
+    }
+
+    // MARK: - Voz híbrida (Hub #1012, VozHibridaReglas)
+
+    /// Alma oye con el dictado, piensa en el Hub (respuesta rápida y secretaria) y habla con su voz de ElevenLabs, frase por
+    /// frase. La misma conversación que la voz local (ClaudioLocal), con el saludo de la ficha; con un pedido ya dicho (Modo
+    /// calle, conferencia) no saluda. No vuelve sola al agente: si ElevenLabs no da la voz, sigue la voz local.
+    @discardableResult
+    private func arrancarHibrida(_ ficha: [String: Any], aviso: String) -> Bool {
+        let conPedido = !(textoInicial ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let saludo = conPedido ? "" : ((ficha["first_message"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? RespaldoReglas.saludo)
+        modoLocal = RespaldoReglas.modo(calle: desdeCalle, conferencia: conferencia != nil)
+        guard arrancarRespaldo(frase: saludo, nota: conferencia.map { RespaldoReglas.notaConferencia($0) }, vigilar: false, hibrida: true) else { return false }
+        paso(aviso + " · " + (local?.descripcion ?? ""))
+        local?.modoRegistro = modoLocal
         return true
     }
 

@@ -406,6 +406,10 @@ final class VocesLocales: ObservableObject {
     @Published var maricarmenElevenLabs: Bool = MaricarmenReglas.vozElevenLabsAlAbrir() {
         didSet { UserDefaults.standard.set(maricarmenElevenLabs, forKey: MaricarmenReglas.claveVozElevenLabs) }
     }
+    /// Voz híbrida (Hub #1012; VozHibridaReglas): automática (lo que diga el Hub) · encendida · apagada. De fábrica, automática.
+    @Published var hibrida: VozHibridaReglas.Ajuste = VozHibridaReglas.ajuste(UserDefaults.standard.string(forKey: VozHibridaReglas.claveAjuste)) {
+        didSet { UserDefaults.standard.set(hibrida.rawValue, forKey: VozHibridaReglas.claveAjuste) }
+    }
     /// Duplex A (Juan, 24-nov-2026; VozFluidaReglas): el «ajá» muy bajito cuando hablas largo con la voz local. De fábrica, encendido.
     @Published var aja: Bool = (UserDefaults.standard.object(forKey: "voz_local_aja") as? Bool) ?? true {
         didSet { UserDefaults.standard.set(aja, forKey: "voz_local_aja") }
