@@ -97,8 +97,6 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirTarjetasClub)) { _ in llamadaOculta = true; tarjetasClub = true }
             .background { Color.clear.sheet(isPresented: $vocesLocales) { VocesLocalesVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirVocesLocales)) { _ in vocesLocales = true }
-            .background { Color.clear.sheet(isPresented: $spotify) { SpotifyVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
-            .onReceive(NotificationCenter.default.publisher(for: .abrirSpotify)) { _ in spotify = true }
             .background { Color.clear.fullScreenCover(isPresented: $creator) { CreatorVista() } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirCreator)) { _ in
                 guard !CreatorReglas.esCreator(nav.web.url) else { llamadaOculta = true; return }   // ya lo ve en el navegador
@@ -111,6 +109,9 @@ struct ContentView: View {
         conRoca
             .background { Color.clear.fullScreenCover(isPresented: $alice) { ModoAliceVista() } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirAlice)) { _ in llamadaOculta = true; alice = true }
+            // Ajustes → Música → «Spotify en la app» (SpotifyVista.swift)
+            .background { Color.clear.sheet(isPresented: $spotify) { SpotifyVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirSpotify)) { _ in spotify = true }
     }
 
     /// La roca del navegador: se aparta de los cuadros de texto, brilla mientras escucha y cuenta los toques.
