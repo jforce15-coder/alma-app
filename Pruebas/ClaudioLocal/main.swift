@@ -30,6 +30,23 @@ revisa(!R.termino(texto: "cambia el botón", ultimoCambio: c0, empezo: t0.adding
 revisa(!R.termino(texto: "cambia el botón", ultimoCambio: c0, empezo: t0, ultimaVoz: nil, ahora: t0.addingTimeInterval(4.0)), "sin voz oída (micrófono bajito) manda la regla de antes")
 revisa(R.termino(texto: "cambia el botón", ultimoCambio: c0, empezo: t0, ultimaVoz: nil, ahora: t0.addingTimeInterval(4.7)), "… y con ella la frase va igual")
 revisa(!R.termino(texto: "", ultimoCambio: c0, empezo: t0, ultimaVoz: v0, ahora: t0.addingTimeInterval(9)), "sin texto no hay frase, aunque haya sonado algo")
+
+// Guardia 24-nov-2026: «Necesito que me prepares un borrador para» salió 0,1 s después de que Juan calló
+let fa = "Necesito que me prepares un borrador para."
+let va = t0.addingTimeInterval(4.9)   // Juan sigue sonando; el dictado no escribe nada nuevo desde los 2,5 s
+let ca = t0.addingTimeInterval(2.5)
+revisa(R.colgando(fa) && !R.colgando("Necesito que me prepares un borrador para el socio."), "«… para» deja la frase abierta (aunque el dictado le ponga punto)")
+revisa(!R.termino(texto: fa, ultimoCambio: ca, empezo: t0, ultimaVoz: va, ahora: t0.addingTimeInterval(5.0)), "frase colgando y Juan sonando: el texto quieto (2,5 s) ya no la cierra")
+revisa(R.termino(texto: fa, ultimoCambio: ca, empezo: t0, ultimaVoz: va, ahora: t0.addingTimeInterval(6.5)), "… callado 1,5 s sí va")
+revisa(R.termino(texto: fa, ultimoCambio: ca, empezo: t0, ultimaVoz: t0.addingTimeInterval(6.4), ahora: t0.addingTimeInterval(6.5)), "… y con un ruido que no se va, a los 4 s de texto quieto va igual")
+revisa(R.termino(texto: "cambia el botón de pagos", ultimoCambio: ca, empezo: t0, ultimaVoz: va, ahora: t0.addingTimeInterval(5.0)), "una frase completa sigue cerrando con el texto quieto, como antes")
+revisa(R.termino(texto: fa, ultimoCambio: t0.addingTimeInterval(24), empezo: t0, ultimaVoz: t0.addingTimeInterval(26), ahora: t0.addingTimeInterval(26.1)), "con el tope (25 s) la frase colgando va igual")
+revisa(R.seguir(texto: fa, empezo: t0, ultimaVoz: t0.addingTimeInterval(4.9), ahora: t0.addingTimeInterval(5.0)), "el dictado la cerró solo 0,1 s después de callar: sigue escuchando la misma frase")
+revisa(!R.seguir(texto: fa, empezo: t0, ultimaVoz: t0.addingTimeInterval(3), ahora: t0.addingTimeInterval(5.0)), "… pero si ya calló 2 s, va")
+revisa(!R.seguir(texto: "cambia el botón de pagos.", empezo: t0, ultimaVoz: t0.addingTimeInterval(4.9), ahora: t0.addingTimeInterval(5.0)), "una frase completa no se sigue")
+revisa(!R.seguir(texto: fa, empezo: t0, ultimaVoz: t0.addingTimeInterval(25.9), ahora: t0.addingTimeInterval(26)), "pasado el tope, no se sigue")
+revisa(R.unir(fa, "Mi socio del 1102") == "Necesito que me prepares un borrador para Mi socio del 1102", "lo nuevo se suma a lo dicho, sin el punto de en medio")
+revisa(R.unir("", "hola") == "hola" && R.unir("hola", "") == "hola", "sin nada antes o sin nada nuevo, queda lo que hay")
 revisa(R.esVoz(rms: 0.08, piso: 0.01) && !R.esVoz(rms: 0.015, piso: 0.002), "la voz limpia (0,08) es voz; un susurro de ruido no")
 revisa(!R.esVoz(rms: 0.05, piso: 0.02), "en un lugar ruidoso hace falta más que el ruido de fondo")
 var pz: Float = 0.01

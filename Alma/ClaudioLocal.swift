@@ -45,6 +45,8 @@ final class ClaudioLocal: NSObject {
     private var texto = "", ultimoCambio = Date(), empezo = Date(), desdePedido = Date()
     /// La última vez que el micrófono oyó voz en esta frase, el ruido de fondo y si ya se cerró (esperando el texto final).
     private var ultimaVoz: Date?, piso: Float = 0.01, cerrando = false
+    /// La frase que quedó colgando cuando el dictado la cerró solo (guardia 24-nov-2026): sigue en el dictado nuevo.
+    private var previo = "", seguidas = 0
     private var historial: [ClaudioLocalReglas.Turno] = []
     private var notas: [String] = []
     private var ocupadoHasta = Date.distantFuture   // piensa o habla: el micrófono no cuenta (hasta que termine el saludo)
@@ -259,8 +261,9 @@ final class ClaudioLocal: NSObject {
         if !hablando { piso = ClaudioLocalReglas.piso(piso, rms: rms) }   // su eco no es ruido de fondo
     }
 
-    /// Un dictado nuevo para la próxima frase de Juan.
-    private func nuevoPedido() {
+    /// Un dictado nuevo para la próxima frase de Juan. sigue: la misma frase, que quedó colgando («… para»): lo dicho queda,
+    /// se le suma lo nuevo y no se reinician ni su inicio (el tope), ni su voz, ni su último cambio (la pausa la sigue contando).
+    private func nuevoPedido(sigue: Bool = false) {
         soltarPedido()
         let p = SFSpeechAudioBufferRecognitionRequest(); p.shouldReportPartialResults = true
         if reconocedor.supportsOnDeviceRecognition { p.requiresOnDeviceRecognition = true }
@@ -268,20 +271,24 @@ final class ClaudioLocal: NSObject {
         p.contextualStrings = ["Claudio", "Alma", "une", "únelo", "súbelo", "Opus", "Sonnet", "Hub", "órbita", "Pendientes"]
         pedido = p
         vuelta += 1; let mia = vuelta
-        texto = ""; ultimoCambio = Date(); empezo = Date(); desdePedido = Date(); ultimaVoz = nil; cerrando = false; vozSeguida = 0
+        if sigue { previo = texto; seguidas += 1 } else { previo = ""; seguidas = 0; texto = ""; ultimoCambio = Date(); empezo = Date(); ultimaVoz = nil }
+        desdePedido = Date(); cerrando = false; vozSeguida = 0
         tarea = reconocedor.recognitionTask(with: p) { [weak self] r, e in
             DispatchQueue.main.async {
                 guard let self, self.vivo, self.vuelta == mia, !self.pensando else { return }
                 if let r {
-                    let t = r.bestTranscription.formattedString
+                    let t = ClaudioLocalReglas.unir(self.previo, r.bestTranscription.formattedString)
                     if self.texto.isEmpty && !t.isEmpty { self.empezo = Date() }
                     if t != self.texto { self.texto = t; self.ultimoCambio = Date() }
-                    if r.isFinal && !self.hablandoAhora { self.cerrarFrase() }   // mientras habla, lo decide revisarHablando
+                    if r.isFinal && !self.hablandoAhora {   // mientras habla, lo decide revisarHablando
+                        if self.sigueColgando() { return }
+                        self.cerrarFrase()
+                    }
                 } else if e != nil {
                     if self.hablandoAhora { self.soltarPedido(); return }   // el dictado de encima se cansó: revisarHablando abre otro
                     // Sin voz por un rato (o el dictado se cansó): si ya dijo algo, eso va; si no, se vuelve a escuchar (con un
                     // respiro, para no dar vueltas si el dictado falla al instante).
-                    if !self.texto.isEmpty { self.cerrarFrase(); return }
+                    if !self.texto.isEmpty { if self.sigueColgando() { return }; self.cerrarFrase(); return }
                     self.soltarPedido()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
                         guard let self, self.vivo, !self.pensando, self.pedido == nil, Date() >= self.ocupadoHasta else { return }
@@ -293,6 +300,15 @@ final class ClaudioLocal: NSObject {
     }
 
     private var hablandoAhora: Bool { Date() < ocupadoHasta }
+
+    /// El dictado cerró la frase solo (no la app) y quedó colgando con Juan sonando todavía: sigue escuchando la misma frase
+    /// (ClaudioLocalReglas.seguir). Dos veces por frase como mucho; después cierra la pausa de siempre (revisar).
+    private func sigueColgando() -> Bool {
+        guard !cerrando, seguidas < 2, ClaudioLocalReglas.seguir(texto: texto, empezo: empezo, ultimaVoz: ultimaVoz, ahora: Date()) else { return false }
+        paso?("Dictado: tu frase quedó abierta («… " + (AgenteVoz.normal(texto).split(separator: " ").last.map(String.init) ?? "") + "»); sigo escuchando")
+        nuevoPedido(sigue: true)
+        return true
+    }
 
     private func revisar() {
         guard vivo, !pensando else { return }
