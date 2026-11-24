@@ -72,6 +72,8 @@ enum RespaldoReglas {
     /// El saludo normal y lo que dice si se cortó a media plática (sin explicar por qué).
     static let saludo = "Hola, aquí estoy. ¿En qué te ayudo?"
     static let fraseCorte = "Perdón, se me fue el audio un momento. ¿Qué me decías?"
+    static let fraseGuardado = "Estoy sin internet. Lo guardo y lo mando en cuanto vuelva la señal."
+    static let fraseLleno = "Estoy sin internet y ya guardé varios pedidos. Mejor dímelo cuando vuelva la señal."
     static let fraseSinRespuesta = "Perdón, no me llegó la respuesta. ¿Me lo repites?"
     static let fraseMandado = "Ya volvió la señal y mandé lo que me pediste."
 
