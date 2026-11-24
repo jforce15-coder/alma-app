@@ -123,13 +123,14 @@ enum VozFluidaReglas {
 
     /// audio: con la voz híbrida (VozHibridaReglas), la respuesta ya dicha con la voz de Alma (PCM 16 bits, 24 kHz).
     /// porGuardar: el Hub no la guardó (guardar_aparte); la app la deja en el chat con pedidoGuardar.
-    struct Rapida: Equatable { let hablar: String; let pasar: Bool; let puente: String; let via: String; var audio: Data? = nil; var porGuardar = false }
+    /// yaRapida: el Hub chico (VozChicoReglas) ya probó el modelo rápido; la app se lo dice a la secretaria (no lo repite).
+    struct Rapida: Equatable { let hablar: String; let pasar: Bool; let puente: String; let via: String; var audio: Data? = nil; var porGuardar = false; var yaRapida = "" }
     /// nil: no sirve (un Hub viejo sin la acción, error, sin frase): se pide la acción calle de siempre sin puente.
     static func rapida(_ j: [String: Any]?) -> Rapida? {
         guard let j, (j["ok"] as? Bool) == true else { return nil }
         let via = ((j["ms"] as? [String: Any])?["via"] as? String) ?? ""
         let limpio = { (k: String) in (j[k] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
-        if (j["pasar"] as? Bool) == true { return Rapida(hablar: "", pasar: true, puente: String(limpio("puente").prefix(80)), via: via) }
+        if (j["pasar"] as? Bool) == true { return Rapida(hablar: "", pasar: true, puente: String(limpio("puente").prefix(80)), via: via, yaRapida: String(limpio("ya_rapida").prefix(60))) }
         let h = limpio("hablar")
         var audio: Data? = nil
         if let b = j["audio"] as? String, (j["hz"] as? NSNumber)?.intValue == 24000, let a = Data(base64Encoded: b), a.count >= 2 { audio = a.count % 2 == 0 ? a : a.dropLast() }
