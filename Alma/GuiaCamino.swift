@@ -379,17 +379,16 @@ final class GuiaCamino: NSObject, ObservableObject, CLLocationManagerDelegate, A
     private func tomarAudio() {
         let ocupado = ModoCalle.shared.ocupaMicrofono || Conferencia.shared.activa || EscuchaInicio.shared.escuchando || hayLlamada
         guard !ocupado, !sesionPropia else { return }
-        let s = AVAudioSession.sharedInstance()
         do {
-            try s.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
-            try s.setActive(true); sesionPropia = true
+            try SesionAudio.poner(.guia, .playback, modo: .voicePrompt, opciones: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+            try SesionAudio.activar(.guia); sesionPropia = true
         } catch { sesionPropia = false }
     }
 
     private func soltarAudio() {
         guard sesionPropia else { return }
         sesionPropia = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        SesionAudio.soltar(.guia)
     }
 
     private func tocar(_ d: Data) -> Bool {

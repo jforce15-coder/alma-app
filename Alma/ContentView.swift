@@ -22,6 +22,8 @@ struct ContentView: View {
     @State private var tarjetasClub = false
     /// Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift).
     @State private var vocesLocales = false
+    /// Ajustes → Música → «Spotify en la app» (SpotifyVista.swift).
+    @State private var spotify = false
     /// Modo Alice (ModoAliceVista.swift, Hub #988): la traducción en vivo al oído, a pantalla completa.
     @State private var alice = false
     /// Modo Creator (Creator.swift, Hub #770): a pantalla completa cuando Claudio cambia el diseño; la llamada sigue abajo.
@@ -95,6 +97,8 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirTarjetasClub)) { _ in llamadaOculta = true; tarjetasClub = true }
             .background { Color.clear.sheet(isPresented: $vocesLocales) { VocesLocalesVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirVocesLocales)) { _ in vocesLocales = true }
+            .background { Color.clear.sheet(isPresented: $spotify) { SpotifyVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirSpotify)) { _ in spotify = true }
             .background { Color.clear.fullScreenCover(isPresented: $creator) { CreatorVista() } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirCreator)) { _ in
                 guard !CreatorReglas.esCreator(nav.web.url) else { llamadaOculta = true; return }   // ya lo ve en el navegador

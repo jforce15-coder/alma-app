@@ -627,17 +627,14 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
             micAbierto = true; return true
         }
         compartido = false
-        let s = AVAudioSession.sharedInstance()
         VigiaMusica.tomo("al abrir el micrófono del Modo calle")
         if temporal {
             // Aviso con la app abierta: las otras apps bajan el volumen mientras Alma habla y escucha; vuelven al soltar el audio.
-            try? s.setCategory(.playAndRecord, mode: .default, options: AudioCalle.ios(AudioCalle.bajando))
-            try? s.setActive(true)
+            SesionAudio.tomar(.aviso, opciones: AudioCalle.ios(AudioCalle.bajando))
         } else if UIApplication.shared.applicationState == .active {
             VozNativa.sesionEscucha()
         } else {
-            try? s.setCategory(.playAndRecord, mode: .default, options: VozNativa.opcionesEscucha)
-            try? s.setActive(true)
+            SesionAudio.tomar(.calle, opciones: VozNativa.opcionesEscucha)
         }
         let entrada = motor.inputNode, f = entrada.outputFormat(forBus: 0)
         guard AnilloVuelve.escuchaSegura(frecuencia: f.sampleRate, canales: f.channelCount, frecuenciaMicrofono: entrada.inputFormat(forBus: 0).sampleRate) else {
@@ -668,6 +665,9 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         return Conferencia.shared.activa ? .conferencia : .nada
     }
 
+    /// Quién pide el audio en SesionAudio (para el registro).
+    private func quienAudio(_ d: AudioCalle.Donde) -> SesionAudioReglas.Quien { d == .aviso ? .aviso : d == .conferencia ? .escucha : .calle }
+
     /// Con cada cambio de fase: mientras Alma atiende, la música baja; al volver a esperar, vuelve. La llamada la pone VozNativa;
     /// con «Alma con el anillo» no se toca nada.
     private func ajustarAudio() {
@@ -687,10 +687,9 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         if cambio == .soltarYCambiar {
             // Soltar avisando es lo que hace que iOS les devuelva el volumen a las otras apps; el micrófono se detiene un momento.
             if corriendo { motor.stop() }
-            try? s.setActive(false, options: .notifyOthersOnDeactivation)
+            SesionAudio.soltar(quienAudio(donde))
         }
-        try? s.setCategory(.playAndRecord, mode: .default, options: AudioCalle.ios(o))
-        try? s.setActive(true)
+        SesionAudio.tomar(quienAudio(donde), opciones: AudioCalle.ios(o))
         if corriendo {
             motor.prepare()
             do { try motor.start() } catch { anotar("El micrófono no volvió tras subir la música: " + ModoCalle.textoError(error)); reabrir(tras: 0.3) }
