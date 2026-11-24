@@ -3,9 +3,9 @@ import Foundation
 import onnxruntime
 
 /// La voz gratis (Pocket TTS en español; las reglas en VozPocketReglas.swift) en el teléfono, con onnxruntime (el mismo
-/// que ya usan Kokoro y el Modo calle). TEMPORAL (Juan, 18-nov-2026), mientras se hace la voz definitiva.
+/// que ya usan Kokoro y el Modo calle). La voz neural de Alma, Claudio y Maricarmen (Voz local conversacional, 24-nov-2026).
 /// · MotorPocket: una frase → audio por trozos, mientras se genera (la primera parte suena antes de que termine la frase).
-///   Si falla, esa frase y las que siguen van con Kokoro (su respaldo); si tarda, HablaPorFrases pasa a la voz del iPhone.
+///   Si falla o se traba, HablaPorFrases dice esa frase con Kokoro y, solo si tampoco puede, con la voz del iPhone.
 /// · PocketOnnx: los cuatro modelos abiertos (uno para toda la app, siempre en `cola`) y el estado de cada voz ya
 ///   preparado (se arma una vez con las embeddings que trae la app).
 final class MotorPocket: MotorVoz {
@@ -34,6 +34,15 @@ final class MotorPocket: MotorVoz {
         PocketOnnx.cola.async {
             let ok = (try? PocketOnnx.abrir(c).estadoVoz(v)) != nil
             DispatchQueue.main.async { if ok { MotorPocket.calientes.insert(v.id) } else { MotorPocket.calientes.remove(v.id) } }
+        }
+    }
+
+    /// Al abrir la app (Voz local conversacional): abre el modelo, arma la voz y dice «Hola.» sin sonar, para que la memoria
+    /// del modelo ya esté lista y la primera frase de la llamada salga al instante.
+    static func calentar(_ v: VozPocketReglas.Voz, carpeta c: URL) {
+        PocketOnnx.cola.async {
+            let ok = (try? PocketOnnx.abrir(c).decir("Hola.", voz: v, sigue: { true }, audio: { _ in })) != nil
+            DispatchQueue.main.async { if ok { MotorPocket.calientes.insert(v.id) } }
         }
     }
 
@@ -197,6 +206,7 @@ final class PocketOnnx {
         var actual = [Float](repeating: .nan, count: L)
         var pendientes: [Float] = [], cuantos = 0, decodificados = 0
         var fin: Int?
+        var eosVisto = false, callado = 0, hablo = false   // los silencios largos no suenan (VozPocketReglas.recortar)
         func decodificar() throws {
             guard cuantos > 0 else { return }
             let lat = try tensor(pendientes, [1, cuantos, L])
@@ -204,7 +214,7 @@ final class PocketOnnx {
             release(lat)
             for v in mimi { release(v) }
             mimi = Array(d[1...])
-            let a = try leer(d[0]); release(d[0])
+            let a = try VozPocketReglas.recortar(leer(d[0]), callado: &callado, hablo: &hablo); release(d[0])
             decodificados += cuantos
             pendientes.removeAll(keepingCapacity: true); cuantos = 0
             if !a.isEmpty { audio(a) }
@@ -220,8 +230,10 @@ final class PocketOnnx {
             estado = Array(r[2...])
             let eos = try leer(r[1]).first ?? -100
             release(r[1])
+            if eos > VozPocketReglas.umbralFin { eosVisto = true }
             if eos > VozPocketReglas.umbralFin && fin == nil && VozPocketReglas.finValido(paso: paso, tokens: ids.count) { fin = paso }
             if let f = fin, paso >= f + despues { release(r[0]); break }
+            if VozPocketReglas.yaTermino(eosVisto: eosVisto, fin: fin, callado: callado) { release(r[0]); break }
             // Un paso del flujo (lsd 1): del ruido al latente de este cuadro.
             var x = VozPocketReglas.ruido(L, usando: &generador)
             let vx = try tensor(x, [1, L])

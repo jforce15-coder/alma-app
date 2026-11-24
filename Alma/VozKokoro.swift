@@ -216,101 +216,161 @@ final class KokoroOnnx {
     }
 }
 
-// MARK: - Hablar por frases, con respaldo
+// MARK: - Hablar por frases, con la voz neural siempre que se pueda
 
-/// Dice un texto frase por frase: con Kokoro si el personaje lo tiene y está listo; si falla, no está o tarda más de lo que
-/// aguanta la conversación, esa frase y las que siguen con la voz del iPhone. Todo en el hilo principal.
+/// Dice un texto frase por frase con la voz neural del personaje (Voz local conversacional, VozNeuralReglas): la voz gratis
+/// (Pocket) y, si esa frase falla o se traba, Kokoro; `ultimo` (la voz del iPhone) solo si ninguna neural pudo con esa
+/// frase, y la siguiente vuelve a intentar la neural. Si el teléfono va lento, cada frase de la voz gratis se junta entera
+/// antes de sonar (una pausa entre frases, la misma voz). Entre frases, una pausa según el signo. Todo en el hilo principal.
 final class HablaPorFrases {
-    private let principal: MotorVoz?
-    private let respaldo: MotorVoz
+    private let cadena: [MotorVoz]
+    private let ultimo: MotorVoz
     private let hz: Int
-    /// Lo que se anota (también cuánto tarda Kokoro por frase).
-    var paso: ((String) -> Void)? { didSet { (principal as? MotorKokoro)?.paso = paso; (principal as? MotorPocket)?.paso = paso } }
+    /// Lo que se anota (también cuánto tarda la voz neural por frase).
+    var paso: ((String) -> Void)? { didSet { for m in cadena { (m as? MotorKokoro)?.paso = paso; (m as? MotorPocket)?.paso = paso } } }
+    /// El modo para el registro del Hub (llamada · calle · conferencia · claudio · maricarmen).
+    var modo = "llamada"
     /// Hasta cuándo suena lo que ya se entregó (para saber cuándo volver a escuchar).
     private(set) var finCola: Date?
 
     private var frases: [String] = []
-    private var indice = 0, intento = 0, lentas = 0
-    private var conPrincipal = false, esPrincipal = false
-    private var inicioFrase = Date(), audioFrase = 0.0
+    private var indice = 0, intento = 0
+    private var fallos: [VozNeuralReglas.Motor: Int] = [:]
+    private var ritmo: Double?, juntando = false
+    private var motorFrase: MotorVoz?, tipoFrase: VozNeuralReglas.Motor = .iphone
+    private var inicioFrase = Date(), audioFrase = 0.0, trozosFrase = 0
+    private var junto = Data()
     private var reloj: Timer?
     private var alTrozo: ((Data) -> Void)?, alFin: (() -> Void)?
+    private var ultimoError: String?, anotoIphone = false
+    /// Si una frase va con la voz del iPhone, se anota en el Hub (no cuando la voz del iPhone se pidió a propósito).
+    private let informar: Bool
 
-    init(principal: MotorVoz?, respaldo: MotorVoz, hz: Int) {
-        self.principal = principal; self.respaldo = respaldo; self.hz = hz
+    init(cadena: [MotorVoz], ultimo: MotorVoz, hz: Int, informar: Bool = true) {
+        self.cadena = cadena; self.ultimo = ultimo; self.hz = hz; self.informar = informar
+    }
+    /// Un motor (o ninguno) y el de respaldo: lo de antes (Escuchar las voces, poner_voz, Modo Alice). Sin anotar en el Hub.
+    convenience init(principal: MotorVoz?, respaldo: MotorVoz, hz: Int) {
+        self.init(cadena: [principal].compactMap { $0 }, ultimo: respaldo, hz: hz, informar: false)
     }
 
-    var conKokoro: Bool { principal != nil && lentas < VozKokoroReglas.maxLentas }
-    private var nombrePrincipal: String { principal is MotorPocket ? "La voz gratis" : "Kokoro" }
+    private var tipos: [VozNeuralReglas.Motor] { cadena.map(HablaPorFrases.tipo) }
+    private static func tipo(_ m: MotorVoz) -> VozNeuralReglas.Motor { m is MotorPocket ? .pocket : m is MotorKokoro ? .kokoro : .iphone }
+    private static func nombre(_ t: VozNeuralReglas.Motor) -> String { t == .pocket ? "La voz gratis" : t == .kokoro ? "Kokoro" : "La voz del iPhone" }
+
+    /// Hay voz neural en esta conversación (no se dio por perdida): el «ajá» solo se arma con ella.
+    var conNeural: Bool { !VozNeuralReglas.usaIphone(cadena: tipos, fallos: fallos) }
+    var conKokoro: Bool { conNeural }
 
     func decir(_ texto: String, trozo: @escaping (Data) -> Void, fin: @escaping () -> Void) {
         cancelar()
-        frases = VozKokoroReglas.frases(texto)
+        frases = VozNeuralReglas.unirCortas(VozKokoroReglas.frases(VozNeuralReglas.texto(texto)))
         indice = 0
-        conPrincipal = conKokoro
         alTrozo = trozo; alFin = fin
-        siguiente()
+        siguiente(con: nil)
     }
 
     func cancelar() {
         intento += 1
         reloj?.invalidate(); reloj = nil
-        principal?.cancelar(); respaldo.cancelar()
+        for m in cadena { m.cancelar() }
+        ultimo.cancelar()
+        junto = Data()
         alTrozo = nil; alFin = nil
     }
 
-    private func siguiente() {
+    /// La frase `indice`: con `forzado` (tras una falla de la neural) o con el motor que toca.
+    private func siguiente(con forzado: VozNeuralReglas.Motor?) {
         reloj?.invalidate(); reloj = nil
         intento += 1
         let mio = intento
         guard indice < frases.count else { let f = alFin; alTrozo = nil; alFin = nil; f?(); return }
-        let motor: MotorVoz = conPrincipal ? (principal ?? respaldo) : respaldo
-        esPrincipal = motor === principal
-        inicioFrase = Date(); audioFrase = 0
-        if esPrincipal {
-            let enCola = max(0, (finCola ?? Date()).timeIntervalSinceNow)
-            // La voz gratis la primera vez abre su modelo y arma la voz: unos segundos más de espera.
-            let limite = VozKokoroReglas.limite(primeraFrase: indice == 0, enCola: enCola) + ((motor as? MotorPocket)?.fria == true ? 6 : 0)
-            reloj = Timer.scheduledTimer(withTimeInterval: limite, repeats: false) { [weak self] _ in self?.vencio(mio, limite) }
-        }
+        let t = forzado ?? VozNeuralReglas.motor(cadena: tipos, fallos: fallos)
+        let motor: MotorVoz = t == .iphone ? ultimo : (cadena.first { HablaPorFrases.tipo($0) == t } ?? ultimo)
+        motorFrase = motor; tipoFrase = motor === ultimo ? .iphone : t
+        inicioFrase = Date(); audioFrase = 0; trozosFrase = 0; junto = Data()
+        if motor === ultimo { anotarIphone() } else { vigilar(mio) }
         motor.sintetizar(frases[indice], hz: hz, trozo: { [weak self] d in self?.llego(d, mio) }, fin: { [weak self] ok in self?.termino(ok, mio) })
+    }
+
+    /// Si la neural no entrega audio en un rato (VozNeuralReglas.sinAudio), la frase se da por trabada.
+    private func vigilar(_ mio: Int) {
+        reloj?.invalidate()
+        let limite = VozNeuralReglas.sinAudio(primerTrozo: trozosFrase == 0, fria: (motorFrase as? MotorPocket)?.fria == true)
+        reloj = Timer.scheduledTimer(withTimeInterval: limite, repeats: false) { [weak self] _ in
+            guard let self, mio == self.intento else { return }
+            self.fallar(String(format: "se trabó (%.0f s sin audio)", limite))
+        }
     }
 
     private func llego(_ d: Data, _ mio: Int) {
         guard mio == intento else { return }
-        let dura = Double(d.count / 2) / Double(hz)
-        audioFrase += dura
-        finCola = VozKokoroReglas.finCola(finCola, ahora: Date(), dura: dura)
+        trozosFrase += 1
+        audioFrase += Double(d.count / 2) / Double(hz)
+        guard motorFrase !== ultimo else { entregar(d); return }
+        vigilar(mio)
+        if juntando && tipoFrase == .pocket { junto.append(d); return }   // lenta: suena entera al terminar
+        entregar(d)
+    }
+
+    private func entregar(_ d: Data) {
+        guard !d.isEmpty else { return }
+        finCola = VozKokoroReglas.finCola(finCola, ahora: Date(), dura: Double(d.count / 2) / Double(hz))
         alTrozo?(d)
-        // La voz gratis entrega el audio mientras lo arma: si sigue llegando a tiempo, la frase no se corta por el reloj.
-        if esPrincipal, principal is MotorPocket, let fin = finCola {
-            reloj?.invalidate()
-            let limite = max(0, fin.timeIntervalSinceNow) + VozKokoroReglas.respiro
-            reloj = Timer.scheduledTimer(withTimeInterval: limite, repeats: false) { [weak self] _ in self?.vencio(mio, limite) }
-        }
     }
 
     private func termino(_ ok: Bool, _ mio: Int) {
         guard mio == intento else { return }
-        if esPrincipal {
-            if !ok { conPrincipal = false; paso?(nombrePrincipal + " falló: sigue la voz del iPhone"); siguiente(); return }
-            if VozKokoroReglas.lenta(segundos: Date().timeIntervalSince(inicioFrase), audio: audioFrase) && indice > 0 {
-                lentas += 1
-                if lentas >= VozKokoroReglas.maxLentas { conPrincipal = false; paso?(nombrePrincipal + " va lento en este teléfono: en esta conversación sigue la voz del iPhone") }
-            } else { lentas = 0 }
+        reloj?.invalidate(); reloj = nil
+        let neural = motorFrase !== ultimo
+        if neural && !ok { fallar("no pudo"); return }
+        if !junto.isEmpty { for t in VozKokoroReglas.trozos(junto, hz: hz) { entregar(t) }; junto = Data() }
+        if neural && tipoFrase == .pocket {
+            ritmo = VozNeuralReglas.ritmo(ritmo, segundos: Date().timeIntervalSince(inicioFrase), audio: audioFrase)
+            let j = VozNeuralReglas.juntar(ritmo: ritmo, antes: juntando)
+            if j != juntando {
+                juntando = j
+                paso?(j ? String(format: "La voz gratis va lenta (%.1f s por segundo de voz): junta cada frase antes de sonar, sin pasar a la voz del iPhone", ritmo ?? 0)
+                        : "La voz gratis va bien otra vez: suena mientras se arma")
+            }
         }
+        if indice + 1 < frases.count { entregar(VozNeuralReglas.silencio(VozNeuralReglas.pausa(frases[indice]), hz: hz)) }
         indice += 1
-        siguiente()
+        siguiente(con: nil)
     }
 
-    private func vencio(_ mio: Int, _ limite: Double) {
-        guard mio == intento else { return }
-        principal?.cancelar()
-        conPrincipal = false
-        lentas += 1
-        paso?(nombrePrincipal + String(format: " tardó más de %.1f s: esta frase y las que siguen, con la voz del iPhone", limite))
-        siguiente()
+    /// La neural no pudo con esta frase (error o se trabó): la misma frase con la siguiente de la cadena; tras
+    /// VozNeuralReglas.maxFallos, ese motor ya no se intenta en esta conversación.
+    private func fallar(_ por: String) {
+        reloj?.invalidate(); reloj = nil
+        let t = tipoFrase
+        motorFrase?.cancelar()
+        junto = Data()
+        fallos[t, default: 0] += 1
+        ultimoError = HablaPorFrases.nombre(t) + " " + por
+        let sig = VozNeuralReglas.siguiente(despuesDe: t, cadena: tipos, fallos: fallos)
+        paso?(HablaPorFrases.nombre(t) + " " + por + ": esta frase con " + (sig == .iphone ? "la voz del iPhone" : HablaPorFrases.nombre(sig))
+              + ((fallos[t] ?? 0) >= VozNeuralReglas.maxFallos ? " (ya no se intenta en esta conversación)" : ""))
+        siguiente(con: sig)
     }
+
+    /// Una frase con la voz del iPhone: queda el motivo en los pasos, en Ajustes y en el Hub (una vez por conversación).
+    private func anotarIphone() {
+        guard ultimo is MotorIphone, !anotoIphone else { return }
+        anotoIphone = true
+        guard informar else { return }
+        let v = VocesLocales.shared
+        let motivo = VozNeuralReglas.motivoIphone(cadenaVacia: cadena.isEmpty, gratisBajando: v.gratisFraccion, ultimoError: ultimoError)
+        paso?("Voz del iPhone: " + motivo)
+        v.anotarIphone(motivo, modo: modo)
+    }
+}
+
+/// Un motor que no dice nada (para armar una frase solo con la voz neural: si no puede, no hay audio y quien la pidió decide).
+final class MotorMudo: MotorVoz {
+    let nombre = "mudo"
+    func sintetizar(_ frase: String, hz: Int, trozo: @escaping (Data) -> Void, fin: @escaping (Bool) -> Void) { fin(false) }
+    func cancelar() {}
 }
 
 // MARK: - Los ajustes, el modelo y las voces en el teléfono
@@ -319,7 +379,7 @@ final class VocesLocales: ObservableObject {
     static let shared = VocesLocales()
 
     enum Estado: Equatable { case falta, bajando(Double), listo, error(String) }
-    @Published private(set) var modelo: Estado = .falta
+    @Published private(set) var modelo: Estado = .falta { didSet { if case .error = modelo { reintentar() } } }
     @Published private(set) var voces: [VozKokoroReglas.Voz] = VozKokoroReglas.incluidas
     @Published private(set) var bajandoVoz: Set<String> = []
     @Published private(set) var errorVoz: String?
@@ -328,8 +388,19 @@ final class VocesLocales: ObservableObject {
     private var tablas: [String: [Float]] = [:]
     private var observaProgreso: NSKeyValueObservation?
     private var tareaModelo: URLSessionDownloadTask?
-    /// La voz gratis (Pocket, temporal; la descarga en VozPocket.swift).
-    @Published var gratis: Estado = .falta
+    /// La voz gratis (Pocket; la descarga en VozPocket.swift). Voz local conversacional: se asegura sola al abrir la app.
+    @Published var gratis: Estado = .falta {
+        didSet {
+            if case .error = gratis { reintentar() }
+            if case .listo = gratis, oldValue != .listo { intentos = 0; precalentar(.alma) }
+        }
+    }
+    /// La última vez que habló la voz del iPhone y por qué (se ve en Ajustes → Voces locales).
+    @Published private(set) var ultimoIphone: String? = UserDefaults.standard.string(forKey: "voz_iphone_ultimo")
+    private var intentos = 0
+    private var relojReintento: Timer?
+    private var frasesListas: [String: Data] = [:]
+    private var armando: [ObjectIdentifier: HablaPorFrases] = [:]
     var observaGratis: NSKeyValueObservation?
     /// Maricarmen con su voz de ElevenLabs, a prueba (MaricarmenReglas.vozElevenLabs). De fábrica, apagada (solo voz local).
     @Published var maricarmenElevenLabs: Bool = MaricarmenReglas.vozElevenLabsAlAbrir() {
@@ -361,6 +432,15 @@ final class VocesLocales: ObservableObject {
             porPersonaje[p] = VozKokoroReglas.leer(d, p)
         }
         u.set(true, forKey: VozKokoroReglas.claveGratis)
+        // Voz local conversacional (24-nov-2026): una sola vez, quien tenía la voz del iPhone guardada pasa a la voz neural
+        // (Juan: «quiero una voz local conversacional»). La del iPhone ya no se elige: queda solo de último recurso.
+        if !u.bool(forKey: VozKokoroReglas.claveNeural) {
+            for p in VozKokoroReglas.Personaje.allCases {
+                let k = "voz_local_" + p.rawValue
+                if let d = u.dictionary(forKey: k) { let n = VozKokoroReglas.aNeural(d); u.set(n, forKey: k); porPersonaje[p] = VozKokoroReglas.leer(n, p) }
+            }
+            u.set(true, forKey: VozKokoroReglas.claveNeural)
+        }
         // Respaldo de voz local (23-nov-2026): una sola vez, Alma con la voz del iPhone guardada pasa a la voz gratis.
         if !u.bool(forKey: VozKokoroReglas.claveAlmaLocal) {
             let k = "voz_local_" + VozKokoroReglas.Personaje.alma.rawValue
@@ -377,6 +457,10 @@ final class VocesLocales: ObservableObject {
             KokoroOnnx.soltar()
             PocketOnnx.soltar()
         }
+        // Al volver a la app: que la voz neural esté en el teléfono (o se siga bajando) y abierta, lista para la llamada.
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.asegurar(); self?.precalentar(.alma)
+        }
     }
 
     // MARK: Ajustes
@@ -385,7 +469,7 @@ final class VocesLocales: ObservableObject {
 
     func poner(_ a: VozKokoroReglas.Ajustes, para p: VozKokoroReglas.Personaje) {
         var a = a
-        if !VozKokoroReglas.motores(p).contains(a.motor) { a.motor = .kokoro }
+        if !VozKokoroReglas.motores(p).contains(a.motor) { a.motor = .pocket }
         porPersonaje[p] = a
         UserDefaults.standard.set(VozKokoroReglas.guardar(a), forKey: "voz_local_" + p.rawValue)
         if a.motor == .kokoro && !vozLista(a.voz) { descargarVoz(a.voz, celular: true) }
@@ -399,18 +483,107 @@ final class VocesLocales: ObservableObject {
     }
     func vozLista(_ id: String) -> Bool { FileManager.default.fileExists(atPath: archivoVoz(id).path) }
 
-    /// El motor del personaje: la voz gratis (con Kokoro de respaldo) o Kokoro, si lo tiene elegido y ya está en el
-    /// teléfono; si no, nil (la voz del iPhone). Si falta algo, se baja por Wi-Fi para la próxima vez. Con la voz gratis aún
-    /// sin bajar, habla Kokoro si ya está.
-    func motor(para p: VozKokoroReglas.Personaje) -> MotorVoz? {
+    /// La cadena de voces neurales del personaje (Voz local conversacional, VozNeuralReglas): la voz gratis y Kokoro, en el
+    /// orden que eligió (de fábrica, la voz gratis primero). Solo lo que ya está en el teléfono; lo que falta se baja solo
+    /// (asegurar). Vacía: aún no hay voz neural (habla la del iPhone y queda anotado por qué).
+    func cadena(para p: VozKokoroReglas.Personaje) -> [MotorVoz] {
+        asegurar()
         let a = ajustes(p)
-        if a.motor == .pocket {
-            let k = motorKokoro(a, bajar: false)
-            if let g = motorGratis(p, respaldo: k) { return g }
-            descargarGratis(celular: false)
-            return k
+        let g: MotorVoz? = motorGratis(p, respaldo: nil), k: MotorVoz? = motorKokoro(a, bajar: false)
+        return (a.motor == .kokoro ? [k, g] : [g, k]).compactMap { $0 }
+    }
+
+    /// El primer motor neural del personaje (o nil): para quien suena una sola voz (Modo Alice, Probar).
+    func motor(para p: VozKokoroReglas.Personaje) -> MotorVoz? { cadena(para: p).first }
+
+    /// Lo que se ve en el registro: «voz neural: voz gratis (Alma) → Kokoro (ef_dora)».
+    func descripcion(_ c: [MotorVoz], _ p: VozKokoroReglas.Personaje) -> String {
+        guard !c.isEmpty else {
+            if case .bajando(let f) = gratis { return String(format: "la voz neural se está bajando (%ld %%): voz del iPhone mientras", Int(f * 100)) }
+            return "sin voz neural en el teléfono: voz del iPhone"
         }
-        return motorKokoro(a, bajar: true)
+        return "voz neural: " + c.map { m -> String in
+            if let g = m as? MotorPocket { return "voz gratis (" + g.voz.nombre + ")" }
+            if let k = m as? MotorKokoro { return "Kokoro (" + k.ajustes.voz + ")" }
+            return m.nombre
+        }.joined(separator: " → ")
+    }
+
+    var gratisFraccion: Double? { if case .bajando(let f) = gratis { return f }; return nil }
+
+    // MARK: Asegurar y precalentar (Voz local conversacional)
+
+    /// Que la voz neural esté en el teléfono: la voz gratis se baja siempre que falte (Wi-Fi o datos); Kokoro y sus voces,
+    /// su respaldo, por Wi-Fi. Si falla, se reintenta (30 s, 2 min, 10 min, 30 min). Al abrir la app y antes de cada llamada.
+    func asegurar() {
+        var bajandoG = false, bajandoK = false
+        if case .bajando = gratis { bajandoG = true }
+        if case .bajando = modelo { bajandoK = true }
+        if VozNeuralReglas.bajarGratis(lista: gratisLista, bajando: bajandoG) { descargarGratis(celular: true) }
+        if VozNeuralReglas.bajarKokoro(listo: modeloListo, bajando: bajandoK, wifi: true) { descargarModelo(celular: false) }
+        guard modeloListo else { return }   // las voces de Kokoro, cuando ya está su modelo (bajó por Wi-Fi)
+        for p in VozKokoroReglas.Personaje.allCases {
+            let id = ajustes(p).voz
+            if !vozLista(id) && !bajandoVoz.contains(id) { descargarVoz(id, celular: false) }
+        }
+    }
+
+    private func reintentar() {
+        guard relojReintento == nil else { return }
+        intentos += 1
+        relojReintento = Timer.scheduledTimer(withTimeInterval: VozNeuralReglas.reintento(intentos), repeats: false) { [weak self] _ in
+            self?.relojReintento = nil
+            self?.asegurar()
+        }
+    }
+
+    /// Abre la voz gratis con la voz del personaje y dice algo sin sonar: la primera frase de la llamada ya no espera.
+    func precalentar(_ p: VozKokoroReglas.Personaje) {
+        guard gratisLista, UIApplication.shared.applicationState != .background else { return }
+        let v = VozPocketReglas.voz(p)
+        guard !MotorPocket.calientes.contains(v.id) else { return }
+        MotorPocket.calentar(v, carpeta: carpetaGratis)
+    }
+
+    // MARK: La voz del iPhone: solo de último recurso, y anotada
+
+    /// Una frase la dijo la voz del iPhone: el motivo queda en Ajustes y va al Hub (acción vozLocal, evento «iphone»; si pasa
+    /// más de una vez, el Hub avisa en Pendientes). Nunca la frase.
+    func anotarIphone(_ motivo: String, modo: String) {
+        let f = DateFormatter(); f.dateFormat = "d MMM HH:mm"; f.locale = Locale(identifier: "es")
+        let t = f.string(from: Date()) + " · " + motivo
+        ultimoIphone = t
+        UserDefaults.standard.set(t, forKey: "voz_iphone_ultimo")
+        guard Senal.shared.hayRed, let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"),
+              let u = URL(string: url) else { return }
+        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 20
+        r.httpBody = try? JSONSerialization.data(withJSONObject: RespaldoReglas.registro(token: token, sesion: sesion, evento: "iphone", causa: nil, modo: modo, detalle: motivo))
+        URLSession.shared.dataTask(with: r) { _, _, _ in }.resume()
+    }
+
+    // MARK: Una frase entera con la voz neural (Guía de camino, «¿En qué te ayudo?»)
+
+    /// Arma `t` entera con la voz neural de `p` y la entrega como WAV. nil si no hay voz neural lista o no salió en `espera` s
+    /// (entonces quien la pidió decide: la voz del iPhone). Las frases fijas quedan guardadas en memoria.
+    func decirEntera(_ t: String, _ p: VozKokoroReglas.Personaje, espera: Double = 4, listo: @escaping (Data?) -> Void) {
+        let clave = p.rawValue + "|" + t
+        if let w = frasesListas[clave] { listo(w); return }
+        let c = cadena(para: p)
+        guard !c.isEmpty else { listo(nil); return }
+        let hz = ClaudioLocalReglas.hzIphone
+        let h = HablaPorFrases(cadena: c, ultimo: MotorMudo(), hz: hz, informar: false)
+        let id = ObjectIdentifier(h)
+        armando[id] = h
+        var pcm = Data(), hecho = false
+        let terminar = { [weak self] (w: Data?) in
+            guard !hecho else { return }
+            hecho = true
+            self?.armando[id]?.cancelar(); self?.armando[id] = nil
+            if let w, t.count <= 60 { self?.frasesListas[clave] = w }
+            listo(w)
+        }
+        h.decir(t, trozo: { pcm.append($0) }, fin: { terminar(pcm.isEmpty ? nil : VozKokoroReglas.wav(pcm, hz: hz)) })
+        DispatchQueue.main.asyncAfter(deadline: .now() + espera) { terminar(nil) }
     }
 
     private func motorKokoro(_ a: VozKokoroReglas.Ajustes, bajar: Bool) -> MotorKokoro? {

@@ -6,9 +6,9 @@ import Foundation
 /// · El modelo: Pocket TTS de Kyutai en español (6 capas), en la versión ONNX de KevinAHM (CC-BY-4.0). Se baja la primera
 ///   vez desde Hugging Face (y el modelo principal, recuantizado, desde una versión de alma-app), en una versión fija y con
 ///   la suma de comprobación de cada archivo (como Kokoro).
-/// · Las voces: «Claudio (gratis)» y «Maricarmen (gratis)» son clones de las voces diseñadas para cada uno (claudio_A y
-///   maricarmen_A). Lo que sale de clonarlas (las embeddings del codificador de Pocket, con el BOS delante) va dentro de la
-///   app (Recursos/Voces): el teléfono no clona nada.
+/// · Las voces: «Alma (gratis)», «Claudio (gratis)» y «Maricarmen (gratis)» son clones de las voces diseñadas para cada
+///   uno con Qwen3-TTS VoiceDesign (alma_B, claudio_A y maricarmen_A). Lo que sale de clonarlas (las embeddings del
+///   codificador de Pocket, con el BOS delante) va dentro de la app (Recursos/Voces): el teléfono no clona nada.
 /// · Kokoro sigue de respaldo: si la voz gratis falla, esa frase y las que siguen van con Kokoro (y si tarda, con la voz
 ///   del iPhone, como siempre).
 /// Lógica pura, con sus pruebas en Pruebas/VozPocket: el tokenizador (SentencePiece unigram, leído del tokenizer.model),
@@ -60,6 +60,44 @@ enum VozPocketReglas {
     /// a veces avisa de fin al empezar y la frase salía cortada (medido: 2 de 12 frases de Claudio sin esto).
     static func finValido(paso: Int, tokens: Int) -> Bool { paso >= tokens }
 
+    // MARK: - Los silencios (Voz local conversacional, 24-nov-2026)
+
+    /// Un cuadro de 80 ms más bajo que esto es silencio.
+    static let rmsSilencio: Float = 0.01
+    /// Un silencio a media frase suena como mucho 6 cuadros (0,48 s): el modelo a veces se queda callado segundos.
+    static let maxCuadrosCallado = 6
+    /// Con el aviso de fin ya visto (aunque fuera antes de tiempo), 10 cuadros callado (0,8 s): ya terminó la frase.
+    static let cuadrosParaTerminar = 10
+
+    /// Lo que suena de un audio recién decodificado, por cuadros de 80 ms: un silencio largo después de haber hablado se
+    /// acorta a `maxCuadrosCallado`; el del inicio no se toca. `callado` (cuadros seguidos en silencio) y `hablo` siguen de
+    /// una llamada a la otra (la misma frase).
+    static func recortar(_ a: [Float], callado: inout Int, hablo: inout Bool) -> [Float] {
+        var out: [Float] = []
+        out.reserveCapacity(a.count)
+        var i = 0
+        while i < a.count {
+            let f = min(a.count, i + muestrasPorCuadro)
+            var e: Float = 0
+            for k in i..<f { e += a[k] * a[k] }
+            let rms = (e / Float(f - i)).squareRoot()
+            if rms < rmsSilencio && hablo {
+                callado += 1
+                if callado <= maxCuadrosCallado { out.append(contentsOf: a[i..<f]) }
+            } else {
+                if rms >= rmsSilencio { hablo = true }
+                callado = 0
+                out.append(contentsOf: a[i..<f])
+            }
+            i = f
+        }
+        return out
+    }
+
+    /// ¿Ya terminó la frase? El modelo avisó el fin (aunque fuera antes de que valiera) y lleva 0,8 s callado: lo que sigue
+    /// sería silencio hasta el tope (se oían 5-6 s de nada).
+    static func yaTermino(eosVisto: Bool, fin: Int?, callado: Int) -> Bool { fin == nil && eosVisto && callado >= cuadrosParaTerminar }
+
     // MARK: - Las voces
 
     struct Voz: Equatable {
@@ -69,9 +107,10 @@ enum VozPocketReglas {
     }
     static let claudio = Voz(id: "claudio_gratis", nombre: "Claudio (gratis)", personaje: .claudio)
     static let maricarmen = Voz(id: "maricarmen_gratis", nombre: "Maricarmen (gratis)", personaje: .maricarmen)
-    /// Alma todavía no tiene voz gratis propia (Respaldo de voz local, 23-nov-2026): la mejor voz local de mujer en español
-    /// que hay es la de Maricarmen; Alma la usa hasta tener la suya (un clon de su voz de ElevenLabs, como las otras dos).
-    static let alma = Voz(id: "maricarmen_gratis", nombre: "Alma (gratis, con la voz de Maricarmen por ahora)", personaje: .alma)
+    /// Alma con su propia voz gratis (Voz local conversacional, 24-nov-2026): clon de «alma_B», la voz de Alma diseñada con
+    /// Qwen3-TTS VoiceDesign (Apache-2.0; nada de ElevenLabs): mujer joven guatemalteca, cálida y con sonrisa, distinta de
+    /// la de Maricarmen (de Madrid). Medida con Whisper entre tres candidatas: la que menos palabras perdió (12 %).
+    static let alma = Voz(id: "alma_gratis", nombre: "Alma (gratis)", personaje: .alma)
     static func voz(_ p: VozKokoroReglas.Personaje) -> Voz { p == .claudio ? claudio : p == .alma ? alma : maricarmen }
 
     /// Las embeddings de una voz: float32 en filas de 1024 (la primera es el BOS). Otro tamaño o algo que no sea número: nil.
