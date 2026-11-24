@@ -471,13 +471,14 @@ final class ClaudioLocal: NSObject {
         post(hibrida && hibridaSigue ? VozHibridaReglas.conVoz(pc) : pc, a: h.0, timeout: 30) { [weak self] j, err in
             guard let self, self.vivo, self.llamadas == mia else { return }
             if self.hibrida, j != nil, !VozHibridaReglas.sigue(j) { self.hibridaSigue = false; self.paso?("Voz híbrida: el Hub dijo que pare (" + String((j?["vozMotivo"] as? String ?? "").prefix(80)) + "); sigue la voz local") }
-            let deRed = j == nil && err.map { RespaldoReglas.esDeRed(($0 as NSError).code) } == true
+            let deRed = j == nil && RespaldoReglas.sinInternet(codigo: err.map { ($0 as NSError).code }, hayRed: Senal.shared.hayRed)
             self.tramos.completo = Date().timeIntervalSince(t0)
             self.dejarDePensar()
             self.paso?(String(format: "Voz de respaldo: el Hub contestó en %.1f s", Date().timeIntervalSince(t0)))
             if deRed { self.guardarSinRed(t); return }
             guard let res = RespaldoReglas.respuesta(j) else {
-                self.paso?("Voz de respaldo: " + (err?.localizedDescription ?? "sin respuesta del Hub")); self.decir(RespaldoReglas.fraseSinRespuesta); return
+                let tardo = err.map { ($0 as NSError).code } == NSURLErrorTimedOut
+                self.paso?("Voz de respaldo: " + (tardo ? String(format: "el Hub no contestó a tiempo (%.0f s; había internet)", Date().timeIntervalSince(t0)) : (err?.localizedDescription ?? "sin respuesta del Hub"))); self.decir(RespaldoReglas.fraseSinRespuesta); return
             }
             if self.vozES { self.paso?(res.audio != nil ? "Maricarmen: con su voz de ElevenLabs" : "Maricarmen: sin su voz de ElevenLabs, sigue la local") }
             self.decir(res.hablar, audio: res.audio) { [weak self] in
@@ -508,7 +509,9 @@ final class ClaudioLocal: NSObject {
         let pr = VozFluidaReglas.pedidoRapido(token: h.1, sesion: h.2, texto: texto, puenteAnterior: ultimoPuente)
         post(hibrida && hibridaSigue ? VozHibridaReglas.conVoz(pr) : pr, a: h.0, timeout: 10) { [weak self] j, err in
             if let self, self.hibrida, j != nil, !VozHibridaReglas.sigue(j) { self.hibridaSigue = false }
-            let deRed = j == nil && err.map { RespaldoReglas.esDeRed(($0 as NSError).code) } == true
+            let codigo = err.map { ($0 as NSError).code }
+            let deRed = j == nil && RespaldoReglas.sinInternet(codigo: codigo, hayRed: Senal.shared.hayRed)
+            if j == nil, !deRed, codigo == NSURLErrorTimedOut { self?.paso?("Respuesta rápida: el Hub no contestó en 10 s (había internet); sigue la secretaria") }
             listo(VozFluidaReglas.rapida(j), deRed, false)
         }
     }

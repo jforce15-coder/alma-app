@@ -20,6 +20,9 @@ let c = R.sumarCorte([t0.addingTimeInterval(-500), t0.addingTimeInterval(-10)], 
 revisa(c.count == 2 && c.last == t0, "los cortes viejos se olvidan y el de ahora se suma")
 revisa(R.esDeRed(NSURLErrorNotConnectedToInternet) && R.esDeRed(NSURLErrorTimedOut) && R.esDeRed(NSURLErrorNetworkConnectionLost), "sin internet, red caída o red lenta son de la red")
 revisa(!R.esDeRed(NSURLErrorBadServerResponse) && !R.esDeRed(NSURLErrorCancelled), "un error del Hub o una cancelación no son de la red")
+revisa(!R.sinInternet(codigo: NSURLErrorTimedOut, hayRed: true), "guardia 24-nov: un tiempo agotado con internet es el Hub que tardó, no «sin internet»")
+revisa(R.sinInternet(codigo: NSURLErrorTimedOut, hayRed: false) && R.sinInternet(codigo: NSURLErrorNotConnectedToInternet, hayRed: true), "sin señal, o sin conexión de verdad, sí es sin internet")
+revisa(!R.sinInternet(codigo: nil, hayRed: false) && !R.sinInternet(codigo: NSURLErrorBadServerResponse, hayRed: false), "sin error de red no es sin internet")
 
 // La ficha que tarda (Hub #976)
 revisa(R.reintentarFicha(codigo: NSURLErrorTimedOut, hubRaro: false, intento: 1, hayRed: true, hayRespaldo: false), "la llamada de un aviso: si el Hub tarda más de 20 s, pide la ficha otra vez")
