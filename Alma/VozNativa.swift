@@ -45,11 +45,14 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     static let shared = VozNativa()
 
     enum Estado: String { case apagada, lista, conectando, hablando }
-    @Published private(set) var estado: Estado = .apagada { didSet { avisar(); if estado != .hablando { nivel = 0 }; DispatchQueue.main.async { EscuchaInicio.shared.evaluar() }
+    @Published private(set) var estado: Estado = .apagada { didSet { avisar(); if estado != .hablando { nivel = 0; pensandoLocal = nil }; DispatchQueue.main.async { EscuchaInicio.shared.evaluar() }
         if estado != oldValue { Companero.shared.estado(estado == .hablando ? "hablando" : estado == .conectando ? "conectando" : "fin") } } }   // modo compañero (Hub #607)
     /// Para la pantalla de la llamada: cuánto suena la voz (0…1), quién habla y lo último que se dijo.
     @Published private(set) var nivel: CGFloat = 0 { didSet { nivelAPagina() } }
     @Published private(set) var almaHabla = false
+    /// Con la voz local (ClaudioLocal, evento «pensando»): «Pensando…» mientras espera la respuesta y «Sigo en eso…» pasados
+    /// 8 s (Juan, 24-nov-2026: «no saber si Alma está trabajando o se quedó frenada»). nil: no está esperando.
+    @Published private(set) var pensandoLocal: VozFluidaReglas.Pantalla?
     /// Hablar con Claudio (Hub #550, AgenteVoz.swift): con quién se habla ahora. Con Claudio: otro agente, otra voz y el halo
     /// todo naranja (la página lo pinta con el evento «agente»; LlamadaVista, con este valor).
     @Published private(set) var agente: AgenteVoz = .alma { didSet { if agente != oldValue { emitir(["tipo": "agente", "agente": agente.rawValue]) } } }
@@ -1572,6 +1575,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 paso("Juan pidió volver con Alma")
                 reabrir(por: "Juan pidió volver con Alma", frase: MaricarmenReglas.vuelta, porClaudio: false)
             } else if (j["hacer"] as? String) == "ir", puedeMaricarmen { pasarAMaricarmen() }
+        case "pensando":   // la voz local espera la respuesta del Hub: lo que se ve en la pantalla de la llamada
+            pensandoLocal = VozFluidaReglas.Pantalla(rawValue: j["fase"] as? String ?? "")
         case "vad_score":   // solo llega si el agente lo tiene encendido: «alguien habla» según ElevenLabs (mejor que el volumen)
             let v = ((j["vad_score_event"] as? [String: Any])?["vad_score"] as? NSNumber)?.doubleValue ?? 0
             if v >= 0.6 { sonidoCalle = Date() }

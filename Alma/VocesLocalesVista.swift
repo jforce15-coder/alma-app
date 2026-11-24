@@ -45,6 +45,13 @@ struct VocesLocalesVista: View {
                 estadoNeural
                 gratisSeccion
                 Section {
+                    Toggle(isOn: $v.tecleo) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Sonido mientras piensa").font(Tipo.sans(15, .medium))
+                            Text("Mientras Alma, Claudio o Maricarmen buscan tu respuesta suena un tecleo suave: así sabes que siguen trabajando. Para en cuanto te contestan.")
+                                .font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
+                        }
+                    }
                     Toggle(isOn: $v.aja) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("«Ajá» mientras hablas").font(Tipo.sans(15, .medium))

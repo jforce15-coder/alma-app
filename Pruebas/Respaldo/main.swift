@@ -21,7 +21,9 @@ revisa(c.count == 2 && c.last == t0, "los cortes viejos se olvidan y el de ahora
 revisa(R.esDeRed(NSURLErrorNotConnectedToInternet) && R.esDeRed(NSURLErrorTimedOut) && R.esDeRed(NSURLErrorNetworkConnectionLost), "sin internet, red caída o red lenta son de la red")
 revisa(!R.esDeRed(NSURLErrorBadServerResponse) && !R.esDeRed(NSURLErrorCancelled), "un error del Hub o una cancelación no son de la red")
 revisa(!R.sinInternet(codigo: NSURLErrorTimedOut, hayRed: true), "guardia 24-nov: un tiempo agotado con internet es el Hub que tardó, no «sin internet»")
-revisa(R.sinInternet(codigo: NSURLErrorTimedOut, hayRed: false) && R.sinInternet(codigo: NSURLErrorNotConnectedToInternet, hayRed: true), "sin señal, o sin conexión de verdad, sí es sin internet")
+revisa(R.sinInternet(codigo: NSURLErrorTimedOut, hayRed: false) && R.sinInternet(codigo: NSURLErrorNotConnectedToInternet, hayRed: false), "sin señal (NWPathMonitor), sí es sin internet")
+revisa(!R.sinInternet(codigo: NSURLErrorNotConnectedToInternet, hayRed: true) && !R.sinInternet(codigo: NSURLErrorNetworkConnectionLost, hayRed: true) && !R.sinInternet(codigo: NSURLErrorCannotConnectToHost, hayRed: true),
+       "guardia 24-nov (build 443): con red nunca es «sin internet», sea cual sea el error")
 revisa(!R.sinInternet(codigo: nil, hayRed: false) && !R.sinInternet(codigo: NSURLErrorBadServerResponse, hayRed: false), "sin error de red no es sin internet")
 
 // La ficha que tarda (Hub #976)

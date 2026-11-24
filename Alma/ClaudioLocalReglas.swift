@@ -125,8 +125,8 @@ enum ClaudioLocalReglas {
     /// Cuánto suena (segundos).
     static func duracion(_ a: Data, hz: Int = hz) -> Double { Double(a.count / 2) / Double(max(1, hz)) }
 
-    // El tecleo mientras piensa (Hub #651) ya no existe (Juan, 24-nov-2026: «se escucha el typing… es molesto»): en su lugar,
-    // la frase de espera con la misma voz local (VozFluidaReglas).
+    // El tecleo mientras piensa (Hub #651) vive en VozFluidaReglas (Juan, 24-nov-2026: se quitó por la mañana y volvió por
+    // la tarde, «el tap tap sí me gustaba»): suave, espaciado con las frases de espera y con su interruptor.
 
     /// Lo que se anota de cada turno: el total y, si el Hub lo manda, cuánto fue de la IA y cuánto de la voz.
     static func tiempos(total: Double, _ j: [String: Any]?) -> String {

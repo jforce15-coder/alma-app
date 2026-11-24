@@ -7,47 +7,111 @@ import Foundation
 /// secretaria completa) de 10 a 22 s, siempre «Esto toma un rato…»; la voz gratis ~0,3 s para su primer audio. Mientras
 /// tanto sonaba un tecleo sintético (Hub #651, copiado del de ElevenLabs).
 /// Ahora:
-///   · Sin tecleo. Si la respuesta tarda más de `esperaPrimera`, una frase de espera corta con la misma voz local (nunca la
-///     misma dos veces seguidas) y, si sigue, otra a los `esperaSegunda`. Rápido, nada.
+///   · Si la respuesta tarda, el tecleo suave y frases de espera cortas con la misma voz local (nunca la misma dos veces
+///     seguidas), espaciadas: ver abajo. Rápido, nada.
 ///   · Primero la respuesta rápida del Hub (acción calleRapida, vozfluida.js: sin IA o el modelo rápido, ~1-3 s). Si hace
 ///     falta la secretaria, el Hub manda un puente («Claro, ya lo hago.») que se dice ya, y se pide la acción calle de siempre.
 ///   · Duplex A (Juan eligió A, 24-nov-2026; inspirado en PersonaPlex/Moshi, con lo que ya hay): Juan la puede interrumpir,
 ///     Alma piensa antes con el texto parcial del dictado y, si Juan habla largo, un «ajá» muy bajito en una pausa.
 ///   · Cada turno deja el tiempo de cada tramo en el Hub (acción vozLocal, evento turno: VOZ_LOCAL_TIEMPOS).
 /// Metas: primera palabra ≤ 2 s tras callar Juan en lo simple; ≤ 4 s con la secretaria (contando el puente).
+/// Alma no se queda callada ni dice «sin internet» con red (Juan, 24-nov-2026, build 443: «Alma saluda y luego nunca
+/// responde… el tap tap sí me gustaba; lo que me preocupa es no saber si Alma está trabajando o se quedó frenada»):
+///   · El tecleo vuelve (suave) como señal de «estoy trabajando»: empieza `tecleoTras` después de que Juan calla y para
+///     cuando Alma habla (también mientras suena una frase de espera). Interruptor en Ajustes → Voces locales.
+///   · Las frases de espera, espaciadas para no encimarse con el tecleo: a los `esperaPrimera` y `esperaSegunda` s y, si
+///     sigue, «Sigo en eso, te aviso.» a los `esperaAviso` s. La respuesta llega cuando llegue (`esperaCompleto`).
+///   · En pantalla: «Pensando…» y, pasados `sigueTras` s, «Sigo en eso…».
+///   · «Sin internet» solo con la red caída de verdad (NWPathMonitor: RespaldoReglas.sinInternet).
 enum VozFluidaReglas {
 
-    // MARK: - La frase de espera (en vez del tecleo)
+    // MARK: - La frase de espera (con el tecleo)
 
-    static let esperaPrimera: TimeInterval = 1.5, esperaSegunda: TimeInterval = 7
+    static let esperaPrimera: TimeInterval = 4, esperaSegunda: TimeInterval = 10, esperaAviso: TimeInterval = 18
     static let frasesEspera = ["Mmm, déjame ver.", "Un momento.", "Dame un segundo.", "A ver.", "Déjame revisar.", "Ahorita te digo."]
     static let frasesSigue = ["Sigo en eso.", "Ya casi.", "Un momento más."]
+    /// La tercera, si el Hub tarda mucho: Alma avisa que sigue y que contestará en cuanto tenga la respuesta.
+    static let fraseAviso = "Sigo en eso, te aviso."
 
     /// ¿Ya toca una frase de espera? `dichas`: cuántas sonaron en este turno (el puente del Hub cuenta como la primera).
-    /// Como mucho dos por turno.
+    /// Como mucho tres por turno (la tercera es el aviso).
     static func tocaEspera(desde: Date, ahora: Date, dichas: Int) -> Bool {
         let t = ahora.timeIntervalSince(desde)
         switch dichas {
         case 0: return t >= esperaPrimera
         case 1: return t >= esperaSegunda
+        case 2: return t >= esperaAviso
         default: return false
         }
     }
 
     /// La frase que toca: de la lista de su turno y distinta de la última que se dijo (en toda la llamada).
     static func fraseEspera(dichas: Int, anterior: String?, semilla: Int) -> String {
+        if dichas >= 2 { return fraseAviso }
         let l = dichas == 0 ? frasesEspera : frasesSigue
         var i = ((semilla % l.count) + l.count) % l.count
         if l[i] == anterior { i = (i + 1) % l.count }
         return l[i]
     }
 
+    /// Cuánto se espera al Hub: la respuesta rápida (si no llega, pasa a la secretaria) y la secretaria (hasta que llegue).
+    /// La rápida: 16 s (medido 24-nov-2026: llegar al Hub 3-4,4 s y una pregunta instantánea como «¿Quién llega hoy?» hasta
+    /// 10,8 s); si se agotara, la secretaria haría lo mismo otra vez desde cero.
+    static let esperaRapida: TimeInterval = 16, esperaCompleto: TimeInterval = 90
+
+    // MARK: - El tecleo mientras piensa (vuelve: Juan, 24-nov-2026)
+
+    /// Suena `tecleoTras` después de que Juan calla, en trozos cortos (`tecleoTrozo` cada `tecleoCada`: la cola nunca crece y
+    /// al llegar la respuesta casi no queda tecleo delante de su voz). Nunca encima de Alma (ni de una frase de espera).
+    static let tecleoTras: TimeInterval = 0.8, tecleoCada: TimeInterval = 0.3, tecleoTrozo: TimeInterval = 0.28
+    static func tocaTecleo(encendido: Bool, pensando: Bool, desde: Date, ahora: Date, almaHablaHasta: Date?) -> Bool {
+        guard encendido, pensando, ahora.timeIntervalSince(desde) >= tecleoTras else { return false }
+        if let h = almaHablaHasta, ahora < h { return false }
+        return true
+    }
+    /// Un trozo de tecleo (PCM 16 bits a `hz`): clics cortos de ruido que se apagan (6–10 ms), separados 70–200 ms y a veces
+    /// una pausa de palabra. Suave (como mucho un décimo del volumen). La misma semilla da el mismo trozo.
+    static func tecleo(segundos: Double = tecleoTrozo, semilla: UInt64, hz: Int) -> Data {
+        let n = max(0, Int(segundos * Double(hz)))
+        guard n > 0 else { return Data() }
+        var m = [Int16](repeating: 0, count: n)
+        var x = semilla &* 6364136223846793005 &+ 1442695040888963407
+        func azar() -> Double {
+            x = x &* 6364136223846793005 &+ 1442695040888963407
+            return Double(x >> 11) / 9007199254740992.0   // 2^53: un número entre 0 y 1
+        }
+        var i = Int(azar() * 0.06 * Double(hz))
+        while i < n {
+            let largo = Int(0.006 * Double(hz)) + Int(azar() * 0.004 * Double(hz))
+            let fuerza = 0.04 + azar() * 0.05
+            for k in 0..<largo where i + k < n {
+                let caida = exp(-Double(k) / (Double(largo) / 4))
+                m[i + k] = Int16(max(-32767, min(32767, (azar() * 2 - 1) * fuerza * caida * 32767)))
+            }
+            i += Int((azar() < 0.15 ? 0.25 + azar() * 0.2 : 0.07 + azar() * 0.13) * Double(hz))
+        }
+        return m.withUnsafeBufferPointer { Data(buffer: $0) }
+    }
+
+    // MARK: - En pantalla mientras piensa
+
+    /// «Pensando…» mientras espera la respuesta y «Sigo en eso…» pasados `sigueTras` s. nil: ya no piensa.
+    static let sigueTras: TimeInterval = 8
+    enum Pantalla: String { case pensando, sigue
+        var texto: String { self == .pensando ? "Pensando" : "Sigo en eso" }
+    }
+    static func pantalla(pensando: Bool, desde: Date, ahora: Date) -> Pantalla? {
+        guard pensando else { return nil }
+        return ahora.timeIntervalSince(desde) >= sigueTras ? .sigue : .pensando
+    }
+
     // MARK: - La respuesta rápida del Hub (calleRapida)
 
+    /// guardar_aparte (Hub #1023): el Hub contesta sin escribir en la hoja; si trae por_guardar, la app manda pedidoGuardar.
     static func pedidoRapido(token: String, sesion: String, texto: String, especulativo: Bool = false, puenteAnterior: String = "") -> [String: Any] {
         var b: [String: Any] = ["hub": 1, "action": "calleRapida", "app": "alma", "token": token, "session": sesion,
                                 "texto": String(texto.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1500))]
-        if especulativo { b["especulativo"] = true }
+        if especulativo { b["especulativo"] = true } else { b["guardar_aparte"] = true }
         if !puenteAnterior.isEmpty { b["puente_anterior"] = puenteAnterior }
         return b
     }
@@ -58,7 +122,8 @@ enum VozFluidaReglas {
     }
 
     /// audio: con la voz híbrida (VozHibridaReglas), la respuesta ya dicha con la voz de Alma (PCM 16 bits, 24 kHz).
-    struct Rapida: Equatable { let hablar: String; let pasar: Bool; let puente: String; let via: String; var audio: Data? = nil }
+    /// porGuardar: el Hub no la guardó (guardar_aparte); la app la deja en el chat con pedidoGuardar.
+    struct Rapida: Equatable { let hablar: String; let pasar: Bool; let puente: String; let via: String; var audio: Data? = nil; var porGuardar = false }
     /// nil: no sirve (un Hub viejo sin la acción, error, sin frase): se pide la acción calle de siempre sin puente.
     static func rapida(_ j: [String: Any]?) -> Rapida? {
         guard let j, (j["ok"] as? Bool) == true else { return nil }
@@ -68,7 +133,7 @@ enum VozFluidaReglas {
         let h = limpio("hablar")
         var audio: Data? = nil
         if let b = j["audio"] as? String, (j["hz"] as? NSNumber)?.intValue == 24000, let a = Data(base64Encoded: b), a.count >= 2 { audio = a.count % 2 == 0 ? a : a.dropLast() }
-        return h.isEmpty ? nil : Rapida(hablar: h, pasar: false, puente: "", via: via.isEmpty ? "rapida" : via, audio: audio)
+        return h.isEmpty ? nil : Rapida(hablar: h, pasar: false, puente: "", via: via.isEmpty ? "rapida" : via, audio: audio, porGuardar: (j["por_guardar"] as? Bool) == true)
     }
 
     // MARK: - Duplex A · pensar antes (con el texto parcial del dictado)

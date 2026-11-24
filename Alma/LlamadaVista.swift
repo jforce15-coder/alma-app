@@ -20,6 +20,11 @@ struct LlamadaVista: View {
         }
     }
 
+    /// La voz local espera la respuesta (VozNativa.pensandoLocal), con la llamada en curso y sin pausa.
+    private var pensandoAhora: VozFluidaReglas.Pantalla? {
+        voz.estado == .hablando && !voz.pausada ? voz.pensandoLocal : nil
+    }
+
     var body: some View {
         ZStack {
             // el mismo atardecer del inicio de Alma
@@ -48,11 +53,15 @@ struct LlamadaVista: View {
                 if conPestana, let t = voz.tarjeta { pestana(t).padding(.top, 10).transition(.opacity) }
                 Spacer(minLength: conTarjeta ? 4 : 8)
                 roca
-                Text(estadoTexto)
+                Group {
+                    // Voz local esperando al Hub: «Pensando…» con los puntos que avanzan y, pasados 8 s, «Sigo en eso…».
+                    if let p = pensandoAhora { PensandoTexto(texto: p.texto, quieto: sinMovimiento) } else { Text(estadoTexto) }
+                }
                     .font(.custom("Cormorant Garamond", size: conTarjeta ? 26 : 34).italic())
                     .foregroundStyle(.white)
                     .contentTransition(.opacity)
                     .animation(.easeInOut(duration: 0.3), value: estadoTexto)
+                    .animation(.easeInOut(duration: 0.3), value: pensandoAhora)
                     .padding(.top, conTarjeta ? 6 : 44)
                 VStack(alignment: .leading, spacing: 10) {
                     // Solo lo último: dos frases, de dos líneas como mucho (la conversación completa queda en el chat).
@@ -127,4 +136,21 @@ struct LlamadaVista: View {
 extension Notification.Name {
     /// La tarjeta de la llamada: «Abrir conversación» abre el Hub en el navegador de la app y la llamada sigue (ContentView).
     static let abrirDesdeTarjeta = Notification.Name("alma.tarjeta.abrir")
+}
+
+/// «Pensando…» con los puntos que avanzan (con «Reducir movimiento», los tres puntos quietos). El ancho no cambia: los puntos
+/// que faltan están, pero transparentes.
+private struct PensandoTexto: View {
+    let texto: String, quieto: Bool
+    var body: some View {
+        if quieto {
+            Text(texto + "…")
+        } else {
+            TimelineView(.periodic(from: .now, by: 0.45)) { ctx in
+                let n = Int(ctx.date.timeIntervalSinceReferenceDate / 0.45) % 4
+                Text(texto + String(repeating: ".", count: n)) + Text(String(repeating: ".", count: 3 - n)).foregroundColor(.clear)
+            }
+            .accessibilityLabel(texto)
+        }
+    }
 }
