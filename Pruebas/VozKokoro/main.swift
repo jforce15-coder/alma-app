@@ -122,7 +122,11 @@ revisa(K.aGratis(["motor": "iphone"])?["motor"] as? String == "iphone" && K.aGra
 revisa(K.leer(["motor": "pocket"], .maricarmen).motor == .pocket, "la voz gratis se lee")
 // Alma · voz local (Hub #966 y Respaldo de voz local, 23-nov-2026: «no la del iPhone, sino la local»): de fábrica la voz gratis.
 revisa(K.deFabrica(.alma).motor == .pocket, "Alma: de fábrica, la voz gratis (no la del iPhone)")
-revisa(K.motores(.alma) == K.Motor.allCases && K.motores(.claudio) == K.Motor.allCases, "Alma también con las tres (voz gratis, Kokoro, iPhone)")
+revisa(K.motores(.alma) == [.pocket, .kokoro] && K.motores(.claudio) == [.pocket, .kokoro] && K.motores(.maricarmen) == [.pocket, .kokoro],
+       "Voz local conversacional: solo se eligen voces neurales (la del iPhone queda de último recurso)")
+revisa(K.aNeural(["motor": "iphone", "voz": "em_alex"])?["motor"] as? String == "pocket" && K.aNeural(["motor": "iphone", "voz": "em_alex"])?["voz"] as? String == "em_alex",
+       "una sola vez: quien tenía la voz del iPhone guardada pasa a la voz gratis (su voz de Kokoro, detrás)")
+revisa(K.aNeural(["motor": "kokoro"])?["motor"] as? String == "kokoro" && K.aNeural(nil) == nil, "lo elegido con Kokoro se respeta")
 revisa(K.leer(["motor": "pocket"], .alma).motor == .pocket, "Alma con «gratis» guardado se lee")
 revisa(K.almaALocal(["motor": "iphone", "voz": "ef_dora"])?["motor"] as? String == "pocket" && K.almaALocal(["motor": "iphone", "voz": "ef_dora"])?["voz"] as? String == "ef_dora",
        "una sola vez: Alma con la voz del iPhone guardada pasa a la voz gratis (Kokoro con su voz, detrás)")
@@ -130,7 +134,7 @@ revisa(K.almaALocal(["motor": "kokoro"])?["motor"] as? String == "kokoro" && K.a
 revisa(K.leer(["motor": "kokoro", "voz": "ef_dora"], .alma).motor == .kokoro, "Alma con Kokoro se lee")
 revisa(K.Personaje.allCases.count == 3 && K.nombre(.alma).hasPrefix("Alma"), "tres personajes con su nombre")
 let leido = K.leer(["motor": "iphone", "voz": "propia_1", "velocidad": 9, "acento": "es"], .claudio)
-revisa(leido.motor == .iphone && leido.voz == "propia_1" && leido.velocidad == 1.4 && leido.acento == .espana, "se leen y la velocidad tiene tope")
+revisa(leido.motor == .pocket && leido.voz == "propia_1" && leido.velocidad == 1.4 && leido.acento == .espana, "se leen, la velocidad tiene tope y la voz del iPhone guardada se lee como la voz gratis")
 revisa(K.leer(["voz": "../../etc", "motor": "otro"], .maricarmen) == K.deFabrica(.maricarmen), "lo que no sirve, de fábrica")
 revisa(K.leer(K.guardar(leido), .claudio) == leido, "guardar y leer da lo mismo")
 

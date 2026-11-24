@@ -319,6 +319,14 @@ jobs:
           echo "c9f18b5fc326c2a99f645588b79ef27ef3c9c6c3066f8df73bccb7f7c1f855b3  /tmp/pocket/bundle.json" | shasum -a 256 -c -
           xcrun swiftc Alma/FonemasES.swift Alma/VozKokoroReglas.swift Alma/VozPocketReglas.swift Pruebas/VozPocket/main.swift -o /tmp/voz-pocket
           /tmp/voz-pocket /tmp/pocket
+      # Voz local conversacional (Juan, 24-nov-2026: «se escucha completamente robótica»): la voz neural siempre que esté
+      # lista (la del iPhone solo si fallan todas, por frase y anotada), lenta no es falla, pausas, frases cortas juntas y el
+      # texto como se habla (horas, números). Lógica pura.
+      - name: Probar la voz local conversacional
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/FonemasES.swift Alma/VozNeuralReglas.swift Pruebas/VozNeural/main.swift -o /tmp/voz-neural
+          /tmp/voz-neural
       # Poner una voz en la llamada (Hub #779): qué voz pidió Claudio, la lista, la frase de cada voz y lo que se le contesta.
       - name: Probar poner una voz en la llamada
         if: env.SUBIR != 'true'

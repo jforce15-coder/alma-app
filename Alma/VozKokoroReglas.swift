@@ -26,7 +26,7 @@ enum VozKokoroReglas {
 
     /// alma: la voz local de Alma (cuando falla la señal o se acaban los créditos de ElevenLabs; Hub #966 y Respaldo de voz
     /// local, 23-nov-2026). Juan: «no la del iPhone, sino la local que estuvimos desarrollando»: de fábrica la voz gratis
-    /// (Alma todavía no tiene la suya: por ahora la de Maricarmen, VozPocketReglas.alma), Kokoro detrás y la del iPhone al final.
+    /// (desde el 24-nov-2026 con su propia voz, VozPocketReglas.alma), Kokoro detrás y la del iPhone al final.
     enum Personaje: String, CaseIterable { case claudio, maricarmen, alma }
     /// pocket: la voz gratis (VozPocketReglas.swift, temporal), con Kokoro de respaldo.
     enum Motor: String, CaseIterable { case pocket, kokoro, iphone }
@@ -50,8 +50,17 @@ enum VozKokoroReglas {
         }
     }
 
-    /// Los motores que puede usar cada personaje: los tres (Alma, desde el Respaldo de voz local, también la voz gratis).
-    static func motores(_ p: Personaje) -> [Motor] { Motor.allCases }
+    /// Los motores que se eligen para cada personaje: los neurales (Voz local conversacional, 24-nov-2026: Juan oía la voz
+    /// del iPhone y sonaba robótica). La del iPhone ya no se elige: queda solo de último recurso (VozNeuralReglas).
+    static func motores(_ p: Personaje) -> [Motor] { [.pocket, .kokoro] }
+
+    /// Una sola vez (Voz local conversacional): lo guardado con la voz del iPhone pasa a la voz gratis.
+    static let claveNeural = "voz_local_neural_v1"
+    static func aNeural(_ d: [String: Any]?) -> [String: Any]? {
+        guard var d, (d["motor"] as? String) == Motor.iphone.rawValue else { return d }
+        d["motor"] = Motor.pocket.rawValue
+        return d
+    }
 
     /// Una sola vez (Respaldo de voz local, 23-nov-2026): Alma con la voz del iPhone guardada pasa a la voz gratis (Juan: «no
     /// la del iPhone»). La del iPhone queda solo como último recurso, si la local no carga.
@@ -84,7 +93,7 @@ enum VozKokoroReglas {
     static func leer(_ d: [String: Any]?, _ p: Personaje) -> Ajustes {
         var a = deFabrica(p)
         guard let d else { return a }
-        if let m = (d["motor"] as? String).flatMap { Motor(rawValue: $0) } { a.motor = motores(p).contains(m) ? m : .kokoro }
+        if let m = (d["motor"] as? String).flatMap { Motor(rawValue: $0) } { a.motor = motores(p).contains(m) ? m : .pocket }
         if let v = d["voz"] as? String, idValido(v) { a.voz = v }
         if let v = (d["velocidad"] as? NSNumber)?.floatValue, v.isFinite { a.velocidad = min(velocidades.upperBound, max(velocidades.lowerBound, v)) }
         if let c = (d["acento"] as? String).flatMap { FonemasES.Acento(rawValue: $0) } { a.acento = c }

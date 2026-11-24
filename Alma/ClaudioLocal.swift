@@ -55,7 +55,7 @@ final class ClaudioLocal: NSObject {
     private var relojEspera: Timer?, esperaDesde = Date(), esperasDichas = 0, ultimaEspera: String?, ultimoPuente = ""
     private var tramos = VozFluidaReglas.Tramos(), finHabla: Date?, midiendo = false, tFrase = Date()
     /// El modo para el registro de tiempos (llamada · calle · conferencia · claudio · maricarmen); VozNativa lo pone.
-    var modoRegistro = "llamada"
+    var modoRegistro = "llamada" { didSet { habla.modo = modoRegistro } }
     private var especTexto: String?, especRes: VozFluidaReglas.Rapida?, especEnVuelo = false, especVuelta = 0
     private var especEspera: ((VozFluidaReglas.Rapida?) -> Void)?
     /// Duplex A: el dictado sigue mientras habla (`encima`); `dicho` cuenta las frases (una interrumpida ya no sigue).
@@ -132,13 +132,14 @@ final class ClaudioLocal: NSObject {
         modoRegistro = "maricarmen"
     }
 
-    /// Kokoro del personaje (si lo tiene elegido y ya está en el teléfono) con la voz del iPhone de respaldo. La voz de
-    /// respaldo de Alma usa su personaje .alma (de fábrica, la voz del iPhone; Kokoro si Juan lo elige, Hub #966).
+    /// La voz neural del personaje (Voz local conversacional, VozNeuralReglas): la voz gratis y Kokoro; la del iPhone solo de
+    /// último recurso, por frase y anotada. TODO lo que dice (saludo, frases de espera, «ajá», respuestas) va por aquí.
     private static func voces(_ p: VozKokoroReglas.Personaje?, voz: AVSpeechSynthesisVoice?, ajustes: ClaudioLocalReglas.Ajustes, hz: Int) -> (HablaPorFrases, String) {
         let iphone = MotorIphone(voz: voz, ajustes: ajustes)
         guard let p else { return (HablaPorFrases(principal: nil, respaldo: iphone, hz: hz), "") }
-        let k = VocesLocales.shared.motor(para: p)
-        return (HablaPorFrases(principal: k, respaldo: iphone, hz: hz), VozKokoroReglas.descripcion(VocesLocales.shared.ajustes(p), usa: k != nil))
+        let v = VocesLocales.shared, c = v.cadena(para: p)
+        v.precalentar(p)
+        return (HablaPorFrases(cadena: c, ultimo: iphone, hz: hz), v.descripcion(c, p))
     }
 
     /// Callado: ni piensa, ni habla, ni Juan está a media frase (la voz de respaldo solo cambia en un silencio así).
@@ -184,6 +185,7 @@ final class ClaudioLocal: NSObject {
         paso?(modo == .respaldo ? (hibrida ? "Alma híbrida · " : "Alma con la voz de respaldo · ") + descripcion : modo == .maricarmen ? "Con " + descripcion : "Claudio local · " + descripcion)
         historial = ClaudioLocalReglas.sumar(historial, .init(deClaudio: true, texto: saludo))
         habla.paso = { [weak self] t in self?.paso?(t) }
+        habla.modo = modoRegistro
         // Respaldo de voz local (23-nov-2026): con el pedido ya dicho (Modo calle, conferencia) no hay saludo: escucha y contesta.
         if saludo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { if ocupadoHasta == .distantFuture { ocupadoHasta = Date() } }
         else if vozES { conVozES(saludo) { [weak self] a in self?.decir(self?.saludo ?? "", audio: a) } }

@@ -55,13 +55,33 @@ revisa(!G.finValido(paso: 3, tokens: 15) && G.finValido(paso: 15, tokens: 15), "
 
 // MARK: - Las voces que trae la app
 
-for v in [G.claudio, G.maricarmen] {
+for v in [G.claudio, G.maricarmen, G.alma] {
     let u = URL(fileURLWithPath: "Alma/Recursos/Voces/\(v.id).bin")
     let e = (try? Data(contentsOf: u)).flatMap { G.embeddings($0) }
     revisa(e != nil && e!.count / G.condicion > 100 && e!.count / G.condicion < 400, "la voz \(v.nombre) viene en la app (\(e.map { $0.count / G.condicion } ?? 0) filas de 1024)")
 }
 revisa(G.voz(.claudio) == G.claudio && G.voz(.maricarmen).nombre == "Maricarmen (gratis)", "cada personaje con su voz gratis")
-revisa(G.voz(.alma).id == "maricarmen_gratis" && G.voz(.alma).personaje == .alma, "Alma, sin voz gratis propia todavía, usa la de Maricarmen (la mejor local de mujer)")
+revisa(G.voz(.alma).id == "alma_gratis" && G.voz(.alma).personaje == .alma && G.voz(.alma).id != G.maricarmen.id,
+       "Voz local conversacional: Alma con su propia voz gratis, distinta de la de Maricarmen")
+let ea = (try? Data(contentsOf: URL(fileURLWithPath: "Alma/Recursos/Voces/alma_gratis.bin"))).flatMap { G.embeddings($0) }
+let em = (try? Data(contentsOf: URL(fileURLWithPath: "Alma/Recursos/Voces/maricarmen_gratis.bin"))).flatMap { G.embeddings($0) }
+revisa(ea != nil && em != nil && Array(ea!.prefix(G.condicion)) == Array(em!.prefix(G.condicion)) && ea! != em!,
+       "la voz de Alma empieza con el mismo BOS del modelo y no es la de Maricarmen")
+
+// MARK: - Los silencios (Voz local conversacional)
+
+let voz = [Float](repeating: 0.2, count: G.muestrasPorCuadro), mudo = [Float](repeating: 0, count: G.muestrasPorCuadro)
+var callado = 0, hablo = false
+let r1 = G.recortar(mudo + mudo + voz + voz, callado: &callado, hablo: &hablo)
+revisa(r1.count == 4 * G.muestrasPorCuadro && hablo && callado == 0, "el silencio del inicio no se toca")
+let r2 = G.recortar(Array(repeating: mudo, count: 10).flatMap { $0 } + voz, callado: &callado, hablo: &hablo)
+revisa(r2.count == (G.maxCuadrosCallado + 1) * G.muestrasPorCuadro, "un silencio de 0,8 s a media frase suena 0,48 s")
+_ = G.recortar(Array(repeating: mudo, count: 4).flatMap { $0 }, callado: &callado, hablo: &hablo)
+let r3 = G.recortar(Array(repeating: mudo, count: 4).flatMap { $0 }, callado: &callado, hablo: &hablo)
+revisa(r3.count == 2 * G.muestrasPorCuadro && callado == 8, "el silencio se cuenta de un trozo al otro")
+revisa(G.yaTermino(eosVisto: true, fin: nil, callado: 10) && !G.yaTermino(eosVisto: false, fin: nil, callado: 30)
+       && !G.yaTermino(eosVisto: true, fin: 40, callado: 30) && !G.yaTermino(eosVisto: true, fin: nil, callado: 9),
+       "avisó el fin y lleva 0,8 s callado: terminó (no 5 s de nada hasta el tope)")
 revisa(G.embeddings(Data(count: 1000)) == nil, "un archivo de otro tamaño no es una voz")
 revisa(G.archivos.count == 6 && G.archivos.allSatisfy { $0.sha256.count == 64 && ($0.url.hasPrefix("https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/\(G.revision)/") || $0.url.hasPrefix(G.version)) },
        "lo que se baja: versión fija y suma de cada archivo")
