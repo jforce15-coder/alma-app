@@ -55,7 +55,9 @@ enum VozFluidaReglas {
     }
 
     /// Cuánto se espera al Hub: la respuesta rápida (si no llega, pasa a la secretaria) y la secretaria (hasta que llegue).
-    static let esperaRapida: TimeInterval = 12, esperaCompleto: TimeInterval = 90
+    /// La rápida: 16 s (medido 24-nov-2026: llegar al Hub 3-4,4 s y una pregunta instantánea como «¿Quién llega hoy?» hasta
+    /// 10,8 s); si se agotara, la secretaria haría lo mismo otra vez desde cero.
+    static let esperaRapida: TimeInterval = 16, esperaCompleto: TimeInterval = 90
 
     // MARK: - El tecleo mientras piensa (vuelve: Juan, 24-nov-2026)
 
