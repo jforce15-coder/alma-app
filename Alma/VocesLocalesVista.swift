@@ -291,14 +291,13 @@ final class PruebaVoz: ObservableObject {
             // Como la Guía de camino: el audio se toma solo si nadie usa el micrófono (Modo calle, conferencia, escucha).
             let ocupado = ModoCalle.shared.ocupaMicrofono || Conferencia.shared.activa || EscuchaInicio.shared.escuchando
             if !ocupado {
-                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .voicePrompt, options: [.duckOthers])
-                try? AVAudioSession.sharedInstance().setActive(true)
+                SesionAudio.tomar(.prueba, .playback, modo: .voicePrompt, opciones: [.duckOthers])
             }
             self.reproductor = try? AVAudioPlayer(data: VozKokoroReglas.wav(self.pcm, hz: hz))
             self.reproductor?.play()
             let dura = self.reproductor?.duration ?? 0
             DispatchQueue.main.asyncAfter(deadline: .now() + dura + 0.2) { [weak self] in
-                if !ocupado { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+                if !ocupado { SesionAudio.soltar(.prueba) }
                 if self?.sonando == p { self?.sonando = nil }
             }
         })

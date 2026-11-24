@@ -86,5 +86,18 @@ revisa(!V.escuchaSegura(frecuencia: 0, canales: 1, frecuenciaMicrofono: 48000), 
 revisa(!V.escuchaSegura(frecuencia: 48000, canales: 0, frecuenciaMicrofono: 48000), "sin canales: no se pone")
 revisa(!V.escuchaSegura(frecuencia: 48000, canales: 1, frecuenciaMicrofono: 0), "el micrófono todavía sin formato (en pleno cambio): no se pone")
 
+// MARK: - Spotify se corta con el anillo (Juan, 24-nov-2026)
+// El registro: «La interrupción no avisó que terminó: el anillo intenta volver» → «Esperando a que abras Alma para dejar el
+// micrófono listo» → «El anillo no pudo volver solo». En segundo plano tomar el audio no servía y podía pausar la música.
+
+revisa(V.decidir(.interrupcionSinFin, modoAnillo: true, enLlamada: false, microfono: false, silencio: false, appActiva: false) == .esperar,
+       "interrupción sin fin con Alma en segundo plano: no toma el audio (no pausa la música); espera")
+revisa(V.decidir(.interrupcionSinFin, modoAnillo: true, enLlamada: false, microfono: false, silencio: false, appActiva: true) == .quedarLista,
+       "con la app a la vista y sin música: el anillo vuelve como siempre")
+revisa(V.decidir(.interrupcionTermino, modoAnillo: true, enLlamada: false, microfono: false, silencio: false, appActiva: false) == .quedarLista,
+       "iOS avisó que la otra app terminó: el anillo vuelve aunque esté en segundo plano")
+revisa(V.decidir(.ruta(motivo: 2), modoAnillo: true, enLlamada: false, microfono: false, silencio: true, appActiva: false) == .quedarLista,
+       "cambio de audífonos en segundo plano sin música: vuelve como antes")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

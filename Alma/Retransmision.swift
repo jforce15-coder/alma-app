@@ -180,8 +180,8 @@ final class Retransmision: NSObject, MCSessionDelegate, MCNearbyServiceAdvertise
         if hz != hzSonando || !motor.isRunning {
             let a = AVAudioSession.sharedInstance()
             // Si este dispositivo ya usa el micrófono (escucha del inicio), se respeta su modo; si no, solo reproducir.
-            if a.category != .playAndRecord { try? a.setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers]) }
-            try? a.setActive(true)
+            if a.category != .playAndRecord { _ = try? SesionAudio.poner(.companero, .playback, modo: .spokenAudio, opciones: [.mixWithOthers]) }
+            try? SesionAudio.activar(.companero)
             reproductor.stop()
             if hz != hzSonando { motor.disconnectNodeOutput(reproductor); motor.connect(reproductor, to: motor.mainMixerNode, format: f); hzSonando = hz }
             if !motor.isRunning { motor.prepare(); try? motor.start() }
