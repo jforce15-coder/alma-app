@@ -22,6 +22,8 @@ struct ContentView: View {
     @State private var tarjetasClub = false
     /// Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift).
     @State private var vocesLocales = false
+    /// Ajustes → Música → «Spotify en la app» (SpotifyVista.swift).
+    @State private var spotify = false
     /// Modo Alice (ModoAliceVista.swift, Hub #988): la traducción en vivo al oído, a pantalla completa.
     @State private var alice = false
     /// Modo Creator (Creator.swift, Hub #770): a pantalla completa cuando Claudio cambia el diseño; la llamada sigue abajo.
@@ -107,6 +109,9 @@ struct ContentView: View {
         conRoca
             .background { Color.clear.fullScreenCover(isPresented: $alice) { ModoAliceVista() } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirAlice)) { _ in llamadaOculta = true; alice = true }
+            // Ajustes → Música → «Spotify en la app» (SpotifyVista.swift)
+            .background { Color.clear.sheet(isPresented: $spotify) { SpotifyVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirSpotify)) { _ in spotify = true }
     }
 
     /// La roca del navegador: se aparta de los cuadros de texto, brilla mientras escucha y cuenta los toques.

@@ -405,6 +405,18 @@ jobs:
           xcrun swiftc Alma/AnilloVuelve.swift Pruebas/AnilloVuelve/main.swift -o /tmp/anillo-vuelve
           /tmp/anillo-vuelve
 
+      - name: Probar la sesión de audio
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/AudioCalle.swift Alma/SesionAudioReglas.swift Pruebas/SesionAudio/main.swift -o /tmp/sesion-audio
+          /tmp/sesion-audio
+
+      - name: Probar Spotify en la app
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/AudioCalle.swift Alma/SesionAudioReglas.swift Alma/SpotifyReglas.swift Pruebas/Spotify/main.swift -o /tmp/spotify
+          /tmp/spotify
+
       # El porqué de un cierre (guardia 21-nov-2026): el informe de fallo de iOS y la excepción que tumbó la app, en pasos
       # cortos para el registro del Hub (la pila del hilo que falló, el motivo, las salidas raras por memoria).
       - name: Probar el informe de fallo
@@ -484,6 +496,8 @@ jobs:
             || { echo "::error::NotifAlma.appex no es una extensión de notificaciones."; exit 1; }
           test -s "$EXT/alma-foto.png" || { echo "::error::NotifAlma.appex no trae la foto de Alma (alma-foto.png)."; exit 1; }
           test -d "$APP/Frameworks/OneSignalFramework.framework" || { echo "::error::Alma.app no trae OneSignalFramework."; exit 1; }
+          test -d "$APP/Frameworks/SpotifyiOS.framework" || { echo "::error::Alma.app no trae SpotifyiOS (Spotify en la app)."; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :LSApplicationQueriesSchemes:0' "$APP/Info.plist")" = "spotify" ] || { echo "::error::El Info.plist no trae LSApplicationQueriesSchemes spotify."; exit 1; }
           # El mapa de Google Maps (Juan, 20-nov-2026): el SDK necesita su paquete de recursos (GoogleMaps.bundle) dentro de la app.
           test -n "$(find "$APP" -maxdepth 3 -name GoogleMaps.bundle)" || { echo "::error::Alma.app no trae GoogleMaps.bundle (los recursos del mapa de Google)."; exit 1; }
           /usr/libexec/PlistBuddy -c 'Print :GoogleMapsKey' "$APP/Info.plist" >/dev/null || { echo "::error::El Info.plist no trae GoogleMapsKey."; exit 1; }

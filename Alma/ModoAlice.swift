@@ -219,10 +219,9 @@ final class ModoAlice: NSObject, ObservableObject, AVAudioPlayerDelegate {
             return true
         }
         compartido = false
-        let s = AVAudioSession.sharedInstance()
         do {
-            try s.setCategory(.playAndRecord, mode: .default, options: AudioCalle.ios(AliceReglas.opciones))
-            try s.setActive(true)
+            try SesionAudio.poner(.alice, opciones: AudioCalle.ios(AliceReglas.opciones))
+            try SesionAudio.activar(.alice)
         } catch {
             VozNativa.shared.anotar("Modo Alice: no pude abrir el audio (\((error as NSError).code))"); return false
         }
