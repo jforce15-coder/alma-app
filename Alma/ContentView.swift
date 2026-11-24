@@ -291,6 +291,22 @@ extension ContentView {
     func capturar() {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         let titulo = nav.titulo, direccion = nav.direccion, privada = nav.privada != nil
+        // Leer en vez de capturar (idea de Obscura, LecturaPagina.swift): si el texto de la página basta, Alma lo tiene al
+        // momento y no se manda una foto a la IA. Con fotos, mapas o videos llenando la pantalla, la captura como antes.
+        guard voz.puedeHablar, !privada else { capturarFoto(titulo: titulo, direccion: direccion, privada: privada); return }
+        ManosAlma.shared.lecturaPantalla { lectura in
+            DispatchQueue.main.async {
+                guard let lectura else { capturarFoto(titulo: titulo, direccion: direccion, privada: privada); return }
+                withAnimation(.easeOut(duration: 0.08)) { destello = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { withAnimation(.easeOut(duration: 0.35)) { destello = false } }
+                llamadaOculta = true
+                voz.hablarSobrePantalla(captura: nil, lectura: lectura, titulo: titulo, direccion: direccion, privada: false)
+            }
+        }
+    }
+
+    /// La captura de lo que se ve (cuando el texto no basta o todavía no hay cómo llamar).
+    private func capturarFoto(titulo: String, direccion: String, privada: Bool) {
         nav.captura { du in   // con la pausa de privacidad no hay captura (du = nil) y Alma lo sabe por la ficha
             DispatchQueue.main.async {
                 withAnimation(.easeOut(duration: 0.08)) { destello = true }

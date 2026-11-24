@@ -27,6 +27,14 @@ enum PantallaVista {
             + "\nHabla solo de lo que dice esta lectura; si te pregunta algo que no está aquí, dile que eso no lo alcanzas a ver."
     }
 
+    /// Leer en vez de capturar (idea de Obscura, LecturaPagina.swift): el texto de la página, sus botones y campos con número,
+    /// al momento y sin mandar una foto a la IA. Es lo único que Alma sabe de la pantalla.
+    static func leidaPagina(_ texto: String, aviso: String?) -> String {
+        (aviso.map { $0 + " " } ?? "") + "LO QUE SE VE EN LA PANTALLA (la lectura de la página, sin captura): " + texto
+            + "\nHabla solo de lo que dice esta lectura; si te pregunta por una foto, un color o algo que no está aquí, dile que eso no lo alcanzas a ver. "
+            + "Los números sirven con senalar y tocar."
+    }
+
     /// La lectura no llegó: Alma no ve nada y lo tiene que decir.
     static func sinLectura(_ motivo: String) -> String {
         "NO VES LA PANTALLA: la captura no se pudo leer (" + motivo + "). No sabes qué hay en la pantalla de Juan. "

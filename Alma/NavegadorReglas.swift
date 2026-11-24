@@ -166,4 +166,56 @@ enum NavegadorReglas {
             return h
         }
     }
+
+    // MARK: - Página lista (idea de Obscura: esperar a que la página esté de verdad lista antes de actuar)
+
+    /// Lo que mide la página (LecturaPagina.jsVigia y la orden «medir» de las manos): sin ningún dato de lo que hay en ella.
+    struct Medida: Equatable {
+        var cargando = false        // WKWebView.isLoading
+        var estado = "complete"     // document.readyState: loading · interactive · complete
+        var red: Double = 10_000    // ms desde la última petición que terminó (fetch, XHR, imagen, script…)
+        var dom: Double = 10_000    // ms desde el último cambio en la página (nodos que entran o salen)
+        var ruedas = 0              // ruedas de carga, «cargando…» o esqueletos a la vista
+    }
+
+    enum EstadoLista: Equatable { case lista, esperar, tope(String) }
+
+    /// Red quieta 500 ms, DOM quieto 300 ms, sin ruedas a la vista y la página ya armada. Si pasa el tope, se actúa igual
+    /// pero se dice por qué no estaba lista (Alma lo sabe y se lo dice a Juan si algo no responde).
+    static let redQuieta: Double = 500
+    static let domQuieto: Double = 300
+
+    static func lista(_ m: Medida, pasado: TimeInterval, tope: TimeInterval) -> EstadoLista {
+        var falta: [String] = []
+        if m.cargando || m.estado == "loading" { falta.append("la página seguía cargando") }
+        if m.red < redQuieta { falta.append("seguía bajando cosas") }
+        if m.dom < domQuieto { falta.append("seguía cambiando") }
+        if m.ruedas > 0 { falta.append("tenía una rueda de «cargando» a la vista") }
+        if falta.isEmpty { return .lista }
+        return pasado >= tope ? .tope(falta.joined(separator: ", ")) : .esperar
+    }
+
+    /// Cuánto se espera: antes de tocar o escribir (modo control), al abrir una página y después de actuar.
+    static let topeActuar: TimeInterval = 6
+    static let topeAbrir: TimeInterval = 10
+    static let topeDespues: TimeInterval = 8
+
+    // MARK: - Leer la página en vez de capturarla
+
+    /// Lo que midió la lectura rápida (orden «lectura» de las manos).
+    struct Lectura: Equatable {
+        var caracteres = 0      // texto principal (tipo Readability)
+        var elementos = 0       // botones, enlaces y campos con nombre
+        var medios = 0          // fotos, videos, mapas o lienzos grandes a la vista (lo que el texto no cuenta)
+        var pantalla = 0.0      // qué parte de la pantalla tapan esos medios (0 a 1)
+    }
+
+    /// ¿Basta el texto para que Alma entienda la pantalla, sin mandar una captura a la IA? Con poco texto, o con fotos,
+    /// mapas o videos que llenan la pantalla (lo que Juan quiere mostrar es eso), va la captura como antes.
+    static func bastaTexto(_ l: Lectura) -> Bool {
+        if l.pantalla >= 0.45 { return false }
+        if l.medios >= 3 && l.pantalla >= 0.25 { return false }
+        return l.caracteres >= 280 || (l.caracteres >= 120 && l.elementos >= 6) || l.elementos >= 12
+    }
+
 }

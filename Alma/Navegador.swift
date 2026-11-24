@@ -76,6 +76,10 @@ final class Navegador: NSObject, ObservableObject {
         web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaPrivada")
         web.configuration.userContentController.addUserScript(WKUserScript(source: Navegador.jsPrivada + "\n;window.__almaPrivadaVigilar && __almaPrivadaVigilar();",
                                                                            injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        // Ideas de Obscura (LecturaPagina.swift, Bloqueo.swift): el vigía de «página lista» desde que empieza cada página (en
+        // el mundo de la app) y el bloqueo de rastreadores y anuncios (Ajustes; fuera de los sitios de trabajo).
+        web.configuration.userContentController.addUserScript(WKUserScript(source: LecturaPagina.jsVigia, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+        Bloqueo.shared.preparar(web)
         web.scrollView.alwaysBounceVertical = true   // páginas más cortas que la pantalla también se pueden tirar
         tirar.tintColor = UIColor(red: 0xE9 / 255, green: 0x82 / 255, blue: 0x6A / 255, alpha: 1)
         tirar.addTarget(self, action: #selector(alTirar), for: .valueChanged)
@@ -423,6 +427,7 @@ extension Navegador: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         terminarTirar(); destapar()
+        Bloqueo.shared.visitada(webView.url)   // para «Medir» en Ajustes (solo el inicio del sitio, fuera de los de trabajo)
         if let js = jsInicio, enInicio { jsInicio = nil; web.evaluateJavaScript(js) }
     }
 

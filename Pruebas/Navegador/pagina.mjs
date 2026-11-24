@@ -1,10 +1,13 @@
 // Prueba del JS del Navegador de Alma en un navegador de verdad (Chromium de Playwright), con páginas de ejemplo locales:
 // nunca abre un sitio real (toda petición de red se corta). Saca el JS tal cual de Alma/Navegador.swift (jsPrivada) y de
 // Alma/ManosAlma.swift (script) y revisa la pausa de privacidad, la lectura barata y que la página no vea marcas de Alma.
+// También (ideas de Obscura, LecturaPagina.swift): el texto principal tipo Readability, los formularios, cuándo basta el
+// texto en vez de una captura y el vigía de «página lista» (red quieta, DOM quieto, sin ruedas de «cargando»).
 //   node Pruebas/Navegador/pagina.mjs [carpeta para capturas]
 // Necesita Playwright (npm i -g playwright && npx playwright install chromium). No la corre el robot: es la prueba de quien
 // cambia ese JS (el robot sí corre Pruebas/Navegador/main.swift, la lógica pura).
 import { readFileSync, mkdirSync } from 'node:fs';
+import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +22,7 @@ const crudo = (archivo, nombre) => {
   return s.slice(a, b);
 };
 const PRIVADA = crudo('Navegador.swift', 'static let jsPrivada'), MANOS = crudo('ManosAlma.swift', 'static let script');
+const VIGIA = crudo('LecturaPagina.swift', 'static let jsVigia');
 const capturas = process.argv[2];
 if (capturas) mkdirSync(capturas, { recursive: true });
 
@@ -27,7 +31,21 @@ const revisa = (ok, que) => { console.log((ok ? '✓ ' : '✗ ') + que); if (!ok
 
 const navegador = await pw.chromium.launch();
 const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true });
-await ctx.route('**/*', r => r.request().url().startsWith('data:') ? r.continue() : r.fulfill({ status: 200, contentType: 'text/html', body: '<html><body></body></html>' }));
+// Páginas de ejemplo servidas por un servidor local de verdad (en 127.0.0.1): así el vigía corre desde que empiezan y las
+// peticiones dejan su huella de tiempos, como en un sitio real. /lento tarda 700 ms.
+const paginas = new Map();
+const servidor = http.createServer((q, s) => setTimeout(() => {
+  s.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  s.end(paginas.get(q.url) || 'ok');
+}, q.url === '/lento' ? 700 : 0));
+await new Promise(f => servidor.listen(0, '127.0.0.1', f));
+const base = 'http://127.0.0.1:' + servidor.address().port;
+await ctx.route('**/*', async r => {
+  const u = r.request().url();
+  if (u.startsWith('data:') || u.startsWith(base + '/')) return r.continue();
+  return r.fulfill({ status: 200, contentType: 'text/html', body: '<html><body></body></html>' });
+});
+await ctx.addInitScript(VIGIA);
 await ctx.addInitScript(() => { window.__avisos = []; window.webkit = { messageHandlers: { almaPrivada: { postMessage: o => window.__avisos.push(o) } } }; });
 
 const estilo = '<meta name="viewport" content="width=device-width"><style>body{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:24px;color:#3E3F3F}input,button{font:inherit;display:block;margin:10px 0;padding:10px;width:100%;box-sizing:border-box;border:1px solid #ccc;border-radius:10px}button{background:#3E3F3F;color:#fff;border:0}</style>';
@@ -35,6 +53,12 @@ async function abrir(cuerpo) {
   const p = await ctx.newPage();
   await p.setContent('<!doctype html><html><head><title>Ejemplo</title>' + estilo + '</head><body>' + cuerpo + '</body></html>');
   await p.evaluate(PRIVADA + '\n;window.__almaPrivadaVigilar();');
+  return p;
+}
+async function abrirSitio(cuerpo) {
+  const u = '/p' + paginas.size;
+  paginas.set(u, '<!doctype html><html><head><title>Ejemplo</title>' + estilo + '</head><body>' + cuerpo + '</body></html>');
+  const p = await ctx.newPage(); await p.goto(base + u);
   return p;
 }
 const manos = (p, cmd, a = {}) => p.evaluate(([codigo, cmd, a]) => JSON.parse((0, eval)(codigo + '\n;window.__almaManos(' + JSON.stringify(cmd) + ', ' + JSON.stringify(a) + ');')), [PRIVADA + '\n' + MANOS, cmd, a]);
@@ -122,6 +146,59 @@ const motivo = p => p.evaluate(() => window.__almaPrivada().motivo);
   await p.close();
 }
 
-await navegador.close();
+// 6. Leer rápido (Obscura): el texto principal sin menú, pie ni barra lateral; los formularios con sus números.
+{
+  const nota = 'La casa tiene tres habitaciones, dos baños y una terraza con vista al volcán, a cinco minutos del centro. ';
+  const p = await abrir('<header><nav><a href="#">Inicio</a><a href="#">Precios</a><a href="#">Blog del menú</a></nav></header>' +
+    '<aside><a href="#">Enlace lateral uno</a><p><a href="#">Publicidad de la barra lateral con muchos enlaces y nada de contenido útil</a></p></aside>' +
+    '<div class="contenido"><h1>Casa Antigua 1104</h1>' + ('<p>' + nota + 'Check-in a las 15:00, salida a las 11:00, con estacionamiento incluido.</p>').repeat(5) + '</div>' +
+    '<form aria-label="Reservar"><label>Fecha de llegada <input name="llegada"></label><label>Huéspedes <input name="huespedes" type="number"></label><button type="submit">Reservar ahora</button></form>' +
+    '<footer><p>Pie de página: todos los derechos reservados, aviso legal, cookies, contacto y redes sociales.</p></footer>');
+  const r = await manos(p, 'leer', { medir: true });
+  revisa(/volcán/.test(r.texto) && /Casa Antigua 1104/.test(r.texto), 'el texto principal trae el contenido y el título');
+  revisa(!/Pie de página/.test(r.texto) && !/barra lateral/.test(r.texto) && !/Blog del menú/.test(r.texto), 'sin menú, pie ni barra lateral');
+  const f = (r.formularios || [])[0];
+  revisa(f && f.nombre === 'Reservar' && f.campos.length === 2 && /Fecha de llegada/.test(f.campos[0]) && /Reservar ahora ⚠/.test(f.enviar), 'el formulario: sus campos y su botón (con ⚠, envía algo)');
+  const id = f.campos[0].split(' · ')[0];
+  revisa(r.elementos.some(l => l.startsWith(id + ' · campo · Fecha de llegada')), 'los números del formulario son los mismos de la lista');
+  revisa(r.medida && r.medida.caracteres > 280 && r.medida.pantalla < 0.25, 'medida: mucho texto y sin fotos grandes → basta el texto');
+  revisa(await p.evaluate(() => fetch.toString().includes('[native code]') && XMLHttpRequest.prototype.open.toString().includes('[native code]')), 'el vigía no toca fetch ni XHR de la página');
+  await p.close();
+}
+{
+  const foto = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#E9826A"/></svg>');
+  const p = await abrir('<img src="' + foto + '" style="width:100%;height:600px;display:block"><p>Foto del baño</p>');
+  const r = await manos(p, 'leer', { medir: true });
+  revisa(r.medida.pantalla >= 0.45 && r.medida.medios >= 1, 'una foto que llena la pantalla → va la captura');
+  await p.close();
+}
+
+// 7. Página lista (Obscura): ruedas de «cargando», DOM que cambia y peticiones que terminan.
+{
+  const p = await abrirSitio('<div id="r" class="spinner" style="width:30px;height:30px;border:3px solid #ccc"></div><p>Cargando tus reservas…</p>');
+  await p.waitForTimeout(600);
+  let m = await manos(p, 'medir');
+  revisa(m.ruedas === 1 && m.estado === 'complete', 'una rueda de «cargando» a la vista: no está lista');
+  await p.evaluate(() => document.getElementById('r').remove());
+  m = await manos(p, 'medir');
+  revisa(m.ruedas === 0 && m.dom < 300, 'quitar la rueda cuenta como cambio del DOM (todavía no está quieta)');
+  await p.waitForTimeout(400);
+  m = await manos(p, 'medir');
+  revisa(m.dom >= 300, 'a los 400 ms sin cambios, el DOM está quieto');
+  await p.evaluate(() => { const a = document.createElement('div'); a.setAttribute('aria-busy', 'true'); a.style.cssText = 'width:20px;height:20px'; document.body.appendChild(a); });
+  revisa((await manos(p, 'medir')).ruedas === 1, 'aria-busy cuenta como rueda');
+  await p.evaluate(() => document.querySelector('[aria-busy]').remove());
+  await p.evaluate(() => fetch('/lento').then(r => r.text()).catch(() => {}));
+  m = await manos(p, 'medir');
+  revisa(m.red < 500, 'una petición que acaba de terminar: la red no está quieta');
+  await p.waitForTimeout(600);
+  m = await manos(p, 'medir');
+  revisa(m.red >= 500 && m.ruedas === 0, 'a los 600 ms sin peticiones, la red está quieta');
+  const oculta = await abrir('<div class="loader" style="display:none;width:40px;height:40px"></div><div class="skeleton" style="width:200px;height:20px;visibility:hidden"></div>');
+  revisa((await manos(oculta, 'medir')).ruedas === 0, 'una rueda escondida no cuenta');
+  await oculta.close(); await p.close();
+}
+
+await navegador.close(); servidor.close();
 console.log(fallos ? 'FALLARON ' + fallos : 'OK: el JS del Navegador de Alma');
 process.exit(fallos ? 1 : 0);

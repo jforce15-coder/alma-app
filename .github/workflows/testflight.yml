@@ -85,7 +85,7 @@ jobs:
       - name: Probar el Navegador de Alma
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/NavegadorReglas.swift Pruebas/Navegador/main.swift -o /tmp/navegador
+          xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Pruebas/Navegador/main.swift -o /tmp/navegador
           /tmp/navegador
 
       # La tarjeta de la llamada (#446 T2) y el tablero bento por estado (Hub #508): una a la vez, se queda hasta que llega

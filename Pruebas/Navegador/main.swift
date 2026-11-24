@@ -1,5 +1,6 @@
-// Pruebas de la lógica pura del Navegador de Alma en sus modos (Alma/NavegadorReglas.swift). Corren solas, sin iOS:
-//   swiftc Alma/NavegadorReglas.swift Pruebas/Navegador/main.swift -o /tmp/navegador && /tmp/navegador
+// Pruebas de la lógica pura del Navegador de Alma en sus modos (Alma/NavegadorReglas.swift) y del bloqueo de rastreadores
+// y anuncios (Alma/BloqueoReglas.swift). Corren solas, sin iOS, desde la raíz del repo:
+//   swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Pruebas/Navegador/main.swift -o /tmp/navegador && /tmp/navegador
 // Las corre el robot en cada PR (testflight.yml, «Probar el Navegador de Alma»). El JS de la página se prueba aparte en un
 // navegador de verdad: node Pruebas/Navegador/pagina.mjs (ver ese archivo).
 import Foundation
@@ -61,6 +62,115 @@ do {
     revisa(t.pedir("ejemplo.com", ahora: t0 + 61) == nil && t.pedir("ejemplo.com", ahora: t0 + 62) == nil, "pasado el minuto sigue")
     revisa(t.pedir("ejemplo.com", ahora: t0 + 200) != nil, "el tope del día también cuenta (5)")
     revisa(R.actuan == ["tocar", "escribir", "bajar"], "solo tocar, escribir y bajar actúan sobre la página")
+}
+
+// Página lista (idea de Obscura): red quieta 500 ms, DOM quieto, sin ruedas; con tope
+do {
+    let quieta = R.Medida(cargando: false, estado: "complete", red: 800, dom: 900, ruedas: 0)
+    revisa(R.lista(quieta, pasado: 0.2, tope: 6) == .lista, "red y DOM quietos, sin ruedas: lista")
+    var m = quieta; m.red = 120
+    revisa(R.lista(m, pasado: 1, tope: 6) == .esperar, "una petición hace 120 ms: espera")
+    m = quieta; m.dom = 50
+    revisa(R.lista(m, pasado: 1, tope: 6) == .esperar, "el DOM acaba de cambiar: espera")
+    m = quieta; m.ruedas = 1
+    revisa(R.lista(m, pasado: 1, tope: 6) == .esperar, "una rueda de «cargando» a la vista: espera")
+    m = quieta; m.cargando = true
+    revisa(R.lista(m, pasado: 1, tope: 6) == .esperar, "WebKit sigue cargando: espera")
+    m = quieta; m.estado = "loading"
+    revisa(R.lista(m, pasado: 1, tope: 6) == .esperar, "el documento todavía se arma: espera")
+    m = quieta; m.estado = "interactive"
+    revisa(R.lista(m, pasado: 1, tope: 6) == .lista, "armado (interactive) y quieto: lista, sin esperar a las fotos")
+    m = quieta; m.ruedas = 2; m.red = 10
+    if case .tope(let porque) = R.lista(m, pasado: 6, tope: 6) {
+        revisa(porque.contains("rueda") && porque.contains("bajando"), "al tope se actúa igual y se dice por qué no estaba lista")
+    } else { revisa(false, "al tope se actúa igual") }
+    m = quieta; m.red = 499
+    revisa(R.lista(m, pasado: 1, tope: 6) == .esperar && R.redQuieta == 500, "la red quieta son 500 ms justos")
+    revisa(R.topeActuar <= 6 && R.topeAbrir <= 10, "los topes no dejan a Alma esperando de más")
+}
+
+// Leer en vez de capturar: cuándo basta el texto
+do {
+    revisa(R.bastaTexto(R.Lectura(caracteres: 1500, elementos: 20, medios: 0, pantalla: 0)), "un artículo: basta el texto")
+    revisa(R.bastaTexto(R.Lectura(caracteres: 150, elementos: 8, medios: 1, pantalla: 0.1)), "un formulario con poco texto pero con campos: basta")
+    revisa(!R.bastaTexto(R.Lectura(caracteres: 40, elementos: 2, medios: 0, pantalla: 0)), "casi nada de texto: va la captura")
+    revisa(!R.bastaTexto(R.Lectura(caracteres: 2000, elementos: 30, medios: 1, pantalla: 0.6)), "una foto o un mapa llenando la pantalla: va la captura")
+    revisa(!R.bastaTexto(R.Lectura(caracteres: 600, elementos: 10, medios: 4, pantalla: 0.3)), "una galería de fotos: va la captura")
+    revisa(R.bastaTexto(R.Lectura(caracteres: 600, elementos: 10, medios: 1, pantalla: 0.2)), "una foto chica con mucho texto: basta el texto")
+}
+
+// Bloqueo de rastreadores y anuncios (BloqueoReglas)
+do {
+    typealias B = BloqueoReglas
+    let l = B.leer("""
+    # comentario
+    hotjar.com
+    google-analytics.com raw,script
+    tracker.example
+    connect.facebook.net/signals/
+    @ tracker.example/sdk.js tienda.com|otra.es
+    @ tracker.example/libre/*
+    """)
+    revisa(l.bloqueos.count == 4 && l.permisos.count == 2 && l.bloqueos[1].tipos == ["raw", "script"], "lee la lista (dominios, tipos y excepciones)")
+    revisa(B.bloquea(url: "https://static.hotjar.com/c/hotjar.js", pagina: "www.elpais.com", lista: l), "un rastreador de terceros en un periódico: se bloquea (subdominio incluido)")
+    revisa(!B.bloquea(url: "https://www.hotjar.com/precios", tipo: "document", pagina: "www.hotjar.com", lista: l), "en su propio sitio no se bloquea (solo terceros)")
+    revisa(!B.bloquea(url: "https://static.hotjar.com/c/hotjar.js", pagina: "www.airbnb.com", lista: l), "sitio de trabajo (Airbnb): nada se bloquea")
+    for s in ["www.booking.com", "admin.booking.com", "my.hospitable.com", "www.google.com", "business.facebook.com", "web.whatsapp.com", "www.bbva.es", "www.bi.com.gt", "hub.spacioam.com"] {
+        revisa(!B.bloquea(url: "https://static.hotjar.com/c/hotjar.js", pagina: s, lista: l), "sitio de trabajo (\(s)): nada se bloquea")
+    }
+    revisa(B.bloquea(url: "https://www.google-analytics.com/g/collect?v=2", tipo: "raw", pagina: "tienda.com", lista: l), "con tipos: el XHR se bloquea")
+    revisa(!B.bloquea(url: "https://www.google-analytics.com/g/collect?v=2", tipo: "image", pagina: "tienda.com", lista: l), "con tipos: lo de otro tipo no")
+    revisa(!B.bloquea(url: "https://cdn.tracker.example/sdk.js", pagina: "www.tienda.com", lista: l), "la excepción de la lista vale en su sitio…")
+    revisa(B.bloquea(url: "https://cdn.tracker.example/sdk.js", pagina: "www.periodico.com", lista: l), "…y no en otros")
+    revisa(!B.bloquea(url: "https://tracker.example/libre/a/b.js", pagina: "periodico.com", lista: l), "una excepción sin sitios vale en todos")
+    revisa(!B.bloquea(url: "https://accounts.google.com/gsi/client", pagina: "tienda.com", lista: B.leer("accounts.google.com\ngoogle.com")), "entrar con Google nunca se bloquea")
+    revisa(!B.bloquea(url: "https://js.stripe.com/v3/", pagina: "tienda.com", lista: B.leer("stripe.com")), "pagar con Stripe nunca se bloquea")
+    revisa(!B.bloquea(url: "https://www.google.com/recaptcha/api.js", pagina: "tienda.com", lista: B.leer("google.com")), "el «no soy un robot» nunca se bloquea")
+    revisa(!B.bloquea(url: "https://nothotjar.com/x.js", pagina: "tienda.com", lista: l), "otro dominio que solo se parece no se bloquea")
+    revisa(B.bloquea(url: "https://connect.facebook.net/signals/config/123", pagina: "tienda.com", lista: l), "con ruta: el píxel de Meta se bloquea…")
+    revisa(!B.bloquea(url: "https://connect.facebook.net/es_LA/sdk.js", pagina: "tienda.com", lista: l), "…y el resto de ese host no (entrar con Facebook sigue)")
+    revisa(B.base("www.prensalibre.com.gt") == "prensalibre.com.gt" && B.base("cdn.elpais.com") == "elpais.com", "el sitio base (com.gt cuenta)")
+
+    // Las reglas de WebKit: bloqueos primero, excepciones al final (ignore-previous-rules deshace lo de arriba)
+    let r = B.reglas(l)
+    let tipo = { (x: [String: Any]) in (x["action"] as? [String: Any])?["type"] as? String ?? "" }
+    let trig = { (x: [String: Any]) in x["trigger"] as? [String: Any] ?? [:] }
+    revisa(r.prefix(4).allSatisfy { tipo($0) == "block" && (trig($0)["load-type"] as? [String]) == ["third-party"] }, "los bloqueos van primero y solo para terceros")
+    revisa(tipo(r.last!) == "ignore-previous-rules" && (trig(r.last!)["if-domain"] as? [String])?.contains("*airbnb.com") == true, "la última regla deja en paz los sitios de trabajo")
+    revisa(r.dropFirst(4).allSatisfy { tipo($0) == "ignore-previous-rules" }, "todo lo que va después de los bloqueos son excepciones")
+    revisa((trig(r[1])["resource-type"] as? [String]) == ["raw", "script"], "los tipos pasan a la regla")
+    revisa((trig(r[4])["if-domain"] as? [String]) == ["*tienda.com", "*otra.es"], "la excepción por sitio usa if-domain (con subdominios)")
+    let f = B.filtro("hotjar.com")
+    revisa(f == "^[^:]+:(//)?([^/]+\\.)?hotjar\\.com[/:?]", "el filtro de WebKit: el host y sus subdominios, sin «|»")
+    revisa(!f.contains("|") && !f.contains("{"), "WebKit no acepta «|» ni llaves en url-filter")
+    revisa(B.filtro("tracker.example/libre/*") == "^[^:]+:(//)?([^/]+\\.)?tracker\\.example\\/libre\\/.*", "con ruta y comodín")
+    revisa((try? JSONSerialization.data(withJSONObject: r)) != nil, "las reglas se pueden mandar a WebKit como JSON")
+
+    // Las listas de verdad (Alma/Recursos/Bloqueo): caben en WebKit y hacen lo que dicen
+    for n in ["bloqueo-rastreadores", "bloqueo-anuncios"] {
+        guard let t = try? String(contentsOfFile: "Alma/Recursos/Bloqueo/" + n + ".txt", encoding: .utf8) else { revisa(false, "falta Alma/Recursos/Bloqueo/\(n).txt"); continue }
+        revisa(t.contains("CC BY-SA 3.0") && t.contains("EasyList"), "\(n): dice su licencia y de dónde viene")
+        let lista = B.leer(t), reglas = B.reglas(lista)
+        revisa(reglas.count > 1000 && reglas.count < B.maxReglas, "\(n): \(reglas.count) reglas (WebKit acepta hasta 150 000)")
+        revisa(!lista.bloqueos.contains { ["google.com", "facebook.com", "airbnb.com", "booking.com", "spacioam.com"].contains($0.prefijo) }, "\(n): no bloquea de raíz a Google, Meta, Airbnb, Booking ni Spacio AM")
+    }
+    if let t = try? String(contentsOfFile: "Alma/Recursos/Bloqueo/bloqueo-rastreadores.txt", encoding: .utf8) {
+        let lista = B.leer(t)
+        revisa(B.bloquea(url: "https://static.hotjar.com/c/hotjar-123.js", pagina: "www.prensalibre.com", lista: lista), "EasyPrivacy: Hotjar en un periódico se bloquea")
+        revisa(B.bloquea(url: "https://www.googletagmanager.com/gtm.js?id=GTM-X", pagina: "www.prensalibre.com", lista: lista), "EasyPrivacy: Google Tag Manager en un periódico se bloquea")
+        revisa(!B.bloquea(url: "https://www.googletagmanager.com/gtm.js?id=GTM-X", pagina: "www.aena.es", lista: lista), "…pero no donde EasyPrivacy sabe que rompe la página (aena.es)")
+        revisa(!B.bloquea(url: "https://www.googletagmanager.com/gtm.js?id=GTM-X", pagina: "www.airbnb.es", lista: lista), "…ni en Airbnb")
+    }
+
+    // Cuánto baja la carga («Medir» en Ajustes)
+    let sin = [B.Carga(peticiones: 100, kb: 2000, segundos: 4), B.Carga(peticiones: 60, kb: 1000, segundos: 2)]
+    let con = [B.Carga(peticiones: 60, kb: 1500, segundos: 3), B.Carga(peticiones: 36, kb: 750, segundos: 1.4)]
+    let a = B.ahorro(sin: sin, con: con)
+    revisa(a?.peticiones == 40 && a?.kb == 25 && a.map { abs($0.segundos - 0.8) < 0.01 } == true, "el ahorro: % de peticiones y de datos, y segundos de promedio")
+    revisa(B.ahorro(sin: [], con: []) == nil && B.ahorro(sin: sin, con: [con[0]]) == nil, "sin datos comparables no se inventa nada")
+    let fr = B.frase(a, paginas: 2)
+    revisa(fr == "Con el bloqueo: 40 % menos peticiones, 25 % menos datos y 0,8 s más rápido (promedio de 2 páginas, sin y con bloqueo).", "la frase de Ajustes: \(fr)")
+    revisa(B.frase(nil, paginas: 0).hasPrefix("No pude medir"), "si no cargó nada, lo dice")
 }
 
 print(fallos == 0 ? "OK: Navegador de Alma" : "FALLARON \(fallos)")
