@@ -56,11 +56,42 @@ enum ClaudioLocalReglas {
     static func pausaVoz(para texto: String) -> Double { pausa(para: texto) == pausaColgando ? pausaVozColgando : pausaVoz }
 
     /// ¿Ya terminó? Lo de antes (`termino`) o, con voz oída en esta frase, la pausa del sonido.
+    /// Guardia 24-nov-2026: la app mandó «Necesito que me prepares un borrador para» 0,1 s después de que Juan calló. Con la
+    /// frase colgando («… para») y Juan sonando todavía (el dictado escribe con atraso), el texto quieto ya no la cierra: espera
+    /// a que calle (`pausaVozColgando`) o, como mucho, `pausaColgandoMax` con el texto quieto (un ruido que no se va).
+    static let pausaColgandoMax = 4.0
     static func termino(texto: String, ultimoCambio: Date, empezo: Date, ultimaVoz: Date?, ahora: Date) -> Bool {
-        if termino(texto: texto, ultimoCambio: ultimoCambio, empezo: empezo, ahora: ahora) { return true }
+        guard !texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         // La voz tiene que ser de esta frase (de cuando empezó a escribirse, con su atraso), no un ruido de antes.
-        guard let v = ultimaVoz, v >= empezo.addingTimeInterval(-1), !texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        let voz = ultimaVoz.flatMap { $0 >= empezo.addingTimeInterval(-1) ? $0 : nil }
+        if termino(texto: texto, ultimoCambio: ultimoCambio, empezo: empezo, ahora: ahora) {
+            guard let v = voz, colgando(texto), ahora.timeIntervalSince(empezo) < tope else { return true }
+            return ahora.timeIntervalSince(v) >= pausaVozColgando || ahora.timeIntervalSince(ultimoCambio) >= pausaColgandoMax
+        }
+        guard let v = voz else { return false }
         return ahora.timeIntervalSince(v) >= pausaVoz(para: texto) && ahora.timeIntervalSince(ultimoCambio) >= textoQuieto
+    }
+
+    /// ¿La frase quedó colgando? Termina en una palabra que la deja abierta («… para», «… que», «… y»).
+    static func colgando(_ texto: String) -> Bool { pausa(para: texto) == pausaColgando }
+
+    /// El dictado cerró la frase por su cuenta (resultado final o se cansó) y no fue la app: si quedó colgando, Juan no ha
+    /// callado lo suficiente y no pasó el tope, se sigue escuchando la MISMA frase (lo dicho queda y se le suma lo nuevo).
+    static func seguir(texto: String, empezo: Date, ultimaVoz: Date?, ahora: Date) -> Bool {
+        guard colgando(texto), ahora.timeIntervalSince(empezo) < tope else { return false }
+        guard let v = ultimaVoz else { return true }   // sin voz oída (micrófono bajito): la regla del texto decide luego
+        return ahora.timeIntervalSince(v) < pausaVozColgando
+    }
+
+    /// Lo que ya se dijo más lo que escribe el dictado nuevo de la misma frase.
+    static func unir(_ previo: String, _ nuevo: String) -> String {
+        let a = previo.trimmingCharacters(in: .whitespacesAndNewlines), b = nuevo.trimmingCharacters(in: .whitespacesAndNewlines)
+        if a.isEmpty { return b }
+        if b.isEmpty { return a }
+        // El dictado anterior pudo cerrar con punto: la frase sigue.
+        var x = a
+        while let u = x.last, ".…".contains(u) { x.removeLast() }
+        return x + " " + b
     }
 
     /// ¿Este trozo del micrófono es voz? Más fuerte que 3 veces el ruido de fondo (y nunca por debajo de 0,02; la limpieza
