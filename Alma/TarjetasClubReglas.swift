@@ -3,6 +3,8 @@ import Foundation
 /// Tarjetas de clubes (Juan, 17-nov-2026): «guardar en mi perfil las tarjetas de clubes de compra o de cliente frecuente
 /// (como las del supermercado) y que, al pedirlas por voz, se muestren en pantalla para enseñárselas al dependiente».
 /// Ajuste del mismo día: también boletos de avión, tren, conciertos y eventos (TipoTarjeta), con su fecha y un detalle.
+/// Ajuste (Juan, 24-nov-2026): también se agregan subiendo una imagen (Fotos o Archivos: foto, captura o PDF). Qué se hace
+/// con lo que Vision encontró en ella (un código, varios o ninguno) y qué se prellena del texto: al final de este archivo.
 /// Aquí va solo la lógica pura (sin iOS), probada sola en Pruebas/TarjetasClub: el código de barras de cada formato, cómo
 /// se encuentra la tarjeta que pidió por su nombre y qué se le contesta a Alma. La pantalla y el llavero: TarjetasClub.swift.
 
@@ -72,6 +74,8 @@ enum FormatoCodigo: String, Codable, CaseIterable {
     case ean13, ean8, code128, code39, qr, pdf417, aztec
     /// Solo el número, sin código (tarjetas que el cajero teclea).
     case numero
+    /// La imagen que subió, tal cual (no tenía un código que la app sepa dibujar igual): tarjeta o boleto visual.
+    case imagen
 
     var nombre: String {
         switch self {
@@ -83,6 +87,7 @@ enum FormatoCodigo: String, Codable, CaseIterable {
         case .pdf417: return "PDF417"
         case .aztec: return "Aztec"
         case .numero: return "Solo el número"
+        case .imagen: return "La imagen tal cual"
         }
     }
     /// Los que se dibujan en dos dimensiones (cuadrados).
@@ -121,6 +126,7 @@ enum ReglasTarjetas {
 
     /// ¿Ese número se puede dibujar en ese formato? (para avisar al guardar, no después en la caja)
     static func sePuede(_ numero: String, _ f: FormatoCodigo) -> Bool {
+        if f == .imagen { return true }
         let c = contenido(numero, f)
         guard !c.isEmpty else { return false }
         switch f {
@@ -129,7 +135,7 @@ enum ReglasTarjetas {
         case .code39: return barrasCode39(c) != nil
         case .code128: return c.allSatisfy { $0.isASCII && ($0.asciiValue ?? 0) >= 32 && ($0.asciiValue ?? 0) < 127 } && c.count <= 80
         case .qr, .pdf417, .aztec: return c.utf8.count <= 1000
-        case .numero: return true
+        case .numero, .imagen: return true
         }
     }
 
@@ -313,7 +319,7 @@ enum ReglasTarjetas {
     /// pantalla (nil si no se muestra nada); `pendiente` = se mostrará al abrir la app (el teléfono estaba bloqueado).
     static func respuesta(pedido: String, tarjetas: [TarjetaClub], pantalla: Bool, hoy: String = ReglasTarjetas.hoy()) -> (texto: String, mostrar: TarjetaClub?, pendiente: Bool, error: Bool) {
         if tarjetas.isEmpty {
-            return ("No tiene ninguna tarjeta ni boleto guardado en este iPhone. Dile en una frase que lo agregue en Ajustes → Tarjetas y boletos (puede escanearlo con la cámara) y que luego te lo pida.", nil, false, true)
+            return ("No tiene ninguna tarjeta ni boleto guardado en este iPhone. Dile en una frase que lo agregue en Ajustes → Tarjetas y boletos (puede escanearlo con la cámara o subir una imagen) y que luego te lo pida.", nil, false, true)
         }
         switch buscar(pedido, en: tarjetas, hoy: hoy) {
         case .una(let t):
@@ -327,6 +333,263 @@ enum ReglasTarjetas {
         case .ninguna:
             let vigentes = tarjetas.filter { !paso($0, hoy: hoy) }
             return ("No tiene guardado «\(pedido)». Lo que tiene: \(vigentes.isEmpty ? "solo boletos que ya pasaron" : lista(vigentes)). Díselo en una frase; si quiere otro, se agrega en Ajustes → Tarjetas y boletos.", nil, false, true)
+        }
+    }
+}
+
+// MARK: - Subir una imagen (Juan, 24-nov-2026)
+
+/// Un código que Vision encontró en la imagen subida: lo que lleva y su simbología (el rawValue de VNBarcodeSymbology,
+/// p. ej. «VNBarcodeSymbologyQR»; también vale «QR»).
+struct CodigoEnImagen: Equatable {
+    var texto: String
+    var simbologia: String
+}
+
+/// Una línea de texto que Vision leyó y su alto (0–1, relativo a la imagen): la letra más grande suele ser el nombre.
+struct LineaTexto: Equatable {
+    var texto: String
+    var alto: Double
+}
+
+/// Qué se hace con la imagen subida («Subir una imagen» en Ajustes → Tarjetas y boletos).
+enum EleccionImagen: Equatable {
+    /// Un solo código que la app sabe dibujar igual: la tarjeta se crea como al escanear.
+    case codigo(CodigoEnImagen)
+    /// Varios: Juan elige cuál (o la imagen tal cual).
+    case varios([CodigoEnImagen])
+    /// Ninguno que se pueda dibujar igual: se guarda la imagen tal cual (tarjeta o boleto visual). `numero` = lo que lleva
+    /// un código que la app no sabe dibujar (Data Matrix, UPC-E…), si es uno solo y corto, para verlo debajo; si no, vacío.
+    case imagen(numero: String)
+}
+
+/// Lo que se prellena al subir una imagen. Vacío = no se encontró.
+struct SugerenciaImagen: Equatable {
+    var nombre = ""
+    var fecha = ""
+    var detalle = ""
+    var tipo: TipoTarjeta? = nil
+}
+
+extension ReglasTarjetas {
+
+    /// El formato para volver a dibujar un código leído (con la cámara o en una imagen) igual al original, o nil si la app
+    /// no sabe dibujarlo así (Data Matrix, UPC-E, ITF, Codabar…) o no cabe.
+    static func formatoDe(_ simbologia: String, _ texto: String) -> FormatoCodigo? {
+        var s = simbologia.lowercased()
+        if s.hasPrefix("vnbarcodesymbology") { s.removeFirst("vnbarcodesymbology".count) }
+        let f: FormatoCodigo?
+        switch s {
+        case "ean13": f = sePuede(texto, .ean13) ? .ean13 : .code128
+        case "ean8": f = sePuede(texto, .ean8) ? .ean8 : .code128
+        case "code39", "code39checksum", "code39fullascii", "code39fullasciichecksum": f = sePuede(texto, .code39) ? .code39 : .code128
+        case "code128": f = .code128
+        case "qr", "microqr": f = .qr
+        case "pdf417", "micropdf417": f = .pdf417
+        case "aztec": f = .aztec
+        default: f = nil
+        }
+        guard let f, sePuede(texto, f) else { return nil }
+        return f
+    }
+
+    /// Con lo que Vision encontró: uno que se sabe dibujar → ese; varios → que elija; ninguno → la imagen tal cual.
+    /// El mismo contenido leído dos veces cuenta una.
+    static func eleccion(_ codigos: [CodigoEnImagen]) -> EleccionImagen {
+        var vistos = Set<String>(), unicos: [CodigoEnImagen] = []
+        for c in codigos {
+            let clave = c.texto.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clave.isEmpty, vistos.insert(clave).inserted else { continue }
+            unicos.append(c)
+        }
+        let buenos = unicos.filter { formatoDe($0.simbologia, $0.texto) != nil }
+        if buenos.count == 1 { return .codigo(buenos[0]) }
+        if buenos.count > 1 { return .varios(buenos) }
+        guard unicos.count == 1 else { return .imagen(numero: "") }
+        let n = unicos[0].texto.trimmingCharacters(in: .whitespacesAndNewlines)
+        return .imagen(numero: n.count <= 40 && !n.contains("\n") ? n : "")
+    }
+
+    /// Lo que se prellena al subir una imagen. Si el código elegido es un pase de abordar (BCBP), de ahí: el vuelo, la
+    /// fecha y el asiento. Si no, del texto: el nombre es la línea con la letra más grande que parece un nombre; la fecha,
+    /// la más próxima de ayer en adelante; el tipo, por sus palabras (vuelo, tren, concierto, entrada…).
+    static func sugerencia(lineas: [LineaTexto], codigo: String = "", hoy: String = ReglasTarjetas.hoy()) -> SugerenciaImagen {
+        if let p = paseDeAbordar(codigo, hoy: hoy) { return p }
+        let textos = lineas.map(\.texto)
+        return SugerenciaImagen(nombre: nombreProbable(lineas, codigo: codigo, hoy: hoy), fecha: fechaProbable(textos, hoy: hoy),
+                                detalle: "", tipo: tipoProbable(textos))
+    }
+
+    /// Solo se prellena lo que sigue vacío (lo que Juan ya escribió no se toca); el tipo, solo si seguía en «Tarjeta de club».
+    static func prellenar(_ t: TarjetaClub, con s: SugerenciaImagen) -> TarjetaClub {
+        var t = t
+        if t.nombre.trimmingCharacters(in: .whitespaces).isEmpty { t.nombre = s.nombre }
+        if t.tipo == .club, let tipo = s.tipo { t.tipo = tipo }
+        if t.fecha.isEmpty { t.fecha = s.fecha }
+        if t.detalle.isEmpty { t.detalle = s.detalle }
+        return t
+    }
+
+    // MARK: Pase de abordar (BCBP, el PDF417 o Aztec de las aerolíneas)
+
+    /// «M1APELLIDO/NOMBRE…» con sus campos fijos: origen (30-32), destino (33-35), aerolínea (36-38), vuelo (39-43),
+    /// día del año (44-46) y asiento (48-51). Nil si no es un pase de abordar.
+    static func paseDeAbordar(_ codigo: String, hoy: String) -> SugerenciaImagen? {
+        let a = Array(codigo)
+        guard a.count >= 58, a[0] == "M", ("1"..."4").contains(a[1]) else { return nil }
+        func campo(_ i: Int, _ n: Int) -> String { String(a[i..<(i + n)]).trimmingCharacters(in: .whitespaces) }
+        let desde = campo(30, 3), hasta = campo(33, 3)
+        guard desde.count == 3, hasta.count == 3, (desde + hasta).allSatisfy({ $0.isLetter && $0.isUppercase }) else { return nil }
+        var s = SugerenciaImagen(nombre: "Vuelo \(desde)-\(hasta)", tipo: .avion)
+        if let d = Int(campo(44, 3)) { s.fecha = fechaJuliana(d, hoy: hoy) }
+        let linea = campo(36, 3), vuelo = String(campo(39, 5).drop(while: { $0 == "0" })),
+            asiento = String(campo(48, 4).drop(while: { $0 == "0" }))
+        s.detalle = [linea.isEmpty || vuelo.isEmpty ? "" : "\(linea) \(vuelo)", asiento.isEmpty ? "" : "Asiento \(asiento)"]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+        return s
+    }
+
+    /// El día del año del pase (1-366) en el año más cercano a hoy (un vuelo de fin de año visto en enero, o al revés).
+    static func fechaJuliana(_ dia: Int, hoy: String) -> String {
+        guard (1...366).contains(dia), let y = Int(hoy.prefix(4)), let h = fechaISO(hoy) else { return "" }
+        var mejor: (String, Double)?
+        for anio in [y - 1, y, y + 1] {
+            guard let inicio = fechaISO(String(format: "%04d-01-01", anio)) else { continue }
+            let d = inicio.addingTimeInterval(Double(dia - 1) * 86_400)
+            let texto = formatoISO().string(from: d)
+            guard texto.hasPrefix(String(format: "%04d", anio)) else { continue }   // el 366 en un año que no es bisiesto
+            let dist = abs(d.timeIntervalSince(h))
+            if mejor == nil || dist < mejor!.1 { mejor = (texto, dist) }
+        }
+        return mejor?.0 ?? ""
+    }
+
+    // MARK: Del texto de la imagen
+
+    /// Palabras que no son el nombre del club ni del evento (las etiquetas del boleto o de la tarjeta).
+    private static let noNombre: Set<String> = ["boarding", "pass", "pase", "abordar", "embarque", "tarjeta", "card", "nombre", "name", "fecha",
+        "date", "gate", "puerta", "seat", "asiento", "vuelo", "flight", "ticket", "tickets", "boleto", "entrada", "admit", "one", "socio",
+        "member", "miembro", "numero", "number", "no", "hora", "time", "sala", "fila", "row", "section", "seccion", "precio", "price",
+        "total", "valido", "valid", "hasta", "until", "desde", "from", "to", "de", "del", "la", "el", "the", "of", "y", "and"]
+
+    /// La línea con la letra más grande que parece un nombre: con letras, sin enlaces, sin fechas, que no sea el código.
+    /// Si viene toda en mayúsculas, se escribe como nombre («LA TORRE» → «La Torre»).
+    static func nombreProbable(_ lineas: [LineaTexto], codigo: String = "", hoy: String = ReglasTarjetas.hoy()) -> String {
+        var mejor: LineaTexto?
+        for l in lineas {
+            let t = l.texto.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+            let sinEspacio = t.filter { !$0.isWhitespace }
+            let letras = sinEspacio.filter(\.isLetter).count
+            guard (3...40).contains(t.count), letras >= 3, Double(letras) >= 0.6 * Double(sinEspacio.count) else { continue }
+            let w = t.lowercased()
+            if w.contains("http") || w.contains("www") || w.contains("@") || w.contains(".com") { continue }
+            if !codigo.isEmpty, codigo.contains(t) { continue }
+            guard tokens(t).contains(where: { $0.count >= 2 && $0.contains(where: \.isLetter) && !noNombre.contains($0) }),
+                  fechasEn(t, hoy: hoy).isEmpty else { continue }
+            if mejor == nil || l.alto > mejor!.alto { mejor = LineaTexto(texto: t, alto: l.alto) }
+        }
+        guard let t = mejor?.texto else { return "" }
+        return t == t.uppercased() && t != t.lowercased() ? t.lowercased().capitalized : t
+    }
+
+    /// La fecha del boleto: la más próxima de ayer en adelante (las ya pasadas, como la de compra o la de nacimiento,
+    /// no se ofrecen). Vacía si no hay.
+    static func fechaProbable(_ textos: [String], hoy: String) -> String {
+        textos.flatMap { fechasEn($0, hoy: hoy) }.filter { diaSiguiente($0) >= hoy }.min() ?? ""
+    }
+
+    /// El tipo por sus palabras: avión, tren, concierto o evento (en ese orden). Nil = parece tarjeta de club.
+    static func tipoProbable(_ textos: [String]) -> TipoTarjeta? {
+        let w = Set(textos.flatMap(tokens))
+        let pistas: [(TipoTarjeta, Set<String>)] = [
+            (.avion, ["boarding", "abordar", "embarque", "flight", "vuelo", "airline", "airlines", "airways", "aerolinea", "gate"]),
+            (.tren, ["tren", "train", "renfe", "ouigo", "iryo", "anden", "platform", "vagon", "rail"]),
+            (.concierto, ["concierto", "concert", "tour", "festival", "gira"]),
+            (.evento, ["entrada", "ticket", "tickets", "admit", "evento", "event", "partido", "match", "teatro", "theatre", "theater",
+                       "cine", "cinema", "museo", "museum", "estadio", "stadium", "boleto"])]
+        return pistas.first { !$0.1.isDisjoint(with: w) }?.0
+    }
+
+    /// Las palabras sin tildes ni mayúsculas.
+    static func tokens(_ s: String) -> [String] {
+        s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es")).lowercased()
+            .map { $0.isLetter || $0.isNumber ? $0 : " " }.reduce(into: "") { $0.append($1) }
+            .split(separator: " ").map(String.init)
+    }
+
+    private static let mesesTres: [String: Int] = ["ene": 1, "jan": 1, "feb": 2, "mar": 3, "abr": 4, "apr": 4, "may": 5, "jun": 6,
+        "jul": 7, "ago": 8, "aug": 8, "sep": 9, "set": 9, "oct": 10, "nov": 11, "dic": 12, "dec": 12]
+    private static let mesesLargos: Set<String> = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+        "setiembre", "octubre", "noviembre", "diciembre", "january", "february", "march", "april", "june", "july", "august", "september",
+        "october", "november", "december", "sept"]
+
+    /// «nov», «noviembre», «Nov.», «NOV» → 11. «martes», «mayor» o «set» solo no son meses.
+    static func mes(_ palabra: String) -> Int? {
+        let w = palabra.lowercased()
+        guard w.count >= 3, w != "set", let m = mesesTres[String(w.prefix(3))] else { return nil }
+        return w.count == 3 || mesesLargos.contains(w) ? m : nil
+    }
+
+    /// Todas las fechas que trae un texto, como yyyy-MM-dd: «2026-11-20», «20/11/2026», «20-11-26», «20 nov 2026»,
+    /// «20 de noviembre de 2026», «20NOV», «Nov 20, 2026». Día primero (como en Guatemala y España). Sin año: el próximo.
+    static func fechasEn(_ texto: String, hoy: String) -> [String] {
+        let s = texto.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es")).lowercased()
+        var r: [String] = []
+        for g in grupos(#"(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)"#, s) {
+            if let f = iso(Int(g[0]), Int(g[1]), Int(g[2])) { r.append(f) }
+        }
+        for g in grupos(#"(?<![\d-])(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4}|\d{2})(?![\d-])"#, s) {
+            guard var d = Int(g[0]), var m = Int(g[1]), let y = Int(g[2]) else { continue }
+            if m > 12, d <= 12 { swap(&d, &m) }   // 11/20/2026: al estilo de EE. UU.
+            if let f = iso(y < 100 ? 2000 + y : y, m, d) { r.append(f) }
+        }
+        for g in grupos(#"(?<!\d)(\d{1,2})(?:st|nd|rd|th)?\s*(?:de\s+)?([a-z]{3,10})\.?(?:,?\s*(?:del?\s+)?(\d{4}|\d{2})(?![\d:]))?"#, s) {
+            guard let d = Int(g[0]), let m = mes(g[1]) else { continue }
+            if let f = conAnio(g[2], m, d, hoy: hoy) { r.append(f) }
+        }
+        for g in grupos(#"(?<![a-z\d])(?<!\d\s)([a-z]{3,10})\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?![\d:])(?:,?\s+(\d{4}))?"#, s) {
+            guard let m = mes(g[0]), let d = Int(g[1]) else { continue }
+            if let f = conAnio(g[2], m, d, hoy: hoy) { r.append(f) }
+        }
+        return r
+    }
+
+    /// Con el año escrito (2 o 4 cifras) o, sin año, el primero en que la fecha todavía no pasó.
+    private static func conAnio(_ anio: String, _ m: Int, _ d: Int, hoy: String) -> String? {
+        if let y = Int(anio) { return iso(y < 100 ? 2000 + y : y, m, d) }
+        guard let y = Int(hoy.prefix(4)) else { return nil }
+        for a in [y, y + 1] { if let f = iso(a, m, d), diaSiguiente(f) >= hoy { return f } }
+        return nil
+    }
+
+    /// yyyy-MM-dd si la fecha existe (no el 31 de noviembre) y el año es razonable.
+    static func iso(_ y: Int?, _ m: Int?, _ d: Int?) -> String? {
+        guard let y, let m, let d, (2000...2100).contains(y), (1...12).contains(m), (1...31).contains(d) else { return nil }
+        let f = String(format: "%04d-%02d-%02d", y, m, d)
+        guard let fecha = fechaISO(f), formatoISO().string(from: fecha) == f else { return nil }
+        return f
+    }
+
+    private static func formatoISO() -> DateFormatter {
+        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"; f.timeZone = TimeZone(identifier: "UTC"); f.isLenient = false
+        return f
+    }
+    private static func fechaISO(_ s: String) -> Date? { formatoISO().date(from: s) }
+    private static func diaSiguiente(_ s: String) -> String {
+        guard let d = fechaISO(s) else { return "" }
+        return formatoISO().string(from: d.addingTimeInterval(86_400))
+    }
+
+    /// Los grupos de cada coincidencia (vacío si un grupo opcional no vino).
+    private static func grupos(_ patron: String, _ s: String) -> [[String]] {
+        guard let re = try? NSRegularExpression(pattern: patron) else { return [] }
+        let ns = s as NSString
+        return re.matches(in: s, range: NSRange(location: 0, length: ns.length)).map { m in
+            (1..<m.numberOfRanges).map { i in
+                let r = m.range(at: i)
+                return r.location == NSNotFound ? "" : ns.substring(with: r)
+            }
         }
     }
 }

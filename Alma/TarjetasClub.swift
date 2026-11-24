@@ -1,8 +1,11 @@
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import PDFKit
+import PhotosUI
 import Security
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import Vision
 import VisionKit
 
@@ -17,6 +20,12 @@ import VisionKit
 /// · Ajuste (Juan, 17-nov-2026): también boletos de avión, tren, conciertos y eventos, con su fecha y un detalle (asiento,
 ///   puerta, sección). Se escanean igual (el PDF417 o Aztec del pase de abordar, el QR de la entrada) y Alma los enseña igual.
 ///   Un día después de su fecha dejan de ofrecerse por voz; se borran a mano.
+/// · Ajuste (Juan, 24-nov-2026): también se agregan subiendo una imagen, de Fotos (PhotosPicker: no pide permiso a toda la
+///   fototeca) o de Archivos (una foto, una captura o un PDF: su primera página). Vision busca el código: si hay uno, la
+///   tarjeta queda igual que al escanear; si hay varios, Juan elige; si no hay, se guarda la imagen tal cual (tarjeta o
+///   boleto visual) y se enseña así, a pantalla completa. Del texto de la imagen se prellenan el nombre, la fecha y el tipo
+///   (LectorImagen, abajo; la lógica pura en TarjetasClubReglas.swift). La imagen se guarda solo en este iPhone
+///   (ImagenTarjeta: Application Support, sin respaldo en iCloud), como las tarjetas.
 final class TarjetasClub: ObservableObject {
     static let shared = TarjetasClub()
     @Published private(set) var tarjetas: [TarjetaClub] = []
@@ -36,11 +45,13 @@ final class TarjetasClub: ObservableObject {
 
     // MARK: Guardar
 
-    func guardar(_ t: TarjetaClub) {
+    /// `imagen`: la de una tarjeta visual (formato .imagen). Si ya no es visual, su imagen se borra.
+    func guardar(_ t: TarjetaClub, imagen: UIImage? = nil) {
+        if t.formato == .imagen { if let imagen { ImagenTarjeta.guardar(imagen, id: t.id) } } else { ImagenTarjeta.borrar(t.id) }
         if let i = tarjetas.firstIndex(where: { $0.id == t.id }) { tarjetas[i] = t } else { tarjetas.append(t) }
         escribir()
     }
-    func borrar(_ id: String) { tarjetas.removeAll { $0.id == id }; escribir() }
+    func borrar(_ id: String) { tarjetas.removeAll { $0.id == id }; ImagenTarjeta.borrar(id); escribir() }
     func mover(_ desde: IndexSet, _ a: Int) { tarjetas.move(fromOffsets: desde, toOffset: a); escribir() }
 
     private func escribir() {
@@ -136,19 +147,10 @@ struct TarjetaEnCaja: View {
             }.padding(.horizontal, 20).padding(.top, 10)
             TabView(selection: $elegida) {
                 ForEach(club.tarjetas) { t in
-                    VStack(spacing: 18) {
-                        Spacer(minLength: 0)
-                        if t.tipo.boleto { Text(t.tipo.nombre).font(Tipo.sans(11, .semibold)).tracking(2.4).textCase(.uppercase).foregroundStyle(Tinta.suave) }
-                        Text(t.nombre).font(Tipo.serif(40)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
-                        let sub = [ReglasTarjetas.fechaCorta(t.fecha, hoy: ReglasTarjetas.hoy()), t.detalle].filter { !$0.isEmpty }.joined(separator: " · ")
-                        if t.tipo.boleto, !sub.isEmpty { Text(sub).font(Tipo.sans(16, .medium)).foregroundStyle(Tinta.suave).multilineTextAlignment(.center) }
-                        CodigoVista(tarjeta: t).padding(.horizontal, 18)
-                        Text(t.numero).font(.system(size: 24, weight: .medium, design: .monospaced)).tracking(2)
-                            .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.5).textSelection(.enabled)
-                        if !t.titular.isEmpty { Text(t.titular).font(Tipo.sans(14)).foregroundStyle(Tinta.suave) }
-                        Spacer(minLength: 0)
+                    Group {
+                        if t.formato == .imagen { visual(t) } else { conCodigo(t) }
                     }
-                    .padding(.horizontal, 20).tag(t.id)
+                    .tag(t.id)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: club.tarjetas.count > 1 ? .always : .never))
@@ -160,6 +162,34 @@ struct TarjetaEnCaja: View {
         .environment(\.colorScheme, .light)
         .onAppear { elegida = inicial }
     }
+
+    private func conCodigo(_ t: TarjetaClub) -> some View {
+        VStack(spacing: 18) {
+            Spacer(minLength: 0)
+            if t.tipo.boleto { Text(t.tipo.nombre).font(Tipo.sans(11, .semibold)).tracking(2.4).textCase(.uppercase).foregroundStyle(Tinta.suave) }
+            Text(t.nombre).font(Tipo.serif(40)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
+            let sub = [ReglasTarjetas.fechaCorta(t.fecha, hoy: ReglasTarjetas.hoy()), t.detalle].filter { !$0.isEmpty }.joined(separator: " · ")
+            if t.tipo.boleto, !sub.isEmpty { Text(sub).font(Tipo.sans(16, .medium)).foregroundStyle(Tinta.suave).multilineTextAlignment(.center) }
+            CodigoVista(tarjeta: t).padding(.horizontal, 18)
+            Text(t.numero).font(.system(size: 24, weight: .medium, design: .monospaced)).tracking(2)
+                .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.5).textSelection(.enabled)
+            if !t.titular.isEmpty { Text(t.titular).font(Tipo.sans(14)).foregroundStyle(Tinta.suave) }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20)
+    }
+
+    /// Tarjeta o boleto visual (Juan, 24-nov-2026): la imagen tal cual, lo más grande que cabe, con el nombre arriba.
+    private func visual(_ t: TarjetaClub) -> some View {
+        VStack(spacing: 10) {
+            Text(t.nombre).font(Tipo.serif(26)).multilineTextAlignment(.center).lineLimit(1).minimumScaleFactor(0.6)
+            CodigoVista(tarjeta: t).frame(maxHeight: .infinity)
+            if !t.numero.isEmpty {
+                Text(t.numero).font(.system(size: 18, weight: .medium, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.5).textSelection(.enabled)
+            }
+        }
+        .padding(.horizontal, 8).padding(.bottom, 30)
+    }
 }
 
 /// El código de la tarjeta, nítido (sin suavizar) y con su margen blanco para que el lector lo encuentre.
@@ -168,6 +198,14 @@ struct CodigoVista: View {
     var body: some View {
         if tarjeta.formato == .numero {
             EmptyView()
+        } else if tarjeta.formato == .imagen {
+            if let img = ImagenTarjeta.leer(tarjeta.id) {
+                Image(uiImage: img).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityLabel("Imagen de \(tarjeta.nombre)")
+            } else {
+                Text("No encontré la imagen de \(tarjeta.nombre) en este iPhone. Vuelve a subirla en Ajustes → Tarjetas y boletos.")
+                    .font(Tipo.sans(13)).foregroundStyle(Tinta.suave).multilineTextAlignment(.center)
+            }
         } else if let img = Codigos.imagen(tarjeta.numero, tarjeta.formato) {
             Image(decorative: img, scale: 1).interpolation(.none).resizable()
                 .aspectRatio(contentMode: .fit)
@@ -204,7 +242,7 @@ enum Codigos {
         case .aztec:
             let g = CIFilter.aztecCodeGenerator(); g.message = Data(c.utf8)
             return ci(g.outputImage)
-        case .numero: return nil
+        case .numero, .imagen: return nil
         }
     }
 
@@ -248,7 +286,7 @@ struct TarjetasClubVista: View {
                             Text("Tarjetas")
                             Text("y boletos").italic()
                         }.font(Tipo.serif(44)).lineSpacing(-4).accessibilityAddTraits(.isHeader)
-                        Text("Las del supermercado y de cliente frecuente, y tus boletos de avión, tren, conciertos y eventos. Se guardan solo en este iPhone. Dile a Alma «enséñame mi tarjeta de…» o «mi boleto del concierto» y lo pone en pantalla.")
+                        Text("Las del supermercado y de cliente frecuente, y tus boletos de avión, tren, conciertos y eventos. Se guardan solo en este iPhone. Agrégalos escaneando el código, subiendo una imagen o una captura, o tecleando el número. Dile a Alma «enséñame mi tarjeta de…» o «mi boleto del concierto» y lo pone en pantalla.")
                             .font(Tipo.sans(13)).foregroundStyle(Tinta.suave)
                     }
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4))
@@ -296,7 +334,7 @@ struct TarjetasClubVista: View {
     private func oculto(_ n: String) -> String { n.count <= 4 ? n : "•••• " + String(n.suffix(4)) }
     private func icono(_ t: TarjetaClub) -> String {
         switch t.tipo {
-        case .club: return t.formato.cuadrado ? "qrcode" : t.formato == .numero ? "number" : "barcode"
+        case .club: return t.formato == .imagen ? "photo" : t.formato.cuadrado ? "qrcode" : t.formato == .numero ? "number" : "barcode"
         case .avion: return "airplane"
         case .tren: return "tram.fill"
         case .concierto: return "music.note"
@@ -305,21 +343,31 @@ struct TarjetasClubVista: View {
     }
     /// Una tarjeta: el número tapado. Un boleto: su tipo, la fecha y si ya pasó.
     private func subtitulo(_ t: TarjetaClub) -> String {
-        guard t.tipo.boleto else { return oculto(t.numero) }
+        guard t.tipo.boleto else { return t.formato == .imagen && t.numero.isEmpty ? "Imagen tal cual" : oculto(t.numero) }
         let hoy = ReglasTarjetas.hoy()
         return [t.tipo.nombre, ReglasTarjetas.fechaCorta(t.fecha, hoy: hoy), ReglasTarjetas.paso(t, hoy: hoy) ? "ya pasó" : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
-/// Agregar o cambiar una tarjeta: el nombre, el número (escaneado o tecleado) y el formato del código.
+/// Agregar o cambiar una tarjeta: el nombre, el número (escaneado, subido en una imagen o tecleado) y el formato del código.
 struct TarjetaClubEditor: View {
     @State var tarjeta: TarjetaClub
     let nueva: Bool
     @Environment(\.dismiss) private var cerrar
     @State private var escanear = false
-    /// El formato lo eligió Juan o el escáner: ya no se cambia solo al teclear.
+    /// El formato lo eligió Juan, el escáner o la imagen: ya no se cambia solo al teclear.
     @State private var formatoFijo = false
+    /// Subir una imagen (Juan, 24-nov-2026): la foto elegida, el selector de Archivos y lo que Vision leyó.
+    @State private var foto: PhotosPickerItem?
+    @State private var archivos = false
+    @State private var leyendo = false
+    /// La imagen subida (o la guardada, si la tarjeta ya era visual): se guarda solo si queda como «La imagen tal cual».
+    @State private var imagen: UIImage?
+    @State private var lineas: [LineaTexto] = []
+    /// Varios códigos en la imagen: Juan elige cuál.
+    @State private var opciones: [CodigoEnImagen] = []
+    @State private var aviso = ""
 
     /// La fecha del boleto como yyyy-MM-dd (sin fecha, hoy al abrir el selector).
     private var fechaBinding: Binding<Date> {
@@ -331,7 +379,13 @@ struct TarjetaClubEditor: View {
     }
 
     private var puedeGuardar: Bool {
-        !tarjeta.nombre.trimmingCharacters(in: .whitespaces).isEmpty && ReglasTarjetas.sePuede(tarjeta.numero, tarjeta.formato)
+        guard !tarjeta.nombre.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+        return tarjeta.formato == .imagen ? imagen != nil : ReglasTarjetas.sePuede(tarjeta.numero, tarjeta.formato)
+    }
+
+    /// «La imagen tal cual» solo se ofrece si hay una imagen.
+    private var formatos: [FormatoCodigo] {
+        FormatoCodigo.allCases.filter { $0 != .imagen || imagen != nil || tarjeta.formato == .imagen }
     }
 
     var body: some View {
@@ -344,8 +398,17 @@ struct TarjetaClubEditor: View {
                     if Escaner.disponible {
                         Button { escanear = true } label: { Label("Escanear con la cámara", systemImage: "barcode.viewfinder").font(Tipo.sans(15, .medium)) }
                     }
+                    PhotosPicker(selection: $foto, matching: .images) {
+                        Label("Subir una imagen de Fotos", systemImage: "photo.on.rectangle").font(Tipo.sans(15, .medium))
+                    }
+                    Button { archivos = true } label: { Label("Subir de Archivos (imagen o PDF)", systemImage: "folder").font(Tipo.sans(15, .medium)) }
+                    if leyendo {
+                        HStack(spacing: 10) { ProgressView(); Text("Leyendo la imagen…").font(Tipo.sans(13)).foregroundStyle(Tinta.suave) }
+                    } else if !aviso.isEmpty {
+                        Text(aviso).font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
+                    }
                     TextField(tarjeta.tipo.boleto ? "Nombre (p. ej. Vuelo a Madrid, Coldplay)" : "Nombre del club (p. ej. La Torre)", text: $tarjeta.nombre).font(Tipo.sans(15)).textInputAutocapitalization(.words)
-                    TextField(tarjeta.tipo.boleto ? "Número o código del boleto" : "Número de la tarjeta", text: $tarjeta.numero).font(Tipo.sans(15)).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                    TextField(tarjeta.formato == .imagen ? "Número (opcional, se ve debajo de la imagen)" : tarjeta.tipo.boleto ? "Número o código del boleto" : "Número de la tarjeta", text: $tarjeta.numero).font(Tipo.sans(15)).textInputAutocapitalization(.characters).autocorrectionDisabled()
                         .onChange(of: tarjeta.numero) { _, n in if !formatoFijo { tarjeta.formato = ReglasTarjetas.formatoSugerido(n) } }
                     TextField("A nombre de (opcional)", text: $tarjeta.titular).font(Tipo.sans(15))
                     if tarjeta.tipo.boleto {
@@ -357,9 +420,16 @@ struct TarjetaClubEditor: View {
                 }
                 Section {
                     Picker("Código", selection: Binding(get: { tarjeta.formato }, set: { tarjeta.formato = $0; formatoFijo = true })) {
-                        ForEach(FormatoCodigo.allCases, id: \.self) { Text($0.nombre).tag($0) }
+                        ForEach(formatos, id: \.self) { Text($0.nombre).tag($0) }
                     }.font(Tipo.sans(15))
-                    if !tarjeta.numero.isEmpty {
+                    if tarjeta.formato == .imagen {
+                        if let imagen {
+                            Image(uiImage: imagen).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 280)
+                                .clipShape(RoundedRectangle(cornerRadius: 10)).accessibilityLabel("La imagen de la tarjeta")
+                        } else {
+                            Text("Sube una imagen de Fotos o de Archivos.").font(Tipo.sans(12)).foregroundStyle(Tinta.peach)
+                        }
+                    } else if !tarjeta.numero.isEmpty {
                         if ReglasTarjetas.sePuede(tarjeta.numero, tarjeta.formato) {
                             CodigoVista(tarjeta: tarjeta).frame(maxWidth: .infinity)
                         } else {
@@ -367,7 +437,7 @@ struct TarjetaClubEditor: View {
                         }
                     }
                 } footer: {
-                    Text("Al escanear, el código queda igual al de tu tarjeta. Si lo tecleas, Alma elige el más común para ese número.").font(Tipo.sans(11))
+                    Text("Al escanear o subir una imagen, el código queda igual al de tu tarjeta; si la imagen no trae un código que Alma sepa dibujar, se enseña la imagen tal cual. Si lo tecleas, Alma elige el más común para ese número.").font(Tipo.sans(11))
                 }
                 if !nueva {
                     Section {
@@ -384,8 +454,8 @@ struct TarjetaClubEditor: View {
                         tarjeta.nombre = tarjeta.nombre.trimmingCharacters(in: .whitespaces)
                         tarjeta.numero = tarjeta.numero.trimmingCharacters(in: .whitespaces)
                         if tarjeta.tipo.boleto { if tarjeta.fecha.isEmpty { tarjeta.fecha = ReglasTarjetas.hoy() } } else { tarjeta.fecha = ""; tarjeta.detalle = "" }
-                        TarjetasClub.shared.guardar(tarjeta); cerrar()
-                    }.disabled(!puedeGuardar)
+                        TarjetasClub.shared.guardar(tarjeta, imagen: tarjeta.formato == .imagen ? imagen : nil); cerrar()
+                    }.disabled(!puedeGuardar || leyendo)
                 }
             }
             .fullScreenCover(isPresented: $escanear) {
@@ -394,9 +464,182 @@ struct TarjetaClubEditor: View {
                 } cancelar: { escanear = false }
                 .ignoresSafeArea()
             }
+            .onChange(of: foto) { _, item in
+                guard let item else { return }
+                foto = nil
+                Task { @MainActor in
+                    if let d = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: d) {
+                        await usar(img)
+                    } else {
+                        aviso = "No pude abrir esa foto. Prueba con otra o desde Archivos."
+                    }
+                }
+            }
+            .fileImporter(isPresented: $archivos, allowedContentTypes: [.image, .pdf]) { r in
+                guard case .success(let url) = r else { return }
+                Task { @MainActor in
+                    let (img, paginas) = await LectorImagen.abrir(url)
+                    if let img {
+                        await usar(img, nota: paginas > 1 ? "Usé la primera página del PDF." : "")
+                    } else {
+                        aviso = "No pude abrir ese archivo. Sube una imagen o un PDF."
+                    }
+                }
+            }
+            .confirmationDialog("Hay \(opciones.count) códigos en la imagen", isPresented: Binding(get: { !opciones.isEmpty }, set: { if !$0 { opciones = [] } }),
+                                titleVisibility: .visible) {
+                ForEach(Array(opciones.enumerated()), id: \.offset) { _, c in
+                    Button("\(ReglasTarjetas.formatoDe(c.simbologia, c.texto)?.nombre ?? "Código") · \(corto(c.texto))") { ponerCodigo(c) }
+                }
+                Button("La imagen tal cual") { talCual(numero: "") }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("Elige el de tu tarjeta o boleto.")
+            }
         }
         .tint(Tinta.tinta)
-        .onAppear { formatoFijo = !nueva }
+        .onAppear {
+            formatoFijo = !nueva
+            if tarjeta.formato == .imagen { imagen = ImagenTarjeta.leer(tarjeta.id) }
+        }
+    }
+
+    // MARK: Subir una imagen
+
+    /// Vision busca los códigos y el texto; luego: un código → como al escanear; varios → que elija; ninguno → la imagen.
+    @MainActor private func usar(_ original: UIImage, nota: String = "") async {
+        leyendo = true; aviso = ""
+        let r = await LectorImagen.leer(original)
+        leyendo = false
+        imagen = r.imagen
+        lineas = r.lineas
+        switch ReglasTarjetas.eleccion(r.codigos) {
+        case .codigo(let c): ponerCodigo(c)
+        case .varios(let v): opciones = v
+        case .imagen(let n): talCual(numero: n)
+        }
+        if !nota.isEmpty { aviso = [nota, aviso].filter { !$0.isEmpty }.joined(separator: " ") }
+    }
+
+    private func ponerCodigo(_ c: CodigoEnImagen) {
+        tarjeta.numero = c.texto
+        tarjeta.formato = ReglasTarjetas.formatoDe(c.simbologia, c.texto) ?? ReglasTarjetas.formatoSugerido(c.texto)
+        formatoFijo = true
+        tarjeta = ReglasTarjetas.prellenar(tarjeta, con: ReglasTarjetas.sugerencia(lineas: lineas, codigo: c.texto))
+        aviso = "Encontré el código (\(tarjeta.formato.nombre)). Revisa el nombre y guarda."
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    private func talCual(numero: String) {
+        tarjeta.formato = .imagen
+        formatoFijo = true
+        if !numero.isEmpty { tarjeta.numero = numero }
+        tarjeta = ReglasTarjetas.prellenar(tarjeta, con: ReglasTarjetas.sugerencia(lineas: lineas))
+        aviso = "No encontré un código que Alma sepa dibujar: se guarda la imagen tal cual y así se enseña."
+    }
+
+    private func corto(_ t: String) -> String { t.count <= 24 ? t : String(t.prefix(22)) + "…" }
+}
+
+/// Lee la imagen subida (Juan, 24-nov-2026): la abre (de un PDF, su primera página), la endereza y achica, y Vision busca
+/// sus códigos (QR, PDF417, Aztec, Code 128, EAN… con VNDetectBarcodesRequest) y su texto (VNRecognizeTextRequest).
+/// Todo en el iPhone: nada sale del teléfono.
+enum LectorImagen {
+    struct Lectura {
+        var imagen: UIImage
+        var codigos: [CodigoEnImagen]
+        var lineas: [LineaTexto]
+    }
+
+    /// Una imagen o un PDF elegido en Archivos: la imagen y cuántas páginas tenía (0 si no se pudo abrir).
+    static func abrir(_ url: URL) async -> (UIImage?, Int) {
+        await withCheckedContinuation { c in
+            DispatchQueue.global(qos: .userInitiated).async { c.resume(returning: abrirYa(url)) }
+        }
+    }
+
+    private static func abrirYa(_ url: URL) -> (UIImage?, Int) {
+        let acceso = url.startAccessingSecurityScopedResource()
+        defer { if acceso { url.stopAccessingSecurityScopedResource() } }
+        if UTType(filenameExtension: url.pathExtension)?.conforms(to: .pdf) == true {
+            guard let doc = PDFDocument(url: url), let pagina = doc.page(at: 0) else { return (nil, 0) }
+            let caja = pagina.bounds(for: .mediaBox)
+            let escala = min(3, 2400 / max(caja.width, caja.height, 1))
+            return (pagina.thumbnail(of: CGSize(width: caja.width * escala, height: caja.height * escala), for: .mediaBox), doc.pageCount)
+        }
+        guard let d = try? Data(contentsOf: url), let img = UIImage(data: d) else { return (nil, 0) }
+        return (img, 1)
+    }
+
+    static func leer(_ original: UIImage) async -> Lectura {
+        await withCheckedContinuation { c in
+            DispatchQueue.global(qos: .userInitiated).async { c.resume(returning: analizar(normalizada(original))) }
+        }
+    }
+
+    /// Derecha (sin rotación EXIF), sobre blanco (las transparencias de un PNG o un PDF) y de 2400 px de lado como mucho.
+    static func normalizada(_ img: UIImage, lado: CGFloat = 2400) -> UIImage {
+        let w = img.size.width * img.scale, h = img.size.height * img.scale
+        let k = min(1, lado / max(w, h, 1))
+        let tam = CGSize(width: max(1, (w * k).rounded()), height: max(1, (h * k).rounded()))
+        let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = true
+        return UIGraphicsImageRenderer(size: tam, format: f).image { c in
+            UIColor.white.setFill(); c.fill(CGRect(origin: .zero, size: tam))
+            img.draw(in: CGRect(origin: .zero, size: tam))
+        }
+    }
+
+    private static func analizar(_ img: UIImage) -> Lectura {
+        guard let cg = img.cgImage else { return Lectura(imagen: img, codigos: [], lineas: []) }
+        let codigos = VNDetectBarcodesRequest()
+        let texto = VNRecognizeTextRequest()
+        texto.recognitionLevel = .accurate
+        texto.recognitionLanguages = ["es-ES", "en-US"]
+        texto.usesLanguageCorrection = true
+        try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([codigos, texto])
+        let cs: [CodigoEnImagen] = (codigos.results ?? []).compactMap { o in
+            o.payloadStringValue.map { CodigoEnImagen(texto: $0, simbologia: o.symbology.rawValue) }
+        }
+        let ls: [LineaTexto] = (texto.results ?? []).compactMap { o in
+            o.topCandidates(1).first.map { LineaTexto(texto: $0.string, alto: Double(o.boundingBox.height)) }
+        }
+        return Lectura(imagen: img, codigos: cs, lineas: ls)
+    }
+}
+
+/// La imagen de cada tarjeta o boleto visual: un JPG por tarjeta en Application Support/Tarjetas, solo en este iPhone
+/// (sin respaldo en iCloud, como el llavero «ThisDeviceOnly»), protegido hasta el primer desbloqueo.
+enum ImagenTarjeta {
+    private static let cache = NSCache<NSString, UIImage>()
+
+    private static func url(_ id: String) -> URL? {
+        let nombre = id.filter { $0.isLetter || $0.isNumber || $0 == "-" }
+        guard !nombre.isEmpty, let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+        var carpeta = base.appendingPathComponent("Tarjetas", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: carpeta.path) {
+            try? FileManager.default.createDirectory(at: carpeta, withIntermediateDirectories: true)
+            var v = URLResourceValues(); v.isExcludedFromBackup = true
+            try? carpeta.setResourceValues(v)
+        }
+        return carpeta.appendingPathComponent(nombre + ".jpg")
+    }
+
+    static func guardar(_ img: UIImage, id: String) {
+        guard let u = url(id), let d = img.jpegData(compressionQuality: 0.9) else { return }
+        try? d.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        cache.setObject(img, forKey: id as NSString)
+    }
+
+    static func leer(_ id: String) -> UIImage? {
+        if let i = cache.object(forKey: id as NSString) { return i }
+        guard let u = url(id), let i = UIImage(contentsOfFile: u.path) else { return nil }
+        cache.setObject(i, forKey: id as NSString)
+        return i
+    }
+
+    static func borrar(_ id: String) {
+        cache.removeObject(forKey: id as NSString)
+        if let u = url(id) { try? FileManager.default.removeItem(at: u) }
     }
 }
 
@@ -442,7 +685,7 @@ struct Escaner: UIViewControllerRepresentable {
             case .qr, .microQR: return .qr
             case .pdf417, .microPDF417: return .pdf417
             case .aztec: return .aztec
-            default: return ReglasTarjetas.formatoSugerido(v)
+            default: return ReglasTarjetas.formatoDe(s.rawValue, v) ?? ReglasTarjetas.formatoSugerido(v)
             }
         }
     }
