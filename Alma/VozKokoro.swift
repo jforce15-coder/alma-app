@@ -414,6 +414,11 @@ final class VocesLocales: ObservableObject {
     @Published var aja: Bool = (UserDefaults.standard.object(forKey: "voz_local_aja") as? Bool) ?? true {
         didSet { UserDefaults.standard.set(aja, forKey: "voz_local_aja") }
     }
+    /// Sonido mientras piensa (Juan, 24-nov-2026: «el tap tap sí me gustaba»): el tecleo suave de la voz local mientras
+    /// espera la respuesta (VozFluidaReglas.tocaTecleo). De fábrica, encendido.
+    @Published var tecleo: Bool = (UserDefaults.standard.object(forKey: "voz_local_tecleo") as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(tecleo, forKey: "voz_local_tecleo") }
+    }
     /// La voz de Alma (Juan, 24-nov-2026; VozPocketReglas.VarianteAlma): neutral de fábrica, o más aguda o más grave y
     /// pausada. Se guarda en este teléfono; VozPocketReglas.voz(.alma) la lee, así cambia toda la voz local de Alma.
     @Published var varianteAlma: VozPocketReglas.VarianteAlma = VozPocketReglas.varianteAlma(UserDefaults.standard.string(forKey: VozPocketReglas.claveVarianteAlma)) {

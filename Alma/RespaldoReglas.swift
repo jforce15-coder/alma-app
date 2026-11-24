@@ -36,12 +36,13 @@ enum RespaldoReglas {
          NSURLErrorSecureConnectionFailed, NSURLErrorCallIsActive].contains(codigo)
     }
 
-    /// ¿Fue de verdad falta de internet? Un tiempo agotado CON internet es el Hub que tardó (guardia 24-nov-2026: el Hub
-    /// tardó 10 s en la respuesta rápida y Alma dijo «Estoy sin internet, lo guardo»; el pedido quedó en la cola de sin señal
-    /// aunque la señal nunca se fue). Entonces no se guarda: sigue la secretaria o Alma pide que se lo repita.
+    /// ¿Fue de verdad falta de internet? Solo si el teléfono no tiene red (NWPathMonitor, `Senal.hayRed`) y el error es de
+    /// la red. Con red, un error o un tiempo agotado es el Hub que tardó o falló (guardia 24-nov-2026, build 443: el Hub tardó
+    /// 10 s y Alma dijo «Estoy sin internet, lo guardo» con Wi-Fi): no se guarda; sigue la secretaria, Alma avisa que sigue
+    /// en eso y contesta cuando llegue (o pide que se lo repita). Juan: «nunca decir sin internet si el teléfono tiene conexión».
     static func sinInternet(codigo: Int?, hayRed: Bool) -> Bool {
         guard let c = codigo, esDeRed(c) else { return false }
-        return !(hayRed && c == NSURLErrorTimedOut)
+        return !hayRed
     }
 
     /// Cuánto se espera la ficha de inicio del Hub, y la segunda vez (Hub #976).

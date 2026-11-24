@@ -11,11 +11,31 @@ typealias F = VozFluidaReglas
 let t0 = Date(timeIntervalSince1970: 50_000)
 func en(_ s: Double) -> Date { t0.addingTimeInterval(s) }
 
-// La frase de espera (en vez del tecleo)
-revisa(!F.tocaEspera(desde: t0, ahora: en(1.2), dichas: 0), "si contesta antes de 1,5 s, nada (ni tecleo ni frase)")
-revisa(F.tocaEspera(desde: t0, ahora: en(1.5), dichas: 0), "a 1,5 s, una frase de espera")
-revisa(!F.tocaEspera(desde: t0, ahora: en(5), dichas: 1) && F.tocaEspera(desde: t0, ahora: en(7), dichas: 1), "la segunda, a los 7 s")
-revisa(!F.tocaEspera(desde: t0, ahora: en(30), dichas: 2), "como mucho dos por turno")
+// La frase de espera (espaciada, con el tecleo)
+revisa(!F.tocaEspera(desde: t0, ahora: en(3.5), dichas: 0), "antes de 4 s, ninguna frase (suena el tecleo)")
+revisa(F.tocaEspera(desde: t0, ahora: en(4), dichas: 0), "a los 4 s, una frase de espera")
+revisa(!F.tocaEspera(desde: t0, ahora: en(9), dichas: 1) && F.tocaEspera(desde: t0, ahora: en(10), dichas: 1), "la segunda, a los 10 s")
+revisa(!F.tocaEspera(desde: t0, ahora: en(17), dichas: 2) && F.tocaEspera(desde: t0, ahora: en(18), dichas: 2), "la tercera, a los 18 s")
+revisa(F.fraseEspera(dichas: 2, anterior: nil, semilla: 3) == "Sigo en eso, te aviso.", "la tercera avisa que sigue en eso")
+revisa(!F.tocaEspera(desde: t0, ahora: en(60), dichas: 3), "como mucho tres por turno")
+revisa(F.esperaRapida > 10 && F.esperaCompleto >= 60, "se espera más al Hub (la rápida 12 s, la secretaria hasta 90 s): la respuesta llega aunque tarde")
+
+// El tecleo vuelve (Juan, 24-nov-2026: «el tap tap sí me gustaba»)
+revisa(!F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(0.5), almaHablaHasta: nil), "el tecleo no empieza enseguida")
+revisa(F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(0.8), almaHablaHasta: nil), "empieza ~0,8 s después de que Juan calla")
+revisa(!F.tocaTecleo(encendido: false, pensando: true, desde: t0, ahora: en(3), almaHablaHasta: nil), "con el interruptor apagado, nunca")
+revisa(!F.tocaTecleo(encendido: true, pensando: false, desde: t0, ahora: en(3), almaHablaHasta: nil), "al llegar la respuesta (ya no piensa), para")
+revisa(!F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(5), almaHablaHasta: en(6)) && F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(6.1), almaHablaHasta: en(6)),
+       "calla mientras suena una frase de espera y sigue después")
+let tq = F.tecleo(semilla: 7, hz: 24000)
+var mq = [Int16](repeating: 0, count: tq.count / 2); _ = mq.withUnsafeMutableBytes { tq.copyBytes(to: $0) }
+revisa(tq.count == Int(F.tecleoTrozo * 24000) * 2 && mq.contains { $0 != 0 } && mq.allSatisfy { abs(Int($0)) <= 3300 }, "un trozo de tecleo: clics suaves (≤ 10 % del volumen)")
+revisa(F.tecleo(semilla: 7, hz: 24000) == tq && F.tecleo(semilla: 8, hz: 24000) != tq, "misma semilla, mismo trozo; otra, otro ritmo")
+revisa(F.tecleoTrozo <= F.tecleoCada, "los trozos no se amontonan (la cola no crece)")
+
+// En pantalla
+revisa(F.pantalla(pensando: true, desde: t0, ahora: en(1)) == .pensando && F.pantalla(pensando: true, desde: t0, ahora: en(8)) == .sigue && F.pantalla(pensando: false, desde: t0, ahora: en(9)) == nil,
+       "«Pensando…» y, pasados 8 s, «Sigo en eso…»; al contestar, nada")
 var anterior: String? = nil, seguidas = 0
 for i in 0..<60 {
     let f = F.fraseEspera(dichas: i % 2, anterior: anterior, semilla: i / 3)
@@ -31,7 +51,10 @@ revisa(todas.allSatisfy { f in let x = f.lowercased(); return !x.contains("listo
 // La respuesta rápida del Hub
 let p = F.pedidoRapido(token: "t", sesion: "s", texto: "  ¿Quién llega hoy? ")
 revisa(p["action"] as? String == "calleRapida" && p["texto"] as? String == "¿Quién llega hoy?" && p["especulativo"] == nil, "pide calleRapida con la frase")
-revisa(F.pedidoRapido(token: "t", sesion: "s", texto: "x", especulativo: true)["especulativo"] as? Bool == true, "en especulativo lo dice")
+revisa(p["guardar_aparte"] as? Bool == true, "pide que el Hub no escriba antes de contestar (la app guarda después)")
+let pe = F.pedidoRapido(token: "t", sesion: "s", texto: "x", especulativo: true)
+revisa(pe["especulativo"] as? Bool == true && pe["guardar_aparte"] == nil, "en especulativo lo dice (y no hay nada que guardar)")
+revisa(F.rapida(["ok": true, "hablar": "Bien.", "por_guardar": true])?.porGuardar == true && F.rapida(["ok": true, "hablar": "Bien."])?.porGuardar == false, "si el Hub no la guardó, la app la manda guardar")
 let g = F.pedidoGuardar(token: "t", sesion: "s", texto: "a", hablar: "b")
 revisa((g["guardar"] as? [String: String])?["hablar"] == "b", "lo pensado antes que se usó se guarda en el chat")
 revisa(F.rapida(["ok": true, "hablar": "Llegan dos.", "ms": ["via": "rapida"]]) == F.Rapida(hablar: "Llegan dos.", pasar: false, puente: "", via: "rapida"), "contesta: se dice")
