@@ -68,6 +68,10 @@ final class ClaudioLocal: NSObject {
     private var empezoDecir: Date?, finVoz: Date?
     /// poner_voz (Hub #779; PonerVoz.swift): las voces o el audio del enlace, por el mismo camino que su voz.
     private let poner = PonerVoz()
+    /// Voz híbrida (Hub #1012; VozHibridaReglas.swift): la misma conversación local, pero Alma habla con su voz de ElevenLabs
+    /// (el Hub la manda con cada respuesta). `hibridaSigue` en falso: el Hub dijo que pare y el resto va en voz local.
+    private(set) var hibrida = false
+    private var hibridaSigue = true, fijas: [String: Data] = [:], despedidas = 0, desdeLlamada = Date(), llamadaReportada = false
 
     /// Qué falta para Claudio local con esta ficha (ClaudioLocalReglas.falta); nil si está listo.
     static func falta(_ ficha: [String: Any]) -> String? {
@@ -94,10 +98,10 @@ final class ClaudioLocal: NSObject {
 
     /// La voz de respaldo de Alma (Hub #657): sin ficha (con poca señal no hace falta pedirla); abre con `frase`. También el
     /// Respaldo de voz local (sin créditos de ElevenLabs): la misma conversación; `frase` vacía no saluda.
-    init?(respaldo frase: String) {
+    init?(respaldo frase: String, hibrida: Bool = false) {
         guard SFSpeechRecognizer.authorizationStatus() == .authorized,
               let r = SFSpeechRecognizer(locale: Locale(identifier: "es-MX")), r.isAvailable else { return nil }
-        conv = "conv_respaldo_" + UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(20).lowercased()
+        conv = (hibrida ? VozHibridaReglas.prefijoConv : "conv_respaldo_") + UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(20).lowercased()
         reconocedor = r; modo = .respaldo
         saludo = frase; saludoAudio = nil; hz = ClaudioLocalReglas.hzIphone
         var a = ClaudioLocalReglas.Ajustes(); a.hombre = false; a.tono = 1
@@ -106,6 +110,7 @@ final class ClaudioLocal: NSObject {
         let vl = ClaudioLocal.voces(.alma, voz: voz, ajustes: a, hz: hz)   // Ajustes → Voces locales → Alma (Hub #966); de fábrica, la del iPhone
         habla = vl.0; vozLocal = vl.1
         super.init()
+        self.hibrida = hibrida
     }
 
     /// Maricarmen, el alter ego de Alma (Hub #666, MaricarmenReglas.swift): como la voz de respaldo (el Chat con Alma, sin
@@ -151,6 +156,7 @@ final class ClaudioLocal: NSObject {
         } ?? "la de por defecto"
         let lv = vozLocal.isEmpty || vozLocal == "voz del iPhone" ? v : vozLocal + " (respaldo: " + v + ")"
         if modo == .maricarmen { return "Maricarmen · " + (vozES ? "voz de ElevenLabs " + MaricarmenReglas.vozElevenLabs + " (respaldo: " + lv + ")" : lv) + (reconocedor.supportsOnDeviceRecognition ? " · dictado en el teléfono" : " · dictado de Apple") }
+        if modo == .respaldo, hibrida { return "voz híbrida de Alma · su voz de ElevenLabs (respaldo: " + lv + ")" + (reconocedor.supportsOnDeviceRecognition ? " · dictado en el teléfono" : " · dictado de Apple") }
         if modo == .respaldo { return "voz local de Alma · " + lv + (reconocedor.supportsOnDeviceRecognition ? " · dictado en el teléfono" : " · dictado de Apple") }
         return (saludoAudio != nil ? "voz de ElevenLabs (respaldo: " + lv + ")" : lv) + (reconocedor.supportsOnDeviceRecognition ? " · dictado en el teléfono" : " · dictado de Apple")
     }
@@ -173,12 +179,16 @@ final class ClaudioLocal: NSObject {
     func empezar() {
         emitir(["type": "conversation_initiation_metadata",
                 "conversation_initiation_metadata_event": ["conversation_id": conv, "agent_output_audio_format": "pcm_\(hz)"]])
-        paso?(modo == .respaldo ? "Alma con la voz de respaldo · " + descripcion : modo == .maricarmen ? "Con " + descripcion : "Claudio local · " + descripcion)
+        desdeLlamada = Date()
+        if hibrida { cargarFijas() }
+        paso?(modo == .respaldo ? (hibrida ? "Alma híbrida · " : "Alma con la voz de respaldo · ") + descripcion : modo == .maricarmen ? "Con " + descripcion : "Claudio local · " + descripcion)
         historial = ClaudioLocalReglas.sumar(historial, .init(deClaudio: true, texto: saludo))
         habla.paso = { [weak self] t in self?.paso?(t) }
         // Respaldo de voz local (23-nov-2026): con el pedido ya dicho (Modo calle, conferencia) no hay saludo: escucha y contesta.
         if saludo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { if ocupadoHasta == .distantFuture { ocupadoHasta = Date() } }
-        else if vozES { conVozES(saludo) { [weak self] a in self?.decir(self?.saludo ?? "", audio: a) } } else { decir(saludo, audio: saludoAudio) }
+        else if vozES { conVozES(saludo) { [weak self] a in self?.decir(self?.saludo ?? "", audio: a) } }
+        else if hibrida { ocupadoHasta = .distantFuture; decirHibrida(saludo, audio: nil) }
+        else { decir(saludo, audio: saludoAudio) }
         reloj = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in self?.revisar() }
     }
 
@@ -209,6 +219,10 @@ final class ClaudioLocal: NSObject {
     }
 
     func parar() {
+        if hibrida, !llamadaReportada, let h = hubDatos() {
+            llamadaReportada = true
+            post(VozHibridaReglas.registroLlamada(token: h.1, sesion: h.2, segundos: Date().timeIntervalSince(desdeLlamada), despedidas: despedidas), a: h.0, timeout: 20) { _, _ in }
+        }
         vivo = false
         reloj?.invalidate(); reloj = nil
         pararEspera()
@@ -439,7 +453,7 @@ final class ClaudioLocal: NSObject {
                 if esp { self.post(VozFluidaReglas.pedidoGuardar(token: h.1, sesion: h.2, texto: t, hablar: r.hablar), a: h.0, timeout: 20) { _, _ in } }
                 self.paso?(String(format: "Respuesta rápida del Hub en %.1f s", Date().timeIntervalSince(t0)) + (esp ? " (pensada antes)" : ""))
                 self.dejarDePensar()
-                self.decir(r.hablar)
+                self.decirHibrida(r.hablar, audio: r.audio)   // con la voz híbrida, ya trae la voz de Alma
                 return
             }
             if let r, !r.puente.isEmpty { self.ultimoPuente = r.puente; self.decirEspera(r.puente) }   // «Claro, ya lo hago.»
@@ -451,9 +465,10 @@ final class ClaudioLocal: NSObject {
     /// La acción calle de siempre (la secretaria completa, con su plazo de 15 s).
     private func pedirCompleto(_ t: String, conNotas: String, _ h: (URL, String, String)) {
         llamadas += 1; let mia = llamadas, t0 = Date()
-        post(RespaldoReglas.pedido(token: h.1, sesion: h.2, texto: conNotas, alter: modo == .maricarmen ? MaricarmenReglas.alter : nil, vozMaricarmen: vozES),
-             a: h.0, timeout: 30) { [weak self] j, err in
+        let pc = RespaldoReglas.pedido(token: h.1, sesion: h.2, texto: conNotas, alter: modo == .maricarmen ? MaricarmenReglas.alter : nil, vozMaricarmen: vozES)
+        post(hibrida && hibridaSigue ? VozHibridaReglas.conVoz(pc) : pc, a: h.0, timeout: 30) { [weak self] j, err in
             guard let self, self.vivo, self.llamadas == mia else { return }
+            if self.hibrida, j != nil, !VozHibridaReglas.sigue(j) { self.hibridaSigue = false; self.paso?("Voz híbrida: el Hub dijo que pare (" + String((j?["vozMotivo"] as? String ?? "").prefix(80)) + "); sigue la voz local") }
             let deRed = j == nil && err.map { RespaldoReglas.esDeRed(($0 as NSError).code) } == true
             self.tramos.completo = Date().timeIntervalSince(t0)
             self.dejarDePensar()
@@ -488,7 +503,9 @@ final class ClaudioLocal: NSObject {
             if especEnVuelo { especEspera = { [weak self] r in self?.olvidarEspec(); listo(r, false, true) }; return }
         }
         olvidarEspec()   // lo pensado antes era otra frase: se tira
-        post(VozFluidaReglas.pedidoRapido(token: h.1, sesion: h.2, texto: texto, puenteAnterior: ultimoPuente), a: h.0, timeout: 10) { j, err in
+        let pr = VozFluidaReglas.pedidoRapido(token: h.1, sesion: h.2, texto: texto, puenteAnterior: ultimoPuente)
+        post(hibrida && hibridaSigue ? VozHibridaReglas.conVoz(pr) : pr, a: h.0, timeout: 10) { [weak self] j, err in
+            if let self, self.hibrida, j != nil, !VozHibridaReglas.sigue(j) { self.hibridaSigue = false }
             let deRed = j == nil && err.map { RespaldoReglas.esDeRed(($0 as NSError).code) } == true
             listo(VozFluidaReglas.rapida(j), deRed, false)
         }
@@ -531,7 +548,8 @@ final class ClaudioLocal: NSObject {
     private func reportarTurno() {
         paso?(VozFluidaReglas.linea(tramos))
         guard Senal.shared.hayRed, let h = hubDatos() else { return }
-        post(VozFluidaReglas.registro(token: h.1, sesion: h.2, modo: modoRegistro, tramos), a: h.0, timeout: 20) { _, _ in }
+        let rg = VozFluidaReglas.registro(token: h.1, sesion: h.2, modo: modoRegistro, tramos)
+        post(hibrida ? VozHibridaReglas.marcarTurno(rg) : rg, a: h.0, timeout: 20) { _, _ in }
     }
 
     /// Maricarmen con su voz de ElevenLabs (a prueba; MaricarmenReglas.vozElevenLabs): el interruptor de Voces locales.
@@ -586,6 +604,10 @@ final class ClaudioLocal: NSObject {
         preparandoAja = false
         if tramos.espera == nil, let h = finHabla { tramos.espera = Date().timeIntervalSince(h) }
         paso?("Frase de espera: " + f)
+        if hibrida, hibridaSigue, let a = fijas[VozHibridaReglas.clave(f)] {   // la voz de Alma, guardada en el teléfono
+            for d in ClaudioLocalReglas.trozos(a) { emitir(["type": "audio", "audio_event": ["audio_base_64": d.base64EncodedString()]]) }
+            return
+        }
         habla.decir(ClaudioLocalReglas.paraDecir(f), trozo: { [weak self] d in
             guard let self, self.vivo else { return }
             self.emitir(["type": "audio", "audio_event": ["audio_base_64": d.base64EncodedString()]])
@@ -623,6 +645,48 @@ final class ClaudioLocal: NSObject {
         reportarTurno()
     }
 
+    // MARK: - Voz híbrida (Hub #1012, VozHibridaReglas)
+
+    /// Dice la frase con la voz de Alma: la que trajo el Hub; si no vino (lo pensado antes, el saludo), la pide (hasta 2,5 s);
+    /// si no llega o el Hub dijo que pare, con la voz local.
+    private func decirHibrida(_ t: String, audio: Data?, luego: (() -> Void)? = nil) {
+        guard hibrida, audio == nil, hibridaSigue else { decir(t, audio: audio, luego: luego); return }
+        if let a = fijas[VozHibridaReglas.clave(t)] { decir(t, audio: a, luego: luego); return }
+        ocupadoHasta = .distantFuture
+        frasesHibridas([t], espera: 2.5) { [weak self] m in
+            guard let self, self.vivo else { return }
+            let a = m[VozHibridaReglas.clave(t)]
+            if a == nil { self.paso?("Voz híbrida: la frase no llegó a tiempo; la dice la voz local") }
+            self.decir(t, audio: a, luego: luego)
+        }
+    }
+
+    /// Pide frases con la voz de Alma (acción vozHibrida). listo(clave → PCM), en el hilo principal; vacío si no llegaron.
+    private func frasesHibridas(_ l: [String], espera: TimeInterval, _ listo: @escaping ([String: Data]) -> Void) {
+        guard hibridaSigue, Senal.shared.hayRed, let h = hubDatos() else { listo([:]); return }
+        post(VozHibridaReglas.pedidoFrases(token: h.1, sesion: h.2, frases: l), a: h.0, timeout: espera) { [weak self] j, _ in
+            if let self, j != nil, !VozHibridaReglas.sigue(j) { self.hibridaSigue = false }
+            listo(VozHibridaReglas.frases(j))
+        }
+    }
+
+    /// Las frases fijas (de espera y puentes) con la voz de Alma: las guardadas en el teléfono y, las que falten, una vez al Hub.
+    private func cargarFijas() {
+        let carpeta = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("voz-hibrida", isDirectory: true)
+        try? FileManager.default.createDirectory(at: carpeta, withIntermediateDirectories: true)
+        var faltan: [String] = []
+        for f in VozHibridaReglas.fijas(espera: VozFluidaReglas.frasesEspera + VozFluidaReglas.frasesSigue) {
+            if let d = try? Data(contentsOf: carpeta.appendingPathComponent(VozHibridaReglas.archivo(f))), d.count >= 2 { fijas[VozHibridaReglas.clave(f)] = d }
+            else { faltan.append(f) }
+        }
+        guard !faltan.isEmpty else { return }
+        frasesHibridas(faltan, espera: 25) { [weak self] m in
+            guard let self else { return }
+            for f in faltan { if let d = m[VozHibridaReglas.clave(f)] { self.fijas[VozHibridaReglas.clave(f)] = d; try? d.write(to: carpeta.appendingPathComponent(VozHibridaReglas.archivo(f))) } }
+            self.paso?("Voz híbrida: \(m.count) de \(faltan.count) frases de espera con la voz de Alma, guardadas")
+        }
+    }
+
     // MARK: - Hablar (su voz de ElevenLabs del Hub; si no llegó, Kokoro o la del iPhone)
 
     /// Dice la frase. Con el audio del Hub (su voz de ElevenLabs, PCM 16 kHz) lo suena tal cual; si no, con la voz del iPhone.
@@ -636,6 +700,7 @@ final class ClaudioLocal: NSObject {
         // Lo de después corre una sola vez, aunque la frase se repita tras una interrupción (trasInterrupcion).
         let una = UnaVez(dado), luego: (() -> Void)? = dado == nil ? nil : { una.correr() }
         ultimaFrase = (t, audio, luego); empezoDecir = Date(); finVoz = nil; tFrase = Date()
+        if hibrida, DespedidaUnica.esDespedida(t) { despedidas += 1 }   // Despedida única: se mide por llamada (Hub vozhibrida.js)
         emitir(["type": "agent_response", "agent_response_event": ["agent_response": t]])
         // Duplex A: mientras habla, un dictado encima por si Juan la interrumpe (revisarHablando).
         encima = true; nuevoPedido()

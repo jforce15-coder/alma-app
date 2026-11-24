@@ -52,6 +52,17 @@ struct VocesLocalesVista: View {
                         }
                     }
                 } header: { Text("Conversación").font(Tipo.sans(12, .medium)) }
+                Section {
+                    Picker(selection: $v.hibrida) {
+                        ForEach(VozHibridaReglas.Ajuste.allCases, id: \.self) { Text($0.nombre).tag($0) }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Voz híbrida").font(Tipo.sans(15, .medium))
+                            Text("Alma te oye con el iPhone, piensa en el Hub y solo su voz es de ElevenLabs: gasta mucho menos. Automática: la enciende el Hub cuando pase la prueba de calidad. Si su voz no llega, sigue la voz local.")
+                                .font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
+                        }
+                    }
+                } header: { Text("Alma").font(Tipo.sans(12, .medium)) }
                 modelo
                 ForEach(VozKokoroReglas.Personaje.allCases, id: \.self) { p in personaje(p) }
                 EscucharVocesSeccion(muestra: muestra, antes: { prueba.parar() })   // cada voz con su botón, sin llamada (Hub #780, EscucharVoces.swift)

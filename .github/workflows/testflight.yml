@@ -273,6 +273,13 @@ jobs:
         run: |
           xcrun swiftc Alma/VozFluidaReglas.swift Pruebas/VozFluida/main.swift -o /tmp/voz-fluida
           /tmp/voz-fluida
+      # Voz híbrida (Hub #1012; Juan eligió «Híbrida B», 24-nov-2026): oye el iPhone, piensa el Hub y ElevenLabs solo pone la
+      # voz de Alma. El interruptor (Hub y Ajustes), la voz por frases, las frases guardadas, el respaldo y la medición. Lógica pura.
+      - name: Probar la voz híbrida
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/VozHibridaReglas.swift Pruebas/VozHibrida/main.swift -o /tmp/voz-hibrida
+          /tmp/voz-hibrida
       # Apple Pay por voz (Hub #662): qué atajo permitido abre la vista de pago y, si no hay, Wallet directo. Lógica pura.
       - name: Probar Apple Pay por voz
         if: env.SUBIR != 'true'

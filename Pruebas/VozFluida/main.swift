@@ -35,6 +35,8 @@ revisa(F.pedidoRapido(token: "t", sesion: "s", texto: "x", especulativo: true)["
 let g = F.pedidoGuardar(token: "t", sesion: "s", texto: "a", hablar: "b")
 revisa((g["guardar"] as? [String: String])?["hablar"] == "b", "lo pensado antes que se usó se guarda en el chat")
 revisa(F.rapida(["ok": true, "hablar": "Llegan dos.", "ms": ["via": "rapida"]]) == F.Rapida(hablar: "Llegan dos.", pasar: false, puente: "", via: "rapida"), "contesta: se dice")
+let pcmH = Data([1, 0, 2, 0]).base64EncodedString()
+revisa(F.rapida(["ok": true, "hablar": "Llegan dos.", "audio": pcmH, "hz": 24000])?.audio == Data([1, 0, 2, 0]) && F.rapida(["ok": true, "hablar": "Llegan dos.", "audio": pcmH, "hz": 16000])?.audio == nil, "voz híbrida: la respuesta trae la voz de Alma (24 kHz); otro formato, sin audio")
 revisa(F.rapida(["ok": true, "pasar": true, "puente": "Claro, ya lo hago."])?.pasar == true, "pasa: con su puente")
 revisa(F.rapida(["ok": false, "error": "accion"]) == nil && F.rapida(nil) == nil && F.rapida(["ok": true, "hablar": " "]) == nil, "un Hub viejo, un error o sin frase: la acción calle de siempre")
 
