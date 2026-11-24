@@ -37,6 +37,7 @@ final class Retransmision: NSObject, MCSessionDelegate, MCNearbyServiceAdvertise
         reglas.companero = UserDefaults.standard.bool(forKey: Retransmision.clave)
         reglas.sonidoAqui = UserDefaults.standard.bool(forKey: Retransmision.claveSonido)
         reglas.aLaVista = UIApplication.shared.applicationState != .background
+        reglas.ipad = UIDevice.current.userInterfaceIdiom == .pad   // el iPad muestra solo la llamada del iPhone (24-nov-2026)
         motor.attach(reproductor)
         let nc = NotificationCenter.default
         nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.reglas.aLaVista = true; self?.actualizar() }
@@ -89,6 +90,11 @@ final class Retransmision: NSObject, MCSessionDelegate, MCNearbyServiceAdvertise
         if !limpio.isEmpty { mandar(.texto(alma: alma, t: limpio)) }
     }
     func estado(_ e: String) { mandar(.estado(e)) }
+    /// El tablero que se acaba de mostrar (o armar) en esta llamada: al iPad, al momento.
+    func tarjeta(_ crudo: [String: Any]) {
+        guard reglas.llamadaAqui, let d = try? JSONSerialization.data(withJSONObject: crudo), d.count <= PaqueteVivo.largoTarjeta else { return }
+        mandar(.tarjeta(d))
+    }
 
     /// En el compañero: lo que llega por la red de cerca va a la página al momento (AlmaCompanero.cerca en alma/inicio.html):
     /// { tipo: "sub", de, t } · { tipo: "estado", estado } · { tipo: "nivel", v }. Lo pone Puente (accion «companero»).
@@ -151,6 +157,7 @@ final class Retransmision: NSObject, MCSessionDelegate, MCNearbyServiceAdvertise
             case .fin: self.callar(apagar: true); self.alCerca?(["tipo": "estado", "estado": "fin"])
             case let .texto(alma, t): self.alCerca?(["tipo": "sub", "de": alma ? "alma" : "yo", "t": t])
             case let .estado(e): self.alCerca?(["tipo": "estado", "estado": e])
+            case let .tarjeta(j): if let o = try? JSONSerialization.jsonObject(with: j) { self.alCerca?(["tipo": "tarjeta", "tarjeta": o]) }
             }
         }
     }

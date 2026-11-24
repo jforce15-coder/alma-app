@@ -15,7 +15,10 @@ enum PaqueteVivo: Equatable {
     // lo pinta en cuanto llega, sin esperar la vuelta por el Hub.
     case texto(alma: Bool, t: String) // un subtítulo: lo que dijo Alma (o Claudio) o lo que dijiste tú
     case estado(String)               // conectando · hablando · …
-    static let largoTexto = 280, largoEstado = 20
+    // La Tarjeta de cada turno (Hub tarjetaturno.js; Juan, 24-nov-2026: «el iPad debería mostrar inmediatamente un bento
+    // box»): el tablero que se ve en el teléfono, en JSON, para que el iPad lo pinte sin esperar al Hub.
+    case tarjeta(Data)
+    static let largoTexto = 280, largoEstado = 20, largoTarjeta = 60_000
 
     func datos() -> Data {
         switch self {
@@ -23,6 +26,7 @@ enum PaqueteVivo: Equatable {
         case .fin: return Data([3])
         case let .texto(alma, t): var d = Data([4, alma ? 1 : 0]); d.append(Data(String(t.prefix(PaqueteVivo.largoTexto)).utf8)); return d
         case let .estado(e): var d = Data([5]); d.append(Data(String(e.prefix(PaqueteVivo.largoEstado)).utf8)); return d
+        case let .tarjeta(j): var d = Data([6]); d.append(j.count <= PaqueteVivo.largoTarjeta ? j : Data()); return d
         case let .audio(hz, pcm):
             var d = Data([1]); let h = UInt32(clamping: max(0, hz))
             d.append(contentsOf: [UInt8(h & 0xff), UInt8((h >> 8) & 0xff), UInt8((h >> 16) & 0xff), UInt8((h >> 24) & 0xff)])
@@ -45,6 +49,12 @@ enum PaqueteVivo: Equatable {
             guard b.count > 1, let e = String(bytes: b[1...], encoding: .utf8), !e.isEmpty, e.count <= PaqueteVivo.largoEstado,
                   e.unicodeScalars.allSatisfy({ CharacterSet.lowercaseLetters.contains($0) }) else { return nil }
             return .estado(e)
+        case 6:
+            // Solo un objeto JSON con su clave y su id, y no más grande que largoTarjeta
+            guard b.count > 2, b.count - 1 <= PaqueteVivo.largoTarjeta else { return nil }
+            let j = Data(b[1...])
+            guard let o = (try? JSONSerialization.jsonObject(with: j)) as? [String: Any], o["clave"] is String, o["id"] is String else { return nil }
+            return .tarjeta(j)
         case 1:
             guard b.count > 5 else { return nil }
             let hz = Int(b[1]) | Int(b[2]) << 8 | Int(b[3]) << 16 | Int(b[4]) << 24
@@ -81,13 +91,16 @@ struct ReglasRetransmision {
     /// salvo que el usuario configure explícitamente la salida de audio en otro dispositivo como iPad o bocinas»). Viene
     /// apagado: la voz suena solo en el dispositivo de la llamada y el compañero se queda callado.
     var sonidoAqui = false
+    /// Este dispositivo es un iPad (Juan, 24-nov-2026: «si estoy en el iPhone y en el iPad, el iPad debería mostrar
+    /// inmediatamente un bento box»): busca y muestra la llamada del iPhone aunque el Modo compañero esté apagado. Callado.
+    var ipad = false
 
-    /// El compañero busca la llamada del otro solo encendido, sin llamada propia y con la app abierta.
-    var busca: Bool { companero && !llamadaAqui && aLaVista }
-    /// Lo que llega (subtítulos, estado, nivel) se recibe con el modo encendido y sin llamada propia.
-    var recibe: Bool { companero && !llamadaAqui }
-    /// Y la voz suena aquí solo si se pidió a propósito (una vez conectado, sigue sonando bloqueado).
-    var suena: Bool { recibe && sonidoAqui }
+    /// El compañero (o el iPad) busca la llamada del otro sin llamada propia y con la app abierta.
+    var busca: Bool { (companero || ipad) && !llamadaAqui && aLaVista }
+    /// Lo que llega (subtítulos, estado, nivel, tablero) se recibe sin llamada propia.
+    var recibe: Bool { (companero || ipad) && !llamadaAqui }
+    /// Y la voz suena aquí solo con el Modo compañero y si se pidió a propósito (una vez conectado, sigue sonando bloqueado).
+    var suena: Bool { companero && !llamadaAqui && sonidoAqui }
 
     /// Solo se juntan los dispositivos de la misma cuenta: los dos guardan la misma llave de la app (voz_token), y lo que
     /// se anuncia es una huella de ella (nunca la llave). Sin llave, nada.

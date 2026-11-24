@@ -161,6 +161,14 @@ jobs:
           xcrun swiftc Alma/RetransmisionReglas.swift Pruebas/Retransmision/main.swift -o /tmp/retransmision
           /tmp/retransmision
 
+      # La tarjeta de cada turno (Hub tarjetaturno.js; Juan, 24-nov-2026: «mostrar información SIEMPRE»): cuándo se pide
+      # vozTurno y el tablero que llega al iPad por la red de cerca. Lógica pura.
+      - name: Probar la tarjeta de cada turno
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/TarjetaTurno.swift Alma/RetransmisionReglas.swift Pruebas/TarjetaTurno/main.swift -o /tmp/tarjeta-turno
+          /tmp/tarjeta-turno
+
       # El audio de la llamada (Juan, 17-nov-2026): con el Modo compañero, el micrófono del teléfono de fábrica; lo que elige
       # Juan manda y, si no está conectado, vale lo automático. Lógica pura.
       - name: Probar el audio de la llamada

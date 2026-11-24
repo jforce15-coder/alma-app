@@ -315,6 +315,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     @Published private(set) var tarjeta: TarjetaVoz?
     @Published private(set) var tarjetaVista: ReglasTarjeta.Vista = .nada
     private var reglasTarjeta = ReglasTarjeta()
+    /// Tarjeta de cada turno (Hub tarjetaturno.js, 24-nov-2026): con cada respuesta de Alma, su tablero (TarjetaTurno.swift).
+    private var turnoTarjeta = TurnoTarjeta()
     /// GIF de la broma (Hub, 16-nov-2026): uno cada 60 s y 4 por llamada, solo con Juan y la pantalla a la vista (GifBroma.swift).
     private var reglasGif = ReglasGif()
     /// La conversación de ElevenLabs de esta llamada (para pedir su tarjeta y decir si Juan ve la pantalla).
@@ -1527,7 +1529,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 break
             }
             sinVozPregunta = false; textoAlmaCoro = Date()
-            if let t = ev["agent_response"] as? String { emitir(["tipo": "alma", "texto": t]); linea(true, t); Companero.shared.sub(alma: true, t) }   // modo compañero (Hub #607)
+            if let t = ev["agent_response"] as? String { emitir(["tipo": "alma", "texto": t]); linea(true, t); Companero.shared.sub(alma: true, t); pedirTarjetaTurno(t) }   // modo compañero (Hub #607) y la tarjeta del turno (Hub tarjetaturno.js)
             // Despedida única (Juan, 19-nov-2026): si Alma se despidió en una llamada normal y nadie habla en unos segundos, la app cuelga.
             // Guardia 23-nov-2026: también en conversación continua (calle, conferencia, llamada larga), ahí con corte rápido.
             if let t = ev["agent_response"] as? String, despideAlma, DespedidaUnica.esDespedida(t) { cerrarTrasDespedida() }   // también con su voz local
@@ -1537,7 +1539,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             let ev = j["user_transcription_event"] as? [String: Any] ?? [:]
             if let t = ev["user_transcript"] as? String {
                 if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { sinVozPregunta = false }
-                ultimaActividad = Date(); emitir(["tipo": "yo", "texto": t]); linea(false, t); Companero.shared.sub(alma: false, t)
+                ultimaActividad = Date(); emitir(["tipo": "yo", "texto": t]); linea(false, t); Companero.shared.sub(alma: false, t); turnoTarjeta.juan(t)
                 if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     juanDijo = Date(); turnoJuan = Date()
                     if !DespedidaUnica.esCortesia(t) { juanSiguio = Date() }   // «gracias» tras la despedida no reabre la llamada
@@ -1875,7 +1877,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         if enConf { b["conferencia"] = true; b["hz"] = Int(formatoSalida.sampleRate) }
         if let pa = porAviso { b["aviso_id"] = pa.id }   // Alma abre (Hub #509 T4): ese aviso cuenta como dicho, no el saludo de retomar
         Companero.shared.empezo(id)   // modo compañero (Hub #607): el otro dispositivo ve esta llamada
-        idLlamada = id; b["pantalla"] = pantallaVisible   // tarjeta de la llamada: con el teléfono bloqueado no se muestra
+        idLlamada = id; turnoTarjeta.empezar(); b["pantalla"] = pantallaVisible   // tarjeta de la llamada: con el teléfono bloqueado no se muestra
         b["tablero"] = "estado"   // Hub #508: esta app deja el tablero por estado (se queda y se reemplaza; puede volver a lo ya visto)
         b["tipos"] = TarjetaVoz.tipos   // Hub #508 Fase 2: los tipos que esta app pinta (un tipo nuevo, como «socio», sale en pantalla solo si va aquí)
         vigilarPantalla()
@@ -2205,6 +2207,30 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         }.resume()
     }
 
+    /// Tarjeta de cada turno (Juan, 24-nov-2026: «mostrar información SIEMPRE, relevante a la conversación»): con cada
+    /// respuesta de Alma (ElevenLabs o la voz local) se pide vozTurno; el Hub arma sin IA el tablero de lo que se habla (o
+    /// deja el que está, o el reposo) y aquí se pinta como el de la secretaria. Al iPad le llega al momento por la red de
+    /// cerca (Retransmision), aunque aquí la pantalla esté bloqueada; el Hub también se lo deja (vivo.js).
+    private func pedirTarjetaTurno(_ texto: String) {
+        guard let cuerpo = turnoTarjeta.alma(texto, conClaudio: agente == .claudio), let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"),
+              let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else { return }
+        var b: [String: Any] = ["hub": 1, "action": "vozTurno", "conv_id": idLlamada ?? "", "token": token, "session": sesion]
+        cuerpo.forEach { b[$0.key] = $0.value }
+        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 12
+        r.httpBody = try? JSONSerialization.data(withJSONObject: b)
+        let llamada = inicioLlamada
+        URLSession.shared.dataTask(with: r) { [weak self] data, _, _ in
+            let j = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            guard let crudo = j?["tarjeta"] as? [String: Any], let t = TarjetaVoz(crudo) else { return }
+            DispatchQueue.main.async {
+                guard let self, self.inicioLlamada == llamada, self.estado == .hablando, self.agente == .alma else { return }
+                if (j?["nueva"] as? Bool) == true { Retransmision.shared.tarjeta(crudo) }   // el iPad, al momento
+                let d = self.reglasTarjeta.recibir(t, pantalla: self.pantallaVisible)
+                if d == .mostrar { self.paso("Tarjeta del turno: " + t.tipo); self.publicarTarjeta() }
+            }
+        }.resume()
+    }
+
     // MARK: - Panel de Claudio (Hub #550, apps-script/claudiopanel.js)
 
     /// Con Claudio, la pantalla muestra lo que hace desarrollo: al entrar, la lista de trabajos; después de cada herramienta de
@@ -2273,6 +2299,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         guard t != tarjeta || v != tarjetaVista else { return }
         tarjeta = t; tarjetaVista = v
         emitir(["tipo": "tarjeta", "vista": v.rawValue, "tarjeta": t.map { $0.crudo as Any } ?? NSNull()])
+        if let t = t, v == .abierta { Retransmision.shared.tarjeta(t.crudo) }   // y al iPad por la red de cerca (Hub tarjetaturno.js)
     }
 
     /// Juan bloquea el teléfono o vuelve a la app a media llamada: el Hub lo sabe antes de la próxima respuesta (con la
