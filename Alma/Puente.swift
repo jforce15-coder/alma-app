@@ -23,6 +23,7 @@ import WebKit
 ///   { accion: "dispositivos", id? }          → abre Wearables: el anillo, los lentes y los audífonos (Wearables.swift); con id, ese
 ///   { accion: "tarjetas" }                   → abre Tarjetas de clubes (TarjetasClub.swift)
 ///   { accion: "alice" }                      → abre el Modo Alice: traducción en vivo al oído (ModoAliceVista.swift, Hub #988)
+///   { accion: "spotify" }                    → abre Spotify en la app: qué suena, pausa/sigue y cómo conectarlo (SpotifyVista.swift)
 ///   { accion: "vocesLocales" }               → abre Voces locales: Kokoro o la voz del iPhone para Claudio y Maricarmen (VocesLocalesVista.swift)
 ///   { accion: "companero", on, otra }        → Modo compañero de este dispositivo y si la llamada está en el otro (Companero.swift);
 ///                                              con él encendido, la voz de la llamada del otro suena aquí (Retransmision.swift)
@@ -58,6 +59,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             NotificationCenter.default.post(name: .abrirTarjetasClub, object: nil)
         case "alice":   // Ajustes → Voz y modos → «Modo Alice» (ModoAlice.swift, Hub #988): la traducción en vivo al oído, pantalla nativa
             NotificationCenter.default.post(name: .abrirAlice, object: nil)
+        case "spotify":   // Ajustes → Música → «Spotify en la app» (SpotifyVista.swift): qué suena, los mandos y cómo conectarlo
+            NotificationCenter.default.post(name: .abrirSpotify, object: nil)
         case "vocesLocales":   // Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift): Kokoro o el iPhone para Claudio y Maricarmen
             NotificationCenter.default.post(name: .abrirVocesLocales, object: nil)
         case "anilloBle":   // Ajustes → Alma con el anillo → «Diagnóstico del anillo (Bluetooth)» (DiagnosticoAnillo.swift): pantalla nativa

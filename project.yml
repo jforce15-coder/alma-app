@@ -30,6 +30,11 @@ packages:
   GoogleMaps:
     url: https://github.com/googlemaps/ios-maps-sdk
     exactVersion: 11.4.0
+  # Spotify en la app (SpotifyAlma.swift, Juan, 24-nov-2026): el SDK de Spotify para iOS (App Remote), versión fija. Su
+  # framework es dinámico y solo arm64 en el teléfono: el robot lo firma como los demás (testflight.yml).
+  SpotifyiOS:
+    url: https://github.com/spotify/ios-sdk
+    exactVersion: 5.0.1
 targets:
   Alma:
     type: application
@@ -53,6 +58,8 @@ targets:
         product: OneSignalFramework
       - package: GoogleMaps
         product: GoogleMaps
+      - package: SpotifyiOS
+        product: SpotifyiOS
       - target: NotifAlma
     settings:
       base:
@@ -131,6 +138,10 @@ targets:
           - CFBundleURLName: com.spacioam.alma
             CFBundleURLSchemes:
               - alma
+        # Spotify en la app (SpotifyAlma.swift): saber si la app de Spotify está instalada para darle permiso desde ella.
+        # La vuelta del permiso usa el mismo esquema alma:// (alma://spotify-login): no hace falta otro.
+        LSApplicationQueriesSchemes:
+          - spotify
         NSMicrophoneUsageDescription: Alma usa el micrófono para hablar contigo por voz; en el Modo calle, para esperar en tu teléfono a que digas «Alma» (sin grabar ni enviar audio), y en el Modo Alice, para oír a quien te habla en otro idioma y traducírtelo al oído.
         NSSpeechRecognitionUsageDescription: Alma entiende en tu teléfono lo que le pides para escribirlo por ti, despierta en el inicio cuando dices «Alma», en el Modo calle escribe solo lo que le pides después de «Alma», en modo conferencia transcribe la reunión sin enviar audio y, en el Modo Alice, oye a quien te habla en otro idioma para traducírtelo.
         # Modo compañero con sonido (Hub #727, Retransmision.swift): la voz de la llamada pasa al otro dispositivo por la red de cerca.

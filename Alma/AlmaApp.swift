@@ -30,8 +30,11 @@ struct AlmaApp: App {
                 .environmentObject(navegador)
                 // alma://abrir?u=<enlace> (atajo de Compartir de iOS) o alma://https://… · alma://calle?on=1|0 (Modo calle) · alma://alice (Modo Alice)
                 // Un archivo («Compartir» o «Abrir en Alma» desde Archivos, Mail…): queda cargado en el chat del inicio (ArchivosEntrada.swift)
+                // alma://spotify-login (la vuelta de Spotify al dar permiso) · alma://spotify (Ajustes → Música → Spotify en la app)
                 .onOpenURL { u in
                     if u.isFileURL { AlmaApp.recibirArchivo(u, navegador) }
+                    else if SpotifyReglas.esRedirect(u) { SpotifyAlma.shared.abrir(u) }
+                    else if SpotifyReglas.esPantalla(u) { NotificationCenter.default.post(name: .abrirSpotify, object: nil) }
                     else if u.host?.lowercased() == "calle" { ModoCalle.shared.abrirEnlace(u) }
                     else if u.host?.lowercased() == "alice" { NotificationCenter.default.post(name: .abrirAlice, object: nil) }   // Modo Alice (Hub #988)
                     else { navegador.abrir(desdeEnlace: u) }

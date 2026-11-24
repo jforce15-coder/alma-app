@@ -36,6 +36,14 @@ enum RespaldoReglas {
          NSURLErrorSecureConnectionFailed, NSURLErrorCallIsActive].contains(codigo)
     }
 
+    /// ¿Fue de verdad falta de internet? Un tiempo agotado CON internet es el Hub que tardó (guardia 24-nov-2026: el Hub
+    /// tardó 10 s en la respuesta rápida y Alma dijo «Estoy sin internet, lo guardo»; el pedido quedó en la cola de sin señal
+    /// aunque la señal nunca se fue). Entonces no se guarda: sigue la secretaria o Alma pide que se lo repita.
+    static func sinInternet(codigo: Int?, hayRed: Bool) -> Bool {
+        guard let c = codigo, esDeRed(c) else { return false }
+        return !(hayRed && c == NSURLErrorTimedOut)
+    }
+
     /// Cuánto se espera la ficha de inicio del Hub, y la segunda vez (Hub #976).
     static let esperaFicha: TimeInterval = 20, esperaReintentoFicha: TimeInterval = 30
 

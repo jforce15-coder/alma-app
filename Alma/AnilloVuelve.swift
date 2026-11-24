@@ -30,11 +30,18 @@ enum AnilloVuelve {
     /// ¿Se vuelve a quedar lista? Solo con el modo anillo, sin llamada de Alma; en una ruta, solo si algo se rompió (el
     /// micrófono o el audio en silencio se detuvieron). `telefono`: hay una llamada de teléfono en curso. `otraSuena`: otra app
     /// está sonando (Spotify): tomar el audio la pausaría, así que se espera.
-    static func decidir(_ e: Evento, modoAnillo: Bool, enLlamada: Bool, microfono: Bool, silencio: Bool, telefono: Bool = false, otraSuena: Bool = false) -> Que {
+    ///
+    /// `appActiva` (Juan, 24-nov-2026: «el audio sí funciona al inicio pero se corta»): si la interrupción no avisa que terminó
+    /// y la app está en segundo plano, ya no se toma el audio. Con el teléfono bloqueado iOS no deja abrir el micrófono (el
+    /// registro lo decía cada vez: «Esperando a que abras Alma para dejar el micrófono listo» y «El anillo no pudo volver
+    /// solo»), así que tomarlo no servía para el anillo y, si la música seguía sonando sin que iOS lo dijera, la pausaba. Se
+    /// espera: el anillo vuelve cuando iOS avisa que terminó, al cambiar la salida o al abrir la app.
+    static func decidir(_ e: Evento, modoAnillo: Bool, enLlamada: Bool, microfono: Bool, silencio: Bool, telefono: Bool = false, otraSuena: Bool = false,
+                        appActiva: Bool = true) -> Que {
         guard modoAnillo, !enLlamada else { return .nada }
         switch e {
         case .interrupcionTermino: return .quedarLista
-        case .interrupcionSinFin: return telefono || otraSuena ? .esperar : .quedarLista
+        case .interrupcionSinFin: return telefono || otraSuena || !appActiva ? .esperar : .quedarLista
         case .ruta(let m): return motivosRuta.contains(m) && (!microfono || !silencio) && !otraSuena ? .quedarLista : .nada
         }
     }

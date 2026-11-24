@@ -400,10 +400,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         UNUserNotificationCenter.current().delegate = Notificaciones.shared; Notificaciones.shared.registrarCategorias()
         // De arranque, el audio de la app se mezcla (Juan, 17-nov-2026): sin esto iOS usa el que calla a las otras apps y la
         // primera señal o sonido de Alma pausaba Spotify. Solo se elige la categoría; no se toma el audio.
-        if !modoAnillo { try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: VozNativa.opcionesEscucha) }
+        if !modoAnillo { _ = try? SesionAudio.poner(.escucha, opciones: VozNativa.opcionesEscucha) }
         if modoAnillo { quedarLista() }
         empezarAvisos()
         VigiaMusica.shared.empezar()   // La música vuelve (Hub #822): si Alma pausa Spotify, al terminar sigue sola
+        SpotifyAlma.shared.arrancar()   // Spotify en la app (SpotifyAlma.swift): sin Client ID no hace nada
     }
 
     /// Lo que se suma al paso de un cierre: si el último turno de Juan quedó sin respuesta (guardia 18-nov-2026).
@@ -630,7 +631,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         var r: [String: Any] = ["tipo": "estado", "estado": estado.rawValue, "modoAnillo": modoAnillo, "pausada": pausada, "ultimoError": UserDefaults.standard.string(forKey: "voz_ultimo_error") ?? "",
                                 "pasos": UserDefaults.standard.stringArray(forKey: "voz_pasos") ?? [],
                                 "microfono": AVAudioSession.sharedInstance().recordPermission == .granted ? "si" : AVAudioSession.sharedInstance().recordPermission == .denied ? "no" : "sin preguntar",
-                                "agente": agente.rawValue, "diagBle": true, "dispositivos": true, "tarjetas": true, "vocesLocales": true, "alice": true,
+                                "agente": agente.rawValue, "diagBle": true, "dispositivos": true, "tarjetas": true, "vocesLocales": true, "alice": true, "spotify": true,
                                 "wearables": WearablesReglas.resumenWeb(WearablesModelo.shared.lista)]   // Ajustes → Wearables: una tarjeta por wearable con su batería   // la app sabe abrir el Diagnóstico del anillo (Bluetooth) y las Tarjetas de clubes (TarjetasClub.swift)
         // la página que se abre a media llamada (o se recarga) pinta los chips con esto
         if estado == .hablando || estado == .conectando, let p = personalidad { r["personalidad"] = p }
@@ -689,28 +690,23 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // Con música sonando el anillo no tiene el audio: tomar el que no se mezcla pausaba Spotify al abrir la app (Hub #793).
         switch AnilloVuelve.sesionEscucha(enLlamada: v.estado == .hablando || v.estado == .conectando, anilloListo: v.anilloListo, otraSuena: otraAppSuena) {
         case .llamada:   // la llamada ya puso sus opciones (baja la música, no la pausa): no se cambian
-            if s.category != .playAndRecord { try? s.setCategory(.playAndRecord, mode: .default, options: opciones) }
-            try? s.setActive(true); return
+            if s.category != .playAndRecord { _ = try? SesionAudio.poner(.llamada, opciones: opciones) }
+            try? SesionAudio.activar(.llamada); return
         case .anillo:
-            try? s.setCategory(.playAndRecord, mode: .default, options: opciones)
-            try? s.setActive(true); return
+            SesionAudio.tomar(.anillo, opciones: opciones); return
         case .mezclar: break
         }
         // También si quedó bajando la música (AudioCalle): soltar avisando es lo que les devuelve el volumen. Eso, solo con la
         // app a la vista: con el teléfono bloqueado iOS no deja volver a abrir el micrófono.
         let o = s.categoryOptions, bajando = o.contains(.duckOthers)
         if s.category == .playAndRecord && (!o.contains(.mixWithOthers) || bajando) && (!bajando || UIApplication.shared.applicationState == .active) {
-            try? s.setActive(false, options: .notifyOthersOnDeactivation)
+            SesionAudio.soltar(.escucha)
         }
-        try? s.setCategory(.playAndRecord, mode: .default, options: opcionesEscucha)
-        try? s.setActive(true)
+        SesionAudio.tomar(.escucha, opciones: opcionesEscucha)
     }
 
     /// Otra app (Spotify, Música, un video) está sonando con su audio propio. Tomar el audio que no se mezcla la pausaría.
-    static var otraAppSuena: Bool {
-        let s = AVAudioSession.sharedInstance()
-        return s.secondaryAudioShouldBeSilencedHint || s.isOtherAudioPlaying
-    }
+    static var otraAppSuena: Bool { SesionAudio.otraAppSuena }
 
     /// Suelta el audio cuando ya nadie lo usa (ni llamada, ni anillo, ni Modo Inicio, ni conferencia, ni Mejora), avisando a las
     /// otras apps para que sigan con lo suyo. Espera un momento y vuelve a mirar: así no corta un sonido que está terminando ni
@@ -720,11 +716,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             let v = VozNativa.shared
             guard !v.anilloListo, v.estado == .apagada, !Conferencia.shared.activa, !EscuchaInicio.shared.escuchando, !ModoAlice.shared.activo,
                   !ModoCalle.shared.ocupaMicrofono, MejoraCampo.shared.estado == .apagada, !v.campanas.values.contains(where: { $0.isPlaying }) else { return }
-            let s = AVAudioSession.sharedInstance()
             VigiaMusica.tomo("al soltar el audio")
-            try? s.setActive(false, options: .notifyOthersOnDeactivation)
+            SesionAudio.soltar(.escucha)
             // Queda la sesión que se mezcla: un sonido suelto (la señal de la voz de las páginas) ya no pausa a las otras apps.
-            try? s.setCategory(.playAndRecord, mode: .default, options: opcionesEscucha)
+            _ = try? SesionAudio.poner(.escucha, opciones: opcionesEscucha)
         }
     }
 
@@ -745,11 +740,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         }
         var activo = true
         do {
-            let s = AVAudioSession.sharedInstance()
             VigiaMusica.tomo("al dejar lista a Alma para el anillo")
             // Desde que queda lista ya es «hablar y escuchar»: con la pantalla bloqueada iOS no deja cambiar a micrófono después.
-            try s.setCategory(.playAndRecord, mode: .default, options: VozNativa.opciones)
-            try s.setActive(true)
+            try SesionAudio.poner(.anillo, opciones: VozNativa.opciones)
+            try SesionAudio.activar(.anillo)
         } catch { activo = false; paso("No pude tomar el audio para el anillo (\((error as NSError).code))") }
         if silencio == nil, let wav = VozNativa.wavSilencio() { silencio = try? AVAudioPlayer(data: wav); silencio?.numberOfLoops = -1; silencio?.volume = 0.01 }
         silencio?.play()
@@ -768,9 +762,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private func dejarSonarLaMusica() {
         silencio?.stop()
         engine.inputNode.removeTap(onBus: 0); player.stop(); if engine.isRunning { engine.stop() }
-        let s = AVAudioSession.sharedInstance(), o = s.categoryOptions
-        if !o.contains(.mixWithOthers) || o.contains(.duckOthers) { try? s.setActive(false, options: .notifyOthersOnDeactivation) }
-        try? s.setCategory(.playAndRecord, mode: .default, options: VozNativa.opcionesEscucha)
+        let o = AVAudioSession.sharedInstance().categoryOptions
+        if !o.contains(.mixWithOthers) || o.contains(.duckOthers) { SesionAudio.soltar(.anillo) }
+        _ = try? SesionAudio.poner(.escucha, opciones: VozNativa.opcionesEscucha)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
     /// El anillo espera a que la música pare (se vuelve a mirar cada 30 s) y entonces vuelve solo.
@@ -784,6 +778,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// Ya se pidió abrir la app: una sola vez hasta que el anillo vuelva a funcionar.
     private var anilloAvisado = false
     private var ultimoIntentoAnillo = Date.distantPast
+    /// La última vez que se anotó que el anillo espera en segundo plano (una vez cada 5 min como mucho).
+    private var notaEsperaFondo = Date.distantPast
 
     /// Otra app o una llamada tomó el audio con Alma lista para el anillo: si en 30 s iOS no avisa que terminó, se intenta igual.
     private func anilloCortado() {
@@ -804,12 +800,18 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         if case .ruta = e, Date().timeIntervalSince(ultimoIntentoAnillo) < 5 { return }   // el cambio de ruta que provoca quedarLista
         let telefono = CXCallObserver().calls.contains { !$0.hasEnded }
         let suenaOtra = VozNativa.otraAppSuena
+        let activa = UIApplication.shared.applicationState == .active
         let que = AnilloVuelve.decidir(e, modoAnillo: modoAnillo || unRato, enLlamada: estado == .hablando || estado == .conectando,
-                                       microfono: engine.isRunning, silencio: silencio?.isPlaying == true, telefono: telefono, otraSuena: suenaOtra)
+                                       microfono: engine.isRunning, silencio: silencio?.isPlaying == true, telefono: telefono, otraSuena: suenaOtra,
+                                       appActiva: activa)
         switch que {
         case .nada: return
-        case .esperar:   // llamada de teléfono o música de otra app: no se le quita el audio; se vuelve a mirar en 30 s
+        case .esperar:   // llamada de teléfono, música de otra app o la app en segundo plano: no se le quita el audio; se vuelve a mirar en 30 s
             if suenaOtra && e == .interrupcionSinFin { paso("Otra app está sonando: el anillo espera sin pausarla") }
+            else if !activa && e == .interrupcionSinFin && Date().timeIntervalSince(notaEsperaFondo) > 300 {
+                notaEsperaFondo = Date()
+                paso("La interrupción sigue y Alma está en segundo plano: no tomo el audio (pausaría la música); el anillo vuelve al terminar o al abrir Alma")
+            }
             if let d = anilloCortadoDesde { revisarAnilloCortado(d) }; return
         case .quedarLista: break
         }
@@ -1038,11 +1040,13 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 }
                 // Desde el Modo calle (o la conferencia, con su interruptor) la música de las otras apps baja, no se pausa (AudioCalle).
                 let donde: AudioCalle.Donde = desdeCalle ? .calle : conferencia != nil ? .conferencia : .nada
-                let o = AudioCalle.opciones(.llamada, donde: donde, baja: AudioCalle.baja(donde, calle: AudioCalle.bajaCalleAhora, conferencia: AudioCalle.bajaConferenciaAhora),
+                let baja = AudioCalle.baja(donde, calle: AudioCalle.bajaCalleAhora, conferencia: AudioCalle.bajaConferenciaAhora)
+                let o = AudioCalle.opciones(.llamada, donde: donde, baja: baja,
                                             anillo: AudioCalle.llamadaConAnillo(anilloListo: anilloListo, otraSuena: VozNativa.otraAppSuena)).map(AudioCalle.ios) ?? VozNativa.opciones
                 VigiaMusica.tomo("al abrir la llamada")
                 paso("Abriendo el micrófono" + (o.contains(.duckOthers) ? " (la música baja, no se pausa)" : ""))
-                do { try abrirMicrofono(o, conRutaElegida: true) }
+                // SesionAudio: con música sonando, si Juan no eligió que la llamada la pause, la baja aunque se pida la del anillo.
+                do { try abrirMicrofono(o, conRutaElegida: true, eligioPausar: !baja) }
                 catch {
                     // Guardia (Hub #907): con música sonando, bajarla (duckOthers) a veces no deja abrir el micrófono (-1 sin
                     // formato de entrada, -66680 dispositivo inválido). Una sola vez más: mezclando y con la ruta de fábrica.
@@ -1220,12 +1224,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     /// Las tres llamadas para abrir el micrófono de la llamada, anotando cuál va. `conRutaElegida`: el micrófono y la salida
     /// que eligió Juan (AudioLlamada); en el segundo intento de la guardia no se piden: queda la ruta de fábrica de iOS.
-    private func abrirMicrofono(_ o: AVAudioSession.CategoryOptions, conRutaElegida: Bool) throws {
-        let s = AVAudioSession.sharedInstance()
+    private func abrirMicrofono(_ o: AVAudioSession.CategoryOptions, conRutaElegida: Bool, eligioPausar: Bool = false) throws {
         pasoMicrofono = .categoria
-        try s.setCategory(.playAndRecord, mode: .default, options: o)
+        try SesionAudio.poner(.llamada, opciones: o, eligioPausar: eligioPausar)
         pasoMicrofono = .activar
-        try s.setActive(true)
+        try SesionAudio.activar(.llamada)
         if conRutaElegida { AudioLlamada.shared.empezo() }   // el micrófono y la salida que eligió Juan (con Modo compañero, el del teléfono)
         pasoMicrofono = .motor
         try prepararMotor()
@@ -1239,7 +1242,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         try? s.setPreferredInput(nil)
         try? s.overrideOutputAudioPort(.none)
         engine.inputNode.removeTap(onBus: 0); if engine.isRunning { engine.stop() }; engine.reset()
-        try? s.setActive(false)
+        SesionAudio.soltar(.llamada)   // avisando a las otras apps (antes se soltaba sin avisar y Spotify no sabía que podía seguir)
     }
 
     /// Abre el micrófono. Primero con cancelación de eco; si iOS la rechaza (error «what»), sin ella: así Alma igual escucha.
