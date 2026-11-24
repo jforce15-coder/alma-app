@@ -414,6 +414,14 @@ final class VocesLocales: ObservableObject {
     @Published var aja: Bool = (UserDefaults.standard.object(forKey: "voz_local_aja") as? Bool) ?? true {
         didSet { UserDefaults.standard.set(aja, forKey: "voz_local_aja") }
     }
+    /// La voz de Alma (Juan, 24-nov-2026; VozPocketReglas.VarianteAlma): neutral de fábrica, o más aguda o más grave y
+    /// pausada. Se guarda en este teléfono; VozPocketReglas.voz(.alma) la lee, así cambia toda la voz local de Alma.
+    @Published var varianteAlma: VozPocketReglas.VarianteAlma = VozPocketReglas.varianteAlma(UserDefaults.standard.string(forKey: VozPocketReglas.claveVarianteAlma)) {
+        didSet {
+            UserDefaults.standard.set(varianteAlma.rawValue, forKey: VozPocketReglas.claveVarianteAlma)
+            if varianteAlma != oldValue { precalentar(.alma) }
+        }
+    }
 
     let carpeta: URL
     var modeloURL: URL { carpeta.appendingPathComponent("model_quantized.onnx") }

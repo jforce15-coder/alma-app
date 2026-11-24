@@ -162,6 +162,45 @@ struct VocesLocalesVista: View {
         }
     }
 
+    /// «Voz de Alma» (Juan, 24-nov-2026: «la neutral es la base»): la neutral de fábrica, o más aguda o más grave y pausada.
+    /// Tocar la fila la elige (para toda la voz local de Alma en este teléfono); el botón la deja escuchar sin elegirla.
+    private var vozDeAlma: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Voz de Alma").font(Tipo.sans(15, .medium))
+            ForEach(VozPocketReglas.VarianteAlma.allCases, id: \.self) { va in
+                let g = VozPocketReglas.vozAlma(va)
+                let elegida = v.varianteAlma == va
+                let suena = muestra.sonando == g.id || muestra.esperando == g.id
+                HStack(spacing: 12) {
+                    Button { v.varianteAlma = va } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: elegida ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 20)).foregroundStyle(elegida ? Tinta.peach : Tinta.suave)
+                            Text(va.nombre).font(Tipo.sans(14, elegida ? .medium : .regular)).foregroundStyle(Tinta.tinta)
+                            Spacer(minLength: 4)
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Voz de Alma: " + va.nombre)
+                    .accessibilityAddTraits(elegida ? .isSelected : [])
+                    Button {
+                        if suena { muestra.parar() } else { prueba.parar(); muestra.sonarGratis(g) }
+                    } label: {
+                        Image(systemName: suena ? "stop.circle.fill" : "play.circle.fill")
+                            .font(.system(size: 28)).foregroundStyle(Tinta.peach).frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(v.gratis != .listo || llamada.estado == .hablando || llamada.estado == .conectando)
+                    .accessibilityLabel(suena ? "Parar " + va.nombre : "Escuchar " + va.nombre)
+                }
+            }
+            Text(v.gratis == .listo ? "Tócala para elegirla; con ▶︎ la escuchas sin elegirla. Se guarda en este teléfono."
+                 : "Para escucharlas, primero baja la voz gratis (arriba).")
+                .font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
+        }
+    }
+
     private func personaje(_ p: VozKokoroReglas.Personaje) -> some View {
         let a = v.ajustes(p)
         let poner = { (cambio: (inout VozKokoroReglas.Ajustes) -> Void) in var b = a; cambio(&b); v.poner(b, para: p) }
@@ -175,6 +214,7 @@ struct VocesLocalesVista: View {
                     }
                 }
             }
+            if p == .alma { vozDeAlma }
             Picker("Motor", selection: Binding(get: { a.motor }, set: { m in poner { $0.motor = m } })) {
                 ForEach(VozKokoroReglas.motores(p), id: \.self) { m in
                     Text(m == .pocket ? "Gratis" : "Kokoro").tag(m)
