@@ -1420,16 +1420,19 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     /// false: no hay voz local lista (la voz gratis y Kokoro aún sin bajar).
     private var hablaLocal: HablaPorFrases?
     private func hablarLocal(_ t: String, por: String, donde: String, ms: Int) -> Bool {
-        guard let m = VocesLocales.shared.motor(para: .alma) else { return false }
+        let v = VocesLocales.shared, c = v.cadena(para: .alma)
+        guard !c.isEmpty else { return false }
         var a = ClaudioLocalReglas.Ajustes(); a.hombre = false; a.tono = 1
         let hz = ClaudioLocalReglas.hzIphone
-        let h = HablaPorFrases(principal: m, respaldo: MotorIphone(voz: VozIphone.elegida, ajustes: a), hz: hz)
+        // Voz local conversacional: la voz neural (gratis → Kokoro); la del iPhone solo si ninguna puede con una frase.
+        let h = HablaPorFrases(cadena: c, ultimo: MotorIphone(voz: VozIphone.elegida, ajustes: a), hz: hz)
+        h.modo = "calle"
         hablaLocal?.cancelar(); hablaLocal = h
         h.paso = { [weak self] x in self?.anotar(x) }
         var pcm = Data()
         let mio = turnoVoz
         vozUsada = "Alma (voz local · " + por + ")"
-        anotar("Voz local de Alma (" + m.nombre + ") · " + por)
+        anotar("Voz local de Alma (" + v.descripcion(c, .alma) + ") · " + por)
         h.decir(ClaudioLocalReglas.paraDecir(t), trozo: { pcm.append($0) }, fin: { [weak self] in
             guard let self, self.turnoVoz == mio, self.hablaLocal === h else { return }
             self.hablaLocal = nil

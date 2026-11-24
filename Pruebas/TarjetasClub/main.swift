@@ -118,5 +118,83 @@ do {   // boletos (ajuste del 17-nov-2026): avión, tren, concierto y evento, co
     revisa((try? JSONDecoder().decode([TarjetaClub].self, from: d)) == todo, "los boletos se guardan y se leen igual")
 }
 
+do {   // subir una imagen (Juan, 24-nov-2026): qué se hace con lo que Vision encontró
+    let qr = CodigoEnImagen(texto: "TK-88412", simbologia: "VNBarcodeSymbologyQR")
+    let ean = CodigoEnImagen(texto: "4006381333931", simbologia: "VNBarcodeSymbologyEAN13")
+    let dm = CodigoEnImagen(texto: "ABC-778", simbologia: "VNBarcodeSymbologyDataMatrix")
+    revisa(ReglasTarjetas.eleccion([qr]) == .codigo(qr), "un código: se crea como al escanear")
+    revisa(ReglasTarjetas.eleccion([qr, qr]) == .codigo(qr), "el mismo código leído dos veces cuenta uno")
+    revisa(ReglasTarjetas.eleccion([qr, ean]) == .varios([qr, ean]), "varios códigos: que elija")
+    revisa(ReglasTarjetas.eleccion([]) == .imagen(numero: ""), "sin código: la imagen tal cual")
+    revisa(ReglasTarjetas.eleccion([CodigoEnImagen(texto: "  ", simbologia: "QR")]) == .imagen(numero: ""), "un código vacío no cuenta")
+    revisa(ReglasTarjetas.eleccion([dm]) == .imagen(numero: "ABC-778"), "uno que no se sabe dibujar: la imagen, con su número debajo")
+    revisa(ReglasTarjetas.eleccion([dm, qr]) == .codigo(qr), "uno dibujable y otro no: el dibujable")
+    let largo = CodigoEnImagen(texto: String(repeating: "x", count: 60), simbologia: "VNBarcodeSymbologyITF14")
+    revisa(ReglasTarjetas.eleccion([largo]) == .imagen(numero: ""), "un contenido largo no se pone como número")
+
+    revisa(ReglasTarjetas.formatoDe("VNBarcodeSymbologyEAN13", "4006381333931") == .ean13, "EAN-13 leído: EAN-13")
+    revisa(ReglasTarjetas.formatoDe("VNBarcodeSymbologyEAN13", "4006381333932") == .code128, "EAN-13 con el control mal: Code 128")
+    revisa(ReglasTarjetas.formatoDe("VNBarcodeSymbologyPDF417", "M1X") == .pdf417 && ReglasTarjetas.formatoDe("Aztec", "A") == .aztec, "PDF417 y Aztec")
+    revisa(ReglasTarjetas.formatoDe("VNBarcodeSymbologyMicroQR", "1") == .qr && ReglasTarjetas.formatoDe("VNBarcodeSymbologyCode39FullASCII", "A1") == .code39, "micro QR y Code 39")
+    revisa(ReglasTarjetas.formatoDe("VNBarcodeSymbologyDataMatrix", "1") == nil && ReglasTarjetas.formatoDe("VNBarcodeSymbologyUPCE", "01234565") == nil, "Data Matrix y UPC-E: no se dibujan igual")
+    revisa(ReglasTarjetas.formatoDe("VNBarcodeSymbologyQR", String(repeating: "x", count: 1200)) == nil, "un QR que no cabe: no")
+    revisa(ReglasTarjetas.sePuede("", .imagen) && FormatoCodigo.imagen.nombre == "La imagen tal cual", "la imagen tal cual no pide número")
+}
+
+do {   // lo que se prellena del texto de la imagen
+    let hoy = "2026-11-24"
+    let club = [LineaTexto(texto: "Tarjeta de socio", alto: 0.04), LineaTexto(texto: "LA TORRE", alto: 0.12),
+                LineaTexto(texto: "4006 3813 3393 1", alto: 0.05), LineaTexto(texto: "www.latorre.com.gt", alto: 0.03)]
+    let s = ReglasTarjetas.sugerencia(lineas: club, hoy: hoy)
+    revisa(s.nombre == "La Torre", "el nombre: la letra más grande, escrito como nombre (\(s.nombre))")
+    revisa(s.tipo == nil && s.fecha.isEmpty, "una tarjeta de club: sin tipo de boleto ni fecha")
+
+    let concierto = [LineaTexto(texto: "Coldplay", alto: 0.10), LineaTexto(texto: "Music of the Spheres World Tour", alto: 0.05),
+                     LineaTexto(texto: "Sáb 5 dic 2026 · 21:00", alto: 0.04), LineaTexto(texto: "Compra: 01/10/2026", alto: 0.02),
+                     LineaTexto(texto: "Sección B · Fila 12", alto: 0.03)]
+    let c = ReglasTarjetas.sugerencia(lineas: concierto, codigo: "TK-88412", hoy: hoy)
+    revisa(c.nombre == "Coldplay" && c.tipo == .concierto, "un concierto: su nombre y su tipo")
+    revisa(c.fecha == "2026-12-05", "la fecha del evento, no la de compra (\(c.fecha))")
+
+    revisa(ReglasTarjetas.fechasEn("2026-11-20", hoy: hoy) == ["2026-11-20"], "fecha ISO")
+    revisa(ReglasTarjetas.fechasEn("20/11/2026", hoy: hoy) == ["2026-11-20"] && ReglasTarjetas.fechasEn("20-11-26", hoy: hoy) == ["2026-11-20"], "día/mes/año")
+    revisa(ReglasTarjetas.fechasEn("20 de noviembre de 2026", hoy: hoy) == ["2026-11-20"], "«20 de noviembre de 2026»")
+    revisa(ReglasTarjetas.fechasEn("Nov 30, 2026", hoy: hoy) == ["2026-11-30"], "«Nov 30, 2026»")
+    revisa(ReglasTarjetas.fechasEn("28NOV", hoy: hoy) == ["2026-11-28"] && ReglasTarjetas.fechasEn("3 ene", hoy: hoy) == ["2027-01-03"], "sin año: el próximo")
+    revisa(ReglasTarjetas.fechasEn("20 nov 14:30", hoy: hoy) == ["2027-11-20"], "la hora no se lee como año ni como día (y el 20 de nov ya pasó: el del año que viene)")
+    revisa(ReglasTarjetas.fechasEn("31/11/2026", hoy: hoy).isEmpty && ReglasTarjetas.fechasEn("12 personas", hoy: hoy).isEmpty, "lo que no es fecha no se lee")
+    revisa(ReglasTarjetas.fechasEn("martes 3", hoy: hoy).isEmpty && ReglasTarjetas.mes("martes") == nil && ReglasTarjetas.mes("Noviembre") == 11, "«martes» no es marzo")
+    revisa(ReglasTarjetas.fechaProbable(["Nacimiento 12/03/1985", "Válido hasta 01/01/2020"], hoy: hoy).isEmpty, "solo fechas pasadas: no se prellena")
+
+    revisa(ReglasTarjetas.tipoProbable(["BOARDING PASS", "Gate 12"]) == .avion, "pase de abordar: avión")
+    revisa(ReglasTarjetas.tipoProbable(["Renfe", "Coche 5"]) == .tren, "Renfe: tren")
+    revisa(ReglasTarjetas.tipoProbable(["Entrada general", "Estadio"]) == .evento, "entrada: evento")
+    revisa(ReglasTarjetas.tipoProbable(["Supermercados La Torre"]) == nil, "sin pistas: tarjeta de club")
+
+    // pase de abordar (BCBP): vuelo, fecha (día del año 332 = 28 nov) y asiento
+    let bcbp = "M1" + "OVALLE/JUAN".padding(toLength: 20, withPad: " ", startingAt: 0) + "E" + "ABC123 " + "GUAMAD" + "IB " + "6341 " + "332" + "Y" + "014C" + "0012 " + "1"
+    revisa(bcbp.count == 58, "el pase de prueba mide 58")
+    let p = ReglasTarjetas.sugerencia(lineas: club, codigo: bcbp, hoy: hoy)
+    revisa(p.tipo == .avion && p.nombre == "Vuelo GUA-MAD" && p.fecha == "2026-11-28" && p.detalle == "IB 6341 · Asiento 14C",
+           "pase de abordar: vuelo, fecha y asiento (\(p.nombre) · \(p.fecha) · \(p.detalle))")
+    revisa(ReglasTarjetas.fechaJuliana(365, hoy: "2027-01-02") == "2026-12-31", "un vuelo de fin de año visto en enero: el año pasado")
+    revisa(ReglasTarjetas.paseDeAbordar("M1OVALLE/JUAN EABC123", hoy: hoy) == nil, "lo que no es un pase completo no se lee como pase")
+
+    // solo se prellena lo vacío
+    var t = TarjetaClub(id: "n", nombre: "", numero: "", formato: .imagen)
+    t = ReglasTarjetas.prellenar(t, con: c)
+    revisa(t.nombre == "Coldplay" && t.tipo == .concierto && t.fecha == "2026-12-05", "se prellena lo vacío")
+    var ya = TarjetaClub(id: "m", nombre: "Mi concierto", numero: "", formato: .imagen); ya.tipo = .evento
+    ya = ReglasTarjetas.prellenar(ya, con: c)
+    revisa(ya.nombre == "Mi concierto" && ya.tipo == .evento, "lo que Juan ya escribió o eligió no se toca")
+
+    // una tarjeta visual se guarda y se lee igual, y Alma la encuentra por su nombre
+    var visual = TarjetaClub(id: "v", nombre: "Gimnasio Zona 10", numero: "", formato: .imagen)
+    visual.titular = ""
+    let d = try! JSONEncoder().encode([visual])
+    revisa((try? JSONDecoder().decode([TarjetaClub].self, from: d)) == [visual], "la tarjeta visual se guarda y se lee igual")
+    revisa(ReglasTarjetas.buscar("el gimnasio", en: [torre, visual], hoy: hoy) == .una(visual), "Alma encuentra la tarjeta visual por su nombre")
+}
+
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallaron.")
 exit(fallos == 0 ? 0 : 1)

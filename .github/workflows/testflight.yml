@@ -128,7 +128,8 @@ jobs:
           /tmp/pantalla-vista
 
       # Tarjetas de clubes (Juan, 17-nov-2026): los códigos EAN y Code 39, el formato sugerido, encontrar la que pidió por
-      # voz y qué se le contesta a Alma. Lógica pura.
+      # voz y qué se le contesta a Alma; al subir una imagen (24-nov-2026), elegir entre uno, varios o ningún código y qué
+      # se prellena del texto (nombre, fecha, tipo, pase de abordar). Lógica pura.
       - name: Probar las tarjetas de clubes
         if: env.SUBIR != 'true'
         run: |
@@ -272,6 +273,13 @@ jobs:
         run: |
           xcrun swiftc Alma/VozFluidaReglas.swift Pruebas/VozFluida/main.swift -o /tmp/voz-fluida
           /tmp/voz-fluida
+      # Voz híbrida (Hub #1012; Juan eligió «Híbrida B», 24-nov-2026): oye el iPhone, piensa el Hub y ElevenLabs solo pone la
+      # voz de Alma. El interruptor (Hub y Ajustes), la voz por frases, las frases guardadas, el respaldo y la medición. Lógica pura.
+      - name: Probar la voz híbrida
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/VozHibridaReglas.swift Pruebas/VozHibrida/main.swift -o /tmp/voz-hibrida
+          /tmp/voz-hibrida
       # Apple Pay por voz (Hub #662): qué atajo permitido abre la vista de pago y, si no hay, Wallet directo. Lógica pura.
       - name: Probar Apple Pay por voz
         if: env.SUBIR != 'true'
@@ -311,6 +319,14 @@ jobs:
           echo "c9f18b5fc326c2a99f645588b79ef27ef3c9c6c3066f8df73bccb7f7c1f855b3  /tmp/pocket/bundle.json" | shasum -a 256 -c -
           xcrun swiftc Alma/FonemasES.swift Alma/VozKokoroReglas.swift Alma/VozPocketReglas.swift Pruebas/VozPocket/main.swift -o /tmp/voz-pocket
           /tmp/voz-pocket /tmp/pocket
+      # Voz local conversacional (Juan, 24-nov-2026: «se escucha completamente robótica»): la voz neural siempre que esté
+      # lista (la del iPhone solo si fallan todas, por frase y anotada), lenta no es falla, pausas, frases cortas juntas y el
+      # texto como se habla (horas, números). Lógica pura.
+      - name: Probar la voz local conversacional
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/FonemasES.swift Alma/VozNeuralReglas.swift Pruebas/VozNeural/main.swift -o /tmp/voz-neural
+          /tmp/voz-neural
       # Poner una voz en la llamada (Hub #779): qué voz pidió Claudio, la lista, la frase de cada voz y lo que se le contesta.
       - name: Probar poner una voz en la llamada
         if: env.SUBIR != 'true'

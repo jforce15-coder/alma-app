@@ -399,11 +399,17 @@ final class GuiaCamino: NSObject, ObservableObject, CLLocationManagerDelegate, A
         return true
     }
 
+    /// Sin la voz de Alma del Hub: primero su voz neural del teléfono (Voz local conversacional); la del iPhone solo si la
+    /// neural no está o no sale en 2,5 s (más vale a tiempo).
     private func hablarIphone(_ t: String) {
-        tomarAudio()
-        let u = AVSpeechUtterance(string: t)
-        u.voice = VozIphone.elegida ?? AVSpeechSynthesisVoice(language: "es-MX")
-        iphone.speak(u)
+        VocesLocales.shared.decirEntera(t, .alma, espera: 2.5) { [weak self] w in
+            guard let self else { return }
+            if let w, self.tocar(w) { return }
+            self.tomarAudio()
+            let u = AVSpeechUtterance(string: t)
+            u.voice = VozIphone.elegida ?? AVSpeechSynthesisVoice(language: "es-MX")
+            self.iphone.speak(u)
+        }
     }
 
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { reproductor = nil; soltarAudio() }

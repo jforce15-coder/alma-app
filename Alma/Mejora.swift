@@ -25,6 +25,8 @@ final class MejoraCampo: ObservableObject {
     private var desde = Date(), ultimoCambio = Date()
     private var pregunto = false, hayTexto = false
     private var saludo: Data?
+    /// «¿En qué te ayudo?» con la voz neural de Alma, por si la del Hub no llega (antes sonaba la del iPhone).
+    private var vozNeural: Data?
     private var reproductor: AVAudioPlayer?
     private let sintetizador = AVSpeechSynthesizer()
     private var fin: ((String?) -> Void)?
@@ -35,6 +37,7 @@ final class MejoraCampo: ObservableObject {
         reproductor?.stop(); respuesta = ""
         self.fin = fin; hayTexto = !textoCampo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty; pregunto = false; oido = ""
         if !hayTexto && saludo == nil { pedirSaludo() }
+        if !hayTexto && vozNeural == nil { VocesLocales.shared.decirEntera("¿En qué te ayudo?", .alma) { [weak self] w in self?.vozNeural = w } }
         SFSpeechRecognizer.requestAuthorization { st in
             AVAudioSession.sharedInstance().requestRecordPermission { mic in
                 DispatchQueue.main.async {
@@ -122,6 +125,8 @@ final class MejoraCampo: ObservableObject {
         var dura = 1.6
         if let d = saludo, let pl = try? AVAudioPlayer(data: d) {
             reproductor = pl; pl.volume = 1; pl.play(); dura = pl.duration + 0.25
+        } else if let w = vozNeural, let pl = try? AVAudioPlayer(data: w) {
+            reproductor = pl; pl.volume = 1; pl.play(); dura = pl.duration + 0.25   // su voz neural del teléfono (Voz local conversacional)
         } else {
             let u = AVSpeechUtterance(string: "¿En qué te ayudo?"); u.voice = VozIphone.elegida; sintetizador.speak(u)   // de mujer, nunca la de por defecto
         }

@@ -20,7 +20,7 @@ struct EscucharVocesSeccion: View {
 
     var body: some View {
         Section {
-            ForEach([VozPocketReglas.claudio, VozPocketReglas.maricarmen], id: \.id) { g in filaGratis(g) }
+            ForEach([VozPocketReglas.alma, VozPocketReglas.claudio, VozPocketReglas.maricarmen], id: \.id) { g in filaGratis(g) }
             ForEach(v.voces) { voz in fila(voz) }
             if !muestra.nota.isEmpty { Text(muestra.nota).font(Tipo.sans(12)).foregroundStyle(Tinta.suave) }
         } header: { Text("Escuchar las voces").font(Tipo.sans(12, .medium)) } footer: {
@@ -164,7 +164,8 @@ final class MuestraVoces: ObservableObject {
         let h = HablaPorFrases(principal: nil, respaldo: m, hz: hzG)
         habla = h
         var pcm = Data()
-        let frase = g.personaje == .claudio ? "Hola, Juan. Soy Claudio, con mi voz gratis. ¿Te gusta cómo sueno?" : "Hola, Juan. Soy Maricarmen, con mi voz gratis. ¿Qué tal sueno?"
+        let frase = g.personaje == .claudio ? "Hola, Juan. Soy Claudio, con mi voz gratis. ¿Te gusta cómo sueno?"
+            : g.personaje == .alma ? "Hola, Juan. Soy Alma, con mi voz del teléfono. ¿Cómo me escuchas?" : "Hola, Juan. Soy Maricarmen, con mi voz gratis. ¿Qué tal sueno?"
         h.decir(frase, trozo: { pcm.append($0) }, fin: { [weak self] in
             guard let self, mia == self.vuelta else { return }
             self.habla = nil

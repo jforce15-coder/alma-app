@@ -37,11 +37,12 @@ struct VocesLocalesVista: View {
                             Text("Voces")
                             Text("locales").italic()
                         }.font(Tipo.serif(44)).lineSpacing(-4).accessibilityAddTraits(.isHeader)
-                        Text("Con qué voz hablan Claudio local, Maricarmen y Alma cuando falla la señal o no hay créditos de ElevenLabs. Por ahora, la voz gratis (de prueba, mientras se hacen las definitivas); Kokoro queda de respaldo. Las dos trabajan en tu iPhone, sin internet ni créditos. Si un día fallan o tardan, sigue la voz del iPhone sin cortar la conversación. Abajo, en «Escuchar las voces», las oyes todas y con «Usar» se la pones a quien quieras.")
+                        Text("Con qué voz hablan Claudio local, Maricarmen y Alma cuando falla la señal o no hay créditos de ElevenLabs: voces neurales que trabajan en tu iPhone, sin internet ni créditos. Primero la voz gratis (Pocket); si una frase falla, Kokoro. La voz del iPhone solo si las dos fallan, y queda anotado por qué. Abajo, en «Escuchar las voces», las oyes todas y con «Usar» se la pones a quien quieras.")
                             .font(Tipo.sans(13)).foregroundStyle(Tinta.suave)
                     }
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4))
                 }
+                estadoNeural
                 gratisSeccion
                 Section {
                     Toggle(isOn: $v.aja) {
@@ -52,6 +53,17 @@ struct VocesLocalesVista: View {
                         }
                     }
                 } header: { Text("Conversación").font(Tipo.sans(12, .medium)) }
+                Section {
+                    Picker(selection: $v.hibrida) {
+                        ForEach(VozHibridaReglas.Ajuste.allCases, id: \.self) { Text($0.nombre).tag($0) }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Voz híbrida").font(Tipo.sans(15, .medium))
+                            Text("Alma te oye con el iPhone, piensa en el Hub y solo su voz es de ElevenLabs: gasta mucho menos. Automática: la enciende el Hub cuando pase la prueba de calidad. Si su voz no llega, sigue la voz local.")
+                                .font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
+                        }
+                    }
+                } header: { Text("Alma").font(Tipo.sans(12, .medium)) }
                 modelo
                 ForEach(VozKokoroReglas.Personaje.allCases, id: \.self) { p in personaje(p) }
                 EscucharVocesSeccion(muestra: muestra, antes: { prueba.parar() })   // cada voz con su botón, sin llamada (Hub #780, EscucharVoces.swift)
@@ -80,7 +92,30 @@ struct VocesLocalesVista: View {
         .tint(Tinta.peach)
     }
 
-    /// La voz gratis (Pocket, temporal): se baja una vez, como Kokoro.
+    /// Voz local conversacional: si la voz neural está lista para la próxima llamada y la última vez que habló la del iPhone.
+    private var estadoNeural: some View {
+        Section {
+            switch v.gratis {
+            case .listo:
+                Label("Voz neural lista en tu iPhone" + (v.modelo == .listo ? " (con Kokoro de respaldo)" : ""), systemImage: "waveform.circle.fill")
+                    .font(Tipo.sans(15, .medium))
+            case .bajando(let f):
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Preparando la voz neural… \(Int(f * 100)) %").font(Tipo.sans(14))
+                    ProgressView(value: f).tint(Tinta.peach)
+                    Text("Se baja sola, una vez. Mientras, habla la voz del iPhone.").font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
+                }
+            case .falta, .error:
+                Label("La voz neural aún no está: se baja sola en cuanto haya internet", systemImage: "exclamationmark.circle").font(Tipo.sans(14))
+                if case .error(let e) = v.gratis { Text("Último intento: " + e + ". Se vuelve a intentar sola.").font(Tipo.sans(12)).foregroundStyle(Tinta.suave) }
+            }
+            if let u = v.ultimoIphone {
+                Text("Última vez que habló la voz del iPhone: " + u).font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
+            }
+        } header: { Text("Voz neural").font(Tipo.sans(12, .medium)) }
+    }
+
+    /// La voz gratis (Pocket): se baja sola al abrir la app (Voz local conversacional); aquí, a mano y para borrarla.
     private var gratisSeccion: some View {
         Section {
             switch v.gratis {
@@ -99,7 +134,7 @@ struct VocesLocalesVista: View {
                 if case .error(let e) = v.gratis { Text("No se pudo: " + e).font(Tipo.sans(12)).foregroundStyle(.red) }
             }
         } header: { Text("Voz gratis (de prueba)").font(Tipo.sans(12, .medium)) } footer: {
-            Text("Claudio (gratis) y Maricarmen (gratis). Se baja una sola vez; mientras no esté, habla Kokoro o la voz del iPhone. " + VozPocketReglas.credito)
+            Text("Alma, Claudio y Maricarmen (gratis), cada uno con su voz. Se baja sola una vez; mientras no esté, habla Kokoro o la voz del iPhone. " + VozPocketReglas.credito)
                 .font(Tipo.sans(11))
         }
     }
@@ -122,7 +157,7 @@ struct VocesLocalesVista: View {
                 if case .error(let e) = v.modelo { Text("No se pudo: " + e).font(Tipo.sans(12)).foregroundStyle(.red) }
             }
         } header: { Text("Kokoro").font(Tipo.sans(12, .medium)) } footer: {
-            Text("Se baja una sola vez y queda guardado. Mientras no esté, hablan con la voz del iPhone; en una conversación con Wi-Fi se baja solo.")
+            Text("El respaldo de la voz gratis. Se baja solo con Wi-Fi, una vez, y queda guardado.")
                 .font(Tipo.sans(11))
         }
     }
@@ -142,7 +177,7 @@ struct VocesLocalesVista: View {
             }
             Picker("Motor", selection: Binding(get: { a.motor }, set: { m in poner { $0.motor = m } })) {
                 ForEach(VozKokoroReglas.motores(p), id: \.self) { m in
-                    Text(m == .pocket ? "Gratis" : m == .kokoro ? "Kokoro" : "iPhone").tag(m)
+                    Text(m == .pocket ? "Gratis" : "Kokoro").tag(m)
                 }
             }.pickerStyle(.segmented)
             if a.motor == .pocket {
@@ -173,7 +208,7 @@ struct VocesLocalesVista: View {
             if prueba.sonando == p, !prueba.nota.isEmpty { Text(prueba.nota).font(Tipo.sans(11)).foregroundStyle(Tinta.suave) }
         } header: { Text(VozKokoroReglas.nombre(p)).font(Tipo.sans(12, .medium)) } footer: {
             if p == .claudio && a.motor == .kokoro { Text("Provisional: Alex. Las voces definitivas se harán con grabaciones propias.").font(Tipo.sans(11)) }
-            if p == .alma { Text("La voz con la que Alma sigue cuando falla la señal o se acaban los créditos de ElevenLabs (Respaldo de voz local). De fábrica, la voz gratis; Alma todavía no tiene la suya, así que por ahora usa la de Maricarmen. La del iPhone, solo si la local no carga. Con créditos y señal, su voz de siempre no cambia.").font(Tipo.sans(11)) }
+            if p == .alma { Text("La voz con la que Alma sigue cuando falla la señal o se acaban los créditos de ElevenLabs (Respaldo de voz local): su propia voz gratis, distinta de la de Maricarmen. La del iPhone, solo si la neural falla. Con créditos y señal, su voz de siempre no cambia.").font(Tipo.sans(11)) }
         }
     }
 }
@@ -194,7 +229,7 @@ final class PruebaVoz: ObservableObject {
         if p == .alma { a.hombre = false; a.tono = 1 }
         let iphone = MotorIphone(voz: p == .claudio ? AVSpeechSynthesisVoice(language: "es-MX") : VozIphone.elegida, ajustes: a)
         let hz = ClaudioLocalReglas.hzIphone
-        let h = HablaPorFrases(principal: VocesLocales.shared.motor(para: p), respaldo: iphone, hz: hz)
+        let h = HablaPorFrases(cadena: VocesLocales.shared.cadena(para: p), ultimo: iphone, hz: hz, informar: false)
         h.paso = { [weak self] t in self?.nota = t }
         habla = h
         let frase: String
