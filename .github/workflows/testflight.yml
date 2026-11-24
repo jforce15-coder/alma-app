@@ -273,6 +273,13 @@ jobs:
         run: |
           xcrun swiftc Alma/VozFluidaReglas.swift Pruebas/VozFluida/main.swift -o /tmp/voz-fluida
           /tmp/voz-fluida
+      # Hub chico de la voz (Juan eligió «Hub voz A», 24-nov-2026): la respuesta rápida primero al Apps Script chico (< 1 s);
+      # si falla, tarda más de 3 s o lo pasa al Hub, al Hub grande como hoy. La URL la da el Hub ("" = apagado). Lógica pura.
+      - name: Probar el Hub chico de la voz
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/VozFluidaReglas.swift Alma/RespaldoReglas.swift Alma/VozChicoReglas.swift Pruebas/VozChico/main.swift -o /tmp/voz-chico
+          /tmp/voz-chico
       # Voz híbrida (Hub #1012; Juan eligió «Híbrida B», 24-nov-2026): oye el iPhone, piensa el Hub y ElevenLabs solo pone la
       # voz de Alma. El interruptor (Hub y Ajustes), la voz por frases, las frases guardadas, el respaldo y la medición. Lógica pura.
       - name: Probar la voz híbrida

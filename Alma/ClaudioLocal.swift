@@ -455,7 +455,7 @@ final class ClaudioLocal: NSObject {
             if deRed { self.dejarDePensar(); self.guardarSinRed(t); return }
             if let r, !r.pasar {
                 self.tramos.via = r.via
-                if esp || r.porGuardar { self.post(VozFluidaReglas.pedidoGuardar(token: h.1, sesion: h.2, texto: t, hablar: r.hablar), a: h.0, timeout: 30) { _, _ in } }   // al Chat con Alma, sin hacer esperar la respuesta
+                if esp || r.porGuardar { self.post(VozFluidaReglas.pedidoGuardar(token: h.1, sesion: h.2, texto: t, hablar: r.hablar), a: h.0, timeout: 30) { [weak self] j, _ in self?.aprenderChico(j) } }   // al Chat con Alma (siempre el Hub grande), sin hacer esperar la respuesta
                 self.paso?(String(format: "Respuesta rápida del Hub en %.1f s", Date().timeIntervalSince(t0)) + (esp ? " (pensada antes)" : ""))
                 self.dejarDePensar()
                 self.decirHibrida(r.hablar, audio: r.audio)   // con la voz híbrida, ya trae la voz de Alma
@@ -463,14 +463,14 @@ final class ClaudioLocal: NSObject {
             }
             if let r, !r.puente.isEmpty { self.ultimoPuente = r.puente; self.decirEspera(r.puente) }   // «Claro, ya lo hago.»
             self.tramos.via = "secretaria" + (r.map { $0.via.isEmpty ? "" : " (" + $0.via + ")" } ?? "")
-            self.pedirCompleto(t, conNotas: conNotas, h)
+            self.pedirCompleto(t, conNotas: conNotas, h, yaRapida: r?.yaRapida ?? "")
         }
     }
 
     /// La acción calle de siempre (la secretaria completa, con su plazo de 15 s).
-    private func pedirCompleto(_ t: String, conNotas: String, _ h: (URL, String, String)) {
+    private func pedirCompleto(_ t: String, conNotas: String, _ h: (URL, String, String), yaRapida: String = "") {
         llamadas += 1; let mia = llamadas, t0 = Date()
-        let pc = RespaldoReglas.pedido(token: h.1, sesion: h.2, texto: conNotas, alter: modo == .maricarmen ? MaricarmenReglas.alter : nil, vozMaricarmen: vozES)
+        let pc = RespaldoReglas.pedido(token: h.1, sesion: h.2, texto: conNotas, alter: modo == .maricarmen ? MaricarmenReglas.alter : nil, vozMaricarmen: vozES, yaRapida: yaRapida)
         post(hibrida && hibridaSigue ? VozHibridaReglas.conVoz(pc) : pc, a: h.0, timeout: VozFluidaReglas.esperaCompleto) { [weak self] j, err in   // la respuesta llega aunque tarde (con el tecleo y «Sigo en eso, te aviso.»)
             guard let self, self.vivo, self.llamadas == mia else { return }
             if self.hibrida, j != nil, !VozHibridaReglas.sigue(j) { self.hibridaSigue = false; self.paso?("Voz híbrida: el Hub dijo que pare (" + String((j?["vozMotivo"] as? String ?? "").prefix(80)) + "); sigue la voz local") }
@@ -510,7 +510,7 @@ final class ClaudioLocal: NSObject {
         }
         olvidarEspec()   // lo pensado antes era otra frase: se tira
         let pr = VozFluidaReglas.pedidoRapido(token: h.1, sesion: h.2, texto: texto, puenteAnterior: ultimoPuente)
-        post(hibrida && hibridaSigue ? VozHibridaReglas.conVoz(pr) : pr, a: h.0, timeout: VozFluidaReglas.esperaRapida) { [weak self] j, err in
+        postRapida(pr, hub: h.0, timeout: VozFluidaReglas.esperaRapida) { [weak self] j, err in
             if let self, self.hibrida, j != nil, !VozHibridaReglas.sigue(j) { self.hibridaSigue = false }
             let codigo = err.map { ($0 as NSError).code }
             let deRed = j == nil && RespaldoReglas.sinInternet(codigo: codigo, hayRed: Senal.shared.hayRed)
@@ -527,7 +527,7 @@ final class ClaudioLocal: NSObject {
         guard Senal.shared.hayRed, let h = hubDatos() else { return }
         especVuelta += 1; let mia = especVuelta
         especTexto = t; especRes = nil; especEnVuelo = true; especEspera = nil
-        post(VozFluidaReglas.pedidoRapido(token: h.1, sesion: h.2, texto: t, especulativo: true), a: h.0, timeout: 8) { [weak self] j, _ in
+        postRapida(VozFluidaReglas.pedidoRapido(token: h.1, sesion: h.2, texto: t, especulativo: true), hub: h.0, timeout: 8, conVoz: false) { [weak self] j, _ in
             guard let self, self.vivo, self.especVuelta == mia else { return }
             self.especEnVuelo = false
             let r = VozFluidaReglas.rapida(j)
@@ -537,6 +537,37 @@ final class ClaudioLocal: NSObject {
     }
 
     private func olvidarEspec() { especVuelta += 1; especTexto = nil; especRes = nil; especEnVuelo = false; especEspera = nil }
+
+    // MARK: - El Hub chico de la voz (VozChicoReglas; Hub voz A)
+
+    /// La respuesta rápida: primero el Hub chico (arranca en < 1 s) si el Hub dio su URL; si no contesta en
+    /// VozChicoReglas.espera, falla o lo pasa al Hub, al Hub grande como siempre (con la voz híbrida si toca).
+    private func postRapida(_ cuerpo: [String: Any], hub: URL, timeout: TimeInterval, conVoz: Bool? = nil, _ listo: @escaping ([String: Any]?, Error?) -> Void) {
+        let voz = conVoz ?? (hibrida && hibridaSigue)
+        let alHub: () -> Void = { [weak self] in
+            guard let self else { return }
+            self.post(voz ? VozHibridaReglas.conVoz(cuerpo) : cuerpo, a: hub, timeout: timeout) { [weak self] j, err in self?.aprenderChico(j); listo(j, err) }
+        }
+        guard let chico = VozChicoReglas.primero(guardada: UserDefaults.standard.string(forKey: VozChicoReglas.clave), hibrida: voz, hub: hub) else { alHub(); return }
+        let t0 = Date()
+        post(cuerpo, a: chico, timeout: VozChicoReglas.espera) { [weak self] j, err in
+            guard let self else { return }
+            if VozChicoReglas.sirve(j) {
+                self.paso?(String(format: "Hub chico en %.1f s", Date().timeIntervalSince(t0)))
+                listo(j, nil); return
+            }
+            self.paso?("Hub chico: " + VozChicoReglas.porQue(j, tardo: err.map { ($0 as NSError).code } == NSURLErrorTimedOut) + "; sigue el Hub")
+            alHub()
+        }
+    }
+
+    /// El Hub manda la URL del chico en sus respuestas: se guarda, o se borra con "" (VOZ_CHICO_ON = 0).
+    private func aprenderChico(_ j: [String: Any]?) {
+        guard let u = VozChicoReglas.urlDe(j) else { return }
+        let d = UserDefaults.standard
+        if u.isEmpty { if d.string(forKey: VozChicoReglas.clave) != nil { d.removeObject(forKey: VozChicoReglas.clave); paso?("Hub chico: apagado, todo al Hub") } }
+        else if d.string(forKey: VozChicoReglas.clave) != u { d.set(u, forKey: VozChicoReglas.clave); paso?("Hub chico: listo") }
+    }
 
     // MARK: - El Hub
 
@@ -560,7 +591,7 @@ final class ClaudioLocal: NSObject {
         paso?(VozFluidaReglas.linea(tramos))
         guard Senal.shared.hayRed, let h = hubDatos() else { return }
         let rg = VozFluidaReglas.registro(token: h.1, sesion: h.2, modo: modoRegistro, tramos)
-        post(hibrida ? VozHibridaReglas.marcarTurno(rg) : rg, a: h.0, timeout: 20) { _, _ in }
+        post(hibrida ? VozHibridaReglas.marcarTurno(rg) : rg, a: h.0, timeout: 20) { [weak self] j, _ in self?.aprenderChico(j) }   // el Hub dice la URL del Hub chico ("" = no usarlo)
     }
 
     /// Maricarmen con su voz de ElevenLabs (a prueba; MaricarmenReglas.vozElevenLabs): el interruptor de Voces locales.
