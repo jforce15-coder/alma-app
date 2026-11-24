@@ -15,6 +15,8 @@ import WebKit
 ///   { accion: "avisos", que, tipo, nivel, por } → niveles de las notificaciones → AlmaAvisos.evento({ hablado, telefono })
 ///   { accion: "navegador", pos }             → Alma se llevó a una de las 8 posiciones: barra de búsqueda lista ("" = volvió al centro)
 ///   { accion: "atajos", que, nombre, on }   → Atajos permitidos (AtajosIOS.swift) → AlmaAtajos.evento({ lista, todos })
+///   { accion: "bloqueo", que, on }          → Bloqueo de rastreadores y anuncios del navegador (que: estado · poner · medir) (Bloqueo.swift)
+///                                              → AlmaBloqueo.evento({ on, listo, reglas, error, midiendo, medida })
 ///   { accion: "notif", que: "probarSiri" }  → «Probar con Siri» (NotifArmar.swift) → AlmaNotif.evento({ tipo: "prueba", ok, en, error })
 ///   { accion: "fotosContactos", numeros }   → la foto de los Contactos del iPhone solo de esos números (FotosContactosIOS.swift, Hub #567 T4) → AlmaFotosCt.evento({ permiso, fotos })
 ///   { accion: "anilloBle" }                  → abre el Diagnóstico del anillo (Bluetooth) (DiagnosticoAnillo.swift)
@@ -118,6 +120,15 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             default: break
             }
             responder("AlmaAtajos.evento", [AtajosPermitidos.resumen])
+        case "bloqueo":   // Ajustes → Voz y modos → «Navegador de Alma» (Bloqueo.swift): { que: "estado" | "poner" | "medir", on }
+            let b = Bloqueo.shared
+            switch d["que"] as? String ?? "" {
+            case "poner": b.poner((d["on"] as? Bool) ?? true)
+            case "medir": b.medir { [weak self] in self?.responder("AlmaBloqueo.evento", [Bloqueo.shared.estado]) }
+            default: break
+            }
+            responder("AlmaBloqueo.evento", [b.estado])   // al momento y, si todavía se prepara, otra vez al estar lista
+            if !b.listo { b.cuandoListo { [weak self] in self?.responder("AlmaBloqueo.evento", [Bloqueo.shared.estado]) } }
         case "notif":   // Ajustes → Notificaciones → «Probar con Siri»: a los 15 s, como mensaje de Alma, para oír si Siri la anuncia
             guard (d["que"] as? String) == "probarSiri" else { return }
             Notificaciones.shared.probarSiri { [weak self] ok, error in

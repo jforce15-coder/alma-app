@@ -21,6 +21,8 @@ extension Notification.Name {
 /// · Control: tocar, escribir y bajar, una acción a la vez, con una pausa humana antes de cada una y un tope por sitio.
 /// · Pausa de privacidad: con una contraseña, un código, una tarjeta o un captcha a la vista, nada lee ni actúa; responde
 ///   te_toca y Alma le dice a Juan «te toca a ti».
+/// Ideas de Obscura (24-nov-2026, LecturaPagina.swift): leer_pagina trae el texto principal tipo Readability y los formularios;
+/// abrir ya trae el comienzo del texto; antes de tocar o escribir, y después, se espera a que la página esté de verdad lista.
 final class ManosAlma {
     static let shared = ManosAlma()
     weak var nav: Navegador?
@@ -84,9 +86,14 @@ final class ManosAlma {
         ocupada = true
         DispatchQueue.main.asyncAfter(deadline: .now() + NavegadorReglas.pausa(nombre, azar: Double.random(in: 0...1))) { [weak self] in
             guard let self else { return }
-            // Durante la pausa pudo aparecer una contraseña o un captcha.
-            if let m = self.nav?.privada { self.ocupada = false; fin(ManosAlma.teToca(m), false); return }
-            self.hacer(nombre, p) { [weak self] r, e in self?.ocupada = false; fin(r, e) }
+            // Antes de actuar, la página tiene que estar de verdad lista (idea de Obscura, LecturaPagina.swift): red quieta,
+            // DOM quieto y sin ruedas de «cargando». Al tope se actúa igual y la respuesta lo dice.
+            self.esperarLista(tope: NavegadorReglas.topeActuar) { [weak self] lista in
+                guard let self else { return }
+                // Durante la pausa (o la espera) pudo aparecer una contraseña o un captcha.
+                if let m = self.nav?.privada { self.ocupada = false; fin(ManosAlma.teToca(m), false); return }
+                self.hacer(nombre, p) { [weak self] r, e in self?.ocupada = false; fin(ManosAlma.conNota(r, lista), e) }
+            }
         }
     }
 
@@ -99,8 +106,10 @@ final class ManosAlma {
         }
         let id = ManosAlma.texto(p["id"])
         switch nombre {
-        case "leer_pagina":
-            js("leer", ["para": ManosAlma.texto(p["para"])]) { r in fin(r.map(ManosAlma.json) ?? ManosAlma.sinRespuesta, r == nil) }
+        case "leer_pagina":   // si la página todavía carga, un momento (hasta 3 s) para no leerla a medias
+            esperarLista(tope: 3) { [weak self] _ in
+                self?.js("leer", ["para": ManosAlma.texto(p["para"])]) { r in fin(r.map(ManosAlma.json) ?? ManosAlma.sinRespuesta, r == nil) }
+            }
         case "senalar":
             js("senalar", ["id": id, "texto": ManosAlma.texto(p["texto"])]) { r in fin(r.map(ManosAlma.json) ?? ManosAlma.sinRespuesta, r == nil || r?["error"] != nil) }
         case "escribir":
@@ -154,11 +163,13 @@ final class ManosAlma {
         }
     }
 
-    /// Después de tocar (o de Enter): espera a que la página reaccione y dice qué cambió, o que no se pudo confirmar.
+    /// Después de tocar (o de Enter): espera a que la página reaccione y esté lista, y dice qué cambió, o que no se pudo confirmar.
+    /// El primer segundo siempre se espera: lo que la página pide al tocar todavía no se ve como petición hasta que termina.
     private func resultado(_ r: [String: Any], _ fin: @escaping (String, Bool) -> Void) {
         var o = r; o["antes"] = nil
         let antes = r["antes"] as? [String: Any] ?? [:]
-        esperarCarga(desde: Date()) { [weak self] in
+        esperarLista(tope: NavegadorReglas.topeDespues, minimo: 1) { [weak self] lista in
+            if case .tope(let porque) = lista { o["nota_pagina"] = "La página no terminó de estar lista (" + porque + ")." }
             guard let self else { return }
             self.js("estado", [:]) { e in
                 let web = self.nav?.web
@@ -190,25 +201,29 @@ final class ManosAlma {
         guard let nav else { fin(ManosAlma.sinRespuesta, true); return }
         permiso = nil
         nav.abrir(texto: t)
-        esperarCarga(desde: Date()) { [weak self] in
-            let web = self?.nav?.web
+        // Se espera a que esté de verdad lista (hasta 10 s) y se manda ya lo principal de la página: Alma no tiene que pedir
+        // leer_pagina para saber qué abrió (con la pausa de privacidad no va nada de la página).
+        esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 0.6) { [weak self] lista in
+            guard let self else { return }
+            let web = self.nav?.web
             var o: [String: Any] = ["ok": true, "que": "Abrí la página en el navegador de Alma.",
                                     "ahora": ["titulo": web?.title ?? "", "url": web?.url?.absoluteString ?? ""]]
-            if web?.isLoading == true { o["nota"] = "Sigue cargando; espera un momento antes de leer_pagina." }
-            fin(ManosAlma.json(o), false)
-        }
-    }
-
-    /// Un momento para que la página reaccione y, si está cargando, hasta 8 s para que termine.
-    private func esperarCarga(desde: Date, _ listo: @escaping () -> Void) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-            let t = Date().timeIntervalSince(desde)
-            if t < 1.2 || (self?.nav?.web.isLoading == true && t < 8) { self?.esperarCarga(desde: desde, listo) } else { listo() }
+            if case .tope(let porque) = lista { o["nota"] = "No terminó de cargar (" + porque + "); espera un momento antes de leer_pagina." }
+            if let m = self.nav?.privada { o["te_toca"] = true; o["motivo"] = m.rawValue; o["instruccion"] = m.paraAlma; fin(ManosAlma.json(o), false); return }
+            self.js("leer", ["para": ""]) { r in
+                if let r, r["te_toca"] == nil, r["error"] == nil {
+                    let x = (r["texto"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !x.isEmpty { o["resumen"] = String(x.prefix(700)) + (x.count > 700 ? "…" : "") }
+                    o["elementos"] = r["total"]
+                    o["nota_lectura"] = "Es solo el comienzo del texto. Para botones, campos y números, usa leer_pagina."
+                }
+                fin(ManosAlma.json(o), false)
+            }
         }
     }
 
     /// Corre el JS de las manos en la página (su propio mundo) y devuelve lo que contestó.
-    private func js(_ cmd: String, _ args: [String: Any], _ fin: @escaping ([String: Any]?) -> Void) {
+    func js(_ cmd: String, _ args: [String: Any], _ fin: @escaping ([String: Any]?) -> Void) {
         var args = args; args["libre"] = nav?.privadaLiberada ?? false   // «Listo» en «Te toca a ti» (solo esa página)
         guard let web = nav?.web, let d = try? JSONSerialization.data(withJSONObject: args), let a = String(data: d, encoding: .utf8) else { fin(nil); return }
         let codigo = Navegador.jsPrivada + "\n" + ManosAlma.script + "\n;window.__almaManos('" + cmd + "', " + a + ");"
@@ -357,7 +372,90 @@ final class ManosAlma {
 
   /* Sin acentos y en minúsculas, para buscar lo que Alma pide (para). */
   function llano(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
-  function leer(para) {
+  /* ── Leer rápido (idea de Obscura): el texto principal tipo Readability, sin esperar al dibujo completo ── */
+  var FUERA = 'nav,header,footer,aside,[role=navigation],[role=banner],[role=contentinfo],[role=complementary],[aria-hidden=true],script,style,noscript,template';
+  /* Puntos como Readability: cada párrafo suma a su contenedor (y la mitad al de arriba); muchos enlaces restan. */
+  function principal() {
+    var puntos = new Map(), mejor = null, max = 0;
+    document.querySelectorAll('p,pre,li,td,blockquote,dd,h2,h3').forEach(function (e) {
+      if (e.closest(FUERA) || e.closest('#__alma_senal')) return;
+      var t = limpio(e.textContent); if (t.length < 25) return;
+      var s = 1 + (t.split(/[,،、]/).length - 1) + Math.min(3, Math.floor(t.length / 100));
+      var a = e.parentElement, b = a && a.parentElement;
+      if (a) puntos.set(a, (puntos.get(a) || 0) + s);
+      if (b) puntos.set(b, (puntos.get(b) || 0) + s / 2);
+    });
+    puntos.forEach(function (s, e) {
+      if (e === document.documentElement) return;
+      var total = limpio(e.textContent).length || 1, enl = 0;
+      e.querySelectorAll('a').forEach(function (a) { enl += limpio(a.textContent).length; });
+      var f = s * (1 - Math.min(1, enl / total));
+      if (f > max) { max = f; mejor = e; }
+    });
+    var raiz = mejor || document.querySelector('main,[role=main],article') || document.body;
+    var texto = raiz ? String(raiz.innerText || '') : '';
+    if (texto.replace(/\s+/g, '').length < 200) { raiz = document.querySelector('main,[role=main],article') || document.body; texto = raiz ? String(raiz.innerText || '') : ''; }
+    var h1 = document.querySelector('h1');
+    if (h1 && raiz && !raiz.contains(h1) && visible(h1)) texto = limpio(h1.innerText, 200) + '\n' + texto;
+    return texto.replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
+  }
+  /* Los formularios a la vista: sus campos y su botón de enviar, con los mismos números de la lista. */
+  function formularios() {
+    var out = [];
+    document.querySelectorAll('form').forEach(function (f) {
+      if (out.length >= 6 || f.closest('#__alma_senal') || !visible(f)) return;
+      var campos = [], boton = '';
+      f.querySelectorAll(SEL).forEach(function (e) {
+        if (e.disabled || !visible(e)) return;
+        var R = rol(e), ty = (e.getAttribute('type') || '').toLowerCase();
+        if (R === 'botón') { if (!boton && (ty === 'submit' || ty === 'image' || (e.tagName === 'BUTTON' && !ty))) boton = marcar(e) + ' · ' + (etiqueta(e) || 'Enviar'); return; }
+        if (R === 'enlace') return;
+        campos.push(marcar(e) + ' · ' + (etiqueta(e) || 'sin nombre') + (R === 'contraseña' || sensible(e) ? ' (lo escribe Juan)' : ''));
+      });
+      if (!campos.length) return;
+      var nom = f.getAttribute('aria-label') || '';
+      if (!nom) { var h = f.querySelector('legend,h1,h2,h3,h4'); if (h) nom = h.innerText; }
+      var o = { nombre: limpio(nom, 60) || (busqueda(f) ? 'Búsqueda' : 'Formulario'), campos: campos.slice(0, 12) };
+      if (boton) o.enviar = boton + (busqueda(f) ? '' : ' ⚠');
+      out.push(o);
+    });
+    return out;
+  }
+  /* Fotos, videos, mapas o lienzos grandes a la vista: lo que el texto no cuenta (entonces va la captura). */
+  function medios() {
+    var n = 0, area = 0, A = innerWidth * innerHeight || 1;
+    document.querySelectorAll('img,video,canvas,iframe,svg,picture,[style*="background-image"]').forEach(function (e) {
+      if (e.closest('#__alma_senal')) return;
+      var r = e.getBoundingClientRect(); if (!enPantalla(r)) return;
+      var w = Math.min(r.right, innerWidth) - Math.max(r.left, 0), h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+      if (w <= 0 || h <= 0 || w * h < A * 0.08 || !visible(e)) return;
+      n++; area += w * h;
+    });
+    return { medios: n, pantalla: Math.min(1, Math.round(100 * area / A) / 100) };
+  }
+  /* ¿Está lista? Lo mide el vigía (LecturaPagina.jsVigia); sin él, las peticiones ya terminadas de la página. */
+  var RUEDAS = '[aria-busy=true],[role=progressbar],progress,.spinner,.loader,.loading,.skeleton,.shimmer,[class*=spinner],[class*=Spinner],[class*=loader],[class*=Loader],[class*=skeleton],[class*=Skeleton],[class*=shimmer],[class*=Shimmer]';
+  function ruedas() {
+    var n = 0;
+    document.querySelectorAll(RUEDAS).forEach(function (e) {
+      if (n > 20 || e === document.body || e === document.documentElement || e.closest('#__alma_senal')) return;
+      if (e.getAttribute('role') === 'progressbar' && e.getAttribute('aria-valuenow') && e.getAttribute('aria-valuenow') === e.getAttribute('aria-valuemax')) return;
+      var r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || !enPantalla(r) || !visible(e)) return;
+      n++;
+    });
+    return n;
+  }
+  function medir() {
+    var v = window.__almaVigia, ahora = performance.now(), ult = 0;
+    try {
+      performance.getEntriesByType('resource').forEach(function (x) { if (x.responseEnd > ult) ult = x.responseEnd; });
+      var nv = performance.getEntriesByType('navigation')[0]; if (nv && nv.responseEnd > ult) ult = nv.responseEnd;
+    } catch (x) {}
+    if (v && v.red > ult) ult = v.red;
+    return { estado: document.readyState, red: Math.round(ahora - ult), dom: v ? Math.round(ahora - v.dom) : 10000, ruedas: ruedas() };
+  }
+
+  function leer(para, conMedida) {
     var pv = privada(); if (pv) return pv;
     limpiarSenal(); olvidar();
     var palabras = llano(para).split(/[^a-z0-9ñ]+/).filter(function (w) { return w.length > 2; });
@@ -382,17 +480,21 @@ final class ManosAlma {
     fuera.sort(function (a, b) { return a.y - b.y; });
     /* Barato (lección de agent-browser): la lista numerada y poco texto. Con «para», solo las líneas que importan. */
     var lista = dentro.slice(0, 50).concat(fuera.slice(0, Math.max(10, 70 - Math.min(50, dentro.length)))).map(function (x) { return x.l; });
-    var raiz = document.querySelector('main,[role=main],article') || document.body;
-    var texto = raiz ? String(raiz.innerText || '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim() : '';
+    /* Sin «para», el texto principal (tipo Readability); con «para», las líneas de toda la página que importan. */
+    var texto = principal();
     if (palabras.length) {
-      var hay = texto.split('\n').filter(importa);
-      if (hay.length) texto = hay.join('\n');
+      var todo = document.body ? String(document.body.innerText || '') : '';
+      var hay = todo.split('\n').map(function (x) { return limpio(x); }).filter(function (x) { return x && importa(x); });
+      if (hay.length) texto = hay.slice(0, 60).join('\n');
     }
     var max = palabras.length ? 1500 : 2500;
     var sc = document.scrollingElement || document.documentElement;
     var pos = sc.scrollHeight > innerHeight ? Math.round(100 * sc.scrollTop / Math.max(1, sc.scrollHeight - innerHeight)) : 100;
-    return { titulo: document.title, url: location.href, elementos: lista, total: dentro.length + fuera.length,
+    var out = { titulo: document.title, url: location.href, elementos: lista, total: dentro.length + fuera.length,
       texto: texto.length > max ? texto.slice(0, max - 1) + '…' : texto, bajado: pos + '%', nota: '⚠ = compra, paga, envía, borra o confirma: pide permiso antes de tocarlo.' };
+    var fs = formularios(); if (fs.length) out.formularios = fs;
+    if (conMedida) { var md = medios(); out.medida = { caracteres: texto.length, elementos: dentro.length, medios: md.medios, pantalla: md.pantalla }; }
+    return out;
   }
 
   /* ── El señalador: un círculo durazno con su etiqueta y una flechita, encima de todo, sin tapar los toques ── */
@@ -533,7 +635,8 @@ final class ManosAlma {
     a = a || {};
     libre = a.libre === true;
     try {
-      if (cmd === 'leer') return res(leer(a.para));
+      if (cmd === 'leer') return res(leer(a.para, a.medir === true));
+      if (cmd === 'medir') return res(medir());
       if (cmd === 'senalar') return res(senalar(a.id, a.texto));
       if (cmd === 'tocar') return res(tocar(a.id, a.confirmado === true));
       if (cmd === 'escribir') return res(escribir(a.id, a.texto, a.enter === true));

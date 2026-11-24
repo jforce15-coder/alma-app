@@ -516,11 +516,13 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// va en la ficha de la llamada; la captura la lee el Hub (almaFoto, la misma del chat) y llega como contexto en unos
     /// segundos. Con la llamada ya abierta, la captura nueva va como contexto («mira esto ahora»).
     /// Con `privada` (pausa de privacidad del navegador) no hay captura y Alma sabe que esa pantalla es solo de Juan.
-    func hablarSobrePantalla(captura: String?, titulo: String, direccion: String, privada: Bool = false) {
+    /// `lectura`: el texto de la página (LecturaPagina) cuando basta; entonces no se manda la captura a la IA.
+    func hablarSobrePantalla(captura: String?, lectura: String? = nil, titulo: String, direccion: String, privada: Bool = false) {
         var donde = titulo.isEmpty ? direccion : "«" + titulo + "»" + (direccion.isEmpty ? "" : " (" + direccion + ")")
         if privada { donde += " — PANTALLA PRIVADA (contraseña, código, tarjeta o «soy humano»): no te llega captura y no la pidas; dile «te toca a ti» si pregunta por eso" }
         if estado == .hablando || estado == .conectando {
-            if let captura { describir(captura, aviso: "Juan te muestra otra pantalla: " + donde + ".") }
+            if let lectura { verPantalla(PantallaVista.leidaPagina(lectura, aviso: "Juan te muestra otra pantalla: " + donde + "."), paso: "Página leída sin captura") }
+            else if let captura { describir(captura, aviso: "Juan te muestra otra pantalla: " + donde + ".") }
             else if !privada { sinCaptura() }
             return
         }
@@ -528,14 +530,15 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // Sin el permiso del micrófono (nunca se preguntó), se pide ahora con la app abierta y después se llama.
         if AVAudioSession.sharedInstance().recordPermission == .undetermined {
             AVAudioSession.sharedInstance().requestRecordPermission { [weak self] ok in
-                DispatchQueue.main.async { if ok { self?.hablarSobrePantalla(captura: captura, titulo: titulo, direccion: direccion, privada: privada) } }
+                DispatchQueue.main.async { if ok { self?.hablarSobrePantalla(captura: captura, lectura: lectura, titulo: titulo, direccion: direccion, privada: privada) } }
             }
             return
         }
         desdePantalla = true; pantalla = donde
         hablar()
         guard estado == .conectando else { pantalla = nil; return }
-        if let captura { describir(captura, aviso: nil) } else if !privada { sinCaptura() }
+        if let lectura { verPantalla(PantallaVista.leidaPagina(lectura, aviso: nil), paso: "Página leída sin captura") }
+        else if let captura { describir(captura, aviso: nil) } else if !privada { sinCaptura() }
     }
     /// La app no pudo tomar la captura (sin pausa de privacidad): Alma lo sabe y no espera una lectura que nunca llega.
     private func sinCaptura() { verPantalla(PantallaVista.sinLectura("la app no pudo tomar la captura"), paso: "No pude tomar la captura") }
