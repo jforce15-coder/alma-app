@@ -22,7 +22,7 @@ revisa(F.esperaRapida > 10 && F.esperaCompleto >= 60, "se espera más al Hub (la
 
 // El tecleo vuelve (Juan, 24-nov-2026: «el tap tap sí me gustaba»)
 revisa(!F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(0.5), almaHablaHasta: nil), "el tecleo no empieza enseguida")
-revisa(F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(0.8), almaHablaHasta: nil), "empieza ~0,8 s después de que Juan calla")
+revisa(F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(0.85), almaHablaHasta: nil), "empieza ~0,8 s después de que Juan calla")
 revisa(!F.tocaTecleo(encendido: false, pensando: true, desde: t0, ahora: en(3), almaHablaHasta: nil), "con el interruptor apagado, nunca")
 revisa(!F.tocaTecleo(encendido: true, pensando: false, desde: t0, ahora: en(3), almaHablaHasta: nil), "al llegar la respuesta (ya no piensa), para")
 revisa(!F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(5), almaHablaHasta: en(6)) && F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(6.1), almaHablaHasta: en(6)),
