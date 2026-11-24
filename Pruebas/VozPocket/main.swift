@@ -55,7 +55,7 @@ revisa(!G.finValido(paso: 3, tokens: 15) && G.finValido(paso: 15, tokens: 15), "
 
 // MARK: - Las voces que trae la app
 
-for v in [G.claudio, G.maricarmen, G.alma] {
+for v in [G.claudio, G.maricarmen, G.alma, G.almaAguda, G.almaGrave] {
     let u = URL(fileURLWithPath: "Alma/Recursos/Voces/\(v.id).bin")
     let e = (try? Data(contentsOf: u)).flatMap { G.embeddings($0) }
     revisa(e != nil && e!.count / G.condicion > 100 && e!.count / G.condicion < 400, "la voz \(v.nombre) viene en la app (\(e.map { $0.count / G.condicion } ?? 0) filas de 1024)")
@@ -67,6 +67,36 @@ let ea = (try? Data(contentsOf: URL(fileURLWithPath: "Alma/Recursos/Voces/alma_g
 let em = (try? Data(contentsOf: URL(fileURLWithPath: "Alma/Recursos/Voces/maricarmen_gratis.bin"))).flatMap { G.embeddings($0) }
 revisa(ea != nil && em != nil && Array(ea!.prefix(G.condicion)) == Array(em!.prefix(G.condicion)) && ea! != em!,
        "la voz de Alma empieza con el mismo BOS del modelo y no es la de Maricarmen")
+
+// MARK: - La voz de Alma: neutral de base, más aguda o más grave y pausada (Juan, 24-nov-2026)
+
+revisa(G.varianteAlma(nil) == .neutral && G.varianteAlma("") == .neutral && G.varianteAlma("Z") == .neutral,
+       "quien no elige (o trae algo raro guardado) queda con la neutral")
+revisa(G.varianteAlma("B") == .neutral && G.varianteAlma("A") == .aguda && G.varianteAlma("C") == .grave, "lo guardado → su variante")
+revisa(G.VarianteAlma.allCases == [.neutral, .aguda, .grave] && G.VarianteAlma.neutral.nombre == "Neutral (recomendada)"
+       && G.VarianteAlma.aguda.nombre == "Más aguda" && G.VarianteAlma.grave.nombre == "Más grave y pausada",
+       "el selector: «Neutral (recomendada)» primero, luego «Más aguda» y «Más grave y pausada»")
+revisa(G.voz(.alma, variante: .neutral) == G.alma && G.alma.id == "alma_gratis", "la neutral es alma_gratis (la de #187)")
+revisa(G.voz(.alma, variante: .aguda).id == "alma_gratis_aguda" && G.voz(.alma, variante: .grave).id == "alma_gratis_grave",
+       "elegir A o C cambia el archivo de voz de Alma")
+revisa(G.VarianteAlma.allCases.allSatisfy { G.voz(.claudio, variante: $0) == G.claudio && G.voz(.maricarmen, variante: $0) == G.maricarmen },
+       "la variante de Alma no toca a Claudio ni a Maricarmen")
+revisa(G.vocesAlma.allSatisfy { $0.personaje == .alma } && Set(G.vocesAlma.map(\.id)).count == 3, "tres voces de Alma, distintas")
+let ud = UserDefaults.standard, antes = ud.string(forKey: G.claveVarianteAlma)
+ud.removeObject(forKey: G.claveVarianteAlma)
+let sinElegir = G.voz(.alma)
+ud.set("A", forKey: G.claveVarianteAlma); let conA = G.voz(.alma)
+ud.set("C", forKey: G.claveVarianteAlma); let conC = G.voz(.alma)
+ud.set("B", forKey: G.claveVarianteAlma); let conB = G.voz(.alma)
+if let antes { ud.set(antes, forKey: G.claveVarianteAlma) } else { ud.removeObject(forKey: G.claveVarianteAlma) }
+revisa(sinElegir == G.alma && conA == G.almaAguda && conC == G.almaGrave && conB == G.alma,
+       "toda la voz local de Alma (voz(.alma)) usa la variante guardada; sin elegir, la neutral")
+let bins = G.vocesAlma.compactMap { voz -> [Float]? in
+    (try? Data(contentsOf: URL(fileURLWithPath: "Alma/Recursos/Voces/" + voz.id + ".bin"))).flatMap { G.embeddings($0) }
+}
+revisa(bins.count == 3 && bins.allSatisfy { Array($0.prefix(G.condicion)) == Array(bins[0].prefix(G.condicion)) }
+       && bins[0] != bins[1] && bins[0] != bins[2] && bins[1] != bins[2],
+       "las tres voces de Alma: mismo BOS del modelo y cada una distinta")
 
 // MARK: - Los silencios (Voz local conversacional)
 

@@ -259,6 +259,14 @@ final class PocketOnnx {
         if let e = voces[voz.id] { return e }
         guard let u = Bundle.main.url(forResource: voz.id, withExtension: "bin"), let d = try? Data(contentsOf: u),
               let emb = VozPocketReglas.embeddings(d) else { throw Falla.falta("la voz " + voz.nombre) }
+        // Una sola voz de Alma armada a la vez (cada estado pesa unos 50 MB): al armar una variante se sueltan las otras.
+        if voz.personaje == .alma {
+            for o in VozPocketReglas.vocesAlma where o.id != voz.id {
+                guard let viejo = voces.removeValue(forKey: o.id) else { continue }
+                for v in viejo { release(v) }
+                DispatchQueue.main.async { MotorPocket.calientes.remove(o.id) }
+            }
+        }
         let C = VozPocketReglas.condicion
         let vEmb = try tensor(emb, [1, emb.count / C, C]), vacia = try tensor([Float](), [1, 0, VozPocketReglas.latente])
         let inicial = try estadoInicial(estFlujo)
@@ -365,9 +373,10 @@ extension VocesLocales {
     }
 
     /// La voz gratis del personaje (con Kokoro de respaldo si está listo), o nil si aún no se bajó.
-    func motorGratis(_ p: VozKokoroReglas.Personaje, respaldo: MotorVoz?) -> MotorPocket? {
+    /// `voz`: otra voz gratis del mismo personaje (para escuchar una variante de Alma sin elegirla).
+    func motorGratis(_ p: VozKokoroReglas.Personaje, voz: VozPocketReglas.Voz? = nil, respaldo: MotorVoz?) -> MotorPocket? {
         guard gratisLista else { return nil }
-        let m = MotorPocket(voz: VozPocketReglas.voz(p), carpeta: carpetaGratis, respaldo: respaldo)
+        let m = MotorPocket(voz: voz ?? VozPocketReglas.voz(p), carpeta: carpetaGratis, respaldo: respaldo)
         m.preparar()
         return m
     }

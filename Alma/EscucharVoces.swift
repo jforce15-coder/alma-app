@@ -20,7 +20,7 @@ struct EscucharVocesSeccion: View {
 
     var body: some View {
         Section {
-            ForEach([VozPocketReglas.alma, VozPocketReglas.claudio, VozPocketReglas.maricarmen], id: \.id) { g in filaGratis(g) }
+            ForEach([VozPocketReglas.vozAlma(v.varianteAlma), VozPocketReglas.claudio, VozPocketReglas.maricarmen], id: \.id) { g in filaGratis(g) }
             ForEach(v.voces) { voz in fila(voz) }
             if !muestra.nota.isEmpty { Text(muestra.nota).font(Tipo.sans(12)).foregroundStyle(Tinta.suave) }
         } header: { Text("Escuchar las voces").font(Tipo.sans(12, .medium)) } footer: {
@@ -153,11 +153,12 @@ final class MuestraVoces: ObservableObject {
         siguiente()
     }
 
-    /// La voz gratis de Claudio o de Maricarmen (Hub #966): sin respaldo, para que no suene otra voz en su lugar.
+    /// La voz gratis de Claudio, de Maricarmen o de Alma (cualquiera de sus tres; Hub #966): sin respaldo, para que no suene
+    /// otra voz en su lugar.
     func sonarGratis(_ g: VozPocketReglas.Voz) {
         parar()
         let v = VocesLocales.shared
-        guard let m = v.motorGratis(g.personaje, respaldo: nil) else { nota = "Primero baja la voz gratis (arriba)."; v.descargarGratis(celular: true); return }
+        guard let m = v.motorGratis(g.personaje, voz: g, respaldo: nil) else { nota = "Primero baja la voz gratis (arriba)."; v.descargarGratis(celular: true); return }
         vuelta += 1
         let mia = vuelta, hzG = ClaudioLocalReglas.hzIphone
         sonando = g.id

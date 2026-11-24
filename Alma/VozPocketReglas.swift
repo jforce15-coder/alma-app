@@ -111,7 +111,41 @@ enum VozPocketReglas {
     /// Qwen3-TTS VoiceDesign (Apache-2.0; nada de ElevenLabs): mujer joven guatemalteca, cálida y con sonrisa, distinta de
     /// la de Maricarmen (de Madrid). Medida con Whisper entre tres candidatas: la que menos palabras perdió (12 %).
     static let alma = Voz(id: "alma_gratis", nombre: "Alma (gratis)", personaje: .alma)
-    static func voz(_ p: VozKokoroReglas.Personaje) -> Voz { p == .claudio ? claudio : p == .alma ? alma : maricarmen }
+
+    // MARK: - La voz de Alma (Juan, 24-nov-2026)
+
+    /// Juan: «La primera versión de Alma me gusta. No la más aguda ni la más grave. Déjalas como opciones para que el
+    /// usuario pueda seleccionar la voz de su preferencia, pero la neutral es la base». Las tres son clones de las voces de
+    /// Alma diseñadas con Qwen3-TTS VoiceDesign (alma_A, alma_B y alma_C; nada de ElevenLabs), hechos igual que alma_gratis.
+    /// Cada usuario elige la suya en Ajustes → Voces locales → Alma; quien no elige queda con la neutral.
+    enum VarianteAlma: String, CaseIterable, Equatable {
+        case neutral = "B", aguda = "A", grave = "C"
+        var nombre: String {
+            switch self {
+            case .neutral: return "Neutral (recomendada)"
+            case .aguda: return "Más aguda"
+            case .grave: return "Más grave y pausada"
+            }
+        }
+    }
+    static let almaAguda = Voz(id: "alma_gratis_aguda", nombre: "Alma (gratis, más aguda)", personaje: .alma)
+    static let almaGrave = Voz(id: "alma_gratis_grave", nombre: "Alma (gratis, más grave y pausada)", personaje: .alma)
+    /// Dónde se guarda la elegida (en este teléfono, de quien lo usa).
+    static let claveVarianteAlma = "voz_alma_variante"
+    /// Lo guardado → la variante. Nada guardado o algo que no se entiende: la neutral.
+    static func varianteAlma(_ guardado: String?) -> VarianteAlma { guardado.flatMap { VarianteAlma(rawValue: $0) } ?? .neutral }
+    static func vozAlma(_ v: VarianteAlma) -> Voz { v == .aguda ? almaAguda : v == .grave ? almaGrave : alma }
+    static var vocesAlma: [Voz] { VarianteAlma.allCases.map { vozAlma($0) } }
+
+    /// La voz gratis de cada personaje; la de Alma, la variante elegida.
+    static func voz(_ p: VozKokoroReglas.Personaje, variante: VarianteAlma) -> Voz {
+        p == .claudio ? claudio : p == .alma ? vozAlma(variante) : maricarmen
+    }
+    /// La voz gratis de cada personaje, con la variante de Alma que guardó quien usa el teléfono (toda la voz local de Alma
+    /// pasa por aquí: llamada, respaldo, Modo calle, Guía de camino, «Probar» y el precalentado).
+    static func voz(_ p: VozKokoroReglas.Personaje) -> Voz {
+        voz(p, variante: varianteAlma(UserDefaults.standard.string(forKey: claveVarianteAlma)))
+    }
 
     /// Las embeddings de una voz: float32 en filas de 1024 (la primera es el BOS). Otro tamaño o algo que no sea número: nil.
     static func embeddings(_ d: Data) -> [Float]? {
