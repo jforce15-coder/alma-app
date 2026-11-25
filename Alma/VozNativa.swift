@@ -2562,6 +2562,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         trabajando = (j["trabajando"] as? NSNumber)?.intValue ?? 0
         porRetomar = (j["pendientes"] as? NSNumber)?.intValue ?? 0
         AjustesNotif.guardar(j["notif_ajustes"])   // ajustes por tipo (Hub #551): con ellos se arma cada notificación
+        MomentoAviso.silencioHub = MomentoAviso.delHub(j["aviso_silencio_s"])   // el silencio antes del aviso hablado (Hub AVISO_SILENCIO_S; de fábrica 30 s)
         PushAlma.shared.configurar(j["push"])      // notificaciones push (Ticket #28): con qué registrarse en OneSignal; sin eso, nada
         let l = j["avisos"] as? [[String: Any]] ?? []
         if !l.isEmpty {

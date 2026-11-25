@@ -1,0 +1,37 @@
+// Pruebas de cuándo Alma dice un aviso en voz alta (Alma/MomentoAviso.swift, Juan 25-nov-2026).
+//   swiftc Alma/MomentoAviso.swift Pruebas/MomentoAviso/main.swift -o /tmp/momento-aviso && /tmp/momento-aviso
+// Las corre el robot en cada PR (testflight.yml, «Probar el momento de los avisos»).
+import Foundation
+
+var fallos = 0
+func revisa(_ ok: Bool, _ que: String, linea: Int = #line) {
+    if ok { print("✓ " + que) } else { fallos += 1; print("✗ " + que + " (línea \(linea))") }
+}
+
+let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+func en(_ s: TimeInterval) -> Date { t0.addingTimeInterval(s) }
+
+// Dónde
+revisa(MomentoAviso.puedeHablar(calle: true, conferencia: false), "en el Modo calle sí")
+revisa(MomentoAviso.puedeHablar(calle: false, conferencia: true), "en conferencia sí")
+revisa(!MomentoAviso.puedeHablar(calle: false, conferencia: false), "fuera de esos modos (la app abierta o dormida), nunca voz")
+revisa(MomentoAviso.esperaRespuesta(.conferencia) && !MomentoAviso.esperaRespuesta(.calle), "conferencia espera respuesta; el Modo calle no")
+
+// Cuándo
+revisa(MomentoAviso.silencioDeFabrica == 30 && MomentoAviso.silencio == 30, "de fábrica, 30 s de silencio")
+revisa(MomentoAviso.falta(ahora: en(100), ultimaVoz: nil, finInteraccion: nil) == 0, "sin voz reciente: ya")
+revisa(MomentoAviso.falta(ahora: en(10), ultimaVoz: en(0), finInteraccion: nil) == 20, "alguien habló hace 10 s: faltan 20")
+revisa(MomentoAviso.falta(ahora: en(30), ultimaVoz: en(0), finInteraccion: nil) == 0, "a los 30 s de silencio: ya")
+revisa(MomentoAviso.falta(ahora: en(3), ultimaVoz: en(1), finInteraccion: en(0)) == 0, "justo al terminar una interacción (con su eco): ya")
+revisa(MomentoAviso.falta(ahora: en(6), ultimaVoz: en(4), finInteraccion: en(0)) == 28, "si alguien volvió a hablar después de la interacción, espera el silencio")
+revisa(MomentoAviso.falta(ahora: en(20), ultimaVoz: en(0), finInteraccion: en(0)) == 10, "pasada la ventana de fin, cuenta el silencio")
+
+// El Hub manda el tiempo
+revisa(MomentoAviso.delHub(NSNumber(value: 45)) == 45, "el Hub lo cambia (45 s)")
+revisa(MomentoAviso.delHub(NSNumber(value: 2)) == nil && MomentoAviso.delHub(nil) == nil && MomentoAviso.delHub("x") == nil, "fuera de 5 a 300 s o sin dato: de fábrica")
+MomentoAviso.silencioHub = 45
+revisa(MomentoAviso.falta(ahora: en(30), ultimaVoz: en(0), finInteraccion: nil) == 15, "con 45 s del Hub, a los 30 s faltan 15")
+MomentoAviso.silencioHub = nil
+
+if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
+print("OK")
