@@ -126,4 +126,24 @@ enum FalloAppReglas {
         if !b.isEmpty { t += " · en segundo plano: " + b }
         return recortar(t)
     }
+
+    // MARK: - La memoria (guardia 25-nov-2026: iOS cerraba la app a media llamada, sin informe de fallo)
+
+    /// Para la última señal de vida de la llamada: cuánta memoria usa la app (phys_footprint, lo que cuenta iOS para cerrarla)
+    /// y cuánta le queda antes del límite (os_proc_available_memory). En MB.
+    static func memoria(huella: Int?, libre: Int?) -> String {
+        guard let h = huella, h > 0 else { return "" }
+        let mb = { (b: Int) in b / 1_048_576 }
+        return " · memoria \(mb(h)) MB" + (libre.map { $0 > 0 ? ", le quedan \(mb($0)) MB" : "" } ?? "")
+    }
+    /// La memoria más alta del día anterior que cuenta iOS (MXMemoryMetric.peakMemoryUsage), en MB.
+    static func picoMemoria(_ mb: Int) -> String? { mb > 0 ? "Memoria más alta de ayer (iOS): \(mb) MB" : nil }
+    /// iOS la marcó por usar mucha CPU (MXCPUExceptionDiagnostic): segundos de CPU en cuántos segundos.
+    static func cpu(total: Double, en muestreo: Double, build: String?) -> String {
+        recortar("Uso alto de CPU (iOS" + (build.map { ", build " + $0 } ?? "") + String(format: "): %.0f s de CPU en %.0f s", total, muestreo))
+    }
+    /// La app se trabó (MXHangDiagnostic): cuántos segundos sin responder.
+    static func trabada(_ segundos: Double, build: String?) -> String {
+        recortar("La app se trabó (iOS" + (build.map { ", build " + $0 } ?? "") + String(format: "): %.1f s sin responder", segundos))
+    }
 }

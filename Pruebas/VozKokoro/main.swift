@@ -62,6 +62,18 @@ revisa(K.tokens("ˈola") == [156, 57, 54, 43], "ˈola → 156 57 54 43 (config.j
 revisa(K.tokens("xwˈan, ¿") == [66, 65, 156, 43, 56, 3, 16], "lo que no conoce (¿) se salta")
 revisa(K.tokens(String(repeating: "a", count: 900)).count == K.maxTokens, "una frase larguísima se corta en 508")
 
+// MARK: - Pasadas cortas (memoria, guardia 25-nov-2026)
+
+let corta = "ˈola, xwˈan"
+revisa(K.pasadas(corta) == [K.tokens(corta)], "una oración normal: una sola pasada, igual que antes")
+let fonLarga = Array(repeating: "lˈa ʎeɣˈaða ðel bjˈeɾnes", count: 14).joined(separator: ", ")
+let ps = K.pasadas(fonLarga)
+revisa(ps.count >= 2 && ps.allSatisfy { $0.count <= K.maxPasada }, "una oración larguísima: pasadas de hasta \(K.maxPasada) fonemas (\(ps.map(\.count)))")
+revisa(ps.flatMap { $0 }.filter { $0 != 3 && $0 != 16 } == K.tokens(fonLarga).filter { $0 != 3 && $0 != 16 }, "al partir no se pierde ningún fonema")
+revisa(ps.dropLast().allSatisfy { $0.last == 3 }, "se parte en una coma")
+revisa(K.pasadas(String(repeating: "a", count: 450)).map(\.count) == [200, 200, 50], "sin coma ni espacio: en el tope")
+revisa(K.pasadas("") == [], "nada que decir: ninguna pasada")
+
 // MARK: - Por frases
 
 revisa(K.frases("Listo. Ya quedó, Juan! ¿Seguimos?") == ["Listo.", "Ya quedó, Juan!", "¿Seguimos?"], "corta en . ! ?")

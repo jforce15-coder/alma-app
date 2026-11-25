@@ -394,11 +394,12 @@ extension VocesLocales {
     }
 
     /// La voz gratis del personaje (con Kokoro de respaldo si está listo), o nil si aún no se bajó.
-    /// `voz`: otra voz gratis del mismo personaje (para escuchar una variante de Alma sin elegirla).
-    func motorGratis(_ p: VozKokoroReglas.Personaje, voz: VozPocketReglas.Voz? = nil, respaldo: MotorVoz?) -> MotorPocket? {
+    /// `voz`: otra voz gratis del mismo personaje (para escuchar una variante de Alma sin elegirla). `abrir` false: el modelo
+    /// no se abre hasta que hable (es el respaldo de Kokoro: sus ~400 MB solo si Kokoro falla).
+    func motorGratis(_ p: VozKokoroReglas.Personaje, voz: VozPocketReglas.Voz? = nil, respaldo: MotorVoz?, abrir: Bool = true) -> MotorPocket? {
         guard gratisLista else { return nil }
         let m = MotorPocket(voz: voz ?? VozPocketReglas.voz(p), carpeta: carpetaGratis, respaldo: respaldo)
-        m.preparar()
+        if abrir { m.preparar() }
         return m
     }
 
