@@ -61,5 +61,13 @@ revisa(R.desdeArchivo("") == nil, "un archivo vacío no es un fallo")
 revisa(R.salidas(fondo: ["memoria": 0], frente: ["vigilante": 0]) == nil, "sin salidas raras, nada")
 revisa(R.salidas(fondo: ["memoria": 2, "vigilante": 0], frente: [:]) == "Salidas raras de ayer (iOS) · en segundo plano: memoria 2", "memoria en segundo plano")
 
+// MARK: - La memoria (guardia 25-nov-2026)
+
+revisa(R.memoria(huella: 412 * 1_048_576, libre: 1180 * 1_048_576) == " · memoria 412 MB, le quedan 1180 MB", "la última señal lleva la memoria y lo que queda")
+revisa(R.memoria(huella: nil, libre: 5) == "" && R.memoria(huella: 300 * 1_048_576, libre: nil) == " · memoria 300 MB", "sin dato, nada")
+revisa(R.picoMemoria(612) == "Memoria más alta de ayer (iOS): 612 MB" && R.picoMemoria(0) == nil, "la memoria más alta del día")
+revisa(R.cpu(total: 92, en: 180, build: "480") == "Uso alto de CPU (iOS, build 480): 92 s de CPU en 180 s", "uso alto de CPU")
+revisa(R.trabada(3.24, build: nil) == "La app se trabó (iOS): 3.2 s sin responder", "la app trabada")
+
 print(fallos == 0 ? "Todo bien" : "\(fallos) fallo(s)")
 exit(fallos == 0 ? 0 : 1)

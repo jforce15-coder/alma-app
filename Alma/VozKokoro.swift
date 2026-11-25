@@ -93,15 +93,18 @@ final class MotorKokoro: MotorVoz {
     func sintetizar(_ frase: String, hz: Int, trozo: @escaping (Data) -> Void, fin: @escaping (Bool) -> Void) {
         vuelta += 1
         let mia = vuelta
-        let tk = VozKokoroReglas.tokens(FonemasES.frase(frase, acento: ajustes.acento, excepciones: excepciones))
-        guard !tk.isEmpty else { fin(true); return }   // solo signos: nada que decir
-        let estilo = VozKokoroReglas.estilo(tabla, tokens: tk.count), velocidad = ajustes.velocidad
+        // En pasadas de hasta VozKokoroReglas.maxPasada fonemas (la memoria del modelo no crece sin tope).
+        let pasadas = VozKokoroReglas.pasadas(FonemasES.frase(frase, acento: ajustes.acento, excepciones: excepciones))
+        guard !pasadas.isEmpty else { fin(true); return }   // solo signos: nada que decir
+        let estilos = tabla, velocidad = ajustes.velocidad
         let modelo = VocesLocales.shared.modeloURL.path
         let t0 = Date()
         KokoroOnnx.cola.async {
             let r: (Data?, String)
             do {
-                let m = try KokoroOnnx.abrir(modelo).generar(tokens: tk, estilo: estilo, velocidad: velocidad)
+                let k = try KokoroOnnx.abrir(modelo)
+                var m: [Float] = []
+                for tk in pasadas { m += try k.generar(tokens: tk, estilo: VozKokoroReglas.estilo(estilos, tokens: tk.count), velocidad: velocidad) }
                 r = (VozKokoroReglas.pcm16(m, a: hz), "")
             } catch { r = (nil, "\(error)") }
             let (datos, falla) = r
@@ -146,6 +149,7 @@ final class KokoroOnnx {
     private var env: OpaquePointer?
     private var sesion: OpaquePointer?
     private var memoria: OpaquePointer?
+    private var correrOpciones: OpaquePointer?
 
     private init(_ ruta: String) throws {
         self.ruta = ruta
@@ -155,11 +159,17 @@ final class KokoroOnnx {
         var opciones: OpaquePointer?
         try revisar(api.pointee.CreateSessionOptions!(&opciones))
         defer { api.pointee.ReleaseSessionOptions!(opciones) }
+        // Dos hilos, como la voz gratis: más hilos que los núcleos rápidos del iPhone solo suman memoria y calor.
+        try revisar(api.pointee.SetIntraOpNumThreads!(opciones, 2))
         try revisar(api.pointee.CreateSession!(env, ruta, opciones, &sesion))
         try revisar(api.pointee.CreateCpuMemoryInfo!(OrtArenaAllocator, OrtMemTypeDefault, &memoria))
+        // Tras cada pasada, la memoria del modelo vuelve a lo de antes (sin esto quedaba en lo de la pasada más larga).
+        try revisar(api.pointee.CreateRunOptions!(&correrOpciones))
+        try revisar(api.pointee.AddRunConfigEntry!(correrOpciones, "memory.enable_memory_arena_shrinkage", "cpu:0"))
     }
 
     deinit {
+        if let o = correrOpciones { api.pointee.ReleaseRunOptions!(o) }
         if let m = memoria { api.pointee.ReleaseMemoryInfo!(m) }
         if let s = sesion { api.pointee.ReleaseSession!(s) }
         if let e = env { api.pointee.ReleaseEnv!(e) }
@@ -191,7 +201,7 @@ final class KokoroOnnx {
                         let entradas: [UnsafePointer<CChar>?] = [n1, n2, n3]
                         let valores: [OpaquePointer?] = [vIds, vEstilo, vVel]
                         let salidas: [UnsafePointer<CChar>?] = [o1]
-                        try revisar(api.pointee.Run!(sesion, nil, entradas, valores, 3, salidas, 1, &salida))
+                        try revisar(api.pointee.Run!(sesion, correrOpciones, entradas, valores, 3, salidas, 1, &salida))
                     }
                 }
             }
@@ -489,6 +499,11 @@ final class VocesLocales: ObservableObject {
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
             KokoroOnnx.soltar()
             PocketOnnx.soltar()
+            VozNativa.shared.anotar("iOS pidió memoria: suelto las voces locales (se vuelven a abrir al hablar)" + MemoriaApp.texto)
+        }
+        // En segundo plano y sin nadie hablando: las voces locales se sueltan (iOS cierra antes a una app grande en el fondo).
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.soltarSiLibre("la app pasó a segundo plano")
         }
         // Al volver a la app: que la voz neural esté en el teléfono (o se siga bajando) y abierta, lista para la llamada.
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -522,7 +537,8 @@ final class VocesLocales: ObservableObject {
     func cadena(para p: VozKokoroReglas.Personaje) -> [MotorVoz] {
         asegurar()
         let a = ajustes(p)
-        let g: MotorVoz? = motorGratis(p, respaldo: nil), k: MotorVoz? = motorKokoro(a, bajar: false)
+        // Solo el primero de la cadena se abre ya; el otro, si el primero falla (memoria, guardia 25-nov-2026).
+        let g: MotorVoz? = motorGratis(p, respaldo: nil, abrir: a.motor != .kokoro), k: MotorVoz? = motorKokoro(a, bajar: false)
         return (a.motor == .kokoro ? [k, g] : [g, k]).compactMap { $0 }
     }
 
@@ -570,9 +586,23 @@ final class VocesLocales: ObservableObject {
         }
     }
 
+    /// Suelta los modelos de la voz local (Kokoro y la voz gratis, cientos de MB) si nadie está hablando con ellos: ni la
+    /// llamada, ni el Modo calle, ni la conferencia, ni el Modo Alice. Se vuelven a abrir al hablar (o al volver a la app).
+    /// Espera unos segundos: al colgar para pasar a la conferencia, la voz sigue enseguida.
+    func soltarSiLibre(_ por: String) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            let v = VozNativa.shared.estado
+            guard v != .hablando, v != .conectando, !ModoCalle.shared.encendido, !Conferencia.shared.activa, !ModoAlice.shared.activo else { return }
+            KokoroOnnx.soltar()
+            PocketOnnx.soltar()
+            VozNativa.shared.anotar("Voces locales soltadas (" + por + "): se vuelven a abrir al hablar" + MemoriaApp.texto)
+        }
+    }
+
     /// Abre la voz gratis con la voz del personaje y dice algo sin sonar: la primera frase de la llamada ya no espera.
     func precalentar(_ p: VozKokoroReglas.Personaje) {
-        guard gratisLista, UIApplication.shared.applicationState != .background else { return }
+        // Con Kokoro de principal, la voz gratis es su respaldo: no se abre por si acaso (memoria, guardia 25-nov-2026).
+        guard gratisLista, ajustes(p).motor != .kokoro, UIApplication.shared.applicationState != .background else { return }
         let v = VozPocketReglas.voz(p)
         guard !MotorPocket.calientes.contains(v.id) else { return }
         MotorPocket.calentar(v, carpeta: carpetaGratis)

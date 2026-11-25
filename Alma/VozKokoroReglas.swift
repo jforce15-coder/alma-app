@@ -201,6 +201,32 @@ enum VozKokoroReglas {
         Array(fonemas.unicodeScalars.compactMap { vocab[$0] }.prefix(maxTokens))
     }
 
+    // MARK: - Pasadas cortas (memoria, guardia 25-nov-2026)
+
+    /// La memoria del modelo crece con lo largo de la pasada y no vuelve a bajar sola (medido en el contenedor con el mismo
+    /// modelo: 856 MB con 508 fonemas; con ~200, unos 300): iOS cerraba la app a media llamada. Una pasada lleva como mucho
+    /// `maxPasada` fonemas (≈ una oración de Alma de 180 letras): una oración más larga (los números dichos con palabras la
+    /// alargan) se parte en la última coma antes del tope, o en el último espacio, y las pasadas suenan seguidas.
+    static let maxPasada = 200
+    static func pasadas(_ fonemas: String, max: Int = maxPasada) -> [[Int64]] {
+        var resto = Array(fonemas.unicodeScalars)
+        var out: [[Int64]] = []
+        func numeros(_ e: ArraySlice<Unicode.Scalar>) -> [Int64] { e.compactMap { vocab[$0] } }
+        while numeros(resto[...]).count > max {
+            // Hasta dónde llegan `max` fonemas que el modelo conoce.
+            var n = 0, fin = 0
+            while fin < resto.count && n < max { if vocab[resto[fin]] != nil { n += 1 }; fin += 1 }
+            let coma = resto[..<fin].lastIndex(of: ","), espacio = resto[..<fin].lastIndex(of: " ")
+            let corte = coma.map { $0 + 1 } ?? espacio ?? fin
+            let pedazo = numeros(resto[..<Swift.max(1, corte)])
+            if !pedazo.isEmpty { out.append(Array(pedazo.prefix(maxTokens))) }
+            resto = Array(resto[Swift.max(1, corte)...].drop { $0 == " " })
+        }
+        let ultimo = numeros(resto[...])
+        if !ultimo.isEmpty { out.append(ultimo) }
+        return out
+    }
+
     // MARK: - Por frases
 
     /// El texto en oraciones (Juan, 25-nov-2026: «Debería dividir por oraciones y que Alma lea una oración completa»): corta

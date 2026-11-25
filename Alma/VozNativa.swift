@@ -1970,7 +1970,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 self.vozEnviada = 0
                 // La última señal de vida: si la app se cierra a media llamada, al volver a abrir se sabe dónde iba.
                 let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
-                UserDefaults.standard.set(f.string(from: Date()) + String(format: " · %.0f s conectada", Date().timeIntervalSince(self.conectadaDesde)) + self.corteNota(), forKey: "voz_latido")
+                UserDefaults.standard.set(f.string(from: Date()) + MemoriaApp.texto + String(format: " · %.0f s conectada", Date().timeIntervalSince(self.conectadaDesde)) + self.corteNota(), forKey: "voz_latido")
             }
         }
     }
@@ -2027,7 +2027,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         reglasTarjeta.terminar(); publicarTarjeta(); idLlamada = nil; idClaudio = nil   // lo que hubo queda en el Chat con Alma (lo guarda el Hub)
         avisoPantalla.forEach { NotificationCenter.default.removeObserver($0) }; avisoPantalla = []
         // El porqué queda en el registro (antes decía solo «Pausa» y no se sabía quién había colgado).
-        if habia { paso("Llamada terminada" + (motivoFin.map { " · " + $0 } ?? "")) }
+        if habia { paso("Llamada terminada" + (motivoFin.map { " · " + $0 } ?? "") + MemoriaApp.texto) }
+        if habia { VocesLocales.shared.soltarSiLibre("colgaste") }
         motivoFin = nil
         UserDefaults.standard.set(false, forKey: "voz_abierta"); sono = false; sinVozPregunta = false; filtro = FiltroVoz(); eventoSonando = nil
         // Cierre normal de verdad: se deja salir el aviso de cierre antes de soltar la sesión (invalidateAndCancel lo

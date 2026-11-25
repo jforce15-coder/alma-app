@@ -1,5 +1,6 @@
 import Foundation
 import MetricKit
+import os
 
 /// El porqué de un cierre de la app (guardia 21-nov-2026, FalloAppReglas.swift). Dos fuentes, las dos llegan al abrir otra vez:
 ///   · El informe de fallo de iOS (MetricKit, MXCrashDiagnostic): tipo, señal, excepción, motivo y la pila del hilo que falló.
@@ -57,6 +58,7 @@ final class FalloApp: NSObject, MXMetricManagerSubscriber {
                               "acceso malo": a.cumulativeBadAccessExitCount, "instrucción": a.cumulativeIllegalInstructionExitCount,
                               "anormal": a.cumulativeAbnormalExitCount]
                 if let t = FalloAppReglas.salidas(fondo: fondo, frente: frente) { self.anotar([t]) }
+                if let m = p.memoryMetrics, let t = FalloAppReglas.picoMemoria(Int(m.peakMemoryUsage.converted(to: .megabytes).value)) { self.anotar([t]) }
             }
         }
     }
@@ -80,6 +82,23 @@ final class FalloApp: NSObject, MXMetricManagerSubscriber {
                 anotar(FalloAppReglas.pasos(f, de: "informe de iOS, " + cuando.string(from: p.timeStampEnd)))
             }
         }
+        // También cuando iOS la marcó por CPU o porque se trabó (guardia 25-nov-2026: se cerraba sin informe de fallo).
+        for p in payloads {
+            let cuando = Int(p.timeStampEnd.timeIntervalSince1970)
+            for c in p.cpuExceptionDiagnostics ?? [] {
+                let marca = "cpu-\(cuando)-\(Int(c.totalCPUTime.value))"
+                guard !vistos.contains(marca) else { continue }
+                vistos.append(marca)
+                anotar([FalloAppReglas.cpu(total: c.totalCPUTime.converted(to: .seconds).value, en: c.totalSampledTime.converted(to: .seconds).value,
+                                           build: c.metaData.applicationBuildVersion)])
+            }
+            for h in p.hangDiagnostics ?? [] {
+                let marca = "trabada-\(cuando)-\(Int(h.hangDuration.value * 10))"
+                guard !vistos.contains(marca) else { continue }
+                vistos.append(marca)
+                anotar([FalloAppReglas.trabada(h.hangDuration.converted(to: .seconds).value, build: h.metaData.applicationBuildVersion)])
+            }
+        }
         d.set(Array(vistos.suffix(30)), forKey: FalloApp.claveVistos)
     }
 
@@ -89,4 +108,18 @@ final class FalloApp: NSObject, MXMetricManagerSubscriber {
         for t in pasos { VozNativa.shared.anotar(t) }
         VozNativa.shared.mandarPasosYa()
     }
+}
+
+/// La memoria de la app ahora (guardia 25-nov-2026): phys_footprint (lo que cuenta iOS para cerrarla) y cuánta le queda
+/// antes de su límite (os_proc_available_memory). Va en la última señal de vida de la llamada (cada 10 s).
+enum MemoriaApp {
+    static func huella() -> Int? {
+        var info = task_vm_info_data_t()
+        var n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let r = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) }
+        }
+        return r == KERN_SUCCESS ? Int(info.phys_footprint) : nil
+    }
+    static var texto: String { FalloAppReglas.memoria(huella: huella(), libre: Int(os_proc_available_memory())) }
 }
