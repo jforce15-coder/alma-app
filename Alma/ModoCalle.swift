@@ -648,9 +648,11 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         guard AnilloVuelve.escuchaSegura(frecuencia: f.sampleRate, canales: f.channelCount, frecuenciaMicrofono: entrada.inputFormat(forBus: 0).sampleRate) else {
             anotar("El micrófono no dio formato (\(Int(f.sampleRate)) Hz) o está cambiando de ruta"); return false
         }
-        entrada.removeTap(onBus: 0)
-        // Trozos de ~85 ms: menos despertares del procesador que con trozos chicos.
-        entrada.installTap(onBus: 0, bufferSize: 4096, format: f) { [weak self] b, _ in self?.oir(b) }
+        // Trozos de ~85 ms: menos despertares del procesador que con trozos chicos. Si iOS está cambiando la ruta, no se
+        // cierra la app: el primer reintento va rápido (reintentar()).
+        guard TapSeguro.instalar(en: entrada, buffer: 4096, formato: f, bloque: { [weak self] b, _ in self?.oir(b) }) else {
+            anotar("El micrófono está cambiando de ruta: " + TapSeguro.motivo); return false
+        }
         motor.prepare()
         do { try motor.start() } catch {
             entrada.removeTap(onBus: 0)
@@ -749,7 +751,8 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         guard encendido else { if temporal { terminarTemporal() }; return }
         reintentos += 1
         fase = .pausa
-        if reintentos <= 5 { reabrir(tras: 2); return }
+        // El primero, rápido: casi siempre era iOS terminando de cambiar la ruta del audio (WhatsApp, Bluetooth).
+        if reintentos <= 5 { reabrir(tras: reintentos == 1 ? TapSeguro.espera : 2); return }
         fallar("El Modo calle se detuvo: iOS no devolvió el micrófono.")
         Notificaciones.shared.mostrar(id: "calle-pausa", texto: "El Modo calle está en pausa. Abre Alma para que vuelva a esperar «Alma».")
     }

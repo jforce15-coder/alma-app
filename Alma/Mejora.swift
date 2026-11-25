@@ -80,15 +80,23 @@ final class MejoraCampo: ObservableObject {
         }
     }
 
-    private func escuchar() {
+    private func escuchar(otraVez: Bool = false) {
         VozNativa.sesionEscucha()   // se mezcla: las otras apps siguen sonando
         let p = SFSpeechAudioBufferRecognitionRequest(); p.shouldReportPartialResults = true
         if reconocedor?.supportsOnDeviceRecognition == true { p.requiresOnDeviceRecognition = true }
         pedido = p
         let entrada = motor.inputNode, formato = entrada.outputFormat(forBus: 0)
         guard formato.sampleRate > 0 else { terminar(hayTexto ? "" : nil); return }
-        entrada.removeTap(onBus: 0)
-        entrada.installTap(onBus: 0, bufferSize: 1024, format: formato) { [weak p] b, _ in p?.append(b) }
+        guard TapSeguro.instalar(en: entrada, buffer: 1024, formato: formato, bloque: { [weak p] b, _ in p?.append(b) }) else {
+            // iOS cambiando la ruta del audio: un intento más en un momento, sin cerrar la app.
+            if otraVez { terminar(hayTexto ? "" : nil) } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + TapSeguro.espera) { [weak self] in
+                    guard let self, self.fin != nil else { return }
+                    self.escuchar(otraVez: true)
+                }
+            }
+            return
+        }
         motor.prepare()
         do { try motor.start() } catch { terminar(hayTexto ? "" : nil); return }
         tarea = reconocedor?.recognitionTask(with: p) { [weak self] r, _ in

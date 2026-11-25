@@ -202,9 +202,11 @@ final class Conferencia {
                 VozNativa.sesionEscucha()   // se mezcla: las otras apps siguen sonando
                 let entrada = motor.inputNode, formato = entrada.outputFormat(forBus: 0)
                 guard formato.sampleRate > 0 else { reintentar(); return }
-                entrada.removeTap(onBus: 0)
+                // iOS cambiando la ruta (WhatsApp toma el audio, Bluetooth): sin cerrar la app, otro intento en un momento.
+                guard TapSeguro.instalar(en: entrada, buffer: 1024, formato: formato, bloque: { [weak self] b, _ in self?.oir(b) }) else {
+                    reintentar(tras: TapSeguro.esperaSiguiente); return
+                }
                 rotarArchivo(formato); formatoMotor = formato
-                entrada.installTap(onBus: 0, bufferSize: 1024, format: formato) { [weak self] b, _ in self?.oir(b) }
                 motor.prepare()
                 do { try motor.start() } catch { reintentar(); return }
             } else if let f = formatoMotor { rotarArchivo(f) }
@@ -250,10 +252,10 @@ final class Conferencia {
         }
     }
 
-    private func reintentar() {
+    private func reintentar(tras t: TimeInterval = 2) {
         reloj?.invalidate(); reloj = nil   // que revisar() no lo vuelva a intentar mientras tanto
         detener()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.escuchar() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in self?.escuchar() }
     }
 
     /// Cada cuarto de segundo: ¿llamaron a Alma?, ¿terminó una frase (pausa)?, ¿el tramo ya es largo?

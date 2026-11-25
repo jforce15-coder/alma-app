@@ -70,6 +70,9 @@ targets:
         # Modo Alice (Hub #988): la traducción de Apple (Translation) existe desde iOS 17.4 y se usa desde iOS 18; la app sigue
         # pidiendo iOS 17.0, así que se enlaza débil (en un iPhone sin ella no se cae: traduce el Hub).
         OTHER_LDFLAGS: $(inherited) -lc++ -weak_framework Translation
+        # Lo poco de Objective-C (TapSeguroObjC.m: atrapar la excepción de la escucha del micrófono que Swift no atrapa).
+        SWIFT_OBJC_BRIDGING_HEADER: Alma/Alma-Bridging-Header.h
+        CLANG_ENABLE_OBJC_ARC: YES
     # Apple Salud (solo lectura). El robot de TestFlight le pone estos permisos a la app antes de firmarla.
     # Notificaciones por tipo (Hub #551): de comunicación (Siri las anuncia con su voz) y urgentes (time-sensitive).
     # La exportación las activa en el App ID con -allowProvisioningUpdates, como Apple Salud.

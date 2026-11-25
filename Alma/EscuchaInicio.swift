@@ -90,8 +90,10 @@ final class EscuchaInicio {
             VozNativa.sesionEscucha()   // se mezcla: las otras apps siguen sonando
             let entrada = motor.inputNode, formato = entrada.outputFormat(forBus: 0)
             guard formato.sampleRate > 0 else { reintentar(); return }
-            entrada.removeTap(onBus: 0)
-            entrada.installTap(onBus: 0, bufferSize: 1024, format: formato) { [weak self] b, _ in self?.oir(b) }
+            // iOS cambiando la ruta (WhatsApp toma el audio, Bluetooth): sin cerrar la app, otro intento en un momento.
+            guard TapSeguro.instalar(en: entrada, buffer: 1024, formato: formato, bloque: { [weak self] b, _ in self?.oir(b) }) else {
+                reintentar(tras: TapSeguro.esperaSiguiente); return
+            }
             motor.prepare()
             do { try motor.start() } catch { reintentar(); return }
         }
@@ -155,7 +157,7 @@ final class EscuchaInicio {
         if compartido == VozNativa.shared.microfonoListo && (compartido || motor.isRunning) { nuevaVuelta() }
         else { parar(); escuchar() }
     }
-    private func reintentar() { parar(); DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.evaluar() } }
+    private func reintentar(tras t: TimeInterval = 2) { parar(); DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in self?.evaluar() } }
 
     private func parar() {
         reloj?.invalidate(); reloj = nil

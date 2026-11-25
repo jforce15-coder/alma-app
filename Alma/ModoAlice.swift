@@ -156,7 +156,7 @@ final class ModoAlice: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
     }
 
-    private func arrancar() {
+    private func arrancar(otraVez: Bool = false) {
         // Un modo a la vez: el Modo calle, la conferencia y el Modo Inicio se apagan; una llamada con Alma se cuelga.
         if ModoCalle.shared.encendido { ModoCalle.shared.poner(false, por: .conferencia) }
         if Conferencia.shared.activa { Conferencia.shared.poner(false) }
@@ -168,6 +168,14 @@ final class ModoAlice: NSObject, ObservableObject, AVAudioPlayerDelegate {
         almaPausadaHasta = nil; ultimoDicho = ""; oido = oigo
         guard abrirMicrofono() else {
             estado = .apagado; inicio = nil
+            // iOS pudo estar cambiando la ruta del audio (otra app lo tomó): un intento más en un momento antes de avisar.
+            if !otraVez {
+                DispatchQueue.main.asyncAfter(deadline: .now() + TapSeguro.espera) { [weak self] in
+                    guard let self, self.estado == .apagado else { return }
+                    self.arrancar(otraVez: true)
+                }
+                return
+            }
             aviso = "No pude abrir el micrófono. Cierra otras apps que lo usen e intenta otra vez."
             return
         }
@@ -229,8 +237,9 @@ final class ModoAlice: NSObject, ObservableObject, AVAudioPlayerDelegate {
         if motor.isRunning { motor.stop() }
         let entrada = motor.inputNode, f = entrada.outputFormat(forBus: 0)
         guard f.sampleRate > 0, f.channelCount > 0 else { return false }
-        entrada.removeTap(onBus: 0)
-        entrada.installTap(onBus: 0, bufferSize: 1024, format: f) { [weak self] b, _ in self?.oir(b) }
+        guard TapSeguro.instalar(en: entrada, buffer: 1024, formato: f, bloque: { [weak self] b, _ in self?.oir(b) }) else {
+            VozNativa.shared.anotar("Modo Alice: " + TapSeguro.motivo); return false
+        }
         motor.prepare()
         do { try motor.start() } catch {
             VozNativa.shared.anotar("Modo Alice: no pude encender el micrófono (\((error as NSError).code))"); return false

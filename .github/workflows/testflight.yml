@@ -445,6 +445,17 @@ jobs:
           xcrun swiftc Alma/AnilloVuelve.swift Pruebas/AnilloVuelve/main.swift -o /tmp/anillo-vuelve
           /tmp/anillo-vuelve
 
+      # La escucha del micrófono (informe de fallo del 22-nov-2026: WhatsApp cambió la ruta del audio mientras Alma volvía a
+      # escuchar y la app se cerró). Una sola puerta: TapSeguro. Si alguien llama installTap directo, el robot falla.
+      - name: Probar la escucha segura del micrófono
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -rn "installTap" Alma --include=*.swift | grep -v '^Alma/TapSeguro.swift:'; then
+            echo "::error::No llames installTap directo: cierra la app si iOS está cambiando la ruta del audio. Usa TapSeguro.instalar(en:buffer:formato:bloque:) y, si devuelve false, reintenta en TapSeguro.espera segundos."; exit 1
+          fi
+          xcrun swiftc Alma/TapSeguroReglas.swift Pruebas/TapSeguro/main.swift -o /tmp/tap-seguro
+          /tmp/tap-seguro
+
       - name: Probar la sesión de audio
         if: env.SUBIR != 'true'
         run: |
@@ -616,6 +627,17 @@ jobs:
           xcodebuild -exportArchive -archivePath build/Alma.xcarchive -exportOptionsPlist ExportOptions.plist \
             -exportPath build/export $AUTH | tail -60
           echo "Versión 1.0 (${{ github.run_number }}) enviada a TestFlight. Apple la procesa en 5–15 min (el paso «Apple la procesa» espera el resultado)." >> "$GITHUB_STEP_SUMMARY"
+
+      # Los símbolos de la versión (dSYM): con ellos se lee qué archivo y qué línea cerraron la app en un informe de fallo
+      # (.ips) de TestFlight. Sin ellos, el informe del 22-nov-2026 (build 399) solo traía direcciones.
+      - name: Guardar los símbolos (dSYM)
+        if: env.SUBIR == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsym-${{ github.run_number }}
+          path: build/Alma.xcarchive/dSYMs
+          retention-days: 30
+          if-no-files-found: warn
 
       - name: Borrar la llave
         if: always()
