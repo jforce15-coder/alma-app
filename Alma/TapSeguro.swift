@@ -30,7 +30,7 @@ enum TapSeguro {
             return false
         }
         var m: NSString?
-        guard AlmaPonerEscucha(nodo, UInt(bus), buffer, f, bloque, &m) else {
+        guard AlmaIntentar({ nodo.installTap(onBus: bus, bufferSize: buffer, format: f, block: bloque) }, &m) else {
             motivo = "iOS rechazó la escucha: " + ((m as String?) ?? "sin motivo")
             nodo.removeTap(onBus: bus)
             fallos += 1
