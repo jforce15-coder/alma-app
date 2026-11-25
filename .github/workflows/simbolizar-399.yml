@@ -1,0 +1,37 @@
+# Temporal: recompila el build 399 (commit 0384ddef) con Xcode 26.3 para sacar su dSYM y simbolizar el informe de fallo.
+# No firma ni sube nada. Se borra con la rama.
+name: Simbolizar 399
+on:
+  push:
+    branches: [claude/simbolizar-399]
+jobs:
+  dsym:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode 26.3
+        run: |
+          ls -d /Applications/Xcode_*.app
+          X=/Applications/Xcode_26.3.app; [ -d "$X" ] || X="$(ls -d /Applications/Xcode_26.3*.app | head -1)"
+          sudo xcode-select -s "$X"; xcodebuild -version
+      - name: Archivar sin firmar
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/Alma.xcarchive archive \
+            CURRENT_PROJECT_VERSION=399 CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || { grep -E "error:" -A3 build.log | head -40; exit 1; }
+      - name: Simbolizar
+        run: |
+          D=build/Alma.xcarchive/dSYMs/Alma.app.dSYM
+          dwarfdump --uuid "$D"
+          echo "UUID esperado: 9B2ED680-5918-3E38-92A6-6F17F1200179"
+          for off in 57128 57704 522440 523896; do
+            printf '%s -> ' "$off"; atos -arch arm64 -o "$D/Contents/Resources/DWARF/Alma" -l 0x100000000 $(printf '0x%x' $((0x100000000 + off)))
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsym-399
+          path: build/Alma.xcarchive/dSYMs
+          retention-days: 30
