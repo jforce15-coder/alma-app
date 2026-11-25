@@ -33,5 +33,19 @@ MomentoAviso.silencioHub = 45
 revisa(MomentoAviso.falta(ahora: en(30), ultimaVoz: en(0), finInteraccion: nil) == 15, "con 45 s del Hub, a los 30 s faltan 15")
 MomentoAviso.silencioHub = nil
 
+// Dentro de la conversación con la voz local (25-nov-2026: la respuesta de segundo plano nunca se oyó con la llamada abierta)
+revisa(MomentoAviso.enConversacion(resultado: true, donde: .conferencia, conversacionLocal: true, quieta: true), "conferencia con la voz local, en silencio: el resultado se dice ahí")
+revisa(MomentoAviso.enConversacion(resultado: true, donde: .calle, conversacionLocal: true, quieta: true), "Modo calle con la voz local: también")
+revisa(!MomentoAviso.enConversacion(resultado: true, donde: .conferencia, conversacionLocal: true, quieta: false), "si Juan habla o Alma habla o piensa: espera su silencio")
+revisa(!MomentoAviso.enConversacion(resultado: false, donde: .conferencia, conversacionLocal: true, quieta: true), "lo que no es resultado de un pedido espera como siempre")
+revisa(!MomentoAviso.enConversacion(resultado: true, donde: .ninguno, conversacionLocal: true, quieta: true), "fuera de calle o conferencia, no")
+revisa(!MomentoAviso.enConversacion(resultado: true, donde: .conferencia, conversacionLocal: false, quieta: true), "con ElevenLabs no (no se le puede meter una frase)")
+revisa(MomentoAviso.fraseEnConversacion(hablar: " Borrador listo. ¿Lo envío? ", texto: "x") == "Borrador listo. ¿Lo envío?", "la frase del Hub, tal cual")
+revisa(MomentoAviso.fraseEnConversacion(hablar: "", texto: "El mensaje no ha salido") == "Ya tengo lo que me pediste: El mensaje no ha salido", "sin frase del Hub: el aviso con su entrada")
+revisa(MomentoAviso.prontoCada <= 10 && MomentoAviso.prontoDura >= 120, "con algo por detrás, pregunta por avisos seguido (no cada 45 s)")
+revisa(MomentoAviso.buscaAvisos(vozLibre: true, hablando: false, conversacionLocal: false), "voz libre: pregunta como siempre")
+revisa(MomentoAviso.buscaAvisos(vozLibre: false, hablando: true, conversacionLocal: true), "conversación con la voz local: también pregunta")
+revisa(!MomentoAviso.buscaAvisos(vozLibre: false, hablando: true, conversacionLocal: false), "llamada de ElevenLabs: no se lleva avisos que no puede decir")
+
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("OK")
