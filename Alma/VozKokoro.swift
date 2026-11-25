@@ -360,7 +360,7 @@ final class HablaPorFrases {
                         : "La voz gratis va bien otra vez: cada oración suena casi en cuanto empieza a armarse")
             }
         }
-        if indice + 1 < frases.count { entregar(VozNeuralReglas.silencio(VozNeuralReglas.pausa(frases[indice]), hz: hz)) }
+        if indice + 1 < frases.count { entregar(VozNeuralReglas.silencio(VozNeuralReglas.pausa(frases[indice], motor: tipoFrase), hz: hz)) }
         indice += 1
         siguiente(con: nil)
     }
