@@ -214,7 +214,7 @@ enum VozKokoroReglas {
         for (i, ch) in c.enumerated() {
             actual.append(ch)
             let siguiente: Character? = i + 1 < c.count ? c[i + 1] : nil
-            if fin.contains(ch) && (siguiente == nil || siguiente!.isWhitespace || siguiente == "\"" || siguiente == "”") {
+            if fin.contains(ch) && (ch == "\n" || siguiente == nil || siguiente!.isWhitespace || siguiente == "\"" || siguiente == "”") {
                 // «3.5» o «etc.» pegado a más texto no corta; con espacio después sí
                 partir(&out, actual, max: max); actual = ""
             }
