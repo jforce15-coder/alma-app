@@ -7,6 +7,10 @@ enum TapSeguroReglas {
     /// Cuánto esperar antes de volver a intentar: lo que tarda iOS en terminar de cambiar la ruta del audio.
     static let espera: TimeInterval = 0.4
 
+    /// Tras `fallos` intentos seguidos sin poder: el primero se reintenta rápido; si sigue sin poder, cada 2 s (sin girar en
+    /// vacío mientras otra app tiene el audio).
+    static func esperaTras(fallos: Int) -> TimeInterval { fallos <= 1 ? espera : 2 }
+
     /// ¿Se puede poner la escucha? `frecuencia`/`canales`: el formato que se pide. `frecuenciaNodo`/`canalesNodo`: el que
     /// el nodo da ahora (si cambió desde que se leyó, el pedido es viejo). `frecuenciaMicrofono`: el del micrófono de ahora
     /// (solo en la entrada; nil en otros nodos). Todo en 0 o distinto = iOS está cambiando la ruta: no se pone.

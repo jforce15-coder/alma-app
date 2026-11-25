@@ -92,7 +92,7 @@ final class EscuchaInicio {
             guard formato.sampleRate > 0 else { reintentar(); return }
             // iOS cambiando la ruta (WhatsApp toma el audio, Bluetooth): sin cerrar la app, otro intento en un momento.
             guard TapSeguro.instalar(en: entrada, buffer: 1024, formato: formato, bloque: { [weak self] b, _ in self?.oir(b) }) else {
-                reintentar(tras: TapSeguro.espera); return
+                reintentar(tras: TapSeguro.esperaSiguiente); return
             }
             motor.prepare()
             do { try motor.start() } catch { reintentar(); return }

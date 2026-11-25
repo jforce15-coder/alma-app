@@ -20,6 +20,8 @@ revisa(!R.sePuede(frecuencia: 48000, canales: 0, frecuenciaNodo: 48000, canalesN
 revisa(!R.sePuede(frecuencia: 48000, canales: 1, frecuenciaNodo: 0, canalesNodo: 0, frecuenciaMicrofono: 48000), "el nodo sin formato (en pleno cambio): no se pone")
 revisa(!R.sePuede(frecuencia: 48000, canales: 1, frecuenciaNodo: 48000, canalesNodo: 1, frecuenciaMicrofono: 0), "el micrófono todavía sin formato: no se pone")
 revisa(R.espera >= 0.3 && R.espera <= 0.5, "el reintento espera entre 0,3 y 0,5 s")
+revisa(R.esperaTras(fallos: 1) == R.espera, "primer fallo: se reintenta rápido")
+revisa(R.esperaTras(fallos: 2) == 2 && R.esperaTras(fallos: 9) == 2, "si sigue sin poder: cada 2 s, sin girar en vacío")
 
 if fallos > 0 { print("\(fallos) prueba(s) fallaron"); exit(1) }
 print("Todas las pruebas de la escucha segura pasaron")
