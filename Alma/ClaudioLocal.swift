@@ -492,6 +492,7 @@ final class ClaudioLocal: NSObject {
             if self.hibrida, j != nil, !VozHibridaReglas.sigue(j) { self.hibridaSigue = false; self.paso?("Voz híbrida: el Hub dijo que pare (" + String((j?["vozMotivo"] as? String ?? "").prefix(80)) + "); sigue la voz local") }
             let deRed = j == nil && RespaldoReglas.sinInternet(codigo: err.map { ($0 as NSError).code }, hayRed: Senal.shared.hayRed)
             self.tramos.completo = Date().timeIntervalSince(t0)
+            if (j?["seguira"] as? Bool) == true { VozNativa.shared.avisosPronto() }   // sigue por detrás: la respuesta vuelve a esta conversación (MomentoAviso.enConversacion)
             self.dejarDePensar()
             self.paso?(String(format: "Voz de respaldo: el Hub contestó en %.1f s", Date().timeIntervalSince(t0)))
             if deRed { self.guardarSinRed(t); return }

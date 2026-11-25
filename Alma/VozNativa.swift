@@ -2506,6 +2506,34 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// El Modo calle, al encenderse: pregunta ya por avisos (no espera la próxima vuelta de 45 s).
     func buscarAvisosAhora() { empezarAvisos(); buscarAvisos() }
 
+    // MARK: - Lo de segundo plano, dentro de la conversación (Juan, 25-nov-2026; MomentoAviso.enConversacion)
+
+    /// ¿Hay una conversación abierta con la voz local (ClaudioLocal)? Ahí se le puede meter una frase en un silencio.
+    var conversacionLocal: Bool { local != nil && estado == .hablando }
+    /// Ni Juan a media frase ni Alma hablando o pensando.
+    var conversacionQuieta: Bool { local?.quieto ?? false }
+    /// Lo dice en la conversación de la voz local si está en silencio (y queda en el chat como lo que dice Alma). false: no pudo.
+    func decirEnConversacion(_ t: String) -> Bool {
+        guard let l = local, estado == .hablando, l.quieto, !t.isEmpty else { return false }
+        l.avisar(t); return true
+    }
+    /// Algo de un turno sigue por detrás (el Hub contestó seguira): pregunta por avisos cada MomentoAviso.prontoCada s
+    /// durante MomentoAviso.prontoDura s, para que la respuesta vuelva a la conversación en cuanto exista.
+    private var avisosProntoHasta = Date.distantPast, avisosProntoT: Timer?
+    func avisosPronto() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.empezarAvisos()
+            self.avisosProntoHasta = Date().addingTimeInterval(MomentoAviso.prontoDura)
+            if self.avisosProntoT != nil { return }
+            self.paso("Algo sigue por detrás: pregunto por avisos cada \(Int(MomentoAviso.prontoCada)) s")
+            self.avisosProntoT = Timer.scheduledTimer(withTimeInterval: MomentoAviso.prontoCada, repeats: true) { [weak self] t in
+                guard let self, Date() < self.avisosProntoHasta else { t.invalidate(); self?.avisosProntoT = nil; return }
+                self.buscarAvisos()
+            }
+        }
+    }
+
     private func empezarAvisos() {
         if avisosT == nil { avisosT = Timer.scheduledTimer(withTimeInterval: 45, repeats: true) { [weak self] _ in self?.buscarAvisos() } }
         // Notificaciones push (Ticket #28, NotifPush.swift): al irse a segundo plano sin nada que la mantenga despierta, la app
@@ -2533,7 +2561,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // iPad con el Modo compañero (Juan, 19-nov-2026: «muestra notificaciones cuando debería estar deshabilitado»): no
         // pregunta por avisos. Así no se los lleva del Hub, no los muestra ni los dice, y le llegan al teléfono.
         guard !Companero.shared.callaAvisos else { listo?(); return }
-        guard estado == .lista || estado == .apagada,
+        // Con la conversación de la voz local abierta también (MomentoAviso.buscaAvisos): lo que termine se dice ahí.
+        guard MomentoAviso.buscaAvisos(vozLibre: estado == .lista || estado == .apagada, hablando: estado == .hablando, conversacionLocal: local != nil),
               let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else { listo?(); return }
         var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = duerme ? 20 : 40
         // La voz de Alma viene junto con el texto (Juan, 6-nov-2026): el Hub arma el audio de ElevenLabs de lo que se va a

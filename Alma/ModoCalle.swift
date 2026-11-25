@@ -1187,6 +1187,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
             guard self.vigente(turno) else { self.llegoTarde(turno, j, pedido: texto); return }
             if j == nil { self.sinRespuesta(EsperaCalle.motivo(red: self.errorRed, segundos: Date().timeIntervalSince(self.pedidoDesde))); return }
             if let j, (j["ok"] as? Bool) == true {
+                if (j["seguira"] as? Bool) == true { VozNativa.shared.avisosPronto() }   // sigue por detrás: su respuesta vuelve en cuanto esté
                 self.atender(j, pedido: texto, turno: turno)
             } else if (j?["error"] as? String) == "accion" {
                 self.hubSinCalle = true; self.porChat(texto, aviso: aviso, turno: turno)
@@ -1596,6 +1597,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         // En modo conferencia no hace falta la app abierta: la conferencia ya tiene el micrófono (también bloqueado).
         let puede = encendido ? (fase == .esperando && vozLibre) : (!temporal && fase == .quieta && conf && vozLibre && MejoraCampo.shared.estado == .apagada)
         guard puede else {
+            if ritmo.enCurso == nil, enLaConversacion(conf: conf) { return }
             if ritmo.enCurso == nil { relojAvisos = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.procesarAvisos() } }
             return
         }
@@ -1673,6 +1675,24 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
             guard let self, self.temporal else { return }
             self.escucharFrase(aviso: a.id)
         }
+    }
+
+    /// Lo que terminó en segundo plano, con la conversación de la voz local abierta (Juan, 25-nov-2026: «me decía que estaba en
+    /// eso, pero jamás me dio una respuesta»): se dice ahí, en el primer silencio de los dos (MomentoAviso.enConversacion),
+    /// sin esperar a colgar. true: se ocupó (lo dijo o vuelve a mirar en 1,5 s); false: no hay conversación local o no es
+    /// un resultado (sigue como siempre).
+    private func enLaConversacion(conf: Bool) -> Bool {
+        let v = VozNativa.shared
+        guard v.conversacionLocal else { return false }
+        guard let a = avisos.values.filter({ $0.resultado && ritmo.ids.contains($0.id) }).sorted(by: { $0.llego < $1.llego }).first else { return false }
+        let donde = MomentoAviso.donde(calle: encendido, conferencia: conf)
+        let reintenta = { [weak self] in self?.relojAvisos = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in self?.procesarAvisos() } }
+        guard MomentoAviso.enConversacion(resultado: a.resultado, donde: donde, conversacionLocal: true, quieta: v.conversacionQuieta),
+              v.decirEnConversacion(MomentoAviso.fraseEnConversacion(hablar: a.hablar, texto: a.texto)) else { reintenta(); return true }
+        ritmo.decir(a.id); marcarDicho(a); avisoAtendido(a.id)
+        anotar("Aviso dicho en la conversación (voz local): lo que terminó en segundo plano")
+        if !ritmo.vacio { reintenta() }
+        return true
     }
 
     /// Siempre con la voz de Alma (Juan, 6-nov-2026: «con la voz de Alma, no la del iPhone, sobre todo con la app
