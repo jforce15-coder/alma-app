@@ -1561,13 +1561,14 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     /// `vozMotivo`: por qué el Hub no mandó el audio (queda en el diagnóstico). `abre`: el Hub marcó el aviso para que Alma
     /// abra ella misma la conversación (Hub #509 T4, AlmaAbre.swift).
     /// `nivel`: 1 urgente · 2 accion · 3 aviso (NivelAvisos.deAviso): el ritmo dice primero el más urgente (RitmoAvisos).
-    func avisoHablado(id: String, texto: String, nivel: Int = 2, resultado: Bool = false, hablar: String = "", audio: String? = nil, vozMotivo: String? = nil, abre: AlmaAbre.Datos? = nil) {
+    /// `unaVez`: lo de La lista de Alma (Hub #1036) se dice una sola vez, sin recordatorios.
+    func avisoHablado(id: String, texto: String, nivel: Int = 2, resultado: Bool = false, hablar: String = "", audio: String? = nil, vozMotivo: String? = nil, abre: AlmaAbre.Datos? = nil, unaVez: Bool = false) {
         let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, puedeHablarAvisos else { return }
         let dichos = UserDefaults.standard.stringArray(forKey: "avisos_dichos") ?? []
         guard AlmaAbre.nuevo(id, dichos: dichos, enFila: ritmo.ids) else { return }
         avisos[id] = AvisoHablado(id: id, texto: t, resultado: resultado, hablar: hablar.trimmingCharacters(in: .whitespacesAndNewlines), audio: audio, vozMotivo: vozMotivo, abre: abre)
-        ritmo.llegar(id: id, nivel: nivel)
+        ritmo.llegar(id: id, nivel: nivel, unaVez: unaVez)
         // Uno a la vez y el más urgente: los de esta vuelta del Hub llegan seguidos; se elige cuando ya están todos.
         guard !procesarPronto else { return }
         procesarPronto = true

@@ -73,6 +73,20 @@ var w = RitmoAvisos()
 w.llegar(id: "viejo", nivel: 2, ahora: t0)
 revisa(w.siguiente(ahora: en(RitmoAvisos.vence + 1)) == nil && w.vacio, "a las 2 h ya no se recuerda")
 
+// MARK: - La lista de Alma (Hub #1036): una sola vez, sin recordatorios
+
+var l1 = RitmoAvisos()
+l1.llegar(id: "ls:pr:1", nivel: 2, ahora: t0, unaVez: true)
+var vecesL = 0; t = 0
+for _ in 0..<4 { if let id = l1.siguiente(ahora: en(t)) { vecesL += 1; l1.decir(id); l1.termino(ahora: en(t + 5)) }; t += 5 + RitmoAvisos.pausa }
+revisa(vecesL == 1 && l1.vacio, "lo de La lista se dice una sola vez y no se recuerda")
+var l2 = RitmoAvisos()
+l2.llegar(id: "normal", nivel: 2, ahora: t0)
+l2.llegar(id: "ls:dc:2", nivel: 2, ahora: en(1), unaVez: true)
+var dichosL: [String] = []; t = 2
+for _ in 0..<5 { if let id = l2.siguiente(ahora: en(t)) { dichosL.append(id); l2.decir(id); l2.termino(ahora: en(t + 5)) }; t += 5 + RitmoAvisos.pausa }
+revisa(dichosL.filter { $0 == "ls:dc:2" }.count == 1 && dichosL.filter { $0 == "normal" }.count == RitmoAvisos.maxVeces, "un aviso de siempre se recuerda; el de La lista, no")
+
 // MARK: - Apagar
 
 var z = RitmoAvisos()

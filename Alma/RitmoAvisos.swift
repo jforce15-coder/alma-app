@@ -14,12 +14,16 @@ import Foundation
 ///   · Resuelto = Juan contestó (cualquier cosa, también «luego») o Alma abrió la conversación por él: sale del ciclo.
 ///   · Sin respuesta sigue pendiente y vuelve en la rotación, hasta `maxVeces` (la primera y dos recordatorios) o `vence`
 ///     (2 h desde que llegó); después queda solo en Pendientes y en la notificación, sin insistir más.
+///   · Lo de La lista de Alma (Hub #1036, `unaVez`): «Tenemos pendiente X. ¿Lo retomamos?» se dice una sola vez, al terminar
+///     una interacción; no se recuerda (el Hub ya cuida que no vuelva en 4 h y que sea como mucho uno).
 struct RitmoAvisos {
     struct Item: Equatable {
         let id: String
         let nivel: Int
         let llego: Date
         var veces = 0
+        /// La lista de Alma: una sola vez, sin recordatorios.
+        var unaVez = false
     }
 
     static let pausa: TimeInterval = 120
@@ -37,14 +41,14 @@ struct RitmoAvisos {
     var ids: [String] { items.map { $0.id } }
 
     /// Llega un aviso nuevo (si ya estaba, no se repite).
-    mutating func llegar(id: String, nivel: Int, ahora: Date = Date()) {
+    mutating func llegar(id: String, nivel: Int, ahora: Date = Date(), unaVez: Bool = false) {
         guard !items.contains(where: { $0.id == id }) else { return }
-        items.append(Item(id: id, nivel: max(1, min(3, nivel)), llego: ahora))
+        items.append(Item(id: id, nivel: max(1, min(3, nivel)), llego: ahora, unaVez: unaVez))
     }
 
     /// Los que todavía cuentan (sin vencer ni agotar sus veces), del más urgente al menos.
     mutating func limpiar(ahora: Date = Date()) {
-        items.removeAll { $0.id != enCurso && ($0.veces >= RitmoAvisos.maxVeces || ahora.timeIntervalSince($0.llego) >= RitmoAvisos.vence) }
+        items.removeAll { $0.id != enCurso && ($0.veces >= ($0.unaVez ? 1 : RitmoAvisos.maxVeces) || ahora.timeIntervalSince($0.llego) >= RitmoAvisos.vence) }
     }
 
     /// Los tres más urgentes que siguen pendientes, en orden.
