@@ -18,7 +18,7 @@ revisa(!F.tocaEspera(desde: t0, ahora: en(9), dichas: 1) && F.tocaEspera(desde: 
 revisa(!F.tocaEspera(desde: t0, ahora: en(17), dichas: 2) && F.tocaEspera(desde: t0, ahora: en(18), dichas: 2), "la tercera, a los 18 s")
 revisa(F.fraseEspera(dichas: 2, anterior: nil, semilla: 3) == "Sigo en eso, te aviso.", "la tercera avisa que sigue en eso")
 revisa(!F.tocaEspera(desde: t0, ahora: en(60), dichas: 3), "como mucho tres por turno")
-revisa(F.esperaRapida > 10 && F.esperaCompleto >= 60, "se espera más al Hub (la rápida 16 s, la secretaria hasta 90 s): la respuesta llega aunque tarde")
+revisa(F.esperaRapida >= 7 && F.esperaRapida <= 9 && F.esperaCompleto >= 60, "la rápida espera ~8 s y pasa a la secretaria (guardia 25-nov-2026); la secretaria hasta 90 s")
 
 // El tecleo vuelve (Juan, 24-nov-2026: «el tap tap sí me gustaba»)
 revisa(!F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(0.5), almaHablaHasta: nil), "el tecleo no empieza enseguida")
