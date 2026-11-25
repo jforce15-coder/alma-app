@@ -17,6 +17,7 @@ jobs:
           sudo xcode-select -s "$X"; xcodebuild -version
       - name: Archivar sin firmar
         run: |
+          mkdir -p Modelos/Calle
           brew install xcodegen
           xcodegen generate
           xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Release \
