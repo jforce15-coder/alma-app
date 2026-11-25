@@ -129,7 +129,7 @@ final class PocketOnnx {
     /// Los nombres en C (viven lo que vive el modelo).
     private var nombres: [String: UnsafeMutablePointer<CChar>] = [:]
     /// El estado del modelo principal con cada voz ya leída (no se toca: cada frase parte de una copia que hace el modelo).
-    private var voces: [String: [OpaquePointer]] = [:]
+    private var voces: [String: (estado: [OpaquePointer], filas: Int)] = [:]
     private var generador = SystemRandomNumberGenerator()
 
     private init(_ carpeta: URL) throws {
@@ -163,77 +163,97 @@ final class PocketOnnx {
     }
 
     deinit {
-        for vs in voces.values { for v in vs { api.pointee.ReleaseValue!(v) } }
+        for vs in voces.values { for v in vs.estado { api.pointee.ReleaseValue!(v) } }
         for s in [texto, principal, flujo, decodificador] { if let s { api.pointee.ReleaseSession!(s) } }
         if let e = env { api.pointee.ReleaseEnv!(e) }
         for p in nombres.values { free(p) }
     }
 
-    // MARK: Una frase
+    // MARK: Una oración
 
-    /// Dice `frase` con `voz`: entrega el audio (−1…1 a 24 kHz) en partes mientras lo genera. `sigue` false: para.
+    /// Lo que sigue de un trozo al otro dentro de la oración (VozPocketReglas, «La oración entera»): el estado del modelo y
+    /// del decodificador de audio, el último cuadro y cuánto lleva la memoria del modelo. Nunca vuelve a la voz a media oración.
+    private struct Hilo {
+        var estado: [OpaquePointer]? = nil   // nil: el de la voz (no es de la oración: no se suelta)
+        var mimi: [OpaquePointer]? = nil
+        var actual = [Float](repeating: .nan, count: VozPocketReglas.latente)
+        var posicion = 0
+        var decodificados = 0
+        var callado = 0, hablo = false       // los silencios largos no suenan (VozPocketReglas.recortar)
+    }
+
+    /// Dice una oración (`frase`) con `voz`: entrega el audio (−1…1 a 24 kHz) en partes mientras lo genera. `sigue` false:
+    /// para. Toda la oración sale de un solo hilo: si es más larga que `maxTokensPorTrozo`, cada trozo sigue desde el estado
+    /// del anterior (sin volver a la voz ni a un decodificador nuevo), así el tono no se corta a media oración.
     func decir(_ frase: String, voz: VozPocketReglas.Voz, sigue: () -> Bool, audio: ([Float]) -> Void) throws {
-        let base = try estadoVoz(voz)
+        let v = try estadoVoz(voz)
         let cuenta = { (s: String) in self.tokenizador.codificar(VozPocketReglas.preparar(s).texto).count }
-        for parte in VozPocketReglas.trozos(frase, cuenta: cuenta) {
+        let partes = VozPocketReglas.trozos(frase, cuenta: cuenta)
+        var hilo = Hilo(posicion: v.filas)
+        defer { for x in (hilo.estado ?? []) + (hilo.mimi ?? []) { release(x) } }
+        for (i, parte) in partes.enumerated() {
             guard sigue() else { return }
-            let (t, despues) = VozPocketReglas.preparar(parte)
+            let (t, despues) = VozPocketReglas.prepararTrozo(parte, primero: i == 0, ultimo: i == partes.count - 1)
             let ids = tokenizador.codificar(t)
             guard !ids.isEmpty else { continue }
-            try generar(ids, base: base, despues: despues, sigue: sigue, audio: audio)
+            if !VozPocketReglas.cabe(posicion: hilo.posicion, tokens: ids.count) {
+                // La memoria del modelo ya no alcanza (una oración larguísima): esta parte empieza otra vez desde la voz.
+                for x in (hilo.estado ?? []) + (hilo.mimi ?? []) { release(x) }
+                hilo = Hilo(posicion: v.filas)
+            }
+            try generar(ids, hilo: &hilo, voz: v.estado, despues: despues, sigue: sigue, audio: audio)
         }
     }
 
-    private func generar(_ ids: [Int64], base: [OpaquePointer], despues: Int, sigue: () -> Bool, audio: ([Float]) -> Void) throws {
+    private func generar(_ ids: [Int64], hilo: inout Hilo, voz: [OpaquePointer], despues: Int, sigue: () -> Bool, audio: ([Float]) -> Void) throws {
         let L = VozPocketReglas.latente, C = VozPocketReglas.condicion
-        // El texto → sus embeddings → el modelo principal las lee (desde el estado de la voz).
+        // El texto → sus embeddings → el modelo principal las lee (encima de lo que ya dijo de esta oración, o de la voz).
         let vIds = try tensor(ids, [1, ids.count])
         let emb = try correr(texto, ["token_ids"], [vIds], ["embeddings"])
         release(vIds)
         let vacia = try tensor([Float](), [1, 0, L]), sinTexto = try tensor([Float](), [1, 0, C])
         defer { release(vacia); release(sinTexto) }
-        var r = try correr(principal, ["sequence", "text_embeddings"] + estFlujo.map(\.entrada), [vacia, emb[0]] + base,
+        var r = try correr(principal, ["sequence", "text_embeddings"] + estFlujo.map(\.entrada), [vacia, emb[0]] + (hilo.estado ?? voz),
                            ["conditioning", "eos_logit"] + estFlujo.map(\.salida))
         release(emb[0]); release(r[0]); release(r[1])
-        var estado = Array(r[2...])
-        defer { for v in estado { release(v) } }
-
-        var mimi = try estadoInicial(estMimi)
-        defer { for v in mimi { release(v) } }
+        for x in hilo.estado ?? [] { release(x) }
+        hilo.estado = Array(r[2...])
+        hilo.posicion += ids.count
+        if hilo.mimi == nil { hilo.mimi = try estadoInicial(estMimi) }
         let vs = try tensor([Float(0)], [1, 1]), vt = try tensor([Float(1)], [1, 1])
         defer { release(vs); release(vt) }
 
-        var actual = [Float](repeating: .nan, count: L)
-        var pendientes: [Float] = [], cuantos = 0, decodificados = 0
+        var pendientes: [Float] = [], cuantos = 0
         var fin: Int?
-        var eosVisto = false, callado = 0, hablo = false   // los silencios largos no suenan (VozPocketReglas.recortar)
+        var eosVisto = false
         func decodificar() throws {
-            guard cuantos > 0 else { return }
+            guard cuantos > 0, let m = hilo.mimi else { return }
             let lat = try tensor(pendientes, [1, cuantos, L])
-            let d = try correr(decodificador, ["latent"] + estMimi.map(\.entrada), [lat] + mimi, ["audio_frame"] + estMimi.map(\.salida))
+            let d = try correr(decodificador, ["latent"] + estMimi.map(\.entrada), [lat] + m, ["audio_frame"] + estMimi.map(\.salida))
             release(lat)
-            for v in mimi { release(v) }
-            mimi = Array(d[1...])
-            let a = try VozPocketReglas.recortar(leer(d[0]), callado: &callado, hablo: &hablo); release(d[0])
-            decodificados += cuantos
+            for x in m { release(x) }
+            hilo.mimi = Array(d[1...])
+            let a = try VozPocketReglas.recortar(leer(d[0]), callado: &hilo.callado, hablo: &hilo.hablo); release(d[0])
+            hilo.decodificados += cuantos
             pendientes.removeAll(keepingCapacity: true); cuantos = 0
             if !a.isEmpty { audio(a) }
         }
 
         for paso in 0..<VozPocketReglas.maxCuadros(tokens: ids.count) {
-            guard sigue() else { return }
-            let seq = try tensor(actual, [1, 1, L])
+            guard sigue(), let estado = hilo.estado else { return }
+            let seq = try tensor(hilo.actual, [1, 1, L])
             r = try correr(principal, ["sequence", "text_embeddings"] + estFlujo.map(\.entrada), [seq, sinTexto] + estado,
                            ["conditioning", "eos_logit"] + estFlujo.map(\.salida))
             release(seq)
-            for v in estado { release(v) }
-            estado = Array(r[2...])
+            for x in estado { release(x) }
+            hilo.estado = Array(r[2...])
+            hilo.posicion += 1
             let eos = try leer(r[1]).first ?? -100
             release(r[1])
             if eos > VozPocketReglas.umbralFin { eosVisto = true }
             if eos > VozPocketReglas.umbralFin && fin == nil && VozPocketReglas.finValido(paso: paso, tokens: ids.count) { fin = paso }
             if let f = fin, paso >= f + despues { release(r[0]); break }
-            if VozPocketReglas.yaTermino(eosVisto: eosVisto, fin: fin, callado: callado) { release(r[0]); break }
+            if VozPocketReglas.yaTermino(eosVisto: eosVisto, fin: fin, callado: hilo.callado) { release(r[0]); break }
             // Un paso del flujo (lsd 1): del ruido al latente de este cuadro.
             var x = VozPocketReglas.ruido(L, usando: &generador)
             let vx = try tensor(x, [1, L])
@@ -242,10 +262,10 @@ final class PocketOnnx {
             let dir = try leer(fl[0]); release(fl[0])
             guard dir.count == L else { throw Falla.sinSalida("el flujo") }
             for k in 0..<L { x[k] += dir[k] }
-            actual = x
+            hilo.actual = x
             pendientes += x; cuantos += 1
-            // El primer audio sale con 2 cuadros (160 ms); después, de 6 en 6 (casi medio segundo).
-            if cuantos >= (decodificados == 0 ? 2 : 6) { try decodificar() }
+            // El primer audio de la oración sale con 2 cuadros (160 ms); después, de 6 en 6 (casi medio segundo).
+            if cuantos >= (hilo.decodificados == 0 ? 2 : 6) { try decodificar() }
         }
         guard sigue() else { return }
         try decodificar()
@@ -253,9 +273,10 @@ final class PocketOnnx {
 
     // MARK: La voz
 
-    /// El estado del modelo principal después de leer las embeddings de la voz (se arma una vez por voz).
+    /// El estado del modelo principal después de leer las embeddings de la voz (se arma una vez por voz) y cuántas
+    /// posiciones de su memoria ocupa la voz.
     @discardableResult
-    func estadoVoz(_ voz: VozPocketReglas.Voz) throws -> [OpaquePointer] {
+    func estadoVoz(_ voz: VozPocketReglas.Voz) throws -> (estado: [OpaquePointer], filas: Int) {
         if let e = voces[voz.id] { return e }
         guard let u = Bundle.main.url(forResource: voz.id, withExtension: "bin"), let d = try? Data(contentsOf: u),
               let emb = VozPocketReglas.embeddings(d) else { throw Falla.falta("la voz " + voz.nombre) }
@@ -263,7 +284,7 @@ final class PocketOnnx {
         if voz.personaje == .alma {
             for o in VozPocketReglas.vocesAlma where o.id != voz.id {
                 guard let viejo = voces.removeValue(forKey: o.id) else { continue }
-                for v in viejo { release(v) }
+                for v in viejo.estado { release(v) }
                 DispatchQueue.main.async { MotorPocket.calientes.remove(o.id) }
             }
         }
@@ -274,7 +295,7 @@ final class PocketOnnx {
         let r = try correr(principal, ["sequence", "text_embeddings"] + estFlujo.map(\.entrada), [vacia, vEmb] + inicial,
                            ["conditioning", "eos_logit"] + estFlujo.map(\.salida))
         release(r[0]); release(r[1])
-        let e = Array(r[2...])
+        let e = (estado: Array(r[2...]), filas: emb.count / C)
         voces[voz.id] = e
         return e
     }

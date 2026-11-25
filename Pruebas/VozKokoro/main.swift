@@ -66,6 +66,10 @@ revisa(K.tokens(String(repeating: "a", count: 900)).count == K.maxTokens, "una f
 
 revisa(K.frases("Listo. Ya quedó, Juan! ¿Seguimos?") == ["Listo.", "Ya quedó, Juan!", "¿Seguimos?"], "corta en . ! ?")
 revisa(K.frases("Son las 10:30 y cuesta 3.5 dólares") == ["Son las 10:30 y cuesta 3.5 dólares"], "10:30 y 3.5 no cortan")
+revisa(K.frases("Para esta noche hay dos cosas: la limpieza y el pago; luego te aviso. ¿Te parece?")
+       == ["Para esta noche hay dos cosas: la limpieza y el pago; luego te aviso.", "¿Te parece?"],
+       "una oración termina en . ? ! o salto de línea: «:» y «;» no la cortan (Juan, 25-nov-2026)")
+revisa(K.frases("Listo\nYa quedó") == ["Listo", "Ya quedó"], "el salto de línea sí termina la oración")
 revisa(K.frases("") == [] && K.frases("  … ") == [], "nada que decir: ninguna frase")
 let larga = String(repeating: "palabra ", count: 30) + "y aquí, termina todo esto con calma."
 let partes = K.frases(larga, max: 60)

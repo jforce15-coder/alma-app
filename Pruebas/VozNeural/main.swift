@@ -41,6 +41,22 @@ revisa(!juntando, "el teléfono vuelve a ir bien: suena mientras se arma otra ve
 revisa(N.ritmo(nil, segundos: 0.5, audio: 0.2) == nil && N.ritmo(0.4, segundos: 3, audio: 0.1) == 0.4, "un «ajá» o un «sí» no dicen nada del ritmo")
 revisa(!N.juntar(ritmo: 0.8, antes: false) && N.juntar(ritmo: 0.8, antes: true) && N.juntar(ritmo: 0.95, antes: false), "con margen: no va y viene")
 
+// MARK: - Sin huecos: la oración suena cuando alcanza (Juan, 25-nov-2026)
+
+// Teléfono rápido (arma 1 s de voz en 0,5 s): el primer pedacito (0,16 s) no alcanza para esperar el bloque siguiente;
+// con el segundo bloque (0,64 s) ya suena. Medio bloque más de espera, sin el hueco tras el primer pedacito.
+revisa(!N.soltar(enCola: 0, junto: 0.16, falta: 9.8, ritmo: 0.5) && N.soltar(enCola: 0, junto: 0.64, falta: 9.4, ritmo: 0.5),
+       "rápido: espera un bloque, no la oración entera")
+// Teléfono lento (1,3 s por segundo de voz), oración de 10 s: hace falta ~5 s juntos antes de sonar.
+revisa(!N.soltar(enCola: 0, junto: 3, falta: 7, ritmo: 1.3) && N.soltar(enCola: 0, junto: 6, falta: 4, ritmo: 1.3),
+       "lento: junta lo suficiente para que la oración no se corte a la mitad")
+// Mientras suena la oración anterior (quedan 4 s en cola), la siguiente entra en cuanto llega su primer audio.
+revisa(N.soltar(enCola: 4, junto: 0.16, falta: 9, ritmo: 0.9), "la siguiente oración se arma mientras suena la actual: entra sin espera")
+revisa(N.ritmoParaSoltar(guardado: nil, segundos: 0.3, audio: 0.16) == N.ritmoSinMedir
+       && N.ritmoParaSoltar(guardado: 0.5, segundos: 3, audio: 1.5) == 2.0 && N.ritmoParaSoltar(guardado: 1.1, segundos: 0.6, audio: 1.2) == 1.1,
+       "el ritmo: el guardado (o 0,9 si nunca se midió); si esta oración va más lenta, el de ahora")
+revisa(abs(N.duracion(String(repeating: "a", count: 160)) - 10.4) < 0.01, "una oración de 160 letras se estima en ~10 s")
+
 // MARK: - Pausas entre frases
 
 revisa(N.pausa("¿Lo uno?") > N.pausa("Listo.") && N.pausa("Mira…") > N.pausa("¿Y tú?") && N.pausa("Ojo:") < N.pausa("Listo."),
