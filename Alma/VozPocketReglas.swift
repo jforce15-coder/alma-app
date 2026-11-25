@@ -117,14 +117,16 @@ enum VozPocketReglas {
     /// Juan: «La primera versión de Alma me gusta. No la más aguda ni la más grave. Déjalas como opciones para que el
     /// usuario pueda seleccionar la voz de su preferencia, pero la neutral es la base». Las tres son clones de las voces de
     /// Alma diseñadas con Qwen3-TTS VoiceDesign (alma_A, alma_B y alma_C; nada de ElevenLabs), hechos igual que alma_gratis.
-    /// Cada usuario elige la suya en Ajustes → Voces locales → Alma; quien no elige queda con la neutral.
+    /// Cada usuario elige la suya en Ajustes → Voces locales → Alma. Juan, 25-nov-2026, tras oír las tres con la voz más
+    /// serena (#195): «grave con arreglo». Quien no elige queda con la más grave y pausada, la que menos varía de tono
+    /// (−20 %) y menos palabras pierde (7 %).
     enum VarianteAlma: String, CaseIterable, Equatable {
-        case neutral = "B", aguda = "A", grave = "C"
+        case grave = "C", neutral = "B", aguda = "A"
         var nombre: String {
             switch self {
-            case .neutral: return "Neutral (recomendada)"
+            case .grave: return "Más grave y pausada (recomendada)"
+            case .neutral: return "Neutral"
             case .aguda: return "Más aguda"
-            case .grave: return "Más grave y pausada"
             }
         }
     }
@@ -132,8 +134,10 @@ enum VozPocketReglas {
     static let almaGrave = Voz(id: "alma_gratis_grave", nombre: "Alma (gratis, más grave y pausada)", personaje: .alma)
     /// Dónde se guarda la elegida (en este teléfono, de quien lo usa).
     static let claveVarianteAlma = "voz_alma_variante"
-    /// Lo guardado → la variante. Nada guardado o algo que no se entiende: la neutral.
-    static func varianteAlma(_ guardado: String?) -> VarianteAlma { guardado.flatMap { VarianteAlma(rawValue: $0) } ?? .neutral }
+    /// La de fábrica (Juan, 25-nov-2026): la más grave y pausada.
+    static let varianteDeFabrica: VarianteAlma = .grave
+    /// Lo guardado → la variante. Nada guardado o algo que no se entiende: la de fábrica.
+    static func varianteAlma(_ guardado: String?) -> VarianteAlma { guardado.flatMap { VarianteAlma(rawValue: $0) } ?? varianteDeFabrica }
     static func vozAlma(_ v: VarianteAlma) -> Voz { v == .aguda ? almaAguda : v == .grave ? almaGrave : alma }
     static var vocesAlma: [Voz] { VarianteAlma.allCases.map { vozAlma($0) } }
 
