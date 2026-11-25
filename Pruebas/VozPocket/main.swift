@@ -128,10 +128,11 @@ var callado = 0, hablo = false
 let r1 = G.recortar(mudo + mudo + voz + voz, callado: &callado, hablo: &hablo)
 revisa(r1.count == 4 * G.muestrasPorCuadro && hablo && callado == 0, "el silencio del inicio no se toca")
 let r2 = G.recortar(Array(repeating: mudo, count: 10).flatMap { $0 } + voz, callado: &callado, hablo: &hablo)
-revisa(r2.count == (G.maxCuadrosCallado + 1) * G.muestrasPorCuadro, "un silencio de 0,8 s a media frase suena 0,48 s")
-_ = G.recortar(Array(repeating: mudo, count: 4).flatMap { $0 }, callado: &callado, hablo: &hablo)
+revisa(G.maxCuadrosCallado == 3 && r2.count == (G.maxCuadrosCallado + 1) * G.muestrasPorCuadro,
+       "un silencio de 0,8 s a media oración suena 0,24 s (una pausa de coma, no de «vuelve a leer»)")
+_ = G.recortar(Array(repeating: mudo, count: 2).flatMap { $0 }, callado: &callado, hablo: &hablo)
 let r3 = G.recortar(Array(repeating: mudo, count: 4).flatMap { $0 }, callado: &callado, hablo: &hablo)
-revisa(r3.count == 2 * G.muestrasPorCuadro && callado == 8, "el silencio se cuenta de un trozo al otro")
+revisa(r3.count == 1 * G.muestrasPorCuadro && callado == 6, "el silencio se cuenta de un trozo al otro")
 revisa(G.yaTermino(eosVisto: true, fin: nil, callado: 10) && !G.yaTermino(eosVisto: false, fin: nil, callado: 30)
        && !G.yaTermino(eosVisto: true, fin: 40, callado: 30) && !G.yaTermino(eosVisto: true, fin: nil, callado: 9),
        "avisó el fin y lleva 0,8 s callado: terminó (no 5 s de nada hasta el tope)")

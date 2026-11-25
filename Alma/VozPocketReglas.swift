@@ -66,8 +66,10 @@ enum VozPocketReglas {
 
     /// Un cuadro de 80 ms más bajo que esto es silencio.
     static let rmsSilencio: Float = 0.01
-    /// Un silencio a media frase suena como mucho 6 cuadros (0,48 s): el modelo a veces se queda callado segundos.
-    static let maxCuadrosCallado = 6
+    /// Un silencio a media oración suena como mucho 3 cuadros (0,24 s, una pausa de coma): el modelo a veces se queda
+    /// callado segundos, y con la voz más grave y pausada callaba ~0,5 s en cada coma (2-3 por oración: sonaba a que paraba
+    /// y volvía a leer). Medido el 25-nov-2026 (Whisper, 18 tomas): las pausas a media oración de 0,43 s a 0,26 s.
+    static let maxCuadrosCallado = 3
     /// Con el aviso de fin ya visto (aunque fuera antes de tiempo), 10 cuadros callado (0,8 s): ya terminó la frase.
     static let cuadrosParaTerminar = 10
 
