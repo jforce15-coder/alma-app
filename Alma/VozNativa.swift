@@ -2590,14 +2590,17 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 let hablarlo = n <= NivelAvisos.nivel("hablado") || (enConf && NivelAvisos.nivel("hablado") > 0)
                 // Si Alma lo va a decir, la notificación va callada: Siri no la lee con la voz del iPhone encima (14-nov-2026).
                 let seDice = hablarlo && ModoCalle.shared.puedeHablarAvisos
+                // La lista de Alma (Hub #1036): lo más alto de la lista, para decirlo al terminar una interacción. No es algo nuevo
+                // (su tarjeta ya está en Pendientes): no sale como notificación y se dice una sola vez.
+                let deLaLista = (a["lista"] as? Bool) == true
                 // Lo que ya salió por push (Ticket #28) no se vuelve a mostrar; tampoco si una con su id ya está en el centro.
-                if n <= NivelAvisos.nivel("telefono"), NotifPush.mostrarLocal(a, enCentro: []) {
+                if !deLaLista, n <= NivelAvisos.nivel("telefono"), NotifPush.mostrarLocal(a, enCentro: []) {
                     Notificaciones.shared.mostrar(id: id, texto: texto, titulo: titulo, lineas: lineas, seDice: seDice, tipo: a["notif_tipo"] as? String, siNoEsta: true,
                                                   orbita: a["orbita"] as? String)   // al tocarla, el chat con su id (Hub #583)
                 }
                 if hablarlo {
                     ModoCalle.shared.avisoHablado(id: id, texto: texto, nivel: n, resultado: resultado, hablar: a["hablar"] as? String ?? "",
-                                                  audio: a["audio"] as? String, vozMotivo: a["vozMotivo"] as? String, abre: AlmaAbre.desde(a))
+                                                  audio: a["audio"] as? String, vozMotivo: a["vozMotivo"] as? String, abre: deLaLista ? nil : AlmaAbre.desde(a), unaVez: deLaLista)
                 }
             }
             paso("Aviso: " + String((l.first?["texto"] as? String ?? "").prefix(60)))
