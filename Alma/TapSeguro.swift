@@ -1,0 +1,36 @@
+import AVFoundation
+
+/// La única puerta para poner la escucha del micrófono (el tap de AVAudioEngine). Ponerla con un formato viejo o mientras
+/// iOS cambia la ruta del audio (WhatsApp toma o suelta el audio, el Bluetooth del carro pasa a manos libres) lanza una
+/// excepción que Swift no atrapa y cierra la app (informe de fallo del 22-nov-2026). Aquí: se quita la escucha anterior, se
+/// compara el formato con el del micrófono de ahora (TapSeguroReglas) y la excepción se atrapa en Objective-C
+/// (TapSeguroObjC.m). Si devuelve false, quien llamó lo intenta otra vez en `TapSeguro.espera` segundos.
+/// El robot (testflight.yml) falla si alguien llama installTap fuera de este archivo.
+enum TapSeguro {
+    static let espera = TapSeguroReglas.espera
+
+    /// Por qué no se pudo la última vez (para el registro de quien llamó).
+    private(set) static var motivo = ""
+
+    /// Pone la escucha en `nodo` con `formato` (nil = el que da el nodo ahora). true si quedó puesta.
+    static func instalar(en nodo: AVAudioNode, bus: AVAudioNodeBus = 0, buffer: AVAudioFrameCount, formato: AVAudioFormat? = nil,
+                         bloque: @escaping AVAudioNodeTapBlock) -> Bool {
+        nodo.removeTap(onBus: bus)
+        let ahora = nodo.outputFormat(forBus: bus), f = formato ?? ahora
+        let mic = (nodo as? AVAudioInputNode)?.inputFormat(forBus: bus).sampleRate
+        guard TapSeguroReglas.sePuede(frecuencia: f.sampleRate, canales: f.channelCount, frecuenciaNodo: ahora.sampleRate,
+                                      canalesNodo: ahora.channelCount, frecuenciaMicrofono: mic) else {
+            motivo = "el audio está cambiando de ruta (\(Int(f.sampleRate)) Hz pedido, \(Int(ahora.sampleRate)) Hz del nodo"
+                + (mic.map { ", \(Int($0)) Hz del micrófono" } ?? "") + ")"
+            return false
+        }
+        var m: NSString?
+        guard AlmaPonerEscucha(nodo, bus, buffer, f, bloque, &m) else {
+            motivo = "iOS rechazó la escucha: " + ((m as String?) ?? "sin motivo")
+            nodo.removeTap(onBus: bus)
+            return false
+        }
+        motivo = ""
+        return true
+    }
+}

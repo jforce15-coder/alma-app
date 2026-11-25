@@ -1310,8 +1310,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // donde estás ahora. Vive dentro de la escucha (solo la toca el hilo del audio).
         let limpieza = LimpiezaVoz(frecuencia: fIn.sampleRate)
         paso("Limpieza de voz encendida: graves fuera, ruido de fondo abajo y volumen automático")
-        engine.inputNode.removeTap(onBus: 0)
-        engine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: fIn) { [weak self] buf, _ in self?.microfono(buf, limpieza: limpieza) }
+        // Si iOS cambia la ruta justo ahora (WhatsApp toma el audio), un -3: quien llama lo intenta otra vez en un momento.
+        guard TapSeguro.instalar(en: engine.inputNode, buffer: 2048, formato: fIn, bloque: { [weak self] buf, _ in self?.microfono(buf, limpieza: limpieza) }) else {
+            paso("El micrófono está cambiando de ruta: " + TapSeguro.motivo)
+            throw NSError(domain: "Alma", code: -3, userInfo: [NSLocalizedDescriptionKey: "el micrófono está cambiando de ruta"])
+        }
         if !engine.isRunning { engine.prepare(); try engine.start() }
         player.play()
     }
