@@ -169,7 +169,7 @@ struct VocesLocalesVista: View {
         }
     }
 
-    /// «Voz de Alma» (Juan, 24-nov-2026: «la neutral es la base»): la neutral de fábrica, o más aguda o más grave y pausada.
+    /// «Voz de Alma» (Juan, 25-nov-2026: «grave con arreglo»): la más grave y pausada de fábrica, o neutral o más aguda.
     /// Tocar la fila la elige (para toda la voz local de Alma en este teléfono); el botón la deja escuchar sin elegirla.
     private var vozDeAlma: some View {
         VStack(alignment: .leading, spacing: 4) {

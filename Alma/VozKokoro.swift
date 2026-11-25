@@ -422,8 +422,8 @@ final class VocesLocales: ObservableObject {
     @Published var tecleo: Bool = (UserDefaults.standard.object(forKey: "voz_local_tecleo") as? Bool) ?? true {
         didSet { UserDefaults.standard.set(tecleo, forKey: "voz_local_tecleo") }
     }
-    /// La voz de Alma (Juan, 24-nov-2026; VozPocketReglas.VarianteAlma): neutral de fábrica, o más aguda o más grave y
-    /// pausada. Se guarda en este teléfono; VozPocketReglas.voz(.alma) la lee, así cambia toda la voz local de Alma.
+    /// La voz de Alma (Juan, 25-nov-2026; VozPocketReglas.VarianteAlma): de fábrica la más grave y pausada, o neutral o
+    /// más aguda. Se guarda en este teléfono; VozPocketReglas.voz(.alma) la lee, así cambia toda la voz local de Alma.
     @Published var varianteAlma: VozPocketReglas.VarianteAlma = VozPocketReglas.varianteAlma(UserDefaults.standard.string(forKey: VozPocketReglas.claveVarianteAlma)) {
         didSet {
             UserDefaults.standard.set(varianteAlma.rawValue, forKey: VozPocketReglas.claveVarianteAlma)
