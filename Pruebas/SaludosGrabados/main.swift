@@ -30,6 +30,17 @@ revisa(vistos == ["s01", "s02", "s03"], "al azar salen todos")
 revisa(S.primerMensaje(retomar: nil) == "", "tras el saludo grabado, ElevenLabs no saluda otra vez")
 revisa(S.primerMensaje(retomar: "Por cierto, ya quedó lo del pago.") == "Por cierto, ya quedó lo del pago.", "un tema por retomar sí se dice")
 
+// Un solo saludo (Juan, 25-nov-2026: «estamos haciendo 2 saludos»): la voz que entra después del grabado no saluda
+revisa(S.yaSaludo(sono: true, dichas: 0), "sonó el grabado y nadie ha hablado: ya saludó")
+revisa(!S.yaSaludo(sono: true, dichas: 2), "si ya hablaron, la frase de la voz que entra sí va (un corte a media plática)")
+revisa(!S.yaSaludo(sono: false, dichas: 0), "sin grabado, la voz que entra saluda (es la única)")
+let saludoLocal = "Hola, aquí estoy. ¿En qué te ayudo?"   // RespaldoReglas.saludo: el que se oyó dos veces (registro del 25-nov 11:21 UTC)
+revisa(S.fraseAlEntrar(saludoLocal, yaSaludo: true, retomar: nil) == "", "sin créditos, tras el grabado la voz local no dice «Hola, aquí estoy»: escucha")
+revisa(S.fraseAlEntrar("¡Hola, Juan! Aquí estoy. ¿Qué hacemos?", yaSaludo: true, retomar: nil) == "", "la voz híbrida tampoco saluda otra vez")
+revisa(S.fraseAlEntrar(saludoLocal, yaSaludo: true, retomar: "Por cierto, ya quedó lo del pago.") == "Por cierto, ya quedó lo del pago.", "con un tema por retomar, lo dice sin volver a saludar")
+revisa(S.fraseAlEntrar(saludoLocal, yaSaludo: false, retomar: nil) == saludoLocal, "sin grabado, la voz local saluda una vez")
+revisa(S.fraseAlEntrar("Perdón, se me fue el audio un momento. ¿Qué me decías?", yaSaludo: false, retomar: nil).hasPrefix("Perdón"), "a media plática, su frase de corte sigue igual")
+
 // Cuándo se piden
 let t0 = Date(timeIntervalSince1970: 10_000)
 revisa(S.pedir(version: nil, local: "", completo: false, ultimo: nil, ahora: t0), "la primera vez se piden")
