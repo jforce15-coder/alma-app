@@ -68,34 +68,161 @@ enum VozPocketReglas {
     static let rmsSilencio: Float = 0.01
     /// Un silencio a media oración suena como mucho 3 cuadros (0,24 s, una pausa de coma): el modelo a veces se queda
     /// callado segundos, y con la voz más grave y pausada callaba ~0,5 s en cada coma (2-3 por oración: sonaba a que paraba
-    /// y volvía a leer). Medido el 25-nov-2026 (Whisper, 18 tomas): las pausas a media oración de 0,43 s a 0,26 s.
+    /// y volvía a leer). Medido el 25-nov-2026 (Whisper, 18 tomas): las pausas a media oración de 0,43 s a 0,26 s. Los
+    /// silencios de más de 0,24 s son casi siempre silencio puro (el modelo se queda parado: 0,75 s de media), no
+    /// respiración; lo que se oye está en su primer cuadro (lo que se apaga) y en el último (lo que lleva a la palabra), y
+    /// esos dos son los que suenan.
     static let maxCuadrosCallado = 3
     /// Con el aviso de fin ya visto (aunque fuera antes de tiempo), 10 cuadros callado (0,8 s): ya terminó la frase.
     static let cuadrosParaTerminar = 10
 
-    /// Lo que suena de un audio recién decodificado, por cuadros de 80 ms: un silencio largo después de haber hablado se
-    /// acorta a `maxCuadrosCallado`; el del inicio no se toca. `callado` (cuadros seguidos en silencio) y `hablo` siguen de
-    /// una llamada a la otra (la misma frase).
-    static func recortar(_ a: [Float], callado: inout Int, hablo: inout Bool) -> [Float] {
+    /// Lo que suena de un audio recién decodificado, por cuadros de 80 ms: un silencio largo después de haber hablado suena
+    /// sus primeros `cabezaCallado` cuadros y el último antes de la voz (`maxCuadrosCallado` en total, 0,24 s); el del
+    /// inicio de la oración, solo su último cuadro. Cada corte va con fundido (ver «Pulir cada oración»). `p.callado`
+    /// (cuadros seguidos en silencio después de hablar) sigue de una llamada a la otra (la misma oración).
+    static func recortar(_ a: [Float], _ p: inout Pulido) -> [Float] {
+        let nf = muestras(segundosUnion)
         var out: [Float] = []
-        out.reserveCapacity(a.count)
+        out.reserveCapacity(a.count + muestrasPorCuadro)
         var i = 0
         while i < a.count {
             let f = min(a.count, i + muestrasPorCuadro)
-            var e: Float = 0
-            for k in i..<f { e += a[k] * a[k] }
-            let rms = (e / Float(f - i)).squareRoot()
-            if rms < rmsSilencio && hablo {
-                callado += 1
-                if callado <= maxCuadrosCallado { out.append(contentsOf: a[i..<f]) }
-            } else {
-                if rms >= rmsSilencio { hablo = true }
-                callado = 0
-                out.append(contentsOf: a[i..<f])
-            }
+            var c = Array(a[i..<f])
             i = f
+            if rms(c) < rmsSilencio {
+                if p.hablo {
+                    p.callado += 1
+                    if p.callado <= cabezaCallado {
+                        // El último de la cabeza se apaga: si la pausa sigue, lo de en medio no suena y no hay golpe.
+                        if p.callado == cabezaCallado { bajar(&c, muestras: nf) }
+                        out += c
+                        continue
+                    }
+                }
+                p.pendiente = c   // el último cuadro callado antes de la voz (el anterior ya no suena)
+            } else {
+                if var q = p.pendiente { subir(&q, muestras: nf); out += q }
+                else if p.hablo && p.callado >= cabezaCallado { subir(&c, muestras: nf) }
+                p.pendiente = nil
+                p.hablo = true
+                p.callado = 0
+                out += c
+            }
         }
         return out
+    }
+
+    // MARK: - Pulir cada oración: sin saltos ni bajones (Juan, 25-nov-2026)
+
+    /// Juan, tras oír «varias oraciones, un tono»: «que no haya saltos de voz ni bajadas demasiado bruscas: nivelar esos
+    /// niveles… no suena orgánico». Medido (53 oraciones con la voz más grave y pausada, el mismo modelo que la app): el
+    /// modelo empieza cada oración fuerte y la termina 5,3 dB más baja (hasta 11 dB) y 2,6 semitonos más grave; entra a todo
+    /// volumen en 6 ms; y los silencios largos a media oración se cortaban en seco. Nada de limitador ni compresor: la app
+    /// no tenía ninguno y no se agrega. Lo que suena de cada audio recién decodificado (pulir):
+    /// · Los silencios, con `recortar` (0,24 s como mucho, como antes) y un fundido de `segundosUnion` en cada corte.
+    /// · Cada oración entra y sale con un fundido de `segundosOracion` (se guardan sus últimos 20 ms hasta saber si sigue).
+    /// · El nivel: una ganancia lenta, por bloques de 10 ms, lleva la voz hacia `nivelObjetivo`, corrigiendo `fraccionNivel`
+    ///   de la diferencia (entre −`maxBaja` y +`maxSube` dB; nunca deja un pico sobre `picoMax`). Sigue a la voz despacio
+    ///   (`tauSube`, `tauBaja`): las sílabas quedan como son. Tras una pausa de `pausaReinicio` arranca con el nivel de lo que
+    ///   viene (lo mira en el audio ya decodificado): el cambio cae en el silencio, no en la voz. Medido: la caída dentro de
+    ///   la oración de 5,3 a 3,1 dB y el salto entre oraciones de 1,3 a 0,9 dB; las sílabas casi igual (11,8 → 11,4 dB).
+    struct Pulido {
+        var callado = 0, hablo = false
+        var pendiente: [Float]? = nil
+        var empezo = false
+        var cola: [Float] = []
+        var nivel: Float? = nil          // dB, el de la voz que va sonando
+        var ganancia: Float = 0          // dB, la del último bloque
+        var bloquesCallado = Int.max / 2 // bloques de 10 ms seguidos en silencio
+    }
+    static let cabezaCallado = maxCuadrosCallado - 1
+    static let segundosUnion = 0.010, segundosOracion = 0.020
+    static let nivelObjetivo: Float = -26.5, fraccionNivel: Float = 0.6, maxSube: Float = 6, maxBaja: Float = 4, picoMax: Float = 0.9
+    static let tauSube: Float = 0.25, tauBaja: Float = 0.4, segundosMira = 0.15, pausaReinicio = 0.15
+
+    /// Un audio recién decodificado de la oración → lo que suena ya (sin sus últimos `segundosOracion`, que esperan al
+    /// siguiente o a `cerrar`).
+    static func pulir(_ a: [Float], _ p: inout Pulido) -> [Float] {
+        let r = recortar(a, &p)
+        var b = nivelar(r, &p)
+        if !p.empezo && !b.isEmpty { subir(&b, muestras: muestras(segundosOracion)); p.empezo = true }
+        let n = muestras(segundosOracion)
+        var todo = p.cola + b
+        guard todo.count > n else { p.cola = todo; return [] }
+        p.cola = Array(todo[(todo.count - n)...])
+        todo.removeLast(n)
+        return todo
+    }
+
+    /// Terminó la oración: lo que quedaba, con fundido de salida.
+    static func cerrar(_ p: inout Pulido) -> [Float] {
+        var c = p.cola
+        p.cola = []
+        bajar(&c, muestras: muestras(segundosOracion))
+        return c
+    }
+
+    /// La ganancia lenta (ver «Pulir cada oración»). Por bloques de 10 ms; dentro de cada bloque la ganancia pasa de la del
+    /// bloque anterior a la nueva poco a poco (sin escalones).
+    static func nivelar(_ a: [Float], _ p: inout Pulido) -> [Float] {
+        let B = hz / 100, nb = (a.count + B - 1) / B
+        guard nb > 0 else { return a }
+        var L = [Float](repeating: -120, count: nb)
+        for k in 0..<nb {
+            let s = k * B, e = Swift.min(a.count, s + B)
+            var m: Float = 0
+            for j in s..<e { m += a[j] * a[j] }
+            L[k] = 10 * log10(m / Float(e - s) + 1e-12)
+        }
+        let umbral = 20 * log10(rmsSilencio)
+        let mira = Swift.max(1, Int((segundosMira * 100).rounded())), reinicio = Int((pausaReinicio * 100).rounded())
+        var out = a
+        for k in 0..<nb {
+            var g0 = p.ganancia, salto = false
+            if L[k] >= umbral {
+                if p.nivel == nil || p.bloquesCallado >= reinicio {
+                    let sig = (k..<Swift.min(nb, k + mira)).map { L[$0] }.filter { $0 >= umbral }
+                    p.nivel = sig.reduce(0, +) / Float(sig.count)
+                    salto = true
+                } else if let nv = p.nivel {
+                    let tau = L[k] > nv ? tauSube : tauBaja
+                    p.nivel = nv + (L[k] - nv) * (1 - exp(-0.01 / tau))
+                }
+                p.bloquesCallado = 0
+            } else {
+                p.bloquesCallado += 1
+            }
+            var gd: Float = p.nivel.map { Swift.max(-maxBaja, Swift.min(maxSube, fraccionNivel * (nivelObjetivo - $0))) } ?? 0
+            let s = k * B, e = Swift.min(a.count, s + B)
+            var pico: Float = 0
+            for j in s..<e { pico = Swift.max(pico, abs(a[j])) }
+            if salto { g0 = gd }   // tras una pausa: el cambio ya pasó en el silencio
+            if pico > 0 { let tope = 20 * log10(picoMax / pico); gd = Swift.min(gd, tope); g0 = Swift.min(g0, tope) }
+            let l0 = pow(10, g0 / 20), l1 = pow(10, gd / 20), n = Float(e - s)
+            for j in s..<e { out[j] = a[j] * (l0 + (l1 - l0) * Float(j - s) / n) }
+            p.ganancia = gd
+        }
+        return out
+    }
+
+    static func muestras(_ segundos: Double) -> Int { Int((Double(hz) * segundos).rounded()) }
+    static func rms(_ a: [Float]) -> Float {
+        guard !a.isEmpty else { return 0 }
+        var e: Float = 0
+        for x in a { e += x * x }
+        return (e / Float(a.count)).squareRoot()
+    }
+    /// Fundido de entrada (medio coseno, de 0 a 1) en las primeras `n` muestras; de salida, en las últimas.
+    static func subir(_ a: inout [Float], muestras n: Int) {
+        let n = Swift.min(n, a.count)
+        guard n > 1 else { return }
+        for i in 0..<n { a[i] *= Float(0.5 - 0.5 * cos(Double.pi * Double(i) / Double(n - 1))) }
+    }
+    static func bajar(_ a: inout [Float], muestras n: Int) {
+        let n = Swift.min(n, a.count)
+        guard n > 1 else { return }
+        let o = a.count - n
+        for i in 0..<n { a[o + i] *= Float(0.5 + 0.5 * cos(Double.pi * Double(i) / Double(n - 1))) }
     }
 
     /// ¿Ya terminó la frase? El modelo avisó el fin (aunque fuera antes de que valiera) y lleva 0,8 s callado: lo que sigue

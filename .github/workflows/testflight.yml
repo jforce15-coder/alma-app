@@ -334,6 +334,16 @@ jobs:
              || grep -q 'VozPocketReglas.preparar(parte)' $V; then
             echo "::error::Una oración, un solo tono: PocketOnnx.decir no puede volver al estado de la voz ni a un decodificador nuevo a media oración (cada trozo sigue el Hilo del anterior y se prepara con prepararTrozo). Ver VozPocketReglas, «La oración entera»."; exit 1
           fi
+          # Sin saltos ni golpes (Juan, 25-nov-2026: «que no haya saltos de voz ni bajadas demasiado bruscas»): todo lo que
+          # suena de la voz gratis pasa por VozPocketReglas.pulir (silencios recortados con fundido en cada corte, fundido al
+          # entrar y al salir de cada oración, nivel lento sin limitador) y cada oración se cierra con cerrar (fundido de salida).
+          R=Alma/VozPocketReglas.swift
+          if ! grep -q 'let a = try VozPocketReglas.pulir(leer(d\[0\]), &hilo.pulido)' $V || [ "$(grep -c 'VozPocketReglas.cerrar(&hilo.pulido)' $V)" != "2" ] \
+             || grep -qE 'VozPocketReglas\.(recortar|nivelar)\(' $V \
+             || [ "$(awk '/static func recortar\(/,/^    }$/' $R | grep -cE 'subir\(&|bajar\(&')" != "3" ] \
+             || ! awk '/static func pulir\(/,/^    }$/' $R | grep -q 'subir(&b' || ! awk '/static func cerrar\(/,/^    }$/' $R | grep -q 'bajar(&c'; then
+            echo "::error::Ninguna unión sin fundido: lo que suena de la voz gratis pasa por VozPocketReglas.pulir (cada corte de silencio con fundido, cada oración entra y sale con fundido) y cada oración termina con VozPocketReglas.cerrar. Ver VozPocketReglas, «Pulir cada oración»."; exit 1
+          fi
           xcrun swiftc Alma/FonemasES.swift Alma/VozKokoroReglas.swift Alma/VozPocketReglas.swift Pruebas/VozPocket/main.swift -o /tmp/voz-pocket
           /tmp/voz-pocket /tmp/pocket
       # Voz local conversacional (Juan, 24-nov-2026: «se escucha completamente robótica»): la voz neural siempre que esté

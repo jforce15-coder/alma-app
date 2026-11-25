@@ -179,7 +179,7 @@ final class PocketOnnx {
         var actual = [Float](repeating: .nan, count: VozPocketReglas.latente)
         var posicion = 0
         var decodificados = 0
-        var callado = 0, hablo = false       // los silencios largos no suenan (VozPocketReglas.recortar)
+        var pulido = VozPocketReglas.Pulido() // silencios, fundidos y nivel de la oración (VozPocketReglas.pulir)
     }
 
     /// Dice una oración (`frase`) con `voz`: entrega el audio (−1…1 a 24 kHz) en partes mientras lo genera. `sigue` false:
@@ -198,11 +198,17 @@ final class PocketOnnx {
             guard !ids.isEmpty else { continue }
             if !VozPocketReglas.cabe(posicion: hilo.posicion, tokens: ids.count) {
                 // La memoria del modelo ya no alcanza (una oración larguísima): esta parte empieza otra vez desde la voz.
+                let resto = VozPocketReglas.cerrar(&hilo.pulido)
+                if !resto.isEmpty { audio(resto) }
                 for x in (hilo.estado ?? []) + (hilo.mimi ?? []) { release(x) }
                 hilo = Hilo(posicion: v.filas)
             }
             try generar(ids, hilo: &hilo, voz: v.estado, despues: despues, sigue: sigue, audio: audio)
         }
+        // Terminó la oración: sus últimos 20 ms, con fundido de salida (sin golpe antes de la pausa).
+        guard sigue() else { return }
+        let resto = VozPocketReglas.cerrar(&hilo.pulido)
+        if !resto.isEmpty { audio(resto) }
     }
 
     private func generar(_ ids: [Int64], hilo: inout Hilo, voz: [OpaquePointer], despues: Int, sigue: () -> Bool, audio: ([Float]) -> Void) throws {
@@ -233,7 +239,7 @@ final class PocketOnnx {
             release(lat)
             for x in m { release(x) }
             hilo.mimi = Array(d[1...])
-            let a = try VozPocketReglas.recortar(leer(d[0]), callado: &hilo.callado, hablo: &hilo.hablo); release(d[0])
+            let a = try VozPocketReglas.pulir(leer(d[0]), &hilo.pulido); release(d[0])
             hilo.decodificados += cuantos
             pendientes.removeAll(keepingCapacity: true); cuantos = 0
             if !a.isEmpty { audio(a) }
@@ -253,7 +259,7 @@ final class PocketOnnx {
             if eos > VozPocketReglas.umbralFin { eosVisto = true }
             if eos > VozPocketReglas.umbralFin && fin == nil && VozPocketReglas.finValido(paso: paso, tokens: ids.count) { fin = paso }
             if let f = fin, paso >= f + despues { release(r[0]); break }
-            if VozPocketReglas.yaTermino(eosVisto: eosVisto, fin: fin, callado: hilo.callado) { release(r[0]); break }
+            if VozPocketReglas.yaTermino(eosVisto: eosVisto, fin: fin, callado: hilo.pulido.callado) { release(r[0]); break }
             // Un paso del flujo (lsd 1): del ruido al latente de este cuadro.
             var x = VozPocketReglas.ruido(L, usando: &generador)
             let vx = try tensor(x, [1, L])
