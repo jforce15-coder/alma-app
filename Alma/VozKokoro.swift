@@ -243,6 +243,8 @@ final class HablaPorFrases {
     private var reloj: Timer?
     private var alTrozo: ((Data) -> Void)?, alFin: (() -> Void)?
     private var ultimoError: String?, anotoIphone = false
+    /// Lo primero que suena de cada `decir` entra con fundido (VozNeuralReglas.fundido): sin golpe.
+    private var fundir = false
     /// Si una frase va con la voz del iPhone, se anota en el Hub (no cuando la voz del iPhone se pidió a propósito).
     private let informar: Bool
 
@@ -265,7 +267,7 @@ final class HablaPorFrases {
     func decir(_ texto: String, trozo: @escaping (Data) -> Void, fin: @escaping () -> Void) {
         cancelar()
         frases = VozNeuralReglas.unirCortas(VozKokoroReglas.frases(VozNeuralReglas.texto(texto)))
-        indice = 0
+        indice = 0; fundir = true
         alTrozo = trozo; alFin = fin
         siguiente(con: nil)
     }
@@ -316,6 +318,7 @@ final class HablaPorFrases {
     private func entregar(_ d: Data) {
         guard !d.isEmpty else { return }
         finCola = VozKokoroReglas.finCola(finCola, ahora: Date(), dura: Double(d.count / 2) / Double(hz))
+        if fundir { fundir = false; alTrozo?(VozNeuralReglas.fundido(d, hz: hz)); return }
         alTrozo?(d)
     }
 

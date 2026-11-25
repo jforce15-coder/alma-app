@@ -71,7 +71,7 @@ revisa(N.texto("a las 21:15") == "a las nueve y cuarto de la noche", "y cuarto, 
 revisa(N.texto("a las 12:00") == "a las doce del mediodía", "mediodía")
 revisa(N.texto("el 1104") == "el mil ciento cuatro", "los números con palabras (FonemasES)")
 revisa(N.texto("son 250 dólares") == "son doscientos cincuenta dólares" && N.texto("el 30%") == "el treinta por ciento", "dinero y porcentajes")
-revisa(N.texto("¡Listo! 🎉 Ya quedó 👍") == "¡Listo! Ya quedó", "sin emojis")
+revisa(N.texto("¡Listo! 🎉 Ya quedó 👍") == "Listo. Ya quedó", "sin emojis (y sin «¡!»: la voz no actúa)")
 revisa(N.texto("¿Lo uno?") == "¿Lo uno?" && N.texto("Hola, Juan.") == "Hola, Juan.", "lo que no es número ni hora queda igual (con sus signos)")
 revisa(N.texto("15:30") == "tres y media de la tarde", "una hora sola, sin artículo")
 let h = N.hora(0, 0)
@@ -86,6 +86,25 @@ revisa(N.bajarKokoro(listo: false, bajando: false, wifi: true) && !N.bajarKokoro
 revisa(N.motivoIphone(cadenaVacia: true, gratisBajando: 0.42, ultimoError: nil) == "la voz neural aún se está bajando (42 %)", "motivo: bajando")
 revisa(N.motivoIphone(cadenaVacia: true, gratisBajando: nil, ultimoError: nil) == "la voz neural no está en el teléfono", "motivo: no está")
 revisa(N.motivoIphone(cadenaVacia: false, gratisBajando: nil, ultimoError: "Kokoro no pudo").hasPrefix("la voz neural falló: Kokoro"), "motivo: falló, con cuál")
+
+// Sereno (Juan, 25-nov-2026: «sobre todo con voz local, la voz es demasiado dramatizada»): sin signos que la hagan actuar
+revisa(N.sereno("¡Hola, Juan! Aquí estoy. ¿Qué hacemos?") == "Hola, Juan. Aquí estoy. ¿Qué hacemos?", "sin «¡…!»; la pregunta conserva su signo")
+revisa(N.sereno("¡Listo!!! ¿En serio?!") == "Listo. ¿En serio?", "«!!!» → «.» y «?!» → «?»")
+revisa(N.sereno("Hay dos situaciones... y una más…") == "Hay dos situaciones. y una más.", "los puntos suspensivos no la vuelven teatral")
+revisa(N.sereno("Ya quedó LISTO, NUNCA tan rápido") == "Ya quedó listo, nunca tan rápido", "una palabra gritada va en minúsculas")
+revisa(N.sereno("NO, ya está") == "no, ya está" && N.sereno("MÁS tarde") == "más tarde", "también las gritadas cortas")
+revisa(N.sereno("Te mando el PR y el PDF") == "Te mando el PR y el PDF", "las siglas cortas quedan (FonemasES las deletrea)")
+revisa(N.sereno("Hola, Juan.") == "Hola, Juan." && N.sereno("¿Lo uno?") == "¿Lo uno?", "lo tranquilo queda igual")
+revisa(N.texto("¡Uy, qué bien! ¡NUNCA había quedado tan rápido!") == "Uy, qué bien. nunca había quedado tan rápido.", "texto() ya sale sereno")
+
+// La entrada suave: el primer trozo sube de volumen sin golpe
+let pcm: Data = { var m = [Int16](repeating: 10000, count: 4800); return m.withUnsafeMutableBytes { Data($0) } }()   // 0,2 s a 24 kHz
+let f = N.fundido(pcm, hz: 24000)
+let mf: [Int16] = f.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+revisa(f.count == pcm.count, "el fundido no cambia el largo")
+revisa(mf[0] == 0 && mf[1800] > 0 && mf[1800] < 10000 && mf[3599] == 10000 && mf[4799] == 10000, "de 0 a todo el volumen en 0,15 s y después igual")
+revisa(zip(mf.prefix(3600), mf.dropFirst().prefix(3600)).allSatisfy { $0 <= $1 }, "sube parejo, sin saltos")
+revisa(N.fundido(Data(), hz: 24000).isEmpty && N.fundido(Data([1, 2, 3]), hz: 24000).count == 3, "vacío o un trozo raro no se rompe")
 
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) pruebas fallaron.")
 exit(fallos == 0 ? 0 : 1)

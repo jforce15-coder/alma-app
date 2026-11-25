@@ -344,6 +344,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// Saludos grabados (Hub #724): si ya se decidió en esta llamada, si sonó uno (ElevenLabs entonces no saluda) y hasta
     /// cuándo suena (lo del micrófono va como silencio, para que su eco no llegue como si Juan hablara).
     private var grabadoDecidido = false, grabadoSono = false, finGrabado = Date.distantPast
+    /// El tema por retomar de la ficha de esta llamada (si lo hay): tras el saludo grabado es lo único que dice la voz que entra.
+    private var retomarLlamada: String?
+    /// Un solo saludo (SaludosGrabadosReglas.yaSaludo): sonó el grabado y en la llamada todavía no se dijo nada.
+    private var yaSaludo: Bool { SaludosGrabadosReglas.yaSaludo(sono: grabadoSono, dichas: lineas.count) }
     /// El Aviso de volver a llamar está sonando: al terminar la llamada no se corta ni suena la despedida encima.
     private var avisoSonando = false
 
@@ -973,7 +977,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         ultimaLlamada = (0, nil); motivoCalle = nil; reabiertas = 0; reabierta = nil; motivoFin = nil
         weebo = nil; weeboCambio = 0; adaptacion = nil; flechaT?.cancel(); reglasGif.reiniciar()
         idLlamada = nil; idClaudio = nil; reglasTarjeta.terminar(); publicarTarjeta()
-        grabadoDecidido = false; grabadoSono = false; finGrabado = .distantPast; avisoSonando = false; campanas["grabado"]?.stop()
+        grabadoDecidido = false; grabadoSono = false; finGrabado = .distantPast; avisoSonando = false; campanas["grabado"]?.stop(); retomarLlamada = nil
         let llamadaGrabado = inicioLlamada   // Saludos grabados (Hub #724): pasada la señal, aunque la ficha todavía no llegue
         DispatchQueue.main.asyncAfter(deadline: .now() + VozNativa.ventanaSaludo) { [weak self] in
             guard let self, self.inicioLlamada == llamadaGrabado else { return }
@@ -1033,6 +1037,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     private func conectar(agente: String, ficha: [String: Any]) {
         guard estado == .conectando else { return }
+        retomarLlamada = (ficha["retomar"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         coro.permitido = false   // llegó la conversación nueva: termina la espera (también la del cambio de agente)
         do {
             let s = AVAudioSession.sharedInstance()
@@ -1201,7 +1206,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 primero = ""
             }
             else if enPantalla { primero = VozNativa.saludoPantalla }
-            else if self.grabadoSono { primero = SaludosGrabadosReglas.primerMensaje(retomar: retomar); self.paso("Ya saludó el saludo grabado: ElevenLabs no saluda otra vez") }
+            else if self.yaSaludo { primero = SaludosGrabadosReglas.primerMensaje(retomar: retomar); self.paso("Ya saludó el saludo grabado: ElevenLabs no saluda otra vez") }
             else if enConferencia { primero = sinPedido ? VozNativa.saludoVariado(ficha) : "" }
             else if deRoca { primero = retomar ?? (tema && !fm.isEmpty ? fm : VozNativa.saludoVariado(ficha)) }   // un tema por retomar o la llamada reciente siguen primero
             else { primero = retomar ?? VozNativa.saludoVariado(ficha) }
@@ -2754,9 +2759,13 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// false: el dictado no tiene permiso o no está disponible.
     /// `nota`: lo que la voz local sabe antes del primer turno (en conferencia, lo último que se dijo). `vigilar`: vuelve sola
     /// a ElevenLabs con la señal estable (no sin créditos: RespaldoReglas.vuelveSola).
+    /// Un solo saludo (Juan, 25-nov-2026): toda voz local o híbrida de Alma entra por aquí; si ya sonó el saludo grabado y
+    /// nadie ha hablado, no saluda otra vez (SaludosGrabadosReglas.fraseAlEntrar).
     @discardableResult
     private func arrancarRespaldo(frase: String, nota: String? = nil, vigilar: Bool = true, hibrida: Bool = false) -> Bool {
-        guard let l = ClaudioLocal(respaldo: frase, hibrida: hibrida) else { paso("La voz de respaldo no está lista (falta el permiso del dictado o no está disponible)"); return false }
+        let abre = SaludosGrabadosReglas.fraseAlEntrar(frase, yaSaludo: yaSaludo, retomar: retomarLlamada)
+        guard let l = ClaudioLocal(respaldo: abre, hibrida: hibrida) else { paso("La voz de respaldo no está lista (falta el permiso del dictado o no está disponible)"); return false }
+        if abre != frase { paso("Ya saludó el saludo grabado: la voz " + (hibrida ? "híbrida" : "local") + " no saluda otra vez" + (abre.isEmpty ? " y te escucha" : "; dice el tema por retomar")) }
         local = l
         l.paso = { [weak self] t in self?.paso(t) }
         l.alEvento = { [weak self, weak l] ev in

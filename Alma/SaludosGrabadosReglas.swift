@@ -44,6 +44,20 @@ enum SaludosGrabadosReglas {
     /// El primer mensaje para ElevenLabs cuando ya sonó un saludo grabado: vacío (Alma escucha), salvo un tema por retomar.
     static func primerMensaje(retomar: String?) -> String { retomar ?? "" }
 
+    // MARK: - Un solo saludo (Juan, 25-nov-2026)
+
+    /// Juan: «estamos haciendo 2 saludos: el saludo automático con la voz pregrabada y luego otro saludo cuando se conecta.
+    /// Eso tenemos que eliminarlo». El saludo tiene un solo dueño: si ya sonó el grabado y en la llamada todavía no se dijo
+    /// nada, ya saludó. Entonces la voz que entra después (ElevenLabs, la voz local o la híbrida, en cualquier modo) no
+    /// saluda: escucha a Juan, o dice el tema por retomar sin volver a saludar. Si ya hablaron, su frase sí va (un corte a
+    /// media plática: «¿Qué me decías?»).
+    static func yaSaludo(sono: Bool, dichas: Int) -> Bool { sono && dichas == 0 }
+
+    /// La frase con la que abre la voz que entra: la suya, o, si ya saludó el grabado, el primer mensaje de arriba.
+    static func fraseAlEntrar(_ frase: String, yaSaludo: Bool, retomar: String?) -> String {
+        yaSaludo ? primerMensaje(retomar: retomar) : frase
+    }
+
     /// ¿Hay que preguntarle al Hub? Si la versión cambió, si faltan o si nunca se pidió; como mucho cada `cadaCuanto`.
     static func pedir(version: String?, local: String, completo: Bool, ultimo: Date?, ahora: Date) -> Bool {
         if let u = ultimo, ahora.timeIntervalSince(u) < cadaCuanto { return false }

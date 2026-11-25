@@ -116,7 +116,7 @@ enum VozNeuralReglas {
     /// Horas a lo natural («a las 15:30» → «a las tres y media de la tarde»; «13:00» → «la una de la tarde»), luego lo de
     /// FonemasES.normalizar (números, dinero, porcentajes, siglas) y sin emojis. Lo que no es hora queda igual.
     static func texto(_ t: String) -> String {
-        var s = quitarEmojis(t)
+        var s = sereno(quitarEmojis(t))
         s = cambiar(s, #"\b(a\s+)?(las?\s+)?(\d{1,2}):(\d{2})(\s*(?:h|hrs?|horas)\b)?"#) { g in
             guard let h = Int(g[3]), let m = Int(g[4]), h < 24, m < 60 else { return g[0] }
             let (dicha, una) = hora(h, m)
@@ -125,6 +125,47 @@ enum VozNeuralReglas {
         }
         s = FonemasES.normalizar(s)
         return s.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+    }
+
+    // MARK: - Sereno: que la voz no actúe (Juan, 25-nov-2026)
+
+    /// Juan: «sobre todo con voz local, la voz es demasiado dramatizada». La voz gratis lee los signos como actuación: los
+    /// «¡…!» los dice gritados, una palabra en MAYÚSCULAS la enfatiza y los «…» la vuelven teatral. Antes de la voz neural
+    /// (las [notas] y el markdown ya los quita ClaudioLocalReglas.paraDecir): sin «¡», «!» → «.», «?!» → «?», «…» → «.», y
+    /// una palabra gritada (5 letras o más, o «NO», «YA», «MUY»…) en minúsculas. Las siglas cortas («PR», «PDF») quedan:
+    /// FonemasES las deletrea. Las preguntas conservan su signo.
+    static func sereno(_ t: String) -> String {
+        var s = t.replacingOccurrences(of: "¡", with: "")
+        for (patron, por) in [(#"\?\s*!+|!+\s*\?"#, "?"), (#"\?{2,}"#, "?"), (#"!+"#, "."), (#"\.{3,}|…"#, ".")] {
+            s = s.replacingOccurrences(of: patron, with: por, options: .regularExpression)
+        }
+        s = cambiar(s, #"\b[A-ZÁÉÍÓÚÑÜ]{2,}\b"#, opciones: []) { g in
+            let p = g[0].lowercased()
+            return g[0].count >= 5 || gritadas.contains(p) ? p : g[0]
+        }
+        for (patron, por) in [(#"\.(\s*\.)+"#, "."), (#"\s+([,.?])"#, "$1"), (#"\s{2,}"#, " ")] {
+            s = s.replacingOccurrences(of: patron, with: por, options: .regularExpression)
+        }
+        return s.trimmingCharacters(in: .whitespaces)
+    }
+    /// Palabras cortas que en mayúsculas son un grito, no una sigla (las mismas que FonemasES no deletrea).
+    static let gritadas: Set<String> = ["no", "sí", "si", "ya", "hoy", "muy", "más", "mas", "fin", "uno", "dos", "son", "hay"]
+
+    /// La entrada suave (Juan, 25-nov-2026: «el ingreso de la nueva voz tiene que ser más suave»): el primer trozo de lo que
+    /// dice sube de volumen en `segundos` (medio coseno, de 0 a 1), sin golpe. PCM de 16 bits; lo demás queda igual.
+    static let segundosFundido = 0.15
+    static func fundido(_ d: Data, hz: Int, segundos: Double = segundosFundido) -> Data {
+        let total = d.count / 2, n = min(total, Int(Double(hz) * segundos))
+        guard n > 1 else { return d }
+        var m = [Int16](repeating: 0, count: total)
+        _ = m.withUnsafeMutableBytes { d.copyBytes(to: $0, count: total * 2) }
+        for i in 0..<n {
+            let g = 0.5 - 0.5 * cos(Double.pi * Double(i) / Double(n - 1))
+            m[i] = Int16((Double(Int16(littleEndian: m[i])) * g).rounded()).littleEndian
+        }
+        var out = m.withUnsafeBytes { Data($0) }
+        if d.count % 2 == 1, let u = d.last { out.append(u) }
+        return out
     }
 
     /// Una hora de reloj con palabras, en 12 horas y con la parte del día. `una`: es «la una» (artículo en singular).
@@ -150,8 +191,8 @@ enum VozNeuralReglas {
         }))
     }
 
-    private static func cambiar(_ s: String, _ patron: String, _ por: ([String]) -> String) -> String {
-        guard let re = try? NSRegularExpression(pattern: patron, options: [.caseInsensitive]) else { return s }
+    private static func cambiar(_ s: String, _ patron: String, opciones: NSRegularExpression.Options = [.caseInsensitive], _ por: ([String]) -> String) -> String {
+        guard let re = try? NSRegularExpression(pattern: patron, options: opciones) else { return s }
         let ns = s as NSString
         var out = "", desde = 0
         for m in re.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
