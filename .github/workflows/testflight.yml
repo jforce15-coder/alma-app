@@ -334,6 +334,13 @@ jobs:
              || grep -q 'VozPocketReglas.preparar(parte)' $V; then
             echo "::error::Una oración, un solo tono: PocketOnnx.decir no puede volver al estado de la voz ni a un decodificador nuevo a media oración (cada trozo sigue el Hilo del anterior y se prepara con prepararTrozo). Ver VozPocketReglas, «La oración entera»."; exit 1
           fi
+          # Para el oído (Juan, 25-nov-2026: «debería haber comas… micropausas»): cada trozo que lee Pocket pasa por
+          # VozPocketReglas.paraElOido (grupos con coma doble en cada corte) y, con la voz gratis, entre oraciones va el
+          # respiro de más (VozNeuralReglas.pausa con el motor: unos 0,4 s).
+          if ! grep -q 'VozPocketReglas.trozos(frase, cuenta: cuenta).map(VozPocketReglas.paraElOido)' $V \
+             || ! grep -q 'VozNeuralReglas.pausa(frases\[indice\], motor: tipoFrase)' Alma/VozKokoro.swift; then
+            echo "::error::Para el oído: PocketOnnx.decir lee cada trozo con VozPocketReglas.paraElOido y HablaPorFrases deja entre oraciones VozNeuralReglas.pausa(frase, motor:). Ver VozPocketReglas, «Para el oído»."; exit 1
+          fi
           # Sin saltos ni golpes (Juan, 25-nov-2026: «que no haya saltos de voz ni bajadas demasiado bruscas»): todo lo que
           # suena de la voz gratis pasa por VozPocketReglas.pulir (silencios recortados con fundido en cada corte, fundido al
           # entrar y al salir de cada oración, nivel lento sin limitador) y cada oración se cierra con cerrar (fundido de salida).

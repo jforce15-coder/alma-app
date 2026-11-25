@@ -197,6 +197,45 @@ revisa(G.archivos.first?.url == G.version + "pocket_es_flow_lm_main_q8.onnx", "e
 revisa(G.megas >= 120 && G.megas <= 135, "pesa unos 130 MB (\(G.megas))")
 revisa(G.credito.contains("Kyutai") && G.credito.contains("KevinAHM") && G.credito.contains("CC-BY"), "el crédito de la licencia")
 
+// MARK: - Para el oído: la oración larga respira (Juan, 25-nov-2026: «debería haber comas… micropausas»)
+
+let larga = "Hoy tienes tres llegadas en Brunelo, la del ciento cuatro a las tres de la tarde, la del doscientos uno a las cinco y la última, la de la terraza, a las ocho de la noche."
+revisa(G.grupos(larga) == ["Hoy tienes tres llegadas en Brunelo,", "la del ciento cuatro a las tres de la tarde,", "la del doscientos uno a las cinco,",
+                           "y la última, la de la terraza,", "a las ocho de la noche."],
+       "la oración larga en grupos: «…a las cinco,» y «y la última, la de la terraza,» (un grupo de 3 palabras va con el siguiente)")
+revisa(G.paraElOido(larga) == "Hoy tienes tres llegadas en Brunelo, , la del ciento cuatro a las tres de la tarde, , la del doscientos uno a las cinco, , y la última, la de la terraza, , a las ocho de la noche.",
+       "cada corte de grupo con coma doble (la marca que Pocket respeta)")
+let casosOido: [(String, String, String)] = [
+    ("Para esta noche hay dos cosas pendientes: confirmar la limpieza del apartamento de la terraza y responderle al dueño del once cero cuatro sobre el pago del mes.",
+     "Para esta noche hay dos cosas pendientes, , confirmar la limpieza del apartamento de la terraza, , y responderle al dueño del once cero cuatro sobre el pago del mes.",
+     "los dos puntos (un byte suelto para Pocket) → corte; antes de «y» en un pedazo largo"),
+    ("Si quieres le escribo a Recepción Brunelo para que tengan lista la llave antes de las tres y media y te aviso cuando me contesten.",
+     "Si quieres, le escribo a Recepción Brunelo, , para que tengan lista la llave antes de las tres y media, , y te aviso cuando me contesten.",
+     "coma tras «Si quieres»; antes de «para que» y de «y»; «las tres y media» no se parte"),
+    ("El total del mes es de treinta y cinco mil quetzales y ya quedó pagado ayer en la tarde.",
+     "El total del mes es de treinta y cinco mil quetzales, , y ya quedó pagado ayer en la tarde.",
+     "«treinta y cinco» no se parte; sí antes de la «y» que une dos ideas"),
+    ("Revisé los pagos del mes y todo cuadra salvo el del dueño del once cero cuatro que pidió esperar hasta el viernes porque su banco cambió de sistema.",
+     "Revisé los pagos del mes, , y todo cuadra salvo el del dueño del once cero cuatro, , que pidió esperar hasta el viernes, , porque su banco cambió de sistema.",
+     "una oración larga sin ninguna coma: antes de «y», «que» y «porque»; «once cero cuatro» entero"),
+    ("Mañana temprano la señora Marta revisa el apartamento grande de la terraza nueva del edificio antiguo del centro histórico.",
+     "Mañana temprano la señora Marta revisa el apartamento grande, , de la terraza nueva del edificio antiguo del centro histórico.",
+     "sin ningún corte natural y más de 14 palabras: cerca de la mitad, nunca tras «el», «de» o «la»"),
+    ("Además tienes que confirmar la limpieza.", "Además, tienes que confirmar la limpieza.", "coma tras la frase de entrada"),
+    ("Rosa llega primero y Marta la alcanza a las once.", "Rosa llega primero y Marta la alcanza a las once.", "una oración corta queda igual"),
+    ("¿Quieres que le avise también al huésped, o prefieres hacerlo tú?", "¿Quieres que le avise también al huésped, o prefieres hacerlo tú?",
+     "una pregunta va entera (el modelo ve el «?» desde el principio)"),
+    ("Hola.", "Hola.", "lo corto queda igual"),
+]
+for (de, a, que) in casosOido {
+    let sale = G.paraElOido(de)
+    revisa(sale == a, que + (sale == a ? "" : "\n    sale:   \(sale)\n    espera: \(a)"))
+}
+let soloPalabras = { (s: String) in G.palabras(s).map(G.limpia).filter { !$0.isEmpty } }
+revisa(([larga] + casosOido.map(\.0)).allSatisfy { soloPalabras(G.paraElOido($0)) == soloPalabras($0) }, "para el oído nunca cambia, quita ni agrega palabras o números")
+revisa(G.paraElOido(larga).components(separatedBy: ", ,").count == 5 && !G.paraElOido(larga).contains(", , ,"), "una sola coma doble por corte")
+revisa(G.grupos(larga).allSatisfy { G.palabras($0).count >= G.minPalabrasGrupo }, "ningún grupo de menos de 4 palabras")
+
 // MARK: - El ruido
 
 var gen = SystemRandomNumberGenerator()

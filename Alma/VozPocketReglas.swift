@@ -365,6 +365,133 @@ enum VozPocketReglas {
     /// voz (solo pasa con oraciones larguísimas: la voz de Alma ocupa ~250 y una oración de 180 letras ~200).
     static func cabe(posicion: Int, tokens: Int) -> Bool { posicion + tokens + maxCuadros(tokens: tokens) <= largoCache }
 
+    // MARK: - Para el oído: la oración larga respira (Juan, 25-nov-2026)
+
+    /// Juan, tras oír la oración larga: «la siento rara, como que debería haber comas en esa narración para que se sienta
+    /// más fluida y con micropausas». Medido (Whisper, la voz más grave y pausada): el modelo respira en la primera coma
+    /// y se salta las otras (pausa de 0,25 s tras «Brunelo» y de 0,03-0,06 s en «tarde,», «cinco», «terraza,»). Lo que hace
+    /// un narrador (y lo que recomienda ElevenLabs: pausas donde una persona se detendría, con la puntuación que el modelo
+    /// entiende) es leer en grupos. El vocabulario de Pocket solo tiene «,», «.», «?», «¿» y «...»: «;», «:» y «—» le
+    /// llegan como bytes sueltos. Medido con 12 tomas (3 oraciones largas): una coma sola hace pausa en el 54 % de los
+    /// cortes; una coma doble («, ,»), en el 74 %, de 0,18 s de media, y fuera de los cortes casi nunca (1 %); «...» hace
+    /// lo mismo pero vacila. `paraElOido`: la oración en grupos (`grupos`) y cada corte con coma doble; las palabras y los
+    /// números quedan iguales. Las preguntas van enteras (el modelo necesita ver el «?» desde el principio).
+    static let minPalabrasGrupo = 4
+    /// Un pedazo se parte si pasa de estas palabras: con un corte fuerte (pero, porque, y…) · con «que» o «para» · donde sea.
+    static let largoFuerte = 8, largoDebil = 12, largoMax = 14
+    /// Antes de estas palabras se respira (cuanto más bajo, mejor corte).
+    static let cortesGrupo: [String: Int] = ["pero": 0, "porque": 0, "aunque": 0, "sino": 0, "pues": 0, "así que": 0, "ya que": 0,
+                                             "mientras": 1, "cuando": 1, "para que": 1, "donde": 2,
+                                             "y": 2, "e": 2, "o": 2, "u": 2, "ni": 2, "que": 3, "para": 3]
+    /// Un grupo no termina en estas (quedaría colgando: «la», «de», «y»…).
+    static let palabrasDebiles: Set<String> = ["el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "a", "al", "en",
+        "con", "por", "para", "sin", "sobre", "y", "e", "o", "u", "ni", "que", "lo", "le", "les", "se", "me", "te", "nos", "mi",
+        "tu", "su", "sus", "mis", "tus", "muy", "más", "tan"]
+    /// «que» no abre grupo tras estas («lo que», «dice que», «más que»…).
+    static let antesDeQue: Set<String> = ["lo", "es", "más", "menos", "ya", "así", "hasta", "dice", "creo", "pienso", "parece",
+                                          "pidió", "quieres", "sea", "hay", "tengo", "tienes", "tiene"]
+    /// Los números ya van con palabras (FonemasES): «treinta y cinco», «once cero cuatro» o «las tres y media» no se parten.
+    static let palabrasNumero: Set<String> = Set(("cero uno una un dos tres cuatro cinco seis siete ocho nueve diez once doce trece "
+        + "catorce quince dieciséis diecisiete dieciocho diecinueve veinte veintiuno veintiuna veintidós veintitrés veinticuatro "
+        + "veinticinco veintiséis veintisiete veintiocho veintinueve treinta cuarenta cincuenta sesenta setenta ochenta noventa "
+        + "cien ciento doscientos doscientas trescientos trescientas cuatrocientos cuatrocientas quinientos quinientas seiscientos "
+        + "seiscientas setecientos setecientas ochocientos ochocientas novecientos novecientas mil millón millones media cuarto")
+        .split(separator: " ").map(String.init))
+    /// Frases de entrada: llevan coma detrás («Si quieres le escribo…» → «Si quieres, le escribo…»).
+    static let entradas = ["además", "por cierto", "sin embargo", "por eso", "mientras tanto", "por ejemplo", "de hecho",
+                           "en cambio", "por lo tanto", "finalmente", "por último", "al final", "en resumen", "eso sí", "o sea",
+                           "es decir", "bueno", "claro", "mira", "oye", "si quieres", "si te parece", "si prefieres",
+                           "si puedes", "por ahora"]
+
+    /// El texto que lee Pocket: la oración en grupos y cada corte con coma doble; «;», «:» y «—» → «,». Nada más cambia.
+    static func paraElOido(_ frase: String) -> String {
+        let t = frase.trimmingCharacters(in: .whitespacesAndNewlines)
+        let gs = t.contains("?") || t.contains("¿") ? [t] : grupos(t)
+        var out: [String] = []
+        for (k, g0) in gs.enumerated() {
+            var g = g0.replacingOccurrences(of: #"\s*[;:—–]\s*"#, with: ", ", options: .regularExpression)
+                .replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+            while g.hasSuffix(",") { g.removeLast(); g = g.trimmingCharacters(in: .whitespaces) }
+            out.append(k + 1 < gs.count ? g + ", ," : g)
+        }
+        return out.joined(separator: " ")
+    }
+
+    /// Los grupos de una oración (como respira un narrador): corta en sus comas, punto y coma y dos puntos; un pedazo largo
+    /// sin comas, antes de pero, porque, aunque, cuando, «y» o «que» (o, si no hay, cerca de la mitad, cada 10 a 14
+    /// palabras); un grupo de menos de `minPalabrasGrupo` palabras va con el siguiente. Solo agrega comas.
+    static func grupos(_ frase: String) -> [String] {
+        let t = conEntrada(frase.trimmingCharacters(in: .whitespacesAndNewlines))
+        var piezas: [String] = [], actual = ""
+        let cs = Array(t)
+        for (k, ch) in cs.enumerated() {
+            actual.append(ch)
+            if ",;:".contains(ch) && (k + 1 == cs.count || cs[k + 1] == " ") {
+                piezas.append(actual.trimmingCharacters(in: .whitespaces)); actual = ""
+            }
+        }
+        let resto = actual.trimmingCharacters(in: .whitespaces)
+        if !resto.isEmpty { piezas.append(resto) }
+        let finos = piezas.enumerated().flatMap { partir($0.element, sigue: $0.offset + 1 < piezas.count) }
+        var out: [String] = []
+        for p in finos {
+            if let u = out.last, palabras(u).count < minPalabrasGrupo { out[out.count - 1] = u + " " + p } else { out.append(p) }
+        }
+        if out.count > 1, let u = out.last, palabras(u).count < minPalabrasGrupo { out.removeLast(); out[out.count - 1] += " " + u }
+        return out
+    }
+
+    static func palabras(_ s: String) -> [String] { s.split(whereSeparator: { $0.isWhitespace }).map(String.init) }
+    /// La palabra sin signos, en minúsculas.
+    static func limpia(_ s: String) -> String { String(s.lowercased().filter { $0.isLetter || $0.isNumber }) }
+    private static func terminaEnLetra(_ s: String) -> Bool { s.last.map { $0.isLetter || $0.isNumber } ?? false }
+
+    static func conEntrada(_ t: String) -> String {
+        var w = palabras(t)
+        for e in entradas.sorted(by: { palabras($0).count > palabras($1).count }) {
+            let n = palabras(e).count
+            guard w.count >= n + 3, w[..<n].map(limpia) == palabras(e), terminaEnLetra(w[n - 1]) else { continue }
+            w[n - 1] += ","
+            return w.joined(separator: " ")
+        }
+        return t
+    }
+
+    /// Dónde se puede cortar un pedazo: (prioridad, distancia a la mitad, posición). Si el pedazo sigue (viene otro
+    /// detrás), a la derecha bastan 2 palabras: se juntan con lo que sigue.
+    static func cortes(_ w: [String], sigue: Bool) -> [(prioridad: Int, distancia: Double, i: Int)] {
+        let hasta = w.count - (sigue ? 2 : minPalabrasGrupo)
+        guard hasta >= minPalabrasGrupo else { return [] }
+        var out: [(prioridad: Int, distancia: Double, i: Int)] = []
+        for i in minPalabrasGrupo...hasta {
+            let a = limpia(w[i - 1]), b = limpia(w[i]), c = i + 1 < w.count ? limpia(w[i + 1]) : ""
+            guard terminaEnLetra(w[i - 1]), !palabrasDebiles.contains(a) else { continue }
+            if palabrasNumero.contains(a) && (palabrasNumero.contains(b) || (b == "y" && palabrasNumero.contains(c))) { continue }
+            if b == "y" && (c == "media" || c == "cuarto") { continue }
+            if b == "que" && antesDeQue.contains(a) { continue }
+            guard let p = cortesGrupo[b + " " + c] ?? cortesGrupo[b] else { continue }
+            out.append((p, abs(Double(i) - Double(w.count) / 2), i))
+        }
+        return out.sorted { ($0.prioridad, $0.distancia, $0.i) < ($1.prioridad, $1.distancia, $1.i) }
+    }
+
+    static func partir(_ t: String, sigue: Bool) -> [String] {
+        let w = palabras(t)
+        guard w.count > largoFuerte else { return [t] }
+        let i: Int
+        if let c = cortes(w, sigue: sigue).first(where: { w.count > ($0.prioridad <= 2 ? largoFuerte : largoDebil) }) { i = c.i }
+        else {
+            guard w.count > largoMax else { return [t] }
+            let ok = (minPalabrasGrupo...(w.count - minPalabrasGrupo)).filter { i in
+                terminaEnLetra(w[i - 1]) && !palabrasDebiles.contains(limpia(w[i - 1]))
+                    && !(palabrasNumero.contains(limpia(w[i - 1])) && palabrasNumero.contains(limpia(w[i])))
+            }
+            guard let m = ok.min(by: { abs(Double($0) - Double(w.count) / 2) < abs(Double($1) - Double(w.count) / 2) }) else { return [t] }
+            i = m
+        }
+        return partir(w[..<i].joined(separator: " ") + ",", sigue: true) + partir(w[i...].joined(separator: " "), sigue: sigue)
+    }
+
     // MARK: - Los estados del modelo (bundle.json)
 
     struct Estado: Equatable {

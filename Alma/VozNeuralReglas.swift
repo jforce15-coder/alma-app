@@ -135,6 +135,13 @@ enum VozNeuralReglas {
         }
     }
 
+    /// Con la voz gratis, entre oraciones un respiro más (Juan, 25-nov-2026, tras oír las pausas A, unos 0,32 s, y B, unos
+    /// 0,55 s: «las dos son las mejores»; se deja en medio, unos 0,4 s). Lo que suena entre dos oraciones es la cola de una
+    /// (VozPocketReglas.pulir), esta pausa y la entrada de la otra: medido, de 0,32 a 0,40 s de media. Kokoro y la voz del
+    /// iPhone quedan igual.
+    static let respiroVozGratis = 0.08
+    static func pausa(_ frase: String, motor: Motor) -> Double { pausa(frase) + (motor == .pocket ? respiroVozGratis : 0) }
+
     /// Un silencio de `segundos` en PCM de 16 bits a `hz`.
     static func silencio(_ segundos: Double, hz: Int) -> Data {
         let n = max(0, Int(Double(hz) * segundos))

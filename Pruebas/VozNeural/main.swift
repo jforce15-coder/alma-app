@@ -62,6 +62,8 @@ revisa(abs(N.duracion(String(repeating: "a", count: 160)) - 10.4) < 0.01, "una o
 revisa(N.pausa("¿Lo uno?") > N.pausa("Listo.") && N.pausa("Mira…") > N.pausa("¿Y tú?") && N.pausa("Ojo:") < N.pausa("Listo."),
        "pregunta y exclamación con más pausa que el punto; los puntos suspensivos, la más larga")
 revisa(N.pausa("«Hola.»") == N.pausa("Hola.") && N.pausa("") == 0, "las comillas de cierre no cuentan")
+revisa(abs(N.pausa("Listo.", motor: .pocket) - N.pausa("Listo.") - 0.08) < 1e-9 && N.pausa("Listo.", motor: .kokoro) == N.pausa("Listo.")
+       && N.pausa("¿Y tú?", motor: .iphone) == N.pausa("¿Y tú?"), "con la voz gratis, 0,08 s más entre oraciones (unos 0,4 s); Kokoro y el iPhone igual")
 revisa(N.silencio(0.25, hz: 24000).count == 6000 * 2 && N.silencio(-1, hz: 24000).isEmpty, "el silencio en PCM de 16 bits")
 
 // MARK: - Frases cortas, con la siguiente (con coma si terminaban en punto o exclamación)

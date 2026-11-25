@@ -188,7 +188,8 @@ final class PocketOnnx {
     func decir(_ frase: String, voz: VozPocketReglas.Voz, sigue: () -> Bool, audio: ([Float]) -> Void) throws {
         let v = try estadoVoz(voz)
         let cuenta = { (s: String) in self.tokenizador.codificar(VozPocketReglas.preparar(s).texto).count }
-        let partes = VozPocketReglas.trozos(frase, cuenta: cuenta)
+        // Cada trozo «para el oído» (VozPocketReglas.paraElOido): en grupos, con una coma doble en cada corte (micropausas).
+        let partes = VozPocketReglas.trozos(frase, cuenta: cuenta).map(VozPocketReglas.paraElOido)
         var hilo = Hilo(posicion: v.filas)
         defer { for x in (hilo.estado ?? []) + (hilo.mimi ?? []) { release(x) } }
         for (i, parte) in partes.enumerated() {
