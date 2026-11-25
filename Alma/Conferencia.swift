@@ -43,6 +43,10 @@ final class Conferencia {
     private var id = ""
     private var actual = ""                     // lo que va del tramo, reconocido en vivo
     private var ultimoCambio = Date(), inicioTramo = Date(), inicio = Date()
+    /// La última vez que cambió lo que se oye (alguien hablando): el aviso hablado espera el silencio (MomentoAviso).
+    var ultimaVoz: Date { ultimoCambio }
+    /// Cuándo terminó la última llamada con Alma desde la conferencia: el aviso puede salir justo después (MomentoAviso).
+    private(set) var finLlamada: Date?
     private var pendiente: [String] = []        // tramos por mandar al Hub
     private var reciente: [String] = []         // los últimos tramos: el contexto si llaman a Alma
     private var reloj: Timer?, envio: Timer?
@@ -408,7 +412,7 @@ final class Conferencia {
             let e = VozNativa.shared.estado
             // espera también a que termine la señal de salida: si no, al tomar el micrófono se cortaría a la mitad
             if (e == .lista || e == .apagada) && !VozNativa.shared.senalSonando && Date().timeIntervalSince(self.ultimoCambio) > 4 {
-                self.enLlamada = false; self.reloj?.invalidate()
+                self.enLlamada = false; self.reloj?.invalidate(); self.finLlamada = Date()
                 // Encendida por «Alma» y la app quedó en segundo plano durante la llamada: no sigue escuchando.
                 if self.porVoz && UIApplication.shared.applicationState == .background { self.apagar(); return }
                 // Conversación continua (LlamadaContinua.swift): lo que se habló con Alma queda en lo último que se dijo; si la

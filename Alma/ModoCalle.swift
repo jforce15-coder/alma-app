@@ -203,6 +203,11 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     private var revisionesRespaldo = 0, despertaresDetector = 0, despertaresRespaldo = 0
     private var sinConfirmar = 0                 // despertares del detector aceptados sin que el dictado contestara
     private var ultimaVoz: (pico: Float, cuando: Double)?   // la última voz de 0,3 s o más, con su ganancia (para la pista)
+    /// La última voz que oyó el micrófono, como fecha (MomentoAviso: el aviso espera el silencio). nil si no hubo.
+    private func vozOidaFecha() -> Date? {
+        guard let v = ultimaVoz else { return nil }
+        return Date().addingTimeInterval(v.cuando - ProcessInfo.processInfo.systemUptime)
+    }
     private var pista = false, pistaAnotada = false
     private var formatoMic = ""
     private var golpes = 0, ultimoGolpe: Date?
@@ -336,7 +341,10 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     }
 
     /// ¿Puede decir un aviso ahora? Con el Modo calle, en conferencia o con la app abierta (vozAvisos trae el audio solo así).
-    var puedeHablarAvisos: Bool { encendido || Conferencia.shared.activa || UIApplication.shared.applicationState == .active }
+    /// Solo en el Modo calle o en conferencia (Juan, 25-nov-2026, MomentoAviso): con la app abierta sin esos modos, nunca voz.
+    var puedeHablarAvisos: Bool { MomentoAviso.puedeHablar(calle: encendido, conferencia: Conferencia.shared.activa) }
+    /// Cuándo terminó la última interacción con Alma en el Modo calle (MomentoAviso: el aviso sale justo después).
+    private var finInteraccion: Date?
     /// ¿Puede abrir Alma la conversación por un aviso? (Hub #509 T4, AlmaAbre.swift): solo en Modo calle o en conferencia.
     func puedeAbrir(hablado: Int) -> Bool { AlmaAbre.pedir(calle: encendido, conferencia: Conferencia.shared.activa, hablado: hablado) }
 
@@ -1141,6 +1149,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     /// De vuelta a esperar «Alma» (o, si era un aviso con la app abierta, se suelta el micrófono).
     private func volverAEsperar() {
         ritmo.termino()   // terminó lo del aviso (si había uno): empieza su silencio (RitmoAvisos)
+        finInteraccion = Date()   // terminó una interacción: el aviso puede salir ya (MomentoAviso)
         if temporal { terminarTemporal(); return }
         guard encendido else { return }
         if !micAbierto { guard abrirMicrofono() else { reintentar(); return } }
@@ -1579,15 +1588,26 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     private func procesarAvisos() {
         relojAvisos?.invalidate(); relojAvisos = nil
         guard !ritmo.vacio else { return }
-        let app = UIApplication.shared.applicationState == .active, conf = Conferencia.shared.activa
-        if !encendido && !app && !temporal && !conf { vaciarAvisos(); return }   // ya no: queda la notificación
+        let conf = Conferencia.shared.activa
+        // Solo en el Modo calle o en conferencia (Juan, 25-nov-2026): fuera de ahí queda la notificación y su tarjeta.
+        if !MomentoAviso.puedeHablar(calle: encendido, conferencia: conf) { vaciarAvisos(); return }
         let v = VozNativa.shared.estado
         let vozLibre = v == .lista || v == .apagada
         // En modo conferencia no hace falta la app abierta: la conferencia ya tiene el micrófono (también bloqueado).
-        let puede = encendido ? (fase == .esperando && vozLibre) : (!temporal && fase == .quieta && (app || conf) && vozLibre && MejoraCampo.shared.estado == .apagada)
+        let puede = encendido ? (fase == .esperando && vozLibre) : (!temporal && fase == .quieta && conf && vozLibre && MejoraCampo.shared.estado == .apagada)
         guard puede else {
             if ritmo.enCurso == nil { relojAvisos = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.procesarAvisos() } }
             return
+        }
+        // Nunca encima de alguien: justo al terminar una interacción o tras el silencio (MomentoAviso, 30 s de fábrica).
+        if ritmo.enCurso == nil {
+            let ahoraM = Date(), voz = encendido ? vozOidaFecha() : Conferencia.shared.ultimaVoz
+            let fin = encendido ? finInteraccion : Conferencia.shared.finLlamada
+            let espera = MomentoAviso.falta(ahora: ahoraM, ultimaVoz: voz, finInteraccion: fin)
+            if espera > 0 {
+                relojAvisos = Timer.scheduledTimer(withTimeInterval: min(espera, 5) + 0.3, repeats: false) { [weak self] _ in self?.procesarAvisos() }
+                return
+            }
         }
         // El ritmo (Juan, 17-nov-2026): uno a la vez, el más urgente; silencio entre uno y otro; rotan los tres más urgentes.
         let ahora = Date()
@@ -1604,7 +1624,8 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         // Alma abre la conversación (Hub #509 T4): el resultado de un pedido reciente de Juan, en Modo calle o conferencia.
         // Abre la llamada de ElevenLabs con la frase del aviso como primer mensaje (con el sueño, que cuelga si Juan no
         // contesta). Si no se puede (conferencia silenciada, esperó demasiado), va la notificación hablada de siempre.
-        if vez == 1, let ab = a.abre, AlmaAbre.decidir(ab, donde: AlmaAbre.donde(calle: encendido, conferencia: conf), espera: Date().timeIntervalSince(a.llego),
+        // En el Modo calle no se abre la conversación: ahí solo se dice el aviso, sin esperar respuesta (Juan, 25-nov-2026).
+        if vez == 1, !encendido, let ab = a.abre, AlmaAbre.decidir(ab, donde: AlmaAbre.donde(calle: encendido, conferencia: conf), espera: Date().timeIntervalSince(a.llego),
                                                mudo: !encendido && Conferencia.shared.mudo) == .abrir {
             if encendido {
                 uso.avisos += 1
@@ -1620,8 +1641,14 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
             anotar("Alma no pudo abrir la conversación: va el aviso de siempre")
         } else if a.abre != nil { anotar("El aviso esperó demasiado o no se puede abrir aquí: va el aviso de siempre") }
         if encendido {
+            // Modo calle: lo dice y sigue, sin escuchar la respuesta ni recordarlo después (MomentoAviso.esperaRespuesta).
             uso.avisos += 1
-            decirAviso(a) { [weak self] in self?.escucharFrase(aviso: a.id) }
+            decirAviso(a) { [weak self] in
+                guard let self else { return }
+                self.avisoAtendido(a.id)
+                self.anotar("Aviso dicho en el Modo calle (sin esperar respuesta)")
+                self.volverAEsperar()
+            }
             return
         }
         avisoEnCurso = true

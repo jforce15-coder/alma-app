@@ -472,6 +472,14 @@ jobs:
           xcrun swiftc Alma/RitmoAvisos.swift Pruebas/RitmoAvisos/main.swift -o /tmp/ritmo-avisos
           /tmp/ritmo-avisos
 
+      # Cuándo se dice un aviso (Juan, 25-nov-2026): solo en el Modo calle o en conferencia, al terminar una interacción o
+      # tras 30 s de silencio (el Hub lo puede cambiar); en conferencia espera respuesta, en la calle no. Lógica pura.
+      - name: Probar el momento de los avisos
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/MomentoAviso.swift Pruebas/MomentoAviso/main.swift -o /tmp/momento-aviso
+          /tmp/momento-aviso
+
       - name: Generar el proyecto (XcodeGen)
         run: |
           brew install xcodegen
