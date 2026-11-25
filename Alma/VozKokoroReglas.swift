@@ -203,17 +203,18 @@ enum VozKokoroReglas {
 
     // MARK: - Por frases
 
-    /// El texto en frases cortas para empezar a hablar rápido: corta en . ! ? ; : … y saltos de línea; una frase larga se
-    /// corta en la última coma (o espacio) antes de `max` letras. Nada vacío.
+    /// El texto en oraciones (Juan, 25-nov-2026: «Debería dividir por oraciones y que Alma lea una oración completa»): corta
+    /// donde termina una oración (. ! ? … y salto de línea); «;» y «:» ya no cortan (son parte de la oración y la voz los
+    /// dice seguidos). Una oración larguísima se corta en la última coma (o espacio) antes de `max` letras. Nada vacío.
     static func frases(_ texto: String, max: Int = 180) -> [String] {
         var out: [String] = []
         var actual = ""
-        let fin: Set<Character> = [".", "!", "?", ";", ":", "…", "\n"]
+        let fin: Set<Character> = [".", "!", "?", "…", "\n"]
         let c = Array(texto)
         for (i, ch) in c.enumerated() {
             actual.append(ch)
             let siguiente: Character? = i + 1 < c.count ? c[i + 1] : nil
-            if fin.contains(ch) && (siguiente == nil || siguiente!.isWhitespace || siguiente == "\"" || siguiente == "”") {
+            if fin.contains(ch) && (ch == "\n" || siguiente == nil || siguiente!.isWhitespace || siguiente == "\"" || siguiente == "”") {
                 // «3.5» o «etc.» pegado a más texto no corta; con espacio después sí
                 partir(&out, actual, max: max); actual = ""
             }

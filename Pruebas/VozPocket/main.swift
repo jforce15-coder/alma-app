@@ -27,10 +27,26 @@ if let d = try? Data(contentsOf: carpeta.appendingPathComponent("tokenizer.model
         revisa(sale == esperado, "tokens de «\(t)»" + (sale == esperado ? "" : "\n    sale:   \(sale)\n    espera: \(esperado)"))
     }
     revisa(tk.codificar("") == [], "nada: sin tokens")
-    let largo = "Hola Juan, ya revisé las limpiezas de mañana, hablé con Recepción Brunelo, confirmé la llegada del viernes, pedí las toallas nuevas y dejé listo el apartamento de la terraza para el fin de semana largo"
+    let largo = "Hola Juan, ya revisé las limpiezas de mañana, hablé con Recepción Brunelo, confirmé la llegada del viernes, pedí las toallas nuevas y dejé listo el apartamento de la terraza para el fin de semana largo, y mañana temprano te mando la lista de lo que falta comprar para las tres llegadas del sábado, con los precios"
     let partes = G.trozos(largo) { tk.codificar(G.preparar($0).texto).count }
-    revisa(partes.count >= 2 && partes.allSatisfy { tk.codificar(G.preparar($0).texto).count <= G.maxTokensPorTrozo }, "una frase larga, en trozos de hasta 50 tokens")
+    revisa(partes.count >= 2 && partes.allSatisfy { tk.codificar(G.preparar($0).texto).count <= G.maxTokensPorTrozo }, "una oración larguísima, en trozos de hasta \(G.maxTokensPorTrozo) tokens")
     revisa(partes.joined(separator: " ").split(separator: " ") == largo.split(separator: " "), "los trozos no pierden palabras")
+    // La oración entera (Juan, 25-nov-2026): las oraciones típicas de Alma (154-170 letras, con comas) entran en un trozo;
+    // con 50 tokens se partían («…la de la terraza,» + «A las ocho de la noche.»).
+    let tipicas = [
+        "Hoy tienes tres llegadas en Brunelo, la del ciento cuatro a las tres de la tarde, la del doscientos uno a las cinco y la última, la de la terraza, a las ocho de la noche.",
+        "Si quieres, le escribo a Recepción Brunelo para que tengan lista la llave, y te aviso en cuanto me contesten, así no tienes que estar pendiente del teléfono.",
+        "Para esta noche hay dos cosas pendientes: confirmar la limpieza del apartamento de la terraza y responderle al dueño del once cero cuatro sobre el pago del mes.",
+    ]
+    let cuenta = { (s: String) in tk.codificar(G.preparar(s).texto).count }
+    revisa(tipicas.allSatisfy { G.trozos($0, cuenta: cuenta) == [$0] } && cuenta(tipicas[0]) > 50,
+           "una oración de Alma de hasta ~180 letras va entera al modelo (antes se partía en 50 tokens)")
+    let oracionLarga = String(repeating: String(tipicas[0].dropLast()) + ", y ", count: 2) + "nada más."
+    let tz = G.trozos(oracionLarga, cuenta: cuenta)
+    let preparados = tz.enumerated().map { G.prepararTrozo($0.element, primero: $0.offset == 0, ultimo: $0.offset == tz.count - 1) }
+    revisa(tz.count >= 2 && preparados.dropFirst().allSatisfy { $0.texto.first?.isLowercase == true || $0.texto.first?.isNumber == true }
+           && preparados.dropLast().allSatisfy { !$0.texto.hasSuffix(".") } && preparados.last?.texto.hasSuffix(".") == true,
+           "una oración larguísima: solo el primer trozo con mayúscula y solo el último con punto (sigue la misma lectura)")
 } else { revisa(false, "se lee el tokenizer.model de \(carpeta.path)") }
 revisa(TokenizadorPocket(modelo: Data([0x0a, 0x05, 0x01])) == nil, "un archivo roto no es un tokenizador")
 
@@ -51,6 +67,13 @@ revisa(G.preparar("¿Cómo vas con las limpiezas de hoy?") == ("¿Cómo vas con 
 revisa(G.preparar("   ").texto.isEmpty, "solo espacios: nada")
 revisa(G.maxCuadros(tokens: 15) == 88 && G.maxCuadros(tokens: 0) == 25, "cuántos cuadros como mucho (como el modelo)")
 revisa(G.trozos("  ") { $0.count } == [], "nada que decir: sin trozos")
+revisa(G.prepararTrozo("hoy tienes tres llegadas,", primero: true, ultimo: false) == ("Hoy tienes tres llegadas,", G.despuesEntreTrozos)
+       && G.prepararTrozo("a las ocho de la noche", primero: false, ultimo: true) == ("a las ocho de la noche.", 3)
+       && G.prepararTrozo("la del ciento cuatro,", primero: false, ultimo: false) == ("la del ciento cuatro,", 1)
+       && G.prepararTrozo("hola Juan", primero: true, ultimo: true) == G.preparar("hola Juan"),
+       "a media oración: sin mayúscula nueva, sin punto y un solo cuadro tras el aviso de fin")
+revisa(G.cabe(posicion: 250, tokens: 80) && G.cabe(posicion: 500, tokens: 40) && !G.cabe(posicion: 800, tokens: 40),
+       "la memoria del modelo (1000 posiciones): una oración de Alma cabe con la voz; si no, empieza otra vez desde la voz")
 revisa(!G.finValido(paso: 3, tokens: 15) && G.finValido(paso: 15, tokens: 15), "el aviso de fin no vale al empezar la frase")
 
 // MARK: - Las voces que trae la app
@@ -105,10 +128,11 @@ var callado = 0, hablo = false
 let r1 = G.recortar(mudo + mudo + voz + voz, callado: &callado, hablo: &hablo)
 revisa(r1.count == 4 * G.muestrasPorCuadro && hablo && callado == 0, "el silencio del inicio no se toca")
 let r2 = G.recortar(Array(repeating: mudo, count: 10).flatMap { $0 } + voz, callado: &callado, hablo: &hablo)
-revisa(r2.count == (G.maxCuadrosCallado + 1) * G.muestrasPorCuadro, "un silencio de 0,8 s a media frase suena 0,48 s")
-_ = G.recortar(Array(repeating: mudo, count: 4).flatMap { $0 }, callado: &callado, hablo: &hablo)
+revisa(G.maxCuadrosCallado == 3 && r2.count == (G.maxCuadrosCallado + 1) * G.muestrasPorCuadro,
+       "un silencio de 0,8 s a media oración suena 0,24 s (una pausa de coma, no de «vuelve a leer»)")
+_ = G.recortar(Array(repeating: mudo, count: 2).flatMap { $0 }, callado: &callado, hablo: &hablo)
 let r3 = G.recortar(Array(repeating: mudo, count: 4).flatMap { $0 }, callado: &callado, hablo: &hablo)
-revisa(r3.count == 2 * G.muestrasPorCuadro && callado == 8, "el silencio se cuenta de un trozo al otro")
+revisa(r3.count == 1 * G.muestrasPorCuadro && callado == 6, "el silencio se cuenta de un trozo al otro")
 revisa(G.yaTermino(eosVisto: true, fin: nil, callado: 10) && !G.yaTermino(eosVisto: false, fin: nil, callado: 30)
        && !G.yaTermino(eosVisto: true, fin: 40, callado: 30) && !G.yaTermino(eosVisto: true, fin: nil, callado: 9),
        "avisó el fin y lleva 0,8 s callado: terminó (no 5 s de nada hasta el tope)")

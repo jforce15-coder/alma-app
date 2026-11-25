@@ -236,7 +236,11 @@ final class HablaPorFrases {
     private var frases: [String] = []
     private var indice = 0, intento = 0
     private var fallos: [VozNeuralReglas.Motor: Int] = [:]
-    private var ritmo: Double?, juntando = false
+    /// Cuánto tarda la voz gratis en armar un segundo de voz en este teléfono (lo último medido, guardado entre llamadas).
+    private var ritmo: Double? = { let r = UserDefaults.standard.double(forKey: VozNeuralReglas.claveRitmo); return r > 0 ? r : nil }()
+    private var juntando = false
+    /// La oración de la voz gratis aún no suena: se junta hasta que alcance para no cortarse (VozNeuralReglas.soltar).
+    private var suelta = true
     private var motorFrase: MotorVoz?, tipoFrase: VozNeuralReglas.Motor = .iphone
     private var inicioFrase = Date(), audioFrase = 0.0, trozosFrase = 0
     private var junto = Data()
@@ -266,7 +270,7 @@ final class HablaPorFrases {
 
     func decir(_ texto: String, trozo: @escaping (Data) -> Void, fin: @escaping () -> Void) {
         cancelar()
-        frases = VozNeuralReglas.unirCortas(VozKokoroReglas.frases(VozNeuralReglas.texto(texto)))
+        frases = VozNeuralReglas.unirCortas(VozKokoroReglas.frases(VozNeuralReglas.texto(texto), max: VozNeuralReglas.maxOracion))
         indice = 0; fundir = true
         alTrozo = trozo; alFin = fin
         siguiente(con: nil)
@@ -290,7 +294,7 @@ final class HablaPorFrases {
         let t = forzado ?? VozNeuralReglas.motor(cadena: tipos, fallos: fallos)
         let motor: MotorVoz = t == .iphone ? ultimo : (cadena.first { HablaPorFrases.tipo($0) == t } ?? ultimo)
         motorFrase = motor; tipoFrase = motor === ultimo ? .iphone : t
-        inicioFrase = Date(); audioFrase = 0; trozosFrase = 0; junto = Data()
+        inicioFrase = Date(); audioFrase = 0; trozosFrase = 0; junto = Data(); suelta = tipoFrase != .pocket
         if motor === ultimo { anotarIphone() } else { vigilar(mio) }
         motor.sintetizar(frases[indice], hz: hz, trozo: { [weak self] d in self?.llego(d, mio) }, fin: { [weak self] ok in self?.termino(ok, mio) })
     }
@@ -311,8 +315,16 @@ final class HablaPorFrases {
         audioFrase += Double(d.count / 2) / Double(hz)
         guard motorFrase !== ultimo else { entregar(d); return }
         vigilar(mio)
-        if juntando && tipoFrase == .pocket { junto.append(d); return }   // lenta: suena entera al terminar
-        entregar(d)
+        guard !suelta else { entregar(d); return }
+        // La voz gratis: la oración empieza a sonar cuando lo armado alcanza para no cortarse a la mitad.
+        junto.append(d)
+        let enCola = Swift.max(0, (finCola ?? Date()).timeIntervalSinceNow)
+        let r = VozNeuralReglas.ritmoParaSoltar(guardado: ritmo, segundos: Date().timeIntervalSince(inicioFrase), audio: audioFrase)
+        let falta = Swift.max(0, VozNeuralReglas.duracion(frases[indice]) - audioFrase)
+        guard VozNeuralReglas.soltar(enCola: enCola, junto: Double(junto.count / 2) / Double(hz), falta: falta, ritmo: r) else { return }
+        suelta = true
+        for t in VozKokoroReglas.trozos(junto, hz: hz) { entregar(t) }
+        junto = Data()
     }
 
     private func entregar(_ d: Data) {
@@ -330,11 +342,12 @@ final class HablaPorFrases {
         if !junto.isEmpty { for t in VozKokoroReglas.trozos(junto, hz: hz) { entregar(t) }; junto = Data() }
         if neural && tipoFrase == .pocket {
             ritmo = VozNeuralReglas.ritmo(ritmo, segundos: Date().timeIntervalSince(inicioFrase), audio: audioFrase)
+            if let r = ritmo { UserDefaults.standard.set(r, forKey: VozNeuralReglas.claveRitmo) }
             let j = VozNeuralReglas.juntar(ritmo: ritmo, antes: juntando)
             if j != juntando {
                 juntando = j
-                paso?(j ? String(format: "La voz gratis va lenta (%.1f s por segundo de voz): junta cada frase antes de sonar, sin pasar a la voz del iPhone", ritmo ?? 0)
-                        : "La voz gratis va bien otra vez: suena mientras se arma")
+                paso?(j ? String(format: "La voz gratis va lenta (%.1f s por segundo de voz): junta más de cada oración antes de sonar, para que no se corte, sin pasar a la voz del iPhone", ritmo ?? 0)
+                        : "La voz gratis va bien otra vez: cada oración suena casi en cuanto empieza a armarse")
             }
         }
         if indice + 1 < frases.count { entregar(VozNeuralReglas.silencio(VozNeuralReglas.pausa(frases[indice]), hz: hz)) }

@@ -324,6 +324,16 @@ jobs:
           curl -sSfL --retry 3 -o /tmp/pocket/bundle.json "$B/bundle.json"
           echo "aac2b96478e3e3068712bd5c45dc196f84b7341ea72587c33a2094957f0c1b0c  /tmp/pocket/tokenizer.model" | shasum -a 256 -c -
           echo "c9f18b5fc326c2a99f645588b79ef27ef3c9c6c3066f8df73bccb7f7c1f855b3  /tmp/pocket/bundle.json" | shasum -a 256 -c -
+          # Una oración, un solo tono (Juan, 25-nov-2026): dentro de una oración el modelo no vuelve al estado de la voz ni a
+          # un decodificador nuevo. PocketOnnx.decir arma un Hilo por oración (otro solo si la memoria ya no alcanza),
+          # el decodificador se crea solo si el hilo no tiene y cada trozo se prepara con prepararTrozo.
+          V=Alma/VozPocket.swift
+          if [ "$(grep -c 'Hilo(posicion: v.filas)' $V)" != "2" ] || ! grep -q 'if !VozPocketReglas.cabe(posicion: hilo.posicion' $V \
+             || [ "$(grep -c 'estadoInicial(estMimi)' $V)" != "1" ] || ! grep -q 'if hilo.mimi == nil { hilo.mimi = try estadoInicial(estMimi) }' $V \
+             || ! grep -q 'VozPocketReglas.prepararTrozo(parte, primero: i == 0, ultimo: i == partes.count - 1)' $V \
+             || grep -q 'VozPocketReglas.preparar(parte)' $V; then
+            echo "::error::Una oración, un solo tono: PocketOnnx.decir no puede volver al estado de la voz ni a un decodificador nuevo a media oración (cada trozo sigue el Hilo del anterior y se prepara con prepararTrozo). Ver VozPocketReglas, «La oración entera»."; exit 1
+          fi
           xcrun swiftc Alma/FonemasES.swift Alma/VozKokoroReglas.swift Alma/VozPocketReglas.swift Pruebas/VozPocket/main.swift -o /tmp/voz-pocket
           /tmp/voz-pocket /tmp/pocket
       # Voz local conversacional (Juan, 24-nov-2026: «se escucha completamente robótica»): la voz neural siempre que esté

@@ -55,7 +55,9 @@ enum VozPocketReglas {
     static let temperatura: Float = 0.7
     /// El modelo avisa que terminó cuando eos_logit pasa de esto.
     static let umbralFin: Float = -4.0
-    static let maxTokensPorTrozo = 50
+    /// Hasta cuántos tokens lee el modelo de una vez (eran 50, lo de KevinAHM: una oración de Alma de 160-180 letras, de 46
+    /// a 57 tokens, se partía en dos y la segunda parte sonaba a otra lectura). Ver «La oración entera» más abajo.
+    static let maxTokensPorTrozo = 80
     /// El aviso de fin no vale antes de un cuadro por token (~80 ms por token; una frase dura más): con el modelo en 8 bits
     /// a veces avisa de fin al empezar y la frase salía cortada (medido: 2 de 12 frases de Claudio sin esto).
     static func finValido(paso: Int, tokens: Int) -> Bool { paso >= tokens }
@@ -64,8 +66,10 @@ enum VozPocketReglas {
 
     /// Un cuadro de 80 ms más bajo que esto es silencio.
     static let rmsSilencio: Float = 0.01
-    /// Un silencio a media frase suena como mucho 6 cuadros (0,48 s): el modelo a veces se queda callado segundos.
-    static let maxCuadrosCallado = 6
+    /// Un silencio a media oración suena como mucho 3 cuadros (0,24 s, una pausa de coma): el modelo a veces se queda
+    /// callado segundos, y con la voz más grave y pausada callaba ~0,5 s en cada coma (2-3 por oración: sonaba a que paraba
+    /// y volvía a leer). Medido el 25-nov-2026 (Whisper, 18 tomas): las pausas a media oración de 0,43 s a 0,26 s.
+    static let maxCuadrosCallado = 3
     /// Con el aviso de fin ya visto (aunque fuera antes de tiempo), 10 cuadros callado (0,8 s): ya terminó la frase.
     static let cuadrosParaTerminar = 10
 
@@ -166,23 +170,16 @@ enum VozPocketReglas {
     /// Como el modelo lo espera (pocket_tts_onnx.py, _prepare_text_prompt): sin saltos de línea, con mayúscula al inicio y
     /// punto final si termina en letra o número. `despues`: cuántos cuadros más se generan tras el aviso de fin (frases
     /// de hasta 4 palabras, 3 + 2; las demás, 1 + 2).
-    static func preparar(_ texto: String) -> (texto: String, despues: Int) {
-        var t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "  ", with: " ")
-        guard let primera = t.first else { return ("", 0) }
-        let palabras = t.split(whereSeparator: { $0.isWhitespace }).count
-        if !primera.isUppercase { t = primera.uppercased() + t.dropFirst() }
-        if let u = t.last, u.isLetter || u.isNumber { t += "." }
-        return (t, (palabras <= 4 ? 3 : 1) + 2)
-    }
+    static func preparar(_ texto: String) -> (texto: String, despues: Int) { prepararTrozo(texto, primero: true, ultimo: true) }
 
     /// Cuántos cuadros como mucho para `tokens` tokens (3 tokens por segundo más 2 s de margen).
     static func maxCuadros(tokens: Int) -> Int {
         Int(((Double(tokens) / 3.0 + 2.0) * cuadrosPorSegundo).rounded(.up))
     }
 
-    /// Un texto en trozos de hasta 50 tokens para el modelo: corta en comas o punto y coma; un pedazo que aún es largo, en
-    /// palabras. Nada vacío.
+    /// Un texto en trozos de hasta `maxTokensPorTrozo` tokens para el modelo: corta en comas o punto y coma; un pedazo que
+    /// aún es largo, en palabras. Nada vacío. Los trozos de una oración suenan seguidos (PocketOnnx.decir no vuelve al estado
+    /// de la voz entre uno y otro).
     static func trozos(_ texto: String, cuenta: (String) -> Int) -> [String] {
         let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return [] }
@@ -213,6 +210,33 @@ enum VozPocketReglas {
         if !junto.isEmpty { out.append(junto) }
         return out
     }
+
+    // MARK: - La oración entera, con un solo tono (Juan, 25-nov-2026)
+
+    /// Juan: «Es como si estuviera leyendo: se escucha el corte y después vuelve a leer. El tono no es uno solo… Debería
+    /// dividir por oraciones y que Alma lea una oración completa». Lo que pasaba: cada trozo de 50 tokens arrancaba desde el
+    /// estado de la voz (el modelo y su decodificador de audio nuevos) y con mayúscula y punto propios («…la de la terraza,»
+    /// + «A las ocho de la noche.»): otra lectura, con su propia entonación. Ahora la oración se lee de una vez (hasta
+    /// `maxTokensPorTrozo`); si es más larga, el trozo siguiente sigue desde el estado del anterior (el mismo flujo, el
+    /// mismo decodificador y el mismo ruido): solo el primero lleva mayúscula y solo el último lleva punto.
+    static func prepararTrozo(_ texto: String, primero: Bool, ultimo: Bool) -> (texto: String, despues: Int) {
+        var t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ").replacingOccurrences(of: "  ", with: " ")
+        guard let p = t.first else { return ("", 0) }
+        if primero && !p.isUppercase { t = p.uppercased() + t.dropFirst() }
+        // A media oración no se le pone punto (sonaría a final) y tras su aviso de fin sigue enseguida el texto que falta.
+        guard ultimo else { return (t, despuesEntreTrozos) }
+        if let u = t.last, u.isLetter || u.isNumber { t += "." }
+        return (t, (t.split(whereSeparator: { $0.isWhitespace }).count <= 4 ? 3 : 1) + 2)
+    }
+    /// Tras el aviso de fin de un trozo a media oración, un cuadro (80 ms) y sigue el texto que falta.
+    static let despuesEntreTrozos = 1
+
+    /// La memoria del modelo (bundle.json: la caché de cada capa guarda 1000 posiciones: la voz, el texto y los cuadros).
+    static let largoCache = 1000
+    /// ¿Cabe un trozo más de `tokens` en la memoria del modelo, que ya lleva `posicion`? Si no, empieza otra vez desde la
+    /// voz (solo pasa con oraciones larguísimas: la voz de Alma ocupa ~250 y una oración de 180 letras ~200).
+    static func cabe(posicion: Int, tokens: Int) -> Bool { posicion + tokens + maxCuadros(tokens: tokens) <= largoCache }
 
     // MARK: - Los estados del modelo (bundle.json)
 

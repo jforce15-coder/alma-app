@@ -61,6 +61,36 @@ enum VozNeuralReglas {
         return antes ? r > 0.7 : r > 0.9
     }
 
+    // MARK: - Sin huecos: cuándo empieza a sonar la oración (Juan, 25-nov-2026)
+
+    /// Juan: «se escucha el corte y después vuelve a leer». La voz gratis entrega el audio en bloques de 6 cuadros (0,48 s)
+    /// mientras lo arma. Si suena apenas llega, hay huecos: tras el primer pedacito (0,16 s) el bloque siguiente tarda
+    /// `ritmo` × 0,48 s en armarse; y si el teléfono arma más lento que lo que dura la voz (ritmo > 1), la cola se vacía a
+    /// media oración. Ahora la oración se junta hasta que lo que queda por sonar (`enCola`, lo de la oración anterior) más lo
+    /// juntado alcanza para no cortarse: (ritmo − 1) × lo que falta de la oración + un bloque, con 15 % de margen. Con un
+    /// teléfono rápido es medio bloque más de espera al empezar; con uno lento, la oración entera. La siguiente oración se
+    /// arma mientras suena la actual (así casi siempre entra al instante).
+    static func soltar(enCola: Double, junto: Double, falta: Double, ritmo: Double) -> Bool {
+        let r = ritmo * margenRitmo
+        return enCola + junto >= Swift.max(0, r - 1) * falta + r * segundosBloque + respiroBloque
+    }
+    static let margenRitmo = 1.15, segundosBloque = 0.48, respiroBloque = 0.1
+    /// El ritmo para decidir: el de este teléfono (lo último medido, guardado) o, si aún no hay, `ritmoSinMedir`; y si esta
+    /// oración ya va más lenta (con al menos 1 s de voz), ese.
+    static func ritmoParaSoltar(guardado: Double?, segundos: Double, audio: Double) -> Double {
+        let r = guardado ?? ritmoSinMedir
+        return audio >= 1 && segundos > 0 ? Swift.max(r, segundos / audio) : r
+    }
+    static let ritmoSinMedir = 0.9
+    /// Cuánto dura una oración dicha por la voz gratis, por sus letras (medido con la de Alma más grave y pausada: 160-170
+    /// letras ≈ 10 s; se redondea hacia arriba para no quedarse corto).
+    static func duracion(_ frase: String) -> Double { Double(frase.count) * segundosPorLetra }
+    static let segundosPorLetra = 0.065
+    /// Una oración de la voz local llega hasta estas letras sin partirse (la típica de Alma, de hasta ~180, entra entera).
+    static let maxOracion = 240
+    /// Dónde se guarda el último ritmo medido de la voz gratis en este teléfono (para la primera oración de la llamada).
+    static let claveRitmo = "voz_gratis_ritmo"
+
     // MARK: - Frases cortas, con la siguiente
 
     /// Una frase de menos de `minPalabras` palabras va junto con la siguiente (o con la anterior, si es la última), si juntas
