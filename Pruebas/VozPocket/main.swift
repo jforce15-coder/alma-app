@@ -27,9 +27,9 @@ if let d = try? Data(contentsOf: carpeta.appendingPathComponent("tokenizer.model
         revisa(sale == esperado, "tokens de «\(t)»" + (sale == esperado ? "" : "\n    sale:   \(sale)\n    espera: \(esperado)"))
     }
     revisa(tk.codificar("") == [], "nada: sin tokens")
-    let largo = "Hola Juan, ya revisé las limpiezas de mañana, hablé con Recepción Brunelo, confirmé la llegada del viernes, pedí las toallas nuevas y dejé listo el apartamento de la terraza para el fin de semana largo"
+    let largo = "Hola Juan, ya revisé las limpiezas de mañana, hablé con Recepción Brunelo, confirmé la llegada del viernes, pedí las toallas nuevas y dejé listo el apartamento de la terraza para el fin de semana largo, y mañana temprano te mando la lista de lo que falta comprar para las tres llegadas del sábado, con los precios"
     let partes = G.trozos(largo) { tk.codificar(G.preparar($0).texto).count }
-    revisa(partes.count >= 2 && partes.allSatisfy { tk.codificar(G.preparar($0).texto).count <= G.maxTokensPorTrozo }, "una frase larga, en trozos de hasta 50 tokens")
+    revisa(partes.count >= 2 && partes.allSatisfy { tk.codificar(G.preparar($0).texto).count <= G.maxTokensPorTrozo }, "una oración larguísima, en trozos de hasta \(G.maxTokensPorTrozo) tokens")
     revisa(partes.joined(separator: " ").split(separator: " ") == largo.split(separator: " "), "los trozos no pierden palabras")
     // La oración entera (Juan, 25-nov-2026): las oraciones típicas de Alma (154-170 letras, con comas) entran en un trozo;
     // con 50 tokens se partían («…la de la terraza,» + «A las ocho de la noche.»).
