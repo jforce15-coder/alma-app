@@ -124,15 +124,69 @@ revisa(bins.count == 3 && bins.allSatisfy { Array($0.prefix(G.condicion)) == Arr
 // MARK: - Los silencios (Voz local conversacional)
 
 let voz = [Float](repeating: 0.2, count: G.muestrasPorCuadro), mudo = [Float](repeating: 0, count: G.muestrasPorCuadro)
-var callado = 0, hablo = false
-let r1 = G.recortar(mudo + mudo + voz + voz, callado: &callado, hablo: &hablo)
-revisa(r1.count == 4 * G.muestrasPorCuadro && hablo && callado == 0, "el silencio del inicio no se toca")
-let r2 = G.recortar(Array(repeating: mudo, count: 10).flatMap { $0 } + voz, callado: &callado, hablo: &hablo)
-revisa(G.maxCuadrosCallado == 3 && r2.count == (G.maxCuadrosCallado + 1) * G.muestrasPorCuadro,
+let susurro = [Float](repeating: 0.005, count: G.muestrasPorCuadro)   // callado (rms < 0,01), pero no cero: se ven los fundidos
+let cuadros = { (c: [Float], n: Int) in Array(repeating: c, count: n).flatMap { $0 } }
+var pu = G.Pulido()
+let r1 = G.recortar(cuadros(susurro, 4) + voz + voz, &pu)
+revisa(r1.count == 3 * G.muestrasPorCuadro && pu.hablo && pu.callado == 0 && r1[0] == 0 && r1[G.muestrasPorCuadro] == 0.2,
+       "del silencio del inicio de la oración solo suena el último cuadro, con fundido de entrada (una pausa sola entre oraciones)")
+let r2 = G.recortar(cuadros(susurro, 10) + voz, &pu)
+let c = G.muestrasPorCuadro
+revisa(G.maxCuadrosCallado == 3 && r2.count == (G.maxCuadrosCallado + 1) * c,
        "un silencio de 0,8 s a media oración suena 0,24 s (una pausa de coma, no de «vuelve a leer»)")
-_ = G.recortar(Array(repeating: mudo, count: 2).flatMap { $0 }, callado: &callado, hablo: &hablo)
-let r3 = G.recortar(Array(repeating: mudo, count: 4).flatMap { $0 }, callado: &callado, hablo: &hablo)
-revisa(r3.count == 1 * G.muestrasPorCuadro && callado == 6, "el silencio se cuenta de un trozo al otro")
+revisa(r2[2 * c - 1] == 0 && r2[2 * c] == 0 && r2[c - 1] == 0.005 && r2[3 * c] == 0.2 && r2[3 * c - 1] == 0.005,
+       "en el corte, lo que suena se apaga y lo que sigue entra con fundido (sin golpe); sigue el último cuadro antes de la voz")
+let r2b = G.recortar(cuadros(susurro, 2) + voz, &pu)
+revisa(r2b.count == 3 * c && r2b[2 * c] == 0 && r2b[2 * c + G.muestras(G.segundosUnion)] == 0.2,
+       "una pausa justo del largo de la cabeza: la voz que sigue entra con fundido")
+_ = G.recortar(cuadros(susurro, 1), &pu)
+let r3 = G.recortar(cuadros(susurro, 5), &pu)
+revisa(r3.count == 1 * c && pu.callado == 6 && pu.pendiente != nil, "el silencio se cuenta de un trozo al otro (el último cuadro espera a la voz)")
+
+// MARK: - Pulir cada oración: fundidos y nivel (Juan, 25-nov-2026: «sin saltos ni bajadas bruscas»)
+
+func tono(_ amp: Float, _ seg: Double, desde: Int = 0) -> [Float] {
+    (0..<Int(Double(G.hz) * seg)).map { amp * Float(sin(2 * Double.pi * 200 * Double($0 + desde) / Double(G.hz))) }
+}
+func rmsDb(_ a: ArraySlice<Float>) -> Float { 20 * log10(G.rms(Array(a)) + 1e-9) }
+/// Lo que suena, de 6 en 6 cuadros (como llega del decodificador).
+func porTrozos(_ a: [Float], _ f: ([Float]) -> [Float]) -> [Float] {
+    stride(from: 0, to: a.count, by: 6 * c).flatMap { f(Array(a[$0..<Swift.min(a.count, $0 + 6 * c)])) }
+}
+var po = G.Pulido()
+let en = tono(0.0669, 1.0)
+let sale = porTrozos(en) { G.pulir($0, &po) } + G.cerrar(&po)
+revisa(sale.count == en.count && sale.first == 0 && sale.last == 0,
+       "cada oración entra y sale con fundido (\(G.segundosOracion) s) y no pierde nada")
+revisa(abs(rmsDb(sale[4800..<19200]) - rmsDb(en[4800..<19200])) < 0.5, "la voz que ya está en el nivel queda igual (no se aplasta)")
+
+// Una oración que empieza fuerte y se va apagando (lo que hace el modelo): el final sube, pero no queda plana.
+var pn = G.Pulido()
+let fuerte = tono(0.1, 1.5), suave = tono(0.1 / 3, 1.5, desde: fuerte.count)
+let n1 = porTrozos(fuerte + suave) { G.nivelar($0, &pn) }
+let caidaAntes = rmsDb(fuerte[24000...]) - rmsDb(suave[24000...]), caidaDespues = rmsDb(n1[24000..<36000]) - rmsDb(n1[60000...])
+revisa(caidaAntes > 9 && caidaDespues > 1.5 && caidaDespues < 5, String(format: "la caída de volumen de 9,5 dB queda en %.1f dB (se nivela sin aplastar)", caidaDespues))
+var pasoMax: Float = 0
+let B = G.hz / 100, fs = fuerte + suave
+for k in 1..<(n1.count / B) {
+    let g = rmsDb(n1[(k * B)..<((k + 1) * B)]) - rmsDb(fs[(k * B)..<((k + 1) * B)])
+    let g0 = rmsDb(n1[((k - 1) * B)..<(k * B)]) - rmsDb(fs[((k - 1) * B)..<(k * B)])
+    pasoMax = Swift.max(pasoMax, abs(g - g0))
+}
+revisa(pasoMax < 0.5, String(format: "la ganancia se mueve despacio: como mucho %.2f dB cada 10 ms (sin bombeo)", pasoMax))
+revisa(n1.allSatisfy { abs($0) <= 0.9 + 1e-4 }, "nada pasa de 0,9: sin recortes ni limitador")
+
+// Tras una pausa, la oración que entra fuerte no se sube con la ganancia del final suave de la anterior.
+var pp = G.Pulido()
+let conPausa = suave + [Float](repeating: 0, count: G.hz * 3 / 10) + fuerte
+let n2 = porTrozos(conPausa) { G.nivelar($0, &pp) }
+let i0 = suave.count + G.hz * 3 / 10
+let gFinSuave = rmsDb(n2[(suave.count - 2400)..<suave.count]) - rmsDb(suave[(suave.count - 2400)...])
+let gEntrada = rmsDb(n2[i0..<(i0 + 240)]) - rmsDb(fuerte[0..<240])
+revisa(gFinSuave > 3 && gEntrada < 0, String(format: "tras la pausa arranca con su propio nivel: el final suave sube %.1f dB y la entrada fuerte %.1f dB", gFinSuave, gEntrada))
+var pg = G.Pulido()
+let alto = porTrozos(tono(0.1 / 3, 1.0) + tono(0.85, 0.5, desde: G.hz)) { G.nivelar($0, &pg) }
+revisa(alto.allSatisfy { abs($0) <= 0.9 + 1e-4 }, "si de golpe viene algo fuerte tras lo suave, la ganancia baja en ese bloque: nada pasa de 0,9")
 revisa(G.yaTermino(eosVisto: true, fin: nil, callado: 10) && !G.yaTermino(eosVisto: false, fin: nil, callado: 30)
        && !G.yaTermino(eosVisto: true, fin: 40, callado: 30) && !G.yaTermino(eosVisto: true, fin: nil, callado: 9),
        "avisó el fin y lleva 0,8 s callado: terminó (no 5 s de nada hasta el tope)")
