@@ -105,6 +105,31 @@ let trg = rg["tramos"] as? [String: Any] ?? [:]
 revisa(rg["action"] as? String == "vozLocal" && rg["evento"] as? String == "turno" && trg["total"] as? Double == 1.9 && trg["via"] as? String == "rapida" && rg["texto"] == nil,
        "al Hub van solo los números de cada tramo, sin la plática")
 
+// La secretaria en paralelo y la llegada al Hub (Hub vozparalelo.js; guardia 26-nov-2026)
+revisa(F.paraleloDe(["paralelo": 1]) == true && F.paraleloDe(["paralelo": 0]) == false && F.paraleloDe(["ok": true]) == nil && F.paraleloDe(nil) == nil, "el Hub dice si se pide en paralelo (sin decirlo, queda lo que había)")
+revisa(F.usaParalelo(hubDijo: true, yaPensada: false) && !F.usaParalelo(hubDijo: nil, yaPensada: false) && !F.usaParalelo(hubDijo: false, yaPensada: false) && !F.usaParalelo(hubDijo: true, yaPensada: true),
+       "en paralelo solo si el Hub lo dijo y no hay ya una respuesta pensada antes (un Hub viejo: en serie)")
+let tn = F.turnoNuevo(), tn2 = F.turnoNuevo()
+revisa(tn.count == 16 && tn != tn2 && tn.allSatisfy { $0.isLetter || $0.isNumber }, "cada turno tiene su id al azar (16 letras y números)")
+revisa(F.pedidoRapido(token: "t", sesion: "s", texto: "x", turno: tn)["turno"] as? String == tn && F.pedidoRapido(token: "t", sesion: "s", texto: "x", especulativo: true, turno: tn)["turno"] == nil,
+       "la rápida lleva el turno (lo especulativo no)")
+revisa(F.enParalelo(["action": "calle"], turno: tn)["en_paralelo"] as? String == tn && F.enParalelo(["action": "calle"], turno: "")["en_paralelo"] == nil, "la secretaria en paralelo lleva el mismo turno")
+let sn = F.pedidoSenal(token: "t", sesion: "s", turno: tn, contesto: false, yaRapida: "chico: no supo"), snS = sn["senal"] as? [String: Any]
+revisa(sn["action"] as? String == "calleRapida" && snS?["turno"] as? String == tn && snS?["que"] as? String == "pasa" && snS?["ya_rapida"] as? String == "chico: no supo", "la señal dice el turno, el veredicto y lo que ya probó el Hub chico")
+revisa((F.pedidoSenal(token: "t", sesion: "s", turno: tn, contesto: true)["senal"] as? [String: Any])?["que"] as? String == "contesto", "la señal de «ya contestó»")
+revisa(F.pedidoGuardar(token: "t", sesion: "s", texto: "a", hablar: "b", turno: tn)["turno"] as? String == tn && F.pedidoGuardar(token: "t", sesion: "s", texto: "a", hablar: "b")["turno"] == nil, "guardar con turno también avisa que contestó")
+revisa(F.omitido(["ok": true, "omitido": true]) && !F.omitido(["ok": true, "hablar": "Listo."]) && !F.omitido(nil), "la secretaria que se fue sin hacer nada se reconoce")
+let ce = F.conEnvio(["action": "calle"], ahora: Date(timeIntervalSince1970: 1_800_000_000.25))
+revisa((ce["t_envio"] as? Int64) == 1_800_000_000_250, "cada pedido lleva la hora en que sale (t_envio, ms)")
+let hm = F.hubMs(["ms": ["llega": 3100, "total": 3400]])
+revisa(hm.llega == 3.1 && hm.hub == 3.4 && F.hubMs(nil).llega == nil, "del Hub: lo que tardó en llegar y lo de dentro, en segundos")
+revisa(F.rapida(["ok": true, "hablar": "Bien.", "ms": ["llega": 2900, "total": 1200]])?.llega == 2.9 && F.rapida(["ok": true, "pasar": true, "puente": "Ya.", "ms": ["total": 3400]])?.hub == 3.4, "la rápida trae su llegada y lo de dentro del Hub")
+var tp = F.Tramos(); tp.rapida = 10.2; tp.rapidaLlega = 3.1; tp.rapidaHub = 3.4; tp.completo = 10.5; tp.completoLlega = 2.9; tp.completoHub = 7.5; tp.paralelo = true; tp.total = 12
+let lp = F.linea(tp)
+revisa(lp.contains("Hub rápido 10.2 s (llega 3.1 · Hub 3.4)") && lp.contains("Hub completo 10.5 s (llega 2.9 · Hub 7.5) en paralelo"), "la línea del turno dice la llegada y lo de dentro del Hub")
+let rp = (F.registro(token: "t", sesion: "s", modo: "conferencia", tp)["tramos"] as? [String: Any]) ?? [:]
+revisa(rp["rapida_llega"] as? Double == 3.1 && rp["completo_hub"] as? Double == 7.5 && rp["paralelo"] as? Bool == true, "y van al Hub en el turno (vozLocal)")
+
 // Texto
 revisa(F.normal("¡Qué tal, Árbol 301!") == "que tal arbol 301", "normal: sin signos, acentos ni mayúsculas")
 
