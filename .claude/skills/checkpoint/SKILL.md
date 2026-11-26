@@ -35,6 +35,8 @@ node .claude/skills/checkpoint/robot.js proyecto_upsert '{"nombre":"<proyecto>",
 - Antes, busca si ya existe (`proyectos_listar` con `{"abiertos":true,"origen":"sesion_claude_code"}`) y usa su `id`; lee
   también `{"quien_espera":"sesión"}` para ver las respuestas de Juan.
 - Estados, esferas y reglas de los campos: los mismos del `/checkpoint` del Hub. Nada personal en ningún campo.
+- Si lo único que falta es que Juan lo pruebe en el iPhone: estado «por probar» con su `guion` (2 a 6 pasos: haces, deberia,
+  donde, senal; necesita, minutos y el `build` de TestFlight), nunca «espera a Juan» ni «listo» (el robot se niega).
 - Si falta `ROBOT_TOKEN`, no la pidas en el chat: deja el estado en tu respuesta y sigue.
 
 ## Respuesta

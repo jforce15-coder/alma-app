@@ -25,10 +25,12 @@ Trabaja en tu worktree (`git rev-parse --show-toplevel`), nunca en el repo compa
 4. **Mensajes de commit.** `git log origin/main..HEAD --format=%B`: en español, sin acentos graves y sin identificadores de
    modelo; terminan con las líneas de atribución de la sesión.
 5. **Cuerpo del PR.** Con el número: `gh api repos/jforce15-coder/alma-app/pulls/<n> --jq .body > <scratchpad>/pr-cuerpo.md`
-   (o escribe ahí el borrador). Revísalo con la revisión del Hub:
-   `node <Hub-Spacioam>/.github/pr-cuerpo.js --archivo <scratchpad>/pr-cuerpo.md --estricto`. Si el Hub no está en la
-   sesión: `gh api repos/jforce15-coder/Hub-Spacioam/contents/.github/pr-cuerpo.js -H 'Accept: application/vnd.github.raw' > <scratchpad>/pr-cuerpo.js`.
-   Pide Resumen · Evidencia antes y después · Peligros al unir · Cómo probarlo con pasos numerados, cada uno con «Debería…».
+   (o escribe ahí el borrador). Revísalo con la revisión del Hub (Pruebas guiadas):
+   `CUERPO="$(cat <scratchpad>/pr-cuerpo.md)" node <Hub-Spacioam>/.github/como-probarlo.js`: «Cómo probarlo» de 2 a 6 pasos
+   numerados, cada uno con «Debería…» (Alma se los lee a Juan como prueba guiada), o «Nada que probar: <por qué>». Si el Hub
+   no está en la sesión: `gh api repos/jforce15-coder/Hub-Spacioam/contents/.github/como-probarlo.js -H 'Accept: application/vnd.github.raw' > <scratchpad>/como-probarlo.js`.
+   Y que estén las secciones Resumen · Evidencia antes y después · Peligros al unir
+   (`grep -ciE '^##+ *(resumen|evidencia|peligros)' <scratchpad>/pr-cuerpo.md` da 3).
 6. **Repaso propio del diff** (`git diff origin/main...HEAD`):
    - **Contra el pedido:** cada cosa pedida, hecha o no; nada de más.
    - **Reglas:** las de la app en `docs/PIRAMIDE.md` y `ESTANDARES.md` del Hub (una sola roca `RocaAlma`, `TapSeguro` para el
