@@ -109,33 +109,90 @@ enum VozFluidaReglas {
     // MARK: - La respuesta rápida del Hub (calleRapida)
 
     /// guardar_aparte (Hub #1023): el Hub contesta sin escribir en la hoja; si trae por_guardar, la app manda pedidoGuardar.
-    static func pedidoRapido(token: String, sesion: String, texto: String, especulativo: Bool = false, puenteAnterior: String = "") -> [String: Any] {
+    /// turno: el de la secretaria en paralelo (abajo); el Hub deja ahí su veredicto.
+    static func pedidoRapido(token: String, sesion: String, texto: String, especulativo: Bool = false, puenteAnterior: String = "", turno: String = "") -> [String: Any] {
         var b: [String: Any] = ["hub": 1, "action": "calleRapida", "app": "alma", "token": token, "session": sesion,
                                 "texto": String(texto.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1500))]
         if especulativo { b["especulativo"] = true } else { b["guardar_aparte"] = true }
         if !puenteAnterior.isEmpty { b["puente_anterior"] = puenteAnterior }
+        if !turno.isEmpty, !especulativo { b["turno"] = turno }
         return b
     }
-    /// Lo pensado antes se usó: que quede en el Chat con Alma (en especulativo el Hub no guarda nada).
-    static func pedidoGuardar(token: String, sesion: String, texto: String, hablar: String) -> [String: Any] {
-        ["hub": 1, "action": "calleRapida", "app": "alma", "token": token, "session": sesion,
-         "guardar": ["texto": String(texto.prefix(1500)), "hablar": String(hablar.prefix(600))]]
+    /// Lo pensado antes se usó: que quede en el Chat con Alma (en especulativo el Hub no guarda nada). Con turno, el Hub
+    /// también sabe que la rápida contestó y la secretaria en paralelo se va.
+    static func pedidoGuardar(token: String, sesion: String, texto: String, hablar: String, turno: String = "") -> [String: Any] {
+        var b: [String: Any] = ["hub": 1, "action": "calleRapida", "app": "alma", "token": token, "session": sesion,
+                                "guardar": ["texto": String(texto.prefix(1500)), "hablar": String(hablar.prefix(600))]]
+        if !turno.isEmpty { b["turno"] = turno }
+        return b
+    }
+
+    // MARK: - La secretaria en paralelo (Hub vozparalelo.js; guardia 26-nov-2026)
+
+    /// El 26-nov la app midió «Hub rápido 10,2 s · Hub completo 10,5 s» y el Hub, 3,4 y 7,5 s: de 3 a 7 s se iban fuera del
+    /// Hub, porque la secretaria se pedía DESPUÉS de la rápida y pagaba otra vez la llegada (3-4,4 s). Ahora, si el Hub lo
+    /// dice (paralelo: 1 en calleRapida), la app pide las dos a la vez con el mismo `turno`: la secretaria espera en el Hub el
+    /// veredicto de la rápida. Si la rápida no la contestó el Hub grande (el Hub chico, lo pensado antes), la app se lo avisa
+    /// con `pedidoSenal` (o con su `pedidoGuardar`). Si el Hub dice paralelo: 0 (VOZ_PARALELO_ON = 0), vuelve a ser en serie.
+    static let claveParalelo = "voz_paralelo"
+    /// Lo que dijo el Hub: nil = no dijo nada (queda lo que había); true/false = pedir o no en paralelo.
+    static func paraleloDe(_ j: [String: Any]?) -> Bool? {
+        guard let n = j?["paralelo"] as? NSNumber else { return nil }
+        return n.intValue == 1
+    }
+    /// ¿Este turno va en paralelo? Solo si el Hub lo dijo y no hay ya una respuesta pensada antes que sirva.
+    static func usaParalelo(hubDijo: Bool?, yaPensada: Bool) -> Bool { hubDijo == true && !yaPensada }
+    /// Un id al azar para el turno (el Hub lo acepta de 6 a 40 letras, números, - y _).
+    static func turnoNuevo() -> String { String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16)).lowercased() }
+    static func enParalelo(_ pedido: [String: Any], turno: String) -> [String: Any] {
+        var b = pedido; if !turno.isEmpty { b["en_paralelo"] = turno }; return b
+    }
+    /// El veredicto de una rápida que no contestó el Hub grande: «contesto» (ya habló) o «pasa» (sigue la secretaria).
+    static func pedidoSenal(token: String, sesion: String, turno: String, contesto: Bool, yaRapida: String = "") -> [String: Any] {
+        var s: [String: Any] = ["turno": turno, "que": contesto ? "contesto" : "pasa"]
+        if !yaRapida.isEmpty { s["ya_rapida"] = String(yaRapida.prefix(60)) }
+        return ["hub": 1, "action": "calleRapida", "app": "alma", "token": token, "session": sesion, "senal": s]
+    }
+    /// La secretaria en paralelo se fue sin hacer nada porque el Hub ya tenía la respuesta rápida.
+    static func omitido(_ j: [String: Any]?) -> Bool { (j?["omitido"] as? Bool) == true }
+
+    // MARK: - La llegada al Hub (guardia 26-nov-2026)
+
+    /// Cada pedido lleva la hora en que sale (t_envio, ms): el Hub devuelve ms.llega (lo que tardó en llegar) y ms.total (lo
+    /// de dentro del Hub). Lo que sobra de lo que midió la app es la vuelta.
+    static func conEnvio(_ b: [String: Any], ahora: Date = Date()) -> [String: Any] {
+        var c = b; c["t_envio"] = Int64((ahora.timeIntervalSince1970 * 1000).rounded()); return c
+    }
+    /// (llega, hub) en segundos, de lo que devolvió el Hub; nil si no lo dijo.
+    static func hubMs(_ j: [String: Any]?) -> (llega: Double?, hub: Double?) {
+        let m = j?["ms"] as? [String: Any]
+        let s = { (k: String) -> Double? in (m?[k] as? NSNumber).map { $0.doubleValue / 1000 } }
+        return (s("llega"), s("total"))
+    }
+    /// « (llega 3,1 · Hub 3,4)» para el registro de pasos; "" sin datos.
+    static func desglose(llega: Double?, hub: Double?) -> String {
+        var p: [String] = []
+        if let l = llega { p.append(String(format: "llega %.1f", l)) }
+        if let h = hub { p.append(String(format: "Hub %.1f", h)) }
+        return p.isEmpty ? "" : " (" + p.joined(separator: " · ") + ")"
     }
 
     /// audio: con la voz híbrida (VozHibridaReglas), la respuesta ya dicha con la voz de Alma (PCM 16 bits, 24 kHz).
     /// porGuardar: el Hub no la guardó (guardar_aparte); la app la deja en el chat con pedidoGuardar.
     /// yaRapida: el Hub chico (VozChicoReglas) ya probó el modelo rápido; la app se lo dice a la secretaria (no lo repite).
-    struct Rapida: Equatable { let hablar: String; let pasar: Bool; let puente: String; let via: String; var audio: Data? = nil; var porGuardar = false; var yaRapida = "" }
+    /// llega, hub: lo que tardó en llegar al Hub y lo de dentro (hubMs), para los tramos del turno.
+    struct Rapida: Equatable { let hablar: String; let pasar: Bool; let puente: String; let via: String; var audio: Data? = nil; var porGuardar = false; var yaRapida = ""; var llega: Double? = nil; var hub: Double? = nil }
     /// nil: no sirve (un Hub viejo sin la acción, error, sin frase): se pide la acción calle de siempre sin puente.
     static func rapida(_ j: [String: Any]?) -> Rapida? {
         guard let j, (j["ok"] as? Bool) == true else { return nil }
         let via = ((j["ms"] as? [String: Any])?["via"] as? String) ?? ""
         let limpio = { (k: String) in (j[k] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
-        if (j["pasar"] as? Bool) == true { return Rapida(hablar: "", pasar: true, puente: String(limpio("puente").prefix(80)), via: via, yaRapida: String(limpio("ya_rapida").prefix(60))) }
+        let m = hubMs(j)
+        if (j["pasar"] as? Bool) == true { return Rapida(hablar: "", pasar: true, puente: String(limpio("puente").prefix(80)), via: via, yaRapida: String(limpio("ya_rapida").prefix(60)), llega: m.llega, hub: m.hub) }
         let h = limpio("hablar")
         var audio: Data? = nil
         if let b = j["audio"] as? String, (j["hz"] as? NSNumber)?.intValue == 24000, let a = Data(base64Encoded: b), a.count >= 2 { audio = a.count % 2 == 0 ? a : a.dropLast() }
-        return h.isEmpty ? nil : Rapida(hablar: h, pasar: false, puente: "", via: via.isEmpty ? "rapida" : via, audio: audio, porGuardar: (j["por_guardar"] as? Bool) == true)
+        return h.isEmpty ? nil : Rapida(hablar: h, pasar: false, puente: "", via: via.isEmpty ? "rapida" : via, audio: audio, porGuardar: (j["por_guardar"] as? Bool) == true, llega: m.llega, hub: m.hub)
     }
 
     // MARK: - Duplex A · pensar antes (con el texto parcial del dictado)
@@ -210,11 +267,17 @@ enum VozFluidaReglas {
         /// Juan calló → la primera palabra de la respuesta · cuándo sonó la frase de espera (desde que calló).
         var dictado: Double?, rapida: Double?, completo: Double?, sintesis: Double?, total: Double?, espera: Double?
         var via = "", especulativo = false, interrumpida = false
+        /// Lo que tardó cada pedido en llegar al Hub y lo de dentro del Hub (hubMs); paralelo: la secretaria se pidió a la vez.
+        var rapidaLlega: Double?, rapidaHub: Double?, completoLlega: Double?, completoHub: Double?, paralelo = false
     }
     static func linea(_ t: Tramos) -> String {
         var p: [String] = []
         let f = { (n: String, x: Double?) in if let x { p.append(n + String(format: " %.1f s", x)) } }
-        f("dictado", t.dictado); f("Hub rápido", t.rapida); f("Hub completo", t.completo); f("voz", t.sintesis)
+        f("dictado", t.dictado); f("Hub rápido", t.rapida)
+        if t.rapida != nil, !p.isEmpty { p[p.count - 1] += desglose(llega: t.rapidaLlega, hub: t.rapidaHub) }
+        f("Hub completo", t.completo)
+        if t.completo != nil, !p.isEmpty { p[p.count - 1] += desglose(llega: t.completoLlega, hub: t.completoHub) + (t.paralelo ? " en paralelo" : "") }
+        f("voz", t.sintesis)
         var s = "Turno · " + p.joined(separator: " · ")
         if let x = t.total { s += String(format: " → primera palabra %.1f s", x) + (enMeta(t) ? "" : " (sobre la meta)") }
         if let e = t.espera { s += String(format: " · espera a los %.1f s", e) }
@@ -233,6 +296,8 @@ enum VozFluidaReglas {
         var tr: [String: Any] = [:]
         let f = { (n: String, x: Double?) in if let x { tr[n] = (x * 100).rounded() / 100 } }
         f("dictado", t.dictado); f("rapida", t.rapida); f("completo", t.completo); f("sintesis", t.sintesis); f("total", t.total); f("espera", t.espera)
+        f("rapida_llega", t.rapidaLlega); f("rapida_hub", t.rapidaHub); f("completo_llega", t.completoLlega); f("completo_hub", t.completoHub)
+        if t.paralelo { tr["paralelo"] = true }
         if !t.via.isEmpty { tr["via"] = String(t.via.prefix(30)) }
         if t.especulativo { tr["especulativo"] = true }
         if t.interrumpida { tr["interrumpida"] = true }

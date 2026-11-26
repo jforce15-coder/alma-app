@@ -68,6 +68,9 @@ final class ClaudioLocal: NSObject {
     private var ajaAudio: Data?, ultimoAja: Date?, preparandoAja = false
     private var vivo = true
     private var llamadas = 0
+    /// La secretaria en paralelo (VozFluidaReglas; Hub vozparalelo.js): el turno, si la rápida ya decidió y la respuesta de la
+    /// secretaria que llegó antes que la rápida (se usa solo si la rápida pasa).
+    private var parTurno = "", parRapidaLista = false, parCompletoGuardado: (() -> Void)?
     /// La última frase que dijo, cuándo empezó y cuándo terminó de sonar (para repetirla si iOS tomó el audio a media frase).
     private var ultimaFrase: (texto: String, audio: Data?, luego: (() -> Void)?)?
     private var empezoDecir: Date?, finVoz: Date?
@@ -465,47 +468,85 @@ final class ClaudioLocal: NSObject {
         emitir(["type": "agent_tool_request", "agent_tool_request": ["tool_name": "respaldo"]])   // trabaja: no se cuelga por silencio
         guard modo == .respaldo else { pedirCompleto(t, conNotas: conNotas, h); return }
         let t0 = Date()
-        rapidaPara(t, texto: conNotas, usarEspec: sinNotas, h) { [weak self] r, deRed, esp in
-            guard let self, self.vivo, self.pensando else { return }
+        // La secretaria en paralelo (guardia 26-nov-2026): si el Hub lo dijo, se pide ya, junto con la rápida; espera su veredicto en el Hub.
+        let yaPensada = sinNotas && VozFluidaReglas.coincide(especTexto, t) && especRes != nil
+        let par = VozFluidaReglas.usaParalelo(hubDijo: UserDefaults.standard.object(forKey: VozFluidaReglas.claveParalelo) as? Bool, yaPensada: yaPensada)
+        let turno = par ? VozFluidaReglas.turnoNuevo() : ""
+        parTurno = turno; parRapidaLista = false; parCompletoGuardado = nil
+        if par { tramos.paralelo = true; pedirCompleto(t, conNotas: conNotas, h, enParalelo: turno) }
+        let senal = { [weak self] (contesto: Bool, ya: String) in
+            guard let self, par else { return }
+            self.post(VozFluidaReglas.pedidoSenal(token: h.1, sesion: h.2, turno: turno, contesto: contesto, yaRapida: ya), a: h.0, timeout: 20) { [weak self] j, _ in self?.aprenderChico(j) }
+        }
+        rapidaPara(t, texto: conNotas, usarEspec: sinNotas, h, turno: turno) { [weak self] r, deRed, esp, delHub in
+            guard let self, self.vivo, self.pensando, self.parTurno == turno else { return }
+            self.parRapidaLista = true
             self.tramos.rapida = Date().timeIntervalSince(t0); self.tramos.especulativo = esp && r != nil
-            if deRed { self.dejarDePensar(); self.guardarSinRed(t); return }
+            self.tramos.rapidaLlega = r?.llega; self.tramos.rapidaHub = r?.hub
+            if deRed { if par { self.llamadas += 1; self.parCompletoGuardado = nil }; self.dejarDePensar(); self.guardarSinRed(t); return }   // la secretaria en paralelo ya no cuenta
             if let r, !r.pasar {
                 self.tramos.via = r.via
-                if esp || r.porGuardar { self.post(VozFluidaReglas.pedidoGuardar(token: h.1, sesion: h.2, texto: t, hablar: r.hablar), a: h.0, timeout: 30) { [weak self] j, _ in self?.aprenderChico(j) } }   // al Chat con Alma (siempre el Hub grande), sin hacer esperar la respuesta
-                self.paso?(String(format: "Respuesta rápida del Hub en %.1f s", Date().timeIntervalSince(t0)) + (esp ? " (pensada antes)" : ""))
+                if esp || r.porGuardar { self.post(VozFluidaReglas.pedidoGuardar(token: h.1, sesion: h.2, texto: t, hablar: r.hablar, turno: turno), a: h.0, timeout: 30) { [weak self] j, _ in self?.aprenderChico(j) } }   // al Chat con Alma (siempre el Hub grande), sin hacer esperar la respuesta; con turno, la secretaria en paralelo se va
+                else if !delHub { senal(true, "") }
+                if par { self.llamadas += 1; self.parCompletoGuardado = nil }   // lo de la secretaria en paralelo ya no se espera
+                self.paso?(String(format: "Respuesta rápida del Hub en %.1f s", Date().timeIntervalSince(t0)) + VozFluidaReglas.desglose(llega: r.llega, hub: r.hub) + (esp ? " (pensada antes)" : ""))
                 self.dejarDePensar()
                 self.decirHibrida(r.hablar, audio: r.audio)   // con la voz híbrida, ya trae la voz de Alma
                 return
             }
             if let r, !r.puente.isEmpty { self.ultimoPuente = r.puente; self.decirEspera(r.puente) }   // «Claro, ya lo hago.»
             self.tramos.via = "secretaria" + (r.map { $0.via.isEmpty ? "" : " (" + $0.via + ")" } ?? "")
+            if par {   // la secretaria ya va en camino: solo falta que el Hub sepa que la rápida pasó
+                if !delHub { senal(false, r?.yaRapida ?? "") }
+                if let g = self.parCompletoGuardado { self.parCompletoGuardado = nil; g() }
+                return
+            }
             self.pedirCompleto(t, conNotas: conNotas, h, yaRapida: r?.yaRapida ?? "")
         }
     }
 
-    /// La acción calle de siempre (la secretaria completa, con su plazo de 15 s).
-    private func pedirCompleto(_ t: String, conNotas: String, _ h: (URL, String, String), yaRapida: String = "") {
+    /// La acción calle de siempre (la secretaria completa, con su plazo de 15 s). enParalelo: el turno de la secretaria en
+    /// paralelo (sale junto con la rápida; su respuesta se usa solo si la rápida pasa).
+    private func pedirCompleto(_ t: String, conNotas: String, _ h: (URL, String, String), yaRapida: String = "", enParalelo: String = "") {
         llamadas += 1; let mia = llamadas, t0 = Date()
-        let pc = RespaldoReglas.pedido(token: h.1, sesion: h.2, texto: conNotas, alter: modo == .maricarmen ? MaricarmenReglas.alter : nil, vozMaricarmen: vozES, yaRapida: yaRapida)
+        let pc = VozFluidaReglas.enParalelo(RespaldoReglas.pedido(token: h.1, sesion: h.2, texto: conNotas, alter: modo == .maricarmen ? MaricarmenReglas.alter : nil, vozMaricarmen: vozES, yaRapida: yaRapida), turno: enParalelo)
         post(hibrida && hibridaSigue ? VozHibridaReglas.conVoz(pc) : pc, a: h.0, timeout: VozFluidaReglas.esperaCompleto) { [weak self] j, err in   // la respuesta llega aunque tarde (con el tecleo y «Sigo en eso, te aviso.»)
             guard let self, self.vivo, self.llamadas == mia else { return }
-            if self.hibrida, j != nil, !VozHibridaReglas.sigue(j) { self.hibridaSigue = false; self.paso?("Voz híbrida: el Hub dijo que pare (" + String((j?["vozMotivo"] as? String ?? "").prefix(80)) + "); sigue la voz local") }
-            let deRed = j == nil && RespaldoReglas.sinInternet(codigo: err.map { ($0 as NSError).code }, hayRed: Senal.shared.hayRed)
-            self.tramos.completo = Date().timeIntervalSince(t0)
-            if (j?["seguira"] as? Bool) == true { VozNativa.shared.avisosPronto() }   // sigue por detrás: la respuesta vuelve a esta conversación (MomentoAviso.enConversacion)
-            self.dejarDePensar()
-            self.paso?(String(format: "Voz de respaldo: el Hub contestó en %.1f s", Date().timeIntervalSince(t0)))
-            if deRed { self.guardarSinRed(t); return }
-            guard let res = RespaldoReglas.respuesta(j) else {
-                let tardo = err.map { ($0 as NSError).code } == NSURLErrorTimedOut
-                self.paso?("Voz de respaldo: " + (tardo ? String(format: "el Hub no contestó a tiempo (%.0f s; había internet)", Date().timeIntervalSince(t0)) : (err?.localizedDescription ?? "sin respuesta del Hub"))); self.decir(RespaldoReglas.fraseSinRespuesta); return
+            if !enParalelo.isEmpty {
+                guard self.parTurno == enParalelo else { return }   // Juan ya dijo otra cosa
+                if VozFluidaReglas.omitido(j) {   // el Hub ya tenía la rápida, pero aquí no se usó (llegó tarde): la secretaria de siempre
+                    let otra = { [weak self] in self?.paso?("Secretaria en paralelo: la rápida contestó tarde; se pide otra vez"); self?.pedirCompleto(t, conNotas: conNotas, h) }
+                    if self.parRapidaLista { otra() } else { self.parCompletoGuardado = otra }
+                    return
+                }
+                if !self.parRapidaLista {   // llegó antes que la rápida: se usa solo si la rápida pasa
+                    self.parCompletoGuardado = { [weak self] in self?.completoListo(t, j, err, t0: t0) }
+                    return
+                }
             }
-            if self.vozES { self.paso?(res.audio != nil ? "Maricarmen: con su voz de ElevenLabs" : "Maricarmen: sin su voz de ElevenLabs, sigue la local") }
-            self.decir(res.hablar, audio: res.audio) { [weak self] in
-                guard let self, res.claudio else { return }
-                // «Quiero hablar con Claudio»: como la herramienta de Alma (Claudio local tampoco usa ElevenLabs).
-                self.emitir(["type": "client_tool_call", "client_tool_call": ["tool_call_id": "respaldo_claudio", "tool_name": "hablar_con_claudio", "parameters": ["motivo": t]]])
-            }
+            self.completoListo(t, j, err, t0: t0)
+        }
+    }
+
+    /// Lo que contestó la secretaria: se dice (o «sin internet», o «no me llegó»).
+    private func completoListo(_ t: String, _ j: [String: Any]?, _ err: Error?, t0: Date) {
+        if self.hibrida, j != nil, !VozHibridaReglas.sigue(j) { self.hibridaSigue = false; self.paso?("Voz híbrida: el Hub dijo que pare (" + String((j?["vozMotivo"] as? String ?? "").prefix(80)) + "); sigue la voz local") }
+        let deRed = j == nil && RespaldoReglas.sinInternet(codigo: err.map { ($0 as NSError).code }, hayRed: Senal.shared.hayRed)
+        self.tramos.completo = Date().timeIntervalSince(t0)
+        let m = VozFluidaReglas.hubMs(j); self.tramos.completoLlega = m.llega; self.tramos.completoHub = m.hub   // la llegada y lo de dentro del Hub (guardia 26-nov-2026)
+        if (j?["seguira"] as? Bool) == true { VozNativa.shared.avisosPronto() }   // sigue por detrás: la respuesta vuelve a esta conversación (MomentoAviso.enConversacion)
+        self.dejarDePensar()
+        self.paso?(String(format: "Voz de respaldo: el Hub contestó en %.1f s", Date().timeIntervalSince(t0)) + VozFluidaReglas.desglose(llega: m.llega, hub: m.hub))
+        if deRed { self.guardarSinRed(t); return }
+        guard let res = RespaldoReglas.respuesta(j) else {
+            let tardo = err.map { ($0 as NSError).code } == NSURLErrorTimedOut
+            self.paso?("Voz de respaldo: " + (tardo ? String(format: "el Hub no contestó a tiempo (%.0f s; había internet)", Date().timeIntervalSince(t0)) : (err?.localizedDescription ?? "sin respuesta del Hub"))); self.decir(RespaldoReglas.fraseSinRespuesta); return
+        }
+        if self.vozES { self.paso?(res.audio != nil ? "Maricarmen: con su voz de ElevenLabs" : "Maricarmen: sin su voz de ElevenLabs, sigue la local") }
+        self.decir(res.hablar, audio: res.audio) { [weak self] in
+            guard let self, res.claudio else { return }
+            // «Quiero hablar con Claudio»: como la herramienta de Alma (Claudio local tampoco usa ElevenLabs).
+            self.emitir(["type": "client_tool_call", "client_tool_call": ["tool_call_id": "respaldo_claudio", "tool_name": "hablar_con_claudio", "parameters": ["motivo": t]]])
         }
     }
 
@@ -519,15 +560,16 @@ final class ClaudioLocal: NSObject {
     // MARK: - Duplex A · pensar antes
 
     /// La respuesta rápida para esta frase: lo ya pensado antes si el texto final es el mismo (o esperarlo si todavía viene);
-    /// si no, la pide ahora. listo(respuesta, deRed, pensadaAntes).
-    private func rapidaPara(_ t: String, texto: String, usarEspec: Bool, _ h: (URL, String, String), _ listo: @escaping (VozFluidaReglas.Rapida?, Bool, Bool) -> Void) {
+    /// si no, la pide ahora. listo(respuesta, deRed, pensadaAntes, delHub): delHub = la contestó el Hub grande con este turno
+    /// (él ya dejó su veredicto para la secretaria en paralelo; si no, la app se lo avisa).
+    private func rapidaPara(_ t: String, texto: String, usarEspec: Bool, _ h: (URL, String, String), turno: String = "", _ listo: @escaping (VozFluidaReglas.Rapida?, Bool, Bool, Bool) -> Void) {
         if usarEspec, VozFluidaReglas.coincide(especTexto, t) {
-            if let r = especRes { olvidarEspec(); listo(r, false, true); return }
-            if especEnVuelo { especEspera = { [weak self] r in self?.olvidarEspec(); listo(r, false, true) }; return }
+            if let r = especRes { olvidarEspec(); listo(r, false, true, false); return }
+            if especEnVuelo { especEspera = { [weak self] r in self?.olvidarEspec(); listo(r, false, true, false) }; return }
         }
         olvidarEspec()   // lo pensado antes era otra frase: se tira
-        let pr = VozFluidaReglas.pedidoRapido(token: h.1, sesion: h.2, texto: texto, puenteAnterior: ultimoPuente)
-        postRapida(pr, hub: h.0, timeout: VozFluidaReglas.esperaRapida) { [weak self] j, err in
+        let pr = VozFluidaReglas.pedidoRapido(token: h.1, sesion: h.2, texto: texto, puenteAnterior: ultimoPuente, turno: turno)
+        postRapida(pr, hub: h.0, timeout: VozFluidaReglas.esperaRapida) { [weak self] j, err, delHub in
             if let self, self.hibrida, j != nil, !VozHibridaReglas.sigue(j) { self.hibridaSigue = false }
             let codigo = err.map { ($0 as NSError).code }
             let deRed = j == nil && RespaldoReglas.sinInternet(codigo: codigo, hayRed: Senal.shared.hayRed)
@@ -535,7 +577,7 @@ final class ClaudioLocal: NSObject {
                 let que = c == NSURLErrorTimedOut ? "en \(Int(VozFluidaReglas.esperaRapida)) s" : "(error \(c))"
                 self?.paso?("Respuesta rápida: el Hub no contestó " + que + " y había internet; sigue la secretaria")
             }
-            listo(VozFluidaReglas.rapida(j), deRed, false)
+            listo(VozFluidaReglas.rapida(j), deRed, false, delHub && j != nil)
         }
     }
 
@@ -544,7 +586,7 @@ final class ClaudioLocal: NSObject {
         guard Senal.shared.hayRed, let h = hubDatos() else { return }
         especVuelta += 1; let mia = especVuelta
         especTexto = t; especRes = nil; especEnVuelo = true; especEspera = nil
-        postRapida(VozFluidaReglas.pedidoRapido(token: h.1, sesion: h.2, texto: t, especulativo: true), hub: h.0, timeout: 8, conVoz: false) { [weak self] j, _ in
+        postRapida(VozFluidaReglas.pedidoRapido(token: h.1, sesion: h.2, texto: t, especulativo: true), hub: h.0, timeout: 8, conVoz: false) { [weak self] j, _, _ in
             guard let self, self.vivo, self.especVuelta == mia else { return }
             self.especEnVuelo = false
             let r = VozFluidaReglas.rapida(j)
@@ -559,11 +601,12 @@ final class ClaudioLocal: NSObject {
 
     /// La respuesta rápida: primero el Hub chico (arranca en < 1 s) si el Hub dio su URL; si no contesta en
     /// VozChicoReglas.espera, falla o lo pasa al Hub, al Hub grande como siempre (con la voz híbrida si toca).
-    private func postRapida(_ cuerpo: [String: Any], hub: URL, timeout: TimeInterval, conVoz: Bool? = nil, _ listo: @escaping ([String: Any]?, Error?) -> Void) {
+    /// listo(respuesta, error, delHub): delHub = la contestó el Hub grande (no el chico).
+    private func postRapida(_ cuerpo: [String: Any], hub: URL, timeout: TimeInterval, conVoz: Bool? = nil, _ listo: @escaping ([String: Any]?, Error?, Bool) -> Void) {
         let voz = conVoz ?? (hibrida && hibridaSigue)
         let alHub: () -> Void = { [weak self] in
             guard let self else { return }
-            self.post(voz ? VozHibridaReglas.conVoz(cuerpo) : cuerpo, a: hub, timeout: timeout) { [weak self] j, err in self?.aprenderChico(j); listo(j, err) }
+            self.post(voz ? VozHibridaReglas.conVoz(cuerpo) : cuerpo, a: hub, timeout: timeout) { [weak self] j, err in self?.aprenderChico(j); listo(j, err, true) }
         }
         guard let chico = VozChicoReglas.primero(guardada: UserDefaults.standard.string(forKey: VozChicoReglas.clave), hibrida: voz, hub: hub) else { alHub(); return }
         let t0 = Date()
@@ -571,7 +614,7 @@ final class ClaudioLocal: NSObject {
             guard let self else { return }
             if VozChicoReglas.sirve(j) {
                 self.paso?(String(format: "Hub chico en %.1f s", Date().timeIntervalSince(t0)))
-                listo(j, nil); return
+                listo(j, nil, false); return
             }
             self.paso?("Hub chico: " + VozChicoReglas.porQue(j, tardo: err.map { ($0 as NSError).code } == NSURLErrorTimedOut) + "; sigue el Hub")
             alHub()
@@ -580,8 +623,9 @@ final class ClaudioLocal: NSObject {
 
     /// El Hub manda la URL del chico en sus respuestas: se guarda, o se borra con "" (VOZ_CHICO_ON = 0).
     private func aprenderChico(_ j: [String: Any]?) {
-        guard let u = VozChicoReglas.urlDe(j) else { return }
         let d = UserDefaults.standard
+        if let p = VozFluidaReglas.paraleloDe(j), (d.object(forKey: VozFluidaReglas.claveParalelo) as? Bool) != p { d.set(p, forKey: VozFluidaReglas.claveParalelo); paso?(p ? "Secretaria en paralelo: lista" : "Secretaria en paralelo: apagada, en serie") }   // el Hub dice si se pide a la vez (VOZ_PARALELO_ON)
+        guard let u = VozChicoReglas.urlDe(j) else { return }
         if u.isEmpty { if d.string(forKey: VozChicoReglas.clave) != nil { d.removeObject(forKey: VozChicoReglas.clave); paso?("Hub chico: apagado, todo al Hub") } }
         else if d.string(forKey: VozChicoReglas.clave) != u { d.set(u, forKey: VozChicoReglas.clave); paso?("Hub chico: listo") }
     }
@@ -596,7 +640,7 @@ final class ClaudioLocal: NSObject {
     /// Un pedido al Hub; la respuesta (o el error) en el hilo principal.
     private func post(_ cuerpo: [String: Any], a u: URL, timeout: TimeInterval, _ listo: @escaping ([String: Any]?, Error?) -> Void) {
         var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = timeout
-        r.httpBody = try? JSONSerialization.data(withJSONObject: cuerpo)
+        r.httpBody = try? JSONSerialization.data(withJSONObject: VozFluidaReglas.conEnvio(cuerpo))   // t_envio: el Hub mide la llegada (guardia 26-nov-2026)
         URLSession.shared.dataTask(with: r) { data, _, err in
             let j = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             DispatchQueue.main.async { listo(j, err) }
