@@ -78,12 +78,10 @@ struct ModoAliceVista: View {
                 }.padding(.horizontal, 16)
             }.padding(.top, 10)
             Spacer(minLength: 8)
-            ZStack {
-                ForEach(0..<2) { k in
-                    Circle().stroke(Tinta.peach.opacity(a.hablando ? 0.22 : 0.10), lineWidth: 1)
-                        .frame(width: CGFloat(250 + 60 * k), height: CGFloat(250 + 60 * k))
-                }
-                RocaAlma(diametro: 190, nivel: a.nivel, enLlamada: a.hablando)
+            VStack(spacing: 26) {
+                // Una sola roca (Hub #1067): la de siempre, sin aros propios alrededor; al centro su logo (en reposo) o el
+                // destello (cuando Alma habla). Lo que está haciendo va debajo, sin tapar la piedra.
+                RocaAlma(diametro: RocaTokens.Tam.inicioMin, nivel: a.nivel, enLlamada: a.hablando)
                 VStack(spacing: 6) {
                     Image(systemName: a.estado == .pausado ? "pause" : a.hablando ? "waveform" : "ear")
                         .font(.system(size: 22, weight: .medium)).foregroundStyle(a.hablando ? Tinta.peach : Tinta.suave)
@@ -190,7 +188,7 @@ struct ModoAliceVista: View {
                 if a.activo { a.alternarPausa() } else { a.encender() }
             } label: {
                 ZStack {
-                    RocaAlma(diametro: 230, nivel: a.nivel, enLlamada: a.hablando, destello: false)
+                    RocaAlma(diametro: RocaTokens.Tam.alice, nivel: a.nivel, enLlamada: a.hablando, glifo: false)
                     Image(systemName: a.estado == .escuchando ? "pause.fill" : "play.fill")
                         .font(.system(size: 76, weight: .heavy)).foregroundStyle(Tinta.tinta.opacity(0.92))
                 }.frame(width: 280, height: 280)

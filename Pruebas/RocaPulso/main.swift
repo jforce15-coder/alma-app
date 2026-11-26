@@ -29,5 +29,19 @@ ok((conVoz.max()! - conVoz.min()!) > 0.015, "3 · con la voz sigue respirando (e
 ok(RocaPulso.halo(1.8, nivel: 0, quieto: false) > RocaPulso.halo(0, nivel: 0, quieto: false), "4 · el halo respira con la piedra")
 ok(RocaPulso.halo(0, nivel: 1, quieto: false) > RocaPulso.halo(0, nivel: 0, quieto: false) && RocaPulso.halo(1.8, nivel: 1, quieto: false) <= 1, "4 · el halo sube con la voz y no pasa de 1")
 
+// 5 · la gelatina de la voz (la de la web, RocaTokens.Gelatina): rebota, se bambolea en cada golpe y no se rompe
+let gel = RocaPulso.Gelatina(); gel.azar = { 0.25 }
+var tg = 100.0, maxV = 0.0, maxW = 0.0, cruces = 0, antesV = 0.0
+for i in 0..<180 { tg += 1.0 / 60; gel.paso(tg, nivel: i < 90 ? 0.9 : 0); maxV = max(maxV, gel.v); maxW = max(maxW, abs(gel.w)); if (gel.v - 0.135) * (antesV - 0.135) < 0 { cruces += 1 }; antesV = gel.v }
+ok(maxV > 0.05 && maxV <= RocaTokens.Gelatina.tope + 1e-9, "5 · con la voz crece (hasta el tope de 20 %)")
+ok(maxW > 0.01 && maxW <= RocaTokens.Gelatina.bamboleoMax + 1e-9, "5 · cada golpe de voz la bambolea (sin pasar de ±9 %)")
+ok(cruces >= 2, "5 · rebota (gelatina) en vez de quedarse firme")
+for _ in 0..<240 { tg += 1.0 / 60; gel.paso(tg, nivel: 0) }
+ok(abs(gel.v) < 0.01 && abs(gel.w) < 0.01, "5 · en silencio vuelve a su tamaño")
+ok(gel.v >= RocaTokens.Gelatina.piso - 1e-9, "5 · nunca más chica que en reposo (piso)")
+gel.paso(tg + 0.016, nivel: .nan); gel.paso(.nan, nivel: 0.5)
+ok([gel.v, gel.w].allSatisfy { $0.isFinite }, "5 · un nivel o un reloj inválido no la rompen")
+ok(RocaTokens.ciclo == 3.6 && RocaTokens.Gelatina.resorte == 0.34 && RocaTokens.Gelatina.amortiguacion == 0.36, "5 · los mismos números que la web (roca.json)")
+
 if fallas > 0 { print("\(fallas) falla(s)"); exit(1) }
 print("Todo bien.")

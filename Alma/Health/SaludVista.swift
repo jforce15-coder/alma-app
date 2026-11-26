@@ -865,7 +865,7 @@ struct ConexionVista: View {
                 lamina("linea-anillo", visible: m.pasoConexion == 1 || m.pasoConexion == 2)
                 lamina("linea-toque", visible: m.pasoConexion == 3)
                 // UNA ROCA: la de Alma (RocaAlma), no una esfera propia; aparece cuando el anillo quedó conectado.
-                RocaAlma(diametro: 150)
+                RocaAlma(diametro: RocaTokens.Tam.salud)
                     .scaleEffect(m.pasoConexion == 4 ? 1 : 0.5).opacity(m.pasoConexion == 4 ? 1 : 0)
                     .animation(.timingCurve(0.22, 0.61, 0.36, 1, duration: 1.2).delay(0.3), value: m.pasoConexion)
             }
@@ -920,7 +920,7 @@ struct RespiraVista: View {
             Color(hex: 0x3C2C22, opacity: 0.28).ignoresSafeArea()
             VStack(spacing: 0) {
                 // UNA ROCA: la de Alma (RocaAlma). Inhala/exhala agranda el contenedor; su pulso sigue por dentro.
-                RocaAlma(diametro: 150)
+                RocaAlma(diametro: RocaTokens.Tam.salud)
                     .scaleEffect(escala).padding(.bottom, 36)
                 Text(fase.0).font(Tipo.serif(44)).contentTransition(.opacity)
                 Text(fase.1.uppercased()).tracking(2.6).font(Tipo.sans(13)).opacity(0.85).padding(.top, 10)

@@ -489,7 +489,7 @@ private struct RocaSobreMapa: View {
 /// Tu punto en el mapa: la roca de Alma (la misma de toda la app, con su halo y su pulso) y, debajo, su luz de rumbo.
 struct RocaGuia: View {
     @ObservedObject private var rumbo = RumboGuia.shared
-    static let diametro: CGFloat = 34
+    static let diametro: CGFloat = RocaTokens.Tam.mapa
     static let radioLuz: CGFloat = 120
 
     var body: some View {
