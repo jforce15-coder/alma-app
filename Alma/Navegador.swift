@@ -13,8 +13,14 @@ final class Navegador: NSObject, ObservableObject {
     let web: WKWebView
     @Published var direccion = "" {
         // Desliza para actualizar en todas las páginas, menos en las pantallas completas (el inicio con Alma y Health).
-        didSet { let r: UIRefreshControl? = enInicio ? nil : tirar; if web.scrollView.refreshControl !== r { web.scrollView.refreshControl = r } }
+        didSet {
+            let r: UIRefreshControl? = enInicio ? nil : tirar; if web.scrollView.refreshControl !== r { web.scrollView.refreshControl = r }
+            if direccion != oldValue { DispatchQueue.main.async { [weak self] in self?.revisarRoca() } }
+        }
     }
+    /// Una sola roca (Hub #1067): una página de Spacio AM que, ya cargada, no trae su roca (ni sa-nav ni SANav.roca). Entonces
+    /// la app no esconde la suya: nunca una pantalla sin roca, y nunca dos.
+    @Published var webSinRoca = false
     /// Desliza para actualizar (Juan, 16-nov-2026): reemplaza el botón de recargar de la barra.
     private let tirar = UIRefreshControl()
     @Published var titulo = ""
@@ -193,11 +199,25 @@ final class Navegador: NSObject, ObservableObject {
         return UIDevice.current.userInterfaceIdiom == .pad ? ver + " Safari/605.1.15" : ver + " Mobile/15E148 Safari/604.1"
     }
 
-    /// ¿La página es de Spacio AM? Esas ya traen a Alma (la roca), así que la burbuja de la app se esconde.
-    var esSpacio: Bool {
+    /// ¿La página es de Spacio AM y trae a Alma (la roca)? Entonces la burbuja de la app se esconde. Si la página de Spacio AM
+    /// no puso su roca (webSinRoca), la app muestra la suya.
+    var esSpacio: Bool { esDominioSpacio && !webSinRoca }
+    var esDominioSpacio: Bool {
         // Mientras la app abre (todavía sin dirección) se asume Spacio AM: así la burbuja no aparece un instante sola.
         guard let h = URL(string: direccion)?.host?.lowercased() else { return true }
         return h == "spacioam.com" || h.hasSuffix(".spacioam.com")
+    }
+    /// ¿La página puso su roca? La de sa-nav (#sa-nav-root) o una roca suelta (SANav.roca, .san-rock).
+    static let jsHayRoca = "!!document.querySelector('#sa-nav-root, .san-rock')"
+    /// Revisa la página ya cargada; si todavía no la ve, vuelve a mirar (sa-nav se monta un poco después de cargar).
+    func revisarRoca(_ intento: Int = 0) {
+        guard esDominioSpacio, !enInicio else { if webSinRoca { webSinRoca = false }; return }
+        web.evaluateJavaScript(Navegador.jsHayRoca) { [weak self] r, _ in
+            guard let self else { return }
+            if (r as? Bool) ?? true { if self.webSinRoca { self.webSinRoca = false }; return }
+            if intento < 3 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.revisarRoca(intento + 1) } }
+            else if !self.webSinRoca { self.webSinRoca = true }
+        }
     }
 
     /// Pantallas propias de la app (el inicio con Alma y Health): van a pantalla completa, sin barra.
@@ -426,7 +446,7 @@ extension Navegador: WKNavigationDelegate {
     private func terminarTirar() { if tirar.isRefreshing { tirar.endRefreshing() } }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        terminarTirar(); destapar()
+        terminarTirar(); destapar(); revisarRoca()
         Bloqueo.shared.visitada(webView.url)   // para «Medir» en Ajustes (solo el inicio del sitio, fuera de los de trabajo)
         if let js = jsInicio, enInicio { jsInicio = nil; web.evaluateJavaScript(js) }
     }

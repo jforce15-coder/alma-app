@@ -388,7 +388,7 @@ struct FondoAtardecer: View {
     var body: some View {
         ZStack(alignment: .top) {
             Tinta.papel
-            LinearGradient(colors: [Color(hex: 0xE3A47F, opacity: 0.32), Color(hex: 0xB8B6C8, opacity: 0.18), Tinta.papel.opacity(0)],
+            LinearGradient(colors: [RocaAlma.atardecer[3].opacity(0.32), RocaAlma.atardecer[1].opacity(0.18), Tinta.papel.opacity(0)],
                            startPoint: .top, endPoint: .bottom).frame(height: 420)
         }.ignoresSafeArea()
     }
@@ -404,7 +404,7 @@ struct FotoDispositivo<Dibujo: View>: View {
         ZStack {
             Circle().fill(LinearGradient(colors: RocaAlma.alabastro, startPoint: .topLeading, endPoint: .bottomTrailing))
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.8), lineWidth: 1))
-                .shadow(color: Color(hex: 0xA98C93, opacity: 0.25), radius: 14, y: 8)
+                .shadow(color: RocaAlma.atardecer[4].opacity(0.25), radius: 14, y: 8)
             if let f = foto { Image(uiImage: f).resizable().scaledToFill().clipShape(Circle()) } else { dibujo().padding(lado * 0.2) }
         }
         .frame(width: lado, height: lado)
@@ -450,7 +450,7 @@ struct DibujoAnillo: View {
 struct DibujoLentes: View {
     var body: some View {
         Image(systemName: "eyeglasses").resizable().scaledToFit()
-            .foregroundStyle(LinearGradient(colors: [Tinta.tinta, Color(hex: 0x8FA5C8)], startPoint: .top, endPoint: .bottom))
+            .foregroundStyle(LinearGradient(colors: [Tinta.tinta, RocaAlma.atardecer[0]], startPoint: .top, endPoint: .bottom))
             .fontWeight(.light)
     }
 }

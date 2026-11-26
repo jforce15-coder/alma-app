@@ -569,7 +569,7 @@ struct MinimapaGuia3D: View {
                             ZStack {
                                 LuzDeRumbo(radio: tam * 0.3)
                                     .rotationEffect(.radians(f.camH - f.rumbo))
-                                RocaAlma(diametro: 18)
+                                RocaAlma(diametro: RocaTokens.Tam.minimapa)
                             }
                             .position(x: tam / 2, y: tam * 0.6)
                         }

@@ -84,14 +84,12 @@ struct PortalVista: View {
         GeometryReader { g in
             let lado = hypot(g.size.width, g.size.height) * 1.15
             ZStack {
-                // el halo coral de Alma, que llega primero
-                Circle().fill(Color.almaCoral.opacity(0.35)).frame(width: lado, height: lado).blur(radius: 60)
-                    .scaleEffect(portal.cubierto ? 1.1 : 0.001).opacity(portal.cubierto ? 1 : 0)
-                // la roca: la misma de Alma (RocaAlma), del tamaño de la pantalla; el destello lo pone el portal cuando ya cubrió
-                RocaAlma(diametro: lado, destello: false)
+                // la roca: la misma de Alma (RocaAlma), del tamaño de la pantalla, con su propio halo (sin halo extra;
+                // Una sola roca, Hub #1067). Al centro, el logo lo pone el portal cuando ya cubrió (Alma se presenta).
+                RocaAlma(diametro: lado, glifo: false)
                     .scaleEffect(portal.cubierto ? 1 : 0.001).opacity(portal.cubierto ? 1 : 0)
-                // el destello, que aparece en el centro cuando ya cubrió
-                Image(systemName: "sparkle").font(.system(size: 30)).foregroundStyle(Color(red: 0.79, green: 0.76, blue: 0.72))
+                // el logo ΛLMΛ, del tamaño que tendría en la roca del portal de la web (RocaTokens.Tam.portal)
+                LogoAlma(diametro: RocaTokens.Tam.portal)
                     .opacity(portal.cubierto ? 1 : 0).scaleEffect(portal.cubierto ? 1 : 0.6)
             }
             // sale de la roca y vuelve a la roca: fuera del cambio, en su punto; cubriendo, en el centro

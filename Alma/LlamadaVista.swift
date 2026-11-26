@@ -125,7 +125,7 @@ struct LlamadaVista: View {
     /// La roca de Alma (UNA ROCA, Alma/RocaAlma.swift): la misma de todas las pantallas. Respira siempre y crece con la voz
     /// (la tuya, la de Alma o la de Claudio, con su halo naranja). Con la tarjeta se achica a 96 px con un resorte (el morph).
     private var roca: some View {
-        RocaAlma(diametro: 180, nivel: voz.nivel, enLlamada: true, claudio: voz.agente == .claudio)
+        RocaAlma(diametro: RocaTokens.Tam.llamada, nivel: voz.nivel, enLlamada: true, claudio: voz.agente == .claudio)
             .scaleEffect(conTarjeta ? 96.0 / 180.0 : 1)
             .animation(sinMovimiento ? nil : .spring(response: 0.5, dampingFraction: 0.68), value: conTarjeta)
             .frame(height: conTarjeta ? 120 : 260)
