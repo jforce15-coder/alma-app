@@ -1,0 +1,165 @@
+import AVFoundation
+import Speech
+import UIKit
+
+/// Prueba guiada (Hub #1063, Juan 26-nov-2026): la pantalla de la prueba (hub.spacioam.com · js/sa-prueba.js) le pide a la
+/// app que la voz LOCAL de Alma diga cada paso y que escuche «funcionó», «no» o «algo raro». Nada de ElevenLabs: lo que se
+/// dice es el texto que manda el Hub (el guion es un dato) y lo dice la voz local (la voz gratis o Kokoro); solo si no está
+/// lista, la del iPhone, y queda anotado. Lo que se oye se reconoce en el teléfono y vuelve como texto: el Hub lo entiende
+/// (pruebaOido_), así hay una sola regla para la pantalla y el Modo calle.
+///   { accion: "prueba", que: "hola" }                       → AlmaPruebaGuiada.evento({ tipo: "hola", version })
+///   { accion: "prueba", que: "decir", texto, id }           → … ({ tipo: "dicho", id }) al terminar de decirlo
+///   { accion: "prueba", que: "escuchar", id, segundos }     → … ({ tipo: "oido", id, texto }) ("" si no oyó nada)
+///   { accion: "prueba", que: "callar" }
+/// Escuchar no le quita el sonido a las otras apps (la sesión se mezcla) y, al terminar, el audio se suelta.
+final class PruebaGuiada: NSObject, AVAudioPlayerDelegate {
+    static let shared = PruebaGuiada()
+    var alEvento: (([String: Any]) -> Void)?
+
+    private let reconocedor = SFSpeechRecognizer(locale: Locale(identifier: "es-MX"))
+    private let motor = AVAudioEngine()
+    private var pedido: SFSpeechAudioBufferRecognitionRequest?
+    private var tarea: SFSpeechRecognitionTask?
+    private var reloj: Timer?
+    private var reproductor: AVAudioPlayer?
+    private let sintetizador = AVSpeechSynthesizer()
+    private var idDicho: String?
+    private var idOido: String?
+    private var oido = ""
+    private var desde = Date(), ultimoCambio = Date(), tope: TimeInterval = 8
+
+    func manejar(_ d: [String: Any]) {
+        switch d["que"] as? String ?? "" {
+        case "hola": alEvento?(["tipo": "hola", "version": 1])
+        case "decir": decir(d["texto"] as? String ?? "", id: d["id"] as? String ?? "")
+        case "escuchar": escuchar(id: d["id"] as? String ?? "", segundos: (d["segundos"] as? NSNumber)?.doubleValue ?? 8)
+        case "callar": callar()
+        default: break
+        }
+    }
+
+    // MARK: - Decir (la voz local de Alma)
+
+    private func decir(_ texto: String, id: String) {
+        callar()
+        let t = PruebaGuiadaReglas.paraDecir(texto)
+        guard !t.isEmpty else { avisar(["tipo": "dicho", "id": id]); return }
+        idDicho = id
+        VozNativa.sesionEscucha()   // se mezcla: las otras apps siguen sonando
+        VocesLocales.shared.decirEntera(t, .alma, espera: PruebaGuiadaReglas.espera(t)) { [weak self] wav in
+            DispatchQueue.main.async {
+                guard let self, self.idDicho == id else { return }
+                if let wav, let p = try? AVAudioPlayer(data: wav) {
+                    self.reproductor = p; p.delegate = self; p.volume = 1
+                    if p.play() { return }
+                }
+                // La voz local no estaba lista: la del iPhone, de mujer y anotada (nunca la frase).
+                VocesLocales.shared.anotarIphone("prueba guiada: la voz local no estaba lista", modo: "prueba")
+                let u = AVSpeechUtterance(string: t); u.voice = VozIphone.elegida
+                self.sintetizador.delegate = self
+                self.sintetizador.speak(u)
+            }
+        }
+    }
+
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { termino() }
+
+    private func termino() {
+        reproductor = nil
+        guard let id = idDicho else { return }
+        idDicho = nil
+        avisar(["tipo": "dicho", "id": id])
+    }
+
+    // MARK: - Escuchar («funcionó», «no», «algo raro» y lo que pasó)
+
+    private func escuchar(id: String, segundos: Double, otraVez: Bool = false) {
+        detener()
+        idOido = id; oido = ""; tope = PruebaGuiadaReglas.tope(segundos)
+        SFSpeechRecognizer.requestAuthorization { st in
+            AVAudioSession.sharedInstance().requestRecordPermission { mic in
+                DispatchQueue.main.async {
+                    guard self.idOido == id else { return }
+                    guard st == .authorized, mic, self.reconocedor?.isAvailable == true else {
+                        self.avisar(["tipo": "oido", "id": id, "texto": "", "error": "Activa el micrófono y el reconocimiento de voz para Alma en Ajustes."])
+                        self.idOido = nil; return
+                    }
+                    self.abrirMicrofono(id: id, otraVez: otraVez)
+                }
+            }
+        }
+    }
+
+    private func abrirMicrofono(id: String, otraVez: Bool) {
+        VozNativa.sesionEscucha()
+        let p = SFSpeechAudioBufferRecognitionRequest(); p.shouldReportPartialResults = true
+        if reconocedor?.supportsOnDeviceRecognition == true { p.requiresOnDeviceRecognition = true }
+        pedido = p
+        let entrada = motor.inputNode, formato = entrada.outputFormat(forBus: 0)
+        guard formato.sampleRate > 0 else { cerrar(""); return }
+        guard TapSeguro.instalar(en: entrada, buffer: 1024, formato: formato, bloque: { [weak p] b, _ in p?.append(b) }) else {
+            // iOS cambiando la ruta del audio: un intento más en un momento, sin cerrar la app.
+            if otraVez { cerrar("") } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + TapSeguro.espera) { [weak self] in
+                    guard let self, self.idOido == id else { return }
+                    self.escuchar(id: id, segundos: self.tope, otraVez: true)
+                }
+            }
+            return
+        }
+        motor.prepare()
+        do { try motor.start() } catch { cerrar(""); return }
+        tarea = reconocedor?.recognitionTask(with: p) { [weak self] r, _ in
+            guard let self, let r else { return }
+            DispatchQueue.main.async {
+                let t = r.bestTranscription.formattedString
+                if t != self.oido { self.oido = t; self.ultimoCambio = Date() }
+            }
+        }
+        desde = Date(); ultimoCambio = Date()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        reloj?.invalidate()
+        reloj = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.revisar() }
+    }
+
+    /// Cada cuarto de segundo: ¿ya terminó de hablar? ¿lleva mucho sin decir nada?
+    private func revisar() {
+        let ahora = Date()
+        switch PruebaGuiadaReglas.cierre(oido: oido, desdeInicio: ahora.timeIntervalSince(desde), desdeCambio: ahora.timeIntervalSince(ultimoCambio), tope: tope) {
+        case .sigue: return
+        case .listo: cerrar(oido)
+        case .nada: cerrar("")
+        }
+    }
+
+    private func cerrar(_ t: String) {
+        detener()
+        guard let id = idOido else { return }
+        idOido = nil
+        avisar(["tipo": "oido", "id": id, "texto": t.trimmingCharacters(in: .whitespacesAndNewlines)])
+        VozNativa.soltarAudio()
+    }
+
+    private func detener() {
+        reloj?.invalidate(); reloj = nil
+        if motor.isRunning { motor.stop() }
+        motor.inputNode.removeTap(onBus: 0)
+        pedido?.endAudio(); tarea?.cancel(); pedido = nil; tarea = nil
+    }
+
+    // MARK: - Callar (salir de la prueba o tocar un botón mientras habla)
+
+    private func callar() {
+        reproductor?.stop(); reproductor = nil
+        if sintetizador.isSpeaking { sintetizador.stopSpeaking(at: .immediate) }
+        if let id = idDicho { idDicho = nil; avisar(["tipo": "dicho", "id": id]) }
+        if idOido != nil { cerrar("") } else { detener() }
+    }
+
+    private func avisar(_ e: [String: Any]) { DispatchQueue.main.async { self.alEvento?(e) } }
+}
+
+extension PruebaGuiada: AVSpeechSynthesizerDelegate {
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) { termino() }
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) { termino() }
+}

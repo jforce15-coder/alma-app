@@ -28,6 +28,8 @@ import WebKit
 ///   { accion: "companero", on, otra }        → Modo compañero de este dispositivo y si la llamada está en el otro (Companero.swift);
 ///                                              con él encendido, la voz de la llamada del otro suena aquí (Retransmision.swift)
 ///   { accion: "archivos", que: "nuevo" }      → entró un archivo en órbita: la ficha de la voz se pide otra vez (Alma ya lo sabe)
+///   { accion: "prueba", que, texto, id }     → Prueba guiada (PruebaGuiada.swift, Hub #1063): hola · decir · escuchar · callar
+///                                              → AlmaPruebaGuiada.evento({ tipo: hola | dicho | oido, id, texto })
 /// Solo responde a páginas de hub.spacioam.com.
 final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
     static let nombre = "alma"
@@ -108,6 +110,10 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             Retransmision.shared.alCerca = { [weak self] e in self?.responder("AlmaCompanero.cerca", [e]) }   // y lo que se ve, al momento (19-nov-2026)
         case "voz":
             voz(d)
+        case "prueba":   // Prueba guiada (Hub #1063, PruebaGuiada.swift): la voz local dice cada paso y escucha «funcionó», «no» o «algo raro»
+            let pg = PruebaGuiada.shared
+            pg.alEvento = { [weak self] e in self?.responder("AlmaPruebaGuiada.evento", [e]) }
+            pg.manejar(d)
         case "archivos":   // un archivo nuevo en órbita (Hub archivosorbita.js): la próxima llamada lleva la ficha con él
             if d["que"] as? String == "nuevo" { VozNativa.shared.fichaVieja() }
         case "navegador":   // llevaste a Alma hacia un lado en el inicio: se abre el navegador con la búsqueda lista
