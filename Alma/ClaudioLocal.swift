@@ -302,9 +302,9 @@ final class ClaudioLocal: NSObject {
     private var hablandoAhora: Bool { Date() < ocupadoHasta }
 
     /// El dictado cerró la frase solo (no la app) y quedó colgando con Juan sonando todavía: sigue escuchando la misma frase
-    /// (ClaudioLocalReglas.seguir). Dos veces por frase como mucho; después cierra la pausa de siempre (revisar).
+    /// (ClaudioLocalReglas.seguir). `maxSeguidas` veces por frase como mucho; después cierra la pausa de siempre (revisar).
     private func sigueColgando() -> Bool {
-        guard !cerrando, seguidas < 2, ClaudioLocalReglas.seguir(texto: texto, empezo: empezo, ultimaVoz: ultimaVoz, ahora: Date()) else { return false }
+        guard !cerrando, seguidas < ClaudioLocalReglas.maxSeguidas, ClaudioLocalReglas.seguir(texto: texto, empezo: empezo, ultimaVoz: ultimaVoz, ahora: Date()) else { return false }
         paso?("Dictado: tu frase quedó abierta («… " + (AgenteVoz.normal(texto).split(separator: " ").last.map(String.init) ?? "") + "»); sigo escuchando")
         nuevoPedido(sigue: true)
         return true
