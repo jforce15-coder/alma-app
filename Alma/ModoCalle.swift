@@ -1218,6 +1218,8 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
             vozPausaMotivo = (j["vozMotivo"] as? String) ?? vozPausaMotivo
         }
         if (j["claudio"] as? Bool) == true { fase = .pensando; pasarAClaudio(pedido, turno: turno); return }   // una frase que la app no reconoció y el Hub sí
+        // Prueba guiada (Hub #1063): el Hub pide la voz local (voz_local): ni el Hub ni la app piden audio a ElevenLabs.
+        if (j["voz_local"] as? Bool) == true { responderLocal(j["hablar"] as? String ?? ""); return }
         responder(hablar: j["hablar"] as? String ?? "", conversar: (j["conversar"] as? Bool) ?? false, audio: j["audio"] as? String, pedido: pedido)
     }
 
@@ -1285,6 +1287,21 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
                 self.responder(hablar: j == nil ? "No pude hablar con el Hub. Intenta otra vez." : "No pude hacerlo ahora.", conversar: false, audio: nil, pedido: texto, pedirVoz: j != nil)
             }
         }
+    }
+
+    /// Lo que dice una prueba guiada (Hub #1063): con la voz local de Alma, sin pedir audio al Hub; si la local no está, la
+    /// del iPhone (queda anotado). Luego vuelve a esperar «Alma» (la respuesta es «Alma, funcionó»).
+    private func responderLocal(_ hablar: String) {
+        let t = hablar.trimmingCharacters(in: .whitespacesAndNewlines)
+        fase = .hablando
+        candado.lock(); alimentarDetector = false; candado.unlock()
+        trasHablar = { [weak self] in
+            guard let self, self.ocupaMicrofono else { return }
+            self.volverAEsperar()
+        }
+        turnoVoz += 1
+        guard !t.isEmpty else { terminoDeHablar(); return }
+        if !hablarLocal(t, por: "prueba guiada", donde: "calle", ms: 0, anotarCaida: false) { hablarIphone(t, por: "prueba guiada: la voz local no estaba lista", soloIphone: true) }
     }
 
     private func responder(hablar: String, conversar: Bool, audio: String?, pedido: String, pedirVoz: Bool = true) {
@@ -1432,7 +1449,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     /// La voz local de Alma para una frase: se arma entera en el teléfono y suena como el audio de Alma (VozKokoroReglas.wav).
     /// false: no hay voz local lista (la voz gratis y Kokoro aún sin bajar).
     private var hablaLocal: HablaPorFrases?
-    private func hablarLocal(_ t: String, por: String, donde: String, ms: Int) -> Bool {
+    private func hablarLocal(_ t: String, por: String, donde: String, ms: Int, anotarCaida: Bool = true) -> Bool {
         let v = VocesLocales.shared, c = v.cadena(para: .alma)
         guard !c.isEmpty else { return false }
         var a = ClaudioLocalReglas.Ajustes(); a.hombre = false; a.tono = 1
@@ -1453,7 +1470,8 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
                 self.hablarIphone(t, por: por + " · la voz local no sonó", donde: donde, ms: ms, soloIphone: true)
             }
         })
-        if !sinRed { llamarHub(["donde": "app · " + donde, "motivo": por + " (habla la voz local)", "ms": ms], accion: "vozCaida", timeout: 20) { _ in } }
+        // Una caída de la voz de Alma, no lo que la voz local dice a propósito (la prueba guiada, Hub #1063)
+        if anotarCaida, !sinRed { llamarHub(["donde": "app · " + donde, "motivo": por + " (habla la voz local)", "ms": ms], accion: "vozCaida", timeout: 20) { _ in } }
         return true
     }
 

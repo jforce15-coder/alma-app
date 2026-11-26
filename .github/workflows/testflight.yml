@@ -252,6 +252,12 @@ jobs:
         run: |
           xcrun swiftc Alma/DespedidaUnica.swift Pruebas/DespedidaUnica/main.swift -o /tmp/despedida-unica
           /tmp/despedida-unica
+      # Prueba guiada (Hub #1063): lo que lee la voz local, cuánto se le espera y cuándo se terminó de escuchar. Lógica pura.
+      - name: Probar la prueba guiada
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/PruebaGuiadaReglas.swift Pruebas/PruebaGuiada/main.swift -o /tmp/prueba-guiada
+          /tmp/prueba-guiada
       # Claudio local (Hub #629): cuándo terminó de hablar Juan, qué se manda al Hub, qué se dice y qué voz del iPhone imita a
       # Claudio. Lógica pura.
       - name: Probar Claudio local
