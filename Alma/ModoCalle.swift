@@ -1615,7 +1615,10 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         // Solo en el Modo calle o en conferencia (Juan, 25-nov-2026): fuera de ahí queda la notificación y su tarjeta.
         if !MomentoAviso.puedeHablar(calle: encendido, conferencia: conf) { vaciarAvisos(); return }
         let v = VozNativa.shared.estado
-        let vozLibre = v == .lista || v == .apagada
+        // Nunca en una llamada (Juan, 27-nov-2026): ni la de Alma ni una de teléfono o WhatsApp. Espera a que cuelgue y sale
+        // en el primer silencio (MomentoAviso.enLlamada; antes, con la conferencia encendida, podía hablar encima de una
+        // llamada de WhatsApp).
+        let vozLibre = (v == .lista || v == .apagada) && MomentoAviso.puedeSonar(enLlamada: VozNativa.enLlamadaAhora)
         // En modo conferencia no hace falta la app abierta: la conferencia ya tiene el micrófono (también bloqueado).
         let puede = encendido ? (fase == .esperando && vozLibre) : (!temporal && fase == .quieta && conf && vozLibre && MejoraCampo.shared.estado == .apagada)
         guard puede else {
@@ -1721,10 +1724,10 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     /// abierta»): primero el audio que llegó con el aviso (vozAvisos lo pide junto con el texto: suena sin esperar); si no
     /// vino, se pide al Hub la frase y su audio (avisoHablar: solo arma la frase, no responde el aviso); si tampoco, la voz
     /// aparte (calleVoz) y, solo sin red o sin audio del Hub, la señal de Alma (nunca la voz del iPhone, 14-nov-2026). Cuál sonó y por qué queda en el diagnóstico.
-    /// La frase la arma el Hub como una conversación (#509: «Juan, ya terminé lo que me pediste: … ¿Quieres que te cuente?»);
-    /// si no vino (Hub viejo), lo que terminó en segundo plano suena «Ya terminé lo que me pediste: … ¿Quieres que te cuente?».
+    /// La frase la arma el Hub. Lo que terminó en segundo plano es la respuesta lista (Juan, 27-nov-2026): completa, «Listo: …»,
+    /// sin preguntar; si no vino (Hub viejo), la de la app (MomentoAviso.fraseResultado).
     private func decirAviso(_ a: AvisoHablado, luego: @escaping () -> Void) {
-        let limpio = a.resultado ? "Ya terminé lo que me pediste: " + ModoCalle.corto(a.texto, palabras: 16) + " ¿Quieres que te cuente?" : ModoCalle.corto(a.texto, palabras: 22)
+        let limpio = a.resultado ? MomentoAviso.fraseResultado(ModoCalle.corto(a.texto, palabras: 60)) : ModoCalle.corto(a.texto, palabras: 22)
         let frase = a.hablar.isEmpty ? limpio : a.hablar
         switch EstadoCalle.vozAviso(audio: a.audio != nil, hablar: a.hablar, vozMotivo: a.vozMotivo, hubSinAviso: hubSinAviso) {
         case .conElAviso:

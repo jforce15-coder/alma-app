@@ -53,6 +53,7 @@ struct MomentoNotif: Equatable {
     var calle = false          // Modo calle encendido
     var bloqueado = false      // el teléfono bloqueado (sin datos protegidos)
     var seDice = false         // Alma la va a decir en voz alta (EstadoCalle.notificacionCallada)
+    var enLlamada = false      // hay una llamada abierta (de Alma o de teléfono): ni sonido ni Siri (MomentoAviso.enLlamada)
 }
 
 /// Cómo se arma una notificación.
@@ -92,8 +93,9 @@ enum AjustesNotif {
 
     /// ¿La anuncia Siri? Solo con el tipo encendido y la app fuera de primer plano, de conferencia y del Modo calle, y si Alma
     /// no la va a decir. Así Siri y Alma no se pisan.
+    /// En una llamada, nunca (Juan, 27-nov-2026): Siri le quita el audio a la llamada y iOS la corta.
     static func siri(_ a: AjusteNotif, _ m: MomentoNotif) -> Bool {
-        a.siri && !m.appActiva && !m.conferencia && !m.calle && !m.seDice
+        a.siri && !m.appActiva && !m.conferencia && !m.calle && !m.seDice && !m.enLlamada
     }
 
     static func plan(tipo: TipoNotif, ajuste a: AjusteNotif, momento m: MomentoNotif, id: String) -> PlanNotif {
@@ -118,7 +120,7 @@ enum AjustesNotif {
         } else {
             p.nivel = tipo == .urgentes && p.siri ? .urgente : .activa
         }
-        p.sonido = a.sonido && p.nivel != .pasiva
+        p.sonido = a.sonido && p.nivel != .pasiva && !m.enLlamada   // en una llamada, callada: llega sin cortar la llamada
         switch a.vista {
         case .siempre: p.contenido = .completo
         case .nunca: p.contenido = .generico

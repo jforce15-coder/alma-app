@@ -81,9 +81,10 @@ revisa(!NotifPush.listo(permiso: false, suscripcion: "s1", optedIn: true, extern
        && !NotifPush.listo(permiso: true, suscripcion: "s1", optedIn: false, externoApp: "alma_x", externoHub: "alma_x")
        && !NotifPush.listo(permiso: true, suscripcion: "s1", optedIn: true, externoApp: "alma_y", externoHub: "alma_x"),
        "sin permiso, sin suscripción, pausada o con otro usuario: no está lista (el Hub no manda push)")
-revisa(NotifPush.avisaQueDuerme(calle: false, conferencia: false, anillo: false), "al dormirse sin nada encendido, avisa al Hub")
-revisa(!NotifPush.avisaQueDuerme(calle: true, conferencia: false, anillo: false) && !NotifPush.avisaQueDuerme(calle: false, conferencia: true, anillo: false)
-       && !NotifPush.avisaQueDuerme(calle: false, conferencia: false, anillo: true), "con Modo calle, conferencia o el anillo sigue despierta: no avisa")
+revisa(NotifPush.avisaQueDuerme(calle: false, conferencia: false, anillo: false, llamada: false), "al dormirse sin nada encendido, avisa al Hub")
+revisa(!NotifPush.avisaQueDuerme(calle: true, conferencia: false, anillo: false, llamada: false) && !NotifPush.avisaQueDuerme(calle: false, conferencia: true, anillo: false, llamada: false)
+       && !NotifPush.avisaQueDuerme(calle: false, conferencia: false, anillo: true, llamada: false), "con Modo calle, conferencia o el anillo sigue despierta: no avisa")
+revisa(!NotifPush.avisaQueDuerme(calle: false, conferencia: false, anillo: false, llamada: true), "en una llamada no se da por dormida: el Hub no manda push que la corte (Juan, 27-nov-2026)")
 
 // MARK: - Al tocarla: el chat con el id del anillo o del tema (Hub #583 T1.3)
 
@@ -102,6 +103,22 @@ let js = NotifPush.abrirChatJS(orbita: "mpmpcupos1", texto: "¿Qué pasó con «
 revisa(js.contains("SANav.chat(o)") && js.contains("\"orbita\":\"mpmpcupos1\"") && js.contains("\\\"Google\\\"") && js.hasSuffix(",30)"),
        "el JavaScript llama a SANav.chat con texto y orbita (en JSON, las comillas escapadas) y reintenta mientras carga")
 revisa(NotifPush.abrirChatJS(orbita: "malo", texto: "x") == "", "con un id raro no arma nada")
+
+// MARK: - Al tocarla: la conversación o el ítem exacto (Juan, 27-nov-2026)
+let pushConv: [AnyHashable: Any] = ["custom": ["a": ["alma": ["id": "h1", "tipo": "urgentes", "abrir": ["t": "conv", "id": "HM4X2B9"]]]]]
+revisa(NotifPush.destino(pushConv) == .conversacion("HM4X2B9"), "el push de un huésped que espera lleva a su conversación")
+revisa(NotifPush.destino(["alma": ["id": "a", "tipo": "pendientes", "abrir": ["t": "pend", "id": "p9"], "orbita": "mpabc1"]]) == .pendiente("p9"),
+       "lo que necesita su sí abre su tarjeta (manda «abrir», no el anillo)")
+revisa(NotifPush.destino(["id": "a", "abrir": ["t": "noti", "id": "av:av7:123"]]) == .notificacion("av:av7:123"), "la local lleva lo mismo en userInfo: su renglón en Notificaciones")
+revisa(NotifPush.destino(["id": "a", "abrir": ["t": "orbita", "id": "mpmpcupos1"]]) == .orbita("mpmpcupos1"), "el resultado de un pedido: el chat de ese pedido")
+revisa(NotifPush.destino(pushViejo) == .orbita("mpmpcupos1"), "un Hub viejo (sin «abrir»): el anillo, como antes")
+revisa(NotifPush.destino(viejo) == nil && NotifPush.destino(["abrir": ["t": "conv", "id": "a\"><script>"]]) == nil && NotifPush.destino(["abrir": ["t": "otra", "id": "x"]]) == nil,
+       "sin destino o con un id raro, nada: se abre la app como siempre")
+revisa(NotifPush.urlConversacion("HM4X2B9")?.absoluteString == "https://hub.spacioam.com/?conv=HM4X2B9" && NotifPush.urlConversacion("a b") == nil,
+       "la conversación del huésped en el Hub (?conv=)")
+let ver = NotifPush.verJS(pendiente: true, id: "p9")
+revisa(ver.contains("SANav.ver(t,i)") && ver.contains("\"pend\",\"p9\"") && ver.hasSuffix(",30)") && NotifPush.verJS(pendiente: false, id: "x'y") == "",
+       "el JavaScript abre la tarjeta en su hoja (SANav.ver) y reintenta mientras carga; con un id raro, nada")
 
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

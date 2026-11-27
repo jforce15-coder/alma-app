@@ -62,7 +62,7 @@ final class Conferencia {
     /// Encendida por una llamada larga: si en `apagarTras` segundos nadie dice «Alma», se apaga sola. (Encendida a mano o con
     /// el anillo queda prendida hasta que la apaguen.) El reloj vuelve a empezar después de cada vez que la llaman.
     private var apagarTras: TimeInterval?, relojApagar: Timer?
-    /// Alma acaba de decir un aviso (lo que terminó en segundo plano: «Juan, ya terminé lo que me pediste… ¿Quieres que te cuente?»): lo que
+    /// Alma acaba de decir un aviso (lo que terminó en segundo plano: «Listo: …», la respuesta lista): lo que
     /// contesten en estos segundos abre la llamada con el aviso de contexto, sin tener que decir «Alma». «No» o «luego»: nada.
     private var respuestaHasta: Date?, respuestaAviso = "", respuestaId: String?
     /// El juez del aviso del Hub está decidiendo si lo que dijeron le responde (RespuestaAviso.swift): no se escucha otro tramo.

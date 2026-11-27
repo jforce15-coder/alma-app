@@ -60,6 +60,54 @@ enum NotifPush {
         return idOrbita(d?["orbita"] as? String)
     }
 
+    // MARK: - Al tocarla: la conversación o el ítem exacto (Juan, 27-nov-2026: «al hacer click en push notifications nos debe
+    // llevar directamente a la conversación o al ítem que se está notificando para tomar acción»)
+    /// El Hub decide a dónde lleva cada aviso (voz.js, avisoAbrir_) y lo manda igual en la local (`abrir` en el aviso) y en la
+    /// push (`data.alma.abrir`): { t: conv | pend | orbita | noti, id }. La app solo lo sigue. Sin `abrir` (un Hub viejo), el
+    /// anillo o el tema si lo trae (orbita); si no, nil y se abre la app como siempre.
+    enum Destino: Equatable {
+        case conversacion(String)   // un huésped: su conversación en el Hub (?conv=)
+        case pendiente(String)      // la tarjeta que necesita su sí, abierta en Pendientes
+        case notificacion(String)   // su renglón en Notificaciones (lo para leer o el aviso)
+        case orbita(String)         // el chat del pedido o del tema (#583)
+    }
+    /// Los ids que pueden llegar a la página: letras, números y «:_.-», hasta 120 (nunca comillas ni etiquetas).
+    static func idSeguro(_ s: String?) -> String? {
+        guard let s = s?.trimmingCharacters(in: .whitespaces), (1...120).contains(s.count),
+              s.unicodeScalars.allSatisfy({ $0.isASCII && (CharacterSet.alphanumerics.contains($0) || ":_.-".unicodeScalars.contains($0)) }) else { return nil }
+        return s
+    }
+    static func destino(_ userInfo: [AnyHashable: Any]) -> Destino? {
+        let a = (userInfo["custom"] as? [String: Any])?["a"] as? [String: Any]
+        let d = (a?["alma"] ?? userInfo["alma"]) as? [String: Any]
+        if let ab = (userInfo["abrir"] ?? d?["abrir"]) as? [String: Any], let t = ab["t"] as? String {
+            switch t {
+            case "conv": if let id = idSeguro(ab["id"] as? String) { return .conversacion(id) }
+            case "pend": if let id = idSeguro(ab["id"] as? String) { return .pendiente(id) }
+            case "noti": if let id = idSeguro(ab["id"] as? String) { return .notificacion(id) }
+            case "orbita": if let id = idOrbita(ab["id"] as? String) { return .orbita(id) }
+            default: break
+            }
+        }
+        if let o = orbita(userInfo) { return Destino.orbita(o) }
+        return nil
+    }
+    /// La conversación de un huésped en el Hub (la misma que abren las filas «›» del chat: ?conv=<reserva o conversación>).
+    static func urlConversacion(_ id: String) -> URL? {
+        guard let i = idSeguro(id) else { return nil }
+        var c = URLComponents(string: "https://hub.spacioam.com/")!
+        c.queryItems = [URLQueryItem(name: "conv", value: i)]
+        return c.url
+    }
+    /// El JavaScript que abre la tarjeta en su hoja (SANav.ver("pend" | "noti", id), js/sa-nav.js): en cuanto la página está
+    /// lista abre la hoja (así se cargan sus datos) y, con los datos ya cargados, la abre en esa tarjeta (cada medio segundo,
+    /// hasta 15 s). "" si el id no sirve.
+    static func verJS(pendiente: Bool, id: String) -> String {
+        guard let i = idSeguro(id) else { return "" }
+        let tipo = pendiente ? "pend" : "noti"
+        return "(function(t,i,n){var ya=0;function f(){try{if(window.SANav&&SANav.ver&&SANav.datos){var d=SANav.datos();if(d&&(t==='pend'?d.pend:d.noti)){SANav.ver(t,i);return}if(!ya){ya=1;SANav.ver(t,i)}}}catch(e){}if(--n>0)setTimeout(f,500)}f()})(\"" + tipo + "\",\"" + i + "\",30)"
+    }
+
     /// Lo que se le pregunta a Alma al abrir el chat desde la notificación (como al tocar el anillo: «¿Qué pasó con «X»?»).
     static func pregunta(titulo: String) -> String {
         let t = titulo.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -124,5 +172,7 @@ enum NotifPush {
 
     /// ¿Avisa al Hub que se duerme? Solo si nada la mantiene despierta (Modo calle, conferencia, el anillo esperando): así el
     /// Hub manda por push lo que nazca mientras duerme. Si sigue despierta, su próxima pregunta lo corrige sola.
-    static func avisaQueDuerme(calle: Bool, conferencia: Bool, anillo: Bool) -> Bool { !calle && !conferencia && !anillo }
+    /// En una llamada tampoco (Juan, 27-nov-2026): si el Hub la diera por dormida mandaría el push, Siri lo anunciaría y la
+    /// llamada se cortaría. Lo que llegue espera a que cuelgue (el Hub tampoco manda push con la llamada viva, pushapp.js).
+    static func avisaQueDuerme(calle: Bool, conferencia: Bool, anillo: Bool, llamada: Bool) -> Bool { !calle && !conferencia && !anillo && !llamada }
 }
