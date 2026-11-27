@@ -2384,7 +2384,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let respondio = hizo.compactMap { $0 }.max()   // lo último que hizo Alma: responder o usar una herramienta
         guard let s = LlamadaContinua.sinRespuesta(juan: turnoJuan, respondio: respondio, alma: max(conectadaDesde, finVozAlma),
                                                    palabras: palabrasTurnoJuan, ahora: Date(), recordado: turnoJuan != nil && recordadoTurno == turnoJuan,
-                                                   puedeReabrir: reabiertas < LlamadaContinua.maxReabrir && saltoTurno < recordadoEn) else { return false }
+                                                   puedeReabrir: reabiertas < LlamadaContinua.maxReabrir && saltoTurno < recordadoEn,
+                                                   herramienta: herramienta) else { return false }   // una herramienta corre: Alma está atendiendo
         switch s {
         case .esperar: break
         case .recordar:
