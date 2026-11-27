@@ -970,6 +970,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         }
         UserDefaults.standard.set([String](), forKey: "voz_pasos"); UserDefaults.standard.set(true, forKey: "voz_abierta"); lineas = []
         inicioLlamada = Date()
+        intentoConexion += 1   // Guardia (Hub #907): el reloj de «no contestó» de la llamada anterior ya no es de esta
         // Un solo micrófono: el Modo Inicio se calla ya (con la ficha pedida de antemano, la llamada abre el suyo enseguida).
         EscuchaInicio.shared.detener()
         estado = .conectando; colaVoz = []; saludoDesde = nil; pausada = false; cerrarTrasRespuesta = false; vozAlConectar = 0; inicioEnviado = false; antesDeFicha = []
@@ -1121,11 +1122,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // Si en 12 s no contestó, se avisa (y no queda «Conectando…» para siempre). El reloj es de ESTE intento: el de una
         // llamada anterior (o del agente de antes de cambiar) ya no puede cortar la conexión de ahora.
         intentoConexion += 1
-        let intento = intentoConexion, quien = self.agente.nombre
+        let intento = intentoConexion, quien = self.agente.nombre, llamadaDelReloj = inicioLlamada
         // Respaldo de voz local: con Alma se espera 4 s (RespaldoReglas.esperaLocal) y sigue su voz local en esa llamada.
         let esperaConexion: TimeInterval = self.agente == .alma ? RespaldoReglas.esperaLocal : 12
         DispatchQueue.main.asyncAfter(deadline: .now() + esperaConexion) { [weak self] in
-            guard let self, LlamadaContinua.vencio(intentoDelReloj: intento, intentoActual: self.intentoConexion, conectando: self.estado == .conectando) else { return }
+            guard let self, LlamadaContinua.vencio(intentoDelReloj: intento, intentoActual: self.intentoConexion, llamadaDelReloj: llamadaDelReloj, llamadaActual: self.inicioLlamada, conectando: self.estado == .conectando) else { return }
             self.corte(quien + String(format: " no contestó en %.0f s", esperaConexion) + (Senal.shared.hayRed ? "" : ". Revisa tu internet."))
         }
         var dv = ficha["dynamic_variables"] as? [String: Any] ?? [:]

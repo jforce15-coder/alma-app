@@ -147,9 +147,13 @@ revisa(!C.cerroPorDuracion(conectada: 300) && C.cerroPorDuracion(conectada: 899)
 revisa(C.cierreVistoAlEscuchar(codigo: 1000), "Alma colgó (end_call) y la escucha falló antes del aviso de cierre: el socket trae 1000, es un cierre (colgó), no un corte que reabre")
 revisa(!C.cierreVistoAlEscuchar(codigo: 0), "la escucha falló sin código de cierre: es un corte de verdad y se reabre")
 
-revisa(C.vencio(intentoDelReloj: 3, intentoActual: 3, conectando: true), "12 s sin contestar en este intento: no contestó")
-revisa(!C.vencio(intentoDelReloj: 2, intentoActual: 3, conectando: true), "el reloj de un intento anterior no corta la conexión de ahora")
-revisa(!C.vencio(intentoDelReloj: 3, intentoActual: 3, conectando: false), "ya conectó: nada")
+let llamadaA = Date(timeIntervalSince1970: 1000), llamadaB = Date(timeIntervalSince1970: 1003)
+revisa(C.vencio(intentoDelReloj: 3, intentoActual: 3, llamadaDelReloj: llamadaA, llamadaActual: llamadaA, conectando: true), "12 s sin contestar en este intento: no contestó")
+revisa(!C.vencio(intentoDelReloj: 2, intentoActual: 3, llamadaDelReloj: llamadaA, llamadaActual: llamadaA, conectando: true), "el reloj de un intento anterior no corta la conexión de ahora")
+revisa(!C.vencio(intentoDelReloj: 3, intentoActual: 3, llamadaDelReloj: llamadaA, llamadaActual: llamadaA, conectando: false), "ya conectó: nada")
+// Hub #907: colgó mientras conectaba y volvió a llamar antes de 4 s (la ficha nueva aún no llega, el intento no cambió):
+// el reloj de la llamada anterior no corta la llamada nueva.
+revisa(!C.vencio(intentoDelReloj: 3, intentoActual: 3, llamadaDelReloj: llamadaA, llamadaActual: llamadaB, conectando: true), "el reloj de una llamada anterior no vence tras empezar otra llamada")
 
 revisa(C.fraseSinClaudio(conectado: false).contains("No pude pasarte con Claudio") && C.fraseSinClaudio(conectado: true).contains("Se cortó"), "Alma lo dice en una frase")
 let f = C.ficha("FICHA", frase: C.fraseTrasCorte, charla: ["Juan: mándale el código a Flor", "Alma: ¿El del D7?"], porClaudio: false)

@@ -179,9 +179,10 @@ enum LlamadaContinua {
     }
 
     /// El reloj de «no contestó en 12 s» es de UN intento de conexión: el de un intento anterior (otra llamada, o el
-    /// agente de antes de cambiar a Claudio) no puede cortar la conexión de ahora.
-    static func vencio(intentoDelReloj: Int, intentoActual: Int, conectando: Bool) -> Bool {
-        conectando && intentoDelReloj == intentoActual
+    /// agente de antes de cambiar a Claudio) no puede cortar la conexión de ahora. Guardia (Hub #907): el reloj también
+    /// lleva su llamada; si Juan colgó mientras conectaba y volvió a llamar antes de 4 s, el reloj viejo ya no es de esta.
+    static func vencio(intentoDelReloj: Int, intentoActual: Int, llamadaDelReloj: Date, llamadaActual: Date, conectando: Bool) -> Bool {
+        conectando && intentoDelReloj == intentoActual && llamadaDelReloj == llamadaActual
     }
 
     /// Lo primero que dice Alma al reabrir: así Juan sabe qué pasó, en una frase.
