@@ -15,7 +15,8 @@ extension Notificaciones {
     /// Dónde está la app ahora (en el hilo principal).
     func momentoAhora(seDice: Bool) -> MomentoNotif {
         MomentoNotif(appActiva: UIApplication.shared.applicationState == .active, conferencia: Conferencia.shared.activa,
-                     calle: ModoCalle.shared.encendido, bloqueado: !UIApplication.shared.isProtectedDataAvailable, seDice: seDice)
+                     calle: ModoCalle.shared.encendido, bloqueado: !UIApplication.shared.isProtectedDataAvailable, seDice: seDice,
+                     enLlamada: VozNativa.enLlamadaAhora)
     }
 
     func publicar(_ n: UNMutableNotificationContent, id: String, plan p: PlanNotif, tipo: TipoNotif, trigger: UNNotificationTrigger? = nil,

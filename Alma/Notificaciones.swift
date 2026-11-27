@@ -21,7 +21,7 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Registra la categoría con el botón «Abrir» (sale al expandir la notificación).
+    /// Registra la categoría con el botón «Abrir» (sale al expandir la notificación): lleva al mismo lugar que tocarla.
     func registrarCategorias() {
         let abrir = UNNotificationAction(identifier: "alma.abrir", title: "Abrir", options: [.foreground])
         UNUserNotificationCenter.current().setNotificationCategories([
@@ -38,9 +38,12 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
     /// Sin tipo (los avisos propios de la app, como la pausa del Modo calle), como antes.
     /// `siNoEsta` (avisos del Hub, Ticket #28): si una con el mismo id ya está en el centro (la trajo el push), no se arma otra.
     /// `orbita` (Hub #583 T1.3): el id del anillo o del tema del que habla; al tocarla se abre el chat con ese id.
-    func mostrar(id: String, texto: String, titulo: String = "", lineas: [String] = [], seDice: Bool = false, tipo: String? = nil, siNoEsta: Bool = false, orbita: String? = nil) {
+    /// `abrir` (Juan, 27-nov-2026; Hub avisoAbrir_): a dónde lleva al tocarla (la conversación, la tarjeta o su renglón).
+    func mostrar(id: String, texto: String, titulo: String = "", lineas: [String] = [], seDice: Bool = false, tipo: String? = nil, siNoEsta: Bool = false, orbita: String? = nil,
+                 abrir: [String: Any]? = nil) {
         guard !texto.isEmpty else { return }
         guard !Companero.shared.callaAvisos else { return }   // iPad con el Modo compañero (Juan, 19-nov-2026): llegan al teléfono
+        let enLlamada = VozNativa.enLlamadaAhora   // Juan, 27-nov-2026: nada suena ni la anuncia Siri en una llamada
         let clase = AjustesNotif.tipo(tipo)
         let plan = clase.map { AjustesNotif.plan(tipo: $0, ajuste: AjustesNotif.leer()[$0] ?? .deFabrica($0), momento: momentoAhora(seDice: seDice), id: id) }
         if plan?.mostrar == false { return }   // los tres lugares apagados: este tipo no llega
@@ -51,9 +54,10 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
             let c = NotifPush.contenido(texto: texto, titulo: titulo, lineas: lineas)
             n.title = c.titulo; n.subtitle = c.subtitulo; n.body = c.cuerpo
             n.sound = .default; n.threadIdentifier = "alma.retomar"
-            if EstadoCalle.notificacionCallada(seDice: seDice) { n.sound = nil; n.interruptionLevel = .passive }
+            if EstadoCalle.notificacionCallada(seDice: seDice, enLlamada: enLlamada) { n.sound = nil; n.interruptionLevel = .passive }   // en una llamada, callada
             n.categoryIdentifier = "alma.aviso"; n.userInfo = ["id": id, "seDice": seDice]
             if let o = NotifPush.idOrbita(orbita) { n.userInfo["orbita"] = o; n.userInfo["titulo"] = titulo }
+            if let ab = abrir, let t = ab["t"] as? String, let i = ab["id"] as? String { n.userInfo["abrir"] = ["t": t, "id": i]; n.userInfo["titulo"] = titulo }
             if let clase, let plan { self.publicar(n, id: id, plan: plan, tipo: clase); return }
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: n, trigger: nil))
         }
@@ -67,17 +71,18 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Tocar la notificación (Hub #583 T1.3): si habla de un anillo o un tema, queda pedida la apertura del chat con su id
-    /// (ContentView la toma: al inicio y SANav.chat con orbita, lo mismo que tocar el anillo). Push o local, igual.
+    /// Tocar la notificación (Juan, 27-nov-2026: «nos debe llevar directamente a la conversación o al ítem que se está
+    /// notificando para tomar acción»; Hub #583 T1.3): a donde dice el aviso (NotifPush.destino): la conversación del huésped,
+    /// la tarjeta en Pendientes, el chat del pedido o su renglón en Notificaciones. Push o local, igual (ContentView la toma).
     /// Con la app cerrada iOS la entrega al abrir: por eso queda guardada en `porAbrir` hasta que la pantalla la tome.
-    static var porAbrir: (orbita: String, texto: String)?
+    static var porAbrir: (destino: NotifPush.Destino, texto: String)?
     func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler fin: @escaping () -> Void) {
         let u = r.notification.request.content.userInfo
-        if r.actionIdentifier != UNNotificationDismissActionIdentifier, let o = NotifPush.orbita(u) {
+        if r.actionIdentifier != UNNotificationDismissActionIdentifier, let d = NotifPush.destino(u) {
             let titulo = NotifPush.datos(u)?.titulo ?? (u["titulo"] as? String ?? "")
             let texto = NotifPush.pregunta(titulo: titulo)
             DispatchQueue.main.async {
-                Notificaciones.porAbrir = (o, texto)
+                Notificaciones.porAbrir = (d, texto)
                 NotificationCenter.default.post(name: .abrirChatOrbita, object: nil)
             }
         }
@@ -94,20 +99,23 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification,
                                 withCompletionHandler fin: @escaping (UNNotificationPresentationOptions) -> Void) {
         if Companero.shared.callaAvisos { fin([]); return }   // iPad con el Modo compañero: ni banner ni sonido (Juan, 19-nov-2026)
+        // En una llamada (Juan, 27-nov-2026: «las notificaciones no deben cortar la llamada»): se ve, pero sin sonido.
+        let callar = !MomentoAviso.puedeSonar(enLlamada: VozNativa.enLlamadaAhora)
+        let dar: (UNNotificationPresentationOptions) -> Void = { o in var x = o; if callar { x.remove(.sound) }; fin(x) }
         let u = n.request.content.userInfo
         if let banner = u["banner"] as? Bool {   // armada con los ajustes de su tipo (NotifArmar.swift)
             var o: UNNotificationPresentationOptions = []
             if banner { o.insert(.banner) }
             if (u["sonido"] as? Bool) == true { o.insert(.sound) }
             if (u["lista"] as? Bool) != false { o.insert(.list) }
-            fin(o); return
+            dar(o); return
         }
-        if (u["seDice"] as? Bool) == true { fin([.list]); return }
-        fin([.banner, .sound, .list])
+        if (u["seDice"] as? Bool) == true { dar([.list]); return }
+        dar([.banner, .sound, .list])
     }
 }
 
 extension Notification.Name {
-    /// Tocaron una notificación de un anillo o un tema (Hub #583 T1.3): ContentView abre el chat con ese id.
+    /// Tocaron una notificación: ContentView abre su destino (la conversación, la tarjeta, el chat o el renglón).
     static let abrirChatOrbita = Notification.Name("alma.notif.abrirChat")
 }

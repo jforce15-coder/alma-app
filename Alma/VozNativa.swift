@@ -46,7 +46,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     enum Estado: String { case apagada, lista, conectando, hablando }
     @Published private(set) var estado: Estado = .apagada { didSet { avisar(); if estado != .hablando { nivel = 0; pensandoLocal = nil }; DispatchQueue.main.async { EscuchaInicio.shared.evaluar() }
-        if estado != oldValue { Companero.shared.estado(estado == .hablando ? "hablando" : estado == .conectando ? "conectando" : "fin") } } }   // modo compañero (Hub #607)
+        if estado != oldValue { Companero.shared.estado(estado == .hablando ? "hablando" : estado == .conectando ? "conectando" : "fin") }   // modo compañero (Hub #607)
+        // Colgó (Juan, 27-nov-2026): lo que llegó durante la llamada esperó; se pide ya para decirlo en el primer silencio.
+        if (oldValue == .hablando || oldValue == .conectando) && (estado == .lista || estado == .apagada) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.buscarAvisosTrasLlamada() } } } }
     /// Para la pantalla de la llamada: cuánto suena la voz (0…1), quién habla y lo último que se dijo.
     @Published private(set) var nivel: CGFloat = 0 { didSet { nivelAPagina() } }
     @Published private(set) var almaHabla = false
@@ -2511,6 +2514,19 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// El Modo calle, al encenderse: pregunta ya por avisos (no espera la próxima vuelta de 45 s).
     func buscarAvisosAhora() { empezarAvisos(); buscarAvisos() }
 
+    /// NUNCA EN UNA LLAMADA (Juan, 27-nov-2026: «las notificaciones no deben cortar la llamada»; MomentoAviso.enLlamada): la
+    /// llamada de Alma (conectando o hablando) o una de teléfono o WhatsApp (CallKit). La usan la notificación (sin sonido ni
+    /// Siri), el aviso hablado (espera), y el «me duermo» al Hub (no se manda: el Hub no manda push con la llamada abierta).
+    static var enLlamadaAhora: Bool {
+        let e = shared.estado
+        return MomentoAviso.enLlamada(alma: e == .hablando || e == .conectando, telefono: CXCallObserver().calls.contains { !$0.hasEnded })
+    }
+    /// Al colgar, una pregunta de avisos (sin esperar la vuelta de 45 s), si sigue sin llamada.
+    private func buscarAvisosTrasLlamada() {
+        guard !VozNativa.enLlamadaAhora else { return }
+        buscarAvisos()
+    }
+
     // MARK: - Lo de segundo plano, dentro de la conversación (Juan, 25-nov-2026; MomentoAviso.enConversacion)
 
     /// ¿Hay una conversación abierta con la voz local (ClaudioLocal)? Ahí se le puede meter una frase en un silencio.
@@ -2546,7 +2562,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // pregunta lo corrige sola).
         if avisoDuerme == nil {
             avisoDuerme = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-                guard let self, NotifPush.avisaQueDuerme(calle: ModoCalle.shared.encendido, conferencia: Conferencia.shared.activa, anillo: self.modoAnillo || self.unRato) else { return }
+                guard let self, NotifPush.avisaQueDuerme(calle: ModoCalle.shared.encendido, conferencia: Conferencia.shared.activa, anillo: self.modoAnillo || self.unRato,
+                                                         llamada: VozNativa.enLlamadaAhora) else { return }
                 var tarea = UIBackgroundTaskIdentifier.invalid
                 tarea = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(tarea); tarea = .invalid }
                 self.buscarAvisos(duerme: true) { if tarea != .invalid { UIApplication.shared.endBackgroundTask(tarea); tarea = .invalid } }
@@ -2586,7 +2603,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // Notificaciones push (Ticket #28): si su push está listo y si se va a dormir (el Hub manda por push solo así).
         // En segundo plano sin nada que la mantenga despierta, cada pregunta dice «duerme»: iOS la suspende enseguida.
         let dormida = UIApplication.shared.applicationState == .background
-            && NotifPush.avisaQueDuerme(calle: ModoCalle.shared.encendido, conferencia: Conferencia.shared.activa, anillo: modoAnillo || unRato)
+            && NotifPush.avisaQueDuerme(calle: ModoCalle.shared.encendido, conferencia: Conferencia.shared.activa, anillo: modoAnillo || unRato, llamada: VozNativa.enLlamadaAhora)
         if let p = PushAlma.shared.estado { cuerpo["push"] = p }
         if duerme || dormida { cuerpo["duerme"] = true }
         r.httpBody = try? JSONSerialization.data(withJSONObject: cuerpo)
@@ -2630,7 +2647,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 // Lo que ya salió por push (Ticket #28) no se vuelve a mostrar; tampoco si una con su id ya está en el centro.
                 if !deLaLista, n <= NivelAvisos.nivel("telefono"), NotifPush.mostrarLocal(a, enCentro: []) {
                     Notificaciones.shared.mostrar(id: id, texto: texto, titulo: titulo, lineas: lineas, seDice: seDice, tipo: a["notif_tipo"] as? String, siNoEsta: true,
-                                                  orbita: a["orbita"] as? String)   // al tocarla, el chat con su id (Hub #583)
+                                                  orbita: a["orbita"] as? String,   // al tocarla, el chat con su id (Hub #583)
+                                                  abrir: a["abrir"] as? [String: Any])   // o la conversación, la tarjeta o el renglón exacto (Juan, 27-nov-2026)
                 }
                 if hablarlo {
                     ModoCalle.shared.avisoHablado(id: id, texto: texto, nivel: n, resultado: resultado, hablar: a["hablar"] as? String ?? "",

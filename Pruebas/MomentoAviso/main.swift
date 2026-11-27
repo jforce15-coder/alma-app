@@ -41,11 +41,24 @@ revisa(!MomentoAviso.enConversacion(resultado: false, donde: .conferencia, conve
 revisa(!MomentoAviso.enConversacion(resultado: true, donde: .ninguno, conversacionLocal: true, quieta: true), "fuera de calle o conferencia, no")
 revisa(!MomentoAviso.enConversacion(resultado: true, donde: .conferencia, conversacionLocal: false, quieta: true), "con ElevenLabs no (no se le puede meter una frase)")
 revisa(MomentoAviso.fraseEnConversacion(hablar: " Borrador listo. ¿Lo envío? ", texto: "x") == "Borrador listo. ¿Lo envío?", "la frase del Hub, tal cual")
-revisa(MomentoAviso.fraseEnConversacion(hablar: "", texto: "El mensaje no ha salido") == "Ya tengo lo que me pediste: El mensaje no ha salido", "sin frase del Hub: el aviso con su entrada")
+revisa(MomentoAviso.fraseEnConversacion(hablar: "", texto: "El mensaje no ha salido") == "Listo: El mensaje no ha salido", "sin frase del Hub: la respuesta lista con el aviso")
 revisa(MomentoAviso.prontoCada <= 10 && MomentoAviso.prontoDura >= 120, "con algo por detrás, pregunta por avisos seguido (no cada 45 s)")
 revisa(MomentoAviso.buscaAvisos(vozLibre: true, hablando: false, conversacionLocal: false), "voz libre: pregunta como siempre")
 revisa(MomentoAviso.buscaAvisos(vozLibre: false, hablando: true, conversacionLocal: true), "conversación con la voz local: también pregunta")
 revisa(!MomentoAviso.buscaAvisos(vozLibre: false, hablando: true, conversacionLocal: false), "llamada de ElevenLabs: no se lleva avisos que no puede decir")
+
+// La respuesta lista (Juan, 27-nov-2026): empieza con el resultado, nunca con una pregunta ni con «¿Quieres que te cuente?»
+let lista = MomentoAviso.fraseResultado("los ingresos de anoche: 4 reservas, $1,240 en total. ¿Quieres que te cuente?")
+revisa(lista.hasPrefix("Listo: ") && !lista.contains("?") && lista.contains("$1,240"), "respuesta lista en conferencia: «Listo: …» con los números y sin pregunta (\(lista))")
+revisa(!MomentoAviso.fraseResultado("¿Quieres que te cuente?").hasPrefix("¿"), "la respuesta lista nunca empieza con una pregunta")
+revisa(MomentoAviso.fraseResultado("Listo, ya quedó.") == "Listo, ya quedó." && MomentoAviso.fraseResultado("No pude entrar.") == "No pude entrar.", "sin «Listo» doble; si no se pudo, tal cual")
+revisa(MomentoAviso.fraseEnConversacion(hablar: "", texto: "ya llegaron las toallas") == "Listo: ya llegaron las toallas", "dentro de la conversación, sin frase del Hub: la respuesta lista")
+
+// Nunca en una llamada (Juan, 27-nov-2026: «las notificaciones no deben cortar la llamada»)
+revisa(MomentoAviso.enLlamada(alma: true, telefono: false) && MomentoAviso.enLlamada(alma: false, telefono: true) && !MomentoAviso.enLlamada(alma: false, telefono: false),
+       "la llamada de Alma o una de teléfono/WhatsApp cuentan como llamada")
+revisa(!MomentoAviso.puedeSonar(enLlamada: true) && MomentoAviso.puedeSonar(enLlamada: false), "en una llamada ningún aviso suena (voz, sonido ni Siri)")
+revisa(MomentoAviso.falta(ahora: en(1), ultimaVoz: nil, finInteraccion: en(0)) == 0, "al colgar (fin de la interacción, nadie habló después): sale en ese primer silencio")
 
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("OK")

@@ -71,7 +71,9 @@ enum EstadoCalle {
 
     /// La notificación de un aviso que Alma va a decir en voz alta va callada: sin sonido y pasiva, para que Siri no la lea
     /// con la voz del iPhone («Anunciar notificaciones» con AirPods o CarPlay) encima de la voz de Alma (Juan, 14-nov-2026).
-    static func notificacionCallada(seDice: Bool) -> Bool { seDice }
+    /// En una llamada también (Juan, 27-nov-2026: «las notificaciones no deben cortar la llamada»; MomentoAviso.enLlamada):
+    /// `enLlamada` no tiene valor de fábrica, así nadie arma una notificación sin decir si hay una llamada abierta.
+    static func notificacionCallada(seDice: Bool, enLlamada: Bool) -> Bool { seDice || enLlamada }
 
     /// ¿Se vuelve a pedir la voz al Hub? Solo si hay internet (tardó, pero el Hub siguió y dejó el audio en su caché) y
     /// quedan intentos. Sin internet, de una vez lo de respaldo (en un aviso, la señal de Alma; nunca la voz del iPhone).

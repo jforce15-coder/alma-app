@@ -56,8 +56,9 @@ revisa(EstadoCalle.esperaAviso >= 25 && EstadoCalle.esperaVozAviso >= 15, "un av
 // MARK: - Una sola voz: la de Alma (Juan, 14-nov-2026)
 
 revisa(!EstadoCalle.vozIphone(donde: "aviso"), "un aviso nunca habla con la voz del iPhone: sin la voz de Alma, suena la señal")
-revisa(EstadoCalle.notificacionCallada(seDice: true), "si Alma dice el aviso, la notificación va sin sonido y pasiva (Siri no la lee encima)")
-revisa(!EstadoCalle.notificacionCallada(seDice: false), "si Alma no lo dice (app cerrada, sin Modo calle), la notificación suena como siempre")
+revisa(EstadoCalle.notificacionCallada(seDice: true, enLlamada: false), "si Alma dice el aviso, la notificación va sin sonido y pasiva (Siri no la lee encima)")
+revisa(!EstadoCalle.notificacionCallada(seDice: false, enLlamada: false), "si Alma no lo dice (app cerrada, sin Modo calle), la notificación suena como siempre")
+revisa(EstadoCalle.notificacionCallada(seDice: false, enLlamada: true), "en una llamada va callada: ni sonido ni Siri cortan la llamada (Juan, 27-nov-2026)")
 
 
 // MARK: - Más rápido (16-nov-2026): la voz que se sabe que falla y el cronómetro del Hub

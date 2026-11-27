@@ -175,13 +175,19 @@ struct ContentView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + (tapada ? 0.5 : 0.05)) { almaAbierta = true }
     }
 
-    /// Tocaron una notificación de un anillo o un tema (Hub #583 T1.3): el inicio y el chat de la roca con ese id, el mismo
-    /// camino que tocar el anillo (SANav.chat con orbita). La pantalla de la llamada se baja para que se vea el chat.
+    /// Tocaron una notificación (Juan, 27-nov-2026: «directamente a la conversación o al ítem que se está notificando para
+    /// tomar acción»): la conversación del huésped en el Hub, la tarjeta abierta en Pendientes, el chat del pedido (SANav.chat
+    /// con orbita, Hub #583) o su renglón en Notificaciones. La pantalla de la llamada se baja para que se vea.
     private func abrirChatOrbita() {
         guard let p = Notificaciones.porAbrir else { return }
         Notificaciones.porAbrir = nil
         llamadaOculta = true
-        nav.alInicio(NotifPush.abrirChatJS(orbita: p.orbita, texto: p.texto))
+        switch p.destino {
+        case .conversacion(let id): if let u = NotifPush.urlConversacion(id) { nav.abrir(texto: u.absoluteString) }
+        case .pendiente(let id): nav.alInicio(NotifPush.verJS(pendiente: true, id: id))
+        case .notificacion(let id): nav.alInicio(NotifPush.verJS(pendiente: false, id: id))
+        case .orbita(let id): nav.alInicio(NotifPush.abrirChatJS(orbita: id, texto: p.texto))
+        }
     }
 
     /// Se cerró el chat. Si lo abrió la voz, la llamada cuelga y la app queda en el inicio (escuchando como siempre).

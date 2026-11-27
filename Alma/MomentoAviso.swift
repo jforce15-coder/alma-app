@@ -48,13 +48,36 @@ enum MomentoAviso {
     static func enConversacion(resultado: Bool, donde: Donde, conversacionLocal: Bool, quieta: Bool) -> Bool {
         resultado && donde != .ninguno && conversacionLocal && quieta
     }
-    /// La frase dentro de la conversación: la que armó el Hub (hablar) o, si no vino, el aviso con «Ya tengo lo que me pediste».
+    /// La frase dentro de la conversación: la que armó el Hub (hablar) o, si no vino, la respuesta lista (fraseResultado).
     static func fraseEnConversacion(hablar: String, texto: String) -> String {
         let h = hablar.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !h.isEmpty { return h }
-        let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.isEmpty ? "Ya tengo lo que me pediste." : "Ya tengo lo que me pediste: " + t
+        return h.isEmpty ? fraseResultado(texto) : h
     }
+
+    // MARK: - La respuesta lista (Juan, 27-nov-2026: «cuando esté listo… Alma simplemente dice la respuesta. No pregunta si
+    // quieres que lo revisemos»)
+    /// Lo que terminó en segundo plano se dice como respuesta, empezando por el resultado: «Listo: …», nunca «¿Quieres que te
+    /// cuente?». La frase completa la arma el Hub (calle.js, avisoRespuestaDe_); esta es la de la app cuando el Hub no la mandó.
+    static func fraseResultado(_ texto: String) -> String {
+        var t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
+        while let r = t.range(of: "¿Quieres que te cuente?", options: [.caseInsensitive, .diacriticInsensitive]) { t.removeSubrange(r) }
+        t = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return "Listo, ya terminé lo que me pediste." }
+        if t.lowercased().hasPrefix("listo") { return t }
+        if t.lowercased().hasPrefix("no pude") || t.lowercased().hasPrefix("no se pudo") { return t }   // si no se pudo, tal cual
+        return "Listo: " + t
+    }
+
+    // MARK: - Nunca en una llamada (Juan, 27-nov-2026: «cuando estamos en una llamada activa, cualquier notificación de voz
+    // debería posponerse hasta que se finalice la llamada y empiece el primer momento de silencio… Las notificaciones no
+    // deben cortar la llamada»)
+    /// La única puerta: ¿hay una llamada abierta? La de Alma (ElevenLabs, voz local, Claudio; conectando o hablando) o una de
+    /// teléfono o WhatsApp (CallKit). Mientras tanto ningún aviso hace ruido: ni la voz de Alma, ni sonido, ni Siri (Siri le
+    /// quita el audio a la llamada y iOS la corta), y la app no le dice al Hub que se duerme (así el Hub no manda push).
+    /// Lo que llega espera: al colgar sale en el primer silencio (falta) o queda la notificación callada y Pendientes.
+    static func enLlamada(alma: Bool, telefono: Bool) -> Bool { alma || telefono }
+    /// ¿Puede sonar un aviso ahora (voz, sonido o Siri)? Nunca en una llamada.
+    static func puedeSonar(enLlamada: Bool) -> Bool { !enLlamada }
     /// Mientras algo sigue por detrás de un turno de la conversación (el Hub contestó seguira), la app pregunta por avisos
     /// cada `prontoCada` s durante `prontoDura` s, no cada 45 s: la respuesta vuelve a la conversación en cuanto existe.
     static let prontoCada: TimeInterval = 8, prontoDura: TimeInterval = 300
