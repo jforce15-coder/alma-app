@@ -222,7 +222,18 @@ enum LlamadaContinua {
     enum SinRespuesta: Equatable { case esperar, recordar, reabrir }
     /// `juan`: cuándo llegó el último turno de Juan. `respondio`: lo último que hizo Alma después (su respuesta o una
     /// herramienta). `alma`: cuándo terminó de hablar Alma (o se abrió la conversación). nil: no aplica, las reglas de siempre.
-    static func sinRespuesta(juan: Date?, respondio: Date?, alma: Date, palabras: Int, ahora: Date, recordado: Bool, puedeReabrir: Bool) -> SinRespuesta? {
+    /// Guardia 27-nov-2026 (conv_6601…): con una frase larga de Juan (61 palabras), ElevenLabs mandó la respuesta de Alma y
+    /// la herramienta (la secretaria) ANTES del turno escrito de Juan. El reloj creyó que Alma no había respondido, le recordó
+    /// a los 10 s y reabrió a los 20 s justo cuando llegaba la respuesta. Ahora:
+    ///   · si una herramienta está corriendo (`herramienta`), Alma sí está atendiendo: nada que recordar ni reabrir;
+    ///   · con un turno largo (`palabrasLargas` o más), una respuesta que llegó hasta `adelantoRespuesta` s antes del turno
+    ///     escrito cuenta como respuesta a ese turno. Con un turno corto («sí», «Flor») no: ahí el orden no se cruza.
+    static let adelantoRespuesta: TimeInterval = 3
+    static let palabrasLargas = 8
+    static func sinRespuesta(juan: Date?, respondio: Date?, alma: Date, palabras: Int, ahora: Date, recordado: Bool, puedeReabrir: Bool,
+                             herramienta: Bool = false) -> SinRespuesta? {
+        guard !herramienta else { return nil }
+        if let j = juan, let r = respondio, r < j, palabras >= palabrasLargas, j.timeIntervalSince(r) <= adelantoRespuesta { return nil }
         guard palabras >= 1, let j = juan, alma != .distantPast, j.timeIntervalSince(alma) <= arranqueRespuesta,
               let e = esperaSinRespuesta(juan: j, voz: respondio, ahora: ahora), e < esperaMaxima else { return nil }
         if e >= reabrirTras && puedeReabrir { return .reabrir }

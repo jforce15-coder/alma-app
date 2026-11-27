@@ -291,6 +291,18 @@ revisa(sinResp(a: 23, alma: -30) == nil, "charla que no sigue a lo que dijo Alma
 revisa(sinResp(a: 23, juan: nil) == nil, "sin turno de Juan: nada")
 revisa(sinResp(a: 23, palabras: 1) == .recordar, "una respuesta de una palabra («sí», «Flor») también cuenta")
 revisa(sinResp(a: 23, palabras: 0) == nil, "un turno vacío no cuenta")
+// Guardia 27-nov-2026 (conv_6601…): frase larga de Juan; respuesta de Alma (s=37) y herramienta (s=39) llegaron ANTES del turno
+// escrito (s=39). Antes: a los 10 s recordaba y a los 20 s reabría con la secretaria trabajando.
+func sinResp2(a s: TimeInterval, respondio: TimeInterval?, palabras: Int = 61, herramienta: Bool = false, recordado: Bool = false) -> C.SinRespuesta? {
+    C.sinRespuesta(juan: tS.addingTimeInterval(39), respondio: respondio.map { tS.addingTimeInterval($0) }, alma: tS.addingTimeInterval(30),
+                   palabras: palabras, ahora: tS.addingTimeInterval(s), recordado: recordado, puedeReabrir: true, herramienta: herramienta)
+}
+revisa(sinResp2(a: 49, respondio: 38.9, herramienta: true) == nil, "respuesta → herramienta → turno: con la herramienta corriendo no se recuerda")
+revisa(sinResp2(a: 59, respondio: 38.9, herramienta: true, recordado: true) == nil, "ni se reabre a los 20 s mientras la secretaria trabaja")
+revisa(sinResp2(a: 49, respondio: 37) == nil, "turno largo: la respuesta que llegó 2 s antes del turno escrito cuenta como respuesta")
+revisa(sinResp2(a: 49, respondio: 35) == .recordar, "pero una de 4 s antes es de antes: sigue la guardia")
+revisa(sinResp2(a: 49, respondio: 37, palabras: 2) == .recordar, "turno corto («sí»): una respuesta de antes no cuenta, sigue la guardia")
+revisa(sinResp(a: 23, respondio: 18) == nil && sinResp(a: 23) == .recordar, "sin herramienta y sin respuesta cerca: igual que antes")
 // Con Alma debiéndole la respuesta, ni el tope (60 s) ni el silencio cuelgan; sin eso, colgaba a los 60 s (lo de 9:18).
 let callado13 = momentos(alma: 5, juan: 13, sonido: 13)
 revisa(decideConf(callado13, a: 66, conDictado: false) == .tope, "antes: a los 60 s sin que Alma hable cerraba por tope aunque Juan esperaba")
