@@ -997,6 +997,15 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             fichaLista = nil; paso("Ficha lista de antemano"); conectar(agente: f.j["agent_id"] as? String ?? "", ficha: f.j); return
         }
         paso("Pidiendo tu ficha al Hub" + (UIApplication.shared.applicationState == .active ? "" : " (en segundo plano)"))
+        // Guardia 30-nov-2026 (Hub #1069): la ficha tardó 11 s y la app ya estaba en segundo plano al llegar; iOS no dejó abrir
+        // el micrófono. Con la app a la vista, se abre ya: lo que digas espera a la ficha (InicioVoz.decidir). Si falla aquí,
+        // conectar lo intenta como siempre al llegar la ficha.
+        microAntesDeFicha = false
+        if InicioVoz.microAntesDeFicha(enSegundoPlano: UIApplication.shared.applicationState == .background, motorAndando: engine.isRunning,
+                                       permiso: AVAudioSession.sharedInstance().recordPermission == .granted) {
+            do { try abrirMicrofonoLlamada(); microAntesDeFicha = true; paso("Micrófono abierto mientras llega la ficha (la app aún está a la vista)") }
+            catch { paso("El micrófono no abrió antes de la ficha (\((error as NSError).code)); lo intento al llegar la ficha") }
+        }
         pedirFicha(u, token: token, sesion: sesion, intento: 1)
     }
 
@@ -1050,25 +1059,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 guard UIApplication.shared.applicationState != .background || desdeCalle else {
                     fallo("Abre Alma una vez para dejar el micrófono listo; después funciona bloqueado."); return
                 }
-                // Desde el Modo calle (o la conferencia, con su interruptor) la música de las otras apps baja, no se pausa (AudioCalle).
-                let donde: AudioCalle.Donde = desdeCalle ? .calle : conferencia != nil ? .conferencia : .nada
-                let baja = AudioCalle.baja(donde, calle: AudioCalle.bajaCalleAhora, conferencia: AudioCalle.bajaConferenciaAhora)
-                let o = AudioCalle.opciones(.llamada, donde: donde, baja: baja,
-                                            anillo: AudioCalle.llamadaConAnillo(anilloListo: anilloListo, otraSuena: VozNativa.otraAppSuena)).map(AudioCalle.ios) ?? VozNativa.opciones
-                VigiaMusica.tomo("al abrir la llamada")
-                paso("Abriendo el micrófono" + (o.contains(.duckOthers) ? " (la música baja, no se pausa)" : ""))
-                // SesionAudio: con música sonando, si Juan no eligió que la llamada la pause, la baja aunque se pida la del anillo.
-                do { try abrirMicrofono(o, conRutaElegida: true, eligioPausar: !baja) }
-                catch {
-                    // Guardia (Hub #907): con música sonando, bajarla (duckOthers) a veces no deja abrir el micrófono (-1 sin
-                    // formato de entrada, -66680 dispositivo inválido). Una sola vez más: mezclando y con la ruta de fábrica.
-                    guard let otra = AudioCalle.reintento(AudioCalle.desde(ios: o)).map(AudioCalle.ios) else { throw error }
-                    paso(AudioCalle.textoReintento(pasoMicrofono, codigo: (error as NSError).code))
-                    rutaDeFabrica()
-                    try abrirMicrofono(otra, conRutaElegida: false)
-                    paso("Micrófono abierto al segundo intento: la música sigue a su volumen y el audio va por la ruta de fábrica")
-                }
-            } else { AudioLlamada.shared.empezo() }
+                try abrirMicrofonoLlamada()
+            } else if !microAntesDeFicha { AudioLlamada.shared.empezo() }   // abierto antes de la ficha: AudioLlamada ya empezó
+            microAntesDeFicha = false
             paso("Micrófono abierto · conectando la voz")
         } catch { fallo(AudioCalle.textoFallo(pasoMicrofono, codigo: (error as NSError).code)); return }
         // Voz de respaldo (Hub #657): sin señal, Alma va sin ElevenLabs desde el principio.
@@ -1230,6 +1223,31 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if self.estado == .hablando { for c in self.colaVoz { self.mandar(["user_audio_chunk": c]) }; self.colaVoz = [] }
         }
     }
+
+    /// El micrófono de la llamada, con la música que baja o se pausa según el modo y un segundo intento (guardia Hub #907).
+    private func abrirMicrofonoLlamada() throws {
+        // Desde el Modo calle (o la conferencia, con su interruptor) la música de las otras apps baja, no se pausa (AudioCalle).
+        let donde: AudioCalle.Donde = desdeCalle ? .calle : conferencia != nil ? .conferencia : .nada
+        let baja = AudioCalle.baja(donde, calle: AudioCalle.bajaCalleAhora, conferencia: AudioCalle.bajaConferenciaAhora)
+        let o = AudioCalle.opciones(.llamada, donde: donde, baja: baja,
+                                    anillo: AudioCalle.llamadaConAnillo(anilloListo: anilloListo, otraSuena: VozNativa.otraAppSuena)).map(AudioCalle.ios) ?? VozNativa.opciones
+        VigiaMusica.tomo("al abrir la llamada")
+        paso("Abriendo el micrófono" + (o.contains(.duckOthers) ? " (la música baja, no se pausa)" : ""))
+        // SesionAudio: con música sonando, si Juan no eligió que la llamada la pause, la baja aunque se pida la del anillo.
+        do { try abrirMicrofono(o, conRutaElegida: true, eligioPausar: !baja) }
+        catch {
+            // Guardia (Hub #907): con música sonando, bajarla (duckOthers) a veces no deja abrir el micrófono (-1 sin
+            // formato de entrada, -66680 dispositivo inválido). Una sola vez más: mezclando y con la ruta de fábrica.
+            guard let otra = AudioCalle.reintento(AudioCalle.desde(ios: o)).map(AudioCalle.ios) else { throw error }
+            paso(AudioCalle.textoReintento(pasoMicrofono, codigo: (error as NSError).code))
+            rutaDeFabrica()
+            try abrirMicrofono(otra, conRutaElegida: false)
+            paso("Micrófono abierto al segundo intento: la música sigue a su volumen y el audio va por la ruta de fábrica")
+        }
+    }
+
+    /// Guardia 30-nov-2026 (Hub #1069, InicioVoz.microAntesDeFicha): el micrófono se abrió antes de pedir la ficha, con la app a la vista.
+    private var microAntesDeFicha = false
 
     /// La llamada de iOS que se está haciendo al abrir el micrófono de la llamada (para decir cuál falló).
     private var pasoMicrofono = AudioCalle.PasoMicrofono.categoria

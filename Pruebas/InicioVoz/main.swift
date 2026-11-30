@@ -29,5 +29,11 @@ enviado = true
 let p = espera; espera = []; p.forEach(mandar)
 revisa(salio == [InicioVoz.ficha, "user_message"], "la ficha sale antes que el pedido: Alma sabe que es Juan")
 
+// Guardia 30-nov-2026: el micrófono se abre antes de pedir la ficha, mientras la app está a la vista.
+revisa(InicioVoz.microAntesDeFicha(enSegundoPlano: false, motorAndando: false, permiso: true), "a la vista: el micrófono se abre antes de pedir la ficha")
+revisa(!InicioVoz.microAntesDeFicha(enSegundoPlano: true, motorAndando: false, permiso: true), "en segundo plano: no (iOS no deja); lo intenta conectar como antes")
+revisa(!InicioVoz.microAntesDeFicha(enSegundoPlano: false, motorAndando: true, permiso: true), "con el micrófono ya abierto: nada que hacer")
+revisa(!InicioVoz.microAntesDeFicha(enSegundoPlano: false, motorAndando: false, permiso: false), "sin permiso del micrófono: lo dice conectar, como antes")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")
