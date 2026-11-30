@@ -15,6 +15,14 @@ enum InicioVoz {
         if inicioEnviado || tipo == ficha || tipo == "pong" { return .mandar }
         return .esperar
     }
+    /// Guardia 30-nov-2026 (Hub #1069): Juan abrió Alma con música sonando, la ficha del Hub tardó 11 s y para entonces la
+    /// app ya estaba en segundo plano: iOS no deja abrir el micrófono desde ahí («Abre Alma una vez para dejar el micrófono
+    /// listo»). Regla: si hay que pedir la ficha al Hub y la app todavía está a la vista (no en segundo plano), el micrófono
+    /// se abre ya, antes de pedirla; lo que digas mientras tanto espera a la ficha (decidir). Si ya está abierto, sin permiso
+    /// del micrófono o en segundo plano, se deja como antes: lo abre conectar al llegar la ficha.
+    static func microAntesDeFicha(enSegundoPlano: Bool, motorAndando: Bool, permiso: Bool) -> Bool {
+        !enSegundoPlano && !motorAndando && permiso
+    }
     /// El tipo de un mensaje para el socket.
     static func tipo(_ o: [String: Any]) -> String {
         if let t = o["type"] as? String { return t }
