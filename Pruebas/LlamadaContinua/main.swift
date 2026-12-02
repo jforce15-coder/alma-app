@@ -329,5 +329,13 @@ revisa(C.notaSilencioRed(ultimo: tR.addingTimeInterval(-2), ahora: tR).isEmpty, 
 revisa(C.notaSilencioRed(ultimo: tR.addingTimeInterval(-28), ahora: tR).contains("28 s sin mandar nada"), "28 s callada antes del corte: lo dice")
 revisa(C.notaSilencioRed(ultimo: .distantPast, ahora: tR).contains("no había mandado nada"), "sin ningún mensaje: lo dice")
 
+// Guardia 2-dic-2026 (en el carro): iOS interrumpió 2 s después de pasar al Bluetooth y no avisó que terminó; a los 10 s colgó.
+let tCarro = Date()
+revisa(C.volverAlCambiarRuta(cambioRuta: tCarro, interrumpida: tCarro.addingTimeInterval(2), telefono: false), "interrupción 2 s después de cambiar al Bluetooth del carro: intenta volver una vez antes de colgar")
+revisa(C.volverAlCambiarRuta(cambioRuta: tCarro.addingTimeInterval(1), interrumpida: tCarro, telefono: false), "el cambio de ruta llegó justo después de la interrupción: también")
+revisa(!C.volverAlCambiarRuta(cambioRuta: tCarro, interrumpida: tCarro.addingTimeInterval(2), telefono: true), "con una llamada de teléfono no se intenta: cuelga como antes")
+revisa(!C.volverAlCambiarRuta(cambioRuta: tCarro, interrumpida: tCarro.addingTimeInterval(8), telefono: false), "un cambio de ruta de hace 8 s no cuenta: otra app tomó el audio, cuelga como antes")
+revisa(!C.volverAlCambiarRuta(cambioRuta: nil, interrumpida: tCarro, telefono: false), "sin cambio de ruta: cuelga como antes")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

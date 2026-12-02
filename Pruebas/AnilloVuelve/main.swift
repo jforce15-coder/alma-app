@@ -28,6 +28,10 @@ revisa(V.alQuedarLista(otraSuena: false, microfonoOcupado: true) == .tomar, "sin
 revisa(V.decidir(.ruta(motivo: 2), modoAnillo: true, enLlamada: false, microfono: false, silencio: true) == .quedarLista, "se fueron los audífonos y se apagó el micrófono: vuelve")
 revisa(V.decidir(.ruta(motivo: 1), modoAnillo: true, enLlamada: false, microfono: true, silencio: false) == .quedarLista, "audífonos nuevos y el audio en silencio se detuvo: vuelve")
 revisa(V.decidir(.ruta(motivo: 2), modoAnillo: true, enLlamada: false, microfono: true, silencio: true) == .nada, "cambió la salida pero todo sigue: nada")
+// Guardia 2-dic-2026: bucle cada 5 s en segundo plano («Cambió la salida de audio: el anillo vuelve» + «Esperando a que abras Alma»).
+revisa(V.decidir(.ruta(motivo: 8), modoAnillo: true, enLlamada: false, microfono: false, silencio: true, appActiva: false) == .nada, "en segundo plano con el silencio sonando, un cambio de ruta no toca el audio (no hay bucle)")
+revisa(V.decidir(.ruta(motivo: 2), modoAnillo: true, enLlamada: false, microfono: false, silencio: false, appActiva: false) == .quedarLista, "en segundo plano con el silencio detenido, sí vuelve")
+revisa(V.decidir(.ruta(motivo: 2), modoAnillo: true, enLlamada: false, microfono: false, silencio: true, appActiva: true) == .quedarLista, "con la app a la vista, como siempre")
 revisa(V.decidir(.ruta(motivo: 5), modoAnillo: true, enLlamada: false, microfono: false, silencio: false) == .nada, "un motivo que no rompe nada (5): nada")
 
 // MARK: - ¿Abre Alma?
@@ -96,8 +100,10 @@ revisa(V.decidir(.interrupcionSinFin, modoAnillo: true, enLlamada: false, microf
        "con la app a la vista y sin música: el anillo vuelve como siempre")
 revisa(V.decidir(.interrupcionTermino, modoAnillo: true, enLlamada: false, microfono: false, silencio: false, appActiva: false) == .quedarLista,
        "iOS avisó que la otra app terminó: el anillo vuelve aunque esté en segundo plano")
-revisa(V.decidir(.ruta(motivo: 2), modoAnillo: true, enLlamada: false, microfono: false, silencio: true, appActiva: false) == .quedarLista,
-       "cambio de audífonos en segundo plano sin música: vuelve como antes")
+// Guardia 2-dic-2026: este caso (segundo plano, micrófono apagado, silencio sonando) era el bucle de cada 5 s: iOS no deja abrir
+// el micrófono en segundo plano y re-armar la sesión provocaba otro cambio de ruta. Ahora no se toca; vuelve al abrir la app.
+revisa(V.decidir(.ruta(motivo: 2), modoAnillo: true, enLlamada: false, microfono: false, silencio: true, appActiva: false) == .nada,
+       "cambio de audífonos en segundo plano con el silencio sonando: no se re-arma (era el bucle); vuelve al abrir Alma")
 
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

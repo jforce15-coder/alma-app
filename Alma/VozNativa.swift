@@ -2500,6 +2500,14 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         paso(String(format: "Otra app tomó el audio: la llamada sigue y espero hasta %.0f s a que vuelva", LlamadaContinua.esperaInterrupcion))
         DispatchQueue.main.asyncAfter(deadline: .now() + LlamadaContinua.esperaInterrupcion) { [weak self] in
             guard let self, self.interrumpidaDesde == desde, self.inicioLlamada == llamada else { return }
+            // Guardia 2-dic-2026 (el Bluetooth del carro): la interrupción vino con un cambio de ruta y iOS nunca avisó que
+            // terminó. Sin llamada de teléfono se intenta volver una vez antes de colgar (LlamadaContinua.volverAlCambiarRuta).
+            let telefono = CXCallObserver().calls.contains { !$0.hasEnded }
+            if LlamadaContinua.volverAlCambiarRuta(cambioRuta: self.cambioRuta?.cuando, interrumpida: desde, telefono: telefono) {
+                self.paso(String(format: "iOS no devolvió el audio en %.0f s; vino con un cambio de salida: intento volver una vez", LlamadaContinua.esperaInterrupcion))
+                do { try SesionAudio.activar(.llamada); self.volverTrasInterrupcion(); return }
+                catch { self.paso("No pude tomar el audio otra vez (\((error as NSError).code))") }
+            }
             self.interrumpidaDesde = nil; self.corteEnInterrupcion = nil
             self.paso(String(format: "iOS no devolvió el audio en %.0f s", LlamadaContinua.esperaInterrupcion))
             self.colgarCalle(.corte)   // terminar() cierra el socket con 1000 y deja tiempo para que salga

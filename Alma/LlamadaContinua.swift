@@ -140,6 +140,17 @@ enum LlamadaContinua {
         continua && !telefono && motivo != 1
     }
 
+    /// Guardia 2-dic-2026 (en el carro): al conectarse el teléfono al manos libres del carro (Bluetooth), iOS interrumpió el
+    /// audio de la conferencia 2 s después del cambio de ruta y nunca avisó que terminó: a los 10 s la llamada se cerró sola
+    /// sin que Juan se despidiera. Si la interrupción vino pegada a un cambio de ruta (`rutaInterrupcion` s antes o después) y
+    /// no hay llamada de teléfono, al vencer la espera se intenta volver UNA vez (tomar el audio y abrir el micrófono, como
+    /// cuando iOS sí avisa); si no se puede, se cuelga como antes.
+    static let rutaInterrupcion: TimeInterval = 3
+    static func volverAlCambiarRuta(cambioRuta: Date?, interrumpida: Date, telefono: Bool) -> Bool {
+        guard !telefono, let c = cambioRuta else { return false }
+        return abs(interrumpida.timeIntervalSince(c)) <= rutaInterrupcion
+    }
+
     /// Guardia 20-nov-2026 (Maricarmen): por qué una interrupción colgó en el acto, para el registro ("" si se espera).
     /// La espera vale igual con ElevenLabs y con la voz local (voz de respaldo, Maricarmen, Claudio local): las dos van
     /// con la llamada en estado «hablando».
