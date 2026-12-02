@@ -63,17 +63,10 @@ struct LlamadaVista: View {
                     .animation(.easeInOut(duration: 0.3), value: estadoTexto)
                     .animation(.easeInOut(duration: 0.3), value: pensandoAhora)
                     .padding(.top, conTarjeta ? 6 : 44)
-                VStack(alignment: .leading, spacing: 10) {
-                    // Solo lo último: dos frases, de dos líneas como mucho (la conversación completa queda en el chat).
-                    // Con la tarjeta, una sola frase de una línea: lo demás ya se ve en la tarjeta.
-                    ForEach(Array(voz.lineas.suffix(conTarjeta ? 1 : 2))) { l in
-                        Text(l.texto).lineLimit(conTarjeta ? 1 : 2).truncationMode(.head)
-                            .font(l.alma ? .custom("Cormorant Garamond", size: 20) : .custom("Montserrat", size: 14))
-                            .foregroundStyle(.white.opacity(l.alma ? 0.95 : 0.7))
-                            .frame(maxWidth: .infinity, alignment: l.alma ? .leading : .trailing)
-                            .multilineTextAlignment(l.alma ? .leading : .trailing)
-                            .transition(.opacity.combined(with: .move(edge: .bottom)))
-                    }
+                // El karaoke B (Juan, 2-dic-2026): lo que Alma dice sale a tiempo con su voz, en dos renglones, con la palabra
+                // que suena en coral (KaraokeReglas). Sin él (la voz local), lo último como antes.
+                TimelineView(.animation(minimumInterval: 0.05, paused: voz.karaoke.isEmpty)) { ctx in
+                    lineasOKaraoke(ctx.date)
                 }
                 .animation(.easeOut(duration: 0.35), value: voz.lineas.count)
                 .frame(maxWidth: 420, minHeight: conTarjeta ? 0 : 96, alignment: .bottom)
@@ -103,6 +96,29 @@ struct LlamadaVista: View {
             .animation(sinMovimiento ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.86), value: voz.tarjetaVista)
         }
         .sheet(isPresented: $verAudio) { AudioLlamadaVista().presentationDetents([.large]).presentationDragIndicator(.visible).presentationCornerRadius(28) }
+    }
+
+    /// Con el karaoke, la caja B mientras Alma habla; si no, lo último que se dijo. Con ElevenLabs la línea de Alma nunca se
+    /// ve entera de golpe (salía antes de que la dijera y no cabía): solo por el karaoke.
+    @ViewBuilder private func lineasOKaraoke(_ ahora: Date) -> some View {
+        let k = voz.conKaraoke ? KaraokeReglas.vista(voz.karaoke, ahora: ahora.timeIntervalSinceReferenceDate) : nil
+        VStack(alignment: .leading, spacing: 10) {
+            if let k {
+                KaraokeCaja(vista: k, chica: conTarjeta).transition(.opacity)
+            } else {
+                // Solo lo último: dos frases, de dos líneas como mucho (la conversación completa queda en el chat).
+                // Con la tarjeta, una sola frase de una línea: lo demás ya se ve en la tarjeta.
+                ForEach(Array(voz.lineas.filter { !$0.alma || !voz.conKaraoke }.suffix(conTarjeta ? 1 : 2))) { l in
+                    Text(l.texto).lineLimit(conTarjeta ? 1 : 2).truncationMode(.head)
+                        .font(l.alma ? .custom("Cormorant Garamond", size: 20) : .custom("Montserrat", size: 14))
+                        .foregroundStyle(.white.opacity(l.alma ? 0.95 : 0.7))
+                        .frame(maxWidth: .infinity, alignment: l.alma ? .leading : .trailing)
+                        .multilineTextAlignment(l.alma ? .leading : .trailing)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: k == nil)
     }
 
     /// La pestañita de la tarjeta: arriba, bajo «ALMA». Tocarla la abre otra vez.
@@ -152,5 +168,32 @@ private struct PensandoTexto: View {
             }
             .accessibilityLabel(texto)
         }
+    }
+}
+
+/// El karaoke B (Juan, 2-dic-2026): la caja de vidrio con dos renglones. El de antes, tenue; en el de ahora, lo dicho en
+/// blanco, la palabra que suena en coral y lo que falta tenue. Nunca más de un renglón cada uno (KaraokeReglas reparte).
+struct KaraokeCaja: View {
+    let vista: KaraokeReglas.Vista
+    var chica = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !vista.antes.isEmpty && !chica {
+                Text(vista.antes).foregroundStyle(.white.opacity(0.45)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            Text(renglon).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .font(.custom("Cormorant Garamond", size: chica ? 19 : 22))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20).padding(.vertical, chica ? 10 : 16)
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white.opacity(0.14)))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(vista.antes + " " + vista.dicho + vista.ahora + vista.falta)
+    }
+    private var renglon: AttributedString {
+        var d = AttributedString(vista.dicho); d.foregroundColor = .white
+        var a = AttributedString(vista.ahora); a.foregroundColor = .white; a.backgroundColor = Color.almaCoral.opacity(0.85)
+        var f = AttributedString(vista.falta); f.foregroundColor = .white.opacity(0.45)
+        return d + a + f
     }
 }

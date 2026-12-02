@@ -75,6 +75,30 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private var finHabla: DispatchWorkItem?
     private var contador = 0
     private func linea(_ alma: Bool, _ t: String) { contador += 1; lineas = Array((lineas + [Linea(id: contador, alma: alma, texto: t)]).suffix(6)) }
+    /// El karaoke (KaraokeReglas, Juan, 2-dic-2026, eligió B): las palabras de la respuesta que suena, cada una con su momento.
+    /// `karaokeLlamada`: en esta llamada el texto de Alma sale por el karaoke (ElevenLabs manda el tiempo de cada letra).
+    @Published private(set) var karaoke: [KaraokeReglas.Palabra] = []
+    @Published private(set) var karaokeLlamada = false
+    /// Con ElevenLabs el texto de Alma sale solo por el karaoke (a tiempo con su voz); la voz local, como siempre.
+    var conKaraoke: Bool { local == nil }
+    private var karaokeLetras: [KaraokeReglas.LetraEnReloj] = []
+    private var karaokeEvento: Int?
+    /// Un trozo de audio con sus letras: cada letra va al reloj desde que empieza a sonar el trozo (`base`); la página del
+    /// inicio recibe las palabras con su momento en ms desde 1970 (el mismo reloj del teléfono).
+    private func karaokeTrozo(_ letras: [FiltroVoz.Letra], evento: Int?, base: Date, quitar: [Range<Int>]) {
+        guard !letras.isEmpty else { return }
+        if evento != karaokeEvento { karaokeEvento = evento; karaokeLetras = [] }
+        let ls = letras.map { KaraokeReglas.Letra(c: $0.c, inicio: $0.inicio, dura: $0.dura) }
+        karaokeLetras += KaraokeReglas.enReloj(ls, base: base.timeIntervalSinceReferenceDate, quitar: quitar)
+        karaoke = KaraokeReglas.palabras(karaokeLetras); karaokeLlamada = true
+        let a1970 = Date.timeIntervalBetween1970AndReferenceDate
+        emitir(["tipo": "karaoke", "evento": evento ?? 0, "palabras": karaoke.map { ["t": $0.texto, "a": Int(($0.ini + a1970) * 1000), "b": Int(($0.fin + a1970) * 1000)] }])
+    }
+    private func karaokeVaciar(_ llamada: Bool = false) {
+        karaoke = []; karaokeLetras = []; karaokeEvento = nil
+        if llamada { karaokeLlamada = false }
+        emitir(["tipo": "karaoke", "evento": -1, "palabras": [[String: Any]]()])
+    }
     var alEvento: (([String: Any]) -> Void)?
 
     private var modoAnillo: Bool { UserDefaults.standard.bool(forKey: "voz_modo_anillo") }
@@ -642,7 +666,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                                 "pasos": UserDefaults.standard.stringArray(forKey: "voz_pasos") ?? [],
                                 "microfono": AVAudioSession.sharedInstance().recordPermission == .granted ? "si" : AVAudioSession.sharedInstance().recordPermission == .denied ? "no" : "sin preguntar",
                                 "agente": agente.rawValue, "diagBle": true, "dispositivos": true, "tarjetas": true, "vocesLocales": true, "alice": true, "spotify": true,
-                                "wearables": WearablesReglas.resumenWeb(WearablesModelo.shared.lista)]   // Ajustes → Wearables: una tarjeta por wearable con su batería   // la app sabe abrir el Diagnóstico del anillo (Bluetooth) y las Tarjetas de clubes (TarjetasClub.swift)
+                                "wearables": WearablesReglas.resumenWeb(WearablesModelo.shared.lista),
+                                "karaoke": local == nil]   // Ajustes → Wearables: una tarjeta por wearable con su batería   // la app sabe abrir el Diagnóstico del anillo (Bluetooth) y las Tarjetas de clubes (TarjetasClub.swift)
         // la página que se abre a media llamada (o se recarga) pinta los chips con esto
         if estado == .hablando || estado == .conectando, let p = personalidad { r["personalidad"] = p }
         if estado == .hablando || estado == .conectando, let t = tarjeta, tarjetaVista != .nada { r["tarjeta"] = t.crudo; r["tarjetaVista"] = tarjetaVista.rawValue }
@@ -1504,9 +1529,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if let b = ev["audio_base_64"] as? String, var d = Data(base64Encoded: b) {
                 // Con el texto por letra de este trozo, se quita solo lo que no va (FiltroVoz): un comando, una frase repetida.
                 let letras = FiltroVoz.letras(ev["alignment"])
+                var quitados: [Range<Int>] = []
                 if !letras.isEmpty {
                     let texto = letras.map { $0.c }.joined()
                     if let cortes = filtro.trozo(evento: eid, letras: letras) {
+                        quitados = cortes
                         if !cortes.isEmpty { d = FiltroVoz.recortar(d, hz: formatoSalida.sampleRate, quitar: cortes); paso("Filtro de la voz: quité \(cortes.reduce(0) { $0 + $1.count }) ms (comando o frase repetida)") }
                     } else { d = Data(); paso("Filtro de la voz: un trozo era solo un comando («\(texto.prefix(30))»): no suena") }
                     if d.count < 2 { break }
@@ -1514,6 +1541,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 eventoSonando = eid
                 let primera = !sono
                 if primera { sono = true; paso("Alma está hablando"); asegurarSalida("Su primera frase") }
+                // Karaoke: el trozo empieza a sonar cuando termina lo agendado (y, el primero, tras el respiro de 0,12 s de sonar).
+                let base = max(finVozAlma, Date()).addingTimeInterval(primera ? 0.12 : 0)
+                karaokeTrozo(letras, evento: eid, base: base, quitar: quitados)
                 sonar(d, respiro: primera)
             }
         case "agent_tool_request":
@@ -1545,6 +1575,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 NotificationCenter.default.post(name: .abrirCreator, object: nil)
             }
         case "interruption":
+            karaokeVaciar()   // lo que no llegó a sonar no se ve
             if let d = saludoDesde, Date().timeIntervalSince(d) < LlamadaContinua.topeSaludo { paso("ElevenLabs cortó el saludo (oyó voz)") }
             // Cuánta voz de Alma se tiró (lo que faltaba por sonar): si se repite, se ve en el registro por qué no se oyó.
             let tirada = max(0, finVozAlma.timeIntervalSinceNow); cortesVoz += 1
@@ -2055,7 +2086,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         if habia { paso("Llamada terminada" + (motivoFin.map { " · " + $0 } ?? "") + MemoriaApp.texto) }
         if habia { VocesLocales.shared.soltarSiLibre("colgaste") }
         motivoFin = nil
-        UserDefaults.standard.set(false, forKey: "voz_abierta"); sono = false; sinVozPregunta = false; filtro = FiltroVoz(); eventoSonando = nil
+        UserDefaults.standard.set(false, forKey: "voz_abierta"); sono = false; sinVozPregunta = false; filtro = FiltroVoz(); eventoSonando = nil; karaokeVaciar(true)
         // Cierre normal de verdad: se deja salir el aviso de cierre antes de soltar la sesión (invalidateAndCancel lo
         // cortaba a veces y ElevenLabs lo anotaba como corte anormal, 1006, aunque hubiera colgado la app).
         // Guardia 20-nov-2026: en segundo plano iOS suspendía la app antes de que saliera ese aviso (ElevenLabs veía 1006):
@@ -2214,7 +2245,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         viejo?.cancel(with: .normalClosure, reason: nil); viejaSesion?.finishTasksAndInvalidate()
         local?.parar(); local = nil   // Claudio local se va: vuelve Alma
         player.stop(); if engine.isRunning { player.play() }; finVozAlma = Date(); ventanasAlma = []; Retransmision.shared.corte(); BocinasGoogle.shared.corte()
-        inicioEnviado = false; antesDeFicha = []; colaVoz = []; sono = false; sinVozPregunta = false; filtro = FiltroVoz(); eventoSonando = nil
+        inicioEnviado = false; antesDeFicha = []; colaVoz = []; sono = false; sinVozPregunta = false; filtro = FiltroVoz(); eventoSonando = nil; karaokeVaciar(true)
         idLlamada = nil; idClaudio = nil; reglasTarjeta.terminar(); publicarTarjeta()   // vuelve Alma: el Panel de Claudio se quita
         volviendo = nuevo == .alma
         agente = nuevo
