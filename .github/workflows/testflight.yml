@@ -92,6 +92,27 @@ jobs:
         run: |
           xcrun swiftc Alma/KaraokeReglas.swift Pruebas/Karaoke/main.swift -o /tmp/karaoke
           /tmp/karaoke
+      # Solo texto en la llamada (Juan, 2-dic-2026: «silenciar la voz y continuar solo con texto, o viceversa»): la voz calla,
+      # el micrófono no le manda nada a Alma, no cuelga sola mientras escribes y cada llamada empieza con voz. Lógica pura.
+      - name: Probar solo texto en la llamada
+        if: env.SUBIR != 'true'
+        run: |
+          # El micrófono y el colgar por silencio pasan por SoloTextoReglas (no por un «!mudo» suelto que olvide el solo texto).
+          if ! grep -q "SoloTextoReglas.mandaMicrofono(modoTexto" Alma/VozNativa.swift || ! grep -q "SoloTextoReglas.cuelgaPorSilencio(self.modoTexto" Alma/VozNativa.swift || ! grep -q '"solotexto"' Alma/Puente.swift; then
+            echo "::error::Solo texto: el micrófono (SoloTextoReglas.mandaMicrofono), el colgar por silencio (SoloTextoReglas.cuelgaPorSilencio) y el puente «solotexto» tienen que pasar por SoloTextoReglas."; exit 1
+          fi
+          xcrun swiftc Alma/SoloTextoReglas.swift Pruebas/SoloTexto/main.swift -o /tmp/solo-texto
+          /tmp/solo-texto
+      # Nivel parejo en la llamada (Hub #1160 y #1161): la voz de ElevenLabs pasa por la misma nivelación de la voz gratis
+      # (VozPocketReglas.nivelar, no una copia), hacia el nivel de fondo de la llamada. Audio sintético. Lógica pura.
+      - name: Probar el nivel parejo de la llamada
+        if: env.SUBIR != 'true'
+        run: |
+          if ! grep -q "NivelLlamadaReglas.nivelarPCM16(crudo" Alma/VozNativa.swift || ! grep -q "VozPocketReglas.nivelar(a, &e.pulido" Alma/NivelLlamadaReglas.swift; then
+            echo "::error::Nivel parejo: la voz de la llamada se nivela en VozNativa.sonar con NivelLlamadaReglas, que usa VozPocketReglas.nivelar (una sola nivelación, no una copia)."; exit 1
+          fi
+          xcrun swiftc Alma/FonemasES.swift Alma/VozKokoroReglas.swift Alma/VozPocketReglas.swift Alma/NivelLlamadaReglas.swift Pruebas/NivelLlamada/main.swift -o /tmp/nivel-llamada
+          /tmp/nivel-llamada
 
       - name: Probar el Navegador de Alma
         if: env.SUBIR != 'true'

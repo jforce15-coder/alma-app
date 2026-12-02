@@ -53,10 +53,40 @@ revisa(S.pedir(version: "abc", local: "abc", completo: true, ultimo: nil, ahora:
 revisa(!S.pedir(version: "abc", local: "abc", completo: true, ultimo: t0.addingTimeInterval(-30), ahora: t0, faltaConecta: true), "Sigo conectando también como mucho cada 90 s")
 revisa(S.elegir(["conecta", "aviso", "s03"], ultimo: nil, azar: { _ in 0 }) == "s03" && S.elegir(["conecta"], ultimo: nil) == nil, "Sigo conectando nunca sale como saludo")
 
+// Variedad (Juan, 2-dic-2026): Sigo conectando en variantes, nunca la misma de la vez anterior
+revisa(S.esConecta("conecta") && S.esConecta("conecta2") && S.esConecta("conecta9") && !S.esConecta("conecta10") && !S.esConecta("s01"), "Sigo conectando y sus variantes conecta2…conecta9")
+revisa(S.esSaludo("s01") && S.esSaludo("s50") && !S.esSaludo("aviso") && !S.esSaludo("conecta3") && !S.esSaludo("sigue1"), "solo s01…s50 son saludos")
+let conIds = ["aviso", "s01", "conecta", "conecta2", "conecta3"]
+revisa(S.elegir(conIds, ultimo: nil, azar: { _ in 0 }) == "s01", "una variante de Sigo conectando nunca sale como saludo")
+revisa(S.elegirConecta(conIds, ultimo: nil, azar: { _ in 0 }) == "conecta", "de las Sigo conectando, una")
+revisa(S.elegirConecta(conIds, ultimo: "conecta", azar: { _ in 0 }) == "conecta2", "nunca la de la vez anterior")
+revisa(S.elegirConecta(["conecta", "s01"], ultimo: "conecta") == "conecta", "con una sola (un Hub de antes), esa")
+revisa(S.elegirConecta(["aviso", "s01"], ultimo: nil) == nil, "sin ninguna guardada, no suena")
+var vc = Set<String>(); for _ in 0..<200 { if let c = S.elegirConecta(conIds, ultimo: "conecta2") { vc.insert(c) } }
+revisa(vc == ["conecta", "conecta3"], "al azar salen las otras")
+revisa(S.otra([Int](), ultimo: nil) == nil && S.otra([4], ultimo: 4) == 4 && S.otra([1, 2], ultimo: 1, azar: { _ in 9 }) == 2, "otra: vacía, una sola y un azar fuera de rango")
+
+// «Sigo en eso, ya casi» en la conferencia: varias frases del Hub, solo las del formato de la llamada
+let b64 = Data([1, 0, 2, 0]).base64EncodedString()
+let crudas: [[String: Any]] = [["audio": b64, "hz": 48000, "texto": "Sigo en eso, ya casi.", "tras": 15],
+                               ["audio": b64, "hz": 48000, "texto": "Ya casi lo tengo."],
+                               ["audio": b64, "hz": 16000, "texto": "otro formato"],
+                               ["audio": "", "hz": 48000, "texto": "sin audio"]]
+let ve = S.esperas(["esperas": crudas], hz: 48000)
+revisa(ve.lista.map { $0.texto } == ["Sigo en eso, ya casi.", "Ya casi lo tengo."] && ve.tras == 15, "solo las de 48 kHz y con audio")
+let vieja: [String: Any] = ["audio": b64, "hz": 16000, "texto": "Sigo en eso, ya casi.", "tras": 2]
+let v1 = S.esperas(["espera": vieja], hz: 16000)
+revisa(v1.lista.count == 1 && v1.tras == 5, "un Hub de antes (una sola espera) sigue sirviendo; nunca antes de 5 s")
+let otroFormato: [String: Any] = ["audio": b64, "hz": 44100]
+revisa(S.esperas(["espera": otroFormato], hz: 48000).lista.isEmpty && S.esperas(nil, hz: 48000).lista.isEmpty, "otro formato o nada: no suena")
+let impar: [[String: Any]] = [["audio": Data([1, 0, 2]).base64EncodedString(), "hz": 48000]]
+revisa(S.esperas(["esperas": impar], hz: 48000).lista.first?.pcm.count == 2, "un byte suelto se quita")
+
 // Lo que va y viene del Hub
 let p = S.pedido(token: "t", sesion: "s", version: "v1", tiene: ["s02", "aviso"])
 revisa(p["action"] as? String == "vozSaludosGrabados" && p["session"] as? String == "s" && (p["tiene"] as? [String]) == ["aviso", "s02"], "manda la sesión y los que ya tiene")
 revisa(p["conecta"] as? Bool == true, "pide Sigo conectando (el Hub no se la da a una app que no la conoce)")
+revisa(p["variantes"] as? Bool == true, "dice que sabe tocar variantes (conecta2…): un Hub nuevo se las da")
 let r = S.respuesta(["ok": true, "version": "v1", "completo": false, "clips": [["id": "s01", "mp3": "AAA"], ["id": "../x", "mp3": "BBB"], ["id": "s02", "mp3": ""]]])
 revisa(r == S.Respuesta(version: "v1", completo: false, clips: ["s01": "AAA"]), "solo clips con id limpio y audio")
 revisa(S.respuesta(["ok": false, "error": "usuario"]) == nil && S.respuesta(nil) == nil, "un error del Hub no cambia nada")

@@ -55,6 +55,8 @@ final class ClaudioLocal: NSObject {
     /// Voz local fluida (Juan, 24-nov-2026; VozFluidaReglas.swift): el tecleo suave y la frase de espera con su misma voz, la
     /// respuesta rápida del Hub primero, el tiempo de cada tramo y Duplex A (interrumpir, pensar antes y el «ajá»).
     private var relojEspera: Timer?, esperaDesde = Date(), esperasDichas = 0, ultimaEspera: String?, ultimoPuente = ""
+    /// Las últimas frases de espera de la llamada: ninguna se repite (VozFluidaReglas.elegirEspera).
+    private var recientesEspera: [String] = []
     /// El tecleo mientras piensa (vuelve: Juan, 24-nov-2026, «el tap tap sí me gustaba»): suave, calla mientras suena una
     /// frase de espera (`almaHablaHasta`) y para al contestar. Y lo que se ve en pantalla («Pensando…», «Sigo en eso…»).
     private var relojTecleo: Timer?, teclas: UInt64 = 0, almaHablaHasta: Date?, pantallaFase: VozFluidaReglas.Pantalla?
@@ -699,7 +701,15 @@ final class ClaudioLocal: NSObject {
             guard let self, self.vivo, self.pensando else { return }
             self.ponerPantalla(VozFluidaReglas.pantalla(pensando: true, desde: self.esperaDesde, ahora: Date()))
             guard VozFluidaReglas.tocaEspera(desde: self.esperaDesde, ahora: Date(), dichas: self.esperasDichas) else { return }
-            self.decirEspera(VozFluidaReglas.fraseEspera(dichas: self.esperasDichas, anterior: self.ultimaEspera, semilla: Int(Date().timeIntervalSince1970 * 10)))
+            // Una sola voz: en la híbrida, solo las frases que ya están guardadas con la voz de Alma (si no hay, el tecleo sigue).
+            let hib = self.hibrida && self.hibridaSigue, guardadas = self.fijas
+            let vale: (String) -> Bool = { f in !hib || guardadas[VozHibridaReglas.clave(f)] != nil }
+            if let f = VozFluidaReglas.elegirEspera(dichas: self.esperasDichas, recientes: self.recientesEspera, semilla: Int(Date().timeIntervalSince1970 * 10), vale: vale) {
+                self.decirEspera(f)
+            } else {
+                self.esperasDichas += 1
+                self.paso?("Frase de espera: ninguna guardada con la voz de Alma todavía; no suena otra voz")
+            }
         }
         relojTecleo = Timer.scheduledTimer(withTimeInterval: VozFluidaReglas.tecleoCada, repeats: true) { [weak self] _ in
             guard let self, self.vivo,
@@ -725,14 +735,23 @@ final class ClaudioLocal: NSObject {
     /// Una frase de espera (o el puente del Hub) mientras piensa: suena por la misma voz; la respuesta la corta si llega antes.
     /// Mientras suena, el tecleo calla.
     private func decirEspera(_ f: String) {
-        esperasDichas += 1; ultimaEspera = f
+        esperasDichas += 1; ultimaEspera = f; recientesEspera = VozFluidaReglas.recordar(recientesEspera, f)
         preparandoAja = false
-        if tramos.espera == nil, let h = finHabla { tramos.espera = Date().timeIntervalSince(h) }
-        paso?("Frase de espera: " + f)
-        if hibrida, hibridaSigue, let a = fijas[VozHibridaReglas.clave(f)] {   // la voz de Alma, guardada en el teléfono
+        let guardada = fijas[VozHibridaReglas.clave(f)]
+        switch VozFluidaReglas.vozEspera(hibrida: hibrida && hibridaSigue, guardada: guardada != nil) {
+        case .nada:   // Una sola voz (Juan, 2-dic-2026): sin su audio guardado, en la híbrida no la dice la voz local
+            paso?("Frase de espera sin la voz de Alma guardada: no suena (una sola voz) · " + f)
+            return
+        case .guardada:
+            if tramos.espera == nil, let h = finHabla { tramos.espera = Date().timeIntervalSince(h) }
+            paso?("Frase de espera: " + f)
+            let a = guardada ?? Data()   // la voz de Alma, guardada en el teléfono
             almaHablaHasta = Date().addingTimeInterval(ClaudioLocalReglas.duracion(a, hz: hz) + 0.3)
             for d in ClaudioLocalReglas.trozos(a) { emitir(["type": "audio", "audio_event": ["audio_base_64": d.base64EncodedString()]]) }
             return
+        case .local:
+            if tramos.espera == nil, let h = finHabla { tramos.espera = Date().timeIntervalSince(h) }
+            paso?("Frase de espera: " + f)
         }
         almaHablaHasta = .distantFuture
         habla.decir(ClaudioLocalReglas.paraDecir(f), trozo: { [weak self] d in
@@ -805,7 +824,7 @@ final class ClaudioLocal: NSObject {
         let carpeta = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("voz-hibrida", isDirectory: true)
         try? FileManager.default.createDirectory(at: carpeta, withIntermediateDirectories: true)
         var faltan: [String] = []
-        for f in VozHibridaReglas.fijas(espera: VozFluidaReglas.frasesEspera + VozFluidaReglas.frasesSigue) {
+        for f in VozHibridaReglas.fijas(espera: VozFluidaReglas.todasLasEsperas) {   // las tres listas: también el aviso (antes lo decía la voz local)
             if let d = try? Data(contentsOf: carpeta.appendingPathComponent(VozHibridaReglas.archivo(f))), d.count >= 2 { fijas[VozHibridaReglas.clave(f)] = d }
             else { faltan.append(f) }
         }

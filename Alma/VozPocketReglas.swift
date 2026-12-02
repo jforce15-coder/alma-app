@@ -163,9 +163,10 @@ enum VozPocketReglas {
     }
 
     /// La ganancia lenta (ver «Pulir cada oración»). Por bloques de 10 ms; dentro de cada bloque la ganancia pasa de la del
-    /// bloque anterior a la nueva poco a poco (sin escalones).
-    static func nivelar(_ a: [Float], _ p: inout Pulido) -> [Float] {
-        let B = hz / 100, nb = (a.count + B - 1) / B
+    /// bloque anterior a la nueva poco a poco (sin escalones). `hz` y `objetivo`: los de la voz gratis; la voz de Alma en la
+    /// llamada (NivelLlamadaReglas, Hub #1160) usa esta misma función con los suyos.
+    static func nivelar(_ a: [Float], _ p: inout Pulido, hz: Int = VozPocketReglas.hz, objetivo: Float = VozPocketReglas.nivelObjetivo) -> [Float] {
+        let B = Swift.max(1, hz / 100), nb = (a.count + B - 1) / B
         guard nb > 0 else { return a }
         var L = [Float](repeating: -120, count: nb)
         for k in 0..<nb {
@@ -192,7 +193,7 @@ enum VozPocketReglas {
             } else {
                 p.bloquesCallado += 1
             }
-            var gd: Float = p.nivel.map { Swift.max(-maxBaja, Swift.min(maxSube, fraccionNivel * (nivelObjetivo - $0))) } ?? 0
+            var gd: Float = p.nivel.map { Swift.max(-maxBaja, Swift.min(maxSube, fraccionNivel * (objetivo - $0))) } ?? 0
             let s = k * B, e = Swift.min(a.count, s + B)
             var pico: Float = 0
             for j in s..<e { pico = Swift.max(pico, abs(a[j])) }

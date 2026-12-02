@@ -71,11 +71,32 @@ struct ContentView: View {
                 nav.web.load(URLRequest(url: u))
             }
             .onAppear { Portal.shared.instalar() }
-            .sheet(isPresented: $almaAbierta, onDismiss: chatCerrado) {
-                PanelAlma(titulo: chatDeVoz == nil ? nav.titulo : "", desde: chatDeVoz == nil ? nav.direccion : "", captura: captura, mostrar: chatDeVoz)
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
+            .sheet(isPresented: $almaAbierta, onDismiss: chatCerrado) { chatConLlamada }
+    }
+
+    /// El chat de Alma encima de la página y, con la llamada en curso, el botón «Solo texto» / «Con voz» (SoloTextoReglas;
+    /// Juan, 2-dic-2026: «en llamada y entramos al chat deberíamos de poder silenciar la voz y continuar solo con texto, o
+    /// viceversa»). Dónde va el botón es provisional: arriba a la derecha del chat, hasta que Juan elija mirando.
+    private var chatConLlamada: some View {
+        PanelAlma(titulo: chatDeVoz == nil ? nav.titulo : "", desde: chatDeVoz == nil ? nav.direccion : "", captura: captura, mostrar: chatDeVoz)
+            .overlay(alignment: .topTrailing) { botonSoloTexto }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+    }
+
+    @ViewBuilder private var botonSoloTexto: some View {
+        if SoloTextoReglas.disponible(estado: voz.estado.rawValue) {
+            Button { voz.alternarSoloTexto() } label: {
+                Label(SoloTextoReglas.boton(voz.modoTexto), systemImage: SoloTextoReglas.icono(voz.modoTexto))
+                    .font(.custom("Montserrat", size: 12.5).weight(.semibold))
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .background(Capsule().fill(Color.almaTinta.opacity(0.88)))
+                    .foregroundStyle(.white)
             }
+            .buttonStyle(.plain)
+            .padding(.top, 14).padding(.trailing, 14)
+            .accessibilityLabel(SoloTextoReglas.accesible(voz.modoTexto))
+        }
     }
 
     /// Las hojas que suben sobre la pantalla (anillo, Wearables, Guía de camino, tarjetas de clubes), aparte del body
