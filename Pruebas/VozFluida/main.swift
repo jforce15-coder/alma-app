@@ -16,7 +16,7 @@ revisa(!F.tocaEspera(desde: t0, ahora: en(3.5), dichas: 0), "antes de 4 s, ningu
 revisa(F.tocaEspera(desde: t0, ahora: en(4), dichas: 0), "a los 4 s, una frase de espera")
 revisa(!F.tocaEspera(desde: t0, ahora: en(9), dichas: 1) && F.tocaEspera(desde: t0, ahora: en(10), dichas: 1), "la segunda, a los 10 s")
 revisa(!F.tocaEspera(desde: t0, ahora: en(17), dichas: 2) && F.tocaEspera(desde: t0, ahora: en(18), dichas: 2), "la tercera, a los 18 s")
-revisa(F.fraseEspera(dichas: 2, anterior: nil, semilla: 3) == "Sigo en eso, te aviso.", "la tercera avisa que sigue en eso")
+revisa(F.frasesAviso.contains(F.fraseEspera(dichas: 2, anterior: nil, semilla: 3)), "la tercera avisa que sigue en eso")
 revisa(!F.tocaEspera(desde: t0, ahora: en(60), dichas: 3), "como mucho tres por turno")
 revisa(F.esperaRapida >= 7 && F.esperaRapida <= 9 && F.esperaCompleto >= 60, "la rápida espera ~8 s y pasa a la secretaria (guardia 25-nov-2026); la secretaria hasta 90 s")
 
@@ -45,6 +45,28 @@ for i in 0..<60 {
 revisa(seguidas == 0, "nunca la misma frase de espera dos veces seguidas")
 revisa(F.fraseEspera(dichas: 0, anterior: nil, semilla: -7).count > 0, "una semilla negativa no rompe nada")
 let todas = F.frasesEspera + F.frasesSigue
+
+// Variedad y una sola voz (Juan, 2-dic-2026: «no suenan con la misma voz… agregar más variedad»)
+revisa(F.frasesEspera.count >= 5 && F.frasesSigue.count >= 5 && F.frasesAviso.count >= 5, "al menos cinco por intención (espera, sigue, aviso)")
+revisa(Set(F.todasLasEsperas).count == F.todasLasEsperas.count, "ninguna repetida entre listas")
+revisa(F.todasLasEsperas.count + 8 <= 25, "caben con los puentes en un solo pedido de frases de la voz híbrida (24 como mucho, contando la repetida)")
+revisa(F.frasesAviso.allSatisfy { f in let x = f.lowercased(); return x.contains("te aviso") || x.contains("te cuento") || x.contains("te digo") },
+       "cada aviso dice que avisará en cuanto lo tenga")
+revisa(F.frasesAviso.allSatisfy { f in let x = f.lowercased(); return !x.contains("listo") && !x.contains("aquí sigo") && f.split(separator: " ").count <= 10 }, "los avisos: cortos, sin «listo» ni «aquí sigo»")
+var rec: [String] = [], avisos: [String] = []
+for i in 0..<10 {
+    if let f = F.elegirEspera(dichas: 2, recientes: rec, semilla: i * 7) { avisos.append(f); rec = F.recordar(rec, f) }
+}
+revisa(avisos.count == 10 && zip(avisos, avisos.dropFirst()).allSatisfy { $0 != $1 }, "el aviso nunca sale igual dos veces seguidas")
+revisa(Set(avisos.prefix(4)).count == 4, "ni una de las últimas cuatro: van rotando")
+revisa(F.recordar(["a", "b", "c", "d"], "e") == ["b", "c", "d", "e"] && F.recordar(["a", "b"], "a") == ["b", "a"], "se recuerdan las últimas cuatro, sin repetir")
+revisa(F.elegirEspera(dichas: 1, recientes: F.frasesSigue, semilla: 0) != F.frasesSigue.last, "si todas son recientes, al menos no la última")
+let soloUna = F.elegirEspera(dichas: 0, recientes: [], semilla: 5, vale: { $0 == "Un momento." })
+revisa(soloUna == "Un momento.", "en la híbrida, solo las que ya tienen la voz de Alma guardada")
+revisa(F.elegirEspera(dichas: 2, recientes: [], semilla: 1, vale: { _ in false }) == nil, "si ninguna está guardada con su voz, ninguna (sigue el tecleo)")
+revisa(F.vozEspera(hibrida: true, guardada: true) == .guardada, "híbrida con su audio guardado: la voz de Alma")
+revisa(F.vozEspera(hibrida: true, guardada: false) == .nada, "híbrida sin audio: no la dice otra voz («Sigo en eso, te aviso» con la voz local sonaba extraño)")
+revisa(F.vozEspera(hibrida: false, guardada: false) == .local && F.vozEspera(hibrida: false, guardada: true) == .local, "sin la híbrida, la voz local: la misma de sus respuestas")
 revisa(todas.allSatisfy { $0.split(separator: " ").count <= 4 }, "frases de espera cortas")
 revisa(todas.allSatisfy { f in let x = f.lowercased(); return !x.contains("listo") && !x.contains("voz local") && !x.contains("crédito") && !x.contains("elevenlabs") }, "sin «listo» (no está hecho) y sin hablar de la voz ni de créditos")
 

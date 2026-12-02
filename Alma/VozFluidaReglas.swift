@@ -20,7 +20,7 @@ import Foundation
 ///   · El tecleo vuelve (suave) como señal de «estoy trabajando»: empieza `tecleoTras` después de que Juan calla y para
 ///     cuando Alma habla (también mientras suena una frase de espera). Interruptor en Ajustes → Voces locales.
 ///   · Las frases de espera, espaciadas para no encimarse con el tecleo: a los `esperaPrimera` y `esperaSegunda` s y, si
-///     sigue, «Sigo en eso, te aviso.» a los `esperaAviso` s. La respuesta llega cuando llegue (`esperaCompleto`).
+///     sigue, un aviso («Sigo en eso, te aviso.» o una de sus variantes) a los `esperaAviso` s. La respuesta llega cuando llegue (`esperaCompleto`).
 ///   · En pantalla: «Pensando…» y, pasados `sigueTras` s, «Sigo en eso…».
 ///   · «Sin internet» solo con la red caída de verdad (NWPathMonitor: RespaldoReglas.sinInternet).
 enum VozFluidaReglas {
@@ -28,10 +28,17 @@ enum VozFluidaReglas {
     // MARK: - La frase de espera (con el tecleo)
 
     static let esperaPrimera: TimeInterval = 4, esperaSegunda: TimeInterval = 10, esperaAviso: TimeInterval = 18
+    /// Variedad (Juan, 2-dic-2026: «agregar más variedad a esos mensajes para que no sea siempre lo mismo»): al menos cinco
+    /// por intención, y nunca una de las últimas que se dijeron en la llamada (`recientes`).
     static let frasesEspera = ["Mmm, déjame ver.", "Un momento.", "Dame un segundo.", "A ver.", "Déjame revisar.", "Ahorita te digo."]
-    static let frasesSigue = ["Sigo en eso.", "Ya casi.", "Un momento más."]
+    static let frasesSigue = ["Sigo en eso.", "Ya casi.", "Un momento más.", "Ya casi lo tengo.", "Sigo revisando."]
     /// La tercera, si el Hub tarda mucho: Alma avisa que sigue y que contestará en cuanto tenga la respuesta.
-    static let fraseAviso = "Sigo en eso, te aviso."
+    static let frasesAviso = ["Sigo en eso, te aviso.", "Esto tarda un poquito; te aviso.", "Sigo trabajando en eso y te cuento.",
+                              "Todavía estoy en eso; en cuanto lo tenga, te digo.", "Va tardando, pero sigo; te aviso."]
+    /// Todas las frases de espera (las que la voz híbrida guarda con la voz de Alma).
+    static var todasLasEsperas: [String] { frasesEspera + frasesSigue + frasesAviso }
+    /// Cuántas de las últimas frases de espera no se repiten.
+    static let recientesMax = 4
 
     /// ¿Ya toca una frase de espera? `dichas`: cuántas sonaron en este turno (el puente del Hub cuenta como la primera).
     /// Como mucho tres por turno (la tercera es el aviso).
@@ -47,11 +54,31 @@ enum VozFluidaReglas {
 
     /// La frase que toca: de la lista de su turno y distinta de la última que se dijo (en toda la llamada).
     static func fraseEspera(dichas: Int, anterior: String?, semilla: Int) -> String {
-        if dichas >= 2 { return fraseAviso }
-        let l = dichas == 0 ? frasesEspera : frasesSigue
-        var i = ((semilla % l.count) + l.count) % l.count
-        if l[i] == anterior { i = (i + 1) % l.count }
-        return l[i]
+        elegirEspera(dichas: dichas, recientes: anterior.map { [$0] } ?? [], semilla: semilla) ?? frasesEspera[0]
+    }
+
+    /// La frase que toca, de la lista de su turno (la primera, la segunda o el aviso): ninguna de las `recientes` si se puede
+    /// y nunca la última. `vale`: solo las que se pueden decir con la voz de la llamada (en la voz híbrida, las que ya están
+    /// guardadas con la voz de Alma). nil: ninguna vale (no se dice nada: sigue el tecleo).
+    static func elegirEspera(dichas: Int, recientes: [String], semilla: Int, vale: (String) -> Bool = { _ in true }) -> String? {
+        let l = (dichas <= 0 ? frasesEspera : dichas == 1 ? frasesSigue : frasesAviso).filter(vale)
+        guard !l.isEmpty else { return nil }
+        let i0 = ((semilla % l.count) + l.count) % l.count
+        let orden = (0..<l.count).map { l[(i0 + $0) % l.count] }
+        return orden.first(where: { !recientes.contains($0) }) ?? orden.first(where: { $0 != recientes.last }) ?? orden[0]
+    }
+
+    /// Las últimas frases de espera dichas en la llamada (como mucho `recientesMax`).
+    static func recordar(_ recientes: [String], _ f: String) -> [String] { Array((recientes.filter { $0 != f } + [f]).suffix(recientesMax)) }
+
+    /// Con qué voz se dice una frase de espera. Una sola voz en la llamada (Juan, 2-dic-2026: «las voces pregrabadas de textos
+    /// como "sigo en eso, te aviso" no suenan con la misma voz y se escucha muy extraño»): en la voz híbrida la respuesta va
+    /// con la voz de Alma de ElevenLabs, así que la frase va con su audio guardado; si no lo hay, no se dice (antes la decía
+    /// la voz local, con otra voz). Sin la híbrida, todo va con la voz local: la misma de las respuestas.
+    enum VozEspera: Equatable { case guardada, local, nada }
+    static func vozEspera(hibrida: Bool, guardada: Bool) -> VozEspera {
+        guard hibrida else { return .local }
+        return guardada ? .guardada : .nada
     }
 
     /// Cuánto se espera al Hub: la respuesta rápida (si no llega, pasa a la secretaria) y la secretaria (hasta que llegue).

@@ -14,6 +14,12 @@ enum SaludosGrabadosReglas {
     /// Sigo conectando (guardia 2-dic-2026, Hub pedido pc1796204803789): la frase que suena si la ficha pasa de 4 s
     /// (InicioVoz.sigoConectando). No es un saludo: nunca sale al azar.
     static let conecta = "conecta"
+    /// Variedad (Juan, 2-dic-2026: «agregar más variedad a esos mensajes para que no sea siempre lo mismo»): Sigo conectando
+    /// también puede venir en variantes conecta2…conecta9 (el Hub las graba con la misma voz y el mismo modelo que la llamada:
+    /// docs/voz-llamada-frases.md). Suena una, nunca la misma de la vez anterior.
+    static func esConecta(_ id: String) -> Bool { id == conecta || id.range(of: "^conecta[2-9]$", options: .regularExpression) != nil }
+    /// Los saludos son s01…s50: lo demás (el aviso, Sigo conectando y lo que venga) nunca sale como saludo.
+    static func esSaludo(_ id: String) -> Bool { id.range(of: "^s[0-9]{1,3}$", options: .regularExpression) != nil }
     /// Cada cuánto se le pregunta al Hub como mucho, y cuántas vueltas seguidas mientras faltan (cada una graba hasta 12).
     static let cadaCuanto: TimeInterval = 90
     static let vueltas = 6
@@ -39,9 +45,33 @@ enum SaludosGrabadosReglas {
 
     /// Uno al azar entre los saludos guardados, nunca el último que sonó.
     static func elegir(_ ids: [String], ultimo: String?, azar: (Int) -> Int = { Int.random(in: 0..<$0) }) -> String? {
-        let saludos = ids.filter { $0 != aviso && $0 != conecta }
-        let opciones = saludos.count > 1 ? saludos.filter { $0 != ultimo } : saludos
-        return opciones.isEmpty ? nil : opciones[azar(opciones.count)]
+        otra(ids.filter(esSaludo), ultimo: ultimo, azar: azar)
+    }
+    /// Una de las Sigo conectando guardadas, nunca la de la vez anterior.
+    static func elegirConecta(_ ids: [String], ultimo: String?, azar: (Int) -> Int = { Int.random(in: 0..<$0) }) -> String? {
+        otra(ids.filter(esConecta), ultimo: ultimo, azar: azar)
+    }
+    /// Una al azar de la lista, distinta de la última (si hay más de una).
+    static func otra<T: Equatable>(_ l: [T], ultimo: T?, azar: (Int) -> Int = { Int.random(in: 0..<$0) }) -> T? {
+        let opciones = l.count > 1 ? l.filter { $0 != ultimo } : l
+        return opciones.isEmpty ? nil : opciones[min(opciones.count - 1, max(0, azar(opciones.count)))]
+    }
+
+    // MARK: - «Sigo en eso, ya casi» en la conferencia (Hub vozWebVincular)
+
+    /// Lo que manda el Hub al vincular una llamada de la conferencia: `esperas` (varias frases, cada una con su audio en el
+    /// formato de la llamada) o, un Hub de antes, `espera` (una sola). Solo las del mismo formato que la llamada.
+    struct Espera: Equatable { let pcm: Data; let texto: String }
+    static func esperas(_ j: [String: Any]?, hz: Double) -> (lista: [Espera], tras: Double) {
+        var crudas = (j?["esperas"] as? [[String: Any]]) ?? []
+        if crudas.isEmpty, let e = j?["espera"] as? [String: Any] { crudas = [e] }
+        var lista: [Espera] = [], tras = 15.0
+        for e in crudas {
+            guard (e["hz"] as? NSNumber)?.doubleValue == hz, let a = e["audio"] as? String, let pcm = Data(base64Encoded: a), pcm.count >= 2 else { continue }
+            lista.append(Espera(pcm: pcm.count % 2 == 0 ? pcm : pcm.dropLast(), texto: e["texto"] as? String ?? ""))
+            if let t = (e["tras"] as? NSNumber)?.doubleValue { tras = t }
+        }
+        return (lista, max(5, tras))
     }
 
     /// El primer mensaje para ElevenLabs cuando ya sonó un saludo grabado: vacío (Alma escucha), salvo un tema por retomar.
@@ -71,7 +101,7 @@ enum SaludosGrabadosReglas {
 
     /// Lo que se manda al Hub: los que ya tiene (con su versión), para recibir solo los que faltan.
     static func pedido(token: String, sesion: String, version: String, tiene: [String]) -> [String: Any] {
-        ["hub": 1, "action": "vozSaludosGrabados", "token": token, "session": sesion, "version": version, "tiene": tiene.sorted(), "conecta": true]
+        ["hub": 1, "action": "vozSaludosGrabados", "token": token, "session": sesion, "version": version, "tiene": tiene.sorted(), "conecta": true, "variantes": true]
     }
 
     /// Lo que contestó el Hub: la versión, si ya están todos y los clips nuevos (id → mp3 en base64).

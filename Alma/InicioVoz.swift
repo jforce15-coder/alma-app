@@ -25,7 +25,7 @@ enum InicioVoz {
     }
     /// Guardia 2-dic-2026 (Hub pedido pc1796204803789): la ficha del Hub tardó 16 s; sonó el saludo grabado y después
     /// silencio, y Juan colgó a los 5 s. Regla: si a los `sigoConectandoTras` s la ficha no llegó y la llamada sigue
-    /// conectando, Alma dice una vez «Sigo conectando» con su voz (SaludosGrabados.conecta). No encima de otra frase grabada
+    /// conectando, Alma dice una vez «Sigo conectando» con su voz (SaludosGrabados.elegirConecta). No encima de otra frase grabada
     /// (espera a que termine) ni si Juan ya está hablando (no se va a colgar y no se le pisa).
     static let sigoConectandoTras: TimeInterval = 4
     static func sigoConectando(segundos: TimeInterval, conectando: Bool, fichaLlego: Bool, yaSono: Bool, otraSuena: Bool, juanHabla: Bool) -> Bool {

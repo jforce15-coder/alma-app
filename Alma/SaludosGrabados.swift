@@ -31,8 +31,12 @@ final class SaludosGrabados {
     }
     /// El Aviso de volver a llamar, si ya está guardado.
     var aviso: URL? { guardados.contains(R.aviso) ? archivo(R.aviso) : nil }
-    /// Sigo conectando, si ya está guardado.
-    var conecta: URL? { guardados.contains(R.conecta) ? archivo(R.conecta) : nil }
+    /// Sigo conectando, si ya está guardado: una de sus variantes, nunca la de la vez anterior (SaludosGrabadosReglas.elegirConecta).
+    func elegirConecta() -> URL? {
+        guard let id = R.elegirConecta(guardados, ultimo: d.string(forKey: "sg_ultimo_conecta")) else { return nil }
+        d.set(id, forKey: "sg_ultimo_conecta")
+        return archivo(id)
+    }
 
     /// Pide al Hub los que falten (al abrir la app y con cada ficha de voz, que trae la versión en `saludos_grabados`).
     func actualizar(versionHub: String? = nil, vuelta: Int = 0) {
