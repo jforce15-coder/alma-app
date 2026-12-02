@@ -82,6 +82,14 @@ jobs:
 
       # El Navegador de Alma en sus modos (Hub #773): la pausa de privacidad (contraseña, código, tarjeta,
       # captcha), la tarjeta de datos para copiar (nunca nada privado) y el ritmo humano con tope por sitio. Lógica pura.
+      # El karaoke de la llamada (Juan, 2-dic-2026, eligió B): nada antes de que suene, dos renglones que caben y la palabra
+      # que suena aparte. Lógica pura.
+      - name: Probar el karaoke de la llamada
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/KaraokeReglas.swift Pruebas/Karaoke/main.swift -o /tmp/karaoke
+          /tmp/karaoke
+
       - name: Probar el Navegador de Alma
         if: env.SUBIR != 'true'
         run: |
