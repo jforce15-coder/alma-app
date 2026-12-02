@@ -11,6 +11,16 @@ func revisa(_ ok: Bool, _ que: String, linea: Int = #line) {
 }
 typealias R = NavegadorReglas
 
+// Rutas del Hub: la misma página con o sin «.html» (2-dic-2026: la app no reconocía su inicio)
+do {
+    revisa(R.mismaRuta("/alma/inicio.html", "/alma/inicio"), "«/alma/inicio» es el inicio, igual que «/alma/inicio.html»")
+    revisa(R.mismaRuta("/alma/inicio.html", "/alma/inicio.html"), "«/alma/inicio.html» sigue siendo el inicio")
+    revisa(R.mismaRuta("/health/", "/health") && R.mismaRuta("/health/index.html", "/health"), "Health con o sin «index.html» y con o sin «/»")
+    revisa(!R.mismaRuta("/alma/inicio.html", "/alma/index.html") && !R.mismaRuta("/alma/inicio.html", "/alma/inicio2"), "otra página no es el inicio")
+    revisa(R.ruta("/") == "/" && R.ruta("") == "/" && R.ruta("/index.html") == "/", "la raíz queda «/»")
+    if let u = URL(string: "https://hub.spacioam.com/alma/inicio?x=1") { revisa(R.mismaRuta("/alma/inicio.html", u.path), "con parámetros, la ruta de la dirección es el inicio") }
+}
+
 // Pausa de privacidad
 do {
     revisa(R.motivo(R.Senales()) == nil, "sin nada sensible, Alma ve")

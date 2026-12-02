@@ -224,7 +224,7 @@ final class Navegador: NSObject, ObservableObject {
     static let pantallasCompletas = ["/alma/inicio.html", "/health/", "/health/index.html"]
     var enInicio: Bool {
         guard let u = URL(string: direccion) else { return true }
-        return u.host?.lowercased() == Navegador.inicio.host && Navegador.pantallasCompletas.contains(u.path)
+        return u.host?.lowercased() == Navegador.inicio.host && Navegador.pantallasCompletas.contains { NavegadorReglas.mismaRuta($0, u.path) }
     }
 
     /// Lo que se escribe en la barra: una dirección o una búsqueda en Google.
