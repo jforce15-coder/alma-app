@@ -31,11 +31,14 @@ final class SaludosGrabados {
     }
     /// El Aviso de volver a llamar, si ya está guardado.
     var aviso: URL? { guardados.contains(R.aviso) ? archivo(R.aviso) : nil }
+    /// Sigo conectando, si ya está guardado.
+    var conecta: URL? { guardados.contains(R.conecta) ? archivo(R.conecta) : nil }
 
     /// Pide al Hub los que falten (al abrir la app y con cada ficha de voz, que trae la versión en `saludos_grabados`).
     func actualizar(versionHub: String? = nil, vuelta: Int = 0) {
         guard !pidiendo, vuelta < R.vueltas else { return }
-        if vuelta == 0, !R.pedir(version: versionHub, local: version, completo: completo, ultimo: ultimoPedido, ahora: Date()) { return }
+        if vuelta == 0, !R.pedir(version: versionHub, local: version, completo: completo, ultimo: ultimoPedido, ahora: Date(),
+                                 faltaConecta: !guardados.contains(R.conecta)) { return }
         guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else { return }
         pidiendo = true; ultimoPedido = Date()
         // Si la versión cambió, se piden todos de nuevo (los de antes se reemplazan al llegar).

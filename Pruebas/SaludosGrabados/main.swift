@@ -48,10 +48,15 @@ revisa(!S.pedir(version: "abc", local: "abc", completo: true, ultimo: nil, ahora
 revisa(S.pedir(version: "abd", local: "abc", completo: true, ultimo: nil, ahora: t0), "si cambió la versión, otra vez")
 revisa(S.pedir(version: "abc", local: "abc", completo: false, ultimo: t0.addingTimeInterval(-100), ahora: t0), "si faltan, se siguen pidiendo")
 revisa(!S.pedir(version: "abd", local: "abc", completo: false, ultimo: t0.addingTimeInterval(-30), ahora: t0), "como mucho cada 90 s")
+// Sigo conectando (guardia 2-dic-2026): no cambia la versión, así que se pide aunque estén todos los saludos.
+revisa(S.pedir(version: "abc", local: "abc", completo: true, ultimo: nil, ahora: t0, faltaConecta: true), "si falta Sigo conectando, se pide")
+revisa(!S.pedir(version: "abc", local: "abc", completo: true, ultimo: t0.addingTimeInterval(-30), ahora: t0, faltaConecta: true), "Sigo conectando también como mucho cada 90 s")
+revisa(S.elegir(["conecta", "aviso", "s03"], ultimo: nil, azar: { _ in 0 }) == "s03" && S.elegir(["conecta"], ultimo: nil) == nil, "Sigo conectando nunca sale como saludo")
 
 // Lo que va y viene del Hub
 let p = S.pedido(token: "t", sesion: "s", version: "v1", tiene: ["s02", "aviso"])
 revisa(p["action"] as? String == "vozSaludosGrabados" && p["session"] as? String == "s" && (p["tiene"] as? [String]) == ["aviso", "s02"], "manda la sesión y los que ya tiene")
+revisa(p["conecta"] as? Bool == true, "pide Sigo conectando (el Hub no se la da a una app que no la conoce)")
 let r = S.respuesta(["ok": true, "version": "v1", "completo": false, "clips": [["id": "s01", "mp3": "AAA"], ["id": "../x", "mp3": "BBB"], ["id": "s02", "mp3": ""]]])
 revisa(r == S.Respuesta(version: "v1", completo: false, clips: ["s01": "AAA"]), "solo clips con id limpio y audio")
 revisa(S.respuesta(["ok": false, "error": "usuario"]) == nil && S.respuesta(nil) == nil, "un error del Hub no cambia nada")

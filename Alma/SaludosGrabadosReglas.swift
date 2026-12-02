@@ -11,6 +11,9 @@ import Foundation
 enum SaludosGrabadosReglas {
     /// El id del Aviso de volver a llamar (los saludos son s01…s50).
     static let aviso = "aviso"
+    /// Sigo conectando (guardia 2-dic-2026, Hub pedido pc1796204803789): la frase que suena si la ficha pasa de 4 s
+    /// (InicioVoz.sigoConectando). No es un saludo: nunca sale al azar.
+    static let conecta = "conecta"
     /// Cada cuánto se le pregunta al Hub como mucho, y cuántas vueltas seguidas mientras faltan (cada una graba hasta 12).
     static let cadaCuanto: TimeInterval = 90
     static let vueltas = 6
@@ -36,7 +39,7 @@ enum SaludosGrabadosReglas {
 
     /// Uno al azar entre los saludos guardados, nunca el último que sonó.
     static func elegir(_ ids: [String], ultimo: String?, azar: (Int) -> Int = { Int.random(in: 0..<$0) }) -> String? {
-        let saludos = ids.filter { $0 != aviso }
+        let saludos = ids.filter { $0 != aviso && $0 != conecta }
         let opciones = saludos.count > 1 ? saludos.filter { $0 != ultimo } : saludos
         return opciones.isEmpty ? nil : opciones[azar(opciones.count)]
     }
@@ -58,16 +61,17 @@ enum SaludosGrabadosReglas {
         yaSaludo ? primerMensaje(retomar: retomar) : frase
     }
 
-    /// ¿Hay que preguntarle al Hub? Si la versión cambió, si faltan o si nunca se pidió; como mucho cada `cadaCuanto`.
-    static func pedir(version: String?, local: String, completo: Bool, ultimo: Date?, ahora: Date) -> Bool {
+    /// ¿Hay que preguntarle al Hub? Si la versión cambió, si faltan, si falta Sigo conectando (no cambia la versión) o si
+    /// nunca se pidió; como mucho cada `cadaCuanto`.
+    static func pedir(version: String?, local: String, completo: Bool, ultimo: Date?, ahora: Date, faltaConecta: Bool = false) -> Bool {
         if let u = ultimo, ahora.timeIntervalSince(u) < cadaCuanto { return false }
         if let v = version, !v.isEmpty, v != local { return true }
-        return local.isEmpty || !completo
+        return local.isEmpty || !completo || faltaConecta
     }
 
     /// Lo que se manda al Hub: los que ya tiene (con su versión), para recibir solo los que faltan.
     static func pedido(token: String, sesion: String, version: String, tiene: [String]) -> [String: Any] {
-        ["hub": 1, "action": "vozSaludosGrabados", "token": token, "session": sesion, "version": version, "tiene": tiene.sorted()]
+        ["hub": 1, "action": "vozSaludosGrabados", "token": token, "session": sesion, "version": version, "tiene": tiene.sorted(), "conecta": true]
     }
 
     /// Lo que contestó el Hub: la versión, si ya están todos y los clips nuevos (id → mp3 en base64).
