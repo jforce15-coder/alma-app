@@ -35,5 +35,17 @@ revisa(!InicioVoz.microAntesDeFicha(enSegundoPlano: true, motorAndando: false, p
 revisa(!InicioVoz.microAntesDeFicha(enSegundoPlano: false, motorAndando: true, permiso: true), "con el micrófono ya abierto: nada que hacer")
 revisa(!InicioVoz.microAntesDeFicha(enSegundoPlano: false, motorAndando: false, permiso: false), "sin permiso del micrófono: lo dice conectar, como antes")
 
+// Guardia 2-dic-2026: la ficha tardó 16 s, Juan colgó a los 5 s. A los 4 s sin ficha, Alma dice «Sigo conectando».
+let I = InicioVoz.self
+revisa(I.sigoConectando(segundos: 4, conectando: true, fichaLlego: false, yaSono: false, otraSuena: false, juanHabla: false), "a los 4 s sin ficha: Sigo conectando")
+revisa(!I.sigoConectando(segundos: 3.5, conectando: true, fichaLlego: false, yaSono: false, otraSuena: false, juanHabla: false), "antes de 4 s, no")
+revisa(!I.sigoConectando(segundos: 5, conectando: true, fichaLlego: true, yaSono: false, otraSuena: false, juanHabla: false), "con la ficha ya llegada, no")
+revisa(!I.sigoConectando(segundos: 5, conectando: false, fichaLlego: false, yaSono: false, otraSuena: false, juanHabla: false), "si ya colgó o falló, no")
+revisa(!I.sigoConectando(segundos: 9, conectando: true, fichaLlego: false, yaSono: true, otraSuena: false, juanHabla: false), "una sola vez por llamada")
+revisa(!I.sigoConectando(segundos: 5, conectando: true, fichaLlego: false, yaSono: false, otraSuena: true, juanHabla: false), "no encima del saludo grabado (espera a que termine)")
+revisa(!I.sigoConectando(segundos: 5, conectando: true, fichaLlego: false, yaSono: false, otraSuena: false, juanHabla: true), "si Juan ya habla, no se le pisa")
+revisa(I.pasoFicha(segundos: 16, hubMs: 3200) == "Ficha lista en 16 s (Hub 3.2 s)", "el paso dice cuánto tardó el Hub (la diferencia es el arranque en frío o la red)")
+revisa(I.pasoFicha(segundos: 2, hubMs: nil) == "Ficha lista en 2 s", "sin tiempos del Hub, como antes")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

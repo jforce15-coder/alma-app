@@ -371,6 +371,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// Saludos grabados (Hub #724): si ya se decidió en esta llamada, si sonó uno (ElevenLabs entonces no saluda) y hasta
     /// cuándo suena (lo del micrófono va como silencio, para que su eco no llegue como si Juan hablara).
     private var grabadoDecidido = false, grabadoSono = false, finGrabado = Date.distantPast
+    /// Sigo conectando (InicioVoz.sigoConectando, guardia 2-dic-2026): si la ficha ya llegó y si la frase ya sonó en esta llamada.
+    private var fichaLlego = false, conectaSono = false
     /// El tema por retomar de la ficha de esta llamada (si lo hay): tras el saludo grabado es lo único que dice la voz que entra.
     private var retomarLlamada: String?
     /// Un solo saludo (SaludosGrabadosReglas.yaSaludo): sonó el grabado y en la llamada todavía no se dijo nada.
@@ -392,6 +394,25 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         a.volume = 1; a.play()
         grabadoSono = true; finGrabado = Date().addingTimeInterval(a.duration + 0.3); colaVoz = []
         paso(String(format: "Saludo grabado (%.1f s): Alma saluda mientras conecta", a.duration))
+    }
+
+    /// Sigo conectando (guardia 2-dic-2026, Hub pedido pc1796204803789): a los 4 s sin ficha del Hub, Alma lo dice una vez con
+    /// su voz para que Juan no cuelgue. Si suena el saludo grabado, espera a que termine (hasta 12 s desde que empezó).
+    private func sigoConectando(_ llamada: Date) {
+        guard inicioLlamada == llamada else { return }
+        let otra = Date() < finGrabado || avisoSonando, seg = Date().timeIntervalSince(llamada)
+        if otra, estado == .conectando, !fichaLlego, !conectaSono, seg < 12 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0.2, finGrabado.timeIntervalSinceNow + 0.2)) { [weak self] in self?.sigoConectando(llamada) }
+            return
+        }
+        guard agente == .alma, InicioVoz.sigoConectando(segundos: seg, conectando: estado == .conectando, fichaLlego: fichaLlego, yaSono: conectaSono,
+                                                         otraSuena: otra, juanHabla: vozAlConectar >= 0.25),
+              let u = SaludosGrabados.shared.conecta, let a = try? AVAudioPlayer(contentsOf: u) else { return }
+        conectaSono = true
+        campanas["grabado"]?.stop(); campanas["grabado"] = a
+        a.volume = 1; a.play()
+        finGrabado = Date().addingTimeInterval(a.duration + 0.3)   // su eco no llega como si Juan hablara
+        paso(String(format: "Sigo conectando: la ficha pasa de %.0f s", seg))
     }
 
     /// Aviso de volver a llamar (Hub #724): la llamada no conectó o se cayó sin cómo seguir. Alma lo dice con su voz.
@@ -919,10 +940,17 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if self.tiemposCierre != nil { self.paso("Otra app o una llamada tomó el audio" + (porQue.isEmpty ? "" : " (no espero: " + porQue + ")")); self.pedirTiempoFondo(); self.colgarCalle(.corte) } else { self.fallo("Otra app o una llamada tomó el audio.") }
         }
         // Al abrir la app (o al volver a ella) el micrófono queda listo otra vez.
+        // Guardia 2-dic-2026: al salir de la app se deja una ficha fresca: si llama desde el anillo, la pantalla bloqueada o
+        // el atajo en los próximos 9 min, no espera al Hub (la ficha de 16 s del 2-dic).
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.precargarSiToca(alSalir: true)
+        }
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.buscarAvisos()
             self.precargarSiToca()   // al abrir la app ya se pide la ficha: si la llaman, no espera al Hub
+            // Guardia 2-dic-2026: con la app abierta también se renueva sola (cada minuto se revisa; se pide pasados 8 min).
+            if self.precarga == nil { self.precarga = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.precargarSiToca() } }
             guard self.modoAnillo || self.unRato, self.estado == .lista || self.estado == .apagada else { return }
             // Con música de otra app sonando no se toma el audio (la pausaría): el anillo espera a que pare (AnilloVuelve).
             guard AnilloVuelve.alAbrir(modoAnillo: true, otraSuena: VozNativa.otraAppSuena) else {
@@ -1012,6 +1040,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             guard let self, self.inicioLlamada == llamadaGrabado else { return }
             self.decidirGrabado()
         }
+        fichaLlego = false; conectaSono = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + InicioVoz.sigoConectandoTras) { [weak self] in self?.sigoConectando(llamadaGrabado) }
         sonido("alma-inicio", llamada: true)   // el segundo beep: el de la llamada a Alma, suena siempre (también en conferencia): lo que digas se guarda mientras conecta
         infoBloqueo("Te escucho…")
         cortesRed = []; intentoVolver = nil; causaLocal = nil; probandoEleven = false; volvioOtra = false
@@ -1067,13 +1097,14 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             }
             DispatchQueue.main.async {
                 guard self.inicioLlamada == llamada else { return }
-                self.paso("Ficha lista en \(segundos) s" + (intento > 1 ? " (segundo intento)" : "") + (j["signed_url"] != nil ? " (URL firmada)" : ""))
+                self.paso(InicioVoz.pasoFicha(segundos: segundos, hubMs: (j["tiempos"] as? [String: Any])?["total"] as? Double) + (intento > 1 ? " (segundo intento)" : "") + (j["signed_url"] != nil ? " (URL firmada)" : ""))
                 self.conectar(agente: agente, ficha: j)
             }
         }.resume()
     }
 
     private func conectar(agente: String, ficha: [String: Any]) {
+        fichaLlego = true
         guard estado == .conectando else { return }
         retomarLlamada = (ficha["retomar"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         coro.permitido = false   // llegó la conversación nueva: termina la espera (también la del cambio de agente)
@@ -2542,16 +2573,22 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     func fichaVieja() { DispatchQueue.main.async { self.fichaLista = nil; self.precargarSiToca() } }
 
     /// También mientras escucha el Modo Inicio o la conferencia, y con la app abierta: así, al despertarla, no espera al Hub.
-    func precargarSiToca() {
-        let escucha = Conferencia.shared.activa || EscuchaInicio.shared.escuchando || UIApplication.shared.applicationState == .active
+    /// alSalir: la app acaba de pasar a segundo plano (guardia 2-dic-2026): se pide igual, con un rato de iOS para terminar.
+    func precargarSiToca(alSalir: Bool = false) {
+        let escucha = alSalir || Conferencia.shared.activa || EscuchaInicio.shared.escuchando || UIApplication.shared.applicationState == .active
         guard modoAnillo || unRato || escucha, !pidiendoFicha, estado == .lista || estado == .apagada else { return }
         if let f = fichaLista, Date().timeIntervalSince(f.t) < 480 { return }
         guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else { return }
         pidiendoFicha = true
+        var tarea = UIBackgroundTaskIdentifier.invalid
+        if alSalir { tarea = UIApplication.shared.beginBackgroundTask(withName: "alma.ficha") { UIApplication.shared.endBackgroundTask(tarea); tarea = .invalid } }
         var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type")
-        r.httpBody = try? JSONSerialization.data(withJSONObject: AgenteVoz.pedido(.alma, token: token, sesion: sesion))   // con «claudio»: esta app sabe pasar a Claudio
+        var pedido = AgenteVoz.pedido(.alma, token: token, sesion: sesion)   // con «claudio»: esta app sabe pasar a Claudio
+        pedido["ligero"] = true   // pedida de antemano: en voz_traza del Hub solo entra si fue lenta (ficha_app_antes)
+        r.httpBody = try? JSONSerialization.data(withJSONObject: pedido)
         URLSession.shared.dataTask(with: r) { [weak self] data, _, _ in
             DispatchQueue.main.async {
+                if tarea != .invalid { UIApplication.shared.endBackgroundTask(tarea); tarea = .invalid }
                 guard let self else { return }; self.pidiendoFicha = false
                 guard let d = data, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], (j["ok"] as? Bool) == true, j["agent_id"] is String else { return }
                 self.fichaLista = (j, Date())
