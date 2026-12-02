@@ -22,7 +22,9 @@ concurrency:
 
 jobs:
   app:
-    runs-on: macos-15
+    # Xcode 27 (Apple, 2-dic-2026, ITMS-90725: desde abril de 2027 las apps se suben con el SDK de iOS 27). La imagen
+    # «xcode-27» de GitHub trae macOS 27 y Xcode 27; el paso de abajo elige el Xcode más nuevo de la Mac.
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
       SUBIR: ${{ github.event_name != 'pull_request' }}
@@ -34,6 +36,7 @@ jobs:
           X="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
           sudo xcode-select -s "$X"
           xcodebuild -version
+          xcodebuild -version | grep -q '^Xcode 2[7-9]' || { echo "::error::Hace falta Xcode 27 o más nuevo (ITMS-90725)"; exit 1; }
 
       # Modo calle: el modelo del detector de «Alma» (sherpa-onnx KWS zipformer zh-en 3M, Apache-2.0). Se baja de la
       # versión publicada por sherpa-onnx y solo se usa si cada archivo coincide con su suma de comprobación.
