@@ -42,7 +42,13 @@ enum AnilloVuelve {
         switch e {
         case .interrupcionTermino: return .quedarLista
         case .interrupcionSinFin: return telefono || otraSuena || !appActiva ? .esperar : .quedarLista
-        case .ruta(let m): return motivosRuta.contains(m) && (!microfono || !silencio) && !otraSuena ? .quedarLista : .nada
+        case .ruta(let m):
+            // Guardia 2-dic-2026 (bucle cada 5 s en el registro: «Cambió la salida de audio: el anillo vuelve» + «Esperando a
+            // que abras Alma para dejar el micrófono listo»): en segundo plano iOS no deja abrir el micrófono, y quedarLista()
+            // vuelve a poner la sesión de audio, lo que provoca otro cambio de ruta. Si el audio en silencio sigue sonando, la
+            // app sigue siendo la que está «Reproduciendo»: no se toca nada; el micrófono vuelve al abrir la app.
+            if !appActiva && silencio { return .nada }
+            return motivosRuta.contains(m) && (!microfono || !silencio) && !otraSuena ? .quedarLista : .nada
         }
     }
 
