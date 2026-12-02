@@ -18,6 +18,6 @@ enum CreatorReglas {
     /// ¿Esta dirección es el Modo Creator? (para no abrirlo dos veces encima del navegador que ya lo muestra)
     static func esCreator(_ url: URL?) -> Bool {
         guard let url else { return false }
-        return url.host == "hub.spacioam.com" && url.path == "/alma/creator.html"
+        return url.host == "hub.spacioam.com" && ["/alma/creator.html", "/alma/creator"].contains(url.path)   // con o sin «.html» (2-dic-2026)
     }
 }

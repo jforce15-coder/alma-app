@@ -8,6 +8,21 @@ import Foundation
 ///  · Ritmo humano (modo control): una acción a la vez, una pausa al azar antes de cada una y un tope por sitio.
 enum NavegadorReglas {
 
+    // MARK: - Rutas del Hub (Juan, 2-dic-2026, con capturas)
+
+    /// La ruta sin «.html», sin «index.html» y sin «/» al final: «/alma/inicio.html» y «/alma/inicio» son la misma página,
+    /// igual «/health/», «/health/index.html» y «/health». Desde que el Hub se sirve en Cloudflare la dirección llegaba sin
+    /// «.html» y la app abría su inicio como una página más (con la barra y la pantalla «Conectando…» al llamar).
+    static func ruta(_ p: String) -> String {
+        var r = p.isEmpty ? "/" : p
+        if r.hasSuffix("/index.html") { r.removeLast("index.html".count) }
+        else if r.hasSuffix(".html") { r.removeLast(".html".count) }
+        while r.count > 1 && r.hasSuffix("/") { r.removeLast() }
+        return r
+    }
+    /// ¿Las dos rutas son la misma página del Hub?
+    static func mismaRuta(_ a: String, _ b: String) -> Bool { ruta(a) == ruta(b) }
+
     // MARK: - Pausa de privacidad
 
     /// Lo que vio el detector de la página (Navegador.jsPrivada), ya sin ningún valor: solo qué hay a la vista.
