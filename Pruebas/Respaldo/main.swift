@@ -106,5 +106,18 @@ revisa(rg["action"] as? String == "vozLocal" && rg["evento"] as? String == "entr
 revisa(R.modo(calle: false, conferencia: true) == "conferencia" && R.modo(calle: false, conferencia: false) == "llamada", "el modo de la llamada")
 revisa(R.notaConferencia("Hablábamos del precio de 301").contains("precio de 301") && R.notaConferencia("").hasPrefix("Modo conferencia"), "en conferencia la voz local sabe lo último que se dijo")
 
+// Lo dicho al conectar (Juan, 3-dic-2026: «guardamos ese pedido… y si no, queda como una memoria temporal»)
+func pcm(_ amp: Int16, segundos: Double) -> Data {
+    var d = Data(); let n = Int(segundos * 16000)
+    for i in 0..<n { let v = i % 2 == 0 ? amp : -amp; d.append(UInt8(truncatingIfNeeded: v)); d.append(UInt8(truncatingIfNeeded: v >> 8)) }
+    return d
+}
+let voz = (0..<4).map { _ in pcm(6000, segundos: 0.128) }, silencio = (0..<10).map { _ in pcm(200, segundos: 0.128) }
+revisa(abs(R.segundosDeVoz(voz) - 0.512) < 0.01, "cuenta los segundos de voz de la cola (4 pedazos de 0,128 s)")
+revisa(R.hayDicho(silencio + voz), "con medio segundo de voz, Juan dijo algo mientras conectaba")
+revisa(!R.hayDicho(silencio) && !R.hayDicho([]) && !R.hayDicho([pcm(6000, segundos: 0.128)]), "silencio, nada o un golpe corto no cuentan como pedido")
+revisa(!R.hayDicho([Data([1])]), "un pedazo roto (un byte) no truena ni cuenta")
+revisa(R.fraseConDicho(R.fraseSigue, dicho: true).isEmpty && R.fraseConDicho(R.fraseSigue, dicho: false) == R.fraseSigue, "si Juan ya dijo algo, la voz nueva no saluda encima: lo escucha")
+
 print(fallos == 0 ? "Todo bien." : "\(fallos) fallos.")
 exit(fallos == 0 ? 0 : 1)
