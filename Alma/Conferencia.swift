@@ -262,9 +262,9 @@ final class Conferencia {
     private func revisar() {
         guard activa, !enLlamada, !mudo, !interrumpida, !juzgando else { return }
         let quieto = Date().timeIntervalSince(ultimoCambio)
-        // Solo «Alma» (sin pedido): despierta rápido (0,7 s quieto). Con pedido, espera 1,2 s para no cortar lo que piden.
-        if let a = conAlma, let pide = Conferencia.pedidoAAlma(a), quieto > (pide.isEmpty ? 0.7 : 1.2) { respuestaHasta = nil; despertar(pide, texto: a); return }
-        if respondio(quieto: 1.2) { return }
+        // Solo «Alma» (sin pedido): despierta rápido (0,7 s quieto). Con pedido, espera PedidoCalle.pausa para no cortar lo que piden.
+        if let a = conAlma, let pide = Conferencia.pedidoAAlma(a), quieto > (pide.isEmpty ? 0.7 : PedidoCalle.pausa) { respuestaHasta = nil; despertar(pide, texto: a); return }
+        if respondio(quieto: PedidoCalle.pausa) { return }
         // El micrófono de la voz se abrió (o se cerró) mientras escuchaba, o iOS apagó el propio: se cambia al que corresponde.
         let v = VozNativa.shared
         if compartido != v.microfonoListo, v.estado == .lista || v.estado == .apagada { siguienteTramo(); return }
