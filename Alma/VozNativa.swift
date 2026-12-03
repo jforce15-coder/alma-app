@@ -49,7 +49,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         if estado != oldValue { Companero.shared.estado(estado == .hablando ? "hablando" : estado == .conectando ? "conectando" : "fin") }   // modo compañero (Hub #607)
         // Colgó (Juan, 27-nov-2026): lo que llegó durante la llamada esperó; se pide ya para decirlo en el primer silencio.
         if (oldValue == .hablando || oldValue == .conectando) && (estado == .lista || estado == .apagada) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.buscarAvisosTrasLlamada() } } } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.buscarAvisosTrasLlamada() } }
+        // Se abrió una llamada (Juan, 3-dic-2026): el aviso que el Modo calle estaba diciendo aparte se calla y espera a decirse
+        // dentro de la llamada (o al colgar).
+        if (oldValue == .lista || oldValue == .apagada) && (estado == .conectando || estado == .hablando) {
+            DispatchQueue.main.async { ModoCalle.shared.llamadaAbierta() } } } }
     /// Para la pantalla de la llamada: cuánto suena la voz (0…1), quién habla y lo último que se dijo.
     @Published private(set) var nivel: CGFloat = 0 { didSet { nivelAPagina() } }
     @Published private(set) var almaHabla = false
@@ -1618,7 +1622,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                     }
                 }
             }
-            turnoJuan = nil; respuestaVoz = nil; palabrasTurnoJuan = 0   // conversación nueva: sin turnos pendientes
+            turnoJuan = nil; respuestaVoz = nil; palabrasTurnoJuan = 0; respuestaDeAviso = false   // conversación nueva: sin turnos pendientes
             // Respaldo de voz local: ElevenLabs sí conectó (la prueba ligera o tras volver): el Hub lo sabe y Alma deja la local.
             if agente == .alma, local == nil {
                 if probandoEleven { probandoEleven = false; falloCreditos = nil; reportarLocal("eleven_ok", nil, detalle: "ElevenLabs conectó") }
@@ -1722,7 +1726,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 break
             }
             sinVozPregunta = false; textoAlmaCoro = Date()
-            if let t = ev["agent_response"] as? String { emitir(["tipo": "alma", "texto": t]); linea(true, t); Companero.shared.sub(alma: true, t); pedirTarjetaTurno(t) }   // modo compañero (Hub #607) y la tarjeta del turno (Hub tarjetaturno.js)
+            if let t = ev["agent_response"] as? String {
+                emitir(["tipo": "alma", "texto": t]); linea(true, t); Companero.shared.sub(alma: true, t)   // modo compañero (Hub #607)
+                if respuestaDeAviso { respuestaDeAviso = false } else { pedirTarjetaTurno(t) }   // la tarjeta del turno (Hub tarjetaturno.js); no la de un aviso de la app
+            }
             // Despedida única (Juan, 19-nov-2026): si Alma se despidió en una llamada normal y nadie habla en unos segundos, la app cuelga.
             // Guardia 23-nov-2026: también en conversación continua (calle, conferencia, llamada larga), ahí con corte rápido.
             if let t = ev["agent_response"] as? String, despideAlma, DespedidaUnica.esDespedida(t) { cerrarTrasDespedida() }   // también con su voz local
@@ -1730,8 +1737,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             respuestaVoz = Date()
         case "user_transcript":
             let ev = j["user_transcription_event"] as? [String: Any] ?? [:]
+            // El aviso que la app le pasó a Alma (decirEnLlamada) no es un turno de Juan: ni chat, ni tarjeta, ni «Juan espera».
+            if let t = ev["user_transcript"] as? String, MomentoAviso.esAvisoDeLaApp(t) { break }
             if let t = ev["user_transcript"] as? String {
-                if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { sinVozPregunta = false }
+                if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { sinVozPregunta = false; respuestaDeAviso = false }
                 ultimaActividad = Date(); emitir(["tipo": "yo", "texto": t]); linea(false, t); Companero.shared.sub(alma: false, t); turnoTarjeta.juan(t)
                 if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     juanDijo = Date(); turnoJuan = Date()
@@ -2727,6 +2736,40 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         guard let l = local, estado == .hablando, l.quieto, !t.isEmpty else { return false }
         l.avisar(t); return true
     }
+
+    // MARK: - Avisos dentro de la llamada de Alma (Juan, 3-dic-2026; MomentoAviso.dentroDeLaLlamada)
+
+    /// ¿Hay una llamada de ElevenLabs con Alma (no Claudio, no la voz local ni la de respaldo, sin llamada de teléfono) en el
+    /// Modo calle o en conferencia? Ahí el aviso no suena aparte: Alma lo dice dentro, en un silencio.
+    var llamadaConAlma: Bool {
+        let c = ModoCalle.shared
+        return MomentoAviso.dentroDeLaLlamada(donde: MomentoAviso.donde(calle: c.encendido, conferencia: Conferencia.shared.activa),
+                                              alma: agente == .alma && !cambiando && !volviendo,
+                                              eleven: estado == .hablando && local == nil && ws != nil && inicioEnviado && !pausada,
+                                              telefono: CXCallObserver().calls.contains { !$0.hasEnded })
+    }
+    /// ¿Es un silencio de los dos? (MomentoAviso.silencioEnLlamada)
+    private var silencioParaAviso: Bool {
+        let ahora = Date()
+        let saludando = (saludoDesde.map { LlamadaContinua.saludoSigue(desde: $0, ahora: ahora, sono: sono, finVoz: finVozAlma) } ?? false) || ahora < finGrabado
+        let respondio = [respuestaVoz, finHerramienta == .distantPast ? nil : finHerramienta, saltoTurno == .distantPast ? nil : saltoTurno].compactMap { $0 }.max()
+        return MomentoAviso.silencioEnLlamada(ahora: ahora, finVozAlma: finVozAlma, respuestaAlma: respuestaVoz, vozJuan: sonidoCalle == .distantPast ? nil : sonidoCalle,
+                                              herramienta: herramienta || coro.audible, saludando: saludando, turnoJuan: turnoJuan, respondio: respondio)
+    }
+    /// El turno que sigue es la respuesta de Alma a un aviso de la app: no pide la tarjeta del turno (no es un pedido de Juan).
+    private var respuestaDeAviso = false
+    /// Alma dice el aviso en esta llamada, con su voz: el aviso completo de contexto y un turno marcado (no es de Juan) con la
+    /// frase. false: no hay llamada con Alma o no es un silencio (el aviso espera).
+    func decirEnLlamada(frase: String, texto: String) -> Bool {
+        let f = frase.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !f.isEmpty, llamadaConAlma, silencioParaAviso else { return false }
+        mandar(["type": "contextual_update", "text": MomentoAviso.contextoEnLlamada(texto)])
+        mandar(["type": "user_message", "text": MomentoAviso.mensajeEnLlamada(f)])
+        respuestaDeAviso = true; ultimaActividad = Date()
+        paso("Aviso dentro de la llamada: Alma lo dice en un silencio (no suena aparte)")
+        return true
+    }
+
     /// Algo de un turno sigue por detrás (el Hub contestó seguira): pregunta por avisos cada MomentoAviso.prontoCada s
     /// durante MomentoAviso.prontoDura s, para que la respuesta vuelva a la conversación en cuanto exista.
     private var avisosProntoHasta = Date.distantPast, avisosProntoT: Timer?
@@ -2773,17 +2816,21 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // pregunta por avisos. Así no se los lleva del Hub, no los muestra ni los dice, y le llegan al teléfono.
         guard !Companero.shared.callaAvisos else { listo?(); return }
         // Con la conversación de la voz local abierta también (MomentoAviso.buscaAvisos): lo que termine se dice ahí.
-        guard MomentoAviso.buscaAvisos(vozLibre: estado == .lista || estado == .apagada, hablando: estado == .hablando, conversacionLocal: local != nil),
+        // Y en la llamada de ElevenLabs con Alma (3-dic-2026): Alma lo dice dentro, en un silencio (llamadaConAlma).
+        let enLlamadaAlma = llamadaConAlma
+        guard MomentoAviso.buscaAvisos(vozLibre: estado == .lista || estado == .apagada, hablando: estado == .hablando, conversacionLocal: local != nil, llamadaAlma: enLlamadaAlma),
               let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else { listo?(); return }
         var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = duerme ? 20 : 40
         // La voz de Alma viene junto con el texto (Juan, 6-nov-2026): el Hub arma el audio de ElevenLabs de lo que se va a
         // decir (hasta el nivel «Habladas»; en conferencia también lo que terminó en segundo plano), solo si ahora se puede
         // decir (Modo calle, conferencia o la app abierta). Así suena sin esperar otra vuelta al Hub.
-        let hablado = NivelAvisos.nivel("hablado"), ahora = ModoCalle.shared.puedeHablarAvisos
+        // En la llamada con Alma, sin audio del Hub (lo dice Alma con su voz) ni «Alma abre»: ahora = false. Lo que terminó en
+        // segundo plano queda además «por decir» en el Hub; si vuelve, la app ya lo tiene como dicho (avisos_dichos).
+        let hablado = NivelAvisos.nivel("hablado"), ahora = ModoCalle.shared.puedeHablarAvisos && !enLlamadaAlma
         // Alma abre (Hub #509 T4): solo en Modo calle o conferencia el Hub marca lo que Alma abre ella misma.
         var cuerpo: [String: Any] = ["hub": 1, "action": "vozAvisos", "token": token, "session": sesion,
                                      "hablado": hablado, "conf": Conferencia.shared.activa, "ahora": ahora && hablado > 0,
-                                     "abre": ModoCalle.shared.puedeAbrir(hablado: hablado)]
+                                     "abre": !enLlamadaAlma && ModoCalle.shared.puedeAbrir(hablado: hablado)]
         // Diagnóstico del anillo (Juan, 16-nov-2026): los pasos nuevos de la voz van al Hub (ALMA_ANILLO, origen «app»), sin
         // datos personales (PasosAnillo). Se marcan enviados solo si el Hub contestó.
         let ud = UserDefaults.standard

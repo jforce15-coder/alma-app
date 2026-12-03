@@ -79,6 +79,14 @@ struct RitmoAvisos {
         enCurso = id
     }
 
+    /// No llegó a sonar (Juan, 3-dic-2026: se abrió una llamada mientras llegaba su voz): vuelve a la fila como si no se
+    /// hubiera dicho, sin silencio, para que Alma lo diga dentro de la llamada (o al colgar).
+    mutating func devolver(_ id: String) {
+        guard enCurso == id else { return }
+        enCurso = nil
+        if let i = items.firstIndex(where: { $0.id == id }) { items[i].veces = max(0, items[i].veces - 1) }
+    }
+
     /// Juan contestó (o Alma abrió la conversación por él): resuelto, sale del ciclo.
     mutating func resuelto(_ id: String) {
         items.removeAll { $0.id == id }
