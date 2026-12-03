@@ -95,5 +95,16 @@ revisa(z.vacio && z.enCurso == nil, "apagar vacía el ciclo y suelta el aviso en
 z.llegar(id: "b", nivel: 1, ahora: en(10))
 revisa(z.siguiente(ahora: en(11)) == "b", "sin aviso reciente, el primero sale enseguida")
 
+// MARK: - No llegó a sonar (Juan, 3-dic-2026: se abrió una llamada mientras llegaba su voz)
+
+var d = RitmoAvisos()
+d.llegar(id: "a", nivel: 2, ahora: t0)
+if let id = d.siguiente(ahora: en(1)) { d.decir(id) }
+d.devolver("a")
+revisa(d.enCurso == nil && d.items.first?.veces == 0, "devuelto: vuelve a la fila sin contar como dicho")
+revisa(d.siguiente(ahora: en(2)) == "a", "devuelto: sale otra vez enseguida (sin el silencio de 2 min)")
+d.decir("a"); d.devolver("b")
+revisa(d.enCurso == "a", "devolver otro id no suelta el aviso en curso")
+
 print(fallos == 0 ? "\nTodo bien" : "\n\(fallos) fallo(s)")
 exit(fallos == 0 ? 0 : 1)

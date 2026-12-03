@@ -1366,12 +1366,14 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     /// con una voz de mujer elegida a mano (VozIphone), nunca la de por defecto. `pedirVoz`: false si el Hub no contesta (sin
     /// red). `reintentos` (#509, avisos): si el Hub tardó pero hay internet, se vuelve a pedir; la primera vez el Hub siguió
     /// trabajando y dejó el audio en su caché, así que la segunda suele llegar al instante. `donde`: para el registro de la voz.
+    /// `aviso`: el id del aviso que se dice (si se abre una llamada antes de que suene, no suena aparte: avisoCayoEnLlamada).
     private func decir(_ texto: String, audio: String?, pedirVoz: Bool = true, vozAlma: String = "Alma (ElevenLabs)",
-                       espera: TimeInterval = 8, reintentos: Int = 0, donde: String = "calle", luego: @escaping () -> Void) {
+                       espera: TimeInterval = 8, reintentos: Int = 0, donde: String = "calle", aviso: String? = nil, luego: @escaping () -> Void) {
         fase = .hablando
         candado.lock(); alimentarDetector = false; candado.unlock()
         trasHablar = luego
         turnoVoz += 1; let mio = turnoVoz
+        avisoTurno = aviso.map { (turno: mio, id: $0) }
         let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         if let a = audio, let d = Data(base64Encoded: a), tocar(d, voz: vozAlma) { guardarVoz(t, d); return }
         guard !t.isEmpty else { terminoDeHablar(); return }
@@ -1408,6 +1410,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
 
     /// Suena el mp3 de la voz de Alma. false si no se pudo (entonces se intenta lo siguiente).
     private func tocar(_ d: Data, voz: String) -> Bool {
+        if avisoCayoEnLlamada() { return true }   // se abrió una llamada mientras llegaba la voz del aviso: no suena aparte
         guard let p = try? AVAudioPlayer(data: d) else { return false }
         reproductor = p; p.delegate = self; p.volume = 1
         guard p.play() else { reproductor = nil; return false }
@@ -1422,6 +1425,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     /// Respaldo de voz local (Juan, 23-nov-2026: «no la del iPhone, sino la local»): antes que el iPhone habla la voz local
     /// de Alma (la voz gratis o Kokoro, en el teléfono). La del iPhone solo si la local no está o no sonó (queda anotado).
     private func hablarIphone(_ t: String, por: String, donde: String = "calle", ms: Int = 0, soloIphone: Bool = false) {
+        if avisoCayoEnLlamada() { return }   // ni la voz local, ni la del iPhone, ni la señal encima de una llamada
         // Un aviso tampoco lo dice el iPhone; la voz local de Alma sí (Respaldo de voz local): si no está, la señal.
         if !soloIphone, !EstadoCalle.vozIphone(donde: donde), hablarLocal(t, por: por, donde: donde, ms: ms) { return }
         guard EstadoCalle.vozIphone(donde: donde) else {
@@ -1513,7 +1517,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     }
 
     private func terminoDeHablar() {
-        reproductor = nil
+        reproductor = nil; avisoTurno = nil
         let f = trasHablar; trasHablar = nil
         f?()
     }
@@ -1622,6 +1626,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         // En modo conferencia no hace falta la app abierta: la conferencia ya tiene el micrófono (también bloqueado).
         let puede = encendido ? (fase == .esperando && vozLibre) : (!temporal && fase == .quieta && conf && vozLibre && MejoraCampo.shared.estado == .apagada)
         guard puede else {
+            if ritmo.enCurso == nil, enLaLlamada() { return }
             if ritmo.enCurso == nil, enLaConversacion(conf: conf) { return }
             if ritmo.enCurso == nil { relojAvisos = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.procesarAvisos() } }
             return
@@ -1702,6 +1707,31 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         }
     }
 
+    /// Con la llamada de ElevenLabs con Alma abierta (Juan, 3-dic-2026: «si hay una llamada activa, espera a un silencio para
+    /// dar la notificación en la llamada y no como un audio independiente»; MomentoAviso.dentroDeLaLlamada): el más urgente
+    /// (RitmoAvisos, uno a la vez) lo dice Alma dentro de la llamada, con su voz, en el primer silencio de los dos
+    /// (MomentoAviso.silencioEnLlamada). Se dice una vez: Juan lo contesta ahí mismo. true: se ocupó (lo dijo o vuelve a mirar);
+    /// false: no hay esa llamada (Claudio, voz local o de respaldo, teléfono): el aviso espera a colgar, como siempre.
+    private func enLaLlamada() -> Bool {
+        let v = VozNativa.shared
+        guard v.llamadaConAlma else { return false }
+        let otraVez: (TimeInterval) -> Void = { [weak self] s in
+            self?.relojAvisos = Timer.scheduledTimer(withTimeInterval: s, repeats: false) { [weak self] _ in self?.procesarAvisos() }
+        }
+        let ahora = Date()
+        guard let id = ritmo.siguiente(ahora: ahora), let a = avisos[id] else {
+            avisos = avisos.filter { ritmo.ids.contains($0.key) }
+            if let f = ritmo.falta(ahora: ahora), f > 0 { otraVez(f + 0.5) }
+            return true
+        }
+        guard v.decirEnLlamada(frase: fraseDeAviso(a), texto: a.texto) else { otraVez(1); return true }   // todavía no es un silencio
+        ritmo.decir(id); marcarDicho(a); avisoAtendido(id); ritmo.termino()
+        if encendido { uso.avisos += 1 }
+        anotar("Aviso dicho por Alma dentro de la llamada (en un silencio)")
+        if !ritmo.vacio { otraVez(1.5) }
+        return true
+    }
+
     /// Lo que terminó en segundo plano, con la conversación de la voz local abierta (Juan, 25-nov-2026: «me decía que estaba en
     /// eso, pero jamás me dio una respuesta»): se dice ahí, en el primer silencio de los dos (MomentoAviso.enConversacion),
     /// sin esperar a colgar. true: se ocupó (lo dijo o vuelve a mirar en 1,5 s); false: no hay conversación local o no es
@@ -1714,7 +1744,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         let reintenta = { [weak self] in self?.relojAvisos = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in self?.procesarAvisos() } }
         guard MomentoAviso.enConversacion(resultado: a.resultado, donde: donde, conversacionLocal: true, quieta: v.conversacionQuieta),
               v.decirEnConversacion(MomentoAviso.fraseEnConversacion(hablar: a.hablar, texto: a.texto)) else { reintenta(); return true }
-        ritmo.decir(a.id); marcarDicho(a); avisoAtendido(a.id)
+        ritmo.decir(a.id); marcarDicho(a); avisoAtendido(a.id); ritmo.termino()   // termino: si no, el ritmo quedaba con un aviso «en curso» para siempre
         anotar("Aviso dicho en la conversación (voz local): lo que terminó en segundo plano")
         if !ritmo.vacio { reintenta() }
         return true
@@ -1727,14 +1757,13 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     /// La frase la arma el Hub. Lo que terminó en segundo plano es la respuesta lista (Juan, 27-nov-2026): completa, «Listo: …»,
     /// sin preguntar; si no vino (Hub viejo), la de la app (MomentoAviso.fraseResultado).
     private func decirAviso(_ a: AvisoHablado, luego: @escaping () -> Void) {
-        let limpio = a.resultado ? MomentoAviso.fraseResultado(ModoCalle.corto(a.texto, palabras: 60)) : ModoCalle.corto(a.texto, palabras: 22)
-        let frase = a.hablar.isEmpty ? limpio : a.hablar
+        let frase = fraseDeAviso(a)
         switch EstadoCalle.vozAviso(audio: a.audio != nil, hablar: a.hablar, vozMotivo: a.vozMotivo, hubSinAviso: hubSinAviso) {
         case .conElAviso:
-            decir(frase, audio: a.audio, vozAlma: "Alma (ElevenLabs, llegó con el aviso)", luego: luego)
+            decir(frase, audio: a.audio, vozAlma: "Alma (ElevenLabs, llegó con el aviso)", aviso: a.id, luego: luego)
         case .soloFrase:
             if let m = a.vozMotivo { anotar("Aviso sin audio del Hub: " + ModoCalle.corto(m, palabras: 18)) }
-            decir(frase, audio: nil, espera: EstadoCalle.esperaVozAviso, reintentos: 1, donde: "aviso", luego: luego)
+            decir(frase, audio: nil, espera: EstadoCalle.esperaVozAviso, reintentos: 1, donde: "aviso", aviso: a.id, luego: luego)
         case .pedirAviso:
             // Un aviso no tiene prisa (nadie espera respuesta): se le da al Hub 30 s (antes 12) y, si tardó pero hay
             // internet, se pide otra vez; para entonces el audio ya está en su caché (#509).
@@ -1750,11 +1779,48 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
                     let hablar = ok ? ((j?["hablar"] as? String) ?? "") : ""
                     if ok, j?["audio"] == nil, let m = j?["vozMotivo"] as? String { self.anotar("Aviso sin audio del Hub: " + ModoCalle.corto(m, palabras: 18)) }
                     self.decir(hablar.isEmpty ? frase : hablar, audio: ok ? j?["audio"] as? String : nil, pedirVoz: !(j == nil && self.sinRed),
-                               vozAlma: "Alma (ElevenLabs, pedida con el aviso)", espera: EstadoCalle.esperaVozAviso, reintentos: 1, donde: "aviso", luego: luego)
+                               vozAlma: "Alma (ElevenLabs, pedida con el aviso)", espera: EstadoCalle.esperaVozAviso, reintentos: 1, donde: "aviso", aviso: a.id, luego: luego)
                 }
             }
             pedir(1)
         }
+    }
+
+    /// La frase del aviso: la que armó el Hub o, si no vino, la de la app (corta; lo de segundo plano como respuesta lista).
+    private func fraseDeAviso(_ a: AvisoHablado) -> String {
+        guard a.hablar.isEmpty else { return a.hablar }
+        return a.resultado ? MomentoAviso.fraseResultado(ModoCalle.corto(a.texto, palabras: 60)) : ModoCalle.corto(a.texto, palabras: 22)
+    }
+
+    // MARK: - El hueco de la llamada (Juan, 3-dic-2026: «Las notificaciones no deben ir encima de una llamada activa de Alma»)
+
+    /// El aviso que se está diciendo y su turno de voz (decir). La voz del aviso tarda (hasta 30 s pidiéndola al Hub): si en
+    /// ese rato se abre una llamada, ese audio no suena aparte.
+    private var avisoTurno: (turno: Int, id: String)?
+    /// Justo antes de sonar: si lo que va a sonar es un aviso y ya hay una llamada (de Alma o de teléfono), no suena; vuelve
+    /// a la fila para decirse dentro de la llamada (o al colgar). true: se quedó sin sonar.
+    private func avisoCayoEnLlamada() -> Bool {
+        guard let at = avisoTurno, at.turno == turnoVoz, !MomentoAviso.puedeSonar(enLlamada: VozNativa.enLlamadaAhora) else { return false }
+        anotar("Se abrió una llamada mientras llegaba la voz del aviso: no suena aparte, espera a decirse en la llamada")
+        soltarAviso(at.id)
+        return true
+    }
+    /// Se abrió una llamada (VozNativa, al pasar a conectando): el aviso que sonaba aparte se calla y vuelve a la fila.
+    func llamadaAbierta() {
+        guard let at = avisoTurno, at.turno == turnoVoz, fase == .hablando else { return }
+        anotar("Se abrió una llamada: el aviso que sonaba se calla y espera a decirse en la llamada")
+        soltarAviso(at.id)
+    }
+    /// El aviso no se dijo: se calla (su «luego» no corre: ni dicho ni atendido), vuelve a la fila sin el silencio de 2 min y
+    /// el Modo calle o la conferencia siguen como si no hubiera empezado.
+    private func soltarAviso(_ id: String) {
+        avisoTurno = nil
+        callar()
+        ritmo.devolver(id)
+        avisoEnCurso = false
+        if encendido || temporal { volverAEsperar(); return }
+        fase = .quieta
+        procesarAvisos()
     }
 
     private func marcarDicho(_ a: AvisoHablado) {

@@ -60,5 +60,42 @@ revisa(MomentoAviso.enLlamada(alma: true, telefono: false) && MomentoAviso.enLla
 revisa(!MomentoAviso.puedeSonar(enLlamada: true) && MomentoAviso.puedeSonar(enLlamada: false), "en una llamada ningún aviso suena (voz, sonido ni Siri)")
 revisa(MomentoAviso.falta(ahora: en(1), ultimaVoz: nil, finInteraccion: en(0)) == 0, "al colgar (fin de la interacción, nadie habló después): sale en ese primer silencio")
 
+// Dentro de la llamada de Alma (Juan, 3-dic-2026: «si hay una llamada activa, espera a un silencio para dar la notificación
+// en la llamada y no como un audio independiente»)
+revisa(MomentoAviso.dentroDeLaLlamada(donde: .calle, alma: true, eleven: true, telefono: false), "llamada de ElevenLabs con Alma en el Modo calle: el aviso va dentro")
+revisa(MomentoAviso.dentroDeLaLlamada(donde: .conferencia, alma: true, eleven: true, telefono: false), "en conferencia: también")
+revisa(!MomentoAviso.dentroDeLaLlamada(donde: .calle, alma: false, eleven: true, telefono: false), "con Claudio: espera a colgar")
+revisa(!MomentoAviso.dentroDeLaLlamada(donde: .calle, alma: true, eleven: false, telefono: false), "con la voz local o de respaldo: espera a colgar")
+revisa(!MomentoAviso.dentroDeLaLlamada(donde: .calle, alma: true, eleven: true, telefono: true), "con una llamada de teléfono o WhatsApp: espera a colgar")
+revisa(!MomentoAviso.dentroDeLaLlamada(donde: .ninguno, alma: true, eleven: true, telefono: false), "fuera del Modo calle y de conferencia: nunca voz")
+revisa(MomentoAviso.buscaAvisos(vozLibre: false, hablando: true, conversacionLocal: false, llamadaAlma: true), "llamada con Alma: pregunta por avisos (para decirlos dentro)")
+revisa(!MomentoAviso.buscaAvisos(vozLibre: false, hablando: false, conversacionLocal: false, llamadaAlma: true), "conectando todavía: no pregunta")
+
+func silencio(_ ahora: TimeInterval, finVoz: TimeInterval = 0, resp: TimeInterval? = nil, juan: TimeInterval? = nil, herr: Bool = false, saludo: Bool = false,
+              turno: TimeInterval? = nil, respondio: TimeInterval? = nil) -> Bool {
+    MomentoAviso.silencioEnLlamada(ahora: en(ahora), finVozAlma: en(finVoz), respuestaAlma: resp.map(en), vozJuan: juan.map(en), herramienta: herr, saludando: saludo,
+                                   turnoJuan: turno.map(en), respondio: respondio.map(en))
+}
+revisa(silencio(10, finVoz: 5, resp: 2, juan: 4), "Alma terminó, Juan calló 6 s, nadie espera: es el silencio")
+revisa(!silencio(5.2, finVoz: 5, resp: 2, juan: 1), "Alma acaba de terminar (menos de 0,35 s): espera")
+revisa(!silencio(4, finVoz: 8, juan: 0), "Alma habla todavía: espera")
+revisa(!silencio(10, finVoz: 0, resp: 9.5), "el texto de Alma acaba de llegar (su audio puede venir): espera")
+revisa(!silencio(10, finVoz: 0, juan: 8), "Juan habló hace 2 s: espera")
+revisa(silencio(10, finVoz: 0, juan: 7), "Juan calló 3 s: ya")
+revisa(!silencio(30, herr: true), "corre una herramienta: espera")
+revisa(!silencio(30, saludo: true), "el saludo sigue: espera")
+revisa(!silencio(30, turno: 20, respondio: 10), "Juan dijo algo y Alma no le ha respondido: espera")
+revisa(silencio(30, turno: 20, respondio: 22), "Alma ya le respondió a Juan: ya")
+revisa(silencio(80, turno: 20), "un turno de hace más de 45 s ya no espera respuesta")
+revisa(MomentoAviso.juanEsperaRespuesta(turno: en(0), respondio: nil, ahora: en(10)) && !MomentoAviso.juanEsperaRespuesta(turno: nil, respondio: nil, ahora: en(10)),
+       "Juan espera solo si dijo algo y no hubo respuesta")
+
+let m = MomentoAviso.mensajeEnLlamada("Listo: llegaron «las toallas» al 1104.")
+revisa(MomentoAviso.esAvisoDeLaApp(m), "el turno del aviso lleva su marca (no es un pedido de Juan)")
+revisa(m.contains("llegaron \"las toallas\" al 1104") && m.contains("sigue escuchando"), "lleva la frase (sin comillas anidadas) y pide seguir escuchando (\(m))")
+revisa(!MomentoAviso.esAvisoDeLaApp("Alma, ¿qué dice el aviso de la app?"), "lo que Juan dice no se toma como aviso de la app")
+revisa(MomentoAviso.esAvisoDeLaApp("  (aviso de la app, no lo dije yo: x)"), "la marca se reconoce aunque cambien mayúsculas o espacios")
+revisa(MomentoAviso.contextoEnLlamada(String(repeating: "a", count: 900)).count < 720, "el contexto del aviso va corto (600 caracteres)")
+
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("OK")

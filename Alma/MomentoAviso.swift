@@ -75,6 +75,7 @@ enum MomentoAviso {
     /// teléfono o WhatsApp (CallKit). Mientras tanto ningún aviso hace ruido: ni la voz de Alma, ni sonido, ni Siri (Siri le
     /// quita el audio a la llamada y iOS la corta), y la app no le dice al Hub que se duerme (así el Hub no manda push).
     /// Lo que llega espera: al colgar sale en el primer silencio (falta) o queda la notificación callada y Pendientes.
+    /// Salvo en la llamada de ElevenLabs con Alma (3-dic-2026): ahí Alma lo dice dentro, en un silencio (dentroDeLaLlamada).
     static func enLlamada(alma: Bool, telefono: Bool) -> Bool { alma || telefono }
     /// ¿Puede sonar un aviso ahora (voz, sonido o Siri)? Nunca en una llamada.
     static func puedeSonar(enLlamada: Bool) -> Bool { !enLlamada }
@@ -83,8 +84,62 @@ enum MomentoAviso {
     static let prontoCada: TimeInterval = 8, prontoDura: TimeInterval = 300
     /// ¿Se pregunta por avisos? Con la voz libre, como siempre; con la conversación abierta, solo si es la voz local (puede
     /// decirlo ahí; con ElevenLabs el aviso se perdería de la cola sin poder decirse).
-    static func buscaAvisos(vozLibre: Bool, hablando: Bool, conversacionLocal: Bool) -> Bool {
-        vozLibre || (hablando && conversacionLocal)
+    /// `llamadaAlma`: la llamada de ElevenLabs con Alma donde el aviso se dice dentro (dentroDeLaLlamada, 3-dic-2026).
+    static func buscaAvisos(vozLibre: Bool, hablando: Bool, conversacionLocal: Bool, llamadaAlma: Bool = false) -> Bool {
+        vozLibre || (hablando && (conversacionLocal || llamadaAlma))
+    }
+
+    // MARK: - Dentro de la llamada de Alma (Juan, 3-dic-2026: «Las notificaciones no deben ir encima de una llamada activa de
+    // Alma. La voz sale del mismo canal: si hay una llamada activa, espera a un silencio para dar la notificación en la llamada
+    // y no como un audio independiente»)
+    /// Con una llamada de ElevenLabs con Alma abierta (en el Modo calle o en conferencia), el aviso no suena aparte ni espera a
+    /// colgar: en el primer silencio de los dos, la app le pasa el aviso a Alma por la misma conversación y ella lo dice con su
+    /// voz. Con Claudio, con la voz local o de respaldo y en una llamada de teléfono o WhatsApp (CallKit), espera a colgar.
+    static func dentroDeLaLlamada(donde: Donde, alma: Bool, eleven: Bool, telefono: Bool) -> Bool {
+        donde != .ninguno && alma && eleven && !telefono
+    }
+    /// Alma terminó de sonar hace al menos esto (su eco y la colita del parlante).
+    static let margenVozAlma: TimeInterval = 0.35
+    /// Juan (o alguien) lleva al menos esto sin sonar.
+    static let juanCalla: TimeInterval = 3
+    /// Alma mandó su texto hace al menos esto: su audio puede venir detrás.
+    static let respiroRespuesta: TimeInterval = 1
+    /// Un turno de Juan más viejo que esto ya no espera respuesta (como LlamadaContinua.esperaMaxima).
+    static let esperaJuan: TimeInterval = 45
+    /// ¿Juan espera una respuesta? Su último turno llegó y Alma todavía no respondió ni usó una herramienta después.
+    static func juanEsperaRespuesta(turno: Date?, respondio: Date?, ahora: Date) -> Bool {
+        guard let t = turno, ahora.timeIntervalSince(t) <= esperaJuan else { return false }
+        if let r = respondio, r >= t { return false }
+        return true
+    }
+    /// ¿Es un silencio para decir el aviso en la llamada? Alma no habla (fin de su voz + 0,35 s, y su texto llegó hace 1 s o
+    /// más), Juan calló 3 s o más, no corre una herramienta, no hay saludo en curso y Juan no espera una respuesta.
+    static func silencioEnLlamada(ahora: Date, finVozAlma: Date, respuestaAlma: Date?, vozJuan: Date?, herramienta: Bool, saludando: Bool,
+                                  turnoJuan: Date?, respondio: Date?) -> Bool {
+        if herramienta || saludando { return false }
+        if ahora < finVozAlma.addingTimeInterval(margenVozAlma) { return false }
+        if let r = respuestaAlma, ahora.timeIntervalSince(r) < respiroRespuesta { return false }
+        if let v = vozJuan, ahora.timeIntervalSince(v) < juanCalla { return false }
+        return !juanEsperaRespuesta(turno: turnoJuan, respondio: respondio, ahora: ahora)
+    }
+    /// La marca del turno que manda la app: no es un pedido de Juan (la tarjeta del turno y la transcripción lo saltan).
+    static let marcaLlamada = "(Aviso de la app, no lo dije yo"
+    /// El turno que la app le pasa a Alma en la llamada: ella lo dice con su voz, corto, y sigue escuchando.
+    static func mensajeEnLlamada(_ frase: String) -> String {
+        let f = limpiarComillas(frase)
+        return marcaLlamada + ": dímelo ahora en una o dos frases, sin preguntarme si quiero oírlo: «" + f + "». Luego sigue escuchando.)"
+    }
+    /// El aviso completo, de contexto, por si Juan pregunta más (no lo dice: solo lo sabe).
+    static func contextoEnLlamada(_ texto: String) -> String {
+        "AVISO DE LA APP (llegó durante la llamada; no es un pedido de Juan): " + String(limpiarComillas(texto).prefix(600))
+    }
+    /// ¿Este turno lo mandó la app (un aviso), no Juan?
+    static func esAvisoDeLaApp(_ t: String) -> Bool {
+        t.trimmingCharacters(in: .whitespacesAndNewlines).range(of: marcaLlamada, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil
+    }
+    private static func limpiarComillas(_ t: String) -> String {
+        t.replacingOccurrences(of: "«", with: "\"").replacingOccurrences(of: "»", with: "\"")
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// El tiempo que mandó el Hub: entre 5 y 300 s; otra cosa, de fábrica.
