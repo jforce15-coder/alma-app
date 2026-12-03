@@ -48,6 +48,11 @@ struct ContentView: View {
     /// En el inicio la página ocupa toda la pantalla; deslizar desde arriba muestra la barra.
     private var limpio: Bool { nav.enInicio && !barraEnInicio }
 
+    /// Alto de la zona de la hora (barra de estado) de la ventana: ahí vive la franja de deslizar del inicio.
+    private var arribaVentana: CGFloat {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.top ?? 0
+    }
+
     // (dividido en partes: todo junto era demasiado para el compilador)
     var body: some View {
         conHojas
@@ -253,10 +258,12 @@ struct ContentView: View {
                 WebVista(web: nav.web)
                     .ignoresSafeArea(edges: limpio ? .all : (nav.barraOculta ? .bottom : []))   // sin barra, la página llega hasta abajo
                 if limpio {
-                    // franja invisible arriba: deslizar hacia abajo trae la barra para escribir una dirección
-                    Color.clear.contentShape(Rectangle()).frame(maxWidth: .infinity).frame(height: 28)
+                    // franja invisible en la zona de la hora: deslizar hacia abajo trae la barra para escribir una dirección.
+                    // Nunca encima de los botones de arriba de la página (les robaba el toque): FranjaReglas.
+                    Color.clear.contentShape(Rectangle()).frame(maxWidth: .infinity).frame(height: FranjaReglas.alto(arriba: arribaVentana))
                         .gesture(DragGesture(minimumDistance: 12).onEnded { g in if g.translation.height > 30 { barraEnInicio = true } })
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .ignoresSafeArea(edges: .top)
                 }
                 // Fuera de Spacio AM: la roca de Alma (en las páginas de Spacio AM ya vive en la página: no se duplica).
                 RocaVista(web: roca.web)
