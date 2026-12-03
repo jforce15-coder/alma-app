@@ -175,6 +175,8 @@ jobs:
       # respira siempre, la gelatina crece y rebota con la voz y no se congela con un nivel inválido. Lógica pura.
       - name: Probar una sola roca, sus tokens y su pulso
         if: env.SUBIR != 'true'
+        env:
+          HUB_LECTURA: ${{ secrets.HUB_LECTURA }}
         run: |
           if grep -rln "RadialGradient" Alma | grep -v -e '^Alma/RocaAlma.swift$'; then
             echo "::error::Solo Alma/RocaAlma.swift dibuja la roca. Usa RocaAlma(diametro:) en vez de pintar otra esfera."; exit 1
@@ -182,10 +184,18 @@ jobs:
           if grep -rlniE "0x(F7F5F2|EFECE8|E3DFDA|D3CEC8|8FA5C8|B8B6C8|A98C93|FFB25E|FF9A3C|CBC4BC|AAA198)\b" Alma | grep -v -e '^Alma/RocaAlma.swift$' -e '^Alma/RocaTokens.swift$'; then
             echo "::error::Esos son colores de la roca: usa RocaAlma.alabastro, RocaAlma.atardecer o RocaTokens (no copies el número)."; exit 1
           fi
-          H=https://raw.githubusercontent.com/jforce15-coder/Hub-Spacioam/main
+          # Hub privado (Juan, 3-dic-2026): con la llave HUB_LECTURA si está; si no, raw público (mientras lo sea) y, al final,
+          # la copia servida en hub.spacioam.com. Si no hay de dónde, avisa y sigue con el pulso (no tumba el PR).
           mkdir -p /tmp/roca/ds/tokens /tmp/roca/tools
-          curl -sfL "$H/ds/tokens/roca.json" -o /tmp/roca/ds/tokens/roca.json && curl -sfL "$H/tools/roca-generar.js" -o /tmp/roca/tools/roca-generar.js
-          node /tmp/roca/tools/roca-generar.js --revisar --swift Alma/RocaTokens.swift
+          bajar() {   # $1 = ruta dentro del Hub
+            if [ -n "$HUB_LECTURA" ] && curl -sfL -H "Authorization: Bearer $HUB_LECTURA" "https://raw.githubusercontent.com/jforce15-coder/Hub-Spacioam/main/$1" -o "/tmp/roca/$1"; then return 0; fi
+            curl -sfL "https://raw.githubusercontent.com/jforce15-coder/Hub-Spacioam/main/$1" -o "/tmp/roca/$1" || curl -sfL "https://hub.spacioam.com/$1" -o "/tmp/roca/$1"
+          }
+          if bajar ds/tokens/roca.json && bajar tools/roca-generar.js; then
+            node /tmp/roca/tools/roca-generar.js --revisar --swift Alma/RocaTokens.swift
+          else
+            echo "::warning::No pude leer los tokens de la roca del Hub (privado y sin HUB_LECTURA): no comparo los tokens de la app esta vez."
+          fi
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Pruebas/RocaPulso/main.swift -o /tmp/roca-pulso
           /tmp/roca-pulso
 
