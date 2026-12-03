@@ -467,6 +467,16 @@ jobs:
       # La rueda de la roca (Hub #1209 T6): mantener la roca fuera de una llamada abre la rueda; lo que eliges llega por el
       # puente («alma» accion rueda, «almaRoca» tipo rueda) y la app abre directo Alma, Claudio, Maricarmen o el Modo Creator.
       # Y al revés: con Claudio en la llamada, la roca lo sabe (data-voz-agente). Lógica pura y el cableado.
+      # La franja de arriba del inicio (deslizar trae la barra de dirección) vive en la zona de la hora, nunca encima de los
+      # botones de arriba de la página: antes les robaba la mitad del toque (Juan, 3-dic-2026). Lógica pura y el cableado.
+      - name: Probar la franja de arriba
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/FranjaReglas.swift Pruebas/FranjaArriba/main.swift -o /tmp/franja
+          /tmp/franja
+          grep -q 'frame(height: FranjaReglas.alto(arriba: arribaVentana))' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::la franja de arriba del inicio debe medir FranjaReglas.alto (si no, tapa los botones de la página)"; exit 1; }
+          ! grep -q 'Color.clear.contentShape(Rectangle()).frame(maxWidth: .infinity).frame(height: 28)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::volvió la franja fija de 28 pt debajo de la hora: tapa los botones de arriba de la página"; exit 1; }
+
       - name: Probar la rueda de la roca
         if: env.SUBIR != 'true'
         run: |
