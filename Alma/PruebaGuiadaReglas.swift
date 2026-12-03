@@ -13,6 +13,13 @@ enum PruebaGuiadaReglas {
         return s.count > 600 ? String(s.prefix(600)) : s
     }
 
+    /// Con qué voz local se dice (Hub #1213, el banco de prueba): las conversaciones de ejemplo piden una voz por línea.
+    /// Solo alma, claudio o maricarmen (las voces locales gratis); cualquier otra cosa, o nada, es Alma.
+    static func voz(_ x: Any?) -> String {
+        let v = (x as? String ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        return ["alma", "claudio", "maricarmen"].contains(v) ? v : "alma"
+    }
+
     /// Cuánto se espera a que la voz local arme la frase entera antes de pasar a la del iPhone (s).
     static func espera(_ t: String) -> Double { min(20, max(5, 4 + Double(t.count) / 25)) }
 

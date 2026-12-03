@@ -30,5 +30,9 @@ revisa(R.cierre(oido: "funcionó", desdeInicio: 3, desdeCambio: 0.5, tope: 8) ==
 revisa(R.cierre(oido: "algo raro, tardó", desdeInicio: 4, desdeCambio: 1.7, tope: 8) == .listo, "1,6 s callado tras hablar: listo")
 revisa(R.cierre(oido: "bla bla", desdeInicio: 15, desdeCambio: 0.2, tope: 8) == .listo, "si no para de oír ruido, al tope + 6 s se cierra")
 
+// Con qué voz (las conversaciones de ejemplo del banco de prueba, Hub #1213)
+revisa(R.voz("claudio") == "claudio" && R.voz(" Maricarmen ") == "maricarmen" && R.voz("ALMA") == "alma", "las tres voces locales")
+revisa(R.voz(nil) == "alma" && R.voz("") == "alma" && R.voz("elevenlabs") == "alma" && R.voz(7) == "alma", "nada o algo desconocido: Alma")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Prueba guiada: OK.")
