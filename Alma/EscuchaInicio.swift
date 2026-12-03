@@ -137,7 +137,7 @@ final class EscuchaInicio {
         guard escuchando else { return }
         let quieto = Date().timeIntervalSince(ultimoCambio)
         // Solo «Alma» (sin pedido): despierta rápido (0,7 s quieto). Con pedido, espera 1,2 s para no cortar lo que piden.
-        if let a = conAlma, let pide = Conferencia.pedidoAAlma(a), quieto > (pide.isEmpty ? 0.7 : 1.2) { despertar(pide, texto: a); return }
+        if let a = conAlma, let pide = Conferencia.pedidoAAlma(a), quieto > (pide.isEmpty ? 0.7 : PedidoCalle.pausa) { despertar(pide, texto: a); return }
         if let l = limite, Date() >= l { agotar(); return }
         // El micrófono de la voz se abrió (o se cerró) mientras escuchaba, o iOS apagó el propio: se cambia al que corresponde.
         if compartido != VozNativa.shared.microfonoListo || (!compartido && !motor.isRunning) { otraVuelta(); return }

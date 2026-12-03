@@ -215,8 +215,10 @@ enum PedidoCalle {
     static let antesDelGatillo = 0.25   // segundos de audio antes del gatillo (el final de «Alma» no estorba: se quita)
     static let espera = 6.0             // sin pedido, se rinde a los 6 s de la señal (al menos 5, decisión de Juan)
     static let esperaAviso = 8.0
-    static let pausa = 1.2              // con pedido, la pausa que lo cierra
-    static let maximo = 12.0
+    /// Con pedido, la pausa que lo cierra; también el «Alma, …» de conferencia y del inicio (Juan, 3-dic-2026: «no me deja
+    /// terminar»: 1,2 → 1,8 s y el tope 12 → 25 s).
+    static let pausa = 1.8
+    static let maximo = 25.0
 
     /// Qué hacer cada vuelta: `pide` es lo que lleva el pedido (vacío si nada), `quieto` los segundos sin cambios del
     /// dictado y `lleva` los segundos desde la señal.

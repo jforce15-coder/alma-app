@@ -30,7 +30,9 @@ enum ClaudioLocalReglas {
     /// Segundos de silencio (sin cambios en lo que oye el dictado) que cierran la frase; si la frase queda colgando, más.
     /// Paciente (Juan, 26-nov-2026: «interrumpe constantemente y no deja terminar la idea… dice estoy en eso o comienza a
     /// trabajar sin que el usuario haya terminado»): 1,1 → 1,6 s; colgando 2 → 3 s; el tope de una frase, 25 → 60 s.
-    static let pausa = 1.6, pausaColgando = 3.0, tope = 60.0
+    /// Más paciente (Juan, 3-dic-2026: «a veces no me deja terminar, el tiempo de las pausas aún es demasiado corto»):
+    /// 1,6 → 2,1 s; colgando 3 → 3,8 s.
+    static let pausa = 2.1, pausaColgando = 3.8, tope = 60.0
     static let colgantes: Set<String> = ["y", "o", "que", "pero", "de", "del", "con", "para", "por", "en", "a", "al", "el", "la", "los", "las", "un", "una", "como", "porque", "si", "cuando", "mmm", "este", "entonces", "eh", "ehh", "em", "pues", "bueno", "mi", "tu", "su", "sus", "mis", "tambien", "ademas"]
 
     static func pausa(para texto: String) -> Double {
@@ -49,8 +51,9 @@ enum ClaudioLocalReglas {
     /// El dictado escribe con atraso (medio segundo o más): la pausa se cuenta desde la última vez que el micrófono oyó voz.
     /// Paciente (26-nov-2026): la pausa que cierra la frase depende de lo que lleva dicho. Una orden corta («¿qué hora es?»)
     /// va rápido; una instrucción larga (Juan piensa entre ideas) espera más; colgando («… y», «… para»), más todavía.
-    /// Antes era 0,7 s para todo y cortaba a Juan a media idea.
-    static let pausaVozCorta = 1.1, pausaVoz = 1.5, pausaVozLarga = 2.0, pausaVozColgando = 2.6, textoQuieto = 0.3
+    /// Antes era 0,7 s para todo y cortaba a Juan a media idea. 3-dic-2026 («aún es demasiado corto»): corta 1,1 → 1,3 s,
+    /// normal 1,5 → 2 s, larga 2 → 2,6 s, colgando 2,6 → 3,5 s.
+    static let pausaVozCorta = 1.3, pausaVoz = 2.0, pausaVozLarga = 2.6, pausaVozColgando = 3.5, textoQuieto = 0.3
     /// Corta: hasta `palabrasCorta` palabras. Larga: desde `palabrasLarga` palabras o `hablandoLarga` s hablando.
     static let palabrasCorta = 3, palabrasLarga = 10, hablandoLarga: TimeInterval = 4
     /// Al cerrar, el dictado termina de escribir lo último que oyó (endAudio); se espera su texto final como mucho esto.
@@ -58,9 +61,9 @@ enum ClaudioLocalReglas {
     static let esperaFinal = 0.35
     /// Un ruido que no se va (el micrófono «oye voz» sin parar) no deja la frase abierta para siempre: con el texto quieto
     /// este tiempo, va igual.
-    static let pausaColgandoMax = 5.0
+    static let pausaColgandoMax = 6.0   // por encima de pausaVozColgando
     /// Cuántas veces por frase se sigue escuchando la misma frase cuando el dictado la cierra solo (antes 2, solo colgando).
-    static let maxSeguidas = 4
+    static let maxSeguidas = 6
 
     /// La pausa que cierra esta frase. hablando: segundos desde que empezó la frase hasta la última voz oída.
     static func pausaVoz(para texto: String, hablando: TimeInterval = 0) -> Double {
