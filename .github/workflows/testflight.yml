@@ -464,6 +464,24 @@ jobs:
           xcrun swiftc Alma/CreatorReglas.swift Pruebas/Creator/main.swift -o /tmp/creator
           /tmp/creator
 
+      # La rueda de la roca (Hub #1209 T6): mantener la roca fuera de una llamada abre la rueda; lo que eliges llega por el
+      # puente («alma» accion rueda, «almaRoca» tipo rueda) y la app abre directo Alma, Claudio, Maricarmen o el Modo Creator.
+      # Y al revés: con Claudio en la llamada, la roca lo sabe (data-voz-agente). Lógica pura y el cableado.
+      - name: Probar la rueda de la roca
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/RuedaReglas.swift Pruebas/Rueda/main.swift -o /tmp/rueda
+          /tmp/rueda
+          grep -q 'case "rueda":' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::Puente no recibe la rueda de la roca ({ accion: rueda })"; exit 1; }
+          grep -q 'case "rueda":' Alma/RocaNavegador.swift || { echo "::error file=Alma/RocaNavegador.swift::la roca del navegador no manda la rueda ({ tipo: rueda })"; exit 1; }
+          grep -q 'static func rueda(_ que: Any?)' Alma/Puente.swift && grep -q 'RuedaReglas.accion' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::Puente.rueda debe decidir con RuedaReglas.accion"; exit 1; }
+          grep -q 'func hablarConClaudioDesdeRueda' Alma/VozNativa.swift && grep -q 'func hablarConMaricarmen' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::faltan las llamadas directas de la rueda (Claudio y Maricarmen)"; exit 1; }
+          grep -q 'if directoMaricarmen {' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::conectar debe pasar directo a Maricarmen cuando la eligieron en la rueda"; exit 1; }
+          grep -q 'RuedaReglas.esHub(w.url)' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::Puente.responder debe hablar solo con páginas del Hub (RuedaReglas.esHub): si el Navegador pasó a otra página, lo de la llamada no le llega"; exit 1; }
+          [ "$(grep -c 'guard m.frameInfo.isMainFrame else { return }' Alma/Puente.swift)" -ge 2 ] || { echo "::error file=Alma/Puente.swift::«voz» y «rueda» solo desde la página principal (m.frameInfo.isMainFrame), nunca desde un iframe"; exit 1; }
+          grep -q 'if RuedaReglas.esHub(nav.web.url) { nav.web.evaluateJavaScript(RuedaReglas.jsAgente' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::jsAgente solo a páginas del Hub (RuedaReglas.esHub)"; exit 1; }
+          grep -q 'onChange(of: voz.agente)' Alma/ContentView.swift && grep -q 'RuedaReglas.jsAgente' Alma/ContentView.swift && grep -q 'RuedaReglas.jsAgente' Alma/RocaNavegador.swift || { echo "::error file=Alma/ContentView.swift::la roca debe saber cuándo la llamada es con Claudio (RuedaReglas.jsAgente)"; exit 1; }
+
       # Saludos grabados (Hub #724): cuándo suena uno al abrir la llamada, cuál (nunca el mismo dos veces), cuándo se piden al
       # Hub y lo que va y viene. Lógica pura.
       - name: Probar los saludos grabados

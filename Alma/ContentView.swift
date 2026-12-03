@@ -144,6 +144,13 @@ struct ContentView: View {
             .onChange(of: textoActivo) { _, on in alma(abajo: on) }
             .onChange(of: mejora.estado) { _, _ in brilloRoca() }
             .onChange(of: voz.estado) { _, _ in brilloRoca() }   // la roca brilla durante la llamada de los tres toques
+            // La llamada es con Claudio (la rueda, el Modo calle o Alma lo pasó): la roca de la capa y la de la página lo saben
+            // (data-voz-agente, RuedaReglas.jsAgente; Hub #1209 T6) y viajan como Claudio; al volver Alma, se quita.
+            .onChange(of: voz.agente) { _, a in
+                let c = a == .claudio
+                roca.agente(c)
+                if RuedaReglas.esHub(nav.web.url) { nav.web.evaluateJavaScript(RuedaReglas.jsAgente(claudio: c)) }   // solo a páginas del Hub
+            }
             .onChange(of: voz.mostrado) { _, m in if let m { ponerEnChat(m) } }
             // Pausa de privacidad: Alma sabe en la llamada que ya no ve (y cuándo vuelve a ver). Nunca va lo de la pantalla.
             .onChange(of: nav.privada) { _, m in voz.avisarPrivacidad(m) }

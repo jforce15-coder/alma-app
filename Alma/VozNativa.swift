@@ -654,6 +654,54 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         if estado != .conectando { fichaLista = nil; agente = .alma; return false }
         return true
     }
+    /// La rueda de la roca (Hub #1209 T6, RuedaReglas.swift): elegiste Claudio. Se pide su conversación al Hub (vozClaudio,
+    /// solo el administrador principal, como en el Modo calle) y se abre directo con él, sin pasar por Alma. Si no está listo
+    /// o el Hub no contesta, se dice en la página y no se abre nada.
+    func hablarConClaudioDesdeRueda() {
+        guard estado == .lista || estado == .apagada else { avisar(); return }
+        guard companeroDeja(porVoz: false) else { return }
+        guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else {
+            emitir(["tipo": "error", "mensaje": "Abre Alma una vez con tu sesión para que pueda hablar con Claudio."]); return
+        }
+        paso(RuedaReglas.paso(.claudio))
+        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type")
+        r.timeoutInterval = 15
+        r.httpBody = try? JSONSerialization.data(withJSONObject: AgenteVoz.pedido(.claudio, token: token, sesion: sesion, motivo: "lo eligió en la rueda de la roca"))
+        URLSession.shared.dataTask(with: r) { [weak self] data, _, err in
+            let j = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch AgenteVoz.enCalle(j) {
+                case .abrir:
+                    if let j, !self.hablarConClaudio(ficha: j) {
+                        let m = ClaudioLocal.falta(j) ?? "ya hay otra llamada"
+                        self.paso("No pude abrir la llamada con Claudio: " + m); self.emitir(["tipo": "error", "mensaje": "No pude abrir la llamada con Claudio: " + m])
+                    }
+                case .comoPedido:
+                    self.paso("El Hub no da la conversación de Claudio a esta sesión")
+                    self.emitir(["tipo": "error", "mensaje": "Claudio solo está para el administrador principal."])
+                case .decir(let frase):
+                    self.paso("No pude pasar con Claudio: " + ((j?["error"] as? String) ?? err?.localizedDescription ?? "sin respuesta del Hub"))
+                    self.emitir(["tipo": "error", "mensaje": frase])
+                }
+            }
+        }.resume()
+    }
+    /// La rueda de la roca: elegiste Maricarmen. La llamada se abre sin pedir la ficha (la de respaldo) y, apenas se abre el
+    /// micrófono, sigue directo Maricarmen con la voz local (pasarAMaricarmen), sin pasar por Alma ni por ElevenLabs.
+    func hablarConMaricarmen() {
+        guard estado == .lista || estado == .apagada else { avisar(); return }
+        guard companeroDeja(porVoz: false) else { return }
+        paso(RuedaReglas.paso(.maricarmen))
+        desdePantalla = true; textoInicial = nil; conferencia = nil; porAviso = nil
+        directoMaricarmen = true
+        fichaLista = (VozNativa.fichaRespaldo, Date())   // hablar() no pide la ficha de Alma
+        hablar()   // con la ficha lista, conectar corre aquí mismo
+        directoMaricarmen = false   // nunca queda para la próxima llamada (p. ej. si faltó el permiso del micrófono)
+        if estado != .conectando { fichaLista = nil }
+    }
+    /// La llamada que se está abriendo va directo a Maricarmen (la rueda de la roca): conectar la pasa al abrir el micrófono.
+    private var directoMaricarmen = false
     /// Lo que escribes en el chat de la roca, durante la conversación.
     func escribir(_ t: String) {
         guard estado == .hablando, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -1145,7 +1193,14 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             } else if !microAntesDeFicha { AudioLlamada.shared.empezo() }   // abierto antes de la ficha: AudioLlamada ya empezó
             microAntesDeFicha = false
             paso("Micrófono abierto · conectando la voz")
-        } catch { fallo(AudioCalle.textoFallo(pasoMicrofono, codigo: (error as NSError).code)); return }
+        } catch { directoMaricarmen = false; fallo(AudioCalle.textoFallo(pasoMicrofono, codigo: (error as NSError).code)); return }
+        // La rueda de la roca (Hub #1209 T6): directo con Maricarmen, sin Alma ni ElevenLabs.
+        if directoMaricarmen {
+            directoMaricarmen = false
+            pasarAMaricarmen()
+            if local == nil { fallo(MaricarmenReglas.noLista) }
+            return
+        }
         // Voz de respaldo (Hub #657): sin señal, Alma va sin ElevenLabs desde el principio.
         if self.agente == .alma, (ficha["respaldo"] as? Bool) == true {
             if !arrancarRespaldo(frase: RespaldoReglas.fraseAlEmpezar) { fallo("No hay internet y la voz de respaldo no está lista: falta el permiso del dictado (Ajustes del iPhone → Alma → Reconocimiento de voz).", conexion: true) }
