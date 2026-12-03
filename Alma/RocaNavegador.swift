@@ -38,6 +38,8 @@ final class RocaNavegador: NSObject, ObservableObject, WKScriptMessageHandler, W
             zona = r; web.zona = r
         case "toques":
             alToques?((d["n"] as? NSNumber)?.intValue ?? 1)
+        case "rueda":   // la rueda de la roca (Hub #1209 T6): Alma, Claudio, Maricarmen o Creator, directo (Puente.rueda)
+            Puente.rueda(d["que"])
         case "lista":
             lista = true
             if let js = pendiente { pendiente = nil; web.evaluateJavaScript(js) }
@@ -64,6 +66,9 @@ final class RocaNavegador: NSObject, ObservableObject, WKScriptMessageHandler, W
 
     /// El brillo de Alma mientras escucha o escribe.
     func escuchar(_ on: Bool) { js("window.AlmaRoca && AlmaRoca.escuchar(\(on))") }
+
+    /// La llamada es con Claudio (o volvió Alma): la roca viaja y brilla como Claudio (RuedaReglas.jsAgente).
+    func agente(_ claudio: Bool) { js(RuedaReglas.jsAgente(claudio: claudio)) }
 }
 
 /// Deja tocar solo la roca: fuera de ella, el toque sigue a la página de abajo.

@@ -28,6 +28,8 @@ import WebKit
 ///   { accion: "companero", on, otra }        → Modo compañero de este dispositivo y si la llamada está en el otro (Companero.swift);
 ///                                              con él encendido, la voz de la llamada del otro suena aquí (Retransmision.swift)
 ///   { accion: "archivos", que: "nuevo" }      → entró un archivo en órbita: la ficha de la voz se pide otra vez (Alma ya lo sabe)
+///   { accion: "rueda", que }                → la rueda de la roca (Hub #1209 T6, RuedaReglas.swift): que = alma · claudio · maricarmen ·
+///                                              creator → la llamada directa (sin pasar por Alma) o el Modo Creator
 ///   { accion: "prueba", que, texto, id }     → Prueba guiada (PruebaGuiada.swift, Hub #1063): hola · decir · escuchar · callar
 ///                                              → AlmaPruebaGuiada.evento({ tipo: hola | dicho | oido, id, texto })
 /// Solo responde a páginas de hub.spacioam.com.
@@ -109,11 +111,17 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             Retransmision.shared.poner(companero: (d["on"] as? Bool) ?? false, sonido: (d["sonido"] as? Bool) ?? false)
             Retransmision.shared.alCerca = { [weak self] e in self?.responder("AlmaCompanero.cerca", [e]) }   // y lo que se ve, al momento (19-nov-2026)
         case "voz":
+            guard m.frameInfo.isMainFrame else { return }   // la llamada solo desde la página principal, nunca desde un iframe (revisión de seguridad, Hub #1209 T6)
             voz(d)
         case "prueba":   // Prueba guiada (Hub #1063, PruebaGuiada.swift): la voz local dice cada paso y escucha «funcionó», «no» o «algo raro»
             let pg = PruebaGuiada.shared
             pg.alEvento = { [weak self] e in self?.responder("AlmaPruebaGuiada.evento", [e]) }
             pg.manejar(d)
+        case "rueda":   // la rueda de la roca (Hub #1209 T6): lo que elegiste se abre directo
+            guard m.frameInfo.isMainFrame else { return }   // nunca desde un iframe: una página de afuera no puede taparla y abrir el micrófono
+            let v = VozNativa.shared
+            v.alEvento = { [weak self] e in self?.responder("AlmaVoz.evento", [e]) }   // como «voz»: la llamada se ve en esta página
+            Puente.rueda(d["que"])
         case "archivos":   // un archivo nuevo en órbita (Hub archivosorbita.js): la próxima llamada lleva la ficha con él
             if d["que"] as? String == "nuevo" { VozNativa.shared.fichaVieja() }
         case "navegador":   // llevaste a Alma hacia un lado en el inicio: se abre el navegador con la búsqueda lista
@@ -148,6 +156,22 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "salud":
             Salud.shared.manejar(d["que"] as? String ?? "leer") { [weak self] datos in self?.responder("AlmaSalud.datos", [datos]) }
         default: break
+        }
+    }
+
+    /// La rueda de la roca (Hub #1209 T6, RuedaReglas.swift), de las páginas del Hub («alma») y de la roca del navegador
+    /// («almaRoca», RocaNavegador.swift): Alma abre la llamada de siempre; Claudio y Maricarmen, su llamada directa sin pasar
+    /// por Alma; Creator, el Modo Creator. Mover no llega (lo hace la roca). En una llamada no se abre otra.
+    static func rueda(_ que: Any?) {
+        guard let d = RuedaReglas.destino(que) else { return }
+        let v = VozNativa.shared
+        switch RuedaReglas.accion(d, estado: v.estado.rawValue) {
+        case .creator: NotificationCenter.default.post(name: .abrirCreator, object: nil)
+        case .llamada(.alma): v.hablarDesdePantalla()
+        case .llamada(.claudio): v.hablarConClaudioDesdeRueda()
+        case .llamada(.maricarmen): v.hablarConMaricarmen()
+        case .llamada(.creator): NotificationCenter.default.post(name: .abrirCreator, object: nil)
+        case .nada: break
         }
     }
 
@@ -235,7 +259,11 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
     private func responder(_ funcion: String, _ args: [Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: args), let json = String(data: data, encoding: .utf8) else { return }
         let js = "window.\(funcion.split(separator: ".").first ?? "") && \(funcion).apply(null, \(json))"
-        DispatchQueue.main.async { self.web?.evaluateJavaScript(js) }
+        DispatchQueue.main.async {
+            // Solo a páginas del Hub: si el Navegador ya pasó a otra página, lo de la llamada (lo que dices y lo que responde) no le llega.
+            guard let w = self.web, RuedaReglas.esHub(w.url) else { return }
+            w.evaluateJavaScript(js)
+        }
     }
 }
 
