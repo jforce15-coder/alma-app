@@ -1328,7 +1328,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             guard let self, self.inicioLlamada == llamada, self.estado == .conectando || self.estado == .hablando, !self.inicioEnviado, self.ws != nil else { return }
             if self.estado == .conectando { self.decidirGrabado() }   // si el reloj de hablar() todavía no lo hizo
             let primero: String
-            if let r = reab, self.agente == .alma { primero = r.frase; self.volviendo = false }
+            if let r = reab, self.agente == .alma {   // con lo dicho al conectar guardado (3-dic-2026), sin frase: Alma lo escucha
+                primero = RespaldoReglas.fraseConDicho(r.frase, dicho: RespaldoReglas.hayDicho(self.colaVoz.compactMap { Data(base64Encoded: $0) })); self.volviendo = false
+            }
             else if let cambio {
                 primero = AgenteVoz.primerMensaje(cambio, ficha: fm, cierre: cierreVuelta); self.volviendo = false
                 if cambio == .alma, cuelgaVuelta, !cierreVuelta.isEmpty { self.cerrarTrasVuelta() }   // Alma cerró: cuelga si Juan no sigue
@@ -2970,7 +2972,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         viejo?.cancel(with: .goingAway, reason: nil); viejaSesion?.finishTasksAndInvalidate()
         local?.parar(); local = nil
         player.stop(); if engine.isRunning { player.play() }; finVozAlma = Date(); ventanasAlma = []; Retransmision.shared.corte(); BocinasGoogle.shared.corte()
-        inicioEnviado = false; antesDeFicha = []; colaVoz = []
+        // Lo dicho al conectar (Juan, 3-dic-2026): lo que Juan dijo y no llegó a mandarse se queda para la conexión nueva.
+        let dicho = RespaldoReglas.hayDicho(colaVoz.compactMap { Data(base64Encoded: $0) })
+        inicioEnviado = false; antesDeFicha = []; if !dicho { colaVoz = [] }
         cambiando = true   // mientras llega la conversación nueva no se cambia de agente
         estado = .conectando
         intentoConexion += 1   // el reloj de 12 s del intento que se cayó ya no cuenta
@@ -3006,9 +3010,12 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// nadie ha hablado, no saluda otra vez (SaludosGrabadosReglas.fraseAlEntrar).
     @discardableResult
     private func arrancarRespaldo(frase: String, nota: String? = nil, vigilar: Bool = true, hibrida: Bool = false) -> Bool {
-        let abre = SaludosGrabadosReglas.fraseAlEntrar(frase, yaSaludo: yaSaludo, retomar: retomarLlamada)
+        // Lo dicho al conectar (Juan, 3-dic-2026): si Juan ya pidió algo mientras conectaba, la voz nueva no saluda encima: lo oye.
+        let cola = colaVoz.compactMap { Data(base64Encoded: $0) }, dicho = RespaldoReglas.hayDicho(cola)
+        let abre = RespaldoReglas.fraseConDicho(SaludosGrabadosReglas.fraseAlEntrar(frase, yaSaludo: yaSaludo, retomar: retomarLlamada), dicho: dicho)
         guard let l = ClaudioLocal(respaldo: abre, hibrida: hibrida) else { paso("La voz de respaldo no está lista (falta el permiso del dictado o no está disponible)"); return false }
-        if abre != frase { paso("Ya saludó el saludo grabado: la voz " + (hibrida ? "híbrida" : "local") + " no saluda otra vez" + (abre.isEmpty ? " y te escucha" : "; dice el tema por retomar")) }
+        if dicho { l.oirAntes(cola); paso("Lo que dijiste mientras conectaba no se pierde: la voz " + (hibrida ? "híbrida" : "local") + " lo atiende" + (Senal.shared.hayRed ? "" : " (sin señal, queda guardado)")) }
+        else if abre != frase { paso("Ya saludó el saludo grabado: la voz " + (hibrida ? "híbrida" : "local") + " no saluda otra vez" + (abre.isEmpty ? " y te escucha" : "; dice el tema por retomar")) }
         local = l
         l.paso = { [weak self] t in self?.paso(t) }
         l.alEvento = { [weak self, weak l] ev in

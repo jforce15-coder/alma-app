@@ -245,21 +245,33 @@ final class ClaudioLocal: NSObject {
 
     // MARK: - Oír
 
-    private func oir(_ d: Data) {
-        // Duplex A: mientras habla también oye (si hay dictado encima); el resto del tiempo, como siempre.
-        guard !pensando, !cerrando, let p = pedido, Date() >= ocupadoHasta || encima else { return }
-        let hablando = Date() < ocupadoHasta
+    /// Lo dicho al conectar (RespaldoReglas.hayDicho; Juan, 3-dic-2026): lo que Juan dijo mientras la llamada conectaba. El
+    /// primer dictado lo oye antes que el micrófono en vivo y lo atiende como su primer turno; así ese pedido no se pierde.
+    private var dichoAntes: [Data] = []
+    func oirAntes(_ cola: [Data]) { dichoAntes = cola }
+
+    /// Un pedazo del micrófono (PCM 16 bits a 16 kHz) como búfer del dictado, con su volumen (rms).
+    private func bufer(_ d: Data) -> (AVAudioPCMBuffer, Float)? {
         let n = d.count / 2
-        guard n > 0, let buf = AVAudioPCMBuffer(pcmFormat: formatoOido, frameCapacity: AVAudioFrameCount(n)), let ch = buf.floatChannelData else { return }
+        guard n > 0, let buf = AVAudioPCMBuffer(pcmFormat: formatoOido, frameCapacity: AVAudioFrameCount(n)), let ch = buf.floatChannelData else { return nil }
         buf.frameLength = AVAudioFrameCount(n)
         var e: Float = 0
         d.withUnsafeBytes { (r: UnsafeRawBufferPointer) in
             let s = r.bindMemory(to: Int16.self)
             for i in 0..<n { let x = Float(Int16(littleEndian: s[i])) / 32768; ch[0][i] = x; e += x * x }
         }
+        return (buf, sqrt(e / Float(n)))
+    }
+
+    private func oir(_ d: Data) {
+        // Duplex A: mientras habla también oye (si hay dictado encima); el resto del tiempo, como siempre.
+        guard !pensando, !cerrando, let p = pedido, Date() >= ocupadoHasta || encima else { return }
+        let hablando = Date() < ocupadoHasta
+        guard let b = bufer(d) else { return }
+        let buf = b.0, rms = b.1
+        let n = Int(buf.frameLength)
         p.append(buf)
         // ¿Juan está hablando? Así la pausa se cuenta desde que calla, no desde que el dictado termina de escribir.
-        let rms = sqrt(e / Float(n))
         let voz = ClaudioLocalReglas.esVoz(rms: rms, piso: piso), silencio = ultimaVoz.map { Date().timeIntervalSince($0) } ?? 1
         vozSeguida = VozFluidaReglas.vozSeguida(vozSeguida, esVoz: voz, dt: Double(n) / 16000, silencio: silencio)
         if voz { ultimaVoz = Date() }
@@ -278,6 +290,12 @@ final class ClaudioLocal: NSObject {
         vuelta += 1; let mia = vuelta
         if sigue { previo = texto; seguidas += 1 } else { previo = ""; seguidas = 0; texto = ""; ultimoCambio = Date(); empezo = Date(); ultimaVoz = nil }
         desdePedido = Date(); cerrando = false; vozSeguida = 0
+        // Lo dicho al conectar: va primero en este dictado (una sola vez); la pausa se cuenta desde ahora.
+        if !dichoAntes.isEmpty {
+            let antes = dichoAntes; dichoAntes = []
+            for d in antes { if let b = bufer(d) { p.append(b.0); if ClaudioLocalReglas.esVoz(rms: b.1, piso: piso) { ultimaVoz = Date() } } }
+            paso?(String(format: "Oigo lo que dijiste mientras conectaba (%.1f s)", RespaldoReglas.segundosDeVoz(antes)))
+        }
         tarea = reconocedor.recognitionTask(with: p) { [weak self] r, e in
             DispatchQueue.main.async {
                 guard let self, self.vivo, self.vuelta == mia, !self.pensando else { return }

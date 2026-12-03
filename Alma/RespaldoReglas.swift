@@ -224,4 +224,43 @@ enum RespaldoReglas {
         guard v.count < maxPendientes else { return nil }
         return v + [Pendiente(texto: String(t.prefix(1500)), cuando: ahora)]
     }
+
+    // MARK: - Lo dicho al conectar (Juan, 3-dic-2026)
+
+    /* «Alma, a pesar de que está conectando, ya está escuchando… si por alguna razón no logra conectarse, entonces guardamos
+       ese pedido que hizo el usuario y volvemos a intentar reconectar. Y si no, queda como una memoria temporal para
+       ejecutarse cuando vuelva a tener señal.» Lo que Juan dice mientras conecta queda en la cola del micrófono (PCM de 16
+       bits a 16 kHz). Antes, al pasar a la voz de respaldo o al reabrir, esa cola se borraba y el pedido se perdía. Ahora:
+       · si en la cola hay voz de verdad (`hayDicho`), la voz de respaldo no saluda encima: la oye primero con el dictado y la
+         atiende como el primer turno (sin internet, se guarda con los pedidos sin red y se manda al volver la señal);
+       · al reabrir la conexión, la cola con voz se queda y Alma no abre con su frase: escucha lo que ya se dijo. */
+
+    /// Lo que cuenta como voz en un pedazo de la cola (el mismo umbral que «Juan ya habla» al conectar) y cuánta hace falta.
+    static let umbralDicho: Float = 0.04
+    static let minDicho: Double = 0.25
+
+    /// Segundos de voz en la cola del micrófono (PCM 16 bits mono, little endian): suma los pedazos que pasan el umbral.
+    static func segundosDeVoz(_ cola: [Data], hz: Double = 16000) -> Double {
+        var seg = 0.0
+        for d in cola {
+            let n = d.count / 2
+            guard n > 0 else { continue }
+            var e: Float = 0
+            d.withUnsafeBytes { (r: UnsafeRawBufferPointer) in
+                for i in 0..<n {
+                    let lo = UInt16(r[2 * i]), hi = UInt16(r[2 * i + 1])
+                    let x = Float(Int16(bitPattern: lo | (hi << 8))) / 32768
+                    e += x * x
+                }
+            }
+            if (e / Float(n)).squareRoot() > umbralDicho { seg += Double(n) / hz }
+        }
+        return seg
+    }
+
+    /// ¿Juan dijo algo mientras conectaba? (voz de verdad en la cola, no la señal ni silencio)
+    static func hayDicho(_ cola: [Data]) -> Bool { segundosDeVoz(cola) >= minDicho }
+
+    /// La frase con la que entra una voz nueva: si Juan ya dijo algo, ninguna (lo escucha y lo atiende).
+    static func fraseConDicho(_ frase: String, dicho: Bool) -> String { dicho ? "" : frase }
 }

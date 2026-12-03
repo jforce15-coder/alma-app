@@ -500,8 +500,8 @@ jobs:
           # Un solo saludo (Juan, 25-nov-2026): la voz local o híbrida de Alma solo se abre en VozNativa.arrancarRespaldo,
           # con la frase que ya pasó por SaludosGrabadosReglas.fraseAlEntrar (si sonó el grabado, no saluda otra vez).
           N="$(grep -rn "ClaudioLocal(respaldo:" Alma | wc -l | tr -d ' ')"
-          if [ "$N" != "1" ] || ! grep -q "ClaudioLocal(respaldo: abre," Alma/VozNativa.swift || ! grep -q "let abre = SaludosGrabadosReglas.fraseAlEntrar(" Alma/VozNativa.swift; then
-            echo "::error::Un solo saludo: la voz local o híbrida de Alma se abre solo con arrancarRespaldo(frase:) de VozNativa, que pasa la frase por SaludosGrabadosReglas.fraseAlEntrar. Llama a arrancarRespaldo en vez de crear ClaudioLocal(respaldo:) aparte."; exit 1
+          if [ "$N" != "1" ] || ! grep -q "ClaudioLocal(respaldo: abre," Alma/VozNativa.swift || ! grep -q "let abre = RespaldoReglas.fraseConDicho(SaludosGrabadosReglas.fraseAlEntrar(" Alma/VozNativa.swift; then
+            echo "::error::Un solo saludo: la voz local o híbrida de Alma se abre solo con arrancarRespaldo(frase:) de VozNativa, que pasa la frase por SaludosGrabadosReglas.fraseAlEntrar y RespaldoReglas.fraseConDicho (si Juan ya dijo algo al conectar, no saluda encima). Llama a arrancarRespaldo en vez de crear ClaudioLocal(respaldo:) aparte."; exit 1
           fi
           xcrun swiftc Alma/SaludosGrabadosReglas.swift Pruebas/SaludosGrabados/main.swift -o /tmp/saludos-grabados
           /tmp/saludos-grabados
