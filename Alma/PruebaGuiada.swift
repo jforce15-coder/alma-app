@@ -8,7 +8,8 @@ import UIKit
 /// lista, la del iPhone, y queda anotado. Lo que se oye se reconoce en el teléfono y vuelve como texto: el Hub lo entiende
 /// (pruebaOido_), así hay una sola regla para la pantalla y el Modo calle.
 ///   { accion: "prueba", que: "hola" }                       → AlmaPruebaGuiada.evento({ tipo: "hola", version })
-///   { accion: "prueba", que: "decir", texto, id }           → … ({ tipo: "dicho", id }) al terminar de decirlo
+///   { accion: "prueba", que: "decir", texto, id, voz? }     → … ({ tipo: "dicho", id }) al terminar de decirlo
+///     voz: alma (si no viene) · claudio · maricarmen: las conversaciones de ejemplo del banco de prueba (Hub #1213)
 ///   { accion: "prueba", que: "escuchar", id, segundos }     → … ({ tipo: "oido", id, texto }) ("" si no oyó nada)
 ///   { accion: "prueba", que: "callar" }
 /// Escuchar no le quita el sonido a las otras apps (la sesión se mezcla) y, al terminar, el audio se suelta.
@@ -31,7 +32,7 @@ final class PruebaGuiada: NSObject, AVAudioPlayerDelegate {
     func manejar(_ d: [String: Any]) {
         switch d["que"] as? String ?? "" {
         case "hola": alEvento?(["tipo": "hola", "version": 1])
-        case "decir": decir(d["texto"] as? String ?? "", id: d["id"] as? String ?? "")
+        case "decir": decir(d["texto"] as? String ?? "", id: d["id"] as? String ?? "", voz: PruebaGuiadaReglas.voz(d["voz"]))
         case "escuchar": escuchar(id: d["id"] as? String ?? "", segundos: (d["segundos"] as? NSNumber)?.doubleValue ?? 8)
         case "callar": callar()
         default: break
@@ -40,13 +41,13 @@ final class PruebaGuiada: NSObject, AVAudioPlayerDelegate {
 
     // MARK: - Decir (la voz local de Alma)
 
-    private func decir(_ texto: String, id: String) {
+    private func decir(_ texto: String, id: String, voz: String = "alma") {
         callar()
         let t = PruebaGuiadaReglas.paraDecir(texto)
         guard !t.isEmpty else { avisar(["tipo": "dicho", "id": id]); return }
         idDicho = id
         VozNativa.sesionEscucha()   // se mezcla: las otras apps siguen sonando
-        VocesLocales.shared.decirEntera(t, .alma, espera: PruebaGuiadaReglas.espera(t)) { [weak self] wav in
+        VocesLocales.shared.decirEntera(t, VozKokoroReglas.Personaje(rawValue: voz) ?? .alma, espera: PruebaGuiadaReglas.espera(t)) { [weak self] wav in
             DispatchQueue.main.async {
                 guard let self, self.idDicho == id else { return }
                 if let wav, let p = try? AVAudioPlayer(data: wav) {
