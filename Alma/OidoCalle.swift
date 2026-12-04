@@ -215,16 +215,62 @@ enum PedidoCalle {
     static let antesDelGatillo = 0.25   // segundos de audio antes del gatillo (el final de «Alma» no estorba: se quita)
     static let espera = 6.0             // sin pedido, se rinde a los 6 s de la señal (al menos 5, decisión de Juan)
     static let esperaAviso = 8.0
-    /// Con pedido, la pausa que lo cierra; también el «Alma, …» de conferencia y del inicio (Juan, 3-dic-2026: «no me deja
-    /// terminar»: 1,2 → 1,8 s y el tope 12 → 25 s).
-    static let pausa = 1.8
-    static let maximo = 25.0
+    /// Con pedido, la pausa que lo cierra; también el «Alma, …» de conferencia y del inicio. Juan, 3-dic-2026 («no me deja
+    /// terminar»): 1,2 → 1,8 s y el tope 12 → 25 s. Juan, 4-dic-2026, segunda vez («en modo inicio me corta a media
+    /// explicación; no hablo tan pausado»): la pausa ya no es una sola. Depende de lo que lleva dicho, como en la voz local
+    /// (ClaudioLocalReglas.pausaVoz): una orden corta va rápido, una explicación larga espera más y una frase que queda
+    /// colgando («… y», «… para que») espera más todavía. El tope 25 → 60 s. Se cuenta con el dictado quieto (llega ~0,5 s
+    /// después de la voz), por eso cada una va un poco por encima de la de la voz local.
+    static let pausaSoloAlma = 0.7, pausaCorta = 1.8, pausaNormal = 2.4, pausaLarga = 3.0, pausaColgando = 4.0
+    static let palabrasCorta = 3, palabrasLarga = 10
+    static let maximo = 60.0
+    static let colgantes: Set<String> = ["y", "o", "que", "pero", "de", "del", "con", "para", "por", "en", "a", "al", "el", "la",
+        "los", "las", "un", "una", "como", "porque", "si", "cuando", "mmm", "este", "entonces", "eh", "ehh", "em", "pues",
+        "bueno", "mi", "tu", "su", "sus", "mis", "tambien", "ademas", "le", "les", "lo", "se", "me", "te", "nos", "sin",
+        "sobre", "hasta", "desde", "donde", "quien", "cual", "mientras", "aunque", "ni", "e", "u", "osea", "digamos"]
+
+    /// Las palabras de lo dicho, sin acentos, mayúsculas ni signos.
+    static func palabras(_ t: String) -> [String] {
+        let llano = t.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es"))
+        return llano.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+    }
+
+    /// La pausa (segundos con el dictado quieto) que cierra este pedido. La única regla del «Alma, …»: la usan el Modo
+    /// calle, la conferencia y la escucha del inicio.
+    static func pausa(para pide: String) -> Double {
+        let p = palabras(pide)
+        guard let ultima = p.last else { return pausaSoloAlma }
+        if colgantes.contains(ultima) { return pausaColgando }
+        if p.count >= palabrasLarga { return pausaLarga }
+        return p.count <= palabrasCorta ? pausaCorta : pausaNormal
+    }
+
+    /// ¿Ya se manda el pedido? Con algo dicho, a su pausa o al tope.
+    static func listo(pide: String, quieto: Double, lleva: Double = 0) -> Bool {
+        quieto > pausa(para: pide) || lleva > maximo
+    }
+
+    /// El dictado de Apple cerró la frase por su cuenta (resultado final) en una pausa corta. Antes eso mandaba el pedido
+    /// de inmediato y cortaba a Juan a media idea: ahora, si todavía no pasó su pausa, se sigue escuchando el MISMO pedido.
+    static func seguir(pide: String, quieto: Double, lleva: Double = 0) -> Bool {
+        !palabras(pide).isEmpty && !listo(pide: pide, quieto: quieto, lleva: lleva)
+    }
+
+    /// Lo que ya se dijo más lo que escribe el dictado nuevo del mismo pedido.
+    static func unir(_ previo: String, _ nuevo: String) -> String {
+        let a = previo.trimmingCharacters(in: .whitespacesAndNewlines), b = nuevo.trimmingCharacters(in: .whitespacesAndNewlines)
+        if a.isEmpty { return b }
+        if b.isEmpty { return a }
+        var x = a
+        while let u = x.last, ".…".contains(u) { x.removeLast() }   // el dictado anterior cerró con punto: la frase sigue
+        return x + " " + b
+    }
 
     /// Qué hacer cada vuelta: `pide` es lo que lleva el pedido (vacío si nada), `quieto` los segundos sin cambios del
     /// dictado y `lleva` los segundos desde la señal.
     enum Paso: Equatable { case sigue, mandar, rendirse }
     static func paso(pide: String, quieto: Double, lleva: Double, cerro: Bool, aviso: Bool) -> Paso {
-        if !pide.isEmpty { return quieto > pausa || cerro || lleva > maximo ? .mandar : .sigue }
+        if !pide.isEmpty { return listo(pide: pide, quieto: quieto, lleva: lleva) || cerro ? .mandar : .sigue }
         return lleva > (aviso ? esperaAviso : espera) || cerro ? .rendirse : .sigue
     }
 

@@ -26,6 +26,9 @@ final class EscuchaInicio {
     private var tarea: SFSpeechRecognitionTask?
     private var vuelta = 0
     private var actual = "", ultimoCambio = Date(), desde = Date()
+    /// «Alma, …» a medias: el dictado cerró en una pausa corta y Juan no había terminado (PedidoCalle.seguir). La vuelta
+    /// siguiente empieza con esto y le suma lo nuevo (Juan, 4-dic-2026: «en modo inicio me corta a media explicación»).
+    private var arrastre: String?
     private var reloj: Timer?
     private var pagina = false, enLlamada = false
     private var limite: Date?, agotado = false   // el minuto del Modo Inicio; agotado = ya pasó sin «Alma» (en espera)
@@ -117,14 +120,15 @@ final class EscuchaInicio {
         candado.lock(); let viejo = pedido; pedido = p; candado.unlock()
         viejo?.endAudio()
         vuelta += 1; let mia = vuelta
-        actual = ""; conAlma = nil; ultimoCambio = Date(); desde = Date()
+        if let a = arrastre { actual = a; conAlma = a } else { actual = ""; conAlma = nil; ultimoCambio = Date(); desde = Date() }
         tarea = reconocedor?.recognitionTask(with: p) { [weak self] r, e in
             DispatchQueue.main.async {
                 guard let self, self.vuelta == mia, self.escuchando else { return }
                 if let r {
-                    let t = r.bestTranscription.formattedString
+                    let base = self.arrastre, nuevo = r.bestTranscription.formattedString
+                    let t = base.map { PedidoCalle.unir($0, nuevo) } ?? nuevo
                     if t != self.actual { self.actual = t; self.ultimoCambio = Date() }
-                    self.conAlma = Conferencia.versionConAlma(r)
+                    self.conAlma = base.map { PedidoCalle.unir($0, Conferencia.versionConAlma(r) ?? nuevo) } ?? Conferencia.versionConAlma(r)
                     // Al cerrar la vuelta (o si falla) primero se mira si la llamaron; solo si no, se empieza otra.
                     if r.isFinal, !self.llamaron() { self.otraVuelta() }
                 } else if e != nil, !self.llamaron() { self.otraVuelta() }
@@ -136,8 +140,12 @@ final class EscuchaInicio {
     private func revisar() {
         guard escuchando else { return }
         let quieto = Date().timeIntervalSince(ultimoCambio)
-        // Solo «Alma» (sin pedido): despierta rápido (0,7 s quieto). Con pedido, espera 1,2 s para no cortar lo que piden.
-        if let a = conAlma, let pide = Conferencia.pedidoAAlma(a), quieto > (pide.isEmpty ? 0.7 : PedidoCalle.pausa) { despertar(pide, texto: a); return }
+        // Solo «Alma» (sin pedido): despierta rápido (0,7 s quieto). Con pedido, espera su pausa (PedidoCalle.pausa(para:):
+        // más larga si es una explicación o si quedó colgando) y mientras tanto no se cambia de vuelta.
+        if let a = conAlma, let pide = Conferencia.pedidoAAlma(a) {
+            if PedidoCalle.listo(pide: pide, quieto: quieto, lleva: Date().timeIntervalSince(desde)) { despertar(pide, texto: a) }
+            return
+        }
         if let l = limite, Date() >= l { agotar(); return }
         // El micrófono de la voz se abrió (o se cerró) mientras escuchaba, o iOS apagó el propio: se cambia al que corresponde.
         if compartido != VozNativa.shared.microfonoListo || (!compartido && !motor.isRunning) { otraVuelta(); return }
@@ -147,11 +155,15 @@ final class EscuchaInicio {
     /// ¿Dijeron «Alma» en esta vuelta? Entonces despierta y no se empieza otra.
     private func llamaron() -> Bool {
         guard let a = conAlma, let pide = Conferencia.pedidoAAlma(a) else { return false }
+        // El dictado cerró en una pausa corta y Juan no ha terminado: el mismo pedido sigue en la vuelta nueva.
+        if PedidoCalle.seguir(pide: pide, quieto: Date().timeIntervalSince(ultimoCambio), lleva: Date().timeIntervalSince(desde)) {
+            arrastre = a; otraVuelta(); return true
+        }
         despertar(pide, texto: a); return true
     }
 
     private func otraVuelta() {
-        let t = actual.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = arrastre == nil ? actual.trimmingCharacters(in: .whitespacesAndNewlines) : ""   // el pedido a medias sigue, no es contexto
         if !t.isEmpty { previo.append(t); if previo.count > 4 { previo.removeFirst(previo.count - 4) } }
         // Mismo micrófono y sigue encendido: solo una vuelta nueva. Si cambió (o se apagó), se vuelve a abrir.
         if compartido == VozNativa.shared.microfonoListo && (compartido || motor.isRunning) { nuevaVuelta() }
@@ -173,7 +185,7 @@ final class EscuchaInicio {
     func detener() { limite = nil; previo = []; guard escuchando || reloj != nil else { return }; parar(); VozNativa.soltarAudio() }
 
     /// Pasó el minuto sin que nadie dijera «Alma»: se suelta lo escuchado (no se manda ni se guarda nada) y queda en espera.
-    private func agotar() { agotado = true; actual = ""; previo = []; detener() }
+    private func agotar() { agotado = true; actual = ""; previo = []; arrastre = nil; detener() }
 
     /// Dijiste «Alma…»: pasa al modo conferencia, que atiende lo que pediste y sigue escuchando (hasta 7 min sin «Alma»).
     private func despertar(_ pide: String, texto: String) {
@@ -181,7 +193,7 @@ final class EscuchaInicio {
         var ctx = previo
         let antes = Conferencia.antesDeAlma(texto)
         if !antes.isEmpty { ctx.append(antes) }
-        parar(); limite = nil; previo = []; enLlamada = true
+        parar(); limite = nil; previo = []; arrastre = nil; enLlamada = true
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         // Encendida por «Alma» (no con el botón): se apaga sola a los 7 min sin que la vuelvan a llamar y al salir de la app.
         Conferencia.shared.encender(pedido: pide, contexto: ctx, alFallar: { [weak self] in self?.liberar() }, apagarTras: 7 * 60, porVoz: true)
