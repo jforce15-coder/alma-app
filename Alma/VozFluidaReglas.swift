@@ -27,7 +27,11 @@ enum VozFluidaReglas {
 
     // MARK: - La frase de espera (con el tecleo)
 
-    static let esperaPrimera: TimeInterval = 4, esperaSegunda: TimeInterval = 10, esperaAviso: TimeInterval = 18
+    /// Guardia 4-dic-2026 (pedido pc1796399207361): en Modo calle sonaron «Ahorita te digo» (4 s) y el puente del Hub (7 s,
+    /// cuenta como la segunda), el aviso esperaba a los 18 s y Juan colgó a los 16 s sin oír nada más. Ahora la segunda va a
+    /// los 8 s y el aviso honesto («Sigo en eso, te aviso.») a los 12 s; ninguna sale a menos de `esperaHueco` s de la anterior.
+    static let esperaPrimera: TimeInterval = 4, esperaSegunda: TimeInterval = 8, esperaAviso: TimeInterval = 12
+    static let esperaHueco: TimeInterval = 3.5
     /// Variedad (Juan, 2-dic-2026: «agregar más variedad a esos mensajes para que no sea siempre lo mismo»): al menos cinco
     /// por intención, y nunca una de las últimas que se dijeron en la llamada (`recientes`).
     static let frasesEspera = ["Mmm, déjame ver.", "Un momento.", "Dame un segundo.", "A ver.", "Déjame revisar.", "Ahorita te digo."]
@@ -42,7 +46,9 @@ enum VozFluidaReglas {
 
     /// ¿Ya toca una frase de espera? `dichas`: cuántas sonaron en este turno (el puente del Hub cuenta como la primera).
     /// Como mucho tres por turno (la tercera es el aviso).
-    static func tocaEspera(desde: Date, ahora: Date, dichas: Int) -> Bool {
+    /// `ultima`: cuándo sonó la frase anterior (o el puente) de este turno; la que sigue espera `esperaHueco` s.
+    static func tocaEspera(desde: Date, ahora: Date, dichas: Int, ultima: Date? = nil) -> Bool {
+        if let u = ultima, ahora.timeIntervalSince(u) < esperaHueco { return false }
         let t = ahora.timeIntervalSince(desde)
         switch dichas {
         case 0: return t >= esperaPrimera
