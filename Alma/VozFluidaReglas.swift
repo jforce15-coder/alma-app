@@ -11,8 +11,12 @@ import Foundation
 ///     seguidas), espaciadas: ver abajo. Rápido, nada.
 ///   · Primero la respuesta rápida del Hub (acción calleRapida, vozfluida.js: sin IA o el modelo rápido, ~1-3 s). Si hace
 ///     falta la secretaria, el Hub manda un puente («Claro, ya lo hago.») que se dice ya, y se pide la acción calle de siempre.
-///   · Duplex A (Juan eligió A, 24-nov-2026; inspirado en PersonaPlex/Moshi, con lo que ya hay): Juan la puede interrumpir,
-///     Alma piensa antes con el texto parcial del dictado y, si Juan habla largo, un «ajá» muy bajito en una pausa.
+///   · Duplex A (Juan eligió A, 24-nov-2026; inspirado en PersonaPlex/Moshi, con lo que ya hay): Juan la puede interrumpir
+///     y Alma piensa antes con el texto parcial del dictado. El «ajá» en sus pausas ya no existe (Juan, 4-dic-2026: «empieza
+///     la voz o hablarme mientras yo estoy a media instrucción… primero distrae y después confunde»).
+///   · Paciente (Juan, 4-dic-2026): si Juan sigue hablando mientras Alma piensa, no era el final de su idea: el tecleo y la
+///     frase de espera callan al instante, lo pensado se tira y lo nuevo se junta con lo de antes en el mismo pedido
+///     (`retoma`). Ni el tecleo ni una frase de espera empiezan mientras se oye su voz (`calladoParaSonar`).
 ///   · Cada turno deja el tiempo de cada tramo en el Hub (acción vozLocal, evento turno: VOZ_LOCAL_TIEMPOS).
 /// Metas: primera palabra ≤ 2 s tras callar Juan en lo simple; ≤ 4 s con la secretaria (contando el puente).
 /// Alma no se queda callada ni dice «sin internet» con red (Juan, 24-nov-2026, build 443: «Alma saluda y luego nunca
@@ -47,7 +51,9 @@ enum VozFluidaReglas {
     /// ¿Ya toca una frase de espera? `dichas`: cuántas sonaron en este turno (el puente del Hub cuenta como la primera).
     /// Como mucho tres por turno (la tercera es el aviso).
     /// `ultima`: cuándo sonó la frase anterior (o el puente) de este turno; la que sigue espera `esperaHueco` s.
-    static func tocaEspera(desde: Date, ahora: Date, dichas: Int, ultima: Date? = nil) -> Bool {
+    /// `juanVoz`: la última vez que se oyó a Juan mientras Alma piensa; con su voz de hace menos de `calladoParaSonar`, nada.
+    static func tocaEspera(desde: Date, ahora: Date, dichas: Int, ultima: Date? = nil, juanVoz: Date? = nil) -> Bool {
+        if juanHabla(juanVoz, ahora: ahora) { return false }
         if let u = ultima, ahora.timeIntervalSince(u) < esperaHueco { return false }
         let t = ahora.timeIntervalSince(desde)
         switch dichas {
@@ -98,8 +104,11 @@ enum VozFluidaReglas {
     /// Suena `tecleoTras` después de que Juan calla, en trozos cortos (`tecleoTrozo` cada `tecleoCada`: la cola nunca crece y
     /// al llegar la respuesta casi no queda tecleo delante de su voz). Nunca encima de Alma (ni de una frase de espera).
     static let tecleoTras: TimeInterval = 0.8, tecleoCada: TimeInterval = 0.3, tecleoTrozo: TimeInterval = 0.28
-    static func tocaTecleo(encendido: Bool, pensando: Bool, desde: Date, ahora: Date, almaHablaHasta: Date?) -> Bool {
-        guard encendido, pensando, ahora.timeIntervalSince(desde) >= tecleoTras else { return false }
+    /// Ningún sonido de trabajo (tecleo ni frase de espera) mientras se oye a Juan: solo con él callado al menos esto.
+    static let calladoParaSonar: TimeInterval = 0.6
+    static func juanHabla(_ juanVoz: Date?, ahora: Date) -> Bool { juanVoz.map { ahora.timeIntervalSince($0) < calladoParaSonar } ?? false }
+    static func tocaTecleo(encendido: Bool, pensando: Bool, desde: Date, ahora: Date, almaHablaHasta: Date?, juanVoz: Date? = nil) -> Bool {
+        guard encendido, pensando, ahora.timeIntervalSince(desde) >= tecleoTras, !juanHabla(juanVoz, ahora: ahora) else { return false }
         if let h = almaHablaHasta, ahora < h { return false }
         return true
     }
@@ -269,28 +278,17 @@ enum VozFluidaReglas {
         return silencio < 0.15 ? antes : 0
     }
 
-    // MARK: - Duplex A · el «ajá»
+    // MARK: - Paciente · Juan sigue hablando mientras Alma piensa (Juan, 4-dic-2026)
 
-    /// Si Juan lleva hablando `ajaTras` o más, en una pausa natural (entre `ajaPausaMin` y `ajaPausaMax` de silencio: antes
-    /// de que se cierre su turno), un «ajá» muy bajito con la misma voz. Como mucho uno cada `ajaCada`; nunca encima de su
-    /// voz (solo en la pausa) y con el interruptor de Ajustes → Voces locales.
-    static let ajaTras: TimeInterval = 8, ajaCada: TimeInterval = 8, ajaPausaMin: TimeInterval = 0.3, ajaPausaMax: TimeInterval = 0.55
-    static let ajaVolumen: Float = 0.35
-    static let ajas = ["Ajá.", "Mm."]
-    static func tocaAja(encendido: Bool, hablaDesde: Date?, ultimaVoz: Date?, ultimoAja: Date?, ahora: Date) -> Bool {
-        guard encendido, let d = hablaDesde, let v = ultimaVoz, v.timeIntervalSince(d) >= ajaTras else { return false }
-        let pausa = ahora.timeIntervalSince(v)
-        guard pausa >= ajaPausaMin && pausa <= ajaPausaMax else { return false }
-        if let u = ultimoAja, ahora.timeIntervalSince(u) < ajaCada { return false }
-        return true
-    }
-    /// El audio más bajito (PCM 16 bits): el «ajá» no tapa nada.
-    static func bajar(_ pcm: Data, a v: Float) -> Data {
-        let n = pcm.count / 2
-        var m = [Int16](repeating: 0, count: n)
-        _ = m.withUnsafeMutableBytes { pcm.copyBytes(to: $0, count: n * 2) }
-        for i in m.indices { m[i] = Int16(max(-32767, min(32767, (Float(Int16(littleEndian: m[i])) * v).rounded()))).littleEndian }
-        return m.withUnsafeBufferPointer { Data(buffer: $0) }
+    /// Llamada del 4-dic: Juan dijo «revisa si los huéspedes de tal apartamento…», hizo una pausa y siguió «…si pidieron early check-in»;
+    /// Alma ya había tomado el turno, sonaba el tecleo y lo que siguió diciendo se tiraba (el micrófono no contaba mientras
+    /// pensaba). Tres minutos después le preguntó «¿qué necesitabas revisar?». Ahora, mientras piensa, el micrófono sigue: si
+    /// es Juan de verdad (la misma regla que para interrumpirla: voz seguida y palabras que no son el eco de su frase de
+    /// espera) y dentro de `retomaVentana` desde que calló, no era el final de su idea: Alma deja de trabajar y lo escucha.
+    /// Pasada la ventana (en una reunión otros hablan mientras ella busca), no se tira lo que está pensando.
+    static let retomaVentana: TimeInterval = 10
+    static func retoma(vozSeguida: TimeInterval, parcial: String, diciendo: String, desdeQueCallo: TimeInterval) -> Bool {
+        desdeQueCallo <= retomaVentana && interrumpe(vozSeguida: vozSeguida, parcial: parcial, diciendo: diciendo)
     }
 
     // MARK: - El tiempo de cada tramo

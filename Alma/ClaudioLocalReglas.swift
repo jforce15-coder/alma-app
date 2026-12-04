@@ -112,6 +112,30 @@ enum ClaudioLocalReglas {
         return x + " " + b
     }
 
+    // MARK: - El dictado que vuelve a empezar tras una pausa (Juan, 4-dic-2026: «no se sabe dónde se quedó, si escuchó»)
+
+    /// En la llamada del 4-dic Juan habló ~25 s y a Alma le llegaron 13 palabras, solo el final («Pieza o si hay alguien que
+    /// la tenía programada…»): el dictado de iOS, tras una pausa, a veces vuelve a empezar su texto en el mismo pedido y lo de
+    /// antes desaparecía. ¿Este texto nuevo es un reinicio y no una corrección? Lo es si empieza distinto que el anterior y,
+    /// además, el anterior cerró su tramo (iOS lo marca) o el nuevo es mucho más corto (la mitad o menos de 3 palabras o más).
+    static func esReinicio(anterior: String, nuevo: String, tramoCerrado: Bool = false) -> Bool {
+        let a = AgenteVoz.normal(anterior).split(separator: " "), n = AgenteVoz.normal(nuevo).split(separator: " ")
+        guard let pa = a.first, let pn = n.first, pa != pn else { return false }
+        return tramoCerrado || (a.count >= 3 && n.count * 2 <= a.count)
+    }
+
+    /// Lo ya confirmado de este pedido: si el dictado volvió a empezar, lo que tenía escrito se queda.
+    static func acumular(confirmado: String, anterior: String, nuevo: String, tramoCerrado: Bool = false) -> String {
+        esReinicio(anterior: anterior, nuevo: nuevo, tramoCerrado: tramoCerrado) ? unir(confirmado, anterior) : confirmado
+    }
+
+    /// ¿Este mensaje lo dijo o escribió Juan? Los que arma la app para Alma («(Terminé de hablar…)», el recordatorio, un
+    /// aviso) van entre paréntesis: esos no se juntan con lo que Juan siga diciendo.
+    static func deJuan(_ t: String) -> Bool {
+        let x = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !x.isEmpty && !x.hasPrefix("(")
+    }
+
     /// ¿Este trozo del micrófono es voz? Más fuerte que 3 veces el ruido de fondo (y nunca por debajo de 0,02; la limpieza
     /// de voz lleva la voz a 0,08).
     static let vozMinima: Float = 0.02, margenVoz: Float = 3

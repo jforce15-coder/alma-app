@@ -53,7 +53,8 @@ final class ClaudioLocal: NSObject {
     private var pensando = false
     private var reloj: Timer?
     /// Voz local fluida (Juan, 24-nov-2026; VozFluidaReglas.swift): el tecleo suave y la frase de espera con su misma voz, la
-    /// respuesta rápida del Hub primero, el tiempo de cada tramo y Duplex A (interrumpir, pensar antes y el «ajá»).
+    /// respuesta rápida del Hub primero, el tiempo de cada tramo y Duplex A (interrumpir y pensar antes; el «ajá» ya no existe:
+    /// Juan, 4-dic-2026, «empieza la voz mientras yo estoy a media instrucción»).
     private var relojEspera: Timer?, esperaDesde = Date(), esperasDichas = 0, esperaUltimaEn: Date?, ultimaEspera: String?, ultimoPuente = ""
     /// Las últimas frases de espera de la llamada: ninguna se repite (VozFluidaReglas.elegirEspera).
     private var recientesEspera: [String] = []
@@ -67,7 +68,15 @@ final class ClaudioLocal: NSObject {
     private var especEspera: ((VozFluidaReglas.Rapida?) -> Void)?
     /// Duplex A: el dictado sigue mientras habla (`encima`); `dicho` cuenta las frases (una interrumpida ya no sigue).
     private var encima = false, dicho = 0, vozSeguida: TimeInterval = 0, interrumpida = false
-    private var ajaAudio: Data?, ultimoAja: Date?, preparandoAja = false
+    /// Paciente (Juan, 4-dic-2026: «Alma tiene que esperar a que yo termine… a veces empieza el tapping o la voz mientras yo
+    /// estoy a media instrucción»). `turnoJuan`: lo que Juan dijo y Alma está pensando; mientras tanto el micrófono sigue y,
+    /// si Juan sigue hablando, Alma deja de trabajar y lo junta con lo nuevo (VozFluidaReglas.retoma, `retomar`). nil si el
+    /// turno lo armó la app (un aviso, un recordatorio): eso no se junta. `turnosJuan` cuenta los turnos: una respuesta de
+    /// un turno ya retomado no se dice.
+    private var turnoJuan: String?, turnosJuan = 0
+    /// El dictado que vuelve a empezar tras una pausa (ClaudioLocalReglas.acumular): lo confirmado de este pedido, el último
+    /// texto crudo que escribió y si iOS marcó el fin de su tramo.
+    private var confirmado = "", crudo = "", tramoCerrado = false
     private var vivo = true
     private var llamadas = 0
     /// La secretaria en paralelo (VozFluidaReglas; Hub vozparalelo.js): el turno, si la rápida ya decidió y la respuesta de la
@@ -147,7 +156,7 @@ final class ClaudioLocal: NSObject {
     }
 
     /// La voz neural del personaje (Voz local conversacional, VozNeuralReglas): la voz gratis y Kokoro; la del iPhone solo de
-    /// último recurso, por frase y anotada. TODO lo que dice (saludo, frases de espera, «ajá», respuestas) va por aquí.
+    /// último recurso, por frase y anotada. TODO lo que dice (saludo, frases de espera, respuestas) va por aquí.
     private static func voces(_ p: VozKokoroReglas.Personaje?, voz: AVSpeechSynthesisVoice?, ajustes: ClaudioLocalReglas.Ajustes, hz: Int) -> (HablaPorFrases, String) {
         let iphone = MotorIphone(voz: voz, ajustes: ajustes)
         guard let p else { return (HablaPorFrases(principal: nil, respaldo: iphone, hz: hz), "") }
@@ -213,7 +222,7 @@ final class ClaudioLocal: NSObject {
         guard vivo else { return }
         if let b = o["user_audio_chunk"] as? String { if let d = Data(base64Encoded: b) { oir(d) }; return }
         switch o["type"] as? String ?? "" {
-        case "user_message": if let t = o["text"] as? String { finHabla = Date(); tramos = .init(); midiendo = true; turno(t) }
+        case "user_message": if let t = o["text"] as? String { finHabla = Date(); tramos = .init(); midiendo = true; turnoJuan = ClaudioLocalReglas.deJuan(t) ? t : nil; turno(t) }
         case "contextual_update": if let t = o["text"] as? String { notas = Array((notas + [String(t.prefix(400))]).suffix(3)) }
         default: break
         }
@@ -269,7 +278,8 @@ final class ClaudioLocal: NSObject {
 
     private func oir(_ d: Data) {
         // Duplex A: mientras habla también oye (si hay dictado encima); el resto del tiempo, como siempre.
-        guard !pensando, !cerrando, let p = pedido, Date() >= ocupadoHasta || encima else { return }
+        // Paciente: mientras piensa lo que Juan dijo, también oye (por si sigue hablando: revisarPensando).
+        guard !pensando || turnoJuan != nil, !cerrando, let p = pedido, Date() >= ocupadoHasta || encima else { return }
         let hablando = Date() < ocupadoHasta
         guard let b = bufer(d) else { return }
         let buf = b.0, rms = b.1
@@ -294,6 +304,7 @@ final class ClaudioLocal: NSObject {
         vuelta += 1; let mia = vuelta
         if sigue { previo = texto; seguidas += 1 } else { previo = ""; seguidas = 0; texto = ""; ultimoCambio = Date(); empezo = Date(); ultimaVoz = nil }
         desdePedido = Date(); cerrando = false; vozSeguida = 0
+        confirmado = ""; crudo = ""; tramoCerrado = false
         // Lo dicho al conectar: va primero en este dictado (una sola vez); la pausa se cuenta desde ahora.
         if !dichoAntes.isEmpty {
             let antes = dichoAntes; dichoAntes = []
@@ -302,17 +313,23 @@ final class ClaudioLocal: NSObject {
         }
         tarea = reconocedor.recognitionTask(with: p) { [weak self] r, e in
             DispatchQueue.main.async {
-                guard let self, self.vivo, self.vuelta == mia, !self.pensando else { return }
+                guard let self, self.vivo, self.vuelta == mia, !self.pensando || self.turnoJuan != nil else { return }
                 if let r {
-                    let t = ClaudioLocalReglas.unir(self.previo, r.bestTranscription.formattedString)
+                    // iOS a veces vuelve a empezar el texto tras una pausa: lo de antes se queda (ClaudioLocalReglas.acumular).
+                    let nuevo = r.bestTranscription.formattedString, antes = self.confirmado
+                    self.confirmado = ClaudioLocalReglas.acumular(confirmado: self.confirmado, anterior: self.crudo, nuevo: nuevo, tramoCerrado: self.tramoCerrado)
+                    if self.confirmado != antes { self.paso?("Dictado: volvió a empezar tras una pausa; lo de antes se queda") }
+                    self.crudo = nuevo; self.tramoCerrado = r.speechRecognitionMetadata != nil
+                    let t = ClaudioLocalReglas.unir(self.previo, ClaudioLocalReglas.unir(self.confirmado, nuevo))
                     if self.texto.isEmpty && !t.isEmpty { self.empezo = Date() }
                     if t != self.texto { self.texto = t; self.ultimoCambio = Date() }
+                    if self.pensando { if r.isFinal { self.nuevoPedido(sigue: true) }; return }   // mientras piensa solo oye (revisarPensando)
                     if r.isFinal && !self.hablandoAhora {   // mientras habla, lo decide revisarHablando
                         if self.sigueColgando() { return }
                         self.cerrarFrase()
                     }
                 } else if e != nil {
-                    if self.hablandoAhora { self.soltarPedido(); return }   // el dictado de encima se cansó: revisarHablando abre otro
+                    if self.hablandoAhora || self.pensando { self.soltarPedido(); return }   // el de encima (o el de mientras piensa) se cansó: revisar abre otro
                     // Sin voz por un rato (o el dictado se cansó): si ya dijo algo, eso va; si no, se vuelve a escuchar (con un
                     // respiro, para no dar vueltas si el dictado falla al instante).
                     if !self.texto.isEmpty { if self.sigueColgando() { return }; self.cerrarFrase(); return }
@@ -338,7 +355,8 @@ final class ClaudioLocal: NSObject {
     }
 
     private func revisar() {
-        guard vivo, !pensando else { return }
+        guard vivo else { return }
+        if pensando { revisarPensando(); return }
         if hablandoAhora { revisarHablando(); return }
         if pedido == nil { nuevoPedido(); return }
         guard !cerrando else { return }
@@ -347,9 +365,33 @@ final class ClaudioLocal: NSObject {
         if texto.isEmpty && Date().timeIntervalSince(desdePedido) > 50 { nuevoPedido(); return }
         // Duplex A · pensar antes: con el texto parcial quieto, la respuesta rápida en especulativo (solo Alma; solo lee).
         if modo == .respaldo, VozFluidaReglas.especular(texto: texto, ultimoCambio: ultimoCambio, ahora: Date(), yaPedido: especTexto) { especular(texto) }
-        // Duplex A · el «ajá»: Juan habla largo y hace una pausa natural.
-        if ajaAudio != nil, VozFluidaReglas.tocaAja(encendido: VocesLocales.shared.aja, hablaDesde: texto.isEmpty ? nil : empezo, ultimaVoz: ultimaVoz,
-                                                    ultimoAja: ultimoAja, ahora: Date()) { sonarAja() }
+    }
+
+    /// Paciente: Alma piensa lo que Juan dijo y el micrófono sigue. Si es Juan de verdad (VozFluidaReglas.retoma: la misma
+    /// regla que para interrumpirla, y poco después de que calló), no había terminado su idea: `retomar`.
+    private func revisarPensando() {
+        guard turnoJuan != nil, !cerrando else { return }
+        if pedido == nil { nuevoPedido(); return }
+        let diciendo = (ultimaEspera ?? "") + " " + ultimoPuente
+        let callo = finHabla.map { Date().timeIntervalSince($0) } ?? 0
+        guard !texto.isEmpty, VozFluidaReglas.retoma(vozSeguida: vozSeguida, parcial: texto, diciendo: diciendo, desdeQueCallo: callo) else { return }
+        retomar()
+    }
+
+    /// Juan siguió hablando mientras Alma pensaba: el tecleo y la frase de espera callan ya, lo que estaba pensando se tira
+    /// (su respuesta ya no se dice) y lo que Juan dijo antes queda al principio de esta misma frase. Cuando termine, va todo
+    /// junto como un solo pedido. Antes lo que seguía diciendo se perdía (el micrófono no contaba mientras pensaba).
+    private func retomar() {
+        guard let antes = turnoJuan else { return }
+        paso?("Sigues hablando: Alma deja de trabajar y te escucha (lo de antes y lo nuevo van juntos)")
+        turnosJuan += 1; llamadas += 1; parTurno = ""; parCompletoGuardado = nil
+        olvidarEspec(); pararEspera(); habla.cancelar(); almaHablaHasta = nil
+        emitir(["type": "interruption", "interruption_event": ["event_id": 0]])   // VozNativa tira el tecleo o la frase que faltaba por sonar
+        pensando = false; turnoJuan = nil
+        emitir(["type": "agent_tool_response", "agent_tool_response": ["tool_name": modo == .claudio ? "claudio_local" : "respaldo"]])
+        if modo == .claudio, let u = historial.last, !u.deClaudio { historial.removeLast() }   // va otra vez, completo
+        previo = ClaudioLocalReglas.unir(antes, previo); texto = ClaudioLocalReglas.unir(antes, texto)
+        ultimoCambio = Date(); seguidas = 0; midiendo = false; interrumpida = false
     }
 
     /// Duplex A · interrumpir: mientras habla, el dictado de encima oye; si es Juan de verdad (voz seguida y palabras que no
@@ -387,7 +429,9 @@ final class ClaudioLocal: NSObject {
         texto = ""; soltarPedido()
         if t.isEmpty { nuevoPedido(); return }
         midiendo = true
+        turnoJuan = t
         turno(t)
+        if pensando { nuevoPedido() }   // Paciente: mientras piensa, el micrófono sigue por si Juan no había terminado
     }
 
     // MARK: - Pensar (el Hub)
@@ -428,7 +472,7 @@ final class ClaudioLocal: NSObject {
         for h in r.herramientas { emitir(["type": "agent_tool_response", "agent_tool_response": ["tool_name": h]]) }   // el Panel de Claudio
         emitir(["type": "agent_tool_response", "agent_tool_response": ["tool_name": "claudio_local"]])
         historial = ClaudioLocalReglas.sumar(historial, .init(deClaudio: true, texto: r.hablar))
-        pensando = false
+        pensando = false; turnoJuan = nil
         decir(r.hablar, audio: r.audio) { [weak self] in
             guard let self else { return }
             if let pv = r.poner, !r.volver { self.ponerVoz(pv); return }
@@ -488,6 +532,7 @@ final class ClaudioLocal: NSObject {
         guard Senal.shared.hayRed else { olvidarEspec(); guardarSinRed(t); return }
         guard let h = hubDatos() else { paso?("Voz de respaldo: sin sesión del Hub"); decir(RespaldoReglas.fraseSinRespuesta); return }
         pensando = true
+        turnosJuan += 1; let esteTurno = turnosJuan
         empezarEspera()
         emitir(["type": "agent_tool_request", "agent_tool_request": ["tool_name": "respaldo"]])   // trabaja: no se cuelga por silencio
         guard modo == .respaldo else { pedirCompleto(t, conNotas: conNotas, h); return }
@@ -503,7 +548,7 @@ final class ClaudioLocal: NSObject {
             self.post(VozFluidaReglas.pedidoSenal(token: h.1, sesion: h.2, turno: turno, contesto: contesto, yaRapida: ya), a: h.0, timeout: 20) { [weak self] j, _ in self?.aprenderChico(j) }
         }
         rapidaPara(t, texto: conNotas, usarEspec: sinNotas, h, turno: turno) { [weak self] r, deRed, esp, delHub in
-            guard let self, self.vivo, self.pensando, self.parTurno == turno else { return }
+            guard let self, self.vivo, self.pensando, self.parTurno == turno, self.turnosJuan == esteTurno else { return }   // Juan siguió hablando: ya no
             self.parRapidaLista = true
             self.tramos.rapida = Date().timeIntervalSince(t0); self.tramos.especulativo = esp && r != nil
             self.tramos.rapidaLlega = r?.llega; self.tramos.rapidaHub = r?.hub
@@ -577,7 +622,7 @@ final class ClaudioLocal: NSObject {
     /// Ya contestó el Hub (o no hay a quién preguntar): sin frase de espera, y el micrófono vuelve a contar al terminar de hablar.
     private func dejarDePensar() {
         pararEspera()
-        pensando = false
+        pensando = false; turnoJuan = nil
         emitir(["type": "agent_tool_response", "agent_tool_response": ["tool_name": "respaldo"]])
     }
 
@@ -722,7 +767,7 @@ final class ClaudioLocal: NSObject {
         relojEspera = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             guard let self, self.vivo, self.pensando else { return }
             self.ponerPantalla(VozFluidaReglas.pantalla(pensando: true, desde: self.esperaDesde, ahora: Date()))
-            guard VozFluidaReglas.tocaEspera(desde: self.esperaDesde, ahora: Date(), dichas: self.esperasDichas, ultima: self.esperaUltimaEn) else { return }
+            guard VozFluidaReglas.tocaEspera(desde: self.esperaDesde, ahora: Date(), dichas: self.esperasDichas, ultima: self.esperaUltimaEn, juanVoz: self.ultimaVoz) else { return }
             // Una sola voz: en la híbrida, solo las frases que ya están guardadas con la voz de Alma (si no hay, el tecleo sigue).
             let hib = self.hibrida && self.hibridaSigue, guardadas = self.fijas
             let vale: (String) -> Bool = { f in !hib || guardadas[VozHibridaReglas.clave(f)] != nil }
@@ -735,7 +780,8 @@ final class ClaudioLocal: NSObject {
         }
         relojTecleo = Timer.scheduledTimer(withTimeInterval: VozFluidaReglas.tecleoCada, repeats: true) { [weak self] _ in
             guard let self, self.vivo,
-                  VozFluidaReglas.tocaTecleo(encendido: VocesLocales.shared.tecleo, pensando: self.pensando, desde: self.esperaDesde, ahora: Date(), almaHablaHasta: self.almaHablaHasta) else { return }
+                  VozFluidaReglas.tocaTecleo(encendido: VocesLocales.shared.tecleo, pensando: self.pensando, desde: self.esperaDesde, ahora: Date(), almaHablaHasta: self.almaHablaHasta,
+                                             juanVoz: self.ultimaVoz) else { return }   // nunca encima de Juan (Paciente)
             self.teclas &+= 1
             self.emitir(["type": "audio", "audio_event": ["audio_base_64": VozFluidaReglas.tecleo(semilla: self.teclas, hz: self.hz).base64EncodedString()]])
         }
@@ -758,7 +804,6 @@ final class ClaudioLocal: NSObject {
     /// Mientras suena, el tecleo calla.
     private func decirEspera(_ f: String) {
         esperasDichas += 1; esperaUltimaEn = Date(); ultimaEspera = f; recientesEspera = VozFluidaReglas.recordar(recientesEspera, f)
-        preparandoAja = false
         let guardada = fijas[VozHibridaReglas.clave(f)]
         switch VozFluidaReglas.vozEspera(hibrida: hibrida && hibridaSigue, guardada: guardada != nil) {
         case .nada:   // Una sola voz (Juan, 2-dic-2026): sin su audio guardado, en la híbrida no la dice la voz local
@@ -783,27 +828,6 @@ final class ClaudioLocal: NSObject {
             guard let self else { return }
             self.almaHablaHasta = max(self.habla.finCola ?? Date(), Date()).addingTimeInterval(0.3)
         })
-    }
-
-    // MARK: - Duplex A · el «ajá»
-
-    /// El «ajá» se arma una vez por llamada (con la voz local, sin sonar) y se guarda bajito: así suena al instante.
-    private func prepararAja() {
-        guard ajaAudio == nil, !preparandoAja, VocesLocales.shared.aja, habla.conKokoro, let a = VozFluidaReglas.ajas.first else { return }
-        preparandoAja = true
-        var pcm = Data()
-        habla.decir(a, trozo: { pcm.append($0) }, fin: { [weak self] in
-            guard let self else { return }
-            self.preparandoAja = false
-            if !pcm.isEmpty { self.ajaAudio = VozFluidaReglas.bajar(pcm, a: VozFluidaReglas.ajaVolumen) }
-        })
-    }
-
-    private func sonarAja() {
-        guard let a = ajaAudio else { return }
-        ultimoAja = Date()
-        paso?("Ajá (hablas largo)")
-        for d in ClaudioLocalReglas.trozos(a) { emitir(["type": "audio", "audio_event": ["audio_base_64": d.base64EncodedString()]]) }
     }
 
     /// La primera voz de la respuesta: cierra la medición del turno.
@@ -870,7 +894,6 @@ final class ClaudioLocal: NSObject {
         ocupadoHasta = .distantFuture
         texto = ""; soltarPedido()
         dicho += 1; let mio = dicho
-        preparandoAja = false   // si el «ajá» se estaba armando, esta frase lo cancela (se arma en el próximo silencio)
         // Lo de después corre una sola vez, aunque la frase se repita tras una interrupción (trasInterrupcion).
         let una = UnaVez(dado), luego: (() -> Void)? = dado == nil ? nil : { una.correr() }
         ultimaFrase = (t, audio, luego); empezoDecir = Date(); finVoz = nil; tFrase = Date()
@@ -915,13 +938,12 @@ final class ClaudioLocal: NSObject {
         })
     }
 
-    /// Terminó de sonar (y no la interrumpieron): escucha con un dictado nuevo (el de encima pudo oír su eco) y, la primera
-    /// vez, arma el «ajá». Si lo de después ocupó la voz (poner_voz) o ya piensa otra cosa, no.
+    /// Terminó de sonar (y no la interrumpieron): escucha con un dictado nuevo (el de encima pudo oír su eco). Si lo de
+    /// después ocupó la voz (poner_voz) o ya piensa otra cosa, no.
     private func trasHablar() {
         encima = false
         guard !pensando, ocupadoHasta != .distantFuture else { return }
         soltarPedido(); nuevoPedido()
-        prepararAja()
     }
 
     /// Suelta el dictado de ahora; lo que llegue tarde de él ya no cuenta (otra vuelta).

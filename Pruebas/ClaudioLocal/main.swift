@@ -62,6 +62,24 @@ revisa(!R.seguir(texto: fa, empezo: t0, ultimaVoz: t0.addingTimeInterval(59.9), 
 revisa(R.maxSeguidas >= 6, "el dictado puede cerrar solo varias veces la misma frase larga sin cortarla")
 revisa(R.unir(fa, "Mi socio del 1102") == "Necesito que me prepares un borrador para Mi socio del 1102", "lo nuevo se suma a lo dicho, sin el punto de en medio")
 revisa(R.unir("", "hola") == "hola" && R.unir("hola", "") == "hola", "sin nada antes o sin nada nuevo, queda lo que hay")
+
+// El dictado que vuelve a empezar tras una pausa (Juan, 4-dic-2026: de ~25 s hablados llegaron 13 palabras, solo el final)
+let largo = "Necesito que revises la limpieza de hoy en el edificio de la zona diez"
+revisa(R.esReinicio(anterior: largo, nuevo: "Pieza o si"), "tras la pausa el dictado empezó de cero con algo mucho más corto: es un reinicio")
+var conf = R.acumular(confirmado: "", anterior: largo, nuevo: "Pieza o si")
+let juntoReinicio = R.unir(conf, "Pieza o si hay alguien que la tenía programada y no la hizo")
+revisa(juntoReinicio.hasPrefix("Necesito que revises") && juntoReinicio.hasSuffix("y no la hizo"), "lo de antes se queda y se le suma lo nuevo (no llega solo el final)")
+conf = R.acumular(confirmado: conf, anterior: "Pieza o si", nuevo: "Pieza o si hay alguien")
+revisa(conf == largo, "lo que sigue creciendo en el mismo tramo no se vuelve a sumar")
+revisa(!R.esReinicio(anterior: "necesito que revises la", nuevo: "Necesito que revises la limpieza"), "el texto que crece no es reinicio")
+revisa(!R.esReinicio(anterior: "ola alma revisa", nuevo: "Hola, Alma, revisa"), "una corrección del dictado (del mismo largo) no es reinicio")
+revisa(!R.esReinicio(anterior: "cambia el botón de pagos por favor", nuevo: "cambia"), "si empieza igual, no es reinicio aunque sea corto")
+revisa(R.esReinicio(anterior: "revisa la reserva de hoy", nuevo: "y si pidió early", tramoCerrado: true), "iOS marcó el fin del tramo y lo nuevo empieza distinto: reinicio aunque no sea más corto")
+revisa(!R.esReinicio(anterior: "", nuevo: "hola") && !R.esReinicio(anterior: "hola", nuevo: ""), "sin texto antes o después, nada")
+
+// Lo que manda la app no se junta con lo que Juan siga diciendo
+revisa(R.deJuan("revisa por favor si los huéspedes de hoy"), "lo que dijo Juan (el pedido del «Alma, …») es suyo")
+revisa(!R.deJuan("(Terminé de hablar. Responde ahora, breve)") && !R.deJuan("(Aviso de la app, no lo dije yo: …)") && !R.deJuan("  "), "lo que arma la app, no")
 revisa(R.esVoz(rms: 0.08, piso: 0.01) && !R.esVoz(rms: 0.015, piso: 0.002), "la voz limpia (0,08) es voz; un susurro de ruido no")
 revisa(!R.esVoz(rms: 0.05, piso: 0.02), "en un lugar ruidoso hace falta más que el ruido de fondo")
 var pz: Float = 0.01
