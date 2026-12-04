@@ -172,7 +172,8 @@ jobs:
       # tamaños, con los mismos números que la web. Alma/RocaTokens.swift sale de ds/tokens/roca.json del Hub (se compara
       # con el de main del Hub: si alguien cambia un número a mano en un solo lado, falla). Solo Alma/RocaAlma.swift dibuja
       # la roca y nadie más usa sus colores (Wearables y el mapa usan RocaAlma.alabastro y RocaAlma.atardecer). Su pulso
-      # respira siempre, la gelatina crece y rebota con la voz y no se congela con un nivel inválido. Lógica pura.
+      # respira siempre, la gelatina crece y rebota con la voz y no se congela con un nivel inválido. Un solo brillo interno
+      # (Juan, 4-dic-2026): las expresiones lo tiñen, nunca suman otro. Lógica pura.
       - name: Probar una sola roca, sus tokens y su pulso
         if: env.SUBIR != 'true'
         env:
@@ -198,8 +199,20 @@ jobs:
           fi
           # Un solo objeto (Juan, 4-dic-2026): el tamaño, el estirón y el aplastón van sobre la roca entera (halo + piedra +
           # cara), nunca sobre una capa suelta.
-          if perl -0ne 'exit((/^\s*(brillo|piedra|LogoAlma\([^\n]*\))\s*\n\s*\.(scaleEffect|rotationEffect)\((?!hace)/m) ? 0 : 1)' Alma/RocaAlma.swift; then
+          if perl -0ne 'exit((/^\s*(brillo|piedra(\([^\n]*\))?|brilloInterno\([^\n]*\)|LogoAlma\([^\n]*\))\s*\n\s*\.(scaleEffect|rotationEffect)\((?!hace)/m) ? 0 : 1)' Alma/RocaAlma.swift; then
             echo "::error::La roca es un solo objeto: pon scaleEffect y rotationEffect sobre el ZStack de la roca entera (halo, piedra y cara juntos), no sobre una capa."; exit 1
+          fi
+          # Un solo brillo interno (Juan, 4-dic-2026: «nunca los glow internos van a ser adicionales: siempre el del botón roca,
+          # el oficial»): la única luz dentro de la piedra es brilloInterno de RocaAlma (los colores y la fuerza de RocaTokens);
+          # una expresión solo lo tiñe con luzColor (RocaBrillo). Nada de otra capa de luz, blur ni resplandor sobre la roca.
+          if [ "$(grep -c 'func brilloInterno(' Alma/RocaAlma.swift)" != 1 ] || [ "$(grep -c 'RadialGradient(' Alma/RocaAlma.swift)" != 4 ] || grep -qE '\.blur\(|blendMode\(|Color\(red: 1, green: 0\.97' Alma/RocaAlma.swift; then
+            echo "::error file=Alma/RocaAlma.swift::La roca tiene un solo brillo interno (brilloInterno, con RocaTokens.luz*): no le sumes otra capa de luz, blur ni resplandor; para cambiar su color usa RocaAlma(luzColor:)."; exit 1
+          fi
+          if grep -rlE 'RocaTokens\.luz|RocaBrillo\.' Alma | grep -v -e '^Alma/RocaAlma.swift$' -e '^Alma/RocaPulso.swift$' -e '^Alma/RocaTokens.swift$'; then
+            echo "::error::Solo RocaAlma pinta el brillo interno de la roca: desde otra pantalla, tíñelo con RocaAlma(luzColor:)."; exit 1
+          fi
+          if grep -rn -A3 'RocaAlma(diametro' Alma | grep -E '\.(overlay|shadow|blur|brightness|blendMode)\('; then
+            echo "::error::Nada de luz extra sobre la roca (overlay, sombra, blur, brillo): tiñe su brillo interno con RocaAlma(luzColor:)."; exit 1
           fi
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Pruebas/RocaPulso/main.swift -o /tmp/roca-pulso
           /tmp/roca-pulso

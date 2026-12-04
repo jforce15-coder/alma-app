@@ -43,5 +43,24 @@ gel.paso(tg + 0.016, nivel: .nan); gel.paso(.nan, nivel: 0.5)
 ok([gel.v, gel.w].allSatisfy { $0.isFinite }, "5 · un nivel o un reloj inválido no la rompen")
 ok(RocaTokens.ciclo == 3.6 && RocaTokens.Gelatina.resorte == 0.34 && RocaTokens.Gelatina.amortiguacion == 0.36, "5 · los mismos números que la web (roca.json)")
 
+// 6 · un solo brillo interno (Juan, 4-dic-2026): suave, blanco cálido con tono anaranjado; una expresión lo tiñe, no suma otro
+let reposo = RocaTokens.luzNucleo + RocaTokens.luzTinte, rojo: UInt32 = 0xFF5A48
+func canales(_ c: UInt32) -> [UInt32] { [(c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF] }
+ok(RocaTokens.luzFuerza > 0 && RocaTokens.luzFuerza <= 0.7, "6 · el brillo interno es más suave (fuerza ≤ 0,7)")
+ok(RocaTokens.luzTinte.allSatisfy { let k = canales($0); return k[0] > k[1] && k[1] > k[2] && k[2] >= 0x90 }, "6 · su tinte es blanco cálido con tono anaranjado (nada de naranja saturado)")
+ok(RocaBrillo.mezcla(0x000000, hacia: 0xFFFFFF, 0.5) == 0x808080 && RocaBrillo.mezcla(0x123456, hacia: nil, 1) == 0x123456 && RocaBrillo.mezcla(0x123456, hacia: 0xFFFFFF, .nan) == 0x123456, "6 · la mezcla de colores (y sin color o con k inválido, el mismo)")
+ok(RocaBrillo.colores(nil) == reposo && RocaBrillo.colores(rojo, tine: 0) == reposo, "6 · sin expresión, el brillo es exacto el de reposo")
+let enojado = RocaBrillo.colores(rojo)
+ok(enojado.suffix(3).allSatisfy { $0 == rojo } && canales(enojado[0])[1] < canales(reposo[0])[1] && enojado[0] != rojo, "6 · con enojo el brillo oficial se pone rojo (el tinte entero; el núcleo, en parte)")
+var fu = RocaBrillo.Fundido()
+ok(fu.ahora(5, quieto: false) == reposo, "6 · al empezar, el brillo de reposo")
+fu.cambia(a: rojo, t: 10, quieto: false)
+let medio = fu.ahora(10 + RocaTokens.luzFundido / 2, quieto: false)
+ok(fu.ahora(10, quieto: false) == reposo && fu.ahora(10 + RocaTokens.luzFundido, quieto: false) == enojado && medio != reposo && medio != enojado, "6 · cambia de color con un fundido, sin saltos")
+fu.cambia(a: nil, t: 10 + RocaTokens.luzFundido / 2, quieto: false)
+ok(fu.ahora(10 + RocaTokens.luzFundido / 2, quieto: false) == medio && fu.ahora(100, quieto: false) == reposo, "6 · si cambia a mitad, sigue desde donde iba y vuelve a su color de reposo")
+fu.cambia(a: rojo, t: 200, quieto: true)
+ok(fu.ahora(200, quieto: true) == enojado, "6 · con «reducir movimiento», el color cambia sin fundido")
+
 if fallas > 0 { print("\(fallas) falla(s)"); exit(1) }
 print("Todo bien.")

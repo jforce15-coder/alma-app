@@ -81,3 +81,53 @@ enum RocaPulso {
         }
     }
 }
+
+// EL BRILLO INTERNO (Juan, 4-dic-2026: «el glow interno del botón roca está muy fuerte… un poquito más blanco, pero siempre
+// con un tono anaranjado» y «nunca los glow internos van a ser adicionales: siempre el del botón roca, el oficial»). Uno solo
+// (RocaAlma.brilloInterno), blanco cálido con tono melocotón y su fuerza (RocaTokens.luz*). Una expresión no le suma otra
+// luz: lo tiñe de su color (RocaAlma luzColor) y, al terminar, vuelve a su color de reposo con un fundido. La cuenta pura,
+// gemela de rocaBrilloMezcla de la web (js/sa-nav.js).
+enum RocaBrillo {
+    /// Un color (0xRRGGBB) mezclado hacia `hacia` en k (0…1). Sin `hacia`, o con k 0 o inválido, el mismo.
+    static func mezcla(_ base: UInt32, hacia: UInt32?, _ k: Double) -> UInt32 {
+        guard let c = hacia, k.isFinite, k > 0 else { return base }
+        let f = min(1, k)
+        var r: UInt32 = 0
+        for s: UInt32 in [16, 8, 0] {
+            let a = Double((base >> s) & 0xFF), b = Double((c >> s) & 0xFF)
+            r |= UInt32(max(0, min(255, (a + (b - a) * f).rounded()))) << s
+        }
+        return r
+    }
+
+    /// Los 6 colores del brillo (los 3 del núcleo y los 3 del tinte) teñidos hacia `color` en `tine`; el núcleo, solo
+    /// RocaTokens.luzTineNucleo de eso. Sin color, los de reposo exactos.
+    static func colores(_ color: UInt32?, tine: Double = 1) -> [UInt32] {
+        let k = tine.isFinite ? max(0, min(1, tine)) : 0
+        return RocaTokens.luzNucleo.map { mezcla($0, hacia: color, k * RocaTokens.luzTineNucleo) } + RocaTokens.luzTinte.map { mezcla($0, hacia: color, k) }
+    }
+
+    /// Cuánto va el fundido (0…1) `t` segundos después de un cambio: suave; con reducir movimiento (o sin cambio), ya.
+    static func fundido(_ t: Double, quieto: Bool) -> Double {
+        guard !quieto, t.isFinite, RocaTokens.luzFundido > 0 else { return 1 }
+        let x = max(0, min(1, t / RocaTokens.luzFundido))
+        return x * x * (3 - 2 * x)
+    }
+
+    /// El color del brillo a lo largo del tiempo: desde como estaba hasta el nuevo, con su fundido (sin saltos si cambia a mitad).
+    struct Fundido {
+        var desde: [UInt32] = RocaBrillo.colores(nil)
+        var hasta: [UInt32] = RocaBrillo.colores(nil)
+        var t0: Double = -.infinity
+        func ahora(_ t: Double, quieto: Bool) -> [UInt32] {
+            let e = RocaBrillo.fundido(t - t0, quieto: quieto)
+            return zip(desde, hasta).map { RocaBrillo.mezcla($0.0, hacia: $0.1, e) }
+        }
+        /// Un color nuevo (nil = el de reposo) a partir de `t`.
+        mutating func cambia(a color: UInt32?, t: Double, quieto: Bool) {
+            desde = ahora(t, quieto: quieto); hasta = RocaBrillo.colores(color); t0 = t
+        }
+        /// Sin fundido (al aparecer la roca).
+        mutating func fija(_ color: UInt32?) { desde = RocaBrillo.colores(color); hasta = desde; t0 = -.infinity }
+    }
+}
