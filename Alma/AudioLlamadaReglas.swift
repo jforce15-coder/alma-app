@@ -106,4 +106,13 @@ enum AudioLlamadaReglas {
     }
     /// Motivo de iOS «se conectó un aparato nuevo» (AVAudioSession.RouteChangeReason.newDeviceAvailable).
     static let aparatoNuevo: UInt = 1
+
+    // MARK: - La voz llega con el motor apagado (guardia 4-dic-2026)
+
+    /// ¿Se puede encender el reproductor de la voz ahora? Solo con el motor de audio andando. Tras un cambio de ruta (los
+    /// lentes se conectan y la salida brinca a la bocina) iOS apaga el motor; si volver a abrirlo falla en ese momento (-3,
+    /// la ruta sigue cambiando) y llega un trozo de la voz de Alma, encender el reproductor con el motor apagado es una
+    /// excepción que Swift no atrapa y cierra la app a media llamada. El trozo queda agendado y suena cuando el motor vuelve
+    /// (armarMotor enciende el reproductor al terminar).
+    static func tocarAhora(motorAndando: Bool, sonando: Bool) -> Bool { motorAndando && !sonando }
 }

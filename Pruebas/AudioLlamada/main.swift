@@ -57,5 +57,10 @@ revisa(R.bocinaAhora(preferencia: "telefono", audifonos: true, elegidaConAudifon
 revisa(!R.bocinaAhora(preferencia: "auto", audifonos: false, elegidaConAudifonos: true), "en automático nunca se fuerza la bocina")
 revisa(R.aparatoNuevo == 1, "«aparato nuevo» es el motivo 1 de iOS (newDeviceAvailable): el que llegó con los lentes")
 
+// MARK: - La voz llega con el motor apagado (guardia 4-dic-2026: la app se cerró justo después de que la salida brincó)
+revisa(!R.tocarAhora(motorAndando: false, sonando: false), "motor apagado tras el cambio de ruta: el reproductor no se enciende (cerraba la app)")
+revisa(R.tocarAhora(motorAndando: true, sonando: false), "motor andando y la voz callada: se enciende, como antes")
+revisa(!R.tocarAhora(motorAndando: true, sonando: true), "ya está sonando: no se vuelve a encender")
+
 print(fallos == 0 ? "Todo bien" : "\(fallos) fallos")
 exit(fallos == 0 ? 0 : 1)
