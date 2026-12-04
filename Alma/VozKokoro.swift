@@ -436,10 +436,6 @@ final class VocesLocales: ObservableObject {
     @Published var hibrida: VozHibridaReglas.Ajuste = VozHibridaReglas.ajuste(UserDefaults.standard.string(forKey: VozHibridaReglas.claveAjuste)) {
         didSet { UserDefaults.standard.set(hibrida.rawValue, forKey: VozHibridaReglas.claveAjuste) }
     }
-    /// Duplex A (Juan, 24-nov-2026; VozFluidaReglas): el «ajá» muy bajito cuando hablas largo con la voz local. De fábrica, encendido.
-    @Published var aja: Bool = (UserDefaults.standard.object(forKey: "voz_local_aja") as? Bool) ?? true {
-        didSet { UserDefaults.standard.set(aja, forKey: "voz_local_aja") }
-    }
     /// Sonido mientras piensa (Juan, 24-nov-2026: «el tap tap sí me gustaba»): el tecleo suave de la voz local mientras
     /// espera la respuesta (VozFluidaReglas.tocaTecleo). De fábrica, encendido.
     @Published var tecleo: Bool = (UserDefaults.standard.object(forKey: "voz_local_tecleo") as? Bool) ?? true {

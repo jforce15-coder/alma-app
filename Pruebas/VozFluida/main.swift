@@ -106,18 +106,14 @@ revisa(F.interrumpe(vozSeguida: 0.3, parcial: "no no al 301 no", diciendo: dicie
 revisa(abs(F.vozSeguida(0.2, esVoz: true, dt: 0.1, silencio: 0) - 0.3) < 1e-9 && F.vozSeguida(0.3, esVoz: false, dt: 0.1, silencio: 0.1) == 0.3 && F.vozSeguida(0.3, esVoz: false, dt: 0.1, silencio: 0.3) == 0,
        "la voz seguida aguanta un silencio corto y se reinicia con uno largo")
 
-// Duplex A · el «ajá»
-revisa(F.tocaAja(encendido: true, hablaDesde: t0, ultimaVoz: en(9), ultimoAja: nil, ahora: en(9.35)), "habla 9 s y hace una pausa: ajá")
-revisa(!F.tocaAja(encendido: false, hablaDesde: t0, ultimaVoz: en(9), ultimoAja: nil, ahora: en(9.35)), "con el interruptor apagado, nunca")
-revisa(!F.tocaAja(encendido: true, hablaDesde: t0, ultimaVoz: en(5), ultimoAja: nil, ahora: en(5.35)), "si habló poco, no")
-revisa(!F.tocaAja(encendido: true, hablaDesde: t0, ultimaVoz: en(9), ultimoAja: nil, ahora: en(9.1)), "nunca encima de su voz (sin pausa todavía)")
-revisa(!F.tocaAja(encendido: true, hablaDesde: t0, ultimaVoz: en(9), ultimoAja: nil, ahora: en(9.8)), "ni cuando ya se cierra su turno")
-revisa(!F.tocaAja(encendido: true, hablaDesde: t0, ultimaVoz: en(12), ultimoAja: en(6), ahora: en(12.35)), "como mucho uno cada 8 s")
-revisa(F.tocaAja(encendido: true, hablaDesde: t0, ultimaVoz: en(15), ultimoAja: en(6), ahora: en(15.35)), "pasados 8 s, otro")
-var m = [Int16](repeating: 0, count: 4); m[0] = 10000; m[1] = -20000
-let bajo = F.bajar(m.withUnsafeBufferPointer { Data(buffer: $0) }, a: F.ajaVolumen)
-var b = [Int16](repeating: 0, count: 4); _ = b.withUnsafeMutableBytes { bajo.copyBytes(to: $0) }
-revisa(b[0] == 3500 && b[1] == -7000 && bajo.count == 8, "el «ajá» suena bajito (35 %)")
+// Paciente (Juan, 4-dic-2026: «Alma empieza el tapping o la voz mientras yo estoy a media instrucción»)
+revisa(F.retoma(vozSeguida: 0.4, parcial: "si pidieron early check-in", diciendo: "Dame un segundo.", desdeQueCallo: 3), "Alma piensa y Juan sigue hablando: deja de trabajar y lo escucha")
+revisa(!F.retoma(vozSeguida: 0.4, parcial: "dame un segundo", diciendo: "Dame un segundo.", desdeQueCallo: 4), "el eco de su propia frase de espera no cuenta")
+revisa(!F.retoma(vozSeguida: 0.1, parcial: "si pidieron early", diciendo: "", desdeQueCallo: 3) && !F.retoma(vozSeguida: 0.5, parcial: "eh", diciendo: "", desdeQueCallo: 3), "un ruido corto o una sola palabra (tos, «eh») no la detienen")
+revisa(!F.retoma(vozSeguida: 0.5, parcial: "y la otra reunión es mañana", diciendo: "", desdeQueCallo: 15), "pasada la ventana (otros hablan en la reunión), sigue con lo que pensaba")
+revisa(!F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(3), almaHablaHasta: nil, juanVoz: en(2.7)), "el tecleo no suena mientras se oye a Juan")
+revisa(F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(3), almaHablaHasta: nil, juanVoz: en(2.3)), "… y vuelve cuando calla")
+revisa(!F.tocaEspera(desde: t0, ahora: en(4.2), dichas: 0, juanVoz: en(4)) && F.tocaEspera(desde: t0, ahora: en(4.2), dichas: 0, juanVoz: en(3)), "la frase de espera tampoco empieza encima de su voz")
 
 // El tiempo de cada tramo
 var tr = F.Tramos(); tr.dictado = 0.4; tr.rapida = 1.2; tr.sintesis = 0.3; tr.total = 1.9; tr.via = "rapida"

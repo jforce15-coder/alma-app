@@ -342,12 +342,19 @@ jobs:
           xcrun swiftc Alma/RespaldoReglas.swift Pruebas/Respaldo/main.swift -o /tmp/respaldo
           /tmp/respaldo
       # Voz local fluida y Duplex A (Juan, 24-nov-2026): el tecleo y la frase de espera, la respuesta rápida del Hub,
-      # pensar antes, interrumpir (eco vs voz real), el «ajá» y el tiempo de cada tramo. Lógica pura.
+      # pensar antes, interrumpir (eco vs voz real) y el tiempo de cada tramo. Lógica pura.
+      # Paciente (Juan, 4-dic-2026: «empieza el tapping o la voz mientras yo estoy a media instrucción»): si Juan sigue
+      # hablando mientras Alma piensa, ella deja de trabajar y lo escucha; nada suena encima de su voz. Además se revisa que
+      # ClaudioLocal pase la voz de Juan al tecleo y a la frase de espera, oiga mientras piensa y que el «ajá» no vuelva.
       - name: Probar la voz local fluida
         if: env.SUBIR != 'true'
         run: |
           xcrun swiftc Alma/VozFluidaReglas.swift Pruebas/VozFluida/main.swift -o /tmp/voz-fluida
           /tmp/voz-fluida
+          if [ "$(grep -c 'juanVoz: self.ultimaVoz' Alma/ClaudioLocal.swift)" -lt 2 ]; then echo "::error::ClaudioLocal: el tecleo y la frase de espera deben recibir juanVoz (nada suena encima de Juan)"; exit 1; fi
+          if ! grep -q 'VozFluidaReglas.retoma(' Alma/ClaudioLocal.swift; then echo "::error::ClaudioLocal: mientras piensa debe oír a Juan (revisarPensando con VozFluidaReglas.retoma)"; exit 1; fi
+          if grep -qiE 'tocaAja|sonarAja|ajaAudio' Alma/*.swift; then echo "::error::El «ajá» en las pausas de Juan no vuelve (Juan, 4-dic-2026): usa retoma/interrumpe, nunca una voz encima"; exit 1; fi
+          if ! grep -q 'ClaudioLocalReglas.acumular(' Alma/ClaudioLocal.swift; then echo "::error::ClaudioLocal: el dictado que vuelve a empezar tras una pausa no debe borrar lo de antes (ClaudioLocalReglas.acumular)"; exit 1; fi
       # Hub chico de la voz (Juan eligió «Hub voz A», 24-nov-2026): la respuesta rápida primero al Apps Script chico (< 1 s);
       # si falla, tarda más de 3 s o lo pasa al Hub, al Hub grande como hoy. La URL la da el Hub ("" = apagado). Lógica pura.
       - name: Probar el Hub chico de la voz
