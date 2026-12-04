@@ -84,17 +84,17 @@ enum RocaTokens {
         static let inicioMin: CGFloat = 190.0, inicioMax: CGFloat = 270.0
     }
 
-    // Logo ΛLMΛ (piedra de 120 o más) y monograma «ΛL»; el destello cuando Alma hace algo
+    // Logo ΛLMΛ (piedra de 120 o más) y monograma (solo los dos ojos Λ); el destello cuando Alma hace algo
     static let logoGrandeDesde: CGFloat = 120.0
     static let logoTrazoMin: CGFloat = 1.15
     static let logoColor: UInt32 = 0xAAA198, logoColorChico: UInt32 = 0xA79E95
-    static let monogramaChicoHasta: CGFloat = 50.0, monogramaAnchoChico = 0.5233
+    static let monogramaChicoHasta: CGFloat = 50.0, monogramaAnchoChico = 1.0
     static let logoCompleto = Glifo(caja: CGRect(x: -9.0, y: -9.0, width: 560.0, height: 118.0),
                                     trazo: 9.0, recorte: CGRect(x: -29.0, y: 0.0, width: 600.0, height: 100.0), ancho: 0.6199,
                                     comandos: [.m(-1.98, 115.0), .l(51.0, 0.5), .l(103.98, 115.0), .m(156.5, -5.0), .l(156.5, 95.5), .l(223.0, 95.5), .m(283.5, 115.0), .l(283.5, 0.0), .l(333.5, 45.05), .l(383.5, 0.0), .l(383.5, 115.0), .m(438.02, 115.0), .l(491.0, 0.5), .l(543.98, 115.0)])
-    static let monograma = Glifo(caja: CGRect(x: -11.0, y: -11.0, width: 182.0, height: 122.0),
-                                    trazo: 11.0, recorte: CGRect(x: -31.0, y: 0.0, width: 222.0, height: 100.0), ancho: 0.455,
-                                    comandos: [.m(-0.75, 115.0), .l(51.0, 0.58), .l(93.48, 94.5), .l(160.0, 94.5)])
+    static let monograma = Glifo(caja: CGRect(x: -50.0, y: -50.0, width: 100.0, height: 100.0),
+                                    trazo: 3.2, recorte: CGRect(x: -50.0, y: -50.0, width: 100.0, height: 100.0), ancho: 1.0,
+                                    comandos: [.m(-21.5, -11.0), .l(-13.5, -20.0), .l(-5.5, -11.0), .m(5.5, -11.0), .l(13.5, -20.0), .l(21.5, -11.0)])
     static let destello = Glifo(caja: CGRect(x: 0.0, y: 0.0, width: 24.0, height: 24.0),
                                     trazo: 0.0, recorte: nil, ancho: 0.22,
                                     comandos: [.m(12.0, 2.5), .c(12.4, 7.1, 13.6, 8.7, 19.0, 10.0), .c(13.6, 11.3, 12.4, 12.9, 12.0, 19.5), .c(11.6, 12.9, 10.4, 11.3, 5.0, 10.0), .c(10.4, 8.7, 11.6, 7.1, 12.0, 2.5), .z])
