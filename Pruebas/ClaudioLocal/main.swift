@@ -140,5 +140,16 @@ revisa(R.falta(local: true, conv: "conv_otra", permiso: true, disponible: true) 
 revisa(R.falta(local: true, conv: "conv_local_x", permiso: false, disponible: true)?.contains("permiso del dictado") == true, "sin permiso del dictado: lo dice")
 revisa(R.falta(local: true, conv: "conv_local_x", permiso: true, disponible: false)?.contains("no está disponible") == true, "dictado no disponible: lo dice")
 
+// El texto sale con la voz (Juan, 4-dic-2026: «sí se mira el texto que ella pone, pero no se puede escuchar»)
+revisa(!R.textoAlMomento(conVoz: true, audioListo: false), "voz local o híbrida armándose (Kokoro): el texto espera su primer sonido")
+revisa(R.textoAlMomento(conVoz: true, audioListo: true), "la frase ya trae la voz de Alma del Hub: el texto sale ya (suena enseguida)")
+revisa(R.textoAlMomento(conVoz: false, audioListo: false), "solo texto: Juan lee, el texto no espera a una voz que no se oye")
+var tp = R.TextoPendiente()
+revisa(tp.soltar() == nil, "sin frase pendiente no sale nada")
+tp.guardar("Hola, Juan.")
+revisa(tp.soltar() == "Hola, Juan." && tp.soltar() == nil, "sale con el primer trozo de voz y una sola vez (los demás trozos no la repiten)")
+tp.guardar("Una frase que no sonó."); tp.guardar("La que sí suena.")
+revisa(tp.soltar() == "La que sí suena.", "una frase nueva reemplaza a la que no llegó a sonar: lo que no sonó no se ve")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien: Claudio local.")

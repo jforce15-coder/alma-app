@@ -1050,7 +1050,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             // Sin llamada y con otra app dueña del audio, abrirlo falla y iOS vuelve a avisar: sin bucle (guardia 20-nov-2026).
             // Con música sonando y sin llamada, el audio ya se soltó para la música: abrirlo cerraba la app (guardia 21-nov-2026).
             guard AnilloVuelve.revivirAlReacomodar(enLlamada: enLlamada, ultimoFallo: self.falloMicrofono, ahora: Date(), otraSuena: VozNativa.otraAppSuena) else { return }
-            self.paso("iOS reacomodó el audio" + (self.engine.isRunning ? "" : " y apagó el micrófono"))
+            // Cuánta voz de Alma esperaba sonar cuando iOS apagó el audio (con audífonos, un cambio de ruta justo al empezar a hablar).
+            let porSonar = max(0, self.finVozAlma.timeIntervalSinceNow)
+            self.paso("iOS reacomodó el audio" + (self.engine.isRunning ? "" : " y apagó el micrófono") + (porSonar > 0.3 ? String(format: " con %.1f s de la voz de Alma por sonar", porSonar) : ""))
             self.revivirMicrofono()
         }
         NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] n in
@@ -1059,9 +1061,12 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.anilloVuelve(.ruta(motivo: r)) }
                 return
             }
-            guard self.estado == .hablando else { return }
             // El tipo de salida (no su nombre: «AirPods de …» lleva un nombre y estos pasos van al Hub).
             let salida = AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType.rawValue ?? "?"
+            // Mientras conecta también queda en el registro (Juan, 4-dic-2026, con audífonos: «los primeros segundos de cuando
+            // Alma habla no se escuchan»): el paso de los audífonos a manos libres al abrir la llamada no se veía.
+            if self.estado == .conectando { self.paso("Mientras conecta, cambió la salida de audio (motivo \(r)) → \(salida)"); return }
+            guard self.estado == .hablando else { return }
             self.paso("Cambió la salida de audio (motivo \(r)) → \(salida)")
             self.cambioRuta = (Date(), r, salida)
             self.revisarManosLibres()
@@ -1238,6 +1243,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if let l = ClaudioLocal(ficha: ficha) {
                 local = l
                 l.paso = { [weak self] t in self?.paso(t) }
+                l.conVoz = { [weak self] in self.map { SoloTextoReglas.suena($0.modoTexto) } ?? true }   // en solo texto, su texto sale al momento (ClaudioLocalReglas.textoAlMomento)
                 l.alEvento = { [weak self, weak l] ev in
                     guard let self, let l, self.local === l else { return }   // uno viejo (ya volvió Alma o colgó) no cuenta
                     self.mensaje(ev)
@@ -3067,6 +3073,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         else if abre != frase { paso("Ya saludó el saludo grabado: la voz " + (hibrida ? "híbrida" : "local") + " no saluda otra vez" + (abre.isEmpty ? " y te escucha" : "; dice el tema por retomar")) }
         local = l
         l.paso = { [weak self] t in self?.paso(t) }
+        l.conVoz = { [weak self] in self.map { SoloTextoReglas.suena($0.modoTexto) } ?? true }   // en solo texto, su texto sale al momento (ClaudioLocalReglas.textoAlMomento)
         l.alEvento = { [weak self, weak l] ev in
             guard let self, let l, self.local === l else { return }
             self.mensaje(ev)
@@ -3186,6 +3193,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         intentoConexion += 1   // el reloj de «no contestó en 12 s» de ese intento ya no cuenta
         local = l
         l.paso = { [weak self] t in self?.paso(t) }
+        l.conVoz = { [weak self] in self.map { SoloTextoReglas.suena($0.modoTexto) } ?? true }   // en solo texto, su texto sale al momento (ClaudioLocalReglas.textoAlMomento)
         l.alEvento = { [weak self, weak l] ev in
             guard let self, let l, self.local === l else { return }
             self.mensaje(ev)
