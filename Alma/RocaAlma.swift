@@ -3,7 +3,7 @@ import SwiftUI
 /// UNA SOLA ROCA (Juan, 16-nov y 26-nov-2026, Hub #1067): «que en todos lados donde usemos el botón roca se use exactamente
 /// el mismo». Esta es la única piedra que dibuja la app: la gemela de la de la web (piedraHTML de js/sa-nav.js), con los
 /// mismos números (Alma/RocaTokens.swift, que sale de ds/tokens/roca.json del Hub): el halo del atardecer (todo naranja con
-/// Claudio) proporcional al diámetro, su anillo, el alabastro con su luz, el borde y, al centro, el logo ΛLMΛ («ΛL» si
+/// Claudio) proporcional al diámetro, su anillo, el alabastro con su luz, el borde y, al centro, el logo ΛLMΛ (solo los dos ojos Λ si
 /// mide menos de 120) cuando Alma está en reposo o el destello cuando hace algo (hablando, en llamada).
 /// La usan la llamada (LlamadaVista), Health, el Modo Alice, el mapa de la Guía de camino y el portal. Ninguna otra
 /// pantalla dibuja la suya (lo revisa el robot: solo este archivo y RocaTokens.swift tienen el degradado y los colores).
@@ -102,7 +102,7 @@ struct RocaAlma: View {
     }
 }
 
-/// El logo de Alma grabado en la piedra: ΛLMΛ en la de 120 o más, el monograma «ΛL» en la más chica (RocaTokens.logo).
+/// El logo de Alma grabado en la piedra: ΛLMΛ en la de 120 o más, en la más chica solo los dos ojos Λ, sin nariz (RocaTokens.logo).
 /// El trazo nunca baja de RocaTokens.logoTrazoMin.
 struct LogoAlma: View {
     var diametro: CGFloat
