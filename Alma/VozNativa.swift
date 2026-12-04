@@ -1600,7 +1600,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             let ev = j["conversation_initiation_metadata_event"] as? [String: Any] ?? [:]
             if let f = ev["agent_output_audio_format"] as? String, f.hasPrefix("pcm_"), let hz = Double(f.dropFirst(4)), hz != formatoSalida.sampleRate,
                let nuevo = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: hz, channels: 1, interleaved: false) {
-                formatoSalida = nuevo; player.stop(); engine.disconnectNodeOutput(player); engine.connect(player, to: engine.mainMixerNode, format: nuevo); player.play()
+                formatoSalida = nuevo; player.stop(); engine.disconnectNodeOutput(player); engine.connect(player, to: engine.mainMixerNode, format: nuevo); if engine.isRunning { player.play() }
             }
             estado = .hablando; conectadaDesde = Date(); vozEnPausa = 0
             asegurarSalida("Al conectar")
@@ -1994,7 +1994,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             revividoPorVoz = Date(); paso("La voz de Alma llegó con el audio apagado: lo vuelvo a abrir"); revivirMicrofono()
         }
         player.scheduleBuffer(buf, completionHandler: nil)
-        if !player.isPlaying { player.play() }
+        // Con el motor apagado (cambio de ruta y el motor no volvió todavía) encenderlo cerraba la app: queda agendado y
+        // suena cuando el motor vuelve (AudioLlamadaReglas.tocarAhora, guardia 4-dic-2026).
+        if AudioLlamadaReglas.tocarAhora(motorAndando: engine.isRunning, sonando: player.isPlaying) { player.play() }
         guard suena else { return }
         Retransmision.shared.audio(pcm16, hz: Int(formatoSalida.sampleRate))   // Modo compañero con sonido (Hub #727): la misma voz en el iPad
         BocinasGoogle.shared.audio(pcm16, hz: Int(formatoSalida.sampleRate))   // y en la bocina de Google elegida, si estás en casa
