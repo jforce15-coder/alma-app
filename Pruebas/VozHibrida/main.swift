@@ -32,6 +32,9 @@ let fijas = H.fijas(espera: ["Un momento.", "Déjame revisar.", "un momento"])
 revisa(fijas.count == H.puentes.count + 1 && fijas.contains("Un momento."), "las fijas: las de espera y los puentes, sin repetir (" + String(fijas.count) + ")")
 revisa(H.puentes.allSatisfy { $0.split(separator: " ").count <= 6 }, "los puentes son cortos (los mismos del Hub)")
 
+revisa(H.otraRonda(ronda: 1, faltan: 5, sigue: true) && H.otraRonda(ronda: 2, faltan: 1, sigue: true), "las frases que faltan se piden en otra ronda")
+revisa(!H.otraRonda(ronda: H.rondasFijas, faltan: 5, sigue: true) && !H.otraRonda(ronda: 1, faltan: 0, sigue: true) && !H.otraRonda(ronda: 1, faltan: 5, sigue: false), "hasta 3 rondas, sin pedir si no falta nada ni si el Hub dijo que pare")
+
 // Lo que contesta el Hub
 let pcm = Data([1, 0, 2, 0, 3, 0]).base64EncodedString()
 revisa(H.audio(["audio": pcm, "hz": 24000]) == Data([1, 0, 2, 0, 3, 0]), "el audio de la respuesta (24 kHz)")

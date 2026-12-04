@@ -70,6 +70,12 @@ enum VozHibridaReglas {
         return out
     }
 
+    /// Las frases fijas que no llegaron se piden otra vez, hasta `rondasFijas` rondas por llamada (Hub #1069, guardia 3-dic-2026:
+    /// la respuesta del Hub llegaba después de los 25 s y la llamada quedaba sin frase de espera con la voz de Alma). El Hub
+    /// guarda en su caché lo que ya hizo, así que la ronda siguiente llega rápido. Nada si el Hub dijo que pare.
+    static let rondasFijas = 3
+    static func otraRonda(ronda: Int, faltan: Int, sigue: Bool) -> Bool { sigue && faltan > 0 && ronda < rondasFijas }
+
     // MARK: - Lo que contesta el Hub
 
     /// El audio de una respuesta (audio + hz 24 kHz). Otro formato, roto o vacío: nil (la frase va en voz local).

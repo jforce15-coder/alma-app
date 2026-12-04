@@ -838,7 +838,7 @@ final class ClaudioLocal: NSObject {
     }
 
     /// Las frases fijas (de espera y puentes) con la voz de Alma: las guardadas en el teléfono y, las que falten, una vez al Hub.
-    private func cargarFijas() {
+    private func cargarFijas(ronda: Int = 1) {
         let carpeta = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("voz-hibrida", isDirectory: true)
         try? FileManager.default.createDirectory(at: carpeta, withIntermediateDirectories: true)
         var faltan: [String] = []
@@ -851,6 +851,8 @@ final class ClaudioLocal: NSObject {
             guard let self else { return }
             for f in faltan { if let d = m[VozHibridaReglas.clave(f)] { self.fijas[VozHibridaReglas.clave(f)] = d; try? d.write(to: carpeta.appendingPathComponent(VozHibridaReglas.archivo(f))) } }
             self.paso?("Voz híbrida: \(m.count) de \(faltan.count) frases de espera con la voz de Alma, guardadas")
+            // Las que no llegaron (el Hub corta a los 12 s o la respuesta tardó), otra ronda mientras sigue la llamada.
+            if self.vivo, VozHibridaReglas.otraRonda(ronda: ronda, faltan: faltan.count - m.count, sigue: self.hibridaSigue) { self.cargarFijas(ronda: ronda + 1) }
         }
     }
 
