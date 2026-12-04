@@ -4,7 +4,9 @@ import SwiftUI
 /// el mismo». Esta es la única piedra que dibuja la app: la gemela de la de la web (piedraHTML de js/sa-nav.js), con los
 /// mismos números (Alma/RocaTokens.swift, que sale de ds/tokens/roca.json del Hub): el halo del atardecer (todo naranja con
 /// Claudio) proporcional al diámetro, su anillo, el alabastro con su luz, el borde y, al centro, el logo ΛLMΛ (solo los dos ojos Λ si
-/// mide menos de 120) cuando Alma está en reposo o el destello cuando hace algo (hablando, en llamada).
+/// mide menos de 120), siempre: la roca nunca se vuelve destello, tampoco hablando o en llamada (Juan, 4-dic-2026: «Ese icono
+/// de sparkle ya no lo vamos a tener ahí… la única vez… estado 2… como una X… iniciar la llamada no debe interrumpir lo que
+/// se está mostrando»). El destello solo es la X del estado 2 del menú de la roca (en la web) y la marca ✦ «lo hizo Alma».
 /// La usan la llamada (LlamadaVista), Health, el Modo Alice, el mapa de la Guía de camino y el portal. Ninguna otra
 /// pantalla dibuja la suya (lo revisa el robot: solo este archivo y RocaTokens.swift tienen el degradado y los colores).
 ///
@@ -19,10 +21,8 @@ struct RocaAlma: View {
     var enLlamada: Bool = false
     /// Hablar con Claudio (Hub #550): el halo todo naranja. false = el atardecer de Alma.
     var claudio: Bool = false
-    /// El logo o el destello al centro. false: nada (el portal y el Modo Alice ponen lo suyo encima).
+    /// El logo al centro. false: nada (el portal y el Modo Alice ponen lo suyo encima).
     var glifo: Bool = true
-    /// Alma hace algo (destello) o está en reposo (logo). Sin decirlo: en llamada, hace algo.
-    var haciendo: Bool? = nil
     /// El color que tiñe el brillo interno (el de una expresión: enojo rojo…; nil = su color de reposo). Es la única forma de
     /// cambiarlo: la roca no lleva otra luz adentro (Juan, 4-dic-2026). Cambia con un fundido (RocaTokens.luzFundido).
     var luzColor: UInt32? = nil
@@ -40,7 +40,6 @@ struct RocaAlma: View {
     static let naranja: [Color] = colores(RocaTokens.haloClaudio)
 
     private var halo: [Gradient.Stop] { RocaAlma.paradas(claudio ? RocaTokens.haloClaudio : RocaTokens.haloAlma) }
-    private var hace: Bool { haciendo ?? enLlamada }
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: quieto)) { ctx in
@@ -108,13 +107,8 @@ struct RocaAlma: View {
                 .fill(RadialGradient(stops: RocaTokens.bordeBrillo.map { .init(color: .white.opacity($0.alfa), location: $0.en) } +
                                             RocaTokens.bordeSombra.map { .init(color: .black.opacity($0.alfa), location: $0.en) },
                                      center: UnitPoint(x: RocaTokens.bordeCentro.x, y: RocaTokens.bordeCentro.y), startRadius: 0, endRadius: diametro * 0.72))
-            if glifo {
-                ZStack {
-                    LogoAlma(diametro: diametro).opacity(hace ? 0 : 1).scaleEffect(hace ? 0.85 : 1)
-                    DestelloRoca(diametro: diametro).opacity(hace ? 1 : 0).scaleEffect(hace ? 1 : 0.8)
-                }
-                .animation(quieto ? nil : .easeInOut(duration: 0.35), value: hace)
-            }
+            // La cara sigue (Juan, 4-dic-2026): el logo se queda también al llamar y al hablar; nunca se cambia por el destello.
+            if glifo { LogoAlma(diametro: diametro) }
         }
         .frame(width: diametro, height: diametro)
     }
@@ -131,19 +125,6 @@ struct LogoAlma: View {
         GlifoVista(g: g, ancho: ancho, color: RocaAlma.rgb(chico ? RocaTokens.logoColorChico : RocaTokens.logoColor))
             .shadow(color: .white.opacity(0.85), radius: 0, y: chico ? 0.5 : 1)
             .shadow(color: Color(red: 80 / 255, green: 70 / 255, blue: 60 / 255).opacity(chico ? 0 : 0.30), radius: 0, y: -0.8)
-    }
-}
-
-/// El destello al centro de la piedra (cuando Alma hace algo).
-struct DestelloRoca: View {
-    var diametro: CGFloat
-    var body: some View {
-        let lado = diametro * CGFloat(diametro <= RocaTokens.monogramaChicoHasta ? RocaTokens.destelloChico : Double(RocaTokens.destello.ancho))
-        Destello()
-            .fill(RocaAlma.rgb(RocaTokens.destelloColor))
-            .frame(width: lado, height: lado)
-            .shadow(color: .white.opacity(0.8), radius: 0, y: 1)
-            .shadow(color: Color(red: 80 / 255, green: 70 / 255, blue: 60 / 255).opacity(0.32), radius: 0, y: -0.8)
     }
 }
 
@@ -185,7 +166,8 @@ struct GlifoForma: Shape {
     }
 }
 
-/// El destello de Alma (el mismo trazo de la web: ROCA.destello, en una caja de 24). También es el ✦ de «lo hizo Alma».
+/// El destello de Alma (el mismo trazo de la web: ROCA.destello, en una caja de 24): solo el ✦ de «lo hizo Alma», nunca en la
+/// piedra (lo revisa testflight.yml).
 struct Destello: Shape {
     func path(in r: CGRect) -> Path {
         let lado = min(r.width, r.height)

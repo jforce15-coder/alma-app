@@ -79,8 +79,8 @@ struct ModoAliceVista: View {
             }.padding(.top, 10)
             Spacer(minLength: 8)
             VStack(spacing: 26) {
-                // Una sola roca (Hub #1067): la de siempre, sin aros propios alrededor; al centro su logo (en reposo) o el
-                // destello (cuando Alma habla). Lo que está haciendo va debajo, sin tapar la piedra.
+                // Una sola roca (Hub #1067): la de siempre, sin aros propios alrededor; al centro su logo, también cuando Alma
+                // habla (nunca el destello). Lo que está haciendo va debajo, sin tapar la piedra.
                 RocaAlma(diametro: RocaTokens.Tam.inicioMin, nivel: a.nivel, enLlamada: a.hablando)
                 VStack(spacing: 6) {
                     Image(systemName: a.estado == .pausado ? "pause" : a.hablando ? "waveform" : "ear")

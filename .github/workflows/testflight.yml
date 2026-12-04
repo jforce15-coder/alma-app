@@ -86,10 +86,14 @@ jobs:
       # El Navegador de Alma en sus modos (Hub #773): la pausa de privacidad (contraseña, código, tarjeta,
       # captcha), la tarjeta de datos para copiar (nunca nada privado) y el ritmo humano con tope por sitio. Lógica pura.
       # El karaoke de la llamada (Juan, 2-dic-2026, eligió B): nada antes de que suene, dos renglones que caben y la palabra
-      # que suena aparte. Lógica pura.
+      # que suena aparte. Lógica pura. El estado y la caja comparten su lugar (Juan, 4-dic-2026: «te escucho… sigue
+      # apareciendo aún con la caja de subtítulos»): con la caja a la vista, «Alma habla» o «Te escucho» se esconde.
       - name: Probar el karaoke de la llamada
         if: env.SUBIR != 'true'
         run: |
+          if ! grep -q 'Text(estadoTexto)' Alma/LlamadaVista.swift || ! grep -q '\.opacity(k == nil ? 1 : 0)\.accessibilityHidden(k != nil)' Alma/LlamadaVista.swift || ! grep -q 'lineasOKaraoke(k)' Alma/LlamadaVista.swift; then
+            echo "::error file=Alma/LlamadaVista.swift::El estado de la llamada («Alma habla», «Te escucho») no se ve junto con la caja del karaoke: calcula k (KaraokeReglas.vista) una vez, pásalo a lineasOKaraoke(k) y esconde el estado con .opacity(k == nil ? 1 : 0).accessibilityHidden(k != nil)."; exit 1
+          fi
           xcrun swiftc Alma/KaraokeReglas.swift Pruebas/Karaoke/main.swift -o /tmp/karaoke
           /tmp/karaoke
       # Solo texto en la llamada (Juan, 2-dic-2026: «silenciar la voz y continuar solo con texto, o viceversa»): la voz calla,
@@ -197,9 +201,15 @@ jobs:
           else
             echo "::warning::No pude leer los tokens de la roca del Hub (privado y sin HUB_LECTURA): no comparo los tokens de la app esta vez."
           fi
+          # La roca nunca se vuelve destello (Juan, 4-dic-2026: «Ese icono de sparkle ya no lo vamos a tener ahí… iniciar la
+          # llamada no debe interrumpir lo que se está mostrando»): la piedra lleva siempre su logo, también hablando o en
+          # llamada. El destello (Destello) solo es la marca ✦ «lo hizo Alma»; en la web, la X del estado 2 del menú.
+          if grep -nE 'DestelloRoca|Destello\(\)|haciendo|hace \?' Alma/RocaAlma.swift || grep -rn 'RocaAlma(.*haciendo:' Alma; then
+            echo "::error file=Alma/RocaAlma.swift::La roca no lleva destello: al llamar o hablar sigue con su logo (glifo). El destello solo es la marca ✦ «lo hizo Alma» (Destello) fuera de la roca."; exit 1
+          fi
           # Un solo objeto (Juan, 4-dic-2026): el tamaño, el estirón y el aplastón van sobre la roca entera (halo + piedra +
           # cara), nunca sobre una capa suelta.
-          if perl -0ne 'exit((/^\s*(brillo|piedra(\([^\n]*\))?|brilloInterno\([^\n]*\)|LogoAlma\([^\n]*\))\s*\n\s*\.(scaleEffect|rotationEffect)\((?!hace)/m) ? 0 : 1)' Alma/RocaAlma.swift; then
+          if perl -0ne 'exit((/^\s*(brillo|piedra(\([^\n]*\))?|brilloInterno\([^\n]*\)|LogoAlma\([^\n]*\))\s*(\n\s*)?\.(scaleEffect|rotationEffect)\(/m) ? 0 : 1)' Alma/RocaAlma.swift; then
             echo "::error::La roca es un solo objeto: pon scaleEffect y rotationEffect sobre el ZStack de la roca entera (halo, piedra y cara juntos), no sobre una capa."; exit 1
           fi
           # Un solo brillo interno (Juan, 4-dic-2026: «nunca los glow internos van a ser adicionales: siempre el del botón roca,
