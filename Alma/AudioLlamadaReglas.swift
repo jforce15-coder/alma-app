@@ -9,7 +9,7 @@ import Foundation
 ///   · Juan puede fijar uno: «Este iPhone» (o «Este iPad») o uno de la lista (audífonos, lentes, el del carro, uno con cable).
 ///     Se recuerda por tipo y nombre; si ese no está conectado, vale lo automático (nunca queda sin micrófono).
 ///   · Salida: «Automático» (lo que elige iOS o el botón de iOS: audífonos, lentes, bocinas Bluetooth o AirPlay) o «Bocina de
-///     este iPhone» (fija la bocina del teléfono aunque haya otra cosa conectada).
+///     este iPhone» (la bocina del teléfono; desde el 4-dic-2026 unos audífonos o lentes conectados le ganan: bocinaAhora).
 ///   · El micrófono y el sonido de una llamada son del dispositivo donde está la llamada (glosario: Modo compañero). Para
 ///     hablar por el iPad, la llamada se hace desde el iPad: ahí su micrófono y su bocina salen en la lista.
 /// Los tipos son los rawValue de AVAudioSession.Port (MicrophoneBuiltIn, BluetoothHFP, Speaker…).
@@ -93,4 +93,17 @@ enum AudioLlamadaReglas {
 
     /// ¿La salida tiene que ir a la bocina del teléfono?
     static func bocinaFija(_ preferencia: String?) -> Bool { preferencia == esteDispositivo }
+
+    /// Juan, 4-dic-2026: «a pesar de que tengo los audífonos conectados de los lentes… lo cambian automático a speaker». Con
+    /// «Bocina de este iPhone» guardada, cada cambio de ruta volvía a poner la bocina: los lentes se conectaban (BluetoothHFP)
+    /// y en el mismo segundo la app los sacaba (motivo 4, override). Ahora unos audífonos, lentes, el carro o algo con cable le
+    /// ganan a la bocina fija; la bocina solo les gana si Juan la eligió con ellos ya conectados, en esta llamada, y hasta que
+    /// se conecte otro aparato.
+    static let deOido: Set<String> = ["BluetoothHFP", "BluetoothA2DPOutput", "BluetoothLEOutput", "Headphones", "MicrophoneWired", "USBAudio", "CarAudio"]
+    static func hayAudifonos(entradas: [String], salidas: [String]) -> Bool { (entradas + salidas).contains { deOido.contains($0) } }
+    static func bocinaAhora(preferencia: String?, audifonos: Bool, elegidaConAudifonos: Bool) -> Bool {
+        bocinaFija(preferencia) && (!audifonos || elegidaConAudifonos)
+    }
+    /// Motivo de iOS «se conectó un aparato nuevo» (AVAudioSession.RouteChangeReason.newDeviceAvailable).
+    static let aparatoNuevo: UInt = 1
 }
