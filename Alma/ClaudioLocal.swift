@@ -75,6 +75,10 @@ final class ClaudioLocal: NSObject {
     private var parTurno = "", parRapidaLista = false, parCompletoGuardado: (() -> Void)?
     /// La última frase que dijo, cuándo empezó y cuándo terminó de sonar (para repetirla si iOS tomó el audio a media frase).
     private var ultimaFrase: (texto: String, audio: Data?, luego: (() -> Void)?)?
+    /// El texto de la frase que espera su voz: sale con el primer trozo que suena (ClaudioLocalReglas.textoAlMomento).
+    private var textoFrase = ClaudioLocalReglas.TextoPendiente()
+    /// ¿La llamada suena? En solo texto no: ahí el texto sale al momento. Lo pone VozNativa.
+    var conVoz: () -> Bool = { true }
     private var empezoDecir: Date?, finVoz: Date?
     /// poner_voz (Hub #779; PonerVoz.swift): las voces o el audio del enlace, por el mismo camino que su voz.
     private let poner = PonerVoz()
@@ -871,7 +875,10 @@ final class ClaudioLocal: NSObject {
         let una = UnaVez(dado), luego: (() -> Void)? = dado == nil ? nil : { una.correr() }
         ultimaFrase = (t, audio, luego); empezoDecir = Date(); finVoz = nil; tFrase = Date()
         if hibrida, DespedidaUnica.esDespedida(t) { despedidas += 1 }   // Despedida única: se mide por llamada (Hub vozhibrida.js)
-        emitir(["type": "agent_response", "agent_response_event": ["agent_response": t]])
+        // El texto sale con su voz (Juan, 4-dic-2026: «sí se mira el texto que ella pone, pero no se puede escuchar»): Kokoro
+        // arma la oración entera antes del primer sonido; con el audio del Hub o en solo texto, sale ya.
+        textoFrase.guardar(t)
+        if ClaudioLocalReglas.textoAlMomento(conVoz: conVoz(), audioListo: audio != nil) { mostrarTexto() }
         // Duplex A: mientras habla, un dictado encima por si Juan la interrumpe (revisarHablando).
         encima = true; nuevoPedido()
         if let a = audio {
@@ -893,9 +900,11 @@ final class ClaudioLocal: NSObject {
         habla.decir(ClaudioLocalReglas.paraDecir(t), trozo: { [weak self] d in
             guard let self, self.vivo, self.dicho == mio else { return }
             self.primerAudio()
+            self.mostrarTexto()   // el primer trozo: su texto sale ahora, junto con la voz
             self.emitir(["type": "audio", "audio_event": ["audio_base_64": d.base64EncodedString()]])
         }, fin: { [weak self] in
             guard let self, self.vivo, self.dicho == mio else { return }
+            self.mostrarTexto()   // una frase sin voz (solo signos): su texto igual sale
             let fin = max(self.habla.finCola ?? Date(), Date()).addingTimeInterval(0.45)
             self.ocupadoHasta = fin; self.finVoz = fin
             DispatchQueue.main.asyncAfter(deadline: .now() + max(0, fin.timeIntervalSinceNow)) { [weak self] in
@@ -922,6 +931,11 @@ final class ClaudioLocal: NSObject {
     }
 
     private func emitir(_ e: [String: Any]) { alEvento?(e) }
+
+    /// El texto de la frase, una sola vez (ClaudioLocalReglas.TextoPendiente).
+    private func mostrarTexto() {
+        if let x = textoFrase.soltar() { emitir(["type": "agent_response", "agent_response_event": ["agent_response": x]]) }
+    }
 }
 
 /// Un «después de hablar» que corre una sola vez (la frase repetida tras una interrupción comparte el mismo).

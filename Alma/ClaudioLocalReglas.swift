@@ -233,4 +233,21 @@ enum ClaudioLocalReglas {
         let mejor = { (g: Bool) in voces.compactMap { v in puntos(v, genero: g).map { (v, $0) } }.min(by: { $0.1 < $1.1 })?.0 }
         return mejor(true) ?? mejor(false)
     }
+
+    // MARK: - El texto sale con la voz (Juan, 4-dic-2026)
+
+    /// Juan, 4-dic-2026, con audífonos: «Los primeros segundos de cuando Alma habla no se escuchan. Empieza, sí se mira el
+    /// texto que ella pone, pero no se puede escuchar». Con la voz local o híbrida, el texto de la frase salía al empezar a
+    /// armar la voz y Kokoro entrega la oración entera al terminarla: ese día el primer sonido llegó 5 a 10 s después del
+    /// texto (registro de tiempos del Hub, «sintesis»). Ahora el texto sale con el primer trozo de su voz; si la frase ya
+    /// trae su audio (la voz de Alma del Hub) o la llamada va en solo texto (Juan lee, no escucha), sale al momento.
+    static func textoAlMomento(conVoz: Bool, audioListo: Bool) -> Bool { !conVoz || audioListo }
+
+    /// El texto de la frase que espera su voz. Sale una sola vez: con el primer trozo de voz o, si la frase no tuvo voz
+    /// (solo signos), al terminar. Una frase nueva reemplaza a la que no llegó a sonar: lo que no sonó no se ve.
+    struct TextoPendiente {
+        private(set) var texto: String?
+        mutating func guardar(_ t: String) { texto = t }
+        mutating func soltar() -> String? { defer { texto = nil }; return texto }
+    }
 }
