@@ -53,24 +53,32 @@ struct LlamadaVista: View {
                 if conPestana, let t = voz.tarjeta { pestana(t).padding(.top, 10).transition(.opacity) }
                 Spacer(minLength: conTarjeta ? 4 : 8)
                 roca
-                Group {
-                    // Voz local esperando al Hub: «Pensando…» con los puntos que avanzan y, pasados 8 s, «Sigo en eso…».
-                    if let p = pensandoAhora { PensandoTexto(texto: p.texto, quieto: sinMovimiento) } else { Text(estadoTexto) }
-                }
-                    .font(.custom("Cormorant Garamond", size: conTarjeta ? 26 : 34).italic())
-                    .foregroundStyle(.white)
-                    .contentTransition(.opacity)
-                    .animation(.easeInOut(duration: 0.3), value: estadoTexto)
-                    .animation(.easeInOut(duration: 0.3), value: pensandoAhora)
-                    .padding(.top, conTarjeta ? 6 : 44)
                 // El karaoke B (Juan, 2-dic-2026): lo que Alma dice sale a tiempo con su voz, en dos renglones, con la palabra
                 // que suena en coral (KaraokeReglas). Sin él (la voz local), lo último como antes.
+                // El estado y la caja del karaoke comparten su lugar (Juan, 4-dic-2026: «te escucho… sigue apareciendo aún
+                // con la caja de subtítulos»): mientras se ve la caja, «Alma habla» o «Te escucho» se esconde (sin dejar
+                // hueco que mueva la caja); vuelve cuando la caja se va. Lo revisa testflight.yml.
                 TimelineView(.animation(minimumInterval: 0.05, paused: voz.karaoke.isEmpty)) { ctx in
-                    lineasOKaraoke(ctx.date)
+                    let k = voz.conKaraoke ? KaraokeReglas.vista(voz.karaoke, ahora: ctx.date.timeIntervalSinceReferenceDate) : nil
+                    VStack(spacing: 0) {
+                        Group {
+                            // Voz local esperando al Hub: «Pensando…» con los puntos que avanzan y, pasados 8 s, «Sigo en eso…».
+                            if let p = pensandoAhora { PensandoTexto(texto: p.texto, quieto: sinMovimiento) } else { Text(estadoTexto) }
+                        }
+                            .font(.custom("Cormorant Garamond", size: conTarjeta ? 26 : 34).italic())
+                            .foregroundStyle(.white)
+                            .contentTransition(.opacity)
+                            .animation(.easeInOut(duration: 0.3), value: estadoTexto)
+                            .animation(.easeInOut(duration: 0.3), value: pensandoAhora)
+                            .opacity(k == nil ? 1 : 0).accessibilityHidden(k != nil)
+                            .padding(.top, conTarjeta ? 6 : 44)
+                        lineasOKaraoke(k)
+                            .animation(.easeOut(duration: 0.35), value: voz.lineas.count)
+                            .frame(maxWidth: 420, minHeight: conTarjeta ? 0 : 96, alignment: .bottom)
+                            .padding(.top, conTarjeta ? 6 : 24)
+                    }
+                    .animation(.easeOut(duration: 0.25), value: k == nil)
                 }
-                .animation(.easeOut(duration: 0.35), value: voz.lineas.count)
-                .frame(maxWidth: 420, minHeight: conTarjeta ? 0 : 96, alignment: .bottom)
-                .padding(.top, conTarjeta ? 6 : 24)
                 Spacer(minLength: conTarjeta ? 10 : 8)
                 if conTarjeta, let t = voz.tarjeta {
                     TarjetaVozVista(t: t, detalle: voz.tarjetaVista == .detalle) { voz.tarjetaAccion($0) }
@@ -100,8 +108,7 @@ struct LlamadaVista: View {
 
     /// Con el karaoke, la caja B mientras Alma habla; si no, lo último que se dijo. Con ElevenLabs la línea de Alma nunca se
     /// ve entera de golpe (salía antes de que la dijera y no cabía): solo por el karaoke.
-    @ViewBuilder private func lineasOKaraoke(_ ahora: Date) -> some View {
-        let k = voz.conKaraoke ? KaraokeReglas.vista(voz.karaoke, ahora: ahora.timeIntervalSinceReferenceDate) : nil
+    @ViewBuilder private func lineasOKaraoke(_ k: KaraokeReglas.Vista?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if let k {
                 KaraokeCaja(vista: k, chica: conTarjeta).transition(.opacity)
