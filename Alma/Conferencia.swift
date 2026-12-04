@@ -42,6 +42,9 @@ final class Conferencia {
     private var vuelta = 0                      // cada reconocimiento nuevo; los avisos de uno viejo se ignoran
     private var id = ""
     private var actual = ""                     // lo que va del tramo, reconocido en vivo
+    /// «Alma, …» a medias: el dictado cerró la frase en una pausa corta y Juan no había terminado (PedidoCalle.seguir).
+    /// El tramo siguiente empieza con esto y le suma lo nuevo (Juan, 4-dic-2026: «me corta a media explicación»).
+    private var arrastre: String?
     private var ultimoCambio = Date(), inicioTramo = Date(), inicio = Date()
     /// La última vez que cambió lo que se oye (alguien hablando): el aviso hablado espera el silencio (MomentoAviso).
     var ultimaVoz: Date { ultimoCambio }
@@ -166,7 +169,7 @@ final class Conferencia {
         mudo = false
         reloj?.invalidate(); reloj = nil; envio?.invalidate(); envio = nil
         relojApagar?.invalidate(); relojApagar = nil; apagarTras = nil; porVoz = false; interrumpida = false; respuestaHasta = nil
-        guardarTramo(); detener()
+        arrastre = nil; guardarTramo(); detener()
         cerrarArchivo()
         if reunion { subirPartes { [weak self] in self?.mandar(fin: true) } } else { mandar(fin: true); borrarPartes() }
         activa = false; enLlamada = false
@@ -237,14 +240,16 @@ final class Conferencia {
         candado.lock(); let viejo = pedido; pedido = p; candado.unlock()
         viejo?.endAudio()
         vuelta += 1; let mia = vuelta
-        actual = ""; conAlma = nil; inicioTramo = Date(); ultimoCambio = Date()
+        // Con un «Alma, …» a medias se sigue el mismo pedido: lo dicho queda y la pausa se sigue contando desde la última palabra.
+        if let a = arrastre { actual = a; conAlma = a } else { actual = ""; conAlma = nil; inicioTramo = Date(); ultimoCambio = Date() }
         tarea = reconocedor?.recognitionTask(with: p) { [weak self] r, e in
             DispatchQueue.main.async {
                 guard let self, self.vuelta == mia, self.activa, !self.enLlamada, !self.mudo, !self.juzgando else { return }
                 if let r {
-                    let t = r.bestTranscription.formattedString
+                    let base = self.arrastre, nuevo = r.bestTranscription.formattedString
+                    let t = base.map { PedidoCalle.unir($0, nuevo) } ?? nuevo
                     if t != self.actual { self.actual = t; self.ultimoCambio = Date() }
-                    self.conAlma = Conferencia.versionConAlma(r)
+                    self.conAlma = base.map { PedidoCalle.unir($0, Conferencia.versionConAlma(r) ?? nuevo) } ?? Conferencia.versionConAlma(r)
                     // Al cerrar el tramo (o si falla) primero se mira si llamaron a Alma; solo si no, sigue el siguiente.
                     if r.isFinal, !self.llamaron() { self.siguienteTramo() }
                 } else if e != nil, !self.llamaron() { self.siguienteTramo() }
@@ -262,9 +267,13 @@ final class Conferencia {
     private func revisar() {
         guard activa, !enLlamada, !mudo, !interrumpida, !juzgando else { return }
         let quieto = Date().timeIntervalSince(ultimoCambio)
-        // Solo «Alma» (sin pedido): despierta rápido (0,7 s quieto). Con pedido, espera PedidoCalle.pausa para no cortar lo que piden.
-        if let a = conAlma, let pide = Conferencia.pedidoAAlma(a), quieto > (pide.isEmpty ? 0.7 : PedidoCalle.pausa) { respuestaHasta = nil; despertar(pide, texto: a); return }
-        if respondio(quieto: PedidoCalle.pausa) { return }
+        // Solo «Alma» (sin pedido): despierta rápido (0,7 s quieto). Con pedido, espera su pausa (PedidoCalle.pausa(para:):
+        // más larga si es una explicación o si quedó colgando) y mientras tanto no se cambia de tramo.
+        if let a = conAlma, let pide = Conferencia.pedidoAAlma(a) {
+            if PedidoCalle.listo(pide: pide, quieto: quieto, lleva: Date().timeIntervalSince(inicioTramo)) { respuestaHasta = nil; despertar(pide, texto: a) }
+            return
+        }
+        if respondio(quieto: PedidoCalle.pausa(para: actual)) { return }
         // El micrófono de la voz se abrió (o se cerró) mientras escuchaba, o iOS apagó el propio: se cambia al que corresponde.
         let v = VozNativa.shared
         if compartido != v.microfonoListo, v.estado == .lista || v.estado == .apagada { siguienteTramo(); return }
@@ -276,6 +285,10 @@ final class Conferencia {
     private func llamaron() -> Bool {
         if respondio(quieto: 0) { return true }
         guard let a = conAlma, let pide = Conferencia.pedidoAAlma(a) else { return false }
+        // El dictado cerró en una pausa corta y Juan no ha terminado: el mismo pedido sigue en un tramo nuevo.
+        if PedidoCalle.seguir(pide: pide, quieto: Date().timeIntervalSince(ultimoCambio), lleva: Date().timeIntervalSince(inicioTramo)) {
+            arrastre = a; escuchar(); return true
+        }
         despertar(pide, texto: a); return true
     }
 
@@ -380,6 +393,7 @@ final class Conferencia {
     /// Alguien dijo «Alma, …»: la llamada real se enciende con la señal, con el contexto de la reunión. Si solo dijeron
     /// «Alma», no se manda texto: Alma contesta con el saludo variado (VozNativa.saludoVariado) y escucha. `texto`: la versión donde se oyó.
     private func despertar(_ pide: String, texto: String) {
+        arrastre = nil
         if !texto.isEmpty { actual = texto }   // el tramo queda con la versión donde se oyó «Alma»
         guardarTramo(); detener(); reloj?.invalidate(); relojApagar?.invalidate()
         respuestaHasta = nil
