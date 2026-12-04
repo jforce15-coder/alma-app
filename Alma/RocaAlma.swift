@@ -23,8 +23,12 @@ struct RocaAlma: View {
     var glifo: Bool = true
     /// Alma hace algo (destello) o está en reposo (logo). Sin decirlo: en llamada, hace algo.
     var haciendo: Bool? = nil
+    /// El color que tiñe el brillo interno (el de una expresión: enojo rojo…; nil = su color de reposo). Es la única forma de
+    /// cambiarlo: la roca no lleva otra luz adentro (Juan, 4-dic-2026). Cambia con un fundido (RocaTokens.luzFundido).
+    var luzColor: UInt32? = nil
     @Environment(\.accessibilityReduceMotion) private var quieto
     @State private var gelatina = RocaPulso.Gelatina()
+    @State private var luz = RocaBrillo.Fundido()
 
     static func rgb(_ h: UInt32) -> Color { Color(red: Double((h >> 16) & 0xFF) / 255, green: Double((h >> 8) & 0xFF) / 255, blue: Double(h & 0xFF) / 255) }
     static func colores(_ p: [RocaTokens.Parada]) -> [Color] { p.map { rgb($0.color) } }
@@ -42,14 +46,14 @@ struct RocaAlma: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: quieto)) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
             let _ = quieto ? gelatina.reiniciar() : gelatina.paso(t, nivel: Double(nivel))
-            let G = gelatina, aplasta = RocaTokens.Gelatina.aplasta
+            let G = gelatina, aplasta = RocaTokens.Gelatina.aplasta, colores = luz.ahora(t, quieto: quieto)
             // Un solo objeto (Juan, 4-dic-2026): halo de afuera, anillo, piedra, luz de adentro y cara (ojos, nariz, M o
             // accesorio) crecen, se achican, se estiran y se aplastan juntos, como en la web (todo va en el transform de la
             // roca). El halo solo cambia aparte su brillo (respira y sube con la voz), nunca su tamaño ni su forma.
             ZStack {
                 brillo
                     .opacity(min(1.5, RocaPulso.halo(t, nivel: Double(nivel), quieto: quieto) + G.v * RocaTokens.Gelatina.haloVoz))
-                piedra
+                piedra(colores)
             }
             .scaleEffect(RocaPulso.respira(t, enLlamada: enLlamada, quieto: quieto) * (1 + G.v))
             // el bamboleo: se estira en un ángulo al azar en cada golpe de voz (como la web)
@@ -58,6 +62,8 @@ struct RocaAlma: View {
             .rotationEffect(.radians(-G.angulo))
         }
         .animation(quieto ? nil : .easeInOut(duration: 0.6), value: claudio)
+        .onAppear { luz.fija(luzColor) }
+        .onChange(of: luzColor) { _, c in luz.cambia(a: c, t: Date().timeIntervalSinceReferenceDate, quieto: quieto) }
         .frame(width: diametro, height: diametro)
         .accessibilityHidden(true)
     }
@@ -74,8 +80,20 @@ struct RocaAlma: View {
             .mask(RadialGradient(stops: mascara, center: .center, startRadius: 0, endRadius: R))
     }
 
-    /// La piedra: anillo del halo, alabastro, su luz, el borde y el logo o el destello (las capas de piedraHTML en la web).
-    private var piedra: some View {
+    /// EL BRILLO INTERNO (uno solo; Juan, 4-dic-2026): la luz de adentro, blanco cálido con tono melocotón y suave
+    /// (RocaTokens.luzNucleo, luzTinte y luzFuerza). Ninguna otra capa pinta luz dentro de la piedra: una expresión solo lo
+    /// tiñe con luzColor (RocaBrillo). Lo revisa el robot («Probar una sola roca»).
+    private func brilloInterno(_ c: [UInt32]) -> some View {
+        let F = RocaTokens.luzFuerza
+        return Circle()
+            .fill(RadialGradient(stops: [.init(color: RocaAlma.rgb(c[0]).opacity(0.55 * F), location: 0),
+                                         .init(color: RocaAlma.rgb(c[4]).opacity(0.3 * F), location: 0.5),
+                                         .init(color: RocaAlma.rgb(c[5]).opacity(0), location: 1)],
+                                 center: UnitPoint(x: 0.42, y: 0.36), startRadius: 0, endRadius: diametro * 0.5))
+    }
+
+    /// La piedra: anillo del halo, alabastro, su brillo interno, el borde y el logo o el destello (las capas de piedraHTML en la web).
+    private func piedra(_ colores: [UInt32]) -> some View {
         let banda = max(RocaTokens.anilloBandaMin, diametro * CGFloat(RocaTokens.anilloBanda))
         let S = RocaTokens.sombraLejos, sombra = RocaAlma.rgb(RocaTokens.sombraColor)
         return ZStack {
@@ -85,9 +103,7 @@ struct RocaAlma: View {
             Circle()
                 .fill(RadialGradient(stops: RocaAlma.paradas(RocaTokens.alabastro), center: UnitPoint(x: RocaTokens.alabastroCentro.x, y: RocaTokens.alabastroCentro.y), startRadius: 0, endRadius: diametro * 0.62))
                 .shadow(color: sombra.opacity(S.alfa), radius: diametro * CGFloat(S.blur) / 2, y: diametro * CGFloat(S.y))
-            Circle()   // la luz cálida de adentro (el tinte de la web)
-                .fill(RadialGradient(colors: [Color(red: 1, green: 0.97, blue: 0.93).opacity(0.55), RocaAlma.rgb(RocaTokens.luzTinte[2]).opacity(0)],
-                                     center: UnitPoint(x: 0.42, y: 0.36), startRadius: 0, endRadius: diametro * 0.5))
+            brilloInterno(colores)
             Circle()   // el borde: brillo arriba a la izquierda, sombra suave abajo
                 .fill(RadialGradient(stops: RocaTokens.bordeBrillo.map { .init(color: .white.opacity($0.alfa), location: $0.en) } +
                                             RocaTokens.bordeSombra.map { .init(color: .black.opacity($0.alfa), location: $0.en) },

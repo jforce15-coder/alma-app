@@ -13,8 +13,11 @@ enum RocaTokens {
     static let bordeCentro = CGPoint(x: 0.36, y: 0.3)
     static let bordeBrillo: [(alfa: Double, en: Double)] = [(0.28, 0.0), (0.0, 0.4)]
     static let bordeSombra: [(alfa: Double, en: Double)] = [(0.0, 0.46), (0.045, 0.74), (0.1, 1.0)]
-    static let luzTinte: [UInt32] = [0xF2A07E, 0xF6B696, 0xFAD0B6]
+    static let luzNucleo: [UInt32] = [0xFFF8EC, 0xFFF6E8, 0xFFF4E4]
+    static let luzTinte: [UInt32] = [0xF6BE9A, 0xF9CDB0, 0xFBDCC6]
     static let luzReposo = 0.06, luzLlamada = 0.32, luzPortal = 0.55
+    /// El brillo interno (uno solo): su fuerza (multiplica toda su luz), cuánto toma el núcleo el color de una expresión y su fundido (s).
+    static let luzFuerza = 0.62, luzTineNucleo = 0.55, luzFundido = 0.45
 
     // Halo: el degradado por estado (Alma, Claudio, cada esfera), proporcional al diámetro
     static let haloAlma: [Parada] = [(0x8FA5C8, 0.0), (0xB8B6C8, 0.3), (0xE9826A, 0.56), (0xE3A47F, 0.74), (0xA98C93, 1.0)]
