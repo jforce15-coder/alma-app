@@ -43,17 +43,19 @@ struct RocaAlma: View {
             let t = ctx.date.timeIntervalSinceReferenceDate
             let _ = quieto ? gelatina.reiniciar() : gelatina.paso(t, nivel: Double(nivel))
             let G = gelatina, aplasta = RocaTokens.Gelatina.aplasta
+            // Un solo objeto (Juan, 4-dic-2026): halo de afuera, anillo, piedra, luz de adentro y cara (ojos, nariz, M o
+            // accesorio) crecen, se achican, se estiran y se aplastan juntos, como en la web (todo va en el transform de la
+            // roca). El halo solo cambia aparte su brillo (respira y sube con la voz), nunca su tamaño ni su forma.
             ZStack {
-                // El halo: su propia capa (respira y sube con la voz; no comparte transform con la piedra).
                 brillo
                     .opacity(min(1.5, RocaPulso.halo(t, nivel: Double(nivel), quieto: quieto) + G.v * RocaTokens.Gelatina.haloVoz))
                 piedra
-                    .scaleEffect(RocaPulso.respira(t, enLlamada: enLlamada, quieto: quieto) * (1 + G.v))
-                    // el bamboleo: se estira en un ángulo al azar en cada golpe de voz (como la web)
-                    .rotationEffect(.radians(G.angulo))
-                    .scaleEffect(x: 1 + G.w, y: 1 - G.w * aplasta)
-                    .rotationEffect(.radians(-G.angulo))
             }
+            .scaleEffect(RocaPulso.respira(t, enLlamada: enLlamada, quieto: quieto) * (1 + G.v))
+            // el bamboleo: se estira en un ángulo al azar en cada golpe de voz (como la web)
+            .rotationEffect(.radians(G.angulo))
+            .scaleEffect(x: 1 + G.w, y: 1 - G.w * aplasta)
+            .rotationEffect(.radians(-G.angulo))
         }
         .animation(quieto ? nil : .easeInOut(duration: 0.6), value: claudio)
         .frame(width: diametro, height: diametro)

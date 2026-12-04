@@ -196,6 +196,11 @@ jobs:
           else
             echo "::warning::No pude leer los tokens de la roca del Hub (privado y sin HUB_LECTURA): no comparo los tokens de la app esta vez."
           fi
+          # Un solo objeto (Juan, 4-dic-2026): el tamaño, el estirón y el aplastón van sobre la roca entera (halo + piedra +
+          # cara), nunca sobre una capa suelta.
+          if perl -0ne 'exit((/^\s*(brillo|piedra|LogoAlma\([^\n]*\))\s*\n\s*\.(scaleEffect|rotationEffect)\((?!hace)/m) ? 0 : 1)' Alma/RocaAlma.swift; then
+            echo "::error::La roca es un solo objeto: pon scaleEffect y rotationEffect sobre el ZStack de la roca entera (halo, piedra y cara juntos), no sobre una capa."; exit 1
+          fi
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Pruebas/RocaPulso/main.swift -o /tmp/roca-pulso
           /tmp/roca-pulso
 
