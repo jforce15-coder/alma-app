@@ -54,7 +54,7 @@ final class ClaudioLocal: NSObject {
     private var reloj: Timer?
     /// Voz local fluida (Juan, 24-nov-2026; VozFluidaReglas.swift): el tecleo suave y la frase de espera con su misma voz, la
     /// respuesta rápida del Hub primero, el tiempo de cada tramo y Duplex A (interrumpir, pensar antes y el «ajá»).
-    private var relojEspera: Timer?, esperaDesde = Date(), esperasDichas = 0, ultimaEspera: String?, ultimoPuente = ""
+    private var relojEspera: Timer?, esperaDesde = Date(), esperasDichas = 0, esperaUltimaEn: Date?, ultimaEspera: String?, ultimoPuente = ""
     /// Las últimas frases de espera de la llamada: ninguna se repite (VozFluidaReglas.elegirEspera).
     private var recientesEspera: [String] = []
     /// El tecleo mientras piensa (vuelve: Juan, 24-nov-2026, «el tap tap sí me gustaba»): suave, calla mientras suena una
@@ -712,17 +712,17 @@ final class ClaudioLocal: NSObject {
     // MARK: - Mientras piensa: el tecleo, la frase de espera y la pantalla (VozFluidaReglas)
 
     /// Mientras el Hub piensa: el tecleo suave desde ~0,8 s después de que Juan calló (si está encendido en Ajustes → Voces
-    /// locales); una frase corta con su misma voz a los 4 s y otra a los 10 s; a los 18 s «Sigo en eso, te aviso.», y la
+    /// locales); una frase corta con su misma voz a los 4 s y otra a los 8 s; a los 12 s «Sigo en eso, te aviso.» (nunca a menos de 3,5 s de la anterior), y la
     /// respuesta cuando llegue. En pantalla «Pensando…» y, pasados 8 s, «Sigo en eso…». Juan, 24-nov-2026: «el tap tap sí me
     /// gustaba… lo que me preocupa es no saber si Alma está trabajando o se quedó frenada».
     private func empezarEspera() {
         pararEspera()
-        esperaDesde = finHabla ?? Date(); esperasDichas = 0; almaHablaHasta = nil
+        esperaDesde = finHabla ?? Date(); esperasDichas = 0; esperaUltimaEn = nil; almaHablaHasta = nil
         ponerPantalla(.pensando)
         relojEspera = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             guard let self, self.vivo, self.pensando else { return }
             self.ponerPantalla(VozFluidaReglas.pantalla(pensando: true, desde: self.esperaDesde, ahora: Date()))
-            guard VozFluidaReglas.tocaEspera(desde: self.esperaDesde, ahora: Date(), dichas: self.esperasDichas) else { return }
+            guard VozFluidaReglas.tocaEspera(desde: self.esperaDesde, ahora: Date(), dichas: self.esperasDichas, ultima: self.esperaUltimaEn) else { return }
             // Una sola voz: en la híbrida, solo las frases que ya están guardadas con la voz de Alma (si no hay, el tecleo sigue).
             let hib = self.hibrida && self.hibridaSigue, guardadas = self.fijas
             let vale: (String) -> Bool = { f in !hib || guardadas[VozHibridaReglas.clave(f)] != nil }
@@ -757,7 +757,7 @@ final class ClaudioLocal: NSObject {
     /// Una frase de espera (o el puente del Hub) mientras piensa: suena por la misma voz; la respuesta la corta si llega antes.
     /// Mientras suena, el tecleo calla.
     private func decirEspera(_ f: String) {
-        esperasDichas += 1; ultimaEspera = f; recientesEspera = VozFluidaReglas.recordar(recientesEspera, f)
+        esperasDichas += 1; esperaUltimaEn = Date(); ultimaEspera = f; recientesEspera = VozFluidaReglas.recordar(recientesEspera, f)
         preparandoAja = false
         let guardada = fijas[VozHibridaReglas.clave(f)]
         switch VozFluidaReglas.vozEspera(hibrida: hibrida && hibridaSigue, guardada: guardada != nil) {
