@@ -22,6 +22,9 @@ final class AudioLlamada: ObservableObject {
     private var mirandoAhora: Bool?          // lo que dijo el Hub en esta llamada (nil: todavía nada)
     private var puseEntrada = false, puseBocina = false
     private var enLlamada = false
+    /// Juan eligió la bocina con audífonos o lentes ya conectados (en esta llamada): ahí la bocina les gana, hasta que se
+    /// conecte otro aparato (AudioLlamadaReglas.bocinaAhora).
+    private var bocinaConAudifonos = false
 
     private init() {
         prefEntrada = UserDefaults.standard.string(forKey: AudioLlamadaReglas.claveEntrada) ?? AudioLlamadaReglas.automatico
@@ -41,7 +44,7 @@ final class AudioLlamada: ObservableObject {
     }
     /// Al colgar: se suelta lo que se pidió (el Modo Inicio, la conferencia y el anillo siguen como siempre).
     func termino() {
-        enLlamada = false; mirandoAhora = nil
+        enLlamada = false; mirandoAhora = nil; bocinaConAudifonos = false
         BocinasGoogle.shared.parar()
         let s = AVAudioSession.sharedInstance()
         if puseEntrada { try? s.setPreferredInput(nil); puseEntrada = false }
@@ -55,8 +58,13 @@ final class AudioLlamada: ObservableObject {
         mirandoAhora = m
         aplicar(m ? "el Modo compañero está mirando" : "el Modo compañero dejó de mirar", aMedia: true)
     }
-    /// Cambió la ruta en plena llamada (se conectaron o se quitaron unos audífonos): se vuelve a pedir lo elegido.
-    func rutaCambio() { if enLlamada { aplicar(nil, aMedia: true) } }
+    /// Cambió la ruta en plena llamada (se conectaron o se quitaron unos audífonos): se vuelve a pedir lo elegido. Si se conectó
+    /// un aparato nuevo, ese le gana a la bocina que Juan eligió antes (AudioLlamadaReglas.bocinaAhora).
+    func rutaCambio(motivo: UInt = 0) {
+        guard enLlamada else { return }
+        if motivo == AudioLlamadaReglas.aparatoNuevo { bocinaConAudifonos = false }
+        aplicar(motivo == AudioLlamadaReglas.aparatoNuevo ? "se conectó un aparato" : nil, aMedia: true)
+    }
 
     // MARK: - Lo que elige Juan
 
@@ -69,6 +77,7 @@ final class AudioLlamada: ObservableObject {
         if BocinasGoogleReglas.elegida(prefSalida) != nil { BocinasGoogle.shared.parar() }
         prefSalida = bocina ? AudioLlamadaReglas.esteDispositivo : AudioLlamadaReglas.automatico
         UserDefaults.standard.set(prefSalida, forKey: AudioLlamadaReglas.claveSalida)
+        bocinaConAudifonos = bocina && enLlamada && audifonosConectados()
         if !bocina, puseBocina { try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.none); puseBocina = false }
         aplicar("elegiste la salida")
     }
@@ -105,9 +114,16 @@ final class AudioLlamada: ObservableObject {
             try? s.setPreferredInput(nil); puseEntrada = false; hecho.append("micrófono → lo elige iOS")
         }
         if AudioLlamadaReglas.bocinaFija(prefSalida), enLlamada {
-            if s.currentRoute.outputs.first?.portType != .builtInSpeaker {
-                do { try s.overrideOutputAudioPort(.speaker); puseBocina = true; hecho.append("salida → la bocina del \(dispositivo)") }
-                catch { hecho.append("no pude pasar a la bocina (\((error as NSError).code))") }
+            if AudioLlamadaReglas.bocinaAhora(preferencia: prefSalida, audifonos: audifonosConectados(), elegidaConAudifonos: bocinaConAudifonos) {
+                if s.currentRoute.outputs.first?.portType != .builtInSpeaker {
+                    do { try s.overrideOutputAudioPort(.speaker); puseBocina = true; hecho.append("salida → la bocina del \(dispositivo)") }
+                    catch { hecho.append("no pude pasar a la bocina (\((error as NSError).code))") }
+                }
+            } else if puseBocina {
+                try? s.overrideOutputAudioPort(.none); puseBocina = false
+                hecho.append("salida → los audífonos o lentes conectados (le ganan a la bocina fija)")
+            } else if s.currentRoute.outputs.first?.portType == .builtInSpeaker {
+                hecho.append("salida → la bocina fija no se pone: hay audífonos o lentes conectados")
             }
         }
         mirar()
@@ -116,6 +132,11 @@ final class AudioLlamada: ObservableObject {
     }
 
     private func puerto(_ d: AVAudioSessionPortDescription) -> Puerto { Puerto(tipo: d.portType.rawValue, nombre: d.portName) }
+    /// ¿Hay audífonos, lentes, carro o algo con cable conectado? (Con la bocina puesta, el micrófono Bluetooth sigue en la lista.)
+    private func audifonosConectados() -> Bool {
+        let s = AVAudioSession.sharedInstance()
+        return AudioLlamadaReglas.hayAudifonos(entradas: (s.availableInputs ?? []).map { $0.portType.rawValue }, salidas: s.currentRoute.outputs.map { $0.portType.rawValue })
+    }
 
     /// Lo que se ve en la pantalla: los micrófonos que hay y por dónde va el audio ahora.
     func mirar() {
@@ -189,7 +210,7 @@ struct AudioLlamadaVista: View {
                 Etiqueta("Salida · oyes a Alma por aquí").padding(.top, 12)
                 opcion("Automático", a.salidaAhora.isEmpty ? "Lo que elija iOS" : "Ahora: " + a.salidaAhora, icono: "sparkles",
                        elegida: !AudioLlamadaReglas.bocinaFija(a.prefSalida) && elegidaGoogle == nil, enUso: false) { a.elegirSalida(bocina: false) }
-                opcion("Bocina de este \(a.dispositivo)", a.salidaTipo == AudioLlamadaReglas.bocinaPropia ? "En uso ahora" : nil, icono: "speaker.wave.2",
+                opcion("Bocina de este \(a.dispositivo)", a.salidaTipo == AudioLlamadaReglas.bocinaPropia ? "En uso ahora" : "Si conectas audífonos o lentes, suenan ellos", icono: "speaker.wave.2",
                        elegida: AudioLlamadaReglas.bocinaFija(a.prefSalida), enUso: a.salidaTipo == AudioLlamadaReglas.bocinaPropia) { a.elegirSalida(bocina: true) }
                 Fila("Audífonos, lentes o bocinas", "Abre la lista de iOS (Bluetooth y AirPlay)") {
                     ElegirSalidaLlamada { a.elegirSalida(bocina: false) }.frame(width: 40, height: 40)

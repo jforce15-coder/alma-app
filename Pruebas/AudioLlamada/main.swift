@@ -47,5 +47,15 @@ revisa(R.cambiaMicrofono(preferencia: "telefono", salida: "BluetoothHFP", aMedia
 revisa(R.cambiaMicrofono(preferencia: "auto", salida: "BluetoothA2DPOutput", aMedia: true), "audífonos en alta calidad (A2DP): se cambia como antes")
 revisa(R.cambiaMicrofono(preferencia: "auto", salida: "Speaker", aMedia: true), "con la bocina: se cambia como antes")
 
+// MARK: - Los audífonos o lentes le ganan a la bocina fija (Juan, 4-dic-2026: los lentes se conectaban y la app los sacaba)
+revisa(R.hayAudifonos(entradas: ["MicrophoneBuiltIn", "BluetoothHFP"], salidas: ["Speaker"]), "con la bocina puesta, el micrófono Bluetooth de los lentes cuenta como conectado")
+revisa(!R.hayAudifonos(entradas: ["MicrophoneBuiltIn"], salidas: ["Speaker"]), "solo el teléfono: no hay audífonos")
+revisa(R.hayAudifonos(entradas: [], salidas: ["CarAudio"]) && R.hayAudifonos(entradas: [], salidas: ["Headphones"]), "el carro y los de cable también cuentan")
+revisa(!R.bocinaAhora(preferencia: "telefono", audifonos: true, elegidaConAudifonos: false), "bocina guardada y lentes conectados: suenan los lentes")
+revisa(R.bocinaAhora(preferencia: "telefono", audifonos: false, elegidaConAudifonos: false), "bocina guardada sin audífonos: la bocina, como antes")
+revisa(R.bocinaAhora(preferencia: "telefono", audifonos: true, elegidaConAudifonos: true), "si Juan la eligió con los lentes puestos, la bocina les gana")
+revisa(!R.bocinaAhora(preferencia: "auto", audifonos: false, elegidaConAudifonos: true), "en automático nunca se fuerza la bocina")
+revisa(R.aparatoNuevo == 1, "«aparato nuevo» es el motivo 1 de iOS (newDeviceAvailable): el que llegó con los lentes")
+
 print(fallos == 0 ? "Todo bien" : "\(fallos) fallos")
 exit(fallos == 0 ? 0 : 1)

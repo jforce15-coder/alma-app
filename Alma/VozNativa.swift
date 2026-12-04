@@ -1066,7 +1066,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             self.cambioRuta = (Date(), r, salida)
             self.revisarManosLibres()
             if LlamadaContinua.aParlante(salida: salida) { self.asegurarSalida("Cambió la salida") }   // al auricular de oreja: de vuelta al parlante
-            AudioLlamada.shared.rutaCambio()   // se conectaron o quitaron audífonos: vuelve lo que eligió Juan
+            AudioLlamada.shared.rutaCambio(motivo: r)   // se conectaron o quitaron audífonos: vuelve lo que eligió Juan (un aparato nuevo le gana a la bocina fija)
             // Modo calle: se desconectaron los audífonos: cuelga sin reintentar y el Modo calle vuelve a esperar «Alma».
             if self.desdeCalle && r == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { self.colgarCalle(.corte) }
         }
