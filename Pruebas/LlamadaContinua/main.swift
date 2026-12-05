@@ -118,6 +118,15 @@ revisa(C.trasCorte(claudio: true, calle: false, conferencia: false, conectada: 2
 revisa(C.trasCorte(claudio: true, calle: true, conferencia: false, conectada: nil, reabiertas: 0, sinCreditos: false) == .volverConAlma, "también si a Claudio lo abrió el Modo calle")
 revisa(C.trasCorte(claudio: true, calle: false, conferencia: false, conectada: nil, reabiertas: 2, sinCreditos: false) == .fallar, "sin dar vueltas entre Claudio y Alma")
 revisa(C.trasCorte(claudio: false, calle: true, conferencia: false, conectada: 12, reabiertas: 0, sinCreditos: false) == .colgar, "Modo calle: se cierra sin error y vuelve a esperar «Alma»")
+// Guardia 5-dic-2026 (en el carro): la salida pasó al Bluetooth del carro y 46 s después se cayó el socket (POSIX 57).
+revisa(C.corteDeCambio(desdeRuta: 46, desdeRed: nil), "corte 46 s después de pasar al Bluetooth del carro: es del cambio, no de Juan")
+revisa(C.corteDeCambio(desdeRuta: nil, desdeRed: 5), "corte 5 s después de soltar el Wi-Fi de la casa: también")
+revisa(!C.corteDeCambio(desdeRuta: 600, desdeRed: 300), "un cambio de hace minutos ya no cuenta")
+revisa(!C.corteDeCambio(desdeRuta: nil, desdeRed: nil), "sin cambios, es un corte como siempre")
+revisa(C.trasCorte(claudio: false, calle: true, conferencia: false, conectada: 60, reabiertas: 0, sinCreditos: false, cambio: true) == .reabrir, "Modo calle: si se cayó por el cambio (carro, Wi-Fi), se reabre la misma conversación en vez de colgar")
+revisa(C.trasCorte(claudio: false, calle: false, conferencia: true, conectada: 60, reabiertas: 0, sinCreditos: false, cambio: true) == .reabrir, "conferencia: igual")
+revisa(C.trasCorte(claudio: false, calle: true, conferencia: false, conectada: 60, reabiertas: 2, sinCreditos: false, cambio: true) == .fallar, "dos veces como mucho, también por cambios: sin bucle")
+revisa(C.trasCorte(claudio: false, calle: true, conferencia: false, conectada: 1, reabiertas: 0, sinCreditos: false, cambio: true) == .fallar, "si se cae al segundo de conectar, no se entra en un bucle")
 revisa(C.trasCorte(claudio: false, calle: false, conferencia: true, conectada: 12, reabiertas: 0, sinCreditos: false) == .colgar, "conferencia: se cierra sin error y vuelve a escuchar «Alma»")
 revisa(C.trasCorte(claudio: false, calle: false, conferencia: true, conectada: nil, reabiertas: 0, sinCreditos: false) == .fallar, "conferencia y Alma nunca contestó: se dice por qué")
 

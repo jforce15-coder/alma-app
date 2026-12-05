@@ -2990,6 +2990,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             corteEnInterrupcion = m; return
         }
         let conectada: TimeInterval? = estado == .hablando ? Date().timeIntervalSince(conectadaDesde) : nil
+        // Guardia 5-dic-2026 (en el carro): ¿se cayó justo después de cambiar de salida de audio o de red? Entonces Juan no
+        // colgó: se reabre la misma conversación con ElevenLabs (también en el Modo calle) y no cuenta como señal mala.
+        let ahoraCorte = Date()
+        let cambio = conectada != nil && LlamadaContinua.corteDeCambio(desdeRuta: cambioRuta.map { ahoraCorte.timeIntervalSince($0.cuando) },
+                                                                        desdeRed: Senal.shared.cambioRed.map { ahoraCorte.timeIntervalSince($0) })
         // Respaldo de voz local (RespaldoReglas, 23-nov-2026): sin créditos, siempre; si ElevenLabs no llegó a conectar con
         // internet, también (en ese mismo intento, en cualquier modo). Sin internet sigue la voz de respaldo de siempre.
         if agente == .alma, local == nil, !cambiando {
@@ -3003,8 +3008,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // Voz de respaldo (Hub #657): sin internet, si ElevenLabs no conectó o si es el segundo corte en 3 min, Alma sigue
         // con la voz del teléfono en vez de volver a abrir (o de colgar con el error).
         if puedeRespaldo, !sinCreditos, local == nil {
-            let ahora = Date(), usar = RespaldoReglas.trasCorte(hayRed: Senal.shared.hayRed, conectada: conectada, cortes: cortesRed, ahora: ahora)
-            cortesRed = RespaldoReglas.sumarCorte(cortesRed, ahora: ahora); Senal.shared.anotarCorte()
+            let ahora = Date(), usar = RespaldoReglas.trasCorte(hayRed: Senal.shared.hayRed, conectada: conectada, cortes: cortesRed, ahora: ahora, cambio: cambio)
+            if !(cambio && Senal.shared.hayRed) { cortesRed = RespaldoReglas.sumarCorte(cortesRed, ahora: ahora); Senal.shared.anotarCorte() }
             if usar { pasarARespaldo(por: m, conectada: conectada != nil); return }
         }
         let buscando = herramienta && agente == .alma   // Alma buscaba algo (la secretaria): se reabre y lo busca otra vez
@@ -3013,7 +3018,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             && LlamadaContinua.juanEspera(juan: turnoJuan, voz: respuestaVoz, palabras: palabrasTurnoJuan, ahora: Date())
         switch LlamadaContinua.trasCorte(claudio: agente == .claudio, calle: desdeCalle, conferencia: conferencia != nil, conectada: conectada,
                                          reabiertas: reabiertas, sinCreditos: sinCreditos, buscando: buscando, esperando: esperando,
-                                         interrumpida: trasInterrupcion) {
+                                         interrumpida: trasInterrupcion, cambio: cambio) {
         case .fallar: fallo(m, conexion: true)
         case .colgar: paso("Se cortó la conexión (" + m + ")"); colgarCalle(.corte)
         case .volverConAlma: reabrir(por: m, frase: LlamadaContinua.fraseSinClaudio(conectado: conectada != nil), porClaudio: true)
@@ -3023,6 +3028,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if esperando { textoInicial = LlamadaContinua.pedidoTrasCorteEsperando; paso("Se cortó con Juan esperando respuesta: la reabro y Alma lo atiende") }
             let porInterrupcion = trasInterrupcion && !buscando && !esperando
             if porInterrupcion { textoInicial = LlamadaContinua.pedidoTrasInterrupcion; paso("Se cortó mientras otra app tenía el audio: la reabro") }
+            if cambio && !buscando && !esperando && !porInterrupcion { paso("Se cortó justo después de cambiar la salida de audio o la red (el carro, el Wi-Fi): la reabro sin colgar") }
             reabrir(por: m, frase: buscando || esperando || porInterrupcion ? "" : LlamadaContinua.fraseTrasCorte, porClaudio: false)
         }
     }

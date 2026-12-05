@@ -16,6 +16,8 @@ revisa(R.trasCorte(hayRed: true, conectada: nil, cortes: [], ahora: t0), "si Ele
 revisa(!R.trasCorte(hayRed: true, conectada: 60, cortes: [], ahora: t0), "un solo corte con internet se vuelve a abrir como siempre")
 revisa(R.trasCorte(hayRed: true, conectada: 60, cortes: [t0.addingTimeInterval(-100)], ahora: t0), "el segundo corte en 3 min ya es señal mala: respaldo")
 revisa(!R.trasCorte(hayRed: true, conectada: 60, cortes: [t0.addingTimeInterval(-200)], ahora: t0), "un corte de hace más de 3 min ya no cuenta")
+revisa(!R.trasCorte(hayRed: true, conectada: 60, cortes: [t0.addingTimeInterval(-100)], ahora: t0, cambio: true), "guardia 5-dic-2026: con internet, un corte pegado al cambio (carro, Wi-Fi) se reabre aunque haya otro corte reciente")
+revisa(R.trasCorte(hayRed: false, conectada: 60, cortes: [], ahora: t0, cambio: true), "sin internet sigue la voz de respaldo, aunque venga de un cambio")
 let c = R.sumarCorte([t0.addingTimeInterval(-500), t0.addingTimeInterval(-10)], ahora: t0)
 revisa(c.count == 2 && c.last == t0, "los cortes viejos se olvidan y el de ahora se suma")
 revisa(R.esDeRed(NSURLErrorNotConnectedToInternet) && R.esDeRed(NSURLErrorTimedOut) && R.esDeRed(NSURLErrorNetworkConnectionLost), "sin internet, red caída o red lenta son de la red")

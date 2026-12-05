@@ -15,6 +15,11 @@ final class Senal {
     /// Lo que se manda al volver la señal dice su resultado aquí (la voz de respaldo, si sigue en la llamada).
     var alMandar: ((String) -> Void)?
 
+    /// Cuándo cambió la red por última vez (se fue, volvió o pasó de Wi-Fi a datos): un corte de la voz pegado a esto es
+    /// del cambio, no de la señal (LlamadaContinua.corteDeCambio, guardia 5-dic-2026).
+    private(set) var cambioRed: Date?
+    private var interfaz: String?   // nil: todavía no llega la primera lectura (abrir la app no es un cambio)
+
     private let monitor = NWPathMonitor()
     private var mandando = false
     private let clave = "respaldo_pendientes"
@@ -22,8 +27,12 @@ final class Senal {
     private init() {
         monitor.pathUpdateHandler = { [weak self] p in
             let hay = p.status == .satisfied
+            let i = !hay ? "" : p.usesInterfaceType(.wifi) ? "wifi" : p.usesInterfaceType(.cellular) ? "datos" : "otra"
             DispatchQueue.main.async {
-                guard let self, hay != self.hayRed else { return }
+                guard let self else { return }
+                if let antes = self.interfaz, antes != i { self.cambioRed = Date() }
+                self.interfaz = i
+                guard hay != self.hayRed else { return }
                 self.hayRed = hay; self.buenaDesde = hay ? Date() : nil
                 NotificationCenter.default.post(name: Senal.cambio, object: nil)
                 if hay { self.mandarPendientes() }
