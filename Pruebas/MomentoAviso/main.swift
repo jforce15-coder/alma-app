@@ -114,7 +114,7 @@ revisa(MomentoAviso.esAvisoDeLaApp(m), "el turno del aviso lleva su marca (no es
 revisa(m.contains("llegaron \"las toallas\" al 1104") && m.contains("sigue escuchando"), "lleva la frase (sin comillas anidadas) y pide seguir escuchando (\(m))")
 revisa(!MomentoAviso.esAvisoDeLaApp("Alma, ¿qué dice el aviso de la app?"), "lo que Juan dice no se toma como aviso de la app")
 revisa(MomentoAviso.esAvisoDeLaApp("  (aviso de la app, no lo dije yo: x)"), "la marca se reconoce aunque cambien mayúsculas o espacios")
-revisa(MomentoAviso.contextoEnLlamada(String(repeating: "a", count: 900)).count < 720, "el contexto del aviso va corto (600 caracteres)")
+revisa(MomentoAviso.contextoEnLlamada(String(repeating: "a", count: 900)).count < 800, "el contexto del aviso va corto (600 caracteres más su aviso de no mezclarlo)")
 
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("OK")
