@@ -12,6 +12,8 @@ import UIKit
 ///   · Una sola voz (Juan, 19-nov-2026): la voz suena en el compañero solo con «Sonido de la llamada aquí» encendido en él
 ///     (Ajustes → Voz y modos); de fábrica suena solo en el dispositivo de la llamada (sus audífonos o sus bocinas).
 ///   · Solo se juntan dispositivos de la misma cuenta (la huella de la llave de la app) y el canal va cifrado.
+///   · Automático por red (Juan, 5-dic-2026): conectarse por la red de cerca ya es estar en la misma red; el iPad se lo dice a
+///     la página ({ tipo: "enlace", on }) y el Modo compañero pasa a «auto» (EstadoCompanero, RetransmisionReglas.swift).
 final class Retransmision: NSObject, MCSessionDelegate, MCNearbyServiceAdvertiserDelegate, MCNearbyServiceBrowserDelegate {
     static let shared = Retransmision()
     static let servicio = "alma-vivo"   // NSBonjourServices: _alma-vivo._tcp y _alma-vivo._udp (project.yml)
@@ -162,7 +164,15 @@ final class Retransmision: NSObject, MCSessionDelegate, MCNearbyServiceAdvertise
         }
     }
     func session(_ session: MCSession, peer peerID: MCPeerID, didChange state: MCSessionState) {
-        if state == .notConnected { DispatchQueue.main.async { if !self.reglas.llamadaAqui { self.callar(apagar: true) } } }
+        guard state != .connecting else { return }
+        DispatchQueue.main.async {
+            let antes = self.reglas.conectado
+            self.reglas.conectado = !self.sesion.connectedPeers.isEmpty && !self.reglas.llamadaAqui
+            if state == .notConnected && !self.reglas.llamadaAqui { self.callar(apagar: true) }
+            if !self.reglas.suena { self.callar(apagar: true) }
+            // Lo que ve la página: el indicador «Compañero · misma red» y el modo «auto» (alma/inicio.html, AlmaCompanero.cerca)
+            if antes != self.reglas.conectado { self.alCerca?(["tipo": "enlace", "on": self.reglas.conectado]) }
+        }
     }
     func session(_ session: MCSession, didReceive stream: InputStream, withName streamName: String, fromPeer peerID: MCPeerID) {}
     func session(_ session: MCSession, didStartReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, with progress: Progress) {}

@@ -94,13 +94,19 @@ struct ReglasRetransmision {
     /// Este dispositivo es un iPad (Juan, 24-nov-2026: «si estoy en el iPhone y en el iPad, el iPad debería mostrar
     /// inmediatamente un bento box»): busca y muestra la llamada del iPhone aunque el Modo compañero esté apagado. Callado.
     var ipad = false
+    /// La red de cerca está conectada con el otro dispositivo (Juan, 5-dic-2026: las dos apps en la misma red → «auto»).
+    var conectado = false
+
+    /// El estado único del Modo compañero en este dispositivo (EstadoCompanero, abajo; el mismo que la página).
+    var estado: EstadoCompanero { ReglasRetransmision.estado(manual: companero, cerca: conectado) }
 
     /// El compañero (o el iPad) busca la llamada del otro sin llamada propia y con la app abierta.
     var busca: Bool { (companero || ipad) && !llamadaAqui && aLaVista }
     /// Lo que llega (subtítulos, estado, nivel, tablero) se recibe sin llamada propia.
     var recibe: Bool { (companero || ipad) && !llamadaAqui }
-    /// Y la voz suena aquí solo con el Modo compañero y si se pidió a propósito (una vez conectado, sigue sonando bloqueado).
-    var suena: Bool { companero && !llamadaAqui && sonidoAqui }
+    /// Y la voz suena aquí solo con el Modo compañero (manual, o automático con el otro conectado) y si se pidió a propósito
+    /// (una vez conectado, sigue sonando bloqueado).
+    var suena: Bool { estado != .apagado && !llamadaAqui && sonidoAqui }
 
     /// Solo se juntan los dispositivos de la misma cuenta: los dos guardan la misma llave de la app (voz_token), y lo que
     /// se anuncia es una huella de ella (nunca la llave). Sin llave, nada.
@@ -114,5 +120,70 @@ struct ReglasRetransmision {
     static func acepta(contexto: Data?, pareja: String?, llamadaAqui: Bool) -> Bool {
         guard llamadaAqui, let p = pareja, let c = contexto else { return false }
         return String(data: c, encoding: .utf8) == p
+    }
+}
+
+/// Modo compañero automático por red (Juan, 5-dic-2026: «el botón va a aparecer como encendido una vez que tanto el teléfono
+/// móvil y el desktop están conectados a la misma red… también es posible activar el modo companion manual, pero en la
+/// configuración»). La misma regla que la página (Hub js/alma-companero.js, estado()):
+///   · manual: el interruptor de Ajustes › Voz y modos («Modo compañero manual (redes distintas)») manda.
+///   · auto: las dos apps se encuentran en la red de cerca (Retransmision) o el Hub ve las dos en la misma red (misma_red).
+///   · apagado: nada (y el indicador del inicio no se ve).
+enum EstadoCompanero: String { case apagado, auto, manual }
+
+extension ReglasRetransmision {
+    static func estado(manual: Bool, cerca: Bool, mismaRed: Bool = false) -> EstadoCompanero {
+        if manual { return .manual }
+        return cerca || mismaRed ? .auto : .apagado
+    }
+}
+
+/// La huella de la red (la misma que la página, Hub js/alma-companero.js): la dirección pública que ve Cloudflare en
+/// hub.spacioam.com/cdn-cgi/trace → el prefijo (IPv4 entera; IPv6, sus primeros 4 bloques: la red /64 de la casa, porque
+/// cada aparato tiene su propia dirección) → SHA-256 de «alma-red|» + prefijo, 16 cifras hex. Al Hub va solo la huella.
+enum RedCompanero {
+    static let traza = URL(string: "https://hub.spacioam.com/cdn-cgi/trace")!
+
+    /// La línea «ip=» de la traza
+    static func ip(deTrace t: String) -> String? {
+        for l in t.split(whereSeparator: { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }) where l.hasPrefix("ip=") {
+            let v = String(l.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+            return (2...45).contains(v.count) && v.allSatisfy({ $0.isHexDigit || $0 == ":" || $0 == "." }) ? v : nil
+        }
+        return nil
+    }
+
+    private static func v4(_ ip: String) -> String? {
+        let p = ip.split(separator: ".", omittingEmptySubsequences: false)
+        guard p.count == 4 else { return nil }
+        var n: [Int] = []
+        for x in p {
+            guard (1...3).contains(x.count), x.allSatisfy({ $0.isASCII && $0.isNumber }), let v = Int(x), v <= 255 else { return nil }
+            n.append(v)
+        }
+        return n.map(String.init).joined(separator: ".")
+    }
+
+    static func prefijo(_ ip0: String) -> String? {
+        let ip = ip0.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !ip.isEmpty else { return nil }
+        if !ip.contains(":") { return v4(ip) }
+        if ip.hasPrefix("::ffff:"), ip.contains(".") { return v4(String(ip.dropFirst(7))) }
+        guard ip.allSatisfy({ $0.isHexDigit || $0 == ":" }) else { return nil }
+        let lados = ip.components(separatedBy: "::")
+        guard lados.count <= 2 else { return nil }
+        let a = lados[0].isEmpty ? [] : lados[0].components(separatedBy: ":")
+        let b = lados.count == 2 && !lados[1].isEmpty ? lados[1].components(separatedBy: ":") : []
+        let faltan = 8 - a.count - b.count
+        guard lados.count == 2 ? faltan >= 1 : faltan == 0 else { return nil }
+        let todo = a + Array(repeating: "0", count: faltan) + b
+        guard todo.count == 8, todo.allSatisfy({ (1...4).contains($0.count) }) else { return nil }
+        return todo.prefix(4).map { String(repeating: "0", count: 4 - $0.count) + $0 }.joined(separator: ":")
+    }
+
+    static func huella(_ ip: String) -> String? {
+        guard let p = prefijo(ip) else { return nil }
+        let h = SHA256.hash(data: Data(("alma-red|" + p).utf8))
+        return h.prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 }
