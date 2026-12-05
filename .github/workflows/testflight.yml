@@ -244,6 +244,8 @@ jobs:
           /tmp/companero
 
       # Modo compañero con sonido (Hub #727): el formato de la voz que va al otro dispositivo y cuándo busca, acepta y suena.
+      # Y automático por red (Hub #1356; Juan, 5-dic-2026): el estado único (apagado · auto · manual) y la huella de la red,
+      # con las mismas huellas que la página (Hub .github/modo-companero.js, 18).
       - name: Probar el sonido del modo compañero
         if: env.SUBIR != 'true'
         run: |

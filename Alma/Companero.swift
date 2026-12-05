@@ -1,3 +1,4 @@
+import Network
 import UIKit
 
 /// Modo compañero (Hub #607 T-C1): manda al Hub (acción vivoPublicar) el estado y los subtítulos de la llamada que está en
@@ -50,10 +51,19 @@ final class Companero {
         if !activo && ultimoActivo == false && !forzar { return }
         ultimoActivo = activo
         guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else { return }
-        let b: [String: Any] = ["hub": 1, "action": "vivoTelefono", "token": token, "session": sesion, "dispositivo": dispositivo, "activo": activo]
-        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 10
-        r.httpBody = try? JSONSerialization.data(withJSONObject: b)
-        URLSession.shared.dataTask(with: r).resume()
+        // Y en qué red está (la huella, nunca la dirección): con el escritorio en la misma, el Modo compañero se enciende solo
+        RedPublica.shared.leer { red in
+            var b: [String: Any] = ["hub": 1, "action": "vivoTelefono", "token": token, "session": sesion, "dispositivo": self.dispositivo, "activo": activo]
+            if !red.isEmpty { b["red"] = red }
+            var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 10
+            r.httpBody = try? JSONSerialization.data(withJSONObject: b)
+            URLSession.shared.dataTask(with: r).resume()
+        }
+    }
+    /// La red cambió (otro wifi, o datos): el Hub lo sabe al momento, sin esperar el latido de un minuto.
+    func cambioDeRed() {
+        guard dispositivo == "iPhone" else { return }
+        DispatchQueue.main.async { self.avisarTelefono(forzar: true) }
     }
 
     func empezo(_ conv: String) { DispatchQueue.main.async { self.cola.empezo(conv); self.revisar() }; Retransmision.shared.empezo() }   // y la voz, por la red de cerca (Hub #727)
@@ -74,6 +84,7 @@ final class Companero {
         guard let b0 = cola.sacar(Date()) else { if cola.conv.isEmpty { reloj?.invalidate(); reloj = nil }; return }
         guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else { return }
         var b = b0; b["hub"] = 1; b["action"] = "vivoPublicar"; b["token"] = token; b["session"] = sesion; b["dispositivo"] = dispositivo
+        let red = RedPublica.shared.ultima; if !red.isEmpty { b["red"] = red }   // en una llamada, la red de ahora (Modo compañero automático)
         var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 10
         r.httpBody = try? JSONSerialization.data(withJSONObject: b)
         enviando = true
@@ -88,6 +99,49 @@ final class Companero {
                 if (j?["colgar"] as? Bool) == true, !conv.isEmpty, self.cola.conv == conv { VozNativa.shared.colgarDesdeCompanero() }
                 if (j?["ceder"] as? Bool) == true { VozNativa.shared.cederAlTelefono(j?["otra"] as? String ?? "") }   // una sola voz: manda el del teléfono (Hub vivo.js)
             }
+        }.resume()
+    }
+}
+
+/// La huella de la red de este dispositivo (RedCompanero, RetransmisionReglas.swift; Juan, 5-dic-2026: «el modo companion…
+/// aparece como encendido una vez que tanto el teléfono móvil y el desktop están conectados a la misma red»). Se lee en
+/// hub.spacioam.com/cdn-cgi/trace como mucho cada minuto y otra vez al cambiar de red (NWPathMonitor). Al Hub va solo la huella.
+final class RedPublica {
+    static let shared = RedPublica()
+    private let candado = NSLock()
+    private var huella = "", cuando = Date.distantPast, pidiendo = false, esperan: [(String) -> Void] = []
+    private let monitor = NWPathMonitor()
+    private var primera = true
+
+    private init() {
+        monitor.pathUpdateHandler = { [weak self] _ in
+            guard let self else { return }
+            self.candado.lock(); let fue = self.primera; self.primera = false; self.cuando = .distantPast; self.candado.unlock()
+            if !fue { self.leer { _ in Companero.shared.cambioDeRed() } }
+        }
+        monitor.start(queue: DispatchQueue(label: "com.spacioam.alma.red"))
+    }
+
+    /// La última huella ("" si no hay): para lo que se manda seguido (vivoPublicar). Si ya es vieja, se vuelve a leer.
+    var ultima: String {
+        candado.lock(); let h = huella, vieja = Date().timeIntervalSince(cuando) > 60; candado.unlock()
+        if vieja { leer { _ in } }
+        return h
+    }
+
+    /// La huella de ahora (la guardada si es de hace menos de un minuto). `listo` corre en cualquier hilo.
+    func leer(_ listo: @escaping (String) -> Void) {
+        candado.lock()
+        if Date().timeIntervalSince(cuando) < 60 { let h = huella; candado.unlock(); listo(h); return }
+        esperan.append(listo)
+        if pidiendo { candado.unlock(); return }
+        pidiendo = true; candado.unlock()
+        var r = URLRequest(url: RedCompanero.traza); r.timeoutInterval = 5; r.cachePolicy = .reloadIgnoringLocalCacheData
+        URLSession.shared.dataTask(with: r) { [weak self] data, _, _ in
+            guard let self else { return }
+            let h = data.flatMap { String(data: $0, encoding: .utf8) }.flatMap(RedCompanero.ip(deTrace:)).flatMap(RedCompanero.huella) ?? ""
+            self.candado.lock(); self.huella = h; self.cuando = Date(); self.pidiendo = false; let todos = self.esperan; self.esperan = []; self.candado.unlock()
+            todos.forEach { $0(h) }
         }.resume()
     }
 }
