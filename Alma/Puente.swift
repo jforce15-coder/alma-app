@@ -27,6 +27,7 @@ import WebKit
 ///   { accion: "vocesLocales" }               → abre Voces locales: Kokoro o la voz del iPhone para Claudio y Maricarmen (VocesLocalesVista.swift)
 ///   { accion: "companero", on, otra }        → Modo compañero de este dispositivo y si la llamada está en el otro (Companero.swift);
 ///                                              con él encendido, la voz de la llamada del otro suena aquí (Retransmision.swift)
+///   { accion: "modoVoz", que: "poner", modo } → Modo conversación o Modo instrucción (copia del ajuste del Hub; ModoVozReglas.swift);
 ///   { accion: "archivos", que: "nuevo" }      → entró un archivo en órbita: la ficha de la voz se pide otra vez (Alma ya lo sabe)
 ///   { accion: "rueda", que }                → la rueda de la roca (Hub #1209 T6, RuedaReglas.swift): que = alma · claudio · maricarmen ·
 ///                                              creator → la llamada directa (sin pasar por Alma) o el Modo Creator
@@ -100,6 +101,10 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             default: m.retomarAlAbrir()   // «estado» al cargar la página: si Juan lo dejó encendido, vuelve; si no, queda apagado
             }
             responder("AlmaCalle.evento", [m.resumen])
+        case "modoVoz":   // Modo conversación o Modo instrucción (Hub apps-script/vozmodo.js; ModoVozReglas.swift): { que: "poner", modo } · { que: "estado" }
+            // El ajuste vive en el Hub; aquí queda una copia para el Modo calle, la conferencia y el Modo Inicio.
+            if (d["que"] as? String) == "poner" { UserDefaults.standard.set(ModoVozReglas.desde(d["modo"]).rawValue, forKey: ModoVozReglas.clave) }
+            responder("AlmaModoVoz.evento", [["modo": ModoCalle.modoVoz.rawValue]])
         case "avisos":   // Ajustes → «Notificaciones habladas» y «Notificaciones del teléfono» (NivelAvisos, ModoCalle.swift):
             // { que: "poner", tipo: "hablado" | "telefono", nivel: 0…3, por: "1h" | "4h" | "manana" } · { que: "estado" }
             if (d["que"] as? String) == "poner", let t = d["tipo"] as? String, let n = d["nivel"] as? NSNumber {
