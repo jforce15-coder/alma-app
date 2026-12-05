@@ -115,6 +115,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private let ponerVoz = PonerVoz()
     private var vozJuanCoro = Date.distantPast   // la última vez que el micrófono oyó a Juan (el coro baja 6 dB)
     private var textoAlmaCoro = Date.distantPast  // la última vez que Alma dijo algo (texto): el coro baja 10 dB
+    private var finVozPalabras = Date.distantPast  // cuándo termina de sonar el último trozo con palabras (el tecleo no trae letras)
+    private var conLetras = false                  // esta llamada trae las letras de cada trozo (si no, se usa el texto)
     private var formatoSalida = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
     private let formatoEntrada = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
     private var convertidor: AVAudioConverter?
@@ -1116,6 +1118,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         }
         UserDefaults.standard.set([String](), forKey: "voz_pasos"); UserDefaults.standard.set(true, forKey: "voz_abierta"); lineas = []
         inicioLlamada = Date()
+        coro.nuevaLlamada(); conLetras = false; finVozPalabras = .distantPast   // la música de espera: una canción por llamada
         intentoConexion += 1   // Guardia (Hub #907): el reloj de «no contestó» de la llamada anterior ya no es de esta
         // Un solo micrófono: el Modo Inicio se calla ya (con la ficha pedida de antemano, la llamada abre el suyo enseguida).
         EscuchaInicio.shared.detener()
@@ -1438,7 +1441,13 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         if !motorListo {
             engine.attach(player); engine.attach(coro.nodo); motorListo = true
             // Alma habla de verdad (no solo el tecleo, que también llega como su voz): suena y dijo algo hace poco.
-            coro.almaHabla = { [weak self] in guard let self else { return false }; return self.almaHabla && Date().timeIntervalSince(self.textoAlmaCoro) < 8 }
+            // Música de espera (Juan, 4-dic-2026): entra cuando terminó de sonar lo último que Alma dijo con palabras.
+            // Sin letras en los trozos, como antes: suena y dijo algo hace poco.
+            coro.finVoz = { [weak self] in
+                guard let self else { return .distantPast }
+                if self.conLetras { return self.finVozPalabras }
+                return self.almaHabla && Date().timeIntervalSince(self.textoAlmaCoro) < 8 ? Date().addingTimeInterval(0.3) : .distantPast
+            }
             coro.tecleo = { [weak self] v in self?.player.volume = v }
             coro.normal = LlamadaContinua.volumenVoz
             coro.juanHabla = { [weak self] in Date().timeIntervalSince(self?.vozJuanCoro ?? .distantPast) < 0.35 }
@@ -1679,6 +1688,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 let base = max(finVozAlma, Date()).addingTimeInterval(primera ? 0.12 : 0)
                 karaokeTrozo(letras, evento: eid, base: base, quitar: quitados)
                 sonar(d, respiro: primera)
+                if !letras.isEmpty { conLetras = true; finVozPalabras = finVozAlma }   // la música de espera entra después de esto
             }
         case "agent_tool_request":
             let tr = j["agent_tool_request"] as? [String: Any] ?? [:]

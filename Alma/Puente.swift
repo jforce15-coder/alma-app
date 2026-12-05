@@ -208,7 +208,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "solotexto": v.ponerSoloTexto(SoloTextoReglas.pedido(d, ahora: v.modoTexto))   // Solo texto (Juan, 2-dic-2026): la voz calla y Alma no escucha; sin «on», alterna
         case "sonido": v.sonar(d["n"] as? String ?? ""); return   // la señal de la voz de las páginas (alma-voz.js)
         // Coro «Alma está trabajando» de la voz de las páginas (alma-voz.js): la página dice a qué volumen y en cuánto tiempo.
-        case "coro": CoroPagina.shared.poner((d["v"] as? NSNumber)?.floatValue ?? 0, en: (d["t"] as? NSNumber)?.doubleValue ?? 0.4); return
+        case "coro": CoroPagina.shared.poner((d["v"] as? NSNumber)?.floatValue ?? 0, en: (d["t"] as? NSNumber)?.doubleValue ?? 0.4, cancion: (d["c"] as? NSNumber)?.intValue); return
         // Medidor de personalidad (#410): Juan cambió el Modo Weebo en la hoja de la llamada; Alma se entera en la misma llamada.
         case "personalidad": v.ajustarWeebo(modo: d["modo"] as? String ?? "auto", nivel: (d["nivel"] as? NSNumber)?.intValue ?? 1)
         // Tarjeta de la llamada (#446 T2): lo que Juan toca en la tarjeta de la roca del inicio (alma/inicio.html)

@@ -115,5 +115,37 @@ do {
     revisa(CoroReglas.nivel(desde: 0.4, hacia: 1, duracion: 0, transcurrido: 0) == 1, "sin duración va directo")
 }
 
+// Música de espera (Juan, 4-dic-2026): lo-fi en lugar del coro, una canción por llamada, otro momento cada vez,
+// y entra solo después de que Alma terminó de hablar y pasó la pausa
+do {
+    revisa(CoroReglas.musica, "por ahora suena la música lo-fi, no el coro")
+    revisa(CoroReglas.canciones.count >= 2, "hay más de una canción para cambiar de una llamada a otra")
+    for n in CoroReglas.canciones {
+        revisa(FileManager.default.fileExists(atPath: "Alma/Recursos/Sonidos/" + n + ".m4a"), "la canción «" + n + "» está en la app")
+    }
+    let cuantas = CoroReglas.canciones.count
+    var vistas = Set<Int>()
+    let anteriores: [Int?] = [nil] + (0..<cuantas).map({ Optional($0) })
+    for ant in anteriores {
+        for i in 0..<50 {
+            let c = CoroReglas.cancion(anterior: ant, azar: Double(i) / 50)
+            vistas.insert(c)
+            if c < 0 || c >= cuantas || c == ant { revisa(false, "canción \(c) tras la \(String(describing: ant))") }
+        }
+    }
+    revisa(vistas.count == cuantas, "todas las canciones pueden tocar, nunca la misma de la llamada anterior")
+    revisa(CoroReglas.cancion(anterior: 1, azar: 0.999999) < cuantas && CoroReglas.cancion(anterior: 99, azar: 0.5) < cuantas, "con un número raro guardado igual elige una que existe")
+    var tramos = Set<Int>()
+    for ant in 0..<CoroReglas.tramos {
+        for i in 0..<40 { let t = CoroReglas.tramo(anterior: ant, azar: Double(i) / 40); tramos.insert(t); if t == ant { revisa(false, "el tramo \(t) se repitió") } }
+    }
+    revisa(tramos.count == CoroReglas.tramos, "cada vez entra desde otro momento de la canción (8 tramos, nunca el mismo seguido)")
+    let finVoz = en(10)
+    revisa(!CoroReglas.puedeEntrar(ahora: en(9), finVoz: finVoz), "Alma todavía dice sus últimas palabras: no entra (antes el coro se le encimaba)")
+    revisa(!CoroReglas.puedeEntrar(ahora: en(10.5), finVoz: finVoz), "medio segundo después: todavía la pausa")
+    revisa(CoroReglas.puedeEntrar(ahora: en(11), finVoz: finVoz), "terminó la voz y pasó la pausa de 1 s: entra con su fade in")
+    revisa(CoroReglas.puedeEntrar(ahora: t0, finVoz: .distantPast), "si Alma no habló, entra a su tiempo")
+}
+
 print(fallos == 0 ? "Todo bien" : "\(fallos) fallos")
 exit(fallos == 0 ? 0 : 1)

@@ -5,13 +5,15 @@ import AVFoundation
 /// de ElevenLabs; al entrar el coro, `tecleo` baja la voz del agente (por ahí llega el tecleo) y al salir la devuelve.
 /// El archivo (Recursos/Sonidos/alma-trabaja.wav, 48 kHz mono, −24 LUFS) es un loop sin costura de 39 s: se repite solo.
 /// `permitido`: hay una conversación de ElevenLabs (no la voz local de Claudio, de respaldo ni Maricarmen).
+/// Música de espera (Juan, 4-dic-2026; CoroReglas.musica): en vez del coro, la canción lo-fi de la llamada (`nuevaLlamada`),
+/// cada vez desde otro tramo; entra solo cuando la voz de Alma ya terminó y pasó la pausa (`finVoz`).
 final class CoroTrabajo {
     let nodo = AVAudioPlayerNode()
     private(set) var buffer: AVAudioPCMBuffer?
     private var reglas = CoroReglas()
     var permitido = false { didSet { if !permitido { corta() } } }
-    /// Alma suena ahora / Juan habla ahora (los da VozNativa).
-    var almaHabla: () -> Bool = { false }
+    /// Cuándo termina de sonar lo último que Alma dijo con palabras (el tecleo no cuenta) y si Juan habla ahora (VozNativa).
+    var finVoz: () -> Date = { .distantPast }
     var juanHabla: () -> Bool = { false }
     /// Pone el volumen de la voz del agente (el tecleo). `normal`: el de siempre.
     var tecleo: (Float) -> Void = { _ in }
@@ -24,15 +26,50 @@ final class CoroTrabajo {
     private var sonando = false
     private var reloj: Timer?
     private static let dt: TimeInterval = 0.025
+    /// La canción de esta llamada y el tramo de la vez anterior (CoroReglas.cancion / tramo).
+    private var cancion = 0
+    private var tramoAnterior: Int?
+    private static let ultimaCancion = "musica_espera_ultima"
+
+    /// Llamada nueva: otra canción (distinta de la llamada anterior) que se queda toda la llamada.
+    func nuevaLlamada() {
+        tramoAnterior = nil
+        guard CoroReglas.musica, !sonando else { return }
+        let ant = UserDefaults.standard.object(forKey: CoroTrabajo.ultimaCancion) as? Int
+        let nueva = CoroReglas.cancion(anterior: ant, azar: Double.random(in: 0..<1))
+        UserDefaults.standard.set(nueva, forKey: CoroTrabajo.ultimaCancion)
+        if nueva != cancion { cancion = nueva; buffer = nil }
+    }
 
     /// El formato del archivo (para conectar el nodo al motor). Lo carga la primera vez.
     var formato: AVAudioFormat? { cargar(); return buffer?.format }
 
     private func cargar() {
-        guard buffer == nil, let u = Bundle.main.url(forResource: "alma-trabaja", withExtension: "wav"),
+        guard buffer == nil, let u = CoroTrabajo.archivo(cancion),
               let f = try? AVAudioFile(forReading: u),
               let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length)) else { return }
         do { try f.read(into: b); buffer = b } catch { buffer = nil }
+    }
+
+    /// El archivo que suena: la canción lo-fi o, con `musica = false`, el coro.
+    static func archivo(_ c: Int) -> URL? {
+        CoroReglas.musica ? Bundle.main.url(forResource: CoroReglas.canciones[max(0, min(CoroReglas.canciones.count - 1, c))], withExtension: "m4a")
+                          : Bundle.main.url(forResource: "alma-trabaja", withExtension: "wav")
+    }
+
+    /// El loop empezando en otro tramo: el mismo audio, girado (lo de antes del tramo va al final), así sigue sin costura.
+    private func desdeTramo(_ b: AVAudioPCMBuffer) -> AVAudioPCMBuffer {
+        guard CoroReglas.musica else { return b }
+        let t = CoroReglas.tramo(anterior: tramoAnterior, azar: Double.random(in: 0..<1)); tramoAnterior = t
+        let n = Int(b.frameLength), k = n * t / CoroReglas.tramos
+        guard k > 0, k < n, let g = AVAudioPCMBuffer(pcmFormat: b.format, frameCapacity: b.frameLength),
+              let o = b.floatChannelData, let d = g.floatChannelData else { return b }
+        for ch in 0..<Int(b.format.channelCount) {
+            (d[ch]).update(from: o[ch] + k, count: n - k)
+            (d[ch] + (n - k)).update(from: o[ch], count: k)
+        }
+        g.frameLength = b.frameLength
+        return g
     }
 
     func empieza(_ id: String, nombre: String) {
@@ -80,17 +117,21 @@ final class CoroTrabajo {
         let ahora = Date()
         reglas.vencer(ahora)
         let debe = permitido && reglas.debeSonar(ahora)
+        let fin = finVoz()
         if debe && !sonando {
+            // Juan, 4-dic-2026: «que finalice la voz, tengamos un tiempo de espera» y después la entrada suave.
+            guard CoroReglas.puedeEntrar(ahora: ahora, finVoz: fin) else { return }
+            cargar()
             guard let b = buffer, let motor = nodo.engine, motor.isRunning else { return }
             nodo.volume = 0; nivel = 0; objetivo = 0
-            nodo.scheduleBuffer(b, at: nil, options: [.loops], completionHandler: nil)
+            nodo.scheduleBuffer(desdeTramo(b), at: nil, options: [.loops], completionHandler: nil)
             nodo.play(); sonando = true
         }
         guard sonando else {
             if reglas.cuantas == 0 { reloj?.invalidate(); reloj = nil }
             return
         }
-        let alma = almaHabla()
+        let alma = ahora < fin   // un aviso de progreso: la música baja mientras habla y vuelve al terminar
         bajarTecleo(debe && !alma)   // el tecleo se baja mientras suena la espera; Alma hablando se oye completa
         let nuevo: Float = debe ? CoroReglas.lineal(CoroReglas.objetivoDb(almaHabla: alma, juanHabla: juanHabla())) : 0
         if let m = nodo.engine, !m.isRunning { parar(); return }   // colgó y el motor ya paró: no hay nada que bajar
@@ -112,18 +153,31 @@ final class CoroPagina {
     private var reloj: Timer?
     private var desde: Float = 0, hacia: Float = 0, inicio = Date(), dur: TimeInterval = 0
 
-    func poner(_ v: Float, en t: TimeInterval) {
+    /// Música de espera (Juan, 4-dic-2026): la página dice la canción de su llamada (`c`); sin ella, la última que sonó aquí.
+    private var cancion = -1, tramoAnterior: Int?
+
+    func poner(_ v: Float, en t: TimeInterval, cancion c: Int? = nil) {
         let vol = max(0, min(1, v)), d = max(0, min(2, t))
         if vol <= 0.0001 {
             guard let p, p.isPlaying else { return }
             rampa(p, hacia: 0, en: d)
             return
         }
-        if p == nil, let u = Bundle.main.url(forResource: "alma-trabaja", withExtension: "wav") {
-            p = try? AVAudioPlayer(contentsOf: u); p?.numberOfLoops = -1; p?.prepareToPlay()
+        let quiere = c.map { max(0, min(CoroReglas.canciones.count - 1, $0)) } ?? max(0, cancion)
+        if let p0 = p, !p0.isPlaying, quiere != cancion { p = nil }   // llamada nueva con otra canción
+        if quiere != cancion { tramoAnterior = nil }
+        if p == nil, let u = CoroTrabajo.archivo(quiere) {
+            p = try? AVAudioPlayer(contentsOf: u); p?.numberOfLoops = -1; p?.prepareToPlay(); cancion = quiere
         }
         guard let p else { return }
-        if !p.isPlaying { p.volume = 0; p.play() }
+        if !p.isPlaying {
+            p.volume = 0
+            if CoroReglas.musica {   // cada vez desde otro momento de la canción
+                let tr = CoroReglas.tramo(anterior: tramoAnterior, azar: Double.random(in: 0..<1)); tramoAnterior = tr
+                p.currentTime = p.duration * Double(tr) / Double(CoroReglas.tramos)
+            }
+            p.play()
+        }
         rampa(p, hacia: vol, en: d)
     }
 
