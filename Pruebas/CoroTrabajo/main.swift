@@ -86,9 +86,9 @@ do {
 }
 
 // Rampas suaves (Juan, 19-nov-2026: «fade in y fade out, ease in y ease out, que no entre ni se corte de golpe»):
-// entrar 1,2 · salir 1,2 · cortar 0,35 · bajar 250 ms · subir 600 ms, todas con curva coseno
+// entrar 1,5 · salir 1,2 · cortar 0,35 · bajar 250 ms · subir 600 ms, todas con curva coseno
 do {
-    revisa(CoroReglas.duracion(desde: 0, hacia: 1) == 1.2, "entrar en 1,2 s")
+    revisa(CoroReglas.duracion(desde: 0, hacia: 1) == 1.5, "entrar en 1,5 s (música lo-fi: fade in más largo)")
     revisa(CoroReglas.duracion(desde: 1, hacia: 0) == 1.2, "salir en 1,2 s")
     revisa(CoroReglas.corte == 0.35, "interrupción o colgar: sale en 0,35 s, no en seco")
     revisa(CoroReglas.duracion(desde: 1, hacia: CoroReglas.lineal(-10)) == 0.25, "bajar en 250 ms")
@@ -113,6 +113,38 @@ do {
     revisa(ultimo < 0.002, "el último paso antes de callar casi no se oye (fade out, no corte)")
     revisa(CoroReglas.nivel(desde: 1, hacia: 0, duracion: CoroReglas.corte, transcurrido: CoroReglas.corte) == 0, "el corte termina en silencio")
     revisa(CoroReglas.nivel(desde: 0.4, hacia: 1, duracion: 0, transcurrido: 0) == 1, "sin duración va directo")
+}
+
+// Música de espera lo-fi (Juan, 4-dic-2026): no se encima con la voz, una pista por llamada, un momento distinto cada vez
+do {
+    revisa(!CoroReglas.conCoro, "el coro está fuera por ahora: suena la música lo-fi")
+    revisa(CoroReglas.pistas.count >= 3, "hay varias pistas lo-fi para turnarse")
+    revisa(CoroReglas.pausa >= 0.8, "después de la voz hay una pausa antes de la música")
+    // Alma todavía dice sus últimas palabras (su voz termina a los 3 s): la música no entra encima
+    revisa(!CoroReglas.puedeEntrar(ahora: en(2.5), finVoz: en(3)), "con la voz de Alma sonando, la música no entra")
+    revisa(!CoroReglas.puedeEntrar(ahora: en(3.5), finVoz: en(3)), "recién callada Alma, todavía es la pausa")
+    revisa(CoroReglas.puedeEntrar(ahora: en(3 + CoroReglas.pausa), finVoz: en(3)), "terminada la voz y la pausa, entra")
+    revisa(CoroReglas.puedeEntrar(ahora: en(2.5), finVoz: .distantPast), "si Alma no habló, entra a su hora")
+    // Una pista por llamada: nunca la de la llamada anterior
+    var vistas = Set<String>()
+    for i in 0..<20 {
+        let a = CoroReglas.pistas[i % CoroReglas.pistas.count], az = Double(i) / 20
+        let p = CoroReglas.elegirPista(anterior: a, azar: az)
+        revisa(p != a && CoroReglas.pistas.contains(p), "la llamada nueva no repite la pista anterior (\(a) → \(p))")
+        vistas.insert(p)
+    }
+    revisa(vistas.count == CoroReglas.pistas.count, "con el azar salen todas las pistas")
+    revisa(CoroReglas.pistas.contains(CoroReglas.elegirPista(anterior: nil, azar: 0.999)), "la primera llamada elige cualquiera")
+    revisa(CoroReglas.pistas.contains(CoroReglas.elegirPista(anterior: nil, azar: 1)), "el azar en 1 no se sale de la lista")
+    // Cada entrada, otro momento de la misma pista
+    var m: Double? = nil
+    for i in 0..<30 {
+        let n = CoroReglas.elegirMomento(duracion: 90, anterior: m, azar: Double((i * 7) % 10) / 10)
+        revisa(n >= 0 && n < 90, "el momento cae dentro de la pista")
+        if let m { let d = abs(n - m); revisa(min(d, 90 - d) >= 18 - 0.001, "cada vez empieza lejos de la anterior (\(Int(m)) → \(Int(n)) s)") }
+        m = n
+    }
+    revisa(CoroReglas.elegirMomento(duracion: 0, anterior: nil, azar: 0.5) == 0, "sin duración, desde el principio")
 }
 
 print(fallos == 0 ? "Todo bien" : "\(fallos) fallos")
