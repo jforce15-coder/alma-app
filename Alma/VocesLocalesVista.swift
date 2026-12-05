@@ -52,6 +52,13 @@ struct VocesLocalesVista: View {
                                 .font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
                         }
                     }
+                    Toggle(isOn: $v.pausaNatural) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Pausa natural").font(Tipo.sans(15, .medium))
+                            Text("Contestan con el ritmo de una persona: nunca al instante en que callas y, antes de una respuesta larga o una búsqueda, una reacción corta («Mmm…», «A ver…»). Nunca mientras hablas.")
+                                .font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
+                        }
+                    }
                 } header: { Text("Conversación").font(Tipo.sans(12, .medium)) }
                 Section {
                     Picker(selection: $v.hibrida) {

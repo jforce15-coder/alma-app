@@ -303,6 +303,65 @@ enum VozFluidaReglas {
         desdeQueCallo <= retomaVentana && interrumpe(vozSeguida: vozSeguida, parcial: parcial, diciendo: diciendo)
     }
 
+    // MARK: - Pausa natural (lecciones de PersonaPlex; Juan, 5-dic-2026)
+
+    /// Juan vio la demo de PersonaPlex (NVIDIA): contesta tan pronto (~0,17 s en su prueba de turnos) que se siente raro.
+    /// «Tenemos que agregar pausas de forma natural… y que suene mejor que lo de NVIDIA». Dos reglas:
+    ///   · Piso humano: Alma nunca empieza a contestar antes de `pisoNatural` s (± `pisoVariacion`, no siempre igual) desde
+    ///     que Juan calló. Entre personas el hueco entre turnos se minimiza (Stivers y otros, PNAS 2009: diez idiomas, cada
+    ///     uno a menos de 250 ms de la media) y un silencio largo ya suena a problema; 0,5 s queda más lento que una máquina
+    ///     de 0,17 s y antes de que el silencio parezca duda. Medido el 4-dic (VOZ_LOCAL_TIEMPOS): la primera palabra sale
+    ///     a los 5,1 s o más (el fin de turno solo ya espera 1,3 s o más), así que hoy el piso no retrasa nada: queda puesto
+    ///     para cuando el turno sea más rápido (un motor full-duplex por MotorDuplex o un fin de turno más listo).
+    ///   · Reacción corta: si la respuesta es larga o es una búsqueda, Alma la abre con una reacción corta («Mmm…», «A ver…»)
+    ///     que sale como su propia oración: la voz local la dice mientras arma la oración larga (la primera voz llega antes).
+    ///     Nunca mientras Juan habla, nunca si ya sonó una frase de espera o el puente en este turno, nunca si la respuesta ya
+    ///     empieza con una reacción, y nunca una de las últimas dichas en la llamada.
+    /// Las dos se apagan en Ajustes → Voces locales → Pausa natural.
+    static let pisoNatural: TimeInterval = 0.5, pisoVariacion: TimeInterval = 0.15
+
+    /// El piso de este turno: `pisoNatural` con una variación pequeña según la semilla (siete escalones de 0,05 s).
+    static func piso(semilla: Int) -> TimeInterval {
+        let pasos = 7, i = ((semilla % pasos) + pasos) % pasos
+        return pisoNatural - pisoVariacion + Double(i) * (2 * pisoVariacion / Double(pasos - 1))
+    }
+
+    /// Cuánto esperar antes de la primera palabra de la respuesta. 0: ya pasó el piso (lo normal hoy), está apagada o no se
+    /// sabe cuándo calló Juan.
+    static func esperaNatural(desdeQueCallo: TimeInterval?, semilla: Int, encendida: Bool = true) -> TimeInterval {
+        guard encendida, let d = desdeQueCallo, d >= 0 else { return 0 }
+        return max(0, piso(semilla: semilla) - d)
+    }
+
+    /// Las reacciones cortas. Neutras: sirven igual antes de un sí que de un no (por eso no hay «Claro.»). Sin «ajá».
+    static let reacciones = ["Mmm…", "A ver…", "Bueno…", "Mira…", "Pues…"]
+    /// Larga: desde estas palabras.
+    static let palabrasReaccion = 20
+    /// Primeras palabras con las que la respuesta ya reacciona sola: entonces no se le pone otra delante.
+    static let yaReacciona: Set<String> = ["mmm", "mm", "a", "bueno", "mira", "pues", "claro", "vale", "listo", "si", "no", "ok", "okay",
+                                           "perfecto", "oye", "ah", "eh", "uy", "vaya", "entendido", "va", "dale", "hola", "buenas", "ya"]
+
+    /// La reacción con que abre esta respuesta, o nil. `busqueda`: la contestó la secretaria (buscó en el Hub).
+    /// `audioListo`: la respuesta ya trae su voz armada (la híbrida): no se le puede poner nada delante sin otra voz.
+    /// `esperasDichas`: frases de espera (o el puente) que ya sonaron en este turno. `recientes`: las últimas reacciones y
+    /// frases de espera de la llamada.
+    static func abreCon(respuesta: String, busqueda: Bool, audioListo: Bool, esperasDichas: Int, juanVoz: Date?, ahora: Date,
+                        recientes: [String], semilla: Int, encendida: Bool = true) -> String? {
+        guard encendida, !audioListo, esperasDichas == 0, !juanHabla(juanVoz, ahora: ahora) else { return nil }
+        let p = palabras(normal(respuesta))
+        guard let primera = p.first, !yaReacciona.contains(primera), busqueda || p.count >= palabrasReaccion else { return nil }
+        let usadas = Set(recientes.map(normal)), ultima = recientes.last.map(normal)
+        let i0 = ((semilla % reacciones.count) + reacciones.count) % reacciones.count
+        let orden = (0..<reacciones.count).map { reacciones[(i0 + $0) % reacciones.count] }
+        return orden.first(where: { !usadas.contains(normal($0)) }) ?? orden.first(where: { normal($0) != ultima })
+    }
+
+    /// La respuesta con su reacción delante (su propia oración: la voz local la dice primero).
+    static func conReaccion(_ reaccion: String?, _ respuesta: String) -> String {
+        guard let r = reaccion, !r.isEmpty else { return respuesta }
+        return r + " " + respuesta.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     // MARK: - El tiempo de cada tramo
 
     struct Tramos: Equatable {

@@ -473,7 +473,7 @@ final class ClaudioLocal: NSObject {
         emitir(["type": "agent_tool_response", "agent_tool_response": ["tool_name": "claudio_local"]])
         historial = ClaudioLocalReglas.sumar(historial, .init(deClaudio: true, texto: r.hablar))
         pensando = false; turnoJuan = nil
-        decir(r.hablar, audio: r.audio) { [weak self] in
+        responder(r.hablar, audio: r.audio, busqueda: !r.herramientas.isEmpty) { [weak self] in   // pausa natural (VozFluidaReglas)
             guard let self else { return }
             if let pv = r.poner, !r.volver { self.ponerVoz(pv); return }
             guard r.volver else { return }
@@ -561,7 +561,7 @@ final class ClaudioLocal: NSObject {
                 self.paso?(String(format: "Respuesta rápida del Hub en %.1f s", Date().timeIntervalSince(t0)) + VozFluidaReglas.desglose(llega: r.llega, hub: r.hub) + (esp ? " (pensada antes)" : ""))
                 self.dejarDePensar()
                 self.gif(r.gif)   // el GIF de la emoción, mientras lo dice (Hub gif.js)
-                self.decirHibrida(r.hablar, audio: r.audio)   // con la voz híbrida, ya trae la voz de Alma
+                self.responder(r.hablar, audio: r.audio, busqueda: false, hibrida: true)   // con la voz híbrida, ya trae la voz de Alma; pausa natural
                 return
             }
             if let r, !r.puente.isEmpty { self.ultimoPuente = r.puente; self.decirEspera(r.puente) }   // «Claro, ya lo hago.»
@@ -614,7 +614,7 @@ final class ClaudioLocal: NSObject {
         }
         if self.vozES { self.paso?(res.audio != nil ? "Maricarmen: con su voz de ElevenLabs" : "Maricarmen: sin su voz de ElevenLabs, sigue la local") }
         self.gif(VozFluidaReglas.gif(j))   // el GIF de la emoción, mientras lo dice (Hub gif.js)
-        self.decir(res.hablar, audio: res.audio) { [weak self] in
+        self.responder(res.hablar, audio: res.audio, busqueda: true) { [weak self] in   // la secretaria buscó: pausa natural
             guard let self, res.claudio else { return }
             // «Quiero hablar con Claudio»: como la herramienta de Alma (Claudio local tampoco usa ElevenLabs).
             self.emitir(["type": "client_tool_call", "client_tool_call": ["tool_call_id": "respaldo_claudio", "tool_name": "hablar_con_claudio", "parameters": ["motivo": t]]])
@@ -840,6 +840,33 @@ final class ClaudioLocal: NSObject {
         tramos.sintesis = ahora.timeIntervalSince(tFrase)
         tramos.total = finHabla.map { ahora.timeIntervalSince($0) }
         reportarTurno()
+    }
+
+    // MARK: - Pausa natural (VozFluidaReglas; lecciones de PersonaPlex, Juan 5-dic-2026)
+
+    /// La respuesta de Alma, Claudio o Maricarmen: nunca antes del piso humano desde que Juan calló (hoy el turno ya tarda
+    /// más, así que casi nunca espera) y, si es larga o una búsqueda, abre con una reacción corta («Mmm…», «A ver…») que la
+    /// voz local dice primero. Nunca mientras Juan habla ni después de una frase de espera en este turno. Lo demás, como
+    /// `decir` (o `decirHibrida`, que pone la voz de Alma).
+    private func responder(_ t: String, audio: Data?, busqueda: Bool, hibrida usarHibrida: Bool = false, luego: (() -> Void)? = nil) {
+        let on = VocesLocales.shared.pausaNatural, semilla = Int(Date().timeIntervalSince1970 * 10), ahora = Date()
+        let reaccion = VozFluidaReglas.abreCon(respuesta: t, busqueda: busqueda, audioListo: audio != nil, esperasDichas: esperasDichas, juanVoz: ultimaVoz,
+                                               ahora: ahora, recientes: recientesEspera, semilla: semilla, encendida: on)
+        if let r = reaccion { recientesEspera = VozFluidaReglas.recordar(recientesEspera, r); paso?("Pausa natural: abre con «" + r + "»") }
+        let frase = VozFluidaReglas.conReaccion(reaccion, t)
+        let hablar = { [weak self] in
+            guard let self else { return }
+            if usarHibrida { self.decirHibrida(frase, audio: audio, luego: luego) } else { self.decir(frase, audio: audio, luego: luego) }
+        }
+        let espera = VozFluidaReglas.esperaNatural(desdeQueCallo: finHabla.map { ahora.timeIntervalSince($0) }, semilla: semilla, encendida: on)
+        guard espera > 0 else { hablar(); return }
+        paso?(String(format: "Pausa natural: espera %.2f s (piso humano)", espera))
+        ocupadoHasta = .distantFuture
+        let antes = dicho
+        DispatchQueue.main.asyncAfter(deadline: .now() + espera) { [weak self] in
+            guard let self, self.vivo, !self.pensando, self.dicho == antes else { return }   // empezó otro turno: esta ya no
+            hablar()
+        }
     }
 
     // MARK: - Voz híbrida (Hub #1012, VozHibridaReglas)
