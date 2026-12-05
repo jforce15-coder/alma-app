@@ -133,12 +133,16 @@ jobs:
           /tmp/tarjeta-llamada
 
       # GIF de la broma (Hub, 16-nov-2026): solo con Juan, con la pantalla a la vista y con Alma; uno cada 60 s y 4 por
-      # llamada; la idea se limpia. Lógica pura.
+      # llamada; la idea se limpia. Lógica pura. Y el GIF de la emoción de la voz híbrida (5-dic-2026) sigue con camino.
       - name: Probar el GIF de la broma
         if: env.SUBIR != 'true'
         run: |
           xcrun swiftc Alma/GifBroma.swift Pruebas/GifBroma/main.swift -o /tmp/gif-broma
           /tmp/gif-broma
+          # GIF de la emoción (Hub gif.js; Juan, 5-dic-2026): la voz híbrida y la local no pierden el camino al GIF. ClaudioLocal lo
+          # emite con la respuesta rápida y con la secretaria; VozNativa lo pasa por mostrarGif, la única función que emite el GIF.
+          if [ "$(grep -c 'self.gif(' Alma/ClaudioLocal.swift)" -lt 2 ] || ! grep -q 'self.gif(r.gif)' Alma/ClaudioLocal.swift || ! grep -q 'self.gif(VozFluidaReglas.gif(j))' Alma/ClaudioLocal.swift; then echo "::error::ClaudioLocal: la respuesta rápida (self.gif(r.gif)) y la secretaria (self.gif(VozFluidaReglas.gif(j))) deben pasar el GIF de la emoción: sin eso la voz híbrida pierde el GIF"; exit 1; fi
+          if ! grep -q 'case "gif":' Alma/VozNativa.swift || [ "$(grep -c 'mostrarGif(' Alma/VozNativa.swift)" -lt 3 ] || [ "$(grep -c 'emitir(\["tipo": "gif"' Alma/VozNativa.swift)" != "1" ]; then echo "::error::VozNativa: el GIF a la página sale solo de mostrarGif (mostrar_gif de ElevenLabs y el evento gif de ClaudioLocal); no emitas tipo gif en otro lugar"; exit 1; fi
 
       # Coro de espera (Juan, 17-nov-2026): tecleo para lo corto y coro pasados 2,5 s, la cuenta de herramientas, el tope, el ducking
       # (Alma −10 dB, Juan −6 dB) y las rampas. Lógica pura.

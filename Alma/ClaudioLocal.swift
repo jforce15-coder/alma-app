@@ -560,6 +560,7 @@ final class ClaudioLocal: NSObject {
                 if par { self.llamadas += 1; self.parCompletoGuardado = nil }   // lo de la secretaria en paralelo ya no se espera
                 self.paso?(String(format: "Respuesta rápida del Hub en %.1f s", Date().timeIntervalSince(t0)) + VozFluidaReglas.desglose(llega: r.llega, hub: r.hub) + (esp ? " (pensada antes)" : ""))
                 self.dejarDePensar()
+                self.gif(r.gif)   // el GIF de la emoción, mientras lo dice (Hub gif.js)
                 self.decirHibrida(r.hablar, audio: r.audio)   // con la voz híbrida, ya trae la voz de Alma
                 return
             }
@@ -612,6 +613,7 @@ final class ClaudioLocal: NSObject {
             self.paso?("Voz de respaldo: " + (tardo ? String(format: "el Hub no contestó a tiempo (%.0f s; había internet)", Date().timeIntervalSince(t0)) : (err?.localizedDescription ?? "sin respuesta del Hub"))); self.decir(RespaldoReglas.fraseSinRespuesta); return
         }
         if self.vozES { self.paso?(res.audio != nil ? "Maricarmen: con su voz de ElevenLabs" : "Maricarmen: sin su voz de ElevenLabs, sigue la local") }
+        self.gif(VozFluidaReglas.gif(j))   // el GIF de la emoción, mientras lo dice (Hub gif.js)
         self.decir(res.hablar, audio: res.audio) { [weak self] in
             guard let self, res.claudio else { return }
             // «Quiero hablar con Claudio»: como la herramienta de Alma (Claudio local tampoco usa ElevenLabs).
@@ -953,6 +955,12 @@ final class ClaudioLocal: NSObject {
     }
 
     private func emitir(_ e: [String: Any]) { alEvento?(e) }
+    /// El GIF de la emoción (Hub gif.js; Juan, 5-dic-2026): la respuesta rápida y la secretaria lo traen a veces. Un solo
+    /// lugar que lo emite; VozNativa lo pasa por mostrarGif, la misma función que el mostrar_gif de ElevenLabs.
+    private func gif(_ g: VozFluidaReglas.Gif?) {
+        guard let g, modo == .respaldo else { return }   // con Alma (no Claudio ni Maricarmen)
+        emitir(["type": "gif", "idea": g.idea, "emocion": g.emocion])
+    }
 
     /// El texto de la frase, una sola vez (ClaudioLocalReglas.TextoPendiente).
     private func mostrarTexto() {

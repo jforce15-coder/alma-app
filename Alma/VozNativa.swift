@@ -778,6 +778,14 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         return ["weebo": weebo.map { $0 as Any } ?? NSNull(), "cambio": weeboCambio, "adapt": adaptacion.map { $0 as Any } ?? NSNull(),
                 "tope": adaptTope, "modo": weeboModo]
     }
+    /// El GIF a la página del inicio (AlmaVoz.evento «gif», js/alma-gif.js del Hub): la ÚNICA función que lo emite, para la
+    /// broma del agente de ElevenLabs (mostrar_gif) y para el GIF de la emoción de la voz híbrida y la voz local (ClaudioLocal,
+    /// evento «gif»; Juan, 5-dic-2026). Pasa por ReglasGif (principal, pantalla a la vista, con Alma); la pausa larga (5 min
+    /// ancho, 10 teléfono) es la de la página.
+    private func mostrarGif(_ crudo: Any?, emocion: String, principal: Bool) {
+        guard let idea = reglasGif.pedir(crudo, principal: principal, pantalla: pantallaVisible, conAlma: agente == .alma) else { return }
+        paso("Alma muestra un GIF (" + emocion + "): " + idea); emitir(["tipo": "gif", "idea": idea, "emocion": emocion])
+    }
     private func emitirPersonalidad() {
         guard var p = personalidad else { return }
         p["tipo"] = "personalidad"; emitir(p)
@@ -1680,6 +1688,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if (tr["tool_name"] as? String) == "end_call", agente == .alma, local == nil { cerrarTrasDespedida(porEndCall: true) }   // Alma cuelga: la app corta al terminar su voz
             if conferencia != nil, (tr["tool_name"] as? String ?? "secretaria") == "secretaria" { armarEspera() }
             // El tablero se queda mientras Alma busca otra cosa: lo reemplaza la próxima tarjeta (Hub #508, por estado)
+        case "gif":   // el GIF de la emoción de la voz híbrida o local (ClaudioLocal): el Hub solo lo manda al principal (vozGifPoner_)
+            mostrarGif(j["idea"], emocion: j["emocion"] as? String ?? "", principal: true)
         case "client_tool_call":
             ultimaActividad = Date()
             let ct = j["client_tool_call"] as? [String: Any] ?? [:]
@@ -1864,12 +1874,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         }
         // GIF de la broma (Hub, 16-nov-2026): no espera respuesta (expects_response false), así no hace hablar a Alma. Si se
         // muestra, la página del inicio lo pide al Hub y lo pone unos segundos en un cuadro del tablero o en el chat.
-        if nombre == "mostrar_gif" {
-            if let idea = reglasGif.pedir(p["idea"], principal: personalidad != nil, pantalla: pantallaVisible, conAlma: agente == .alma) {
-                paso("Alma muestra un GIF: " + idea); emitir(["tipo": "gif", "idea": idea])
-            }
-            return
-        }
+        if nombre == "mostrar_gif" { mostrarGif(p["idea"], emocion: "broma", principal: personalidad != nil); return }
         // Tarjetas de clubes (Juan, 17-nov-2026; TarjetasClub.swift): la tarjeta que pidió sale en pantalla para la caja, encima
         // de la llamada, y la llamada sigue. Con el teléfono bloqueado, sale al abrir la app. Siempre contesta enseguida.
         if nombre == "mostrar_tarjeta_club" {

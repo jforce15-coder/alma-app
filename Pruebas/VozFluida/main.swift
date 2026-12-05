@@ -150,6 +150,12 @@ revisa(lp.contains("Hub rápido 10.2 s (llega 3.1 · Hub 3.4)") && lp.contains("
 let rp = (F.registro(token: "t", sesion: "s", modo: "conferencia", tp)["tramos"] as? [String: Any]) ?? [:]
 revisa(rp["rapida_llega"] as? Double == 3.1 && rp["completo_hub"] as? Double == 7.5 && rp["paralelo"] as? Bool == true, "y van al Hub en el turno (vozLocal)")
 
+// GIF de la emoción (Hub gif.js; Juan, 5-dic-2026): la respuesta rápida y la secretaria lo traen a veces
+revisa(F.gif(["ok": true, "gif": ["emocion": "celebracion", "idea": "slow clap applause"]]) == F.Gif(idea: "slow clap applause", emocion: "celebracion"), "gif: la emoción y su idea")
+revisa(F.rapida(["ok": true, "hablar": "¡Felicidades!", "gif": ["emocion": "celebracion", "idea": "celebration"]])?.gif == F.Gif(idea: "celebration", emocion: "celebracion"), "la respuesta rápida lleva su gif para decirlo junto")
+revisa(F.rapida(["ok": true, "hablar": "Llegan dos."])?.gif == nil && F.gif(nil) == nil && F.gif(["ok": true]) == nil, "sin gif (un Hub viejo o sin emoción): nada")
+revisa(F.gif(["gif": ["emocion": "<b>", "idea": "x y"]]) == nil && F.gif(["gif": ["emocion": "alegria", "idea": "x"]]) == nil && F.gif(["gif": "happy"]) == nil, "un gif raro no pasa")
+revisa(F.rapida(["ok": true, "pasar": true, "puente": "Claro.", "gif": ["emocion": "alegria", "idea": "big smile"]])?.gif == nil, "si pasa a la secretaria, su gif no se dice con el puente")
 // Texto
 revisa(F.normal("¡Qué tal, Árbol 301!") == "que tal arbol 301", "normal: sin signos, acentos ni mayúsculas")
 
