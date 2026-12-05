@@ -31,8 +31,11 @@ struct AlmaApp: App {
                 // alma://abrir?u=<enlace> (atajo de Compartir de iOS) o alma://https://… · alma://calle?on=1|0 (Modo calle) · alma://alice (Modo Alice)
                 // Un archivo («Compartir» o «Abrir en Alma» desde Archivos, Mail…): queda cargado en el chat del inicio (ArchivosEntrada.swift)
                 // alma://spotify-login (la vuelta de Spotify al dar permiso) · alma://spotify (Ajustes → Música → Spotify en la app)
+                // Enlace universal (Juan, 5-dic-2026): https://hub.spacioam.com/alma/… tocado en Mensajes, WhatsApp, Mail o Notas
+                // llega aquí (iOS lo manda a .onOpenURL) y se abre en esa página; otro dominio o ruta se ignora (EnlaceUniversalReglas).
                 .onOpenURL { u in
-                    if u.isFileURL { AlmaApp.recibirArchivo(u, navegador) }
+                    if let d = EnlaceUniversalReglas.destino(u) { navegador.abrir(texto: d.absoluteString) }
+                    else if u.isFileURL { AlmaApp.recibirArchivo(u, navegador) }
                     else if SpotifyReglas.esRedirect(u) { SpotifyAlma.shared.abrir(u) }
                     else if SpotifyReglas.esPantalla(u) { NotificationCenter.default.post(name: .abrirSpotify, object: nil) }
                     else if u.host?.lowercased() == "calle" { ModoCalle.shared.abrirEnlace(u) }

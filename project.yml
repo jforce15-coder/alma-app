@@ -85,6 +85,10 @@ targets:
         com.apple.developer.usernotifications.time-sensitive: true
         # Notificaciones push (Ticket #28). «development» aquí; la exportación para TestFlight la firma como «production».
         aps-environment: development
+        # Enlaces universales (Juan, 5-dic-2026): https://hub.spacioam.com/alma/… abre la app, no Safari. El Hub publica
+        # /.well-known/apple-app-site-association (solo /alma/*); la app decide qué acepta en EnlaceUniversalReglas.swift.
+        com.apple.developer.associated-domains:
+          - applinks:hub.spacioam.com
     info:
       path: Alma/Info.plist
       properties:
