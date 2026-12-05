@@ -114,12 +114,26 @@ enum LlamadaContinua {
     /// pidió algo, la conexión se cayó a los 11 s y la app colgó; Alma nunca contestó y tuvo que volver a abrir.
     /// `interrumpida`: la conexión se cayó mientras iOS tenía el audio interrumpido y el audio ya volvió (guardia 20-nov-2026):
     /// Juan no colgó ni se calló; otra app tomó el audio un momento. Se reabre también en conferencia y en el Modo calle.
-    static func trasCorte(claudio: Bool, calle: Bool, conferencia: Bool, conectada: TimeInterval?, reabiertas: Int, sinCreditos: Bool, buscando: Bool = false, esperando: Bool = false, interrumpida: Bool = false) -> TrasCorte {
+    /// `cambio`: se cayó justo después de que el teléfono cambió de red o de salida de audio (`corteDeCambio`): Juan no colgó.
+    static func trasCorte(claudio: Bool, calle: Bool, conferencia: Bool, conectada: TimeInterval?, reabiertas: Int, sinCreditos: Bool, buscando: Bool = false, esperando: Bool = false, interrumpida: Bool = false, cambio: Bool = false) -> TrasCorte {
         if sinCreditos { return .fallar }                                    // sin créditos no hay con quién volver
         if claudio { return reabiertas < maxReabrir ? .volverConAlma : .fallar }
         guard let c = conectada else { return .fallar }                      // Alma nunca contestó: se dice por qué
-        if (calle || conferencia) && !buscando && !esperando && !interrumpida { return .colgar }
+        if (calle || conferencia) && !buscando && !esperando && !interrumpida && !cambio { return .colgar }
         return c >= minimoConectada && reabiertas < maxReabrir ? .reabrir : .fallar
+    }
+
+    /// Guardia 5-dic-2026 (en el carro, Modo calle, pidiendo una ruta): la salida pasó al Bluetooth del carro y 46 s después
+    /// el socket de la voz se cayó («NSPOSIXErrorDomain 57»: socket no conectado). Juan no colgó ni se calló: al subir al
+    /// carro el teléfono cambia de salida de audio y suele soltar el Wi-Fi de la casa. La app colgaba la conversación (Modo
+    /// calle) o la pasaba a la voz de respaldo, y Alma tardaba 17 s en contestar. Un corte que llega hasta `rutaCorte` s
+    /// después de un cambio de salida, o hasta `redCorte` s después de un cambio de red (Wi-Fi ↔ datos, o se fue y volvió),
+    /// es «de cambio»: se reabre la misma conversación con ElevenLabs y no cuenta como señal mala.
+    static let rutaCorte: TimeInterval = 90, redCorte: TimeInterval = 30
+    static func corteDeCambio(desdeRuta: TimeInterval?, desdeRed: TimeInterval?) -> Bool {
+        if let r = desdeRuta, r >= 0, r <= rutaCorte { return true }
+        if let n = desdeRed, n >= 0, n <= redCorte { return true }
+        return false
     }
 
     // MARK: - Si iOS interrumpe el audio a media llamada

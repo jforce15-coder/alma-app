@@ -19,8 +19,11 @@ enum RespaldoReglas {
 
     /// ¿Se pasa a la voz de respaldo tras un corte de ElevenLabs? Sin internet, siempre; si nunca conectó, también (la señal
     /// no alcanzó); si ya hubo otro corte hace poco, también. Con un solo corte y con internet, se vuelve a abrir como siempre.
-    static func trasCorte(hayRed: Bool, conectada: TimeInterval?, cortes: [Date], ahora: Date) -> Bool {
+    /// `cambio` (guardia 5-dic-2026, LlamadaContinua.corteDeCambio): con internet, un corte pegado a un cambio de red o de
+    /// salida de audio no es señal mala: se vuelve a abrir aunque haya otro corte reciente.
+    static func trasCorte(hayRed: Bool, conectada: TimeInterval?, cortes: [Date], ahora: Date, cambio: Bool = false) -> Bool {
         if !hayRed || conectada == nil { return true }
+        if cambio { return false }
         return cortes.contains { ahora.timeIntervalSince($0) < ventanaCortes }
     }
 
