@@ -50,5 +50,21 @@ do {
     revisa(K.vista([], ahora: 0) == nil, "sin palabras no hay nada")
 }
 
+do {   // con Alma minimizada (Juan, 4-dic-2026)
+    revisa(K.minimizadaVisible(llamada: true, pantallaArriba: false, inicioSpacio: false, chat: false), "pantalla de la llamada abajo: la caja chica se ve")
+    revisa(!K.minimizadaVisible(llamada: true, pantallaArriba: true, inicioSpacio: false, chat: false), "con la pantalla de la llamada arriba, no (ya está la caja grande)")
+    revisa(!K.minimizadaVisible(llamada: true, pantallaArriba: false, inicioSpacio: true, chat: false), "en el inicio la pone la página")
+    revisa(!K.minimizadaVisible(llamada: false, pantallaArriba: false, inicioSpacio: false, chat: false), "sin llamada, nada")
+    revisa(!K.minimizadaVisible(llamada: true, pantallaArriba: false, inicioSpacio: false, chat: true), "con el chat abierto, nada")
+    let abajo = K.minimizadaLugar(pos: "br", centroY: 780, alto: 844)
+    revisa(!abajo.arriba && abajo.margen >= 844 - 780 + K.minimizadaRadio, "roca abajo: la caja va encima y no la toca")
+    let arriba = K.minimizadaLugar(pos: "tr", centroY: 100, alto: 844)
+    revisa(arriba.arriba && arriba.margen >= 100 + K.minimizadaRadio, "roca arriba: la caja va debajo y no la toca")
+    revisa(K.minimizadaLugar(pos: "tl", centroY: nil, alto: 844).arriba, "solo la posición de arriba: debajo de ella")
+    revisa(!K.minimizadaLugar(pos: "bc", centroY: nil, alto: 844).arriba, "solo la posición de abajo: encima de ella")
+    let medio = K.minimizadaLugar(pos: "mr", centroY: nil, alto: 844)
+    revisa(medio.arriba && medio.margen > 844 / 2 + K.minimizadaRadio, "al medio: debajo de la roca, sin tocarla")
+}
+
 print(fallos == 0 ? "OK: karaoke" : "FALLARON \(fallos)")
 exit(fallos == 0 ? 0 : 1)
