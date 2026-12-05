@@ -72,16 +72,27 @@ revisa(MomentoAviso.buscaAvisos(vozLibre: false, hablando: true, conversacionLoc
 revisa(!MomentoAviso.buscaAvisos(vozLibre: false, hablando: false, conversacionLocal: false, llamadaAlma: true), "conectando todavía: no pregunta")
 
 func silencio(_ ahora: TimeInterval, finVoz: TimeInterval = 0, resp: TimeInterval? = nil, juan: TimeInterval? = nil, herr: Bool = false, saludo: Bool = false,
-              turno: TimeInterval? = nil, respondio: TimeInterval? = nil) -> Bool {
+              turno: TimeInterval? = nil, respondio: TimeInterval? = nil, pregunto: Bool = false) -> Bool {
     MomentoAviso.silencioEnLlamada(ahora: en(ahora), finVozAlma: en(finVoz), respuestaAlma: resp.map(en), vozJuan: juan.map(en), herramienta: herr, saludando: saludo,
-                                   turnoJuan: turno.map(en), respondio: respondio.map(en))
+                                   turnoJuan: turno.map(en), respondio: respondio.map(en), almaPregunto: pregunto, silencioTema: 30)
 }
-revisa(silencio(10, finVoz: 5, resp: 2, juan: 4), "Alma terminó, Juan calló 6 s, nadie espera: es el silencio")
+revisa(silencio(10, finVoz: 5, resp: 2, juan: 1), "Alma terminó, Juan calló 9 s, nadie espera: es el silencio")
 revisa(!silencio(5.2, finVoz: 5, resp: 2, juan: 1), "Alma acaba de terminar (menos de 0,35 s): espera")
 revisa(!silencio(4, finVoz: 8, juan: 0), "Alma habla todavía: espera")
 revisa(!silencio(10, finVoz: 0, resp: 9.5), "el texto de Alma acaba de llegar (su audio puede venir): espera")
 revisa(!silencio(10, finVoz: 0, juan: 8), "Juan habló hace 2 s: espera")
-revisa(silencio(10, finVoz: 0, juan: 7), "Juan calló 3 s: ya")
+revisa(!silencio(10, finVoz: 0, juan: 5), "Juan calló 5 s (una pausa para pensar a media idea, 4-dic-2026): todavía no")
+revisa(silencio(10, finVoz: 0, juan: 2), "Juan calló 8 s: el tema cerró, ya")
+// Cierre del tema (Juan, 4-dic-2026: «cuando se finalice lo que se está hablando»)
+revisa(!silencio(20, finVoz: 0, resp: 5, juan: 0, pregunto: true), "Alma le preguntó algo hace 15 s y Juan no contestó: el tema sigue abierto")
+revisa(silencio(40, finVoz: 0, resp: 5, juan: 0, pregunto: true), "pasó el silencio del Hub (30 s) tras la pregunta: ya")
+revisa(silencio(20, finVoz: 0, resp: 5, juan: 0), "sin pregunta, 15 s callados: ya")
+revisa(MomentoAviso.esPregunta("¿Lo envío?") && MomentoAviso.esPregunta("¿Te lo mando?» ") && !MomentoAviso.esPregunta("Listo, ya quedó."), "reconoce cuando Alma termina con una pregunta")
+// La roca con el aviso fuera de la llamada (Juan, 4-dic-2026: «deben afectar los movimientos de Alma… no solo en llamada»)
+revisa(MomentoAviso.nivelRoca(db: -160) < 0.001 && MomentoAviso.nivelRoca(db: .nan) == 0 && MomentoAviso.nivelRoca(db: -.infinity) == 0, "silencio o nivel inválido: la roca quieta")
+revisa(MomentoAviso.nivelRoca(db: 0) == 1 && MomentoAviso.nivelRoca(db: 6) == 1, "voz fuerte: tope 1 (nunca más)")
+let medio = MomentoAviso.nivelRoca(db: -24)
+revisa(medio > 0.2 && medio < 0.5, "voz normal (-24 dB): late como Alma en la llamada (rms × 6 = \(medio))")
 revisa(!silencio(30, herr: true), "corre una herramienta: espera")
 revisa(!silencio(30, saludo: true), "el saludo sigue: espera")
 revisa(!silencio(30, turno: 20, respondio: 10), "Juan dijo algo y Alma no le ha respondido: espera")

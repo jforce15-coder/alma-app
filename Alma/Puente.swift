@@ -89,6 +89,9 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
                         // sin «Alma») · { que: "calibrar", linea, umbral, puntaje } · { que: "probar", on }
             let m = ModoCalle.shared
             m.alEvento = { [weak self] e in self?.responder("AlmaCalle.evento", [e]) }
+            // El aviso que suena fuera de la llamada mueve la roca como la voz en la llamada (Juan, 4-dic-2026; js/sa-nav.js
+            // AlmaRocaVoz.nivel: una página vieja sin ella no hace nada).
+            m.alNivel = { [weak self] v in self?.responder("AlmaRocaVoz.nivel", [v]) }
             switch d["que"] as? String ?? "" {
             case "on": m.poner(true)    // Ajustes → «Modo calle encendido»: queda guardado (EstadoCalle)
             case "off": m.poner(false)  // apaga de verdad: detector, micrófono, audio de fondo y el aviso que se está diciendo

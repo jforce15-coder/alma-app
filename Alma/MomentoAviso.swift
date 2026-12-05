@@ -100,8 +100,10 @@ enum MomentoAviso {
     }
     /// Alma terminó de sonar hace al menos esto (su eco y la colita del parlante).
     static let margenVozAlma: TimeInterval = 0.35
-    /// Juan (o alguien) lleva al menos esto sin sonar.
-    static let juanCalla: TimeInterval = 3
+    /// Juan (o alguien) lleva al menos esto sin sonar. Antes 3 s; Juan (4-dic-2026: «Alma lo debe meter orgánicamente en la
+    /// llamada cuando se finalice lo que se está hablando») dictaba un pedido largo, hizo una pausa para pensar y el aviso le
+    /// entró a media idea. 8 s es la misma «ventanaFin» de fuera de la llamada: una pausa para pensar no cierra el tema.
+    static let juanCalla: TimeInterval = ventanaFin
     /// Alma mandó su texto hace al menos esto: su audio puede venir detrás.
     static let respiroRespuesta: TimeInterval = 1
     /// Un turno de Juan más viejo que esto ya no espera respuesta (como LlamadaContinua.esperaMaxima).
@@ -112,11 +114,20 @@ enum MomentoAviso {
         if let r = respondio, r >= t { return false }
         return true
     }
+    /// ¿Alma le hizo una pregunta a Juan? Entonces el tema sigue abierto: el aviso espera su respuesta (cierreDelTema).
+    static func esPregunta(_ t: String) -> Bool {
+        let x = t.trimmingCharacters(in: .whitespacesAndNewlines.union(.init(charactersIn: "»\"'")))
+        return x.hasSuffix("?")
+    }
     /// ¿Es un silencio para decir el aviso en la llamada? Alma no habla (fin de su voz + 0,35 s, y su texto llegó hace 1 s o
-    /// más), Juan calló 3 s o más, no corre una herramienta, no hay saludo en curso y Juan no espera una respuesta.
+    /// más), Juan calló 8 s o más, no corre una herramienta, no hay saludo en curso y Juan no espera una respuesta.
+    /// Cierre del tema (Juan, 4-dic-2026: «cuando se finalice lo que se está hablando con el usuario… ya tenemos unos
+    /// parámetros para eso, de tiempo… tiempos de espera»): si lo último que dijo Alma fue una pregunta, el tema sigue abierto
+    /// y el aviso espera a que Juan conteste o a que pase el silencio del Hub (`silencio`, aviso_silencio_s, 30 s de fábrica).
     static func silencioEnLlamada(ahora: Date, finVozAlma: Date, respuestaAlma: Date?, vozJuan: Date?, herramienta: Bool, saludando: Bool,
-                                  turnoJuan: Date?, respondio: Date?) -> Bool {
+                                  turnoJuan: Date?, respondio: Date?, almaPregunto: Bool = false, silencioTema: TimeInterval = silencio) -> Bool {
         if herramienta || saludando { return false }
+        if almaPregunto, let r = respuestaAlma, ahora.timeIntervalSince(r) < silencioTema { return false }
         if ahora < finVozAlma.addingTimeInterval(margenVozAlma) { return false }
         if let r = respuestaAlma, ahora.timeIntervalSince(r) < respiroRespuesta { return false }
         if let v = vozJuan, ahora.timeIntervalSince(v) < juanCalla { return false }
@@ -141,6 +152,18 @@ enum MomentoAviso {
         t.replacingOccurrences(of: "«", with: "\"").replacingOccurrences(of: "»", with: "\"")
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    // MARK: - La roca se mueve con el aviso (Juan, 4-dic-2026: «las notificaciones que entren o que se hablen deben afectar
+    // los movimientos de Alma… no solo cuando estemos en llamada»)
+    /// El nivel del aviso que suena fuera de la llamada (AVAudioPlayer, en dB) llevado a la misma escala que la voz de Alma en
+    /// la llamada (VozNativa: rms × 6, de 0 a 1): la roca de la página (SANav, AlmaRocaVoz.nivel) late igual con los dos.
+    /// Un nivel inválido o el silencio del reproductor (-160 dB) cuentan como 0.
+    static func nivelRoca(db: Float) -> Double {
+        guard db.isFinite else { return 0 }
+        return min(1, max(0, pow(10, Double(db) / 20) * 6))
+    }
+    /// Cada cuánto se le pasa el nivel a la página mientras suena el aviso (como nivelAPagina de la llamada, ~22 por segundo).
+    static let nivelCada: TimeInterval = 0.045
 
     /// El tiempo que mandó el Hub: entre 5 y 300 s; otra cosa, de fábrica.
     static func delHub(_ v: Any?) -> TimeInterval? {

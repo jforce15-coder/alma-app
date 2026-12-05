@@ -1412,10 +1412,33 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     private func tocar(_ d: Data, voz: String) -> Bool {
         if avisoCayoEnLlamada() { return true }   // se abrió una llamada mientras llegaba la voz del aviso: no suena aparte
         guard let p = try? AVAudioPlayer(data: d) else { return false }
-        reproductor = p; p.delegate = self; p.volume = 1
+        reproductor = p; p.delegate = self; p.volume = 1; p.isMeteringEnabled = true
         guard p.play() else { reproductor = nil; return false }
         vozUsada = voz
+        medirNivel(p)
         return true
+    }
+
+    // MARK: - La roca late con el aviso (Juan, 4-dic-2026: «las notificaciones que entren o que se hablen deben afectar los
+    // movimientos de Alma… no solo cuando estemos en llamada»)
+    /// Lo que suena aquí fuera de la llamada (el aviso y las frases del Modo calle o de la conferencia, con la voz de Alma o la
+    /// local) mueve la roca de la página igual que su voz en la llamada: el nivel va a SANav (AlmaRocaVoz.nivel) unas 22 veces
+    /// por segundo, en la misma escala (MomentoAviso.nivelRoca). Lo pone Puente; sin página, nadie escucha.
+    var alNivel: ((Double) -> Void)?
+    private var relojNivel: Timer?
+    private func medirNivel(_ p: AVAudioPlayer?) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.relojNivel?.invalidate(); self.relojNivel = nil
+            guard let p, p === self.reproductor else { self.alNivel?(0); return }
+            self.relojNivel = Timer.scheduledTimer(withTimeInterval: MomentoAviso.nivelCada, repeats: true) { [weak self, weak p] t in
+                guard let self, let p, p === self.reproductor, p.isPlaying else {
+                    t.invalidate(); self?.relojNivel = nil; self?.alNivel?(0); return   // terminó o se calló: la roca vuelve a respirar
+                }
+                p.updateMeters()
+                self.alNivel?(MomentoAviso.nivelRoca(db: p.averagePower(forChannel: 0)))
+            }
+        }
     }
 
     /// La voz del iPhone, solo de respaldo: de mujer, en español, elegida a mano. Queda anotado por qué, aquí y en el
@@ -1514,10 +1537,11 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         hablaLocal?.cancelar(); hablaLocal = nil
         if sintetizador.isSpeaking { sintetizador.stopSpeaking(at: .immediate) }
         reproductor?.stop(); reproductor = nil
+        medirNivel(nil)
     }
 
     private func terminoDeHablar() {
-        reproductor = nil; avisoTurno = nil
+        reproductor = nil; avisoTurno = nil; medirNivel(nil)
         let f = trasHablar; trasHablar = nil
         f?()
     }

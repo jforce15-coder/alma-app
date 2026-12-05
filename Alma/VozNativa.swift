@@ -1636,7 +1636,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                     }
                 }
             }
-            turnoJuan = nil; respuestaVoz = nil; palabrasTurnoJuan = 0; respuestaDeAviso = false   // conversación nueva: sin turnos pendientes
+            turnoJuan = nil; respuestaVoz = nil; palabrasTurnoJuan = 0; respuestaDeAviso = false; almaPregunto = false   // conversación nueva: sin turnos pendientes
             // Respaldo de voz local: ElevenLabs sí conectó (la prueba ligera o tras volver): el Hub lo sabe y Alma deja la local.
             if agente == .alma, local == nil {
                 if probandoEleven { probandoEleven = false; falloCreditos = nil; reportarLocal("eleven_ok", nil, detalle: "ElevenLabs conectó") }
@@ -1744,6 +1744,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             sinVozPregunta = false; textoAlmaCoro = Date()
             if let t = ev["agent_response"] as? String {
                 emitir(["tipo": "alma", "texto": t]); linea(true, t); Companero.shared.sub(alma: true, t)   // modo compañero (Hub #607)
+                almaPregunto = MomentoAviso.esPregunta(t)   // si terminó preguntando, el tema sigue abierto (cierre del tema, 4-dic-2026)
                 if respuestaDeAviso { respuestaDeAviso = false } else { pedirTarjetaTurno(t) }   // la tarjeta del turno (Hub tarjetaturno.js); no la de un aviso de la app
             }
             // Despedida única (Juan, 19-nov-2026): si Alma se despidió en una llamada normal y nadie habla en unos segundos, la app cuelga.
@@ -2767,8 +2768,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let saludando = (saludoDesde.map { LlamadaContinua.saludoSigue(desde: $0, ahora: ahora, sono: sono, finVoz: finVozAlma) } ?? false) || ahora < finGrabado
         let respondio = [respuestaVoz, finHerramienta == .distantPast ? nil : finHerramienta, saltoTurno == .distantPast ? nil : saltoTurno].compactMap { $0 }.max()
         return MomentoAviso.silencioEnLlamada(ahora: ahora, finVozAlma: finVozAlma, respuestaAlma: respuestaVoz, vozJuan: sonidoCalle == .distantPast ? nil : sonidoCalle,
-                                              herramienta: herramienta || coro.audible, saludando: saludando, turnoJuan: turnoJuan, respondio: respondio)
+                                              herramienta: herramienta || coro.audible, saludando: saludando, turnoJuan: turnoJuan, respondio: respondio,
+                                              almaPregunto: almaPregunto)
     }
+    /// Lo último que dijo Alma terminó en pregunta: el aviso espera la respuesta de Juan (o el silencio del Hub).
+    private var almaPregunto = false
     /// El turno que sigue es la respuesta de Alma a un aviso de la app: no pide la tarjeta del turno (no es un pedido de Juan).
     private var respuestaDeAviso = false
     /// Alma dice el aviso en esta llamada, con su voz: el aviso completo de contexto y un turno marcado (no es de Juan) con la
