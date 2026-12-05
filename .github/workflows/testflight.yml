@@ -145,7 +145,8 @@ jobs:
           if ! grep -q 'case "gif":' Alma/VozNativa.swift || [ "$(grep -c 'mostrarGif(' Alma/VozNativa.swift)" -lt 3 ] || [ "$(grep -c 'emitir(\["tipo": "gif"' Alma/VozNativa.swift)" != "1" ]; then echo "::error::VozNativa: el GIF a la página sale solo de mostrarGif (mostrar_gif de ElevenLabs y el evento gif de ClaudioLocal); no emitas tipo gif en otro lugar"; exit 1; fi
 
       # Coro de espera (Juan, 17-nov-2026): tecleo para lo corto y coro pasados 2,5 s, la cuenta de herramientas, el tope, el ducking
-      # (Alma −10 dB, Juan −6 dB) y las rampas. Lógica pura.
+      # (Alma −10 dB, Juan −6 dB) y las rampas. Lógica pura. Música de espera (Juan, 4-dic-2026): lo-fi en lugar del coro,
+      # una canción por llamada, otro tramo cada vez y entra solo cuando la voz de Alma terminó y pasó la pausa.
       - name: Probar el coro de Alma trabajando
         if: env.SUBIR != 'true'
         run: |
