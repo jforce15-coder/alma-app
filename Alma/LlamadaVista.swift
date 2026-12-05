@@ -50,6 +50,7 @@ struct LlamadaVista: View {
                     .accessibilityLabel("Audio de la llamada: micrófono y salida")
                 }
                 .foregroundStyle(.white)
+                if voz.volumenBajo { AvisoVolumenVista().padding(.top, 10).transition(.opacity) }   // guardia 5-dic-2026
                 if conPestana, let t = voz.tarjeta { pestana(t).padding(.top, 10).transition(.opacity) }
                 Spacer(minLength: conTarjeta ? 4 : 8)
                 roca
@@ -102,6 +103,7 @@ struct LlamadaVista: View {
             }
             .padding(.horizontal, conTarjeta ? 12 : 24).padding(.vertical, 18)
             .animation(sinMovimiento ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.86), value: voz.tarjetaVista)
+            .animation(.easeInOut(duration: 0.3), value: voz.volumenBajo)
         }
         .sheet(isPresented: $verAudio) { AudioLlamadaVista().presentationDetents([.large]).presentationDragIndicator(.visible).presentationCornerRadius(28) }
     }
@@ -159,6 +161,26 @@ struct LlamadaVista: View {
 extension Notification.Name {
     /// La tarjeta de la llamada: «Abrir conversación» abre el Hub en el navegador de la app y la llamada sigue (ContentView).
     static let abrirDesdeTarjeta = Notification.Name("alma.tarjeta.abrir")
+}
+
+/// El volumen del teléfono casi en cero a media llamada (guardia 5-dic-2026: Alma hablaba al 5 % y no se oía): una píldora de
+/// vidrio oscuro arriba, en la llamada y en el inicio, mientras siga bajo. Se quita sola al subir el volumen (VozNativa).
+struct AvisoVolumenVista: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "speaker.slash.fill").foregroundStyle(Color.almaCoral)
+            Text(LlamadaContinua.textoVolumenBajo).font(.custom("Montserrat", size: 13).weight(.medium)).foregroundStyle(.white)
+            Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(.white.opacity(0.8))
+        }
+        .padding(.horizontal, 18).frame(height: 44)
+        .background {
+            Capsule().fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
+                .overlay(Capsule().fill(Color(red: 0.18, green: 0.165, blue: 0.157).opacity(0.62)))
+                .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(LlamadaContinua.textoVolumenBajo + " con los botones del costado")
+    }
 }
 
 /// «Pensando…» con los puntos que avanzan (con «Reducir movimiento», los tres puntos quietos). El ancho no cambia: los puntos

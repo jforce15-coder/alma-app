@@ -74,6 +74,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     // Juan, 19-nov-2026: el último cambio de ruta del audio en la llamada (cuándo, motivo y el tipo de salida), para el paso del corte.
     private var cambioRuta: (cuando: Date, motivo: UInt, salida: String)?
     struct Linea: Identifiable { let id: Int; let alma: Bool; let texto: String }
+    /// El volumen del teléfono casi en cero en la llamada (guardia 5-dic-2026): el aviso en pantalla (AvisoVolumenVista)
+    /// mientras siga bajo; se quita solo al subirlo. Vibra una vez por llamada (LlamadaContinua.avisoVolumen).
+    @Published private(set) var volumenBajo = false
+    private var vigiaVolumen: NSKeyValueObservation?
+    private var vibroVolumen = false
     @Published private(set) var lineas: [Linea] = []
     private var campanas: [String: AVAudioPlayer] = [:]
     private var finHabla: DispatchWorkItem?
@@ -458,14 +463,21 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     func arrancarSiHaceFalta() {
         let d = UserDefaults.standard
+        let cerroJuan = d.bool(forKey: "voz_cerro_juan"); d.removeObject(forKey: "voz_cerro_juan")
         if d.bool(forKey: "voz_abierta") {   // la app se cerró a media conversación (iOS la volvió a abrir por el anillo)
-            d.set("Alma se cerró sola en el paso: " + (d.string(forKey: "voz_paso") ?? "?"), forKey: "voz_ultimo_error"); d.set(false, forKey: "voz_abierta")
+            d.set((cerroJuan ? "Cerraste la app a media llamada en el paso: " : "Alma se cerró sola en el paso: ") + (d.string(forKey: "voz_paso") ?? "?"), forKey: "voz_ultimo_error"); d.set(false, forKey: "voz_abierta")
             // Guardia 19-nov-2026: también va al registro del Hub (antes solo quedaba en Ajustes y no se veía por qué se cortó).
-            paso(LlamadaContinua.pasoAppCerrada(ultimoPaso: d.string(forKey: "voz_paso"), latido: d.string(forKey: "voz_latido")))
+            paso(LlamadaContinua.pasoAppCerrada(ultimoPaso: d.string(forKey: "voz_paso"), latido: d.string(forKey: "voz_latido"), cerroJuan: cerroJuan))
             // Guardia 21-nov-2026: la marca llegaba al Hub con la primera vuelta de avisos (45 s o más); ahora se manda ya.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.mandarPasosYa() }
         }
         prepararMandos()
+        // ¿Juan la quitó de las apps abiertas a media llamada? iOS avisa antes de cerrarla (un fallo no avisa): al abrir, el
+        // paso del cierre dice cuál fue (guardia 5-dic-2026).
+        NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+            let d = UserDefaults.standard
+            if d.bool(forKey: "voz_abierta") { d.set(true, forKey: "voz_cerro_juan"); d.synchronize() }
+        }
         UNUserNotificationCenter.current().delegate = Notificaciones.shared; Notificaciones.shared.registrarCategorias()
         // De arranque, el audio de la app se mezcla (Juan, 17-nov-2026): sin esto iOS usa el que calla a las otras apps y la
         // primera señal o sonido de Alma pausaba Spotify. Solo se elige la categoría; no se toma el audio.
@@ -2050,6 +2062,27 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         }
         if LlamadaContinua.volumenBajo(s.outputVolume) { t += " · el volumen del teléfono está casi en cero: súbelo para oír a Alma" }
         paso(t)
+        revisarVolumen(s.outputVolume)
+        if vigiaVolumen == nil {   // mientras dure la llamada: el aviso se quita (o vuelve) en cuanto Juan mueve el volumen
+            vigiaVolumen = s.observe(\.outputVolume, options: [.new]) { [weak self] _, c in
+                guard let v = c.newValue else { return }
+                DispatchQueue.main.async { self?.revisarVolumen(v) }
+            }
+        }
+    }
+
+    /// El aviso del volumen casi en cero: en pantalla y una vibración (también con el teléfono bloqueado; con el micrófono
+    /// abierto iOS calla las vibraciones si no se le pide permitirlas).
+    private func revisarVolumen(_ v: Float) {
+        let aviso = LlamadaContinua.avisoVolumen(volumen: v, enLlamada: estado == .hablando || estado == .conectando)
+        if aviso != volumenBajo {
+            volumenBajo = aviso
+            paso(aviso ? String(format: "Volumen del teléfono al %d %%: aviso en pantalla para subirlo", Int((v * 100).rounded())) : "Subiste el volumen: se quita el aviso")
+        }
+        guard LlamadaContinua.vibrarVolumen(aviso: aviso, yaVibro: vibroVolumen) else { return }
+        vibroVolumen = true
+        try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(true)
+        AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
     }
 
     /// Parte el trozo en ventanas de 50 ms y las pone a la hora en que van a sonar: así el nivel que ve la roca sigue la voz
@@ -2245,6 +2278,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         if habia { paso("Llamada terminada" + (motivoFin.map { " · " + $0 } ?? "") + MemoriaApp.texto) }
         if habia { VocesLocales.shared.soltarSiLibre("colgaste") }
         motivoFin = nil
+        vigiaVolumen?.invalidate(); vigiaVolumen = nil; vibroVolumen = false; if volumenBajo { volumenBajo = false }
         UserDefaults.standard.set(false, forKey: "voz_abierta"); sono = false; sinVozPregunta = false; filtro = FiltroVoz(); eventoSonando = nil; karaokeVaciar(true)
         // Cierre normal de verdad: se deja salir el aviso de cierre antes de soltar la sesión (invalidateAndCancel lo
         // cortaba a veces y ElevenLabs lo anotaba como corte anormal, 1006, aunque hubiera colgado la app).

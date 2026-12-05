@@ -74,6 +74,11 @@ enum VozHibridaReglas {
     /// la respuesta del Hub llegaba después de los 25 s y la llamada quedaba sin frase de espera con la voz de Alma). El Hub
     /// guarda en su caché lo que ya hizo, así que la ronda siguiente llega rápido. Nada si el Hub dijo que pare.
     static let rondasFijas = 3
+    /// Cuánto se espera la voz de Alma de una frase que no vino con la respuesta (el saludo, lo pensado antes). Con voz neural
+    /// en el teléfono, 2,5 s y si no llega la dice ella. Sin voz neural (se está bajando), hasta 6 s: la voz del iPhone solo de
+    /// último recurso (guardia 5-dic-2026: el saludo salió con la voz del iPhone mientras la voz neural iba en 10 %).
+    static func esperaFrase(conNeural: Bool) -> TimeInterval { conNeural ? 2.5 : 6 }
+
     static func otraRonda(ronda: Int, faltan: Int, sigue: Bool) -> Bool { sigue && faltan > 0 && ronda < rondasFijas }
 
     // MARK: - Lo que contesta el Hub
