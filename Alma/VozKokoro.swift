@@ -441,6 +441,11 @@ final class VocesLocales: ObservableObject {
     @Published var tecleo: Bool = (UserDefaults.standard.object(forKey: "voz_local_tecleo") as? Bool) ?? true {
         didSet { UserDefaults.standard.set(tecleo, forKey: "voz_local_tecleo") }
     }
+    /// Pausa natural (Juan, 5-dic-2026; VozFluidaReglas.esperaNatural y abreCon): el piso humano antes de contestar y la
+    /// reacción corta antes de una respuesta larga. De fábrica, encendida.
+    @Published var pausaNatural: Bool = (UserDefaults.standard.object(forKey: "voz_local_pausa_natural") as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(pausaNatural, forKey: "voz_local_pausa_natural") }
+    }
     /// La voz de Alma (Juan, 25-nov-2026; VozPocketReglas.VarianteAlma): de fábrica la más grave y pausada, o neutral o
     /// más aguda. Se guarda en este teléfono; VozPocketReglas.voz(.alma) la lee, así cambia toda la voz local de Alma.
     @Published var varianteAlma: VozPocketReglas.VarianteAlma = VozPocketReglas.varianteAlma(UserDefaults.standard.string(forKey: VozPocketReglas.claveVarianteAlma)) {

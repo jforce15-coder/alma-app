@@ -156,6 +156,39 @@ revisa(F.rapida(["ok": true, "hablar": "¡Felicidades!", "gif": ["emocion": "cel
 revisa(F.rapida(["ok": true, "hablar": "Llegan dos."])?.gif == nil && F.gif(nil) == nil && F.gif(["ok": true]) == nil, "sin gif (un Hub viejo o sin emoción): nada")
 revisa(F.gif(["gif": ["emocion": "<b>", "idea": "x y"]]) == nil && F.gif(["gif": ["emocion": "alegria", "idea": "x"]]) == nil && F.gif(["gif": "happy"]) == nil, "un gif raro no pasa")
 revisa(F.rapida(["ok": true, "pasar": true, "puente": "Claro.", "gif": ["emocion": "alegria", "idea": "big smile"]])?.gif == nil, "si pasa a la secretaria, su gif no se dice con el puente")
+// Pausa natural (lecciones de PersonaPlex; Juan, 5-dic-2026: «agregar pausas de forma natural… mejor que lo de NVIDIA»)
+let pisos = (0..<14).map { F.piso(semilla: $0) }
+revisa(pisos.allSatisfy { $0 >= 0.35 - 1e-9 && $0 <= 0.65 + 1e-9 } && Set(pisos.map { Int(($0 * 100).rounded()) }).count >= 5, "el piso humano: entre 0,35 y 0,65 s, no siempre igual")
+revisa(zip(pisos, pisos.dropFirst()).allSatisfy { abs($0 - $1) > 1e-9 }, "semillas seguidas, pisos distintos (varía de un turno a otro)")
+revisa(F.piso(semilla: -3) >= 0.35 && F.piso(semilla: -3) <= 0.65, "una semilla negativa no rompe el piso")
+revisa(abs(F.esperaNatural(desdeQueCallo: 0.1, semilla: 3) - (F.piso(semilla: 3) - 0.1)) < 1e-9, "respuesta lista a los 0,1 s: espera hasta el piso (no contesta al instante, como la demo de NVIDIA)")
+revisa(F.esperaNatural(desdeQueCallo: 5.1, semilla: 3) == 0, "lo medido el 4-dic (5,1 s o más): no se agrega nada")
+revisa(F.esperaNatural(desdeQueCallo: 0.1, semilla: 3, encendida: false) == 0 && F.esperaNatural(desdeQueCallo: nil, semilla: 3) == 0, "apagada o sin saber cuándo calló Juan: no espera")
+let larga = "Revisé las llegadas de mañana y hay tres reservas que entran temprano, dos con código de puerta listo y una que todavía no lo tiene."
+revisa(F.palabras(F.normal(larga)).count >= F.palabrasReaccion, "la respuesta de prueba es larga")
+let rx = F.abreCon(respuesta: larga, busqueda: false, audioListo: false, esperasDichas: 0, juanVoz: nil, ahora: en(10), recientes: [], semilla: 2)
+revisa(rx != nil && F.reacciones.contains(rx!), "respuesta larga: abre con una reacción corta")
+revisa(F.abreCon(respuesta: "Llegan dos.", busqueda: false, audioListo: false, esperasDichas: 0, juanVoz: nil, ahora: en(10), recientes: [], semilla: 2) == nil, "respuesta corta y sin búsqueda: directo, sin reacción")
+revisa(F.abreCon(respuesta: "Llegan dos.", busqueda: true, audioListo: false, esperasDichas: 0, juanVoz: nil, ahora: en(10), recientes: [], semilla: 2) != nil, "una búsqueda (la secretaria): sí abre con reacción")
+revisa(F.abreCon(respuesta: larga, busqueda: true, audioListo: false, esperasDichas: 0, juanVoz: en(9.8), ahora: en(10), recientes: [], semilla: 2) == nil, "nunca mientras Juan habla (4-dic-2026)")
+revisa(F.abreCon(respuesta: larga, busqueda: true, audioListo: false, esperasDichas: 1, juanVoz: nil, ahora: en(10), recientes: [], semilla: 2) == nil, "si ya sonó una frase de espera o el puente en el turno: nada más delante")
+revisa(F.abreCon(respuesta: larga, busqueda: true, audioListo: true, esperasDichas: 0, juanVoz: nil, ahora: en(10), recientes: [], semilla: 2) == nil, "con la voz de Alma ya armada (híbrida): no se le pone otra voz delante")
+revisa(F.abreCon(respuesta: "Claro, " + larga, busqueda: true, audioListo: false, esperasDichas: 0, juanVoz: nil, ahora: en(10), recientes: [], semilla: 2) == nil
+       && F.abreCon(respuesta: "Mmm, " + larga, busqueda: true, audioListo: false, esperasDichas: 0, juanVoz: nil, ahora: en(10), recientes: [], semilla: 2) == nil, "si la respuesta ya reacciona sola («Claro», «Mmm»): no se dobla")
+revisa(F.abreCon(respuesta: larga, busqueda: true, audioListo: false, esperasDichas: 0, juanVoz: nil, ahora: en(10), recientes: [], semilla: 2, encendida: false) == nil, "apagada en Ajustes: nunca")
+var recR: [String] = [], antR: String? = nil, repR = 0
+for i in 0..<40 {
+    if let r = F.abreCon(respuesta: larga, busqueda: true, audioListo: false, esperasDichas: 0, juanVoz: nil, ahora: en(10), recientes: recR, semilla: i % 2) {
+        if r == antR { repR += 1 }
+        antR = r; recR = F.recordar(recR, r)
+    }
+}
+revisa(repR == 0 && antR != nil, "nunca la misma reacción dos veces seguidas (aunque la semilla se repita)")
+revisa(F.abreCon(respuesta: larga, busqueda: true, audioListo: false, esperasDichas: 0, juanVoz: nil, ahora: en(10), recientes: ["A ver."], semilla: 1) != "A ver…", "no repite la última frase de espera con otra puntuación («A ver.» → no «A ver…»)")
+revisa(F.reacciones.count >= 5 && !F.reacciones.contains { F.normal($0).contains("aja") } && !F.reacciones.contains { F.normal($0).hasPrefix("claro") }, "cinco reacciones neutras, sin «ajá» ni «Claro»")
+revisa(F.conReaccion("Mmm…", " Hay tres.") == "Mmm… Hay tres." && F.conReaccion(nil, "Hay tres.") == "Hay tres.", "la reacción va delante, como su propia oración")
+revisa(F.conReaccion("Mmm…", "Hay tres.").hasPrefix("Mmm… "), "termina en «…» y espacio: la voz local la parte como oración aparte (sale primero)")
+
 // Texto
 revisa(F.normal("¡Qué tal, Árbol 301!") == "que tal arbol 301", "normal: sin signos, acentos ni mayúsculas")
 

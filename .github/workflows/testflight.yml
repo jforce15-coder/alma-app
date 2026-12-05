@@ -365,6 +365,8 @@ jobs:
       # Paciente (Juan, 4-dic-2026: «empieza el tapping o la voz mientras yo estoy a media instrucción»): si Juan sigue
       # hablando mientras Alma piensa, ella deja de trabajar y lo escucha; nada suena encima de su voz. Además se revisa que
       # ClaudioLocal pase la voz de Juan al tecleo y a la frase de espera, oiga mientras piensa y que el «ajá» no vuelva.
+      # Pausa natural (Juan, 5-dic-2026, lecciones de PersonaPlex): nunca antes del piso humano y una reacción corta antes de
+      # una respuesta larga o una búsqueda; las tres respuestas pasan por responder.
       - name: Probar la voz local fluida
         if: env.SUBIR != 'true'
         run: |
@@ -373,6 +375,7 @@ jobs:
           if [ "$(grep -c 'juanVoz: self.ultimaVoz' Alma/ClaudioLocal.swift)" -lt 2 ]; then echo "::error::ClaudioLocal: el tecleo y la frase de espera deben recibir juanVoz (nada suena encima de Juan)"; exit 1; fi
           if ! grep -q 'VozFluidaReglas.retoma(' Alma/ClaudioLocal.swift; then echo "::error::ClaudioLocal: mientras piensa debe oír a Juan (revisarPensando con VozFluidaReglas.retoma)"; exit 1; fi
           if grep -qiE 'tocaAja|sonarAja|ajaAudio' Alma/*.swift; then echo "::error::El «ajá» en las pausas de Juan no vuelve (Juan, 4-dic-2026): usa retoma/interrumpe, nunca una voz encima"; exit 1; fi
+          if [ "$(grep -c 'self.responder(\|        responder(' Alma/ClaudioLocal.swift)" -lt 3 ] || ! grep -q 'VozFluidaReglas.esperaNatural(' Alma/ClaudioLocal.swift || ! grep -q 'VozFluidaReglas.abreCon(' Alma/ClaudioLocal.swift; then echo "::error::ClaudioLocal: la respuesta rápida, la secretaria y Claudio contestan con responder (pausa natural: piso humano y reacción corta, VozFluidaReglas)"; exit 1; fi
           if ! grep -q 'ClaudioLocalReglas.acumular(' Alma/ClaudioLocal.swift; then echo "::error::ClaudioLocal: el dictado que vuelve a empezar tras una pausa no debe borrar lo de antes (ClaudioLocalReglas.acumular)"; exit 1; fi
       # Hub chico de la voz (Juan eligió «Hub voz A», 24-nov-2026): la respuesta rápida primero al Apps Script chico (< 1 s);
       # si falla, tarda más de 3 s o lo pasa al Hub, al Hub grande como hoy. La URL la da el Hub ("" = apagado). Lógica pura.
