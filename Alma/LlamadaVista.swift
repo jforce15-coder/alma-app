@@ -183,6 +183,13 @@ private struct PensandoTexto: View {
 struct KaraokeCaja: View {
     let vista: KaraokeReglas.Vista
     var chica = false
+    /// En vidrio oscuro: la caja chica con Alma minimizada (ContentView.karaokeMinimizado) va sobre cualquier página.
+    var oscura = false
+    static var fondoOscuro: some View {
+        RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(red: 0.18, green: 0.165, blue: 0.157).opacity(0.62)))
+            .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if !vista.antes.isEmpty && !chica {
@@ -193,7 +200,7 @@ struct KaraokeCaja: View {
         .font(.custom("Cormorant Garamond", size: chica ? 19 : 22))
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20).padding(.vertical, chica ? 10 : 16)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white.opacity(0.14)))
+        .background { if oscura { KaraokeCaja.fondoOscuro } else { RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white.opacity(0.14)) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(vista.antes + " " + vista.dicho + vista.ahora + vista.falta)
     }

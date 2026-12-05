@@ -87,4 +87,29 @@ enum KaraokeReglas {
                      ahora: suena ? ps[k].texto : "",
                      falta: falta.isEmpty ? "" : " " + falta)
     }
+
+    // MARK: El karaoke con Alma minimizada
+    /// Juan, 4-dic-2026: «cuando Alma está minimizada… el cuadro de subtítulos no se ve en la pantalla, por lo menos en la
+    /// versión móvil». Al bajar la pantalla de la llamada (la flecha ↓, o la app la baja para mostrar algo), la llamada sigue
+    /// en la roca y el karaoke no se veía. Ahora sale una caja chica junto a la roca, hacia el centro de la pantalla.
+    /// Se ve con la llamada abierta y su pantalla abajo; no en el inicio de Spacio AM (ahí la caja la pone la página, sa-nav)
+    /// ni con el chat de Alma abierto (ahí ya está todo lo dicho).
+    static func minimizadaVisible(llamada: Bool, pantallaArriba: Bool, inicioSpacio: Bool, chat: Bool) -> Bool {
+        llamada && !pantallaArriba && !inicioSpacio && !chat
+    }
+    /// Dónde va la caja chica, en puntos de la ventana: `arriba` = se mide desde el borde de arriba (la roca está en la mitad
+    /// de arriba y la caja va debajo de ella); si no, desde el de abajo (la caja va encima de la roca). Nunca toca la roca:
+    /// con su centro conocido (la roca de la capa), radio + hueco; con solo su posición de las 8 (la de la página),
+    /// el margen fijo que deja libre el botón, la barra y la zona de la hora.
+    static let minimizadaHueco = 14.0, minimizadaRadio = 40.0, minimizadaMargen = (arriba: 150.0, abajo: 170.0)
+    static func minimizadaLugar(pos: String, centroY: Double?, alto: Double) -> (arriba: Bool, margen: Double) {
+        if let y = centroY, alto > 0 {
+            return y > alto / 2 ? (false, alto - y + minimizadaRadio + minimizadaHueco) : (true, y + minimizadaRadio + minimizadaHueco)
+        }
+        switch pos.first {
+        case "t": return (true, minimizadaMargen.arriba)
+        case "m": return (true, alto / 2 + minimizadaRadio + minimizadaHueco)
+        default: return (false, minimizadaMargen.abajo)
+        }
+    }
 }

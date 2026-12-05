@@ -143,6 +143,7 @@ struct ContentView: View {
     /// La roca del navegador: se aparta de los cuadros de texto, brilla mientras escucha y cuenta los toques.
     private var conRoca: some View {
         pantalla
+            .overlay { karaokeMinimizado }   // la llamada con su pantalla abajo: el karaoke sigue junto a la roca
             .onChange(of: nav.enInicio) { _, en in nav.mostrarBarra(); if !en { barraEnInicio = false } }   // cada pantalla empieza con la barra a la vista
             .onChange(of: nav.esSpacio) { _, s in roca.web.isHidden = s; if !s { roca.abajo(textoActivo) } }   // al salir: a tu lugar (por si la moviste en el inicio)
             // Con el teclado arriba (un cuadro de texto de la página o la barra), Alma va abajo al centro; al terminar, vuelve a su lugar.
@@ -169,6 +170,43 @@ struct ContentView: View {
     }
 
     private var textoActivo: Bool { nav.campo != nil || nav.escribiendo }
+
+    /// El karaoke con Alma minimizada (Juan, 4-dic-2026: «cuando Alma está minimizada… el cuadro de subtítulos no se ve en la
+    /// pantalla»): con la pantalla de la llamada abajo, la caja chica del karaoke (la misma KaraokeCaja, en vidrio oscuro para
+    /// que se lea sobre cualquier página) va junto a la roca, hacia el centro, sin tocarla (KaraokeReglas.minimizadaLugar).
+    /// Con la voz local, lo último que dijo Alma mientras habla. No recibe toques: la página de abajo sigue igual.
+    @ViewBuilder private var karaokeMinimizado: some View {
+        let enLlamada = voz.estado == .hablando || voz.estado == .conectando
+        if KaraokeReglas.minimizadaVisible(llamada: enLlamada, pantallaArriba: llamada.wrappedValue, inicioSpacio: nav.enInicio && nav.esSpacio, chat: almaAbierta) {
+            GeometryReader { g in
+                let alto = Double(g.size.height), p = puntoRoca()
+                let lugar = KaraokeReglas.minimizadaLugar(pos: nav.esSpacio ? nav.posAlma : "br", centroY: nav.esSpacio ? nil : p.map { Double($0.y) }, alto: alto)
+                TimelineView(.animation(minimumInterval: 0.05, paused: voz.karaoke.isEmpty)) { ctx in
+                    let k = voz.conKaraoke ? KaraokeReglas.vista(voz.karaoke, ahora: ctx.date.timeIntervalSinceReferenceDate) : nil
+                    let local = !voz.conKaraoke && voz.almaHabla ? voz.lineas.last(where: { $0.alma })?.texto : nil
+                    VStack {
+                        if !lugar.arriba { Spacer(minLength: 0) }
+                        Group {
+                            if let k { KaraokeCaja(vista: k, chica: true, oscura: true) }
+                            else if let t = local {
+                                Text(t).lineLimit(2).truncationMode(.head).font(.custom("Cormorant Garamond", size: 19)).foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 10)
+                                    .background(KaraokeCaja.fondoOscuro)
+                            }
+                        }
+                        .frame(maxWidth: 360).padding(.horizontal, 16)
+                        .transition(.opacity.combined(with: .move(edge: lugar.arriba ? .top : .bottom)))
+                        if lugar.arriba { Spacer(minLength: 0) }
+                    }
+                    .padding(lugar.arriba ? .top : .bottom, lugar.margen)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .animation(.easeOut(duration: 0.3), value: k == nil && local == nil)
+                }
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+        }
+    }
 
     /// En las páginas de Spacio AM Alma es la de la página (sa-nav); en las demás, la de la capa de la app.
     private func alma(abajo on: Bool) {

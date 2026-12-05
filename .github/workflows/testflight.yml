@@ -94,6 +94,10 @@ jobs:
           if ! grep -q 'Text(estadoTexto)' Alma/LlamadaVista.swift || ! grep -q '\.opacity(k == nil ? 1 : 0)\.accessibilityHidden(k != nil)' Alma/LlamadaVista.swift || ! grep -q 'lineasOKaraoke(k)' Alma/LlamadaVista.swift; then
             echo "::error file=Alma/LlamadaVista.swift::El estado de la llamada («Alma habla», «Te escucho») no se ve junto con la caja del karaoke: calcula k (KaraokeReglas.vista) una vez, pásalo a lineasOKaraoke(k) y esconde el estado con .opacity(k == nil ? 1 : 0).accessibilityHidden(k != nil)."; exit 1
           fi
+          # Con Alma minimizada (Juan, 4-dic-2026: «el cuadro de subtítulos no se ve»): con la pantalla de la llamada abajo, la caja chica sigue junto a la roca.
+          if ! grep -q '\.overlay { karaokeMinimizado }' Alma/ContentView.swift || ! grep -q 'KaraokeReglas.minimizadaVisible(' Alma/ContentView.swift; then
+            echo "::error file=Alma/ContentView.swift::Con la pantalla de la llamada abajo (Alma minimizada) el karaoke tiene que seguir a la vista: pon .overlay { karaokeMinimizado } en conRoca y decide cuándo con KaraokeReglas.minimizadaVisible."; exit 1
+          fi
           xcrun swiftc Alma/KaraokeReglas.swift Pruebas/Karaoke/main.swift -o /tmp/karaoke
           /tmp/karaoke
       # Solo texto en la llamada (Juan, 2-dic-2026: «silenciar la voz y continuar solo con texto, o viceversa»): la voz calla,
