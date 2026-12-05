@@ -57,5 +57,7 @@ revisa(rl["evento"] as? String == "llamada" && (rl["hibrida"] as? Bool) == true 
 revisa(H.registroLlamada(token: "t", sesion: "s", segundos: -3, despedidas: 99)["despedidas"] as? Int == 20, "números fuera de rango se acotan")
 revisa((H.marcarTurno(["evento": "turno"])["hibrida"] as? Bool) == true, "cada turno va marcado como híbrido")
 
+revisa(H.esperaFrase(conNeural: true) == 2.5 && H.esperaFrase(conNeural: false) == 6, "sin voz neural se espera más la voz de Alma (la del iPhone, último recurso)")
+
 print(fallos == 0 ? "OK" : "\(fallos) fallo(s)")
 exit(fallos == 0 ? 0 : 1)

@@ -312,8 +312,11 @@ enum LlamadaContinua {
 
     /// La última señal de vida de la llamada (cada 10 s, en el teléfono): si iOS cierra la app o la app falla a media
     /// llamada no queda ningún paso del cierre (ElevenLabs solo ve un 1006). Al abrir otra vez, este paso dice dónde iba.
-    static func pasoAppCerrada(ultimoPaso: String?, latido: String?) -> String {
-        var t = "La app se cerró a media llamada (iOS la terminó o falló), sin que tocaras Terminar"
+    /// `cerroJuan`: iOS avisó que la app se iba a cerrar (willTerminate) con la llamada abierta: es Juan que la quitó de las
+    /// apps abiertas, no un fallo (guardia 5-dic-2026: antes no se podía saber si fue un fallo o si la cerró por no oír nada).
+    static func pasoAppCerrada(ultimoPaso: String?, latido: String?, cerroJuan: Bool = false) -> String {
+        var t = cerroJuan ? "Cerraste la app a media llamada (la quitaste de las apps abiertas), sin tocar Terminar: no fue un fallo"
+                          : "La app se cerró a media llamada (iOS la terminó o falló), sin que tocaras Terminar"
         if let l = latido, !l.isEmpty { t += " · última señal: " + String(l.prefix(120)) }
         if let p = ultimoPaso, !p.isEmpty { t += " · último paso: " + String(p.prefix(80)) }
         return t
@@ -356,6 +359,11 @@ enum LlamadaContinua {
     static func aParlante(salida: String) -> Bool { salida == "Receiver" }
     /// El volumen del teléfono casi en cero (menos de 10 %): se avisa en el registro.
     static func volumenBajo(_ v: Float) -> Bool { v < 0.1 }
+    /// Volumen casi en cero en la llamada (guardia 5-dic-2026: la voz salía al 5 % y solo quedaba en el registro): un aviso en
+    /// pantalla mientras siga bajo (se quita solo al subirlo) y una vibración, una vez por llamada.
+    static func avisoVolumen(volumen: Float, enLlamada: Bool) -> Bool { enLlamada && volumenBajo(volumen) }
+    static func vibrarVolumen(aviso: Bool, yaVibro: Bool) -> Bool { aviso && !yaVibro }
+    static let textoVolumenBajo = "Sube el volumen para oír a Alma"
 
     // MARK: - El registro de pasos (para saber por qué se cortó)
 

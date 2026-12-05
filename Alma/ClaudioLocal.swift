@@ -212,7 +212,7 @@ final class ClaudioLocal: NSObject {
         // Respaldo de voz local (23-nov-2026): con el pedido ya dicho (Modo calle, conferencia) no hay saludo: escucha y contesta.
         if saludo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { if ocupadoHasta == .distantFuture { ocupadoHasta = Date() } }
         else if vozES { conVozES(saludo) { [weak self] a in self?.decir(self?.saludo ?? "", audio: a) } }
-        else if hibrida { ocupadoHasta = .distantFuture; decirHibrida(saludo, audio: nil) }
+        else if hibrida { ocupadoHasta = .distantFuture; decirHibrida(saludo, audio: nil, guardar: true) }
         else { decir(saludo, audio: saludoAudio) }
         reloj = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in self?.revisar() }
     }
@@ -871,18 +871,30 @@ final class ClaudioLocal: NSObject {
 
     // MARK: - Voz híbrida (Hub #1012, VozHibridaReglas)
 
-    /// Dice la frase con la voz de Alma: la que trajo el Hub; si no vino (lo pensado antes, el saludo), la pide (hasta 2,5 s);
-    /// si no llega o el Hub dijo que pare, con la voz local.
-    private func decirHibrida(_ t: String, audio: Data?, luego: (() -> Void)? = nil) {
+    /// Dice la frase con la voz de Alma: la que trajo el Hub; si no vino (lo pensado antes, el saludo), la pide (2,5 s; 6 s si
+    /// la voz neural aún no está en el teléfono, VozHibridaReglas.esperaFrase); si no llega o el Hub dijo que pare, con la voz
+    /// local. `guardar` (el saludo): queda en el teléfono y la próxima llamada suena al instante (guardia 5-dic-2026).
+    private func decirHibrida(_ t: String, audio: Data?, guardar: Bool = false, luego: (() -> Void)? = nil) {
         guard hibrida, audio == nil, hibridaSigue else { decir(t, audio: audio, luego: luego); return }
-        if let a = fijas[VozHibridaReglas.clave(t)] { decir(t, audio: a, luego: luego); return }
+        let clave = VozHibridaReglas.clave(t), archivo = ClaudioLocal.carpetaHibrida.appendingPathComponent(VozHibridaReglas.archivo(t))
+        if let a = fijas[clave] { decir(t, audio: a, luego: luego); return }
+        if guardar, let a = try? Data(contentsOf: archivo), a.count >= 2 { fijas[clave] = a; decir(t, audio: a, luego: luego); return }
         ocupadoHasta = .distantFuture
-        frasesHibridas([t], espera: 2.5) { [weak self] m in
+        let espera = VozHibridaReglas.esperaFrase(conNeural: habla.conNeural)
+        frasesHibridas([t], espera: espera) { [weak self] m in
             guard let self, self.vivo else { return }
-            let a = m[VozHibridaReglas.clave(t)]
-            if a == nil { self.paso?("Voz híbrida: la frase no llegó a tiempo; la dice la voz local") }
+            let a = m[clave]
+            if a == nil { self.paso?(String(format: "Voz híbrida: la frase no llegó a tiempo (%.1f s); la dice la voz local", espera)) }
+            if guardar, let a { self.fijas[clave] = a; try? a.write(to: archivo) }
             self.decir(t, audio: a, luego: luego)
         }
+    }
+
+    /// Donde quedan en el teléfono las frases con la voz de Alma (las fijas y el saludo).
+    private static var carpetaHibrida: URL {
+        let c = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("voz-hibrida", isDirectory: true)
+        try? FileManager.default.createDirectory(at: c, withIntermediateDirectories: true)
+        return c
     }
 
     /// Pide frases con la voz de Alma (acción vozHibrida). listo(clave → PCM), en el hilo principal; vacío si no llegaron.
@@ -896,8 +908,7 @@ final class ClaudioLocal: NSObject {
 
     /// Las frases fijas (de espera y puentes) con la voz de Alma: las guardadas en el teléfono y, las que falten, una vez al Hub.
     private func cargarFijas(ronda: Int = 1) {
-        let carpeta = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("voz-hibrida", isDirectory: true)
-        try? FileManager.default.createDirectory(at: carpeta, withIntermediateDirectories: true)
+        let carpeta = ClaudioLocal.carpetaHibrida
         var faltan: [String] = []
         for f in VozHibridaReglas.fijas(espera: VozFluidaReglas.todasLasEsperas) {   // las tres listas: también el aviso (antes lo decía la voz local)
             if let d = try? Data(contentsOf: carpeta.appendingPathComponent(VozHibridaReglas.archivo(f))), d.count >= 2 { fijas[VozHibridaReglas.clave(f)] = d }

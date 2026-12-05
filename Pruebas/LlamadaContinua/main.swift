@@ -185,6 +185,9 @@ revisa(C.volumenVoz == 1, "la voz de Alma suena entera: el micrófono en pausa y
 revisa(C.aParlante(salida: "Receiver"), "si la voz sale por el auricular de oreja, se pasa al parlante")
 revisa(!C.aParlante(salida: "Speaker") && !C.aParlante(salida: "BluetoothA2DPOutput") && !C.aParlante(salida: "BluetoothHFP") && !C.aParlante(salida: "Headphones") && !C.aParlante(salida: "CarAudio"), "parlante, audífonos, Bluetooth y el carro no se tocan")
 revisa(C.volumenBajo(0) && C.volumenBajo(0.05) && !C.volumenBajo(0.1) && !C.volumenBajo(0.6), "volumen del teléfono casi en cero: se avisa")
+revisa(C.avisoVolumen(volumen: 0.05, enLlamada: true) && !C.avisoVolumen(volumen: 0.05, enLlamada: false) && !C.avisoVolumen(volumen: 0.5, enLlamada: true), "aviso en pantalla: solo en llamada y con el volumen casi en cero")
+revisa(C.vibrarVolumen(aviso: true, yaVibro: false) && !C.vibrarVolumen(aviso: true, yaVibro: true) && !C.vibrarVolumen(aviso: false, yaVibro: false), "vibra una sola vez por llamada")
+revisa(C.pasoAppCerrada(ultimoPaso: nil, latido: nil, cerroJuan: true).hasPrefix("Cerraste la app a media llamada"), "si Juan la quitó de las apps abiertas, el paso lo dice (no es un fallo)")
 
 // MARK: - El registro de pasos
 

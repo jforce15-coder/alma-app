@@ -63,6 +63,9 @@ struct ContentView: View {
                 else { nav.pedirBusqueda = false; barraEnInicio = false }
             }
             .background(Color.almaFondo)
+            // El volumen casi en cero a media llamada (guardia 5-dic-2026): también con la llamada en la roca del inicio.
+            .overlay(alignment: .top) { if voz.volumenBajo { AvisoVolumenVista().padding(.top, 6).transition(.opacity) } }
+            .animation(.easeInOut(duration: 0.3), value: voz.volumenBajo)
             .fullScreenCover(isPresented: $salud) { SaludVista() }
             .background { Color.clear.fullScreenCover(isPresented: llamada) { LlamadaVista(voz: voz) { llamadaOculta = true } } }
             .onChange(of: voz.estado) { _, e in if e == .apagada || e == .lista { llamadaOculta = false } }
