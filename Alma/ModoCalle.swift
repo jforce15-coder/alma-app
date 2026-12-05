@@ -261,6 +261,9 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         // Un aviso hablado sin el Modo calle no se ve como Modo calle (Juan, 6-nov-2026: «arranca encendido y no se apaga»).
         var r: [String: Any] = ["tipo": "calle", "activa": encendido, "fase": EstadoCalle.faseParaPagina(fase.rawValue, encendido: encendido, aviso: avisoEnCurso), "ahora": true]
         if avisoEnCurso { r["aviso"] = true }
+        // Modo instrucción (ModoVozReglas): mientras oye, la roca de la página muestra el micrófono y luego el cuadrado.
+        let cara = ModoVozReglas.cara(modo: ModoCalle.modoVoz, fase: fase.rawValue, cuadro: instrCuadro)
+        if !cara.isEmpty { r["instr"] = cara }
         r["musica"] = AudioCalle.bajaCalleAhora   // Ajustes → Modo calle → «Bajar la música cuando Alma hable»
         if encendido {
             r["minutos"] = Int(Date().timeIntervalSince(uso.inicio) / 60)
@@ -789,6 +792,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         let pico = g.desde == 1 && g.hasta == 1 ? crudo.pico : GananciaCalle.medir(ch[0], cuenta: n, paso: paso).pico
         candado.lock()
         ultimoTramo = Date(); tramos += 1; picoTramos = max(picoTramos, pico); picoTramosAntes = max(picoTramosAntes, crudo.pico)
+        if pedido != nil { rmsInstr = max(rmsInstr, crudo.rms) }   // Modo instrucción: tu voz mueve la roca (instrEmpezar)
         segCeros = crudo.pico == 0 ? segCeros + seg : 0
         previo.append((ProcessInfo.processInfo.systemUptime, copia)); previoSeg += seg
         while previoSeg > ModoCalle.previoMax, previo.count > 1 { let x = previo.removeFirst().trozo; previoSeg -= Double(x.frameLength) / x.format.sampleRate }
@@ -955,10 +959,69 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         vuelta = mia
         textoAlma = nil; textoMejor = ""; avisoActual = aviso; porBoton = boton; ultimoCambio = Date(); desde = Date(); errorDictado = nil
         finDictado = .sigue
+        instrCuadro = false; instrOyo = false
         fase = .oyendo
         tarea = nuevaTarea(p, id: mia)
         reloj?.invalidate()
         reloj = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in self?.revisar(cerro: false) }
+        instrEmpezar()
+    }
+
+    // MARK: - Modo instrucción (Juan, 5-dic-2026; ModoVozReglas.swift)
+
+    /// El ajuste de quien usa la app (copia del Hub: la página lo pasa por el puente «modoVoz»). De fábrica, conversación.
+    static var modoVoz: ModoVoz { ModoVozReglas.desde(UserDefaults.standard.string(forKey: ModoVozReglas.clave)) }
+    /// El pedido que va al Hub se dio en Modo instrucción: su respuesta llega como notificación (también si llega tarde).
+    private var instrPedido = false
+    private var instrCuadro = false, instrOyo = false
+    private var relojInstr: Timer?
+    private var rmsInstr: Float = 0   // con `candado`: lo más fuerte desde la última vuelta del reloj
+
+    /// Mientras oye en Modo instrucción: 20 veces por segundo tu voz mueve la roca (alNivel → AlmaVozFuera, la misma gelatina
+    /// de la llamada) y el micrófono pasa al cuadrado al oír voz o a los 0,8 s (ModoVozReglas.cuadro). Al dejar de oír, la
+    /// roca vuelve a su cara.
+    private func instrEmpezar() {
+        relojInstr?.invalidate(); relojInstr = nil
+        guard ModoCalle.modoVoz == .instruccion else { return }
+        candado.lock(); rmsInstr = 0; candado.unlock()
+        let t0 = Date()
+        relojInstr = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] t in
+            guard let self else { t.invalidate(); return }
+            guard self.fase == .oyendo else {
+                t.invalidate(); self.relojInstr = nil; self.instrCuadro = false
+                self.alNivel?(0); self.emitir(); return
+            }
+            self.candado.lock(); let r = self.rmsInstr; self.rmsInstr = 0; self.candado.unlock()
+            let n = ModoVozReglas.nivel(rms: r)
+            if ModoVozReglas.oyoVoz(n) { self.instrOyo = true }
+            self.alNivel?(n)
+            let c = ModoVozReglas.cuadro(lleva: Date().timeIntervalSince(t0), oyoVoz: self.instrOyo)
+            if c != self.instrCuadro { self.instrCuadro = c; self.emitir() }
+        }
+        emitir()
+    }
+
+    /// La respuesta en Modo instrucción: Alma no habla ni abre la llamada; llega como notificación (y queda en el chat).
+    private func avisarInstruccion(_ texto: String) {
+        anotar("Instrucción: la respuesta va como notificación")
+        Notificaciones.shared.mostrar(id: "alma.instruccion.\(Int(Date().timeIntervalSince1970 * 1000))", texto: texto, titulo: "Alma")
+    }
+
+    /// La conferencia o el Modo Inicio oyeron «Alma, <pedido>» en Modo instrucción: va directo al Hub como instrucción, sin
+    /// hablar; suena el fin con una vibración ligera y la respuesta llega como notificación. El micrófono sigue con quien lo tiene.
+    func mandarInstruccion(_ pide: String) {
+        VozNativa.shared.sonar("alma-fin")
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        anotar("Instrucción: «" + ModoCalle.corto(pide, palabras: 12) + "»")
+        instrPedido = true
+        llamarHub(ModoVozReglas.cuerpo(["texto": pide, "canal": "calle"], modo: .instruccion), accion: "calle", timeout: EsperaCalle.plazo + EsperaCalle.tardeMax) { [weak self] j in
+            guard let self else { return }
+            if let j, (j["ok"] as? Bool) == true {
+                self.avisarInstruccion(ModoVozReglas.textoAviso(hablar: j["hablar"] as? String ?? "", conversar: (j["conversar"] as? Bool) ?? false))
+            } else {
+                self.avisarInstruccion(j == nil ? "No pude hablar con el Hub. Intenta otra vez." : ((j?["error"] as? String).map { ModoCalle.corto($0, palabras: 20) } ?? "No pude hacerlo ahora."))
+            }
+        }
     }
 
     /// Lo que contesta el dictado (en el hilo principal).
@@ -1103,6 +1166,8 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         if encendido { uso.pedidos += 1 }
         anotar((boton ? "Pedido (botón): «" : "Pedido: «") + ModoCalle.corto(pide, palabras: 12) + "»")
         VozNativa.shared.sonar("alma-fin")   // el sonido de fin: te oí y lo mando (antes, silencio hasta la respuesta)
+        instrPedido = ModoCalle.modoVoz == .instruccion
+        if instrPedido { UIImpactFeedbackGenerator(style: .light).impactOccurred() }   // Modo instrucción: «recibido»
         fase = .pensando
         turnoPedido += 1
         abandonado = nil; tardePendiente = nil; diciendoNoLlego = false   // un pedido nuevo: lo que llegue tarde del anterior ya no suena
@@ -1137,6 +1202,8 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         soltarEspera()
         if encendido { uso.errores += 1 }
         avisarError("No llegó la respuesta: " + motivo)
+        // Modo instrucción: nada se dice; si la respuesta llega después, llega como notificación (llegoTarde).
+        if instrPedido { avisarInstruccion("Todavía no tengo la respuesta. Te aviso en cuanto llegue."); volverAEsperar(); return }
         diciendoNoLlego = true
         decir(EsperaCalle.frase, audio: nil, pedirVoz: false) { [weak self] in
             guard let self else { return }
@@ -1177,7 +1244,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     /// Alma (opEnviar, canal «calle») y se dice corto lo que contestó.
     private func preguntar(_ texto: String, aviso: String?, turno: Int) {
         if hubSinCalle { if let aviso { avisoAtendido(aviso) }; porChat(texto, aviso: aviso, turno: turno); return }
-        var b: [String: Any] = ["texto": texto, "canal": "calle"]
+        var b = ModoVozReglas.cuerpo(["texto": texto, "canal": "calle"], modo: instrPedido ? .instruccion : .conversacion)   // Modo instrucción: sin audio
         if let aviso { b["aviso_id"] = aviso; b["puede_callar"] = true }   // el juez del aviso del Hub (RespuestaAviso.swift)
         llamarHub(b, accion: "calle", timeout: EsperaCalle.plazo + EsperaCalle.tardeMax) { [weak self] j in
             guard let self, self.ocupaMicrofono else { return }
@@ -1227,6 +1294,10 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     /// se dice igual; si no, queda en el Chat con Alma.
     private func llegoTarde(_ turno: Int, _ j: [String: Any]?, pedido: String) {
         let s = Int(Date().timeIntervalSince(pedidoDesde))
+        if instrPedido, let j, (j["ok"] as? Bool) == true {   // Modo instrucción: tarde o no, llega como notificación
+            abandonado = nil
+            avisarInstruccion(ModoVozReglas.textoAviso(hablar: j["hablar"] as? String ?? "", conversar: (j["conversar"] as? Bool) ?? false)); return
+        }
         guard let j, (j["ok"] as? Bool) == true, let a = abandonado else {
             if j != nil { anotar("La respuesta del Hub llegó tarde (\(s) s): ya no la digo") }
             return
@@ -1305,6 +1376,11 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     }
 
     private func responder(hablar: String, conversar: Bool, audio: String?, pedido: String, pedirVoz: Bool = true) {
+        if instrPedido, case .avisar(let t) = ModoVozReglas.respuesta(modo: .instruccion, hablar: hablar, conversar: conversar) {
+            avisarInstruccion(t)
+            if ocupaMicrofono { volverAEsperar() }
+            return
+        }
         let frase = hablar.isEmpty && !conversar && audio == nil ? "Listo." : hablar
         decir(frase, audio: audio, pedirVoz: pedirVoz) { [weak self] in
             guard let self, self.ocupaMicrofono else { return }

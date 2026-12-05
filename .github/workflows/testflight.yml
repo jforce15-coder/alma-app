@@ -313,6 +313,16 @@ jobs:
           xcrun swiftc Alma/RespuestaAviso.swift Pruebas/RespuestaAviso/main.swift -o /tmp/respuesta-aviso
           /tmp/respuesta-aviso
 
+      # Modo instrucción (Juan, 5-dic-2026; Hub apps-script/vozmodo.js): la roca pasa del micrófono al cuadrado, «calle» va
+      # con instruccion y sin audio, y lo que contesta Alma llega como notificación (nunca voz ni llamada). Lógica pura.
+      - name: Probar el Modo instrucción
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'ModoVozReglas.cuerpo(' Alma/ModoCalle.swift && grep -q 'ModoVozReglas.respuesta(' Alma/ModoCalle.swift && grep -q 'ModoVozReglas.despertar(' Alma/Conferencia.swift && grep -q 'ModoVozReglas.despertar(' Alma/EscuchaInicio.swift \
+            || { echo "::error::El Modo instrucción no pasa por ModoVozReglas en ModoCalle, Conferencia o EscuchaInicio (Alma hablaría en instrucción)."; exit 1; }
+          xcrun swiftc Alma/ModoVozReglas.swift Pruebas/ModoVoz/main.swift -o /tmp/modo-voz
+          /tmp/modo-voz
+
       # Hablar con Claudio (Hub #550): quién cambia a quién, qué se pide al Hub, cuándo se corta la frase de antes y el halo
       # naranja de Claudio. Lógica pura.
       - name: Probar Hablar con Claudio

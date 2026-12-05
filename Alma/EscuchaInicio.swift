@@ -189,6 +189,18 @@ final class EscuchaInicio {
 
     /// Dijiste «Alma…»: pasa al modo conferencia, que atiende lo que pediste y sigue escuchando (hasta 7 min sin «Alma»).
     private func despertar(_ pide: String, texto: String) {
+        // Modo instrucción (ModoVozReglas.swift): sin conferencia ni llamada. «Alma, <pedido>» va directo y el minuto sigue;
+        // solo «Alma» pasa al botón del caminante (suena el inicio, la roca muestra el micrófono y escucha una vez).
+        switch ModoVozReglas.despertar(modo: ModoCalle.modoVoz, pide: pide) {
+        case .conversar: break
+        case .mandar(let p):
+            arrastre = nil; previo = []
+            ModoCalle.shared.mandarInstruccion(p)
+            nuevaVuelta(); return
+        case .escuchar:
+            parar(); limite = nil; previo = []; arrastre = nil
+            ModoCalle.shared.escucharAhora(); return
+        }
         // Lo que se dijo justo antes de «Alma» (en este minuto) va de contexto, como en el modo conferencia.
         var ctx = previo
         let antes = Conferencia.antesDeAlma(texto)

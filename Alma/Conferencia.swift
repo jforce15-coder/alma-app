@@ -70,6 +70,8 @@ final class Conferencia {
     private var respuestaHasta: Date?, respuestaAviso = "", respuestaId: String?
     /// El juez del aviso del Hub está decidiendo si lo que dijeron le responde (RespuestaAviso.swift): no se escucha otro tramo.
     private var juzgando = false
+    /// Modo instrucción: tras un «Alma» solo, hasta cuándo la frase que sigue va como instrucción (ModoVozReglas.esperaFrase).
+    private var instrHasta: Date?
     private func armarApagado() {
         relojApagar?.invalidate(); relojApagar = nil
         guard let t = apagarTras else { return }
@@ -267,6 +269,7 @@ final class Conferencia {
     private func revisar() {
         guard activa, !enLlamada, !mudo, !interrumpida, !juzgando else { return }
         let quieto = Date().timeIntervalSince(ultimoCambio)
+        if instruccionSiguiente(quieto: PedidoCalle.pausa(para: actual)) { return }
         // Solo «Alma» (sin pedido): despierta rápido (0,7 s quieto). Con pedido, espera su pausa (PedidoCalle.pausa(para:):
         // más larga si es una explicación o si quedó colgando) y mientras tanto no se cambia de tramo.
         if let a = conAlma, let pide = Conferencia.pedidoAAlma(a) {
@@ -283,6 +286,7 @@ final class Conferencia {
 
     /// ¿Llamaron a Alma en este tramo (o contestaron su aviso)? Entonces despierta y no se empieza otro.
     private func llamaron() -> Bool {
+        if instruccionSiguiente(quieto: 0) { return true }
         if respondio(quieto: 0) { return true }
         guard let a = conAlma, let pide = Conferencia.pedidoAAlma(a) else { return false }
         // El dictado cerró en una pausa corta y Juan no ha terminado: el mismo pedido sigue en un tramo nuevo.
@@ -395,6 +399,20 @@ final class Conferencia {
     private func despertar(_ pide: String, texto: String) {
         arrastre = nil
         if !texto.isEmpty { actual = texto }   // el tramo queda con la versión donde se oyó «Alma»
+        // Modo instrucción (ModoVozReglas.swift): sin llamada. «Alma, <pedido>» va directo y se sigue escuchando; solo
+        // «Alma» suena el inicio y la frase que sigue va como instrucción.
+        switch ModoVozReglas.despertar(modo: ModoCalle.modoVoz, pide: pide) {
+        case .conversar: break
+        case .mandar(let p):
+            instrHasta = nil
+            ModoCalle.shared.mandarInstruccion(p)
+            siguienteTramo(); return
+        case .escuchar:
+            VozNativa.shared.senal()
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            guardarTramo(); instrHasta = Date().addingTimeInterval(ModoVozReglas.esperaFrase)
+            escuchar(); return
+        }
         guardarTramo(); detener(); reloj?.invalidate(); relojApagar?.invalidate()
         respuestaHasta = nil
         enLlamada = true; emitir()
@@ -403,6 +421,19 @@ final class Conferencia {
         VozNativa.shared.hablarDesdeConferencia(contexto: ctx, texto: pide.isEmpty ? "" : "Alma, " + pide)
         volverAlColgar()
         ultimoCambio = Date()
+    }
+
+    /// Modo instrucción: tras un «Alma» solo, la frase que sigue (con su pausa) va al Hub como instrucción, sin llamada.
+    /// true: la tomó (o sigue hablando y se espera en el mismo tramo).
+    private func instruccionSiguiente(quieto: TimeInterval) -> Bool {
+        guard let h = instrHasta else { return false }
+        let dicho = actual.trimmingCharacters(in: .whitespacesAndNewlines)
+        if dicho.isEmpty { if Date() > h { instrHasta = nil }; return false }
+        guard Date().timeIntervalSince(ultimoCambio) >= quieto else { return true }
+        instrHasta = nil
+        ModoCalle.shared.mandarInstruccion(Conferencia.pedidoAAlma(dicho) ?? dicho)
+        siguienteTramo()
+        return true
     }
 
     /// Alma abre la conversación por un aviso (Hub #509 T4, AlmaAbre.swift): el resultado de un pedido reciente de Juan.
