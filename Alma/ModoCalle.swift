@@ -1412,10 +1412,34 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     private func tocar(_ d: Data, voz: String) -> Bool {
         if avisoCayoEnLlamada() { return true }   // se abrió una llamada mientras llegaba la voz del aviso: no suena aparte
         guard let p = try? AVAudioPlayer(data: d) else { return false }
-        reproductor = p; p.delegate = self; p.volume = 1
+        reproductor = p; p.delegate = self; p.volume = 1; p.isMeteringEnabled = true
         guard p.play() else { reproductor = nil; return false }
         vozUsada = voz
+        seguirNivel(p)
         return true
+    }
+
+    // MARK: - La voz mueve la roca (Juan, 4-dic-2026, Hub #1308: «las notificaciones que entren o que se hablen deben afectar
+    // los movimientos de Alma… y no solo cuando estemos en llamada»)
+
+    /// Un solo canal de voz: lo que Alma dice aquí (un aviso, la respuesta del Modo calle o de la conferencia) mueve la roca
+    /// del inicio como su voz en la llamada. El Puente lo manda a la página (AlmaVozFuera, js/sa-nav.js): 20 veces por segundo
+    /// mientras suena y un 0 al terminar. Las mismas unidades que VozNativa.nivel (MomentoAviso.nivelDeVoz).
+    var alNivel: ((Double) -> Void)?
+    private var relojNivel: Timer?
+    private func seguirNivel(_ p: AVAudioPlayer) {
+        relojNivel?.invalidate()
+        relojNivel = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self, weak p] _ in
+            guard let self else { return }
+            guard let p, p === self.reproductor, p.isPlaying else { self.soltarNivel(); return }
+            p.updateMeters()
+            self.alNivel?(MomentoAviso.nivelDeVoz(db: Double(p.averagePower(forChannel: 0))))
+        }
+    }
+    private func soltarNivel() {
+        guard let r = relojNivel else { return }
+        r.invalidate(); relojNivel = nil
+        alNivel?(0)
     }
 
     /// La voz del iPhone, solo de respaldo: de mujer, en español, elegida a mano. Queda anotado por qué, aquí y en el
@@ -1514,10 +1538,11 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         hablaLocal?.cancelar(); hablaLocal = nil
         if sintetizador.isSpeaking { sintetizador.stopSpeaking(at: .immediate) }
         reproductor?.stop(); reproductor = nil
+        soltarNivel()
     }
 
     private func terminoDeHablar() {
-        reproductor = nil; avisoTurno = nil
+        reproductor = nil; avisoTurno = nil; soltarNivel()
         let f = trasHablar; trasHablar = nil
         f?()
     }

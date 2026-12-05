@@ -112,15 +112,26 @@ enum MomentoAviso {
         if let r = respondio, r >= t { return false }
         return true
     }
-    /// ¿Es un silencio para decir el aviso en la llamada? Alma no habla (fin de su voz + 0,35 s, y su texto llegó hace 1 s o
-    /// más), Juan calló 3 s o más, no corre una herramienta, no hay saludo en curso y Juan no espera una respuesta.
+    /// Lo que se estaba hablando se cerró: Alma contestó lo último y pasaron al menos estos segundos sin que Juan siguiera
+    /// (Juan, 4-dic-2026: «Alma lo debe meter orgánicamente en la llamada cuando se finalice lo que se está hablando»).
+    static let cierreTurno: TimeInterval = 4
+    /// ¿Es un silencio para decir el aviso en la llamada? Un solo canal de voz (Juan, 4-dic-2026: «la notificación no se
+    /// sobreponga en la llamada, porque crea interferencia y hace que la llamada no fluya»). Nunca encima de nadie: Alma no
+    /// habla (fin de su voz + 0,35 s, y su texto llegó hace 1 s o más), no corre una herramienta, no hay saludo y Juan no
+    /// espera una respuesta. Y solo con lo que se hablaba ya cerrado:
+    ///   · Alma dijo lo último: pasaron 4 s desde su voz (Juan pudo seguir) y Juan lleva 3 s o más callado.
+    ///   · Juan habló después de Alma y ella no ha contestado (un dictado con pausas, «eh…», o le habla a otra persona): la
+    ///     plática sigue abierta. Antes bastaban 3 s de pausa y el aviso se metía a media frase (el 4-dic se pegó al pedido de
+    ///     Juan). Ahora espera el silencio largo del momento del aviso (`silencio`, el del Hub; de fábrica 30 s).
     static func silencioEnLlamada(ahora: Date, finVozAlma: Date, respuestaAlma: Date?, vozJuan: Date?, herramienta: Bool, saludando: Bool,
-                                  turnoJuan: Date?, respondio: Date?) -> Bool {
+                                  turnoJuan: Date?, respondio: Date?, silencio largo: TimeInterval = silencio) -> Bool {
         if herramienta || saludando { return false }
         if ahora < finVozAlma.addingTimeInterval(margenVozAlma) { return false }
         if let r = respuestaAlma, ahora.timeIntervalSince(r) < respiroRespuesta { return false }
+        if juanEsperaRespuesta(turno: turnoJuan, respondio: respondio, ahora: ahora) { return false }
+        if let v = vozJuan, v > finVozAlma.addingTimeInterval(eco) { return ahora.timeIntervalSince(v) >= largo }   // la plática sigue abierta
         if let v = vozJuan, ahora.timeIntervalSince(v) < juanCalla { return false }
-        return !juanEsperaRespuesta(turno: turnoJuan, respondio: respondio, ahora: ahora)
+        return finVozAlma == .distantPast || ahora.timeIntervalSince(finVozAlma) >= cierreTurno
     }
     /// La marca del turno que manda la app: no es un pedido de Juan (la tarjeta del turno y la transcripción lo saltan).
     static let marcaLlamada = "(Aviso de la app, no lo dije yo"
@@ -131,7 +142,7 @@ enum MomentoAviso {
     }
     /// El aviso completo, de contexto, por si Juan pregunta más (no lo dice: solo lo sabe).
     static func contextoEnLlamada(_ texto: String) -> String {
-        "AVISO DE LA APP (llegó durante la llamada; no es un pedido de Juan): " + String(limpiarComillas(texto).prefix(600))
+        "AVISO DE LA APP (llegó durante la llamada; no es un pedido de Juan: no lo mezcles con lo que él pida ni lo pases como sus palabras): " + String(limpiarComillas(texto).prefix(600))
     }
     /// ¿Este turno lo mandó la app (un aviso), no Juan?
     static func esAvisoDeLaApp(_ t: String) -> Bool {
@@ -140,6 +151,14 @@ enum MomentoAviso {
     private static func limpiarComillas(_ t: String) -> String {
         t.replacingOccurrences(of: "«", with: "\"").replacingOccurrences(of: "»", with: "\"")
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// El nivel de la voz de un aviso para la roca (Juan, 4-dic-2026: la voz de los avisos mueve a Alma, en llamada o fuera):
+    /// de los decibeles del reproductor (RMS, 0 dB = tope) a las unidades de VozNativa.nivel (RMS × 6, entre 0 y 1). Bajo
+    /// −60 dB o un valor inválido es silencio: la roca nunca se queda trabada.
+    static func nivelDeVoz(db: Double) -> Double {
+        guard db.isFinite, db > -60 else { return 0 }
+        return min(1, max(0, pow(10, min(0, db) / 20) * 6))
     }
 
     /// El tiempo que mandó el Hub: entre 5 y 300 s; otra cosa, de fábrica.
