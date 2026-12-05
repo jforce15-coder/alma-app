@@ -223,7 +223,19 @@ enum VozFluidaReglas {
     /// porGuardar: el Hub no la guardó (guardar_aparte); la app la deja en el chat con pedidoGuardar.
     /// yaRapida: el Hub chico (VozChicoReglas) ya probó el modelo rápido; la app se lo dice a la secretaria (no lo repite).
     /// llega, hub: lo que tardó en llegar al Hub y lo de dentro (hubMs), para los tramos del turno.
-    struct Rapida: Equatable { let hablar: String; let pasar: Bool; let puente: String; let via: String; var audio: Data? = nil; var porGuardar = false; var yaRapida = ""; var llega: Double? = nil; var hub: Double? = nil }
+    struct Rapida: Equatable { let hablar: String; let pasar: Bool; let puente: String; let via: String; var audio: Data? = nil; var porGuardar = false; var yaRapida = ""; var llega: Double? = nil; var hub: Double? = nil; var gif: Gif? = nil }
+    /// GIF de la emoción (Hub gif.js, vozGifEmocion_; Juan, 5-dic-2026): a veces la respuesta (la rápida o la secretaria) trae
+    /// gif { emocion, idea }. Solo lo manda el Hub con el administrador principal y nunca con datos, urgencias ni problemas.
+    /// ClaudioLocal lo pasa a VozNativa.mostrarGif (la misma función que mostrar_gif), que lo manda a la página del inicio.
+    struct Gif: Equatable { let idea: String; let emocion: String }
+    static func gif(_ j: [String: Any]?) -> Gif? {
+        guard let g = j?["gif"] as? [String: Any] else { return nil }
+        let idea = (g["idea"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let emocion = (g["emocion"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard idea.count >= 2, idea.count <= 60, !emocion.isEmpty, emocion.count <= 20,
+              emocion.unicodeScalars.allSatisfy({ CharacterSet.lowercaseLetters.contains($0) || $0 == "_" }) else { return nil }
+        return Gif(idea: idea, emocion: emocion)
+    }
     /// nil: no sirve (un Hub viejo sin la acción, error, sin frase): se pide la acción calle de siempre sin puente.
     static func rapida(_ j: [String: Any]?) -> Rapida? {
         guard let j, (j["ok"] as? Bool) == true else { return nil }
@@ -234,7 +246,7 @@ enum VozFluidaReglas {
         let h = limpio("hablar")
         var audio: Data? = nil
         if let b = j["audio"] as? String, (j["hz"] as? NSNumber)?.intValue == 24000, let a = Data(base64Encoded: b), a.count >= 2 { audio = a.count % 2 == 0 ? a : a.dropLast() }
-        return h.isEmpty ? nil : Rapida(hablar: h, pasar: false, puente: "", via: via.isEmpty ? "rapida" : via, audio: audio, porGuardar: (j["por_guardar"] as? Bool) == true, llega: m.llega, hub: m.hub)
+        return h.isEmpty ? nil : Rapida(hablar: h, pasar: false, puente: "", via: via.isEmpty ? "rapida" : via, audio: audio, porGuardar: (j["por_guardar"] as? Bool) == true, llega: m.llega, hub: m.hub, gif: gif(j))
     }
 
     // MARK: - Duplex A · pensar antes (con el texto parcial del dictado)
