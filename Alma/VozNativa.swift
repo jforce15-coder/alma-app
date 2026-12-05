@@ -1551,6 +1551,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let dtBuf = Double(buf.frameLength) / buf.format.sampleRate, ml = manosLibres
         if aprende { pisoCarro = EcoManosLibres.piso(pisoCarro, rms: rmsTu, dt: dtBuf) }
         let umbralEco = EcoManosLibres.umbral(sinEco: sinEco, enBocina: enBocina, manosLibres: ml, piso: pisoCarro)
+        let umbralVoz = EcoManosLibres.umbralVoz(manosLibres: ml, piso: pisoCarro)   // desde cuándo el micrófono es alguien hablando
         let decide = EcoManosLibres.pasa(fuerte: rmsTu >= umbralEco, suena: suenaAlma || suenaCoro, manosLibres: ml, seguido: fuerteSeguido, dt: dtBuf)
         fuerteSeguido = decide.seguido
         if saludando { for i in 0..<Int(buf.frameLength) { dst[0][i] = 0 } }
@@ -1576,7 +1577,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             self.vozEnviada += seg; self.ultimaVoz = Date(); self.mandar(["user_audio_chunk": datos.base64EncodedString()])
             if !self.almaHabla { self.nivel = min(1, CGFloat(rmsTu) * 9) }
             // Juan hablando (también bajito, con el micrófono de unos audífonos): cuenta como voz para no cortarlo a media frase.
-            if rmsTu > 0.02 && !suenaAlma { self.ultimaActividad = Date(); self.sonidoCalle = Date() }   // Juan hablando también cuenta (no es pausa larga)
+            // Con el manos libres del carro la voz llega más baja: el umbral baja con el ruido aprendido (EcoManosLibres.umbralVoz).
+            if rmsTu > umbralVoz && !suenaAlma { self.ultimaActividad = Date(); self.sonidoCalle = Date() }   // Juan hablando también cuenta (no es pausa larga)
             if rmsTu > (suenaCoro ? 0.045 : 0.03) && !suenaAlma { self.vozJuanCoro = Date() }   // el coro baja 6 dB mientras Juan habla
         }
     }

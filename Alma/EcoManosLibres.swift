@@ -48,6 +48,21 @@ enum EcoManosLibres {
         return min(pisoTope, max(0.001, antes + (rms - antes) * a))
     }
 
+    // MARK: - ¿Juan habla? (para que la app no cierre la llamada a media frase)
+
+    /// Guardia 5-dic-2026 (Hub #1178, parte 3): en conferencia, Alma abrió para un aviso y Juan le preguntó algo por el
+    /// manos libres (Bluetooth HFP); su voz sonaba por debajo de 0,02 en el micrófono del carro, la app no la tomó como voz
+    /// y a los 6 s de silencio (los del aviso) cerró la llamada mientras Juan hablaba. Este es el nivel desde el que el
+    /// micrófono cuenta como alguien hablando (solo para no cerrar la llamada; no cambia lo que va a ElevenLabs).
+    /// Sin manos libres: 0,02 como siempre. Con manos libres: el doble del ruido aprendido, entre 0,008 y 0,02 (nunca
+    /// más alto que antes; el ruido del camino sin palabras igual deja de contar a los `soloRuido` s, SuenoCalle).
+    static let vozNormal: Float = 0.02
+    static let vozManosLibres: Float = 0.008
+    static let vecesPisoVoz: Float = 2
+    static func umbralVoz(manosLibres: Bool, piso: Float) -> Float {
+        manosLibres ? min(vozNormal, max(vozManosLibres, piso * vecesPisoVoz)) : vozNormal
+    }
+
     // MARK: - La voz que sigue fuerte
 
     /// Con manos libres y Alma sonando, una voz tiene que seguir fuerte este rato antes de pasar a ElevenLabs.

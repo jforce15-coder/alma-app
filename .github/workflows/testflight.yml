@@ -626,7 +626,7 @@ jobs:
       - name: Probar la conversación continua
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/LlamadaContinua.swift Alma/SuenoCalle.swift Pruebas/LlamadaContinua/main.swift -o /tmp/llamada-continua
+          xcrun swiftc Alma/LlamadaContinua.swift Alma/SuenoCalle.swift Alma/EcoManosLibres.swift Pruebas/LlamadaContinua/main.swift -o /tmp/llamada-continua
           /tmp/llamada-continua
 
       # Guardia Hub #907 parte 2: con manos libres (Bluetooth HFP o el carro) el eco de Alma no la corta: umbral sobre el

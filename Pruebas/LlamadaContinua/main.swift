@@ -346,5 +346,33 @@ revisa(!C.volverAlCambiarRuta(cambioRuta: tCarro, interrumpida: tCarro.addingTim
 revisa(!C.volverAlCambiarRuta(cambioRuta: tCarro, interrumpida: tCarro.addingTimeInterval(8), telefono: false), "un cambio de ruta de hace 8 s no cuenta: otra app tomó el audio, cuelga como antes")
 revisa(!C.volverAlCambiarRuta(cambioRuta: nil, interrumpida: tCarro, telefono: false), "sin cambio de ruta: cuelga como antes")
 
+// Guardia 5-dic-2026 (Hub #1178 parte 3): conferencia, Alma abre para un aviso y calla en t=4; Juan le pregunta algo por el
+// manos libres (Bluetooth HFP) de t=7 a t=11, bajito (0,012 en el micrófono del carro; el ruido aprendido, 0,003), y su texto
+// llega en t=11. Antes la app solo contaba como voz lo que pasaba de 0,02: a los 6 s del aviso (t=10) cerraba con Juan hablando.
+let calleAviso = C.tiempos(calle: false, conferencia: true, porAviso: true, juanHablo: false, deCalle: calle, deConferencia: conf)!
+func simulaAviso(manosLibres: Bool) -> (cierre: TimeInterval?, juanHablo: Bool) {
+    var sonido: TimeInterval?, juan: TimeInterval?
+    let umbral = EcoManosLibres.umbralVoz(manosLibres: manosLibres, piso: 0.003)
+    for paso in stride(from: 0.5, through: 40.0, by: 0.5) {
+        let rms: Float = paso >= 7 && paso <= 11 ? 0.012 : 0.003   // Juan bajito por el carro; el resto, el ruido de fondo
+        if paso > 4 && rms > umbral { sonido = paso }
+        if paso == 11 { juan = paso }                                 // llega su texto (user_transcript)
+        let tc = juan == nil ? calleAviso : conf                     // con el texto de Juan pasa a los segundos de conferencia
+        let m = momentos(alma: 4, juan: juan, sonido: sonido)
+        if let _ = SuenoCalle.decidir(m, ahora: t0.addingTimeInterval(paso), silencio: tc.silencio, tope: tc.tope, ruido: tc.ruido, pausa: tc.pausa) {
+            return (paso, juan != nil)
+        }
+    }
+    return (nil, juan != nil)
+}
+let avisoAntes = simulaAviso(manosLibres: false)
+revisa(avisoAntes.cierre == 10 && !avisoAntes.juanHablo, "lo que vivió Juan: con el umbral de siempre la voz bajita no cuenta y cierra a los 6 s (t=10), a media pregunta")
+let avisoAhora = simulaAviso(manosLibres: true)
+revisa(avisoAhora.cierre == nil && avisoAhora.juanHablo, "por el manos libres su voz bajita sí cuenta: no cierra mientras habla y llega su pregunta")
+revisa(EcoManosLibres.umbralVoz(manosLibres: false, piso: 0.05) == 0.02, "sin manos libres el nivel de voz es el de siempre (0,02)")
+revisa(EcoManosLibres.umbralVoz(manosLibres: true, piso: 0.003) == 0.008, "manos libres en silencio: cuenta como voz desde 0,008")
+revisa(abs(EcoManosLibres.umbralVoz(manosLibres: true, piso: 0.007) - 0.014) < 0.0001, "manos libres con ruido: el doble del ruido aprendido")
+revisa(EcoManosLibres.umbralVoz(manosLibres: true, piso: 0.06) == 0.02, "con mucho ruido nunca pasa del de siempre (0,02)")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")
