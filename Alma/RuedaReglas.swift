@@ -28,6 +28,30 @@ enum RuedaReglas {
         return .llamada(d)
     }
 
+    /// ¿Se abrió la llamada? Las voces locales (Claudio local, Maricarmen, la de respaldo) contestan en el mismo instante: la
+    /// llamada pasa directo a «hablando», sin quedarse en «conectando». Guardia 6-dic-2026 (Hub #1400): contar solo
+    /// «conectando» daba por fallida la llamada con Claudio que sí sonó, mostraba «ya hay otra llamada» y la dejaba como Alma.
+    static func abrio(estado: String) -> Bool { estado == "conectando" || estado == "hablando" }
+
+    /// Llegó del Hub la conversación de Claudio que pidió la rueda: qué hace la app con ella.
+    enum AlLlegar: Equatable { case abrir, yaConClaudio, otraLlamada }
+    /// Si mientras tanto ya se abrió con Claudio (doble toque, o el Modo calle se adelantó), no es un error: solo se anota.
+    /// Con otra llamada (con Alma) sí se dice en la pantalla.
+    static func alLlegar(estado: String, conClaudio: Bool) -> AlLlegar {
+        guard abrio(estado: estado) else { return .abrir }
+        return conClaudio ? .yaConClaudio : .otraLlamada
+    }
+
+    /// Un segundo toque a Claudio mientras su pedido al Hub va en camino no pide otro (dos respuestas = dos intentos de abrir).
+    /// `desde`: cuándo salió el pedido (nil: ninguno en camino). Pasado `esperaPedido` (más que el tiempo del pedido), se
+    /// vuelve a poder pedir aunque la respuesta nunca llegara.
+    static let esperaPedido: TimeInterval = 20
+    static func pedidoEnCamino(desde: Date?, ahora: Date) -> Bool {
+        guard let d = desde else { return false }
+        let t = ahora.timeIntervalSince(d)
+        return t >= 0 && t < esperaPedido
+    }
+
     /// Lo que se dice en el registro de la llamada al abrirla desde la rueda.
     static func paso(_ d: Destino) -> String {
         switch d {
