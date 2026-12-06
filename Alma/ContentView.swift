@@ -257,7 +257,7 @@ struct ContentView: View {
         Notificaciones.porAbrir = nil
         llamadaOculta = true
         switch p.destino {
-        case .conversacion(let id): if let u = NotifPush.urlConversacion(id) { nav.abrir(texto: u.absoluteString) }
+        case .conversacion(let id): nav.alInicio(NotifPush.abrirConvJS(id))   // dentro del inicio, sin cargar otra página (Hub #1394)
         case .pendiente(let id): nav.alInicio(NotifPush.verJS(pendiente: true, id: id))
         case .notificacion(let id): nav.alInicio(NotifPush.verJS(pendiente: false, id: id))
         case .orbita(let id): nav.alInicio(NotifPush.abrirChatJS(orbita: id, texto: p.texto))

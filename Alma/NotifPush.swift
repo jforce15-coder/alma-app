@@ -99,6 +99,15 @@ enum NotifPush {
         c.queryItems = [URLQueryItem(name: "conv", value: i)]
         return c.url
     }
+    /// La conversación dentro del inicio (Hub #1394, Juan eligió A el 6-dic-2026: Conversaciones en la misma página): abrir otra
+    /// página completa hacía que iOS cerrara la app por memoria. Se va al inicio (si no estaba) y se abre la capa de
+    /// Conversaciones con la Bandeja en esa conversación (AlmaConv.abrir, alma/inicio.html; bandeja.html?p= busca por
+    /// conversación o código de reserva). Si la página es vieja y no tiene AlmaConv, a los 15 s se abre como antes
+    /// (urlConversacion). "" si el id no sirve.
+    static func abrirConvJS(_ id: String) -> String {
+        guard let i = idSeguro(id), let viejo = urlConversacion(i)?.absoluteString else { return "" }
+        return "(function(i,v,n){function f(){try{if(window.AlmaConv&&AlmaConv.abrir&&AlmaConv.abrir(\"/alma/bandeja.html?p=\"+encodeURIComponent(i)))return}catch(e){}if(--n>0)setTimeout(f,500);else location.href=v}f()})(\"" + i + "\",\"" + viejo + "\",30)"
+    }
     /// El JavaScript que abre la tarjeta en su hoja (SANav.ver("pend" | "noti", id), js/sa-nav.js): en cuanto la página está
     /// lista abre la hoja (así se cargan sus datos) y, con los datos ya cargados, la abre en esa tarjeta (cada medio segundo,
     /// hasta 15 s). "" si el id no sirve.

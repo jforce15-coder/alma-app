@@ -116,6 +116,10 @@ revisa(NotifPush.destino(viejo) == nil && NotifPush.destino(["abrir": ["t": "con
        "sin destino o con un id raro, nada: se abre la app como siempre")
 revisa(NotifPush.urlConversacion("HM4X2B9")?.absoluteString == "https://hub.spacioam.com/?conv=HM4X2B9" && NotifPush.urlConversacion("a b") == nil,
        "la conversación del huésped en el Hub (?conv=)")
+let conv = NotifPush.abrirConvJS("HM4X2B9")
+revisa(conv.contains("AlmaConv.abrir(\"/alma/bandeja.html?p=\"+encodeURIComponent(i))") && conv.contains("\"HM4X2B9\",\"https://hub.spacioam.com/?conv=HM4X2B9\",30)")
+       && NotifPush.abrirConvJS("x'y") == "" && NotifPush.abrirConvJS("") == "",
+       "la conversación se abre dentro del inicio (capa de Conversaciones, Hub #1394); con una página vieja, como antes; un id raro no arma nada")
 let ver = NotifPush.verJS(pendiente: true, id: "p9")
 revisa(ver.contains("SANav.ver(t,i)") && ver.contains("\"pend\",\"p9\"") && ver.hasSuffix(",30)") && NotifPush.verJS(pendiente: false, id: "x'y") == "",
        "el JavaScript abre la tarjeta en su hoja (SANav.ver) y reintenta mientras carga; con un id raro, nada")
