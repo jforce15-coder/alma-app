@@ -89,6 +89,8 @@ final class MotorKokoro: MotorVoz {
     init(ajustes: VozKokoroReglas.Ajustes, tabla: [Float], excepciones: [String: String]) {
         self.ajustes = ajustes; self.tabla = tabla; self.excepciones = excepciones
     }
+    /// El modelo todavía no está abierto: su primera frase tarda más (KokoroOnnx.estaAbierto).
+    var fria: Bool { !KokoroOnnx.estaAbierto(VocesLocales.shared.modeloURL.path) }
 
     func sintetizar(_ frase: String, hz: Int, trozo: @escaping (Data) -> Void, fin: @escaping (Bool) -> Void) {
         vuelta += 1
@@ -131,7 +133,9 @@ final class KokoroOnnx {
     }
 
     static let cola = DispatchQueue(label: "alma.kokoro", qos: .userInitiated)
-    private static var abierto: KokoroOnnx?
+    private static var abierto: KokoroOnnx? { didSet { candado.lock(); rutaAbierta = abierto?.ruta; candado.unlock() } }
+    private static let candado = NSLock()
+    private static var rutaAbierta: String?
 
     /// El modelo listo para usar (lo abre la primera vez, ~1 s). Solo desde `cola`.
     static func abrir(_ ruta: String) throws -> KokoroOnnx {
@@ -141,6 +145,10 @@ final class KokoroOnnx {
         abierto = k
         return k
     }
+    /// ¿El modelo ya está abierto? (desde cualquier hilo). Guardia 6-dic-2026 (Hub #1400): con el modelo cerrado (la primera
+    /// frase de la llamada, o después de soltarlo) Kokoro tarda más en su primer audio y no está trabado: VozNeuralReglas.sinAudio
+    /// le da la espera de «fría», como a la voz gratis.
+    static func estaAbierto(_ ruta: String) -> Bool { candado.lock(); defer { candado.unlock() }; return rutaAbierta == ruta }
     /// Suelta la memoria del modelo (iOS pide memoria o se borró el modelo); se vuelve a abrir al hablar.
     static func soltar() { cola.async { abierto = nil } }
 
@@ -312,7 +320,7 @@ final class HablaPorFrases {
     /// Si la neural no entrega audio en un rato (VozNeuralReglas.sinAudio), la frase se da por trabada.
     private func vigilar(_ mio: Int) {
         reloj?.invalidate()
-        let limite = VozNeuralReglas.sinAudio(primerTrozo: trozosFrase == 0, fria: (motorFrase as? MotorPocket)?.fria == true)
+        let limite = VozNeuralReglas.sinAudio(primerTrozo: trozosFrase == 0, fria: (motorFrase as? MotorPocket)?.fria == true || (motorFrase as? MotorKokoro)?.fria == true)
         reloj = Timer.scheduledTimer(withTimeInterval: limite, repeats: false) { [weak self] _ in
             guard let self, mio == self.intento else { return }
             self.fallar(String(format: "se trabó (%.0f s sin audio)", limite))

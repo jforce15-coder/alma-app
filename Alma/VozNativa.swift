@@ -669,7 +669,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         fichaLista = (ficha, Date())   // hablar() la usa en vez de pedir la de Alma
         paso("Modo calle: abro la llamada con Claudio")
         hablar()
-        if estado != .conectando { fichaLista = nil; agente = .alma; return false }
+        if !RuedaReglas.abrio(estado: estado.rawValue) { fichaLista = nil; agente = .alma; return false }   // Claudio local ya está «hablando»
         return true
     }
     /// La rueda de la roca (Hub #1209 T6, RuedaReglas.swift): elegiste Claudio. Se pide su conversación al Hub (vozClaudio,
@@ -677,6 +677,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// o el Hub no contesta, se dice en la página y no se abre nada.
     func hablarConClaudioDesdeRueda() {
         guard estado == .lista || estado == .apagada else { avisar(); return }
+        if RuedaReglas.pedidoEnCamino(desde: pidiendoClaudio, ahora: Date()) { paso("Rueda de la roca: otro toque a Claudio mientras su pedido va al Hub; no pido otro"); return }
         guard companeroDeja(porVoz: false) else { return }
         guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else {
             emitir(["tipo": "error", "mensaje": "Abre Alma una vez con tu sesión para que pueda hablar con Claudio."]); return
@@ -685,15 +686,26 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type")
         r.timeoutInterval = 15
         r.httpBody = try? JSONSerialization.data(withJSONObject: AgenteVoz.pedido(.claudio, token: token, sesion: sesion, motivo: "lo eligió en la rueda de la roca"))
+        pidiendoClaudio = Date()
         URLSession.shared.dataTask(with: r) { [weak self] data, _, err in
             let j = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.pidiendoClaudio = nil
                 switch AgenteVoz.enCalle(j) {
                 case .abrir:
-                    if let j, !self.hablarConClaudio(ficha: j) {
-                        let m = ClaudioLocal.falta(j) ?? "ya hay otra llamada"
-                        self.paso("No pude abrir la llamada con Claudio: " + m); self.emitir(["tipo": "error", "mensaje": "No pude abrir la llamada con Claudio: " + m])
+                    guard let j else { return }
+                    // Guardia 6-dic-2026 (Hub #1400): si Claudio ya está en la llamada, no es un error en pantalla.
+                    switch RuedaReglas.alLlegar(estado: self.estado.rawValue, conClaudio: self.agente == .claudio) {
+                    case .yaConClaudio: self.paso("Pedido doble: Claudio ya está en la llamada")
+                    case .otraLlamada:
+                        self.paso("No pude abrir la llamada con Claudio: ya hay otra llamada")
+                        self.emitir(["tipo": "error", "mensaje": "No pude abrir la llamada con Claudio: ya hay otra llamada"])
+                    case .abrir:
+                        if !self.hablarConClaudio(ficha: j) {
+                            let m = ClaudioLocal.falta(j) ?? "no se abrió (mira el registro de la llamada)"
+                            self.paso("No pude abrir la llamada con Claudio: " + m); self.emitir(["tipo": "error", "mensaje": "No pude abrir la llamada con Claudio: " + m])
+                        }
                     }
                 case .comoPedido:
                     self.paso("El Hub no da la conversación de Claudio a esta sesión")
@@ -720,6 +732,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     }
     /// La llamada que se está abriendo va directo a Maricarmen (la rueda de la roca): conectar la pasa al abrir el micrófono.
     private var directoMaricarmen = false
+    /// Cuándo salió el pedido de Claudio de la rueda al Hub (nil: ninguno en camino; RuedaReglas.pedidoEnCamino).
+    private var pidiendoClaudio: Date?
     /// Lo que escribes en el chat de la roca, durante la conversación.
     func escribir(_ t: String) {
         guard estado == .hablando, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
