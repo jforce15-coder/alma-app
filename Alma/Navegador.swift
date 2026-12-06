@@ -458,11 +458,24 @@ extension Navegador: WKNavigationDelegate {
         jsInicio = js
         if !enInicio { irAlInicio() }
     }
-    /// iOS cerró el proceso de la página (memoria, o el audio de la voz en la página): se vuelve a cargar sola en vez de
+    /// iOS cerró el proceso de la página (memoria, o el audio de la voz en la página): se vuelve a abrir sola en vez de
     /// quedar en blanco o parecer que la app se cerró. Queda anotado en Ajustes («voz_ultimo_error»).
+    /// Nunca se recarga a ciegas (Juan, 6-dic-2026: «A problem repeatedly occurred on …/?conv=…»): ProcesoMuertoReglas
+    /// manda la raíz pesada del Hub, o la página que ya murió hace menos de 90 s, a la vista liviana, y le pasa la marca
+    /// para que la caja negra del Hub anote «proceso_muerto».
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        UserDefaults.standard.set("La página se cerró sola (iOS) y se volvió a abrir", forKey: "voz_ultimo_error")
-        if webView.url != nil { webView.reload() } else { webView.load(URLRequest(url: Navegador.inicio)) }
+        let d = UserDefaults.standard
+        let antes = d.string(forKey: "proceso_muerto_url").map { ProcesoMuertoReglas.Muerte(url: $0, t: d.double(forKey: "proceso_muerto_t")) }
+        let r = ProcesoMuertoReglas.decidir(murio: webView.url, antes: antes, ahora: Date().timeIntervalSince1970)
+        if let g = r.guardar { d.set(g.url, forKey: "proceso_muerto_url"); d.set(g.t, forKey: "proceso_muerto_t") }
+        switch r.que {
+        case .recargar:
+            d.set("La página se cerró sola (iOS) y se volvió a abrir", forKey: "voz_ultimo_error")
+            webView.reload()
+        case .cargar(let liviana):
+            d.set("La página se cerró sola (iOS) y se abrió la vista liviana", forKey: "voz_ultimo_error")
+            webView.load(URLRequest(url: liviana))
+        }
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { terminarTirar(); destapar() }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { terminarTirar(); destapar() }
