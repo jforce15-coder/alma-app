@@ -26,7 +26,7 @@ extension Notification.Name {
 final class ManosAlma {
     static let shared = ManosAlma()
     weak var nav: Navegador?
-    static let herramientas: Set<String> = ["leer_pagina", "senalar", "tocar", "escribir", "bajar", "abrir", "mostrar_dato"]
+    static let herramientas: Set<String> = ["leer_pagina", "senalar", "tocar", "escribir", "bajar", "abrir", "mostrar_dato", "macro"]
     /// Modo control: una acción a la vez y un tope por sitio (NavegadorReglas.Tope), para que ninguna página vea una ráfaga.
     private var ocupada = false
     private var tope = NavegadorReglas.Tope()
@@ -40,7 +40,7 @@ final class ManosAlma {
         let donde = nav.titulo.isEmpty ? nav.direccion : "«" + nav.titulo + "» (" + nav.direccion + ")"
         let ahora: String = nav.privada.map { " AHORA: " + $0.paraAlma } ?? ""
         let manos = "NAVEGADOR DE ALMA: Juan tiene abierta " + donde + ". Tus manos (leer_pagina, senalar, tocar, escribir, bajar, abrir, mostrar_dato) trabajan ahí. "
-        return manos + ManosAlma.modos + ahora
+        return manos + ManosAlma.modos + ahora + (Macro.shared.ensenando ? " " + MacroReglas.fichaEnsenar : "")
     }
 
     /// Los modos del navegador, para la ficha (solo cuando hay navegador; no gasta el prompt fijo de la voz).
@@ -50,6 +50,10 @@ final class ManosAlma {
         + "Si una herramienta responde te_toca (contraseña, código, tarjeta o «soy humano»), tú no ves esa pantalla: dile «te toca a ti» y espera su «listo». "
         + "Si responde pausa_sitio, la página no quiere prisa: dile que vas despacio para que no lo bloqueen."
         // Hub #908: Alma decía «ahora lo veo» sin ninguna lectura de la pantalla (con Juan pagando en su banco).
+        // La Macro (Macro.swift; Juan, 7-dic-2026): el recorrido repetido sigue sin llamada.
+        + " MACRO si Juan te pide repetir lo mismo en muchas páginas (todos los pedidos de un mes): pídele que baje la lista hasta ver todo lo que hay que "
+        + "recorrer y toque el botón Macro del navegador; él te enseña haciéndolo una vez y tú miras («JUAN TOCÓ…»; macro con accion: leccion te lo repite). "
+        + "Al terminar llamas macro con accion: empezar; la app sigue sola aunque cuelgue y guarda cada página."
         + " Solo VES la página con lo que devuelve leer_pagina o con «LO QUE SE VE EN LA PANTALLA»: sin una de las dos, nunca digas que la ves ni lo que hay en ella."
 
     /// Corre una herramienta y siempre contesta (texto JSON, ¿es error?): Alma nunca se queda esperando.
@@ -60,6 +64,14 @@ final class ManosAlma {
         guard let nav else { fin(ManosAlma.json(["error": "El navegador de Alma no está listo."]), true); return }
         NotificationCenter.default.post(name: .manosAlma, object: nil)
         if nombre == "mostrar_dato" { mostrarDato(p, fin); return }
+        // La Macro (Macro.swift): Alma la empieza en la llamada y la app sigue sola, aunque Juan cuelgue.
+        if nombre == "macro" { Macro.shared.herramienta(p, fin); return }
+        if Macro.shared.ensenando, NavegadorReglas.actuan.contains(nombre) || nombre == "abrir" {
+            fin(ManosAlma.json(["espera": true, "instruccion": "Juan te está enseñando la macro: no toques la página, él la maneja. Mira y escucha; puedes usar leer_pagina."]), false); return
+        }
+        if Macro.shared.estado == .corriendo, nombre != "leer_pagina" {
+            fin(ManosAlma.json(["espera": true, "instruccion": "Hay un recorrido (macro) en marcha en el navegador: no toco la página mientras tanto. Dile a Juan cómo va (macro con accion: estado) o páralo (accion: parar)."]), false); return
+        }
         // Pausa de privacidad: con una contraseña, un código, una tarjeta o un captcha a la vista, nada lee ni actúa.
         if let m = nav.privada { fin(ManosAlma.teToca(m), false); return }
         if nombre == "abrir" { abrir(ManosAlma.texto(p["url"]), fin); return }
@@ -631,6 +643,47 @@ final class ManosAlma {
       bajado: Math.round(100 * y1 / max) + '%', al_final: y1 >= max - 2 };
   }
 
+  /* ── Macro (Macro.swift): los enlaces de la página, tocar por su texto y leer el texto. Solo lee: nada que compre o envíe. ── */
+  function enlaces(filtro) {
+    var pv = privada(); if (pv) return pv;
+    var f = llano(filtro), out = [], v = {};
+    function suma(h) { try { h = new URL(h, location.href).href; } catch (x) { return; } if (/^https?:/.test(h) && !v[h] && (!f || llano(h).indexOf(f) >= 0)) { v[h] = 1; out.push(h); } }
+    document.querySelectorAll('a[href]').forEach(function (a) { suma(a.getAttribute('href')); });
+    if (f) {   /* lo que no es un enlace de verdad (una tarjeta con onclick): la dirección escrita en el HTML */
+      var m, re = /["'](https?:\/\/[^"'\s<>]{8,300}|\/[^"'\s<>]{4,300})["']/g, html = document.documentElement.innerHTML;
+      while ((m = re.exec(html)) && out.length < 400) { if (llano(m[1]).indexOf(f) >= 0) suma(m[1].replace(/&amp;/g, '&')); }
+    }
+    return { ok: true, enlaces: out.slice(0, 400), url: location.href };
+  }
+  function tocarTexto(texto) {
+    var pv = privada(); if (pv) return pv;
+    var q = llano(texto).trim(); if (!q) return { error: 'Falta el texto de lo que hay que tocar.' };
+    var mejor = null, largo = 1e9;
+    document.querySelectorAll(SEL + ',[aria-expanded]').forEach(function (e) {
+      if (e.disabled || !visible(e) || e.closest('#__alma_senal')) return;
+      var t = llano(etiqueta(e)); if (t.indexOf(q) < 0) return;
+      if (t.length < largo) { largo = t.length; mejor = e; }
+    });
+    if (!mejor) {   /* un título suelto que abre una sección (sin rol de botón) */
+      document.querySelectorAll('h1,h2,h3,h4,h5,span,div,p,li,label').forEach(function (e) {
+        if (e.children.length > 2 || !visible(e)) return;
+        var t = llano(limpio(e.innerText || '', 90)); if (!t || t.length > 80 || t.indexOf(q) < 0) return;
+        if (t.length < largo) { largo = t.length; mejor = e; }
+      });
+    }
+    if (!mejor) return { ok: false, falta: true };
+    if (riesgo(mejor)) return { ok: false, riesgo: true };
+    if (mejor.getAttribute('aria-expanded') === 'true') return { ok: true, ya: true };
+    try { mejor.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (x) {}
+    mejor.click();
+    return { ok: true };
+  }
+  function textoPagina() {
+    var pv = privada(); if (pv) return pv;
+    var t = String(document.body ? document.body.innerText || '' : '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
+    return { ok: true, url: location.href, titulo: document.title, texto: t.slice(0, 6000) };
+  }
+
   window.__almaManos = function (cmd, a) {
     a = a || {};
     libre = a.libre === true;
@@ -642,6 +695,9 @@ final class ManosAlma {
       if (cmd === 'escribir') return res(escribir(a.id, a.texto, a.enter === true));
       if (cmd === 'bajar') return res(bajar(a.cuanto));
       if (cmd === 'estado') return res(estado());
+      if (cmd === 'enlaces') return res(enlaces(a.filtro));
+      if (cmd === 'tocar_texto') return res(tocarTexto(a.texto));
+      if (cmd === 'texto') return res(textoPagina());
       if (cmd === 'limpiar') { limpiarSenal(); return res({ ok: true }); }
       return res({ error: 'No sé hacer «' + cmd + '».' });
     } catch (x) { return res({ error: 'La página no me dejó: ' + String(x && x.message || x).slice(0, 160) }); }

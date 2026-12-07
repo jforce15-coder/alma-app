@@ -1,0 +1,326 @@
+import Foundation
+
+/// Reglas puras de la Macro del Navegador de Alma (glosario del Hub: «Macro»; Juan, 7-dic-2026: «una vez que se da la
+/// instrucción, deberíamos de poder cortar la llamada y que Alma siga»).
+/// Juan le enseña a Alma un recorrido en la llamada (la lista de pedidos abierta, qué enlaces abrir y qué tocar en cada
+/// uno); la app lo repite sola, sin llamada, y guarda de cada página la fecha, el monto, la dirección y su enlace.
+/// Sin iOS ni WebKit: se prueban solas (Pruebas/Macro). Las usa Macro.swift.
+///  · Ritmo: una página a la vez, con una pausa al azar entre una y otra, y un tope de páginas por recorrido.
+///  · Con una contraseña, un código, una tarjeta o un «soy humano» a la vista, se detiene y espera a Juan (te toca a ti).
+///  · Solo lee: nunca toca lo que compra, paga, envía, borra o confirma (lo decide el JS de las manos).
+enum MacroReglas {
+
+    /// Lo que Alma pide al empezar (la herramienta macro).
+    struct Plan: Codable, Equatable {
+        var nombre = ""             // cómo se llama el recorrido («Pedidos de noviembre»)
+        var filtro = ""             // lo que lleva la dirección de cada página a abrir («order-details»)
+        var toques: [String] = []   // lo que se toca en cada página antes de leerla («Dirección de entrega»)
+        var urls: [String] = []     // las páginas, en orden
+        var datos: [Campo] = []     // lo que Juan enseñó que hay que sacar, y junto a qué texto de la página está
+        var cuidados = ""           // lo que Juan dijo que hay que cuidar (va en el archivo, para quien revisa)
+    }
+
+    /// Un dato que Juan enseñó: su nombre («dirección») y el texto de la página que lo anuncia («Dirección de entrega»).
+    struct Campo: Codable, Equatable {
+        var nombre = ""
+        var etiqueta = ""
+    }
+
+    /// Lo que se guardó de una página. `texto` es la lectura de la página (recortada), por si un dato no se pudo sacar.
+    struct Hallazgo: Codable, Equatable {
+        var url = ""
+        var id = ""
+        var fecha = ""       // 2026-11-03, o vacío
+        var monto = ""       // 123.45, o vacío
+        var direccion = ""
+        var texto = ""
+        var nota = ""        // por qué quedó incompleto, si quedó
+        var datos: [String: String] = [:]   // los datos que Juan enseñó, por su nombre
+    }
+
+    enum Estado: String, Codable { case quieta, corriendo, pausada, teToca, terminada }
+
+    /// Como mucho, páginas por recorrido: un recorrido más largo se parte en dos días (el sitio no ve una máquina).
+    static let maximo = 150
+    /// Lo que se guarda del texto de cada página.
+    static let textoMaximo = 2500
+
+    // MARK: - Qué páginas se abren
+
+    /// De los enlaces de la página, los que llevan el filtro y son del mismo sitio, sin repetir y en su orden.
+    static func elegir(_ enlaces: [String], filtro: String, sitio: String, tope: Int = maximo) -> [String] {
+        let f = llano(filtro).trimmingCharacters(in: .whitespaces)
+        guard !f.isEmpty else { return [] }
+        let base = NavegadorReglasSitio.base(sitio)
+        var vistos = Set<String>(), salida: [String] = []
+        for e in enlaces {
+            guard let u = URL(string: e), let esquema = u.scheme?.lowercased(), esquema == "https" || esquema == "http",
+                  let h = u.host, NavegadorReglasSitio.base(h) == base, llano(e).contains(f) else { continue }
+            let clave = idPagina(e).isEmpty ? e : idPagina(e)
+            if vistos.insert(clave).inserted { salida.append(e) }
+            if salida.count >= tope { break }
+        }
+        return salida
+    }
+
+    /// El número de la página (el pedido): el parámetro que termina en «id» o, si no hay, el último número largo de la ruta.
+    static func idPagina(_ url: String) -> String {
+        guard let c = URLComponents(string: url) else { return "" }
+        for q in c.queryItems ?? [] where q.name.lowercased().hasSuffix("id") {
+            if let v = q.value, !v.isEmpty { return v }
+        }
+        for p in c.path.split(separator: "/").reversed() where p.count >= 5 && p.allSatisfy({ $0.isNumber }) { return String(p) }
+        return ""
+    }
+
+    /// «Dirección, Ver detalle» → [«Dirección», «Ver detalle»]; como mucho 3 toques por página.
+    static func toques(_ t: String) -> [String] {
+        Array(t.split(whereSeparator: { $0 == "," || $0 == ";" || $0 == "\n" })
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.prefix(3))
+    }
+
+    // MARK: - Ritmo
+
+    /// La pausa entre una página y la siguiente (azar entre 0 y 1): de 5 a 11 segundos, como alguien que lee y sigue.
+    static func pausaEntre(azar: Double) -> TimeInterval { 5 + 6 * min(max(azar, 0), 1) }
+    /// La pausa antes de cada toque dentro de la página: de 0,8 a 1,8 segundos.
+    static func pausaToque(azar: Double) -> TimeInterval { 0.8 + min(max(azar, 0), 1) }
+
+    /// Lo que falta, para la franja: «unos 12 min».
+    static func falta(_ paginas: Int, toques: Int) -> String {
+        let s = Double(paginas) * (8 + 4 + Double(toques) * 3)
+        if s < 90 { return "menos de 2 min" }
+        return "unos \(Int((s / 60).rounded())) min"
+    }
+
+    // MARK: - Lo que se saca de cada página
+
+    static func hallazgo(url: String, texto: String, hoy: (anio: Int, mes: Int), datos: [Campo] = []) -> Hallazgo {
+        var h = Hallazgo(url: url, id: idPagina(url))
+        // Primero lo que Juan enseñó (el dato está junto a su etiqueta); lo que no enseñó, por las reglas de siempre.
+        for c in datos {
+            let v = valor(texto, etiqueta: c.etiqueta)
+            guard !v.isEmpty else { continue }
+            h.datos[c.nombre] = v
+            let n = llano(c.nombre)
+            if n.hasPrefix("fecha"), h.fecha.isEmpty { h.fecha = fecha(v, hoy: hoy) }
+            else if n.hasPrefix("monto") || n.hasPrefix("total") || n.hasPrefix("valor"), h.monto.isEmpty { h.monto = numero(v) ?? "" }
+            else if n.hasPrefix("direc") || n.hasPrefix("apart"), h.direccion.isEmpty { h.direccion = v }
+        }
+        if h.fecha.isEmpty { h.fecha = fecha(texto, hoy: hoy) }
+        if h.monto.isEmpty { h.monto = monto(texto) }
+        if h.direccion.isEmpty { h.direccion = direccion(texto) }
+        h.texto = String(texto.prefix(textoMaximo))
+        var falta: [String] = []
+        if h.fecha.isEmpty { falta.append("la fecha") }
+        if h.monto.isEmpty { falta.append("el monto") }
+        if h.direccion.isEmpty { falta.append("la dirección") }
+        if !falta.isEmpty { h.nota = "No encontré " + falta.joined(separator: ", ") + "; revisa el enlace." }
+        return h
+    }
+
+    /// El total del pedido: el renglón de «Total» (no «Subtotal»); el número puede venir en ese renglón o en el siguiente.
+    static func monto(_ texto: String) -> String {
+        let ls = lineas(texto)
+        var mejor = ""
+        for (i, l) in ls.enumerated() {
+            let ll = llano(l)
+            guard ll.contains("total"), !ll.contains("subtotal"), !ll.contains("sub total") else { continue }
+            if let n = numero(l) { mejor = n; continue }
+            if ll.count <= 30, i + 1 < ls.count, let n = numero(ls[i + 1]), llano(ls[i + 1]).count <= 20 { mejor = n }
+        }
+        return mejor
+    }
+
+    /// Un monto en el renglón: «Q 1,234.50», «Q83.80», «GTQ 216,30» → «1234.50», «83.80», «216.30». Sin moneda no cuenta.
+    static func numero(_ l: String) -> String? {
+        guard let r = l.range(of: #"\b(?:GTQ|Q)\s?\.?\s?([0-9][0-9.,]*)"#, options: .regularExpression) else { return nil }
+        var s = String(l[r]).filter { $0.isNumber || $0 == "." || $0 == "," }
+        while let u = s.last, u == "." || u == "," { s.removeLast() }
+        while let p = s.first, p == "." || p == "," { s.removeFirst() }
+        guard !s.isEmpty else { return nil }
+        if let c = s.lastIndex(of: ","), let p = s.lastIndex(of: ".") {
+            if c > p { s = s.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".") }
+            else { s = s.replacingOccurrences(of: ",", with: "") }
+        } else if let c = s.lastIndex(of: ",") {
+            let dec = s.distance(from: c, to: s.endIndex) - 1
+            s = dec == 2 ? s.replacingOccurrences(of: ",", with: ".") : s.replacingOccurrences(of: ",", with: "")
+        }
+        guard let v = Double(s), v > 0 else { return nil }
+        return String(format: "%.2f", v)
+    }
+
+    static let meses = ["ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7, "ago": 8, "sep": 9, "set": 9, "oct": 10, "nov": 11, "dic": 12]
+
+    /// La primera fecha de la página: «03/11/2026», «2026-11-03», «3 de noviembre de 2026», «3 nov» (sin año: el más
+    /// reciente que no cae en el futuro). Devuelve «2026-11-03» o vacío.
+    static func fecha(_ texto: String, hoy: (anio: Int, mes: Int)) -> String {
+        let t = llano(texto)
+        func grupos(_ patron: String) -> [String]? {
+            guard let re = try? NSRegularExpression(pattern: patron), let m = re.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) else { return nil }
+            return (1..<m.numberOfRanges).map { i in Range(m.range(at: i), in: t).map { String(t[$0]) } ?? "" }
+        }
+        func arma(_ a: Int, _ m: Int, _ d: Int) -> String {
+            guard (2000...2100).contains(a), (1...12).contains(m), (1...31).contains(d) else { return "" }
+            return String(format: "%04d-%02d-%02d", a, m, d)
+        }
+        if let g = grupos(#"\b(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)"#) { let f = arma(Int(g[0]) ?? 0, Int(g[1]) ?? 0, Int(g[2]) ?? 0); if !f.isEmpty { return f } }
+        if let g = grupos(#"\b(\d{1,2})[/.](\d{1,2})[/.](\d{4})\b"#) { let f = arma(Int(g[2]) ?? 0, Int(g[1]) ?? 0, Int(g[0]) ?? 0); if !f.isEmpty { return f } }
+        if let g = grupos(#"\b(\d{1,2})\s+(?:de\s+)?(ene(?:ro)?|feb(?:rero)?|mar(?:zo)?|abr(?:il)?|may(?:o)?|jun(?:io)?|jul(?:io)?|ago(?:sto)?|sep(?:tiembre)?|set(?:iembre)?|oct(?:ubre)?|nov(?:iembre)?|dic(?:iembre)?)\b\.?,?(?:\s+(?:de\s+|del\s+)?(\d{4}))?"#),
+           let d = Int(g[0]), let m = meses[String(g[1].prefix(3))] {
+            let a = Int(g[2]) ?? (m > hoy.mes ? hoy.anio - 1 : hoy.anio)
+            return arma(a, m, d)
+        }
+        return ""
+    }
+
+    /// La dirección de entrega: lo que sigue a «Dirección…» en su renglón o, si el renglón es solo el título, los dos
+    /// renglones que siguen.
+    static func direccion(_ texto: String) -> String {
+        let ls = lineas(texto)
+        for (i, l) in ls.enumerated() {
+            let ll = llano(l)
+            guard ll.hasPrefix("direccion") || ll.hasPrefix("entregado en") || ll.hasPrefix("lugar de entrega") else { continue }
+            if let p = l.firstIndex(of: ":") {
+                let resto = l[l.index(after: p)...].trimmingCharacters(in: .whitespaces)
+                if resto.count >= 4 { return String(resto.prefix(200)) }
+            } else if ll.count > 40 { continue }   // un párrafo que empieza con «dirección», no el título
+            let siguientes = ls[(i + 1)...].prefix(2).filter { numero($0) == nil && $0.count >= 3 }
+            if !siguientes.isEmpty { return String(siguientes.joined(separator: ", ").prefix(200)) }
+        }
+        return ""
+    }
+
+    // MARK: - Lo que Juan enseña
+
+    /// «fecha: Entregado el; monto: Total; dirección: Dirección de entrega» → los datos a sacar (como mucho 8).
+    static func campos(_ t: String) -> [Campo] {
+        var salida: [Campo] = []
+        for parte in t.split(whereSeparator: { $0 == ";" || $0 == "\n" }) {
+            let p = parte.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard p.count == 2, !p[0].isEmpty, p[1].count >= 2, salida.count < 8 else { continue }
+            salida.append(Campo(nombre: String(p[0].prefix(30)), etiqueta: String(p[1].prefix(60))))
+        }
+        return salida
+    }
+
+    /// El dato que está junto a una etiqueta de la página: lo que sigue en su renglón o, si el renglón es solo la etiqueta,
+    /// los dos renglones siguientes.
+    static func valor(_ texto: String, etiqueta: String) -> String {
+        let e = llano(etiqueta).trimmingCharacters(in: .whitespaces)
+        guard e.count >= 2 else { return "" }
+        let ls = lineas(texto)
+        for (i, l) in ls.enumerated() {
+            let ll = llano(l)
+            guard let r = ll.range(of: e) else { continue }
+            let despues = ll.distance(from: ll.startIndex, to: r.upperBound)
+            let resto = String(l.dropFirst(min(despues, l.count))).trimmingCharacters(in: CharacterSet(charactersIn: " :·-–—\t"))
+            if resto.count >= 2 { return String(resto.prefix(200)) }
+            let siguientes = ls[(i + 1)...].prefix(2)
+            if !siguientes.isEmpty { return String(siguientes.joined(separator: ", ").prefix(200)) }
+        }
+        return ""
+    }
+
+    /// Un paso de la lección, como lo ve Alma: «tocó «Pedido 12» (abre …/order-details?orderId=…)».
+    static func paso(texto: String, enlace: String) -> String {
+        let t = texto.trimmingCharacters(in: .whitespaces)
+        let que = t.isEmpty ? "algo sin texto" : "«" + String(t.prefix(80)) + "»"
+        return "tocó " + que + (enlace.isEmpty ? "" : " (abre " + String(enlace.prefix(160)) + ")")
+    }
+
+    /// La ficha de la llamada mientras Juan enseña (botón Macro del navegador).
+    static let fichaEnsenar = "JUAN TE ESTÁ ENSEÑANDO UNA MACRO (tocó el botón Macro): va a hacer el recorrido UNA vez él mismo mientras te explica "
+        + "dónde está cada dato y qué cuidar. Tú NO toques la página: mira y escucha. Con cada cosa que toque te llega «JUAN TOCÓ…» y lo que quedó a la vista. "
+        + "Pregunta solo lo que no quede claro. Cuando diga que terminó de enseñar, dile en una o dos frases lo que entendiste (qué páginas, qué tocar, qué datos, "
+        + "qué cuidar) y, con su sí, llama macro con accion: empezar y con enlaces (el pedazo de dirección que comparten las páginas que abrió), tocar (lo que tocó "
+        + "DENTRO de cada página), datos («nombre: texto que lo anuncia en la página», separados por punto y coma) y cuidados (lo que te pidió cuidar). "
+        + "La app vuelve sola a la lista. Dile cuántas páginas son y que ya puede colgar."
+
+    // MARK: - Lo que se entrega
+
+    /// El archivo del recorrido (JSON) para la app Mi: un renglón por página, con su enlace.
+    static func archivo(_ plan: Plan, _ hallazgos: [Hallazgo], cuando: String) -> String {
+        let pedidos: [[String: String]] = hallazgos.map {
+            var p = ["orderId": $0.id, "orderUrl": $0.url, "fecha": $0.fecha, "monto": $0.monto, "direccion": $0.direccion, "nota": $0.nota, "texto": $0.texto]
+            for (k, v) in $0.datos where p["dato " + k] == nil { p["dato " + k] = v }
+            return p
+        }
+        let o: [String: Any] = ["macro": "recorrido", "nombre": plan.nombre, "cuando": cuando, "cuidados": plan.cuidados, "pedidos": pedidos]
+        guard let d = try? JSONSerialization.data(withJSONObject: o, options: [.prettyPrinted, .sortedKeys]), let s = String(data: d, encoding: .utf8) else { return "{}" }
+        return s
+    }
+
+    /// Lo que Alma recibe cuando pregunta cómo va (la herramienta macro con accion: estado).
+    static func resumen(_ plan: Plan, hechas: Int, incompletas: Int, estado: Estado) -> String {
+        let total = plan.urls.count
+        switch estado {
+        case .quieta: return "No hay ningún recorrido en marcha."
+        case .corriendo: return "Voy en \(hechas) de \(total). Faltan \(falta(total - hechas, toques: plan.toques.count))."
+        case .pausada: return "El recorrido está en pausa: \(hechas) de \(total)."
+        case .teToca: return "El recorrido espera a Juan: la página pide algo que solo él puede hacer (te toca a ti). Va en \(hechas) de \(total)."
+        case .terminada: return "Terminé el recorrido: \(hechas) de \(total) páginas" + (incompletas > 0 ? ", \(incompletas) con algún dato que no encontré (llevan su enlace para revisarlas)." : ", todas completas.")
+        }
+    }
+
+    // MARK: - Ayudas
+
+    static func lineas(_ t: String) -> [String] {
+        t.split(whereSeparator: { $0.isNewline }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+    /// Sin acentos y en minúsculas.
+    // MARK: - Las macros guardadas
+
+    /// Una macro que Juan ya enseñó, guardada para repetirla sin volver a explicarla: dónde está la lista, qué páginas
+    /// se abren, qué se toca en cada una y qué datos se sacan. No guarda páginas ni resultados: cada vez recorre lo que
+    /// la lista muestre en ese momento.
+    struct Receta: Codable, Equatable, Identifiable {
+        var nombre = ""
+        var sitio = ""              // «pedidosya.com.gt»
+        var lista = ""              // la página donde está la lista
+        var filtro = ""
+        var toques: [String] = []
+        var datos: [Campo] = []
+        var cuidados = ""
+        var id: String { MacroReglas.llano(nombre) }
+    }
+    static let recetasMaximo = 30
+
+    /// La receta de un recorrido que acaba de empezar. Sin nombre, lleva el del sitio.
+    static func receta(_ plan: Plan, lista: String, sitio: String) -> Receta {
+        let base = NavegadorReglasSitio.base(sitio)
+        let n = plan.nombre.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Receta(nombre: n.isEmpty ? "Recorrido de " + base : n, sitio: base, lista: lista, filtro: plan.filtro,
+                      toques: plan.toques, datos: plan.datos, cuidados: plan.cuidados)
+    }
+
+    /// Se guarda la más nueva primero; una con el mismo nombre reemplaza a la anterior.
+    static func guardar(_ r: Receta, en todas: [Receta]) -> [Receta] {
+        guard !r.filtro.isEmpty, !r.id.isEmpty else { return todas }
+        return Array(([r] + todas.filter { $0.id != r.id }).prefix(recetasMaximo))
+    }
+
+    /// La guardada que Juan nombró: el nombre exacto o, si solo una calza, un pedazo («pedidos» → «Pedidos de noviembre»).
+    static func buscar(_ nombre: String, en todas: [Receta]) -> Receta? {
+        let n = llano(nombre).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty else { return nil }
+        if let r = todas.first(where: { $0.id == n }) { return r }
+        guard n.count >= 3 else { return nil }
+        let c = todas.filter { $0.id.contains(n) || n.contains($0.id) }
+        return c.count == 1 ? c[0] : nil
+    }
+
+    static func llano(_ s: String) -> String {
+        s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es")).lowercased()
+    }
+}
+
+/// «www.sitio.com» y «m.sitio.com» son el mismo sitio (igual que NavegadorReglas.Tope.base; aquí aparte para que las reglas
+/// de la Macro se prueben solas).
+enum NavegadorReglasSitio {
+    static func base(_ host: String) -> String {
+        var h = host.lowercased()
+        for p in ["www.", "m.", "mobile."] where h.hasPrefix(p) { h.removeFirst(p.count) }
+        return h
+    }
+}

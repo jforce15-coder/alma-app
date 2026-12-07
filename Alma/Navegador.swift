@@ -80,6 +80,9 @@ final class Navegador: NSObject, ObservableObject {
         // El detector de privacidad corre en el mundo de la app (la página no lo ve ni lo puede apagar) y solo dice qué hay
         // a la vista, nunca un valor.
         web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaPrivada")
+        // La Macro (Macro.swift): cada toque de Juan mientras le enseña a Alma el recorrido (solo qué tocó; la app lo ignora si no enseña).
+        web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaToque")
+        web.configuration.userContentController.addUserScript(WKUserScript(source: Macro.jsEnsenar, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         web.configuration.userContentController.addUserScript(WKUserScript(source: Navegador.jsPrivada + "\n;window.__almaPrivadaVigilar && __almaPrivadaVigilar();",
                                                                            injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         // Ideas de Obscura (LecturaPagina.swift, Bloqueo.swift): el vigía de «página lista» desde que empieza cada página (en
@@ -295,6 +298,7 @@ extension Navegador: WKScriptMessageHandler {
             if senales.enfocado { liberada = nil }   // volvió al campo: otra vez es solo de Juan
             revisarPrivada(); return
         }
+        if m.name == "almaToque", let d = m.body as? [String: Any] { Macro.shared.vioToque(d); return }
         guard m.name == "almaCampo", let d = m.body as? [String: Any] else { return }
         guard (d["on"] as? Bool) == true else { campo = nil; return }
         let n = { (k: String) in CGFloat((d[k] as? NSNumber)?.doubleValue ?? 0) }

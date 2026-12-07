@@ -32,6 +32,8 @@ struct ContentView: View {
     @ObservedObject private var mejora = MejoraCampo.shared
     /// Modo guiado: la tarjeta de datos para copiar (GuiaNavegador.swift); sigue aunque la llamada termine.
     @ObservedObject private var tarjeta = TarjetaDatos.shared
+    /// La Macro (Macro.swift): la franja del recorrido, arriba del navegador; sigue aunque la llamada termine.
+    @ObservedObject private var macro = Macro.shared
     /// La roca de Alma del navegador: la misma de las web apps, en una capa encima de la página.
     @StateObject private var roca = RocaNavegador()
     @State private var llamadaOculta = false
@@ -320,11 +322,24 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .transition(.opacity)
                 }
+                // El botón Macro (Juan, 7-dic-2026): con la lista abierta, lo toca y le enseña a Alma el recorrido haciéndolo una vez.
+                if !nav.enInicio && !nav.esSpacio && !macro.aLaVista && nav.privada == nil {
+                    BotonMacro(recetas: macro.recetas, ensenar: { macro.ensenar(); capturar() },
+                               repetir: { macro.repetir($0) }, olvidar: { macro.olvidar($0) })
+                        .padding(.trailing, 6).padding(.top, 4)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .transition(.opacity)
+                }
                 // Pausa de privacidad («Te toca a ti»): arriba, debajo del ✕. La tarjeta de datos para copiar: abajo, encima de
                 // la roca (senalar deja lo que se marca al centro, así no lo tapa).
                 if !nav.enInicio, let m = nav.privada {
                     AvisoTeToca(motivo: m) { nav.listoPrivada() }
                         .padding(.top, 52)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
+                if !nav.enInicio && macro.aLaVista {
+                    MacroFranja()
+                        .padding(.top, nav.privada == nil ? 52 : 112)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 if !nav.enInicio && !tarjeta.datos.isEmpty {
@@ -503,6 +518,49 @@ extension BarraDireccion {
 
 /// ✕ arriba a la izquierda (debajo del área segura): cierra el navegador y vuelve al inicio de Alma.
 /// Se ve de 34 px, semitransparente oscuro; se toca en 44 px.
+/// El botón Macro del navegador: enseñarle a Alma un recorrido repetido (Macro.swift). Igual que el ✕, a la derecha.
+/// Con macros ya guardadas, el botón abre un menú: repetir una (sin llamada ni explicación), enseñar una nueva o borrar.
+struct BotonMacro: View {
+    let recetas: [MacroReglas.Receta]
+    let ensenar: () -> Void
+    let repetir: (MacroReglas.Receta) -> Void
+    let olvidar: (MacroReglas.Receta) -> Void
+
+    private var icono: some View {
+        Image(systemName: "repeat")
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Color.white)
+            .frame(width: 34, height: 34)
+            .background(Circle().fill(Color.black.opacity(0.45)))
+            .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+
+    var body: some View {
+        if recetas.isEmpty {
+            Button(action: ensenar) { icono }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Macro: enseñarle a Alma un recorrido para que lo repita")
+        } else {
+            Menu {
+                Section("Repetir una macro guardada") {
+                    ForEach(recetas) { r in
+                        Button { repetir(r) } label: { Label(r.nombre, systemImage: "play.fill") }
+                    }
+                }
+                Button(action: ensenar) { Label("Enseñar una nueva", systemImage: "plus") }
+                Menu {
+                    ForEach(recetas) { r in
+                        Button(role: .destructive) { olvidar(r) } label: { Label(r.nombre, systemImage: "trash") }
+                    }
+                } label: { Label("Borrar una guardada", systemImage: "trash") }
+            } label: { icono }
+            .accessibilityLabel("Macro: repetir un recorrido guardado o enseñar uno nuevo")
+        }
+    }
+}
+
 struct BotonCerrar: View {
     let accion: () -> Void
     var body: some View {
