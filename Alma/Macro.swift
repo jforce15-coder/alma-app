@@ -25,6 +25,9 @@ final class Macro: ObservableObject {
     @Published private(set) var recetas: [MacroReglas.Receta] = []
     /// Algo que Juan tiene que saber de una macro guardada que no pudo empezar (se ve en la franja).
     @Published private(set) var aviso = ""
+    /// Las páginas que Juan abrió al enseñar y lo que tocó dentro de un pedido: con eso el botón Listo empieza sin que Alma adivine.
+    private var abiertas: [String] = []
+    private var dentro: [String] = []
     /// Dónde empezó a enseñar (la lista) y los enlaces que tenía a la vista en ese momento.
     private var lista = ""
     private var enlacesLista: [String] = []
@@ -61,7 +64,8 @@ final class Macro: ObservableObject {
 
     var hechas: Int { hallazgos.count }
     var total: Int { plan.urls.count }
-    var incompletas: Int { hallazgos.filter { !$0.nota.isEmpty }.count }
+    var incompletas: Int { hallazgos.filter { !$0.nota.isEmpty && $0.datos["estado"] != "cancelado" }.count }
+    var cancelados: Int { hallazgos.filter { $0.datos["estado"] == "cancelado" }.count }
     var aLaVista: Bool { estado != .quieta || ensenando || !aviso.isEmpty }
     func quitarAviso() { aviso = "" }
 
@@ -70,23 +74,28 @@ final class Macro: ObservableObject {
     /// Juan toca el botón Macro con la lista abierta: desde aquí la app anota lo que él toca y se lo cuenta a Alma.
     func ensenar() {
         guard estado != .corriendo && estado != .teToca, let nav = ManosAlma.shared.nav, !nav.enInicio else { return }
-        ensenando = true; leccion = []; enlacesLista = []; aviso = ""; fallos = 0
+        ensenando = true; leccion = []; enlacesLista = []; aviso = ""; abiertas = []; dentro = []; fallos = 0
         lista = nav.web.url?.absoluteString ?? ""
         ManosAlma.shared.js("enlaces", ["filtro": ""]) { [weak self] r in self?.enlacesLista = r?["enlaces"] as? [String] ?? [] }
     }
-    func dejarDeEnsenar() { ensenando = false; leccion = [] }
+    func dejarDeEnsenar() { ensenando = false; leccion = []; abiertas = []; dentro = [] }
 
     /// Un toque de Juan en la página mientras enseña (el JS de jsEnsenar): se anota y Alma lo sabe, con lo que quedó a la vista.
     func vioToque(_ d: [String: Any]) {
         guard ensenando, ManosAlma.shared.nav?.privada == nil else { return }
         let paso = MacroReglas.paso(texto: d["texto"] as? String ?? "", enlace: d["enlace"] as? String ?? "")
         if leccion.count < 40 { leccion.append(paso) }
+        let donde = d["url"] as? String ?? "", enlace = d["enlace"] as? String ?? ""
+        func sinBarra(_ u: String) -> String { var t = u; while t.hasSuffix("/") { t.removeLast() }; return t }
+        if !enlace.isEmpty { if abiertas.count < 40 { abiertas.append(enlace) } }
+        else if sinBarra(donde) != sinBarra(lista), dentro.count < 20 { dentro.append(d["texto"] as? String ?? "") }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
             guard let self, self.ensenando else { return }
             ManosAlma.shared.js("texto", [:]) { r in
                 var t = "JUAN TOCÓ (te está enseñando la macro): " + paso + "."
                 if r?["te_toca"] != nil { t += " Ahora hay una pantalla privada: no la ves." }
                 else if let r {
+                    if let u = r["url"] as? String, !u.isEmpty, self.abiertas.count < 40 { self.abiertas.append(u) }
                     let x = (r["texto"] as? String ?? "").replacingOccurrences(of: "\n", with: " · ")
                     t += " AHORA SE VE «" + (r["titulo"] as? String ?? "") + "» (" + (r["url"] as? String ?? "") + "): " + String(x.prefix(900))
                 }
@@ -165,9 +174,11 @@ final class Macro: ObservableObject {
             falla("No hay una página abierta. Abre primero la lista (por ejemplo, la de pedidos) y baja hasta que se vean todos los que hay que recorrer.", fin); return
         }
         if let m = nav.privada { fin(ManosAlma.teToca(m), false); return }
-        let filtro = ManosAlma.texto(p["enlaces"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        var filtro = ManosAlma.texto(p["enlaces"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        // Sin enlaces, la app los saca de los pedidos que Juan abrió al enseñar (botón Listo; Juan, 7-dic-2026).
+        if filtro.count < 3, ensenando { filtro = MacroReglas.filtroDe(abiertas, lista: lista) }
         guard filtro.count >= 3 else {
-            falla("Falta enlaces: el pedazo de dirección que tienen las páginas a abrir (míralo con leer_pagina en uno de los enlaces de la lista). Si es una macro que Juan ya enseñó, pasa su nombre (accion guardadas las lista).", fin); return
+            falla("No vi qué pedidos abrió Juan. Pídele que toque un pedido de la lista para abrirlo y después toque Listo (o pasa enlaces: el pedazo de dirección que comparten). Si es una macro que Juan ya enseñó, pasa su nombre (accion guardadas las lista).", fin); return
         }
         let pedido = Int(ManosAlma.texto(p["maximo"])) ?? MacroReglas.maximo
         let tope = min(max(pedido, 1), MacroReglas.maximo)
@@ -177,9 +188,14 @@ final class Macro: ObservableObject {
                 falla("En esta página no encontré enlaces con «\(filtro)». Revisa con leer_pagina cómo son los enlaces de la lista, o baja para que carguen.", fin); return
             }
             var plan = MacroReglas.Plan()
-            plan.nombre = String(ManosAlma.texto(p["nombre"]).prefix(60))
+            plan.nombre = String(ManosAlma.texto(p["nombre"]).trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+            if plan.nombre.isEmpty {
+                let c = Calendar.current.dateComponents([.year, .month], from: Date())
+                plan.nombre = MacroReglas.nombrePorDefecto(sitio: sitio, hoy: (c.year ?? 2026, c.month ?? 1))
+            }
             plan.filtro = filtro
-            plan.toques = MacroReglas.toques(ManosAlma.texto(p["tocar"]))
+            let tocar = ManosAlma.texto(p["tocar"])
+            plan.toques = tocar.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && self.ensenando ? MacroReglas.toquesDe(self.dentro) : MacroReglas.toques(tocar)
             plan.urls = urls
             plan.datos = MacroReglas.campos(ManosAlma.texto(p["datos"]))
             plan.cuidados = String(ManosAlma.texto(p["cuidados"]).prefix(600))
@@ -198,9 +214,30 @@ final class Macro: ObservableObject {
 
     private func arrancar(_ plan: MacroReglas.Plan) {
         self.plan = plan; hallazgos = []; pausaSola = false
-        ensenando = false; leccion = []; aviso = ""; fallos = 0
+        ensenando = false; leccion = []; aviso = ""; abiertas = []; dentro = []; fallos = 0
         poner(.corriendo)
         correr()
+    }
+
+    /// El botón Listo de la franja (Juan, 7-dic-2026: «no sé cómo terminar, no veo el botón de empezar»): termina de enseñar
+    /// y empieza el recorrido sin depender de Alma.
+    func terminarDeEnsenar() {
+        guard ensenando else { return }
+        aviso = ""
+        empezar(["accion": "empezar"]) { [weak self] texto, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let o = (try? JSONSerialization.jsonObject(with: Data(texto.utf8))) as? [String: Any]
+                if error || o?["error"] != nil {
+                    self.aviso = o?["error"] as? String ?? "No pude empezar. Abre un pedido de la lista y vuelve a tocar Listo."
+                    UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                    return
+                }
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                VozNativa.shared.avisarMacro("JUAN TOCÓ LISTO EN LA FRANJA: el recorrido ya empezó solo. " + (o?["que"] as? String ?? "")
+                    + " No llames macro empezar otra vez; dile en una frase que ya empezó y que puede colgar.")
+            }
+        }
     }
 
     // MARK: - Las macros guardadas
@@ -391,13 +428,14 @@ struct MacroFranja: View {
         }
     }
     private var detalle: String {
-        if macro.ensenando { return "Haz el recorrido una vez y explícale. Ella lo repite después." }
+        if macro.ensenando { return macro.aviso.isEmpty ? "Abre un pedido como lo harías tú. Cuando termines, toca Listo." : macro.aviso }
         if !macro.aviso.isEmpty && macro.estado == .quieta { return macro.aviso }
         switch macro.estado {
         case .corriendo: return "Faltan " + MacroReglas.falta(macro.total - macro.hechas, toques: macro.plan.toques.count) + ". Deja la app abierta."
         case .pausada: return "Toca seguir para continuar."
         case .teToca: return "La página pide algo tuyo. Al terminar, sigo sola."
-        case .terminada: return macro.incompletas > 0 ? "\(macro.incompletas) con datos por revisar. Compártelo para cargarlo." : "Compártelo para cargarlo."
+        case .terminada: return (macro.incompletas > 0 ? "\(macro.incompletas) con datos por revisar. Compártelo para cargarlo." : "Compártelo para cargarlo.")
+            + (macro.cancelados > 0 ? " · \(macro.cancelados) cancelados fuera" : "")
         case .quieta: return ""
         }
     }
@@ -406,12 +444,17 @@ struct MacroFranja: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(titulo).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.almaTinta)
+                    Text(titulo).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.almaTinta).lineLimit(1)
                     Text(detalle).font(.system(size: 12)).foregroundStyle(Color.almaTinta.opacity(0.65))
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 6)
                 if macro.ensenando {
+                    Button { macro.terminarDeEnsenar() } label: {
+                        Text("Listo").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 14).frame(minHeight: 44)
+                            .background(Capsule().fill(Color.almaCoral)).contentShape(Capsule())
+                    }.buttonStyle(.plain).accessibilityLabel("Listo: terminar de enseñar y empezar el recorrido")
                     boton("xmark", "Dejar de enseñar") { macro.dejarDeEnsenar() }
                 } else if !macro.aviso.isEmpty && macro.estado == .quieta {
                     boton("xmark", "Cerrar el aviso") { macro.quitarAviso() }

@@ -139,5 +139,27 @@ do {
     revisa(M.resumen(plan, hechas: 1, incompletas: 0, estado: .teToca).contains("te toca a ti"), "y cuando espera a Juan")
 }
 
+// Lo que Juan enseñó con el botón
+do {
+    let lista = "https://www.sitio.example/orders"
+    revisa(M.filtroDe(["https://www.sitio.example/order-details?orderId=1000000001&origin=myOrders"], lista: lista) == "/order-details?orderId=", "Listo saca el pedazo de dirección de los pedidos que Juan abrió")
+    revisa(M.filtroDe(["https://www.sitio.example/pedidos/123456789/detalle", "https://www.sitio.example/pedidos/987654321/detalle"], lista: lista) == "/pedidos/", "con varios, lo que comparten")
+    revisa(M.filtroDe([], lista: lista) == "", "sin pedidos abiertos no hay filtro")
+    revisa(M.filtroDe([lista, lista + "/"], lista: lista) == "", "la lista sola no cuenta")
+    revisa(M.filtroDe(["https://www.sitio.example/ayuda"], lista: lista) == "", "una página sin número no cuenta")
+    revisa(M.toquesDe(["Ver detalle", "Ver detalle", "Volver", "", "Dirección de entrega", "Ayuda", "Otro"]) == ["Ver detalle", "Dirección de entrega", "Ayuda"], "lo que tocó dentro, sin repetir ni «volver», como mucho 3")
+    revisa(M.cancelado("Pedido cancelado\nTotal Q 50.00"), "«Pedido cancelado» es cancelado")
+    revisa(!M.cancelado("Cancelar pedido\nEntregado"), "el botón «Cancelar pedido» no cuenta")
+    revisa(M.cancelado("Estado\nCancelado"), "«Cancelado» solo en su renglón también")
+    let h = M.hallazgo(url: "https://www.sitio.example/order-details?orderId=9", texto: "Pedido cancelado\n3 nov 2026\nTotal Q 50.00", hoy: hoy)
+    revisa(h.datos["estado"] == "cancelado" && h.nota.lowercased().contains("cancelado"), "una página cancelada queda marcada")
+    var plan = M.Plan(); plan.urls = ["a"]
+    let o = (try? JSONSerialization.jsonObject(with: Data(M.archivo(plan, [h], cuando: "x").utf8))) as? [String: Any]
+    revisa((o?["pedidos"] as? [[String: String]])?.first?["cancelado"] == "sí", "y el archivo lo dice para que Mi la deje fuera")
+    revisa(M.nombrePorDefecto(sitio: "www.pedidosya.com.gt", hoy: (2026, 12)) == "Pedidos de noviembre", "sin nombre: «Pedidos de» el mes anterior")
+    revisa(M.nombrePorDefecto(sitio: "www.pedidosya.com.gt", hoy: (2027, 1)) == "Pedidos de diciembre", "en enero, diciembre")
+    revisa(M.nombrePorDefecto(sitio: "sitio.example", hoy: hoy) == "", "en otro sitio, vacío")
+}
+
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("Todo bien")

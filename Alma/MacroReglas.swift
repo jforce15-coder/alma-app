@@ -111,6 +111,8 @@ enum MacroReglas {
         if h.monto.isEmpty { h.monto = monto(texto) }
         if h.direccion.isEmpty { h.direccion = direccion(texto) }
         h.texto = String(texto.prefix(textoMaximo))
+        // Juan, 7-dic-2026: «evita los pedidos que aparecen como cancelados». Se marca (sin cambiar Hallazgo: el macro.json viejo sigue abriendo).
+        if cancelado(texto) { h.datos["estado"] = "cancelado"; h.nota = "Pedido cancelado: no se carga."; return h }
         var falta: [String] = []
         if h.fecha.isEmpty { falta.append("la fecha") }
         if h.monto.isEmpty { falta.append("el monto") }
@@ -229,14 +231,64 @@ enum MacroReglas {
         return "tocó " + que + (enlace.isEmpty ? "" : " (abre " + String(enlace.prefix(160)) + ")")
     }
 
+    /// El pedazo de dirección que comparten las páginas que Juan abrió al enseñar (sin el número del pedido): «/order-details?orderId=».
+    static func filtroDe(_ abiertas: [String], lista: String) -> String {
+        func limpia(_ u: String) -> String { var t = llano(u).trimmingCharacters(in: .whitespaces); while t.hasSuffix("/") { t.removeLast() }; return t }
+        let l = limpia(lista)
+        var pedazos: [String] = []
+        for a in abiertas {
+            let id = idPagina(a)
+            guard !id.isEmpty, limpia(a) != l, let c = URLComponents(string: a), let esquema = c.scheme?.lowercased(),
+                  esquema == "https" || esquema == "http" else { continue }
+            let resto = c.percentEncodedPath + (c.percentEncodedQuery.map { "?" + $0 } ?? "")
+            guard let r = resto.range(of: id) else { continue }
+            pedazos.append(String(resto[..<r.lowerBound]))
+        }
+        guard var comun = pedazos.first else { return "" }
+        for p in pedazos.dropFirst() {
+            comun = String(zip(comun, p).prefix(while: { $0 == $1 }).map { $0.0 })
+        }
+        comun = comun.replacingOccurrences(of: " ", with: "")
+        return comun.count < 3 || comun == "/" ? "" : comun
+    }
+
+    /// Lo que Juan tocó DENTRO de un pedido (no en la lista) y sirve para repetirlo: sin repetir, sin vacíos ni «volver». Como mucho 3.
+    static func toquesDe(_ textos: [String]) -> [String] {
+        let fuera = ["volver", "atras", "regresar", "back", "cerrar", "mis pedidos", "inicio"]
+        var vistos = Set<String>(), salida: [String] = []
+        for t in textos {
+            let x = t.trimmingCharacters(in: .whitespacesAndNewlines), n = llano(x)
+            guard !x.isEmpty, n != "algo sin texto", x.count <= 60, !fuera.contains(where: { n == $0 || n.hasPrefix($0) }) else { continue }
+            if vistos.insert(n).inserted { salida.append(x) }
+        }
+        return Array(salida.prefix(3))
+    }
+
+    /// ¿La página dice que el pedido se canceló? («Pedido cancelado», «Cancelado», «fue cancelado»). «Cancelar pedido» (el botón) no cuenta.
+    static func cancelado(_ texto: String) -> Bool {
+        lineas(texto).contains { l in
+            let n = llano(l)
+            return n.hasPrefix("cancelado") || n.hasPrefix("cancelada") || n.contains("pedido cancelado") || n.contains("orden cancelada") || n.contains("fue cancelado")
+        }
+    }
+
+    /// El nombre de un recorrido sin nombre: en PedidosYa, «Pedidos de <mes anterior>»; en otro sitio, vacío (la receta pone «Recorrido de <sitio>»).
+    static func nombrePorDefecto(sitio: String, hoy: (anio: Int, mes: Int)) -> String {
+        guard llano(sitio).contains("pedidosya") else { return "" }
+        let nombres = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+        let m = hoy.mes <= 1 ? 12 : hoy.mes - 1
+        return "Pedidos de " + nombres[m - 1]
+    }
+
     /// La ficha de la llamada mientras Juan enseña (botón Macro del navegador).
     static let fichaEnsenar = "JUAN TE ESTÁ ENSEÑANDO UNA MACRO (tocó el botón Macro): va a hacer el recorrido UNA vez él mismo mientras te explica "
         + "dónde está cada dato y qué cuidar. Tú NO toques la página: mira y escucha. Con cada cosa que toque te llega «JUAN TOCÓ…» y lo que quedó a la vista. "
         + "Pregunta solo lo que no quede claro. Cuando diga que terminó de enseñar, dile en una o dos frases lo que entendiste (qué páginas, qué tocar, qué datos, "
-        + "qué cuidar) y, con su sí, llama macro con accion: empezar y con enlaces (el pedazo de dirección que comparten las páginas que abrió), tocar (lo que tocó "
-        + "DENTRO de cada página), datos («nombre: texto que lo anuncia en la página», separados por punto y coma) y cuidados (lo que te pidió cuidar). "
-        + "La app vuelve sola a la lista. Dile cuántas páginas son y que ya puede colgar. Si Juan toca y la página no abre nada, díselo: sin "
-        + "una página abierta por él no hay recorrido que repetir. Si empezar falla, no insistas: dile qué pasó y espera."
+        + "qué cuidar) y, con su sí, llama macro con accion: empezar EN ESE MISMO TURNO (enlaces y tocar son opcionales: la app los saca de lo que Juan "
+        + "abrió y tocó), datos («nombre: texto que lo anuncia en la página», separados por punto y coma) y cuidados (lo que te pidió cuidar). "
+        + "La app vuelve sola a la lista. Dile cuántas páginas son y que ya puede colgar. "
+        + "Si Juan dice «empieza», «ya», «listo» o «sí», no preguntes más: llama macro accion empezar. Si la herramienta da error, dile en una frase "
+        + "qué falta (por ejemplo, que abra un pedido de la lista tocándolo) y que puede tocar el botón Listo de la franja. Si empezar falla, no insistas: dile qué pasó y espera."
 
     /// Lo que Alma oye cuando el recorrido no pudo empezar. A la segunda vez seguida se le pide parar y decírselo a Juan
     /// (Juan, 7-dic-2026: «me dijo que sí, pero después se quedó atorada en un loop y jamás ejecutaba»).
@@ -253,6 +305,7 @@ enum MacroReglas {
         let pedidos: [[String: String]] = hallazgos.map {
             var p = ["orderId": $0.id, "orderUrl": $0.url, "fecha": $0.fecha, "monto": $0.monto, "direccion": $0.direccion, "nota": $0.nota, "texto": $0.texto]
             for (k, v) in $0.datos where p["dato " + k] == nil { p["dato " + k] = v }
+            p["cancelado"] = $0.datos["estado"] == "cancelado" ? "sí" : ""
             return p
         }
         let o: [String: Any] = ["macro": "recorrido", "nombre": plan.nombre, "cuando": cuando, "cuidados": plan.cuidados, "pedidos": pedidos]
