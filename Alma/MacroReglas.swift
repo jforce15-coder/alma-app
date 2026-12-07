@@ -22,6 +22,8 @@ enum MacroReglas {
         // cuántas son y dónde está la lista. Con `tarjeta` distinto de nil, el recorrido toca tarjetas en vez de abrir enlaces.
         var tarjeta: String?
         var cuantas: Int?
+        /// Las tarjetas ya tocadas, por su texto: en listas que se repintan, la posición no sirve para saber cuál sigue.
+        var claves: [String]?
         /// Hasta cuántas tarjetas seguir aunque al empezar se vieran menos (listas que cargan más al bajar).
         var topeTarjetas: Int?
         var lista: String?
@@ -38,9 +40,19 @@ enum MacroReglas {
     }
     /// Las tarjetas que se ven ahora (la lista creció al bajar): el total que se muestra nunca baja de lo ya hecho ni pasa del tope.
     static func cuantasVistas(hay: Int, hechas: Int, tope: Int?) -> Int { max(hechas, min(hay, min(tope ?? maximo, maximo))) }
-    /// Reintentos mientras carga la tarjeta que sigue: si la lista creció, la cuenta empieza de nuevo; si no crece en varios, se acabó.
-    static let intentosSinCrecer = 6
-    static func intentoTarjeta(_ intento: Int, hay: Int, antes: Int) -> Int { hay > antes ? 1 : intento + 1 }
+    /// Qué hacer cuando en la página no queda ninguna tarjeta nueva (listas largas que cargan al bajar y quitan lo de arriba).
+    /// Mientras la página se mueva, se sigue bajando. Si deja de moverse (el final, o algo que tarda), se espera unas vueltas;
+    /// luego, UNA vez, se vuelve arriba y se repasa la lista entera (la página pudo saltarse tarjetas al cargar). Si ni así
+    /// aparece una nueva, se acabó. Tocar una nueva reinicia todo (Juan, 7-dic-2026: «Solo hizo 16 y esos no son ni la mitad»).
+    enum TrasFalta: Equatable { case bajar, desdeArriba, terminar }
+    static let esperasQuieta = 4
+    static let maxBajadas = 400
+    static func trasFalta(movio: Bool, quieta: Int, repasada: Bool, bajadas: Int) -> (TrasFalta, quieta: Int, repasada: Bool) {
+        if bajadas >= maxBajadas { return (.terminar, quieta, repasada) }
+        if movio { return (.bajar, 0, repasada) }
+        if quieta + 1 < esperasQuieta { return (.bajar, quieta + 1, repasada) }
+        return repasada ? (.terminar, quieta + 1, true) : (.desdeArriba, 0, true)
+    }
 
     /// ¿Es la misma página? (sin el «#…» ni la barra final: al volver de un pedido la lista puede traerlos distintos).
     static func mismaPagina(_ a: String, _ b: String) -> Bool {

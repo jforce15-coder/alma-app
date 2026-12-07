@@ -299,9 +299,10 @@ final class Macro: ObservableObject {
         }
     }
 
-    /// Una tarjeta: de vuelta en la lista, se toca la que sigue, se lee su página y se vuelve. Si la tarjeta aún no cargó
-    /// (listas que cargan al bajar), la página baja y se reintenta; si ya no hay más, el recorrido termina ahí.
-    private func correrTarjeta(_ intento: Int = 0, hay vistas: Int = 0) {
+    /// Una tarjeta: de vuelta en la lista, se toca la primera que aún no se tocó (por su texto: en listas largas que se
+    /// repintan, la posición no sirve), se lee su página y se vuelve. Si en la página no queda ninguna nueva, baja la lista;
+    /// cuando deja de moverse, la repasa UNA vez desde arriba y, si ni así aparece otra, termina (MacroReglas.trasFalta).
+    private func correrTarjeta(_ intento: Int = 0, quieta: Int = 0, repasada: Bool = false, bajadas: Int = 0, arriba: Bool = false) {
         let v = vuelta
         guard estado == .corriendo, let nav = ManosAlma.shared.nav, let filtro = plan.tarjeta else { return }
         let lista = plan.lista ?? ""
@@ -321,7 +322,7 @@ final class Macro: ObservableObject {
             nav.abrir(texto: lista)
             ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 1) { [weak self] _ in
                 guard let self, self.vuelta == v else { return }
-                self.correrTarjeta(intento + 1, hay: vistas)
+                self.correrTarjeta(intento + 1, quieta: quieta, repasada: repasada, bajadas: bajadas)
             }
             return
         }
@@ -329,20 +330,24 @@ final class Macro: ObservableObject {
         let c = Calendar.current.dateComponents([.year, .month], from: Date())
         let hoy = (anio: c.year ?? 2026, mes: c.month ?? 1)
         let antes = Date()
-        ManosAlma.shared.js("tocar_tarjeta", ["filtro": filtro, "n": hechas]) { [weak self] r in
+        ManosAlma.shared.js("tocar_nueva", ["filtro": filtro, "hechas": plan.claves ?? [], "desde_arriba": arriba]) { [weak self] r in
             guard let self, self.vuelta == v else { return }
             if r?["te_toca"] != nil { self.esperarAJuan(); return }
-            let hay = (r?["hay"] as? NSNumber)?.intValue ?? 0
-            if hay > 0 { self.plan.cuantas = MacroReglas.cuantasVistas(hay: hay, hechas: self.hechas, tope: self.plan.topeTarjetas) }
-            if (r?["falta"] as? Bool) == true {   // aún no cargó: la página ya bajó sola; mientras la lista crezca, se sigue esperando
-                let sig = MacroReglas.intentoTarjeta(intento, hay: hay, antes: vistas)
-                guard sig <= MacroReglas.intentosSinCrecer else {
+            if let k = r?["clave"] as? String, !k.isEmpty {   // tocada (o descartada): no se vuelve a tocar
+                self.plan.claves = (self.plan.claves ?? []) + [k]
+                let quedan = (r?["quedan"] as? NSNumber)?.intValue ?? 0
+                self.plan.cuantas = MacroReglas.cuantasVistas(hay: self.hechas + 1 + quedan, hechas: self.hechas + 1, tope: self.plan.topeTarjetas)
+            }
+            if (r?["falta"] as? Bool) == true {   // en la página no queda ninguna nueva: bajar, esperar o repasar desde arriba
+                let paso = MacroReglas.trasFalta(movio: (r?["movio"] as? Bool) == true, quieta: quieta, repasada: repasada, bajadas: bajadas)
+                let que = paso.0, q = paso.quieta, rep = paso.repasada
+                guard que != .terminar else {
                     self.plan.cuantas = self.hechas; self.poner(self.hallazgos.isEmpty ? .quieta : .terminada)
                     UINotificationFeedbackGenerator().notificationOccurred(.success); return
                 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                DispatchQueue.main.asyncAfter(deadline: .now() + (q == 0 ? 0.9 : 1.5)) { [weak self] in
                     guard let self, self.vuelta == v else { return }
-                    self.correrTarjeta(sig, hay: hay)
+                    self.correrTarjeta(intento, quieta: q, repasada: rep, bajadas: bajadas + 1, arriba: que == .desdeArriba)
                 }
                 return
             }

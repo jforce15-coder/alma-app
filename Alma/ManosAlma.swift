@@ -762,6 +762,54 @@ final class ManosAlma {
     despachar(e, pto);
     return { ok: true, texto: t, hay: l.length };
   }
+  /* Listas largas (PedidosYa, 7-dic-2026): la página solo deja el tramo que se ve y, al volver de un pedido, empieza otra
+     vez arriba; contar por posición se quedaba en 16. Cada tarjeta se reconoce por su texto: se toca la primera que no
+     está en «hechas»; si en la página no queda ninguna nueva, baja la lista (o toca «ver más») y dice si se movió. */
+  function claveTarjeta(e) { return llano(limpio(e.innerText || '', 300)); }
+  function scrollerDe(e) {
+    for (var p = e && e.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      var o = getComputedStyle(p).overflowY;
+      if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight + 4) return p;
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+  /* Al cargar más, el navegador «ancla» la vista y puede saltar varias pantallas de golpe: las tarjetas del medio nunca se
+     pintan y el recorrido se las brinca. Mientras recorre, la lista no se ancla (solo cambia cómo se desplaza, nada más). */
+  function sinAncla(sc) {
+    [document.documentElement, document.body, sc].forEach(function (e) { try { if (e && e.style) e.style.overflowAnchor = 'none'; } catch (x) {} });
+  }
+  function bajarLista() {
+    var mas = Array.prototype.filter.call(document.querySelectorAll('button,a,[role=button]'), function (b) {
+      return visible(b) && /^(ver|cargar|mostrar) m[aá]s( pedidos)?$/i.test(limpio(b.innerText || '')) && !riesgo(b);
+    })[0];
+    if (mas) { try { mas.scrollIntoView({ block: 'center' }); } catch (x) {} mas.click(); return true; }
+    /* De a una pantalla, como un dedo: un salto grande se brinca las tarjetas que la lista solo pinta al pasar. */
+    var todas = tarjetas(true), u = todas[todas.length - 1], sc = scrollerDe(u), antes = sc.scrollTop, antesW = window.scrollY;
+    sinAncla(sc);
+    var paso = Math.max(200, Math.min(sc.clientHeight || innerHeight, innerHeight) * 0.8);
+    if (sc === document.scrollingElement || sc === document.documentElement) { try { window.scrollBy(0, paso); } catch (x) {} }
+    else { try { sc.scrollTop = antes + paso; } catch (x) {} if (sc.scrollTop === antes) try { window.scrollBy(0, paso); } catch (x) {} }
+    return sc.scrollTop !== antes || window.scrollY !== antesW;
+  }
+  function arribaDelTodo() {
+    var todas = tarjetas(true), sc = scrollerDe(todas[0]);
+    try { sc.scrollTop = 0; } catch (x) {} try { window.scrollTo(0, 0); } catch (x) {}
+  }
+  function tocarNueva(filtro, hechas, desdeArriba) {
+    var pv = privada(); if (pv) return pv;
+    if (desdeArriba) { arribaDelTodo(); return { ok: false, falta: true, movio: true, arriba: true }; }
+    var ya = {}; (Array.isArray(hechas) ? hechas : []).forEach(function (k) { k = String(k); ya[k] = (ya[k] || 0) + 1; });
+    var l = tarjetasDe(filtro), cuenta = {}, nuevas = [];
+    l.forEach(function (e) { var k = claveTarjeta(e); cuenta[k] = (cuenta[k] || 0) + 1; if (cuenta[k] > (ya[k] || 0)) nuevas.push({ e: e, k: k }); });
+    if (!nuevas.length) return { ok: false, falta: true, hay: l.length, movio: bajarLista() };
+    var e = nuevas[0].e;
+    if (riesgo(e)) return { ok: false, riesgo: true, clave: nuevas[0].k, texto: limpio(e.innerText || '', 300) };
+    try { e.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (x) {}
+    var pto = tapado(e); if (pto.tapado) return { ok: false, tapado: true, tapado_por: pto.tapado_por, clave: nuevas[0].k, texto: limpio(e.innerText || '', 300) };
+    var t = limpio(e.innerText || '', 300);
+    despachar(e, pto);
+    return { ok: true, texto: t, clave: nuevas[0].k, quedan: nuevas.length - 1, hay: l.length };
+  }
   function textoPagina() {
     var pv = privada(); if (pv) return pv;
     var t = String(document.body ? document.body.innerText || '' : '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
@@ -783,6 +831,7 @@ final class ManosAlma {
       if (cmd === 'tocar_texto') return res(tocarTexto(a.texto));
       if (cmd === 'tarjetas') return res(contarTarjetas(a.filtro));
       if (cmd === 'tocar_tarjeta') return res(tocarTarjeta(a.filtro, a.n));
+      if (cmd === 'tocar_nueva') return res(tocarNueva(a.filtro, a.hechas, a.desde_arriba === true));
       if (cmd === 'texto') return res(textoPagina());
       if (cmd === 'limpiar') { limpiarSenal(); return res({ ok: true }); }
       return res({ error: 'No sé hacer «' + cmd + '».' });
