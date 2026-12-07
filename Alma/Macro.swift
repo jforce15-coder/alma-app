@@ -21,6 +21,10 @@ final class Macro: ObservableObject {
     @Published private(set) var ensenando = false
     /// Lo que Juan ha tocado mientras enseña, en orden (para Alma).
     @Published private(set) var leccion: [String] = []
+    /// Las macros que Juan ya enseñó (macros.json): se repiten sin volver a explicarlas.
+    @Published private(set) var recetas: [MacroReglas.Receta] = []
+    /// Algo que Juan tiene que saber de una macro guardada que no pudo empezar (se ve en la franja).
+    @Published private(set) var aviso = ""
     /// Dónde empezó a enseñar (la lista) y los enlaces que tenía a la vista en ese momento.
     private var lista = ""
     private var enlacesLista: [String] = []
@@ -37,6 +41,7 @@ final class Macro: ObservableObject {
             // Al abrir la app, un recorrido a medias queda en pausa: Juan decide si sigue.
             estado = g.estado == .terminada || g.plan.urls.isEmpty ? g.estado : .pausada
         }
+        if let d = try? Data(contentsOf: Macro.archivoRecetas), let r = try? JSONDecoder().decode([MacroReglas.Receta].self, from: d) { recetas = r }
         let c = NotificationCenter.default
         c.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self, self.estado == .corriendo || self.estado == .teToca else { return }
@@ -51,14 +56,15 @@ final class Macro: ObservableObject {
     var hechas: Int { hallazgos.count }
     var total: Int { plan.urls.count }
     var incompletas: Int { hallazgos.filter { !$0.nota.isEmpty }.count }
-    var aLaVista: Bool { estado != .quieta || ensenando }
+    var aLaVista: Bool { estado != .quieta || ensenando || !aviso.isEmpty }
+    func quitarAviso() { aviso = "" }
 
     // MARK: - Enseñar (el botón Macro)
 
     /// Juan toca el botón Macro con la lista abierta: desde aquí la app anota lo que él toca y se lo cuenta a Alma.
     func ensenar() {
         guard estado != .corriendo && estado != .teToca, let nav = ManosAlma.shared.nav, !nav.enInicio else { return }
-        ensenando = true; leccion = []; enlacesLista = []
+        ensenando = true; leccion = []; enlacesLista = []; aviso = ""
         lista = nav.web.url?.absoluteString ?? ""
         ManosAlma.shared.js("enlaces", ["filtro": ""]) { [weak self] r in self?.enlacesLista = r?["enlaces"] as? [String] ?? [] }
     }
@@ -104,7 +110,7 @@ final class Macro: ObservableObject {
 
     // MARK: - La herramienta de la voz (macro)
 
-    /// accion: empezar · estado · pausar · seguir · parar. Siempre contesta.
+    /// accion: leccion · empezar · guardadas · olvidar · estado · pausar · seguir · parar. Siempre contesta.
     func herramienta(_ p: [String: Any], _ fin: @escaping (String, Bool) -> Void) {
         let accion = ManosAlma.texto(p["accion"]).lowercased()
         switch accion {
@@ -114,6 +120,16 @@ final class Macro: ObservableObject {
         case "leccion":
             fin(ManosAlma.json(["ok": true, "ensenando": ensenando, "lista": lista, "pasos": leccion,
                                 "que": ensenando ? "Esto es lo que Juan ha tocado mientras te enseña." : "Juan no está enseñando ahora (el botón Macro del navegador)."]), false)
+        case "guardadas":
+            fin(ManosAlma.json(["ok": true, "guardadas": recetas.map { ["nombre": $0.nombre, "sitio": $0.sitio, "saca": $0.datos.map { $0.nombre }.joined(separator: ", ")] },
+                                "que": recetas.isEmpty ? "Todavía no hay macros guardadas. Juan enseña una con el botón Macro del navegador."
+                                    : "Estas son las macros que Juan ya enseñó. Para repetir una: accion empezar con su nombre, sin volver a explicarla."]), false)
+        case "olvidar":
+            guard let r = MacroReglas.buscar(ManosAlma.texto(p["nombre"]), en: recetas) else {
+                fin(ManosAlma.json(["error": "No encontré esa macro guardada. Mira los nombres con accion guardadas."]), true); return
+            }
+            olvidar(r)
+            fin(ManosAlma.json(["ok": true, "que": "Borré la macro «\(r.nombre)»."]), false)
         case "parar":
             let n = hechas; parar()
             fin(ManosAlma.json(["ok": true, "que": "Paré el recorrido. Quedaron guardadas \(n) páginas; Juan las ve y las comparte desde la franja del recorrido."]), false)
@@ -130,13 +146,22 @@ final class Macro: ObservableObject {
         guard estado != .corriendo && estado != .teToca else {
             fin(ManosAlma.json(["error": "Ya hay un recorrido en marcha. " + MacroReglas.resumen(plan, hechas: hechas, incompletas: incompletas, estado: estado)]), true); return
         }
+        // Sin enlaces y con el nombre de una guardada: se repite tal como Juan la enseñó.
+        if ManosAlma.texto(p["enlaces"]).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !ensenando, let r = MacroReglas.buscar(ManosAlma.texto(p["nombre"]), en: recetas) {
+            repetir(r) { n, error in
+                if let error { fin(ManosAlma.json(["error": error]), true); return }
+                fin(ManosAlma.json(["ok": true, "paginas": n, "que": "Empecé la macro guardada «\(r.nombre)»: \(n) páginas, \(MacroReglas.falta(n, toques: r.toques.count)). "
+                    + "Dile a Juan cuántas son y que ya puede colgar."]), false)
+            }
+            return
+        }
         guard let nav = ManosAlma.shared.nav, !nav.enInicio, let sitio = URL(string: lista)?.host ?? nav.web.url?.host else {
             fin(ManosAlma.json(["error": "No hay una página abierta. Abre primero la lista (por ejemplo, la de pedidos) y baja hasta que se vean todos los que hay que recorrer."]), true); return
         }
         if let m = nav.privada { fin(ManosAlma.teToca(m), false); return }
         let filtro = ManosAlma.texto(p["enlaces"]).trimmingCharacters(in: .whitespacesAndNewlines)
         guard filtro.count >= 3 else {
-            fin(ManosAlma.json(["error": "Falta enlaces: el pedazo de dirección que tienen las páginas a abrir (míralo con leer_pagina en uno de los enlaces de la lista)."]), true); return
+            fin(ManosAlma.json(["error": "Falta enlaces: el pedazo de dirección que tienen las páginas a abrir (míralo con leer_pagina en uno de los enlaces de la lista). Si es una macro que Juan ya enseñó, pasa su nombre (accion guardadas las lista)."]), true); return
         }
         let pedido = Int(ManosAlma.texto(p["maximo"])) ?? MacroReglas.maximo
         let tope = min(max(pedido, 1), MacroReglas.maximo)
@@ -152,14 +177,62 @@ final class Macro: ObservableObject {
             plan.urls = urls
             plan.datos = MacroReglas.campos(ManosAlma.texto(p["datos"]))
             plan.cuidados = String(ManosAlma.texto(p["cuidados"]).prefix(600))
-            self.plan = plan; self.hallazgos = []; self.pausaSola = false
-            self.ensenando = false; self.leccion = []
-            self.poner(.corriendo)
-            self.correr()
-            fin(ManosAlma.json(["ok": true, "paginas": urls.count,
+            // Queda guardada para la próxima vez (Juan, 7-dic-2026: no repetir la explicación).
+            let receta = MacroReglas.receta(plan, lista: self.lista.isEmpty ? (nav.web.url?.absoluteString ?? "") : self.lista, sitio: sitio)
+            plan.nombre = receta.nombre
+            self.recetas = MacroReglas.guardar(receta, en: self.recetas); self.guardarRecetas()
+            self.arrancar(plan)
+            fin(ManosAlma.json(["ok": true, "paginas": urls.count, "guardada": receta.nombre,
                                 "que": "Empecé el recorrido: \(urls.count) páginas, \(MacroReglas.falta(urls.count, toques: plan.toques.count)). "
+                                    + "Quedó guardada como «\(receta.nombre)» para repetirla sin volver a explicarla. "
                                     + "Dile a Juan cuántas son y que ya puede colgar: sigo sola mientras la app esté abierta y a la vista, "
                                     + "y si la página pide «soy humano» lo espero. El avance se ve arriba del navegador."]), false)
+        }
+    }
+
+    private func arrancar(_ plan: MacroReglas.Plan) {
+        self.plan = plan; hallazgos = []; pausaSola = false
+        ensenando = false; leccion = []; aviso = ""
+        poner(.corriendo)
+        correr()
+    }
+
+    // MARK: - Las macros guardadas
+
+    /// Repetir una macro guardada, sin llamada y sin explicación: recorre lo que la lista muestre ahora. Si Juan ya está
+    /// en ese sitio, usa la página abierta (bajó hasta donde quiere); si no, abre la lista guardada.
+    func repetir(_ r: MacroReglas.Receta, _ fin: ((Int, String?) -> Void)? = nil) {
+        func falla(_ t: String) { if fin == nil { aviso = t }; fin?(0, t) }
+        guard estado != .corriendo && estado != .teToca else { falla("Ya hay un recorrido en marcha."); return }
+        guard let nav = ManosAlma.shared.nav else { falla("El navegador no está abierto."); return }
+        if nav.privada != nil { falla("La página pide algo tuyo. Termina eso y vuelve a tocar la macro."); return }
+        ensenando = false; leccion = []; aviso = ""; enlacesLista = []; lista = r.lista
+        let listo: ([String]) -> Void = { [weak self] urls in
+            guard let self else { return }
+            guard !urls.isEmpty else { falla("No encontré páginas para «\(r.nombre)» en esta lista. Baja hasta que se vean y vuelve a tocarla."); return }
+            var plan = MacroReglas.Plan()
+            plan.nombre = r.nombre; plan.filtro = r.filtro; plan.toques = r.toques; plan.urls = urls; plan.datos = r.datos; plan.cuidados = r.cuidados
+            self.arrancar(plan)
+            fin?(urls.count, nil)
+        }
+        let aqui = nav.enInicio ? "" : NavegadorReglasSitio.base(nav.web.url?.host ?? "")
+        if aqui == r.sitio {
+            reunir(filtro: r.filtro, sitio: r.sitio, tope: MacroReglas.maximo, volver: true, listo)
+        } else {
+            guard !r.lista.isEmpty else { falla("Abre primero la lista de «\(r.nombre)» y vuelve a tocarla."); return }
+            nav.abrir(texto: r.lista)
+            ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 1.5) { [weak self] _ in
+                self?.reunir(filtro: r.filtro, sitio: r.sitio, tope: MacroReglas.maximo, volver: false, listo)
+            }
+        }
+    }
+
+    func olvidar(_ r: MacroReglas.Receta) { recetas.removeAll { $0.id == r.id }; guardarRecetas() }
+
+    private static var archivoRecetas: URL { archivo.deletingLastPathComponent().appendingPathComponent("macros.json") }
+    private func guardarRecetas() {
+        if let d = try? JSONEncoder().encode(recetas) {
+            try? d.write(to: Macro.archivoRecetas, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
     }
 
@@ -302,6 +375,7 @@ struct MacroFranja: View {
 
     private var titulo: String {
         if macro.ensenando { return "Enseñando a Alma" + (macro.leccion.isEmpty ? "" : " · \(macro.leccion.count) toques") }
+        if !macro.aviso.isEmpty && macro.estado == .quieta { return "La macro no empezó" }
         switch macro.estado {
         case .corriendo: return "Recorrido · \(macro.hechas) de \(macro.total)"
         case .pausada: return "En pausa · \(macro.hechas) de \(macro.total)"
@@ -312,6 +386,7 @@ struct MacroFranja: View {
     }
     private var detalle: String {
         if macro.ensenando { return "Haz el recorrido una vez y explícale. Ella lo repite después." }
+        if !macro.aviso.isEmpty && macro.estado == .quieta { return macro.aviso }
         switch macro.estado {
         case .corriendo: return "Faltan " + MacroReglas.falta(macro.total - macro.hechas, toques: macro.plan.toques.count) + ". Deja la app abierta."
         case .pausada: return "Toca seguir para continuar."
@@ -332,6 +407,8 @@ struct MacroFranja: View {
                 Spacer(minLength: 6)
                 if macro.ensenando {
                     boton("xmark", "Dejar de enseñar") { macro.dejarDeEnsenar() }
+                } else if !macro.aviso.isEmpty && macro.estado == .quieta {
+                    boton("xmark", "Cerrar el aviso") { macro.quitarAviso() }
                 }
                 if macro.estado == .corriendo || macro.estado == .teToca {
                     boton("pause.fill", "Pausar el recorrido") { macro.pausar() }

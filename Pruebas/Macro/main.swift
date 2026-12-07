@@ -96,6 +96,29 @@ do {
     revisa(M.fichaEnsenar.contains("NO toques") && M.fichaEnsenar.contains("accion: empezar"), "mientras Juan enseña, Alma mira y al final empieza")
 }
 
+// Las macros guardadas: se enseñan una vez y se repiten
+do {
+    var plan = M.Plan(); plan.nombre = "Pedidos del mes"; plan.filtro = "order-details"; plan.toques = ["Dirección de entrega"]
+    plan.urls = ["a", "b"]; plan.datos = M.campos("monto: Total a pagar"); plan.cuidados = "Solo insumos"
+    let r = M.receta(plan, lista: "https://www.sitio.example/mis-pedidos", sitio: "www.sitio.example")
+    revisa(r.nombre == "Pedidos del mes" && r.sitio == "sitio.example" && r.filtro == "order-details" && r.toques == plan.toques && r.datos == plan.datos && r.cuidados == "Solo insumos", "la receta guarda lo enseñado, no las páginas")
+    var sin = plan; sin.nombre = " "
+    revisa(M.receta(sin, lista: "", sitio: "m.sitio.example").nombre == "Recorrido de sitio.example", "sin nombre, lleva el del sitio")
+    var todas = M.guardar(r, en: [])
+    var otra = r; otra.nombre = "Facturas"
+    todas = M.guardar(otra, en: todas)
+    var nueva = r; nueva.nombre = "PEDIDOS del més"; nueva.cuidados = "Otro"
+    todas = M.guardar(nueva, en: todas)
+    revisa(todas.count == 2 && todas[0].cuidados == "Otro" && todas[1].nombre == "Facturas", "la del mismo nombre reemplaza a la anterior y la más nueva va primero")
+    var vacia = r; vacia.filtro = ""
+    revisa(M.guardar(vacia, en: todas).count == 2, "una sin enlaces no se guarda")
+    revisa(M.buscar("facturas", en: todas)?.nombre == "Facturas" && M.buscar("pedidos", en: todas)?.cuidados == "Otro", "se busca por nombre o por un pedazo")
+    revisa(M.buscar("e", en: todas) == nil && M.buscar("", en: todas) == nil && M.buscar("viajes", en: todas) == nil, "si calzan varias o ninguna, no adivina")
+    var muchas: [M.Receta] = []
+    for i in 0..<40 { var x = r; x.nombre = "M \(i)"; muchas = M.guardar(x, en: muchas) }
+    revisa(muchas.count == M.recetasMaximo && muchas[0].nombre == "M 39", "con tope: se quedan las más nuevas")
+}
+
 // Lo que se entrega y lo que Alma dice
 do {
     var plan = M.Plan(); plan.nombre = "Prueba"; plan.urls = ["a", "b"]; plan.cuidados = "Solo insumos"

@@ -269,6 +269,46 @@ enum MacroReglas {
         t.split(whereSeparator: { $0.isNewline }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
     /// Sin acentos y en minúsculas.
+    // MARK: - Las macros guardadas
+
+    /// Una macro que Juan ya enseñó, guardada para repetirla sin volver a explicarla: dónde está la lista, qué páginas
+    /// se abren, qué se toca en cada una y qué datos se sacan. No guarda páginas ni resultados: cada vez recorre lo que
+    /// la lista muestre en ese momento.
+    struct Receta: Codable, Equatable, Identifiable {
+        var nombre = ""
+        var sitio = ""              // «pedidosya.com.gt»
+        var lista = ""              // la página donde está la lista
+        var filtro = ""
+        var toques: [String] = []
+        var datos: [Campo] = []
+        var cuidados = ""
+        var id: String { MacroReglas.llano(nombre) }
+    }
+    static let recetasMaximo = 30
+
+    /// La receta de un recorrido que acaba de empezar. Sin nombre, lleva el del sitio.
+    static func receta(_ plan: Plan, lista: String, sitio: String) -> Receta {
+        let base = NavegadorReglasSitio.base(sitio)
+        let n = plan.nombre.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Receta(nombre: n.isEmpty ? "Recorrido de " + base : n, sitio: base, lista: lista, filtro: plan.filtro,
+                      toques: plan.toques, datos: plan.datos, cuidados: plan.cuidados)
+    }
+
+    /// Se guarda la más nueva primero; una con el mismo nombre reemplaza a la anterior.
+    static func guardar(_ r: Receta, en todas: [Receta]) -> [Receta] {
+        guard !r.filtro.isEmpty, !r.id.isEmpty else { return todas }
+        return Array(([r] + todas.filter { $0.id != r.id }).prefix(recetasMaximo))
+    }
+
+    /// La guardada que Juan nombró: el nombre exacto o, si solo una calza, un pedazo («pedidos» → «Pedidos de noviembre»).
+    static func buscar(_ nombre: String, en todas: [Receta]) -> Receta? {
+        let n = llano(nombre).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty else { return nil }
+        if let r = todas.first(where: { $0.id == n }) { return r }
+        let c = todas.filter { $0.id.contains(n) || n.contains($0.id) }
+        return c.count == 1 ? c[0] : nil
+    }
+
     static func llano(_ s: String) -> String {
         s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es")).lowercased()
     }

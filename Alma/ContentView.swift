@@ -324,7 +324,8 @@ struct ContentView: View {
                 }
                 // El botón Macro (Juan, 7-dic-2026): con la lista abierta, lo toca y le enseña a Alma el recorrido haciéndolo una vez.
                 if !nav.enInicio && !nav.esSpacio && !macro.aLaVista && nav.privada == nil {
-                    BotonMacro { macro.ensenar(); capturar() }
+                    BotonMacro(recetas: macro.recetas, ensenar: { macro.ensenar(); capturar() },
+                               repetir: { macro.repetir($0) }, olvidar: { macro.olvidar($0) })
                         .padding(.trailing, 6).padding(.top, 4)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .transition(.opacity)
@@ -518,21 +519,45 @@ extension BarraDireccion {
 /// ✕ arriba a la izquierda (debajo del área segura): cierra el navegador y vuelve al inicio de Alma.
 /// Se ve de 34 px, semitransparente oscuro; se toca en 44 px.
 /// El botón Macro del navegador: enseñarle a Alma un recorrido repetido (Macro.swift). Igual que el ✕, a la derecha.
+/// Con macros ya guardadas, el botón abre un menú: repetir una (sin llamada ni explicación), enseñar una nueva o borrar.
 struct BotonMacro: View {
-    let accion: () -> Void
+    let recetas: [MacroReglas.Receta]
+    let ensenar: () -> Void
+    let repetir: (MacroReglas.Receta) -> Void
+    let olvidar: (MacroReglas.Receta) -> Void
+
+    private var icono: some View {
+        Image(systemName: "repeat")
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Color.white)
+            .frame(width: 34, height: 34)
+            .background(Circle().fill(Color.black.opacity(0.45)))
+            .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+
     var body: some View {
-        Button(action: accion) {
-            Image(systemName: "repeat")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .frame(width: 34, height: 34)
-                .background(Circle().fill(Color.black.opacity(0.45)))
-                .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+        if recetas.isEmpty {
+            Button(action: ensenar) { icono }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Macro: enseñarle a Alma un recorrido para que lo repita")
+        } else {
+            Menu {
+                Section("Repetir una macro guardada") {
+                    ForEach(recetas) { r in
+                        Button { repetir(r) } label: { Label(r.nombre, systemImage: "play.fill") }
+                    }
+                }
+                Button(action: ensenar) { Label("Enseñar una nueva", systemImage: "plus") }
+                Menu {
+                    ForEach(recetas) { r in
+                        Button(role: .destructive) { olvidar(r) } label: { Label(r.nombre, systemImage: "trash") }
+                    }
+                } label: { Label("Borrar una guardada", systemImage: "trash") }
+            } label: { icono }
+            .accessibilityLabel("Macro: repetir un recorrido guardado o enseñar uno nuevo")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Macro: enseñarle a Alma un recorrido para que lo repita")
     }
 }
 
