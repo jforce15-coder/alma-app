@@ -25,6 +25,11 @@ final class Macro: ObservableObject {
     @Published private(set) var recetas: [MacroReglas.Receta] = []
     /// Algo que Juan tiene que saber de una macro guardada que no pudo empezar (se ve en la franja).
     @Published private(set) var aviso = ""
+    /// Cómo va la entrega a la hoja de gastos (se ve en la franja): "" = nada que decir.
+    @Published private(set) var hoja = ""
+    @Published private(set) var enviandoHoja = false
+    /// ¿Hay pedidos que van a la hoja?
+    var vaAHoja: Bool { !MacroReglas.paraHoja(hallazgos).isEmpty }
     /// Dónde empezó a enseñar (la lista) y los enlaces que tenía a la vista en ese momento.
     private var lista = ""
     private var enlacesLista: [String] = []
@@ -426,6 +431,33 @@ final class Macro: ObservableObject {
         estado = e
         UIApplication.shared.isIdleTimerDisabled = e == .corriendo || e == .teToca
         guardar()
+        if e == .terminada { enviarAHoja() } else if e == .quieta || e == .corriendo { hoja = "" }
+    }
+
+    /// Los pedidos del recorrido, a la hoja «insumos & gastos»: la app los entrega al Hub y Mi escribe una fila por pedido,
+    /// sin duplicar. Sola al terminar; con la tabla de la franja, cuando Juan quiera (también en pausa).
+    func enviarAHoja(_ intento: Int = 0) {
+        let pedidos = MacroReglas.paraHoja(hallazgos)
+        guard !pedidos.isEmpty, !enviandoHoja || intento > 0 else { return }
+        guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else {
+            hoja = MacroReglas.fraseHoja(ok: false, frase: nil, error: "session", sinRed: false); return
+        }
+        enviandoHoja = true; hoja = "Escribiendo \(pedidos.count) en la hoja…"
+        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 60
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["hub": 1, "action": "recorridoHoja", "app": "alma", "token": token, "session": sesion, "pedidos": pedidos])
+        URLSession.shared.dataTask(with: r) { [weak self] data, _, err in
+            let j = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if (j?["ocupada"] as? Bool) == true, intento < 2 {   // la hoja estaba ocupada: otro intento en unos segundos
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in self?.enviarAHoja(intento + 1) }
+                    return
+                }
+                self.enviandoHoja = false
+                self.hoja = MacroReglas.fraseHoja(ok: (j?["ok"] as? Bool) == true, frase: j?["frase"] as? String, error: j?["error"] as? String, sinRed: j == nil && err != nil)
+                if (j?["ok"] as? Bool) == true { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+            }
+        }.resume()
     }
 
     private func correr() {
@@ -530,9 +562,11 @@ struct MacroFranja: View {
         if !macro.aviso.isEmpty && macro.estado == .quieta { return macro.aviso }
         switch macro.estado {
         case .corriendo: return "Faltan " + MacroReglas.falta(macro.total - macro.hechas, toques: macro.plan.toques.count) + ". Deja la app abierta."
-        case .pausada: return "Toca seguir para continuar."
+        case .pausada: return macro.hoja.isEmpty ? "Toca seguir para continuar." : macro.hoja
         case .teToca: return "La página pide algo tuyo. Al terminar, sigo sola."
-        case .terminada: return macro.incompletas > 0 ? "\(macro.incompletas) con datos por revisar. Compártelo para cargarlo." : "Compártelo para cargarlo."
+        case .terminada:
+            if !macro.hoja.isEmpty { return macro.hoja }
+            return macro.incompletas > 0 ? "\(macro.incompletas) con datos por revisar. Compártelo para cargarlo." : "Compártelo para cargarlo."
         case .quieta: return ""
         }
     }
@@ -557,6 +591,9 @@ struct MacroFranja: View {
                 if macro.estado == .pausada {
                     boton("play.fill", "Seguir el recorrido") { macro.seguir() }
                     boton("stop.fill", "Parar el recorrido") { macro.parar() }
+                }
+                if macro.estado == .terminada || macro.estado == .pausada, macro.vaAHoja, !macro.enviandoHoja {
+                    boton("tablecells", "Escribir los pedidos en la hoja de gastos") { macro.enviarAHoja() }
                 }
                 if macro.estado == .terminada || macro.estado == .pausada, macro.hechas > 0 {
                     ShareLink(item: macro.paraCompartir, subject: Text("Recorrido de Alma")) {

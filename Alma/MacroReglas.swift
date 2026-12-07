@@ -317,6 +317,27 @@ enum MacroReglas {
         return s
     }
 
+    // MARK: - A la hoja (Juan, 7-dic-2026: «No quiero que me dé texto, quiero que las escriba en la hoja»)
+
+    /// ¿Esta página es un pedido de PedidosYa? Solo esos van a la hoja de gastos.
+    static func esPedido(_ url: String) -> Bool {
+        guard let c = URLComponents(string: url), c.scheme == "https", let h = c.host?.lowercased() else { return false }
+        let sitio = h == "pedidosya.com.gt" || h.hasSuffix(".pedidosya.com.gt") || h == "pedidosya.com" || h.hasSuffix(".pedidosya.com")
+        return sitio && (c.queryItems ?? []).contains { $0.name == "orderId" && !($0.value ?? "").isEmpty }
+    }
+    /// Lo que se entrega al Hub para la hoja «insumos & gastos»: un pedido por página, solo lo que la hoja necesita
+    /// (nunca el texto de la página). Sin pedidos de PedidosYa, nada.
+    static func paraHoja(_ hallazgos: [Hallazgo]) -> [[String: String]] {
+        hallazgos.filter { esPedido($0.url) }.map { ["orderId": $0.id, "orderUrl": $0.url, "fecha": $0.fecha, "monto": $0.monto, "direccion": $0.direccion] }
+    }
+    /// Lo que la franja dice de la entrega a la hoja.
+    static func fraseHoja(ok: Bool, frase: String?, error: String?, sinRed: Bool) -> String {
+        if ok, let f = frase, !f.isEmpty { return f }
+        if sinRed { return "No pude escribir en la hoja: sin red. Toca la tabla para intentarlo otra vez." }
+        if error == "session" { return "No pude escribir en la hoja: abre Alma con tu sesión y toca la tabla." }
+        return "No pude escribir en la hoja: " + (error.flatMap { $0.isEmpty ? nil : $0 } ?? "el Hub no contestó.") + " Toca la tabla para intentarlo otra vez."
+    }
+
     /// Lo que Alma recibe cuando pregunta cómo va (la herramienta macro con accion: estado).
     static func resumen(_ plan: Plan, hechas: Int, incompletas: Int, estado: Estado) -> String {
         let total = MacroReglas.total(plan)
