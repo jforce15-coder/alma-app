@@ -128,6 +128,20 @@ jobs:
           xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Pruebas/Navegador/main.swift -o /tmp/navegador
           /tmp/navegador
 
+      # La Macro del Navegador de Alma (Juan, 7-dic-2026): Alma empieza un recorrido en la llamada y la app lo repite sola,
+      # sin llamada, con ritmo humano; se detiene con «te toca a ti» y guarda fecha, monto, dirección y enlace. Lógica pura.
+      - name: Probar la Macro del navegador
+        if: env.SUBIR != 'true'
+        run: |
+          if ! grep -q 'if nombre == "macro" { Macro.shared.herramienta(p, fin); return }' Alma/ManosAlma.swift || ! grep -q "cmd === 'tocar_texto'" Alma/ManosAlma.swift; then
+            echo "::error file=Alma/ManosAlma.swift::La herramienta macro no llega a Macro.shared.herramienta o al JS de las manos le falta tocar_texto."; exit 1
+          fi
+          if ! grep -q 'if (riesgo(mejor)) return { ok: false, riesgo: true };' Alma/ManosAlma.swift; then
+            echo "::error file=Alma/ManosAlma.swift::La Macro solo lee: tocar_texto no puede tocar lo que compra, paga, envía, borra o confirma (riesgo)."; exit 1
+          fi
+          xcrun swiftc Alma/MacroReglas.swift Pruebas/Macro/main.swift -o /tmp/macro
+          /tmp/macro
+
       # Cuando iOS mata la página, la app nunca recarga a ciegas la raíz pesada ni la que ya murió hace menos de 90 s
       # (Juan, 6-dic-2026: «A problem repeatedly occurred on …/?conv=…»): va a la vista liviana. Lógica pura.
       - name: Probar la página que muere

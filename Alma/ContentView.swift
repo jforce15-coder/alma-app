@@ -32,6 +32,8 @@ struct ContentView: View {
     @ObservedObject private var mejora = MejoraCampo.shared
     /// Modo guiado: la tarjeta de datos para copiar (GuiaNavegador.swift); sigue aunque la llamada termine.
     @ObservedObject private var tarjeta = TarjetaDatos.shared
+    /// La Macro (Macro.swift): la franja del recorrido, arriba del navegador; sigue aunque la llamada termine.
+    @ObservedObject private var macro = Macro.shared
     /// La roca de Alma del navegador: la misma de las web apps, en una capa encima de la página.
     @StateObject private var roca = RocaNavegador()
     @State private var llamadaOculta = false
@@ -325,6 +327,11 @@ struct ContentView: View {
                 if !nav.enInicio, let m = nav.privada {
                     AvisoTeToca(motivo: m) { nav.listoPrivada() }
                         .padding(.top, 52)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
+                if !nav.enInicio && macro.aLaVista {
+                    MacroFranja()
+                        .padding(.top, nav.privada == nil ? 52 : 112)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 if !nav.enInicio && !tarjeta.datos.isEmpty {
