@@ -122,6 +122,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "prueba":   // Prueba guiada (Hub #1063, PruebaGuiada.swift): la voz local dice cada paso y escucha «funcionó», «no» o «algo raro»
             let pg = PruebaGuiada.shared
             pg.alEvento = { [weak self] e in self?.responder("AlmaPruebaGuiada.evento", [e]) }
+            pg.alNivel = { [weak self] v in self?.responder("AlmaVozFuera", [v]) }   // la voz del paso mueve la roca de la prueba (Hub #1411)
             pg.manejar(d)
         case "rueda":   // la rueda de la roca (Hub #1209 T6): lo que elegiste se abre directo
             guard m.frameInfo.isMainFrame else { return }   // nunca desde un iframe: una página de afuera no puede taparla y abrir el micrófono
