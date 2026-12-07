@@ -238,6 +238,35 @@ const motivo = p => p.evaluate(() => window.__almaPrivada().motivo);
   const t4 = await manos(q, 'tocar', { id });
   revisa(t4.tapado === true && /Ahora no|Abre la app/.test(t4.tapado_por || '') && !!t4.id_tapa, 'con un aviso encima, tocar dice qué lo tapa (sin tocar)');
   await q.close();
+  // 7-dic-2026: el recorrido se quedó en 16 de ~100 pedidos. Una lista larga como la de PedidosYa: carga de 10 en 10 al bajar y
+  // solo deja en la página el tramo que se ve (quita los de arriba). Al volver de un pedido, la lista empieza otra vez arriba.
+  // El recorrido tiene que tocar cada tarjeta de noviembre una vez, sin repetir, y terminar al final. Datos inventados.
+  for (const caja of [false, true]) {
+    const larga = await abrir('<h1>Mis pedidos</h1>' + (caja ? '<div id="caja" style="height:700px;overflow-y:auto">' : '<div id="caja">') + '<div id="arriba"></div><div id="v"></div><div id="abajo"></div></div><script>' +
+      'const C = ' + (caja ? 'caja' : 'null') + ', Y = () => C ? C.scrollTop : scrollY, ALTURA = () => C ? C.clientHeight : innerHeight, TOTAL = () => C ? C.scrollHeight : document.body.scrollHeight;' +
+      'const T = []; for (let i = 0; i < 5; i++) T.push((5 - i) + " de dic"); for (let i = 0; i < 60; i++) T.push((30 - Math.floor(i / 2)) + " de nov");' +
+      'for (let i = 0; i < 4; i++) T.push("31 de oct");' +
+      'const ALTO = 120; let cargadas = 10; window.__t = [];' +
+      'function pinta() { const de = Math.max(0, Math.floor(Y() / ALTO) - 3), a = Math.min(cargadas, de + 16);' +
+      '  arriba.style.height = (de * ALTO) + "px"; abajo.style.height = ((cargadas - a) * ALTO) + "px";' +
+      '  v.innerHTML = ""; for (let i = de; i < a; i++) { const c = document.createElement("div"); c.style.cssText = "cursor:pointer;height:" + (ALTO - 2) + "px;border:1px solid #ccc";' +
+      '    c.innerHTML = "<span>Entregado</span> <b>" + T[i] + "</b> Tienda " + i + " Q " + (10 + i) + ".50 <button>Repetir</button>"; c.onclick = ev => { if (ev.target.tagName !== "BUTTON") window.__t.push(i); }; v.appendChild(c); }' +
+      '  if (Y() + ALTURA() > TOTAL() - 200 && cargadas < T.length) setTimeout(() => { cargadas = Math.min(T.length, cargadas + 10); pinta(); }, 50); }' +
+      '(C || window).addEventListener("scroll", pinta); pinta(); window.__volver = () => { cargadas = 10; if (C) C.scrollTop = 0; scrollTo(0, 0); pinta(); };</script>');
+    // Misma regla que MacroReglas.trasFalta: baja mientras se mueva; quieta 4 vueltas → UNA vez arriba a repasar; luego, fin.
+    const claves = []; let vueltas = 0, quieta = 0, repasada = false, arriba = false, fin = false;
+    while (vueltas++ < 3000) {
+      const r = await manos(larga, 'tocar_nueva', { filtro: 'de nov', hechas: claves, desde_arriba: arriba }); arriba = false;
+      if (r.ok) { claves.push(r.clave); quieta = 0; repasada = false; await larga.evaluate(() => window.__volver()); continue; }
+      if (!r.falta) break;
+      if (r.movio) quieta = 0; else if (++quieta >= 4) { if (repasada) { fin = true; break; } repasada = true; quieta = 0; arriba = true; }
+      await new Promise(z => setTimeout(z, 120));
+    }
+    const tocadas = await larga.evaluate(() => window.__t);
+    revisa(fin && tocadas.length === 60 && new Set(tocadas).size === 60 && tocadas.every(i => i >= 5 && i < 65), (caja ? 'en un recuadro con su propio desplazamiento: ' : '') + 'lista larga que quita lo de arriba: toca las 60 de noviembre una vez cada una y termina al final (tocó ' + tocadas.length + ')');
+    revisa(new Set(claves).size === 60 && claves.every(k => /de nov/.test(k)), (caja ? '(recuadro) ' : '') + '…recordando cada una por su texto (las que la página se saltó entran en el repaso, al final)');
+    await larga.close();
+  }
 }
 
 await navegador.close(); servidor.close();

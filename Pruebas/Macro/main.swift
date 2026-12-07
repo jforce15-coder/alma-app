@@ -160,7 +160,17 @@ do {
     revisa(M.sigue(viejo, hechas: 5) && !M.sigue(viejo, hechas: 6), "un recorrido guardado sin tope termina en las contadas")
     revisa(M.sigue(enlaces, hechas: 1) && !M.sigue(enlaces, hechas: 2), "por enlaces termina en el último enlace")
     revisa(M.cuantasVistas(hay: 26, hechas: 6, tope: M.maximo) == 26 && M.cuantasVistas(hay: 900, hechas: 6, tope: M.maximo) == M.maximo && M.cuantasVistas(hay: 3, hechas: 6, tope: 150) == 6, "el total crece con la lista, sin pasar del tope ni bajar de lo hecho")
-    revisa(M.intentoTarjeta(4, hay: 26, antes: 16) == 1 && M.intentoTarjeta(4, hay: 16, antes: 16) == 5 && M.intentosSinCrecer >= 4, "mientras la lista crezca sigue esperando; si no crece, se rinde pronto")
+    // «Solo hizo 16 y esos no son ni la mitad» (7-dic-2026): la lista quita lo de arriba; se baja mientras se mueva, se repasa UNA vez desde arriba y luego fin.
+    let tf1 = M.trasFalta(movio: true, quieta: 3, repasada: false, bajadas: 10)
+    revisa(tf1.0 == .bajar && tf1.quieta == 0 && !tf1.repasada, "mientras la página se mueva, sigue bajando")
+    let tf2 = M.trasFalta(movio: false, quieta: 0, repasada: false, bajadas: 10)
+    revisa(tf2.0 == .bajar && tf2.quieta == 1 && !tf2.repasada && M.trasFalta(movio: false, quieta: M.esperasQuieta - 2, repasada: false, bajadas: 10).0 == .bajar, "quieta, espera unas vueltas (algo puede estar cargando)")
+    let tf3 = M.trasFalta(movio: false, quieta: M.esperasQuieta - 1, repasada: false, bajadas: 10)
+    revisa(tf3.0 == .desdeArriba && tf3.quieta == 0 && tf3.repasada, "quieta del todo: repasa UNA vez desde arriba (la página pudo saltarse tarjetas)")
+    revisa(M.trasFalta(movio: false, quieta: M.esperasQuieta - 1, repasada: true, bajadas: 10).0 == .terminar && M.trasFalta(movio: true, quieta: 0, repasada: false, bajadas: M.maxBajadas).0 == .terminar, "ya repasada y sin nuevas, o demasiadas bajadas: termina")
+    var conClaves = M.Plan(); conClaves.tarjeta = "de nov"; conClaves.claves = ["entregado 30 de nov tienda a"]
+    let guardado = try! JSONDecoder().decode(M.Plan.self, from: JSONEncoder().encode(conClaves))
+    revisa(guardado.claves == conClaves.claves, "las tarjetas ya tocadas se guardan con el recorrido (sobrevive a una pausa)")
     revisa(M.mismaPagina("https://www.sitio.example/my-orders/", "https://www.sitio.example/my-orders#x") && !M.mismaPagina("https://www.sitio.example/order-details?orderId=1", "https://www.sitio.example/my-orders") && !M.mismaPagina("", ""), "sabe si sigue en la lista o entró a un pedido")
     revisa(M.filtroTarjetas(" Todas ") == "" && M.filtroTarjetas("*") == "" && M.filtroTarjetas(" de nov ") == "de nov", "«todas» o «*» es sin filtro")
     let tarjeta = "Entregado lun 30 de nov Tienda de Prueba - Z10 Q 99.50 Ahorraste Q 5 Opinar Repetir"
