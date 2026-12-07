@@ -25,6 +25,11 @@ final class Macro: ObservableObject {
     @Published private(set) var recetas: [MacroReglas.Receta] = []
     /// Algo que Juan tiene que saber de una macro guardada que no pudo empezar (se ve en la franja).
     @Published private(set) var aviso = ""
+    /// Cómo va la entrega a la hoja de gastos (se ve en la franja): "" = nada que decir.
+    @Published private(set) var hoja = ""
+    @Published private(set) var enviandoHoja = false
+    /// ¿Hay pedidos que van a la hoja?
+    var vaAHoja: Bool { !MacroReglas.paraHoja(hallazgos).isEmpty }
     /// Dónde empezó a enseñar (la lista) y los enlaces que tenía a la vista en ese momento.
     private var lista = ""
     private var enlacesLista: [String] = []
@@ -277,14 +282,15 @@ final class Macro: ObservableObject {
         if nav.privada != nil { fin(0, "La página pide algo tuyo. Termina eso y vuelve a empezar."); return }
         ManosAlma.shared.js("tarjetas", ["filtro": filtro]) { [weak self] r in
             guard let self else { return }
-            let n = min((r?["cuantas"] as? NSNumber)?.intValue ?? 0, min(max(tope, 1), MacroReglas.maximo))
+            let limite = min(max(tope, 1), MacroReglas.maximo)
+            let n = min((r?["cuantas"] as? NSNumber)?.intValue ?? 0, limite)
             guard n > 0 else {
                 fin(0, filtro.isEmpty ? "En esta página no veo tarjetas que se toquen. Abre la lista y baja hasta que carguen."
                     : "En esta lista no veo tarjetas con «\(filtro)». Baja hasta que carguen o prueba con otro texto."); return
             }
             var plan = MacroReglas.Plan()
             plan.nombre = String(nombre.prefix(60)); plan.datos = datos; plan.cuidados = String(cuidados.prefix(600))
-            plan.tarjeta = filtro; plan.cuantas = n; plan.lista = u.absoluteString
+            plan.tarjeta = filtro; plan.cuantas = n; plan.topeTarjetas = limite; plan.lista = u.absoluteString
             let receta = MacroReglas.receta(plan, lista: u.absoluteString, sitio: sitio)
             plan.nombre = receta.nombre
             self.recetas = MacroReglas.guardar(receta, en: self.recetas); self.guardarRecetas()
@@ -295,7 +301,7 @@ final class Macro: ObservableObject {
 
     /// Una tarjeta: de vuelta en la lista, se toca la que sigue, se lee su página y se vuelve. Si la tarjeta aún no cargó
     /// (listas que cargan al bajar), la página baja y se reintenta; si ya no hay más, el recorrido termina ahí.
-    private func correrTarjeta(_ intento: Int = 0) {
+    private func correrTarjeta(_ intento: Int = 0, hay vistas: Int = 0) {
         let v = vuelta
         guard estado == .corriendo, let nav = ManosAlma.shared.nav, let filtro = plan.tarjeta else { return }
         let lista = plan.lista ?? ""
@@ -315,7 +321,7 @@ final class Macro: ObservableObject {
             nav.abrir(texto: lista)
             ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 1) { [weak self] _ in
                 guard let self, self.vuelta == v else { return }
-                self.correrTarjeta(intento + 1)
+                self.correrTarjeta(intento + 1, hay: vistas)
             }
             return
         }
@@ -326,11 +332,17 @@ final class Macro: ObservableObject {
         ManosAlma.shared.js("tocar_tarjeta", ["filtro": filtro, "n": hechas]) { [weak self] r in
             guard let self, self.vuelta == v else { return }
             if r?["te_toca"] != nil { self.esperarAJuan(); return }
-            if (r?["falta"] as? Bool) == true {   // aún no cargó: la página ya bajó sola
-                guard intento < 10 else { self.plan.cuantas = self.hechas; self.poner(self.hallazgos.isEmpty ? .quieta : .terminada); return }
+            let hay = (r?["hay"] as? NSNumber)?.intValue ?? 0
+            if hay > 0 { self.plan.cuantas = MacroReglas.cuantasVistas(hay: hay, hechas: self.hechas, tope: self.plan.topeTarjetas) }
+            if (r?["falta"] as? Bool) == true {   // aún no cargó: la página ya bajó sola; mientras la lista crezca, se sigue esperando
+                let sig = MacroReglas.intentoTarjeta(intento, hay: hay, antes: vistas)
+                guard sig <= MacroReglas.intentosSinCrecer else {
+                    self.plan.cuantas = self.hechas; self.poner(self.hallazgos.isEmpty ? .quieta : .terminada)
+                    UINotificationFeedbackGenerator().notificationOccurred(.success); return
+                }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
                     guard let self, self.vuelta == v else { return }
-                    self.correrTarjeta(intento + 1)
+                    self.correrTarjeta(sig, hay: hay)
                 }
                 return
             }
@@ -396,7 +408,7 @@ final class Macro: ObservableObject {
     func pausar() { guard estado == .corriendo || estado == .teToca else { return }; pausaSola = false; poner(.pausada) }
     func seguir() {
         guard estado == .pausada else { return }
-        guard hechas < total else { poner(.terminada); return }
+        guard MacroReglas.sigue(plan, hechas: hechas) else { plan.cuantas = plan.tarjeta != nil ? hechas : plan.cuantas; poner(.terminada); return }
         pausaSola = false; poner(.corriendo); correr()
     }
     func parar() { poner(hallazgos.isEmpty ? .quieta : .terminada) }
@@ -419,12 +431,39 @@ final class Macro: ObservableObject {
         estado = e
         UIApplication.shared.isIdleTimerDisabled = e == .corriendo || e == .teToca
         guardar()
+        if e == .terminada { enviarAHoja() } else if e == .quieta || e == .corriendo { hoja = "" }
+    }
+
+    /// Los pedidos del recorrido, a la hoja «insumos & gastos»: la app los entrega al Hub y Mi escribe una fila por pedido,
+    /// sin duplicar. Sola al terminar; con la tabla de la franja, cuando Juan quiera (también en pausa).
+    func enviarAHoja(_ intento: Int = 0) {
+        let pedidos = MacroReglas.paraHoja(hallazgos)
+        guard !pedidos.isEmpty, !enviandoHoja || intento > 0 else { return }
+        guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else {
+            hoja = MacroReglas.fraseHoja(ok: false, frase: nil, error: "session", sinRed: false); return
+        }
+        enviandoHoja = true; hoja = "Escribiendo \(pedidos.count) en la hoja…"
+        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 60
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["hub": 1, "action": "recorridoHoja", "app": "alma", "token": token, "session": sesion, "pedidos": pedidos])
+        URLSession.shared.dataTask(with: r) { [weak self] data, _, err in
+            let j = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if (j?["ocupada"] as? Bool) == true, intento < 2 {   // la hoja estaba ocupada: otro intento en unos segundos
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in self?.enviarAHoja(intento + 1) }
+                    return
+                }
+                self.enviandoHoja = false
+                self.hoja = MacroReglas.fraseHoja(ok: (j?["ok"] as? Bool) == true, frase: j?["frase"] as? String, error: j?["error"] as? String, sinRed: j == nil && err != nil)
+                if (j?["ok"] as? Bool) == true { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+            }
+        }.resume()
     }
 
     private func correr() {
         let v = vuelta
         guard estado == .corriendo else { return }
-        guard hechas < total else { poner(.terminada); UINotificationFeedbackGenerator().notificationOccurred(.success); return }
+        guard MacroReglas.sigue(plan, hechas: hechas) else { plan.cuantas = plan.tarjeta != nil ? hechas : plan.cuantas; poner(.terminada); UINotificationFeedbackGenerator().notificationOccurred(.success); return }
         guard let nav = ManosAlma.shared.nav, UIApplication.shared.applicationState == .active else { pausaSola = true; poner(.pausada); return }
         if plan.tarjeta != nil { correrTarjeta(); return }
         let url = plan.urls[hechas]
@@ -523,9 +562,11 @@ struct MacroFranja: View {
         if !macro.aviso.isEmpty && macro.estado == .quieta { return macro.aviso }
         switch macro.estado {
         case .corriendo: return "Faltan " + MacroReglas.falta(macro.total - macro.hechas, toques: macro.plan.toques.count) + ". Deja la app abierta."
-        case .pausada: return "Toca seguir para continuar."
+        case .pausada: return macro.hoja.isEmpty ? "Toca seguir para continuar." : macro.hoja
         case .teToca: return "La página pide algo tuyo. Al terminar, sigo sola."
-        case .terminada: return macro.incompletas > 0 ? "\(macro.incompletas) con datos por revisar. Compártelo para cargarlo." : "Compártelo para cargarlo."
+        case .terminada:
+            if !macro.hoja.isEmpty { return macro.hoja }
+            return macro.incompletas > 0 ? "\(macro.incompletas) con datos por revisar. Compártelo para cargarlo." : "Compártelo para cargarlo."
         case .quieta: return ""
         }
     }
@@ -550,6 +591,9 @@ struct MacroFranja: View {
                 if macro.estado == .pausada {
                     boton("play.fill", "Seguir el recorrido") { macro.seguir() }
                     boton("stop.fill", "Parar el recorrido") { macro.parar() }
+                }
+                if macro.estado == .terminada || macro.estado == .pausada, macro.vaAHoja, !macro.enviandoHoja {
+                    boton("tablecells", "Escribir los pedidos en la hoja de gastos") { macro.enviarAHoja() }
                 }
                 if macro.estado == .terminada || macro.estado == .pausada, macro.hechas > 0 {
                     ShareLink(item: macro.paraCompartir, subject: Text("Recorrido de Alma")) {

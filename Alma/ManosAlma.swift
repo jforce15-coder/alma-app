@@ -753,7 +753,7 @@ final class ManosAlma {
   function tocarTarjeta(filtro, n) {
     var pv = privada(); if (pv) return pv;
     var l = tarjetasDe(filtro); n = Number(n) || 0;
-    if (n >= l.length) { try { window.scrollTo(0, document.documentElement.scrollHeight); } catch (x) {} return { ok: false, falta: true, hay: l.length }; }
+    if (n >= l.length) { try { var tt = tarjetas(true), u = tt[tt.length - 1]; if (u) u.scrollIntoView({ block: 'end' }); window.scrollTo(0, document.documentElement.scrollHeight); } catch (x) {} return { ok: false, falta: true, hay: l.length }; }
     var e = l[n];
     if (riesgo(e)) return { ok: false, riesgo: true };
     try { e.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (x) {}

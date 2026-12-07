@@ -145,6 +145,22 @@ do {
     revisa(M.total(plan) == 12 && M.resumen(plan, hechas: 3, incompletas: 0, estado: .corriendo).contains("3 de 12"), "por tarjetas, el total es el de las tarjetas contadas")
     var enlaces = M.Plan(); enlaces.urls = ["a", "b"]
     revisa(M.total(enlaces) == 2, "por enlaces, el total sigue siendo el de los enlaces")
+    // 7-dic-2026: «No quiero que me dé texto, quiero que las escriba en la hoja». Datos inventados.
+    let ped = M.Hallazgo(url: "https://www.pedidosya.com.gt/order-details?orderId=1000000001&origin=myOrders", id: "1000000001", fecha: "2026-11-03", monto: "99.50", direccion: "Calle 1 2-03 Depto. 12", texto: "TODO EL TEXTO", nota: "")
+    let otra = M.Hallazgo(url: "https://www.sitio.example/pagina?orderId=5", id: "5", fecha: "2026-11-03", monto: "1.00", direccion: "", texto: "", nota: "")
+    let enLista = M.Hallazgo(url: "https://www.pedidosya.com.gt/my-orders", id: "", fecha: "", monto: "", direccion: "", texto: "", nota: "no abrió")
+    let aHoja = M.paraHoja([ped, otra, enLista])
+    revisa(aHoja.count == 1 && aHoja[0]["orderId"] == "1000000001" && aHoja[0]["monto"] == "99.50" && aHoja[0]["direccion"] == "Calle 1 2-03 Depto. 12" && aHoja[0]["texto"] == nil && aHoja[0].count == 5 && M.paraHoja([otra, enLista]).isEmpty, "a la hoja van solo los pedidos de PedidosYa, sin el texto de la página")
+    revisa(M.esPedido("https://www.pedidosya.com.gt/order-details?orderId=1") && !M.esPedido("http://www.pedidosya.com.gt/order-details?orderId=1") && !M.esPedido("https://www.pedidosya.com.gt/my-orders") && !M.esPedido("https://www.sitio.example/pedidosya?orderId=1") && !M.esPedido("https://pedidosya.falso.example/x?orderId=1"), "un pedido es una página https de PedidosYa con su número")
+    revisa(M.fraseHoja(ok: true, frase: "En la hoja: 6 pedidos nuevos.", error: nil, sinRed: false) == "En la hoja: 6 pedidos nuevos." && M.fraseHoja(ok: false, frase: nil, error: nil, sinRed: true).contains("sin red") && M.fraseHoja(ok: false, frase: nil, error: "session", sinRed: false).contains("sesión") && M.fraseHoja(ok: false, frase: nil, error: "La hoja está ocupada.", sinRed: false).contains("ocupada"), "la franja dice cómo quedó la hoja o por qué no se pudo")
+    // 7-dic-2026: contó 6 tarjetas al empezar y paró ahí, aunque la lista cargaba muchas más al bajar.
+    var corto = M.Plan(); corto.tarjeta = ""; corto.cuantas = 6; corto.topeTarjetas = M.maximo
+    revisa(M.sigue(corto, hechas: 6) && M.sigue(corto, hechas: 40) && !M.sigue(corto, hechas: M.maximo), "por tarjetas no para en las contadas al empezar: sigue hasta el tope")
+    var viejo = M.Plan(); viejo.tarjeta = ""; viejo.cuantas = 6
+    revisa(M.sigue(viejo, hechas: 5) && !M.sigue(viejo, hechas: 6), "un recorrido guardado sin tope termina en las contadas")
+    revisa(M.sigue(enlaces, hechas: 1) && !M.sigue(enlaces, hechas: 2), "por enlaces termina en el último enlace")
+    revisa(M.cuantasVistas(hay: 26, hechas: 6, tope: M.maximo) == 26 && M.cuantasVistas(hay: 900, hechas: 6, tope: M.maximo) == M.maximo && M.cuantasVistas(hay: 3, hechas: 6, tope: 150) == 6, "el total crece con la lista, sin pasar del tope ni bajar de lo hecho")
+    revisa(M.intentoTarjeta(4, hay: 26, antes: 16) == 1 && M.intentoTarjeta(4, hay: 16, antes: 16) == 5 && M.intentosSinCrecer >= 4, "mientras la lista crezca sigue esperando; si no crece, se rinde pronto")
     revisa(M.mismaPagina("https://www.sitio.example/my-orders/", "https://www.sitio.example/my-orders#x") && !M.mismaPagina("https://www.sitio.example/order-details?orderId=1", "https://www.sitio.example/my-orders") && !M.mismaPagina("", ""), "sabe si sigue en la lista o entró a un pedido")
     revisa(M.filtroTarjetas(" Todas ") == "" && M.filtroTarjetas("*") == "" && M.filtroTarjetas(" de nov ") == "de nov", "«todas» o «*» es sin filtro")
     let tarjeta = "Entregado lun 30 de nov Tienda de Prueba - Z10 Q 99.50 Ahorraste Q 5 Opinar Repetir"
