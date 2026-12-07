@@ -301,7 +301,7 @@ final class Macro: ObservableObject {
 
     /// Una tarjeta: de vuelta en la lista, se toca la que sigue, se lee su página y se vuelve. Si la tarjeta aún no cargó
     /// (listas que cargan al bajar), la página baja y se reintenta; si ya no hay más, el recorrido termina ahí.
-    private func correrTarjeta(_ intento: Int = 0, hay antes: Int = 0) {
+    private func correrTarjeta(_ intento: Int = 0, hay vistas: Int = 0) {
         let v = vuelta
         guard estado == .corriendo, let nav = ManosAlma.shared.nav, let filtro = plan.tarjeta else { return }
         let lista = plan.lista ?? ""
@@ -321,7 +321,7 @@ final class Macro: ObservableObject {
             nav.abrir(texto: lista)
             ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 1) { [weak self] _ in
                 guard let self, self.vuelta == v else { return }
-                self.correrTarjeta(intento + 1, hay: antes)
+                self.correrTarjeta(intento + 1, hay: vistas)
             }
             return
         }
@@ -335,7 +335,7 @@ final class Macro: ObservableObject {
             let hay = (r?["hay"] as? NSNumber)?.intValue ?? 0
             if hay > 0 { self.plan.cuantas = MacroReglas.cuantasVistas(hay: hay, hechas: self.hechas, tope: self.plan.topeTarjetas) }
             if (r?["falta"] as? Bool) == true {   // aún no cargó: la página ya bajó sola; mientras la lista crezca, se sigue esperando
-                let sig = MacroReglas.intentoTarjeta(intento, hay: hay, antes: antes)
+                let sig = MacroReglas.intentoTarjeta(intento, hay: hay, antes: vistas)
                 guard sig <= MacroReglas.intentosSinCrecer else {
                     self.plan.cuantas = self.hechas; self.poner(self.hallazgos.isEmpty ? .quieta : .terminada)
                     UINotificationFeedbackGenerator().notificationOccurred(.success); return
