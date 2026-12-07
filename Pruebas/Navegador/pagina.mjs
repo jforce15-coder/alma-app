@@ -220,6 +220,17 @@ const motivo = p => p.evaluate(() => window.__almaPrivada().motivo);
   const t3 = await manos(p, 'tocar_texto', { texto: 'Entregado' });
   revisa(t3.ok === true && !t3.riesgo, 'tocar_texto «Entregado» no responde riesgo');
   await p.close();
+  // El Macro en una lista sin enlaces: cuenta las tarjetas (todas o las de un mes) y las toca por su orden.
+  const m = await abrir('<h1>Mis pedidos</h1>' + [['5 de dic', 'A'], ['30 de nov', 'B'], ['29 de nov', 'C'], ['28 de nov', 'D']].map(([f, n]) =>
+    '<div class="c" data-n="' + n + '" style="cursor:pointer;padding:60px 16px;border:1px solid #ccc"><span>Entregado</span> <b>' + f + '</b> Tienda ' + n + ' Q 80.10 <button>Opinar</button><button>Repetir</button></div>').join('') +
+    '<script>window.__t = []; document.querySelectorAll(".c").forEach(c => c.addEventListener("click", ev => { if (ev.target.tagName !== "BUTTON") window.__t.push(c.dataset.n); }));</script>');
+  const c0 = await manos(m, 'tarjetas', {}), c1 = await manos(m, 'tarjetas', { filtro: 'de nov' });
+  revisa(c0.cuantas === 4 && c1.cuantas === 3 && /30 de nov/.test(c1.muestra[0]), 'el Macro cuenta las tarjetas: 4 en total, 3 «de nov»');
+  const k1 = await manos(m, 'tocar_tarjeta', { filtro: 'de nov', n: 1 });
+  revisa(k1.ok === true && /29 de nov/.test(k1.texto) && (await m.evaluate(() => window.__t.join())) === 'C', 'toca la segunda de noviembre (y no un botón de adentro), y devuelve su texto');
+  const k9 = await manos(m, 'tocar_tarjeta', { filtro: 'de nov', n: 9 });
+  revisa(k9.ok === false && k9.falta === true && k9.hay === 3 && (await m.evaluate(() => window.__t.length)) === 1, 'si esa tarjeta no ha cargado, no toca nada y lo dice');
+  await m.close();
   const q = await abrir('<div style="height:900px"></div><div id="card" style="cursor:pointer;padding:16px">Otro restaurante · Entregado · Q80</div><div style="height:900px"></div>' +
     '<div id="tapa" style="position:fixed;left:0;right:0;top:0;bottom:0;background:#fff">Abre la app <button>Ahora no</button></div>');
   const rq = await manos(q, 'leer');

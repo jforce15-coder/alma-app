@@ -45,7 +45,7 @@ final class Macro: ObservableObject {
         if let d = try? Data(contentsOf: Macro.archivo), let g = try? JSONDecoder().decode(Guardado.self, from: d) {
             plan = g.plan; hallazgos = g.hallazgos
             // Al abrir la app, un recorrido a medias queda en pausa: Juan decide si sigue.
-            estado = g.estado == .terminada || g.plan.urls.isEmpty ? g.estado : .pausada
+            estado = g.estado == .terminada || MacroReglas.total(g.plan) == 0 ? g.estado : .pausada
         }
         if let d = try? Data(contentsOf: Macro.archivoRecetas), let r = try? JSONDecoder().decode([MacroReglas.Receta].self, from: d) { recetas = r }
         let c = NotificationCenter.default
@@ -60,7 +60,7 @@ final class Macro: ObservableObject {
     }
 
     var hechas: Int { hallazgos.count }
-    var total: Int { plan.urls.count }
+    var total: Int { MacroReglas.total(plan) }
     var incompletas: Int { hallazgos.filter { !$0.nota.isEmpty }.count }
     var aLaVista: Bool { estado != .quieta || ensenando || !aviso.isEmpty }
     func quitarAviso() { aviso = "" }
@@ -161,6 +161,17 @@ final class Macro: ObservableObject {
             }
             return
         }
+        // Lista sin enlaces (cada pedido es una tarjeta que se toca): se recorre por tarjetas.
+        if p["tarjetas"] != nil, !ManosAlma.texto(p["tarjetas"]).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let pedido = Int(ManosAlma.texto(p["maximo"])) ?? MacroReglas.maximo
+            empezarTarjetas(filtro: MacroReglas.filtroTarjetas(ManosAlma.texto(p["tarjetas"])), nombre: ManosAlma.texto(p["nombre"]),
+                            datos: MacroReglas.campos(ManosAlma.texto(p["datos"])), cuidados: ManosAlma.texto(p["cuidados"]), tope: pedido) { n, error in
+                if let error { self.falla(error, fin); return }
+                fin(ManosAlma.json(["ok": true, "paginas": n, "que": "Empecé el recorrido por tarjetas: \(n), \(MacroReglas.falta(n, toques: 0)). "
+                    + "Toco cada una, leo su página y vuelvo a la lista. Dile a Juan cuántas son y que ya puede colgar: sigo sola con la app abierta."]), false)
+            }
+            return
+        }
         guard let nav = ManosAlma.shared.nav, !nav.enInicio, let sitio = URL(string: lista)?.host ?? nav.web.url?.host else {
             falla("No hay una página abierta. Abre primero la lista (por ejemplo, la de pedidos) y baja hasta que se vean todos los que hay que recorrer.", fin); return
         }
@@ -174,7 +185,7 @@ final class Macro: ObservableObject {
         reunir(filtro: filtro, sitio: sitio, tope: tope, volver: true) { [weak self] urls in
             guard let self else { return }
             guard !urls.isEmpty else {
-                falla("En esta página no encontré enlaces con «\(filtro)». Revisa con leer_pagina cómo son los enlaces de la lista, o baja para que carguen.", fin); return
+                falla("En esta página no encontré enlaces con «\(filtro)». Si la lista no tiene enlaces y cada elemento es una tarjeta que se toca (en leer_pagina salen como «tarjeta»), usa empezar con tarjetas en vez de enlaces: el texto que deben traer (por ejemplo «de nov») o «todas».", fin); return
             }
             var plan = MacroReglas.Plan()
             plan.nombre = String(ManosAlma.texto(p["nombre"]).prefix(60))
@@ -212,6 +223,21 @@ final class Macro: ObservableObject {
         guard estado != .corriendo && estado != .teToca else { falla("Ya hay un recorrido en marcha."); return }
         guard let nav = ManosAlma.shared.nav else { falla("El navegador no está abierto."); return }
         if nav.privada != nil { falla("La página pide algo tuyo. Termina eso y vuelve a tocar la macro."); return }
+        if let t = r.tarjeta {
+            let va: () -> Void = { [weak self] in
+                self?.empezarTarjetas(filtro: t, nombre: r.nombre, datos: r.datos, cuidados: r.cuidados, tope: MacroReglas.maximo) { n, error in
+                    if let error { falla(error) } else { fin?(n, nil) }
+                }
+            }
+            let aquiT = nav.enInicio ? "" : NavegadorReglasSitio.base(nav.web.url?.host ?? "")
+            if aquiT == r.sitio { va() }
+            else {
+                guard !r.lista.isEmpty else { falla("Abre primero la lista de «\(r.nombre)» y vuelve a tocarla."); return }
+                nav.abrir(texto: r.lista)
+                ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 1.5) { _ in va() }
+            }
+            return
+        }
         ensenando = false; leccion = []; aviso = ""; enlacesLista = []; lista = r.lista
         let listo: ([String]) -> Void = { [weak self] urls in
             guard let self else { return }
@@ -229,6 +255,107 @@ final class Macro: ObservableObject {
             nav.abrir(texto: r.lista)
             ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 1.5) { [weak self] _ in
                 self?.reunir(filtro: r.filtro, sitio: r.sitio, tope: MacroReglas.maximo, volver: false, listo)
+            }
+        }
+    }
+
+    // MARK: - Listas sin enlaces: el recorrido por tarjetas
+
+    /// El botón «Recorrer las tarjetas de esta lista»: sin llamada. Si no puede empezar, lo dice en la franja.
+    func recorrerTarjetas(filtro: String) {
+        empezarTarjetas(filtro: MacroReglas.filtroTarjetas(filtro), nombre: "", datos: [], cuidados: "", tope: MacroReglas.maximo) { [weak self] _, error in
+            if let error { self?.aviso = error }
+        }
+    }
+
+    /// Cuenta las tarjetas de la lista abierta que traen `filtro` y empieza: toca una, lee su página, vuelve y sigue.
+    private func empezarTarjetas(filtro: String, nombre: String, datos: [MacroReglas.Campo], cuidados: String, tope: Int, _ fin: @escaping (Int, String?) -> Void) {
+        guard estado != .corriendo && estado != .teToca else { fin(0, "Ya hay un recorrido en marcha."); return }
+        guard let nav = ManosAlma.shared.nav, !nav.enInicio, let u = nav.web.url, let sitio = u.host else {
+            fin(0, "No hay una página abierta. Abre primero la lista y baja hasta que se vean todas las tarjetas a recorrer."); return
+        }
+        if nav.privada != nil { fin(0, "La página pide algo tuyo. Termina eso y vuelve a empezar."); return }
+        ManosAlma.shared.js("tarjetas", ["filtro": filtro]) { [weak self] r in
+            guard let self else { return }
+            let n = min((r?["cuantas"] as? NSNumber)?.intValue ?? 0, min(max(tope, 1), MacroReglas.maximo))
+            guard n > 0 else {
+                fin(0, filtro.isEmpty ? "En esta página no veo tarjetas que se toquen. Abre la lista y baja hasta que carguen."
+                    : "En esta lista no veo tarjetas con «\(filtro)». Baja hasta que carguen o prueba con otro texto."); return
+            }
+            var plan = MacroReglas.Plan()
+            plan.nombre = String(nombre.prefix(60)); plan.datos = datos; plan.cuidados = String(cuidados.prefix(600))
+            plan.tarjeta = filtro; plan.cuantas = n; plan.lista = u.absoluteString
+            let receta = MacroReglas.receta(plan, lista: u.absoluteString, sitio: sitio)
+            plan.nombre = receta.nombre
+            self.recetas = MacroReglas.guardar(receta, en: self.recetas); self.guardarRecetas()
+            self.arrancar(plan)
+            fin(n, nil)
+        }
+    }
+
+    /// Una tarjeta: de vuelta en la lista, se toca la que sigue, se lee su página y se vuelve. Si la tarjeta aún no cargó
+    /// (listas que cargan al bajar), la página baja y se reintenta; si ya no hay más, el recorrido termina ahí.
+    private func correrTarjeta(_ intento: Int = 0) {
+        let v = vuelta
+        guard estado == .corriendo, let nav = ManosAlma.shared.nav, let filtro = plan.tarjeta else { return }
+        let lista = plan.lista ?? ""
+        let numero = hechas + 1
+        func anotar(_ h: MacroReglas.Hallazgo, volver: Bool) {
+            var h = h
+            if h.nota.isEmpty, hallazgos.contains(where: { $0.url == h.url }) { h.nota = "Salió repetida: revisa el enlace." }
+            hallazgos.append(h); guardar()
+            if volver { nav.web.goBack() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + MacroReglas.pausaEntre(azar: Double.random(in: 0...1))) { [weak self] in
+                guard let self, self.vuelta == v else { return }
+                self.correr()
+            }
+        }
+        if !lista.isEmpty, !MacroReglas.mismaPagina(nav.web.url?.absoluteString ?? "", lista) {   // quedó dentro de un pedido: a la lista
+            guard intento < 3 else { plan.cuantas = hechas; poner(.terminada); return }
+            nav.abrir(texto: lista)
+            ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 1) { [weak self] _ in
+                guard let self, self.vuelta == v else { return }
+                self.correrTarjeta(intento + 1)
+            }
+            return
+        }
+        if nav.privada != nil { esperarAJuan(); return }
+        let c = Calendar.current.dateComponents([.year, .month], from: Date())
+        let hoy = (anio: c.year ?? 2026, mes: c.month ?? 1)
+        let antes = Date()
+        ManosAlma.shared.js("tocar_tarjeta", ["filtro": filtro, "n": hechas]) { [weak self] r in
+            guard let self, self.vuelta == v else { return }
+            if r?["te_toca"] != nil { self.esperarAJuan(); return }
+            if (r?["falta"] as? Bool) == true {   // aún no cargó: la página ya bajó sola
+                guard intento < 10 else { self.plan.cuantas = self.hechas; self.poner(self.hallazgos.isEmpty ? .quieta : .terminada); return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                    guard let self, self.vuelta == v else { return }
+                    self.correrTarjeta(intento + 1)
+                }
+                return
+            }
+            let tarjeta = r?["texto"] as? String ?? ""
+            guard (r?["ok"] as? Bool) == true else {
+                let motivo = r?["tapado"] != nil ? "Algo tapaba esta tarjeta (un aviso); solo tengo lo que dice la lista."
+                    : r?["riesgo"] != nil ? "No la toqué: su botón compra, paga o envía." : "La página no contestó; solo tengo lo que dice la lista."
+                anotar(MacroReglas.hallazgoTarjeta(url: lista, texto: "", tarjeta: tarjeta, numero: numero, abrio: false, hoy: hoy, datos: self.plan.datos, motivo: motivo), volver: false)
+                return
+            }
+            ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeDespues, minimo: 1.2) { [weak self] _ in
+                guard let self, self.vuelta == v else { return }
+                ManosAlma.shared.js("texto", [:]) { [weak self] t in
+                    guard let self, self.vuelta == v else { return }
+                    if t?["te_toca"] != nil || ManosAlma.shared.nav?.privada != nil { self.esperarAJuan(); return }
+                    let url = t?["url"] as? String ?? nav.web.url?.absoluteString ?? ""
+                    let abrio = !url.isEmpty && !MacroReglas.mismaPagina(url, lista)
+                    var motivo = ""
+                    if !abrio, let f = Navegador.frenada, f.t >= antes {   // la web quiso mandar a su app en vez de mostrar el pedido
+                        motivo = "Al tocarla, la página quiso abrir su app (\(f.esquema)://) en vez de mostrar el pedido; solo tengo lo que dice la lista."
+                        Navegador.frenada = nil
+                    }
+                    anotar(MacroReglas.hallazgoTarjeta(url: abrio ? url : lista, texto: t?["texto"] as? String ?? "", tarjeta: tarjeta, numero: numero,
+                                                       abrio: abrio, hoy: hoy, datos: self.plan.datos, motivo: motivo), volver: abrio)
+                }
             }
         }
     }
@@ -299,6 +426,7 @@ final class Macro: ObservableObject {
         guard estado == .corriendo else { return }
         guard hechas < total else { poner(.terminada); UINotificationFeedbackGenerator().notificationOccurred(.success); return }
         guard let nav = ManosAlma.shared.nav, UIApplication.shared.applicationState == .active else { pausaSola = true; poner(.pausada); return }
+        if plan.tarjeta != nil { correrTarjeta(); return }
         let url = plan.urls[hechas]
         nav.abrir(texto: url)
         ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 0.8) { [weak self] _ in

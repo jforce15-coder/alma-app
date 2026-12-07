@@ -139,5 +139,57 @@ do {
     revisa(M.resumen(plan, hechas: 1, incompletas: 0, estado: .teToca).contains("te toca a ti"), "y cuando espera a Juan")
 }
 
+// Listas sin enlaces: el recorrido por tarjetas (PedidosYa «Mis pedidos», 7-dic-2026). Datos inventados.
+do {
+    var plan = M.Plan(); plan.tarjeta = "de nov"; plan.cuantas = 12; plan.lista = "https://www.sitio.example/my-orders"
+    revisa(M.total(plan) == 12 && M.resumen(plan, hechas: 3, incompletas: 0, estado: .corriendo).contains("3 de 12"), "por tarjetas, el total es el de las tarjetas contadas")
+    var enlaces = M.Plan(); enlaces.urls = ["a", "b"]
+    revisa(M.total(enlaces) == 2, "por enlaces, el total sigue siendo el de los enlaces")
+    revisa(M.mismaPagina("https://www.sitio.example/my-orders/", "https://www.sitio.example/my-orders#x") && !M.mismaPagina("https://www.sitio.example/order-details?orderId=1", "https://www.sitio.example/my-orders") && !M.mismaPagina("", ""), "sabe si sigue en la lista o entró a un pedido")
+    revisa(M.filtroTarjetas(" Todas ") == "" && M.filtroTarjetas("*") == "" && M.filtroTarjetas(" de nov ") == "de nov", "«todas» o «*» es sin filtro")
+    let tarjeta = "Entregado lun 30 de nov Tienda de Prueba - Z10 Q 99.50 Ahorraste Q 5 Opinar Repetir"
+    let pagina = """
+    Ayuda
+    Entregado
+    lun 30 de nov
+    ·
+    02:15 pm
+    Tienda de Prueba - Z10 20 Avenida
+    Tu pedido
+    Paño De Prueba 1 Unidad
+    Q 40.00
+    1x
+    Tu pago
+    Productos
+    Q 94.50
+    Envío gratis
+    Q 0
+    Tarifa de servicio
+    Q 5
+    Total
+    Q 99.50
+    Medios de pago
+    Tarjeta de prueba **** 0000
+    Q 99.50
+    Detalles sobre la entrega
+    Tipo de entrega
+    Delivery
+    Dirección
+    Edificio Prueba Depto. 5F
+    """
+    let h = M.hallazgoTarjeta(url: "https://www.sitio.example/order-details?orderId=2000000001&origin=myOrders", texto: pagina, tarjeta: tarjeta, numero: 1, abrio: true, hoy: hoy)
+    revisa(h.id == "2000000001" && h.fecha == "2026-11-30" && h.monto == "99.50" && h.direccion.contains("Edificio Prueba Depto. 5F") && h.nota.isEmpty, "de la página del pedido salen fecha, total y dirección: \(h.fecha) · \(h.monto) · \(h.direccion)")
+    let sinFecha = M.hallazgoTarjeta(url: "https://www.sitio.example/order-details?orderId=2", texto: "Total\nQ 10.00\nDirección\nEdificio Prueba 2", tarjeta: tarjeta, numero: 2, abrio: true, hoy: hoy)
+    revisa(sinFecha.fecha == "2026-11-30" && sinFecha.nota.isEmpty, "si la página no trae la fecha, vale la de la tarjeta")
+    let cerrada = M.hallazgoTarjeta(url: "https://www.sitio.example/my-orders", texto: pagina, tarjeta: tarjeta, numero: 3, abrio: false, hoy: hoy)
+    revisa(cerrada.id == "tarjeta 3" && cerrada.fecha == "2026-11-30" && cerrada.monto == "99.50" && cerrada.direccion.isEmpty && cerrada.nota.contains("no abrió"), "si al tocarla no abrió, queda lo de la lista y se dice")
+    let app = M.hallazgoTarjeta(url: "https://www.sitio.example/my-orders", texto: "", tarjeta: tarjeta, numero: 4, abrio: false, hoy: hoy, motivo: "quiso abrir su app")
+    revisa(app.nota == "quiso abrir su app", "y si fue por otra cosa (su app, un aviso), lleva ese motivo")
+    let r = M.receta(plan, lista: "https://www.sitio.example/my-orders", sitio: "www.sitio.example")
+    revisa(r.tarjeta == "de nov" && M.guardar(r, en: []).count == 1, "una macro de tarjetas se guarda aunque no tenga filtro de enlaces")
+    let vieja = try? JSONDecoder().decode(M.Receta.self, from: Data(#"{"nombre":"Vieja","sitio":"sitio.example","lista":"","filtro":"order-details","toques":[],"datos":[],"cuidados":""}"#.utf8))
+    revisa(vieja?.tarjeta == nil && vieja?.filtro == "order-details", "las macros guardadas antes se siguen leyendo")
+}
+
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("Todo bien")

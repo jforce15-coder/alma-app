@@ -324,7 +324,7 @@ struct ContentView: View {
                 }
                 // El botón Macro (Juan, 7-dic-2026): con la lista abierta, lo toca y le enseña a Alma el recorrido haciéndolo una vez.
                 if !nav.enInicio && !nav.esSpacio && !macro.aLaVista && nav.privada == nil {
-                    BotonMacro(recetas: macro.recetas, ensenar: { macro.ensenar(); capturar() },
+                    BotonMacro(recetas: macro.recetas, ensenar: { macro.ensenar(); capturar() }, recorrer: { macro.recorrerTarjetas(filtro: $0) },
                                repetir: { macro.repetir($0) }, olvidar: { macro.olvidar($0) })
                         .padding(.trailing, 6).padding(.top, 4)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -523,6 +523,8 @@ extension BarraDireccion {
 struct BotonMacro: View {
     let recetas: [MacroReglas.Receta]
     let ensenar: () -> Void
+    /// Recorrer las tarjetas de la lista abierta (sin llamada): el texto que deben traer, o vacío para todas.
+    let recorrer: (String) -> Void
     let repetir: (MacroReglas.Receta) -> Void
     let olvidar: (MacroReglas.Receta) -> Void
 
@@ -537,26 +539,36 @@ struct BotonMacro: View {
             .contentShape(Rectangle())
     }
 
+    @State private var pedirTarjetas = false
+    @State private var textoTarjetas = ""
+
     var body: some View {
-        if recetas.isEmpty {
-            Button(action: ensenar) { icono }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Macro: enseñarle a Alma un recorrido para que lo repita")
-        } else {
-            Menu {
+        Menu {
+            if !recetas.isEmpty {
                 Section("Repetir una macro guardada") {
                     ForEach(recetas) { r in
                         Button { repetir(r) } label: { Label(r.nombre, systemImage: "play.fill") }
                     }
                 }
-                Button(action: ensenar) { Label("Enseñar una nueva", systemImage: "plus") }
+            }
+            Button { textoTarjetas = ""; pedirTarjetas = true } label: { Label("Recorrer las tarjetas de esta lista", systemImage: "rectangle.stack") }
+            Button(action: ensenar) { Label("Enseñarle una a Alma (con llamada)", systemImage: "plus") }
+            if !recetas.isEmpty {
                 Menu {
                     ForEach(recetas) { r in
                         Button(role: .destructive) { olvidar(r) } label: { Label(r.nombre, systemImage: "trash") }
                     }
                 } label: { Label("Borrar una guardada", systemImage: "trash") }
-            } label: { icono }
-            .accessibilityLabel("Macro: repetir un recorrido guardado o enseñar uno nuevo")
+            }
+        } label: { icono }
+        .accessibilityLabel("Macro: recorrer una lista, repetir un recorrido guardado o enseñar uno nuevo")
+        .alert("Recorrer las tarjetas", isPresented: $pedirTarjetas) {
+            TextField("Texto que deben traer (ej. de nov)", text: $textoTarjetas)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("Empezar") { recorrer(textoTarjetas) }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Alma abre una por una las tarjetas de esta lista (pedidos, reservas), guarda fecha, monto y dirección, y vuelve. Solo lee. Deja el texto vacío para recorrerlas todas.")
         }
     }
 }
