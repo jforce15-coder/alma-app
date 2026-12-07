@@ -377,5 +377,31 @@ revisa(EcoManosLibres.umbralVoz(manosLibres: true, piso: 0.003) == 0.008, "manos
 revisa(abs(EcoManosLibres.umbralVoz(manosLibres: true, piso: 0.007) - 0.014) < 0.0001, "manos libres con ruido: el doble del ruido aprendido")
 revisa(EcoManosLibres.umbralVoz(manosLibres: true, piso: 0.06) == 0.02, "con mucho ruido nunca pasa del de siempre (0,02)")
 
+// Guardia 7-dic-2026 (conv_8101…, conferencia): Juan dijo «eso es un 6», Alma respondió; luego ElevenLabs mandó «...» y la
+// app calló el «¿Sigues ahí?». Antes: recordatorio a los 10 s y llamada reabierta a los 20 s sin nada pendiente.
+revisa(C.esTurnoReal("eso es un 6") && C.esTurnoReal("sí") && C.esTurnoReal("6"), "un turno con palabras o números es real")
+revisa(!C.esTurnoReal("...") && !C.esTurnoReal("…") && !C.esTurnoReal("  ") && !C.esTurnoReal(""), "el silencio «...» de ElevenLabs no es un turno real")
+revisa(!C.esTurnoReal(C.recordatorio) && !C.esTurnoReal(C.pedidoTrasCorteEsperando), "las notas de la app (entre paréntesis) no son turnos de Juan")
+var vg = C.VigiaRespuesta()
+func vigiaDecide(_ v: C.VigiaRespuesta, a s: TimeInterval, recordado: Bool = false) -> C.SinRespuesta? {
+    C.sinRespuesta(juan: v.turnoJuan, respondio: v.respondio, alma: tS.addingTimeInterval(10), palabras: v.palabras,
+                   ahora: tS.addingTimeInterval(s), recordado: recordado, puedeReabrir: true)
+}
+revisa(vg.turno("eso es un 6", ahora: tS.addingTimeInterval(5)), "turno real de Juan (s5): arma el vigilante")
+vg.respuesta(ahora: tS.addingTimeInterval(8))                                   // Alma respondió a los 3 s (s8), terminó de hablar s10
+revisa(!vg.turno("...", ahora: tS.addingTimeInterval(15)), "turno «...» (s15): no arma el vigilante")
+revisa(vg.turnoJuan == tS.addingTimeInterval(5) && vg.palabras == 4, "el último turno real sigue siendo «eso es un 6»")
+vg.respuesta(ahora: tS.addingTimeInterval(16))                                  // «¿Sigues ahí?» callado por la app: igual cuenta
+for s in [25.0, 26, 35, 37, 48] { revisa(vigiaDecide(vg, a: s) == nil, "s\(Int(s)): ni nota ni reabrir (el último turno real ya tuvo respuesta)") }
+// Lo de antes, para ver la diferencia: «...» contaba como turno (s15) y la respuesta callada no contaba (última: s8).
+revisa(C.sinRespuesta(juan: tS.addingTimeInterval(15), respondio: tS.addingTimeInterval(8), alma: tS.addingTimeInterval(10), palabras: 1,
+                      ahora: tS.addingTimeInterval(26), recordado: false, puedeReabrir: true) == .recordar, "antes: a los 10 s del «...» salía la nota")
+// Y la guardia sigue viva para un turno real sin respuesta.
+var vg2 = C.VigiaRespuesta()
+vg2.turno("eso es un 6", ahora: tS.addingTimeInterval(13))
+revisa(vigiaDecide(vg2, a: 23) == .recordar && vigiaDecide(vg2, a: 33, recordado: true) == .reabrir, "turno real sin respuesta: recordatorio a los 10 s y reabrir a los 20 s, como siempre")
+vg2.turno("...", ahora: tS.addingTimeInterval(20))
+revisa(vg2.turnoJuan == tS.addingTimeInterval(13), "un «...» después no borra el turno real pendiente")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")
