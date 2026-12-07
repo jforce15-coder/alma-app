@@ -43,7 +43,7 @@ struct ContentView: View {
     /// La conversación del modo anillo sigue en pantalla al abrir la app (y se puede terminar aquí).
     private var llamada: Binding<Bool> {
         // En el inicio la conversación vive en la roca de la página (sa-nav), no en esta pantalla.
-        Binding(get: { (voz.estado == .hablando || voz.estado == .conectando) && !llamadaOculta && !(nav.enInicio && nav.esSpacio) },
+        Binding(get: { (voz.estado == .hablando || voz.estado == .conectando) && !llamadaOculta && !(nav.enInicio && nav.esSpacio) && !macro.ensenando },
                 set: { if !$0 { llamadaOculta = true } })
     }
 
@@ -417,8 +417,11 @@ extension ContentView {
                     llamadaOculta = true
                     voz.hablarSobrePantalla(captura: du, titulo: titulo, direccion: direccion, privada: privada)
                 } else {
-                    captura = du
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { almaAbierta = true }
+                    // Mientras Juan enseña la Macro, el chat no tapa la página (Juan, 7-dic-2026: «no me deja presionar los pedidos»).
+                    if !macro.ensenando {
+                        captura = du
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { almaAbierta = true }
+                    }
                 }
             }
         }

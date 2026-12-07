@@ -143,6 +143,9 @@ jobs:
           if ! grep -q 'ensenar: { macro.ensenar(); capturar() }' Alma/ContentView.swift || ! grep -q 'self.recetas = MacroReglas.guardar(receta, en: self.recetas)' Alma/Macro.swift || ! grep -q 'Macro.shared.vioToque(d)' Alma/Navegador.swift || ! grep -q 'if Macro.shared.ensenando, NavegadorReglas.actuan.contains(nombre)' Alma/ManosAlma.swift; then
             echo "::error::El botón Macro tiene que empezar la enseñanza (macro.ensenar y la llamada), la app tiene que anotar los toques de Juan (Macro.shared.vioToque) Alma no puede tocar la página mientras él enseña y cada macro enseñada queda guardada para repetirla."; exit 1
           fi
+          if ! grep -q 'macro.terminarDeEnsenar()' Alma/Macro.swift || ! grep -q '!macro.ensenando' Alma/ContentView.swift; then
+            echo "::error file=Alma/Macro.swift::Mientras Juan enseña la macro, la franja necesita el botón Listo (terminarDeEnsenar) y nada puede tapar la página (ni la llamada ni el chat)."; exit 1
+          fi
           xcrun swiftc Alma/MacroReglas.swift Pruebas/Macro/main.swift -o /tmp/macro
           /tmp/macro
 
