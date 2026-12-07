@@ -69,10 +69,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     // Guardia 18-nov-2026: el último turno de Juan que llegó a ElevenLabs, cuántas palabras traía y la última respuesta de la
     // voz. Con eso el paso del cierre dice si la llamada se cayó con Juan esperando (LlamadaContinua.notaCierre).
     /// El vigilante de «Alma no respondió a Juan» (LlamadaContinua.VigiaRespuesta, guardia 7-dic-2026).
-    private var vigia = LlamadaContinua.VigiaRespuesta()
-    private var turnoJuan: Date? { vigia.turnoJuan }
-    private var palabrasTurnoJuan: Int { vigia.palabras }
-    private var respuestaVoz: Date? { vigia.respondio }
+    private var vigiaRespuesta = LlamadaContinua.VigiaRespuesta()
+    private var turnoJuan: Date? { vigiaRespuesta.turnoJuan }
+    private var palabrasTurnoJuan: Int { vigiaRespuesta.palabras }
+    private var respuestaVoz: Date? { vigiaRespuesta.respondio }
     // Juan, 19-nov-2026: el último cambio de ruta del audio en la llamada (cuándo, motivo y el tipo de salida), para el paso del corte.
     private var cambioRuta: (cuando: Date, motivo: UInt, salida: String)?
     struct Linea: Identifiable { let id: Int; let alma: Bool; let texto: String }
@@ -1681,7 +1681,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                     }
                 }
             }
-            vigia = LlamadaContinua.VigiaRespuesta(); respuestaDeAviso = false   // conversación nueva: sin turnos pendientes
+            vigiaRespuesta = LlamadaContinua.VigiaRespuesta(); respuestaDeAviso = false   // conversación nueva: sin turnos pendientes
             // Respaldo de voz local: ElevenLabs sí conectó (la prueba ligera o tras volver): el Hub lo sabe y Alma deja la local.
             if agente == .alma, local == nil {
                 if probandoEleven { probandoEleven = false; falloCreditos = nil; reportarLocal("eleven_ok", nil, detalle: "ElevenLabs conectó") }
@@ -1774,10 +1774,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         case "agent_response":
             let ev = j["agent_response_event"] as? [String: Any] ?? [:]
             let eid = (ev["event_id"] as? NSNumber)?.intValue
-            if let t = ev["agent_response"] as? String, sinSiguesAhi, LlamadaContinua.esPreguntaDeSilencio(t) { callarPregunta(evento: eid); vigia.respuesta(ahora: Date()); break }   // callada, pero Alma sí respondió
+            if let t = ev["agent_response"] as? String, sinSiguesAhi, LlamadaContinua.esPreguntaDeSilencio(t) { callarPregunta(evento: eid); vigiaRespuesta.respuesta(ahora: Date()); break }   // callada, pero Alma sí respondió
             if let t = ev["agent_response"] as? String, let m = filtro.respuesta(t, evento: eid) {
                 if m == .comando { callarComando(evento: eid) } else { callarRespuesta(eid); paso("Alma iba a repetir la misma respuesta: no suena") }
-                vigia.respuesta(ahora: Date())   // callada (comando o repetida), pero Alma sí respondió
+                vigiaRespuesta.respuesta(ahora: Date())   // callada (comando o repetida), pero Alma sí respondió
                 break
             }
             // Despedida única (guardia 23-nov-2026): una segunda despedida sin nada nuevo de Juan no suena y la llamada se corta.
@@ -1797,7 +1797,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             // Guardia 23-nov-2026: también en conversación continua (calle, conferencia, llamada larga), ahí con corte rápido.
             if let t = ev["agent_response"] as? String, despideAlma, DespedidaUnica.esDespedida(t) { cerrarTrasDespedida() }   // también con su voz local
             if let j = turnoJuan, respuestaVoz.map({ $0 < j }) ?? true { paso(String(format: "%@ contestó en %.1f s", agente.nombre, Date().timeIntervalSince(j))) }
-            vigia.respuesta(ahora: Date())
+            vigiaRespuesta.respuesta(ahora: Date())
         case "user_transcript":
             let ev = j["user_transcription_event"] as? [String: Any] ?? [:]
             // El aviso que la app le pasó a Alma (decirEnLlamada) no es un turno de Juan: ni chat, ni tarjeta, ni «Juan espera».
@@ -1808,7 +1808,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     juanDijo = Date()
                     if !DespedidaUnica.esCortesia(t) { juanSiguio = Date() }   // «gracias» tras la despedida no reabre la llamada
-                    if vigia.turno(t, ahora: Date()) { paso("Turno de Juan: \(palabrasTurnoJuan) palabras (llegó a ElevenLabs)") }   // sin el texto: solo cuánto habló
+                    if vigiaRespuesta.turno(t, ahora: Date()) { paso("Turno de Juan: \(palabrasTurnoJuan) palabras (llegó a ElevenLabs)") }   // sin el texto: solo cuánto habló
                     else { paso("Turno de Juan sin palabras (silencio de ElevenLabs): no cuenta como pedido") }
                 }
                 // Maricarmen (Hub #666): «pásame con Maricarmen» con la voz de ElevenLabs. La app lo oye y cambia ya, sin esperar a Alma.
