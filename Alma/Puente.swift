@@ -13,6 +13,7 @@ import WebKit
 ///   { accion: "escucha", que, on }          → «Inicio con escucha activa» → AlmaEscucha.evento({ activada, escuchando })
 ///   { accion: "calle", que }                → Modo calle (que: on · off · estado · ahora · calibrar · probar) (ModoCalle.swift) → AlmaCalle.evento({ activa, fase, … })
 ///   { accion: "avisos", que, tipo, nivel, por } → niveles de las notificaciones → AlmaAvisos.evento({ hablado, telefono })
+///   { accion: "navegador", pos, abrir }      → (con abrir: true abre Google en el navegador)
 ///   { accion: "navegador", pos }             → Alma se llevó a una de las 8 posiciones: barra de búsqueda lista ("" = volvió al centro)
 ///   { accion: "atajos", que, nombre, on }   → Atajos permitidos (AtajosIOS.swift) → AlmaAtajos.evento({ lista, todos })
 ///   { accion: "bloqueo", que, on }          → Bloqueo de rastreadores y anuncios del navegador (que: estado · poner · medir) (Bloqueo.swift)
@@ -132,7 +133,10 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "archivos":   // un archivo nuevo en órbita (Hub archivosorbita.js): la próxima llamada lleva la ficha con él
             if d["que"] as? String == "nuevo" { VozNativa.shared.fichaVieja() }
         case "navegador":   // llevaste a Alma hacia un lado en el inicio: se abre el navegador con la búsqueda lista
-            NotificationCenter.default.post(name: .modoNavegador, object: d["pos"] as? String ?? "")
+            // Con abrir: true (el icono del navegador): se abre Google de una vez. En el iPad la barra sola no llegaba a
+            // tomar el teclado y se cerraba: el icono «no hacía nada» (Juan, 7-dic-2026).
+            if (d["abrir"] as? Bool) == true { NotificationCenter.default.post(name: .modoNavegador, object: "abrir") }
+            else { NotificationCenter.default.post(name: .modoNavegador, object: d["pos"] as? String ?? "") }
         case "atajos":   // Ajustes → «Atajos permitidos» (AtajosIOS.swift): { que: "estado" | "agregar" | "quitar" | "todos", nombre, on }
             switch d["que"] as? String ?? "" {
             case "agregar": AtajosPermitidos.agregar(d["nombre"] as? String ?? "")

@@ -61,7 +61,8 @@ struct ContentView: View {
             // Alma se llevó hacia un lado en el inicio: el navegador, con la barra lista para buscar. "" = volvió al centro.
             .onReceive(NotificationCenter.default.publisher(for: .modoNavegador)) { n in
                 let pos = n.object as? String ?? ""
-                if Navegador.posiciones.contains(pos) { nav.guardarPosicion(pos); barraEnInicio = true; nav.pedirBusqueda = true }
+                if pos == "abrir" { nav.pedirBusqueda = false; barraEnInicio = false; nav.abrir(texto: "https://www.google.com") }
+                else if Navegador.posiciones.contains(pos) { nav.guardarPosicion(pos); barraEnInicio = true; nav.pedirBusqueda = true }
                 else { nav.pedirBusqueda = false; barraEnInicio = false }
             }
             .background(Color.almaFondo)
