@@ -22,11 +22,25 @@ enum MacroReglas {
         // cuántas son y dónde está la lista. Con `tarjeta` distinto de nil, el recorrido toca tarjetas en vez de abrir enlaces.
         var tarjeta: String?
         var cuantas: Int?
+        /// Hasta cuántas tarjetas seguir aunque al empezar se vieran menos (listas que cargan más al bajar).
+        var topeTarjetas: Int?
         var lista: String?
     }
 
     /// Cuántas páginas tiene el recorrido: los enlaces, o las tarjetas contadas al empezar.
     static func total(_ plan: Plan) -> Int { plan.tarjeta != nil ? (plan.cuantas ?? 0) : plan.urls.count }
+
+    /// ¿Sigue el recorrido? Con enlaces, hasta el último. Con tarjetas, lo contado al empezar NO es el final: la lista
+    /// carga más al bajar, así que sigue hasta el tope y es la página la que dice cuándo ya no hay más.
+    static func sigue(_ plan: Plan, hechas: Int) -> Bool {
+        guard plan.tarjeta != nil else { return hechas < plan.urls.count }
+        return hechas < max(plan.cuantas ?? 0, min(plan.topeTarjetas ?? 0, maximo))
+    }
+    /// Las tarjetas que se ven ahora (la lista creció al bajar): el total que se muestra nunca baja de lo ya hecho ni pasa del tope.
+    static func cuantasVistas(hay: Int, hechas: Int, tope: Int?) -> Int { max(hechas, min(hay, min(tope ?? maximo, maximo))) }
+    /// Reintentos mientras carga la tarjeta que sigue: si la lista creció, la cuenta empieza de nuevo; si no crece en varios, se acabó.
+    static let intentosSinCrecer = 6
+    static func intentoTarjeta(_ intento: Int, hay: Int, antes: Int) -> Int { hay > antes ? 1 : intento + 1 }
 
     /// ¿Es la misma página? (sin el «#…» ni la barra final: al volver de un pedido la lista puede traerlos distintos).
     static func mismaPagina(_ a: String, _ b: String) -> Bool {

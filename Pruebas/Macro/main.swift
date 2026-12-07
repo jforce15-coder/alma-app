@@ -145,6 +145,14 @@ do {
     revisa(M.total(plan) == 12 && M.resumen(plan, hechas: 3, incompletas: 0, estado: .corriendo).contains("3 de 12"), "por tarjetas, el total es el de las tarjetas contadas")
     var enlaces = M.Plan(); enlaces.urls = ["a", "b"]
     revisa(M.total(enlaces) == 2, "por enlaces, el total sigue siendo el de los enlaces")
+    // 7-dic-2026: contó 6 tarjetas al empezar y paró ahí, aunque la lista cargaba muchas más al bajar.
+    var corto = M.Plan(); corto.tarjeta = ""; corto.cuantas = 6; corto.topeTarjetas = M.maximo
+    revisa(M.sigue(corto, hechas: 6) && M.sigue(corto, hechas: 40) && !M.sigue(corto, hechas: M.maximo), "por tarjetas no para en las contadas al empezar: sigue hasta el tope")
+    var viejo = M.Plan(); viejo.tarjeta = ""; viejo.cuantas = 6
+    revisa(M.sigue(viejo, hechas: 5) && !M.sigue(viejo, hechas: 6), "un recorrido guardado sin tope termina en las contadas")
+    revisa(M.sigue(enlaces, hechas: 1) && !M.sigue(enlaces, hechas: 2), "por enlaces termina en el último enlace")
+    revisa(M.cuantasVistas(hay: 26, hechas: 6, tope: M.maximo) == 26 && M.cuantasVistas(hay: 900, hechas: 6, tope: M.maximo) == M.maximo && M.cuantasVistas(hay: 3, hechas: 6, tope: 150) == 6, "el total crece con la lista, sin pasar del tope ni bajar de lo hecho")
+    revisa(M.intentoTarjeta(4, hay: 26, antes: 16) == 1 && M.intentoTarjeta(4, hay: 16, antes: 16) == 5 && M.intentosSinCrecer >= 4, "mientras la lista crezca sigue esperando; si no crece, se rinde pronto")
     revisa(M.mismaPagina("https://www.sitio.example/my-orders/", "https://www.sitio.example/my-orders#x") && !M.mismaPagina("https://www.sitio.example/order-details?orderId=1", "https://www.sitio.example/my-orders") && !M.mismaPagina("", ""), "sabe si sigue en la lista o entró a un pedido")
     revisa(M.filtroTarjetas(" Todas ") == "" && M.filtroTarjetas("*") == "" && M.filtroTarjetas(" de nov ") == "de nov", "«todas» o «*» es sin filtro")
     let tarjeta = "Entregado lun 30 de nov Tienda de Prueba - Z10 Q 99.50 Ahorraste Q 5 Opinar Repetir"

@@ -277,14 +277,15 @@ final class Macro: ObservableObject {
         if nav.privada != nil { fin(0, "La página pide algo tuyo. Termina eso y vuelve a empezar."); return }
         ManosAlma.shared.js("tarjetas", ["filtro": filtro]) { [weak self] r in
             guard let self else { return }
-            let n = min((r?["cuantas"] as? NSNumber)?.intValue ?? 0, min(max(tope, 1), MacroReglas.maximo))
+            let limite = min(max(tope, 1), MacroReglas.maximo)
+            let n = min((r?["cuantas"] as? NSNumber)?.intValue ?? 0, limite)
             guard n > 0 else {
                 fin(0, filtro.isEmpty ? "En esta página no veo tarjetas que se toquen. Abre la lista y baja hasta que carguen."
                     : "En esta lista no veo tarjetas con «\(filtro)». Baja hasta que carguen o prueba con otro texto."); return
             }
             var plan = MacroReglas.Plan()
             plan.nombre = String(nombre.prefix(60)); plan.datos = datos; plan.cuidados = String(cuidados.prefix(600))
-            plan.tarjeta = filtro; plan.cuantas = n; plan.lista = u.absoluteString
+            plan.tarjeta = filtro; plan.cuantas = n; plan.topeTarjetas = limite; plan.lista = u.absoluteString
             let receta = MacroReglas.receta(plan, lista: u.absoluteString, sitio: sitio)
             plan.nombre = receta.nombre
             self.recetas = MacroReglas.guardar(receta, en: self.recetas); self.guardarRecetas()
@@ -295,7 +296,7 @@ final class Macro: ObservableObject {
 
     /// Una tarjeta: de vuelta en la lista, se toca la que sigue, se lee su página y se vuelve. Si la tarjeta aún no cargó
     /// (listas que cargan al bajar), la página baja y se reintenta; si ya no hay más, el recorrido termina ahí.
-    private func correrTarjeta(_ intento: Int = 0) {
+    private func correrTarjeta(_ intento: Int = 0, hay antes: Int = 0) {
         let v = vuelta
         guard estado == .corriendo, let nav = ManosAlma.shared.nav, let filtro = plan.tarjeta else { return }
         let lista = plan.lista ?? ""
@@ -315,7 +316,7 @@ final class Macro: ObservableObject {
             nav.abrir(texto: lista)
             ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 1) { [weak self] _ in
                 guard let self, self.vuelta == v else { return }
-                self.correrTarjeta(intento + 1)
+                self.correrTarjeta(intento + 1, hay: antes)
             }
             return
         }
@@ -326,11 +327,17 @@ final class Macro: ObservableObject {
         ManosAlma.shared.js("tocar_tarjeta", ["filtro": filtro, "n": hechas]) { [weak self] r in
             guard let self, self.vuelta == v else { return }
             if r?["te_toca"] != nil { self.esperarAJuan(); return }
-            if (r?["falta"] as? Bool) == true {   // aún no cargó: la página ya bajó sola
-                guard intento < 10 else { self.plan.cuantas = self.hechas; self.poner(self.hallazgos.isEmpty ? .quieta : .terminada); return }
+            let hay = (r?["hay"] as? NSNumber)?.intValue ?? 0
+            if hay > 0 { self.plan.cuantas = MacroReglas.cuantasVistas(hay: hay, hechas: self.hechas, tope: self.plan.topeTarjetas) }
+            if (r?["falta"] as? Bool) == true {   // aún no cargó: la página ya bajó sola; mientras la lista crezca, se sigue esperando
+                let sig = MacroReglas.intentoTarjeta(intento, hay: hay, antes: antes)
+                guard sig <= MacroReglas.intentosSinCrecer else {
+                    self.plan.cuantas = self.hechas; self.poner(self.hallazgos.isEmpty ? .quieta : .terminada)
+                    UINotificationFeedbackGenerator().notificationOccurred(.success); return
+                }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
                     guard let self, self.vuelta == v else { return }
-                    self.correrTarjeta(intento + 1)
+                    self.correrTarjeta(sig, hay: hay)
                 }
                 return
             }
@@ -396,7 +403,7 @@ final class Macro: ObservableObject {
     func pausar() { guard estado == .corriendo || estado == .teToca else { return }; pausaSola = false; poner(.pausada) }
     func seguir() {
         guard estado == .pausada else { return }
-        guard hechas < total else { poner(.terminada); return }
+        guard MacroReglas.sigue(plan, hechas: hechas) else { plan.cuantas = plan.tarjeta != nil ? hechas : plan.cuantas; poner(.terminada); return }
         pausaSola = false; poner(.corriendo); correr()
     }
     func parar() { poner(hallazgos.isEmpty ? .quieta : .terminada) }
@@ -424,7 +431,7 @@ final class Macro: ObservableObject {
     private func correr() {
         let v = vuelta
         guard estado == .corriendo else { return }
-        guard hechas < total else { poner(.terminada); UINotificationFeedbackGenerator().notificationOccurred(.success); return }
+        guard MacroReglas.sigue(plan, hechas: hechas) else { plan.cuantas = plan.tarjeta != nil ? hechas : plan.cuantas; poner(.terminada); UINotificationFeedbackGenerator().notificationOccurred(.success); return }
         guard let nav = ManosAlma.shared.nav, UIApplication.shared.applicationState == .active else { pausaSola = true; poner(.pausada); return }
         if plan.tarjeta != nil { correrTarjeta(); return }
         let url = plan.urls[hechas]
