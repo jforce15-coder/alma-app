@@ -51,8 +51,8 @@ final class PruebaGuiada: NSObject, AVAudioPlayerDelegate {
             DispatchQueue.main.async {
                 guard let self, self.idDicho == id else { return }
                 if let wav, let p = try? AVAudioPlayer(data: wav) {
-                    self.reproductor = p; p.delegate = self; p.volume = 1
-                    if p.play() { return }
+                    self.reproductor = p; p.delegate = self; p.volume = 1; p.isMeteringEnabled = true
+                    if p.play() { if voz == "alma" { self.seguirNivel(p) }; return }
                 }
                 // La voz local no estaba lista: la del iPhone, de mujer y anotada (nunca la frase).
                 VocesLocales.shared.anotarIphone("prueba guiada: la voz local no estaba lista", modo: "prueba")
@@ -66,6 +66,7 @@ final class PruebaGuiada: NSObject, AVAudioPlayerDelegate {
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { termino() }
 
     private func termino() {
+        soltarNivel()
         reproductor = nil
         guard let id = idDicho else { return }
         idDicho = nil
@@ -151,6 +152,7 @@ final class PruebaGuiada: NSObject, AVAudioPlayerDelegate {
     // MARK: - Callar (salir de la prueba o tocar un botón mientras habla)
 
     private func callar() {
+        soltarNivel()
         reproductor?.stop(); reproductor = nil
         if sintetizador.isSpeaking { sintetizador.stopSpeaking(at: .immediate) }
         if let id = idDicho { idDicho = nil; avisar(["tipo": "dicho", "id": id]) }
@@ -158,6 +160,28 @@ final class PruebaGuiada: NSObject, AVAudioPlayerDelegate {
     }
 
     private func avisar(_ e: [String: Any]) { DispatchQueue.main.async { self.alEvento?(e) } }
+
+    // MARK: - La voz de Alma mueve su roca (Juan, 7-dic-2026: «si Alma está leyendo algo, debería reaccionar»)
+
+    /// Mientras Alma dice un paso, 20 veces por segundo su nivel va a la página (AlmaVozFuera, js/sa-nav.js), el mismo canal y
+    /// las mismas unidades que los avisos del Modo calle (MomentoAviso.nivelDeVoz), y un 0 al terminar. El nivel real reemplaza
+    /// al de sílabas que arma la prueba (js/sa-prueba.js). Solo la voz de Alma: Claudio y Maricarmen no mueven su roca.
+    var alNivel: ((Double) -> Void)?
+    private var relojNivel: Timer?
+    private func seguirNivel(_ p: AVAudioPlayer) {
+        relojNivel?.invalidate()
+        relojNivel = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self, weak p] _ in
+            guard let self else { return }
+            guard let p, p === self.reproductor, p.isPlaying else { self.soltarNivel(); return }
+            p.updateMeters()
+            self.alNivel?(MomentoAviso.nivelDeVoz(db: Double(p.averagePower(forChannel: 0))))
+        }
+    }
+    private func soltarNivel() {
+        guard let r = relojNivel else { return }
+        r.invalidate(); relojNivel = nil
+        alNivel?(0)
+    }
 }
 
 extension PruebaGuiada: AVSpeechSynthesizerDelegate {
