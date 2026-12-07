@@ -18,6 +18,49 @@ enum MacroReglas {
         var urls: [String] = []     // las páginas, en orden
         var datos: [Campo] = []     // lo que Juan enseñó que hay que sacar, y junto a qué texto de la página está
         var cuidados = ""           // lo que Juan dijo que hay que cuidar (va en el archivo, para quien revisa)
+        // Lista sin enlaces (cada pedido es una tarjeta que se toca): el texto que deben traer («de nov»; vacío = todas),
+        // cuántas son y dónde está la lista. Con `tarjeta` distinto de nil, el recorrido toca tarjetas en vez de abrir enlaces.
+        var tarjeta: String?
+        var cuantas: Int?
+        var lista: String?
+    }
+
+    /// Cuántas páginas tiene el recorrido: los enlaces, o las tarjetas contadas al empezar.
+    static func total(_ plan: Plan) -> Int { plan.tarjeta != nil ? (plan.cuantas ?? 0) : plan.urls.count }
+
+    /// ¿Es la misma página? (sin el «#…» ni la barra final: al volver de un pedido la lista puede traerlos distintos).
+    static func mismaPagina(_ a: String, _ b: String) -> Bool {
+        func n(_ s: String) -> String {
+            var x = s.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? s
+            while x.hasSuffix("/") { x.removeLast() }
+            return x.lowercased()
+        }
+        return !a.isEmpty && n(a) == n(b)
+    }
+
+    /// El filtro de tarjetas que pidió Juan o Alma: «todas», «*» o vacío = todas.
+    static func filtroTarjetas(_ t: String) -> String {
+        let x = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ["todas", "todos", "*", "todo"].contains(llano(x)) ? "" : String(x.prefix(60))
+    }
+
+    /// Lo guardado de una tarjeta: lo que dice su página y, si ahí falta la fecha o el monto, lo que decía la tarjeta en
+    /// la lista. Si al tocarla no abrió página (`abrio` falso), queda solo lo de la lista y se dice.
+    static func hallazgoTarjeta(url: String, texto: String, tarjeta: String, numero n: Int, abrio: Bool, hoy: (anio: Int, mes: Int), datos: [Campo] = [], motivo: String = "") -> Hallazgo {
+        var h = hallazgo(url: url, texto: abrio ? texto : "", hoy: hoy, datos: datos)
+        if h.fecha.isEmpty { h.fecha = fecha(tarjeta, hoy: hoy) }
+        if h.monto.isEmpty { h.monto = numero(tarjeta) ?? "" }
+        if !abrio {
+            h.id = "tarjeta \(n)"; h.texto = String(tarjeta.prefix(textoMaximo))
+            h.nota = motivo.isEmpty ? "Al tocarla no abrió su página; solo tengo lo que dice la lista." : motivo
+            return h
+        }
+        var falta: [String] = []
+        if h.fecha.isEmpty { falta.append("la fecha") }
+        if h.monto.isEmpty { falta.append("el monto") }
+        if h.direccion.isEmpty { falta.append("la dirección") }
+        h.nota = falta.isEmpty ? "" : "No encontré " + falta.joined(separator: ", ") + "; revisa el enlace."
+        return h
     }
 
     /// Un dato que Juan enseñó: su nombre («dirección») y el texto de la página que lo anuncia («Dirección de entrega»).
@@ -262,7 +305,7 @@ enum MacroReglas {
 
     /// Lo que Alma recibe cuando pregunta cómo va (la herramienta macro con accion: estado).
     static func resumen(_ plan: Plan, hechas: Int, incompletas: Int, estado: Estado) -> String {
-        let total = plan.urls.count
+        let total = MacroReglas.total(plan)
         switch estado {
         case .quieta: return "No hay ningún recorrido en marcha."
         case .corriendo: return "Voy en \(hechas) de \(total). Faltan \(falta(total - hechas, toques: plan.toques.count))."
@@ -291,6 +334,7 @@ enum MacroReglas {
         var toques: [String] = []
         var datos: [Campo] = []
         var cuidados = ""
+        var tarjeta: String? = nil   // lista sin enlaces: el texto que deben traer las tarjetas (vacío = todas)
         var id: String { MacroReglas.llano(nombre) }
     }
     static let recetasMaximo = 30
@@ -300,12 +344,12 @@ enum MacroReglas {
         let base = NavegadorReglasSitio.base(sitio)
         let n = plan.nombre.trimmingCharacters(in: .whitespacesAndNewlines)
         return Receta(nombre: n.isEmpty ? "Recorrido de " + base : n, sitio: base, lista: lista, filtro: plan.filtro,
-                      toques: plan.toques, datos: plan.datos, cuidados: plan.cuidados)
+                      toques: plan.toques, datos: plan.datos, cuidados: plan.cuidados, tarjeta: plan.tarjeta)
     }
 
     /// Se guarda la más nueva primero; una con el mismo nombre reemplaza a la anterior.
     static func guardar(_ r: Receta, en todas: [Receta]) -> [Receta] {
-        guard !r.filtro.isEmpty, !r.id.isEmpty else { return todas }
+        guard !r.filtro.isEmpty || r.tarjeta != nil, !r.id.isEmpty else { return todas }
         return Array(([r] + todas.filter { $0.id != r.id }).prefix(recetasMaximo))
     }
 

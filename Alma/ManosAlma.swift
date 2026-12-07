@@ -395,9 +395,9 @@ final class ManosAlma {
   }
   /* Tarjetas que se tocan enteras sin ser enlace ni botón (un div con el clic de React): se ven por su cursor de mano. */
   var clicPorEstilo = new WeakSet();
-  function tarjetas() {
-    var out = [], todos = document.querySelectorAll('div,li,article,section'), solo = todos.length > 400;
-    for (var i = 0; i < todos.length && out.length < 40; i++) {
+  function tarjetas(todas) {
+    var out = [], todos = document.querySelectorAll('div,li,article,section'), solo = !todas && todos.length > 400, tope = todas ? 400 : 40;
+    for (var i = 0; i < todos.length && out.length < tope; i++) {
       var e = todos[i];
       if (solo && !enPantalla(e.getBoundingClientRect())) continue;
       if (e.closest('#__alma_senal') || e.matches(SEL) || (e.parentElement && e.parentElement.closest(SEL))) continue;
@@ -739,6 +739,29 @@ final class ManosAlma {
     despachar(mejor, pto);
     return { ok: true };
   }
+  /* Listas sin enlaces (PedidosYa «Mis pedidos»): cada pedido es una tarjeta que se toca entera. El Macro las cuenta y las
+     toca por su orden; `filtro` deja solo las que traen ese texto («de nov»). Si la que toca aún no cargó, baja y avisa. */
+  function tarjetasDe(filtro) {
+    var f = llano(filtro).trim();
+    return tarjetas(true).filter(function (e) { return !f || llano(limpio(e.innerText || '', 300)).indexOf(f) >= 0; });
+  }
+  function contarTarjetas(filtro) {
+    var pv = privada(); if (pv) return pv;
+    var l = tarjetasDe(filtro);
+    return { ok: true, cuantas: l.length, muestra: l.slice(0, 3).map(function (e) { return limpio(e.innerText || '', 90); }), url: location.href };
+  }
+  function tocarTarjeta(filtro, n) {
+    var pv = privada(); if (pv) return pv;
+    var l = tarjetasDe(filtro); n = Number(n) || 0;
+    if (n >= l.length) { try { window.scrollTo(0, document.documentElement.scrollHeight); } catch (x) {} return { ok: false, falta: true, hay: l.length }; }
+    var e = l[n];
+    if (riesgo(e)) return { ok: false, riesgo: true };
+    try { e.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (x) {}
+    var pto = tapado(e); if (pto.tapado) return { ok: false, tapado: true, tapado_por: pto.tapado_por };
+    var t = limpio(e.innerText || '', 300);
+    despachar(e, pto);
+    return { ok: true, texto: t, hay: l.length };
+  }
   function textoPagina() {
     var pv = privada(); if (pv) return pv;
     var t = String(document.body ? document.body.innerText || '' : '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
@@ -758,6 +781,8 @@ final class ManosAlma {
       if (cmd === 'estado') return res(estado());
       if (cmd === 'enlaces') return res(enlaces(a.filtro));
       if (cmd === 'tocar_texto') return res(tocarTexto(a.texto));
+      if (cmd === 'tarjetas') return res(contarTarjetas(a.filtro));
+      if (cmd === 'tocar_tarjeta') return res(tocarTarjeta(a.filtro, a.n));
       if (cmd === 'texto') return res(textoPagina());
       if (cmd === 'limpiar') { limpiarSenal(); return res({ ok: true }); }
       return res({ error: 'No sé hacer «' + cmd + '».' });
