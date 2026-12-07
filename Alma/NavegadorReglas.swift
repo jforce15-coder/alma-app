@@ -39,6 +39,39 @@ enum NavegadorReglas {
         return delTelefono.contains(s) || tocado
     }
 
+    // MARK: - Pestañas
+
+    /// Cuántas pestañas de navegar caben (aparte de la de Alma). Cada una es una página viva: más pesan en la memoria.
+    static let pestanasTope = 8
+    /// Al cerrar la pestaña i de `cuantas` (la 0 es la de Alma): a cuál se pasa, contando como antes de cerrar. La de la
+    /// derecha; si era la última, la de la izquierda; si no queda ninguna de navegar, la de Alma.
+    static func alCerrar(_ i: Int, cuantas: Int) -> Int {
+        if i + 1 < cuantas { return i + 1 }
+        return i - 1 >= 1 ? i - 1 : 0
+    }
+    /// Cómo se llama una pestaña en la lista: su título; sin título, el sitio; sin nada, «Pestaña nueva».
+    static func nombrePestana(titulo: String, url: String) -> String {
+        let t = titulo.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty { return t }
+        if let h = URL(string: url)?.host, !h.isEmpty { return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h }
+        return "Pestaña nueva"
+    }
+    /// El sitio de una pestaña, para el renglón chico de la lista.
+    static func sitioPestana(_ url: String) -> String {
+        guard let h = URL(string: url)?.host else { return "" }
+        return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
+    }
+    /// Solo se guardan páginas web de verdad (http o https).
+    static func seGuarda(_ url: String) -> Bool {
+        guard let u = URL(string: url), let s = u.scheme?.lowercased(), s == "http" || s == "https", u.host != nil else { return false }
+        return true
+    }
+    /// ¿Es una página de Spacio AM? Esas viven en la pestaña de Alma.
+    static func esDeSpacio(_ host: String?) -> Bool {
+        guard let h = host?.lowercased() else { return false }
+        return h == "spacioam.com" || h.hasSuffix(".spacioam.com")
+    }
+
     // MARK: - Pausa de privacidad
 
     /// Lo que vio el detector de la página (Navegador.jsPrivada), ya sin ningún valor: solo qué hay a la vista.

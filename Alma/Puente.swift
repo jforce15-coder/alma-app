@@ -132,7 +132,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "archivos":   // un archivo nuevo en órbita (Hub archivosorbita.js): la próxima llamada lleva la ficha con él
             if d["que"] as? String == "nuevo" { VozNativa.shared.fichaVieja() }
         case "navegador":   // llevaste a Alma hacia un lado en el inicio: se abre el navegador con la búsqueda lista
-            NotificationCenter.default.post(name: .modoNavegador, object: d["pos"] as? String ?? "")
+            // Con «abrir» (el botón Navegador del inicio): se abre el navegador de una vez, en su pestaña.
+            NotificationCenter.default.post(name: .modoNavegador, object: (d["abrir"] as? Bool) == true ? "abrir" : (d["pos"] as? String ?? ""))
         case "atajos":   // Ajustes → «Atajos permitidos» (AtajosIOS.swift): { que: "estado" | "agregar" | "quitar" | "todos", nombre, on }
             switch d["que"] as? String ?? "" {
             case "agregar": AtajosPermitidos.agregar(d["nombre"] as? String ?? "")

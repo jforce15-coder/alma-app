@@ -293,6 +293,8 @@ final class Macro: ObservableObject {
         guard estado == .corriendo else { return }
         guard hechas < total else { poner(.terminada); UINotificationFeedbackGenerator().notificationOccurred(.success); return }
         guard let nav = ManosAlma.shared.nav, UIApplication.shared.applicationState == .active else { pausaSola = true; poner(.pausada); return }
+        // Juan volvió al inicio de Alma: el recorrido espera en pausa (no abre pestañas por su cuenta).
+        guard nav.actual != 0 else { pausaSola = false; poner(.pausada); return }
         let url = plan.urls[hechas]
         nav.abrir(texto: url)
         ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 0.8) { [weak self] _ in
