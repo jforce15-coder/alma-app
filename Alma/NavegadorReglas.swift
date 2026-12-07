@@ -39,6 +39,26 @@ enum NavegadorReglas {
         return delTelefono.contains(s) || tocado
     }
 
+    /// Sitios que en el iPhone se abren como en una computadora (Juan, 7-dic-2026): la versión de teléfono de PedidosYa
+    /// manda a su app al tocar un pedido y en Alma no pasaba nada; la de escritorio (la del iPad) sí abre el pedido.
+    /// Solo ese sitio, con todas sus páginas.
+    static let sitiosEscritorio = ["pedidosya.com.gt"]
+    static func escritorio(_ host: String) -> Bool {
+        let h = host.lowercased()
+        return sitiosEscritorio.contains { h == $0 || h.hasSuffix("." + $0) }
+    }
+    /// Cómo se presenta el navegador en esos sitios: Safari de Mac, de la misma versión de iOS.
+    static func agenteEscritorio(mayor: Int, menor: Int) -> String {
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(mayor).\(menor) Safari/605.1.15"
+    }
+    /// ¿Hay que cambiar cómo se presenta antes de abrir esta página? Devuelve el agente nuevo ("" = el de siempre), o nil
+    /// si ya está bien. Solo en el teléfono, en páginas web, con peticiones normales y no al ir atrás o adelante.
+    static func cambioDeAgente(host: String, actual: String?, telefono: Bool, metodo: String?, atrasAdelante: Bool, escritorio agente: String) -> String? {
+        guard telefono, !atrasAdelante, (metodo ?? "GET").uppercased() == "GET" else { return nil }
+        let quiere = escritorio(host) ? agente : ""
+        return (actual ?? "") == quiere ? nil : quiere
+    }
+
     /// Lo que Alma le dice a Juan cuando la página quiso abrir su propia app y se frenó (Juan, 7-dic-2026, PedidosYa).
     static func fraseFrenada(esquema: String) -> String {
         let s = esquema.lowercased().trimmingCharacters(in: .whitespaces)
