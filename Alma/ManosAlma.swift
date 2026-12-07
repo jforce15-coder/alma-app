@@ -50,6 +50,10 @@ final class ManosAlma {
         + "Si una herramienta responde te_toca (contraseña, código, tarjeta o «soy humano»), tú no ves esa pantalla: dile «te toca a ti» y espera su «listo». "
         + "Si responde pausa_sitio, la página no quiere prisa: dile que vas despacio para que no lo bloqueen."
         // Hub #908: Alma decía «ahora lo veo» sin ninguna lectura de la pantalla (con Juan pagando en su banco).
+        // La Macro (Macro.swift; Juan, 7-dic-2026): el recorrido repetido sigue sin llamada.
+        + " MACRO si Juan te pide repetir lo mismo en muchas páginas (todos los pedidos de un mes): con la lista abierta y bajada hasta donde haga falta, "
+        + "mira con leer_pagina cómo son los enlaces, haz UNA página con él para confirmar qué se toca, y llama macro con accion: empezar, enlaces (el pedazo de "
+        + "dirección que comparten) y tocar (lo que hay que abrir en cada página). Dile cuántas son y que ya puede colgar; la app sigue sola y guarda cada página."
         + " Solo VES la página con lo que devuelve leer_pagina o con «LO QUE SE VE EN LA PANTALLA»: sin una de las dos, nunca digas que la ves ni lo que hay en ella."
 
     /// Corre una herramienta y siempre contesta (texto JSON, ¿es error?): Alma nunca se queda esperando.
