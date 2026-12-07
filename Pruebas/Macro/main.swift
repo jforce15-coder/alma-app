@@ -96,6 +96,11 @@ do {
     revisa(M.fichaEnsenar.contains("NO toques") && M.fichaEnsenar.contains("accion: empezar"), "mientras Juan enseña, Alma mira y al final empieza")
 }
 
+// Si el recorrido no empieza, Alma no insiste sola
+revisa(M.noPude("No encontré enlaces.", intentos: 1) == "No encontré enlaces.", "la primera vez, solo el motivo")
+revisa(M.noPude("No encontré enlaces.", intentos: 2).hasPrefix("NO LO INTENTES OTRA VEZ") && M.noPude("No encontré enlaces.", intentos: 3).contains("No encontré enlaces."), "a la segunda, que pare y se lo diga a Juan, con el motivo")
+revisa(M.fichaEnsenar.contains("no insistas"), "y la ficha de enseñar se lo advierte")
+
 // Las macros guardadas: se enseñan una vez y se repiten
 do {
     var plan = M.Plan(); plan.nombre = "Pedidos del mes"; plan.filtro = "order-details"; plan.toques = ["Dirección de entrega"]

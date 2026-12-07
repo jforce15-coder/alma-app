@@ -288,7 +288,15 @@ enum MacroReglas {
         + "abrió y tocó), datos («nombre: texto que lo anuncia en la página», separados por punto y coma) y cuidados (lo que te pidió cuidar). "
         + "La app vuelve sola a la lista. Dile cuántas páginas son y que ya puede colgar. "
         + "Si Juan dice «empieza», «ya», «listo» o «sí», no preguntes más: llama macro accion empezar. Si la herramienta da error, dile en una frase "
-        + "qué falta (por ejemplo, que abra un pedido de la lista tocándolo) y que puede tocar el botón Listo de la franja."
+        + "qué falta (por ejemplo, que abra un pedido de la lista tocándolo) y que puede tocar el botón Listo de la franja. Si empezar falla, no insistas: dile qué pasó y espera."
+
+    /// Lo que Alma oye cuando el recorrido no pudo empezar. A la segunda vez seguida se le pide parar y decírselo a Juan
+    /// (Juan, 7-dic-2026: «me dijo que sí, pero después se quedó atorada en un loop y jamás ejecutaba»).
+    static func noPude(_ motivo: String, intentos: Int) -> String {
+        guard intentos >= 2 else { return motivo }
+        return "NO LO INTENTES OTRA VEZ. Ya van \(intentos) intentos y el recorrido no empieza. Dile a Juan en una frase que no pudiste empezar y por qué, "
+            + "y espera a que él te diga qué hacer. El motivo: " + motivo
+    }
 
     // MARK: - Lo que se entrega
 
