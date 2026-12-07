@@ -17,6 +17,13 @@ final class Macro: ObservableObject {
     @Published private(set) var plan = MacroReglas.Plan()
     @Published private(set) var hallazgos: [MacroReglas.Hallazgo] = []
     @Published private(set) var estado: MacroReglas.Estado = .quieta
+    /// Juan tocó el botón Macro y está enseñando el recorrido (lo hace una vez él mismo, con Alma mirando).
+    @Published private(set) var ensenando = false
+    /// Lo que Juan ha tocado mientras enseña, en orden (para Alma).
+    @Published private(set) var leccion: [String] = []
+    /// Dónde empezó a enseñar (la lista) y los enlaces que tenía a la vista en ese momento.
+    private var lista = ""
+    private var enlacesLista: [String] = []
     /// Se pausó sola porque Juan salió de la app (al volver, sigue).
     private var pausaSola = false
     /// Cada vuelta tiene su número: una vuelta vieja (antes de una pausa) no sigue.
@@ -44,7 +51,56 @@ final class Macro: ObservableObject {
     var hechas: Int { hallazgos.count }
     var total: Int { plan.urls.count }
     var incompletas: Int { hallazgos.filter { !$0.nota.isEmpty }.count }
-    var aLaVista: Bool { estado != .quieta }
+    var aLaVista: Bool { estado != .quieta || ensenando }
+
+    // MARK: - Enseñar (el botón Macro)
+
+    /// Juan toca el botón Macro con la lista abierta: desde aquí la app anota lo que él toca y se lo cuenta a Alma.
+    func ensenar() {
+        guard estado != .corriendo && estado != .teToca, let nav = ManosAlma.shared.nav, !nav.enInicio else { return }
+        ensenando = true; leccion = []; enlacesLista = []
+        lista = nav.web.url?.absoluteString ?? ""
+        ManosAlma.shared.js("enlaces", ["filtro": ""]) { [weak self] r in self?.enlacesLista = r?["enlaces"] as? [String] ?? [] }
+    }
+    func dejarDeEnsenar() { ensenando = false; leccion = [] }
+
+    /// Un toque de Juan en la página mientras enseña (el JS de jsEnsenar): se anota y Alma lo sabe, con lo que quedó a la vista.
+    func vioToque(_ d: [String: Any]) {
+        guard ensenando, ManosAlma.shared.nav?.privada == nil else { return }
+        let paso = MacroReglas.paso(texto: d["texto"] as? String ?? "", enlace: d["enlace"] as? String ?? "")
+        if leccion.count < 40 { leccion.append(paso) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            guard let self, self.ensenando else { return }
+            ManosAlma.shared.js("texto", [:]) { r in
+                var t = "JUAN TOCÓ (te está enseñando la macro): " + paso + "."
+                if r?["te_toca"] != nil { t += " Ahora hay una pantalla privada: no la ves." }
+                else if let r {
+                    let x = (r["texto"] as? String ?? "").replacingOccurrences(of: "\n", with: " · ")
+                    t += " AHORA SE VE «" + (r["titulo"] as? String ?? "") + "» (" + (r["url"] as? String ?? "") + "): " + String(x.prefix(900))
+                }
+                VozNativa.shared.avisarMacro(t)
+            }
+        }
+    }
+
+    /// El JS que avisa cada toque de Juan (corre en el mundo de la app; la página no lo ve). Solo qué se tocó: nunca lo que
+    /// se escribe, y nada con una contraseña, un código, una tarjeta o un captcha a la vista. La app lo ignora si no enseña.
+    static let jsEnsenar = #"""
+(function(){
+  if (window.__almaToque) return; window.__almaToque = 1;
+  document.addEventListener('click', function (ev) {
+    try {
+      var p = window.__almaPrivada && window.__almaPrivada(); if (p && p.motivo) return;
+      var e = ev.target; if (!e || !e.closest) return;
+      if (e.closest('input,textarea,select,[contenteditable],#__alma_senal')) return;
+      var c = e.closest('a[href],button,summary,[role=button],[role=link],[role=tab],[role=menuitem],[aria-expanded],[onclick]') || e;
+      var t = String(c.getAttribute('aria-label') || c.innerText || c.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      var h = '', a = c.closest('a[href]'); if (a) { try { h = new URL(a.getAttribute('href'), location.href).href; } catch (x) {} }
+      webkit.messageHandlers.almaToque.postMessage({ texto: t, enlace: h.slice(0, 300), url: location.href });
+    } catch (x) {}
+  }, true);
+})();
+"""#
 
     // MARK: - La herramienta de la voz (macro)
 
@@ -55,6 +111,9 @@ final class Macro: ObservableObject {
         case "empezar": empezar(p, fin)
         case "pausar": pausar(); fin(responde(), false)
         case "seguir": seguir(); fin(responde(), false)
+        case "leccion":
+            fin(ManosAlma.json(["ok": true, "ensenando": ensenando, "lista": lista, "pasos": leccion,
+                                "que": ensenando ? "Esto es lo que Juan ha tocado mientras te enseña." : "Juan no está enseñando ahora (el botón Macro del navegador)."]), false)
         case "parar":
             let n = hechas; parar()
             fin(ManosAlma.json(["ok": true, "que": "Paré el recorrido. Quedaron guardadas \(n) páginas; Juan las ve y las comparte desde la franja del recorrido."]), false)
@@ -71,7 +130,7 @@ final class Macro: ObservableObject {
         guard estado != .corriendo && estado != .teToca else {
             fin(ManosAlma.json(["error": "Ya hay un recorrido en marcha. " + MacroReglas.resumen(plan, hechas: hechas, incompletas: incompletas, estado: estado)]), true); return
         }
-        guard let nav = ManosAlma.shared.nav, !nav.enInicio, let sitio = nav.web.url?.host else {
+        guard let nav = ManosAlma.shared.nav, !nav.enInicio, let sitio = URL(string: lista)?.host ?? nav.web.url?.host else {
             fin(ManosAlma.json(["error": "No hay una página abierta. Abre primero la lista (por ejemplo, la de pedidos) y baja hasta que se vean todos los que hay que recorrer."]), true); return
         }
         if let m = nav.privada { fin(ManosAlma.teToca(m), false); return }
@@ -81,11 +140,8 @@ final class Macro: ObservableObject {
         }
         let pedido = Int(ManosAlma.texto(p["maximo"])) ?? MacroReglas.maximo
         let tope = min(max(pedido, 1), MacroReglas.maximo)
-        ManosAlma.shared.js("enlaces", ["filtro": filtro]) { [weak self] r in
+        reunir(filtro: filtro, sitio: sitio, tope: tope, volver: true) { [weak self] urls in
             guard let self else { return }
-            guard let r else { fin(ManosAlma.sinRespuesta, true); return }
-            if r["te_toca"] != nil, let m = NavegadorReglas.Motivo(rawValue: r["motivo"] as? String ?? "") { fin(ManosAlma.teToca(m), false); return }
-            let urls = MacroReglas.elegir(r["enlaces"] as? [String] ?? [], filtro: filtro, sitio: sitio, tope: tope)
             guard !urls.isEmpty else {
                 fin(ManosAlma.json(["error": "En esta página no encontré enlaces con «\(filtro)». Revisa con leer_pagina cómo son los enlaces de la lista, o baja para que carguen."]), true); return
             }
@@ -94,13 +150,38 @@ final class Macro: ObservableObject {
             plan.filtro = filtro
             plan.toques = MacroReglas.toques(ManosAlma.texto(p["tocar"]))
             plan.urls = urls
+            plan.datos = MacroReglas.campos(ManosAlma.texto(p["datos"]))
+            plan.cuidados = String(ManosAlma.texto(p["cuidados"]).prefix(600))
             self.plan = plan; self.hallazgos = []; self.pausaSola = false
+            self.ensenando = false; self.leccion = []
             self.poner(.corriendo)
             self.correr()
             fin(ManosAlma.json(["ok": true, "paginas": urls.count,
                                 "que": "Empecé el recorrido: \(urls.count) páginas, \(MacroReglas.falta(urls.count, toques: plan.toques.count)). "
                                     + "Dile a Juan cuántas son y que ya puede colgar: sigo sola mientras la app esté abierta y a la vista, "
                                     + "y si la página pide «soy humano» lo espero. El avance se ve arriba del navegador."]), false)
+        }
+    }
+
+    /// Los enlaces a recorrer: los de la página abierta; si Juan quedó dentro de una página al enseñar, los que tenía la
+    /// lista cuando tocó el botón Macro; y si tampoco, se vuelve a abrir la lista y se mira otra vez.
+    private func reunir(filtro: String, sitio: String, tope: Int, volver: Bool, _ fin: @escaping ([String]) -> Void) {
+        ManosAlma.shared.js("enlaces", ["filtro": filtro]) { [weak self] r in
+            guard let self else { return }
+            var urls = MacroReglas.elegir(r?["enlaces"] as? [String] ?? [], filtro: filtro, sitio: sitio, tope: tope)
+            // Dentro de un pedido puede haber un enlace suelto que calza: la lista manda si trae más.
+            let deLista = MacroReglas.elegir(self.enlacesLista, filtro: filtro, sitio: sitio, tope: tope)
+            if deLista.count > urls.count { urls = deLista }
+            let aqui = ManosAlma.shared.nav?.web.url?.absoluteString ?? ""
+            if urls.count <= 1, volver, !self.lista.isEmpty, aqui != self.lista, let nav = ManosAlma.shared.nav {
+                nav.abrir(texto: self.lista)
+                ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 1) { [weak self] _ in
+                    guard let self else { return }
+                    self.reunir(filtro: filtro, sitio: sitio, tope: tope, volver: false, fin)
+                }
+                return
+            }
+            fin(urls)
         }
     }
 
@@ -149,7 +230,7 @@ final class Macro: ObservableObject {
                     guard let self, self.vuelta == v else { return }
                     if r?["te_toca"] != nil || ManosAlma.shared.nav?.privada != nil { self.esperarAJuan(); return }
                     let c = Calendar.current.dateComponents([.year, .month], from: Date())
-                    var h = MacroReglas.hallazgo(url: url, texto: r?["texto"] as? String ?? "", hoy: (c.year ?? 2026, c.month ?? 1))
+                    var h = MacroReglas.hallazgo(url: url, texto: r?["texto"] as? String ?? "", hoy: (c.year ?? 2026, c.month ?? 1), datos: self.plan.datos)
                     if r == nil { h.nota = "La página no contestó; revisa el enlace." }
                     self.hallazgos.append(h)
                     self.guardar()
@@ -220,6 +301,7 @@ struct MacroFranja: View {
     @ObservedObject var macro = Macro.shared
 
     private var titulo: String {
+        if macro.ensenando { return "Enseñando a Alma" + (macro.leccion.isEmpty ? "" : " · \(macro.leccion.count) toques") }
         switch macro.estado {
         case .corriendo: return "Recorrido · \(macro.hechas) de \(macro.total)"
         case .pausada: return "En pausa · \(macro.hechas) de \(macro.total)"
@@ -229,6 +311,7 @@ struct MacroFranja: View {
         }
     }
     private var detalle: String {
+        if macro.ensenando { return "Haz el recorrido una vez y explícale. Ella lo repite después." }
         switch macro.estado {
         case .corriendo: return "Faltan " + MacroReglas.falta(macro.total - macro.hechas, toques: macro.plan.toques.count) + ". Deja la app abierta."
         case .pausada: return "Toca seguir para continuar."
@@ -247,6 +330,9 @@ struct MacroFranja: View {
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 6)
+                if macro.ensenando {
+                    boton("xmark", "Dejar de enseñar") { macro.dejarDeEnsenar() }
+                }
                 if macro.estado == .corriendo || macro.estado == .teToca {
                     boton("pause.fill", "Pausar el recorrido") { macro.pausar() }
                 }
@@ -264,7 +350,7 @@ struct MacroFranja: View {
                     boton("xmark", "Cerrar y borrar el recorrido") { macro.borrar() }
                 }
             }
-            if macro.total > 0 && macro.estado != .terminada {
+            if macro.total > 0 && macro.estado != .terminada && !macro.ensenando {
                 ProgressView(value: Double(macro.hechas), total: Double(max(macro.total, 1))).tint(Color.almaCoral)
             }
         }

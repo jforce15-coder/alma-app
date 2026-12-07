@@ -139,6 +139,10 @@ jobs:
           if ! grep -q 'if (riesgo(mejor)) return { ok: false, riesgo: true };' Alma/ManosAlma.swift; then
             echo "::error file=Alma/ManosAlma.swift::La Macro solo lee: tocar_texto no puede tocar lo que compra, paga, envía, borra o confirma (riesgo)."; exit 1
           fi
+          # El botón Macro: Juan enseña haciéndolo una vez; la app le cuenta a Alma cada toque y Alma no toca mientras tanto.
+          if ! grep -q 'BotonMacro { macro.ensenar(); capturar() }' Alma/ContentView.swift || ! grep -q 'Macro.shared.vioToque(d)' Alma/Navegador.swift || ! grep -q 'if Macro.shared.ensenando, NavegadorReglas.actuan.contains(nombre)' Alma/ManosAlma.swift; then
+            echo "::error::El botón Macro tiene que empezar la enseñanza (macro.ensenar y la llamada), la app tiene que anotar los toques de Juan (Macro.shared.vioToque) y Alma no puede tocar la página mientras él enseña."; exit 1
+          fi
           xcrun swiftc Alma/MacroReglas.swift Pruebas/Macro/main.swift -o /tmp/macro
           /tmp/macro
 

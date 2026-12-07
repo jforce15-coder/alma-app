@@ -16,6 +16,14 @@ enum MacroReglas {
         var filtro = ""             // lo que lleva la dirección de cada página a abrir («order-details»)
         var toques: [String] = []   // lo que se toca en cada página antes de leerla («Dirección de entrega»)
         var urls: [String] = []     // las páginas, en orden
+        var datos: [Campo] = []     // lo que Juan enseñó que hay que sacar, y junto a qué texto de la página está
+        var cuidados = ""           // lo que Juan dijo que hay que cuidar (va en el archivo, para quien revisa)
+    }
+
+    /// Un dato que Juan enseñó: su nombre («dirección») y el texto de la página que lo anuncia («Dirección de entrega»).
+    struct Campo: Codable, Equatable {
+        var nombre = ""
+        var etiqueta = ""
     }
 
     /// Lo que se guardó de una página. `texto` es la lectura de la página (recortada), por si un dato no se pudo sacar.
@@ -27,6 +35,7 @@ enum MacroReglas {
         var direccion = ""
         var texto = ""
         var nota = ""        // por qué quedó incompleto, si quedó
+        var datos: [String: String] = [:]   // los datos que Juan enseñó, por su nombre
     }
 
     enum Estado: String, Codable { case quieta, corriendo, pausada, teToca, terminada }
@@ -86,11 +95,21 @@ enum MacroReglas {
 
     // MARK: - Lo que se saca de cada página
 
-    static func hallazgo(url: String, texto: String, hoy: (anio: Int, mes: Int)) -> Hallazgo {
+    static func hallazgo(url: String, texto: String, hoy: (anio: Int, mes: Int), datos: [Campo] = []) -> Hallazgo {
         var h = Hallazgo(url: url, id: idPagina(url))
-        h.fecha = fecha(texto, hoy: hoy)
-        h.monto = monto(texto)
-        h.direccion = direccion(texto)
+        // Primero lo que Juan enseñó (el dato está junto a su etiqueta); lo que no enseñó, por las reglas de siempre.
+        for c in datos {
+            let v = valor(texto, etiqueta: c.etiqueta)
+            guard !v.isEmpty else { continue }
+            h.datos[c.nombre] = v
+            let n = llano(c.nombre)
+            if n.hasPrefix("fecha"), h.fecha.isEmpty { h.fecha = fecha(v, hoy: hoy) }
+            else if n.hasPrefix("monto") || n.hasPrefix("total") || n.hasPrefix("valor"), h.monto.isEmpty { h.monto = numero(v) ?? "" }
+            else if n.hasPrefix("direc") || n.hasPrefix("apart"), h.direccion.isEmpty { h.direccion = v }
+        }
+        if h.fecha.isEmpty { h.fecha = fecha(texto, hoy: hoy) }
+        if h.monto.isEmpty { h.monto = monto(texto) }
+        if h.direccion.isEmpty { h.direccion = direccion(texto) }
         h.texto = String(texto.prefix(textoMaximo))
         var falta: [String] = []
         if h.fecha.isEmpty { falta.append("la fecha") }
@@ -172,14 +191,62 @@ enum MacroReglas {
         return ""
     }
 
+    // MARK: - Lo que Juan enseña
+
+    /// «fecha: Entregado el; monto: Total; dirección: Dirección de entrega» → los datos a sacar (como mucho 8).
+    static func campos(_ t: String) -> [Campo] {
+        var salida: [Campo] = []
+        for parte in t.split(whereSeparator: { $0 == ";" || $0 == "\n" }) {
+            let p = parte.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard p.count == 2, !p[0].isEmpty, p[1].count >= 2, salida.count < 8 else { continue }
+            salida.append(Campo(nombre: String(p[0].prefix(30)), etiqueta: String(p[1].prefix(60))))
+        }
+        return salida
+    }
+
+    /// El dato que está junto a una etiqueta de la página: lo que sigue en su renglón o, si el renglón es solo la etiqueta,
+    /// los dos renglones siguientes.
+    static func valor(_ texto: String, etiqueta: String) -> String {
+        let e = llano(etiqueta).trimmingCharacters(in: .whitespaces)
+        guard e.count >= 2 else { return "" }
+        let ls = lineas(texto)
+        for (i, l) in ls.enumerated() {
+            let ll = llano(l)
+            guard let r = ll.range(of: e) else { continue }
+            let despues = ll.distance(from: ll.startIndex, to: r.upperBound)
+            let resto = String(l.dropFirst(min(despues, l.count))).trimmingCharacters(in: CharacterSet(charactersIn: " :·-–—\t"))
+            if resto.count >= 2 { return String(resto.prefix(200)) }
+            let siguientes = ls[(i + 1)...].prefix(2)
+            if !siguientes.isEmpty { return String(siguientes.joined(separator: ", ").prefix(200)) }
+        }
+        return ""
+    }
+
+    /// Un paso de la lección, como lo ve Alma: «tocó «Pedido 12» (abre …/order-details?orderId=…)».
+    static func paso(texto: String, enlace: String) -> String {
+        let t = texto.trimmingCharacters(in: .whitespaces)
+        let que = t.isEmpty ? "algo sin texto" : "«" + String(t.prefix(80)) + "»"
+        return "tocó " + que + (enlace.isEmpty ? "" : " (abre " + String(enlace.prefix(160)) + ")")
+    }
+
+    /// La ficha de la llamada mientras Juan enseña (botón Macro del navegador).
+    static let fichaEnsenar = "JUAN TE ESTÁ ENSEÑANDO UNA MACRO (tocó el botón Macro): va a hacer el recorrido UNA vez él mismo mientras te explica "
+        + "dónde está cada dato y qué cuidar. Tú NO toques la página: mira y escucha. Con cada cosa que toque te llega «JUAN TOCÓ…» y lo que quedó a la vista. "
+        + "Pregunta solo lo que no quede claro. Cuando diga que terminó de enseñar, dile en una o dos frases lo que entendiste (qué páginas, qué tocar, qué datos, "
+        + "qué cuidar) y, con su sí, llama macro con accion: empezar y con enlaces (el pedazo de dirección que comparten las páginas que abrió), tocar (lo que tocó "
+        + "DENTRO de cada página), datos («nombre: texto que lo anuncia en la página», separados por punto y coma) y cuidados (lo que te pidió cuidar). "
+        + "La app vuelve sola a la lista. Dile cuántas páginas son y que ya puede colgar."
+
     // MARK: - Lo que se entrega
 
     /// El archivo del recorrido (JSON) para la app Mi: un renglón por página, con su enlace.
     static func archivo(_ plan: Plan, _ hallazgos: [Hallazgo], cuando: String) -> String {
         let pedidos: [[String: String]] = hallazgos.map {
-            ["orderId": $0.id, "orderUrl": $0.url, "fecha": $0.fecha, "monto": $0.monto, "direccion": $0.direccion, "nota": $0.nota, "texto": $0.texto]
+            var p = ["orderId": $0.id, "orderUrl": $0.url, "fecha": $0.fecha, "monto": $0.monto, "direccion": $0.direccion, "nota": $0.nota, "texto": $0.texto]
+            for (k, v) in $0.datos where p["dato " + k] == nil { p["dato " + k] = v }
+            return p
         }
-        let o: [String: Any] = ["macro": "recorrido", "nombre": plan.nombre, "cuando": cuando, "pedidos": pedidos]
+        let o: [String: Any] = ["macro": "recorrido", "nombre": plan.nombre, "cuando": cuando, "cuidados": plan.cuidados, "pedidos": pedidos]
         guard let d = try? JSONSerialization.data(withJSONObject: o, options: [.prettyPrinted, .sortedKeys]), let s = String(data: d, encoding: .utf8) else { return "{}" }
         return s
     }

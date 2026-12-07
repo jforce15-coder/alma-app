@@ -40,7 +40,7 @@ final class ManosAlma {
         let donde = nav.titulo.isEmpty ? nav.direccion : "«" + nav.titulo + "» (" + nav.direccion + ")"
         let ahora: String = nav.privada.map { " AHORA: " + $0.paraAlma } ?? ""
         let manos = "NAVEGADOR DE ALMA: Juan tiene abierta " + donde + ". Tus manos (leer_pagina, senalar, tocar, escribir, bajar, abrir, mostrar_dato) trabajan ahí. "
-        return manos + ManosAlma.modos + ahora
+        return manos + ManosAlma.modos + ahora + (Macro.shared.ensenando ? " " + MacroReglas.fichaEnsenar : "")
     }
 
     /// Los modos del navegador, para la ficha (solo cuando hay navegador; no gasta el prompt fijo de la voz).
@@ -51,9 +51,9 @@ final class ManosAlma {
         + "Si responde pausa_sitio, la página no quiere prisa: dile que vas despacio para que no lo bloqueen."
         // Hub #908: Alma decía «ahora lo veo» sin ninguna lectura de la pantalla (con Juan pagando en su banco).
         // La Macro (Macro.swift; Juan, 7-dic-2026): el recorrido repetido sigue sin llamada.
-        + " MACRO si Juan te pide repetir lo mismo en muchas páginas (todos los pedidos de un mes): con la lista abierta y bajada hasta donde haga falta, "
-        + "mira con leer_pagina cómo son los enlaces, haz UNA página con él para confirmar qué se toca, y llama macro con accion: empezar, enlaces (el pedazo de "
-        + "dirección que comparten) y tocar (lo que hay que abrir en cada página). Dile cuántas son y que ya puede colgar; la app sigue sola y guarda cada página."
+        + " MACRO si Juan te pide repetir lo mismo en muchas páginas (todos los pedidos de un mes): pídele que baje la lista hasta ver todo lo que hay que "
+        + "recorrer y toque el botón Macro del navegador; él te enseña haciéndolo una vez y tú miras («JUAN TOCÓ…»; macro con accion: leccion te lo repite). "
+        + "Al terminar llamas macro con accion: empezar; la app sigue sola aunque cuelgue y guarda cada página."
         + " Solo VES la página con lo que devuelve leer_pagina o con «LO QUE SE VE EN LA PANTALLA»: sin una de las dos, nunca digas que la ves ni lo que hay en ella."
 
     /// Corre una herramienta y siempre contesta (texto JSON, ¿es error?): Alma nunca se queda esperando.
@@ -66,6 +66,9 @@ final class ManosAlma {
         if nombre == "mostrar_dato" { mostrarDato(p, fin); return }
         // La Macro (Macro.swift): Alma la empieza en la llamada y la app sigue sola, aunque Juan cuelgue.
         if nombre == "macro" { Macro.shared.herramienta(p, fin); return }
+        if Macro.shared.ensenando, NavegadorReglas.actuan.contains(nombre) || nombre == "abrir" {
+            fin(ManosAlma.json(["espera": true, "instruccion": "Juan te está enseñando la macro: no toques la página, él la maneja. Mira y escucha; puedes usar leer_pagina."]), false); return
+        }
         if Macro.shared.estado == .corriendo, nombre != "leer_pagina" {
             fin(ManosAlma.json(["espera": true, "instruccion": "Hay un recorrido (macro) en marcha en el navegador: no toco la página mientras tanto. Dile a Juan cómo va (macro con accion: estado) o páralo (accion: parar)."]), false); return
         }

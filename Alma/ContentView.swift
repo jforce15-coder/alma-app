@@ -322,6 +322,13 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .transition(.opacity)
                 }
+                // El botón Macro (Juan, 7-dic-2026): con la lista abierta, lo toca y le enseña a Alma el recorrido haciéndolo una vez.
+                if !nav.enInicio && !nav.esSpacio && !macro.aLaVista && nav.privada == nil {
+                    BotonMacro { macro.ensenar(); capturar() }
+                        .padding(.trailing, 6).padding(.top, 4)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .transition(.opacity)
+                }
                 // Pausa de privacidad («Te toca a ti»): arriba, debajo del ✕. La tarjeta de datos para copiar: abajo, encima de
                 // la roca (senalar deja lo que se marca al centro, así no lo tapa).
                 if !nav.enInicio, let m = nav.privada {
@@ -510,6 +517,25 @@ extension BarraDireccion {
 
 /// ✕ arriba a la izquierda (debajo del área segura): cierra el navegador y vuelve al inicio de Alma.
 /// Se ve de 34 px, semitransparente oscuro; se toca en 44 px.
+/// El botón Macro del navegador: enseñarle a Alma un recorrido repetido (Macro.swift). Igual que el ✕, a la derecha.
+struct BotonMacro: View {
+    let accion: () -> Void
+    var body: some View {
+        Button(action: accion) {
+            Image(systemName: "repeat")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.white)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(Color.black.opacity(0.45)))
+                .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Macro: enseñarle a Alma un recorrido para que lo repita")
+    }
+}
+
 struct BotonCerrar: View {
     let accion: () -> Void
     var body: some View {

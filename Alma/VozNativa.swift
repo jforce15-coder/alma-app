@@ -641,6 +641,12 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         paso("La guía le avisa a Alma un paso del GPS")
         mandar(["type": "contextual_update", "text": t])
     }
+    /// La Macro (Macro.swift): lo que Juan toca mientras le enseña el recorrido a Alma, como contexto (solo con la llamada abierta).
+    func avisarMacro(_ t: String) {
+        guard estado == .hablando else { return }
+        paso("La macro le cuenta a Alma un toque de Juan")
+        mandar(["type": "contextual_update", "text": t])
+    }
     /// ¿Ya tiene cómo pedir la ficha al Hub? (la guarda el inicio la primera vez que se abre la app con sesión)
     var puedeHablar: Bool { Llave.leer("voz_url") != nil && Llave.leer("voz_token") != nil && Llave.leer("voz_sesion") != nil }
     func hablarDesdeConferencia(contexto: String, texto: String) {

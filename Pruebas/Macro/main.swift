@@ -79,14 +79,33 @@ do {
     revisa(M.hallazgo(url: "u", texto: String(repeating: "a", count: 9000), hoy: hoy).texto.count == M.textoMaximo, "el texto guardado se recorta")
 }
 
+// Lo que Juan enseña (el botón Macro)
+do {
+    let c = M.campos("fecha: Entregado el; monto: Total a pagar; dirección: Dirección de entrega; mal; : vacío")
+    revisa(c.count == 3 && c[0] == M.Campo(nombre: "fecha", etiqueta: "Entregado el") && c[2].etiqueta == "Dirección de entrega", "los datos que enseñó, con el texto que los anuncia")
+    revisa(M.campos("").isEmpty, "sin datos enseñados, ninguno")
+    let pagina = "Pedido\nEntregado el 7 de noviembre de 2026\nTotal Q 10.00\nTotal a pagar: Q 94.50\nDirección de entrega\nEdificio Prueba Depto. 303\nZona 0"
+    revisa(M.valor(pagina, etiqueta: "Total a pagar") == "Q 94.50", "el dato en el mismo renglón de su etiqueta")
+    revisa(M.valor(pagina, etiqueta: "direccion de entrega") == "Edificio Prueba Depto. 303, Zona 0", "o en los renglones que siguen, sin importar acentos")
+    revisa(M.valor(pagina, etiqueta: "No está") == "", "si la etiqueta no está, vacío")
+    let h = M.hallazgo(url: "https://www.sitio.example/order-details?orderId=9", texto: pagina, hoy: hoy, datos: c)
+    revisa(h.monto == "94.50" && h.fecha == "2026-11-07" && h.direccion.hasPrefix("Edificio Prueba Depto. 303"), "lo enseñado manda: el total a pagar, no el primer total (queda \(h.monto))")
+    revisa(h.datos["dirección"]?.contains("303") == true && h.nota.isEmpty, "y queda guardado con su nombre")
+    revisa(M.paso(texto: "Ver detalle", enlace: "https://www.sitio.example/o?orderId=9") == "tocó «Ver detalle» (abre https://www.sitio.example/o?orderId=9)", "cada toque de Juan se le cuenta a Alma")
+    revisa(M.paso(texto: " ", enlace: "") == "tocó algo sin texto", "aunque no tenga texto")
+    revisa(M.fichaEnsenar.contains("NO toques") && M.fichaEnsenar.contains("accion: empezar"), "mientras Juan enseña, Alma mira y al final empieza")
+}
+
 // Lo que se entrega y lo que Alma dice
 do {
-    var plan = M.Plan(); plan.nombre = "Prueba"; plan.urls = ["a", "b"]
-    let h = M.Hallazgo(url: "https://www.sitio.example/order-details?orderId=7", id: "7", fecha: "2026-11-03", monto: "68.90", direccion: "Edificio Prueba 101", texto: "t", nota: "")
+    var plan = M.Plan(); plan.nombre = "Prueba"; plan.urls = ["a", "b"]; plan.cuidados = "Solo insumos"
+    var h = M.Hallazgo(url: "https://www.sitio.example/order-details?orderId=7", id: "7", fecha: "2026-11-03", monto: "68.90", direccion: "Edificio Prueba 101", texto: "t", nota: "")
+    h.datos = ["tienda": "Prueba"]
     let a = M.archivo(plan, [h], cuando: "2026-12-07T00:00:00Z")
     let o = (try? JSONSerialization.jsonObject(with: Data(a.utf8))) as? [String: Any]
     let p = (o?["pedidos"] as? [[String: String]])?.first
     revisa(o?["macro"] as? String == "recorrido" && p?["orderId"] == "7" && p?["orderUrl"]?.contains("orderId=7") == true && p?["direccion"] == "Edificio Prueba 101", "el archivo lleva cada pedido con su enlace")
+    revisa(o?["cuidados"] as? String == "Solo insumos" && p?["dato tienda"] == "Prueba", "y lo que Juan enseñó: sus cuidados y sus datos")
     revisa(M.resumen(plan, hechas: 1, incompletas: 0, estado: .corriendo).contains("1 de 2"), "Alma dice por dónde va")
     revisa(M.resumen(plan, hechas: 2, incompletas: 1, estado: .terminada).contains("1 con algún dato"), "y cuántas quedaron por revisar")
     revisa(M.resumen(plan, hechas: 1, incompletas: 0, estado: .teToca).contains("te toca a ti"), "y cuando espera a Juan")
