@@ -493,9 +493,12 @@ extension Navegador: WKNavigationDelegate {
     /// Juan, 7-dic-2026: un sitio (PedidosYa) lo sacaba de Alma para abrir su propia app. Dos candados (NavegadorReglas.abreApp):
     ///  · una página web nunca salta a la app de ese sitio (enlace universal): se sigue aquí, sin probar la app;
     ///  · un esquema de otra app (sitio://…) solo se abre si Juan tocó ese enlace, no cuando la página lo dispara sola.
+    /// La última app que una página quiso abrir sola y se frenó (para que Alma se entere y no diga «se ve igual»).
+    static var frenada: (esquema: String, t: Date)?
     static func decidir(_ accion: WKNavigationAction, _ decision: @escaping (WKNavigationActionPolicy) -> Void) {
         if let u = accion.request.url, let s = u.scheme?.lowercased(), !NavegadorReglas.esWeb(s) {
             if NavegadorReglas.abreApp(esquema: s, tocado: accion.navigationType == .linkActivated) { UIApplication.shared.open(u) }
+            else { frenada = (esquema: s, t: Date()) }   // Alma lo dice después del toque (ManosAlma.resultado)
             decision(.cancel); return
         }
         decision(sinApp)

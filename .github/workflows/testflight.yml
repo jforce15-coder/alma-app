@@ -125,6 +125,9 @@ jobs:
       - name: Probar el Navegador de Alma
         if: env.SUBIR != 'true'
         run: |
+          if grep -qF '|\/order)/i' Alma/ManosAlma.swift || ! grep -q "var LEER_URL" Alma/ManosAlma.swift; then
+            echo "::error file=Alma/ManosAlma.swift::Ver un pedido o una factura solo lee: RIESGO_URL no lleva «/order» suelto (atrapa order-details de PedidosYa) y LEER_URL tiene que existir."; exit 1
+          fi
           xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Pruebas/Navegador/main.swift -o /tmp/navegador
           /tmp/navegador
 

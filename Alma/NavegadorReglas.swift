@@ -39,6 +39,13 @@ enum NavegadorReglas {
         return delTelefono.contains(s) || tocado
     }
 
+    /// Lo que Alma le dice a Juan cuando la página quiso abrir su propia app y se frenó (Juan, 7-dic-2026, PedidosYa).
+    static func fraseFrenada(esquema: String) -> String {
+        let s = esquema.lowercased().trimmingCharacters(in: .whitespaces)
+        let nombre = s.isEmpty ? "otra app" : "su app (" + s + "://)"
+        return "La página quiso abrir " + nombre + " y la frené para que sigas en Alma. Si eso era lo único que hacía el botón, la versión web no lo tiene: busca otro enlace en la página."
+    }
+
     // MARK: - Pausa de privacidad
 
     /// Lo que vio el detector de la página (Navegador.jsPrivada), ya sin ningún valor: solo qué hay a la vista.

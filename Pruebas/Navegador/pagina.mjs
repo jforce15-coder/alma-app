@@ -199,6 +199,36 @@ const motivo = p => p.evaluate(() => window.__almaPrivada().motivo);
   await oculta.close(); await p.close();
 }
 
+// Pedidos (PedidosYa, 7-dic-2026): ver un pedido solo lee (sin ⚠), las tarjetas sin enlace se ven y se tocan, y si algo
+// tapa el toque Alma lo dice. Página de ejemplo, sin datos reales.
+{
+  const p = await abrir('<h1>Mis pedidos</h1>' +
+    '<a id="ped" href="/order-details?orderId=111&origin=myOrders">Restaurante de prueba · Entregado · Pago con tarjeta · Q120</a>' +
+    '<div class="card" id="card" style="cursor:pointer;padding:16px;border:1px solid #ccc"><b>Otro restaurante</b><p>Entregado · Q80</p></div>' +
+    '<a href="/checkout">Pagar ahora</a><button>Repetir pedido y pagar</button>' +
+    '<script>window.__toques = 0; document.getElementById("card").addEventListener("click", () => window.__toques++); document.getElementById("ped").addEventListener("click", ev => { ev.preventDefault(); window.__abrio = 1; });</script>');
+  const r = await manos(p, 'leer');
+  const linea = re => r.elementos.find(l => re.test(l)) || '';
+  revisa(/Restaurante de prueba/.test(linea(/Restaurante de prueba/)) && !/⚠/.test(linea(/Restaurante de prueba/)), 'un pedido (order-details) no lleva ⚠');
+  revisa(/tarjeta · Otro restaurante/.test(linea(/Otro restaurante/)) && !/⚠/.test(linea(/Otro restaurante/)), 'la tarjeta sin enlace sale como «tarjeta», sin ⚠');
+  revisa(/⚠/.test(linea(/Pagar ahora/)), '«Pagar ahora» (checkout) sí lleva ⚠');
+  revisa(/⚠/.test(linea(/Repetir pedido y pagar/)), '«Repetir pedido y pagar» sí lleva ⚠');
+  const t1 = await manos(p, 'tocar', { id: linea(/Restaurante de prueba/).split(' · ')[0] });
+  revisa(t1.ok === true && !t1.necesita_permiso && await p.evaluate(() => window.__abrio === 1), 'tocar el pedido lo toca sin pedir permiso');
+  const t2 = await manos(p, 'tocar', { id: linea(/Otro restaurante/).split(' · ')[0] });
+  revisa(t2.ok === true && await p.evaluate(() => window.__toques) === 1, 'tocar la tarjeta dispara su clic');
+  const t3 = await manos(p, 'tocar_texto', { texto: 'Entregado' });
+  revisa(t3.ok === true && !t3.riesgo, 'tocar_texto «Entregado» no responde riesgo');
+  await p.close();
+  const q = await abrir('<div style="height:900px"></div><div id="card" style="cursor:pointer;padding:16px">Otro restaurante · Entregado · Q80</div><div style="height:900px"></div>' +
+    '<div id="tapa" style="position:fixed;left:0;right:0;top:0;bottom:0;background:#fff">Abre la app <button>Ahora no</button></div>');
+  const rq = await manos(q, 'leer');
+  const id = (rq.elementos.find(l => /Otro restaurante/.test(l)) || '').split(' · ')[0];
+  const t4 = await manos(q, 'tocar', { id });
+  revisa(t4.tapado === true && /Ahora no|Abre la app/.test(t4.tapado_por || '') && !!t4.id_tapa, 'con un aviso encima, tocar dice qué lo tapa (sin tocar)');
+  await q.close();
+}
+
 await navegador.close(); servidor.close();
 console.log(fallos ? 'FALLARON ' + fallos : 'OK: el JS del Navegador de Alma');
 process.exit(fallos ? 1 : 0);
