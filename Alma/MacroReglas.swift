@@ -235,7 +235,16 @@ enum MacroReglas {
         + "Pregunta solo lo que no quede claro. Cuando diga que terminó de enseñar, dile en una o dos frases lo que entendiste (qué páginas, qué tocar, qué datos, "
         + "qué cuidar) y, con su sí, llama macro con accion: empezar y con enlaces (el pedazo de dirección que comparten las páginas que abrió), tocar (lo que tocó "
         + "DENTRO de cada página), datos («nombre: texto que lo anuncia en la página», separados por punto y coma) y cuidados (lo que te pidió cuidar). "
-        + "La app vuelve sola a la lista. Dile cuántas páginas son y que ya puede colgar."
+        + "La app vuelve sola a la lista. Dile cuántas páginas son y que ya puede colgar. Si Juan toca y la página no abre nada, díselo: sin "
+        + "una página abierta por él no hay recorrido que repetir. Si empezar falla, no insistas: dile qué pasó y espera."
+
+    /// Lo que Alma oye cuando el recorrido no pudo empezar. A la segunda vez seguida se le pide parar y decírselo a Juan
+    /// (Juan, 7-dic-2026: «me dijo que sí, pero después se quedó atorada en un loop y jamás ejecutaba»).
+    static func noPude(_ motivo: String, intentos: Int) -> String {
+        guard intentos >= 2 else { return motivo }
+        return "NO LO INTENTES OTRA VEZ. Ya van \(intentos) intentos y el recorrido no empieza. Dile a Juan en una frase que no pudiste empezar y por qué, "
+            + "y espera a que él te diga qué hacer. El motivo: " + motivo
+    }
 
     // MARK: - Lo que se entrega
 

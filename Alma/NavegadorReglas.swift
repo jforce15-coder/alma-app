@@ -23,6 +23,22 @@ enum NavegadorReglas {
     /// ¿Las dos rutas son la misma página del Hub?
     static func mismaRuta(_ a: String, _ b: String) -> Bool { ruta(a) == ruta(b) }
 
+    // MARK: - Lo web se queda en Alma
+
+    /// Lo que el navegador carga él mismo.
+    static func esWeb(_ esquema: String) -> Bool {
+        ["http", "https", "about", "data", "blob", "file", "javascript"].contains(esquema.lowercased())
+    }
+    /// Lo que siempre es del teléfono: llamar, escribir, el mapa.
+    static let delTelefono: Set<String> = ["tel", "telprompt", "sms", "mailto", "facetime", "facetime-audio", "maps", "whatsapp"]
+    /// ¿Se abre otra app con este enlace? Lo del teléfono, siempre; el esquema de cualquier otra app, solo si Juan tocó
+    /// ese enlace (una página que lo dispara sola no lo saca de Alma).
+    static func abreApp(esquema: String, tocado: Bool) -> Bool {
+        let s = esquema.lowercased()
+        if esWeb(s) { return false }
+        return delTelefono.contains(s) || tocado
+    }
+
     // MARK: - Pausa de privacidad
 
     /// Lo que vio el detector de la página (Navegador.jsPrivada), ya sin ningún valor: solo qué hay a la vista.
