@@ -178,6 +178,7 @@ final class ManosAlma {
     /// Después de tocar (o de Enter): espera a que la página reaccione y esté lista, y dice qué cambió, o que no se pudo confirmar.
     /// El primer segundo siempre se espera: lo que la página pide al tocar todavía no se ve como petición hasta que termina.
     private func resultado(_ r: [String: Any], _ fin: @escaping (String, Bool) -> Void) {
+        let inicio = Date()
         var o = r; o["antes"] = nil
         let antes = r["antes"] as? [String: Any] ?? [:]
         esperarLista(tope: NavegadorReglas.topeDespues, minimo: 1) { [weak self] lista in
@@ -193,6 +194,10 @@ final class ManosAlma {
                 else if let t0 = antes["titulo"] as? String, t0 != titulo { cambio.append("El título ahora es «" + titulo + "».") }
                 if !aviso.isEmpty && aviso != (antes["aviso"] as? String ?? "") { cambio.append("Aviso en la página: «" + aviso + "».") }
                 if let l = r["luego"] as? String { cambio.append("El elemento " + l + ".") }
+                // La página quiso abrir su propia app y el Navegador la frenó: Alma se entera (Juan, 7-dic-2026, PedidosYa).
+                if let f = Navegador.frenada, f.t >= inicio.addingTimeInterval(-1), Date().timeIntervalSince(f.t) <= 4 + NavegadorReglas.topeDespues {
+                    cambio.append(NavegadorReglas.fraseFrenada(esquema: f.esquema)); Navegador.frenada = nil
+                }
                 if cambio.isEmpty, let f = e?["firma"] as? String, let f0 = antes["firma"] as? String, f != f0 {
                     cambio.append("Algo cambió en la página (apareció o se movió algo); usa leer_pagina si necesitas saber qué.")
                 }
@@ -272,7 +277,9 @@ final class ManosAlma {
   var CORAL = '#E9826A';
   /* Lo que compra, paga, envía, borra o confirma: nunca se toca sin el sí de Juan. */
   var RIESGO = /\b(comprar|compra|compralo|cómpralo|pagar|pago|paga|enviar|envíar|envía|envialo|envíalo|mandar|send|submit|checkout|check out|order|ordenar|delete|borrar|eliminar|quitar cuenta|confirmar|confirm|buy|purchase|pay|payment|transferir|transfer|donar|donate|publicar|publish|reservar|book now|suscribirme|subscribe|place order|finalizar compra)\b/i;
-  var RIESGO_URL = /(checkout|\/pay\b|\/pago|payment|purchase|\/delete|\/remove|\/borrar|\/eliminar|unsubscribe|\/order)/i;
+  var RIESGO_URL = /(checkout|\/pay\b|\/pago\b|payment|purchase|\/delete|\/remove|\/borrar|\/eliminar|unsubscribe|place-?order|\/order\/(new|create|confirm|place|pay)\b)/i;
+  /* Ver un pedido, una factura o un recibo solo lee (Juan, 7-dic-2026: PedidosYa «order-details» salía con ⚠ y Alma no tocaba los pedidos). */
+  var LEER_URL = /(order-?details?|orders?-?history|my-?orders|mis-?pedidos|\/orders?\/?(\?|#|$)|\/orders?\/\d+\/?(\?|#|$)|invoice|factura|receipt|recibo)/i;
   var SENSIBLE = /(card|tarjeta|cvv|cvc|csc|cc-?num|cc-?exp|security.?code|c[oó]digo de seguridad|contraseña|password|passwd|\bclave\b|\bpin\b|iban|routing|one.?time|\botp\b|2fa|verification.?code|c[oó]digo de verificaci[oó]n|passcode)/i;
   var n = 0;
   var reducido = function () { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
@@ -298,6 +305,7 @@ final class ManosAlma {
       return 'campo';
     }
     if (e.isContentEditable) return 'campo';
+    if (clicPorEstilo.has(e)) return 'tarjeta';
     return 'botón';
   }
   /* El texto de una etiqueta que envuelve al control, sin el texto del control (las opciones de una lista). */
@@ -340,8 +348,23 @@ final class ManosAlma {
   /* ¿Este toque compra, paga, envía, borra o confirma? Devuelve qué haría, o "" si es seguro. */
   function riesgo(e) {
     var texto = etiqueta(e), t = e.tagName, ty = (e.type || '').toLowerCase();
-    if (RIESGO.test(texto) || RIESGO.test(e.value || '') || RIESGO.test(e.title || '')) return 'Tocar «' + texto + '»';
-    var href = t === 'A' ? (e.getAttribute('href') || '') : '';
+    var href0 = t === 'A' ? (e.getAttribute('href') || '') : '';
+    /* Un enlace es ir a otra página: se juzga por su dirección. El texto solo cuenta si es corto (un botón «Pagar ahora»), no una tarjeta entera. */
+    if (href0 && !/^\s*javascript:/i.test(href0)) {
+      if (LEER_URL.test(href0) && !RIESGO_URL.test(href0.replace(LEER_URL, ''))) return '';
+      if (RIESGO_URL.test(href0)) return 'Abrir «' + texto + '» (' + limpio(href0, 60) + ')';
+      var corto = limpio(e.getAttribute('aria-label') || e.innerText || '', 200);
+      if (corto.length <= 30 && RIESGO.test(corto)) return 'Tocar «' + texto + '»';
+      return '';
+    }
+    /* Una tarjeta sin enlace (un pedido entero): su texto largo no cuenta; solo su nombre y sus botones de adentro. */
+    var largo = limpio(e.innerText || '', 200).length > 60;
+    if (largo && t !== 'A' && t !== 'BUTTON' && t !== 'INPUT') {
+      var hijos = Array.prototype.slice.call(e.children || []).filter(function (h) { return h.tagName === 'BUTTON' || (h.getAttribute('role') || '') === 'button'; });
+      var nombres = [e.getAttribute('aria-label') || '', e.title || ''].concat(hijos.map(function (h) { return limpio(h.innerText || h.getAttribute('aria-label') || '', 60); }));
+      if (nombres.some(function (x) { return x && RIESGO.test(x); })) return 'Tocar «' + texto + '»';
+    } else if (RIESGO.test(texto) || RIESGO.test(e.value || '') || RIESGO.test(e.title || '')) return 'Tocar «' + texto + '»';
+    var href = href0;
     if (href && RIESGO_URL.test(href)) return 'Abrir «' + texto + '» (' + limpio(href, 60) + ')';
     var f = e.form || (e.closest && e.closest('form'));
     var envia = (t === 'BUTTON' && (ty === 'submit' || !e.getAttribute('type')) && e.form) || (t === 'INPUT' && (ty === 'submit' || ty === 'image'));
@@ -369,6 +392,48 @@ final class ManosAlma {
       if (libre && p.motivo !== 'captcha' && !p.enfocado) return null;
       return { te_toca: true, motivo: p.motivo };
     } catch (x) { return null; }
+  }
+  /* Tarjetas que se tocan enteras sin ser enlace ni botón (un div con el clic de React): se ven por su cursor de mano. */
+  var clicPorEstilo = new WeakSet();
+  function tarjetas() {
+    var out = [], todos = document.querySelectorAll('div,li,article,section'), solo = todos.length > 400;
+    for (var i = 0; i < todos.length && out.length < 40; i++) {
+      var e = todos[i];
+      if (solo && !enPantalla(e.getBoundingClientRect())) continue;
+      if (e.closest('#__alma_senal') || e.matches(SEL) || (e.parentElement && e.parentElement.closest(SEL))) continue;
+      if (getComputedStyle(e).cursor !== 'pointer') continue;
+      if (e.parentElement && getComputedStyle(e.parentElement).cursor === 'pointer') continue;   // el más externo
+      if (!visible(e) || !limpio(e.innerText || '')) continue;
+      var b = e.getBoundingClientRect(), area = Math.max(1, b.width * b.height), tapa = false;
+      e.querySelectorAll(SEL).forEach(function (h) { var c = h.getBoundingClientRect(); if (c.width * c.height / area >= 0.8) tapa = true; });
+      if (tapa) continue;   // ya lo cubre un enlace o botón de adentro
+      clicPorEstilo.add(e); out.push(e);
+    }
+    return out;
+  }
+  /* El toque como el de un dedo: en el centro del elemento, con coordenadas. Antes, ¿algo lo tapa (un aviso, un banner)? */
+  function tapado(e) {
+    var b = e.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + Math.min(b.height / 2, 40);
+    var arriba = document.elementFromPoint(x, y);
+    if (arriba && arriba !== e && !e.contains(arriba) && !arriba.contains(e) && arriba.control !== e) {
+      var cosa = arriba.closest(SEL) || arriba;
+      return { ok: false, tapado: true, tapado_por: rol(cosa) + ' · ' + (etiqueta(arriba.closest('div,section,aside,dialog') || arriba) || arriba.tagName.toLowerCase()), id_tapa: marcar(cosa),
+        instruccion: 'Algo tapa ese elemento (un aviso o un banner). Ciérralo primero (tocar el id_tapa si es «cerrar», «ahora no» o una X) o bájale y vuelve a leer_pagina.' };
+    }
+    return { x: x, y: y, arriba: arriba };
+  }
+  function despachar(e, p) {
+    var d = p.arriba && e.contains(p.arriba) ? p.arriba : e;
+    var o = { bubbles: true, cancelable: true, view: window, clientX: p.x, clientY: p.y, pointerType: 'touch', isPrimary: true, pointerId: 1, button: 0 };
+    var toque = function (tipo) { try { var tt = new Touch({ identifier: 1, target: d, clientX: p.x, clientY: p.y }); d.dispatchEvent(new TouchEvent(tipo, { bubbles: true, cancelable: true, touches: tipo === 'touchend' ? [] : [tt], changedTouches: [tt] })); } catch (x) {} };
+    toque('touchstart');
+    try { d.dispatchEvent(new PointerEvent('pointerdown', o)); } catch (x) {}
+    d.dispatchEvent(new MouseEvent('mousedown', o));
+    try { d.dispatchEvent(new PointerEvent('pointerup', o)); } catch (x) {}
+    toque('touchend');
+    d.dispatchEvent(new MouseEvent('mouseup', o));
+    if (e.focus) try { e.focus({ preventScroll: true }); } catch (x) {}
+    e.click();
   }
   var SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=switch],[role=tab],[role=menuitem],[role=option],[role=radio],[role=textbox],[role=searchbox],[role=combobox],[contenteditable=""],[contenteditable=true],[onclick]';
 
@@ -473,7 +538,7 @@ final class ManosAlma {
     var palabras = llano(para).split(/[^a-z0-9ñ]+/).filter(function (w) { return w.length > 2; });
     var importa = function (l) { var x = llano(l); for (var i = 0; i < palabras.length; i++) if (x.indexOf(palabras[i]) >= 0) return true; return false; };
     var dentro = [], fuera = [], vistos = {};
-    document.querySelectorAll(SEL).forEach(function (e) {
+    Array.prototype.slice.call(document.querySelectorAll(SEL)).concat(tarjetas()).forEach(function (e) {
       if (e.closest('#__alma_senal') || e.disabled || !visible(e)) return;
       var r = e.getBoundingClientRect(), R = rol(e), txt = etiqueta(e);
       if (!txt && R !== 'campo' && R !== 'contraseña') return;
@@ -503,7 +568,7 @@ final class ManosAlma {
     var sc = document.scrollingElement || document.documentElement;
     var pos = sc.scrollHeight > innerHeight ? Math.round(100 * sc.scrollTop / Math.max(1, sc.scrollHeight - innerHeight)) : 100;
     var out = { titulo: document.title, url: location.href, elementos: lista, total: dentro.length + fuera.length,
-      texto: texto.length > max ? texto.slice(0, max - 1) + '…' : texto, bajado: pos + '%', nota: '⚠ = compra, paga, envía, borra o confirma: pide permiso antes de tocarlo.' };
+      texto: texto.length > max ? texto.slice(0, max - 1) + '…' : texto, bajado: pos + '%', nota: '⚠ = compra, paga, envía, borra o confirma: pide permiso antes de tocarlo. «tarjeta» = un bloque que se toca entero (un pedido, una reserva).' };
     var fs = formularios(); if (fs.length) out.formularios = fs;
     if (conMedida) { var md = medios(); out.medida = { caracteres: texto.length, elementos: dentro.length, medios: md.medios, pantalla: md.pantalla }; }
     return out;
@@ -561,18 +626,13 @@ final class ManosAlma {
     limpiarSenal();
     var antes = estado();
     try { e.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (x) {}
-    var o = { bubbles: true, cancelable: true, view: window };
-    try { e.dispatchEvent(new PointerEvent('pointerdown', o)); } catch (x) {}
-    e.dispatchEvent(new MouseEvent('mousedown', o));
-    try { e.dispatchEvent(new PointerEvent('pointerup', o)); } catch (x) {}
-    e.dispatchEvent(new MouseEvent('mouseup', o));
-    if (e.focus) try { e.focus({ preventScroll: true }); } catch (x) {}
-    e.click();
+    var pto = tapado(e); if (pto.tapado) return pto;
+    despachar(e, pto);
     var luego = '';
     if (e.tagName === 'INPUT' && /checkbox|radio/.test(e.type)) luego = e.checked ? 'quedó marcada' : 'quedó sin marcar';
     else if (e.getAttribute('aria-expanded')) luego = e.getAttribute('aria-expanded') === 'true' ? 'se abrió' : 'se cerró';
     else if (e.getAttribute('aria-checked')) luego = e.getAttribute('aria-checked') === 'true' ? 'quedó activado' : 'quedó apagado';
-    return { ok: true, que: 'Toqué «' + etiqueta(e) + '»', luego: luego || undefined, antes: antes };
+    return { ok: true, que: 'Toqué «' + etiqueta(e) + '»', como: 'toque en el centro', luego: luego || undefined, antes: antes };
   }
 
   function escribir(id, texto, enter) {
@@ -659,7 +719,7 @@ final class ManosAlma {
     var pv = privada(); if (pv) return pv;
     var q = llano(texto).trim(); if (!q) return { error: 'Falta el texto de lo que hay que tocar.' };
     var mejor = null, largo = 1e9;
-    document.querySelectorAll(SEL + ',[aria-expanded]').forEach(function (e) {
+    Array.prototype.slice.call(document.querySelectorAll(SEL + ',[aria-expanded]')).concat(tarjetas()).forEach(function (e) {
       if (e.disabled || !visible(e) || e.closest('#__alma_senal')) return;
       var t = llano(etiqueta(e)); if (t.indexOf(q) < 0) return;
       if (t.length < largo) { largo = t.length; mejor = e; }
@@ -675,7 +735,8 @@ final class ManosAlma {
     if (riesgo(mejor)) return { ok: false, riesgo: true };
     if (mejor.getAttribute('aria-expanded') === 'true') return { ok: true, ya: true };
     try { mejor.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (x) {}
-    mejor.click();
+    var pto = tapado(mejor); if (pto.tapado) return { ok: false, tapado: true, tapado_por: pto.tapado_por };
+    despachar(mejor, pto);
     return { ok: true };
   }
   function textoPagina() {

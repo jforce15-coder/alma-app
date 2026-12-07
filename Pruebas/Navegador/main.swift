@@ -189,5 +189,8 @@ revisa(!NavegadorReglas.abreApp(esquema: "tiendaprueba", tocado: false), "el esq
 revisa(NavegadorReglas.abreApp(esquema: "tiendaprueba", tocado: true), "si Juan tocó ese enlace, sí")
 revisa(!NavegadorReglas.abreApp(esquema: "https", tocado: true) && NavegadorReglas.esWeb("HTTPS") && !NavegadorReglas.esWeb("tel"), "lo web nunca se manda a otra app")
 
+revisa(NavegadorReglas.fraseFrenada(esquema: "PedidosYa").contains("pedidosya://") && NavegadorReglas.fraseFrenada(esquema: "pedidosya").contains("la frené"), "si la página quiso abrir su app, Alma lo dice")
+revisa(NavegadorReglas.fraseFrenada(esquema: " ").contains("otra app"), "sin esquema, dice «otra app»")
+
 print(fallos == 0 ? "OK: Navegador de Alma" : "FALLARON \(fallos)")
 exit(fallos == 0 ? 0 : 1)
