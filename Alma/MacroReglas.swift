@@ -305,6 +305,7 @@ enum MacroReglas {
         let n = llano(nombre).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !n.isEmpty else { return nil }
         if let r = todas.first(where: { $0.id == n }) { return r }
+        guard n.count >= 3 else { return nil }
         let c = todas.filter { $0.id.contains(n) || n.contains($0.id) }
         return c.count == 1 ? c[0] : nil
     }
