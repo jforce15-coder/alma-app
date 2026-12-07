@@ -299,7 +299,7 @@ final class ClaudioLocal: NSObject {
         let p = SFSpeechAudioBufferRecognitionRequest(); p.shouldReportPartialResults = true
         if reconocedor.supportsOnDeviceRecognition { p.requiresOnDeviceRecognition = true }
         if #available(iOS 16, *) { p.addsPunctuation = true }
-        p.contextualStrings = ["Claudio", "Alma", "une", "únelo", "súbelo", "Opus", "Sonnet", "Hub", "órbita", "Pendientes"]
+        p.contextualStrings = ["Claudio", "Alma", "une", "únelo", "súbelo", "Opus", "Sonnet", "Hub", "órbita", "Pendientes", "Centro de mando"]   // el lugar se llama Centro de mando (Hub #1412); «pendientes» se sigue entendiendo
         pedido = p
         vuelta += 1; let mia = vuelta
         if sigue { previo = texto; seguidas += 1 } else { previo = ""; seguidas = 0; texto = ""; ultimoCambio = Date(); empezo = Date(); ultimaVoz = nil }
