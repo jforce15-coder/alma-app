@@ -415,7 +415,7 @@ extension Navegador {
 extension Navegador: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         Navegador.decidir(navigationAction) { [weak self] pol in
-            if pol == .allow, navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url, self?.taparCarga(hacia: u) == true {
+            if pol != .cancel, navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url, self?.taparCarga(hacia: u) == true {
                 self?.cargaTapada = true; Portal.shared.cubrir(desde: self?.puntoRoca?())
             }
             decisionHandler(pol)
@@ -490,14 +490,19 @@ extension Navegador: WKNavigationDelegate {
     }
 
     /// tel:, mailto:, whatsapp:, maps… se abren con la app del teléfono; lo web se queda aquí.
+    /// Juan, 7-dic-2026: un sitio (PedidosYa) lo sacaba de Alma para abrir su propia app. Dos candados (NavegadorReglas.abreApp):
+    ///  · una página web nunca salta a la app de ese sitio (enlace universal): se sigue aquí, sin probar la app;
+    ///  · un esquema de otra app (sitio://…) solo se abre si Juan tocó ese enlace, no cuando la página lo dispara sola.
     static func decidir(_ accion: WKNavigationAction, _ decision: @escaping (WKNavigationActionPolicy) -> Void) {
-        if let u = accion.request.url, let s = u.scheme?.lowercased(),
-           !["http", "https", "about", "data", "blob", "file", "javascript"].contains(s) {
-            UIApplication.shared.open(u)
+        if let u = accion.request.url, let s = u.scheme?.lowercased(), !NavegadorReglas.esWeb(s) {
+            if NavegadorReglas.abreApp(esquema: s, tocado: accion.navigationType == .linkActivated) { UIApplication.shared.open(u) }
             decision(.cancel); return
         }
-        decision(.allow)
+        decision(sinApp)
     }
+    /// «Sigue, sin probar la app del sitio»: la misma política que usan los navegadores de iOS (permitir + 2). Si un iOS
+    /// futuro no la conoce, queda en permitir.
+    static let sinApp = WKNavigationActionPolicy(rawValue: WKNavigationActionPolicy.allow.rawValue + 2) ?? .allow
 }
 
 // MARK: - Ventanas, permisos y avisos de la página

@@ -183,5 +183,11 @@ do {
     revisa(B.frase(nil, paginas: 0).hasPrefix("No pude medir"), "si no cargó nada, lo dice")
 }
 
+// Lo web se queda en Alma: una página no saca a Juan a otra app por su cuenta
+revisa(NavegadorReglas.abreApp(esquema: "tel", tocado: false) && NavegadorReglas.abreApp(esquema: "MAILTO", tocado: false) && NavegadorReglas.abreApp(esquema: "whatsapp", tocado: false), "llamar, escribir y WhatsApp siempre abren su app")
+revisa(!NavegadorReglas.abreApp(esquema: "tiendaprueba", tocado: false), "el esquema de otra app, disparado por la página, no saca de Alma")
+revisa(NavegadorReglas.abreApp(esquema: "tiendaprueba", tocado: true), "si Juan tocó ese enlace, sí")
+revisa(!NavegadorReglas.abreApp(esquema: "https", tocado: true) && NavegadorReglas.esWeb("HTTPS") && !NavegadorReglas.esWeb("tel"), "lo web nunca se manda a otra app")
+
 print(fallos == 0 ? "OK: Navegador de Alma" : "FALLARON \(fallos)")
 exit(fallos == 0 ? 0 : 1)
