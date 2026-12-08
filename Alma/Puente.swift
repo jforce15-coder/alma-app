@@ -33,7 +33,7 @@ import WebKit
 ///   { accion: "rueda", que }                → la rueda de la roca (Hub #1209 T6, RuedaReglas.swift): que = alma · claudio · maricarmen ·
 ///                                              creator → la llamada directa (sin pasar por Alma) o el Modo Creator
 ///   { accion: "prueba", que, texto, id }     → Prueba guiada (PruebaGuiada.swift, Hub #1063): hola · decir · escuchar · callar
-///                                              → AlmaPruebaGuiada.evento({ tipo: hola | dicho | oido, id, texto })
+///                                              → AlmaPruebaGuiada.evento({ tipo: hola | empieza | va | dicho | oido, id, texto })
 /// Solo responde a páginas de hub.spacioam.com.
 final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
     static let nombre = "alma"
