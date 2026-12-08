@@ -245,7 +245,7 @@ const motivo = p => p.evaluate(() => window.__almaPrivada().motivo);
     const larga = await abrir('<h1>Mis pedidos</h1>' + (caja ? '<div id="caja" style="height:700px;overflow-y:auto">' : '<div id="caja">') + '<div id="arriba"></div><div id="v"></div><div id="abajo"></div></div><script>' +
       'const C = ' + (caja ? 'caja' : 'null') + ', Y = () => C ? C.scrollTop : scrollY, ALTURA = () => C ? C.clientHeight : innerHeight, TOTAL = () => C ? C.scrollHeight : document.body.scrollHeight;' +
       'const T = []; for (let i = 0; i < 5; i++) T.push((5 - i) + " de dic"); for (let i = 0; i < 60; i++) T.push((30 - Math.floor(i / 2)) + " de nov");' +
-      'for (let i = 0; i < 4; i++) T.push("31 de oct");' +
+      'for (let i = 0; i < 4; i++) T.push("31 de oct"); for (let i = 0; i < 6; i++) T.push((20 - i) + " de sep"); for (let i = 0; i < 20; i++) T.push((30 - i) + " de nov");' +
       'const ALTO = 120; let cargadas = 10; window.__t = [];' +
       'function pinta() { const de = Math.max(0, Math.floor(Y() / ALTO) - 3), a = Math.min(cargadas, de + 16);' +
       '  arriba.style.height = (de * ALTO) + "px"; abajo.style.height = ((cargadas - a) * ALTO) + "px";' +
@@ -259,14 +259,27 @@ const motivo = p => p.evaluate(() => window.__almaPrivada().motivo);
       const r = await manos(larga, 'tocar_nueva', { filtro: 'de nov', hechas: claves, desde_arriba: arriba }); arriba = false;
       if (r.ok) { claves.push(r.clave); quieta = 0; repasada = false; await larga.evaluate(() => window.__volver()); continue; }
       if (!r.falta) break;
-      if (r.movio) quieta = 0; else if (++quieta >= 4) { if (repasada) { fin = true; break; } repasada = true; quieta = 0; arriba = true; }
+      if (r.corte) { if (repasada) { fin = true; break; } repasada = true; quieta = 0; arriba = true; }   // pasó el bloque del mes
+      else if (r.movio) quieta = 0; else if (++quieta >= 4) { if (repasada) { fin = true; break; } repasada = true; quieta = 0; arriba = true; }
       await new Promise(z => setTimeout(z, 120));
     }
     const tocadas = await larga.evaluate(() => window.__t);
-    revisa(fin && tocadas.length === 60 && new Set(tocadas).size === 60 && tocadas.every(i => i >= 5 && i < 65), (caja ? 'en un recuadro con su propio desplazamiento: ' : '') + 'lista larga que quita lo de arriba: toca las 60 de noviembre una vez cada una y termina al final (tocó ' + tocadas.length + ')');
+    revisa(fin && tocadas.length === 60 && new Set(tocadas).size === 60 && tocadas.every(i => i >= 5 && i < 65), (caja ? 'en un recuadro con su propio desplazamiento: ' : '') + 'lista larga que quita lo de arriba: toca las 60 de noviembre una vez cada una y termina al pasar el mes, sin seguir al noviembre del año anterior (tocó ' + tocadas.length + ')');
     revisa(new Set(claves).size === 60 && claves.every(k => /de nov/.test(k)), (caja ? '(recuadro) ' : '') + '…recordando cada una por su texto (las que la página se saltó entran en el repaso, al final)');
     await larga.close();
   }
+  // Atado al año (8-dic-2026): si la tarjeta dice el año, la de otro año no calza aunque traiga «de nov»; y pasado el
+  // bloque, tocar_nueva avisa el corte en vez de bajar. Datos inventados.
+  const anios = await abrir('<h1>Mis pedidos</h1>' + ['2 de dic de 2026', '30 de nov de 2026', '29 de nov de 2026', '30 de nov de 2025', '29 de nov de 2025', '28 de nov de 2025'].map((f, n) =>
+    '<div class="c" data-n="' + n + '" style="cursor:pointer;padding:40px 16px;border:1px solid #ccc"><span>Entregado</span> <b>' + f + '</b> Tienda ' + n + ' Q 2025.50</div>').join('') +
+    '<script>window.__t = []; document.querySelectorAll(".c").forEach(c => c.addEventListener("click", () => window.__t.push(Number(c.dataset.n))));</script>');
+  const ca = [], ra = [];
+  for (let k = 0; k < 5; k++) { const r = await manos(anios, 'tocar_nueva', { filtro: 'de nov', hechas: ca, anio: 2026 }); ra.push(r); if (r.ok) ca.push(r.clave); else break; }
+  const ta = await anios.evaluate(() => window.__t);
+  revisa(ta.join() === '1,2' && ra[2] && ra[2].falta === true && ra[2].corte === true, 'atado al año: toca solo noviembre de 2026 y avisa el corte, sin bajar a 2025 (tocó ' + ta.join() + ')');
+  const sinAnio = await manos(anios, 'tarjetas', { filtro: 'de nov' });
+  revisa(sinAnio.cuantas === 5, 'sin año pedido, contar sigue viendo todas las «de nov» (5)');
+  await anios.close();
 }
 
 await navegador.close(); servidor.close();

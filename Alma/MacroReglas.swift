@@ -47,11 +47,42 @@ enum MacroReglas {
     enum TrasFalta: Equatable { case bajar, desdeArriba, terminar }
     static let esperasQuieta = 4
     static let maxBajadas = 400
-    static func trasFalta(movio: Bool, quieta: Int, repasada: Bool, bajadas: Int) -> (TrasFalta, quieta: Int, repasada: Bool) {
+    /// `corte`: la lista ya pasó el bloque del filtro (debajo de la última tarjeta que calza vienen otras que no; las
+    /// listas de pedidos van del más nuevo al más viejo). No se baja más: se repasa UNA vez desde arriba y, si de nuevo
+    /// llega al corte, termina. Así «de nov» se queda en el noviembre más reciente y no sigue al del año anterior
+    /// (Juan, 8-dic-2026: «terminó 2026 y empezó a buscar en 2025… tenemos que estar atados al año»).
+    static func trasFalta(movio: Bool, quieta: Int, repasada: Bool, bajadas: Int, corte: Bool = false) -> (TrasFalta, quieta: Int, repasada: Bool) {
         if bajadas >= maxBajadas { return (.terminar, quieta, repasada) }
+        if corte { return repasada ? (.terminar, quieta, true) : (.desdeArriba, 0, true) }
         if movio { return (.bajar, 0, repasada) }
         if quieta + 1 < esperasQuieta { return (.bajar, quieta + 1, repasada) }
         return repasada ? (.terminar, quieta + 1, true) : (.desdeArriba, 0, true)
+    }
+
+    /// El año escrito junto a una fecha («30 de nov de 2025», «nov. 2025», «30/11/2025»), o nil si la tarjeta no lo dice.
+    /// Solo cuenta un año pegado a un mes o a una fecha: un monto o un número de pedido no es un año.
+    static func anioExplicito(_ texto: String) -> Int? {
+        let t = llano(texto)
+        for patron in [#"\b(?:ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic)[a-z]*\.?,?\s+(?:del?\s+)?((?:19|20)\d\d)\b"#,
+                       #"\b\d{1,2}[/.-]\d{1,2}[/.-]((?:19|20)\d\d)\b"#, #"\b((?:19|20)\d\d)-\d{1,2}-\d{1,2}\b"#] {
+            guard let re = try? NSRegularExpression(pattern: patron), let m = re.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)),
+                  let r = Range(m.range(at: 1), in: t), let a = Int(t[r]) else { continue }
+            return a
+        }
+        return nil
+    }
+    /// El año al que queda atado un recorrido de tarjetas: el que trae el filtro («de nov 2025»); si no, el de la primera
+    /// tarjeta tocada; si esa no lo dice, el de hoy (las listas callan el año en curso). Sin tarjetas aún: nil (todavía
+    /// no se sabe). Una tarjeta que dice otro año no calza con el filtro (ManosAlma, tocar_nueva).
+    static func anioRecorrido(filtro: String, primera: String?, hoy: Int) -> Int? {
+        if let a = anioExplicito(filtro) ?? anioSuelto(filtro) { return a }
+        guard let p = primera, !p.isEmpty else { return nil }
+        return anioExplicito(p) ?? hoy
+    }
+    private static func anioSuelto(_ t: String) -> Int? {
+        guard let re = try? NSRegularExpression(pattern: #"\b((?:19|20)\d\d)\b"#), let m = re.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)),
+              let r = Range(m.range(at: 1), in: t) else { return nil }
+        return Int(t[r])
     }
 
     /// ¿Es la misma página? (sin el «#…» ni la barra final: al volver de un pedido la lista puede traerlos distintos).

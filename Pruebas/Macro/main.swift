@@ -168,6 +168,28 @@ do {
     let tf3 = M.trasFalta(movio: false, quieta: M.esperasQuieta - 1, repasada: false, bajadas: 10)
     revisa(tf3.0 == .desdeArriba && tf3.quieta == 0 && tf3.repasada, "quieta del todo: repasa UNA vez desde arriba (la página pudo saltarse tarjetas)")
     revisa(M.trasFalta(movio: false, quieta: M.esperasQuieta - 1, repasada: true, bajadas: 10).0 == .terminar && M.trasFalta(movio: true, quieta: 0, repasada: false, bajadas: M.maxBajadas).0 == .terminar, "ya repasada y sin nuevas, o demasiadas bajadas: termina")
+    // «Terminó 2026 y empezó a buscar en 2025» (8-dic-2026): pasado el bloque del filtro, no se baja más.
+    let tc1 = M.trasFalta(movio: true, quieta: 2, repasada: false, bajadas: 10, corte: true)
+    revisa(tc1.0 == .desdeArriba && tc1.repasada && tc1.quieta == 0, "al pasar el bloque del mes no baja más: repasa UNA vez desde arriba")
+    revisa(M.trasFalta(movio: true, quieta: 0, repasada: true, bajadas: 10, corte: true).0 == .terminar, "repasada y de nuevo en el corte: termina (no sigue al año anterior)")
+    // Lista simulada del más nuevo al más viejo: dic, nov (este año), oct, sep, nov (año anterior). Sin el corte llegaba al otro noviembre.
+    let lista = (1...3).map { "\($0) de dic" } + (1...6).map { "\($0) de nov" } + (1...4).map { "\($0) de oct" } + (1...4).map { "\($0) de sep" } + (1...6).map { "\($0) de nov" }
+    var hechasL: [Int] = [], q = 0, rep = false, i = 0, fin = false, vueltasL = 0
+    while vueltasL < 500 {
+        vueltasL += 1
+        if i < lista.count, lista[i].hasSuffix("de nov"), !hechasL.contains(i) { hechasL.append(i); q = 0; rep = false; continue }
+        // tocar_nueva: sin nuevas a la vista; corte si arriba ya hubo de noviembre y aquí vienen al menos dos que no
+        let corte = hechasL.contains { $0 < i } && i + 2 < lista.count && !lista[i].hasSuffix("de nov") && !lista[i + 1].hasSuffix("de nov")
+        let paso = M.trasFalta(movio: i < lista.count - 1, quieta: q, repasada: rep, bajadas: vueltasL, corte: corte)
+        q = paso.quieta; rep = paso.repasada
+        if paso.0 == .terminar { fin = true; break }
+        if paso.0 == .desdeArriba { i = 0 } else { i = min(i + 1, lista.count - 1) }
+    }
+    revisa(fin && hechasL == Array(3..<9), "recorre solo el noviembre más reciente (6 tarjetas) y termina antes del noviembre del año anterior")
+    revisa(M.anioExplicito("Entregado 30 de nov de 2025 Tienda Q 80.10") == 2025 && M.anioExplicito("nov. 2024") == 2024 && M.anioExplicito("30/11/2025") == 2025 && M.anioExplicito("2025-11-30") == 2025, "lee el año junto a una fecha")
+    revisa(M.anioExplicito("Entregado 30 de nov Tienda Q 2025.50 pedido 120254") == nil, "un monto o un número de pedido no es un año")
+    revisa(M.anioRecorrido(filtro: "de nov", primera: nil, hoy: 2026) == nil && M.anioRecorrido(filtro: "de nov", primera: "entregado 30 de nov tienda", hoy: 2026) == 2026, "atado al año de hoy cuando la tarjeta no lo dice (y nada antes de la primera)")
+    revisa(M.anioRecorrido(filtro: "de nov", primera: "entregado 30 de nov de 2025", hoy: 2026) == 2025 && M.anioRecorrido(filtro: "nov 2024", primera: "30 de nov de 2025", hoy: 2026) == 2024, "o al año de la primera tarjeta, y el del filtro manda")
     var conClaves = M.Plan(); conClaves.tarjeta = "de nov"; conClaves.claves = ["entregado 30 de nov tienda a"]
     let guardado = try! JSONDecoder().decode(M.Plan.self, from: JSONEncoder().encode(conClaves))
     revisa(guardado.claves == conClaves.claves, "las tarjetas ya tocadas se guardan con el recorrido (sobrevive a una pausa)")
