@@ -27,6 +27,14 @@ revisa(T.cuelgaPorSilencio(.conVoz, enChat: false, mudo: false), "con voz, la ap
 revisa(!T.cuelgaPorSilencio(.soloTexto, enChat: false, mudo: false), "mientras escribes en solo texto no cuelga sola")
 revisa(!T.cuelgaPorSilencio(.conVoz, enChat: true, mudo: false) && !T.cuelgaPorSilencio(.conVoz, enChat: false, mudo: true), "el modo chat de la roca y el mudo, como antes")
 
+// El vigía no reabre el micrófono cuando calla a propósito (guardia 7-dic-2026: en solo texto se reabría cada 4 s)
+revisa(T.vigilaMicrofono(.conVoz, mudo: false, pausada: false), "con voz, si el micrófono calla 3 s se vuelve a abrir como siempre")
+revisa(!T.vigilaMicrofono(.soloTexto, mudo: false, pausada: false), "en solo texto el vigía no reabre el micrófono ni anota «Voz enviada»")
+revisa(!T.vigilaMicrofono(.conVoz, mudo: true, pausada: false) && !T.vigilaMicrofono(.conVoz, mudo: false, pausada: true), "con el micrófono en pausa o la llamada en pausa, tampoco")
+for m in [T.Modo.conVoz, .soloTexto] { for mu in [false, true] { for p in [false, true] {
+    revisa(T.vigilaMicrofono(m, mudo: mu, pausada: p) == T.mandaMicrofono(m, mudo: mu, pausada: p), "el vigía espera voz solo cuando el micrófono la manda (\(m.rawValue), mudo \(mu), pausa \(p))")
+} } }
+
 // Lo que sabe Alma
 let a = T.aviso(.soloTexto), v = T.aviso(.conVoz)
 revisa(a.contains("SOLO TEXTO") && a.contains("No preguntes si sigue ahí") && a.contains("escribiendo"), "al pasar a texto, Alma sabe que Juan escribe y que no cuelgue por silencio")

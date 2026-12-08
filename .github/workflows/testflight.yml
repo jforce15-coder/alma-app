@@ -106,8 +106,9 @@ jobs:
         if: env.SUBIR != 'true'
         run: |
           # El micrófono y el colgar por silencio pasan por SoloTextoReglas (no por un «!mudo» suelto que olvide el solo texto).
-          if ! grep -q "SoloTextoReglas.mandaMicrofono(modoTexto" Alma/VozNativa.swift || ! grep -q "SoloTextoReglas.cuelgaPorSilencio(self.modoTexto" Alma/VozNativa.swift || ! grep -q '"solotexto"' Alma/Puente.swift; then
-            echo "::error::Solo texto: el micrófono (SoloTextoReglas.mandaMicrofono), el colgar por silencio (SoloTextoReglas.cuelgaPorSilencio) y el puente «solotexto» tienen que pasar por SoloTextoReglas."; exit 1
+          # El vigía no reabre el micrófono en solo texto ni en mudo (guardia 7-dic-2026).
+          if ! grep -q "SoloTextoReglas.mandaMicrofono(modoTexto" Alma/VozNativa.swift || ! grep -q "SoloTextoReglas.cuelgaPorSilencio(self.modoTexto" Alma/VozNativa.swift || ! grep -q "SoloTextoReglas.vigilaMicrofono(self.modoTexto" Alma/VozNativa.swift || ! grep -q '"solotexto"' Alma/Puente.swift; then
+            echo "::error::Solo texto: el micrófono (SoloTextoReglas.mandaMicrofono), el vigía del micrófono (SoloTextoReglas.vigilaMicrofono), el colgar por silencio (SoloTextoReglas.cuelgaPorSilencio) y el puente «solotexto» tienen que pasar por SoloTextoReglas."; exit 1
           fi
           xcrun swiftc Alma/SoloTextoReglas.swift Pruebas/SoloTexto/main.swift -o /tmp/solo-texto
           /tmp/solo-texto
