@@ -105,5 +105,24 @@ revisa(V.decidir(.interrupcionTermino, modoAnillo: true, enLlamada: false, micro
 revisa(V.decidir(.ruta(motivo: 2), modoAnillo: true, enLlamada: false, microfono: false, silencio: true, appActiva: false) == .nada,
        "cambio de audífonos en segundo plano con el silencio sonando: no se re-arma (era el bucle); vuelve al abrir Alma")
 
+// MARK: - Guardia 8-dic-2026: -3 al quedar lista con la app a la vista (bucle cada 5-6 s)
+let f8 = Date(timeIntervalSince1970: 1_796_700_000)
+revisa(V.intentarPorRuta(fallosSeguidos: 0, ultimoFallo: .distantPast, ahora: f8), "sin fallos: un cambio de ruta intenta como siempre")
+revisa(!V.intentarPorRuta(fallosSeguidos: 1, ultimoFallo: f8, ahora: f8.addingTimeInterval(6)), "a los 6 s de un -3 el siguiente cambio de ruta no intenta (era el bucle)")
+revisa(!V.intentarPorRuta(fallosSeguidos: 1, ultimoFallo: f8, ahora: f8.addingTimeInterval(29)), "a los 29 s todavía no")
+revisa(V.intentarPorRuta(fallosSeguidos: 1, ultimoFallo: f8, ahora: f8.addingTimeInterval(30)), "pasados 30 s vuelve a intentar")
+revisa(V.intentarPorRuta(fallosSeguidos: 2, ultimoFallo: f8, ahora: f8.addingTimeInterval(31)), "segundo fallo: otra vez tras 30 s")
+revisa(!V.intentarPorRuta(fallosSeguidos: 3, ultimoFallo: f8, ahora: f8.addingTimeInterval(3600)), "tres fallos seguidos: ya no intenta por ruta (ni en una hora) hasta abrir Alma o que termine una interrupción")
+revisa(V.anotaRendido(fallosSeguidos: 3) && !V.anotaRendido(fallosSeguidos: 2) && !V.anotaRendido(fallosSeguidos: 4), "el paso de rendirse se anota una sola vez")
+// El caso del registro: 14 cambios de ruta cada 5.5 s durante 73 s → como mucho 3 intentos (antes 14).
+do {
+    var fallos3 = 0, ultimo = Date.distantPast, intentos = 0
+    for i in 0..<14 { let t = f8.addingTimeInterval(Double(i) * 5.5); if V.intentarPorRuta(fallosSeguidos: fallos3, ultimoFallo: ultimo, ahora: t) { intentos += 1; fallos3 += 1; ultimo = t } }
+    revisa(intentos <= 3, "14 cambios de ruta en 73 s con el micrófono fallando: \(intentos) intentos (antes 14)")
+}
+let nota = V.notaFallo(codigo: -3, salida: "BluetoothHFP", entrada: "BluetoothHFP", escucha: 48000, microfono: 16000, intentos: 3)
+revisa(nota.contains("anillo") && nota.contains("-3") && nota.contains("48000") && nota.contains("16000") && nota.contains("BluetoothHFP"), "la nota del fallo dice la salida y las dos frecuencias")
+revisa(("03:27:09 " + nota).count <= PasosAnillo.largo, "la nota cabe en un paso del Hub (140)")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")
