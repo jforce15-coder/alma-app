@@ -25,6 +25,8 @@ final class Macro: ObservableObject {
     @Published private(set) var leccion: [String] = []
     /// Las macros que Juan ya enseñó (macros.json): se repiten sin volver a explicarlas.
     @Published private(set) var recetas: [MacroReglas.Receta] = []
+    /// Las originales que su versión directa reemplazó: 30 días para Deshacer (macros-originales.json; mejora continua T5).
+    @Published private(set) var originales: [MacroReglas.Respaldo] = []
     /// Algo que Juan tiene que saber de una macro guardada que no pudo empezar (se ve en la franja).
     @Published private(set) var aviso = ""
     /// Cómo va la entrega a la hoja de gastos (se ve en la franja): "" = nada que decir.
@@ -45,6 +47,10 @@ final class Macro: ObservableObject {
     private var inicioCorrida: Date?
     private var esperas = 0
     private var finCorrida: MacroReglas.FinCorrida = .termino
+    /// Qué versión corre: la original o su directa a prueba (va en el recibo para que el Hub las compare).
+    private var versionCorrida = "original"
+    /// Cuándo se pidieron las mejoras por última vez (al abrir el navegador, no más de una vez cada 5 min).
+    private var ultimasMejoras = Date.distantPast
     private func falla(_ motivo: String, _ fin: @escaping (String, Bool) -> Void) {
         fallos += 1
         // Hub #1444: con un error no quedó nada guardado ni empezó; Alma lo dice así (nunca «quedó anotado»).
@@ -61,6 +67,9 @@ final class Macro: ObservableObject {
             estado = g.estado == .terminada || MacroReglas.total(g.plan) == 0 ? g.estado : .pausada
         }
         if let d = try? Data(contentsOf: Macro.archivoRecetas), let r = try? JSONDecoder().decode([MacroReglas.Receta].self, from: d) { recetas = r }
+        if let d = try? Data(contentsOf: Macro.archivoOriginales), let o = try? JSONDecoder().decode([MacroReglas.Respaldo].self, from: d) {
+            originales = MacroReglas.vigentes(o, ahora: Date())
+        }
         let c = NotificationCenter.default
         c.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self, self.estado == .corriendo || self.estado == .teToca else { return }
@@ -260,10 +269,10 @@ final class Macro: ObservableObject {
         } else { responde() }
     }
 
-    private func arrancar(_ plan: MacroReglas.Plan) {
+    private func arrancar(_ plan: MacroReglas.Plan, version: String = "original") {
         self.plan = plan; hallazgos = []; pausaSola = false
         ensenando = false; leccion = []; aviso = ""; fallos = 0
-        inicioCorrida = Date(); esperas = 0; finCorrida = .termino
+        inicioCorrida = Date(); esperas = 0; finCorrida = .termino; versionCorrida = version
         poner(.corriendo)
         correr()
     }
@@ -272,15 +281,23 @@ final class Macro: ObservableObject {
 
     /// Repetir una macro guardada, sin llamada y sin explicación: recorre lo que la lista muestre ahora. Si Juan ya está
     /// en ese sitio, usa la página abierta (bajó hasta donde quiere); si no, abre la lista guardada.
-    func repetir(_ r: MacroReglas.Receta, _ fin: ((Int, String?) -> Void)? = nil) {
+    func repetir(_ original: MacroReglas.Receta, directa: Bool = false, _ fin: ((Int, String?) -> Void)? = nil) {
         func falla(_ t: String) { if fin == nil { aviso = t }; fin?(0, t) }
+        // La directa a prueba (mejora continua T5): corre una vez como su versión directa; la receta guardada no cambia.
+        let r: MacroReglas.Receta
+        if directa {
+            guard let f = original.candidata, let d = MacroReglas.directa(original, f) else { falla("La versión directa de «\(original.nombre)» ya no está a prueba."); return }
+            if d.esGuia { falla("«\(original.nombre)» es una guía de pasos: no corre sola. Sus pasos de ahora están en Centro de mando › Pruebas."); return }
+            r = d
+        } else { r = original }
+        let version = directa ? "directa" : "original"
         if r.esGuia { falla("«\(r.nombre)» es una guía de pasos (un formulario): no corre sola. Llama a Alma y pídele que te guíe con ella."); return }
         guard estado != .corriendo && estado != .teToca else { falla("Ya hay un recorrido en marcha."); return }
         guard let nav = ManosAlma.shared.nav else { falla("El navegador no está abierto."); return }
         if nav.privada != nil { falla("La página pide algo tuyo. Termina eso y vuelve a tocar la macro."); return }
         if let t = r.tarjeta {
             let va: () -> Void = { [weak self] in
-                self?.empezarTarjetas(filtro: t, nombre: r.nombre, datos: r.datos, cuidados: r.cuidados, tope: MacroReglas.maximo) { n, error in
+                self?.empezarTarjetas(filtro: t, nombre: r.nombre, datos: r.datos, cuidados: r.cuidados, tope: MacroReglas.maximo, version: version) { n, error in
                     if let error { falla(error) } else { fin?(n, nil) }
                 }
             }
@@ -299,7 +316,7 @@ final class Macro: ObservableObject {
             guard !urls.isEmpty else { falla("No encontré páginas para «\(r.nombre)» en esta lista. Baja hasta que se vean y vuelve a tocarla."); return }
             var plan = MacroReglas.Plan()
             plan.nombre = r.nombre; plan.filtro = r.filtro; plan.toques = r.toques; plan.urls = urls; plan.datos = r.datos; plan.cuidados = r.cuidados
-            self.arrancar(plan)
+            self.arrancar(plan, version: version)
             fin?(urls.count, nil)
         }
         let aqui = nav.enInicio ? "" : NavegadorReglasSitio.base(nav.web.url?.host ?? "")
@@ -324,7 +341,8 @@ final class Macro: ObservableObject {
     }
 
     /// Cuenta las tarjetas de la lista abierta que traen `filtro` y empieza: toca una, lee su página, vuelve y sigue.
-    private func empezarTarjetas(filtro: String, nombre: String, datos: [MacroReglas.Campo], cuidados: String, tope: Int, _ fin: @escaping (Int, String?) -> Void) {
+    private func empezarTarjetas(filtro: String, nombre: String, datos: [MacroReglas.Campo], cuidados: String, tope: Int, version: String = "original",
+                                 _ fin: @escaping (Int, String?) -> Void) {
         guard estado != .corriendo && estado != .teToca else { fin(0, "Ya hay un recorrido en marcha."); return }
         guard let nav = ManosAlma.shared.nav, !nav.enInicio, let u = nav.web.url, let sitio = u.host else {
             fin(0, "No hay una página abierta. Abre primero la lista y baja hasta que se vean todas las tarjetas a recorrer."); return
@@ -343,10 +361,13 @@ final class Macro: ObservableObject {
             plan.tarjeta = filtro; plan.cuantas = n; plan.topeTarjetas = limite; plan.lista = u.absoluteString
             let receta = MacroReglas.receta(plan, lista: u.absoluteString, sitio: sitio)
             plan.nombre = receta.nombre
-            let antes = self.recetas.first { $0.id == receta.id }
-            self.recetas = MacroReglas.guardar(receta, en: self.recetas); self.guardarRecetas()
-            self.mandarForma(receta, antes: antes)
-            self.arrancar(plan)
+            // La directa a prueba corre sin guardarse: la receta guardada sigue siendo la original hasta que la reemplace.
+            if version != "directa" {
+                let antes = self.recetas.first { $0.id == receta.id }
+                self.recetas = MacroReglas.guardar(receta, en: self.recetas); self.guardarRecetas()
+                self.mandarForma(receta, antes: antes)
+            }
+            self.arrancar(plan, version: version)
             fin(n, nil)
         }
     }
@@ -436,6 +457,7 @@ final class Macro: ObservableObject {
     func olvidar(_ r: MacroReglas.Receta) { recetas.removeAll { $0.id == r.id }; guardarRecetas() }
 
     private static var archivoRecetas: URL { archivo.deletingLastPathComponent().appendingPathComponent("macros.json") }
+    private static var archivoOriginales: URL { archivo.deletingLastPathComponent().appendingPathComponent("macros-originales.json") }
     private func guardarRecetas() {
         if let d = try? JSONEncoder().encode(recetas) {
             try? d.write(to: Macro.archivoRecetas, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -500,16 +522,53 @@ final class Macro: ObservableObject {
 
     /// La forma de una Macro recién guardada va al Hub una vez, solo si es nueva o cambió (repetirla no la vuelve a mandar).
     private func mandarForma(_ r: MacroReglas.Receta, antes: MacroReglas.Receta?) {
-        guard antes != r, recetas.contains(where: { $0.id == r.id }) else { return }
+        guard antes.map(MacroReglas.sinCandidata) != MacroReglas.sinCandidata(r), recetas.contains(where: { $0.id == r.id }) else { return }
         alHub("macroGuardada", "forma", MacroReglas.paraHub(r, leccion: leccion))
     }
     /// El recibo de la corrida que acaba de terminar, parar o fallar: solo conteos (nunca enlaces, montos ni textos).
     private func mandarRecibo(desde ini: Date) {
-        let r = MacroReglas.reciboCorrida(plan, hallazgos, sitio: MacroReglas.sitioDe(plan), inicio: ini, fin: Date(), esperoJuan: esperas, como: finCorrida)
-        finCorrida = .termino
+        let r = MacroReglas.reciboCorrida(plan, hallazgos, sitio: MacroReglas.sitioDe(plan), inicio: ini, fin: Date(), esperoJuan: esperas, como: finCorrida,
+                                          version: versionCorrida)
+        finCorrida = .termino; versionCorrida = "original"
         guard !r.nombre.isEmpty, !r.sitio.isEmpty else { return }
         alHub("macroCorrida", "recibo", r)
     }
+    /// Al abrir el navegador (no más de una vez cada 5 min): las directas a prueba y las decisiones del Hub (T5). Lo que
+    /// reemplaza lo vuelve a comprobar MacroReglas.reemplaza (Funcionó y una corrida igual o mejor); la original queda 30 días.
+    func pedirMejoras(deshacer: String = "") {
+        guard !deshacer.isEmpty || Date().timeIntervalSince(ultimasMejoras) > 300 else { return }
+        ultimasMejoras = Date()
+        guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else { return }
+        var cuerpo: [String: Any] = ["hub": 1, "action": "macroMejoras", "app": "alma", "token": token, "session": sesion]
+        if !deshacer.isEmpty { cuerpo["deshacer"] = deshacer }
+        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 30
+        r.httpBody = try? JSONSerialization.data(withJSONObject: cuerpo)
+        URLSession.shared.dataTask(with: r) { [weak self] data, _, _ in
+            guard let data, let m = try? JSONDecoder().decode(MacroReglas.Mejoras.self, from: data), m.ok == true else { return }
+            DispatchQueue.main.async {
+                guard let self, self.estado != .corriendo, self.estado != .teToca else { return }
+                let x = MacroReglas.mejoras(self.recetas, respaldos: self.originales, m, ahora: Date())
+                if x.recetas != self.recetas { self.recetas = x.recetas; self.guardarRecetas() }
+                if x.respaldos != self.originales { self.originales = x.respaldos; self.guardarOriginales() }
+            }
+        }.resume()
+    }
+    /// Correr una vez la versión directa a prueba (el botón «<nombre> · directa (a prueba)»).
+    func probarDirecta(_ r: MacroReglas.Receta) { repetir(r, directa: true) }
+    /// Deshacer (30 días): vuelve la original y el Hub lo anota.
+    func deshacer(_ o: MacroReglas.Respaldo) {
+        guard estado != .corriendo, estado != .teToca,
+              let x = MacroReglas.deshacer(o.original.id, recetas: recetas, respaldos: originales, ahora: Date()) else { return }
+        recetas = x.recetas; guardarRecetas()
+        originales = x.respaldos; guardarOriginales()
+        pedirMejoras(deshacer: x.hubId)
+    }
+    private func guardarOriginales() {
+        if let d = try? JSONEncoder().encode(originales) {
+            try? d.write(to: Macro.archivoOriginales, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+
     /// Al Hub sin esperar ni reintentar: un recibo que no sale nunca frena ni rompe el recorrido. Sin sesión, no pasa nada.
     private func alHub<T: Encodable>(_ accion: String, _ clave: String, _ valor: T) {
         guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url),

@@ -295,5 +295,81 @@ do {
     revisa(M.reciboCorrida(pt, [], sitio: "tienda.example", inicio: fin, fin: ini, esperoJuan: -1, como: .termino).fin == "falló", "sin ninguna página leída, la corrida falló (y nada sale negativo)")
 }
 
+// Mejora continua (T5): la directa reemplaza a la original solo con «Funcionó» y una corrida igual o mejor (R-04)
+do {
+    var orig = M.Receta(nombre: "Pedidos de diciembre", sitio: "tienda.example", lista: "https://www.tienda.example/my-orders?page=2", filtro: "order-details",
+                        toques: ["Ver detalle", "Dirección de entrega"], datos: [M.Campo(nombre: "monto", etiqueta: "Total")], cuidados: "No toques Repetir pedido")
+    var f = M.paraHub(orig, leccion: ["abrió la lista", "tocó «Ver detalle»", "tocó «Dirección de entrega»"])
+    f.toques = ["Dirección de entrega"]; f.pasos = ["abrió la lista", "tocó «Dirección de entrega»"]
+    let d = M.directa(orig, f)
+    revisa(d?.toques == ["Dirección de entrega"] && d?.lista == orig.lista && d?.filtro == "order-details" && d?.datos == orig.datos && d?.cuidados == orig.cuidados && d?.candidata == nil,
+           "la directa es la original sin el toque que sobraba: misma lista, filtro, datos y cuidados")
+    var mas = f; mas.toques = ["Dirección de entrega", "Pagar"]
+    var otro = f; otro.sitio = "otro.example"
+    var sinDato = f; sinDato.datos = []
+    revisa(M.directa(orig, mas) == nil && M.directa(orig, otro) == nil && M.directa(orig, sinDato) == nil, "nunca agrega un toque, cambia de sitio ni deja de leer un dato: no hay directa")
+    var tj = orig; tj.tarjeta = "de dic"
+    var aEnlaces = M.paraHub(tj, leccion: []); aEnlaces.tarjeta = nil
+    var otraTarjeta = aEnlaces; otraTarjeta.tarjeta = "Comprar otra vez"
+    revisa(M.directa(tj, aEnlaces)?.tarjeta == nil && M.directa(tj, otraTarjeta) == nil, "de tarjetas puede pasar a enlaces (con su filtro), nunca a otra tarjeta")
+    var otraLista = f; otraLista.lista = "/orders"
+    revisa(M.directa(orig, otraLista)?.lista == "https://www.tienda.example/orders", "otra lista va en el mismo sitio, sin la consulta")
+
+    orig.candidata = f
+    let bien = M.CorridaCorta(completas: 20, total: 20, pasos: 3, fin: "terminó")
+    func dec(_ decision: String = "aplicar", prueba: String = "funciono", o: M.CorridaCorta? = M.CorridaCorta(completas: 20, total: 20, pasos: 3, fin: "terminó"),
+             x: M.CorridaCorta? = M.CorridaCorta(completas: 20, total: 20, pasos: 2, fin: "terminó")) -> M.Decision {
+        M.Decision(id: "pedidos de diciembre·tienda.example", nombre: "Pedidos de diciembre", sitio: "tienda.example", decision: decision, motivo: "", ts: 1,
+                   forma: f, prueba: prueba, original: o, directa: x)
+    }
+    revisa(M.reemplaza(orig, dec())?.toques == ["Dirección de entrega"], "con «Funcionó» y una corrida igual o mejor, reemplaza")
+    revisa(M.reemplaza(orig, dec(prueba: "fallo")) == nil && M.reemplaza(orig, dec(prueba: "")) == nil, "sin «Funcionó» no reemplaza")
+    revisa(M.reemplaza(orig, dec(x: nil)) == nil && M.reemplaza(orig, dec(o: nil)) == nil, "sin la corrida de las dos versiones no reemplaza")
+    revisa(M.reemplaza(orig, dec(x: M.CorridaCorta(completas: 19, total: 20, pasos: 2, fin: "terminó"))) == nil, "con menos completas que la original no reemplaza")
+    revisa(M.reemplaza(orig, dec(x: M.CorridaCorta(completas: 20, total: 20, pasos: 4, fin: "terminó"))) == nil
+           && M.reemplaza(orig, dec(x: M.CorridaCorta(completas: 20, total: 20, pasos: 2, fin: "falló"))) == nil, "con más pasos o una corrida que falló no reemplaza")
+    revisa(M.reemplaza(orig, dec(x: M.CorridaCorta(completas: 20, total: 20, pasos: 3, fin: "terminó"))) != nil, "igual también vale: no salió peor")
+    revisa(M.reemplaza(M.sinCandidata(orig), dec()) == nil && M.reemplaza(orig, dec("descartar")) == nil, "sin su directa a prueba, o sin la decisión «aplicar», no reemplaza")
+    let guia = M.guia(nombre: "Transferencia de prueba", pasos: ["tocó «Menú»", "tocó «Atrás»", "tocó «Menú»", "tocó «Transferir»"], lista: "", sitio: "banco.example")!
+    var gf = M.paraHub(guia, leccion: []); gf.pasos = ["tocó «Menú»", "tocó «Transferir»"]
+    var gc = guia; gc.candidata = gf
+    revisa(M.directa(guia, gf)?.pasos == ["tocó «Menú»", "tocó «Transferir»"] && M.reemplaza(gc, M.Decision(nombre: guia.nombre, sitio: "banco.example", decision: "aplicar", forma: gf,
+           prueba: "funciono", original: bien, directa: bien)) == nil, "una guía de pasos tiene su directa, pero no la reemplaza sola (no corre ni deja corrida)")
+
+    // Lo que llega del Hub al abrir el navegador
+    let ahora = Date(timeIntervalSince1970: 2_000_000_000)
+    let base = M.sinCandidata(orig)
+    let llega = M.mejoras([base], respaldos: [], M.Mejoras(ok: true, candidatas: [M.Candidata(nombre: "Pedidos de diciembre", sitio: "tienda.example", forma: f)], decisiones: []), ahora: ahora)
+    revisa(llega.recetas.first?.candidata == f && llega.recetas.first?.toques == orig.toques && llega.respaldos.isEmpty, "la directa a prueba llega como candidata y la original sigue igual")
+    revisa(M.guardar(base, en: llega.recetas).first?.candidata == f, "repetir y volver a guardar la misma Macro no borra su directa a prueba")
+    let ap = M.mejoras(llega.recetas, respaldos: [], M.Mejoras(ok: true, candidatas: [], decisiones: [dec()]), ahora: ahora)
+    revisa(ap.recetas.first?.toques == ["Dirección de entrega"] && ap.recetas.first?.candidata == nil && ap.respaldos.count == 1 && ap.respaldos[0].original == base
+           && ap.respaldos[0].hasta == ahora.addingTimeInterval(30 * 86400), "al aplicar, la directa toma su lugar y la original queda aparte 30 días")
+    let otraVez = M.mejoras(ap.recetas, respaldos: ap.respaldos, M.Mejoras(ok: true, candidatas: [], decisiones: [dec()]), ahora: ahora.addingTimeInterval(60))
+    revisa(otraVez.recetas == ap.recetas && otraVez.respaldos == ap.respaldos, "la misma decisión otra vez no cambia nada (ni pisa la original guardada)")
+    let no = M.mejoras(llega.recetas, respaldos: [], M.Mejoras(ok: true, candidatas: [], decisiones: [dec("descartar", prueba: "fallo")]), ahora: ahora)
+    revisa(no.recetas == [base] && no.respaldos.isEmpty, "con «No», la directa se descarta y la original sigue")
+    let sinFun = M.mejoras(llega.recetas, respaldos: [], M.Mejoras(ok: true, candidatas: [M.Candidata(nombre: "Pedidos de diciembre", sitio: "tienda.example", forma: f)],
+                                                                   decisiones: [dec(prueba: "a medias")]), ahora: ahora)
+    revisa(sinFun.recetas.first?.toques == orig.toques && sinFun.recetas.first?.candidata == f, "una decisión «aplicar» sin «Funcionó» no reemplaza: sigue a prueba")
+
+    // Deshacer en 30 días
+    let des = M.deshacer(base.id, recetas: ap.recetas, respaldos: ap.respaldos, ahora: ahora.addingTimeInterval(29 * 86400))
+    revisa(des?.recetas == [base] && des?.respaldos.isEmpty == true && des?.hubId == "pedidos de diciembre·tienda.example", "Deshacer antes de 30 días vuelve a la original")
+    revisa(M.deshacer(base.id, recetas: ap.recetas, respaldos: ap.respaldos, ahora: ahora.addingTimeInterval(31 * 86400)) == nil
+           && M.vigentes(ap.respaldos, ahora: ahora.addingTimeInterval(31 * 86400)).isEmpty, "después de 30 días ya no hay Deshacer: la original se va")
+    let delHub = M.mejoras(ap.recetas, respaldos: ap.respaldos, M.Mejoras(ok: true, candidatas: [], decisiones: [dec(), M.Decision(nombre: "Pedidos de diciembre", sitio: "tienda.example",
+                                                                                                                                     decision: "deshacer", ts: 2)]), ahora: ahora)
+    revisa(delHub.recetas == [base] && delHub.respaldos.isEmpty, "si el Hub dice «deshacer», vuelve la original")
+
+    // Lo que manda el Hub se lee tal cual (macroMejoras)
+    let json = #"{"ok":true,"candidatas":[{"id":"pedidos de diciembre·tienda.example","nombre":"Pedidos de diciembre","sitio":"tienda.example","tipo":"recorrido","forma":{"nombre":"Pedidos de diciembre","sitio":"tienda.example","tipo":"recorrido","lista":"/my-orders","filtro":"order-details","tarjeta":null,"toques":["Dirección de entrega"],"datos":[{"nombre":"monto","etiqueta":"Total"}],"cuidados":"No toques Repetir pedido","pasos":["abrió la lista"]},"que_logra":"Leer los pedidos","pasos_antes":3,"pasos_despues":1,"motivo":"falta que la pruebes"}],"decisiones":[{"id":"x·tienda.example","nombre":"X","sitio":"tienda.example","decision":"descartar","motivo":"no funcionó","ts":1765000000000,"forma":null,"prueba":"fallo","original":null,"directa":{"completas":3,"total":4,"pasos":2,"fin":"terminó"}}]}"#
+    let m = try? JSONDecoder().decode(M.Mejoras.self, from: Data(json.utf8))
+    revisa(m?.candidatas?.first?.forma?.toques == ["Dirección de entrega"] && m?.decisiones?.first?.decision == "descartar" && m?.decisiones?.first?.directa?.completas == 3,
+           "la respuesta de macroMejoras del Hub se lee: candidatas con su forma y decisiones con su evidencia")
+    let viejas = #"[{"nombre":"Vieja","sitio":"tienda.example","lista":"","filtro":"order","toques":[],"datos":[],"cuidados":""}]"#
+    revisa((try? JSONDecoder().decode([M.Receta].self, from: Data(viejas.utf8)))?.first?.candidata == nil, "las Macros guardadas antes (sin candidata) se siguen leyendo")
+}
+
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("Todo bien")

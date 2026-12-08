@@ -150,7 +150,7 @@ struct ContentView: View {
     private var conRoca: some View {
         pantalla
             .overlay { karaokeMinimizado }   // la llamada con su pantalla abajo: el karaoke sigue junto a la roca
-            .onChange(of: nav.enInicio) { _, en in nav.mostrarBarra(); if !en { barraEnInicio = false } }   // cada pantalla empieza con la barra a la vista
+            .onChange(of: nav.enInicio) { _, en in nav.mostrarBarra(); if !en { barraEnInicio = false; macro.pedirMejoras() } }   // al abrir el navegador: las directas a prueba (mejora continua T5)   // cada pantalla empieza con la barra a la vista
             .onChange(of: nav.esSpacio) { _, s in roca.web.isHidden = s; if !s { roca.abajo(textoActivo) } }   // al salir: a tu lugar (por si la moviste en el inicio)
             // Con el teclado arriba (un cuadro de texto de la página o la barra), Alma va abajo al centro; al terminar, vuelve a su lugar.
             .onChange(of: textoActivo) { _, on in alma(abajo: on) }
@@ -326,7 +326,8 @@ struct ContentView: View {
                 // El botón Macro (Juan, 7-dic-2026): con la lista abierta, lo toca y le enseña a Alma el recorrido haciéndolo una vez.
                 if !nav.enInicio && !nav.esSpacio && !macro.aLaVista && nav.privada == nil {
                     BotonMacro(recetas: macro.recetas, ensenar: { macro.ensenar(); capturar() }, recorrer: { macro.recorrerTarjetas(filtro: $0) },
-                               repetir: { macro.repetir($0) }, olvidar: { macro.olvidar($0) })
+                               repetir: { macro.repetir($0) }, olvidar: { macro.olvidar($0) },
+                               originales: macro.originales, probar: { macro.probarDirecta($0) }, deshacer: { macro.deshacer($0) })
                         .padding(.trailing, 6).padding(.top, 4)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .transition(.opacity)
@@ -528,6 +529,11 @@ struct BotonMacro: View {
     let recorrer: (String) -> Void
     let repetir: (MacroReglas.Receta) -> Void
     let olvidar: (MacroReglas.Receta) -> Void
+    /// Mejora continua (Hub specs/2026-12-08-mejora-continua, T5): la versión directa a prueba va al lado de su Macro y,
+    /// cuando la reemplaza, la original queda 30 días para Deshacer.
+    let originales: [MacroReglas.Respaldo]
+    let probar: (MacroReglas.Receta) -> Void
+    let deshacer: (MacroReglas.Respaldo) -> Void
 
     private var icono: some View {
         Image(systemName: "repeat")
@@ -549,6 +555,16 @@ struct BotonMacro: View {
                 Section("Repetir una macro guardada") {
                     ForEach(recetas) { r in
                         Button { repetir(r) } label: { Label(r.nombre, systemImage: "play.fill") }
+                        if r.candidata != nil {
+                            Button { probar(r) } label: { Label(r.nombre + " · directa (a prueba)", systemImage: "bolt.fill") }
+                        }
+                    }
+                }
+            }
+            if !originales.isEmpty {
+                Section("Deshacer (30 días)") {
+                    ForEach(originales, id: \.original.id) { o in
+                        Button { deshacer(o) } label: { Label("Volver a la original de «\(o.original.nombre)»", systemImage: "arrow.uturn.backward") }
                     }
                 }
             }

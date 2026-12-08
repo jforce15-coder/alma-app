@@ -420,6 +420,9 @@ enum MacroReglas {
         /// Guía de pasos (Hub #1444, 7-dic-2026): lo que Juan enseñó en un formulario de varios pasos (una transferencia del
         /// banco), no en una lista. No corre sola: al repetirla, Alma lo guía paso a paso (senalar) y Juan escribe lo privado.
         var pasos: [String]? = nil
+        /// Su versión directa a prueba (Hub macroMejoras, mejora continua T5): la forma que dejó el Equipo de ahorro y mejora
+        /// continua. Se ve al lado como «<nombre> · directa (a prueba)»; no reemplaza a esta receta sin `reemplaza`.
+        var candidata: FormaHub? = nil
         var id: String { MacroReglas.llano(nombre) }
         var esGuia: Bool { !(pasos ?? []).isEmpty }
     }
@@ -441,11 +444,15 @@ enum MacroReglas {
         return Receta(nombre: n, sitio: NavegadorReglasSitio.base(sitio), lista: lista, pasos: Array(p.prefix(40)))
     }
 
-    /// Se guarda la más nueva primero; una con el mismo nombre reemplaza a la anterior.
+    /// Se guarda la más nueva primero; una con el mismo nombre reemplaza a la anterior. Si es la misma receta, conserva su
+    /// versión directa a prueba (repetirla no la borra).
     static func guardar(_ r: Receta, en todas: [Receta]) -> [Receta] {
         guard !r.filtro.isEmpty || r.tarjeta != nil || r.esGuia, !r.id.isEmpty else { return todas }
-        return Array(([r] + todas.filter { $0.id != r.id }).prefix(recetasMaximo))
+        var nueva = r
+        if nueva.candidata == nil, let vieja = todas.first(where: { $0.id == r.id }), sinCandidata(vieja) == r { nueva = vieja }
+        return Array(([nueva] + todas.filter { $0.id != r.id }).prefix(recetasMaximo))
     }
+    static func sinCandidata(_ r: Receta) -> Receta { var x = r; x.candidata = nil; return x }
 
     /// La guardada que Juan nombró: el nombre exacto o, si solo una calza, un pedazo («pedidos» → «Pedidos de noviembre»).
     static func buscar(_ nombre: String, en todas: [Receta]) -> Receta? {
@@ -555,6 +562,144 @@ enum MacroReglas {
                       pasos: 1 + plan.toques.count, paginas: hallazgos.count, total: max(total(plan), hallazgos.count), completas: completas,
                       incompletas: max(0, hallazgos.count - completas - noAbrio), noAbrio: noAbrio, esperoJuan: max(0, esperoJuan),
                       ms: max(0, Int(fin.timeIntervalSince(inicio) * 1000)), fin: cierre.rawValue)
+    }
+
+    // MARK: - La directa reemplaza a la original (Hub: specs/2026-12-08-mejora-continua, T5; R-04)
+    // Al abrir el navegador, la app pide macroMejoras: las directas a prueba (candidatas) y las decisiones de los últimos 30
+    // días. Una directa solo reemplaza a su original con la prueba en «Funcionó» Y una corrida igual o mejor (completas ≥ y
+    // pasos ≤): lo decide el Hub (mcReemplazo_) y aquí se vuelve a comprobar (reemplaza). La original queda 30 días aparte
+    // para Deshacer. Una guía de pasos sigue sin correr sola.
+
+    /// Una directa a prueba, como la manda el Hub.
+    struct Candidata: Codable, Equatable {
+        var nombre = ""
+        var sitio = ""
+        var forma: FormaHub? = nil
+    }
+    /// Lo justo de una corrida para volver a comprobar la decisión aquí.
+    struct CorridaCorta: Codable, Equatable {
+        var completas = 0
+        var total = 0
+        var pasos = 0
+        var fin = ""
+    }
+    /// Una decisión del Hub: aplicar (con la forma directa), descartar o deshacer.
+    struct Decision: Codable, Equatable {
+        var id = ""                 // el de la hoja del Hub (nombre·sitio)
+        var nombre = ""
+        var sitio = ""
+        var decision = ""           // aplicar · descartar · deshacer
+        var motivo = ""
+        var ts: Double = 0
+        var forma: FormaHub? = nil
+        var prueba = ""             // funciono · fallo
+        var original: CorridaCorta? = nil
+        var directa: CorridaCorta? = nil
+    }
+    struct Mejoras: Codable, Equatable {
+        var ok: Bool? = nil
+        var candidatas: [Candidata]? = nil
+        var decisiones: [Decision]? = nil
+    }
+    /// La original de una Macro que su directa reemplazó: queda aquí 30 días para Deshacer.
+    struct Respaldo: Codable, Equatable {
+        var original: Receta
+        var hasta: Date
+        var hubId = ""
+    }
+    static let diasDeshacer = 30
+
+    /// ¿Esta forma del Hub (nombre y sitio) es de esta receta?
+    static func esDe(_ nombre: String, _ sitio: String, _ r: Receta) -> Bool {
+        llano(limpio(r.nombre, 60)) == llano(limpio(nombre, 60)) && NavegadorReglasSitio.base(r.sitio) == NavegadorReglasSitio.base(sitio)
+    }
+
+    /// La receta directa: la original con lo que la forma directa quita, junta o reordena. Nunca agrega un toque, nunca
+    /// cambia de sitio ni deja de leer un dato; si la forma pide algo de eso, no hay directa (nil). El ritmo, el tope y la
+    /// pausa de privacidad no viven en la receta: no cambian.
+    static func directa(_ r: Receta, _ f: FormaHub) -> Receta? {
+        guard esDe(f.nombre, f.sitio, r), (f.tipo == "guia") == r.esGuia else { return nil }
+        func igual(_ a: String, _ b: String) -> Bool { llano(a).trimmingCharacters(in: .whitespaces) == llano(b).trimmingCharacters(in: .whitespaces) }
+        var d = sinCandidata(r)
+        // Toques: solo los que la original ya tenía, en el orden de la directa.
+        var toques: [String] = []
+        for t in f.toques {
+            guard let o = r.toques.first(where: { igual(limpio($0, 60, nombres: true), t) || igual($0, t) }) else { return nil }
+            if !toques.contains(o) { toques.append(o) }
+        }
+        d.toques = toques
+        // Tarjetas: solo pueden pasar a enlaces (con su filtro); nunca a otra tarjeta.
+        if let t = f.tarjeta {
+            guard let o = r.tarjeta, igual(limpio(o, 60), t) else { return nil }
+        } else { d.tarjeta = nil }
+        if !igual(limpio(r.filtro, 60), f.filtro) { d.filtro = f.filtro }
+        if d.tarjeta == nil && d.filtro.isEmpty && !r.esGuia { return nil }
+        // Otra lista: solo una ruta limpia (sin «#» ni «(…)», lo que se quitó al mandarla), en el mismo sitio.
+        if !f.lista.isEmpty, f.lista != ruta(r.lista), !f.lista.contains("#"), !f.lista.contains("(") { d.lista = conRuta(r.lista, f.lista, sitio: r.sitio) }
+        // Datos: todos los de la original (y los que la directa sume).
+        for c in r.datos where !f.datos.contains(where: { igual($0.nombre, limpio(c.nombre, 30)) || igual($0.nombre, c.nombre) }) { return nil }
+        d.datos = r.datos + f.datos.filter { n in !r.datos.contains { igual(limpio($0.nombre, 30), n.nombre) || igual($0.nombre, n.nombre) } }
+        // Guía: sus pasos de ahora (los de la original, o el texto del paso que junta dos).
+        if r.esGuia {
+            let orig = r.pasos ?? []
+            let p = f.pasos.map { x in orig.first { igual(limpio(sinEnlaces($0), 140, nombres: true), x) } ?? x }.filter { !$0.isEmpty }
+            guard !p.isEmpty else { return nil }
+            d.pasos = Array(p.prefix(40))
+        }
+        return d
+    }
+    /// La lista con otra ruta: el mismo sitio de la original, sin su consulta.
+    static func conRuta(_ lista: String, _ ruta: String, sitio: String) -> String {
+        guard var c = URLComponents(string: lista), c.host != nil else { return "https://" + sitio + ruta }
+        c.path = ruta; c.query = nil; c.fragment = nil
+        return c.string ?? lista
+    }
+
+    /// ¿Reemplaza? Solo con la decisión «aplicar», la prueba en «Funcionó» Y una corrida de la directa igual o mejor que la
+    /// de la original (completas ≥, pasos ≤, sin fallar), y si la receta tiene su directa a prueba. → la receta directa o nil.
+    static func reemplaza(_ r: Receta, _ d: Decision) -> Receta? {
+        guard d.decision == "aplicar", d.prueba == "funciono", !r.esGuia, r.candidata != nil, let f = d.forma,
+              let o = d.original, let x = d.directa, x.fin != FinCorrida.fallo.rawValue,
+              x.completas >= o.completas, x.pasos <= o.pasos else { return nil }
+        return directa(r, f)
+    }
+
+    /// Lo que llegó del Hub, aplicado a las recetas: las decisiones (en orden) y las directas a prueba. Lo aplicado deja su
+    /// respaldo 30 días; lo vencido se va.
+    static func mejoras(_ recetas: [Receta], respaldos: [Respaldo], _ m: Mejoras, ahora: Date) -> (recetas: [Receta], respaldos: [Respaldo]) {
+        var rs = recetas, resp = vigentes(respaldos, ahora: ahora)
+        for d in (m.decisiones ?? []).sorted(by: { $0.ts < $1.ts }) {
+            guard let i = rs.firstIndex(where: { esDe(d.nombre, d.sitio, $0) }) else { continue }
+            switch d.decision {
+            case "aplicar":
+                guard let nueva = reemplaza(rs[i], d) else { continue }
+                let rid = rs[i].id
+                resp.removeAll { $0.original.id == rid }
+                resp.append(Respaldo(original: sinCandidata(rs[i]), hasta: ahora.addingTimeInterval(Double(diasDeshacer) * 86400), hubId: d.id))
+                rs[i] = nueva
+            case "descartar": rs[i].candidata = nil
+            case "deshacer":
+                let rid = rs[i].id
+                if let j = resp.firstIndex(where: { $0.original.id == rid }) { rs[i] = resp[j].original; resp.remove(at: j) }
+            default: continue
+            }
+        }
+        let cs = m.candidatas ?? []
+        for i in rs.indices {
+            var forma: FormaHub? = nil
+            if let c = cs.first(where: { esDe($0.nombre, $0.sitio, rs[i]) }), let f = c.forma, directa(rs[i], f) != nil { forma = f }
+            rs[i].candidata = forma
+        }
+        return (rs, resp)
+    }
+    static func vigentes(_ l: [Respaldo], ahora: Date) -> [Respaldo] { l.filter { $0.hasta > ahora } }
+
+    /// Deshacer (en 30 días): vuelve la original y su respaldo se va. Sin respaldo vigente, nil.
+    static func deshacer(_ id: String, recetas: [Receta], respaldos: [Respaldo], ahora: Date) -> (recetas: [Receta], respaldos: [Respaldo], hubId: String)? {
+        guard let o = vigentes(respaldos, ahora: ahora).first(where: { $0.original.id == id }) else { return nil }
+        var rs = recetas
+        if let i = rs.firstIndex(where: { $0.id == id }) { rs[i] = o.original } else { rs.insert(o.original, at: 0) }
+        return (rs, respaldos.filter { $0.original.id != id }, o.hubId)
     }
 
     static func llano(_ s: String) -> String {
