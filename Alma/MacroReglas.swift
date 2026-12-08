@@ -568,7 +568,7 @@ enum MacroReglas {
     // Al abrir el navegador, la app pide macroMejoras: las directas a prueba (candidatas) y las decisiones de los últimos 30
     // días. Una directa solo reemplaza a su original con la prueba en «Funcionó» Y una corrida igual o mejor (completas ≥ y
     // pasos ≤): lo decide el Hub (mcReemplazo_) y aquí se vuelve a comprobar (reemplaza). La original queda 30 días aparte
-    // para Deshacer. Una guía de pasos sigue sin correr sola.
+    // para Deshacer. Una guía de pasos sigue sin correr sola: como no deja corrida, a su directa le basta el «Funcionó».
 
     /// Una directa a prueba, como la manda el Hub.
     struct Candidata: Codable, Equatable {
@@ -655,11 +655,14 @@ enum MacroReglas {
         return c.string ?? lista
     }
 
-    /// ¿Reemplaza? Solo con la decisión «aplicar», la prueba en «Funcionó» Y una corrida de la directa igual o mejor que la
-    /// de la original (completas ≥, pasos ≤, sin fallar), y si la receta tiene su directa a prueba. → la receta directa o nil.
+    /// ¿Reemplaza? Solo con la decisión «aplicar», la prueba en «Funcionó» y si la receta tiene su directa a prueba. Una
+    /// Macro que corre sola pide además una corrida de la directa igual o mejor que la de la original (completas ≥, pasos ≤,
+    /// sin fallar). Una guía de pasos no corre sola ni deja corrida: le basta el «Funcionó» (Juan, 8-dic-2026; igual que
+    /// mcReemplazo_ del Hub). → la receta directa o nil.
     static func reemplaza(_ r: Receta, _ d: Decision) -> Receta? {
-        guard d.decision == "aplicar", d.prueba == "funciono", !r.esGuia, r.candidata != nil, let f = d.forma,
-              let o = d.original, let x = d.directa, x.fin != FinCorrida.fallo.rawValue,
+        guard d.decision == "aplicar", d.prueba == "funciono", r.candidata != nil, let f = d.forma else { return nil }
+        if r.esGuia { return directa(r, f) }
+        guard let o = d.original, let x = d.directa, x.fin != FinCorrida.fallo.rawValue,
               x.completas >= o.completas, x.pasos <= o.pasos else { return nil }
         return directa(r, f)
     }

@@ -333,8 +333,20 @@ do {
     let guia = M.guia(nombre: "Transferencia de prueba", pasos: ["tocó «Menú»", "tocó «Atrás»", "tocó «Menú»", "tocó «Transferir»"], lista: "", sitio: "banco.example")!
     var gf = M.paraHub(guia, leccion: []); gf.pasos = ["tocó «Menú»", "tocó «Transferir»"]
     var gc = guia; gc.candidata = gf
-    revisa(M.directa(guia, gf)?.pasos == ["tocó «Menú»", "tocó «Transferir»"] && M.reemplaza(gc, M.Decision(nombre: guia.nombre, sitio: "banco.example", decision: "aplicar", forma: gf,
-           prueba: "funciono", original: bien, directa: bien)) == nil, "una guía de pasos tiene su directa, pero no la reemplaza sola (no corre ni deja corrida)")
+    func gdec(_ decision: String = "aplicar", prueba: String = "funciono") -> M.Decision {
+        M.Decision(nombre: guia.nombre, sitio: "banco.example", decision: decision, forma: gf, prueba: prueba, original: nil, directa: nil)
+    }
+    revisa(M.directa(guia, gf)?.pasos == ["tocó «Menú»", "tocó «Transferir»"] && M.reemplaza(gc, gdec())?.pasos == ["tocó «Menú»", "tocó «Transferir»"],
+           "Guía de pasos + «Funcionó»: su directa reemplaza a la original sin corrida (no corre sola; Juan, 8-dic-2026)")
+    revisa(M.reemplaza(gc, gdec(prueba: "")) == nil && M.reemplaza(guia, gdec()) == nil, "una guía sin «Funcionó», o sin su directa a prueba, no se reemplaza")
+    let gNo = M.mejoras([gc], respaldos: [], M.Mejoras(ok: true, candidatas: [], decisiones: [gdec("descartar", prueba: "fallo")]), ahora: Date(timeIntervalSince1970: 2_000_000_000))
+    revisa(gNo.recetas == [guia] && gNo.respaldos.isEmpty, "Guía de pasos + «No»: descartada, la original sigue")
+    let gAp = M.mejoras([gc], respaldos: [], M.Mejoras(ok: true, candidatas: [], decisiones: [gdec()]), ahora: Date(timeIntervalSince1970: 2_000_000_000))
+    revisa(gAp.recetas.first?.pasos == ["tocó «Menú»", "tocó «Transferir»"] && gAp.recetas.first?.esGuia == true && gAp.respaldos.first?.original == guia
+           && M.deshacer(guia.id, recetas: gAp.recetas, respaldos: gAp.respaldos, ahora: Date(timeIntervalSince1970: 2_000_000_000 + 29 * 86400))?.recetas == [guia],
+           "la guía aplicada sigue siendo guía (no corre sola) y su original queda 30 días para Deshacer, igual que las Macros")
+    revisa(M.reemplaza(orig, M.Decision(nombre: orig.nombre, sitio: "tienda.example", decision: "aplicar", forma: f, prueba: "funciono", original: nil, directa: nil)) == nil,
+           "Macro que corre sola + «Funcionó» sin corrida: no reemplaza (su regla no cambia)")
 
     // Lo que llega del Hub al abrir el navegador
     let ahora = Date(timeIntervalSince1970: 2_000_000_000)
