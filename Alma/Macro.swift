@@ -41,7 +41,9 @@ final class Macro: ObservableObject {
     private var fallos = 0
     private func falla(_ motivo: String, _ fin: @escaping (String, Bool) -> Void) {
         fallos += 1
-        fin(ManosAlma.json(["error": MacroReglas.noPude(motivo, intentos: fallos)]), true)
+        // Hub #1444: con un error no quedó nada guardado ni empezó; Alma lo dice así (nunca «quedó anotado»).
+        fin(ManosAlma.json(["error": MacroReglas.noPude(motivo, intentos: fallos), "guardada": false,
+                            "que": "No se hizo y no quedó nada guardado: dile a Juan en una frase que no pudiste y por qué."]), true)
     }
 
     private struct Guardado: Codable { var plan: MacroReglas.Plan; var hallazgos: [MacroReglas.Hallazgo]; var estado: MacroReglas.Estado }
@@ -131,8 +133,10 @@ final class Macro: ObservableObject {
         case "leccion":
             fin(ManosAlma.json(["ok": true, "ensenando": ensenando, "lista": lista, "pasos": leccion,
                                 "que": ensenando ? "Esto es lo que Juan ha tocado mientras te enseña." : "Juan no está enseñando ahora (el botón Macro del navegador)."]), false)
+        case "guardar": guardarGuia(p, fin)
         case "guardadas":
-            fin(ManosAlma.json(["ok": true, "guardadas": recetas.map { ["nombre": $0.nombre, "sitio": $0.sitio, "saca": $0.datos.map { $0.nombre }.joined(separator: ", ")] },
+            fin(ManosAlma.json(["ok": true, "guardadas": recetas.map { ["nombre": $0.nombre, "sitio": $0.sitio, "tipo": $0.esGuia ? "guía de pasos" : "recorrido",
+                                                                         "saca": $0.datos.map { $0.nombre }.joined(separator: ", ")] },
                                 "que": recetas.isEmpty ? "Todavía no hay macros guardadas. Juan enseña una con el botón Macro del navegador."
                                     : "Estas son las macros que Juan ya enseñó. Para repetir una: accion empezar con su nombre, sin volver a explicarla."]), false)
         case "olvidar":
@@ -159,6 +163,7 @@ final class Macro: ObservableObject {
         }
         // Sin enlaces y con el nombre de una guardada: se repite tal como Juan la enseñó.
         if ManosAlma.texto(p["enlaces"]).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !ensenando, let r = MacroReglas.buscar(ManosAlma.texto(p["nombre"]), en: recetas) {
+            if r.esGuia { guiar(r, fin); return }
             repetir(r) { n, error in
                 if let error { self.falla(error, fin); return }
                 fin(ManosAlma.json(["ok": true, "paginas": n, "que": "Empecé la macro guardada «\(r.nombre)»: \(n) páginas, \(MacroReglas.falta(n, toques: r.toques.count)). "
@@ -190,7 +195,7 @@ final class Macro: ObservableObject {
         reunir(filtro: filtro, sitio: sitio, tope: tope, volver: true) { [weak self] urls in
             guard let self else { return }
             guard !urls.isEmpty else {
-                falla("En esta página no encontré enlaces con «\(filtro)». Si la lista no tiene enlaces y cada elemento es una tarjeta que se toca (en leer_pagina salen como «tarjeta»), usa empezar con tarjetas en vez de enlaces: el texto que deben traer (por ejemplo «de nov») o «todas».", fin); return
+                falla("En esta página no encontré enlaces con «\(filtro)». Si la lista no tiene enlaces y cada elemento es una tarjeta que se toca (en leer_pagina salen como «tarjeta»), usa empezar con tarjetas en vez de enlaces: el texto que deben traer (por ejemplo «de nov») o «todas». Si Juan enseñó un formulario de varios pasos (no una lista), usa accion guardar con nombre.", fin); return
             }
             var plan = MacroReglas.Plan()
             plan.nombre = String(ManosAlma.texto(p["nombre"]).prefix(60))
@@ -212,6 +217,39 @@ final class Macro: ObservableObject {
         }
     }
 
+    // MARK: - Guía de pasos (formularios; Hub #1444)
+
+    /// Juan enseñó un formulario de varios pasos (una transferencia del banco), no una lista: se guarda lo que tocó como
+    /// guía. No corre sola (un formulario escribe y envía, y la Macro solo lee): al repetirla, Alma lo guía con senalar.
+    private func guardarGuia(_ p: [String: Any], _ fin: @escaping (String, Bool) -> Void) {
+        let nombre = ManosAlma.texto(p["nombre"])
+        guard !nombre.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { falla("Falta nombre: cómo se llama la guía (por ejemplo «Transferencia del banco»).", fin); return }
+        guard !leccion.isEmpty else {
+            falla(ensenando ? "Juan todavía no ha tocado nada en la página: no hay pasos que guardar."
+                  : "No hay una lección: Juan enseña con el botón Macro del navegador y hace el formulario una vez.", fin); return
+        }
+        let sitio = URL(string: lista)?.host ?? ManosAlma.shared.nav?.web.url?.host ?? ""
+        guard let r = MacroReglas.guia(nombre: nombre, pasos: leccion, lista: lista, sitio: sitio) else { falla("No pude armar la guía con lo que Juan tocó.", fin); return }
+        recetas = MacroReglas.guardar(r, en: recetas); guardarRecetas()
+        let n = r.pasos?.count ?? 0
+        dejarDeEnsenar(); fallos = 0
+        fin(ManosAlma.json(["ok": true, "guardada": r.nombre, "pasos": n,
+                            "que": "Quedó guardada la guía «\(r.nombre)» con \(n) pasos. No corre sola: es un formulario. Para repetirla, macro con accion "
+                                + "empezar y su nombre: te devuelvo los pasos y guías a Juan con senalar, uno a la vez. Díselo en una frase."]), false)
+    }
+
+    /// Repetir una guía: abre su página si hace falta y le da a Alma los pasos para guiar a Juan (modo guiado).
+    private func guiar(_ r: MacroReglas.Receta, _ fin: @escaping (String, Bool) -> Void) {
+        let pasos = r.pasos ?? []
+        let responde = { fin(ManosAlma.json(["ok": true, "guia": r.nombre, "pasos": pasos,
+                                             "que": "Es una guía de pasos, no corre sola. Guía a Juan con senalar, UN paso a la vez, y espera su «listo». "
+                                                + "Contraseñas, códigos y tarjetas los escribe él. Antes de enviar o confirmar, pregúntale."]), false) }
+        if let nav = ManosAlma.shared.nav, !r.lista.isEmpty, (nav.enInicio ? "" : NavegadorReglasSitio.base(nav.web.url?.host ?? "")) != r.sitio {
+            nav.abrir(texto: r.lista)
+            ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 1.5) { _ in responde() }
+        } else { responde() }
+    }
+
     private func arrancar(_ plan: MacroReglas.Plan) {
         self.plan = plan; hallazgos = []; pausaSola = false
         ensenando = false; leccion = []; aviso = ""; fallos = 0
@@ -225,6 +263,7 @@ final class Macro: ObservableObject {
     /// en ese sitio, usa la página abierta (bajó hasta donde quiere); si no, abre la lista guardada.
     func repetir(_ r: MacroReglas.Receta, _ fin: ((Int, String?) -> Void)? = nil) {
         func falla(_ t: String) { if fin == nil { aviso = t }; fin?(0, t) }
+        if r.esGuia { falla("«\(r.nombre)» es una guía de pasos (un formulario): no corre sola. Llama a Alma y pídele que te guíe con ella."); return }
         guard estado != .corriendo && estado != .teToca else { falla("Ya hay un recorrido en marcha."); return }
         guard let nav = ManosAlma.shared.nav else { falla("El navegador no está abierto."); return }
         if nav.privada != nil { falla("La página pide algo tuyo. Termina eso y vuelve a tocar la macro."); return }
