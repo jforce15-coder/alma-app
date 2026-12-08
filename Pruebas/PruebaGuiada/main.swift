@@ -34,5 +34,17 @@ revisa(R.cierre(oido: "bla bla", desdeInicio: 15, desdeCambio: 0.2, tope: 8) == 
 revisa(R.voz("claudio") == "claudio" && R.voz(" Maricarmen ") == "maricarmen" && R.voz("ALMA") == "alma", "las tres voces locales")
 revisa(R.voz(nil) == "alma" && R.voz("") == "alma" && R.voz("elevenlabs") == "alma" && R.voz(7) == "alma", "nada o algo desconocido: Alma")
 
+// Narrar con la voz que suena (Hub Decisión 019): «empieza» y «va» solo a la página que los pidió
+let pide = R.eventosPedidos(["empieza", "va", "otro", 3])
+revisa(pide == ["empieza", "va"] && R.eventosPedidos(nil).isEmpty && R.eventosPedidos("empieza").isEmpty, "solo los eventos que existen, y solo si vienen en lista")
+revisa(R.empieza(id: "d1", duracion: 2.4, pedidos: []) == nil && R.va(id: "d1", indice: 3, pedidos: []) == nil, "a una página vieja no se le manda nada antes del fin (lo tomaría como el fin)")
+let e1 = R.empieza(id: "d1", duracion: 2.4567, pedidos: pide)
+revisa(e1?["tipo"] as? String == "empieza" && e1?["id"] as? String == "d1" && e1?["duracion"] as? Double == 2.457, "«empieza» con su id y lo que dura el audio")
+let e2 = R.empieza(id: "d2", duracion: nil, pedidos: pide), e3 = R.empieza(id: "d3", duracion: .nan, pedidos: pide)
+revisa(e2 != nil && e2?["duracion"] == nil && e3?["duracion"] == nil, "la voz del iPhone: «empieza» sin duración")
+revisa(R.empieza(id: "", duracion: 1, pedidos: pide) == nil, "sin id, nada")
+let v1 = R.va(id: "d2", indice: 11, pedidos: pide)
+revisa(v1?["tipo"] as? String == "va" && v1?["i"] as? Int == 11 && R.va(id: "d2", indice: -1, pedidos: pide) == nil, "«va» con la palabra que suena")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Prueba guiada: OK.")
