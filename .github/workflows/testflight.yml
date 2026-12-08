@@ -58,6 +58,13 @@ jobs:
           SUMAS
           ls -l Modelos/Calle
 
+      # El vínculo de la llamada con el Hub: 3 intentos solo si el Hub no contestó (Hub #1485).
+      - name: Probar el vínculo de la llamada
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/VinculoReglas.swift Pruebas/Vinculo/main.swift -o /tmp/vinculo
+          /tmp/vinculo
+
       # La lógica pura del oído del Modo calle (ganancia, voces cortas, respaldo, pista): se prueba sola en segundos.
       - name: Probar el oído del Modo calle
         if: env.SUBIR != 'true'

@@ -2207,13 +2207,34 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         b["tipos"] = TarjetaVoz.tipos   // Hub #508 Fase 2: los tipos que esta app pinta (un tipo nuevo, como «socio», sale en pantalla solo si va aquí)
         vigilarPantalla()
         r.httpBody = try? JSONSerialization.data(withJSONObject: b)
-        let llamada = inicioLlamada
-        URLSession.shared.dataTask(with: r) { [weak self] data, _, _ in
-            guard enConf, let d = data, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return }
+        r.timeoutInterval = VinculoReglas.plazo
+        enviarVinculo(r, intento: 0, llamada: inicioLlamada, enConf: enConf)
+    }
+
+    /// Un intento del vínculo. Si el Hub no contestó (sin red, HTML, sin ok), lo repite a los 2 s y a los 5 s
+    /// (VinculoReglas; guardia 8-dic-2026, Hub #1485): sin vínculo, Alma no reconocía a Juan en la llamada.
+    private func enviarVinculo(_ r: URLRequest, intento: Int, llamada: Date, enConf: Bool) {
+        URLSession.shared.dataTask(with: r) { [weak self] data, response, _ in
+            let status = (response as? HTTPURLResponse)?.statusCode
             DispatchQueue.main.async {
-                guard let self, self.inicioLlamada == llamada, self.conferencia != nil else { return }   // la de una llamada anterior no sirve
-                let hz = self.formatoSalida.sampleRate, e = SaludosGrabadosReglas.esperas(j, hz: hz)
-                if !e.lista.isEmpty { self.espera = (e.lista, hz, e.tras) }
+                guard let self, self.inicioLlamada == llamada else { return }   // la de una llamada anterior no sirve
+                if VinculoReglas.llego(status: status, data: data) {
+                    guard enConf, self.conferencia != nil, let d = data,
+                          let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return }
+                    let hz = self.formatoSalida.sampleRate, e = SaludosGrabadosReglas.esperas(j, hz: hz)
+                    if !e.lista.isEmpty { self.espera = (e.lista, hz, e.tras) }
+                    return
+                }
+                guard self.estado == .conectando || self.estado == .hablando else { return }
+                if let espera = VinculoReglas.reintentar(status: status, data: data, intento: intento) {
+                    self.paso("El Hub no contestó el vínculo: reintento \(intento + 2)")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + espera) { [weak self] in
+                        guard let self, self.inicioLlamada == llamada, self.estado == .conectando || self.estado == .hablando else { return }
+                        self.enviarVinculo(r, intento: intento + 1, llamada: llamada, enConf: enConf)
+                    }
+                } else {
+                    self.paso("El Hub no recibió el vínculo de la llamada")
+                }
             }
         }.resume()
     }
