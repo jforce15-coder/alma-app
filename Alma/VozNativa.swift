@@ -2226,7 +2226,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 if !juanHabla && ((callada && !self.almaHabla) || Date().timeIntervalSince(self.desdeCierre) > 45) { self.motivoFin = "pausa de 25 s sin retomar"; self.terminar() }
                 return
             }
-            if self.pausada { self.ultimaVoz = Date(); return }
+            // Solo texto, micrófono en pausa o llamada en pausa: el micrófono calla a propósito; no se reabre (guardia 7-dic-2026).
+            if !SoloTextoReglas.vigilaMicrofono(self.modoTexto, mudo: self.mudo, pausada: self.pausada) { self.ultimaVoz = Date(); self.vozEnviada = 0; return }
             if self.interrumpidaDesde != nil { self.ultimaVoz = Date(); return }   // iOS tiene el audio: se espera a que lo devuelva
             if Date().timeIntervalSince(self.ultimaVoz) > 3 {
                 self.paso("El micrófono dejó de mandar voz (motor " + (self.engine.isRunning ? "encendido" : "apagado") + ")")

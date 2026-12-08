@@ -36,6 +36,11 @@ enum SoloTextoReglas {
     /// ¿Va tu voz a Alma? No en solo texto, ni con el micrófono en pausa, ni con la llamada en pausa.
     static func mandaMicrofono(_ m: Modo, mudo: Bool, pausada: Bool) -> Bool { m == .conVoz && !mudo && !pausada }
 
+    /// ¿El vigía de la llamada espera voz del micrófono? Solo cuando se la manda a Alma: en solo texto, con el micrófono en
+    /// pausa o con la llamada en pausa calla a propósito; no es un micrófono muerto (no se reabre ni se anota «Voz enviada»).
+    /// Guardia 7-dic-2026: en solo texto la app reabría el micrófono cada 4 s.
+    static func vigilaMicrofono(_ m: Modo, mudo: Bool, pausada: Bool) -> Bool { mandaMicrofono(m, mudo: mudo, pausada: pausada) }
+
     /// ¿La app puede colgar sola por silencio? No mientras escribes (modo chat de la roca o solo texto) ni con el micrófono en pausa.
     static func cuelgaPorSilencio(_ m: Modo, enChat: Bool, mudo: Bool) -> Bool { m == .conVoz && !enChat && !mudo }
 
