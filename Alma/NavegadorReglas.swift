@@ -101,7 +101,9 @@ enum NavegadorReglas {
             }
             return "PAUSA DE PRIVACIDAD: en la página hay " + que + ". No la ves ni la lees, y no se guarda nada de esta pantalla. "
                 + "Dile a Juan en una frase «te toca a ti» (que lo haga él solo) y nunca le pidas que te lo diga en voz alta. "
-                + "Espera a que diga «listo»; entonces vuelve a intentar."
+                + "Espera callada (skip_turn) a que diga «listo»: a «dame un segundo» o «espérame» no contestes, ni repitas que esperas. "
+                // Hub #1444: Alma dijo 10 veces «Quedo a la espera» mientras Juan ponía su contraseña.
+                + "Esta espera no es una pausa larga: no te despidas ni cuelgues. Con «listo», vuelve a intentar."
         }
     }
 

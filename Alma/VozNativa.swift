@@ -261,6 +261,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// T: desde cuándo una llamada «larga» deja de rendir (lo calcula el Hub con los datos de las llamadas y lo manda en la
     /// ficha como `conferencia_tras`, en segundos). Pasado T la llamada sigue igual; solo cambia la primera pausa larga.
     private var segundosLargo: Double = 240
+    /// Hub #1444 (7-dic-2026): la llamada pasó a conferencia mientras Juan escribía su contraseña. Con la pausa de privacidad
+    /// del navegador o con Juan enseñando una Macro, el silencio es de él: la llamada larga no cuenta ni corta.
+    private var juanOcupado: Bool { ManosAlma.shared.nav?.privada != nil || Macro.shared.ensenando }
     /// Las despedidas para la pausa larga, en vez de «¿sigues ahí?»; rotan para no repetir siempre la misma.
     static let despedidas = ["Estaré aquí; si necesitas algo más, solo llámame.", "Aquí sigo. Cuando me necesites, solo di «Alma».",
                              "Te dejo seguir; si se te ofrece algo, me llamas.", "Quedo atenta; dime «Alma» cuando quieras.",
@@ -1668,8 +1671,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             despedidaDesde = nil; ultimaDespedida = nil; endCallVisto = false   // conversación nueva: la despedida vuelve a ser la primera
             if tiemposCierre != nil { vigilarCalle() }   // Modo calle, conferencia (conversación continua) o la que abrió un aviso
             if conferencia == nil && !desdeCalle && agente == .alma && !enRespaldo {   // en el Modo calle manda el sueño (más corto); pasar a conferencia apagaría el Modo calle
-                relojLargo = Timer.scheduledTimer(withTimeInterval: segundosLargo, repeats: false) { [weak self] _ in
-                    guard let self, self.estado == .hablando else { return }
+                relojLargo = Timer.scheduledTimer(withTimeInterval: segundosLargo, repeats: true) { [weak self] t in
+                    guard let self, self.estado == .hablando else { t.invalidate(); return }
+                    if self.juanOcupado { return }   // pausa de privacidad o lección de Macro: el reloj espera (vuelve a mirar en otra vuelta)
+                    t.invalidate()
                     self.aConferencia = true; self.paso("Llamada larga: en la próxima pausa larga pasa al modo conferencia")
                     let d = self.despedida()
                     // La llamada sigue igual. Solo la próxima pausa larga cambia: en vez de preguntar si sigue ahí, Alma se despide y cuelga.
@@ -1677,6 +1682,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                     // Respaldo: si tras la pausa nadie dijo nada en 16 s (7 s de espera + la despedida), la app cuelga y pasa a conferencia.
                     self.vigiaLargo = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
                         guard let self, self.estado == .hablando, !self.pausada, !self.herramienta, self.modoTexto == .conVoz else { return }   // en solo texto Juan escribe: no se cuelga
+                        if self.juanOcupado { self.ultimaActividad = Date(); return }   // Juan escribe su contraseña o enseña la Macro: ese silencio no cuenta
                         if Date().timeIntervalSince(max(self.ultimaActividad, self.finVozAlma)) > 16 { self.paso("Pausa larga sin respuesta: pasa al modo conferencia"); self.motivoFin = "llamada larga con una pausa de 16 s: queda escuchando en modo conferencia"; self.terminar() }
                     }
                 }

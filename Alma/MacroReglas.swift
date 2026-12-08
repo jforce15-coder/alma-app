@@ -305,7 +305,11 @@ enum MacroReglas {
         + "qué cuidar) y, con su sí, llama macro con accion: empezar y con enlaces (el pedazo de dirección que comparten las páginas que abrió), tocar (lo que tocó "
         + "DENTRO de cada página), datos («nombre: texto que lo anuncia en la página», separados por punto y coma) y cuidados (lo que te pidió cuidar). "
         + "La app vuelve sola a la lista. Dile cuántas páginas son y que ya puede colgar. Si Juan toca y la página no abre nada, díselo: sin "
-        + "una página abierta por él no hay recorrido que repetir. Si empezar falla, no insistas: dile qué pasó y espera."
+        + "una página abierta por él no hay recorrido que repetir. Si empezar falla, no insistas: dile qué pasó y espera. "
+        // Hub #1444 (7-dic-2026): Juan enseñó un formulario del banco, empezar falló y Alma dijo «quedó anotado».
+        + "Si lo que enseñó es un formulario de varios pasos (una transferencia, un trámite) y no una lista de páginas, con su sí llama macro con "
+        + "accion: guardar y nombre: queda como guía de pasos. Solo di que quedó guardada si la respuesta trae «guardada»; con un error NO quedó "
+        + "nada: dile que no pudiste y por qué. Si Juan ya dijo que sí, no vuelvas a preguntarle si la guardas."
 
     /// Lo que Alma oye cuando el recorrido no pudo empezar. A la segunda vez seguida se le pide parar y decírselo a Juan
     /// (Juan, 7-dic-2026: «me dijo que sí, pero después se quedó atorada en un loop y jamás ejecutaba»).
@@ -382,7 +386,11 @@ enum MacroReglas {
         var datos: [Campo] = []
         var cuidados = ""
         var tarjeta: String? = nil   // lista sin enlaces: el texto que deben traer las tarjetas (vacío = todas)
+        /// Guía de pasos (Hub #1444, 7-dic-2026): lo que Juan enseñó en un formulario de varios pasos (una transferencia del
+        /// banco), no en una lista. No corre sola: al repetirla, Alma lo guía paso a paso (senalar) y Juan escribe lo privado.
+        var pasos: [String]? = nil
         var id: String { MacroReglas.llano(nombre) }
+        var esGuia: Bool { !(pasos ?? []).isEmpty }
     }
     static let recetasMaximo = 30
 
@@ -394,9 +402,17 @@ enum MacroReglas {
                       toques: plan.toques, datos: plan.datos, cuidados: plan.cuidados, tarjeta: plan.tarjeta)
     }
 
+    /// La guía de pasos de un formulario que Juan enseñó (accion guardar). Sin pasos o sin nombre no hay guía.
+    static func guia(nombre: String, pasos: [String], lista: String, sitio: String) -> Receta? {
+        let n = String(nombre.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        let p = pasos.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard !n.isEmpty, !p.isEmpty else { return nil }
+        return Receta(nombre: n, sitio: NavegadorReglasSitio.base(sitio), lista: lista, pasos: Array(p.prefix(40)))
+    }
+
     /// Se guarda la más nueva primero; una con el mismo nombre reemplaza a la anterior.
     static func guardar(_ r: Receta, en todas: [Receta]) -> [Receta] {
-        guard !r.filtro.isEmpty || r.tarjeta != nil, !r.id.isEmpty else { return todas }
+        guard !r.filtro.isEmpty || r.tarjeta != nil || r.esGuia, !r.id.isEmpty else { return todas }
         return Array(([r] + todas.filter { $0.id != r.id }).prefix(recetasMaximo))
     }
 

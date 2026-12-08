@@ -217,5 +217,15 @@ do {
     revisa(vieja?.tarjeta == nil && vieja?.filtro == "order-details", "las macros guardadas antes se siguen leyendo")
 }
 
+// Guía de pasos: un formulario que Juan enseñó (Hub #1444)
+do {
+    let g = M.guia(nombre: " Transferencia del banco ", pasos: ["toqué «Transferir»", " ", "toqué «Terceros»"], lista: "https://banco.example/inicio", sitio: "www.banco.example")
+    revisa(g?.nombre == "Transferencia del banco" && g?.pasos?.count == 2 && g?.sitio == "banco.example" && g?.esGuia == true, "la guía guarda los pasos de Juan con su nombre")
+    revisa(g.map { M.guardar($0, en: []).count } == 1, "una guía se guarda aunque no tenga lista ni tarjetas")
+    revisa(M.guia(nombre: "", pasos: ["a"], lista: "", sitio: "") == nil && M.guia(nombre: "X", pasos: [], lista: "", sitio: "") == nil, "sin nombre o sin pasos no hay guía")
+    let vieja = try? JSONDecoder().decode(M.Receta.self, from: Data(#"{"nombre":"Vieja","sitio":"s","lista":"","filtro":"order-details","toques":[],"datos":[],"cuidados":""}"#.utf8))
+    revisa(vieja?.esGuia == false, "una macro de antes no es guía")
+}
+
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("Todo bien")
