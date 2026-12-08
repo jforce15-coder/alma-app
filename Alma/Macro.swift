@@ -341,6 +341,7 @@ final class Macro: ObservableObject {
     /// Una tarjeta: de vuelta en la lista, se toca la primera que aún no se tocó (por su texto: en listas largas que se
     /// repintan, la posición no sirve), se lee su página y se vuelve. Si en la página no queda ninguna nueva, baja la lista;
     /// cuando deja de moverse, la repasa UNA vez desde arriba y, si ni así aparece otra, termina (MacroReglas.trasFalta).
+    /// Atada al año: al pasar el bloque del filtro (debajo vienen tarjetas de otro mes) no baja más (corte).
     private func correrTarjeta(_ intento: Int = 0, quieta: Int = 0, repasada: Bool = false, bajadas: Int = 0, arriba: Bool = false) {
         let v = vuelta
         guard estado == .corriendo, let nav = ManosAlma.shared.nav, let filtro = plan.tarjeta else { return }
@@ -369,7 +370,9 @@ final class Macro: ObservableObject {
         let c = Calendar.current.dateComponents([.year, .month], from: Date())
         let hoy = (anio: c.year ?? 2026, mes: c.month ?? 1)
         let antes = Date()
-        ManosAlma.shared.js("tocar_nueva", ["filtro": filtro, "hechas": plan.claves ?? [], "desde_arriba": arriba]) { [weak self] r in
+        // Atado al año: el del filtro, o el de la primera tarjeta tocada (si no lo dice, el de hoy). 0 = aún no se sabe.
+        let anio = MacroReglas.anioRecorrido(filtro: filtro, primera: plan.claves?.first, hoy: hoy.anio) ?? 0
+        ManosAlma.shared.js("tocar_nueva", ["filtro": filtro, "hechas": plan.claves ?? [], "desde_arriba": arriba, "anio": anio]) { [weak self] r in
             guard let self, self.vuelta == v else { return }
             if r?["te_toca"] != nil { self.esperarAJuan(); return }
             if let k = r?["clave"] as? String, !k.isEmpty {   // tocada (o descartada): no se vuelve a tocar
@@ -378,7 +381,8 @@ final class Macro: ObservableObject {
                 self.plan.cuantas = MacroReglas.cuantasVistas(hay: self.hechas + 1 + quedan, hechas: self.hechas + 1, tope: self.plan.topeTarjetas)
             }
             if (r?["falta"] as? Bool) == true {   // en la página no queda ninguna nueva: bajar, esperar o repasar desde arriba
-                let paso = MacroReglas.trasFalta(movio: (r?["movio"] as? Bool) == true, quieta: quieta, repasada: repasada, bajadas: bajadas)
+                let paso = MacroReglas.trasFalta(movio: (r?["movio"] as? Bool) == true, quieta: quieta, repasada: repasada, bajadas: bajadas,
+                                                 corte: (r?["corte"] as? Bool) == true)
                 let que = paso.0, q = paso.quieta, rep = paso.repasada
                 guard que != .terminar else {
                     self.plan.cuantas = self.hechas; self.poner(self.hallazgos.isEmpty ? .quieta : .terminada)

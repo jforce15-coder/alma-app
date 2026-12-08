@@ -741,9 +741,28 @@ final class ManosAlma {
   }
   /* Listas sin enlaces (PedidosYa «Mis pedidos»): cada pedido es una tarjeta que se toca entera. El Macro las cuenta y las
      toca por su orden; `filtro` deja solo las que traen ese texto («de nov»). Si la que toca aún no cargó, baja y avisa. */
-  function tarjetasDe(filtro) {
-    var f = llano(filtro).trim();
-    return tarjetas(true).filter(function (e) { return !f || llano(limpio(e.innerText || '', 300)).indexOf(f) >= 0; });
+  function tarjetasDe(filtro, anio, todas) {
+    var f = llano(filtro).trim(); anio = Number(anio) || 0;
+    return (todas || tarjetas(true)).filter(function (e) {
+      var t = llano(limpio(e.innerText || '', 300));
+      if (f && t.indexOf(f) < 0) return false;
+      var a = anio ? anioEscrito(t) : 0;
+      return !a || a === anio;
+    });
+  }
+  /* Atado al año (Juan, 8-dic-2026: «terminó 2026 y empezó a buscar en 2025»). El año escrito junto a un mes o una
+     fecha (igual que MacroReglas.anioExplicito); una tarjeta que dice otro año no calza. 0 = no lo dice. */
+  function anioEscrito(t) {
+    var m = t.match(/\b(?:ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic)[a-z]*\.?,?\s+(?:del?\s+)?((?:19|20)\d\d)\b/) ||
+      t.match(/\b\d{1,2}[\/.\-]\d{1,2}[\/.\-]((?:19|20)\d\d)\b/) || t.match(/\b((?:19|20)\d\d)-\d{1,2}-\d{1,2}\b/);
+    return m ? Number(m[1]) : 0;
+  }
+  /* El bloque del filtro ya pasó: debajo de la última tarjeta que calza hay al menos dos que no (los pedidos van del más
+     nuevo al más viejo; después de noviembre viene octubre). El recorrido no baja más (MacroReglas.trasFalta, corte). */
+  function bloquePasado(todas, l) {
+    var ultima = -1;
+    todas.forEach(function (e, i) { if (l.indexOf(e) >= 0) ultima = i; });
+    return ultima >= 0 && todas.length - 1 - ultima >= 2;
   }
   function contarTarjetas(filtro) {
     var pv = privada(); if (pv) return pv;
@@ -795,13 +814,16 @@ final class ManosAlma {
     var todas = tarjetas(true), sc = scrollerDe(todas[0]);
     try { sc.scrollTop = 0; } catch (x) {} try { window.scrollTo(0, 0); } catch (x) {}
   }
-  function tocarNueva(filtro, hechas, desdeArriba) {
+  function tocarNueva(filtro, hechas, desdeArriba, anio) {
     var pv = privada(); if (pv) return pv;
     if (desdeArriba) { arribaDelTodo(); return { ok: false, falta: true, movio: true, arriba: true }; }
     var ya = {}; (Array.isArray(hechas) ? hechas : []).forEach(function (k) { k = String(k); ya[k] = (ya[k] || 0) + 1; });
-    var l = tarjetasDe(filtro), cuenta = {}, nuevas = [];
+    var todas = tarjetas(true), l = tarjetasDe(filtro, anio, todas), cuenta = {}, nuevas = [];
     l.forEach(function (e) { var k = claveTarjeta(e); cuenta[k] = (cuenta[k] || 0) + 1; if (cuenta[k] > (ya[k] || 0)) nuevas.push({ e: e, k: k }); });
-    if (!nuevas.length) return { ok: false, falta: true, hay: l.length, movio: bajarLista() };
+    if (!nuevas.length) {
+      if (llano(filtro).trim() && bloquePasado(todas, l)) return { ok: false, falta: true, hay: l.length, corte: true, movio: false };
+      return { ok: false, falta: true, hay: l.length, movio: bajarLista() };
+    }
     var e = nuevas[0].e;
     if (riesgo(e)) return { ok: false, riesgo: true, clave: nuevas[0].k, texto: limpio(e.innerText || '', 300) };
     try { e.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (x) {}
@@ -831,7 +853,7 @@ final class ManosAlma {
       if (cmd === 'tocar_texto') return res(tocarTexto(a.texto));
       if (cmd === 'tarjetas') return res(contarTarjetas(a.filtro));
       if (cmd === 'tocar_tarjeta') return res(tocarTarjeta(a.filtro, a.n));
-      if (cmd === 'tocar_nueva') return res(tocarNueva(a.filtro, a.hechas, a.desde_arriba === true));
+      if (cmd === 'tocar_nueva') return res(tocarNueva(a.filtro, a.hechas, a.desde_arriba === true, a.anio));
       if (cmd === 'texto') return res(textoPagina());
       if (cmd === 'limpiar') { limpiarSenal(); return res({ ok: true }); }
       return res({ error: 'No sé hacer «' + cmd + '».' });
