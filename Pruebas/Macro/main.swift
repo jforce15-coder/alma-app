@@ -249,5 +249,51 @@ do {
     revisa(vieja?.esGuia == false, "una macro de antes no es guía")
 }
 
+// Mejora continua (Hub specs/2026-12-08-mejora-continua, T2): al Hub va solo la forma de la Macro guardada
+do {
+    let pasos = ["tocó «Transferir»", "tocó «Terceros»", "tocó «Cuenta 1234567890»", "tocó «Ana Prueba ana@correo.example»", "tocó «Monto Q 1,250.00»",
+                 "tocó «Continuar» (abre https://www.banco.example/transferir/paso2?token=zzz&cuenta=9876543210)", "tocó «Revisar»", "tocó «Atrás»", "tocó «Revisar»"]
+    let g = M.guia(nombre: "Transferencia de prueba", pasos: pasos, lista: "https://www.banco.example/inicio?sesion=abc123#arriba", sitio: "www.banco.example")!
+    let f = M.paraHub(g, leccion: [])
+    revisa(f.tipo == "guia" && f.pasos.count == 9 && f.sitio == "banco.example" && f.nombre == "Transferencia de prueba", "la guía va con sus 9 pasos, su sitio y su nombre")
+    revisa(f.lista == "/inicio", "la lista va como su ruta: sin el sitio, la consulta ni el fragmento (\(f.lista))")
+    revisa(f.pasos[5] == "tocó «Continuar» (abre /transferir/paso2)", "los enlaces de la lección quedan como su ruta: \(f.pasos[5])")
+    let json = String(data: try! JSONEncoder().encode(f), encoding: .utf8) ?? ""
+    for prohibido in ["1234567890", "9876543210", "1,250", "ana@correo", "Ana Prueba", "token=", "sesion=", "abc123", "arriba"] {
+        revisa(!json.contains(prohibido), "no sale «\(prohibido)» (números largos, montos, correos, nombres y consultas)")
+    }
+    revisa(M.limpio("Pedido 12 · Q83.80 · GTQ 216,30 · 5555 1234 · x@y.example", 120) == "Pedido 12 · (monto) · (monto) · # · (correo)", "limpio quita montos, teléfonos y correos y deja los números cortos")
+    revisa(M.limpio("tocó «María José Prueba» y «Ver detalle»", 120, nombres: true) == "tocó «(nombre)» y «Ver detalle»", "en lo que Juan tocó, dos palabras con mayúscula seguidas son un nombre")
+    var plan = M.Plan(); plan.nombre = "Pedidos de noviembre"; plan.filtro = "order-details"; plan.toques = ["Dirección de entrega"]
+    plan.datos = [M.Campo(nombre: "monto", etiqueta: "Total")]; plan.cuidados = "No toques Repetir pedido; el total de Q 99.50 es de ejemplo"
+    let r = M.receta(plan, lista: "https://www.tienda.example/my-orders?page=2", sitio: "www.tienda.example")
+    let fr = M.paraHub(r, leccion: ["tocó «Pedido 1» (abre https://www.tienda.example/order-details?orderId=2000000001)"])
+    revisa(fr.tipo == "recorrido" && fr.filtro == "order-details" && fr.toques == ["Dirección de entrega"] && fr.lista == "/my-orders", "el recorrido va con su filtro, sus toques y la ruta de su lista")
+    revisa(fr.pasos == ["tocó «Pedido 1» (abre /order-details)"] && fr.cuidados.contains("(monto)") && !fr.cuidados.contains("99.50"), "la lección sin el número del pedido y los cuidados sin montos")
+    let campos = Mirror(reflecting: fr).children.compactMap { $0.label }
+    revisa(campos == ["nombre", "sitio", "tipo", "lista", "filtro", "tarjeta", "toques", "datos", "cuidados", "pasos"], "la forma no tiene lugar para urls, hallazgos ni lo escrito")
+}
+
+// Mejora continua (T3): cada corrida deja su recibo, solo conteos
+do {
+    var plan = M.Plan(); plan.nombre = "Pedidos de noviembre"; plan.toques = ["Dirección de entrega"]
+    plan.urls = (1...24).map { "https://www.tienda.example/order-details?orderId=20000000\($0 + 10)" }
+    let buenos = (1...24).map { M.Hallazgo(url: plan.urls[$0 - 1], id: "20000000\($0 + 10)", fecha: "2026-11-03", monto: "99.50", direccion: "Calle Prueba 1", texto: "TEXTO DE LA PÁGINA") }
+    let ini = Date(timeIntervalSince1970: 1_000_000), fin = ini.addingTimeInterval(600)
+    let r = M.reciboCorrida(plan, buenos, sitio: M.sitioDe(plan), inicio: ini, fin: fin, esperoJuan: 0, como: .termino)
+    revisa(r.paginas == 24 && r.total == 24 && r.completas == 24 && r.incompletas == 0 && r.noAbrio == 0 && r.ms == 600_000 && r.fin == "terminó" && r.pasos == 2,
+           "el recibo cuenta 24 de 24, 0 incompletas, 10 min y terminó")
+    revisa(r.sitio == "tienda.example" && r.nombre == "Pedidos de noviembre" && r.modo == "enlaces" && r.version == "original", "lleva el nombre y el sitio de la Macro para encontrarla")
+    let json = String(data: try! JSONEncoder().encode(r), encoding: .utf8) ?? ""
+    revisa(!json.contains("http") && !json.contains("99.50") && !json.contains("Calle") && !json.contains("TEXTO") && !json.contains("2000000011"), "el recibo no lleva enlaces, montos, direcciones ni textos")
+    var mixtos = Array(buenos.prefix(3)); mixtos[1].nota = "No encontré el monto; revisa el enlace."
+    mixtos.append(M.hallazgoTarjeta(url: "https://www.tienda.example/my-orders", texto: "", tarjeta: "Pedido · 30 de nov", numero: 4, abrio: false, hoy: hoy))
+    var pt = M.Plan(); pt.nombre = "Tarjetas"; pt.tarjeta = "de nov"; pt.cuantas = 10; pt.lista = "https://m.tienda.example/my-orders"
+    let rp = M.reciboCorrida(pt, mixtos, sitio: M.sitioDe(pt), inicio: ini, fin: ini, esperoJuan: 2, como: .paro)
+    revisa(rp.paginas == 4 && rp.total == 10 && rp.completas == 2 && rp.incompletas == 1 && rp.noAbrio == 1 && rp.esperoJuan == 2 && rp.fin == "paró" && rp.modo == "tarjetas" && rp.sitio == "tienda.example",
+           "una corrida parada cuenta completas, incompletas, las que no abrieron y las esperas")
+    revisa(M.reciboCorrida(pt, [], sitio: "tienda.example", inicio: fin, fin: ini, esperoJuan: -1, como: .termino).fin == "falló", "sin ninguna página leída, la corrida falló (y nada sale negativo)")
+}
+
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("Todo bien")

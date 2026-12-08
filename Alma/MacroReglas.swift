@@ -457,6 +457,106 @@ enum MacroReglas {
         return c.count == 1 ? c[0] : nil
     }
 
+    // MARK: - Mejora continua (Hub: specs/2026-12-08-mejora-continua, T2 y T3)
+    // Juan, 8-dic-2026: «optimizar continuamente todos los skills y todos los macros: menos pasos, más directo». El Equipo
+    // de ahorro y mejora continua del Hub recibe la forma de cada Macro guardada y el recibo de cada corrida. Nunca lo
+    // leído de las páginas, montos, números largos, correos, nombres de personas ni lo escrito (repo y Hub sin datos).
+
+    /// La forma de una Macro guardada (acción macroGuardada del Hub): sitio, la ruta de la lista, filtro, toques, datos,
+    /// cuidados y la lección en toques. Nada más.
+    struct FormaHub: Codable, Equatable {
+        var nombre = ""
+        var sitio = ""
+        var tipo = "recorrido"      // recorrido · guia
+        var lista = ""              // solo la ruta: sin el sitio, la consulta ni el fragmento
+        var filtro = ""
+        var tarjeta: String? = nil
+        var toques: [String] = []
+        var datos: [Campo] = []
+        var cuidados = ""
+        var pasos: [String] = []    // lo que Juan tocó al enseñar (o los pasos de la guía), con los enlaces como su ruta
+    }
+    static func paraHub(_ r: Receta, leccion: [String]) -> FormaHub {
+        let pasos = r.esGuia ? (r.pasos ?? []) : leccion
+        return FormaHub(nombre: String(r.nombre.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60)), sitio: NavegadorReglasSitio.base(r.sitio),
+                        tipo: r.esGuia ? "guia" : "recorrido", lista: r.lista.isEmpty ? "" : ruta(r.lista), filtro: limpio(r.filtro, 60),
+                        tarjeta: r.tarjeta.map { limpio($0, 60) },
+                        toques: r.toques.prefix(3).map { limpio($0, 60, nombres: true) }.filter { !$0.isEmpty },
+                        datos: r.datos.prefix(8).map { Campo(nombre: limpio($0.nombre, 30), etiqueta: limpio($0.etiqueta, 60)) },
+                        cuidados: limpio(r.cuidados, 200, nombres: true),
+                        pasos: pasos.prefix(40).map { limpio(sinEnlaces($0), 140, nombres: true) }.filter { !$0.isEmpty })
+    }
+
+    /// Quita lo que nunca sale del teléfono: correos, montos y números de 5 cifras o más (pedidos, teléfonos, tarjetas,
+    /// fechas). Con `nombres`, también dos o más palabras seguidas con mayúscula («Ana Prueba»): en lo que Juan tocó puede
+    /// ir una persona. La misma regla que mcLimpio_ del Hub.
+    static func limpio(_ t: String, _ maximo: Int, nombres: Bool = false) -> String {
+        var s = t
+        func cambia(_ patron: String, _ por: String, mayusculas: Bool = false) {
+            guard let re = try? NSRegularExpression(pattern: patron, options: mayusculas ? [] : [.caseInsensitive]) else { return }
+            s = re.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: por)
+        }
+        cambia(#"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"#, "(correo)")
+        cambia(#"(?:\bGTQ|\bUSD|\bQ|US\$|\$|€)\s?\.?\s?\d[\d.,]*"#, "(monto)")
+        cambia(#"(?:\d[ ./-]?){4,}\d"#, "#")
+        if nombres { cambia(#"(?<!\p{L})\p{Lu}\p{Ll}+(?:\s+\p{Lu}\p{Ll}+)+(?!\p{L})"#, "(nombre)", mayusculas: true) }
+        return String(s.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ").prefix(maximo))
+    }
+    /// Un enlace → solo su ruta («/order-details»), sin el sitio, la consulta, el fragmento ni números largos.
+    static func ruta(_ u: String) -> String {
+        let t = u.trimmingCharacters(in: .whitespacesAndNewlines)
+        let p = URLComponents(string: t).flatMap { $0.host == nil ? nil : $0.path } ?? String(t.split(whereSeparator: { $0 == "?" || $0 == "#" }).first ?? "")
+        return limpio(p.isEmpty ? "/" : p, 120)
+    }
+    /// Los enlaces dentro de un paso de la lección («(abre https://…?orderId=…)») quedan como su ruta.
+    static func sinEnlaces(_ t: String) -> String {
+        guard let re = try? NSRegularExpression(pattern: #"https?://[^\s)»]+"#, options: [.caseInsensitive]) else { return t }
+        var s = t
+        for m in re.matches(in: t, range: NSRange(t.startIndex..., in: t)).reversed() {
+            guard let r = Range(m.range, in: s) else { continue }
+            s.replaceSubrange(r, with: ruta(String(s[r])))
+        }
+        return s
+    }
+
+    /// El recibo de corrida (acción macroCorrida del Hub): solo conteos, cuánto tardó y cómo terminó. Nunca enlaces,
+    /// montos ni textos de las páginas.
+    struct Recibo: Codable, Equatable {
+        var nombre = ""
+        var sitio = ""
+        var version = "original"    // original · directa
+        var modo = "enlaces"        // enlaces · tarjetas
+        var pasos = 0               // por página: abrirla y sus toques
+        var paginas = 0             // las leídas
+        var total = 0
+        var completas = 0
+        var incompletas = 0
+        var noAbrio = 0
+        var esperoJuan = 0          // cuántas veces se detuvo con «te toca a ti»
+        var ms = 0
+        var fin = "terminó"         // terminó · paró · falló
+    }
+    enum FinCorrida: String { case termino = "terminó", paro = "paró", fallo = "falló" }
+
+    /// El sitio de un recorrido: el de su lista o el de su primera página.
+    static func sitioDe(_ plan: Plan) -> String {
+        let u = (plan.lista ?? "").isEmpty ? (plan.urls.first ?? "") : (plan.lista ?? "")
+        return NavegadorReglasSitio.base(URL(string: u)?.host ?? "")
+    }
+
+    /// Un recorrido que no leyó ninguna página no terminó: falló.
+    static func reciboCorrida(_ plan: Plan, _ hallazgos: [Hallazgo], sitio: String, inicio: Date, fin: Date, esperoJuan: Int, como: FinCorrida,
+                              version: String = "original") -> Recibo {
+        let noAbrio = hallazgos.filter { $0.id.hasPrefix("tarjeta ") }.count
+        let completas = hallazgos.filter { $0.nota.isEmpty }.count
+        let cierre: FinCorrida = hallazgos.isEmpty && como == .termino ? .fallo : como
+        return Recibo(nombre: String(plan.nombre.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60)), sitio: NavegadorReglasSitio.base(sitio),
+                      version: version == "directa" ? "directa" : "original", modo: plan.tarjeta != nil ? "tarjetas" : "enlaces",
+                      pasos: 1 + plan.toques.count, paginas: hallazgos.count, total: max(total(plan), hallazgos.count), completas: completas,
+                      incompletas: max(0, hallazgos.count - completas - noAbrio), noAbrio: noAbrio, esperoJuan: max(0, esperoJuan),
+                      ms: max(0, Int(fin.timeIntervalSince(inicio) * 1000)), fin: cierre.rawValue)
+    }
+
     static func llano(_ s: String) -> String {
         s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es")).lowercased()
     }

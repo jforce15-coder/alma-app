@@ -147,6 +147,17 @@ jobs:
           if ! grep -q 'ensenar: { macro.ensenar(); capturar() }' Alma/ContentView.swift || ! grep -q 'self.recetas = MacroReglas.guardar(receta, en: self.recetas)' Alma/Macro.swift || ! grep -q 'Macro.shared.vioToque(d)' Alma/Navegador.swift || ! grep -q 'if Macro.shared.ensenando, NavegadorReglas.actuan.contains(nombre)' Alma/ManosAlma.swift; then
             echo "::error::El botón Macro tiene que empezar la enseñanza (macro.ensenar y la llamada), la app tiene que anotar los toques de Juan (Macro.shared.vioToque) Alma no puede tocar la página mientras él enseña y cada macro enseñada queda guardada para repetirla."; exit 1
           fi
+          # Mejora continua (Hub specs/2026-12-08-mejora-continua, T2 y T3): al Hub solo va la forma de la Macro guardada
+          # (MacroReglas.paraHub) y el recibo de cada corrida (MacroReglas.reciboCorrida); nunca lo leído de las páginas.
+          if ! grep -q 'alHub("macroGuardada", "forma", MacroReglas.paraHub(r, leccion: leccion))' Alma/Macro.swift || [ "$(grep -c 'self.mandarForma(receta, antes: antes)' Alma/Macro.swift)" -lt 2 ] || ! grep -q 'mandarForma(r, antes: antes)' Alma/Macro.swift; then
+            echo "::error file=Alma/Macro.swift::Cada Macro guardada (recorrido, tarjetas y guía) manda su forma al Hub con MacroReglas.paraHub, nunca la receta ni lo leído."; exit 1
+          fi
+          if ! grep -q 'alHub("macroCorrida", "recibo", r)' Alma/Macro.swift || ! grep -q 'if e == .terminada || e == .quieta, let ini = inicioCorrida { inicioCorrida = nil; mandarRecibo(desde: ini) }' Alma/Macro.swift; then
+            echo "::error file=Alma/Macro.swift::Cada corrida que termina, para o falla deja su recibo (MacroReglas.reciboCorrida) una sola vez."; exit 1
+          fi
+          if grep -n 'alHub(' Alma/Macro.swift | grep -v 'func alHub' | grep -q 'hallazgos\|plan.urls\|texto'; then
+            echo "::error file=Alma/Macro.swift::Al Hub no van hallazgos, enlaces ni textos de las páginas: solo paraHub y reciboCorrida."; exit 1
+          fi
           xcrun swiftc Alma/MacroReglas.swift Pruebas/Macro/main.swift -o /tmp/macro
           /tmp/macro
 
