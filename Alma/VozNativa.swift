@@ -958,6 +958,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// Ya se pidió abrir la app: una sola vez hasta que el anillo vuelva a funcionar.
     private var anilloAvisado = false
     private var ultimoIntentoAnillo = Date.distantPast
+    /// Fallos seguidos al dejar listo el micrófono del anillo (AnilloVuelve.intentarPorRuta: sin bucle tras un -3, guardia 8-dic-2026).
+    private var fallosAnillo = 0
     /// La última vez que se anotó que el anillo espera en segundo plano (una vez cada 5 min como mucho).
     private var notaEsperaFondo = Date.distantPast
 
@@ -978,6 +980,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// Vuelve a quedar lista para el anillo si hace falta; si no puede, pide (una vez) abrir la app.
     private func anilloVuelve(_ e: AnilloVuelve.Evento) {
         if case .ruta = e, Date().timeIntervalSince(ultimoIntentoAnillo) < 5 { return }   // el cambio de ruta que provoca quedarLista
+        // Guardia 8-dic-2026: tras un fallo del micrófono, un cambio de ruta no vuelve a intentar hasta 30 s; tras 3, hasta abrir Alma.
+        if case .ruta = e, !AnilloVuelve.intentarPorRuta(fallosSeguidos: fallosAnillo, ultimoFallo: falloMicrofono, ahora: Date()) { return }
+        if e == .interrupcionTermino { fallosAnillo = 0 }   // terminó una interrupción: se vuelve a intentar desde cero
         let telefono = CXCallObserver().calls.contains { !$0.hasEnded }
         let suenaOtra = VozNativa.otraAppSuena
         let activa = UIApplication.shared.applicationState == .active
@@ -1022,8 +1027,29 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             paso("Esperando a que abras Alma para dejar el micrófono listo")
             infoBloqueo("Abre Alma una vez para dejarla lista"); return
         }
-        do { try prepararMotor(); paso("Micrófono listo para el anillo"); infoBloqueo("Dos toques del anillo: modo conferencia") }
-        catch { paso("No pude dejar listo el micrófono (\((error as NSError).code))"); infoBloqueo("Abre Alma para dejarla lista") }
+        do { try prepararMotor(); microfonoAnilloListo(); return }
+        catch where (error as NSError).code == -3 {
+            // Guardia 8-dic-2026: el formato del micrófono a medio cambiar. Se suelta lo viejo y se reinicia el motor (engine.reset)
+            // para que tome el formato nuevo, y se intenta una vez más en el acto.
+            engine.inputNode.removeTap(onBus: 0); player.stop(); if engine.isRunning { engine.stop() }; engine.reset()
+            do { try prepararMotor(); microfonoAnilloListo(); return } catch { falloMicrofonoAnillo(error) }
+        }
+        catch { falloMicrofonoAnillo(error) }
+    }
+
+    private func microfonoAnilloListo() {
+        fallosAnillo = 0
+        paso("Micrófono listo para el anillo"); infoBloqueo("Dos toques del anillo: modo conferencia")
+    }
+    /// Un fallo al dejar listo el micrófono del anillo: se anota (con la ruta y las frecuencias) y frena los reintentos por ruta.
+    private func falloMicrofonoAnillo(_ error: Error) {
+        falloMicrofono = Date(); fallosAnillo += 1
+        let ruta = AVAudioSession.sharedInstance().currentRoute
+        let salida = ruta.outputs.first?.portType.rawValue ?? "?", entrada = ruta.inputs.first?.portType.rawValue ?? "?"
+        let escucha = engine.inputNode.outputFormat(forBus: 0).sampleRate, mic = engine.inputNode.inputFormat(forBus: 0).sampleRate
+        paso(AnilloVuelve.notaFallo(codigo: (error as NSError).code, salida: salida, entrada: entrada, escucha: escucha, microfono: mic, intentos: fallosAnillo))
+        if AnilloVuelve.anotaRendido(fallosSeguidos: fallosAnillo) { paso("El anillo deja de intentarlo con los cambios de salida hasta que abras Alma") }
+        infoBloqueo("Abre Alma para dejarla lista")
     }
 
     private func apagar() {
@@ -1076,6 +1102,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             // Guardia 2-dic-2026: con la app abierta también se renueva sola (cada minuto se revisa; se pide pasados 8 min).
             if self.precarga == nil { self.precarga = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.precargarSiToca() } }
             guard self.modoAnillo || self.unRato, self.estado == .lista || self.estado == .apagada else { return }
+            self.fallosAnillo = 0   // abriste Alma: el anillo vuelve a intentar desde cero (guardia 8-dic-2026)
             // Con música de otra app sonando no se toma el audio (la pausaría): el anillo espera a que pare (AnilloVuelve).
             guard AnilloVuelve.alAbrir(modoAnillo: true, otraSuena: VozNativa.otraAppSuena) else {
                 self.paso("Abriste Alma con música sonando: no la pauso; el anillo vuelve cuando pare")
@@ -2258,7 +2285,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // Primero se suelta lo viejo: con el motor andando y la escucha puesta, el formato que se lee es el de antes del cambio
         // de ruta y volver a ponerla cerraba la app (guardia 23-nov-2026, Bluetooth del carro en plena llamada).
         engine.inputNode.removeTap(onBus: 0); if engine.isRunning { engine.stop() }
-        do { try prepararMotor(); paso("Micrófono abierto otra vez"); if estado == .hablando { asegurarSalida("Audio abierto otra vez") } }
+        do { try prepararMotor(); fallosAnillo = 0; paso("Micrófono abierto otra vez"); if estado == .hablando { asegurarSalida("Audio abierto otra vez") } }
         catch {
             falloMicrofono = Date()
             paso("No pude volver a abrir el micrófono (\((error as NSError).code))" + (segundoIntento ? "" : ": lo intento otra vez"))
@@ -2266,6 +2293,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if estado == .lista, !segundoIntento, (error as NSError).code == -3 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
                     guard let self, self.estado == .lista else { return }
+                    self.engine.inputNode.removeTap(onBus: 0); if self.engine.isRunning { self.engine.stop() }; self.engine.reset()   // toma el formato nuevo (guardia 8-dic-2026)
                     self.revivirMicrofono(segundoIntento: true)
                 }
                 return
