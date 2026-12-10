@@ -51,6 +51,7 @@ final class ClaudioLocal: NSObject {
     private var notas: [String] = []
     private var ocupadoHasta = Date.distantFuture   // piensa o habla: el micrófono no cuenta (hasta que termine el saludo)
     private var pensando = false
+    private var trabajando = false   // la secretaria va en camino: el tecleo puede sonar (VozFluidaReglas.tocaTecleo)
     private var reloj: Timer?
     /// Voz local fluida (Juan, 24-nov-2026; VozFluidaReglas.swift): el tecleo suave y la frase de espera con su misma voz, la
     /// respuesta rápida del Hub primero, el tiempo de cada tramo y Duplex A (interrumpir y pensar antes; el «ajá» ya no existe:
@@ -564,6 +565,7 @@ final class ClaudioLocal: NSObject {
                 self.responder(r.hablar, audio: r.audio, busqueda: false, hibrida: true)   // con la voz híbrida, ya trae la voz de Alma; pausa natural
                 return
             }
+            self.trabajando = true   // la rápida pasó: la secretaria trabaja (el tecleo ya puede sonar)
             if let r, !r.puente.isEmpty { self.ultimoPuente = r.puente; self.decirEspera(r.puente) }   // «Claro, ya lo hago.»
             self.tramos.via = "secretaria" + (r.map { $0.via.isEmpty ? "" : " (" + $0.via + ")" } ?? "")
             if par {   // la secretaria ya va en camino: solo falta que el Hub sepa que la rápida pasó
@@ -578,6 +580,7 @@ final class ClaudioLocal: NSObject {
     /// La acción calle de siempre (la secretaria completa, con su plazo de 15 s). enParalelo: el turno de la secretaria en
     /// paralelo (sale junto con la rápida; su respuesta se usa solo si la rápida pasa).
     private func pedirCompleto(_ t: String, conNotas: String, _ h: (URL, String, String), yaRapida: String = "", enParalelo: String = "") {
+        if enParalelo.isEmpty { trabajando = true }   // la secretaria de siempre (Maricarmen, o la rápida ya pasó); en paralelo todavía no se sabe
         llamadas += 1; let mia = llamadas, t0 = Date()
         let pc = VozFluidaReglas.enParalelo(RespaldoReglas.pedido(token: h.1, sesion: h.2, texto: conNotas, alter: modo == .maricarmen ? MaricarmenReglas.alter : nil, vozMaricarmen: vozES, yaRapida: yaRapida), turno: enParalelo)
         post(hibrida && hibridaSigue ? VozHibridaReglas.conVoz(pc) : pc, a: h.0, timeout: VozFluidaReglas.esperaCompleto) { [weak self] j, err in   // la respuesta llega aunque tarde (con el tecleo y «Sigo en eso, te aviso.»)
@@ -624,7 +627,7 @@ final class ClaudioLocal: NSObject {
     /// Ya contestó el Hub (o no hay a quién preguntar): sin frase de espera, y el micrófono vuelve a contar al terminar de hablar.
     private func dejarDePensar() {
         pararEspera()
-        pensando = false; turnoJuan = nil
+        pensando = false; trabajando = false; turnoJuan = nil
         emitir(["type": "agent_tool_response", "agent_tool_response": ["tool_name": "respaldo"]])
     }
 
@@ -758,13 +761,13 @@ final class ClaudioLocal: NSObject {
 
     // MARK: - Mientras piensa: el tecleo, la frase de espera y la pantalla (VozFluidaReglas)
 
-    /// Mientras el Hub piensa: el tecleo suave desde ~0,8 s después de que Juan calló (si está encendido en Ajustes → Voces
+    /// Mientras el Hub piensa: el tecleo suave solo si trabaja de verdad (la secretaria) o si la respuesta pasa de 3 s (Juan, 10-dic-2026: la plática normal sin tecleo) (si está encendido en Ajustes → Voces
     /// locales); una frase corta con su misma voz a los 4 s y otra a los 8 s; a los 12 s «Sigo en eso, te aviso.» (nunca a menos de 3,5 s de la anterior), y la
     /// respuesta cuando llegue. En pantalla «Pensando…» y, pasados 8 s, «Sigo en eso…». Juan, 24-nov-2026: «el tap tap sí me
     /// gustaba… lo que me preocupa es no saber si Alma está trabajando o se quedó frenada».
     private func empezarEspera() {
         pararEspera()
-        esperaDesde = finHabla ?? Date(); esperasDichas = 0; esperaUltimaEn = nil; almaHablaHasta = nil
+        esperaDesde = finHabla ?? Date(); trabajando = false; esperasDichas = 0; esperaUltimaEn = nil; almaHablaHasta = nil
         ponerPantalla(.pensando)
         relojEspera = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             guard let self, self.vivo, self.pensando else { return }
@@ -782,7 +785,7 @@ final class ClaudioLocal: NSObject {
         }
         relojTecleo = Timer.scheduledTimer(withTimeInterval: VozFluidaReglas.tecleoCada, repeats: true) { [weak self] _ in
             guard let self, self.vivo,
-                  VozFluidaReglas.tocaTecleo(encendido: VocesLocales.shared.tecleo, pensando: self.pensando, desde: self.esperaDesde, ahora: Date(), almaHablaHasta: self.almaHablaHasta,
+                  VozFluidaReglas.tocaTecleo(encendido: VocesLocales.shared.tecleo, pensando: self.pensando, trabajando: self.trabajando, desde: self.esperaDesde, ahora: Date(), almaHablaHasta: self.almaHablaHasta,
                                              juanVoz: self.ultimaVoz) else { return }   // nunca encima de Juan (Paciente)
             self.teclas &+= 1
             self.emitir(["type": "audio", "audio_event": ["audio_base_64": VozFluidaReglas.tecleo(semilla: self.teclas, hz: self.hz).base64EncodedString()]])
