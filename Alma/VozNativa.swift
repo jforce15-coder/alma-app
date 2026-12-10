@@ -1744,7 +1744,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 var quitados: [Range<Int>] = []
                 if !letras.isEmpty {
                     let texto = letras.map { $0.c }.joined()
-                    if let cortes = filtro.trozo(evento: eid, letras: letras) {
+                    let cortes = filtro.trozo(evento: eid, letras: letras)
+                    if filtro.callado(eid) { paso("Alma iba a repetir tras un silencio lo que ya dijo: no suena"); break }
+                    if let cortes = cortes {
                         quitados = cortes
                         if !cortes.isEmpty { d = FiltroVoz.recortar(d, hz: formatoSalida.sampleRate, quitar: cortes); paso("Filtro de la voz: quité \(cortes.reduce(0) { $0 + $1.count }) ms (comando o frase repetida)") }
                     } else { d = Data(); paso("Filtro de la voz: un trozo era solo un comando («\(texto.prefix(30))»): no suena") }
@@ -1836,6 +1838,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             // El aviso que la app le pasó a Alma (decirEnLlamada) no es un turno de Juan: ni chat, ni tarjeta, ni «Juan espera».
             if let t = ev["user_transcript"] as? String, MomentoAviso.esAvisoDeLaApp(t) { break }
             if let t = ev["user_transcript"] as? String {
+                if FiltroVoz.normalizar(t).isEmpty { filtro.silencio() } else { filtro.juanHablo() }   // tras un silencio, Alma no repite lo que ya dijo
                 if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { sinVozPregunta = false; respuestaDeAviso = false }
                 ultimaActividad = Date(); emitir(["tipo": "yo", "texto": t]); linea(false, t); Companero.shared.sub(alma: false, t); turnoTarjeta.juan(t)
                 if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
