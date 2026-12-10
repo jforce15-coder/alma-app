@@ -189,6 +189,15 @@ revisa(!NavegadorReglas.abreApp(esquema: "tiendaprueba", tocado: false), "el esq
 revisa(NavegadorReglas.abreApp(esquema: "tiendaprueba", tocado: true), "si Juan tocó ese enlace, sí")
 revisa(!NavegadorReglas.abreApp(esquema: "https", tocado: true) && NavegadorReglas.esWeb("HTTPS") && !NavegadorReglas.esWeb("tel"), "lo web nunca se manda a otra app")
 
+// Pestañas como las de Chrome
+revisa(NavegadorReglas.alCerrar(2, cuantas: 4) == 3 && NavegadorReglas.alCerrar(3, cuantas: 4) == 2, "al cerrar una pestaña se pasa a la de la derecha; si era la última, a la de la izquierda")
+revisa(NavegadorReglas.alCerrar(1, cuantas: 2) == 0, "al cerrar la única de navegar, queda la de Alma")
+revisa(NavegadorReglas.nombrePestana(titulo: " Mis pedidos ", url: "https://www.sitio.example/a") == "Mis pedidos", "la pestaña se llama como su página")
+revisa(NavegadorReglas.nombrePestana(titulo: "", url: "https://www.sitio.example/a") == "sitio.example" && NavegadorReglas.nombrePestana(titulo: "", url: "") == "Pestaña nueva", "sin título, el sitio; sin nada, «Pestaña nueva»")
+revisa(NavegadorReglas.sitioPestana("https://www.sitio.example/a?b=1") == "sitio.example" && NavegadorReglas.sitioPestana("") == "", "el sitio de la pestaña, sin www")
+revisa(NavegadorReglas.seGuarda("https://sitio.example/a") && !NavegadorReglas.seGuarda("about:blank") && !NavegadorReglas.seGuarda(""), "solo se guardan páginas web de verdad")
+revisa(NavegadorReglas.esDeSpacio("hub.spacioam.com") && NavegadorReglas.esDeSpacio("SPACIOAM.com") && !NavegadorReglas.esDeSpacio("spacioam.com.example") && !NavegadorReglas.esDeSpacio(nil), "las páginas de Spacio AM viven en la pestaña de Alma")
+revisa(NavegadorReglas.pestanasTope == 8, "hasta ocho pestañas de navegar")
 revisa(NavegadorReglas.fraseFrenada(esquema: "PedidosYa").contains("pedidosya://") && NavegadorReglas.fraseFrenada(esquema: "pedidosya").contains("la frené"), "si la página quiso abrir su app, Alma lo dice")
 revisa(NavegadorReglas.fraseFrenada(esquema: " ").contains("otra app"), "sin esquema, dice «otra app»")
 

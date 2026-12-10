@@ -10,7 +10,28 @@ final class Navegador: NSObject, ObservableObject {
     /// Acceso directo que sale al tocar la barra de dirección.
     static let homeSpacio = URL(string: "https://hub.spacioam.com/")!
 
-    let web: WKWebView
+    /// La página a la vista: la de la pestaña abierta (cambia al cambiar de pestaña).
+    private(set) var web: WKWebView
+
+    /// Pestañas como las de Chrome (Juan, 7-dic-2026). La primera es la de Alma (el inicio y las apps de Spacio AM) y no se
+    /// cierra; las demás son para navegar. Cada una tiene su página viva; las guardadas de la vez pasada se cargan al abrirlas.
+    final class Pestana: Identifiable {
+        let id = UUID()
+        fileprivate(set) var web: WKWebView?
+        fileprivate(set) var pendiente: URL?
+        fileprivate init(web: WKWebView? = nil, pendiente: URL? = nil) { self.web = web; self.pendiente = pendiente }
+        var url: String { (web?.url ?? pendiente)?.absoluteString ?? "" }
+        var nombre: String { NavegadorReglas.nombrePestana(titulo: web?.title ?? "", url: url) }
+    }
+    @Published private(set) var pestanas: [Pestana] = []
+    @Published private(set) var actual = 0
+    /// La lista de pestañas está abierta (el botón de la barra).
+    @Published var verPestanas = false
+    /// La última pestaña de navegar que se usó: ahí vuelve el botón Navegador del inicio.
+    private var ultimaDeNavegar: UUID?
+    static let google = URL(string: "https://www.google.com/")!
+    private static let clavePestanas = "nav_pestanas"
+
     @Published var direccion = "" {
         // Desliza para actualizar en todas las páginas, menos en las pantallas completas (el inicio con Alma y Health).
         didSet {
@@ -66,14 +87,28 @@ final class Navegador: NSObject, ObservableObject {
     private let puente = Puente()
 
     override init() {
-        web = WKWebView(frame: .zero, configuration: Navegador.configuracion())
+        let primera = WKWebView(frame: .zero, configuration: Navegador.configuracion())
+        web = primera
         super.init()
+        pestanas = [Pestana(web: primera)]
+        ManosAlma.shared.nav = self   // Manos de Alma (navegador): la voz lee y actúa en esta página (ManosAlma.swift)
+        tirar.tintColor = UIColor(red: 0xE9 / 255, green: 0x82 / 255, blue: 0x6A / 255, alpha: 1)
+        tirar.addTarget(self, action: #selector(alTirar), for: .valueChanged)
+        preparar(primera)
+        atar()
+        web.load(URLRequest(url: Navegador.inicio))
+        leerPosicion()
+        // Las pestañas de la vez pasada: quedan en la lista y cada una se carga al abrirla.
+        let guardadas = UserDefaults.standard.stringArray(forKey: Navegador.clavePestanas) ?? []
+        pestanas += guardadas.prefix(NavegadorReglas.pestanasTope).compactMap { URL(string: $0) }.map { Pestana(pendiente: $0) }
+    }
+
+    /// Lo que lleva cada página nueva (la de Alma y cada pestaña): los puentes, los detectores y el bloqueo.
+    private func preparar(_ web: WKWebView) {
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
         if #available(iOS 16.4, *) { web.isInspectable = true }
-        puente.web = web
-        ManosAlma.shared.nav = self   // Manos de Alma (navegador): la voz lee y actúa en esta página (ManosAlma.swift)
         web.configuration.userContentController.add(PuenteDebil(puente), name: Puente.nombre)
         web.configuration.userContentController.add(PuenteDebil(self), name: "almaCampo")
         web.configuration.userContentController.addUserScript(WKUserScript(source: Navegador.scriptCampo, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
@@ -88,10 +123,28 @@ final class Navegador: NSObject, ObservableObject {
         // Ideas de Obscura (LecturaPagina.swift, Bloqueo.swift): el vigía de «página lista» desde que empieza cada página (en
         // el mundo de la app) y el bloqueo de rastreadores y anuncios (Ajustes; fuera de los sitios de trabajo).
         web.configuration.userContentController.addUserScript(WKUserScript(source: LecturaPagina.jsVigia, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
-        Bloqueo.shared.preparar(web)
         web.scrollView.alwaysBounceVertical = true   // páginas más cortas que la pantalla también se pueden tirar
-        tirar.tintColor = UIColor(red: 0xE9 / 255, green: 0x82 / 255, blue: 0x6A / 255, alpha: 1)
-        tirar.addTarget(self, action: #selector(alTirar), for: .valueChanged)
+    }
+
+    /// La página a la vista cambió (al abrir la app o al cambiar de pestaña): el puente, el bloqueo y lo que se ve en la
+    /// barra siguen a la nueva. Lo que se sabía de la anterior (cuadro de texto, pausa de privacidad) se suelta y se
+    /// vuelve a preguntar a esta.
+    private func atar() {
+        observaciones.forEach { $0.invalidate() }
+        puente.web = web
+        Bloqueo.shared.preparar(web)
+        campo = nil; webSinRoca = false; liberada = nil; senales = NavegadorReglas.Senales(); ultimoY = web.scrollView.contentOffset.y
+        direccion = web.url?.absoluteString ?? ""
+        titulo = web.title ?? ""; puedeAtras = web.canGoBack; puedeAdelante = web.canGoForward
+        progreso = web.estimatedProgress; cargando = web.isLoading
+        revisarPrivada()
+        let w = web
+        w.evaluateJavaScript("window.__almaPrivada ? __almaPrivada() : null", in: nil, in: .defaultClient) { [weak self] r in
+            guard let self, self.web === w, case .success(let v) = r, let d = v as? [String: Any] else { return }
+            let si = { (k: String) in (d[k] as? Bool) ?? ((d[k] as? NSNumber)?.boolValue ?? false) }
+            self.senales = NavegadorReglas.Senales(clave: si("clave"), codigo: si("codigo"), tarjeta: si("tarjeta"), captcha: si("captcha"), enfocado: si("enfocado"))
+            self.revisarPrivada()
+        }
         observaciones = [
             web.observe(\.url, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.direccion = w.url?.absoluteString ?? ""; self?.campo = nil; self?.revisarPrivada() } },
             web.observe(\.title, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.titulo = w.title ?? "" } },
@@ -105,8 +158,82 @@ final class Navegador: NSObject, ObservableObject {
                 DispatchQueue.main.async { self?.desplazo(y: y, dedo: dedo) }
             }
         ]
-        web.load(URLRequest(url: Navegador.inicio))
-        leerPosicion()
+    }
+
+    // MARK: - Pestañas
+
+    /// Cuántas pestañas de navegar hay (sin la de Alma).
+    var deNavegar: Int { pestanas.count - 1 }
+
+    /// Pasa a la pestaña i. La página de la anterior sigue viva detrás.
+    func irA(_ i: Int) {
+        guard pestanas.indices.contains(i), i != actual else { return }
+        web.scrollView.refreshControl = nil
+        if cargaTapada { cargaTapada = false; Portal.shared.descubrir(hacia: puntoRoca?()) }
+        let p = pestanas[i]
+        let w: WKWebView
+        if let ya = p.web { w = ya } else {
+            w = WKWebView(frame: .zero, configuration: Navegador.configuracion()); preparar(w); p.web = w
+        }
+        web = w; actual = i
+        if i > 0 { ultimaDeNavegar = p.id }
+        if let u = p.pendiente { p.pendiente = nil; w.load(URLRequest(url: u)) }
+        atar()
+        if direccion.isEmpty, let u = w.url { direccion = u.absoluteString }
+        guardarPestanas()
+    }
+
+    /// Juan eligió una pestaña en la lista: una Macro en marcha se pausa (corre en la pestaña donde empezó).
+    func elegir(_ i: Int) {
+        if i != actual { Macro.shared.pausar() }
+        irA(i)
+    }
+
+    /// Una pestaña nueva con esa página (Google, si no se dice otra). Con el tope lleno, la página se abre en la última.
+    func nuevaPestana(_ u: URL = Navegador.google) {
+        if deNavegar >= NavegadorReglas.pestanasTope {
+            irA(pestanas.count - 1); web.load(URLRequest(url: u)); return
+        }
+        pestanas.append(Pestana(pendiente: u))
+        irA(pestanas.count - 1)
+        if direccion.isEmpty { direccion = u.absoluteString }
+    }
+
+    /// Cierra una pestaña de navegar (la de Alma no se cierra). Si era la que se veía, se pasa a la de al lado.
+    func cerrarPestana(_ i: Int) {
+        guard i > 0, pestanas.indices.contains(i) else { return }
+        if i == actual { Macro.shared.pausar(); irA(NavegadorReglas.alCerrar(i, cuantas: pestanas.count)) }
+        let p = pestanas.remove(at: i)
+        if actual > i { actual -= 1 }
+        if ultimaDeNavegar == p.id { ultimaDeNavegar = nil }
+        p.web?.stopLoading()
+        p.web?.configuration.userContentController.removeAllScriptMessageHandlers()
+        p.web = nil
+        guardarPestanas()
+    }
+
+    /// El botón Navegador del inicio: vuelve a la pestaña donde quedaste; sin ninguna, abre una con Google.
+    func abrirNavegador() {
+        if let id = ultimaDeNavegar, let i = pestanas.firstIndex(where: { $0.id == id }) { irA(i) }
+        else if deNavegar > 0 { irA(pestanas.count - 1) }
+        else { nuevaPestana() }
+    }
+
+    /// Una página de Spacio AM que abre la app (una conversación del Hub): va en la pestaña de Alma.
+    func cargarEnAlma(_ u: URL) {
+        irA(0)
+        web.load(URLRequest(url: u))
+    }
+
+    /// Dónde se carga una dirección: desde la pestaña de Alma, lo que no es de Spacio AM se abre en una pestaña nueva.
+    private func cargar(_ u: URL) {
+        if actual == 0, !NavegadorReglas.esDeSpacio(u.host) { nuevaPestana(u) } else { web.load(URLRequest(url: u)) }
+    }
+
+    /// Las pestañas de navegar se guardan (solo su dirección) para la próxima vez que se abra la app.
+    func guardarPestanas() {
+        let urls = pestanas.dropFirst().map { $0.url }.filter { NavegadorReglas.seGuarda($0) }
+        UserDefaults.standard.set(Array(urls.prefix(NavegadorReglas.pestanasTope)), forKey: Navegador.clavePestanas)
     }
 
     static let posiciones = ["tl", "tc", "tr", "ml", "mr", "bl", "bc", "br"]
@@ -235,14 +362,14 @@ final class Navegador: NSObject, ObservableObject {
         let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         if let u = URL(string: t), let s = u.scheme, ["http", "https"].contains(s.lowercased()) {
-            web.load(URLRequest(url: u)); return
+            cargar(u); return
         }
         if !t.contains(" "), t.contains("."), let u = URL(string: "https://" + t) {
-            web.load(URLRequest(url: u)); return
+            cargar(u); return
         }
         var c = URLComponents(string: "https://www.google.com/search")!
         c.queryItems = [URLQueryItem(name: "q", value: t)]
-        if let u = c.url { web.load(URLRequest(url: u)) }
+        if let u = c.url { cargar(u) }
     }
 
     /// alma://abrir?u=https%3A%2F%2F… · alma://https://… · alma://github.com/…
@@ -258,7 +385,11 @@ final class Navegador: NSObject, ObservableObject {
         if let d = resto.removingPercentEncoding, !d.isEmpty { abrir(texto: d) }
     }
 
-    func irAlInicio() { web.load(URLRequest(url: Navegador.inicio)) }
+    /// Al inicio de Alma: su pestaña (las de navegar quedan abiertas detrás) y, si andaba en otra página, el inicio.
+    func irAlInicio() {
+        irA(0)
+        if !enInicio { web.load(URLRequest(url: Navegador.inicio)) }
+    }
 
     // MARK: - La barra que se esconde sola
 
@@ -292,6 +423,7 @@ final class Navegador: NSObject, ObservableObject {
 
 extension Navegador: WKScriptMessageHandler {
     func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) {
+        guard m.webView === web else { return }   // solo la pestaña a la vista
         if m.name == "almaPrivada", let d = m.body as? [String: Any] {
             let si = { (k: String) in (d[k] as? Bool) ?? ((d[k] as? NSNumber)?.boolValue ?? false) }
             senales = NavegadorReglas.Senales(clave: si("clave"), codigo: si("codigo"), tarjeta: si("tarjeta"), captcha: si("captcha"), enfocado: si("enfocado"))
@@ -431,7 +563,7 @@ extension Navegador: WKNavigationDelegate {
             if telefono, NavegadorReglas.escritorio(u.host ?? "") { preferences.preferredContentMode = .desktop }
         }
         Navegador.decidir(navigationAction) { [weak self] pol in
-            if pol != .cancel, navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url, self?.taparCarga(hacia: u) == true {
+            if pol != .cancel, webView === self?.web, navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url, self?.taparCarga(hacia: u) == true {
                 self?.cargaTapada = true; Portal.shared.cubrir(desde: self?.puntoRoca?())
             }
             decisionHandler(pol, preferences)
@@ -466,6 +598,8 @@ extension Navegador: WKNavigationDelegate {
     private func terminarTirar() { if tirar.isRefreshing { tirar.endRefreshing() } }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guardarPestanas()
+        guard webView === web else { return }   // una pestaña de atrás terminó de cargar: nada que mover en pantalla
         terminarTirar(); destapar(); revisarRoca()
         Bloqueo.shared.visitada(webView.url)   // para «Medir» en Ajustes (solo el inicio del sitio, fuera de los de trabajo)
         if let js = jsInicio, enInicio { jsInicio = nil; web.evaluateJavaScript(js) }
@@ -474,6 +608,7 @@ extension Navegador: WKNavigationDelegate {
     /// Corre `js` en el inicio: ya, si está abierto y cargado; si no, va al inicio y corre al terminar de cargar.
     func alInicio(_ js: String) {
         guard !js.isEmpty else { return }
+        irA(0)
         if enInicio && !web.isLoading { web.evaluateJavaScript(js); return }
         jsInicio = js
         if !enInicio { irAlInicio() }
@@ -497,8 +632,8 @@ extension Navegador: WKNavigationDelegate {
             webView.load(URLRequest(url: liviana))
         }
     }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { terminarTirar(); destapar() }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { terminarTirar(); destapar() }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { if webView === web { terminarTirar(); destapar() } }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { if webView === web { terminarTirar(); destapar() } }
     private func destapar() {
         guard cargaTapada else { return }
         cargaTapada = false
@@ -527,9 +662,11 @@ extension Navegador: WKNavigationDelegate {
 // MARK: - Ventanas, permisos y avisos de la página
 
 extension Navegador: WKUIDelegate {
-    /// target="_blank" y window.open: en el mismo visor.
+    /// target="_blank" y window.open: en una pestaña de navegar, se abre en otra pestaña (como Chrome); en la de Alma, ahí mismo.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if navigationAction.targetFrame == nil, let u = navigationAction.request.url { webView.load(URLRequest(url: u)) }
+        guard navigationAction.targetFrame == nil, let u = navigationAction.request.url else { return nil }
+        if webView === web, actual > 0, ["http", "https"].contains(u.scheme?.lowercased() ?? "") { nuevaPestana(u) }
+        else { webView.load(URLRequest(url: u)) }
         return nil
     }
 

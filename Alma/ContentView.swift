@@ -61,7 +61,8 @@ struct ContentView: View {
             // Alma se llevó hacia un lado en el inicio: el navegador, con la barra lista para buscar. "" = volvió al centro.
             .onReceive(NotificationCenter.default.publisher(for: .modoNavegador)) { n in
                 let pos = n.object as? String ?? ""
-                if pos == "abrir" { nav.pedirBusqueda = false; barraEnInicio = false; nav.abrir(texto: "https://www.google.com") }
+                // El botón Navegador del inicio (Juan, 7-dic-2026): abre el navegador en su pestaña (Google, si no hay ninguna).
+                if pos == "abrir" { nav.pedirBusqueda = false; barraEnInicio = false; nav.abrirNavegador(); return }
                 else if Navegador.posiciones.contains(pos) { nav.guardarPosicion(pos); barraEnInicio = true; nav.pedirBusqueda = true }
                 else { nav.pedirBusqueda = false; barraEnInicio = false }
             }
@@ -79,7 +80,7 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirDesdeTarjeta)) { n in
                 guard let u = n.object as? URL else { return }
                 llamadaOculta = true
-                nav.web.load(URLRequest(url: u))
+                nav.cargarEnAlma(u)
             }
             .onAppear { Portal.shared.instalar() }
             .sheet(isPresented: $almaAbierta, onDismiss: chatCerrado) { chatConLlamada }
@@ -275,6 +276,8 @@ struct ContentView: View {
         if !nav.enInicio { nav.irAlInicio() }
     }
 
+    /// La barra de dirección está a la vista (flota abajo, encima de la página).
+    private var barraVisible: Bool { !limpio && !nav.barraOculta }
     /// Con la barra escondida: la pestañita abajo al centro (no con el teclado arriba).
     private var conPestanita: Bool { !limpio && nav.barraOculta && !textoActivo }
     /// Si la roca está abajo al centro en una página de Spacio AM (la de la página no se puede subir), la pestañita se corre.
@@ -296,11 +299,14 @@ struct ContentView: View {
     }
 
     private var pantalla: some View {
-        // La barra de dirección va abajo (al alcance del pulgar); con el teclado, sube con él.
+        // La barra de dirección va abajo (al alcance del pulgar), flotando encima de la página (Juan, 7-dic-2026: «mueve todo
+        // el contenido hacia arriba. Debe subir desde abajo»). La página ya no se encoge ni se corre: ni al salir la barra ni
+        // con su teclado. En el inicio de Alma sí se acomoda con el teclado, porque ahí la roca baja a hacerle lugar.
         VStack(spacing: 0) {
             ZStack {
                 WebVista(web: nav.web)
-                    .ignoresSafeArea(edges: limpio ? .all : (nav.barraOculta ? .bottom : []))   // sin barra, la página llega hasta abajo
+                    .ignoresSafeArea(.container, edges: limpio ? .all : .bottom)   // la página llega hasta abajo; la barra va encima
+                    .ignoresSafeArea(.keyboard, edges: nav.escribiendo && !nav.enInicio ? .bottom : [])
                 if limpio {
                     // franja invisible en la zona de la hora: deslizar hacia abajo trae la barra para escribir una dirección.
                     // Nunca encima de los botones de arriba de la página (les robaba el toque): FranjaReglas.
@@ -311,7 +317,7 @@ struct ContentView: View {
                 }
                 // Fuera de Spacio AM: la roca de Alma (en las páginas de Spacio AM ya vive en la página: no se duplica).
                 RocaVista(web: roca.web)
-                    .padding(.bottom, conPestanita ? 40 : 0)   // la roca de abajo queda encima de la pestañita, nunca sobre ella
+                    .padding(.bottom, conPestanita ? 40 : (barraVisible ? 76 : 0))   // la roca de abajo queda encima de la pestañita y de la barra, nunca sobre ellas
                     .opacity(nav.esSpacio ? 0 : 1)
                     .allowsHitTesting(!nav.esSpacio)
                 if !nav.esSpacio && mejora.estado != .apagada {
@@ -360,7 +366,13 @@ struct ContentView: View {
             }
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: nav.esSpacio)
             .animation(.spring(response: 0.38, dampingFraction: 0.86), value: nav.privada)
-            if !limpio && !nav.barraOculta { BarraDireccion().transition(.move(edge: .bottom).combined(with: .opacity)) }
+        }
+        .overlay(alignment: .bottom) {
+            if barraVisible { BarraDireccion().transition(.move(edge: .bottom).combined(with: .opacity)) }
+        }
+        // La lista de pestañas cuelga de la pantalla (no de la barra, que se esconde sola).
+        .sheet(isPresented: $nav.verPestanas) {
+            PestanasVista().environmentObject(nav).presentationDetents([.medium, .large]).presentationDragIndicator(.visible).presentationCornerRadius(28)
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: limpio)
         .animation(.spring(response: 0.35, dampingFraction: 0.86), value: nav.barraOculta)
@@ -448,6 +460,7 @@ struct BarraDireccion: View {
             HStack(spacing: 6) {
                 Boton(simbolo: "chevron.left", activo: nav.puedeAtras) { nav.web.goBack() }
                 Boton(simbolo: "chevron.right", activo: nav.puedeAdelante) { nav.web.goForward() }
+                if !enfocado { botonPestanas }
                 TextField("Dirección o búsqueda", text: $texto)
                     .focused($enfocado)
                     .textInputAutocapitalization(.never)
@@ -472,9 +485,15 @@ struct BarraDireccion: View {
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.vertical, 8)
         }
-        .background(Color.almaFondo.ignoresSafeArea(edges: .bottom))
+        // Una tarjeta que flota abajo (como el cuadro de anotar de las pruebas): la página sigue entera detrás.
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(red: 250 / 255, green: 248 / 255, blue: 246 / 255).opacity(0.96)))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.almaBorde, lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.16), radius: 16, y: 6)
+        .frame(maxWidth: 560)
+        .padding(.horizontal, 10).padding(.bottom, 8)
         .animation(.easeOut(duration: 0.15), value: enfocado)
         .onChange(of: nav.direccion) { _, nueva in if !enfocado { texto = nueva } }
         .onChange(of: enfocado) { _, foco in
@@ -516,6 +535,19 @@ extension BarraDireccion {
         .buttonStyle(.plain)
         .transition(.opacity)
     }
+
+    /// Las pestañas: un cuadrito con cuántas hay abiertas (como en Chrome); abre la lista.
+    var botonPestanas: some View {
+        Button { nav.verPestanas = true } label: {
+            Text("\(max(nav.deNavegar, 1))")
+                .font(.system(size: 12, weight: .bold)).foregroundStyle(Color.almaTinta)
+                .frame(width: 22, height: 22)
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Color.almaTinta, lineWidth: 1.6))
+                .frame(width: 36, height: 38).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Pestañas: \(nav.deNavegar) abiertas")
+    }
 }
 
 /// ✕ arriba a la izquierda (debajo del área segura): cierra el navegador y vuelve al inicio de Alma.
@@ -535,14 +567,17 @@ struct BotonMacro: View {
     let probar: (MacroReglas.Receta) -> Void
     let deshacer: (MacroReglas.Respaldo) -> Void
 
+    /// Con su nombre y en coral (Juan, 7-dic-2026: «debe ser más notorio. Pasa desapercibido»).
     private var icono: some View {
-        Image(systemName: "repeat")
-            .font(.system(size: 13, weight: .semibold))
+        Label("Macro", systemImage: "repeat")
+            .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(Color.white)
-            .frame(width: 34, height: 34)
-            .background(Circle().fill(Color.black.opacity(0.45)))
-            .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
-            .frame(width: 44, height: 44)
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background(Capsule().fill(Color.almaCoral))
+            .overlay(Capsule().stroke(Color.white.opacity(0.4), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
     }
 
@@ -645,8 +680,83 @@ struct Boton: View {
 }
 
 /// El WKWebView del navegador dentro de SwiftUI.
+/// La página a la vista. Con pestañas, la página cambia: la caja se queda y solo se cambia lo que lleva dentro (las
+/// páginas de las otras pestañas siguen vivas, fuera de la pantalla).
 struct WebVista: UIViewRepresentable {
     let web: WKWebView
-    func makeUIView(context: Context) -> WKWebView { web }
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func makeUIView(context: Context) -> UIView {
+        let caja = UIView()
+        poner(web, en: caja)
+        return caja
+    }
+    func updateUIView(_ caja: UIView, context: Context) {
+        if caja.subviews.first !== web { poner(web, en: caja) }
+    }
+    private func poner(_ web: WKWebView, en caja: UIView) {
+        caja.subviews.forEach { $0.removeFromSuperview() }
+        web.frame = caja.bounds
+        web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        caja.addSubview(web)
+    }
+}
+
+/// La lista de pestañas (el botón de la barra): la de Alma, las de navegar con su ✕ y «Nueva pestaña».
+struct PestanasVista: View {
+    @EnvironmentObject var nav: Navegador
+    @Environment(\.dismiss) private var cerrar
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Pestañas").font(.custom("Montserrat", size: 12).weight(.semibold)).tracking(1.6).textCase(.uppercase)
+                .foregroundStyle(Color.almaTinta.opacity(0.6)).padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 8)
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(Array(nav.pestanas.enumerated()), id: \.element.id) { i, p in
+                        fila(i, p)
+                    }
+                    Button {
+                        nav.nuevaPestana(); cerrar()
+                    } label: {
+                        Label("Nueva pestaña", systemImage: "plus").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 48).background(Capsule().fill(Color.almaTinta))
+                    }
+                    .buttonStyle(.plain).padding(.top, 6)
+                    .disabled(nav.deNavegar >= NavegadorReglas.pestanasTope)
+                    .opacity(nav.deNavegar >= NavegadorReglas.pestanasTope ? 0.4 : 1)
+                    if nav.deNavegar >= NavegadorReglas.pestanasTope {
+                        Text("Caben \(NavegadorReglas.pestanasTope) pestañas. Cierra una para abrir otra.").font(.system(size: 12)).foregroundStyle(Color.almaTinta.opacity(0.6))
+                    }
+                }
+                .padding(.horizontal, 14).padding(.bottom, 20)
+            }
+        }
+        .background(Color.almaFondo.ignoresSafeArea())
+    }
+
+    private func fila(_ i: Int, _ p: Navegador.Pestana) -> some View {
+        let esta = i == nav.actual
+        return HStack(spacing: 10) {
+            Image(systemName: i == 0 ? "house.fill" : "globe").font(.system(size: 15, weight: .medium))
+                .foregroundStyle(esta ? Color.almaCoral : Color.almaTinta.opacity(0.6)).frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(i == 0 ? "Alma" : p.nombre).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.almaTinta).lineLimit(1)
+                Text(i == 0 ? "Inicio y apps de Spacio AM" : NavegadorReglas.sitioPestana(p.url)).font(.system(size: 12)).foregroundStyle(Color.almaTinta.opacity(0.6)).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            if i > 0 {
+                Button { nav.cerrarPestana(i) } label: {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.almaTinta.opacity(0.7))
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Cerrar la pestaña \(p.nombre)")
+            }
+        }
+        .padding(.leading, 12).padding(.trailing, i > 0 ? 0 : 12).frame(minHeight: 56)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(esta ? 1 : 0.7)))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(esta ? Color.almaCoral : Color.almaBorde, lineWidth: esta ? 1.5 : 0.5))
+        .contentShape(Rectangle())
+        .onTapGesture { if i == 0 { nav.irAlInicio() } else { nav.elegir(i) }; cerrar() }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
 }

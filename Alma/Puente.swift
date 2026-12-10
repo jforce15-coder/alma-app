@@ -134,7 +134,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             if d["que"] as? String == "nuevo" { VozNativa.shared.fichaVieja() }
         case "navegador":   // llevaste a Alma hacia un lado en el inicio: se abre el navegador con la búsqueda lista
             // Con abrir: true (el icono del navegador): se abre Google de una vez. En el iPad la barra sola no llegaba a
-            // tomar el teclado y se cerraba: el icono «no hacía nada» (Juan, 7-dic-2026).
+            // tomar el teclado y se cerraba: el icono «no hacía nada» (Juan, 7-dic-2026); con pestañas, ContentView lo manda a nav.abrirNavegador().
             if (d["abrir"] as? Bool) == true { NotificationCenter.default.post(name: .modoNavegador, object: "abrir") }
             else { NotificationCenter.default.post(name: .modoNavegador, object: d["pos"] as? String ?? "") }
         case "atajos":   // Ajustes → «Atajos permitidos» (AtajosIOS.swift): { que: "estado" | "agregar" | "quitar" | "todos", nombre, on }
