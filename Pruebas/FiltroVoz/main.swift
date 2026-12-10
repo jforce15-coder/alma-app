@@ -85,8 +85,28 @@ do {
     revisa(FiltroVoz.recortar(pcm, hz: 1000, quitar: []) == pcm, "sin cortes, igual")
 }
 
+// MARK: - 6. Tras un silencio no repite (Juan, 10-dic-2026: llamada real, la misma frase 4 veces en silencios de 7 s)
+do {
+    var f = FiltroVoz()
+    let g = "[friendly] Gracias por la paciencia; apenas tenga el nombre te lo digo."
+    revisa(f.respuesta(g, evento: 1, ahora: t0) == nil, "la primera vez suena")
+    f.silencio()
+    revisa(f.trozo(evento: 2, letras: letras("Gracias por la paciencia; "), ahora: t0.addingTimeInterval(11)) == nil, "tras un silencio, el primer trozo igual no suena")
+    revisa(f.callado(2), "y toda esa respuesta queda callada (el texto llega después del audio)")
+    revisa(f.respuesta(g, evento: 2, ahora: t0.addingTimeInterval(12)) == .repetida, "su texto también cuenta como repetido")
+    revisa(f.respuesta(g, evento: 3, ahora: t0.addingTimeInterval(45)) == .repetida, "a los 45 s (fuera de los 30 s de antes) tampoco")
+    revisa(f.respuesta("¿Sigues ahí?", evento: 4, ahora: t0.addingTimeInterval(50)) == nil, "algo nuevo sí suena")
+    revisa(f.respuesta("¿Sigues ahí?", evento: 5, ahora: t0.addingTimeInterval(60)) == .repetida, "tras otro silencio, la misma pregunta corta no se repite")
+    revisa(f.trozo(evento: 6, letras: letras("Listo, ya tengo el nombre: es Ana."), ahora: t0.addingTimeInterval(70)) == [], "una respuesta nueva tras el silencio suena")
+    f.juanHablo()
+    revisa(f.respuesta(g, evento: 7, ahora: t0.addingTimeInterval(80)) == nil, "si Juan habló, puede volver a decirlo")
+    f.silencio()
+    revisa(f.respuesta(g, evento: 8, ahora: t0.addingTimeInterval(80 + 301)) == nil, "pasados 5 minutos, sí suena")
+}
+
 // MARK: - Normalizar
 revisa(FiltroVoz.normalizar("¡Te LEO, Juan!") == "te leo juan", "normaliza sin acentos ni signos")
+revisa(FiltroVoz.normalizar("[friendly] Hola, Juan.") == "hola juan", "sin las marcas de tono")
 
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallaron.")
 exit(fallos == 0 ? 0 : 1)

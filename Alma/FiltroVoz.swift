@@ -13,6 +13,11 @@ import Foundation
 ///   3. Una respuesta entera igual a la anterior (de 3 palabras o más, en menos de `ventana`) se calla. Una oración igual
 ///      a la anterior solo se quita dentro de la misma respuesta: un «Sí.» a dos preguntas distintas suena las dos veces.
 /// Si ElevenLabs cortó a Alma (oyó voz), lo que diga después sí suena aunque sea igual: puede que no se haya oído.
+///   4. Tras un silencio (Juan, 10-dic-2026: «se queda repitiendo en loop, sobre todo cuando hay silencios»): en una llamada
+///      real Alma dijo «Gracias por la paciencia; apenas tenga el nombre te lo digo.» cuatro veces, una por cada silencio de
+///      7 s, mientras la secretaria trabajaba. Si Juan no dijo nada desde la última respuesta, lo que Alma ya dijo en los
+///      últimos `ventanaSilencio` no vuelve a sonar: se decide con el primer trozo de audio (si empieza igual que algo
+///      reciente), antes de que suene, porque el texto completo a veces llega después del audio. Sin mínimo de palabras.
 /// Lógica pura, sin iOS: se prueba sola en Pruebas/FiltroVoz.
 struct FiltroVoz {
     enum Motivo: Equatable { case comando, repetida }
@@ -24,12 +29,32 @@ struct FiltroVoz {
     static let ventana: TimeInterval = 30
     /// Una respuesta repetida se calla solo si tiene al menos estas palabras («Sí.» dos veces puede ser a dos preguntas).
     static let palabrasRepetida = 3
+    /// Tras un silencio, cuánto tiempo cuenta lo que Alma ya dijo como «ya lo dijo».
+    static let ventanaSilencio: TimeInterval = 300
+    /// Cuántas respuestas recientes se recuerdan.
+    static let cuantasRecientes = 6
 
     private(set) var callados: Set<Int> = []
     private var anterior: (texto: String, t: Date)?          // la última respuesta completa (normalizada)
     private var ultimaOracion: (texto: String, t: Date)?     // la última oración que sonó en esta respuesta (normalizada)
     private var evento: Int?
     private var arrastre = ""                                 // la oración que viene de un trozo anterior de esta respuesta
+    private var recientes: [(texto: String, t: Date)] = []    // lo último que dijo Alma (normalizado), para los silencios
+    private(set) var trasSilencio = false                     // Juan no dijo nada desde la última respuesta de Alma
+    private var porDecidir = false                            // el primer trozo de esta respuesta aún no se revisó
+
+    /// Un turno de Juan sin palabras (el silencio de ElevenLabs, «...»): lo que Alma ya dijo no se repite.
+    mutating func silencio() { trasSilencio = true }
+    /// Juan dijo algo: Alma puede volver a decir lo que haga falta.
+    mutating func juanHablo() { trasSilencio = false }
+
+    /// ¿Ya lo dijo Alma hace poco? `parcial`: basta con que una de las dos empiece igual que la otra (un trozo del audio).
+    private func yaDicho(_ n: String, parcial: Bool, ahora: Date) -> Bool {
+        recientes.contains { r in
+            guard ahora.timeIntervalSince(r.t) < FiltroVoz.ventanaSilencio else { return false }
+            return r.texto == n || (parcial && (r.texto.hasPrefix(n + " ") || n.hasPrefix(r.texto + " ")))
+        }
+    }
 
     /// La respuesta completa de Alma (agent_response). Si hay que callarla, queda callada por su número y dice por qué.
     mutating func respuesta(_ texto: String, evento e: Int?, ahora: Date = Date()) -> Motivo? {
@@ -37,7 +62,11 @@ struct FiltroVoz {
         var m: Motivo?
         if ComandoInterno.callar(texto) { m = .comando }
         else if n.split(separator: " ").count >= FiltroVoz.palabrasRepetida, let a = anterior, a.texto == n, ahora.timeIntervalSince(a.t) < FiltroVoz.ventana { m = .repetida }
-        if !n.isEmpty, m != .comando { anterior = (n, ahora) }
+        else if trasSilencio, !n.isEmpty, yaDicho(n, parcial: false, ahora: ahora) { m = .repetida }
+        if !n.isEmpty, m != .comando {
+            anterior = (n, ahora)
+            if m == nil { recientes.removeAll { $0.texto == n }; recientes.append((n, ahora)); if recientes.count > FiltroVoz.cuantasRecientes { recientes.removeFirst() } }
+        }
         if m != nil, let e = e { callar(e) }
         return m
     }
@@ -54,9 +83,18 @@ struct FiltroVoz {
 
     /// Un trozo de audio con su texto por letra: los tramos (ms, inicio..<fin) que no deben sonar. `nil` = todo el trozo.
     mutating func trozo(evento e: Int?, letras: [Letra], ahora: Date = Date()) -> [Range<Int>]? {
-        if e != evento { evento = e; arrastre = ""; ultimaOracion = nil }   // respuesta nueva: la oración anterior no cuenta
+        if e != evento { evento = e; arrastre = ""; ultimaOracion = nil; porDecidir = trasSilencio }   // respuesta nueva: la oración anterior no cuenta
         guard !letras.isEmpty else { return [] }
         let todo = letras.map { $0.c }.joined()
+        // Tras un silencio, el primer trozo que empieza igual a algo que Alma ya dijo calla toda la respuesta.
+        if porDecidir {
+            porDecidir = false
+            let n = FiltroVoz.normalizar(todo)
+            if n.split(separator: " ").count >= FiltroVoz.palabrasRepetida, yaDicho(n, parcial: true, ahora: ahora) {
+                if let e = e { callar(e) }
+                arrastre = ""; return nil
+            }
+        }
         // Todo el trozo es un comando («skip_turn», «Claro. skip_turn»): no suena nada.
         if ComandoInterno.callar(todo) { arrastre = ""; return nil }
         var cortes: [Range<Int>] = []
@@ -108,9 +146,11 @@ struct FiltroVoz {
 
     private static func cierra(_ c: String) -> Bool { [".", "!", "?", "…"].contains(c) }
 
-    /// Sin acentos, en minúsculas, solo letras y números separados por un espacio.
+    /// Sin acentos, en minúsculas, solo letras y números separados por un espacio. Sin las marcas de tono («[friendly]»),
+    /// que vienen en el texto pero no en el audio.
     static func normalizar(_ t: String) -> String {
-        let s = t.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es"))
+        let sinMarcas = t.replacingOccurrences(of: "\\[[^\\]]*\\]", with: " ", options: .regularExpression)
+        let s = sinMarcas.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es"))
             .map { $0.isLetter || $0.isNumber ? String($0) : " " }.joined()
         return s.split(separator: " ").joined(separator: " ")
     }
