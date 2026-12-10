@@ -174,6 +174,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private var finVozAlma = Date.distantPast
     private var vozEnviada = 0.0          // segundos de tu voz mandados a Alma en este tramo
     private var ultimaVoz = Date.distantPast
+    private var ultimoEnvioAudio = Date.distantPast   // el último audio que salió al socket (LatidoSocketReglas)
+    private var latidoAnotado = false
     private var vigia: Timer?   // si la cancelación de eco falló una vez, ya no se intenta
     private var sono = false
     /// Calle y conferencia (Juan, 17-nov-2026): Alma iba a preguntar «¿sigues ahí?» (LlamadaContinua.esPreguntaDeSilencio).
@@ -522,6 +524,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private func cierreNota() -> String {
         LlamadaContinua.notaCierre(juan: turnoJuan, voz: respuestaVoz, ahora: Date(), palabras: palabrasTurnoJuan) + corteNota()
             + LlamadaContinua.notaSilencioRed(ultimo: ultimoDeEleven, ahora: Date())
+            + LatidoSocketReglas.nota(ultimoEnvio: ultimoEnvioAudio, ahora: Date())
     }
     /// Lo que se suma a un corte para saber la causa (guardia 19-nov-2026): herramienta en curso, salida del audio (el tipo,
     /// no el nombre), si la app estaba en segundo plano y si había una llamada de teléfono.
@@ -1470,7 +1473,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             // Lo que esperaba a la ficha (lo que dijo con «Alma» en la conferencia, la captura): sale ahora, detrás de ella.
             let pendiente = self.antesDeFicha; self.antesDeFicha = []; pendiente.forEach { self.mandar($0) }
             // Si ElevenLabs ya contestó (no debería antes de la ficha), lo dicho mientras tanto se manda ahora, detrás de la ficha.
-            if self.estado == .hablando { for c in self.colaVoz { self.mandar(["user_audio_chunk": c]) }; self.colaVoz = [] }
+            if self.estado == .hablando { for c in self.colaVoz { self.mandar(["user_audio_chunk": c]) }; if !self.colaVoz.isEmpty { self.ultimoEnvioAudio = Date() }; self.colaVoz = [] }
         }
     }
 
@@ -1671,7 +1674,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 if self.estado == .conectando && !saludando && rmsTu > (suenaSenal ? 0.15 : 0.04) { self.vozAlConectar += seg }
                 return
             }
-            self.vozEnviada += seg; self.ultimaVoz = Date(); self.mandar(["user_audio_chunk": datos.base64EncodedString()])
+            self.vozEnviada += seg; self.ultimaVoz = Date(); self.ultimoEnvioAudio = Date(); self.mandar(["user_audio_chunk": datos.base64EncodedString()])
             if !self.almaHabla { self.nivel = min(1, CGFloat(rmsTu) * 9) }
             // Juan hablando (también bajito, con el micrófono de unos audífonos): cuenta como voz para no cortarlo a media frase.
             // Con el manos libres del carro la voz llega más baja: el umbral baja con el ruido aprendido (EcoManosLibres.umbralVoz).
@@ -1755,7 +1758,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 if let c = causaLocal { causaLocal = nil; reportarLocal("sale", c, detalle: "volvió ElevenLabs") }
             }
             paso("Alma conectada · te escucha" + (colaVoz.isEmpty ? "" : String(format: " (%.1f s dichos mientras conectaba)", Double(colaVoz.count) * 0.128)))
-            if inicioEnviado { for c in colaVoz { mandar(["user_audio_chunk": c]) }; colaVoz = [] }   // si no, se mandan tras la ficha
+            if inicioEnviado { for c in colaVoz { mandar(["user_audio_chunk": c]) }; if !colaVoz.isEmpty { ultimoEnvioAudio = Date() }; colaVoz = [] }   // si no, se mandan tras la ficha
             // Hub #679: «Alma, pásame con Maricarmen» dicho al Modo calle o al inicio con escucha llega aquí como el primer
             // mensaje (no como lo que oyó ElevenLabs): se pasa con ella ya, sin mandárselo a Alma.
             if let t = textoInicial, local?.modo != .maricarmen, puedeMaricarmen, !cambiando, MaricarmenReglas.pideIr(t) { textoInicial = nil; pasarAMaricarmen(); return }
@@ -2312,11 +2315,16 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     /// Mientras hablan: cada 10 s anota cuánta voz llegó; si el micrófono calla más de 3 s, lo vuelve a abrir.
     private func vigilar() {
-        vigia?.invalidate(); vozEnviada = 0; ultimaVoz = Date()
+        vigia?.invalidate(); vozEnviada = 0; ultimaVoz = Date(); latidoAnotado = false
         var tramo = 0
         vigia = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] t in
             guard let self, self.estado == .hablando else { t.invalidate(); return }
             tramo += 1
+            // Latido (guardia 10-dic-2026, cortes 1002/1006): sin audio del micrófono, un trocito de silencio para que no cierre.
+            if LatidoSocketReglas.latir(ahora: Date(), ultimoEnvio: self.ultimoEnvioAudio, hablando: self.estado == .hablando, fichaMandada: self.inicioEnviado) {
+                self.mandar(["user_audio_chunk": LatidoSocketReglas.silencio().base64EncodedString()]); self.ultimoEnvioAudio = Date()
+                if !self.latidoAnotado { self.latidoAnotado = true; self.paso("Sin audio del micrófono: la app manda silencio para que ElevenLabs no cierre (1002)") }
+            }
             if self.cerrarTrasRespuesta {   // pausa sin retomar: cuando Alma terminó de responder (o a los 45 s), se cierra
                 let callada = Date().timeIntervalSince(self.ultimoAudioAlma) > 5 && self.ultimoAudioAlma > self.desdeCierre
                 let juanHabla = Date().timeIntervalSince(self.sonidoCalle) < SuenoCalle.oyendo   // si Juan habla, no se corta (16-nov-2026)
