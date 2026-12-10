@@ -15,8 +15,12 @@ enum NotifComunicacion {
 
     private static func mensaje(_ n: UNMutableNotificationContent) -> (INSendMessageIntent, INInteraction) {
         let texto = [n.subtitle, n.body].filter { !$0.isEmpty }.joined(separator: "\n")
+        // Responderle a Alma por Siri (Juan, 10-dic-2026): Siri contesta con este conversationIdentifier y el remitente Alma;
+        // la app busca con él el aviso (su tema) en el centro (RespuestaSiri.swift). Es el hilo de la notificación, que las dos
+        // rutas ponen antes de llegar aquí; si faltara, el de siempre (nunca vacío).
+        let hilo = n.threadIdentifier.isEmpty ? AjustesNotif.hiloDeSiempre : n.threadIdentifier
         let intent = INSendMessageIntent(recipients: nil, outgoingMessageType: .outgoingMessageText, content: texto, speakableGroupName: nil,
-                                         conversationIdentifier: n.threadIdentifier, serviceName: nil, sender: alma(), attachments: nil)
+                                         conversationIdentifier: hilo, serviceName: nil, sender: alma(), attachments: nil)
         let i = INInteraction(intent: intent, response: nil)
         i.direction = .incoming
         return (intent, i)

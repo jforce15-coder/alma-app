@@ -89,6 +89,9 @@ targets:
         # /.well-known/apple-app-site-association (solo /alma/*); la app decide qué acepta en EnlaceUniversalReglas.swift.
         com.apple.developer.associated-domains:
           - applinks:hub.spacioam.com
+        # Responderle a Alma por Siri (Juan, 10-dic-2026, RespuestaSiri.swift): Siri le pasa a la app la respuesta a un aviso
+        # anunciado (INSendMessageIntent). La exportación la activa en el App ID con -allowProvisioningUpdates, como las demás.
+        com.apple.developer.siri: true
     info:
       path: Alma/Info.plist
       properties:
@@ -124,6 +127,15 @@ targets:
         # Siri anuncia las notificaciones de comunicación (Hub #551, NotifArmar.swift): el intent de mensaje que dona la app.
         NSUserActivityTypes:
           - INSendMessageIntent
+        # Responderle a Alma por Siri (Juan, 10-dic-2026, RespuestaSiri.swift): la app maneja el intent de mensaje (iOS 14+,
+        # sin extensión: usa la sesión y el envío de «Mándale a Alma»). Funciona con el teléfono bloqueado (no va en
+        # INIntentsRestrictedWhileLocked). Apple solo llama a application(_:handlerFor:) si la app declara varias escenas;
+        # Alma sigue con una sola ventana (AlmaDelegado cierra la de más).
+        INIntentsSupported:
+          - INSendMessageIntent
+        NSSiriUsageDescription: Para que, cuando Siri te anuncia un aviso de Alma, puedas contestarle en voz y tu respuesta le llegue a Alma en tu chat.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
         # Archivos para Alma (Hub, Juan 18-nov-2026): la app sale en «Compartir» y «Abrir en…» de un PDF, Word, Excel, CSV,
         # texto, foto o audio; el archivo queda cargado en el chat del inicio (ArchivosEntrada.swift). iOS pasa una copia.
         CFBundleDocumentTypes:
