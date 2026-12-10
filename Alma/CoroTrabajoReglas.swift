@@ -26,6 +26,15 @@ import Foundation
 struct CoroReglas {
     /// Temporal (Juan, 4-dic-2026): música lo-fi en lugar del coro.
     static let musica = true
+    /// Voz local e híbrida (Juan, 10-dic-2026: «hoy la voz híbrida y local no tiene esa música de espera… es necesario»):
+    /// la misma música, en el mismo momento que con ElevenLabs. La voz local no tiene herramientas: cuando la respuesta
+    /// rápida pasa a la secretaria (Alma dijo su puente, «Claro, ya lo hago.»), ClaudioLocal avisa que se puso a trabajar
+    /// con esta herramienta de mentira, y al llegar la respuesta (o si Juan sigue hablando) avisa que terminó. Cuenta como
+    /// cualquier herramienta: entra a los 2,5 s, después de la voz y su pausa de 1 s. En la charla normal no suena. Mientras
+    /// suena, la voz local ya no teclea (la música reemplaza al tecleo).
+    static let trabajoLocal = "trabajo_local"
+    static func idTrabajoLocal(_ n: Int) -> String { trabajoLocal + "_\(n)" }
+    static func esTrabajoLocal(_ nombre: String) -> Bool { nombre == trabajoLocal }
     static let canciones = ["musica-espera-1", "musica-espera-2", "musica-espera-3", "musica-espera-4"]
     static let tramos = 8
     /// Después de que Alma termina de hablar, cuánto silencio antes de que entre la música.

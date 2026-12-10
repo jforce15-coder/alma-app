@@ -1509,6 +1509,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             // Sin letras en los trozos, como antes: suena y dijo algo hace poco.
             coro.finVoz = { [weak self] in
                 guard let self else { return .distantPast }
+                if self.local != nil { return self.finVozAlma }   // voz local: mientras trabaja no teclea, así que lo que suena son palabras
                 if self.conLetras { return self.finVozPalabras }
                 return self.almaHabla && Date().timeIntervalSince(self.textoAlmaCoro) < 8 ? Date().addingTimeInterval(0.3) : .distantPast
             }
@@ -1763,6 +1764,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             let tr = j["agent_tool_request"] as? [String: Any] ?? [:]
             herramientaNombre = tr["tool_name"] as? String ?? ""
             herramienta = true; ultimaActividad = Date()
+            // Voz local e híbrida (Juan, 10-dic-2026): Alma se puso a trabajar; la música de espera también suena aquí.
+            if local != nil, CoroReglas.esTrabajoLocal(tr["tool_name"] as? String ?? "") { coro.permitido = SoloTextoReglas.suena(modoTexto) }
             coro.empieza(tr["tool_call_id"] as? String ?? "", nombre: tr["tool_name"] as? String ?? "")
             if (tr["tool_name"] as? String) == "end_call", agente == .alma, local == nil { cerrarTrasDespedida(porEndCall: true) }   // Alma cuelga: la app corta al terminar su voz
             if conferencia != nil, (tr["tool_name"] as? String ?? "secretaria") == "secretaria" { armarEspera() }
