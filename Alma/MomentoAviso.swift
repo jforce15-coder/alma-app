@@ -101,7 +101,16 @@ enum MomentoAviso {
     /// Alma terminó de sonar hace al menos esto (su eco y la colita del parlante).
     static let margenVozAlma: TimeInterval = 0.35
     /// Juan (o alguien) lleva al menos esto sin sonar.
-    static let juanCalla: TimeInterval = 3
+    static let juanCalla: TimeInterval = 6
+    /// Una herramienta contestó y Alma aún no dijo su resultado: el aviso espera hasta esto (Juan, 10-dic-2026).
+    static let herramientaSinDecir: TimeInterval = 25
+    /// Los tipos de aviso que se dicen una sola vez por llamada (Juan, 10-dic-2026: dos promesas vencidas del mismo caso).
+    static let unoPorLlamada: Set<String> = ["promesa_vencida"]
+    /// ¿Ya se dijo en esta llamada un aviso de este tipo (de los de uno por llamada)?
+    static func yaHuboEnLlamada(tipo: String?, dichos: Set<String>) -> Bool {
+        guard let t = tipo, unoPorLlamada.contains(t) else { return false }
+        return dichos.contains(t)
+    }
     /// Alma mandó su texto hace al menos esto: su audio puede venir detrás.
     static let respiroRespuesta: TimeInterval = 1
     /// Un turno de Juan más viejo que esto ya no espera respuesta (como LlamadaContinua.esperaMaxima).
@@ -119,13 +128,17 @@ enum MomentoAviso {
     /// sobreponga en la llamada, porque crea interferencia y hace que la llamada no fluya»). Nunca encima de nadie: Alma no
     /// habla (fin de su voz + 0,35 s, y su texto llegó hace 1 s o más), no corre una herramienta, no hay saludo y Juan no
     /// espera una respuesta. Y solo con lo que se hablaba ya cerrado:
-    ///   · Alma dijo lo último: pasaron 4 s desde su voz (Juan pudo seguir) y Juan lleva 3 s o más callado.
+    ///   · Alma dijo lo último: pasaron 4 s desde su voz (Juan pudo seguir) y Juan lleva 6 s o más callado (Juan, 10-dic-2026:
+    ///     a los 128 s empezaba «Eh, ponme-» y a los 133 s entró el aviso; su frase puede seguir aunque se corte).
+    ///   · Una herramienta contestó y Alma aún no dijo su resultado (hasta 25 s): espera (ese día Alma nunca dijo la ruta).
     ///   · Juan habló después de Alma y ella no ha contestado (un dictado con pausas, «eh…», o le habla a otra persona): la
     ///     plática sigue abierta. Antes bastaban 3 s de pausa y el aviso se metía a media frase (el 4-dic se pegó al pedido de
     ///     Juan). Ahora espera el silencio largo del momento del aviso (`silencio`, el del Hub; de fábrica 30 s).
     static func silencioEnLlamada(ahora: Date, finVozAlma: Date, respuestaAlma: Date?, vozJuan: Date?, herramienta: Bool, saludando: Bool,
-                                  turnoJuan: Date?, respondio: Date?, silencio largo: TimeInterval = silencio) -> Bool {
+                                  turnoJuan: Date?, respondio: Date?, silencio largo: TimeInterval = silencio,
+                                  herramientaFin: Date? = nil) -> Bool {
         if herramienta || saludando { return false }
+        if let f = herramientaFin, f > (respuestaAlma ?? .distantPast), ahora.timeIntervalSince(f) < herramientaSinDecir { return false }
         if ahora < finVozAlma.addingTimeInterval(margenVozAlma) { return false }
         if let r = respuestaAlma, ahora.timeIntervalSince(r) < respiroRespuesta { return false }
         if juanEsperaRespuesta(turno: turnoJuan, respondio: respondio, ahora: ahora) { return false }

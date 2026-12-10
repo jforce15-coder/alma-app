@@ -18,6 +18,10 @@ import Foundation
 ///      7 s, mientras la secretaria trabajaba. Si Juan no dijo nada desde la última respuesta, lo que Alma ya dijo en los
 ///      últimos `ventanaSilencio` no vuelve a sonar: se decide con el primer trozo de audio (si empieza igual que algo
 ///      reciente), antes de que suene, porque el texto completo a veces llega después del audio. Sin mínimo de palabras.
+///   5. Tras un sí o una frase de 8+ palabras igual a algo de los últimos 5 min (Juan, 10-dic-2026, conv de las 11:27 UTC:
+///      la misma oferta 5 veces en los segundos 175-256, una justo después de «Eh, sí»). Asentir no pide nada nuevo: cuenta
+///      como silencio. Y una frase larga ya dicha se calla aunque Juan haya hablado, salvo que pida que se repita
+///      («¿qué dijiste?», «no te oí»). La app le avisa a Alma que ya lo dijo (`notaRepetida`).
 /// Lógica pura, sin iOS: se prueba sola en Pruebas/FiltroVoz.
 struct FiltroVoz {
     enum Motivo: Equatable { case comando, repetida }
@@ -33,6 +37,14 @@ struct FiltroVoz {
     static let ventanaSilencio: TimeInterval = 300
     /// Cuántas respuestas recientes se recuerdan.
     static let cuantasRecientes = 6
+    /// Una frase de al menos estas palabras igual a algo de los últimos `ventanaSilencio` se calla aunque Juan haya hablado.
+    static let palabrasBucle = 8
+    /// Lo que la app le dice a Alma (contextual_update) cuando calla una repetición, para que no la vuelva a intentar.
+    static let notaRepetida = "Lo que ibas a decir ya lo dijiste hace un momento y Juan lo oyó: no lo repitas. Si Juan ya te dijo que sí, haz ahora lo que ofreciste (usa la herramienta) sin volver a ofrecerlo. Si no hay nada nuevo, quédate callada con skip_turn."
+    /// Palabras que solo asienten («Eh, sí», «Está bien»): no piden nada nuevo.
+    static let asentir: Set<String> = ["si", "eh", "em", "mm", "mmm", "aja", "ok", "okay", "va", "vale", "sale", "dale", "claro", "bueno",
+                                       "bien", "esta", "listo", "perfecto", "gracias", "exacto", "correcto", "ya", "porfa", "por",
+                                       "favor", "de", "acuerdo", "alma", "oye"]
 
     private(set) var callados: Set<Int> = []
     private var anterior: (texto: String, t: Date)?          // la última respuesta completa (normalizada)
@@ -42,16 +54,34 @@ struct FiltroVoz {
     private var recientes: [(texto: String, t: Date)] = []    // lo último que dijo Alma (normalizado), para los silencios
     private(set) var trasSilencio = false                     // Juan no dijo nada desde la última respuesta de Alma
     private var porDecidir = false                            // el primer trozo de esta respuesta aún no se revisó
+    private var revisarBucle = false                          // esa revisión es la de la regla 5 (8+ palabras)
+    private var pidioRepetir = false                          // Juan pidió que repita lo último
 
     /// Un turno de Juan sin palabras (el silencio de ElevenLabs, «...»): lo que Alma ya dijo no se repite.
-    mutating func silencio() { trasSilencio = true }
-    /// Juan dijo algo: Alma puede volver a decir lo que haga falta.
-    mutating func juanHablo() { trasSilencio = false }
+    mutating func silencio() { trasSilencio = true; pidioRepetir = false }
+    /// Juan dijo algo: Alma puede volver a decir lo que haga falta. Si solo asintió («Eh, sí»), cuenta como silencio.
+    mutating func juanHablo(_ texto: String = "") {
+        trasSilencio = FiltroVoz.soloAsiente(texto)
+        pidioRepetir = FiltroVoz.pideRepetir(texto)
+    }
+
+    /// ¿Juan solo asintió? Todas sus palabras son de `asentir` (y hay al menos una).
+    static func soloAsiente(_ t: String) -> Bool {
+        let ps = normalizar(t).split(separator: " ").map(String.init)
+        return !ps.isEmpty && ps.allSatisfy { asentir.contains($0) }
+    }
+
+    /// ¿Juan pidió que Alma repita lo último?
+    static func pideRepetir(_ t: String) -> Bool {
+        normalizar(t).range(of: "\\b(repite|repitelo|otra vez|que dijiste|no te oi|no te escuche|como dijiste|de nuevo)\\b", options: .regularExpression) != nil
+    }
 
     /// ¿Ya lo dijo Alma hace poco? `parcial`: basta con que una de las dos empiece igual que la otra (un trozo del audio).
-    private func yaDicho(_ n: String, parcial: Bool, ahora: Date) -> Bool {
+    /// `minimo`: lo ya dicho también debe tener al menos esas palabras (la regla 5 no calla «Claro, …» por un «Claro.» de antes).
+    private func yaDicho(_ n: String, parcial: Bool, ahora: Date, minimo: Int = 0) -> Bool {
         recientes.contains { r in
             guard ahora.timeIntervalSince(r.t) < FiltroVoz.ventanaSilencio else { return false }
+            if minimo > 0, r.texto.split(separator: " ").count < minimo { return false }
             return r.texto == n || (parcial && (r.texto.hasPrefix(n + " ") || n.hasPrefix(r.texto + " ")))
         }
     }
@@ -61,8 +91,9 @@ struct FiltroVoz {
         let n = FiltroVoz.normalizar(texto)
         var m: Motivo?
         if ComandoInterno.callar(texto) { m = .comando }
-        else if n.split(separator: " ").count >= FiltroVoz.palabrasRepetida, let a = anterior, a.texto == n, ahora.timeIntervalSince(a.t) < FiltroVoz.ventana { m = .repetida }
+        else if !pidioRepetir, n.split(separator: " ").count >= FiltroVoz.palabrasRepetida, let a = anterior, a.texto == n, ahora.timeIntervalSince(a.t) < FiltroVoz.ventana { m = .repetida }
         else if trasSilencio, !n.isEmpty, yaDicho(n, parcial: false, ahora: ahora) { m = .repetida }
+        else if !pidioRepetir, n.split(separator: " ").count >= FiltroVoz.palabrasBucle, yaDicho(n, parcial: false, ahora: ahora) { m = .repetida }
         if !n.isEmpty, m != .comando {
             anterior = (n, ahora)
             if m == nil { recientes.removeAll { $0.texto == n }; recientes.append((n, ahora)); if recientes.count > FiltroVoz.cuantasRecientes { recientes.removeFirst() } }
@@ -83,14 +114,16 @@ struct FiltroVoz {
 
     /// Un trozo de audio con su texto por letra: los tramos (ms, inicio..<fin) que no deben sonar. `nil` = todo el trozo.
     mutating func trozo(evento e: Int?, letras: [Letra], ahora: Date = Date()) -> [Range<Int>]? {
-        if e != evento { evento = e; arrastre = ""; ultimaOracion = nil; porDecidir = trasSilencio }   // respuesta nueva: la oración anterior no cuenta
+        if e != evento { evento = e; arrastre = ""; ultimaOracion = nil; porDecidir = trasSilencio || !pidioRepetir; revisarBucle = !trasSilencio }   // respuesta nueva: la oración anterior no cuenta
         guard !letras.isEmpty else { return [] }
         let todo = letras.map { $0.c }.joined()
-        // Tras un silencio, el primer trozo que empieza igual a algo que Alma ya dijo calla toda la respuesta.
+        // Tras un silencio, el primer trozo que empieza igual a algo que Alma ya dijo calla toda la respuesta. Si Juan habló
+        // (regla 5), solo si ese trozo y lo ya dicho tienen 8+ palabras.
         if porDecidir {
             porDecidir = false
             let n = FiltroVoz.normalizar(todo)
-            if n.split(separator: " ").count >= FiltroVoz.palabrasRepetida, yaDicho(n, parcial: true, ahora: ahora) {
+            let minimo = revisarBucle ? FiltroVoz.palabrasBucle : FiltroVoz.palabrasRepetida
+            if n.split(separator: " ").count >= minimo, yaDicho(n, parcial: true, ahora: ahora, minimo: revisarBucle ? minimo : 0) {
                 if let e = e { callar(e) }
                 arrastre = ""; return nil
             }
