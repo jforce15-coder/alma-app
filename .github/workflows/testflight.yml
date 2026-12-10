@@ -698,6 +698,14 @@ jobs:
           xcrun swiftc Alma/EcoManosLibres.swift Pruebas/EcoManosLibres/main.swift -o /tmp/eco-manos-libres
           /tmp/eco-manos-libres
 
+      # Alma minimizada (Juan, 10-dic-2026): con la app al fondo y un video sonando, Alma se porta como en conferencia, el
+      # video no la corta (filtro del micrófono mientras habla) y el video baja solo mientras ella habla. Lógica pura.
+      - name: Probar Alma minimizada
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/AudioCalle.swift Alma/MinimizadaReglas.swift Pruebas/Minimizada/main.swift -o /tmp/minimizada
+          /tmp/minimizada
+
       # La foto del contacto (Hub #567 T4): solo los números que pide el Hub (máximo 40, sin repetir), coincide por los últimos
       # 8 dígitos y gana el que comparte más (empate: ninguno), recorte cuadrado de 256 px o menos y el permiso. Lógica pura.
       - name: Probar la foto del contacto
