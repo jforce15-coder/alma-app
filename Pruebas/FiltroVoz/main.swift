@@ -32,7 +32,8 @@ do {
     revisa(f.respuesta(a, evento: 1, ahora: t0) == nil, "la primera vez suena")
     revisa(f.respuesta(a, evento: 2, ahora: t0.addingTimeInterval(8)) == .repetida, "la misma respuesta a los 8 s se calla")
     revisa(f.callado(2), "y su audio no suena")
-    revisa(f.respuesta(a, evento: 3, ahora: t0.addingTimeInterval(80)) == nil, "pasado el rato vuelve a sonar")
+    revisa(f.respuesta(a, evento: 3, ahora: t0.addingTimeInterval(80)) == .repetida, "a los 80 s, con 8 palabras, sigue callada (regla 5: 5 min)")
+    revisa(f.respuesta(a, evento: 30, ahora: t0.addingTimeInterval(400)) == nil, "pasados los 5 min vuelve a sonar")
     revisa(f.respuesta("Sí.", evento: 4, ahora: t0.addingTimeInterval(81)) == nil && f.respuesta("Sí.", evento: 5, ahora: t0.addingTimeInterval(85)) == nil,
            "«Sí.» a dos preguntas suena las dos veces")
     f.corte()
@@ -98,10 +99,52 @@ do {
     revisa(f.respuesta("¿Sigues ahí?", evento: 4, ahora: t0.addingTimeInterval(50)) == nil, "algo nuevo sí suena")
     revisa(f.respuesta("¿Sigues ahí?", evento: 5, ahora: t0.addingTimeInterval(60)) == .repetida, "tras otro silencio, la misma pregunta corta no se repite")
     revisa(f.trozo(evento: 6, letras: letras("Listo, ya tengo el nombre: es Ana."), ahora: t0.addingTimeInterval(70)) == [], "una respuesta nueva tras el silencio suena")
-    f.juanHablo()
-    revisa(f.respuesta(g, evento: 7, ahora: t0.addingTimeInterval(80)) == nil, "si Juan habló, puede volver a decirlo")
+    f.juanHablo("¿Qué dijiste? No te oí.")
+    revisa(f.respuesta(g, evento: 7, ahora: t0.addingTimeInterval(80)) == nil, "si Juan pide que lo repita, puede volver a decirlo")
     f.silencio()
     revisa(f.respuesta(g, evento: 8, ahora: t0.addingTimeInterval(80 + 301)) == nil, "pasados 5 minutos, sí suena")
+}
+
+// MARK: - 7. Tras un sí o una frase larga ya dicha (Juan, 10-dic-2026, conv de las 11:27 UTC: la misma oferta 5 veces, s175-256)
+do {
+    let o = "Déjame revisar la pantalla de navegación para ver qué está pasando con el diseño. ¿Quieres que te muestre lo que veo en la app?"
+    func s(_ x: TimeInterval) -> Date { t0.addingTimeInterval(x) }
+    var f = FiltroVoz()
+    revisa(FiltroVoz.normalizar(o).split(separator: " ").count >= 15, "la oferta de la llamada tiene 15 palabras o más")
+    revisa(f.respuesta(o, evento: 1, ahora: s(175)) == nil, "(a) s175: la primera vez suena")
+    f.silencio()
+    revisa(f.respuesta(o, evento: 2, ahora: s(185)) == .repetida, "(a) s185: tras «...» la misma, callada")
+    f.juanHablo("Eh, sí")
+    revisa(f.trasSilencio, "(a) «Eh, sí» cuenta como silencio: no pide nada nuevo")
+    revisa(f.respuesta(o, evento: 3, ahora: s(227)) == .repetida, "(a) s227: tras «Eh, sí» la misma, callada (antes sonaba)")
+    f.juanHablo("Sí, muéstrame la pantalla")
+    revisa(!f.trasSilencio, "(b) «Sí, muéstrame la pantalla» sí es hablar")
+    revisa(f.respuesta(o, evento: 4, ahora: s(240)) == .repetida, "(b) s240: la misma oferta de 8+ palabras, callada aunque Juan habló")
+    f.juanHablo("¿Qué dijiste? No te oí.")
+    revisa(f.respuesta(o, evento: 5, ahora: s(250)) == nil, "(c) si Juan pide que repita, suena")
+
+    var d = FiltroVoz()
+    revisa(d.respuesta("Sí.", evento: 1, ahora: s(0)) == nil, "(d) «Sí.» a una pregunta suena")
+    d.juanHablo("¿Y el candado de la puerta ya lo cambiaron?")
+    revisa(d.respuesta("Sí.", evento: 2, ahora: s(40)) == nil, "(d) «Sí.» a otra pregunta también (menos de 8 palabras)")
+    d.juanHablo("Claro, ahora dime cuántas llegadas hay hoy en total")
+    revisa(d.respuesta("Claro, ahora te digo cuántas llegadas hay hoy en todo el edificio.", evento: 3, ahora: s(50)) == nil, "(d) una frase larga nueva suena")
+
+    revisa(FiltroVoz.soloAsiente("Eh, sí") && FiltroVoz.soloAsiente("Está bien.") && !FiltroVoz.soloAsiente("Sí, ponme la ruta") && !FiltroVoz.soloAsiente("..."), "(e) qué es solo asentir")
+    revisa(FiltroVoz.pideRepetir("¿Qué dijiste?") && FiltroVoz.pideRepetir("repítelo") && !FiltroVoz.pideRepetir("Sí, muéstrame la pantalla"), "(e) qué es pedir que repita")
+
+    var t = FiltroVoz()
+    revisa(t.respuesta(o, evento: 1, ahora: s(175)) == nil, "(f) la oferta suena")
+    t.juanHablo("Eh, sí")
+    revisa(t.trozo(evento: 2, letras: letras("Déjame revisar la pantalla de navegación para ver qué "), ahora: s(227)) == nil, "(f) tras «Eh, sí» el primer trozo igual no suena")
+    revisa(t.callado(2), "(f) y toda esa respuesta queda callada")
+    t.juanHablo("Sí, muéstrame la pantalla")
+    revisa(t.trozo(evento: 3, letras: letras("Déjame revisar la pantalla de navegación para ver qué "), ahora: s(240)) == nil, "(f) tras hablar, un primer trozo de 8+ palabras igual tampoco")
+    revisa(t.trozo(evento: 4, letras: letras("Déjame revisar. "), ahora: s(250)) == [], "(f) un trozo corto que empieza igual sí suena (Juan habló)")
+    var c = FiltroVoz()
+    _ = c.respuesta("Claro.", evento: 1, ahora: s(0))
+    c.juanHablo("Muéstrame la pantalla de navegación")
+    revisa(c.trozo(evento: 2, letras: letras("Claro, ahora te muestro la pantalla de navegación con el diseño nuevo. "), ahora: s(10)) == [], "(f) «Claro.» de antes no calla una frase larga nueva que empieza con «Claro»")
 }
 
 // MARK: - Normalizar

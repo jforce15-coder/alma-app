@@ -194,6 +194,17 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         } else { sinVozPregunta = true }
         player.stop(); if engine.isRunning { player.play() }; finVozAlma = Date(); ventanasAlma = []; Retransmision.shared.corte(); BocinasGoogle.shared.corte()
     }
+    /// Cuándo se le dijo a Alma por última vez que ya había dicho lo que iba a repetir.
+    private var ultimaNotaRepetida = Date.distantPast
+    /// La app calló una repetición: se lo dice a Alma para que no la vuelva a intentar (Juan, 10-dic-2026, conv de las
+    /// 11:27 UTC: la misma oferta 5 veces). Una nota cada 20 s como mucho.
+    private func avisarRepetida() {
+        let ahora = Date()
+        guard ahora.timeIntervalSince(ultimaNotaRepetida) >= 20 else { return }
+        ultimaNotaRepetida = ahora
+        mandar(["type": "contextual_update", "text": FiltroVoz.notaRepetida])
+        paso("Le dije a Alma que ya lo había dicho (contextual_update)")
+    }
     private func callarPregunta(evento: Int?) {
         callarRespuesta(evento)
         paso("Alma iba a preguntar si sigues ahí: no suena (calle o conferencia)")
@@ -1746,7 +1757,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 if !letras.isEmpty {
                     let texto = letras.map { $0.c }.joined()
                     let cortes = filtro.trozo(evento: eid, letras: letras)
-                    if filtro.callado(eid) { paso("Alma iba a repetir tras un silencio lo que ya dijo: no suena"); break }
+                    if filtro.callado(eid) { paso("Alma iba a repetir lo que ya dijo (tras un silencio o un sí): no suena"); avisarRepetida(); break }
                     if let cortes = cortes {
                         quitados = cortes
                         if !cortes.isEmpty { d = FiltroVoz.recortar(d, hz: formatoSalida.sampleRate, quitar: cortes); paso("Filtro de la voz: quité \(cortes.reduce(0) { $0 + $1.count }) ms (comando o frase repetida)") }
@@ -1814,7 +1825,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             let eid = (ev["event_id"] as? NSNumber)?.intValue
             if let t = ev["agent_response"] as? String, sinSiguesAhi, LlamadaContinua.esPreguntaDeSilencio(t) { callarPregunta(evento: eid); vigiaRespuesta.respuesta(ahora: Date()); break }   // callada, pero Alma sí respondió
             if let t = ev["agent_response"] as? String, let m = filtro.respuesta(t, evento: eid) {
-                if m == .comando { callarComando(evento: eid) } else { callarRespuesta(eid); paso("Alma iba a repetir la misma respuesta: no suena") }
+                if m == .comando { callarComando(evento: eid) } else { callarRespuesta(eid); paso("Alma iba a repetir la misma respuesta: no suena"); avisarRepetida() }
                 vigiaRespuesta.respuesta(ahora: Date())   // callada (comando o repetida), pero Alma sí respondió
                 break
             }
@@ -1841,7 +1852,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             // El aviso que la app le pasó a Alma (decirEnLlamada) no es un turno de Juan: ni chat, ni tarjeta, ni «Juan espera».
             if let t = ev["user_transcript"] as? String, MomentoAviso.esAvisoDeLaApp(t) { break }
             if let t = ev["user_transcript"] as? String {
-                if FiltroVoz.normalizar(t).isEmpty { filtro.silencio() } else { filtro.juanHablo() }   // tras un silencio, Alma no repite lo que ya dijo
+                if FiltroVoz.normalizar(t).isEmpty { filtro.silencio() } else { filtro.juanHablo(t) }   // tras un silencio, Alma no repite lo que ya dijo
                 if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { sinVozPregunta = false; respuestaDeAviso = false }
                 ultimaActividad = Date(); emitir(["tipo": "yo", "texto": t]); linea(false, t); Companero.shared.sub(alma: false, t); turnoTarjeta.juan(t)
                 if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -2208,7 +2219,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         if enConf { b["conferencia"] = true; b["hz"] = Int(formatoSalida.sampleRate) }
         if let pa = porAviso { b["aviso_id"] = pa.id }   // Alma abre (Hub #509 T4): ese aviso cuenta como dicho, no el saludo de retomar
         Companero.shared.empezo(id)   // modo compañero (Hub #607): el otro dispositivo ve esta llamada
-        idLlamada = id; turnoTarjeta.empezar(); b["pantalla"] = pantallaVisible   // tarjeta de la llamada: con el teléfono bloqueado no se muestra
+        idLlamada = id; tiposDichosEnLlamada = []; turnoTarjeta.empezar(); b["pantalla"] = pantallaVisible   // tarjeta de la llamada: con el teléfono bloqueado no se muestra
         b["tablero"] = "estado"   // Hub #508: esta app deja el tablero por estado (se queda y se reemplaza; puede volver a lo ya visto)
         b["tipos"] = TarjetaVoz.tipos   // Hub #508 Fase 2: los tipos que esta app pinta (un tipo nuevo, como «socio», sale en pantalla solo si va aquí)
         vigilarPantalla()
@@ -2898,10 +2909,13 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let saludando = (saludoDesde.map { LlamadaContinua.saludoSigue(desde: $0, ahora: ahora, sono: sono, finVoz: finVozAlma) } ?? false) || ahora < finGrabado
         let respondio = [respuestaVoz, finHerramienta == .distantPast ? nil : finHerramienta, saltoTurno == .distantPast ? nil : saltoTurno].compactMap { $0 }.max()
         return MomentoAviso.silencioEnLlamada(ahora: ahora, finVozAlma: finVozAlma, respuestaAlma: respuestaVoz, vozJuan: sonidoCalle == .distantPast ? nil : sonidoCalle,
-                                              herramienta: herramienta || coro.audible, saludando: saludando, turnoJuan: turnoJuan, respondio: respondio)
+                                              herramienta: herramienta || coro.audible, saludando: saludando, turnoJuan: turnoJuan, respondio: respondio,
+                                              herramientaFin: finHerramienta == .distantPast ? nil : finHerramienta)
     }
     /// El turno que sigue es la respuesta de Alma a un aviso de la app: no pide la tarjeta del turno (no es un pedido de Juan).
     private var respuestaDeAviso = false
+    /// Los tipos de aviso que Alma ya dijo en esta llamada (MomentoAviso.yaHuboEnLlamada; lo usa ModoCalle.enLaLlamada).
+    var tiposDichosEnLlamada: Set<String> = []
     /// Alma dice el aviso en esta llamada, con su voz: el aviso completo de contexto y un turno marcado (no es de Juan) con la
     /// frase. false: no hay llamada con Alma o no es un silencio (el aviso espera).
     func decirEnLlamada(frase: String, texto: String) -> Bool {
@@ -3032,7 +3046,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 }
                 if hablarlo {
                     ModoCalle.shared.avisoHablado(id: id, texto: texto, nivel: n, resultado: resultado, hablar: a["hablar"] as? String ?? "",
-                                                  audio: a["audio"] as? String, vozMotivo: a["vozMotivo"] as? String, abre: deLaLista ? nil : AlmaAbre.desde(a), unaVez: deLaLista)
+                                                  audio: a["audio"] as? String, vozMotivo: a["vozMotivo"] as? String, abre: deLaLista ? nil : AlmaAbre.desde(a), unaVez: deLaLista,
+                                                  tipo: a["aviso_tipo"] as? String)   // un solo aviso de promesas por llamada (MomentoAviso.unoPorLlamada)
                 }
             }
             paso("Aviso: " + String((l.first?["texto"] as? String ?? "").prefix(60)))

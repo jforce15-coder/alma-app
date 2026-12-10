@@ -1689,12 +1689,12 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     /// abra ella misma la conversación (Hub #509 T4, AlmaAbre.swift).
     /// `nivel`: 1 urgente · 2 accion · 3 aviso (NivelAvisos.deAviso): el ritmo dice primero el más urgente (RitmoAvisos).
     /// `unaVez`: lo de La lista de Alma (Hub #1036) se dice una sola vez, sin recordatorios.
-    func avisoHablado(id: String, texto: String, nivel: Int = 2, resultado: Bool = false, hablar: String = "", audio: String? = nil, vozMotivo: String? = nil, abre: AlmaAbre.Datos? = nil, unaVez: Bool = false) {
+    func avisoHablado(id: String, texto: String, nivel: Int = 2, resultado: Bool = false, hablar: String = "", audio: String? = nil, vozMotivo: String? = nil, abre: AlmaAbre.Datos? = nil, unaVez: Bool = false, tipo: String? = nil) {
         let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, puedeHablarAvisos else { return }
         let dichos = UserDefaults.standard.stringArray(forKey: "avisos_dichos") ?? []
         guard AlmaAbre.nuevo(id, dichos: dichos, enFila: ritmo.ids) else { return }
-        avisos[id] = AvisoHablado(id: id, texto: t, resultado: resultado, hablar: hablar.trimmingCharacters(in: .whitespacesAndNewlines), audio: audio, vozMotivo: vozMotivo, abre: abre)
+        avisos[id] = AvisoHablado(id: id, texto: t, resultado: resultado, hablar: hablar.trimmingCharacters(in: .whitespacesAndNewlines), audio: audio, vozMotivo: vozMotivo, abre: abre, tipo: tipo)
         ritmo.llegar(id: id, nivel: nivel, unaVez: unaVez)
         // Uno a la vez y el más urgente: los de esta vuelta del Hub llegan seguidos; se elige cuando ya están todos.
         guard !procesarPronto else { return }
@@ -1825,7 +1825,14 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
             if let f = ritmo.falta(ahora: ahora), f > 0 { otraVez(f + 0.5) }
             return true
         }
+        if MomentoAviso.yaHuboEnLlamada(tipo: a.tipo, dichos: v.tiposDichosEnLlamada) {   // Juan, 10-dic-2026: uno de promesas por llamada
+            ritmo.decir(id); marcarDicho(a); avisoAtendido(id); ritmo.termino()
+            anotar("Otro aviso de promesas en la misma llamada: no se dice (ya hubo uno; queda en la notificación)")
+            if !ritmo.vacio { otraVez(1.5) }
+            return true
+        }
         guard v.decirEnLlamada(frase: fraseDeAviso(a), texto: a.texto) else { otraVez(1); return true }   // todavía no es un silencio
+        if let t = a.tipo { v.tiposDichosEnLlamada.insert(t) }
         ritmo.decir(id); marcarDicho(a); avisoAtendido(id); ritmo.termino()
         if encendido { uso.avisos += 1 }
         anotar("Aviso dicho por Alma dentro de la llamada (en un silencio)")
@@ -2110,6 +2117,8 @@ struct AvisoHablado {
     var abre: AlmaAbre.Datos? = nil
     /// Cuándo llegó a la fila de la app (si Juan estaba hablando con Alma, espera; AlmaAbre.vence).
     var llego = Date()
+    /// El tipo del aviso en el Hub (aviso_tipo, p. ej. «promesa_vencida»): uno por llamada (MomentoAviso.unoPorLlamada).
+    var tipo: String? = nil
 }
 
 /// Niveles de las notificaciones, con dos selectores en Ajustes: «Notificaciones habladas» (hablado) y «Notificaciones del
