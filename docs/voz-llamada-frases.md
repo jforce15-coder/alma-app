@@ -19,7 +19,7 @@ la conferencia no llega y no suena.
 ## Lo que ya hace la app (este cambio)
 
 - **Voz híbrida, una sola voz**: las frases de espera solo suenan con la voz de Alma guardada; si todavía no está guardada,
-  no suena otra voz (sigue el tecleo). El aviso entra en las frases guardadas (la app las pide una vez al Hub con la acción
+  no suena otra voz (sigue el tecleo, que solo suena cuando trabaja o tarda más de 3 s; 10-dic-2026). El aviso entra en las frases guardadas (la app las pide una vez al Hub con la acción
   `vozHibrida`, como las demás).
 - **Variedad**: cinco o más por intención y nunca una de las últimas cuatro (`VozFluidaReglas.elegirEspera`).
 - **Sigo conectando**: la app toca variantes `conecta`, `conecta2`…`conecta9` si el Hub las manda, nunca la misma de la vez

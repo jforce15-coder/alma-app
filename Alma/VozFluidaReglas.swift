@@ -23,6 +23,7 @@ import Foundation
 /// responde… el tap tap sí me gustaba; lo que me preocupa es no saber si Alma está trabajando o se quedó frenada»):
 ///   · El tecleo vuelve (suave) como señal de «estoy trabajando»: empieza `tecleoTras` después de que Juan calla y para
 ///     cuando Alma habla (también mientras suena una frase de espera). Interruptor en Ajustes → Voces locales.
+///     Desde el 10-dic-2026 solo cuando trabaja (la secretaria) o si tarda más de `tecleoSinSaber` s: la plática normal va sin tecleo, como ElevenLabs.
 ///   · Las frases de espera, espaciadas para no encimarse con el tecleo: a los `esperaPrimera` y `esperaSegunda` s y, si
 ///     sigue, un aviso («Sigo en eso, te aviso.» o una de sus variantes) a los `esperaAviso` s. La respuesta llega cuando llegue (`esperaCompleto`).
 ///   · En pantalla: «Pensando…» y, pasados `sigueTras` s, «Sigo en eso…».
@@ -101,14 +102,14 @@ enum VozFluidaReglas {
 
     // MARK: - El tecleo mientras piensa (vuelve: Juan, 24-nov-2026)
 
-    /// Suena `tecleoTras` después de que Juan calla, en trozos cortos (`tecleoTrozo` cada `tecleoCada`: la cola nunca crece y
-    /// al llegar la respuesta casi no queda tecleo delante de su voz). Nunca encima de Alma (ni de una frase de espera).
+    /// Solo cuando trabaja de verdad (Juan, 10-dic-2026: «como ElevenLabs… no hay ningún typing hasta que empiece a procesar o a trabajar»): con `trabajando` (la secretaria va en camino) desde `tecleoTras` después de que Juan calla; si no se sabe (Claudio local), solo si la respuesta pasa de `tecleoSinSaber` s. La plática normal (respuesta rápida) va sin tecleo. En trozos cortos (`tecleoTrozo` cada `tecleoCada`). Nunca encima de Alma (ni de una frase de espera). Decisión 027 (Hub: tecleo solo trabajando).
     static let tecleoTras: TimeInterval = 0.8, tecleoCada: TimeInterval = 0.3, tecleoTrozo: TimeInterval = 0.28
+    static let tecleoSinSaber: TimeInterval = 3
     /// Ningún sonido de trabajo (tecleo ni frase de espera) mientras se oye a Juan: solo con él callado al menos esto.
     static let calladoParaSonar: TimeInterval = 0.6
     static func juanHabla(_ juanVoz: Date?, ahora: Date) -> Bool { juanVoz.map { ahora.timeIntervalSince($0) < calladoParaSonar } ?? false }
-    static func tocaTecleo(encendido: Bool, pensando: Bool, desde: Date, ahora: Date, almaHablaHasta: Date?, juanVoz: Date? = nil) -> Bool {
-        guard encendido, pensando, ahora.timeIntervalSince(desde) >= tecleoTras, !juanHabla(juanVoz, ahora: ahora) else { return false }
+    static func tocaTecleo(encendido: Bool, pensando: Bool, trabajando: Bool = false, desde: Date, ahora: Date, almaHablaHasta: Date?, juanVoz: Date? = nil) -> Bool {
+        guard encendido, pensando, ahora.timeIntervalSince(desde) >= (trabajando ? tecleoTras : tecleoSinSaber), !juanHabla(juanVoz, ahora: ahora) else { return false }
         if let h = almaHablaHasta, ahora < h { return false }
         return true
     }

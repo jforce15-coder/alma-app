@@ -24,7 +24,10 @@ revisa(F.esperaRapida >= 7 && F.esperaRapida <= 9 && F.esperaCompleto >= 60, "la
 
 // El tecleo vuelve (Juan, 24-nov-2026: «el tap tap sí me gustaba»)
 revisa(!F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(0.5), almaHablaHasta: nil), "el tecleo no empieza enseguida")
-revisa(F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(0.85), almaHablaHasta: nil), "empieza ~0,8 s después de que Juan calla")
+revisa(F.tocaTecleo(encendido: true, pensando: true, trabajando: true, desde: t0, ahora: en(0.85), almaHablaHasta: nil), "trabajando (la secretaria), empieza ~0,8 s después de que Juan calla")
+revisa(!F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(2.5), almaHablaHasta: nil), "10-dic: en la plática normal (respuesta rápida) no hay tecleo")
+revisa(F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(3.1), almaHablaHasta: nil), "si no se sabe y tarda más de 3 s, suena")
+revisa(F.tecleoSinSaber >= 2.5 && F.tecleoSinSaber <= 4, "el umbral sin saber queda entre 2,5 y 4 s")
 revisa(!F.tocaTecleo(encendido: false, pensando: true, desde: t0, ahora: en(3), almaHablaHasta: nil), "con el interruptor apagado, nunca")
 revisa(!F.tocaTecleo(encendido: true, pensando: false, desde: t0, ahora: en(3), almaHablaHasta: nil), "al llegar la respuesta (ya no piensa), para")
 revisa(!F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(5), almaHablaHasta: en(6)) && F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(6.1), almaHablaHasta: en(6)),
@@ -111,8 +114,8 @@ revisa(F.retoma(vozSeguida: 0.4, parcial: "si pidieron early check-in", diciendo
 revisa(!F.retoma(vozSeguida: 0.4, parcial: "dame un segundo", diciendo: "Dame un segundo.", desdeQueCallo: 4), "el eco de su propia frase de espera no cuenta")
 revisa(!F.retoma(vozSeguida: 0.1, parcial: "si pidieron early", diciendo: "", desdeQueCallo: 3) && !F.retoma(vozSeguida: 0.5, parcial: "eh", diciendo: "", desdeQueCallo: 3), "un ruido corto o una sola palabra (tos, «eh») no la detienen")
 revisa(!F.retoma(vozSeguida: 0.5, parcial: "y la otra reunión es mañana", diciendo: "", desdeQueCallo: 15), "pasada la ventana (otros hablan en la reunión), sigue con lo que pensaba")
-revisa(!F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(3), almaHablaHasta: nil, juanVoz: en(2.7)), "el tecleo no suena mientras se oye a Juan")
-revisa(F.tocaTecleo(encendido: true, pensando: true, desde: t0, ahora: en(3), almaHablaHasta: nil, juanVoz: en(2.3)), "… y vuelve cuando calla")
+revisa(!F.tocaTecleo(encendido: true, pensando: true, trabajando: true, desde: t0, ahora: en(3), almaHablaHasta: nil, juanVoz: en(2.7)), "el tecleo no suena mientras se oye a Juan")
+revisa(F.tocaTecleo(encendido: true, pensando: true, trabajando: true, desde: t0, ahora: en(3), almaHablaHasta: nil, juanVoz: en(2.3)), "… y vuelve cuando calla")
 revisa(!F.tocaEspera(desde: t0, ahora: en(4.2), dichas: 0, juanVoz: en(4)) && F.tocaEspera(desde: t0, ahora: en(4.2), dichas: 0, juanVoz: en(3)), "la frase de espera tampoco empieza encima de su voz")
 
 // El tiempo de cada tramo
