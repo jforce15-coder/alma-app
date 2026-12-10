@@ -5,6 +5,9 @@ import SwiftUI
 @main
 struct AlmaApp: App {
     @StateObject private var navegador = Navegador()
+    // Responderle a Alma por Siri (Juan, 10-dic-2026, RespuestaSiri.swift): la respuesta de Juan a un aviso anunciado llega
+    // al delegado (application(_:handlerFor:)) aunque la app esté cerrada.
+    @UIApplicationDelegateAdaptor(AlmaDelegado.self) private var delegado
 
     init() {
         // Con un anillo ya conectado antes, se retoma la conexión desde el arranque (también si iOS despierta la app por él).

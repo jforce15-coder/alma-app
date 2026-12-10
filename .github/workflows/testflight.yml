@@ -373,6 +373,33 @@ jobs:
           xcrun swiftc Alma/RespuestaAviso.swift Pruebas/RespuestaAviso/main.swift -o /tmp/respuesta-aviso
           /tmp/respuesta-aviso
 
+      # Responderle a Alma por Siri (Juan, 10-dic-2026): Siri anuncia el aviso con Alma cerrada y, si Juan contesta, la
+      # respuesta llega al chat de Alma (ChatAlma.mandar, lo mismo que «Mándale a Alma»), solo si va para Alma (nunca a
+      # terceros), con el tema del aviso; Siri contesta corto y Alma deja «Listo, lo tomo.». Apple solo le pasa el intent a la
+      # app con el permiso de Siri, INIntentsSupported y varias escenas (Alma cierra la ventana de más). Lógica pura.
+      - name: Probar la respuesta por Siri
+        if: env.SUBIR != 'true'
+        run: |
+          grep -qE '^\s+com\.apple\.developer\.siri:\s*true\s*$' project.yml \
+            || { echo "::error file=project.yml::Falta el permiso com.apple.developer.siri: Siri no le pasaría a Alma la respuesta a un aviso."; exit 1; }
+          grep -A1 -E '^\s+INIntentsSupported:\s*$' project.yml | grep -qE '^\s+- INSendMessageIntent\s*$' \
+            || { echo "::error file=project.yml::El Info.plist de la app tiene que declarar INIntentsSupported con INSendMessageIntent."; exit 1; }
+          grep -qE '^\s+NSSiriUsageDescription:\s*\S' project.yml \
+            || { echo "::error file=project.yml::Falta NSSiriUsageDescription: pedir el permiso de Siri cerraría la app."; exit 1; }
+          grep -A1 -E '^\s+UIApplicationSceneManifest:\s*$' project.yml | grep -qE 'UIApplicationSupportsMultipleScenes:\s*true' \
+            || { echo "::error file=project.yml::Apple solo llama a application(_:handlerFor:) si la app declara varias escenas (UIApplicationSupportsMultipleScenes: true)."; exit 1; }
+          if ! grep -q '@UIApplicationDelegateAdaptor(AlmaDelegado.self)' Alma/AlmaApp.swift || ! grep -q 'intent is INSendMessageIntent ? RespuestaSiri() : nil' Alma/RespuestaSiri.swift \
+             || ! grep -q 'RespuestaSiriReglas.ventanaDeMas(otras: otras)' Alma/RespuestaSiri.swift; then
+            echo "::error file=Alma/RespuestaSiri.swift::La respuesta por Siri entra por AlmaDelegado (en AlmaApp con @UIApplicationDelegateAdaptor), que da RespuestaSiri para INSendMessageIntent y deja una sola ventana."; exit 1
+          fi
+          # Solo para Alma y por el mismo envío de «Mándale a Alma» (una sola función que habla con opEnviar).
+          if [ "$(grep -c 'RespuestaSiriReglas.esParaAlma(' Alma/RespuestaSiri.swift)" -lt 2 ] || ! grep -q 'ChatAlma.mandar(texto, extra: RespuestaSiriReglas.pedido(' Alma/RespuestaSiri.swift \
+             || grep -q '"opEnviar"' Alma/RespuestaSiri.swift || [ "$(grep -c '"opEnviar"' Alma/IntentsAlma.swift)" -ne 1 ]; then
+            echo "::error file=Alma/RespuestaSiri.swift::La respuesta por Siri solo se acepta si va para Alma (RespuestaSiriReglas.esParaAlma al resolver y al manejar) y se manda con ChatAlma.mandar (una sola función con opEnviar)."; exit 1
+          fi
+          xcrun swiftc Alma/RespuestaSiriReglas.swift Pruebas/RespuestaSiri/main.swift -o /tmp/respuesta-siri
+          /tmp/respuesta-siri
+
       # Modo instrucción (Juan, 5-dic-2026; Hub apps-script/vozmodo.js): la roca pasa del micrófono al cuadrado, «calle» va
       # con instruccion y sin audio, y lo que contesta Alma llega como notificación (nunca voz ni llamada). Lógica pura.
       - name: Probar el Modo instrucción
@@ -698,6 +725,14 @@ jobs:
           xcrun swiftc Alma/EcoManosLibres.swift Pruebas/EcoManosLibres/main.swift -o /tmp/eco-manos-libres
           /tmp/eco-manos-libres
 
+      # Alma minimizada (Juan, 10-dic-2026): con la app al fondo y un video sonando, Alma se porta como en conferencia, el
+      # video no la corta (filtro del micrófono mientras habla) y el video baja solo mientras ella habla. Lógica pura.
+      - name: Probar Alma minimizada
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/AudioCalle.swift Alma/MinimizadaReglas.swift Pruebas/Minimizada/main.swift -o /tmp/minimizada
+          /tmp/minimizada
+
       # La foto del contacto (Hub #567 T4): solo los números que pide el Hub (máximo 40, sin repetir), coincide por los últimos
       # 8 dígitos y gana el que comparte más (empate: ninguno), recorte cuadrado de 256 px o menos y el permiso. Lógica pura.
       - name: Probar la foto del contacto
@@ -786,6 +821,11 @@ jobs:
           # Enlaces universales (Juan, 5-dic-2026): el permiso que XcodeGen escribe y con el que se firma la subida (ver abajo).
           [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:0' Alma/Alma.entitlements)" = "applinks:hub.spacioam.com" ] \
             || { echo "::error::Alma/Alma.entitlements no trae applinks:hub.spacioam.com (los enlaces del Hub abrirían Safari)."; exit 1; }
+          # Responderle a Alma por Siri (Juan, 10-dic-2026): el intent de mensaje en el Info.plist y el permiso de Siri con el que se firma.
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :INIntentsSupported:0' "$APP/Info.plist")" = "INSendMessageIntent" ] \
+            || { echo "::error::El Info.plist de Alma no trae INIntentsSupported INSendMessageIntent (la respuesta por Siri)."; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.siri' Alma/Alma.entitlements)" = "true" ] \
+            || { echo "::error::Alma/Alma.entitlements no trae com.apple.developer.siri (la respuesta por Siri)."; exit 1; }
           # El mismo arreglo de la subida (ver abajo), para probarlo en cada PR.
           bash .github/quitar-frameworks-estaticos.sh build/dd/Build/Products/Release-iphoneos/Alma.app
 

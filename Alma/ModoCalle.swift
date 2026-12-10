@@ -345,7 +345,10 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
 
     /// ¿Puede decir un aviso ahora? Con el Modo calle, en conferencia o con la app abierta (vozAvisos trae el audio solo así).
     /// Solo en el Modo calle o en conferencia (Juan, 25-nov-2026, MomentoAviso): con la app abierta sin esos modos, nunca voz.
-    var puedeHablarAvisos: Bool { MomentoAviso.puedeHablar(calle: encendido, conferencia: Conferencia.shared.activa) }
+    /// Minimizada cuenta como conferencia (Juan, 10-dic-2026: «Alma puede dar notificaciones encima, breves»; MinimizadaReglas).
+    var puedeHablarAvisos: Bool {
+        MomentoAviso.puedeHablar(calle: encendido, conferencia: MinimizadaReglas.comoConferencia(conferencia: Conferencia.shared.activa, minimizada: VozNativa.shared.minimizada))
+    }
     /// Cuándo terminó la última interacción con Alma en el Modo calle (MomentoAviso: el aviso sale justo después).
     private var finInteraccion: Date?
     /// ¿Puede abrir Alma la conversación por un aviso? (Hub #509 T4, AlmaAbre.swift): solo en Modo calle o en conferencia.
@@ -1718,7 +1721,8 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         guard !ritmo.vacio else { return }
         let conf = Conferencia.shared.activa
         // Solo en el Modo calle o en conferencia (Juan, 25-nov-2026): fuera de ahí queda la notificación y su tarjeta.
-        if !MomentoAviso.puedeHablar(calle: encendido, conferencia: conf) { vaciarAvisos(); return }
+        // Minimizada cuenta como conferencia (Juan, 10-dic-2026): Alma lo dice dentro de la llamada (enLaLlamada).
+        if !puedeHablarAvisos { vaciarAvisos(); return }
         let v = VozNativa.shared.estado
         // Nunca en una llamada (Juan, 27-nov-2026): ni la de Alma ni una de teléfono o WhatsApp. Espera a que cuelgue y sale
         // en el primer silencio (MomentoAviso.enLlamada; antes, con la conferencia encendida, podía hablar encima de una
