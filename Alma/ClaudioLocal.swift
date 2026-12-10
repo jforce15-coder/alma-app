@@ -61,6 +61,8 @@ final class ClaudioLocal: NSObject {
     /// El tecleo mientras piensa (vuelve: Juan, 24-nov-2026, «el tap tap sí me gustaba»): suave, calla mientras suena una
     /// frase de espera (`almaHablaHasta`) y para al contestar. Y lo que se ve en pantalla («Pensando…», «Sigo en eso…»).
     private var relojTecleo: Timer?, teclas: UInt64 = 0, almaHablaHasta: Date?, pantallaFase: VozFluidaReglas.Pantalla?
+    /// La música de espera (Juan, 10-dic-2026; CoroReglas.trabajoLocal): el trabajo en curso (la secretaria) y cuántos van.
+    private var trabajoId: String?, trabajos = 0
     private var tramos = VozFluidaReglas.Tramos(), finHabla: Date?, midiendo = false, tFrase = Date()
     /// El modo para el registro de tiempos (llamada · calle · conferencia · claudio · maricarmen); VozNativa lo pone.
     var modoRegistro = "llamada" { didSet { habla.modo = modoRegistro } }
@@ -385,8 +387,8 @@ final class ClaudioLocal: NSObject {
         guard let antes = turnoJuan else { return }
         paso?("Sigues hablando: Alma deja de trabajar y te escucha (lo de antes y lo nuevo van juntos)")
         turnosJuan += 1; llamadas += 1; parTurno = ""; parCompletoGuardado = nil
-        olvidarEspec(); pararEspera(); habla.cancelar(); almaHablaHasta = nil
-        emitir(["type": "interruption", "interruption_event": ["event_id": 0]])   // VozNativa tira el tecleo o la frase que faltaba por sonar
+        olvidarEspec(); pararEspera(); habla.cancelar(); almaHablaHasta = nil; trabajoId = nil
+        emitir(["type": "interruption", "interruption_event": ["event_id": 0]])   // VozNativa tira el tecleo o la frase que faltaba por sonar (y corta la música)
         pensando = false; turnoJuan = nil
         emitir(["type": "agent_tool_response", "agent_tool_response": ["tool_name": modo == .claudio ? "claudio_local" : "respaldo"]])
         if modo == .claudio, let u = historial.last, !u.deClaudio { historial.removeLast() }   // va otra vez, completo
@@ -565,6 +567,7 @@ final class ClaudioLocal: NSObject {
                 return
             }
             if let r, !r.puente.isEmpty { self.ultimoPuente = r.puente; self.decirEspera(r.puente) }   // «Claro, ya lo hago.»
+            self.empezarTrabajo()   // va la secretaria: la música de espera, como con ElevenLabs
             self.tramos.via = "secretaria" + (r.map { $0.via.isEmpty ? "" : " (" + $0.via + ")" } ?? "")
             if par {   // la secretaria ya va en camino: solo falta que el Hub sepa que la rápida pasó
                 if !delHub { senal(false, r?.yaRapida ?? "") }
@@ -623,6 +626,7 @@ final class ClaudioLocal: NSObject {
 
     /// Ya contestó el Hub (o no hay a quién preguntar): sin frase de espera, y el micrófono vuelve a contar al terminar de hablar.
     private func dejarDePensar() {
+        terminarTrabajo()
         pararEspera()
         pensando = false; turnoJuan = nil
         emitir(["type": "agent_tool_response", "agent_tool_response": ["tool_name": "respaldo"]])
@@ -781,12 +785,28 @@ final class ClaudioLocal: NSObject {
             }
         }
         relojTecleo = Timer.scheduledTimer(withTimeInterval: VozFluidaReglas.tecleoCada, repeats: true) { [weak self] _ in
-            guard let self, self.vivo,
+            guard let self, self.vivo, self.trabajoId == nil,   // con la música de espera, sin tecleo
                   VozFluidaReglas.tocaTecleo(encendido: VocesLocales.shared.tecleo, pensando: self.pensando, desde: self.esperaDesde, ahora: Date(), almaHablaHasta: self.almaHablaHasta,
                                              juanVoz: self.ultimaVoz) else { return }   // nunca encima de Juan (Paciente)
             self.teclas &+= 1
             self.emitir(["type": "audio", "audio_event": ["audio_base_64": VozFluidaReglas.tecleo(semilla: self.teclas, hz: self.hz).base64EncodedString()]])
         }
+    }
+
+    /// Alma se pone a trabajar (la secretaria): VozNativa lo cuenta como una herramienta y la música de espera entra a los
+    /// 2,5 s (CoroReglas.trabajoLocal). Solo una a la vez.
+    private func empezarTrabajo() {
+        guard trabajoId == nil else { return }
+        trabajos += 1; let id = CoroReglas.idTrabajoLocal(trabajos); trabajoId = id
+        paso?("Música de espera: Alma se puso a trabajar")
+        emitir(["type": "agent_tool_request", "agent_tool_request": ["tool_call_id": id, "tool_name": CoroReglas.trabajoLocal]])
+    }
+
+    /// Llegó la respuesta: la música sale suave.
+    private func terminarTrabajo() {
+        guard let id = trabajoId else { return }
+        trabajoId = nil
+        emitir(["type": "agent_tool_response", "agent_tool_response": ["tool_call_id": id, "tool_name": CoroReglas.trabajoLocal]])
     }
 
     private func pararEspera() {

@@ -198,6 +198,20 @@ revisa(NavegadorReglas.sitioPestana("https://www.sitio.example/a?b=1") == "sitio
 revisa(NavegadorReglas.seGuarda("https://sitio.example/a") && !NavegadorReglas.seGuarda("about:blank") && !NavegadorReglas.seGuarda(""), "solo se guardan páginas web de verdad")
 revisa(NavegadorReglas.esDeSpacio("hub.spacioam.com") && NavegadorReglas.esDeSpacio("SPACIOAM.com") && !NavegadorReglas.esDeSpacio("spacioam.com.example") && !NavegadorReglas.esDeSpacio(nil), "las páginas de Spacio AM viven en la pestaña de Alma")
 revisa(NavegadorReglas.pestanasTope == 8, "hasta ocho pestañas de navegar")
+revisa(NavegadorReglas.fraseFrenada(esquema: "PedidosYa").contains("pedidosya://") && NavegadorReglas.fraseFrenada(esquema: "pedidosya").contains("la frené"), "si la página quiso abrir su app, Alma lo dice")
+revisa(NavegadorReglas.fraseFrenada(esquema: " ").contains("otra app"), "sin esquema, dice «otra app»")
+
+// PedidosYa en el iPhone va como en una computadora (Juan, 7-dic-2026): solo ese sitio, con todas sus páginas.
+revisa(R.escritorio("www.pedidosya.com.gt") && R.escritorio("PedidosYa.com.gt") && R.escritorio("pagos.pedidosya.com.gt"), "PedidosYa de Guatemala y sus subpáginas van en modo escritorio")
+revisa(!R.escritorio("www.pedidosya.com") && !R.escritorio("otropedidosya.com.gt") && !R.escritorio("www.google.com") && !R.escritorio(""), "los demás sitios no (tampoco uno que solo se le parece)")
+let agenteMac = R.agenteEscritorio(mayor: 26, menor: 1)
+revisa(agenteMac.contains("Macintosh") && agenteMac.contains("Version/26.1 Safari/") && !agenteMac.contains("Mobile"), "se presenta como Safari de Mac, sin «Mobile»")
+revisa(R.cambioDeAgente(host: "www.pedidosya.com.gt", actual: nil, telefono: true, metodo: "GET", atrasAdelante: false, escritorio: agenteMac) == agenteMac, "al entrar a PedidosYa en el iPhone, cambia al agente de escritorio")
+revisa(R.cambioDeAgente(host: "www.pedidosya.com.gt", actual: agenteMac, telefono: true, metodo: "GET", atrasAdelante: false, escritorio: agenteMac) == nil, "ya cambiado, no vuelve a pedir la página (no hay bucle)")
+revisa(R.cambioDeAgente(host: "www.google.com", actual: agenteMac, telefono: true, metodo: nil, atrasAdelante: false, escritorio: agenteMac) == "", "al salir a otro sitio, vuelve al agente de siempre")
+revisa(R.cambioDeAgente(host: "www.google.com", actual: "", telefono: true, metodo: "GET", atrasAdelante: false, escritorio: agenteMac) == nil, "en los demás sitios no toca nada")
+revisa(R.cambioDeAgente(host: "www.pedidosya.com.gt", actual: nil, telefono: false, metodo: "GET", atrasAdelante: false, escritorio: agenteMac) == nil, "en el iPad no hace falta (ya es de escritorio)")
+revisa(R.cambioDeAgente(host: "www.pedidosya.com.gt", actual: nil, telefono: true, metodo: "POST", atrasAdelante: false, escritorio: agenteMac) == nil && R.cambioDeAgente(host: "www.pedidosya.com.gt", actual: nil, telefono: true, metodo: "GET", atrasAdelante: true, escritorio: agenteMac) == nil, "un envío de formulario o ir atrás no se repiten")
 
 print(fallos == 0 ? "OK: Navegador de Alma" : "FALLARON \(fallos)")
 exit(fallos == 0 ? 0 : 1)

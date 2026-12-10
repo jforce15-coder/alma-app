@@ -72,6 +72,33 @@ enum NavegadorReglas {
         return h == "spacioam.com" || h.hasSuffix(".spacioam.com")
     }
 
+    /// Sitios que en el iPhone se abren como en una computadora (Juan, 7-dic-2026): la versión de teléfono de PedidosYa
+    /// manda a su app al tocar un pedido y en Alma no pasaba nada; la de escritorio (la del iPad) sí abre el pedido.
+    /// Solo ese sitio, con todas sus páginas.
+    static let sitiosEscritorio = ["pedidosya.com.gt"]
+    static func escritorio(_ host: String) -> Bool {
+        let h = host.lowercased()
+        return sitiosEscritorio.contains { h == $0 || h.hasSuffix("." + $0) }
+    }
+    /// Cómo se presenta el navegador en esos sitios: Safari de Mac, de la misma versión de iOS.
+    static func agenteEscritorio(mayor: Int, menor: Int) -> String {
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(mayor).\(menor) Safari/605.1.15"
+    }
+    /// ¿Hay que cambiar cómo se presenta antes de abrir esta página? Devuelve el agente nuevo ("" = el de siempre), o nil
+    /// si ya está bien. Solo en el teléfono, en páginas web, con peticiones normales y no al ir atrás o adelante.
+    static func cambioDeAgente(host: String, actual: String?, telefono: Bool, metodo: String?, atrasAdelante: Bool, escritorio agente: String) -> String? {
+        guard telefono, !atrasAdelante, (metodo ?? "GET").uppercased() == "GET" else { return nil }
+        let quiere = escritorio(host) ? agente : ""
+        return (actual ?? "") == quiere ? nil : quiere
+    }
+
+    /// Lo que Alma le dice a Juan cuando la página quiso abrir su propia app y se frenó (Juan, 7-dic-2026, PedidosYa).
+    static func fraseFrenada(esquema: String) -> String {
+        let s = esquema.lowercased().trimmingCharacters(in: .whitespaces)
+        let nombre = s.isEmpty ? "otra app" : "su app (" + s + "://)"
+        return "La página quiso abrir " + nombre + " y la frené para que sigas en Alma. Si eso era lo único que hacía el botón, la versión web no lo tiene: busca otro enlace en la página."
+    }
+
     // MARK: - Pausa de privacidad
 
     /// Lo que vio el detector de la página (Navegador.jsPrivada), ya sin ningún valor: solo qué hay a la vista.
@@ -107,7 +134,9 @@ enum NavegadorReglas {
             }
             return "PAUSA DE PRIVACIDAD: en la página hay " + que + ". No la ves ni la lees, y no se guarda nada de esta pantalla. "
                 + "Dile a Juan en una frase «te toca a ti» (que lo haga él solo) y nunca le pidas que te lo diga en voz alta. "
-                + "Espera a que diga «listo»; entonces vuelve a intentar."
+                + "Espera callada (skip_turn) a que diga «listo»: a «dame un segundo» o «espérame» no contestes, ni repitas que esperas. "
+                // Hub #1444: Alma dijo 10 veces «Quedo a la espera» mientras Juan ponía su contraseña.
+                + "Esta espera no es una pausa larga: no te despidas ni cuelgues. Con «listo», vuelve a intentar."
         }
     }
 

@@ -267,6 +267,31 @@ enum LlamadaContinua {
     }
     /// Lo que la app le manda a Alma (como si lo dijera Juan) a los `recordarTras` s sin respuesta.
     static let recordatorio = "(No me respondiste a lo último que te dije. Si era para ti, respóndelo ahora en corto, sin preguntarme de nuevo; si no era para ti, no digas nada y sigue escuchando.)"
+    /// Guardia 7-dic-2026 (conv_8101…, conferencia): ElevenLabs manda «...» como turno de Juan cuando solo hubo silencio, y la
+    /// app callaba la respuesta de Alma a ese turno («¿Sigues ahí?» o una repetida). El vigilante creía que Juan esperaba:
+    /// a los 10 s mandaba el recordatorio y a los 20 s reabría la llamada sin nada pendiente. Ahora solo un turno con palabras
+    /// reales arma el vigilante, y una respuesta de Alma cuenta aunque la app la calle.
+    /// Turno real: tiene al menos una letra o un número y no es una nota de la app (las notas van entre paréntesis).
+    static func esTurnoReal(_ texto: String) -> Bool {
+        let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.hasPrefix("(") && t.hasSuffix(")") { return false }
+        return t.contains(where: { $0.isLetter || $0.isNumber })
+    }
+    /// Lo que el vigilante sabe de la conversación: el último turno real de Juan y la última respuesta de Alma (suene o no).
+    struct VigiaRespuesta: Equatable {
+        private(set) var turnoJuan: Date?
+        private(set) var palabras = 0
+        private(set) var respondio: Date?
+        /// Llegó un turno escrito de Juan. Solo lo arma si es real; true si lo armó.
+        @discardableResult mutating func turno(_ texto: String, ahora: Date) -> Bool {
+            guard LlamadaContinua.esTurnoReal(texto) else { return false }
+            turnoJuan = ahora
+            palabras = texto.split(whereSeparator: { $0.isWhitespace }).count
+            return true
+        }
+        /// Alma respondió (aunque la app calle su voz: «¿Sigues ahí?» en calle o conferencia, o una respuesta repetida).
+        mutating func respuesta(ahora: Date) { respondio = ahora }
+    }
 
     static let pedidoTrasCorteBuscando = "(Se cortó la llamada mientras buscabas lo que te pedí. Dime en una frase corta que se cortó y búscalo otra vez ahora, sin preguntarme de nuevo: lo último que se dijo está en tu ficha.)"
 
@@ -409,7 +434,9 @@ enum LlamadaContinua {
     static let preguntasDeSilencio = ["sigues ahi", "siguen ahi", "sigue ahi", "seguis ahi", "sigues ahi juan", "estas ahi", "estan ahi",
                                       "esta ahi", "sigues conmigo", "siguen conmigo", "sigues en linea", "todavia estas", "aun estas",
                                       "me escuchas", "me oyes", "me escuchan", "me oyen", "hay alguien", "se corto", "se cayo",
-                                      "sigues por ahi", "estas por ahi", "estas ocupado", "puedes hablar"]
+                                      "sigues por ahi", "estas por ahi", "estas ocupado", "puedes hablar",
+                                      // Las 10 formas que Alma alterna (Juan, 10-dic-2026; Hub voz.js VOZ_PRESENCIA_)
+                                      "todo bien por ahi", "te perdi", "estas conmigo", "andas por ahi", "me oyes bien"]
     static func esPreguntaDeSilencio(_ texto: String) -> Bool {
         let n = texto.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es"))
             .map { $0.isLetter || $0.isNumber ? String($0) : " " }.joined()

@@ -147,5 +147,17 @@ do {
     revisa(CoroReglas.puedeEntrar(ahora: t0, finVoz: .distantPast), "si Alma no habló, entra a su tiempo")
 }
 
+// Voz local e híbrida (Juan, 10-dic-2026): la música de espera cuando Alma se pone a trabajar, igual que con ElevenLabs.
+do {
+    var r = CoroReglas()
+    let id = CoroReglas.idTrabajoLocal(1)
+    revisa(CoroReglas.esTrabajoLocal(CoroReglas.trabajoLocal) && !CoroReglas.sinEspera.contains(CoroReglas.trabajoLocal) && !CoroReglas.largas.contains(CoroReglas.trabajoLocal), "la voz local trabajando cuenta como una herramienta normal")
+    revisa(id != CoroReglas.idTrabajoLocal(2) && !id.isEmpty, "cada trabajo de la voz local tiene su id")
+    revisa(r.empieza(id, nombre: CoroReglas.trabajoLocal, ahora: t0), "Alma dijo su puente: empieza la espera")
+    revisa(!r.debeSonar(en(2.4)) && r.debeSonar(en(2.5)), "la música entra a los 2,5 s, como con ElevenLabs")
+    revisa(r.termina(id) && !r.debeSonar(en(3)), "llegó la respuesta: la música sale")
+    revisa(!r.empieza("", nombre: "respaldo", ahora: t0), "la charla normal de la voz local (sin id) no trae música")
+}
+
 print(fallos == 0 ? "Todo bien" : "\(fallos) fallos")
 exit(fallos == 0 ? 0 : 1)

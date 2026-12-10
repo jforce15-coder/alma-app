@@ -13,6 +13,7 @@ import WebKit
 ///   { accion: "escucha", que, on }          → «Inicio con escucha activa» → AlmaEscucha.evento({ activada, escuchando })
 ///   { accion: "calle", que }                → Modo calle (que: on · off · estado · ahora · calibrar · probar) (ModoCalle.swift) → AlmaCalle.evento({ activa, fase, … })
 ///   { accion: "avisos", que, tipo, nivel, por } → niveles de las notificaciones → AlmaAvisos.evento({ hablado, telefono })
+///   { accion: "navegador", pos, abrir }      → (con abrir: true abre Google en el navegador)
 ///   { accion: "navegador", pos }             → Alma se llevó a una de las 8 posiciones: barra de búsqueda lista ("" = volvió al centro)
 ///   { accion: "atajos", que, nombre, on }   → Atajos permitidos (AtajosIOS.swift) → AlmaAtajos.evento({ lista, todos })
 ///   { accion: "bloqueo", que, on }          → Bloqueo de rastreadores y anuncios del navegador (que: estado · poner · medir) (Bloqueo.swift)
@@ -32,7 +33,7 @@ import WebKit
 ///   { accion: "rueda", que }                → la rueda de la roca (Hub #1209 T6, RuedaReglas.swift): que = alma · claudio · maricarmen ·
 ///                                              creator → la llamada directa (sin pasar por Alma) o el Modo Creator
 ///   { accion: "prueba", que, texto, id }     → Prueba guiada (PruebaGuiada.swift, Hub #1063): hola · decir · escuchar · callar
-///                                              → AlmaPruebaGuiada.evento({ tipo: hola | dicho | oido, id, texto })
+///                                              → AlmaPruebaGuiada.evento({ tipo: hola | empieza | va | dicho | oido, id, texto })
 /// Solo responde a páginas de hub.spacioam.com.
 final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
     static let nombre = "alma"
@@ -132,8 +133,10 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "archivos":   // un archivo nuevo en órbita (Hub archivosorbita.js): la próxima llamada lleva la ficha con él
             if d["que"] as? String == "nuevo" { VozNativa.shared.fichaVieja() }
         case "navegador":   // llevaste a Alma hacia un lado en el inicio: se abre el navegador con la búsqueda lista
-            // Con «abrir» (el botón Navegador del inicio): se abre el navegador de una vez, en su pestaña.
-            NotificationCenter.default.post(name: .modoNavegador, object: (d["abrir"] as? Bool) == true ? "abrir" : (d["pos"] as? String ?? ""))
+            // Con abrir: true (el icono del navegador): se abre Google de una vez. En el iPad la barra sola no llegaba a
+            // tomar el teclado y se cerraba: el icono «no hacía nada» (Juan, 7-dic-2026); con pestañas, ContentView lo manda a nav.abrirNavegador().
+            if (d["abrir"] as? Bool) == true { NotificationCenter.default.post(name: .modoNavegador, object: "abrir") }
+            else { NotificationCenter.default.post(name: .modoNavegador, object: d["pos"] as? String ?? "") }
         case "atajos":   // Ajustes → «Atajos permitidos» (AtajosIOS.swift): { que: "estado" | "agregar" | "quitar" | "todos", nombre, on }
             switch d["que"] as? String ?? "" {
             case "agregar": AtajosPermitidos.agregar(d["nombre"] as? String ?? "")

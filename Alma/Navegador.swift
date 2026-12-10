@@ -545,12 +545,28 @@ extension Navegador {
 // MARK: - Navegación
 
 extension Navegador: WKNavigationDelegate {
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, preferences: WKWebpagePreferences,
+                 decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
+        // PedidosYa en el iPhone va como en una computadora (NavegadorReglas.escritorio): el agente se cambia antes de
+        // pedir la página (se cancela y se vuelve a pedir, ya con el agente nuevo) y la página se muestra en modo escritorio.
+        if navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url, NavegadorReglas.esWeb(u.scheme?.lowercased() ?? "") {
+            let v = ProcessInfo.processInfo.operatingSystemVersion
+            let telefono = UIDevice.current.userInterfaceIdiom == .phone
+            if let nuevo = NavegadorReglas.cambioDeAgente(host: u.host ?? "", actual: webView.customUserAgent, telefono: telefono, metodo: navigationAction.request.httpMethod,
+                                                          atrasAdelante: navigationAction.navigationType == .backForward,
+                                                          escritorio: NavegadorReglas.agenteEscritorio(mayor: v.majorVersion, menor: v.minorVersion)) {
+                webView.customUserAgent = nuevo.isEmpty ? nil : nuevo
+                decisionHandler(.cancel, preferences)
+                webView.load(navigationAction.request)
+                return
+            }
+            if telefono, NavegadorReglas.escritorio(u.host ?? "") { preferences.preferredContentMode = .desktop }
+        }
         Navegador.decidir(navigationAction) { [weak self] pol in
             if pol != .cancel, webView === self?.web, navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url, self?.taparCarga(hacia: u) == true {
                 self?.cargaTapada = true; Portal.shared.cubrir(desde: self?.puntoRoca?())
             }
-            decisionHandler(pol)
+            decisionHandler(pol, preferences)
         }
     }
 
@@ -628,9 +644,12 @@ extension Navegador: WKNavigationDelegate {
     /// Juan, 7-dic-2026: un sitio (PedidosYa) lo sacaba de Alma para abrir su propia app. Dos candados (NavegadorReglas.abreApp):
     ///  · una página web nunca salta a la app de ese sitio (enlace universal): se sigue aquí, sin probar la app;
     ///  · un esquema de otra app (sitio://…) solo se abre si Juan tocó ese enlace, no cuando la página lo dispara sola.
+    /// La última app que una página quiso abrir sola y se frenó (para que Alma se entere y no diga «se ve igual»).
+    static var frenada: (esquema: String, t: Date)?
     static func decidir(_ accion: WKNavigationAction, _ decision: @escaping (WKNavigationActionPolicy) -> Void) {
         if let u = accion.request.url, let s = u.scheme?.lowercased(), !NavegadorReglas.esWeb(s) {
             if NavegadorReglas.abreApp(esquema: s, tocado: accion.navigationType == .linkActivated) { UIApplication.shared.open(u) }
+            else { frenada = (esquema: s, t: Date()) }   // Alma lo dice después del toque (ManosAlma.resultado)
             decision(.cancel); return
         }
         decision(sinApp)

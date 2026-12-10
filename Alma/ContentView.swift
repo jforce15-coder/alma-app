@@ -63,7 +63,7 @@ struct ContentView: View {
                 let pos = n.object as? String ?? ""
                 // El botón Navegador del inicio (Juan, 7-dic-2026): abre el navegador en su pestaña (Google, si no hay ninguna).
                 if pos == "abrir" { nav.pedirBusqueda = false; barraEnInicio = false; nav.abrirNavegador(); return }
-                if Navegador.posiciones.contains(pos) { nav.guardarPosicion(pos); barraEnInicio = true; nav.pedirBusqueda = true }
+                else if Navegador.posiciones.contains(pos) { nav.guardarPosicion(pos); barraEnInicio = true; nav.pedirBusqueda = true }
                 else { nav.pedirBusqueda = false; barraEnInicio = false }
             }
             .background(Color.almaFondo)
@@ -151,7 +151,7 @@ struct ContentView: View {
     private var conRoca: some View {
         pantalla
             .overlay { karaokeMinimizado }   // la llamada con su pantalla abajo: el karaoke sigue junto a la roca
-            .onChange(of: nav.enInicio) { _, en in nav.mostrarBarra(); if !en { barraEnInicio = false } }   // cada pantalla empieza con la barra a la vista
+            .onChange(of: nav.enInicio) { _, en in nav.mostrarBarra(); if !en { barraEnInicio = false; macro.pedirMejoras() } }   // al abrir el navegador: las directas a prueba (mejora continua T5)   // cada pantalla empieza con la barra a la vista
             .onChange(of: nav.esSpacio) { _, s in roca.web.isHidden = s; if !s { roca.abajo(textoActivo) } }   // al salir: a tu lugar (por si la moviste en el inicio)
             // Con el teclado arriba (un cuadro de texto de la página o la barra), Alma va abajo al centro; al terminar, vuelve a su lugar.
             .onChange(of: textoActivo) { _, on in alma(abajo: on) }
@@ -331,8 +331,9 @@ struct ContentView: View {
                 }
                 // El botón Macro (Juan, 7-dic-2026): con la lista abierta, lo toca y le enseña a Alma el recorrido haciéndolo una vez.
                 if !nav.enInicio && !nav.esSpacio && !macro.aLaVista && nav.privada == nil {
-                    BotonMacro(recetas: macro.recetas, ensenar: { macro.ensenar(); capturar() },
-                               repetir: { macro.repetir($0) }, olvidar: { macro.olvidar($0) })
+                    BotonMacro(recetas: macro.recetas, ensenar: { macro.ensenar(); capturar() }, recorrer: { macro.recorrerTarjetas(filtro: $0) },
+                               repetir: { macro.repetir($0) }, olvidar: { macro.olvidar($0) },
+                               originales: macro.originales, probar: { macro.probarDirecta($0) }, deshacer: { macro.deshacer($0) })
                         .padding(.trailing, 6).padding(.top, 4)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .transition(.opacity)
@@ -556,8 +557,15 @@ extension BarraDireccion {
 struct BotonMacro: View {
     let recetas: [MacroReglas.Receta]
     let ensenar: () -> Void
+    /// Recorrer las tarjetas de la lista abierta (sin llamada): el texto que deben traer, o vacío para todas.
+    let recorrer: (String) -> Void
     let repetir: (MacroReglas.Receta) -> Void
     let olvidar: (MacroReglas.Receta) -> Void
+    /// Mejora continua (Hub specs/2026-12-08-mejora-continua, T5): la versión directa a prueba va al lado de su Macro y,
+    /// cuando la reemplaza, la original queda 30 días para Deshacer.
+    let originales: [MacroReglas.Respaldo]
+    let probar: (MacroReglas.Receta) -> Void
+    let deshacer: (MacroReglas.Respaldo) -> Void
 
     /// Con su nombre y en coral (Juan, 7-dic-2026: «debe ser más notorio. Pasa desapercibido»).
     private var icono: some View {
@@ -573,26 +581,46 @@ struct BotonMacro: View {
             .contentShape(Rectangle())
     }
 
+    @State private var pedirTarjetas = false
+    @State private var textoTarjetas = ""
+
     var body: some View {
-        if recetas.isEmpty {
-            Button(action: ensenar) { icono }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Macro: enseñarle a Alma un recorrido para que lo repita")
-        } else {
-            Menu {
+        Menu {
+            if !recetas.isEmpty {
                 Section("Repetir una macro guardada") {
                     ForEach(recetas) { r in
                         Button { repetir(r) } label: { Label(r.nombre, systemImage: "play.fill") }
+                        if r.candidata != nil {
+                            Button { probar(r) } label: { Label(r.nombre + " · directa (a prueba)", systemImage: "bolt.fill") }
+                        }
                     }
                 }
-                Button(action: ensenar) { Label("Enseñar una nueva", systemImage: "plus") }
+            }
+            if !originales.isEmpty {
+                Section("Deshacer (30 días)") {
+                    ForEach(originales, id: \.original.id) { o in
+                        Button { deshacer(o) } label: { Label("Volver a la original de «\(o.original.nombre)»", systemImage: "arrow.uturn.backward") }
+                    }
+                }
+            }
+            Button { textoTarjetas = ""; pedirTarjetas = true } label: { Label("Recorrer las tarjetas de esta lista", systemImage: "rectangle.stack") }
+            Button(action: ensenar) { Label("Enseñarle una a Alma (con llamada)", systemImage: "plus") }
+            if !recetas.isEmpty {
                 Menu {
                     ForEach(recetas) { r in
                         Button(role: .destructive) { olvidar(r) } label: { Label(r.nombre, systemImage: "trash") }
                     }
                 } label: { Label("Borrar una guardada", systemImage: "trash") }
-            } label: { icono }
-            .accessibilityLabel("Macro: repetir un recorrido guardado o enseñar uno nuevo")
+            }
+        } label: { icono }
+        .accessibilityLabel("Macro: recorrer una lista, repetir un recorrido guardado o enseñar uno nuevo")
+        .alert("Recorrer las tarjetas", isPresented: $pedirTarjetas) {
+            TextField("Texto que deben traer (ej. de nov)", text: $textoTarjetas)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("Empezar") { recorrer(textoTarjetas) }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Alma abre una por una las tarjetas de esta lista (pedidos, reservas), guarda fecha, monto y dirección, y vuelve. Solo lee. Deja el texto vacío para recorrerlas todas.")
         }
     }
 }

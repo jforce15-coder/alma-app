@@ -11,6 +11,7 @@ import Foundation
 ///     pausa la música (iOS se lo da a la app que suena) y con eso el anillo vuelve a Alma.
 ///   · Si no se puede (con el teléfono bloqueado iOS no deja abrir el micrófono otra vez, u otra app no suelta el audio), una
 ///     notificación: «Abre Alma para que el anillo vuelva a funcionar». Una sola vez hasta que vuelva a funcionar.
+///   · Si el micrófono no se deja abrir al quedar lista (-3), los cambios de ruta esperan 30 s y, tras 3 fallos, hasta abrir la app (guardia 8-dic-2026).
 ///   · Los pasos de la voz (voz_pasos) van al Hub con los avisos (vozAvisos), sin datos personales, para el diagnóstico.
 enum AnilloVuelve {
     enum Evento: Equatable {
@@ -93,6 +94,26 @@ enum AnilloVuelve {
     static func revivirAlReacomodar(enLlamada: Bool, ultimoFallo: Date, ahora: Date, otraSuena: Bool) -> Bool {
         if enLlamada { return true }
         return !otraSuena && ahora.timeIntervalSince(ultimoFallo) >= pausaTrasFallo
+    }
+
+    /// Guardia 8-dic-2026 (bucle con la app a la vista, 14 vueltas cada 5-6 s: «Cambió la salida de audio: el anillo vuelve» →
+    /// «No pude dejar listo el micrófono (-3)»). Dejar lista a Alma vuelve a poner la sesión de audio y eso provoca otro cambio
+    /// de ruta; si el micrófono no se deja abrir (-3, el formato a medio cambiar, p. ej. un Bluetooth a medias), se repetía sin
+    /// fin. Ahora, tras un fallo, los cambios de ruta no vuelven a intentar hasta pasados `pausaTrasFallo` (30 s), y tras
+    /// `fallosSeguidosMax` fallos seguidos se deja de intentar por ruta hasta abrir la app o hasta que termine una interrupción.
+    static let fallosSeguidosMax = 3
+    static func intentarPorRuta(fallosSeguidos: Int, ultimoFallo: Date, ahora: Date) -> Bool {
+        if fallosSeguidos <= 0 { return true }
+        if fallosSeguidos >= fallosSeguidosMax { return false }
+        return ahora.timeIntervalSince(ultimoFallo) >= pausaTrasFallo
+    }
+    /// El paso «el anillo deja de intentarlo» se anota una sola vez: justo al llegar al máximo (no uno por vuelta).
+    static func anotaRendido(fallosSeguidos: Int) -> Bool { fallosSeguidos == fallosSeguidosMax }
+    /// El paso del fallo con la salida, la entrada y las dos frecuencias (para saber qué ruta lo provoca). Lleva «anillo» para
+    /// que cuente en los pasos del anillo (LlamadaContinua.guardar guarda como mucho 15) y no saque a los de la voz. Sin nombres
+    /// de aparatos: solo el tipo de puerto (p. ej. BluetoothHFP). Cabe en PasosAnillo.largo (140) con la hora.
+    static func notaFallo(codigo: Int, salida: String, entrada: String, escucha: Double, microfono: Double, intentos: Int) -> String {
+        "El anillo no pudo abrir el micrófono (\(codigo)) · salida \(salida) · entrada \(entrada) · escucha \(Int(escucha)) Hz · mic \(Int(microfono)) Hz · fallo \(intentos)"
     }
 
     /// ¿Se puede poner la escucha del micrófono con este formato? (guardia 23-nov-2026: en llamada con el Bluetooth del carro,

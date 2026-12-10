@@ -20,6 +20,29 @@ enum PruebaGuiadaReglas {
         return ["alma", "claudio", "maricarmen"].contains(v) ? v : "alma"
     }
 
+    /// Narrar con la voz que suena (Juan, 8-dic-2026: «siempre tiene que estar sincronizado con la voz, no con la lectura del
+    /// texto»; Hub Decisión 019, docs/decisiones/019-narrar-con-la-voz.md). La página pide en su «hola» los eventos que
+    /// entiende (`eventos: ["empieza", "va"]`, js/sa-prueba.js); solo a esa se le avisa cuándo EMPIEZA a sonar la voz (y con
+    /// eso enciende la roca y el texto) y qué palabra suena. Una página vieja tomaría cualquier evento con su id como el fin.
+    static func eventosPedidos(_ x: Any?) -> Set<String> {
+        guard let l = x as? [Any] else { return [] }
+        return Set(l.compactMap { $0 as? String }.filter { ["empieza", "va"].contains($0) })
+    }
+
+    /// «empieza»: el audio empezó a sonar (nil si la página no lo pidió), con lo que dura en segundos si se sabe.
+    static func empieza(id: String, duracion: Double?, pedidos: Set<String>) -> [String: Any]? {
+        guard pedidos.contains("empieza"), !id.isEmpty else { return nil }
+        var e: [String: Any] = ["tipo": "empieza", "id": id]
+        if let d = duracion, d.isFinite, d > 0 { e["duracion"] = (d * 1000).rounded() / 1000 }
+        return e
+    }
+
+    /// «va»: la palabra que suena (la voz del iPhone), como índice en lo que se dice (nil si la página no lo pidió).
+    static func va(id: String, indice: Int, pedidos: Set<String>) -> [String: Any]? {
+        guard pedidos.contains("va"), !id.isEmpty, indice >= 0 else { return nil }
+        return ["tipo": "va", "id": id, "i": indice]
+    }
+
     /// Cuánto se espera a que la voz local arme la frase entera antes de pasar a la del iPhone (s).
     static func espera(_ t: String) -> Double { min(20, max(5, 4 + Double(t.count) / 25)) }
 

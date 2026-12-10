@@ -58,6 +58,13 @@ jobs:
           SUMAS
           ls -l Modelos/Calle
 
+      # El vínculo de la llamada con el Hub: 3 intentos solo si el Hub no contestó (Hub #1485).
+      - name: Probar el vínculo de la llamada
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/VinculoReglas.swift Pruebas/Vinculo/main.swift -o /tmp/vinculo
+          /tmp/vinculo
+
       # La lógica pura del oído del Modo calle (ganancia, voces cortas, respaldo, pista): se prueba sola en segundos.
       - name: Probar el oído del Modo calle
         if: env.SUBIR != 'true'
@@ -106,8 +113,9 @@ jobs:
         if: env.SUBIR != 'true'
         run: |
           # El micrófono y el colgar por silencio pasan por SoloTextoReglas (no por un «!mudo» suelto que olvide el solo texto).
-          if ! grep -q "SoloTextoReglas.mandaMicrofono(modoTexto" Alma/VozNativa.swift || ! grep -q "SoloTextoReglas.cuelgaPorSilencio(self.modoTexto" Alma/VozNativa.swift || ! grep -q '"solotexto"' Alma/Puente.swift; then
-            echo "::error::Solo texto: el micrófono (SoloTextoReglas.mandaMicrofono), el colgar por silencio (SoloTextoReglas.cuelgaPorSilencio) y el puente «solotexto» tienen que pasar por SoloTextoReglas."; exit 1
+          # El vigía no reabre el micrófono en solo texto ni en mudo (guardia 7-dic-2026).
+          if ! grep -q "SoloTextoReglas.mandaMicrofono(modoTexto" Alma/VozNativa.swift || ! grep -q "SoloTextoReglas.cuelgaPorSilencio(self.modoTexto" Alma/VozNativa.swift || ! grep -q "SoloTextoReglas.vigilaMicrofono(self.modoTexto" Alma/VozNativa.swift || ! grep -q '"solotexto"' Alma/Puente.swift; then
+            echo "::error::Solo texto: el micrófono (SoloTextoReglas.mandaMicrofono), el vigía del micrófono (SoloTextoReglas.vigilaMicrofono), el colgar por silencio (SoloTextoReglas.cuelgaPorSilencio) y el puente «solotexto» tienen que pasar por SoloTextoReglas."; exit 1
           fi
           xcrun swiftc Alma/SoloTextoReglas.swift Pruebas/SoloTexto/main.swift -o /tmp/solo-texto
           /tmp/solo-texto
@@ -125,6 +133,9 @@ jobs:
       - name: Probar el Navegador de Alma
         if: env.SUBIR != 'true'
         run: |
+          if grep -qF '|\/order)/i' Alma/ManosAlma.swift || ! grep -q "var LEER_URL" Alma/ManosAlma.swift; then
+            echo "::error file=Alma/ManosAlma.swift::Ver un pedido o una factura solo lee: RIESGO_URL no lleva «/order» suelto (atrapa order-details de PedidosYa) y LEER_URL tiene que existir."; exit 1
+          fi
           xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Pruebas/Navegador/main.swift -o /tmp/navegador
           /tmp/navegador
 
@@ -142,6 +153,24 @@ jobs:
           # El botón Macro: Juan enseña haciéndolo una vez; la app le cuenta a Alma cada toque y Alma no toca mientras tanto.
           if ! grep -q 'ensenar: { macro.ensenar(); capturar() }' Alma/ContentView.swift || ! grep -q 'self.recetas = MacroReglas.guardar(receta, en: self.recetas)' Alma/Macro.swift || ! grep -q 'Macro.shared.vioToque(d)' Alma/Navegador.swift || ! grep -q 'if Macro.shared.ensenando, NavegadorReglas.actuan.contains(nombre)' Alma/ManosAlma.swift; then
             echo "::error::El botón Macro tiene que empezar la enseñanza (macro.ensenar y la llamada), la app tiene que anotar los toques de Juan (Macro.shared.vioToque) Alma no puede tocar la página mientras él enseña y cada macro enseñada queda guardada para repetirla."; exit 1
+          fi
+          # Mejora continua (Hub specs/2026-12-08-mejora-continua, T2 y T3): al Hub solo va la forma de la Macro guardada
+          # (MacroReglas.paraHub) y el recibo de cada corrida (MacroReglas.reciboCorrida); nunca lo leído de las páginas.
+          if ! grep -q 'alHub("macroGuardada", "forma", MacroReglas.paraHub(r, leccion: leccion))' Alma/Macro.swift || [ "$(grep -c 'self.mandarForma(receta, antes: antes)' Alma/Macro.swift)" -lt 2 ] || ! grep -q 'mandarForma(r, antes: antes)' Alma/Macro.swift; then
+            echo "::error file=Alma/Macro.swift::Cada Macro guardada (recorrido, tarjetas y guía) manda su forma al Hub con MacroReglas.paraHub, nunca la receta ni lo leído."; exit 1
+          fi
+          if ! grep -q 'alHub("macroCorrida", "recibo", r)' Alma/Macro.swift || ! grep -q 'if e == .terminada || e == .quieta, let ini = inicioCorrida { inicioCorrida = nil; mandarRecibo(desde: ini) }' Alma/Macro.swift; then
+            echo "::error file=Alma/Macro.swift::Cada corrida que termina, para o falla deja su recibo (MacroReglas.reciboCorrida) una sola vez."; exit 1
+          fi
+          if grep -n 'alHub(' Alma/Macro.swift | grep -v 'func alHub' | grep -q 'hallazgos\|plan.urls\|texto'; then
+            echo "::error file=Alma/Macro.swift::Al Hub no van hallazgos, enlaces ni textos de las páginas: solo paraHub y reciboCorrida."; exit 1
+          fi
+          # T5 (R-04): al abrir el navegador se piden las directas a prueba; una directa solo reemplaza a su original por
+          # MacroReglas.mejoras (que pasa por MacroReglas.reemplaza: «Funcionó» y una corrida igual o mejor). En Alma/Macro.swift la
+          # directa solo se arma para correrla una vez a prueba (repetir), nunca para guardarla.
+          if ! grep -q 'macro.pedirMejoras()' Alma/ContentView.swift || ! grep -q 'MacroReglas.mejoras(self.recetas, respaldos: self.originales, m, ahora: Date())' Alma/Macro.swift \
+             || [ "$(grep -c 'MacroReglas.directa(' Alma/Macro.swift)" -ne 1 ] || grep -q 'MacroReglas.reemplaza(' Alma/Macro.swift; then
+            echo "::error file=Alma/Macro.swift::La versión directa solo reemplaza a la original con MacroReglas.mejoras (Funcionó y una corrida igual o mejor); se pide al abrir el navegador (macro.pedirMejoras) y en Alma/Macro.swift solo se arma para correrla a prueba."; exit 1
           fi
           xcrun swiftc Alma/MacroReglas.swift Pruebas/Macro/main.swift -o /tmp/macro
           /tmp/macro
