@@ -760,6 +760,15 @@ jobs:
           xcrun swiftc Alma/DiagnosticoAnilloPuro.swift Pruebas/DiagnosticoAnillo/main.swift -o /tmp/diagnostico-anillo
           /tmp/diagnostico-anillo
 
+      # Explorador del estabilizador (Juan, 11-dic-2026, opción B: su DJI Osmo Mobile 3): los paquetes de giro salen byte a
+      # byte como los de om-research (el programa público que giró un OM3), con sus dos CRC de DJI y los topes del Onboard SDK;
+      # lo que llega partido o pegado se arma bien, un CRC malo se avisa y el registro cabe en el Hub sin nombres. Lógica pura.
+      - name: Probar el explorador del estabilizador
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/DiagnosticoAnilloPuro.swift Alma/EstabilizadorReglas.swift Pruebas/Estabilizador/main.swift -o /tmp/estabilizador
+          /tmp/estabilizador
+
       # El ritmo de los avisos hablados (Juan, 17-nov-2026, Hub #670): uno a la vez y el más urgente, silencio de 2 min entre
       # uno y otro, y rotan los tres más urgentes recordando el que sigue pendiente (3 veces o 2 h como mucho). Lógica pura.
       - name: Probar el ritmo de los avisos
