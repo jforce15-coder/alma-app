@@ -125,6 +125,7 @@ enum Estab {
     static let cmdOrientacion: UInt8 = 0x3A   // «Rotate Camera X Axis»
     static let cmdActitud: UInt8 = 0x05       // «Params Get / Push Position»
     static let cmdBotones: UInt8 = 0x57       // «Handheld Stick State Get/Push» (sin documentar: llega ~20 veces por segundo)
+    static let cmdCalibrar: UInt8 = 0x08      // «Gimbal Calibration» (AutoCalibration), de un Phantom 3 / Spark: sin probar en un OM3
     /// Tipo 0x40 = pedido con respuesta: el estabilizador contesta con el mismo número de paquete.
     static let conRespuesta: UInt8 = 0x40
 
@@ -136,12 +137,12 @@ enum Estab {
 
     enum Orden: String, CaseIterable {
         case izquierda, parar, derecha, pasoIzquierda, pasoDerecha, centrar
-        case dormirAlterna, dormir, orientacion, modo0, modo1
+        case dormirAlterna, dormir, orientacion, modo0, modo1, calibrar
 
         /// Los de giro (despacio: 15° o 15°/s) y «Centrar».
         static let giros: [Orden] = [.izquierda, .parar, .derecha, .pasoIzquierda, .pasoDerecha, .centrar]
         /// Los candidatos de la segunda vuelta: públicos, pero sin probar en el OM3 de Juan.
-        static let candidatos: [Orden] = [.dormirAlterna, .dormir, .orientacion, .modo0, .modo1]
+        static let candidatos: [Orden] = [.dormirAlterna, .dormir, .orientacion, .modo0, .modo1, .calibrar]
 
         var titulo: String {
             switch self {
@@ -156,6 +157,7 @@ enum Estab {
             case .orientacion: return "Vertical ↔ horizontal"
             case .modo0: return "Modo 0"
             case .modo1: return "Modo 1"
+            case .calibrar: return "Calibrar (04·08)"
             }
         }
 
@@ -169,6 +171,7 @@ enum Estab {
             case .orientacion: return "04·3A 01 00, probado en un OM3 (hackathon_sciencespo_2026)"
             case .modo0: return "04·4C 00 00: Follow o Lock (las fuentes no coinciden)"
             case .modo1: return "04·4C 01 00: Lock o Follow (las fuentes no coinciden)"
+            case .calibrar: return "04·08 00: «Gimbal Calibration», la autocalibración que lanza la app de DJI en un Phantom 3 (dji-firmware-tools); sin probar en un OM3. Ponlo quieto en la mesa antes"
             }
         }
 
@@ -189,6 +192,8 @@ enum Estab {
             case .orientacion: return Estab.paquete(conjunto: e, cmd: Estab.cmdOrientacion, datos: [0x01, 0x00], seq: seq, tipo: Estab.conRespuesta)
             case .modo0: return Estab.paquete(conjunto: e, cmd: Estab.cmdModo, datos: [0x00, 0x00], seq: seq, tipo: Estab.conRespuesta)
             case .modo1: return Estab.paquete(conjunto: e, cmd: Estab.cmdModo, datos: [0x01, 0x00], seq: seq, tipo: Estab.conRespuesta)
+            // dji-firmware-tools (dji-dumlv1-gimbal.lua, 0x08): un byte con la rutina; 0x00 = «JointCoarse», la primera.
+            case .calibrar: return Estab.paquete(conjunto: e, cmd: Estab.cmdCalibrar, datos: [0x00], seq: seq, tipo: Estab.conRespuesta)
             }
         }
 
@@ -262,6 +267,8 @@ enum Estab {
         case (0x04, 0x05): return "actitud (probable)"
         case (0x04, 0x57): return "botones y joystick (probable)"
         case (0x04, 0x27): return "estado anormal (probable)"
+        case (0x04, 0x08): return "calibración (probable)"
+        case (0x04, 0x30): return "estado de la autocalibración (probable)"
         default: return ""
         }
     }
@@ -641,7 +648,7 @@ enum Estab {
     /// Lo que Juan marca en pantalla. Cada uno cabe en los 20 caracteres del Hub. Los de la segunda vuelta dicen cuántos toques.
     static let gestos = ["joystick", "lo giré a mano", "se movió bien", "al revés", "no se movió",
                          "M ×1", "M ×2", "M ×3", "gatillo ×1", "gatillo ×2", "gatillo ×2 mantener",
-                         "centró bien", "se durmió", "se despertó", "giró a horizontal", "giró a vertical", "pasó a Sport"]
+                         "centró bien", "se durmió", "se despertó", "giró a horizontal", "giró a vertical", "pasó a Sport", "se calibró"]
 
     /// Segundos antes y después de cada marca que se guardan siempre (Juan marca justo después del gesto).
     static let ventana: Double = 3

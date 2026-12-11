@@ -16,10 +16,14 @@ import UIKit
 /// Se conecta con Alma abierta; al irse Alma al fondo con el teléfono desbloqueado (otra app, quizá Mimo) suelta el
 /// estabilizador a los 12 s; con el teléfono bloqueado sigue hasta dormirlo y luego lo suelta. Mientras el explorador está
 /// abierto, se hace a un lado (pausar/seguir) para no pelear por la conexión.
+/// Calibración (Juan, 11-dic-2026; Nivelador.swift y NiveladorReglas.swift): con el nivelador guardado, el reposo y el giro
+/// miran la actitud del estabilizador desde su cero calibrado, y el Sport descuenta el ruido quieto del acelerómetro.
+/// Es de la app: no le manda nada al estabilizador. «Centrar» sigue siendo el recentrado de DJI (04·4C 01 01).
 final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     static let shared = EstabilizadorServicio()
     static let claveId = "estab_id"
     static let claveActivo = "estab_servicio"
+    static let claveCalibracion = "estab_calibracion"
 
     static var hayGuardado: Bool { UserDefaults.standard.string(forKey: claveId) != nil }
 
@@ -36,6 +40,7 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
     @Published private(set) var actitud: Estab.Actitud?
     @Published private(set) var sport = false
     @Published private(set) var notas: [String] = []
+    @Published private(set) var calibracion: Nivelador.Calibracion? = Nivelador.leer(UserDefaults.standard.data(forKey: EstabilizadorServicio.claveCalibracion))
 
     private var central: CBCentralManager?
     private var osmo: CBPeripheral?
@@ -73,6 +78,19 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
         activo = on
         UserDefaults.standard.set(on, forKey: Self.claveActivo)
         if on { nota("Servicio encendido."); arrancar() } else { nota("Servicio apagado."); soltar() }
+    }
+
+    /// El nivelador guarda la calibración (Aceptar). Solo en este iPhone.
+    func guardar(_ c: Nivelador.Calibracion) {
+        calibracion = c
+        if let d = Nivelador.codificar(c) { UserDefaults.standard.set(d, forKey: Self.claveCalibracion) }
+        nota("Calibrado: " + Nivelador.resumen(c) + ".")
+    }
+
+    func borrarCalibracion() {
+        calibracion = nil
+        UserDefaults.standard.removeObject(forKey: Self.claveCalibracion)
+        nota("Calibración borrada: vuelve al cero de fábrica.")
     }
 
     /// El explorador se abre: el servicio suelta la conexión hasta que se cierre.
@@ -138,7 +156,7 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
             if let g = tq.revisar(t: t) { gesto(b, g) }
             toques[b] = tq
         }
-        if reposo.toca(t: t, despierto: Estab.despierto(actitud)) {
+        if reposo.toca(t: t, despierto: Estab.despierto(actitud.map { Nivelador.corregida($0, calibracion) })) {
             mandar(Estab.Orden.dormirAlterna.paquete(seq: seq), "\(Int(Estab.Reposo.tras / 60)) min sin uso: a dormir (04·0D).")
             // Bloqueado y ya dormido: se suelta para no gastar batería; al volver a Alma se conecta otra vez.
             if alFondo { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.soltar() } }
@@ -176,7 +194,7 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
             let u = m.userAcceleration
             let g = (u.x * u.x + u.y * u.y + u.z * u.z).squareRoot()
             if g > 0.08 { self.reposo.uso(t: t) }
-            if let c = self.reglaSport.medir(g, t: t) { self.cambiarSport(c) }
+            if let c = self.reglaSport.medir(Nivelador.sinRuido(g, self.calibracion), t: t) { self.cambiarSport(c) }
             if let l = self.orientacion.medir(gx: m.gravity.x, gy: m.gravity.y, t: t) { self.girarPantalla(l) }
         }
     }
@@ -198,7 +216,7 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
 
     /// M ×2 (o el estabilizador giró el teléfono): la pantalla de Alma gira también, aunque esté el bloqueo de rotación.
     private func girarPantalla(_ l: Estab.Lado) {
-        let gimbal = Estab.horizontal(actitud)
+        let gimbal = Estab.horizontal(actitud.map { Nivelador.corregida($0, calibracion) })
         guard Estab.girarPantalla(lado: l, estabilizador: gimbal) else {
             if gimbal != nil { nota("El iPhone quedó " + l.texto + " y el estabilizador no: la pantalla no se fuerza.") }
             return

@@ -13,7 +13,7 @@ struct ContentView: View {
     @State private var salud = false
     /// Diagnóstico del anillo (Bluetooth): Ajustes → Alma con el anillo (DiagnosticoAnillo.swift).
     @State private var diagAnillo = false
-    /// Explorador del estabilizador (DJI Osmo Mobile 3): Ajustes → Diagnóstico (Estabilizador.swift).
+    /// Explorador del estabilizador (DJI Osmo Mobile 3): ahora en Wearables → Estabilizador → Avanzado; esta hoja queda para el Hub de antes.
     @State private var estabilizador = false
     /// Wearables (Wearables.swift): a pantalla completa; `wearableInicial` abre uno directo («anillo», «lentes», «agregar»).
     @State private var wearables = false
