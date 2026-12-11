@@ -66,6 +66,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// todo naranja (la página lo pinta con el evento «agente»; LlamadaVista, con este valor).
     @Published private(set) var agente: AgenteVoz = .alma { didSet { if agente != oldValue { emitir(["tipo": "agente", "agente": agente.rawValue]) } } }
     private var cambiando = false   // pidiendo la conversación del otro agente
+    // Guardia 11-dic-2026 (Hub #1543): lo que Juan dice mientras la app cambia a Claudio va a Claudio como su primer turno,
+    // y Alma calla en vez de empezar una frase que reconectar() cortaría a la mitad.
+    private var dichoEnCambio: [String] = []
+    private var callarEnCambio = false
     private var volviendo = false   // la conversación que conecta es Alma que vuelve de Claudio: cierra en una frase
     private var juanDijo: Date?      // la última vez que Juan dijo algo (para no colgar sobre él tras la vuelta de Claudio)
     // Guardia 18-nov-2026: el último turno de Juan que llegó a ElevenLabs, cuántas palabras traía y la última respuesta de la
@@ -1357,6 +1361,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if let l = ClaudioLocal(ficha: ficha) {
                 local = l
                 l.paso = { [weak self] t in self?.paso(t) }
+                l.pasosYa = { [weak self] in self?.mandarPasosYa() }
+                if let t = AgenteVoz.dichoAlCambiar(dichoEnCambio) { l.turnoPendiente = t }
+                dichoEnCambio = []
                 l.conVoz = { [weak self] in self.map { SoloTextoReglas.suena($0.modoTexto) } ?? true }   // en solo texto, su texto sale al momento (ClaudioLocalReglas.textoAlMomento)
                 l.alEvento = { [weak self, weak l] ev in
                     guard let self, let l, self.local === l else { return }   // uno viejo (ya volvió Alma o colgó) no cuenta
@@ -1364,6 +1371,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 }
                 inicioEnviado = true; saludoDesde = nil; colaVoz = []
                 l.empezar()
+                mandarPasosYa()   // Hub #1543: «Claudio local · …» sube al momento, no a los 45 s
                 return
             }
             fallo(ClaudioLocal.falta(ficha) ?? "Claudio local no está listo, y Claudio solo habla con voz local."); return
@@ -1790,6 +1798,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if agente == .alma, !enRespaldo, let id = ev["conversation_id"] as? String { vincular(id) }   // Claudio: el Hub lo reconoce por su firma; la voz de respaldo ya va por el Chat con Alma
             if agente == .claudio, let id = ev["conversation_id"] as? String { idClaudio = id; pedirPanelClaudio(intento: 0) }   // Panel de Claudio: la lista al entrar
         case "audio":
+            if callarEnCambio { break }   // Hub #1543: Juan habló durante el cambio a Claudio; Alma no empieza otra frase
             let ev = j["audio_event"] as? [String: Any] ?? [:]
             let eid = (ev["event_id"] as? NSNumber)?.intValue
             if filtro.callado(eid) { break }   // una respuesta callada (comando, repetida, «¿sigues ahí?») no suena, llegue cuando llegue
@@ -1900,6 +1909,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             let ev = j["user_transcription_event"] as? [String: Any] ?? [:]
             // El aviso que la app le pasó a Alma (decirEnLlamada) no es un turno de Juan: ni chat, ni tarjeta, ni «Juan espera».
             if let t = ev["user_transcript"] as? String, MomentoAviso.esAvisoDeLaApp(t) { break }
+            if cambiando, agente == .alma, let t = ev["user_transcript"] as? String, AgenteVoz.dichoAlCambiar([t]) != nil {   // Hub #1543
+                dichoEnCambio.append(t); callarEnCambio = true
+                paso("Hablaste mientras cambiaba a Claudio: se lo paso a él")
+                break
+            }
             if let t = ev["user_transcript"] as? String {
                 if FiltroVoz.normalizar(t).isEmpty { filtro.silencio() } else { filtro.juanHablo(t) }   // tras un silencio, Alma no repite lo que ya dijo
                 if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { sinVozPregunta = false; respuestaDeAviso = false }
@@ -2423,7 +2437,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         if let c = causaLocal { causaLocal = nil; reportarLocal("sale", c, detalle: "terminó la llamada") }   // Respaldo de voz local
         relojEspera?.invalidate(); relojEspera = nil; espera = nil
         conferencia = nil; textoInicial = nil; alOir = false; pantalla = nil; vistaPendiente = nil; porAviso = nil
-        cambiando = false; volviendo = false; reabierta = nil; despedidaDesde = nil; ultimaDespedida = nil; endCallVisto = false
+        cambiando = false; callarEnCambio = false; dichoEnCambio = []; volviendo = false; reabierta = nil; despedidaDesde = nil; ultimaDespedida = nil; endCallVisto = false
         reglasTarjeta.terminar(); publicarTarjeta(); idLlamada = nil; idClaudio = nil   // lo que hubo queda en el Chat con Alma (lo guarda el Hub)
         avisoPantalla.forEach { NotificationCenter.default.removeObserver($0) }; avisoPantalla = []
         // Minimizada (Juan, 10-dic-2026): termina con la llamada; la sesión se suelta abajo como siempre.
@@ -2454,6 +2468,12 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         grabadoSono = false; finGrabado = .distantPast
         if habia { if !avisoSonando { sonido("alma-fin") }; fichaLista = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in self?.buscarAvisos() } }
         estado = .apagada
+        // Guardia 11-dic-2026 (Hub #1543): tras hablar con Claudio no subió ni el cierre; los pasos van al colgar, con tiempo de fondo.
+        if habia {
+            var bt = UIBackgroundTaskIdentifier.invalid
+            bt = UIApplication.shared.beginBackgroundTask(withName: "pasos al colgar") { UIApplication.shared.endBackgroundTask(bt); bt = .invalid }
+            buscarAvisos { if bt != .invalid { UIApplication.shared.endBackgroundTask(bt); bt = .invalid } }
+        }
         if agente != .alma { agente = .alma }   // colgó con Claudio: vuelve el halo de Alma (después de «apagada»: la página ya cerró la llamada)
         if modoAnillo || unRato { quedarLista(); DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.fichaLista = nil; self?.precargarSiToca() } }
         else { apagar() }
@@ -2472,7 +2492,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private func cambiarAgente(_ nuevo: AgenteVoz, motivo: String) {
         guard !cambiando, estado == .hablando, let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"),
               let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else { return }
-        cambiando = true
+        cambiando = true; dichoEnCambio = []; callarEnCambio = false
         let llamada = inicioLlamada, pedido = Date()
         paso("Cambiando a " + nuevo.nombre)
         var ficha: [String: Any]?, error: String?
@@ -2488,7 +2508,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] t in
             guard let self, self.inicioLlamada == llamada, self.estado == .hablando else { t.invalidate(); return }   // colgó: terminar() ya lo dejó en cero
             if let e = error {
-                t.invalidate(); self.cambiando = false; self.paso("No se pudo cambiar a " + nuevo.nombre + ": " + e)
+                t.invalidate(); self.cambiando = false; self.callarEnCambio = false; self.paso("No se pudo cambiar a " + nuevo.nombre + ": " + e)
                 self.mandar(["type": "contextual_update", "text": "No se pudo " + (nuevo == .claudio ? "pasar con Claudio" : "volver con Alma") + ": " + e + ". Díselo a Juan en una frase y sigue tú."])
                 return
             }
@@ -2496,7 +2516,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             t.invalidate()
             // Solo voz local (Juan, 19-nov-2026): sin Claudio local no se abre su agente de ElevenLabs; sigue Alma y dice qué falta.
             if nuevo == .claudio, let falta = ClaudioLocal.falta(f) {
-                self.cambiando = false; self.paso("Claudio local no está listo: sigue Alma, sin ElevenLabs (" + falta + ")")
+                self.cambiando = false; self.callarEnCambio = false; self.paso("Claudio local no está listo: sigue Alma, sin ElevenLabs (" + falta + ")")
                 self.mandar(["type": "contextual_update", "text": "No se pudo pasar con Claudio: Claudio solo habla con voz local y ahora no está lista. Díselo a Juan en una frase: «" + falta + "» y sigue tú."])
                 return
             }
@@ -2597,7 +2617,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         volviendo = nuevo == .alma
         agente = nuevo
         estado = .conectando
-        cambiando = false
+        cambiando = false; callarEnCambio = false
+        if nuevo != .claudio { dichoEnCambio = [] }
         paso("Conectando con " + nuevo.nombre)
         conectar(agente: ficha["agent_id"] as? String ?? "", ficha: ficha)
     }

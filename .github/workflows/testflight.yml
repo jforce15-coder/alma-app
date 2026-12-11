@@ -450,6 +450,9 @@ jobs:
         run: |
           xcrun swiftc Alma/AgenteVoz.swift Alma/ClaudioLocalReglas.swift Pruebas/ClaudioLocal/main.swift -o /tmp/claudio-local
           /tmp/claudio-local
+          # Hub #1543: lo dicho al cambiar pasa a Claudio y su cierre llega a la traza de voz.
+          if ! grep -q 'AgenteVoz.dichoAlCambiar(' Alma/VozNativa.swift; then echo "::error::VozNativa: lo que Juan dice mientras cambia a Claudio debe pasar a Claudio (AgenteVoz.dichoAlCambiar en el arranque de Claudio local)"; exit 1; fi
+          if ! grep -q 'registroFin(' Alma/ClaudioLocal.swift; then echo "::error::ClaudioLocal: al parar con Claudio manda su cierre (ClaudioLocalReglas.registroFin, evento claudio_fin)"; exit 1; fi
       # Voz de respaldo de Alma (Hub #657): cuándo entra (solo con problemas de conexión), cuándo vuelve a su voz, qué va al
       # Hub y lo que se guarda sin internet. Lógica pura.
       - name: Probar la voz de respaldo
