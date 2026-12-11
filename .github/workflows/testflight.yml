@@ -634,6 +634,15 @@ jobs:
           grep -q 'frame(height: FranjaReglas.alto(arriba: arribaVentana))' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::la franja de arriba del inicio debe medir FranjaReglas.alto (si no, tapa los botones de la página)"; exit 1; }
           ! grep -q 'Color.clear.contentShape(Rectangle()).frame(maxWidth: .infinity).frame(height: 28)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::volvió la franja fija de 28 pt debajo de la hora: tapa los botones de arriba de la página"; exit 1; }
 
+      - name: Probar el teclado del iPad
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/TecladoReglas.swift Pruebas/Teclado/main.swift -o /tmp/teclado
+          /tmp/teclado
+          grep -q 'case TecladoReglas.accion:' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::el Puente debe contestar { accion: \"teclado\" } con AlmaEscritorio.teclado (Modo tableta o Modo escritorio)"; exit 1; }
+          grep -q 'forName: Teclado.cambio' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::el Puente debe avisarle a la página cada vez que se conecta o se quita el teclado"; exit 1; }
+          grep -q 'GCKeyboardDidConnect' Alma/Teclado.swift && grep -q 'GCKeyboardDidDisconnect' Alma/Teclado.swift || { echo "::error file=Alma/Teclado.swift::el teclado se mira con los avisos de GameController al conectar y desconectar"; exit 1; }
+
       - name: Probar la rueda de la roca
         if: env.SUBIR != 'true'
         run: |
