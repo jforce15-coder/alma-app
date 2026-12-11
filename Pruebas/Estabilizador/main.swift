@@ -49,6 +49,8 @@ let candidatos: [Estab.Orden: String] = [
     .orientacion: "55 0f 04 a2 02 04 07 00 40 04 3a 01 00 c7 11",
     .modo0: "55 0f 04 a2 02 04 07 00 40 04 4c 00 00 1e 5e",
     .modo1: "55 0f 04 a2 02 04 07 00 40 04 4c 01 00 c6 47",
+    // Calibración: 04·08 00 (dji-firmware-tools), un solo byte de datos; la cabecera 55 0e 04 66 es la de los paquetes reales de 14 bytes.
+    .calibrar: "55 0e 04 66 02 04 07 00 40 04 08 00 5a 92",
 ]
 for (o, h) in candidatos {
     revisa(o.paquete(seq: 7) == hexa(h), "«" + o.titulo + "» con número 7: " + ver(o.paquete(seq: 7)))

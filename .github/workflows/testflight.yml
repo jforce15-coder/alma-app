@@ -790,6 +790,20 @@ jobs:
           xcrun swiftc Alma/DiagnosticoAnilloPuro.swift Alma/EstabilizadorReglas.swift Pruebas/Estabilizador/main.swift -o /tmp/estabilizador
           /tmp/estabilizador
 
+      # El nivelador (Juan, 11-dic-2026): la calibración del estabilizador con la roca. Los ángulos por la gravedad del
+      # iPhone, el suavizado, ±1° y quieto 1 s para «nivelado» (con histéresis), lo que se guarda al aceptar (el cero del
+      # estabilizador contra el iPhone, solo si es razonable) y lo que usan el reposo, el giro y el Sport. Es de la app:
+      # no le manda nada al estabilizador. Y la pantalla usa la roca de verdad (RocaAlma), sin luz encima.
+      - name: Probar el nivelador
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/DiagnosticoAnilloPuro.swift Alma/EstabilizadorReglas.swift Alma/NiveladorReglas.swift Pruebas/Nivelador/main.swift -o /tmp/nivelador
+          /tmp/nivelador
+          grep -q 'RocaAlma(diametro: diametro, luzColor:' Alma/Nivelador.swift || { echo "::error file=Alma/Nivelador.swift::El nivelador usa la roca de verdad (RocaAlma) y su brillo se tiñe con luzColor al nivelarse."; exit 1; }
+          grep -q 'accessibilityReduceMotion' Alma/Nivelador.swift || { echo "::error file=Alma/Nivelador.swift::El nivelador respeta reducir movimiento: sin rodar ni rebotar."; exit 1; }
+          grep -qF 'Nivelador.corregida($0, calibracion)' Alma/EstabilizadorServicio.swift || { echo "::error file=Alma/EstabilizadorServicio.swift::El servicio usa la actitud desde el cero calibrado (Nivelador.corregida)."; exit 1; }
+          grep -q 'case WearablesReglas.idEstabilizador: EstabilizadorDetalle()' Alma/Wearables.swift || { echo "::error file=Alma/Wearables.swift::El estabilizador vive en Wearables (detalle con id estabilizador)."; exit 1; }
+
       # El ritmo de los avisos hablados (Juan, 17-nov-2026, Hub #670): uno a la vez y el más urgente, silencio de 2 min entre
       # uno y otro, y rotan los tres más urgentes recordando el que sigue pendiente (3 veces o 2 h como mucho). Lógica pura.
       - name: Probar el ritmo de los avisos

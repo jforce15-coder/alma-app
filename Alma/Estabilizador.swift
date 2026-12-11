@@ -303,7 +303,11 @@ final class Estabilizador: NSObject, ObservableObject, CBCentralManagerDelegate,
             porComando[k, default: 0] += 1
             nombres[k] = Estab.nombre(conjunto: paq.conjunto, cmd: paq.cmd)
             if let bt = Estab.bateria(paq) { bateria = "\(bt.porcentaje) %" + (bt.cargando ? " · cargando" : "") + " (probable)" }
-            if let a = Estab.actitud(paq) { actitud = Estab.textoActitud(a) + (Estab.despierto(a) == false ? " · dormido" : "") }
+            if let a0 = Estab.actitud(paq) {
+                // Con la calibración del nivelador, desde el cero calibrado (así se ve si «Centrar» lo dejó a nivel).
+                let cal = EstabilizadorServicio.shared.calibracion, a = Nivelador.corregida(a0, cal)
+                actitud = Estab.textoActitud(a) + (cal != nil ? " · desde tu cero" : "") + (Estab.despierto(a) == false ? " · dormido" : "")
+            }
             if Estab.esBotones(paq), paq.datos != ultimosBotones {
                 if !ultimosBotones.isEmpty { anotar("Botones · " + Estab.cambios(ultimosBotones, paq.datos)) }
                 ultimosBotones = paq.datos
@@ -352,7 +356,7 @@ struct EstabilizadorVista: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Etiqueta("Diagnóstico")
+                    Etiqueta("Wearables · Avanzado")
                     Spacer()
                     Button { d.soltar(); cerrar() } label: {
                         Image(systemName: "xmark").font(.system(size: 15, weight: .medium)).frame(width: 40, height: 40)
