@@ -119,6 +119,16 @@ jobs:
           fi
           xcrun swiftc Alma/SoloTextoReglas.swift Pruebas/SoloTexto/main.swift -o /tmp/solo-texto
           /tmp/solo-texto
+      # Latido del socket (guardia 10-dic-2026, cortes 1002 y 1006): sin audio del micrófono, la app manda un trocito de
+      # silencio cada 2 s para que ElevenLabs no cierre la conversación. Lógica pura.
+      - name: Probar el latido del socket
+        if: env.SUBIR != 'true'
+        run: |
+          if ! grep -q "LatidoSocketReglas.latir(" Alma/VozNativa.swift || ! grep -q "LatidoSocketReglas.nota(" Alma/VozNativa.swift; then
+            echo "::error::Latido del socket: el vigía tiene que usar LatidoSocketReglas.latir( y la nota del cierre LatidoSocketReglas.nota(."; exit 1
+          fi
+          xcrun swiftc Alma/LatidoSocketReglas.swift Pruebas/LatidoSocket/main.swift -o /tmp/latido
+          /tmp/latido
       # Nivel parejo en la llamada (Hub #1160 y #1161): la voz de ElevenLabs pasa por la misma nivelación de la voz gratis
       # (VozPocketReglas.nivelar, no una copia), hacia el nivel de fondo de la llamada. Audio sintético. Lógica pura.
       - name: Probar el nivel parejo de la llamada
