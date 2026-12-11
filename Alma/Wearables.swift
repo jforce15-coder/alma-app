@@ -752,6 +752,7 @@ struct AgregarWearable: View {
 /// estabilizador y, en Avanzado, el Explorador del estabilizador (Estabilizador.swift).
 struct EstabilizadorDetalle: View {
     @ObservedObject private var s = EstabilizadorServicio.shared
+    @ObservedObject private var teSigue = AlmaTeSigue.shared
     @State private var nivelar = false
     @State private var definirCentro = false
 
@@ -802,6 +803,13 @@ struct EstabilizadorDetalle: View {
                     WAccion(ico: "scope", color: Color(hex: 0x8E8A86), t: "Nuevo centro donde mira ahora") { s.nuevoCentroAhora(por: "Nuevo centro") }
                     WLinea()
                     WAccion(ico: "arrow.uturn.backward", color: Color(hex: 0x8E8A86), t: "Borrar el centro") { s.borrarCentro() }
+                }
+            }
+
+            // Alma te sigue (Juan, 11-dic-2026; AlmaTeSigue.swift): el mismo interruptor que el iconito de la cámara.
+            WGrupo(titulo: "Alma te sigue", pie: "Con Alma abierta, la cámara frontal ve dónde estás y el estabilizador te sigue. Solo números en tu teléfono: no graba ni envía imágenes. El iconito de arriba lo apaga o lo prende; mantenlo presionado para ver la cámara. Mientras Alma habla, asiente al ritmo de la roca.") {
+                WFila(ico: "viewfinder", color: Tinta.peach, t: "Seguirme", sub: teSigue.seguirme ? (teSigue.porQueNo.map { "En pausa: " + $0 } ?? "La cámara te sigue") : "Apagado: solo la cabeza de Alma") {
+                    Toggle("Seguirme", isOn: Binding(get: { teSigue.seguirme }, set: { teSigue.ponerSeguirme($0) })).labelsHidden().tint(Tinta.peach)
                 }
             }
 

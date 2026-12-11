@@ -817,6 +817,33 @@ jobs:
           grep -q 'Centro.antesDelSalto' Alma/EstabilizadorServicio.swift || { echo "::error file=Alma/EstabilizadorServicio.swift::La doble presión toma la postura de antes de la primera presión (búfer)."; exit 1; }
           grep -q 'NuevoCentroAlma()' Alma/IntentsAlma.swift || { echo "::error file=Alma/IntentsAlma.swift::«Nuevo centro» también por voz con Siri."; exit 1; }
 
+      # Alma te sigue (Juan, 11-dic-2026; Hub specs/2026-12-11-alma-te-sigue): con el estabilizador conectado y Alma a la vista,
+      # la cámara frontal en modo mínimo ve a la persona de enfrente y el estabilizador la sigue (zona muerta, límite, suavizado,
+      # Sport solo con histéresis, si la pierde se queda quieto y vuelve al centro del usuario). Solo números en memoria: ni
+      # video, ni fotos, ni nada que salga del teléfono. El iconito de la cámara es el interruptor «Seguirme». Lógica pura.
+      - name: Probar el seguimiento
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/SeguimientoReglas.swift Pruebas/Seguimiento/main.swift -o /tmp/seguimiento
+          /tmp/seguimiento
+          if grep -nE 'AVCaptureMovieFileOutput|AVCapturePhotoOutput|AVAssetWriter|jpegData|pngData|URLSession|AVCaptureAudioDataOutput' Alma/CamaraSeguimiento.swift Alma/AlmaTeSigue.swift; then echo "::error file=Alma/CamaraSeguimiento.swift::El seguimiento no graba, no guarda fotos, no oye y no manda nada por la red: solo números en memoria."; exit 1; fi
+          grep -q 'automaticallyConfiguresApplicationAudioSession = false' Alma/CamaraSeguimiento.swift || { echo "::error file=Alma/CamaraSeguimiento.swift::La cámara no toca la sesión de audio de la llamada."; exit 1; }
+          grep -q 'cif352x288' Alma/CamaraSeguimiento.swift || { echo "::error file=Alma/CamaraSeguimiento.swift::Modo mínimo: el formato más chico de la cámara."; exit 1; }
+          grep -q 'control.paso(r, campo: campo, cabeza: cab' Alma/AlmaTeSigue.swift || { echo "::error file=Alma/AlmaTeSigue.swift::El motor suma la cabeza de Alma al seguimiento."; exit 1; }
+          grep -q 'servicio.esperarCentro(' Alma/AlmaTeSigue.swift || { echo "::error file=Alma/AlmaTeSigue.swift::Mientras sigue a alguien, el control del centro del usuario espera."; exit 1; }
+          grep -q 'IconitoCamara()' Alma/LlamadaVista.swift && grep -q 'IconitoCamara()' Alma/ContentView.swift || { echo "::error file=Alma/CamaraSeguimiento.swift::El iconito de la cámara (el interruptor) se ve en la llamada y en el inicio."; exit 1; }
+          grep -q 'teSigue.ponerSeguirme' Alma/Wearables.swift || { echo "::error file=Alma/Wearables.swift::«Seguirme» también en Wearables → Estabilizador."; exit 1; }
+          grep -q 'NSCameraUsageDescription:.*estabilizador' project.yml || { echo "::error file=project.yml::El permiso de cámara dice para qué la usa el seguimiento."; exit 1; }
+
+      # La Cabeza de Alma (Juan, 11-dic-2026): mientras Alma habla, la pantalla asiente al ritmo de la roca (la misma gelatina y
+      # la misma voz), leve (2,5° arriba, 1° a los lados), sin tirones, y siempre vuelve a 0. Con o sin cámara. Lógica pura.
+      - name: Probar la cabeza de Alma
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/SeguimientoReglas.swift Alma/CabezaAlmaReglas.swift Pruebas/CabezaAlma/main.swift -o /tmp/cabeza-alma
+          /tmp/cabeza-alma
+          grep -q 'cabeza.paso(t, nivel: Double(voz.nivel), habla: habla)' Alma/AlmaTeSigue.swift || { echo "::error file=Alma/AlmaTeSigue.swift::La cabeza usa el nivel de voz de Alma (el mismo de la roca)."; exit 1; }
+
       # El ritmo de los avisos hablados (Juan, 17-nov-2026, Hub #670): uno a la vez y el más urgente, silencio de 2 min entre
       # uno y otro, y rotan los tres más urgentes recordando el que sigue pendiente (3 veces o 2 h como mucho). Lógica pura.
       - name: Probar el ritmo de los avisos

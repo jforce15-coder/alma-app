@@ -26,6 +26,9 @@ import UIKit
 /// Doble presión del gatillo = nuevo centro donde miraba justo antes de la primera presión (búfer de postura): por el bit
 /// de 04·57 cuando se sepa (`Estab.mapaBotones`), y mientras tanto por el salto del recentrado de fábrica. También «Nuevo
 /// centro» en la pantalla y con Siri («Nuevo centro en Alma», IntentsAlma.swift).
+/// Alma te sigue (Juan, 11-dic-2026; AlmaTeSigue.swift): la cámara sigue a la persona y la Cabeza de Alma asiente mientras
+/// habla, con la orden de velocidad (04·0C, `velocidad`). Mientras sigue a alguien, el control del centro espera
+/// (`esperarCentro`); perdida la persona, vuelve a llevar la pantalla al centro del usuario.
 final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     static let shared = EstabilizadorServicio()
     static let claveId = "estab_id"
@@ -55,6 +58,8 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
     /// Hacia dónde mira la pantalla (se publica cuando cambia más de medio grado) y cuánto le falta para el centro.
     @Published private(set) var postura: Centro.Postura?
     @Published private(set) var lejos: Double?
+    /// Calibrar o «Definir mi centro» abiertos (ellos mueven el estabilizador: Alma te sigue espera).
+    @Published private(set) var conPantalla = false
 
     private var central: CBCentralManager?
     private var osmo: CBPeripheral?
@@ -156,6 +161,7 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
     /// Las pantallas de Calibrar y «Definir mi centro» mueven el estabilizador ellas: mientras estén abiertas, el control espera.
     func usarPantalla(_ on: Bool) {
         pantallas = max(0, pantallas + (on ? 1 : -1))
+        if conPantalla != (pantallas > 0) { conPantalla = pantallas > 0 }
         if on, !movimiento.isDeviceMotionActive { empezarMovimiento() }
         if !on, pantallas == 0, !conectado { movimiento.stopDeviceMotionUpdates() }
     }
@@ -195,6 +201,24 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
     }
 
     var estaConectado: Bool { conectado && escribir != nil }
+
+    // MARK: - Alma te sigue (AlmaTeSigue.swift)
+
+    /// Los signos que midió la calibración (o aprendió el control del centro): cómo responde la pantalla a yaw + y pitch +.
+    var signos: (rumbo: Double, altura: Double) { (control.signoRumbo, control.signoAltura) }
+
+    /// Mientras el seguimiento tiene a una persona, el control del centro del usuario espera.
+    func esperarCentro(_ segundos: Double) { control.pausar(hasta: ahora + segundos) }
+
+    /// El seguimiento y la cabeza de Alma: girar a esa velocidad (grados por segundo; 0 y 0 = quieto). Es una orden de Alma:
+    /// el control del centro no la toma por la mano ni por el salto del recentrado.
+    func velocidad(yaw: Double, pitch: Double) {
+        let t = ahora
+        control.mandado(t: t, tiempo: 0.2)
+        if yaw != 0 || pitch != 0 { reposo.uso(t: t) }
+        mandar(Estab.girar(yaw: Int((yaw * 10).rounded()), pitch: Int((pitch * 10).rounded()), tiempo: 5, modo: .velocidad),
+               "Seguimiento", callado: true)
+    }
 
     /// Al conectar (o al encender «Mantener»): Centrar, medir el frente, repetir el nivel fino y volver al centro guardado.
     private func centrarYVolver() {
@@ -449,6 +473,7 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
         lector = Estab.Lector()
         reposo.uso(t: ahora)
         nota("Conectado con el estabilizador.")
+        DispatchQueue.main.async { AlmaTeSigue.shared.evaluar() }   // Alma te sigue arranca con el primer estabilizador
         empezarMovimiento()
         if mantener, centroGuardado != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.centrarYVolver() } }
         reloj?.invalidate()

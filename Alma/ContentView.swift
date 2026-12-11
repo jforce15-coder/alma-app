@@ -71,6 +71,9 @@ struct ContentView: View {
             .background(Color.almaFondo)
             // El volumen casi en cero a media llamada (guardia 5-dic-2026): también con la llamada en la roca del inicio.
             .overlay(alignment: .top) { if voz.volumenBajo { AvisoVolumenVista().padding(.top, 6).transition(.opacity) } }
+            // Alma te sigue (Juan, 11-dic-2026): el iconito de la cámara arriba, chiquito, con el estabilizador conectado.
+            // Un toque apaga o prende «Seguirme»; mantener presionado abre la cámara con el recuadro (CamaraSeguimiento.swift).
+            .overlay(alignment: .topLeading) { IconitoCamara().padding(.leading, 6) }
             .animation(.easeInOut(duration: 0.3), value: voz.volumenBajo)
             .fullScreenCover(isPresented: $salud) { SaludVista() }
             .background { Color.clear.fullScreenCover(isPresented: llamada) { LlamadaVista(voz: voz) { llamadaOculta = true } } }
