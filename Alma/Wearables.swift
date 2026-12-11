@@ -10,7 +10,7 @@ import SwiftUI
 ///   detalle); en el iPad, NavigationSplitView (la lista a la izquierda y el detalle a la derecha).
 /// · Claro y oscuro (WColor), Dynamic Type (WTipo) y con «reducir movimiento» el anillo de la batería no se anima.
 /// · Sin roca: es una pantalla de ajustes (una roca por pantalla, y aquí no hace falta). La excepción es el detalle del
-///   estabilizador: su «Calibrar con la roca» es el botón roca que abre el nivelador (Nivelador.swift), la única roca ahí.
+///   estabilizador: su «Calibrar» es el botón roca que abre el flujo guiado (Nivelador.swift, CalibrarVista), la única roca ahí; «Definir mi centro» abre CentroVista.
 /// · Las fotos son un dibujo propio; Juan toca la foto en el detalle para poner la suya (se guarda solo en el teléfono).
 /// · Nada se inventa: la batería de lentes y audífonos dice «no disponible» porque iOS no la da a las apps (Lentes.swift).
 struct WearablesVista: View {
