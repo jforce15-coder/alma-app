@@ -781,6 +781,23 @@ jobs:
           xcrun swiftc Alma/DiagnosticoAnilloPuro.swift Pruebas/DiagnosticoAnillo/main.swift -o /tmp/diagnostico-anillo
           /tmp/diagnostico-anillo
 
+      # El Giro sin cortes (Juan, 11-dic-2026, video del Tablero del teléfono: «hay un corte… y hay un gran flash… tiene que
+      # fluir»; Hub, Decisión 037): en las páginas que giran solas, iOS no anima el giro (cambia en un cuadro), una cubierta
+      # quieta tapa ese cuadro y la página hace el Giro con su física; el fondo de la vista web es el cielo de la fase.
+      - name: Probar el giro sin cortes
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/GiroReglas.swift Pruebas/Giro/main.swift -o /tmp/giro
+          /tmp/giro
+          grep -q 'struct WebVista: UIViewControllerRepresentable' Alma/GiroVista.swift || { echo "::error file=Alma/GiroVista.swift::La página va en GiroControlador (WebVista como UIViewControllerRepresentable): así la app sabe antes de que iOS gire."; exit 1; }
+          ! grep -q 'struct WebVista: UIViewRepresentable' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::No vuelvas a la caja sin controlador: iOS giraba una foto de la pantalla (el corte y el flash). WebVista vive en Alma/GiroVista.swift."; exit 1; }
+          grep -q 'GiroReglas.quien(paginaSabe: sabe, vuelta: vuelta) == .pagina' Alma/GiroVista.swift && grep -q 'UIView.setAnimationsEnabled(false)' Alma/GiroVista.swift && grep -q 'UIView.setAnimationsEnabled(true)' Alma/GiroVista.swift || { echo "::error file=Alma/GiroVista.swift::En las páginas que giran solas iOS no anima el giro (setAnimationsEnabled(false) en viewWillTransition y true al terminar)."; exit 1; }
+          [ "$(grep -l 'setAnimationsEnabled(false)' Alma/*.swift | wc -l)" -eq 1 ] || { echo "::error::Solo GiroControlador apaga las animaciones de iOS (y solo durante el giro)."; exit 1; }
+          grep -q 'GiroReglas.jsAviso(' Alma/GiroVista.swift && grep -q 'GiroReglas.esperaPagina' Alma/GiroVista.swift || { echo "::error file=Alma/GiroVista.swift::Antes del giro se avisa a la página (jsAviso) y la cubierta siempre se va (esperaPagina)."; exit 1; }
+          grep -q 'web.underPageBackgroundColor = c' Alma/GiroVista.swift && grep -q 'view.backgroundColor = c ?? ' Alma/GiroVista.swift || { echo "::error file=Alma/GiroVista.swift::El fondo de la vista web es el cielo de la fase (underPageBackgroundColor), nunca lila ni blanco."; exit 1; }
+          grep -q 'case "giro":' Alma/Puente.swift && grep -q 'GiroPagina.shared.recibir(d, de: m.webView)' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::El puente recibe { accion: giro } (sabe, cielo, listo)."; exit 1; }
+          grep -q 'giro.cielo' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::Detrás de la página que gira sola, el cielo de la fase."; exit 1; }
+
       # Explorador del estabilizador (Juan, 11-dic-2026, opción B: su DJI Osmo Mobile 3): los paquetes de giro salen byte a
       # byte como los de om-research (el programa público que giró un OM3), con sus dos CRC de DJI y los topes del Onboard SDK;
       # lo que llega partido o pegado se arma bien, un CRC malo se avisa y el registro cabe en el Hub sin nombres. Lógica pura.

@@ -36,6 +36,8 @@ import WebKit
 ///                                              creator → la llamada directa (sin pasar por Alma) o el Modo Creator
 ///   { accion: "teclado" }                    → si hay un teclado físico (Teclado.swift) → AlmaEscritorio.teclado(on); la página decide el
 ///                                              Modo tableta o el Modo escritorio (modoDe, js/alma-escritorio.js) y la app le avisa cada cambio
+///   { accion: "giro", que, cielo, color }    → el Giro sin cortes (GiroVista.swift): la página gira sola («sabe»), el color del cielo
+///                                              de la fase («cielo») y «listo» (ya pintó su primer cuadro: la cubierta se va)
 ///   { accion: "prueba", que, texto, id }     → Prueba guiada (PruebaGuiada.swift, Hub #1063): hola · decir · escuchar · callar
 ///                                              → AlmaPruebaGuiada.evento({ tipo: hola | empieza | va | dicho | oido, id, texto })
 /// Solo responde a páginas de hub.spacioam.com.
@@ -58,6 +60,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         guard m.frameInfo.securityOrigin.host.lowercased() == "hub.spacioam.com",
               let d = m.body as? [String: Any], let accion = d["accion"] as? String else { return }
         switch accion {
+        case "giro":   // El Giro sin cortes (GiroReglas.swift, GiroVista.swift): { que: "sabe", cielo } · { que: "cielo", color } · { que: "listo" }
+            GiroPagina.shared.recibir(d, de: m.webView)
         case "estado":
             responder("AlmaLogin.estado", [["faceID": Llavero.hayFaceID, "guardado": Llavero.hayGuardado]])
         case "google":
