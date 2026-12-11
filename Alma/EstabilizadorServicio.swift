@@ -9,7 +9,8 @@ import UIKit
 ///   · Modo Sport automático: mucho movimiento del iPhone (acelerómetro, con histéresis) → Sport; calmo → como estaba. No hay
 ///     bytes públicos de Sport (`Estab.comandoSport` = nil): por ahora decide y lo anota, sin mandar nada.
 ///   · Vertical ↔ horizontal (M ×2): si el iPhone y el estabilizador dicen los dos que giró, la pantalla de Alma gira aunque
-///     esté puesto el bloqueo de rotación (requestGeometryUpdate). Así el Giro del inicio y del Tablero lo nota.
+///     esté puesto el bloqueo de rotación (requestGeometryUpdate). Así el Giro del inicio y del Tablero lo nota, sin la
+///     animación de iOS: pasa por el Giro sin cortes de GiroVista.swift como cualquier giro.
 ///   · Botones: gatillo ×2 centra, M ×3 reposo (lo mismo que Mimo). Lo hace el estabilizador solo; la app solo lo manda si la
 ///     segunda prueba muestra que con Mimo cerrada no lo hace (`Estab.laAppLoManda`, hoy vacío; `Estab.mapaBotones`, hoy vacío).
 /// Solo con un Osmo guardado: el explorador lo guarda al encontrar el canal de DJI (solo lo abre el administrador principal).

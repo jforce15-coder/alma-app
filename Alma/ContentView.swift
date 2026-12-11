@@ -31,6 +31,8 @@ struct ContentView: View {
     /// Modo Creator (Creator.swift, Hub #770): a pantalla completa cuando Claudio cambia el diseño; la llamada sigue abajo.
     @State private var creator = false
     @ObservedObject private var voz = VozNativa.shared
+    /// El Giro sin cortes (GiroVista.swift): el color del cielo que dijo la página, para el fondo detrás de ella.
+    @ObservedObject private var giro = GiroPagina.shared
     @ObservedObject private var mejora = MejoraCampo.shared
     /// Modo guiado: la tarjeta de datos para copiar (GuiaNavegador.swift); sigue aunque la llamada termine.
     @ObservedObject private var tarjeta = TarjetaDatos.shared
@@ -68,7 +70,8 @@ struct ContentView: View {
                 else if Navegador.posiciones.contains(pos) { nav.guardarPosicion(pos); barraEnInicio = true; nav.pedirBusqueda = true }
                 else { nav.pedirBusqueda = false; barraEnInicio = false }
             }
-            .background(Color.almaFondo)
+            // El fondo: en la página que gira sola, el cielo de la fase (el Giro sin cortes, GiroVista.swift); si no, el de siempre.
+            .background(Color(uiColor: (nav.esSpacio ? giro.cielo : nil) ?? UIColor(Color.almaFondo)).ignoresSafeArea())
             // El volumen casi en cero a media llamada (guardia 5-dic-2026): también con la llamada en la roca del inicio.
             .overlay(alignment: .top) { if voz.volumenBajo { AvisoVolumenVista().padding(.top, 6).transition(.opacity) } }
             // Alma te sigue (Juan, 11-dic-2026): el iconito de la cámara arriba, chiquito, con el estabilizador conectado.
@@ -691,26 +694,7 @@ struct Boton: View {
     }
 }
 
-/// El WKWebView del navegador dentro de SwiftUI.
-/// La página a la vista. Con pestañas, la página cambia: la caja se queda y solo se cambia lo que lleva dentro (las
-/// páginas de las otras pestañas siguen vivas, fuera de la pantalla).
-struct WebVista: UIViewRepresentable {
-    let web: WKWebView
-    func makeUIView(context: Context) -> UIView {
-        let caja = UIView()
-        poner(web, en: caja)
-        return caja
-    }
-    func updateUIView(_ caja: UIView, context: Context) {
-        if caja.subviews.first !== web { poner(web, en: caja) }
-    }
-    private func poner(_ web: WKWebView, en caja: UIView) {
-        caja.subviews.forEach { $0.removeFromSuperview() }
-        web.frame = caja.bounds
-        web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        caja.addSubview(web)
-    }
-}
+/// El WKWebView del navegador dentro de SwiftUI: WebVista vive en GiroVista.swift (en su controlador, para el Giro sin cortes).
 
 /// La lista de pestañas (el botón de la barra): la de Alma, las de navegar con su ✕ y «Nueva pestaña».
 struct PestanasVista: View {
