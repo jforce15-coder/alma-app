@@ -792,9 +792,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private var enChat = false
     /// Micrófono en pausa (el botón o un toque del anillo): solo deja de mandar tu voz. La de Alma sigue sonando, como en la
     /// web (Juan, 16-nov-2026: «todo el audio previo estaba en mute»; antes el mudo también la dejaba en volumen 0).
-    func silenciar(_ on: Bool) {
+    func silenciar(_ on: Bool, motivo: String = "") {
         mudo = on; player.volume = LlamadaContinua.volumenVoz
-        if estado == .hablando || estado == .conectando { paso(on ? "Micrófono en pausa (la voz de Alma se sigue oyendo)" : "Micrófono abierto otra vez") }
+        let m = motivo.isEmpty ? "" : " (" + String(motivo.prefix(60)) + ")"   // qué firma del anillo lo puso (Hub #1550)
+        if estado == .hablando || estado == .conectando { paso((on ? "Micrófono en pausa (la voz de Alma se sigue oyendo)" : "Micrófono abierto otra vez") + m) }
     }
     /// Modo chat de la roca: Alma sigue oyendo (el micrófono sigue), su respuesta se ve escrita en la página y también
     /// suena con su voz (Hub #561: antes se callaba). enChat solo evita que la llamada se cuelgue sola mientras escribes.
