@@ -32,13 +32,25 @@ import WebKit
 ///   { accion: "archivos", que: "nuevo" }      → entró un archivo en órbita: la ficha de la voz se pide otra vez (Alma ya lo sabe)
 ///   { accion: "rueda", que }                → la rueda de la roca (Hub #1209 T6, RuedaReglas.swift): que = alma · claudio · maricarmen ·
 ///                                              creator → la llamada directa (sin pasar por Alma) o el Modo Creator
+///   { accion: "teclado" }                    → si hay un teclado físico (Teclado.swift) → AlmaEscritorio.teclado(on); la página decide el
+///                                              Modo tableta o el Modo escritorio (modoDe, js/alma-escritorio.js) y la app le avisa cada cambio
 ///   { accion: "prueba", que, texto, id }     → Prueba guiada (PruebaGuiada.swift, Hub #1063): hola · decir · escuchar · callar
 ///                                              → AlmaPruebaGuiada.evento({ tipo: hola | empieza | va | dicho | oido, id, texto })
 /// Solo responde a páginas de hub.spacioam.com.
 final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
     static let nombre = "alma"
-    weak var web: WKWebView?
+    /// La página a la vista (Navegador.atar). Al volver a una página del Hub (otra pestaña, el inicio), sabe si hay teclado.
+    weak var web: WKWebView? { didSet { if web !== oldValue { responder(TecladoReglas.funcion, [Teclado.shared.conectado]) } } }
     private var sesionGoogle: ASWebAuthenticationSession?
+
+    override init() {
+        super.init()
+        // El teclado del iPad se conecta o se quita: la página pasa al Modo escritorio o al Modo tableta (TecladoReglas.swift).
+        _ = Teclado.shared
+        NotificationCenter.default.addObserver(forName: Teclado.cambio, object: nil, queue: .main) { [weak self] n in
+            self?.responder(TecladoReglas.funcion, [(n.object as? Bool) ?? Teclado.shared.conectado])
+        }
+    }
 
     func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) {
         guard m.frameInfo.securityOrigin.host.lowercased() == "hub.spacioam.com",
@@ -57,6 +69,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             }
         case "faceBorrar":
             Llavero.borrar()
+        case TecladoReglas.accion:   // la página del inicio al cargar: ¿hay un teclado físico? (Modo tableta o Modo escritorio)
+            responder(TecladoReglas.funcion, [Teclado.shared.conectado])
         case "anillo":
             anillo(d)
         case "dispositivos", "wearables":   // Ajustes → «Wearables» (Wearables.swift): pantalla nativa; con id abre uno directo
@@ -214,7 +228,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "hablar": v.hablarDesdePantalla()          // la roca del inicio abre la conversación
         case "colgar": v.colgar()
         case "texto": v.escribir(d["texto"] as? String ?? "")
-        case "mudo": v.silenciar((d["on"] as? Bool) ?? false)
+        case "mudo": v.silenciar((d["on"] as? Bool) ?? false, motivo: d["motivo"] as? String ?? "")   // motivo: qué lo pausó (Hub #1550)
         case "sinvoz": v.sinVoz((d["on"] as? Bool) ?? false)   // modo chat: Alma oye pero no habla
         case "solotexto": v.ponerSoloTexto(SoloTextoReglas.pedido(d, ahora: v.modoTexto))   // Solo texto (Juan, 2-dic-2026): la voz calla y Alma no escucha; sin «on», alterna
         case "sonido": v.sonar(d["n"] as? String ?? ""); return   // la señal de la voz de las páginas (alma-voz.js)

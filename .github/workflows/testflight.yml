@@ -304,6 +304,17 @@ jobs:
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Pruebas/RocaPulso/main.swift -o /tmp/roca-pulso
           /tmp/roca-pulso
 
+      # Vidrio con ahorro de energía (Hub, Decisión 033; Juan, 11-dic-2026): en Modo de bajo consumo la app pone html
+      # data-ahorro="1" en las páginas de Spacio AM y el menú pasa al vidrio básico; al salir lo quita. Lógica pura.
+      - name: Probar el vidrio con ahorro de energía
+        if: env.SUBIR != 'true'
+        run: |
+          if ! grep -q 'NSProcessInfoPowerStateDidChange' Alma/Navegador.swift || ! grep -q 'AhorroReglas.jsPara' Alma/Navegador.swift; then
+            echo "::error::El Navegador tiene que escuchar NSProcessInfoPowerStateDidChange y marcar cada página con AhorroReglas.jsPara (vidrio básico en bajo consumo)."; exit 1
+          fi
+          xcrun swiftc Alma/AhorroReglas.swift Pruebas/Ahorro/main.swift -o /tmp/ahorro
+          /tmp/ahorro
+
       # Modo compañero (Hub #607 T-C1): cuándo se manda al Hub el estado y los subtítulos de la llamada. Lógica pura.
       - name: Probar el modo compañero
         if: env.SUBIR != 'true'
@@ -460,6 +471,9 @@ jobs:
         run: |
           xcrun swiftc Alma/AgenteVoz.swift Alma/ClaudioLocalReglas.swift Pruebas/ClaudioLocal/main.swift -o /tmp/claudio-local
           /tmp/claudio-local
+          # Hub #1543: lo dicho al cambiar pasa a Claudio y su cierre llega a la traza de voz.
+          if ! grep -q 'AgenteVoz.dichoAlCambiar(' Alma/VozNativa.swift; then echo "::error::VozNativa: lo que Juan dice mientras cambia a Claudio debe pasar a Claudio (AgenteVoz.dichoAlCambiar en el arranque de Claudio local)"; exit 1; fi
+          if ! grep -q 'registroFin(' Alma/ClaudioLocal.swift; then echo "::error::ClaudioLocal: al parar con Claudio manda su cierre (ClaudioLocalReglas.registroFin, evento claudio_fin)"; exit 1; fi
       # Voz de respaldo de Alma (Hub #657): cuándo entra (solo con problemas de conexión), cuándo vuelve a su voz, qué va al
       # Hub y lo que se guarda sin internet. Lógica pura.
       - name: Probar la voz de respaldo
@@ -640,6 +654,15 @@ jobs:
           /tmp/franja
           grep -q 'frame(height: FranjaReglas.alto(arriba: arribaVentana))' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::la franja de arriba del inicio debe medir FranjaReglas.alto (si no, tapa los botones de la página)"; exit 1; }
           ! grep -q 'Color.clear.contentShape(Rectangle()).frame(maxWidth: .infinity).frame(height: 28)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::volvió la franja fija de 28 pt debajo de la hora: tapa los botones de arriba de la página"; exit 1; }
+
+      - name: Probar el teclado del iPad
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/TecladoReglas.swift Pruebas/Teclado/main.swift -o /tmp/teclado
+          /tmp/teclado
+          grep -q 'case TecladoReglas.accion:' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::el Puente debe contestar { accion: \"teclado\" } con AlmaEscritorio.teclado (Modo tableta o Modo escritorio)"; exit 1; }
+          grep -q 'forName: Teclado.cambio' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::el Puente debe avisarle a la página cada vez que se conecta o se quita el teclado"; exit 1; }
+          grep -q 'GCKeyboardDidConnect' Alma/Teclado.swift && grep -q 'GCKeyboardDidDisconnect' Alma/Teclado.swift || { echo "::error file=Alma/Teclado.swift::el teclado se mira con los avisos de GameController al conectar y desconectar"; exit 1; }
 
       - name: Probar la rueda de la roca
         if: env.SUBIR != 'true'

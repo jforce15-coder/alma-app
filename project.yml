@@ -52,6 +52,8 @@ targets:
         product: sherpa-onnx
       # onnxruntime (estático) usa Core ML y la biblioteca de C++.
       - sdk: CoreML.framework
+      # El teclado físico del iPad (Teclado.swift): el Modo tableta o el Modo escritorio de la página del inicio.
+      - sdk: GameController.framework
       # Notificaciones push (Ticket #28): el registro en OneSignal (PushAlma.swift) y la extensión que arma cada push
       # como mensaje de Alma (NotifAlma), dentro de la app en PlugIns.
       - package: OneSignal

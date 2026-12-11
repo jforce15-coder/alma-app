@@ -13,6 +13,13 @@ import Foundation
 ///   aplana a 16 kHz como la de una llamada de ElevenLabs (sonaba de teléfono, sin las eses); sale a 24 kHz. Y una voz
 ///   mejorada o premium va antes que una normal («compacta», la más robótica) aunque sea de otro país.
 enum ClaudioLocalReglas {
+    /// El cierre de la conversación con Claudio local para la traza de voz del Hub (evento «claudio_fin», Hub #1543).
+    /// Sin textos de la plática: solo segundos, turnos y el motivo corto.
+    static func registroFin(token: String, sesion: String, segundos: TimeInterval, turnos: Int, motivo: String) -> [String: Any] {
+        ["hub": 1, "action": "vozLocal", "app": "alma", "token": token, "session": sesion, "evento": "claudio_fin",
+         "seg": Int(max(0, min(14400, segundos)).rounded()), "turnos": max(0, min(500, turnos)), "motivo": String(motivo.prefix(60))]
+    }
+
 
     // MARK: - Solo voz local (Juan, 19-nov-2026: «Claudio y Maricarmen solo deben trabajar con voz local»)
 
