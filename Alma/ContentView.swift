@@ -13,6 +13,8 @@ struct ContentView: View {
     @State private var salud = false
     /// Diagnóstico del anillo (Bluetooth): Ajustes → Alma con el anillo (DiagnosticoAnillo.swift).
     @State private var diagAnillo = false
+    /// Explorador del estabilizador (DJI Osmo Mobile 3): Ajustes → Diagnóstico (Estabilizador.swift).
+    @State private var estabilizador = false
     /// Wearables (Wearables.swift): a pantalla completa; `wearableInicial` abre uno directo («anillo», «lentes», «agregar»).
     @State private var wearables = false
     @State private var wearableInicial: String?
@@ -114,9 +116,7 @@ struct ContentView: View {
     /// Las hojas que suben sobre la pantalla (anillo, Wearables, Guía de camino, tarjetas de clubes), aparte del body
     /// para que el compilador no se tarde de más.
     private var conHojas: some View {
-        conAlice
-            .background { Color.clear.sheet(isPresented: $diagAnillo) { DiagnosticoAnilloVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
-            .onReceive(NotificationCenter.default.publisher(for: .abrirDiagnosticoAnillo)) { _ in diagAnillo = true }
+        conDiagnostico
             // Wearables (el anillo, los lentes y los audífonos): desde Ajustes o cuando Alma la abre (anillo_estado con mostrar);
             // a pantalla completa en iPhone y iPad (nada de hojas chicas); la llamada se baja.
             .background { Color.clear.fullScreenCover(isPresented: $wearables) { WearablesVista(inicial: wearableInicial) } }
@@ -135,6 +135,15 @@ struct ContentView: View {
                 guard !CreatorReglas.esCreator(nav.web.url) else { llamadaOculta = true; return }   // ya lo ve en el navegador
                 llamadaOculta = true; creator = true
             }
+    }
+
+    /// Diagnóstico: el del anillo y el Explorador del estabilizador (Estabilizador.swift); aparte para que el compilador no se tarde de más.
+    private var conDiagnostico: some View {
+        conAlice
+            .background { Color.clear.sheet(isPresented: $diagAnillo) { DiagnosticoAnilloVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirDiagnosticoAnillo)) { _ in diagAnillo = true }
+            .background { Color.clear.sheet(isPresented: $estabilizador) { EstabilizadorVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirEstabilizador)) { _ in llamadaOculta = true; estabilizador = true }
     }
 
     /// Modo Alice (ModoAliceVista.swift, Hub #988): a pantalla completa; aparte para que el compilador no se tarde de más.
