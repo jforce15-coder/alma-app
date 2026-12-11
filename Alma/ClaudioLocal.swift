@@ -26,6 +26,11 @@ final class ClaudioLocal: NSObject {
     /// Los eventos para VozNativa, siempre en el hilo principal.
     var alEvento: (([String: Any]) -> Void)?
     var paso: ((String) -> Void)?
+    /// Sube los pasos al Hub al momento (VozNativa.mandarPasosYa) tras cada turno de Claudio (Hub #1543).
+    var pasosYa: (() -> Void)?
+    /// Lo que Juan dijo mientras la app cambiaba a Claudio (AgenteVoz.dichoAlCambiar): su primer turno, tras el saludo.
+    var turnoPendiente: String?
+    private var turnosClaudio = 0
 
     private let conv: String, saludo: String
     private let saludoAudio: Data?
@@ -250,6 +255,11 @@ final class ClaudioLocal: NSObject {
             llamadaReportada = true
             post(VozHibridaReglas.registroLlamada(token: h.1, sesion: h.2, segundos: Date().timeIntervalSince(desdeLlamada), despedidas: despedidas), a: h.0, timeout: 20) { _, _ in }
         }
+        // Guardia 11-dic-2026 (Hub #1543): tras hablar con Claudio no quedaba ni el cierre. Va a la traza de voz, sin textos.
+        if modo == .claudio, !llamadaReportada, let h = hubDatos() {
+            llamadaReportada = true
+            post(ClaudioLocalReglas.registroFin(token: h.1, sesion: h.2, segundos: Date().timeIntervalSince(desdeLlamada), turnos: turnosClaudio, motivo: ""), a: h.0, timeout: 20) { _, _ in }
+        }
         vivo = false
         reloj?.invalidate(); reloj = nil
         pararEspera()
@@ -360,6 +370,11 @@ final class ClaudioLocal: NSObject {
         guard vivo else { return }
         if pensando { revisarPensando(); return }
         if hablandoAhora { revisarHablando(); return }
+        // Lo que Juan dijo mientras cambiaba a Claudio (Hub #1543): terminado el saludo, es su primer turno (sin abrir el dictado).
+        if modo == .claudio, pedido == nil, let t = turnoPendiente {
+            turnoPendiente = nil
+            if !t.isEmpty { paso?("Claudio toma lo que dijiste al cambiar"); recibir(["type": "user_message", "text": t]); return }
+        }
         if pedido == nil { nuevoPedido(); return }
         guard !cerrando else { return }
         if ClaudioLocalReglas.termino(texto: texto, ultimoCambio: ultimoCambio, empezo: empezo, ultimaVoz: ultimaVoz, ahora: Date()) { terminar(); return }
@@ -462,6 +477,7 @@ final class ClaudioLocal: NSObject {
                 guard let self, self.vivo, self.llamadas == mia else { return }
                 self.tramos.completo = Date().timeIntervalSince(t0)
                 self.paso?(ClaudioLocalReglas.tiempos(total: Date().timeIntervalSince(t0), j))
+                self.turnosClaudio += 1; self.pasosYa?()   // Hub #1543: cada turno de Claudio sube al momento
                 self.contestar(j, error: j == nil ? (err?.localizedDescription ?? "sin respuesta del Hub") : (j?["ok"] as? Bool) == false ? (j?["error"] as? String) : nil)
             }
         }.resume()
