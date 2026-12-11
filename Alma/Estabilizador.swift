@@ -16,6 +16,11 @@ import UIKit
 ///   4. «Mandar al Hub»: el registro sin datos personales (mismo formato que el del anillo) va al Hub (action
 ///      estabilizadorBle), que guarda solo el último en ESTAB_BLE_<clave>; Claude lo lee con el robot («anillo», campo
 ///      estabilizador).
+///   5. Fase 1b (Juan, 11-dic-2026): lo que llega pasa por el Filtro (sin repetidos: el latido 04·57 de 20 veces por segundo
+///      sale una vez y luego solo cuando cambia), y el registro guarda siempre ±3 s alrededor de cada marca. En vivo se ven
+///      la actitud y qué byte de 04·57 cambia con cada botón. «Centrar» usa 04·4C 01 01, y están los candidatos de la segunda
+///      vuelta (dormir, vertical ↔ horizontal, modo) con su fuente. Al encontrar el canal de DJI guarda el Osmo para el
+///      Servicio del estabilizador (EstabilizadorServicio.swift), que se hace a un lado mientras esta pantalla está abierta.
 final class Estabilizador: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     struct Visto: Identifiable {
         let id: UUID
@@ -44,6 +49,7 @@ final class Estabilizador: NSObject, ObservableObject, CBCentralManagerDelegate,
     @Published var bateria = ""
     @Published var puedeGirar = false
     @Published var conteo: [Conteo] = []
+    @Published var actitud = ""
 
     private var central: CBCentralManager?
     private var elegido: CBPeripheral?
@@ -59,6 +65,9 @@ final class Estabilizador: NSObject, ObservableObject, CBCentralManagerDelegate,
     private var porLeer = Set<String>()
     private var serviciosPendientes = 0
     private var finBusqueda: DispatchWorkItem?
+    private var filtro = Estab.Filtro()
+    private var ultimosBotones: [UInt8] = []
+    private var seq: UInt16 = 1
 
     static let fff0 = CBUUID(string: Estab.servicio)
     static let hid = CBUUID(string: "1812")
@@ -97,6 +106,7 @@ final class Estabilizador: NSObject, ObservableObject, CBCentralManagerDelegate,
         disp = DiagAnillo.Dispositivo(); disp.nombre = v.nombre; disp.senal = v.senal
         servicios = []; eventos = []; marcas = []; porLeer = []; lineas = []; cuantos = 0; bateria = ""
         lector = Estab.Lector(); porComando = [:]; nombres = [:]; conteo = []
+        filtro = Estab.Filtro(); ultimosBotones = []; actitud = ""
         veredicto = nil; textoVeredicto = ""; envio = ""
         nombre = v.nombre.isEmpty ? "Sin nombre" : v.nombre
         inicio = Date(); fase = .conectando
@@ -104,16 +114,17 @@ final class Estabilizador: NSObject, ObservableObject, CBCentralManagerDelegate,
         c.connect(v.p, options: nil)
     }
 
-    /// Un botón de giro: los bytes de EstabilizadorReglas por FFF5, en pedazos del tamaño que acepta el teléfono.
+    /// Un botón: los bytes de EstabilizadorReglas por FFF5, en pedazos del tamaño que acepta el teléfono.
     func mandar(_ o: Estab.Orden) {
         guard let p = elegido, let ch = escribir else { return }
-        let b = o.bytes
+        let b = o.paquete(seq: seq)
+        seq = Estab.siguiente(seq)
         let tipo: CBCharacteristicWriteType = ch.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
         for pedazo in Estab.pedazos(b, de: p.maximumWriteValueLength(for: tipo)) { p.writeValue(Data(pedazo), for: ch, type: tipo) }
         let t = Date().timeIntervalSince(inicio)
-        eventos.append(DiagAnillo.Evento(t: t, servicio: Estab.servicio, caracteristica: Estab.escribe, hex: DiagAnillo.hex(b)))
+        eventos.append(DiagAnillo.Evento(t: t, servicio: Estab.servicio, caracteristica: Estab.escribe, hex: Estab.hex(b)))
         recortarEventos()
-        anotar("→ " + o.titulo + " · " + DiagAnillo.hexEspaciado(DiagAnillo.hex(b)))
+        anotar("→ " + o.titulo + " · " + DiagAnillo.hexEspaciado(Estab.hex(b)))
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
@@ -138,7 +149,7 @@ final class Estabilizador: NSObject, ObservableObject, CBCentralManagerDelegate,
     var registro: [String: Any] {
         let v = Bundle.main.infoDictionary
         let app = (v?["CFBundleShortVersionString"] as? String ?? "") + " (" + (v?["CFBundleVersion"] as? String ?? "") + ")"
-        return Estab.registro(disp, servicios: servicios, eventos: eventos, marcas: marcas, fecha: Date(), app: app)
+        return Estab.registro(disp, servicios: servicios, eventos: eventos, marcas: marcas, repetidos: filtro.repetidos, fecha: Date(), app: app)
     }
 
     /// «Mandar al Hub»: por el mismo canal que el diagnóstico del anillo (la sesión que la app guardó en su llavero).
@@ -278,19 +289,28 @@ final class Estabilizador: NSObject, ObservableObject, CBCentralManagerDelegate,
         }
         // Lo que mandó solo.
         let t = Date().timeIntervalSince(inicio)
-        eventos.append(DiagAnillo.Evento(t: t, servicio: su, caracteristica: ch.uuid.uuidString, hex: h))
-        recortarEventos()
         if cu == "2A19", let x = b.first, x <= 100 { bateria = "\(x) %" }
         guard DiagAnillo.corto(su) == Estab.servicio, cu == Estab.escucha else {
+            eventos.append(DiagAnillo.Evento(t: t, servicio: su, caracteristica: ch.uuid.uuidString, hex: h))
+            recortarEventos()
             anotar(DiagAnillo.linea(hora: Date(), servicio: su, caracteristica: ch.uuid.uuidString, hex: h), hora: false)
             return
         }
+        // Por FFF4: paquete por paquete, y al registro solo lo que dice algo nuevo (el Filtro quita los repetidos).
         for paq in lector.meter(b) {
             cuantos += 1
             let k = Estab.hx(paq.conjunto) + "·" + Estab.hx(paq.cmd)
             porComando[k, default: 0] += 1
             nombres[k] = Estab.nombre(conjunto: paq.conjunto, cmd: paq.cmd)
             if let bt = Estab.bateria(paq) { bateria = "\(bt.porcentaje) %" + (bt.cargando ? " · cargando" : "") + " (probable)" }
+            if let a = Estab.actitud(paq) { actitud = Estab.textoActitud(a) + (Estab.despierto(a) == false ? " · dormido" : "") }
+            if Estab.esBotones(paq), paq.datos != ultimosBotones {
+                if !ultimosBotones.isEmpty { anotar("Botones · " + Estab.cambios(ultimosBotones, paq.datos)) }
+                ultimosBotones = paq.datos
+            }
+            guard filtro.nuevo(paq) else { continue }
+            eventos.append(DiagAnillo.Evento(t: t, servicio: su, caracteristica: ch.uuid.uuidString, hex: Estab.hex(paq.crudo)))
+            recortarEventos()
             anotar(Estab.describir(paq))
         }
         conteo = porComando.map { Conteo(id: $0.key, nombre: nombres[$0.key] ?? "", n: $0.value) }.sorted { $0.n > $1.n }
@@ -301,11 +321,13 @@ final class Estabilizador: NSObject, ObservableObject, CBCentralManagerDelegate,
         veredicto = v; textoVeredicto = Estab.textoVeredicto(v)
         puedeGirar = v == .listo && escribir != nil
         anotar("Veredicto: " + textoVeredicto)
+        // El Servicio del estabilizador lo buscará solo desde ahora (con esta pantalla cerrada).
+        if puedeGirar, let p = elegido { EstabilizadorServicio.recordar(p.identifier) }
         fase = .listo
     }
 
     private func recortarEventos() {
-        if eventos.count > DiagAnillo.maxEventos { eventos.removeFirst(eventos.count - DiagAnillo.maxEventos) }
+        if eventos.count > Estab.maxEventos { eventos.removeFirst(eventos.count - Estab.maxEventos) }
     }
 
     private func anotar(_ s: String, hora: Bool = true) {
@@ -323,6 +345,7 @@ extension Notification.Name {
 
 struct EstabilizadorVista: View {
     @StateObject private var d = Estabilizador()
+    @ObservedObject private var servicio = EstabilizadorServicio.shared
     @Environment(\.dismiss) private var cerrar
 
     var body: some View {
@@ -350,8 +373,9 @@ struct EstabilizadorVista: View {
             .padding(.horizontal, 24).padding(.bottom, 30)
         }
         .foregroundStyle(Tinta.tinta).background(Tinta.papel.ignoresSafeArea())
-        .onAppear { d.empezar() }
-        .onDisappear { d.soltar() }
+        // El Servicio del estabilizador se hace a un lado mientras esta pantalla usa la conexión.
+        .onAppear { servicio.pausar(); d.empezar() }
+        .onDisappear { d.soltar(); servicio.seguir() }
     }
 
     @ViewBuilder private var lista: some View {
@@ -372,18 +396,12 @@ struct EstabilizadorVista: View {
     @ViewBuilder private var conectado: some View {
         Fila(d.nombre, estado) { Text("\(d.cuantos)").font(Tipo.serif(24, .medium)).accessibilityLabel("\(d.cuantos) paquetes") }
         if !d.bateria.isEmpty { Fila("Batería", nil) { Text(d.bateria).font(Tipo.sans(13.5, .medium)) } }
+        if !d.actitud.isEmpty { Fila("Actitud (probable)", d.actitud) { EmptyView() } }
         if !d.textoVeredicto.isEmpty { aviso(d.textoVeredicto, fuerte: d.veredicto != .listo) }
 
-        Etiqueta("Girar").padding(.top, 8)
-        Text("Pon el teléfono en el estabilizador. Toca un botón y mira si se mueve; después márcalo abajo.")
-            .font(Tipo.sans(13.5)).fixedSize(horizontal: false, vertical: true)
-        LazyVGrid(columns: dos, spacing: 8) {
-            ForEach(Estab.Orden.allCases, id: \.self) { o in BotonClaro(o.titulo, rojo: o == .parar) { d.mandar(o) } }
-        }
-        .disabled(!d.puedeGirar).opacity(d.puedeGirar ? 1 : 0.45)
-
+        controles
         Etiqueta("Marcar").padding(.top, 8)
-        Text("Mueve el joystick, toca el botón M o el gatillo, o gíralo con la mano, y márcalo justo después.")
+        Text("Haz el gesto (botón M, gatillo, joystick o con la mano) y márcalo justo después: se guardan 3 s antes y 3 s después.")
             .font(Tipo.sans(13.5)).fixedSize(horizontal: false, vertical: true)
         LazyVGrid(columns: dos, spacing: 8) {
             ForEach(Estab.gestos, id: \.self) { g in BotonClaro(g) { d.marcar(g) } }
@@ -410,6 +428,54 @@ struct EstabilizadorVista: View {
         BotonClaro(d.enviando ? "Mandando…" : "Mandar al Hub") { if !d.enviando { d.mandarAlHub() } }.padding(.top, 6)
         if !d.envio.isEmpty { Text(d.envio).font(Tipo.sans(12)).foregroundStyle(Tinta.suave).frame(maxWidth: .infinity) }
         BotonClaro("Elegir otro") { d.buscar() }
+        servicioVista
+    }
+
+    /// Los botones de giro y los candidatos de la segunda vuelta (aparte para que el compilador no se tarde de más).
+    @ViewBuilder private var controles: some View {
+        Etiqueta("Girar").padding(.top, 8)
+        Text("Pon el teléfono en el estabilizador. Toca un botón y mira si se mueve; después márcalo abajo.")
+            .font(Tipo.sans(13.5)).fixedSize(horizontal: false, vertical: true)
+        LazyVGrid(columns: dos, spacing: 8) {
+            ForEach(Estab.Orden.giros, id: \.self) { o in BotonClaro(o.titulo, rojo: o == .parar) { d.mandar(o) } }
+        }
+        .disabled(!d.puedeGirar).opacity(d.puedeGirar ? 1 : 0.45)
+        Text("«Centrar» ahora es el recentrado de DJI (04·4C 01 01), no el ángulo 0.")
+            .font(Tipo.sans(12)).foregroundStyle(Tinta.suave).fixedSize(horizontal: false, vertical: true)
+
+        Etiqueta("Segunda vuelta").padding(.top, 8)
+        Text("Comandos públicos que nadie probó en tu OM3. Toca uno, mira qué hace y márcalo abajo.")
+            .font(Tipo.sans(13.5)).fixedSize(horizontal: false, vertical: true)
+        LazyVGrid(columns: dos, spacing: 8) {
+            ForEach(Estab.Orden.candidatos, id: \.self) { o in BotonClaro(o.titulo) { d.mandar(o) } }
+        }
+        .disabled(!d.puedeGirar).opacity(d.puedeGirar ? 1 : 0.45)
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(Estab.Orden.candidatos, id: \.self) { o in Text(o.titulo + ": " + o.fuente) }
+            Text("Sport: no hay comando público. Hazlo tú con el gatillo (×2 y mantener) y márcalo.")
+        }
+        .font(Tipo.sans(11.5)).foregroundStyle(Tinta.suave).fixedSize(horizontal: false, vertical: true)
+
+    }
+
+    /// El Servicio del estabilizador (EstabilizadorServicio.swift): encenderlo o apagarlo y lo último que hizo.
+    @ViewBuilder private var servicioVista: some View {
+        Etiqueta("Servicio del estabilizador").padding(.top, 12)
+        Toggle(isOn: Binding(get: { servicio.activo }, set: { servicio.ponerActivo($0) })) {
+            Text("Con Alma abierta: reposo a los \(Int(Estab.Reposo.tras / 60)) min sin uso, Sport al moverse mucho y la pantalla gira con M ×2.")
+                .font(Tipo.sans(13.5)).fixedSize(horizontal: false, vertical: true)
+        }
+        .tint(Tinta.peach)
+        Text(EstabilizadorServicio.hayGuardado ? "En pausa mientras esta pantalla está abierta." : "Se activa al encontrar el canal de DJI.")
+            .font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
+        if !servicio.notas.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(servicio.notas.prefix(12).enumerated()), id: \.offset) { _, n in Text(n).fixedSize(horizontal: false, vertical: true) }
+            }
+            .font(.system(size: 11, design: .monospaced))
+            .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+            .background(RoundedRectangle(cornerRadius: 18).fill(.white))
+        }
     }
 
     private var estado: String {
