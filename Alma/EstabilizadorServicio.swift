@@ -139,7 +139,7 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
             toques[b] = tq
         }
         if reposo.toca(t: t, despierto: Estab.despierto(actitud)) {
-            mandar(Estab.paquete(.reposo, seq: seq), "\(Int(Estab.Reposo.tras / 60)) min sin uso: a dormir (04·0D).")
+            mandar(Estab.Orden.dormirAlterna.paquete(seq: seq), "\(Int(Estab.Reposo.tras / 60)) min sin uso: a dormir (04·0D).")
             // Bloqueado y ya dormido: se suelta para no gastar batería; al volver a Alma se conecta otra vez.
             if alFondo { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.soltar() } }
         }
