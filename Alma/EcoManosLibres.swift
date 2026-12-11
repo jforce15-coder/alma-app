@@ -77,4 +77,39 @@ enum EcoManosLibres {
         let s = seguido + dt
         return (s >= sostenido, s)
     }
+
+    // MARK: - Pausa en el carro
+
+    /// Guardia 11-dic-2026 (Hub #1178, parte 5): en el carro la llamada quedó en pausa sin que Juan la pidiera (un toque
+    /// del Bluetooth del carro al conectarse). En pausa la app solo volvía a escuchar con voz por encima de 0,06 y por el
+    /// manos libres la voz de Juan llega bajo 0,02: Alma quedó sorda y la llamada se cerró sola mientras él dictaba.
+    /// Umbral para volver a escuchar en pausa: sin manos libres 0,06 como siempre; con manos libres 3 veces el ruido del
+    /// carro, entre 0,012 y 0,06 (se sigue pidiendo 0,8 s seguidos de voz, en VozNativa).
+    static let umbralPausaNormal: Float = 0.06
+    static let vozPausaMin: Float = 0.012
+    static let vecesPisoPausa: Float = 3
+    static func umbralPausa(manosLibres: Bool, piso: Float) -> Float {
+        manosLibres ? min(umbralPausaNormal, max(vozPausaMin, piso * vecesPisoPausa)) : umbralPausaNormal
+    }
+
+    static let toqueTrasRuta: TimeInterval = 3
+    static let rutaTrasPausa: TimeInterval = 20
+    /// Un toque remoto (reproducir/pausar) que llega hasta 3 s después de un cambio de salida es del aparato que se conecta, no de Juan.
+    static func toqueDeRuta(ultimaRuta: Date?, ahora: Date) -> Bool {
+        guard let r = ultimaRuta else { return false }
+        let d = ahora.timeIntervalSince(r)
+        return d >= 0 && d < toqueTrasRuta
+    }
+    /// La pausa vino de un toque remoto y hasta 20 s después la salida pasó a un manos libres: fue el carro conectándose; se deshace.
+    static func pausaDelCarro(pausaRemotaEn: Date?, ahora: Date, manosLibres: Bool) -> Bool {
+        guard manosLibres, let p = pausaRemotaEn else { return false }
+        let d = ahora.timeIntervalSince(p)
+        return d >= 0 && d <= rutaTrasPausa
+    }
+
+    static let sinRespuestaPausa: TimeInterval = 10
+    /// Tras mandar «(Terminé de hablar…)», si Alma no sonó en 10 s, no se cuelga callada: vuelve a escuchar.
+    static func pausaSinRespuesta(desdeCierre: Date, ultimoAudioAlma: Date, ahora: Date) -> Bool {
+        ultimoAudioAlma <= desdeCierre && ahora.timeIntervalSince(desdeCierre) >= sinRespuestaPausa
+    }
 }
