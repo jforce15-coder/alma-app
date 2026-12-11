@@ -692,6 +692,12 @@ extension Navegador: WKUIDelegate {
         decisionHandler(Avisos.permiso(origin))
     }
 
+    /// El sensor de movimiento (el margen de inclinación del Giro del Hub, Decisión 034): igual que el micrófono, las
+    /// páginas de Spacio AM sin preguntar; las demás preguntan.
+    func webView(_ webView: WKWebView, requestDeviceOrientationAndMotionPermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        decisionHandler(Avisos.permiso(origin))
+    }
+
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
         Avisos.alerta(message, completionHandler)
     }
@@ -707,7 +713,8 @@ extension Navegador: WKUIDelegate {
 
 /// alert(), confirm() y prompt() de las páginas, como avisos de iOS. Lo usan el visor y el panel de Alma.
 enum Avisos {
-    /// Micrófono y cámara: las páginas de Spacio AM sin preguntar (ya lo autorizaste para la app); las demás preguntan.
+    /// Micrófono, cámara y sensor de movimiento: las páginas de Spacio AM sin preguntar (ya lo autorizaste para la app);
+    /// las demás preguntan.
     static func permiso(_ origin: WKSecurityOrigin) -> WKPermissionDecision {
         let h = origin.host.lowercased()
         return h == "spacioam.com" || h.hasSuffix(".spacioam.com") ? .grant : .prompt
