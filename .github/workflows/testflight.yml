@@ -294,6 +294,17 @@ jobs:
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Pruebas/RocaPulso/main.swift -o /tmp/roca-pulso
           /tmp/roca-pulso
 
+      # Vidrio con ahorro de energía (Hub, Decisión 033; Juan, 11-dic-2026): en Modo de bajo consumo la app pone html
+      # data-ahorro="1" en las páginas de Spacio AM y el menú pasa al vidrio básico; al salir lo quita. Lógica pura.
+      - name: Probar el vidrio con ahorro de energía
+        if: env.SUBIR != 'true'
+        run: |
+          if ! grep -q 'NSProcessInfoPowerStateDidChange' Alma/Navegador.swift || ! grep -q 'AhorroReglas.jsPara' Alma/Navegador.swift; then
+            echo "::error::El Navegador tiene que escuchar NSProcessInfoPowerStateDidChange y marcar cada página con AhorroReglas.jsPara (vidrio básico en bajo consumo)."; exit 1
+          fi
+          xcrun swiftc Alma/AhorroReglas.swift Pruebas/Ahorro/main.swift -o /tmp/ahorro
+          /tmp/ahorro
+
       # Modo compañero (Hub #607 T-C1): cuándo se manda al Hub el estado y los subtítulos de la llamada. Lógica pura.
       - name: Probar el modo compañero
         if: env.SUBIR != 'true'

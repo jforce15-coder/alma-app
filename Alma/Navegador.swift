@@ -96,6 +96,8 @@ final class Navegador: NSObject, ObservableObject {
         tirar.addTarget(self, action: #selector(alTirar), for: .valueChanged)
         preparar(primera)
         atar()
+        // Modo de bajo consumo → vidrio básico en las páginas de Spacio AM (AhorroReglas.swift; Hub, Decisión 033).
+        NotificationCenter.default.addObserver(self, selector: #selector(cambioAhorro), name: .NSProcessInfoPowerStateDidChange, object: nil)
         web.load(URLRequest(url: Navegador.inicio))
         leerPosicion()
         // Las pestañas de la vez pasada: quedan en la lista y cada una se carga al abrirla.
@@ -597,7 +599,23 @@ extension Navegador: WKNavigationDelegate {
     }
     private func terminarTirar() { if tirar.isRefreshing { tirar.endRefreshing() } }
 
+    /// La marca del bajo consumo (html data-ahorro="1") en la página, según el modo del aparato ahora mismo.
+    private func ponerAhorro(_ w: WKWebView) {
+        guard let js = AhorroReglas.jsPara(host: w.url?.host, activo: ProcessInfo.processInfo.isLowPowerModeEnabled) else { return }
+        w.evaluateJavaScript(js, completionHandler: nil)
+    }
+    /// El aparato entró o salió del Modo de bajo consumo: se avisa a todas las páginas abiertas (llega en cualquier hilo).
+    @objc private func cambioAhorro() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pestanas.compactMap { $0.web }.forEach { self.ponerAhorro($0) }
+        }
+    }
+    /// Cada página nueva sale ya con la marca, antes de que el menú se pinte.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { ponerAhorro(webView) }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        ponerAhorro(webView)
         guardarPestanas()
         guard webView === web else { return }   // una pestaña de atrás terminó de cargar: nada que mover en pantalla
         terminarTirar(); destapar(); revisarRoca()
