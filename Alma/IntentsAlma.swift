@@ -6,6 +6,7 @@ import UIKit
 /// · «Modo calle»: enciende o apaga el Modo calle (ModoCalle.swift). Sin decir cuál, lo cambia.
 /// · «Mándale a Alma»: le escribe a Alma en tu chat, como el cuadro de texto de la app (opEnviar, canal «app»), y te dice
 ///   en corto lo que contestó.
+/// · «Nuevo centro»: el centro del estabilizador donde mira ahora la pantalla (EstabilizadorServicio, CentroReglas.swift).
 /// Con el Modo calle encendido Siri no lee nada en voz alta (su voz es otra, de hombre en el teléfono de Juan): el diálogo
 /// queda vacío y, si hay respuesta, la dice el Modo calle con la voz de Alma.
 struct PreguntarleAAlma: AppIntent {
@@ -69,6 +70,22 @@ struct MandaleAAlma: AppIntent {
     }
 }
 
+struct NuevoCentroAlma: AppIntent {
+    static var title: LocalizedStringResource = "Nuevo centro del estabilizador"
+    static var description = IntentDescription("Alma fija el centro del estabilizador donde mira ahora la pantalla y lo mantiene ahí.")
+    static var openAppWhenRun: Bool = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        if UIApplication.shared.applicationState != .active { try? await Task.sleep(nanoseconds: 800_000_000) }
+        let s = EstabilizadorServicio.shared
+        guard s.estaConectado, s.postura != nil else { return .result(dialog: "El estabilizador no está conectado a Alma.") }
+        s.nuevoCentroAhora(por: "Siri")
+        if !s.mantener { s.ponerMantener(true) }
+        return .result(dialog: "Listo: tu nuevo centro.")
+    }
+}
+
 /// Las frases de Siri (llevan el nombre de la app). Salen solas en Atajos y en el botón de acción.
 struct AtajosDeAlma: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
@@ -81,6 +98,9 @@ struct AtajosDeAlma: AppShortcutsProvider {
         AppShortcut(intent: MandaleAAlma(),
                     phrases: ["Mándale a \(.applicationName)", "Escríbele a \(.applicationName)", "Manda un mensaje a \(.applicationName)"],
                     shortTitle: "Mándale a Alma", systemImageName: "paperplane")
+        AppShortcut(intent: NuevoCentroAlma(),
+                    phrases: ["Nuevo centro en \(.applicationName)", "Centra el estabilizador en \(.applicationName)", "\(.applicationName) nuevo centro"],
+                    shortTitle: "Nuevo centro", systemImageName: "scope")
     }
 }
 

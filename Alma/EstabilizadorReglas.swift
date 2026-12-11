@@ -75,6 +75,7 @@ enum Estab {
     }
 
     enum Modo: UInt8 {
+        case relativoConRoll = 0x00   // desde donde está, también el roll (bits del modo del Onboard SDK: bit 2 = no tocar el roll)
         case relativo = 0x04    // desde donde está; el roll no se toca
         case absoluto = 0x05    // al ángulo pedido (0, 0, 0 = al frente); el roll no se toca
         case velocidad = 0x80   // gira a esa velocidad («tomar el control»)
@@ -126,6 +127,9 @@ enum Estab {
     static let cmdActitud: UInt8 = 0x05       // «Params Get / Push Position»
     static let cmdBotones: UInt8 = 0x57       // «Handheld Stick State Get/Push» (sin documentar: llega ~20 veces por segundo)
     static let cmdCalibrar: UInt8 = 0x08      // «Gimbal Calibration» (AutoCalibration), de un Phantom 3 / Spark: sin probar en un OM3
+    /// ¿La segunda prueba de Juan confirmó que 04·08 es la autocalibración del OM3? Hasta entonces «Calibrar» no la manda
+    /// (solo el barrido de Alma con 04·14, CentroReglas.swift); queda como candidata en el explorador.
+    static let autocalibracionProbada = false
     /// Tipo 0x40 = pedido con respuesta: el estabilizador contesta con el mismo número de paquete.
     static let conRespuesta: UInt8 = 0x40
 
@@ -417,6 +421,8 @@ enum Estab {
         private var soltado = -100.0
         private var n = 0
         private var yaLargo = false
+        /// Cuándo fue la primera presión de la serie (para la doble presión del gatillo: el centro es donde miraba antes).
+        private(set) var primero = -100.0
 
         /// Cuando el botón cambia (apretado o suelto). Devuelve «mantener» si se soltó después de sostenerlo y no se había avisado.
         mutating func cambia(_ ap: Bool, t: Double) -> Gesto? {
@@ -424,6 +430,7 @@ enum Estab {
             apretado = ap
             if ap {
                 if t - soltado > Toques.pausa { n = 0 }
+                if n == 0 { primero = t }
                 abajo = t
                 yaLargo = false
                 return nil
