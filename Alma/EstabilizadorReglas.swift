@@ -679,10 +679,11 @@ enum Estab {
         let base = DiagAnillo.tamano(r)
         // Cada evento con su tamaño en el JSON; se eligen por prioridad y, dentro de cada una, del más nuevo al más viejo.
         typealias Candidato = (i: Int, p: Int, o: [String: Any], n: Int)
-        let todos: [Candidato] = eventos.enumerated().map { (i: Int, e: DiagAnillo.Evento) -> Candidato in
+        var todos: [Candidato] = []
+        for (i, e) in eventos.enumerated() {
             let o: [String: Any] = ["t": DiagAnillo.redondo(e.t), "s": DiagAnillo.corto(e.servicio),
                                     "c": DiagAnillo.corto(e.caracteristica), "hex": String(e.hex.prefix(maxHex))]
-            return (i: i, p: prioridad(e, mks), o: o, n: DiagAnillo.tamano(o) + 1)
+            todos.append((i: i, p: prioridad(e, mks), o: o, n: DiagAnillo.tamano(o) + 1))
         }
         let orden = todos.sorted { (a: Candidato, b: Candidato) -> Bool in a.p != b.p ? a.p < b.p : a.i > b.i }
         var total = base
