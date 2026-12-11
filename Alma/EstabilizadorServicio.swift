@@ -19,11 +19,20 @@ import UIKit
 /// Calibración (Juan, 11-dic-2026; Nivelador.swift y NiveladorReglas.swift): con el nivelador guardado, el reposo y el giro
 /// miran la actitud del estabilizador desde su cero calibrado, y el Sport descuenta el ruido quieto del acelerómetro.
 /// Es de la app: no le manda nada al estabilizador. «Centrar» sigue siendo el recentrado de DJI (04·4C 01 01).
+/// El centro del usuario (Juan, 11-dic-2026; CentroReglas.swift): con «Mantener mi centro» encendido y un centro definido,
+/// mientras Alma está abierta la pantalla no se cae ni se va para los lados: la postura del iPhone (CoreMotion, z hacia
+/// arriba) se compara con el centro y Alma corrige con 04·14 relativo (zona muerta, 30°/s como mucho; espera si lo mueven
+/// con la mano). Al conectar: Centrar, mide el frente de fábrica, repite el nivel fino del roll y vuelve al centro guardado.
+/// Doble presión del gatillo = nuevo centro donde miraba justo antes de la primera presión (búfer de postura): por el bit
+/// de 04·57 cuando se sepa (`Estab.mapaBotones`), y mientras tanto por el salto del recentrado de fábrica. También «Nuevo
+/// centro» en la pantalla y con Siri («Nuevo centro en Alma», IntentsAlma.swift).
 final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     static let shared = EstabilizadorServicio()
     static let claveId = "estab_id"
     static let claveActivo = "estab_servicio"
     static let claveCalibracion = "estab_calibracion"
+    static let claveCentro = "estab_centro"
+    static let claveMantener = "estab_mantener"
 
     static var hayGuardado: Bool { UserDefaults.standard.string(forKey: claveId) != nil }
 
@@ -41,6 +50,11 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
     @Published private(set) var sport = false
     @Published private(set) var notas: [String] = []
     @Published private(set) var calibracion: Nivelador.Calibracion? = Nivelador.leer(UserDefaults.standard.data(forKey: EstabilizadorServicio.claveCalibracion))
+    @Published private(set) var centroGuardado: Centro.Guardado? = Centro.leer(UserDefaults.standard.data(forKey: EstabilizadorServicio.claveCentro))
+    @Published private(set) var mantener = UserDefaults.standard.object(forKey: EstabilizadorServicio.claveMantener) as? Bool ?? true
+    /// Hacia dónde mira la pantalla (se publica cuando cambia más de medio grado) y cuánto le falta para el centro.
+    @Published private(set) var postura: Centro.Postura?
+    @Published private(set) var lejos: Double?
 
     private var central: CBCentralManager?
     private var osmo: CBPeripheral?
@@ -56,6 +70,13 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
     private var reloj: Timer?
     private var soltarAlFondo: DispatchWorkItem?
     private var alFondo = false
+    private var control = Centro.Control()
+    private var bufer = Centro.Bufer()
+    private var salto = Centro.Salto()
+    private var centro: Centro.Postura?       // el centro en el marco de esta sesión del sensor
+    private var frente: Centro.Postura?       // el centro de fábrica, medido después de Centrar
+    private var ultimaPostura: (t: Double, p: Centro.Postura)?
+    private var pantallas = 0                 // Calibrar o «Definir mi centro» abiertas: ellas mandan, el control espera
 
     private static let fff0 = CBUUID(string: Estab.servicio)
     private static let fff4 = CBUUID(string: Estab.escucha)
@@ -64,6 +85,7 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
     private override init() {
         super.init()
         activo = UserDefaults.standard.object(forKey: Self.claveActivo) as? Bool ?? true
+        control = Centro.Control(signoRumbo: calibracion?.signoRumbo ?? 1, signoAltura: calibracion?.signoAltura ?? 1)
         let nc = NotificationCenter.default
         nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.alFrente() }
         nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in self?.alIrseAlFondo() }
@@ -84,6 +106,8 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
     func guardar(_ c: Nivelador.Calibracion) {
         calibracion = c
         if let d = Nivelador.codificar(c) { UserDefaults.standard.set(d, forKey: Self.claveCalibracion) }
+        // Los signos que midió el barrido: el control empieza sabiendo hacia dónde responde cada eje.
+        control = Centro.Control(signoRumbo: c.signoRumbo ?? control.signoRumbo, signoAltura: c.signoAltura ?? control.signoAltura)
         nota("Calibrado: " + Nivelador.resumen(c) + ".")
     }
 
@@ -91,6 +115,127 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
         calibracion = nil
         UserDefaults.standard.removeObject(forKey: Self.claveCalibracion)
         nota("Calibración borrada: vuelve al cero de fábrica.")
+    }
+
+    // MARK: - El centro del usuario
+
+    var conCentro: Bool { centro != nil }
+    /// El centro en el marco de esta sesión del sensor (para dibujar hacia dónde está).
+    var centroSesion: Centro.Postura? { centro }
+
+    func ponerMantener(_ on: Bool) {
+        mantener = on
+        UserDefaults.standard.set(on, forKey: Self.claveMantener)
+        if on, conectado, centro == nil { centrarYVolver() }
+        nota(on ? "Mantener mi centro: encendido." : "Mantener mi centro: apagado.")
+    }
+
+    /// «Este es mi centro» o «Nuevo centro» (pantalla, Siri): donde mira la pantalla ahora.
+    func nuevoCentroAhora(por: String) {
+        guard let p = ultimaPostura?.p ?? postura else { nota(por + ": no sé hacia dónde mira la pantalla (¿Alma abierta?)."); return }
+        fijarCentro(p, por: por)
+    }
+
+    private func fijarCentro(_ p: Centro.Postura, por: String, esperar: Double = 0) {
+        centro = p
+        let g = Centro.guardar(p, frente: frente, fecha: Date().timeIntervalSince1970)
+        centroGuardado = g
+        if let d = Centro.codificar(g) { UserDefaults.standard.set(d, forKey: Self.claveCentro) }
+        control.reanudar(desde: ahora + esperar)
+        nota(por + ": nuevo centro (" + Centro.texto(g) + ").")
+    }
+
+    func borrarCentro() {
+        centro = nil
+        centroGuardado = nil
+        lejos = nil
+        UserDefaults.standard.removeObject(forKey: Self.claveCentro)
+        nota("Centro borrado.")
+    }
+
+    /// Las pantallas de Calibrar y «Definir mi centro» mueven el estabilizador ellas: mientras estén abiertas, el control espera.
+    func usarPantalla(_ on: Bool) {
+        pantallas = max(0, pantallas + (on ? 1 : -1))
+        if on, !movimiento.isDeviceMotionActive { empezarMovimiento() }
+        if !on, pantallas == 0, !conectado { movimiento.stopDeviceMotionUpdates() }
+    }
+
+    /// Un giro desde una pantalla (04·14 en grados; relativo salvo que se diga otro modo). Cuenta como orden de Alma.
+    func girar(yaw: Double = 0, pitch: Double = 0, roll: Double = 0, tiempo: Double, modo: Estab.Modo = .relativo, por: String,
+               callado: Bool = false) {
+        control.mandado(t: ahora, tiempo: tiempo)
+        mandar(Estab.girar(yaw: Int((yaw * 10).rounded()), pitch: Int((pitch * 10).rounded()), roll: Int((roll * 10).rounded()),
+                           tiempo: Int((tiempo * 10).rounded()), modo: modo), por, callado: callado)
+    }
+
+    /// Las flechas de «Definir mi centro»: el usuario apunta; el control espera como si lo movieran con la mano.
+    func empujar(yaw: Double, pitch: Double) {
+        control.pausar(hasta: ahora + Centro.pausaMano)
+        girar(yaw: yaw, pitch: pitch, tiempo: 0.4, por: "Flechas", callado: true)
+    }
+
+    /// Centrar (04·4C 01 01, el recentrado de DJI). Cuenta como orden de Alma: su salto no es una doble presión.
+    func centrar(por: String) {
+        control.mandado(t: ahora, tiempo: 1.5)
+        mandar(Estab.Orden.centrar.paquete(seq: seq), por)
+        // Después de centrar mira al frente de fábrica: se mide (el centro se guarda desde ahí).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+            guard let self, self.conectado, let p = self.ultimaPostura?.p else { return }
+            self.frente = p
+        }
+    }
+
+    /// La autocalibración de DJI (04·08): solo si la segunda prueba la confirmó (`Estab.autocalibracionProbada`).
+    @discardableResult
+    func autocalibrar() -> Bool {
+        guard Estab.autocalibracionProbada else { return false }
+        control.mandado(t: ahora, tiempo: 10)
+        mandar(Estab.Orden.calibrar.paquete(seq: seq), "Autocalibración (04·08).")
+        return true
+    }
+
+    var estaConectado: Bool { conectado && escribir != nil }
+
+    /// Al conectar (o al encender «Mantener»): Centrar, medir el frente, repetir el nivel fino y volver al centro guardado.
+    private func centrarYVolver() {
+        guard mantener, pantallas == 0 else { return }
+        centrar(por: "Al conectar: centrar para medir el frente.")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) { [weak self] in
+            guard let self, self.conectado else { return }
+            if let r = self.calibracion?.rollAjuste, abs(r) >= 0.25 {
+                self.girar(roll: r, tiempo: 0.8, modo: .relativoConRoll, por: "Nivel fino guardado: " + Nivelador.grados(r) + " de roll.")
+            }
+            if let g = self.centroGuardado, let a = self.ultimaPostura?.p {
+                self.centro = Centro.aplicar(g, frente: self.frente, actual: a)
+                self.control.reanudar(desde: self.ahora + 1)
+                self.nota("Vuelve a tu centro (" + Centro.texto(g) + ").")
+            }
+        }
+    }
+
+    /// Cada muestra del sensor: el búfer, la mano, el salto de la doble presión y el control.
+    private func sentir(_ m: CMDeviceMotion, t: Double) {
+        let r = m.attitude.rotationMatrix
+        guard let p = Centro.postura(m31: r.m31, m32: r.m32, m33: r.m33) else { ultimaPostura = nil; return }
+        let antes = ultimaPostura
+        ultimaPostura = (t, p)
+        bufer.meter(p, t: t)
+        if postura.map({ Centro.distancia($0, p) > 0.5 }) ?? true { postura = p }
+        if let a = antes, t > a.t { control.movimiento(Centro.distancia(p, a.p) / (t - a.t), t: t) }
+        // Sin el bit del gatillo: la doble presión se ve por el salto del recentrado de fábrica.
+        if Estab.mapaBotones[.gatillo] == nil, mantener,
+           let t0 = salto.medir(p, t: t, nuestro: control.nuestro(t), frente: frente),
+           let antesDe = bufer.antes(de: t0 - Centro.antesDelSalto) {
+            fijarCentro(antesDe, por: "Doble presión (por el salto)")
+        }
+        guard let c = centro else { lejos = nil; return }
+        let d = Centro.distancia(c, p)
+        if lejos.map({ abs($0 - d) > 0.5 }) ?? true { lejos = d }
+        guard mantener, pantallas == 0, conectado, Estab.despierto(actitud.map { Nivelador.corregida($0, calibracion) }) != false,
+              let o = control.paso(centro: c, actual: p, t: t) else { return }
+        reposo.uso(t: t)
+        mandar(Estab.girar(yaw: Int((o.yaw * 10).rounded()), pitch: Int((o.pitch * 10).rounded()), tiempo: Int((o.tiempo * 10).rounded()),
+                           modo: .relativo), String(format: "Vuelve a tu centro (%.0f°).", d), callado: true)
     }
 
     /// El explorador se abre: el servicio suelta la conexión hasta que se cierre.
@@ -153,7 +298,7 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
     private func revisar() {
         let t = ahora
         for (b, var tq) in toques {
-            if let g = tq.revisar(t: t) { gesto(b, g) }
+            if let g = tq.revisar(t: t) { gesto(b, g, primero: tq.primero) }
             toques[b] = tq
         }
         if reposo.toca(t: t, despierto: Estab.despierto(actitud.map { Nivelador.corregida($0, calibracion) })) {
@@ -168,14 +313,20 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
         for (b, bit) in Estab.mapaBotones {
             guard let ap = Estab.apretado(d, bit) else { continue }
             var tq = toques[b] ?? Estab.Toques()
-            if let g = tq.revisar(t: t) { gesto(b, g) }
-            if let g = tq.cambia(ap, t: t) { gesto(b, g) }
+            if let g = tq.revisar(t: t) { gesto(b, g, primero: tq.primero) }
+            if let g = tq.cambia(ap, t: t) { gesto(b, g, primero: tq.primero) }
             toques[b] = tq
         }
     }
 
-    private func gesto(_ b: Estab.Boton, _ g: Estab.Gesto) {
+    private func gesto(_ b: Estab.Boton, _ g: Estab.Gesto, primero: Double) {
         reposo.uso(t: ahora)
+        // Doble presión del gatillo con un centro: el nuevo centro es donde miraba antes de la primera presión. El
+        // estabilizador igual salta a su centro de fábrica: se deja terminar ese salto y Alma vuelve ahí.
+        if b == .gatillo, g == .toques(2), mantener, let p = bufer.antes(de: primero - 0.05) {
+            fijarCentro(p, por: "Gatillo ×2", esperar: Centro.esperaFabrica)
+            return
+        }
         guard let a = Estab.accion(b, g) else { return }
         let que = b.rawValue + (g == .toques(2) ? " ×2" : g == .toques(3) ? " ×3" : " ×2 y mantener")
         guard Estab.laAppLoManda.contains(a), let paq = Estab.paquete(a, seq: seq) else {
@@ -186,11 +337,18 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
     }
 
     private func empezarMovimiento() {
-        guard conectado, !alFondo, movimiento.isDeviceMotionAvailable, !movimiento.isDeviceMotionActive else { return }
-        movimiento.deviceMotionUpdateInterval = 0.1
-        movimiento.startDeviceMotionUpdates(to: .main) { [weak self] m, _ in
+        guard conectado || pantallas > 0, !alFondo, movimiento.isDeviceMotionAvailable, !movimiento.isDeviceMotionActive else { return }
+        // 20 por segundo y con la z hacia arriba: la postura de la pantalla (el centro) y el salto de la doble presión.
+        // Un marco nuevo cada vez: el centro de la sesión se vuelve a medir (centrarYVolver) y el búfer empieza vacío.
+        movimiento.deviceMotionUpdateInterval = 0.05
+        let marcos = CMMotionManager.availableAttitudeReferenceFrames()
+        let marco: CMAttitudeReferenceFrame = marcos.contains(.xArbitraryCorrectedZVertical) ? .xArbitraryCorrectedZVertical : .xArbitraryZVertical
+        bufer.vaciar(); ultimaPostura = nil; salto = Centro.Salto(); frente = nil
+        if centro != nil, conectado { centro = nil; DispatchQueue.main.async { [weak self] in self?.centrarYVolver() } }
+        movimiento.startDeviceMotionUpdates(using: marco, to: .main) { [weak self] m, _ in
             guard let self, let m else { return }
             let t = self.ahora
+            self.sentir(m, t: t)
             let u = m.userAcceleration
             let g = (u.x * u.x + u.y * u.y + u.z * u.z).squareRoot()
             if g > 0.08 { self.reposo.uso(t: t) }
@@ -234,13 +392,13 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
         nota("Quedó " + l.texto + ": la pantalla de Alma también.")
     }
 
-    private func mandar(_ b: [UInt8], _ por: String) {
-        guard let p = osmo, let ch = escribir, p.state == .connected else { nota(por + " (sin conexión)"); return }
+    private func mandar(_ b: [UInt8], _ por: String, callado: Bool = false) {
+        guard let p = osmo, let ch = escribir, p.state == .connected else { if !callado { nota(por + " (sin conexión)") }; return }
         let tipo: CBCharacteristicWriteType = ch.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
         // El FFF5 del Osmo espera pedazos de 20 bytes o menos (hackathon_sciencespo_2026, osmo_ble.py).
         for pedazo in Estab.pedazos(b, de: min(20, p.maximumWriteValueLength(for: tipo))) { p.writeValue(Data(pedazo), for: ch, type: tipo) }
         seq = Estab.siguiente(seq)
-        nota(por)
+        if !callado { nota(por) }
     }
 
     func nota(_ s: String) {
@@ -292,6 +450,7 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
         reposo.uso(t: ahora)
         nota("Conectado con el estabilizador.")
         empezarMovimiento()
+        if mantener, centroGuardado != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.centrarYVolver() } }
         reloj?.invalidate()
         reloj = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in self?.revisar() }
     }

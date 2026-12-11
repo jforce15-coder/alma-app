@@ -3,7 +3,7 @@ import Foundation
 /// Calibración del estabilizador con el nivelador (Juan, 11-dic-2026: «el botón roca es el nivelador: aparece una línea y la
 /// roca se balancea sobre ella como en un subibaja… el usuario mueve el teléfono hasta que la roca queda en equilibrio,
 /// toca Aceptar y se guarda la calibración sola»). Lógica pura, sin iOS: se prueba sola en Pruebas/Nivelador. La pantalla
-/// está en Nivelador.swift.
+/// está en Nivelador.swift (paso «Nivel fino» de Calibrar; el resto del flujo está en CentroReglas.swift).
 ///   · Qué mide: la inclinación del iPhone por su gravedad (CoreMotion, en g). Es la medida fiable que hay: la actitud del
 ///     DJI Osmo Mobile 3 (04·05) se lee con la regla de una sola fuente (hackathon_sciencespo_2026) y en ese marco el «yaw»
 ///     dice vertical u horizontal, así que no sirve de nivel. El estabilizador solo se compara contra el iPhone al aceptar.
@@ -135,6 +135,10 @@ enum Nivelador {
         var estabRoll: Double?    // lo que se le resta a su roll
         var ruido: Double         // g del acelerómetro quieto
         var fecha: Double         // segundos desde 1970
+        // De «Calibrar» (CentroReglas.swift, Juan 11-dic-2026). Opcionales: una calibración vieja se sigue leyendo.
+        var rollAjuste: Double? = nil    // grados de roll que Alma giró en el nivel fino (se repiten al conectar, tras centrar)
+        var signoRumbo: Double? = nil    // cómo responde la pantalla a un yaw + (lo midió el barrido)
+        var signoAltura: Double? = nil   // cómo responde a un pitch +
     }
 
     /// Al tocar «Aceptar»: solo con el medidor nivelado. El estabilizador se compara contra el iPhone: su pitch y su roll
@@ -201,6 +205,7 @@ enum Nivelador {
         if let p = c.estabPitch { t += " · estabilizador " + (p >= 0 ? "+" : "−") + grados(p) + " de pitch" }
         if let r = c.estabRoll { t += " · " + (r >= 0 ? "+" : "−") + grados(r) + " de roll" }
         if c.estabPitch == nil && c.estabRoll == nil { t += " · sin el estabilizador" }
+        if let a = c.rollAjuste, abs(a) >= 0.25 { t += " · nivel fino " + (a >= 0 ? "+" : "−") + grados(a) }
         return t
     }
 }

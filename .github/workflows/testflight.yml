@@ -804,6 +804,19 @@ jobs:
           grep -qF 'Nivelador.corregida($0, calibracion)' Alma/EstabilizadorServicio.swift || { echo "::error file=Alma/EstabilizadorServicio.swift::El servicio usa la actitud desde el cero calibrado (Nivelador.corregida)."; exit 1; }
           grep -q 'case WearablesReglas.idEstabilizador: EstabilizadorDetalle()' Alma/Wearables.swift || { echo "::error file=Alma/Wearables.swift::El estabilizador vive en Wearables (detalle con id estabilizador)."; exit 1; }
 
+      # Calibrar como en la app de DJI y el centro del usuario (Juan, 11-dic-2026): el barrido de «Calibrando», el nivel fino
+      # que aprende el lado, el búfer de postura, la doble presión (por el bit o por el salto del recentrado de fábrica) y el
+      # control con zona muerta y límite de velocidad. Lógica pura; el Servicio aplica el centro mientras Alma está abierta.
+      - name: Probar el centro
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/DiagnosticoAnilloPuro.swift Alma/EstabilizadorReglas.swift Alma/CentroReglas.swift Pruebas/Centro/main.swift -o /tmp/centro
+          /tmp/centro
+          grep -q 'struct CalibrarVista' Alma/Nivelador.swift || { echo "::error file=Alma/Nivelador.swift::Calibrar es el flujo guiado (Prepáralo, Calibrando, Nivel fino, Tu centro)."; exit 1; }
+          grep -q 'control.paso(centro:' Alma/EstabilizadorServicio.swift || { echo "::error file=Alma/EstabilizadorServicio.swift::El Servicio mantiene el centro del usuario con Centro.Control."; exit 1; }
+          grep -q 'Centro.antesDelSalto' Alma/EstabilizadorServicio.swift || { echo "::error file=Alma/EstabilizadorServicio.swift::La doble presión toma la postura de antes de la primera presión (búfer)."; exit 1; }
+          grep -q 'NuevoCentroAlma()' Alma/IntentsAlma.swift || { echo "::error file=Alma/IntentsAlma.swift::«Nuevo centro» también por voz con Siri."; exit 1; }
+
       # El ritmo de los avisos hablados (Juan, 17-nov-2026, Hub #670): uno a la vez y el más urgente, silencio de 2 min entre
       # uno y otro, y rotan los tres más urgentes recordando el que sigue pendiente (3 veces o 2 h como mucho). Lógica pura.
       - name: Probar el ritmo de los avisos

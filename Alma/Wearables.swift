@@ -753,6 +753,7 @@ struct AgregarWearable: View {
 struct EstabilizadorDetalle: View {
     @ObservedObject private var s = EstabilizadorServicio.shared
     @State private var nivelar = false
+    @State private var definirCentro = false
 
     var body: some View {
         DetalleMarco(titulo: "Estabilizador") {
@@ -764,12 +765,12 @@ struct EstabilizadorDetalle: View {
                 }
             }
 
-            WGrupo(titulo: "Calibración", pie: "La roca es el nivelador: muévelo hasta que quede quieta al medio y toca Aceptar. Es de Alma: no le manda nada al estabilizador.") {
+            WGrupo(titulo: "Calibración", pie: "Como en la app de DJI: quieto en una mesa, el estabilizador mira hacia todos lados y la roca es el nivelador del ajuste fino. Al final defines tu centro.") {
                 Button { UIImpactFeedbackGenerator(style: .soft).impactOccurred(); nivelar = true } label: {
                     HStack(spacing: 12) {
                         RocaAlma(diametro: RocaTokens.Tam.chat)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Calibrar con la roca").font(WTipo.sans(15))
+                            Text("Calibrar").font(WTipo.sans(15))
                             Text(Nivelador.resumen(s.calibracion)).font(WTipo.sans(12)).foregroundStyle(WColor.suave).fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 8)
@@ -778,10 +779,29 @@ struct EstabilizadorDetalle: View {
                     .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 52).contentShape(Rectangle())
                 }
                 .buttonStyle(FilaPresion())
-                .accessibilityLabel("Calibrar con la roca, " + Nivelador.resumen(s.calibracion))
+                .accessibilityLabel("Calibrar, " + Nivelador.resumen(s.calibracion))
                 if s.calibracion != nil {
                     WLinea()
                     WAccion(ico: "arrow.uturn.backward", color: Color(hex: 0x8E8A86), t: "Borrar la calibración") { s.borrarCalibracion() }
+                }
+            }
+
+            WGrupo(titulo: "Tu centro", pie: "Alma mantiene la pantalla mirándote mientras está abierta. Doble presión del gatillo: nuevo centro donde estás mirando (también «Nuevo centro en Alma» con Siri).") {
+                Button { UIImpactFeedbackGenerator(style: .soft).impactOccurred(); definirCentro = true } label: {
+                    WFila(ico: "scope", color: Tinta.peach, t: "Definir mi centro", sub: Centro.texto(s.centroGuardado)) {
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(WColor.suave.opacity(0.7))
+                    }
+                }
+                .buttonStyle(FilaPresion())
+                WLinea()
+                WFila(ico: "lock.circle.fill", color: WColor.verde, t: "Mantener mi centro", sub: s.centroGuardado == nil ? "Primero define tu centro" : "Corrige si se cae o se va para un lado") {
+                    Toggle("Mantener mi centro", isOn: Binding(get: { s.mantener }, set: { s.ponerMantener($0) })).labelsHidden().tint(Tinta.peach)
+                }
+                if s.centroGuardado != nil {
+                    WLinea()
+                    WAccion(ico: "scope", color: Color(hex: 0x8E8A86), t: "Nuevo centro donde mira ahora") { s.nuevoCentroAhora(por: "Nuevo centro") }
+                    WLinea()
+                    WAccion(ico: "arrow.uturn.backward", color: Color(hex: 0x8E8A86), t: "Borrar el centro") { s.borrarCentro() }
                 }
             }
 
@@ -809,7 +829,8 @@ struct EstabilizadorDetalle: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $nivelar) { NiveladorVista() }
+        .fullScreenCover(isPresented: $nivelar) { CalibrarVista() }
+        .fullScreenCover(isPresented: $definirCentro) { CentroVista() }
     }
 }
 
