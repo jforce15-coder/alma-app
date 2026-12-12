@@ -38,15 +38,27 @@ enum JouleReglas {
     static let esperaIdentificar: TimeInterval = 2.5
     static let esperaOrden: TimeInterval = 10
     static let esperaEmparejar: TimeInterval = 30
+    /// Tras pedir el feed a un destinatario, si en 4 s no llega ningún dato (ni respuesta al feed) se prueba el siguiente.
+    static let esperaDatosFeed: TimeInterval = 4
+    /// Iniciar espera hasta 6 s a que llegue un dato del feed (feedId y secuencia reales); si no, se manda igual y se anota.
+    static let esperaFeedParaIniciar: TimeInterval = 6
+    /// Tras cada aviso se lee 4323 hasta que venga vacío o repetido, como mucho 8 veces seguidas.
+    static let maxLecturasSeguidas = 8
+    /// Tras cada orden se sondea 4323 cada 0,5 s durante 3 s (por si el aviso no llega).
+    static let sondeoCada: TimeInterval = 0.5
+    static let sondeoDura: TimeInterval = 3
+    /// Los KeepAlive se anotan como contador, uno de cada 5.
+    static let keepAliveAnotarCada = 5
 
     // MARK: - Números de campo (joule.proto)
 
     enum Campo {
-        static let manija = 1, remitente = 5, destino = 6
+        static let manija = 1, fin = 4, remitente = 5, destino = 6
+        static let noop = 14, sinManejar = 15, conexionLista = 16, noDisponible = 17, ping = 18, pong = 19
         static let iniciar = 50, iniciarR = 51, cambiar = 52, cambiarR = 53
         static let parar = 60, pararR = 61
         static let empezarFeed = 70, empezarFeedR = 71, keepAlive = 72
-        static let punto = 90, describirFeed = 95
+        static let punto = 90, depuracion = 91, describirFeed = 95, describirFeedR = 96
         static let soltarComida = 102, soltarComidaR = 103, borrarError = 104, borrarErrorR = 105
         static let empezarLlave = 120, empezarLlaveR = 121, mandarLlave = 130, mandarLlaveR = 131
         static let identificar = 152, identificarR = 153
@@ -238,11 +250,14 @@ enum JouleReglas {
         var identidad: Identidad?
         var llave: [UInt8]?
         var campos: [Int] = []
+        /// recipientUnavailableReply (17): a qué destinatario se refiere y por qué (0 = apagado, 1 = sin permiso).
+        var noDisponible: [UInt8]?
+        var motivoNoDisponible: Int?
     }
 
     static let respuestasConocidas: Set<Int> = [Campo.iniciarR, Campo.cambiarR, Campo.pararR, Campo.empezarFeedR,
                                                 Campo.soltarComidaR, Campo.borrarErrorR, Campo.empezarLlaveR,
-                                                Campo.mandarLlaveR, Campo.identificarR]
+                                                Campo.mandarLlaveR, Campo.identificarR, Campo.describirFeedR]
 
     static func lectura(_ b: [UInt8]) -> Lectura? {
         guard !b.isEmpty, let cs = campos(b) else { return nil }
@@ -252,6 +267,13 @@ enum JouleReglas {
             guard case let .datos(d) = v else { continue }
             if campo == Campo.remitente { l.remitente = d; continue }
             if campo == Campo.punto { l.punto = punto(d); continue }
+            if campo == Campo.noDisponible {
+                for (c, x) in campos(d) ?? [] {
+                    if c == 1, case let .datos(a) = x { l.noDisponible = a }
+                    if c == 2, case let .entero(r) = x { l.motivoNoDisponible = Int(r) }
+                }
+                continue
+            }
             guard respuestasConocidas.contains(campo), let sub = campos(d) else { continue }
             var res = resultadoBien
             if campo == Campo.empezarLlaveR {
@@ -264,6 +286,8 @@ enum JouleReglas {
                     switch c { case 1: id.nombre = t; case 2: id.firmware = t; case 3: id.hardware = t; case 11: id.modelo = t; default: break }
                 }
                 l.identidad = id
+            } else if campo == Campo.describirFeedR {
+                for (c, x) in sub where c == 3 { if case let .entero(r) = x { res = Int(r) } }
             } else {
                 for (c, x) in sub where c == 1 { if case let .entero(r) = x { res = Int(r) } }
             }
@@ -318,6 +342,45 @@ enum JouleReglas {
         l.append([])
         return l
     }
+
+    /// A quién se le pide el feed, en orden (H1: «¿quién eres?» se contesta a cualquiera, el feed quizá no): la dirección
+    /// del anuncio, "0", vacía y, al final, el remitente de la respuesta de identificación si fue distinto. Sin repetidos.
+    static func candidatosFeed(delAnuncio: [UInt8]?, remitenteIdentidad: [UInt8]?) -> [[UInt8]] {
+        var l = candidatos(delAnuncio: delAnuncio)
+        if let r = remitenteIdentidad, !r.isEmpty, !l.contains(r) { l.append(r) }
+        return l
+    }
+
+    /// El siguiente destinatario que todavía no se probó; nil si ya se probaron todos.
+    static func siguienteCandidato(_ lista: [[UInt8]], probados: [[UInt8]]) -> [UInt8]? {
+        lista.first { !probados.contains($0) }
+    }
+
+    // MARK: - Leer 4323 (H2: tras un aviso puede haber varios mensajes en cola)
+
+    /// ¿Se vuelve a leer 4323? Sí mientras la lectura traiga algo nuevo (ni vacía ni igual a la anterior) y no se pase de
+    /// 8 lecturas seguidas. `seguidas` = las lecturas que ya se hicieron en esta tanda, contando esta.
+    static func seguirLeyendo(_ leido: [UInt8], anterior: [UInt8]?, seguidas: Int) -> Bool {
+        !leido.isEmpty && leido != anterior && seguidas < maxLecturasSeguidas
+    }
+
+    /// ¿Se procesa lo leído? No si viene vacío o es el mismo mensaje que ya se procesó y no hubo aviso nuevo desde entonces
+    /// (4323 puede quedarse con el último mensaje: así una respuesta vieja no contesta una orden nueva).
+    static func esNuevo(_ leido: [UInt8], ultimo: [UInt8]?, huboAviso: Bool) -> Bool {
+        !leido.isEmpty && (huboAviso || leido != ultimo)
+    }
+
+    /// Dos líneas iguales seguidas del registro se juntan: «vacío» + «vacío» = «vacío ×2», «vacío ×2» + «vacío» = «vacío ×3».
+    /// nil si no son la misma.
+    static func juntarRepetido(_ previo: String, _ nuevo: String) -> String? {
+        if previo == nuevo { return nuevo + " ×2" }
+        let pre = nuevo + " ×"
+        guard previo.hasPrefix(pre), let n = Int(previo.dropFirst(pre.count)) else { return nil }
+        return pre + String(n + 1)
+    }
+
+    /// Cada cuántos KeepAlive se anota uno: el 5, el 10, el 15…
+    static func anotarKeepAlive(_ n: Int) -> Bool { n > 0 && n % keepAliveAnotarCada == 0 }
 
     // MARK: - Lo que se muestra
 
@@ -414,6 +477,114 @@ enum JouleReglas {
         case Campo.identificarR: return "identificar"
         default: return "campo \(campo)"
         }
+    }
+
+    /// El nombre del mensaje en joule.proto, con su número, para el registro: «unhandledMessageReply (15)».
+    static func nombreProto(_ campo: Int) -> String {
+        let n: String
+        switch campo {
+        case Campo.noop: n = "noop"
+        case Campo.sinManejar: n = "unhandledMessageReply"
+        case Campo.conexionLista: n = "connectionReadyReply"
+        case Campo.noDisponible: n = "recipientUnavailableReply"
+        case Campo.ping: n = "ping"
+        case Campo.pong: n = "pong"
+        case Campo.iniciarR: n = "startProgramReply"
+        case Campo.cambiarR: n = "updateProgramReply"
+        case Campo.pararR: n = "stopCirculatorReply"
+        case Campo.empezarFeedR: n = "beginLiveFeedReply"
+        case Campo.punto: n = "circulatorDataPoint"
+        case Campo.depuracion: n = "debugMessage"
+        case Campo.describirFeedR: n = "describeFeedReply"
+        case Campo.soltarComidaR: n = "dropFoodReply"
+        case Campo.borrarErrorR: n = "clearErrorReply"
+        case Campo.empezarLlaveR: n = "startKeyExchangeReply"
+        case Campo.mandarLlaveR: n = "submitKeyReply"
+        case Campo.identificarR: n = "identifyCirculatorReply"
+        default: n = "desconocido"
+        }
+        return "\(n) (\(campo))"
+    }
+
+    /// Qué trae un mensaje que entra, en palabras, para el registro: cada campo (menos el sobre) con su nombre, el resultado
+    /// de cada respuesta y lo que significan las del canal. Sin la llave ni el número de serie.
+    static func resumen(_ l: Lectura) -> String {
+        var partes: [String] = []
+        for c in l.campos where ![Campo.manija, Campo.fin, Campo.remitente, Campo.destino].contains(c) {
+            var t = nombreProto(c)
+            if let r = l.respuestas[c] { t += " = \(r)" + (r == resultadoBien ? " (bien)" : "") }
+            switch c {
+            case Campo.sinManejar: t += ": el Joule no aceptó el mensaje"
+            case Campo.conexionLista: t += ": el Joule dice que la conexión está lista"
+            case Campo.noDisponible:
+                let motivo = l.motivoNoDisponible == 1 ? "sin permiso" : l.motivoNoDisponible == 0 ? "apagado" : "sin motivo"
+                t += ": destinatario \(nombreDestino(l.noDisponible ?? [])) no disponible (\(motivo))"
+            default: break
+            }
+            partes.append(t)
+        }
+        if let r = l.remitente { partes.append("remitente " + nombreDestino(r)) }
+        return partes.isEmpty ? "sin campos" : partes.joined(separator: " · ")
+    }
+
+    /// Un destinatario como se lee en el registro: «vacío», «"0"» si es texto, o en hexadecimal.
+    static func nombreDestino(_ d: [UInt8]) -> String {
+        if d.isEmpty { return "vacío" }
+        if d.allSatisfy({ $0 >= 0x20 && $0 < 0x7F && $0 != 0x22 }) { return "\"" + String(decoding: d, as: UTF8.self) + "\"" }
+        return hex(d)
+    }
+
+    // MARK: - El diagnóstico (la última línea del registro, en español simple)
+
+    struct Diagnostico: Equatable {
+        var identificado = false
+        /// Los destinatarios a los que se les pidió el feed, en orden, y cuántos quedan por probar.
+        var probados: [[UInt8]] = []
+        var quedan = 0
+        /// El destinatario que dio datos del feed (nil si ninguno).
+        var conDatos: [UInt8]?
+        /// Si llegó al menos un dato del feed (CirculatorDataPoint), no solo una respuesta.
+        var datos = false
+        /// Los campos que entraron desde que se conectó (sin el sobre).
+        var vistos: Set<Int> = []
+        var avisos = 0
+        var lecturasVacias = 0
+    }
+
+    static func diagnostico(_ d: Diagnostico) -> String {
+        if !d.identificado {
+            return "El Joule no contestó a «¿quién eres?» con ningún destinatario" + (d.avisos == 0 ? " y no mandó ningún aviso." : ".")
+        }
+        if let c = d.conDatos {
+            return d.datos ? "El Joule da datos del feed con el destinatario \(nombreDestino(c))."
+                           : "El Joule contestó al feed con el destinatario \(nombreDestino(c)), pero todavía no manda datos."
+        }
+        let n = d.probados.count
+        let lista = d.probados.map(nombreDestino).joined(separator: ", ")
+        let probe = "probé \(n) destinatario" + (n == 1 ? "" : "s") + (n > 0 ? " (\(lista))" : "")
+        if n == 0 { return "El Joule contestó a «¿quién eres?»; todavía no se le pidió el feed." }
+        if d.quedan > 0 { return "Probando destinatarios para el feed: \(probe), quedan \(d.quedan), sin datos todavía." }
+        var t: String
+        if d.vistos.contains(Campo.noDisponible) {
+            t = "El Joule dice que el destinatario no está disponible (recipientUnavailableReply): \(probe) y ninguno dio datos."
+        } else if d.vistos.contains(Campo.sinManejar) {
+            t = "El Joule contesta a «¿quién eres?» pero no acepta lo demás (unhandledMessageReply): \(probe) y ninguno dio datos."
+        } else {
+            t = "El Joule solo contesta a “¿quién eres?”: \(probe) y ninguno dio datos."
+        }
+        if d.lecturasVacias > 0 { t += " Las lecturas de 4323 vinieron vacías \(d.lecturasVacias) " + (d.lecturasVacias == 1 ? "vez." : "veces.") }
+        return t
+    }
+
+    /// Por qué se desconectó, en palabras: lo que dice iOS (o que no dijo nada), a los cuántos segundos y cuándo fue lo
+    /// último que mandó el Joule. Cerca de 30 s sin datos suele ser el corte por KeepAlive que el Joule no aceptó.
+    static func motivoDesconexion(error: String?, codigo: Int?, segundos: Double, desdeUltimaEntrada: Double?, conDatos: Bool) -> String {
+        var t = "Se desconectó a los \(Int(segundos.rounded())) s de conectar"
+        if let e = error, !e.isEmpty { t += ": \(e)" + (codigo.map { " (código \($0))" } ?? "") } else { t += " sin motivo de iOS" }
+        if let u = desdeUltimaEntrada { t += "; lo último que mandó el Joule fue hace \(Int(u.rounded())) s" }
+        else { t += "; el Joule no mandó nada en esta conexión" }
+        if !conDatos, segundos >= 25, segundos <= 40 { t += ". Parece el corte de 30 s: el Joule no aceptó los KeepAlive" }
+        return t + "."
     }
 
     /// Bytes desde texto hexadecimal (para las pruebas).

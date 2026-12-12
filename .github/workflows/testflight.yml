@@ -636,6 +636,8 @@ jobs:
           /tmp/joule
           grep -q 'Licencia Apache 2.0' Alma/JouleReglas.swift || { echo "::error file=Alma/JouleReglas.swift::El encabezado lleva el crédito de joule-ble (Apache-2.0)."; exit 1; }
           if grep -nE 'UserDefaults.*(llave|Llave|secretKey)' Alma/Joule.swift; then echo "::error file=Alma/Joule.swift::La llave del Joule va en el Llavero (Llave), nunca en UserDefaults."; exit 1; fi
+          # Con el Joule real (12-dic-2026) las lecturas vacías no salían en el registro y no se sabía si se leyó 4323.
+          grep -q 'anotar("lee", "vacío")' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::Las lecturas vacías de 4323 se anotan («lee vacío»), nunca se ignoran en silencio."; exit 1; }
           grep -q 'kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::La llave del Joule va en el Llavero, solo de este iPhone."; exit 1; }
           grep -A1 'case "joule":' Alma/Puente.swift | grep -q 'guard m.frameInfo.isMainFrame else { return }' || { echo "::error file=Alma/Puente.swift::«joule» calienta agua: solo desde la página principal, nunca desde un iframe."; exit 1; }
 

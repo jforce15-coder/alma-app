@@ -11,7 +11,13 @@ import Security
 ///   3. Preguntar «¿quién eres?» (Identify) a cada destinatario candidato hasta que uno conteste.
 ///   4. Pedir el feed de la cocina (describeFeed + beginLiveFeed): la temperatura del agua y el paso, en vivo.
 ///   5. Un KeepAlive cada 3 s, o el Joule corta.
-/// Cada aviso de 4325 = hay un mensaje para leer en 4323. Se escribe el mensaje entero con respuesta (iOS parte solo lo
+/// Con el Joule real (firmware 123, 12-dic-2026) contestaba «¿quién eres?» y luego nada, y cortaba a los ~30 s. Por eso,
+/// sin adivinar una sola causa: (H1) si en 4 s el feed no da datos, se pide a otro destinatario (anuncio → "0" → vacío →
+/// remitente de la identificación) y se queda el primero que dé datos, también para el KeepAlive; (H2) tras cada aviso se
+/// lee 4323 hasta que venga vacío o repetido, y tras cada orden se sondea 3 s; (H3) Iniciar espera hasta 6 s un dato del
+/// feed. El registro dice las lecturas vacías, los KeepAlive (cada 5), las respuestas del canal por su nombre, el motivo
+/// de la desconexión y una línea final de diagnóstico.
+/// Cada aviso de 4325 = hay un mensaje (o varios) para leer en 4323. Se escribe el mensaje entero con respuesta (iOS parte solo lo
 /// largo). Emparejar: el ChefSteps original no lo necesita (PROTOCOL.md); si nunca se emparejó, se intenta una vez la
 /// llave (StartKeyExchange, 30 s): si el Joule la da, se guarda en el Llavero (nunca en UserDefaults ni en el registro).
 /// Todo lo que entra y sale queda en el registro crudo (sin la llave ni el número de serie): la página lo copia para
@@ -56,6 +62,29 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     /// Lo que Juan pidió al tocar Iniciar: pasa a pendiente cuando el Joule acepta (parar antes lo borraría).
     private var tiempoPedido = 0
     private var temporizadorEmpezo = false
+
+    // Para elegir destinatario y diagnosticar (H1, H2, H3)
+    private var identificado = false
+    private var remitenteIdentidad: [UInt8]?
+    private var destinoIdentidad: [UInt8] = JouleReglas.destinoFijo
+    private var listaFeed: [[UInt8]] = []
+    private var probadosFeed: [[UInt8]] = []
+    private var destinoConDatos: [UInt8]?
+    private var datosFeed = false
+    private var vueltaFeed = 0
+    private var vueltaSondeo = 0
+    private var vistos: Set<Int> = []
+    private var avisos = 0
+    private var lecturasVacias = 0
+    private var cuentaKeepAlive = 0
+    private var conectadoEn: Date?
+    private var ultimaEntrada: Date?
+    /// El último mensaje procesado de 4323 y si llegó un aviso después (si no, una lectura igual es la misma de antes).
+    private var ultimoLeido: [UInt8]?
+    private var huboAviso = false
+    /// Lecturas seguidas de la tanda en curso tras un aviso (0 = no hay tanda) y la lectura anterior de esa tanda.
+    private var leyendo = 0
+    private var anteriorTanda: [UInt8]?
 
     private var keepAlive: Timer?
     private var esperas: [Int: (id: Int, fin: (JouleReglas.Lectura?) -> Void)] = [:]
@@ -176,8 +205,18 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         pararJoule { [weak self] r in self?.resultado("parar", r, bien: "Joule parado.") }
     }
 
-    /// Lo que entró y salió desde la última vez (sin la llave ni el número de serie).
-    func tomarRegistro() -> [[String: Any]] { registro }
+    /// Lo que entró y salió desde la última vez (sin la llave ni el número de serie), con el diagnóstico de ahora al final.
+    func tomarRegistro() -> [[String: Any]] {
+        guard conectadoEn != nil else { return registro }
+        let ahora: [String: Any] = ["t": Date().timeIntervalSince1970, "que": "diagnóstico", "texto": R.diagnostico(diagnostico)]
+        return registro + [ahora]
+    }
+
+    private var diagnostico: JouleReglas.Diagnostico {
+        R.Diagnostico(identificado: identificado, probados: probadosFeed,
+                      quedan: listaFeed.filter { !probadosFeed.contains($0) }.count,
+                      conDatos: destinoConDatos, datos: datosFeed, vistos: vistos, avisos: avisos, lecturasVacias: lecturasVacias)
+    }
 
     // MARK: - Órdenes
 
@@ -210,11 +249,21 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         }
     }
 
-    /// Antes de iniciar, el feed tiene que haber dado al menos un dato (feedId y secuencia): se espera hasta 1,5 s.
+    /// H3: antes de iniciar, el feed tiene que haber dado al menos un dato (feedId y secuencia reales): se vuelve a pedir y
+    /// se espera hasta 6 s. Si no llega, se manda igual y queda anotado «sin datos del feed».
     private func esperarFeed(_ seguir: @escaping () -> Void) {
-        if feed != 0 && secuencia != 0 { seguir(); return }
+        if datosFeed { seguir(); return }
         mandar(R.describirFeed(destino: destino)); mandar(R.empezarFeed(destino: destino))
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { seguir() }
+        esperarDatos(hasta: Date().addingTimeInterval(R.esperaFeedParaIniciar), seguir)
+    }
+
+    private func esperarDatos(hasta fin: Date, _ seguir: @escaping () -> Void) {
+        if datosFeed { seguir(); return }
+        guard Date() < fin, joule?.state == .connected else {
+            anotar("aviso", "iniciar sin datos del feed: va sin feedId ni secuencia reales")
+            seguir(); return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.esperarDatos(hasta: fin, seguir) }
     }
 
     private func ordenar(_ bytes: [UInt8], espera campo: Int, segundos: TimeInterval = JouleReglas.esperaOrden, _ fin: @escaping (JouleReglas.Lectura?) -> Void) {
@@ -262,7 +311,13 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     private func procesar(_ l: JouleReglas.Lectura) {
-        if let r = l.remitente, !r.isEmpty { destino = r }
+        vistos.formUnion(l.campos.filter { ![R.Campo.manija, R.Campo.fin, R.Campo.remitente, R.Campo.destino].contains($0) })
+        // El remitente pasa a ser el destinatario solo antes de probar el feed; después manda el que dio datos (H1).
+        if let r = l.remitente, !r.isEmpty, listaFeed.isEmpty { destino = r }
+        if l.punto != nil || l.respuestas[R.Campo.empezarFeedR] != nil || l.respuestas[R.Campo.describirFeedR] != nil {
+            feedContesto(l.punto != nil ? "datos del feed" : "respuesta al feed")
+        }
+        if l.punto != nil { datosFeed = true }
         if let id = l.identidad {
             identidad = id
             if !id.nombre.isEmpty { UserDefaults.standard.set(String(id.nombre.prefix(40)), forKey: claveNombre) }
@@ -303,11 +358,20 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     /// «¿Quién eres?» a cada candidato, 2,5 s cada uno; el que contesta queda de destinatario. Luego el feed y el KeepAlive.
     private func identificar(_ quedan: [[UInt8]]) {
         guard joule?.state == .connected else { return }   // se desconectó a medio camino: empieza de nuevo al reconectar
-        guard let c = quedan.first else { arrancar(); return }
+        guard let c = quedan.first else {
+            anotar("identificación", "ningún destinatario contestó a «¿quién eres?»")
+            arrancar(); return
+        }
         esperar(R.Campo.identificarR, segundos: R.esperaIdentificar) { [weak self] l in
             guard let self else { return }
-            if l != nil {
-                if let r = l?.remitente, !r.isEmpty { self.destino = r } else { self.destino = c }
+            if let l {
+                self.identificado = true
+                let r = l.remitente
+                self.remitenteIdentidad = (r?.isEmpty == false) ? r : nil
+                self.destinoIdentidad = self.remitenteIdentidad ?? c
+                self.destino = self.destinoIdentidad
+                self.anotar("identificación", "contestó al destinatario \(R.nombreDestino(c)); remitente de la respuesta: "
+                            + (r.map { $0.isEmpty ? "vacío" : R.hex($0) } ?? "ninguno"))
                 self.arrancar()
             } else { self.identificar(Array(quedan.dropFirst())) }
         }
@@ -316,17 +380,62 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     private func arrancar() {
         guard joule?.state == .connected else { return }
-        mandar(R.describirFeed(destino: destino))
-        mandar(R.empezarFeed(destino: destino))
+        listaFeed = R.candidatosFeed(delAnuncio: destinoAnuncio, remitenteIdentidad: remitenteIdentidad)
+        probadosFeed = []
+        probarFeed()
         pararKeepAlive()
         keepAlive = Timer.scheduledTimer(withTimeInterval: R.cadaKeepAlive, repeats: true) { [weak self] _ in
             guard let self, self.joule?.state == .connected else { return }
+            self.cuentaKeepAlive += 1
             self.mandar(R.keepAlive(destino: self.destino), anotar: false)
+            if R.anotarKeepAlive(self.cuentaKeepAlive) {
+                self.anotar("keepalive", "\(self.cuentaKeepAlive) enviados (destinatario \(R.nombreDestino(self.destino)))")
+            }
         }
         listo = true
         emitir(["tipo": "listo", "nombre": joule?.name ?? ""])
         emitirEstado()
         if quiereEmparejar { intentarLlave() }
+    }
+
+    /// H1: pide el feed (describeFeed + beginLiveFeed) al siguiente destinatario candidato; si en 4 s no llega ningún dato
+    /// ni respuesta al feed, prueba el siguiente. El primero que contesta se queda (también para el KeepAlive).
+    private func probarFeed() {
+        guard joule?.state == .connected, destinoConDatos == nil else { return }
+        guard let c = R.siguienteCandidato(listaFeed, probados: probadosFeed) else {
+            destino = destinoIdentidad
+            anotar("diagnóstico", R.diagnostico(diagnostico))
+            emitir(["tipo": "error", "mensaje": "El Joule se conectó pero no manda la temperatura. Toca «Copiar el registro» y pásamelo."])
+            return
+        }
+        probadosFeed.append(c)
+        destino = c
+        anotar("feed", "lo pido al destinatario \(R.nombreDestino(c)) (\(probadosFeed.count) de \(listaFeed.count))")
+        mandar(R.describirFeed(destino: c))
+        mandar(R.empezarFeed(destino: c))
+        vueltaFeed += 1
+        let v = vueltaFeed
+        DispatchQueue.main.asyncAfter(deadline: .now() + R.esperaDatosFeed) { [weak self] in
+            guard let self, self.vueltaFeed == v, self.destinoConDatos == nil else { return }
+            self.probarFeed()
+        }
+    }
+
+    private func feedContesto(_ como: String) {
+        guard destinoConDatos == nil, !listaFeed.isEmpty else { return }
+        let c = probadosFeed.last ?? destino
+        destinoConDatos = c
+        destino = c
+        vueltaFeed += 1   // ya no se prueba el siguiente
+        anotar("feed", "\(como) con el destinatario \(R.nombreDestino(c)): me quedo con ese")
+    }
+
+    private func reiniciarDiagnostico() {
+        identificado = false; remitenteIdentidad = nil; destinoIdentidad = R.destinoFijo
+        listaFeed = []; probadosFeed = []; destinoConDatos = nil; datosFeed = false
+        vistos = []; avisos = 0; lecturasVacias = 0; cuentaKeepAlive = 0
+        conectadoEn = Date(); ultimaEntrada = nil; ultimoLeido = nil; huboAviso = false; leyendo = 0; anteriorTanda = nil
+        vueltaFeed += 1; vueltaSondeo += 1
     }
 
     /// La llave (StartKeyExchange): el Joule original no la pide; se intenta una vez si nunca se emparejó. Si el Joule
@@ -382,6 +491,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
+        reiniciarDiagnostico()
         UserDefaults.standard.set(p.identifier.uuidString, forKey: claveGuardado)
         if let n = p.name, !n.isEmpty { UserDefaults.standard.set(n, forKey: claveNombre) }
         p.discoverServices([Joule.servicio])
@@ -398,7 +508,13 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         listo = false; canalEscribir = nil; canalLeer = nil; canalAvisa = nil; feed = 0; secuencia = 0
         let pendientes = esperas; esperas = [:]
         pendientes.values.forEach { $0.fin(nil) }
-        anotar("desconectado", error?.localizedDescription ?? "")
+        let ahora = Date()
+        anotar("desconectado", R.motivoDesconexion(error: error?.localizedDescription, codigo: error.map { ($0 as NSError).code },
+                                                   segundos: conectadoEn.map { ahora.timeIntervalSince($0) } ?? 0,
+                                                   desdeUltimaEntrada: ultimaEntrada.map { ahora.timeIntervalSince($0) },
+                                                   conDatos: datosFeed))
+        if conectadoEn != nil { anotar("diagnóstico", R.diagnostico(diagnostico)) }
+        leyendo = 0; vueltaFeed += 1; vueltaSondeo += 1
         emitir(["tipo": "desconectado"])
         emitirEstado()
         // Se queda esperando: cuando el Joule vuelva a estar cerca, se reconecta solo. El Joule sigue cocinando sin el iPhone.
@@ -438,18 +554,38 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func peripheral(_ p: CBPeripheral, didUpdateValueFor ch: CBCharacteristic, error: Error?) {
-        guard let v = ch.value, !v.isEmpty else { return }
-        let b = [UInt8](v)
         if ch.uuid == Joule.avisa {
+            guard let v = ch.value, !v.isEmpty else { return }
+            let b = [UInt8](v)
+            avisos += 1
             anotar("aviso", R.hex(b))
             // A veces el aviso trae el mensaje entero (client.py lo intenta si tiene más de 2 bytes); siempre se lee 4323.
             if b.count > 2, let l = R.lectura(b), !l.campos.isEmpty, l.punto != nil || !l.respuestas.isEmpty { procesar(l) }
-            leerCanal()
+            leerTanda()
             return
         }
         guard ch.uuid == Joule.leer else { return }
-        anotar("entra", R.paraRegistro(b))
-        if let l = R.lectura(b) { procesar(l) }
+        if let error { anotar("error", "Al leer 4323: " + error.localizedDescription); leyendo = 0; return }
+        let b = [UInt8](ch.value ?? Data())
+        if b.isEmpty {
+            lecturasVacias += 1
+            anotar("lee", "vacío")
+        } else if !R.esNuevo(b, ultimo: ultimoLeido, huboAviso: huboAviso) {
+            anotar("lee", "repetido")
+        } else {
+            huboAviso = false; ultimoLeido = b; ultimaEntrada = Date()
+            let l = R.lectura(b)
+            anotar("entra", R.paraRegistro(b) + " · " + (l.map(R.resumen) ?? "no se pudo leer como mensaje"))
+            if let l { procesar(l) }
+        }
+        // H2: tras un aviso puede haber varios mensajes en cola: se sigue leyendo mientras traiga algo nuevo.
+        guard leyendo > 0 else { return }
+        if R.seguirLeyendo(b, anterior: anteriorTanda, seguidas: leyendo) {
+            anteriorTanda = b; leyendo += 1; leerCanal()
+        } else {
+            if leyendo >= R.maxLecturasSeguidas, !b.isEmpty, b != anteriorTanda { anotar("lee", "tope de \(R.maxLecturasSeguidas) lecturas seguidas") }
+            leyendo = 0; anteriorTanda = nil
+        }
     }
 
     func peripheral(_ p: CBPeripheral, didWriteValueFor ch: CBCharacteristic, error: Error?) {
@@ -459,8 +595,29 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     // MARK: - Escribir y leer
 
     private func leerCanal() {
-        guard let p = joule, p.state == .connected, let ch = canalLeer else { return }
+        guard let p = joule, p.state == .connected, let ch = canalLeer else { leyendo = 0; return }
         p.readValue(for: ch)
+    }
+
+    /// H2: tras un aviso, leer 4323 hasta que venga vacío o repetido (máx. 8 seguidas). Si ya hay una tanda, esa sigue.
+    private func leerTanda() {
+        huboAviso = true
+        guard leyendo == 0 else { return }
+        leyendo = 1; anteriorTanda = nil
+        leerCanal()
+    }
+
+    /// H2: tras cada orden, sondear 4323 cada 0,5 s durante 3 s, por si el aviso no llega. Una orden nueva reinicia el sondeo.
+    private func sondear() {
+        vueltaSondeo += 1
+        let v = vueltaSondeo
+        let veces = Int((R.sondeoDura / R.sondeoCada).rounded())
+        for i in 1...veces {
+            DispatchQueue.main.asyncAfter(deadline: .now() + R.sondeoCada * Double(i)) { [weak self] in
+                guard let self, self.vueltaSondeo == v, self.leyendo == 0 else { return }
+                self.leerCanal()
+            }
+        }
     }
 
     private func mandar(_ bytes: [UInt8], anotar anota: Bool = true) {
@@ -471,17 +628,25 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         }
         if anota { anotar("sale", R.paraRegistro(bytes)) }
         p.writeValue(Data(bytes), for: ch, type: tipo)
+        if anota { sondear() }
     }
 
     /// La llave nunca va al registro (paraRegistro la oculta igual; esto es por si acaso).
     private func mandarSinRegistro(_ bytes: [UInt8]) {
         anotar("sale", "(mensaje con la llave: oculto)")
         mandar(bytes, anotar: false)
+        sondear()
     }
 
     private func pararKeepAlive() { keepAlive?.invalidate(); keepAlive = nil }
 
     private func anotar(_ que: String, _ texto: String) {
+        // Las lecturas iguales seguidas se juntan en una línea («vacío ×6»): el sondeo no llena el registro.
+        if que == "lee", let u = registro.last, (u["que"] as? String) == que, let tu = u["texto"] as? String, let junto = R.juntarRepetido(tu, texto) {
+            registro[registro.count - 1]["texto"] = junto
+            registro[registro.count - 1]["t"] = Date().timeIntervalSince1970
+            return
+        }
         registro.append(["t": Date().timeIntervalSince1970, "que": que, "texto": texto])
         if registro.count > 400 { registro.removeFirst(registro.count - 400) }
     }
