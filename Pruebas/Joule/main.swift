@@ -98,5 +98,61 @@ revisa(!J.paraRegistro(J.bytes("2a0c63646636653062346637356432084142434441424344
 revisa(J.paraRegistro(J.bytes("9a03020800")) == "9a03020800", "lo demás va en hexadecimal")
 revisa(J.paraRegistro([0x01, 0x00, 0x00, 0x00]) == "01000000", "un aviso se anota tal cual")
 
+// MARK: - Cuando el Joule solo contesta «¿quién eres?» (H1, H2, H3; prueba con el aparato real, 12-dic-2026)
+
+let anuncio: [UInt8] = J.bytes("c0000058216a1058")
+let remJoule = Array("JOULE123".utf8)
+revisa(J.candidatosFeed(delAnuncio: anuncio, remitenteIdentidad: remJoule) == [anuncio, J.destinoFijo, [], remJoule],
+       "H1: el feed se pide al del anuncio, \"0\", vacío y al final al remitente de la identificación")
+revisa(J.candidatosFeed(delAnuncio: anuncio, remitenteIdentidad: anuncio) == [anuncio, J.destinoFijo, []], "el remitente igual a otro candidato no se repite")
+revisa(J.candidatosFeed(delAnuncio: nil, remitenteIdentidad: nil) == [J.destinoFijo, []], "sin anuncio ni remitente: \"0\" y vacío")
+let lf = J.candidatosFeed(delAnuncio: anuncio, remitenteIdentidad: nil)
+revisa(J.siguienteCandidato(lf, probados: []) == anuncio && J.siguienteCandidato(lf, probados: [anuncio]) == J.destinoFijo, "el siguiente que falta probar")
+revisa(J.siguienteCandidato(lf, probados: [anuncio, J.destinoFijo]) == [UInt8]() && J.siguienteCandidato(lf, probados: lf) == nil, "vacío es un candidato; sin más, nil")
+revisa(J.seguirLeyendo([1, 2], anterior: nil, seguidas: 1), "H2: tras un aviso, si 4323 trae algo se vuelve a leer")
+revisa(!J.seguirLeyendo([], anterior: [1, 2], seguidas: 2), "vacío: se deja de leer")
+revisa(!J.seguirLeyendo([1, 2], anterior: [1, 2], seguidas: 2), "repetido: se deja de leer")
+revisa(J.seguirLeyendo([3], anterior: [1, 2], seguidas: 7) && !J.seguirLeyendo([4], anterior: [3], seguidas: 8), "como mucho 8 lecturas seguidas")
+revisa(J.esNuevo([1], ultimo: nil, huboAviso: false) && !J.esNuevo([1], ultimo: [1], huboAviso: false), "una lectura igual sin aviso nuevo es la de antes")
+revisa(J.esNuevo([1], ultimo: [1], huboAviso: true) && !J.esNuevo([], ultimo: nil, huboAviso: true), "con aviso nuevo, igual se procesa; vacío nunca")
+revisa(Int((J.sondeoDura / J.sondeoCada).rounded()) == 6 && J.esperaDatosFeed == 4 && J.esperaFeedParaIniciar == 6, "sondeo 6 veces en 3 s; feed 4 s; iniciar espera 6 s")
+revisa(!J.anotarKeepAlive(0) && !J.anotarKeepAlive(4) && J.anotarKeepAlive(5) && J.anotarKeepAlive(10), "los KeepAlive se anotan cada 5")
+revisa(J.juntarRepetido("vacío", "vacío") == "vacío ×2" && J.juntarRepetido("vacío ×2", "vacío") == "vacío ×3", "las lecturas vacías seguidas se juntan")
+revisa(J.juntarRepetido("vacío", "repetido") == nil && J.juntarRepetido("vacío ×x", "vacío") == nil, "lo distinto no se junta")
+
+// Las respuestas del canal, por su nombre (joule.proto: 15, 16, 17) y las del feed (71, 96).
+let sinManejar = J.lectura(J.bytes("7a00"))
+revisa(sinManejar?.campos == [15] && J.resumen(sinManejar!).contains("unhandledMessageReply (15)"), "unhandledMessageReply se reconoce por nombre")
+revisa(J.resumen(J.lectura(J.bytes("820100"))!).hasPrefix("connectionReadyReply (16)"), "connectionReadyReply se reconoce por nombre")
+let noDisp = J.lectura(J.bytes("8a01050a01301001"))
+revisa(noDisp?.noDisponible == J.destinoFijo && noDisp?.motivoNoDisponible == 1, "recipientUnavailableReply: a quién y por qué")
+revisa(J.resumen(noDisp!) == "recipientUnavailableReply (17): destinatario \"0\" no disponible (sin permiso)", "y lo dice en palabras")
+revisa(J.lectura(J.bytes("8206021800"))?.respuestas[J.Campo.describirFeedR] == 0, "describeFeedReply cuenta como respuesta al feed")
+revisa(J.resumen(J.lectura(J.bytes("ba04020800"))!) == "beginLiveFeedReply (71) = 0 (bien)", "beginLiveFeedReply con su resultado")
+revisa(J.resumen(J.lectura(J.bytes("9a03020808"))!) == "startProgramReply (51) = 8", "startProgramReply con el código")
+revisa(J.resumen(J.lectura(J.bytes("c20c00"))!) == "desconocido (200)", "lo que no se conoce, por su número de campo")
+revisa(J.resumen(J.lectura(J.bytes("2a084a4f554c45313233"))!) == "remitente \"JOULE123\"", "el remitente va en el resumen")
+revisa(J.nombreDestino([]) == "vacío" && J.nombreDestino(J.destinoFijo) == "\"0\"" && J.nombreDestino(anuncio) == "c0000058216a1058", "los destinatarios en el registro")
+
+// El diagnóstico: la última línea del registro, en español simple.
+var dg = J.Diagnostico(identificado: true, probados: [anuncio, J.destinoFijo, []], quedan: 0, avisos: 2, lecturasVacias: 0)
+revisa(J.diagnostico(dg) == "El Joule solo contesta a “¿quién eres?”: probé 3 destinatarios (c0000058216a1058, \"0\", vacío) y ninguno dio datos.",
+       "diagnóstico: solo contesta «¿quién eres?»")
+dg.lecturasVacias = 12
+revisa(J.diagnostico(dg).hasSuffix("Las lecturas de 4323 vinieron vacías 12 veces."), "y cuenta las lecturas vacías")
+dg.vistos = [J.Campo.sinManejar]
+revisa(J.diagnostico(dg).contains("no acepta lo demás (unhandledMessageReply)"), "si el Joule dice que no acepta, lo nombra")
+dg.vistos = [J.Campo.noDisponible]
+revisa(J.diagnostico(dg).contains("recipientUnavailableReply"), "si dice que el destinatario no está, lo nombra")
+revisa(J.diagnostico(J.Diagnostico(identificado: true, probados: [anuncio], quedan: 2)).hasPrefix("Probando destinatarios"), "mientras prueba, lo dice")
+revisa(J.diagnostico(J.Diagnostico(identificado: true, probados: [anuncio], conDatos: J.destinoFijo, datos: true)) == "El Joule da datos del feed con el destinatario \"0\".", "con datos: cuál sirvió")
+revisa(J.diagnostico(J.Diagnostico(identificado: true, probados: [anuncio], conDatos: anuncio, datos: false)).contains("todavía no manda datos"), "contestó al feed sin datos")
+revisa(J.diagnostico(J.Diagnostico()) == "El Joule no contestó a «¿quién eres?» con ningún destinatario y no mandó ningún aviso.", "sin identificación")
+let mot = J.motivoDesconexion(error: nil, codigo: nil, segundos: 31.2, desdeUltimaEntrada: 30.6, conDatos: false)
+revisa(mot == "Se desconectó a los 31 s de conectar sin motivo de iOS; lo último que mandó el Joule fue hace 31 s. Parece el corte de 30 s: el Joule no aceptó los KeepAlive.",
+       "el motivo de la desconexión, con la pista de los 30 s")
+revisa(J.motivoDesconexion(error: "Se agotó el tiempo", codigo: 6, segundos: 120, desdeUltimaEntrada: nil, conDatos: true)
+       == "Se desconectó a los 120 s de conectar: Se agotó el tiempo (código 6); el Joule no mandó nada en esta conexión.", "con el error de iOS y su código")
+
 print(fallos == 0 ? "Joule: todo bien" : "Joule: \(fallos) fallos")
 exit(fallos == 0 ? 0 : 1)
