@@ -9,7 +9,6 @@ struct ContentView: View {
     /// Triple toque a Alma en el navegador: captura de la pantalla que va como contexto de la conversación.
     @State private var captura: String?
     @State private var destello = false
-    @State private var barraEnInicio = false
     @State private var salud = false
     /// Diagnóstico del anillo (Bluetooth): Ajustes → Alma con el anillo (DiagnosticoAnillo.swift).
     @State private var diagAnillo = false
@@ -55,8 +54,12 @@ struct ContentView: View {
                 set: { if !$0 { llamadaOculta = true } })
     }
 
-    /// En el inicio la página ocupa toda la pantalla; deslizar desde arriba muestra la barra.
-    private var limpio: Bool { nav.enInicio && !barraEnInicio }
+    /// Pantalla propia (toda página de Spacio AM, no una lista; Juan, 12-dic-2026): sin barra de dirección, sin pestañita,
+    /// como la app. Deslizar desde arriba muestra la barra (nav.barraPedida). Fuera de Spacio AM, la barra como siempre.
+    private var limpio: Bool { !PantallaPropiaReglas.conBarra(direccion: nav.direccion, pedida: nav.barraPedida) }
+    /// El inicio sin barra: la página llega hasta arriba (la hora encima). Las demás pantallas propias quedan bajo la hora,
+    /// como estaban (varias páginas del Hub no manejan safe-area-inset-top).
+    private var inicioCompleto: Bool { nav.enInicio && limpio }
 
     /// Alto de la zona de la hora (barra de estado) de la ventana: ahí vive la franja de deslizar del inicio.
     private var arribaVentana: CGFloat {
@@ -70,9 +73,9 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .modoNavegador)) { n in
                 let pos = n.object as? String ?? ""
                 // El botón Navegador del inicio (Juan, 7-dic-2026): abre el navegador en su pestaña (Google, si no hay ninguna).
-                if pos == "abrir" { nav.pedirBusqueda = false; barraEnInicio = false; nav.abrirNavegador(); return }
-                else if Navegador.posiciones.contains(pos) { nav.guardarPosicion(pos); barraEnInicio = true; nav.pedirBusqueda = true }
-                else { nav.pedirBusqueda = false; barraEnInicio = false }
+                if pos == "abrir" { nav.pedirBusqueda = false; nav.barraPedida = false; nav.abrirNavegador(); return }
+                else if Navegador.posiciones.contains(pos) { nav.guardarPosicion(pos); nav.barraPedida = true; nav.pedirBusqueda = true }
+                else { nav.pedirBusqueda = false; nav.barraPedida = false }
             }
             // El fondo: en la página que gira sola, el cielo de la fase (el Giro sin cortes, GiroVista.swift); si no, el de siempre.
             .background(Color(uiColor: (nav.esSpacio ? giro.cielo : nil) ?? UIColor(Color.almaFondo)).ignoresSafeArea())
@@ -190,7 +193,7 @@ struct ContentView: View {
     private var conRoca: some View {
         pantalla
             .overlay { karaokeMinimizado }   // la llamada con su pantalla abajo: el karaoke sigue junto a la roca
-            .onChange(of: nav.enInicio) { _, en in nav.mostrarBarra(); if !en { barraEnInicio = false; macro.pedirMejoras() } }   // al abrir el navegador: las directas a prueba (mejora continua T5)   // cada pantalla empieza con la barra a la vista
+            .onChange(of: nav.enInicio) { _, en in nav.mostrarBarra(); if !en { nav.barraPedida = false; macro.pedirMejoras() } }   // al abrir el navegador: las directas a prueba (mejora continua T5)   // cada pantalla empieza con la barra a la vista
             .onChange(of: nav.esSpacio) { _, s in roca.web.isHidden = s; if !s { roca.abajo(textoActivo) } }   // al salir: a tu lugar (por si la moviste en el inicio)
             // Con el teclado arriba (un cuadro de texto de la página o la barra), Alma va abajo al centro; al terminar, vuelve a su lugar.
             .onChange(of: textoActivo) { _, on in alma(abajo: on) }
@@ -315,6 +318,13 @@ struct ContentView: View {
         if !nav.enInicio { nav.irAlInicio() }
     }
 
+    /// Deslizar desde arriba en una pantalla propia: la barra sale (en el inicio, como siempre; fuera, ya lista para escribir).
+    private func pedirBarra() {
+        nav.barraPedida = true
+        nav.mostrarBarra(esconder: false)
+        if !nav.enInicio { nav.pedirBusqueda = true }
+    }
+
     /// La barra de dirección está a la vista (flota abajo, encima de la página).
     private var barraVisible: Bool { !limpio && !nav.barraOculta }
     /// Con la barra escondida: la pestañita abajo al centro (no con el teclado arriba).
@@ -345,13 +355,14 @@ struct ContentView: View {
             ZStack {
                 WebVista(web: nav.web)
                     // la página llega hasta abajo (la barra va encima) y, si lo declara, hasta los costados en horizontal
-                    .ignoresSafeArea(.container, edges: limpio ? .all : (nav.bordeCompleto ? Edge.Set([.bottom, .horizontal]) : .bottom))
+                    .ignoresSafeArea(.container, edges: inicioCompleto ? .all : (nav.bordeCompleto ? Edge.Set([.bottom, .horizontal]) : .bottom))
                     .ignoresSafeArea(.keyboard, edges: nav.escribiendo && !nav.enInicio ? .bottom : [])
                 if limpio {
                     // franja invisible en la zona de la hora: deslizar hacia abajo trae la barra para escribir una dirección.
                     // Nunca encima de los botones de arriba de la página (les robaba el toque): FranjaReglas.
+                    // En toda pantalla propia; fuera del inicio la barra sale lista para escribir y, si no se escribe, se va.
                     Color.clear.contentShape(Rectangle()).frame(maxWidth: .infinity).frame(height: FranjaReglas.alto(arriba: arribaVentana))
-                        .gesture(DragGesture(minimumDistance: 12).onEnded { g in if g.translation.height > 30 { barraEnInicio = true } })
+                        .gesture(DragGesture(minimumDistance: 12).onEnded { g in if g.translation.height > 30 { pedirBarra() } })
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .ignoresSafeArea(edges: .top)
                 }
@@ -363,7 +374,8 @@ struct ContentView: View {
                 if !nav.esSpacio && mejora.estado != .apagada {
                     AvisoMejora(zona: roca.zona, texto: mejora.textoAviso)
                 }
-                if !nav.enInicio {
+                // El ✕ también es cromo: no en las páginas de Spacio AM que traen su roca (PantallaPropiaReglas.conCerrar).
+                if PantallaPropiaReglas.conCerrar(enInicio: nav.enInicio, propia: nav.pantallaPropia, sinRoca: nav.webSinRoca) {
                     BotonCerrar { cerrarNavegador() }
                         .padding(.leading, cerrarCorrido ? 76 : 6).padding(.top, 4)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -542,11 +554,13 @@ struct BarraDireccion: View {
         .onChange(of: enfocado) { _, foco in
             nav.escribiendo = foco
             if !foco { texto = nav.direccion }
-            // Se abrió para buscar desde el inicio y se cerró sin buscar: Alma vuelve al centro.
+            // Se abrió para buscar desde el inicio (o desde otra pantalla propia) y se cerró sin buscar: Alma vuelve al centro.
             if !foco, nav.pedirBusqueda {
                 nav.pedirBusqueda = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                     if nav.enInicio && !nav.cargando { nav.almaAlCentro(); NotificationCenter.default.post(name: .modoNavegador, object: "") }
+                    // En otra pantalla propia (la Cocina, Los 4…) la barra pedida se va: vuelve a verse como la app.
+                    else if nav.pantallaPropia && !nav.cargando { nav.barraPedida = false }
                 }
             }
         }

@@ -161,6 +161,17 @@ jobs:
           xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Pruebas/Navegador/main.swift -o /tmp/navegador
           /tmp/navegador
 
+      # Pantallas propias (Juan, 12-dic-2026): toda página de Spacio AM se ve como la app, sin barra de dirección, sin
+      # pestañita y sin ✕ (si trae su roca). Sin lista fija: una página nueva del Hub nace sin barra.
+      - name: Probar las pantallas propias
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -q 'Navegador.pantallasCompletas' Alma/ContentView.swift; then
+            echo "::error file=Alma/ContentView.swift::La barra no se decide con la lista del inicio (pantallasCompletas): usa PantallaPropiaReglas.conBarra, así ninguna página de Spacio AM sale con barra."; exit 1
+          fi
+          xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/PantallaPropiaReglas.swift Pruebas/PantallaPropia/main.swift -o /tmp/pantalla-propia
+          /tmp/pantalla-propia
+
       # La Macro del Navegador de Alma (Juan, 7-dic-2026): Alma empieza un recorrido en la llamada y la app lo repite sola,
       # sin llamada, con ritmo humano; se detiene con «te toca a ti» y guarda fecha, monto, dirección y enlace. Lógica pura.
       - name: Probar la Macro del navegador
