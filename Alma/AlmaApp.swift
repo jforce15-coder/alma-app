@@ -28,6 +28,9 @@ struct AlmaApp: App {
         Retransmision.shared.arrancar()
         // Una voz a la vez (Hub vivo.js, Companero.swift): el iPhone avisa al Hub que está activo; el iPad no abre otra por voz.
         Companero.shared.arrancar()
+        // Sesiones de los 4 (SesionAgente.swift, Hub sesiones.js): con la app abierta, late para que el Hub sepa qué aparato
+        // corre los pasos de las pestañas de agente (el iPad si está abierto; si no, el iPhone).
+        SesionesAgentes.shared.arrancar()
     }
 
     var body: some Scene {
