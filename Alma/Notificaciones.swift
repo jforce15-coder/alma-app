@@ -80,6 +80,8 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
         let u = r.notification.request.content.userInfo
         // Tocaron la alarma de la cocción: ya se enteró; al abrir la app no vuelve a sonar (CoccionJoule.swift).
         if (u["joule"] as? String) == "joule.fin" { DispatchQueue.main.async { CoccionJoule.shared.pararAlarma() }; fin(); return }
+        // Tocaron el fin de un Temporizador con Alma: ya se enteró; calla la alarma (y la bocina) (Temporizadores.swift).
+        if u["temporizador"] is String { Temporizadores.shared.pararAlarma(); fin(); return }
         if r.actionIdentifier != UNNotificationDismissActionIdentifier, let d = NotifPush.destino(u) {
             let titulo = NotifPush.datos(u)?.titulo ?? (u["titulo"] as? String ?? "")
             let texto = NotifPush.pregunta(titulo: titulo)
@@ -103,6 +105,8 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
         // El fin de la cocción del Joule con la app abierta: suena la alarma de adentro, con «Parar» (CoccionJoule.swift).
         // Va antes que el Modo compañero: la alarma suena en los dos aparatos (un Joule, dos aparatos).
         if (n.request.content.userInfo["joule"] as? String) == "joule.fin" { DispatchQueue.main.async { CoccionJoule.shared.llegoElFin() }; fin([]); return }
+        // El fin de un Temporizador con Alma con la app abierta: «Parar» adentro (y el pitido si suena en el celular).
+        if n.request.content.userInfo["temporizador"] is String { Temporizadores.shared.llegoElFin(); fin([]); return }
         if Companero.shared.callaAvisos { fin([]); return }   // iPad con el Modo compañero: ni banner ni sonido (Juan, 19-nov-2026)
         // En una llamada (Juan, 27-nov-2026: «las notificaciones no deben cortar la llamada»): se ve, pero sin sonido.
         let callar = !MomentoAviso.puedeSonar(enLlamada: VozNativa.enLlamadaAhora)

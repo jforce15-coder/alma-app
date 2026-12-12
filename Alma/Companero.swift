@@ -57,7 +57,11 @@ final class Companero {
             if !red.isEmpty { b["red"] = red }
             var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 10
             r.httpBody = try? JSONSerialization.data(withJSONObject: b)
-            URLSession.shared.dataTask(with: r).resume()
+            // La respuesta trae la huella de los Temporizadores con Alma (Hub vivo.js): si cambió, se pide la lista.
+            URLSession.shared.dataTask(with: r) { d, _, _ in
+                guard let j = d.flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }), let h = j["tempo"] as? String else { return }
+                Temporizadores.shared.huellaDelHub(h)
+            }.resume()
         }
     }
     /// La red cambió (otro wifi, o datos): el Hub lo sabe al momento, sin esperar el latido de un minuto.

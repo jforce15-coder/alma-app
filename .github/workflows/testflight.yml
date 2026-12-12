@@ -988,6 +988,23 @@ jobs:
           xcrun swiftc Alma/EnlaceUniversalReglas.swift Pruebas/EnlaceUniversal/main.swift -o /tmp/enlace-universal
           /tmp/enlace-universal
 
+      # Temporizadores con Alma (Juan, 12-dic-2026): se piden por voz o chat; en casa (el celular ve las bocinas de Google Home
+      # en su Wi-Fi) la bocina cuenta y suena aunque el celular duerma; afuera, la notificación con sonido del celular. El halo
+      # es la misma pieza de la cocina (Hub js/sa-nav.js, AlmaTemporizador). Aquí: la regla y que todo esté conectado.
+      - name: Probar los temporizadores
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'TemporizadorReglas.herramienta' Alma/VozNativa.swift \
+            || { echo "::error::Alma/VozNativa.swift no atiende la herramienta temporizador: Alma diría que lo puso y no sonaría."; exit 1; }
+          grep -q 'TemporizadorReglas.accionPuente' Alma/Puente.swift && grep -q 'Temporizadores.cambio' Alma/Puente.swift \
+            || { echo "::error::Alma/Puente.swift no conecta los temporizadores con las páginas (el halo no se vería)."; exit 1; }
+          grep -q 'u\["temporizador"\]' Alma/Notificaciones.swift \
+            || { echo "::error::Alma/Notificaciones.swift no calla la alarma al tocar el aviso del temporizador."; exit 1; }
+          grep -q 'huellaDelHub' Alma/Companero.swift \
+            || { echo "::error::Alma/Companero.swift no lee la huella de los temporizadores del latido (los pedidos por chat no sonarían)."; exit 1; }
+          xcrun swiftc Alma/BocinasGoogleReglas.swift Alma/TemporizadorReglas.swift Pruebas/Temporizador/main.swift -o /tmp/temporizador
+          /tmp/temporizador
+
       - name: Generar el proyecto (XcodeGen)
         run: |
           brew install xcodegen
