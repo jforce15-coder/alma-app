@@ -42,6 +42,8 @@ final class Navegador: NSObject, ObservableObject {
     /// Una sola roca (Hub #1067): una página de Spacio AM que, ya cargada, no trae su roca (ni sa-nav ni SANav.roca). Entonces
     /// la app no esconde la suya: nunca una pantalla sin roca, y nunca dos.
     @Published var webSinRoca = false
+    /// La página a la vista llega hasta los bordes de los costados en horizontal (NavegadorReglas.bordeCompleto).
+    @Published private(set) var bordeCompleto = false
     /// Desliza para actualizar (Juan, 16-nov-2026): reemplaza el botón de recargar de la barra.
     private let tirar = UIRefreshControl()
     @Published var titulo = ""
@@ -135,11 +137,11 @@ final class Navegador: NSObject, ObservableObject {
         observaciones.forEach { $0.invalidate() }
         puente.web = web
         Bloqueo.shared.preparar(web)
-        campo = nil; webSinRoca = false; liberada = nil; senales = NavegadorReglas.Senales(); ultimoY = web.scrollView.contentOffset.y
+        campo = nil; webSinRoca = false; bordeCompleto = false; liberada = nil; senales = NavegadorReglas.Senales(); ultimoY = web.scrollView.contentOffset.y
         direccion = web.url?.absoluteString ?? ""
         titulo = web.title ?? ""; puedeAtras = web.canGoBack; puedeAdelante = web.canGoForward
         progreso = web.estimatedProgress; cargando = web.isLoading
-        revisarPrivada()
+        revisarPrivada(); revisarBorde()
         let w = web
         w.evaluateJavaScript("window.__almaPrivada ? __almaPrivada() : null", in: nil, in: .defaultClient) { [weak self] r in
             guard let self, self.web === w, case .success(let v) = r, let d = v as? [String: Any] else { return }
@@ -349,6 +351,17 @@ final class Navegador: NSObject, ObservableObject {
             if (r as? Bool) ?? true { if self.webSinRoca { self.webSinRoca = false }; return }
             if intento < 3 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.revisarRoca(intento + 1) } }
             else if !self.webSinRoca { self.webSinRoca = true }
+        }
+    }
+
+    /// Lee la marca de la página ya cargada (<meta name="alma-borde">). Las páginas de fuera ni se miran: quedan como estaban.
+    func revisarBorde() {
+        let w = web
+        guard NavegadorReglas.esDeSpacio(w.url?.host) else { if bordeCompleto { bordeCompleto = false }; return }
+        w.evaluateJavaScript(NavegadorReglas.jsBorde) { [weak self] r, _ in
+            guard let self, self.web === w else { return }
+            let si = NavegadorReglas.bordeCompleto(host: w.url?.host, meta: r as? String)
+            if self.bordeCompleto != si { self.bordeCompleto = si }
         }
     }
 
@@ -612,13 +625,17 @@ extension Navegador: WKNavigationDelegate {
         }
     }
     /// Cada página nueva sale ya con la marca, antes de que el menú se pinte.
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { ponerAhorro(webView) }
+    /// La página nueva empieza sin borde completo hasta que, ya cargada, diga que lo maneja (didFinish).
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        ponerAhorro(webView)
+        if webView === web, bordeCompleto { bordeCompleto = false }
+    }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         ponerAhorro(webView)
         guardarPestanas()
         guard webView === web else { return }   // una pestaña de atrás terminó de cargar: nada que mover en pantalla
-        terminarTirar(); destapar(); revisarRoca()
+        terminarTirar(); destapar(); revisarRoca(); revisarBorde()
         Bloqueo.shared.visitada(webView.url)   // para «Medir» en Ajustes (solo el inicio del sitio, fuera de los de trabajo)
         if let js = jsInicio, enInicio { jsInicio = nil; web.evaluateJavaScript(js) }
     }

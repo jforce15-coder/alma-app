@@ -340,7 +340,8 @@ struct ContentView: View {
         VStack(spacing: 0) {
             ZStack {
                 WebVista(web: nav.web)
-                    .ignoresSafeArea(.container, edges: limpio ? .all : .bottom)   // la página llega hasta abajo; la barra va encima
+                    // la página llega hasta abajo (la barra va encima) y, si lo declara, hasta los costados en horizontal
+                    .ignoresSafeArea(.container, edges: limpio ? .all : (nav.bordeCompleto ? Edge.Set([.bottom, .horizontal]) : .bottom))
                     .ignoresSafeArea(.keyboard, edges: nav.escribiendo && !nav.enInicio ? .bottom : [])
                 if limpio {
                     // franja invisible en la zona de la hora: deslizar hacia abajo trae la barra para escribir una dirección.
