@@ -72,12 +72,13 @@ final class AlmaTeSigue: ObservableObject {
                                         permiso: CamaraSeguimiento.leerPermiso(), pantallas: servicio.conPantalla)
         let no = Seguimiento.porQueNo(c)
         if no != porQueNo { porQueNo = no }
+        // La cámara la comparte con los Gestos con la mano (GestosMano.swift): se pide y se suelta, no se apaga a la fuerza.
         if Seguimiento.encender(c) {
-            if !camara.activa { camara.encender(); if camara.activa { servicio.nota("Seguimiento: cámara encendida (modo mínimo).") } }
-        } else if camara.activa {
-            camara.apagar()
+            if !(camara.siguiendo && camara.activa) { camara.usar(.seguir, true); if camara.activa { servicio.nota("Seguimiento: cámara encendida (modo mínimo).") } }
+        } else if camara.siguiendo {
+            camara.usar(.seguir, false)
             ultimo = nil
-            servicio.nota("Seguimiento: cámara apagada (" + (no ?? "") + ").")
+            servicio.nota("Seguimiento: apagado (" + (no ?? "") + ")" + (camara.activa ? "; la cámara sigue solo para los gestos." : "; cámara apagada."))
         }
         // El motor (la cabeza va siempre): con el estabilizador conectado y sin Calibrar abierto.
         let motor = servicio.estaConectado && !servicio.conPantalla

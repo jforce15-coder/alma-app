@@ -877,6 +877,24 @@ jobs:
           grep -q 'teSigue.ponerSeguirme' Alma/Wearables.swift || { echo "::error file=Alma/Wearables.swift::«Seguirme» también en Wearables → Estabilizador."; exit 1; }
           grep -q 'NSCameraUsageDescription:.*estabilizador' project.yml || { echo "::error file=project.yml::El permiso de cámara dice para qué la usa el seguimiento."; exit 1; }
 
+      # Gestos con la mano (Juan, 12-dic-2026): con el estabilizador conectado, Alma a la vista y el ajuste encendido, el pellizco
+      # sostenido es hablarle (al soltar se manda; en la conversación, «hablo yo») y la mano abierta la calla. Una sola mano entera
+      # y clara, con histéresis en palmas y tiempos (0,25 s para empezar, 0,3 s para soltar, 0,6 s la mano abierta). La misma
+      # cámara y la misma petición de Vision que «Alma te sigue»; nada se graba ni sale del teléfono. Lógica pura.
+      - name: Probar gestos
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/GestosReglas.swift Pruebas/Gestos/main.swift -o /tmp/gestos
+          /tmp/gestos
+          if grep -nE 'AVCaptureMovieFileOutput|AVCapturePhotoOutput|AVAssetWriter|AVAudioFile|jpegData|pngData|URLSession|AVCaptureSession\(\)' Alma/GestosMano.swift Alma/GestosReglas.swift; then echo "::error file=Alma/GestosMano.swift::Los gestos no abren otra cámara, no graban, no guardan audio ni fotos y no mandan nada por la red: solo el texto dicho, a Alma, al soltar."; exit 1; fi
+          [ "$(grep -c 'AVCaptureSession()' Alma/CamaraSeguimiento.swift)" = "1" ] || { echo "::error file=Alma/CamaraSeguimiento.swift::Una sola sesión de cámara para el seguimiento y los gestos."; exit 1; }
+          grep -q 'try? h.perform(conManos ? \[personas, manos\] : \[personas\])' Alma/CamaraSeguimiento.swift || { echo "::error file=Alma/CamaraSeguimiento.swift::La persona y la mano van en la misma petición de Vision cuando les toca juntas."; exit 1; }
+          grep -q 'requiresOnDeviceRecognition = true' Alma/GestosMano.swift || { echo "::error file=Alma/GestosMano.swift::El dictado del pellizco va en el teléfono cuando el iPhone lo tiene."; exit 1; }
+          grep -q 'camara.usar(.gestos, on)' Alma/GestosMano.swift && grep -q 'camara.usar(.seguir' Alma/AlmaTeSigue.swift || { echo "::error file=Alma/GestosMano.swift::La cámara se pide y se suelta (usar), compartida entre el seguimiento y los gestos."; exit 1; }
+          grep -q 'gestos.ponerAjuste' Alma/Wearables.swift || { echo "::error file=Alma/Wearables.swift::«Gestos con la mano» en Wearables → Estabilizador."; exit 1; }
+          grep -q 'func habloYo(' Alma/VozNativa.swift && grep -q 'func callarPorGesto(' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::El pellizco en la conversación es «hablo yo» y la mano abierta calla a Alma."; exit 1; }
+          grep -q 'GestosMano.cambio' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::Mientras dura el pellizco la roca de la página escucha."; exit 1; }
+
       # La Cabeza de Alma (Juan, 11-dic-2026): mientras Alma habla, la pantalla asiente al ritmo de la roca (la misma gelatina y
       # la misma voz), leve (2,5° arriba, 1° a los lados), sin tirones, y siempre vuelve a 0. Con o sin cámara. Lógica pura.
       - name: Probar la cabeza de Alma

@@ -250,6 +250,18 @@ final class ClaudioLocal: NSObject {
         nuevoPedido()
     }
 
+    /// Gestos con la mano (GestosReglas.swift): la mano abierta o el «hablo yo» la callan ya, como cuando Juan le habla encima
+    /// (revisarHablando), y se queda escuchando. true: estaba hablando.
+    func callarPorGesto() -> Bool {
+        guard vivo, hablandoAhora else { return false }
+        encima = false; dicho += 1; interrumpida = true
+        habla.cancelar()
+        emitir(["type": "interruption", "interruption_event": ["event_id": 0]])   // VozNativa tira lo que faltaba por sonar
+        paso?("Gesto: Alma se calla y te escucha")
+        ultimaFrase = nil; ocupadoHasta = Date(); finVoz = Date()
+        return true
+    }
+
     func parar() {
         if hibrida, !llamadaReportada, let h = hubDatos() {
             llamadaReportada = true
