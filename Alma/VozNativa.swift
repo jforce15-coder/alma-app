@@ -675,6 +675,14 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         paso(p)
         if estado == .hablando { mandar(["type": "contextual_update", "text": t]) } else { vistaPendiente = t }
     }
+    /// Lo que se ve en una página del Hub que abrió la llamada sin salir de ella (la Cocina, Hub js/alma-cocina.js;
+    /// CocinaReglas): va a Alma como contexto por el mismo camino que la lectura de la página (verPantalla) y, con
+    /// `quedarse`, la pantalla de la llamada se baja para que la página siga a la vista. Sin llamada no hace nada.
+    func contextoPagina(_ crudo: Any?, quedarse: Bool) {
+        guard estado == .hablando || estado == .conectando else { return }
+        if quedarse { NotificationCenter.default.post(name: .manosAlma, object: nil) }
+        if let t = CocinaReglas.contexto(crudo) { verPantalla(t, paso: "Alma sabe lo que se ve en la página") }
+    }
     /// Pausa de privacidad del navegador (NavegadorReglas): con la llamada abierta, Alma sabe que ya no ve esa página y cuándo
     /// vuelve a verla. Solo el motivo, nunca nada de la pantalla.
     func avisarPrivacidad(_ m: NavegadorReglas.Motivo?) {
@@ -2031,6 +2039,13 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         }
         // Medidor de personalidad (#410): Alma cuenta en silencio su nivel de Modo Weebo. No espera respuesta (expects_response
         // false): no se contesta, así no la hace hablar.
+        // Alma en la Cocina (Hub js/alma-cocina.js; CocinaReglas): Alma dice si Juan sigue con la cocina o cambió de tema. La
+        // página que está a la vista decide a dónde ir (el inicio o la Cocina donde quedó). No espera respuesta
+        // (expects_response false): no se contesta, así no la hace hablar.
+        if nombre == CocinaReglas.herramienta {
+            if let c = CocinaReglas.tema(p) { paso(CocinaReglas.paso(cocina: c)); emitir(CocinaReglas.evento(cocina: c)) }
+            return
+        }
         if nombre == "nivel_weebo" {
             let n: Int? = (p["nivel"] as? NSNumber)?.intValue ?? Int((p["nivel"] as? String) ?? "")
             if let n, (0...3).contains(n) { if n != weebo { paso("Modo Weebo: nivel \(n)") }; ponerWeebo(n); emitirPersonalidad() }

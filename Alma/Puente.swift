@@ -287,7 +287,11 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             if let u = d["url"] as? String, let t = d["token"] as? String, let s = d["sesion"] as? String { v.configurar(url: u, token: t, sesion: s) }
         case "anillo": v.ponerModoAnillo((d["on"] as? Bool) ?? false)
         case "alternar": v.alternar()
-        case "hablar": v.hablarDesdePantalla()          // la roca del inicio abre la conversación
+        case "hablar":   // la roca del inicio abre la conversación; la de la Cocina también, con lo que se ve (Hub js/alma-cocina.js)
+            v.hablarDesdePantalla()
+            v.contextoPagina(d["contexto"], quedarse: (d["quedarse"] as? Bool) ?? false)
+        case "contexto":   // la Cocina cambió de pantalla o volvió con la llamada abierta: Alma lo sabe y la pantalla de la llamada se baja
+            v.contextoPagina(d["texto"], quedarse: (d["quedarse"] as? Bool) ?? false)
         case "colgar": v.colgar()
         case "texto": v.escribir(d["texto"] as? String ?? "")
         case "mudo": v.silenciar((d["on"] as? Bool) ?? false, motivo: d["motivo"] as? String ?? "")   // motivo: qué lo pausó (Hub #1550)

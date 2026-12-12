@@ -652,6 +652,19 @@ jobs:
           # El registro al Hub va sin el nombre del Joule (registroParaHub), nunca crudo.
           grep -q 'let limpio = R.registroParaHub(lineas, nombres: nombres)' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::El registro que va al Hub pasa por JouleReglas.registroParaHub."; exit 1; }
 
+      # Alma se queda en la Cocina (Juan, 12-dic-2026; Hub js/alma-cocina.js): la llamada sin salir de la página, con lo que
+      # se ve como contexto, y el cambio de tema (tema_cocina) pasa a la página, que decide si va al inicio o vuelve.
+      - name: Probar Alma en la Cocina
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/CocinaReglas.swift Pruebas/Cocina/main.swift -o /tmp/cocina
+          /tmp/cocina
+          grep -q 'v.contextoPagina(d\["contexto"\]' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::«hablar» lleva el contexto de la página (contextoPagina), la Cocina lo manda al abrir la llamada."; exit 1; }
+          grep -q 'case "contexto":' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::«contexto»: la Cocina cuenta cada cambio con la llamada abierta."; exit 1; }
+          grep -q 'verPantalla(t, paso: "Alma sabe lo que se ve en la página")' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::El contexto de la página va por verPantalla (el mismo camino de la lectura de la página), no por otro."; exit 1; }
+          grep -q 'if nombre == CocinaReglas.herramienta' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::tema_cocina se atiende en herramientaCliente y pasa a la página (emitir)."; exit 1; }
+          grep -q '"tema_cocina"' Alma/CoroTrabajoReglas.swift || { echo "::error file=Alma/CoroTrabajoReglas.swift::tema_cocina no espera respuesta: sin música de espera."; exit 1; }
+
       # Wearables (Juan, 17-nov-2026): agregar audífonos sin repetir ni confundirlos con los lentes, la batería sin inventar y
       # lo que va a Ajustes (una tarjeta por wearable). Lógica pura.
       - name: Probar Wearables
