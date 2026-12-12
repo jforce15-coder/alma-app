@@ -90,6 +90,18 @@ jobs:
           xcrun swiftc Alma/GuiaCaminoReglas.swift Alma/GuiaPantallaReglas.swift Alma/Guia3DReglas.swift Alma/MapaOSM.swift Alma/FuenteObjetos.swift Pruebas/GuiaCamino/main.swift -o /tmp/guia-camino
           /tmp/guia-camino
 
+      # El estilo del mapa (Juan, 7-dic-2026, banco «Calle clay»: la ciudad de un solo color, negro mate con brillo suave, como
+      # plastilina). EstiloMapaReglas es la única fuente de colores y brillo de la Guía 3D, el minimapa y los mapas de Google y
+      # Apple: ningún Guia*.swift ni Mapa*.swift lleva un color suelto. Lógica pura (valores del banco y contraste de la ruta).
+      - name: Probar estilo del mapa
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'uc\(0x|UIColor\((red|white):|Color\(red:|#colorLiteral|rgb\(0x|"#[0-9A-Fa-f]{6}' Alma/Guia*.swift Alma/Mapa*.swift; then
+            echo "::error::Color suelto en una pantalla de mapa: usa EstiloMapaReglas (EstiloMapa.<token>.ui o .color; los de las tarjetas en EstiloMapa.Panel). Ninguna pantalla de mapa lleva colores propios (Juan, 7-dic-2026)."; exit 1
+          fi
+          xcrun swiftc Alma/EstiloMapaReglas.swift Pruebas/EstiloMapa/main.swift -o /tmp/estilo-mapa
+          /tmp/estilo-mapa
+
       # El Navegador de Alma en sus modos (Hub #773): la pausa de privacidad (contraseña, código, tarjeta,
       # captcha), la tarjeta de datos para copiar (nunca nada privado) y el ritmo humano con tope por sitio. Lógica pura.
       # El karaoke de la llamada (Juan, 2-dic-2026, eligió B): nada antes de que suene, dos renglones que caben y la palabra

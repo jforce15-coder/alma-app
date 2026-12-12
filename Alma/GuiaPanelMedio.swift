@@ -2,19 +2,22 @@ import CoreLocation
 import SwiftUI
 
 /// Los colores de la pantalla de la Guía de camino (el prototipo que eligió Juan, 20-nov-2026): piedra clara, tinta
-/// cálida, el coral de Alma y el azul de la ruta.
+/// cálida, el coral de Alma y el azul de la ruta. Salen de EstiloMapaReglas, la única fuente de colores de los mapas.
 enum GuiaColor {
-    static let fondo = RocaAlma.rgb(0xF4F2EF)
-    static let fondo2 = RocaAlma.rgb(0xECE9E5)
-    static let tarjeta = Color.white
-    static let tinta = RocaAlma.rgb(0x3E3A37)
-    static let tinta2 = RocaAlma.rgb(0x6F6862)
-    static let tinta3 = RocaAlma.rgb(0x9C928A)
-    static let linea = RocaAlma.rgb(0xE3DED8)
+    static let fondo = EstiloMapa.Panel.fondo.color
+    static let fondo2 = EstiloMapa.Panel.fondo2.color
+    static let tarjeta = EstiloMapa.Panel.tarjeta.color
+    static let tinta = EstiloMapa.Panel.tinta.color
+    static let tinta2 = EstiloMapa.Panel.tinta2.color
+    static let tinta3 = EstiloMapa.Panel.tinta3.color
+    static let linea = EstiloMapa.Panel.linea.color
     static let coral = Color.almaCoral
-    static let azul = RocaAlma.rgb(0x3F6FE0)
-    static let gris = RocaAlma.rgb(0xB4ADA6)
-    static let sombra = Color(red: 60 / 255, green: 45 / 255, blue: 35 / 255)
+    static let azul = EstiloMapa.azul.color
+    static let gris = EstiloMapa.Panel.gris.color
+    static let sombra = EstiloMapa.Panel.sombra.color
+    static let limite = EstiloMapa.Panel.limite.color
+    /// La meta en el mapa 2D.
+    static let meta = EstiloMapa.meta.color
 }
 
 /// Las piezas que van encima de la Guía de camino 3D (prototipo aprobado por Juan el 23-nov-2026; MapaCamino.swift las
@@ -145,7 +148,7 @@ struct VelocidadGuia: View {
                 Text("\(l)").font(.system(size: 13, weight: .bold)).foregroundStyle(GuiaColor.tinta)
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(Color.white))
-                    .overlay(Circle().strokeBorder(RocaAlma.rgb(0xD9534F), lineWidth: 3.5))
+                    .overlay(Circle().strokeBorder(GuiaColor.limite, lineWidth: 3.5))
             }
         } else {
             Text(subtitulo).font(.custom("Montserrat", size: 13.5).weight(.medium)).foregroundStyle(GuiaColor.tinta2).lineLimit(1)
