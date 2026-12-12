@@ -1,6 +1,7 @@
 import CoreBluetooth
 import Foundation
 import Security
+import UIKit
 
 /// El sous vide Joule original de ChefSteps (CS10001, blanco con tapa de acero) conectado directo a la app, sin la app ni la
 /// nube de Breville. La lógica pura (los bytes de cada mensaje, leer lo que manda, qué paso se muestra) está en
@@ -22,6 +23,17 @@ import Security
 /// llave (StartKeyExchange, 30 s): si el Joule la da, se guarda en el Llavero (nunca en UserDefaults ni en el registro).
 /// Todo lo que entra y sale queda en el registro crudo (sin la llave ni el número de serie): la página lo copia para
 /// diagnosticar con el aparato real. La página es hub.spacioam.com/alma/cocina.html, por Puente.swift → accion "joule".
+/// La cocción en curso (Juan, 12-dic-2026) vive en CoccionJoule.swift: aquí solo se le cuenta lo que pasa (Iniciar aceptado,
+/// la comida entró, cada dato del feed, la conexión, Parar). Para que siga hablando con el Joule con la app en segundo plano:
+/// el modo de fondo bluetooth-central (project.yml) y la restauración de CoreBluetooth (JouleReglas.restaurar; si iOS cierra
+/// la app, la vuelve a abrir con el Joule y AlmaDelegado lo retoma). El registro va al Hub con «Mandar el registro a Claude»
+/// y solo al cortarse una conexión con error (mandarRegistro, action jouleRegistro; sin la llave, el número de serie ni el
+/// nombre del Joule); Claude lo lee con el robot (joule_registro_ver).
+/// Un Joule, dos aparatos (Juan, 12-dic-2026: el Joule acepta una sola conexión): el aparato conectado es el dueño y late al
+/// Hub (jouleLatido) con el estado; el otro no intenta conectar mientras ese latido tenga menos de 20 s, muestra el estado
+/// del Hub («Conectado por el iPhone») y manda lo que se toca como orden (jouleOrden) que el dueño ejecuta y responde. Si
+/// el dueño deja de latir 20 s, el otro lo releva; «Soltar el Joule» desconecta a propósito. Las reglas (quién es dueño,
+/// cuándo relevar, cuándo caduca una orden) están en JouleReglas.swift; aquí, la red («Un Joule, dos aparatos», abajo).
 final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     static let shared = Joule()
     static var hayGuardado: Bool { UserDefaults.standard.string(forKey: "joule_uuid") != nil }
@@ -62,6 +74,37 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     /// Lo que Juan pidió al tocar Iniciar: pasa a pendiente cuando el Joule acepta (parar antes lo borraría).
     private var tiempoPedido = 0
     private var temporizadorEmpezo = false
+    /// La receta con la que se tocó Iniciar ("" = cocción libre): va a la cocción en curso cuando el Joule acepta.
+    private var recetaPedida = ""
+    /// El último registro que salió solo al Hub por un corte con error (como mucho uno cada 10 min).
+    private var ultimoEnvioCorte: Date?
+
+    // Un Joule, dos aparatos (el dueño late al Hub; el otro manda órdenes)
+    /// El id de esta instalación de la app (al azar, nunca un número de serie): así el Hub sabe cuál aparato es el dueño.
+    private lazy var miId: String = {
+        if let s = UserDefaults.standard.string(forKey: "joule_aparato_id"), !s.isEmpty { return s }
+        let s = UUID().uuidString; UserDefaults.standard.set(s, forKey: "joule_aparato_id"); return s
+    }()
+    private let miAparato = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+    private var dueno: JouleReglas.Dueno?
+    /// El estado que late el dueño (cuando el Joule es del otro aparato).
+    private var remoto: [String: Any]?
+    /// Lo soltaste a propósito: no se conecta solo hasta que toques «Conectar otra vez».
+    private var solte = false
+    private var reloj: Timer?
+    private var ultimoLatido: Date?
+    private var latiendo = false
+    private var consultando = false
+    private var ultimaConsulta: Date?
+    /// El Hub dijo en el latido que el otro aparato está mirando (cocina abierta o esperando una orden): latir rápido.
+    private var otroMiraHasta: Date?
+    /// Las respuestas del dueño a las órdenes del otro, para el próximo latido.
+    private var respuestas: [[String: Any]] = []
+    private var ordenEnCurso: (orden: JouleReglas.OrdenRemota, desde: Date)?
+    /// La orden que este aparato le mandó al dueño y espera (como mucho 10 s).
+    private var esperandoRemota: (id: String, que: String, desde: Date)?
+    /// La última vez que la página de cocina habló con el Joule (la cocina está abierta si fue hace menos de 30 s).
+    private var cocinaVista: Date?
 
     // Para elegir destinatario y diagnosticar (H1, H2, H3)
     private var identificado = false
@@ -93,7 +136,12 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     override init() {
         super.init()
-        central = CBCentralManager(delegate: self, queue: .main)
+        // Con la restauración, iOS vuelve a abrir la app con el Joule aunque la haya cerrado (willRestoreState).
+        central = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionRestoreIdentifierKey: JouleReglas.restaurar])
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tic() }
+        t.tolerance = 0.3
+        RunLoop.main.add(t, forMode: .common)
+        reloj = t
     }
 
     // MARK: - Lo que pide la página
@@ -105,13 +153,23 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             "bluetooth": central.state == .poweredOn, "permiso": CBManager.authorization != .denied && CBManager.authorization != .restricted,
             "conectado": joule?.state == .connected, "listo": listo, "buscando": buscando,
             "nombre": nombreVisible,
-            "guardado": Joule.hayGuardado, "emparejado": Llave.hay,
+            "guardado": Joule.hayGuardado, "emparejado": LlaveJoule.hay,
             "paso": paso.rawValue, "pasoTexto": paso.texto, "activo": paso.activo, "error": conError,
             "objetivo": objetivo, "minutos": (tiempoPendiente > 0 ? tiempoPendiente : tiempoPedido) / 60, "temporizador": temporizadorEmpezo
         ]
         if let a = agua { e["agua"] = a }
         if let r = restante, temporizadorEmpezo || r > 0 { e["restante"] = r; e["restanteTexto"] = R.tiempo(segundos: r) }
         if let id = identidad { e["firmware"] = id.firmware }
+        e["solte"] = solte
+        e["coccion"] = CoccionJoule.shared.estado   // qué estamos cocinando, para el encabezado de Ajustes del Joule
+        // El Joule es del otro aparato: lo que se ve es lo que late el dueño, y lo que se toca va como orden.
+        if remotoActivo, let d = dueno {
+            e["remoto"] = true; e["dueno"] = R.nombreAparato(d.aparato); e["duenoTexto"] = R.textoDueno(d.aparato)
+            e["listo"] = true
+            for k in ["agua", "paso", "pasoTexto", "activo", "objetivo", "minutos", "temporizador", "restante", "restanteTexto", "nombre"] {
+                if let v = (remoto?["joule"] as? [String: Any])?[k] { e[k] = v }
+            }
+        }
         return e
     }
 
@@ -124,7 +182,17 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     /// Emparejar: se reconecta al guardado o busca el Joule cercano y se conecta al primero que aparece.
     func emparejar() {
-        quiereEmparejar = !Llave.hay
+        solte = false
+        // Antes de conectar: si el Joule lo tiene el otro aparato (latió hace menos de 20 s), no se le quita.
+        verificarDueno { [weak self] puede in
+            guard let self else { return }
+            if puede { self.emparejarYa() }
+            else { self.emitirEstado(); self.emitir(["tipo": "orden", "que": "emparejar", "ok": true, "mensaje": self.textoRemoto()]) }
+        }
+    }
+
+    private func emparejarYa() {
+        quiereEmparejar = !LlaveJoule.hay
         guard central.state == .poweredOn else { emitirEstado(); return }
         if let p = joule, p.state == .connected { if listo { intentarLlave() }; emitirEstado(); return }
         if reconectarGuardado() { return }
@@ -144,14 +212,16 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         if let p = joule { central.cancelPeripheralConnection(p) }
         joule = nil; canalEscribir = nil; canalLeer = nil; canalAvisa = nil; listo = false
         UserDefaults.standard.removeObject(forKey: claveGuardado); UserDefaults.standard.removeObject(forKey: claveNombre)
-        Llave.borrar()
+        LlaveJoule.borrar()
         emitirEstado()
     }
 
     /// Iniciar con temperatura y tiempo. Como el Joule original: calienta con la temperatura (MANUAL, sin tiempo) y el
     /// tiempo empieza a correr cuando Juan dice que la comida entró (`comida`).
-    func iniciar(tempC: Double, minutos: Int) {
+    func iniciar(tempC: Double, minutos: Int, receta: String? = nil) {
+        if remotoActivo { ordenRemota("iniciar", temp: R.acotarTemp(tempC), minutos: R.acotarMinutos(minutos), receta: R.recetaLimpia(receta)); return }
         guard listo else { fallo("iniciar", "Conecta el Joule primero."); return }
+        recetaPedida = R.recetaLimpia(receta)
         objetivo = R.acotarTemp(tempC)
         tiempoPedido = R.acotarMinutos(minutos) * 60
         // Antes de iniciar (client.py): si ya está cocinando, se para; si tiene un error, se borra.
@@ -164,6 +234,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     /// Cambiar la temperatura: si está calentando o cocinando, se manda ya; si no, queda para Iniciar.
     func temperatura(_ t: Double) {
+        if remotoActivo { ordenRemota("temperatura", temp: R.acotarTemp(t)); return }
         objetivo = R.acotarTemp(t)
         guard listo, pasoJoule.activo else { emitirEstado(); return }
         ordenar(R.cambiarTemperatura(tempC: objetivo, manija: R.manijaAlAzar()), espera: R.Campo.cambiarR) { [weak self] l in
@@ -174,6 +245,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     /// El tiempo, mientras todavía no corre.
     func tiempo(minutos: Int) {
+        if remotoActivo { ordenRemota("tiempo", minutos: R.acotarMinutos(minutos)); return }
         if !temporizadorEmpezo {
             tiempoPedido = R.acotarMinutos(minutos) * 60
             if pasoJoule.activo { tiempoPendiente = tiempoPedido }
@@ -183,6 +255,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     /// La comida entró: con tiempo, UpdateProgram con el tiempo (el temporizador empieza); sin tiempo, DropFood.
     func comida() {
+        if remotoActivo { ordenRemota("comida"); return }
         guard listo else { fallo("comida", "Conecta el Joule primero."); return }
         if tiempoPendiente > 0 {
             let s = tiempoPendiente
@@ -190,6 +263,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                 guard let self else { return }
                 if let r = l?.respuestas[R.Campo.cambiarR], r == R.resultadoBien {
                     self.tiempoPendiente = 0; self.temporizadorEmpezo = true; self.restante = s; self.pasoJoule = .cocinando
+                    CoccionJoule.shared.tiempoCorre(segundos: s)   // el tiempo corre: queda programada la alarma
                 }
                 self.resultado("comida", l?.respuestas[R.Campo.cambiarR], bien: "El tiempo empezó a correr.")
             }
@@ -201,6 +275,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func parar() {
+        if remotoActivo { ordenRemota("parar"); return }
         guard listo else { fallo("parar", "Conecta el Joule primero."); return }
         pararJoule { [weak self] r in self?.resultado("parar", r, bien: "Joule parado.") }
     }
@@ -232,6 +307,8 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             if r == R.resultadoBien {
                 self.tiempoPendiente = self.tiempoPedido; self.temporizadorEmpezo = false
                 if self.pasoJoule != .esperandoComida, self.pasoJoule != .cocinando { self.pasoJoule = .precalentando }
+                // La cocción sigue viva fuera de la página de cocina (CoccionJoule.swift).
+                CoccionJoule.shared.empezar(receta: self.recetaPedida, objetivo: self.objetivo, minutos: self.tiempoPedido / 60)
             }
             self.resultado("iniciar", r, bien: "Calentando el agua a \(R.grados(self.objetivo)) °C.")
         }
@@ -244,6 +321,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             let r = l?.respuestas[R.Campo.pararR]
             if r == R.resultadoBien || r == R.estadoInvalido {
                 self.tiempoPendiente = 0; self.temporizadorEmpezo = false; self.pasoJoule = .reposo; self.restante = nil
+                CoccionJoule.shared.terminarPorParar()
                 fin(R.resultadoBien)
             } else { fin(r) }
         }
@@ -341,6 +419,9 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         if esperas[R.Campo.pararR] != nil, !paso.activo { resolverPorFeed(R.Campo.pararR) }
         if esperas[R.Campo.soltarComidaR] != nil, paso == .cocinando { resolverPorFeed(R.Campo.soltarComidaR) }
         if esperas[R.Campo.cambiarR] != nil, (p.restante ?? 0) > 0 { resolverPorFeed(R.Campo.cambiarR) }
+        // La cocción en curso: el paso, el agua y lo que falta (el fin previsto lo manda el Joule).
+        CoccionJoule.shared.dato(paso: pasoJoule, agua: agua, restante: p.restante)
+        tic()   // en segundo plano el reloj no corre, pero el feed despierta la app: el latido sale igual
         var e = estado; e["tipo"] = "vivo"; emitir(e)
     }
 
@@ -349,7 +430,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private func preparar() {
         leerCanal()
         let seguir: () -> Void = { [weak self] in self?.identificar(R.candidatos(delAnuncio: self?.destinoAnuncio)) }
-        if let k = Llave.leer() {
+        if let k = LlaveJoule.leer() {
             mandarSinRegistro(R.mandarLlave(k, destino: destino))
             esperar(R.Campo.mandarLlaveR, segundos: 5) { _ in seguir() }
         } else { seguir() }
@@ -393,6 +474,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             }
         }
         listo = true
+        CoccionJoule.shared.conexion(true)
         emitir(["tipo": "listo", "nombre": joule?.name ?? ""])
         emitirEstado()
         if quiereEmparejar { intentarLlave() }
@@ -405,7 +487,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         guard let c = R.siguienteCandidato(listaFeed, probados: probadosFeed) else {
             destino = destinoIdentidad
             anotar("diagnóstico", R.diagnostico(diagnostico))
-            emitir(["tipo": "error", "mensaje": "El Joule se conectó pero no manda la temperatura. Toca «Copiar el registro» y pásamelo."])
+            emitir(["tipo": "error", "mensaje": "El Joule se conectó pero no manda la temperatura. Toca «Mandar el registro a Claude»."])
             return
         }
         probadosFeed.append(c)
@@ -442,12 +524,12 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     /// la da, va al Llavero y se manda de vuelta (SubmitKey), como pair_or_authenticate de joule-ble.
     private func intentarLlave() {
         quiereEmparejar = false
-        guard !Llave.hay else { emitir(["tipo": "emparejado", "llave": true]); return }
+        guard !LlaveJoule.hay else { emitir(["tipo": "emparejado", "llave": true]); return }
         emitir(["tipo": "emparejando"])
         esperar(R.Campo.empezarLlaveR, segundos: R.esperaEmparejar) { [weak self] l in
             guard let self else { return }
             if let k = l?.llave, !k.isEmpty, l?.respuestas[R.Campo.empezarLlaveR] == R.resultadoBien {
-                Llave.guardar(k)
+                LlaveJoule.guardar(k)
                 self.mandarSinRegistro(R.mandarLlave(k, destino: self.destino))
                 self.emitir(["tipo": "emparejado", "llave": true])
             } else {
@@ -476,7 +558,13 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func centralManagerDidUpdateState(_ c: CBCentralManager) {
         emitirEstado()
-        if c.state == .poweredOn, joule == nil, Joule.hayGuardado { reconectarGuardado() }
+        guard c.state == .poweredOn else { return }
+        if let p = joule, !listo, canalEscribir == nil {
+            // El que volvió con la restauración: conectado, se prepara otra vez (servicios → avisos → «¿quién eres?» → feed →
+            // KeepAlive); si no, se queda esperándolo (se reconecta solo cuando esté cerca), salvo que sea del otro aparato.
+            if p.state == .connected { reiniciarDiagnostico(); p.discoverServices([Joule.servicio]) }
+            else if p.state == .disconnected { verificarDueno { [weak self] puede in if puede, self?.joule?.state == .disconnected { self?.central.connect(p, options: nil) } } }
+        } else if joule == nil, Joule.hayGuardado { verificarDueno { [weak self] puede in if puede { self?.reconectarGuardado() } } }
     }
 
     func centralManager(_ c: CBCentralManager, didDiscover p: CBPeripheral, advertisementData ad: [String: Any], rssi: NSNumber) {
@@ -501,6 +589,17 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
         anotar("error", error?.localizedDescription ?? "No se pudo conectar")
         emitir(["tipo": "error", "mensaje": "No se pudo conectar con el Joule. Revisa que esté enchufado y cerca."])
+        mandarSiSeCorto(conError: error != nil)
+    }
+
+    /// iOS volvió a abrir la app por el Joule (la restauración): se retoma el que estaba, sin buscar otro.
+    func centralManager(_ c: CBCentralManager, willRestoreState dict: [String: Any]) {
+        let guardado = UserDefaults.standard.string(forKey: claveGuardado)
+        let restaurados = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral]) ?? []
+        guard let p = restaurados.first(where: { $0.identifier.uuidString == guardado }) ?? restaurados.first else { return }
+        joule = p; p.delegate = self
+        anotar("restaurado", "iOS volvió a abrir la app con el Joule (\(p.state == .connected ? "conectado" : "sin conectar"))")
+        // Lo demás, cuando el Bluetooth diga que está prendido (centralManagerDidUpdateState).
     }
 
     func centralManager(_ c: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
@@ -515,10 +614,15 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                                                    conDatos: datosFeed))
         if conectadoEn != nil { anotar("diagnóstico", R.diagnostico(diagnostico)) }
         leyendo = 0; vueltaFeed += 1; vueltaSondeo += 1
+        CoccionJoule.shared.conexion(false)   // sin señal: la cocción sigue contando con el último fin previsto
         emitir(["tipo": "desconectado"])
         emitirEstado()
+        mandarSiSeCorto(conError: error != nil)
         // Se queda esperando: cuando el Joule vuelva a estar cerca, se reconecta solo. El Joule sigue cocinando sin el iPhone.
-        if UserDefaults.standard.string(forKey: claveGuardado) == p.identifier.uuidString { central.connect(p, options: nil) }
+        // Si lo tomó el otro aparato (o lo soltaste), no se le quita: verificarDueno.
+        if UserDefaults.standard.string(forKey: claveGuardado) == p.identifier.uuidString {
+            verificarDueno { [weak self] puede in if puede, self?.joule?.state == .disconnected { self?.central.connect(p, options: nil) } }
+        }
     }
 
     func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
@@ -640,6 +744,225 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     private func pararKeepAlive() { keepAlive?.invalidate(); keepAlive = nil }
 
+    // MARK: - El registro al Hub (en vez de copiarlo y pegarlo)
+
+    /// Se cortó la conexión: con error, el registro va solo al Hub (como mucho uno cada 10 min).
+    private func mandarSiSeCorto(conError: Bool) {
+        let ahora = Date()
+        guard R.mandarAlCortar(conError: conError, ultimoEnvio: ultimoEnvioCorte, ahora: ahora) else { return }
+        ultimoEnvioCorte = ahora
+        mandarRegistro(motivo: "corte")
+    }
+
+    /// «Mandar el registro a Claude» (y el corte con error): al Hub con la sesión que la app guardó en su llavero, por el
+    /// mismo canal que el diagnóstico del anillo. El Hub lo guarda privado (solo el administrador principal) y Claude lo lee
+    /// con el robot (joule_registro_ver). Va sin la llave, sin el número de serie y sin el nombre del Joule.
+    func mandarRegistro(motivo: String) {
+        let lineas = tomarRegistro().map {
+            R.LineaRegistro(t: ($0["t"] as? Double) ?? 0, que: ($0["que"] as? String) ?? "", texto: ($0["texto"] as? String) ?? "")
+        }
+        let nombres = [identidad?.nombre, joule?.name, UserDefaults.standard.string(forKey: claveNombre)].compactMap { $0 }
+        let limpio = R.registroParaHub(lineas, nombres: nombres)
+        let avisar: (Bool, String) -> Void = { [weak self] ok, m in
+            self?.emitir(["tipo": "registro_enviado", "motivo": motivo, "ok": ok, "mensaje": m])
+        }
+        guard !limpio.isEmpty else { avisar(false, "Todavía no hay nada en el registro."); return }
+        guard hayHub else { avisar(false, "Abre el inicio de Alma con tu sesión y vuelve a intentar."); return }
+        let v = Bundle.main.infoDictionary
+        let app = (v?["CFBundleShortVersionString"] as? String ?? "") + " (" + (v?["CFBundleVersion"] as? String ?? "") + ")"
+        let registro: [String: Any] = ["motivo": motivo, "app": app, "firmware": identidad?.firmware ?? "", "aparato": miAparato,
+                                       "lineas": limpio.map { ["t": $0.t, "que": $0.que, "texto": $0.texto] }]
+        hub("jouleRegistro", ["registro": registro]) { j in
+            if (j?["ok"] as? Bool) == true { avisar(true, "Listo: Claude ya lo puede leer.") }
+            else { avisar(false, "No se pudo mandar: " + ((j?["error"] as? String) ?? "sin respuesta del Hub")) }
+        }
+    }
+
+    // MARK: - El Hub (con la sesión que la app guardó en su llavero, como el diagnóstico del anillo)
+
+    private var hayHub: Bool {
+        guard let url = Llave.leer("voz_url") else { return false }
+        return VozChicoReglas.valida(url) && Llave.leer("voz_token") != nil && Llave.leer("voz_sesion") != nil
+    }
+
+    /// Una acción del Hub; `fin` recibe la respuesta (nil sin sesión, sin internet o si no se pudo leer), en el hilo principal.
+    private func hub(_ accion: String, _ extra: [String: Any], _ fin: @escaping ([String: Any]?) -> Void) {
+        guard let url = Llave.leer("voz_url"), VozChicoReglas.valida(url), let u = URL(string: url),
+              let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion") else { fin(nil); return }
+        var cuerpo = extra
+        cuerpo["hub"] = 1; cuerpo["action"] = accion; cuerpo["token"] = token; cuerpo["session"] = sesion
+        guard JSONSerialization.isValidJSONObject(cuerpo), let datos = try? JSONSerialization.data(withJSONObject: cuerpo) else { fin(nil); return }
+        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 20
+        r.httpBody = datos
+        URLSession.shared.dataTask(with: r) { data, _, _ in
+            let j = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            DispatchQueue.main.async { fin(j) }
+        }.resume()
+    }
+
+    // MARK: - Un Joule, dos aparatos
+
+    /// El Joule lo tiene el otro aparato ahora (latió hace menos de 20 s) y este no está conectado.
+    private var remotoActivo: Bool { !listo && R.esDeOtro(miId: miId, dueno: dueno) }
+
+    private func textoRemoto() -> String {
+        guard let d = dueno else { return "" }
+        return R.textoDueno(d.aparato) + ". Lo que hagas aquí se le manda al " + R.nombreAparato(d.aparato) + "."
+    }
+
+    /// La página de cocina habló (cualquier mensaje «joule»): mientras esté abierta, el estado del Hub va cada 2 s.
+    func vistaCocina() { cocinaVista = Date() }
+
+    /// Cada segundo: el dueño late cuando toca (2 o 5 s); el otro aparato pregunta al Hub cada 2 s con la cocina abierta,
+    /// una cocción o una orden en espera. Las esperas vencidas se cierran.
+    private func tic() {
+        let ahora = Date()
+        let cocina = cocinaVista.map { ahora.timeIntervalSince($0) < 30 } ?? false
+        let coc = CoccionJoule.shared.activa
+        if listo {
+            let cada = R.cadaLatido(cocinaAbierta: cocina, coccion: coc, otroMira: (otroMiraHasta.map { $0 > ahora }) ?? false)
+            if !respuestas.isEmpty || (ultimoLatido.map { ahora.timeIntervalSince($0) >= cada - 0.3 } ?? true) { latir() }
+        } else if let cada = R.cadaConsulta(cocinaAbierta: cocina, esperando: esperandoRemota != nil, coccion: coc, hayDueno: dueno != nil),
+                  ultimaConsulta.map({ ahora.timeIntervalSince($0) >= cada - 0.3 }) ?? true {
+            consultar()
+        }
+        if let o = ordenEnCurso, ahora.timeIntervalSince(o.desde) > R.ordenEspera + 2 { responderOrden(o.orden.id, ok: false, "El Joule no respondió.") }
+        if let w = esperandoRemota, R.dejarDeEsperar(desde: w.desde, ahora: ahora) {
+            esperandoRemota = nil
+            fallo(w.que, "El " + R.nombreAparato(dueno?.aparato ?? "iphone") + " no respondió a tiempo. Revisa que tenga la app abierta y vuelve a intentar.")
+        }
+    }
+
+    /// El dueño late al Hub: el estado (la cocción y lo que dice el Joule) y las respuestas; el Hub le devuelve las órdenes.
+    private func latir(soltar: Bool = false) {
+        guard !latiendo || soltar, hayHub else { return }
+        latiendo = true; ultimoLatido = Date()
+        let r = respuestas; respuestas = []
+        var j: [String: Any] = ["paso": paso.rawValue, "pasoTexto": paso.texto, "activo": paso.activo, "objetivo": objetivo,
+                                "minutos": (tiempoPendiente > 0 ? tiempoPendiente : tiempoPedido) / 60, "temporizador": temporizadorEmpezo,
+                                "nombre": "Joule"]
+        if let a = agua { j["agua"] = a }
+        if let x = restante, temporizadorEmpezo || x > 0 { j["restante"] = x; j["restanteTexto"] = R.tiempo(segundos: x) }
+        var e = CoccionJoule.shared.estado
+        e["joule"] = j
+        hub("jouleLatido", ["id": miId, "aparato": miAparato, "estado": e, "respuestas": r, "soltar": soltar]) { [weak self] res in
+            guard let self else { return }
+            if !soltar { self.latiendo = false }
+            if res == nil { self.respuestas = r + self.respuestas; return }   // sin internet: van en el próximo
+            if (res?["otro_mira"] as? Bool) == true { self.otroMiraHasta = Date().addingTimeInterval(R.otroMiraDura) }
+            guard !soltar, self.listo else { return }
+            for o in (res?["ordenes"] as? [[String: Any]]) ?? [] { self.ejecutar(o) }
+        }
+        if soltar { latiendo = false }
+    }
+
+    /// Una orden del otro aparato: se revisa otra vez (lista cerrada, límites, 30 s) y se ejecuta con el Joule.
+    private func ejecutar(_ d: [String: Any]) {
+        guard let o = R.ordenValida(d) else {
+            if let id = d["id"] as? String, !id.isEmpty { responderOrden(String(id.prefix(64)), ok: false, "Orden no válida o caducada.") }
+            return
+        }
+        guard ordenEnCurso == nil else { responderOrden(o.id, ok: false, "El Joule está ocupado con otra orden. Vuelve a intentar."); return }
+        anotar("orden", "del otro aparato: \(o.que)")
+        switch o.que {
+        case "iniciar": ordenEnCurso = (o, Date()); iniciar(tempC: o.tempC ?? objetivo, minutos: o.minutos ?? tiempoPedido / 60, receta: o.receta)
+        case "comida": ordenEnCurso = (o, Date()); comida()
+        case "parar": ordenEnCurso = (o, Date()); parar()
+        case "temperatura":
+            if pasoJoule.activo { ordenEnCurso = (o, Date()) }
+            temperatura(o.tempC ?? objetivo)
+            if !pasoJoule.activo { responderOrden(o.id, ok: true, "Temperatura guardada: \(R.grados(objetivo)) °C.") }
+        case "tiempo":
+            tiempo(minutos: o.minutos ?? tiempoPedido / 60)
+            responderOrden(o.id, ok: true, "Tiempo guardado.")
+        default: responderOrden(o.id, ok: false, "Orden no válida.")
+        }
+    }
+
+    private func responderOrden(_ id: String, ok: Bool, _ m: String) {
+        if ordenEnCurso?.orden.id == id { ordenEnCurso = nil }
+        respuestas.append(["id": id, "ok": ok, "mensaje": String(m.prefix(200))])
+        latir()
+    }
+
+    /// El otro aparato: lo que se toca va como orden al dueño (el Hub le pone el id) y se espera su respuesta hasta 10 s.
+    private func ordenRemota(_ que: String, temp: Double? = nil, minutos: Int? = nil, receta: String? = nil) {
+        let quien = R.nombreAparato(dueno?.aparato ?? "iphone")
+        guard esperandoRemota == nil else { fallo(que, "Espera: el \(quien) todavía no responde la orden anterior."); return }
+        var o: [String: Any] = ["que": que]
+        if let temp { o["temp_c"] = temp }
+        if let minutos { o["minutos"] = minutos }
+        if let receta { o["receta"] = receta }
+        emitir(["tipo": "orden_enviada", "que": que, "mensaje": "Se lo mando al \(quien)…"])
+        hub("jouleOrden", ["id": miId, "aparato": miAparato, "orden": o]) { [weak self] j in
+            guard let self else { return }
+            guard let j, (j["ok"] as? Bool) == true, let id = j["id"] as? String else {
+                self.fallo(que, "No se pudo mandar al \(quien): " + ((j?["error"] as? String) ?? "sin respuesta del Hub")); return
+            }
+            self.esperandoRemota = (id, que, Date())
+            self.consultar()
+        }
+    }
+
+    /// Pregunta al Hub quién es el dueño (y si ya respondió la orden en espera) y deja todo al día.
+    private func consultar() {
+        guard !consultando, hayHub else { return }
+        consultando = true; ultimaConsulta = Date()
+        var extra: [String: Any] = ["id": miId]
+        if let w = esperandoRemota { extra["orden"] = w.id }
+        hub("jouleEstado", extra) { [weak self] j in
+            guard let self else { return }
+            self.consultando = false
+            guard let j, (j["ok"] as? Bool) == true else { return }
+            self.alHub(j, relevar: true)
+        }
+    }
+
+    /// Antes de conectar: ¿el Joule es del otro aparato? Sin respuesta del Hub se intenta (salvo que lo hayas soltado).
+    private func verificarDueno(_ fin: @escaping (Bool) -> Void) {
+        guard hayHub else { fin(!solte); return }
+        hub("jouleEstado", ["id": miId]) { [weak self] j in
+            guard let self else { return }
+            if let j, (j["ok"] as? Bool) == true { self.alHub(j, relevar: false) }
+            fin(R.puedoConectar(miId: self.miId, dueno: self.dueno, solte: self.solte))
+        }
+    }
+
+    private func alHub(_ j: [String: Any], relevar: Bool) {
+        let d = j["dueno"] as? [String: Any]
+        dueno = R.duenoDelHub(d)
+        if !listo, R.esDeOtro(miId: miId, dueno: dueno) {
+            remoto = d?["estado"] as? [String: Any]
+            // No se le disputa: una conexión pendiente de antes se cancela.
+            if let p = joule, p.state == .connecting { central.cancelPeripheralConnection(p) }
+            CoccionJoule.shared.desdeHub(remoto, fresco: true)
+        } else if remoto != nil {
+            CoccionJoule.shared.desdeHub(remoto, fresco: false)   // el dueño dejó de latir: sigue contando con el fin del Hub
+            remoto = nil
+        }
+        if let o = j["orden"] as? [String: Any], let w = esperandoRemota, (o["id"] as? String) == w.id,
+           let est = o["estado"] as? String, est == "ok" || est == "error" {
+            esperandoRemota = nil
+            emitir(["tipo": "orden", "que": w.que, "ok": est == "ok", "remoto": true, "mensaje": (o["mensaje"] as? String) ?? (est == "ok" ? "Listo." : "No se pudo.")])
+        }
+        // Relevo: el dueño dejó de latir 20 s (o no hay): este aparato intenta conectar y queda como dueño.
+        if relevar, !listo, joule?.state != .connected, joule?.state != .connecting, Joule.hayGuardado,
+           R.puedoConectar(miId: miId, dueno: dueno, solte: solte), d != nil || CoccionJoule.shared.activa {
+            anotar("relevo", dueno.map { "el \(R.nombreAparato($0.aparato)) dejó de latir hace \(Int($0.hace)) s: lo tomo" } ?? "sin dueño: lo tomo")
+            if let p = joule, p.state == .disconnected { central.connect(p, options: nil) } else { reconectarGuardado() }
+        }
+        emitirEstado()
+    }
+
+    /// «Soltar el Joule»: el dueño desconecta a propósito y le avisa al Hub, para que el otro aparato lo tome.
+    func soltar() {
+        guard let p = joule, p.state == .connected || listo else { emitirEstado(); return }
+        solte = true
+        latir(soltar: true)
+        central.cancelPeripheralConnection(p)
+        emitir(["tipo": "orden", "que": "soltar", "ok": true, "mensaje": "Soltaste el Joule: ahora lo puede tomar el otro aparato."])
+    }
+
     private func anotar(_ que: String, _ texto: String) {
         // Las lecturas iguales seguidas se juntan en una línea («vacío ×6»): el sondeo no llena el registro.
         if que == "lee", let u = registro.last, (u["que"] as? String) == que, let tu = u["texto"] as? String, let junto = R.juntarRepetido(tu, texto) {
@@ -651,12 +974,21 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         if registro.count > 400 { registro.removeFirst(registro.count - 400) }
     }
 
-    private func emitir(_ e: [String: Any]) { alEvento?(e) }
+    private func emitir(_ e: [String: Any]) {
+        var e = e
+        // La respuesta de una orden del otro aparato: va al Hub con su id (el próximo latido, ya). La página de aquí la ve
+        // marcada «delOtro» para no irse al inicio por algo que no tocó aquí.
+        if (e["tipo"] as? String) == "orden", e["remoto"] == nil, let o = ordenEnCurso, (e["que"] as? String) == o.orden.que {
+            responderOrden(o.orden.id, ok: (e["ok"] as? Bool) == true, (e["mensaje"] as? String) ?? "")
+            e["delOtro"] = true
+        }
+        alEvento?(e)
+    }
     private func emitirEstado() { var e = estado; e["tipo"] = "estado"; emitir(e) }
 
     // MARK: - La llave en el Llavero (solo este iPhone)
 
-    private enum Llave {
+    private enum LlaveJoule {
         private static let base: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "com.spacioam.alma.joule",

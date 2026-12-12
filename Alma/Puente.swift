@@ -20,9 +20,15 @@ import WebKit
 ///                                              → AlmaBloqueo.evento({ on, listo, reglas, error, midiendo, medida })
 ///   { accion: "notif", que: "probarSiri" }  → «Probar con Siri» (NotifArmar.swift) → AlmaNotif.evento({ tipo: "prueba", ok, en, error })
 ///   { accion: "fotosContactos", numeros }   → la foto de los Contactos del iPhone solo de esos números (FotosContactosIOS.swift, Hub #567 T4) → AlmaFotosCt.evento({ permiso, fotos })
-///   { accion: "joule", que, temp_c, minutos } → el sous vide Joule original por Bluetooth (Joule.swift, alma/cocina.html): estado ·
-///                                              emparejar · iniciar · temperatura · tiempo · comida · parar · olvidar · registro
+///   { accion: "joule", que, temp_c, minutos, receta } → el sous vide Joule original por Bluetooth (Joule.swift, alma/cocina.html):
+///                                              estado · emparejar · iniciar (con la receta, si viene de una) · temperatura · tiempo ·
+///                                              comida · parar · olvidar · soltar (para el otro aparato) · registro ·
+///                                              mandarRegistro (al Hub, para Claude). Con el Joule en el otro aparato, lo que se toca
+///                                              va como orden al dueño por el Hub (Joule.swift, «Un Joule, dos aparatos»)
 ///                                              → AlmaJoule.evento({ tipo, agua, paso, … }) · AlmaJoule.registro(lista)
+///   { accion: "coccion", que }              → la cocción en curso del Joule para cualquier página (CoccionJoule.swift): estado · parar
+///                                              (la alarma) → AlmaCoccion.evento(estado); y solo, cada vez que cambia (js/sa-nav.js lo
+///                                              pone en AlmaJoule.estado y el evento «alma-coccion»). No prende el Bluetooth.
 ///   { accion: "anilloBle" }                  → abre el Diagnóstico del anillo (Bluetooth) (DiagnosticoAnillo.swift)
 ///   { accion: "estabilizador" }              → abre el Explorador del estabilizador (DJI Osmo Mobile 3 por Bluetooth) (Estabilizador.swift);
 ///                                               desde el 11-dic-2026 el Hub abre Wearables con id "estabilizador" si la app dice estabWear
@@ -60,6 +66,11 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         NotificationCenter.default.addObserver(forName: Teclado.cambio, object: nil, queue: .main) { [weak self] n in
             self?.responder(TecladoReglas.funcion, [(n.object as? Bool) ?? Teclado.shared.conectado])
         }
+        // La cocción del Joule cambió (CoccionJoule.swift): a la página que esté a la vista, sea cual sea.
+        NotificationCenter.default.addObserver(forName: CoccionJoule.cambio, object: nil, queue: .main) { [weak self] n in
+            guard let e = n.object as? [String: Any] else { return }
+            self?.responder("AlmaCoccion.evento", [e], seguro: true)
+        }
     }
 
     func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) {
@@ -88,6 +99,10 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "joule":   // Ajustes → Cocina (alma/cocina.html): el Joule por Bluetooth; calienta agua, así que solo desde la página principal
             guard m.frameInfo.isMainFrame else { return }
             joule(d)
+        case "coccion":   // la cocción en curso del Joule, desde cualquier página (js/sa-nav.js): sin crear el Joule ni prender el Bluetooth
+            guard m.frameInfo.isMainFrame else { return }
+            if (d["que"] as? String) == "parar" { CoccionJoule.shared.pararAlarma() }
+            responder("AlmaCoccion.evento", [CoccionJoule.shared.estado], seguro: true)
         case "dispositivos", "wearables":   // Ajustes → «Wearables» (Wearables.swift): pantalla nativa; con id abre uno directo
             NotificationCenter.default.post(name: .abrirWearables, object: d["id"] as? String)
         case "tarjetas":   // Ajustes → «Tarjetas de clubes» (TarjetasClub.swift): pantalla nativa, guardadas solo en este iPhone
@@ -239,21 +254,25 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
     }
 
     /// El sous vide Joule (Joule.swift): { accion: "joule", que: "estado" | "emparejar" | "iniciar" | "temperatura" | "tiempo" |
-    /// "comida" | "parar" | "olvidar" | "registro", temp_c, minutos }. Lo que pasa va a la página como AlmaJoule.evento({ tipo, … }).
+    /// "comida" | "parar" | "olvidar" | "soltar" | "registro" | "mandarRegistro", temp_c, minutos, receta }. Lo que pasa va a la página como AlmaJoule.evento({ tipo, … }).
     private func joule(_ d: [String: Any]) {
         let j = Joule.shared
-        j.alEvento = { [weak self] e in self?.responder("AlmaJoule.evento", [e]) }
+        // seguro: tras Iniciar la página pasa al inicio, que no tiene AlmaJoule.evento (los datos del feed siguen llegando).
+        j.alEvento = { [weak self] e in self?.responder("AlmaJoule.evento", [e], seguro: true) }
+        j.vistaCocina()   // la cocina está abierta: con el Joule en el otro aparato, el estado del Hub va cada 2 s
         let temp = (d["temp_c"] as? NSNumber)?.doubleValue
         let minutos = (d["minutos"] as? NSNumber)?.intValue
         switch d["que"] as? String ?? "" {
         case "emparejar", "buscar": j.emparejar()
-        case "iniciar": j.iniciar(tempC: temp ?? 56, minutos: minutos ?? 60)
+        case "iniciar": j.iniciar(tempC: temp ?? 56, minutos: minutos ?? 60, receta: d["receta"] as? String)
         case "temperatura": if let t = temp { j.temperatura(t) }
         case "tiempo": j.tiempo(minutos: minutos ?? 60)
         case "comida": j.comida()
         case "parar": j.parar()
         case "olvidar": j.olvidar()
         case "registro": responder("AlmaJoule.registro", [j.tomarRegistro()])
+        case "soltar": j.soltar()   // «Soltar el Joule»: el dueño desconecta para que el otro aparato lo tome
+        case "mandarRegistro": j.mandarRegistro(motivo: "boton")   // «Mandar el registro a Claude» → AlmaJoule.evento({ tipo: "registro_enviado", ok, mensaje })
         default: j.pedirEstado()
         }
     }

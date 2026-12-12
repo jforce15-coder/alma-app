@@ -10,6 +10,8 @@
 // Pruebas/Joule/main.swift comparan contra lo que produce el protobuf de joule-ble para los mismos mensajes.
 //
 // Lo de Bluetooth (CoreBluetooth, el llavero, el registro crudo) vive en Joule.swift; la página es hub.spacioam.com/alma/cocina.html.
+// La cocción en curso (el fin previsto, la corrección con el feed, cuándo suena la alarma) y lo que va al Hub del registro
+// están al final («La cocción en curso», «El registro al Hub»); lo de iOS de la cocción vive en CoccionJoule.swift.
 import Foundation
 
 enum JouleReglas {
@@ -586,6 +588,280 @@ enum JouleReglas {
         if !conDatos, segundos >= 25, segundos <= 40 { t += ". Parece el corte de 30 s: el Joule no aceptó los KeepAlive" }
         return t + "."
     }
+
+    // MARK: - La cocción en curso (Juan, 12-dic-2026: «debería empezar un timer y volver a la pantalla de inicio… Debe haber
+    // una alarma cuando termine. Y eso debe estar en comunicación con el Joule en todo momento»). Lo de iOS (guardarla, la
+    // notificación, la alarma y avisarle a las páginas) vive en CoccionJoule.swift; aquí solo las cuentas.
+
+    /// Lo que se guarda de una cocción (en las preferencias: sin la llave, sin el número de serie, sin nada de personas).
+    struct Coccion: Codable, Equatable {
+        /// El nombre de la receta ("" = cocción libre).
+        var receta: String
+        var objetivo: Double
+        /// El tiempo pedido (0 = sin tiempo: cocina hasta que Juan lo pare).
+        var minutos: Int
+        /// Cuando el Joule aceptó Iniciar.
+        var empezo: Date
+        /// El fin previsto. nil mientras el tiempo no corre: el Joule original lo empieza cuando la comida entra.
+        var fin: Date?
+        /// Cuándo terminó (el Joule dijo «listo» o se cumplió el fin previsto).
+        var termino: Date?
+        /// Ya se avisó que el agua está lista (una vez por cocción).
+        var avisoAgua: Bool
+    }
+
+    /// Lo que la página ve de la cocción (AlmaJoule.estado): calentando, agua lista (falta la comida), cocinando (con los
+    /// segundos que faltan), sin señal (sigue contando con el último fin previsto) y terminó.
+    enum Fase: String { case calentando, aguaLista = "agua_lista", cocinando, sinSenal = "sin_senal", termino }
+
+    /// La restauración de CoreBluetooth: iOS despierta la app con el Joule aunque la haya cerrado.
+    static let restaurar = "com.spacioam.alma.joule"
+    /// Sin un dato del feed en 30 s (con el Joule conectado), la cocción queda «sin señal».
+    static let senalVieja: TimeInterval = 30
+    /// El fin previsto se vuelve a programar solo si cambió 5 s o más (el feed llega a cada rato).
+    static let corregirDesde: TimeInterval = 5
+    /// La alarma dentro de la app: un pitido cada 2,5 s, como mucho 10 min. La cocción terminada se olvida a la hora.
+    static let alarmaCada: TimeInterval = 2.5
+    static let alarmaDura: TimeInterval = 10 * 60
+    static let terminadaDura: TimeInterval = 60 * 60
+    /// Cada cuánto se revisa la cocción con la app abierta (el fin previsto y la señal).
+    static let revisarCada: TimeInterval = 5
+    /// El registro que va solo al Hub cuando una conexión se corta con error: como mucho uno cada 10 min.
+    static let registroCadaCorte: TimeInterval = 10 * 60
+    static let registroMaxLineas = 400
+    static let registroMaxTexto = 300
+
+    /// El nombre de la receta como se guarda: una línea, sin espacios de más, hasta 60 letras.
+    static func recetaLimpia(_ s: String?) -> String {
+        let t = (s ?? "").components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        return String(t.prefix(60))
+    }
+
+    /// Iniciar con éxito: la cocción empieza sin fin previsto (todavía calienta).
+    static func empezarCoccion(receta: String?, objetivo: Double, minutos: Int, ahora: Date) -> Coccion {
+        Coccion(receta: recetaLimpia(receta), objetivo: acotarTemp(objetivo), minutos: acotarMinutos(minutos), empezo: ahora,
+                fin: nil, termino: nil, avisoAgua: false)
+    }
+
+    /// El tiempo empezó a correr (la comida entró): fin previsto = ahora + segundos.
+    static func ponerFin(_ c: Coccion, segundos: Int, ahora: Date) -> Coccion {
+        var x = c
+        x.fin = segundos > 0 ? ahora.addingTimeInterval(TimeInterval(segundos)) : nil
+        return x
+    }
+
+    /// Cada «restante» del feed corrige el fin previsto: manda el Joule. Sin dato, o en 0, queda el de antes (si se pierde
+    /// la señal sigue contando con ese). Una cocción terminada ya no se corrige.
+    static func corregirFin(_ c: Coccion, restante: Int?, ahora: Date) -> Coccion {
+        guard let r = restante, r > 0, c.termino == nil else { return c }
+        return ponerFin(c, segundos: r, ahora: ahora)
+    }
+
+    /// ¿Se vuelve a programar la notificación del fin? Solo si apareció, se fue o se movió 5 s o más.
+    static func reprogramar(antes: Date?, despues: Date?) -> Bool {
+        switch (antes, despues) {
+        case (nil, nil): return false
+        case let (a?, d?): return abs(a.timeIntervalSince(d)) >= corregirDesde
+        default: return true
+        }
+    }
+
+    /// Los segundos que faltan (hacia arriba), nil si el tiempo no corre.
+    static func faltan(_ c: Coccion, ahora: Date) -> Int? {
+        guard let f = c.fin else { return nil }
+        return max(0, Int(f.timeIntervalSince(ahora).rounded(.up)))
+    }
+
+    /// ¿Terminó? El Joule dice «listo» con el tiempo corriendo, o se cumplió el fin previsto (con o sin señal).
+    static func termino(_ c: Coccion, pasoJoule: Paso, ahora: Date) -> Bool {
+        if c.termino != nil { return true }
+        guard let f = c.fin else { return false }
+        return pasoJoule == .listo || ahora >= f
+    }
+
+    /// Con señal: el Joule conectado y con un dato del feed en los últimos 30 s (si el feed todavía no dio ninguno, basta
+    /// que esté conectado).
+    static func conSenal(conectado: Bool, ultimoDato: Date?, ahora: Date) -> Bool {
+        guard conectado else { return false }
+        guard let u = ultimoDato else { return true }
+        return ahora.timeIntervalSince(u) <= senalVieja
+    }
+
+    static func fase(_ c: Coccion, pasoJoule: Paso, conSenal senal: Bool, ahora: Date) -> Fase {
+        if termino(c, pasoJoule: pasoJoule, ahora: ahora) { return .termino }
+        if !senal { return .sinSenal }
+        if c.fin != nil { return .cocinando }
+        if c.minutos == 0, pasoJoule == .cocinando { return .cocinando }
+        if pasoJoule == .esperandoComida || pasoJoule == .cocinando { return .aguaLista }
+        return .calentando
+    }
+
+    /// ¿Se olvida la cocción terminada? A la hora de terminar, aunque nadie haya tocado «Parar».
+    static func olvidarTerminada(_ c: Coccion, ahora: Date) -> Bool {
+        guard let t = c.termino else { return false }
+        return ahora.timeIntervalSince(t) >= terminadaDura
+    }
+
+    /// Lo que se le pasa a cualquier página (AlmaJoule.estado y el evento «alma-coccion»; js/sa-nav.js del Hub).
+    static func estadoCoccion(_ c: Coccion?, fase: Fase?, agua: Double?, sonando: Bool, ahora: Date) -> [String: Any] {
+        let t = ahora.timeIntervalSince1970.rounded()
+        guard let c, let fase else { return ["activa": false, "t": t] }
+        var e: [String: Any] = ["activa": true, "fase": fase.rawValue, "receta": c.receta, "objetivo": c.objetivo, "minutos": c.minutos,
+                                "empezo": c.empezo.timeIntervalSince1970.rounded(), "senal": fase != .sinSenal, "alarma": sonando, "t": t]
+        if let a = agua { e["agua"] = a }
+        if let f = c.fin { e["fin"] = f.timeIntervalSince1970.rounded() }
+        if let r = faltan(c, ahora: ahora) { e["restante"] = r; e["restanteTexto"] = tiempo(segundos: r) }
+        return e
+    }
+
+    /// Para no avisarle a la página en cada dato del feed: solo cuando cambia lo que se ve (la fase, el fin en tramos de
+    /// 5 s, el agua de medio en medio grado o la alarma).
+    static func huella(fase: Fase?, fin: Date?, agua: Double?, sonando: Bool) -> String {
+        guard let fase else { return "nada" }
+        let f = fin.map { String(Int(($0.timeIntervalSince1970 / corregirDesde).rounded())) } ?? "-"
+        let a = agua.map { String(Int(($0 * 2).rounded())) } ?? "-"
+        return [fase.rawValue, f, a, sonando ? "1" : "0"].joined(separator: "|")
+    }
+
+    /// El texto de la alarma (la notificación y el aviso dentro de la app).
+    static func textoAlarma(receta: String) -> (titulo: String, cuerpo: String) {
+        ("Terminó la cocción", receta.isEmpty ? "Lista: saca la comida del agua." : "\(receta): lista. Sácala del agua.")
+    }
+
+    /// El aviso de que el agua llegó (sin él, el tiempo no corre: el Joule original espera la comida).
+    static func textoAguaLista(objetivo: Double) -> (titulo: String, cuerpo: String) {
+        ("El agua está lista", "Llegó a \(grados(objetivo)) °C. Mete la comida y toca «Ya metí la comida» en Cocina.")
+    }
+
+    /// ¿Sigue sonando la alarma? Como mucho 10 min desde que empezó.
+    static func alarmaSigue(desde: Date, ahora: Date) -> Bool { ahora.timeIntervalSince(desde) < alarmaDura }
+
+    /// En una llamada (Alma hablando, o el teléfono), la alarma no suena encima de la voz: solo vibra; al colgar vuelve a sonar.
+    static func pitidoConSonido(enLlamada: Bool) -> Bool { !enLlamada }
+
+    // MARK: - El registro al Hub («Mandar el registro a Claude», y solo al cortarse una conexión con error)
+
+    struct LineaRegistro: Equatable {
+        var t: Double
+        var que: String
+        var texto: String
+    }
+
+    /// Lo que va al Hub: las últimas 400 líneas, cada texto hasta 300 letras y sin el nombre del Joule (puede llevar el de
+    /// una persona: «Joule de …»); «Joule» a secas se queda. Nunca lleva la llave ni el número de serie (paraRegistro ya
+    /// los oculta).
+    static func registroParaHub(_ l: [LineaRegistro], nombres: [String]) -> [LineaRegistro] {
+        let ns = Set(nombres.map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.count >= 2 && $0.lowercased() != "joule" })
+            .sorted { $0.count > $1.count }
+        return l.suffix(registroMaxLineas).map { x in
+            var t = x.texto
+            for n in ns { t = t.replacingOccurrences(of: n, with: "(nombre)") }
+            return LineaRegistro(t: x.t, que: String(x.que.prefix(20)), texto: String(t.prefix(registroMaxTexto)))
+        }
+    }
+
+    /// ¿Se manda solo el registro al cortarse la conexión? Solo si fue con error, y como mucho uno cada 10 min.
+    static func mandarAlCortar(conError: Bool, ultimoEnvio: Date?, ahora: Date) -> Bool {
+        guard conError else { return false }
+        guard let u = ultimoEnvio else { return true }
+        return ahora.timeIntervalSince(u) >= registroCadaCorte
+    }
+
+    // MARK: - Un Joule, dos aparatos (Juan, 12-dic-2026: «El Joule acepta una sola conexión Bluetooth. Si la conexión la hizo
+    // primero el iPhone, el iPad no conecta, y al revés»). El aparato conectado es el dueño: late al Hub cada 5 s con el
+    // estado. El otro no intenta conectar mientras ese latido tenga menos de 20 s: muestra el estado del Hub y lo que se toca
+    // (iniciar, temperatura, tiempo, comida, parar) va como orden al dueño, que la ejecuta y responde. Si el dueño deja de
+    // latir 20 s, el otro lo releva. «Soltar el Joule» desconecta a propósito. Lo de la red vive en Joule.swift.
+
+    /// El dueño de turno según el Hub: qué aparato (su id de instalación, nunca un número de serie) y hace cuánto latió
+    /// (lo cuenta el Hub, así no importa la hora de cada aparato).
+    struct Dueno: Equatable {
+        var id: String
+        var aparato: String
+        var hace: TimeInterval
+    }
+
+    /// Un latido de más de 20 s ya no cuenta: el otro aparato puede tomar el Joule.
+    static let latidoVence: TimeInterval = 20
+    /// El dueño late cada 5 s con una cocción; cada 2 s con la cocina abierta aquí o si el otro aparato está mirando (así
+    /// toma rápido sus órdenes); conectado sin nada que hacer, cada 15 s (cuida el cupo del Hub y sigue bajo los 20 s).
+    static let latidoCada: TimeInterval = 5
+    static let latidoRapido: TimeInterval = 2
+    static let latidoQuieto: TimeInterval = 15
+    /// «El otro está mirando» (lo dice el Hub en el latido) vale 30 s.
+    static let otroMiraDura: TimeInterval = 30
+    /// Una orden remota caduca a los 30 s; la pantalla del otro aparato espera la respuesta como mucho 10 s.
+    static let ordenVence: TimeInterval = 30
+    static let ordenEspera: TimeInterval = 10
+    /// Las únicas órdenes que se pueden mandar de un aparato al otro (lista cerrada: el Joule calienta agua).
+    static let ordenesRemotas: Set<String> = ["iniciar", "temperatura", "tiempo", "comida", "parar"]
+
+    /// «iPhone» o «iPad», para decir quién tiene el Joule.
+    static func nombreAparato(_ a: String) -> String { a == "ipad" ? "iPad" : "iPhone" }
+
+    /// «Conectado por el iPhone».
+    static func textoDueno(_ a: String) -> String { "Conectado por el " + nombreAparato(a) }
+
+    /// ¿El Joule es de otro aparato ahora? Sí si el Hub dice que otro (no este id) latió hace menos de 20 s.
+    static func esDeOtro(miId: String, dueno: Dueno?) -> Bool {
+        guard let d = dueno, !d.id.isEmpty, d.id != miId else { return false }
+        return d.hace < latidoVence
+    }
+
+    /// ¿Este aparato intenta conectar? No si el Joule es de otro; tampoco si lo soltó a propósito (hasta que se toque
+    /// «Conectar» otra vez). Sin respuesta del Hub (sin sesión o sin internet) se intenta, como antes.
+    static func puedoConectar(miId: String, dueno: Dueno?, solte: Bool) -> Bool {
+        !solte && !esDeOtro(miId: miId, dueno: dueno)
+    }
+
+    /// ¿Cada cuánto late el dueño? 2 s con la cocina abierta o el otro mirando; 5 s con una cocción; si no, 15 s.
+    static func cadaLatido(cocinaAbierta: Bool, coccion: Bool, otroMira: Bool) -> TimeInterval {
+        if cocinaAbierta || otroMira { return latidoRapido }
+        return coccion ? latidoCada : latidoQuieto
+    }
+
+    /// ¿Cada cuánto pregunta al Hub el aparato que no tiene el Joule? 2 s con la cocina abierta o esperando una orden; 10 s
+    /// con una cocción (la sigue y su alarma); 30 s si sabe que el otro lo tiene (para tomar el relevo); si no, nada (pregunta
+    /// al abrir la cocina o al reconectar).
+    static func cadaConsulta(cocinaAbierta: Bool, esperando: Bool, coccion: Bool, hayDueno: Bool) -> TimeInterval? {
+        if cocinaAbierta || esperando { return latidoRapido }
+        if coccion { return 10 }
+        return hayDueno ? 30 : nil
+    }
+
+    /// Una orden que llega del otro aparato, ya revisada.
+    struct OrdenRemota: Equatable {
+        var id: String
+        var que: String
+        var tempC: Double?
+        var minutos: Int?
+        var receta: String
+    }
+
+    /// Revisa una orden del Hub antes de tocar el Joule: de la lista cerrada, con id, sin caducar (la edad la cuenta el
+    /// Hub) y con la temperatura y el tiempo dentro de los límites del Joule (fuera de ellos se rechaza, no se acota).
+    static func ordenValida(_ d: [String: Any]) -> OrdenRemota? {
+        guard let id = d["id"] as? String, !id.isEmpty, id.count <= 64,
+              let que = d["que"] as? String, ordenesRemotas.contains(que) else { return nil }
+        let edad = (d["edad_s"] as? NSNumber)?.doubleValue ?? .infinity
+        guard edad >= 0, edad < ordenVence else { return nil }
+        let t = (d["temp_c"] as? NSNumber)?.doubleValue
+        let m = (d["minutos"] as? NSNumber)?.intValue
+        if let t, !(t >= tempMin && t <= tempMax) { return nil }
+        if let m, !(m >= 0 && m <= 72 * 60) { return nil }
+        if que == "iniciar" || que == "temperatura", t == nil { return nil }
+        if que == "tiempo", m == nil { return nil }
+        return OrdenRemota(id: id, que: que, tempC: t.map(acotarTemp), minutos: m, receta: recetaLimpia(d["receta"] as? String))
+    }
+
+    /// Lo que dice el Hub del dueño: nil si no hay o viene mal.
+    static func duenoDelHub(_ d: [String: Any]?) -> Dueno? {
+        guard let d, let id = d["id"] as? String, !id.isEmpty, let hace = (d["hace_s"] as? NSNumber)?.doubleValue else { return nil }
+        return Dueno(id: id, aparato: (d["aparato"] as? String) == "ipad" ? "ipad" : "iphone", hace: max(0, hace))
+    }
+
+    /// ¿La pantalla del otro aparato deja de esperar la respuesta del dueño? A los 10 s.
+    static func dejarDeEsperar(desde: Date, ahora: Date) -> Bool { ahora.timeIntervalSince(desde) >= ordenEspera }
 
     /// Bytes desde texto hexadecimal (para las pruebas).
     static func bytes(_ h: String) -> [UInt8] {

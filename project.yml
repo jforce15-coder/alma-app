@@ -176,7 +176,8 @@ targets:
         NSHealthShareUsageDescription: Alma lee tus pasos, ritmo cardíaco, sueño y ejercicios de Apple Salud para mostrártelos en Health.
         NSHealthUpdateUsageDescription: Alma no escribe en Apple Salud; solo lee lo que tu reloj, tu anillo o tus apps ya guardaron.
         NSBluetoothAlwaysUsageDescription: Alma se conecta a tu anillo para leer tu ritmo cardíaco, pasos y sueño, para que lo uses para llamarla y, en el diagnóstico, para ver qué manda cuando lo tocas; a tu estabilizador (DJI Osmo Mobile) para probar si puede girarlo; y a tu sous vide Joule para ponerle la temperatura y el tiempo, iniciarlo, pararlo y ver la temperatura del agua.
-        # El anillo sigue conectado con el teléfono bloqueado.
+        # El anillo sigue conectado con el teléfono bloqueado; el Joule sigue hablando durante una cocción (Joule.swift, con la
+        # restauración de CoreBluetooth: CoccionJoule.swift).
         UIBackgroundModes:
           - bluetooth-central
           - audio

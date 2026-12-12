@@ -20,6 +20,10 @@ final class AlmaDelegado: NSObject, UIApplicationDelegate {
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             RespuestaSiri.pedirPermiso()
         }
+        // La cocción del Joule (CoccionJoule.swift): si había una, o si iOS abrió la app por el Joule (la restauración de
+        // CoreBluetooth), el Joule se crea ya para que se reconecte solo y la alarma siga.
+        let porBluetooth = ((launchOptions?[.bluetoothCentrals] as? [String]) ?? []).contains(JouleReglas.restaurar)
+        CoccionJoule.shared.alAbrir(porBluetooth: porBluetooth)
         return true
     }
 
