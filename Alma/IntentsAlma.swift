@@ -6,6 +6,7 @@ import UIKit
 /// · «Modo calle»: enciende o apaga el Modo calle (ModoCalle.swift). Sin decir cuál, lo cambia.
 /// · «Mándale a Alma»: le escribe a Alma en tu chat, como el cuadro de texto de la app (opEnviar, canal «app»), y te dice
 ///   en corto lo que contestó.
+/// · «Nuevo centro»: el centro del estabilizador donde mira ahora la pantalla (EstabilizadorServicio, CentroReglas.swift).
 /// Con el Modo calle encendido Siri no lee nada en voz alta (su voz es otra, de hombre en el teléfono de Juan): el diálogo
 /// queda vacío y, si hay respuesta, la dice el Modo calle con la voz de Alma.
 struct PreguntarleAAlma: AppIntent {
@@ -69,6 +70,22 @@ struct MandaleAAlma: AppIntent {
     }
 }
 
+struct NuevoCentroAlma: AppIntent {
+    static var title: LocalizedStringResource = "Nuevo centro del estabilizador"
+    static var description = IntentDescription("Alma fija el centro del estabilizador donde mira ahora la pantalla y lo mantiene ahí.")
+    static var openAppWhenRun: Bool = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        if UIApplication.shared.applicationState != .active { try? await Task.sleep(nanoseconds: 800_000_000) }
+        let s = EstabilizadorServicio.shared
+        guard s.estaConectado, s.postura != nil else { return .result(dialog: "El estabilizador no está conectado a Alma.") }
+        s.nuevoCentroAhora(por: "Siri")
+        if !s.mantener { s.ponerMantener(true) }
+        return .result(dialog: "Listo: tu nuevo centro.")
+    }
+}
+
 /// Las frases de Siri (llevan el nombre de la app). Salen solas en Atajos y en el botón de acción.
 struct AtajosDeAlma: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
@@ -81,18 +98,37 @@ struct AtajosDeAlma: AppShortcutsProvider {
         AppShortcut(intent: MandaleAAlma(),
                     phrases: ["Mándale a \(.applicationName)", "Escríbele a \(.applicationName)", "Manda un mensaje a \(.applicationName)"],
                     shortTitle: "Mándale a Alma", systemImageName: "paperplane")
+        AppShortcut(intent: NuevoCentroAlma(),
+                    phrases: ["Nuevo centro en \(.applicationName)", "Centra el estabilizador en \(.applicationName)", "\(.applicationName) nuevo centro"],
+                    shortTitle: "Nuevo centro", systemImageName: "scope")
     }
 }
 
-/// El chat con Alma desde fuera de la pantalla (Mándale a Alma): la misma acción del cuadro de texto de la app.
+/// El chat con Alma desde fuera de la pantalla (Mándale a Alma y la respuesta a un aviso por Siri, RespuestaSiri.swift): la
+/// misma acción del cuadro de texto de la app. Una sola función manda (mandar); cada uno decide qué decir con el resultado.
 enum ChatAlma {
     static func enviar(_ texto: String) async -> String {
         let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return "No me dijiste qué mandarle a Alma." }
+        switch await mandar(t) {
+        case .listo(let alma): return alma.isEmpty ? "Listo, se lo mandé a Alma." : ModoCalle.corto(alma, palabras: 60)
+        case .sinSesion: return "Abre Alma una vez con tu sesión para que pueda mandarle mensajes."
+        case .fallo: return "No pude mandárselo a Alma ahora. Intenta otra vez."
+        // Se cortó la espera, no el pedido: el Hub lo sigue y la respuesta queda en el chat.
+        case .tarde: return "Se lo mandé a Alma; te contesta en el chat."
+        case .sinRed: return "No pude conectar con Alma. Revisa tu internet."
+        }
+    }
+
+    /// Manda `texto` al chat de Juan con Alma (opEnviar, canal «app»), con la sesión guardada en el llavero. `extra` se suma al
+    /// pedido (la respuesta por Siri: la marca «via» y el tema del aviso, RespuestaSiriReglas.pedido); no pisa lo de siempre.
+    static func mandar(_ texto: String, extra: [String: String] = [:]) async -> EnvioAlma {
+        let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else {
-            return "Abre Alma una vez con tu sesión para que pueda mandarle mensajes."
+            return .sinSesion
         }
         var b: [String: Any] = ["hub": 1, "action": "opEnviar", "texto": t, "canal": "app", "token": token, "session": sesion, "app": "alma"]
+        for (k, v) in extra where b[k] == nil { b[k] = v }
         if let email = correo(sesion) { b["email"] = email }
         var r = URLRequest(url: u); r.httpMethod = "POST"; r.timeoutInterval = 25
         r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type")
@@ -100,14 +136,12 @@ enum ChatAlma {
         do {
             let (d, _) = try await URLSession.shared.data(for: r)
             let j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
-            guard (j?["ok"] as? Bool) == true else { return "No pude mandárselo a Alma ahora. Intenta otra vez." }
-            let alma = (j?["alma"] as? [String: Any])?["texto"] as? String ?? ""
-            return alma.isEmpty ? "Listo, se lo mandé a Alma." : ModoCalle.corto(alma, palabras: 60)
+            guard (j?["ok"] as? Bool) == true else { return .fallo }
+            return .listo(alma: (j?["alma"] as? [String: Any])?["texto"] as? String ?? "")
         } catch let e as URLError where e.code == .timedOut {
-            // Se cortó la espera, no el pedido: el Hub lo sigue y la respuesta queda en el chat.
-            return "Se lo mandé a Alma; te contesta en el chat."
+            return .tarde
         } catch {
-            return "No pude conectar con Alma. Revisa tu internet."
+            return .sinRed
         }
     }
 

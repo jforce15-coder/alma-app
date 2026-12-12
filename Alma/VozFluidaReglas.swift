@@ -102,7 +102,7 @@ enum VozFluidaReglas {
 
     // MARK: - El tecleo mientras piensa (vuelve: Juan, 24-nov-2026)
 
-    /// Solo cuando trabaja de verdad (Juan, 10-dic-2026: «como ElevenLabs… no hay ningún typing hasta que empiece a procesar o a trabajar»): con `trabajando` (la secretaria va en camino) desde `tecleoTras` después de que Juan calla; si no se sabe (Claudio local), solo si la respuesta pasa de `tecleoSinSaber` s. La plática normal (respuesta rápida) va sin tecleo. En trozos cortos (`tecleoTrozo` cada `tecleoCada`). Nunca encima de Alma (ni de una frase de espera). Decisión 027 (Hub: tecleo solo trabajando).
+    /// Solo cuando trabaja de verdad (Juan, 10-dic-2026: «como ElevenLabs… no hay ningún typing hasta que empiece a procesar o a trabajar»): con `trabajando` (la secretaria va en camino) desde `tecleoTras` después de que Juan calla; si no se sabe (Claudio local), solo si la respuesta pasa de `tecleoSinSaber` s. La plática normal (respuesta rápida) va sin tecleo. En trozos cortos (`tecleoTrozo` cada `tecleoCada`). Nunca encima de Alma (ni de una frase de espera). Decisión 044 (Hub: tecleo solo trabajando).
     static let tecleoTras: TimeInterval = 0.8, tecleoCada: TimeInterval = 0.3, tecleoTrozo: TimeInterval = 0.28
     static let tecleoSinSaber: TimeInterval = 3
     /// Ningún sonido de trabajo (tecleo ni frase de espera) mientras se oye a Juan: solo con él callado al menos esto.

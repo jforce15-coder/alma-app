@@ -169,5 +169,16 @@ revisa(tp.soltar() == "Hola, Juan." && tp.soltar() == nil, "sale con el primer t
 tp.guardar("Una frase que no sonó."); tp.guardar("La que sí suena.")
 revisa(tp.soltar() == "La que sí suena.", "una frase nueva reemplaza a la que no llegó a sonar: lo que no sonó no se ve")
 
+// Guardia 11-dic-2026 (Hub #1543): el cierre de Claudio local va a la traza, sin textos
+let rf = R.registroFin(token: "t", sesion: "s", segundos: 99999, turnos: 7, motivo: "")
+revisa(rf["evento"] as? String == "claudio_fin" && rf["action"] as? String == "vozLocal" && rf["seg"] as? Int == 14400 && rf["turnos"] as? Int == 7, "el cierre de Claudio va como claudio_fin, con los segundos acotados (99999 → 14400)")
+revisa(R.registroFin(token: "t", sesion: "s", segundos: -3, turnos: 9000, motivo: "")["seg"] as? Int == 0 && R.registroFin(token: "t", sesion: "s", segundos: 1, turnos: 9000, motivo: "")["turnos"] as? Int == 500, "segundos negativos → 0 y turnos con tope (500)")
+revisa(rf["texto"] == nil && rf["historial"] == nil, "el cierre no lleva textos de la plática")
+// Lo dicho mientras cambia a Claudio: su primer turno
+revisa(AgenteVoz.dichoAlCambiar(["", "…", "abre la navegación"]) == "abre la navegación", "lo dicho al cambiar: sin lo vacío ni lo que no tiene letras")
+revisa(AgenteVoz.dichoAlCambiar([]) == nil && AgenteVoz.dichoAlCambiar([" ", "..."]) == nil, "sin nada dicho, no hay turno pendiente")
+revisa(AgenteVoz.dichoAlCambiar(["abre la navegación", " al taller "]) == "abre la navegación al taller", "dos frases van unidas")
+revisa(AgenteVoz.dichoAlCambiar([String(repeating: "a", count: 900)])?.count == 400, "con tope de 400 caracteres")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien: Claudio local.")

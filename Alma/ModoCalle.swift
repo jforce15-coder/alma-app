@@ -345,7 +345,10 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
 
     /// ¿Puede decir un aviso ahora? Con el Modo calle, en conferencia o con la app abierta (vozAvisos trae el audio solo así).
     /// Solo en el Modo calle o en conferencia (Juan, 25-nov-2026, MomentoAviso): con la app abierta sin esos modos, nunca voz.
-    var puedeHablarAvisos: Bool { MomentoAviso.puedeHablar(calle: encendido, conferencia: Conferencia.shared.activa) }
+    /// Minimizada cuenta como conferencia (Juan, 10-dic-2026: «Alma puede dar notificaciones encima, breves»; MinimizadaReglas).
+    var puedeHablarAvisos: Bool {
+        MomentoAviso.puedeHablar(calle: encendido, conferencia: MinimizadaReglas.comoConferencia(conferencia: Conferencia.shared.activa, minimizada: VozNativa.shared.minimizada))
+    }
     /// Cuándo terminó la última interacción con Alma en el Modo calle (MomentoAviso: el aviso sale justo después).
     private var finInteraccion: Date?
     /// ¿Puede abrir Alma la conversación por un aviso? (Hub #509 T4, AlmaAbre.swift): solo en Modo calle o en conferencia.
@@ -1608,6 +1611,17 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         return true
     }
 
+    /// Gestos con la mano (GestosMano.swift): la mano abierta calla lo que Alma está diciendo aquí (una respuesta o un aviso) y
+    /// el Modo calle vuelve a esperar «Alma» (con la app abierta sin él, suelta el micrófono). true: estaba hablando.
+    func callarPorGesto() -> Bool {
+        guard fase == .hablando else { return false }
+        anotar("Gesto: mano abierta, Alma se calla")
+        soltarEspera(); avisoTurno = nil
+        callar(); avisoEnCurso = false
+        if encendido || temporal { volverAEsperar() } else { fase = .quieta }
+        return true
+    }
+
     private func callar() {
         trasHablar = nil
         turnoVoz += 1
@@ -1689,12 +1703,12 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     /// abra ella misma la conversación (Hub #509 T4, AlmaAbre.swift).
     /// `nivel`: 1 urgente · 2 accion · 3 aviso (NivelAvisos.deAviso): el ritmo dice primero el más urgente (RitmoAvisos).
     /// `unaVez`: lo de La lista de Alma (Hub #1036) se dice una sola vez, sin recordatorios.
-    func avisoHablado(id: String, texto: String, nivel: Int = 2, resultado: Bool = false, hablar: String = "", audio: String? = nil, vozMotivo: String? = nil, abre: AlmaAbre.Datos? = nil, unaVez: Bool = false) {
+    func avisoHablado(id: String, texto: String, nivel: Int = 2, resultado: Bool = false, hablar: String = "", audio: String? = nil, vozMotivo: String? = nil, abre: AlmaAbre.Datos? = nil, unaVez: Bool = false, tipo: String? = nil) {
         let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, puedeHablarAvisos else { return }
         let dichos = UserDefaults.standard.stringArray(forKey: "avisos_dichos") ?? []
         guard AlmaAbre.nuevo(id, dichos: dichos, enFila: ritmo.ids) else { return }
-        avisos[id] = AvisoHablado(id: id, texto: t, resultado: resultado, hablar: hablar.trimmingCharacters(in: .whitespacesAndNewlines), audio: audio, vozMotivo: vozMotivo, abre: abre)
+        avisos[id] = AvisoHablado(id: id, texto: t, resultado: resultado, hablar: hablar.trimmingCharacters(in: .whitespacesAndNewlines), audio: audio, vozMotivo: vozMotivo, abre: abre, tipo: tipo)
         ritmo.llegar(id: id, nivel: nivel, unaVez: unaVez)
         // Uno a la vez y el más urgente: los de esta vuelta del Hub llegan seguidos; se elige cuando ya están todos.
         guard !procesarPronto else { return }
@@ -1718,7 +1732,8 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         guard !ritmo.vacio else { return }
         let conf = Conferencia.shared.activa
         // Solo en el Modo calle o en conferencia (Juan, 25-nov-2026): fuera de ahí queda la notificación y su tarjeta.
-        if !MomentoAviso.puedeHablar(calle: encendido, conferencia: conf) { vaciarAvisos(); return }
+        // Minimizada cuenta como conferencia (Juan, 10-dic-2026): Alma lo dice dentro de la llamada (enLaLlamada).
+        if !puedeHablarAvisos { vaciarAvisos(); return }
         let v = VozNativa.shared.estado
         // Nunca en una llamada (Juan, 27-nov-2026): ni la de Alma ni una de teléfono o WhatsApp. Espera a que cuelgue y sale
         // en el primer silencio (MomentoAviso.enLlamada; antes, con la conferencia encendida, podía hablar encima de una
@@ -1825,7 +1840,14 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
             if let f = ritmo.falta(ahora: ahora), f > 0 { otraVez(f + 0.5) }
             return true
         }
+        if MomentoAviso.yaHuboEnLlamada(tipo: a.tipo, dichos: v.tiposDichosEnLlamada) {   // Juan, 10-dic-2026: uno de promesas por llamada
+            ritmo.decir(id); marcarDicho(a); avisoAtendido(id); ritmo.termino()
+            anotar("Otro aviso de promesas en la misma llamada: no se dice (ya hubo uno; queda en la notificación)")
+            if !ritmo.vacio { otraVez(1.5) }
+            return true
+        }
         guard v.decirEnLlamada(frase: fraseDeAviso(a), texto: a.texto) else { otraVez(1); return true }   // todavía no es un silencio
+        if let t = a.tipo { v.tiposDichosEnLlamada.insert(t) }
         ritmo.decir(id); marcarDicho(a); avisoAtendido(id); ritmo.termino()
         if encendido { uso.avisos += 1 }
         anotar("Aviso dicho por Alma dentro de la llamada (en un silencio)")
@@ -2110,6 +2132,8 @@ struct AvisoHablado {
     var abre: AlmaAbre.Datos? = nil
     /// Cuándo llegó a la fila de la app (si Juan estaba hablando con Alma, espera; AlmaAbre.vence).
     var llego = Date()
+    /// El tipo del aviso en el Hub (aviso_tipo, p. ej. «promesa_vencida»): uno por llamada (MomentoAviso.unoPorLlamada).
+    var tipo: String? = nil
 }
 
 /// Niveles de las notificaciones, con dos selectores en Ajustes: «Notificaciones habladas» (hablado) y «Notificaciones del

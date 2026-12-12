@@ -2,30 +2,26 @@ import SceneKit
 import SwiftUI
 import UIKit
 
-/// Las mallas de la Guía de camino 3D (Guia3D.swift), con los colores del prototipo aprobado (23-nov-2026): suelo gris
-/// rosado, calles grises, aceras claras, líneas blancas, ciclovía rosada, edificios claros, tu camino en azul, lo gris en
-/// gris café y tu medio en blanco con el coral de Alma. Todo lo del mapa va en pocas mallas (una por material) para que la
+/// Las mallas de la Guía de camino 3D (Guia3D.swift). Los colores y el brillo salen de EstiloMapaReglas (Juan, 7-dic-2026:
+/// la ciudad de un solo color, negro mate con brillo suave, como plastilina; tu camino en azul y tu medio en blanco con el
+/// coral de Alma). Aquí no va ningún color suelto (lo revisa testflight.yml). Todo lo del mapa va en pocas mallas (una por material) para que la
 /// GPU dibuje la ciudad en un puñado de llamadas; lo que se repite (carros, personas, bicis) comparte su malla.
 /// Coordenadas: el mapa (x al este, y al norte) en SceneKit es (X, arriba, −Z).
 enum Guia3DMallas {
-    static func uc(_ h: UInt32, _ a: CGFloat = 1) -> UIColor {
-        UIColor(red: CGFloat((h >> 16) & 0xFF) / 255, green: CGFloat((h >> 8) & 0xFF) / 255, blue: CGFloat(h & 0xFF) / 255, alpha: a)
-    }
-
-    static let colorFondo = uc(0xEBE6E4)
-    static let suelo_ = uc(0xE6E0DD)
-    static let calle = uc(0xD9D2CF)
-    static let acera = uc(0xF1EDEA)
-    static let linea = uc(0xFFFFFF)
-    static let ciclo = uc(0xEAD3CA)
-    static let edificio = uc(0xF4F1EE)
-    static let gris = uc(0x8C827E)
-    static let camion = uc(0xA49B96)
-    static let persona = uc(0x978E8A)
-    static let azul = uc(0x3D6FE0)
-    static let coral = uc(0xE07A5F)
-    static let blanco = uc(0xF8F6F3)
-    static let vidrio = uc(0xC3C6D0)
+    static let colorFondo = EstiloMapa.fondo.ui
+    static let suelo_ = EstiloMapa.suelo.ui
+    static let calle = EstiloMapa.calle.ui
+    static let acera = EstiloMapa.acera.ui
+    static let linea = EstiloMapa.linea.ui
+    static let ciclo = EstiloMapa.ciclo.ui
+    static let edificio = EstiloMapa.edificio.ui
+    static let gris = EstiloMapa.gris.ui
+    static let camion = EstiloMapa.camion.ui
+    static let persona = EstiloMapa.persona.ui
+    static let azul = EstiloMapa.azul.ui
+    static let coral = EstiloMapa.coral.ui
+    static let blanco = EstiloMapa.blanco.ui
+    static let vidrio = EstiloMapa.vidrio.ui
 
     /// La diferencia más corta de b hacia a (rad, −π…π).
     static func dif(_ a: Double, _ b: Double) -> Double {
@@ -37,15 +33,27 @@ enum Guia3DMallas {
 
     // MARK: - Materiales
 
-    static func material(_ c: UIColor, plano: Bool = false, orden: Int = 0) -> SCNMaterial {
+    /// El material de la ciudad: mate con el brillo suave del banco (EstiloMapa.brillo): un reflejo chico (Blinn con
+    /// specular y dureza) y la luz de la orilla (rim, shader de fragmento). `brilla: false` para lo que no es de plastilina
+    /// (tu ruta, los focos del semáforo).
+    static func material(_ c: UIColor, plano: Bool = false, orden: Int = 0, brilla: Bool = true) -> SCNMaterial {
         let m = SCNMaterial()
         m.diffuse.contents = c
-        m.lightingModel = plano ? .constant : .lambert
+        m.lightingModel = plano ? .constant : .blinn
         m.isDoubleSided = true
         if plano {
             // Lo plano del suelo se pinta en orden (suelo, calle, ciclovía, líneas, aceras, ruta) sin pelear por la
             // profundidad: así no tiembla a lo lejos.
             m.readsFromDepthBuffer = false
+        }
+        if brilla {
+            if !plano {
+                m.specular.contents = EstiloMapa.especular.ui
+                m.shininess = CGFloat(EstiloMapa.dureza)
+            }
+            m.shaderModifiers = [.fragment: EstiloMapa.rimShader]
+        } else if !plano {
+            m.specular.contents = ColorMapa.negro.ui
         }
         return m
     }
@@ -235,10 +243,10 @@ enum Guia3DMallas {
             mm.tira(p, l0, l1, h: h)
             g.addChildNode(mm.nodo(m, orden: orden))
         }
-        let velo = material(azul.withAlphaComponent(medio == .carro || medio == .bus ? 0.13 : 0.28), plano: true)
+        let velo = material(azul.withAlphaComponent(medio == .carro || medio == .bus ? 0.13 : 0.28), plano: true, brilla: false)
         velo.writesToDepthBuffer = false
         capa(-ancho, ancho, velo, -15)
-        let lin = material(azul, plano: true)
+        let lin = material(azul, plano: true, brilla: false)
         if medio == .carro || medio == .bus {
             capa(-ancho - 0.13, -ancho + 0.13, lin, -14)
             capa(ancho - 0.13, ancho + 0.13, lin, -14)
@@ -313,7 +321,7 @@ enum Guia3DMallas {
         return UIGraphicsImageRenderer(size: CGSize(width: t, height: t)).image { ctx in
             let g = ctx.cgContext
             let c = CGPoint(x: t / 2, y: t / 2)
-            let coral = uc(0xE07A5F), lavanda = uc(0x9E99D9)
+            let coral = EstiloMapa.coral.ui, lavanda = EstiloMapa.lavanda.ui
             let anillos = 28
             for k in 0..<anillos {
                 let f = 1 - CGFloat(k) / CGFloat(anillos)
@@ -345,8 +353,8 @@ enum Guia3DMallas {
         return n
     }
 
-    static let texSombra = mancha(uc(0x46342E), centro: 0.42, medio: 0.22)
-    static let texBrillo = mancha(uc(0xE07A5F), centro: 0.55, medio: 0.22)
+    static let texSombra = mancha(EstiloMapa.sombra.ui, centro: CGFloat(EstiloMapa.sombraCentro), medio: CGFloat(EstiloMapa.sombraMedio))
+    static let texBrillo = mancha(EstiloMapa.coral.ui, centro: 0.55, medio: 0.22)
 
     /// La luz de Alma debajo de ti.
     static func brillo() -> SCNNode {
@@ -450,7 +458,7 @@ enum Guia3DMallas {
 
     /// La bici con su ciclista; devuelve también las piernas (para pedalear).
     static func biciTuya() -> (SCNNode, [SCNNode]) {
-        let n = SCNNode(), yo = material(blanco), metal = material(uc(0x6F6966)), cuadro = material(coral)
+        let n = SCNNode(), yo = material(blanco), metal = material(EstiloMapa.metal.ui), cuadro = material(coral)
         for x: Float in [0.55, -0.55] {
             let r = SCNTorus(ringRadius: 0.34, pipeRadius: 0.035)
             r.materials = [metal]
@@ -500,7 +508,7 @@ enum Guia3DMallas {
     static func poste() -> SCNNode {
         let c = SCNCylinder(radius: 0.07, height: 3.4)
         c.radialSegmentCount = 6
-        c.materials = [material(uc(0xB9B1AD))]
+        c.materials = [material(EstiloMapa.poste.ui)]
         let p = SCNNode(geometry: c)
         p.pivot = SCNMatrix4MakeTranslation(0, -1.7, 0)
         return p
@@ -511,11 +519,11 @@ enum Guia3DMallas {
         e.segmentCount = 10
         let col: UIColor
         switch s {
-        case .verde: col = uc(0x5CC28A)
-        case .ambar: col = uc(0xF2B84B)
-        case .rojo: col = uc(0xE3675B)
+        case .verde: col = EstiloMapa.verde.ui
+        case .ambar: col = EstiloMapa.ambar.ui
+        case .rojo: col = EstiloMapa.rojo.ui
         }
-        e.materials = [material(col, plano: false)]
+        e.materials = [material(col, plano: false, brilla: false)]
         e.firstMaterial?.lightingModel = .constant
         return e
     }

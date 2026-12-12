@@ -16,7 +16,9 @@ import UserNotifications
 /// · Más rápido: la ficha y la URL firmada quedan pedidas de antemano (cada 9 min); al doble toque suena la señal
 ///   enseguida y lo que dices se guarda mientras conecta.
 /// · Pausa: dos toques mientras hablan pausan (Alma espera). Otros dos la retoman. Si no se retoma en 25 s, lo dicho se
-///   toma como enviado: Alma responde y la conversación se cierra sola.
+///   toma como enviado: Alma responde y la conversación se cierra sola. Con el manos libres del carro, hablar en pausa la
+///   retoma desde 3 veces el ruido del carro; un toque pegado a un cambio de salida no pausa, y si Alma no responde tras
+///   la pausa larga vuelve a escuchar en vez de colgar (Hub #1178, parte 5).
 /// · Si un pedido tarda más de lo que la llamada aguanta, Alma lo sigue en segundo plano y cuelga (end_call). Al colgar así,
 ///   la app queda lista para el anillo mientras Alma trabaja: dos toques y vuelves a hablar (y queda «Alma con el anillo»).
 /// · Avisos: cada 45 s pregunta al Hub si terminó algo que necesita algo de ti y lo muestra como notificación. Alma no lo
@@ -64,6 +66,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// todo naranja (la página lo pinta con el evento «agente»; LlamadaVista, con este valor).
     @Published private(set) var agente: AgenteVoz = .alma { didSet { if agente != oldValue { emitir(["tipo": "agente", "agente": agente.rawValue]) } } }
     private var cambiando = false   // pidiendo la conversación del otro agente
+    // Guardia 11-dic-2026 (Hub #1543): lo que Juan dice mientras la app cambia a Claudio va a Claudio como su primer turno,
+    // y Alma calla en vez de empezar una frase que reconectar() cortaría a la mitad.
+    private var dichoEnCambio: [String] = []
+    private var callarEnCambio = false
     private var volviendo = false   // la conversación que conecta es Alma que vuelve de Claudio: cierra en una frase
     private var juanDijo: Date?      // la última vez que Juan dijo algo (para no colgar sobre él tras la vuelta de Claudio)
     // Guardia 18-nov-2026: el último turno de Juan que llegó a ElevenLabs, cuántas palabras traía y la última respuesta de la
@@ -174,12 +180,28 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private var finVozAlma = Date.distantPast
     private var vozEnviada = 0.0          // segundos de tu voz mandados a Alma en este tramo
     private var ultimaVoz = Date.distantPast
+    private var ultimoEnvioAudio = Date.distantPast   // el último audio que salió al socket (LatidoSocketReglas)
+    private var latidoAnotado = false
     private var vigia: Timer?   // si la cancelación de eco falló una vez, ya no se intenta
     private var sono = false
     /// Calle y conferencia (Juan, 17-nov-2026): Alma iba a preguntar «¿sigues ahí?» (LlamadaContinua.esPreguntaDeSilencio).
     /// Su voz no suena hasta que Juan hable o Alma diga otra cosa; la llamada sigue escuchando en silencio.
     private var sinVozPregunta = false
-    private var sinSiguesAhi: Bool { desdeCalle || conferencia != nil }
+    /// Y minimizada (Juan, 10-dic-2026; MinimizadaReglas): con la app al fondo y otra app sonando, como en conferencia.
+    private var sinSiguesAhi: Bool { desdeCalle || conferencia != nil || minimizada }
+    /// Alma minimizada (Juan, 10-dic-2026; MinimizadaReglas.swift): llamada viva, la app al fondo y otra app sonando (un
+    /// video, música). Alma se porta como en conferencia hasta que la app vuelve a la vista o la llamada termina. La lee
+    /// ModoCalle (los avisos se dicen dentro de la llamada) y el hilo del micrófono (el video no corta a Alma).
+    private(set) var minimizada = false
+    /// Mientras la llamada sigue con la app al fondo (o falta devolver la sesión de la llamada): cada 0,5 s se mira si entra
+    /// en minimizada y si el video baja o sube.
+    private var relojMinimizada: Timer?
+    /// Las opciones que de verdad puso la llamada al abrir el micrófono (para bajar y subir solo el video, y volver a ellas).
+    private var opcionesLlamada: AVAudioSession.CategoryOptions?
+    /// Lo que la app puso por su cuenta: true bajando las otras apps, false a su volumen; nil: lo de la llamada.
+    private var bajandoOtras: Bool?
+    /// Cuándo se bajaron o subieron las otras apps por última vez (y cuándo la app le pasó a Alma un aviso).
+    private var cambioOtras = Date.distantPast, avisoEnLlamadaEn = Date.distantPast
     /// Filtro de la voz (Hub pc1795362470439, FiltroVoz.swift): las respuestas calladas por su número (`event_id`) y los
     /// pedazos de audio que no suenan (comandos, frases repetidas). Una respuesta callada no se vuelve a encender con lo que
     /// pase alrededor (antes, cualquier voz de fondo o el resultado de una herramienta dejaba sonar su audio).
@@ -194,9 +216,20 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         } else { sinVozPregunta = true }
         player.stop(); if engine.isRunning { player.play() }; finVozAlma = Date(); ventanasAlma = []; Retransmision.shared.corte(); BocinasGoogle.shared.corte()
     }
+    /// Cuándo se le dijo a Alma por última vez que ya había dicho lo que iba a repetir.
+    private var ultimaNotaRepetida = Date.distantPast
+    /// La app calló una repetición: se lo dice a Alma para que no la vuelva a intentar (Juan, 10-dic-2026, conv de las
+    /// 11:27 UTC: la misma oferta 5 veces). Una nota cada 20 s como mucho.
+    private func avisarRepetida() {
+        let ahora = Date()
+        guard ahora.timeIntervalSince(ultimaNotaRepetida) >= 20 else { return }
+        ultimaNotaRepetida = ahora
+        mandar(["type": "contextual_update", "text": FiltroVoz.notaRepetida])
+        paso("Le dije a Alma que ya lo había dicho (contextual_update)")
+    }
     private func callarPregunta(evento: Int?) {
         callarRespuesta(evento)
-        paso("Alma iba a preguntar si sigues ahí: no suena (calle o conferencia)")
+        paso("Alma iba a preguntar si sigues ahí: no suena (calle, conferencia o minimizada)")
         mandar(["type": "contextual_update", "text": "No preguntes si Juan sigue ahí ni insistas: en este modo el silencio y el ruido son normales. Quédate en silencio con skip_turn hasta que te llamen."])
     }
     /// Comandos internos (Juan, 20-nov-2026: «no estés diciendo skip turn»): si Alma iba a decir solo el nombre de una
@@ -311,6 +344,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private var conectadaDesde = Date.distantPast
     /// Cuánto llevas hablando con la conversación en pausa: si hablas, Alma vuelve a escucharte sola.
     private var vozEnPausa = 0.0
+    /// La pausa vino de un toque remoto (anillo, audífonos o el Bluetooth del carro), no del botón de la pantalla.
+    private var pausaRemotaEn: Date?
     private var ultimoSonido: [String: Date] = [:]
     /// La llamada la abre el Modo calle (ModoCalle.swift) con el teléfono bloqueado: el micrófono del Modo calle acaba de
     /// soltarse y la sesión sigue activa, así que se intenta abrir el de la llamada aunque la app esté en segundo plano.
@@ -497,6 +532,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private func cierreNota() -> String {
         LlamadaContinua.notaCierre(juan: turnoJuan, voz: respuestaVoz, ahora: Date(), palabras: palabrasTurnoJuan) + corteNota()
             + LlamadaContinua.notaSilencioRed(ultimo: ultimoDeEleven, ahora: Date())
+            + LatidoSocketReglas.nota(ultimoEnvio: ultimoEnvioAudio, ahora: Date())
     }
     /// Lo que se suma a un corte para saber la causa (guardia 19-nov-2026): herramienta en curso, salida del audio (el tipo,
     /// no el nombre), si la app estaba en segundo plano y si había una llamada de teléfono.
@@ -527,7 +563,13 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// hablando (por ejemplo, la despertaron en la reunión), el doble toque sigue pausando o retomando, como siempre.
     private var ultimoCambioConf = Date.distantPast
     private func toqueAnillo() {
-        if estado == .hablando || estado == .conectando { alternar(); return }
+        if estado == .hablando || estado == .conectando {
+            // Guardia 11-dic-2026 (Hub #1178, parte 5): el Bluetooth del carro, al conectarse, manda reproducir/pausar.
+            if estado == .hablando, EcoManosLibres.toqueDeRuta(ultimaRuta: cambioRuta?.cuando, ahora: Date()) {
+                paso("Toque ignorado: llegó pegado a un cambio de salida (el aparato que se conecta)"); return
+            }
+            alternar(porToque: true); return
+        }
         // Un mismo gesto puede llegar dos veces (o iOS manda «reproducir» al tomar el audio): no se prende y apaga de golpe.
         if Date().timeIntervalSince(ultimoCambioConf) < 3 { paso("Toque repetido ignorado: el modo conferencia acaba de cambiar"); return }
         ultimoCambioConf = Date()
@@ -564,14 +606,14 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     }
 
     /// Botón de la página (y el anillo durante una llamada): habla o pausa.
-    func alternar() {
+    func alternar(porToque: Bool = false) {
         // Un mismo gesto del anillo puede llegar dos veces: como botón de audífonos (aquí) y como toque en la pantalla (la
         // roca de la página abre la voz). En los primeros segundos de una llamada, otro toque no la cuelga ni la pausa.
         if (estado == .hablando || estado == .conectando) && (Date().timeIntervalSince(inicioLlamada) < 4 || Date().timeIntervalSince(conectadaDesde) < 4) {
             paso("Toque repetido ignorado: la llamada acaba de empezar"); return
         }
         switch estado {
-        case .hablando: if cerrarTrasRespuesta { motivoFin = "un toque después de la pausa larga"; terminar() } else if pausada { reanudar() } else { pausar() }
+        case .hablando: if cerrarTrasRespuesta { motivoFin = "un toque después de la pausa larga"; terminar() } else if pausada { reanudar() } else { pausar(remota: porToque) }
         case .conectando: motivoFin = "un toque mientras conectaba"; terminar()
         case .lista, .apagada: guard companeroDeja(porVoz: false) else { return }; desdePantalla = false; hablar()
         }
@@ -632,6 +674,14 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private func verPantalla(_ t: String, paso p: String) {
         paso(p)
         if estado == .hablando { mandar(["type": "contextual_update", "text": t]) } else { vistaPendiente = t }
+    }
+    /// Lo que se ve en una página del Hub que abrió la llamada sin salir de ella (la Cocina, Hub js/alma-cocina.js;
+    /// CocinaReglas): va a Alma como contexto por el mismo camino que la lectura de la página (verPantalla) y, con
+    /// `quedarse`, la pantalla de la llamada se baja para que la página siga a la vista. Sin llamada no hace nada.
+    func contextoPagina(_ crudo: Any?, quedarse: Bool) {
+        guard estado == .hablando || estado == .conectando else { return }
+        if quedarse { NotificationCenter.default.post(name: .manosAlma, object: nil) }
+        if let t = CocinaReglas.contexto(crudo) { verPantalla(t, paso: "Alma sabe lo que se ve en la página") }
     }
     /// Pausa de privacidad del navegador (NavegadorReglas): con la llamada abierta, Alma sabe que ya no ve esa página y cuándo
     /// vuelve a verla. Solo el motivo, nunca nada de la pantalla.
@@ -753,10 +803,63 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private var enChat = false
     /// Micrófono en pausa (el botón o un toque del anillo): solo deja de mandar tu voz. La de Alma sigue sonando, como en la
     /// web (Juan, 16-nov-2026: «todo el audio previo estaba en mute»; antes el mudo también la dejaba en volumen 0).
-    func silenciar(_ on: Bool) {
+    func silenciar(_ on: Bool, motivo: String = "") {
         mudo = on; player.volume = LlamadaContinua.volumenVoz
-        if estado == .hablando || estado == .conectando { paso(on ? "Micrófono en pausa (la voz de Alma se sigue oyendo)" : "Micrófono abierto otra vez") }
+        let m = motivo.isEmpty ? "" : " (" + String(motivo.prefix(60)) + ")"   // qué firma del anillo lo puso (Hub #1550)
+        if estado == .hablando || estado == .conectando { paso((on ? "Micrófono en pausa (la voz de Alma se sigue oyendo)" : "Micrófono abierto otra vez") + m) }
     }
+    // MARK: - Gestos con la mano (Juan, 12-dic-2026; GestosReglas.swift, GestosMano.swift)
+
+    /// Mientras dura el pellizco de «hablo yo» (nil: no hay) y si Alma alcanzó a responder en ese rato (esa respuesta no sonó).
+    private var habloYoDesde: Date?
+    private var habloYoCallo = false
+
+    /// Mano abierta (y el empiezo de «hablo yo»): Alma se calla ya. Lo que suena se corta como cuando la interrumpes (el resto
+    /// de esa respuesta no suena, llegue cuando llegue); la conversación sigue abierta y te escucha. true: había algo que callar.
+    @discardableResult
+    func callarPorGesto(avisar: Bool = true) -> Bool {
+        guard estado == .hablando else { return false }
+        if let l = local {
+            let callo = l.callarPorGesto()
+            if callo && avisar { paso("Gesto: mano abierta · Alma se calla") }
+            return callo
+        }
+        guard almaHabla || Date() < finVozAlma || coro.audible else { return false }
+        if let e = eventoSonando { callarRespuesta(e) }
+        else { player.stop(); if engine.isRunning { player.play() }; finVozAlma = Date(); ventanasAlma = []; Retransmision.shared.corte(); BocinasGoogle.shared.corte() }
+        karaokeVaciar()
+        coro.corta()
+        if avisar {
+            paso("Gesto: mano abierta · Alma se calla")
+            mandar(["type": "contextual_update", "text": Gestos.notaCallar])
+        }
+        return true
+    }
+
+    /// El pellizco sostenido con la conversación abierta: «hablo yo». Al empezar, Alma se calla y el micrófono se abre si
+    /// estaba en pausa o en mudo; lo que responda mientras sigue el pellizco no suena. Al soltar, si alcanzó a responder, se le
+    /// pide que responda ahora a lo dicho; si no, la conversación sigue sola (ElevenLabs cierra tu turno cuando callas).
+    func habloYo(_ on: Bool) {
+        guard estado == .hablando else { habloYoDesde = nil; habloYoCallo = false; return }
+        if on {
+            guard habloYoDesde == nil else { return }
+            if pausada { reanudar() }
+            if mudo { silenciar(false, motivo: "gesto de hablo yo") }
+            let callo = callarPorGesto(avisar: false)
+            habloYoDesde = Date(); habloYoCallo = false
+            paso("Gesto: hablo yo (pellizco)" + (callo ? " · Alma se calla y te escucha" : " · te escucho"))
+            if local == nil { mandar(["type": "contextual_update", "text": Gestos.notaHabloYo]) }
+        } else {
+            guard let d = habloYoDesde else { return }
+            habloYoDesde = nil
+            paso(String(format: "Gesto: soltaste el pellizco (%.1f s)", Date().timeIntervalSince(d)))
+            if habloYoCallo, local == nil {
+                habloYoCallo = false
+                mandar(["type": "user_message", "text": Gestos.respondeAhora])
+            }
+        }
+    }
+
     /// Modo chat de la roca: Alma sigue oyendo (el micrófono sigue), su respuesta se ve escrita en la página y también
     /// suena con su voz (Hub #561: antes se callaba). enChat solo evita que la llamada se cuelgue sola mientras escribes.
     func sinVoz(_ on: Bool) { enChat = on; player.volume = LlamadaContinua.volumenVoz }
@@ -766,7 +869,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         guard SoloTextoReglas.disponible(estado: estado.rawValue), m != modoTexto else { emitir(SoloTextoReglas.evento(modoTexto)); return }
         modoTexto = m
         if SoloTextoReglas.suena(m) {
-            coro.permitido = local == nil && estado == .hablando
+            coro.permitido = MinimizadaReglas.coroPermitido(local == nil && estado == .hablando, minimizada: minimizada)
         } else {
             coro.permitido = false
             campanas["grabado"]?.stop()
@@ -802,7 +905,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         var r: [String: Any] = ["tipo": "estado", "estado": estado.rawValue, "modoAnillo": modoAnillo, "pausada": pausada, "ultimoError": UserDefaults.standard.string(forKey: "voz_ultimo_error") ?? "",
                                 "pasos": UserDefaults.standard.stringArray(forKey: "voz_pasos") ?? [],
                                 "microfono": AVAudioSession.sharedInstance().recordPermission == .granted ? "si" : AVAudioSession.sharedInstance().recordPermission == .denied ? "no" : "sin preguntar",
-                                "agente": agente.rawValue, "diagBle": true, "dispositivos": true, "tarjetas": true, "vocesLocales": true, "alice": true, "spotify": true,
+                                "agente": agente.rawValue, "diagBle": true, "estabilizador": true, "estabWear": true, "dispositivos": true, "tarjetas": true, "vocesLocales": true, "alice": true, "aliceEnLinea": true, "spotify": true,
                                 "wearables": WearablesReglas.resumenWeb(WearablesModelo.shared.lista),
                                 "karaoke": local == nil, "soloTexto": modoTexto == .soloTexto, "soloTextoDisponible": true]   // Ajustes → Wearables: una tarjeta por wearable con su batería   // la app sabe abrir el Diagnóstico del anillo (Bluetooth) y las Tarjetas de clubes (TarjetasClub.swift)
         // la página que se abre a media llamada (o se recarga) pinta los chips con esto
@@ -894,7 +997,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     static func soltarAudio() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             let v = VozNativa.shared
-            guard !v.anilloListo, v.estado == .apagada, !Conferencia.shared.activa, !EscuchaInicio.shared.escuchando, !ModoAlice.shared.activo,
+            guard !v.anilloListo, v.estado == .apagada, !Conferencia.shared.activa, !EscuchaInicio.shared.escuchando, !ModoAlice.shared.activo, !GestosMano.shared.dictando,
                   !ModoCalle.shared.ocupaMicrofono, MejoraCampo.shared.estado == .apagada, !v.campanas.values.contains(where: { $0.isPlaying }) else { return }
             VigiaMusica.tomo("al soltar el audio")
             SesionAudio.soltar(.escucha)
@@ -1144,6 +1247,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             self.paso("Cambió la salida de audio (motivo \(r)) → \(salida)")
             self.cambioRuta = (Date(), r, salida)
             self.revisarManosLibres()
+            // La pausa que vino de un toque remoto y enseguida la salida pasó al manos libres: fue el carro conectándose.
+            if self.pausada, !self.cerrarTrasRespuesta, EcoManosLibres.pausaDelCarro(pausaRemotaEn: self.pausaRemotaEn, ahora: Date(), manosLibres: self.manosLibres) {
+                self.paso("La pausa llegó pegada a la conexión del carro: Alma sigue escuchando"); self.reanudar()
+            }
             if LlamadaContinua.aParlante(salida: salida) { self.asegurarSalida("Cambió la salida") }   // al auricular de oreja: de vuelta al parlante
             AudioLlamada.shared.rutaCambio(motivo: r)   // se conectaron o quitaron audífonos: vuelve lo que eligió Juan (un aparato nuevo le gana a la bocina fija)
             // Modo calle: se desconectaron los audífonos: cuelga sin reintentar y el Modo calle vuelve a esperar «Alma».
@@ -1186,7 +1293,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         intentoConexion += 1   // Guardia (Hub #907): el reloj de «no contestó» de la llamada anterior ya no es de esta
         // Un solo micrófono: el Modo Inicio se calla ya (con la ficha pedida de antemano, la llamada abre el suyo enseguida).
         EscuchaInicio.shared.detener()
-        estado = .conectando; colaVoz = []; saludoDesde = nil; pausada = false; cerrarTrasRespuesta = false; vozAlConectar = 0; inicioEnviado = false; antesDeFicha = []
+        estado = .conectando; colaVoz = []; saludoDesde = nil; pausada = false; pausaRemotaEn = nil; cerrarTrasRespuesta = false; vozAlConectar = 0; inicioEnviado = false; antesDeFicha = []
         mudo = false; enChat = false; player.volume = LlamadaContinua.volumenVoz; cortesVoz = 0   // cada llamada empieza oyéndose
         modoTexto = SoloTextoReglas.alEmpezar; nivelLlamada = NivelLlamadaReglas.Estado()   // con voz y con el nivel de nuevo
         ultimaLlamada = (0, nil); motivoCalle = nil; reabiertas = 0; reabierta = nil; motivoFin = nil
@@ -1318,6 +1425,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if let l = ClaudioLocal(ficha: ficha) {
                 local = l
                 l.paso = { [weak self] t in self?.paso(t) }
+                l.pasosYa = { [weak self] in self?.mandarPasosYa() }
+                if let t = AgenteVoz.dichoAlCambiar(dichoEnCambio) { l.turnoPendiente = t }
+                dichoEnCambio = []
                 l.conVoz = { [weak self] in self.map { SoloTextoReglas.suena($0.modoTexto) } ?? true }   // en solo texto, su texto sale al momento (ClaudioLocalReglas.textoAlMomento)
                 l.alEvento = { [weak self, weak l] ev in
                     guard let self, let l, self.local === l else { return }   // uno viejo (ya volvió Alma o colgó) no cuenta
@@ -1325,6 +1435,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 }
                 inicioEnviado = true; saludoDesde = nil; colaVoz = []
                 l.empezar()
+                mandarPasosYa()   // Hub #1543: «Claudio local · …» sube al momento, no a los 45 s
                 return
             }
             fallo(ClaudioLocal.falta(ficha) ?? "Claudio local no está listo, y Claudio solo habla con voz local."); return
@@ -1436,7 +1547,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if !idioma.isEmpty { agent["language"] = idioma }
             /* Coro de espera (CoroTrabajo.swift): la conversación nueva empieza sin herramientas en curso (también corta la
                espera del cambio de agente) y suena con cualquier agente de ElevenLabs; con la voz local, no. */
-            self.coro.corta(); self.coro.permitido = self.local == nil && SoloTextoReglas.suena(self.modoTexto)
+            self.coro.corta(); self.coro.permitido = MinimizadaReglas.coroPermitido(self.local == nil && SoloTextoReglas.suena(self.modoTexto), minimizada: self.minimizada)
             self.mandar(["type": "conversation_initiation_client_data", "dynamic_variables": dvListas, "conversation_config_override": ["agent": agent]])
             self.inicioEnviado = true
             // Alma saluda: lo que el micrófono guardó mientras conectaba (el «Alma», la señal, la reunión) no va; si no, ElevenLabs
@@ -1445,7 +1556,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             // Lo que esperaba a la ficha (lo que dijo con «Alma» en la conferencia, la captura): sale ahora, detrás de ella.
             let pendiente = self.antesDeFicha; self.antesDeFicha = []; pendiente.forEach { self.mandar($0) }
             // Si ElevenLabs ya contestó (no debería antes de la ficha), lo dicho mientras tanto se manda ahora, detrás de la ficha.
-            if self.estado == .hablando { for c in self.colaVoz { self.mandar(["user_audio_chunk": c]) }; self.colaVoz = [] }
+            if self.estado == .hablando { for c in self.colaVoz { self.mandar(["user_audio_chunk": c]) }; if !self.colaVoz.isEmpty { self.ultimoEnvioAudio = Date() }; self.colaVoz = [] }
         }
     }
 
@@ -1481,7 +1592,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// que eligió Juan (AudioLlamada); en el segundo intento de la guardia no se piden: queda la ruta de fábrica de iOS.
     private func abrirMicrofono(_ o: AVAudioSession.CategoryOptions, conRutaElegida: Bool, eligioPausar: Bool = false) throws {
         pasoMicrofono = .categoria
-        try SesionAudio.poner(.llamada, opciones: o, eligioPausar: eligioPausar)
+        opcionesLlamada = try SesionAudio.poner(.llamada, opciones: o, eligioPausar: eligioPausar)   // minimizada vuelve a estas
+        bajandoOtras = nil
         pasoMicrofono = .activar
         try SesionAudio.activar(.llamada)
         if conRutaElegida { AudioLlamada.shared.empezo() }   // el micrófono y la salida que eligió Juan (con Modo compañero, el del teléfono)
@@ -1509,6 +1621,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             // Sin letras en los trozos, como antes: suena y dijo algo hace poco.
             coro.finVoz = { [weak self] in
                 guard let self else { return .distantPast }
+                if self.local != nil { return self.finVozAlma }   // voz local: mientras trabaja no teclea, así que lo que suena son palabras
                 if self.conLetras { return self.finVozPalabras }
                 return self.almaHabla && Date().timeIntervalSince(self.textoAlmaCoro) < 8 ? Date().addingTimeInterval(0.3) : .distantPast
             }
@@ -1575,11 +1688,20 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private func microfono(_ buf: AVAudioPCMBuffer, limpieza: LimpiezaVoz) {
         if estado == .lista { darAOyente(buf); return }   // sin llamada: lo oye el Modo Inicio o el modo conferencia
         /* En pausa no se manda tu voz; pero si le hablas (más fuerte que el eco y por casi un segundo), Alma vuelve a escuchar
-           sola: una pausa que no pediste (un toque de más) ya no la deja muda. */
+           sola: una pausa que no pediste (un toque de más) ya no la deja muda. Con el manos libres del carro el umbral baja
+           con el ruido aprendido (que en pausa también se aprende), y tu voz cuenta como sonido para que la vigía no cierre
+           por silencio (Hub #1178, parte 5; EcoManosLibres.umbralPausa). */
         if pausada, estado == .hablando, let s = buf.floatChannelData {
             var e: Float = 0; for i in 0..<Int(buf.frameLength) { e += s[0][i] * s[0][i] }
             let rms = sqrt(e / Float(max(1, buf.frameLength))), dur = Double(buf.frameLength) / buf.format.sampleRate
-            vozEnPausa = rms > 0.06 && Date() >= finVozAlma ? vozEnPausa + dur : max(0, vozEnPausa - dur)
+            let ml = manosLibres
+            let callaAlma = Date() >= finVozAlma.addingTimeInterval(0.35 + EcoManosLibres.colitaEco(manosLibres: ml))
+            if callaAlma { pisoCarro = EcoManosLibres.piso(pisoCarro, rms: rms, dt: dur) }
+            let umbral = EcoManosLibres.umbralPausa(manosLibres: ml, piso: pisoCarro)
+            vozEnPausa = rms > umbral && callaAlma ? vozEnPausa + dur : max(0, vozEnPausa - dur)
+            if rms > EcoManosLibres.umbralVoz(manosLibres: ml, piso: pisoCarro) && callaAlma {
+                DispatchQueue.main.async { self.ultimaActividad = Date(); self.sonidoCalle = Date() }
+            }
             if vozEnPausa > 0.8 {
                 vozEnPausa = 0
                 DispatchQueue.main.async { if self.pausada && self.estado == .hablando { self.paso("Hablaste en pausa: Alma vuelve a escuchar"); self.reanudar() } }
@@ -1616,7 +1738,13 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         if aprende { pisoCarro = EcoManosLibres.piso(pisoCarro, rms: rmsTu, dt: dtBuf) }
         let umbralEco = EcoManosLibres.umbral(sinEco: sinEco, enBocina: enBocina, manosLibres: ml, piso: pisoCarro)
         let umbralVoz = EcoManosLibres.umbralVoz(manosLibres: ml, piso: pisoCarro)   // desde cuándo el micrófono es alguien hablando
-        let decide = EcoManosLibres.pasa(fuerte: rmsTu >= umbralEco, suena: suenaAlma || suenaCoro, manosLibres: ml, seguido: fuerteSeguido, dt: dtBuf)
+        /* Minimizada (Juan, 10-dic-2026; MinimizadaReglas): la causa de los cortes. El cancelador de eco solo quita la voz
+           de Alma, no la del video: el video pasaba el umbral de siempre y ElevenLabs lo tomaba como Juan interrumpiendo
+           («interruption»: la app callaba a Alma a media frase). Mientras Alma suena o está por sonar, solo pasa una voz muy
+           fuerte y seguida (medio segundo); lo demás va como silencio. Con Alma callada pasa todo, como siempre. */
+        let almaVaMin = minimizada && MinimizadaReglas.almaVa(ahora: Date(), finVozAlma: finVozAlma, textoAlma: textoAlmaCoro, aviso: avisoEnLlamadaEn)
+        let decide = almaVaMin ? MinimizadaReglas.pasa(rms: rmsTu, almaVa: true, seguido: fuerteSeguido, dt: dtBuf)
+                               : EcoManosLibres.pasa(fuerte: rmsTu >= umbralEco, suena: suenaAlma || suenaCoro, manosLibres: ml, seguido: fuerteSeguido, dt: dtBuf)
         fuerteSeguido = decide.seguido
         if saludando { for i in 0..<Int(buf.frameLength) { dst[0][i] = 0 } }
         else if !decide.pasa { for i in 0..<Int(buf.frameLength) { dst[0][i] = 0 } }
@@ -1638,7 +1766,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 if self.estado == .conectando && !saludando && rmsTu > (suenaSenal ? 0.15 : 0.04) { self.vozAlConectar += seg }
                 return
             }
-            self.vozEnviada += seg; self.ultimaVoz = Date(); self.mandar(["user_audio_chunk": datos.base64EncodedString()])
+            self.vozEnviada += seg; self.ultimaVoz = Date(); self.ultimoEnvioAudio = Date(); self.mandar(["user_audio_chunk": datos.base64EncodedString()])
             if !self.almaHabla { self.nivel = min(1, CGFloat(rmsTu) * 9) }
             // Juan hablando (también bajito, con el micrófono de unos audífonos): cuenta como voz para no cortarlo a media frase.
             // Con el manos libres del carro la voz llega más baja: el umbral baja con el ruido aprendido (EcoManosLibres.umbralVoz).
@@ -1694,6 +1822,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             estado = .hablando; conectadaDesde = Date(); vozEnPausa = 0
             asegurarSalida("Al conectar")
             vigilar()
+            if minimizada { mandar(["type": "contextual_update", "text": MinimizadaReglas.notaEntra]) }   // se reabrió minimizada: Alma lo sabe otra vez
             aConferencia = false; relojLargo?.invalidate(); relojLargo = nil; vigiaLargo?.invalidate(); vigiaLargo = nil; ultimaActividad = Date(); herramienta = false
             despedidaDesde = nil; ultimaDespedida = nil; endCallVisto = false   // conversación nueva: la despedida vuelve a ser la primera
             if tiemposCierre != nil { vigilarCalle() }   // Modo calle, conferencia (conversación continua) o la que abrió un aviso
@@ -1721,7 +1850,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 if let c = causaLocal { causaLocal = nil; reportarLocal("sale", c, detalle: "volvió ElevenLabs") }
             }
             paso("Alma conectada · te escucha" + (colaVoz.isEmpty ? "" : String(format: " (%.1f s dichos mientras conectaba)", Double(colaVoz.count) * 0.128)))
-            if inicioEnviado { for c in colaVoz { mandar(["user_audio_chunk": c]) }; colaVoz = [] }   // si no, se mandan tras la ficha
+            if inicioEnviado { for c in colaVoz { mandar(["user_audio_chunk": c]) }; if !colaVoz.isEmpty { ultimoEnvioAudio = Date() }; colaVoz = [] }   // si no, se mandan tras la ficha
             // Hub #679: «Alma, pásame con Maricarmen» dicho al Modo calle o al inicio con escucha llega aquí como el primer
             // mensaje (no como lo que oyó ElevenLabs): se pasa con ella ya, sin mandárselo a Alma.
             if let t = textoInicial, local?.modo != .maricarmen, puedeMaricarmen, !cambiando, MaricarmenReglas.pideIr(t) { textoInicial = nil; pasarAMaricarmen(); return }
@@ -1733,9 +1862,16 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if agente == .alma, !enRespaldo, let id = ev["conversation_id"] as? String { vincular(id) }   // Claudio: el Hub lo reconoce por su firma; la voz de respaldo ya va por el Chat con Alma
             if agente == .claudio, let id = ev["conversation_id"] as? String { idClaudio = id; pedirPanelClaudio(intento: 0) }   // Panel de Claudio: la lista al entrar
         case "audio":
+            if callarEnCambio { break }   // Hub #1543: Juan habló durante el cambio a Claudio; Alma no empieza otra frase
             let ev = j["audio_event"] as? [String: Any] ?? [:]
             let eid = (ev["event_id"] as? NSNumber)?.intValue
             if filtro.callado(eid) { break }   // una respuesta callada (comando, repetida, «¿sigues ahí?») no suena, llegue cuando llegue
+            // Gestos con la mano: mientras Juan sostiene el pellizco de «hablo yo», Alma no suena; al soltar se le pide que responda.
+            if habloYoDesde != nil, local == nil {   // la voz local ya se calla sola cuando le hablas encima
+                if let e = eid { callarRespuesta(e) }
+                if !habloYoCallo { habloYoCallo = true; paso("Gesto: Alma iba a responder mientras pellizcas; espera a que sueltes") }
+                break
+            }
             if sinVozPregunta { break }   // la pregunta de «¿sigues ahí?» no suena
             ultimaActividad = Date()
             if let b = ev["audio_base_64"] as? String, var d = Data(base64Encoded: b) {
@@ -1744,7 +1880,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 var quitados: [Range<Int>] = []
                 if !letras.isEmpty {
                     let texto = letras.map { $0.c }.joined()
-                    if let cortes = filtro.trozo(evento: eid, letras: letras) {
+                    let cortes = filtro.trozo(evento: eid, letras: letras)
+                    if filtro.callado(eid) { paso("Alma iba a repetir lo que ya dijo (tras un silencio o un sí): no suena"); avisarRepetida(); break }
+                    if let cortes = cortes {
                         quitados = cortes
                         if !cortes.isEmpty { d = FiltroVoz.recortar(d, hz: formatoSalida.sampleRate, quitar: cortes); paso("Filtro de la voz: quité \(cortes.reduce(0) { $0 + $1.count }) ms (comando o frase repetida)") }
                     } else { d = Data(); paso("Filtro de la voz: un trozo era solo un comando («\(texto.prefix(30))»): no suena") }
@@ -1753,16 +1891,21 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 eventoSonando = eid
                 let primera = !sono
                 if primera { sono = true; paso("Alma está hablando"); asegurarSalida("Su primera frase") }
+                // Minimizada (Juan, 10-dic-2026): si el video sigue arriba, baja ANTES de que suene Alma (nunca a media frase)
+                // y su voz entra tras el respiro, para que el cambio de la sesión no se coma su primera sílaba.
+                let bajo = minimizada && ajustarOtras(almaVa: true)
                 // Karaoke: el trozo empieza a sonar cuando termina lo agendado (y, el primero, tras el respiro de 0,12 s de sonar).
-                let base = max(finVozAlma, Date()).addingTimeInterval(primera ? 0.12 : 0)
+                let base = max(finVozAlma, Date()).addingTimeInterval(primera || bajo ? 0.12 : 0)
                 karaokeTrozo(letras, evento: eid, base: base, quitar: quitados)
-                sonar(d, respiro: primera)
+                sonar(d, respiro: primera || bajo)
                 if !letras.isEmpty { conLetras = true; finVozPalabras = finVozAlma }   // la música de espera entra después de esto
             }
         case "agent_tool_request":
             let tr = j["agent_tool_request"] as? [String: Any] ?? [:]
             herramientaNombre = tr["tool_name"] as? String ?? ""
             herramienta = true; ultimaActividad = Date()
+            // Voz local e híbrida (Juan, 10-dic-2026): Alma se puso a trabajar; la música de espera también suena aquí.
+            if local != nil, CoroReglas.esTrabajoLocal(tr["tool_name"] as? String ?? "") { coro.permitido = MinimizadaReglas.coroPermitido(SoloTextoReglas.suena(modoTexto), minimizada: minimizada) }
             coro.empieza(tr["tool_call_id"] as? String ?? "", nombre: tr["tool_name"] as? String ?? "")
             if (tr["tool_name"] as? String) == "end_call", agente == .alma, local == nil { cerrarTrasDespedida(porEndCall: true) }   // Alma cuelga: la app corta al terminar su voz
             if conferencia != nil, (tr["tool_name"] as? String ?? "secretaria") == "secretaria" { armarEspera() }
@@ -1809,7 +1952,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             let eid = (ev["event_id"] as? NSNumber)?.intValue
             if let t = ev["agent_response"] as? String, sinSiguesAhi, LlamadaContinua.esPreguntaDeSilencio(t) { callarPregunta(evento: eid); vigiaRespuesta.respuesta(ahora: Date()); break }   // callada, pero Alma sí respondió
             if let t = ev["agent_response"] as? String, let m = filtro.respuesta(t, evento: eid) {
-                if m == .comando { callarComando(evento: eid) } else { callarRespuesta(eid); paso("Alma iba a repetir la misma respuesta: no suena") }
+                if m == .comando { callarComando(evento: eid) } else { callarRespuesta(eid); paso("Alma iba a repetir la misma respuesta: no suena"); avisarRepetida() }
                 vigiaRespuesta.respuesta(ahora: Date())   // callada (comando o repetida), pero Alma sí respondió
                 break
             }
@@ -1822,6 +1965,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 break
             }
             sinVozPregunta = false; textoAlmaCoro = Date()
+            if minimizada { _ = ajustarOtras() }   // Alma va a hablar: el video baja antes de su voz (MinimizadaReglas)
             if let t = ev["agent_response"] as? String {
                 emitir(["tipo": "alma", "texto": t]); linea(true, t); Companero.shared.sub(alma: true, t)   // modo compañero (Hub #607)
                 if respuestaDeAviso { respuestaDeAviso = false } else { pedirTarjetaTurno(t) }   // la tarjeta del turno (Hub tarjetaturno.js); no la de un aviso de la app
@@ -1835,7 +1979,13 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             let ev = j["user_transcription_event"] as? [String: Any] ?? [:]
             // El aviso que la app le pasó a Alma (decirEnLlamada) no es un turno de Juan: ni chat, ni tarjeta, ni «Juan espera».
             if let t = ev["user_transcript"] as? String, MomentoAviso.esAvisoDeLaApp(t) { break }
+            if cambiando, agente == .alma, let t = ev["user_transcript"] as? String, AgenteVoz.dichoAlCambiar([t]) != nil {   // Hub #1543
+                dichoEnCambio.append(t); callarEnCambio = true
+                paso("Hablaste mientras cambiaba a Claudio: se lo paso a él")
+                break
+            }
             if let t = ev["user_transcript"] as? String {
+                if FiltroVoz.normalizar(t).isEmpty { filtro.silencio() } else { filtro.juanHablo(t) }   // tras un silencio, Alma no repite lo que ya dijo
                 if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { sinVozPregunta = false; respuestaDeAviso = false }
                 ultimaActividad = Date(); emitir(["tipo": "yo", "texto": t]); linea(false, t); Companero.shared.sub(alma: false, t); turnoTarjeta.juan(t)
                 if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1947,6 +2097,13 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         }
         // Medidor de personalidad (#410): Alma cuenta en silencio su nivel de Modo Weebo. No espera respuesta (expects_response
         // false): no se contesta, así no la hace hablar.
+        // Alma en la Cocina (Hub js/alma-cocina.js; CocinaReglas): Alma dice si Juan sigue con la cocina o cambió de tema. La
+        // página que está a la vista decide a dónde ir (el inicio o la Cocina donde quedó). No espera respuesta
+        // (expects_response false): no se contesta, así no la hace hablar.
+        if nombre == CocinaReglas.herramienta {
+            if let c = CocinaReglas.tema(p) { paso(CocinaReglas.paso(cocina: c)); emitir(CocinaReglas.evento(cocina: c)) }
+            return
+        }
         if nombre == "nivel_weebo" {
             let n: Int? = (p["nivel"] as? NSNumber)?.intValue ?? Int((p["nivel"] as? String) ?? "")
             if let n, (0...3).contains(n) { if n != weebo { paso("Modo Weebo: nivel \(n)") }; ponerWeebo(n); emitirPersonalidad() }
@@ -2202,7 +2359,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         if enConf { b["conferencia"] = true; b["hz"] = Int(formatoSalida.sampleRate) }
         if let pa = porAviso { b["aviso_id"] = pa.id }   // Alma abre (Hub #509 T4): ese aviso cuenta como dicho, no el saludo de retomar
         Companero.shared.empezo(id)   // modo compañero (Hub #607): el otro dispositivo ve esta llamada
-        idLlamada = id; turnoTarjeta.empezar(); b["pantalla"] = pantallaVisible   // tarjeta de la llamada: con el teléfono bloqueado no se muestra
+        idLlamada = id; tiposDichosEnLlamada = []; turnoTarjeta.empezar(); b["pantalla"] = pantallaVisible   // tarjeta de la llamada: con el teléfono bloqueado no se muestra
         b["tablero"] = "estado"   // Hub #508: esta app deja el tablero por estado (se queda y se reemplaza; puede volver a lo ya visto)
         b["tipos"] = TarjetaVoz.tipos   // Hub #508 Fase 2: los tipos que esta app pinta (un tipo nuevo, como «socio», sale en pantalla solo si va aquí)
         vigilarPantalla()
@@ -2269,12 +2426,24 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     /// Mientras hablan: cada 10 s anota cuánta voz llegó; si el micrófono calla más de 3 s, lo vuelve a abrir.
     private func vigilar() {
-        vigia?.invalidate(); vozEnviada = 0; ultimaVoz = Date()
+        vigia?.invalidate(); vozEnviada = 0; ultimaVoz = Date(); latidoAnotado = false
         var tramo = 0
         vigia = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] t in
             guard let self, self.estado == .hablando else { t.invalidate(); return }
             tramo += 1
+            // Latido (guardia 10-dic-2026, cortes 1002/1006): sin audio del micrófono, un trocito de silencio para que no cierre.
+            if LatidoSocketReglas.latir(ahora: Date(), ultimoEnvio: self.ultimoEnvioAudio, hablando: self.estado == .hablando, fichaMandada: self.inicioEnviado) {
+                self.mandar(["user_audio_chunk": LatidoSocketReglas.silencio().base64EncodedString()]); self.ultimoEnvioAudio = Date()
+                if !self.latidoAnotado { self.latidoAnotado = true; self.paso("Sin audio del micrófono: la app manda silencio para que ElevenLabs no cierre (1002)") }
+            }
             if self.cerrarTrasRespuesta {   // pausa sin retomar: cuando Alma terminó de responder (o a los 45 s), se cierra
+                // Alma no respondió al «(Terminé de hablar…)» en 10 s: no se cuelga callada (Hub #1178, parte 5).
+                if EcoManosLibres.pausaSinRespuesta(desdeCierre: self.desdeCierre, ultimoAudioAlma: self.ultimoAudioAlma, ahora: Date()) {
+                    self.paso("Alma no respondió tras la pausa larga: no cuelgo, vuelve a escuchar")
+                    self.cerrarTrasRespuesta = false
+                    self.reanudar()
+                    return
+                }
                 let callada = Date().timeIntervalSince(self.ultimoAudioAlma) > 5 && self.ultimoAudioAlma > self.desdeCierre
                 let juanHabla = Date().timeIntervalSince(self.sonidoCalle) < SuenoCalle.oyendo   // si Juan habla, no se corta (16-nov-2026)
                 if !juanHabla && ((callada && !self.almaHabla) || Date().timeIntervalSince(self.desdeCierre) > 45) { self.motivoFin = "pausa de 25 s sin retomar"; self.terminar() }
@@ -2344,21 +2513,24 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         relojLargo?.invalidate(); relojLargo = nil; vigiaLargo?.invalidate(); vigiaLargo = nil
         let pasarAConferencia = aConferencia && (estado == .hablando || estado == .conectando); aConferencia = false
         let charla = pasarAConferencia ? charlaReciente : []   // de qué se hablaba: el modo conferencia lo lleva de contexto
-        pausaT?.cancel(); pausaT = nil; pausada = false; cerrarTrasRespuesta = false; colaVoz = []; saludoDesde = nil; inicioEnviado = false; antesDeFicha = []; mudo = false; enChat = false; player.volume = LlamadaContinua.volumenVoz
+        pausaT?.cancel(); pausaT = nil; pausada = false; pausaRemotaEn = nil; cerrarTrasRespuesta = false; colaVoz = []; saludoDesde = nil; inicioEnviado = false; antesDeFicha = []; mudo = false; enChat = false; player.volume = LlamadaContinua.volumenVoz
         if modoTexto != SoloTextoReglas.alEmpezar { modoTexto = SoloTextoReglas.alEmpezar; emitir(SoloTextoReglas.evento(modoTexto)) }
         let habia = estado == .hablando || estado == .conectando
         if let c = causaLocal { causaLocal = nil; reportarLocal("sale", c, detalle: "terminó la llamada") }   // Respaldo de voz local
         relojEspera?.invalidate(); relojEspera = nil; espera = nil
         conferencia = nil; textoInicial = nil; alOir = false; pantalla = nil; vistaPendiente = nil; porAviso = nil
-        cambiando = false; volviendo = false; reabierta = nil; despedidaDesde = nil; ultimaDespedida = nil; endCallVisto = false
+        cambiando = false; callarEnCambio = false; dichoEnCambio = []; volviendo = false; reabierta = nil; despedidaDesde = nil; ultimaDespedida = nil; endCallVisto = false
         reglasTarjeta.terminar(); publicarTarjeta(); idLlamada = nil; idClaudio = nil   // lo que hubo queda en el Chat con Alma (lo guarda el Hub)
         avisoPantalla.forEach { NotificationCenter.default.removeObserver($0) }; avisoPantalla = []
+        // Minimizada (Juan, 10-dic-2026): termina con la llamada; la sesión se suelta abajo como siempre.
+        minimizada = false; relojMinimizada?.invalidate(); relojMinimizada = nil; opcionesLlamada = nil; bajandoOtras = nil; avisoEnLlamadaEn = .distantPast
         // El porqué queda en el registro (antes decía solo «Pausa» y no se sabía quién había colgado).
         if habia { paso("Llamada terminada" + (motivoFin.map { " · " + $0 } ?? "") + MemoriaApp.texto) }
         if habia { VocesLocales.shared.soltarSiLibre("colgaste") }
         motivoFin = nil
         vigiaVolumen?.invalidate(); vigiaVolumen = nil; vibroVolumen = false; if volumenBajo { volumenBajo = false }
         UserDefaults.standard.set(false, forKey: "voz_abierta"); sono = false; sinVozPregunta = false; filtro = FiltroVoz(); eventoSonando = nil; karaokeVaciar(true)
+        habloYoDesde = nil; habloYoCallo = false   // Gestos con la mano: el «hablo yo» no pasa a la próxima llamada
         // Cierre normal de verdad: se deja salir el aviso de cierre antes de soltar la sesión (invalidateAndCancel lo
         // cortaba a veces y ElevenLabs lo anotaba como corte anormal, 1006, aunque hubiera colgado la app).
         // Guardia 20-nov-2026: en segundo plano iOS suspendía la app antes de que saliera ese aviso (ElevenLabs veía 1006):
@@ -2379,6 +2551,12 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         grabadoSono = false; finGrabado = .distantPast
         if habia { if !avisoSonando { sonido("alma-fin") }; fichaLista = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in self?.buscarAvisos() } }
         estado = .apagada
+        // Guardia 11-dic-2026 (Hub #1543): tras hablar con Claudio no subió ni el cierre; los pasos van al colgar, con tiempo de fondo.
+        if habia {
+            var bt = UIBackgroundTaskIdentifier.invalid
+            bt = UIApplication.shared.beginBackgroundTask(withName: "pasos al colgar") { UIApplication.shared.endBackgroundTask(bt); bt = .invalid }
+            buscarAvisos { if bt != .invalid { UIApplication.shared.endBackgroundTask(bt); bt = .invalid } }
+        }
         if agente != .alma { agente = .alma }   // colgó con Claudio: vuelve el halo de Alma (después de «apagada»: la página ya cerró la llamada)
         if modoAnillo || unRato { quedarLista(); DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.fichaLista = nil; self?.precargarSiToca() } }
         else { apagar() }
@@ -2397,7 +2575,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private func cambiarAgente(_ nuevo: AgenteVoz, motivo: String) {
         guard !cambiando, estado == .hablando, let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"),
               let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else { return }
-        cambiando = true
+        cambiando = true; dichoEnCambio = []; callarEnCambio = false
         let llamada = inicioLlamada, pedido = Date()
         paso("Cambiando a " + nuevo.nombre)
         var ficha: [String: Any]?, error: String?
@@ -2413,7 +2591,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] t in
             guard let self, self.inicioLlamada == llamada, self.estado == .hablando else { t.invalidate(); return }   // colgó: terminar() ya lo dejó en cero
             if let e = error {
-                t.invalidate(); self.cambiando = false; self.paso("No se pudo cambiar a " + nuevo.nombre + ": " + e)
+                t.invalidate(); self.cambiando = false; self.callarEnCambio = false; self.paso("No se pudo cambiar a " + nuevo.nombre + ": " + e)
                 self.mandar(["type": "contextual_update", "text": "No se pudo " + (nuevo == .claudio ? "pasar con Claudio" : "volver con Alma") + ": " + e + ". Díselo a Juan en una frase y sigue tú."])
                 return
             }
@@ -2421,7 +2599,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             t.invalidate()
             // Solo voz local (Juan, 19-nov-2026): sin Claudio local no se abre su agente de ElevenLabs; sigue Alma y dice qué falta.
             if nuevo == .claudio, let falta = ClaudioLocal.falta(f) {
-                self.cambiando = false; self.paso("Claudio local no está listo: sigue Alma, sin ElevenLabs (" + falta + ")")
+                self.cambiando = false; self.callarEnCambio = false; self.paso("Claudio local no está listo: sigue Alma, sin ElevenLabs (" + falta + ")")
                 self.mandar(["type": "contextual_update", "text": "No se pudo pasar con Claudio: Claudio solo habla con voz local y ahora no está lista. Díselo a Juan en una frase: «" + falta + "» y sigue tú."])
                 return
             }
@@ -2518,11 +2696,13 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         local?.parar(); local = nil   // Claudio local se va: vuelve Alma
         player.stop(); if engine.isRunning { player.play() }; finVozAlma = Date(); ventanasAlma = []; Retransmision.shared.corte(); BocinasGoogle.shared.corte()
         inicioEnviado = false; antesDeFicha = []; colaVoz = []; sono = false; sinVozPregunta = false; filtro = FiltroVoz(); eventoSonando = nil; karaokeVaciar(true)
+        habloYoDesde = nil; habloYoCallo = false
         idLlamada = nil; idClaudio = nil; reglasTarjeta.terminar(); publicarTarjeta()   // vuelve Alma: el Panel de Claudio se quita
         volviendo = nuevo == .alma
         agente = nuevo
         estado = .conectando
-        cambiando = false
+        cambiando = false; callarEnCambio = false
+        if nuevo != .claudio { dichoEnCambio = [] }
         paso("Conectando con " + nuevo.nombre)
         conectar(agente: ficha["agent_id"] as? String ?? "", ficha: ficha)
     }
@@ -2662,8 +2842,76 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let nc = NotificationCenter.default
         avisoPantalla = [
             nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in self?.avisarPantalla() },
-            nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.avisarPantalla() }
+            nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.avisarPantalla() },
+            // Minimizada (Juan, 10-dic-2026): al irse al fondo, al volver y cuando otra app empieza o deja de sonar.
+            nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in self?.revisarMinimizada() },
+            nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.revisarMinimizada() },
+            nc.addObserver(forName: AVAudioSession.silenceSecondaryAudioHintNotification, object: nil, queue: .main) { [weak self] _ in self?.revisarMinimizada() }
         ]
+        revisarMinimizada()   // la llamada pudo empezar ya con la app al fondo (el anillo, la pantalla bloqueada)
+    }
+
+    // MARK: - Alma minimizada (Juan, 10-dic-2026; MinimizadaReglas.swift)
+
+    /// ¿Entra o sale de minimizada? ¿Baja o sube el video? Mientras la app esté al fondo en una llamada (o falte devolver la
+    /// sesión de la llamada), se vuelve a mirar cada 0,5 s: el video puede empezar después de minimizar.
+    private func revisarMinimizada() {
+        let activa = UIApplication.shared.applicationState == .active, hablando = estado == .hablando
+        if minimizada {
+            if MinimizadaReglas.sale(appActiva: activa, hablando: hablando) { salirMinimizada() }
+        } else if MinimizadaReglas.entra(appActiva: activa, hablando: hablando, calle: desdeCalle, conferencia: conferencia != nil, otraSuena: VozNativa.otraAppSuena) {
+            entrarMinimizada()
+        }
+        if hablando { _ = ajustarOtras() }
+        let sigue = hablando && (!activa || minimizada || bajandoOtras != nil)
+        if sigue, relojMinimizada == nil {
+            relojMinimizada = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.revisarMinimizada() }
+        } else if !sigue {
+            relojMinimizada?.invalidate(); relojMinimizada = nil
+        }
+    }
+
+    private func entrarMinimizada() {
+        minimizada = true
+        paso("App minimizada con otra app sonando: Alma se porta como en conferencia (sin «¿sigues ahí?», contesta solo lo que va para ella)")
+        mandar(["type": "contextual_update", "text": MinimizadaReglas.notaEntra])
+        coro.corta(); coro.permitido = false   // la música de espera no suena encima del video
+    }
+
+    private func salirMinimizada() {
+        minimizada = false
+        guard estado == .hablando else { return }
+        paso("La app volvió a la vista: Alma sigue como siempre")
+        mandar(["type": "contextual_update", "text": MinimizadaReglas.notaSale])
+        coro.permitido = local == nil && SoloTextoReglas.suena(modoTexto)
+    }
+
+    /// Baja o sube el audio de las otras apps (el video) solo entre turnos completos: baja justo antes de que suene Alma y
+    /// sube tras 1,5 s de silencio; fuera de minimizada, vuelve a lo que puso la llamada. Sin setActive (con la app al fondo
+    /// iOS no deja volver a abrir el micrófono) y nunca a media voz de Alma. `almaVa`: el primer trozo de su voz acaba de
+    /// llegar. true: acaba de bajar las otras apps.
+    @discardableResult
+    private func ajustarOtras(almaVa forzar: Bool = false) -> Bool {
+        guard estado == .hablando, let base = opcionesLlamada else { return false }
+        let b = AudioCalle.desde(ios: base)
+        guard MinimizadaReglas.puedeTocar(b) else { return false }   // la sesión del anillo (no se mezcla): no se toca
+        let original = b.contains(.bajarOtras), ahora = Date()
+        let va = forzar || MinimizadaReglas.almaVa(ahora: ahora, finVozAlma: finVozAlma, textoAlma: textoAlmaCoro, aviso: avisoEnLlamadaEn)
+        let quiere = MinimizadaReglas.bajarOtras(minimizada: minimizada, almaVa: va, silencioAlma: ahora.timeIntervalSince(finVozAlma), original: original)
+        guard MinimizadaReglas.aplicar(quiere: quiere, bajando: bajandoOtras ?? original, ultimoCambio: cambioOtras, ahora: ahora), let q = quiere else { return false }
+        let vuelve = !minimizada && q == original   // fuera de minimizada: exactamente las opciones de la llamada
+        cambioOtras = ahora
+        do {
+            try SesionAudio.poner(.llamada, opciones: vuelve ? base : AudioCalle.ios(MinimizadaReglas.opciones(b, bajar: q)))
+            bajandoOtras = vuelve ? nil : q
+            paso(vuelve ? "La sesión de la llamada vuelve a lo de siempre" : q ? "Minimizada: el video baja mientras Alma habla" : "Minimizada: el video vuelve a su volumen")
+            return q
+        } catch {
+            // Sin reintentos en esta llamada: cada intento sería otro cambio de la sesión (y otro posible corte).
+            paso("Minimizada: no pude " + (q ? "bajar" : "subir") + " el video (\((error as NSError).code)); ya no lo toco en esta llamada")
+            opcionesLlamada = nil; bajandoOtras = nil
+            return false
+        }
     }
     private func avisarPantalla() {
         guard estado == .hablando, let id = idLlamada, let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"),
@@ -2795,7 +3043,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     // MARK: - Pausa
 
-    private func pausar() {
+    private func pausar(remota: Bool = false) {
+        pausaRemotaEn = remota ? Date() : nil
         pausada = true; avisar(); paso("Pausa · Alma espera")
         mandar(["type": "contextual_update", "text": "PAUSA: Juan tocó el anillo para pausar (está pensando o lo interrumpieron). No hables ni respondas hasta que retome."])
         sonido("alma-fin"); infoBloqueo("En pausa · dos toques para seguir")
@@ -2803,7 +3052,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         pausaT = w; DispatchQueue.main.asyncAfter(deadline: .now() + 25, execute: w)
     }
     private func reanudar() {
-        pausaT?.cancel(); pausaT = nil; pausada = false; avisar(); ultimaVoz = Date(); paso("Sigue la conversación")
+        pausaT?.cancel(); pausaT = nil; pausada = false; pausaRemotaEn = nil; avisar(); ultimaVoz = Date(); paso("Sigue la conversación")
         mandar(["type": "contextual_update", "text": "SIGUE: Juan retomó; sigue escuchando donde iba."])
         sonido("alma-inicio"); infoBloqueo("Te escucho · dos toques para pausar")
     }
@@ -2881,7 +3130,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// Modo calle o en conferencia? Ahí el aviso no suena aparte: Alma lo dice dentro, en un silencio.
     var llamadaConAlma: Bool {
         let c = ModoCalle.shared
-        return MomentoAviso.dentroDeLaLlamada(donde: MomentoAviso.donde(calle: c.encendido, conferencia: Conferencia.shared.activa),
+        // Minimizada cuenta como conferencia (Juan, 10-dic-2026: «Alma puede dar notificaciones encima, breves»).
+        return MomentoAviso.dentroDeLaLlamada(donde: MomentoAviso.donde(calle: c.encendido, conferencia: MinimizadaReglas.comoConferencia(conferencia: Conferencia.shared.activa, minimizada: minimizada)),
                                               alma: agente == .alma && !cambiando && !volviendo,
                                               eleven: estado == .hablando && local == nil && ws != nil && inicioEnviado && !pausada,
                                               telefono: CXCallObserver().calls.contains { !$0.hasEnded })
@@ -2891,11 +3141,16 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let ahora = Date()
         let saludando = (saludoDesde.map { LlamadaContinua.saludoSigue(desde: $0, ahora: ahora, sono: sono, finVoz: finVozAlma) } ?? false) || ahora < finGrabado
         let respondio = [respuestaVoz, finHerramienta == .distantPast ? nil : finHerramienta, saltoTurno == .distantPast ? nil : saltoTurno].compactMap { $0 }.max()
-        return MomentoAviso.silencioEnLlamada(ahora: ahora, finVozAlma: finVozAlma, respuestaAlma: respuestaVoz, vozJuan: sonidoCalle == .distantPast ? nil : sonidoCalle,
-                                              herramienta: herramienta || coro.audible, saludando: saludando, turnoJuan: turnoJuan, respondio: respondio)
+        // Minimizada: el micrófono oye el video, no a Juan; ese sonido no detiene el aviso (MinimizadaReglas.vozParaAviso).
+        let vozJuan = MinimizadaReglas.vozParaAviso(minimizada: minimizada, vozJuan: sonidoCalle == .distantPast ? nil : sonidoCalle)
+        return MomentoAviso.silencioEnLlamada(ahora: ahora, finVozAlma: finVozAlma, respuestaAlma: respuestaVoz, vozJuan: vozJuan,
+                                              herramienta: herramienta || coro.audible, saludando: saludando, turnoJuan: turnoJuan, respondio: respondio,
+                                              herramientaFin: finHerramienta == .distantPast ? nil : finHerramienta)
     }
     /// El turno que sigue es la respuesta de Alma a un aviso de la app: no pide la tarjeta del turno (no es un pedido de Juan).
     private var respuestaDeAviso = false
+    /// Los tipos de aviso que Alma ya dijo en esta llamada (MomentoAviso.yaHuboEnLlamada; lo usa ModoCalle.enLaLlamada).
+    var tiposDichosEnLlamada: Set<String> = []
     /// Alma dice el aviso en esta llamada, con su voz: el aviso completo de contexto y un turno marcado (no es de Juan) con la
     /// frase. false: no hay llamada con Alma o no es un silencio (el aviso espera).
     func decirEnLlamada(frase: String, texto: String) -> Bool {
@@ -2903,7 +3158,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         guard !f.isEmpty, llamadaConAlma, silencioParaAviso else { return false }
         mandar(["type": "contextual_update", "text": MomentoAviso.contextoEnLlamada(texto)])
         mandar(["type": "user_message", "text": MomentoAviso.mensajeEnLlamada(f)])
-        respuestaDeAviso = true; ultimaActividad = Date()
+        respuestaDeAviso = true; ultimaActividad = Date(); avisoEnLlamadaEn = Date()
+        if minimizada { ajustarOtras() }   // Alma va a decir el aviso: el video baja antes (MinimizadaReglas)
         paso("Aviso dentro de la llamada: Alma lo dice en un silencio (no suena aparte)")
         return true
     }
@@ -3026,7 +3282,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 }
                 if hablarlo {
                     ModoCalle.shared.avisoHablado(id: id, texto: texto, nivel: n, resultado: resultado, hablar: a["hablar"] as? String ?? "",
-                                                  audio: a["audio"] as? String, vozMotivo: a["vozMotivo"] as? String, abre: deLaLista ? nil : AlmaAbre.desde(a), unaVez: deLaLista)
+                                                  audio: a["audio"] as? String, vozMotivo: a["vozMotivo"] as? String, abre: deLaLista ? nil : AlmaAbre.desde(a), unaVez: deLaLista,
+                                                  tipo: a["aviso_tipo"] as? String)   // un solo aviso de promesas por llamada (MomentoAviso.unoPorLlamada)
                 }
             }
             paso("Aviso: " + String((l.first?["texto"] as? String ?? "").prefix(60)))

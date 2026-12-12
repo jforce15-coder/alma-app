@@ -8,8 +8,20 @@ import Foundation
 ///   · «Agregar»: los audífonos o bocinas Bluetooth que el iPhone ve ahora (salida o micrófono) y que no son los lentes ni
 ///     uno ya agregado. Se guardan por nombre solo en este iPhone.
 ///   · Lo que va a Ajustes (alma/inicio.html): una tarjeta por wearable con su batería y su estado (resumenWeb).
+///   · El estabilizador (Juan, 11-dic-2026: «sacarlo de Diagnóstico y ponerlo en Wearables»): el DJI Osmo Mobile 3, con
+///     su calibración (el nivelador) y su explorador como «Avanzado». Sale en la lista cuando el explorador ya lo guardó.
 enum WearablesReglas {
-    enum Tipo: String { case anillo, lentes, audio }
+    enum Tipo: String { case anillo, lentes, audio, estabilizador }
+
+    /// El id fijo del estabilizador en Wearables (Puente: accion "dispositivos", id "estabilizador").
+    static let idEstabilizador = "estabilizador"
+
+    /// El estado del estabilizador en su tarjeta: sin guardar, servicio apagado, conectado (con la calibración) o esperando.
+    static func estadoEstabilizador(guardado: Bool, activo: Bool, conectado: Bool, calibrado: Bool) -> String {
+        guard guardado else { return "Sin conectar a Alma" }
+        guard activo else { return "Servicio apagado" }
+        return (conectado ? "Conectado" : "No conectado") + (calibrado ? " · calibrado" : " · sin calibrar")
+    }
 
     struct Wearable: Equatable {
         var id: String

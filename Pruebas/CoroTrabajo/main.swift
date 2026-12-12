@@ -54,7 +54,7 @@ do {
 // Las de fondo y las que no esperan respuesta no cuentan; tope de 75 s; cortar
 do {
     var r = CoroReglas()
-    for n in ["enviar_confirmado", "claudio_pedido", "poner_voz", "nivel_weebo", "mostrar_gif", "mostrar_en_chat", "pasar_a_maricarmen", ""] {
+    for n in ["enviar_confirmado", "claudio_pedido", "poner_voz", "nivel_weebo", "mostrar_gif", "mostrar_en_chat", "pasar_a_maricarmen", "tema_cocina", ""] {
         revisa(!r.empieza("id-" + n, nombre: n, ahora: t0), "«" + n + "» nunca suena (de fondo o sin espera)")
     }
     revisa(!r.empieza("", nombre: "secretaria", ahora: t0), "sin tool_call_id no cuenta")
@@ -145,6 +145,18 @@ do {
     revisa(!CoroReglas.puedeEntrar(ahora: en(10.5), finVoz: finVoz), "medio segundo después: todavía la pausa")
     revisa(CoroReglas.puedeEntrar(ahora: en(11), finVoz: finVoz), "terminó la voz y pasó la pausa de 1 s: entra con su fade in")
     revisa(CoroReglas.puedeEntrar(ahora: t0, finVoz: .distantPast), "si Alma no habló, entra a su tiempo")
+}
+
+// Voz local e híbrida (Juan, 10-dic-2026): la música de espera cuando Alma se pone a trabajar, igual que con ElevenLabs.
+do {
+    var r = CoroReglas()
+    let id = CoroReglas.idTrabajoLocal(1)
+    revisa(CoroReglas.esTrabajoLocal(CoroReglas.trabajoLocal) && !CoroReglas.sinEspera.contains(CoroReglas.trabajoLocal) && !CoroReglas.largas.contains(CoroReglas.trabajoLocal), "la voz local trabajando cuenta como una herramienta normal")
+    revisa(id != CoroReglas.idTrabajoLocal(2) && !id.isEmpty, "cada trabajo de la voz local tiene su id")
+    revisa(r.empieza(id, nombre: CoroReglas.trabajoLocal, ahora: t0), "Alma dijo su puente: empieza la espera")
+    revisa(!r.debeSonar(en(2.4)) && r.debeSonar(en(2.5)), "la música entra a los 2,5 s, como con ElevenLabs")
+    revisa(r.termina(id) && !r.debeSonar(en(3)), "llegó la respuesta: la música sale")
+    revisa(!r.empieza("", nombre: "respaldo", ahora: t0), "la charla normal de la voz local (sin id) no trae música")
 }
 
 print(fallos == 0 ? "Todo bien" : "\(fallos) fallos")

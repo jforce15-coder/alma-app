@@ -212,7 +212,9 @@ revisa(C.notaCierre(juan: tj, voz: nil, ahora: tj.addingTimeInterval(48), palabr
 // MARK: - Sin «¿sigues ahí?» en calle ni conferencia (Juan, 17-nov-2026)
 
 for f in ["¿Sigues ahí?", "¿Juan, sigues ahí?", "¿Estás ahí?", "¿Me escuchas?", "¿Hola?", "¿Juan?", "¿Sigues conmigo, Juan?",
-          "¿Todavía estás ahí?", "Hola, ¿sigues ahí? Aquí estoy cuando quieras.", "¿Se cortó?", "¿SIGUES AHI?"] {
+          "¿Todavía estás ahí?", "Hola, ¿sigues ahí? Aquí estoy cuando quieras.", "¿Se cortó?", "¿SIGUES AHI?",
+          "¿Me escuchas?", "¿Todo bien por ahí?", "¿Te perdí?", "¿Me oyes bien?", "¿Estás conmigo?", "¿Andas por ahí?",
+          "¿Sigues por ahí?", "¿Hola, me oyes?"] {
     revisa(C.esPreguntaDeSilencio(f), "se calla: «\(f)»")
 }
 for f in ["Listo, ya agendé la limpieza del 1104 para mañana a las nueve.", "Hola, cuéntame.", "Entendido, te aviso.",

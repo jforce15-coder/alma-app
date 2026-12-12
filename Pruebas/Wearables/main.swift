@@ -48,5 +48,15 @@ revisa(r.count == 2 && r[0]["id"] as? String == "anillo" && r[0]["tipo"] as? Str
 revisa(r[1]["bateria"] == nil && r[1]["conectado"] as? Bool == false && r[1]["estado"] as? String == "Sin conectar", "los lentes sin batería inventada")
 revisa(JSONSerialization.isValidJSONObject(r), "se puede mandar a la página como JSON")
 
+// El estabilizador en Wearables (Juan, 11-dic-2026): su tarjeta va a Ajustes con tipo «estabilizador» y sin batería inventada.
+let osmo = WearablesReglas.Wearable(id: WearablesReglas.idEstabilizador, tipo: .estabilizador, nombre: "Osmo Mobile 3", corto: "Estabilizador",
+                                    conectado: true, bateria: nil, estado: "Conectado · calibrado")
+let ro = WearablesReglas.resumenWeb([osmo])
+revisa(ro[0]["tipo"] as? String == "estabilizador" && ro[0]["id"] as? String == "estabilizador" && ro[0]["bateria"] == nil, "el estabilizador va a Ajustes con su tipo y sin batería")
+revisa(WearablesReglas.estadoEstabilizador(guardado: false, activo: true, conectado: false, calibrado: false) == "Sin conectar a Alma", "sin guardar: sin conectar a Alma")
+revisa(WearablesReglas.estadoEstabilizador(guardado: true, activo: false, conectado: true, calibrado: true) == "Servicio apagado", "con el servicio apagado lo dice")
+revisa(WearablesReglas.estadoEstabilizador(guardado: true, activo: true, conectado: true, calibrado: true) == "Conectado · calibrado", "conectado y calibrado")
+revisa(WearablesReglas.estadoEstabilizador(guardado: true, activo: true, conectado: false, calibrado: false) == "No conectado · sin calibrar", "esperando y sin calibrar")
+
 print(fallos == 0 ? "OK" : "\(fallos) fallos")
 exit(fallos == 0 ? 0 : 1)

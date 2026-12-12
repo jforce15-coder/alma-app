@@ -189,6 +189,15 @@ revisa(!NavegadorReglas.abreApp(esquema: "tiendaprueba", tocado: false), "el esq
 revisa(NavegadorReglas.abreApp(esquema: "tiendaprueba", tocado: true), "si Juan tocó ese enlace, sí")
 revisa(!NavegadorReglas.abreApp(esquema: "https", tocado: true) && NavegadorReglas.esWeb("HTTPS") && !NavegadorReglas.esWeb("tel"), "lo web nunca se manda a otra app")
 
+// Pestañas como las de Chrome
+revisa(NavegadorReglas.alCerrar(2, cuantas: 4) == 3 && NavegadorReglas.alCerrar(3, cuantas: 4) == 2, "al cerrar una pestaña se pasa a la de la derecha; si era la última, a la de la izquierda")
+revisa(NavegadorReglas.alCerrar(1, cuantas: 2) == 0, "al cerrar la única de navegar, queda la de Alma")
+revisa(NavegadorReglas.nombrePestana(titulo: " Mis pedidos ", url: "https://www.sitio.example/a") == "Mis pedidos", "la pestaña se llama como su página")
+revisa(NavegadorReglas.nombrePestana(titulo: "", url: "https://www.sitio.example/a") == "sitio.example" && NavegadorReglas.nombrePestana(titulo: "", url: "") == "Pestaña nueva", "sin título, el sitio; sin nada, «Pestaña nueva»")
+revisa(NavegadorReglas.sitioPestana("https://www.sitio.example/a?b=1") == "sitio.example" && NavegadorReglas.sitioPestana("") == "", "el sitio de la pestaña, sin www")
+revisa(NavegadorReglas.seGuarda("https://sitio.example/a") && !NavegadorReglas.seGuarda("about:blank") && !NavegadorReglas.seGuarda(""), "solo se guardan páginas web de verdad")
+revisa(NavegadorReglas.esDeSpacio("hub.spacioam.com") && NavegadorReglas.esDeSpacio("SPACIOAM.com") && !NavegadorReglas.esDeSpacio("spacioam.com.example") && !NavegadorReglas.esDeSpacio(nil), "las páginas de Spacio AM viven en la pestaña de Alma")
+revisa(NavegadorReglas.pestanasTope == 8, "hasta ocho pestañas de navegar")
 revisa(NavegadorReglas.fraseFrenada(esquema: "PedidosYa").contains("pedidosya://") && NavegadorReglas.fraseFrenada(esquema: "pedidosya").contains("la frené"), "si la página quiso abrir su app, Alma lo dice")
 revisa(NavegadorReglas.fraseFrenada(esquema: " ").contains("otra app"), "sin esquema, dice «otra app»")
 
@@ -203,6 +212,12 @@ revisa(R.cambioDeAgente(host: "www.google.com", actual: agenteMac, telefono: tru
 revisa(R.cambioDeAgente(host: "www.google.com", actual: "", telefono: true, metodo: "GET", atrasAdelante: false, escritorio: agenteMac) == nil, "en los demás sitios no toca nada")
 revisa(R.cambioDeAgente(host: "www.pedidosya.com.gt", actual: nil, telefono: false, metodo: "GET", atrasAdelante: false, escritorio: agenteMac) == nil, "en el iPad no hace falta (ya es de escritorio)")
 revisa(R.cambioDeAgente(host: "www.pedidosya.com.gt", actual: nil, telefono: true, metodo: "POST", atrasAdelante: false, escritorio: agenteMac) == nil && R.cambioDeAgente(host: "www.pedidosya.com.gt", actual: nil, telefono: true, metodo: "GET", atrasAdelante: true, escritorio: agenteMac) == nil, "un envío de formulario o ir atrás no se repiten")
+
+// Borde a borde en horizontal (Juan, 12-dic-2026, en la Cocina): solo la página de Spacio AM que lo declara.
+revisa(R.bordeCompleto(host: "hub.spacioam.com", meta: "completo") && R.bordeCompleto(host: "HUB.spacioam.com", meta: " Completo "), "la Cocina con <meta name=alma-borde content=completo> llega a los costados")
+revisa(!R.bordeCompleto(host: "hub.spacioam.com", meta: "") && !R.bordeCompleto(host: "hub.spacioam.com", meta: nil) && !R.bordeCompleto(host: "hub.spacioam.com", meta: "parcial"), "una página del Hub que no lo declara se queda dentro de la zona segura")
+revisa(!R.bordeCompleto(host: "www.google.com", meta: "completo") && !R.bordeCompleto(host: "spacioam.com.evil.io", meta: "completo") && !R.bordeCompleto(host: nil, meta: "completo"), "una página de fuera no puede pedirlo")
+revisa(R.jsBorde.contains("meta[name=alma-borde]"), "la app lee la marca alma-borde de la página")
 
 print(fallos == 0 ? "OK: Navegador de Alma" : "FALLARON \(fallos)")
 exit(fallos == 0 ? 0 : 1)

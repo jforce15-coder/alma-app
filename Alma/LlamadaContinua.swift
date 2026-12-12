@@ -434,7 +434,9 @@ enum LlamadaContinua {
     static let preguntasDeSilencio = ["sigues ahi", "siguen ahi", "sigue ahi", "seguis ahi", "sigues ahi juan", "estas ahi", "estan ahi",
                                       "esta ahi", "sigues conmigo", "siguen conmigo", "sigues en linea", "todavia estas", "aun estas",
                                       "me escuchas", "me oyes", "me escuchan", "me oyen", "hay alguien", "se corto", "se cayo",
-                                      "sigues por ahi", "estas por ahi", "estas ocupado", "puedes hablar"]
+                                      "sigues por ahi", "estas por ahi", "estas ocupado", "puedes hablar",
+                                      // Las 10 formas que Alma alterna (Juan, 10-dic-2026; Hub voz.js VOZ_PRESENCIA_)
+                                      "todo bien por ahi", "te perdi", "estas conmigo", "andas por ahi", "me oyes bien"]
     static func esPreguntaDeSilencio(_ texto: String) -> Bool {
         let n = texto.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es"))
             .map { $0.isLetter || $0.isNumber ? String($0) : " " }.joined()

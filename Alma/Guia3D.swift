@@ -206,7 +206,7 @@ final class MotorGuia3D: NSObject, ObservableObject, SCNSceneRendererDelegate {
         cam.zNear = 0.4; cam.zFar = 900; cam.fieldOfView = 55
         camaraNodo.camera = cam
         escena.rootNode.addChildNode(camaraNodo)
-        let amb = SCNNode(); amb.light = SCNLight(); amb.light?.type = .ambient; amb.light?.intensity = 720; amb.light?.color = UIColor(white: 1, alpha: 1)
+        let amb = SCNNode(); amb.light = SCNLight(); amb.light?.type = .ambient; amb.light?.intensity = 720; amb.light?.color = EstiloMapa.luz.ui
         let sol = SCNNode(); sol.light = SCNLight(); sol.light?.type = .directional; sol.light?.intensity = 620
         sol.eulerAngles = SCNVector3(-1.05, -0.6, 0)
         escena.rootNode.addChildNode(amb); escena.rootNode.addChildNode(sol)
@@ -592,7 +592,8 @@ struct MinimapaGuia3D: View {
     }
 
     private func dibujar(_ c: GraphicsContext, _ s: CGSize, _ f: MotorGuia3D.Foto) {
-        c.fill(Path(CGRect(origin: .zero, size: s)), with: .color(RocaAlma.rgb(0xE2DDD8)))
+        // Los colores de la ciudad (EstiloMapaReglas): el suelo, las calles apenas más claras y la ruta azul con su borde.
+        c.fill(Path(CGRect(origin: .zero, size: s)), with: .color(EstiloMapa.miniFondo.color))
         guard f.listo else { return }
         let k = CGFloat(1 / GuiaPantalla.escalaMini(f.medio)) * (s.width / 184)
         var m = c
@@ -602,9 +603,9 @@ struct MinimapaGuia3D: View {
         m.rotate(by: .radians(.pi / 2 - f.camH))
         m.translateBy(x: -f.x, y: -f.y)
         for (p, ancho) in f.mini.calles {
-            m.stroke(p, with: .color(.white), style: StrokeStyle(lineWidth: ancho, lineCap: .butt, lineJoin: .round))
+            m.stroke(p, with: .color(EstiloMapa.miniCalle.color), style: StrokeStyle(lineWidth: ancho, lineCap: .butt, lineJoin: .round))
         }
-        m.stroke(f.mini.ruta, with: .color(.white), style: StrokeStyle(lineWidth: 11 / k, lineCap: .round, lineJoin: .round))
-        m.stroke(f.mini.ruta, with: .color(GuiaColor.azul), style: StrokeStyle(lineWidth: 7 / k, lineCap: .round, lineJoin: .round))
+        m.stroke(f.mini.ruta, with: .color(EstiloMapa.halo.color), style: StrokeStyle(lineWidth: 11 / k, lineCap: .round, lineJoin: .round))
+        m.stroke(f.mini.ruta, with: .color(EstiloMapa.azul.color), style: StrokeStyle(lineWidth: 7 / k, lineCap: .round, lineJoin: .round))
     }
 }

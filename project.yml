@@ -52,6 +52,8 @@ targets:
         product: sherpa-onnx
       # onnxruntime (estático) usa Core ML y la biblioteca de C++.
       - sdk: CoreML.framework
+      # El teclado físico del iPad (Teclado.swift): el Modo tableta o el Modo escritorio de la página del inicio.
+      - sdk: GameController.framework
       # Notificaciones push (Ticket #28): el registro en OneSignal (PushAlma.swift) y la extensión que arma cada push
       # como mensaje de Alma (NotifAlma), dentro de la app en PlugIns.
       - package: OneSignal
@@ -89,6 +91,9 @@ targets:
         # /.well-known/apple-app-site-association (solo /alma/*); la app decide qué acepta en EnlaceUniversalReglas.swift.
         com.apple.developer.associated-domains:
           - applinks:hub.spacioam.com
+        # Responderle a Alma por Siri (Juan, 10-dic-2026, RespuestaSiri.swift): Siri le pasa a la app la respuesta a un aviso
+        # anunciado (INSendMessageIntent). La exportación la activa en el App ID con -allowProvisioningUpdates, como las demás.
+        com.apple.developer.siri: true
     info:
       path: Alma/Info.plist
       properties:
@@ -124,6 +129,15 @@ targets:
         # Siri anuncia las notificaciones de comunicación (Hub #551, NotifArmar.swift): el intent de mensaje que dona la app.
         NSUserActivityTypes:
           - INSendMessageIntent
+        # Responderle a Alma por Siri (Juan, 10-dic-2026, RespuestaSiri.swift): la app maneja el intent de mensaje (iOS 14+,
+        # sin extensión: usa la sesión y el envío de «Mándale a Alma»). Funciona con el teléfono bloqueado (no va en
+        # INIntentsRestrictedWhileLocked). Apple solo llama a application(_:handlerFor:) si la app declara varias escenas;
+        # Alma sigue con una sola ventana (AlmaDelegado cierra la de más).
+        INIntentsSupported:
+          - INSendMessageIntent
+        NSSiriUsageDescription: Para que, cuando Siri te anuncia un aviso de Alma, puedas contestarle en voz y tu respuesta le llegue a Alma en tu chat.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
         # Archivos para Alma (Hub, Juan 18-nov-2026): la app sale en «Compartir» y «Abrir en…» de un PDF, Word, Excel, CSV,
         # texto, foto o audio; el archivo queda cargado en el chat del inicio (ArchivosEntrada.swift). iOS pasa una copia.
         CFBundleDocumentTypes:
@@ -161,8 +175,9 @@ targets:
         NSFaceIDUsageDescription: Para entrar a Alma con Face ID, sin escribir tu contraseña.
         NSHealthShareUsageDescription: Alma lee tus pasos, ritmo cardíaco, sueño y ejercicios de Apple Salud para mostrártelos en Health.
         NSHealthUpdateUsageDescription: Alma no escribe en Apple Salud; solo lee lo que tu reloj, tu anillo o tus apps ya guardaron.
-        NSBluetoothAlwaysUsageDescription: Alma se conecta a tu anillo para leer tu ritmo cardíaco, pasos y sueño, para que lo uses para llamarla y, en el diagnóstico, para ver qué manda cuando lo tocas.
-        # El anillo sigue conectado con el teléfono bloqueado.
+        NSBluetoothAlwaysUsageDescription: Alma se conecta a tu anillo para leer tu ritmo cardíaco, pasos y sueño, para que lo uses para llamarla y, en el diagnóstico, para ver qué manda cuando lo tocas; a tu estabilizador (DJI Osmo Mobile) para probar si puede girarlo; y a tu sous vide Joule para ponerle la temperatura y el tiempo, iniciarlo, pararlo y ver la temperatura del agua.
+        # El anillo sigue conectado con el teléfono bloqueado; el Joule sigue hablando durante una cocción (Joule.swift, con la
+        # restauración de CoreBluetooth: CoccionJoule.swift).
         UIBackgroundModes:
           - bluetooth-central
           - audio
@@ -171,7 +186,8 @@ targets:
           - location
         # El número del ícono es de Alma (temas por retomar): OneSignal no lo borra al abrir la app (Ticket #28).
         OneSignal_disable_badge_clearing: true
-        NSCameraUsageDescription: Para escanear el código de tus tarjetas de clubes y, en algunas páginas (Epi, Hola), tomar fotos de los reportes y documentos.
+        # Alma te sigue (CamaraSeguimiento.swift): con el estabilizador conectado, la cámara frontal solo ve dónde estás (números en memoria).
+        NSCameraUsageDescription: Para escanear el código de tus tarjetas de clubes; en algunas páginas (Epi, Hola), para tomar fotos de los reportes y documentos; y, con tu estabilizador conectado, para que Alma te siga. Solo ve dónde estás, aquí en tu teléfono; no graba, no guarda fotos y no envía imágenes.
         NSPhotoLibraryUsageDescription: Para subir fotos o documentos a las páginas que lo piden.
         # La foto del contacto en la bandeja del Hub (#567 T4, FotosContactosIOS.swift): solo los números sin foto que pide el Hub.
         NSContactsUsageDescription: Alma busca en tus contactos solo los números de las conversaciones de tu bandeja que no tienen foto, para mostrar su foto ahí. No sube tu agenda ni los nombres.

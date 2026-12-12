@@ -609,6 +609,8 @@ final class Macro: ObservableObject {
         guard estado == .corriendo else { return }
         guard MacroReglas.sigue(plan, hechas: hechas) else { plan.cuantas = plan.tarjeta != nil ? hechas : plan.cuantas; poner(.terminada); UINotificationFeedbackGenerator().notificationOccurred(.success); return }
         guard let nav = ManosAlma.shared.nav, UIApplication.shared.applicationState == .active else { pausaSola = true; poner(.pausada); return }
+        // Juan volvió al inicio de Alma: el recorrido espera en pausa (no abre pestañas por su cuenta).
+        guard nav.actual != 0 else { pausaSola = false; poner(.pausada); return }
         if plan.tarjeta != nil { correrTarjeta(); return }
         let url = plan.urls[hechas]
         nav.abrir(texto: url)

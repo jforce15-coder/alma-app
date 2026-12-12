@@ -39,6 +39,48 @@ enum NavegadorReglas {
         return delTelefono.contains(s) || tocado
     }
 
+    // MARK: - Pestañas
+
+    /// Cuántas pestañas de navegar caben (aparte de la de Alma). Cada una es una página viva: más pesan en la memoria.
+    static let pestanasTope = 8
+    /// Al cerrar la pestaña i de `cuantas` (la 0 es la de Alma): a cuál se pasa, contando como antes de cerrar. La de la
+    /// derecha; si era la última, la de la izquierda; si no queda ninguna de navegar, la de Alma.
+    static func alCerrar(_ i: Int, cuantas: Int) -> Int {
+        if i + 1 < cuantas { return i + 1 }
+        return i - 1 >= 1 ? i - 1 : 0
+    }
+    /// Cómo se llama una pestaña en la lista: su título; sin título, el sitio; sin nada, «Pestaña nueva».
+    static func nombrePestana(titulo: String, url: String) -> String {
+        let t = titulo.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty { return t }
+        if let h = URL(string: url)?.host, !h.isEmpty { return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h }
+        return "Pestaña nueva"
+    }
+    /// El sitio de una pestaña, para el renglón chico de la lista.
+    static func sitioPestana(_ url: String) -> String {
+        guard let h = URL(string: url)?.host else { return "" }
+        return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
+    }
+    /// Solo se guardan páginas web de verdad (http o https).
+    static func seGuarda(_ url: String) -> Bool {
+        guard let u = URL(string: url), let s = u.scheme?.lowercased(), s == "http" || s == "https", u.host != nil else { return false }
+        return true
+    }
+    /// ¿Es una página de Spacio AM? Esas viven en la pestaña de Alma.
+    static func esDeSpacio(_ host: String?) -> Bool {
+        guard let h = host?.lowercased() else { return false }
+        return h == "spacioam.com" || h.hasSuffix(".spacioam.com")
+    }
+
+    /// Borde a borde en horizontal (Juan, 12-dic-2026, en la Cocina): fuera del inicio, la página queda dentro de la zona
+    /// segura y deja franjas a los costados. Llega hasta los bordes solo la página de Spacio AM que lo declara con
+    /// <meta name="alma-borde" content="completo"> (ya maneja env(safe-area-inset-left/right)). Las demás se quedan como
+    /// estaban: las externas y las del Hub que no lo dicen (varias no manejan safe-area-inset-left).
+    static let jsBorde = "(function(){var m=document.querySelector('meta[name=alma-borde]');return m?String(m.content||''):''})()"
+    static func bordeCompleto(host: String?, meta: String?) -> Bool {
+        esDeSpacio(host) && meta?.trimmingCharacters(in: .whitespaces).lowercased() == "completo"
+    }
+
     /// Sitios que en el iPhone se abren como en una computadora (Juan, 7-dic-2026): la versión de teléfono de PedidosYa
     /// manda a su app al tocar un pedido y en Alma no pasaba nada; la de escritorio (la del iPad) sí abre el pedido.
     /// Solo ese sitio, con todas sus páginas.

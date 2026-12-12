@@ -110,5 +110,64 @@ revisa(R.oyeTelefono(entrada: mic) && !R.oyeTelefono(entrada: R.Puerto(tipo: "Bl
 revisa(R.calidadLlamada(salida: R.Puerto(tipo: "BluetoothHFP", nombre: "AirPods")) && !R.calidadLlamada(salida: airpods), "avisa si los audífonos bajaron a calidad de llamada")
 revisa(R.lineaSoloOido(oigo: "fr", detectar: false) == "Oigo francés. Guarda el teléfono: sigo aunque lo bloquees.", "la línea de solo oído")
 
+// MARK: - En línea (el Modo Alice dentro del inicio del Hub)
+
+revisa(R.pedidoWeb([:]) == .pantalla && R.pedidoWeb(["que": "pantalla"]) == .pantalla, "sin «que» (o «pantalla»): la pantalla nativa de siempre")
+revisa(R.pedidoWeb(["que": "encender"]) == .encender(destino: nil) && R.pedidoWeb(["que": "encender", "destino": "fr"]) == .encender(destino: "fr"),
+       "encender, con destino opcional")
+revisa(R.pedidoWeb(["que": "encender", "destino": "ja"]) == .encender(destino: nil), "un destino que no es de Alice no cuenta al encender")
+revisa(R.pedidoWeb(["que": "destino", "destino": "EN"]) == .destino("en") && R.pedidoWeb(["que": "destino", "destino": "xx"]) == .nada
+       && R.pedidoWeb(["que": "destino"]) == .nada, "cambiar el idioma: solo uno de los seis")
+revisa(R.pedidoWeb(["que": "apagar"]) == .apagar && R.pedidoWeb(["que": "pausa"]) == .pausa && R.pedidoWeb(["que": "estado"]) == .estado
+       && R.pedidoWeb(["que": "lista"]) == .lista && R.pedidoWeb(["que": "ajustes"]) == .ajustes && R.pedidoWeb(["que": "otra"]) == .nada,
+       "apagar, pausa, estado, lista y ajustes; lo demás no hace nada")
+revisa(!R.soloMarcoPrincipal(.pantalla) && R.soloMarcoPrincipal(.encender(destino: nil)) && R.soloMarcoPrincipal(.pausa),
+       "lo que enciende o controla el micrófono, solo desde el marco principal")
+do {
+    let e = R.EstadoWeb(estado: "escuchando", destino: "es", oigo: "en", detectar: false, hablando: true, oye: "iPhone", habla: "AirPods",
+                        aviso: nil, dichas: 3)
+    let d = R.eventoEstado(e, conIdiomas: true)
+    revisa(d["tipo"] as? String == "estado" && d["activo"] as? Bool == true && d["estado"] as? String == "escuchando"
+           && d["destino"] as? String == "es" && d["oigo"] as? String == "en" && d["detectar"] as? Bool == false
+           && d["hablando"] as? Bool == true && d["dichas"] as? Int == 3, "el evento estado lleva lo que la página pinta")
+    let ruta = d["ruta"] as? [String: Any]
+    revisa(ruta?["oye"] as? String == "iPhone" && ruta?["habla"] as? String == "AirPods", "la ruta: por dónde oye y por dónde habla")
+    revisa(d["aviso"] is NSNull, "sin aviso va null")
+    let ids = (d["idiomas"] as? [[String: Any]])?.compactMap { $0["codigo"] as? String }
+    revisa(ids == ["es", "en", "fr", "pt", "it", "de"] && (d["idiomas"] as? [[String: Any]])?.first?["nativo"] as? String == "Español",
+           "el primer estado tras encender trae los idiomas (código, nombre y nativo)")
+    revisa(R.eventoEstado(e, conIdiomas: false)["idiomas"] == nil, "los demás estados, sin idiomas")
+    var ap = e; ap.estado = "apagado"; ap.aviso = "Activa el micrófono"
+    let da = R.eventoEstado(ap, conIdiomas: false)
+    revisa(da["activo"] as? Bool == false && da["aviso"] as? String == "Activa el micrófono", "apagado: activo false y el aviso")
+    revisa((try? JSONSerialization.data(withJSONObject: [d, da])) != nil, "el evento se puede mandar como JSON a la página")
+}
+do {
+    let ls = [R.LineaWeb(id: 1, original: "Hello", traducida: "Hola", propia: false),
+              R.LineaWeb(id: 2, original: "Where is", traducida: nil, propia: false),
+              R.LineaWeb(id: 3, original: "Qué tal", traducida: "Qué tal", propia: true),
+              R.LineaWeb(id: 4, original: "Blah", traducida: "", propia: false)]
+    revisa(R.lineasNuevas(ls, emitidas: []).map { $0.id } == [1, 3], "solo las líneas ya traducidas (y las del idioma de Juan)")
+    revisa(R.lineasNuevas(ls, emitidas: [1]).map { $0.id } == [3], "una línea no se manda dos veces")
+    let el = R.eventoLinea(ls[0])
+    revisa(el["tipo"] as? String == "linea" && el["id"] as? Int == 1 && el["original"] as? String == "Hello" && el["traducida"] as? String == "Hola"
+           && el["propia"] as? Bool == false, "el evento linea: id, original, traducida y propia")
+    revisa(R.eventoOyendo("Good mor")["texto"] as? String == "Good mor", "el evento oyendo")
+    let n = R.eventoNivel(1.7, hablando: true)
+    revisa(n["tipo"] as? String == "nivel" && n["nivel"] as? Double == 1 && n["hablando"] as? Bool == true, "el nivel nunca pasa de 1")
+    revisa(R.eventoNivel(0.4567, hablando: false)["nivel"] as? Double == 0.46 && R.eventoNivel(-1, hablando: false)["nivel"] as? Double == 0,
+           "el nivel redondeado a centésimas y nunca negativo")
+}
+do {
+    var f = R.Freno(porSegundo: R.nivelPorSegundo)
+    var pasan = 0
+    for i in 0..<60 { if f.deja(en(Double(i) / 60)) { pasan += 1 } }   // 60 cuadros en un segundo
+    revisa(pasan <= 10 && pasan >= 8, "el nivel: máximo 10 por segundo (\(pasan))")
+    var o = R.Freno(porSegundo: R.oyendoPorSegundo)
+    revisa(o.deja(en(0)) && !o.deja(en(0.1)) && abs(o.falta(en(0.1)) - 0.15) < 0.0001 && o.deja(en(0.26)), "lo que oye: máximo 4 por segundo, y sabe cuánto falta")
+    o.reiniciar()
+    revisa(o.deja(en(0.3)) && o.falta(en(0.3)) == 0.25, "reiniciado, deja pasar enseguida")
+}
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")
