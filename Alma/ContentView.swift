@@ -28,6 +28,9 @@ struct ContentView: View {
     @State private var spotify = false
     /// Modo Alice (ModoAliceVista.swift, Hub #988): la traducción en vivo al oído, a pantalla completa.
     @State private var alice = false
+    /// Modo Alice en línea (AliceEnLinea.swift): la lista tipo chat y los ajustes como hojas encima del inicio.
+    @State private var listaAlice = false
+    @State private var ajustesAlice = false
     /// Modo Creator (Creator.swift, Hub #770): a pantalla completa cuando Claudio cambia el diseño; la llamada sigue abajo.
     @State private var creator = false
     @ObservedObject private var voz = VozNativa.shared
@@ -154,12 +157,29 @@ struct ContentView: View {
 
     /// Modo Alice (ModoAliceVista.swift, Hub #988): a pantalla completa; aparte para que el compilador no se tarde de más.
     private var conAlice: some View {
-        conRoca
+        conAliceEnLinea
             .background { Color.clear.fullScreenCover(isPresented: $alice) { ModoAliceVista() } }
-            .onReceive(NotificationCenter.default.publisher(for: .abrirAlice)) { _ in llamadaOculta = true; alice = true }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirAlice)) { _ in llamadaOculta = true; listaAlice = false; ajustesAlice = false; alice = true }
+            .onChange(of: alice) { _, on in AliceEnLinea.shared.pantallaAbierta = on }
             // Ajustes → Música → «Spotify en la app» (SpotifyVista.swift)
             .background { Color.clear.sheet(isPresented: $spotify) { SpotifyVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirSpotify)) { _ in spotify = true }
+    }
+
+    /// Modo Alice en línea (AliceEnLinea.swift): el inicio del Hub se vuelve Modo Alice; aparte para que el compilador no se tarde de más.
+    private var conAliceEnLinea: some View {
+        conRoca
+            // En línea (el inicio se vuelve Modo Alice): los traductores de Apple aquí, salvo con la pantalla nativa abierta (monta los suyos).
+            .background { TraductoresAlice(oculto: alice) }
+            .background { Color.clear.sheet(isPresented: $listaAlice) {
+                ListaAlice(cerrar: { listaAlice = false }).presentationDetents([.large]).presentationDragIndicator(.visible).presentationCornerRadius(28)
+            } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirListaAlice)) { _ in guard !alice else { return }; ajustesAlice = false; listaAlice = true }
+            .background { Color.clear.sheet(isPresented: $ajustesAlice) {
+                AjustesAlice(soloOido: nil, apagar: { ajustesAlice = false; ModoAlice.shared.apagar() })
+                    .presentationDetents([.medium, .large]).presentationDragIndicator(.visible).presentationCornerRadius(28)
+            } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirAjustesAlice)) { _ in guard !alice else { return }; listaAlice = false; ajustesAlice = true }
     }
 
     /// La roca del navegador: se aparta de los cuadros de texto, brilla mientras escucha y cuenta los toques.

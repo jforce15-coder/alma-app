@@ -330,7 +330,8 @@ struct ListaAlice: View {
 /// «…»: el idioma que oye, Detectar solo, Voz de Alma, solo oído y apagar.
 struct AjustesAlice: View {
     @ObservedObject private var a = ModoAlice.shared
-    let soloOido: () -> Void
+    /// nil en el Modo Alice en línea (el inicio del Hub; AliceEnLinea.swift): ahí no hay pantalla de solo oído.
+    let soloOido: (() -> Void)?
     let apagar: () -> Void
 
     var body: some View {
@@ -360,10 +361,12 @@ struct AjustesAlice: View {
                 if !TraduccionApple.disponible {
                     Text("Con iOS 18 o más traduce tu iPhone sin internet; con este, traduce el Hub.").font(Tipo.sans(12)).foregroundStyle(Tinta.peach)
                 }
-                Button(action: soloOido) {
-                    Label("Solo oído (para guardar el teléfono)", systemImage: "ear").font(Tipo.sans(15, .medium))
-                        .frame(maxWidth: .infinity, minHeight: 50).background(RoundedRectangle(cornerRadius: 16).fill(.white))
-                }.buttonStyle(Presion()).padding(.top, 10)
+                if let soloOido {
+                    Button(action: soloOido) {
+                        Label("Solo oído (para guardar el teléfono)", systemImage: "ear").font(Tipo.sans(15, .medium))
+                            .frame(maxWidth: .infinity, minHeight: 50).background(RoundedRectangle(cornerRadius: 16).fill(.white))
+                    }.buttonStyle(Presion()).padding(.top, 10)
+                }
                 Button(action: apagar) {
                     Text("Apagar el Modo Alice").font(Tipo.sans(15, .medium)).foregroundStyle(Tinta.peach)
                         .frame(maxWidth: .infinity, minHeight: 50)

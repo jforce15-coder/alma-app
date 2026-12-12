@@ -531,6 +531,10 @@ jobs:
         run: |
           xcrun swiftc Alma/AudioCalle.swift Alma/AliceReglas.swift Pruebas/ModoAlice/main.swift -o /tmp/modo-alice
           /tmp/modo-alice
+          # En línea (Alma/AliceEnLinea.swift, Juan 12-dic-2026): lo que enciende el micrófono solo desde la página principal, y la
+          # app avisa a la página que sabe hacerlo (aliceEnLinea en el estado de la voz).
+          grep -q 'soloMarcoPrincipal(p) || m.frameInfo.isMainFrame' Alma/Puente.swift || { echo "::error::Puente: el Modo Alice en línea debe revisar el marco principal (AliceReglas.soloMarcoPrincipal)"; exit 1; }
+          grep -q '"aliceEnLinea": true' Alma/VozNativa.swift || { echo "::error::VozNativa: falta la bandera aliceEnLinea en el estado"; exit 1; }
       # La voz local con Kokoro (Juan, 17-nov-2026): los fonemas en español sin espeak (latino y España), números y siglas,
       # el archivo de la voz (.bin / .npy), el catálogo, por frases y cuándo cae a la voz del iPhone. Lógica pura.
       - name: Probar la voz local con Kokoro
