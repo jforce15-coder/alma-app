@@ -213,5 +213,11 @@ revisa(R.cambioDeAgente(host: "www.google.com", actual: "", telefono: true, meto
 revisa(R.cambioDeAgente(host: "www.pedidosya.com.gt", actual: nil, telefono: false, metodo: "GET", atrasAdelante: false, escritorio: agenteMac) == nil, "en el iPad no hace falta (ya es de escritorio)")
 revisa(R.cambioDeAgente(host: "www.pedidosya.com.gt", actual: nil, telefono: true, metodo: "POST", atrasAdelante: false, escritorio: agenteMac) == nil && R.cambioDeAgente(host: "www.pedidosya.com.gt", actual: nil, telefono: true, metodo: "GET", atrasAdelante: true, escritorio: agenteMac) == nil, "un envío de formulario o ir atrás no se repiten")
 
+// Borde a borde en horizontal (Juan, 12-dic-2026, en la Cocina): solo la página de Spacio AM que lo declara.
+revisa(R.bordeCompleto(host: "hub.spacioam.com", meta: "completo") && R.bordeCompleto(host: "HUB.spacioam.com", meta: " Completo "), "la Cocina con <meta name=alma-borde content=completo> llega a los costados")
+revisa(!R.bordeCompleto(host: "hub.spacioam.com", meta: "") && !R.bordeCompleto(host: "hub.spacioam.com", meta: nil) && !R.bordeCompleto(host: "hub.spacioam.com", meta: "parcial"), "una página del Hub que no lo declara se queda dentro de la zona segura")
+revisa(!R.bordeCompleto(host: "www.google.com", meta: "completo") && !R.bordeCompleto(host: "spacioam.com.evil.io", meta: "completo") && !R.bordeCompleto(host: nil, meta: "completo"), "una página de fuera no puede pedirlo")
+revisa(R.jsBorde.contains("meta[name=alma-borde]"), "la app lee la marca alma-borde de la página")
+
 print(fallos == 0 ? "OK: Navegador de Alma" : "FALLARON \(fallos)")
 exit(fallos == 0 ? 0 : 1)

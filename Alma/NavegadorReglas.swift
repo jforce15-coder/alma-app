@@ -72,6 +72,15 @@ enum NavegadorReglas {
         return h == "spacioam.com" || h.hasSuffix(".spacioam.com")
     }
 
+    /// Borde a borde en horizontal (Juan, 12-dic-2026, en la Cocina): fuera del inicio, la página queda dentro de la zona
+    /// segura y deja franjas a los costados. Llega hasta los bordes solo la página de Spacio AM que lo declara con
+    /// <meta name="alma-borde" content="completo"> (ya maneja env(safe-area-inset-left/right)). Las demás se quedan como
+    /// estaban: las externas y las del Hub que no lo dicen (varias no manejan safe-area-inset-left).
+    static let jsBorde = "(function(){var m=document.querySelector('meta[name=alma-borde]');return m?String(m.content||''):''})()"
+    static func bordeCompleto(host: String?, meta: String?) -> Bool {
+        esDeSpacio(host) && meta?.trimmingCharacters(in: .whitespaces).lowercased() == "completo"
+    }
+
     /// Sitios que en el iPhone se abren como en una computadora (Juan, 7-dic-2026): la versión de teléfono de PedidosYa
     /// manda a su app al tocar un pedido y en Alma no pasaba nada; la de escritorio (la del iPad) sí abre el pedido.
     /// Solo ese sitio, con todas sus páginas.
