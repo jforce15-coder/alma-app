@@ -69,7 +69,8 @@ final class EscuchaInicio {
     /// ¿Debe escuchar ahora? Si sí y no está escuchando, empieza; si no, se detiene.
     func evaluar() {
         let v = VozNativa.shared.estado
-        let puede = activada && pagina && !agotado && !enLlamada && !Conferencia.shared.activa && !ModoCalle.shared.ocupaMicrofono && !ModoAlice.shared.activo && (v == .lista || v == .apagada) && UIApplication.shared.applicationState == .active
+        // GestosMano.dictando: el pellizco tiene el micrófono (un micrófono a la vez); al soltar, el Modo Inicio vuelve.
+        let puede = activada && pagina && !agotado && !enLlamada && !Conferencia.shared.activa && !ModoCalle.shared.ocupaMicrofono && !ModoAlice.shared.activo && !GestosMano.shared.dictando && (v == .lista || v == .apagada) && UIApplication.shared.applicationState == .active
         if !puede { detener(); return }
         guard !escuchando else { return }
         SFSpeechRecognizer.requestAuthorization { st in

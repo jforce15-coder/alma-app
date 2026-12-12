@@ -1611,6 +1611,17 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         return true
     }
 
+    /// Gestos con la mano (GestosMano.swift): la mano abierta calla lo que Alma está diciendo aquí (una respuesta o un aviso) y
+    /// el Modo calle vuelve a esperar «Alma» (con la app abierta sin él, suelta el micrófono). true: estaba hablando.
+    func callarPorGesto() -> Bool {
+        guard fase == .hablando else { return false }
+        anotar("Gesto: mano abierta, Alma se calla")
+        soltarEspera(); avisoTurno = nil
+        callar(); avisoEnCurso = false
+        if encendido || temporal { volverAEsperar() } else { fase = .quieta }
+        return true
+    }
+
     private func callar() {
         trasHablar = nil
         turnoVoz += 1

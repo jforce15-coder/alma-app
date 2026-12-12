@@ -71,6 +71,14 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             guard let e = n.object as? [String: Any] else { return }
             self?.responder("AlmaCoccion.evento", [e], seguro: true)
         }
+        // Gestos con la mano (GestosMano.swift): mientras dura el pellizco la roca escucha (SANav.escuchar, la misma de «escuchando»)
+        // y se mueve con tu voz (AlmaVozFuera, el canal de los avisos y del Modo instrucción).
+        NotificationCenter.default.addObserver(forName: GestosMano.cambio, object: nil, queue: .main) { [weak self] n in
+            self?.responder("SANav.escuchar", [(n.object as? Bool) ?? false], seguro: true)
+        }
+        NotificationCenter.default.addObserver(forName: GestosMano.nivelVoz, object: nil, queue: .main) { [weak self] n in
+            self?.responder("AlmaVozFuera", [(n.object as? Double) ?? 0])
+        }
     }
 
     func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) {

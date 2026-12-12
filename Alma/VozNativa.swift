@@ -800,6 +800,58 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let m = motivo.isEmpty ? "" : " (" + String(motivo.prefix(60)) + ")"   // qué firma del anillo lo puso (Hub #1550)
         if estado == .hablando || estado == .conectando { paso((on ? "Micrófono en pausa (la voz de Alma se sigue oyendo)" : "Micrófono abierto otra vez") + m) }
     }
+    // MARK: - Gestos con la mano (Juan, 12-dic-2026; GestosReglas.swift, GestosMano.swift)
+
+    /// Mientras dura el pellizco de «hablo yo» (nil: no hay) y si Alma alcanzó a responder en ese rato (esa respuesta no sonó).
+    private var habloYoDesde: Date?
+    private var habloYoCallo = false
+
+    /// Mano abierta (y el empiezo de «hablo yo»): Alma se calla ya. Lo que suena se corta como cuando la interrumpes (el resto
+    /// de esa respuesta no suena, llegue cuando llegue); la conversación sigue abierta y te escucha. true: había algo que callar.
+    @discardableResult
+    func callarPorGesto(avisar: Bool = true) -> Bool {
+        guard estado == .hablando else { return false }
+        if let l = local {
+            let callo = l.callarPorGesto()
+            if callo && avisar { paso("Gesto: mano abierta · Alma se calla") }
+            return callo
+        }
+        guard almaHabla || Date() < finVozAlma || coro.audible else { return false }
+        if let e = eventoSonando { callarRespuesta(e) }
+        else { player.stop(); if engine.isRunning { player.play() }; finVozAlma = Date(); ventanasAlma = []; Retransmision.shared.corte(); BocinasGoogle.shared.corte() }
+        karaokeVaciar()
+        coro.corta()
+        if avisar {
+            paso("Gesto: mano abierta · Alma se calla")
+            mandar(["type": "contextual_update", "text": Gestos.notaCallar])
+        }
+        return true
+    }
+
+    /// El pellizco sostenido con la conversación abierta: «hablo yo». Al empezar, Alma se calla y el micrófono se abre si
+    /// estaba en pausa o en mudo; lo que responda mientras sigue el pellizco no suena. Al soltar, si alcanzó a responder, se le
+    /// pide que responda ahora a lo dicho; si no, la conversación sigue sola (ElevenLabs cierra tu turno cuando callas).
+    func habloYo(_ on: Bool) {
+        guard estado == .hablando else { habloYoDesde = nil; habloYoCallo = false; return }
+        if on {
+            guard habloYoDesde == nil else { return }
+            if pausada { reanudar() }
+            if mudo { silenciar(false, motivo: "gesto de hablo yo") }
+            let callo = callarPorGesto(avisar: false)
+            habloYoDesde = Date(); habloYoCallo = false
+            paso("Gesto: hablo yo (pellizco)" + (callo ? " · Alma se calla y te escucha" : " · te escucho"))
+            if local == nil { mandar(["type": "contextual_update", "text": Gestos.notaHabloYo]) }
+        } else {
+            guard let d = habloYoDesde else { return }
+            habloYoDesde = nil
+            paso(String(format: "Gesto: soltaste el pellizco (%.1f s)", Date().timeIntervalSince(d)))
+            if habloYoCallo, local == nil {
+                habloYoCallo = false
+                mandar(["type": "user_message", "text": Gestos.respondeAhora])
+            }
+        }
+    }
+
     /// Modo chat de la roca: Alma sigue oyendo (el micrófono sigue), su respuesta se ve escrita en la página y también
     /// suena con su voz (Hub #561: antes se callaba). enChat solo evita que la llamada se cuelgue sola mientras escribes.
     func sinVoz(_ on: Bool) { enChat = on; player.volume = LlamadaContinua.volumenVoz }
@@ -937,7 +989,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     static func soltarAudio() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             let v = VozNativa.shared
-            guard !v.anilloListo, v.estado == .apagada, !Conferencia.shared.activa, !EscuchaInicio.shared.escuchando, !ModoAlice.shared.activo,
+            guard !v.anilloListo, v.estado == .apagada, !Conferencia.shared.activa, !EscuchaInicio.shared.escuchando, !ModoAlice.shared.activo, !GestosMano.shared.dictando,
                   !ModoCalle.shared.ocupaMicrofono, MejoraCampo.shared.estado == .apagada, !v.campanas.values.contains(where: { $0.isPlaying }) else { return }
             VigiaMusica.tomo("al soltar el audio")
             SesionAudio.soltar(.escucha)
@@ -1806,6 +1858,12 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             let ev = j["audio_event"] as? [String: Any] ?? [:]
             let eid = (ev["event_id"] as? NSNumber)?.intValue
             if filtro.callado(eid) { break }   // una respuesta callada (comando, repetida, «¿sigues ahí?») no suena, llegue cuando llegue
+            // Gestos con la mano: mientras Juan sostiene el pellizco de «hablo yo», Alma no suena; al soltar se le pide que responda.
+            if habloYoDesde != nil, local == nil {   // la voz local ya se calla sola cuando le hablas encima
+                if let e = eid { callarRespuesta(e) }
+                if !habloYoCallo { habloYoCallo = true; paso("Gesto: Alma iba a responder mientras pellizcas; espera a que sueltes") }
+                break
+            }
             if sinVozPregunta { break }   // la pregunta de «¿sigues ahí?» no suena
             ultimaActividad = Date()
             if let b = ev["audio_base_64"] as? String, var d = Data(base64Encoded: b) {
@@ -2457,6 +2515,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         motivoFin = nil
         vigiaVolumen?.invalidate(); vigiaVolumen = nil; vibroVolumen = false; if volumenBajo { volumenBajo = false }
         UserDefaults.standard.set(false, forKey: "voz_abierta"); sono = false; sinVozPregunta = false; filtro = FiltroVoz(); eventoSonando = nil; karaokeVaciar(true)
+        habloYoDesde = nil; habloYoCallo = false   // Gestos con la mano: el «hablo yo» no pasa a la próxima llamada
         // Cierre normal de verdad: se deja salir el aviso de cierre antes de soltar la sesión (invalidateAndCancel lo
         // cortaba a veces y ElevenLabs lo anotaba como corte anormal, 1006, aunque hubiera colgado la app).
         // Guardia 20-nov-2026: en segundo plano iOS suspendía la app antes de que saliera ese aviso (ElevenLabs veía 1006):
@@ -2622,6 +2681,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         local?.parar(); local = nil   // Claudio local se va: vuelve Alma
         player.stop(); if engine.isRunning { player.play() }; finVozAlma = Date(); ventanasAlma = []; Retransmision.shared.corte(); BocinasGoogle.shared.corte()
         inicioEnviado = false; antesDeFicha = []; colaVoz = []; sono = false; sinVozPregunta = false; filtro = FiltroVoz(); eventoSonando = nil; karaokeVaciar(true)
+        habloYoDesde = nil; habloYoCallo = false
         idLlamada = nil; idClaudio = nil; reglasTarjeta.terminar(); publicarTarjeta()   // vuelve Alma: el Panel de Claudio se quita
         volviendo = nuevo == .alma
         agente = nuevo

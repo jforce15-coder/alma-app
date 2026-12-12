@@ -474,7 +474,7 @@ final class EstabilizadorServicio: NSObject, ObservableObject, CBCentralManagerD
         lector = Estab.Lector()
         reposo.uso(t: ahora)
         nota("Conectado con el estabilizador.")
-        DispatchQueue.main.async { AlmaTeSigue.shared.evaluar() }   // Alma te sigue arranca con el primer estabilizador
+        DispatchQueue.main.async { AlmaTeSigue.shared.evaluar(); GestosMano.shared.evaluar() }   // Alma te sigue y los gestos arrancan con el primer estabilizador
         empezarMovimiento()
         if mantener, centroGuardado != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.centrarYVolver() } }
         reloj?.invalidate()
