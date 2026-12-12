@@ -275,4 +275,95 @@ enum AliceReglas {
         let quien = detectar ? "Detecto el idioma solo" : "Oigo " + (idioma(oigo)?.nombre ?? oigo)
         return quien + ". Guarda el teléfono: sigo aunque lo bloquees."
     }
+
+    // MARK: - En línea (el Modo Alice dentro del inicio del Hub; AliceEnLinea.swift)
+
+    /// Lo que la página del inicio pide con { accion: "alice", que, … } (Puente.swift). Sin `que` (o «pantalla»): la
+    /// pantalla nativa, como siempre.
+    enum PedidoWeb: Equatable {
+        case pantalla
+        case encender(destino: String?)
+        case apagar, pausa, estado, lista, ajustes
+        case destino(String)
+        case nada
+    }
+    static func pedidoWeb(_ d: [String: Any]) -> PedidoWeb {
+        let dest = idioma(d["destino"] as? String)?.codigo
+        switch (d["que"] as? String ?? "").lowercased() {
+        case "", "pantalla": return .pantalla
+        case "encender": return .encender(destino: dest)
+        case "apagar": return .apagar
+        case "pausa": return .pausa
+        case "destino": return dest.map { .destino($0) } ?? .nada
+        case "estado": return .estado
+        case "lista": return .lista
+        case "ajustes": return .ajustes
+        default: return .nada
+        }
+    }
+    /// ¿Este pedido solo puede venir del marco principal? Todo lo nuevo (enciende el micrófono o lo controla); la pantalla
+    /// de siempre, no.
+    static func soloMarcoPrincipal(_ p: PedidoWeb) -> Bool { p != .pantalla }
+
+    /// Los idiomas para las fichas de la página.
+    static var idiomasWeb: [[String: Any]] { idiomas.map { i -> [String: Any] in ["codigo": i.codigo, "nombre": i.nombre, "nativo": i.nativo] } }
+
+    /// El estado del motor como lo ve la página.
+    struct EstadoWeb: Equatable {
+        var estado: String        // escuchando · pausado · apagado
+        var destino: String
+        var oigo: String
+        var detectar: Bool
+        var hablando: Bool
+        var oye: String
+        var habla: String
+        var aviso: String?
+        var dichas: Int
+        var activo: Bool { estado != "apagado" }
+    }
+    /// { tipo: "estado", activo, estado, destino, oigo, detectar, hablando, idiomas?, ruta: { oye, habla }, aviso, dichas }.
+    /// `idiomas` solo en el primer estado tras encender (y cuando la página lo pide). Sin aviso, null.
+    static func eventoEstado(_ e: EstadoWeb, conIdiomas: Bool) -> [String: Any] {
+        var r: [String: Any] = ["tipo": "estado", "activo": e.activo, "estado": e.estado, "destino": e.destino, "oigo": e.oigo,
+                                "detectar": e.detectar, "hablando": e.hablando, "ruta": ["oye": e.oye, "habla": e.habla],
+                                "aviso": e.aviso.map { $0 as Any } ?? NSNull(), "dichas": e.dichas]
+        if conIdiomas { r["idiomas"] = idiomasWeb }
+        return r
+    }
+
+    /// Una línea de la conversación, como la manda la app a la página.
+    struct LineaWeb: Equatable { let id: Int; let original: String; let traducida: String?; let propia: Bool }
+    /// Las líneas con traducción que la página todavía no tiene (las que se están traduciendo o no se pudieron, no).
+    static func lineasNuevas(_ ls: [LineaWeb], emitidas: Set<Int>) -> [LineaWeb] {
+        ls.filter { !emitidas.contains($0.id) && !($0.traducida ?? "").isEmpty }
+    }
+    /// { tipo: "linea", id, original, traducida, propia }
+    static func eventoLinea(_ l: LineaWeb) -> [String: Any] {
+        ["tipo": "linea", "id": l.id, "original": l.original, "traducida": l.traducida ?? "", "propia": l.propia]
+    }
+    /// { tipo: "oyendo", texto }
+    static func eventoOyendo(_ t: String) -> [String: Any] { ["tipo": "oyendo", "texto": t] }
+    /// { tipo: "nivel", nivel: 0…1, hablando } (redondeado a centésimas: menos texto 10 veces por segundo).
+    static func eventoNivel(_ n: Double, hablando: Bool) -> [String: Any] {
+        ["tipo": "nivel", "nivel": (max(0, min(1, n)) * 100).rounded() / 100, "hablando": hablando]
+    }
+
+    /// Cuántas veces por segundo, como máximo, va a la página lo que oye y el nivel de la voz.
+    static let oyendoPorSegundo = 4.0, nivelPorSegundo = 10.0
+
+    /// El freno: deja pasar uno cada `intervalo`; lo que se frena espera `falta` y sale el último valor (nada se queda a medias).
+    struct Freno {
+        let intervalo: TimeInterval
+        private(set) var ultimo: Date?
+        init(porSegundo n: Double) { intervalo = 1 / max(n, 0.001) }
+        mutating func deja(_ ahora: Date) -> Bool {
+            if let u = ultimo, ahora.timeIntervalSince(u) < intervalo { return false }
+            ultimo = ahora; return true
+        }
+        func falta(_ ahora: Date) -> TimeInterval {
+            guard let u = ultimo else { return 0 }
+            return max(0, intervalo - ahora.timeIntervalSince(u))
+        }
+        mutating func reiniciar() { ultimo = nil }
+    }
 }

@@ -29,6 +29,9 @@ import WebKit
 ///   { accion: "dispositivos", id? }          → abre Wearables: el anillo, los lentes y los audífonos (Wearables.swift); con id, ese
 ///   { accion: "tarjetas" }                   → abre Tarjetas de clubes (TarjetasClub.swift)
 ///   { accion: "alice" }                      → abre el Modo Alice: traducción en vivo al oído (ModoAliceVista.swift, Hub #988)
+///   { accion: "alice", que, destino? }       → el Modo Alice en línea, dentro del inicio (AliceEnLinea.swift; la app avisa
+///                                              aliceEnLinea): encender · apagar · pausa · destino · estado · lista · ajustes
+///                                              → AlmaAlice.evento({ tipo: estado | linea | oyendo | nivel, … })
 ///   { accion: "spotify" }                    → abre Spotify en la app: qué suena, pausa/sigue y cómo conectarlo (SpotifyVista.swift)
 ///   { accion: "vocesLocales" }               → abre Voces locales: Kokoro o la voz del iPhone para Claudio y Maricarmen (VocesLocalesVista.swift)
 ///   { accion: "companero", on, otra }        → Modo compañero de este dispositivo y si la llamada está en el otro (Companero.swift);
@@ -90,7 +93,13 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "tarjetas":   // Ajustes → «Tarjetas de clubes» (TarjetasClub.swift): pantalla nativa, guardadas solo en este iPhone
             NotificationCenter.default.post(name: .abrirTarjetasClub, object: nil)
         case "alice":   // Ajustes → Voz y modos → «Modo Alice» (ModoAlice.swift, Hub #988): la traducción en vivo al oído, pantalla nativa
-            NotificationCenter.default.post(name: .abrirAlice, object: nil)
+            let p = AliceReglas.pedidoWeb(d)
+            if p == .pantalla { NotificationCenter.default.post(name: .abrirAlice, object: nil); return }
+            // En línea (el inicio se vuelve Modo Alice): abre el micrófono, así que solo desde la página principal, nunca un iframe.
+            guard !AliceReglas.soloMarcoPrincipal(p) || m.frameInfo.isMainFrame else { return }
+            let al = AliceEnLinea.shared
+            al.alEvento = { [weak self] e in self?.responder("AlmaAlice.evento", [e], seguro: true) }
+            al.manejar(p)
         case "spotify":   // Ajustes → Música → «Spotify en la app» (SpotifyVista.swift): qué suena, los mandos y cómo conectarlo
             NotificationCenter.default.post(name: .abrirSpotify, object: nil)
         case "vocesLocales":   // Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift): Kokoro o el iPhone para Claudio y Maricarmen
@@ -314,10 +323,12 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         web?.window ?? UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor()
     }
 
-    /// Llama a una función de la página con argumentos en JSON (nada de texto armado a mano).
-    private func responder(_ funcion: String, _ args: [Any]) {
+    /// Llama a una función de la página con argumentos en JSON (nada de texto armado a mano). `seguro`: dentro de try/catch
+    /// (un error de la página no se vuelve un error de la app).
+    private func responder(_ funcion: String, _ args: [Any], seguro: Bool = false) {
         guard let data = try? JSONSerialization.data(withJSONObject: args), let json = String(data: data, encoding: .utf8) else { return }
-        let js = "window.\(funcion.split(separator: ".").first ?? "") && \(funcion).apply(null, \(json))"
+        let llamada = "window.\(funcion.split(separator: ".").first ?? "") && \(funcion).apply(null, \(json))"
+        let js = seguro ? "try { " + llamada + " } catch (e) {}" : llamada
         DispatchQueue.main.async {
             // Solo a páginas del Hub: si el Navegador ya pasó a otra página, lo de la llamada (lo que dices y lo que responde) no le llega.
             guard let w = self.web, RuedaReglas.esHub(w.url) else { return }
