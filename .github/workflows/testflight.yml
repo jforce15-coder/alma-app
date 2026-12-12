@@ -644,6 +644,13 @@ jobs:
           grep -q 'anotar("lee", "vacío")' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::Las lecturas vacías de 4323 se anotan («lee vacío»), nunca se ignoran en silencio."; exit 1; }
           grep -q 'kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::La llave del Joule va en el Llavero, solo de este iPhone."; exit 1; }
           grep -A1 'case "joule":' Alma/Puente.swift | grep -q 'guard m.frameInfo.isMainFrame else { return }' || { echo "::error file=Alma/Puente.swift::«joule» calienta agua: solo desde la página principal, nunca desde un iframe."; exit 1; }
+          # La cocción sigue fuera de la página (Juan, 12-dic-2026): restauración de CoreBluetooth y la cocción en Alma/CoccionJoule.swift.
+          grep -q 'CBCentralManagerOptionRestoreIdentifierKey: JouleReglas.restaurar' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::El Joule usa la restauración de CoreBluetooth (JouleReglas.restaurar) para seguir con la app en segundo plano."; exit 1; }
+          grep -q 'CoccionJoule.shared.alAbrir' Alma/RespuestaSiri.swift || { echo "::error file=Alma/RespuestaSiri.swift::Al abrir la app, la cocción del Joule se retoma (Alma/CoccionJoule.swift, alAbrir)."; exit 1; }
+          # Las órdenes del otro aparato mueven un aparato que calienta agua: se revisan otra vez antes de tocar el Joule.
+          grep -q 'guard let o = R.ordenValida(d) else' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::Una orden remota pasa por JouleReglas.ordenValida (lista cerrada, límites, 30 s) antes de ejecutarse."; exit 1; }
+          # El registro al Hub va sin el nombre del Joule (registroParaHub), nunca crudo.
+          grep -q 'let limpio = R.registroParaHub(lineas, nombres: nombres)' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::El registro que va al Hub pasa por JouleReglas.registroParaHub."; exit 1; }
 
       # Wearables (Juan, 17-nov-2026): agregar audífonos sin repetir ni confundirlos con los lentes, la batería sin inventar y
       # lo que va a Ajustes (una tarjeta por wearable). Lógica pura.

@@ -154,5 +154,96 @@ revisa(mot == "Se desconectó a los 31 s de conectar sin motivo de iOS; lo últi
 revisa(J.motivoDesconexion(error: "Se agotó el tiempo", codigo: 6, segundos: 120, desdeUltimaEntrada: nil, conDatos: true)
        == "Se desconectó a los 120 s de conectar: Se agotó el tiempo (código 6); el Joule no mandó nada en esta conexión.", "con el error de iOS y su código")
 
+// MARK: - La cocción en curso (Juan, 12-dic-2026: el tiempo, volver al inicio y la alarma)
+
+let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+var co = J.empezarCoccion(receta: "  Hamburguesa\nsous vide ", objetivo: 56.3, minutos: 120, ahora: t0)
+revisa(co.receta == "Hamburguesa sous vide" && co.objetivo == 56.5 && co.minutos == 120 && co.fin == nil && co.termino == nil, "Iniciar: la cocción empieza sin fin previsto, receta limpia")
+revisa(J.recetaLimpia(String(repeating: "a", count: 90)).count == 60 && J.recetaLimpia(nil) == "", "la receta hasta 60 letras; sin receta, cocción libre")
+revisa(J.fase(co, pasoJoule: .precalentando, conSenal: true, ahora: t0) == .calentando, "calentando mientras el Joule precalienta")
+revisa(J.fase(co, pasoJoule: .esperandoComida, conSenal: true, ahora: t0) == .aguaLista && J.fase(co, pasoJoule: .cocinando, conSenal: true, ahora: t0) == .aguaLista,
+       "llegó a la temperatura y el tiempo no corre: agua lista (falta la comida)")
+revisa(J.faltan(co, ahora: t0) == nil && !J.termino(co, pasoJoule: .listo, ahora: t0.addingTimeInterval(9999)), "sin el tiempo corriendo no hay fin ni termina")
+co = J.ponerFin(co, segundos: 7200, ahora: t0.addingTimeInterval(600))
+revisa(co.fin == t0.addingTimeInterval(7800) && J.faltan(co, ahora: t0.addingTimeInterval(600)) == 7200, "la comida entró: fin previsto = ahora + tiempo")
+revisa(J.fase(co, pasoJoule: .cocinando, conSenal: true, ahora: t0.addingTimeInterval(700)) == .cocinando, "con el tiempo corriendo: cocinando")
+let corr = J.corregirFin(co, restante: 7000, ahora: t0.addingTimeInterval(700))
+revisa(corr.fin == t0.addingTimeInterval(7700), "el feed corrige el fin previsto: manda el Joule")
+revisa(J.corregirFin(co, restante: nil, ahora: t0.addingTimeInterval(700)) == co && J.corregirFin(co, restante: 0, ahora: t0.addingTimeInterval(700)) == co, "sin dato (o en 0) queda el fin de antes")
+revisa(J.reprogramar(antes: co.fin, despues: corr.fin) && !J.reprogramar(antes: co.fin, despues: co.fin?.addingTimeInterval(3)), "se reprograma con 5 s o más de diferencia, no con menos")
+revisa(J.reprogramar(antes: nil, despues: co.fin) && J.reprogramar(antes: co.fin, despues: nil) && !J.reprogramar(antes: nil, despues: nil), "aparece o se va el fin: se reprograma")
+revisa(J.fase(co, pasoJoule: .cocinando, conSenal: false, ahora: t0.addingTimeInterval(700)) == .sinSenal && J.faltan(co, ahora: t0.addingTimeInterval(800)) == 7000,
+       "sin señal: lo dice y sigue contando con el último fin previsto")
+revisa(J.termino(co, pasoJoule: .cocinando, ahora: t0.addingTimeInterval(7800)) && J.fase(co, pasoJoule: .cocinando, conSenal: false, ahora: t0.addingTimeInterval(7801)) == .termino,
+       "se cumplió el fin previsto: terminó, aunque no haya señal")
+revisa(J.termino(co, pasoJoule: .listo, ahora: t0.addingTimeInterval(1000)), "el Joule dice «listo» con el tiempo corriendo: terminó antes del fin previsto")
+var term = co; term.termino = t0.addingTimeInterval(7800)
+revisa(J.corregirFin(term, restante: 50, ahora: t0.addingTimeInterval(7850)) == term, "una cocción terminada ya no se corrige")
+revisa(!J.olvidarTerminada(term, ahora: t0.addingTimeInterval(7800 + 3599)) && J.olvidarTerminada(term, ahora: t0.addingTimeInterval(7800 + 3600)) && !J.olvidarTerminada(co, ahora: t0.addingTimeInterval(99999)),
+       "la terminada se olvida a la hora; la que sigue, nunca")
+var libre = J.empezarCoccion(receta: nil, objetivo: 60, minutos: 0, ahora: t0)
+revisa(J.fase(libre, pasoJoule: .cocinando, conSenal: true, ahora: t0) == .cocinando && J.faltan(libre, ahora: t0) == nil, "sin tiempo: cocinando sin fin, hasta que Juan lo pare")
+libre = J.ponerFin(libre, segundos: 0, ahora: t0)
+revisa(libre.fin == nil, "0 segundos no pone fin")
+revisa(J.conSenal(conectado: true, ultimoDato: nil, ahora: t0) && J.conSenal(conectado: true, ultimoDato: t0.addingTimeInterval(-30), ahora: t0), "conectado y con dato en 30 s: con señal")
+revisa(!J.conSenal(conectado: true, ultimoDato: t0.addingTimeInterval(-31), ahora: t0) && !J.conSenal(conectado: false, ultimoDato: t0, ahora: t0), "dato viejo o desconectado: sin señal")
+revisa(J.alarmaSigue(desde: t0, ahora: t0.addingTimeInterval(599)) && !J.alarmaSigue(desde: t0, ahora: t0.addingTimeInterval(600)), "la alarma suena como mucho 10 min")
+revisa(J.pitidoConSonido(enLlamada: false) && !J.pitidoConSonido(enLlamada: true), "en una llamada la alarma solo vibra: no pisa la voz de Alma")
+revisa(J.textoAlarma(receta: "Hamburguesa sous vide").cuerpo == "Hamburguesa sous vide: lista. Sácala del agua." && J.textoAlarma(receta: "").cuerpo == "Lista: saca la comida del agua.",
+       "el texto de la alarma, con receta y libre")
+revisa(J.textoAguaLista(objetivo: 56.5).cuerpo.hasPrefix("Llegó a 56,5 °C."), "el aviso del agua lista dice los grados con coma")
+let est = J.estadoCoccion(co, fase: .cocinando, agua: 55.9, sonando: false, ahora: t0.addingTimeInterval(4200))
+revisa(est["activa"] as? Bool == true && est["fase"] as? String == "cocinando" && est["restante"] as? Int == 3600 && est["restanteTexto"] as? String == "1 h", "el estado para las páginas: fase y lo que falta")
+revisa(est["fin"] as? Double == t0.addingTimeInterval(7800).timeIntervalSince1970 && est["agua"] as? Double == 55.9 && est["senal"] as? Bool == true && est["receta"] as? String == "Hamburguesa sous vide",
+       "con el fin previsto, el agua, la señal y la receta")
+let nada = J.estadoCoccion(nil, fase: nil, agua: 50, sonando: false, ahora: t0)
+revisa(nada["activa"] as? Bool == false && nada["fase"] == nil && nada["agua"] == nil, "sin cocción: activa false y nada más")
+revisa(J.huella(fase: .cocinando, fin: co.fin, agua: 55.9, sonando: false) == J.huella(fase: .cocinando, fin: co.fin?.addingTimeInterval(1), agua: 56.1, sonando: false),
+       "un segundo o una décima no avisan a la página")
+revisa(J.huella(fase: .cocinando, fin: co.fin, agua: 56, sonando: false) != J.huella(fase: .termino, fin: co.fin, agua: 56, sonando: false)
+       && J.huella(fase: .termino, fin: co.fin, agua: 56, sonando: false) != J.huella(fase: .termino, fin: co.fin, agua: 56, sonando: true)
+       && J.huella(fase: nil, fin: nil, agua: 50, sonando: false) == "nada", "la fase o la alarma sí avisan; sin cocción, «nada»")
+
+// MARK: - El registro al Hub
+
+let lineas = [J.LineaRegistro(t: 1, que: "identificación", texto: "(identificación: Joule de Ana · firmware 123 · hardware J7; sin número de serie)"),
+              J.LineaRegistro(t: 2, que: "anuncio", texto: "Joule · señal -60"),
+              J.LineaRegistro(t: 3, que: "entra", texto: String(repeating: "ab", count: 400))]
+let hub = J.registroParaHub(lineas, nombres: ["Joule de Ana", "Joule", " ", "J"])
+revisa(hub[0].texto == "(identificación: (nombre) · firmware 123 · hardware J7; sin número de serie)", "el nombre del Joule no va al Hub (puede llevar el de una persona)")
+revisa(hub[1].texto == "Joule · señal -60" && hub[2].texto.count == 300, "«Joule» a secas se queda; cada texto hasta 300 letras")
+revisa(J.registroParaHub((0..<450).map { J.LineaRegistro(t: Double($0), que: "lee", texto: "vacío") }, nombres: []).first?.t == 50, "van las últimas 400 líneas")
+revisa(J.mandarAlCortar(conError: true, ultimoEnvio: nil, ahora: t0) && !J.mandarAlCortar(conError: false, ultimoEnvio: nil, ahora: t0), "solo se manda solo si se cortó con error")
+revisa(!J.mandarAlCortar(conError: true, ultimoEnvio: t0.addingTimeInterval(-599), ahora: t0) && J.mandarAlCortar(conError: true, ultimoEnvio: t0.addingTimeInterval(-600), ahora: t0), "como mucho uno cada 10 min")
+
+// MARK: - Un Joule, dos aparatos (el dueño, el relevo y las órdenes remotas)
+
+let ipad = J.Dueno(id: "ipad-1", aparato: "ipad", hace: 4)
+revisa(J.esDeOtro(miId: "iphone-1", dueno: ipad) && !J.puedoConectar(miId: "iphone-1", dueno: ipad, solte: false), "el iPad latió hace 4 s: el iPhone no intenta conectar")
+revisa(!J.esDeOtro(miId: "ipad-1", dueno: ipad) && J.puedoConectar(miId: "ipad-1", dueno: ipad, solte: false), "el dueño soy yo: conecto")
+revisa(J.puedoConectar(miId: "iphone-1", dueno: J.Dueno(id: "ipad-1", aparato: "ipad", hace: 20), solte: false), "relevo: el dueño dejó de latir 20 s, el otro lo toma")
+revisa(J.puedoConectar(miId: "iphone-1", dueno: nil, solte: false) && !J.puedoConectar(miId: "iphone-1", dueno: nil, solte: true), "sin dueño se conecta; si lo solté a propósito, no solo")
+revisa(J.textoDueno("ipad") == "Conectado por el iPad" && J.textoDueno("iphone") == "Conectado por el iPhone", "dice quién tiene el Joule")
+revisa(J.cadaLatido(cocinaAbierta: false, coccion: false, otroMira: false) == 15 && J.cadaLatido(cocinaAbierta: false, coccion: true, otroMira: false) == 5
+       && J.cadaLatido(cocinaAbierta: true, coccion: false, otroMira: false) == 2 && J.cadaLatido(cocinaAbierta: false, coccion: false, otroMira: true) == 2,
+       "late cada 15 s quieto, 5 s con una cocción y 2 s con la cocina abierta o el otro mirando")
+revisa(J.latidoQuieto < J.latidoVence, "el latido quieto sigue bajo los 20 s: el otro no toma el Joule por error")
+revisa(J.cadaConsulta(cocinaAbierta: true, esperando: false, coccion: false, hayDueno: false) == 2 && J.cadaConsulta(cocinaAbierta: false, esperando: true, coccion: false, hayDueno: true) == 2
+       && J.cadaConsulta(cocinaAbierta: false, esperando: false, coccion: true, hayDueno: true) == 10 && J.cadaConsulta(cocinaAbierta: false, esperando: false, coccion: false, hayDueno: true) == 30
+       && J.cadaConsulta(cocinaAbierta: false, esperando: false, coccion: false, hayDueno: false) == nil,
+       "el otro aparato pregunta cada 2 s con la cocina o una orden, 10 s con una cocción, 30 s si sabe del dueño y si no, nada")
+revisa(J.duenoDelHub(["id": "ipad-1", "aparato": "ipad", "hace_s": 3]) == J.Dueno(id: "ipad-1", aparato: "ipad", hace: 3) && J.duenoDelHub(["aparato": "ipad"]) == nil && J.duenoDelHub(nil) == nil,
+       "el dueño del Hub se lee; sin id, no hay")
+revisa(J.ordenValida(["id": "o1", "que": "iniciar", "temp_c": 56, "minutos": 120, "receta": "Hamburguesa", "edad_s": 3])
+       == J.OrdenRemota(id: "o1", que: "iniciar", tempC: 56, minutos: 120, receta: "Hamburguesa"), "una orden de iniciar buena")
+revisa(J.ordenValida(["id": "o2", "que": "abrir_puerta", "edad_s": 1]) == nil, "fuera de la lista cerrada: no")
+revisa(J.ordenValida(["id": "o3", "que": "parar", "edad_s": 30]) == nil && J.ordenValida(["id": "o3", "que": "parar"]) == nil, "caducada a los 30 s (o sin edad): no")
+revisa(J.ordenValida(["id": "o4", "que": "temperatura", "temp_c": 120, "edad_s": 1]) == nil && J.ordenValida(["id": "o4", "que": "temperatura", "temp_c": 10, "edad_s": 1]) == nil,
+       "la temperatura fuera de 20 a 99 °C se rechaza, no se acota")
+revisa(J.ordenValida(["id": "o5", "que": "tiempo", "minutos": 5000, "edad_s": 1]) == nil && J.ordenValida(["id": "o5", "que": "tiempo", "edad_s": 1]) == nil, "el tiempo fuera de 72 h, o sin tiempo: no")
+revisa(J.ordenValida(["id": "o6", "que": "iniciar", "edad_s": 1]) == nil && J.ordenValida(["que": "parar", "edad_s": 1]) == nil, "iniciar sin temperatura, o sin id: no")
+revisa(J.ordenValida(["id": "o7", "que": "temperatura", "temp_c": 56.3, "edad_s": 1])?.tempC == 56.5, "la temperatura buena va de medio en medio grado")
+revisa(!J.dejarDeEsperar(desde: t0, ahora: t0.addingTimeInterval(9.9)) && J.dejarDeEsperar(desde: t0, ahora: t0.addingTimeInterval(10)), "la pantalla espera la respuesta 10 s")
+
 print(fallos == 0 ? "Joule: todo bien" : "Joule: \(fallos) fallos")
 exit(fallos == 0 ? 0 : 1)

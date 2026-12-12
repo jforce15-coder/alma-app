@@ -78,6 +78,8 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
     static var porAbrir: (destino: NotifPush.Destino, texto: String)?
     func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler fin: @escaping () -> Void) {
         let u = r.notification.request.content.userInfo
+        // Tocaron la alarma de la cocción: ya se enteró; al abrir la app no vuelve a sonar (CoccionJoule.swift).
+        if (u["joule"] as? String) == "joule.fin" { DispatchQueue.main.async { CoccionJoule.shared.pararAlarma() }; fin(); return }
         if r.actionIdentifier != UNNotificationDismissActionIdentifier, let d = NotifPush.destino(u) {
             let titulo = NotifPush.datos(u)?.titulo ?? (u["titulo"] as? String ?? "")
             let texto = NotifPush.pregunta(titulo: titulo)
@@ -98,6 +100,9 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
     /// ni banner ni sonido, así nada se encima a su voz.
     func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification,
                                 withCompletionHandler fin: @escaping (UNNotificationPresentationOptions) -> Void) {
+        // El fin de la cocción del Joule con la app abierta: suena la alarma de adentro, con «Parar» (CoccionJoule.swift).
+        // Va antes que el Modo compañero: la alarma suena en los dos aparatos (un Joule, dos aparatos).
+        if (n.request.content.userInfo["joule"] as? String) == "joule.fin" { DispatchQueue.main.async { CoccionJoule.shared.llegoElFin() }; fin([]); return }
         if Companero.shared.callaAvisos { fin([]); return }   // iPad con el Modo compañero: ni banner ni sonido (Juan, 19-nov-2026)
         // En una llamada (Juan, 27-nov-2026: «las notificaciones no deben cortar la llamada»): se ve, pero sin sonido.
         let callar = !MomentoAviso.puedeSonar(enLlamada: VozNativa.enLlamadaAhora)
