@@ -9,7 +9,8 @@ import SwiftUI
 ///   anillo_estado con mostrar. A pantalla completa: en el iPhone, NavigationStack (las tarjetas y, al tocar una, su
 ///   detalle); en el iPad, NavigationSplitView (la lista a la izquierda y el detalle a la derecha).
 /// · Claro y oscuro (WColor), Dynamic Type (WTipo) y con «reducir movimiento» el anillo de la batería no se anima.
-/// · Sin roca: es una pantalla de ajustes (una roca por pantalla, y aquí no hace falta).
+/// · Sin roca: es una pantalla de ajustes (una roca por pantalla, y aquí no hace falta). La excepción es el detalle del
+///   estabilizador: su «Calibrar» es el botón roca que abre el flujo guiado (Nivelador.swift, CalibrarVista), la única roca ahí; «Definir mi centro» abre CentroVista.
 /// · Las fotos son un dibujo propio; Juan toca la foto en el detalle para poner la suya (se guarda solo en el teléfono).
 /// · Nada se inventa: la batería de lentes y audífonos dice «no disponible» porque iOS no la da a las apps (Lentes.swift).
 struct WearablesVista: View {
@@ -19,6 +20,7 @@ struct WearablesVista: View {
     @ObservedObject private var anillo = AnilloAlma.shared
     @ObservedObject private var lentes = Lentes.shared
     @ObservedObject private var m = WearablesModelo.shared
+    @ObservedObject private var estab = EstabilizadorServicio.shared   // la tarjeta del estabilizador cambia con su conexión
     @State private var sel: String?
     @State private var ruta: [String] = []
 
@@ -91,6 +93,7 @@ struct WearablesVista: View {
         case "anillo": AnilloDetalle()
         case "lentes": LentesDetalle()
         case "agregar": AgregarWearable()
+        case WearablesReglas.idEstabilizador: EstabilizadorDetalle()
         default: AudioDetalle(id: id)
         }
     }
@@ -135,6 +138,12 @@ final class WearablesModelo: ObservableObject {
         return l.sonSalida ? "El audio sale por aquí" : l.conectados ? "Conectados" : "Sin conectar"
     }
 
+    static var estadoEstabilizador: String {
+        let s = EstabilizadorServicio.shared
+        return WearablesReglas.estadoEstabilizador(guardado: EstabilizadorServicio.hayGuardado, activo: s.activo, conectado: s.conectado,
+                                                   calibrado: s.calibracion != nil)
+    }
+
     /// Todos, con lo que se sabe de cada uno (la pantalla y Ajustes, en el estado de la voz: VozNativa.resumen).
     var lista: [WearablesReglas.Wearable] {
         let a = AnilloAlma.shared, l = Lentes.shared
@@ -146,6 +155,11 @@ final class WearablesModelo: ObservableObject {
             let en = vistos.contains(n)
             r.append(WearablesReglas.Wearable(id: WearablesReglas.idAudio(n), tipo: .audio, nombre: n, corto: n, conectado: en, bateria: nil,
                                               estado: WearablesReglas.estadoAudio(salida: salida == n, conectado: en)))
+        }
+        // El estabilizador, cuando el explorador ya lo guardó (antes se agrega desde «Agregar»). Sin batería: no se sabe leer.
+        if EstabilizadorServicio.hayGuardado {
+            r.append(WearablesReglas.Wearable(id: WearablesReglas.idEstabilizador, tipo: .estabilizador, nombre: "Osmo Mobile 3", corto: "Estabilizador",
+                                              conectado: EstabilizadorServicio.shared.conectado, bateria: nil, estado: Self.estadoEstabilizador))
         }
         return r
     }
@@ -296,6 +310,7 @@ struct AroBateria: View {
         case .anillo: DibujoAnillo()
         case .lentes: Image(systemName: "eyeglasses").resizable().scaledToFit().fontWeight(.light).foregroundStyle(WColor.tinta)
         case .audio: Image(systemName: "headphones").resizable().scaledToFit().fontWeight(.light).foregroundStyle(WColor.tinta)
+        case .estabilizador: DibujoEstabilizador()
         }
     }
 }
@@ -710,6 +725,16 @@ struct AgregarWearable: View {
                     }
                 }
             }
+            if !EstabilizadorServicio.hayGuardado {
+                WGrupo(titulo: "Estabilizador", pie: "El DJI Osmo Mobile 3: Alma lo pone en reposo, pasa a Sport y gira la pantalla contigo.") {
+                    NavigationLink { EstabilizadorDetalle() } label: {
+                        WFila(ico: "gyroscope", color: Color(hex: 0x7F98C2), t: "Estabilizador DJI Osmo", sub: "Conectarlo y calibrarlo") {
+                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(WColor.suave.opacity(0.7))
+                        }
+                    }
+                    .buttonStyle(FilaPresion())
+                }
+            }
             WGrupo(titulo: "Conectar otro") {
                 WFila(ico: "airplayaudio", color: Tinta.peach, t: "Elegir salida de audio", sub: "Los que ya emparejaste en el iPhone") { ElegirSalida().frame(width: 36, height: 36) }
                 WLinea()
@@ -717,5 +742,119 @@ struct AgregarWearable: View {
             }
         }
         .onAppear { m.mirar() }
+    }
+}
+
+// MARK: - Detalle del estabilizador
+
+/// El estabilizador en Wearables (Juan, 11-dic-2026: «sacarlo de Diagnóstico y ponerlo en Wearables; el explorador técnico
+/// puede quedar dentro como Avanzado»): su estado, la calibración con el nivelador (el botón roca), el Servicio del
+/// estabilizador y, en Avanzado, el Explorador del estabilizador (Estabilizador.swift).
+struct EstabilizadorDetalle: View {
+    @ObservedObject private var s = EstabilizadorServicio.shared
+    @ObservedObject private var teSigue = AlmaTeSigue.shared
+    @ObservedObject private var gestos = GestosMano.shared
+    @State private var nivelar = false
+    @State private var definirCentro = false
+
+    var body: some View {
+        DetalleMarco(titulo: "Estabilizador") {
+            CabezaDetalle(id: WearablesReglas.idEstabilizador, titulo: "Osmo Mobile 3", estado: WearablesModelo.estadoEstabilizador,
+                          conectado: s.conectado, bateria: nil) { DibujoEstabilizador() }
+            if !EstabilizadorServicio.hayGuardado {
+                WGrupo(pie: "Enciéndelo, cierra la app Mimo y abre Avanzado → Explorador: toca el tuyo en la lista. Desde ahí Alma lo busca sola.") {
+                    WFila(ico: "link", color: Tinta.peach, t: "Tu estabilizador aún no está conectado a Alma")
+                }
+            }
+
+            WGrupo(titulo: "Calibración", pie: "Como en la app de DJI: quieto en una mesa, el estabilizador mira hacia todos lados y la roca es el nivelador del ajuste fino. Al final defines tu centro.") {
+                Button { UIImpactFeedbackGenerator(style: .soft).impactOccurred(); nivelar = true } label: {
+                    HStack(spacing: 12) {
+                        RocaAlma(diametro: RocaTokens.Tam.chat)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Calibrar").font(WTipo.sans(15))
+                            Text(Nivelador.resumen(s.calibracion)).font(WTipo.sans(12)).foregroundStyle(WColor.suave).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(WColor.suave.opacity(0.7))
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 52).contentShape(Rectangle())
+                }
+                .buttonStyle(FilaPresion())
+                .accessibilityLabel("Calibrar, " + Nivelador.resumen(s.calibracion))
+                if s.calibracion != nil {
+                    WLinea()
+                    WAccion(ico: "arrow.uturn.backward", color: Color(hex: 0x8E8A86), t: "Borrar la calibración") { s.borrarCalibracion() }
+                }
+            }
+
+            WGrupo(titulo: "Tu centro", pie: "Alma mantiene la pantalla mirándote mientras está abierta. Doble presión del gatillo: nuevo centro donde estás mirando (también «Nuevo centro en Alma» con Siri).") {
+                Button { UIImpactFeedbackGenerator(style: .soft).impactOccurred(); definirCentro = true } label: {
+                    WFila(ico: "scope", color: Tinta.peach, t: "Definir mi centro", sub: Centro.texto(s.centroGuardado)) {
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(WColor.suave.opacity(0.7))
+                    }
+                }
+                .buttonStyle(FilaPresion())
+                WLinea()
+                WFila(ico: "lock.circle.fill", color: WColor.verde, t: "Mantener mi centro", sub: s.centroGuardado == nil ? "Primero define tu centro" : "Corrige si se cae o se va para un lado") {
+                    Toggle("Mantener mi centro", isOn: Binding(get: { s.mantener }, set: { s.ponerMantener($0) })).labelsHidden().tint(Tinta.peach)
+                }
+                if s.centroGuardado != nil {
+                    WLinea()
+                    WAccion(ico: "scope", color: Color(hex: 0x8E8A86), t: "Nuevo centro donde mira ahora") { s.nuevoCentroAhora(por: "Nuevo centro") }
+                    WLinea()
+                    WAccion(ico: "arrow.uturn.backward", color: Color(hex: 0x8E8A86), t: "Borrar el centro") { s.borrarCentro() }
+                }
+            }
+
+            // Alma te sigue (Juan, 11-dic-2026; AlmaTeSigue.swift): el mismo interruptor que el iconito de la cámara.
+            WGrupo(titulo: "Alma te sigue", pie: "Con Alma abierta, la cámara frontal ve dónde estás y el estabilizador te sigue. Solo números en tu teléfono: no graba ni envía imágenes. El iconito de arriba lo apaga o lo prende; mantenlo presionado para ver la cámara. Mientras Alma habla, asiente al ritmo de la roca.") {
+                WFila(ico: "viewfinder", color: Tinta.peach, t: "Seguirme", sub: teSigue.seguirme ? (teSigue.porQueNo.map { "En pausa: " + $0 } ?? "La cámara te sigue") : "Apagado: solo la cabeza de Alma") {
+                    Toggle("Seguirme", isOn: Binding(get: { teSigue.seguirme }, set: { teSigue.ponerSeguirme($0) })).labelsHidden().tint(Tinta.peach)
+                }
+            }
+
+            // Gestos con la mano (Juan, 12-dic-2026; GestosMano.swift): la misma cámara, solo con el estabilizador conectado.
+            WGrupo(titulo: "Gestos con la mano", pie: "Con el estabilizador conectado y Alma abierta: junta el índice y el pulgar y sostenlo para hablarle (al soltar se manda; en una conversación, Alma se calla y te escucha). La mano abierta hacia la cámara la calla. La cámara solo mira tu mano aquí en el teléfono: no graba ni envía imágenes.") {
+                WFila(ico: "hand.pinch.fill", color: Tinta.peach, t: "Gestos con la mano", sub: gestos.ajuste ? (gestos.porQueNo.map { "En pausa: " + $0 } ?? "Pellizco para hablar · mano abierta para callar") : "Apagado") {
+                    Toggle("Gestos con la mano", isOn: Binding(get: { gestos.ajuste }, set: { gestos.ponerAjuste($0) })).labelsHidden().tint(Tinta.peach)
+                }
+            }
+
+            WGrupo(titulo: "Servicio del estabilizador", pie: "Con Alma abierta: reposo a los \(Int(Estab.Reposo.tras / 60)) min sin uso, Sport al moverse mucho y la pantalla gira con M ×2.") {
+                WFila(ico: "bolt.circle.fill", color: WColor.verde, t: "Servicio", sub: s.conectado ? "Conectado" : (EstabilizadorServicio.hayGuardado ? "Esperando al estabilizador" : "Se activa al guardarlo")) {
+                    Toggle("Servicio", isOn: Binding(get: { s.activo }, set: { s.ponerActivo($0) })).labelsHidden().tint(Tinta.peach)
+                }
+            }
+
+            WGrupo(titulo: "Avanzado") {
+                NavigationLink { EstabilizadorVista() } label: {
+                    WFila(ico: "stethoscope", color: Color(hex: 0x8E8A86), t: "Explorador del estabilizador", sub: "Lo técnico: el canal de DJI, los giros, la segunda vuelta y el registro al Hub") {
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(WColor.suave.opacity(0.7))
+                    }
+                }
+                .buttonStyle(FilaPresion())
+            }
+
+            if !s.notas.isEmpty {
+                WGrupo(titulo: "Lo último") {
+                    ForEach(Array(s.notas.prefix(5).enumerated()), id: \.offset) { i, n in
+                        if i > 0 { WLinea(sangria: 14) }
+                        WFila(t: n)
+                    }
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $nivelar) { CalibrarVista() }
+        .fullScreenCover(isPresented: $definirCentro) { CentroVista() }
+    }
+}
+
+/// El estabilizador dibujado (SF Symbols) en tinta, con el brillo del atardecer, como los lentes.
+struct DibujoEstabilizador: View {
+    var body: some View {
+        Image(systemName: "gyroscope").resizable().scaledToFit()
+            .foregroundStyle(LinearGradient(colors: [Tinta.tinta, RocaAlma.atardecer[0]], startPoint: .top, endPoint: .bottom))
+            .fontWeight(.light)
     }
 }

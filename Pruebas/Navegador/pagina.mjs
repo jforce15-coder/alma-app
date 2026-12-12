@@ -199,6 +199,89 @@ const motivo = p => p.evaluate(() => window.__almaPrivada().motivo);
   await oculta.close(); await p.close();
 }
 
+// Pedidos (PedidosYa, 7-dic-2026): ver un pedido solo lee (sin ⚠), las tarjetas sin enlace se ven y se tocan, y si algo
+// tapa el toque Alma lo dice. Página de ejemplo, sin datos reales.
+{
+  const p = await abrir('<h1>Mis pedidos</h1>' +
+    '<a id="ped" href="/order-details?orderId=111&origin=myOrders">Restaurante de prueba · Entregado · Pago con tarjeta · Q120</a>' +
+    '<div class="card" id="card" style="cursor:pointer;padding:16px;border:1px solid #ccc"><b>Otro restaurante</b><p>Entregado · Q80</p></div>' +
+    '<a href="/checkout">Pagar ahora</a><button>Repetir pedido y pagar</button>' +
+    '<script>window.__toques = 0; document.getElementById("card").addEventListener("click", () => window.__toques++); document.getElementById("ped").addEventListener("click", ev => { ev.preventDefault(); window.__abrio = 1; });</script>');
+  const r = await manos(p, 'leer');
+  const linea = re => r.elementos.find(l => re.test(l)) || '';
+  revisa(/Restaurante de prueba/.test(linea(/Restaurante de prueba/)) && !/⚠/.test(linea(/Restaurante de prueba/)), 'un pedido (order-details) no lleva ⚠');
+  revisa(/tarjeta · Otro restaurante/.test(linea(/Otro restaurante/)) && !/⚠/.test(linea(/Otro restaurante/)), 'la tarjeta sin enlace sale como «tarjeta», sin ⚠');
+  revisa(/⚠/.test(linea(/Pagar ahora/)), '«Pagar ahora» (checkout) sí lleva ⚠');
+  revisa(/⚠/.test(linea(/Repetir pedido y pagar/)), '«Repetir pedido y pagar» sí lleva ⚠');
+  const t1 = await manos(p, 'tocar', { id: linea(/Restaurante de prueba/).split(' · ')[0] });
+  revisa(t1.ok === true && !t1.necesita_permiso && await p.evaluate(() => window.__abrio === 1), 'tocar el pedido lo toca sin pedir permiso');
+  const t2 = await manos(p, 'tocar', { id: linea(/Otro restaurante/).split(' · ')[0] });
+  revisa(t2.ok === true && await p.evaluate(() => window.__toques) === 1, 'tocar la tarjeta dispara su clic');
+  const t3 = await manos(p, 'tocar_texto', { texto: 'Entregado' });
+  revisa(t3.ok === true && !t3.riesgo, 'tocar_texto «Entregado» no responde riesgo');
+  await p.close();
+  // El Macro en una lista sin enlaces: cuenta las tarjetas (todas o las de un mes) y las toca por su orden.
+  const m = await abrir('<h1>Mis pedidos</h1>' + [['5 de dic', 'A'], ['30 de nov', 'B'], ['29 de nov', 'C'], ['28 de nov', 'D']].map(([f, n]) =>
+    '<div class="c" data-n="' + n + '" style="cursor:pointer;padding:60px 16px;border:1px solid #ccc"><span>Entregado</span> <b>' + f + '</b> Tienda ' + n + ' Q 80.10 <button>Opinar</button><button>Repetir</button></div>').join('') +
+    '<script>window.__t = []; document.querySelectorAll(".c").forEach(c => c.addEventListener("click", ev => { if (ev.target.tagName !== "BUTTON") window.__t.push(c.dataset.n); }));</script>');
+  const c0 = await manos(m, 'tarjetas', {}), c1 = await manos(m, 'tarjetas', { filtro: 'de nov' });
+  revisa(c0.cuantas === 4 && c1.cuantas === 3 && /30 de nov/.test(c1.muestra[0]), 'el Macro cuenta las tarjetas: 4 en total, 3 «de nov»');
+  const k1 = await manos(m, 'tocar_tarjeta', { filtro: 'de nov', n: 1 });
+  revisa(k1.ok === true && /29 de nov/.test(k1.texto) && (await m.evaluate(() => window.__t.join())) === 'C', 'toca la segunda de noviembre (y no un botón de adentro), y devuelve su texto');
+  const k9 = await manos(m, 'tocar_tarjeta', { filtro: 'de nov', n: 9 });
+  revisa(k9.ok === false && k9.falta === true && k9.hay === 3 && (await m.evaluate(() => window.__t.length)) === 1, 'si esa tarjeta no ha cargado, no toca nada y lo dice');
+  await m.close();
+  const q = await abrir('<div style="height:900px"></div><div id="card" style="cursor:pointer;padding:16px">Otro restaurante · Entregado · Q80</div><div style="height:900px"></div>' +
+    '<div id="tapa" style="position:fixed;left:0;right:0;top:0;bottom:0;background:#fff">Abre la app <button>Ahora no</button></div>');
+  const rq = await manos(q, 'leer');
+  const id = (rq.elementos.find(l => /Otro restaurante/.test(l)) || '').split(' · ')[0];
+  const t4 = await manos(q, 'tocar', { id });
+  revisa(t4.tapado === true && /Ahora no|Abre la app/.test(t4.tapado_por || '') && !!t4.id_tapa, 'con un aviso encima, tocar dice qué lo tapa (sin tocar)');
+  await q.close();
+  // 7-dic-2026: el recorrido se quedó en 16 de ~100 pedidos. Una lista larga como la de PedidosYa: carga de 10 en 10 al bajar y
+  // solo deja en la página el tramo que se ve (quita los de arriba). Al volver de un pedido, la lista empieza otra vez arriba.
+  // El recorrido tiene que tocar cada tarjeta de noviembre una vez, sin repetir, y terminar al final. Datos inventados.
+  for (const caja of [false, true]) {
+    const larga = await abrir('<h1>Mis pedidos</h1>' + (caja ? '<div id="caja" style="height:700px;overflow-y:auto">' : '<div id="caja">') + '<div id="arriba"></div><div id="v"></div><div id="abajo"></div></div><script>' +
+      'const C = ' + (caja ? 'caja' : 'null') + ', Y = () => C ? C.scrollTop : scrollY, ALTURA = () => C ? C.clientHeight : innerHeight, TOTAL = () => C ? C.scrollHeight : document.body.scrollHeight;' +
+      'const T = []; for (let i = 0; i < 5; i++) T.push((5 - i) + " de dic"); for (let i = 0; i < 60; i++) T.push((30 - Math.floor(i / 2)) + " de nov");' +
+      'for (let i = 0; i < 4; i++) T.push("31 de oct"); for (let i = 0; i < 6; i++) T.push((20 - i) + " de sep"); for (let i = 0; i < 20; i++) T.push((30 - i) + " de nov");' +
+      'const ALTO = 120; let cargadas = 10; window.__t = [];' +
+      'function pinta() { const de = Math.max(0, Math.floor(Y() / ALTO) - 3), a = Math.min(cargadas, de + 16);' +
+      '  arriba.style.height = (de * ALTO) + "px"; abajo.style.height = ((cargadas - a) * ALTO) + "px";' +
+      '  v.innerHTML = ""; for (let i = de; i < a; i++) { const c = document.createElement("div"); c.style.cssText = "cursor:pointer;height:" + (ALTO - 2) + "px;border:1px solid #ccc";' +
+      '    c.innerHTML = "<span>Entregado</span> <b>" + T[i] + "</b> Tienda " + i + " Q " + (10 + i) + ".50 <button>Repetir</button>"; c.onclick = ev => { if (ev.target.tagName !== "BUTTON") window.__t.push(i); }; v.appendChild(c); }' +
+      '  if (Y() + ALTURA() > TOTAL() - 200 && cargadas < T.length) setTimeout(() => { cargadas = Math.min(T.length, cargadas + 10); pinta(); }, 50); }' +
+      '(C || window).addEventListener("scroll", pinta); pinta(); window.__volver = () => { cargadas = 10; if (C) C.scrollTop = 0; scrollTo(0, 0); pinta(); };</script>');
+    // Misma regla que MacroReglas.trasFalta: baja mientras se mueva; quieta 4 vueltas → UNA vez arriba a repasar; luego, fin.
+    const claves = []; let vueltas = 0, quieta = 0, repasada = false, arriba = false, fin = false;
+    while (vueltas++ < 3000) {
+      const r = await manos(larga, 'tocar_nueva', { filtro: 'de nov', hechas: claves, desde_arriba: arriba }); arriba = false;
+      if (r.ok) { claves.push(r.clave); quieta = 0; repasada = false; await larga.evaluate(() => window.__volver()); continue; }
+      if (!r.falta) break;
+      if (r.corte) { if (repasada) { fin = true; break; } repasada = true; quieta = 0; arriba = true; }   // pasó el bloque del mes
+      else if (r.movio) quieta = 0; else if (++quieta >= 4) { if (repasada) { fin = true; break; } repasada = true; quieta = 0; arriba = true; }
+      await new Promise(z => setTimeout(z, 120));
+    }
+    const tocadas = await larga.evaluate(() => window.__t);
+    revisa(fin && tocadas.length === 60 && new Set(tocadas).size === 60 && tocadas.every(i => i >= 5 && i < 65), (caja ? 'en un recuadro con su propio desplazamiento: ' : '') + 'lista larga que quita lo de arriba: toca las 60 de noviembre una vez cada una y termina al pasar el mes, sin seguir al noviembre del año anterior (tocó ' + tocadas.length + ')');
+    revisa(new Set(claves).size === 60 && claves.every(k => /de nov/.test(k)), (caja ? '(recuadro) ' : '') + '…recordando cada una por su texto (las que la página se saltó entran en el repaso, al final)');
+    await larga.close();
+  }
+  // Atado al año (8-dic-2026): si la tarjeta dice el año, la de otro año no calza aunque traiga «de nov»; y pasado el
+  // bloque, tocar_nueva avisa el corte en vez de bajar. Datos inventados.
+  const anios = await abrir('<h1>Mis pedidos</h1>' + ['2 de dic de 2026', '30 de nov de 2026', '29 de nov de 2026', '30 de nov de 2025', '29 de nov de 2025', '28 de nov de 2025'].map((f, n) =>
+    '<div class="c" data-n="' + n + '" style="cursor:pointer;padding:40px 16px;border:1px solid #ccc"><span>Entregado</span> <b>' + f + '</b> Tienda ' + n + ' Q 2025.50</div>').join('') +
+    '<script>window.__t = []; document.querySelectorAll(".c").forEach(c => c.addEventListener("click", () => window.__t.push(Number(c.dataset.n))));</script>');
+  const ca = [], ra = [];
+  for (let k = 0; k < 5; k++) { const r = await manos(anios, 'tocar_nueva', { filtro: 'de nov', hechas: ca, anio: 2026 }); ra.push(r); if (r.ok) ca.push(r.clave); else break; }
+  const ta = await anios.evaluate(() => window.__t);
+  revisa(ta.join() === '1,2' && ra[2] && ra[2].falta === true && ra[2].corte === true, 'atado al año: toca solo noviembre de 2026 y avisa el corte, sin bajar a 2025 (tocó ' + ta.join() + ')');
+  const sinAnio = await manos(anios, 'tarjetas', { filtro: 'de nov' });
+  revisa(sinAnio.cuantas === 5, 'sin año pedido, contar sigue viendo todas las «de nov» (5)');
+  await anios.close();
+}
+
 await navegador.close(); servidor.close();
 console.log(fallos ? 'FALLARON ' + fallos : 'OK: el JS del Navegador de Alma');
 process.exit(fallos ? 1 : 0);

@@ -125,4 +125,13 @@ enum AgenteVoz: String, Equatable {
         if codigo == "sin_agente" || error.contains("todavía no está listo") || error.contains("todavia no esta listo") { return .decir(sinClaudio) }
         return .decir(noPase)
     }
+
+    /// Lo que Juan dijo mientras la app cambiaba a Claudio (guardia 11-dic-2026, Hub #1543): va a Claudio como su primer
+    /// turno. Une lo que tiene letras, separado por un espacio, hasta 400 caracteres; nil si no queda nada.
+    static func dichoAlCambiar(_ textos: [String]) -> String? {
+        let partes = textos.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { $0.rangeOfCharacter(from: .letters) != nil }
+        let t = String(partes.joined(separator: " ").prefix(400))
+        return t.isEmpty ? nil : t
+    }
 }

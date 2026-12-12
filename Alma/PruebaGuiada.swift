@@ -7,8 +7,11 @@ import UIKit
 /// dice es el texto que manda el Hub (el guion es un dato) y lo dice la voz local (la voz gratis o Kokoro); solo si no está
 /// lista, la del iPhone, y queda anotado. Lo que se oye se reconoce en el teléfono y vuelve como texto: el Hub lo entiende
 /// (pruebaOido_), así hay una sola regla para la pantalla y el Modo calle.
-///   { accion: "prueba", que: "hola" }                       → AlmaPruebaGuiada.evento({ tipo: "hola", version })
+///   { accion: "prueba", que: "hola", eventos? }             → AlmaPruebaGuiada.evento({ tipo: "hola", version })
 ///   { accion: "prueba", que: "decir", texto, id, voz? }     → … ({ tipo: "dicho", id }) al terminar de decirlo
+///     y antes, si la página los pidió en «hola» (eventos: ["empieza", "va"]; Hub Decisión 019, la roca y el texto con la
+///     voz que suena): ({ tipo: "empieza", id, duracion? }) cuando el audio EMPIEZA a sonar y ({ tipo: "va", id, i }) con
+///     la palabra que suena (la voz del iPhone)
 ///     voz: alma (si no viene) · claudio · maricarmen: las conversaciones de ejemplo del banco de prueba (Hub #1213)
 ///   { accion: "prueba", que: "escuchar", id, segundos }     → … ({ tipo: "oido", id, texto }) ("" si no oyó nada)
 ///   { accion: "prueba", que: "callar" }
@@ -25,13 +28,16 @@ final class PruebaGuiada: NSObject, AVAudioPlayerDelegate {
     private var reproductor: AVAudioPlayer?
     private let sintetizador = AVSpeechSynthesizer()
     private var idDicho: String?
+    private var pedidos: Set<String> = []   // los eventos que la página entiende (PruebaGuiadaReglas.eventosPedidos)
     private var idOido: String?
     private var oido = ""
     private var desde = Date(), ultimoCambio = Date(), tope: TimeInterval = 8
 
     func manejar(_ d: [String: Any]) {
         switch d["que"] as? String ?? "" {
-        case "hola": alEvento?(["tipo": "hola", "version": 1])
+        case "hola":
+            pedidos = PruebaGuiadaReglas.eventosPedidos(d["eventos"])
+            alEvento?(["tipo": "hola", "version": 2])
         case "decir": decir(d["texto"] as? String ?? "", id: d["id"] as? String ?? "", voz: PruebaGuiadaReglas.voz(d["voz"]))
         case "escuchar": escuchar(id: d["id"] as? String ?? "", segundos: (d["segundos"] as? NSNumber)?.doubleValue ?? 8)
         case "callar": callar()
@@ -52,7 +58,7 @@ final class PruebaGuiada: NSObject, AVAudioPlayerDelegate {
                 guard let self, self.idDicho == id else { return }
                 if let wav, let p = try? AVAudioPlayer(data: wav) {
                     self.reproductor = p; p.delegate = self; p.volume = 1; p.isMeteringEnabled = true
-                    if p.play() { if voz == "alma" { self.seguirNivel(p) }; return }
+                    if p.play() { if voz == "alma" { self.seguirNivel(p) }; self.empezo(id, duracion: p.duration); return }
                 }
                 // La voz local no estaba lista: la del iPhone, de mujer y anotada (nunca la frase).
                 VocesLocales.shared.anotarIphone("prueba guiada: la voz local no estaba lista", modo: "prueba")
@@ -64,6 +70,11 @@ final class PruebaGuiada: NSObject, AVAudioPlayerDelegate {
     }
 
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { termino() }
+
+    /// El audio empezó a sonar: la página enciende ahí la roca y el texto, nunca antes (Hub Decisión 019).
+    private func empezo(_ id: String, duracion: Double?) {
+        if let e = PruebaGuiadaReglas.empieza(id: id, duracion: duracion, pedidos: pedidos) { avisar(e) }
+    }
 
     private func termino() {
         soltarNivel()
@@ -185,6 +196,10 @@ final class PruebaGuiada: NSObject, AVAudioPlayerDelegate {
 }
 
 extension PruebaGuiada: AVSpeechSynthesizerDelegate {
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didStart u: AVSpeechUtterance) { if let id = idDicho { empezo(id, duracion: nil) } }
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, willSpeakRangeOfSpeechString r: NSRange, utterance u: AVSpeechUtterance) {
+        if let id = idDicho, let e = PruebaGuiadaReglas.va(id: id, indice: r.location, pedidos: pedidos) { avisar(e) }
+    }
     func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) { termino() }
     func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) { termino() }
 }

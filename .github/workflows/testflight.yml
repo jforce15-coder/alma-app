@@ -58,6 +58,13 @@ jobs:
           SUMAS
           ls -l Modelos/Calle
 
+      # El vínculo de la llamada con el Hub: 3 intentos solo si el Hub no contestó (Hub #1485).
+      - name: Probar el vínculo de la llamada
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/VinculoReglas.swift Pruebas/Vinculo/main.swift -o /tmp/vinculo
+          /tmp/vinculo
+
       # La lógica pura del oído del Modo calle (ganancia, voces cortas, respaldo, pista): se prueba sola en segundos.
       - name: Probar el oído del Modo calle
         if: env.SUBIR != 'true'
@@ -83,6 +90,18 @@ jobs:
           xcrun swiftc Alma/GuiaCaminoReglas.swift Alma/GuiaPantallaReglas.swift Alma/Guia3DReglas.swift Alma/MapaOSM.swift Alma/FuenteObjetos.swift Pruebas/GuiaCamino/main.swift -o /tmp/guia-camino
           /tmp/guia-camino
 
+      # El estilo del mapa (Juan, 7-dic-2026, banco «Calle clay»: la ciudad de un solo color, negro mate con brillo suave, como
+      # plastilina). EstiloMapaReglas es la única fuente de colores y brillo de la Guía 3D, el minimapa y los mapas de Google y
+      # Apple: ningún Guia*.swift ni Mapa*.swift lleva un color suelto. Lógica pura (valores del banco y contraste de la ruta).
+      - name: Probar estilo del mapa
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'uc\(0x|UIColor\((red|white):|Color\(red:|#colorLiteral|rgb\(0x|"#[0-9A-Fa-f]{6}' Alma/Guia*.swift Alma/Mapa*.swift; then
+            echo "::error::Color suelto en una pantalla de mapa: usa EstiloMapaReglas (EstiloMapa.<token>.ui o .color; los de las tarjetas en EstiloMapa.Panel). Ninguna pantalla de mapa lleva colores propios (Juan, 7-dic-2026)."; exit 1
+          fi
+          xcrun swiftc Alma/EstiloMapaReglas.swift Pruebas/EstiloMapa/main.swift -o /tmp/estilo-mapa
+          /tmp/estilo-mapa
+
       # El Navegador de Alma en sus modos (Hub #773): la pausa de privacidad (contraseña, código, tarjeta,
       # captcha), la tarjeta de datos para copiar (nunca nada privado) y el ritmo humano con tope por sitio. Lógica pura.
       # El karaoke de la llamada (Juan, 2-dic-2026, eligió B): nada antes de que suene, dos renglones que caben y la palabra
@@ -106,11 +125,22 @@ jobs:
         if: env.SUBIR != 'true'
         run: |
           # El micrófono y el colgar por silencio pasan por SoloTextoReglas (no por un «!mudo» suelto que olvide el solo texto).
-          if ! grep -q "SoloTextoReglas.mandaMicrofono(modoTexto" Alma/VozNativa.swift || ! grep -q "SoloTextoReglas.cuelgaPorSilencio(self.modoTexto" Alma/VozNativa.swift || ! grep -q '"solotexto"' Alma/Puente.swift; then
-            echo "::error::Solo texto: el micrófono (SoloTextoReglas.mandaMicrofono), el colgar por silencio (SoloTextoReglas.cuelgaPorSilencio) y el puente «solotexto» tienen que pasar por SoloTextoReglas."; exit 1
+          # El vigía no reabre el micrófono en solo texto ni en mudo (guardia 7-dic-2026).
+          if ! grep -q "SoloTextoReglas.mandaMicrofono(modoTexto" Alma/VozNativa.swift || ! grep -q "SoloTextoReglas.cuelgaPorSilencio(self.modoTexto" Alma/VozNativa.swift || ! grep -q "SoloTextoReglas.vigilaMicrofono(self.modoTexto" Alma/VozNativa.swift || ! grep -q '"solotexto"' Alma/Puente.swift; then
+            echo "::error::Solo texto: el micrófono (SoloTextoReglas.mandaMicrofono), el vigía del micrófono (SoloTextoReglas.vigilaMicrofono), el colgar por silencio (SoloTextoReglas.cuelgaPorSilencio) y el puente «solotexto» tienen que pasar por SoloTextoReglas."; exit 1
           fi
           xcrun swiftc Alma/SoloTextoReglas.swift Pruebas/SoloTexto/main.swift -o /tmp/solo-texto
           /tmp/solo-texto
+      # Latido del socket (guardia 10-dic-2026, cortes 1002 y 1006): sin audio del micrófono, la app manda un trocito de
+      # silencio cada 2 s para que ElevenLabs no cierre la conversación. Lógica pura.
+      - name: Probar el latido del socket
+        if: env.SUBIR != 'true'
+        run: |
+          if ! grep -q "LatidoSocketReglas.latir(" Alma/VozNativa.swift || ! grep -q "LatidoSocketReglas.nota(" Alma/VozNativa.swift; then
+            echo "::error::Latido del socket: el vigía tiene que usar LatidoSocketReglas.latir( y la nota del cierre LatidoSocketReglas.nota(."; exit 1
+          fi
+          xcrun swiftc Alma/LatidoSocketReglas.swift Pruebas/LatidoSocket/main.swift -o /tmp/latido
+          /tmp/latido
       # Nivel parejo en la llamada (Hub #1160 y #1161): la voz de ElevenLabs pasa por la misma nivelación de la voz gratis
       # (VozPocketReglas.nivelar, no una copia), hacia el nivel de fondo de la llamada. Audio sintético. Lógica pura.
       - name: Probar el nivel parejo de la llamada
@@ -125,6 +155,9 @@ jobs:
       - name: Probar el Navegador de Alma
         if: env.SUBIR != 'true'
         run: |
+          if grep -qF '|\/order)/i' Alma/ManosAlma.swift || ! grep -q "var LEER_URL" Alma/ManosAlma.swift; then
+            echo "::error file=Alma/ManosAlma.swift::Ver un pedido o una factura solo lee: RIESGO_URL no lleva «/order» suelto (atrapa order-details de PedidosYa) y LEER_URL tiene que existir."; exit 1
+          fi
           xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Pruebas/Navegador/main.swift -o /tmp/navegador
           /tmp/navegador
 
@@ -145,6 +178,24 @@ jobs:
           fi
           if ! grep -q 'macro.terminarDeEnsenar()' Alma/Macro.swift || ! grep -q '!macro.ensenando' Alma/ContentView.swift; then
             echo "::error file=Alma/Macro.swift::Mientras Juan enseña la macro, la franja necesita el botón Listo (terminarDeEnsenar) y nada puede tapar la página (ni la llamada ni el chat)."; exit 1
+          fi
+          # Mejora continua (Hub specs/2026-12-08-mejora-continua, T2 y T3): al Hub solo va la forma de la Macro guardada
+          # (MacroReglas.paraHub) y el recibo de cada corrida (MacroReglas.reciboCorrida); nunca lo leído de las páginas.
+          if ! grep -q 'alHub("macroGuardada", "forma", MacroReglas.paraHub(r, leccion: leccion))' Alma/Macro.swift || [ "$(grep -c 'self.mandarForma(receta, antes: antes)' Alma/Macro.swift)" -lt 2 ] || ! grep -q 'mandarForma(r, antes: antes)' Alma/Macro.swift; then
+            echo "::error file=Alma/Macro.swift::Cada Macro guardada (recorrido, tarjetas y guía) manda su forma al Hub con MacroReglas.paraHub, nunca la receta ni lo leído."; exit 1
+          fi
+          if ! grep -q 'alHub("macroCorrida", "recibo", r)' Alma/Macro.swift || ! grep -q 'if e == .terminada || e == .quieta, let ini = inicioCorrida { inicioCorrida = nil; mandarRecibo(desde: ini) }' Alma/Macro.swift; then
+            echo "::error file=Alma/Macro.swift::Cada corrida que termina, para o falla deja su recibo (MacroReglas.reciboCorrida) una sola vez."; exit 1
+          fi
+          if grep -n 'alHub(' Alma/Macro.swift | grep -v 'func alHub' | grep -q 'hallazgos\|plan.urls\|texto'; then
+            echo "::error file=Alma/Macro.swift::Al Hub no van hallazgos, enlaces ni textos de las páginas: solo paraHub y reciboCorrida."; exit 1
+          fi
+          # T5 (R-04): al abrir el navegador se piden las directas a prueba; una directa solo reemplaza a su original por
+          # MacroReglas.mejoras (que pasa por MacroReglas.reemplaza: «Funcionó» y una corrida igual o mejor). En Alma/Macro.swift la
+          # directa solo se arma para correrla una vez a prueba (repetir), nunca para guardarla.
+          if ! grep -q 'macro.pedirMejoras()' Alma/ContentView.swift || ! grep -q 'MacroReglas.mejoras(self.recetas, respaldos: self.originales, m, ahora: Date())' Alma/Macro.swift \
+             || [ "$(grep -c 'MacroReglas.directa(' Alma/Macro.swift)" -ne 1 ] || grep -q 'MacroReglas.reemplaza(' Alma/Macro.swift; then
+            echo "::error file=Alma/Macro.swift::La versión directa solo reemplaza a la original con MacroReglas.mejoras (Funcionó y una corrida igual o mejor); se pide al abrir el navegador (macro.pedirMejoras) y en Alma/Macro.swift solo se arma para correrla a prueba."; exit 1
           fi
           xcrun swiftc Alma/MacroReglas.swift Pruebas/Macro/main.swift -o /tmp/macro
           /tmp/macro
@@ -268,6 +319,17 @@ jobs:
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Pruebas/RocaPulso/main.swift -o /tmp/roca-pulso
           /tmp/roca-pulso
 
+      # Vidrio con ahorro de energía (Hub, Decisión 033; Juan, 11-dic-2026): en Modo de bajo consumo la app pone html
+      # data-ahorro="1" en las páginas de Spacio AM y el menú pasa al vidrio básico; al salir lo quita. Lógica pura.
+      - name: Probar el vidrio con ahorro de energía
+        if: env.SUBIR != 'true'
+        run: |
+          if ! grep -q 'NSProcessInfoPowerStateDidChange' Alma/Navegador.swift || ! grep -q 'AhorroReglas.jsPara' Alma/Navegador.swift; then
+            echo "::error::El Navegador tiene que escuchar NSProcessInfoPowerStateDidChange y marcar cada página con AhorroReglas.jsPara (vidrio básico en bajo consumo)."; exit 1
+          fi
+          xcrun swiftc Alma/AhorroReglas.swift Pruebas/Ahorro/main.swift -o /tmp/ahorro
+          /tmp/ahorro
+
       # Modo compañero (Hub #607 T-C1): cuándo se manda al Hub el estado y los subtítulos de la llamada. Lógica pura.
       - name: Probar el modo compañero
         if: env.SUBIR != 'true'
@@ -347,6 +409,33 @@ jobs:
           xcrun swiftc Alma/RespuestaAviso.swift Pruebas/RespuestaAviso/main.swift -o /tmp/respuesta-aviso
           /tmp/respuesta-aviso
 
+      # Responderle a Alma por Siri (Juan, 10-dic-2026): Siri anuncia el aviso con Alma cerrada y, si Juan contesta, la
+      # respuesta llega al chat de Alma (ChatAlma.mandar, lo mismo que «Mándale a Alma»), solo si va para Alma (nunca a
+      # terceros), con el tema del aviso; Siri contesta corto y Alma deja «Listo, lo tomo.». Apple solo le pasa el intent a la
+      # app con el permiso de Siri, INIntentsSupported y varias escenas (Alma cierra la ventana de más). Lógica pura.
+      - name: Probar la respuesta por Siri
+        if: env.SUBIR != 'true'
+        run: |
+          grep -qE '^\s+com\.apple\.developer\.siri:\s*true\s*$' project.yml \
+            || { echo "::error file=project.yml::Falta el permiso com.apple.developer.siri: Siri no le pasaría a Alma la respuesta a un aviso."; exit 1; }
+          grep -A1 -E '^\s+INIntentsSupported:\s*$' project.yml | grep -qE '^\s+- INSendMessageIntent\s*$' \
+            || { echo "::error file=project.yml::El Info.plist de la app tiene que declarar INIntentsSupported con INSendMessageIntent."; exit 1; }
+          grep -qE '^\s+NSSiriUsageDescription:\s*\S' project.yml \
+            || { echo "::error file=project.yml::Falta NSSiriUsageDescription: pedir el permiso de Siri cerraría la app."; exit 1; }
+          grep -A1 -E '^\s+UIApplicationSceneManifest:\s*$' project.yml | grep -qE 'UIApplicationSupportsMultipleScenes:\s*true' \
+            || { echo "::error file=project.yml::Apple solo llama a application(_:handlerFor:) si la app declara varias escenas (UIApplicationSupportsMultipleScenes: true)."; exit 1; }
+          if ! grep -q '@UIApplicationDelegateAdaptor(AlmaDelegado.self)' Alma/AlmaApp.swift || ! grep -q 'intent is INSendMessageIntent ? RespuestaSiri() : nil' Alma/RespuestaSiri.swift \
+             || ! grep -q 'RespuestaSiriReglas.ventanaDeMas(otras: otras)' Alma/RespuestaSiri.swift; then
+            echo "::error file=Alma/RespuestaSiri.swift::La respuesta por Siri entra por AlmaDelegado (en AlmaApp con @UIApplicationDelegateAdaptor), que da RespuestaSiri para INSendMessageIntent y deja una sola ventana."; exit 1
+          fi
+          # Solo para Alma y por el mismo envío de «Mándale a Alma» (una sola función que habla con opEnviar).
+          if [ "$(grep -c 'RespuestaSiriReglas.esParaAlma(' Alma/RespuestaSiri.swift)" -lt 2 ] || ! grep -q 'ChatAlma.mandar(texto, extra: RespuestaSiriReglas.pedido(' Alma/RespuestaSiri.swift \
+             || grep -q '"opEnviar"' Alma/RespuestaSiri.swift || [ "$(grep -c '"opEnviar"' Alma/IntentsAlma.swift)" -ne 1 ]; then
+            echo "::error file=Alma/RespuestaSiri.swift::La respuesta por Siri solo se acepta si va para Alma (RespuestaSiriReglas.esParaAlma al resolver y al manejar) y se manda con ChatAlma.mandar (una sola función con opEnviar)."; exit 1
+          fi
+          xcrun swiftc Alma/RespuestaSiriReglas.swift Pruebas/RespuestaSiri/main.swift -o /tmp/respuesta-siri
+          /tmp/respuesta-siri
+
       # Modo instrucción (Juan, 5-dic-2026; Hub apps-script/vozmodo.js): la roca pasa del micrófono al cuadrado, «calle» va
       # con instruccion y sin audio, y lo que contesta Alma llega como notificación (nunca voz ni llamada). Lógica pura.
       - name: Probar el Modo instrucción
@@ -397,6 +486,9 @@ jobs:
         run: |
           xcrun swiftc Alma/AgenteVoz.swift Alma/ClaudioLocalReglas.swift Pruebas/ClaudioLocal/main.swift -o /tmp/claudio-local
           /tmp/claudio-local
+          # Hub #1543: lo dicho al cambiar pasa a Claudio y su cierre llega a la traza de voz.
+          if ! grep -q 'AgenteVoz.dichoAlCambiar(' Alma/VozNativa.swift; then echo "::error::VozNativa: lo que Juan dice mientras cambia a Claudio debe pasar a Claudio (AgenteVoz.dichoAlCambiar en el arranque de Claudio local)"; exit 1; fi
+          if ! grep -q 'registroFin(' Alma/ClaudioLocal.swift; then echo "::error::ClaudioLocal: al parar con Claudio manda su cierre (ClaudioLocalReglas.registroFin, evento claudio_fin)"; exit 1; fi
       # Voz de respaldo de Alma (Hub #657): cuándo entra (solo con problemas de conexión), cuándo vuelve a su voz, qué va al
       # Hub y lo que se guarda sin internet. Lógica pura.
       - name: Probar la voz de respaldo
@@ -454,6 +546,10 @@ jobs:
         run: |
           xcrun swiftc Alma/AudioCalle.swift Alma/AliceReglas.swift Pruebas/ModoAlice/main.swift -o /tmp/modo-alice
           /tmp/modo-alice
+          # En línea (Alma/AliceEnLinea.swift, Juan 12-dic-2026): lo que enciende el micrófono solo desde la página principal, y la
+          # app avisa a la página que sabe hacerlo (aliceEnLinea en el estado de la voz).
+          grep -q 'soloMarcoPrincipal(p) || m.frameInfo.isMainFrame' Alma/Puente.swift || { echo "::error::Puente: el Modo Alice en línea debe revisar el marco principal (AliceReglas.soloMarcoPrincipal)"; exit 1; }
+          grep -q '"aliceEnLinea": true' Alma/VozNativa.swift || { echo "::error::VozNativa: falta la bandera aliceEnLinea en el estado"; exit 1; }
       # La voz local con Kokoro (Juan, 17-nov-2026): los fonemas en español sin espeak (latino y España), números y siglas,
       # el archivo de la voz (.bin / .npy), el catálogo, por frases y cuándo cae a la voz del iPhone. Lógica pura.
       - name: Probar la voz local con Kokoro
@@ -550,6 +646,40 @@ jobs:
           xcrun swiftc Alma/AnilloDatos.swift Pruebas/AnilloDatos/main.swift -o /tmp/anillo-datos
           /tmp/anillo-datos
 
+      # El sous vide Joule original por Bluetooth (Juan, 12-dic-2026; Joule.swift, alma/cocina.html del Hub): los bytes de cada
+      # mensaje contra los de joule-ble (Apache-2.0), leer el feed, el paso que se muestra y el registro sin la llave. Lógica pura.
+      - name: Probar el Joule
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/JouleReglas.swift Pruebas/Joule/main.swift -o /tmp/joule
+          /tmp/joule
+          grep -q 'Licencia Apache 2.0' Alma/JouleReglas.swift || { echo "::error file=Alma/JouleReglas.swift::El encabezado lleva el crédito de joule-ble (Apache-2.0)."; exit 1; }
+          if grep -nE 'UserDefaults.*(llave|Llave|secretKey)' Alma/Joule.swift; then echo "::error file=Alma/Joule.swift::La llave del Joule va en el Llavero (Llave), nunca en UserDefaults."; exit 1; fi
+          # Con el Joule real (12-dic-2026) las lecturas vacías no salían en el registro y no se sabía si se leyó 4323.
+          grep -q 'anotar("lee", "vacío")' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::Las lecturas vacías de 4323 se anotan («lee vacío»), nunca se ignoran en silencio."; exit 1; }
+          grep -q 'kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::La llave del Joule va en el Llavero, solo de este iPhone."; exit 1; }
+          grep -A1 'case "joule":' Alma/Puente.swift | grep -q 'guard m.frameInfo.isMainFrame else { return }' || { echo "::error file=Alma/Puente.swift::«joule» calienta agua: solo desde la página principal, nunca desde un iframe."; exit 1; }
+          # La cocción sigue fuera de la página (Juan, 12-dic-2026): restauración de CoreBluetooth y la cocción en Alma/CoccionJoule.swift.
+          grep -q 'CBCentralManagerOptionRestoreIdentifierKey: JouleReglas.restaurar' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::El Joule usa la restauración de CoreBluetooth (JouleReglas.restaurar) para seguir con la app en segundo plano."; exit 1; }
+          grep -q 'CoccionJoule.shared.alAbrir' Alma/RespuestaSiri.swift || { echo "::error file=Alma/RespuestaSiri.swift::Al abrir la app, la cocción del Joule se retoma (Alma/CoccionJoule.swift, alAbrir)."; exit 1; }
+          # Las órdenes del otro aparato mueven un aparato que calienta agua: se revisan otra vez antes de tocar el Joule.
+          grep -q 'guard let o = R.ordenValida(d) else' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::Una orden remota pasa por JouleReglas.ordenValida (lista cerrada, límites, 30 s) antes de ejecutarse."; exit 1; }
+          # El registro al Hub va sin el nombre del Joule (registroParaHub), nunca crudo.
+          grep -q 'let limpio = R.registroParaHub(lineas, nombres: nombres)' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::El registro que va al Hub pasa por JouleReglas.registroParaHub."; exit 1; }
+
+      # Alma se queda en la Cocina (Juan, 12-dic-2026; Hub js/alma-cocina.js): la llamada sin salir de la página, con lo que
+      # se ve como contexto, y el cambio de tema (tema_cocina) pasa a la página, que decide si va al inicio o vuelve.
+      - name: Probar Alma en la Cocina
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/CocinaReglas.swift Pruebas/Cocina/main.swift -o /tmp/cocina
+          /tmp/cocina
+          grep -q 'v.contextoPagina(d\["contexto"\]' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::«hablar» lleva el contexto de la página (contextoPagina), la Cocina lo manda al abrir la llamada."; exit 1; }
+          grep -q 'case "contexto":' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::«contexto»: la Cocina cuenta cada cambio con la llamada abierta."; exit 1; }
+          grep -q 'verPantalla(t, paso: "Alma sabe lo que se ve en la página")' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::El contexto de la página va por verPantalla (el mismo camino de la lectura de la página), no por otro."; exit 1; }
+          grep -q 'if nombre == CocinaReglas.herramienta' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::tema_cocina se atiende en herramientaCliente y pasa a la página (emitir)."; exit 1; }
+          grep -q '"tema_cocina"' Alma/CoroTrabajoReglas.swift || { echo "::error file=Alma/CoroTrabajoReglas.swift::tema_cocina no espera respuesta: sin música de espera."; exit 1; }
+
       # Wearables (Juan, 17-nov-2026): agregar audífonos sin repetir ni confundirlos con los lentes, la batería sin inventar y
       # lo que va a Ajustes (una tarjeta por wearable). Lógica pura.
       - name: Probar Wearables
@@ -577,6 +707,15 @@ jobs:
           /tmp/franja
           grep -q 'frame(height: FranjaReglas.alto(arriba: arribaVentana))' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::la franja de arriba del inicio debe medir FranjaReglas.alto (si no, tapa los botones de la página)"; exit 1; }
           ! grep -q 'Color.clear.contentShape(Rectangle()).frame(maxWidth: .infinity).frame(height: 28)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::volvió la franja fija de 28 pt debajo de la hora: tapa los botones de arriba de la página"; exit 1; }
+
+      - name: Probar el teclado del iPad
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/TecladoReglas.swift Pruebas/Teclado/main.swift -o /tmp/teclado
+          /tmp/teclado
+          grep -q 'case TecladoReglas.accion:' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::el Puente debe contestar { accion: \"teclado\" } con AlmaEscritorio.teclado (Modo tableta o Modo escritorio)"; exit 1; }
+          grep -q 'forName: Teclado.cambio' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::el Puente debe avisarle a la página cada vez que se conecta o se quita el teclado"; exit 1; }
+          grep -q 'GCKeyboardDidConnect' Alma/Teclado.swift && grep -q 'GCKeyboardDidDisconnect' Alma/Teclado.swift || { echo "::error file=Alma/Teclado.swift::el teclado se mira con los avisos de GameController al conectar y desconectar"; exit 1; }
 
       - name: Probar la rueda de la roca
         if: env.SUBIR != 'true'
@@ -672,6 +811,14 @@ jobs:
           xcrun swiftc Alma/EcoManosLibres.swift Pruebas/EcoManosLibres/main.swift -o /tmp/eco-manos-libres
           /tmp/eco-manos-libres
 
+      # Alma minimizada (Juan, 10-dic-2026): con la app al fondo y un video sonando, Alma se porta como en conferencia, el
+      # video no la corta (filtro del micrófono mientras habla) y el video baja solo mientras ella habla. Lógica pura.
+      - name: Probar Alma minimizada
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/AudioCalle.swift Alma/MinimizadaReglas.swift Pruebas/Minimizada/main.swift -o /tmp/minimizada
+          /tmp/minimizada
+
       # La foto del contacto (Hub #567 T4): solo los números que pide el Hub (máximo 40, sin repetir), coincide por los últimos
       # 8 dígitos y gana el que comparte más (empate: ninguno), recorte cuadrado de 256 px o menos y el permiso. Lógica pura.
       - name: Probar la foto del contacto
@@ -686,6 +833,104 @@ jobs:
         run: |
           xcrun swiftc Alma/DiagnosticoAnilloPuro.swift Pruebas/DiagnosticoAnillo/main.swift -o /tmp/diagnostico-anillo
           /tmp/diagnostico-anillo
+
+      # El Giro sin cortes (Juan, 11-dic-2026, video del Tablero del teléfono: «hay un corte… y hay un gran flash… tiene que
+      # fluir»; Hub, Decisión 037): en las páginas que giran solas, iOS no anima el giro (cambia en un cuadro), una cubierta
+      # quieta tapa ese cuadro y la página hace el Giro con su física; el fondo de la vista web es el cielo de la fase.
+      - name: Probar el giro sin cortes
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/GiroReglas.swift Pruebas/Giro/main.swift -o /tmp/giro
+          /tmp/giro
+          grep -q 'struct WebVista: UIViewControllerRepresentable' Alma/GiroVista.swift || { echo "::error file=Alma/GiroVista.swift::La página va en GiroControlador (WebVista como UIViewControllerRepresentable): así la app sabe antes de que iOS gire."; exit 1; }
+          ! grep -q 'struct WebVista: UIViewRepresentable' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::No vuelvas a la caja sin controlador: iOS giraba una foto de la pantalla (el corte y el flash). WebVista vive en Alma/GiroVista.swift."; exit 1; }
+          grep -q 'GiroReglas.quien(paginaSabe: sabe, vuelta: vuelta) == .pagina' Alma/GiroVista.swift && grep -q 'UIView.setAnimationsEnabled(false)' Alma/GiroVista.swift && grep -q 'UIView.setAnimationsEnabled(true)' Alma/GiroVista.swift || { echo "::error file=Alma/GiroVista.swift::En las páginas que giran solas iOS no anima el giro (setAnimationsEnabled(false) en viewWillTransition y true al terminar)."; exit 1; }
+          [ "$(grep -l 'setAnimationsEnabled(false)' Alma/*.swift | wc -l)" -eq 1 ] || { echo "::error::Solo GiroControlador apaga las animaciones de iOS (y solo durante el giro)."; exit 1; }
+          grep -q 'GiroReglas.jsAviso(' Alma/GiroVista.swift && grep -q 'GiroReglas.esperaPagina' Alma/GiroVista.swift || { echo "::error file=Alma/GiroVista.swift::Antes del giro se avisa a la página (jsAviso) y la cubierta siempre se va (esperaPagina)."; exit 1; }
+          grep -q 'web.underPageBackgroundColor = c' Alma/GiroVista.swift && grep -q 'view.backgroundColor = c ?? ' Alma/GiroVista.swift || { echo "::error file=Alma/GiroVista.swift::El fondo de la vista web es el cielo de la fase (underPageBackgroundColor), nunca lila ni blanco."; exit 1; }
+          grep -q 'case "giro":' Alma/Puente.swift && grep -q 'GiroPagina.shared.recibir(d, de: m.webView)' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::El puente recibe { accion: giro } (sabe, cielo, listo)."; exit 1; }
+          grep -q 'giro.cielo' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::Detrás de la página que gira sola, el cielo de la fase."; exit 1; }
+
+      # Explorador del estabilizador (Juan, 11-dic-2026, opción B: su DJI Osmo Mobile 3): los paquetes de giro salen byte a
+      # byte como los de om-research (el programa público que giró un OM3), con sus dos CRC de DJI y los topes del Onboard SDK;
+      # lo que llega partido o pegado se arma bien, un CRC malo se avisa y el registro cabe en el Hub sin nombres. Lógica pura.
+      - name: Probar el explorador del estabilizador
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/DiagnosticoAnilloPuro.swift Alma/EstabilizadorReglas.swift Pruebas/Estabilizador/main.swift -o /tmp/estabilizador
+          /tmp/estabilizador
+
+      # El nivelador (Juan, 11-dic-2026): la calibración del estabilizador con la roca. Los ángulos por la gravedad del
+      # iPhone, el suavizado, ±1° y quieto 1 s para «nivelado» (con histéresis), lo que se guarda al aceptar (el cero del
+      # estabilizador contra el iPhone, solo si es razonable) y lo que usan el reposo, el giro y el Sport. Es de la app:
+      # no le manda nada al estabilizador. Y la pantalla usa la roca de verdad (RocaAlma), sin luz encima.
+      - name: Probar el nivelador
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/DiagnosticoAnilloPuro.swift Alma/EstabilizadorReglas.swift Alma/NiveladorReglas.swift Pruebas/Nivelador/main.swift -o /tmp/nivelador
+          /tmp/nivelador
+          grep -q 'RocaAlma(diametro: diametro, luzColor:' Alma/Nivelador.swift || { echo "::error file=Alma/Nivelador.swift::El nivelador usa la roca de verdad (RocaAlma) y su brillo se tiñe con luzColor al nivelarse."; exit 1; }
+          grep -q 'accessibilityReduceMotion' Alma/Nivelador.swift || { echo "::error file=Alma/Nivelador.swift::El nivelador respeta reducir movimiento: sin rodar ni rebotar."; exit 1; }
+          grep -qF 'Nivelador.corregida($0, calibracion)' Alma/EstabilizadorServicio.swift || { echo "::error file=Alma/EstabilizadorServicio.swift::El servicio usa la actitud desde el cero calibrado (Nivelador.corregida)."; exit 1; }
+          grep -q 'case WearablesReglas.idEstabilizador: EstabilizadorDetalle()' Alma/Wearables.swift || { echo "::error file=Alma/Wearables.swift::El estabilizador vive en Wearables (detalle con id estabilizador)."; exit 1; }
+
+      # Calibrar como en la app de DJI y el centro del usuario (Juan, 11-dic-2026): el barrido de «Calibrando», el nivel fino
+      # que aprende el lado, el búfer de postura, la doble presión (por el bit o por el salto del recentrado de fábrica) y el
+      # control con zona muerta y límite de velocidad. Lógica pura; el Servicio aplica el centro mientras Alma está abierta.
+      - name: Probar el centro
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/DiagnosticoAnilloPuro.swift Alma/EstabilizadorReglas.swift Alma/CentroReglas.swift Pruebas/Centro/main.swift -o /tmp/centro
+          /tmp/centro
+          grep -q 'struct CalibrarVista' Alma/Nivelador.swift || { echo "::error file=Alma/Nivelador.swift::Calibrar es el flujo guiado (Prepáralo, Calibrando, Nivel fino, Tu centro)."; exit 1; }
+          grep -q 'control.paso(centro:' Alma/EstabilizadorServicio.swift || { echo "::error file=Alma/EstabilizadorServicio.swift::El Servicio mantiene el centro del usuario con Centro.Control."; exit 1; }
+          grep -q 'Centro.antesDelSalto' Alma/EstabilizadorServicio.swift || { echo "::error file=Alma/EstabilizadorServicio.swift::La doble presión toma la postura de antes de la primera presión (búfer)."; exit 1; }
+          grep -q 'NuevoCentroAlma()' Alma/IntentsAlma.swift || { echo "::error file=Alma/IntentsAlma.swift::«Nuevo centro» también por voz con Siri."; exit 1; }
+
+      # Alma te sigue (Juan, 11-dic-2026; Hub specs/2026-12-11-alma-te-sigue): con el estabilizador conectado y Alma a la vista,
+      # la cámara frontal en modo mínimo ve a la persona de enfrente y el estabilizador la sigue (zona muerta, límite, suavizado,
+      # Sport solo con histéresis, si la pierde se queda quieto y vuelve al centro del usuario). Solo números en memoria: ni
+      # video, ni fotos, ni nada que salga del teléfono. El iconito de la cámara es el interruptor «Seguirme». Lógica pura.
+      - name: Probar el seguimiento
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/SeguimientoReglas.swift Pruebas/Seguimiento/main.swift -o /tmp/seguimiento
+          /tmp/seguimiento
+          if grep -nE 'AVCaptureMovieFileOutput|AVCapturePhotoOutput|AVAssetWriter|jpegData|pngData|URLSession|AVCaptureAudioDataOutput' Alma/CamaraSeguimiento.swift Alma/AlmaTeSigue.swift; then echo "::error file=Alma/CamaraSeguimiento.swift::El seguimiento no graba, no guarda fotos, no oye y no manda nada por la red: solo números en memoria."; exit 1; fi
+          grep -q 'automaticallyConfiguresApplicationAudioSession = false' Alma/CamaraSeguimiento.swift || { echo "::error file=Alma/CamaraSeguimiento.swift::La cámara no toca la sesión de audio de la llamada."; exit 1; }
+          grep -q 'cif352x288' Alma/CamaraSeguimiento.swift || { echo "::error file=Alma/CamaraSeguimiento.swift::Modo mínimo: el formato más chico de la cámara."; exit 1; }
+          grep -q 'control.paso(r, campo: campo, cabeza: cab' Alma/AlmaTeSigue.swift || { echo "::error file=Alma/AlmaTeSigue.swift::El motor suma la cabeza de Alma al seguimiento."; exit 1; }
+          grep -q 'servicio.esperarCentro(' Alma/AlmaTeSigue.swift || { echo "::error file=Alma/AlmaTeSigue.swift::Mientras sigue a alguien, el control del centro del usuario espera."; exit 1; }
+          grep -q 'IconitoCamara()' Alma/LlamadaVista.swift && grep -q 'IconitoCamara()' Alma/ContentView.swift || { echo "::error file=Alma/CamaraSeguimiento.swift::El iconito de la cámara (el interruptor) se ve en la llamada y en el inicio."; exit 1; }
+          grep -q 'teSigue.ponerSeguirme' Alma/Wearables.swift || { echo "::error file=Alma/Wearables.swift::«Seguirme» también en Wearables → Estabilizador."; exit 1; }
+          grep -q 'NSCameraUsageDescription:.*estabilizador' project.yml || { echo "::error file=project.yml::El permiso de cámara dice para qué la usa el seguimiento."; exit 1; }
+
+      # Gestos con la mano (Juan, 12-dic-2026): con el estabilizador conectado, Alma a la vista y el ajuste encendido, el pellizco
+      # sostenido es hablarle (al soltar se manda; en la conversación, «hablo yo») y la mano abierta la calla. Una sola mano entera
+      # y clara, con histéresis en palmas y tiempos (0,25 s para empezar, 0,3 s para soltar, 0,6 s la mano abierta). La misma
+      # cámara y la misma petición de Vision que «Alma te sigue»; nada se graba ni sale del teléfono. Lógica pura.
+      - name: Probar gestos
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/GestosReglas.swift Pruebas/Gestos/main.swift -o /tmp/gestos
+          /tmp/gestos
+          if grep -nE 'AVCaptureMovieFileOutput|AVCapturePhotoOutput|AVAssetWriter|AVAudioFile|jpegData|pngData|URLSession|AVCaptureSession\(\)' Alma/GestosMano.swift Alma/GestosReglas.swift; then echo "::error file=Alma/GestosMano.swift::Los gestos no abren otra cámara, no graban, no guardan audio ni fotos y no mandan nada por la red: solo el texto dicho, a Alma, al soltar."; exit 1; fi
+          [ "$(grep -c 'AVCaptureSession()' Alma/CamaraSeguimiento.swift)" = "1" ] || { echo "::error file=Alma/CamaraSeguimiento.swift::Una sola sesión de cámara para el seguimiento y los gestos."; exit 1; }
+          grep -q 'try? h.perform(conManos ? \[personas, manos\] : \[personas\])' Alma/CamaraSeguimiento.swift || { echo "::error file=Alma/CamaraSeguimiento.swift::La persona y la mano van en la misma petición de Vision cuando les toca juntas."; exit 1; }
+          grep -q 'requiresOnDeviceRecognition = true' Alma/GestosMano.swift || { echo "::error file=Alma/GestosMano.swift::El dictado del pellizco va en el teléfono cuando el iPhone lo tiene."; exit 1; }
+          grep -q 'camara.usar(.gestos, on)' Alma/GestosMano.swift && grep -q 'camara.usar(.seguir' Alma/AlmaTeSigue.swift || { echo "::error file=Alma/GestosMano.swift::La cámara se pide y se suelta (usar), compartida entre el seguimiento y los gestos."; exit 1; }
+          grep -q 'gestos.ponerAjuste' Alma/Wearables.swift || { echo "::error file=Alma/Wearables.swift::«Gestos con la mano» en Wearables → Estabilizador."; exit 1; }
+          grep -q 'func habloYo(' Alma/VozNativa.swift && grep -q 'func callarPorGesto(' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::El pellizco en la conversación es «hablo yo» y la mano abierta calla a Alma."; exit 1; }
+          grep -q 'GestosMano.cambio' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::Mientras dura el pellizco la roca de la página escucha."; exit 1; }
+
+      # La Cabeza de Alma (Juan, 11-dic-2026): mientras Alma habla, la pantalla asiente al ritmo de la roca (la misma gelatina y
+      # la misma voz), leve (2,5° arriba, 1° a los lados), sin tirones, y siempre vuelve a 0. Con o sin cámara. Lógica pura.
+      - name: Probar la cabeza de Alma
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/SeguimientoReglas.swift Alma/CabezaAlmaReglas.swift Pruebas/CabezaAlma/main.swift -o /tmp/cabeza-alma
+          /tmp/cabeza-alma
+          grep -q 'cabeza.paso(t, nivel: Double(voz.nivel), habla: habla)' Alma/AlmaTeSigue.swift || { echo "::error file=Alma/AlmaTeSigue.swift::La cabeza usa el nivel de voz de Alma (el mismo de la roca)."; exit 1; }
 
       # El ritmo de los avisos hablados (Juan, 17-nov-2026, Hub #670): uno a la vez y el más urgente, silencio de 2 min entre
       # uno y otro, y rotan los tres más urgentes recordando el que sigue pendiente (3 veces o 2 h como mucho). Lógica pura.
@@ -760,6 +1005,11 @@ jobs:
           # Enlaces universales (Juan, 5-dic-2026): el permiso que XcodeGen escribe y con el que se firma la subida (ver abajo).
           [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:0' Alma/Alma.entitlements)" = "applinks:hub.spacioam.com" ] \
             || { echo "::error::Alma/Alma.entitlements no trae applinks:hub.spacioam.com (los enlaces del Hub abrirían Safari)."; exit 1; }
+          # Responderle a Alma por Siri (Juan, 10-dic-2026): el intent de mensaje en el Info.plist y el permiso de Siri con el que se firma.
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :INIntentsSupported:0' "$APP/Info.plist")" = "INSendMessageIntent" ] \
+            || { echo "::error::El Info.plist de Alma no trae INIntentsSupported INSendMessageIntent (la respuesta por Siri)."; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.siri' Alma/Alma.entitlements)" = "true" ] \
+            || { echo "::error::Alma/Alma.entitlements no trae com.apple.developer.siri (la respuesta por Siri)."; exit 1; }
           # El mismo arreglo de la subida (ver abajo), para probarlo en cada PR.
           bash .github/quitar-frameworks-estaticos.sh build/dd/Build/Products/Release-iphoneos/Alma.app
 

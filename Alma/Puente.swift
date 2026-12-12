@@ -13,16 +13,31 @@ import WebKit
 ///   { accion: "escucha", que, on }          → «Inicio con escucha activa» → AlmaEscucha.evento({ activada, escuchando })
 ///   { accion: "calle", que }                → Modo calle (que: on · off · estado · ahora · calibrar · probar) (ModoCalle.swift) → AlmaCalle.evento({ activa, fase, … })
 ///   { accion: "avisos", que, tipo, nivel, por } → niveles de las notificaciones → AlmaAvisos.evento({ hablado, telefono })
+///   { accion: "navegador", pos, abrir }      → (con abrir: true abre Google en el navegador)
 ///   { accion: "navegador", pos }             → Alma se llevó a una de las 8 posiciones: barra de búsqueda lista ("" = volvió al centro)
 ///   { accion: "atajos", que, nombre, on }   → Atajos permitidos (AtajosIOS.swift) → AlmaAtajos.evento({ lista, todos })
 ///   { accion: "bloqueo", que, on }          → Bloqueo de rastreadores y anuncios del navegador (que: estado · poner · medir) (Bloqueo.swift)
 ///                                              → AlmaBloqueo.evento({ on, listo, reglas, error, midiendo, medida })
 ///   { accion: "notif", que: "probarSiri" }  → «Probar con Siri» (NotifArmar.swift) → AlmaNotif.evento({ tipo: "prueba", ok, en, error })
 ///   { accion: "fotosContactos", numeros }   → la foto de los Contactos del iPhone solo de esos números (FotosContactosIOS.swift, Hub #567 T4) → AlmaFotosCt.evento({ permiso, fotos })
+///   { accion: "joule", que, temp_c, minutos, receta } → el sous vide Joule original por Bluetooth (Joule.swift, alma/cocina.html):
+///                                              estado · emparejar · iniciar (con la receta, si viene de una) · temperatura · tiempo ·
+///                                              comida · parar · olvidar · soltar (para el otro aparato) · registro ·
+///                                              mandarRegistro (al Hub, para Claude). Con el Joule en el otro aparato, lo que se toca
+///                                              va como orden al dueño por el Hub (Joule.swift, «Un Joule, dos aparatos»)
+///                                              → AlmaJoule.evento({ tipo, agua, paso, … }) · AlmaJoule.registro(lista)
+///   { accion: "coccion", que }              → la cocción en curso del Joule para cualquier página (CoccionJoule.swift): estado · parar
+///                                              (la alarma) → AlmaCoccion.evento(estado); y solo, cada vez que cambia (js/sa-nav.js lo
+///                                              pone en AlmaJoule.estado y el evento «alma-coccion»). No prende el Bluetooth.
 ///   { accion: "anilloBle" }                  → abre el Diagnóstico del anillo (Bluetooth) (DiagnosticoAnillo.swift)
+///   { accion: "estabilizador" }              → abre el Explorador del estabilizador (DJI Osmo Mobile 3 por Bluetooth) (Estabilizador.swift);
+///                                               desde el 11-dic-2026 el Hub abre Wearables con id "estabilizador" si la app dice estabWear
 ///   { accion: "dispositivos", id? }          → abre Wearables: el anillo, los lentes y los audífonos (Wearables.swift); con id, ese
 ///   { accion: "tarjetas" }                   → abre Tarjetas de clubes (TarjetasClub.swift)
 ///   { accion: "alice" }                      → abre el Modo Alice: traducción en vivo al oído (ModoAliceVista.swift, Hub #988)
+///   { accion: "alice", que, destino? }       → el Modo Alice en línea, dentro del inicio (AliceEnLinea.swift; la app avisa
+///                                              aliceEnLinea): encender · apagar · pausa · destino · estado · lista · ajustes
+///                                              → AlmaAlice.evento({ tipo: estado | linea | oyendo | nivel, … })
 ///   { accion: "spotify" }                    → abre Spotify en la app: qué suena, pausa/sigue y cómo conectarlo (SpotifyVista.swift)
 ///   { accion: "vocesLocales" }               → abre Voces locales: Kokoro o la voz del iPhone para Claudio y Maricarmen (VocesLocalesVista.swift)
 ///   { accion: "companero", on, otra }        → Modo compañero de este dispositivo y si la llamada está en el otro (Companero.swift);
@@ -31,18 +46,47 @@ import WebKit
 ///   { accion: "archivos", que: "nuevo" }      → entró un archivo en órbita: la ficha de la voz se pide otra vez (Alma ya lo sabe)
 ///   { accion: "rueda", que }                → la rueda de la roca (Hub #1209 T6, RuedaReglas.swift): que = alma · claudio · maricarmen ·
 ///                                              creator → la llamada directa (sin pasar por Alma) o el Modo Creator
+///   { accion: "teclado" }                    → si hay un teclado físico (Teclado.swift) → AlmaEscritorio.teclado(on); la página decide el
+///                                              Modo tableta o el Modo escritorio (modoDe, js/alma-escritorio.js) y la app le avisa cada cambio
+///   { accion: "giro", que, cielo, color }    → el Giro sin cortes (GiroVista.swift): la página gira sola («sabe»), el color del cielo
+///                                              de la fase («cielo») y «listo» (ya pintó su primer cuadro: la cubierta se va)
 ///   { accion: "prueba", que, texto, id }     → Prueba guiada (PruebaGuiada.swift, Hub #1063): hola · decir · escuchar · callar
-///                                              → AlmaPruebaGuiada.evento({ tipo: hola | dicho | oido, id, texto })
+///                                              → AlmaPruebaGuiada.evento({ tipo: hola | empieza | va | dicho | oido, id, texto })
 /// Solo responde a páginas de hub.spacioam.com.
 final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
     static let nombre = "alma"
-    weak var web: WKWebView?
+    /// La página a la vista (Navegador.atar). Al volver a una página del Hub (otra pestaña, el inicio), sabe si hay teclado.
+    weak var web: WKWebView? { didSet { if web !== oldValue { responder(TecladoReglas.funcion, [Teclado.shared.conectado]) } } }
     private var sesionGoogle: ASWebAuthenticationSession?
+
+    override init() {
+        super.init()
+        // El teclado del iPad se conecta o se quita: la página pasa al Modo escritorio o al Modo tableta (TecladoReglas.swift).
+        _ = Teclado.shared
+        NotificationCenter.default.addObserver(forName: Teclado.cambio, object: nil, queue: .main) { [weak self] n in
+            self?.responder(TecladoReglas.funcion, [(n.object as? Bool) ?? Teclado.shared.conectado])
+        }
+        // La cocción del Joule cambió (CoccionJoule.swift): a la página que esté a la vista, sea cual sea.
+        NotificationCenter.default.addObserver(forName: CoccionJoule.cambio, object: nil, queue: .main) { [weak self] n in
+            guard let e = n.object as? [String: Any] else { return }
+            self?.responder("AlmaCoccion.evento", [e], seguro: true)
+        }
+        // Gestos con la mano (GestosMano.swift): mientras dura el pellizco la roca escucha (SANav.escuchar, la misma de «escuchando»)
+        // y se mueve con tu voz (AlmaVozFuera, el canal de los avisos y del Modo instrucción).
+        NotificationCenter.default.addObserver(forName: GestosMano.cambio, object: nil, queue: .main) { [weak self] n in
+            self?.responder("SANav.escuchar", [(n.object as? Bool) ?? false], seguro: true)
+        }
+        NotificationCenter.default.addObserver(forName: GestosMano.nivelVoz, object: nil, queue: .main) { [weak self] n in
+            self?.responder("AlmaVozFuera", [(n.object as? Double) ?? 0])
+        }
+    }
 
     func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) {
         guard m.frameInfo.securityOrigin.host.lowercased() == "hub.spacioam.com",
               let d = m.body as? [String: Any], let accion = d["accion"] as? String else { return }
         switch accion {
+        case "giro":   // El Giro sin cortes (GiroReglas.swift, GiroVista.swift): { que: "sabe", cielo } · { que: "cielo", color } · { que: "listo" }
+            GiroPagina.shared.recibir(d, de: m.webView)
         case "estado":
             responder("AlmaLogin.estado", [["faceID": Llavero.hayFaceID, "guardado": Llavero.hayGuardado]])
         case "google":
@@ -56,20 +100,37 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             }
         case "faceBorrar":
             Llavero.borrar()
+        case TecladoReglas.accion:   // la página del inicio al cargar: ¿hay un teclado físico? (Modo tableta o Modo escritorio)
+            responder(TecladoReglas.funcion, [Teclado.shared.conectado])
         case "anillo":
             anillo(d)
+        case "joule":   // Ajustes → Cocina (alma/cocina.html): el Joule por Bluetooth; calienta agua, así que solo desde la página principal
+            guard m.frameInfo.isMainFrame else { return }
+            joule(d)
+        case "coccion":   // la cocción en curso del Joule, desde cualquier página (js/sa-nav.js): sin crear el Joule ni prender el Bluetooth
+            guard m.frameInfo.isMainFrame else { return }
+            if (d["que"] as? String) == "parar" { CoccionJoule.shared.pararAlarma() }
+            responder("AlmaCoccion.evento", [CoccionJoule.shared.estado], seguro: true)
         case "dispositivos", "wearables":   // Ajustes → «Wearables» (Wearables.swift): pantalla nativa; con id abre uno directo
             NotificationCenter.default.post(name: .abrirWearables, object: d["id"] as? String)
         case "tarjetas":   // Ajustes → «Tarjetas de clubes» (TarjetasClub.swift): pantalla nativa, guardadas solo en este iPhone
             NotificationCenter.default.post(name: .abrirTarjetasClub, object: nil)
         case "alice":   // Ajustes → Voz y modos → «Modo Alice» (ModoAlice.swift, Hub #988): la traducción en vivo al oído, pantalla nativa
-            NotificationCenter.default.post(name: .abrirAlice, object: nil)
+            let p = AliceReglas.pedidoWeb(d)
+            if p == .pantalla { NotificationCenter.default.post(name: .abrirAlice, object: nil); return }
+            // En línea (el inicio se vuelve Modo Alice): abre el micrófono, así que solo desde la página principal, nunca un iframe.
+            guard !AliceReglas.soloMarcoPrincipal(p) || m.frameInfo.isMainFrame else { return }
+            let al = AliceEnLinea.shared
+            al.alEvento = { [weak self] e in self?.responder("AlmaAlice.evento", [e], seguro: true) }
+            al.manejar(p)
         case "spotify":   // Ajustes → Música → «Spotify en la app» (SpotifyVista.swift): qué suena, los mandos y cómo conectarlo
             NotificationCenter.default.post(name: .abrirSpotify, object: nil)
         case "vocesLocales":   // Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift): Kokoro o el iPhone para Claudio y Maricarmen
             NotificationCenter.default.post(name: .abrirVocesLocales, object: nil)
         case "anilloBle":   // Ajustes → Alma con el anillo → «Diagnóstico del anillo (Bluetooth)» (DiagnosticoAnillo.swift): pantalla nativa
             NotificationCenter.default.post(name: .abrirDiagnosticoAnillo, object: nil)
+        case "estabilizador":   // el Hub de antes (Ajustes → Diagnóstico); ahora vive en Wearables → Estabilizador → Avanzado (Estabilizador.swift): pantalla nativa; el Hub solo la muestra al principal
+            NotificationCenter.default.post(name: .abrirEstabilizador, object: nil)
         case "conferencia":   // Ajustes → «Modo conferencia» (Conferencia.swift): { que: "on" | "off" | "estado" } · { que: "mudo", on }
             let c = Conferencia.shared
             c.alEvento = { [weak self] e in self?.responder("AlmaConf.evento", [e]) }
@@ -132,7 +193,10 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "archivos":   // un archivo nuevo en órbita (Hub archivosorbita.js): la próxima llamada lleva la ficha con él
             if d["que"] as? String == "nuevo" { VozNativa.shared.fichaVieja() }
         case "navegador":   // llevaste a Alma hacia un lado en el inicio: se abre el navegador con la búsqueda lista
-            NotificationCenter.default.post(name: .modoNavegador, object: d["pos"] as? String ?? "")
+            // Con abrir: true (el icono del navegador): se abre Google de una vez. En el iPad la barra sola no llegaba a
+            // tomar el teclado y se cerraba: el icono «no hacía nada» (Juan, 7-dic-2026); con pestañas, ContentView lo manda a nav.abrirNavegador().
+            if (d["abrir"] as? Bool) == true { NotificationCenter.default.post(name: .modoNavegador, object: "abrir") }
+            else { NotificationCenter.default.post(name: .modoNavegador, object: d["pos"] as? String ?? "") }
         case "atajos":   // Ajustes → «Atajos permitidos» (AtajosIOS.swift): { que: "estado" | "agregar" | "quitar" | "todos", nombre, on }
             switch d["que"] as? String ?? "" {
             case "agregar": AtajosPermitidos.agregar(d["nombre"] as? String ?? "")
@@ -197,6 +261,30 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         }
     }
 
+    /// El sous vide Joule (Joule.swift): { accion: "joule", que: "estado" | "emparejar" | "iniciar" | "temperatura" | "tiempo" |
+    /// "comida" | "parar" | "olvidar" | "soltar" | "registro" | "mandarRegistro", temp_c, minutos, receta }. Lo que pasa va a la página como AlmaJoule.evento({ tipo, … }).
+    private func joule(_ d: [String: Any]) {
+        let j = Joule.shared
+        // seguro: tras Iniciar la página pasa al inicio, que no tiene AlmaJoule.evento (los datos del feed siguen llegando).
+        j.alEvento = { [weak self] e in self?.responder("AlmaJoule.evento", [e], seguro: true) }
+        j.vistaCocina()   // la cocina está abierta: con el Joule en el otro aparato, el estado del Hub va cada 2 s
+        let temp = (d["temp_c"] as? NSNumber)?.doubleValue
+        let minutos = (d["minutos"] as? NSNumber)?.intValue
+        switch d["que"] as? String ?? "" {
+        case "emparejar", "buscar": j.emparejar()
+        case "iniciar": j.iniciar(tempC: temp ?? 56, minutos: minutos ?? 60, receta: d["receta"] as? String)
+        case "temperatura": if let t = temp { j.temperatura(t) }
+        case "tiempo": j.tiempo(minutos: minutos ?? 60)
+        case "comida": j.comida()
+        case "parar": j.parar()
+        case "olvidar": j.olvidar()
+        case "registro": responder("AlmaJoule.registro", [j.tomarRegistro()])
+        case "soltar": j.soltar()   // «Soltar el Joule»: el dueño desconecta para que el otro aparato lo tome
+        case "mandarRegistro": j.mandarRegistro(motivo: "boton")   // «Mandar el registro a Claude» → AlmaJoule.evento({ tipo: "registro_enviado", ok, mensaje })
+        default: j.pedirEstado()
+        }
+    }
+
     /// Alma con el teléfono bloqueado (VozNativa.swift): { accion: "voz", que: "configurar" | "anillo" | "alternar" | "hablar" | "colgar" | "texto" | "mudo" | "solotexto" | "personalidad" | "tarjeta" | "claudioPanel" | "estado", … }
     /// Lo que pasa (estado, lo que dices, lo que responde Alma) va a la página como AlmaVoz.evento({ tipo, … }).
     private func voz(_ d: [String: Any]) {
@@ -207,10 +295,14 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             if let u = d["url"] as? String, let t = d["token"] as? String, let s = d["sesion"] as? String { v.configurar(url: u, token: t, sesion: s) }
         case "anillo": v.ponerModoAnillo((d["on"] as? Bool) ?? false)
         case "alternar": v.alternar()
-        case "hablar": v.hablarDesdePantalla()          // la roca del inicio abre la conversación
+        case "hablar":   // la roca del inicio abre la conversación; la de la Cocina también, con lo que se ve (Hub js/alma-cocina.js)
+            v.hablarDesdePantalla()
+            v.contextoPagina(d["contexto"], quedarse: (d["quedarse"] as? Bool) ?? false)
+        case "contexto":   // la Cocina cambió de pantalla o volvió con la llamada abierta: Alma lo sabe y la pantalla de la llamada se baja
+            v.contextoPagina(d["texto"], quedarse: (d["quedarse"] as? Bool) ?? false)
         case "colgar": v.colgar()
         case "texto": v.escribir(d["texto"] as? String ?? "")
-        case "mudo": v.silenciar((d["on"] as? Bool) ?? false)
+        case "mudo": v.silenciar((d["on"] as? Bool) ?? false, motivo: d["motivo"] as? String ?? "")   // motivo: qué lo pausó (Hub #1550)
         case "sinvoz": v.sinVoz((d["on"] as? Bool) ?? false)   // modo chat: Alma oye pero no habla
         case "solotexto": v.ponerSoloTexto(SoloTextoReglas.pedido(d, ahora: v.modoTexto))   // Solo texto (Juan, 2-dic-2026): la voz calla y Alma no escucha; sin «on», alterna
         case "sonido": v.sonar(d["n"] as? String ?? ""); return   // la señal de la voz de las páginas (alma-voz.js)
@@ -262,10 +354,12 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         web?.window ?? UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor()
     }
 
-    /// Llama a una función de la página con argumentos en JSON (nada de texto armado a mano).
-    private func responder(_ funcion: String, _ args: [Any]) {
+    /// Llama a una función de la página con argumentos en JSON (nada de texto armado a mano). `seguro`: dentro de try/catch
+    /// (un error de la página no se vuelve un error de la app).
+    private func responder(_ funcion: String, _ args: [Any], seguro: Bool = false) {
         guard let data = try? JSONSerialization.data(withJSONObject: args), let json = String(data: data, encoding: .utf8) else { return }
-        let js = "window.\(funcion.split(separator: ".").first ?? "") && \(funcion).apply(null, \(json))"
+        let llamada = "window.\(funcion.split(separator: ".").first ?? "") && \(funcion).apply(null, \(json))"
+        let js = seguro ? "try { " + llamada + " } catch (e) {}" : llamada
         DispatchQueue.main.async {
             // Solo a páginas del Hub: si el Navegador ya pasó a otra página, lo de la llamada (lo que dices y lo que responde) no le llega.
             guard let w = self.web, RuedaReglas.esHub(w.url) else { return }

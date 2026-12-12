@@ -248,10 +248,10 @@ struct MapaCaminoVista: View {
         } else {
             Map(position: $camara) {
                 if puntos.count >= 2 {
-                    MapPolyline(coordinates: puntos).stroke(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 13, lineCap: .round, lineJoin: .round))
+                    MapPolyline(coordinates: puntos).stroke(EstiloMapa.halo.color.opacity(EstiloMapa.haloAlfa), style: StrokeStyle(lineWidth: 13, lineCap: .round, lineJoin: .round))
                     MapPolyline(coordinates: puntos).stroke(GuiaColor.azul, style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
                 }
-                if let f = fin { Marker(guia.destino, systemImage: "flag.checkered", coordinate: f).tint(GuiaColor.tinta) }
+                if let f = fin { Marker(guia.destino, systemImage: "flag.checkered", coordinate: f).tint(GuiaColor.meta) }
                 UserAnnotation()
                 if let p = guia.posicion {
                     Annotation("", coordinate: p.coordinate, anchor: .center) { RocaGuia() }
@@ -259,6 +259,9 @@ struct MapaCaminoVista: View {
                 }
             }
             .mapStyle(.standard(elevation: .realistic, emphasis: .muted))
+            // El de Apple no acepta colores propios: con la ciudad oscura (EstiloMapaReglas) va en su modo oscuro y apagado,
+            // lo más cercano al estilo sin costo. El resto de la pantalla sigue en claro.
+            .environment(\.colorScheme, EstiloMapa.oscuro ? .dark : .light)
             .safeAreaPadding(EdgeInsets(top: margen.top, leading: margen.left, bottom: margen.bottom, trailing: margen.right))
             .onMapCameraChange(frequency: .continuous) { ctx in
                 RumboGuia.shared.mapa(giro: ctx.camera.heading)
@@ -324,7 +327,7 @@ struct MapaCaminoVista: View {
             }
         }
         .background(GuiaColor.tarjeta, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .shadow(color: Color(red: 60 / 255, green: 45 / 255, blue: 35 / 255).opacity(0.22), radius: 16, y: 8)
+        .shadow(color: GuiaColor.sombra.opacity(0.22), radius: 16, y: 8)
         .accessibilityElement(children: .combine)
         .animation(quieto ? nil : .snappy, value: guia.proximo)
     }
@@ -346,7 +349,7 @@ struct MapaCaminoVista: View {
                     }
                     .padding(.leading, 10).padding(.trailing, 13).frame(height: 40)
                     .background(GuiaColor.tarjeta, in: Capsule())
-                    .shadow(color: Color(red: 60 / 255, green: 45 / 255, blue: 35 / 255).opacity(0.2), radius: 10, y: 4)
+                    .shadow(color: GuiaColor.sombra.opacity(0.2), radius: 10, y: 4)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Ver toda la ruta en el mapa")
@@ -380,7 +383,7 @@ struct MapaCaminoVista: View {
         }
         .padding(.leading, 18).padding(.trailing, 12).padding(.vertical, 12)
         .background(GuiaColor.tarjeta, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .shadow(color: Color(red: 60 / 255, green: 45 / 255, blue: 35 / 255).opacity(0.22), radius: 16, y: 8)
+        .shadow(color: GuiaColor.sombra.opacity(0.22), radius: 16, y: 8)
     }
 
     private func dato(_ grande: String, _ chico: String) -> some View {
@@ -420,7 +423,7 @@ private struct BrujulaGuia: View {
             }
             .padding(.leading, 10).padding(.trailing, 13).frame(height: 40)
             .background(GuiaColor.tarjeta, in: Capsule())
-            .shadow(color: Color(red: 60 / 255, green: 45 / 255, blue: 35 / 255).opacity(0.2), radius: 10, y: 4)
+            .shadow(color: GuiaColor.sombra.opacity(0.2), radius: 10, y: 4)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(siguiendo ? "Rumbo del teléfono" : "Centrar el mapa en ti")

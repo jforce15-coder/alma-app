@@ -13,6 +13,8 @@ struct ContentView: View {
     @State private var salud = false
     /// Diagnóstico del anillo (Bluetooth): Ajustes → Alma con el anillo (DiagnosticoAnillo.swift).
     @State private var diagAnillo = false
+    /// Explorador del estabilizador (DJI Osmo Mobile 3): ahora en Wearables → Estabilizador → Avanzado; esta hoja queda para el Hub de antes.
+    @State private var estabilizador = false
     /// Wearables (Wearables.swift): a pantalla completa; `wearableInicial` abre uno directo («anillo», «lentes», «agregar»).
     @State private var wearables = false
     @State private var wearableInicial: String?
@@ -26,9 +28,14 @@ struct ContentView: View {
     @State private var spotify = false
     /// Modo Alice (ModoAliceVista.swift, Hub #988): la traducción en vivo al oído, a pantalla completa.
     @State private var alice = false
+    /// Modo Alice en línea (AliceEnLinea.swift): la lista tipo chat y los ajustes como hojas encima del inicio.
+    @State private var listaAlice = false
+    @State private var ajustesAlice = false
     /// Modo Creator (Creator.swift, Hub #770): a pantalla completa cuando Claudio cambia el diseño; la llamada sigue abajo.
     @State private var creator = false
     @ObservedObject private var voz = VozNativa.shared
+    /// El Giro sin cortes (GiroVista.swift): el color del cielo que dijo la página, para el fondo detrás de ella.
+    @ObservedObject private var giro = GiroPagina.shared
     @ObservedObject private var mejora = MejoraCampo.shared
     /// Modo guiado: la tarjeta de datos para copiar (GuiaNavegador.swift); sigue aunque la llamada termine.
     @ObservedObject private var tarjeta = TarjetaDatos.shared
@@ -61,12 +68,18 @@ struct ContentView: View {
             // Alma se llevó hacia un lado en el inicio: el navegador, con la barra lista para buscar. "" = volvió al centro.
             .onReceive(NotificationCenter.default.publisher(for: .modoNavegador)) { n in
                 let pos = n.object as? String ?? ""
-                if Navegador.posiciones.contains(pos) { nav.guardarPosicion(pos); barraEnInicio = true; nav.pedirBusqueda = true }
+                // El botón Navegador del inicio (Juan, 7-dic-2026): abre el navegador en su pestaña (Google, si no hay ninguna).
+                if pos == "abrir" { nav.pedirBusqueda = false; barraEnInicio = false; nav.abrirNavegador(); return }
+                else if Navegador.posiciones.contains(pos) { nav.guardarPosicion(pos); barraEnInicio = true; nav.pedirBusqueda = true }
                 else { nav.pedirBusqueda = false; barraEnInicio = false }
             }
-            .background(Color.almaFondo)
+            // El fondo: en la página que gira sola, el cielo de la fase (el Giro sin cortes, GiroVista.swift); si no, el de siempre.
+            .background(Color(uiColor: (nav.esSpacio ? giro.cielo : nil) ?? UIColor(Color.almaFondo)).ignoresSafeArea())
             // El volumen casi en cero a media llamada (guardia 5-dic-2026): también con la llamada en la roca del inicio.
             .overlay(alignment: .top) { if voz.volumenBajo { AvisoVolumenVista().padding(.top, 6).transition(.opacity) } }
+            // Alma te sigue (Juan, 11-dic-2026): el iconito de la cámara arriba, chiquito, con el estabilizador conectado.
+            // Un toque apaga o prende «Seguirme»; mantener presionado abre la cámara con el recuadro (CamaraSeguimiento.swift).
+            .overlay(alignment: .topLeading) { IconitoCamara().padding(.leading, 6) }
             .animation(.easeInOut(duration: 0.3), value: voz.volumenBajo)
             .fullScreenCover(isPresented: $salud) { SaludVista() }
             .background { Color.clear.fullScreenCover(isPresented: llamada) { LlamadaVista(voz: voz) { llamadaOculta = true } } }
@@ -78,7 +91,7 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirDesdeTarjeta)) { n in
                 guard let u = n.object as? URL else { return }
                 llamadaOculta = true
-                nav.web.load(URLRequest(url: u))
+                nav.cargarEnAlma(u)
             }
             .onAppear { Portal.shared.instalar() }
             .sheet(isPresented: $almaAbierta, onDismiss: chatCerrado) { chatConLlamada }
@@ -112,9 +125,7 @@ struct ContentView: View {
     /// Las hojas que suben sobre la pantalla (anillo, Wearables, Guía de camino, tarjetas de clubes), aparte del body
     /// para que el compilador no se tarde de más.
     private var conHojas: some View {
-        conAlice
-            .background { Color.clear.sheet(isPresented: $diagAnillo) { DiagnosticoAnilloVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
-            .onReceive(NotificationCenter.default.publisher(for: .abrirDiagnosticoAnillo)) { _ in diagAnillo = true }
+        conDiagnostico
             // Wearables (el anillo, los lentes y los audífonos): desde Ajustes o cuando Alma la abre (anillo_estado con mostrar);
             // a pantalla completa en iPhone y iPad (nada de hojas chicas); la llamada se baja.
             .background { Color.clear.fullScreenCover(isPresented: $wearables) { WearablesVista(inicial: wearableInicial) } }
@@ -135,21 +146,47 @@ struct ContentView: View {
             }
     }
 
+    /// Diagnóstico: el del anillo y el Explorador del estabilizador (Estabilizador.swift); aparte para que el compilador no se tarde de más.
+    private var conDiagnostico: some View {
+        conAlice
+            .background { Color.clear.sheet(isPresented: $diagAnillo) { DiagnosticoAnilloVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirDiagnosticoAnillo)) { _ in diagAnillo = true }
+            .background { Color.clear.sheet(isPresented: $estabilizador) { EstabilizadorVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirEstabilizador)) { _ in llamadaOculta = true; estabilizador = true }
+    }
+
     /// Modo Alice (ModoAliceVista.swift, Hub #988): a pantalla completa; aparte para que el compilador no se tarde de más.
     private var conAlice: some View {
-        conRoca
+        conAliceEnLinea
             .background { Color.clear.fullScreenCover(isPresented: $alice) { ModoAliceVista() } }
-            .onReceive(NotificationCenter.default.publisher(for: .abrirAlice)) { _ in llamadaOculta = true; alice = true }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirAlice)) { _ in llamadaOculta = true; listaAlice = false; ajustesAlice = false; alice = true }
+            .onChange(of: alice) { _, on in AliceEnLinea.shared.pantallaAbierta = on }
             // Ajustes → Música → «Spotify en la app» (SpotifyVista.swift)
             .background { Color.clear.sheet(isPresented: $spotify) { SpotifyVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirSpotify)) { _ in spotify = true }
+    }
+
+    /// Modo Alice en línea (AliceEnLinea.swift): el inicio del Hub se vuelve Modo Alice; aparte para que el compilador no se tarde de más.
+    private var conAliceEnLinea: some View {
+        conRoca
+            // En línea (el inicio se vuelve Modo Alice): los traductores de Apple aquí, salvo con la pantalla nativa abierta (monta los suyos).
+            .background { TraductoresAlice(oculto: alice) }
+            .background { Color.clear.sheet(isPresented: $listaAlice) {
+                ListaAlice(cerrar: { listaAlice = false }).presentationDetents([.large]).presentationDragIndicator(.visible).presentationCornerRadius(28)
+            } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirListaAlice)) { _ in guard !alice else { return }; ajustesAlice = false; listaAlice = true }
+            .background { Color.clear.sheet(isPresented: $ajustesAlice) {
+                AjustesAlice(soloOido: nil, apagar: { ajustesAlice = false; ModoAlice.shared.apagar() })
+                    .presentationDetents([.medium, .large]).presentationDragIndicator(.visible).presentationCornerRadius(28)
+            } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirAjustesAlice)) { _ in guard !alice else { return }; listaAlice = false; ajustesAlice = true }
     }
 
     /// La roca del navegador: se aparta de los cuadros de texto, brilla mientras escucha y cuenta los toques.
     private var conRoca: some View {
         pantalla
             .overlay { karaokeMinimizado }   // la llamada con su pantalla abajo: el karaoke sigue junto a la roca
-            .onChange(of: nav.enInicio) { _, en in nav.mostrarBarra(); if !en { barraEnInicio = false } }   // cada pantalla empieza con la barra a la vista
+            .onChange(of: nav.enInicio) { _, en in nav.mostrarBarra(); if !en { barraEnInicio = false; macro.pedirMejoras() } }   // al abrir el navegador: las directas a prueba (mejora continua T5)   // cada pantalla empieza con la barra a la vista
             .onChange(of: nav.esSpacio) { _, s in roca.web.isHidden = s; if !s { roca.abajo(textoActivo) } }   // al salir: a tu lugar (por si la moviste en el inicio)
             // Con el teclado arriba (un cuadro de texto de la página o la barra), Alma va abajo al centro; al terminar, vuelve a su lugar.
             .onChange(of: textoActivo) { _, on in alma(abajo: on) }
@@ -274,6 +311,8 @@ struct ContentView: View {
         if !nav.enInicio { nav.irAlInicio() }
     }
 
+    /// La barra de dirección está a la vista (flota abajo, encima de la página).
+    private var barraVisible: Bool { !limpio && !nav.barraOculta }
     /// Con la barra escondida: la pestañita abajo al centro (no con el teclado arriba).
     private var conPestanita: Bool { !limpio && nav.barraOculta && !textoActivo }
     /// Si la roca está abajo al centro en una página de Spacio AM (la de la página no se puede subir), la pestañita se corre.
@@ -295,11 +334,15 @@ struct ContentView: View {
     }
 
     private var pantalla: some View {
-        // La barra de dirección va abajo (al alcance del pulgar); con el teclado, sube con él.
+        // La barra de dirección va abajo (al alcance del pulgar), flotando encima de la página (Juan, 7-dic-2026: «mueve todo
+        // el contenido hacia arriba. Debe subir desde abajo»). La página ya no se encoge ni se corre: ni al salir la barra ni
+        // con su teclado. En el inicio de Alma sí se acomoda con el teclado, porque ahí la roca baja a hacerle lugar.
         VStack(spacing: 0) {
             ZStack {
                 WebVista(web: nav.web)
-                    .ignoresSafeArea(edges: limpio ? .all : (nav.barraOculta ? .bottom : []))   // sin barra, la página llega hasta abajo
+                    // la página llega hasta abajo (la barra va encima) y, si lo declara, hasta los costados en horizontal
+                    .ignoresSafeArea(.container, edges: limpio ? .all : (nav.bordeCompleto ? Edge.Set([.bottom, .horizontal]) : .bottom))
+                    .ignoresSafeArea(.keyboard, edges: nav.escribiendo && !nav.enInicio ? .bottom : [])
                 if limpio {
                     // franja invisible en la zona de la hora: deslizar hacia abajo trae la barra para escribir una dirección.
                     // Nunca encima de los botones de arriba de la página (les robaba el toque): FranjaReglas.
@@ -310,7 +353,7 @@ struct ContentView: View {
                 }
                 // Fuera de Spacio AM: la roca de Alma (en las páginas de Spacio AM ya vive en la página: no se duplica).
                 RocaVista(web: roca.web)
-                    .padding(.bottom, conPestanita ? 40 : 0)   // la roca de abajo queda encima de la pestañita, nunca sobre ella
+                    .padding(.bottom, conPestanita ? 40 : (barraVisible ? 76 : 0))   // la roca de abajo queda encima de la pestañita y de la barra, nunca sobre ellas
                     .opacity(nav.esSpacio ? 0 : 1)
                     .allowsHitTesting(!nav.esSpacio)
                 if !nav.esSpacio && mejora.estado != .apagada {
@@ -324,8 +367,9 @@ struct ContentView: View {
                 }
                 // El botón Macro (Juan, 7-dic-2026): con la lista abierta, lo toca y le enseña a Alma el recorrido haciéndolo una vez.
                 if !nav.enInicio && !nav.esSpacio && !macro.aLaVista && nav.privada == nil {
-                    BotonMacro(recetas: macro.recetas, ensenar: { macro.ensenar(); capturar() },
-                               repetir: { macro.repetir($0) }, olvidar: { macro.olvidar($0) })
+                    BotonMacro(recetas: macro.recetas, ensenar: { macro.ensenar(); capturar() }, recorrer: { macro.recorrerTarjetas(filtro: $0) },
+                               repetir: { macro.repetir($0) }, olvidar: { macro.olvidar($0) },
+                               originales: macro.originales, probar: { macro.probarDirecta($0) }, deshacer: { macro.deshacer($0) })
                         .padding(.trailing, 6).padding(.top, 4)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .transition(.opacity)
@@ -358,7 +402,13 @@ struct ContentView: View {
             }
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: nav.esSpacio)
             .animation(.spring(response: 0.38, dampingFraction: 0.86), value: nav.privada)
-            if !limpio && !nav.barraOculta { BarraDireccion().transition(.move(edge: .bottom).combined(with: .opacity)) }
+        }
+        .overlay(alignment: .bottom) {
+            if barraVisible { BarraDireccion().transition(.move(edge: .bottom).combined(with: .opacity)) }
+        }
+        // La lista de pestañas cuelga de la pantalla (no de la barra, que se esconde sola).
+        .sheet(isPresented: $nav.verPestanas) {
+            PestanasVista().environmentObject(nav).presentationDetents([.medium, .large]).presentationDragIndicator(.visible).presentationCornerRadius(28)
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: limpio)
         .animation(.spring(response: 0.35, dampingFraction: 0.86), value: nav.barraOculta)
@@ -449,6 +499,7 @@ struct BarraDireccion: View {
             HStack(spacing: 6) {
                 Boton(simbolo: "chevron.left", activo: nav.puedeAtras) { nav.web.goBack() }
                 Boton(simbolo: "chevron.right", activo: nav.puedeAdelante) { nav.web.goForward() }
+                if !enfocado { botonPestanas }
                 TextField("Dirección o búsqueda", text: $texto)
                     .focused($enfocado)
                     .textInputAutocapitalization(.never)
@@ -473,9 +524,15 @@ struct BarraDireccion: View {
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.vertical, 8)
         }
-        .background(Color.almaFondo.ignoresSafeArea(edges: .bottom))
+        // Una tarjeta que flota abajo (como el cuadro de anotar de las pruebas): la página sigue entera detrás.
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(red: 250 / 255, green: 248 / 255, blue: 246 / 255).opacity(0.96)))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.almaBorde, lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.16), radius: 16, y: 6)
+        .frame(maxWidth: 560)
+        .padding(.horizontal, 10).padding(.bottom, 8)
         .animation(.easeOut(duration: 0.15), value: enfocado)
         .onChange(of: nav.direccion) { _, nueva in if !enfocado { texto = nueva } }
         .onChange(of: enfocado) { _, foco in
@@ -517,6 +574,19 @@ extension BarraDireccion {
         .buttonStyle(.plain)
         .transition(.opacity)
     }
+
+    /// Las pestañas: un cuadrito con cuántas hay abiertas (como en Chrome); abre la lista.
+    var botonPestanas: some View {
+        Button { nav.verPestanas = true } label: {
+            Text("\(max(nav.deNavegar, 1))")
+                .font(.system(size: 12, weight: .bold)).foregroundStyle(Color.almaTinta)
+                .frame(width: 22, height: 22)
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Color.almaTinta, lineWidth: 1.6))
+                .frame(width: 36, height: 38).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Pestañas: \(nav.deNavegar) abiertas")
+    }
 }
 
 /// ✕ arriba a la izquierda (debajo del área segura): cierra el navegador y vuelve al inicio de Alma.
@@ -526,40 +596,70 @@ extension BarraDireccion {
 struct BotonMacro: View {
     let recetas: [MacroReglas.Receta]
     let ensenar: () -> Void
+    /// Recorrer las tarjetas de la lista abierta (sin llamada): el texto que deben traer, o vacío para todas.
+    let recorrer: (String) -> Void
     let repetir: (MacroReglas.Receta) -> Void
     let olvidar: (MacroReglas.Receta) -> Void
+    /// Mejora continua (Hub specs/2026-12-08-mejora-continua, T5): la versión directa a prueba va al lado de su Macro y,
+    /// cuando la reemplaza, la original queda 30 días para Deshacer.
+    let originales: [MacroReglas.Respaldo]
+    let probar: (MacroReglas.Receta) -> Void
+    let deshacer: (MacroReglas.Respaldo) -> Void
 
+    /// Con su nombre y en coral (Juan, 7-dic-2026: «debe ser más notorio. Pasa desapercibido»).
     private var icono: some View {
-        Image(systemName: "repeat")
-            .font(.system(size: 13, weight: .semibold))
+        Label("Macro", systemImage: "repeat")
+            .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(Color.white)
-            .frame(width: 34, height: 34)
-            .background(Circle().fill(Color.black.opacity(0.45)))
-            .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
-            .frame(width: 44, height: 44)
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background(Capsule().fill(Color.almaCoral))
+            .overlay(Capsule().stroke(Color.white.opacity(0.4), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
     }
 
+    @State private var pedirTarjetas = false
+    @State private var textoTarjetas = ""
+
     var body: some View {
-        if recetas.isEmpty {
-            Button(action: ensenar) { icono }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Macro: enseñarle a Alma un recorrido para que lo repita")
-        } else {
-            Menu {
+        Menu {
+            if !recetas.isEmpty {
                 Section("Repetir una macro guardada") {
                     ForEach(recetas) { r in
                         Button { repetir(r) } label: { Label(r.nombre, systemImage: "play.fill") }
+                        if r.candidata != nil {
+                            Button { probar(r) } label: { Label(r.nombre + " · directa (a prueba)", systemImage: "bolt.fill") }
+                        }
                     }
                 }
-                Button(action: ensenar) { Label("Enseñar una nueva", systemImage: "plus") }
+            }
+            if !originales.isEmpty {
+                Section("Deshacer (30 días)") {
+                    ForEach(originales, id: \.original.id) { o in
+                        Button { deshacer(o) } label: { Label("Volver a la original de «\(o.original.nombre)»", systemImage: "arrow.uturn.backward") }
+                    }
+                }
+            }
+            Button { textoTarjetas = ""; pedirTarjetas = true } label: { Label("Recorrer las tarjetas de esta lista", systemImage: "rectangle.stack") }
+            Button(action: ensenar) { Label("Enseñarle una a Alma (con llamada)", systemImage: "plus") }
+            if !recetas.isEmpty {
                 Menu {
                     ForEach(recetas) { r in
                         Button(role: .destructive) { olvidar(r) } label: { Label(r.nombre, systemImage: "trash") }
                     }
                 } label: { Label("Borrar una guardada", systemImage: "trash") }
-            } label: { icono }
-            .accessibilityLabel("Macro: repetir un recorrido guardado o enseñar uno nuevo")
+            }
+        } label: { icono }
+        .accessibilityLabel("Macro: recorrer una lista, repetir un recorrido guardado o enseñar uno nuevo")
+        .alert("Recorrer las tarjetas", isPresented: $pedirTarjetas) {
+            TextField("Texto que deben traer (ej. de nov)", text: $textoTarjetas)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("Empezar") { recorrer(textoTarjetas) }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Alma abre una por una las tarjetas de esta lista (pedidos, reservas), guarda fecha, monto y dirección, y vuelve. Solo lee. Deja el texto vacío para recorrerlas todas.")
         }
     }
 }
@@ -618,9 +718,65 @@ struct Boton: View {
     }
 }
 
-/// El WKWebView del navegador dentro de SwiftUI.
-struct WebVista: UIViewRepresentable {
-    let web: WKWebView
-    func makeUIView(context: Context) -> WKWebView { web }
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+/// El WKWebView del navegador dentro de SwiftUI: WebVista vive en GiroVista.swift (en su controlador, para el Giro sin cortes).
+
+/// La lista de pestañas (el botón de la barra): la de Alma, las de navegar con su ✕ y «Nueva pestaña».
+struct PestanasVista: View {
+    @EnvironmentObject var nav: Navegador
+    @Environment(\.dismiss) private var cerrar
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Pestañas").font(.custom("Montserrat", size: 12).weight(.semibold)).tracking(1.6).textCase(.uppercase)
+                .foregroundStyle(Color.almaTinta.opacity(0.6)).padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 8)
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(Array(nav.pestanas.enumerated()), id: \.element.id) { i, p in
+                        fila(i, p)
+                    }
+                    Button {
+                        nav.nuevaPestana(); cerrar()
+                    } label: {
+                        Label("Nueva pestaña", systemImage: "plus").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 48).background(Capsule().fill(Color.almaTinta))
+                    }
+                    .buttonStyle(.plain).padding(.top, 6)
+                    .disabled(nav.deNavegar >= NavegadorReglas.pestanasTope)
+                    .opacity(nav.deNavegar >= NavegadorReglas.pestanasTope ? 0.4 : 1)
+                    if nav.deNavegar >= NavegadorReglas.pestanasTope {
+                        Text("Caben \(NavegadorReglas.pestanasTope) pestañas. Cierra una para abrir otra.").font(.system(size: 12)).foregroundStyle(Color.almaTinta.opacity(0.6))
+                    }
+                }
+                .padding(.horizontal, 14).padding(.bottom, 20)
+            }
+        }
+        .background(Color.almaFondo.ignoresSafeArea())
+    }
+
+    private func fila(_ i: Int, _ p: Navegador.Pestana) -> some View {
+        let esta = i == nav.actual
+        return HStack(spacing: 10) {
+            Image(systemName: i == 0 ? "house.fill" : "globe").font(.system(size: 15, weight: .medium))
+                .foregroundStyle(esta ? Color.almaCoral : Color.almaTinta.opacity(0.6)).frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(i == 0 ? "Alma" : p.nombre).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.almaTinta).lineLimit(1)
+                Text(i == 0 ? "Inicio y apps de Spacio AM" : NavegadorReglas.sitioPestana(p.url)).font(.system(size: 12)).foregroundStyle(Color.almaTinta.opacity(0.6)).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            if i > 0 {
+                Button { nav.cerrarPestana(i) } label: {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.almaTinta.opacity(0.7))
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Cerrar la pestaña \(p.nombre)")
+            }
+        }
+        .padding(.leading, 12).padding(.trailing, i > 0 ? 0 : 12).frame(minHeight: 56)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(esta ? 1 : 0.7)))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(esta ? Color.almaCoral : Color.almaBorde, lineWidth: esta ? 1.5 : 0.5))
+        .contentShape(Rectangle())
+        .onTapGesture { if i == 0 { nav.irAlInicio() } else { nav.elegir(i) }; cerrar() }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+    }
 }

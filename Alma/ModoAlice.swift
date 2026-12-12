@@ -719,14 +719,17 @@ final class ModoAlice: NSObject, ObservableObject, AVAudioPlayerDelegate {
 }
 
 /// La traducción de Apple en el teléfono (iOS 18+, framework Translation). Cada par de idiomas tiene su sesión, que abre
-/// una vista invisible de la pantalla del Modo Alice (TraductorAppleVista) y atiende aquí sus pedidos en orden. Un par que
-/// todavía no tiene sesión la pide (`pares`) y esa frase va al Hub mientras tanto.
+/// una vista invisible (TraductorAppleVista: en la pantalla del Modo Alice o, en línea, en ContentView con TraductoresAlice)
+/// y atiende aquí sus pedidos en orden. Un par que todavía no tiene sesión la pide (`pares`) y esa frase va al Hub mientras tanto.
 final class TraduccionApple: ObservableObject {
     struct Pedido { let texto: String; let listo: (String?) -> Void }
     /// Los pares «de|a» que la pantalla debe abrir.
     @Published private(set) var pares: [String] = []
     var destino = "es"
     private var colas: [String: AsyncStream<Pedido>.Continuation] = [:]
+    /// De quién es la cola de cada par: al pasar de la vista de ContentView a la de la pantalla (o al revés), la que se va
+    /// no borra la cola de la que llega.
+    private var duenos: [String: UUID] = [:]
     private let candado = NSLock()
 
     static var disponible: Bool { if #available(iOS 18.0, *) { return true } else { return false } }
@@ -743,18 +746,21 @@ final class TraduccionApple: ObservableObject {
 
     /// La vista abre el flujo de su par cuando su sesión está lista.
     func flujo(_ k: String) -> AsyncStream<Pedido> {
-        AsyncStream { c in
-            self.candado.lock(); self.colas[k] = c; self.candado.unlock()
+        let mio = UUID()
+        return AsyncStream { c in
+            self.candado.lock(); self.colas[k] = c; self.duenos[k] = mio; self.candado.unlock()
             c.onTermination = { [weak self] _ in
                 guard let self else { return }
-                self.candado.lock(); self.colas[k] = nil; self.candado.unlock()
+                self.candado.lock()
+                if self.duenos[k] == mio { self.colas[k] = nil; self.duenos[k] = nil }
+                self.candado.unlock()
             }
         }
     }
 
     /// Al apagar: se cierran las sesiones.
     func cerrar() {
-        candado.lock(); let cs = Array(colas.values); colas = [:]; candado.unlock()
+        candado.lock(); let cs = Array(colas.values); colas = [:]; duenos = [:]; candado.unlock()
         cs.forEach { $0.finish() }
         pares = []
     }

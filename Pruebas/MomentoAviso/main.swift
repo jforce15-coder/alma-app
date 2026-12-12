@@ -95,6 +95,21 @@ revisa(silencio(31, finVoz: 5, resp: 2, juan: 20, largo: 10), "con el silencio q
 revisa(silencio(12, finVoz: 5, resp: 2, juan: 6), "la voz de Juan pegada al final de Alma (su eco, menos de 1,5 s) no abre la plática")
 revisa(!silencio(30, finVoz: 5, turno: 25, respondio: 6), "Juan terminó su turno y Alma no le ha respondido: espera")
 
+// Juan, 10-dic-2026 (conv de las 11:27 UTC): a los 128 s Juan empezaba «Eh, ponme-» justo después de que respondió
+// guiar_camino y a los 133 s entró el aviso de promesa vencida; Alma nunca dijo la ruta.
+func silencioH(_ ahora: TimeInterval, finVoz: TimeInterval, resp: TimeInterval?, juan: TimeInterval? = nil, fin: TimeInterval?) -> Bool {
+    MomentoAviso.silencioEnLlamada(ahora: en(ahora), finVozAlma: en(finVoz), respuestaAlma: resp.map(en), vozJuan: juan.map(en), herramienta: false, saludando: false,
+                                   turnoJuan: nil, respondio: nil, herramientaFin: fin.map(en))
+}
+revisa(MomentoAviso.juanCalla == 6, "Juan lleva 6 s callado (antes 3): su frase puede seguir aunque se corte")
+revisa(!silencioH(133, finVoz: 121, resp: 120, fin: 127), "la herramienta contestó a los 127 s y Alma aún no dijo su resultado: a los 133 s espera")
+revisa(silencioH(153, finVoz: 121, resp: 120, fin: 127), "a los 153 s (26 s sin decirlo) ya no espera más")
+revisa(silencioH(140, finVoz: 132, resp: 130, fin: 127), "Alma ya dijo el resultado (130 s) y lleva callada: ya")
+revisa(!silencioH(134, finVoz: 121, resp: 120, juan: 129, fin: nil) , "Juan empezó a hablar a los 129 s: a los 134 s todavía no (6 s)")
+revisa(!MomentoAviso.yaHuboEnLlamada(tipo: "promesa_vencida", dichos: []), "la primera promesa vencida de la llamada sí se dice")
+revisa(MomentoAviso.yaHuboEnLlamada(tipo: "promesa_vencida", dichos: ["promesa_vencida"]), "la segunda promesa vencida en la misma llamada no (queda en la notificación)")
+revisa(!MomentoAviso.yaHuboEnLlamada(tipo: "otro", dichos: ["otro"]) && !MomentoAviso.yaHuboEnLlamada(tipo: nil, dichos: ["promesa_vencida"]), "otros tipos, o sin tipo (Hub viejo), como siempre")
+
 // La voz de los avisos mueve la roca (Juan, 4-dic-2026): las mismas unidades que la llamada (RMS × 6, entre 0 y 1)
 revisa(MomentoAviso.nivelDeVoz(db: -160) == 0 && MomentoAviso.nivelDeVoz(db: -61) == 0, "sin voz: la roca quieta")
 revisa(MomentoAviso.nivelDeVoz(db: .nan) == 0 && MomentoAviso.nivelDeVoz(db: -.infinity) == 0, "un valor inválido cuenta como silencio")

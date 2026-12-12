@@ -39,6 +39,8 @@ struct LlamadaVista: View {
                         Image(systemName: "chevron.down").font(.system(size: 15, weight: .semibold))
                             .frame(width: 40, height: 40).background(Circle().fill(.white.opacity(0.16)))
                     }
+                    // Alma te sigue (Juan, 11-dic-2026): el iconito de la cámara, chiquito, solo con el estabilizador conectado.
+                    IconitoCamara()
                     Spacer()
                     Text(voz.agente == .claudio ? "CLAUDIO" : "ALMA").tracking(3.5).font(.custom("Montserrat", size: 11).weight(.medium))
                     Spacer()
