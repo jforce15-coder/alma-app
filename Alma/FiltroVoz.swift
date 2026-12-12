@@ -17,7 +17,11 @@ import Foundation
 ///      real Alma dijo «Gracias por la paciencia; apenas tenga el nombre te lo digo.» cuatro veces, una por cada silencio de
 ///      7 s, mientras la secretaria trabajaba. Si Juan no dijo nada desde la última respuesta, lo que Alma ya dijo en los
 ///      últimos `ventanaSilencio` no vuelve a sonar: se decide con el primer trozo de audio (si empieza igual que algo
-///      reciente), antes de que suene, porque el texto completo a veces llega después del audio. Sin mínimo de palabras.
+///      reciente), antes de que suene, porque el texto completo a veces llega después del audio.
+///      Guardia 12-dic-2026 (Hub #1594): el primer trozo puede traer una o dos palabras («Te entie»): se junta con los
+///      siguientes hasta tener 3 palabras completas (sin la palabra cortada), y lo ya dicho también debe tener 3 o más
+///      (un «Claro.» de antes no calla «Claro, ahora te cuento…»). Y una respuesta que empieza con algo ya dicho también
+///      se calla.
 ///   5. Tras un sí o una frase de 8+ palabras igual a algo de los últimos 5 min (Juan, 10-dic-2026, conv de las 11:27 UTC:
 ///      la misma oferta 5 veces en los segundos 175-256, una justo después de «Eh, sí»). Asentir no pide nada nuevo: cuenta
 ///      como silencio. Y una frase larga ya dicha se calla aunque Juan haya hablado, salvo que pida que se repita
@@ -56,6 +60,7 @@ struct FiltroVoz {
     private var porDecidir = false                            // el primer trozo de esta respuesta aún no se revisó
     private var revisarBucle = false                          // esa revisión es la de la regla 5 (8+ palabras)
     private var pidioRepetir = false                          // Juan pidió que repita lo último
+    private var inicio = ""                                   // el texto de los primeros trozos de esta respuesta, hasta poder decidir (regla 4)
 
     /// Un turno de Juan sin palabras (el silencio de ElevenLabs, «...»): lo que Alma ya dijo no se repite.
     mutating func silencio() { trasSilencio = true; pidioRepetir = false }
@@ -92,7 +97,7 @@ struct FiltroVoz {
         var m: Motivo?
         if ComandoInterno.callar(texto) { m = .comando }
         else if !pidioRepetir, n.split(separator: " ").count >= FiltroVoz.palabrasRepetida, let a = anterior, a.texto == n, ahora.timeIntervalSince(a.t) < FiltroVoz.ventana { m = .repetida }
-        else if trasSilencio, !n.isEmpty, yaDicho(n, parcial: false, ahora: ahora) { m = .repetida }
+        else if trasSilencio, !n.isEmpty, yaDicho(n, parcial: false, ahora: ahora) || (n.split(separator: " ").count >= FiltroVoz.palabrasRepetida && yaDicho(n, parcial: true, ahora: ahora, minimo: FiltroVoz.palabrasRepetida)) { m = .repetida }   // tras un silencio, «lo ya dicho + algo» también (guardia #1594)
         else if !pidioRepetir, n.split(separator: " ").count >= FiltroVoz.palabrasBucle, yaDicho(n, parcial: false, ahora: ahora) { m = .repetida }
         if !n.isEmpty, m != .comando {
             anterior = (n, ahora)
@@ -114,18 +119,23 @@ struct FiltroVoz {
 
     /// Un trozo de audio con su texto por letra: los tramos (ms, inicio..<fin) que no deben sonar. `nil` = todo el trozo.
     mutating func trozo(evento e: Int?, letras: [Letra], ahora: Date = Date()) -> [Range<Int>]? {
-        if e != evento { evento = e; arrastre = ""; ultimaOracion = nil; porDecidir = trasSilencio || !pidioRepetir; revisarBucle = !trasSilencio }   // respuesta nueva: la oración anterior no cuenta
+        if e != evento { evento = e; arrastre = ""; inicio = ""; ultimaOracion = nil; porDecidir = trasSilencio || !pidioRepetir; revisarBucle = !trasSilencio }   // respuesta nueva: la oración anterior no cuenta
         guard !letras.isEmpty else { return [] }
         let todo = letras.map { $0.c }.joined()
         // Tras un silencio, el primer trozo que empieza igual a algo que Alma ya dijo calla toda la respuesta. Si Juan habló
         // (regla 5), solo si ese trozo y lo ya dicho tienen 8+ palabras.
+        // Guardia #1594: el primer trozo puede traer una o dos palabras («Te entie»): se junta con los siguientes hasta tener
+        // las palabras que pide la regla, sin la palabra cortada; lo que ya sonó son como mucho esas palabras.
         if porDecidir {
-            porDecidir = false
-            let n = FiltroVoz.normalizar(todo)
+            inicio += todo
             let minimo = revisarBucle ? FiltroVoz.palabrasBucle : FiltroVoz.palabrasRepetida
-            if n.split(separator: " ").count >= minimo, yaDicho(n, parcial: true, ahora: ahora, minimo: revisarBucle ? minimo : 0) {
-                if let e = e { callar(e) }
-                arrastre = ""; return nil
+            let n = FiltroVoz.palabrasCompletas(inicio)      // sin la última palabra si el trozo la corta a la mitad
+            if n.split(separator: " ").count >= minimo || inicio.count > 160 {
+                porDecidir = false
+                if n.split(separator: " ").count >= minimo, yaDicho(n, parcial: true, ahora: ahora, minimo: minimo) {
+                    if let e = e { callar(e) }
+                    arrastre = ""; return nil
+                }
             }
         }
         // Todo el trozo es un comando («skip_turn», «Claro. skip_turn»): no suena nada.
@@ -181,6 +191,14 @@ struct FiltroVoz {
 
     /// Sin acentos, en minúsculas, solo letras y números separados por un espacio. Sin las marcas de tono («[friendly]»),
     /// que vienen en el texto pero no en el audio.
+    /// El texto normalizado sin la última palabra si el trozo termina a media palabra (los trozos de audio cortan donde sea).
+    static func palabrasCompletas(_ t: String) -> String {
+        let n = normalizar(t)
+        guard let u = t.unicodeScalars.last, CharacterSet.alphanumerics.contains(u) else { return n }
+        var ps = n.split(separator: " "); if !ps.isEmpty { ps.removeLast() }
+        return ps.joined(separator: " ")
+    }
+
     static func normalizar(_ t: String) -> String {
         let sinMarcas = t.replacingOccurrences(of: "\\[[^\\]]*\\]", with: " ", options: .regularExpression)
         let s = sinMarcas.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es"))
