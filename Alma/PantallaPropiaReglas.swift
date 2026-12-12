@@ -1,0 +1,36 @@
+import Foundation
+
+/// Las páginas de Spacio AM se ven como pantallas de la app, no como una web app (Juan, 12-dic-2026: «nunca se tiene que
+/// ver, a menos de que estemos navegando, la barra de navegación donde se pone el URL. Siempre se tiene que ver Alma en el
+/// app como si fuese nativo»). Antes la decidía una lista fija (Navegador.pantallasCompletas: el inicio y Health) y cada
+/// página nueva del Hub (la Cocina, Música, Los 4, Agentes, la raíz) salía con la barra, la pestañita y el ✕. Ahora no hay
+/// lista: toda página de Spacio AM (spacioam.com y *.spacioam.com, NavegadorReglas.esDeSpacio) es pantalla propia.
+/// La barra sale solo en sitios de fuera, o cuando Juan la pide deslizando desde arriba (la franja de la hora).
+/// `enInicio` sigue siendo solo el inicio (roca al centro, chat, voz, macros): esto decide únicamente el cromo.
+/// Lógica pura: la prueba Pruebas/PantallaPropia (testflight.yml, «Probar las pantallas propias»).
+enum PantallaPropiaReglas {
+
+    /// ¿La dirección es una pantalla propia de la app (sin barra de dirección, sin pestañita)? La dirección vacía (la app
+    /// todavía abriendo) también: así la barra no aparece un instante al arrancar. Lo que no es http/https (about:blank)
+    /// no es de Spacio AM: lleva barra para poder escribir una dirección.
+    static func propia(_ direccion: String) -> Bool {
+        let d = direccion.trimmingCharacters(in: .whitespacesAndNewlines)
+        if d.isEmpty { return true }
+        guard let u = URL(string: d), let s = u.scheme?.lowercased(), s == "http" || s == "https" else { return false }
+        return NavegadorReglas.esDeSpacio(u.host)
+    }
+
+    /// ¿Se ve el cromo de navegador (la barra o, escondida, su pestañita)? Fuera de Spacio AM, o si Juan la pidió.
+    static func conBarra(direccion: String, pedida: Bool) -> Bool { pedida || !propia(direccion) }
+
+    /// El ✕ (cerrar y volver al inicio) también es cromo: en el inicio nunca; en una pantalla propia, solo si la página no
+    /// trae su roca (nunca una pantalla sin salida: las que la traen tienen su «‹ Volver» y la roca); fuera, siempre.
+    static func conCerrar(enInicio: Bool, propia: Bool, sinRoca: Bool) -> Bool { !enInicio && (!propia || sinRoca) }
+
+    /// ¿Cambió de página? (otro sitio u otra ruta; un #ancla o un ?parámetro no cuentan). La barra pedida se va al cambiar.
+    static func otraPagina(_ a: String, _ b: String) -> Bool {
+        let ua = URL(string: a), ub = URL(string: b)
+        if ua?.host?.lowercased() != ub?.host?.lowercased() { return true }
+        return !NavegadorReglas.mismaRuta(ua?.path ?? "", ub?.path ?? "")
+    }
+}

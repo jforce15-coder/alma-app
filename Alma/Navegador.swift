@@ -37,8 +37,15 @@ final class Navegador: NSObject, ObservableObject {
         didSet {
             let r: UIRefreshControl? = enInicio ? nil : tirar; if web.scrollView.refreshControl !== r { web.scrollView.refreshControl = r }
             if direccion != oldValue { DispatchQueue.main.async { [weak self] in self?.revisarRoca() } }
+            // La barra que Juan pidió deslizando desde arriba se va al cambiar de página (no con un #ancla o un ?parámetro).
+            if barraPedida, PantallaPropiaReglas.otraPagina(oldValue, direccion) { barraPedida = false }
         }
     }
+    /// Juan pidió la barra en una pantalla propia (deslizando desde arriba, o al llevar a Alma hacia un lado en el inicio).
+    @Published var barraPedida = false
+    /// ¿La página es una pantalla propia de la app (toda página de Spacio AM)? Va sin barra, sin pestañita y sin ✕
+    /// (PantallaPropiaReglas; Juan, 12-dic-2026). No es lo mismo que `enInicio`, que sigue siendo solo el inicio.
+    var pantallaPropia: Bool { PantallaPropiaReglas.propia(direccion) }
     /// Una sola roca (Hub #1067): una página de Spacio AM que, ya cargada, no trae su roca (ni sa-nav ni SANav.roca). Entonces
     /// la app no esconde la suya: nunca una pantalla sin roca, y nunca dos.
     @Published var webSinRoca = false
@@ -55,7 +62,8 @@ final class Navegador: NSObject, ObservableObject {
         didSet { guard cargando != oldValue else { return }; if cargando { mostrarBarra(esconder: false) } else { esconderBarraLuego() } }
     }
     /// La barra de dirección se esconde sola al leer (al bajar la página, o unos segundos quieta después de cargar) y abajo
-    /// queda la pestañita (ContentView), que la trae con un toque o deslizando hacia arriba. Nunca en el inicio.
+    /// queda la pestañita (ContentView), que la trae con un toque o deslizando hacia arriba. Nunca en las pantallas propias
+    /// (el inicio y toda página de Spacio AM, PantallaPropiaReglas): ahí la barra pedida se queda hasta cambiar de página.
     @Published var barraOculta = false
     private var relojBarra: DispatchWorkItem?
     private var ultimoY: CGFloat = 0
@@ -365,7 +373,8 @@ final class Navegador: NSObject, ObservableObject {
         }
     }
 
-    /// Pantallas propias de la app (el inicio con Alma y Health): van a pantalla completa, sin barra.
+    /// El inicio de la app (el inicio con Alma y Health): pantalla completa hasta arriba, roca al centro, chat y voz del inicio.
+    /// Ya no decide la barra: toda página de Spacio AM va sin barra (PantallaPropiaReglas), esté o no en esta lista.
     static let pantallasCompletas = ["/alma/inicio.html", "/health/", "/health/index.html"]
     var enInicio: Bool {
         guard let u = URL(string: direccion) else { return true }
@@ -419,7 +428,7 @@ final class Navegador: NSObject, ObservableObject {
     func esconderBarraLuego(_ segundos: Double = 4) {
         relojBarra?.cancel()
         let w = DispatchWorkItem { [weak self] in
-            guard let self, !self.cargando, !self.escribiendo, !self.pedirBusqueda, !self.enInicio else { return }
+            guard let self, !self.cargando, !self.escribiendo, !self.pedirBusqueda, !self.pantallaPropia else { return }
             self.barraOculta = true
         }
         relojBarra = w
@@ -429,7 +438,7 @@ final class Navegador: NSObject, ObservableObject {
     /// Bajar la página con el dedo (más de unos puntos, ya lejos de arriba) esconde la barra. Subir no la trae: eso es la pestañita.
     private func desplazo(y: CGFloat, dedo: Bool) {
         defer { ultimoY = y }
-        guard dedo, !barraOculta, !escribiendo, !pedirBusqueda, !enInicio else { return }
+        guard dedo, !barraOculta, !escribiendo, !pedirBusqueda, !pantallaPropia else { return }
         if y - ultimoY > 8 && y > 40 { relojBarra?.cancel(); relojBarra = nil; barraOculta = true }
     }
 }
