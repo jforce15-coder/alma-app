@@ -20,6 +20,9 @@ import WebKit
 ///                                              → AlmaBloqueo.evento({ on, listo, reglas, error, midiendo, medida })
 ///   { accion: "notif", que: "probarSiri" }  → «Probar con Siri» (NotifArmar.swift) → AlmaNotif.evento({ tipo: "prueba", ok, en, error })
 ///   { accion: "fotosContactos", numeros }   → la foto de los Contactos del iPhone solo de esos números (FotosContactosIOS.swift, Hub #567 T4) → AlmaFotosCt.evento({ permiso, fotos })
+///   { accion: "joule", que, temp_c, minutos } → el sous vide Joule original por Bluetooth (Joule.swift, alma/cocina.html): estado ·
+///                                              emparejar · iniciar · temperatura · tiempo · comida · parar · olvidar · registro
+///                                              → AlmaJoule.evento({ tipo, agua, paso, … }) · AlmaJoule.registro(lista)
 ///   { accion: "anilloBle" }                  → abre el Diagnóstico del anillo (Bluetooth) (DiagnosticoAnillo.swift)
 ///   { accion: "estabilizador" }              → abre el Explorador del estabilizador (DJI Osmo Mobile 3 por Bluetooth) (Estabilizador.swift);
 ///                                               desde el 11-dic-2026 el Hub abre Wearables con id "estabilizador" si la app dice estabWear
@@ -79,6 +82,9 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             responder(TecladoReglas.funcion, [Teclado.shared.conectado])
         case "anillo":
             anillo(d)
+        case "joule":   // Ajustes → Cocina (alma/cocina.html): el Joule por Bluetooth; calienta agua, así que solo desde la página principal
+            guard m.frameInfo.isMainFrame else { return }
+            joule(d)
         case "dispositivos", "wearables":   // Ajustes → «Wearables» (Wearables.swift): pantalla nativa; con id abre uno directo
             NotificationCenter.default.post(name: .abrirWearables, object: d["id"] as? String)
         case "tarjetas":   // Ajustes → «Tarjetas de clubes» (TarjetasClub.swift): pantalla nativa, guardadas solo en este iPhone
@@ -220,6 +226,26 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "comando": a.comando(d["nombre"] as? String ?? "", d)
         case "registro": responder("AlmaAnillo.registro", [a.tomarRegistro()])
         default: var e = a.estado; e["tipo"] = "estado"; responder("AlmaAnillo.evento", [e])
+        }
+    }
+
+    /// El sous vide Joule (Joule.swift): { accion: "joule", que: "estado" | "emparejar" | "iniciar" | "temperatura" | "tiempo" |
+    /// "comida" | "parar" | "olvidar" | "registro", temp_c, minutos }. Lo que pasa va a la página como AlmaJoule.evento({ tipo, … }).
+    private func joule(_ d: [String: Any]) {
+        let j = Joule.shared
+        j.alEvento = { [weak self] e in self?.responder("AlmaJoule.evento", [e]) }
+        let temp = (d["temp_c"] as? NSNumber)?.doubleValue
+        let minutos = (d["minutos"] as? NSNumber)?.intValue
+        switch d["que"] as? String ?? "" {
+        case "emparejar", "buscar": j.emparejar()
+        case "iniciar": j.iniciar(tempC: temp ?? 56, minutos: minutos ?? 60)
+        case "temperatura": if let t = temp { j.temperatura(t) }
+        case "tiempo": j.tiempo(minutos: minutos ?? 60)
+        case "comida": j.comida()
+        case "parar": j.parar()
+        case "olvidar": j.olvidar()
+        case "registro": responder("AlmaJoule.registro", [j.tomarRegistro()])
+        default: j.pedirEstado()
         }
     }
 
