@@ -627,6 +627,18 @@ jobs:
           xcrun swiftc Alma/AnilloDatos.swift Pruebas/AnilloDatos/main.swift -o /tmp/anillo-datos
           /tmp/anillo-datos
 
+      # El sous vide Joule original por Bluetooth (Juan, 12-dic-2026; Joule.swift, alma/cocina.html del Hub): los bytes de cada
+      # mensaje contra los de joule-ble (Apache-2.0), leer el feed, el paso que se muestra y el registro sin la llave. Lógica pura.
+      - name: Probar el Joule
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/JouleReglas.swift Pruebas/Joule/main.swift -o /tmp/joule
+          /tmp/joule
+          grep -q 'Licencia Apache 2.0' Alma/JouleReglas.swift || { echo "::error file=Alma/JouleReglas.swift::El encabezado lleva el crédito de joule-ble (Apache-2.0)."; exit 1; }
+          if grep -nE 'UserDefaults.*(llave|Llave|secretKey)' Alma/Joule.swift; then echo "::error file=Alma/Joule.swift::La llave del Joule va en el Llavero (Llave), nunca en UserDefaults."; exit 1; fi
+          grep -q 'kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::La llave del Joule va en el Llavero, solo de este iPhone."; exit 1; }
+          grep -A1 'case "joule":' Alma/Puente.swift | grep -q 'guard m.frameInfo.isMainFrame else { return }' || { echo "::error file=Alma/Puente.swift::«joule» calienta agua: solo desde la página principal, nunca desde un iframe."; exit 1; }
+
       # Wearables (Juan, 17-nov-2026): agregar audífonos sin repetir ni confundirlos con los lentes, la batería sin inventar y
       # lo que va a Ajustes (una tarjeta por wearable). Lógica pura.
       - name: Probar Wearables
