@@ -147,6 +147,23 @@ do {
     revisa(c.trozo(evento: 2, letras: letras("Claro, ahora te muestro la pantalla de navegación con el diseño nuevo. "), ahora: s(10)) == [], "(f) «Claro.» de antes no calla una frase larga nueva que empieza con «Claro»")
 }
 
+// MARK: - 8. Guardia #1594 (12-dic-2026): primer trozo corto o cortado a media palabra
+do {
+    let a = "Te entiendo, la frustración es real. Déjame revisar el estado de tu anillo."
+    var f = FiltroVoz()
+    revisa(f.respuesta(a, evento: 1, ahora: t0) == nil, "(1594) la primera vez suena")
+    f.silencio()
+    revisa(f.trozo(evento: 2, letras: letras("Te entie"), ahora: t0.addingTimeInterval(30)) == [], "(1594) un primer trozo de dos palabras suena (todavía no se puede decidir)")
+    revisa(f.trozo(evento: 2, letras: letras("ndo, la frustración es"), ahora: t0.addingTimeInterval(30)) == nil, "(1594) con el segundo trozo ya se sabe que es repetida: no suena")
+    revisa(f.callado(2), "(1594) y toda la respuesta queda callada")
+    var g = FiltroVoz(); _ = g.respuesta(a, evento: 1, ahora: t0); g.silencio()
+    revisa(g.trozo(evento: 2, letras: letras("Te entiendo, la frustra"), ahora: t0.addingTimeInterval(30)) == nil, "(1594) un trozo cortado a media palabra también se reconoce")
+    var h = FiltroVoz(); _ = h.respuesta(a, evento: 1, ahora: t0); h.silencio()
+    revisa(h.respuesta(a + " Y el Joule se empareja en Ajustes.", evento: 3, ahora: t0.addingTimeInterval(40)) == .repetida, "(1594) tras un silencio, «lo ya dicho + algo» también se calla")
+    var k = FiltroVoz(); _ = k.respuesta("Claro.", evento: 1, ahora: t0); k.silencio()
+    revisa(k.trozo(evento: 2, letras: letras("Claro, ahora te cuento cómo "), ahora: t0.addingTimeInterval(5)) == [], "(1594) un «Claro.» corto de antes no calla una frase nueva")
+}
+
 // MARK: - Normalizar
 revisa(FiltroVoz.normalizar("¡Te LEO, Juan!") == "te leo juan", "normaliza sin acentos ni signos")
 revisa(FiltroVoz.normalizar("[friendly] Hola, Juan.") == "hola juan", "sin las marcas de tono")
