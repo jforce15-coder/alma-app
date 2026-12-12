@@ -1,0 +1,73 @@
+// Pruebas de la lógica pura de las Sesiones de los 4 (Alma/SesionesReglas.swift; Hub specs/2026-12-12-sesiones-de-los-4).
+// Corren solas, sin iOS, desde la raíz del repo:
+//   swiftc Alma/SesionesReglas.swift Pruebas/Sesiones/main.swift -o /tmp/sesiones && /tmp/sesiones
+// Las corre el robot en cada PR (testflight.yml, «Probar sesiones»).
+import Foundation
+
+var fallos = 0
+func revisa(_ ok: Bool, _ que: String, linea: Int = #line) {
+    if ok { print("✓ " + que) } else { fallos += 1; print("✗ " + que + " (línea \(linea))") }
+}
+typealias S = SesionesReglas
+
+// Los 4: cada uno con su almacén propio (nunca el de Juan ni el de otro)
+do {
+    let ids = Set(S.Rol.allCases.map { $0.almacen })
+    revisa(ids.count == 4, "cada uno de los 4 tiene su propio almacén de sitio")
+    revisa(S.Rol.coordinador.colorHex == 0xF28C38 && S.Rol.buscador.colorHex == 0x3DBE7A && S.Rol.navegador.colorHex == 0x3D8BF2 && S.Rol.revisor.colorHex == 0xF4F2EE, "naranja, verde, azul y blanco")
+    revisa(S.Rol.coordinador.pasos.isEmpty && !S.Rol.revisor.pasos.contains("tocar") && S.Rol.navegador.pasos.contains("adjuntar"), "el Coordinador no navega, el Revisor solo mira, el Navegador hace todo")
+}
+
+// Los pasos: lista cerrada, el Hub nunca manda código
+do {
+    revisa(S.validar(rol: .navegador, accion: "abrir", datos: ["url": "https://www.example.com/x?y=1"]) == nil, "abrir una url https")
+    for u in ["javascript:alert(1)", "http://example.com", "file:///etc/hosts", "data:text/html,hola", "https://usuario:clave@example.com/", "https://ejemplo", "https://exa mple.com"] {
+        revisa(S.validar(rol: .navegador, accion: "abrir", datos: ["url": u]) != nil, "se niega a abrir «\(u)»")
+    }
+    revisa(S.validar(rol: .navegador, accion: "correr_js", datos: ["codigo": "alert(1)"]) != nil && S.validar(rol: .navegador, accion: "eval", datos: [:]) != nil, "un paso que no está en la lista se niega")
+    revisa(S.validar(rol: .revisor, accion: "tocar", datos: ["numero": "2"]) != nil && S.validar(rol: .revisor, accion: "leer", datos: [:]) == nil, "el Revisor no toca")
+    revisa(S.validar(rol: .coordinador, accion: "leer", datos: [:]) != nil, "el Coordinador no tiene pestaña")
+    revisa(S.validar(rol: .navegador, accion: "tocar", datos: ["numero": NSNumber(value: 7)]) == nil && S.validar(rol: .navegador, accion: "tocar", datos: ["numero": "x7"]) != nil, "tocar lleva un número")
+    revisa(S.validar(rol: .navegador, accion: "escribir", datos: ["numero": "3", "texto": "4111 1111 1111 1111"]) != nil, "nunca escribe una tarjeta")
+    revisa(S.validar(rol: .navegador, accion: "adjuntar", datos: ["archivos": ["b1-foto", "b2-foto"]]) == nil && S.validar(rol: .navegador, accion: "adjuntar", datos: ["archivos": ["../../etc"]]) != nil, "adjuntar solo con ids de la bandeja")
+}
+
+// Pausa de privacidad: nada de la página sale
+do {
+    let r: [String: Any] = ["ok": true, "texto": "Hola", "elementos": ["1 · campo · Usuario = «juan»"], "valor": "secreto", "cookie": "sid=1", "password": "x", "te_toca": true, "motivo": "codigo"]
+    let s = S.salida(r, pausa: nil, sitio: "example.com")
+    let t = s["te_toca"] as? [String: Any]
+    revisa(s.count == 1 && t?["motivo"] as? String == "codigo" && t?["sitio"] as? String == "example.com", "con te_toca solo sale el motivo y el sitio")
+    let s2 = S.salida(["ok": true, "texto": "Hola"], pausa: "clave", sitio: "example.com")
+    revisa(s2["texto"] == nil && s2["te_toca"] != nil, "con la pausa puesta no sale el texto aunque la página contestara")
+    let s3 = S.salida(["ok": true, "texto": String(repeating: "a", count: 3000), "cookie": "sid", "valor": "x", "password": "y"], pausa: nil, sitio: "")
+    revisa(s3["cookie"] == nil && s3["valor"] == nil && s3["password"] == nil && (s3["texto"] as? String)?.count == 1800, "nunca cookies, valores ni contraseñas; el texto con tope")
+    revisa(S.sitio("https://www.Example.com/a?b=c") == "example.com", "el sitio, sin la ruta")
+}
+
+// Turno de trabajo
+do {
+    revisa(S.pasoSeguro(enfocado: false, pausa: false, corriendo: false, lista: true), "sin foco, sin pausa, sin paso y lista: paso seguro")
+    revisa(!S.pasoSeguro(enfocado: true, pausa: false, corriendo: false, lista: true) && !S.pasoSeguro(enfocado: false, pausa: true, corriendo: false, lista: true) && !S.pasoSeguro(enfocado: false, pausa: false, corriendo: true, lista: true), "un campo enfocado, una pausa o un paso corriendo no es seguro")
+    revisa(S.aparato(esPad: true) == .ipad && S.aparato(esPad: false) == .iphone, "iPad o iPhone")
+    revisa(S.cada(3) == 3 && S.cada(nil) == 20 && S.cada(0.1) == 2 && S.cada(900) == 60, "el latido: lo que dice el Hub, entre 2 y 60 s")
+}
+
+// Bandeja del aparato
+do {
+    revisa(S.nombreSeguro("../../etc/passwd") == "passwd" && S.nombreSeguro("Foto 01.jpg") == "Foto 01.jpg" && S.nombreSeguro("") == "archivo", "nombres seguros, sin carpetas")
+    let id = S.idArchivo(n: 3, nombre: "Foto 01.JPG")
+    revisa(id == "b3-foto01jpg" && S.idValido(id), "id de la bandeja: corto y válido para adjuntar")
+    revisa(S.tipo("a.JPG") == "image/jpeg" && S.tipo("b.heic") == "image/heic" && S.tipo("c.xyz") == "application/octet-stream", "el tipo por la extensión")
+}
+
+// La vista (Juan, 12-dic-2026)
+do {
+    revisa(S.disposicion(esPad: true) == .mosaico && S.disposicion(esPad: false) == .tarjetas, "iPad mosaico 2 × 2, iPhone tarjetas")
+    revisa(S.historial(["1", "2", "3", "4", "5", "6", "7"]).count == 5, "el historial muestra las últimas 5 cosas")
+    revisa(S.minimiza(arrastre: -150, velocidad: 0) && S.minimiza(arrastre: -20, velocidad: -1000) && !S.minimiza(arrastre: -40, velocidad: -100), "deslizar hacia arriba minimiza")
+    revisa(S.estado("durmiendo", espera: "aprobacion", pausa: false) == "Espera tu sí" && S.estado("trabajando", espera: "", pausa: true) == "Te toca a ti", "la pastilla de estado")
+}
+
+print(fallos == 0 ? "OK: Sesiones de los 4" : "FALLARON \(fallos)")
+exit(fallos == 0 ? 0 : 1)

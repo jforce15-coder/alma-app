@@ -838,6 +838,43 @@ final class ManosAlma {
     return { ok: true, url: location.href, titulo: document.title, texto: t.slice(0, 6000) };
   }
 
+  /* Sesiones de los 4 (SesionAgente.swift, Hub sesiones.js): pone archivos de la bandeja del aparato en un campo de archivos
+     o los suelta en una zona de soltar. Los File los arma la app antes en este mismo mundo (window.__almaAdjuntos); nunca se
+     abre el selector de archivos ni se lee nada del aparato desde la página. */
+  function adjuntar(id) {
+    var pv = privada(); if (pv) return pv;
+    var fs = Array.isArray(window.__almaAdjuntos) ? window.__almaAdjuntos : [];
+    window.__almaAdjuntos = [];
+    if (!fs.length) return { error: 'No llegaron los archivos de la bandeja.' };
+    var e = id ? buscar(id) : null;
+    if (id && !e) return { error: 'No encuentro ese elemento. Vuelve a leer la página.' };
+    var campo = null;
+    if (e && e.tagName === 'INPUT' && (e.type || '').toLowerCase() === 'file') campo = e;
+    else if (e && e.tagName === 'LABEL' && e.control && e.control.type === 'file') campo = e.control;
+    else if (e && e.querySelector) campo = e.querySelector('input[type=file]');
+    if (!e) {
+      var todos = Array.prototype.slice.call(document.querySelectorAll('input[type=file]')).filter(function (x) { return !x.disabled; });
+      campo = todos.filter(function (x) { return fs.length < 2 || x.multiple; })[0] || todos[0] || null;
+    }
+    var dt = new DataTransfer(); fs.forEach(function (f) { dt.items.add(f); });
+    if (campo) {
+      if (fs.length > 1 && !campo.multiple) return { error: 'Ese campo acepta un solo archivo: adjunta de a uno.' };
+      campo.files = dt.files;
+      campo.dispatchEvent(new Event('input', { bubbles: true }));
+      campo.dispatchEvent(new Event('change', { bubbles: true }));
+      return { ok: true, que: 'Adjunté ' + fs.length + (fs.length === 1 ? ' archivo' : ' archivos') + ' al campo de archivos', como: 'campo', cuantos: campo.files ? campo.files.length : fs.length };
+    }
+    if (!e) return { error: 'No hay campo de archivos en la página: lee la página y usa el número de la zona donde se sueltan los archivos.' };
+    try { e.scrollIntoView({ block: 'center' }); } catch (x) {}
+    ['dragenter', 'dragover', 'drop'].forEach(function (t) {
+      var ev;
+      try { ev = new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt }); }
+      catch (x) { ev = new Event(t, { bubbles: true, cancelable: true }); try { Object.defineProperty(ev, 'dataTransfer', { value: dt }); } catch (y) {} }
+      e.dispatchEvent(ev);
+    });
+    return { ok: true, que: 'Solté ' + fs.length + (fs.length === 1 ? ' archivo' : ' archivos') + ' en «' + etiqueta(e) + '»', como: 'soltar', cuantos: fs.length };
+  }
+
   window.__almaManos = function (cmd, a) {
     a = a || {};
     libre = a.libre === true;
@@ -855,6 +892,7 @@ final class ManosAlma {
       if (cmd === 'tocar_tarjeta') return res(tocarTarjeta(a.filtro, a.n));
       if (cmd === 'tocar_nueva') return res(tocarNueva(a.filtro, a.hechas, a.desde_arriba === true, a.anio));
       if (cmd === 'texto') return res(textoPagina());
+      if (cmd === 'adjuntar') return res(adjuntar(a.id));
       if (cmd === 'limpiar') { limpiarSenal(); return res({ ok: true }); }
       return res({ error: 'No sé hacer «' + cmd + '».' });
     } catch (x) { return res({ error: 'La página no me dejó: ' + String(x && x.message || x).slice(0, 160) }); }

@@ -33,6 +33,7 @@ struct ContentView: View {
     @State private var ajustesAlice = false
     /// Modo Creator (Creator.swift, Hub #770): a pantalla completa cuando Claudio cambia el diseño; la llamada sigue abajo.
     @State private var creator = false
+    @State private var sesiones = false   // Sesiones de los 4 (SesionesVista.swift)
     @ObservedObject private var voz = VozNativa.shared
     /// El Giro sin cortes (GiroVista.swift): el color del cielo que dijo la página, para el fondo detrás de ella.
     @ObservedObject private var giro = GiroPagina.shared
@@ -144,6 +145,9 @@ struct ContentView: View {
                 guard !CreatorReglas.esCreator(nav.web.url) else { llamadaOculta = true; return }   // ya lo ve en el navegador
                 llamadaOculta = true; creator = true
             }
+            // Sesiones de los 4 (SesionesVista.swift): las cuatro pestañas de agente; iPad mosaico, iPhone tarjetas.
+            .background { Color.clear.fullScreenCover(isPresented: $sesiones) { SesionesVista() } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirSesiones)) { _ in llamadaOculta = true; sesiones = true }
     }
 
     /// Diagnóstico: el del anillo y el Explorador del estabilizador (Estabilizador.swift); aparte para que el compilador no se tarde de más.

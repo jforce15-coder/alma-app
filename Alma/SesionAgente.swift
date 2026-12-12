@@ -1,0 +1,504 @@
+import UIKit
+import WebKit
+
+extension Notification.Name {
+    /// Ajustes → Los 4 → «Sesiones de los 4» (Puente, caso "sesiones"): la pantalla de las cuatro pestañas de agente.
+    static let abrirSesiones = Notification.Name("alma.sesiones.abrir")
+}
+
+/// Sesiones de los 4 (Hub apps-script/sesiones.js; specs/2026-12-12-sesiones-de-los-4). Juan, 12-dic-2026: «ni siquiera
+/// tengamos que usar Safari, sino que adentro de Alma App tengamos las cuatro pestañas».
+/// · Una pestaña por agente (Buscador, Navegador, Revisor; el Coordinador reparte y no navega), cada una con su propio
+///   almacén de sitio (SesionesReglas.Rol.almacen): un login hecho una vez queda guardado en esa pestaña y nunca se mezcla
+///   con el navegador de Juan.
+/// · El Hub manda PASOS de una lista cerrada (SesionesReglas.validar), nunca JavaScript: la app los corre con las funciones
+///   de las Manos de Alma (ManosAlma.script) en su propio mundo (WKContentWorld.defaultClient), con ritmo humano y tope por sitio.
+/// · Pausa de privacidad: con una contraseña, un código, una tarjeta o un captcha a la vista, de esa pestaña no sale nada
+///   (SesionesReglas.salida): el Hub solo sabe «te toca a ti» y el sitio; Juan lo hace en la pestaña y toca «Listo».
+/// · Bandeja del aparato: lo que una pestaña baja cae en una carpeta de la app que comparten las cuatro; el Hub ve solo la
+///   lista (nombre, tamaño, de qué pestaña), nunca los bytes. «adjuntar» arma los archivos en la página (DataTransfer),
+///   nunca abre el selector.
+final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate {
+    let rol: SesionesReglas.Rol
+    let web: WKWebView
+    @Published private(set) var titulo = ""
+    @Published private(set) var direccion = ""
+    @Published private(set) var cargando = false
+    @Published private(set) var corriendo = false
+    /// La pausa de privacidad de esta pestaña (lo que ve el detector, Navegador.jsPrivada).
+    @Published private(set) var privada: NavegadorReglas.Motivo?
+    private var senales = NavegadorReglas.Senales()
+    /// «Listo» de Juan en esta página: ya se puede leer aunque el campo siga ahí (salvo con el cursor en él o un captcha).
+    private var liberada: String?
+    private var tope = NavegadorReglas.Tope()
+    private var observadores: [NSKeyValueObservation] = []
+    /// Lo que se está bajando: a qué paso le contesta y dónde queda.
+    private var bajando: [ObjectIdentifier: (destino: URL, nombre: String, fin: ((Bandeja.Archivo?, String?) -> Void)?)] = [:]
+    private var finDescarga: ((Bandeja.Archivo?, String?) -> Void)?
+
+    init(rol: SesionesReglas.Rol) {
+        self.rol = rol
+        let c = WKWebViewConfiguration()
+        c.websiteDataStore = WKWebsiteDataStore(forIdentifier: rol.almacen)
+        c.allowsInlineMediaPlayback = true
+        web = WKWebView(frame: UIScreen.main.bounds, configuration: c)
+        super.init()
+        let uc = web.configuration.userContentController
+        uc.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaPrivada")
+        uc.addUserScript(WKUserScript(source: Navegador.jsPrivada + "\n;window.__almaPrivadaVigilar && __almaPrivadaVigilar();",
+                                      injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        uc.addUserScript(WKUserScript(source: LecturaPagina.jsVigia, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        web.allowsBackForwardNavigationGestures = true
+        observadores = [
+            web.observe(\.url, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.direccion = w.url?.absoluteString ?? ""; self?.revisarPrivada() } },
+            web.observe(\.title, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.titulo = w.title ?? "" } },
+            web.observe(\.isLoading, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.cargando = w.isLoading } },
+        ]
+    }
+
+    var enBlanco: Bool { web.url == nil || direccion == "about:blank" }
+
+    // MARK: - Pausa de privacidad
+
+    func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) {
+        guard m.name == "almaPrivada", m.frameInfo.isMainFrame, let d = m.body as? [String: Any] else { return }
+        let si = { (k: String) in (d[k] as? Bool) ?? false }
+        senales = NavegadorReglas.Senales(clave: si("clave"), codigo: si("codigo"), tarjeta: si("tarjeta"), captcha: si("captcha"), enfocado: si("enfocado"))
+        if senales.enfocado { liberada = nil }
+        revisarPrivada()
+    }
+    private func revisarPrivada() {
+        if let l = liberada, l != direccion { liberada = nil }
+        let m = enBlanco ? nil : NavegadorReglas.pausar(senales, liberada: liberada != nil)
+        if m != privada { privada = m }
+    }
+    /// Juan terminó la pantalla privada (escribió la contraseña, el código o resolvió el captcha) y tocó «Listo».
+    func listo() { liberada = direccion; senales.enfocado = false; revisarPrivada() }
+    /// ¿Hay un campo con el cursor? (para el paso seguro del turno de trabajo)
+    var enfocado: Bool { senales.enfocado }
+
+    // MARK: - Los pasos
+
+    /// Corre un paso del Hub y contesta siempre (lo que va al Hub ya pasó por SesionesReglas.salida).
+    func correr(accion: String, datos: [String: Any], _ fin0: @escaping ([String: Any]) -> Void) {
+        if let no = SesionesReglas.validar(rol: rol, accion: accion, datos: datos) { fin0(["ok": false, "error": no]); return }
+        guard !corriendo else { fin0(["ok": false, "error": "La pestaña todavía corre el paso anterior."]); return }
+        corriendo = true
+        let fin: ([String: Any]) -> Void = { [weak self] r in
+            guard let self else { return }
+            self.corriendo = false
+            fin0(SesionesReglas.salida(r, pausa: self.privada?.rawValue, sitio: SesionesReglas.sitio(self.direccion)))
+        }
+        let t = { (k: String) -> String in ManosAlma.texto(datos[k]) }
+        // Antes de mirar o actuar: si la página muestra algo privado, no se lee ni se toca nada.
+        if privada != nil, accion != "abrir", accion != "atras", accion != "bandeja" { fin(["te_toca": true]); return }
+        switch accion {
+        case "abrir":
+            guard let u = URL(string: t("url")) else { fin(["ok": false, "error": "Dirección inválida."]); return }
+            liberada = nil
+            web.load(URLRequest(url: u))
+            esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 0.6) { [weak self] _ in self?.leer("", fin) }
+        case "leer":
+            esperarLista(tope: 3) { [weak self] _ in self?.leer(t("para"), fin) }
+        case "atras":
+            guard web.canGoBack else { fin(["ok": false, "error": "No hay página anterior en esta pestaña."]); return }
+            web.goBack()
+            esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 0.6) { [weak self] _ in self?.leer("", fin) }
+        case "esperar":
+            esperarTexto(t("texto"), desde: Date(), fin)
+        case "enlaces":
+            js("enlaces", ["filtro": t("filtro")]) { r in
+                guard var r else { fin(PestanaAgente.sinRespuesta); return }
+                if let l = r["enlaces"] as? [String] { r["enlaces"] = l.prefix(60).map { ["texto": "", "url": $0] } }
+                fin(r)
+            }
+        case "bandeja":
+            let l = Bandeja.shared.lista(filtro: t("filtro"))
+            fin(["ok": true, "archivos": l.map { $0.paraHub }, "texto": l.isEmpty ? "La bandeja del aparato está vacía." : "\(l.count) archivos en la bandeja."])
+        case "descargar":
+            guard let u = URL(string: t("url")) else { fin(["ok": false, "error": "Dirección inválida."]); return }
+            descargar(u, fin)
+        case "tocar", "escribir", "bajar", "adjuntar":
+            conRitmo(accion, fin) { [weak self] in
+                guard let self else { return }
+                switch accion {
+                case "tocar": self.tocar(t("numero"), confirmado: (datos["confirmado"] as? Bool) == true, fin)
+                case "escribir":
+                    self.js("escribir", ["id": t("numero"), "texto": t("texto"), "enter": (datos["enter"] as? Bool) == true]) { [weak self] r in
+                        guard let r else { fin(PestanaAgente.sinRespuesta); return }
+                        if (r["ok"] as? Bool) == true, (datos["enter"] as? Bool) == true { self?.despues(r, fin) } else { fin(r) }
+                    }
+                case "bajar": self.js("bajar", ["cuanto": t("cuanto")]) { r in fin(r ?? PestanaAgente.sinRespuesta) }
+                default: self.adjuntar(numero: t("numero"), ids: (datos["archivos"] as? [String]) ?? [], fin)
+                }
+            }
+        default:
+            fin(["ok": false, "error": "La pestaña no conoce «\(accion)»."])
+        }
+    }
+
+    static let sinRespuesta: [String: Any] = ["ok": false, "error": "La página no contestó (quizá está cargando). No pude confirmar el resultado."]
+
+    /// Ritmo humano y tope por sitio (como el modo control de las Manos de Alma): ninguna página ve una ráfaga de máquina.
+    /// Si no actúa (tope o pausa de privacidad), contesta con `fin` y no llama a `hacer`.
+    private func conRitmo(_ accion: String, _ fin: @escaping ([String: Any]) -> Void, _ hacer: @escaping () -> Void) {
+        let host = web.url?.host?.lowercased() ?? ""
+        if let falta = tope.pedir(host, ahora: Date()) {
+            fin(["ok": false, "que": "pausa_sitio", "error": "Voy despacio en esta página para que no bloqueen la cuenta: vuelve a intentar en \(Int(falta.rounded(.up))) s."])
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + NavegadorReglas.pausa(accion, azar: Double.random(in: 0...1))) { [weak self] in
+            self?.esperarLista(tope: NavegadorReglas.topeActuar) { [weak self] _ in
+                guard let self else { return }
+                if self.privada != nil { fin(["te_toca": true]); return }   // durante la espera apareció algo privado
+                hacer()
+            }
+        }
+    }
+
+    private func leer(_ para: String, _ fin: @escaping ([String: Any]) -> Void) {
+        js("leer", ["para": para]) { r in fin(r ?? PestanaAgente.sinRespuesta) }
+    }
+
+    private func tocar(_ numero: String, confirmado: Bool, _ fin: @escaping ([String: Any]) -> Void) {
+        // «confirmado» solo viene del Hub (con el sí de Juan para ese anuncio, SES_PERMISO_MIN_); el agente no lo puede poner.
+        js("tocar", ["id": numero, "confirmado": confirmado]) { [weak self] r in
+            guard let r else { fin(PestanaAgente.sinRespuesta); return }
+            if (r["necesita_permiso"] as? Bool) == true || (r["ok"] as? Bool) != true { fin(r); return }
+            self?.despues(r, fin)
+        }
+    }
+
+    /// Después de tocar (o de Enter): espera a que la página reaccione y dice qué cambió; trae la lectura nueva.
+    private func despues(_ r: [String: Any], _ fin: @escaping ([String: Any]) -> Void) {
+        let antes = r["antes"] as? [String: Any] ?? [:]
+        esperarLista(tope: NavegadorReglas.topeDespues, minimo: 1) { [weak self] _ in
+            guard let self else { return }
+            self.js("leer", ["para": ""]) { l in
+                var o = l ?? [:]
+                let url = self.web.url?.absoluteString ?? "", titulo = self.web.title ?? ""
+                var cambio = (r["que"] as? String).map { [$0 + "."] } ?? []
+                if let u0 = antes["url"] as? String, u0 != url { cambio.append("La página cambió a «" + titulo + "».") }
+                if let x = r["luego"] as? String { cambio.append("El elemento " + x + ".") }
+                o["cambio"] = cambio.joined(separator: " ")
+                if l == nil { o["ok"] = true }
+                fin(o)
+            }
+        }
+    }
+
+    /// «esperar»: hasta que la página esté lista y, si el agente lo pide, hasta que aparezca un texto (10 s como mucho).
+    private func esperarTexto(_ texto: String, desde: Date, _ fin: @escaping ([String: Any]) -> Void) {
+        esperarLista(tope: 10) { [weak self] _ in
+            guard let self else { return }
+            let buscado = texto.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).trimmingCharacters(in: .whitespaces)
+            if buscado.isEmpty { self.leer("", fin); return }
+            self.js("texto", [:]) { [weak self] r in
+                guard let self else { return }
+                let hay = (r?["texto"] as? String ?? "").folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).contains(buscado)
+                if hay { self.leer(texto, fin); return }
+                if Date().timeIntervalSince(desde) > 10 { fin(["ok": false, "error": "Esperé 10 s y no apareció «\(texto)»."]); return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.esperarTexto(texto, desde: desde, fin) }
+            }
+        }
+    }
+
+    // MARK: - Bajar y adjuntar (bandeja del aparato)
+
+    private func descargar(_ u: URL, _ fin: @escaping ([String: Any]) -> Void) {
+        var listo = false
+        let responder: (Bandeja.Archivo?, String?) -> Void = { a, error in
+            guard !listo else { return }; listo = true
+            if let a { fin(["ok": true, "archivo": a.paraHub, "que": "Bajé «\(a.nombre)» a la bandeja del aparato."]) }
+            else { fin(["ok": false, "error": error ?? "No se pudo bajar."]) }
+        }
+        finDescarga = responder
+        web.startDownload(using: URLRequest(url: u)) { [weak self] d in d.delegate = self }
+        // Si en 3 min no terminó, se contesta igual (el agente no se queda dormido).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 180) { responder(nil, "La descarga tardó más de 3 minutos.") }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        // Un archivo (adjunto o un tipo que la pestaña no muestra) se baja a la bandeja en vez de abrirse.
+        let r = navigationResponse.response as? HTTPURLResponse
+        let adjunto = (r?.value(forHTTPHeaderField: "Content-Disposition") ?? "").lowercased().hasPrefix("attachment")
+        decisionHandler(navigationResponse.isForMainFrame && (adjunto || !navigationResponse.canShowMIMEType) ? .download : .allow)
+    }
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self }
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+        if response.expectedContentLength > SesionesReglas.archivoMax {
+            let f = finDescarga; finDescarga = nil
+            f?(nil, "El archivo pesa más de \(SesionesReglas.archivoMax / 1_048_576) MB.")
+            completionHandler(nil); return
+        }
+        let nombre = SesionesReglas.nombreSeguro(suggestedFilename)
+        let destino = Bandeja.shared.destino(nombre)
+        bajando[ObjectIdentifier(download)] = (destino, nombre, finDescarga)
+        finDescarga = nil
+        completionHandler(destino)
+    }
+    func downloadDidFinish(_ download: WKDownload) {
+        guard let b = bajando.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        let a = Bandeja.shared.anotar(b.destino, nombre: b.nombre, de: rol)
+        b.fin?(a, a == nil ? "El archivo no quedó en la bandeja." : nil)
+    }
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        let b = bajando.removeValue(forKey: ObjectIdentifier(download))
+        let f = b?.fin ?? finDescarga; if b == nil { finDescarga = nil }
+        f?(nil, "No se pudo bajar: " + String(error.localizedDescription.prefix(120)))
+    }
+
+    /// Arma los archivos de la bandeja en la página (en el mundo de la app) y los pone en el campo de archivos o los suelta
+    /// en la zona de soltar. Nunca abre el selector de archivos.
+    private func adjuntar(numero: String, ids: [String], _ fin: @escaping ([String: Any]) -> Void) {
+        let archivos = ids.compactMap { Bandeja.shared.archivo($0) }
+        guard archivos.count == ids.count else {
+            let faltan = ids.filter { Bandeja.shared.archivo($0) == nil }
+            fin(["ok": false, "error": "No están en la bandeja: " + faltan.joined(separator: ", ") + ". Usa bandeja para ver lo que hay."]); return
+        }
+        func parte(_ i: Int) {
+            guard i < archivos.count else {
+                js("adjuntar", ["id": numero]) { [weak self] r in
+                    guard let r else { fin(PestanaAgente.sinRespuesta); return }
+                    if (r["ok"] as? Bool) == true { self?.despues(r, fin) } else { fin(r) }
+                }
+                return
+            }
+            let a = archivos[i]
+            guard let d = try? Data(contentsOf: Bandeja.shared.ruta(a)) else { fin(["ok": false, "error": "No pude leer «\(a.nombre)» de la bandeja."]); return }
+            let args: [String: Any] = ["datos": d.base64EncodedString(), "nombre": a.nombre, "tipo": SesionesReglas.tipo(a.nombre), "inicio": i == 0]
+            web.callAsyncJavaScript(PestanaAgente.jsParte, arguments: args, in: nil, in: .defaultClient) { r in
+                if case .failure = r { fin(["ok": false, "error": "La página no aceptó «\(a.nombre)»."]); return }
+                parte(i + 1)
+            }
+        }
+        parte(0)
+    }
+    /// Un archivo de la bandeja como File en el mundo de la app (window.__almaAdjuntos); el paso «adjuntar» de las manos los usa.
+    static let jsParte = """
+    var b = atob(datos), u = new Uint8Array(b.length);
+    for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+    if (inicio || !Array.isArray(window.__almaAdjuntos)) window.__almaAdjuntos = [];
+    window.__almaAdjuntos.push(new File([u], nombre, { type: tipo, lastModified: Date.now() }));
+    return window.__almaAdjuntos.length;
+    """
+
+    // MARK: - El JS de las manos en esta pestaña
+
+    /// Las mismas funciones de las Manos de Alma (ManosAlma.script), en el mundo de la app de esta pestaña.
+    func js(_ cmd: String, _ args: [String: Any], _ fin: @escaping ([String: Any]?) -> Void) {
+        var a = args; a["libre"] = liberada != nil && liberada == direccion
+        guard let d = try? JSONSerialization.data(withJSONObject: a), let s = String(data: d, encoding: .utf8) else { fin(nil); return }
+        let codigo = Navegador.jsPrivada + "\n" + ManosAlma.script + "\n;window.__almaManos('" + cmd + "', " + s + ");"
+        web.evaluateJavaScript(codigo, in: nil, in: .defaultClient) { r in
+            var o: [String: Any]?
+            if case .success(let v) = r, let x = v as? String, let dd = x.data(using: .utf8) { o = (try? JSONSerialization.jsonObject(with: dd)) as? [String: Any] }
+            fin(o)
+        }
+    }
+
+    /// Página lista (idea de Obscura, LecturaPagina.swift): red quieta, DOM quieto y sin ruedas de «cargando», con tope.
+    func esperarLista(tope: TimeInterval, minimo: TimeInterval = 0, _ fin: @escaping (NavegadorReglas.EstadoLista) -> Void) {
+        let desde = Date()
+        func mirar() {
+            js("medir", [:]) { [weak self] r in
+                guard let self else { return }
+                let n = { (k: String, d: Double) in (r?[k] as? NSNumber)?.doubleValue ?? d }
+                let m = NavegadorReglas.Medida(cargando: self.web.isLoading, estado: r?["estado"] as? String ?? "complete",
+                                               red: n("red", 10_000), dom: n("dom", 10_000), ruedas: Int(n("ruedas", 0)))
+                let pasado = Date().timeIntervalSince(desde)
+                let e = r == nil && pasado < tope ? NavegadorReglas.EstadoLista.esperar : NavegadorReglas.lista(m, pasado: pasado, tope: tope)
+                if e == .esperar { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { mirar() } } else { fin(e) }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + minimo) { mirar() }
+    }
+
+    // MARK: - Navegación
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        // Solo páginas web: una app de otro sitio (intent://, itms://…) no se abre desde la pestaña de un agente.
+        if let s = navigationAction.request.url?.scheme?.lowercased(), !NavegadorReglas.esWeb(s) { decisionHandler(.cancel); return }
+        decisionHandler(navigationAction.shouldPerformDownload ? .download : .allow)
+    }
+    /// target="_blank" y window.open: en la misma pestaña (cada agente tiene una sola).
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if navigationAction.targetFrame == nil, let u = navigationAction.request.url, ["http", "https"].contains(u.scheme?.lowercased() ?? "") { webView.load(URLRequest(url: u)) }
+        return nil
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { revisarPrivada() }
+
+    /// «Borrar la sesión»: se olvida todo lo de esta pestaña (logins, cookies, caché).
+    func borrarSesion(_ fin: @escaping () -> Void) {
+        web.load(URLRequest(url: URL(string: "about:blank")!))
+        web.configuration.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { fin() }
+    }
+}
+
+// MARK: - Bandeja del aparato
+
+/// La carpeta de la app que comparten las cuatro pestañas (Application Support/BandejaAlma). Se vacía sola a las 24 h y con
+/// «Vaciar bandeja». Al Hub solo va la lista (id, nombre, tamaño, de qué pestaña).
+final class Bandeja {
+    static let shared = Bandeja()
+    struct Archivo: Codable, Equatable {
+        var id: String
+        var nombre: String
+        var archivo: String
+        var bytes: Int64
+        var de: String
+        var ts: Date
+        var paraHub: [String: Any] { ["id": id, "nombre": nombre, "bytes": bytes, "de": de] }
+    }
+    private(set) var archivos: [Archivo] = []
+    private var n = 0
+    private let carpeta: URL
+    private var indice: URL { carpeta.appendingPathComponent("bandeja.json") }
+    static let vida: TimeInterval = 24 * 3600
+
+    private init() {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        carpeta = base.appendingPathComponent("BandejaAlma", isDirectory: true)
+        try? FileManager.default.createDirectory(at: carpeta, withIntermediateDirectories: true)
+        if let d = try? Data(contentsOf: indice), let l = try? JSONDecoder().decode([Archivo].self, from: d) { archivos = l }
+        n = archivos.count
+        limpiarViejos()
+    }
+
+    /// Dónde cae una descarga nueva (sin pisar otra con el mismo nombre).
+    func destino(_ nombre: String) -> URL {
+        n += 1
+        return carpeta.appendingPathComponent("\(Int(Date().timeIntervalSince1970))-\(n)-" + nombre)
+    }
+    func anotar(_ u: URL, nombre: String, de: SesionesReglas.Rol) -> Archivo? {
+        guard let at = try? FileManager.default.attributesOfItem(atPath: u.path), let b = (at[.size] as? NSNumber)?.int64Value else { return nil }
+        var id = SesionesReglas.idArchivo(n: n, nombre: nombre)
+        while archivos.contains(where: { $0.id == id }) { n += 1; id = SesionesReglas.idArchivo(n: n, nombre: nombre) }
+        let a = Archivo(id: id, nombre: nombre, archivo: u.lastPathComponent, bytes: b, de: de.rawValue, ts: Date())
+        archivos.append(a); guardar()
+        NotificationCenter.default.post(name: Bandeja.cambio, object: nil)
+        return a
+    }
+    func archivo(_ id: String) -> Archivo? { archivos.first { $0.id == id } }
+    func ruta(_ a: Archivo) -> URL { carpeta.appendingPathComponent(a.archivo) }
+    func lista(filtro: String = "") -> [Archivo] {
+        let f = filtro.lowercased().trimmingCharacters(in: .whitespaces)
+        return f.isEmpty ? archivos : archivos.filter { $0.nombre.lowercased().contains(f) || $0.de == f }
+    }
+    func vaciar() {
+        for a in archivos { try? FileManager.default.removeItem(at: ruta(a)) }
+        archivos = []; guardar()
+        NotificationCenter.default.post(name: Bandeja.cambio, object: nil)
+    }
+    private func limpiarViejos() {
+        let viejos = archivos.filter { Date().timeIntervalSince($0.ts) > Bandeja.vida }
+        guard !viejos.isEmpty else { return }
+        for a in viejos { try? FileManager.default.removeItem(at: ruta(a)) }
+        archivos.removeAll { Date().timeIntervalSince($0.ts) > Bandeja.vida }
+        guardar()
+    }
+    private func guardar() { if let d = try? JSONEncoder().encode(archivos) { try? d.write(to: indice, options: .atomic) } }
+    static let cambio = Notification.Name("alma.bandeja.cambio")
+}
+
+// MARK: - El latido y los pasos
+
+/// Las cuatro pestañas y su conexión con el Hub: late (cada 3 s con Los 4 trabajando, cada 20 s sin ellos, solo con la app
+/// abierta), recoge los pasos de su turno, los corre y devuelve el resultado. El Hub decide qué aparato trabaja (el iPad si
+/// está abierto; si no, el iPhone) y solo cambia en un paso seguro.
+final class SesionesAgentes: ObservableObject {
+    static let shared = SesionesAgentes()
+    /// Lo que el Hub cuenta de los cuatro (sesVista_): estado, historial de 5, pausa, permiso pedido, turno.
+    @Published private(set) var vista: [String: Any] = [:]
+    @Published private(set) var tuyo = false
+    @Published private(set) var conectado = false
+    private(set) var pestanas: [SesionesReglas.Rol: PestanaAgente] = [:]
+    private var reloj: Timer?
+    private var cada: TimeInterval = SesionesReglas.latidoQuieto
+    private var latiendo = false
+    private let aparato = SesionesReglas.aparato(esPad: UIDevice.current.userInterfaceIdiom == .pad)
+
+    /// La pestaña de un rol (se crea al primer uso; el Coordinador no tiene).
+    func pestana(_ rol: SesionesReglas.Rol) -> PestanaAgente? {
+        guard !rol.pasos.isEmpty else { return nil }
+        if let p = pestanas[rol] { return p }
+        let p = PestanaAgente(rol: rol); pestanas[rol] = p
+        return p
+    }
+
+    /// Desde el arranque de la app (AlmaApp): late mientras la app está abierta; al fondo, para.
+    func arrancar() {
+        DispatchQueue.main.async {
+            let nc = NotificationCenter.default
+            nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.programar(0.5) }
+            nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in self?.reloj?.invalidate(); self?.reloj = nil }
+            self.programar(2)
+        }
+    }
+    private func programar(_ s: TimeInterval) {
+        reloj?.invalidate()
+        reloj = Timer.scheduledTimer(withTimeInterval: s, repeats: false) { [weak self] _ in self?.latir() }
+    }
+
+    private var seguro: Bool {
+        let l = pestanas.values
+        return SesionesReglas.pasoSeguro(enfocado: l.contains { $0.enfocado }, pausa: l.contains { $0.privada != nil },
+                                         corriendo: l.contains { $0.corriendo }, lista: !l.contains { $0.cargando })
+    }
+
+    private func latir() {
+        guard UIApplication.shared.applicationState == .active, !latiendo else { programar(cada); return }
+        let b: [String: Any] = ["op": "latido", "aparato": aparato.rawValue, "version": SesionesAgentes.version, "seguro": seguro, "bandeja": Bandeja.shared.archivos.count]
+        latiendo = true
+        hub(b) { [weak self] j in
+            guard let self else { return }
+            self.latiendo = false
+            self.conectado = (j?["ok"] as? Bool) == true
+            self.cada = SesionesReglas.cada((j?["cada"] as? NSNumber)?.doubleValue)
+            if let v = j?["vista"] as? [String: Any] { self.vista = v }
+            self.tuyo = (j?["tuyo"] as? Bool) == true
+            for p in (j?["pasos"] as? [[String: Any]]) ?? [] { self.correr(p) }
+            // Sin conexión, 20 s; si el Hub dice que no (no es el administrador principal), cada 5 min.
+            self.programar(j == nil ? 20 : (j?["ok"] as? Bool) == false ? 300 : self.cada)
+        }
+    }
+
+    private func correr(_ p: [String: Any]) {
+        guard let id = p["id"] as? String, let rol = SesionesReglas.Rol(rawValue: p["rol"] as? String ?? ""), let tab = pestana(rol) else { return }
+        guard !tab.corriendo else { return }   // el Hub lo vuelve a entregar si no contesta en 90 s
+        tab.correr(accion: p["accion"] as? String ?? "", datos: p["datos"] as? [String: Any] ?? [:]) { [weak self] r in
+            var b = r; b["op"] = "resultado"; b["id"] = id; b["aparato"] = self?.aparato.rawValue ?? ""
+            self?.hub(b) { _ in self?.programar(0.3) }
+        }
+    }
+
+    /// «Listo» en «Te toca a ti»: la pestaña vuelve a leer y el agente despierta.
+    func listo(_ rol: SesionesReglas.Rol) {
+        pestanas[rol]?.listo()
+        hub(["op": "listo", "rol": rol.rawValue]) { [weak self] j in if let v = j?["vista"] as? [String: Any] { self?.vista = v } }
+    }
+    /// El sí o el no de Juan a lo que pidió un agente (un borrado de fotos): el Hub pone el permiso, nunca el agente.
+    func permiso(_ rol: SesionesReglas.Rol, si: Bool) {
+        hub(["op": "permiso", "rol": rol.rawValue, "si": si]) { [weak self] j in if let v = j?["vista"] as? [String: Any] { self?.vista = v } }
+    }
+    func refrescar() { programar(0.1) }
+
+    static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "" }
+
+    private func hub(_ cuerpo: [String: Any], _ fin: @escaping ([String: Any]?) -> Void) {
+        guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else {
+            DispatchQueue.main.async { fin(nil) }; return
+        }
+        var b = cuerpo; b["hub"] = 1; b["action"] = "sesiones"; b["token"] = token; b["session"] = sesion
+        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 15
+        r.httpBody = try? JSONSerialization.data(withJSONObject: b)
+        URLSession.shared.dataTask(with: r) { data, _, _ in
+            let j = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            DispatchQueue.main.async { fin(j) }
+        }.resume()
+    }
+}

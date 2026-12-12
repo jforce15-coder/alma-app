@@ -1,0 +1,213 @@
+import Foundation
+
+/// Reglas puras de las Sesiones de los 4 (Hub apps-script/sesiones.js; specs/2026-12-12-sesiones-de-los-4).
+/// Sin iOS ni WebKit: se prueban solas (Pruebas/Sesiones). Las usan SesionAgente.swift y SesionesVista.swift.
+/// Juan, 12-dic-2026: «ni siquiera tengamos que usar Safari, sino que adentro de Alma App tengamos las cuatro pestañas».
+///  · Cuatro pestañas de agente, una por cada uno de Los 4, cada una con su propio almacén de sitio (UUID fijo por rol).
+///  · El Hub manda PASOS de una lista cerrada, nunca código: la app solo corre estos (`validar` se niega a lo demás).
+///  · Pausa de privacidad: con una contraseña, un código, una tarjeta o un captcha a la vista, de esa pestaña no sale nada
+///    al Hub (ni texto, ni elementos, ni captura): solo «te toca» con el motivo y el sitio (`salida`).
+///  · Turno de trabajo: un solo aparato corre los pasos (el Hub decide: iPad si está conectado, si no el iPhone); la app
+///    le cuenta si está en un paso seguro (`pasoSeguro`).
+///  · Bandeja del aparato: lo que se baja cae en una carpeta de la app, compartida por las 4 pestañas (nombres seguros).
+///  · La vista: iPad mosaico 2 × 2; iPhone tarjetas tipo selector de apps (Juan, 12-dic-2026).
+enum SesionesReglas {
+
+    // MARK: - Los 4
+
+    enum Rol: String, CaseIterable, Identifiable {
+        case coordinador, buscador, navegador, revisor
+        var id: String { rawValue }
+        var nombre: String {
+            switch self {
+            case .coordinador: return "Coordinador"
+            case .buscador: return "Buscador"
+            case .navegador: return "Navegador"
+            case .revisor: return "Revisor"
+            }
+        }
+        /// Naranja, verde, azul y blanco (las chispas de Los 4).
+        var colorHex: UInt32 {
+            switch self {
+            case .coordinador: return 0xF28C38
+            case .buscador: return 0x3DBE7A
+            case .navegador: return 0x3D8BF2
+            case .revisor: return 0xF4F2EE
+            }
+        }
+        /// El almacén de sitio de cada pestaña (WKWebsiteDataStore(forIdentifier:)): fijo por rol, así la sesión queda
+        /// guardada de una vez a otra y nunca se mezcla con la de Juan (.default()) ni con la de otro rol.
+        var almacen: UUID {
+            switch self {
+            case .coordinador: return UUID(uuidString: "5E510A04-0001-4C4F-9A11-0000000000C0")!
+            case .buscador: return UUID(uuidString: "5E510A04-0002-4C4F-9A11-0000000000B0")!
+            case .navegador: return UUID(uuidString: "5E510A04-0003-4C4F-9A11-0000000000A0")!
+            case .revisor: return UUID(uuidString: "5E510A04-0004-4C4F-9A11-0000000000D0")!
+            }
+        }
+        /// El Coordinador reparte (no navega); el Revisor solo mira.
+        var pasos: Set<String> {
+            switch self {
+            case .coordinador: return []
+            case .revisor: return SesionesReglas.pasosQueMiran
+            default: return SesionesReglas.pasos
+            }
+        }
+    }
+
+    // MARK: - Los pasos (la lista cerrada)
+
+    static let pasos: Set<String> = ["abrir", "leer", "tocar", "escribir", "bajar", "esperar", "atras", "enlaces", "descargar", "adjuntar", "bandeja"]
+    static let pasosQueMiran: Set<String> = ["abrir", "leer", "bajar", "esperar", "atras", "enlaces", "bandeja"]
+    /// Los que actúan sobre la página (ritmo humano y tope por sitio, como el modo control de las Manos de Alma).
+    static let actuan: Set<String> = ["tocar", "escribir", "bajar", "adjuntar"]
+    static let textoMax = 500
+    static let archivosMax = 20
+
+    /// Una dirección que la pestaña puede abrir: solo https, con sitio, sin usuario ni contraseña adentro.
+    static func urlSegura(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, t.count <= 2000, !t.contains(" "), let u = URL(string: t), u.scheme?.lowercased() == "https",
+              let h = u.host, h.contains("."), u.user == nil, u.password == nil else { return false }
+        return true
+    }
+
+    /// nil si el paso se puede correr; si no, por qué no. Es lo único que la app acepta del Hub.
+    static func validar(rol: Rol, accion: String, datos: [String: Any]) -> String? {
+        guard pasos.contains(accion) else { return "La pestaña no conoce «\(accion)»." }
+        guard rol.pasos.contains(accion) else { return rol.pasos.isEmpty ? "El \(rol.nombre) no tiene pestaña." : "La pestaña del \(rol.nombre) solo mira." }
+        let texto = { (k: String) -> String in (datos[k] as? String) ?? ((datos[k] as? NSNumber)?.stringValue ?? "") }
+        switch accion {
+        case "abrir", "descargar":
+            if !urlSegura(texto("url")) { return "Solo abro direcciones https completas." }
+        case "tocar", "escribir":
+            let n = texto("numero")
+            if n.isEmpty || n.count > 6 || !n.allSatisfy({ $0.isNumber }) { return "Falta el número del elemento." }
+            if accion == "escribir" {
+                let t = texto("texto")
+                if t.trimmingCharacters(in: .whitespaces).isEmpty || t.count > textoMax { return "El texto va de 1 a \(textoMax) letras." }
+                if pareceTarjeta(t) { return "Eso parece una tarjeta: la escribe Juan." }
+            }
+        case "adjuntar":
+            let ids = (datos["archivos"] as? [String]) ?? []
+            if ids.isEmpty || ids.count > archivosMax || !ids.allSatisfy(idValido) { return "Faltan los archivos de la bandeja (máximo \(archivosMax))." }
+        default: break
+        }
+        return nil
+    }
+
+    /// 13 a 19 cifras que pasan la prueba de Luhn.
+    static func pareceTarjeta(_ s: String) -> Bool {
+        let d = s.compactMap { $0.wholeNumberValue }
+        guard (13...19).contains(d.count), s.allSatisfy({ $0.isNumber || $0 == " " || $0 == "-" }) else { return false }
+        var suma = 0
+        for (i, x) in d.reversed().enumerated() { let y = i % 2 == 1 ? x * 2 : x; suma += y > 9 ? y - 9 : y }
+        return suma % 10 == 0
+    }
+
+    // MARK: - Pausa de privacidad: lo que sale de la pestaña
+
+    /// Lo que se manda al Hub después de un paso. Con pausa (o si la página contestó te_toca), solo el motivo y el sitio.
+    /// Nunca valores de campos, cookies ni contraseñas, aunque vinieran en la respuesta.
+    static func salida(_ r: [String: Any], pausa: String?, sitio: String) -> [String: Any] {
+        if let m = pausa ?? (r["te_toca"] != nil ? (r["motivo"] as? String ?? "clave") : nil) {
+            return ["te_toca": ["motivo": ["clave", "codigo", "tarjeta", "captcha"].contains(m) ? m : "clave", "sitio": sitio]]
+        }
+        var o: [String: Any] = [:]
+        let permitidas: Set<String> = ["ok", "titulo", "url", "texto", "elementos", "cambio", "error", "necesita_permiso", "que", "archivo", "archivos", "enlaces"]
+        for (k, v) in r where permitidas.contains(k) { o[k] = v }
+        if let t = o["texto"] as? String, t.count > 1800 { o["texto"] = String(t.prefix(1800)) }
+        if let e = o["elementos"] as? [Any], e.count > 60 { o["elementos"] = Array(e.prefix(60)) }
+        if let e = o["enlaces"] as? [Any], e.count > 60 { o["enlaces"] = Array(e.prefix(60)) }
+        return o
+    }
+
+    /// El sitio de una dirección (para «Inicia sesión en …»): sin «www.» y sin la ruta.
+    static func sitio(_ url: String) -> String {
+        guard let h = URL(string: url)?.host?.lowercased() else { return "" }
+        return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
+    }
+
+    // MARK: - Turno de trabajo
+
+    enum Aparato: String { case ipad, iphone }
+    static func aparato(esPad: Bool) -> Aparato { esPad ? .ipad : .iphone }
+
+    /// Un paso seguro: sin campo enfocado, sin pausa de privacidad, sin un paso corriendo y con la página lista. Solo ahí
+    /// el Hub pasa el turno a otro aparato.
+    static func pasoSeguro(enfocado: Bool, pausa: Bool, corriendo: Bool, lista: Bool) -> Bool {
+        !enfocado && !pausa && !corriendo && lista
+    }
+
+    /// Cada cuánto late la app: lo que dice el Hub (3 s con Los 4 activos, 20 s sin ellos), entre 2 y 60 s.
+    static let latidoActivo: TimeInterval = 3
+    static let latidoQuieto: TimeInterval = 20
+    static func cada(_ hub: Double?) -> TimeInterval { min(60, max(2, hub ?? latidoQuieto)) }
+
+    // MARK: - Bandeja del aparato
+
+    /// Un archivo por debajo de este tamaño (las fotos de un anuncio caben de sobra).
+    static let archivoMax: Int64 = 80 * 1024 * 1024
+    /// El nombre en la bandeja: sin carpetas, sin caracteres raros, con su extensión; nunca vacío.
+    static func nombreSeguro(_ n: String) -> String {
+        let base = (n as NSString).lastPathComponent
+        let permitidos = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: " ._-()"))
+        var t = String(base.unicodeScalars.map { permitidos.contains($0) ? Character($0) : "_" })
+        t = t.trimmingCharacters(in: CharacterSet(charactersIn: " ."))
+        if t.isEmpty { t = "archivo" }
+        if t.count > 120 { let ext = (t as NSString).pathExtension; t = String(t.prefix(110)) + (ext.isEmpty ? "" : "." + ext) }
+        return t
+    }
+    /// El id de un archivo de la bandeja (lo que el agente usa con adjuntar).
+    static func idValido(_ s: String) -> Bool {
+        (4...40).contains(s.count) && s.allSatisfy { ($0.isLetter && $0.isASCII) || $0.isNumber || $0 == "-" }
+    }
+    static func idArchivo(n: Int, nombre: String) -> String {
+        let limpio = nombreSeguro(nombre).lowercased().filter { ($0.isLetter && $0.isASCII) || $0.isNumber }.prefix(16)
+        return "b\(n)-" + (limpio.isEmpty ? "archivo" : String(limpio))
+    }
+    /// El tipo de un archivo por su extensión (para armarlo en la página con DataTransfer).
+    static func tipo(_ nombre: String) -> String {
+        switch (nombre as NSString).pathExtension.lowercased() {
+        case "jpg", "jpeg": return "image/jpeg"
+        case "png": return "image/png"
+        case "heic": return "image/heic"
+        case "webp": return "image/webp"
+        case "gif": return "image/gif"
+        case "pdf": return "application/pdf"
+        case "mp4": return "video/mp4"
+        case "mov": return "video/quicktime"
+        case "zip": return "application/zip"
+        default: return "application/octet-stream"
+        }
+    }
+
+    // MARK: - La vista (Juan, 12-dic-2026)
+
+    enum Disposicion: Equatable { case mosaico, tarjetas }
+    /// iPad: las cuatro a la vez (mosaico 2 × 2). iPhone: tarjetas que se recorren de lado como el selector de apps.
+    static func disposicion(esPad: Bool) -> Disposicion { esPad ? .mosaico : .tarjetas }
+    /// Cuántas cosas del historial se ven por agente.
+    static let historialMax = 5
+    static func historial(_ h: [String]) -> [String] { Array(h.prefix(historialMax)) }
+    /// Al deslizar hacia arriba una tarjeta abierta (pantalla completa) se minimiza: más de 120 puntos o un tirón rápido.
+    static func minimiza(arrastre dy: Double, velocidad v: Double) -> Bool { dy < -120 || v < -800 }
+    /// Lo que dice la pastilla de estado de cada uno.
+    static func estado(_ e: String, espera: String, pausa: Bool) -> String {
+        if pausa { return "Te toca a ti" }
+        switch e {
+        case "trabajando": return "Trabajando"
+        case "durmiendo":
+            switch espera {
+            case "pagina": return "En su pestaña"
+            case "aprobacion": return "Espera tu sí"
+            case "pago": return "Aprobar pago"
+            case "persona": return "Te espera"
+            default: return "Descansando"
+            }
+        case "trabado": return "Trabado"
+        case "terminado": return "Terminó"
+        default: return "Libre"
+        }
+    }
+}

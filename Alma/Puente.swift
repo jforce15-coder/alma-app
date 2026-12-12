@@ -123,6 +123,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             let al = AliceEnLinea.shared
             al.alEvento = { [weak self] e in self?.responder("AlmaAlice.evento", [e], seguro: true) }
             al.manejar(p)
+        case "sesiones":   // Los 4 → «Sesiones de los 4» (SesionesVista.swift): las cuatro pestañas de agente, pantalla nativa
+            NotificationCenter.default.post(name: .abrirSesiones, object: nil)
         case "spotify":   // Ajustes → Música → «Spotify en la app» (SpotifyVista.swift): qué suena, los mandos y cómo conectarlo
             NotificationCenter.default.post(name: .abrirSpotify, object: nil)
         case "vocesLocales":   // Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift): Kokoro o el iPhone para Claudio y Maricarmen
