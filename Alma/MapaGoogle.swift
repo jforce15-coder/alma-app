@@ -13,22 +13,8 @@ enum MapaGoogle {
     /// Se pide una sola vez, en el hilo principal, antes de crear el primer mapa.
     static let listo: Bool = !llave.isEmpty && GMSServices.provideAPIKey(llave)
 
-    /// Claro y sobrio, como el prototipo que eligió Juan (20-nov-2026): manzanas de piedra clara, calles blancas, parques
-    /// verde suave y los lugares (las referencias de la guía) a la vista.
-    static let estiloClaro = """
-    [{"elementType":"geometry","stylers":[{"color":"#ecebe6"}]},
-     {"elementType":"labels.text.stroke","stylers":[{"color":"#f4f2ef"}]},
-     {"elementType":"labels.text.fill","stylers":[{"color":"#8f867e"}]},
-     {"featureType":"landscape.man_made","elementType":"geometry","stylers":[{"color":"#e4e0db"}]},
-     {"featureType":"poi","elementType":"labels.text.fill","stylers":[{"color":"#6f6862"}]},
-     {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#dde7d6"}]},
-     {"featureType":"road","elementType":"geometry","stylers":[{"color":"#ffffff"}]},
-     {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#e3ded8"}]},
-     {"featureType":"road","elementType":"labels.text.fill","stylers":[{"color":"#9c928a"}]},
-     {"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#fbfaf8"}]},
-     {"featureType":"transit","elementType":"geometry","stylers":[{"color":"#e6e2dd"}]},
-     {"featureType":"water","elementType":"geometry","stylers":[{"color":"#cfdce8"}]}]
-    """
+    /// La ciudad de un solo color (Juan, 7-dic-2026): el estilo sale de EstiloMapaReglas (los mismos tokens que la 3D).
+    static let estilo = EstiloMapa.estiloGoogle
 
     /// Qué tan cerca y qué tan inclinado va el mapa según el medio (caminando se ve más de cerca).
     static func camara(_ modo: String) -> (zoom: Float, inclinacion: Double) {
@@ -41,7 +27,7 @@ enum MapaGoogle {
     }
 }
 
-/// La Guía de camino sobre Google Maps: claro, en 3D y siguiendo hacia dónde vas (la dirección de tu movimiento arriba).
+/// La Guía de camino sobre Google Maps: del color de la ciudad (EstiloMapaReglas), en 3D y siguiendo hacia dónde vas (la dirección de tu movimiento arriba).
 /// Si mueves el mapa con el dedo deja de seguirte (`siguiendo` = false) hasta que tocas «Centrar». Tu punto no es el
 /// punto azul de Google: es la roca de Alma con su luz de rumbo, que MapaCaminoVista dibuja encima en el lugar que este
 /// mapa le dice (RumboGuia.roca) junto con cuánto va girado (RumboGuia.mapa).
@@ -88,13 +74,13 @@ struct MapaGoogleVista: UIViewRepresentable {
         m.settings.myLocationButton = false
         m.settings.compassButton = false   // la brújula es la píldora de la pantalla (BrujulaGuia)
         m.settings.tiltGestures = true
-        m.mapStyle = try? GMSMapStyle(jsonString: MapaGoogle.estiloClaro)
+        m.mapStyle = try? GMSMapStyle(jsonString: MapaGoogle.estilo)
         m.padding = margen
         return m
     }
 
     func updateUIView(_ m: GMSMapView, context: Context) {
-        let c = context.coordinator, azul = UIColor(GuiaColor.azul), tinta = UIColor(GuiaColor.tinta)
+        let c = context.coordinator, azul = EstiloMapa.azul.ui, meta = EstiloMapa.meta.ui
         if !verRuta, m.padding != margen { m.padding = margen }
         c.tu = posicion?.coordinate
         let avisarToque = tocaste
@@ -102,9 +88,9 @@ struct MapaGoogleVista: UIViewRepresentable {
         if puntos.count >= 2 {
             let ruta = GMSMutablePath()
             puntos.forEach { ruta.add($0) }
-            // La ruta azul gruesa con un borde blanco, para que se lea sobre las calles claras.
+            // La ruta azul gruesa con un borde blanco, para que se lea sobre la ciudad oscura.
             let b = c.borde ?? GMSPolyline()
-            b.path = ruta; b.strokeWidth = 13; b.strokeColor = UIColor(white: 1, alpha: 0.9); b.zIndex = 1; b.map = m
+            b.path = ruta; b.strokeWidth = 13; b.strokeColor = EstiloMapa.halo.conAlfa(EstiloMapa.haloAlfa); b.zIndex = 1; b.map = m
             let l = c.linea ?? GMSPolyline()
             l.path = ruta; l.strokeWidth = 9; l.strokeColor = azul; l.zIndex = 2; l.map = m
             c.borde = b; c.linea = l
@@ -114,7 +100,7 @@ struct MapaGoogleVista: UIViewRepresentable {
         }
         if let f = fin {
             let k = c.meta ?? GMSMarker()
-            k.position = f; k.title = destino; k.icon = GMSMarker.markerImage(with: tinta); k.zIndex = 3; k.map = m
+            k.position = f; k.title = destino; k.icon = GMSMarker.markerImage(with: meta); k.zIndex = 3; k.map = m
             c.meta = k
         } else {
             c.meta?.map = nil
