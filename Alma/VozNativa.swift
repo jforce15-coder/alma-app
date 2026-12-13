@@ -1926,7 +1926,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             coro.termina(rt["tool_call_id"] as? String ?? "")
             if (rt["tool_name"] as? String) == "skip_turn" { saltoTurno = Date() }   // Alma calló a propósito: la conversación está viva
             if (rt["tool_name"] as? String) == "end_call", agente == .alma, local == nil { cerrarTrasDespedida(porEndCall: true) }   // Alma cuelga: la app corta al terminar su voz
-            if (rt["tool_name"] as? String ?? "") == "secretaria" { pedirTarjeta(intento: 0) }
+            if (rt["tool_name"] as? String ?? "") == "secretaria" { pedirTarjeta(intento: 0); revisarSigue() }   // revisarSigue: encargo en espera (Decisión 054)
             if agente == .claudio, (rt["tool_name"] as? String ?? "").hasPrefix("claudio_") { pedirPanelClaudio(intento: 0) }   // lo que dejó la herramienta de Claudio
             // Modo Creator (Hub #770): Claudio cambió el diseño; el Modo Creator sube a pantalla completa y la llamada sigue abajo.
             if CreatorReglas.abre(herramienta: rt["tool_name"] as? String ?? "", conClaudio: agente == .claudio, error: rt["is_error"] as? Bool ?? false) {
@@ -1940,9 +1940,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if tirada > 0.3 { paso(String(format: "ElevenLabs cortó a Alma (oyó voz): %.1f s de su voz no sonaron (corte %d)", tirada, cortesVoz)) }
             player.stop(); if engine.isRunning { player.play() }; finVozAlma = Date(); ventanasAlma = []; Retransmision.shared.corte(); BocinasGoogle.shared.corte()
             filtro.corte()   // lo que diga después sí suena aunque sea igual: lo de antes puede que no se oyó
-            // Conferencia: si el ruido cortó a Alma mientras la secretaria trabajaba, ElevenLabs ya no espera su respuesta; el
-            // Hub la dice al oído cuando llegue (Hub seccortada.js).
-            if herramienta, herramientaNombre == "secretaria", conferencia != nil, agente == .alma, let id = idLlamada { secretariaCortada(id) }
+            // Si la voz cortó a Alma mientras la secretaria trabajaba, ElevenLabs ya no espera su respuesta; el Hub la deja como
+            // aviso y Alma la dice en la misma llamada (Hub seccortada.js). En cualquier llamada, no solo en conferencia
+            // (guardia 13-dic-2026: el encargo de las 00:07 se pidió dos veces). Decisión 054 (encargo en espera).
+            if herramienta, herramientaNombre == "secretaria", agente == .alma, let id = idLlamada { secretariaCortada(id); marcarEncargo("secretaria cortada") }
             coro.corta()   // Juan interrumpió: el coro se corta
         case "ping":
             let ev = j["ping_event"] as? [String: Any] ?? [:]
@@ -1951,6 +1952,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             let ev = j["agent_response_event"] as? [String: Any] ?? [:]
             let eid = (ev["event_id"] as? NSNumber)?.intValue
             if let t = ev["agent_response"] as? String, sinSiguesAhi, LlamadaContinua.esPreguntaDeSilencio(t) { callarPregunta(evento: eid); vigiaRespuesta.respuesta(ahora: Date()); break }   // callada, pero Alma sí respondió
+            // Encargo en espera (guardia 13-dic-2026): tras un silencio, el «Sigo en eso, ya casi» no suena desde la primera vez.
+            if let t = ev["agent_response"] as? String, EncargoEsperaReglas.callar(t, enEspera: encargoEnEspera, trasSilencio: filtro.trasSilencio) {
+                callarRespuesta(eid); paso("Encargo en espera: Alma iba a rellenar el silencio («ya casi»): no suena"); avisarRepetida()
+                vigiaRespuesta.respuesta(ahora: Date()); break
+            }
             if let t = ev["agent_response"] as? String, let m = filtro.respuesta(t, evento: eid) {
                 if m == .comando { callarComando(evento: eid) } else { callarRespuesta(eid); paso("Alma iba a repetir la misma respuesta: no suena"); avisarRepetida() }
                 vigiaRespuesta.respuesta(ahora: Date())   // callada (comando o repetida), pero Alma sí respondió
@@ -2371,7 +2377,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         if enConf { b["conferencia"] = true; b["hz"] = Int(formatoSalida.sampleRate) }
         if let pa = porAviso { b["aviso_id"] = pa.id }   // Alma abre (Hub #509 T4): ese aviso cuenta como dicho, no el saludo de retomar
         Companero.shared.empezo(id)   // modo compañero (Hub #607): el otro dispositivo ve esta llamada
-        idLlamada = id; tiposDichosEnLlamada = []; turnoTarjeta.empezar(); b["pantalla"] = pantallaVisible   // tarjeta de la llamada: con el teléfono bloqueado no se muestra
+        idLlamada = id; tiposDichosEnLlamada = []; encargoDesde = nil; turnoTarjeta.empezar(); b["pantalla"] = pantallaVisible   // tarjeta de la llamada: con el teléfono bloqueado no se muestra
         b["tablero"] = "estado"   // Hub #508: esta app deja el tablero por estado (se queda y se reemplaza; puede volver a lo ya visto)
         b["tipos"] = TarjetaVoz.tipos   // Hub #508 Fase 2: los tipos que esta app pinta (un tipo nuevo, como «socio», sale en pantalla solo si va aquí)
         vigilarPantalla()
@@ -2413,7 +2419,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// conferencia y la app la dice en la misma llamada (como lo que termina en segundo plano).
     private func secretariaCortada(_ id: String) {
         guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else { return }
-        paso("El ruido cortó a Alma mientras la secretaria trabajaba: su respuesta llegará al oído")
+        paso("La voz cortó a Alma mientras la secretaria trabajaba: su respuesta llegará en la llamada")
         var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type")
         r.httpBody = try? JSONSerialization.data(withJSONObject: ["hub": 1, "action": "vozSecCortada", "app": "alma", "conv_id": id, "token": token, "session": sesion] as [String: Any])
         URLSession.shared.dataTask(with: r).resume()
@@ -2541,7 +2547,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         if habia { VocesLocales.shared.soltarSiLibre("colgaste") }
         motivoFin = nil
         vigiaVolumen?.invalidate(); vigiaVolumen = nil; vibroVolumen = false; if volumenBajo { volumenBajo = false }
-        UserDefaults.standard.set(false, forKey: "voz_abierta"); sono = false; sinVozPregunta = false; filtro = FiltroVoz(); eventoSonando = nil; karaokeVaciar(true)
+        UserDefaults.standard.set(false, forKey: "voz_abierta"); sono = false; sinVozPregunta = false; filtro = FiltroVoz(); encargoDesde = nil; eventoSonando = nil; karaokeVaciar(true)
         habloYoDesde = nil; habloYoCallo = false   // Gestos con la mano: el «hablo yo» no pasa a la próxima llamada
         // Cierre normal de verdad: se deja salir el aviso de cierre antes de soltar la sesión (invalidateAndCancel lo
         // cortaba a veces y ElevenLabs lo anotaba como corte anormal, 1006, aunque hubiera colgado la app).
@@ -2707,7 +2713,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         viejo?.cancel(with: .normalClosure, reason: nil); viejaSesion?.finishTasksAndInvalidate()
         local?.parar(); local = nil   // Claudio local se va: vuelve Alma
         player.stop(); if engine.isRunning { player.play() }; finVozAlma = Date(); ventanasAlma = []; Retransmision.shared.corte(); BocinasGoogle.shared.corte()
-        inicioEnviado = false; antesDeFicha = []; colaVoz = []; sono = false; sinVozPregunta = false; filtro = FiltroVoz(); eventoSonando = nil; karaokeVaciar(true)
+        inicioEnviado = false; antesDeFicha = []; colaVoz = []; sono = false; sinVozPregunta = false; filtro = FiltroVoz(); encargoDesde = nil; eventoSonando = nil; karaokeVaciar(true)
         habloYoDesde = nil; habloYoCallo = false
         idLlamada = nil; idClaudio = nil; reglasTarjeta.terminar(); publicarTarjeta()   // vuelve Alma: el Panel de Claudio se quita
         volviendo = nuevo == .alma
@@ -3141,6 +3147,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// ¿Hay una llamada de ElevenLabs con Alma (no Claudio, no la voz local ni la de respaldo, sin llamada de teléfono) en el
     /// Modo calle o en conferencia? Ahí el aviso no suena aparte: Alma lo dice dentro, en un silencio.
     var llamadaConAlma: Bool {
+        if encargoEnEspera { return true }   // Decisión 054 (encargo en espera): el resultado entra también a la llamada normal
         let c = ModoCalle.shared
         // Minimizada cuenta como conferencia (Juan, 10-dic-2026: «Alma puede dar notificaciones encima, breves»).
         return MomentoAviso.dentroDeLaLlamada(donde: MomentoAviso.donde(calle: c.encendido, conferencia: MinimizadaReglas.comoConferencia(conferencia: Conferencia.shared.activa, minimizada: minimizada)),
@@ -3148,6 +3155,46 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                                               eleven: estado == .hablando && local == nil && ws != nil && inicioEnviado && !pausada,
                                               telefono: CXCallObserver().calls.contains { !$0.hasEnded })
     }
+    // MARK: - Encargo en espera (Hub, guardia 13-dic-2026, parte 6; Decisión 054 (encargo en espera), EncargoEsperaReglas)
+    /// Desde cuándo esta llamada espera un encargo que sigue por detrás (nil: ninguno).
+    private(set) var encargoDesde: Date?
+    /// Llamada de ElevenLabs con Alma abierta, sea cual sea el modo (sin Claudio, voz local ni de respaldo, ni teléfono).
+    private var llamadaAlmaAbierta: Bool {
+        agente == .alma && !cambiando && !volviendo && estado == .hablando && local == nil && ws != nil && inicioEnviado && !pausada
+            && !CXCallObserver().calls.contains { !$0.hasEnded }
+    }
+    /// ¿La llamada espera un encargo? Mientras dura, Alma calla el relleno en los silencios y el resultado entra a la llamada.
+    var encargoEnEspera: Bool { llamadaAlmaAbierta && EncargoEsperaReglas.activa(desde: encargoDesde, ahora: Date()) }
+    /// Empieza la espera (una vez): le avisa a Alma y pregunta por avisos seguido para que el resultado llegue pronto.
+    func marcarEncargo(_ motivo: String) {
+        if !EncargoEsperaReglas.activa(desde: encargoDesde, ahora: Date()) {
+            encargoDesde = Date()
+            mandar(["type": "contextual_update", "text": EncargoEsperaReglas.nota])
+            paso("Encargo en espera (" + motivo + "): Alma calla en los silencios y el resultado entra a la llamada")
+        }
+        avisosPronto()
+    }
+    /// El resultado del encargo ya se dijo en la llamada.
+    func encargoTermino() {
+        guard encargoDesde != nil else { return }
+        encargoDesde = nil
+        paso("El resultado del encargo entró a la llamada")
+    }
+    /// Tras la secretaria: ¿el Hub dejó el encargo por detrás (TARDA MÁS DE LO NORMAL, ya_pedido)? (Hub seccortada.js, vozSigue)
+    private func revisarSigue() {
+        guard let id = idLlamada, let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else { return }
+        let llamada = inicioLlamada
+        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 8
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["hub": 1, "action": "vozSigue", "app": "alma", "conv_id": id, "token": token, "session": sesion] as [String: Any])
+        URLSession.shared.dataTask(with: r) { [weak self] data, _, _ in
+            guard let d = data, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], (j["seguira"] as? Bool) == true else { return }
+            DispatchQueue.main.async {
+                guard let self, self.inicioLlamada == llamada, self.idLlamada == id else { return }
+                self.marcarEncargo("el Hub sigue por detrás")
+            }
+        }.resume()
+    }
+
     /// ¿Es un silencio de los dos? (MomentoAviso.silencioEnLlamada)
     private var silencioParaAviso: Bool {
         let ahora = Date()
@@ -3279,7 +3326,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 // Con su tarjeta de Pendientes, la notificación lleva la respuesta: el título y hasta 3 líneas del resultado.
                 let titulo = a["titulo"] as? String ?? "", lineas = a["lineas"] as? [String] ?? []
                 // Modo conferencia: lo que terminó en segundo plano (resultado) se dice sea cual sea su nivel (salvo «Silencio»).
-                let resultado = (a["resultado"] as? Bool) == true, enConf = resultado && Conferencia.shared.activa
+                let resultado = (a["resultado"] as? Bool) == true, enConf = resultado && (Conferencia.shared.activa || encargoEnEspera)   // encargo en espera: Decisión 054
                 let hablarlo = n <= NivelAvisos.nivel("hablado") || (enConf && NivelAvisos.nivel("hablado") > 0)
                 // Si Alma lo va a decir, la notificación va callada: Siri no la lee con la voz del iPhone encima (14-nov-2026).
                 let seDice = hablarlo && ModoCalle.shared.puedeHablarAvisos
