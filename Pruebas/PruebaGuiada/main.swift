@@ -46,5 +46,15 @@ revisa(R.empieza(id: "", duracion: 1, pedidos: pide) == nil, "sin id, nada")
 let v1 = R.va(id: "d2", indice: 11, pedidos: pide)
 revisa(v1?["tipo"] as? String == "va" && v1?["i"] as? Int == 11 && R.va(id: "d2", indice: -1, pedidos: pide) == nil, "«va» con la palabra que suena")
 
+// La esfera de encargo del Hub (js/sa-esfera.js): los pedazos mientras habla y el dedo que se levanta
+let o1 = R.oyendo(id: "mic1", texto: " Necesito una cafetera ", antes: "", pedido: true)
+revisa(o1?["tipo"] as? String == "oyendo" && o1?["id"] as? String == "mic1" && o1?["texto"] as? String == "Necesito una cafetera", "«oyendo» con lo que va diciendo")
+revisa(R.oyendo(id: "mic1", texto: "Necesito", antes: "", pedido: false) == nil, "sin parciales pedidos, solo el «oido» del final (una página vieja)")
+revisa(R.oyendo(id: "mic1", texto: "  ", antes: "", pedido: true) == nil && R.oyendo(id: "", texto: "hola", antes: "", pedido: true) == nil, "sin texto o sin id, nada")
+revisa(R.oyendo(id: "mic1", texto: "hola", antes: "hola ", pedido: true) == nil, "lo mismo de antes no se repite")
+revisa((R.oyendo(id: "mic1", texto: String(repeating: "a", count: 900), antes: "", pedido: true)?["texto"] as? String)?.count == 500, "500 letras como mucho")
+revisa(R.soltar(id: "mic1", abierto: "mic1"), "soltar el escuchar abierto lo cierra ya")
+revisa(!R.soltar(id: "mic0", abierto: "mic1") && !R.soltar(id: "mic1", abierto: nil) && !R.soltar(id: "", abierto: ""), "un soltar viejo, sin escuchar abierto o sin id no corta nada")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Prueba guiada: OK.")
