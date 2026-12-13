@@ -2954,8 +2954,13 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                                         sonidoDesde: self.sonidoDesdeCalle)
             let espera = self.atenderSinRespuesta()
             if self.estado != .hablando { return }   // se reabrió: la vigía vuelve a empezar al conectar
+            let encargo = self.encargoEnEspera && EncargoEsperaReglas.sostieneLlamada(desde: self.encargoDesde, ahora: Date())   // Decisión 054 (encargo en espera)
+            if self.encargoEnEspera, !encargo, self.encargoTopeAvisado != self.encargoDesde {
+                self.encargoTopeAvisado = self.encargoDesde
+                self.paso(String(format: "El encargo pasó de %.0f min: la llamada vuelve a su regla y el resultado llega como aviso", EncargoEsperaReglas.sostiene / 60))
+            }
             if let motivo = SuenoCalle.decidir(m, ahora: Date(), silencio: tc.silencio, tope: tc.tope, ruido: tc.ruido, pausa: tc.pausa, duro: tc.duro,
-                                               dictado: tc.dictado, juanEspera: espera) { self.colgarCalle(motivo) }
+                                               dictado: tc.dictado, juanEspera: espera, encargo: encargo) { self.colgarCalle(motivo) }
         }
     }
 
@@ -3158,6 +3163,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     // MARK: - Encargo en espera (Hub, guardia 13-dic-2026, parte 6; Decisión 054 (encargo en espera), EncargoEsperaReglas)
     /// Desde cuándo esta llamada espera un encargo que sigue por detrás (nil: ninguno).
     private(set) var encargoDesde: Date?
+    /// El inicio de la espera que ya pasó de EncargoEsperaReglas.sostiene (para anotarlo una sola vez en los pasos).
+    private var encargoTopeAvisado: Date?
     /// Llamada de ElevenLabs con Alma abierta, sea cual sea el modo (sin Claudio, voz local ni de respaldo, ni teléfono).
     private var llamadaAlmaAbierta: Bool {
         agente == .alma && !cambiando && !volviendo && estado == .hablando && local == nil && ws != nil && inicioEnviado && !pausada
