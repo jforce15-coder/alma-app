@@ -124,7 +124,7 @@ struct SesionesVista: View {
                 }
                 avisos(rol, d, chico: true)
             }
-            historial(d)
+            historia(rol, d, chico: true)
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.55)))
@@ -152,25 +152,50 @@ struct SesionesVista: View {
         }
     }
 
-    private func historial(_ d: [String: Any]) -> some View {
-        let h = SesionesReglas.historial(((d["hist"] as? [[String: Any]]) ?? []).compactMap { $0["que"] as? String })
-        return VStack(alignment: .leading, spacing: 3) {
-            if h.isEmpty { Text("Todavía no hizo nada.").font(.system(size: 12)).foregroundStyle(Color.almaTinta.opacity(0.5)) }
-            ForEach(Array(h.enumerated()), id: \.offset) { i, t in
-                Text(t).font(.system(size: 12)).foregroundStyle(Color.almaTinta.opacity(i == 0 ? 0.9 : 0.55)).lineLimit(1)
+    /// La historia del agente (Juan, 13-dic-2026): arriba una sola fila «Ahora» (necesita tu sí · te toca · lo que hace ·
+    /// libre) y debajo «Lo que hizo», del más nuevo al más viejo, con la hora de reloj y la marca «Último» en el primero,
+    /// unidos por una línea de puntos. Las reglas: SesionesReglas.ahora y SesionesReglas.lineaDeTiempo (las mismas de Los 4).
+    private func historia(_ rol: SesionesReglas.Rol, _ d: [String: Any], chico: Bool) -> some View {
+        let h = SesionesReglas.hist(d["hist"])
+        let ultimoTs = max(h.map { $0.ts }.max() ?? 0, ((d["ultimo"] as? [String: Any])?["ts"] as? NSNumber)?.doubleValue ?? 0)
+        let ahora = SesionesReglas.ahora(pide: (d["pide"] as? [String: Any]).map { $0["que"] as? String ?? "" },
+                                         pausa: pausaTexto(rol, d), paso: d["paso"] as? String ?? "",
+                                         trabajando: (d["estado"] as? String) == "trabajando" || (d["corriendo"] as? Bool) == true,
+                                         ultimo: ultimoTs > 0 ? ultimoTs : nil)
+        let filas = SesionesReglas.lineaDeTiempo(h)
+        let letra: CGFloat = chico ? 12 : 13
+        return VStack(alignment: .leading, spacing: chico ? 6 : 8) {
+            FilaAhoraVista(fila: ahora, color: color(rol), letra: letra + 1)
+                .accessibilitySortPriority(2)   // la fila Ahora se lee primero
+            VStack(alignment: .leading, spacing: 0) {
+                Text(SesionesReglas.tituloHistoria).font(.system(size: letra - 1, weight: .semibold))
+                    .foregroundStyle(Color.almaTinta.opacity(0.5)).padding(.bottom, 2)
+                    .accessibilityAddTraits(.isHeader)
+                if filas.isEmpty {
+                    Text(SesionesReglas.sinHistoria).font(.system(size: letra)).foregroundStyle(Color.almaTinta.opacity(0.5))
+                }
+                ForEach(Array(filas.enumerated()), id: \.offset) { i, f in
+                    FilaHecha(paso: f, arriba: i > 0, abajo: i < filas.count - 1, letra: letra)
+                }
             }
+            .accessibilityElement(children: .contain)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// El aviso de «te toca a ti»: el del Hub o, si no, lo que ve la pestaña de este aparato, con la frase del modo enfoque
+    /// (EnfoqueReglas.frase: la misma del Hub y de Safari).
+    private func pausaTexto(_ rol: SesionesReglas.Rol, _ d: [String: Any]) -> String? {
+        let tab = agentes.pestanas[rol]
+        let local = (tab?.privada?.rawValue ?? tab?.deJuan).flatMap(EnfoqueReglas.Motivo.init(rawValue:))
+            .map { EnfoqueReglas.frase($0, sitio: SesionesReglas.sitio(tab?.direccion ?? "")) + "." }
+        return (d["pausa"] as? [String: Any])?["aviso"] as? String ?? local
     }
 
     /// «Te toca a ti» y «¿Borro…?» encima de la pestaña.
     @ViewBuilder
     private func avisos(_ rol: SesionesReglas.Rol, _ d: [String: Any], chico: Bool) -> some View {
-        // Lo que ve la pestaña de este aparato, con la frase del modo enfoque (EnfoqueReglas.frase: la misma del Hub y de Safari).
-        let tab = agentes.pestanas[rol]
-        let local = (tab?.privada?.rawValue ?? tab?.deJuan).flatMap(EnfoqueReglas.Motivo.init(rawValue:))
-            .map { EnfoqueReglas.frase($0, sitio: SesionesReglas.sitio(tab?.direccion ?? "")) + "." }
-        let pausa = (d["pausa"] as? [String: Any])?["aviso"] as? String ?? local
+        let pausa = pausaTexto(rol, d)
         let pide = d["pide"] as? [String: Any]
         VStack {
             Spacer()
@@ -233,7 +258,7 @@ struct SesionesVista: View {
                 }
                 avisos(rol, d, chico: false)
             }
-            historial(d)
+            historia(rol, d, chico: false)
             // La agarradera: deslizar hacia arriba minimiza (como el selector de apps).
             Capsule().fill(Color.almaTinta.opacity(0.35)).frame(width: 120, height: 5).padding(.vertical, 8)
                 .frame(maxWidth: .infinity).contentShape(Rectangle())
@@ -250,6 +275,102 @@ struct SesionesVista: View {
         .scaleEffect(1 + max(-0.12, arrastre / 1500), anchor: .bottom)
         .offset(y: arrastre / 3)
         .transition(.scale(scale: 0.86).combined(with: .opacity))
+    }
+}
+
+/// La fila «Ahora» de un agente: una sola, bien marcada. Necesita tu sí o te toca a ti: en coral; trabajando: un punto
+/// que late suave (quieto si el aparato pide menos movimiento); libre: tenue.
+struct FilaAhoraVista: View {
+    let fila: SesionesReglas.FilaAhora
+    let color: Color
+    let letra: CGFloat
+    private var deJuan: Bool { fila.tipo == .permiso || fila.tipo == .teToca }
+    var body: some View {
+        HStack(alignment: .center, spacing: 8) {
+            ZStack {
+                if fila.tipo == .trabaja {
+                    PuntoQueLate(color: color)
+                } else if deJuan {
+                    Image(systemName: fila.tipo == .permiso ? "hand.raised.fill" : "person.fill")
+                        .font(.system(size: letra - 2, weight: .semibold)).foregroundStyle(Color.almaCoral)
+                } else {
+                    Circle().stroke(Color.almaTinta.opacity(0.4), lineWidth: 1.2).frame(width: 8, height: 8)
+                }
+            }
+            .frame(width: 16, height: 16)
+            Text(fila.texto).font(.system(size: letra, weight: fila.tipo == .libre ? .regular : .semibold))
+                .foregroundStyle(Color.almaTinta.opacity(fila.tipo == .libre ? 0.6 : 1)).lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .fill(deJuan ? Color.almaCoral.opacity(0.16) : Color.white.opacity(fila.tipo == .libre ? 0.45 : 0.85)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .stroke(deJuan ? Color.almaCoral.opacity(0.75) : color.opacity(fila.tipo == .trabaja ? 0.6 : 0.25), lineWidth: deJuan ? 1.5 : 1))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(fila.texto)
+    }
+}
+
+/// El punto de «Ahora: …»: un halo que crece y se apaga cada 1,6 s; quieto si el aparato pide menos movimiento.
+struct PuntoQueLate: View {
+    let color: Color
+    @Environment(\.accessibilityReduceMotion) private var quieto
+    @State private var late = false
+    var body: some View {
+        ZStack {
+            Circle().fill(color.opacity(0.35)).frame(width: 14, height: 14)
+                .scaleEffect(quieto ? 1 : (late ? 1.3 : 0.6)).opacity(quieto ? 0.5 : (late ? 0 : 0.9))
+            Circle().fill(color).frame(width: 8, height: 8).overlay(Circle().stroke(Color.almaTinta.opacity(0.25), lineWidth: 0.5))
+        }
+        .onAppear {
+            guard !quieto else { return }
+            withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { late = true }
+        }
+    }
+}
+
+/// Un paso de «Lo que hizo»: la hora a la izquierda, el riel de puntos y el texto. El de arriba lleva «Último» y tinta fuerte.
+struct FilaHecha: View {
+    let paso: SesionesReglas.PasoHecho
+    let arriba: Bool
+    let abajo: Bool
+    let letra: CGFloat
+    var body: some View {
+        HStack(alignment: .center, spacing: 6) {
+            Text(paso.hora).font(.system(size: letra - 1, weight: paso.esUltimo ? .semibold : .regular).monospacedDigit())
+                .foregroundStyle(Color.almaTinta.opacity(paso.esUltimo ? 0.9 : 0.5)).lineLimit(1)
+                .frame(width: letra * 6, alignment: .leading)
+            ZStack {
+                Riel(arriba: arriba, abajo: abajo).stroke(Color.almaTinta.opacity(0.3), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [1, 3]))
+                Circle().fill(paso.esUltimo ? Color.almaTinta : Color.almaFondo).frame(width: 6, height: 6)
+                    .overlay(Circle().stroke(Color.almaTinta.opacity(paso.esUltimo ? 0 : 0.4), lineWidth: 1))
+            }
+            .frame(width: 10)
+            if paso.esUltimo {
+                Text(SesionesReglas.marcaUltimo).font(.system(size: letra - 2, weight: .semibold)).foregroundStyle(Color.almaTinta)
+                    .padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(Color.almaTinta.opacity(0.1)))
+            }
+            Text(paso.texto).font(.system(size: letra, weight: paso.esUltimo ? .medium : .regular))
+                .foregroundStyle(Color.almaTinta.opacity(paso.esUltimo ? 0.95 : 0.55)).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 3)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel((paso.esUltimo ? SesionesReglas.marcaUltimo + ", " : "") + (paso.hora.isEmpty ? "" : paso.hora + ": ") + paso.texto)
+    }
+}
+
+/// El riel vertical de puntos que une los pasos: media línea hacia arriba y media hacia abajo (sin cola en los extremos).
+struct Riel: Shape {
+    let arriba: Bool
+    let abajo: Bool
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        if arriba { p.move(to: CGPoint(x: r.midX, y: r.minY)); p.addLine(to: CGPoint(x: r.midX, y: r.midY)) }
+        if abajo { p.move(to: CGPoint(x: r.midX, y: r.midY)); p.addLine(to: CGPoint(x: r.midX, y: r.maxY)) }
+        return p
     }
 }
 
