@@ -628,8 +628,8 @@ struct CamaraEnVivoVista: View {
     }
 
     private var leyenda: some View {
-        let partes = ["LOOK " + look.nombre.uppercased(), M.etiqueta(camara.zoomVisible)]
-            + (camara.tipo == .moments && camara.fpsMoment > 0 ? ["\(Int(camara.fpsMoment.rounded())) CUADROS/S · 5 S"] : [])
+        var partes: [String] = ["LOOK " + look.nombre.uppercased(), M.etiqueta(camara.zoomVisible)]
+        if camara.tipo == .moments && camara.fpsMoment > 0 { partes.append("\(Int(camara.fpsMoment.rounded())) CUADROS/S · 5 S") }
         return Text(partes.joined(separator: " · ")).font(EstiloCamara.mono(11)).foregroundStyle(EstiloCamara.gris).lineLimit(1)
     }
 
@@ -758,12 +758,18 @@ struct CamaraEnVivoVista: View {
                 let s = camara.desde.map { ctx.date.timeIntervalSince($0) } ?? 0
                 HStack(spacing: 8) {
                     Circle().fill(EstiloCamara.rojo).frame(width: 9, height: 9)
-                    Text(camara.tipo == .moments ? "MOMENT · " + R.segundos(max(0, M.segundos - s)).uppercased() : M.reloj(s))
+                    Text(textoReloj(s))
                         .font(EstiloCamara.mono(13)).foregroundStyle(EstiloCamara.tinta)
                 }
                 .padding(.horizontal, 12).padding(.vertical, 6).background(Capsule().fill(.black.opacity(0.65)))
             }
         }
+    }
+
+    private func textoReloj(_ s: Double) -> String {
+        guard camara.tipo == .moments else { return M.reloj(s) }
+        let falta: String = R.segundos(max(0, M.segundos - s))
+        return "MOMENT · " + falta.uppercased()
     }
 
     // MARK: Acciones
@@ -866,7 +872,10 @@ struct RevisarMomentVista: View {
     private var detalle: String {
         guard let p = plan else { return "MIDIENDO EL MOVIMIENTO…" }
         let fps = Int(moment.fps.rounded())
-        return (fps > 0 ? "\(fps) CUADROS/S · " : "") + "LENTO ×\(Int(p.factor)) · DURA " + CamaraReglas.segundos(p.duracionFinal).uppercased()
+        var t: String = fps > 0 ? "\(fps) CUADROS/S · " : ""
+        t += "LENTO ×\(Int(p.factor)) · DURA "
+        t += CamaraReglas.segundos(p.duracionFinal).uppercased()
+        return t
     }
 
     /// Los 5 s grabados: el movimiento en rayitas, el tramo lento en ámbar (se arrastra entero) y la marca que corre.
