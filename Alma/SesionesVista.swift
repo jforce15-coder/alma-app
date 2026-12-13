@@ -211,10 +211,7 @@ struct SesionesVista: View {
                     Text("¿Le doy permiso?").font(.system(size: 14, weight: .semibold))
                     Text((pide["que"] as? String ?? "") + ((pide["anuncio"] as? String).map { " · " + $0 } ?? "")).font(.system(size: 13))
                     if n("borrar") > 0 { Text("Borra \(n("borrar")) viejas · ya quedaron \(n("nuevas")) nuevas").font(.system(size: 13, weight: .medium)) }
-                    HStack {
-                        Button("Sí") { agentes.permiso(rol, si: true) }.buttonStyle(.borderedProminent).tint(.almaTinta)
-                        Button("No") { agentes.permiso(rol, si: false) }.buttonStyle(.bordered)
-                    }
+                    PermisoBotones(si: { agentes.permiso(rol, si: true) }, no: { agentes.permiso(rol, si: false) })
                 }
             }
         }
@@ -224,8 +221,11 @@ struct SesionesVista: View {
         VStack(alignment: .leading, spacing: 6, content: c)
             .foregroundStyle(Color.almaTinta)
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.regularMaterial))
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.96)))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(color.opacity(0.7), lineWidth: 1.5))
+            // Fondo claro fijo: con el iPhone en modo oscuro el vidrio del sistema se oscurecía y la letra tinta no se leía
+            // (Juan, 13-dic-2026: «no logra leer el permiso»).
+            .environment(\.colorScheme, .light)
     }
 
     // MARK: - A pantalla completa

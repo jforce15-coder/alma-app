@@ -423,6 +423,19 @@ jobs:
           xcrun swiftc Alma/AlmaAbre.swift Pruebas/AlmaAbre/main.swift -o /tmp/alma-abre
           /tmp/alma-abre
 
+      # El permiso del navegador se lee (Juan, 13-dic-2026: la tarjeta salió oscura y el «Sí» sin letra en modo oscuro):
+      # los botones Sí · No salen solo de PermisoBotones (letra blanca sobre tinta, esquema claro) y el aviso de las
+      # Sesiones no usa el vidrio del sistema, que se oscurece de noche.
+      - name: Probar el permiso legible
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -rn 'Button("Sí")' Alma; then
+            echo "::error::Un botón «Sí» suelto: usa PermisoBotones(si:no:) de Alma/TeToca.swift, que siempre se lee (también en modo oscuro)."; exit 1
+          fi
+          if ! grep -q 'PermisoBotones(' Alma/SesionesVista.swift || ! grep -q 'PermisoBotones(' Alma/TeToca.swift || grep -q 'regularMaterial' Alma/SesionesVista.swift; then
+            echo "::error::El permiso de las Sesiones de los 4 y de «Te toca» va con PermisoBotones y fondo claro fijo (nada de .regularMaterial)."; exit 1
+          fi
+
       # ¿Le contestó el aviso? (Juan, 17-nov-2026): tras una notificación, otra plática o ruido no abren la llamada ni
       # hacen hablar a Alma; sin respuesta del Hub, como antes. Lógica pura.
       - name: Probar la respuesta al aviso
