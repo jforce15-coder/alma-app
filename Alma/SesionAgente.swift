@@ -286,12 +286,21 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         js("leer", ["para": para]) { r in fin(r ?? PestanaAgente.sinRespuesta) }
     }
 
-    private func tocar(_ numero: String, confirmado: Bool, _ fin: @escaping ([String: Any]) -> Void) {
+    private func tocar(_ numero: String, confirmado: Bool, cerrados: [String] = [], _ fin: @escaping ([String: Any]) -> Void) {
         // «confirmado» solo viene del Hub (con el sí de Juan para ese anuncio, SES_PERMISO_MIN_); el agente no lo puede poner.
         js("tocar", ["id": numero, "confirmado": confirmado]) { [weak self] r in
-            guard let r else { fin(PestanaAgente.sinRespuesta); return }
+            guard let self, var r else { fin(PestanaAgente.sinRespuesta); return }
+            // Un aviso tapaba y se saltó solo (AvisosReglas): se espera a que se vaya y se vuelve a tocar, sin despertar a Juan.
+            if let c = r["aviso_cerrado"] as? String, cerrados.count < AvisosReglas.reintentosMax {
+                DispatchQueue.main.asyncAfter(deadline: .now() + AvisosReglas.esperaS) {
+                    self.tocar(numero, confirmado: confirmado, cerrados: cerrados + [c], fin)
+                }
+                return
+            }
+            let ya = AvisosReglas.frase(cerrados)
+            if !ya.isEmpty { r["que"] = ya + " " + ((r["que"] as? String) ?? "") }
             if (r["necesita_permiso"] as? Bool) == true || (r["ok"] as? Bool) != true { fin(r); return }
-            self?.despues(r, fin)
+            self.despues(r, fin)
         }
     }
 
@@ -423,7 +432,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         var a = args; a["libre"] = liberada != nil && liberada == direccion
         a["agente"] = true   // la pestaña de un agente: nada nativo del aparato (el selector de archivos no se abre)
         guard let d = try? JSONSerialization.data(withJSONObject: a), let s = String(data: d, encoding: .utf8) else { fin(nil); return }
-        let codigo = Navegador.jsPrivada + "\n" + ManosAlma.script + "\n;window.__almaManos('" + cmd + "', " + s + ");"
+        let codigo = ManosAlma.prologo + ManosAlma.script + "\n;window.__almaManos('" + cmd + "', " + s + ");"
         var listo = false
         let una: ([String: Any]?) -> Void = { o in
             guard !listo else { return }

@@ -157,12 +157,21 @@ final class ManosAlma {
         fin(ManosAlma.json(["ok": true, "que": "Puse «" + (etiqueta.isEmpty ? "Dato" : etiqueta) + "» en la tarjeta para copiar: Juan la toca y se copia. Se queda aunque cuelgues."]), false)
     }
 
-    private func tocar(_ id: String, confirmado: Bool, _ fin: @escaping (String, Bool) -> Void) {
+    private func tocar(_ id: String, confirmado: Bool, cerrados: [String] = [], _ fin: @escaping (String, Bool) -> Void) {
         let url = nav?.direccion ?? ""
         let vale = confirmado && permiso.map { $0.id == id && $0.url == url && $0.hasta > Date() } == true
         js("tocar", ["id": id, "confirmado": vale]) { [weak self] r in
             guard let self else { return }
             guard var r else { fin(ManosAlma.sinRespuesta, true); return }
+            // Un aviso tapaba y se saltó solo (AvisosReglas): se espera a que se vaya y se vuelve a tocar.
+            if let c = r["aviso_cerrado"] as? String, cerrados.count < AvisosReglas.reintentosMax {
+                DispatchQueue.main.asyncAfter(deadline: .now() + AvisosReglas.esperaS) {
+                    self.tocar(id, confirmado: confirmado, cerrados: cerrados + [c], fin)
+                }
+                return
+            }
+            let ya = AvisosReglas.frase(cerrados)
+            if !ya.isEmpty { r["que"] = ya + " " + ((r["que"] as? String) ?? "") }
             if (r["necesita_permiso"] as? Bool) == true {
                 self.permiso = (id, url, Date().addingTimeInterval(120))
                 r["instruccion"] = (confirmado ? "Ese sí no vale para esto (otro elemento, otra página o pasó mucho tiempo). " : "No lo toqué. ")
@@ -243,7 +252,7 @@ final class ManosAlma {
     func js(_ cmd: String, _ args: [String: Any], _ fin: @escaping ([String: Any]?) -> Void) {
         var args = args; args["libre"] = nav?.privadaLiberada ?? false   // «Listo» en «Te toca a ti» (solo esa página)
         guard let web = nav?.web, let d = try? JSONSerialization.data(withJSONObject: args), let a = String(data: d, encoding: .utf8) else { fin(nil); return }
-        let codigo = Navegador.jsPrivada + "\n" + ManosAlma.script + "\n;window.__almaManos('" + cmd + "', " + a + ");"
+        let codigo = ManosAlma.prologo + ManosAlma.script + "\n;window.__almaManos('" + cmd + "', " + a + ");"
         web.evaluateJavaScript(codigo, in: nil, in: .defaultClient) { r in
             var o: [String: Any]?
             if case .success(let v) = r, let s = v as? String, let d = s.data(using: .utf8) {
@@ -271,6 +280,11 @@ final class ManosAlma {
     }
 
     /// El JS de las manos (probado aparte con una página de ejemplo): leer, senalar, tocar, escribir, bajar, estado.
+    /// Lo que va antes del script de las manos, en el mismo mundo: el detector de privacidad y el que salta avisos (con la
+    /// instrucción para el agente, de una sola fuente: AvisosReglas).
+    static var prologo: String {
+        Navegador.jsPrivada + "\n" + AvisosReglas.js + "\n;var AVISO_INSTRUCCION = " + ManosAlma.json(["t": AvisosReglas.instruccion]) + ".t;\n"
+    }
     static let script = #"""
 (function(){
   if (window.__almaManos) return;
@@ -440,19 +454,23 @@ final class ManosAlma {
     var arriba = document.elementFromPoint(x, y);
     if (arriba && arriba !== e && !e.contains(arriba) && !arriba.contains(e) && arriba.control !== e) {
       var cosa = arriba.closest(SEL) || arriba;
+      /* Un aviso o un anuncio que tapa (Juan, 13-dic-2026: «que no frene el progreso»): se salta solo (AvisosReglas.js) y
+         quien llama vuelve a tocar. Nunca pagos, cuentas ni borrar; nunca se acepta lo que ofrece. */
+      var cerro = window.__almaAvisos ? window.__almaAvisos(arriba, e) : '';
+      if (cerro) return { ok: false, tapado: true, aviso_cerrado: cerro, tapado_por: rol(cosa) + ' · aviso cerrado (' + cerro + ')' };
       return { ok: false, tapado: true, tapado_por: rol(cosa) + ' · ' + (etiqueta(arriba.closest('div,section,aside,dialog') || arriba) || arriba.tagName.toLowerCase()) + ' (pantalla de ' + innerWidth + ' × ' + innerHeight + ')', id_tapa: marcar(cosa),
-        instruccion: 'Algo tapa ese elemento (un aviso o un banner). Ciérralo primero (tocar el id_tapa si es «cerrar», «ahora no» o una X) o bájale y vuelve a leer_pagina.' };
+        instruccion: typeof AVISO_INSTRUCCION === 'string' ? AVISO_INSTRUCCION : 'Algo tapa ese elemento (un aviso o un banner). Ciérralo (el id_tapa si es una X o «ahora no») y vuelve a leer_pagina.' };
     }
     return { x: x, y: y, arriba: arriba };
   }
   /* Antes de rendirse: una barra fija (la de abajo del sitio, un encabezado) puede tapar el centro de la pantalla. Se
      acomoda el elemento arriba, abajo o lo más cerca y se vuelve a mirar. Si igual queda tapado, lo dice. */
   function alcanzar(e) {
-    var pto = tapado(e); if (!pto.tapado) return pto;
+    var pto = tapado(e); if (!pto.tapado || pto.aviso_cerrado) return pto;
     var modos = ['start', 'end', 'nearest'];
     for (var i = 0; i < modos.length; i++) {
       try { e.scrollIntoView({ block: modos[i], inline: 'nearest' }); } catch (x) {}
-      var otro = tapado(e); if (!otro.tapado) return otro;
+      var otro = tapado(e); if (!otro.tapado || otro.aviso_cerrado) return otro;
     }
     return pto;
   }

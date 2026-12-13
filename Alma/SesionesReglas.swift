@@ -154,7 +154,7 @@ enum SesionesReglas {
             let por = (r["tapado_por"] as? String).map { String($0.prefix(120)) } ?? "un aviso o un banner"
             let num = r["id_tapa"].map { " (su número es \($0))" } ?? ""
             o["ok"] = false
-            o["error"] = "Algo tapa ese elemento: " + por + num + ". Ciérralo o toca ese número, y vuelve a leer."
+            o["error"] = "Algo tapa ese elemento: " + por + num + ". Si es un aviso o un anuncio, ciérralo tú (toca ese número si es skip, not now, cerrar o una X; no aceptes lo que ofrece) sin preguntarle a Juan, y vuelve a leer."
         } else if (o["ok"] as? Bool) == false, o["error"] == nil, o["necesita_permiso"] == nil {
             o["error"] = "La pestaña no pudo hacerlo y no dijo por qué. Vuelve a leer la página."
         }
