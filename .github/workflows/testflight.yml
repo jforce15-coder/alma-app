@@ -784,13 +784,16 @@ jobs:
 
       # Modo enfoque (Juan, 13-dic-2026): cuando le toca a Juan (entrar, código, tarjeta, captcha, pago, dar acceso), la
       # pestaña lo dice en una frase con verbo y deja solo el formulario con el cursor listo; nunca escribe, envía ni paga.
+      # Zoom al área (Juan, 13-dic-2026): el área de la acción crece hasta llenar la pantalla (encuadre, el mismo en JS y en
+      # Swift, con los resortes de la roca) y al terminar vuelve; en el mosaico solo la tarjeta que necesita a Juan.
       # Una sola pieza: el JS de EnfoqueReglas.script es el mismo en la app y en el userscript de Safari (repo navegador,
       # safari/armar-los4.js). Lógica pura, frases iguales en JS y Swift (JavaScriptCore) y que nadie lo copie.
       - name: Probar el modo enfoque
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/EnfoqueReglas.swift Alma/TeTocaReglas.swift Pruebas/Enfoque/main.swift -o /tmp/enfoque
+          xcrun swiftc Alma/EnfoqueReglas.swift Alma/TeTocaReglas.swift Alma/RocaTokens.swift Pruebas/Enfoque/main.swift -o /tmp/enfoque
           /tmp/enfoque
+          grep -q 'EnfoqueReglas.modo(' Alma/SesionAgente.swift && grep -q 'EnfoqueReglas.js(modo)' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::cuándo hace zoom la pestaña (a la vista, en la tarjeta del mosaico o suelta) lo decide EnfoqueReglas.modo"; exit 1; }
           test "$(grep -l '__almaEnfoque = ' Alma/*.swift)" = "Alma/EnfoqueReglas.swift" || { echo "::error::el JS del modo enfoque vive solo en Alma/EnfoqueReglas.swift (static let script): no lo copies, úsalo"; exit 1; }
           grep -q 'WKUserScript(source: EnfoqueReglas.script' Alma/SesionAgente.swift && grep -q 'name: "almaEnfoque"' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::la pestaña de agente carga EnfoqueReglas.script y escucha almaEnfoque"; exit 1; }
           grep -q 'static let script = #"""' Alma/EnfoqueReglas.swift || { echo "::error file=Alma/EnfoqueReglas.swift::el JS va como cadena cruda (static let script): safari/armar-los4.js del repo navegador lo copia de ahí"; exit 1; }

@@ -102,15 +102,18 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         enfocar()
     }
 
-    /// Modo enfoque: con la pestaña a la vista de Juan (pantalla completa o abierta desde «Te toca a ti») y algo que le
-    /// toca, esconde lo que estorba y pone el cursor en el primer campo; si no, la página vuelve a ser la de siempre.
+    /// Modo enfoque con zoom al área (EnfoqueReglas.modo): con la pestaña a la vista de Juan (pantalla completa o abierta
+    /// desde «Te toca a ti») y algo que le toca, zoom al área, lo demás atenuado y el cursor en el primer campo; en la tarjeta
+    /// del mosaico, la que necesita a Juan hace zoom en su área sin poner el cursor (las demás siguen como están); si no, o
+    /// al terminar Juan, zoom de vuelta a la página completa.
     private func enfocar() {
-        let aLaVista = web.superview != nil && web.superview === casas[lugar]?.vista && lugar != .tarjeta
-        let si = EnfoqueReglas.enfocar(aLaVista: aLaVista, privada: privada != nil, visto: visto)
-        let para = si ? [visto.motivo, visto.paso, privada?.rawValue ?? "", direccion].joined(separator: "|") : nil
+        let enSuLugar = web.superview != nil && web.superview === casas[lugar]?.vista
+        let modo = EnfoqueReglas.modo(aLaVista: enSuLugar && lugar != .tarjeta, enTarjeta: enSuLugar && lugar == .tarjeta,
+                                      privada: privada != nil, visto: visto)
+        let para = modo == .soltar ? nil : [modo.rawValue, visto.motivo, visto.paso, privada?.rawValue ?? "", direccion].joined(separator: "|")
         guard para != enfocadaPara else { return }
         enfocadaPara = para
-        web.evaluateJavaScript(si ? EnfoqueReglas.preparar : EnfoqueReglas.soltar, in: nil, in: .defaultClient, completionHandler: nil)
+        web.evaluateJavaScript(EnfoqueReglas.js(modo), in: nil, in: .defaultClient, completionHandler: nil)
     }
 
     /// La página que recuerda esta pestaña (SesionesReglas.paraRecordar: https, sin «?» ni «#»). Solo en el aparato.
