@@ -974,6 +974,20 @@ jobs:
           xcrun swiftc Alma/MomentoAviso.swift Pruebas/MomentoAviso/main.swift -o /tmp/momento-aviso
           /tmp/momento-aviso
 
+      # El micrófono de las páginas (Juan, 12-dic-2026: «las pruebas dicen que no tienen acceso al micrófono, y Música tampoco»):
+      # Spacio AM sin preguntar solo si el marco que lo pide también es de Spacio AM; un iframe de afuera u opaco, no (el banco
+      # oye por el puente del micrófono del Hub, js/sa-microfono.js); otros sitios preguntan. Lógica pura.
+      - name: Probar el micrófono de las páginas
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'Avisos\.permiso\(origin\)' Alma/*.swift; then
+            echo "::error::El permiso del micrófono se decide con el origen y el marco: usa Avisos.permiso(origin, frame) (MicrofonoReglas.decidir)."; exit 1
+          fi
+          grep -q 'MicrofonoReglas.decidir(arriba: origin.host, marco: frame.securityOrigin.host)' Alma/Navegador.swift \
+            || { echo "::error file=Alma/Navegador.swift::Avisos.permiso no pasa por MicrofonoReglas.decidir."; exit 1; }
+          xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/MicrofonoReglas.swift Pruebas/Microfono/main.swift -o /tmp/microfono
+          /tmp/microfono
+
       # Enlaces universales (Juan, 5-dic-2026): https://hub.spacioam.com/alma/… tocado en Mensajes, WhatsApp, Mail o Notas
       # abre la app en esa página. El permiso applinks:hub.spacioam.com está en project.yml, .onOpenURL pasa por la regla y la
       # regla solo acepta https://hub.spacioam.com/alma/… (otro dominio o ruta se ignora). El Hub publica el archivo

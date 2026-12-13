@@ -715,13 +715,13 @@ extension Navegador: WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-        decisionHandler(Avisos.permiso(origin))
+        decisionHandler(Avisos.permiso(origin, frame))
     }
 
     /// El sensor de movimiento (el margen de inclinación del Giro del Hub, Decisión 034): igual que el micrófono, las
     /// páginas de Spacio AM sin preguntar; las demás preguntan.
     func webView(_ webView: WKWebView, requestDeviceOrientationAndMotionPermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-        decisionHandler(Avisos.permiso(origin))
+        decisionHandler(Avisos.permiso(origin, frame))
     }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
@@ -739,11 +739,15 @@ extension Navegador: WKUIDelegate {
 
 /// alert(), confirm() y prompt() de las páginas, como avisos de iOS. Lo usan el visor y el panel de Alma.
 enum Avisos {
-    /// Micrófono, cámara y sensor de movimiento: las páginas de Spacio AM sin preguntar (ya lo autorizaste para la app);
-    /// las demás preguntan.
-    static func permiso(_ origin: WKSecurityOrigin) -> WKPermissionDecision {
-        let h = origin.host.lowercased()
-        return h == "spacioam.com" || h.hasSuffix(".spacioam.com") ? .grant : .prompt
+    /// Micrófono, cámara y sensor de movimiento: las páginas de Spacio AM sin preguntar (ya lo autorizaste para la app), pero
+    /// solo si el marco que lo pide también es de Spacio AM; un iframe de afuera u opaco, no; las demás páginas preguntan
+    /// (MicrofonoReglas, Juan 12-dic-2026).
+    static func permiso(_ origin: WKSecurityOrigin, _ frame: WKFrameInfo) -> WKPermissionDecision {
+        switch MicrofonoReglas.decidir(arriba: origin.host, marco: frame.securityOrigin.host) {
+        case .dar: return .grant
+        case .negar: return .deny
+        case .preguntar: return .prompt
+        }
     }
 
     static func alerta(_ texto: String, _ listo: @escaping () -> Void) {
