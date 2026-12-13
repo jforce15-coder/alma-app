@@ -338,6 +338,67 @@ enum SesionesReglas {
     /// Cuántas cosas del historial se ven por agente.
     static let historialMax = 5
     static func historial(_ h: [String]) -> [String] { Array(h.prefix(historialMax)) }
+
+    // MARK: - La historia de cada agente (Juan, 13-dic-2026: «debería estar en forma cronológica, debería verse muy claro
+    //   cuál fue la última que se está procesando… o si necesita alguna acción… no queda claro cuál es el primero y cuál
+    //   es el último»). Arriba una sola fila «Ahora»; debajo «Lo que hizo», del más nuevo al más viejo, cada paso con su
+    //   hora de reloj (12 h, hora del aparato) y el primero con la marca «Último». Nada de numerar 1-5.
+    //   Las mismas palabras en Los 4 del Hub (alma/los4.html, ahoraDe y lineaDeTiempo): si cambias una, cambia la otra.
+
+    /// Lo que pasa ahora con el agente: una sola cosa, en este orden (lo que necesita a Juan va primero).
+    enum Ahora: Equatable { case permiso, teToca, trabaja, libre }
+    struct FilaAhora: Equatable { let tipo: Ahora; let texto: String }
+    static let tituloHistoria = "Lo que hizo"
+    static let marcaUltimo = "Último"
+    static let sinHistoria = "Todavía no hizo nada."
+    /// pide: lo que pide permiso (d["pide"]["que"]); pausa: el aviso de «te toca» (d["pausa"]["aviso"] o la frase local);
+    /// paso: lo que hace ahora (d["paso"]); trabajando: estado «trabajando» o un paso corriendo; ultimo: la hora (ms) del
+    /// último paso, para «Libre · último paso a las …».
+    static func ahora(pide: String?, pausa: String?, paso: String, trabajando: Bool, ultimo: Double?, zona: TimeZone = .current) -> FilaAhora {
+        func limpio(_ s: String?) -> String? {
+            guard var t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+            while t.hasSuffix(".") { t.removeLast() }
+            return t.isEmpty ? nil : t
+        }
+        if let p = pide { return FilaAhora(tipo: .permiso, texto: limpio(p).map { "Necesita tu sí: " + $0 } ?? "Necesita tu sí") }
+        if let t = pausa { return FilaAhora(tipo: .teToca, texto: limpio(t).map { "Te toca a ti: " + $0 } ?? "Te toca a ti") }
+        if trabajando { return FilaAhora(tipo: .trabaja, texto: "Ahora: " + (limpio(paso) ?? "trabajando")) }
+        if let u = ultimo, u > 0 { return FilaAhora(tipo: .libre, texto: "Libre · último paso a las " + hora12(u, zona: zona)) }
+        return FilaAhora(tipo: .libre, texto: "Libre · todavía sin pasos")
+    }
+
+    /// Un paso de «Lo que hizo»: su hora de reloj, qué hizo y si es el último (el de más arriba).
+    struct PasoHecho: Equatable { let hora: String; let texto: String; let esUltimo: Bool }
+    /// Del más nuevo (arriba) al más viejo (abajo), hasta `historialMax`, aunque el Hub los mande en otro orden; los que
+    /// llegan sin hora quedan abajo, en el orden en que llegaron. ts en milisegundos (como lo manda sesiones.js).
+    static func lineaDeTiempo(_ hist: [(ts: Double, que: String)], zona: TimeZone = .current) -> [PasoHecho] {
+        var buenos: [(i: Int, ts: Double, que: String)] = []
+        for (i, h) in hist.enumerated() {
+            let t = h.que.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty { buenos.append((i: i, ts: h.ts.isFinite ? h.ts : 0, que: t)) }
+        }
+        buenos.sort { a, b in a.ts != b.ts ? a.ts > b.ts : a.i < b.i }
+        var out: [PasoHecho] = []
+        for (k, h) in buenos.prefix(historialMax).enumerated() {
+            out.append(PasoHecho(hora: h.ts > 0 ? hora12(h.ts, zona: zona) : "", texto: h.que, esUltimo: k == 0))
+        }
+        return out
+    }
+    /// Lo que llega del Hub (d["hist"]) en la forma de `lineaDeTiempo`.
+    static func hist(_ d: Any?) -> [(ts: Double, que: String)] {
+        ((d as? [[String: Any]]) ?? []).map { x in
+            let ts = (x["ts"] as? NSNumber)?.doubleValue ?? Double(x["ts"] as? String ?? "") ?? 0
+            return (ts: ts, que: x["que"] as? String ?? "")
+        }
+    }
+    /// La hora de reloj en 12 horas, como SAHora.texto del Hub: «10:32 a. m.» (sin cero adelante, espacio que no se corta).
+    static func hora12(_ ms: Double, zona: TimeZone = .current) -> String {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = zona
+        let c = cal.dateComponents([.hour, .minute], from: Date(timeIntervalSince1970: ms / 1000))
+        let h = c.hour ?? 0, m = c.minute ?? 0
+        let nb = "\u{00A0}"
+        return "\(h % 12 == 0 ? 12 : h % 12):" + (m < 10 ? "0" : "") + "\(m)" + nb + (h < 12 ? "a." + nb + "m." : "p." + nb + "m.")
+    }
     /// Al deslizar hacia arriba una tarjeta abierta (pantalla completa) se minimiza: más de 120 puntos o un tirón rápido.
     static func minimiza(arrastre dy: Double, velocidad v: Double) -> Bool { dy < -120 || v < -800 }
     // MARK: - Dónde vive la pestaña (Juan, 13-dic-2026: «la abro y sale en blanco… no me deja ingresar»)

@@ -79,6 +79,43 @@ do {
     revisa(S.estado("durmiendo", espera: "aprobacion", pausa: false) == "Espera tu sí" && S.estado("trabajando", espera: "", pausa: true) == "Te toca a ti", "la pastilla de estado")
 }
 
+// La historia de cada agente (Juan, 13-dic-2026: «no queda claro cuál es el primero y cuál es el último»)
+do {
+    let gt = TimeZone(identifier: "America/Guatemala")!
+    let nb = { (s: String) in s.replacingOccurrences(of: "\u{00A0}", with: " ") }
+    let t0 = 1_797_093_120_000.0   // 12 dic 2026, 10:32 a. m. en Guatemala (16:32 UTC)
+    revisa(nb(S.hora12(t0, zona: gt)) == "10:32 a. m.", "la hora en 12 h, como SAHora.texto: 10:32 a. m.")
+    revisa(nb(S.hora12(t0 + 3 * 3600_000, zona: gt)) == "1:32 p. m." && nb(S.hora12(t0 - 10 * 3600_000 - 27 * 60_000, zona: gt)) == "12:05 a. m.", "sin cero adelante; la medianoche es 12:05 a. m.")
+    revisa(nb(S.hora12(t0, zona: TimeZone(identifier: "Europe/Madrid")!)) == "5:32 p. m.", "la hora es la del aparato (su zona)")
+
+    // Ahora: una sola fila; lo que necesita a Juan va primero
+    let p = S.ahora(pide: "Borrar 12 fotos viejas", pausa: "Inicia sesión en airbnb.com.", paso: "Subiendo fotos", trabajando: true, ultimo: t0, zona: gt)
+    revisa(p.tipo == .permiso && p.texto == "Necesita tu sí: Borrar 12 fotos viejas", "pide permiso: «Necesita tu sí: …», antes que todo lo demás")
+    let tt = S.ahora(pide: nil, pausa: "Inicia sesión en airbnb.com.", paso: "Subiendo fotos", trabajando: true, ultimo: t0, zona: gt)
+    revisa(tt.tipo == .teToca && tt.texto == "Te toca a ti: Inicia sesión en airbnb.com", "te toca: «Te toca a ti: …», sin el punto final")
+    let tr = S.ahora(pide: nil, pausa: nil, paso: "Subiendo la foto 3 de 12", trabajando: true, ultimo: t0, zona: gt)
+    revisa(tr.tipo == .trabaja && tr.texto == "Ahora: Subiendo la foto 3 de 12", "trabaja: «Ahora: <paso>»")
+    revisa(S.ahora(pide: nil, pausa: nil, paso: "  ", trabajando: true, ultimo: nil).texto == "Ahora: trabajando", "trabaja sin paso dicho: «Ahora: trabajando»")
+    let li = S.ahora(pide: nil, pausa: nil, paso: "Viejo", trabajando: false, ultimo: t0, zona: gt)
+    revisa(li.tipo == .libre && nb(li.texto) == "Libre · último paso a las 10:32 a. m.", "libre: «Libre · último paso a las <hora>»")
+    revisa(S.ahora(pide: nil, pausa: nil, paso: "", trabajando: false, ultimo: nil).texto == "Libre · todavía sin pasos", "libre y sin pasos todavía")
+    revisa(S.ahora(pide: "", pausa: nil, paso: "", trabajando: false, ultimo: nil).texto == "Necesita tu sí", "un permiso sin texto igual se ve")
+
+    // Lo que hizo: del más nuevo al más viejo, con hora; el primero es «Último»
+    let m = 60_000.0
+    let desordenado: [(ts: Double, que: String)] = [(t0 - 9 * m, "abrir airbnb.com"), (t0, "tocar #14"), (t0 - 2 * m, "leer"), (t0 - 30 * m, "Empezó la tarea"), (t0 - 4 * m, "escribir #3 (12 letras)"), (t0 - 20 * m, "bajar"), (t0 - 1 * m, "  ")]
+    let l = S.lineaDeTiempo(desordenado, zona: gt)
+    revisa(l.map { $0.texto } == ["tocar #14", "leer", "escribir #3 (12 letras)", "abrir airbnb.com", "bajar"], "del más nuevo (arriba) al más viejo (abajo), aunque lleguen desordenados; sin filas vacías; hasta 5")
+    revisa(l.count == S.historialMax && l.first?.esUltimo == true && l.dropFirst().allSatisfy { !$0.esUltimo }, "solo el de arriba lleva la marca «Último»")
+    revisa(nb(l[0].hora) == "10:32 a. m." && nb(l[1].hora) == "10:30 a. m." && nb(l[4].hora) == "10:12 a. m.", "cada paso con su hora de reloj")
+    let empate = S.lineaDeTiempo([(t0, "primero en llegar"), (t0, "segundo en llegar"), (0, "sin hora")], zona: gt)
+    revisa(empate.map { $0.texto } == ["primero en llegar", "segundo en llegar", "sin hora"] && empate[2].hora == "", "a la misma hora, el orden del Hub; sin hora, abajo y sin inventar una")
+    revisa(S.lineaDeTiempo([]).isEmpty && !S.sinHistoria.isEmpty, "sin pasos: la frase «Todavía no hizo nada.»")
+    let delHub = S.hist([["ts": NSNumber(value: t0), "que": "leer", "tipo": "paso"], ["ts": "1797093000000", "que": "abrir"], ["que": "sin hora"]])
+    revisa(delHub.count == 3 && delHub[0].ts == t0 && delHub[1].ts == 1_797_093_000_000 && delHub[2].ts == 0, "lo que manda el Hub (ts en ms, número o texto) se lee bien")
+    revisa(S.marcaUltimo == "Último" && S.tituloHistoria == "Lo que hizo", "las mismas palabras que Los 4 del Hub")
+}
+
 // Dónde vive la pestaña viva (Juan, 13-dic-2026: «la abro y sale en blanco»)
 do {
     revisa(S.dondeVive(pedido: .completa, hay: [.tarjeta, .completa]) == .completa, "abierta a pantalla completa: la pestaña va a la pantalla completa aunque la tarjeta siga en pantalla")
