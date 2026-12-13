@@ -393,8 +393,7 @@ struct CapaTeToca: View {
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(rol.color.opacity(0.6), lineWidth: 1.5))
             HStack(spacing: 10) {
                 if a?.que == .permiso {
-                    Button("Sí") { t.permiso(si: true) }.buttonStyle(.borderedProminent).tint(.almaTinta)
-                    Button("No") { t.permiso(si: false) }.buttonStyle(.bordered).tint(.almaTinta)
+                    PermisoBotones(si: { t.permiso(si: true) }, no: { t.permiso(si: false) })
                 } else if a?.que == .pago {
                     Button("Cerrar") { t.salir() }.buttonStyle(.bordered).tint(.almaTinta)
                 } else {
@@ -405,5 +404,28 @@ struct CapaTeToca: View {
         }
         .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
         .background(Color.almaFondo.ignoresSafeArea())
+    }
+}
+
+/// Los botones Sí · No de un permiso del navegador (las Sesiones de los 4 y «Te toca»). Una sola pieza para que siempre
+/// se lean: letra blanca sobre tinta y esquema claro, también con el iPhone en modo oscuro. Antes el «Sí» heredaba la
+/// letra tinta de su tarjeta y quedaba oscuro sobre oscuro (Juan, 13-dic-2026). Hay un paso en testflight.yml.
+struct PermisoBotones: View {
+    let si: () -> Void
+    let no: () -> Void
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(action: si) {
+                Text("Sí").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.white).padding(.horizontal, 8)
+            }
+            .buttonStyle(.borderedProminent).tint(.almaTinta)
+            .accessibilityLabel("Sí, dar permiso")
+            Button(action: no) {
+                Text("No").font(.system(size: 16, weight: .medium)).foregroundStyle(Color.almaTinta).padding(.horizontal, 8)
+            }
+            .buttonStyle(.bordered).tint(.almaTinta)
+            .accessibilityLabel("No dar permiso")
+        }
+        .environment(\.colorScheme, .light)
     }
 }
