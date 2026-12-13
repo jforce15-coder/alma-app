@@ -57,9 +57,17 @@ final class TeToca: ObservableObject {
             return TeTocaReglas.Agente(rol: rol.rawValue, nombre: rol.nombre, estado: d["estado"] as? String ?? "", espera: d["espera"] as? String ?? "",
                                        sitio: sitio, pausa: (d["pausa"] as? [String: Any])?["motivo"] as? String,
                                        privadaLocal: SesionesAgentes.shared.pestanas[rol]?.privada?.rawValue,
-                                       pide: (d["pide"] as? [String: Any]).map { ($0["que"] as? String ?? "") + (($0["anuncio"] as? String).map { " · " + $0 } ?? "") },
+                                       pide: TeToca.pide(d["pide"] as? [String: Any]),
                                        esperaSafari: (d["espera_safari"] as? Bool) == true)
         }
+    }
+
+    /// Lo que pidió permiso, en una línea: «Borrar las fotos viejas · Apartamento …».
+    private static func pide(_ p: [String: Any]?) -> String? {
+        guard let p else { return nil }
+        let que = p["que"] as? String ?? ""
+        guard let anuncio = p["anuncio"] as? String, !anuncio.isEmpty else { return que }
+        return que + " · " + anuncio
     }
 
     func revisar() {
