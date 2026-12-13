@@ -219,3 +219,13 @@ struct GuiaCaminoReglas {
         return String(format: "%.1f km", km).replacingOccurrences(of: ".", with: ",")
     }
 }
+
+extension GuiaCaminoReglas {
+    /// Una guía que nadie siguió ya no cuenta (guardia Hub #1667, 13-dic-2026): una guía vieja que nunca terminó seguía con
+    /// el GPS prendido y le mandó «Ahora, cruza a la derecha» a una llamada nueva. Vence con 20 min sin avanzar (o la
+    /// duración de la ruta, si es más larga) o con 2 h en total (o el triple de la duración).
+    static func vencida(empezo: Date, ultimoAvance: Date, minutos: Int, ahora: Date) -> Bool {
+        let sinAvanzar = ahora.timeIntervalSince(ultimoAvance), total = ahora.timeIntervalSince(empezo)
+        return sinAvanzar > max(20 * 60, Double(minutos) * 60) || total > max(2 * 3600, Double(minutos) * 60 * 3)
+    }
+}

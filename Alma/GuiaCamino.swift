@@ -63,6 +63,7 @@ final class GuiaCamino: NSObject, ObservableObject, CLLocationManagerDelegate, A
     private var metrosTotal = 0.0
     private var medioElegido = ""
     private var rumboEncendido = false
+    private var empezo = Date.distantPast, ultimoAvance = Date.distantPast   // guardia Hub #1667: una guía vieja vence
     private static let hora: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "es_GT"); f.dateFormat = "H:mm"; return f }()
 
     private override init() {
@@ -89,6 +90,7 @@ final class GuiaCamino: NSObject, ObservableObject, CLLocationManagerDelegate, A
             terminar()
             listo(GuiaCamino.json(habia ? ["ok": true, "detenida": true] : ["ok": true, "nota": "No había una guía en curso."]), false); return
         }
+        vencerSiVieja()   // guardia Hub #1667: donde: true no responde con una guía muerta
         let donde = (p["donde"] as? Bool) == true || (p["donde"] as? String) == "true"
         let destino = (p["destino"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if donde && (activa || destino.isEmpty) { listo(GuiaCamino.json(estadoParaAlma), false); return }
@@ -117,8 +119,17 @@ final class GuiaCamino: NSObject, ObservableObject, CLLocationManagerDelegate, A
         }
     }
 
+    /// Guardia Hub #1667: una guía que nadie siguió (20 min sin avanzar o 2 h en total) se termina sola.
+    @discardableResult
+    private func vencerSiVieja() -> Bool {
+        guard activa, !llego, GuiaCaminoReglas.vencida(empezo: empezo, ultimoAvance: ultimoAvance, minutos: minutos, ahora: Date()) else { return false }
+        terminar()
+        return true
+    }
+
     /// Para la ficha de la llamada: si hay una guía en curso, Alma lo sabe.
     var ficha: String {
+        if vencerSiVieja() { return "" }   // guardia Hub #1667: una guía vieja no entra a la llamada nueva
         guard activa else { return "" }
         return "GUÍA DE CAMINO EN CURSO: hacia " + destino + " " + modoTexto + ". Si Juan pide parar, usa guiar_camino con detener: true. " + GuiaCaminoReglas.reglasLlamada
     }
@@ -141,6 +152,7 @@ final class GuiaCamino: NSObject, ObservableObject, CLLocationManagerDelegate, A
         let m = j["modo"] as? String ?? "caminando"
         let l = GuiaCaminoReglas.decodificar(j["linea"] as? String ?? "")
         let nuevo = !activa
+        ultimoAvance = Date(); if nuevo { empezo = Date() }   // guardia Hub #1667
         reglas = GuiaCaminoReglas(pasos: ps, fin: GuiaPunto(lat: flat, lng: flng), modo: m, linea: l)
         self.pedido = (pedido, m)   // al recalcular va con el medio que salió (el dicho o el recordado)
         destino = j["destino"] as? String ?? pedido
@@ -296,6 +308,7 @@ final class GuiaCamino: NSObject, ObservableObject, CLLocationManagerDelegate, A
         guard let l = ls.last else { return }
         ultima = l
         if !esperan.isEmpty, l.horizontalAccuracy >= 0, l.horizontalAccuracy <= 100 { entregar(l) }
+        if vencerSiVieja() { return }   // guardia Hub #1667
         guard activa, !llego, var r = reglas else { return }
         let p = GuiaPunto(lat: l.coordinate.latitude, lng: l.coordinate.longitude)
         let ev = r.ubicacion(p, precision: l.horizontalAccuracy)
@@ -306,9 +319,9 @@ final class GuiaCamino: NSObject, ObservableObject, CLLocationManagerDelegate, A
         if aviso == "Recalculando…" && !recalculando { aviso = "" }
         decirPendiente()
         switch ev {
-        case .decir(let i, let t)?: avisarLlamada(t, llego: false); decir(t); prepararVoz(i + 1)
+        case .decir(let i, let t)?: ultimoAvance = Date(); avisarLlamada(t, llego: false); decir(t); prepararVoz(i + 1)
         case .llegaste?: avisarLlamada("", llego: true); decir("Llegaste a " + destino + "."); terminar(llegando: true)
-        case .recalcular?: recalcular(desde: l)
+        case .recalcular?: ultimoAvance = Date(); recalcular(desde: l)
         case nil: break
         }
     }
@@ -334,6 +347,7 @@ final class GuiaCamino: NSObject, ObservableObject, CLLocationManagerDelegate, A
     /// Con la llamada abierta la voz de la guía espera a que cuelgue: Alma se entera del paso (o de la llegada) que dijo el
     /// GPS y lo dice ella, en vez de inventarlo (Hub #946).
     private func avisarLlamada(_ t: String, llego: Bool) {
+        if vencerSiVieja() { return }   // guardia Hub #1667
         guard hayLlamada else { return }
         VozNativa.shared.avisarGuia(GuiaCaminoReglas.avisoEnLlamada(t, llego: llego))
     }
