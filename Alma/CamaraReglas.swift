@@ -105,6 +105,7 @@ enum CamaraReglas {
             case .suave: return AjusteLook(calidez: 0.15, desvanecido: 0.6, saturacion: 0.78, contraste: 0.92, brillo: 0.02, grano: 0.04, vineta: 0.35, byn: false)
             case .viva: return AjusteLook(calidez: 0.05, desvanecido: 0, saturacion: 1.22, contraste: 1.08, brillo: 0, grano: 0.035, vineta: 0.3, byn: false)
             case .byn: return AjusteLook(calidez: 0, desvanecido: 0.15, saturacion: 0, contraste: 1.12, brillo: 0, grano: 0.07, vineta: 0.7, byn: true)
+            }
         }
     }
 
