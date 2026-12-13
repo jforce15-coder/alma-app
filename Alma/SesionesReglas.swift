@@ -378,8 +378,15 @@ enum SesionesReglas {
     static let sinHistoria = "Todavía no hizo nada."
     /// pide: lo que pide permiso (d["pide"]["que"]); pausa: el aviso de «te toca» (d["pausa"]["aviso"] o la frase local);
     /// paso: lo que hace ahora (d["paso"]); trabajando: estado «trabajando» o un paso corriendo; ultimo: la hora (ms) del
-    /// último paso, para «Libre · último paso a las …».
-    static func ahora(pide: String?, pausa: String?, paso: String, trabajando: Bool, ultimo: Double?, zona: TimeZone = .current) -> FilaAhora {
+    /// último paso, para «Libre · no necesita nada de ti · último paso a las …» (o «Trabajando paso a paso» si fue hace poco).
+    /// Un paso hace menos de esto (s) = sigue trabajando aunque el estado diga libre: Claude o un agente van paso a paso y
+    /// entre paso y paso la pestaña queda «libre» (Juan, 13-dic-2026: un aviso de Airbnb abierto y la fila decía «Libre»;
+    /// «¿qué espera de mí el navegador? No entiendo»).
+    static let pasoReciente: Double = 180
+    /// Lo que se dice cuando nada es de Juan: que no tiene que hacer nada.
+    static let nadaDeTi = "no necesita nada de ti"
+    static func ahora(pide: String?, pausa: String?, paso: String, trabajando: Bool, ultimo: Double?, zona: TimeZone = .current,
+                      ahoraMs: Double = Date().timeIntervalSince1970 * 1000) -> FilaAhora {
         func limpio(_ s: String?) -> String? {
             guard var t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
             while t.hasSuffix(".") { t.removeLast() }
@@ -388,7 +395,10 @@ enum SesionesReglas {
         if let p = pide { return FilaAhora(tipo: .permiso, texto: limpio(p).map { "Necesita tu sí: " + $0 } ?? "Necesita tu sí") }
         if let t = pausa { return FilaAhora(tipo: .teToca, texto: limpio(t).map { "Te toca a ti: " + $0 } ?? "Te toca a ti") }
         if trabajando { return FilaAhora(tipo: .trabaja, texto: "Ahora: " + (limpio(paso) ?? "trabajando")) }
-        if let u = ultimo, u > 0 { return FilaAhora(tipo: .libre, texto: "Libre · último paso a las " + hora12(u, zona: zona)) }
+        if let u = ultimo, u > 0, ahoraMs - u >= 0, ahoraMs - u < pasoReciente * 1000 {
+            return FilaAhora(tipo: .trabaja, texto: "Trabajando paso a paso · " + nadaDeTi + " · último paso a las " + hora12(u, zona: zona))
+        }
+        if let u = ultimo, u > 0 { return FilaAhora(tipo: .libre, texto: "Libre · " + nadaDeTi + " · último paso a las " + hora12(u, zona: zona)) }
         return FilaAhora(tipo: .libre, texto: "Libre · todavía sin pasos")
     }
 
