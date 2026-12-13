@@ -121,6 +121,16 @@ enum SesionesReglas {
         var o: [String: Any] = [:]
         let permitidas: Set<String> = ["ok", "titulo", "url", "texto", "elementos", "cambio", "error", "necesita_permiso", "que", "archivo", "archivos", "enlaces"]
         for (k, v) in r where permitidas.contains(k) { o[k] = v }
+        // Un «no» sin motivo no sirve a nadie (Juan, 13-dic-2026: «hay una pestaña abierta y no está haciendo nada»): si algo
+        // tapa el elemento, sale qué lo tapa y su número; cualquier otro «no» mudo dice al menos que no hubo motivo.
+        if (r["tapado"] as? Bool) == true, o["error"] == nil {
+            let por = (r["tapado_por"] as? String).map { String($0.prefix(120)) } ?? "un aviso o un banner"
+            let num = r["id_tapa"].map { " (su número es \($0))" } ?? ""
+            o["ok"] = false
+            o["error"] = "Algo tapa ese elemento: " + por + num + ". Ciérralo o toca ese número, y vuelve a leer."
+        } else if (o["ok"] as? Bool) == false, o["error"] == nil, o["necesita_permiso"] == nil {
+            o["error"] = "La pestaña no pudo hacerlo y no dijo por qué. Vuelve a leer la página."
+        }
         if let t = o["texto"] as? String, t.count > 1800 { o["texto"] = String(t.prefix(1800)) }
         if let e = o["elementos"] as? [Any], e.count > 60 { o["elementos"] = Array(e.prefix(60)) }
         if let e = o["enlaces"] as? [Any], e.count > 60 { o["enlaces"] = Array(e.prefix(60)) }
@@ -148,6 +158,13 @@ enum SesionesReglas {
     static let latidoActivo: TimeInterval = 3
     static let latidoQuieto: TimeInterval = 20
     static func cada(_ hub: Double?) -> TimeInterval { min(60, max(2, hub ?? latidoQuieto)) }
+    /// La pantalla no se duerme mientras los 4 trabajan en este aparato (Juan, 13-dic-2026: «tengo a los 4 haciendo nada»:
+    /// el iPad se bloqueaba solo a los 2 o 3 minutos y, con la app fuera de la pantalla, las pestañas se detienen). Despierta
+    /// si una pestaña corre un paso, o si el turno es de este aparato y hay un pedido abierto o el Hub pide el latido rápido
+    /// (hubo un paso hace poco). En reposo, o si trabaja el otro aparato, vuelve el bloqueo automático de siempre.
+    static func despierta(tuyo: Bool, activos: Bool, corriendo: Bool, cada: TimeInterval) -> Bool {
+        corriendo || (tuyo && (activos || cada <= latidoActivo + 1))
+    }
 
     // MARK: - Bandeja del aparato
 
