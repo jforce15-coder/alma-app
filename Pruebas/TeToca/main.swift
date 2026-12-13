@@ -1,6 +1,6 @@
 // Pruebas de «Te toca a ti» (Alma/TeTocaReglas.swift; Juan, 13-dic-2026): cuándo sale la ventanita, cuál va primero, qué
 // dice, cuándo vuelve a salir si Juan la cierra y dónde se acomoda. Corren solas, sin iOS, desde la raíz del repo:
-//   swiftc Alma/TeTocaReglas.swift Pruebas/TeToca/main.swift -o /tmp/tetoca && /tmp/tetoca
+//   swiftc Alma/TeTocaReglas.swift Alma/EnfoqueReglas.swift Pruebas/TeToca/main.swift -o /tmp/tetoca && /tmp/tetoca
 // Las corre el robot en cada PR (testflight.yml, «Probar Te toca a ti»).
 import Foundation
 
@@ -26,11 +26,15 @@ do {
     var saf = nav(espera: "pagina"); saf.esperaSafari = true
     revisa(T.aviso(saf)?.que == .safari && T.aviso(saf)?.frase == "Navegador · Espera el Safari", "duerme esperando el Safari: aviso con «Listo, sigue»")
     revisa(T.primero([saf, nav(pausa: "clave")])?.que == .clave, "la espera del Safari va después de lo demás")
+    // Modo enfoque (13-dic-2026): el pago y dar acceso que ve la página también son de Juan
+    revisa(T.aviso(nav(pausa: "acceso"))?.que == .acceso && T.Que.acceso.conListo, "el Hub dice «dar acceso»: aviso con «Listo, sigue»")
+    revisa(T.aviso(nav("trabajando", local: "pago"))?.que == .pago, "la pestaña ve el pago con un encargo abierto: aviso")
+    revisa(T.aviso(nav("libre", local: "pago")) == nil, "un pago a la vista con Los 4 descansando no avisa")
 }
 
 // Qué dice (corto, con el nombre del agente)
 do {
-    revisa(T.aviso(nav(pausa: "clave"))?.frase == "Navegador · Entra a airbnb.com", "«Navegador · Entra a airbnb.com»")
+    revisa(T.aviso(nav(pausa: "clave"))?.frase == "Navegador · Inicia sesión en airbnb.com", "«Navegador · Inicia sesión en airbnb.com» (la frase del modo enfoque)")
     revisa(T.aviso(nav(pausa: "codigo", sitio: ""))?.frase == "Navegador · Escribe el código de la página", "sin sitio dice «la página»")
     revisa(T.aviso(nav(pausa: "clave"))?.ayuda.contains("Listo, sigue") == true, "la pantalla privada dice cómo seguir: «Listo, sigue»")
     revisa(T.aviso(nav(espera: "pago"))?.ayuda.contains("nunca pagan") == true, "el pago lo hace Juan, nunca los agentes")
