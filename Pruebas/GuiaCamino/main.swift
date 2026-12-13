@@ -394,5 +394,16 @@ do {
     revisa(!h.puede(420) && h.puede(3700), "máximo 20 por hora")
 }
 
+do {
+    // Guardia Hub #1667: una guía vieja vence y no le manda pasos a una llamada nueva.
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    revisa(!GuiaCaminoReglas.vencida(empezo: t0, ultimoAvance: t0, minutos: 10, ahora: t0.addingTimeInterval(60)), "una guía recién empezada no vence")
+    revisa(GuiaCaminoReglas.vencida(empezo: t0, ultimoAvance: t0, minutos: 10, ahora: t0.addingTimeInterval(25 * 60)), "25 min sin avanzar en una guía de 10 min vence")
+    revisa(!GuiaCaminoReglas.vencida(empezo: t0, ultimoAvance: t0, minutos: 10, ahora: t0.addingTimeInterval(15 * 60)), "15 min sin avanzar en una de 10 no vence")
+    revisa(!GuiaCaminoReglas.vencida(empezo: t0, ultimoAvance: t0, minutos: 40, ahora: t0.addingTimeInterval(35 * 60)), "una de 40 min con 35 min sin avanzar no vence")
+    let tarde = t0.addingTimeInterval(130 * 60)
+    revisa(GuiaCaminoReglas.vencida(empezo: t0, ultimoAvance: tarde.addingTimeInterval(-60), minutos: 20, ahora: tarde), "2 h 10 min en total en una de 20 min vence aunque avance")
+}
+
 print(fallos == 0 ? "Todo bien." : "\(fallos) fallo(s).")
 exit(fallos == 0 ? 0 : 1)
