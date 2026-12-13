@@ -140,6 +140,36 @@ final class RollosCamara: ObservableObject {
         cambiar(rolloId) { $0.tomas.append(contentsOf: nuevas) }
     }
 
+    // MARK: - Lo que graba la cámara en vivo (rebanada 2, CamaraEnVivo.swift)
+
+    /// Una foto, un video o un Moment recién hecho entra como toma al rollo abierto, igual que las importadas: el archivo se
+    /// mueve a la carpeta del rollo (privada, fuera del respaldo de iCloud). Un video toma la ventana del Mood; un Moment entra
+    /// entero (CamaraReglas.tomaMoment). Devuelve la toma, o nil si el archivo no sirvió (y entonces se borra).
+    @discardableResult
+    func agregar(_ origen: URL, tipo: R.TipoToma, momento: Bool = false, a rolloId: UUID) async -> R.Toma? {
+        guard let r0 = rollo(rolloId) else { try? FileManager.default.removeItem(at: origen); return nil }
+        let dir = Self.carpeta(r0.id)
+        Self.asegurar(dir)
+        let id = UUID()
+        let ext = origen.pathExtension.isEmpty ? (tipo == .foto ? "jpg" : "mov") : origen.pathExtension.lowercased()
+        let nombre = (momento ? "moment-" : "toma-") + id.uuidString + "." + ext
+        let destino = dir.appendingPathComponent(nombre)
+        do { try FileManager.default.moveItem(at: origen, to: destino) } catch { try? FileManager.default.removeItem(at: origen); return nil }
+        let toma: R.Toma
+        if tipo == .foto {
+            guard let src = CGImageSourceCreateWithURL(destino as CFURL, nil), CGImageSourceGetCount(src) > 0 else { try? FileManager.default.removeItem(at: destino); return nil }
+            toma = R.nuevaToma(id: id, tipo: .foto, archivo: nombre, duracion: 0, mood: r0.mood)
+        } else {
+            let dur = (try? await AVURLAsset(url: destino).load(.duration).seconds) ?? 0
+            guard dur.isFinite, dur > 0 else { try? FileManager.default.removeItem(at: destino); return nil }
+            toma = momento ? R.tomaMoment(id: id, archivo: nombre, duracion: dur)
+                           : R.nuevaToma(id: id, tipo: .video, archivo: nombre, duracion: dur, mood: rollo(rolloId)?.mood ?? r0.mood)
+        }
+        guard rollo(rolloId) != nil else { try? FileManager.default.removeItem(at: destino); return nil }
+        cambiar(rolloId) { $0.tomas.append(toma) }
+        return toma
+    }
+
     // MARK: - Miniaturas
 
     private var miniaturas: [String: UIImage] = [:]

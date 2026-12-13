@@ -50,6 +50,8 @@ enum CamaraReglas {
         var fin: Double
         /// Juan movió las manijas: el Mood ya no cambia este recorte.
         var recorteManual: Bool
+        /// Un Moment de la cámara en vivo (rebanada 2, MomentsReglas.swift): ya trae su lento armado. nil en lo de antes.
+        var momento: Bool? = nil
     }
 
     /// El Mood del rollo: un toque al cerrarlo pone el look y lo largo de los cortes; después se afina.
@@ -290,6 +292,12 @@ enum CamaraReglas {
             let v = ventana(duracion: duracion, mood: mood)
             return Toma(id: id, tipo: .video, archivo: archivo, duracion: max(0, duracion), inicio: v.inicio, fin: v.fin, recorteManual: false)
         }
+    }
+
+    /// Un Moment entra entero (ya trae su lento armado: normal → lento → normal) y el Mood no lo corta; las manijas sí.
+    static func tomaMoment(id: UUID = UUID(), archivo: String, duracion: Double) -> Toma {
+        let d = max(0, duracion)
+        return Toma(id: id, tipo: .video, archivo: archivo, duracion: d, inicio: 0, fin: d, recorteManual: true, momento: true)
     }
 
     /// Las manijas de inicio y fin: dentro de la toma y nunca más corta que `recorteMinimo` (una toma más corta queda entera).

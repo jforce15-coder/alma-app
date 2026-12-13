@@ -7,9 +7,10 @@ import SwiftUI
 /// gruesos, Cormorant Garamond y Montserrat, aire de cámara clásica de diales y pocos botones (banco «Cámara de Alma», que Juan
 /// ya vio: la tira del rollo y cerrar el rollo con música «Sin sonido» de fábrica).
 ///   · La lista de rollos: «Nuevo rollo», abrir uno, borrar uno (deslizando o con el dedo apretado).
-///   · El rollo: el visor arriba, la tira abajo (Importar · las tomas, que se reordenan arrastrando), el recorte de la toma
-///     elegida y «Cerrar rollo», que abre la edición (CamaraEdicion.swift).
-/// Esta rebanada no usa la cámara: solo importa del carrete (la cámara es la rebanada 2).
+///   · El rollo: el visor arriba, la tira abajo (Cámara · Importar · las tomas, que se reordenan arrastrando), el recorte de la
+///     toma elegida y «Cerrar rollo», que abre la edición (CamaraEdicion.swift).
+/// Rebanada 2 (CamaraEnVivo.swift, MomentsReglas.swift): «Cámara», junto a «Importar», abre la cámara en vivo (Foto · Video ·
+/// Moments); lo que se graba entra al rollo como toma, igual que lo importado. Aquí no se abre la cámara: solo el botón.
 extension Notification.Name {
     /// alma://camara (AlmaApp.swift): ContentView abre la Cámara a pantalla completa.
     static let abrirCamara = Notification.Name("alma.camara.abrir")
@@ -222,6 +223,7 @@ struct RolloCamaraVista: View {
     @State private var elegida: UUID?
     @State private var seleccion: [PhotosPickerItem] = []
     @State private var borrarToma = false
+    @State private var enVivo = false
     @Environment(\.dismiss) private var volver
 
     private var rollo: R.Rollo? { rollos.rollo(id) }
@@ -268,6 +270,7 @@ struct RolloCamaraVista: View {
             Button("Cancelar", role: .cancel) {}
         } message: { Text("En tu carrete sigue igual.") }
         .onAppear { if rollo == nil { volver() } }
+        .fullScreenCover(isPresented: $enVivo) { CamaraEnVivoVista(rolloId: id) }
     }
 
     // El visor: la toma elegida (un video corre en su recorte, en silencio).
@@ -279,10 +282,18 @@ struct RolloCamaraVista: View {
             } else {
                 VStack(spacing: 14) {
                     Image(systemName: "photo.on.rectangle.angled").font(.system(size: 40)).foregroundStyle(EstiloCamara.gris)
-                    Text("Trae fotos y videos de tu carrete").font(EstiloCamara.texto(15)).foregroundStyle(EstiloCamara.gris)
-                    PhotosPicker(selection: $seleccion, maxSelectionCount: nil, selectionBehavior: .ordered, matching: .any(of: [.images, .videos])) {
-                        Text("Importar").font(EstiloCamara.texto(16, .bold)).foregroundStyle(EstiloCamara.negro)
-                            .padding(.horizontal, 28).padding(.vertical, 14).background(Capsule().fill(EstiloCamara.ambar))
+                    Text("Graba con la cámara o trae fotos y videos de tu carrete").font(EstiloCamara.texto(15))
+                        .multilineTextAlignment(.center).foregroundStyle(EstiloCamara.gris).padding(.horizontal, 20)
+                    HStack(spacing: 12) {
+                        Button { enVivo = true } label: {
+                            Label("Cámara", systemImage: "camera.fill").font(EstiloCamara.texto(16, .bold)).foregroundStyle(EstiloCamara.negro)
+                                .padding(.horizontal, 22).padding(.vertical, 14).background(Capsule().fill(EstiloCamara.ambar))
+                        }
+                        .buttonStyle(.plain)
+                        PhotosPicker(selection: $seleccion, maxSelectionCount: nil, selectionBehavior: .ordered, matching: .any(of: [.images, .videos])) {
+                            Text("Importar").font(EstiloCamara.texto(16, .bold)).foregroundStyle(EstiloCamara.tinta)
+                                .padding(.horizontal, 22).padding(.vertical, 14).background(Capsule().fill(EstiloCamara.boton))
+                        }
                     }
                 }
             }
@@ -319,10 +330,21 @@ struct RolloCamaraVista: View {
         }
     }
 
-    // La tira del rollo: Importar · las tomas (se reordenan arrastrando una sobre otra).
+    // La tira del rollo: Cámara · Importar · las tomas (se reordenan arrastrando una sobre otra).
     private var tira: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
+                Button { enVivo = true } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: "camera.fill").font(.system(size: 20, weight: .bold))
+                        Text("Cámara").font(EstiloCamara.texto(12, .semibold))
+                    }
+                    .foregroundStyle(EstiloCamara.negro)
+                    .frame(width: 76, height: 96)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(EstiloCamara.ambar))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Abrir la cámara: foto, video o Moment")
                 PhotosPicker(selection: $seleccion, maxSelectionCount: nil, selectionBehavior: .ordered, matching: .any(of: [.images, .videos])) {
                     VStack(spacing: 4) {
                         Image(systemName: "plus").font(.system(size: 20, weight: .bold))
@@ -357,7 +379,7 @@ struct RolloCamaraVista: View {
     }
 }
 
-/// Una toma en la tira: su miniatura, F (foto) o V (video) y lo que dura en el video.
+/// Una toma en la tira: su miniatura, F (foto), V (video) o M (Moment) y lo que dura en el video.
 struct CuadroTira: View {
     typealias R = CamaraReglas
     let rollo: R.Rollo
@@ -367,7 +389,7 @@ struct CuadroTira: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             MiniaturaToma(rollo: rollo, toma: toma)
-            Text(toma.tipo == .foto ? "F" : "V").font(EstiloCamara.mono(11)).foregroundStyle(EstiloCamara.ambar)
+            Text(toma.tipo == .foto ? "F" : toma.momento == true ? "M" : "V").font(EstiloCamara.mono(11)).foregroundStyle(EstiloCamara.ambar)
                 .frame(width: 20, height: 20).background(Circle().fill(.black.opacity(0.8))).padding(5)
             VStack {
                 Spacer()
@@ -379,7 +401,7 @@ struct CuadroTira: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(elegida ? EstiloCamara.ambar : EstiloCamara.raya, lineWidth: elegida ? 3 : 1))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel((toma.tipo == .foto ? "Foto, " : "Video, ") + R.segundos(R.duracionUtil(toma)))
+        .accessibilityLabel((toma.tipo == .foto ? "Foto, " : toma.momento == true ? "Moment, " : "Video, ") + R.segundos(R.duracionUtil(toma)))
         .accessibilityAddTraits(elegida ? [.isButton, .isSelected] : .isButton)
     }
 }

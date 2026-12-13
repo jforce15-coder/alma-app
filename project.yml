@@ -187,7 +187,8 @@ targets:
         # El número del ícono es de Alma (temas por retomar): OneSignal no lo borra al abrir la app (Ticket #28).
         OneSignal_disable_badge_clearing: true
         # Alma te sigue (CamaraSeguimiento.swift): con el estabilizador conectado, la cámara frontal solo ve dónde estás (números en memoria).
-        NSCameraUsageDescription: Para escanear el código de tus tarjetas de clubes; en algunas páginas (Epi, Hola), para tomar fotos de los reportes y documentos; y, con tu estabilizador conectado, para que Alma te siga. Solo ve dónde estás, aquí en tu teléfono; no graba, no guarda fotos y no envía imágenes.
+        # La Cámara de Alma (CamaraEnVivo.swift, rebanada 2): sí graba fotos, videos y Moments, que se quedan en el rollo, en el teléfono.
+        NSCameraUsageDescription: Para escanear el código de tus tarjetas de clubes; en algunas páginas (Epi, Hola), para tomar fotos de los reportes y documentos; con tu estabilizador conectado, para que Alma te siga (solo ve dónde estás, sin grabar ni enviar imágenes); y en la Cámara de Alma, para tomar fotos, videos y Moments que se guardan en tus rollos, solo en tu teléfono.
         NSPhotoLibraryUsageDescription: Para subir fotos o documentos a las páginas que lo piden.
         # La Cámara de Alma (CamaraVideo.swift): guardar el video terminado en Fotos. Solo agrega: no lee el carrete (importar usa
         # el selector de fotos del sistema, que no pide permiso).
