@@ -13,6 +13,10 @@ func destino(_ s: String) -> String? { EnlaceUniversalReglas.destino(URL(string:
 
 revisa(destino("https://hub.spacioam.com/alma/inicio.html?prueba=pg-123") == "https://hub.spacioam.com/alma/inicio.html?prueba=pg-123",
        "la Prueba guiada abre el inicio de la app con su ?prueba=")
+revisa(destino("https://hub.spacioam.com/alma/prueba.html?id=pr:pjmxkkdjf8465") == "https://hub.spacioam.com/alma/prueba.html?id=pr:pjmxkkdjf8465",
+       "la prueba directa (alma/prueba.html?id=, Juan 12-dic-2026) abre la app en esa prueba, sin el inicio")
+revisa(destino("https://hub.spacioam.com/alma/prueba.html?id=pv:1AbC_d-9") == "https://hub.spacioam.com/alma/prueba.html?id=pv:1AbC_d-9",
+       "y un prototipo suelto (pv:)")
 revisa(destino("https://hub.spacioam.com/alma/proyectos.html") == "https://hub.spacioam.com/alma/proyectos.html", "otra página de /alma/")
 revisa(destino("https://hub.spacioam.com/alma/") == "https://hub.spacioam.com/alma/", "la carpeta /alma/")
 revisa(destino("https://hub.spacioam.com/alma/inicio?prueba=a%20b#arriba") == "https://hub.spacioam.com/alma/inicio?prueba=a%20b#arriba",

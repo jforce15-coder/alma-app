@@ -90,10 +90,10 @@ struct PanelWeb: UIViewRepresentable {
             return nil
         }
         func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-            decisionHandler(Avisos.permiso(origin))
+            decisionHandler(Avisos.permiso(origin, frame))
         }
         func webView(_ webView: WKWebView, requestDeviceOrientationAndMotionPermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-            decisionHandler(Avisos.permiso(origin))
+            decisionHandler(Avisos.permiso(origin, frame))
         }
         func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
             Avisos.alerta(message, completionHandler)
