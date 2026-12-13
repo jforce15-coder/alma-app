@@ -97,7 +97,11 @@ do {
     revisa(tr.tipo == .trabaja && tr.texto == "Ahora: Subiendo la foto 3 de 12", "trabaja: «Ahora: <paso>»")
     revisa(S.ahora(pide: nil, pausa: nil, paso: "  ", trabajando: true, ultimo: nil).texto == "Ahora: trabajando", "trabaja sin paso dicho: «Ahora: trabajando»")
     let li = S.ahora(pide: nil, pausa: nil, paso: "Viejo", trabajando: false, ultimo: t0, zona: gt)
-    revisa(li.tipo == .libre && nb(li.texto) == "Libre · último paso a las 10:32 a. m.", "libre: «Libre · último paso a las <hora>»")
+    revisa(li.tipo == .libre && nb(li.texto) == "Libre · no necesita nada de ti · último paso a las 10:32 a. m.", "libre: dice que no necesita nada de Juan y la hora del último paso")
+    let re = S.ahora(pide: nil, pausa: nil, paso: "", trabajando: false, ultimo: t0, zona: gt, ahoraMs: t0 + 60_000)
+    revisa(re.tipo == .trabaja && nb(re.texto) == "Trabajando paso a paso · no necesita nada de ti · último paso a las 10:32 a. m.", "un paso hace 1 min: sigue trabajando paso a paso, no «Libre» (Juan, 13-dic-2026: «¿qué espera de mí?»)")
+    revisa(S.ahora(pide: nil, pausa: nil, paso: "", trabajando: false, ultimo: t0, zona: gt, ahoraMs: t0 + 4 * 60_000).tipo == .libre, "un paso hace 4 min: libre")
+    revisa(S.ahora(pide: "Borrar 1 foto", pausa: nil, paso: "", trabajando: false, ultimo: t0, zona: gt, ahoraMs: t0 + 60_000).tipo == .permiso, "lo que necesita a Juan sigue primero")
     revisa(S.ahora(pide: nil, pausa: nil, paso: "", trabajando: false, ultimo: nil).texto == "Libre · todavía sin pasos", "libre y sin pasos todavía")
     revisa(S.ahora(pide: "", pausa: nil, paso: "", trabajando: false, ultimo: nil).texto == "Necesita tu sí", "un permiso sin texto igual se ve")
 
