@@ -218,5 +218,20 @@ do {
     revisa(S.preguntaCamara(aLaVista: true, corriendo: false) && !S.preguntaCamara(aLaVista: false, corriendo: false) && !S.preguntaCamara(aLaVista: true, corriendo: true), "la cámara solo se pregunta con la pestaña delante de Juan y sin un paso corriendo")
 }
 
+// Releer en el mismo paso (Mejora de navegación, 13-dic-2026): un «no encuentro» o un «esperé» vuelve con la página leída.
+do {
+    let no: [String: Any] = ["ok": false, "error": "No encuentro ese elemento. Vuelve a leer la página (leer_pagina)."]
+    revisa(S.releer("tocar", no) && S.releer("adjuntar", ["ok": false, "error": "No encuentro ese elemento. Vuelve a leer la página."]), "un «no encuentro» en tocar o adjuntar se relee")
+    revisa(!S.releer("tocar", ["ok": false, "error": "No encuentro ese elemento.", "necesita_permiso": true]) && !S.releer("tocar", ["ok": true, "error": "No encuentro ese elemento."]) && !S.releer("tocar", ["ok": false, "tapado": true, "error": "No encuentro ese elemento."]) && !S.releer("abrir", no), "no se relee con permiso, ok, tapado ni en abrir")
+    revisa(S.releer("esperar", ["ok": false, "error": "Esperé 10 s y no apareció «x»."]), "un «esperé» se relee")
+    let c = S.conLectura(no, ["ok": true, "elementos": ["#1 Botón"], "texto": "nuevo", "titulo": "Fotos"])
+    revisa((c["ok"] as? Bool) == false && (c["elementos"] as? [String]) == ["#1 Botón"] && (c["titulo"] as? String) == "Fotos", "conLectura sigue siendo un «no» y trae la lectura")
+    let e = (c["error"] as? String) ?? ""
+    revisa(e.hasSuffix("elige el número de esta lectura.") && !e.contains("Vuelve a leer"), "el error dice que ya leyó y no pide leer otra vez")
+    let ya = S.conLectura(["ok": false, "error": "Esperé 10 s y no apareció «x».", "texto": "viejo"], ["texto": "nuevo"])
+    revisa((ya["texto"] as? String) == "viejo", "conLectura no pisa un texto que ya venía")
+    revisa(NSDictionary(dictionary: S.conLectura(no, nil)).isEqual(to: no), "sin lectura, el resultado sale igual")
+}
+
 print(fallos == 0 ? "OK: Sesiones de los 4" : "FALLARON \(fallos)")
 exit(fallos == 0 ? 0 : 1)

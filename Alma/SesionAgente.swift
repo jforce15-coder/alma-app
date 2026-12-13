@@ -209,6 +209,11 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         }
         // ¿Sigue siendo este el paso en curso? Un paso que ya se contestó (pasó su tope) no toca la página después.
         let vivo: () -> Bool = { [weak self] in !contestado && self?.turno == mio }
+        // Un «no encuentro» o un «esperé» vuelve con la página leída en el mismo paso (nunca reintenta el toque).
+        let terminar: ([String: Any]) -> Void = { [weak self] r in
+            guard let self, vivo(), SesionesReglas.releer(accion, r) else { fin(r); return }
+            self.js("leer", ["para": ""]) { l in fin(SesionesReglas.conLectura(r, l)) }
+        }
         let t = { (k: String) -> String in ManosAlma.texto(datos[k]) }
         // Antes de mirar o actuar: si la página muestra algo privado, no se lee ni se toca nada.
         if privada != nil, accion != "abrir", accion != "atras", accion != "bandeja" { fin(["te_toca": true]); return }
@@ -225,7 +230,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             web.goBack()
             esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 0.6) { [weak self] _ in self?.leer("", fin) }
         case "esperar":
-            esperarTexto(t("texto"), desde: Date(), fin)
+            esperarTexto(t("texto"), desde: Date(), terminar)
         case "enlaces":
             js("enlaces", ["filtro": t("filtro")]) { r in
                 guard var r else { fin(PestanaAgente.sinRespuesta); return }
@@ -242,14 +247,14 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             conRitmo(accion, fin, vivo) { [weak self] in
                 guard let self else { return }
                 switch accion {
-                case "tocar": self.tocar(t("numero"), confirmado: (datos["confirmado"] as? Bool) == true, fin)
+                case "tocar": self.tocar(t("numero"), confirmado: (datos["confirmado"] as? Bool) == true, terminar)
                 case "escribir":
                     self.js("escribir", ["id": t("numero"), "texto": t("texto"), "enter": (datos["enter"] as? Bool) == true]) { [weak self] r in
                         guard let r else { fin(PestanaAgente.sinRespuesta); return }
-                        if (r["ok"] as? Bool) == true, (datos["enter"] as? Bool) == true { self?.despues(r, fin) } else { fin(r) }
+                        if (r["ok"] as? Bool) == true, (datos["enter"] as? Bool) == true { self?.despues(r, fin) } else { terminar(r) }
                     }
                 case "bajar": self.js("bajar", ["cuanto": t("cuanto")]) { r in fin(r ?? PestanaAgente.sinRespuesta) }
-                default: self.adjuntar(numero: t("numero"), ids: (datos["archivos"] as? [String]) ?? [], fin)
+                default: self.adjuntar(numero: t("numero"), ids: (datos["archivos"] as? [String]) ?? [], terminar)
                 }
             }
         default:

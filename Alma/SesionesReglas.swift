@@ -112,6 +112,31 @@ enum SesionesReglas {
         return suma % 10 == 0
     }
 
+    // MARK: - Releer en el mismo paso
+
+    /// Un «no» que se arregla leyendo otra vez (Mejora de navegación, 13-dic-2026): el número cambió o el texto no salió. La pestaña
+    /// lee la página en el mismo paso y la manda con el error; el agente elige sin otra vuelta. Nunca reintenta el toque.
+    static func releer(_ accion: String, _ r: [String: Any]) -> Bool {
+        guard (r["ok"] as? Bool) != true, r["necesita_permiso"] == nil, r["te_toca"] == nil, (r["tapado"] as? Bool) != true else { return false }
+        let e = (r["error"] as? String) ?? ""
+        switch accion {
+        case "tocar", "escribir", "adjuntar": return e.hasPrefix("No encuentro ese elemento")
+        case "esperar": return e.hasPrefix("Esperé ")
+        default: return false
+        }
+    }
+
+    /// El error con la lectura nueva (texto, elementos, título y dirección), sin pisar lo que ya venía; sigue siendo un «no».
+    static func conLectura(_ r: [String: Any], _ l: [String: Any]?) -> [String: Any] {
+        guard let l else { return r }
+        var o = r; o["ok"] = false
+        for k in ["texto", "elementos", "titulo", "url"] where o[k] == nil { if let v = l[k] { o[k] = v } }
+        if let e = o["error"] as? String {
+            o["error"] = e.replacingOccurrences(of: " Vuelve a leer la página (leer_pagina).", with: "").replacingOccurrences(of: " Vuelve a leer la página.", with: "") + " Ya leí la página otra vez: elige el número de esta lectura."
+        }
+        return o
+    }
+
     // MARK: - Pausa de privacidad: lo que sale de la pestaña
 
     /// Lo que se manda al Hub después de un paso. Con pausa (o si la página contestó te_toca), solo el motivo y el sitio.
