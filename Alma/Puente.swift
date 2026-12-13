@@ -53,6 +53,9 @@ import WebKit
 ///                                              Modo tableta o el Modo escritorio (modoDe, js/alma-escritorio.js) y la app le avisa cada cambio
 ///   { accion: "giro", que, cielo, color }    → el Giro sin cortes (GiroVista.swift): la página gira sola («sabe»), el color del cielo
 ///                                              de la fase («cielo») y «listo» (ya pintó su primer cuadro: la cubierta se va)
+///   { accion: "gestos", que: "pantalla", on } → Gestos en la pantalla (Hub, Decisión 051): la página tiene una pantalla de niveles a la
+///                                              vista (Tu equipo); con los gestos activos (el estabilizador) la app le pasa los puntos
+///                                              de la mano en cada cuadro → SAGestos.mano(puntos | null, aspecto) (GestosMano.swift)
 ///   { accion: "prueba", que, texto, id }     → Prueba guiada (PruebaGuiada.swift, Hub #1063): hola · decir · escuchar · callar
 ///                                              → AlmaPruebaGuiada.evento({ tipo: hola | empieza | va | dicho | oido, id, texto })
 /// Solo responde a páginas de hub.spacioam.com.
@@ -88,6 +91,11 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         NotificationCenter.default.addObserver(forName: GestosMano.nivelVoz, object: nil, queue: .main) { [weak self] n in
             self?.responder("AlmaVozFuera", [(n.object as? Double) ?? 0])
         }
+        // Gestos en la pantalla: los 15 puntos de la mano (solo números, nunca la imagen) a la página, que decide con sus reglas.
+        NotificationCenter.default.addObserver(forName: GestosMano.manoPantalla, object: nil, queue: .main) { [weak self] n in
+            guard let o = n.object as? [String: Any] else { return }
+            self?.responder("SAGestos.mano", [o["p"] ?? NSNull(), o["a"] ?? 0.75], seguro: true)
+        }
     }
 
     func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) {
@@ -109,6 +117,9 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             }
         case "faceBorrar":
             Llavero.borrar()
+        case "gestos":   // Gestos en la pantalla: la página avisa si tiene una pantalla de niveles a la vista (solo la página principal)
+            guard m.frameInfo.isMainFrame, (d["que"] as? String) == "pantalla" else { return }
+            GestosMano.shared.ponerPantalla((d["on"] as? Bool) ?? false)
         case TecladoReglas.accion:   // la página del inicio al cargar: ¿hay un teclado físico? (Modo tableta o Modo escritorio)
             responder(TecladoReglas.funcion, [Teclado.shared.conectado])
         case "anillo":

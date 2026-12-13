@@ -231,6 +231,41 @@ enum Gestos {
 
     static func activos(_ c: Condiciones) -> Bool { porQueNo(c) == nil }
 
+    // MARK: - Gestos en la pantalla (Juan, 12-dic-2026; Hub, Decisión 051: docs/decisiones/051-gestos-niveles.md)
+
+    /// Con una pantalla de niveles a la vista en la página (Tu equipo: la página lo avisa con { accion: "gestos", que:
+    /// "pantalla", on }), la mano también maneja la pantalla: señalar con el índice es el cursor, abrir la mano entra un nivel
+    /// en lo señalado y el puño sube uno. Quién decide es la página, con las MISMAS reglas que la computadora (Hub
+    /// js/sa-gestos-reglas.js): la app solo le pasa los 15 puntos de la mano (nunca la imagen), en cada cuadro.
+    ///   · El pellizco sigue siendo de la voz (hablarle a Alma), con o sin pantalla.
+    ///   · La mano abierta NO calla a Alma mientras hay pantalla: abrir la mano es entrar un nivel.
+    ///   · Solo con los gestos activos (el estabilizador conectado, Alma a la vista, el ajuste encendido): `activos`.
+    static let pantallaCadaCuadros = 1   // con pantalla, la mano se busca en cada cuadro (el cursor necesita ir fluido)
+
+    /// ¿La mano abierta calla a Alma? No mientras hay una pantalla de niveles a la vista.
+    static func callaConManoAbierta(pantalla: Bool) -> Bool { !pantalla }
+
+    /// Los 15 puntos para la página, en el orden de `Punto.allCases` ([x0, y0, x1, y1, …]), con el origen ARRIBA a la izquierda
+    /// (como la pantalla; Vision lo da abajo) y redondeados a milésimas. La imagen de la cámara frontal ya viene en espejo
+    /// (orientación «mirrored»): mover la mano a la derecha mueve el cursor a la derecha. nil si la mano no cuenta (`valida`).
+    static func paraPagina(_ m: Mano) -> [Double]? {
+        guard valida(m) else { return nil }
+        var r: [Double] = []
+        r.reserveCapacity(Punto.allCases.count * 2)
+        for k in Punto.allCases {
+            guard let p = m.puntos[k] else { return nil }
+            r.append((p.x * 1000).rounded() / 1000)
+            r.append(((1 - p.y) * 1000).rounded() / 1000)
+        }
+        return r
+    }
+
+    /// Qué mano va a la página: la misma que se venía siguiendo (o la única que se ve).
+    static func manoPagina(_ manos: [Mano], anterior: P?) -> (puntos: [Double], aspecto: Double)? {
+        guard let m = elegir(manos, anterior: anterior), let p = paraPagina(m) else { return nil }
+        return (p, (m.aspecto * 1000).rounded() / 1000)
+    }
+
     // MARK: - Qué hace cada gesto con la voz
 
     /// El pellizco empieza.

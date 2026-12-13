@@ -948,6 +948,10 @@ jobs:
           grep -q 'gestos.ponerAjuste' Alma/Wearables.swift || { echo "::error file=Alma/Wearables.swift::«Gestos con la mano» en Wearables → Estabilizador."; exit 1; }
           grep -q 'func habloYo(' Alma/VozNativa.swift && grep -q 'func callarPorGesto(' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::El pellizco en la conversación es «hablo yo» y la mano abierta calla a Alma."; exit 1; }
           grep -q 'GestosMano.cambio' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::Mientras dura el pellizco la roca de la página escucha."; exit 1; }
+          # Gestos en la pantalla (Hub, Decisión 051): con Tu equipo a la vista la app pasa a la página solo los puntos de la mano y
+          # las reglas de la página deciden; la mano abierta no calla a Alma mientras tanto.
+          grep -q 'case "gestos":' Alma/Puente.swift && grep -q 'GestosMano.manoPantalla' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::La página avisa su pantalla de niveles y recibe los puntos de la mano (SAGestos.mano)."; exit 1; }
+          grep -q 'Gestos.callaConManoAbierta(pantalla: pantalla)' Alma/GestosMano.swift && grep -q 'Gestos.manoPagina(manos' Alma/GestosMano.swift || { echo "::error file=Alma/GestosMano.swift::Con pantalla la mano va a la página (manoPagina) y la mano abierta no calla a Alma."; exit 1; }
 
       # La Cabeza de Alma (Juan, 11-dic-2026): mientras Alma habla, la pantalla asiente al ritmo de la roca (la misma gelatina y
       # la misma voz), leve (2,5° arriba, 1° a los lados), sin tirones, y siempre vuelve a 0. Con o sin cámara. Lógica pura.

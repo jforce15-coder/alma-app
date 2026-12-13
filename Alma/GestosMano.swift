@@ -37,6 +37,14 @@ final class GestosMano: ObservableObject {
     }
     /// El pellizco tiene el micrófono (el Modo Inicio no abre otro y el audio no se suelta).
     private(set) var dictando = false
+    /// Gestos en la pantalla (Hub, Decisión 051): la página tiene una pantalla de niveles a la vista (Tu equipo) y lo avisa por el
+    /// Puente ({ accion: "gestos", que: "pantalla", on }). Mientras tanto la mano va también a la página (los 15 puntos, nunca la
+    /// imagen; GestosReglas.paraPagina) y la mano abierta no calla a Alma (abrir la mano es entrar un nivel).
+    @Published private(set) var pantalla = false
+    /// Los puntos de la mano para la página (object: [String: Any] con "p": [Double] o NSNull y "a": el aspecto): el Puente la
+    /// pasa a SAGestos.mano. Solo números: nada de la imagen.
+    static let manoPantalla = Notification.Name("alma.gestos.pantalla")
+    private var habiaMano = false
 
     private enum Modo { case dictado, habloYo, calle }
     private var modo: Modo?
@@ -100,21 +108,42 @@ final class GestosMano: ObservableObject {
             if on { servicio.nota("Gestos con la mano: listos (pellizco sostenido para hablar, mano abierta para callar).") }
             else {
                 if detector.reiniciar() || modo != nil { cancelar() }
+                mandarPantalla(nil)
                 servicio.nota("Gestos con la mano: en pausa (" + (no ?? "") + ").")
             }
         }
         camara.usar(.gestos, on)
     }
 
+    /// El Puente: la página tiene (o ya no) una pantalla de niveles a la vista.
+    func ponerPantalla(_ on: Bool) {
+        guard on != pantalla else { return }
+        pantalla = on
+        camara.manosRapidas(on)
+        if !on { mandarPantalla(nil) }
+        servicio.nota(on ? "Gestos en la pantalla: señala con el índice, abre la mano para entrar, puño para subir." : "Gestos en la pantalla: sin pantalla de niveles.")
+    }
+
     // MARK: - Lo que ve la cámara (en el hilo principal)
 
     private func ver(_ manos: [Gestos.Mano], t: Double) {
-        guard activo, let e = detector.paso(manos, t: t) else { return }
+        guard activo else { return }
+        // A la página, antes que la voz: la mano que se venía siguiendo (los mismos 15 puntos que usan las reglas de la página).
+        if pantalla { mandarPantalla(Gestos.manoPagina(manos, anterior: detector.muneca)) }
+        guard let e = detector.paso(manos, t: t) else { return }
         switch e {
         case .empieza: empezar()
         case .suelta: soltar()
-        case .callar: callar()
+        case .callar: if Gestos.callaConManoAbierta(pantalla: pantalla) { callar() }
         }
+    }
+
+    /// Los puntos a la página (nil = no hay mano; se manda una vez, no en cada cuadro).
+    private func mandarPantalla(_ m: (puntos: [Double], aspecto: Double)?) {
+        if m == nil && !habiaMano { return }
+        habiaMano = m != nil
+        let o: [String: Any] = ["p": m.map { $0.puntos as Any } ?? NSNull(), "a": m?.aspecto ?? 0.75]
+        NotificationCenter.default.post(name: GestosMano.manoPantalla, object: o)
     }
 
     // MARK: - Los gestos
