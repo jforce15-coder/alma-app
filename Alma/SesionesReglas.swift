@@ -11,6 +11,7 @@ import Foundation
 ///    le cuenta si está en un paso seguro (`pasoSeguro`).
 ///  · Bandeja del aparato: lo que se baja cae en una carpeta de la app, compartida por las 4 pestañas (nombres seguros).
 ///  · La vista: iPad mosaico 2 × 2; iPhone tarjetas tipo selector de apps (Juan, 12-dic-2026).
+///  · Un solo lugar para la pestaña viva (`dondeVive`) y la página que recuerda al volver a abrir la app (`paraRecordar`).
 enum SesionesReglas {
 
     // MARK: - Los 4
@@ -192,6 +193,27 @@ enum SesionesReglas {
     static func historial(_ h: [String]) -> [String] { Array(h.prefix(historialMax)) }
     /// Al deslizar hacia arriba una tarjeta abierta (pantalla completa) se minimiza: más de 120 puntos o un tirón rápido.
     static func minimiza(arrastre dy: Double, velocidad v: Double) -> Bool { dy < -120 || v < -800 }
+    // MARK: - Dónde vive la pestaña (Juan, 13-dic-2026: «la abro y sale en blanco… no me deja ingresar»)
+
+    /// Un WKWebView vive en una sola vista a la vez. Antes, la tarjeta y la pantalla completa se lo quitaban en cada
+    /// actualización de SwiftUI y se lo quedaba la última en actualizarse (la tarjeta que se iba): la pantalla completa salía
+    /// en blanco y no había nada que tocar. Ahora cada lugar se pide con su nombre y solo ese contenedor lo recibe.
+    enum Lugar: String, CaseIterable { case tarjeta, completa, aviso }
+    /// A qué contenedor va la pestaña: el pedido si está en pantalla; si no, la tarjeta si está; si no, ninguno (el garaje,
+    /// detrás de todo en la ventana de la app, para que siga dibujándose y la miniatura del aviso salga viva).
+    static func dondeVive(pedido: Lugar, hay: Set<Lugar>) -> Lugar? {
+        if hay.contains(pedido) { return pedido }
+        return hay.contains(.tarjeta) ? .tarjeta : nil
+    }
+    /// La página que la pestaña recuerda para volver a abrirla si la app se cerró (una actualización de TestFlight): solo
+    /// https, sin la parte de después de «?» ni «#» (ahí pueden ir códigos de un inicio de sesión). nil = no se recuerda.
+    static func paraRecordar(_ url: String?) -> String? {
+        guard let s = url, urlSegura(s), var c = URLComponents(string: s.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        c.query = nil; c.fragment = nil
+        guard let r = c.string, urlSegura(r) else { return nil }
+        return r
+    }
+
     /// Lo que dice la pastilla de estado de cada uno.
     static func estado(_ e: String, espera: String, pausa: Bool) -> String {
         if pausa { return "Te toca a ti" }
