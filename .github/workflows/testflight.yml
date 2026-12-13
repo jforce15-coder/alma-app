@@ -853,6 +853,19 @@ jobs:
           /tmp/cookies
           grep -q 'WKUserScript(source: CookiesReglas.js' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::la pestaña de agente carga CookiesReglas.js (los avisos de cookies se aceptan solos)"; exit 1; }
 
+      # Avisos que tapan (Juan, 13-dic-2026: «que no frene el progreso»): si un aviso o un anuncio tapa el toque, la pestaña
+      # lo salta sola (nunca acepta lo que ofrece; nunca pagos, cuentas ni borrar) y vuelve a tocar. Lógica pura y que las
+      # manos carguen ese JS y reintenten.
+      - name: Probar los avisos que tapan
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/AvisosReglas.swift Pruebas/Avisos/main.swift -o /tmp/avisos
+          /tmp/avisos
+          grep -q 'AvisosReglas.js' Alma/ManosAlma.swift || { echo "::error file=Alma/ManosAlma.swift::las manos cargan AvisosReglas.js (ManosAlma.prologo)"; exit 1; }
+          test "$(grep -c 'ManosAlma.prologo + ManosAlma.script' Alma/ManosAlma.swift Alma/SesionAgente.swift | awk -F: '{s+=$2} END {print s}')" = "2" || { echo "::error file=Alma/SesionAgente.swift::el JS de las manos va siempre con ManosAlma.prologo (privacidad + avisos), en ManosAlma.js y en PestanaAgente.js"; exit 1; }
+          grep -q 'AvisosReglas.reintentosMax' Alma/SesionAgente.swift && grep -q 'AvisosReglas.reintentosMax' Alma/ManosAlma.swift || { echo "::error file=Alma/SesionAgente.swift::después de saltar un aviso se vuelve a tocar (AvisosReglas.reintentosMax)"; exit 1; }
+          ! grep -n 'window.__almaAvisos = ' Alma/*.swift | grep -v '^Alma/AvisosReglas.swift' || { echo "::error::el JS de los avisos vive solo en Alma/AvisosReglas.swift"; exit 1; }
+
       # Login una vez (Juan, 13-dic-2026: «Que solo se tenga que hacer login una vez»): un solo almacén para las pestañas de
       # agente (ningún almacén por rol) y las cookies de sesión se vuelven a guardar con fecha (sobreviven a cerrar la app),
       # sin tocar dominio, ruta, secure ni httpOnly. La pestaña se presenta como Safari. Lógica pura y que la app la use.
