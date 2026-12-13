@@ -18,6 +18,10 @@ extension Notification.Name {
 /// · Bandeja del aparato: lo que una pestaña baja cae en una carpeta de la app que comparten las cuatro; el Hub ve solo la
 ///   lista (nombre, tamaño, de qué pestaña), nunca los bytes. «adjuntar» arma los archivos en la página (DataTransfer),
 ///   nunca abre el selector.
+/// · Todo paso contesta, una sola vez y dentro de su tope (13-dic-2026: un «tocar» nunca contestó y el aparato dejó de
+///   latir): `correr` es la única puerta y lleva el tope del paso (SesionesReglas.topePaso); `js` es el único lugar que le
+///   habla al JavaScript de la página y espera con tope (topeJS). Lo que la página pide sola (alert, confirm, prompt, otra
+///   ventana, otra app, la cámara) se resuelve en el acto y de la forma segura, y el resultado lo dice (SesionesReglas.Pide).
 final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKDownloadDelegate {
     let rol: SesionesReglas.Rol
     let web: WKWebView
@@ -41,6 +45,11 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// Lo que se está bajando: a qué paso le contesta y dónde queda.
     private var bajando: [ObjectIdentifier: (destino: URL, nombre: String, fin: ((Bandeja.Archivo?, String?) -> Void)?)] = [:]
     private var finDescarga: ((Bandeja.Archivo?, String?) -> Void)?
+    /// El paso en curso: su número (lo que llega tarde de un paso viejo no actúa), lo que la página pidió sola mientras
+    /// corría (sale en el resultado) y si su JavaScript dejó de contestar.
+    private var turno = 0
+    private var pedidos: [SesionesReglas.Pide] = []
+    private var mudo = false
 
     init(rol: SesionesReglas.Rol) {
         self.rol = rol
@@ -174,16 +183,32 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
 
     // MARK: - Los pasos
 
-    /// Corre un paso del Hub y contesta siempre (lo que va al Hub ya pasó por SesionesReglas.salida).
+    /// Corre un paso del Hub y contesta SIEMPRE, una sola vez y dentro de su tope (lo que va al Hub ya pasó por
+    /// SesionesReglas.salida). Es la única puerta de los pasos. Si algo de adentro no vuelve (la página trabada, una
+    /// descarga muda), el tope contesta «no» con el motivo y la pestaña queda libre para el paso siguiente.
     func correr(accion: String, datos: [String: Any], _ fin0: @escaping ([String: Any]) -> Void) {
         if let no = SesionesReglas.validar(rol: rol, accion: accion, datos: datos) { fin0(["ok": false, "error": no]); return }
         guard !corriendo else { fin0(["ok": false, "error": "La pestaña todavía corre el paso anterior."]); return }
         corriendo = true
-        let fin: ([String: Any]) -> Void = { [weak self] r in
-            guard let self else { return }
+        turno += 1
+        pedidos = []; mudo = false
+        let mio = turno, actua = SesionesReglas.actuan.contains(accion)
+        var contestado = false
+        let fin: ([String: Any]) -> Void = { [weak self] r0 in
+            guard let self, !contestado else { return }
+            contestado = true
             self.corriendo = false
+            var r = r0
+            if self.mudo, (r["error"] as? String) == (PestanaAgente.sinRespuesta["error"] as? String) { r["error"] = SesionesReglas.fraseJSMudo }
+            r = SesionesReglas.conPedidos(r, self.pedidos, actua: actua)
             fin0(SesionesReglas.salida(r, pausa: self.privada?.rawValue, sitio: SesionesReglas.sitio(self.direccion)))
         }
+        let limite = SesionesReglas.topePaso(accion)
+        DispatchQueue.main.asyncAfter(deadline: .now() + limite) {
+            fin(["ok": false, "error": SesionesReglas.fraseTope(SesionesReglas.pasoCorto(accion, datos: datos), segundos: limite)])
+        }
+        // ¿Sigue siendo este el paso en curso? Un paso que ya se contestó (pasó su tope) no toca la página después.
+        let vivo: () -> Bool = { [weak self] in !contestado && self?.turno == mio }
         let t = { (k: String) -> String in ManosAlma.texto(datos[k]) }
         // Antes de mirar o actuar: si la página muestra algo privado, no se lee ni se toca nada.
         if privada != nil, accion != "abrir", accion != "atras", accion != "bandeja" { fin(["te_toca": true]); return }
@@ -214,7 +239,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             guard let u = URL(string: t("url")) else { fin(["ok": false, "error": "Dirección inválida."]); return }
             descargar(u, fin)
         case "tocar", "escribir", "bajar", "adjuntar":
-            conRitmo(accion, fin) { [weak self] in
+            conRitmo(accion, fin, vivo) { [weak self] in
                 guard let self else { return }
                 switch accion {
                 case "tocar": self.tocar(t("numero"), confirmado: (datos["confirmado"] as? Bool) == true, fin)
@@ -235,8 +260,9 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     static let sinRespuesta: [String: Any] = ["ok": false, "error": "La página no contestó (quizá está cargando). No pude confirmar el resultado."]
 
     /// Ritmo humano y tope por sitio (como el modo control de las Manos de Alma): ninguna página ve una ráfaga de máquina.
-    /// Si no actúa (tope o pausa de privacidad), contesta con `fin` y no llama a `hacer`.
-    private func conRitmo(_ accion: String, _ fin: @escaping ([String: Any]) -> Void, _ hacer: @escaping () -> Void) {
+    /// Si no actúa (tope o pausa de privacidad), contesta con `fin` y no llama a `hacer`. Tampoco actúa si el paso ya se
+    /// contestó mientras esperaba (`vivo`).
+    private func conRitmo(_ accion: String, _ fin: @escaping ([String: Any]) -> Void, _ vivo: @escaping () -> Bool, _ hacer: @escaping () -> Void) {
         let host = web.url?.host?.lowercased() ?? ""
         if let falta = tope.pedir(host, ahora: Date()) {
             fin(["ok": false, "que": "pausa_sitio", "error": "Voy despacio en esta página para que no bloqueen la cuenta: vuelve a intentar en \(Int(falta.rounded(.up))) s."])
@@ -244,7 +270,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + NavegadorReglas.pausa(accion, azar: Double.random(in: 0...1))) { [weak self] in
             self?.esperarLista(tope: NavegadorReglas.topeActuar) { [weak self] _ in
-                guard let self else { return }
+                guard let self, vivo() else { return }
                 if self.privada != nil { fin(["te_toca": true]); return }   // durante la espera apareció algo privado
                 hacer()
             }
@@ -271,12 +297,14 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             guard let self else { return }
             self.js("leer", ["para": ""]) { l in
                 var o = l ?? [:]
+                if l?["aviso_nativo"] != nil { self.pidio(.archivos) }   // la página quiso abrir el selector después del toque
                 let url = self.web.url?.absoluteString ?? "", titulo = self.web.title ?? ""
                 var cambio = (r["que"] as? String).map { [$0 + "."] } ?? []
                 if let u0 = antes["url"] as? String, u0 != url { cambio.append("La página cambió a «" + titulo + "».") }
                 if let x = r["luego"] as? String { cambio.append("El elemento " + x + ".") }
+                // El toque sí se hizo; si después la página ya no contesta, se dice (no es un «todo bien» a secas).
+                if l == nil { o["ok"] = true; cambio.append(self.mudo ? SesionesReglas.fraseJSMudo : "No pude leer la página después.") }
                 o["cambio"] = cambio.joined(separator: " ")
-                if l == nil { o["ok"] = true }
                 fin(o)
             }
         }
@@ -382,15 +410,32 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
 
     // MARK: - El JS de las manos en esta pestaña
 
-    /// Las mismas funciones de las Manos de Alma (ManosAlma.script), en el mundo de la app de esta pestaña.
+    /// Las mismas funciones de las Manos de Alma (ManosAlma.script), en el mundo de la app de esta pestaña. Es el ÚNICO
+    /// lugar que espera una respuesta del JavaScript de la página, y la espera con tope (SesionesReglas.topeJS): si el
+    /// proceso de la página está trabado (un bucle, algo que espera), WKWebView no contesta nunca y, sin el tope, el paso
+    /// se quedaba esperando para siempre. Contesta una sola vez: la respuesta o nil.
     func js(_ cmd: String, _ args: [String: Any], _ fin: @escaping ([String: Any]?) -> Void) {
         var a = args; a["libre"] = liberada != nil && liberada == direccion
+        a["agente"] = true   // la pestaña de un agente: nada nativo del aparato (el selector de archivos no se abre)
         guard let d = try? JSONSerialization.data(withJSONObject: a), let s = String(data: d, encoding: .utf8) else { fin(nil); return }
         let codigo = Navegador.jsPrivada + "\n" + ManosAlma.script + "\n;window.__almaManos('" + cmd + "', " + s + ");"
+        var listo = false
+        let una: ([String: Any]?) -> Void = { o in
+            guard !listo else { return }
+            listo = true
+            fin(o)
+        }
+        let limite = DispatchWorkItem { [weak self] in
+            guard !listo else { return }
+            self?.mudo = true
+            una(nil)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + SesionesReglas.topeJS, execute: limite)
         web.evaluateJavaScript(codigo, in: nil, in: .defaultClient) { r in
+            limite.cancel()
             var o: [String: Any]?
             if case .success(let v) = r, let x = v as? String, let dd = x.data(using: .utf8) { o = (try? JSONSerialization.jsonObject(with: dd)) as? [String: Any] }
-            fin(o)
+            una(o)
         }
     }
 
@@ -415,13 +460,47 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         // Solo páginas web: una app de otro sitio (intent://, itms://…) no se abre desde la pestaña de un agente.
-        if let s = navigationAction.request.url?.scheme?.lowercased(), !NavegadorReglas.esWeb(s) { decisionHandler(.cancel); return }
-        decisionHandler(navigationAction.shouldPerformDownload ? .download : .allow)
+        if let s = navigationAction.request.url?.scheme?.lowercased(), !NavegadorReglas.esWeb(s) { pidio(.app(s)); decisionHandler(.cancel); return }
+        // Y una página web nunca salta a la app de su sitio (enlace universal): se sigue aquí, sin probar la app, con la
+        // misma política del navegador de Juan (Navegador.sinApp). Los pasos corren el JavaScript como si fuera un toque
+        // de una persona; con «permitir» a secas, un toque que lleva a otro sitio con app instalada abría esa app: Alma
+        // salía de la pantalla, la pestaña se detenía a medio paso y el aparato dejaba de latir.
+        decisionHandler(navigationAction.shouldPerformDownload ? .download : Navegador.sinApp)
     }
     /// target="_blank" y window.open: en la misma pestaña (cada agente tiene una sola).
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if navigationAction.targetFrame == nil, let u = navigationAction.request.url, ["http", "https"].contains(u.scheme?.lowercased() ?? "") { webView.load(URLRequest(url: u)) }
+        if navigationAction.targetFrame == nil, let u = navigationAction.request.url, ["http", "https"].contains(u.scheme?.lowercased() ?? "") {
+            pidio(.ventana(SesionesReglas.sitio(u.absoluteString)))
+            webView.load(URLRequest(url: u))
+        }
         return nil
+    }
+
+    // MARK: - Lo que la página pide sola (SesionesReglas.Pide)
+
+    /// En la pestaña de un agente nadie mira: nada de esto presenta una ventana ni espera a una persona. Cada respuesta
+    /// se da en el acto (si un aviso se quedara esperando, el JavaScript de la página queda detenido y el paso no
+    /// contesta) y de la forma segura: un confirm() o un prompt() se cancela siempre, nunca se acepta solo.
+    private func pidio(_ p: SesionesReglas.Pide) { if pedidos.count < 6 { pedidos.append(p) } }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        pidio(.alerta(message))
+        completionHandler()
+    }
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        pidio(.confirmacion(message))
+        completionHandler(SesionesReglas.aceptaConfirmacion)
+    }
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+        pidio(.pregunta(prompt))
+        completionHandler(nil)
+    }
+    /// La cámara y el micrófono: solo se preguntan (como antes) con la pestaña a pantalla completa delante de Juan y sin
+    /// un paso corriendo; un agente trabajando nunca los enciende ni deja una pregunta abierta que nadie ve.
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        let deJuan = SesionesReglas.preguntaCamara(aLaVista: web.superview != nil && web.superview === casas[lugar]?.vista && lugar != .tarjeta, corriendo: corriendo)
+        if !deJuan { pidio(.camara) }
+        decisionHandler(deJuan ? .prompt : .deny)
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         enfocadaPara = nil   // documento nuevo: lo preparado se fue con el anterior
@@ -613,6 +692,10 @@ final class Bandeja {
 /// Las cuatro pestañas y su conexión con el Hub: late (cada 3 s con Los 4 trabajando, cada 20 s sin ellos, solo con la app
 /// abierta), recoge los pasos de su turno, los corre y devuelve el resultado. El Hub decide qué aparato trabaja (el iPad si
 /// está abierto; si no, el iPhone) y solo cambia en un paso seguro.
+/// El latido no depende de los pasos (13-dic-2026): late aunque un paso siga corriendo, aunque Juan esté deslizando algo y
+/// con un aviso del sistema encima (SesionesReglas.late). Y todo paso entregado recibe respuesta: si la pestaña sigue
+/// ocupada se dice en el acto; si la pantalla se traba, la app sale de la pantalla o se cierra a medio paso, contesta el
+/// vigía (VigiaPasos) con el motivo.
 final class SesionesAgentes: ObservableObject {
     static let shared = SesionesAgentes()
     /// Lo que el Hub cuenta de los cuatro (sesVista_): estado, historial de 5, pausa, permiso pedido, turno.
@@ -624,6 +707,9 @@ final class SesionesAgentes: ObservableObject {
     private var cada: TimeInterval = SesionesReglas.latidoQuieto
     private var latiendo = false
     private let aparato = SesionesReglas.aparato(esPad: UIDevice.current.userInterfaceIdiom == .pad)
+    /// El paso que corre cada pestaña (su id del Hub) y el vigía que los cuida desde otro hilo.
+    private var enCurso: [SesionesReglas.Rol: String] = [:]
+    private let vigia = VigiaPasos()
 
     /// La pestaña de un rol (se crea al primer uso; el Coordinador no tiene).
     func pestana(_ rol: SesionesReglas.Rol) -> PestanaAgente? {
@@ -637,15 +723,32 @@ final class SesionesAgentes: ObservableObject {
     func arrancar() {
         DispatchQueue.main.async {
             let nc = NotificationCenter.default
-            nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.programar(0.5) }
-            nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in self?.reloj?.invalidate(); self?.reloj = nil }
+            nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.vigia.enPantalla(true); self?.programar(0.5) }
+            nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.reloj?.invalidate(); self?.reloj = nil
+                self?.alFondo()
+            }
+            self.vigia.arrancar(aparato: self.aparato.rawValue, enPantalla: UIApplication.shared.applicationState != .background)
             self.programar(2)
+            // Un momento después (el registro de la voz ya está listo): lo que quedó a medias si la app se cerró.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.cerradaAntes() }
             TeToca.shared.arrancar()   // «Te toca a ti»: la ventanita sobre cualquier pantalla (TeToca.swift)
         }
     }
     private func programar(_ s: TimeInterval) {
         reloj?.invalidate()
-        reloj = Timer.scheduledTimer(withTimeInterval: s, repeats: false) { [weak self] _ in self?.latir() }
+        let t = Timer(timeInterval: s, repeats: false) { [weak self] _ in self?.latir() }
+        RunLoop.main.add(t, forMode: .common)   // también mientras Juan arrastra o desliza algo en la pantalla
+        reloj = t
+    }
+
+    /// La app en la pantalla, con algo del sistema encima o en segundo plano (para SesionesReglas.late).
+    private var vida: SesionesReglas.Vida {
+        switch UIApplication.shared.applicationState {
+        case .active: return .activa
+        case .inactive: return .inactiva
+        default: return .fondo
+        }
     }
 
     private var seguro: Bool {
@@ -655,7 +758,7 @@ final class SesionesAgentes: ObservableObject {
     }
 
     private func latir() {
-        guard UIApplication.shared.applicationState == .active, !latiendo else { programar(cada); return }
+        guard SesionesReglas.late(vida), !latiendo else { programar(cada); return }
         let b: [String: Any] = ["op": "latido", "aparato": aparato.rawValue, "version": SesionesAgentes.version, "seguro": seguro, "bandeja": Bandeja.shared.archivos.count]
         latiendo = true
         hub(b) { [weak self] j in
@@ -684,13 +787,64 @@ final class SesionesAgentes: ObservableObject {
         }
     }
 
+    /// Un paso que entrega el Hub: siempre recibe respuesta (SesionesReglas.entrega). El mismo paso entregado otra vez
+    /// mientras corre se deja seguir; otro paso con la pestaña ocupada se contesta en el acto.
     private func correr(_ p: [String: Any]) {
         guard let id = p["id"] as? String, let rol = SesionesReglas.Rol(rawValue: p["rol"] as? String ?? ""), let tab = pestana(rol) else { return }
-        guard !tab.corriendo else { return }   // el Hub lo vuelve a entregar si no contesta en 90 s
-        tab.correr(accion: p["accion"] as? String ?? "", datos: p["datos"] as? [String: Any] ?? [:]) { [weak self] r in
-            var b = r; b["op"] = "resultado"; b["id"] = id; b["aparato"] = self?.aparato.rawValue ?? ""
-            self?.hub(b) { _ in self?.programar(0.3) }
+        let accion = p["accion"] as? String ?? "", datos = p["datos"] as? [String: Any] ?? [:]
+        switch SesionesReglas.entrega(id: id, enCurso: tab.corriendo ? (enCurso[rol] ?? "") : nil) {
+        case .repetida: return
+        case .ocupada:
+            resultado(["ok": false, "error": "La pestaña todavía corre el paso anterior. Espera unos segundos y vuelve a intentar."], id: id)
+            return
+        case .correr: break
         }
+        enCurso[rol] = id
+        vigia.abrir(id: id, paso: SesionesReglas.pasoCorto(accion, datos: datos))
+        tab.correr(accion: accion, datos: datos) { [weak self] r in
+            guard let self else { return }
+            if self.enCurso[rol] == id { self.enCurso[rol] = nil }
+            guard self.vigia.cerrar(id) else { return }   // ya lo contestó el vigía (la pantalla se trabó o la app salió)
+            self.resultado(r, id: id)
+        }
+    }
+
+    /// El resultado de un paso, al Hub. Si el Hub no contesta (la red se fue un momento) se intenta dos veces más: sin
+    /// esto el Hub esperaba 90 s y volvía a entregar un paso que ya estaba hecho.
+    private func resultado(_ r: [String: Any], id: String, intento: Int = 0) {
+        var b = r; b["op"] = "resultado"; b["id"] = id; b["aparato"] = aparato.rawValue
+        hub(b) { [weak self] j in
+            guard let self else { return }
+            if j == nil, intento < 2 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.resultado(r, id: id, intento: intento + 1) }
+                return
+            }
+            self.programar(0.3)
+        }
+    }
+
+    /// La app salió de la pantalla con un paso a medias (la página abrió otra app, o alguien cambió de app): iOS detiene
+    /// las pestañas, así que el vigía contesta ya, en el momento que iOS da antes de congelar la app.
+    private func alFondo() {
+        vigia.enPantalla(false)
+        let app = UIApplication.shared
+        var tarea = UIBackgroundTaskIdentifier.invalid
+        tarea = app.beginBackgroundTask(withName: "alma.sesiones.paso") { app.endBackgroundTask(tarea); tarea = .invalid }
+        vigia.contestar({ SesionesReglas.fraseSalio($0) }) {
+            DispatchQueue.main.async { if tarea != .invalid { app.endBackgroundTask(tarea); tarea = .invalid } }
+        }
+    }
+
+    /// Al abrir: si la vez anterior la app se cerró con un paso a medias, se le dice al Hub y queda en el registro de la
+    /// voz con el paso (FalloApp trae al mismo registro el informe de iOS con el porqué del cierre).
+    private func cerradaAntes() {
+        let viejos = vigia.deAntes()
+        guard !viejos.isEmpty else { return }
+        for v in viejos {
+            VozNativa.shared.anotar("Los 4: la app se cerró a medio paso («" + v.paso + "»)")
+            resultado(["ok": false, "error": SesionesReglas.fraseCerrada(v.paso)], id: v.id)
+        }
+        VozNativa.shared.mandarPasosYa()
     }
 
     /// «Listo» en «Te toca a ti»: la pestaña vuelve a leer y el agente despierta.
@@ -714,12 +868,126 @@ final class SesionesAgentes: ObservableObject {
         guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else {
             DispatchQueue.main.async { fin(nil) }; return
         }
-        var b = cuerpo; b["hub"] = 1; b["action"] = "sesiones"; b["token"] = token; b["session"] = sesion
-        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 15
-        r.httpBody = try? JSONSerialization.data(withJSONObject: b)
-        URLSession.shared.dataTask(with: r) { data, _, _ in
+        vigia.llaves(url: u, token: token, sesion: sesion)
+        URLSession.shared.dataTask(with: SesionesAgentes.peticion(u, token: token, sesion: sesion, cuerpo: cuerpo)) { data, _, _ in
             let j = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             DispatchQueue.main.async { fin(j) }
         }.resume()
+    }
+
+    /// La petición al Hub: la misma para el latido, los resultados y lo que contesta el vigía.
+    static func peticion(_ u: URL, token: String, sesion: String, cuerpo: [String: Any]) -> URLRequest {
+        var b = cuerpo; b["hub"] = 1; b["action"] = "sesiones"; b["token"] = token; b["session"] = sesion
+        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 15
+        r.httpBody = try? JSONSerialization.data(withJSONObject: b)
+        return r
+    }
+}
+
+// MARK: - El vigía de los pasos
+
+/// El vigía de los pasos (13-dic-2026: un «tocar» nunca contestó y el aparato dejó de latir hasta que Juan abrió la app
+/// otra vez). El latido y los pasos viven en el hilo de la pantalla: si ese hilo se traba, la app sale de la pantalla o
+/// se cierra, nadie le decía nada al Hub. El vigía guarda los pasos en curso y, desde OTRO hilo:
+/// · mira cada 2 s que el hilo de la pantalla siga dando señal; si se traba con un paso a medias, contesta él al Hub con
+///   el motivo (SesionesReglas.trabada, fraseTrabada);
+/// · contesta los pasos a medias cuando la app sale de la pantalla (SesionesAgentes.alFondo);
+/// · deja los pasos en curso guardados en el aparato: si la app se cierra, al abrir se sabe en cuál fue (deAntes).
+/// Un paso que el vigía ya contestó queda cerrado: el resultado que llegue después se tira (cerrar devuelve false).
+/// Nunca guarda nada de la página: solo el id del paso y su nombre corto («tocar 5»).
+final class VigiaPasos {
+    struct Paso { let id: String; let paso: String }
+    private static let llave = "alma.sesiones.pasos_en_curso"
+    private let cola = DispatchQueue(label: "alma.sesiones.vigia", qos: .utility)
+    private let candado = NSLock()
+    private var abiertos: [String: String] = [:]   // id → nombre corto
+    private var senal = Date()                     // la última señal del hilo de la pantalla
+    private var vuelta = Date()                    // la última vuelta del vigía
+    private var visible = false
+    private var avisada = false                    // esta trabada ya se contestó
+    private var hub: (url: URL, token: String, sesion: String)?
+    private var aparato = ""
+    private var reloj: DispatchSourceTimer?
+    private var viejos: [Paso] = []                // los que quedaron a medias la vez anterior
+
+    /// Desde el hilo de la pantalla, una vez (SesionesAgentes.arrancar), antes de que llegue ningún paso: lee lo que quedó
+    /// a medias la vez anterior y echa a andar el reloj del vigía.
+    func arrancar(aparato: String, enPantalla: Bool) {
+        guard reloj == nil else { return }
+        candado.lock()
+        self.aparato = aparato; visible = enPantalla; senal = Date(); vuelta = Date()
+        let l = (UserDefaults.standard.array(forKey: VigiaPasos.llave) as? [[String: String]]) ?? []
+        viejos = l.compactMap { x in x["id"].map { Paso(id: $0, paso: x["paso"] ?? "") } }
+        guardar()
+        candado.unlock()
+        let t = DispatchSource.makeTimerSource(queue: cola)
+        t.schedule(deadline: .now() + SesionesReglas.vigiaCada, repeating: SesionesReglas.vigiaCada)
+        t.setEventHandler { [weak self] in self?.mirar() }
+        t.resume()
+        reloj = t
+    }
+    func enPantalla(_ si: Bool) { candado.lock(); visible = si; senal = Date(); avisada = false; candado.unlock() }
+    /// Con qué se le habla al Hub (lo deja el latido): el vigía no lee el llavero.
+    func llaves(url: URL, token: String, sesion: String) { candado.lock(); hub = (url, token, sesion); candado.unlock() }
+
+    func abrir(id: String, paso: String) { candado.lock(); abiertos[id] = paso; guardar(); candado.unlock() }
+    /// true si el paso seguía abierto (contesta quien llama); false si ya lo contestó el vigía.
+    func cerrar(_ id: String) -> Bool {
+        candado.lock(); defer { candado.unlock() }
+        guard abiertos.removeValue(forKey: id) != nil else { return false }
+        guardar()
+        return true
+    }
+    /// Los pasos que quedaron a medias la vez anterior que la app estuvo abierta (se entregan una sola vez).
+    func deAntes() -> [Paso] {
+        candado.lock(); defer { candado.unlock() }
+        let v = viejos
+        viejos = []
+        return v
+    }
+    /// Con el candado tomado.
+    private func guardar() {
+        UserDefaults.standard.set(abiertos.map { ["id": $0.key, "paso": $0.value] }, forKey: VigiaPasos.llave)
+    }
+
+    /// Cada 2 s, en el hilo del vigía.
+    private func mirar() {
+        let ahora = Date()
+        candado.lock()
+        let tarde = max(0, ahora.timeIntervalSince(vuelta) - SesionesReglas.vigiaCada)   // cuánto se atrasó el propio vigía
+        vuelta = ahora
+        if tarde >= SesionesReglas.vigiaCada * 2.5 { senal = ahora }   // iOS congeló la app entera: no es una trabada
+        let sin = ahora.timeIntervalSince(senal)
+        let trabada = SesionesReglas.trabada(sinSenal: sin, vigiaTarde: tarde, enPantalla: visible)
+        let toca = trabada && !avisada && !abiertos.isEmpty
+        if toca { avisada = true }
+        if sin < SesionesReglas.vigiaCada * 2 { avisada = false }
+        candado.unlock()
+        if toca { contestar({ SesionesReglas.fraseTrabada($0, segundos: sin) }, fin: nil) }
+        // La señal: con el hilo de la pantalla vivo, esto corre en seguida; trabado, no corre.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.candado.lock(); self.senal = Date(); self.candado.unlock()
+        }
+    }
+
+    /// Contesta al Hub, desde el hilo del vigía, cada paso abierto con su motivo y lo cierra.
+    func contestar(_ frase: @escaping (String) -> String, fin: (() -> Void)?) {
+        cola.async { [weak self] in
+            guard let self else { fin?(); return }
+            self.candado.lock()
+            let h = self.hub, ap = self.aparato
+            let pasos = h == nil ? [:] : self.abiertos
+            if !pasos.isEmpty { self.abiertos = [:]; self.guardar() }
+            self.candado.unlock()
+            guard let h, !pasos.isEmpty else { fin?(); return }
+            let grupo = DispatchGroup()
+            for (id, paso) in pasos {
+                let cuerpo: [String: Any] = ["op": "resultado", "id": id, "aparato": ap, "ok": false, "error": frase(paso)]
+                grupo.enter()
+                URLSession.shared.dataTask(with: SesionesAgentes.peticion(h.url, token: h.token, sesion: h.sesion, cuerpo: cuerpo)) { _, _, _ in grupo.leave() }.resume()
+            }
+            grupo.notify(queue: self.cola) { fin?() }
+        }
     }
 }

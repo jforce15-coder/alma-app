@@ -108,5 +108,78 @@ do {
     revisa(S.paraRecordar("http://www.airbnb.com/") == nil && S.paraRecordar("about:blank") == nil && S.paraRecordar(nil) == nil && S.paraRecordar("") == nil, "solo https")
 }
 
+// Todo paso tiene tope y siempre contesta (13-dic-2026: un «tocar» nunca contestó y la pestaña quedó ocupada para siempre)
+do {
+    for a in S.pasos.sorted() where a != "descargar" {
+        let tope = S.topePaso(a)
+        revisa(tope > 0 && tope <= S.entregaHub - 10, "«\(a)» contesta antes de que el Hub lo vuelva a entregar (\(Int(tope)) s)")
+    }
+    revisa(S.topePaso("descargar") > 180 && S.topePaso("un paso nuevo") <= S.entregaHub - 10, "descargar lleva su tope de 3 minutos; un paso nuevo, el tope de fábrica")
+    revisa(S.topeJS >= 5 && S.topeJS * 2 < S.topePaso("tocar") && S.fraseJSMudo.contains("\(Int(S.topeJS)) s"), "la página tiene \(Int(S.topeJS)) s para contestar: caben dos esperas en un paso y la frase dice el mismo número")
+    let cinco: [String: Any] = ["numero": "5"], siete: [String: Any] = ["numero": NSNumber(value: 7)]
+    revisa(S.pasoCorto("tocar", datos: cinco) == "tocar 5" && S.pasoCorto("tocar", datos: siete) == "tocar 7", "un paso se nombra corto: «tocar 5»")
+    let c = S.pasoCorto("abrir", datos: ["url": "https://www.example.com/anuncio/123?clave=secreta"])
+    revisa(c == "abrir example.com", "de una dirección solo sale el sitio, nunca la ruta ni lo de después de «?»")
+    revisa(!S.pasoCorto("escribir", datos: ["numero": "3", "texto": "hola mundo"]).contains("hola"), "el texto escrito no sale en el nombre del paso")
+    let t = S.salida(["ok": false, "error": S.fraseTope("tocar 5", segundos: 45)], pausa: nil, sitio: "example.com")
+    let te = (t["error"] as? String) ?? ""
+    revisa((t["ok"] as? Bool) == false && te.contains("tocar 5") && te.contains("45 s"), "el tope sale como un «no» con el paso y los segundos")
+    revisa(S.fraseTrabada("tocar 5", segundos: 12).contains("12 s") && S.fraseSalio("tocar 5").contains("salió de la pantalla") && S.fraseCerrada("tocar 5").contains("se cerró"), "trabada, fuera de la pantalla o cerrada: cada una dice lo suyo")
+    for f in [S.fraseTope("tocar 5", segundos: 45), S.fraseTrabada("tocar 5", segundos: 12), S.fraseSalio("tocar 5"), S.fraseCerrada("tocar 5")] {
+        revisa(f.count <= 300 && f.contains("tocar 5"), "el motivo cabe en lo que guarda el Hub (300) y nombra el paso")
+    }
+}
+
+// Un paso entregado siempre recibe respuesta
+do {
+    revisa(S.entrega(id: "ps1", enCurso: nil) == .correr, "con la pestaña libre, el paso se corre")
+    revisa(S.entrega(id: "ps1", enCurso: "ps1") == .repetida, "el mismo paso entregado otra vez mientras corre se deja seguir (no se contesta dos veces)")
+    revisa(S.entrega(id: "ps2", enCurso: "ps1") == .ocupada && S.entrega(id: "ps2", enCurso: "") == .ocupada, "otro paso con la pestaña ocupada se contesta en el acto (antes se tiraba en silencio)")
+}
+
+// El latido no depende del paso ni de un aviso del sistema
+do {
+    revisa(S.late(.activa) && S.late(.inactiva) && !S.late(.fondo), "late con la app en la pantalla, también con un aviso del sistema encima; en segundo plano no")
+    revisa(S.trabada(sinSenal: 10, vigiaTarde: 0, enPantalla: true) && S.trabada(sinSenal: 40, vigiaTarde: 0.3, enPantalla: true), "10 s sin señal del hilo de la pantalla: trabada")
+    revisa(!S.trabada(sinSenal: 4, vigiaTarde: 0, enPantalla: true), "una pausa corta no es una trabada")
+    revisa(!S.trabada(sinSenal: 300, vigiaTarde: 300, enPantalla: true), "si el propio vigía llegó tarde (iOS congeló la app entera), no es una trabada")
+    revisa(!S.trabada(sinSenal: 300, vigiaTarde: 0, enPantalla: false), "en segundo plano no se mira")
+    revisa(S.trabadaTras > S.vigiaCada * 2 && S.trabadaTras < S.topePaso("tocar"), "la trabada se avisa antes de que venza el paso")
+}
+
+// Lo que la página pide sola: se resuelve solo, de la forma segura, y el resultado lo dice
+do {
+    func texto(_ r: [String: Any], _ k: String) -> String { (r[k] as? String) ?? "" }
+    func bien(_ r: [String: Any]) -> Bool? { r["ok"] as? Bool }
+    revisa(S.aceptaConfirmacion == false, "un confirm() nunca se acepta solo")
+    let ok: [String: Any] = ["ok": true, "cambio": "Toqué «Quitar foto»."]
+    let c = S.conPedidos(ok, [S.Pide.confirmacion("¿Quitar esta foto del anuncio?")], actua: true)
+    let ce = texto(c, "error"), cc = texto(c, "cambio")
+    revisa(bien(c) == false && ce.contains("pidió confirmación") && ce.contains("¿Quitar esta foto del anuncio?") && ce.contains("Se canceló"), "tocar algo que pide confirmación: sale «no», con lo que pidió la página y que se canceló")
+    revisa(cc.hasPrefix("Toqué «Quitar foto».") && cc.contains("pidió confirmación"), "y queda dicho en «cambio», después de lo que ya decía")
+    let a = S.conPedidos(ok, [S.Pide.alerta("Guardado")], actua: true)
+    revisa(bien(a) == true && a["error"] == nil && texto(a, "cambio").contains("«Guardado»"), "un aviso (alert) no hace fallar el paso: se dice y sigue")
+    let l = S.conPedidos(["ok": true, "texto": "Hola"], [S.Pide.confirmacion("¿Salir?")], actua: false)
+    revisa(bien(l) == true && l["error"] == nil && texto(l, "cambio").contains("¿Salir?"), "al leer o abrir, la confirmación cancelada se dice pero la lectura sigue siendo buena")
+    let p = S.conPedidos(["necesita_permiso": true, "que": "Tocar «Eliminar»"], [S.Pide.confirmacion("x")], actua: true)
+    revisa(p["error"] == nil && (p["necesita_permiso"] as? Bool) == true, "pedir permiso sigue siendo pedir permiso")
+    let e = S.conPedidos(["ok": false, "error": "Algo tapa ese elemento"], [S.Pide.pregunta("Nombre")], actua: true)
+    revisa(texto(e, "error") == "Algo tapa ese elemento", "un error que ya venía no se pisa")
+    revisa(texto(S.conPedidos(ok, [], actua: true), "cambio") == "Toqué «Quitar foto».", "sin pedidos, el resultado sale igual")
+    let v = S.conPedidos(ok, [S.Pide.ventana("example.com"), S.Pide.app("otraapp"), S.Pide.camara, S.Pide.archivos], actua: true)
+    let vc = texto(v, "cambio")
+    revisa(bien(v) == true && vc.contains("otra ventana (example.com)") && vc.contains("otra app (otraapp): no se abrió"), "otra ventana y otra app: se dice qué pasó y el paso sigue")
+    revisa(S.frase(.camara).contains("se negó") && S.frase(.archivos).contains("adjuntar"), "la cámara se niega; los archivos van con adjuntar")
+    let largo = S.frase(.confirmacion(String(repeating: "a ", count: 400) + "\n\tfin"))
+    revisa(largo.count < S.pideMax + 140 && !largo.contains("\n"), "el texto de la página sale corto y en una línea")
+    var varias: [S.Pide] = Array(repeating: S.Pide.alerta("Uno"), count: 5)
+    varias.append(S.Pide.alerta(String(repeating: "b", count: 300))); varias.append(S.Pide.alerta("Tres")); varias.append(S.Pide.alerta("Cuatro"))
+    let mc = texto(S.conPedidos(ok, varias, actua: false), "cambio")
+    revisa(mc.count <= 400 && mc.components(separatedBy: "«Uno»").count == 2, "muchos avisos: sin repetir y con tope")
+    let s = S.salida(S.conPedidos(ok, [S.Pide.confirmacion("¿Quitar?")], actua: true), pausa: "clave", sitio: "example.com")
+    revisa(s.count == 1 && s["te_toca"] != nil, "con la pausa de privacidad, lo que pidió la página tampoco sale")
+    revisa(S.preguntaCamara(aLaVista: true, corriendo: false) && !S.preguntaCamara(aLaVista: false, corriendo: false) && !S.preguntaCamara(aLaVista: true, corriendo: true), "la cámara solo se pregunta con la pestaña delante de Juan y sin un paso corriendo")
+}
+
 print(fallos == 0 ? "OK: Sesiones de los 4" : "FALLARON \(fallos)")
 exit(fallos == 0 ? 0 : 1)

@@ -13,6 +13,8 @@ import Foundation
 ///  · Bandeja del aparato: lo que se baja cae en una carpeta de la app, compartida por las 4 pestañas (nombres seguros).
 ///  · La vista: iPad mosaico 2 × 2; iPhone tarjetas tipo selector de apps (Juan, 12-dic-2026).
 ///  · Un solo lugar para la pestaña viva (`dondeVive`) y la página que recuerda al volver a abrir la app (`paraRecordar`).
+///  · Todo paso tiene tope y siempre contesta (`topePaso`, `topeJS`); el latido no depende del paso (`late`, `trabada`) y
+///    lo que la página pide sola (alert, confirm, otra ventana, otra app) se resuelve solo y queda dicho (`conPedidos`).
 enum SesionesReglas {
 
     // MARK: - Los 4
@@ -164,6 +166,130 @@ enum SesionesReglas {
     /// (hubo un paso hace poco). En reposo, o si trabaja el otro aparato, vuelve el bloqueo automático de siempre.
     static func despierta(tuyo: Bool, activos: Bool, corriendo: Bool, cada: TimeInterval) -> Bool {
         corriendo || (tuyo && (activos || cada <= latidoActivo + 1))
+    }
+
+    // MARK: - El tope de cada paso y el latido (13-dic-2026: un «tocar» nunca contestó y el aparato dejó de latir)
+
+    /// Un «tocar» en el editor de anuncios nunca contestó y el Hub dejó de ver al aparato hasta que Juan volvió a abrir la
+    /// app. La pestaña esperaba sin tope la respuesta del JavaScript de la página (si ese proceso se traba, WKWebView no
+    /// contesta nunca), quedaba «ocupada» para siempre y, con la app trabada o fuera de la pantalla, nadie le decía nada
+    /// al Hub. Ahora todo paso tiene tope y siempre contesta, con el motivo en palabras simples.
+    /// A los cuántos segundos el Hub vuelve a entregar un paso sin respuesta (sesiones.js, SES_ENTREGADO_S_).
+    static let entregaHub: TimeInterval = 90
+    /// Lo más que se espera una respuesta del JavaScript de la página.
+    static let topeJS: TimeInterval = 10
+    /// Lo más que dura un paso entero: pasado esto la pestaña contesta «no» con el motivo y queda libre. Todos contestan
+    /// antes de que el Hub lo vuelva a entregar, menos «descargar», que lleva su propio tope de 3 minutos.
+    static func topePaso(_ accion: String) -> TimeInterval {
+        switch accion {
+        case "descargar": return 190
+        case "adjuntar": return 75
+        case "bandeja": return 5
+        default: return 45
+        }
+    }
+    /// Cómo se nombra un paso en un motivo: «tocar 5», «abrir example.com»; nunca el texto escrito ni la dirección entera.
+    static func pasoCorto(_ accion: String, datos: [String: Any]) -> String {
+        let n = (datos["numero"] as? String) ?? ((datos["numero"] as? NSNumber)?.stringValue ?? "")
+        let donde = sitio((datos["url"] as? String) ?? "")
+        var o = accion
+        if !n.isEmpty { o += " \(n.prefix(6))" }
+        if !donde.isEmpty { o += " \(donde)" }
+        return o
+    }
+    static func fraseTope(_ paso: String, segundos: TimeInterval) -> String {
+        "La pestaña no terminó «\(paso)» en \(Int(segundos)) s y lo soltó. Puede que sí se haya hecho: lee la página antes de repetirlo."
+    }
+    static let fraseJSMudo = "La página no contestó en 10 s: su JavaScript está trabado o espera algo. No pude confirmar el resultado. Lee la página; si sigue igual, ábrela de nuevo con abrir."
+    static func fraseTrabada(_ paso: String, segundos: TimeInterval) -> String {
+        "La app dejó de responder \(Int(segundos)) s mientras hacía «\(paso)» (la pantalla se trabó). Puede que sí se haya hecho. No repitas ese paso en este aparato hasta que Juan cierre y abra la app."
+    }
+    static func fraseSalio(_ paso: String) -> String {
+        "La app salió de la pantalla mientras hacía «\(paso)» (se abrió otra app o alguien cambió de app) y la pestaña se detuvo. Puede que sí se haya hecho: lee la página antes de repetirlo."
+    }
+    static func fraseCerrada(_ paso: String) -> String {
+        "La app se cerró mientras hacía «\(paso)». Puede que sí se haya hecho: abre la página otra vez y léela antes de repetirlo."
+    }
+
+    /// Un paso que llega con la pestaña libre se corre; si es el mismo que ya corre (el Hub lo volvió a entregar) se deja
+    /// seguir; si es otro, se contesta ya que la pestaña sigue ocupada (antes se tiraba en silencio y el Hub esperaba 90 s).
+    enum Entrega: Equatable { case correr, repetida, ocupada }
+    static func entrega(id: String, enCurso: String?) -> Entrega {
+        guard let c = enCurso else { return .correr }
+        return c == id ? .repetida : .ocupada
+    }
+
+    /// ¿Late la app? Con la app en la pantalla, aunque tenga encima un aviso del sistema o el centro de control (inactiva):
+    /// las pestañas siguen trabajando. En segundo plano no: iOS las detiene.
+    enum Vida: Equatable { case activa, inactiva, fondo }
+    static func late(_ v: Vida) -> Bool { v != .fondo }
+
+    /// El vigía del latido corre en otro hilo: cada `vigiaCada` s mira cuánto hace que el hilo de la pantalla dio señal.
+    /// Trabada = `trabadaTras` s sin señal con la app en la pantalla. Si el propio vigía llegó tarde (iOS congeló la app
+    /// entera, en segundo plano), no cuenta: no es que la pantalla se haya trabado.
+    static let vigiaCada: TimeInterval = 2
+    static let trabadaTras: TimeInterval = 10
+    static func trabada(sinSenal: TimeInterval, vigiaTarde: TimeInterval, enPantalla: Bool) -> Bool {
+        enPantalla && vigiaTarde < vigiaCada * 2.5 && sinSenal >= trabadaTras
+    }
+
+    // MARK: - Lo que la página pide sola (alert, confirm, prompt, otra ventana, otra app, la cámara)
+
+    /// En la pestaña de un agente nadie mira: lo que la página pide con una ventana del sistema se resuelve solo y de la
+    /// forma segura, y el resultado del paso lo dice. Un confirm() o un prompt() SIEMPRE se cancela: un agente nunca acepta
+    /// solo algo que puede borrar, enviar o pagar (eso pasa por el permiso de Juan en el Hub).
+    enum Pide: Equatable {
+        case alerta(String), confirmacion(String), pregunta(String), ventana(String), app(String), camara, archivos
+    }
+    static let pideMax = 160
+    /// Lo que contesta la pestaña a un confirm() de la página: siempre que no. No lo cambies a «sí»: lo que borra, envía o
+    /// paga pasa por el permiso de Juan en el Hub, nunca por una ventana que nadie ve.
+    static let aceptaConfirmacion = false
+    /// La cámara o el micrófono se preguntan solo con la pestaña a pantalla completa delante de Juan y sin un paso
+    /// corriendo; si no, se niegan en el acto.
+    static func preguntaCamara(aLaVista: Bool, corriendo: Bool) -> Bool { aLaVista && !corriendo }
+    /// El texto de la página, en una línea y corto (`pideMax`).
+    static func corto(_ t: String) -> String {
+        let u = t.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        if u.count <= pideMax { return u }
+        return String(u.prefix(pideMax - 1)) + "…"
+    }
+    static func frase(_ p: Pide) -> String {
+        switch p {
+        case .alerta(let t): return "La página mostró un aviso: «\(corto(t))» (se cerró solo)."
+        case .confirmacion(let t): return "La página pidió confirmación: «\(corto(t))». Se canceló: un agente nunca la acepta solo. Si de verdad hace falta, pide permiso a Juan."
+        case .pregunta(let t): return "La página pidió escribir algo en una ventana: «\(corto(t))». Se canceló."
+        case .ventana(let s):
+            let donde = s.isEmpty ? "" : " (\(s))"
+            return "La página abrió otra ventana\(donde): se abrió en esta misma pestaña."
+        case .app(let e): return "La página quiso abrir otra app (\(corto(e))): no se abrió."
+        case .camara: return "La página pidió la cámara o el micrófono: se negó."
+        case .archivos: return "La página quiso abrir el selector de archivos del aparato: no se abrió. Los archivos van con adjuntar."
+        }
+    }
+    /// ¿Eso deja sin hacer lo que el paso quería? (la confirmación o la pregunta canceladas)
+    static func cancela(_ p: Pide) -> Bool {
+        switch p {
+        case .confirmacion, .pregunta: return true
+        default: return false
+        }
+    }
+    /// El resultado del paso con lo que la página pidió: siempre queda dicho en «cambio»; si el paso actuaba (tocar,
+    /// escribir, adjuntar) y la página canceló por una confirmación, el paso sale «no» con ese motivo.
+    static func conPedidos(_ r: [String: Any], _ pedidos: [Pide], actua: Bool) -> [String: Any] {
+        guard !pedidos.isEmpty else { return r }
+        var o = r
+        var vistas: [String] = []
+        for p in pedidos { let f = frase(p); if !vistas.contains(f) { vistas.append(f) } }
+        var partes: [String] = []
+        if let antes = o["cambio"] as? String, !antes.isEmpty { partes.append(antes) }
+        partes.append(contentsOf: vistas.prefix(3))
+        o["cambio"] = String(partes.joined(separator: " ").prefix(400))
+        if actua, o["error"] == nil, o["necesita_permiso"] == nil, let c = pedidos.first(where: cancela) {
+            o["ok"] = false
+            o["error"] = frase(c)
+        }
+        return o
     }
 
     // MARK: - Bandeja del aparato

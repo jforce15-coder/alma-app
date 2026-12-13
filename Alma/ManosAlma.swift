@@ -294,6 +294,7 @@ final class ManosAlma {
   function enPantalla(r) { return r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; }
   function rol(e) {
     var t = e.tagName, ty = (e.getAttribute('type') || '').toLowerCase(), ro = (e.getAttribute('role') || '').toLowerCase();
+    if (t === 'SELECT') return 'lista';   /* una lista nativa lo es aunque el sitio le ponga otro rol: se elige con escribir */
     if (ro === 'button') return 'botón'; if (ro === 'link') return 'enlace'; if (ro === 'checkbox') return 'casilla'; if (ro === 'switch') return 'interruptor';
     if (ro === 'tab') return 'pestaña'; if (ro === 'menuitem') return 'menú'; if (ro === 'option') return 'opción'; if (ro === 'radio') return 'opción';
     if (ro === 'textbox' || ro === 'searchbox' || ro === 'combobox') return 'campo';
@@ -377,6 +378,28 @@ final class ManosAlma {
     }
     return '';
   }
+  /* Una lista nativa (<select>) se lee como lo que es, con sus opciones (13-dic-2026): tocarla abriría el selector del
+     aparato, que nadie puede usar desde aquí; se elige con escribir. `cabe` = letras que caben (el Hub guarda 110 por línea). */
+  function opciones(e, cabe) {
+    var out = [], n = e.options.length, largo = 0;
+    for (var i = 0; i < n; i++) {
+      var o = e.options[i], t = limpio(o.text, 24) || limpio(o.value, 24); if (!t || o.disabled) continue;
+      if (out.length && largo + t.length + 2 > cabe) return out.join(', ') + ' +' + (n - i);
+      out.push(t); largo += t.length + 2;
+    }
+    return out.join(', ');
+  }
+  /* La pestaña de un agente (a.agente; SesionAgente.swift): ahí nadie ve ni puede usar lo nativo del aparato. El selector de
+     archivos no se abre: ni al tocar el campo, ni cuando la página lo dispara con input.click() hasta 3 s después de un
+     toque del agente (el clic se frena aquí; los eventos son los mismos en todos los mundos). Fuera de esa ventana no se
+     frena nada: si Juan usa la pestaña con el dedo, su selector abre como siempre. Los archivos van con adjuntar. */
+  var agente = false, toqueAgente = 0, avisoNativo = '';
+  var ARCHIVOS = 'Eso abre el selector de archivos del aparato y un agente no lo puede usar: no se abrió. Los archivos van con adjuntar (los de la bandeja), con este número o el del campo de archivos.';
+  function esArchivos(e) { return !!e && e.tagName === 'INPUT' && (e.type || '').toLowerCase() === 'file'; }
+  window.addEventListener('click', function (ev) {
+    if (!esArchivos(ev.target) || Date.now() - toqueAgente > 3000) return;
+    ev.preventDefault(); avisoNativo = ARCHIVOS;
+  }, true);
   /* Los números viven aquí (el mundo de la app), no en el HTML: la página no ve marcas de Alma. */
   var ids = new Map(), deEl = new WeakMap();
   function marcar(e) { var id = deEl.get(e); if (!id) { id = String(++n); deEl.set(e, id); ids.set(id, e); } return id; }
@@ -556,7 +579,10 @@ final class ManosAlma {
       var l = marcar(e) + ' · ' + R + ' · ' + (txt || 'sin nombre');
       if (R === 'casilla' || (R === 'opción' && e.tagName === 'INPUT')) l += e.checked ? ' (marcada)' : ' (sin marcar)';
       else if (R === 'contraseña') l += ' (la escribe Juan)';
-      else if (R === 'lista' && e.selectedIndex >= 0) l += ' = «' + limpio(e.options[e.selectedIndex].text, 40) + '»';
+      else if (R === 'lista') {
+        if (e.selectedIndex >= 0) l += ' = «' + limpio(e.options[e.selectedIndex].text, 30) + '»';
+        var cabe = 108 - l.length - 13, op = cabe >= 12 ? opciones(e, cabe) : ''; if (op) l += ' (opciones: ' + op + ')';
+      }
       else if (R === 'campo' && e.tagName !== 'A' && !sensible(e)) { var v = limpio(e.isContentEditable ? e.innerText : e.value, 40); if (v) l += ' = «' + v + '»'; }
       else if (R === 'campo' && sensible(e)) l += ' (dato sensible: lo escribe Juan)';
       if (riesgo(e)) l += ' ⚠';
@@ -582,6 +608,7 @@ final class ManosAlma {
       texto: texto.length > max ? texto.slice(0, max - 1) + '…' : texto, bajado: pos + '%', nota: '⚠ = compra, paga, envía, borra o confirma: pide permiso antes de tocarlo. «tarjeta» = un bloque que se toca entero (un pedido, una reserva).' };
     var fs = formularios(); if (fs.length) out.formularios = fs;
     if (conMedida) { var md = medios(); out.medida = { caracteres: texto.length, elementos: dentro.length, medios: md.medios, pantalla: md.pantalla }; }
+    if (agente && avisoNativo) { out.aviso_nativo = avisoNativo; avisoNativo = ''; }   /* la página quiso abrir el selector después del toque */
     return out;
   }
 
@@ -631,14 +658,19 @@ final class ManosAlma {
   function tocar(id, confirmado) {
     var pv = privada(); if (pv) return pv;
     var e = buscar(id); if (!e) return { error: 'No encuentro ese elemento. Vuelve a leer la página (leer_pagina).' };
+    /* Una lista nativa no se toca (abriría el selector del aparato): se elige con escribir, por el texto de la opción. */
+    if (e.tagName === 'SELECT') return { ok: false, lista: true, error: 'Es una lista: no se toca. Elige con escribir, con este número y el texto de la opción. Opciones: ' + opciones(e, 220) };
     var r = riesgo(e);
     if (r && !confirmado) return { necesita_permiso: true, que: r };
     if (sensible(e) && (e.tagName === 'INPUT')) { /* tocar un campo sensible solo lo enfoca */ }
+    if (agente && esArchivos(e)) return { ok: false, error: ARCHIVOS };
     limpiarSenal();
     var antes = estado();
     try { e.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (x) {}
     var pto = alcanzar(e); if (pto.tapado) return pto;
+    avisoNativo = ''; if (agente) toqueAgente = Date.now();
     despachar(e, pto);
+    if (agente && avisoNativo) { avisoNativo = ''; return { ok: false, error: ARCHIVOS }; }
     var luego = '';
     if (e.tagName === 'INPUT' && /checkbox|radio/.test(e.type)) luego = e.checked ? 'quedó marcada' : 'quedó sin marcar';
     else if (e.getAttribute('aria-expanded')) luego = e.getAttribute('aria-expanded') === 'true' ? 'se abrió' : 'se cerró';
@@ -658,8 +690,13 @@ final class ManosAlma {
     var t = e.tagName, nombre = etiqueta(e);
     if (t === 'SELECT') {
       var q = limpio(texto).toLowerCase(), elegida = -1;
-      for (var i = 0; i < e.options.length; i++) { var ot = limpio(e.options[i].text).toLowerCase(); if (ot === q) { elegida = i; break; } if (elegida < 0 && ot.indexOf(q) >= 0) elegida = i; }
-      if (elegida < 0) return { error: 'Esa lista no tiene «' + texto + '». Opciones: ' + Array.prototype.slice.call(e.options, 0, 15).map(function (o) { return limpio(o.text, 30); }).join(', ') };
+      for (var i = 0; i < e.options.length; i++) {
+        if (e.options[i].disabled) continue;
+        var ot = limpio(e.options[i].text).toLowerCase(), ov = limpio(e.options[i].value).toLowerCase();
+        if (ot === q || ov === q) { elegida = i; break; }
+        if (elegida < 0 && ot.indexOf(q) >= 0) elegida = i;
+      }
+      if (elegida < 0) return { error: 'Esa lista no tiene «' + limpio(texto, 40) + '». Opciones: ' + opciones(e, 220) };
       e.selectedIndex = elegida; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true }));
       return { ok: true, que: 'Elegí «' + limpio(e.options[elegida].text, 40) + '» en «' + nombre + '»', confirmado: true };
     }
@@ -891,6 +928,7 @@ final class ManosAlma {
   window.__almaManos = function (cmd, a) {
     a = a || {};
     libre = a.libre === true;
+    agente = a.agente === true;
     try {
       if (cmd === 'leer') return res(leer(a.para, a.medir === true));
       if (cmd === 'medir') return res(medir());
