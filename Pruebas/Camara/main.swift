@@ -142,7 +142,7 @@ revisa(C.lineas(largas).count == 2, "palabras largas: una por línea (máximo 26
 if let s = C.subtitulo(en: 0.4, ls, dichas) { revisa(s.indice == 0 && s.visibles == 2, "a los 0,4 s se ven «Lo que»") } else { revisa(false, "a los 0,4 s se ven «Lo que»") }
 if let s = C.subtitulo(en: 1.1, ls, dichas) { revisa(s.indice == 0 && s.visibles == 4, "a los 1,1 s se ve la línea entera") } else { revisa(false, "a los 1,1 s se ve la línea entera") }
 revisa(C.subtitulo(en: 3.5, ls, dichas) == nil, "en el silencio no hay subtítulo")
-revisa(C.subtitulo(en: 0, ls, []) == nil && C.lineas([]).isEmpty, "sin voz, sin subtítulos")
+revisa(C.subtitulo(en: 0, C.lineas([]), []) == nil && C.lineas([]).isEmpty, "sin voz, sin subtítulos")
 
 let corregidas = C.corregir(dichas, linea: ls[1], texto: "de ti")
 revisa(corregidas.count == dichas.count && corregidas[5].texto == "ti", "corregir a mano cambia la palabra")
