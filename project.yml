@@ -163,8 +163,8 @@ targets:
         # La vuelta del permiso usa el mismo esquema alma:// (alma://spotify-login): no hace falta otro.
         LSApplicationQueriesSchemes:
           - spotify
-        NSMicrophoneUsageDescription: Alma usa el micrófono para hablar contigo por voz; en el Modo calle, para esperar en tu teléfono a que digas «Alma» (sin grabar ni enviar audio), y en el Modo Alice, para oír a quien te habla en otro idioma y traducírtelo al oído.
-        NSSpeechRecognitionUsageDescription: Alma entiende en tu teléfono lo que le pides para escribirlo por ti, despierta en el inicio cuando dices «Alma», en el Modo calle escribe solo lo que le pides después de «Alma», en modo conferencia transcribe la reunión sin enviar audio y, en el Modo Alice, oye a quien te habla en otro idioma para traducírtelo.
+        NSMicrophoneUsageDescription: Alma usa el micrófono para hablar contigo por voz; en el Modo calle, para esperar en tu teléfono a que digas «Alma» (sin grabar ni enviar audio), en el Modo Alice, para oír a quien te habla en otro idioma y traducírtelo al oído, y en la Cámara de Alma, para grabar tu voz encima de tu video (se queda en tu teléfono).
+        NSSpeechRecognitionUsageDescription: Alma entiende en tu teléfono lo que le pides para escribirlo por ti, despierta en el inicio cuando dices «Alma», en el Modo calle escribe solo lo que le pides después de «Alma», en modo conferencia transcribe la reunión sin enviar audio, en el Modo Alice oye a quien te habla en otro idioma para traducírtelo y, en la Cámara de Alma, escribe los subtítulos de tu voz sin enviarla.
         # Modo compañero con sonido (Hub #727, Retransmision.swift): la voz de la llamada pasa al otro dispositivo por la red de cerca.
         # Bocinas de Google Home (BocinasGoogle.swift): busca tus bocinas y grupos en el Wi-Fi y les manda la voz de la llamada.
         NSLocalNetworkUsageDescription: Alma usa tu red para que la voz de la llamada suene en tus bocinas o grupos de Google Home cuando estás en casa y, en el Modo compañero, para pasar el sonido de la llamada de tu iPhone a tu iPad (o al revés).
@@ -189,6 +189,9 @@ targets:
         # Alma te sigue (CamaraSeguimiento.swift): con el estabilizador conectado, la cámara frontal solo ve dónde estás (números en memoria).
         NSCameraUsageDescription: Para escanear el código de tus tarjetas de clubes; en algunas páginas (Epi, Hola), para tomar fotos de los reportes y documentos; y, con tu estabilizador conectado, para que Alma te siga. Solo ve dónde estás, aquí en tu teléfono; no graba, no guarda fotos y no envía imágenes.
         NSPhotoLibraryUsageDescription: Para subir fotos o documentos a las páginas que lo piden.
+        # La Cámara de Alma (CamaraVideo.swift): guardar el video terminado en Fotos. Solo agrega: no lee el carrete (importar usa
+        # el selector de fotos del sistema, que no pide permiso).
+        NSPhotoLibraryAddUsageDescription: Para guardar en tus Fotos el video que armas en la Cámara de Alma. Solo lo agrega; no lee tu carrete.
         # La foto del contacto en la bandeja del Hub (#567 T4, FotosContactosIOS.swift): solo los números sin foto que pide el Hub.
         NSContactsUsageDescription: Alma busca en tus contactos solo los números de las conversaciones de tu bandeja que no tienen foto, para mostrar su foto ahí. No sube tu agenda ni los nombres.
         NSLocationWhenInUseUsageDescription: Alma usa tu ubicación para guiarte paso a paso cuando le pides cómo llegar a un lugar, y algunas páginas la usan, por ejemplo para las rutas del equipo.

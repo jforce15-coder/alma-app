@@ -1,0 +1,553 @@
+import AVFoundation
+import PhotosUI
+import SwiftUI
+
+/// La Cámara de Alma, rebanada 1: «del carrete al video» (Juan, 13-dic-2026; lógica en CamaraReglas.swift). Se abre con
+/// alma://camara (AlmaApp.swift) a pantalla completa. La cara es la del Estudio de música del Hub: negro mate, controles
+/// gruesos, Cormorant Garamond y Montserrat, aire de cámara clásica de diales y pocos botones (banco «Cámara de Alma», que Juan
+/// ya vio: la tira del rollo y cerrar el rollo con música «Sin sonido» de fábrica).
+///   · La lista de rollos: «Nuevo rollo», abrir uno, borrar uno (deslizando o con el dedo apretado).
+///   · El rollo: el visor arriba, la tira abajo (Importar · las tomas, que se reordenan arrastrando), el recorte de la toma
+///     elegida y «Cerrar rollo», que abre la edición (CamaraEdicion.swift).
+/// Esta rebanada no usa la cámara: solo importa del carrete (la cámara es la rebanada 2).
+extension Notification.Name {
+    /// alma://camara (AlmaApp.swift): ContentView abre la Cámara a pantalla completa.
+    static let abrirCamara = Notification.Name("alma.camara.abrir")
+}
+
+struct CamaraVista: View {
+    @Environment(\.dismiss) private var cerrar
+    @State private var ruta: [PasoCamara] = []
+
+    var body: some View {
+        NavigationStack(path: $ruta) {
+            ListaRollosCamara(cerrar: { cerrar() }, abrir: { ruta.append(.rollo($0)) })
+                .navigationDestination(for: PasoCamara.self) { p in
+                    switch p {
+                    case .rollo(let id): RolloCamaraVista(id: id) { ruta.append(.cerrar(id)) }
+                    case .cerrar(let id): EdicionCamaraVista(id: id)
+                    }
+                }
+        }
+        .tint(EstiloCamara.ambar)
+        .preferredColorScheme(.dark)
+    }
+}
+
+enum PasoCamara: Hashable { case rollo(UUID), cerrar(UUID) }
+
+// MARK: - Estilo
+
+/// Los colores y las letras de la Cámara (los del banco y del Estudio).
+enum EstiloCamara {
+    static let negro = Color(red: 0x12 / 255, green: 0x12 / 255, blue: 0x11 / 255)
+    static let cuerpo = Color(red: 0x2E / 255, green: 0x2D / 255, blue: 0x2C / 255)
+    static let boton = Color(red: 0x3A / 255, green: 0x39 / 255, blue: 0x37 / 255)
+    static let crema = Color(red: 0xF3 / 255, green: 0xE7 / 255, blue: 0xD0 / 255)
+    static let ambar = Color(red: 0xF0 / 255, green: 0xA6 / 255, blue: 0x4A / 255)
+    static let tinta = Color(red: 0xED / 255, green: 0xE8 / 255, blue: 0xE1 / 255)
+    static let gris = Color(red: 0xA7 / 255, green: 0xA1 / 255, blue: 0x9A / 255)
+    static let verde = Color(red: 0x7F / 255, green: 0xD6 / 255, blue: 0xA2 / 255)
+    static let rojo = Color(red: 0xFF / 255, green: 0x4D / 255, blue: 0x3D / 255)
+    static let raya = Color.white.opacity(0.1)
+
+    static func serif(_ t: CGFloat) -> Font { .custom("Cormorant Garamond", size: t) }
+    static func texto(_ t: CGFloat, _ w: Font.Weight = .medium) -> Font { .custom("Montserrat", size: t).weight(w) }
+    static func mono(_ t: CGFloat) -> Font { .system(size: t, weight: .semibold, design: .monospaced) }
+}
+
+/// Un botón grueso de la cámara: oscuro, o crema si está elegido. Con su línea chica debajo si la tiene.
+struct BotonCamara: View {
+    let titulo: String
+    var detalle: String = ""
+    var elegido = false
+    let accion: () -> Void
+
+    var body: some View {
+        Button(action: accion) {
+            VStack(spacing: 4) {
+                Text(titulo).font(EstiloCamara.texto(17, .semibold))
+                if !detalle.isEmpty { Text(detalle).font(EstiloCamara.texto(12)).opacity(0.7) }
+            }
+            .frame(maxWidth: .infinity, minHeight: detalle.isEmpty ? 54 : 66)
+            .foregroundStyle(elegido ? EstiloCamara.negro : EstiloCamara.tinta)
+            .background(RoundedRectangle(cornerRadius: 16).fill(elegido ? EstiloCamara.crema : EstiloCamara.boton))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(EstiloCamara.raya))
+            .shadow(color: .black.opacity(0.4), radius: 0, y: 3)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(elegido ? .isSelected : [])
+    }
+}
+
+/// El botón principal (ámbar), como el del banco.
+struct BotonPrincipalCamara: View {
+    let titulo: String
+    var icono: String? = nil
+    var activo = true
+    let accion: () -> Void
+
+    var body: some View {
+        Button(action: accion) {
+            HStack(spacing: 10) {
+                if let icono { Image(systemName: icono) }
+                Text(titulo)
+            }
+            .font(EstiloCamara.texto(18, .bold))
+            .foregroundStyle(EstiloCamara.negro)
+            .frame(maxWidth: .infinity, minHeight: 60)
+            .background(RoundedRectangle(cornerRadius: 18).fill(EstiloCamara.ambar))
+            .opacity(activo ? 1 : 0.4)
+        }
+        .buttonStyle(.plain)
+        .disabled(!activo)
+    }
+}
+
+// MARK: - La lista de rollos
+
+struct ListaRollosCamara: View {
+    typealias R = CamaraReglas
+    let cerrar: () -> Void
+    let abrir: (UUID) -> Void
+    @ObservedObject private var rollos = RollosCamara.shared
+    @State private var porBorrar: R.Rollo?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button(action: cerrar) {
+                    Image(systemName: "xmark").font(.system(size: 17, weight: .bold)).frame(width: 44, height: 44)
+                        .background(Circle().fill(EstiloCamara.boton))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(EstiloCamara.tinta)
+                .accessibilityLabel("Cerrar la Cámara")
+                Spacer()
+            }
+            .padding(.horizontal, 18).padding(.top, 8)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Cámara de Alma").font(EstiloCamara.serif(40)).foregroundStyle(EstiloCamara.tinta)
+                Text("TUS ROLLOS · SOLO EN ESTE TELÉFONO").font(EstiloCamara.mono(12)).foregroundStyle(EstiloCamara.gris)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 22).padding(.top, 6).padding(.bottom, 14)
+
+            if rollos.rollos.isEmpty {
+                Spacer()
+                Text("Todavía no hay rollos.\nCrea uno y trae tus fotos y videos del carrete.")
+                    .font(EstiloCamara.texto(15)).multilineTextAlignment(.center).foregroundStyle(EstiloCamara.gris)
+                    .padding(.horizontal, 30)
+                Spacer()
+            } else {
+                List {
+                    ForEach(rollos.rollos) { r in
+                        Button { abrir(r.id) } label: { FilaRolloCamara(rollo: r) }
+                            .buttonStyle(.plain)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 6, leading: 18, bottom: 6, trailing: 18))
+                            .swipeActions { Button("Borrar", role: .destructive) { porBorrar = r } }
+                            .contextMenu { Button("Borrar rollo", systemImage: "trash", role: .destructive) { porBorrar = r } }
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+            }
+
+            BotonPrincipalCamara(titulo: "Nuevo rollo", icono: "plus") { abrir(rollos.nuevo().id) }
+                .padding(.horizontal, 18).padding(.vertical, 12)
+        }
+        .background(EstiloCamara.negro.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .confirmationDialog(porBorrar.map { "¿Borrar el " + R.nombre($0.numero) + "?" } ?? "", isPresented: Binding(get: { porBorrar != nil }, set: { if !$0 { porBorrar = nil } }), titleVisibility: .visible) {
+            Button("Borrar rollo", role: .destructive) { if let r = porBorrar { rollos.borrar(r.id) }; porBorrar = nil }
+            Button("Cancelar", role: .cancel) { porBorrar = nil }
+        } message: { Text("Se borran sus tomas de la app. Lo que está en tu carrete no se toca.") }
+    }
+}
+
+struct FilaRolloCamara: View {
+    typealias R = CamaraReglas
+    let rollo: R.Rollo
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Group {
+                if let t = rollo.tomas.first { MiniaturaToma(rollo: rollo, toma: t) }
+                else { Image(systemName: "film").font(.system(size: 22)).foregroundStyle(EstiloCamara.gris) }
+            }
+            .frame(width: 58, height: 78)
+            .background(EstiloCamara.negro)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(R.nombre(rollo.numero)).font(EstiloCamara.serif(28)).foregroundStyle(EstiloCamara.tinta)
+                Text(R.sello(numero: rollo.numero, fecha: rollo.creado).replacingOccurrences(of: "ROLLO " + R.dos(rollo.numero) + " · ", with: "")
+                     + " · " + R.cuantas(rollo.tomas.count).uppercased())
+                    .font(EstiloCamara.mono(12)).foregroundStyle(EstiloCamara.gris)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").foregroundStyle(EstiloCamara.gris)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 20).fill(EstiloCamara.cuerpo))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(EstiloCamara.raya))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// La miniatura de una toma (con su recorte, en un video).
+struct MiniaturaToma: View {
+    let rollo: CamaraReglas.Rollo
+    let toma: CamaraReglas.Toma
+    @State private var img: UIImage?
+
+    var body: some View {
+        ZStack {
+            EstiloCamara.negro
+            if let img { Image(uiImage: img).resizable().scaledToFill() }
+        }
+        .clipped()
+        .task(id: toma.id.uuidString + "\(Int(toma.inicio * 10))") { img = await RollosCamara.shared.miniatura(rollo, toma) }
+    }
+}
+
+// MARK: - El rollo: visor, tira y recorte
+
+struct RolloCamaraVista: View {
+    typealias R = CamaraReglas
+    let id: UUID
+    let cerrarRollo: () -> Void
+    @ObservedObject private var rollos = RollosCamara.shared
+    @State private var elegida: UUID?
+    @State private var seleccion: [PhotosPickerItem] = []
+    @State private var borrarToma = false
+    @Environment(\.dismiss) private var volver
+
+    private var rollo: R.Rollo? { rollos.rollo(id) }
+    private var toma: R.Toma? {
+        guard let r = rollo else { return nil }
+        return r.tomas.first { $0.id == elegida } ?? r.tomas.first
+    }
+
+    var body: some View {
+        GeometryReader { g in
+            let horizontal = g.size.width > g.size.height
+            Group {
+                if horizontal {
+                    HStack(spacing: 14) {
+                        visor.frame(maxWidth: g.size.width * 0.42)
+                        VStack(spacing: 12) { Spacer(minLength: 0); recorte; tira; cerrar }
+                    }
+                } else {
+                    VStack(spacing: 12) { visor; recorte; tira; cerrar }
+                }
+            }
+            .padding(.horizontal, 16).padding(.bottom, 10)
+        }
+        .background(EstiloCamara.negro.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(rollo.map { "ROLLO " + R.dos($0.numero) + " · " + R.dos($0.tomas.count) } ?? "")
+                    .font(EstiloCamara.mono(15)).foregroundStyle(EstiloCamara.tinta)
+            }
+        }
+        .toolbarBackground(EstiloCamara.negro, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .onChange(of: seleccion) { _, nuevos in
+            guard !nuevos.isEmpty else { return }
+            let items = nuevos
+            seleccion = []
+            Task { await rollos.importar(items, a: id) }
+        }
+        .confirmationDialog("¿Borrar esta toma del rollo?", isPresented: $borrarToma, titleVisibility: .visible) {
+            Button("Borrar toma", role: .destructive) {
+                if let t = toma { rollos.borrarToma(id, t.id); elegida = nil }
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: { Text("En tu carrete sigue igual.") }
+        .onAppear { if rollo == nil { volver() } }
+    }
+
+    // El visor: la toma elegida (un video corre en su recorte, en silencio).
+    private var visor: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 26).fill(EstiloCamara.cuerpo)
+            if let r = rollo, let t = toma {
+                VisorToma(rollo: r, toma: t).clipShape(RoundedRectangle(cornerRadius: 20)).padding(8)
+            } else {
+                VStack(spacing: 14) {
+                    Image(systemName: "photo.on.rectangle.angled").font(.system(size: 40)).foregroundStyle(EstiloCamara.gris)
+                    Text("Trae fotos y videos de tu carrete").font(EstiloCamara.texto(15)).foregroundStyle(EstiloCamara.gris)
+                    PhotosPicker(selection: $seleccion, maxSelectionCount: nil, selectionBehavior: .ordered, matching: .any(of: [.images, .videos])) {
+                        Text("Importar").font(EstiloCamara.texto(16, .bold)).foregroundStyle(EstiloCamara.negro)
+                            .padding(.horizontal, 28).padding(.vertical, 14).background(Capsule().fill(EstiloCamara.ambar))
+                    }
+                }
+            }
+            if let t = rollos.importando {
+                Text(t).font(EstiloCamara.texto(14, .semibold)).foregroundStyle(EstiloCamara.tinta)
+                    .padding(.horizontal, 16).padding(.vertical, 10).background(Capsule().fill(.black.opacity(0.75)))
+            }
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    // El recorte de la toma elegida (o lo que dura una foto) y borrar la toma.
+    @ViewBuilder private var recorte: some View {
+        if let t = toma {
+            HStack(spacing: 12) {
+                if t.tipo == .video {
+                    BarraRecorteCamara(duracion: t.duracion, inicio: t.inicio, fin: t.fin) { i, f in
+                        rollos.cambiar(id) { r in
+                            if let k = r.tomas.firstIndex(where: { $0.id == t.id }) { r.tomas[k] = R.recortar(r.tomas[k], inicio: i, fin: f) }
+                        }
+                    }
+                } else {
+                    Text("FOTO · " + R.segundos(R.duracionFoto).uppercased() + " · ACERCAMIENTO SUAVE")
+                        .font(EstiloCamara.mono(12)).foregroundStyle(EstiloCamara.gris)
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                }
+                Button { borrarToma = true } label: {
+                    Image(systemName: "trash").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48)
+                        .background(RoundedRectangle(cornerRadius: 14).fill(EstiloCamara.boton))
+                }
+                .buttonStyle(.plain).foregroundStyle(EstiloCamara.tinta)
+                .accessibilityLabel("Borrar esta toma")
+            }
+        }
+    }
+
+    // La tira del rollo: Importar · las tomas (se reordenan arrastrando una sobre otra).
+    private var tira: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                PhotosPicker(selection: $seleccion, maxSelectionCount: nil, selectionBehavior: .ordered, matching: .any(of: [.images, .videos])) {
+                    VStack(spacing: 4) {
+                        Image(systemName: "plus").font(.system(size: 20, weight: .bold))
+                        Text("Importar").font(EstiloCamara.texto(12, .semibold))
+                    }
+                    .foregroundStyle(EstiloCamara.tinta)
+                    .frame(width: 76, height: 96)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(EstiloCamara.boton))
+                }
+                .accessibilityLabel("Importar fotos y videos del carrete")
+                if let r = rollo {
+                    ForEach(r.tomas) { t in
+                        CuadroTira(rollo: r, toma: t, elegida: t.id == toma?.id)
+                            .onTapGesture { elegida = t.id }
+                            .draggable(t.id.uuidString) { MiniaturaToma(rollo: r, toma: t).frame(width: 72, height: 96).clipShape(RoundedRectangle(cornerRadius: 12)) }
+                            .dropDestination(for: String.self) { ids, _ in
+                                guard let s = ids.first, let desde = r.tomas.firstIndex(where: { $0.id.uuidString == s }),
+                                      let hacia = r.tomas.firstIndex(where: { $0.id == t.id }) else { return false }
+                                rollos.cambiar(id) { $0.tomas = R.mover($0.tomas, desde: desde, hacia: hacia) }
+                                return true
+                            }
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+        }
+        .frame(height: 104)
+    }
+
+    private var cerrar: some View {
+        BotonPrincipalCamara(titulo: "Cerrar rollo", icono: "film.stack", activo: !(rollo?.tomas.isEmpty ?? true)) { cerrarRollo() }
+    }
+}
+
+/// Una toma en la tira: su miniatura, F (foto) o V (video) y lo que dura en el video.
+struct CuadroTira: View {
+    typealias R = CamaraReglas
+    let rollo: R.Rollo
+    let toma: R.Toma
+    let elegida: Bool
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            MiniaturaToma(rollo: rollo, toma: toma)
+            Text(toma.tipo == .foto ? "F" : "V").font(EstiloCamara.mono(11)).foregroundStyle(EstiloCamara.ambar)
+                .frame(width: 20, height: 20).background(Circle().fill(.black.opacity(0.8))).padding(5)
+            VStack {
+                Spacer()
+                Text(R.segundos(R.duracionUtil(toma))).font(EstiloCamara.mono(11)).foregroundStyle(EstiloCamara.tinta)
+                    .frame(maxWidth: .infinity).padding(.vertical, 3).background(.black.opacity(0.65))
+            }
+        }
+        .frame(width: 72, height: 96)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(elegida ? EstiloCamara.ambar : EstiloCamara.raya, lineWidth: elegida ? 3 : 1))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel((toma.tipo == .foto ? "Foto, " : "Video, ") + R.segundos(R.duracionUtil(toma)))
+        .accessibilityAddTraits(elegida ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// Las dos manijas de inicio y fin de una toma de video. Se guarda al soltar.
+struct BarraRecorteCamara: View {
+    typealias R = CamaraReglas
+    let duracion: Double
+    let inicio: Double
+    let fin: Double
+    let cambio: (Double, Double) -> Void
+    @State private var vivo: (Double, Double)?
+
+    var body: some View {
+        let (i, f) = vivo ?? (inicio, fin)
+        VStack(alignment: .leading, spacing: 6) {
+            Text("RECORTE · " + R.segundos(i).uppercased() + " A " + R.segundos(f).uppercased() + " · DURA " + R.segundos(f - i).uppercased())
+                .font(EstiloCamara.mono(11)).foregroundStyle(EstiloCamara.gris)
+            GeometryReader { g in
+                let w = max(1, g.size.width)
+                let d = max(0.01, duracion)
+                let x0 = CGFloat(i / d) * w, x1 = CGFloat(f / d) * w
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 10).fill(EstiloCamara.boton)
+                    RoundedRectangle(cornerRadius: 8).fill(EstiloCamara.ambar.opacity(0.28))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(EstiloCamara.ambar, lineWidth: 2))
+                        .frame(width: max(4, x1 - x0)).offset(x: x0)
+                    manija.offset(x: x0 - 11)
+                        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("barra")).onChanged { v in
+                            vivo = (max(0, min(Double(v.location.x / w) * d, f - R.recorteMinimo)), f)
+                        }.onEnded { _ in soltar() })
+                        .accessibilityLabel("Inicio")
+                    manija.offset(x: x1 - 11)
+                        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("barra")).onChanged { v in
+                            vivo = (i, min(d, max(Double(v.location.x / w) * d, i + R.recorteMinimo)))
+                        }.onEnded { _ in soltar() })
+                        .accessibilityLabel("Fin")
+                }
+                .coordinateSpace(name: "barra")
+            }
+            .frame(height: 44)
+        }
+    }
+
+    private var manija: some View {
+        RoundedRectangle(cornerRadius: 6).fill(EstiloCamara.crema).frame(width: 22, height: 44)
+            .overlay(Capsule().fill(EstiloCamara.negro.opacity(0.5)).frame(width: 3, height: 18))
+            .contentShape(Rectangle().inset(by: -12))
+    }
+
+    private func soltar() {
+        if let v = vivo { cambio(v.0, v.1) }
+        vivo = nil
+    }
+}
+
+/// El visor de la toma elegida: la foto, o el video corriendo en su recorte, sin sonido.
+struct VisorToma: View {
+    let rollo: CamaraReglas.Rollo
+    let toma: CamaraReglas.Toma
+    @StateObject private var rep = ReproductorCamara()
+    @State private var foto: UIImage?
+
+    var body: some View {
+        ZStack {
+            EstiloCamara.negro
+            if toma.tipo == .video {
+                CapaVideo(player: rep.player, llenar: false)
+            } else if let foto {
+                Image(uiImage: foto).resizable().scaledToFit()
+            }
+        }
+        .task(id: "\(toma.id)-\(toma.inicio)-\(toma.fin)") {
+            let u = RollosCamara.archivo(rollo, toma.archivo)
+            if toma.tipo == .video {
+                rep.poner(AVPlayerItem(url: u), desde: toma.inicio, hasta: toma.fin, mudo: true)
+                rep.play()
+            } else {
+                rep.pause()
+                foto = await Task.detached(priority: .userInitiated) { CamaraImagen.reducida(u, lado: 1600).map { UIImage(cgImage: $0) } }.value
+            }
+        }
+        .onDisappear { rep.pause() }
+    }
+}
+
+// MARK: - Reproductor
+
+/// Un AVPlayer con vuelta al inicio (una toma en su recorte, o el video entero en la edición) y el tiempo para la pantalla.
+final class ReproductorCamara: ObservableObject {
+    let player = AVPlayer()
+    @Published private(set) var tiempo: Double = 0
+    @Published private(set) var sonando = false
+    /// Al llegar al final (la edición lo usa para terminar de grabar la voz).
+    var alTerminar: (() -> Void)?
+    private var desde: Double = 0
+    private var limite: Any?
+    private var periodico: Any?
+    private var finItem: NSObjectProtocol?
+
+    init() {
+        player.actionAtItemEnd = .pause
+        periodico = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 15), queue: .main) { [weak self] t in
+            guard let self else { return }
+            self.tiempo = t.seconds
+            self.sonando = self.player.rate != 0
+        }
+    }
+
+    deinit {
+        if let periodico { player.removeTimeObserver(periodico) }
+        if let limite { player.removeTimeObserver(limite) }
+        if let finItem { NotificationCenter.default.removeObserver(finItem) }
+    }
+
+    var mudo: Bool {
+        get { player.isMuted }
+        set { player.isMuted = newValue }
+    }
+
+    func poner(_ item: AVPlayerItem, desde: Double = 0, hasta: Double? = nil, mudo: Bool) {
+        if let limite { player.removeTimeObserver(limite); self.limite = nil }
+        if let finItem { NotificationCenter.default.removeObserver(finItem); self.finItem = nil }
+        self.desde = desde
+        player.replaceCurrentItem(with: item)
+        player.isMuted = mudo
+        player.seek(to: CMTime(seconds: desde, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        if let hasta {
+            limite = player.addBoundaryTimeObserver(forTimes: [NSValue(time: CMTime(seconds: hasta, preferredTimescale: 600))], queue: .main) { [weak self] in
+                self?.alFinal()
+            }
+        }
+        finItem = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+            self?.alFinal()
+        }
+    }
+
+    private func alFinal() {
+        if let f = alTerminar { alTerminar = nil; f(); pause(); irA(desde); return }
+        irA(desde)
+        player.play()
+    }
+
+    func play() { player.play(); sonando = true }
+    func pause() { player.pause(); sonando = false }
+    func alternar() { sonando ? pause() : play() }
+    func irA(_ s: Double) { player.seek(to: CMTime(seconds: s, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
+}
+
+/// La capa de video del AVPlayer para SwiftUI.
+struct CapaVideo: UIViewRepresentable {
+    let player: AVPlayer
+    var llenar = false
+
+    final class Vista: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var capa: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+
+    func makeUIView(context: Context) -> Vista {
+        let v = Vista()
+        v.backgroundColor = .black
+        v.capa.player = player
+        v.capa.videoGravity = llenar ? .resizeAspectFill : .resizeAspect
+        return v
+    }
+
+    func updateUIView(_ v: Vista, context: Context) {
+        if v.capa.player !== player { v.capa.player = player }
+    }
+}

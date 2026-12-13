@@ -1129,6 +1129,38 @@ jobs:
           xcrun swiftc Alma/BocinasGoogleReglas.swift Alma/TemporizadorReglas.swift Pruebas/Temporizador/main.swift -o /tmp/temporizador
           /tmp/temporizador
 
+      # La Cámara de Alma, rebanada 1 «del carrete al video» (Juan, 13-dic-2026: «Voy a subir las tomas de la bici en la herramienta
+      # de la cámara cuando esté listo»; Hub specs/2026-12-13-camara-de-alma): rollos privados en la app, importar del carrete,
+      # tira con orden y recorte, Mood, Look, gancho de 6 s (nunca A/B/C ni «comenta»), voz encima con subtítulos y título por
+      # plantilla, y el video vertical sin sonido salvo la voz. Lógica pura en CamaraReglas; aquí, además, lo que no se negocia.
+      - name: Probar la Cámara de Alma
+        if: env.SUBIR != 'true'
+        run: |
+          # Esta rebanada no usa la cámara (la grabación es la rebanada 2): ningún archivo nuevo de la Cámara abre una sesión de cámara.
+          if grep -nE 'AVCaptureSession|AVCaptureDevice|AVCaptureMovieFileOutput' Alma/CamaraReglas.swift Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift; then
+            echo "::error::La Cámara de Alma (rebanada 1) solo importa del carrete: la grabación con cámara va en su propia rebanada, nunca en Alma/CamaraSeguimiento.swift."; exit 1
+          fi
+          # Las tomas son privadas: carpeta de la app fuera del respaldo de iCloud y nada por la red.
+          grep -q 'isExcludedFromBackup = true' Alma/CamaraRollos.swift || { echo "::error file=Alma/CamaraRollos.swift::Las tomas del rollo no van a la nube: marca la carpeta con isExcludedFromBackup = true."; exit 1; }
+          if grep -nE 'URLSession|URLRequest|https?://' Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift; then
+            echo "::error::La Cámara de Alma trabaja sin red: nada de sus tomas, su voz ni su video sale del teléfono (solo el video final, cuando Juan lo guarda o lo comparte)."; exit 1
+          fi
+          # La voz se transcribe en el teléfono; sin eso, no se manda a ningún servidor (subtítulos a mano).
+          grep -q 'requiresOnDeviceRecognition = true' Alma/CamaraVoz.swift && grep -q 'rec.supportsOnDeviceRecognition else { return nil }' Alma/CamaraVoz.swift \
+            || { echo "::error file=Alma/CamaraVoz.swift::Los subtítulos se transcriben en el teléfono (requiresOnDeviceRecognition) y, si el iPhone no puede, no se manda la voz a un servidor."; exit 1; }
+          # Guardar en Fotos pide solo agregar; importar usa el selector del sistema (sin permiso de lectura del carrete).
+          grep -qE '^\s+NSPhotoLibraryAddUsageDescription:\s*\S' project.yml || { echo "::error file=project.yml::Falta NSPhotoLibraryAddUsageDescription: guardar el video en Fotos cerraría la app."; exit 1; }
+          grep -q 'requestAuthorization(for: .addOnly)' Alma/CamaraVideo.swift || { echo "::error file=Alma/CamaraVideo.swift::Guardar en Fotos pide el permiso de solo agregar (.addOnly)."; exit 1; }
+          if grep -nE 'PHPhotoLibrary\.requestAuthorization\(for: \.readWrite\)|PHAsset\.fetchAssets' Alma/Camara*.swift; then echo "::error::La Cámara no lee el carrete: importa con PhotosPicker."; exit 1; fi
+          # Sin sonido salvo la voz: el armado nunca copia el audio de las tomas.
+          test "$(grep -c 'loadTracks(withMediaType: .audio)' Alma/CamaraVideo.swift)" = 1 && grep -B2 'loadTracks(withMediaType: .audio)' Alma/CamaraVideo.swift | grep -q 'AVURLAsset(url: RollosCamara.archivo(r, v.archivo))' \
+            || { echo "::error file=Alma/CamaraVideo.swift::El video sale sin sonido salvo la voz: el único audio que se copia es el de la voz del rollo."; exit 1; }
+          # El audio pasa por SesionAudio y el enlace propio abre la Cámara.
+          grep -q 'SesionAudio.tomar(.camara' Alma/CamaraVoz.swift && grep -q 'SesionAudio.soltar(.camara)' Alma/CamaraVoz.swift || { echo "::error file=Alma/CamaraVoz.swift::La voz de la Cámara pide y suelta el audio con SesionAudio (.camara)."; exit 1; }
+          grep -q '"camara"' Alma/AlmaApp.swift && grep -q 'CamaraVista()' Alma/ContentView.swift || { echo "::error::alma://camara abre la lista de rollos (Alma/AlmaApp.swift → Alma/ContentView.swift)."; exit 1; }
+          xcrun swiftc Alma/CamaraReglas.swift Pruebas/Camara/main.swift -o /tmp/camara
+          /tmp/camara
+
       - name: Generar el proyecto (XcodeGen)
         run: |
           brew install xcodegen
