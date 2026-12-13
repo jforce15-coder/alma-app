@@ -862,7 +862,9 @@ final class ManosAlma {
       campo.files = dt.files;
       campo.dispatchEvent(new Event('input', { bubbles: true }));
       campo.dispatchEvent(new Event('change', { bubbles: true }));
-      return { ok: true, que: 'Adjunté ' + fs.length + (fs.length === 1 ? ' archivo' : ' archivos') + ' al campo de archivos', como: 'campo', cuantos: campo.files ? campo.files.length : fs.length };
+      var donde = limpio(campo.getAttribute('aria-label') || campo.name || campo.id || '', 40), n = document.querySelectorAll('input[type=file]').length;
+      return { ok: true, que: 'Adjunté ' + fs.length + (fs.length === 1 ? ' archivo' : ' archivos') + ' al campo de archivos' + (donde ? ' «' + donde + '»' : '') +
+        ' (acepta ' + (limpio(campo.accept || '', 60) || 'todo') + (campo.multiple ? ', varios' : ', uno') + '; campos de archivos en la página: ' + n + ')', como: 'campo', cuantos: campo.files ? campo.files.length : fs.length };
     }
     if (!e) return { error: 'No hay campo de archivos en la página: lee la página y usa el número de la zona donde se sueltan los archivos.' };
     try { e.scrollIntoView({ block: 'center' }); } catch (x) {}

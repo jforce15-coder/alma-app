@@ -51,6 +51,16 @@ do {
     revisa(!S.pasoSeguro(enfocado: true, pausa: false, corriendo: false, lista: true) && !S.pasoSeguro(enfocado: false, pausa: true, corriendo: false, lista: true) && !S.pasoSeguro(enfocado: false, pausa: false, corriendo: true, lista: true), "un campo enfocado, una pausa o un paso corriendo no es seguro")
     revisa(S.aparato(esPad: true) == .ipad && S.aparato(esPad: false) == .iphone, "iPad o iPhone")
     revisa(S.cada(3) == 3 && S.cada(nil) == 20 && S.cada(0.1) == 2 && S.cada(900) == 60, "el latido: lo que dice el Hub, entre 2 y 60 s")
+    revisa(S.despierta(tuyo: true, activos: true, corriendo: false, cada: 20) && S.despierta(tuyo: false, activos: false, corriendo: true, cada: 20) && S.despierta(tuyo: true, activos: false, corriendo: false, cada: 3), "la pantalla no se duerme con un pedido abierto, con un paso corriendo o con el latido rápido")
+    revisa(!S.despierta(tuyo: true, activos: false, corriendo: false, cada: 20) && !S.despierta(tuyo: true, activos: false, corriendo: false, cada: 60), "en reposo vuelve el bloqueo automático")
+    revisa(!S.despierta(tuyo: false, activos: true, corriendo: false, cada: 3), "si trabaja el otro aparato, este se puede dormir")
+    let tapa = S.salida(["ok": false, "tapado": true, "tapado_por": "botón · Cerrar aviso", "id_tapa": 14, "instruccion": "x"], pausa: nil, sitio: "example.com")
+    revisa((tapa["ok"] as? Bool) == false && (tapa["error"] as? String ?? "").contains("Cerrar aviso") && (tapa["error"] as? String ?? "").contains("14") && tapa["tapado_por"] == nil, "algo tapa el elemento: sale qué lo tapa y su número, como error")
+    let mudo = S.salida(["ok": false], pausa: nil, sitio: "example.com")
+    revisa(!(mudo["error"] as? String ?? "").isEmpty, "un «no» sin motivo dice al menos que no hubo motivo")
+    let permiso = S.salida(["necesita_permiso": true, "que": "Tocar «Eliminar»"], pausa: nil, sitio: "example.com")
+    revisa(permiso["error"] == nil && (permiso["necesita_permiso"] as? Bool) == true, "pedir permiso no es un error")
+    revisa(S.salida(["ok": true, "texto": "Hola"], pausa: nil, sitio: "example.com")["error"] == nil, "un paso que salió bien no lleva error")
 }
 
 // Bandeja del aparato

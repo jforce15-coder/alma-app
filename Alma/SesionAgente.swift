@@ -654,8 +654,21 @@ final class SesionesAgentes: ObservableObject {
             if let v = j?["vista"] as? [String: Any] { self.vista = v }
             self.tuyo = (j?["tuyo"] as? Bool) == true
             for p in (j?["pasos"] as? [[String: Any]]) ?? [] { self.correr(p) }
+            self.pantalla(SesionesReglas.despierta(tuyo: self.tuyo, activos: (j?["activos"] as? Bool) == true,
+                                                   corriendo: self.pestanas.values.contains { $0.corriendo }, cada: self.cada))
             // Sin conexión, 20 s; si el Hub dice que no (no es el administrador principal), cada 5 min.
             self.programar(j == nil ? 20 : (j?["ok"] as? Bool) == false ? 300 : self.cada)
+        }
+    }
+
+    /// La pantalla despierta mientras los 4 trabajan aquí (SesionesReglas.despierta). Solo suelta lo que ella misma tomó:
+    /// la Conferencia, la Macro y la Guía de camino llevan la suya.
+    private var desperte = false
+    private func pantalla(_ on: Bool) {
+        DispatchQueue.main.async {
+            guard on != self.desperte else { return }
+            self.desperte = on
+            UIApplication.shared.isIdleTimerDisabled = on
         }
     }
 
