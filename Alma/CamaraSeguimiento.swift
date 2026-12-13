@@ -53,6 +53,7 @@ final class CamaraSeguimiento: NSObject, ObservableObject, AVCaptureVideoDataOut
     private var medida = Seguimiento.Medida()
     // En la cola: qué se busca (copia de `usos`) y la proporción de la imagen derecha (ancho / alto) para medir la mano.
     private var buscarPersona = false, buscarManos = false
+    private var cadaManos = Gestos.cadaCuadros   // con una pantalla de niveles a la vista, cada cuadro (Gestos.pantallaCadaCuadros)
     private var aspecto = 288.0 / 352.0
     private let manos: VNDetectHumanHandPoseRequest = {
         let r = VNDetectHumanHandPoseRequest()
@@ -102,6 +103,13 @@ final class CamaraSeguimiento: NSObject, ObservableObject, AVCaptureVideoDataOut
             if !persona { marcar(nil) }
         }
         if usos.isEmpty { apagar() } else if !activa { encender() }
+    }
+
+    /// Gestos en la pantalla (GestosMano.ponerPantalla): con Tu equipo a la vista la mano se busca en cada cuadro, para que el
+    /// cursor vaya fluido; sin pantalla, vuelve a cada `Gestos.cadaCuadros`. La misma sesión y la misma petición.
+    func manosRapidas(_ on: Bool) {
+        let n = on ? Gestos.pantallaCadaCuadros : Gestos.cadaCuadros
+        cola.async { [weak self] in self?.cadaManos = max(1, n) }
     }
 
     private func encender() {
@@ -200,7 +208,7 @@ final class CamaraSeguimiento: NSObject, ObservableObject, AVCaptureVideoDataOut
         cuadro += 1
         let persona = buscarPersona
         // Gestos: la mano cada `Gestos.cadaCuadros` cuadros. Si toca junto con la persona, va en la misma petición.
-        let tocaManos = buscarManos && cuadro % Gestos.cadaCuadros == 0
+        let tocaManos = buscarManos && cuadro % cadaManos == 0
         var vistas: [Gestos.Mano]?
         var r: Seguimiento.Recuadro?
         if persona && (rastreo == nil || cuadro % Seguimiento.detectarCada == 0) {

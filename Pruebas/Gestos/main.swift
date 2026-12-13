@@ -205,5 +205,24 @@ revisa(G.alSoltar("Apaga las luces", instruccion: true) == .instruccion("Apaga l
 revisa(G.alSoltar("   ", instruccion: false) == .nada && G.alSoltar("…", instruccion: false) == .nada, "sin palabras: no se manda nada")
 revisa(!G.notaCallar.isEmpty && !G.notaHabloYo.isEmpty && G.respondeAhora.hasPrefix("("), "las notas para Alma existen")
 
+// MARK: - Gestos en la pantalla (la página decide; la app solo pasa los puntos)
+
+let pg = G.paraPagina(mano(abierta, cx: 0.5, cy: 0.3))
+revisa(pg?.count == 30, "a la página: los 15 puntos, x e y (30 números)")
+revisa(cerca(pg?[0], 0.5, 0.001) && cerca(pg?[1], 0.7, 0.001), "a la página: la muñeca primero y con el origen arriba (y = 1 − y)")
+revisa(G.Punto.allCases.count == 15 && G.Punto.allCases[0] == .muneca && G.Punto.allCases[3] == .indicePunta,
+       "el orden es el mismo que el de la página (Hub js/sa-gestos-reglas.js, PUNTOS)")
+revisa((pg ?? []).allSatisfy { v in (v * 1000).rounded() / 1000 == v } && pg != nil, "a la página: redondeados a milésimas")
+revisa(G.paraPagina(mano(abierta, tapado: .indicePunta)) == nil && G.paraPagina(mano(abierta, l: 0.03)) == nil,
+       "una mano tapada o muy lejos no va a la página")
+let dosManos = [mano(abierta, cx: 0.3), mano(abierta, cx: 0.7)]
+revisa(G.manoPagina(dosManos, anterior: nil) == nil, "dos manos sin una que se venía siguiendo: ninguna va a la página")
+revisa(cerca(G.manoPagina(dosManos, anterior: G.P(x: 0.7, y: 0.3, confianza: 1))?.puntos.first, 0.7, 0.001),
+       "con una que se venía siguiendo: va esa")
+revisa(G.manoPagina([mano(abierta, aspecto: 288.0 / 352.0)], anterior: nil)?.aspecto == 0.818, "el aspecto de la imagen va con la mano")
+revisa(G.callaConManoAbierta(pantalla: false) && !G.callaConManoAbierta(pantalla: true),
+       "con Tu equipo a la vista la mano abierta entra un nivel (no calla a Alma); sin pantalla, la calla")
+revisa(G.pantallaCadaCuadros == 1, "con pantalla la mano se busca en cada cuadro")
+
 print(fallos == 0 ? "Gestos: todo bien." : "Gestos: \(fallos) fallos.")
 exit(fallos == 0 ? 0 : 1)
