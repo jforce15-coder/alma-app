@@ -417,10 +417,21 @@ final class ManosAlma {
     var arriba = document.elementFromPoint(x, y);
     if (arriba && arriba !== e && !e.contains(arriba) && !arriba.contains(e) && arriba.control !== e) {
       var cosa = arriba.closest(SEL) || arriba;
-      return { ok: false, tapado: true, tapado_por: rol(cosa) + ' · ' + (etiqueta(arriba.closest('div,section,aside,dialog') || arriba) || arriba.tagName.toLowerCase()), id_tapa: marcar(cosa),
+      return { ok: false, tapado: true, tapado_por: rol(cosa) + ' · ' + (etiqueta(arriba.closest('div,section,aside,dialog') || arriba) || arriba.tagName.toLowerCase()) + ' (pantalla de ' + innerWidth + ' × ' + innerHeight + ')', id_tapa: marcar(cosa),
         instruccion: 'Algo tapa ese elemento (un aviso o un banner). Ciérralo primero (tocar el id_tapa si es «cerrar», «ahora no» o una X) o bájale y vuelve a leer_pagina.' };
     }
     return { x: x, y: y, arriba: arriba };
+  }
+  /* Antes de rendirse: una barra fija (la de abajo del sitio, un encabezado) puede tapar el centro de la pantalla. Se
+     acomoda el elemento arriba, abajo o lo más cerca y se vuelve a mirar. Si igual queda tapado, lo dice. */
+  function alcanzar(e) {
+    var pto = tapado(e); if (!pto.tapado) return pto;
+    var modos = ['start', 'end', 'nearest'];
+    for (var i = 0; i < modos.length; i++) {
+      try { e.scrollIntoView({ block: modos[i], inline: 'nearest' }); } catch (x) {}
+      var otro = tapado(e); if (!otro.tapado) return otro;
+    }
+    return pto;
   }
   function despachar(e, p) {
     var d = p.arriba && e.contains(p.arriba) ? p.arriba : e;
@@ -626,7 +637,7 @@ final class ManosAlma {
     limpiarSenal();
     var antes = estado();
     try { e.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (x) {}
-    var pto = tapado(e); if (pto.tapado) return pto;
+    var pto = alcanzar(e); if (pto.tapado) return pto;
     despachar(e, pto);
     var luego = '';
     if (e.tagName === 'INPUT' && /checkbox|radio/.test(e.type)) luego = e.checked ? 'quedó marcada' : 'quedó sin marcar';

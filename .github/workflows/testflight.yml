@@ -782,6 +782,10 @@ jobs:
           # (PestanaAgente.ir, SesionesReglas.dondeVive); ningún contenedor se la quita a otro.
           ! grep -nE 'WebDeAgente\(web:|web\.superview !== v' Alma/*.swift || { echo "::error file=Alma/SesionesVista.swift::el contenedor no se lleva el WKWebView: usa WebDeAgente(tab:lugar:) y PestanaAgente.ir(_:) (SesionesReglas.dondeVive)"; exit 1; }
           grep -q 'SesionesReglas.dondeVive(pedido: lugar' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::PestanaAgente.acomodar decide el lugar con SesionesReglas.dondeVive"; exit 1; }
+          # La pantalla de trabajo (13-dic-2026: en la tarjeta chica del mosaico la barra de abajo del sitio tapaba los botones):
+          # el tamaño de la web lo pone un solo lugar, PestanaAgente.ajustar, con SesionesReglas.marco. Nada de web.frame a mano.
+          grep -q 'SesionesReglas.marco(ancho:' Alma/SesionAgente.swift && grep -q 'PestanaAgente.ajustar(web, a: destino)' Alma/SesionAgente.swift && grep -q 'PestanaAgente.ajustar(s, a: self)' Alma/SesionesVista.swift || { echo "::error file=Alma/SesionAgente.swift::el tamaño de la pestaña de agente lo pone PestanaAgente.ajustar (SesionesReglas.marco): pantalla de trabajo de tamaño real, en miniatura en la tarjeta"; exit 1; }
+          ! grep -nE 'web\.frame = |s\.frame = bounds' Alma/SesionAgente.swift Alma/SesionesVista.swift || { echo "::error file=Alma/SesionAgente.swift::no pongas el tamaño de la web a mano (web.frame = …): usa PestanaAgente.ajustar(web, a: destino), que le da pantalla de trabajo de tamaño real"; exit 1; }
 
       # «Te toca a ti» (Juan, 13-dic-2026): cuando uno de Los 4 necesita a Juan sale la ventanita sobre cualquier pantalla y,
       # en segundo plano, la notificación. Lógica pura y que la app la use (ventana propia, arranque, notificación).

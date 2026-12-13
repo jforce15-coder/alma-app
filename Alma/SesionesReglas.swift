@@ -226,6 +226,24 @@ enum SesionesReglas {
         if hay.contains(pedido) { return pedido }
         return hay.contains(.tarjeta) ? .tarjeta : nil
     }
+    /// La pantalla de trabajo de la pestaña (13-dic-2026: en la tarjeta del mosaico la página medía muy poco de alto y la
+    /// barra fija de abajo del sitio quedaba encima de los botones de arriba: el toque salía «tapado»). La página siempre
+    /// se dibuja en una pantalla de tamaño real, como mínimo la de un teléfono; en la tarjeta y en la miniatura del aviso
+    /// se ve en miniatura (misma proporción), nunca recortada ni apretada. A pantalla completa la usa Juan con el dedo y
+    /// en el garaje ocupa la ventana: ahí va a su tamaño, sin escala. Un contenedor sin tamaño todavía: el mínimo.
+    static let trabajoAncho = 390.0, trabajoAlto = 640.0
+    struct Marco: Equatable { let ancho: Double; let alto: Double; let escala: Double }
+    static func marco(ancho: Double, alto: Double, lugar: Lugar?) -> Marco {
+        guard ancho >= 1, alto >= 1 else { return Marco(ancho: trabajoAncho, alto: trabajoAlto, escala: 1) }
+        guard lugar == .tarjeta || lugar == .aviso else { return Marco(ancho: ancho, alto: alto, escala: 1) }
+        let e = min(1, ancho / trabajoAncho, alto / trabajoAlto)
+        return Marco(ancho: (ancho / e).rounded(), alto: (alto / e).rounded(), escala: e)
+    }
+    /// La versión que va en el latido: «1.4 (812)», con el número de compilación, corta (el Hub guarda 20 letras).
+    static func version(_ v: String?, compilacion: String?) -> String {
+        let a = (v ?? "").trimmingCharacters(in: .whitespaces), b = (compilacion ?? "").trimmingCharacters(in: .whitespaces)
+        return String((b.isEmpty ? a : a + " (" + b + ")").prefix(20))
+    }
     /// La página que la pestaña recuerda para volver a abrirla si la app se cerró (una actualización de TestFlight): solo
     /// https, sin la parte de después de «?» ni «#» (ahí pueden ir códigos de un inicio de sesión). nil = no se recuerda.
     static func paraRecordar(_ url: String?) -> String? {
