@@ -93,13 +93,25 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         for (k, c) in casas where c.vista == nil || c.vista === v { casas[k] = nil }
         acomodar()
     }
+    /// La web llena su contenedor con una pantalla de trabajo de tamaño real (SesionesReglas.marco): en la tarjeta chica
+    /// del mosaico se ve en miniatura, y la página sigue teniendo el alto de un teléfono para leer y tocar.
+    static func ajustar(_ web: UIView, a destino: UIView) {
+        let m = SesionesReglas.marco(ancho: Double(destino.bounds.width), alto: Double(destino.bounds.height), lugar: (destino as? CasaDeWeb)?.lugar)
+        let t = CGAffineTransform(scaleX: CGFloat(m.escala), y: CGFloat(m.escala))
+        let b = CGRect(x: 0, y: 0, width: CGFloat(m.ancho), height: CGFloat(m.alto))
+        let c = CGPoint(x: destino.bounds.midX, y: destino.bounds.midY)
+        // Con escala, el tamaño lo lleva este ajuste (CasaDeWeb.layoutSubviews); sin escala, también el contenedor al girar.
+        web.autoresizingMask = m.escala == 1 ? [.flexibleWidth, .flexibleHeight] : []
+        if web.transform != t { web.transform = t }
+        if web.bounds != b { web.bounds = b }
+        if web.center != c { web.center = c }
+    }
     func acomodar() {
         let hay = Set(casas.compactMap { $0.value.vista?.window != nil ? $0.key : nil })
         guard let destino = SesionesReglas.dondeVive(pedido: lugar, hay: hay).flatMap({ casas[$0]?.vista }) ?? Garaje.vista(),
               web.superview !== destino else { return }
         web.removeFromSuperview()
-        web.frame = destino.bounds
-        web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        PestanaAgente.ajustar(web, a: destino)
         destino.addSubview(web)
         enfocar()
     }
@@ -692,7 +704,11 @@ final class SesionesAgentes: ObservableObject {
     }
     func refrescar() { programar(0.1) }
 
-    static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "" }
+    /// La versión con su número de compilación («1.4 (812)»): así se ve si el iPad y el iPhone llevan la misma.
+    static var version: String {
+        let v = Bundle.main.infoDictionary
+        return SesionesReglas.version(v?["CFBundleShortVersionString"] as? String, compilacion: v?["CFBundleVersion"] as? String)
+    }
 
     private func hub(_ cuerpo: [String: Any], _ fin: @escaping ([String: Any]?) -> Void) {
         guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else {

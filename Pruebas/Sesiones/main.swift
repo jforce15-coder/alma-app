@@ -87,6 +87,21 @@ do {
     revisa(S.dondeVive(pedido: .aviso, hay: [.completa]) == nil && S.dondeVive(pedido: .tarjeta, hay: []) == nil, "sin su lugar ni la tarjeta: al garaje")
 }
 
+// La pantalla de trabajo de la pestaña (13-dic-2026: en la tarjeta chica la barra de abajo tapaba los botones de arriba)
+do {
+    let t = S.marco(ancho: 500, alto: 160, lugar: .tarjeta)
+    revisa(t.escala == 0.25 && t.alto == 640 && t.ancho == 2000, "en la tarjeta chica del mosaico la página conserva el alto de un teléfono y se ve en miniatura")
+    revisa(abs(t.ancho * t.escala - 500) < 1 && abs(t.alto * t.escala - 160) < 1, "la miniatura llena justo su tarjeta")
+    revisa(S.marco(ancho: 1000, alto: 700, lugar: .tarjeta) == S.Marco(ancho: 1000, alto: 700, escala: 1), "una tarjeta grande: su tamaño, sin escala")
+    let f = S.marco(ancho: 300, alto: 700, lugar: .aviso)
+    revisa(f.ancho == 390 && f.escala < 1 && f.alto > 700, "una miniatura angosta: el ancho de un teléfono")
+    revisa(S.marco(ancho: 350, alto: 200, lugar: .completa) == S.Marco(ancho: 350, alto: 200, escala: 1), "a pantalla completa la toca Juan: nunca en miniatura")
+    revisa(S.marco(ancho: 800, alto: 300, lugar: nil).escala == 1, "en el garaje ocupa la ventana, sin escala")
+    revisa(S.marco(ancho: 0, alto: 0, lugar: .tarjeta) == S.Marco(ancho: 390, alto: 640, escala: 1), "un contenedor sin tamaño todavía: el mínimo, sin dividir entre cero")
+    revisa(S.version("1.4", compilacion: "812") == "1.4 (812)" && S.version("1.4", compilacion: nil) == "1.4" && S.version(nil, compilacion: nil) == "", "la versión del latido lleva la compilación")
+    revisa(S.version("1.4.10", compilacion: "20261213045959").count <= 20, "la versión del latido cabe en lo que guarda el Hub")
+}
+
 // La página que se recuerda al volver a abrir la app
 do {
     revisa(S.paraRecordar("https://www.airbnb.com/hosting/listings?code=123#x") == "https://www.airbnb.com/hosting/listings", "se recuerda la página sin lo de después de ? ni #")

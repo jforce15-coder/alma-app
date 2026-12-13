@@ -297,6 +297,6 @@ final class CasaDeWeb: UIView {
     }
     override func layoutSubviews() {
         super.layoutSubviews()
-        for s in subviews where s.frame != bounds { s.frame = bounds }
+        for s in subviews { PestanaAgente.ajustar(s, a: self) }
     }
 }
