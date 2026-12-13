@@ -34,9 +34,9 @@ struct SesionesVista: View {
             TeToca.shared.panelAbierto = false   // «Te toca a ti» vuelve a salir como ventanita fuera de esta pantalla
         }
         .onReceive(NotificationCenter.default.publisher(for: Bandeja.cambio)) { _ in bandeja = Bandeja.shared.archivos.count }
-        .confirmationDialog("¿Borrar la sesión de esta pestaña?", isPresented: Binding(get: { borrar != nil }, set: { if !$0 { borrar = nil } }), titleVisibility: .visible) {
+        .confirmationDialog("¿Borrar la sesión de las pestañas?", isPresented: Binding(get: { borrar != nil }, set: { if !$0 { borrar = nil } }), titleVisibility: .visible) {
             Button("Borrar la sesión", role: .destructive) { if let r = borrar { agentes.pestana(r)?.borrarSesion {} }; borrar = nil }
-        } message: { Text("Se olvidan los inicios de sesión de esta pestaña (tendrás que volver a entrar).") }
+        } message: { Text("Las pestañas de Alma comparten la sesión: se olvidan los inicios de sesión de todas (tendrás que volver a entrar una vez).") }
         .confirmationDialog("¿Vaciar la bandeja del aparato?", isPresented: $vaciar, titleVisibility: .visible) {
             Button("Vaciar bandeja", role: .destructive) { Bandeja.shared.vaciar() }
         } message: { Text("Se borran los archivos que bajaron las pestañas (se vacía sola a las 24 h).") }

@@ -3,7 +3,8 @@ import Foundation
 /// Reglas puras de las Sesiones de los 4 (Hub apps-script/sesiones.js; specs/2026-12-12-sesiones-de-los-4).
 /// Sin iOS ni WebKit: se prueban solas (Pruebas/Sesiones). Las usan SesionAgente.swift y SesionesVista.swift.
 /// Juan, 12-dic-2026: «ni siquiera tengamos que usar Safari, sino que adentro de Alma App tengamos las cuatro pestañas».
-///  · Cuatro pestañas de agente, una por cada uno de Los 4, cada una con su propio almacén de sitio (UUID fijo por rol).
+///  · Cuatro pestañas de agente, una por cada uno de Los 4, y un solo almacén de sitio para todas (`almacen`): el login se
+///    hace una vez y lo usan las cuatro (Juan, 13-dic-2026).
 ///  · El Hub manda PASOS de una lista cerrada, nunca código: la app solo corre estos (`validar` se niega a lo demás).
 ///  · Pausa de privacidad: con una contraseña, un código, una tarjeta o un captcha a la vista, de esa pestaña no sale nada
 ///    al Hub (ni texto, ni elementos, ni captura): solo «te toca» con el motivo y el sitio (`salida`).
@@ -36,16 +37,6 @@ enum SesionesReglas {
             case .revisor: return 0xC9D2EA
             }
         }
-        /// El almacén de sitio de cada pestaña (WKWebsiteDataStore(forIdentifier:)): fijo por rol, así la sesión queda
-        /// guardada de una vez a otra y nunca se mezcla con la de Juan (.default()) ni con la de otro rol.
-        var almacen: UUID {
-            switch self {
-            case .coordinador: return UUID(uuidString: "5E510A04-0001-4C4F-9A11-0000000000C0")!
-            case .buscador: return UUID(uuidString: "5E510A04-0002-4C4F-9A11-0000000000B0")!
-            case .navegador: return UUID(uuidString: "5E510A04-0003-4C4F-9A11-0000000000A0")!
-            case .revisor: return UUID(uuidString: "5E510A04-0004-4C4F-9A11-0000000000D0")!
-            }
-        }
         /// El Coordinador reparte (no navega); el Revisor solo mira.
         var pasos: Set<String> {
             switch self {
@@ -55,6 +46,19 @@ enum SesionesReglas {
             }
         }
     }
+
+    // MARK: - El almacén de las pestañas
+
+    /// El almacén de sitio de las pestañas de agente (el identificador del WKWebsiteDataStore), UNO para todas. Juan, 13-dic-2026:
+    /// «Le hago el login de Airbnb, termina una tarea y en la nueva sesión de navegación me lo vuelve a pedir… Que solo se
+    /// tenga que hacer login una vez.» Antes cada rol tenía el suyo: si la tarea siguiente la tomaba otro agente, el sitio
+    /// pedía entrar de nuevo. Es el UUID que era del Navegador, así los logins que ya había ahí siguen. Nunca es el almacén
+    /// de Juan (.default()). No vuelvas a separarlo por rol: Juan tendría que entrar una vez por agente.
+    static let almacen = UUID(uuidString: "5E510A04-0003-4C4F-9A11-0000000000A0")!
+    /// Los almacenes que tenían el Coordinador, el Buscador y el Revisor antes del 13-dic-2026: sus logins pasan una vez al
+    /// único y luego se borran (AlmacenAgentes.unirViejos).
+    static let almacenesViejos = ["5E510A04-0001-4C4F-9A11-0000000000C0", "5E510A04-0002-4C4F-9A11-0000000000B0",
+                                  "5E510A04-0004-4C4F-9A11-0000000000D0"].compactMap(UUID.init(uuidString:))
 
     // MARK: - Los pasos (la lista cerrada)
 
