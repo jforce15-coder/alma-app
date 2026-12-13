@@ -69,5 +69,19 @@ do {
     revisa(S.estado("durmiendo", espera: "aprobacion", pausa: false) == "Espera tu sí" && S.estado("trabajando", espera: "", pausa: true) == "Te toca a ti", "la pastilla de estado")
 }
 
+// Dónde vive la pestaña viva (Juan, 13-dic-2026: «la abro y sale en blanco»)
+do {
+    revisa(S.dondeVive(pedido: .completa, hay: [.tarjeta, .completa]) == .completa, "abierta a pantalla completa: la pestaña va a la pantalla completa aunque la tarjeta siga en pantalla")
+    revisa(S.dondeVive(pedido: .tarjeta, hay: [.tarjeta, .completa]) == .tarjeta, "al minimizar vuelve a la tarjeta aunque la pantalla completa todavía se esté yendo")
+    revisa(S.dondeVive(pedido: .completa, hay: [.tarjeta]) == .tarjeta, "mientras la pantalla completa no llega, se queda en la tarjeta (nunca en un lugar que no está)")
+    revisa(S.dondeVive(pedido: .aviso, hay: [.completa]) == nil && S.dondeVive(pedido: .tarjeta, hay: []) == nil, "sin su lugar ni la tarjeta: al garaje")
+}
+
+// La página que se recuerda al volver a abrir la app
+do {
+    revisa(S.paraRecordar("https://www.airbnb.com/hosting/listings?code=123#x") == "https://www.airbnb.com/hosting/listings", "se recuerda la página sin lo de después de ? ni #")
+    revisa(S.paraRecordar("http://www.airbnb.com/") == nil && S.paraRecordar("about:blank") == nil && S.paraRecordar(nil) == nil && S.paraRecordar("") == nil, "solo https")
+}
+
 print(fallos == 0 ? "OK: Sesiones de los 4" : "FALLARON \(fallos)")
 exit(fallos == 0 ? 0 : 1)
