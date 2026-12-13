@@ -28,7 +28,11 @@ struct SesionesVista: View {
                 .padding(.horizontal, 16)
             }
         }
-        .onAppear { agentes.refrescar() }
+        .onAppear { agentes.refrescar(); TeToca.shared.panelAbierto = true }
+        .onDisappear {
+            for t in agentes.pestanas.values where t.lugar == .completa { t.ir(.tarjeta) }
+            TeToca.shared.panelAbierto = false   // «Te toca a ti» vuelve a salir como ventanita fuera de esta pantalla
+        }
         .onReceive(NotificationCenter.default.publisher(for: Bandeja.cambio)) { _ in bandeja = Bandeja.shared.archivos.count }
         .confirmationDialog("¿Borrar la sesión de esta pestaña?", isPresented: Binding(get: { borrar != nil }, set: { if !$0 { borrar = nil } }), titleVisibility: .visible) {
             Button("Borrar la sesión", role: .destructive) { if let r = borrar { agentes.pestana(r)?.borrarSesion {} }; borrar = nil }
@@ -90,9 +94,11 @@ struct SesionesVista: View {
     }
 
     private func abrir(_ rol: SesionesReglas.Rol) {
+        agentes.pestana(rol)?.ir(.completa)   // la pestaña viva pasa a la pantalla completa (y solo ahí se toca)
         withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { arrastre = 0; abierta = rol }
     }
     private func minimizar() {
+        if let r = abierta { agentes.pestanas[r]?.ir(.tarjeta) }
         withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { abierta = nil; arrastre = 0 }
     }
 
@@ -109,7 +115,7 @@ struct SesionesVista: View {
             cabeza(rol, d)
             ZStack {
                 if let tab = agentes.pestana(rol) {
-                    WebDeAgente(web: tab.web).allowsHitTesting(false)
+                    PestanaViva(tab: tab, lugar: .tarjeta).allowsHitTesting(false)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 } else {
                     RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.6))
@@ -160,8 +166,11 @@ struct SesionesVista: View {
     /// «Te toca a ti» y «¿Borro…?» encima de la pestaña.
     @ViewBuilder
     private func avisos(_ rol: SesionesReglas.Rol, _ d: [String: Any], chico: Bool) -> some View {
-        let local = agentes.pestanas[rol]?.privada
-        let pausa = (d["pausa"] as? [String: Any])?["aviso"] as? String ?? local?.aviso
+        // Lo que ve la pestaña de este aparato, con la frase del modo enfoque (EnfoqueReglas.frase: la misma del Hub y de Safari).
+        let tab = agentes.pestanas[rol]
+        let local = (tab?.privada?.rawValue ?? tab?.deJuan).flatMap(EnfoqueReglas.Motivo.init(rawValue:))
+            .map { EnfoqueReglas.frase($0, sitio: SesionesReglas.sitio(tab?.direccion ?? "")) + "." }
+        let pausa = (d["pausa"] as? [String: Any])?["aviso"] as? String ?? local
         let pide = d["pide"] as? [String: Any]
         VStack {
             Spacer()
@@ -169,7 +178,7 @@ struct SesionesVista: View {
                 aviso(color: .almaCoral) {
                     Text("Te toca a ti").font(.system(size: 14, weight: .semibold))
                     Text(pausa + (chico ? " Toca para abrir la pestaña." : " Los agentes no miran.")).font(.system(size: 13))
-                    if !chico { Button("Listo") { agentes.listo(rol) }.buttonStyle(.borderedProminent).tint(.almaCoral) }
+                    if !chico { Button("Listo, sigue") { agentes.listo(rol) }.buttonStyle(.borderedProminent).tint(.almaCoral) }
                 }
             } else if let pide {
                 let n = { (k: String) in (pide[k] as? NSNumber)?.intValue ?? 0 }
@@ -215,7 +224,8 @@ struct SesionesVista: View {
             .foregroundStyle(Color.almaTinta)
             ZStack {
                 if let tab = agentes.pestana(rol) {
-                    WebDeAgente(web: tab.web).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    PestanaViva(tab: tab, lugar: .completa).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .onAppear { tab.recuperar(hub: d["url"] as? String) }
                 } else {
                     RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.6))
                         .overlay(Text("El Coordinador no navega: reparte el trabajo y junta lo que entregan los otros tres.")
@@ -243,20 +253,50 @@ struct SesionesVista: View {
     }
 }
 
-/// La pestaña de un agente dentro de SwiftUI: el mismo WKWebView pasa de la tarjeta a la pantalla completa (vive en una
-/// sola vista a la vez).
+/// La pestaña viva de un agente en un lugar (tarjeta o pantalla completa) y, si está en blanco, lo dice.
+struct PestanaViva: View {
+    @ObservedObject var tab: PestanaAgente
+    let lugar: SesionesReglas.Lugar
+    var body: some View {
+        ZStack {
+            WebDeAgente(tab: tab, lugar: lugar)
+            if tab.enBlanco {
+                VStack(spacing: 6) {
+                    if tab.cargando { ProgressView() }
+                    Text(tab.cargando ? "Abriendo la pestaña…" : "Pestaña en blanco: el agente todavía no abrió nada aquí.")
+                        .font(.system(size: 14)).foregroundStyle(Color.almaTinta.opacity(0.6)).multilineTextAlignment(.center)
+                }
+                .padding(16).allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+/// La pestaña de un agente dentro de SwiftUI. El mismo WKWebView vive en una sola vista a la vez y el lugar lo decide la
+/// pestaña (PestanaAgente.ir, SesionesReglas.dondeVive): este contenedor nunca se lo quita a otro. Antes, la tarjeta que se
+/// iba se lo llevaba de vuelta y la pantalla completa quedaba en blanco y sin nada que tocar (Juan, 13-dic-2026).
 struct WebDeAgente: UIViewRepresentable {
-    let web: WKWebView
-    func makeUIView(context: Context) -> UIView {
-        let v = UIView(); v.backgroundColor = .white; v.clipsToBounds = true
-        poner(en: v)
+    let tab: PestanaAgente
+    let lugar: SesionesReglas.Lugar
+    func makeUIView(context: Context) -> CasaDeWeb {
+        let v = CasaDeWeb(); v.backgroundColor = .white; v.clipsToBounds = true
+        v.tab = tab; v.lugar = lugar
         return v
     }
-    func updateUIView(_ v: UIView, context: Context) { if web.superview !== v { poner(en: v) } }
-    private func poner(en v: UIView) {
-        web.removeFromSuperview()
-        web.frame = v.bounds
-        web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        v.addSubview(web)
+    func updateUIView(_ v: CasaDeWeb, context: Context) { v.tab = tab; v.lugar = lugar; tab.casa(v, en: lugar) }
+    static func dismantleUIView(_ v: CasaDeWeb, coordinator: ()) { v.tab?.soltar(v) }
+}
+
+/// El contenedor: avisa a la pestaña cuando entra o sale de la pantalla y ajusta la web a su tamaño.
+final class CasaDeWeb: UIView {
+    weak var tab: PestanaAgente?
+    var lugar: SesionesReglas.Lugar = .tarjeta
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { tab?.casa(self, en: lugar) } else { tab?.soltar(self) }
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        for s in subviews where s.frame != bounds { s.frame = bounds }
     }
 }

@@ -82,6 +82,11 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
         if (u["joule"] as? String) == "joule.fin" { DispatchQueue.main.async { CoccionJoule.shared.pararAlarma() }; fin(); return }
         // Tocaron el fin de un Temporizador con Alma: ya se enteró; calla la alarma (y la bocina) (Temporizadores.swift).
         if u["temporizador"] is String { Temporizadores.shared.pararAlarma(); fin(); return }
+        // «Te toca a ti» (TeToca.swift): abre la pestaña del agente que necesita a Juan.
+        if let rol = u["tetoca"] as? String {
+            if r.actionIdentifier != UNNotificationDismissActionIdentifier { DispatchQueue.main.async { TeToca.shared.desdeNotificacion(rol) } }
+            fin(); return
+        }
         if r.actionIdentifier != UNNotificationDismissActionIdentifier, let d = NotifPush.destino(u) {
             let titulo = NotifPush.datos(u)?.titulo ?? (u["titulo"] as? String ?? "")
             let texto = NotifPush.pregunta(titulo: titulo)

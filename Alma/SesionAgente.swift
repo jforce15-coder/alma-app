@@ -28,6 +28,12 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// La pausa de privacidad de esta pestaña (lo que ve el detector, Navegador.jsPrivada).
     @Published private(set) var privada: NavegadorReglas.Motivo?
     private var senales = NavegadorReglas.Senales()
+    /// Lo que ve el modo enfoque (EnfoqueReglas.script, vigilar): la página de entrar, el pago o dar acceso.
+    private var visto = EnfoqueReglas.Visto()
+    /// Lo que es de Juan sin ser pantalla privada (el pago, dar acceso): para «Te toca a ti» (TeToca.swift).
+    @Published private(set) var deJuan: String?
+    /// Para qué quedó preparada la pantalla (motivo, paso, página): no se repite en cada aviso; nil = suelta.
+    private var enfocadaPara: String?
     /// «Listo» de Juan en esta página: ya se puede leer aunque el campo siga ahí (salvo con el cursor en él o un captcha).
     private var liberada: String?
     private var tope = NavegadorReglas.Tope()
@@ -47,7 +53,15 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         uc.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaPrivada")
         uc.addUserScript(WKUserScript(source: Navegador.jsPrivada + "\n;window.__almaPrivadaVigilar && __almaPrivadaVigilar();",
                                       injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        // Modo enfoque (Juan, 13-dic-2026): la misma pieza que el userscript de Safari (EnfoqueReglas.script). Avisa cuando
+        // le toca a Juan y, con la pestaña a su vista, deja solo el formulario con el cursor listo. Nunca escribe ni paga.
+        uc.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaEnfoque")
+        uc.addUserScript(WKUserScript(source: EnfoqueReglas.script + "\n;window.__almaEnfoque && window.__almaEnfoque.vigilar();",
+                                      injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         uc.addUserScript(WKUserScript(source: LecturaPagina.jsVigia, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+        // Avisos de cookies (Juan, 13-dic-2026): la pestaña los acepta o cierra sola, sin despertar a Juan; nunca pagos,
+        // cuentas, términos ni permisos (CookiesReglas.tocar). También en los marcos: muchos avisos viven en un iframe.
+        uc.addUserScript(WKUserScript(source: CookiesReglas.js, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient))
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
@@ -56,6 +70,56 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             web.observe(\.title, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.titulo = w.title ?? "" } },
             web.observe(\.isLoading, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.cargando = w.isLoading } },
         ]
+        // Si la app se cerró (una actualización de TestFlight), la pestaña vuelve a la última página: la sesión (cookies)
+        // sigue en su almacén, pero sin esto quedaba en blanco y Juan no tenía nada que tocar.
+        if let u = UserDefaults.standard.string(forKey: recuerdo).flatMap(URL.init(string:)) { web.load(URLRequest(url: u)) }
+    }
+
+    // MARK: - Dónde vive la pestaña (Juan, 13-dic-2026: «la abro y sale en blanco… no me deja ingresar»)
+
+    /// El lugar que se pidió (SesionesReglas.dondeVive): la tarjeta, la pantalla completa o el aviso «Te toca a ti».
+    private(set) var lugar: SesionesReglas.Lugar = .tarjeta
+    private struct Casa { weak var vista: UIView? }
+    private var casas: [SesionesReglas.Lugar: Casa] = [:]
+
+    /// Pide que la pestaña viva se vea en ese lugar (al abrir la tarjeta, al minimizar).
+    func ir(_ l: SesionesReglas.Lugar) { lugar = l; acomodar() }
+    /// Un contenedor de ese lugar está listo (WebDeAgente). Solo lo recibe si es el lugar pedido: nunca se la quita a otro.
+    func casa(_ v: UIView, en l: SesionesReglas.Lugar) { casas[l] = Casa(vista: v); acomodar() }
+    /// Un contenedor se fue: si tenía la pestaña, pasa a otro lugar o al garaje.
+    func soltar(_ v: UIView) {
+        for (k, c) in casas where c.vista == nil || c.vista === v { casas[k] = nil }
+        acomodar()
+    }
+    func acomodar() {
+        let hay = Set(casas.compactMap { $0.value.vista?.window != nil ? $0.key : nil })
+        guard let destino = SesionesReglas.dondeVive(pedido: lugar, hay: hay).flatMap({ casas[$0]?.vista }) ?? Garaje.vista(),
+              web.superview !== destino else { return }
+        web.removeFromSuperview()
+        web.frame = destino.bounds
+        web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        destino.addSubview(web)
+        enfocar()
+    }
+
+    /// Modo enfoque: con la pestaña a la vista de Juan (pantalla completa o abierta desde «Te toca a ti») y algo que le
+    /// toca, esconde lo que estorba y pone el cursor en el primer campo; si no, la página vuelve a ser la de siempre.
+    private func enfocar() {
+        let aLaVista = web.superview != nil && web.superview === casas[lugar]?.vista && lugar != .tarjeta
+        let si = EnfoqueReglas.enfocar(aLaVista: aLaVista, privada: privada != nil, visto: visto)
+        let para = si ? [visto.motivo, visto.paso, privada?.rawValue ?? "", direccion].joined(separator: "|") : nil
+        guard para != enfocadaPara else { return }
+        enfocadaPara = para
+        web.evaluateJavaScript(si ? EnfoqueReglas.preparar : EnfoqueReglas.soltar, in: nil, in: .defaultClient, completionHandler: nil)
+    }
+
+    /// La página que recuerda esta pestaña (SesionesReglas.paraRecordar: https, sin «?» ni «#»). Solo en el aparato.
+    private var recuerdo: String { "alma.pestana.ultima." + rol.rawValue }
+    /// Al abrirla a pantalla completa en blanco: vuelve a la última página (la suya o la que sabe el Hub).
+    func recuperar(hub: String?) {
+        guard enBlanco, !corriendo, !cargando else { return }
+        let r = SesionesReglas.paraRecordar(UserDefaults.standard.string(forKey: recuerdo)) ?? SesionesReglas.paraRecordar(hub)
+        if let r, let u = URL(string: r) { web.load(URLRequest(url: u)) }
     }
 
     var enBlanco: Bool { web.url == nil || direccion == "about:blank" }
@@ -63,6 +127,11 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     // MARK: - Pausa de privacidad
 
     func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) {
+        if m.name == "almaEnfoque", m.frameInfo.isMainFrame, let d = m.body as? [String: Any] {
+            visto = EnfoqueReglas.Visto(motivo: d["motivo"] as? String ?? "", paso: d["paso"] as? String ?? "")
+            revisarPrivada()
+            return
+        }
         guard m.name == "almaPrivada", m.frameInfo.isMainFrame, let d = m.body as? [String: Any] else { return }
         let si = { (k: String) in (d[k] as? Bool) ?? false }
         senales = NavegadorReglas.Senales(clave: si("clave"), codigo: si("codigo"), tarjeta: si("tarjeta"), captcha: si("captcha"), enfocado: si("enfocado"))
@@ -71,8 +140,14 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     }
     private func revisarPrivada() {
         if let l = liberada, l != direccion { liberada = nil }
-        let m = enBlanco ? nil : NavegadorReglas.pausar(senales, liberada: liberada != nil)
+        // La página de entrar (todavía sin contraseña a la vista) también es de Juan: cuenta como una contraseña.
+        var s = senales
+        if visto.entrar { s.clave = true }
+        let m = enBlanco ? nil : NavegadorReglas.pausar(s, liberada: liberada != nil)
         if m != privada { privada = m }
+        let j = enBlanco ? nil : visto.deJuan
+        if j != deJuan { deJuan = j }
+        enfocar()
     }
     /// Juan terminó la pantalla privada (escribió la contraseña, el código o resolvió el captcha) y tocó «Listo».
     func listo() { liberada = direccion; senales.enfocado = false; revisarPrivada() }
@@ -330,12 +405,38 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         if navigationAction.targetFrame == nil, let u = navigationAction.request.url, ["http", "https"].contains(u.scheme?.lowercased() ?? "") { webView.load(URLRequest(url: u)) }
         return nil
     }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { revisarPrivada() }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        enfocadaPara = nil   // documento nuevo: lo preparado se fue con el anterior
+        revisarPrivada()
+        if privada == nil, let r = SesionesReglas.paraRecordar(direccion) { UserDefaults.standard.set(r, forKey: recuerdo) }
+    }
 
     /// «Borrar la sesión»: se olvida todo lo de esta pestaña (logins, cookies, caché).
     func borrarSesion(_ fin: @escaping () -> Void) {
         web.load(URLRequest(url: URL(string: "about:blank")!))
+        UserDefaults.standard.removeObject(forKey: recuerdo)
         web.configuration.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { fin() }
+    }
+}
+
+// MARK: - El garaje
+
+/// Donde espera una pestaña viva que no se está mirando: en la ventana de la app, detrás de todo y sin toques. Así sigue
+/// dibujándose (un WKWebView fuera de la ventana se queda quieto y su captura sale en blanco).
+enum Garaje {
+    private static weak var caja: UIView?
+    static func vista() -> UIView? {
+        if let c = caja, c.window != nil { return c }
+        let ventanas = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+        guard let w = ventanas.first(where: { $0.isKeyWindow && $0.windowLevel == .normal }) ?? ventanas.first(where: { $0.windowLevel == .normal }) else { return nil }
+        let c = UIView(frame: w.bounds)
+        c.isUserInteractionEnabled = false
+        c.accessibilityElementsHidden = true
+        c.clipsToBounds = true
+        c.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        w.insertSubview(c, at: 0)
+        caja = c
+        return c
     }
 }
 
@@ -437,6 +538,7 @@ final class SesionesAgentes: ObservableObject {
             nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.programar(0.5) }
             nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in self?.reloj?.invalidate(); self?.reloj = nil }
             self.programar(2)
+            TeToca.shared.arrancar()   // «Te toca a ti»: la ventanita sobre cualquier pantalla (TeToca.swift)
         }
     }
     private func programar(_ s: TimeInterval) {

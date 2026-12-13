@@ -14,7 +14,7 @@ typealias S = SesionesReglas
 do {
     let ids = Set(S.Rol.allCases.map { $0.almacen })
     revisa(ids.count == 4, "cada uno de los 4 tiene su propio almacén de sitio")
-    revisa(S.Rol.coordinador.colorHex == 0xF28C38 && S.Rol.buscador.colorHex == 0x3DBE7A && S.Rol.navegador.colorHex == 0x3D8BF2 && S.Rol.revisor.colorHex == 0xF4F2EE, "naranja, verde, azul y blanco")
+    revisa(S.Rol.coordinador.colorHex == 0xFF8A3D && S.Rol.buscador.colorHex == 0x3DCB78 && S.Rol.navegador.colorHex == 0x4C8DFF && S.Rol.revisor.colorHex == 0xC9D2EA, "naranja, verde, azul y blanco (los de js/alma-cuatro-colores.js del Hub)")
     revisa(S.Rol.coordinador.pasos.isEmpty && !S.Rol.revisor.pasos.contains("tocar") && S.Rol.navegador.pasos.contains("adjuntar"), "el Coordinador no navega, el Revisor solo mira, el Navegador hace todo")
 }
 
@@ -67,6 +67,20 @@ do {
     revisa(S.historial(["1", "2", "3", "4", "5", "6", "7"]).count == 5, "el historial muestra las últimas 5 cosas")
     revisa(S.minimiza(arrastre: -150, velocidad: 0) && S.minimiza(arrastre: -20, velocidad: -1000) && !S.minimiza(arrastre: -40, velocidad: -100), "deslizar hacia arriba minimiza")
     revisa(S.estado("durmiendo", espera: "aprobacion", pausa: false) == "Espera tu sí" && S.estado("trabajando", espera: "", pausa: true) == "Te toca a ti", "la pastilla de estado")
+}
+
+// Dónde vive la pestaña viva (Juan, 13-dic-2026: «la abro y sale en blanco»)
+do {
+    revisa(S.dondeVive(pedido: .completa, hay: [.tarjeta, .completa]) == .completa, "abierta a pantalla completa: la pestaña va a la pantalla completa aunque la tarjeta siga en pantalla")
+    revisa(S.dondeVive(pedido: .tarjeta, hay: [.tarjeta, .completa]) == .tarjeta, "al minimizar vuelve a la tarjeta aunque la pantalla completa todavía se esté yendo")
+    revisa(S.dondeVive(pedido: .completa, hay: [.tarjeta]) == .tarjeta, "mientras la pantalla completa no llega, se queda en la tarjeta (nunca en un lugar que no está)")
+    revisa(S.dondeVive(pedido: .aviso, hay: [.completa]) == nil && S.dondeVive(pedido: .tarjeta, hay: []) == nil, "sin su lugar ni la tarjeta: al garaje")
+}
+
+// La página que se recuerda al volver a abrir la app
+do {
+    revisa(S.paraRecordar("https://www.airbnb.com/hosting/listings?code=123#x") == "https://www.airbnb.com/hosting/listings", "se recuerda la página sin lo de después de ? ni #")
+    revisa(S.paraRecordar("http://www.airbnb.com/") == nil && S.paraRecordar("about:blank") == nil && S.paraRecordar(nil) == nil && S.paraRecordar("") == nil, "solo https")
 }
 
 print(fallos == 0 ? "OK: Sesiones de los 4" : "FALLARON \(fallos)")

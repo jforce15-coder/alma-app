@@ -49,6 +49,19 @@ enum PruebaGuiadaReglas {
     /// Cuánto se escucha como mucho (s), dentro de lo razonable.
     static func tope(_ segundos: Double) -> Double { min(20, max(3, segundos.isFinite ? segundos : 8)) }
 
+    /// La esfera de encargo del inicio (Hub, js/sa-esfera.js; Juan, 13-dic-2026): mientras Juan la sostiene y habla, la página
+    /// escribe lo que va diciendo. Si el escuchar pidió `parciales: true`, cada cambio va como «oyendo» (nil si no lo pidió,
+    /// si no hay texto o si es lo mismo de antes). Una página que no lo pide sigue recibiendo solo el «oido» del final.
+    static func oyendo(id: String, texto: String, antes: String, pedido: Bool) -> [String: Any]? {
+        let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard pedido, !id.isEmpty, !t.isEmpty, t != antes.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        return ["tipo": "oyendo", "id": id, "texto": String(t.prefix(500))]
+    }
+
+    /// «soltar»: Juan levantó el dedo. Se cierra YA con lo que se oyó (sin esperar el silencio de 1,6 s), solo si es el mismo
+    /// escuchar que sigue abierto; un soltar viejo o de otro id no corta nada.
+    static func soltar(id: String, abierto: String?) -> Bool { !id.isEmpty && id == abierto }
+
     enum Cierre: Equatable { case sigue, listo, nada }
     /// Ya dijo algo y lleva 1,6 s callado → listo; sin decir nada hasta el tope → nada.
     static func cierre(oido: String, desdeInicio: Double, desdeCambio: Double, tope: Double) -> Cierre {

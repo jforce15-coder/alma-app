@@ -1,0 +1,27 @@
+// Pruebas del encargo en espera (Alma/EncargoEsperaReglas.swift; Hub, guardia 13-dic-2026, Decisión 054).
+//   swiftc Alma/ComandoInterno.swift Alma/FiltroVoz.swift Alma/EncargoEsperaReglas.swift Pruebas/EncargoEspera/main.swift -o /tmp/encargo-espera && /tmp/encargo-espera
+// Las corre el robot en cada PR (testflight.yml, «Probar el encargo en espera»).
+import Foundation
+
+var fallos = 0
+func revisa(_ ok: Bool, _ que: String, linea: Int = #line) {
+    if ok { print("✓ " + que) } else { fallos += 1; print("✗ " + que + " (línea \(linea))") }
+}
+let relleno = "Sigo en eso, ya casi tengo la respuesta completa."
+revisa(EncargoEsperaReglas.callar(relleno, enEspera: true, trasSilencio: true), "en espera y tras un silencio, «Sigo en eso, ya casi…» no suena (la 1.ª vez)")
+revisa(!EncargoEsperaReglas.callar(relleno, enEspera: true, trasSilencio: false), "si Juan habló, sí suena")
+revisa(!EncargoEsperaReglas.callar(relleno, enEspera: false, trasSilencio: true), "fuera de espera, sí suena")
+revisa(!EncargoEsperaReglas.callar("Listo: el huésped llega mañana a las 3 y ya pagó el depósito, así que solo falta mandarle el código de la puerta.", enEspera: true, trasSilencio: true), "una respuesta con el resultado sí suena")
+revisa(!EncargoEsperaReglas.callar("¿Quieres que le escriba al equipo de limpieza?", enEspera: true, trasSilencio: true), "una pregunta normal sí suena")
+revisa(EncargoEsperaReglas.esRelleno("Todavía no me responde, Juan."), "«todavía no me responde» es relleno")
+revisa(!EncargoEsperaReglas.esRelleno("Ya casi " + String(repeating: "algo nuevo ", count: 10)), "largo (18 palabras o más) no es relleno")
+let t0 = Date()
+revisa(EncargoEsperaReglas.activa(desde: t0, ahora: t0.addingTimeInterval(599)), "activa a los 599 s")
+revisa(!EncargoEsperaReglas.activa(desde: t0, ahora: t0.addingTimeInterval(600)), "vence a los 600 s")
+revisa(!EncargoEsperaReglas.activa(desde: nil, ahora: t0), "sin encargo no está activa")
+revisa(EncargoEsperaReglas.puedeDecirResultado(enEspera: true, resultado: true, llamadaConAlma: true), "el resultado entra a la llamada")
+revisa(!EncargoEsperaReglas.puedeDecirResultado(enEspera: true, resultado: false, llamadaConAlma: true), "un aviso que no es resultado no entra")
+revisa(!EncargoEsperaReglas.puedeDecirResultado(enEspera: false, resultado: true, llamadaConAlma: true), "sin espera no entra por aquí")
+
+print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallaron.")
+exit(fallos == 0 ? 0 : 1)

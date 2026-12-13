@@ -489,6 +489,13 @@ jobs:
         run: |
           xcrun swiftc Alma/ComandoInterno.swift Alma/FiltroVoz.swift Pruebas/FiltroVoz/main.swift -o /tmp/filtro-voz
           /tmp/filtro-voz
+      # Encargo en espera (Hub, guardia 13-dic-2026, Decisión 054): Alma no rellena los silencios mientras espera un encargo
+      # y su resultado entra a la llamada. Lógica pura.
+      - name: Probar el encargo en espera
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/ComandoInterno.swift Alma/FiltroVoz.swift Alma/EncargoEsperaReglas.swift Pruebas/EncargoEspera/main.swift -o /tmp/encargo-espera
+          /tmp/encargo-espera
       # Despedida única (Juan, 19-nov-2026): qué es una despedida de Alma y cuándo cuelga la app si nadie responde. Lógica pura.
       - name: Probar la despedida única
         if: env.SUBIR != 'true'
@@ -771,6 +778,43 @@ jobs:
           ! grep -nE 'evaluateJavaScript\((datos|p\[|accion)' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::la app nunca corre texto que manda el Hub: solo ManosAlma.script con sus órdenes"; exit 1; }
           grep -q "cmd === 'adjuntar'" Alma/ManosAlma.swift || { echo "::error file=Alma/ManosAlma.swift::las manos necesitan «adjuntar» (DataTransfer en el campo de archivos o soltar), nunca el selector"; exit 1; }
           grep -q 'case "sesiones":' Alma/Puente.swift && grep -q 'SesionesVista()' Alma/ContentView.swift && grep -q 'SesionesAgentes.shared.arrancar()' Alma/AlmaApp.swift || { echo "::error::Sesiones de los 4: falta el Puente (accion sesiones), la pantalla en ContentView o el latido desde AlmaApp"; exit 1; }
+          # Juan, 13-dic-2026 («la abro y sale en blanco»): la pestaña viva vive en un solo lugar y lo decide la pestaña
+          # (PestanaAgente.ir, SesionesReglas.dondeVive); ningún contenedor se la quita a otro.
+          ! grep -nE 'WebDeAgente\(web:|web\.superview !== v' Alma/*.swift || { echo "::error file=Alma/SesionesVista.swift::el contenedor no se lleva el WKWebView: usa WebDeAgente(tab:lugar:) y PestanaAgente.ir(_:) (SesionesReglas.dondeVive)"; exit 1; }
+          grep -q 'SesionesReglas.dondeVive(pedido: lugar' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::PestanaAgente.acomodar decide el lugar con SesionesReglas.dondeVive"; exit 1; }
+
+      # «Te toca a ti» (Juan, 13-dic-2026): cuando uno de Los 4 necesita a Juan sale la ventanita sobre cualquier pantalla y,
+      # en segundo plano, la notificación. Lógica pura y que la app la use (ventana propia, arranque, notificación).
+      - name: Probar Te toca a ti
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/TeTocaReglas.swift Alma/EnfoqueReglas.swift Pruebas/TeToca/main.swift -o /tmp/tetoca
+          /tmp/tetoca
+          grep -q 'TeTocaReglas.primero(agentes())' Alma/TeToca.swift && grep -q 'TeTocaReglas.mostrar(' Alma/TeToca.swift || { echo "::error file=Alma/TeToca.swift::cuándo sale la ventanita lo deciden TeTocaReglas.primero y TeTocaReglas.mostrar (10 min entre avisos)"; exit 1; }
+          grep -q 'TeToca.shared.arrancar()' Alma/SesionAgente.swift && grep -q 'TeToca.shared.desdeNotificacion' Alma/Notificaciones.swift && grep -q 'TeToca.shared.panelAbierto' Alma/SesionesVista.swift || { echo "::error::Te toca a ti: falta el arranque (SesionAgente), la notificación (Notificaciones) o la pantalla de Los 4"; exit 1; }
+
+      # Modo enfoque (Juan, 13-dic-2026): cuando le toca a Juan (entrar, código, tarjeta, captcha, pago, dar acceso), la
+      # pestaña lo dice en una frase con verbo y deja solo el formulario con el cursor listo; nunca escribe, envía ni paga.
+      # Una sola pieza: el JS de EnfoqueReglas.script es el mismo en la app y en el userscript de Safari (repo navegador,
+      # safari/armar-los4.js). Lógica pura, frases iguales en JS y Swift (JavaScriptCore) y que nadie lo copie.
+      - name: Probar el modo enfoque
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/EnfoqueReglas.swift Alma/TeTocaReglas.swift Pruebas/Enfoque/main.swift -o /tmp/enfoque
+          /tmp/enfoque
+          test "$(grep -l '__almaEnfoque = ' Alma/*.swift)" = "Alma/EnfoqueReglas.swift" || { echo "::error::el JS del modo enfoque vive solo en Alma/EnfoqueReglas.swift (static let script): no lo copies, úsalo"; exit 1; }
+          grep -q 'WKUserScript(source: EnfoqueReglas.script' Alma/SesionAgente.swift && grep -q 'name: "almaEnfoque"' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::la pestaña de agente carga EnfoqueReglas.script y escucha almaEnfoque"; exit 1; }
+          grep -q 'static let script = #"""' Alma/EnfoqueReglas.swift || { echo "::error file=Alma/EnfoqueReglas.swift::el JS va como cadena cruda (static let script): safari/armar-los4.js del repo navegador lo copia de ahí"; exit 1; }
+          grep -q 'EnfoqueReglas.frase' Alma/TeTocaReglas.swift || { echo "::error file=Alma/TeTocaReglas.swift::«Te toca a ti» dice la frase del modo enfoque (EnfoqueReglas.frase)"; exit 1; }
+
+      # Avisos de cookies en las pestañas de agente (Juan, 13-dic-2026): la pestaña acepta o cierra sola el aviso de
+      # cookies; nunca pagos, cuentas, términos ni permisos. Lógica pura y que la pestaña cargue ese JS.
+      - name: Probar los avisos de cookies
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/CookiesReglas.swift Pruebas/Cookies/main.swift -o /tmp/cookies
+          /tmp/cookies
+          grep -q 'WKUserScript(source: CookiesReglas.js' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::la pestaña de agente carga CookiesReglas.js (los avisos de cookies se aceptan solos)"; exit 1; }
 
       # Saludos grabados (Hub #724): cuándo suena uno al abrir la llamada, cuál (nunca el mismo dos veces), cuándo se piden al
       # Hub y lo que va y viene. Lógica pura.
