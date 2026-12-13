@@ -10,6 +10,17 @@ import Foundation
 enum EncargoEsperaReglas {
     /// Como mucho 10 min: después ya no se espera dentro de la llamada (queda la notificación).
     static let dura: TimeInterval = 600
+    /// Guardia 13-dic-2026 (ronda de las 21:45 UTC): con el encargo en espera Alma calla (skip_turn) y ese silencio hacía que
+    /// el tope de la conferencia o del Modo calle colgara antes de que entrara el resultado. Mientras espera, la vigía no
+    /// cuelga por silencio ni por tope, hasta `sostiene` s (5 min, no los 10 de `dura`: cada minuto abierto gasta créditos).
+    /// Pasado eso vuelve la regla normal y el resultado llega como aviso. Decisión 054 (encargo en espera).
+    static let sostiene: TimeInterval = 300
+    /// ¿La llamada se sostiene abierta por el encargo? (desde el inicio de la espera, menos de `sostiene` s)
+    static func sostieneLlamada(desde: Date?, ahora: Date) -> Bool {
+        guard let d = desde else { return false }
+        let s = ahora.timeIntervalSince(d)
+        return s >= 0 && s < sostiene
+    }
     /// Lo que la app le dice a Alma (contextual_update) al empezar la espera.
     static let nota = "ENCARGO EN ESPERA: lo que pidió Juan sigue por detrás y la app te pasará el resultado en esta llamada. Hasta entonces, a cada silencio («...») usa skip_turn sin hablar. Nunca digas «sigo en eso», «ya casi» ni «casi tengo la respuesta»: no sabes cuánto falta. Si Juan habla de otra cosa, atiéndelo normal."
     /// Frases de relleno (ya normalizadas: sin acentos ni signos, en minúsculas).

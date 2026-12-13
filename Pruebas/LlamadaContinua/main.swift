@@ -405,5 +405,18 @@ revisa(vigiaDecide(vg2, a: 23) == .recordar && vigiaDecide(vg2, a: 33, recordado
 vg2.turno("...", ahora: tS.addingTimeInterval(20))
 revisa(vg2.turnoJuan == tS.addingTimeInterval(13), "un «...» después no borra el turno real pendiente")
 
+// Encargo en espera (guardia 13-dic-2026, Decisión 054): Alma calla (skip_turn) esperando el resultado y el tope colgaba antes.
+func decideEncargo(_ m: SuenoCalle.Momentos, a s: TimeInterval, encargo: Bool) -> SuenoCalle.Motivo? {
+    SuenoCalle.decidir(m, ahora: t0.addingTimeInterval(s), silencio: conf.silencio, tope: conf.tope, ruido: conf.ruido, pausa: conf.pausa, duro: duro, encargo: encargo)
+}
+let enEspera = SuenoCalle.Momentos(conectada: t0, finVozAlma: t0.addingTimeInterval(10), vozJuan: t0.addingTimeInterval(5),
+                                   sonido: .distantPast, herramientaDesde: nil, finHerramienta: t0.addingTimeInterval(10))
+revisa(decideEncargo(enEspera, a: 86, encargo: true) == nil, "conferencia + encargo en espera + 76 s sin voz de Alma: no cuelga")
+revisa(decideEncargo(enEspera, a: 86, encargo: false) == .tope, "sin encargo, el tope cuelga como antes")
+revisa(decideEncargo(enEspera, a: 130, encargo: true) == nil, "el tope duro tampoco cuelga con encargo")
+let trabada = SuenoCalle.Momentos(conectada: t0, finVozAlma: t0.addingTimeInterval(10), vozJuan: t0.addingTimeInterval(5),
+                                  sonido: .distantPast, herramientaDesde: t0.addingTimeInterval(10), finHerramienta: t0.addingTimeInterval(10))
+revisa(decideEncargo(trabada, a: 110, encargo: true) == .tope, "una herramienta trabada sigue cerrando")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

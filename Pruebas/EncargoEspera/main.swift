@@ -22,6 +22,11 @@ revisa(!EncargoEsperaReglas.activa(desde: nil, ahora: t0), "sin encargo no está
 revisa(EncargoEsperaReglas.puedeDecirResultado(enEspera: true, resultado: true, llamadaConAlma: true), "el resultado entra a la llamada")
 revisa(!EncargoEsperaReglas.puedeDecirResultado(enEspera: true, resultado: false, llamadaConAlma: true), "un aviso que no es resultado no entra")
 revisa(!EncargoEsperaReglas.puedeDecirResultado(enEspera: false, resultado: true, llamadaConAlma: true), "sin espera no entra por aquí")
+revisa(EncargoEsperaReglas.sostieneLlamada(desde: t0, ahora: t0.addingTimeInterval(76)), "a los 76 s de espera la llamada sigue abierta")
+revisa(EncargoEsperaReglas.sostieneLlamada(desde: t0, ahora: t0.addingTimeInterval(299)), "se sostiene hasta los 299 s")
+revisa(!EncargoEsperaReglas.sostieneLlamada(desde: t0, ahora: t0.addingTimeInterval(300)), "a los 5 min vuelve la regla normal")
+revisa(!EncargoEsperaReglas.sostieneLlamada(desde: nil, ahora: t0), "sin encargo no sostiene nada")
+revisa(EncargoEsperaReglas.sostiene < EncargoEsperaReglas.dura, "se sostiene menos que lo que dura la espera (créditos)")
 
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallaron.")
 exit(fallos == 0 ? 0 : 1)
