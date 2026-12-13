@@ -1,0 +1,401 @@
+import SwiftUI
+import UIKit
+import WebKit
+import UserNotifications
+import Combine
+
+/// «Te toca a ti» (Juan, 13-dic-2026): cuando uno de Los 4 necesita a Juan en su pestaña (entrar, un código, una tarjeta,
+/// un captcha, un permiso, un pago o seguir después de esperar el Safari), sale una ventanita flotante sobre cualquier
+/// pantalla de la app (inicio, Tablero, Música, pruebas…): la miniatura viva de la pestaña, el color del agente y una frase
+/// corta. Un toque la abre a pantalla completa, lista para que Juan actúe; «Listo, sigue» despierta al agente. Se mueve y se
+/// cierra; cerrada, vuelve como mucho una vez cada 10 min mientras siga trabado. Con la app en segundo plano, notificación
+/// local con la misma frase; al tocarla se abre esa pestaña.
+/// Cuándo, cuál, qué dice y dónde se acomoda: TeTocaReglas (Pruebas/TeToca). Vive en su propia ventana, por encima de las
+/// pantallas de SwiftUI (como Portal y VentanaTarjeta), así no pelea con lo que esté abierto.
+final class TeToca: ObservableObject {
+    static let shared = TeToca()
+
+    @Published private(set) var aviso: TeTocaReglas.Aviso?
+    /// La ventanita está a la vista.
+    @Published private(set) var visible = false
+    /// La pestaña abierta a pantalla completa desde la ventanita (o desde la notificación).
+    @Published private(set) var abierta: SesionesReglas.Rol?
+    /// La foto viva de la pestaña para la ventanita (se renueva cada 2 s mientras se ve).
+    @Published private(set) var miniatura: UIImage?
+
+    /// La pantalla de Los 4 abierta: ahí ya sale «Te toca a ti» en la tarjeta (SesionesVista lo pone).
+    var panelAbierto = false { didSet { if panelAbierto != oldValue { revisar() } } }
+
+    private var cerrado: [String: Date] = [:]
+    private var notificado: [String: Date] = [:]
+    private var visto: String?
+    private var subs: Set<AnyCancellable> = []
+    private var reloj: Timer?
+    private let ventana = VentanaTeToca()
+
+    /// Desde SesionesAgentes.arrancar (el arranque de la app).
+    func arrancar() {
+        guard subs.isEmpty else { return }
+        SesionesAgentes.shared.$vista.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.revisar() }.store(in: &subs)
+        let nc = NotificationCenter.default
+        nc.publisher(for: UIApplication.didEnterBackgroundNotification).sink { [weak self] _ in self?.alFondo() }.store(in: &subs)
+        nc.publisher(for: UIApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.revisar() }.store(in: &subs)
+        // La pantalla privada que ve la pestaña cambia sin latido; la miniatura se renueva; los 10 min se cumplen solos.
+        reloj = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.revisar(); self?.fotografiar() }
+    }
+
+    // MARK: - Lo que se sabe de los 4
+
+    private func datos(_ rol: SesionesReglas.Rol) -> [String: Any] {
+        ((SesionesAgentes.shared.vista["agentes"] as? [[String: Any]]) ?? []).first { ($0["rol"] as? String) == rol.rawValue } ?? [:]
+    }
+
+    private func agentes() -> [TeTocaReglas.Agente] {
+        SesionesReglas.Rol.allCases.map { rol in
+            let d = datos(rol)
+            let sitio = (d["sitio"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? SesionesReglas.sitio(SesionesAgentes.shared.pestanas[rol]?.direccion ?? "")
+            return TeTocaReglas.Agente(rol: rol.rawValue, nombre: rol.nombre, estado: d["estado"] as? String ?? "", espera: d["espera"] as? String ?? "",
+                                       sitio: sitio, pausa: (d["pausa"] as? [String: Any])?["motivo"] as? String,
+                                       privadaLocal: SesionesAgentes.shared.pestanas[rol]?.privada?.rawValue,
+                                       pide: (d["pide"] as? [String: Any]).map { ($0["que"] as? String ?? "") + (($0["anuncio"] as? String).map { " · " + $0 } ?? "") },
+                                       esperaSafari: (d["espera_safari"] as? Bool) == true)
+        }
+    }
+
+    func revisar() {
+        let a = TeTocaReglas.primero(agentes())
+        cerrado = TeTocaReglas.olvidar(cerrado, vigente: a?.clave)
+        if a != aviso { aviso = a }
+        let activa = UIApplication.shared.applicationState == .active
+        let ver = activa && abierta == nil && TeTocaReglas.mostrar(a, cerrado: cerrado, ahora: Date(), panelAbierto: panelAbierto)
+        if ver != visible { visible = ver }
+        if ver, let a, visto != a.clave {
+            visto = a.clave
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            fotografiar()
+        }
+        if a == nil { visto = nil; miniatura = nil }
+        if !activa, let a { notificar(a) }
+        ventana.poner(visible ? .ventanita : abierta != nil ? .completa : .nada)
+    }
+
+    // MARK: - Lo que hace Juan
+
+    /// Toque en la ventanita (o en la notificación): la pestaña a pantalla completa, lista para tocar y escribir.
+    func abrir(_ rol: SesionesReglas.Rol) {
+        guard let tab = SesionesAgentes.shared.pestana(rol) else { return }
+        abierta = rol
+        tab.ir(.aviso)
+        tab.recuperar(hub: datos(rol)["url"] as? String)
+        revisar()
+    }
+    /// La X de la ventanita: vuelve a avisar como mucho cada 10 min mientras siga trabado.
+    func cerrar() {
+        if let a = aviso { cerrado[a.clave] = Date() }
+        revisar()
+    }
+    /// «Listo, sigue»: la pestaña vuelve a leer y el agente despierta (Hub op listo; con el Safari, cancela esa tarea).
+    func listoSigue() {
+        if let r = abierta { SesionesAgentes.shared.listo(r) }
+        salir()
+    }
+    /// El sí o el no de Juan a un permiso (borrar), desde la pestaña abierta.
+    func permiso(si: Bool) {
+        if let r = abierta { SesionesAgentes.shared.permiso(r, si: si) }
+        salir()
+    }
+    /// Cerrar la pestaña sin avisar (Juan lo hará después): el aviso sigue y vuelve en 10 min.
+    func salir() {
+        if let r = abierta { SesionesAgentes.shared.pestanas[r]?.ir(.tarjeta) }
+        if let a = aviso, abierta != nil { cerrado[a.clave] = Date() }
+        abierta = nil
+        revisar()
+    }
+
+    /// Tocaron la notificación «Te toca a ti» (Notificaciones.swift).
+    func desdeNotificacion(_ rol: String) {
+        guard let r = SesionesReglas.Rol(rawValue: rol) else { return }
+        // Con la app recién abierta, la escena tarda un momento.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.abrir(r) }
+    }
+
+    // MARK: - La foto de la ventanita
+
+    private func fotografiar() {
+        guard visible, let a = aviso, let rol = SesionesReglas.Rol(rawValue: a.rol), let tab = SesionesAgentes.shared.pestanas[rol],
+              tab.web.window != nil, !tab.enBlanco else { return }
+        let c = WKSnapshotConfiguration(); c.snapshotWidth = 480
+        tab.web.takeSnapshot(with: c) { [weak self] img, _ in if let img { self?.miniatura = img } }
+    }
+
+    // MARK: - En segundo plano
+
+    private func alFondo() {
+        revisar()
+        if let a = aviso { notificar(a) }
+    }
+
+    private func notificar(_ a: TeTocaReglas.Aviso) {
+        let ahora = Date()
+        guard TeTocaReglas.notificar(a, ultima: notificado[a.clave], ahora: ahora) else { return }
+        notificado[a.clave] = ahora
+        let n = UNMutableNotificationContent()
+        n.title = "Te toca a ti"
+        n.body = a.frase
+        n.sound = .default
+        n.threadIdentifier = "alma.tetoca"
+        n.userInfo = ["tetoca": a.rol]
+        let pedido = UNNotificationRequest(identifier: "alma.tetoca." + a.rol, content: n, trigger: nil)
+        let c = UNUserNotificationCenter.current()
+        c.getNotificationSettings { s in
+            switch s.authorizationStatus {
+            case .authorized, .provisional, .ephemeral: c.add(pedido)
+            case .notDetermined: c.requestAuthorization(options: [.alert, .sound, .badge]) { ok, _ in if ok { c.add(pedido) } }
+            default: break
+            }
+        }
+    }
+}
+
+// MARK: - La ventana propia
+
+/// La ventana de «Te toca a ti»: por encima de todo. Con la ventanita, solo la ventanita recibe toques (lo demás pasa a la
+/// pantalla de abajo); con la pestaña abierta, ocupa todo y es la ventana principal (para que salga el teclado).
+final class VentanaTeToca {
+    enum Modo { case nada, ventanita, completa }
+    private var ventana: VentanaQueDejaPasar?
+    private var raiz: RaizTeToca?
+    private var modo: Modo = .nada
+
+    func poner(_ m: Modo) {
+        guard m != modo else { return }
+        let antes = modo
+        modo = m
+        if m == .nada {
+            raiz?.poner(.nada)
+            ventana?.isHidden = true
+            if antes == .completa { principal()?.makeKey() }
+            return
+        }
+        instalar()
+        guard let v = ventana, let r = raiz else { return }
+        v.isHidden = false
+        r.poner(m)
+        if m == .completa { v.makeKey() } else if antes == .completa { principal()?.makeKey() }
+    }
+
+    private func instalar() {
+        guard ventana == nil else { return }
+        let escenas = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let escena = escenas.first(where: { $0.activationState == .foregroundActive }) ?? escenas.first else { return }
+        let v = VentanaQueDejaPasar(windowScene: escena)
+        v.windowLevel = .alert - 1   // encima de las pantallas de la app; Portal y la tarjeta de la caja van más arriba
+        v.backgroundColor = .clear
+        let r = RaizTeToca()
+        v.rootViewController = r
+        v.raiz = r
+        ventana = v; raiz = r
+    }
+
+    private func principal() -> UIWindow? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+            .first { $0.windowLevel == .normal && !($0 is VentanaQueDejaPasar) }
+    }
+}
+
+/// Deja pasar los toques que no caen en la ventanita.
+final class VentanaQueDejaPasar: UIWindow {
+    weak var raiz: RaizTeToca?
+    override func hitTest(_ p: CGPoint, with e: UIEvent?) -> UIView? {
+        let v = super.hitTest(p, with: e)
+        return v === rootViewController?.view ? nil : v
+    }
+}
+
+/// La raíz: la ventanita (se arrastra y se pega al borde) o la pestaña a pantalla completa.
+final class RaizTeToca: UIViewController {
+    private let host = UIHostingController(rootView: CapaTeToca())
+    private var modo: VentanaTeToca.Modo = .nada
+    private var punto: CGPoint?
+
+    override func loadView() {
+        let v = UIView(); v.backgroundColor = .clear
+        view = v
+    }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        host.view.backgroundColor = .clear
+        addChild(host)
+        view.addSubview(host.view)
+        host.didMove(toParent: self)
+        host.view.isHidden = true
+        let arrastre = UIPanGestureRecognizer(target: self, action: #selector(arrastrar(_:)))
+        arrastre.cancelsTouchesInView = true
+        host.view.addGestureRecognizer(arrastre)
+        host.view.layer.shadowColor = UIColor.black.cgColor
+        host.view.layer.shadowOpacity = 0.16
+        host.view.layer.shadowRadius = 18
+        host.view.layer.shadowOffset = CGSize(width: 0, height: 8)
+    }
+
+    func poner(_ m: VentanaTeToca.Modo) {
+        modo = m
+        host.view.isHidden = m == .nada
+        if m == .ventanita { host.view.alpha = 0; host.view.transform = CGAffineTransform(scaleX: 0.86, y: 0.86) }
+        acomodar(animado: false)
+        if m == .ventanita {
+            UIView.animate(withDuration: 0.42, delay: 0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0.4) {
+                self.host.view.alpha = 1; self.host.view.transform = .identity
+            }
+        } else { host.view.alpha = 1; host.view.transform = .identity }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        acomodar(animado: false)
+    }
+
+    private var area: (x0: Double, y0: Double, x1: Double, y1: Double) {
+        let b = view.bounds, s = view.safeAreaInsets
+        return (Double(s.left + 12), Double(s.top + 12), Double(b.width - s.right - 12), Double(b.height - s.bottom - 12))
+    }
+    private var tamano: CGSize {
+        let t = TeTocaReglas.tamano(esPad: traitCollection.userInterfaceIdiom == .pad)
+        return CGSize(width: t.ancho, height: t.alto)
+    }
+
+    private func acomodar(animado: Bool) {
+        guard modo != .nada else { return }
+        if modo == .completa {
+            host.view.layer.shadowOpacity = 0
+            host.view.frame = view.bounds
+            return
+        }
+        host.view.layer.shadowOpacity = 0.16
+        let t = tamano, a = area
+        // La primera vez: abajo a la derecha, por encima de las barras de abajo.
+        let p0 = punto ?? CGPoint(x: a.x1 - Double(t.width), y: a.y1 - Double(t.height) - 70)
+        let d = TeTocaReglas.acomodar(x: Double(p0.x), y: Double(p0.y), ancho: Double(t.width), alto: Double(t.height), area: a)
+        punto = CGPoint(x: d.x, y: d.y)
+        let f = CGRect(origin: punto!, size: t)
+        if animado {
+            UIView.animate(withDuration: 0.38, delay: 0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0.3) { self.host.view.frame = f }
+        } else { host.view.frame = f }
+    }
+
+    @objc private func arrastrar(_ g: UIPanGestureRecognizer) {
+        guard modo == .ventanita else { return }
+        let dt = g.translation(in: view)
+        switch g.state {
+        case .changed:
+            host.view.center = CGPoint(x: host.view.center.x + dt.x, y: host.view.center.y + dt.y)
+            g.setTranslation(.zero, in: view)
+        case .ended, .cancelled:
+            let v = g.velocity(in: view)
+            punto = CGPoint(x: host.view.frame.minX + v.x * 0.12, y: host.view.frame.minY + v.y * 0.12)
+            acomodar(animado: true)
+        default: break
+        }
+    }
+}
+
+// MARK: - Lo que se ve
+
+extension SesionesReglas.Rol {
+    /// El color de punto de cada uno (Hub js/alma-cuatro-colores.js, una sola fuente: SesionesReglas.Rol.colorHex).
+    var color: Color {
+        let h = colorHex
+        return Color(red: Double((h >> 16) & 0xFF) / 255, green: Double((h >> 8) & 0xFF) / 255, blue: Double(h & 0xFF) / 255)
+    }
+}
+
+struct CapaTeToca: View {
+    @ObservedObject private var t = TeToca.shared
+    @ObservedObject private var agentes = SesionesAgentes.shared
+
+    var body: some View {
+        Group {
+            if let rol = t.abierta, let tab = agentes.pestana(rol) { completa(rol, tab) }
+            else if let a = t.aviso, let rol = SesionesReglas.Rol(rawValue: a.rol) { ventanita(a, rol) }
+            else { Color.clear }
+        }
+    }
+
+    // La ventanita: miniatura viva arriba, el color y la frase abajo, la X para cerrarla.
+    private func ventanita(_ a: TeTocaReglas.Aviso, _ rol: SesionesReglas.Rol) -> some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Color.white
+                if let img = t.miniatura {
+                    Image(uiImage: img).resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    Image(systemName: "safari").font(.system(size: 28, weight: .light)).foregroundStyle(rol.color)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            HStack(alignment: .top, spacing: 8) {
+                Circle().fill(rol.color).frame(width: 10, height: 10).padding(.top, 4)
+                    .overlay(Circle().stroke(Color.almaTinta.opacity(0.25), lineWidth: rol == .revisor ? 1 : 0).padding(.top, 4))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Te toca a ti").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.almaCoral)
+                    Text(a.frase).font(.system(size: 14, weight: .medium)).foregroundStyle(Color.almaTinta).lineLimit(2)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .background(Color.almaFondo)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(rol.color.opacity(0.85), lineWidth: 2))
+        .overlay(alignment: .topTrailing) {
+            Button { t.cerrar() } label: {
+                Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.almaTinta)
+                    .frame(width: 28, height: 28).background(Circle().fill(.regularMaterial))
+            }
+            .padding(8)
+            .accessibilityLabel("Cerrar el aviso")
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { t.abrir(rol) }
+        .accessibilityElement(children: .contain)
+        .accessibilityHint("Toca para abrir la pestaña")
+    }
+
+    // La pestaña abierta: lista para tocar, escribir e iniciar sesión.
+    private func completa(_ rol: SesionesReglas.Rol, _ tab: PestanaAgente) -> some View {
+        let a = t.aviso?.rol == rol.rawValue ? t.aviso : nil
+        return VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Circle().fill(rol.color).frame(width: 12, height: 12)
+                Text(rol.nombre).font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.almaTinta)
+                Text(SesionesReglas.sitio(tab.direccion)).font(.system(size: 13)).foregroundStyle(Color.almaTinta.opacity(0.6)).lineLimit(1)
+                Spacer(minLength: 4)
+                Button { t.salir() } label: {
+                    Image(systemName: "chevron.down").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.almaTinta)
+                        .frame(width: 36, height: 36).background(Circle().fill(Color.white.opacity(0.8)))
+                }
+                .accessibilityLabel("Cerrar la pestaña")
+            }
+            if let a {
+                Text(a.ayuda).font(.system(size: 14)).foregroundStyle(Color.almaTinta).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            PestanaViva(tab: tab, lugar: .aviso)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(rol.color.opacity(0.6), lineWidth: 1.5))
+            HStack(spacing: 10) {
+                if a?.que == .permiso {
+                    Button("Sí") { t.permiso(si: true) }.buttonStyle(.borderedProminent).tint(.almaTinta)
+                    Button("No") { t.permiso(si: false) }.buttonStyle(.bordered).tint(.almaTinta)
+                } else if a?.que == .pago {
+                    Button("Cerrar") { t.salir() }.buttonStyle(.bordered).tint(.almaTinta)
+                } else {
+                    Button { t.listoSigue() } label: { Text("Listo, sigue").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent).tint(.almaCoral).controlSize(.large)
+                }
+            }
+        }
+        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
+        .background(Color.almaFondo.ignoresSafeArea())
+    }
+}

@@ -27,13 +27,13 @@ enum SesionesReglas {
             case .revisor: return "Revisor"
             }
         }
-        /// Naranja, verde, azul y blanco (las chispas de Los 4).
+        /// Naranja, verde, azul y blanco: el color de punto de cada uno, el mismo del Hub (js/alma-cuatro-colores.js, ROLES[3]).
         var colorHex: UInt32 {
             switch self {
-            case .coordinador: return 0xF28C38
-            case .buscador: return 0x3DBE7A
-            case .navegador: return 0x3D8BF2
-            case .revisor: return 0xF4F2EE
+            case .coordinador: return 0xFF8A3D
+            case .buscador: return 0x3DCB78
+            case .navegador: return 0x4C8DFF
+            case .revisor: return 0xC9D2EA
             }
         }
         /// El almacén de sitio de cada pestaña (WKWebsiteDataStore(forIdentifier:)): fijo por rol, así la sesión queda

@@ -28,8 +28,11 @@ struct SesionesVista: View {
                 .padding(.horizontal, 16)
             }
         }
-        .onAppear { agentes.refrescar() }
-        .onDisappear { for t in agentes.pestanas.values { t.ir(.tarjeta) } }
+        .onAppear { agentes.refrescar(); TeToca.shared.panelAbierto = true }
+        .onDisappear {
+            for t in agentes.pestanas.values where t.lugar == .completa { t.ir(.tarjeta) }
+            TeToca.shared.panelAbierto = false   // «Te toca a ti» vuelve a salir como ventanita fuera de esta pantalla
+        }
         .onReceive(NotificationCenter.default.publisher(for: Bandeja.cambio)) { _ in bandeja = Bandeja.shared.archivos.count }
         .confirmationDialog("¿Borrar la sesión de esta pestaña?", isPresented: Binding(get: { borrar != nil }, set: { if !$0 { borrar = nil } }), titleVisibility: .visible) {
             Button("Borrar la sesión", role: .destructive) { if let r = borrar { agentes.pestana(r)?.borrarSesion {} }; borrar = nil }
