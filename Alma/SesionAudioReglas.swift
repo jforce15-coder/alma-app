@@ -3,7 +3,7 @@ import Foundation
 /// Un solo administrador del audio de la app (Juan, 24-nov-2026: «el audio sí funciona al inicio pero se corta»). Lógica pura,
 /// sin iOS: se prueba sola en Pruebas/SesionAudio. La usa SesionAudio.swift, por donde pasa TODO cambio de la sesión de audio de
 /// la app: la llamada, el anillo, el Modo calle, un aviso, la conferencia y la escucha del inicio, el Modo Alice, la Guía de
-/// camino, las voces de prueba y el Modo compañero. Antes cada uno tocaba iOS por su cuenta y nadie sabía quién había pausado
+/// camino, las voces de prueba, el Modo compañero y la voz encima de la Cámara de Alma. Antes cada uno tocaba iOS por su cuenta y nadie sabía quién había pausado
 /// la música: el registro solo decía «Cambió la salida de audio (motivo 3)».
 ///   · Quién pide qué: cada uno pide sus opciones (las de AudioCalle) y queda anotado quién tomó el audio.
 ///   · La guardia de la música: si la música suena y la llamada pide el audio que NO se mezcla (pasa con «Alma con el anillo»):
@@ -17,7 +17,7 @@ import Foundation
 ///     guardia actúa y cuando el audio pasa de mezclarse a no mezclarse (o al revés). Así el próximo corte dice quién fue.
 enum SesionAudioReglas {
     enum Quien: String, CaseIterable {
-        case llamada, anillo, calle, aviso, escucha, alice, guia, prueba, companero
+        case llamada, anillo, calle, aviso, escucha, alice, guia, prueba, companero, camara
 
         var texto: String {
             switch self {
@@ -30,6 +30,7 @@ enum SesionAudioReglas {
             case .guia: return "la Guía de camino"
             case .prueba: return "una voz de prueba"
             case .companero: return "el Modo compañero"
+            case .camara: return "la voz de la Cámara de Alma"
             }
         }
     }

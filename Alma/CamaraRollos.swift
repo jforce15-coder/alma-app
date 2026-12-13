@@ -1,0 +1,191 @@
+import AVFoundation
+import ImageIO
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Los rollos de la Cámara de Alma (lógica en CamaraReglas.swift). Cada rollo es una carpeta privada dentro de la app
+/// (Application Support/Camara/Rollos/<id>/ con rollo.json, sus tomas y la voz): nunca va a la nube ni al respaldo de iCloud
+/// (isExcludedFromBackup) y nada sale del teléfono. Solo el video final va al carrete o a compartir (CamaraVideo.swift).
+/// Importar usa el selector de fotos del sistema (PhotosPicker): no pide permiso para leer todo el carrete y las tomas se copian
+/// al rollo, así quedan aunque se borren del carrete.
+@MainActor
+final class RollosCamara: ObservableObject {
+    static let shared = RollosCamara()
+    typealias R = CamaraReglas
+
+    @Published private(set) var rollos: [R.Rollo] = []
+    /// «Importando 2 de 5…» mientras se copian las tomas.
+    @Published var importando: String?
+
+    private init() { cargar() }
+
+    // MARK: - Carpetas
+
+    nonisolated static var raiz: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("Camara/Rollos", isDirectory: true)
+    }
+
+    nonisolated static func carpeta(_ id: UUID) -> URL { raiz.appendingPathComponent(id.uuidString, isDirectory: true) }
+
+    nonisolated static func archivo(_ r: R.Rollo, _ nombre: String) -> URL { carpeta(r.id).appendingPathComponent(nombre) }
+
+    /// La carpeta existe y queda fuera del respaldo de iCloud (las tomas son privadas, solo en este teléfono).
+    nonisolated private static func asegurar(_ u: URL) {
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        var v = URLResourceValues()
+        v.isExcludedFromBackup = true
+        var w = u
+        try? w.setResourceValues(v)
+    }
+
+    // MARK: - Leer y guardar
+
+    private func cargar() {
+        let fm = FileManager.default
+        Self.asegurar(Self.raiz)
+        let dirs = (try? fm.contentsOfDirectory(at: Self.raiz, includingPropertiesForKeys: nil)) ?? []
+        let dec = JSONDecoder()
+        rollos = dirs.compactMap { d in
+            guard let data = try? Data(contentsOf: d.appendingPathComponent("rollo.json")) else { return nil }
+            return try? dec.decode(R.Rollo.self, from: data)
+        }.sorted { $0.numero > $1.numero }
+    }
+
+    private func escribir(_ r: R.Rollo) {
+        let d = Self.carpeta(r.id)
+        Self.asegurar(Self.raiz)
+        Self.asegurar(d)
+        if let data = try? JSONEncoder().encode(r) {
+            try? data.write(to: d.appendingPathComponent("rollo.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+
+    func rollo(_ id: UUID) -> R.Rollo? { rollos.first { $0.id == id } }
+
+    /// Guarda un cambio del rollo (orden, recorte, mood, look, gancho, voz, título).
+    func guardar(_ r: R.Rollo) {
+        guard let i = rollos.firstIndex(where: { $0.id == r.id }) else { return }
+        rollos[i] = r
+        escribir(r)
+    }
+
+    func cambiar(_ id: UUID, _ f: (inout R.Rollo) -> Void) {
+        guard var r = rollo(id) else { return }
+        f(&r)
+        guardar(r)
+    }
+
+    // MARK: - Nuevo, borrar
+
+    @discardableResult
+    func nuevo() -> R.Rollo {
+        let r = R.Rollo(numero: R.siguienteNumero(rollos.map(\.numero)), creado: Date())
+        rollos.insert(r, at: 0)
+        escribir(r)
+        return r
+    }
+
+    func borrar(_ id: UUID) {
+        rollos.removeAll { $0.id == id }
+        try? FileManager.default.removeItem(at: Self.carpeta(id))
+    }
+
+    func borrarToma(_ rolloId: UUID, _ tomaId: UUID) {
+        guard var r = rollo(rolloId), let t = r.tomas.first(where: { $0.id == tomaId }) else { return }
+        r.tomas.removeAll { $0.id == tomaId }
+        try? FileManager.default.removeItem(at: Self.archivo(r, t.archivo))
+        guardar(r)
+    }
+
+    /// Quita la voz del rollo (y su audio).
+    func quitarVoz(_ rolloId: UUID) {
+        guard var r = rollo(rolloId), let v = r.voz else { return }
+        try? FileManager.default.removeItem(at: Self.archivo(r, v.archivo))
+        r.voz = nil
+        guardar(r)
+    }
+
+    // MARK: - Importar del carrete
+
+    /// Copia al rollo las fotos y los videos elegidos en el selector del sistema, en el orden en que se eligieron.
+    func importar(_ items: [PhotosPickerItem], a rolloId: UUID) async {
+        guard let r0 = rollo(rolloId) else { return }
+        let dir = Self.carpeta(r0.id)
+        Self.asegurar(dir)
+        var nuevas: [R.Toma] = []
+        for (k, item) in items.enumerated() {
+            importando = items.count > 1 ? "Importando \(k + 1) de \(items.count)…" : "Importando…"
+            let id = UUID()
+            let esVideo = item.supportedContentTypes.contains { $0.conforms(to: .movie) || $0.conforms(to: .video) }
+            if esVideo {
+                guard let v = try? await item.loadTransferable(type: VideoImportado.self) else { continue }
+                let nombre = "toma-\(id.uuidString).\(v.url.pathExtension.isEmpty ? "mov" : v.url.pathExtension.lowercased())"
+                let destino = dir.appendingPathComponent(nombre)
+                do { try FileManager.default.moveItem(at: v.url, to: destino) } catch { continue }
+                let dur = (try? await AVURLAsset(url: destino).load(.duration).seconds) ?? 0
+                guard dur.isFinite, dur > 0 else { try? FileManager.default.removeItem(at: destino); continue }
+                nuevas.append(R.nuevaToma(id: id, tipo: .video, archivo: nombre, duracion: dur, mood: rollo(rolloId)?.mood ?? .nostalgia))
+            } else {
+                guard let data = try? await item.loadTransferable(type: Data.self), UIImage(data: data) != nil else { continue }
+                let ext = item.supportedContentTypes.first(where: { $0.conforms(to: .image) })?.preferredFilenameExtension ?? "jpg"
+                let nombre = "toma-\(id.uuidString).\(ext)"
+                guard (try? data.write(to: dir.appendingPathComponent(nombre), options: .atomic)) != nil else { continue }
+                nuevas.append(R.nuevaToma(id: id, tipo: .foto, archivo: nombre, duracion: 0, mood: .nostalgia))
+            }
+        }
+        importando = nil
+        guard !nuevas.isEmpty else { return }
+        cambiar(rolloId) { $0.tomas.append(contentsOf: nuevas) }
+    }
+
+    // MARK: - Miniaturas
+
+    private var miniaturas: [String: UIImage] = [:]
+
+    /// La miniatura de una toma (del cuadro de inicio del recorte, en un video). Se guarda en memoria mientras la app vive.
+    func miniatura(_ r: R.Rollo, _ t: R.Toma) async -> UIImage? {
+        let clave = t.id.uuidString + (t.tipo == .video ? "-\(Int(t.inicio * 10))" : "")
+        if let m = miniaturas[clave] { return m }
+        let u = Self.archivo(r, t.archivo)
+        let img: UIImage?
+        if t.tipo == .foto {
+            img = await Task.detached(priority: .utility) { CamaraImagen.reducida(u, lado: 360).map { UIImage(cgImage: $0) } }.value
+        } else {
+            let g = AVAssetImageGenerator(asset: AVURLAsset(url: u))
+            g.appliesPreferredTrackTransform = true
+            g.maximumSize = CGSize(width: 360, height: 360)
+            let cg = try? await g.image(at: CMTime(seconds: t.inicio, preferredTimescale: 600)).image
+            img = cg.map { UIImage(cgImage: $0) }
+        }
+        if let img { miniaturas[clave] = img }
+        return img
+    }
+}
+
+/// Un video que llega del selector de fotos: se copia antes de que iOS borre su archivo temporal.
+struct VideoImportado: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(contentType: .movie) { v in SentTransferredFile(v.url) } importing: { recibido in
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("camara-\(UUID().uuidString).\(recibido.file.pathExtension)")
+            try FileManager.default.copyItem(at: recibido.file, to: tmp)
+            return VideoImportado(url: tmp)
+        }
+    }
+}
+
+/// Leer fotos sin cargarlas enteras en memoria (una foto del iPhone pesa 12 MP o más): ya derechas según su orientación.
+enum CamaraImagen {
+    static func reducida(_ u: URL, lado: Int) -> CGImage? {
+        guard let src = CGImageSourceCreateWithURL(u as CFURL, nil) else { return nil }
+        let op: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: lado,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, op as CFDictionary)
+    }
+}

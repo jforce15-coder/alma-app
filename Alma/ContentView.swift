@@ -33,6 +33,7 @@ struct ContentView: View {
     /// Modo Creator (Creator.swift, Hub #770): a pantalla completa cuando Claudio cambia el diseño; la llamada sigue abajo.
     @State private var creator = false
     @State private var sesiones = false   // Sesiones de los 4 (SesionesVista.swift)
+    @State private var camara = false   // Cámara de Alma (CamaraVista.swift, alma://camara): los rollos y el video
     @ObservedObject private var voz = VozNativa.shared
     /// El Giro sin cortes (GiroVista.swift): el color del cielo que dijo la página, para el fondo detrás de ella.
     @ObservedObject private var giro = GiroPagina.shared
@@ -160,6 +161,9 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirDiagnosticoAnillo)) { _ in diagAnillo = true }
             .background { Color.clear.sheet(isPresented: $estabilizador) { EstabilizadorVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirEstabilizador)) { _ in llamadaOculta = true; estabilizador = true }
+            // Cámara de Alma (CamaraVista.swift): a pantalla completa, con alma://camara.
+            .background { Color.clear.fullScreenCover(isPresented: $camara) { CamaraVista() } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirCamara)) { _ in llamadaOculta = true; camara = true }
     }
 
     /// Modo Alice (ModoAliceVista.swift, Hub #988): a pantalla completa; aparte para que el compilador no se tarde de más.
