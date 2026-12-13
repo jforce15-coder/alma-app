@@ -2051,6 +2051,18 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             }
             return
         }
+        // Temporizadores con Alma (Juan, 12-dic-2026; Temporizadores.swift): en casa la bocina cuenta y suena; afuera, el
+        // celular. Siempre contesta con la frase que dice Alma.
+        if nombre == TemporizadorReglas.herramienta {
+            herramienta = true; paso("Alma usa el temporizador")
+            let llamada = inicioLlamada
+            Temporizadores.shared.herramienta(p) { [weak self] res, error in
+                guard let self, self.inicioLlamada == llamada else { return }
+                self.herramienta = false; self.ultimaActividad = Date()
+                self.mandar(["type": "client_tool_result", "tool_call_id": id, "result": res, "is_error": error])
+            }
+            return
+        }
         // Guía de camino (Hub #661): la ruta, el mapa y los pasos al oído justo a tiempo (GuiaCamino.swift). Siempre contesta.
         if nombre == "guiar_camino" {
             herramienta = true; paso("Alma usa guiar_camino")

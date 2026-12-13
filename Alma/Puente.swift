@@ -29,6 +29,9 @@ import WebKit
 ///   { accion: "coccion", que }              → la cocción en curso del Joule para cualquier página (CoccionJoule.swift): estado · parar
 ///                                              (la alarma) → AlmaCoccion.evento(estado); y solo, cada vez que cambia (js/sa-nav.js lo
 ///                                              pone en AlmaJoule.estado y el evento «alma-coccion»). No prende el Bluetooth.
+///   { accion: "temporizador", que, reclamar } → los Temporizadores con Alma (Temporizadores.swift): sincronizar (con reclamar:
+///                                              la página acaba de pedir uno por chat) · parar (la alarma) · estado
+///                                              → AlmaTemporizador.evento({ lista, sonando }); y solo, cada vez que cambia (el halo).
 ///   { accion: "anilloBle" }                  → abre el Diagnóstico del anillo (Bluetooth) (DiagnosticoAnillo.swift)
 ///   { accion: "estabilizador" }              → abre el Explorador del estabilizador (DJI Osmo Mobile 3 por Bluetooth) (Estabilizador.swift);
 ///                                               desde el 11-dic-2026 el Hub abre Wearables con id "estabilizador" si la app dice estabWear
@@ -71,6 +74,12 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             guard let e = n.object as? [String: Any] else { return }
             self?.responder("AlmaCoccion.evento", [e], seguro: true)
         }
+        // Los Temporizadores con Alma cambiaron (Temporizadores.swift): a la página que esté a la vista, para el halo.
+        NotificationCenter.default.addObserver(forName: Temporizadores.cambio, object: nil, queue: .main) { [weak self] n in
+            guard let e = n.object as? [String: Any] else { return }
+            self?.responder(TemporizadorReglas.funcionPagina, [e], seguro: true)
+        }
+        _ = Temporizadores.shared   // despierta: revisa los que terminaron y retoma el reloj
         // Gestos con la mano (GestosMano.swift): mientras dura el pellizco la roca escucha (SANav.escuchar, la misma de «escuchando»)
         // y se mueve con tu voz (AlmaVozFuera, el canal de los avisos y del Modo instrucción).
         NotificationCenter.default.addObserver(forName: GestosMano.cambio, object: nil, queue: .main) { [weak self] n in
@@ -111,6 +120,15 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             guard m.frameInfo.isMainFrame else { return }
             if (d["que"] as? String) == "parar" { CoccionJoule.shared.pararAlarma() }
             responder("AlmaCoccion.evento", [CoccionJoule.shared.estado], seguro: true)
+        case TemporizadorReglas.accionPuente:   // Temporizadores con Alma, desde cualquier página (js/sa-nav.js, AlmaTemporizador)
+            guard m.frameInfo.isMainFrame else { return }
+            let t = Temporizadores.shared
+            switch d["que"] as? String ?? "" {
+            case "parar": t.pararAlarma()
+            case "sincronizar": t.sincronizar(reclamar: TemporizadorReglas.reclamar(pagina: (d["reclamar"] as? Bool) == true, aparato: t.aparato))
+            default: break
+            }
+            responder(TemporizadorReglas.funcionPagina, [t.estadoParaPagina()], seguro: true)
         case "dispositivos", "wearables":   // Ajustes → «Wearables» (Wearables.swift): pantalla nativa; con id abre uno directo
             NotificationCenter.default.post(name: .abrirWearables, object: d["id"] as? String)
         case "tarjetas":   // Ajustes → «Tarjetas de clubes» (TarjetasClub.swift): pantalla nativa, guardadas solo en este iPhone
