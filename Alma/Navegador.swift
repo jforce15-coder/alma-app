@@ -588,22 +588,42 @@ extension Navegador: WKNavigationDelegate {
         }
         Navegador.decidir(navigationAction) { [weak self] pol in
             if pol != .cancel, webView === self?.web, navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url, self?.taparCarga(hacia: u) == true {
-                self?.cargaTapada = true; Portal.shared.cubrir(desde: self?.puntoRoca?())
+                let t = self?.tonoHacia(u) ?? .claro
+                self?.cargaTapada = true; Portal.shared.cubrir(desde: self?.puntoRoca?(), tono: t)
             }
             decisionHandler(pol, preferences)
         }
     }
 
-    /// Lo que tarda en cargar una página nueva lo tapa la roca de Alma (como el cambio de app en el Hub): crece, detrás
-    /// carga la página y se encoge al estar lista. No en las de Spacio AM entre sí (sa-nav ya hace su propia transición),
-    /// ni al volver al inicio (trae la suya), ni dentro de la misma página.
+    /// Transición de página (Juan, 12-dic-2026): lo que tarda en cargar una página nueva lo tapa el círculo de Alma: sale de
+    /// la roca, cubre sobre negro si la página siguiente es oscura o sobre blanco si es clara, y se encoge al estar lista.
+    /// También entre páginas de Spacio AM y hacia el inicio (antes ahí se veía el blanco de carga). No si solo cambia el
+    /// #fragmento ni si sa-nav ya hace su portal entre apps («sa_portal=» en la URL). Las reglas: TransicionReglas.
     func taparCarga(hacia u: URL) -> Bool {
-        guard let s = u.scheme?.lowercased(), s == "http" || s == "https", let h = u.host?.lowercased() else { return false }
-        let antes = URL(string: direccion)?.host?.lowercased() ?? ""
-        let spacio = { (x: String) in x == "spacioam.com" || x.hasSuffix(".spacioam.com") }
-        if h == antes { return false }
-        if spacio(h) && (spacio(antes) || Navegador.pantallasCompletas.contains(u.path)) { return false }
-        return true
+        TransicionReglas.tapar(desde: URL(string: direccion), hacia: u)
+    }
+
+    /// Dónde se guarda el tono aprendido de cada página («host/ruta=claro|oscuro»).
+    static let claveTonos = "transicion_tonos"
+    private var tonos: [String] { UserDefaults.standard.stringArray(forKey: Navegador.claveTonos) ?? [] }
+    /// El tono de la página que se ve ahora (para que Salud, al cerrar, vuelva sobre el mismo color).
+    static var tonoActual: TransicionReglas.Tono = .claro
+
+    /// El tono de la pantalla siguiente: el inicio, su cielo; otra página, el que se aprendió; nunca vista, blanco.
+    func tonoHacia(_ u: URL) -> TransicionReglas.Tono {
+        TransicionReglas.destino(clave: TransicionReglas.clave(u), aprendidos: tonos,
+                                 esInicio: u.host?.lowercased() == Navegador.inicio.host && NavegadorReglas.mismaRuta(Navegador.inicio.path, u.path),
+                                 cielo: UserDefaults.standard.string(forKey: GiroReglas.claveCielo))
+    }
+
+    /// Ya cargada, la página dice su color (theme-color o el fondo): se guarda para la próxima vez que se vaya a ella.
+    private func aprenderTono(_ w: WKWebView) {
+        let js = "(function(){try{var m=document.querySelector('meta[name=\"theme-color\"]');var c=m&&m.content;if(!c){c=getComputedStyle(document.body).backgroundColor;if(/rgba\\(0, 0, 0, 0\\)|transparent/.test(c))c=getComputedStyle(document.documentElement).backgroundColor;}return c||''}catch(e){return ''}})()"
+        w.evaluateJavaScript(js) { [weak self] r, _ in
+            guard let self, let s = r as? String, let t = TransicionReglas.tono(color: s), let k = w.url.flatMap(TransicionReglas.clave) else { return }
+            UserDefaults.standard.set(TransicionReglas.aprender(self.tonos, clave: k, tono: t), forKey: Navegador.claveTonos)
+            Navegador.tonoActual = t
+        }
     }
 
     /// Al soltar: en Spacio AM decide la página (js/sa-tirar.js del Hub: su forma de actualizar o el botón de esa pantalla,
@@ -644,7 +664,7 @@ extension Navegador: WKNavigationDelegate {
         ponerAhorro(webView)
         guardarPestanas()
         guard webView === web else { return }   // una pestaña de atrás terminó de cargar: nada que mover en pantalla
-        terminarTirar(); destapar(); revisarRoca(); revisarBorde()
+        terminarTirar(); destapar(); revisarRoca(); revisarBorde(); aprenderTono(webView)
         Bloqueo.shared.visitada(webView.url)   // para «Medir» en Ajustes (solo el inicio del sitio, fuera de los de trabajo)
         if let js = jsInicio, enInicio { jsInicio = nil; web.evaluateJavaScript(js) }
     }

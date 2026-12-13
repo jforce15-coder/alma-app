@@ -161,6 +161,17 @@ jobs:
           xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Pruebas/Navegador/main.swift -o /tmp/navegador
           /tmp/navegador
 
+      # Transiciones (Juan, 12-dic-2026): toda página nueva se tapa con el círculo de Alma, sobre negro si la siguiente es
+      # oscura y sobre blanco si es clara; la carga se esconde con movimiento.
+      - name: Probar las transiciones entre páginas
+        if: env.SUBIR != 'true'
+        run: |
+          if ! grep -q 'TransicionReglas.tapar(' Alma/Navegador.swift || ! grep -q 'tono: ' Alma/Navegador.swift || ! grep -q 'TransicionReglas.aprender(' Alma/Navegador.swift; then
+            echo "::error file=Alma/Navegador.swift::Las páginas nuevas se tapan con Portal.shared.cubrir(desde:tono:) decidiendo con TransicionReglas.tapar y aprenden su tono al terminar de cargar (TransicionReglas.aprender). No vuelvas a taparCarga con reglas propias."; exit 1
+          fi
+          xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/TransicionReglas.swift Pruebas/Transicion/main.swift -o /tmp/transicion
+          /tmp/transicion
+
       # Pantallas propias (Juan, 12-dic-2026): toda página de Spacio AM se ve como la app, sin barra de dirección, sin
       # pestañita y sin ✕ (si trae su roca). Sin lista fija: una página nueva del Hub nace sin barra.
       - name: Probar las pantallas propias
