@@ -56,7 +56,7 @@ final class TeToca: ObservableObject {
             let sitio = (d["sitio"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? SesionesReglas.sitio(SesionesAgentes.shared.pestanas[rol]?.direccion ?? "")
             return TeTocaReglas.Agente(rol: rol.rawValue, nombre: rol.nombre, estado: d["estado"] as? String ?? "", espera: d["espera"] as? String ?? "",
                                        sitio: sitio, pausa: (d["pausa"] as? [String: Any])?["motivo"] as? String,
-                                       privadaLocal: SesionesAgentes.shared.pestanas[rol]?.privada?.rawValue,
+                                       privadaLocal: SesionesAgentes.shared.pestanas[rol].flatMap { $0.privada?.rawValue ?? $0.deJuan },
                                        pide: TeToca.pide(d["pide"] as? [String: Any]),
                                        esperaSafari: (d["espera_safari"] as? Bool) == true)
         }

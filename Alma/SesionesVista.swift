@@ -166,8 +166,11 @@ struct SesionesVista: View {
     /// «Te toca a ti» y «¿Borro…?» encima de la pestaña.
     @ViewBuilder
     private func avisos(_ rol: SesionesReglas.Rol, _ d: [String: Any], chico: Bool) -> some View {
-        let local = agentes.pestanas[rol]?.privada
-        let pausa = (d["pausa"] as? [String: Any])?["aviso"] as? String ?? local?.aviso
+        // Lo que ve la pestaña de este aparato, con la frase del modo enfoque (EnfoqueReglas.frase: la misma del Hub y de Safari).
+        let tab = agentes.pestanas[rol]
+        let local = (tab?.privada?.rawValue ?? tab?.deJuan).flatMap(EnfoqueReglas.Motivo.init(rawValue:))
+            .map { EnfoqueReglas.frase($0, sitio: SesionesReglas.sitio(tab?.direccion ?? "")) + "." }
+        let pausa = (d["pausa"] as? [String: Any])?["aviso"] as? String ?? local
         let pide = d["pide"] as? [String: Any]
         VStack {
             Spacer()

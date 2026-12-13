@@ -112,7 +112,7 @@ enum SesionesReglas {
     /// Nunca valores de campos, cookies ni contraseñas, aunque vinieran en la respuesta.
     static func salida(_ r: [String: Any], pausa: String?, sitio: String) -> [String: Any] {
         if let m = pausa ?? (r["te_toca"] != nil ? (r["motivo"] as? String ?? "clave") : nil) {
-            return ["te_toca": ["motivo": ["clave", "codigo", "tarjeta", "captcha"].contains(m) ? m : "clave", "sitio": sitio]]
+            return ["te_toca": ["motivo": ["clave", "codigo", "tarjeta", "captcha", "pago", "acceso"].contains(m) ? m : "clave", "sitio": sitio]]
         }
         var o: [String: Any] = [:]
         let permitidas: Set<String> = ["ok", "titulo", "url", "texto", "elementos", "cambio", "error", "necesita_permiso", "que", "archivo", "archivos", "enlaces"]

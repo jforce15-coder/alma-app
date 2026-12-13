@@ -9,11 +9,14 @@ enum TeTocaReglas {
 
     /// Lo que necesita el agente de Juan.
     enum Que: String, CaseIterable {
-        case clave, codigo, tarjeta, captcha, permiso, pago, safari
-        /// Pantallas privadas y la espera del Safari: Juan lo hace en la pestaña y toca «Listo, sigue».
-        var conListo: Bool { [.clave, .codigo, .tarjeta, .captcha, .safari].contains(self) }
+        case clave, codigo, tarjeta, captcha, acceso, permiso, pago, safari
+        /// Pantallas privadas, dar acceso (una pantalla de «permitir» de un sitio) y la espera del Safari: Juan lo hace en
+        /// la pestaña y toca «Listo, sigue».
+        var conListo: Bool { [.clave, .codigo, .tarjeta, .captcha, .acceso, .safari].contains(self) }
         /// Las pantallas privadas (las que puede ver la pestaña o contar el Hub como pausa).
         var privada: Bool { [.clave, .codigo, .tarjeta, .captcha].contains(self) }
+        /// Lo que ve la página (la pestaña o el Hub): las privadas, el pago y dar acceso (EnfoqueReglas.Motivo).
+        var dePagina: Bool { EnfoqueReglas.Motivo(rawValue: rawValue) != nil }
     }
 
     /// Lo que se sabe de un agente: lo que cuenta el Hub (sesVista_) y lo que ve su pestaña en este aparato.
@@ -25,7 +28,8 @@ enum TeTocaReglas {
         var sitio: String = ""
         /// La pantalla privada que sabe el Hub (motivo: clave, codigo, tarjeta, captcha).
         var pausa: String? = nil
-        /// La pantalla privada que ve la pestaña de este aparato (NavegadorReglas.Motivo).
+        /// Lo que ve la pestaña de este aparato: la pantalla privada (NavegadorReglas.Motivo) o, si no hay, el pago o dar
+        /// acceso del modo enfoque (EnfoqueReglas.Visto.deJuan).
         var privadaLocal: String? = nil
         /// Lo que pidió permiso (un borrado), si lo pidió.
         var pide: String? = nil
@@ -42,23 +46,21 @@ enum TeTocaReglas {
         /// El mismo aviso (para no repetirlo): el agente, qué necesita y dónde.
         var clave: String { rol + "|" + que.rawValue + "|" + sitio }
         private var donde: String { sitio.isEmpty ? "la página" : sitio }
-        /// Lo corto, en la ventanita: «Navegador · Entra a airbnb.com».
+        /// Lo corto, en la ventanita: «Navegador · Inicia sesión en airbnb.com».
+        /// Las frases de lo que ve la página son las del modo enfoque (EnfoqueReglas.frase: las mismas del JS y del Hub).
         var frase: String { nombre + " · " + accion }
         var accion: String {
             switch que {
-            case .clave: return "Entra a " + donde
-            case .codigo: return "Escribe el código de " + donde
-            case .tarjeta: return "Escribe la tarjeta en " + donde
-            case .captcha: return "Demuestra que eres humano en " + donde
             case .permiso: return detalle.isEmpty ? "¿Le das permiso?" : "¿Le das permiso? " + detalle
-            case .pago: return "Aprobar pago en " + donde
             case .safari: return "Espera el Safari"
+            default: return EnfoqueReglas.frase(EnfoqueReglas.Motivo(rawValue: que.rawValue) ?? .clave, sitio: sitio)
             }
         }
         /// Lo de arriba de la pestaña abierta: qué hacer y cómo seguir.
         var ayuda: String {
             switch que {
             case .clave, .codigo, .tarjeta, .captcha: return accion + ". Los agentes no miran; cuando termines, toca «Listo, sigue»."
+            case .acceso: return accion + ". Los agentes nunca lo aceptan por ti; cuando termines, toca «Listo, sigue»."
             case .permiso: return accion + ". Mira la pestaña y dile sí o no."
             case .pago: return accion + ". Los agentes nunca pagan: si quieres, págalo tú en la pestaña."
             case .safari: return "Se quedó esperando el Safari. Si hace falta, entra en su pestaña aquí y toca «Listo, sigue»: sigue desde la app."
@@ -70,7 +72,7 @@ enum TeTocaReglas {
     static let activos: Set<String> = ["trabajando", "durmiendo", "trabado"]
 
     private static func motivo(_ m: String?) -> Que? {
-        guard let m, let q = Que(rawValue: m), q.privada else { return nil }
+        guard let m, let q = Que(rawValue: m), q.dePagina else { return nil }
         return q
     }
 
@@ -86,8 +88,9 @@ enum TeTocaReglas {
         return nil
     }
 
-    /// Lo más urgente primero: el pago, el permiso, el captcha, luego entrar, el código y la tarjeta; al final, el Safari.
-    static let orden: [Que] = [.pago, .permiso, .captcha, .clave, .codigo, .tarjeta, .safari]
+    /// Lo más urgente primero: el pago, el permiso, el captcha, dar acceso, luego entrar, el código y la tarjeta; al final,
+    /// el Safari.
+    static let orden: [Que] = [.pago, .permiso, .captcha, .acceso, .clave, .codigo, .tarjeta, .safari]
 
     /// El aviso que sale (uno a la vez): el más urgente; con dos iguales, en el orden de Los 4.
     static func primero(_ l: [Agente]) -> Aviso? {

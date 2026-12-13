@@ -28,6 +28,12 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// La pausa de privacidad de esta pestaña (lo que ve el detector, Navegador.jsPrivada).
     @Published private(set) var privada: NavegadorReglas.Motivo?
     private var senales = NavegadorReglas.Senales()
+    /// Lo que ve el modo enfoque (EnfoqueReglas.script, vigilar): la página de entrar, el pago o dar acceso.
+    private var visto = EnfoqueReglas.Visto()
+    /// Lo que es de Juan sin ser pantalla privada (el pago, dar acceso): para «Te toca a ti» (TeToca.swift).
+    @Published private(set) var deJuan: String?
+    /// Para qué quedó preparada la pantalla (motivo, paso, página): no se repite en cada aviso; nil = suelta.
+    private var enfocadaPara: String?
     /// «Listo» de Juan en esta página: ya se puede leer aunque el campo siga ahí (salvo con el cursor en él o un captcha).
     private var liberada: String?
     private var tope = NavegadorReglas.Tope()
@@ -46,6 +52,11 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         let uc = web.configuration.userContentController
         uc.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaPrivada")
         uc.addUserScript(WKUserScript(source: Navegador.jsPrivada + "\n;window.__almaPrivadaVigilar && __almaPrivadaVigilar();",
+                                      injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        // Modo enfoque (Juan, 13-dic-2026): la misma pieza que el userscript de Safari (EnfoqueReglas.script). Avisa cuando
+        // le toca a Juan y, con la pestaña a su vista, deja solo el formulario con el cursor listo. Nunca escribe ni paga.
+        uc.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaEnfoque")
+        uc.addUserScript(WKUserScript(source: EnfoqueReglas.script + "\n;window.__almaEnfoque && window.__almaEnfoque.vigilar();",
                                       injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         uc.addUserScript(WKUserScript(source: LecturaPagina.jsVigia, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
         // Avisos de cookies (Juan, 13-dic-2026): la pestaña los acepta o cierra sola, sin despertar a Juan; nunca pagos,
@@ -88,6 +99,18 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         web.frame = destino.bounds
         web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         destino.addSubview(web)
+        enfocar()
+    }
+
+    /// Modo enfoque: con la pestaña a la vista de Juan (pantalla completa o abierta desde «Te toca a ti») y algo que le
+    /// toca, esconde lo que estorba y pone el cursor en el primer campo; si no, la página vuelve a ser la de siempre.
+    private func enfocar() {
+        let aLaVista = web.superview != nil && web.superview === casas[lugar]?.vista && lugar != .tarjeta
+        let si = EnfoqueReglas.enfocar(aLaVista: aLaVista, privada: privada != nil, visto: visto)
+        let para = si ? [visto.motivo, visto.paso, privada?.rawValue ?? "", direccion].joined(separator: "|") : nil
+        guard para != enfocadaPara else { return }
+        enfocadaPara = para
+        web.evaluateJavaScript(si ? EnfoqueReglas.preparar : EnfoqueReglas.soltar, in: nil, in: .defaultClient, completionHandler: nil)
     }
 
     /// La página que recuerda esta pestaña (SesionesReglas.paraRecordar: https, sin «?» ni «#»). Solo en el aparato.
@@ -104,6 +127,11 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     // MARK: - Pausa de privacidad
 
     func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) {
+        if m.name == "almaEnfoque", m.frameInfo.isMainFrame, let d = m.body as? [String: Any] {
+            visto = EnfoqueReglas.Visto(motivo: d["motivo"] as? String ?? "", paso: d["paso"] as? String ?? "")
+            revisarPrivada()
+            return
+        }
         guard m.name == "almaPrivada", m.frameInfo.isMainFrame, let d = m.body as? [String: Any] else { return }
         let si = { (k: String) in (d[k] as? Bool) ?? false }
         senales = NavegadorReglas.Senales(clave: si("clave"), codigo: si("codigo"), tarjeta: si("tarjeta"), captcha: si("captcha"), enfocado: si("enfocado"))
@@ -112,8 +140,14 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     }
     private func revisarPrivada() {
         if let l = liberada, l != direccion { liberada = nil }
-        let m = enBlanco ? nil : NavegadorReglas.pausar(senales, liberada: liberada != nil)
+        // La página de entrar (todavía sin contraseña a la vista) también es de Juan: cuenta como una contraseña.
+        var s = senales
+        if visto.entrar { s.clave = true }
+        let m = enBlanco ? nil : NavegadorReglas.pausar(s, liberada: liberada != nil)
         if m != privada { privada = m }
+        let j = enBlanco ? nil : visto.deJuan
+        if j != deJuan { deJuan = j }
+        enfocar()
     }
     /// Juan terminó la pantalla privada (escribió la contraseña, el código o resolvió el captcha) y tocó «Listo».
     func listo() { liberada = direccion; senales.enfocado = false; revisarPrivada() }
@@ -372,6 +406,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         return nil
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        enfocadaPara = nil   // documento nuevo: lo preparado se fue con el anterior
         revisarPrivada()
         if privada == nil, let r = SesionesReglas.paraRecordar(direccion) { UserDefaults.standard.set(r, forKey: recuerdo) }
     }
