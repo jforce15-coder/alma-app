@@ -346,9 +346,14 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     /// ¿Puede decir un aviso ahora? Con el Modo calle, en conferencia o con la app abierta (vozAvisos trae el audio solo así).
     /// Solo en el Modo calle o en conferencia (Juan, 25-nov-2026, MomentoAviso): con la app abierta sin esos modos, nunca voz.
     /// Minimizada cuenta como conferencia (Juan, 10-dic-2026: «Alma puede dar notificaciones encima, breves»; MinimizadaReglas).
-    var puedeHablarAvisos: Bool {
+    /// Encargo en espera (Hub, Decisión 054 (encargo en espera)): la llamada espera un resultado; solo ese entra a la llamada
+    /// normal (los avisos nuevos siguen la regla del 25-nov).
+    var puedeHablarAvisos: Bool { porModo || VozNativa.shared.encargoEnEspera }
+    private var porModo: Bool {
         MomentoAviso.puedeHablar(calle: encendido, conferencia: MinimizadaReglas.comoConferencia(conferencia: Conferencia.shared.activa, minimizada: VozNativa.shared.minimizada))
     }
+    /// Solo se puede hablar por el encargo en espera (no es calle, conferencia ni minimizada).
+    private var soloPorEncargo: Bool { !porModo && VozNativa.shared.encargoEnEspera }
     /// Cuándo terminó la última interacción con Alma en el Modo calle (MomentoAviso: el aviso sale justo después).
     private var finInteraccion: Date?
     /// ¿Puede abrir Alma la conversación por un aviso? (Hub #509 T4, AlmaAbre.swift): solo en Modo calle o en conferencia.
@@ -1706,6 +1711,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     func avisoHablado(id: String, texto: String, nivel: Int = 2, resultado: Bool = false, hablar: String = "", audio: String? = nil, vozMotivo: String? = nil, abre: AlmaAbre.Datos? = nil, unaVez: Bool = false, tipo: String? = nil) {
         let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, puedeHablarAvisos else { return }
+        if soloPorEncargo, !resultado { return }   // Decisión 054: por el encargo en espera solo entra un resultado
         let dichos = UserDefaults.standard.stringArray(forKey: "avisos_dichos") ?? []
         guard AlmaAbre.nuevo(id, dichos: dichos, enFila: ritmo.ids) else { return }
         avisos[id] = AvisoHablado(id: id, texto: t, resultado: resultado, hablar: hablar.trimmingCharacters(in: .whitespacesAndNewlines), audio: audio, vozMotivo: vozMotivo, abre: abre, tipo: tipo)
@@ -1840,6 +1846,12 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
             if let f = ritmo.falta(ahora: ahora), f > 0 { otraVez(f + 0.5) }
             return true
         }
+        let porEncargo = soloPorEncargo
+        if porEncargo, !EncargoEsperaReglas.puedeDecirResultado(enEspera: true, resultado: a.resultado, llamadaConAlma: true) {
+            ritmo.decir(id); avisoAtendido(id); ritmo.termino()   // no es el resultado: queda en la notificación (regla del 25-nov)
+            if !ritmo.vacio { otraVez(1.5) }
+            return true
+        }
         if MomentoAviso.yaHuboEnLlamada(tipo: a.tipo, dichos: v.tiposDichosEnLlamada) {   // Juan, 10-dic-2026: uno de promesas por llamada
             ritmo.decir(id); marcarDicho(a); avisoAtendido(id); ritmo.termino()
             anotar("Otro aviso de promesas en la misma llamada: no se dice (ya hubo uno; queda en la notificación)")
@@ -1851,6 +1863,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         ritmo.decir(id); marcarDicho(a); avisoAtendido(id); ritmo.termino()
         if encendido { uso.avisos += 1 }
         anotar("Aviso dicho por Alma dentro de la llamada (en un silencio)")
+        if a.resultado, v.encargoEnEspera { v.encargoTermino() }   // Decisión 054: el encargo en espera ya tiene su respuesta
         if !ritmo.vacio { otraVez(1.5) }
         return true
     }

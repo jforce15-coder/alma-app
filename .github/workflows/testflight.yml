@@ -478,6 +478,13 @@ jobs:
         run: |
           xcrun swiftc Alma/ComandoInterno.swift Alma/FiltroVoz.swift Pruebas/FiltroVoz/main.swift -o /tmp/filtro-voz
           /tmp/filtro-voz
+      # Encargo en espera (Hub, guardia 13-dic-2026, Decisión 054): Alma no rellena los silencios mientras espera un encargo
+      # y su resultado entra a la llamada. Lógica pura.
+      - name: Probar el encargo en espera
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/ComandoInterno.swift Alma/FiltroVoz.swift Alma/EncargoEsperaReglas.swift Pruebas/EncargoEspera/main.swift -o /tmp/encargo-espera
+          /tmp/encargo-espera
       # Despedida única (Juan, 19-nov-2026): qué es una despedida de Alma y cuándo cuelga la app si nadie responde. Lógica pura.
       - name: Probar la despedida única
         if: env.SUBIR != 'true'
