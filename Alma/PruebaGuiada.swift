@@ -13,7 +13,10 @@ import UIKit
 ///     voz que suena): ({ tipo: "empieza", id, duracion? }) cuando el audio EMPIEZA a sonar y ({ tipo: "va", id, i }) con
 ///     la palabra que suena (la voz del iPhone)
 ///     voz: alma (si no viene) · claudio · maricarmen: las conversaciones de ejemplo del banco de prueba (Hub #1213)
-///   { accion: "prueba", que: "escuchar", id, segundos }     → … ({ tipo: "oido", id, texto }) ("" si no oyó nada)
+///   { accion: "prueba", que: "escuchar", id, segundos, parciales? } → … ({ tipo: "oido", id, texto }) ("" si no oyó nada)
+///     con parciales: true, también ({ tipo: "oyendo", id, texto }) con cada cambio mientras habla (la esfera de encargo del
+///     Hub, js/sa-esfera.js; PruebaGuiadaReglas.oyendo)
+///   { accion: "prueba", que: "soltar", id }                 → cierra ese escuchar YA con lo que oyó (Juan levantó el dedo)
 ///   { accion: "prueba", que: "callar" }
 /// Escuchar no le quita el sonido a las otras apps (la sesión se mezcla) y, al terminar, el audio se suelta.
 final class PruebaGuiada: NSObject, AVAudioPlayerDelegate {
@@ -32,6 +35,7 @@ final class PruebaGuiada: NSObject, AVAudioPlayerDelegate {
     private var idOido: String?
     private var oido = ""
     private var desde = Date(), ultimoCambio = Date(), tope: TimeInterval = 8
+    private var parciales = false   // el escuchar pidió los pedazos mientras habla («oyendo»)
 
     func manejar(_ d: [String: Any]) {
         switch d["que"] as? String ?? "" {
@@ -39,7 +43,10 @@ final class PruebaGuiada: NSObject, AVAudioPlayerDelegate {
             pedidos = PruebaGuiadaReglas.eventosPedidos(d["eventos"])
             alEvento?(["tipo": "hola", "version": 2])
         case "decir": decir(d["texto"] as? String ?? "", id: d["id"] as? String ?? "", voz: PruebaGuiadaReglas.voz(d["voz"]))
-        case "escuchar": escuchar(id: d["id"] as? String ?? "", segundos: (d["segundos"] as? NSNumber)?.doubleValue ?? 8)
+        case "escuchar":
+            parciales = (d["parciales"] as? Bool) ?? false
+            escuchar(id: d["id"] as? String ?? "", segundos: (d["segundos"] as? NSNumber)?.doubleValue ?? 8)
+        case "soltar": if PruebaGuiadaReglas.soltar(id: d["id"] as? String ?? "", abierto: idOido) { cerrar(oido) }
         case "callar": callar()
         default: break
         }
@@ -126,7 +133,10 @@ final class PruebaGuiada: NSObject, AVAudioPlayerDelegate {
             guard let self, let r else { return }
             DispatchQueue.main.async {
                 let t = r.bestTranscription.formattedString
-                if t != self.oido { self.oido = t; self.ultimoCambio = Date() }
+                if t != self.oido {
+                    if let e = PruebaGuiadaReglas.oyendo(id: self.idOido ?? "", texto: t, antes: self.oido, pedido: self.parciales) { self.avisar(e) }
+                    self.oido = t; self.ultimoCambio = Date()
+                }
             }
         }
         desde = Date(); ultimoCambio = Date()
