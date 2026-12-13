@@ -1,0 +1,102 @@
+// Pruebas de la Cámara de Alma, rebanada 2 «cámara en vivo con Moments» (Alma/MomentsReglas.swift; Juan, 13-dic-2026): el
+// acomodo que eligió en el banco, el zoom con el dedo y sus marcas, el mejor formato para un Moment, el tramo lento (el de más
+// movimiento o el del centro) y el plan del Moment armado.
+//   swiftc Alma/MomentsReglas.swift Pruebas/Moments/main.swift -o /tmp/moments && /tmp/moments
+// Las corre el robot en cada PR (testflight.yml, «Probar la cámara en vivo y Moments»).
+import Foundation
+
+var fallos = 0
+func revisa(_ ok: Bool, _ que: String, linea: Int = #line) {
+    if ok { print("✓ " + que) } else { fallos += 1; print("✗ " + que + " (línea \(linea))") }
+}
+func cerca(_ a: Double, _ b: Double, _ e: Double = 0.0001) -> Bool { abs(a - b) < e }
+typealias M = MomentsReglas
+
+// MARK: - Tipos y acomodo
+
+revisa(M.Tipo.allCases.map(\.nombre) == ["Foto", "Video", "Moments"], "los tipos en palabras: Foto · Video · Moments")
+revisa(M.acomodo(ancho: 390, alto: 844) == .perillasAlPulgar, "en vertical, B · Perillas al pulgar")
+revisa(M.acomodo(ancho: 844, alto: 390) == .placaClasica, "en horizontal, A · Placa clásica")
+
+// MARK: - Zoom
+
+revisa(cerca(M.visible(2, base: 2), 1) && cerca(M.visible(1, base: 2), 0.5) && cerca(M.visible(3, base: 1), 3), "el zoom que se ve: ×1 es la cámara normal")
+revisa(cerca(M.dispositivo(0.5, base: 2), 1) && cerca(M.dispositivo(2, base: 2), 4), "y de vuelta al factor del dispositivo")
+revisa(cerca(M.zoomArrastre(inicial: 2, dy: -M.puntosPorDoble, minimo: 1, maximo: 20), 4), "deslizar hacia arriba acerca (dobla)")
+revisa(cerca(M.zoomArrastre(inicial: 2, dy: M.puntosPorDoble, minimo: 1, maximo: 20), 1), "deslizar hacia abajo aleja (a la mitad)")
+revisa(M.zoomArrastre(inicial: 2, dy: 5000, minimo: 1, maximo: 20) == 1 && M.zoomArrastre(inicial: 2, dy: -5000, minimo: 1, maximo: 20) == 20, "el zoom no sale de lo que da la cámara")
+revisa(cerca(M.zoomArrastre(inicial: 3, dy: 0, minimo: 1, maximo: 20), 3), "sin mover el dedo, el zoom no cambia")
+revisa(M.maximoDispositivo(maximo: 123, base: 2) == 20 && M.maximoDispositivo(maximo: 6, base: 1) == 6, "hasta ×10 visible, o lo que dé la cámara")
+revisa(M.marcas(base: 2, maximoVisible: 10) == [0.5, 1, 2], "con gran angular: ×0,5 · ×1 · ×2")
+revisa(M.marcas(base: 1, maximoVisible: 10) == [1, 2], "sin gran angular: ×1 · ×2")
+revisa(M.marcas(base: 1, maximoVisible: 1.5) == [1], "×2 no sale si la cámara no llega")
+revisa(M.etiqueta(0.5) == "×0,5" && M.etiqueta(1) == "×1" && M.etiqueta(2) == "×2" && M.etiqueta(3.44) == "×3,4", "las marcas en español: ×0,5")
+revisa(M.marcaCruzada(antes: 0.8, despues: 1.1, marcas: [0.5, 1, 2]) == 1, "al pasar por ×1 se nota en la mano (subiendo)")
+revisa(M.marcaCruzada(antes: 2.4, despues: 1.9, marcas: [0.5, 1, 2]) == 2, "y bajando")
+revisa(M.marcaCruzada(antes: 1.1, despues: 1.5, marcas: [0.5, 1, 2]) == nil, "entre marcas, nada")
+revisa(M.marcaCruzada(antes: 0.6, despues: 2.2, marcas: [0.5, 1, 2]) == 2, "un salto grande: la última marca que pasó")
+revisa(M.marcaCercana(1.02, marcas: [0.5, 1, 2]) == 1 && M.marcaCercana(1.5, marcas: [0.5, 1, 2]) == nil, "la marca de ahora se pinta solo si el zoom está en ella")
+
+// MARK: - El formato de Moments
+
+let fs = [
+    M.Formato(ancho: 4032, alto: 3024, fps: 30),
+    M.Formato(ancho: 1920, alto: 1080, fps: 60),
+    M.Formato(ancho: 1280, alto: 720, fps: 240),
+    M.Formato(ancho: 1920, alto: 1080, fps: 240),
+    M.Formato(ancho: 3840, alto: 2160, fps: 240),
+]
+revisa(M.mejorFormato(fs) == 3, "Moments: el más rápido y, entre iguales, 1080p")
+revisa(M.mejorFormato([M.Formato(ancho: 1920, alto: 1080, fps: 60), M.Formato(ancho: 1280, alto: 720, fps: 120)]) == 1, "si no hay 240, el de 120")
+revisa(M.mejorFormato([M.Formato(ancho: 3840, alto: 2160, fps: 120), M.Formato(ancho: 4032, alto: 3024, fps: 120)]) == 0, "si todos pasan de 1080p, el más chico")
+revisa(M.mejorFormato([M.Formato(ancho: 1280, alto: 720, fps: 480), M.Formato(ancho: 1920, alto: 1080, fps: 240)]) == 1, "más de 240 no cuenta: gana el más grande")
+revisa(M.mejorFormato([]) == nil, "sin formatos, nada")
+revisa(M.fpsMoment(M.Formato(ancho: 1280, alto: 720, fps: 480)) == 240 && M.fpsMoment(fs[2]) == 240, "un Moment graba hasta 240 por segundo")
+
+// MARK: - El tramo lento
+
+revisa(M.factorLento(fps: 240) == 8 && M.factorLento(fps: 120) == 4 && M.factorLento(fps: 60) == 2 && M.factorLento(fps: 30) == 1, "240 → 8 veces más lento; 120 → 4")
+revisa(M.factorLento(fps: 24) == 1 && M.factorLento(fps: 1000) == 8, "nunca más rápido que normal ni más de 8 veces")
+let c = M.tramoCentral(duracion: 5)
+revisa(cerca(c.inicio, 1.9) && cerca(c.fin, 3.1), "el tramo del centro de un Moment de 5 s: 1,9 a 3,1")
+revisa(cerca(M.tramoCentral(duracion: 0.8).largo, 0.8), "una toma más corta que el tramo: entera")
+let mv = M.moverTramo(inicio: 4.5, duracion: 5)
+revisa(cerca(mv.inicio, 3.8) && cerca(mv.fin, 5), "arrastrar el tramo al final: se queda dentro")
+revisa(M.moverTramo(inicio: -1, duracion: 5).inicio == 0, "arrastrar al inicio: desde 0")
+
+// 5 s muestreados cada 0,1 s: el movimiento fuerte entre 0,5 y 1,5 s.
+var mov = [Double](repeating: 0.001, count: 49)
+for k in 5 ..< 15 { mov[k] = 0.08 }
+let t = M.tramoPorDefecto(movimiento: mov, paso: 0.1, duracion: 5)
+revisa(cerca(t.inicio, 0.4) && cerca(t.fin, 1.6), "el tramo por defecto: donde más se mueve, con el movimiento al centro")
+var fin = [Double](repeating: 0.001, count: 50)
+for k in 46 ..< 50 { fin[k] = 0.2 }
+let tf = M.tramoPorDefecto(movimiento: fin, paso: 0.1, duracion: 5)
+revisa(cerca(tf.fin, 5) && cerca(tf.largo, M.tramoLento), "movimiento al final: el tramo llega al final y no se sale")
+let quieto = M.tramoPorDefecto(movimiento: [Double](repeating: 0.001, count: 49), paso: 0.1, duracion: 5)
+revisa(quieto == c, "si nada se mueve: el tramo del centro")
+revisa(M.tramoPorDefecto(movimiento: [], paso: 0.1, duracion: 5) == c, "sin muestras: el tramo del centro")
+revisa(cerca(M.diferencia([0, 0, 255, 255], [0, 0, 0, 0]), 0.5) && M.diferencia([9, 9], [9, 9]) == 0 && M.diferencia([], []) == 0, "la diferencia entre dos cuadros, de 0 a 1")
+
+// MARK: - El Moment armado
+
+let p = M.plan(duracion: 5, tramo: M.Tramo(inicio: 1.9, fin: 3.1), fps: 240)
+revisa(p.factor == 8 && cerca(p.lentoFinal, 9.6) && cerca(p.duracionFinal, 13.4), "5 s a 240 con 1,2 s lento: 3,8 normal + 9,6 lento = 13,4 s")
+let p120 = M.plan(duracion: 5, tramo: M.Tramo(inicio: 0, fin: 1.2), fps: 120)
+revisa(cerca(p120.duracionFinal, 8.6), "a 120: 3,8 normal + 4,8 lento = 8,6 s")
+let fuera = M.plan(duracion: 5, tramo: M.Tramo(inicio: 4.5, fin: 5.7), fps: 240).tramo
+revisa(cerca(fuera.inicio, 3.8) && cerca(fuera.fin, 5), "el plan corrige un tramo que se sale")
+revisa(cerca(M.tiempoGrabado(enFinal: 1, p), 1), "antes del lento, el tiempo es el mismo")
+revisa(cerca(M.tiempoGrabado(enFinal: 1.9 + 4.8, p), 2.5), "a mitad del lento, a mitad del tramo grabado")
+revisa(cerca(M.tiempoGrabado(enFinal: 13.4, p), 5), "al final del Moment, el final de la toma")
+revisa(cerca(M.tiempoGrabado(enFinal: 1.9 + 9.6 + 0.5, p), 3.6), "después del lento, normal otra vez")
+
+// MARK: - Grabando
+
+revisa(M.reloj(3.7) == "00:03" && M.reloj(72) == "01:12" && M.reloj(-1) == "00:00", "el reloj de la grabación: 00:03")
+revisa(M.avance(2.5) == 0.5 && M.avance(9) == 1 && M.avance(-1) == 0, "el anillo del Moment: de 0 a 1 en 5 s")
+revisa(M.segundos == 5, "un Moment dura 5 s")
+revisa(M.etiquetaBoton(.foto, grabando: false) == "Tomar foto" && M.etiquetaBoton(.video, grabando: true) == "Parar y guardar el video", "el botón dice qué hace (VoiceOver)")
+
+if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
+print("Todo bien")

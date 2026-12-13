@@ -1,0 +1,237 @@
+import Foundation
+
+/// La Cámara de Alma, rebanada 2: la cámara en vivo con Moments (Juan, 13-dic-2026, banco «Cámara de Alma»). Lógica pura, sin
+/// iOS: se prueba sola en Pruebas/Moments (testflight.yml, «Probar la cámara en vivo y Moments»). La usa CamaraEnVivo.swift.
+///   · Tres tipos, en palabras arriba: **Foto · Video · Moments**. Cada foto, video o Moment entra como toma al rollo abierto,
+///     igual que las importadas (CamaraRollos.agregar).
+///   · Lo que Juan eligió en el banco (tinta): en vertical, **B · Perillas al pulgar** (las perillas abajo, junto al botón); en
+///     horizontal, **A · Placa clásica** (las perillas arriba en las esquinas y el botón a la derecha).
+///   · Zoom: deslizar el dedo arriba y abajo sobre la imagen acerca y aleja (también mientras graba), con las marcas ×0,5 · ×1 ·
+///     ×2 (×0,5 solo si el teléfono tiene gran angular).
+///   · **Moment**: el botón graba 5 s a la mayor velocidad de cuadros que dé la cámara (hasta 240 por segundo). Al guardarse, la
+///     toma se repite normal → lento solo en un tramo → normal. El tramo lo elige la app (el de más movimiento; si no se mueve
+///     nada, el del centro, de 1,2 s) y se arrastra en una barrita. El lento se arma con AVMutableComposition y scaleTimeRange.
+enum MomentsReglas {
+
+    // MARK: - Los tipos
+
+    enum Tipo: String, CaseIterable, Codable {
+        case foto, video, moments
+
+        var nombre: String {
+            switch self {
+            case .foto: return "Foto"
+            case .video: return "Video"
+            case .moments: return "Moments"
+            }
+        }
+    }
+
+    // MARK: - El acomodo (lo que Juan eligió en el banco)
+
+    enum Acomodo: Equatable {
+        /// Vertical, B: las perillas abajo, junto al botón, al alcance del pulgar.
+        case perillasAlPulgar
+        /// Horizontal, A: las perillas arriba en las esquinas, el botón a la derecha.
+        case placaClasica
+    }
+
+    static func acomodo(ancho: Double, alto: Double) -> Acomodo { ancho > alto ? .placaClasica : .perillasAlPulgar }
+
+    // MARK: - Zoom
+
+    /// Lo que hay que deslizar para doblar (o partir a la mitad) el zoom.
+    static let puntosPorDoble = 220.0
+    /// Hasta dónde acerca (×10: más allá la imagen se deshace).
+    static let zoomVisibleMaximo = 10.0
+
+    /// El zoom que se ve («×1» es la cámara normal) a partir del factor del dispositivo. `base` es el factor del dispositivo que
+    /// equivale a ×1: 2 en un iPhone con gran angular (su factor 1 es el gran angular, ×0,5); 1 si no tiene.
+    static func visible(_ dispositivo: Double, base: Double) -> Double { base > 0 ? dispositivo / base : dispositivo }
+    static func dispositivo(_ visible: Double, base: Double) -> Double { visible * max(base, 0.0001) }
+
+    /// Deslizar sobre la imagen: hacia arriba acerca y hacia abajo aleja, parejo (cada `puntosPorDoble` dobla el zoom).
+    /// `dy` es lo que se movió el dedo desde que tocó (negativo = hacia arriba). Se queda dentro de lo que da la cámara.
+    static func zoomArrastre(inicial: Double, dy: Double, minimo: Double, maximo: Double) -> Double {
+        let z = inicial * pow(2, -dy / puntosPorDoble)
+        return max(minimo, min(maximo, z))
+    }
+
+    /// Lo más que acerca el dispositivo (su máximo, sin pasar de ×10 visible).
+    static func maximoDispositivo(maximo: Double, base: Double) -> Double { min(maximo, dispositivo(zoomVisibleMaximo, base: base)) }
+
+    /// Las marcas: ×0,5 (si hay gran angular) · ×1 · ×2, las que quepan.
+    static func marcas(base: Double, maximoVisible: Double) -> [Double] {
+        var m: [Double] = base > 1.01 ? [1 / base, 1, 2] : [1, 2]
+        m = m.filter { $0 <= maximoVisible + 0.001 }
+        return m.isEmpty ? [1] : m
+    }
+
+    /// La marca que se cruzó al deslizar (para el toquecito en la mano), o nil.
+    static func marcaCruzada(antes: Double, despues: Double, marcas: [Double]) -> Double? {
+        let cruzadas = marcas.filter { (antes < $0 && despues >= $0) || (antes > $0 && despues <= $0) }
+        return cruzadas.min { abs($0 - despues) < abs($1 - despues) }
+    }
+
+    /// «×0,5», «×1», «×2», «×3,4».
+    static func etiqueta(_ visible: Double) -> String {
+        let d = (visible * 10).rounded() / 10
+        if d == d.rounded() { return "×\(Int(d))" }
+        return "×" + String(format: "%.1f", d).replacingOccurrences(of: ".", with: ",")
+    }
+
+    /// La marca elegida (la más cercana al zoom de ahora), para pintarla en ámbar.
+    static func marcaCercana(_ visible: Double, marcas: [Double]) -> Double? {
+        marcas.min(by: { abs(log($0 / visible)) < abs(log($1 / visible)) }).flatMap { abs(log($0 / visible)) < 0.08 ? $0 : nil }
+    }
+
+    // MARK: - El formato de Moments
+
+    /// Un formato de la cámara: su tamaño y lo más rápido que graba.
+    struct Formato: Equatable {
+        var ancho: Int
+        var alto: Int
+        var fps: Double
+    }
+
+    /// Un Moment graba 5 s.
+    static let segundos = 5.0
+    /// Lo más rápido que se pide (la cámara del iPhone llega a 240 cuadros por segundo).
+    static let fpsMaximo = 240.0
+    /// Lo más grande que conviene para un Moment (1080p): más grande no da más velocidad.
+    static let pixelesIdeales = 1920 * 1080
+
+    /// El mejor formato para un Moment: el más rápido (hasta 240); entre iguales, el más grande sin pasar de 1080p; si todos
+    /// pasan, el más chico. nil si no hay formatos.
+    static func mejorFormato(_ fs: [Formato]) -> Int? {
+        guard !fs.isEmpty else { return nil }
+        func puntos(_ f: Formato) -> (Double, Int) {
+            let px = f.ancho * f.alto
+            return (min(f.fps, fpsMaximo), px <= pixelesIdeales ? px : -px)
+        }
+        return fs.indices.max { a, b in
+            let pa = puntos(fs[a]), pb = puntos(fs[b])
+            return pa.0 != pb.0 ? pa.0 < pb.0 : pa.1 < pb.1
+        }
+    }
+
+    /// Los cuadros por segundo que graba un Moment con ese formato.
+    static func fpsMoment(_ f: Formato) -> Double { min(f.fps, fpsMaximo) }
+
+    // MARK: - El tramo lento
+
+    /// Lo largo del tramo lento por defecto.
+    static let tramoLento = 1.2
+    /// El video final va a 30 cuadros: el lento se estira hasta que cada cuadro grabado se vea (240 → 8 veces más lento).
+    static let cuadrosSalida = 30.0
+    static let lentoMaximo = 8.0
+    /// Debajo de esto (diferencia media entre cuadros, de 0 a 1) no hay movimiento que elegir: va el tramo del centro.
+    static let movimientoMinimo = 0.004
+
+    /// Cuántas veces más lento va el tramo: 240 → 8, 120 → 4, 60 → 2, 30 → 1.
+    static func factorLento(fps: Double) -> Double {
+        max(1, min(lentoMaximo, (fps / cuadrosSalida).rounded(.down)))
+    }
+
+    struct Tramo: Equatable {
+        var inicio: Double
+        var fin: Double
+        var largo: Double { fin - inicio }
+    }
+
+    /// El tramo del centro, de `largo` (o la toma entera si es más corta).
+    static func tramoCentral(duracion: Double, largo: Double = tramoLento) -> Tramo {
+        let d = max(0, duracion), l = min(largo, d)
+        let i = (d - l) / 2
+        return Tramo(inicio: i, fin: i + l)
+    }
+
+    /// Mover el tramo (arrastrarlo en la barrita): mismo largo, dentro de la toma.
+    static func moverTramo(inicio: Double, largo: Double = tramoLento, duracion: Double) -> Tramo {
+        let d = max(0, duracion), l = min(largo, d)
+        let i = max(0, min(inicio, d - l))
+        return Tramo(inicio: i, fin: i + l)
+    }
+
+    /// El tramo que elige la app: la ventana de `largo` con más movimiento. `movimiento[k]` es cuánto cambia la imagen entre
+    /// `k·paso` y `(k+1)·paso` (de 0 a 1). Si casi no se mueve nada, el tramo del centro.
+    static func tramoPorDefecto(movimiento: [Double], paso: Double, duracion: Double, largo: Double = tramoLento) -> Tramo {
+        let d = max(0, duracion)
+        guard paso > 0, !movimiento.isEmpty, d > largo else { return tramoCentral(duracion: d, largo: largo) }
+        let w = max(1, min(movimiento.count, Int((largo / paso).rounded())))
+        var suma = movimiento[0 ..< w].reduce(0, +)
+        var mejor = suma, primero = 0, ultimo = 0
+        if movimiento.count > w {
+            for k in 1 ... (movimiento.count - w) {
+                suma += movimiento[k + w - 1] - movimiento[k - 1]
+                if suma > mejor + 1e-9 { mejor = suma; primero = k; ultimo = k }
+                else if abs(suma - mejor) <= 1e-9 && ultimo == k - 1 { ultimo = k }
+            }
+        }
+        guard mejor / Double(w) >= movimientoMinimo else { return tramoCentral(duracion: d, largo: largo) }
+        // Entre ventanas empatadas, la del medio (el movimiento queda al centro del lento). La ventana de muestras puede no
+        // medir justo `largo`: se centra el tramo en ella.
+        let k0 = Double(primero + ultimo) / 2
+        let centro = (k0 + Double(w) / 2) * paso
+        return moverTramo(inicio: centro - largo / 2, largo: largo, duracion: d)
+    }
+
+    /// Cuánto cambió la imagen entre dos cuadros chiquitos en gris (bytes de 0 a 255): la diferencia media, de 0 a 1.
+    static func diferencia(_ a: [UInt8], _ b: [UInt8]) -> Double {
+        let n = min(a.count, b.count)
+        guard n > 0 else { return 0 }
+        var s = 0
+        for i in 0 ..< n { s += abs(Int(a[i]) - Int(b[i])) }
+        return Double(s) / Double(n) / 255
+    }
+
+    // MARK: - El Moment armado
+
+    /// El plan del Moment: normal hasta el tramo, el tramo `factor` veces más lento, normal hasta el final.
+    struct Plan: Equatable {
+        var duracion: Double
+        var tramo: Tramo
+        var factor: Double
+        /// Lo que dura el Moment ya armado.
+        var duracionFinal: Double { duracion - tramo.largo + tramo.largo * factor }
+        /// Lo que dura el tramo lento ya estirado (lo que se le pide a scaleTimeRange).
+        var lentoFinal: Double { tramo.largo * factor }
+    }
+
+    static func plan(duracion: Double, tramo: Tramo, fps: Double) -> Plan {
+        let d = max(0, duracion)
+        let t = moverTramo(inicio: tramo.inicio, largo: tramo.largo, duracion: d)
+        return Plan(duracion: d, tramo: t, factor: factorLento(fps: fps))
+    }
+
+    /// Un segundo del Moment armado → el segundo de la toma grabada (para la marca que corre en la barrita).
+    static func tiempoGrabado(enFinal t: Double, _ p: Plan) -> Double {
+        let t = max(0, min(t, p.duracionFinal))
+        if t <= p.tramo.inicio { return t }
+        if t <= p.tramo.inicio + p.lentoFinal { return p.tramo.inicio + (t - p.tramo.inicio) / max(1, p.factor) }
+        return t - p.lentoFinal + p.tramo.largo
+    }
+
+    // MARK: - Grabando
+
+    /// El reloj de la grabación: «00:03», «01:12».
+    static func reloj(_ s: Double) -> String {
+        let t = max(0, Int(s.rounded(.down)))
+        let m = t / 60, x = t % 60
+        return (m < 10 ? "0\(m)" : "\(m)") + ":" + (x < 10 ? "0\(x)" : "\(x)")
+    }
+
+    /// Lo que va de un Moment (de 0 a 1), para el anillo del botón.
+    static func avance(_ s: Double) -> Double { max(0, min(1, s / segundos)) }
+
+    /// Lo que dice el botón para quien no ve (VoiceOver).
+    static func etiquetaBoton(_ t: Tipo, grabando: Bool) -> String {
+        switch (t, grabando) {
+        case (.foto, _): return "Tomar foto"
+        case (.video, false): return "Grabar video"
+        case (.video, true): return "Parar y guardar el video"
+        case (.moments, false): return "Grabar un Moment de 5 segundos"
+        case (.moments, true): return "Grabando el Moment"
+        }
+    }
+}

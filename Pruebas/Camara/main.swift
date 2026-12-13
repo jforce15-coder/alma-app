@@ -56,6 +56,14 @@ let mini = C.nuevaToma(tipo: .video, archivo: "m.mov", duracion: 0.3, mood: .nos
 let rm = C.recortar(mini, inicio: 0.1, fin: 0.2)
 revisa(rm.inicio == 0 && cerca(rm.fin, 0.3), "una toma de menos de medio segundo queda entera")
 
+// Rebanada 2: un Moment de la cámara en vivo entra entero y el Mood no lo corta.
+let mom = C.tomaMoment(archivo: "m.mov", duracion: 13.4)
+revisa(mom.tipo == .video && mom.inicio == 0 && mom.fin == 13.4 && mom.recorteManual && mom.momento == true, "un Moment entra entero, marcado como Moment")
+var conMoment = C.Rollo(numero: 9, creado: dia)
+conMoment.tomas = [mom]
+revisa(C.aplicarMood(conMoment, .fiesta).tomas[0] == mom, "cambiar el Mood no corta un Moment")
+revisa(largo.momento == nil, "una toma importada no es Moment")
+
 var rollo = C.Rollo(numero: 1, creado: dia)
 rollo.tomas = [largo, r1, foto]
 let fiesta = C.aplicarMood(rollo, .fiesta)
