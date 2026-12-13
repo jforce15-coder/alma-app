@@ -14,7 +14,7 @@ typealias S = SesionesReglas
 do {
     let ids = Set(S.Rol.allCases.map { $0.almacen })
     revisa(ids.count == 4, "cada uno de los 4 tiene su propio almacén de sitio")
-    revisa(S.Rol.coordinador.colorHex == 0xF28C38 && S.Rol.buscador.colorHex == 0x3DBE7A && S.Rol.navegador.colorHex == 0x3D8BF2 && S.Rol.revisor.colorHex == 0xF4F2EE, "naranja, verde, azul y blanco")
+    revisa(S.Rol.coordinador.colorHex == 0xFF8A3D && S.Rol.buscador.colorHex == 0x3DCB78 && S.Rol.navegador.colorHex == 0x4C8DFF && S.Rol.revisor.colorHex == 0xC9D2EA, "naranja, verde, azul y blanco (los de js/alma-cuatro-colores.js del Hub)")
     revisa(S.Rol.coordinador.pasos.isEmpty && !S.Rol.revisor.pasos.contains("tocar") && S.Rol.navegador.pasos.contains("adjuntar"), "el Coordinador no navega, el Revisor solo mira, el Navegador hace todo")
 }
 

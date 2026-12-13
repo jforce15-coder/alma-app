@@ -503,6 +503,7 @@ final class SesionesAgentes: ObservableObject {
             nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.programar(0.5) }
             nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in self?.reloj?.invalidate(); self?.reloj = nil }
             self.programar(2)
+            TeToca.shared.arrancar()   // «Te toca a ti»: la ventanita sobre cualquier pantalla (TeToca.swift)
         }
     }
     private func programar(_ s: TimeInterval) {

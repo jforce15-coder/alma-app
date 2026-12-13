@@ -772,6 +772,16 @@ jobs:
           ! grep -nE 'WebDeAgente\(web:|web\.superview !== v' Alma/*.swift || { echo "::error file=Alma/SesionesVista.swift::el contenedor no se lleva el WKWebView: usa WebDeAgente(tab:lugar:) y PestanaAgente.ir(_:) (SesionesReglas.dondeVive)"; exit 1; }
           grep -q 'SesionesReglas.dondeVive(pedido: lugar' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::PestanaAgente.acomodar decide el lugar con SesionesReglas.dondeVive"; exit 1; }
 
+      # «Te toca a ti» (Juan, 13-dic-2026): cuando uno de Los 4 necesita a Juan sale la ventanita sobre cualquier pantalla y,
+      # en segundo plano, la notificación. Lógica pura y que la app la use (ventana propia, arranque, notificación).
+      - name: Probar Te toca a ti
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/TeTocaReglas.swift Pruebas/TeToca/main.swift -o /tmp/tetoca
+          /tmp/tetoca
+          grep -q 'TeTocaReglas.primero(agentes())' Alma/TeToca.swift && grep -q 'TeTocaReglas.mostrar(' Alma/TeToca.swift || { echo "::error file=Alma/TeToca.swift::cuándo sale la ventanita lo deciden TeTocaReglas.primero y TeTocaReglas.mostrar (10 min entre avisos)"; exit 1; }
+          grep -q 'TeToca.shared.arrancar()' Alma/SesionAgente.swift && grep -q 'TeToca.shared.desdeNotificacion' Alma/Notificaciones.swift && grep -q 'TeToca.shared.panelAbierto' Alma/SesionesVista.swift || { echo "::error::Te toca a ti: falta el arranque (SesionAgente), la notificación (Notificaciones) o la pantalla de Los 4"; exit 1; }
+
       # Avisos de cookies en las pestañas de agente (Juan, 13-dic-2026): la pestaña acepta o cierra sola el aviso de
       # cookies; nunca pagos, cuentas, términos ni permisos. Lógica pura y que la pestaña cargue ese JS.
       - name: Probar los avisos de cookies
