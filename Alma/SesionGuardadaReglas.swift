@@ -41,12 +41,16 @@ enum SesionGuardadaReglas {
             guard alargadas.contains(clave(c)), let vence = c[.expires] as? Date,
                   vence > ahora, vence.timeIntervalSince(ahora) < renovarAntes else { return nil }
         }
-        var n = c
-        n[.expires] = ahora.addingTimeInterval(dura)
-        n[.maximumAge] = nil
-        n[.discard] = "FALSE"   // sin esto, una cookie de versión 1 sin Max-Age se vuelve a tomar como de sesión
+        // Se arma de nuevo solo con lo que define la cookie: copiar todo traía las marcas internas de «de sesión» (Discard,
+        // la versión 1 sin Max-Age) y la cookie nueva seguía muriendo al cerrar la app (la prueba lo vio en la Mac del PR).
+        var n: Cookie = [.expires: ahora.addingTimeInterval(dura)]
+        for k in copiar { if let v = c[k] { n[k] = v } }
         return n
     }
+
+    /// Lo que se copia tal cual de la cookie del sitio (nombre, valor, dominio, ruta, secure, httpOnly, SameSite y puerto).
+    static let copiar: [HTTPCookiePropertyKey] = [.name, .value, .domain, .path, .secure, .sameSitePolicy, .port,
+                                                  .comment, .commentURL, .originURL, HTTPCookiePropertyKey("HttpOnly")]
 
     /// Las alargadas que se siguen recordando: solo las que aún están en el almacén (las que el sitio borró se olvidan).
     static func quedan(_ alargadas: Set<String>, presentes: Set<String>) -> Set<String> {

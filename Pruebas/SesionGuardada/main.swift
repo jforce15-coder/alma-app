@@ -28,7 +28,7 @@ do {
     revisa((n?[.expires] as? Date) == ahora.addingTimeInterval(30 * dia), "con vencimiento a 30 días")
     let h = n.flatMap { HTTPCookie(properties: $0) }
     revisa(h != nil, "sigue siendo una cookie válida")
-    revisa(h?.isSessionOnly == false, "ya no es de sesión: sobrevive a cerrar la app")
+    revisa(h?.isSessionOnly == false, "ya no es de sesión: sobrevive a cerrar la app (llaves: \((h?.properties ?? [:]).keys.map { $0.rawValue }.sorted()))")
     revisa(h?.name == "_sesion" && h?.value == "valor-de-prueba", "mismo nombre y valor")
     revisa(h?.domain == ".example.com" && h?.path == "/", "mismo dominio y ruta")
     revisa(h?.isSecure == true && h?.isHTTPOnly == true, "sigue secure y httpOnly")
