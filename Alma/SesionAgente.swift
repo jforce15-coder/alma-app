@@ -8,9 +8,9 @@ extension Notification.Name {
 
 /// Sesiones de los 4 (Hub apps-script/sesiones.js; specs/2026-12-12-sesiones-de-los-4). Juan, 12-dic-2026: «ni siquiera
 /// tengamos que usar Safari, sino que adentro de Alma App tengamos las cuatro pestañas».
-/// · Una pestaña por agente (Buscador, Navegador, Revisor; el Coordinador reparte y no navega), cada una con su propio
-///   almacén de sitio (SesionesReglas.Rol.almacen): un login hecho una vez queda guardado en esa pestaña y nunca se mezcla
-///   con el navegador de Juan.
+/// · Una pestaña por agente (Buscador, Navegador, Revisor; el Coordinador reparte y no navega), las tres con el mismo
+///   almacén de sitio (AlmacenAgentes, SesionesReglas.almacen): un login hecho una vez sirve para todas, aunque la tarea
+///   siguiente la tome otro agente o se cierre la app (Juan, 13-dic-2026), y nunca se mezcla con el navegador de Juan.
 /// · El Hub manda PASOS de una lista cerrada (SesionesReglas.validar), nunca JavaScript: la app los corre con las funciones
 ///   de las Manos de Alma (ManosAlma.script) en su propio mundo (WKContentWorld.defaultClient), con ritmo humano y tope por sitio.
 /// · Pausa de privacidad: con una contraseña, un código, una tarjeta o un captcha a la vista, de esa pestaña no sale nada
@@ -45,8 +45,10 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     init(rol: SesionesReglas.Rol) {
         self.rol = rol
         let c = WKWebViewConfiguration()
-        c.websiteDataStore = WKWebsiteDataStore(forIdentifier: rol.almacen)
+        c.websiteDataStore = AlmacenAgentes.shared.datos
         c.allowsInlineMediaPlayback = true
+        // Se presenta como Safari, como el Navegador de Alma: si la firma cambia, Airbnb (y otros) pueden pedir entrar otra vez.
+        c.applicationNameForUserAgent = Navegador.firmaSafari
         web = WKWebView(frame: UIScreen.main.bounds, configuration: c)
         super.init()
         let uc = web.configuration.userContentController
@@ -114,7 +116,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     }
 
     /// La página que recuerda esta pestaña (SesionesReglas.paraRecordar: https, sin «?» ni «#»). Solo en el aparato.
-    private var recuerdo: String { "alma.pestana.ultima." + rol.rawValue }
+    private var recuerdo: String { PestanaAgente.recuerdo(rol) }
+    private static func recuerdo(_ r: SesionesReglas.Rol) -> String { "alma.pestana.ultima." + r.rawValue }
     /// Al abrirla a pantalla completa en blanco: vuelve a la última página (la suya o la que sabe el Hub).
     func recuperar(hub: String?) {
         guard enBlanco, !corriendo, !cargando else { return }
@@ -409,13 +412,97 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         enfocadaPara = nil   // documento nuevo: lo preparado se fue con el anterior
         revisarPrivada()
         if privada == nil, let r = SesionesReglas.paraRecordar(direccion) { UserDefaults.standard.set(r, forKey: recuerdo) }
+        AlmacenAgentes.shared.guardar()   // el login que se acaba de hacer queda guardado (SesionGuardadaReglas)
     }
 
-    /// «Borrar la sesión»: se olvida todo lo de esta pestaña (logins, cookies, caché).
+    /// «Borrar la sesión»: el almacén es uno para las tres pestañas, así que se olvidan los logins, cookies y caché de
+    /// todas. Cada pestaña queda en blanco y sin página que recordar.
     func borrarSesion(_ fin: @escaping () -> Void) {
+        for t in SesionesAgentes.shared.pestanas.values where t !== self { t.web.load(URLRequest(url: URL(string: "about:blank")!)) }
         web.load(URLRequest(url: URL(string: "about:blank")!))
-        UserDefaults.standard.removeObject(forKey: recuerdo)
-        web.configuration.websiteDataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { fin() }
+        for r in SesionesReglas.Rol.allCases { UserDefaults.standard.removeObject(forKey: PestanaAgente.recuerdo(r)) }
+        AlmacenAgentes.shared.borrar(fin)
+    }
+}
+
+// MARK: - El almacén de las pestañas (login una vez)
+
+/// El único almacén de sitio de las pestañas de agente (Juan, 13-dic-2026: «Que solo se tenga que hacer login una vez»).
+/// · Uno para las tres (SesionesReglas.almacen): el login que hizo Juan en una sirve en las otras.
+/// · Las cookies de sesión (sin fecha, como el login de Airbnb) WKWebView las tiene solo en memoria y se perdían al cerrar
+///   la app: cuando cambian las cookies y al terminar cada carga, se vuelven a guardar con fecha (SesionGuardadaReglas).
+///   Solo se recuerda dominio, ruta y nombre de las que se alargaron, nunca su valor.
+final class AlmacenAgentes: NSObject, WKHTTPCookieStoreObserver {
+    static let shared = AlmacenAgentes()
+    let datos: WKWebsiteDataStore
+    private var espera: DispatchWorkItem?
+    private let llave = "alma.agentes.cookies.alargadas"
+
+    private override init() {
+        datos = WKWebsiteDataStore(forIdentifier: SesionesReglas.almacen)
+        super.init()
+        datos.httpCookieStore.add(self)
+        unirViejos()
+    }
+
+    /// Una vez: los logins que quedaron en los almacenes viejos de cada rol (SesionesReglas.almacenesViejos) pasan al
+    /// único, sin pisar lo que ya tiene; después esos almacenes se borran.
+    private func unirViejos() {
+        let hecho = "alma.agentes.almacen.unido"
+        guard !UserDefaults.standard.bool(forKey: hecho) else { return }
+        UserDefaults.standard.set(true, forKey: hecho)
+        let cs = datos.httpCookieStore
+        cs.getAllCookies { ya in
+            var tiene = Set(ya.compactMap { $0.properties.map(SesionGuardadaReglas.clave) })
+            for id in SesionesReglas.almacenesViejos {
+                var viejo: WKWebsiteDataStore? = WKWebsiteDataStore(forIdentifier: id)
+                viejo?.httpCookieStore.getAllCookies { cookies in
+                    for c in cookies {
+                        guard let p = c.properties, !tiene.contains(SesionGuardadaReglas.clave(p)) else { continue }
+                        tiene.insert(SesionGuardadaReglas.clave(p))
+                        cs.setCookie(c)
+                    }
+                    viejo = nil
+                    DispatchQueue.main.async { WKWebsiteDataStore.remove(forIdentifier: id) { _ in } }
+                }
+            }
+        }
+    }
+
+    func cookiesDidChange(in cookieStore: WKHTTPCookieStore) { pronto() }
+
+    /// Junta los cambios de un segundo (un login pone varias cookies seguidas) y guarda una vez.
+    private func pronto() {
+        espera?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.guardar() }
+        espera = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: w)
+    }
+
+    /// Vuelve a guardar con fecha las cookies de sesión y renueva las que ya alargó (SesionGuardadaReglas.durable).
+    func guardar() {
+        let cs = datos.httpCookieStore
+        cs.getAllCookies { [weak self] cookies in
+            guard let self else { return }
+            let ahora = Date()
+            var alargadas = Set(UserDefaults.standard.stringArray(forKey: self.llave) ?? [])
+            var presentes = Set<String>()
+            for c in cookies {
+                guard let p = c.properties else { continue }
+                presentes.insert(SesionGuardadaReglas.clave(p))
+                guard let n = SesionGuardadaReglas.durable(p, alargadas: alargadas, ahora: ahora), let nueva = HTTPCookie(properties: n) else { continue }
+                alargadas.insert(SesionGuardadaReglas.clave(n))
+                cs.setCookie(nueva)
+            }
+            UserDefaults.standard.set(Array(SesionGuardadaReglas.quedan(alargadas, presentes: presentes)), forKey: self.llave)
+        }
+    }
+
+    /// «Borrar la sesión»: todo el almacén de las pestañas (logins, cookies, caché) y la lista de alargadas.
+    func borrar(_ fin: @escaping () -> Void) {
+        espera?.cancel()
+        UserDefaults.standard.removeObject(forKey: llave)
+        datos.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { fin() }
     }
 }
 

@@ -10,10 +10,10 @@ func revisa(_ ok: Bool, _ que: String, linea: Int = #line) {
 }
 typealias S = SesionesReglas
 
-// Los 4: cada uno con su almacén propio (nunca el de Juan ni el de otro)
+// Los 4: un solo almacén para las cuatro pestañas (el login se hace una vez; Juan, 13-dic-2026), el que era del Navegador
 do {
-    let ids = Set(S.Rol.allCases.map { $0.almacen })
-    revisa(ids.count == 4, "cada uno de los 4 tiene su propio almacén de sitio")
+    revisa(S.almacen == UUID(uuidString: "5E510A04-0003-4C4F-9A11-0000000000A0"), "un solo almacén, el que era del Navegador (los logins de ahí siguen)")
+    revisa(S.almacenesViejos.count == 3 && !S.almacenesViejos.contains(S.almacen), "los almacenes viejos de los otros tres se unen al único (nunca el único mismo)")
     revisa(S.Rol.coordinador.colorHex == 0xFF8A3D && S.Rol.buscador.colorHex == 0x3DCB78 && S.Rol.navegador.colorHex == 0x4C8DFF && S.Rol.revisor.colorHex == 0xC9D2EA, "naranja, verde, azul y blanco (los de js/alma-cuatro-colores.js del Hub)")
     revisa(S.Rol.coordinador.pasos.isEmpty && !S.Rol.revisor.pasos.contains("tocar") && S.Rol.navegador.pasos.contains("adjuntar"), "el Coordinador no navega, el Revisor solo mira, el Navegador hace todo")
 }
