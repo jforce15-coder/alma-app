@@ -144,6 +144,8 @@ final class TeToca: ObservableObject {
     }
 
     private func notificar(_ a: TeTocaReglas.Aviso) {
+        // Con la Actividad en vivo del encargo a la vista, «Te toca» avisa por ella (alerta en la isla); nunca las dos.
+        guard ActividadReglas.notificarTambien(actividadViva: IslaActividades.shared.encargoVivo) else { return }
         let ahora = Date()
         guard TeTocaReglas.notificar(a, ultima: notificado[a.clave], ahora: ahora) else { return }
         notificado[a.clave] = ahora

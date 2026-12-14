@@ -26,6 +26,9 @@ struct RocaAlma: View {
     /// El color que tiñe el brillo interno (el de una expresión: enojo rojo…; nil = su color de reposo). Es la única forma de
     /// cambiarlo: la roca no lleva otra luz adentro (Juan, 4-dic-2026). Cambia con un fundido (RocaTokens.luzFundido).
     var luzColor: UInt32? = nil
+    /// Quieta y sin reloj de animación: la isla del iPhone con la app cerrada (Actividades en vivo, IslaAlma) no corre bucles
+    /// propios. Es la misma roca, en reposo.
+    var fija: Bool = false
     @Environment(\.accessibilityReduceMotion) private var quieto
     @State private var gelatina = RocaPulso.Gelatina()
     @State private var luz = RocaBrillo.Fundido()
@@ -42,29 +45,39 @@ struct RocaAlma: View {
     private var halo: [Gradient.Stop] { RocaAlma.paradas(claudio ? RocaTokens.haloClaudio : RocaTokens.haloAlma) }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: quieto)) { ctx in
-            let t = ctx.date.timeIntervalSinceReferenceDate
-            let _ = quieto ? gelatina.reiniciar() : gelatina.paso(t, nivel: Double(nivel))
-            let G = gelatina, aplasta = RocaTokens.Gelatina.aplasta, colores = luz.ahora(t, quieto: quieto)
-            // Un solo objeto (Juan, 4-dic-2026): halo de afuera, anillo, piedra, luz de adentro y cara (ojos, nariz, M o
-            // accesorio) crecen, se achican, se estiran y se aplastan juntos, como en la web (todo va en el transform de la
-            // roca). El halo solo cambia aparte su brillo (respira y sube con la voz), nunca su tamaño ni su forma.
-            ZStack {
-                brillo
-                    .opacity(min(1.5, RocaPulso.halo(t, nivel: Double(nivel), quieto: quieto) + G.v * RocaTokens.Gelatina.haloVoz))
-                piedra(colores)
+        Group {
+            if fija {
+                roca(0, G: gelatina, colores: luz.ahora(0, quieto: true), quieto: true)
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: quieto)) { ctx in
+                    let t = ctx.date.timeIntervalSinceReferenceDate
+                    let _ = quieto ? gelatina.reiniciar() : gelatina.paso(t, nivel: Double(nivel))
+                    roca(t, G: gelatina, colores: luz.ahora(t, quieto: quieto), quieto: quieto)
+                }
             }
-            .scaleEffect(RocaPulso.respira(t, enLlamada: enLlamada, quieto: quieto) * (1 + G.v))
-            // el bamboleo: se estira en un ángulo al azar en cada golpe de voz (como la web)
-            .rotationEffect(.radians(G.angulo))
-            .scaleEffect(x: 1 + G.w, y: 1 - G.w * aplasta)
-            .rotationEffect(.radians(-G.angulo))
         }
         .animation(quieto ? nil : .easeInOut(duration: 0.6), value: claudio)
         .onAppear { luz.fija(luzColor) }
         .onChange(of: luzColor) { _, c in luz.cambia(a: c, t: Date().timeIntervalSinceReferenceDate, quieto: quieto) }
         .frame(width: diametro, height: diametro)
         .accessibilityHidden(true)
+    }
+
+    /// Un solo objeto (Juan, 4-dic-2026): halo de afuera, anillo, piedra, luz de adentro y cara (ojos, nariz, M o accesorio)
+    /// crecen, se achican, se estiran y se aplastan juntos, como en la web (todo va en el transform de la roca). El halo solo
+    /// cambia aparte su brillo (respira y sube con la voz), nunca su tamaño ni su forma.
+    private func roca(_ t: Double, G: RocaPulso.Gelatina, colores: [UInt32], quieto: Bool) -> some View {
+        let aplasta = RocaTokens.Gelatina.aplasta
+        return ZStack {
+            brillo
+                .opacity(min(1.5, RocaPulso.halo(t, nivel: Double(nivel), quieto: quieto) + G.v * RocaTokens.Gelatina.haloVoz))
+            piedra(colores)
+        }
+        .scaleEffect(RocaPulso.respira(t, enLlamada: enLlamada, quieto: quieto) * (1 + G.v))
+        // el bamboleo: se estira en un ángulo al azar en cada golpe de voz (como la web)
+        .rotationEffect(.radians(G.angulo))
+        .scaleEffect(x: 1 + G.w, y: 1 - G.w * aplasta)
+        .rotationEffect(.radians(-G.angulo))
     }
 
     /// El halo: un círculo con el degradado que sale RocaTokens.brilloAfuera × d de la piedra, con la misma máscara que la web.

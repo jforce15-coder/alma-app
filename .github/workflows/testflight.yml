@@ -297,7 +297,7 @@ jobs:
         env:
           HUB_LECTURA: ${{ secrets.HUB_LECTURA }}
         run: |
-          if grep -rln "RadialGradient" Alma | grep -v -e '^Alma/RocaAlma.swift$'; then
+          if grep -rln "RadialGradient" Alma IslaAlma | grep -v -e '^Alma/RocaAlma.swift$'; then
             echo "::error::Solo Alma/RocaAlma.swift dibuja la roca. Usa RocaAlma(diametro:) en vez de pintar otra esfera."; exit 1
           fi
           if grep -rlniE "0x(F7F5F2|EFECE8|E3DFDA|D3CEC8|8FA5C8|B8B6C8|A98C93|FFB25E|FF9A3C|CBC4BC|AAA198)\b" Alma | grep -v -e '^Alma/RocaAlma.swift$' -e '^Alma/RocaTokens.swift$'; then
@@ -335,7 +335,7 @@ jobs:
           if grep -rlE 'RocaTokens\.luz|RocaBrillo\.' Alma | grep -v -e '^Alma/RocaAlma.swift$' -e '^Alma/RocaPulso.swift$' -e '^Alma/RocaTokens.swift$'; then
             echo "::error::Solo RocaAlma pinta el brillo interno de la roca: desde otra pantalla, tíñelo con RocaAlma(luzColor:)."; exit 1
           fi
-          if grep -rn -A3 'RocaAlma(diametro' Alma | grep -E '\.(overlay|shadow|blur|brightness|blendMode)\('; then
+          if grep -rn -A3 'RocaAlma(diametro' Alma IslaAlma | grep -E '\.(overlay|shadow|blur|brightness|blendMode)\('; then
             echo "::error::Nada de luz extra sobre la roca (overlay, sombra, blur, brillo): tiñe su brillo interno con RocaAlma(luzColor:)."; exit 1
           fi
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Pruebas/RocaPulso/main.swift -o /tmp/roca-pulso
@@ -861,6 +861,30 @@ jobs:
           grep -q 'TeTocaReglas.primero(agentes())' Alma/TeToca.swift && grep -q 'TeTocaReglas.mostrar(' Alma/TeToca.swift || { echo "::error file=Alma/TeToca.swift::cuándo sale la ventanita lo deciden TeTocaReglas.primero y TeTocaReglas.mostrar (10 min entre avisos)"; exit 1; }
           grep -q 'TeToca.shared.arrancar()' Alma/SesionAgente.swift && grep -q 'TeToca.shared.desdeNotificacion' Alma/Notificaciones.swift && grep -q 'TeToca.shared.panelAbierto' Alma/SesionesVista.swift || { echo "::error::Te toca a ti: falta el arranque (SesionAgente), la notificación (Notificaciones) o la pantalla de Los 4"; exit 1; }
 
+      # Actividades en vivo (Juan, 14-dic-2026; Hub «Isla › Avisos del día» T2): Alma en la isla del iPhone y en la pantalla
+      # bloqueada con la app cerrada (Los 4 con «Te toca» y su alerta, la llamada, el Moment, la música, Jam Studio y la
+      # limpieza). Lógica pura y lo que no se puede escribir: solo IslaActividades.swift empieza, cambia o termina una; nada
+      # de sugerencias (Apple: no son para anuncios ni promociones); Te toca nunca avisa dos veces (Actividad y notificación).
+      - name: Probar las Actividades en vivo
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/ActividadReglas.swift Pruebas/Actividad/main.swift -o /tmp/actividad
+          /tmp/actividad
+          if grep -rlE 'Activity(<[A-Za-z]+>)?\.request\(|\.update\([^)]*alertConfiguration|\.end\([^)]*dismissalPolicy' Alma IslaAlma | grep -v '^Alma/IslaActividades.swift$'; then
+            echo "::error::Solo Alma/IslaActividades.swift empieza, cambia o termina una Actividad en vivo (una sola entrada): usa IslaActividades.shared."; exit 1
+          fi
+          grep -q 'ActividadReglas.notificarTambien(actividadViva: IslaActividades.shared.encargoVivo)' Alma/TeToca.swift || { echo "::error file=Alma/TeToca.swift::«Te toca» avisa por la Actividad en vivo o por notificación, nunca por las dos (ActividadReglas.notificarTambien)."; exit 1; }
+          grep -q 'IslaActividades.shared.arrancar()' Alma/SesionAgente.swift && grep -q 'ActividadReglas.esIsla(u)' Alma/AlmaApp.swift && grep -q 'case "actividad":' Alma/Puente.swift || { echo "::error::Actividades en vivo: falta el arranque (SesionAgente), el toque en la isla (AlmaApp alma://isla) o el Puente (accion actividad)."; exit 1; }
+          grep -q 'NSSupportsLiveActivities: true' project.yml && grep -q 'NSExtensionPointIdentifier: com.apple.widgetkit-extension' project.yml || { echo "::error file=project.yml::la app necesita NSSupportsLiveActivities y la extensión IslaAlma (widgetkit-extension)."; exit 1; }
+          # Una sugerencia («¿Pongo música?») no es una Actividad en vivo (HIG; App Review 4.5.3): no hay tipo para eso.
+          if grep -nE 'case (sugerencia|promo|anuncio)' Alma/ActividadReglas.swift; then
+            echo "::error file=Alma/ActividadReglas.swift::Las sugerencias no van en Actividades en vivo (Apple: solo lo que está pasando). Van en la isla dentro de la app o como notificación pasiva."; exit 1
+          fi
+          # En la isla no hay reloj de animación: la roca va quieta (RocaAlma fija) y nada se le pone encima.
+          if grep -n 'RocaAlma(' IslaAlma/*.swift | grep -v 'fija: true'; then
+            echo "::error::En la isla (IslaAlma) la roca va con RocaAlma(diametro:…, fija: true): las Actividades en vivo no corren bucles propios."; exit 1
+          fi
+
       # Modo enfoque (Juan, 13-dic-2026): cuando le toca a Juan (entrar, código, tarjeta, captcha, pago, dar acceso), la
       # pestaña lo dice en una frase con verbo y deja solo el formulario con el cursor listo; nunca escribe, envía ni paga.
       # Zoom al área (Juan, 13-dic-2026): el área de la acción crece hasta llenar la pantalla (encuadre, el mismo en JS y en
@@ -1321,6 +1345,12 @@ jobs:
           [ "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXT/Info.plist")" = "com.apple.usernotifications.service" ] \
             || { echo "::error::NotifAlma.appex no es una extensión de notificaciones."; exit 1; }
           test -s "$EXT/alma-foto.png" || { echo "::error::NotifAlma.appex no trae la foto de Alma (alma-foto.png)."; exit 1; }
+          # Actividades en vivo (IslaActividades.swift): la extensión de la isla va dentro de la app y la app dice que las tiene.
+          ISLA="$APP/PlugIns/IslaAlma.appex"
+          test -x "$ISLA/IslaAlma" || { echo "::error::Alma.app no trae PlugIns/IslaAlma.appex (Actividades en vivo)."; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$ISLA/Info.plist")" = "com.apple.widgetkit-extension" ] \
+            || { echo "::error::IslaAlma.appex no es una extensión de widgets."; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$APP/Info.plist")" = "true" ] || { echo "::error::El Info.plist de Alma no trae NSSupportsLiveActivities."; exit 1; }
           test -d "$APP/Frameworks/OneSignalFramework.framework" || { echo "::error::Alma.app no trae OneSignalFramework."; exit 1; }
           test -d "$APP/Frameworks/SpotifyiOS.framework" || { echo "::error::Alma.app no trae SpotifyiOS (Spotify en la app)."; exit 1; }
           [ "$(/usr/libexec/PlistBuddy -c 'Print :LSApplicationQueriesSchemes:0' "$APP/Info.plist")" = "spotify" ] || { echo "::error::El Info.plist no trae LSApplicationQueriesSchemes spotify."; exit 1; }
@@ -1328,7 +1358,7 @@ jobs:
           test -n "$(find "$APP" -maxdepth 3 -name GoogleMaps.bundle)" || { echo "::error::Alma.app no trae GoogleMaps.bundle (los recursos del mapa de Google)."; exit 1; }
           /usr/libexec/PlistBuddy -c 'Print :GoogleMapsKey' "$APP/Info.plist" >/dev/null || { echo "::error::El Info.plist no trae GoogleMapsKey."; exit 1; }
           # Manifiesto de privacidad (ITMS-91053): sin él Apple manda el correo de «Missing API declaration» en cada subida.
-          for m in "$APP/PrivacyInfo.xcprivacy" "$EXT/PrivacyInfo.xcprivacy"; do
+          for m in "$APP/PrivacyInfo.xcprivacy" "$EXT/PrivacyInfo.xcprivacy" "$ISLA/PrivacyInfo.xcprivacy"; do
             plutil -lint "$m" || { echo "::error::Falta o está mal $m (manifiesto de privacidad)."; exit 1; }
           done
           # Enlaces universales (Juan, 5-dic-2026): el permiso que XcodeGen escribe y con el que se firma la subida (ver abajo).
@@ -1389,11 +1419,15 @@ jobs:
             fi
             codesign --force --sign - "$f"
           done
-          # La extensión de las notificaciones push (Ticket #28) se firma antes que la app, con sus permisos (notificación de
-          # comunicación): la exportación la firma para distribución con su propio App ID (com.spacioam.alma.notificaciones).
+          # Las extensiones se firman antes que la app, cada una con SUS permisos: la de las notificaciones push (Ticket #28)
+          # con la notificación de comunicación; la de la isla (IslaAlma, Actividades en vivo) sin permisos. La exportación las
+          # firma para distribución, cada una con su propio App ID (com.spacioam.alma.notificaciones, com.spacioam.alma.isla).
           for x in build/Alma.xcarchive/Products/Applications/Alma.app/PlugIns/*.appex; do
             [ -d "$x" ] || continue
-            codesign --force --sign - --entitlements NotifAlma/NotifAlma.entitlements "$x"
+            case "$(basename "$x")" in
+              NotifAlma.appex) codesign --force --sign - --entitlements NotifAlma/NotifAlma.entitlements "$x" ;;
+              *) codesign --force --sign - "$x" ;;
+            esac
           done
           codesign --force --sign - --entitlements Alma/Alma.entitlements build/Alma.xcarchive/Products/Applications/Alma.app
           # Guardia antes de subir (correos de Apple del 3-nov: ITMS-90035 SherpaOnnxC sin firma válida en la 123 e ITMS-90208

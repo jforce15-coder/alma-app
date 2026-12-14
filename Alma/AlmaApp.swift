@@ -42,7 +42,7 @@ struct AlmaApp: App {
                 // alma://abrir?u=<enlace> (atajo de Compartir de iOS) o alma://https://… · alma://calle?on=1|0 (Modo calle) · alma://alice (Modo Alice) · alma://camara (Cámara de Alma)
                 // Un archivo («Compartir» o «Abrir en Alma» desde Archivos, Mail…): queda cargado en el chat del inicio (ArchivosEntrada.swift)
                 // alma://spotify-login (la vuelta de Spotify al dar permiso) · alma://spotify (Ajustes → Música → Spotify en la app)
-                // alma://ordenar (Ordenar el teléfono: fotos y archivos, OrdenarVista.swift)
+                // alma://ordenar (Ordenar el teléfono: fotos y archivos, OrdenarVista.swift) · alma://isla?tipo=… (un toque en la isla)
                 // Enlace universal (Juan, 5-dic-2026): https://hub.spacioam.com/alma/… tocado en Mensajes, WhatsApp, Mail o Notas
                 // llega aquí (iOS lo manda a .onOpenURL) y se abre en esa página; otro dominio o ruta se ignora (EnlaceUniversalReglas).
                 .onOpenURL { u in
@@ -53,6 +53,7 @@ struct AlmaApp: App {
                     else if u.host?.lowercased() == "calle" { ModoCalle.shared.abrirEnlace(u) }
                     else if u.host?.lowercased() == "alice" { NotificationCenter.default.post(name: .abrirAlice, object: nil) }   // Modo Alice (Hub #988)
                     else if u.host?.lowercased() == "camara" { NotificationCenter.default.post(name: .abrirCamara, object: nil) }   // Cámara de Alma (CamaraVista.swift): la lista de rollos
+                    else if ActividadReglas.esIsla(u) { IslaActividades.abrir(u, navegador) }   // un toque en la isla (Actividades en vivo, IslaAlma)
                     else if OrdenarReglas.esPantalla(u) { NotificationCenter.default.post(name: .abrirOrdenar, object: nil) }   // Ordenar el teléfono (OrdenarVista.swift)
                     else { navegador.abrir(desdeEnlace: u) }
                 }
