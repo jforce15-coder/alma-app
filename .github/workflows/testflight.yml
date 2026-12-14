@@ -1296,7 +1296,7 @@ jobs:
             || { echo "::error file=Alma/CamaraVideo.swift::El video sale sin sonido salvo la voz: el único audio que se copia es el de la voz del rollo."; exit 1; }
           # El audio pasa por SesionAudio y el enlace propio abre la Cámara.
           grep -q 'SesionAudio.tomar(.camara' Alma/CamaraVoz.swift && grep -q 'SesionAudio.soltar(.camara)' Alma/CamaraVoz.swift || { echo "::error file=Alma/CamaraVoz.swift::La voz de la Cámara pide y suelta el audio con SesionAudio (.camara)."; exit 1; }
-          grep -q '"camara"' Alma/AlmaApp.swift && grep -q 'CamaraVista()' Alma/ContentView.swift || { echo "::error::alma://camara abre la lista de rollos (Alma/AlmaApp.swift → Alma/ContentView.swift)."; exit 1; }
+          grep -q '"camara"' Alma/AlmaApp.swift && grep -q 'CamaraVista()' Alma/ContentView.swift || { echo "::error::alma://camara abre la Cámara (Alma/AlmaApp.swift → Alma/ContentView.swift)."; exit 1; }
           xcrun swiftc Alma/CamaraReglas.swift Pruebas/Camara/main.swift -o /tmp/camara
           /tmp/camara
 
@@ -1336,12 +1336,32 @@ jobs:
           # El acomodo que Juan eligió en el banco y el zoom con el dedo (también mientras graba).
           grep -q 'M.acomodo(ancho: g.size.width, alto: g.size.height) == .placaClasica' Alma/CamaraEnVivo.swift && grep -q 'camara.zoomArrastre(desde: ini, dy: v.translation.height)' Alma/CamaraEnVivo.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::Vertical B · Perillas al pulgar, horizontal A · Placa clásica, y el zoom deslizando el dedo sobre la imagen."; exit 1; }
-          # Se abre desde el rollo, junto a Importar.
-          grep -q 'CamaraEnVivoVista(rolloId: id)' Alma/CamaraVista.swift || { echo "::error file=Alma/CamaraVista.swift::El rollo abre la cámara en vivo con «Cámara», junto a «Importar»."; exit 1; }
+          # Tocar Cámara abre directo la cámara en vivo con un rollo nuevo, sin pantalla previa (Juan, 14-dic-2026); el chip de
+          # arriba deja seguir un rollo anterior, y un rollo nuevo que se deja vacío no se queda.
+          grep -q 'CamaraEnVivoVista(rolloId: id' Alma/CamaraVista.swift && grep -q 'rolloId = rollos.nuevo().id' Alma/CamaraVista.swift \
+            || { echo "::error file=Alma/CamaraVista.swift::Tocar Cámara abre directo la cámara en vivo con un rollo nuevo (nada de pantalla previa)."; exit 1; }
+          grep -q 'rollos.soltarSiVacio(id)' Alma/CamaraVista.swift && grep -q 'R.seEscribe(r, nuevo: nuevos.contains(r.id))' Alma/CamaraRollos.swift \
+            || { echo "::error::Un rollo nuevo se escribe con su primera toma y, si se sale vacío, no se queda (CamaraReglas.seEscribe y vacio)."; exit 1; }
+          grep -q 'ElegirRolloCamara(abierto: rolloId)' Alma/CamaraEnVivo.swift || { echo "::error file=Alma/CamaraEnVivo.swift::El chip «Rollo nuevo ▾» de la cámara abre Tus rollos para seguir uno anterior."; exit 1; }
           # El permiso de cámara dice que la Cámara de Alma sí graba (y que se queda en el teléfono).
           grep -q 'NSCameraUsageDescription:.*Cámara de Alma.*solo en tu teléfono' project.yml || { echo "::error file=project.yml::NSCameraUsageDescription dice que la Cámara de Alma graba fotos, videos y Moments que se quedan en el teléfono."; exit 1; }
           xcrun swiftc Alma/MomentsReglas.swift Pruebas/Moments/main.swift -o /tmp/moments
           /tmp/moments
+
+      # La Cámara se cerraba al girar el teléfono con la cámara abierta (Juan, 14-dic-2026): cada cambio de acomodo hacía otra
+      # capa de imagen en vivo sobre la misma sesión y otro coordinador de giro. Lógica pura en CamaraGiroReglas.
+      - name: Probar el giro de la Cámara
+        if: env.SUBIR != 'true'
+        run: |
+          # Una sola vista de imagen en vivo mientras la cámara vive: el visor de cada acomodo se lleva la misma (camara.previa).
+          [ "$(grep -c 'AVCaptureVideoPreviewLayer.self' Alma/CamaraEnVivo.swift)" = "1" ] && grep -q 'let v = camara.previa' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::La imagen en vivo es una sola vista (CamaraEnVivo.previa); el visor no hace su propia capa al girar."; exit 1; }
+          if grep -nE 'func makeUIView[^)]*\)[^{]*\{[^}]*session = ' Alma/CamaraEnVivo.swift; then echo "::error file=Alma/CamaraEnVivo.swift::La caja del visor no cuelga ni suelta la sesión: la capa es una sola."; exit 1; fi
+          # El coordinador de giro solo se rehace si falta o cambia el lente; los ángulos pasan por CamaraGiroReglas.angulo.
+          [ "$(grep -c 'RotationCoordinator(device:' Alma/CamaraEnVivo.swift)" = "1" ] && grep -q 'G.rehacerGiro(lenteAntes:' Alma/CamaraEnVivo.swift && grep -q 'G.angulo(a)' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::El coordinador de giro se arma en un solo lugar y solo si falta o cambió el lente (CamaraGiroReglas.rehacerGiro)."; exit 1; }
+          xcrun swiftc Alma/CamaraGiroReglas.swift Pruebas/CamaraGiro/main.swift -o /tmp/camaragiro
+          /tmp/camaragiro
 
       - name: Generar el proyecto (XcodeGen)
         run: |

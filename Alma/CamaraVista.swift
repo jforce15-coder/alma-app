@@ -6,11 +6,14 @@ import SwiftUI
 /// alma://camara (AlmaApp.swift) a pantalla completa. La cara es la del Estudio de música del Hub: negro mate, controles
 /// gruesos, Cormorant Garamond y Montserrat, aire de cámara clásica de diales y pocos botones (banco «Cámara de Alma», que Juan
 /// ya vio: la tira del rollo y cerrar el rollo con música «Sin sonido» de fábrica).
-///   · La lista de rollos: «Nuevo rollo», abrir uno, borrar uno (deslizando o con el dedo apretado).
-///   · El rollo: el visor arriba, la tira abajo (Cámara · Importar · las tomas, que se reordenan arrastrando), el recorte de la
-///     toma elegida y «Cerrar rollo», que abre la edición (CamaraEdicion.swift).
-/// Rebanada 2 (CamaraEnVivo.swift, MomentsReglas.swift): «Cámara», junto a «Importar», abre la cámara en vivo (Foto · Video ·
-/// Moments); lo que se graba entra al rollo como toma, igual que lo importado. Aquí no se abre la cámara: solo el botón.
+///   · Al abrir (Juan, 14-dic-2026: «Al seleccionar el ícono de la cámara nos vamos directo a ver la cámara»): la cámara en vivo
+///     al instante, con un rollo nuevo hecho en silencio (sin pantalla previa). El chip de arriba de la cámara («Rollo nuevo ▾»)
+///     abre «Tus rollos» (ElegirRolloCamara): seguir un rollo anterior o empezar otro, sin cerrar la cámara. Un rollo nuevo
+///     se escribe en el teléfono con su primera toma; si se sale vacío, no queda (CamaraReglas.seEscribe y vacio).
+///   · El rollo (la última toma, junto al botón de la cámara): el visor arriba, la tira abajo (Cámara · Importar · las tomas,
+///     que se reordenan arrastrando), el recorte de la toma elegida y «Cerrar rollo», que abre la edición (CamaraEdicion.swift).
+/// Rebanada 2 (CamaraEnVivo.swift, MomentsReglas.swift): la cámara en vivo (Foto · Video · Moments); lo que se graba entra al
+/// rollo como toma, igual que lo importado. Aquí no se abre la cámara: la sesión de cámara vive solo en CamaraEnVivo.swift.
 extension Notification.Name {
     /// alma://camara (AlmaApp.swift): ContentView abre la Cámara a pantalla completa.
     static let abrirCamara = Notification.Name("alma.camara.abrir")
@@ -18,20 +21,41 @@ extension Notification.Name {
 
 struct CamaraVista: View {
     @Environment(\.dismiss) private var cerrar
+    @ObservedObject private var rollos = RollosCamara.shared
     @State private var ruta: [PasoCamara] = []
+    /// El rollo abierto en la cámara: uno nuevo al abrir (en silencio), o el anterior que se eligió en el chip.
+    @State private var rolloId: UUID?
 
     var body: some View {
         NavigationStack(path: $ruta) {
-            ListaRollosCamara(cerrar: { cerrar() }, abrir: { ruta.append(.rollo($0)) })
-                .navigationDestination(for: PasoCamara.self) { p in
-                    switch p {
-                    case .rollo(let id): RolloCamaraVista(id: id) { ruta.append(.cerrar(id)) }
-                    case .cerrar(let id): EdicionCamaraVista(id: id)
-                    }
+            Group {
+                if let id = rolloId {
+                    // Directo a la cámara en vivo: nada antes (Juan, 14-dic-2026).
+                    CamaraEnVivoVista(rolloId: id, cerrarCamara: { cerrar() }, verRollo: { ruta.append(.rollo(id)) }, cambiarRollo: { cambiar(a: $0) })
+                } else {
+                    EstiloCamara.negro.ignoresSafeArea()
                 }
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: PasoCamara.self) { p in
+                switch p {
+                case .rollo(let id): RolloCamaraVista(id: id, camara: { ruta.removeAll() }) { ruta.append(.cerrar(id)) }
+                case .cerrar(let id): EdicionCamaraVista(id: id)
+                }
+            }
         }
         .tint(EstiloCamara.ambar)
         .preferredColorScheme(.dark)
+        .onAppear { if rolloId == nil { rolloId = rollos.nuevo().id } }
+        .onDisappear { if let id = rolloId { rollos.soltarSiVacio(id) } }
+    }
+
+    /// Cambiar de rollo sin cerrar la cámara: nil es «Rollo nuevo». El que se deja, si quedó vacío, no se queda.
+    private func cambiar(a otro: UUID?) {
+        if let otro, otro == rolloId { return }
+        if let id = rolloId, otro == nil, rollos.esNuevo(id), rollos.rollo(id).map(CamaraReglas.vacio) ?? false { return }   // ya es uno nuevo
+        if let id = rolloId { rollos.soltarSiVacio(id) }
+        rolloId = otro ?? rollos.nuevo().id
     }
 }
 
@@ -105,45 +129,45 @@ struct BotonPrincipalCamara: View {
     }
 }
 
-// MARK: - La lista de rollos
+// MARK: - Tus rollos (el chip de la cámara)
 
-struct ListaRollosCamara: View {
+/// «Tus rollos», desde el chip de arriba de la cámara: empezar un rollo nuevo o seguir uno anterior (los que tienen tomas), sin
+/// cerrar la cámara. Borrar uno: deslizando o con el dedo apretado.
+struct ElegirRolloCamara: View {
     typealias R = CamaraReglas
-    let cerrar: () -> Void
-    let abrir: (UUID) -> Void
+    /// El rollo abierto en la cámara (lleva la palomita).
+    let abierto: UUID
+    /// nil = «Rollo nuevo».
+    let elegir: (UUID?) -> Void
+    @Environment(\.dismiss) private var cerrar
     @ObservedObject private var rollos = RollosCamara.shared
     @State private var porBorrar: R.Rollo?
 
     var body: some View {
+        let lista = R.paraSeguir(rollos.rollos)
         VStack(spacing: 0) {
-            HStack {
-                Button(action: cerrar) {
-                    Image(systemName: "xmark").font(.system(size: 17, weight: .bold)).frame(width: 44, height: 44)
-                        .background(Circle().fill(EstiloCamara.boton))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(EstiloCamara.tinta)
-                .accessibilityLabel("Cerrar la Cámara")
-                Spacer()
-            }
-            .padding(.horizontal, 18).padding(.top, 8)
             VStack(alignment: .leading, spacing: 6) {
-                Text("Cámara de Alma").font(EstiloCamara.serif(40)).foregroundStyle(EstiloCamara.tinta)
-                Text("TUS ROLLOS · SOLO EN ESTE TELÉFONO").font(EstiloCamara.mono(12)).foregroundStyle(EstiloCamara.gris)
+                Text("Tus rollos").font(EstiloCamara.serif(34)).foregroundStyle(EstiloCamara.tinta)
+                Text("SOLO EN ESTE TELÉFONO").font(EstiloCamara.mono(12)).foregroundStyle(EstiloCamara.gris)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 22).padding(.top, 6).padding(.bottom, 14)
+            .padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 12)
 
-            if rollos.rollos.isEmpty {
+            BotonPrincipalCamara(titulo: "Rollo nuevo", icono: "plus") { elegir(nil); cerrar() }
+                .padding(.horizontal, 18).padding(.bottom, 10)
+
+            if lista.isEmpty {
                 Spacer()
-                Text("Todavía no hay rollos.\nCrea uno y trae tus fotos y videos del carrete.")
+                Text("Todavía no hay rollos anteriores.\nLo que grabes queda en este rollo.")
                     .font(EstiloCamara.texto(15)).multilineTextAlignment(.center).foregroundStyle(EstiloCamara.gris)
                     .padding(.horizontal, 30)
                 Spacer()
             } else {
+                Text("SEGUIR UN ROLLO ANTERIOR").font(EstiloCamara.mono(11)).foregroundStyle(EstiloCamara.gris)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 22).padding(.top, 4)
                 List {
-                    ForEach(rollos.rollos) { r in
-                        Button { abrir(r.id) } label: { FilaRolloCamara(rollo: r) }
+                    ForEach(lista) { r in
+                        Button { elegir(r.id); cerrar() } label: { FilaRolloCamara(rollo: r, abierto: r.id == abierto) }
                             .buttonStyle(.plain)
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
@@ -155,14 +179,16 @@ struct ListaRollosCamara: View {
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
             }
-
-            BotonPrincipalCamara(titulo: "Nuevo rollo", icono: "plus") { abrir(rollos.nuevo().id) }
-                .padding(.horizontal, 18).padding(.vertical, 12)
         }
         .background(EstiloCamara.negro.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
         .confirmationDialog(porBorrar.map { "¿Borrar el " + R.nombre($0.numero) + "?" } ?? "", isPresented: Binding(get: { porBorrar != nil }, set: { if !$0 { porBorrar = nil } }), titleVisibility: .visible) {
-            Button("Borrar rollo", role: .destructive) { if let r = porBorrar { rollos.borrar(r.id) }; porBorrar = nil }
+            Button("Borrar rollo", role: .destructive) {
+                if let r = porBorrar {
+                    rollos.borrar(r.id)
+                    if r.id == abierto { elegir(nil) }   // se borró el abierto: la cámara sigue con uno nuevo
+                }
+                porBorrar = nil
+            }
             Button("Cancelar", role: .cancel) { porBorrar = nil }
         } message: { Text("Se borran sus tomas de la app. Lo que está en tu carrete no se toca.") }
     }
@@ -171,6 +197,7 @@ struct ListaRollosCamara: View {
 struct FilaRolloCamara: View {
     typealias R = CamaraReglas
     let rollo: R.Rollo
+    var abierto = false
 
     var body: some View {
         HStack(spacing: 14) {
@@ -188,12 +215,13 @@ struct FilaRolloCamara: View {
                     .font(EstiloCamara.mono(12)).foregroundStyle(EstiloCamara.gris)
             }
             Spacer()
-            Image(systemName: "chevron.right").foregroundStyle(EstiloCamara.gris)
+            Image(systemName: abierto ? "checkmark.circle.fill" : "chevron.right").foregroundStyle(abierto ? EstiloCamara.ambar : EstiloCamara.gris)
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 20).fill(EstiloCamara.cuerpo))
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(EstiloCamara.raya))
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(abierto ? .isSelected : [])
     }
 }
 
@@ -218,12 +246,13 @@ struct MiniaturaToma: View {
 struct RolloCamaraVista: View {
     typealias R = CamaraReglas
     let id: UUID
+    /// «Cámara» vuelve a la cámara en vivo (la de abajo, con este mismo rollo abierto).
+    let camara: () -> Void
     let cerrarRollo: () -> Void
     @ObservedObject private var rollos = RollosCamara.shared
     @State private var elegida: UUID?
     @State private var seleccion: [PhotosPickerItem] = []
     @State private var borrarToma = false
-    @State private var enVivo = false
     @Environment(\.dismiss) private var volver
 
     private var rollo: R.Rollo? { rollos.rollo(id) }
@@ -270,7 +299,6 @@ struct RolloCamaraVista: View {
             Button("Cancelar", role: .cancel) {}
         } message: { Text("En tu carrete sigue igual.") }
         .onAppear { if rollo == nil { volver() } }
-        .fullScreenCover(isPresented: $enVivo) { CamaraEnVivoVista(rolloId: id) }
     }
 
     // El visor: la toma elegida (un video corre en su recorte, en silencio).
@@ -285,7 +313,7 @@ struct RolloCamaraVista: View {
                     Text("Graba con la cámara o trae fotos y videos de tu carrete").font(EstiloCamara.texto(15))
                         .multilineTextAlignment(.center).foregroundStyle(EstiloCamara.gris).padding(.horizontal, 20)
                     HStack(spacing: 12) {
-                        Button { enVivo = true } label: {
+                        Button { camara() } label: {
                             Label("Cámara", systemImage: "camera.fill").font(EstiloCamara.texto(16, .bold)).foregroundStyle(EstiloCamara.negro)
                                 .padding(.horizontal, 22).padding(.vertical, 14).background(Capsule().fill(EstiloCamara.ambar))
                         }
@@ -334,7 +362,7 @@ struct RolloCamaraVista: View {
     private var tira: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
-                Button { enVivo = true } label: {
+                Button { camara() } label: {
                     VStack(spacing: 4) {
                         Image(systemName: "camera.fill").font(.system(size: 20, weight: .bold))
                         Text("Cámara").font(EstiloCamara.texto(12, .semibold))

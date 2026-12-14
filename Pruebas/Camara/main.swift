@@ -200,5 +200,22 @@ if let v = try? dec.decode(C.Rollo.self, from: Data(viejo.utf8)) {
 let nuevo = C.Rollo(numero: 1, creado: dia)
 revisa(nuevo.mood == .nostalgia && nuevo.look == C.Mood.nostalgia.look && nuevo.titulo.plantilla == .postal, "un rollo nuevo empieza en Nostalgia, Cálida y Postal")
 
+// MARK: - Abrir la Cámara: directo a la cámara con un rollo nuevo (Juan, 14-dic-2026)
+
+var conToma = C.Rollo(numero: 2, creado: dia)
+conToma.tomas = [foto]
+revisa(!C.seEscribe(nuevo, nuevo: true), "un rollo nuevo sin tomas no se escribe en el teléfono")
+revisa(C.seEscribe(conToma, nuevo: true), "con su primera toma, sí")
+revisa(C.seEscribe(nuevo, nuevo: false), "un rollo anterior se escribe siempre (aunque se le borren las tomas)")
+revisa(C.vacio(nuevo) && !C.vacio(conToma), "vacío es sin tomas")
+var soloVoz = C.Rollo(numero: 3, creado: dia)
+soloVoz.voz = C.Voz(archivo: "voz.m4a", duracion: 3, palabras: [])
+revisa(!C.vacio(soloVoz), "un rollo con voz no se da por vacío (no se pierde la voz)")
+var anterior = C.Rollo(numero: 1, creado: dia)
+anterior.tomas = [foto]
+revisa(C.paraSeguir([anterior, nuevo, conToma]).map(\.numero) == [2, 1], "para seguir: los rollos con tomas, el más nuevo primero, sin los vacíos")
+revisa(C.chip(nuevo, nuevo: true) == "Rollo nuevo" && C.chip(nil, nuevo: true) == "Rollo nuevo", "el chip dice «Rollo nuevo» mientras está vacío")
+revisa(C.chip(conToma, nuevo: false) == "Rollo 02" && C.chip(anterior, nuevo: false) == "Rollo 01", "con tomas, o al seguir uno anterior, su nombre")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")
