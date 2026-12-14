@@ -41,6 +41,12 @@ final class Anillo: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     /// Conectado y con su canal listo para mandar comandos (AnilloAlma.swift lo mira antes de pedir algo).
     var listo: Bool { anillo?.state == .connected && canal != nil }
+    /// El identificador que iOS le da a este anillo en este iPhone, solo si está conectado (la Llave del anillo,
+    /// LlaveAnillo.swift: abre solo con el anillo emparejado, nunca por el nombre).
+    var idConectado: String? { anillo?.state == .connected ? anillo?.identifier.uuidString : nil }
+
+    /// Pide la fuerza de la señal (RSSI); llega en .almaAnilloSenal. Solo la Llave del anillo la pide, con la app a la vista.
+    func leerSenal() { if let a = anillo, a.state == .connected { a.readRSSI() } }
     /// El firmware que el anillo dice en su información (servicio 180A), si ya se leyó.
     var firmware: String { UserDefaults.standard.string(forKey: "anillo_firmware") ?? "" }
     static let informacion = CBUUID(string: "180A")
@@ -79,6 +85,7 @@ final class Anillo: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func olvidar() {
+        LlaveAnillo.olvidoElAnillo()   // sin anillo no hay llave: se apaga y se borra del llavero
         if let a = anillo { central.cancelPeripheralConnection(a) }
         anillo = nil; canal = nil
         UserDefaults.standard.removeObject(forKey: claveGuardado); UserDefaults.standard.removeObject(forKey: "anillo_nombre")
@@ -161,6 +168,10 @@ final class Anillo: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         emitir(["tipo": "desconectado"])
         // Se queda esperando: en cuanto vuelva a estar cerca, se reconecta solo.
         if UserDefaults.standard.string(forKey: claveGuardado) == p.identifier.uuidString { central.connect(p, options: nil) }
+    }
+
+    func peripheral(_ p: CBPeripheral, didReadRSSI RSSI: NSNumber, error: Error?) {
+        if error == nil { NotificationCenter.default.post(name: .almaAnilloSenal, object: RSSI.intValue) }
     }
 
     func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
@@ -255,6 +266,8 @@ final class Anillo: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
 extension Notification.Name {
     static let almaAnillo = Notification.Name("alma.anillo.evento")
+    /// La señal del anillo (RSSI en dBm, object = Int), para la Llave del anillo.
+    static let almaAnilloSenal = Notification.Name("alma.anillo.senal")
     static let abrirSalud = Notification.Name("alma.salud.abrir")
     /// Alma se llevó hacia un lado en el inicio: object = la posición ("tl"…"br"), o "" si volvió al centro.
     static let modoNavegador = Notification.Name("alma.navegador")

@@ -526,6 +526,10 @@ struct DetalleMarco<C: View>: View {
 
 struct AnilloDetalle: View {
     @ObservedObject private var a = AnilloAlma.shared
+    /// Llave del anillo (LlaveAnillo.swift): Alma se abre con el anillo cerca y se cierra si se aleja.
+    @ObservedObject private var llave = LlaveAnillo.shared
+    @State private var llaveError = ""
+    @State private var llaveOcupada = false
     @State private var modoAnillo = UserDefaults.standard.bool(forKey: "voz_modo_anillo")
     @State private var monitoreo = true
     @State private var cada = 30
@@ -552,6 +556,20 @@ struct AnilloDetalle: View {
                 }
             }
             .onChange(of: modoAnillo) { _, on in VozNativa.shared.ponerModoAnillo(on) }
+
+            WGrupo(titulo: "Llave del anillo",
+                   pie: llaveError.isEmpty ? "Con tu anillo cerca, Alma se abre sin Face ID ni sesión. Si se aleja o se desconecta, Alma se cierra y avisa «Dejaste el teléfono». Siempre puedes entrar con Face ID. Es solo dentro de Alma: iOS no deja que una app desbloquee el iPhone." : llaveError) {
+                WFila(ico: "key.fill", color: Color(hex: 0xC9A227), t: "Llave del anillo",
+                      sub: llave.encendida ? "Señal ahora: " + llave.senalTexto : "Apagada") {
+                    Toggle("Llave del anillo", isOn: Binding(get: { llave.encendida }, set: { on in
+                        llaveError = ""
+                        if !on { llave.apagar(); return }
+                        llaveOcupada = true
+                        llave.encender { err in llaveOcupada = false; llaveError = err ?? "" }
+                    }))
+                    .labelsHidden().tint(Tinta.peach).disabled(llaveOcupada)
+                }
+            }
 
             WGrupo(titulo: "Acciones", pie: a.conectado ? nil : "Se activan cuando el anillo está conectado.") {
                 WAccion(ico: "dot.radiowaves.left.and.right", color: Color(hex: 0x7F98C2), t: "Buscar mi anillo", valor: nil) { a.buscar() }

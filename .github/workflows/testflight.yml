@@ -1012,6 +1012,17 @@ jobs:
         run: |
           xcrun swiftc Alma/DiagnosticoAnilloPuro.swift Pruebas/DiagnosticoAnillo/main.swift -o /tmp/diagnostico-anillo
           /tmp/diagnostico-anillo
+      # La Llave del anillo (Juan, 14-dic-2026, proyecto pjmxnprl8n409): con el anillo emparejado de este iPhone cerca, Alma
+      # se abre sin Face ID ni sesión; si se aleja o se desconecta, se cierra y avisa «Dejaste el teléfono». La señal con
+      # media móvil e histéresis, abrir con cerca 2 s, cerrar con lejos o sin señal 15 s, Face ID siempre, el anillo por su
+      # identificador (nunca el nombre), apagada de fábrica, la entrada sola una vez por apertura y el aviso afuera. Lógica pura.
+      - name: Probar la llave del anillo
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/LlaveAnilloReglas.swift Pruebas/LlaveAnillo/main.swift -o /tmp/llave-anillo
+          /tmp/llave-anillo
+          grep -q 'static let deFabrica = false' Alma/LlaveAnilloReglas.swift || { echo "::error::La llave del anillo va apagada de fábrica (lo más seguro)"; exit 1; }
+          grep -q 'kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly' Alma/LlaveAnillo.swift || { echo "::error::La copia de la llave del login va en el llavero solo de este iPhone y con código"; exit 1; }
 
       # El Giro sin cortes (Juan, 11-dic-2026, video del Tablero del teléfono: «hay un corte… y hay un gran flash… tiene que
       # fluir»; Hub, Decisión 037): en las páginas que giran solas, iOS no anima el giro (cambia en un cuadro), una cubierta

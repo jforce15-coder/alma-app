@@ -104,7 +104,8 @@ struct ContentView: View {
                 llamadaOculta = true
                 nav.cargarEnAlma(u)
             }
-            .onAppear { Portal.shared.instalar() }
+            // Alma cerrada por la Llave del anillo (LlaveAnillo.swift): una ventana encima de todo, oculta si la llave está apagada.
+            .onAppear { Portal.shared.instalar(); LlaveAnillo.shared.instalar() }
             .sheet(isPresented: $almaAbierta, onDismiss: chatCerrado) { chatConLlamada }
     }
 
