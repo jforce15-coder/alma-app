@@ -352,6 +352,38 @@ jobs:
           xcrun swiftc Alma/AhorroReglas.swift Pruebas/Ahorro/main.swift -o /tmp/ahorro
           /tmp/ahorro
 
+      # Ordenar el teléfono (Juan, 14-dic-2026): qué tipo, álbum y carpeta le toca a cada foto y archivo, qué se sugiere para
+      # eliminar, nombres claros y espacio. Lógica pura. Y lo que no se puede escribir: Alma nunca borra sola. Fotos se borran
+      # en UN solo lugar (OrdenarFotos.moverAEliminados, que iOS confirma) y solo lo llama la confirmación de la pantalla;
+      # los archivos nunca se borran (solo se mueven a «Para revisar · eliminar»).
+      - name: Probar Ordenar el teléfono
+        if: env.SUBIR != 'true'
+        run: |
+          N=$(grep -rn 'deleteAssets(' Alma/ | wc -l | tr -d ' ')
+          if [ "$N" != "1" ] || ! grep -q 'PHAssetChangeRequest.deleteAssets(' Alma/OrdenarFotos.swift; then
+            echo "::error::Borrar fotos va en un solo lugar: OrdenarFotos.moverAEliminados (PHAssetChangeRequest.deleteAssets, que iOS confirma). Hay $N. Usa esa función, no otra."; exit 1
+          fi
+          if grep -rn 'moverAEliminados()' Alma/ | grep -v '^Alma/OrdenarFotos.swift:' | grep -v '^Alma/OrdenarVista.swift:' | grep -q .; then
+            echo "::error::moverAEliminados() solo la llama el botón de confirmación de OrdenarVista: Alma nunca borra sola."; exit 1
+          fi
+          if [ "$(grep -c 'fotos.moverAEliminados()' Alma/OrdenarVista.swift)" != "1" ] || ! grep -q 'confirmationDialog' Alma/OrdenarVista.swift; then
+            echo "::error::En OrdenarVista, moverAEliminados() va una sola vez, dentro del confirmationDialog (el sí de Juan antes del de iOS)."; exit 1
+          fi
+          if grep -nE 'removeItem|trashItem|unlink\(|deleteAssets' Alma/OrdenarArchivos.swift; then
+            echo "::error::Ordenar archivos nunca borra: solo mueve y renombra (a «Para revisar · eliminar» lo que Juan decide)."; exit 1
+          fi
+          if ! grep -q 'Fotos › Álbumes › Eliminado' Alma/OrdenarReglas.swift || ! grep -q 'Eliminado' Alma/OrdenarVista.swift; then
+            echo "::error::La pantalla tiene que decir que el espacio se libera al vaciar Eliminado (Fotos › Álbumes › Eliminado)."; exit 1
+          fi
+          if grep -nE 'URLSession|URLRequest|Llave\.leer' Alma/OrdenarFotos.swift Alma/OrdenarArchivos.swift Alma/OrdenarVista.swift Alma/OrdenarReglas.swift; then
+            echo "::error::Ordenar el teléfono no manda nada fuera del teléfono: ni fotos, ni nombres de archivos, ni números."; exit 1
+          fi
+          grep -q 'OrdenarReglas.esPantalla' Alma/AlmaApp.swift || { echo "::error::alma://ordenar tiene que abrir la pantalla (onOpenURL de AlmaApp)."; exit 1; }
+          grep -q 'case "ordenar"' Alma/Puente.swift || { echo "::error::Ajustes (Puente, accion ordenar) tiene que abrir la pantalla."; exit 1; }
+          grep -q 'OrdenarTelefonoAlma()' Alma/IntentsAlma.swift || { echo "::error::Falta el atajo «Ordenar mi teléfono» en AtajosDeAlma."; exit 1; }
+          xcrun swiftc Alma/OrdenarReglas.swift Pruebas/Ordenar/main.swift -o /tmp/ordenar
+          /tmp/ordenar
+
       # Modo compañero (Hub #607 T-C1): cuándo se manda al Hub el estado y los subtítulos de la llamada. Lógica pura.
       - name: Probar el modo compañero
         if: env.SUBIR != 'true'
@@ -1209,6 +1241,18 @@ jobs:
       # Moments en palabras arriba; en vertical B · Perillas al pulgar y en horizontal A · Placa clásica; zoom deslizando el dedo
       # (×0,5 · ×1 · ×2); un Moment graba 5 s a la mayor velocidad de cuadros y se repite normal → lento → normal, con el tramo en
       # una barrita (AVMutableComposition + scaleTimeRange). Cada toma entra al rollo abierto. Lógica pura en MomentsReglas.
+      - name: Probar el Modo creador de la Cámara
+        if: env.SUBIR != 'true'
+        run: |
+          # Juan, 14-dic-2026 (registro pjmxnc57n8715): Foto · Video · Moments · Creador; el Creador abre la página del Hub a pantalla completa.
+          grep -q 'CreadorCamaraReglas.nombre.uppercased()' Alma/CamaraEnVivo.swift && grep -q 'CreadorCamaraVista(rolloId: rolloId)' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::La cámara tiene el cuarto tipo «Creador», que abre CreadorCamaraVista con las tomas del rollo."; exit 1; }
+          # Solo viajan cuadros clave chicos (CreadorCamaraReglas.json); el video completo se queda en el teléfono.
+          grep -q 'C.json(lista)' Alma/CreadorCamara.swift && grep -q 'CreadorMaterialApp' Alma/PanelAlma.swift \
+            || { echo "::error file=Alma/CreadorCamara.swift::Tu material pasa a la página como cuadros JPEG con su segundo (CreadorCamaraReglas.json → CreadorMaterialApp)."; exit 1; }
+          if grep -nE 'URLSession|upload|PHPhotoLibrary' Alma/CreadorCamara.swift; then echo "::error file=Alma/CreadorCamara.swift::El Modo creador no sube videos: solo pasa cuadros chicos a la página."; exit 1; fi
+          xcrun swiftc Alma/CreadorCamaraReglas.swift Pruebas/CreadorCamara/main.swift -o /tmp/creador
+          /tmp/creador
       - name: Probar la cámara en vivo y Moments
         if: env.SUBIR != 'true'
         run: |

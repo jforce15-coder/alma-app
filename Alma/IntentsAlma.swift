@@ -88,6 +88,20 @@ struct NuevoCentroAlma: AppIntent {
     }
 }
 
+/// Ordenar el teléfono (OrdenarVista.swift): abre la pantalla; Juan analiza y decide ahí. Nada se borra desde Siri.
+struct OrdenarTelefonoAlma: AppIntent {
+    static var title: LocalizedStringResource = "Ordenar mi teléfono"
+    static var description = IntentDescription("Abre Ordenar el teléfono en Alma: tus fotos y archivos por tipo y por año, y lo que puedes liberar. Nada se borra sin tu sí.")
+    static var openAppWhenRun: Bool = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        if UIApplication.shared.applicationState != .active { try? await Task.sleep(nanoseconds: 800_000_000) }
+        NotificationCenter.default.post(name: .abrirOrdenar, object: nil)
+        return .result()
+    }
+}
+
 /// La Cámara de Alma desde fuera de la app (Juan, 14-dic-2026): Siri («Cámara de Alma»), la app Atajos (de ahí se pone como
 /// ícono propio en la pantalla de inicio) y el Botón de Acción. Abre lo mismo que alma://camara (AccionRapida.swift).
 struct AbrirCamaraAlma: AppIntent {
@@ -139,6 +153,9 @@ struct AtajosDeAlma: AppShortcutsProvider {
         AppShortcut(intent: ModoAliceAlma(),
                     phrases: ["Traduce con \(.applicationName)", "Modo Alice de \(.applicationName)", "Activa el modo Alice de \(.applicationName)", "\(.applicationName) traduce"],
                     shortTitle: "Modo Alice", systemImageName: "translate")
+        AppShortcut(intent: OrdenarTelefonoAlma(),
+                    phrases: ["Ordena mi teléfono con \(.applicationName)", "Ordenar mi teléfono en \(.applicationName)", "\(.applicationName) ordena mi teléfono"],
+                    shortTitle: "Ordenar el teléfono", systemImageName: "folder.badge.gearshape")
     }
 }
 

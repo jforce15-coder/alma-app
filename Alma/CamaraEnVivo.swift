@@ -483,6 +483,7 @@ struct CamaraEnVivoVista: View {
     @State private var moment: MomentPorRevisar?
     @State private var destello = false
     @State private var guardando: String?
+    @State private var creador = false
 
     private var rollo: R.Rollo? { rollos.rollo(rolloId) }
     private var look: R.Look { rollo?.look ?? .calida }
@@ -508,6 +509,11 @@ struct CamaraEnVivoVista: View {
         }
         .fullScreenCover(item: $moment) { m in
             RevisarMomentVista(rolloId: rolloId, moment: m) { moment = nil }
+        }
+        .fullScreenCover(isPresented: $creador) { CreadorCamaraVista(rolloId: rolloId) }
+        .onChange(of: creador) { _, abierto in
+            // Mientras se crea, la cámara descansa.
+            if abierto { camara.cerrar() } else { camara.abrir() }
         }
     }
 
@@ -600,6 +606,17 @@ struct CamaraEnVivoVista: View {
                 .disabled(camara.grabando)
                 .accessibilityAddTraits(camara.tipo == t ? .isSelected : [])
             }
+            // El cuarto tipo: el Modo creador (CreadorCamaraReglas), con las tomas de este rollo como Tu material.
+            Text("·").font(EstiloCamara.mono(13)).foregroundStyle(EstiloCamara.gris.opacity(0.6))
+            Button { creador = true } label: {
+                Text(CreadorCamaraReglas.nombre.uppercased())
+                    .font(EstiloCamara.mono(13))
+                    .foregroundStyle(EstiloCamara.ambar)
+                    .padding(.vertical, 8).padding(.horizontal, 4)
+            }
+            .buttonStyle(.plain)
+            .disabled(camara.grabando)
+            .accessibilityLabel("Modo creador")
         }
         .lineLimit(1)
         .minimumScaleFactor(0.8)

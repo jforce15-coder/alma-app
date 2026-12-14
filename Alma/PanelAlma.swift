@@ -34,8 +34,10 @@ struct PanelWeb: UIViewRepresentable {
     let url: URL
     var captura: String? = nil
     var mostrar: VozNativa.Mostrado? = nil
+    /// Modo creador: Tu material del rollo (JSON de CreadorCamaraReglas.json) para window.CreadorMaterialApp, una sola vez.
+    var material: String? = nil
 
-    func makeCoordinator() -> Coordinador { Coordinador(captura: captura) }
+    func makeCoordinator() -> Coordinador { Coordinador(captura: captura, material: material) }
 
     func makeUIView(context: Context) -> WKWebView {
         let w = WKWebView(frame: .zero, configuration: Navegador.configuracion())
@@ -58,7 +60,8 @@ struct PanelWeb: UIViewRepresentable {
         private var cargada = false
         private var ultimo = 0
         private var pendiente: VozNativa.Mostrado?
-        init(captura: String?) { self.captura = captura }
+        private var material: String?
+        init(captura: String?, material: String? = nil) { self.captura = captura; self.material = material }
 
         /// Cada «mostrar en el chat» va una sola vez a la página; si aún no carga, espera a didFinish.
         func poner(_ m: VozNativa.Mostrado?) {
@@ -77,6 +80,7 @@ struct PanelWeb: UIViewRepresentable {
             guard webView.url?.path.hasPrefix("/alma") == true else { return }
             cargada = true
             if let m = pendiente { pendiente = nil; pasar(m) }
+            if let mat = material { material = nil; webView.evaluateJavaScript("window.CreadorMaterialApp && CreadorMaterialApp(\(mat))") }
             guard let c = captura,
                   let d = try? JSONSerialization.data(withJSONObject: [c]), let j = String(data: d, encoding: .utf8) else { return }
             captura = nil

@@ -164,6 +164,33 @@ do {
     revisa(k.trozo(evento: 2, letras: letras("Claro, ahora te cuento cómo "), ahora: t0.addingTimeInterval(5)) == [], "(1594) un «Claro.» corto de antes no calla una frase nueva")
 }
 
+// MARK: - 9. Guardia 14-dic-2026 (conv de las 15:21 UTC): Juan contestó y no se entendió; la pregunta repetida suena una vez
+do {
+    let p = "Claro, ¿cuál es la dirección de la escuela?"
+    func s(_ x: TimeInterval) -> Date { t0.addingTimeInterval(x) }
+    revisa(FiltroVoz.normalizar(p).split(separator: " ").count >= FiltroVoz.palabrasBucle, "(14-dic) la pregunta tiene 8+ palabras (entraba en la regla 5)")
+    revisa(FiltroVoz.contesto("Es para desahogar eso de escuela") && !FiltroVoz.contesto("Sí, muéstrame la pantalla") && !FiltroVoz.contesto("Eh, sí") && !FiltroVoz.contesto("...") && !FiltroVoz.contesto("¿Qué dijiste?"), "(14-dic) qué es contestar algo")
+    var f = FiltroVoz()
+    revisa(f.respuesta(p, evento: 1, ahora: s(20)) == nil, "(14-dic) s20: la pregunta suena")
+    f.juanHablo("Es para desahogar eso de escuela")
+    revisa(f.trozo(evento: 2, letras: letras(p + " "), ahora: s(29)) == [], "(14-dic) s29: Juan contestó; el audio de la misma pregunta suena")
+    revisa(f.respuesta(p, evento: 2, ahora: s(29)) == nil && !f.callado(2), "(14-dic) y su texto no la calla (una vez)")
+    f.silencio()
+    revisa(f.respuesta(p, evento: 3, ahora: s(40)) == .repetida, "(14-dic) s40: tras «...» la tercera vez sí se calla")
+    revisa(f.ultimaCalladaPregunta, "(14-dic) lo callado era una pregunta")
+    revisa(FiltroVoz.nota(pregunta: true).contains("otras palabras") && !FiltroVoz.nota(pregunta: true).contains("quédate callada"), "(14-dic) la nota de una pregunta le da salida")
+    f.juanHablo("La escuela queda en la zona diez")
+    revisa(f.respuesta(p, evento: 4, ahora: s(60)) == nil, "(14-dic) Juan volvió a contestar: puede preguntarlo una vez más")
+    var g = FiltroVoz()
+    _ = g.respuesta(p, evento: 1, ahora: s(20)); g.juanHablo("Es para desahogar eso de escuela")
+    revisa(g.respuesta(p, evento: 2, ahora: s(29)) == nil, "(14-dic) el texto antes que el audio: suena")
+    revisa(g.trozo(evento: 2, letras: letras(p + " "), ahora: s(29)) == [] && !g.callado(2), "(14-dic) y su audio también")
+    var h = FiltroVoz()
+    let a = "Te dejo, Juan. Si me necesitas, aquí estoy cuando quieras."
+    _ = h.respuesta(a, evento: 1, ahora: s(0)); h.juanHablo("Es para desahogar eso de escuela")
+    revisa(h.respuesta(a, evento: 2, ahora: s(40)) == .repetida && !h.ultimaCalladaPregunta, "(14-dic) una frase larga que no es pregunta sigue callada")
+}
+
 // MARK: - Normalizar
 revisa(FiltroVoz.normalizar("¡Te LEO, Juan!") == "te leo juan", "normaliza sin acentos ni signos")
 revisa(FiltroVoz.normalizar("[friendly] Hola, Juan.") == "hola juan", "sin las marcas de tono")

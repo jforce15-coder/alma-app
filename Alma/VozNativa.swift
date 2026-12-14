@@ -178,6 +178,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private var ultimoDeEleven = Date.distantPast
     /// Hasta cuándo suena la voz de Alma (lo que ya está en cola en el parlante, no solo lo que llegó).
     private var finVozAlma = Date.distantPast
+    /// Guardia 14-dic-2026: desde el último turno de Juan, cuánto micrófono pasó a ElevenLabs y cuánto fue como silencio
+    /// (Alma sonando, eco, saludo o señal), y el nivel más alto. Va en el paso de un turno vacío («...»).
+    private var micAbierto = 0.0, micCallado = 0.0
+    private var micPico: Float = 0
     private var vozEnviada = 0.0          // segundos de tu voz mandados a Alma en este tramo
     private var ultimaVoz = Date.distantPast
     private var ultimoEnvioAudio = Date.distantPast   // el último audio que salió al socket (LatidoSocketReglas)
@@ -220,11 +224,12 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private var ultimaNotaRepetida = Date.distantPast
     /// La app calló una repetición: se lo dice a Alma para que no la vuelva a intentar (Juan, 10-dic-2026, conv de las
     /// 11:27 UTC: la misma oferta 5 veces). Una nota cada 20 s como mucho.
-    private func avisarRepetida() {
+    /// Si era una pregunta, la nota le da salida (guardia 14-dic-2026).
+    private func avisarRepetida(pregunta: Bool = false) {
         let ahora = Date()
         guard ahora.timeIntervalSince(ultimaNotaRepetida) >= 20 else { return }
         ultimaNotaRepetida = ahora
-        mandar(["type": "contextual_update", "text": FiltroVoz.notaRepetida])
+        mandar(["type": "contextual_update", "text": FiltroVoz.nota(pregunta: pregunta)])
         paso("Le dije a Alma que ya lo había dicho (contextual_update)")
     }
     private func callarPregunta(evento: Int?) {
@@ -905,7 +910,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         var r: [String: Any] = ["tipo": "estado", "estado": estado.rawValue, "modoAnillo": modoAnillo, "pausada": pausada, "ultimoError": UserDefaults.standard.string(forKey: "voz_ultimo_error") ?? "",
                                 "pasos": UserDefaults.standard.stringArray(forKey: "voz_pasos") ?? [],
                                 "microfono": AVAudioSession.sharedInstance().recordPermission == .granted ? "si" : AVAudioSession.sharedInstance().recordPermission == .denied ? "no" : "sin preguntar",
-                                "agente": agente.rawValue, "diagBle": true, "estabilizador": true, "estabWear": true, "dispositivos": true, "tarjetas": true, "vocesLocales": true, "alice": true, "aliceEnLinea": true, "spotify": true,
+                                "agente": agente.rawValue, "diagBle": true, "estabilizador": true, "estabWear": true, "dispositivos": true, "tarjetas": true, "vocesLocales": true, "ordenar": true, "alice": true, "aliceEnLinea": true, "spotify": true,
                                 "wearables": WearablesReglas.resumenWeb(WearablesModelo.shared.lista),
                                 "karaoke": local == nil, "soloTexto": modoTexto == .soloTexto, "soloTextoDisponible": true]   // Ajustes → Wearables: una tarjeta por wearable con su batería   // la app sabe abrir el Diagnóstico del anillo (Bluetooth) y las Tarjetas de clubes (TarjetasClub.swift)
         // la página que se abre a media llamada (o se recarga) pinta los chips con esto
@@ -1746,9 +1751,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let decide = almaVaMin ? MinimizadaReglas.pasa(rms: rmsTu, almaVa: true, seguido: fuerteSeguido, dt: dtBuf)
                                : EcoManosLibres.pasa(fuerte: rmsTu >= umbralEco, suena: suenaAlma || suenaCoro, manosLibres: ml, seguido: fuerteSeguido, dt: dtBuf)
         fuerteSeguido = decide.seguido
-        if saludando { for i in 0..<Int(buf.frameLength) { dst[0][i] = 0 } }
-        else if !decide.pasa { for i in 0..<Int(buf.frameLength) { dst[0][i] = 0 } }
-        else if suenaSenal && rmsTu < (sinEco ? 0.15 : 0.08) { for i in 0..<Int(buf.frameLength) { dst[0][i] = 0 } }
+        let comoSilencio = saludando || !decide.pasa || (suenaSenal && rmsTu < (sinEco ? 0.15 : 0.08))
+        if comoSilencio { for i in 0..<Int(buf.frameLength) { dst[0][i] = 0 } }
         let cap = AVAudioFrameCount(Double(buf.frameLength) * 16000 / buf.format.sampleRate) + 32
         guard let out = AVAudioPCMBuffer(pcmFormat: formatoEntrada, frameCapacity: cap) else { return }
         var dado = false
@@ -1767,6 +1771,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 return
             }
             self.vozEnviada += seg; self.ultimaVoz = Date(); self.ultimoEnvioAudio = Date(); self.mandar(["user_audio_chunk": datos.base64EncodedString()])
+            if comoSilencio { self.micCallado += seg } else { self.micAbierto += seg }; self.micPico = max(self.micPico, rmsTu)
             if !self.almaHabla { self.nivel = min(1, CGFloat(rmsTu) * 9) }
             // Juan hablando (también bajito, con el micrófono de unos audífonos): cuenta como voz para no cortarlo a media frase.
             // Con el manos libres del carro la voz llega más baja: el umbral baja con el ruido aprendido (EcoManosLibres.umbralVoz).
@@ -1881,7 +1886,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 if !letras.isEmpty {
                     let texto = letras.map { $0.c }.joined()
                     let cortes = filtro.trozo(evento: eid, letras: letras)
-                    if filtro.callado(eid) { paso("Alma iba a repetir lo que ya dijo (tras un silencio o un sí): no suena"); avisarRepetida(); break }
+                    if filtro.callado(eid) { callarRespuesta(eid); paso("Alma iba a repetir lo que ya dijo (tras un silencio o un sí): no suena"); avisarRepetida(pregunta: filtro.ultimaCalladaPregunta); break }
                     if let cortes = cortes {
                         quitados = cortes
                         if !cortes.isEmpty { d = FiltroVoz.recortar(d, hz: formatoSalida.sampleRate, quitar: cortes); paso("Filtro de la voz: quité \(cortes.reduce(0) { $0 + $1.count }) ms (comando o frase repetida)") }
@@ -1958,7 +1963,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 vigiaRespuesta.respuesta(ahora: Date()); break
             }
             if let t = ev["agent_response"] as? String, let m = filtro.respuesta(t, evento: eid) {
-                if m == .comando { callarComando(evento: eid) } else { callarRespuesta(eid); paso("Alma iba a repetir la misma respuesta: no suena"); avisarRepetida() }
+                if m == .comando { callarComando(evento: eid) } else { callarRespuesta(eid); paso("Alma iba a repetir la misma respuesta: no suena"); avisarRepetida(pregunta: filtro.ultimaCalladaPregunta) }
                 vigiaRespuesta.respuesta(ahora: Date())   // callada (comando o repetida), pero Alma sí respondió
                 break
             }
@@ -1991,7 +1996,12 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 break
             }
             if let t = ev["user_transcript"] as? String {
-                if FiltroVoz.normalizar(t).isEmpty { filtro.silencio() } else { filtro.juanHablo(t) }   // tras un silencio, Alma no repite lo que ya dijo
+                // Tras un silencio, Alma no repite lo que ya dijo. Guardia 14-dic-2026: un turno vacío anota cuánto micrófono llegó.
+                if FiltroVoz.normalizar(t).isEmpty {
+                    filtro.silencio()
+                    paso(String(format: "Turno vacío de Juan: %.0f s de micrófono a Alma, %.0f s como silencio (Alma sonando o eco), pico %.3f%@", micAbierto, micCallado, micPico, manosLibres ? " · manos libres" : ""))
+                } else { filtro.juanHablo(t) }
+                micAbierto = 0; micCallado = 0; micPico = 0
                 if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { sinVozPregunta = false; respuestaDeAviso = false }
                 ultimaActividad = Date(); emitir(["tipo": "yo", "texto": t]); linea(false, t); Companero.shared.sub(alma: false, t); turnoTarjeta.juan(t)
                 if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -3255,7 +3265,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         if avisoDuerme == nil {
             avisoDuerme = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
                 guard let self, NotifPush.avisaQueDuerme(calle: ModoCalle.shared.encendido, conferencia: Conferencia.shared.activa, anillo: self.modoAnillo || self.unRato,
-                                                         llamada: VozNativa.enLlamadaAhora) else { return }
+                                                         llamada: VozNativa.enLlamadaAhora) else { self?.pasosAlFondo(); return }
                 var tarea = UIBackgroundTaskIdentifier.invalid
                 tarea = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(tarea); tarea = .invalid }
                 self.buscarAvisos(duerme: true) { if tarea != .invalid { UIApplication.shared.endBackgroundTask(tarea); tarea = .invalid } }
@@ -3266,6 +3276,14 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// Los pasos nuevos van al Hub ya (la marca «se cerró», el informe de fallo de FalloApp), sin esperar la vuelta de 45 s.
     /// Como mucho una vez cada 5 s, para no cruzarse con la vuelta normal.
     private var pasosYa = Date.distantPast
+    /// Guardia 14-dic-2026: al irse a segundo plano sin dormirse (Modo calle, conferencia), los pasos suben ya, con un rato
+    /// de fondo: en la calle iOS la suspendía y el registro del Hub se quedaba sin el cierre ni la llamada siguiente.
+    private func pasosAlFondo() {
+        var tarea = UIBackgroundTaskIdentifier.invalid
+        tarea = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(tarea); tarea = .invalid }
+        pasosYa = Date()
+        buscarAvisos { if tarea != .invalid { UIApplication.shared.endBackgroundTask(tarea); tarea = .invalid } }
+    }
     func mandarPasosYa() {
         guard Date().timeIntervalSince(pasosYa) > 5 else { return }
         pasosYa = Date(); buscarAvisos()

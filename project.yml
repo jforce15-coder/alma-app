@@ -196,7 +196,8 @@ targets:
         # Alma te sigue (CamaraSeguimiento.swift): con el estabilizador conectado, la cámara frontal solo ve dónde estás (números en memoria).
         # La Cámara de Alma (CamaraEnVivo.swift, rebanada 2): sí graba fotos, videos y Moments, que se quedan en el rollo, en el teléfono.
         NSCameraUsageDescription: Para escanear el código de tus tarjetas de clubes; en algunas páginas (Epi, Hola), para tomar fotos de los reportes y documentos; con tu estabilizador conectado, para que Alma te siga (solo ve dónde estás, sin grabar ni enviar imágenes); y en la Cámara de Alma, para tomar fotos, videos y Moments que se guardan en tus rollos, solo en tu teléfono.
-        NSPhotoLibraryUsageDescription: Para subir fotos o documentos a las páginas que lo piden.
+        # Ordenar el teléfono (OrdenarFotos.swift): leer y ordenar la fototeca en álbumes, en el teléfono; borrar solo con el sí de Juan y la pregunta de iOS.
+        NSPhotoLibraryUsageDescription: Para subir fotos o documentos a las páginas que lo piden y, en Ordenar el teléfono, para ordenar tus fotos en álbumes por tipo y por año y mostrarte cuáles puedes borrar. Todo pasa en tu teléfono, nada sale de él, y Alma nunca borra sin tu sí.
         # La Cámara de Alma (CamaraVideo.swift): guardar el video terminado en Fotos. Solo agrega: no lee el carrete (importar usa
         # el selector de fotos del sistema, que no pide permiso).
         NSPhotoLibraryAddUsageDescription: Para guardar en tus Fotos el video que armas en la Cámara de Alma. Solo lo agrega; no lee tu carrete.
