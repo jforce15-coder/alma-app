@@ -48,6 +48,10 @@ struct ContentView: View {
     /// La roca de Alma del navegador: la misma de las web apps, en una capa encima de la página.
     @StateObject private var roca = RocaNavegador()
     @State private var llamadaOculta = false
+    /// El modo conferencia está encendido (Conferencia.emitir): en el navegador, Alma escucha desde la isla.
+    @State private var conferencia = Conferencia.shared.activa
+    /// «Reducir movimiento»: Alma llega a la isla sin viaje (solo aparece).
+    @Environment(\.accessibilityReduceMotion) private var sinMovimiento
     /// «Mostrar en el chat»: lo que Alma puso en pantalla en la llamada (mostrar_en_chat). Con esto el chat se abrió desde la
     /// voz: la llamada sigue mientras lo ves y, al cerrarlo, cuelga y la app vuelve al inicio.
     @State private var chatDeVoz: VozNativa.Mostrado?
@@ -74,7 +78,9 @@ struct ContentView: View {
     var body: some View {
         conHojas
             // Los 4 en la isla (Hub Decisión 058): en el iPhone, mientras la isla crece con un aviso, la hora de iOS se esconde.
-            .statusBarHidden(FranjaReglas.ocultaHora(pedida: horaIsla, enInicio: nav.enInicio, esIpad: UIDevice.current.userInterfaceIdiom == .pad))
+            // Alma en la isla (Hub Decisión 059): en el iPhone, acompañando una página, la línea llega a la hora y se esconde.
+            .statusBarHidden(FranjaReglas.ocultaHora(pedida: horaIsla, enInicio: nav.enInicio, esIpad: UIDevice.current.userInterfaceIdiom == .pad)
+                             || AlmaEnIslaReglas.ocultaHora(islaModo, islaAparato))
             .onReceive(NotificationCenter.default.publisher(for: .islaHora)) { n in horaIsla = !((n.object as? Bool) ?? true) }
             // Alma se llevó hacia un lado en el inicio: el navegador, con la barra lista para buscar. "" = volvió al centro.
             .onReceive(NotificationCenter.default.publisher(for: .modoNavegador)) { n in
@@ -205,10 +211,10 @@ struct ContentView: View {
 
     /// La roca del navegador: se aparta de los cuadros de texto, brilla mientras escucha y cuenta los toques.
     private var conRoca: some View {
-        pantalla
+        conIsla
             .overlay { karaokeMinimizado }   // la llamada con su pantalla abajo: el karaoke sigue junto a la roca
             .onChange(of: nav.enInicio) { _, en in nav.mostrarBarra(); if !en { nav.barraPedida = false; macro.pedirMejoras() } }   // al abrir el navegador: las directas a prueba (mejora continua T5)   // cada pantalla empieza con la barra a la vista
-            .onChange(of: nav.esSpacio) { _, s in roca.web.isHidden = s; if !s { roca.abajo(textoActivo) } }   // al salir: a tu lugar (por si la moviste en el inicio)
+            .onChange(of: nav.esSpacio) { _, s in roca.web.isHidden = s || islaModo != nil; if !s { roca.abajo(textoActivo) } }   // al salir: a tu lugar (por si la moviste en el inicio)
             // Con el teclado arriba (un cuadro de texto de la página o la barra), Alma va abajo al centro; al terminar, vuelve a su lugar.
             .onChange(of: textoActivo) { _, on in alma(abajo: on) }
             .onChange(of: mejora.estado) { _, _ in brilloRoca() }
@@ -224,7 +230,7 @@ struct ContentView: View {
             // Pausa de privacidad: Alma sabe en la llamada que ya no ve (y cuándo vuelve a ver). Nunca va lo de la pantalla.
             .onChange(of: nav.privada) { _, m in voz.avisarPrivacidad(m) }
             .onAppear {
-                roca.web.isHidden = nav.esSpacio
+                roca.web.isHidden = nav.esSpacio || islaModo != nil
                 roca.alToques = { n in tocaron(n) }
                 nav.puntoRoca = { puntoRoca() }
                 abrirChatOrbita()   // la app se abrió tocando una notificación
@@ -233,6 +239,41 @@ struct ContentView: View {
     }
 
     private var textoActivo: Bool { nav.campo != nil || nav.escribiendo }
+
+    /// Alma en la isla (Hub Decisión 059 (docs/decisiones/059-alma-vive-en-la-isla.md)): fuera del inicio, leyendo una página
+    /// (acompaña) o con la llamada minimizada o la conferencia (escucha), Alma vive arriba, en la isla, y la roca de la capa
+    /// (o la de la página del Hub) se esconde: una sola Alma. Aparte para que el compilador no se tarde de más.
+    private var conIsla: some View {
+        pantalla
+            .onReceive(NotificationCenter.default.publisher(for: .conferenciaCambio)) { n in conferencia = (n.object as? Bool) ?? false }
+            .onChange(of: islaModo) { _, m in roca.web.isHidden = nav.esSpacio || m != nil; islaEnPagina(m) }
+            // Una página nueva del Hub vuelve a traer su roca (sa-nav se monta un poco después de cargar: se mira dos veces).
+            .onChange(of: nav.cargando) { _, c in
+                guard !c else { return }
+                islaEnPagina(islaModo)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { islaEnPagina(islaModo) }
+            }
+    }
+
+    /// Dónde vive la isla (iPhone con isla o iPad); nil: la roca de siempre.
+    private var islaAparato: AlmaEnIslaReglas.Aparato? {
+        guard let v = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return nil }
+        return AlmaEnIslaReglas.aparato(ancho: v.bounds.width, alto: v.bounds.height, arriba: v.safeAreaInsets.top)
+    }
+
+    /// De qué tamaño vive Alma en la isla ahora (nil: no vive ahí).
+    private var islaModo: AlmaEnIslaReglas.Modo? {
+        guard islaAparato != nil else { return nil }
+        let enLlamada = voz.estado == .hablando || voz.estado == .conectando
+        return AlmaEnIslaReglas.modo(enInicio: nav.enInicio, propia: nav.esSpacio, conferencia: conferencia, llamada: enLlamada,
+                                     pantallaLlamada: llamada.wrappedValue)
+    }
+
+    /// La página del Hub esconde su botón roca mientras Alma vive en la isla de la app (SANav.enIsla).
+    private func islaEnPagina(_ m: AlmaEnIslaReglas.Modo?) {
+        guard nav.esDominioSpacio else { return }
+        nav.web.evaluateJavaScript(AlmaEnIslaReglas.jsEnIsla(m != nil && !nav.enInicio))
+    }
 
     /// El karaoke con Alma minimizada (Juan, 4-dic-2026: «cuando Alma está minimizada… el cuadro de subtítulos no se ve en la
     /// pantalla»): con la pantalla de la llamada abajo, la caja chica del karaoke (la misma KaraokeCaja, en vidrio oscuro para
@@ -366,6 +407,9 @@ struct ContentView: View {
     private func puntoRoca() -> CGPoint? {
         let v = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
         let arriba = v?.safeAreaInsets.top ?? 0, tam = v?.bounds.size ?? .zero
+        if let ap = islaAparato, let m = islaModo {   // Alma en la isla: ahí está la roca
+            return AlmaEnIslaReglas.rocaEn(AlmaEnIslaReglas.forma(m, ap, texto: 0), ap).centro
+        }
         if !nav.esSpacio, roca.zona.width > 0 { return CGPoint(x: roca.zona.midX, y: roca.zona.midY + arriba) }
         if nav.enInicio { return CGPoint(x: tam.width / 2, y: tam.height - 150) }
         return nil
@@ -395,8 +439,13 @@ struct ContentView: View {
                 // Fuera de Spacio AM: la roca de Alma (en las páginas de Spacio AM ya vive en la página: no se duplica).
                 RocaVista(web: roca.web)
                     .padding(.bottom, conPestanita ? 40 : (barraVisible ? 76 : 0))   // la roca de abajo queda encima de la pestañita y de la barra, nunca sobre ellas
-                    .opacity(nav.esSpacio ? 0 : 1)
-                    .allowsHitTesting(!nav.esSpacio)
+                    .opacity(nav.esSpacio || islaModo != nil ? 0 : 1)
+                    .allowsHitTesting(!nav.esSpacio && islaModo == nil)
+                // Alma en la isla (Hub Decisión 059): arriba, encima de la franja; tocarla es tocar la roca.
+                if let ap = islaAparato, let m = islaModo {
+                    AlmaEnIslaVista(modo: m, ap: ap, titulo: nav.titulo) { n in tocaron(n) }
+                        .transition(sinMovimiento ? .opacity : .opacity.combined(with: .scale(scale: 0.86, anchor: .top)))
+                }
                 if !nav.esSpacio && mejora.estado != .apagada {
                     AvisoMejora(zona: roca.zona, texto: mejora.textoAviso)
                 }
@@ -443,6 +492,7 @@ struct ContentView: View {
                 Color.white.opacity(destello ? 0.55 : 0).allowsHitTesting(false).ignoresSafeArea()
             }
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: nav.esSpacio)
+            .animation(sinMovimiento ? .easeOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.84), value: islaModo)
             .animation(.spring(response: 0.38, dampingFraction: 0.86), value: nav.privada)
         }
         .overlay(alignment: .bottom) {

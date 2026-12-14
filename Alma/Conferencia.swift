@@ -537,5 +537,10 @@ final class Conferencia {
         }.resume()
     }
 
-    private func emitir() { var e = resumen; e["enLlamada"] = enLlamada; alEvento?(e) }
+    private func emitir() {
+        var e = resumen; e["enLlamada"] = enLlamada; alEvento?(e)
+        // Alma en la isla (Hub Decisión 059): con la conferencia encendida, en el navegador Alma escucha desde la isla.
+        let on = activa
+        DispatchQueue.main.async { NotificationCenter.default.post(name: .conferenciaCambio, object: on) }
+    }
 }

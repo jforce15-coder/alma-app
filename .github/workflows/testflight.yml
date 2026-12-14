@@ -799,6 +799,19 @@ jobs:
           grep -q 'FranjaReglas.pasaToque(gesto, inicioCompleto: inicioCompleto)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::la franja de arriba tiene que dejar pasar los toques cortos a la página (los avisos de Los 4 en la isla viven ahí): usa FranjaReglas.gesto y pasaToque"; exit 1; }
           grep -q 'statusBarHidden(FranjaReglas.ocultaHora(' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::la hora de iOS se esconde solo con FranjaReglas.ocultaHora (iPhone, en el inicio, cuando la isla crece; nunca en el iPad)"; exit 1; }
 
+      # Alma en la isla (Hub Decisión 059; Juan, 14-dic-2026): en el navegador Alma vive en la isla. Escucha (minimizada o en
+      # conferencia) del tamaño de la isla; acompaña (leyendo una página) crece poco. Los mismos números que la isla del Hub;
+      # una sola Alma (la roca de la capa se esconde). Lógica pura y el cableado.
+      - name: Probar Alma en la isla
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/AlmaEnIslaReglas.swift Pruebas/AlmaEnIsla/main.swift -o /tmp/almaenisla
+          /tmp/almaenisla
+          grep -q 'AlmaEnIslaVista(modo: m, ap: ap' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::Alma en la isla se pinta con AlmaEnIslaVista (forma de AlmaEnIslaReglas), no con otra píldora"; exit 1; }
+          grep -q 'AlmaEnIslaReglas.forma(modo, ap, texto: mide)' Alma/AlmaEnIsla.swift || { echo "::error file=Alma/AlmaEnIsla.swift::la forma de la isla sale de AlmaEnIslaReglas.forma (sin números sueltos)"; exit 1; }
+          grep -q '.opacity(nav.esSpacio || islaModo != nil ? 0 : 1)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::con Alma en la isla la roca de la capa se esconde: una sola Alma"; exit 1; }
+          grep -q 'post(name: .conferenciaCambio' Alma/Conferencia.swift || { echo "::error file=Alma/Conferencia.swift::la conferencia avisa al encender y apagar (Alma escucha desde la isla)"; exit 1; }
+
       - name: Probar el teclado del iPad
         if: env.SUBIR != 'true'
         run: |
