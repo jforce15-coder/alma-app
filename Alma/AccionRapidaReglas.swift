@@ -6,19 +6,24 @@ import Foundation
 ///     escena la recibe en AccionRapida.swift).
 ///   · El **atajo de la app** «Abrir la Cámara de Alma» (IntentsAlma.swift, AbrirCamaraAlma): sale en Siri («Cámara de
 ///     Alma»), en la app Atajos (de ahí se pone como ícono propio en la pantalla de inicio) y en el Botón de Acción.
+/// El **Modo Alice desde el botón de Acción** (Juan, 14-dic-2026: «cuando lo apachemos se activa el modo Alice»): el atajo
+/// de la app «Modo Alice» (IntentsAlma.swift, ModoAliceAlma) se elige en Ajustes › Botón de Acción › Atajo, y también sale
+/// en Siri («Traduce con Alma»). Abre lo mismo que alma://alice: la pantalla del Modo Alice, que lo enciende al aparecer.
 /// Aquí se decide qué abre cada acción rápida y cuándo se abre (con la app recién abierta, se espera a que esté lista).
-/// Lógica pura, sin iOS: se prueba sola en Pruebas/AccionRapida (testflight.yml, «Probar la Cámara desde el inicio»).
+/// Lógica pura, sin iOS: se prueba sola en Pruebas/AccionRapida (testflight.yml, «Probar las entradas rápidas (Cámara y Modo Alice)»).
 enum AccionRapidaReglas {
     /// Lo que se abre desde fuera de la app. El valor es el mismo host de su enlace (alma://camara).
     enum Destino: String, Equatable, CaseIterable {
         case camara
+        /// El Modo Alice (la traducción en vivo al oído): se abre su pantalla y se enciende (alma://alice).
+        case alice
     }
 
     /// El tipo de la acción rápida «Cámara» (UIApplicationShortcutItemType en project.yml; hay un check que los compara).
     static let tipoCamara = "com.spacioam.alma.camara"
 
     /// Con la app recién abierta, la pantalla de inicio necesita este tiempo (segundos desde que se conectó la ventana)
-    /// para poder poner la Cámara encima.
+    /// para poder poner la Cámara (o el Modo Alice) encima.
     static let listaTras: Double = 1.0
 
     /// Qué abre una acción rápida, o nil si no es de Alma (o es de una versión vieja): nil = no se hace nada.

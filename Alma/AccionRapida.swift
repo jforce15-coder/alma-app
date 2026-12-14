@@ -3,6 +3,8 @@ import UIKit
 /// Abrir la Cámara de Alma desde fuera de la app (Juan, 14-dic-2026; reglas en AccionRapidaReglas.swift): la acción rápida
 /// del ícono («Cámara») y el atajo de la app «Abrir la Cámara de Alma» (IntentsAlma.swift) pasan por aquí. Se abre igual que
 /// alma://camara: la notificación .abrirCamara, que ContentView recibe para poner la Cámara a pantalla completa.
+/// El atajo «Modo Alice» (el botón de Acción) también pasa por aquí: .abrirAlice, lo mismo que alma://alice (ContentView pone
+/// ModoAliceVista, que enciende el Modo Alice al aparecer).
 /// Con la app cerrada, la acción queda pendiente hasta que la app está a la vista y su pantalla lista.
 @MainActor
 enum AccionRapida {
@@ -42,12 +44,18 @@ enum AccionRapida {
     }
 
     private static func abrir(_ d: AccionRapidaReglas.Destino, en s: Double) {
-        let hacer = {
-            switch d {
-            case .camara: NotificationCenter.default.post(name: .abrirCamara, object: nil)
-            }
-        }
+        let hacer = { NotificationCenter.default.post(name: d.aviso, object: nil) }
         if s <= 0 { hacer() } else { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: hacer) }
+    }
+}
+
+extension AccionRapidaReglas.Destino {
+    /// La notificación que abre cada destino: la misma que manda su enlace alma://<host> (AlmaApp.swift, .onOpenURL).
+    var aviso: Notification.Name {
+        switch self {
+        case .camara: return .abrirCamara
+        case .alice: return .abrirAlice
+        }
     }
 }
 
