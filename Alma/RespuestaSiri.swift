@@ -19,7 +19,10 @@ final class AlmaDelegado: NSObject, UIApplicationDelegate {
         // El permiso de Siri (una vez, con la app a la vista): sin él, Siri no le pasa la respuesta a Alma.
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             RespuestaSiri.pedirPermiso()
+            Task { @MainActor in OrdenarRitmo.shared.programar() }   // el Ritmo de Ordenar: el aviso de respaldo y la noche al día
         }
+        // La tarea de noche del Ritmo de Ordenar (OrdenarRitmo.swift): iOS exige registrarla antes de que termine de abrir.
+        OrdenarRitmo.registrar()
         // La cocción del Joule (CoccionJoule.swift): si había una, o si iOS abrió la app por el Joule (la restauración de
         // CoreBluetooth), el Joule se crea ya para que se reconecte solo y la alarma siga.
         let porBluetooth = ((launchOptions?[.bluetoothCentrals] as? [String]) ?? []).contains(JouleReglas.restaurar)

@@ -46,6 +46,7 @@ import WebKit
 ///   { accion: "spotify" }                    → abre Spotify en la app: qué suena, pausa/sigue y cómo conectarlo (SpotifyVista.swift)
 ///   { accion: "vocesLocales" }               → abre Voces locales: Kokoro o la voz del iPhone para Claudio y Maricarmen (VocesLocalesVista.swift)
 ///   { accion: "ordenar" }                    → abre Ordenar el teléfono: fotos y archivos por tipo y año, todo en el teléfono (OrdenarVista.swift)
+///   { accion: "ordenar", que, … }            → la Carpeta de archivos (B · Ordenar todo): estado · todo · ritmo · fuentes… (OrdenarRitmo.swift)
 ///   { accion: "companero", on, otra }        → Modo compañero de este dispositivo y si la llamada está en el otro (Companero.swift);
 ///                                              con él encendido, la voz de la llamada del otro suena aquí (Retransmision.swift)
 ///   { accion: "modoVoz", que: "poner", modo } → Modo conversación o Modo instrucción (copia del ajuste del Hub; ModoVozReglas.swift);
@@ -185,8 +186,22 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             NotificationCenter.default.post(name: .abrirSesiones, object: nil)
         case "spotify":   // Ajustes → Música → «Spotify en la app» (SpotifyVista.swift): qué suena, los mandos y cómo conectarlo
             NotificationCenter.default.post(name: .abrirSpotify, object: nil)
-        case "ordenar":   // Ajustes → «Ordenar el teléfono» (OrdenarVista.swift): fotos y archivos; nada sale del teléfono
-            NotificationCenter.default.post(name: .abrirOrdenar, object: nil)
+        case "ordenar":   // Ajustes → «Ordenar el teléfono» (OrdenarVista.swift): fotos y archivos; nada sale del teléfono.
+                          // La Carpeta de archivos (B · Ordenar todo; CarpetaReglas, OrdenarRitmo): { que: "estado" | "todo" | "fotos" |
+                          // "archivos" | "carpeta" | "revisar" | "ritmo", ritmo | "fuentes", fotos, archivos } → AlmaOrdenar.evento (solo números)
+            let p = CarpetaReglas.pedido(d)
+            Task { @MainActor [weak self] in
+                let r = OrdenarRitmo.shared
+                switch p {
+                case .abrir: NotificationCenter.default.post(name: .abrirOrdenar, object: nil); return
+                case .estado: break
+                case .ritmo(let x): r.poner(ritmo: x)
+                case .fuentes(let f, let a): r.poner(fotos: f, archivos: a)
+                default: r.abrir(p)
+                }
+                let e = await r.estado()
+                self?.responder("AlmaOrdenar.evento", [e])
+            }
         case "camara":   // menú de Alma → «Cámara» y Ajustes → Tú → «Cámara y Moments» (CamaraVista.swift): la Cámara a pantalla completa
             NotificationCenter.default.post(name: .abrirCamara, object: nil)
         case "vocesLocales":   // Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift): Kokoro o el iPhone para Claudio y Maricarmen

@@ -158,25 +158,62 @@ final class OrdenarArchivos: ObservableObject {
     // MARK: - Ordenar (mover y renombrar; nunca borrar)
 
     func ordenar() {
-        guard let raiz = carpeta(), !plan.isEmpty, !paso.trabajando else { return }
-        let p = plan
-        aviso = nil; paso = .ordenando(0, p.count)
-        Task {
-            let r = await Task.detached(priority: .userInitiated) {
-                OrdenarArchivos.mover(p.map { ($0.desde, $0.hasta) }, raiz: raiz) { h, t in
-                    Task { @MainActor in OrdenarArchivos.shared.avanza(.ordenando(h, t)) }
-                }
-            }.value
-            self.hechos = r.hechos.map { Hecho(desde: $0.0, hasta: $0.1) }
-            self.plan = []
-            self.paso = .ordenado
-            let movidos = Set(r.hechos.map { $0.0 })
-            let rev = p.filter { $0.motivo != nil && movidos.contains($0.desde) }.count
-            var t = "Listo: moví \(r.hechos.count) archivo\(r.hechos.count == 1 ? "" : "s")."
-            if rev > 0 { t += " \(rev) quedaron en «\(R.paraRevisar)»: míralos en Archivos y borra tú lo que ya no sirva." }
-            if r.fallos > 0 { t += " \(r.fallos) no se pudieron mover (siguen donde estaban)." }
-            self.aviso = t
+        guard carpeta() != nil, !plan.isEmpty, !paso.trabajando else { return }
+        paso = .ordenando(0, plan.count)
+        Task { _ = await self.moverPlan() }
+    }
+
+    struct Resultado: Equatable { var movidos: Int; var revisar: Int }
+
+    /// «Ordenar ahora» de la Carpeta de archivos y el orden de noche (OrdenarRitmo): mira la carpeta y la ordena de una vez,
+    /// sin el diálogo (Juan ya tocó Ordenar o eligió un ritmo). Igual que ordenar(): solo mueve y renombra, nunca borra y lo
+    /// último se puede deshacer. nil si no hay carpeta, ya estaba trabajando, no pudo leerla o lo pararon.
+    func ordenarSolo() async -> Resultado? {
+        guard let raiz = carpeta(), !paso.trabajando else { return nil }
+        aviso = nil; paso = .analizando
+        parar.on = true; parar = BanderaParar()
+        let b = parar, sub = incluirSubcarpetas
+        let r = await Task.detached(priority: .utility) { OrdenarArchivos.leer(raiz, subcarpetas: sub, parar: b) }.value
+        guard !b.on else { return nil }
+        switch r {
+        case .failure(let e):
+            paso = .fallo(e.localizedDescription)
+            return nil
+        case .success(let l):
+            plan = R.plan(l.archivos, hoy: Date())
+            revisados = l.archivos.count
+            enNube = l.enNube
         }
+        if plan.isEmpty {
+            paso = .listo
+            OrdenarRitmo.shared.ordenado(fotos: false)
+            return Resultado(movidos: 0, revisar: 0)
+        }
+        paso = .ordenando(0, plan.count)
+        return await moverPlan()
+    }
+
+    /// Mueve el plan (lo llaman ordenar() y ordenarSolo()). Solo moveItem, con NSFileCoordinator: nunca borra.
+    private func moverPlan() async -> Resultado? {
+        guard let raiz = carpeta(), !plan.isEmpty else { paso = plan.isEmpty ? .inicio : .listo; return nil }
+        let p = plan
+        aviso = nil
+        let r = await Task.detached(priority: .userInitiated) {
+            OrdenarArchivos.mover(p.map { ($0.desde, $0.hasta) }, raiz: raiz) { h, t in
+                Task { @MainActor in OrdenarArchivos.shared.avanza(.ordenando(h, t)) }
+            }
+        }.value
+        hechos = r.hechos.map { Hecho(desde: $0.0, hasta: $0.1) }
+        plan = []
+        paso = .ordenado
+        let movidos = Set(r.hechos.map { $0.0 })
+        let rev = p.filter { $0.motivo != nil && movidos.contains($0.desde) }.count
+        var t = "Listo: moví \(r.hechos.count) archivo\(r.hechos.count == 1 ? "" : "s")."
+        if rev > 0 { t += " \(rev) quedaron en «\(R.paraRevisar)»: míralos en Archivos y borra tú lo que ya no sirva." }
+        if r.fallos > 0 { t += " \(r.fallos) no se pudieron mover (siguen donde estaban)." }
+        aviso = t
+        OrdenarRitmo.shared.ordenado(fotos: false)   // el Ritmo cuenta desde aquí y el aviso de respaldo se corre
+        return Resultado(movidos: r.hechos.count, revisar: rev)
     }
 
     /// Devuelve todo a su lugar (lo que se movió la última vez).

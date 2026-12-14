@@ -194,6 +194,11 @@ targets:
           - remote-notification
           # Guía de camino (GuiaCamino.swift): el GPS sigue con el teléfono bloqueado mientras Alma te guía.
           - location
+          # El Ritmo de Ordenar (OrdenarRitmo.swift): de noche, con el iPhone cargando, Alma ordena sola lo nuevo (nunca borra).
+          - processing
+        # La tarea de noche del Ritmo de Ordenar: el mismo identificador que CarpetaReglas.tareaNoche (hay un check).
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.spacioam.alma.ordenar.noche
         # Actividades en vivo (IslaActividades.swift): con esto Alma sale en la isla y en la pantalla bloqueada con la app cerrada.
         # El interruptor «Actividades en vivo» de Alma en Ajustes del iPhone es de la persona: la app solo lee si está encendido.
         NSSupportsLiveActivities: true
