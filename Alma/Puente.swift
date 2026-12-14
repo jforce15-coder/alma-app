@@ -163,6 +163,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             NotificationCenter.default.post(name: .abrirSpotify, object: nil)
         case "ordenar":   // Ajustes → «Ordenar el teléfono» (OrdenarVista.swift): fotos y archivos; nada sale del teléfono
             NotificationCenter.default.post(name: .abrirOrdenar, object: nil)
+        case "camara":   // menú de Alma → «Cámara» y Ajustes → Tú → «Cámara y Moments» (CamaraVista.swift): la Cámara a pantalla completa
+            NotificationCenter.default.post(name: .abrirCamara, object: nil)
         case "vocesLocales":   // Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift): Kokoro o el iPhone para Claudio y Maricarmen
             NotificationCenter.default.post(name: .abrirVocesLocales, object: nil)
         case "anilloBle":   // Ajustes → Alma con el anillo → «Diagnóstico del anillo (Bluetooth)» (DiagnosticoAnillo.swift): pantalla nativa
