@@ -47,10 +47,13 @@ final class RollosCamara: ObservableObject {
         Self.asegurar(Self.raiz)
         let dirs = (try? fm.contentsOfDirectory(at: Self.raiz, includingPropertiesForKeys: nil)) ?? []
         let dec = JSONDecoder()
-        rollos = dirs.compactMap { d in
+        let leidos = dirs.compactMap { d -> R.Rollo? in
             guard let data = try? Data(contentsOf: d.appendingPathComponent("rollo.json")) else { return nil }
             return try? dec.decode(R.Rollo.self, from: data)
-        }.sorted { $0.numero > $1.numero }
+        }
+        // Los rollos vacíos que quedaron de antes (la lista vieja con «Nuevo rollo») no se acumulan (Juan, 14-dic-2026).
+        for r in leidos where R.vacio(r) { try? fm.removeItem(at: Self.carpeta(r.id)) }
+        rollos = leidos.filter { !R.vacio($0) }.sorted { $0.numero > $1.numero }
     }
 
     private func escribir(_ r: R.Rollo) {
@@ -64,10 +67,13 @@ final class RollosCamara: ObservableObject {
 
     func rollo(_ id: UUID) -> R.Rollo? { rollos.first { $0.id == id } }
 
-    /// Guarda un cambio del rollo (orden, recorte, mood, look, gancho, voz, título).
+    /// Guarda un cambio del rollo (orden, recorte, mood, look, gancho, voz, título). Un rollo nuevo se escribe en el teléfono
+    /// recién con su primera toma (CamaraReglas.seEscribe); antes vive solo en memoria.
     func guardar(_ r: R.Rollo) {
         guard let i = rollos.firstIndex(where: { $0.id == r.id }) else { return }
         rollos[i] = r
+        guard R.seEscribe(r, nuevo: nuevos.contains(r.id)) else { return }
+        nuevos.remove(r.id)
         escribir(r)
     }
 
@@ -77,18 +83,31 @@ final class RollosCamara: ObservableObject {
         guardar(r)
     }
 
-    // MARK: - Nuevo, borrar
+    // MARK: - Nuevo, soltar, borrar
 
-    @discardableResult
+    /// Los rollos nuevos que todavía no tienen tomas: viven solo en memoria (no se escriben) hasta su primera toma.
+    private var nuevos: Set<UUID> = []
+
+    /// Un rollo nuevo para la Cámara que se abre (o para «Rollo nuevo» en el chip): en memoria, sin escribir nada todavía.
     func nuevo() -> R.Rollo {
         let r = R.Rollo(numero: R.siguienteNumero(rollos.map(\.numero)), creado: Date())
         rollos.insert(r, at: 0)
-        escribir(r)
+        nuevos.insert(r.id)
         return r
+    }
+
+    /// ¿Es el rollo nuevo de esta vez (sin tomas todavía)?
+    func esNuevo(_ id: UUID) -> Bool { nuevos.contains(id) }
+
+    /// Al salir de la Cámara o cambiar de rollo: si quedó vacío, no se queda (ni en la lista ni en el teléfono).
+    func soltarSiVacio(_ id: UUID) {
+        guard let r = rollo(id), R.vacio(r) else { return }
+        borrar(id)
     }
 
     func borrar(_ id: UUID) {
         rollos.removeAll { $0.id == id }
+        nuevos.remove(id)
         try? FileManager.default.removeItem(at: Self.carpeta(id))
     }
 
