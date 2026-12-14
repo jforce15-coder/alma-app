@@ -12,6 +12,8 @@ struct AlmaApp: App {
     init() {
         // Con un anillo ya conectado antes, se retoma la conexión desde el arranque (también si iOS despierta la app por él).
         if Anillo.hayGuardado { _ = Anillo.shared; _ = AnilloAlma.shared }   // AnilloAlma: lo que Alma sabe del anillo (batería, pasos, ritmo)
+        // Llave del anillo (LlaveAnillo.swift): encendida, Alma empieza cerrada y se abre con el anillo cerca o con Face ID.
+        if LlaveAnillo.encendidaGuardada { _ = LlaveAnillo.shared }
         // Servicio del estabilizador (EstabilizadorServicio.swift): con un DJI Osmo ya guardado por el explorador, Alma lo busca
         // sola y aplica el reposo y el Sport automáticos y el giro de la pantalla con M ×2.
         if EstabilizadorServicio.hayGuardado { _ = EstabilizadorServicio.shared }

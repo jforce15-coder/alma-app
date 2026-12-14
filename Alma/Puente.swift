@@ -9,7 +9,9 @@ import WebKit
 ///   { accion: "google" }                     → hoja segura de Safari con Google → AlmaLogin.google(cred)
 ///   { accion: "faceGuardar", email, llave }  → guarda la llave del login en el llavero, protegida con Face ID
 ///   { accion: "faceEntrar" }                 → pide Face ID y devuelve la llave → AlmaLogin.face(email, llave)
-///   { accion: "faceBorrar" }
+///   { accion: "faceBorrar" }                 (también borra la copia de la Llave del anillo)
+///   Llave del anillo (LlaveAnillo.swift): con el anillo emparejado cerca, «faceEntrar» no pide Face ID y { accion: "estado",
+///   entrar: true } (la pantalla de entrar) entra sola una vez por apertura → AlmaLogin.face(email, llave)
 ///   { accion: "escucha", que, on }          → «Inicio con escucha activa» → AlmaEscucha.evento({ activada, escuchando })
 ///   { accion: "calle", que }                → Modo calle (que: on · off · estado · ahora · calibrar · probar) (ModoCalle.swift) → AlmaCalle.evento({ activa, fase, … })
 ///   { accion: "avisos", que, tipo, nivel, por } → niveles de las notificaciones → AlmaAvisos.evento({ hablado, telefono })
@@ -109,17 +111,32 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             GiroPagina.shared.recibir(d, de: m.webView)
         case "estado":
             responder("AlmaLogin.estado", [["faceID": Llavero.hayFaceID, "guardado": Llavero.hayGuardado]])
+            // Llave del anillo (LlaveAnillo.swift): recién abierta con el anillo cerca, la pantalla de entrar (entrar: true)
+            // entra sola, una vez por apertura; cualquier otro pedido de estado (Ajustes) gasta esa vez.
+            if LlaveAnillo.encendidaGuardada,
+               LlaveAnillo.shared.tomarEntradaSola(pantallaEntrar: m.frameInfo.isMainFrame && (d["entrar"] as? Bool) == true),
+               let par = LlaveAnilloLlavero.login {
+                responder("AlmaLogin.face", [par.email, par.llave])
+            }
         case "google":
             google()
         case "faceGuardar":
-            if let e = d["email"] as? String, let l = d["llave"] as? String { Llavero.guardar(email: e, llave: l) }
+            if let e = d["email"] as? String, let l = d["llave"] as? String {
+                Llavero.guardar(email: e, llave: l)
+                if LlaveAnillo.encendidaGuardada { LlaveAnillo.shared.guardoLogin(Llavero.Par(email: e, llave: l)) }
+            }
         case "faceEntrar":
+            // Con la llave del anillo encendida y el anillo emparejado cerca ahora: sin Face ID (LlaveAnilloReglas.llaveSinFaceID).
+            // Solo la página principal: un marco de adentro (un banco de prueba) nunca recibe la llave sin Face ID.
+            if m.frameInfo.isMainFrame, LlaveAnillo.encendidaGuardada, LlaveAnillo.shared.puedeSinFaceID, let par = LlaveAnilloLlavero.login {
+                responder("AlmaLogin.face", [par.email, par.llave]); return
+            }
             Llavero.leer { par in
                 if let par { self.responder("AlmaLogin.face", [par.email, par.llave]) }
                 else { self.responder("AlmaLogin.cancelado", [""]) }
             }
         case "faceBorrar":
-            Llavero.borrar()
+            Llavero.borrar(); LlaveAnilloLlavero.borrarLogin()
         case "gestos":   // Gestos en la pantalla: la página avisa si tiene una pantalla de niveles a la vista (solo la página principal)
             guard m.frameInfo.isMainFrame, (d["que"] as? String) == "pantalla" else { return }
             GestosMano.shared.ponerPantalla((d["on"] as? Bool) ?? false)
@@ -436,9 +453,9 @@ enum Llavero {
         SecItemAdd(q as CFDictionary, nil)
     }
 
-    static func leer(_ fin: @escaping (Par?) -> Void) {
+    static func leer(motivo: String = "Entrar a Alma", _ fin: @escaping (Par?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            let c = LAContext(); c.localizedReason = "Entrar a Alma"
+            let c = LAContext(); c.localizedReason = motivo
             var q = base; q[kSecUseAuthenticationContext as String] = c; q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
             var r: CFTypeRef?
             let s = SecItemCopyMatching(q as CFDictionary, &r)
