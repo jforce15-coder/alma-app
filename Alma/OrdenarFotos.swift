@@ -6,6 +6,8 @@ import Vision
 /// Ordenar el teléfono · Fotos (OrdenarVista.swift; Juan, 14-dic-2026). Todo pasa en el teléfono: PhotoKit lee cada foto
 /// (fecha, tamaño, si es captura, ráfaga, selfie, Live) y Vision mira una miniatura para saber de qué es. Nada sale del
 /// teléfono: ni fotos, ni etiquetas, ni números. La lógica (tipo, año, qué sobra, espacio) es OrdenarReglas.swift.
+///   0) Ordenar (C · Río, Juan 14-dic-2026): un solo botón que hace 1 y 2 de una vez, con una sola barra (avance), Pausar
+///      y la Actividad en vivo de limpieza en la isla (IslaActividades.ordenar) mientras trabaja.
 ///   1) Analizar: no cambia nada. Cuenta y pesa por tipo y por año, y arma lo sugerido para eliminar.
 ///   2) Ordenar: carpetas de álbumes «Alma · Por año» y «Alma · Por tipo» y el álbum «Alma · Para revisar · eliminar».
 ///      Agregar a un álbum no ocupa espacio ni mueve el original.
@@ -34,7 +36,7 @@ final class OrdenarFotos: ObservableObject {
         }
     }
 
-    @Published private(set) var paso: Paso = .inicio
+    @Published private(set) var paso: Paso = .inicio { didSet { marcarAvance() } }
     /// Acceso limitado: Alma solo ve las fotos que Juan eligió.
     @Published private(set) var limitado = false
     @Published private(set) var resumen = R.Resumen()
@@ -42,7 +44,21 @@ final class OrdenarFotos: ObservableObject {
     /// Las que Juan quitó del plan para guardarlas.
     @Published var guardar: Set<String> = []
     @Published private(set) var aviso: String?
-    private var fotos: [R.Foto] = []
+    /// Ordenar de una vez (C · Río): la barra de las tres fases (0…1, solo sube), cuántas fotos son, si está en pausa y lo
+    /// que se movió a Eliminado (la pantalla pasa al recordatorio de vaciarlo).
+    @Published private(set) var avance = 0.0
+    @Published private(set) var totalFotos = 0
+    @Published private(set) var pausado = false
+    @Published private(set) var eliminadas = 0
+    @Published private(set) var bytesEliminados: Int64 = 0
+    /// Sube cada vez que cambian las fotos o lo sugerido (el río vuelve a repartir).
+    @Published private(set) var version = 0
+    private(set) var fotos: [R.Foto] = []
+    private var conMirar = false
+    private var conIsla = false
+    private var islaAntes: Double?
+    private var islaUltima: Date?
+    typealias Rio = OrdenarRioReglas
     private var tarea: Task<Void, Never>?
     /// Task.detached no hereda la cancelación: el trabajo largo mira esta bandera.
     private var parar = BanderaParar()
@@ -62,7 +78,78 @@ final class OrdenarFotos: ObservableObject {
 
     func cancelar() {
         tarea?.cancel(); tarea = nil; parar.on = true
+        pausado = false
         paso = fotos.isEmpty ? .inicio : .listo
+        terminaIsla()
+    }
+
+    // MARK: - Ordenar de una vez (C · Río): analizar y armar los álbumes con un solo botón
+
+    func ordenarTodo() {
+        guard !paso.trabajando else { return }
+        tarea?.cancel(); parar.on = true
+        parar = BanderaParar()
+        aviso = nil
+        eliminadas = 0; bytesEliminados = 0
+        avance = 0; totalFotos = 0; conMirar = false; pausado = false
+        conIsla = true; islaAntes = nil; islaUltima = nil
+        tarea = Task {
+            await self.correrAnalisis()
+            guard !Task.isCancelled else { return }
+            if self.paso == .listo && self.analizado { await self.correrOrdenar() }
+            guard !Task.isCancelled else { return }
+            self.terminaIsla()
+        }
+    }
+
+    /// Pausar: el trabajo largo espera (BanderaParar.esperar) hasta Seguir. La isla dice «En pausa».
+    func pausar() {
+        guard paso.trabajando, !pausado else { return }
+        parar.pausa = true; pausado = true
+        contarIsla(forzar: true)
+    }
+
+    func seguir() {
+        guard pausado else { return }
+        parar.pausa = false; pausado = false
+        contarIsla(forzar: true)
+    }
+
+    /// La barra de las tres fases (OrdenarRioReglas.avance): solo sube.
+    private func marcarAvance() {
+        let a: Double
+        switch paso {
+        case .leyendo(let h, let t):
+            if t > 0 { totalFotos = t }
+            a = Rio.avance(.leyendo, hechos: h, total: t, conMirar: conMirar)
+        case .mirando(let h, let t):
+            conMirar = true
+            a = Rio.avance(.mirando, hechos: h, total: t, conMirar: true)
+        case .ordenando(let h, let t):
+            a = Rio.avance(.armando, hechos: h, total: t, conMirar: conMirar)
+        case .ordenado:
+            a = 1
+        default:
+            return
+        }
+        if a > avance { avance = a }
+        contarIsla()
+    }
+
+    /// La Actividad en vivo de limpieza (Los 4 · n de m y la barra), sin pasarse de lo que iOS deja (islaToca).
+    private func contarIsla(forzar: Bool = false) {
+        guard conIsla, paso.trabajando, totalFotos > 0 else { return }
+        let ahora = Date()
+        guard forzar || Rio.islaToca(antes: islaAntes, ahora: avance, ultima: islaUltima, reloj: ahora) else { return }
+        islaAntes = avance; islaUltima = ahora
+        IslaActividades.shared.ordenar(hechos: Rio.hechos(avance: avance, total: totalFotos), total: totalFotos, pausado: pausado)
+    }
+
+    /// Al terminar (o al parar), la isla se quita.
+    private func terminaIsla() {
+        guard conIsla else { return }
+        conIsla = false
+        IslaActividades.shared.ordenarTermina()
     }
 
     private func correrAnalisis() async {
@@ -76,6 +163,7 @@ final class OrdenarFotos: ObservableObject {
         }.value
         guard !Task.isCancelled else { return }
         fotos = leidas
+        if !leidas.isEmpty { totalFotos = leidas.count }
         guardar = guardar.intersection(Set(leidas.map { $0.id }))
         recalcular()
         // Vision: solo las fotos que no son captura, video ni selfie y que no tienen tipo de un análisis anterior.
@@ -98,6 +186,7 @@ final class OrdenarFotos: ObservableObject {
     private func recalcular() {
         resumen = R.resumen(fotos)
         sugerencias = R.sugerencias(fotos, hoy: Date())
+        version += 1
     }
 
     func sugerencia(_ id: String) -> R.Sugerencia? { sugerencias.first { $0.id == id } }
@@ -110,21 +199,26 @@ final class OrdenarFotos: ObservableObject {
 
     func ordenar() {
         guard analizado, !paso.trabajando else { return }
-        let fs = fotos, revisar = aEliminar, quitar = Array(guardar)
+        tarea = Task { await self.correrOrdenar() }
+    }
+
+    private func correrOrdenar() async {
+        guard analizado else { return }
+        let fs = fotos, revisar = aEliminar, quitar = Array(guardar), b = parar
         aviso = nil
         paso = .ordenando(0, fs.count)
-        tarea = Task {
-            do {
-                try await Task.detached(priority: .userInitiated) {
-                    try OrdenarFotos.armarAlbumes(fs, revisar: revisar, quitarDeRevisar: quitar) { h, t in
-                        Task { @MainActor in OrdenarFotos.shared.avanza(.ordenando(h, t)) }
-                    }
-                }.value
-                self.paso = .ordenado
-                self.aviso = "Listo: en Fotos › Álbumes están las carpetas «\(R.carpetaPorAnio)» y «\(R.carpetaPorTipo)» y el álbum «\(R.albumParaRevisar)». Tus fotos siguen en su lugar: un álbum no ocupa espacio."
-            } catch {
-                self.paso = .fallo("No pude armar los álbumes: \(error.localizedDescription)")
-            }
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                try OrdenarFotos.armarAlbumes(fs, revisar: revisar, quitarDeRevisar: quitar, parar: b) { h, t in
+                    Task { @MainActor in OrdenarFotos.shared.avanza(.ordenando(h, t)) }
+                }
+            }.value
+            guard !Task.isCancelled else { return }
+            paso = .ordenado
+            aviso = "Listo: en Fotos › Álbumes están las carpetas «\(R.carpetaPorAnio)» y «\(R.carpetaPorTipo)» y el álbum «\(R.albumParaRevisar)». Tus fotos siguen en su lugar: un álbum no ocupa espacio."
+        } catch {
+            guard !Task.isCancelled, !b.on else { return }
+            paso = .fallo("No pude armar los álbumes: \(error.localizedDescription)")
         }
     }
 
@@ -143,6 +237,7 @@ final class OrdenarFotos: ObservableObject {
                 self.fotos.removeAll { fuera.contains($0.id) }
                 self.guardar.subtract(fuera)
                 self.recalcular()
+                self.eliminadas = ids.count; self.bytesEliminados = b
                 self.aviso = R.avisoEliminado(cantidad: ids.count, bytes: b)
             } catch {
                 // Juan dijo «No permitir» en la pregunta de iOS (o iOS no pudo): no se movió nada.
@@ -173,7 +268,7 @@ final class OrdenarFotos: ObservableObject {
         r.reserveCapacity(total)
         progreso(0, total)
         todos.enumerateObjects { a, i, alto in
-            if parar.on { alto.pointee = true; return }
+            if !parar.esperar() { alto.pointee = true; return }
             var f = R.Foto(id: a.localIdentifier, fecha: a.creationDate, bytes: bytes(a), ancho: a.pixelWidth, alto: a.pixelHeight)
             f.esVideo = a.mediaType == .video
             f.duracion = a.duration
@@ -221,7 +316,7 @@ final class OrdenarFotos: ObservableObject {
         var r: [String: R.TipoFoto] = [:]
         let total = assets.count
         assets.enumerateObjects { a, i, alto in
-            if parar.on { alto.pointee = true; return }
+            if !parar.esperar() { alto.pointee = true; return }
             autoreleasepool {
                 var imagen: CGImage?
                 gestor.requestImage(for: a, targetSize: CGSize(width: 360, height: 360), contentMode: .aspectFit, options: op) { im, _ in
@@ -271,7 +366,8 @@ final class OrdenarFotos: ObservableObject {
         }
     }
 
-    nonisolated static func armarAlbumes(_ fotos: [R.Foto], revisar: [String], quitarDeRevisar: [String], progreso: @escaping (Int, Int) -> Void) throws {
+    nonisolated static func armarAlbumes(_ fotos: [R.Foto], revisar: [String], quitarDeRevisar: [String], parar: BanderaParar,
+                                         progreso: @escaping (Int, Int) -> Void) throws {
         var porAnio: [String: [String]] = [:], porTipo: [R.TipoFoto: [String]] = [:]
         for f in fotos {
             porAnio[R.album(anio: f.fecha), default: []].append(f.id)
@@ -282,11 +378,13 @@ final class OrdenarFotos: ObservableObject {
         let anios = try carpeta(R.carpetaPorAnio)
         let tipos = try carpeta(R.carpetaPorTipo)
         for a in porAnio.keys.sorted(by: >) {
+            guard parar.esperar() else { throw CancellationError() }
             try agregar(porAnio[a]!, a: try album(a, en: anios))
             hechas += porAnio[a]!.count; progreso(hechas, total)
         }
         for t in R.TipoFoto.allCases {
             guard let ids = porTipo[t], !ids.isEmpty else { continue }
+            guard parar.esperar() else { throw CancellationError() }
             try agregar(ids, a: try album(t.album, en: tipos))
             hechas += ids.count; progreso(hechas, total)
         }
@@ -368,8 +466,20 @@ final class MiniaturasFotos {
 final class BanderaParar: @unchecked Sendable {
     private let candado = NSLock()
     private var valor = false
+    private var quieta = false
     var on: Bool {
         get { candado.lock(); defer { candado.unlock() }; return valor }
         set { candado.lock(); valor = newValue; candado.unlock() }
+    }
+    /// Pausar (Ordenar de una vez): el trabajo largo espera en `esperar()` hasta que se quite.
+    var pausa: Bool {
+        get { candado.lock(); defer { candado.unlock() }; return quieta }
+        set { candado.lock(); quieta = newValue; candado.unlock() }
+    }
+
+    /// Espera mientras está en pausa (fuera del hilo principal). false: hay que parar.
+    func esperar() -> Bool {
+        while pausa && !on { Thread.sleep(forTimeInterval: 0.2) }
+        return !on
     }
 }

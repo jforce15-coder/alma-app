@@ -125,12 +125,45 @@ enum ActividadReglas {
         return min(0.92, 1 - 1 / (1 + h * 0.35))
     }
 
-    /// «Paso 3 de 5», «Paso 3», «Empezando» o «Listo».
+    /// Lo más que una página del Hub puede contar como pasos (dePagina). Con un total mayor ya no son pasos sino cosas
+    /// (las fotos de Ordenar el teléfono): la isla dice «2 473 de 8 300», sin «Paso».
+    static let pasosMax = 999
+
+    /// «Paso 3 de 5», «Paso 3», «Empezando» o «Listo». Con más de `pasosMax`, «2 473 de 8 300».
     static func textoPaso(hechos: Int, total: Int, listo: Bool) -> String {
         if listo { return "Listo" }
+        if total > pasosMax { return "\(miles(min(max(0, hechos), total))) de \(miles(total))" }
         if hechos <= 0 { return "Empezando" }
         return total > 0 ? "Paso \(min(hechos, total)) de \(total)" : "Paso \(hechos)"
     }
+
+    /// «8 300», «2 473», «412»: miles con espacio duro (no se parte en dos líneas). Sin NumberFormatter: igual en todo idioma.
+    static func miles(_ n: Int) -> String {
+        let s = String(abs(n))
+        var r = ""
+        for (i, c) in s.enumerated() {
+            if i > 0 && (s.count - i) % 3 == 0 { r.append("\u{00A0}") }
+            r.append(c)
+        }
+        return (n < 0 ? "-" : "") + r
+    }
+
+    // MARK: - Ordenar el teléfono (la limpieza de fotos con Los 4)
+
+    /// Ordenar el teléfono (OrdenarFotos, Juan eligió C · Río el 14-dic-2026): la Actividad de limpieza mientras Alma ordena
+    /// las fotos. Arriba «Los 4», abajo «Ordenando tus fotos · 2 473 de 8 300» (o «En pausa · …»), la barra con su avance,
+    /// los puntos de Los 4 trabajando y el toque abre la pantalla (alma://ordenar). Al terminar, «Listo · 8 300 en su lugar».
+    static func ordenar(hechos: Int, total: Int, pausado: Bool = false, listo: Bool = false, colores: [UInt32]) -> Estado {
+        let t = max(0, total), h = listo ? t : min(max(0, hechos), t)
+        let cuenta = "\(miles(h)) de \(miles(t))"
+        let linea = listo ? "Listo · \(miles(t)) en su lugar" : (pausado ? "En pausa · " : "Ordenando tus fotos · ") + cuenta
+        return Estado(titulo: "Los 4", linea: linea, color: coral, hechos: h, total: t,
+                      puntos: colores.prefix(4).map { Punto(color: $0, on: !listo && !pausado) }, listo: listo,
+                      enlace: enlaceOrdenar)
+    }
+
+    /// El toque en la Actividad de Ordenar abre su pantalla (AlmaApp.onOpenURL, OrdenarReglas.esPantalla).
+    static let enlaceOrdenar = "alma://ordenar"
 
     // MARK: - Lo que se lee (sin datos privados en la pantalla bloqueada)
 
@@ -330,7 +363,7 @@ enum ActividadReglas {
         if e.titulo.isEmpty { e.titulo = titulos[t] ?? "Alma" }
         if e.linea.isEmpty { e.linea = lineas[t] ?? "" }
         e.hechos = max(0, entero("hechos") ?? 0)
-        e.total = max(0, min(999, entero("total") ?? 0))
+        e.total = max(0, min(pasosMax, entero("total") ?? 0))
         if e.total > 0 { e.hechos = min(e.hechos, e.total) }
         e.gente = max(0, min(99, entero("gente") ?? 0))
         e.desde = fecha("desde")

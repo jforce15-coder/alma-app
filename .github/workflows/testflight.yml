@@ -384,6 +384,21 @@ jobs:
           xcrun swiftc Alma/OrdenarReglas.swift Pruebas/Ordenar/main.swift -o /tmp/ordenar
           /tmp/ordenar
 
+      # Ordenar el teléfono · C · Río (Juan eligió C el 14-dic-2026; Hub banco «Ordenar el teléfono › Alma ordenando»): un
+      # solo botón «Ordenar»; las fotos bajan del carrete, pasan por Alma y salen a su carpeta por año; lo que sobra cae con
+      # peso a «Para revisar»; Los 4 en la isla (Actividad de limpieza) mientras ordena. Lógica pura (OrdenarRioReglas) y lo
+      # que no se puede escribir: un solo reloj (nada de Timer ni de un reloj por miniatura), «Reducir movimiento» y la isla.
+      - name: Probar Ordenar el teléfono · Río
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'Timer\.|CADisplayLink|asyncAfter' Alma/OrdenarVista.swift; then
+            echo "::error file=Alma/OrdenarVista.swift::El río tiene un solo reloj (el TimelineView de RioOrdenarVista): nada de Timer, CADisplayLink ni asyncAfter por miniatura."; exit 1
+          fi
+          grep -q 'Rio.nacen(' Alma/OrdenarVista.swift && grep -q 'accessibilityReduceMotion' Alma/OrdenarVista.swift || { echo "::error file=Alma/OrdenarVista.swift::El río nace con OrdenarRioReglas.nacen (nunca más de maxEnPantalla miniaturas) y respeta Reducir movimiento."; exit 1; }
+          grep -q 'IslaActividades.shared.ordenar(' Alma/OrdenarFotos.swift && grep -q 'IslaActividades.shared.ordenarTermina()' Alma/OrdenarFotos.swift || { echo "::error file=Alma/OrdenarFotos.swift::Mientras ordena, Los 4 van en la isla (IslaActividades.ordenar) y se quitan al terminar (ordenarTermina)."; exit 1; }
+          xcrun swiftc Alma/OrdenarReglas.swift Alma/ActividadReglas.swift Alma/OrdenarRioReglas.swift Pruebas/OrdenarRio/main.swift -o /tmp/ordenar-rio
+          /tmp/ordenar-rio
+
       # Modo compañero (Hub #607 T-C1): cuándo se manda al Hub el estado y los subtítulos de la llamada. Lógica pura.
       - name: Probar el modo compañero
         if: env.SUBIR != 'true'

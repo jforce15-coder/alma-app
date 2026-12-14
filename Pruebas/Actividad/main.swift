@@ -177,5 +177,27 @@ do {
     revisa(ida == grande, "va y vuelve igual (Codable)")
 }
 
+// Ordenar el teléfono (C · Río, Juan 14-dic-2026): la limpieza de fotos con Los 4 y «2 473 de 8 300»
+do {
+    let nb = "\u{00A0}"
+    revisa(R.miles(8300) == "8" + nb + "300" && R.miles(412) == "412" && R.miles(1_234_567) == "1" + nb + "234" + nb + "567" && R.miles(0) == "0", "miles con espacio duro: «8 300», «412», «1 234 567»")
+    revisa(R.textoPaso(hechos: 2473, total: 8300, listo: false) == "2" + nb + "473 de 8" + nb + "300", "más de 999: «2 473 de 8 300», sin «Paso»")
+    revisa(R.textoPaso(hechos: 3, total: R.pasosMax, listo: false) == "Paso 3 de 999", "hasta 999 siguen siendo pasos (la limpieza del Hub)")
+    revisa(R.dePagina(["tipo": "limpieza", "hechos": 5, "total": 5000], ahora: ahora)?.1.total == R.pasosMax, "una página no pasa de pasosMax: sigue diciendo «Paso»")
+    let colores: [UInt32] = [0xFF8A3D, 0x3DCB78, 0x4C8DFF, 0xC9D2EA]
+    let o = R.ordenar(hechos: 2473, total: 8300, colores: colores)
+    revisa(o.titulo == "Los 4" && o.linea == "Ordenando tus fotos · 2" + nb + "473 de 8" + nb + "300", "ordenando: «Los 4» y «Ordenando tus fotos · 2 473 de 8 300»")
+    revisa(o.puntos.count == 4 && o.puntos.allSatisfy { $0.on } && o.puntos.map { $0.color } == colores, "Los 4 trabajando, con sus colores")
+    revisa(abs(R.avance(hechos: o.hechos, total: o.total, listo: o.listo) - 2473.0 / 8300) < 0.0001, "la barra va con el avance de las fotos")
+    revisa(R.dato(.limpieza) == .progreso && o.enlace == "alma://ordenar", "es la limpieza con su barra y el toque abre Ordenar")
+    let p = R.ordenar(hechos: 2473, total: 8300, pausado: true, colores: colores)
+    revisa(p.linea.hasPrefix("En pausa · ") && p.puntos.allSatisfy { !$0.on }, "en pausa: lo dice y Los 4 descansan")
+    let l = R.ordenar(hechos: 8000, total: 8300, listo: true, colores: colores)
+    revisa(l.listo && l.hechos == 8300 && l.linea == "Listo · 8" + nb + "300 en su lugar", "al terminar: «Listo · 8 300 en su lugar»")
+    revisa(R.ordenar(hechos: 9999, total: 10, colores: colores).hechos == 10 && R.ordenar(hechos: -3, total: 10, colores: colores).hechos == 0, "nunca más que el total ni menos de 0")
+    revisa(R.ordenar(hechos: 1, total: 10, colores: colores + colores).puntos.count == 4, "solo Los 4")
+    revisa(R.bytes(o, tipo: .limpieza) < R.bytesMax / 2, "cabe en los 4 KB de Apple")
+}
+
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallo(s).")
 exit(fallos == 0 ? 0 : 1)
