@@ -246,6 +246,26 @@ enum CamaraReglas {
     /// El número del rollo nuevo: uno más que el más alto (los borrados no se reusan mientras quede uno mayor).
     static func siguienteNumero(_ existentes: [Int]) -> Int { (existentes.max() ?? 0) + 1 }
 
+    // MARK: - Abrir la Cámara (Juan, 14-dic-2026: «Al seleccionar el ícono de la cámara nos vamos directo a ver la cámara»)
+    // Tocar Cámara abre la cámara en vivo al instante con un rollo nuevo, sin pantalla previa. Dentro de la cámara, el chip de
+    // arriba («Rollo nuevo ▾») deja seguir un rollo anterior o empezar otro. Un rollo nuevo vive solo en memoria hasta su primera
+    // toma: si se sale vacío, no queda (nada de rollos vacíos acumulados).
+
+    /// ¿Se escribe el rollo en el teléfono? Un rollo nuevo, solo cuando ya tiene su primera toma; uno anterior, siempre.
+    static func seEscribe(_ r: Rollo, nuevo: Bool) -> Bool { !nuevo || !r.tomas.isEmpty }
+
+    /// Vacío: sin tomas ni voz. Al salir de la Cámara (o al cambiar de rollo) y al abrir la app, un rollo vacío no se queda.
+    static func vacio(_ r: Rollo) -> Bool { r.tomas.isEmpty && r.voz == nil }
+
+    /// Los rollos que se ofrecen para seguir: los que tienen algo, el más nuevo primero.
+    static func paraSeguir(_ rollos: [Rollo]) -> [Rollo] { rollos.filter { !vacio($0) }.sorted { $0.numero > $1.numero } }
+
+    /// Lo que dice el chip de arriba de la cámara: «Rollo nuevo» mientras el nuevo está vacío; después, su nombre.
+    static func chip(_ r: Rollo?, nuevo: Bool) -> String {
+        guard let r else { return "Rollo nuevo" }
+        return nuevo && vacio(r) ? "Rollo nuevo" : nombre(r.numero)
+    }
+
     /// El sello de la plantilla Fecha: «ROLLO 01 · 13 12 26».
     static func sello(numero: Int, fecha: Date, calendario: Calendar = .current) -> String {
         let c = calendario.dateComponents([.day, .month, .year], from: fecha)

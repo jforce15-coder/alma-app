@@ -2,9 +2,13 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
-/// La Cámara de Alma, rebanada 2: la cámara en vivo con Moments (Juan, 13-dic-2026; lógica pura en MomentsReglas.swift). Se
-/// abre desde el rollo con «Cámara», junto a «Importar» (CamaraVista.swift), y cada foto, video o Moment entra como toma a ese
-/// rollo, igual que las importadas (RollosCamara.agregar): carpeta privada de la app, fuera del respaldo de iCloud, sin red.
+/// La Cámara de Alma, rebanada 2: la cámara en vivo con Moments (Juan, 13-dic-2026; lógica pura en MomentsReglas.swift). Es
+/// lo primero que se ve al tocar Cámara (Juan, 14-dic-2026; CamaraVista.swift), con un rollo nuevo; el chip de arriba deja
+/// seguir un rollo anterior. Cada foto, video o Moment entra como toma al rollo abierto, igual que las importadas
+/// (RollosCamara.agregar): carpeta privada de la app, fuera del respaldo de iCloud, sin red.
+///   · Girar el teléfono no la cierra (Juan, 14-dic-2026; CamaraGiroReglas.swift): la imagen en vivo es UNA sola vista mientras
+///     la cámara vive (`previa`); al cambiar de acomodo solo cambia de lugar, y el coordinador de giro se rehace solo si
+///     cambia el lente. Lo de UIKit se suelta en el hilo principal.
 ///   · Acomodo (tinta, banco «Cámara de Alma»): en vertical, B · Perillas al pulgar (las perillas abajo, junto al botón); en
 ///     horizontal, A · Placa clásica (las perillas arriba en las esquinas, el botón a la derecha). En los dos, Foto · Video ·
 ///     Moments en palabras arriba, el botón grande al centro y la perilla del Look. Cara de cámara clásica: negro mate, ámbar y
@@ -21,6 +25,7 @@ import UIKit
 ///     al armar el video.
 final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, AVCaptureFileOutputRecordingDelegate {
     typealias M = MomentsReglas
+    typealias G = CamaraGiroReglas
 
     /// Lo que la cámara acaba de hacer (archivos en la carpeta temporal; la vista los pasa al rollo).
     enum Hecho {
@@ -54,11 +59,11 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     private var tipoGrabando: M.Tipo = .video
     private var fpsGrabando = 30.0
 
-    // En el hilo principal: el zoom (factor del dispositivo) y el giro de la imagen.
+    // En el hilo principal: el zoom (factor del dispositivo), la imagen en vivo y su giro.
     private(set) var zoomDispositivo = 1.0
     private var base = 1.0, zMin = 1.0, zMax = 1.0
     private var dispositivo: AVCaptureDevice?
-    private weak var capa: AVCaptureVideoPreviewLayer?
+    private var vistaPrevia: VistaPreviaCamara?
     private var giro: AVCaptureDevice.RotationCoordinator?
     private var observaGiro: NSKeyValueObservation?
     private var avisos: [NSObjectProtocol] = []
@@ -82,9 +87,16 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
 
     deinit {
         avisos.forEach { NotificationCenter.default.removeObserver($0) }
-        observaGiro?.invalidate()
         let s = sesion
         if s.isRunning { DispatchQueue.global(qos: .userInitiated).async { s.stopRunning() } }
+        // La cámara puede irse desde su cola (el último que la sostenía era un bloque de la cola): la vista previa, el
+        // coordinador de giro y su observación son de UIKit y se sueltan en el hilo principal.
+        let o = observaGiro, g = giro, v = vistaPrevia
+        DispatchQueue.main.async {
+            o?.invalidate()
+            v?.capa.session = nil
+            withExtendedLifetime(g) {}
+        }
     }
 
     static func leerPermiso() -> Bool? {
@@ -180,13 +192,13 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
 
     // MARK: - Tomar, grabar (hilo principal)
 
-    private var anguloCaptura: CGFloat { giro?.videoRotationAngleForHorizonLevelCapture ?? 90 }
+    private var anguloCaptura: CGFloat { CGFloat(G.anguloCaptura(giro.map { Double($0.videoRotationAngleForHorizonLevelCapture) })) }
 
     func tomarFoto() {
         let a = anguloCaptura
         cola.async { [weak self] in
             guard let self, self.sesion.outputs.contains(self.salidaFoto) else { return }
-            if let c = self.salidaFoto.connection(with: .video), c.isVideoRotationAngleSupported(a) { c.videoRotationAngle = a }
+            if let c = self.salidaFoto.connection(with: .video), c.isVideoRotationAngleSupported(a) { c.videoRotationAngle = a }   // en la cola
             let ajustes = self.salidaFoto.availablePhotoCodecTypes.contains(.jpeg)
                 ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg]) : AVCapturePhotoSettings()
             self.salidaFoto.capturePhoto(with: ajustes, delegate: self)
@@ -224,27 +236,44 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
 
     // MARK: - La vista previa y el giro (hilo principal)
 
-    /// La capa de la vista previa: queda con la sesión y con el giro del teléfono (RotationCoordinator).
-    func enlazar(_ c: AVCaptureVideoPreviewLayer) {
-        capa = c
-        c.session = sesion
-        rehacerGiro()
+    /// La imagen en vivo: UNA sola vista (y una sola capa con la sesión) mientras la cámara vive. Al girar el teléfono el
+    /// acomodo cambia (B ↔ A) y SwiftUI rehace el visor; la caja nueva (PreviaCamara) se lleva esta misma vista. Antes cada
+    /// visor hacía su capa: dos capas colgadas de la misma sesión, un coordinador de giro nuevo sobre una capa que aún no
+    /// estaba en pantalla y la vieja soltando la sesión después. Esa era la causa del cierre al girar (Juan, 14-dic-2026).
+    var previa: VistaPreviaCamara {
+        if let v = vistaPrevia { return v }
+        let v = VistaPreviaCamara()
+        v.backgroundColor = .black
+        v.capa.videoGravity = .resizeAspectFill
+        v.capa.session = sesion
+        vistaPrevia = v
+        return v
     }
 
-    private func rehacerGiro() {
+    /// La caja del visor ya tiene la vista previa: si falta el coordinador de giro, se arma (CamaraGiroReglas.rehacerGiro).
+    func previaPuesta() { rehacerGiroSiHaceFalta() }
+
+    private func rehacerGiroSiHaceFalta() {
+        guard let dev = dispositivo, let v = vistaPrevia,
+              G.rehacerGiro(lenteAntes: giroDe, lenteAhora: dev.uniqueID, hayCoordinador: giro != nil, capaConectada: v.capa.connection != nil)
+        else { return }
         observaGiro?.invalidate()
         observaGiro = nil
-        giro = nil
-        guard let dev = dispositivo, let c = capa else { return }
-        let g = AVCaptureDevice.RotationCoordinator(device: dev, previewLayer: c)
+        let g = AVCaptureDevice.RotationCoordinator(device: dev, previewLayer: v.capa)
         giro = g
+        giroDe = dev.uniqueID
         observaGiro = g.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.initial, .new]) { [weak self] g, _ in
-            let a = g.videoRotationAngleForHorizonLevelPreview
-            DispatchQueue.main.async {
-                guard let con = self?.capa?.connection, con.isVideoRotationAngleSupported(a) else { return }
-                con.videoRotationAngle = a
-            }
+            let a = Double(g.videoRotationAngleForHorizonLevelPreview)
+            DispatchQueue.main.async { self?.girarPrevia(a) }
         }
+    }
+
+    /// El lente con el que se armó el coordinador de giro.
+    private var giroDe: String?
+
+    private func girarPrevia(_ a: Double) {
+        guard let x = G.angulo(a), let con = vistaPrevia?.capa.connection, con.isVideoRotationAngleSupported(CGFloat(x)) else { return }
+        con.videoRotationAngle = CGFloat(x)
     }
 
     // MARK: - En la cola de la cámara
@@ -332,8 +361,9 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
             self.zoomVisible = M.visible(z, base: b)
             self.marcas = M.marcas(base: b, maximoVisible: M.visible(mx, base: b))
             if t == .moments { self.fpsMoment = fps }
-            if self.dispositivo?.uniqueID != dev.uniqueID { self.dispositivo = dev; self.rehacerGiro() }
-            else if self.giro == nil { self.rehacerGiro() }
+            // El coordinador de giro: solo si falta o cambió el lente (girar el teléfono no lo rehace).
+            self.dispositivo = dev
+            self.rehacerGiroSiHaceFalta()
         }
     }
 
@@ -475,8 +505,15 @@ struct MomentPorRevisar: Identifiable {
 struct CamaraEnVivoVista: View {
     typealias M = MomentsReglas
     typealias R = CamaraReglas
+    typealias G = CamaraGiroReglas
+    /// El rollo abierto (CamaraVista lo cambia con el chip sin cerrar la cámara).
     let rolloId: UUID
-    @Environment(\.dismiss) private var cerrar
+    /// La X: cierra la Cámara.
+    let cerrarCamara: () -> Void
+    /// La última toma: abre el rollo (la tira, el recorte y «Cerrar rollo»).
+    let verRollo: () -> Void
+    /// El chip «Rollo nuevo ▾»: nil = un rollo nuevo; si no, el rollo anterior que se sigue.
+    let cambiarRollo: (UUID?) -> Void
     @StateObject private var camara = CamaraEnVivo()
     @ObservedObject private var rollos = RollosCamara.shared
     @State private var zoomAlTocar: Double?
@@ -484,16 +521,23 @@ struct CamaraEnVivoVista: View {
     @State private var destello = false
     @State private var guardando: String?
     @State private var creador = false
+    @State private var elegirRollo = false
+    /// El acomodo de ahora: con una medida de paso a medio giro (0 × 0), se queda el de antes (CamaraGiroReglas.horizontal).
+    @State private var horizontal = false
 
     private var rollo: R.Rollo? { rollos.rollo(rolloId) }
     private var look: R.Look { rollo?.look ?? .calida }
 
     var body: some View {
         GeometryReader { g in
+            let valida = G.medidaValida(ancho: g.size.width, alto: g.size.height)
+            let placa = valida ? M.acomodo(ancho: g.size.width, alto: g.size.height) == .placaClasica : horizontal
             Group {
-                if M.acomodo(ancho: g.size.width, alto: g.size.height) == .placaClasica { placaClasica } else { perillasAlPulgar }
+                if placa { placaClasica } else { perillasAlPulgar }
             }
-            .frame(width: g.size.width, height: g.size.height)
+            .frame(width: CGFloat(G.medida(Double(g.size.width))), height: CGFloat(G.medida(Double(g.size.height))))
+            .onAppear { horizontal = G.horizontal(ancho: g.size.width, alto: g.size.height, antes: horizontal) }
+            .onChange(of: g.size) { _, t in horizontal = G.horizontal(ancho: t.width, alto: t.height, antes: horizontal) }
         }
         .background(EstiloCamara.negro.ignoresSafeArea())
         .preferredColorScheme(.dark)
@@ -503,6 +547,14 @@ struct CamaraEnVivoVista: View {
             camara.abrir()
         }
         .onDisappear { camara.cerrar() }
+        // Otro rollo (el chip): lo que se grabe desde ahora entra a ese.
+        .onChange(of: rolloId) { _, _ in camara.alTerminar = { recibir($0) } }
+        .sheet(isPresented: $elegirRollo) {
+            ElegirRolloCamara(abierto: rolloId) { cambiarRollo($0) }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(28)
+        }
         .onChange(of: moment == nil) { _, sinMoment in
             // Mientras se revisa un Moment la cámara descansa (a 240 cuadros gasta).
             if sinMoment { camara.abrir() } else { camara.cerrar() }
@@ -580,7 +632,7 @@ struct CamaraEnVivoVista: View {
     // MARK: Piezas
 
     private var botonCerrar: some View {
-        Button { cerrar() } label: {
+        Button { cerrarCamara() } label: {
             Image(systemName: "xmark").font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44)
                 .background(Circle().fill(EstiloCamara.boton))
         }
@@ -588,7 +640,7 @@ struct CamaraEnVivoVista: View {
         .foregroundStyle(EstiloCamara.tinta)
         .disabled(camara.grabando)
         .opacity(camara.grabando ? 0.4 : 1)
-        .accessibilityLabel("Volver al rollo")
+        .accessibilityLabel("Cerrar la Cámara")
     }
 
     /// Foto · Video · Moments, en palabras.
@@ -622,9 +674,9 @@ struct CamaraEnVivoVista: View {
         .minimumScaleFactor(0.8)
     }
 
-    /// La última toma del rollo (un toque vuelve al rollo) y cuántas lleva.
+    /// La última toma del rollo (un toque abre el rollo) y cuántas lleva.
     private var ultimaToma: some View {
-        Button { cerrar() } label: {
+        Button { verRollo() } label: {
             ZStack(alignment: .bottomTrailing) {
                 Group {
                     if let r = rollo, let t = r.tomas.last { MiniaturaToma(rollo: r, toma: t) }
@@ -641,7 +693,7 @@ struct CamaraEnVivoVista: View {
         }
         .buttonStyle(.plain)
         .disabled(camara.grabando)
-        .accessibilityLabel(R.cuantas(rollo?.tomas.count ?? 0) + " en el rollo. Volver al rollo")
+        .accessibilityLabel(R.cuantas(rollo?.tomas.count ?? 0) + " en el rollo. Ver el rollo")
     }
 
     private var leyenda: some View {
@@ -717,7 +769,7 @@ struct CamaraEnVivoVista: View {
                         }
                     }
                 VStack {
-                    reloj
+                    if camara.grabando { reloj } else { chipRollo }
                     Spacer()
                     if let t = guardando ?? camara.aviso {
                         Text(t).font(EstiloCamara.texto(13, .semibold)).foregroundStyle(EstiloCamara.tinta)
@@ -766,6 +818,24 @@ struct CamaraEnVivoVista: View {
                 .accessibilityLabel("Zoom " + M.etiqueta(m))
             }
         }
+    }
+
+    /// El chip de arriba: «Rollo nuevo ▾» (o el nombre del rollo que se sigue). Abre «Tus rollos» para seguir uno anterior o
+    /// empezar otro, sin cerrar la cámara (Juan, 14-dic-2026). Mientras graba se ve el reloj en su lugar.
+    private var chipRollo: some View {
+        Button { elegirRollo = true } label: {
+            HStack(spacing: 6) {
+                Text(R.chip(rollo, nuevo: rollos.esNuevo(rolloId)).uppercased()).font(EstiloCamara.mono(12))
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(EstiloCamara.tinta)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(Capsule().fill(.black.opacity(0.6)))
+            .overlay(Capsule().stroke(EstiloCamara.raya))
+        }
+        .buttonStyle(.plain)
+        .disabled(guardando != nil)
+        .accessibilityLabel(R.chip(rollo, nuevo: rollos.esNuevo(rolloId)) + ". Seguir un rollo anterior o empezar otro")
     }
 
     /// Grabando: el punto rojo y el reloj (en un Moment, lo que falta de sus 5 s).
@@ -825,6 +895,7 @@ struct CamaraEnVivoVista: View {
 
 struct RevisarMomentVista: View {
     typealias M = MomentsReglas
+    typealias G = CamaraGiroReglas
     let rolloId: UUID
     let moment: MomentPorRevisar
     let listo: () -> Void
@@ -898,7 +969,7 @@ struct RevisarMomentVista: View {
     /// Los 5 s grabados: el movimiento en rayitas, el tramo lento en ámbar (se arrastra entero) y la marca que corre.
     private var barrita: some View {
         GeometryReader { g in
-            let w = max(1, g.size.width), h = g.size.height
+            let w = max(1, g.size.width), h = CGFloat(G.medida(Double(g.size.height)))
             let d = max(0.01, duracion)
             let x0 = CGFloat(tramo.inicio / d) * w, x1 = CGFloat(tramo.fin / d) * w
             let tope = max(0.02, movimiento.max() ?? 0.02)
@@ -909,7 +980,7 @@ struct RevisarMomentVista: View {
                         Capsule().fill(EstiloCamara.gris.opacity(0.45)).frame(height: max(2, CGFloat(v / tope) * (h - 16)))
                     }
                 }
-                .frame(width: max(1, w - 4), height: h - 8, alignment: .bottom)
+                .frame(width: max(1, w - 4), height: max(0, h - 8), alignment: .bottom)
                 .padding(.horizontal, 2)
                 RoundedRectangle(cornerRadius: 8).fill(EstiloCamara.ambar.opacity(0.3))
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(EstiloCamara.ambar, lineWidth: 2.5))
@@ -1086,24 +1157,43 @@ struct DisparadorCamara: View {
     }
 }
 
-/// La imagen en vivo de la cámara (AVCaptureVideoPreviewLayer), llenando el visor; el giro lo pone CamaraEnVivo.
+/// La vista de la imagen en vivo (AVCaptureVideoPreviewLayer). Una sola mientras la cámara vive: la hace CamaraEnVivo.previa.
+final class VistaPreviaCamara: UIView {
+    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+    var capa: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+}
+
+/// La caja del visor: lleva dentro la única vista previa de la cámara, llenándolo. Al girar el teléfono SwiftUI hace otra caja
+/// (el otro acomodo) y la nueva se lleva la misma vista: la capa, su sesión y el giro no se rehacen (CamaraGiroReglas).
 struct PreviaCamara: UIViewRepresentable {
     let camara: CamaraEnVivo
 
-    final class Vista: UIView {
-        override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
-        var capa: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+    func makeUIView(context: Context) -> UIView {
+        let caja = UIView()
+        caja.backgroundColor = .black
+        caja.clipsToBounds = true
+        poner(en: caja)
+        return caja
     }
 
-    func makeUIView(context: Context) -> Vista {
-        let v = Vista()
-        v.backgroundColor = .black
-        v.capa.videoGravity = .resizeAspectFill
-        camara.enlazar(v.capa)
-        return v
+    func updateUIView(_ caja: UIView, context: Context) {
+        if camara.previa.superview == nil { poner(en: caja) }
     }
 
-    func updateUIView(_ v: Vista, context: Context) {}
+    private func poner(en caja: UIView) {
+        let v = camara.previa
+        if v.superview !== caja {
+            v.removeFromSuperview()
+            v.frame = caja.bounds
+            v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            caja.addSubview(v)
+        }
+        camara.previaPuesta()
+    }
 
-    static func dismantleUIView(_ v: Vista, coordinator: ()) { v.capa.session = nil }
+    /// Solo suelta la vista si sigue en esta caja (si ya se la llevó la caja del otro acomodo, no se toca). La sesión no se
+    /// suelta aquí: la capa es una sola y la cámara la suelta al irse.
+    static func dismantleUIView(_ caja: UIView, coordinator: ()) {
+        caja.subviews.forEach { $0.removeFromSuperview() }
+    }
 }

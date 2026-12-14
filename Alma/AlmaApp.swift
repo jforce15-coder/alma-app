@@ -52,7 +52,7 @@ struct AlmaApp: App {
                     else if SpotifyReglas.esPantalla(u) { NotificationCenter.default.post(name: .abrirSpotify, object: nil) }
                     else if u.host?.lowercased() == "calle" { ModoCalle.shared.abrirEnlace(u) }
                     else if u.host?.lowercased() == "alice" { NotificationCenter.default.post(name: .abrirAlice, object: nil) }   // Modo Alice (Hub #988)
-                    else if u.host?.lowercased() == "camara" { NotificationCenter.default.post(name: .abrirCamara, object: nil) }   // Cámara de Alma (CamaraVista.swift): la lista de rollos
+                    else if u.host?.lowercased() == "camara" { NotificationCenter.default.post(name: .abrirCamara, object: nil) }   // Cámara de Alma (CamaraVista.swift): directo a la cámara en vivo
                     else if ActividadReglas.esIsla(u) { IslaActividades.abrir(u, navegador) }   // un toque en la isla (Actividades en vivo, IslaAlma)
                     else if OrdenarReglas.esPantalla(u) { NotificationCenter.default.post(name: .abrirOrdenar, object: nil) }   // Ordenar el teléfono (OrdenarVista.swift)
                     else { navegador.abrir(desdeEnlace: u) }
