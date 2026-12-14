@@ -7,6 +7,8 @@ import UIKit
 /// · «Mándale a Alma»: le escribe a Alma en tu chat, como el cuadro de texto de la app (opEnviar, canal «app»), y te dice
 ///   en corto lo que contestó.
 /// · «Nuevo centro»: el centro del estabilizador donde mira ahora la pantalla (EstabilizadorServicio, CentroReglas.swift).
+/// · «Abrir la Cámara de Alma»: abre la app en su Cámara (AccionRapida.swift), como alma://camara.
+/// · «Modo Alice»: abre la app y enciende el Modo Alice (AccionRapida.swift), como alma://alice. Para el botón de Acción.
 /// Con el Modo calle encendido Siri no lee nada en voz alta (su voz es otra, de hombre en el teléfono de Juan): el diálogo
 /// queda vacío y, si hay respuesta, la dice el Modo calle con la voz de Alma.
 struct PreguntarleAAlma: AppIntent {
@@ -100,6 +102,36 @@ struct OrdenarTelefonoAlma: AppIntent {
     }
 }
 
+/// La Cámara de Alma desde fuera de la app (Juan, 14-dic-2026): Siri («Cámara de Alma»), la app Atajos (de ahí se pone como
+/// ícono propio en la pantalla de inicio) y el Botón de Acción. Abre lo mismo que alma://camara (AccionRapida.swift).
+struct AbrirCamaraAlma: AppIntent {
+    static var title: LocalizedStringResource = "Abrir la Cámara de Alma"
+    static var description = IntentDescription("Abre Alma directo en su Cámara: tus rollos, fotos, videos y Moments.")
+    static var openAppWhenRun: Bool = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AccionRapida.pedir(.camara)
+        return .result()
+    }
+}
+
+/// El Modo Alice desde el botón de Acción del iPhone (Juan, 14-dic-2026: «cuando lo apachemos se activa el modo Alice»):
+/// se elige en Ajustes › Botón de Acción › Atajo › Alma › «Modo Alice»; también Siri («Traduce con Alma») y la app Atajos.
+/// Abre lo mismo que alma://alice (AccionRapida.swift): la pantalla del Modo Alice, que lo enciende al aparecer
+/// (ModoAliceVista, onAppear). Si ya está encendido, solo se pone a la vista; con la app cerrada, espera a que esté lista.
+struct ModoAliceAlma: AppIntent {
+    static var title: LocalizedStringResource = "Modo Alice: traducir con Alma"
+    static var description = IntentDescription("Abre Alma y enciende el Modo Alice: la traducción en vivo al oído.")
+    static var openAppWhenRun: Bool = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AccionRapida.pedir(.alice)
+        return .result()
+    }
+}
+
 /// Las frases de Siri (llevan el nombre de la app). Salen solas en Atajos y en el botón de acción.
 struct AtajosDeAlma: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
@@ -115,6 +147,12 @@ struct AtajosDeAlma: AppShortcutsProvider {
         AppShortcut(intent: NuevoCentroAlma(),
                     phrases: ["Nuevo centro en \(.applicationName)", "Centra el estabilizador en \(.applicationName)", "\(.applicationName) nuevo centro"],
                     shortTitle: "Nuevo centro", systemImageName: "scope")
+        AppShortcut(intent: AbrirCamaraAlma(),
+                    phrases: ["Cámara de \(.applicationName)", "Abre la cámara de \(.applicationName)", "Abrir la cámara de \(.applicationName)"],
+                    shortTitle: "Cámara de Alma", systemImageName: "camera")
+        AppShortcut(intent: ModoAliceAlma(),
+                    phrases: ["Traduce con \(.applicationName)", "Modo Alice de \(.applicationName)", "Activa el modo Alice de \(.applicationName)", "\(.applicationName) traduce"],
+                    shortTitle: "Modo Alice", systemImageName: "translate")
         AppShortcut(intent: OrdenarTelefonoAlma(),
                     phrases: ["Ordena mi teléfono con \(.applicationName)", "Ordenar mi teléfono en \(.applicationName)", "\(.applicationName) ordena mi teléfono"],
                     shortTitle: "Ordenar el teléfono", systemImageName: "folder.badge.gearshape")

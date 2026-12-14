@@ -1159,6 +1159,35 @@ jobs:
           xcrun swiftc Alma/EnlaceUniversalReglas.swift Pruebas/EnlaceUniversal/main.swift -o /tmp/enlace-universal
           /tmp/enlace-universal
 
+      # La Cámara desde la pantalla de inicio (Juan, 14-dic-2026): dejar apretado el ícono → «Cámara» (acción rápida de
+      # project.yml) y el atajo de la app «Abrir la Cámara de Alma» (Siri, Atajos, Botón de Acción). Aquí: que el tipo de
+      # project.yml sea el de la regla, que la escena de Alma reciba la acción, que el atajo esté en AtajosDeAlma y la regla.
+      # El Modo Alice desde el botón de Acción (Juan, 14-dic-2026): el atajo «Modo Alice» está en AtajosDeAlma, pasa por
+      # AccionRapida (el mismo .abrirAlice de alma://alice) y la pantalla del Modo Alice lo enciende al aparecer.
+      - name: Probar las entradas rápidas (Cámara y Modo Alice)
+        if: env.SUBIR != 'true'
+        run: |
+          tipo=$(grep -oE 'tipoCamara = "[^"]+"' Alma/AccionRapidaReglas.swift | sed -E 's/.*"(.*)"/\1/')
+          test -n "$tipo" || { echo "::error file=Alma/AccionRapidaReglas.swift::No encuentro AccionRapidaReglas.tipoCamara."; exit 1; }
+          grep -qE "^\s+- UIApplicationShortcutItemType: ${tipo//./\\.}\s*$" project.yml \
+            || { echo "::error file=project.yml::La acción rápida «Cámara» (UIApplicationShortcutItems) no lleva el tipo $tipo de AccionRapidaReglas.tipoCamara: dejar apretado el ícono no abriría la Cámara."; exit 1; }
+          grep -q 'c.delegateClass = EscenaAlma.self' Alma/RespuestaSiri.swift \
+            || { echo "::error file=Alma/RespuestaSiri.swift::AlmaDelegado no pone la escena EscenaAlma (configurationForConnecting): la acción rápida del ícono no llegaría."; exit 1; }
+          grep -q 'performActionFor shortcutItem' Alma/AccionRapida.swift && grep -q 'connectionOptions.shortcutItem' Alma/AccionRapida.swift \
+            || { echo "::error file=Alma/AccionRapida.swift::EscenaAlma debe recibir la acción rápida con la app abierta (performActionFor) y cerrada (connectionOptions.shortcutItem)."; exit 1; }
+          grep -q 'AppShortcut(intent: AbrirCamaraAlma()' Alma/IntentsAlma.swift \
+            || { echo "::error file=Alma/IntentsAlma.swift::«Abrir la Cámara de Alma» no está en AtajosDeAlma: no saldría en Siri, Atajos ni el Botón de Acción."; exit 1; }
+          grep -q 'AppShortcut(intent: ModoAliceAlma()' Alma/IntentsAlma.swift \
+            || { echo "::error file=Alma/IntentsAlma.swift::«Modo Alice» no está en AtajosDeAlma: no saldría en Ajustes › Botón de Acción › Atajo ni en Siri."; exit 1; }
+          grep -q 'AccionRapida.pedir(.alice)' Alma/IntentsAlma.swift \
+            || { echo "::error file=Alma/IntentsAlma.swift::ModoAliceAlma debe pasar por AccionRapida.pedir(.alice) (el mismo camino de alma://alice, que espera a que la app esté lista), no encender el Modo Alice por su cuenta."; exit 1; }
+          grep -q 'case .alice: return .abrirAlice' Alma/AccionRapida.swift && grep -q 'host?.lowercased() == "alice" { NotificationCenter.default.post(name: .abrirAlice' Alma/AlmaApp.swift \
+            || { echo "::error file=Alma/AccionRapida.swift::El atajo «Modo Alice» y alma://alice deben mandar la misma notificación .abrirAlice."; exit 1; }
+          grep -q 'onAppear { if !a.activo { a.encender() }' Alma/ModoAliceVista.swift \
+            || { echo "::error file=Alma/ModoAliceVista.swift::La pantalla del Modo Alice ya no lo enciende al aparecer: el botón de Acción la abriría apagada."; exit 1; }
+          xcrun swiftc Alma/AccionRapidaReglas.swift Pruebas/AccionRapida/main.swift -o /tmp/accion-rapida
+          /tmp/accion-rapida
+
       # Temporizadores con Alma (Juan, 12-dic-2026): se piden por voz o chat; en casa (el celular ve las bocinas de Google Home
       # en su Wi-Fi) la bocina cuenta y suena aunque el celular duerma; afuera, la notificación con sonido del celular. El halo
       # es la misma pieza de la cocina (Hub js/sa-nav.js, AlmaTemporizador). Aquí: la regla y que todo esté conectado.
