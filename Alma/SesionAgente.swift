@@ -747,6 +747,7 @@ final class SesionesAgentes: ObservableObject {
             // Un momento después (el registro de la voz ya está listo): lo que quedó a medias si la app se cerró.
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.cerradaAntes() }
             TeToca.shared.arrancar()   // «Te toca a ti»: la ventanita sobre cualquier pantalla (TeToca.swift)
+            IslaActividades.shared.arrancar()   // Actividades en vivo: Los 4 y la llamada en la isla con la app cerrada
         }
     }
     private func programar(_ s: TimeInterval) {

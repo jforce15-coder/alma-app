@@ -1,0 +1,347 @@
+import ActivityKit
+import SwiftUI
+import WidgetKit
+
+/// La isla de Alma con la app cerrada (Juan, 14-dic-2026; Hub «Isla › Avisos del día», T2): cómo se ven las Actividades en
+/// vivo de Alma en la isla del iPhone (pastilla compacta, mínima y expandida al tocarla) y en la pantalla bloqueada. Qué dicen
+/// lo decide ActividadReglas; las empieza y las cambia solo la app (IslaActividades.swift).
+///
+/// El lenguaje (referencia de Juan, sin copiar marcas ni diseños): colores vivos sobre negro con la paleta de Alma; la
+/// pastilla con un ícono a la izquierda (la roca con sus ojos Λ, el disco holográfico o el símbolo del tema) y un dato a la
+/// derecha (avance, ecualizador, cuenta atrás o reloj); expandida, la barra de la salida a la meta de Los 4 y la limpieza,
+/// el ecualizador de barras de colores de la música y la Jam, y un botón que lleva directo a donde se actúa.
+///
+/// Movimiento (Apple): la isla no corre bucles propios. Se mueve al cambiar el contenido (las barras suben y bajan, el disco
+/// gira un trecho, la línea entra empujando y los números cambian con su transición; cada animación dura 2 s como mucho) y
+/// con los relojes del sistema (la cuenta del Moment y el tiempo de la llamada), que sí avanzan solos.
+@main
+struct IslaAlmaPaquete: WidgetBundle {
+    var body: some Widget { IslaAlmaActividad() }
+}
+
+struct IslaAlmaActividad: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: ActividadAlma.self) { ctx in
+            Bloqueada(tipo: ctx.attributes.clase, e: ctx.state)
+                .activityBackgroundTint(Color.black.opacity(0.86))
+                .activitySystemActionForegroundColor(.white)
+                .widgetURL(URL(string: ctx.state.enlace))
+        } dynamicIsland: { ctx in
+            let t = ctx.attributes.clase, e = ctx.state
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    Icono(tipo: t, e: e, lado: 36).padding(.leading, 4)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    Dato(tipo: t, e: e, grande: true).padding(.trailing, 4)
+                }
+                DynamicIslandExpandedRegion(.center) {
+                    Cabeza(e: e)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    Abajo(tipo: t, e: e).padding(.horizontal, 4)
+                }
+            } compactLeading: {
+                Icono(tipo: t, e: e, lado: 22)
+            } compactTrailing: {
+                Dato(tipo: t, e: e, grande: false)
+            } minimal: {
+                Minima(tipo: t, e: e)
+            }
+            .widgetURL(URL(string: e.enlace))
+            .keylineTint(Isla.color(e.color))
+        }
+    }
+}
+
+// MARK: - Piezas
+
+enum Isla {
+    static func color(_ h: UInt32) -> Color { RocaAlma.rgb(h) }
+    /// La paleta del atardecer de Alma (la del halo de la roca): las barras y el disco.
+    static let paleta: [Color] = RocaAlma.atardecer
+    static let tenue = Color.white.opacity(0.62)
+    /// Animaciones cortas (Apple: 2 s como mucho).
+    static let resorte = Animation.spring(response: 0.55, dampingFraction: 0.68)
+}
+
+/// Lo de la izquierda: la roca de Alma (ojos Λ), el disco holográfico o el símbolo del tema.
+struct Icono: View {
+    let tipo: ActividadReglas.Tipo
+    let e: ActividadReglas.Estado
+    let lado: CGFloat
+    var body: some View {
+        switch ActividadReglas.icono(tipo) {
+        case "roca":
+            // La roca de siempre (una sola roca), quieta: nada encima de ella; el punto coral de «Te toca» va a su lado.
+            ZStack(alignment: .topTrailing) {
+                RocaAlma(diametro: lado * 0.72, fija: true)
+                    .frame(width: lado, height: lado)
+                if e.teToca { Circle().fill(Isla.color(ActividadReglas.coral)).frame(width: lado * 0.28, height: lado * 0.28) }
+            }
+        case "disco":
+            DiscoHolo(giro: e.giro, lado: lado)
+        default:
+            Image(systemName: ActividadReglas.icono(tipo))
+                .font(.system(size: lado * 0.62, weight: .semibold))
+                .foregroundStyle(Isla.color(e.color))
+                .symbolRenderingMode(.hierarchical)
+                .frame(width: lado, height: lado)
+        }
+    }
+}
+
+/// El dato de la derecha de la pastilla.
+struct Dato: View {
+    let tipo: ActividadReglas.Tipo
+    let e: ActividadReglas.Estado
+    let grande: Bool
+    var body: some View {
+        switch ActividadReglas.dato(tipo) {
+        case .progreso:
+            if e.teToca {
+                Text("Te toca").font(.system(size: grande ? 15 : 13, weight: .bold)).foregroundStyle(Isla.color(ActividadReglas.coral))
+            } else if e.listo {
+                Image(systemName: "checkmark.circle.fill").font(.system(size: grande ? 22 : 16)).foregroundStyle(Isla.color(e.color))
+            } else if grande {
+                Text(ActividadReglas.textoPaso(hechos: e.hechos, total: e.total, listo: e.listo))
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Isla.color(e.color))
+                    .contentTransition(.numericText())
+            } else {
+                AnilloAvance(avance: ActividadReglas.avance(hechos: e.hechos, total: e.total, listo: e.listo), color: Isla.color(e.color))
+                    .frame(width: 18, height: 18)
+            }
+        case .ecualizador:
+            Ecualizador(niveles: Array(e.niveles.prefix(grande ? 7 : 4)), alto: grande ? 26 : 14, ancho: grande ? 4 : 3)
+        case .cuenta:
+            let ahora = Date()
+            Text(timerInterval: ActividadReglas.rango(desde: ahora, hasta: e.fin ?? ahora), countsDown: true)
+                .font(.system(size: grande ? 17 : 14, weight: .semibold).monospacedDigit())
+                .foregroundStyle(Isla.color(e.color))
+                .multilineTextAlignment(.trailing)
+                .frame(width: grande ? 56 : 42)
+        case .reloj:
+            let desde = e.desde ?? Date()
+            Text(timerInterval: desde...Date.distantFuture, countsDown: false)
+                .font(.system(size: grande ? 17 : 14, weight: .semibold).monospacedDigit())
+                .foregroundStyle(Isla.color(e.color))
+                .multilineTextAlignment(.trailing)
+                .frame(width: grande ? 56 : 42)
+        }
+    }
+}
+
+/// La mínima (cuando hay otra app en la isla): un dato vivo, no solo un logo (HIG).
+struct Minima: View {
+    let tipo: ActividadReglas.Tipo
+    let e: ActividadReglas.Estado
+    var body: some View {
+        switch ActividadReglas.dato(tipo) {
+        case .cuenta:
+            let ahora = Date()
+            ProgressView(timerInterval: ActividadReglas.rango(desde: ahora, hasta: e.fin ?? ahora), countsDown: true) { EmptyView() } currentValueLabel: { EmptyView() }
+                .progressViewStyle(.circular)
+                .tint(Isla.color(e.color))
+        case .ecualizador:
+            Ecualizador(niveles: Array(e.niveles.prefix(3)), alto: 12, ancho: 3)
+        case .progreso:
+            if e.teToca {
+                Circle().fill(Isla.color(ActividadReglas.coral)).frame(width: 12, height: 12)
+            } else {
+                AnilloAvance(avance: ActividadReglas.avance(hechos: e.hechos, total: e.total, listo: e.listo), color: Isla.color(e.color))
+                    .frame(width: 18, height: 18)
+            }
+        case .reloj:
+            RocaAlma(diametro: 16, fija: true).frame(width: 22, height: 22)
+        }
+    }
+}
+
+/// Arriba, al centro: quién o qué, y su línea.
+struct Cabeza: View {
+    let e: ActividadReglas.Estado
+    var body: some View {
+        VStack(spacing: 1) {
+            Text(e.titulo).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+            Text(e.linea).font(.system(size: 13)).foregroundStyle(Isla.tenue).lineLimit(1)
+                .id(e.linea)
+                .transition(.push(from: .bottom))
+        }
+        .animation(Isla.resorte, value: e.linea)
+    }
+}
+
+/// Lo de abajo de la expandida: la barra, el ecualizador o la cuenta, y el botón que lleva a donde se actúa.
+struct Abajo: View {
+    let tipo: ActividadReglas.Tipo
+    let e: ActividadReglas.Estado
+    var body: some View {
+        VStack(spacing: 8) {
+            switch ActividadReglas.dato(tipo) {
+            case .progreso:
+                Camino(tipo: tipo, e: e)
+            case .ecualizador:
+                HStack(alignment: .bottom, spacing: 10) {
+                    Ecualizador(niveles: e.niveles, alto: 30, ancho: 6)
+                    if e.gente > 0 {
+                        Label("\(e.gente)", systemImage: "person.2.fill").font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white).contentTransition(.numericText())
+                    }
+                    if tipo == .jam, let d = e.desde {
+                        Text(timerInterval: d...Date.distantFuture, countsDown: false)
+                            .font(.system(size: 13, weight: .semibold).monospacedDigit()).foregroundStyle(Isla.color(e.color))
+                            .frame(width: 52)
+                    }
+                }
+            case .cuenta:
+                let ahora = Date()
+                ProgressView(timerInterval: ActividadReglas.rango(desde: ahora, hasta: e.fin ?? ahora), countsDown: true) { EmptyView() } currentValueLabel: { EmptyView() }
+                    .tint(Isla.color(e.color))
+            case .reloj:
+                EmptyView()
+            }
+            if let u = URL(string: e.enlace), let b = boton {
+                Link(destination: u) {
+                    Text(b).font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
+                        .frame(maxWidth: .infinity).padding(.vertical, 7)
+                        .background(Capsule().fill(Isla.color(e.teToca ? ActividadReglas.coral : e.color)))
+                }
+            }
+        }
+    }
+
+    private var boton: String? {
+        if e.teToca { return "Abrir su pestaña" }
+        if e.listo { return "Ver lo que hicieron" }
+        switch tipo {
+        case .encargo: return "Ver Los 4"
+        case .moment: return "Tomar mi Moment"
+        case .jam: return "Volver a Jam Studio"
+        case .musica: return "Abrir la música"
+        case .llamada: return "Volver a la llamada"
+        case .limpieza: return nil
+        }
+    }
+}
+
+/// La pantalla bloqueada (y el banner del iPad): lo mismo que la expandida, en una tarjeta negra.
+struct Bloqueada: View {
+    let tipo: ActividadReglas.Tipo
+    let e: ActividadReglas.Estado
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Icono(tipo: tipo, e: e, lado: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(e.titulo).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                    Text(e.linea).font(.system(size: 14)).foregroundStyle(Isla.tenue).lineLimit(2)
+                        .id(e.linea).transition(.push(from: .bottom))
+                }
+                .animation(Isla.resorte, value: e.linea)
+                Spacer(minLength: 6)
+                Dato(tipo: tipo, e: e, grande: true)
+            }
+            if ActividadReglas.dato(tipo) != .reloj { Abajo(tipo: tipo, e: e) }
+        }
+        .padding(16)
+    }
+}
+
+// MARK: - Lo que se mueve
+
+/// De la salida a la meta: la roca sale, la barra avanza con el color del agente y llega a la bandera. Debajo, el paso y
+/// Los 4 (quién tiene el encargo abierto).
+struct Camino: View {
+    let tipo: ActividadReglas.Tipo
+    let e: ActividadReglas.Estado
+    var body: some View {
+        let avance = ActividadReglas.avance(hechos: e.hechos, total: e.total, listo: e.listo)
+        let c = Isla.color(e.teToca ? ActividadReglas.coral : e.color)
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: tipo == .limpieza ? "bubbles.and.sparkles" : "circle.dotted").font(.system(size: 13, weight: .semibold)).foregroundStyle(c)
+                GeometryReader { g in
+                    let w = g.size.width
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.16)).frame(height: 6)
+                        Capsule().fill(LinearGradient(colors: [c.opacity(0.75), c], startPoint: .leading, endPoint: .trailing))
+                            .frame(width: max(6, w * avance), height: 6)
+                        Circle().fill(.white).frame(width: 12, height: 12).shadow(color: c, radius: 4)
+                            .offset(x: max(0, min(w - 12, w * avance - 6)))
+                    }
+                    .frame(height: 12)
+                    .frame(maxHeight: .infinity)
+                    .animation(Isla.resorte, value: avance)
+                }
+                .frame(height: 14)
+                Image(systemName: "flag.checkered").font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(e.listo ? c : Isla.tenue)
+            }
+            HStack {
+                Text(ActividadReglas.textoPaso(hechos: e.hechos, total: e.total, listo: e.listo))
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(Isla.tenue)
+                    .contentTransition(.numericText())
+                Spacer()
+                if !e.puntos.isEmpty {
+                    HStack(spacing: 5) {
+                        ForEach(Array(e.puntos.enumerated()), id: \.offset) { _, p in
+                            Circle().fill(Isla.color(p.color).opacity(p.on ? 1 : 0.28)).frame(width: 8, height: 8)
+                                .scaleEffect(p.on ? 1 : 0.8)
+                        }
+                    }
+                    .animation(Isla.resorte, value: e.puntos)
+                }
+            }
+        }
+    }
+}
+
+/// La pastilla de avance (compacta y mínima): un anillo que se llena.
+struct AnilloAvance: View {
+    let avance: Double
+    let color: Color
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.2), lineWidth: 3)
+            Circle().trim(from: 0, to: max(0.04, avance)).stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .animation(Isla.resorte, value: avance)
+    }
+}
+
+/// El ecualizador: barras de colores (el atardecer de Alma) que suben y bajan en cada actualización.
+struct Ecualizador: View {
+    let niveles: [Double]
+    let alto: CGFloat
+    let ancho: CGFloat
+    @Environment(\.isLuminanceReduced) private var tenue
+    var body: some View {
+        HStack(alignment: .center, spacing: ancho * 0.6) {
+            ForEach(Array(niveles.enumerated()), id: \.offset) { i, n in
+                Capsule()
+                    .fill(Isla.paleta[i % Isla.paleta.count])
+                    .frame(width: ancho, height: max(ancho, alto * CGFloat(tenue ? 0.3 : n)))
+            }
+        }
+        .frame(height: alto)
+        .animation(tenue ? nil : Isla.resorte, value: niveles)
+    }
+}
+
+/// El disco holográfico (banco «holo», opción A): el atardecer de Alma en un disco que gira un trecho en cada actualización.
+struct DiscoHolo: View {
+    let giro: Double
+    let lado: CGFloat
+    var body: some View {
+        ZStack {
+            Circle().fill(AngularGradient(colors: Isla.paleta + [Isla.paleta[0]], center: .center))
+            Circle().stroke(Color.white.opacity(0.35), lineWidth: 0.8).padding(lado * 0.16)
+            Circle().fill(Color.black).frame(width: lado * 0.22, height: lado * 0.22)
+            Circle().stroke(Color.white.opacity(0.5), lineWidth: 0.6).frame(width: lado * 0.22, height: lado * 0.22)
+        }
+        .rotationEffect(.degrees(giro))
+        .animation(Isla.resorte, value: giro)
+        .frame(width: lado, height: lado)
+    }
+}

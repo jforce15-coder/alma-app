@@ -63,6 +63,9 @@ targets:
       - package: SpotifyiOS
         product: SpotifyiOS
       - target: NotifAlma
+      # Actividades en vivo (Hub «Isla › Avisos del día» T2, IslaActividades.swift): la extensión que dibuja a Alma en la isla
+      # del iPhone y en la pantalla bloqueada con la app cerrada, dentro de la app en PlugIns.
+      - target: IslaAlma
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.alma
@@ -191,6 +194,9 @@ targets:
           - remote-notification
           # Guía de camino (GuiaCamino.swift): el GPS sigue con el teléfono bloqueado mientras Alma te guía.
           - location
+        # Actividades en vivo (IslaActividades.swift): con esto Alma sale en la isla y en la pantalla bloqueada con la app cerrada.
+        # El interruptor «Actividades en vivo» de Alma en Ajustes del iPhone es de la persona: la app solo lee si está encendido.
+        NSSupportsLiveActivities: true
         # El número del ícono es de Alma (temas por retomar): OneSignal no lo borra al abrir la app (Ticket #28).
         OneSignal_disable_badge_clearing: true
         # Alma te sigue (CamaraSeguimiento.swift): con el estabilizador conectado, la cámara frontal solo ve dónde estás (números en memoria).
@@ -248,3 +254,36 @@ targets:
           NSExtensionAttributes:
             IntentsSupported:
               - INSendMessageIntent
+  # La isla de Alma con la app cerrada (Hub «Isla › Avisos del día» T2): extensión de widgets solo con Actividades en vivo
+  # (ActivityKit). Dibuja lo que la app le pasa (ActividadAlma, ActividadReglas) con la roca de siempre (RocaAlma, una sola
+  # roca). Sin permisos, sin App Group, sin red y sin SDK de terceros. La exportación la firma con su propio App ID
+  # (com.spacioam.alma.isla) con -allowProvisioningUpdates, como NotifAlma.
+  IslaAlma:
+    type: app-extension
+    platform: iOS
+    sources:
+      - IslaAlma
+      - Alma/ActividadAlma.swift
+      - Alma/ActividadReglas.swift
+      - Alma/RocaAlma.swift
+      - Alma/RocaTokens.swift
+      - Alma/RocaPulso.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.alma.isla
+        PRODUCT_NAME: IslaAlma
+        SKIP_INSTALL: YES
+    info:
+      path: IslaAlma/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: es
+        CFBundleDisplayName: Alma
+        CFBundleName: IslaAlma
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundlePackageType: XPC!
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension

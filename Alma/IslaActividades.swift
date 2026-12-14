@@ -1,0 +1,227 @@
+import ActivityKit
+import Combine
+import UIKit
+
+/// Las Actividades en vivo de Alma (Juan, 14-dic-2026; Hub «Isla › Avisos del día», T2): lo que muestra la isla del iPhone y
+/// la pantalla bloqueada con la app cerrada. Es la ÚNICA entrada que empieza, cambia y termina una (lo revisa el robot):
+///   · Los 4: un encargo en curso (quién, su paso y el avance de la salida a la meta) que pasa a «Te toca a ti» con alerta y
+///     termina con su resumen, que se queda 15 min. La empieza la app al ver que arranca un encargo.
+///   · La llamada con Alma: la pastilla con la roca y el reloj que sube.
+///   · Lo que manda una página del Hub por el Puente ({ accion: "actividad" }): el Moment del día (5:00), la música de Alma
+///     con el disco holográfico, Jam Studio En vivo · Grabando y la limpieza en curso.
+/// Qué dice, cuándo alerta, cuándo vence y cuál va primero: ActividadReglas (Pruebas/Actividad). Cómo se ve: la extensión
+/// IslaAlma. Apple: solo se empiezan con la app en primer plano (con la app cerrada, push-to-start: T3) y se animan al
+/// cambiar su contenido, no con bucles propios.
+final class IslaActividades {
+    static let shared = IslaActividades()
+    typealias R = ActividadReglas
+
+    /// La página que preguntó (Puente): se le cuenta si se encienden o apagan en Ajustes y qué está a la vista.
+    var alEvento: (([String: Any]) -> Void)?
+
+    private var subs = Set<AnyCancellable>()
+    private var vivas: [R.Tipo: Activity<ActividadAlma>] = [:]
+    private var estados: [R.Tipo: R.Estado] = [:]
+    private var ultima: [R.Tipo: Date] = [:]
+    /// Las que Juan quitó de la pantalla bloqueada: no vuelven hasta que eso termine.
+    private var quitadas: Set<R.Tipo> = []
+    /// Los 4: desde cuándo nadie trabaja y los pasos que ya estaban al empezar el encargo.
+    private var quietoDesde: Date?
+    private var pasosBase: Set<String>?
+    private var vigia: Task<Void, Never>?
+
+    /// El interruptor «Actividades en vivo» de Alma en Ajustes del iPhone (la app no lo puede encender).
+    var habilitadas: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
+    private var appActiva: Bool { UIApplication.shared.applicationState == .active }
+
+    /// La Actividad del encargo está viva: «Te toca» avisa por ella y no también por notificación (TeToca.notificar).
+    var encargoVivo: Bool { vivas[.encargo].map(IslaActividades.vive) ?? false }
+
+    /// Viva: a la vista (también si ya se ve vieja, «stale»: se puede seguir cambiando).
+    private static func vive(_ a: Activity<ActividadAlma>) -> Bool { a.activityState == .active || a.activityState == .stale }
+
+    /// Desde SesionesAgentes.arrancar (el arranque de la app), junto a TeToca.
+    func arrancar() {
+        guard subs.isEmpty else { return }
+        adoptar()
+        SesionesAgentes.shared.$vista.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.encargo() }.store(in: &subs)
+        TeToca.shared.$aviso.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.encargo() }.store(in: &subs)
+        VozNativa.shared.$estado.receive(on: DispatchQueue.main).sink { [weak self] e in self?.llamada(e) }.store(in: &subs)
+        let nc = NotificationCenter.default
+        nc.publisher(for: UIApplication.didEnterBackgroundNotification).sink { [weak self] _ in self?.alFondo() }.store(in: &subs)
+        nc.publisher(for: UIApplication.didBecomeActiveNotification).sink { [weak self] _ in
+            self?.encargo(); self?.llamada(VozNativa.shared.estado); self?.contar()
+        }.store(in: &subs)
+        vigia = Task { [weak self] in
+            for await _ in ActivityAuthorizationInfo().activityEnablementUpdates {
+                await MainActor.run { self?.contar() }
+            }
+        }
+    }
+
+    /// Las que quedaron de antes (la app se cerró): se retoman las de esta versión; las viejas o ya vencidas se quitan.
+    private func adoptar() {
+        let ahora = Date()
+        for a in Activity<ActividadAlma>.activities {
+            let vencida = a.content.staleDate.map { $0 < ahora } ?? false
+            if let t = R.Tipo(rawValue: a.attributes.tipo), vivas[t] == nil, IslaActividades.vive(a), !(t.dePagina && vencida) {
+                vivas[t] = a; estados[t] = a.content.state
+            } else {
+                Task { await a.end(nil, dismissalPolicy: .immediate) }
+            }
+        }
+    }
+
+    // MARK: - Los 4
+
+    private func encargo() {
+        let lista = (SesionesAgentes.shared.vista["agentes"] as? [[String: Any]]) ?? []
+        var pasos = Set<String>()
+        let agentes: [R.Agente] = SesionesReglas.Rol.allCases.map { rol in
+            let d = lista.first { ($0["rol"] as? String) == rol.rawValue } ?? [:]
+            for h in SesionesReglas.hist(d["hist"]) { pasos.insert(rol.rawValue + "|" + String(h.ts) + "|" + h.que) }
+            let estado = d["estado"] as? String ?? ""
+            let corriendo = (d["corriendo"] as? Bool) == true
+            return R.Agente(rol: rol.rawValue, nombre: rol.nombre, color: rol.colorHex,
+                            activo: TeTocaReglas.activos.contains(estado) || corriendo,
+                            trabajando: estado == "trabajando" || corriendo, paso: d["paso"] as? String ?? "")
+        }
+        let tt = TeToca.shared.aviso.map { (rol: $0.rol, frase: $0.frase) }
+        let ahora = Date()
+        if agentes.contains(where: { $0.activo }) || tt != nil {
+            quietoDesde = nil
+            if pasosBase == nil { pasosBase = pasos }
+        } else if quietoDesde == nil, estados[.encargo] != nil {
+            quietoDesde = ahora
+        }
+        let hechos = pasos.subtracting(pasosBase ?? pasos).count
+        if let e = R.encargo(agentes, teToca: tt, hechos: hechos) {
+            poner(.encargo, e)
+        } else if let e = estados[.encargo], !e.listo, R.encargoTermina(quietoDesde: quietoDesde, ahora: ahora) {
+            terminar(.encargo, con: R.terminado(e))
+            pasosBase = nil; quietoDesde = nil
+            quitadas.remove(.encargo)
+        }
+    }
+
+    /// Al irse la app al fondo con «Te toca» a la vista: la alerta de la Actividad (suena y abre la isla) en vez de la
+    /// notificación.
+    private func alFondo() {
+        guard let a = vivas[.encargo], IslaActividades.vive(a), let e = estados[.encargo], R.alertaAlFondo(e) else { return }
+        mandar(a, .encargo, e, alerta: true)
+    }
+
+    // MARK: - La llamada con Alma
+
+    private func llamada(_ v: VozNativa.Estado) {
+        if v == .conectando || v == .hablando {
+            let desde = estados[.llamada]?.desde ?? Date()
+            poner(.llamada, R.Estado(titulo: "Alma", linea: v == .conectando ? "Conectando…" : "En llamada contigo", color: R.coral,
+                                     desde: desde, enlace: R.enlace(tipo: .llamada)))
+        } else if estados[.llamada] != nil || vivas[.llamada] != nil || quitadas.contains(.llamada) {
+            terminar(.llamada, con: nil)
+            quitadas.remove(.llamada)
+        }
+    }
+
+    // MARK: - Lo que manda una página del Hub (Puente, { accion: "actividad" })
+
+    /// { que: "poner", tipo, … } · { que: "quitar", tipo } · { que: "estado" } → lo que está a la vista y si están encendidas.
+    func desdePagina(_ d: [String: Any]) -> [String: Any] {
+        switch d["que"] as? String ?? "" {
+        case "poner":
+            if let p = R.dePagina(d, ahora: Date()) {
+                poner(p.0, R.conservar(p.1, antes: estados[p.0], trajoDesde: d["desde"] != nil, trajoFin: d["fin"] != nil || d["segundos"] != nil))
+            }
+        case "quitar":
+            if let t = R.Tipo(rawValue: d["tipo"] as? String ?? ""), t.dePagina {
+                terminar(t, con: nil)
+                quitadas.remove(t)
+            }
+        default: break
+        }
+        return resumen
+    }
+
+    var resumen: [String: Any] {
+        ["habilitadas": habilitadas, "activas": vivas.keys.map { $0.rawValue }.sorted(),
+         "aviso": R.avisoAjustes(habilitadas: habilitadas) ?? NSNull()]
+    }
+
+    private func contar() { alEvento?(resumen) }
+
+    // MARK: - El toque en la isla (alma://isla?…, AlmaApp.onOpenURL)
+
+    static func abrir(_ u: URL, _ nav: Navegador) {
+        // Con la app recién abierta, la escena tarda un momento (como TeToca.desdeNotificacion).
+        switch R.destino(u) {
+        case .teToca(let rol): TeToca.shared.desdeNotificacion(rol)
+        case .sesiones: DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { NotificationCenter.default.post(name: .abrirSesiones, object: nil) }
+        case .pagina(let p): nav.abrir(texto: "https://hub.spacioam.com" + p)
+        case .app: break
+        }
+    }
+
+    // MARK: - Empezar, cambiar y terminar (solo aquí)
+
+    private func poner(_ t: R.Tipo, _ e: R.Estado) {
+        guard !quitadas.contains(t) else { return }
+        if let a = vivas[t], !IslaActividades.vive(a) {
+            // Juan la quitó de la pantalla bloqueada (o iOS la terminó): no vuelve hasta que eso termine.
+            vivas[t] = nil
+            if a.activityState == .dismissed { quitadas.insert(t); return }
+        }
+        let antes = estados[t], ahora = Date()
+        if let a = vivas[t] {
+            guard R.actualizar(antes: antes, ahora: e, tipo: t, ultima: ultima[t], reloj: ahora) else { return }
+            estados[t] = e; ultima[t] = ahora
+            mandar(a, t, e, alerta: R.alerta(antes: antes, ahora: e, appActiva: appActiva))
+        } else {
+            empezar(t, e)
+        }
+        // El Moment se va solo cuando se acaba su cuenta (si la app sigue despierta; si no, se ve vencido hasta que vuelva).
+        if t == .moment, let f = e.fin {
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(1, f.timeIntervalSinceNow + 1)) { [weak self] in
+                if self?.estados[.moment]?.fin == f { self?.terminar(.moment, con: nil) }
+            }
+        }
+    }
+
+    private func contenido(_ t: R.Tipo, _ e: R.Estado) -> ActivityContent<R.Estado> {
+        ActivityContent(state: e, staleDate: R.vence(t, ahora: Date(), fin: e.fin), relevanceScore: R.relevancia(t, teToca: e.teToca))
+    }
+
+    private func empezar(_ t: R.Tipo, _ e: R.Estado) {
+        // Apple: se empieza con la app en primer plano y con el interruptor encendido. Si no, se intenta al volver.
+        guard habilitadas, appActiva, R.bytes(e, tipo: t) < R.bytesMax else { return }
+        if let s = R.sobra(activas: Array(vivas.keys), nueva: t) {
+            if s == t { return }
+            terminar(s, con: nil, ya: true)
+        }
+        do {
+            vivas[t] = try Activity.request(attributes: ActividadAlma(tipo: t.rawValue), content: contenido(t, e), pushType: nil)
+            estados[t] = e; ultima[t] = Date()
+            contar()
+        } catch {
+            print("Actividad en vivo \(t.rawValue): no empezó (\(error.localizedDescription))")
+        }
+    }
+
+    private func mandar(_ a: Activity<ActividadAlma>, _ t: R.Tipo, _ e: R.Estado, alerta: Bool) {
+        let c = contenido(t, e)
+        let aviso = alerta ? AlertConfiguration(title: LocalizedStringResource(stringLiteral: e.titulo),
+                                                body: LocalizedStringResource(stringLiteral: e.linea), sound: .default) : nil
+        Task { await a.update(c, alertConfiguration: aviso) }
+    }
+
+    /// Termina la de ese tipo: con su resumen (se queda lo que diga ActividadReglas.quedaTrasTerminar) o ya.
+    private func terminar(_ t: R.Tipo, con final: R.Estado?, ya: Bool = false) {
+        let ultimoEstado = final ?? estados[t]
+        estados[t] = nil; ultima[t] = nil
+        guard let a = vivas.removeValue(forKey: t) else { return }
+        let queda = ya ? 0 : R.quedaTrasTerminar(t)
+        let fin = ultimoEstado.map { ActivityContent(state: $0, staleDate: nil) }
+        Task { await a.end(fin, dismissalPolicy: queda > 0 ? .after(Date().addingTimeInterval(queda)) : .immediate) }
+        contar()
+    }
+}
