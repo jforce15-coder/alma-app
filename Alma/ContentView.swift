@@ -6,6 +6,8 @@ import WebKit
 struct ContentView: View {
     @EnvironmentObject var nav: Navegador
     @State private var almaAbierta = false
+    /// Los 4 en la isla: la página pidió esconder la hora de iOS (un aviso hace crecer la isla sobre ella; FranjaReglas.ocultaHora).
+    @State private var horaIsla = false
     /// Triple toque a Alma en el navegador: captura de la pantalla que va como contexto de la conversación.
     @State private var captura: String?
     @State private var destello = false
@@ -70,6 +72,9 @@ struct ContentView: View {
     // (dividido en partes: todo junto era demasiado para el compilador)
     var body: some View {
         conHojas
+            // Los 4 en la isla (Hub Decisión 058): en el iPhone, mientras la isla crece con un aviso, la hora de iOS se esconde.
+            .statusBarHidden(FranjaReglas.ocultaHora(pedida: horaIsla, enInicio: nav.enInicio, esIpad: UIDevice.current.userInterfaceIdiom == .pad))
+            .onReceive(NotificationCenter.default.publisher(for: .islaHora)) { n in horaIsla = !((n.object as? Bool) ?? true) }
             // Alma se llevó hacia un lado en el inicio: el navegador, con la barra lista para buscar. "" = volvió al centro.
             .onReceive(NotificationCenter.default.publisher(for: .modoNavegador)) { n in
                 let pos = n.object as? String ?? ""
@@ -322,6 +327,16 @@ struct ContentView: View {
         if !nav.enInicio { nav.irAlInicio() }
     }
 
+    /// Lo que hace un gesto en la franja de arriba: deslizar hacia abajo trae la barra; un toque corto, en el inicio a pantalla
+    /// completa, llega a la página en ese mismo punto (la página empieza en el borde de la pantalla: mismas coordenadas).
+    private func franjaGesto(_ g: DragGesture.Value) {
+        let gesto = FranjaReglas.gesto(dx: g.translation.width, dy: g.translation.height)
+        if gesto == .barra { pedirBarra(); return }
+        if FranjaReglas.pasaToque(gesto, inicioCompleto: inicioCompleto) {
+            nav.web.evaluateJavaScript(FranjaReglas.jsToque(x: g.location.x, y: g.location.y), completionHandler: nil)
+        }
+    }
+
     /// Deslizar desde arriba en una pantalla propia: la barra sale (en el inicio, como siempre; fuera, ya lista para escribir).
     private func pedirBarra() {
         nav.barraPedida = true
@@ -366,7 +381,9 @@ struct ContentView: View {
                     // Nunca encima de los botones de arriba de la página (les robaba el toque): FranjaReglas.
                     // En toda pantalla propia; fuera del inicio la barra sale lista para escribir y, si no se escribe, se va.
                     Color.clear.contentShape(Rectangle()).frame(maxWidth: .infinity).frame(height: FranjaReglas.alto(arriba: arribaVentana))
-                        .gesture(DragGesture(minimumDistance: 12).onEnded { g in if g.translation.height > 30 { pedirBarra() } })
+                        // Los 4 en la isla (Hub Decisión 058): el toque corto pasa a la página (los avisos de la isla viven aquí arriba);
+                        // solo el deslizar hacia abajo trae la barra (FranjaReglas.gesto).
+                        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global).onEnded { g in franjaGesto(g) })
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .ignoresSafeArea(edges: .top)
                 }
