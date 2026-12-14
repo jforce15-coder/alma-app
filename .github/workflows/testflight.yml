@@ -749,6 +749,8 @@ jobs:
           /tmp/franja
           grep -q 'frame(height: FranjaReglas.alto(arriba: arribaVentana))' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::la franja de arriba del inicio debe medir FranjaReglas.alto (si no, tapa los botones de la página)"; exit 1; }
           ! grep -q 'Color.clear.contentShape(Rectangle()).frame(maxWidth: .infinity).frame(height: 28)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::volvió la franja fija de 28 pt debajo de la hora: tapa los botones de arriba de la página"; exit 1; }
+          grep -q 'FranjaReglas.pasaToque(gesto, inicioCompleto: inicioCompleto)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::la franja de arriba tiene que dejar pasar los toques cortos a la página (los avisos de Los 4 en la isla viven ahí): usa FranjaReglas.gesto y pasaToque"; exit 1; }
+          grep -q 'statusBarHidden(FranjaReglas.ocultaHora(' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::la hora de iOS se esconde solo con FranjaReglas.ocultaHora (iPhone, en el inicio, cuando la isla crece; nunca en el iPad)"; exit 1; }
 
       - name: Probar el teclado del iPad
         if: env.SUBIR != 'true'

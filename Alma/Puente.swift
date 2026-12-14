@@ -58,6 +58,8 @@ import WebKit
 ///                                              de la mano en cada cuadro → SAGestos.mano(puntos | null, aspecto) (GestosMano.swift)
 ///   { accion: "prueba", que, texto, id }     → Prueba guiada (PruebaGuiada.swift, Hub #1063): hola · decir · escuchar · callar
 ///                                              → AlmaPruebaGuiada.evento({ tipo: hola | empieza | va | dicho | oido, id, texto })
+///   { accion: "isla", hora }               → Los 4 en la isla (Hub js/alma-isla.js): hora false esconde la hora de iOS mientras la isla
+///                                              crece con un aviso (solo iPhone, en el inicio: FranjaReglas.ocultaHora); true la vuelve a mostrar
 /// Solo responde a páginas de hub.spacioam.com.
 final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
     static let nombre = "alma"
@@ -152,6 +154,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             let al = AliceEnLinea.shared
             al.alEvento = { [weak self] e in self?.responder("AlmaAlice.evento", [e], seguro: true) }
             al.manejar(p)
+        case "isla":   // Los 4 en la isla (Hub js/alma-isla.js, Decisión 058): { hora: false } mientras la isla crece con un aviso en el iPhone; { hora: true } al recogerse
+            NotificationCenter.default.post(name: .islaHora, object: (d["hora"] as? Bool) ?? true)
         case "sesiones":   // Los 4 → «Sesiones de los 4» (SesionesVista.swift): las cuatro pestañas de agente, pantalla nativa
             NotificationCenter.default.post(name: .abrirSesiones, object: nil)
         case "spotify":   // Ajustes → Música → «Spotify en la app» (SpotifyVista.swift): qué suena, los mandos y cómo conectarlo
@@ -446,4 +450,9 @@ final class PuenteDebil: NSObject, WKScriptMessageHandler {
     weak var destino: WKScriptMessageHandler?
     init(_ d: WKScriptMessageHandler) { destino = d }
     func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) { destino?.userContentController(uc, didReceive: m) }
+}
+
+extension Notification.Name {
+    /// La página de inicio pide esconder (false) o mostrar (true) la hora de iOS: Los 4 en la isla (FranjaReglas.ocultaHora).
+    static let islaHora = Notification.Name("alma.isla.hora")
 }

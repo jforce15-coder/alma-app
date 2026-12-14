@@ -21,5 +21,20 @@ revisa(F.alto(arriba: 59) == 59 && F.botonesDesde(arriba: 59) == 63, "isla diná
 revisa(F.alto(arriba: 20) == 20 && F.botonesDesde(arriba: 20) == 24, "iPhone con botón: 20 de franja, botones desde 24")
 revisa(F.alto(arriba: 0) >= 0, "sin barra de estado: nunca negativa")
 
+// Los 4 en la isla (Hub Decisión 058): el toque corto pasa a la página, el deslizar hacia abajo trae la barra
+revisa(F.gesto(dx: 0, dy: 0) == .toque, "un toque sin moverse pasa a la página")
+revisa(F.gesto(dx: 4, dy: -3) == .toque && F.gesto(dx: 6, dy: 7) == .toque, "un toque con el dedo un poco movido sigue siendo toque")
+revisa(F.gesto(dx: 0, dy: 31) == .barra && F.gesto(dx: 20, dy: 60) == .barra, "deslizar hacia abajo trae la barra (como antes: más de 30 pt)")
+revisa(F.gesto(dx: 80, dy: 40) == .nada, "deslizar de lado no trae la barra ni toca la página")
+revisa(F.gesto(dx: 0, dy: -40) == .nada && F.gesto(dx: 0, dy: 20) == .nada, "hacia arriba o un deslizar corto: nada")
+revisa(F.gesto(dx: 0, dy: F.toqueMax + 1) == .nada, "pasado el tope del toque ya no es toque")
+revisa(F.pasaToque(.toque, inicioCompleto: true) && !F.pasaToque(.toque, inicioCompleto: false) && !F.pasaToque(.barra, inicioCompleto: true), "el toque llega a la página solo en el inicio a pantalla completa")
+let js = F.jsToque(x: 196.4, y: 29.7)
+revisa(js.contains("elementFromPoint(x,y)") && js.hasSuffix("(196,30)"), "el toque se hace en el punto de la franja (redondeado)")
+revisa(F.jsToque(x: .nan, y: .infinity).hasSuffix("(0,0)"), "un punto raro no rompe el JavaScript")
+revisa(F.ocultaHora(pedida: true, enInicio: true, esIpad: false), "iPhone: con un aviso, la hora de iOS se esconde")
+revisa(!F.ocultaHora(pedida: true, enInicio: true, esIpad: true), "iPad: la hora de iOS nunca se esconde")
+revisa(!F.ocultaHora(pedida: true, enInicio: false, esIpad: false) && !F.ocultaHora(pedida: false, enInicio: true, esIpad: false), "fuera del inicio o sin pedirla, la hora se ve")
+
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("Todo bien")
