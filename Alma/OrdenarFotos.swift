@@ -85,14 +85,15 @@ final class OrdenarFotos: ObservableObject {
 
     // MARK: - Ordenar de una vez (C · Río): analizar y armar los álbumes con un solo botón
 
-    func ordenarTodo() {
+    /// `isla: false` (de noche, OrdenarRitmo): iOS no deja empezar la Actividad en vivo en segundo plano.
+    func ordenarTodo(isla: Bool = true) {
         guard !paso.trabajando else { return }
         tarea?.cancel(); parar.on = true
         parar = BanderaParar()
         aviso = nil
         eliminadas = 0; bytesEliminados = 0
         avance = 0; totalFotos = 0; conMirar = false; pausado = false
-        conIsla = true; islaAntes = nil; islaUltima = nil
+        conIsla = isla; islaAntes = nil; islaUltima = nil
         tarea = Task {
             await self.correrAnalisis()
             guard !Task.isCancelled else { return }
@@ -100,6 +101,14 @@ final class OrdenarFotos: ObservableObject {
             guard !Task.isCancelled else { return }
             self.terminaIsla()
         }
+    }
+
+    /// De noche (OrdenarRitmo, Carpeta de archivos · Ritmo): lo mismo que el botón Ordenar, sin la isla y sin pedir permiso
+    /// (OrdenarRitmo solo la llama con el permiso ya dado). Nunca borra: solo analiza y arma los álbumes. true si terminó.
+    func ordenarSola() async -> Bool {
+        ordenarTodo(isla: false)
+        await tarea?.value
+        return paso == .ordenado
     }
 
     /// Pausar: el trabajo largo espera (BanderaParar.esperar) hasta Seguir. La isla dice «En pausa».
@@ -215,6 +224,7 @@ final class OrdenarFotos: ObservableObject {
             }.value
             guard !Task.isCancelled else { return }
             paso = .ordenado
+            OrdenarRitmo.shared.ordenado(fotos: true)   // el Ritmo cuenta desde aquí y el aviso de respaldo se corre
             aviso = "Listo: en Fotos › Álbumes están las carpetas «\(R.carpetaPorAnio)» y «\(R.carpetaPorTipo)» y el álbum «\(R.albumParaRevisar)». Tus fotos siguen en su lugar: un álbum no ocupa espacio."
         } catch {
             guard !Task.isCancelled, !b.on else { return }

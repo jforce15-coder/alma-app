@@ -37,6 +37,7 @@ struct ContentView: View {
     @State private var sesiones = false   // Sesiones de los 4 (SesionesVista.swift)
     @State private var camara = false   // Cámara de Alma (CamaraVista.swift, alma://camara): los rollos y el video
     @State private var ordenar = false   // Ordenar el teléfono (OrdenarVista.swift, alma://ordenar): fotos y archivos
+    @State private var ordenarArranque: CarpetaReglas.Arranque?   // la Carpeta de archivos o un aviso del Ritmo: ya ordenando (OrdenarRitmo.swift)
     @ObservedObject private var voz = VozNativa.shared
     /// El Giro sin cortes (GiroVista.swift): el color del cielo que dijo la página, para el fondo detrás de ella.
     @ObservedObject private var giro = GiroPagina.shared
@@ -172,8 +173,11 @@ struct ContentView: View {
             .background { Color.clear.fullScreenCover(isPresented: $camara) { CamaraVista() } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirCamara)) { _ in llamadaOculta = true; camara = true }
             // Ordenar el teléfono (OrdenarVista.swift): Ajustes, alma://ordenar o Siri; la llamada se baja.
-            .background { Color.clear.sheet(isPresented: $ordenar) { OrdenarVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
-            .onReceive(NotificationCenter.default.publisher(for: .abrirOrdenar)) { _ in llamadaOculta = true; ordenar = true }
+            // La Carpeta de archivos («Ordenar ahora») y los avisos del Ritmo llegan con su arranque (CarpetaReglas.Arranque).
+            .background { Color.clear.sheet(isPresented: $ordenar) { OrdenarVista(arranque: ordenarArranque).presentationDragIndicator(.visible).presentationCornerRadius(28) } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirOrdenar)) { n in
+                ordenarArranque = n.userInfo?["arranque"] as? CarpetaReglas.Arranque; llamadaOculta = true; ordenar = true
+            }
     }
 
     /// Modo Alice (ModoAliceVista.swift, Hub #988): a pantalla completa; aparte para que el compilador no se tarde de más.

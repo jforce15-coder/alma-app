@@ -22,6 +22,10 @@ struct OrdenarVista: View {
     @State private var eligiendoCarpeta = false
     @State private var confirmarEliminar = false
     @State private var confirmarMover = false
+    /// Cómo arranca cuando la abre la Carpeta de archivos («Ordenar ahora», B · Ordenar todo) o un aviso del Ritmo
+    /// (OrdenarRitmo): ya ordenando, en Archivos con el selector o en Para revisar. Sin arranque, como siempre.
+    var arranque: CarpetaReglas.Arranque? = nil
+    @State private var arrancado: CarpetaReglas.Arranque?
 
     var body: some View {
         NavigationStack {
@@ -67,7 +71,24 @@ struct OrdenarVista: View {
         }
         // Ya se movieron: de Revisar vuelve al recordatorio de vaciar Eliminado.
         .onChange(of: fotos.eliminadas) { _, n in if n > 0 { revisando = false } }
+        .onAppear { arrancar(arranque) }
+        .onChange(of: arranque) { _, a in arrancar(a) }
         .tint(Tinta.peach)
+    }
+
+    /// El mismo Ordenar de siempre, arrancado (CarpetaReglas.arranque): fotos con el río, archivos de una vez (sin borrar
+    /// nada), el selector de carpeta una sola vez o Para revisar si ya hay algo sugerido.
+    @MainActor private func arrancar(_ a: CarpetaReglas.Arranque?) {
+        guard let a, a != arrancado else { return }
+        arrancado = a
+        pestana = a.pestana
+        if a.ordenarFotos { fotos.ordenarTodo() }
+        if a.ordenarArchivos { Task { _ = await archivos.ordenarSolo() } }
+        if a.revisar && !fotos.aEliminar.isEmpty && !fotos.paso.trabajando { revisando = true }
+        if a.elegirCarpeta {
+            // La hoja de Ordenar todavía está subiendo: el selector de iOS va un momento después.
+            Task { try? await Task.sleep(nanoseconds: 500_000_000); eligiendoCarpeta = true }
+        }
     }
 
     private var cabeza: some View {

@@ -375,7 +375,7 @@ jobs:
           if ! grep -q 'Fotos › Álbumes › Eliminado' Alma/OrdenarReglas.swift || ! grep -q 'Eliminado' Alma/OrdenarVista.swift; then
             echo "::error::La pantalla tiene que decir que el espacio se libera al vaciar Eliminado (Fotos › Álbumes › Eliminado)."; exit 1
           fi
-          if grep -nE 'URLSession|URLRequest|Llave\.leer' Alma/OrdenarFotos.swift Alma/OrdenarArchivos.swift Alma/OrdenarVista.swift Alma/OrdenarReglas.swift; then
+          if grep -nE 'URLSession|URLRequest|Llave\.leer' Alma/OrdenarFotos.swift Alma/OrdenarArchivos.swift Alma/OrdenarVista.swift Alma/OrdenarReglas.swift Alma/OrdenarRitmo.swift Alma/CarpetaReglas.swift; then
             echo "::error::Ordenar el teléfono no manda nada fuera del teléfono: ni fotos, ni nombres de archivos, ni números."; exit 1
           fi
           grep -q 'OrdenarReglas.esPantalla' Alma/AlmaApp.swift || { echo "::error::alma://ordenar tiene que abrir la pantalla (onOpenURL de AlmaApp)."; exit 1; }
@@ -383,6 +383,28 @@ jobs:
           grep -q 'OrdenarTelefonoAlma()' Alma/IntentsAlma.swift || { echo "::error::Falta el atajo «Ordenar mi teléfono» en AtajosDeAlma."; exit 1; }
           xcrun swiftc Alma/OrdenarReglas.swift Pruebas/Ordenar/main.swift -o /tmp/ordenar
           /tmp/ordenar
+
+      # Carpeta de archivos · Ordenar todo (Juan eligió B el 14-dic-2026 en el banco «Carpeta de archivos › Ordenar»): la
+      # Carpeta del inicio abre el MISMO Ordenar el teléfono; el Ritmo (Cada 2 días · 3 días · semana · Solo avísame) avisa a
+      # las 9:00 con UNCalendarNotificationTrigger y, de noche y cargando, ordena sola (BGProcessingTask, un extra). Lógica pura
+      # (CarpetaReglas) y lo que no se puede escribir: la tarea de noche nunca borra, solo con el iPhone cargando, con el mismo
+      # identificador en project.yml, y lo de noche usa el motor de siempre (OrdenarFotos.ordenarSola, OrdenarArchivos.ordenarSolo).
+      - name: Probar Carpeta de archivos
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'deleteAssets|moverAEliminados|removeItem|trashItem|unlink\(' Alma/OrdenarRitmo.swift Alma/CarpetaReglas.swift; then
+            echo "::error file=Alma/OrdenarRitmo.swift::El Ritmo de Ordenar nunca borra: ordena con OrdenarFotos.ordenarSola y OrdenarArchivos.ordenarSolo, que solo agregan a álbumes y mueven."; exit 1
+          fi
+          ID=$(sed -n 's/.*static let tareaNoche = "\([^"]*\)".*/\1/p' Alma/CarpetaReglas.swift)
+          [ -n "$ID" ] && grep -q -- "- $ID" project.yml && grep -q -- '- processing' project.yml || { echo "::error file=project.yml::La tarea de noche ($ID) va en BGTaskSchedulerPermittedIdentifiers y UIBackgroundModes lleva processing; si no, iOS cierra la app al registrarla."; exit 1; }
+          [ "$(grep -rn 'BGTaskScheduler.shared.register(' Alma/ | wc -l | tr -d ' ')" = "1" ] && grep -q 'CarpetaReglas.tareaNoche' Alma/OrdenarRitmo.swift || { echo "::error::Una sola tarea de fondo registrada, con CarpetaReglas.tareaNoche (OrdenarRitmo.registrar)."; exit 1; }
+          grep -q 'OrdenarRitmo.registrar()' Alma/RespuestaSiri.swift || { echo "::error file=Alma/RespuestaSiri.swift::OrdenarRitmo.registrar() va en didFinishLaunching (iOS exige registrar la tarea antes de que termine de abrir)."; exit 1; }
+          grep -q 'requiresExternalPower = true' Alma/OrdenarRitmo.swift && grep -q 'UNCalendarNotificationTrigger' Alma/OrdenarRitmo.swift || { echo "::error file=Alma/OrdenarRitmo.swift::De noche solo con el iPhone cargando (requiresExternalPower) y el aviso de respaldo con hora fija (UNCalendarNotificationTrigger)."; exit 1; }
+          grep -q 'OrdenarFotos.shared.ordenarSola()' Alma/OrdenarRitmo.swift && grep -q 'OrdenarArchivos.shared.ordenarSolo()' Alma/OrdenarRitmo.swift || { echo "::error file=Alma/OrdenarRitmo.swift::De noche se ordena con el motor de siempre (OrdenarFotos.ordenarSola, OrdenarArchivos.ordenarSolo), no con otro."; exit 1; }
+          grep -q 'OrdenarRitmo.categoria()' Alma/Notificaciones.swift || { echo "::error file=Alma/Notificaciones.swift::La categoría Ordenar · Mañana va en registrarCategorias (setNotificationCategories reemplaza todas)."; exit 1; }
+          grep -q '"ordenarCarpeta": true' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::El estado dice ordenarCarpeta: así el Hub sabe que esta app pinta la Carpeta con Ordenar todo."; exit 1; }
+          xcrun swiftc Alma/CarpetaReglas.swift Pruebas/Carpeta/main.swift -o /tmp/carpeta
+          /tmp/carpeta
 
       # Ordenar el teléfono · C · Río (Juan eligió C el 14-dic-2026; Hub banco «Ordenar el teléfono › Alma ordenando»): un
       # solo botón «Ordenar»; las fotos bajan del carrete, pasan por Alma y salen a su carpeta por año; lo que sobra cae con

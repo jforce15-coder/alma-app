@@ -26,7 +26,8 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
         let abrir = UNNotificationAction(identifier: "alma.abrir", title: "Abrir", options: [.foreground])
         UNUserNotificationCenter.current().setNotificationCategories([
             UNNotificationCategory(identifier: "alma.aviso", actions: [abrir], intentIdentifiers: [],
-                                   hiddenPreviewsBodyPlaceholder: AjustesNotif.generico, options: [])])
+                                   hiddenPreviewsBodyPlaceholder: AjustesNotif.generico, options: []),
+            OrdenarRitmo.categoria()])   // los avisos del Ritmo de Ordenar: Ordenar · Mañana (OrdenarRitmo.swift)
     }
 
     /// `titulo` y `lineas` (del Hub, vozAvisos): lo que terminó en segundo plano llega con la respuesta, no solo el aviso
@@ -82,6 +83,12 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
         if (u["joule"] as? String) == "joule.fin" { DispatchQueue.main.async { CoccionJoule.shared.pararAlarma() }; fin(); return }
         // Tocaron el fin de un Temporizador con Alma: ya se enteró; calla la alarma (y la bocina) (Temporizadores.swift).
         if u["temporizador"] is String { Temporizadores.shared.pararAlarma(); fin(); return }
+        // Un aviso del Ritmo de Ordenar (OrdenarRitmo.swift): Ordenar abre Ordenar el teléfono ordenando; Mañana lo pospone.
+        if let o = u["ordenar"] as? String {
+            let accion = r.actionIdentifier
+            Task { @MainActor in OrdenarRitmo.shared.respuesta(id: o, accion: accion); fin() }   // «Mañana» corre sin abrir la app: fin al terminar
+            return
+        }
         // «Te toca a ti» (TeToca.swift): abre la pestaña del agente que necesita a Juan.
         if let rol = u["tetoca"] as? String {
             if r.actionIdentifier != UNNotificationDismissActionIdentifier { DispatchQueue.main.async { TeToca.shared.desdeNotificacion(rol) } }
