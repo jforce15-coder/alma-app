@@ -9,6 +9,7 @@ import UIKit
 ///   · La llamada con Alma: la pastilla con la roca y el reloj que sube.
 ///   · Lo que manda una página del Hub por el Puente ({ accion: "actividad" }): el Moment del día (5:00), la música de Alma
 ///     con el disco holográfico, Jam Studio En vivo · Grabando y la limpieza en curso.
+///   · Ordenar el teléfono (OrdenarFotos): la limpieza de fotos con Los 4 y «2 473 de 8 300», mientras ordena.
 /// Qué dice, cuándo alerta, cuándo vence y cuál va primero: ActividadReglas (Pruebas/Actividad). Cómo se ve: la extensión
 /// IslaAlma. Apple: solo se empiezan con la app en primer plano (con la app cerrada, push-to-start: T3) y se animan al
 /// cambiar su contenido, no con bucles propios.
@@ -122,6 +123,20 @@ final class IslaActividades {
             terminar(.llamada, con: nil)
             quitadas.remove(.llamada)
         }
+    }
+
+    // MARK: - Ordenar el teléfono (la limpieza de fotos, OrdenarFotos.ordenarTodo)
+
+    /// Mientras Alma ordena las fotos: «Los 4 · Ordenando tus fotos · 2 473 de 8 300» con la barra. La empieza la app al
+    /// tocar «Ordenar» (está a la vista, como pide Apple); OrdenarFotos ya la manda sin pasarse (OrdenarRioReglas.islaToca).
+    func ordenar(hechos: Int, total: Int, pausado: Bool) {
+        poner(.limpieza, R.ordenar(hechos: hechos, total: total, pausado: pausado, colores: SesionesReglas.Rol.allCases.map { $0.colorHex }))
+    }
+
+    /// Al terminar (o al parar), se quita.
+    func ordenarTermina() {
+        terminar(.limpieza, con: nil, ya: true)
+        quitadas.remove(.limpieza)
     }
 
     // MARK: - Lo que manda una página del Hub (Puente, { accion: "actividad" })
