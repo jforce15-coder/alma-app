@@ -86,6 +86,20 @@ struct NuevoCentroAlma: AppIntent {
     }
 }
 
+/// Ordenar el teléfono (OrdenarVista.swift): abre la pantalla; Juan analiza y decide ahí. Nada se borra desde Siri.
+struct OrdenarTelefonoAlma: AppIntent {
+    static var title: LocalizedStringResource = "Ordenar mi teléfono"
+    static var description = IntentDescription("Abre Ordenar el teléfono en Alma: tus fotos y archivos por tipo y por año, y lo que puedes liberar. Nada se borra sin tu sí.")
+    static var openAppWhenRun: Bool = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        if UIApplication.shared.applicationState != .active { try? await Task.sleep(nanoseconds: 800_000_000) }
+        NotificationCenter.default.post(name: .abrirOrdenar, object: nil)
+        return .result()
+    }
+}
+
 /// Las frases de Siri (llevan el nombre de la app). Salen solas en Atajos y en el botón de acción.
 struct AtajosDeAlma: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
@@ -101,6 +115,9 @@ struct AtajosDeAlma: AppShortcutsProvider {
         AppShortcut(intent: NuevoCentroAlma(),
                     phrases: ["Nuevo centro en \(.applicationName)", "Centra el estabilizador en \(.applicationName)", "\(.applicationName) nuevo centro"],
                     shortTitle: "Nuevo centro", systemImageName: "scope")
+        AppShortcut(intent: OrdenarTelefonoAlma(),
+                    phrases: ["Ordena mi teléfono con \(.applicationName)", "Ordenar mi teléfono en \(.applicationName)", "\(.applicationName) ordena mi teléfono"],
+                    shortTitle: "Ordenar el teléfono", systemImageName: "folder.badge.gearshape")
     }
 }
 
