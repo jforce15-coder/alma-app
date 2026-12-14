@@ -1,0 +1,70 @@
+import UIKit
+
+/// Abrir la Cámara de Alma desde fuera de la app (Juan, 14-dic-2026; reglas en AccionRapidaReglas.swift): la acción rápida
+/// del ícono («Cámara») y el atajo de la app «Abrir la Cámara de Alma» (IntentsAlma.swift) pasan por aquí. Se abre igual que
+/// alma://camara: la notificación .abrirCamara, que ContentView recibe para poner la Cámara a pantalla completa.
+/// Con la app cerrada, la acción queda pendiente hasta que la app está a la vista y su pantalla lista.
+@MainActor
+enum AccionRapida {
+    private static var pendiente: AccionRapidaReglas.Destino?
+    private static var observador: NSObjectProtocol?
+    /// Cuándo se conectó la ventana de la app (EscenaAlma): de ahí se cuenta si la pantalla ya está lista.
+    static var ventanaConectada: Date?
+
+    private static var segundosDesdeVentana: Double? { ventanaConectada.map { Date().timeIntervalSince($0) } }
+
+    static func pedir(_ d: AccionRapidaReglas.Destino) {
+        let activa = UIApplication.shared.applicationState == .active
+        switch AccionRapidaReglas.momento(activa: activa, segundosDesdeVentana: segundosDesdeVentana) {
+        case .en(let s): abrir(d, en: s)
+        case .alActivarse: pendiente = d; esperarActiva()
+        }
+    }
+
+    /// Una acción rápida del ícono; dice si era de Alma.
+    @discardableResult
+    static func pedir(tipo: String) -> Bool {
+        guard let d = AccionRapidaReglas.destino(tipo: tipo) else { return false }
+        pedir(d)
+        return true
+    }
+
+    private static func esperarActiva() {
+        guard observador == nil else { return }
+        observador = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in
+                if let o = observador { NotificationCenter.default.removeObserver(o); observador = nil }
+                guard let d = pendiente else { return }
+                pendiente = nil
+                abrir(d, en: AccionRapidaReglas.esperaAlActivarse(segundosDesdeVentana: segundosDesdeVentana))
+            }
+        }
+    }
+
+    private static func abrir(_ d: AccionRapidaReglas.Destino, en s: Double) {
+        let hacer = {
+            switch d {
+            case .camara: NotificationCenter.default.post(name: .abrirCamara, object: nil)
+            }
+        }
+        if s <= 0 { hacer() } else { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: hacer) }
+    }
+}
+
+/// La escena de la ventana de Alma (AlmaDelegado la pone en application(_:configurationForConnecting:options:)): SwiftUI
+/// sigue armando la ventana; aquí solo llegan las acciones rápidas del ícono. Con la app cerrada, la acción viene al
+/// conectarse la ventana; con la app abierta o dormida, en windowScene(_:performActionFor:).
+final class EscenaAlma: NSObject, UIWindowSceneDelegate {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        let tipo = connectionOptions.shortcutItem?.type
+        Task { @MainActor in
+            AccionRapida.ventanaConectada = Date()
+            if let tipo { AccionRapida.pedir(tipo: tipo) }
+        }
+    }
+
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
+        let tipo = shortcutItem.type
+        Task { @MainActor in completionHandler(AccionRapida.pedir(tipo: tipo)) }
+    }
+}

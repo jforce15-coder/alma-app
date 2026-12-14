@@ -1127,6 +1127,25 @@ jobs:
           xcrun swiftc Alma/EnlaceUniversalReglas.swift Pruebas/EnlaceUniversal/main.swift -o /tmp/enlace-universal
           /tmp/enlace-universal
 
+      # La Cámara desde la pantalla de inicio (Juan, 14-dic-2026): dejar apretado el ícono → «Cámara» (acción rápida de
+      # project.yml) y el atajo de la app «Abrir la Cámara de Alma» (Siri, Atajos, Botón de Acción). Aquí: que el tipo de
+      # project.yml sea el de la regla, que la escena de Alma reciba la acción, que el atajo esté en AtajosDeAlma y la regla.
+      - name: Probar la Cámara desde el inicio
+        if: env.SUBIR != 'true'
+        run: |
+          tipo=$(grep -oE 'tipoCamara = "[^"]+"' Alma/AccionRapidaReglas.swift | sed -E 's/.*"(.*)"/\1/')
+          test -n "$tipo" || { echo "::error file=Alma/AccionRapidaReglas.swift::No encuentro AccionRapidaReglas.tipoCamara."; exit 1; }
+          grep -qE "^\s+- UIApplicationShortcutItemType: ${tipo//./\\.}\s*$" project.yml \
+            || { echo "::error file=project.yml::La acción rápida «Cámara» (UIApplicationShortcutItems) no lleva el tipo $tipo de AccionRapidaReglas.tipoCamara: dejar apretado el ícono no abriría la Cámara."; exit 1; }
+          grep -q 'c.delegateClass = EscenaAlma.self' Alma/RespuestaSiri.swift \
+            || { echo "::error file=Alma/RespuestaSiri.swift::AlmaDelegado no pone la escena EscenaAlma (configurationForConnecting): la acción rápida del ícono no llegaría."; exit 1; }
+          grep -q 'performActionFor shortcutItem' Alma/AccionRapida.swift && grep -q 'connectionOptions.shortcutItem' Alma/AccionRapida.swift \
+            || { echo "::error file=Alma/AccionRapida.swift::EscenaAlma debe recibir la acción rápida con la app abierta (performActionFor) y cerrada (connectionOptions.shortcutItem)."; exit 1; }
+          grep -q 'AppShortcut(intent: AbrirCamaraAlma()' Alma/IntentsAlma.swift \
+            || { echo "::error file=Alma/IntentsAlma.swift::«Abrir la Cámara de Alma» no está en AtajosDeAlma: no saldría en Siri, Atajos ni el Botón de Acción."; exit 1; }
+          xcrun swiftc Alma/AccionRapidaReglas.swift Pruebas/AccionRapida/main.swift -o /tmp/accion-rapida
+          /tmp/accion-rapida
+
       # Temporizadores con Alma (Juan, 12-dic-2026): se piden por voz o chat; en casa (el celular ve las bocinas de Google Home
       # en su Wi-Fi) la bocina cuenta y suena aunque el celular duerma; afuera, la notificación con sonido del celular. El halo
       # es la misma pieza de la cocina (Hub js/sa-nav.js, AlmaTemporizador). Aquí: la regla y que todo esté conectado.

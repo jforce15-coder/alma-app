@@ -27,6 +27,13 @@ final class AlmaDelegado: NSObject, UIApplicationDelegate {
         return true
     }
 
+    /// La ventana de Alma lleva la escena EscenaAlma (AccionRapida.swift): ahí llega la acción rápida «Cámara» del ícono.
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let c = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        if connectingSceneSession.role == .windowApplication { c.delegateClass = EscenaAlma.self }
+        return c
+    }
+
     func application(_ application: UIApplication, handlerFor intent: INIntent) -> Any? {
         intent is INSendMessageIntent ? RespuestaSiri() : nil
     }

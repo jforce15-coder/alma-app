@@ -138,6 +138,13 @@ targets:
         NSSiriUsageDescription: Para que, cuando Siri te anuncia un aviso de Alma, puedas contestarle en voz y tu respuesta le llegue a Alma en tu chat.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
+        # La Cámara de Alma desde la pantalla de inicio (Juan, 14-dic-2026): dejar apretado el ícono de Alma → «Cámara». El
+        # tipo es el de AccionRapidaReglas.tipoCamara (hay un check); la escena la recibe en AccionRapida.swift.
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: com.spacioam.alma.camara
+            UIApplicationShortcutItemTitle: Cámara
+            UIApplicationShortcutItemSubtitle: Fotos, videos y Moments
+            UIApplicationShortcutItemIconSymbolName: camera
         # Archivos para Alma (Hub, Juan 18-nov-2026): la app sale en «Compartir» y «Abrir en…» de un PDF, Word, Excel, CSV,
         # texto, foto o audio; el archivo queda cargado en el chat del inicio (ArchivosEntrada.swift). iOS pasa una copia.
         CFBundleDocumentTypes:
