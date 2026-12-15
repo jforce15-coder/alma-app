@@ -169,6 +169,63 @@ revisa(R.libre("a.pdf", existe: { $0 == "a.pdf" }) == "a (2).pdf" && R.libre("b"
 let cand = R.candidatosRepetidos([arch("a.pdf", nil, 10), arch("b.pdf", nil, 10), arch("c.jpg", nil, 10), arch("d.pdf", nil, 11)])
 revisa(cand == ["a.pdf", "b.pdf"], "candidatos a repetidos: mismo tamaño y extensión")
 
+// Forma de ordenar (Juan, 15-dic-2026): la que el usuario eligió, guardada; cada vez que se ordena se usa esa.
+revisa(R.forma(nil) == .anioYTipo && R.forma("raro") == .anioYTipo, "de fábrica (o con algo raro guardado): por año y por tipo, como hasta hoy")
+revisa(R.Forma.allCases.allSatisfy { R.forma($0.rawValue) == $0 }, "lo guardado vuelve igual al abrir la app otra vez")
+revisa(R.Forma.anio.frase == "por año" && R.Forma.tipoEnAnio.frase == "por tipo dentro de cada año", "la frase va en minúscula")
+revisa(!R.Forma.anio.necesitaMirar && !R.Forma.anioMes.necesitaMirar, "por año y por año y mes no esperan a Vision")
+revisa(R.Forma.anioYTipo.necesitaMirar && R.Forma.tipo.necesitaMirar && R.Forma.tipoEnAnio.necesitaMirar, "las que van por tipo sí miran")
+revisa(R.Forma.anioYTipo.carpetas == [R.carpetaPorAnio, R.carpetaPorTipo], "de fábrica, las dos carpetas de siempre")
+revisa(Set(R.Forma.allCases.flatMap { $0.carpetas }).count == 4, "cada forma tiene su carpeta y no pisa otra")
+var comida = foto("co", dia(2025, 12, 24)); comida.tipoGuardado = .comida
+revisa(R.rutas(comida, forma: .anio) == [[R.carpetaPorAnio, "2025"]], "por año: Alma · Por año › 2025")
+revisa(R.rutas(comida, forma: .anioMes) == [[R.carpetaPorAnioMes, "2025", "12 · Diciembre"]], "por año y mes: › 2025 › 12 · Diciembre")
+revisa(R.rutas(comida, forma: .tipo) == [[R.carpetaPorTipo, "Comida"]], "por tipo: › Comida")
+revisa(R.rutas(comida, forma: .tipoEnAnio) == [[R.carpetaTipoEnAnio, "2025", "Comida"]], "por tipo dentro de cada año: › 2025 › Comida")
+revisa(R.rutas(comida, forma: .anioYTipo) == [[R.carpetaPorAnio, "2025"], [R.carpetaPorTipo, "Comida"]], "por año y por tipo: en los dos")
+revisa(R.rutas(foto("sf", nil), forma: .anioMes) == [[R.carpetaPorAnioMes, "Sin fecha"]], "sin fecha no inventa un mes")
+revisa(R.album(mes: dia(2026, 3, 9)) == "03 · Marzo", "el mes lleva su número para ordenarse solo")
+let porMes = R.albumes([foto("e1", dia(2025, 1, 5)), foto("d1", dia(2026, 12, 1)), foto("d2", dia(2026, 12, 2)), foto("m1", dia(2026, 3, 1)), foto("sn", nil)], forma: .anioMes)
+revisa(porMes.map { $0.ruta.dropFirst().joined(separator: "/") } == ["2026/12 · Diciembre", "2026/03 · Marzo", "2025/01 · Enero", "Sin fecha"],
+       "los álbumes se arman de lo más nuevo a lo más viejo, «Sin fecha» al final")
+revisa(porMes.first?.ids == ["d1", "d2"], "cada álbum con sus fotos")
+var p1 = foto("p1", dia(2026, 1, 1)); p1.tipoGuardado = .personas
+let porTipo = R.albumes([p1, comida, cap], forma: .tipo)
+revisa(porTipo.map { $0.ruta.last! } == ["Capturas", "Comida", "Personas"], "los tipos en su orden de siempre")
+revisa(R.albumes([comida, p1], forma: .anioYTipo).reduce(0) { $0 + $1.ids.count } == 4, "por año y por tipo: cada foto en dos álbumes")
+revisa(R.preguntar(antes: .anio, ahora: .tipo, trabajando: false), "al cambiar la forma, se pregunta «¿Lo ordeno así ahora?»")
+revisa(!R.preguntar(antes: .anio, ahora: .anio, trabajando: false) && !R.preguntar(antes: .anio, ahora: .tipo, trabajando: true),
+       "sin cambio, o mientras ordena, no se pregunta")
+revisa(R.preguntaForma == "¿Lo ordeno así ahora?" && R.siForma == "Sí, ordénalo" && R.despuesForma == "Después", "la pregunta y sus dos respuestas")
+revisa(R.mensajeForma(.anioMes).contains("por año y mes") && R.mensajeForma(.anioMes).contains("no se mueven ni se borran"), "el mensaje dice cómo y que nada se borra")
+revisa(R.avisoOrdenado(.anioYTipo).contains("las carpetas «Alma · Por año» y «Alma · Por tipo»"), "el aviso final nombra las dos carpetas")
+revisa(R.avisoOrdenado(.anioMes).contains("la carpeta «Alma · Por año y mes»") && R.avisoOrdenado(.anioMes).contains(R.albumParaRevisar), "o la de su forma, y Para revisar")
+
+// Leer rápido (Juan, 15-dic-2026): pesar de verdad solo lo que se puede sugerir; Vision de lo más nuevo a lo más viejo
+revisa(R.pesoEstimado(esVideo: false, ancho: 4032, alto: 3024, duracion: 0) == 3_048_192, "una foto de 12 MP pesa ~3 MB por cálculo")
+revisa(R.pesoEstimado(esVideo: true, ancho: 1920, alto: 1080, duracion: 10) == 11_404_800, "un video 1080p de 10 s ~11 MB")
+revisa(R.pesoEstimado(esVideo: false, ancho: 0, alto: 0, duracion: 0) > 0, "nunca 0")
+let c1 = foto("c1", dia(2026, 5, 1)), c2 = foto("c2", dia(2026, 5, 1, 1)), c3 = foto("c3", dia(2026, 5, 1, 9))
+let c4 = foto("c4", dia(2026, 5, 1, 0.5), an: 1080, al: 1920)
+revisa(R.candidatosDuplicado([c1, c2, c3, c4]) == ["c1", "c2"], "candidatas a repetidas: misma forma y a 2 s, sin mirar el peso")
+var e1 = foto("e1", dia(2026, 5, 1), 3_000_000); e1.pesoExacto = false
+var e2 = foto("e2", dia(2026, 5, 1, 1), 3_000_000); e2.pesoExacto = false
+revisa(R.duplicados([e1, e2]).isEmpty, "con peso por cálculo nunca se llaman repetidas")
+var e3 = foto("e3", dia(2026, 5, 1, 30)); e3.pesoExacto = false
+var ev = foto("ev", dia(2026, 10, 1)); ev.esCaptura = true; ev.pesoExacto = false
+var ef = foto("ef", dia(2026, 5, 1, 1.5)); ef.esFavorita = true; ef.pesoExacto = false
+var er1 = foto("er1", dia(2026, 6, 1)); er1.rafaga = "E"; er1.pesoExacto = false
+var er2 = foto("er2", dia(2026, 6, 1, 0.1)); er2.rafaga = "E"; er2.elegidaRafaga = true; er2.pesoExacto = false
+revisa(R.porPesar([e1, e2, e3, ev, ef, er1, er2], hoy: hoy) == ["e1", "e2", "ev", "er1"],
+       "se pesan de verdad las candidatas, la captura vieja y la ráfaga que sobra; no la favorita, ni la sola, ni la elegida")
+revisa(R.porPesar([c1, c2], hoy: hoy).isEmpty, "lo que ya tiene su peso de verdad no se vuelve a pesar")
+let vieja = foto("vj", dia(2019, 1, 1)), nueva = foto("nv", dia(2026, 12, 1)), sinF = foto("sinf", nil)
+var yaVista = foto("yv", dia(2026, 11, 1)); yaVista.tipoGuardado = .casa
+revisa(R.ordenMirar([vieja, sinF, cap, vid, sel, yaVista, nueva]) == ["nv", "vj", "sinf"],
+       "Vision mira de la más nueva a la más vieja, y no capturas, videos, selfies ni lo ya visto")
+revisa(R.tareasMirar(nucleos: 6) == 4 && R.tareasMirar(nucleos: 2) == 1 && R.tareasMirar(nucleos: 1) == 1 && R.tareasMirar(nucleos: 3) == 2,
+       "Vision mira varias a la vez según los núcleos (entre 1 y 4)")
+
 // Entrada
 revisa(R.esPantalla(URL(string: "alma://ordenar")!), "alma://ordenar abre la pantalla")
 revisa(!R.esPantalla(URL(string: "alma://camara")!) && !R.esPantalla(URL(string: "https://ordenar.com")!), "otros enlaces no")
