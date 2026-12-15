@@ -756,52 +756,60 @@ struct MacroFranja: View {
         }
     }
 
+    /// Las tintas del aviso de vidrio (las mismas que AvisoTema le pasa a su contenido).
+    @Environment(\.colorScheme) private var esquema
+    private var tintas: Tema.Tintas { Tema.tintas(sobre: TemaReglas.fondoAviso(oscuro: esquema == .dark)) }
+    /// «Listo»: el coral lleno no lleva letra (pasa a su coral de letra) y la letra sale de tintaSobre.
+    private var listoFondo: UInt32 { TemaReglas.rellenoConLetra(TemaReglas.coral) }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(titulo).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.almaTinta).lineLimit(1)
-                    Text(detalle).font(.system(size: 12)).foregroundStyle(Color.almaTinta.opacity(0.65))
-                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        AvisoTema { t in
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(titulo).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(t.principal)
+                            .lineLimit(1).minimumScaleFactor(0.85)
+                        Text(detalle).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave)
+                            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 6)
+                    if macro.ensenando {
+                        Button { macro.terminarDeEnsenar() } label: {
+                            Text("Listo").font(Tema.letra(TemaReglas.cuerpo, .seminegrita))
+                                .foregroundStyle(Tema.color(TemaReglas.tintaSobre(listoFondo)))
+                                .padding(.horizontal, 14).frame(minHeight: 44)
+                                .background(Capsule().fill(Tema.color(listoFondo))).contentShape(Capsule())
+                        }.buttonStyle(.plain).accessibilityLabel("Listo: terminar de enseñar y empezar el recorrido")
+                        boton("xmark", "Dejar de enseñar") { macro.dejarDeEnsenar() }
+                    } else if !macro.aviso.isEmpty && macro.estado == .quieta {
+                        boton("xmark", "Cerrar el aviso") { macro.quitarAviso() }
+                    }
+                    if macro.estado == .corriendo || macro.estado == .teToca {
+                        boton("pause.fill", "Pausar el recorrido") { macro.pausar() }
+                    }
+                    if macro.estado == .pausada {
+                        boton("play.fill", "Seguir el recorrido") { macro.seguir() }
+                        boton("stop.fill", "Parar el recorrido") { macro.parar() }
+                    }
+                    if macro.estado == .terminada || macro.estado == .pausada, macro.vaAHoja, !macro.enviandoHoja {
+                        boton("tablecells", "Escribir los pedidos en la hoja de gastos") { macro.enviarAHoja() }
+                    }
+                    if macro.estado == .terminada || macro.estado == .pausada, macro.hechas > 0 {
+                        ShareLink(item: macro.paraCompartir, subject: Text("Recorrido de Alma")) {
+                            Image(systemName: "square.and.arrow.up").font(.system(size: 14, weight: .semibold)).foregroundStyle(t.acento)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }.accessibilityLabel("Compartir lo guardado del recorrido")
+                    }
+                    if macro.estado == .terminada {
+                        boton("xmark", "Cerrar y borrar el recorrido") { macro.borrar() }
+                    }
                 }
-                Spacer(minLength: 6)
-                if macro.ensenando {
-                    Button { macro.terminarDeEnsenar() } label: {
-                        Text("Listo").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                            .padding(.horizontal, 14).frame(minHeight: 44)
-                            .background(Capsule().fill(Color.almaCoral)).contentShape(Capsule())
-                    }.buttonStyle(.plain).accessibilityLabel("Listo: terminar de enseñar y empezar el recorrido")
-                    boton("xmark", "Dejar de enseñar") { macro.dejarDeEnsenar() }
-                } else if !macro.aviso.isEmpty && macro.estado == .quieta {
-                    boton("xmark", "Cerrar el aviso") { macro.quitarAviso() }
-                }
-                if macro.estado == .corriendo || macro.estado == .teToca {
-                    boton("pause.fill", "Pausar el recorrido") { macro.pausar() }
-                }
-                if macro.estado == .pausada {
-                    boton("play.fill", "Seguir el recorrido") { macro.seguir() }
-                    boton("stop.fill", "Parar el recorrido") { macro.parar() }
-                }
-                if macro.estado == .terminada || macro.estado == .pausada, macro.vaAHoja, !macro.enviandoHoja {
-                    boton("tablecells", "Escribir los pedidos en la hoja de gastos") { macro.enviarAHoja() }
-                }
-                if macro.estado == .terminada || macro.estado == .pausada, macro.hechas > 0 {
-                    ShareLink(item: macro.paraCompartir, subject: Text("Recorrido de Alma")) {
-                        Image(systemName: "square.and.arrow.up").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.almaCoral)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.accessibilityLabel("Compartir lo guardado del recorrido")
-                }
-                if macro.estado == .terminada {
-                    boton("xmark", "Cerrar y borrar el recorrido") { macro.borrar() }
+                if macro.total > 0 && macro.estado != .terminada && !macro.ensenando {
+                    ProgressView(value: Double(macro.hechas), total: Double(max(macro.total, 1))).tint(Color.almaCoral)
                 }
             }
-            if macro.total > 0 && macro.estado != .terminada && !macro.ensenando {
-                ProgressView(value: Double(macro.hechas), total: Double(max(macro.total, 1))).tint(Color.almaCoral)
-            }
+            .padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 8)
         }
-        .padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.ultraThinMaterial))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.almaBorde, lineWidth: 0.5))
         .shadow(color: .black.opacity(0.12), radius: 14, y: 6)
         .frame(maxWidth: 380)
         .padding(.horizontal, 12)
@@ -810,7 +818,7 @@ struct MacroFranja: View {
 
     private func boton(_ icono: String, _ nombre: String, _ accion: @escaping () -> Void) -> some View {
         Button(action: accion) {
-            Image(systemName: icono).font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.almaTinta.opacity(0.75))
+            Image(systemName: icono).font(.system(size: 14, weight: .semibold)).foregroundStyle(tintas.suave)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(nombre)
     }

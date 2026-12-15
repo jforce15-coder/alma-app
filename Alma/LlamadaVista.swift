@@ -135,14 +135,9 @@ struct LlamadaVista: View {
     /// La pestañita de la tarjeta: arriba, bajo «ALMA». Tocarla la abre otra vez.
     private func pestana(_ t: TarjetaVoz) -> some View {
         Button { voz.tarjetaAccion("abrir") } label: {
-            HStack(spacing: 8) {
-                Circle().fill(Color.almaCoral).frame(width: 7, height: 7)
-                Text(TarjetaVozVista.nombre(t.tipo) + " · " + t.titulo).lineLimit(1)
-                Image(systemName: "chevron.up").font(.system(size: 11, weight: .bold))
-            }
-            .font(.custom("Montserrat", size: 12.5).weight(.semibold)).foregroundStyle(Color.almaTinta)
-            .padding(.horizontal, 16).frame(minHeight: 44)
-            .background(Capsule().fill(.white.opacity(0.92)))
+            // La píldora de título única (Tema.swift): al centro, se encoge antes de cortar con «…».
+            PildoraTitulo(texto: TarjetaVozVista.nombre(t.tipo) + " · " + t.titulo, fondo: TemaReglas.blanco, alfa: 0.92,
+                          estilo: TemaReglas.nota, punto: TemaReglas.coral, icono: "chevron.up")
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Abrir la tarjeta de la llamada: " + TarjetaVozVista.nombre(t.tipo) + " " + t.titulo)

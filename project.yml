@@ -273,6 +273,9 @@ targets:
       - Alma/RocaAlma.swift
       - Alma/RocaTokens.swift
       - Alma/RocaPulso.swift
+      # El tema insignia (la letra legible sobre la isla y la píldora de título): TemaReglas + Tema.
+      - Alma/TemaReglas.swift
+      - Alma/Tema.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.alma.isla
