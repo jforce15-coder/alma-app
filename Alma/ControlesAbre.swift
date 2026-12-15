@@ -27,7 +27,8 @@ enum ControlesAbre {
             if let u = URL(string: e) { AlmaApp.abrirEnlace(u, nav) }
         case .pagina(let p):
             NotificationCenter.default.post(name: .manosAlma, object: nil)   // si la pantalla de la llamada estaba encima, se baja
-            if let u = URL(string: p) { nav.cargarEnAlma(u) }   // en la pestaña de Alma
+            if let u = URL(string: p), let sala = SalaReglas.desdeEnlace(u) { NotificationCenter.default.post(name: .abrirSala, object: nil, userInfo: ["url": sala]) }   // el control «Sala»: su pantalla sin barras (SalaVista.swift)
+            else if let u = URL(string: p) { nav.cargarEnAlma(u) }   // en la pestaña de Alma
         case .navegador:
             NotificationCenter.default.post(name: .manosAlma, object: nil)
             NotificationCenter.default.post(name: .modoNavegador, object: "abrir")   // el botón Navegador del inicio
