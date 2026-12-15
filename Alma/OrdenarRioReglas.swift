@@ -104,16 +104,18 @@ enum OrdenarRioReglas {
 
     static func libera(bytes: Int64) -> String { "Libera " + O.texto(bytes: bytes) }
 
-    /// «412 fotos: 214 repetidas, 121 de ráfagas y 77 capturas de hace más de 30 días. Tú decides cuáles se van.»
+    /// «412 fotos: 214 repetidas, 121 de ráfagas y 77 capturas de hace más de 30 días. Tú decides cuáles se van.» (y «8
+    /// descargas viejas»: Limpieza segura, Juan 15-dic-2026).
     static func detalleSobra(_ s: [O.Sugerencia], sin guardar: Set<String> = []) -> String {
         let quedan = s.filter { !guardar.contains($0.id) }
         guard !quedan.isEmpty else { return "No sobra nada: todo quedó en su lugar." }
         func n(_ m: O.Motivo) -> Int { quedan.filter { $0.motivo == m }.count }
         var partes: [String] = []
-        let d = n(.duplicado), r = n(.rafaga), c = n(.capturaVieja)
+        let d = n(.duplicado), r = n(.rafaga), c = n(.capturaVieja), dv = n(.descargaVieja)
         if d > 0 { partes.append(d == 1 ? "1 repetida" : "\(ActividadReglas.miles(d)) repetidas") }
         if r > 0 { partes.append(r == 1 ? "1 de una ráfaga" : "\(ActividadReglas.miles(r)) de ráfagas") }
         if c > 0 { partes.append((c == 1 ? "1 captura" : "\(ActividadReglas.miles(c)) capturas") + " de hace más de \(O.diasCaptura) días") }
+        if dv > 0 { partes.append(dv == 1 ? "1 descarga vieja" : "\(ActividadReglas.miles(dv)) descargas viejas") }
         let lista = partes.count > 1 ? partes.dropLast().joined(separator: ", ") + " y " + partes.last! : (partes.first ?? "")
         let total = quedan.count == 1 ? "1 foto" : "\(ActividadReglas.miles(quedan.count)) fotos"
         return lista.isEmpty ? "\(total). Tú decides cuáles se van." : "\(total): \(lista). Tú decides cuáles se van."

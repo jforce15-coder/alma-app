@@ -14,8 +14,9 @@ func dia(_ a: Int, _ m: Int, _ d: Int, _ s: Double = 0) -> Date {
     return R.calendario.date(from: c)!.addingTimeInterval(s)
 }
 let hoy = dia(2026, 12, 14)
-func foto(_ id: String, _ f: Date?, _ b: Int64 = 3_000_000, an: Int = 4032, al: Int = 3024) -> R.Foto {
-    R.Foto(id: id, fecha: f, bytes: b, ancho: an, alto: al)
+/// De fábrica, ya mirada por Vision y sin caras (caras: 0); `caras: nil` = Vision aún no la miró (protegida).
+func foto(_ id: String, _ f: Date?, _ b: Int64 = 3_000_000, an: Int = 4032, al: Int = 3024, caras: Int? = 0) -> R.Foto {
+    var x = R.Foto(id: id, fecha: f, bytes: b, ancho: an, alto: al); x.caras = caras; return x
 }
 func et(_ id: String, _ c: Double) -> R.EtiquetaVision { R.EtiquetaVision(id, c) }
 
@@ -88,6 +89,110 @@ var dobleMotivo = capVieja; dobleMotivo.rafaga = "Z"
 var dobleOtra = foto("z2", dia(2026, 10, 1, 0.1)); dobleOtra.rafaga = "Z"; dobleOtra.elegidaRafaga = true
 let s3 = R.sugerencias([dobleMotivo, dobleOtra], hoy: hoy)
 revisa(s3.filter { $0.id == "cv" }.count == 1, "una foto sale una sola vez aunque tenga dos motivos")
+
+// Limpieza segura (Juan, 15-dic-2026: «NUNCA se borran arte, fotos bonitas, paisajes, fotografías ni fotos de personas. Sí
+// desechar capturas y descargas que se acumulan y ya no sirven.»): una foto protegida nunca sale en sugerencias.
+func capturaVieja(_ id: String) -> R.Foto { var f = foto(id, dia(2026, 10, 1)); f.esCaptura = true; return f }
+var pCara = capturaVieja("pc"); pCara.caras = 2
+var pPaisaje = capturaVieja("pp"); pPaisaje.etiquetas = [et("sunset_sunrise", 0.8)]
+var pArte = capturaVieja("pa"); pArte.etiquetas = [et("painting", 0.7)]
+var pEscultura = capturaVieja("pe"); pEscultura.etiquetas = [et("sculpture", 0.5)]
+var pFlores = capturaVieja("pfl"); pFlores.etiquetas = [et("flower", 0.6)]
+var pPersona = capturaVieja("ppe"); pPersona.etiquetas = [et("adult", 0.9)]
+var pFavorita = capturaVieja("pf"); pFavorita.esFavorita = true
+var pBonita = capturaVieja("pb"); pBonita.estetica = 0.62
+var pSinMirar = capturaVieja("pn"); pSinMirar.caras = nil
+var pTipoPersonas = capturaVieja("pg"); pTipoPersonas.tipoGuardado = .personas
+var pTipoPaisaje = capturaVieja("pgp"); pTipoPaisaje.tipoGuardado = .paisajes
+var pSelfie = foto("psf", dia(2026, 10, 1)); pSelfie.esSelfie = true
+let protegidas = [pCara, pPaisaje, pArte, pEscultura, pFlores, pPersona, pFavorita, pBonita, pSinMirar, pTipoPersonas, pTipoPaisaje, pSelfie]
+for f in protegidas { revisa(R.protegida(f), "protegida: \(f.id)") }
+revisa(R.sugerencias(protegidas, hoy: hoy).isEmpty, "ninguna protegida (cara, paisaje, arte, flores, persona, favorita, bonita, sin mirar) sale en sugerencias, aunque sea captura vieja")
+revisa(R.sugerencias([capturaVieja("ok")], hoy: hoy).map { $0.id } == ["ok"], "una captura vieja sin nada que la proteja sí sale")
+var pDocBaja = capturaVieja("pd"); pDocBaja.etiquetas = [et("document", 0.9), et("painting", 0.1)]
+revisa(!R.protegida(pDocBaja), "una etiqueta de arte con poca confianza no protege")
+var pFea = capturaVieja("pfe"); pFea.estetica = 0.2
+revisa(!R.protegida(pFea), "nota de estética baja no protege")
+var conLugar = foto("cl", dia(2026, 10, 1)); conLugar.conUbicacion = true
+revisa(R.protegida(conLugar), "una foto de cámara con ubicación está protegida")
+conLugar.utilitaria = true
+revisa(!R.protegida(conLugar), "salvo que sea utilitaria (iOS 18)")
+// Repetidas y ráfagas también pasan por protegida
+var dc1 = foto("dc1", dia(2026, 3, 1), 3_000_000, caras: 1)
+var dc2 = foto("dc2", dia(2026, 3, 1, 1), 3_010_000, caras: 1)
+revisa(R.duplicados([dc1, dc2]).count == 1 && R.sugerencias([dc1, dc2], hoy: hoy).isEmpty, "una repetida con personas no se sugiere")
+var rp1 = foto("rp1", dia(2026, 4, 1)); rp1.rafaga = "P"; rp1.etiquetas = [et("beach", 0.8)]
+var rp2 = foto("rp2", dia(2026, 4, 1, 0.1)); rp2.rafaga = "P"; rp2.etiquetas = [et("beach", 0.8)]
+revisa(R.rafagasSobrantes([rp1, rp2]).count == 1 && R.sugerencias([rp1, rp2], hoy: hoy).isEmpty, "una ráfaga de paisaje no se sugiere")
+var rs = foto("rs", dia(2026, 4, 1, 0.3), caras: nil); rs.rafaga = "S"
+var rs2 = foto("rs2", dia(2026, 4, 1, 0.2)); rs2.rafaga = "S"
+revisa(R.sugerencias([rs2, rs], hoy: hoy).isEmpty, "una ráfaga que Vision no miró no se sugiere")
+
+// Descargas probables de más de 30 días
+func descarga(_ id: String, _ f: Date?) -> R.Foto { var x = foto(id, f, 400_000, an: 1080, al: 1350); x.etiquetas = [et("document", 0.8)]; return x }
+let d31 = descarga("d31", dia(2026, 11, 13)), d29 = descarga("d29", dia(2026, 11, 15))
+revisa(R.descargaProbable(d31) && R.descargaProbable(d29), "una imagen de documento sin ubicación ni medidas de cámara es descarga probable")
+let sd = R.sugerencias([d31, d29], hoy: hoy)
+revisa(sd.map { $0.id } == ["d31"] && sd.first?.motivo == .descargaVieja, "la descarga de 31 días se sugiere; la de 29 no")
+revisa(R.Motivo.descargaVieja.texto == "Descarga de más de 30 días", "con su motivo")
+// (cada una otro día: si no, serían repetidas entre sí)
+var dLugar = descarga("dl", dia(2026, 1, 1)); dLugar.conUbicacion = true
+var dCamara = descarga("dc", dia(2026, 1, 2)); dCamara.ancho = 4032; dCamara.alto = 3024
+var dComida = descarga("dco", dia(2026, 1, 3)); dComida.etiquetas = [et("food", 0.8)]
+var dUtil = descarga("du", dia(2026, 1, 4)); dUtil.etiquetas = [et("food", 0.8)]; dUtil.utilitaria = true; dUtil.estetica = 0.1
+var dCara = descarga("dca", dia(2026, 1, 5)); dCara.caras = 1
+var dBonita = descarga("db", dia(2026, 1, 6)); dBonita.utilitaria = true; dBonita.estetica = 0.7
+var dSinMirar = descarga("dn", dia(2026, 1, 7)); dSinMirar.caras = nil
+var dCuadro = descarga("dq", dia(2026, 1, 8)); dCuadro.etiquetas = [et("document", 0.6), et("illustrations", 0.5)]
+revisa(!R.descargaProbable(dLugar) && !R.descargaProbable(dCamara) && !R.descargaProbable(dComida), "con ubicación, medidas de cámara o sin ser documento no es descarga")
+revisa(R.descargaProbable(dUtil), "utilitaria (iOS 18) también es descarga")
+revisa(R.sugerencias([dLugar, dCamara, dComida, dUtil, dCara, dBonita, dSinMirar, dCuadro], hoy: hoy).map { $0.id } == ["du"],
+       "de las descargas viejas solo la utilitaria sin nada que la proteja; ni con cara, ni bonita, ni sin mirar, ni con arte")
+var capCara = capturaVieja("cc"); capCara.caras = 1
+revisa(R.sugerencias([capCara, d31], hoy: hoy).map { $0.id } == ["d31"], "una captura protegida (con cara) no sale aunque sea vieja")
+revisa(R.medidasDeCamara(ancho: 4032, alto: 3024) && R.medidasDeCamara(ancho: 3024, alto: 4032) && R.medidasDeCamara(ancho: 3840, alto: 2160)
+       && R.medidasDeCamara(ancho: 3024, alto: 3024) && R.medidasDeCamara(ancho: 16000, alto: 3000), "medidas de cámara: 4:3, 16:9, cuadrada y panorámica")
+revisa(!R.medidasDeCamara(ancho: 1080, alto: 1920) && !R.medidasDeCamara(ancho: 1600, alto: 1200) && !R.medidasDeCamara(ancho: 1080, alto: 1080)
+       && !R.medidasDeCamara(ancho: 1170, alto: 2532) && !R.medidasDeCamara(ancho: 0, alto: 0) && !R.medidasDeCamara(ancho: 2500, alto: 1700),
+       "no son de cámara: chicas, de pantalla o de otra forma")
+var dvPesar = descarga("dvp", dia(2026, 1, 1)); dvPesar.pesoExacto = false
+revisa(R.porPesar([dvPesar], hoy: hoy) == ["dvp"], "una descarga posible vieja se pesa de verdad")
+
+// A cuáles mira Vision para protegerlas (con cualquier forma)
+let mCap = foto("mc", dia(2026, 9, 1), caras: nil)
+var mCapV = mCap; mCapV.esCaptura = true
+var mCapNueva = foto("mcn", dia(2026, 12, 10), caras: nil); mCapNueva.esCaptura = true
+var mCapVista = capturaVieja("mcv")
+var mFav = foto("mf", dia(2026, 9, 1), caras: nil); mFav.esCaptura = true; mFav.esFavorita = true
+var mSelfie = foto("ms", dia(2026, 9, 1), an: 1080, al: 1350, caras: nil); mSelfie.esSelfie = true
+let mDesc = foto("md", dia(2026, 8, 1), an: 1080, al: 1350, caras: nil)
+let mCamara = foto("mca", dia(2026, 8, 1), caras: nil)
+revisa(R.porMirarLimpieza([mCapV, mCapNueva, mCapVista, mFav, mSelfie, mDesc, mCamara], hoy: hoy) == ["mc", "md"],
+       "Vision mira la captura y la descarga posible viejas sin mirar; no la nueva, la ya mirada, la favorita, la selfie ni una de cámara sola")
+let mNueva = foto("mn", dia(2026, 12, 12), caras: nil)
+revisa(R.porMirar([mCapV, mDesc, mNueva, mCamara], forma: .anio, hoy: hoy) == ["mc", "md"], "con una forma sin tipo, solo lo que podría sugerirse")
+revisa(R.porMirar([mCapV, mDesc, mNueva, mCamara], forma: .tipo, hoy: hoy) == ["mn", "mc", "md", "mca"], "con una forma por tipo, también lo de la forma, sin repetir y de lo más nuevo a lo más viejo")
+
+// El índice de fotos
+let v = R.vista(etiquetas: [et("document", 0.912), et("text", 0.8), et("paper", 0.7), et("table", 0.6), et("wood", 0.5),
+                            et("desk", 0.45), et("painting", 0.31), et("cup", 0.2)], caras: 0, estetica: 0.4567, utilitaria: true,
+                lugar: R.lugar(lat: 14.60123, lng: -90.51367))
+revisa(v.tipo == .documentos && v.etiquetas.map { $0.id } == ["document", "text", "paper", "table", "wood", "painting"],
+       "guarda las 5 principales y además la que protege (arte), sin las de poca confianza")
+revisa(v.etiquetas.first?.confianza == 0.91 && v.estetica == 0.46, "con 2 decimales")
+revisa(v.lugar == R.Lugar(lat: 14.601, lng: -90.514), "el lugar redondeado a 3 decimales")
+let json = String(data: try! JSONEncoder().encode(v), encoding: .utf8)!
+revisa(json.contains("\"t\"") && json.contains("\"i\"") && !json.contains("confianza"), "el índice usa nombres cortos")
+revisa(try! JSONDecoder().decode(R.Vista.self, from: json.data(using: .utf8)!) == v, "lo guardado vuelve igual")
+var conVista = foto("cv2", dia(2026, 1, 1), caras: nil)
+R.aplicar(v, a: &conVista)
+revisa(conVista.caras == 0 && conVista.utilitaria == true && conVista.tipoGuardado == .documentos && R.protegida(conVista), "el índice se pone en la foto (y el arte la protege)")
+let migrado = R.indice(deTipos: ["x": .comida])
+var vieja2 = foto("x", dia(2026, 1, 1), caras: nil); vieja2.esCaptura = true
+R.aplicar(migrado["x"]!, a: &vieja2)
+revisa(vieja2.tipoGuardado == .comida && vieja2.caras == nil && R.protegida(vieja2), "lo de antes (solo el tipo) pasa al índice y queda protegido hasta que Vision la mire")
+var tg = foto("tg2", dia(2026, 1, 1)); tg.tipoGuardado = .casa; tg.etiquetas = [et("food", 0.9)]
+revisa(R.tipo(tg) == .casa, "el tipo guardado manda sobre las etiquetas principales")
 
 // Resumen y espacio
 var vg = foto("vg", dia(2024, 5, 5), 300_000_000); vg.esVideo = true

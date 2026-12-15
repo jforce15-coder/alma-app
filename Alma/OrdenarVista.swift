@@ -584,7 +584,7 @@ struct RevisarFotosVista: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Revisar lo que sobra").font(Tipo.serif(30)).accessibilityAddTraits(.isHeader)
-                Text("Toca una foto para guardarla: sale del plan y no se elimina. Las favoritas nunca se sugieren.")
+                Text("Toca una foto para guardarla: sale del plan y no se elimina. Nunca se sugieren fotos con personas, paisajes, arte, fotos bonitas ni favoritas.")
                     .font(Tipo.sans(13)).foregroundStyle(Tinta.suave)
                 HStack {
                     Button("Guardar todas") { f.guardar = Set(f.sugerencias.map { $0.id }) }
