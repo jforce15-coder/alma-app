@@ -969,6 +969,23 @@ jobs:
             echo "::error::En la isla (IslaAlma) la roca va con RocaAlma(diametro:…, fija: true): las Actividades en vivo no corren bucles propios."; exit 1
           fi
 
+      # Tema insignia (Juan, 15-dic-2026: avisos de Los 4 negros con letra negra): toda letra sobre un fondo que cambia sale
+      # de TemaReglas.tintaSobre (contraste WCAG ≥ 4,5; títulos ≥ 3, también a través del vidrio y en la pantalla bloqueada),
+      # la escala de letra es la del Hub (ds/tokens/typography.css), los avisos son AvisoTema y la píldora de título es una
+      # sola (PildoraTitulo). Lógica pura y lo que no se puede escribir (revisar-local.py --avisos: letra fija o vidrio suelto).
+      - name: Probar Tema
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/TemaReglas.swift Pruebas/Tema/main.swift -o /tmp/tema
+          /tmp/tema
+          python3 -I .github/revisar-local.py --avisos
+          grep -q 'activityBackgroundTint(Tema.color(TemaReglas.isla, TemaReglas.islaVelo))' IslaAlma/IslaAlma.swift || { echo "::error file=IslaAlma/IslaAlma.swift::la tarjeta de la pantalla bloqueada usa el negro de la isla de TemaReglas (isla, islaVelo): es el fondo que revisa la prueba"; exit 1; }
+          grep -q 'Alma/TemaReglas.swift' project.yml && grep -q 'Alma/Tema.swift' project.yml || { echo "::error file=project.yml::la extensión IslaAlma compila Alma/TemaReglas.swift y Alma/Tema.swift (la letra legible de la isla)"; exit 1; }
+          grep -q 'PildoraTitulo(texto: b, fondo:' IslaAlma/IslaAlma.swift && grep -q 'PildoraTitulo(texto:' Alma/LlamadaVista.swift || { echo "::error::el botón de la isla y la pestaña de la llamada son PildoraTitulo (al centro, se encoge y corta con «…»)"; exit 1; }
+          if grep -rn 'borderedProminent).tint(.almaCoral)' Alma; then
+            echo "::error::un botón coral lleno lleva letra blanca a 2,7:1: usa .tint(Tema.color(TemaReglas.rellenoConLetra(TemaReglas.coral)))"; exit 1
+          fi
+
       # Modo enfoque (Juan, 13-dic-2026): cuando le toca a Juan (entrar, código, tarjeta, captcha, pago, dar acceso), la
       # pestaña lo dice en una frase con verbo y deja solo el formulario con el cursor listo; nunca escribe, envía ni paga.
       # Zoom al área (Juan, 13-dic-2026): el área de la acción crece hasta llenar la pantalla (encuadre, el mismo en JS y en

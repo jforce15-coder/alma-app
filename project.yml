@@ -278,6 +278,9 @@ targets:
       - Alma/RocaPulso.swift
       - Alma/ControlesReglas.swift
       - Alma/ControlesIntent.swift
+      # El tema insignia (la letra legible sobre la isla y la píldora de título): TemaReglas + Tema.
+      - Alma/TemaReglas.swift
+      - Alma/Tema.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.alma.isla
