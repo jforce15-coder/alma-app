@@ -56,6 +56,9 @@ enum OrdenarReglas {
         var etiquetas: [EtiquetaVision] = []
         /// El tipo que Vision ya dio en un análisis anterior (guardado solo en este teléfono, OrdenarFotos); vale si no hay etiquetas.
         var tipoGuardado: TipoFoto? = nil
+        /// false: `bytes` es un cálculo por píxeles o duración (pesoEstimado), aún no lo que ocupa de verdad. Leer rápido
+        /// (Juan, 15-dic-2026) pesa de verdad solo lo que se puede sugerir (porPesar); el resto, después y sin esperar.
+        var pesoExacto = true
     }
 
     struct EtiquetaVision: Equatable, Codable {
@@ -160,8 +163,10 @@ enum OrdenarReglas {
 
     /// Grupos de duplicados exactos o casi iguales: mismo tipo (foto o video), mismo ancho y alto, fechas a 2 s o menos y tamaño
     /// a 2 % o menos. Las ráfagas no cuentan (tienen su propia regla). En cada grupo, la primera es la que se queda (`mejor`).
+    /// Solo con el peso de verdad (`pesoExacto`): dos fotos del mismo tamaño en píxeles «pesan» igual por cálculo y no por eso
+    /// son repetidas (mejor guardar de más que de menos).
     static func duplicados(_ fotos: [Foto]) -> [[Foto]] {
-        let candidatas = fotos.filter { $0.rafaga == nil && $0.fecha != nil && $0.bytes > 0 }
+        let candidatas = fotos.filter { $0.rafaga == nil && $0.fecha != nil && $0.bytes > 0 && $0.pesoExacto }
         let porForma = Dictionary(grouping: candidatas) { "\($0.esVideo ? "v" : "f")-\($0.ancho)x\($0.alto)" }
         var grupos: [[Foto]] = []
         for (_, lista) in porForma where lista.count > 1 {
@@ -436,6 +441,175 @@ enum OrdenarReglas {
         let g = Dictionary(grouping: archivos.filter { $0.bytes > 0 }) { "\($0.bytes)-\($0.ext)" }
         return Set(g.values.filter { $0.count > 1 }.flatMap { $0.map { $0.ruta } })
     }
+
+    // MARK: - Forma de ordenar (Juan, 15-dic-2026: «si el usuario dice no lo quiero ordenado de esta forma, lo quiero
+    // ordenado de esta otra, tenemos que guardarlo en la configuración para que cada vez que le ordenemos a ese usuario lo
+    // hacemos de la forma que quiere»). Vive en este iPhone (UserDefaults, claveForma); OrdenarFotos la usa cada vez que
+    // ordena (con el botón, desde la Carpeta, un aviso o de noche). Por lugar no está: nombrar un lugar pide internet.
+
+    enum Forma: String, CaseIterable, Codable {
+        case anioYTipo, anio, anioMes, tipo, tipoEnAnio
+
+        var nombre: String {
+            switch self {
+            case .anioYTipo: return "Por año y por tipo"
+            case .anio: return "Por año"
+            case .anioMes: return "Por año y mes"
+            case .tipo: return "Por tipo"
+            case .tipoEnAnio: return "Por tipo dentro de cada año"
+            }
+        }
+
+        /// Cómo queda en Fotos › Álbumes, con un ejemplo.
+        var ejemplo: String {
+            switch self {
+            case .anioYTipo: return "2026, 2025… y aparte Comida, Personas…"
+            case .anio: return "2026 · 2025 · 2024…"
+            case .anioMes: return "2026 › 12 · Diciembre"
+            case .tipo: return "Comida · Personas · Paisajes…"
+            case .tipoEnAnio: return "2026 › Comida"
+            }
+        }
+
+        /// «por año y por tipo» (para «Alma las ordena en álbumes …»).
+        var frase: String { nombre.prefix(1).lowercased() + String(nombre.dropFirst()) }
+
+        /// Si necesita saber de qué es cada foto (Vision, lo largo). Por año y Por año y mes no esperan a Vision.
+        var necesitaMirar: Bool { self == .anioYTipo || self == .tipo || self == .tipoEnAnio }
+
+        /// Las carpetas de álbumes de Alma que arma (de primer nivel en Fotos › Álbumes).
+        var carpetas: [String] {
+            switch self {
+            case .anioYTipo: return [OrdenarReglas.carpetaPorAnio, OrdenarReglas.carpetaPorTipo]
+            case .anio: return [OrdenarReglas.carpetaPorAnio]
+            case .anioMes: return [OrdenarReglas.carpetaPorAnioMes]
+            case .tipo: return [OrdenarReglas.carpetaPorTipo]
+            case .tipoEnAnio: return [OrdenarReglas.carpetaTipoEnAnio]
+            }
+        }
+    }
+
+    static let carpetaPorAnioMes = "Alma · Por año y mes"
+    static let carpetaTipoEnAnio = "Alma · Por tipo en cada año"
+
+    /// De fábrica, como ordenaba hasta hoy: las dos carpetas, por año y por tipo.
+    static let formaDeFabrica: Forma = .anioYTipo
+    /// La clave de UserDefaults (solo en este iPhone, como el ritmo de CarpetaReglas).
+    static let claveForma = "ordenar_forma"
+    static func forma(_ s: String?) -> Forma { s.flatMap { Forma(rawValue: $0) } ?? formaDeFabrica }
+
+    static let meses = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
+
+    /// El álbum de mes: «12 · Diciembre» (con el número, para que se ordenen solos); sin fecha, «Sin fecha».
+    static func album(mes fecha: Date?) -> String {
+        guard let f = fecha else { return "Sin fecha" }
+        let m = calendario.component(.month, from: f)
+        return String(format: "%02ld · ", m) + meses[max(1, min(12, m)) - 1]
+    }
+
+    /// Las rutas de una foto según la forma: carpeta › … › álbum (la última parte es el álbum; las de antes, carpetas). Una
+    /// foto puede ir a más de un álbum (Por año y por tipo: dos). Agregar a un álbum no copia ni mueve la foto.
+    static func rutas(_ f: Foto, forma: Forma) -> [[String]] {
+        let anio = album(anio: f.fecha), t = tipo(f).album
+        switch forma {
+        case .anioYTipo: return [[carpetaPorAnio, anio], [carpetaPorTipo, t]]
+        case .anio: return [[carpetaPorAnio, anio]]
+        case .anioMes: return f.fecha == nil ? [[carpetaPorAnioMes, anio]] : [[carpetaPorAnioMes, anio, album(mes: f.fecha)]]
+        case .tipo: return [[carpetaPorTipo, t]]
+        case .tipoEnAnio: return [[carpetaTipoEnAnio, anio, t]]
+        }
+    }
+
+    /// Cada álbum con sus fotos, en el orden en que se arman: lo más nuevo primero (años y meses de mayor a menor, «Sin fecha»
+    /// al final) y los tipos en su orden de siempre.
+    static func albumes(_ fotos: [Foto], forma: Forma) -> [(ruta: [String], ids: [String])] {
+        var m: [[String]: [String]] = [:]
+        for f in fotos { for r in rutas(f, forma: forma) { m[r, default: []].append(f.id) } }
+        return m.keys.sorted(by: antes).map { (ruta: $0, ids: m[$0]!) }
+    }
+
+    /// El orden de dos rutas, parte por parte.
+    static func antes(_ a: [String], _ b: [String]) -> Bool {
+        for (x, y) in zip(a, b) where x != y { return parteAntes(x, y) }
+        return a.count < b.count
+    }
+
+    private static func parteAntes(_ x: String, _ y: String) -> Bool {
+        if x == "Sin fecha" || y == "Sin fecha" { return y == "Sin fecha" }
+        let nx = Int(x.prefix { $0.isNumber }), ny = Int(y.prefix { $0.isNumber })
+        if let nx, let ny, nx != ny { return nx > ny }   // 2026 antes que 2025; diciembre antes que enero
+        let tipos = TipoFoto.allCases.map { $0.album }
+        if let ix = tipos.firstIndex(of: x), let iy = tipos.firstIndex(of: y) { return ix < iy }
+        return x < y
+    }
+
+    /// Cambiar la forma pregunta «¿Lo ordeno así ahora?» solo si de verdad cambió y Alma no está ordenando ya.
+    static func preguntar(antes: Forma, ahora: Forma, trabajando: Bool) -> Bool { antes != ahora && !trabajando }
+
+    static let preguntaForma = "¿Lo ordeno así ahora?"
+    static let siForma = "Sí, ordénalo"
+    static let despuesForma = "Después"
+
+    static func mensajeForma(_ f: Forma) -> String {
+        "Quedó guardado: desde ahora Alma ordena tus fotos \(f.frase). Tus fotos no se mueven ni se borran: solo se arman los álbumes."
+    }
+
+    /// Lo que dice la pantalla al terminar de ordenar, con las carpetas de la forma.
+    static func avisoOrdenado(_ f: Forma) -> String {
+        let cs = f.carpetas.map { "«\($0)»" }
+        let carpetas = cs.count > 1 ? "las carpetas " + cs.joined(separator: " y ") : "la carpeta " + cs[0]
+        return "Listo: en Fotos › Álbumes están \(carpetas) y el álbum «\(albumParaRevisar)». Tus fotos siguen en su lugar: un álbum no ocupa espacio."
+    }
+
+    // MARK: - Leer rápido (Juan, 15-dic-2026: «que la lectura de fotos y la organización sea muy rápido»)
+
+    /// Lo que pesa una foto o un video por cálculo, sin preguntarle a la fototeca (PHAssetResource es lento: una consulta por
+    /// foto). Foto: ~0,25 bytes por píxel (HEIC/JPEG de 12 MP ≈ 3 MB). Video: ~0,55 bytes por píxel y por segundo (1080p ≈
+    /// 1,1 MB/s; 4K ≈ 4,6 MB/s). Nunca 0.
+    static func pesoEstimado(esVideo: Bool, ancho: Int, alto: Int, duracion: Double) -> Int64 {
+        let px = Double(max(1, ancho) * max(1, alto))
+        if esVideo { return max(1, Int64(px * max(1, duracion) * 0.55)) }
+        return max(1, Int64(px * 0.25))
+    }
+
+    /// Las que podrían ser repetidas, mirando solo la forma y la hora (sin el peso): mismo tipo, mismo ancho y alto y a 2 s
+    /// o menos de otra. Solo a estas les hace falta el peso de verdad para decidir.
+    static func candidatosDuplicado(_ fotos: [Foto]) -> Set<String> {
+        let candidatas = fotos.filter { $0.rafaga == nil && $0.fecha != nil }
+        let porForma = Dictionary(grouping: candidatas) { "\($0.esVideo ? "v" : "f")-\($0.ancho)x\($0.alto)" }
+        var r = Set<String>()
+        for (_, lista) in porForma where lista.count > 1 {
+            let orden = lista.sorted { ($0.fecha!, $0.id) < ($1.fecha!, $1.id) }
+            for i in 1..<orden.count where orden[i].fecha!.timeIntervalSince(orden[i - 1].fecha!) <= duplicadoSegundos {
+                r.insert(orden[i].id); r.insert(orden[i - 1].id)
+            }
+        }
+        return r
+    }
+
+    /// Las que hay que pesar de verdad antes de sugerir: las que podrían ser repetidas, las capturas viejas y las ráfagas que
+    /// sobran (sin favoritas, que nunca se sugieren). Las que ya tienen su peso de verdad, no.
+    static func porPesar(_ fotos: [Foto], hoy: Date) -> Set<String> {
+        var r = candidatosDuplicado(fotos)
+        for f in fotos where f.esCaptura && esVieja(f.fecha, dias: diasCaptura, hoy: hoy) { r.insert(f.id) }
+        for f in rafagasSobrantes(fotos) { r.insert(f.id) }
+        let sin = Set(fotos.filter { $0.esFavorita || $0.pesoExacto }.map { $0.id })
+        return r.subtracting(sin)
+    }
+
+    /// Las que Vision tiene que mirar (no son captura, video ni selfie y no tienen tipo de antes), de la más nueva a la más
+    /// vieja: si se para a medias, lo reciente ya quedó visto (y guardado).
+    static func ordenMirar(_ fotos: [Foto]) -> [String] {
+        fotos.filter { !$0.esCaptura && !$0.esVideo && !$0.esSelfie && $0.tipoGuardado == nil && $0.etiquetas.isEmpty }
+            .sorted { (($0.fecha ?? .distantPast), $0.id) > (($1.fecha ?? .distantPast), $1.id) }
+            .map { $0.id }
+    }
+
+    /// Cuántas fotos mira Vision a la vez: una por núcleo menos uno (la pantalla sigue suave), entre 1 y 4.
+    static func tareasMirar(nucleos: Int) -> Int { min(4, max(1, nucleos - 1)) }
+
+    /// Cada cuántas fotos miradas se guarda lo visto (si se para o se cierra la app, no se pierde).
+    static let guardarCada = 2000
 
     // MARK: - Entrada
 

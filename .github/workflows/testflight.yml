@@ -381,6 +381,14 @@ jobs:
           grep -q 'OrdenarReglas.esPantalla' Alma/AlmaApp.swift || { echo "::error::alma://ordenar tiene que abrir la pantalla (onOpenURL de AlmaApp)."; exit 1; }
           grep -q 'case "ordenar"' Alma/Puente.swift || { echo "::error::Ajustes (Puente, accion ordenar) tiene que abrir la pantalla."; exit 1; }
           grep -q 'OrdenarTelefonoAlma()' Alma/IntentsAlma.swift || { echo "::error::Falta el atajo «Ordenar mi teléfono» en AtajosDeAlma."; exit 1; }
+          # Forma de ordenar (Juan, 15-dic-2026): se guarda en el iPhone y cada orden la usa; rehacer álbumes nunca borra.
+          grep -q 'UserDefaults.standard.set(f.rawValue, forKey: R.claveForma)' Alma/OrdenarFotos.swift && grep -q 'armarAlbumes(fs, forma: fm,' Alma/OrdenarFotos.swift || { echo "::error file=Alma/OrdenarFotos.swift::La Forma de ordenar se guarda en UserDefaults (R.claveForma) y cada orden arma los álbumes con ella (armarAlbumes(fs, forma: fm, …))."; exit 1; }
+          if grep -nE 'deleteAssetCollections|deleteCollectionLists' Alma/Ordenar*.swift; then
+            echo "::error::Cambiar la forma rehace los álbumes de Alma agregando: nunca borra álbumes ni fotos."; exit 1
+          fi
+          # Leer rápido (Juan, 15-dic-2026): PHAssetResource (una consulta lenta por foto) solo en pesoReal, y pesoReal solo
+          # desde pesar (pocas fotos y varias a la vez), nunca foto por foto al leer.
+          [ "$(grep -c 'PHAssetResource.assetResources' Alma/OrdenarFotos.swift)" = "1" ] && [ "$(grep -c 'pesoReal(' Alma/OrdenarFotos.swift)" = "2" ] || { echo "::error file=Alma/OrdenarFotos.swift::El peso de verdad (PHAssetResource) va solo en pesoReal y solo lo llama pesar: leer usa el peso guardado o OrdenarReglas.pesoEstimado."; exit 1; }
           xcrun swiftc Alma/OrdenarReglas.swift Pruebas/Ordenar/main.swift -o /tmp/ordenar
           /tmp/ordenar
 

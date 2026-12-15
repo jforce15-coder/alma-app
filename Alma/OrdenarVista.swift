@@ -115,6 +115,8 @@ struct RioOrdenarVista: View {
     @ObservedObject private var f = OrdenarFotos.shared
     @StateObject private var rio = RioOrdenar()
     @Environment(\.accessibilityReduceMotion) private var quieto
+    /// Cambió la Forma de ordenar: «¿Lo ordeno así ahora?» (Juan, 15-dic-2026).
+    @State private var preguntarForma = false
     let revisar: () -> Void
     typealias Rio = OrdenarRioReglas
     typealias R = OrdenarReglas
@@ -139,6 +141,41 @@ struct RioOrdenarVista: View {
         .onAppear { rio.preparar(f) }
         .onChange(of: f.version) { _, _ in rio.preparar(f) }
         .onChange(of: pantalla) { _, p in if p == .ordenando { rio.reiniciar() } }
+        // La forma nueva ya quedó guardada; «Sí, ordénalo» rehace los álbumes de Alma con ella (nunca borra fotos) y
+        // «Después» la deja para la próxima vez que se ordene.
+        .confirmationDialog(R.preguntaForma, isPresented: $preguntarForma, titleVisibility: .visible) {
+            Button(R.siForma) { f.ordenarTodo() }
+            Button(R.despuesForma, role: .cancel) {}
+        } message: {
+            Text(R.mensajeForma(f.forma))
+        }
+    }
+
+    // MARK: La Forma de ordenar de este usuario (se guarda en este iPhone)
+
+    /// «No lo quiero así, lo quiero de esta otra forma»: un menú con las formas; al elegir otra se guarda y Alma pregunta.
+    private var selectorForma: some View {
+        VStack(spacing: 3) {
+            Menu {
+                Picker("Forma de ordenar", selection: Binding(get: { f.forma }, set: { if f.cambiarForma($0) { preguntarForma = true } })) {
+                    ForEach(R.Forma.allCases, id: \.self) { m in Text(m.nombre).tag(m) }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "square.stack.3d.up").font(.system(size: 12, weight: .medium))
+                    Text(f.forma.nombre).font(Tipo.sans(13, .medium))
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                }
+                .foregroundStyle(Tinta.tinta)
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(Capsule().fill(Tinta.tinta.opacity(0.06)))
+            }
+            .disabled(f.paso.trabajando)
+            .accessibilityLabel("Forma de ordenar: \(f.forma.nombre)")
+            .accessibilityHint("Elige cómo arma Alma tus álbumes. Queda guardada.")
+            Text(f.forma.ejemplo).font(Tipo.sans(11.5)).foregroundStyle(Tinta.suave).accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: La escena: carrete, Alma, las carpetas y lo que vuela
@@ -196,7 +233,7 @@ struct RioOrdenarVista: View {
         VStack(spacing: 8) {
             Text(f.analizado ? "\(ActividadReglas.miles(f.resumen.total.cantidad)) fotos · \(R.texto(bytes: f.resumen.total.bytes))" : "Tus fotos")
                 .font(Tipo.serif(30)).multilineTextAlignment(.center)
-            Text("Alma las ordena en álbumes por año y por tipo. Todo pasa en tu teléfono y nunca borra sin tu sí.")
+            Text("Alma las ordena en álbumes \(f.forma.frase). Todo pasa en tu teléfono y nunca borra sin tu sí.")
                 .font(Tipo.sans(13)).foregroundStyle(Tinta.suave).multilineTextAlignment(.center)
             switch f.paso {
             case .sinPermiso:
@@ -211,7 +248,8 @@ struct RioOrdenarVista: View {
                 Text("Alma solo ve las fotos que le diste. Para ordenarlas todas: Ajustes › Alma › Fotos › Acceso total.")
                     .font(Tipo.sans(12)).foregroundStyle(Tinta.suave).multilineTextAlignment(.center)
             }
-            BotonRio(titulo: "Ordenar", oscuro: true) { f.ordenarTodo() }.padding(.top, 6)
+            selectorForma.padding(.top, 2)
+            BotonRio(titulo: "Ordenar", oscuro: true) { f.ordenarTodo() }.padding(.top, 4)
         }
     }
 
@@ -243,8 +281,9 @@ struct RioOrdenarVista: View {
             if sobra {
                 BotonRio(titulo: "Revisar lo que sobra", oscuro: true) { revisar() }.padding(.top, 6)
             }
-            Text("Ya están en Fotos › Álbumes: \(R.carpetaPorAnio) y \(R.carpetaPorTipo)")
+            Text("Ya están en Fotos › Álbumes: \((f.formaArmada ?? f.forma).carpetas.joined(separator: " y "))")
                 .font(Tipo.sans(11.5)).foregroundStyle(Tinta.suave).frame(maxWidth: .infinity).multilineTextAlignment(.center)
+            selectorForma.padding(.top, 2)
             Button("Ordenar otra vez") { f.ordenarTodo() }.font(Tipo.sans(12, .medium)).frame(maxWidth: .infinity)
         }
         .padding(18)

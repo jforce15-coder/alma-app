@@ -9,8 +9,14 @@ import Vision
 ///   0) Ordenar (C · Río, Juan 14-dic-2026): un solo botón que hace 1 y 2 de una vez, con una sola barra (avance), Pausar
 ///      y la Actividad en vivo de limpieza en la isla (IslaActividades.ordenar) mientras trabaja.
 ///   1) Analizar: no cambia nada. Cuenta y pesa por tipo y por año, y arma lo sugerido para eliminar.
-///   2) Ordenar: carpetas de álbumes «Alma · Por año» y «Alma · Por tipo» y el álbum «Alma · Para revisar · eliminar».
-///      Agregar a un álbum no ocupa espacio ni mueve el original.
+///   2) Ordenar: las carpetas de álbumes de la Forma de ordenar de este usuario (OrdenarReglas.Forma, guardada en este iPhone;
+///      de fábrica «Alma · Por año» y «Alma · Por tipo») y el álbum «Alma · Para revisar · eliminar». Agregar a un álbum no
+///      ocupa espacio ni mueve el original.
+///   Rápido (Juan, 15-dic-2026: «que la lectura de fotos y la organización sea muy rápido»): leer no le pregunta el peso a
+///   cada foto (PHAssetResource, una consulta lenta por foto): usa el peso ya guardado o uno por cálculo, y pesa de verdad,
+///   varias a la vez, solo lo que se puede sugerir (OrdenarReglas.porPesar); el resto se pesa después, sin que nadie espere.
+///   Vision mira varias a la vez (OrdenarReglas.tareasMirar), de la más nueva a la más vieja, y guarda lo visto cada
+///   2 000 fotos; con una forma sin tipo (Por año, Por año y mes) no mira nada.
 ///   3) Mover a eliminados: SOLO con el toque de Juan en la confirmación de la pantalla, y además iOS pide la suya
 ///      (PHAssetChangeRequest.deleteAssets). Va a «Eliminado» 30 días. Es el único lugar de la app que borra fotos (hay un
 ///      check en testflight.yml, «Probar Ordenar el teléfono»).
@@ -53,6 +59,11 @@ final class OrdenarFotos: ObservableObject {
     @Published private(set) var bytesEliminados: Int64 = 0
     /// Sube cada vez que cambian las fotos o lo sugerido (el río vuelve a repartir).
     @Published private(set) var version = 0
+    /// La Forma de ordenar de este usuario (Juan, 15-dic-2026). Vive en este iPhone (UserDefaults) y sobrevive a cerrar la
+    /// app; cada orden la usa: con el botón, desde la Carpeta, un aviso o de noche.
+    @Published private(set) var forma: R.Forma = R.forma(UserDefaults.standard.string(forKey: R.claveForma))
+    /// Con qué forma quedaron armados los álbumes la última vez (si eligió otra y dijo «Después», todavía es la de antes).
+    @Published private(set) var formaArmada: R.Forma?
     private(set) var fotos: [R.Foto] = []
     private var conMirar = false
     private var conIsla = false
@@ -64,6 +75,16 @@ final class OrdenarFotos: ObservableObject {
     private var parar = BanderaParar()
 
     var liberable: Int64 { R.bytes(sugerencias, sin: guardar) }
+
+    /// «No lo quiero así, lo quiero de esta otra forma»: la guarda para siempre en este iPhone. true si hay que preguntar
+    /// «¿Lo ordeno así ahora?» (cambió y no está ordenando). Con «Después» queda guardada para la próxima vez.
+    @discardableResult func cambiarForma(_ f: R.Forma) -> Bool {
+        let antes = forma
+        guard f != antes else { return false }
+        forma = f
+        UserDefaults.standard.set(f.rawValue, forKey: R.claveForma)
+        return R.preguntar(antes: antes, ahora: f, trabajando: paso.trabajando)
+    }
     var aEliminar: [String] { sugerencias.map { $0.id }.filter { !guardar.contains($0) } }
     var analizado: Bool { !fotos.isEmpty }
 
@@ -166,25 +187,34 @@ final class OrdenarFotos: ObservableObject {
         guard st == .authorized || st == .limited else { paso = .sinPermiso; return }
         limitado = st == .limited
         paso = .leyendo(0, 0)
-        let b = parar
-        let leidas = await Task.detached(priority: .userInitiated) {
+        let b = parar, hoy = Date()
+        // 1) Leer: fecha, forma, captura, ráfaga y selfie de cada foto, sin preguntarle el peso a cada una.
+        var leidas = await Task.detached(priority: .userInitiated) {
             OrdenarFotos.leer(parar: b) { h, t in Task { @MainActor in OrdenarFotos.shared.avanza(.leyendo(h, t)) } }
         }.value
         guard !Task.isCancelled else { return }
+        // 2) El peso de verdad solo de lo que se puede sugerir (repetidas, capturas viejas, ráfagas), varias a la vez.
+        let porPesar = Array(R.porPesar(leidas, hoy: hoy))
+        if !porPesar.isEmpty {
+            let pesos = await Task.detached(priority: .userInitiated) { OrdenarFotos.pesar(porPesar, parar: b) }.value
+            guard !Task.isCancelled else { return }
+            OrdenarFotos.aplicar(pesos, a: &leidas)
+        }
         fotos = leidas
         if !leidas.isEmpty { totalFotos = leidas.count }
         guardar = guardar.intersection(Set(leidas.map { $0.id }))
         recalcular()
-        // Vision: solo las fotos que no son captura, video ni selfie y que no tienen tipo de un análisis anterior.
-        let porMirar = leidas.filter { !$0.esCaptura && !$0.esVideo && !$0.esSelfie && $0.tipoGuardado == nil }.map { $0.id }
+        // 3) Vision, solo si la forma va por tipo: las que no son captura, video ni selfie y no tienen tipo de antes, de la
+        //    más nueva a la más vieja. Lo visto se guarda por partes: si se para o se cierra la app, no se pierde.
+        let porMirar = forma.necesitaMirar ? R.ordenMirar(leidas) : []
         if !porMirar.isEmpty {
             paso = .mirando(0, porMirar.count)
-            let vistos = await Task.detached(priority: .utility) {
-                OrdenarFotos.mirar(porMirar, parar: b) { h, t in Task { @MainActor in OrdenarFotos.shared.avanza(.mirando(h, t)) } }
+            let base = OrdenarFotos.tipos(de: leidas)
+            let vistos = await Task.detached(priority: .userInitiated) {
+                OrdenarFotos.mirar(porMirar, base: base, parar: b) { h, t in Task { @MainActor in OrdenarFotos.shared.avanza(.mirando(h, t)) } }
             }.value
-            guard !Task.isCancelled else { return }
             for i in fotos.indices { if let t = vistos[fotos[i].id] { fotos[i].tipoGuardado = t } }
-            OrdenarFotos.guardarTipos(fotos)
+            guard !Task.isCancelled else { return }
             recalcular()
         }
         paso = .listo
@@ -213,22 +243,45 @@ final class OrdenarFotos: ObservableObject {
 
     private func correrOrdenar() async {
         guard analizado else { return }
-        let fs = fotos, revisar = aEliminar, quitar = Array(guardar), b = parar
+        let fs = fotos, fm = forma, revisar = aEliminar, quitar = Array(guardar), b = parar
         aviso = nil
         paso = .ordenando(0, fs.count)
         do {
             try await Task.detached(priority: .userInitiated) {
-                try OrdenarFotos.armarAlbumes(fs, revisar: revisar, quitarDeRevisar: quitar, parar: b) { h, t in
+                try OrdenarFotos.armarAlbumes(fs, forma: fm, revisar: revisar, quitarDeRevisar: quitar, parar: b) { h, t in
                     Task { @MainActor in OrdenarFotos.shared.avanza(.ordenando(h, t)) }
                 }
             }.value
             guard !Task.isCancelled else { return }
             paso = .ordenado
             OrdenarRitmo.shared.ordenado(fotos: true)   // el Ritmo cuenta desde aquí y el aviso de respaldo se corre
-            aviso = "Listo: en Fotos › Álbumes están las carpetas «\(R.carpetaPorAnio)» y «\(R.carpetaPorTipo)» y el álbum «\(R.albumParaRevisar)». Tus fotos siguen en su lugar: un álbum no ocupa espacio."
+            formaArmada = fm
+            aviso = R.avisoOrdenado(fm)
+            pesarResto()
         } catch {
             guard !Task.isCancelled, !b.on else { return }
             paso = .fallo("No pude armar los álbumes: \(error.localizedDescription)")
+        }
+    }
+
+    /// Después de ordenar, sin que nadie espere: pesa de verdad las que quedaron por cálculo (para que «X GB» sea exacto) y
+    /// lo guarda por partes. Las sugerencias ya tenían su peso de verdad. Se para si empieza otro orden (BanderaParar).
+    private func pesarResto() {
+        let ids = fotos.filter { !$0.pesoExacto }.map { $0.id }, b = parar
+        guard !ids.isEmpty else { return }
+        Task {
+            let pesos = await Task.detached(priority: .utility) { () -> [String: Int64] in
+                var r: [String: Int64] = [:]
+                var i = 0
+                while i < ids.count && !b.on {
+                    r.merge(OrdenarFotos.pesar(Array(ids[i..<min(i + 4000, ids.count)]), parar: b)) { $1 }
+                    i += 4000
+                }
+                return r
+            }.value
+            guard !b.on, !self.paso.trabajando, !pesos.isEmpty else { return }
+            OrdenarFotos.aplicar(pesos, a: &self.fotos)
+            self.resumen = R.resumen(self.fotos)
         }
     }
 
@@ -272,14 +325,18 @@ final class OrdenarFotos: ObservableObject {
         PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: .smartAlbumSelfPortraits, options: nil).enumerateObjects { c, _, _ in
             PHAsset.fetchAssets(in: c, options: OrdenarFotos.todas()).enumerateObjects { a, _, _ in selfies.insert(a.localIdentifier) }
         }
-        let tipos = leerTipos()
+        let tipos = leerTipos(), pesos = leerPesos()
         let total = todos.count
         var r: [R.Foto] = []
         r.reserveCapacity(total)
         progreso(0, total)
         todos.enumerateObjects { a, i, alto in
             if !parar.esperar() { alto.pointee = true; return }
-            var f = R.Foto(id: a.localIdentifier, fecha: a.creationDate, bytes: bytes(a), ancho: a.pixelWidth, alto: a.pixelHeight)
+            // Sin PHAssetResource aquí (lo lento): el peso guardado de antes o uno por cálculo (pesar lo afina después).
+            let real = pesos[a.localIdentifier]
+            let peso = real ?? R.pesoEstimado(esVideo: a.mediaType == .video, ancho: a.pixelWidth, alto: a.pixelHeight, duracion: a.duration)
+            var f = R.Foto(id: a.localIdentifier, fecha: a.creationDate, bytes: peso, ancho: a.pixelWidth, alto: a.pixelHeight)
+            f.pesoExacto = real != nil
             f.esVideo = a.mediaType == .video
             f.duracion = a.duration
             f.esCaptura = a.mediaSubtypes.contains(.photoScreenshot)
@@ -293,59 +350,106 @@ final class OrdenarFotos: ObservableObject {
             }
             if let t = tipos[a.localIdentifier] { f.tipoGuardado = t }
             r.append(f)
-            if i % 250 == 0 { progreso(i, total) }
+            if i % 1000 == 0 { progreso(i, total) }
         }
         progreso(total, total)
         return r
     }
 
-    /// Lo que ocupa una foto o un video en la fototeca: la suma de sus recursos (original, editado, el video de una Live).
-    /// PhotoKit no da el tamaño por API pública; «fileSize» de PHAssetResource se lee solo si existe. Si no, se estima por
-    /// píxeles (foto) o duración (video), para que la cuenta nunca diga 0.
-    nonisolated static func bytes(_ a: PHAsset) -> Int64 {
+    /// Lo que ocupa de verdad una foto o un video en la fototeca: la suma de sus recursos (original, editado, el video de una
+    /// Live). PhotoKit no da el tamaño por API pública; «fileSize» de PHAssetResource se lee solo si existe. nil si no se
+    /// pudo: se queda el peso por cálculo (OrdenarReglas.pesoEstimado), que nunca cuenta para llamar repetida a una foto.
+    /// Es una consulta lenta por foto: solo la usa `pesar`, para pocas y varias a la vez.
+    nonisolated static func pesoReal(_ a: PHAsset) -> Int64? {
         let sel = NSSelectorFromString("fileSize")
         var total: Int64 = 0
         for rec in PHAssetResource.assetResources(for: a) where rec.responds(to: sel) {
             if let n = rec.value(forKey: "fileSize") as? NSNumber { total += n.int64Value }
         }
-        if total > 0 { return total }
-        if a.mediaType == .video { return Int64(max(1, a.duration) * 1_000_000) }
-        return Int64(Double(a.pixelWidth * a.pixelHeight) * 0.25)
+        return total > 0 ? total : nil
     }
 
-    /// Vision en el teléfono (VNClassifyImageRequest) sobre una miniatura chica de cada foto. Sin internet: una foto que solo
-    /// está en iCloud sin miniatura en el teléfono queda como «Otros». Devuelve el tipo por foto.
-    nonisolated static func mirar(_ ids: [String], parar: BanderaParar, progreso: @escaping (Int, Int) -> Void) -> [String: R.TipoFoto] {
-        let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: todas())
-        let gestor = PHImageManager.default()
-        let op = PHImageRequestOptions()
-        op.isSynchronous = true
-        op.deliveryMode = .fastFormat
-        op.resizeMode = .fast
-        op.isNetworkAccessAllowed = false
-        var r: [String: R.TipoFoto] = [:]
-        let total = assets.count
-        assets.enumerateObjects { a, i, alto in
-            if !parar.esperar() { alto.pointee = true; return }
-            autoreleasepool {
-                var imagen: CGImage?
-                gestor.requestImage(for: a, targetSize: CGSize(width: 360, height: 360), contentMode: .aspectFit, options: op) { im, _ in
-                    imagen = im?.cgImage
-                }
-                guard let cg = imagen else { r[a.localIdentifier] = .otros; return }
-                let pedido = VNClassifyImageRequest()
-                let mano = VNImageRequestHandler(cgImage: cg, options: [:])
-                if (try? mano.perform([pedido])) != nil, let obs = pedido.results {
-                    let et = obs.prefix(12).filter { Double($0.confidence) >= R.confianzaMinima }.map { R.EtiquetaVision($0.identifier, Double($0.confidence)) }
-                    r[a.localIdentifier] = R.tipo(etiquetas: Array(et))
-                } else {
-                    r[a.localIdentifier] = .otros
-                }
+    /// El peso de verdad de estas fotos, varias a la vez (OrdenarReglas.tareasMirar), y lo guarda en Caches para la próxima.
+    nonisolated static func pesar(_ ids: [String], parar: BanderaParar) -> [String: Int64] {
+        var assets: [PHAsset] = []
+        assets.reserveCapacity(ids.count)
+        PHAsset.fetchAssets(withLocalIdentifiers: ids, options: todas()).enumerateObjects { a, _, _ in assets.append(a) }
+        guard !assets.isEmpty else { return [:] }
+        let reparto = Reparto<Int64>()
+        DispatchQueue.concurrentPerform(iterations: R.tareasMirar(nucleos: ProcessInfo.processInfo.activeProcessorCount)) { _ in
+            while parar.esperar() {
+                let i = reparto.siguiente()
+                guard i < assets.count else { break }
+                let a = assets[i]
+                _ = reparto.anotar(a.localIdentifier, autoreleasepool(invoking: { pesoReal(a) }))
             }
-            if i % 50 == 0 { progreso(i, total) }
         }
-        progreso(total, total)
+        let r = reparto.todo
+        if !r.isEmpty {
+            var todo = leerPesos()
+            todo.merge(r) { $1 }
+            guardarPesos(todo)
+        }
         return r
+    }
+
+    /// Pone el peso de verdad en las fotos que lo tienen.
+    nonisolated static func aplicar(_ pesos: [String: Int64], a fotos: inout [R.Foto]) {
+        for i in fotos.indices {
+            if let b = pesos[fotos[i].id] { fotos[i].bytes = b; fotos[i].pesoExacto = true }
+        }
+    }
+
+    /// Vision en el teléfono (VNClassifyImageRequest) sobre una miniatura chica de cada foto, varias a la vez (una tarea por
+    /// núcleo menos uno, como mucho 4: OrdenarReglas.tareasMirar), en el orden que llegan (de la más nueva a la más vieja).
+    /// Sin internet: una foto que solo está en iCloud sin miniatura en el teléfono queda como «Otros». Guarda lo visto (junto
+    /// con `base`, lo de antes) cada OrdenarReglas.guardarCada fotos y al final, aunque se pare. Devuelve el tipo por foto.
+    nonisolated static func mirar(_ ids: [String], base: [String: R.TipoFoto], parar: BanderaParar,
+                                  progreso: @escaping (Int, Int) -> Void) -> [String: R.TipoFoto] {
+        var porId: [String: PHAsset] = [:]
+        porId.reserveCapacity(ids.count)
+        PHAsset.fetchAssets(withLocalIdentifiers: ids, options: todas()).enumerateObjects { a, _, _ in porId[a.localIdentifier] = a }
+        let lista = ids.compactMap { porId[$0] }
+        let total = lista.count
+        let reparto = Reparto<R.TipoFoto>()
+        progreso(0, total)
+        DispatchQueue.concurrentPerform(iterations: R.tareasMirar(nucleos: ProcessInfo.processInfo.activeProcessorCount)) { _ in
+            // Cada tarea con su pedido de Vision y sus opciones (se reusan foto tras foto).
+            let gestor = PHImageManager.default()
+            let op = PHImageRequestOptions()
+            op.isSynchronous = true
+            op.deliveryMode = .fastFormat
+            op.resizeMode = .fast
+            op.isNetworkAccessAllowed = false
+            let pedido = VNClassifyImageRequest()
+            while parar.esperar() {
+                let i = reparto.siguiente()
+                guard i < total else { break }
+                let a = lista[i]
+                let t = autoreleasepool(invoking: { clasificar(a, gestor: gestor, op: op, pedido: pedido) })
+                let (h, copia) = reparto.anotar(a.localIdentifier, t, cada: R.guardarCada)
+                if h % 50 == 0 { progreso(h, total) }
+                if let copia { guardarTipos(base.merging(copia) { $1 }) }
+            }
+        }
+        let r = reparto.todo
+        if !r.isEmpty { guardarTipos(base.merging(r) { $1 }) }
+        if !parar.on { progreso(total, total) }
+        return r
+    }
+
+    /// El tipo de una foto según Vision, con una miniatura de 299 px (antes 360: menos que decodificar por foto).
+    nonisolated private static func clasificar(_ a: PHAsset, gestor: PHImageManager, op: PHImageRequestOptions,
+                                               pedido: VNClassifyImageRequest) -> R.TipoFoto {
+        var imagen: CGImage?
+        gestor.requestImage(for: a, targetSize: CGSize(width: 299, height: 299), contentMode: .aspectFit, options: op) { im, _ in
+            imagen = im?.cgImage
+        }
+        guard let cg = imagen else { return .otros }
+        let mano = VNImageRequestHandler(cgImage: cg, options: [:])
+        guard (try? mano.perform([pedido])) != nil, let obs = pedido.results else { return .otros }
+        let et = obs.prefix(12).filter { Double($0.confidence) >= R.confianzaMinima }.map { R.EtiquetaVision($0.identifier, Double($0.confidence)) }
+        return R.tipo(etiquetas: Array(et))
     }
 
     // MARK: - Lo que Vision ya vio (solo en este teléfono, en Caches; no va a iCloud ni al Hub)
@@ -360,11 +464,36 @@ final class OrdenarFotos: ObservableObject {
         return m
     }
 
-    nonisolated static func guardarTipos(_ fotos: [R.Foto]) {
+    /// Los tipos ya sabidos de estas fotos (de un análisis anterior o de este).
+    nonisolated static func tipos(de fotos: [R.Foto]) -> [String: R.TipoFoto] {
         var m: [String: R.TipoFoto] = [:]
+        m.reserveCapacity(fotos.count)
         for f in fotos { if let t = f.tipoGuardado { m[f.id] = t } }
+        return m
+    }
+
+    /// Hasta el primer desbloqueo (no «complete»): de noche, con el iPhone bloqueado, el orden sola (OrdenarRitmo) también
+    /// lo lee y no vuelve a mirar todo. Solo son ids de PhotoKit con un tipo o un número: ninguna foto.
+    nonisolated static func guardarTipos(_ m: [String: R.TipoFoto]) {
         guard let u = archivoTipos, let d = try? JSONEncoder().encode(m) else { return }
-        try? d.write(to: u, options: [.atomic, .completeFileProtection])
+        try? d.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    /// El peso de verdad ya medido de cada foto (solo en este teléfono, en Caches). Si una foto se edita, su peso puede quedar
+    /// un poco viejo hasta que se borre la caché: solo cambia la cuenta de «X GB», nunca qué se sugiere de más.
+    nonisolated private static var archivoPesos: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("ordenar-pesos.json")
+    }
+
+    nonisolated static func leerPesos() -> [String: Int64] {
+        guard let u = archivoPesos, let d = try? Data(contentsOf: u),
+              let m = try? JSONDecoder().decode([String: Int64].self, from: d) else { return [:] }
+        return m
+    }
+
+    nonisolated static func guardarPesos(_ m: [String: Int64]) {
+        guard let u = archivoPesos, let d = try? JSONEncoder().encode(m) else { return }
+        try? d.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     // MARK: - Álbumes
@@ -376,26 +505,24 @@ final class OrdenarFotos: ObservableObject {
         }
     }
 
-    nonisolated static func armarAlbumes(_ fotos: [R.Foto], revisar: [String], quitarDeRevisar: [String], parar: BanderaParar,
-                                         progreso: @escaping (Int, Int) -> Void) throws {
-        var porAnio: [String: [String]] = [:], porTipo: [R.TipoFoto: [String]] = [:]
-        for f in fotos {
-            porAnio[R.album(anio: f.fecha), default: []].append(f.id)
-            porTipo[R.tipo(f), default: []].append(f.id)
-        }
-        let total = fotos.count * 2 + revisar.count
+    /// Arma los álbumes de la forma (OrdenarReglas.albumes: carpeta › … › álbum; las carpetas se buscan o se crean una vez)
+    /// y el álbum «Para revisar». Nunca borra fotos ni álbumes: solo agrega lo que falta.
+    nonisolated static func armarAlbumes(_ fotos: [R.Foto], forma: R.Forma, revisar: [String], quitarDeRevisar: [String],
+                                         parar: BanderaParar, progreso: @escaping (Int, Int) -> Void) throws {
+        let albumes = R.albumes(fotos, forma: forma)
+        let total = albumes.reduce(0) { $0 + $1.ids.count } + revisar.count
         var hechas = 0
-        let anios = try carpeta(R.carpetaPorAnio)
-        let tipos = try carpeta(R.carpetaPorTipo)
-        for a in porAnio.keys.sorted(by: >) {
+        var carpetas: [[String]: PHCollectionList] = [:]
+        for (ruta, ids) in albumes {
             guard parar.esperar() else { throw CancellationError() }
-            try agregar(porAnio[a]!, a: try album(a, en: anios))
-            hechas += porAnio[a]!.count; progreso(hechas, total)
-        }
-        for t in R.TipoFoto.allCases {
-            guard let ids = porTipo[t], !ids.isEmpty else { continue }
-            guard parar.esperar() else { throw CancellationError() }
-            try agregar(ids, a: try album(t.album, en: tipos))
+            var lista: PHCollectionList? = nil
+            for k in 1..<ruta.count {
+                let r = Array(ruta[0..<k])
+                if let c = carpetas[r] { lista = c; continue }
+                let c = try carpeta(ruta[k - 1], en: lista)
+                carpetas[r] = c; lista = c
+            }
+            try agregar(ids, a: try album(ruta[ruta.count - 1], en: lista))
             hechas += ids.count; progreso(hechas, total)
         }
         let rev = try album(R.albumParaRevisar, en: nil)
@@ -407,16 +534,19 @@ final class OrdenarFotos: ObservableObject {
         progreso(total, total)
     }
 
-    /// La carpeta de álbumes con ese título (la busca; si no está, la crea).
-    nonisolated private static func carpeta(_ titulo: String) throws -> PHCollectionList {
+    /// La carpeta de álbumes con ese título dentro de otra (o de primer nivel si `en` es nil); si no está, la crea ahí.
+    nonisolated private static func carpeta(_ titulo: String, en lista: PHCollectionList?) throws -> PHCollectionList {
+        let hijos: PHFetchResult<PHCollection> = lista.map { PHCollection.fetchCollections(in: $0, options: nil) } ?? PHCollectionList.fetchTopLevelUserCollections(with: nil)
         var hallada: PHCollectionList?
-        PHCollectionList.fetchTopLevelUserCollections(with: nil).enumerateObjects { c, _, alto in
+        hijos.enumerateObjects { c, _, alto in
             if let l = c as? PHCollectionList, l.localizedTitle == titulo { hallada = l; alto.pointee = true }
         }
         if let l = hallada { return l }
         var id: String?
         try PHPhotoLibrary.shared().performChangesAndWait {
-            id = PHCollectionListChangeRequest.creationRequestForCollectionList(withTitle: titulo).placeholderForCreatedCollectionList.localIdentifier
+            let ph = PHCollectionListChangeRequest.creationRequestForCollectionList(withTitle: titulo).placeholderForCreatedCollectionList
+            id = ph.localIdentifier
+            if let l = lista { PHCollectionListChangeRequest(for: l)?.addChildCollections([ph] as NSArray) }
         }
         guard let id, let l = PHCollectionList.fetchCollectionLists(withLocalIdentifiers: [id], options: nil).firstObject else { throw Fallo.noSeCreo(titulo) }
         return l
@@ -440,17 +570,18 @@ final class OrdenarFotos: ObservableObject {
         return a
     }
 
-    /// Agrega las fotos que faltan en el álbum, de 400 en 400 (agregar no copia ni mueve la foto).
+    /// Agrega las fotos que faltan en el álbum, de 1 000 en 1 000 (agregar no copia ni mueve la foto; antes de 400 en 400:
+    /// menos cambios a la fototeca, cada uno con su espera).
     nonisolated private static func agregar(_ ids: [String], a album: PHAssetCollection) throws {
         var ya = Set<String>()
         PHAsset.fetchAssets(in: album, options: todas()).enumerateObjects { a, _, _ in ya.insert(a.localIdentifier) }
         let faltan = ids.filter { !ya.contains($0) }
         var i = 0
         while i < faltan.count {
-            let parte = Array(faltan[i..<min(i + 400, faltan.count)])
+            let parte = Array(faltan[i..<min(i + 1000, faltan.count)])
             let assets = PHAsset.fetchAssets(withLocalIdentifiers: parte, options: todas())
             try PHPhotoLibrary.shared().performChangesAndWait { PHAssetCollectionChangeRequest(for: album)?.addAssets(assets) }
-            i += 400
+            i += 1000
         }
     }
 }
@@ -469,6 +600,34 @@ final class MiniaturasFotos {
         gestor.requestImage(for: a, targetSize: CGSize(width: lado * 3, height: lado * 3), contentMode: .aspectFill, options: op) { im, _ in
             DispatchQueue.main.async { listo(im) }
         }
+    }
+}
+
+/// El trabajo repartido entre varias tareas a la vez (OrdenarFotos.pesar y OrdenarFotos.mirar): cuál foto sigue (cada una
+/// sale una sola vez) y lo que ya salió. Un candado para todo: las tareas nunca escriben a la vez.
+final class Reparto<V>: @unchecked Sendable {
+    private let candado = NSLock()
+    private var proxima = 0
+    private var hechas = 0
+    private var valores: [String: V] = [:]
+
+    func siguiente() -> Int {
+        candado.lock(); defer { candado.unlock() }
+        proxima += 1
+        return proxima - 1
+    }
+
+    /// Anota lo de una foto (nil: solo la cuenta). Devuelve cuántas van y, cada `cada` fotos, una copia de lo anotado.
+    func anotar(_ id: String, _ v: V?, cada: Int = 0) -> (hechas: Int, copia: [String: V]?) {
+        candado.lock(); defer { candado.unlock() }
+        if let v { valores[id] = v }
+        hechas += 1
+        return (hechas, cada > 0 && hechas % cada == 0 ? valores : nil)
+    }
+
+    var todo: [String: V] {
+        candado.lock(); defer { candado.unlock() }
+        return valores
     }
 }
 
