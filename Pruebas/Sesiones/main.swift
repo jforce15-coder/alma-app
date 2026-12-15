@@ -50,7 +50,7 @@ do {
     revisa(S.pasoSeguro(enfocado: false, pausa: false, corriendo: false, lista: true), "sin foco, sin pausa, sin paso y lista: paso seguro")
     revisa(!S.pasoSeguro(enfocado: true, pausa: false, corriendo: false, lista: true) && !S.pasoSeguro(enfocado: false, pausa: true, corriendo: false, lista: true) && !S.pasoSeguro(enfocado: false, pausa: false, corriendo: true, lista: true), "un campo enfocado, una pausa o un paso corriendo no es seguro")
     revisa(S.aparato(esPad: true) == .ipad && S.aparato(esPad: false) == .iphone, "iPad o iPhone")
-    revisa(S.cada(3) == 3 && S.cada(nil) == 20 && S.cada(0.1) == 2 && S.cada(900) == 60, "el latido: lo que dice el Hub, entre 2 y 60 s")
+    revisa(S.cada(3) == 3 && S.cada(nil) == 20 && S.cada(0.1) == 2 && S.cada(900) == 20, "el latido: lo que dice el Hub, entre 2 y 20 s (el Hub da por inactivo a los 45 s)")
     revisa(S.despierta(tuyo: true, activos: true, corriendo: false, cada: 20) && S.despierta(tuyo: false, activos: false, corriendo: true, cada: 20) && S.despierta(tuyo: true, activos: false, corriendo: false, cada: 3), "la pantalla no se duerme con un pedido abierto, con un paso corriendo o con el latido rápido")
     revisa(!S.despierta(tuyo: true, activos: false, corriendo: false, cada: 20) && !S.despierta(tuyo: true, activos: false, corriendo: false, cada: 60), "en reposo vuelve el bloqueo automático")
     revisa(!S.despierta(tuyo: false, activos: true, corriendo: false, cada: 3), "si trabaja el otro aparato, este se puede dormir")
@@ -181,6 +181,7 @@ do {
 // El latido no depende del paso ni de un aviso del sistema
 do {
     revisa(S.late(.activa) && S.late(.inactiva) && !S.late(.fondo), "late con la app en la pantalla, también con un aviso del sistema encima; en segundo plano no")
+    revisa(S.alFrente(.activa) && !S.alFrente(.inactiva) && !S.alFrente(.fondo) && (S.noDisponible["no_disponible"] as? Bool) == true, "un paso solo corre con la app al frente; si no, vuelve con no_disponible")
     revisa(S.trabada(sinSenal: 10, vigiaTarde: 0, enPantalla: true) && S.trabada(sinSenal: 40, vigiaTarde: 0.3, enPantalla: true), "10 s sin señal del hilo de la pantalla: trabada")
     revisa(!S.trabada(sinSenal: 4, vigiaTarde: 0, enPantalla: true), "una pausa corta no es una trabada")
     revisa(!S.trabada(sinSenal: 300, vigiaTarde: 300, enPantalla: true), "si el propio vigía llegó tarde (iOS congeló la app entera), no es una trabada")

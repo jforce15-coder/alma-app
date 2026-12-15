@@ -807,6 +807,8 @@ final class SesionesAgentes: ObservableObject {
     private func correr(_ p: [String: Any]) {
         guard let id = p["id"] as? String, let rol = SesionesReglas.Rol(rawValue: p["rol"] as? String ?? ""), let tab = pestana(rol) else { return }
         let accion = p["accion"] as? String ?? "", datos = p["datos"] as? [String: Any] ?? [:]
+        // La app al fondo no lo intenta: vuelve al Hub con no_disponible (SesionesReglas.alFrente).
+        if !tab.corriendo, !SesionesReglas.alFrente(vida) { resultado(SesionesReglas.noDisponible, id: id); return }
         switch SesionesReglas.entrega(id: id, enCurso: tab.corriendo ? (enCurso[rol] ?? "") : nil) {
         case .repetida: return
         case .ocupada:

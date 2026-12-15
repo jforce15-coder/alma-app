@@ -181,10 +181,11 @@ enum SesionesReglas {
         !enfocado && !pausa && !corriendo && lista
     }
 
-    /// Cada cuánto late la app: lo que dice el Hub (3 s con Los 4 activos, 20 s sin ellos), entre 2 y 60 s.
+    /// Cada cuánto late la app: lo que dice el Hub (3 s con Los 4 activos, 20 s sin ellos), entre 2 y 20 s. Nunca más de
+    /// 20 s (Mejora de navegación, 15-dic-2026): el Hub da por inactivo al aparato que no late en 45 s (sesiones.js).
     static let latidoActivo: TimeInterval = 3
     static let latidoQuieto: TimeInterval = 20
-    static func cada(_ hub: Double?) -> TimeInterval { min(60, max(2, hub ?? latidoQuieto)) }
+    static func cada(_ hub: Double?) -> TimeInterval { min(latidoQuieto, max(2, hub ?? latidoQuieto)) }
     /// La pantalla no se duerme mientras los 4 trabajan en este aparato (Juan, 13-dic-2026: «tengo a los 4 haciendo nada»:
     /// el iPad se bloqueaba solo a los 2 o 3 minutos y, con la app fuera de la pantalla, las pestañas se detienen). Despierta
     /// si una pestaña corre un paso, o si el turno es de este aparato y hay un pedido abierto o el Hub pide el latido rápido
@@ -248,6 +249,11 @@ enum SesionesReglas {
     /// las pestañas siguen trabajando. En segundo plano no: iOS las detiene.
     enum Vida: Equatable { case activa, inactiva, fondo }
     static func late(_ v: Vida) -> Bool { v != .fondo }
+    /// ¿Se corre el paso que llegó? Solo con la app al frente (Mejora de navegación, 15-dic-2026: «abrir airbnb.com» fallaba
+    /// con «la app salió de la pantalla»). Si no, la app no lo intenta: lo devuelve con no_disponible y el Hub lo reencola
+    /// (al otro aparato si es un «abrir»; si no, espera a que esta app vuelva), sin contarlo como error.
+    static func alFrente(_ v: Vida) -> Bool { v == .activa }
+    static let noDisponible: [String: Any] = ["ok": false, "no_disponible": true]
 
     /// El vigía del latido corre en otro hilo: cada `vigiaCada` s mira cuánto hace que el hilo de la pantalla dio señal.
     /// Trabada = `trabadaTras` s sin señal con la app en la pantalla. Si el propio vigía llegó tarde (iOS congeló la app
