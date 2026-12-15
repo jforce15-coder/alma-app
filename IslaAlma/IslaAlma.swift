@@ -14,9 +14,16 @@ import WidgetKit
 /// Movimiento (Apple): la isla no corre bucles propios. Se mueve al cambiar el contenido (las barras suben y bajan, el disco
 /// gira un trecho, la línea entra empujando y los números cambian con su transición; cada animación dura 2 s como mucho) y
 /// con los relojes del sistema (la cuenta del Moment y el tiempo de la llamada), que sí avanzan solos.
+/// Los controles de Alma en el Centro de control (ControlesAlma.swift) van aquí también, solo desde iOS 18.
 @main
 struct IslaAlmaPaquete: WidgetBundle {
-    var body: some Widget { IslaAlmaActividad() }
+    var body: some Widget {
+        IslaAlmaActividad()
+        if #available(iOS 18.0, *) {
+            ControlesAlmaUno().body
+            ControlesAlmaDos().body
+        }
+    }
 }
 
 struct IslaAlmaActividad: Widget {
