@@ -72,6 +72,8 @@ do {
     revisa(R.detalleSobra(s, sin: Set((0..<121).map { "r\($0)" } + (0..<77).map { "c\($0)" })) == "214 fotos: 214 repetidas. Tú decides cuáles se van.", "lo guardado (corazón) ya no cuenta")
     revisa(R.detalleSobra([O.Sugerencia(id: "x", motivo: .capturaVieja, bytes: 1)]) == "1 foto: 1 captura de hace más de 30 días. Tú decides cuáles se van.", "una sola, en singular")
     revisa(R.detalleSobra([]) == "No sobra nada: todo quedó en su lugar.", "sin nada que sobre lo dice")
+    let conDescargas = [O.Sugerencia(id: "c", motivo: .capturaVieja, bytes: 1), O.Sugerencia(id: "d1", motivo: .descargaVieja, bytes: 1), O.Sugerencia(id: "d2", motivo: .descargaVieja, bytes: 1)]
+    revisa(R.detalleSobra(conDescargas) == "3 fotos: 1 captura de hace más de 30 días y 2 descargas viejas. Tú decides cuáles se van.", "las descargas viejas también se cuentan")
     revisa(R.libera(bytes: 6_200_000_000) == "Libera 6,2 GB", "«Libera 6,2 GB»")
     revisa(R.tituloVaciar(cantidad: 412) == "412 fotos en Eliminado" && R.tituloVaciar(cantidad: 1) == "1 foto en Eliminado", "«412 fotos en Eliminado»")
     revisa(R.textoVaciar(bytes: 6_200_000_000).contains("vacía Eliminado en Fotos") && R.textoVaciar(bytes: 6_200_000_000).contains("6,2 GB"), "recuerda vaciar Eliminado para liberar el espacio")

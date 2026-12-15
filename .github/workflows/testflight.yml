@@ -389,6 +389,15 @@ jobs:
           # Leer rápido (Juan, 15-dic-2026): PHAssetResource (una consulta lenta por foto) solo en pesoReal, y pesoReal solo
           # desde pesar (pocas fotos y varias a la vez), nunca foto por foto al leer.
           [ "$(grep -c 'PHAssetResource.assetResources' Alma/OrdenarFotos.swift)" = "1" ] && [ "$(grep -c 'pesoReal(' Alma/OrdenarFotos.swift)" = "2" ] || { echo "::error file=Alma/OrdenarFotos.swift::El peso de verdad (PHAssetResource) va solo en pesoReal y solo lo llama pesar: leer usa el peso guardado o OrdenarReglas.pesoEstimado."; exit 1; }
+          # Limpieza segura (Juan, 15-dic-2026: «NUNCA se borran arte, fotos bonitas, paisajes, fotografías ni fotos de
+          # personas»): sugerir eliminar una foto va por UNA sola puerta, OrdenarReglas.sugerencia, que pregunta protegida(.
+          N=$(grep -rn 'Sugerencia(id:' Alma/ | wc -l | tr -d ' ')
+          if [ "$N" != "1" ] || ! grep -n 'Sugerencia(id:' Alma/OrdenarReglas.swift | grep -q 'protegida(f)'; then
+            echo "::error file=Alma/OrdenarReglas.swift::Sugerir eliminar una foto va por una sola puerta: OrdenarReglas.sugerencia(f, motivo), que pregunta protegida(f) en la misma línea. Hay $N «Sugerencia(id:» en Alma/. Usa sugerencia(f, motivo) en lugar de armar otra Sugerencia."; exit 1
+          fi
+          grep -q 'let s = sugerencia(f, m)' Alma/OrdenarReglas.swift || { echo "::error file=Alma/OrdenarReglas.swift::OrdenarReglas.sugerencias pone cada foto con sugerencia(f, m), la puerta que pregunta protegida(f)."; exit 1; }
+          # El índice de fotos: en Application Support, fuera del respaldo de iCloud (isExcludedFromBackup), solo en el teléfono.
+          grep -q 'applicationSupportDirectory' Alma/OrdenarFotos.swift && [ "$(grep -c 'isExcludedFromBackup = true' Alma/OrdenarFotos.swift)" -ge 2 ] || { echo "::error file=Alma/OrdenarFotos.swift::El índice de fotos vive en Application Support y se marca fuera del respaldo de iCloud (isExcludedFromBackup = true en la carpeta y en cada escritura)."; exit 1; }
           xcrun swiftc Alma/OrdenarReglas.swift Pruebas/Ordenar/main.swift -o /tmp/ordenar
           /tmp/ordenar
 
@@ -1262,6 +1271,8 @@ jobs:
             || { echo "::error file=Alma/AlmaApp.swift::.onOpenURL no pasa el enlace por SalaReglas.desdeEnlace: alma://sala no abriría la pantalla Sala."; exit 1; }
           grep -q 'SalaReglas.esSala(u)' Alma/Navegador.swift \
             || { echo "::error file=Alma/Navegador.swift::Navegador.decidir no manda la Sala del Hub a su pantalla (se abriría con barras)."; exit 1; }
+          grep -q 'SalaReglas.desdeEnlace(u)' Alma/ControlesAbre.swift \
+            || { echo "::error file=Alma/ControlesAbre.swift::El control «Sala» del Centro de control tiene que abrir la pantalla Sala (SalaReglas.desdeEnlace), no la pestaña de Alma."; exit 1; }
           grep -q 'SalaVista(direccion:' Alma/ContentView.swift \
             || { echo "::error file=Alma/ContentView.swift::ContentView no abre SalaVista con .abrirSala."; exit 1; }
           grep -q 'SalaReglas.concedeMedios(' Alma/SalaVista.swift && ! grep -q 'Avisos.permiso' Alma/SalaVista.swift \
@@ -1299,6 +1310,42 @@ jobs:
             || { echo "::error file=Alma/ModoAliceVista.swift::La pantalla del Modo Alice ya no lo enciende al aparecer: el botón de Acción la abriría apagada."; exit 1; }
           xcrun swiftc Alma/AccionRapidaReglas.swift Pruebas/AccionRapida/main.swift -o /tmp/accion-rapida
           /tmp/accion-rapida
+
+      # Los controles de Alma en el Centro de control (Juan, 15-dic-2026; iOS 18): qué controles hay y qué abre cada uno, en
+      # un solo lugar (ControlesReglas). Aquí: que cada control de la regla tenga su botón en la extensión y esté en el paquete,
+      # que el intent vaya en la app y en la extensión (Apple lo pide para abrir la app) sin tocar la app desde la extensión,
+      # que la app lo reciba por los caminos de siempre (AccionRapida, .onOpenURL) y que el símbolo de Alma esté en el catálogo.
+      - name: Probar Controles
+        if: env.SUBIR != 'true'
+        run: |
+          casos=$(awk '/enum Control: String/,/^    }/' Alma/ControlesReglas.swift | grep -oE '^ +case [a-z]+' | awk '{print $2}')
+          [ "$(echo "$casos" | wc -w | tr -d ' ')" -ge 1 ] || { echo "::error file=Alma/ControlesReglas.swift::No encuentro los casos de ControlesReglas.Control."; exit 1; }
+          for c in $casos; do
+            grep -q "BotonAlma.configuracion(\.$c)" IslaAlma/ControlesAlma.swift \
+              || { echo "::error file=IslaAlma/ControlesAlma.swift::El control «$c» de ControlesReglas no tiene su botón (BotonAlma.configuracion(.$c)): no saldría en el Centro de control."; exit 1; }
+          done
+          for t in $(grep -oE 'struct Control[A-Za-z]+: ControlWidget' IslaAlma/ControlesAlma.swift | awk '{print $2}' | tr -d ':'); do
+            grep -qE "^ +$t\(\)$" IslaAlma/ControlesAlma.swift \
+              || { echo "::error file=IslaAlma/ControlesAlma.swift::$t no está en ControlesAlmaUno ni ControlesAlmaDos: no saldría en el Centro de control."; exit 1; }
+          done
+          grep -q 'ControlesAlmaUno().body' IslaAlma/IslaAlma.swift && grep -q 'ControlesAlmaDos().body' IslaAlma/IslaAlma.swift \
+            || { echo "::error file=IslaAlma/IslaAlma.swift::IslaAlmaPaquete no lleva los controles (ControlesAlmaUno y ControlesAlmaDos)."; exit 1; }
+          grep -q -- '- Alma/ControlesReglas.swift' project.yml && grep -q -- '- Alma/ControlesIntent.swift' project.yml && grep -q 'SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) ISLA_ALMA' project.yml \
+            || { echo "::error file=project.yml::La extensión IslaAlma lleva Alma/ControlesReglas.swift, Alma/ControlesIntent.swift y la bandera ISLA_ALMA."; exit 1; }
+          grep -q 'openAppWhenRun: Bool = true' Alma/ControlesIntent.swift && grep -q '#if !ISLA_ALMA' Alma/ControlesIntent.swift \
+            || { echo "::error file=Alma/ControlesIntent.swift::ControlAlmaIntent abre la app (openAppWhenRun) y en la extensión no toca nada de la app (#if !ISLA_ALMA)."; exit 1; }
+          grep -q 'AccionRapida.cuandoEsteLista' Alma/ControlesAbre.swift && grep -q 'AlmaApp.abrirEnlace(u, nav)' Alma/ControlesAbre.swift \
+            || { echo "::error file=Alma/ControlesAbre.swift::Los controles esperan a que la app esté lista (AccionRapida.cuandoEsteLista) y abren los enlaces por el mismo camino de .onOpenURL (AlmaApp.abrirEnlace)."; exit 1; }
+          grep -q '.onOpenURL { u in AlmaApp.abrirEnlace(u, navegador) }' Alma/AlmaApp.swift && grep -q 'ControlesAbre.hacer(a, navegador)' Alma/AlmaApp.swift \
+            || { echo "::error file=Alma/AlmaApp.swift::.onOpenURL pasa por AlmaApp.abrirEnlace y la app recibe los controles (.controlAlma → ControlesAbre.hacer)."; exit 1; }
+          grep -q 'CamaraEnVivo.tipoAlAbrir = ControlesReglas.tipoCamara(u)' Alma/AlmaApp.swift && grep -q 'tomarTipoPedido()' Alma/CamaraEnVivo.swift \
+            || { echo "::error::El control «Moment» abre la Cámara en Moments: alma://camara?tipo=moments (AlmaApp) y la cámara lo toma al aparecer (CamaraEnVivo)."; exit 1; }
+          simbolo=$(grep -oE 'simboloAlma = "[^"]+"' Alma/ControlesReglas.swift | sed -E 's/.*"(.*)"/\1/')
+          test -s "IslaAlma/Assets.xcassets/$simbolo.symbolset/$simbolo.svg" && grep -q "\"$simbolo.svg\"" "IslaAlma/Assets.xcassets/$simbolo.symbolset/Contents.json" \
+            || { echo "::error::Falta el símbolo propio de Alma ($simbolo.symbolset) en IslaAlma/Assets.xcassets: el control «Alma» saldría sin símbolo."; exit 1; }
+          grep -q 'PortadaAlma.con(' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::La voz pone la portada de Alma en Reproduciendo (PortadaAlma.con)."; exit 1; }
+          xcrun swiftc Alma/ControlesReglas.swift Pruebas/Controles/main.swift -o /tmp/controles
+          /tmp/controles
 
       # Temporizadores con Alma (Juan, 12-dic-2026): se piden por voz o chat; en casa (el celular ve las bocinas de Google Home
       # en su Wi-Fi) la bocina cuenta y suena aunque el celular duerma; afuera, la notificación con sonido del celular. El halo
@@ -1447,6 +1494,10 @@ jobs:
           test -x "$ISLA/IslaAlma" || { echo "::error::Alma.app no trae PlugIns/IslaAlma.appex (Actividades en vivo)."; exit 1; }
           [ "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$ISLA/Info.plist")" = "com.apple.widgetkit-extension" ] \
             || { echo "::error::IslaAlma.appex no es una extensión de widgets."; exit 1; }
+          # Los controles del Centro de control: el símbolo propio de Alma va compilado en la extensión; la portada de
+          # «Reproduciendo» (PortadaAlma) es la foto de Alma dentro de la app.
+          test -s "$ISLA/Assets.car" || { echo "::error::IslaAlma.appex no trae su catálogo (Assets.car) con el símbolo de Alma de los controles."; exit 1; }
+          test -s "$APP/alma-foto.png" || { echo "::error::Alma.app no trae alma-foto.png (la portada de Alma en Reproduciendo)."; exit 1; }
           [ "$(/usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$APP/Info.plist")" = "true" ] || { echo "::error::El Info.plist de Alma no trae NSSupportsLiveActivities."; exit 1; }
           test -d "$APP/Frameworks/OneSignalFramework.framework" || { echo "::error::Alma.app no trae OneSignalFramework."; exit 1; }
           test -d "$APP/Frameworks/SpotifyiOS.framework" || { echo "::error::Alma.app no trae SpotifyiOS (Spotify en la app)."; exit 1; }

@@ -46,24 +46,36 @@ struct AlmaApp: App {
                 // Enlace universal (Juan, 5-dic-2026): https://hub.spacioam.com/alma/… tocado en Mensajes, WhatsApp, Mail o Notas
                 // llega aquí (iOS lo manda a .onOpenURL) y se abre en esa página; otro dominio o ruta se ignora (EnlaceUniversalReglas).
                 // La Sala de Alma (SalaVista.swift): alma://sala?s=… o alma://abrir?u=<enlace de la sala> abre la pantalla Sala, sin barras.
-                .onOpenURL { u in
-                    if let s = SalaReglas.desdeEnlace(u) { NotificationCenter.default.post(name: .abrirSala, object: nil, userInfo: ["url": s]) }
-                    else if let d = EnlaceUniversalReglas.destino(u) { navegador.abrir(texto: d.absoluteString) }
-                    else if u.isFileURL { AlmaApp.recibirArchivo(u, navegador) }
-                    else if SpotifyReglas.esRedirect(u) { SpotifyAlma.shared.abrir(u) }
-                    else if SpotifyReglas.esPantalla(u) { NotificationCenter.default.post(name: .abrirSpotify, object: nil) }
-                    else if u.host?.lowercased() == "calle" { ModoCalle.shared.abrirEnlace(u) }
-                    else if u.host?.lowercased() == "alice" { NotificationCenter.default.post(name: .abrirAlice, object: nil) }   // Modo Alice (Hub #988)
-                    else if u.host?.lowercased() == "camara" { NotificationCenter.default.post(name: .abrirCamara, object: nil) }   // Cámara de Alma (CamaraVista.swift): directo a la cámara en vivo
-                    else if ActividadReglas.esIsla(u) { IslaActividades.abrir(u, navegador) }   // un toque en la isla (Actividades en vivo, IslaAlma)
-                    else if OrdenarReglas.esPantalla(u) { NotificationCenter.default.post(name: .abrirOrdenar, object: nil) }   // Ordenar el teléfono (OrdenarVista.swift)
-                    else { navegador.abrir(desdeEnlace: u) }
+                .onOpenURL { u in AlmaApp.abrirEnlace(u, navegador) }
+                // Un control de Alma en el Centro de control (ControlesAbre.swift): la acción de su ficha (ControlesReglas).
+                .onReceive(NotificationCenter.default.publisher(for: .controlAlma)) { n in
+                    if let a = n.object as? ControlesReglas.Accion { ControlesAbre.hacer(a, navegador) }
                 }
         }
     }
 }
 
 extension AlmaApp {
+    /// Un enlace que llega a la app (.onOpenURL), o el de un control del Centro de control (ControlesAbre): un solo camino.
+    @MainActor
+    static func abrirEnlace(_ u: URL, _ navegador: Navegador) {
+        if let s = SalaReglas.desdeEnlace(u) { NotificationCenter.default.post(name: .abrirSala, object: nil, userInfo: ["url": s]) }   // la pantalla Sala (SalaVista.swift)
+        else if let d = EnlaceUniversalReglas.destino(u) { navegador.abrir(texto: d.absoluteString) }
+        else if u.isFileURL { AlmaApp.recibirArchivo(u, navegador) }
+        else if SpotifyReglas.esRedirect(u) { SpotifyAlma.shared.abrir(u) }
+        else if SpotifyReglas.esPantalla(u) { NotificationCenter.default.post(name: .abrirSpotify, object: nil) }
+        else if u.host?.lowercased() == "calle" { ModoCalle.shared.abrirEnlace(u) }
+        else if u.host?.lowercased() == "alice" { NotificationCenter.default.post(name: .abrirAlice, object: nil) }   // Modo Alice (Hub #988)
+        else if u.host?.lowercased() == "camara" {   // Cámara de Alma (CamaraVista.swift): directo a la cámara en vivo
+            // alma://camara?tipo=moments (el control «Moment»): la cámara abre en ese tipo, lista para grabar.
+            CamaraEnVivo.tipoAlAbrir = ControlesReglas.tipoCamara(u).flatMap { MomentsReglas.Tipo(rawValue: $0) }
+            NotificationCenter.default.post(name: .abrirCamara, object: nil)
+        }
+        else if ActividadReglas.esIsla(u) { IslaActividades.abrir(u, navegador) }   // un toque en la isla (Actividades en vivo, IslaAlma)
+        else if OrdenarReglas.esPantalla(u) { NotificationCenter.default.post(name: .abrirOrdenar, object: nil) }   // Ordenar el teléfono (OrdenarVista.swift)
+        else { navegador.abrir(desdeEnlace: u) }
+    }
+
     /// Lee el archivo que iOS le pasó a la app (con permiso de acceso si viene de otra app) y lo deja cargado en el chat del
     /// inicio, como soltarlo en la pantalla. Lo que no sirve (tipo, tamaño) se dice en el chat. La copia de iOS se borra.
     static func recibirArchivo(_ u: URL, _ nav: Navegador) {

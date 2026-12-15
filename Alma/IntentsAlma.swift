@@ -23,12 +23,19 @@ struct PreguntarleAAlma: AppIntent {
     func perform() async throws -> some IntentResult {
         // La app recién se abre: un momento para que quede activa (el micrófono solo se abre con la app a la vista).
         if UIApplication.shared.applicationState != .active { try? await Task.sleep(nanoseconds: 800_000_000) }
+        Self.hablar(texto)
+        return .result()
+    }
+
+    /// Empieza la voz con Alma: sin texto, te escucha; con texto, ese es el primer mensaje. También la usan los controles
+    /// «Alma» y «Nota rápida» del Centro de control (ControlesAbre.swift).
+    @MainActor
+    static func hablar(_ texto: String?) {
         let v = VozNativa.shared
         // Sin sesión guardada, la app queda abierta en el inicio (ahí se entra) y no se llama.
-        guard v.puedeHablar else { return .result() }
+        guard v.puedeHablar else { return }
         let t = (texto ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if t.isEmpty { v.hablarDesdePantalla() } else { v.hablarAlOir(t) }
-        return .result()
     }
 }
 
