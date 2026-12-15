@@ -263,6 +263,9 @@ targets:
   # (ActivityKit). Dibuja lo que la app le pasa (ActividadAlma, ActividadReglas) con la roca de siempre (RocaAlma, una sola
   # roca). Sin permisos, sin App Group, sin red y sin SDK de terceros. La exportación la firma con su propio App ID
   # (com.spacioam.alma.isla) con -allowProvisioningUpdates, como NotifAlma.
+  # Los controles de Alma en el Centro de control (iOS 18, IslaAlma/ControlesAlma.swift) también van aquí: qué abre cada uno
+  # está en ControlesReglas y su intent (ControlesIntent.swift) va en la app y aquí (Apple lo pide para abrir la app); con la
+  # bandera ISLA_ALMA, aquí el intent no toca nada de la app. El símbolo propio de Alma (los ojos Λ) va en IslaAlma/Assets.xcassets.
   IslaAlma:
     type: app-extension
     platform: iOS
@@ -273,6 +276,8 @@ targets:
       - Alma/RocaAlma.swift
       - Alma/RocaTokens.swift
       - Alma/RocaPulso.swift
+      - Alma/ControlesReglas.swift
+      - Alma/ControlesIntent.swift
       # El tema insignia (la letra legible sobre la isla y la píldora de título): TemaReglas + Tema.
       - Alma/TemaReglas.swift
       - Alma/Tema.swift
@@ -281,6 +286,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.alma.isla
         PRODUCT_NAME: IslaAlma
         SKIP_INSTALL: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) ISLA_ALMA
     info:
       path: IslaAlma/Info.plist
       properties:

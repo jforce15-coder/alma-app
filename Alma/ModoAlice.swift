@@ -700,11 +700,11 @@ final class ModoAlice: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     private func infoBloqueo() {
         let n = detectar ? "Detecto el idioma" : "Oigo " + (AliceReglas.idioma(oigo)?.nombre ?? oigo)
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = PortadaAlma.con([
             MPMediaItemPropertyTitle: "Modo Alice",
             MPMediaItemPropertyArtist: estado == .pausado ? "En pausa · toca reproducir para seguir" : "Te estoy traduciendo · " + n,
             MPNowPlayingInfoPropertyPlaybackRate: estado == .escuchando ? 1.0 : 0.0
-        ]
+        ])
     }
 
     // MARK: - Idiomas

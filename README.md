@@ -5,6 +5,7 @@ Navegador con Alma integrada: abre cualquier página (las apps de Spacio AM, Git
 - **Visor** (`WKWebView`) con la misma sesión siempre: entras una vez a Spacio AM y queda.
 - **Burbuja de Alma** abajo a la derecha: abre `hub.spacioam.com/alma/` (chat y voz) con la página que estás viendo. En las páginas de Spacio AM no sale, porque ahí Alma ya vive en la roca.
 - **«Abrir en Alma»**: `alma://abrir?u=<enlace>` (atajo de Compartir de iOS).
+- **Controles de Alma** en el Centro de control (iOS 18): Alma, Moment, Jam Studio, Navegador, Mensajes, Modo calle, Traducir, Sala, Ordenar y Nota rápida. Qué abre cada uno: `Alma/ControlesReglas.swift`; los botones: `IslaAlma/ControlesAlma.swift`.
 - En la pantalla de inicio se llama **Alma**; la ficha de App Store Connect es «Alma by Spacio AM».
 
 ## Cómo se publica

@@ -37,6 +37,9 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     @Published private(set) var permiso: Bool? = CamaraEnVivo.leerPermiso()
     @Published private(set) var lista = false
     @Published private(set) var tipo: M.Tipo = .foto
+    /// El tipo con que abre la cámara la próxima vez (alma://camara?tipo=moments, el control «Moment» del Centro de control,
+    /// ControlesReglas): la vista lo toma una vez al aparecer (o al volver a pedirse con la cámara ya abierta).
+    static var tipoAlAbrir: M.Tipo?
     @Published private(set) var grabando = false
     @Published private(set) var desde: Date?
     @Published private(set) var zoomVisible: Double = 1
@@ -544,8 +547,11 @@ struct CamaraEnVivoVista: View {
         .statusBarHidden(true)
         .onAppear {
             camara.alTerminar = { recibir($0) }
+            tomarTipoPedido()
             camara.abrir()
         }
+        // Con la cámara ya abierta, otro pedido (el control «Moment»): pone su tipo.
+        .onReceive(NotificationCenter.default.publisher(for: .abrirCamara)) { _ in tomarTipoPedido() }
         .onDisappear { camara.cerrar() }
         // Otro rollo (el chip): lo que se grabe desde ahora entra a ese.
         .onChange(of: rolloId) { _, _ in camara.alTerminar = { recibir($0) } }
@@ -873,6 +879,13 @@ struct CamaraEnVivoVista: View {
         case .moments:
             if !camara.grabando { camara.grabar() }
         }
+    }
+
+    /// El tipo que pidió el control «Moment» (CamaraEnVivo.tipoAlAbrir), una sola vez; sin pedido, queda como estaba.
+    private func tomarTipoPedido() {
+        guard let t = CamaraEnVivo.tipoAlAbrir else { return }
+        CamaraEnVivo.tipoAlAbrir = nil
+        camara.poner(t)
     }
 
     private func recibir(_ h: CamaraEnVivo.Hecho) {

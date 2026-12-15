@@ -6,9 +6,10 @@ import UIKit
 /// El atajo «Modo Alice» (el botón de Acción) también pasa por aquí: .abrirAlice, lo mismo que alma://alice (ContentView pone
 /// ModoAliceVista, que enciende el Modo Alice al aparecer).
 /// Con la app cerrada, la acción queda pendiente hasta que la app está a la vista y su pantalla lista.
+/// Los controles del Centro de control (ControlesAbre.swift) esperan igual, con cuandoEsteLista.
 @MainActor
 enum AccionRapida {
-    private static var pendiente: AccionRapidaReglas.Destino?
+    private static var pendiente: (() -> Void)?
     private static var observador: NSObjectProtocol?
     /// Cuándo se conectó la ventana de la app (EscenaAlma): de ahí se cuenta si la pantalla ya está lista.
     static var ventanaConectada: Date?
@@ -16,10 +17,15 @@ enum AccionRapida {
     private static var segundosDesdeVentana: Double? { ventanaConectada.map { Date().timeIntervalSince($0) } }
 
     static func pedir(_ d: AccionRapidaReglas.Destino) {
+        cuandoEsteLista { NotificationCenter.default.post(name: d.aviso, object: nil) }
+    }
+
+    /// Hace `hacer` cuando la app está a la vista y su pantalla lista (ya, si lo está). Lo último pedido gana.
+    static func cuandoEsteLista(_ hacer: @escaping () -> Void) {
         let activa = UIApplication.shared.applicationState == .active
         switch AccionRapidaReglas.momento(activa: activa, segundosDesdeVentana: segundosDesdeVentana) {
-        case .en(let s): abrir(d, en: s)
-        case .alActivarse: pendiente = d; esperarActiva()
+        case .en(let s): hacerEn(s, hacer)
+        case .alActivarse: pendiente = hacer; esperarActiva()
         }
     }
 
@@ -36,15 +42,14 @@ enum AccionRapida {
         observador = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in
                 if let o = observador { NotificationCenter.default.removeObserver(o); observador = nil }
-                guard let d = pendiente else { return }
+                guard let h = pendiente else { return }
                 pendiente = nil
-                abrir(d, en: AccionRapidaReglas.esperaAlActivarse(segundosDesdeVentana: segundosDesdeVentana))
+                hacerEn(AccionRapidaReglas.esperaAlActivarse(segundosDesdeVentana: segundosDesdeVentana), h)
             }
         }
     }
 
-    private static func abrir(_ d: AccionRapidaReglas.Destino, en s: Double) {
-        let hacer = { NotificationCenter.default.post(name: d.aviso, object: nil) }
+    private static func hacerEn(_ s: Double, _ hacer: @escaping () -> Void) {
         if s <= 0 { hacer() } else { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: hacer) }
     }
 }
