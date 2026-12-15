@@ -841,6 +841,23 @@ jobs:
       # Alma en la isla (Hub Decisión 059; Juan, 14-dic-2026): en el navegador Alma vive en la isla. Escucha (minimizada o en
       # conferencia) del tamaño de la isla; acompaña (leyendo una página) crece poco. Los mismos números que la isla del Hub;
       # una sola Alma (la roca de la capa se esconde). Lógica pura y el cableado.
+      # Los 4 viven en la isla (Hub Decisión 061; Juan, 15-dic-2026: «salen siempre del Island Bar… cuando descansan van y se
+      # posicionan en el Island Bar, disponibles. De ahí salen y ahí se esconden»): una sola regla de por dónde salen y a dónde
+      # vuelven (LosCuatroIslaReglas) y una sola forma de pintarlos (LosCuatroIsla.punto). Una pantalla nueva que pinte a Los 4
+      # con sus colores por su cuenta (colorHex) aparecería sin salir de la isla: el paso la rechaza.
+      - name: Probar Los 4 en la isla
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Pruebas/LosCuatroIsla/main.swift -o /tmp/los4isla
+          /tmp/los4isla
+          # Quién puede leer los colores de Los 4: su fuente (SesionesReglas), la pieza (LosCuatroIsla), la lista de Sesiones,
+          # la isla con la app cerrada (IslaActividades) y la ventanita «Te toca a ti». OrdenarVista pasa a LosCuatroIsla en
+          # su propio PR (Ordenar: Los 4 trabajando); al pasarse, sale de esta lista.
+          FUERA=$(grep -rln 'colorHex' Alma | grep -v -e '^Alma/SesionesReglas.swift$' -e '^Alma/LosCuatroIsla.swift$' -e '^Alma/SesionesVista.swift$' -e '^Alma/IslaActividades.swift$' -e '^Alma/TeToca.swift$' -e '^Alma/OrdenarVista.swift$' || true)
+          if [ -n "$FUERA" ]; then
+            echo "::error::Los 4 salen de la isla y vuelven a ella (Hub Decisión 061): en $FUERA ponlos con LosCuatroIslaReglas.salir / volver y píntalos con LosCuatroIsla.punto, no con sus colores sueltos."; exit 1
+          fi
+          grep -q 'LosCuatroIslaReglas.Pose' Alma/LosCuatroIsla.swift || { echo "::error file=Alma/LosCuatroIsla.swift::LosCuatroIsla.punto pinta la pose de LosCuatroIslaReglas"; exit 1; }
       - name: Probar Alma en la isla
         if: env.SUBIR != 'true'
         run: |
