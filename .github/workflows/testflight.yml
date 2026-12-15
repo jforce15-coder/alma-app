@@ -1252,6 +1252,25 @@ jobs:
           xcrun swiftc Alma/EnlaceUniversalReglas.swift Pruebas/EnlaceUniversal/main.swift -o /tmp/enlace-universal
           /tmp/enlace-universal
 
+      # La Sala de Alma a pantalla completa (Juan, 15-dic-2026; Hub: Decisión 061): alma://sala?s=…, el Compartir de iOS y las
+      # páginas de la app que van a hub.spacioam.com/sala abren la pantalla Sala (SalaVista) sin barras; la cámara y el micrófono
+      # solo para la Sala del Hub. Aquí: las reglas (SalaReglas) y que la app las use donde entra y en el permiso.
+      - name: Probar Sala
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'SalaReglas.desdeEnlace(u)' Alma/AlmaApp.swift \
+            || { echo "::error file=Alma/AlmaApp.swift::.onOpenURL no pasa el enlace por SalaReglas.desdeEnlace: alma://sala no abriría la pantalla Sala."; exit 1; }
+          grep -q 'SalaReglas.esSala(u)' Alma/Navegador.swift \
+            || { echo "::error file=Alma/Navegador.swift::Navegador.decidir no manda la Sala del Hub a su pantalla (se abriría con barras)."; exit 1; }
+          grep -q 'SalaVista(direccion:' Alma/ContentView.swift \
+            || { echo "::error file=Alma/ContentView.swift::ContentView no abre SalaVista con .abrirSala."; exit 1; }
+          grep -q 'SalaReglas.concedeMedios(' Alma/SalaVista.swift && ! grep -q 'Avisos.permiso' Alma/SalaVista.swift \
+            || { echo "::error file=Alma/SalaVista.swift::La cámara y el micrófono de la Sala se conceden solo con SalaReglas.concedeMedios (solo hub.spacioam.com)."; exit 1; }
+          grep -q 'allowsInlineMediaPlayback = true' Alma/SalaVista.swift && grep -q 'mediaTypesRequiringUserActionForPlayback = \[\]' Alma/SalaVista.swift \
+            || { echo "::error file=Alma/SalaVista.swift::La Sala necesita video en la página y sin toque previo."; exit 1; }
+          xcrun swiftc Alma/SalaReglas.swift Pruebas/Sala/main.swift -o /tmp/sala
+          /tmp/sala
+
       # La Cámara desde la pantalla de inicio (Juan, 14-dic-2026): dejar apretado el ícono → «Cámara» (acción rápida de
       # project.yml) y el atajo de la app «Abrir la Cámara de Alma» (Siri, Atajos, Botón de Acción). Aquí: que el tipo de
       # project.yml sea el de la regla, que la escena de Alma reciba la acción, que el atajo esté en AtajosDeAlma y la regla.

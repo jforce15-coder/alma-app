@@ -45,8 +45,10 @@ struct AlmaApp: App {
                 // alma://ordenar (Ordenar el teléfono: fotos y archivos, OrdenarVista.swift) · alma://isla?tipo=… (un toque en la isla)
                 // Enlace universal (Juan, 5-dic-2026): https://hub.spacioam.com/alma/… tocado en Mensajes, WhatsApp, Mail o Notas
                 // llega aquí (iOS lo manda a .onOpenURL) y se abre en esa página; otro dominio o ruta se ignora (EnlaceUniversalReglas).
+                // La Sala de Alma (SalaVista.swift): alma://sala?s=… o alma://abrir?u=<enlace de la sala> abre la pantalla Sala, sin barras.
                 .onOpenURL { u in
-                    if let d = EnlaceUniversalReglas.destino(u) { navegador.abrir(texto: d.absoluteString) }
+                    if let s = SalaReglas.desdeEnlace(u) { NotificationCenter.default.post(name: .abrirSala, object: nil, userInfo: ["url": s]) }
+                    else if let d = EnlaceUniversalReglas.destino(u) { navegador.abrir(texto: d.absoluteString) }
                     else if u.isFileURL { AlmaApp.recibirArchivo(u, navegador) }
                     else if SpotifyReglas.esRedirect(u) { SpotifyAlma.shared.abrir(u) }
                     else if SpotifyReglas.esPantalla(u) { NotificationCenter.default.post(name: .abrirSpotify, object: nil) }

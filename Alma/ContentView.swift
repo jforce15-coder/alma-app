@@ -36,6 +36,8 @@ struct ContentView: View {
     @State private var creator = false
     @State private var sesiones = false   // Sesiones de los 4 (SesionesVista.swift)
     @State private var camara = false   // Cámara de Alma (CamaraVista.swift, alma://camara): los rollos y el video
+    @State private var sala = false   // La Sala de Alma a pantalla completa (SalaVista.swift, alma://sala)
+    @State private var salaDireccion = SalaReglas.direccion(codigo: nil)
     @State private var ordenar = false   // Ordenar el teléfono (OrdenarVista.swift, alma://ordenar): fotos y archivos
     @State private var ordenarArranque: CarpetaReglas.Arranque?   // la Carpeta de archivos o un aviso del Ritmo: ya ordenando (OrdenarRitmo.swift)
     @ObservedObject private var voz = VozNativa.shared
@@ -178,6 +180,12 @@ struct ContentView: View {
             // Cámara de Alma (CamaraVista.swift): a pantalla completa, con alma://camara.
             .background { Color.clear.fullScreenCover(isPresented: $camara) { CamaraVista() } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirCamara)) { _ in llamadaOculta = true; camara = true }
+            // La Sala de Alma (SalaVista.swift): a pantalla completa, sin barras ni hora; la llamada de Alma se baja.
+            .background { Color.clear.fullScreenCover(isPresented: $sala) { SalaVista(direccion: salaDireccion).id(salaDireccion) } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirSala)) { n in
+                guard let u = n.userInfo?["url"] as? URL else { return }
+                salaDireccion = u; llamadaOculta = true; sala = true
+            }
             // Ordenar el teléfono (OrdenarVista.swift): Ajustes, alma://ordenar o Siri; la llamada se baja.
             // La Carpeta de archivos («Ordenar ahora») y los avisos del Ritmo llegan con su arranque (CarpetaReglas.Arranque).
             .background { Color.clear.sheet(isPresented: $ordenar) { OrdenarVista(arranque: ordenarArranque).presentationDragIndicator(.visible).presentationCornerRadius(28) } }
