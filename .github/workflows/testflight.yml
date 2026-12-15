@@ -389,6 +389,15 @@ jobs:
           # Leer rápido (Juan, 15-dic-2026): PHAssetResource (una consulta lenta por foto) solo en pesoReal, y pesoReal solo
           # desde pesar (pocas fotos y varias a la vez), nunca foto por foto al leer.
           [ "$(grep -c 'PHAssetResource.assetResources' Alma/OrdenarFotos.swift)" = "1" ] && [ "$(grep -c 'pesoReal(' Alma/OrdenarFotos.swift)" = "2" ] || { echo "::error file=Alma/OrdenarFotos.swift::El peso de verdad (PHAssetResource) va solo en pesoReal y solo lo llama pesar: leer usa el peso guardado o OrdenarReglas.pesoEstimado."; exit 1; }
+          # Limpieza segura (Juan, 15-dic-2026: «NUNCA se borran arte, fotos bonitas, paisajes, fotografías ni fotos de
+          # personas»): sugerir eliminar una foto va por UNA sola puerta, OrdenarReglas.sugerencia, que pregunta protegida(.
+          N=$(grep -rn 'Sugerencia(id:' Alma/ | wc -l | tr -d ' ')
+          if [ "$N" != "1" ] || ! grep -n 'Sugerencia(id:' Alma/OrdenarReglas.swift | grep -q 'protegida(f)'; then
+            echo "::error file=Alma/OrdenarReglas.swift::Sugerir eliminar una foto va por una sola puerta: OrdenarReglas.sugerencia(f, motivo), que pregunta protegida(f) en la misma línea. Hay $N «Sugerencia(id:» en Alma/. Usa sugerencia(f, motivo) en lugar de armar otra Sugerencia."; exit 1
+          fi
+          grep -q 'let s = sugerencia(f, m)' Alma/OrdenarReglas.swift || { echo "::error file=Alma/OrdenarReglas.swift::OrdenarReglas.sugerencias pone cada foto con sugerencia(f, m), la puerta que pregunta protegida(f)."; exit 1; }
+          # El índice de fotos: en Application Support, fuera del respaldo de iCloud (isExcludedFromBackup), solo en el teléfono.
+          grep -q 'applicationSupportDirectory' Alma/OrdenarFotos.swift && [ "$(grep -c 'isExcludedFromBackup = true' Alma/OrdenarFotos.swift)" -ge 2 ] || { echo "::error file=Alma/OrdenarFotos.swift::El índice de fotos vive en Application Support y se marca fuera del respaldo de iCloud (isExcludedFromBackup = true en la carpeta y en cada escritura)."; exit 1; }
           xcrun swiftc Alma/OrdenarReglas.swift Pruebas/Ordenar/main.swift -o /tmp/ordenar
           /tmp/ordenar
 

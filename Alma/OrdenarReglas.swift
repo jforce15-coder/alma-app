@@ -59,12 +59,22 @@ enum OrdenarReglas {
         /// false: `bytes` es un cálculo por píxeles o duración (pesoEstimado), aún no lo que ocupa de verdad. Leer rápido
         /// (Juan, 15-dic-2026) pesa de verdad solo lo que se puede sugerir (porPesar); el resto, después y sin esperar.
         var pesoExacto = true
+        /// Limpieza segura (Juan, 15-dic-2026), del índice de fotos de este teléfono (Vista). `caras`: cuántas caras vio Vision
+        /// (VNDetectFaceRectanglesRequest, sin saber de quién son); nil = Vision aún no la miró o no pudo, y entonces la foto
+        /// está protegida (mejor guardar de más). `estetica` (−1…1) y `utilitaria`: solo desde iOS 18
+        /// (VNCalculateImageAestheticsScoresRequest); nil en iOS 17. `conUbicacion`: PHAsset.location (si hay, no dónde).
+        var caras: Int? = nil
+        var estetica: Double? = nil
+        var utilitaria: Bool? = nil
+        var conUbicacion = false
     }
 
     struct EtiquetaVision: Equatable, Codable {
         var id: String
         var confianza: Double
         init(_ id: String, _ confianza: Double) { self.id = id; self.confianza = confianza }
+        /// Corto en el índice de fotos (son decenas de miles).
+        enum CodingKeys: String, CodingKey { case id = "i", confianza = "c" }
     }
 
     /// Confianza mínima de una etiqueta de Vision para que cuente.
@@ -87,16 +97,22 @@ enum OrdenarReglas {
         if f.esCaptura { return .capturas }
         if f.esVideo { return .videos }
         if f.esSelfie { return .personas }
-        if f.etiquetas.isEmpty, let t = f.tipoGuardado { return t }
+        // El tipo guardado manda: se calculó con todas las etiquetas; el índice guarda solo las principales.
+        if let t = f.tipoGuardado { return t }
         return tipo(etiquetas: f.etiquetas)
+    }
+
+    /// Si el identificador de Vision tiene una de estas palabras (como parte entera: «cardboard» no es «card»).
+    static func coincide(_ id: String, _ ps: [String]) -> Bool {
+        let entero = id.lowercased()
+        let partes = Set(entero.split(whereSeparator: { !$0.isLetter }).map(String.init))
+        return ps.contains(where: { partes.contains($0) || ($0.contains("_") && entero.contains($0)) })
     }
 
     static func tipo(etiquetas: [EtiquetaVision]) -> TipoFoto {
         var puntos: [TipoFoto: Double] = [:]
         for e in etiquetas where e.confianza >= confianzaMinima {
-            let partes = Set(e.id.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
-            let entero = e.id.lowercased()
-            for (t, ps) in palabras where ps.contains(where: { partes.contains($0) || ($0.contains("_") && entero.contains($0)) }) {
+            for (t, ps) in palabras where coincide(e.id, ps) {
                 puntos[t, default: 0] += e.confianza
                 break   // una etiqueta cuenta para un solo tipo: el primero en el orden
             }
@@ -118,11 +134,12 @@ enum OrdenarReglas {
     // MARK: - Sugerir para eliminar (fotos)
 
     enum Motivo: String, Codable {
-        case capturaVieja, duplicado, rafaga, repetido, comprimidoViejo
+        case capturaVieja, descargaVieja, duplicado, rafaga, repetido, comprimidoViejo
 
         var texto: String {
             switch self {
             case .capturaVieja: return "Captura de más de \(OrdenarReglas.diasCaptura) días"
+            case .descargaVieja: return "Descarga de más de \(OrdenarReglas.diasDescarga) días"
             case .duplicado: return "Repetida (se queda la mejor)"
             case .rafaga: return "De una ráfaga (se queda la elegida)"
             case .repetido: return "Archivo repetido (se queda el más antiguo)"
@@ -137,19 +154,81 @@ enum OrdenarReglas {
         var bytes: Int64
     }
 
-    /// Lo que se sugiere eliminar: capturas de más de 30 días, duplicados (se queda la mejor) y ráfagas sobrantes (se queda la
-    /// elegida). Las favoritas nunca. Una foto sale una sola vez, con el primer motivo. Juan revisa y quita las que quiere guardar.
+    /// Lo que se sugiere eliminar: capturas y descargas probables de más de 30 días, duplicados (se queda la mejor) y ráfagas
+    /// sobrantes (se queda la elegida). Nunca una foto protegida (protegida: favoritas, personas, paisajes, arte, bonitas…).
+    /// Una foto sale una sola vez, con el primer motivo. Juan revisa y quita las que quiere guardar.
     static func sugerencias(_ fotos: [Foto], hoy: Date) -> [Sugerencia] {
         var r: [Sugerencia] = []
         var ya = Set<String>()
         func poner(_ f: Foto, _ m: Motivo) {
-            guard !f.esFavorita, !ya.contains(f.id) else { return }
-            ya.insert(f.id); r.append(Sugerencia(id: f.id, motivo: m, bytes: f.bytes))
+            guard !ya.contains(f.id), let s = sugerencia(f, m) else { return }
+            ya.insert(f.id); r.append(s)
         }
         for f in fotos where f.esCaptura && esVieja(f.fecha, dias: diasCaptura, hoy: hoy) { poner(f, .capturaVieja) }
+        for f in fotos where esVieja(f.fecha, dias: diasDescarga, hoy: hoy) && descargaProbable(f) { poner(f, .descargaVieja) }
         for g in duplicados(fotos) { for f in g.dropFirst() { poner(f, .duplicado) } }
         for g in rafagasSobrantes(fotos) { poner(g, .rafaga) }
         return r
+    }
+
+    /// La ÚNICA puerta para sugerir eliminar una foto: si está protegida no hay sugerencia. Armar una Sugerencia va una sola
+    /// vez en Alma/, aquí y en la misma línea que protegida (check en testflight.yml, «Probar Ordenar el teléfono»).
+    static func sugerencia(_ f: Foto, _ m: Motivo) -> Sugerencia? {
+        protegida(f) ? nil : Sugerencia(id: f.id, motivo: m, bytes: f.bytes)
+    }
+
+    // MARK: - Foto protegida (Juan, 15-dic-2026: «NUNCA se borran arte, fotos bonitas, paisajes, fotografías ni fotos de
+    // personas. Sí desechar capturas y descargas que se acumulan y ya no sirven.»). Seiri de las 5S: separar.
+
+    /// Palabras de Vision de arte (las de personas y paisajes son las de `palabras`).
+    static let palabrasArte = ["art", "artwork", "painting", "sculpture", "statue", "drawing", "sketch", "illustration", "illustrations",
+                               "mural", "graffiti", "museum", "mosaic", "calligraphy", "flowers"]
+    /// Lo que Vision ve en una foto que la protege: personas, paisajes y naturaleza (flores incluidas) y arte.
+    static let palabrasProtegen: [String] = {
+        var r = palabrasArte
+        for (t, ps) in palabras where t == .personas || t == .paisajes { r += ps }
+        return r
+    }()
+    /// Nota de estética (VNCalculateImageAestheticsScoresRequest, de −1 a 1, iOS 18) desde la que una foto es «bonita».
+    static let notaBonita = 0.5
+
+    /// Una foto protegida NUNCA se sugiere para eliminar, por ningún motivo (ni repetida ni de ráfaga): favorita, selfie, con
+    /// caras, con etiquetas de personas, paisaje, arte o flores, con nota de estética de 0,5 o más, o una foto de cámara con
+    /// ubicación que no es utilitaria. Sin mirar (Vision aún no la vio, o no pudo: solo en iCloud) también: mejor guardar de más.
+    static func protegida(_ f: Foto) -> Bool {
+        if f.esFavorita || f.esSelfie { return true }
+        guard let caras = f.caras else { return true }
+        if caras > 0 { return true }
+        if let e = f.estetica, e >= notaBonita { return true }
+        if f.conUbicacion && !f.esCaptura && f.utilitaria != true { return true }
+        if f.tipoGuardado == .personas || f.tipoGuardado == .paisajes { return true }
+        return f.etiquetas.contains { $0.confianza >= confianzaMinima && coincide($0.id, palabrasProtegen) }
+    }
+
+    /// Una descarga se sugiere desde los mismos días que una captura (supuesto S3 del spec «Ordenar por temas y proyectos»).
+    static var diasDescarga: Int { diasCaptura }
+
+    /// Medidas de una cámara de iPhone: 4:3, 16:9 o cuadrada con el lado largo de 2 000 px o más, o una panorámica. Una
+    /// descarga (la web, un meme, un PDF hecho foto) casi nunca las tiene.
+    static func medidasDeCamara(ancho: Int, alto: Int) -> Bool {
+        let largo = max(ancho, alto), corto = min(ancho, alto)
+        guard corto > 0 else { return false }
+        let r = Double(largo) / Double(corto)
+        if r >= 2.5 { return largo >= 4000 }
+        guard largo >= 2000 else { return false }
+        return [4.0 / 3.0, 16.0 / 9.0, 1.0].contains { abs(r - $0) / $0 <= 0.02 }
+    }
+
+    /// Lo que se sabe sin Vision de una posible descarga (iOS no dice de qué app vino una foto): no es captura, video ni
+    /// selfie, no tiene ubicación y sus medidas no son de cámara.
+    static func descargaPosible(_ f: Foto) -> Bool {
+        !f.esCaptura && !f.esVideo && !f.esSelfie && !f.conUbicacion && !medidasDeCamara(ancho: f.ancho, alto: f.alto)
+    }
+
+    /// Una descarga probable: descargaPosible y, además, utilitaria (iOS 18) o Vision la ve como documento o texto.
+    static func descargaProbable(_ f: Foto) -> Bool {
+        guard descargaPosible(f), f.caras != nil else { return false }
+        return f.utilitaria == true || tipo(f) == .documentos
     }
 
     static func esVieja(_ fecha: Date?, dias: Int, hoy: Date) -> Bool {
@@ -592,10 +671,79 @@ enum OrdenarReglas {
     static func porPesar(_ fotos: [Foto], hoy: Date) -> Set<String> {
         var r = candidatosDuplicado(fotos)
         for f in fotos where f.esCaptura && esVieja(f.fecha, dias: diasCaptura, hoy: hoy) { r.insert(f.id) }
+        for f in fotos where descargaPosible(f) && esVieja(f.fecha, dias: diasDescarga, hoy: hoy) { r.insert(f.id) }
         for f in rafagasSobrantes(fotos) { r.insert(f.id) }
         let sin = Set(fotos.filter { $0.esFavorita || $0.pesoExacto }.map { $0.id })
         return r.subtracting(sin)
     }
+
+    /// Las que podrían sugerirse (capturas y descargas posibles de más de 30 días, candidatas a repetidas y ráfagas que sobran)
+    /// y que Vision aún no miró para saber si están protegidas (caras == nil). Sin favoritas ni selfies: ya lo están.
+    static func porMirarLimpieza(_ fotos: [Foto], hoy: Date) -> Set<String> {
+        var r = candidatosDuplicado(fotos)
+        for f in fotos where (f.esCaptura || descargaPosible(f)) && esVieja(f.fecha, dias: diasCaptura, hoy: hoy) { r.insert(f.id) }
+        for f in rafagasSobrantes(fotos) { r.insert(f.id) }
+        let sin = Set(fotos.filter { $0.esFavorita || $0.esSelfie || $0.caras != nil }.map { $0.id })
+        return r.subtracting(sin)
+    }
+
+    /// Todo lo que Vision mira en una pasada, de la más nueva a la más vieja y sin repetir: lo de la forma (si va por tipo) y,
+    /// con cualquier forma, lo que podría sugerirse (para protegerlo antes de sugerirlo).
+    static func porMirar(_ fotos: [Foto], forma: Forma, hoy: Date) -> [String] {
+        let todas = porMirarLimpieza(fotos, hoy: hoy).union(forma.necesitaMirar ? ordenMirar(fotos) : [])
+        return fotos.filter { todas.contains($0.id) }
+            .sorted { (($0.fecha ?? .distantPast), $0.id) > (($1.fecha ?? .distantPast), $1.id) }
+            .map { $0.id }
+    }
+
+    // MARK: - El índice de fotos (OrdenarFotos lo guarda en Application Support, fuera del respaldo de iCloud y solo en este
+    // teléfono): lo que Vision vio de cada foto. Solo etiquetas y números: ninguna foto, ningún nombre.
+
+    struct Lugar: Codable, Equatable {
+        var lat: Double
+        var lng: Double
+    }
+
+    /// El lugar redondeado a 3 decimales (~100 m): basta para saber el edificio (T4) y no guarda la casa exacta.
+    static func lugar(lat: Double, lng: Double) -> Lugar {
+        Lugar(lat: (lat * 1000).rounded() / 1000, lng: (lng * 1000).rounded() / 1000)
+    }
+
+    struct Vista: Codable, Equatable {
+        var tipo: TipoFoto
+        var etiquetas: [EtiquetaVision] = []
+        var caras: Int? = nil
+        var estetica: Double? = nil
+        var utilitaria: Bool? = nil
+        var lugar: Lugar? = nil
+        enum CodingKeys: String, CodingKey { case tipo = "t", etiquetas = "e", caras = "c", estetica = "s", utilitaria = "u", lugar = "l" }
+    }
+
+    /// Cuántas etiquetas principales guarda el índice por foto (más las que protegen, aunque vengan después).
+    static let etiquetasGuardadas = 5
+
+    /// Lo que se guarda de una mirada de Vision: el tipo (con todas las etiquetas), las 5 principales más cualquier otra que
+    /// proteja la foto (con 2 decimales), las caras, la estética, si es utilitaria y el lugar.
+    static func vista(etiquetas: [EtiquetaVision], caras: Int?, estetica: Double? = nil, utilitaria: Bool? = nil, lugar: Lugar? = nil) -> Vista {
+        let validas = etiquetas.filter { $0.confianza >= confianzaMinima }.sorted { $0.confianza > $1.confianza }
+        let guardar = validas.enumerated().filter { $0.offset < etiquetasGuardadas || coincide($0.element.id, palabrasProtegen) }
+            .map { EtiquetaVision($0.element.id, ($0.element.confianza * 100).rounded() / 100) }
+        return Vista(tipo: tipo(etiquetas: validas), etiquetas: guardar, caras: caras,
+                     estetica: estetica.map { ($0 * 100).rounded() / 100 }, utilitaria: utilitaria, lugar: lugar)
+    }
+
+    /// Pone en la foto lo que dice el índice.
+    static func aplicar(_ v: Vista, a f: inout Foto) {
+        f.tipoGuardado = v.tipo
+        f.etiquetas = v.etiquetas
+        f.caras = v.caras
+        f.estetica = v.estetica
+        f.utilitaria = v.utilitaria
+    }
+
+    /// Lo que había antes del índice (ordenar-tipos.json: solo el tipo) pasa al índice sin caras: esas fotos siguen protegidas
+    /// hasta que Vision las vuelva a mirar.
+    static func indice(deTipos t: [String: TipoFoto]) -> [String: Vista] { t.mapValues { Vista(tipo: $0) } }
 
     /// Las que Vision tiene que mirar (no son captura, video ni selfie y no tienen tipo de antes), de la más nueva a la más
     /// vieja: si se para a medias, lo reciente ya quedó visto (y guardado).

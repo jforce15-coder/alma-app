@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import Photos
 import UIKit
@@ -16,7 +17,11 @@ import Vision
 ///   cada foto (PHAssetResource, una consulta lenta por foto): usa el peso ya guardado o uno por cálculo, y pesa de verdad,
 ///   varias a la vez, solo lo que se puede sugerir (OrdenarReglas.porPesar); el resto se pesa después, sin que nadie espere.
 ///   Vision mira varias a la vez (OrdenarReglas.tareasMirar), de la más nueva a la más vieja, y guarda lo visto cada
-///   2 000 fotos; con una forma sin tipo (Por año, Por año y mes) no mira nada.
+///   2 000 fotos; con una forma sin tipo (Por año, Por año y mes) solo mira lo que podría sugerir (OrdenarReglas.porMirar).
+///   Limpieza segura (Juan, 15-dic-2026): en la misma pasada cuenta las caras y, desde iOS 18, la nota de estética, y lo
+///   guarda en el índice de fotos (Application Support, fuera del respaldo de iCloud). Así OrdenarReglas.protegida sabe qué
+///   nunca se sugiere: personas, paisajes, arte, fotos bonitas, favoritas. Solo se sugieren capturas y descargas viejas,
+///   repetidas y ráfagas que sobran, y nada sin mirar.
 ///   3) Mover a eliminados: SOLO con el toque de Juan en la confirmación de la pantalla, y además iOS pide la suya
 ///      (PHAssetChangeRequest.deleteAssets). Va a «Eliminado» 30 días. Es el único lugar de la app que borra fotos (hay un
 ///      check en testflight.yml, «Probar Ordenar el teléfono»).
@@ -204,16 +209,16 @@ final class OrdenarFotos: ObservableObject {
         if !leidas.isEmpty { totalFotos = leidas.count }
         guardar = guardar.intersection(Set(leidas.map { $0.id }))
         recalcular()
-        // 3) Vision, solo si la forma va por tipo: las que no son captura, video ni selfie y no tienen tipo de antes, de la
-        //    más nueva a la más vieja. Lo visto se guarda por partes: si se para o se cierra la app, no se pierde.
-        let porMirar = forma.necesitaMirar ? R.ordenMirar(leidas) : []
+        // 3) Vision: lo que podría sugerirse y aún no se miró (para protegerlo: caras, paisaje, arte, nota) y, si la forma
+        //    va por tipo, las que no tienen tipo de antes; de la más nueva a la más vieja. Lo visto se guarda por partes en el
+        //    índice de fotos: si se para o se cierra la app, no se pierde.
+        let porMirar = R.porMirar(leidas, forma: forma, hoy: hoy)
         if !porMirar.isEmpty {
             paso = .mirando(0, porMirar.count)
-            let base = OrdenarFotos.tipos(de: leidas)
             let vistos = await Task.detached(priority: .userInitiated) {
-                OrdenarFotos.mirar(porMirar, base: base, parar: b) { h, t in Task { @MainActor in OrdenarFotos.shared.avanza(.mirando(h, t)) } }
+                OrdenarFotos.mirar(porMirar, parar: b) { h, t in Task { @MainActor in OrdenarFotos.shared.avanza(.mirando(h, t)) } }
             }.value
-            for i in fotos.indices { if let t = vistos[fotos[i].id] { fotos[i].tipoGuardado = t } }
+            for i in fotos.indices { if let v = vistos[fotos[i].id] { R.aplicar(v, a: &fotos[i]) } }
             guard !Task.isCancelled else { return }
             recalcular()
         }
@@ -325,7 +330,7 @@ final class OrdenarFotos: ObservableObject {
         PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: .smartAlbumSelfPortraits, options: nil).enumerateObjects { c, _, _ in
             PHAsset.fetchAssets(in: c, options: OrdenarFotos.todas()).enumerateObjects { a, _, _ in selfies.insert(a.localIdentifier) }
         }
-        let tipos = leerTipos(), pesos = leerPesos()
+        let indice = leerIndice(), pesos = leerPesos()
         let total = todos.count
         var r: [R.Foto] = []
         r.reserveCapacity(total)
@@ -343,12 +348,13 @@ final class OrdenarFotos: ObservableObject {
             f.esLive = a.mediaSubtypes.contains(.photoLive)
             f.esFavorita = a.isFavorite
             f.esSelfie = selfies.contains(a.localIdentifier)
+            f.conUbicacion = a.location != nil
             if let b = a.burstIdentifier {
                 f.rafaga = b
                 // Se queda la que Juan eligió o la que Fotos muestra de la ráfaga (mejor guardar de más que de menos).
                 f.elegidaRafaga = a.burstSelectionTypes.contains(.userPick) || a.representsBurst
             }
-            if let t = tipos[a.localIdentifier] { f.tipoGuardado = t }
+            if let v = indice[a.localIdentifier] { R.aplicar(v, a: &f) }
             r.append(f)
             if i % 1000 == 0 { progreso(i, total) }
         }
@@ -400,83 +406,108 @@ final class OrdenarFotos: ObservableObject {
         }
     }
 
-    /// Vision en el teléfono (VNClassifyImageRequest) sobre una miniatura chica de cada foto, varias a la vez (una tarea por
-    /// núcleo menos uno, como mucho 4: OrdenarReglas.tareasMirar), en el orden que llegan (de la más nueva a la más vieja).
-    /// Sin internet: una foto que solo está en iCloud sin miniatura en el teléfono queda como «Otros». Guarda lo visto (junto
-    /// con `base`, lo de antes) cada OrdenarReglas.guardarCada fotos y al final, aunque se pare. Devuelve el tipo por foto.
-    nonisolated static func mirar(_ ids: [String], base: [String: R.TipoFoto], parar: BanderaParar,
-                                  progreso: @escaping (Int, Int) -> Void) -> [String: R.TipoFoto] {
+    /// Vision en el teléfono sobre una miniatura chica de cada foto, varias a la vez (una tarea por núcleo menos uno, como
+    /// mucho 4: OrdenarReglas.tareasMirar), en el orden que llegan (de la más nueva a la más vieja). En una sola pasada:
+    /// etiquetas (VNClassifyImageRequest), caras (VNDetectFaceRectanglesRequest) y, desde iOS 18, la nota de estética
+    /// (VNCalculateImageAestheticsScoresRequest). Sin internet: una foto que solo está en iCloud sin miniatura en el teléfono
+    /// queda como «Otros» y sin caras sabidas (protegida). Guarda lo visto en el índice de fotos cada
+    /// OrdenarReglas.guardarCada fotos y al final, aunque se pare. Devuelve lo visto por foto.
+    nonisolated static func mirar(_ ids: [String], parar: BanderaParar,
+                                  progreso: @escaping (Int, Int) -> Void) -> [String: R.Vista] {
         var porId: [String: PHAsset] = [:]
         porId.reserveCapacity(ids.count)
         PHAsset.fetchAssets(withLocalIdentifiers: ids, options: todas()).enumerateObjects { a, _, _ in porId[a.localIdentifier] = a }
         let lista = ids.compactMap { porId[$0] }
         let total = lista.count
-        let reparto = Reparto<R.TipoFoto>()
+        let base = leerIndice()
+        let reparto = Reparto<R.Vista>()
         progreso(0, total)
         DispatchQueue.concurrentPerform(iterations: R.tareasMirar(nucleos: ProcessInfo.processInfo.activeProcessorCount)) { _ in
-            // Cada tarea con su pedido de Vision y sus opciones (se reusan foto tras foto).
+            // Cada tarea con sus pedidos de Vision y sus opciones (se reusan foto tras foto).
             let gestor = PHImageManager.default()
             let op = PHImageRequestOptions()
             op.isSynchronous = true
             op.deliveryMode = .fastFormat
             op.resizeMode = .fast
             op.isNetworkAccessAllowed = false
-            let pedido = VNClassifyImageRequest()
+            let pedidos = PedidosVision()
             while parar.esperar() {
                 let i = reparto.siguiente()
                 guard i < total else { break }
                 let a = lista[i]
-                let t = autoreleasepool(invoking: { clasificar(a, gestor: gestor, op: op, pedido: pedido) })
-                let (h, copia) = reparto.anotar(a.localIdentifier, t, cada: R.guardarCada)
+                let v = autoreleasepool(invoking: { ver(a, gestor: gestor, op: op, pedidos: pedidos) })
+                let (h, copia) = reparto.anotar(a.localIdentifier, v, cada: R.guardarCada)
                 if h % 50 == 0 { progreso(h, total) }
-                if let copia { guardarTipos(base.merging(copia) { $1 }) }
+                if let copia { guardarIndice(base.merging(copia) { $1 }) }
             }
         }
         let r = reparto.todo
-        if !r.isEmpty { guardarTipos(base.merging(r) { $1 }) }
+        if !r.isEmpty { guardarIndice(base.merging(r) { $1 }) }
         if !parar.on { progreso(total, total) }
         return r
     }
 
-    /// El tipo de una foto según Vision, con una miniatura de 299 px (antes 360: menos que decodificar por foto).
-    nonisolated private static func clasificar(_ a: PHAsset, gestor: PHImageManager, op: PHImageRequestOptions,
-                                               pedido: VNClassifyImageRequest) -> R.TipoFoto {
+    /// Lo que Vision ve de una foto, con una miniatura de 299 px: el tipo, las etiquetas principales, cuántas caras, la nota
+    /// de estética (iOS 18) y el lugar redondeado. Si no hay miniatura o Vision falla: «Otros» y sin caras (protegida).
+    nonisolated private static func ver(_ a: PHAsset, gestor: PHImageManager, op: PHImageRequestOptions,
+                                        pedidos: PedidosVision) -> R.Vista {
+        let lugar = a.location.map { R.lugar(lat: $0.coordinate.latitude, lng: $0.coordinate.longitude) }
         var imagen: CGImage?
         gestor.requestImage(for: a, targetSize: CGSize(width: 299, height: 299), contentMode: .aspectFit, options: op) { im, _ in
             imagen = im?.cgImage
         }
-        guard let cg = imagen else { return .otros }
+        guard let cg = imagen else { return R.Vista(tipo: .otros, lugar: lugar) }
         let mano = VNImageRequestHandler(cgImage: cg, options: [:])
-        guard (try? mano.perform([pedido])) != nil, let obs = pedido.results else { return .otros }
-        let et = obs.prefix(12).filter { Double($0.confidence) >= R.confianzaMinima }.map { R.EtiquetaVision($0.identifier, Double($0.confidence)) }
-        return R.tipo(etiquetas: Array(et))
+        guard (try? mano.perform([pedidos.clasificar, pedidos.caras])) != nil, let obs = pedidos.clasificar.results else {
+            return R.Vista(tipo: .otros, lugar: lugar)
+        }
+        let et = obs.prefix(12).map { R.EtiquetaVision($0.identifier, Double($0.confidence)) }
+        let caras = pedidos.caras.results?.count ?? 0
+        let (estetica, utilitaria) = pedidos.estetica(mano)
+        return R.vista(etiquetas: Array(et), caras: caras, estetica: estetica, utilitaria: utilitaria, lugar: lugar)
     }
 
-    // MARK: - Lo que Vision ya vio (solo en este teléfono, en Caches; no va a iCloud ni al Hub)
+    // MARK: - El índice de fotos (solo en este teléfono: Application Support, fuera del respaldo de iCloud; no va al Hub)
 
-    nonisolated private static var archivoTipos: URL? {
+    /// Application Support/Ordenar, marcada fuera del respaldo (isExcludedFromBackup) y con protección hasta el primer
+    /// desbloqueo (no «complete»): de noche, con el iPhone bloqueado, el orden sola (OrdenarRitmo) también la lee.
+    nonisolated private static var carpetaIndice: URL? {
+        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+        var dir = base.appendingPathComponent("Ordenar", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                 attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        var rv = URLResourceValues()
+        rv.isExcludedFromBackup = true
+        try? dir.setResourceValues(rv)
+        return dir
+    }
+
+    nonisolated private static var archivoIndice: URL? { carpetaIndice?.appendingPathComponent("ordenar-indice.json") }
+
+    /// Lo de antes del índice: solo el tipo, en Caches. Se lee una vez para pasarlo al índice.
+    nonisolated private static var archivoTiposViejo: URL? {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("ordenar-tipos.json")
     }
 
-    nonisolated static func leerTipos() -> [String: R.TipoFoto] {
-        guard let u = archivoTipos, let d = try? Data(contentsOf: u),
-              let m = try? JSONDecoder().decode([String: R.TipoFoto].self, from: d) else { return [:] }
+    nonisolated static func leerIndice() -> [String: R.Vista] {
+        if let u = archivoIndice, let d = try? Data(contentsOf: u), let m = try? JSONDecoder().decode([String: R.Vista].self, from: d) {
+            return m
+        }
+        guard let u = archivoTiposViejo, let d = try? Data(contentsOf: u),
+              let t = try? JSONDecoder().decode([String: R.TipoFoto].self, from: d) else { return [:] }
+        let m = R.indice(deTipos: t)
+        guardarIndice(m)
         return m
     }
 
-    /// Los tipos ya sabidos de estas fotos (de un análisis anterior o de este).
-    nonisolated static func tipos(de fotos: [R.Foto]) -> [String: R.TipoFoto] {
-        var m: [String: R.TipoFoto] = [:]
-        m.reserveCapacity(fotos.count)
-        for f in fotos { if let t = f.tipoGuardado { m[f.id] = t } }
-        return m
-    }
-
-    /// Hasta el primer desbloqueo (no «complete»): de noche, con el iPhone bloqueado, el orden sola (OrdenarRitmo) también
-    /// lo lee y no vuelve a mirar todo. Solo son ids de PhotoKit con un tipo o un número: ninguna foto.
-    nonisolated static func guardarTipos(_ m: [String: R.TipoFoto]) {
-        guard let u = archivoTipos, let d = try? JSONEncoder().encode(m) else { return }
+    /// Solo ids de PhotoKit con etiquetas y números: ninguna foto. Cada escritura vuelve a marcar el archivo fuera del respaldo
+    /// (escribir de una vez lo reemplaza).
+    nonisolated static func guardarIndice(_ m: [String: R.Vista]) {
+        guard var u = archivoIndice, let d = try? JSONEncoder().encode(m) else { return }
         try? d.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        var rv = URLResourceValues()
+        rv.isExcludedFromBackup = true
+        try? u.setResourceValues(rv)
     }
 
     /// El peso de verdad ya medido de cada foto (solo en este teléfono, en Caches). Si una foto se edita, su peso puede quedar
@@ -600,6 +631,25 @@ final class MiniaturasFotos {
         gestor.requestImage(for: a, targetSize: CGSize(width: lado * 3, height: lado * 3), contentMode: .aspectFill, options: op) { im, _ in
             DispatchQueue.main.async { listo(im) }
         }
+    }
+}
+
+/// Los pedidos de Vision de una tarea de OrdenarFotos.mirar (se reusan foto tras foto; uno por tarea, nunca compartidos).
+/// La nota de estética solo existe desde iOS 18: en iOS 17 no hay nota y la foto se protege por lo demás (de más).
+final class PedidosVision {
+    let clasificar = VNClassifyImageRequest()
+    let caras = VNDetectFaceRectanglesRequest()
+    private let notaPedido: VNRequest?
+
+    init() {
+        if #available(iOS 18.0, *) { notaPedido = VNCalculateImageAestheticsScoresRequest() } else { notaPedido = nil }
+    }
+
+    /// (nota de −1 a 1, utilitaria) o (nil, nil) si no hay o falló. Aparte de las etiquetas: si falla, no se pierde lo demás.
+    func estetica(_ mano: VNImageRequestHandler) -> (Double?, Bool?) {
+        guard #available(iOS 18.0, *), let p = notaPedido as? VNCalculateImageAestheticsScoresRequest,
+              (try? mano.perform([p])) != nil, let o = p.results?.first else { return (nil, nil) }
+        return (Double(o.overallScore), o.isUtility)
     }
 }
 
