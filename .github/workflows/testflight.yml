@@ -1615,12 +1615,12 @@ jobs:
         if: env.SUBIR != 'true'
         run: |
           # La cámara en vivo (rebanada 2) vive solo en Alma/CamaraEnVivo.swift: los demás archivos de la Cámara no abren la cámara.
-          if grep -nE 'AVCaptureSession|AVCaptureDevice|AVCaptureMovieFileOutput' Alma/CamaraReglas.swift Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/ObturadorMoment.swift Alma/MomentoEfectos.swift Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift; then
+          if grep -nE 'AVCaptureSession|AVCaptureDevice|AVCaptureMovieFileOutput' Alma/CamaraReglas.swift Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/ObturadorMoment.swift Alma/MomentoEfectos.swift Alma/MomentoOlaCuadro.swift Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift; then
             echo "::error::La grabación con cámara de la Cámara de Alma va solo en Alma/CamaraEnVivo.swift (nunca en Alma/CamaraSeguimiento.swift ni en los archivos de la rebanada 1)."; exit 1
           fi
           # Las tomas son privadas: carpeta de la app fuera del respaldo de iCloud y nada por la red.
           grep -q 'isExcludedFromBackup = true' Alma/CamaraRollos.swift || { echo "::error file=Alma/CamaraRollos.swift::Las tomas del rollo no van a la nube: marca la carpeta con isExcludedFromBackup = true."; exit 1; }
-          if grep -nE 'URLSession|URLRequest|https?://' Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/CamaraEnVivo.swift Alma/MomentsReglas.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/MomentoImagenReglas.swift Alma/ObturadorMoment.swift Alma/ObturadorReglas.swift Alma/MomentoEfectos.swift Alma/MomentoEfectosReglas.swift Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift; then
+          if grep -nE 'URLSession|URLRequest|https?://' Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/CamaraEnVivo.swift Alma/MomentsReglas.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/MomentoImagenReglas.swift Alma/ObturadorMoment.swift Alma/ObturadorReglas.swift Alma/MomentoEfectos.swift Alma/MomentoEfectosReglas.swift Alma/MomentoOlaCuadro.swift Alma/MomentoOla.metal Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift; then
             echo "::error::La Cámara de Alma trabaja sin red: nada de sus tomas, su voz ni su video sale del teléfono (solo el video final, cuando Juan lo guarda o lo comparte)."; exit 1
           fi
           # La voz se transcribe en el teléfono; sin eso, no se manda a ningún servidor (subtítulos a mano).
@@ -1821,7 +1821,7 @@ jobs:
         run: |
           # Nunca en el archivo: son una capa de la vista. MomentoEfectos no toca la cámara, el videoComposition ni archivos, y el
           # armado del Moment (MomentoArmado, MomentoImagen) no los nombra.
-          if grep -nE 'AVCapture|AVAsset|VideoComposition|videoComposition|FileManager|write\(to' Alma/MomentoEfectos.swift Alma/MomentoEfectosReglas.swift Alma/MomentoSonido.swift; then echo "::error file=Alma/MomentoEfectos.swift::Los efectos al grabar son solo de la pantalla: no tocan la cámara, el videoComposition ni archivos (nunca quedan en el Moment)."; exit 1; fi
+          if grep -nE 'AVCapture|AVAsset|VideoComposition|videoComposition|FileManager|write\(to' Alma/MomentoEfectos.swift Alma/MomentoEfectosReglas.swift Alma/MomentoSonido.swift Alma/MomentoOlaCuadro.swift Alma/MomentoOla.metal; then echo "::error file=Alma/MomentoEfectos.swift::Los efectos al grabar son solo de la pantalla: no tocan la cámara, el videoComposition ni archivos (nunca quedan en el Moment)."; exit 1; fi
           if grep -nE 'MomentoEfectos|PuntosEfectos|MomentoSonido' Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/MomentoImagenReglas.swift; then echo "::error file=Alma/MomentoArmado.swift::El Moment se arma sin los efectos al grabar (la onda, el polvo y el sonido son solo de la pantalla)."; exit 1; fi
           # La capa va encima de toda la Cámara, con el centro del obturador y la imagen; el sonido va solo por MomentoSonido.
           grep -q '.overlayPreferenceValue(PuntosEfectos.self)' Alma/CamaraEnVivo.swift && grep -q 'MomentoEfectos(desde: d, soltado: efectosSoltado' Alma/CamaraEnVivo.swift \
@@ -1837,6 +1837,16 @@ jobs:
           # Liviano: una sola animación (un TimelineView que solo existe mientras hay efecto) y con «Reducir movimiento», sin onda ni viaje.
           [ "$(grep -c 'TimelineView(' Alma/MomentoEfectos.swift)" = "1" ] && grep -q 'accessibilityReduceMotion' Alma/MomentoEfectos.swift && grep -q 'reducir: sinMovimiento' Alma/MomentoEfectos.swift \
             || { echo "::error file=Alma/MomentoEfectos.swift::Los efectos van en un solo TimelineView y respetan «Reducir movimiento» (MomentoEfectosReglas con reducir)."; exit 1; }
+          # La ola de partículas (Juan, 16-dic-2026: mezcla de A y H): el shader recibe sus números de MomentoEfectosReglas.Ola.tokens
+          # (una sola fuente), los colores salen del cuadro de la cámara que CamaraEnVivo toma solo mientras hay efecto, y el
+          # Momento mágico se cuelga de momentoMagico() con su campanita.
+          grep -q 'ShaderLibrary.olaParticulas(' Alma/MomentoEfectos.swift && grep -q 'E.Ola.tokens' Alma/MomentoEfectos.swift && grep -q 'olaParticulas(float2 pos, SwiftUI::Layer' Alma/MomentoOla.metal \
+            && grep -q 'if cuadroOla.toca(ahora), let pb = CMSampleBufferGetImageBuffer(sb) { cuadroOla.tomar(pb) }' Alma/CamaraEnVivo.swift && grep -q 'camara.cuadroOla.encender(true)' Alma/CamaraEnVivo.swift \
+            && grep -q 'O.tocaCuadro(ahora: ahora, ultimo: ultimo, activo: activo)' Alma/MomentoOlaCuadro.swift \
+            && grep -A6 'private func momentoMagico()' Alma/CamaraEnVivo.swift | grep -q 'efectoMagico()' && grep -q 'MomentoSonido.shared.campana()' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/MomentoEfectos.swift::La ola de partículas usa ShaderLibrary.olaParticulas con MomentoEfectosReglas.Ola.tokens y el cuadro de CuadroOla (tomado solo mientras hay efecto, Ola.tocaCuadro); momentoMagico() llama a efectoMagico() con la campanita."; exit 1; }
+          # En el shader, los números del resorte y la ola llegan de tokens: ninguna constante de tiempo escrita a mano.
+          if grep -nE 'golpe = 0|cruza = |periodo = |caida = ' Alma/MomentoOla.metal; then echo "::error file=Alma/MomentoOla.metal::Los números de la ola llegan de MomentoEfectosReglas.Ola.tokens (una sola fuente)."; exit 1; fi
           # El golpe en la mano cae con el golpe grave del sonido y la onda.
           grep -q 'relativeTime: MomentoEfectosReglas.golpe' Alma/ObturadorMoment.swift || { echo "::error file=Alma/ObturadorMoment.swift::El golpe en la mano cae con el golpe grave del sonido (MomentoEfectosReglas.golpe)."; exit 1; }
           xcrun swiftc Alma/MomentoEfectosReglas.swift Pruebas/MomentoEfectos/main.swift -o /tmp/momento-efectos
