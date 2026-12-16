@@ -24,7 +24,21 @@ final class CategoriasGuardadas: ObservableObject {
 
     /// Al terminar de ordenar las fotos (OrdenarFotos): lo nuevo entra a su categoría (CategoriasReglas.meter).
     func meter(_ fotos: [OrdenarReglas.Foto], todas: Bool) {
+        indice = nil   // Vision acaba de mirar: buscar vuelve a leer el índice
         poner(C.meter(fotos, en: estado, todas: todas))
+    }
+
+    // MARK: - Buscar con palabras (T4)
+
+    /// El índice de fotos (lo que vio Vision y lo leído de capturas y documentos), solo en este teléfono: se lee una vez fuera
+    /// del hilo principal y otra vez después de ordenar.
+    private var indice: [String: OrdenarReglas.Vista]?
+
+    func indiceParaBuscar() async -> [String: OrdenarReglas.Vista] {
+        if let i = indice { return i }
+        let i = await Task.detached(priority: .userInitiated) { OrdenarFotos.leerIndice() }.value
+        indice = i
+        return i
     }
 
     /// Lo que OrdenarArchivos movió (o devolvió al deshacer): las piezas de archivo siguen a su ruta nueva.

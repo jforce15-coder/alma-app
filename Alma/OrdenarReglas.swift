@@ -87,6 +87,9 @@ enum OrdenarReglas {
         var estetica: Double? = nil
         var utilitaria: Bool? = nil
         var conUbicacion = false
+        /// Buscar con palabras (T4 de «Ordenar por categorías»): las palabras leídas de una captura o un documento, ya
+        /// normalizadas (palabrasLeidas, como mucho 40). nil = aún no se leyó; vacío = se leyó y no había texto.
+        var palabras: [String]? = nil
     }
 
     struct EtiquetaVision: Equatable, Codable {
@@ -737,6 +740,7 @@ enum OrdenarReglas {
     /// con cualquier forma, lo que podría sugerirse (para protegerlo antes de sugerirlo).
     static func porMirar(_ fotos: [Foto], forma: Forma, hoy: Date) -> [String] {
         let todas = porMirarLimpieza(fotos, hoy: hoy).union(forma.necesitaMirar ? ordenMirar(fotos) : [])
+            .union(forma == .categorias ? porLeer(fotos) : [])
         return fotos.filter { todas.contains($0.id) }
             .sorted { (($0.fecha ?? .distantPast), $0.id) > (($1.fecha ?? .distantPast), $1.id) }
             .map { $0.id }
@@ -762,7 +766,9 @@ enum OrdenarReglas {
         var estetica: Double? = nil
         var utilitaria: Bool? = nil
         var lugar: Lugar? = nil
-        enum CodingKeys: String, CodingKey { case tipo = "t", etiquetas = "e", caras = "c", estetica = "s", utilitaria = "u", lugar = "l" }
+        /// Las palabras leídas (solo capturas y documentos; ver leerTexto). nil en lo de antes: se lee una vez.
+        var palabras: [String]? = nil
+        enum CodingKeys: String, CodingKey { case tipo = "t", etiquetas = "e", caras = "c", estetica = "s", utilitaria = "u", lugar = "l", palabras = "w" }
     }
 
     /// Cuántas etiquetas principales guarda el índice por foto (más las que protegen, aunque vengan después).
@@ -770,12 +776,14 @@ enum OrdenarReglas {
 
     /// Lo que se guarda de una mirada de Vision: el tipo (con todas las etiquetas), las 5 principales más cualquier otra que
     /// proteja la foto (con 2 decimales), las caras, la estética, si es utilitaria y el lugar.
-    static func vista(etiquetas: [EtiquetaVision], caras: Int?, estetica: Double? = nil, utilitaria: Bool? = nil, lugar: Lugar? = nil) -> Vista {
+    static func vista(etiquetas: [EtiquetaVision], caras: Int?, estetica: Double? = nil, utilitaria: Bool? = nil, lugar: Lugar? = nil,
+                      palabras: [String]? = nil) -> Vista {
         let validas = etiquetas.filter { $0.confianza >= confianzaMinima }.sorted { $0.confianza > $1.confianza }
         let guardar = validas.enumerated().filter { $0.offset < etiquetasGuardadas || coincide($0.element.id, palabrasProtegen) }
             .map { EtiquetaVision($0.element.id, ($0.element.confianza * 100).rounded() / 100) }
         return Vista(tipo: tipo(etiquetas: validas), etiquetas: guardar, caras: caras,
-                     estetica: estetica.map { ($0 * 100).rounded() / 100 }, utilitaria: utilitaria, lugar: lugar)
+                     estetica: estetica.map { ($0 * 100).rounded() / 100 }, utilitaria: utilitaria, lugar: lugar,
+                     palabras: palabras.map { Array($0.prefix(maxPalabras)) })
     }
 
     /// Pone en la foto lo que dice el índice.
@@ -785,6 +793,7 @@ enum OrdenarReglas {
         f.caras = v.caras
         f.estetica = v.estetica
         f.utilitaria = v.utilitaria
+        f.palabras = v.palabras
     }
 
     /// Lo que había antes del índice (ordenar-tipos.json: solo el tipo) pasa al índice sin caras: esas fotos siguen protegidas
@@ -797,6 +806,41 @@ enum OrdenarReglas {
         fotos.filter { !$0.esCaptura && !$0.esVideo && !$0.esSelfie && $0.tipoGuardado == nil && $0.etiquetas.isEmpty }
             .sorted { (($0.fecha ?? .distantPast), $0.id) > (($1.fecha ?? .distantPast), $1.id) }
             .map { $0.id }
+    }
+
+    // MARK: Buscar con palabras (T4 de «Ordenar por categorías», Juan 16-dic-2026: buscar «recibo de luz», «cocina», «playa»).
+    // En la misma pasada de Vision, solo en capturas y documentos, se lee el texto (rápido, en español e inglés, sin internet)
+    // y se guardan como mucho 40 palabras normalizadas en el índice de fotos. Nada sale del teléfono.
+
+    /// Cuántas palabras leídas guarda el índice por foto.
+    static let maxPalabras = 40
+    /// El lado de la imagen para leer texto: en la miniatura de 299 px la letra de una captura no se lee.
+    static let ladoTexto = 1000.0
+
+    /// Si en esta foto se lee el texto: solo capturas y documentos (leer en todas alargaría Vision para nada).
+    static func leerTexto(esCaptura: Bool, tipo: TipoFoto) -> Bool { esCaptura || tipo == .documentos }
+    static func leerTexto(_ f: Foto) -> Bool { !f.esVideo && leerTexto(esCaptura: f.esCaptura, tipo: tipo(f)) }
+
+    /// Las capturas y los documentos que aún no se leyeron (lo de antes del índice con palabras se lee una sola vez).
+    static func porLeer(_ fotos: [Foto]) -> Set<String> {
+        Set(fotos.filter { $0.palabras == nil && leerTexto($0) }.map { $0.id })
+    }
+
+    /// Las palabras de lo leído: sin acentos ni mayúsculas, de 3 a 24 letras, con al menos una letra y como mucho 4 cifras
+    /// (ningún número largo: ni cuentas, ni tarjetas, ni teléfonos), sin repetir y como mucho 40, en el orden en que salen.
+    static func palabrasLeidas(_ textos: [String]) -> [String] {
+        var r: [String] = []
+        var ya = Set<String>()
+        for t in textos {
+            for w in sinAcentos(t).lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
+                let p = String(w)
+                guard p.count >= 3, p.count <= 24, p.contains(where: { $0.isLetter }), p.filter({ $0.isNumber }).count <= 4,
+                      ya.insert(p).inserted else { continue }
+                r.append(p)
+                if r.count == maxPalabras { return r }
+            }
+        }
+        return r
     }
 
     /// Cuántas fotos mira Vision a la vez: una por núcleo menos uno (la pantalla sigue suave), entre 1 y 4.
