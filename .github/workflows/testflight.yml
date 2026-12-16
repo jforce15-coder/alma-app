@@ -1585,6 +1585,36 @@ jobs:
           xcrun swiftc Alma/MomentsReglas.swift Alma/ObturadorReglas.swift Pruebas/Obturador/main.swift -o /tmp/obturador
           /tmp/obturador
 
+      # Moments v3, T6 (Juan, 16-dic-2026: «qué deberíamos ir a grabar… Alma se va a la Island bar y desde ahí da sus
+      # recomendaciones»): Moments te dice qué grabar, como el Modo creador. Alma mira 2 cuadros por segundo con Vision en el
+      # teléfono, nunca mientras se graba, y desde la isla dice una frase corta de una lista fija. Lógica pura en
+      # MomentsConsejoReglas.
+      - name: Probar Moments te dice qué grabar
+        if: env.SUBIR != 'true'
+        run: |
+          # Nada sale del teléfono y ningún cuadro se guarda: de lo que mira Alma solo quedan números en memoria (como en el
+          # seguimiento). Ni red, ni archivos, ni imágenes, ni registros de lo que ve.
+          if grep -nE 'URLSession|URLRequest|https?://|FileManager|write\(to|jpegData|pngData|UIImage|CGImage[^P]|CIImage|CIContext|AVAssetWriter|AVCapture|UserDefaults|CVPixelBufferCreate|print\(|os_log|Logger' Alma/MomentsConsejo.swift Alma/MomentsConsejoReglas.swift; then echo "::error file=Alma/MomentsConsejo.swift::Lo que Alma mira en Moments no sale del teléfono ni se guarda: nada de red, archivos, imágenes ni registros; solo los números de MomentsConsejoReglas.Visto (y la cámara, solo en Alma/CamaraEnVivo.swift)."; exit 1; fi
+          # Vision corre en el teléfono (qué hay y cuántas personas) y solo cuando toca un consejo, no en cada cuadro.
+          grep -q 'VNClassifyImageRequest()' Alma/MomentsConsejo.swift && grep -q 'VNDetectHumanRectanglesRequest()' Alma/MomentsConsejo.swift && grep -q 'guard R.tocaConsejo(estado, ahora: ahora) else { return }' Alma/MomentsConsejo.swift \
+            || { echo "::error file=Alma/MomentsConsejo.swift::Alma mira con Vision en el teléfono (VNClassifyImageRequest y VNDetectHumanRectanglesRequest) y solo cuando toca un consejo (MomentsConsejoReglas.tocaConsejo)."; exit 1; }
+          # La salida de cuadros vive solo en la cámara en vivo y solo en Moments, soltando los cuadros que llegan tarde. Alma
+          # mira 2 por segundo y ninguno mientras se graba (MomentsConsejoReglas.tocaMirar); al grabar, calla.
+          [ "$(grep -c 'AVCaptureVideoDataOutput()' Alma/CamaraEnVivo.swift)" = "1" ] && grep -q 'salidaCuadros.alwaysDiscardsLateVideoFrames = true' Alma/CamaraEnVivo.swift && grep -q 'if t == .moments && !cuadrosNegados {' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::La salida de cuadros para Alma es una sola, suelta los cuadros que llegan tarde y solo se pone en Moments (aplicar)."; exit 1; }
+          grep -q 'guard consejo.toca(ahora), let pb = CMSampleBufferGetImageBuffer(sb) else { return }' Alma/CamaraEnVivo.swift && grep -q 'R.tocaMirar(ahora: ahora, ultimo: ultimoCuadro, activo: activo, grabando: seGraba)' Alma/MomentsConsejo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::Cada cuadro pasa primero por MomentsConsejo.toca (MomentsConsejoReglas.tocaMirar): 2 por segundo, con la isla a la vista y nunca mientras se graba."; exit 1; }
+          grep -q 'didSet { if grabando != oldValue { consejo.grabando(grabando) } }' Alma/CamaraEnVivo.swift || { echo "::error file=Alma/CamaraEnVivo.swift::Al empezar a grabar Alma calla y deja de mirar: el aviso sale del propio grabando (didSet), no de la vista."; exit 1; }
+          if awk '/func captureOutput\(/,/^    }/' Alma/CamaraEnVivo.swift | grep -nE 'write|FileManager|UIImage|CIImage|append|alTerminar|CMSampleBufferCreateCopy'; then echo "::error file=Alma/CamaraEnVivo.swift::Los cuadros para Alma se miran y se sueltan: aquí no se guardan, no se copian y no se vuelven imagen."; exit 1; fi
+          # Una sola isla y una sola roca (Hub Decisiones 059 y 061): Alma sobre la Cámara es la isla de siempre, en forma
+          # acompaña, con el consejo en su línea; nada de otra píldora ni de otra roca.
+          grep -q 'AlmaEnIslaVista(modo: .acompana, ap: ap, titulo: f, soloDice: true)' Alma/MomentsConsejo.swift && [ "$(grep -c 'AlmaEnIslaVista(' Alma/MomentsConsejo.swift)" = "1" ] && grep -q 'MomentsConsejoIsla(consejo: camara.consejo, enMoments: almaMira)' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/MomentsConsejo.swift::El consejo de Alma sale en la isla de siempre (AlmaEnIslaVista, forma acompaña) encima de la Cámara (MomentsConsejoIsla), una sola vez."; exit 1; }
+          if grep -nE 'RocaAlma\(|RoundedRectangle|Capsule\(' Alma/MomentsConsejo.swift; then echo "::error file=Alma/MomentsConsejo.swift::Una sola roca y una sola isla: MomentsConsejo no dibuja ni roca ni píldora; usa AlmaEnIslaVista."; exit 1; fi
+          grep -q 'camara.tipo == .moments && camara.lista && !camara.grabando && moment == nil && !creador' Alma/CamaraEnVivo.swift || { echo "::error file=Alma/CamaraEnVivo.swift::Alma aconseja solo en Moments, con la cámara lista, sin grabar y sin la revisión ni el Modo creador encima (almaMira)."; exit 1; }
+          xcrun swiftc Alma/MomentsConsejoReglas.swift Alma/AlmaEnIslaReglas.swift Pruebas/MomentsConsejo/main.swift -o /tmp/momentsconsejo
+          /tmp/momentsconsejo
+
       # Moments v3, T3 (Juan, 16-dic-2026: un sonido «que simule ese momento que se está quedando parado en el tiempo», «una onda
       # expansiva… que emane del botón de Moments… y se expanda por toda la pantalla» y polvo dorado radial; «Este efecto solo se
       # ve mientras se graba y no en la grabación»): los efectos al grabar. Lógica pura en MomentoEfectosReglas.
