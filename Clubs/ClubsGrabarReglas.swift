@@ -1,19 +1,22 @@
 import Foundation
 
-/// GRABAR UNA NOTA DEL GRUPO (Juan, 16-dic-2026: «El mensaje dura el tiempo que la persona que lo subió elija… máximo 10
-/// segundos»; banco v2 que Juan aprobó). Lógica pura, sin iOS: se prueba sola en Pruebas/ClubsGrabar («Probar Clubs»). La usan
+/// GRABAR UNA NOTA DEL GRUPO (Juan, 16-dic-2026: «El mensaje dura el tiempo que la persona que lo subió elija»; y luego, en
+/// otra nota de voz del mismo día: «Vamos a ponerle treinta segundos… una sola persona no puede poner más de cinco seguidos»;
+/// banco v2 que Juan aprobó). Lógica pura, sin iOS: se prueba sola en Pruebas/ClubsGrabar («Probar Clubs»). La usan
 /// ClubsGrabarControl.swift (lo que pasa al tocar), ClubsGrabador.swift (la cámara con voz) y ClubsGrabarVista.swift (el botón).
 ///   · El botón, como el obturador de Moments pero con sus propios números (Clubs no copia el Obturador de goma: su toque y su
 ///     tope son distintos): mantener y soltar manda; un toque de menos de 0,3 s deja grabando y otro toque manda; mientras se
 ///     mantiene, deslizar 56 pt hacia arriba muestra «Suelta para cancelar» y soltar ahí cancela; una nota de menos de 0,6 s no
-///     se manda («Muy corta…»); al tope (10 s) corta sola y se manda.
+///     se manda («Muy corta…»); al tope (30 s) corta sola y se manda.
 ///   · Quien graba elige cuánto dura: lo que mantuvo (o lo que hubo entre los dos toques), nunca más que el tope.
 ///   · Cuatro maneras de dejar algo: con cámara (de fábrica, la frontal), solo audio, una foto y, al final, un texto corto.
 ///   · La envolvente: el volumen de la voz, 20 niveles por segundo, para que el centro reaccione igual en cualquier teléfono.
+///   · Cinco seguidas: una persona pone como mucho 5 cosas seguidas; para volver a poner, otra persona tiene que poner algo
+///     (puedePoner). Con 5, el botón queda apagado y dice «Ya pusiste 5 seguidas…».
 ///   · El tope vive solo aquí (lo revisa «Probar Clubs»).
 enum ClubsGrabarReglas {
     /// Lo más que dura una nota, en segundos: al llegar corta sola.
-    static let tope: Double = 10
+    static let tope: Double = 30
     /// Menos que esto (segundos) es un toque: deja grabando y otro toque manda.
     static let mantener: Double = 0.3
     /// Una nota más corta que esto (segundos) no se manda («Muy corta»).
@@ -23,12 +26,12 @@ enum ClubsGrabarReglas {
     /// Lo más largo de un texto (el banco: 90 letras). El texto es la última opción: lo principal es la voz.
     static let largoTexto = 90
 
-    /// El tiempo junto al botón: «0:03 / 10 s» (nunca más que el tope ni menos que cero).
+    /// El tiempo junto al botón: «0:03 / 30 s» (nunca más que el tope ni menos que cero).
     static func etiqueta(_ segundos: Double) -> String {
         reloj(segundos) + " / \(Int(tope)) s"
     }
 
-    /// El tiempo en el centro mientras grabas: «Tú 0:03 / 10 s».
+    /// El tiempo en el centro mientras grabas: «Tú 0:03 / 30 s».
     static func etiquetaCentro(_ segundos: Double) -> String { "Tú " + etiqueta(segundos) }
 
     /// «0:03», sin pasar del tope.
@@ -42,6 +45,39 @@ enum ClubsGrabarReglas {
         guard segundos.isFinite else { return 0 }
         return min(1, max(0, segundos / tope))
     }
+
+    // MARK: - Cinco seguidas
+
+    /// Lo más que una persona pone seguido (Juan, 16-dic-2026: «una sola persona no puede poner más de cinco seguidos. Tiene
+    /// que haber otra persona que interactúe para volver a habilitarle»).
+    static let seguidas = 5
+    /// Lo que se lee junto al botón apagado.
+    static let yaPusiste = "Ya pusiste 5 seguidas. Espera a que alguien más hable"
+    /// El botón apagado: se encoge un poco y se aclara, con el mismo resorte suave de la goma.
+    static let escalaApagado = 0.94
+    static let opacidadApagado = 0.4
+
+    /// Cuántas cosas mías van seguidas al final de las historias, desde la última de otra persona. Cuenta toda nota del grupo
+    /// (video, voz, foto, texto, Moment). Las borradas ya no están en las historias, así que no cuentan; las líneas de captura
+    /// (ClubsCaptura) no son notas: no cuentan ni cortan la racha.
+    static func misSeguidas(_ notas: [ClubsNota], yo: String) -> Int {
+        let orden = notas.enumerated().sorted { ($0.element.creada, $0.offset) < ($1.element.creada, $1.offset) }.map(\.element)
+        var n = 0
+        for nota in orden.reversed() {
+            guard nota.de == yo else { break }
+            n += 1
+        }
+        return n
+    }
+
+    /// ¿Puedo poner algo en el grupo? No con 5 seguidas mías: otra persona tiene que poner algo antes.
+    static func puedePoner(_ notas: [ClubsNota], yo: String?) -> Bool {
+        guard let yo, !yo.isEmpty else { return true }
+        return misSeguidas(notas, yo: yo) < seguidas
+    }
+
+    /// El nombre del botón para VoiceOver cuando está apagado.
+    static let nombreApagado = "Grabar, apagado. " + yaPusiste
 
     // MARK: - Las maneras de dejar algo
 
@@ -201,7 +237,7 @@ enum ClubsGrabarReglas {
     static let textoEnviado = "Texto enviado al grupo"
     static let fotoEnviada = "Foto subida a las historias del grupo"
 
-    /// Mientras graba: «Cámara 0:03 de 10 s · suelta para enviar» (o «toca para enviar» si quedó grabando con un toque).
+    /// Mientras graba: «Cámara 0:03 de 30 s · suelta para enviar» (o «toca para enviar» si quedó grabando con un toque).
     static func pista(_ fase: Fase, modo: Modo, segundos: Double) -> String? {
         switch fase {
         case .quieto: return nil
@@ -215,7 +251,7 @@ enum ClubsGrabarReglas {
     /// Al cambiar «Solo audio».
     static func pistaModo(soloAudio: Bool) -> String { soloAudio ? "Solo audio: se ve tu foto" : "Con cámara (de fábrica)" }
 
-    /// Al mandar: «Nota con video de 0:03 enviada» o, si cortó al tope, «Tope de 10 s: nota de voz de 0:10 enviada».
+    /// Al mandar: «Nota con video de 0:03 enviada» o, si cortó al tope, «Tope de 30 s: nota de voz de 0:30 enviada».
     static func enviada(_ modo: Modo, segundos: Double) -> String {
         let alTope = segundos >= tope
         let que = modo == .audio ? "nota de voz" : "nota con video"

@@ -12,8 +12,8 @@ enum ClubsTranscribirReglas {
     static let idioma = "es-MX"
     /// Cuánto espera el texto final al soltar (segundos).
     static let esperaFinal: Double = 1.5
-    /// Lo más largo de un texto transcrito (10 s de voz caben de sobra).
-    static let largo = 400
+    /// Lo más largo de un texto transcrito (30 s de voz, unas 80 palabras, caben de sobra).
+    static let largo = 1000
 
     /// ¿Se transcribe? Solo con permiso y si el teléfono puede hacerlo sin internet.
     static func transcribe(permiso: Bool, enElTelefono: Bool) -> Bool { permiso && enElTelefono }

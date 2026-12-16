@@ -8,6 +8,8 @@ import UIKit
 ///   · Al mandar, la nota entra al servidor (fase 1: el grupo de ejemplo, en tu teléfono) y a las historias del grupo; como eres
 ///     quien habló más recién, tu círculo sube a la 1ª órbita.
 ///   · Mientras grabas, tu voz mueve el centro como a la roca (movimiento.ponVoz: la gelatina del único bucle de la escena).
+///   · Cinco seguidas: con 5 cosas tuyas seguidas no empieza a grabar, ni abre la foto ni el texto, hasta que otra persona
+///     ponga algo (estado.puedoPoner); lo dice con una línea amable y una háptica suave.
 ///   · Sin reloj propio: el tiempo avanza con cada nivel de la voz (20 por segundo) y un solo aviso al tope corta la nota.
 /// Todo en el hilo principal.
 final class ClubsGrabarControl: ObservableObject {
@@ -59,6 +61,7 @@ final class ClubsGrabarControl: ObservableObject {
     func apretar() {
         guard !enviando, !tomandoFoto, !escribiendo else { return }
         if boton.fase == .quieto {
+            guard puedoPoner() else { return }
             let m = G.modo(soloAudio: soloAudio)
             let a = G.antes(m, camara: ClubsGrabador.permiso(.video), microfono: ClubsGrabador.permiso(.audio))
             switch a {
@@ -240,6 +243,16 @@ final class ClubsGrabarControl: ObservableObject {
         estado?.ventanilla.soltarAudio()
     }
 
+    // MARK: - Cinco seguidas
+
+    /// ¿Puedo poner algo? Si ya puse 5 seguidas, lo dice («Ya pusiste 5 seguidas…») con una háptica suave y no empieza nada.
+    func puedoPoner() -> Bool {
+        guard let e = estado, !e.puedoPoner else { return true }
+        suave.impactOccurred(intensity: 0.5)
+        mostrar(G.yaPusiste, por: 2.4)
+        return false
+    }
+
     // MARK: - Mandar al grupo
 
     private func mandar(_ nota: ClubsNota, aviso texto: String) {
@@ -266,7 +279,7 @@ final class ClubsGrabarControl: ObservableObject {
     // MARK: - El texto corto (la última opción)
 
     func abrirTeclado() {
-        guard !grabando, !enviando else { return }
+        guard !grabando, !enviando, puedoPoner() else { return }
         escribiendo = true
     }
 
@@ -289,7 +302,7 @@ final class ClubsGrabarControl: ObservableObject {
 
     /// Abre la cámara de la foto (pide el permiso si falta).
     func abrirFoto() {
-        guard !grabando, !enviando else { return }
+        guard !grabando, !enviando, puedoPoner() else { return }
         let a = G.antes(.foto, camara: ClubsGrabador.permiso(.video), microfono: .si)
         switch a {
         case .grabar:
@@ -328,6 +341,7 @@ final class ClubsGrabarControl: ObservableObject {
 
     /// Una foto del carrete (PhotosPicker: no lee el resto de tus fotos).
     func subirFoto(datos: Data) {
+        guard puedoPoner() else { return }
         guard let imagen = UIImage(data: datos) else {
             mostrar("No se pudo abrir esa foto", por: 2.4)
             return

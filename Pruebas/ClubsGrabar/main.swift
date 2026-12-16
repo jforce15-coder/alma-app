@@ -1,5 +1,6 @@
-// Pruebas de grabar una nota del grupo (Clubs/ClubsGrabarReglas.swift, T3; Hub Decisión 067): el tope de 10 s (Juan,
-// 16-dic-2026: «El mensaje dura el tiempo que la persona que lo subió elija… máximo 10 segundos»), los cinco casos del botón
+// Pruebas de grabar una nota del grupo (Clubs/ClubsGrabarReglas.swift, T3; Hub Decisión 067): el tope de 30 s (Juan,
+// 16-dic-2026: «Vamos a ponerle treinta segundos»), cinco seguidas como mucho («una sola persona no puede poner más de cinco
+// seguidos»), los cinco casos del botón
 // (mantener y soltar, toque y otro toque, deslizar para cancelar, muy corta, al tope), las maneras de dejar algo, los
 // permisos, la envolvente y la nota que queda. Las corre el robot en cada PR (testflight.yml, «Probar Clubs»).
 import Foundation
@@ -12,13 +13,13 @@ func revisa(_ ok: Bool, _ que: String, linea: Int = #line) {
 typealias G = ClubsGrabarReglas
 
 // Los números (tinta).
-revisa(G.tope == 10, "el tope es 10 s (Juan, 16-dic-2026)")
+revisa(G.tope == 30, "el tope es 30 s (Juan, 16-dic-2026: «Vamos a ponerle treinta segundos»)")
 revisa(G.mantener == 0.3 && G.corta == 0.6 && G.cancelarArriba == 56, "toque 0,3 s, corta 0,6 s, cancelar a 56 pt (banco v2)")
 revisa(G.mantener < G.corta && G.corta < G.tope, "toque < corta < tope")
-revisa(G.etiqueta(0) == "0:00 / 10 s" && G.etiqueta(3.7) == "0:03 / 10 s", "el tiempo junto al botón")
-revisa(G.etiqueta(14) == "0:10 / 10 s" && G.etiqueta(-2) == "0:00 / 10 s" && G.etiqueta(.nan) == "0:00 / 10 s", "nunca más que el tope ni menos que cero")
-revisa(G.etiquetaCentro(3.2) == "Tú 0:03 / 10 s", "en el centro: «Tú 0:03 / 10 s»")
-revisa(G.avance(0) == 0 && G.avance(5) == 0.5 && G.avance(12) == 1 && G.avance(-1) == 0 && G.avance(.infinity) == 0, "el aro se llena en 10 s")
+revisa(G.etiqueta(0) == "0:00 / 30 s" && G.etiqueta(3.7) == "0:03 / 30 s" && G.etiqueta(25.2) == "0:25 / 30 s", "el tiempo junto al botón")
+revisa(G.etiqueta(44) == "0:30 / 30 s" && G.etiqueta(-2) == "0:00 / 30 s" && G.etiqueta(.nan) == "0:00 / 30 s", "nunca más que el tope ni menos que cero")
+revisa(G.etiquetaCentro(3.2) == "Tú 0:03 / 30 s", "en el centro: «Tú 0:03 / 30 s»")
+revisa(G.avance(0) == 0 && G.avance(15) == 0.5 && G.avance(10) < 0.34 && G.avance(31) == 1 && G.avance(-1) == 0 && G.avance(.infinity) == 0, "el aro se llena en 30 s")
 
 // Caso 1: mantener y soltar manda lo que mantuvo (quien graba elige cuánto dura).
 var b = G.Boton()
@@ -78,23 +79,27 @@ _ = b.apretar(0)
 _ = b.soltar(0.1)
 revisa(b.apretar(0.4) == .muyCorta, "dos toques muy seguidos: muy corta")
 
-// Caso 5: al tope corta sola, en 10 s exactos.
+// Caso 5: al tope corta sola, en 30 s exactos.
 b = G.Boton()
 _ = b.apretar(50)
-revisa(b.tic(59.95) == .nada && b.grabando, "a los 9,95 s sigue grabando")
-revisa(b.tic(60) == .mandar(10) && !b.grabando, "a los 10 s corta sola y manda 10 s exactos")
-revisa(b.soltar(61) == .nada, "soltar después del tope no manda otra")
+revisa(b.tic(60) == .nada && b.grabando, "a los 10 s (el tope de antes) sigue grabando")
+revisa(b.tic(79.95) == .nada && b.grabando, "a los 29,95 s sigue grabando")
+revisa(b.tic(80) == .mandar(30) && !b.grabando, "a los 30 s corta sola y manda 30 s exactos")
+revisa(b.soltar(81) == .nada, "soltar después del tope no manda otra")
 b = G.Boton()
 _ = b.apretar(0)
-revisa(b.tic(12.7) == .mandar(10), "aunque el tic llegue tarde, la nota dura 10 s")
+revisa(b.soltar(24.5) == .mandar(24.5), "mantener 24,5 s manda 24,5 s")
+b = G.Boton()
+_ = b.apretar(0)
+revisa(b.tic(32.7) == .mandar(30), "aunque el tic llegue tarde, la nota dura 30 s")
 b = G.Boton()
 _ = b.apretar(0)
 _ = b.soltar(0.1)
-revisa(b.tic(10) == .mandar(10), "con un toque también corta al tope")
+revisa(b.tic(30) == .mandar(30), "con un toque también corta al tope")
 b = G.Boton()
 _ = b.apretar(0)
 b.mover(arriba: 60)
-revisa(b.tic(10) == .cancelada, "si al tope estaba en «Suelta para cancelar», cancela")
+revisa(b.tic(30) == .cancelada, "si al tope estaba en «Suelta para cancelar», cancela")
 b = G.Boton()
 _ = b.apretar(0)
 b.parar()
@@ -105,11 +110,12 @@ revisa(b.segundos(5) == 0, "sin grabar, 0 s")
 revisa(G.escala(.quieto) == 1 && G.escala(.manteniendo) == 1.08 && G.escala(.fija) == 1.08 && G.escala(.cancelando) == 0.92, "crece 8 % al grabar y se encoge al cancelar")
 
 // Las líneas junto al botón.
-revisa(G.pista(.manteniendo, modo: .camara, segundos: 3.4) == "Cámara 0:03 de 10 s · suelta para enviar", "mientras mantiene")
-revisa(G.pista(.fija, modo: .audio, segundos: 2) == "Audio 0:02 de 10 s · toca para enviar", "con un toque, solo audio")
+revisa(G.pista(.manteniendo, modo: .camara, segundos: 3.4) == "Cámara 0:03 de 30 s · suelta para enviar", "mientras mantiene")
+revisa(G.pista(.fija, modo: .audio, segundos: 2) == "Audio 0:02 de 30 s · toca para enviar", "con un toque, solo audio")
 revisa(G.pista(.quieto, modo: .camara, segundos: 0) == nil, "sin grabar, sin línea")
 revisa(G.enviada(.camara, segundos: 3.4) == "Nota con video de 0:03 enviada", "enviada con video")
-revisa(G.enviada(.audio, segundos: 10) == "Tope de 10 s: nota de voz de 0:10 enviada", "enviada al tope")
+revisa(G.enviada(.audio, segundos: 30) == "Tope de 30 s: nota de voz de 0:30 enviada", "enviada al tope")
+revisa(G.enviada(.camara, segundos: 12) == "Nota con video de 0:12 enviada", "12 s ya no es el tope")
 revisa(G.enviada(.audio, segundos: 0.6) == "Nota de voz de 0:01 enviada", "una nota corta dice 0:01")
 revisa(G.pistaModo(soloAudio: true) == "Solo audio: se ve tu foto" && G.pistaModo(soloAudio: false) == "Con cámara (de fábrica)", "el interruptor")
 revisa(G.nombreBoton(.camara, grabando: false).hasPrefix("Grabar con cámara"), "VoiceOver nombra el botón")
@@ -144,22 +150,52 @@ revisa(env.porPaso == 2_400, "a 48 kHz, 2 400 muestras por nivel (20 por segundo
 let segundo = [Float](repeating: 0.5, count: 48_000)
 let ultimo = env.agregar(segundo)
 revisa(env.niveles.count == 20 && ultimo != nil && env.niveles.allSatisfy { $0 > 0.8 }, "un segundo de voz son 20 niveles")
-for _ in 0 ..< 15 { env.agregar(segundo) }
-revisa(env.niveles.count == G.Envolvente.maximo && G.Envolvente.maximo == 200, "nunca más que los niveles de 10 s")
-revisa(env.para(segundos: 3).count == 60 && env.para(segundos: 30).count == 200, "los niveles de una nota de 3 s")
+for _ in 0 ..< 35 { env.agregar(segundo) }
+revisa(env.niveles.count == G.Envolvente.maximo && G.Envolvente.maximo == 600, "nunca más que los niveles de 30 s")
+revisa(env.para(segundos: 3).count == 60 && env.para(segundos: 45).count == 600, "los niveles de una nota de 3 s")
 var cero = G.Envolvente(frecuencia: 0)
 revisa(cero.porPaso == 2_205 && cero.agregar([]) == nil, "sin frecuencia, la de fábrica; sin muestras, sin nivel")
 
 // La nota que queda.
 let ahora = Date(timeIntervalSince1970: 1_800_000_000)
-let n = G.nota(.camara, segundos: 12, envolvente: [Float](repeating: 0.3, count: 300), texto: "Voy", archivo: "/tmp/x.mp4", ahora: ahora)
-revisa(n.tipo == .video && n.duracion == 10 && n.envolvente.count == 200 && n.texto == "Voy" && n.archivo == "/tmp/x.mp4" && n.vista, "con cámara: video, nunca más que el tope")
+let n = G.nota(.camara, segundos: 42, envolvente: [Float](repeating: 0.3, count: 900), texto: "Voy", archivo: "/tmp/x.mp4", ahora: ahora)
+revisa(n.tipo == .video && n.duracion == 30 && n.envolvente.count == 600 && n.texto == "Voy" && n.archivo == "/tmp/x.mp4" && n.vista, "con cámara: video, nunca más que el tope")
 let v = G.nota(.audio, segundos: 2.5, envolvente: [Float](repeating: 0.3, count: 80), texto: "", archivo: "/tmp/x.m4a", ahora: ahora)
 revisa(v.tipo == .voz && v.duracion == 2.5 && v.envolvente.count == 50, "solo audio: su envolvente cortada a lo que dura")
 let f = G.nota(.foto, segundos: 4, envolvente: [0.5], texto: "", archivo: "/tmp/x.jpg", ahora: ahora)
 revisa(f.tipo == .foto && f.duracion == 0 && f.envolvente.isEmpty, "la foto no dura ni suena")
 let t = G.nota(.texto, segundos: 0, envolvente: [], texto: "Voy", archivo: nil, ahora: ahora)
 revisa(t.tipo == .texto && t.archivo == nil && t.texto == "Voy" && t.creada == ahora, "el texto, sin archivo")
+
+// Cinco seguidas (Juan, 16-dic-2026: «una sola persona no puede poner más de cinco seguidos. Tiene que haber otra persona
+// que interactúe para volver a habilitarle»).
+func nota(_ de: String, _ minuto: Double, _ tipo: ClubsTipoNota = .voz, id: String? = nil) -> ClubsNota {
+    ClubsNota(id: id ?? "\(de)-\(minuto)", de: de, tipo: tipo, creada: ahora.addingTimeInterval(minuto * 60), duracion: 0,
+              envolvente: [], texto: "", archivo: nil, dibujo: nil, vista: true)
+}
+revisa(G.seguidas == 5 && G.yaPusiste == "Ya pusiste 5 seguidas. Espera a que alguien más hable", "5 seguidas y la línea amable")
+revisa(G.escalaApagado < 1 && G.opacidadApagado < 1, "apagado: se encoge y se aclara")
+var h: [ClubsNota] = [nota("lucia", 0)]
+revisa(G.puedePoner([], yo: "tu") && G.misSeguidas([], yo: "tu") == 0, "un grupo vacío: puedo poner")
+for k in 1...4 { h.append(nota("tu", Double(k))) }
+revisa(G.misSeguidas(h, yo: "tu") == 4 && G.puedePoner(h, yo: "tu"), "4 mías seguidas: todavía puedo")
+h.append(nota("tu", 5, .foto))
+revisa(G.misSeguidas(h, yo: "tu") == 5 && !G.puedePoner(h, yo: "tu"), "5 mías seguidas (una es foto): la 6ª se niega")
+revisa(G.puedePoner(h, yo: "lucia"), "a las demás personas no les afecta")
+var otra = h
+otra.append(nota("emilio", 6))
+revisa(G.misSeguidas(otra, yo: "tu") == 0 && G.puedePoner(otra, yo: "tu"), "una de otra persona: puedo otra vez")
+for k in 7...11 { otra.append(nota("tu", Double(k), .texto)) }
+revisa(!G.puedePoner(otra, yo: "tu"), "y otra vez 5 seguidas como mucho")
+var borrada = h
+borrada.removeAll { $0.id == "tu-3.0" }
+revisa(G.misSeguidas(borrada, yo: "tu") == 4 && G.puedePoner(borrada, yo: "tu"), "las borradas no cuentan (ya no están en las historias)")
+// Las líneas de captura (ClubsCaptura) no son notas: la regla solo recibe notas, así que no cuentan ni cortan la racha.
+revisa(G.misSeguidas(Array(h.reversed()), yo: "tu") == 5, "cuenta por la hora, aunque lleguen desordenadas")
+let mismaHora = [nota("tu", 1, id: "a"), nota("tu", 1, id: "b"), nota("lucia", 1, id: "c")]
+revisa(G.misSeguidas(mismaHora, yo: "tu") == 0, "a la misma hora vale el orden en que llegaron")
+revisa(G.puedePoner(h, yo: nil) && G.puedePoner(h, yo: ""), "sin saber quién soy no se niega")
+revisa(G.nombreApagado.hasSuffix(G.yaPusiste), "VoiceOver dice por qué está apagado")
 
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallos.")
 exit(fallos == 0 ? 0 : 1)
