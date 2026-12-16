@@ -4,6 +4,10 @@ import UIKit
 extension Notification.Name {
     /// Ordenar el teléfono: Ajustes de Alma (Puente: accion "ordenar"), alma://ordenar o Siri («Ordena mi teléfono con Alma»).
     static let abrirOrdenar = Notification.Name("alma.ordenar.abrir")
+    /// La hora de iOS en Ordenar (object: Bool, true = esconderla): mientras Los 4 están adentro de la isla grande, que se
+    /// pinta sobre la barra de estado (LosCuatroIslaReglas.escondeHora). La escuchan OrdenarVista y ContentView (la hoja no
+    /// siempre manda en la barra de estado: la manda quien la presenta).
+    static let ordenarHora = Notification.Name("alma.ordenar.hora")
 }
 
 /// Ordenar el teléfono (Juan, 14-dic-2026: la memoria del iPhone está llena). Dos pestañas: Fotos y Archivos.
@@ -27,6 +31,8 @@ struct OrdenarVista: View {
     /// (OrdenarRitmo): ya ordenando, en Archivos con el selector o en Para revisar. Sin arranque, como siempre.
     var arranque: CarpetaReglas.Arranque? = nil
     @State private var arrancado: CarpetaReglas.Arranque?
+    /// Adentro de la isla grande, la hora de iOS se esconde (LosCuatroIslaReglas.escondeHora; aviso .ordenarHora).
+    @State private var horaOculta = false
 
     var body: some View {
         NavigationStack {
@@ -78,6 +84,12 @@ struct OrdenarVista: View {
         .onAppear { arrancar(arranque) }
         .onChange(of: arranque) { _, a in arrancar(a) }
         .tint(Tinta.peach)
+        // La isla grande de «adentro» se pinta sobre la barra de estado: mientras dura, sin hora; al pasar a afuera vuelve
+        // con animación (con «reducir movimiento», sin ella).
+        .statusBarHidden(horaOculta)
+        .onReceive(NotificationCenter.default.publisher(for: .ordenarHora)) { n in
+            withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.35)) { horaOculta = (n.object as? Bool) ?? false }
+        }
     }
 
     /// El mismo Ordenar de siempre, arrancado (CarpetaReglas.arranque): fotos con el río, archivos de una vez (sin borrar
@@ -148,6 +160,7 @@ struct EscenaOrdenarVista: View {
         }
         .onAppear { escena.preparar(f) }
         .onChange(of: f.version) { _, _ in escena.preparar(f) }
+        .onDisappear { escena.soltarHora() }   // al irse de la escena (otra pestaña o cerrar), la hora vuelve
         .onChange(of: f.forma) { _, _ in escena.preparar(f) }
         .onChange(of: pantalla) { _, p in if p == .ordenando { escena.reiniciar() } }
         // La forma nueva ya quedó guardada; «Sí, ordénalo» rehace los álbumes de Alma con ella (nunca borra fotos) y
@@ -424,6 +437,17 @@ final class EscenaOrdenar: ObservableObject {
     /// en Ordenar: cambia con calma cada minuto), siempre los 4 juntos. Con «reducir movimiento», la isla no crece.
     private var terminoEn: Double?
     private var trabajaba4 = false
+    /// Lo último que se avisó de la hora de iOS (LosCuatroIslaReglas.escondeHora): solo se avisa cuando cambia.
+    private var horaOculta = false
+    /// Avisa si la hora de iOS se esconde o vuelve, solo cuando cambia y fuera del cuadro (no se publica nada mientras se
+    /// dibuja).
+    private func avisarHora(_ oculta: Bool) {
+        guard oculta != horaOculta else { return }
+        horaOculta = oculta
+        DispatchQueue.main.async { NotificationCenter.default.post(name: .ordenarHora, object: oculta) }
+    }
+    /// La escena se fue: la hora vuelve.
+    func soltarHora() { avisarHora(false) }
     func conReposo(_ g0: ER.Geometria, trabaja: Bool, quieto: Bool) -> ER.Geometria {
         if trabajaba4 && !trabaja { terminoEn = reloj }
         if trabaja { terminoEn = nil }
@@ -433,6 +457,7 @@ final class EscenaOrdenar: ObservableObject {
         g.ladoIsla = I.ladoAfuera(semilla: semilla4, t: reloj)
         g.adentro = I.estado(desde: desde) == .adentro
         g.crece = quieto ? (g.adentro ? 1 : 0) : I.creceIsla(desde: desde)
+        avisarHora(I.escondeHora(g.adentro ? .adentro : .afuera, g.lugar))   // adentro, la isla grande tapa la hora de iOS
         return g
     }
 

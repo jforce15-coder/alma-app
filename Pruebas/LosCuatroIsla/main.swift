@@ -212,6 +212,53 @@ revisa(L.creceIsla(desde: nil) == 0 && L.creceIsla(desde: 0) == 0 && cerca(L.cre
 let vA = L.volverA(1, desde: L.casa(1, tel, lado: .izquierda), a: L.casa(1, tel, lado: .derecha), t: 0, desdeEscala: N.reposo), vB = L.volverA(1, desde: L.casa(1, tel, lado: .izquierda), a: L.casa(1, tel, lado: .derecha), t: L.total(N.vuelve))
 revisa(cerca(vA.escala, N.reposo) && cerca(vB.pos, L.casa(1, tel, lado: .derecha)) && vB.u == 1, "cambiar de lado: viaja de una casa a la otra con el vuelo Weebo, sin crecer ni saltar")
 
+// 7b · nunca por encima de la isla (16-dic-2026: en la isla del iPad, de 18 pt de alto, el resorte se pasaba hasta 16 pt y
+// Los 4 se salían por arriba). Las mismas muestras del Hub (.github/los4-isla.js, 3d).
+revisa(N.techo == 5 && N.techoSuave == 6 && L.techo(muesca) == nil && L.techo(pad).map { cerca($0, 3 + 5) } == true,
+       "techo: los mismos números del Hub (LOS4.techo 5 · techo_suave 6), el borde de arriba de la isla más 5; sin isla, ninguno")
+var saleArriba: [String] = [], malTecho: [String] = [], sinTechoPad = 99.0
+for (nombre, l) in [("iPhone", tel), ("iPad", pad), ("iPhone Max", L.lugar(ancho: 430, alto: 932, arriba: 59)), ("iPad 11", L.lugar(ancho: 820, alto: 1180, arriba: 24))] {
+    guard case .isla(let ap) = l, let te = L.techo(l) else { malTecho.append(nombre + " sin techo"); continue }
+    let I = ap.isla
+    var lugares: [(String, (Int) -> L.P)] = [("centro", { _ in L.P(Double(I.midX), Double(I.midY)) })]
+    for lado in L.Lado.allCases {
+        lugares.append((lado.rawValue, { L.casa($0, l, lado: lado) }))
+        lugares.append(("adentro " + lado.rawValue, { L.casaAdentro($0, l, lado: lado)! }))
+    }
+    var peor = 99.0
+    for (na, fa) in lugares { for (nb, fb) in lugares where na != nb { for i in 0 ..< 4 {
+        var antes: L.P? = nil, salto = 0.0
+        for k in 0 ... 240 {
+            let t = Double(k) / 240 * N.sale + Double(i) * N.escalon, c = L.weebo(i, de: fa(i), a: fb(i), t: t, dur: N.sale, techo: te)
+            peor = min(peor, c.pos.y - te)
+            if let a = antes { salto = max(salto, hypot(c.pos.x - a.x, c.pos.y - a.y)) }
+            antes = c.pos
+            if nombre == "iPad" { sinTechoPad = min(sinTechoPad, L.weebo(i, de: fa(i), a: fb(i), t: t, dur: N.sale).pos.y - Double(I.minY)) }
+        }
+        let fin = L.weebo(i, de: fa(i), a: fb(i), t: N.sale + Double(i) * N.escalon, dur: N.sale, techo: te)
+        let ini = L.weebo(i, de: fa(i), a: fb(i), t: Double(i) * N.escalon, dur: N.sale, techo: te)
+        if !cerca(fin.pos, fb(i), 1e-9) || !cerca(ini.pos, fa(i), 1e-9) || salto > 6 { malTecho.append("\(nombre) \(na)→\(nb) #\(i)") }
+    } } }
+    if peor < 0 { saleArriba.append("\(nombre) (\(peor) pt)") }
+}
+revisa(saleArriba.isEmpty, "nunca por encima de la isla: en el iPhone y el iPad, entre cada lado, adentro y el centro, a 5 pt o más del borde de arriba \(saleArriba)")
+revisa(malTecho.isEmpty, "con techo, sin saltos, sale de donde está y llega justo \(malTecho.prefix(4))")
+revisa(sinTechoPad < 0, "sin techo el resorte del iPad sí los sacaba por arriba (\(sinTechoPad) pt): el techo hace falta")
+revisa(cerca(L.bajoTecho(40, de: L.P(0, 30), a: L.P(0, 30), techo: 8), 40) && L.bajoTecho(-50, de: L.P(0, 30), a: L.P(0, 30), techo: 8) > 8 && cerca(L.bajoTecho(-50, de: L.P(0, 30), a: L.P(0, 30), techo: 8), 8, 1e-3) && L.bajoTecho(-50, de: L.P(0, 30), a: L.P(0, 30), techo: nil) == -50,
+       "bajoTecho: igual lejos del techo, se acerca sin llegar nunca, sin techo no toca nada")
+// las mismas muestras del Hub (TECHO_MUESTRAS: iPad 1024 × 1366 con 24 arriba, de debajo a adentro, con techo)
+let techoMuestras: [(Int, Double, Double, Double, Double)] = [(0, 0.45, 499.298, 10.067, 0.8780), (1, 0.5, 508.323, 9.659, 0.9875), (3, 0.6, 522.548, 9.765, 1.0020), (0, 0.7, 501.002, 10.183, 0.9888)]
+for (i, f, x, y, e) in techoMuestras {
+    let c = L.weebo(i, de: L.casa(i, pad, lado: .debajo), a: L.casaAdentro(i, pad, lado: .izquierda)!, t: f * N.sale + Double(i) * N.escalon, dur: N.sale, techo: L.techo(pad))
+    revisa(cerca(c.pos.x, x, 0.01) && cerca(c.pos.y, y, 0.01) && cerca(c.estira, e, 0.001), "con techo: la misma muestra que el Hub (\(i), \(f)) → (\(c.pos.x), \(c.pos.y), \(c.estira))")
+}
+
+// 7c · la hora de iOS en Ordenar (16-dic-2026: la isla grande de adentro se pintaba sobre la barra de estado y, en claro, la
+// hora negra quedaba sobre negro): adentro, en el iPhone con isla, se esconde; afuera vuelve; en el iPad y sin isla, nunca.
+revisa(L.escondeHora(.adentro, tel) && !L.escondeHora(.afuera, tel) && !L.escondeHora(.adentro, pad) && !L.escondeHora(.adentro, muesca)
+       && L.escondeHora(L.estado(desde: 10), tel) && !L.escondeHora(L.estado(desde: 31), tel) && !L.escondeHora(L.estado(desde: nil), tel),
+       "escondeHora: adentro (los 30 s después de terminar) se esconde en el iPhone; afuera vuelve; en el iPad y sin isla, nunca")
+
 // 5 · tiempos
 revisa(cerca(L.total(L.Num.sale), L.Num.sale + 3 * L.Num.escalon), "todo el viaje dura el del último")
 revisa(L.avance(0, t: .nan, dur: 1) == 1 && L.avance(0, t: 5, dur: 0) == 1, "sin tiempo válido: ya en su lugar (reducir movimiento)")

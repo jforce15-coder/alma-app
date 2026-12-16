@@ -8,6 +8,8 @@ struct ContentView: View {
     @State private var almaAbierta = false
     /// Los 4 en la isla: la página pidió esconder la hora de iOS (un aviso hace crecer la isla sobre ella; FranjaReglas.ocultaHora).
     @State private var horaIsla = false
+    /// Ordenar: Los 4 adentro de la isla grande, que tapa la hora de iOS (LosCuatroIslaReglas.escondeHora; aviso .ordenarHora).
+    @State private var horaOrdenar = false
     /// Triple toque a Alma en el navegador: captura de la pantalla que va como contexto de la conversación.
     @State private var captura: String?
     @State private var destello = false
@@ -86,8 +88,12 @@ struct ContentView: View {
             // Los 4 en la isla (Hub Decisión 058): en el iPhone, mientras la isla crece con un aviso, la hora de iOS se esconde.
             // Alma en la isla (Hub Decisión 059): en el iPhone, acompañando una página, la línea llega a la hora y se esconde.
             .statusBarHidden(FranjaReglas.ocultaHora(pedida: horaIsla, enInicio: nav.enInicio, esIpad: UIDevice.current.userInterfaceIdiom == .pad)
-                             || AlmaEnIslaReglas.ocultaHora(islaModo, islaAparato))
+                             || AlmaEnIslaReglas.ocultaHora(islaModo, islaAparato) || horaOrdenar)   // Ordenar: Los 4 adentro (escondeHora)
             .onReceive(NotificationCenter.default.publisher(for: .islaHora)) { n in horaIsla = !((n.object as? Bool) ?? true) }
+            // Ordenar va en una hoja: quien la presenta manda en la barra de estado. Vuelve con animación al pasar a afuera.
+            .onReceive(NotificationCenter.default.publisher(for: .ordenarHora)) { n in
+                withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.35)) { horaOrdenar = (n.object as? Bool) ?? false }
+            }
             // Alma se llevó hacia un lado en el inicio: el navegador, con la barra lista para buscar. "" = volvió al centro.
             .onReceive(NotificationCenter.default.publisher(for: .modoNavegador)) { n in
                 let pos = n.object as? String ?? ""
