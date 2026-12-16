@@ -394,17 +394,12 @@ struct RevisarMomentVista: View {
     }
 
 
-    /// Su puesto de trabajo: las cuatro esquinas del tramo ámbar (en puntos de la pantalla), un poco por fuera.
+    /// Su puesto de trabajo: los 4 juntos en fila sobre el centro del tramo ámbar (en puntos de la pantalla), un poco por
+    /// fuera; nunca 2 y 2 en sus esquinas (Hub Decisión 062: «no me gusta que estén 2 de un lado y 2 del otro»).
     private func puestoLos4(_ i: Int) -> LosCuatroIslaReglas.P {
         let r = barritaEnPantalla, d = max(0.01, duracion)
         let x0 = Double(r.minX) + tramo.inicio / d * Double(r.width), x1 = Double(r.minX) + tramo.fin / d * Double(r.width)
-        let y0 = Double(r.minY) - 6, y1 = Double(r.maxY) + 6
-        switch i {
-        case 0: return .init(x0, y0)
-        case 1: return .init(x1, y0)
-        case 2: return .init(x0, y1)
-        default: return .init(x1, y1)
-        }
+        return .init((x0 + x1) / 2 + (Double(i) - 1.5) * LosCuatroIslaReglas.Num.arribaPaso, Double(r.minY) - 6)
     }
 
     /// Los 4 sostienen el tramo mientras el dedo lo mueve (salen de la isla y lo siguen) y vuelven a casa al soltar. Con

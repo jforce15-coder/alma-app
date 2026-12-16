@@ -198,12 +198,14 @@ struct EscenaOrdenarVista: View {
             let v = Self.ventana
             let lugar = LosCuatroIslaReglas.lugar(ancho: Double(v?.bounds.width ?? geo.size.width), alto: Double(v?.bounds.height ?? 844),
                                                   arriba: Double(v?.safeAreaInsets.top ?? 0))
-            let g = ER.Geometria(ancho: geo.size.width, alto: geo.size.height, origen: ER.P(Double(marco.minX), Double(marco.minY)), lugar: lugar)
+            let g0 = ER.Geometria(ancho: geo.size.width, alto: geo.size.height, origen: ER.P(Double(marco.minX), Double(marco.minY)), lugar: lugar)
             let p = pantalla
             let trabaja = p == .ordenando && !f.pausado
             let av = p == .ordenando ? f.avance : (p == .empezar ? 0 : 1)
             let viva = faseViva
             TimelineView(.animation(minimumInterval: quieto ? 1.0 / 8 : (trabaja ? 1.0 / 60 : 1.0 / 30), paused: p == .vaciar)) { ctx in
+                // adentro o afuera, y de qué lado (Hub Decisión 062): lo decide la escena con su reloj, sin relojes aparte
+                let g = escena.conReposo(g0, trabaja: trabaja, quieto: quieto)
                 let _ = escena.paso(ctx.date, g: g, fase: viva, trabaja: trabaja, avance: av, quieto: quieto, listo: p == .listo)
                 ZStack(alignment: .topLeading) {
                     Canvas { gc, _ in
@@ -416,6 +418,24 @@ final class EscenaOrdenar: ObservableObject {
     private var esperaToque = 0.0
     private var listoMarcado = false
 
+    /// Adentro y afuera (Hub Decisión 062; Juan, 16-dic-2026: «estén en un lado o estén en el otro o estén abajo… no me
+    /// gusta que estén 2 de un lado y 2 del otro»): cuando dejan de trabajar, 30 s adentro de la isla grande
+    /// (LosCuatroIslaReglas.estado, creceIsla con el resorte de siempre); luego afuera, del lado de ladoAfuera (sin contexto
+    /// en Ordenar: cambia con calma cada minuto), siempre los 4 juntos. Con «reducir movimiento», la isla no crece.
+    private var terminoEn: Double?
+    private var trabajaba4 = false
+    func conReposo(_ g0: ER.Geometria, trabaja: Bool, quieto: Bool) -> ER.Geometria {
+        if trabajaba4 && !trabaja { terminoEn = reloj }
+        if trabaja { terminoEn = nil }
+        trabajaba4 = trabaja
+        let I = LosCuatroIslaReglas.self, desde = terminoEn.map { reloj - $0 }
+        var g = g0
+        g.lado = I.ladoAfuera(semilla: semilla4, t: reloj)
+        g.adentro = I.estado(desde: desde) == .adentro
+        g.crece = quieto ? (g.adentro ? 1 : 0) : I.creceIsla(desde: desde)
+        return g
+    }
+
     /// Las fotos, lo que sobra y la Forma de ordenar (el plan se arma en el próximo cuadro, con el tamaño de la escena).
     func preparar(_ f: OrdenarFotos) {
         fotos = f.fotos
@@ -601,6 +621,8 @@ final class EscenaOrdenar: ObservableObject {
             for ch in chispas { chispa(&gc, g, ch.oficio, ch.t) }
         }
         let activos = ER.trabajan(fase)
+        // la isla grande (recién terminaron): una forma negra pegada a la isla de verdad; Los 4 descansan encima, juntos
+        if let r = g.islaGrande { gc.fill(Path(roundedRect: r, cornerRadius: r.height / 2), with: .color(.black)) }
         for of in ER.Oficio.allCases { los4(&gc, g, of, quieto: quieto, trabaja: trabaja, activo: activos.contains(of)) }
     }
 
@@ -813,12 +835,12 @@ final class EscenaOrdenar: ObservableObject {
     private static func color(_ o: ER.Oficio) -> Color { Color(hex: LosCuatroIsla.colores[o.indice]) }
 
     /// La Espera viva de uno de Los 4 en su casa (LosCuatroIslaReglas.espera; Hub Decisión 062): cada uno a su manera y
-    /// nunca dos a la vez, en la oreja del iPhone o a los lados del iPad (allá charlan solo los del mismo lado).
+    /// nunca dos a la vez, en la fila de su casa (siempre los 4 juntos: charlan los vecinos de la fila, también en el iPad).
     private func espera4(_ of: ER.Oficio, _ g: ER.Geometria, suave: Bool) -> LosCuatroIslaReglas.Espero {
         var ipad = false
         if case .isla(let ap) = g.lugar { ipad = ap.ipad }
         let N = LosCuatroIslaReglas.Num.self
-        return LosCuatroIslaReglas.espera(of.indice, t: reloj, semilla: semilla4, suave: suave, paso: ipad ? N.ipadPaso : N.orejaPaso, pares: ipad ? [[0, 1], [2, 3]] : nil)
+        return LosCuatroIslaReglas.espera(of.indice, t: reloj, semilla: semilla4, suave: suave, paso: ipad && !g.adentro ? N.ipadPaso : N.orejaPaso)
     }
 
     /// Uno de Los 4, pintado con la pieza común (LosCuatroIsla.punto): en casa chiquito (su tamaño de reposo) y con la Espera
