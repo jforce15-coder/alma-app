@@ -216,6 +216,8 @@ enum CamaraReglas {
         var gancho = Gancho()
         var voz: Voz? = nil
         var titulo = Titulo()
+        /// Un Recopilado (RecopiladoReglas.swift): Moments escogidos de otros rollos. nil en un rollo de siempre.
+        var recopilado: Bool? = nil
 
         init(id: UUID = UUID(), numero: Int, creado: Date) {
             self.id = id; self.numero = numero; self.creado = creado
@@ -233,6 +235,7 @@ enum CamaraReglas {
             gancho = try c.decodeIfPresent(Gancho.self, forKey: .gancho) ?? Gancho()
             voz = try c.decodeIfPresent(Voz.self, forKey: .voz)
             titulo = try c.decodeIfPresent(Titulo.self, forKey: .titulo) ?? Titulo()
+            recopilado = try c.decodeIfPresent(Bool.self, forKey: .recopilado)
         }
     }
 
@@ -240,8 +243,11 @@ enum CamaraReglas {
 
     static func dos(_ n: Int) -> String { n < 10 && n >= 0 ? "0\(n)" : "\(n)" }
 
-    /// «Rollo 01».
-    static func nombre(_ numero: Int) -> String { "Rollo " + dos(numero) }
+    /// «Rollo 01» (o «Recopilado 01»: RecopiladoReglas.nombre).
+    static func nombre(_ numero: Int, recopilado: Bool = false) -> String { (recopilado ? "Recopilado " : "Rollo ") + dos(numero) }
+
+    /// El nombre de un rollo: «Rollo 01», o «Recopilado 01» si junta Moments de otros rollos.
+    static func nombre(_ r: Rollo) -> String { nombre(r.numero, recopilado: r.recopilado == true) }
 
     /// El número del rollo nuevo: uno más que el más alto (los borrados no se reusan mientras quede uno mayor).
     static func siguienteNumero(_ existentes: [Int]) -> Int { (existentes.max() ?? 0) + 1 }
@@ -263,7 +269,7 @@ enum CamaraReglas {
     /// Lo que dice el chip de arriba de la cámara: «Rollo nuevo» mientras el nuevo está vacío; después, su nombre.
     static func chip(_ r: Rollo?, nuevo: Bool) -> String {
         guard let r else { return "Rollo nuevo" }
-        return nuevo && vacio(r) ? "Rollo nuevo" : nombre(r.numero)
+        return nuevo && vacio(r) ? "Rollo nuevo" : nombre(r)
     }
 
     /// El sello de la plantilla Fecha: «ROLLO 01 · 13 12 26».

@@ -189,6 +189,44 @@ final class RollosCamara: ObservableObject {
         return toma
     }
 
+    // MARK: - Recopilado (RecopiladoReglas.swift)
+
+    /// Arma un Recopilado: un rollo nuevo con los Moments escogidos, en ese orden, que se edita como cualquier rollo. Cada archivo
+    /// se enlaza (enlace duro: no ocupa más espacio) y, si no se puede, se copia. Los Moments de origen no se mueven ni se
+    /// borran; borrar uno de los dos rollos no toca el archivo del otro. Devuelve nil si quedaron menos de dos.
+    func recopilar(_ elegidos: [RecopiladoReglas.Elegible]) async -> R.Rollo? {
+        guard RecopiladoReglas.puedeArmar(elegidos.map(\.id)) else { return nil }
+        let id = UUID()
+        let dir = Self.carpeta(id)
+        Self.asegurar(Self.raiz)
+        Self.asegurar(dir)
+        let pares = elegidos.map { (Self.archivo($0.rollo, $0.toma.archivo), dir.appendingPathComponent($0.toma.archivo)) }
+        // Enlazar o copiar fuera del hilo de la pantalla (copiar un video puede tardar).
+        let listos: [Bool] = await Task.detached(priority: .userInitiated) { () -> [Bool] in
+            let fm = FileManager.default
+            return pares.map { par -> Bool in
+                let (origen, destino) = par
+                if (try? fm.linkItem(at: origen, to: destino)) != nil { return true }
+                return (try? fm.copyItem(at: origen, to: destino)) != nil
+            }
+        }.value
+        let quedan = zip(elegidos, listos).filter { $0.1 }.map { $0.0 }
+        guard RecopiladoReglas.puedeArmar(quedan.map(\.id)) else {
+            try? FileManager.default.removeItem(at: dir)
+            return nil
+        }
+        let r = RecopiladoReglas.armar(quedan, id: id, numero: R.siguienteNumero(rollos.map(\.numero)), creado: Date())
+        rollos.insert(r, at: 0)
+        escribir(r)
+        return r
+    }
+
+    /// Cuándo se grabó una toma: la fecha de su archivo (para poner el Moment más nuevo primero al escoger).
+    nonisolated static func fecha(_ r: R.Rollo, _ t: R.Toma) -> Date? {
+        let a = try? FileManager.default.attributesOfItem(atPath: archivo(r, t.archivo).path)
+        return (a?[.creationDate] as? Date) ?? (a?[.modificationDate] as? Date)
+    }
+
     // MARK: - Miniaturas
 
     private var miniaturas: [String: UIImage] = [:]

@@ -43,7 +43,7 @@ struct EdicionCamaraVista: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Text(rollo.map { "CERRAR " + R.nombre($0.numero).uppercased() } ?? "").font(EstiloCamara.mono(15)).foregroundStyle(EstiloCamara.tinta)
+                Text(rollo.map { "CERRAR " + R.nombre($0).uppercased() } ?? "").font(EstiloCamara.mono(15)).foregroundStyle(EstiloCamara.tinta)
             }
         }
         .toolbarBackground(EstiloCamara.negro, for: .navigationBar)
@@ -241,7 +241,7 @@ struct EdicionCamaraVista: View {
         exportando = true
         Task {
             defer { exportando = false }
-            do { let u = try await CamaraVideo.exportar(r); listo = VideoListoCamara(url: u, nombre: R.nombre(r.numero)) }
+            do { let u = try await CamaraVideo.exportar(r); listo = VideoListoCamara(url: u, nombre: R.nombre(r)) }
             catch { falla = error.localizedDescription }
         }
     }

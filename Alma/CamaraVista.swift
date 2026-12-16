@@ -273,7 +273,8 @@ struct BotonPrincipalCamara: View {
 // MARK: - Tus rollos (el chip de la cámara)
 
 /// «Tus rollos», desde el chip de arriba de la cámara: empezar un rollo nuevo o seguir uno anterior (los que tienen tomas), sin
-/// cerrar la cámara. Borrar uno: deslizando o con el dedo apretado.
+/// cerrar la cámara. Borrar uno: deslizando o con el dedo apretado. «Recopilado» abre RecopiladoVista: escoger Moments de
+/// cualquier rollo y armar con ellos un rollo nuevo (Moments, R1).
 struct ElegirRolloCamara: View {
     typealias R = CamaraReglas
     /// El rollo abierto en la cámara (lleva la palomita).
@@ -283,6 +284,7 @@ struct ElegirRolloCamara: View {
     @Environment(\.dismiss) private var cerrar
     @ObservedObject private var rollos = RollosCamara.shared
     @State private var porBorrar: R.Rollo?
+    @State private var recopilando = false
 
     var body: some View {
         let lista = R.paraSeguir(rollos.rollos)
@@ -294,8 +296,11 @@ struct ElegirRolloCamara: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 12)
 
-            BotonPrincipalCamara(titulo: "Rollo nuevo", icono: "plus") { elegir(nil); cerrar() }
-                .padding(.horizontal, 18).padding(.bottom, 10)
+            HStack(spacing: 10) {
+                BotonPrincipalCamara(titulo: "Rollo nuevo", icono: "plus") { elegir(nil); cerrar() }
+                BotonPrincipalCamara(titulo: "Recopilado", icono: "film.stack") { recopilando = true }
+            }
+            .padding(.horizontal, 18).padding(.bottom, 10)
 
             if lista.isEmpty {
                 Spacer()
@@ -322,7 +327,8 @@ struct ElegirRolloCamara: View {
             }
         }
         .background(EstiloCamara.negro.ignoresSafeArea())
-        .confirmationDialog(porBorrar.map { "¿Borrar el " + R.nombre($0.numero) + "?" } ?? "", isPresented: Binding(get: { porBorrar != nil }, set: { if !$0 { porBorrar = nil } }), titleVisibility: .visible) {
+        .fullScreenCover(isPresented: $recopilando) { RecopiladoVista() }
+        .confirmationDialog(porBorrar.map { "¿Borrar el " + R.nombre($0) + "?" } ?? "", isPresented: Binding(get: { porBorrar != nil }, set: { if !$0 { porBorrar = nil } }), titleVisibility: .visible) {
             Button("Borrar rollo", role: .destructive) {
                 if let r = porBorrar {
                     rollos.borrar(r.id)
@@ -350,7 +356,7 @@ struct FilaRolloCamara: View {
             .background(EstiloCamara.negro)
             .clipShape(RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 4) {
-                Text(R.nombre(rollo.numero)).font(EstiloCamara.serif(28)).foregroundStyle(EstiloCamara.tinta)
+                Text(R.nombre(rollo)).font(EstiloCamara.serif(28)).foregroundStyle(EstiloCamara.tinta)
                 Text(R.sello(numero: rollo.numero, fecha: rollo.creado).replacingOccurrences(of: "ROLLO " + R.dos(rollo.numero) + " · ", with: "")
                      + " · " + R.cuantas(rollo.tomas.count).uppercased())
                     .font(EstiloCamara.mono(12)).foregroundStyle(EstiloCamara.gris)
@@ -421,7 +427,7 @@ struct RolloCamaraVista: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Text(rollo.map { "ROLLO " + R.dos($0.numero) + " · " + R.dos($0.tomas.count) } ?? "")
+                Text(rollo.map { R.nombre($0).uppercased() + " · " + R.dos($0.tomas.count) } ?? "")
                     .font(EstiloCamara.mono(15)).foregroundStyle(EstiloCamara.tinta)
             }
         }

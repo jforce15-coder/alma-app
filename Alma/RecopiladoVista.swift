@@ -1,0 +1,169 @@
+import SwiftUI
+
+/// Escoger los Moments del **Recopilado** (Moments, R1; lógica en RecopiladoReglas.swift). Se abre con «Recopilado» en «Tus
+/// rollos» (ElegirRolloCamara, CamaraVista.swift). Una cuadrícula con todos los Moments de todos los rollos, el más nuevo
+/// primero, con su miniatura y lo que dura. Tocar uno lo escoge y le pone su número; tocarlo otra vez lo quita. Con 2 o más,
+/// «Armar» hace el rollo nuevo (RollosCamara.recopilar) y abre la edición de siempre (EdicionCamaraVista): mood, look, gancho,
+/// voz, título, Fotos y Compartir. Aquí no se arma ningún video: eso lo hace solo CamaraVideo.
+/// Nada sale del teléfono, y los Moments de origen no se mueven ni se borran.
+struct RecopiladoVista: View {
+    typealias R = CamaraReglas
+    typealias Q = RecopiladoReglas
+
+    @Environment(\.dismiss) private var cerrar
+    @Environment(\.accessibilityReduceMotion) private var sinMovimiento
+    @ObservedObject private var rollos = RollosCamara.shared
+    @State private var todos: [Q.Elegible] = []
+    @State private var cargado = false
+    @State private var elegidos: [UUID] = []
+    @State private var armando = false
+    @State private var falla: String?
+    /// El Recopilado recién armado, abierto en la edición.
+    @State private var abierto: UUID?
+
+    private let columnas = [GridItem(.adaptive(minimum: 104), spacing: 8)]
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                encabezado
+                if !cargado {
+                    Spacer()
+                    ProgressView().tint(EstiloCamara.ambar)
+                    Spacer()
+                } else if todos.isEmpty {
+                    Spacer()
+                    Text("Todavía no hay Moments.\nGraba un Moment con la cámara y vuelve aquí.")
+                        .font(EstiloCamara.texto(15)).multilineTextAlignment(.center).foregroundStyle(EstiloCamara.gris)
+                        .padding(.horizontal, 30)
+                    Spacer()
+                } else {
+                    ScrollView {
+                        LazyVGrid(columns: columnas, spacing: 8) {
+                            ForEach(todos) { e in celda(e) }
+                        }
+                        .padding(.horizontal, 14).padding(.bottom, 12)
+                    }
+                }
+                pie
+            }
+            .background(EstiloCamara.negro.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(item: $abierto) { id in EdicionCamaraVista(id: id) }
+        }
+        .tint(EstiloCamara.ambar)
+        .preferredColorScheme(.dark)
+        .sensoryFeedback(.selection, trigger: elegidos)
+        // Se vuelve a leer si cambian los rollos (un Moment nuevo, un rollo borrado).
+        .task(id: rollos.rollos.map(\.id)) { await cargar() }
+        .alert("No se pudo armar", isPresented: Binding(get: { falla != nil }, set: { if !$0 { falla = nil } })) {
+            Button("Entendido", role: .cancel) { falla = nil }
+        } message: { Text(falla ?? "") }
+    }
+
+    // MARK: - Partes
+
+    private var encabezado: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Recopilado").font(EstiloCamara.serif(34)).foregroundStyle(EstiloCamara.tinta)
+                Text("ESCOGE LOS MOMENTS EN ORDEN").font(EstiloCamara.mono(12)).foregroundStyle(EstiloCamara.gris)
+            }
+            Spacer()
+            Button { cerrar() } label: {
+                Image(systemName: "xmark").font(.system(size: 16, weight: .bold)).foregroundStyle(EstiloCamara.tinta)
+                    .frame(width: 44, height: 44).background(Circle().fill(EstiloCamara.boton))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Cerrar")
+        }
+        .padding(.horizontal, 22).padding(.top, 22).padding(.bottom, 12)
+    }
+
+    private var pie: some View {
+        let escogidos = Q.enOrden(elegidos, de: todos)
+        return VStack(spacing: 10) {
+            Text(resumen(escogidos)).font(EstiloCamara.mono(12)).foregroundStyle(EstiloCamara.gris)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            BotonPrincipalCamara(titulo: armando ? "Armando…" : "Armar", icono: "film.stack", activo: Q.puedeArmar(elegidos) && !armando) {
+                armar(escogidos)
+            }
+        }
+        .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 12)
+        .background(EstiloCamara.negro)
+    }
+
+    private func resumen(_ escogidos: [Q.Elegible]) -> String {
+        let n = escogidos.count
+        if n == 0 { return "TOCA LOS MOMENTS EN EL ORDEN EN QUE QUIERES VERLOS" }
+        let cuantos = (n == 1 ? "1 MOMENT" : "\(n) MOMENTS") + " · " + R.segundos(Q.duracion(escogidos)).uppercased()
+        if n < Q.minimo { return cuantos + " · ESCOGE AL MENOS \(Q.minimo)" }
+        if n >= Q.maximo { return cuantos + " · MÁXIMO \(Q.maximo)" }
+        return cuantos
+    }
+
+    private func celda(_ e: Q.Elegible) -> some View {
+        let numero = Q.numero(elegidos, e.id)
+        let elegido = numero != nil
+        return Button {
+            withAnimation(sinMovimiento ? nil : Animation.snappy(duration: 0.2)) { elegidos = Q.alternar(elegidos, e.id) }
+        } label: {
+            Color.clear
+                .aspectRatio(0.75, contentMode: .fit)
+                .overlay { MiniaturaToma(rollo: e.rollo, toma: e.toma) }
+                .overlay(alignment: .bottomLeading) {
+                    Text(R.segundos(e.toma.duracion)).font(EstiloCamara.mono(11)).foregroundStyle(EstiloCamara.tinta)
+                        .padding(.horizontal, 7).padding(.vertical, 3).background(Capsule().fill(.black.opacity(0.6)))
+                        .padding(6)
+                }
+                .overlay(alignment: .topTrailing) {
+                    ZStack {
+                        if let numero {
+                            Circle().fill(EstiloCamara.ambar)
+                            Text("\(numero)").font(EstiloCamara.texto(14, .bold)).foregroundStyle(EstiloCamara.negro)
+                        } else {
+                            Circle().fill(.black.opacity(0.35))
+                            Circle().stroke(EstiloCamara.tinta.opacity(0.85), lineWidth: 2)
+                        }
+                    }
+                    .frame(width: 28, height: 28)
+                    .padding(6)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(elegido ? EstiloCamara.ambar : EstiloCamara.raya, lineWidth: elegido ? 3 : 1))
+                // Con «Reducir movimiento», el escogido no se encoge: solo cambia su borde y su número.
+                .scaleEffect(elegido && !sinMovimiento ? 0.95 : 1)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Moment de " + R.nombre(e.rollo) + ", " + R.segundos(e.toma.duracion))
+        .accessibilityValue(numero.map { "Escogido, número \($0)" } ?? "")
+        .accessibilityAddTraits(elegido ? .isSelected : [])
+    }
+
+    // MARK: - Leer y armar
+
+    private func cargar() async {
+        let rs = rollos.rollos
+        // Leer las fechas de los archivos fuera del hilo de la pantalla.
+        let lista = await Task.detached(priority: .userInitiated) { () -> [Q.Elegible] in Q.elegibles(rs) { RollosCamara.fecha($0, $1) } }.value
+        todos = lista
+        let hay = Set(lista.map(\.id))
+        elegidos = elegidos.filter { hay.contains($0) }
+        cargado = true
+    }
+
+    private func armar(_ escogidos: [Q.Elegible]) {
+        guard Q.puedeArmar(escogidos.map(\.id)), !armando else { return }
+        armando = true
+        Task { @MainActor in
+            let r = await rollos.recopilar(escogidos)
+            armando = false
+            if let r {
+                elegidos = []
+                abierto = r.id
+            } else {
+                falla = "No se pudieron juntar los Moments. Prueba otra vez."
+            }
+        }
+    }
+}
