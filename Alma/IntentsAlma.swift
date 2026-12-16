@@ -98,7 +98,7 @@ struct NuevoCentroAlma: AppIntent {
 /// Ordenar el teléfono (OrdenarVista.swift): abre la pantalla; Juan analiza y decide ahí. Nada se borra desde Siri.
 struct OrdenarTelefonoAlma: AppIntent {
     static var title: LocalizedStringResource = "Ordenar mi teléfono"
-    static var description = IntentDescription("Abre Ordenar el teléfono en Alma: tus fotos y archivos por tipo y por año, y lo que puedes liberar. Nada se borra sin tu sí.")
+    static var description = IntentDescription("Abre Ordenar el teléfono en Alma: tus fotos y archivos por categorías, y lo que puedes liberar. Nada se borra sin tu sí.")
     static var openAppWhenRun: Bool = true
 
     @MainActor

@@ -11,7 +11,8 @@ import Vision
 ///      y la Actividad en vivo de limpieza en la isla (IslaActividades.ordenar) mientras trabaja.
 ///   1) Analizar: no cambia nada. Cuenta y pesa por tipo y por año, y arma lo sugerido para eliminar.
 ///   2) Ordenar: las carpetas de álbumes de la Forma de ordenar de este usuario (OrdenarReglas.Forma, guardada en este iPhone;
-///      de fábrica «Alma · Por año» y «Alma · Por tipo») y el álbum «Alma · Para revisar · eliminar». Agregar a un álbum no
+///      de fábrica, desde el 16-dic-2026, Por categorías: «Alma · Categorías» › un álbum por categoría, sin años) y el álbum
+///      «Alma · Para revisar · eliminar». Agregar a un álbum no
 ///      ocupa espacio ni mueve el original.
 ///   Rápido (Juan, 15-dic-2026: «que la lectura de fotos y la organización sea muy rápido»): leer no le pregunta el peso a
 ///   cada foto (PHAssetResource, una consulta lenta por foto): usa el peso ya guardado o uno por cálculo, y pesa de verdad,
@@ -249,6 +250,8 @@ final class OrdenarFotos: ObservableObject {
     private func correrOrdenar() async {
         guard analizado else { return }
         let fs = fotos, fm = forma, revisar = aEliminar, quitar = Array(guardar), b = parar
+        // Con qué forma se armaron los álbumes antes (para avisar una vez que los viejos ya no se llenan).
+        let antes = R.formaAntes(guardada: UserDefaults.standard.string(forKey: R.claveFormaArmada), yaOrdeno: OrdenarRitmo.shared.ultimoFotos != nil)
         aviso = nil
         paso = .ordenando(0, fs.count)
         do {
@@ -261,7 +264,8 @@ final class OrdenarFotos: ObservableObject {
             paso = .ordenado
             OrdenarRitmo.shared.ordenado(fotos: true)   // el Ritmo cuenta desde aquí y el aviso de respaldo se corre
             formaArmada = fm
-            aviso = R.avisoOrdenado(fm)
+            UserDefaults.standard.set(fm.rawValue, forKey: R.claveFormaArmada)
+            aviso = R.avisoOrdenado(fm, antes: antes)
             pesarResto()
         } catch {
             guard !Task.isCancelled, !b.on else { return }

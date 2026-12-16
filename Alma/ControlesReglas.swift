@@ -116,7 +116,7 @@ enum ControlesReglas {
                          descripcion: "Abre la Sala de Alma lista para compartir el enlace de la reunión.", accion: .pagina(sala))
         case .ordenar:
             return Ficha(titulo: "Ordenar", simbolo: "folder.badge.gearshape", propio: false,
-                         descripcion: "Abre Ordenar el teléfono: tus fotos y archivos por tipo y por año.", accion: .enlace("alma://ordenar"))
+                         descripcion: "Abre Ordenar el teléfono: tus fotos y archivos por categorías.", accion: .enlace("alma://ordenar"))
         case .nota:
             return Ficha(titulo: "Nota rápida", simbolo: "mic", propio: false,
                          descripcion: "Abre Alma con el micrófono listo para dictarle una nota.", accion: .hablar(notaRapida))
