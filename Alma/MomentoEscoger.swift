@@ -127,3 +127,31 @@ final class DedoEnTramo {
         antes = nil
     }
 }
+
+/// «Compartir en un grupo» (Clubs T5; Juan, 16-dic-2026: «en los privados se permite subir Moments»): debajo de «Guardar
+/// Moment», solo si la app tiene la Puerta a Clubs (Hub Decisión 065: Moments funciona completo sin ella y solo conoce su
+/// protocolo, PuertaAClubs). Guarda el Moment como siempre y, además, Clubs se lleva una copia a tu circulito del grupo. Este
+/// botón no toca el video ni el rollo: lo hace RevisarMomentVista.guardar(enGrupo:).
+struct CompartirEnUnGrupo: View {
+    let activo: Bool
+    let compartir: (PuertaAClubs) -> Void
+
+    var body: some View {
+        if let puerta = PuertasAClubs.abierta {
+            Button { compartir(puerta) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "person.3")
+                    Text("Compartir en un grupo")
+                }
+                .font(EstiloCamara.texto(16, .semibold))
+                .foregroundStyle(EstiloCamara.tinta)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(RoundedRectangle(cornerRadius: 16).fill(EstiloCamara.boton))
+                .opacity(activo ? 1 : 0.4)
+            }
+            .buttonStyle(.plain)
+            .disabled(!activo)
+            .accessibilityHint("Guarda el Moment y lo comparte en tu grupo de Clubs")
+        }
+    }
+}

@@ -46,7 +46,8 @@ struct ClubsEscena: View {
     }
 }
 
-/// Las tres órbitas: sus líneas guía y cada persona en su lugar de ese instante (lo que diga ClubsMovimiento).
+/// Las tres órbitas: sus líneas guía y cada persona en su lugar de ese instante (lo que diga ClubsMovimiento), con el
+/// circulito de sus Moments si compartió alguno (T5, ClubsCirculitoMoments).
 struct ClubsOrbitasVista: View {
     @ObservedObject var estado: ClubsGrupoEstado
     @ObservedObject var mov: ClubsMovimiento
@@ -64,8 +65,18 @@ struct ClubsOrbitasVista: View {
                 if let v = mov.viajes[p.id] {
                     let r = ClubsOrbitasReglas.radios(G, v.ro.x)
                     let pt = ClubsOrbitasReglas.punto(r, v.th.x)
+                    let cir = ClubsMomentsGrupoReglas.circulito(estado.moments, de: p.id, ahora: Date())
                     ClubsPersonaEnOrbita(persona: p, tam: CGFloat(r.p), nuevo: mov.nuevos.contains(p.id),
                                          orbita: mov.orbita[p.id] ?? 3, tintas: t, fondo: fondo)
+                        .overlay {
+                            // El circulito de sus Moments (T5), del lado de afuera: tocarlo abre la hoja sin cortar la nota.
+                            if let cir {
+                                let l = ClubsMomentsGrupoReglas.lugarCirculito(x: pt.x, y: pt.y, tam: r.p)
+                                ClubsCirculitoMoments(circulito: cir, persona: p, diametro: CGFloat(l.diametro), fondo: fondo,
+                                                      oscuro: esquema == .dark) { estado.abrirMoments(p) }
+                                    .offset(x: CGFloat(l.dx), y: CGFloat(l.dy))
+                            }
+                        }
                         .opacity(min(1, max(0, 4 - v.ro.x)))
                         .position(x: CGFloat(cx + pt.x), y: CGFloat(cy + pt.y))
                         .zIndex(40 - v.ro.x * 8 + (abs(v.ro.x - v.ro.meta) > 0.05 ? 12 : 0))
