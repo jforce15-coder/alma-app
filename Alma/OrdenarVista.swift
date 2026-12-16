@@ -836,10 +836,10 @@ final class EscenaOrdenar: ObservableObject {
             }
             if !trabaja {
                 let e = espera4(of, g, suave: true)
-                LosCuatroIsla.punto(&c, of.indice, en: CGPoint(x: p.x + e.x, y: p.y + e.y), escala: LosCuatroIslaReglas.Num.reposo * e.escala, estira: e.estira, rumbo: e.rumbo, claro: true)
+                LosCuatroIsla.punto(&c, of.indice, en: CGPoint(x: p.x + e.x, y: p.y + e.y), escala: LosCuatroIslaReglas.Num.reposo * e.escala, estira: e.estira, rumbo: e.rumbo, claro: true, t: reloj, quieto: quieto)
                 return
             }
-            LosCuatroIsla.punto(&c, of.indice, en: CGPoint(x: p.x, y: p.y), escala: trabaja ? 1 : LosCuatroIslaReglas.Num.reposo, claro: true)
+            LosCuatroIsla.punto(&c, of.indice, en: CGPoint(x: p.x, y: p.y), escala: trabaja ? 1 : LosCuatroIslaReglas.Num.reposo, claro: true, t: reloj, quieto: quieto)
             if trabaja { texto(&gc, of.nombre, ER.P(p.x, p.y + 14), tam: 10, peso: .semibold, color: Tinta.suave) }
             return
         }
@@ -855,10 +855,10 @@ final class EscenaOrdenar: ObservableObject {
         }
         if dd.enCasa {
             let e = espera4(of, g, suave: false)
-            LosCuatroIsla.punto(&gc, of.indice, en: CGPoint(x: dd.m.x + e.x, y: dd.m.y + e.y), escala: dd.escala * e.escala, latido: latido4[i], estira: e.estira, rumbo: e.rumbo, claro: true)
+            LosCuatroIsla.punto(&gc, of.indice, en: CGPoint(x: dd.m.x + e.x, y: dd.m.y + e.y), escala: dd.escala * e.escala, latido: latido4[i], estira: e.estira, rumbo: e.rumbo, claro: true, t: reloj, quieto: quieto)
             return
         }
-        LosCuatroIsla.punto(&gc, of.indice, en: CGPoint(x: dd.m.x, y: dd.m.y), escala: dd.escala, latido: latido4[i], claro: true)
+        LosCuatroIsla.punto(&gc, of.indice, en: CGPoint(x: dd.m.x, y: dd.m.y), escala: dd.escala, latido: latido4[i], claro: true, t: reloj, quieto: quieto)
     }
 }
 

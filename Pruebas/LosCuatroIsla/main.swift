@@ -109,7 +109,23 @@ let est = CH.estrella()
 revisa(est.count == 8 && CH.puntas == 4, "la chispa es la estrella de 4 puntas (8 vértices), no el punto con aro")
 revisa(cerca(est[0].x, 0, 1e-9) && cerca(est[0].y, -1, 1e-9) && cerca(est[2].x, 1, 1e-9) && cerca(est[2].y, 0, 1e-9), "la primera punta hacia arriba y radio 1 en las puntas")
 revisa(stride(from: 1, to: 8, by: 2).allSatisfy { k in cerca(hypot(est[k].x, est[k].y), 0.2, 1e-9) } && stride(from: 0, to: 8, by: 2).allSatisfy { k in cerca(hypot(est[k].x, est[k].y), 1, 1e-9) }, "los valles de la estrella a 0,2 y las puntas a 1")
-let numerosC: [Bool] = [CH.lado == 4.4, CH.descansa == 0.55, CH.luz == 0.62, CH.aro == 0.78, CH.aroAncho == 0.44, CH.paradas.count == 5, CH.paradas.map { $0.donde } == [0, 0.14, 0.34, 0.66, 1], CH.paradas.map { $0.color } == [0, 1, 1, 2, 2], cerca(CH.paradas[1].opacidad, 0.874, 1e-9)]
+let numerosC: [Bool] = [CH.lado == 4.4, CH.R == 2.1, CH.nube == 32, CH.semilla == 20261216, CH.descansa == 0.55, CH.nucleo == 0.9, CH.punta == 0.42, CH.valle == 0.2, CH.aro == 0.78, CH.aroAncho == 0.44, CH.borde.n == 14, CH.borde.s == 50,
+                       CH.grupos.map { $0.k } == [0.45, 0.8, 0.3], CH.grupos.map { $0.phi } == [28, -52, 109], CH.grupos.map { $0.s } == [11, 8, 15], CH.grupos.map { $0.dir } == [1, 1, -1],
+                       CH.titila == [1.6, 2.2, 2.9, 1.9, 2.5, 3.3], CH.paradas.count == 5, CH.paradas.map { $0.donde } == [0, 0.14, 0.34, 0.66, 1], CH.paradas.map { $0.color } == [0, 1, 1, 2, 2]]
+revisa(!numerosC.contains(false), "el mini universo B con los números del Hub (AlmaCuatroColores.universo): nube de 32 en 3 órbitas, borde de 14, núcleo, estrella y aro")
+// las mismas partículas que el Hub (.github/los4-isla.js, MUESTRAS_P): [k, nube|borde, i, r, th, rad]
+let muestrasP: [(Int, String, Int, Double, Double, Double)] = [(0, "nube", 0, 1.146345, 4.462646, 0.230003), (3, "nube", 31, 0.539123, 3.74092, 0.377356), (1, "borde", 5, 1.949101, 2.315866, 0.11408), (2, "nube", 17, 0.873015, 5.537087, 0.287714)]
+for (k, l, i, r, th, rad) in muestrasP {
+    let q = l == "nube" ? CH.particulas(k).nube[i] : CH.particulas(k).borde[i]
+    revisa(cerca(q.r, r, 1e-5) && cerca(q.th, th, 1e-5) && cerca(q.rad, rad, 1e-5), "la partícula \(l) \(i) de \(k) es la del Hub → (\(q.r), \(q.th), \(q.rad))")
+}
+revisa(CH.todas.allSatisfy { $0.nube.count == 32 && $0.borde.count == 14 } && CH.titila.allSatisfy { $0 >= 1.5 }, "32 partículas en su nube y 14 en su borde; titilan despacio (menos de 1 vez por segundo)")
+let q0 = CH.todas[0].nube[0]
+let quietas = stride(from: 0.0, to: 20, by: 0.37).allSatisfy { t in let d = CH.donde(q0, t: t, quieto: true), d0 = CH.donde(q0, t: 0, quieto: true); return d.x == d0.x && d.y == d0.y && d.alfa == 1 }
+let titilan = stride(from: 0.0, to: 20, by: 0.05).map { CH.donde(q0, t: $0, quieto: false).alfa }
+revisa(quietas && titilan.min()! >= 0.349 && titilan.max()! <= 1 && titilan.max()! - titilan.min()! > 0.5, "con Reducir movimiento las partículas quedan quietas y enteras; si no, titilan entre 0,35 y 1")
+let giro = stride(from: 0.0, to: 11, by: 0.01).map { t -> Double in let d = CH.donde(q0, t: t, quieto: false); return hypot(d.x, d.y) }
+revisa(giro.allSatisfy { $0 <= CH.R + 1e-9 } && cerca(CH.donde(q0, t: 11, quieto: false).x, CH.donde(q0, t: 0, quieto: false).x, 1e-9), "giran dentro de su nube y dan la vuelta en su tiempo (11 s la primera órbita)")
 revisa(!numerosC.contains(false), "la chispa con los números del Hub: lado 4,4, círculo de luz 0,62, aro en claro 0,78 y 0,44, el resplandor núcleo → luz → borde")
 let luzHub: [UInt32] = [0xFFA675, 0x4DF59A, 0x5EA4FF, 0xFFDD3C]
 revisa(Rol.allCases.enumerated().allSatisfy { k, r -> Bool in r.luzHex == luzHub[k] }, "la luz de cada chispa es la del Hub (AlmaCuatroColores.roles[1])")

@@ -417,13 +417,13 @@ struct RevisarMomentVista: View {
                         let pose = LosCuatroIslaReglas.salir(i, l, a: puestoLos4(i), t: t)
                         // Ya en su puesto, laten despacio: están sosteniendo el tiempo.
                         let lat = pose.u >= 1 && !sinMovimiento ? 0.18 * (1 + sin(t * 4 + Double(i))) / 2 : 0
-                        LosCuatroIsla.punto(&gc, i, pose, latido: lat)
+                        LosCuatroIsla.punto(&gc, i, pose, latido: lat, t: t, quieto: sinMovimiento)
                     }
                 } else if let v = los4Vuelven, los4Desde.count == LosCuatroIslaReglas.cuantos {
                     let t = sinMovimiento ? 99 : ctx.date.timeIntervalSince(v)
                     if t < LosCuatroIslaReglas.total(LosCuatroIslaReglas.Num.vuelve) {
                         for i in 0 ..< LosCuatroIslaReglas.cuantos {
-                            LosCuatroIsla.punto(&gc, i, LosCuatroIslaReglas.volver(i, l, desde: los4Desde[i], t: t))
+                            LosCuatroIsla.punto(&gc, i, LosCuatroIslaReglas.volver(i, l, desde: los4Desde[i], t: t), t: t, quieto: sinMovimiento)
                         }
                     }
                 }

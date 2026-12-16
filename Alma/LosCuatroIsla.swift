@@ -15,19 +15,20 @@ enum LosCuatroIsla {
 
     static let luces: [UInt32] = SesionesReglas.Rol.allCases.map { $0.luzHex }
 
-    /// Uno de Los 4 en un Canvas: su CHISPA, la misma del Hub (LosCuatroIslaReglas.Chispa; Juan, 16-dic-2026: «Tenemos que
-    /// usar la versión de la chispa. La otra versión que tenemos en la de las fotos, ese dibujo no se tiene que usar»): su
-    /// resplandor (núcleo casi blanco → luz → su halo hondo), su aro de tono hondo si lo de atrás es claro (claro: Ordenar sobre
-    /// el papel, Sesiones; Rol.claroHex, 3:1 contra lo claro), su círculo de luz y la estrella blanca de 4 puntas. escala sale
-    /// de la pose (reposo en casa, 1 trabajando); latido (0…1) la agranda un momento cuando hace algo; estira y rumbo, su
-    /// deformación al volar (el vuelo Weebo), a la chispa entera, sin girar la estrella. Su tamaño sale de
-    /// LosCuatroIslaReglas.Num.tamano (Juan, 16-dic-2026: «los círculos de cada uno fueran un poco más pequeños»). Es el mismo
-    /// brillo, no otro: Hub Decisión 062 (docs/decisiones/062-los-4-viven-en-la-isla.md).
-    static func punto(_ gc: inout GraphicsContext, _ i: Int, en c: CGPoint, escala: Double = 1, latido: Double = 0, estira: Double = 1, rumbo: Double = 0, claro: Bool = false) {
+    /// Uno de Los 4 en un Canvas: su MINI UNIVERSO CON LA CHISPA (B; Juan, 16-dic-2026: «Se miran como que si fueran mini
+    /// universos»), el mismo de AlmaCuatroColores.chispa del Hub (LosCuatroIslaReglas.Chispa: sus números y sus partículas):
+    /// su resplandor, su nube de partículas que giran y titilan (t: segundos del reloj de quien lo dibuja; quieto: «Reducir
+    /// movimiento», en su sitio), su núcleo brillante y la estrella de 4 puntas al centro; grande (trabajando) enciende su borde
+    /// de partículas. claro: lo de atrás es claro (Ordenar sobre el papel, Sesiones, «Te toca a ti»): núcleo, partículas y aro
+    /// en su tono hondo (Rol.claroHex, 3:1). escala sale de la pose (reposo en casa, 1 trabajando); latido (0…1) lo agranda un
+    /// momento; estira y rumbo, su deformación al volar (el vuelo Weebo), al mini universo entero. Su tamaño, de
+    /// LosCuatroIslaReglas.Num.tamano; descansando sobre oscuro se ve a Chispa.descansa × Num.halo. El mismo brillo, no otro:
+    /// Hub Decisión 062 (docs/decisiones/062-los-4-viven-en-la-isla.md).
+    static func punto(_ gc: inout GraphicsContext, _ i: Int, en c: CGPoint, escala: Double = 1, latido: Double = 0, estira: Double = 1, rumbo: Double = 0, claro: Bool = false, t: Double = 0, quieto: Bool = false, grande: Bool? = nil) {
         let N = LosCuatroIslaReglas.Num.self, K = LosCuatroIslaReglas.Chispa.self
         let k = max(0, min(colores.count - 1, i))
         let rad = 5.5 * N.tamano * max(0.1, escala) * (1 + 0.7 * max(0, min(1, latido)))
-        let u = rad * K.porRadio
+        let u = rad * K.porRadio, crece = grande ?? (escala * (1 + latido) >= 0.9)
         var g = gc
         if !claro && escala < 1 { g.opacity *= min(1, K.descansa * N.halo) }
         g.translateBy(x: c.x, y: c.y)
@@ -38,24 +39,50 @@ enum LosCuatroIsla {
             g.rotate(by: .radians(-rumbo))
         }
         g.scaleBy(x: u, y: u)
-        func circulo(_ r: Double) -> Path { Path(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2)) }
-        let tonos = [nucleos[k], luces[k], halos[k]]
-        let resplandor = Gradient(stops: K.paradas.map { p -> Gradient.Stop in Gradient.Stop(color: Color(hex: tonos[p.color]).opacity(p.opacidad), location: CGFloat(p.donde)) })
-        g.fill(circulo(K.lado), with: .radialGradient(resplandor, center: .zero, startRadius: 0, endRadius: K.lado))
-        if claro { g.stroke(circulo(K.aro), with: .color(Color(hex: claros[k])), lineWidth: K.aroAncho) }
-        g.fill(circulo(K.luz), with: .color(Color(hex: luces[k])))
+        func circulo(_ r: Double, _ x: Double = 0, _ y: Double = 0) -> Path { Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)) }
+        func degradado(_ paradas: [(Double, UInt32, Double)], _ r: Double) -> GraphicsContext.Shading {
+            .radialGradient(Gradient(stops: paradas.map { p -> Gradient.Stop in Gradient.Stop(color: Color(hex: p.1).opacity(p.2), location: CGFloat(p.0)) }), center: .zero, startRadius: 0, endRadius: r)
+        }
+        let nu = nucleos[k], lz = luces[k], ha = halos[k], pu = colores[k], ho = claros[k], R = K.R
+        // su resplandor (el de siempre)
+        let tonos = [nu, lz, ha]
+        g.fill(circulo(K.lado), with: degradado(K.paradas.map { ($0.donde, tonos[$0.color], $0.opacidad) }, K.lado))
+        // sus partículas: un círculo suave y su centro (sin un degradado por partícula)
+        let parts = K.todas[k]
+        func particula(_ q: LosCuatroIslaReglas.Chispa.Particula) {
+            let d = K.donde(q, t: t, quieto: quieto)
+            if claro {
+                g.fill(circulo(q.rad * 0.9, d.x, d.y), with: .color(Color(hex: ho).opacity(0.6 * d.alfa)))
+                g.fill(circulo(q.rad * 0.45, d.x, d.y), with: .color(Color(hex: ho).opacity(d.alfa)))
+            } else {
+                g.fill(circulo(q.rad * 0.95, d.x, d.y), with: .color(Color(hex: lz).opacity(0.45 * d.alfa)))
+                g.fill(circulo(q.rad * 0.4, d.x, d.y), with: .color(Color.white.opacity(0.9 * d.alfa)))
+            }
+        }
+        if crece {   // grande: la esfera con su borde de partículas
+            g.fill(circulo(R), with: degradado([(0, lz, 0.08), (0.82, lz, 0.16), (0.95, lz, 0.55), (1, lz, 0)], R))
+            parts.borde.forEach(particula)
+        }
+        parts.nube.forEach(particula)
+        // su núcleo brillante (en claro, en su tono hondo)
+        let nr = K.nucleo * R
+        g.fill(circulo(nr), with: degradado(claro ? [(0, nu, 1), (0.22, pu, 0.9), (0.45, ho, 0.55), (1, ho, 0)] : [(0, nu, 1), (0.18, nu, 0.95), (0.45, lz, 0.7), (1, lz, 0)], nr))
+        // la estrella de 4 puntas al centro (en claro, con su aro de tono hondo)
+        let tip = K.punta * R
+        if claro { g.stroke(circulo(K.aro * tip), with: .color(Color(hex: ho)), lineWidth: K.aroAncho * tip) }
         var estrella = Path()
         let v = LosCuatroIslaReglas.Chispa.estrella()
-        estrella.move(to: CGPoint(x: v[0].x, y: v[0].y))
-        for q in v.dropFirst() { estrella.addLine(to: CGPoint(x: q.x, y: q.y)) }
+        estrella.move(to: CGPoint(x: v[0].x * tip, y: v[0].y * tip))
+        for q in v.dropFirst() { estrella.addLine(to: CGPoint(x: q.x * tip, y: q.y * tip)) }
         estrella.closeSubpath()
         g.fill(estrella, with: .color(Color.white))
     }
 
     /// Lo mismo con una pose de LosCuatroIslaReglas (salir o volver), con su deformación.
-    static func punto(_ gc: inout GraphicsContext, _ i: Int, _ p: LosCuatroIslaReglas.Pose, latido: Double = 0, claro: Bool = false) {
-        punto(&gc, i, en: CGPoint(x: p.pos.x, y: p.pos.y), escala: p.escala, latido: latido, estira: p.estira, rumbo: p.rumbo, claro: claro)
+    static func punto(_ gc: inout GraphicsContext, _ i: Int, _ p: LosCuatroIslaReglas.Pose, latido: Double = 0, claro: Bool = false, t: Double = 0, quieto: Bool = false) {
+        punto(&gc, i, en: CGPoint(x: p.pos.x, y: p.pos.y), escala: p.escala, latido: latido, estira: p.estira, rumbo: p.rumbo, claro: claro, t: t, quieto: quieto)
     }
+
 }
 
 /// La chispa de uno de Los 4 suelta, en una fila (Sesiones, «Te toca a ti»): el mismo LosCuatroIsla.punto, con su resplandor
@@ -64,13 +91,18 @@ struct ChispaCuatro: View {
     let rol: SesionesReglas.Rol
     var lado: CGFloat = 18
     var claro = true
+    @Environment(\.accessibilityReduceMotion) private var quieto
     var body: some View {
-        Canvas { gc, size in
-            let i = SesionesReglas.Rol.allCases.firstIndex(of: rol) ?? 0
-            let radio = Double(min(size.width, size.height)) / 2
-            // el resplandor (lado × porRadio × rad) llena la caja
-            let rad = radio / (LosCuatroIslaReglas.Chispa.lado * LosCuatroIslaReglas.Chispa.porRadio)
-            LosCuatroIsla.punto(&gc, i, en: CGPoint(x: size.width / 2, y: size.height / 2), escala: rad / (5.5 * LosCuatroIslaReglas.Num.tamano), claro: claro)
+        // un solo reloj por fila (TimelineView) y un Canvas; con «Reducir movimiento», en pausa
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: quieto)) { ctx in
+            Canvas { gc, size in
+                let i = SesionesReglas.Rol.allCases.firstIndex(of: rol) ?? 0
+                let radio = Double(min(size.width, size.height)) / 2
+                // el resplandor (lado × porRadio × rad) llena la caja
+                let rad = radio / (LosCuatroIslaReglas.Chispa.lado * LosCuatroIslaReglas.Chispa.porRadio)
+                let t = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
+                LosCuatroIsla.punto(&gc, i, en: CGPoint(x: size.width / 2, y: size.height / 2), escala: rad / (5.5 * LosCuatroIslaReglas.Num.tamano), claro: claro, t: t, quieto: quieto, grande: false)
+            }
         }
         .frame(width: lado, height: lado)
         .accessibilityHidden(true)
