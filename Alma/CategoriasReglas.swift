@@ -72,6 +72,24 @@ enum CategoriasReglas {
         var desvios: [String: String] = [:]
         /// El localIdentifier del álbum de cada categoría en «Alma · Categorías» (Alma lo reconoce por esto, no por el título).
         var albumes: [String: String] = [:]
+        /// T5 · Lo que Alma trajo a cada categoría con «Importar todas las coincidencias» (categoría → piezas): dicen
+        /// «Alma la trajo» y se pueden quitar.
+        var traidas: [String: Set<String>] = [:]
+        /// T5 · Lo que el usuario quitó de una importación (supuesto S7, «no va»): la próxima importación no lo vuelve a traer.
+        var noVan: [String: Set<String>] = [:]
+
+        init() {}
+        enum CodingKeys: String, CodingKey { case categorias, piezas, desvios, albumes, traidas, noVan }
+        /// Lo guardado antes de T5 no tiene traidas ni noVan: todo lo que falta se lee vacío.
+        init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: CodingKeys.self)
+            categorias = try c.decodeIfPresent([Categoria].self, forKey: .categorias) ?? []
+            piezas = try c.decodeIfPresent([String: Pieza].self, forKey: .piezas) ?? [:]
+            desvios = try c.decodeIfPresent([String: String].self, forKey: .desvios) ?? [:]
+            albumes = try c.decodeIfPresent([String: String].self, forKey: .albumes) ?? [:]
+            traidas = try c.decodeIfPresent([String: Set<String>].self, forKey: .traidas) ?? [:]
+            noVan = try c.decodeIfPresent([String: Set<String>].self, forKey: .noVan) ?? [:]
+        }
     }
 
     /// La categoría (por id) siguiendo los desvíos de juntar (como mucho 20 saltos: nunca un ciclo eterno).
@@ -343,11 +361,18 @@ enum CategoriasReglas {
     /// «43 piezas».
     static func textoPiezas(_ n: Int) -> String { n == 1 ? "1 pieza" : "\(n) piezas" }
 
-    /// Lo que dice la tarjeta de la pieza: quién la puso, dónde y que sigue en su lugar.
-    static func textoPieza(_ p: Pieza, en c: Categoria?) -> String {
+    /// Lo que dice la tarjeta de la pieza: quién la puso (en esa categoría: quienEn), dónde y que sigue en su lugar.
+    static func textoPieza(_ p: Pieza, en c: Categoria?, quien: Quien? = nil) -> String {
         let donde = c.map { " en «\($0.nombre)»" } ?? ""
         let sigue = p.clase == .archivo ? "Sigue en Archivos, en tu teléfono." : "Sigue en Fotos, en tu teléfono."
-        return p.quien.texto + donde + ". " + sigue
+        return (quien ?? p.quien).texto + donde + ". " + sigue
+    }
+
+    /// Quién puso la pieza en ESTA categoría: «Alma la trajo» solo donde Alma la importó; en su categoría de antes sigue
+    /// diciendo «Alma lo agrupó» (o «Tú lo moviste»).
+    static func quienEn(_ p: Pieza, _ categoria: String?, _ e: Estado) -> Quien {
+        if let c = categoria, e.traidas[c]?.contains(p.id) == true { return .importada }
+        return p.quien == .importada ? .alma : p.quien
     }
 
     // MARK: - T3 · Cambiar a mano (Juan, 16-dic-2026: «que el usuario tenga la capacidad de cambiar esas agrupaciones en
@@ -360,6 +385,16 @@ enum CategoriasReglas {
         /// A queda vacía y lo que Alma mandaría a A va a B (desvío). Su álbum se queda (Alma no borra álbumes).
         case juntar(String, en: String)
         case crearVacia(nombre: String)
+        /// T4 · Una categoría nueva con lo encontrado al buscar (nombre = la búsqueda). P1 · A (Juan, 16-dic-2026: «una foto
+        /// puede quedar también en su categoría de antes»): las piezas SIGUEN en la suya y quedan «Tú lo moviste».
+        case crearCon(nombre: String, piezas: [String])
+        /// T5 · Las fotos de ejemplo que el usuario mete en una categoría (de la fototeca). Con P1 · A siguen también en la suya.
+        case meterEjemplos(categoria: String, piezas: [Pieza])
+        /// T5 · «Importar todas las coincidencias»: lo que Alma encontró parecido a los ejemplos. Dicen «Alma la trajo» y,
+        /// con P1 · A, siguen también en su categoría de antes. Lo que el usuario quitó antes («no va») no entra.
+        case importar(categoria: String, piezas: [Pieza])
+        /// T5 · Quitar lo que Alma trajo (una o todas): sale de esta categoría y de su álbum (la foto no se toca) y queda «no va».
+        case quitarTraidas(categoria: String, piezas: [String])
     }
 
     /// Lo que hay que hacer en Fotos después de un cambio: agregar o quitar fotos de un álbum (nunca borrar) o renombrarlo.
@@ -370,9 +405,11 @@ enum CategoriasReglas {
     }
 
     enum Rechazo: Error, Equatable {
-        case nombreVacio, nombreLargo, nombreRepetido, noExiste, mismaCategoria
+        case nombreVacio, nombreLargo, nombreRepetido, noExiste, mismaCategoria, nadaEncontrado, nadaNuevo
         var texto: String {
             switch self {
+            case .nadaEncontrado: return "No encontré nada con esa búsqueda."
+            case .nadaNuevo: return "No hay fotos nuevas para traer: ya están aquí o las quitaste antes."
             case .nombreVacio: return "Escribe un nombre."
             case .nombreLargo: return "Un nombre corto, de \(CategoriasReglas.largoNombre) letras como mucho."
             case .nombreRepetido: return "Ya hay una categoría con ese nombre."
@@ -388,6 +425,10 @@ enum CategoriasReglas {
         var desvios: [String: String]
         var piezas: [String: Pieza]
         var aviso: String
+        /// T5: lo traído y lo que no va, tal como era, y las piezas que el cambio creó (al deshacer, salen).
+        var traidas: [String: Set<String>] = [:]
+        var noVan: [String: Set<String>] = [:]
+        var nuevas: [String] = []
     }
 
     struct Resultado: Equatable {
@@ -427,6 +468,8 @@ enum CategoriasReglas {
             p.en.insert(a)
             p.quien = .tu
             r.piezas[id] = p
+            r.traidas[de]?.remove(id)
+            if r.traidas[de]?.isEmpty == true { r.traidas[de] = nil }
             tocadas = [id]
             aviso = "La moviste a «\(nombre(a, r))». Dice «Tú lo moviste» y Alma ya no la cambia."
         case .renombrar(let id, let n):
@@ -446,17 +489,100 @@ enum CategoriasReglas {
             }
             for (k, v) in r.desvios where v == a { r.desvios[k] = b }
             r.desvios[a] = b
+            if let t = r.traidas.removeValue(forKey: a) { r.traidas[b, default: []].formUnion(t) }
+            if let n = r.noVan.removeValue(forKey: a) { r.noVan[b, default: []].formUnion(n) }
             let total = r.piezas.values.filter { $0.en.contains(b) }.count
             aviso = "Juntaste «\(nombre(a, r))» en «\(nombre(b, r))»: ahora son \(textoPiezas(total))."
         case .crearVacia(let n):
             let limpio = try nombreValido(n, r)
             r.categorias.append(Categoria(id: nuevoId, nombre: limpio, deFabrica: false))
             aviso = "Creaste «\(limpio)». Está vacía: mantén una pieza y suéltala aquí."
+        case .crearCon(let n, let ids):
+            let limpio = try nombreValido(primeraMayuscula(n), r)
+            var ya = Set<String>()
+            let hay = ids.filter { r.piezas[$0] != nil && ya.insert($0).inserted }
+            guard !hay.isEmpty else { throw Rechazo.nadaEncontrado }
+            r.categorias.append(Categoria(id: nuevoId, nombre: limpio, deFabrica: false))
+            for id in hay {
+                guard var p = r.piezas[id] else { continue }
+                p.en.insert(nuevoId)   // P1 · A: se agrega, no se mueve
+                p.quien = .tu          // así Alma no se la quita al volver a ordenar (meter solo acomoda lo de «Alma lo agrupó»)
+                r.piezas[id] = p
+            }
+            tocadas = hay
+            aviso = "Creaste «\(limpio)» con \(textoPiezas(hay.count)). Siguen también en su categoría de antes."
+        case .meterEjemplos(let cat, let nuevas):
+            guard visibles(r).contains(where: { $0.id == cat }) else { throw Rechazo.noExiste }
+            for x in nuevas {
+                if var p = r.piezas[x.id] {
+                    guard !p.en.contains(cat) else { continue }
+                    p.en.insert(cat)   // P1 · A: sigue también en la suya
+                    p.quien = .tu
+                    r.piezas[x.id] = p
+                } else {
+                    var p = x
+                    p.en = [cat]
+                    p.quien = .tu
+                    r.piezas[x.id] = p
+                }
+                r.noVan[cat]?.remove(x.id)
+                tocadas.append(x.id)
+            }
+            guard !tocadas.isEmpty else { throw Rechazo.mismaCategoria }
+            let cuantas = tocadas.count == 1 ? "1 foto" : "\(tocadas.count) fotos"
+            aviso = "Metiste \(cuantas) en «\(nombre(cat, r))». Siguen también en su categoría de antes."
+        case .importar(let cat, let traer):
+            guard visibles(r).contains(where: { $0.id == cat }) else { throw Rechazo.noExiste }
+            let fuera = r.noVan[cat] ?? []
+            for x in traer where !fuera.contains(x.id) {
+                if var p = r.piezas[x.id] {
+                    guard !p.en.contains(cat) else { continue }
+                    p.en.insert(cat)   // P1 · A: sigue también en su categoría de antes
+                    if p.quien == .alma { p.quien = .importada }   // lo que Tú moviste sigue siendo tuyo
+                    r.piezas[x.id] = p
+                } else {
+                    var p = x
+                    p.en = [cat]
+                    p.quien = .importada
+                    r.piezas[x.id] = p
+                }
+                r.traidas[cat, default: []].insert(x.id)
+                tocadas.append(x.id)
+            }
+            guard !tocadas.isEmpty else { throw Rechazo.nadaNuevo }
+            aviso = "Alma trajo \(textoPiezas(tocadas.count)) a «\(nombre(cat, r))». Siguen también en su categoría de antes. Quita las que no van."
+        case .quitarTraidas(let cat, let ids):
+            let traidas = r.traidas[cat] ?? []
+            var ya = Set<String>()
+            for id in ids where traidas.contains(id) && ya.insert(id).inserted {
+                r.traidas[cat]?.remove(id)
+                r.noVan[cat, default: []].insert(id)
+                if var p = r.piezas[id] {
+                    p.en.remove(cat)
+                    // Si ya no está traída en ninguna, vuelve a ser de Alma (al ordenar otra vez entra a su categoría).
+                    if p.quien == .importada && !r.traidas.values.contains(where: { $0.contains(id) }) { p.quien = .alma }
+                    r.piezas[id] = p
+                }
+                tocadas.append(id)
+            }
+            guard !tocadas.isEmpty else { throw Rechazo.noExiste }
+            if r.traidas[cat]?.isEmpty == true { r.traidas[cat] = nil }
+            aviso = tocadas.count == 1 ? "La quitaste de «\(nombre(cat, r))». Alma no la vuelve a traer."
+                                       : "Quitaste \(tocadas.count) de «\(nombre(cat, r))». Alma no las vuelve a traer."
         }
         var antes: [String: Pieza] = [:]
-        for id in tocadas { antes[id] = e.piezas[id] }
-        let paso = Paso(categorias: e.categorias, desvios: e.desvios, piezas: antes, aviso: aviso)
+        var creadas: [String] = []
+        for id in tocadas { if let p = e.piezas[id] { antes[id] = p } else { creadas.append(id) } }
+        let paso = Paso(categorias: e.categorias, desvios: e.desvios, piezas: antes, aviso: aviso,
+                        traidas: e.traidas, noVan: e.noVan, nuevas: creadas)
         return Resultado(estado: r, fotos: acciones(de: e, a: r, tocadas: tocadas), paso: paso, aviso: aviso)
+    }
+
+    /// «playa» → «Playa» (el nombre de una categoría creada con lo encontrado).
+    static func primeraMayuscula(_ s: String) -> String {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let f = t.first else { return t }
+        return f.uppercased() + String(t.dropFirst())
     }
 
     /// Deshacer el último cambio: todo como estaba (categorías, desvíos y piezas tocadas) y lo que hay que hacer en Fotos.
@@ -464,8 +590,11 @@ enum CategoriasReglas {
         var r = e
         r.categorias = p.categorias
         r.desvios = p.desvios
+        r.traidas = p.traidas
+        r.noVan = p.noVan
         for (id, pieza) in p.piezas { r.piezas[id] = pieza }
-        return (r, acciones(de: e, a: r, tocadas: Array(p.piezas.keys)))
+        for id in p.nuevas { r.piezas[id] = nil }
+        return (r, acciones(de: e, a: r, tocadas: Array(p.piezas.keys) + p.nuevas))
     }
 
     /// Lo que cambia en Fotos entre dos estados: los álbumes renombrados y, de las piezas tocadas que son fotos (no archivos),
@@ -488,3 +617,128 @@ enum CategoriasReglas {
     }
 }
 
+
+// MARK: - T4 · Buscar con palabras (historia 8; banco que Juan miró: «recibo de luz», «cocina», «playa» y «Crear uno con lo
+// encontrado»). Busca en tres lugares, todo en el teléfono: lo que vio Vision (con un diccionario español → identificadores),
+// el nombre de sus categorías y las palabras leídas de capturas y documentos (o el nombre, si es un archivo). Sin acentos ni
+// mayúsculas, y cada palabra de la búsqueda tiene que estar («recibo de luz» = recibo Y luz).
+
+extension CategoriasReglas {
+    /// Palabras en español → partes de los identificadores de VNClassifyImageRequest (se comparan como en
+    /// OrdenarReglas.coincide). Las claves se guardan sin acentos (clave), igual que la búsqueda y las palabras leídas.
+    static let palabrasVision: [String: [String]] = {
+        let crudo: [(String, [String])] = [
+            // Casa y diseño
+            ("cocina", ["kitchen"]), ("baño", ["bathroom", "toilet", "shower", "sink"]), ("dormitorio", ["bedroom", "bed"]),
+            ("habitación", ["bedroom", "room"]), ("cuarto", ["bedroom", "room"]), ("sala", ["living_room", "living", "sofa", "couch"]),
+            ("comedor", ["dining", "table"]), ("casa", ["house", "home", "interior"]), ("apartamento", ["apartment", "interior"]),
+            ("edificio", ["building"]), ("ventana", ["window"]), ("puerta", ["door"]), ("cama", ["bed"]), ("sofá", ["sofa", "couch"]),
+            ("mueble", ["furniture"]), ("lámpara", ["lamp"]), ("escalera", ["stairs"]), ("balcón", ["balcony"]),
+            ("piscina", ["pool"]), ("jardín", ["garden"]), ("hotel", ["hotel"]), ("diseño", ["interior", "furniture"]),
+            // Documentos
+            ("recibo", ["receipt", "document"]), ("factura", ["receipt", "document"]), ("documento", ["document", "paper", "text"]),
+            ("papel", ["paper", "document"]), ("contrato", ["document", "paper", "text"]), ("carta", ["letter", "document"]),
+            ("libro", ["book"]), ("menú", ["menu"]), ("boleto", ["ticket"]), ("entrada", ["ticket"]),
+            ("tarjeta", ["credit_card", "id_card"]), ("pizarra", ["whiteboard"]), ("letrero", ["sign"]), ("cartel", ["poster", "sign"]),
+            ("captura", ["screenshot"]), ("pantalla", ["screenshot"]),
+            // Comida
+            ("comida", ["food", "dish", "meal"]), ("plato", ["dish", "food"]), ("postre", ["dessert", "cake"]), ("pastel", ["cake"]),
+            ("fruta", ["fruit"]), ("verdura", ["vegetable"]), ("bebida", ["drink", "beverage"]), ("café", ["coffee"]), ("pan", ["bread"]),
+            ("pizza", ["pizza"]), ("ensalada", ["salad"]), ("vino", ["wine"]), ("coctel", ["cocktail"]), ("desayuno", ["breakfast"]),
+            ("hamburguesa", ["burger"]), ("pasta", ["pasta"]), ("sopa", ["soup"]), ("carne", ["meat"]), ("mariscos", ["seafood"]),
+            ("queso", ["cheese"]),
+            // Personas y familia
+            ("persona", ["people", "person", "adult"]), ("gente", ["people", "crowd"]), ("familia", ["family", "people", "child"]),
+            ("niño", ["child", "baby"]), ("niña", ["child", "baby"]), ("bebé", ["baby"]), ("boda", ["wedding"]), ("retrato", ["portrait"]),
+            ("selfie", ["selfie"]),
+            // Paisajes
+            ("playa", ["beach", "shore"]), ("mar", ["ocean", "sea"]), ("montaña", ["mountain", "hill"]), ("paisaje", ["landscape"]),
+            ("cielo", ["sky"]), ("atardecer", ["sunset"]), ("amanecer", ["sunrise"]), ("lago", ["lake"]), ("río", ["river"]),
+            ("bosque", ["forest"]), ("árbol", ["tree"]), ("cascada", ["waterfall"]), ("desierto", ["desert"]), ("nieve", ["snow"]),
+            ("volcán", ["volcano"]), ("nube", ["cloud"]), ("parque", ["park"]), ("flor", ["flower"]), ("ciudad", ["cityscape", "city"]),
+            // Otros de uso común
+            ("perro", ["dog"]), ("gato", ["cat"]), ("mascota", ["dog", "cat", "pet"]), ("carro", ["car", "vehicle"]), ("coche", ["car"]),
+            ("avión", ["airplane", "aircraft"]), ("bicicleta", ["bicycle"]),
+        ]
+        var r: [String: [String]] = [:]
+        for (k, v) in crudo { r[CategoriasReglas.clave(k), default: []].append(contentsOf: v) }
+        return r
+    }()
+
+    /// Palabras que no buscan nada («recibo de luz» busca «recibo» y «luz»).
+    static let vacias: Set<String> = ["de", "del", "la", "las", "el", "los", "lo", "y", "e", "o", "u", "en", "un", "una", "unos",
+                                      "unas", "con", "por", "para", "mi", "mis", "al", "a", "que", "fotos", "foto"]
+
+    /// Sin acentos ni mayúsculas (como OrdenarReglas.palabrasLeidas).
+    static func clave(_ s: String) -> String { O.sinAcentos(s).lowercased() }
+
+    static func partes(_ s: String) -> [String] {
+        clave(s).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+    }
+
+    /// Las palabras de la búsqueda, sin las vacías ni repetidas.
+    static func terminos(_ consulta: String) -> [String] {
+        var ya = Set<String>()
+        return partes(consulta).filter { !vacias.contains($0) && ya.insert($0).inserted }
+    }
+
+    /// Singular y plural: «playas» → «playas», «playa»; «flores» → «flores», «flore», «flor».
+    static func formas(_ t: String) -> [String] {
+        var r = [t]
+        if t.count > 3 && t.hasSuffix("s") { r.append(String(t.dropLast())) }
+        if t.count > 4 && t.hasSuffix("es") { r.append(String(t.dropLast(2))) }
+        return r
+    }
+
+    /// Alguna palabra es una de las formas o empieza con ella (de 3 letras o más: «recib» encuentra «recibo»).
+    static func empiezaCon(_ palabras: [String], _ fs: [String]) -> Bool {
+        palabras.contains { w in fs.contains { f in w == f || (f.count >= 3 && w.hasPrefix(f)) } }
+    }
+
+    /// Si una pieza tiene esa palabra: en el nombre de sus categorías, en el nombre del archivo, en lo leído o en lo que vio
+    /// Vision (con el diccionario o, si alguien escribe en inglés, el identificador tal cual).
+    static func tiene(_ t: String, nombres: [String], vista: O.Vista?, archivo: [String]) -> Bool {
+        let fs = formas(t)
+        if empiezaCon(nombres, fs) || empiezaCon(archivo, fs) { return true }
+        guard let v = vista else { return false }
+        if let ps = v.palabras, empiezaCon(ps, fs) { return true }
+        let ids = fs.flatMap { palabrasVision[$0] ?? [] } + [t]
+        return v.etiquetas.contains { $0.confianza >= O.confianzaMinima && O.coincide($0.id, ids) }
+    }
+
+    /// Buscar con palabras: las piezas que tienen TODAS las palabras de la búsqueda, vengan de la categoría que vengan, de la
+    /// más nueva a la más vieja. `vistas`: el índice de fotos (lo que vio Vision y lo leído), solo en este teléfono.
+    static func buscar(_ consulta: String, en e: Estado, vistas: [String: O.Vista]) -> [String] {
+        let ts = terminos(consulta)
+        guard !ts.isEmpty else { return [] }
+        var nombres: [String: [String]] = [:]
+        for c in e.categorias { nombres[c.id] = partes(c.nombre) }
+        return e.piezas.values.filter { p in
+            let ns = p.en.flatMap { nombres[destino($0, e)] ?? [] }
+            let arch = p.clase == .archivo ? partes((p.id as NSString).lastPathComponent) : []
+            let v = vistas[p.id]
+            return ts.allSatisfy { tiene($0, nombres: ns, vista: v, archivo: arch) }
+        }.sorted(by: masNueva).map { $0.id }
+    }
+
+    /// «12 encontradas», «1 encontrada», «Nada con esas palabras».
+    static func textoEncontradas(_ n: Int) -> String {
+        n == 0 ? "Nada con esas palabras" : n == 1 ? "1 encontrada" : "\(n) encontradas"
+    }
+
+    // MARK: - T5 · Fotos de ejemplo y lo que Alma trajo
+
+    /// Las fotos de ejemplo de una categoría: sus fotos y capturas (no videos ni archivos: las huellas son de imagen) que no
+    /// trajo Alma, de la más nueva a la más vieja.
+    static func ejemplos(de c: String, _ e: Estado) -> [String] {
+        let traidas = e.traidas[c] ?? []
+        return e.piezas.values
+            .filter { $0.en.contains(c) && ($0.clase == .foto || $0.clase == .captura) && !traidas.contains($0.id) }
+            .sorted(by: masNueva).map { $0.id }
+    }
+
+    /// Lo que Alma trajo a una categoría y sigue ahí (para «Quitar todas las que trajo»).
+    static func traidas(de c: String, _ e: Estado) -> [String] {
+        (e.traidas[c] ?? []).filter { e.piezas[$0]?.en.contains(c) == true }.sorted()
+    }
+}
