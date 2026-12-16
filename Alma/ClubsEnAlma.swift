@@ -3,7 +3,8 @@ import Foundation
 /// CLUBS DENTRO DE ALMA (Hub Decisiones 065 y 067). Clubs es un Módulo en su carpeta (Clubs/): no conoce nada de Alma y le
 /// pide lo que necesita por su Ventanilla (Clubs/ClubsVentanilla.swift). Aquí Alma la contesta con lo suyo:
 ///   · volverA: «‹ ALMA» cierra Clubs y vuelve al inicio.
-///   · puedoSonar: si hay una llamada con Alma (o una de teléfono), las notas no suenan (VozNativa.enLlamadaAhora).
+///   · puedoSonar: si hay una llamada con Alma (o una de teléfono: VozNativa.enLlamadaAhora) o la pantalla se está grabando
+///     (ClubsPantalla.seGraba), las notas no suenan; la cuenta es ClubsColaReglas.puedeSonar (T4).
 ///   · tomarAudio / soltarAudio (T3 al grabar, T4 al oír): el audio de la app con SesionAudio y su Quien de Clubs (.clubs),
 ///     grabar y oír a la vez, con la música de otras apps más baja; en una llamada con Alma, no (la nota espera).
 ///   · guiar(lugar:listo:) (T6): la Guía de camino hacia el lugar de la Reunión del grupo, por la misma entrada que usa
@@ -19,7 +20,9 @@ final class ClubsEnAlma: ClubsVentanilla {
 
     var volverA: String? { "ALMA" }
 
-    func puedoSonar() -> Bool { !VozNativa.enLlamadaAhora }
+    func puedoSonar() -> Bool {
+        ClubsColaReglas.puedeSonar(enLlamada: VozNativa.enLlamadaAhora, pantallaGrabada: ClubsPantalla.seGraba)
+    }
 
     func tomarAudio(_ listo: @escaping (Bool) -> Void) {
         guard !VozNativa.enLlamadaAhora else { listo(false); return }
