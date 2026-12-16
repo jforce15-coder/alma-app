@@ -200,6 +200,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             self.corriendo = false
             var r = r0
             if self.mudo, (r["error"] as? String) == (PestanaAgente.sinRespuesta["error"] as? String) { r["error"] = SesionesReglas.fraseJSMudo }
+            // La tarjeta vuelve solo con sí o no (TarjetaReglas.salida): con la tarjeta a la vista no es un «Te toca a ti».
+            if accion == "tarjeta", r["te_toca"] == nil { fin0(TarjetaReglas.salida(r)); return }
             r = SesionesReglas.conPedidos(r, self.pedidos, actua: actua)
             fin0(SesionesReglas.salida(r, pausa: self.privada?.rawValue, sitio: SesionesReglas.sitio(self.direccion)))
         }
@@ -215,6 +217,13 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             self.js("leer", ["para": ""]) { l in fin(SesionesReglas.conLectura(r, l)) }
         }
         let t = { (k: String) -> String in ManosAlma.texto(datos[k]) }
+        // La Tarjeta de Alma (Hub Decisión 071): la escribe la pestaña con la tarjeta del Hub; con una contraseña, un
+        // código o un captcha a la vista, no (es de Juan).
+        if accion == "tarjeta" {
+            guard TarjetaReglas.puede(privada: privada?.rawValue) else { fin(["te_toca": true]); return }
+            llenarTarjeta(datos, pagar: (datos["pagar"] as? Bool) == true, vivo, fin)
+            return
+        }
         // Antes de mirar o actuar: si la página muestra algo privado, no se lee ni se toca nada.
         if privada != nil, accion != "abrir", accion != "atras", accion != "bandeja" { fin(["te_toca": true]); return }
         switch accion {
@@ -263,6 +272,21 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     }
 
     static let sinRespuesta: [String: Any] = ["ok": false, "error": "La página no contestó (quizá está cargando). No pude confirmar el resultado."]
+
+    /// La Tarjeta de Alma: cuenta los campos (sin leer valores), arma el plan (TarjetaReglas.plan) y los llena; o entera o
+    /// nada. La tarjeta solo vive en esta llamada: no se guarda ni se anota.
+    private func llenarTarjeta(_ datos: [String: Any], pagar: Bool, _ vivo: @escaping () -> Bool, _ fin: @escaping ([String: Any]) -> Void) {
+        let (t, no) = TarjetaReglas.tarjeta(datos)
+        guard let t else { fin(["ok": false, "error": no ?? TarjetaReglas.sinTarjeta]); return }
+        js("tarjeta_campos", [:]) { [weak self] r in
+            guard let self, vivo() else { return }
+            let pistas = ((r?["campos"] as? [[String: Any]]) ?? []).map(TarjetaReglas.pista)
+            guard let plan = TarjetaReglas.plan(pistas, t) else { fin(["ok": false, "error": TarjetaReglas.sinCampos]); return }
+            self.js("tarjeta_llenar", ["valores": plan.map { ["i": $0.i, "v": $0.v] as [String: Any] }, "pagar": pagar]) { r2 in
+                fin(r2 ?? ["ok": false, "error": "La página no contestó al llenar la tarjeta."])
+            }
+        }
+    }
 
     /// Ritmo humano y tope por sitio (como el modo control de las Manos de Alma): ninguna página ve una ráfaga de máquina.
     /// Si no actúa (tope o pausa de privacidad), contesta con `fin` y no llama a `hacer`. Tampoco actúa si el paso ya se
@@ -432,7 +456,9 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         var a = args; a["libre"] = liberada != nil && liberada == direccion
         a["agente"] = true   // la pestaña de un agente: nada nativo del aparato (el selector de archivos no se abre)
         guard let d = try? JSONSerialization.data(withJSONObject: a), let s = String(data: d, encoding: .utf8) else { fin(nil); return }
-        let codigo = ManosAlma.prologo + ManosAlma.script + "\n;window.__almaManos('" + cmd + "', " + s + ");"
+        let codigo: String
+        if cmd.hasPrefix("tarjeta_") { codigo = TarjetaReglas.script + "\n;window.__almaTarjeta('" + cmd + "', " + s + ");" }   // la Tarjeta de Alma, aparte de las manos
+        else { codigo = ManosAlma.prologo + ManosAlma.script + "\n;window.__almaManos('" + cmd + "', " + s + ");" }
         var listo = false
         let una: ([String: Any]?) -> Void = { o in
             guard !listo else { return }
@@ -872,6 +898,13 @@ final class SesionesAgentes: ObservableObject {
     /// El sí o el no de Juan a lo que pidió un agente (un borrado de fotos): el Hub pone el permiso, nunca el agente.
     func permiso(_ rol: SesionesReglas.Rol, si: Bool) {
         hub(["op": "permiso", "rol": rol.rawValue, "si": si]) { [weak self] j in if let v = j?["vista"] as? [String: Any] { self?.vista = v } }
+    }
+    /// El sí o el no de Juan a «Aprobar compra» (Hub op compra, Decisión 071): el Hub autoriza esa compra, nunca la app.
+    /// fin: el motivo si el Hub dijo que no (pasa el máximo mensual, sin configurar), o nil.
+    func compra(_ rol: SesionesReglas.Rol, si: Bool, _ fin: @escaping (String?) -> Void) {
+        hub(["op": "compra", "rol": rol.rawValue, "si": si]) { [weak self] j in
+            if (j?["ok"] as? Bool) == true { self?.refrescar(); fin(nil) } else { fin((j?["error"] as? String) ?? "Sin conexión con el Hub: prueba otra vez.") }
+        }
     }
     func refrescar() { programar(0.1) }
 
