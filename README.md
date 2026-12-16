@@ -13,4 +13,10 @@ No hace falta Mac. Cada PR se compila en una Mac de GitHub; al dar **Merge** a `
 
 Secretos del repo: `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (contenido del archivo `.p8`).
 
+## Apps aparte (Ecosistema de Alma)
+Cada módulo vive dentro de Alma y también es una app aparte (Hub: Decisión 065). La primera es **Jam Studio**:
+- Target `JamStudio` (`project.yml`), identificador `com.spacioam.jamstudio`. Es una **Cáscara**: abre la página de Jam Studio del Hub a pantalla completa con la misma pantalla de la Sala (`Alma/PaginaCompleta.swift`). Sus reglas: `JamStudio/JamReglas.swift` (solo esa dirección y sus recursos, el micrófono solo para ella, nada de Alma), con su prueba en `Pruebas/Jam`.
+- Cada PR la compila sin firmar (`testflight.yml`: «Probar Jam Studio» y «Compilar Jam Studio sin firmar»).
+- Sube a TestFlight con su propio robot (`.github/workflows/jam-studio.yml`), **apagado** hasta que exista su ficha en App Store Connect: se enciende con la variable del repo `JAM_STUDIO_TESTFLIGHT` = `si`. Alma nunca espera ni falla por Jam Studio.
+
 El proyecto de Xcode se genera con [XcodeGen](https://github.com/yonaskolb/XcodeGen) desde `project.yml`.

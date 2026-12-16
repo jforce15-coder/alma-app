@@ -4,11 +4,12 @@
 #   python3 .github/estado-testflight.py                 -> tabla de las últimas 20 versiones
 #   python3 .github/estado-testflight.py --esperar 123   -> espera a que Apple procese la versión 123 (máx. 40 min);
 #                                                           sale con error si queda INVALID o FAILED.
+# Es de Alma si no se dice otra cosa; para una app aparte (Jam Studio), su identificador va en ASC_BUNDLE (jam-studio.yml).
 import datetime, json, os, sys, time, urllib.request, urllib.parse
 import jwt  # PyJWT
 
 API = "https://api.appstoreconnect.apple.com/v1"
-BUNDLE = "com.spacioam.alma"
+BUNDLE = os.environ.get("ASC_BUNDLE") or "com.spacioam.alma"
 
 
 def token():
