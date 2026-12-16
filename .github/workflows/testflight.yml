@@ -899,6 +899,9 @@ jobs:
             echo "::error::Los 4 salen de la isla y vuelven a ella (Hub Decisión 061): en $FUERA ponlos con LosCuatroIslaReglas.salir / volver y píntalos con LosCuatroIsla.punto, no con sus colores sueltos."; exit 1
           fi
           grep -q 'LosCuatroIslaReglas.Pose' Alma/LosCuatroIsla.swift || { echo "::error file=Alma/LosCuatroIsla.swift::LosCuatroIsla.punto pinta la pose de LosCuatroIslaReglas"; exit 1; }
+          # Su punto y su halo (Juan, 16-dic-2026: «el glow… un poco más intenso. Los círculos… un poco más pequeños») salen de
+          # Num.tamano y Num.halo (los del Hub, LOS4), y la pose lleva su deformación del vuelo Weebo (estira, rumbo).
+          grep -q 'N.tamano' Alma/LosCuatroIsla.swift && grep -q 'N.halo' Alma/LosCuatroIsla.swift && grep -q 'estira: p.estira, rumbo: p.rumbo' Alma/LosCuatroIsla.swift || { echo "::error file=Alma/LosCuatroIsla.swift::LosCuatroIsla.punto usa LosCuatroIslaReglas.Num.tamano y Num.halo (no números sueltos) y pinta la deformación de la pose (estira, rumbo)"; exit 1; }
       # Archivar en la isla (Hub Decisión 061): un pedido resuelto vuela como destello a la isla de Los 4 (lo dibuja el inicio);
       # el iPhone lo siente con un toque suave por destello, como mucho 3 y nunca más de 3 en un segundo.
       - name: Probar Archivar en la isla
