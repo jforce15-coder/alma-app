@@ -38,6 +38,7 @@ struct ContentView: View {
     @State private var camara = false   // Cámara de Alma (CamaraVista.swift, alma://camara): los rollos y el video
     /// El Morph (Moments v3, T8): el botón de la Cámara del menú del que sale el círculo (MorphCamaraReglas); nil = abre como siempre.
     @State private var camaraMorph: MorphCamaraReglas.Marco?
+    @State private var clubs = false   // Clubs a pantalla completa (Clubs/ClubsVista.swift, alma://clubs; Hub Decisión 067)
     @State private var sala = false   // La Sala de Alma a pantalla completa (SalaVista.swift, alma://sala)
     @State private var salaDireccion = SalaReglas.direccion(codigo: nil)
     @State private var ordenar = false   // Ordenar el teléfono (OrdenarVista.swift, alma://ordenar): fotos y archivos
@@ -182,6 +183,9 @@ struct ContentView: View {
             // Cámara de Alma (CamaraVista.swift): a pantalla completa, con alma://camara.
             .background { Color.clear.fullScreenCover(isPresented: $camara) { CamaraVista().environment(\.morphCamara, camaraMorph) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirCamara)) { n in abrirCamara(n.object as? MorphCamaraReglas.Marco) }
+            // Clubs (Hub Decisión 067): el módulo a pantalla completa con la Ventanilla de Alma (ClubsEnAlma); la llamada se baja.
+            .background { Color.clear.fullScreenCover(isPresented: $clubs) { ClubsVista(ventanilla: ClubsEnAlma.shared) } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirClubs)) { _ in llamadaOculta = true; clubs = true }
             // La Sala de Alma (SalaVista.swift): a pantalla completa, sin barras ni hora; la llamada de Alma se baja.
             .background { Color.clear.fullScreenCover(isPresented: $sala) { SalaVista(direccion: salaDireccion).id(salaDireccion) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirSala)) { n in

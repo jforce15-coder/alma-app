@@ -41,6 +41,9 @@ targets:
     platform: iOS
     sources:
       - Alma
+      # Clubs (Hub Decisión 067): el primer Módulo en su carpeta. Solo usa el Núcleo común y pide lo de Alma por su Ventanilla
+      # (Alma/ClubsEnAlma.swift); lo cuida «Probar Clubs» de testflight.yml.
+      - Clubs
       # El modelo del detector (~5 MB): el robot lo baja con su suma de comprobación (testflight.yml) y va dentro de la
       # app como la carpeta «Calle». No se guarda en el repo; sin él, el Modo calle avisa que falta.
       - path: Modelos/Calle

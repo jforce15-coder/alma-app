@@ -1,0 +1,169 @@
+import SwiftUI
+
+/// CLUBS: LA LISTA DE GRUPOS (historia 1 del spec; Hub Decisión 067). Se abre a pantalla completa desde el menú de Alma o con
+/// alma://clubs (Alma/ClubsEnAlma.swift). Cada grupo dice cuántas notas nuevas tiene; el de ejemplo va marcado «Ejemplo».
+/// Arriba, «‹ ALMA» (lo que diga la Ventanilla) vuelve a donde estabas. Al salir, el servidor de ejemplo borra lo grabado.
+struct ClubsVista: View {
+    let ventanilla: ClubsVentanilla
+    @State private var servidor: ClubsServidor
+    @State private var fichas: [ClubsFicha] = []
+    @State private var cargando = true
+    @State private var abierto: ClubsGrupo?
+    @Environment(\.dismiss) private var cerrar
+    @Environment(\.colorScheme) private var esquema
+
+    init(ventanilla: ClubsVentanilla, servidor: ClubsServidor = ClubsServidores.elegido()) {
+        self.ventanilla = ventanilla
+        _servidor = State(initialValue: servidor)
+    }
+
+    var body: some View {
+        let oscuro = esquema == .dark
+        let fondo = ClubsTema.fondo(oscuro)
+        let t = Tema.tintas(sobre: fondo)
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 0) {
+                ClubsCabecera(volver: ventanilla.volverA, titulo: "Clubs", detalle: "Tus grupos privados", tintas: t) { cerrar() }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(fichas) { f in
+                            Button { abierto = f.grupo } label: { ClubsFilaGrupo(ficha: f, fondo: fondo, oscuro: oscuro) }
+                                .buttonStyle(.plain)
+                        }
+                        if !cargando && fichas.isEmpty {
+                            Text("Todavía no estás en ningún grupo.")
+                                .font(Tema.letra(TemaReglas.cuerpo))
+                                .foregroundStyle(t.suave)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 40)
+                }
+            }
+            .background(Tema.color(fondo).ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(item: $abierto) { g in
+                ClubsGrupoVista(grupo: g, servidor: servidor, ventanilla: ventanilla)
+            }
+        }
+        .task { await cargar() }
+        .onDisappear { servidor.cerrar() }
+    }
+
+    @MainActor
+    private func cargar() async {
+        fichas = (try? await servidor.grupos()) ?? []
+        cargando = false
+    }
+}
+
+/// Los colores y medidas de Clubs, del Tema insignia del Núcleo común (fondo claro u oscuro como el iPhone).
+enum ClubsTema {
+    static func fondo(_ oscuro: Bool) -> UInt32 { oscuro ? TemaReglas.avisoOscuro : TemaReglas.fondo }
+    /// Una tarjeta sobre el fondo.
+    static func tarjeta(_ fondo: UInt32, oscuro: Bool) -> UInt32 {
+        TemaReglas.mezcla(TemaReglas.blanco, sobre: fondo, alfa: oscuro ? 0.08 : 0.65)
+    }
+    /// El diámetro del centro, como parte del lado de la escena.
+    static let centro: CGFloat = 0.36
+    /// El radio de cada órbita, como parte del lado de la escena (T2 los ajusta mirando el banco).
+    static let orbitas: [CGFloat] = [0.27, 0.37, 0.46]
+}
+
+/// La cabecera de Clubs: «‹ VOLVER», el título, una etiqueta («Ejemplo») y una línea de detalle.
+struct ClubsCabecera: View {
+    let volver: String?
+    let titulo: String
+    var etiqueta: String? = nil
+    var detalle: String? = nil
+    let tintas: Tema.Tintas
+    let alVolver: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let v = volver {
+                Button(action: alVolver) {
+                    Text("‹ " + v)
+                        .font(Tema.letra(TemaReglas.etiqueta, .seminegrita))
+                        .tracking(1.2)
+                        .foregroundStyle(tintas.suave)
+                        .frame(minHeight: 32)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Volver a " + v.capitalized)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(titulo)
+                    .font(Tema.letra(TemaReglas.titulo))
+                    .foregroundStyle(tintas.principal)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if let e = etiqueta { ClubsChip(texto: e, tintas: tintas) }
+            }
+            if let d = detalle {
+                Text(d)
+                    .font(Tema.letra(TemaReglas.nota))
+                    .foregroundStyle(tintas.suave)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Una etiqueta chica con borde («Ejemplo»).
+struct ClubsChip: View {
+    let texto: String
+    let tintas: Tema.Tintas
+
+    var body: some View {
+        Text(texto)
+            .font(Tema.letra(TemaReglas.etiqueta))
+            .foregroundStyle(tintas.acento)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .overlay(Capsule().stroke(tintas.acento.opacity(0.6), lineWidth: 1))
+    }
+}
+
+/// Un grupo en la lista: sus caras, su nombre, cuántas personas y cuántas notas nuevas.
+struct ClubsFilaGrupo: View {
+    let ficha: ClubsFicha
+    let fondo: UInt32
+    let oscuro: Bool
+
+    var body: some View {
+        let tarjeta = ClubsTema.tarjeta(fondo, oscuro: oscuro)
+        let t = Tema.tintas(sobre: tarjeta)
+        HStack(spacing: 14) {
+            ClubsCaras(personas: Array(ficha.grupo.personas.prefix(3)))
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(ficha.grupo.nombre)
+                        .font(Tema.letra(TemaReglas.subtitulo))
+                        .foregroundStyle(t.principal)
+                        .lineLimit(1)
+                    if ficha.grupo.esEjemplo { ClubsChip(texto: "Ejemplo", tintas: t) }
+                }
+                Text("Grupo privado · \(ficha.grupo.personas.count) personas")
+                    .font(Tema.letra(TemaReglas.nota))
+                    .foregroundStyle(t.suave)
+            }
+            Spacer(minLength: 8)
+            if ficha.nuevas > 0 {
+                Text("\(ficha.nuevas)")
+                    .font(Tema.letra(TemaReglas.nota, .seminegrita))
+                    .foregroundStyle(Tema.color(TemaReglas.tintaSobre(TemaReglas.coralLetra)))
+                    .frame(minWidth: 24, minHeight: 24)
+                    .background(Circle().fill(Tema.color(TemaReglas.coralLetra)))
+                    .accessibilityLabel(ClubsCentroReglas.etiqueta(nuevas: ficha.nuevas))
+            }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Tema.color(tarjeta)))
+        .contentShape(Rectangle())
+    }
+}
