@@ -266,11 +266,11 @@ enum MomentsReglas {
     // MARK: - Cómo se usa (la línea chiquita debajo del visor)
 
     /// Juan, 15-dic-2026: «tiene que tener en algún lado, en pequeño, una explicación: presiona, graba cinco segundos y
-    /// después escoge tu Moment». Desde Moments v3 (Juan, 16-dic-2026: «La instrucción: pulsa y mantén presionado») se graba
-    /// manteniendo el Obturador de goma (ObturadorReglas). Solo en Moments y sin grabar (mientras graba manda el reloj).
+    /// después escoge tu Moment». Desde el 16-dic-2026 el Obturador de goma tiene dos modos (ObturadorReglas): un toque graba
+    /// 5 s solo; dejar presionado graba hasta soltar. Solo en Moments y sin grabar (mientras graba manda el reloj).
     static func comoSeUsa(_ t: Tipo, grabando: Bool) -> String? {
         guard t == .moments, !grabando else { return nil }
-        return "Pulsa y mantén · hasta 5 s · después escoge tu Moment"
+        return "Toca: 5 s · o mantén y suelta · luego escoge tu Moment"
     }
 
     /// El tipo con que abre la Cámara si nadie pidió otro: Moments (Juan, 15-dic-2026: «cuando abrimos cámara lo primero que

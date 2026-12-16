@@ -131,7 +131,7 @@ revisa(M.topeVisible(.moments) == 3 && M.topeVisible(.foto) == 10, "en Moments e
 revisa(M.maximoDispositivo(maximo: 123, base: 2, tope: M.topeVisible(.moments)) == 6, "×3 visible con gran angular es el factor 6")
 revisa(M.marcas(base: 2, maximoVisible: 3, tipo: .moments) == [0.5, 1, 2, 3], "Moments: ×0,5 · ×1 · ×2 · ×3")
 revisa(M.marcas(base: 1, maximoVisible: 2.5, tipo: .moments) == [1, 2], "×3 no sale si la cámara no llega")
-revisa(M.comoSeUsa(.moments, grabando: false) == "Pulsa y mantén · hasta 5 s · después escoge tu Moment", "la línea chiquita de cómo se usa (Moments v3: pulsa y mantén)")
+revisa(M.comoSeUsa(.moments, grabando: false) == "Toca: 5 s · o mantén y suelta · luego escoge tu Moment", "la línea chiquita de cómo se usa (los dos modos: toque y dejar presionado)")
 revisa(M.comoSeUsa(.moments, grabando: true) == nil && M.comoSeUsa(.foto, grabando: false) == nil, "solo en Moments y sin grabar")
 // Moments v3, T2: el Marcador del Moment manda el tramo (centrado en la marca, dentro de la toma). El volumen está en Pruebas/Obturador.
 let tmk = M.tramoPorMarcador(marca: 2.5, duracion: 5, largo: 1.2)

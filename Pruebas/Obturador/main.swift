@@ -1,6 +1,6 @@
-// Pruebas del Obturador de goma de Moments (Alma/ObturadorReglas.swift; Moments v3, T2, Juan 16-dic-2026): mantener para
-// grabar (máximo 5 s, soltar para), el toque corto que no graba, el Marcador del Moment al apretar más fuerte (el dedo que se
-// aplasta: Juan eligió A) y los botones de volumen.
+// Pruebas del Obturador de goma de Moments (Alma/ObturadorReglas.swift; Moments v3, T2, Juan 16-dic-2026): los dos modos (un
+// toque graba 5 s solo con su conteo; dejar presionado graba hasta soltar, con 1 s mínimo), el Marcador del Moment al apretar
+// más fuerte (el dedo que se aplasta: Juan eligió A) y los botones de volumen.
 //   swiftc Alma/MomentsReglas.swift Alma/ObturadorReglas.swift Pruebas/Obturador/main.swift -o /tmp/obturador && /tmp/obturador
 // Las corre el robot en cada PR (testflight.yml, «Probar el obturador de Moments»).
 import Foundation
@@ -12,19 +12,23 @@ func revisa(_ ok: Bool, _ que: String, linea: Int = #line) {
 func cerca(_ a: Double, _ b: Double, _ e: Double = 0.0001) -> Bool { abs(a - b) < e }
 typealias O = ObturadorReglas
 
-// MARK: - Mantener para grabar
+// MARK: - Los dos modos (Juan, 16-dic-2026: «tenemos dos modos… con un tap, y la presión dejar presionado»)
 
 revisa(O.maximo == 5, "un Moment dura hasta 5 s")
-revisa(O.esToqueCorto(0.2) && O.grabado(apretadoDurante: 0.2) == 0 && O.alSoltar(0.2) == .tirar, "un toque de 0,2 s no graba: la toma se tira")
-revisa(O.pulsaYManten == "Pulsa y mantén presionado" && O.avisoCorto(0.2) == O.pulsaYManten, "tras un toque se ve «Pulsa y mantén presionado»")
-revisa(cerca(O.grabado(apretadoDurante: 2), 2) && O.alSoltar(2) == .revisar, "mantener 2 s graba 2 s y abre la revisión")
-revisa(cerca(O.grabado(apretadoDurante: 7), 5), "mantener 7 s para en 5")
-revisa(!O.esToqueCorto(0.35) && O.esToqueCorto(0.349), "el toque es de menos de 0,35 s")
-// Presión mínima (Juan, 16-dic-2026: «Debe haber una presión mínima… para no tener videos que no sirven»): 1 s, en un solo lugar.
-revisa(O.minimo == 1.0 && O.minimo < O.maximo && O.minimo > O.toqueCorto, "la presión mínima es 1 s (el tope sigue en 5 s)")
-revisa(O.alSoltar(0.6) == .tirar && O.grabado(apretadoDurante: 0.99) == 0, "mantener 0,6 s o 0,99 s no deja Moment")
-revisa(O.avisoCorto(0.6) == "Mantén un poco más", "si mantuvo pero poco, el aviso amable: «Mantén un poco más»")
-revisa(O.alSoltar(1.0) == .revisar && cerca(O.grabado(apretadoDurante: 1.0), 1), "justo 1 s ya cuenta")
+// Toque: arranca solo y graba sus 5 s completos con el conteo 1, 2, 3, 4, 5.
+revisa(O.umbralToque == 0.25 && O.esToque(0.2) && !O.esToque(0.25), "soltar antes de 0,25 s es un toque; después, es dejar presionado")
+revisa(O.alLevantar(0.1) == .toque && O.alLevantar(0) == .toque && cerca(O.grabado(apretadoDurante: 0.2), 5), "un toque graba sus 5 s completos")
+// Dejar presionado: corta al soltar; la presión mínima (1 s) vale solo aquí.
+revisa(O.minimo == 1.0 && O.minimo < O.maximo && O.minimo > O.umbralToque, "la presión mínima es 1 s y solo vale al dejar presionado")
+revisa(O.alLevantar(0.6) == .completar && cerca(O.grabado(apretadoDurante: 0.6), 1) && cerca(O.grabado(apretadoDurante: 0.99), 1), "dejar presionado 0,6 s: sigue hasta cumplir 1 s")
+revisa(O.alLevantar(2) == .cortar && cerca(O.grabado(apretadoDurante: 2), 2), "dejar presionado 2 s: corta al soltar, aunque sea antes de 5 s")
+revisa(O.alLevantar(1.0) == .cortar && cerca(O.grabado(apretadoDurante: 1.0), 1), "justo 1 s ya corta")
+revisa(cerca(O.grabado(apretadoDurante: 7), 5), "dejar presionado 7 s para en 5")
+revisa(O.alLevantar(0.1, por: .cancelado) == .cortar && O.alLevantar(0.6, por: .perdido) == .cortar, "cancelar o perder el dedo no es un toque: corta")
+revisa(O.alSoltar(0.6) == .tirar && O.alSoltar(1.0) == .revisar, "cortado por fuerza antes de 1 s, no deja Moment")
+// El conteo del toque.
+revisa((0 ..< 6).map { O.conteo(Double($0) + 0.5) } == [1, 2, 3, 4, 5, 5] && O.conteo(0) == 1 && O.conteo(0.99) == 1 && O.conteo(1.0) == 2 && O.conteo(-1) == 1,
+       "el conteo va 1, 2, 3, 4, 5 y se queda en 5")
 revisa(O.fase(apretado: false, segundos: 3) == .suelto, "suelto, nada")
 revisa(O.fase(apretado: true, segundos: 0) == .grabando && O.fase(apretado: true, segundos: 4.9) == .grabando, "apretado graba desde el primer instante")
 revisa(O.fase(apretado: true, segundos: 5) == .lleno && O.fase(apretado: true, segundos: 6) == .lleno, "a los 5 s para solo aunque el dedo siga")
@@ -73,9 +77,69 @@ for s in [O.Salida.vistaSeFue, .appSeFue] {
 var vc = O.Sostener()
 _ = vc.apretar(.volumen, t: 0)
 revisa(vc.salir(.volumen, por: .cancelado, t: 1.5) == .parar(tirar: false), "iOS cancela el volumen: también corta (antes se quedaba grabando)")
+// Dejar presionado y soltar antes de 1 s: sigue grabando hasta cumplir 1 s y corta ahí (no se tira).
 var co = O.Sostener()
 _ = co.apretar(.dedo, t: 0)
-revisa(co.salir(.dedo, por: .soltar, t: 0.6) == .parar(tirar: true) && co.termino(empezoEn: 0.1).tirar, "menos de 1 s: corta y se tira")
+let esp = co.salir(.dedo, por: .soltar, t: 0.6)
+if case .esperar(let falta) = esp { revisa(cerca(falta, 0.4), "soltar a los 0,6 s: espera 0,4 s más") } else { revisa(false, "soltar a los 0,6 s: espera (dio \(esp))") }
+revisa(co.enCurso && co.mano == nil && cerca(co.cuenta(t: 0.8)!, 0.8), "mientras completa, la pantalla sigue contando y el dedo ya no sostiene")
+revisa(co.salir(.dedo, por: .soltar, t: 0.7) == .nada && co.apretar(.dedo, t: 0.7) == .nada, "otro toque mientras completa no hace nada")
+if case .esperar = co.cumplio(t: 0.9) { revisa(true, "a los 0,9 s todavía falta") } else { revisa(false, "a los 0,9 s todavía falta") }
+revisa(co.cumplio(t: 1.0) == .parar(tirar: false), "a 1 s corta")
+let fc = co.termino(empezoEn: 0.1)
+revisa(!fc.tirar && cerca(fc.corte ?? -1, 0.9) && !fc.lleno, "y queda el Moment, cortado en el segundo")
+var cv = O.Sostener()
+_ = cv.apretar(.dedo, t: 0)
+_ = cv.salir(.dedo, por: .soltar, t: 0.5)
+revisa(cv.salir(nil, por: .appSeFue, t: 0.7) == .parar(tirar: true), "si la app se va mientras completa, corta (y sin 1 s, se tira)")
+var cc = O.Sostener()
+_ = cc.apretar(.dedo, t: 0)
+revisa(cc.salir(.dedo, por: .cancelado, t: 0.6) == .parar(tirar: true) && cc.termino(empezoEn: 0.1).tirar, "iOS cancela antes de 1 s: corta y se tira")
+
+// Un toque: sigue solo hasta sus 5 s; nadie para a la cámara (así tampoco se pierde si la cámara a 240 cuadros arranca).
+var tq = O.Sostener()
+_ = tq.apretar(.dedo, t: 10)
+revisa(tq.salir(.dedo, por: .soltar, t: 10.12) == .toque, "un toque de 0,12 s: corre solo")
+revisa(tq.esToque && tq.enCurso && tq.mano == nil && tq.quienMarca == .dedo, "es un toque en curso; el dedo ya no sostiene; un volumen marca")
+revisa(cerca(tq.cuenta(t: 12.5)!, 2.5) && O.conteo(tq.cuenta(t: 12.5)!) == 3 && O.conteo(tq.cuenta(t: 20)!) == 5, "la pantalla cuenta 1, 2, 3, 4, 5")
+revisa(tq.salir(.dedo, por: .soltar, t: 11) == .nada && tq.salir(.dedo, por: .cancelado, t: 11) == .nada && tq.salir(.volumen, por: .soltar, t: 11) == .nada,
+       "soltar o cancelar otra vez no corta el toque")
+revisa(tq.apretar(.dedo, t: 11) == .nada, "otro toque mientras corre no empieza otro Moment")
+let ft = tq.termino(empezoEn: 10.3)
+revisa(ft.lleno && !ft.tirar && ft.corte == nil && tq.estado == .libre, "la cámara para sola a los 5 s: la toma entera, golpe firme")
+var tv = O.Sostener()
+_ = tv.apretar(.volumen, t: 0)
+revisa(tv.salir(.volumen, por: .soltar, t: 0.1) == .toque, "un toque de volumen también graba 5 s")
+revisa(O.volumen(.moments, apretado: true, grabandoCon: tv.quienMarca) == .marcar && O.volumen(.moments, apretado: false, grabandoCon: tv.quienMarca) == .nada,
+       "con el toque corriendo, otro volumen marca y soltarlo no corta")
+revisa(tv.salir(nil, por: .vistaSeFue, t: 3) == .parar(tirar: false), "si la Cámara se va, el toque corta (con 3 s, queda)")
+var tc = O.Sostener()
+_ = tc.apretar(.dedo, t: 0)
+_ = tc.salir(.dedo, por: .soltar, t: 0.1)
+revisa(tc.salir(nil, por: .appSeFue, t: 0.5) == .parar(tirar: true), "si la app se va a los 0,5 s del toque, se tira")
+
+// El apretón con la cámara todavía abriendo no se pierde.
+var pe = O.Pendiente()
+revisa(pe.lista(t: 1) == nil, "sin apretón guardado, nada")
+pe.apretar(.dedo, t: 0)
+pe.salir(.dedo, por: .soltar)
+let pl = pe.lista(t: 0.8)
+revisa(pl?.mano == .dedo && pl?.toque == true, "tocó mientras abría: al quedar lista, graba sus 5 s")
+revisa(pe.lista(t: 0.9) == nil, "y se cumple una sola vez")
+pe.apretar(.volumen, t: 0)
+let ps = pe.lista(t: 0.5)
+revisa(ps?.mano == .volumen && ps?.toque == false, "sigue apretando al quedar lista: empieza a sostener")
+pe.apretar(.dedo, t: 0)
+revisa(pe.lista(t: O.esperaLista + 0.1) == nil, "si la cámara tardó demasiado, el apretón viejo no graba solo")
+pe.apretar(.dedo, t: 0)
+pe.salir(.dedo, por: .cancelado)
+revisa(pe.lista(t: 0.5) == nil, "cancelado mientras abría: nada")
+pe.apretar(.dedo, t: 0)
+pe.salir(nil, por: .vistaSeFue)
+revisa(pe.lista(t: 0.5) == nil, "la Cámara se fue mientras abría: nada")
+pe.apretar(.dedo, t: 0)
+pe.salir(.volumen, por: .soltar)
+revisa(pe.lista(t: 0.5)?.toque == false, "soltar el volumen no suelta lo que aprieta el dedo")
 var ll = O.Sostener()
 _ = ll.apretar(.dedo, t: 0)
 let fl = ll.termino(empezoEn: 0.1)
@@ -186,7 +250,9 @@ let pasos = zip(ls, ls.dropFirst()).map { $1.t - $0.t }
 revisa(pasos.first! > pasos.last! && pasos.allSatisfy { $0 > 0.15 }, "y va cada vez más seguido")
 revisa(O.zumbido(0) < O.zumbido(5) && O.zumbido(9) == O.zumbido(5), "el zumbido sube y se queda en los 5 s")
 revisa(O.brilloPunto(0) >= 0.55 && O.brilloPunto(0.25) <= 1.0001, "el punto late entre 0,55 y 1")
-revisa(O.palabra(grabando: false) == "MANTÉN" && O.palabra(grabando: true) == "SUELTA", "la cara dice qué hacer")
+revisa(O.palabra(grabando: false) == "TOCA" && O.palabra(grabando: true) == "SUELTA", "la cara dice qué hacer")
+revisa(O.palabra(grabando: true, toque: true, segundos: 2.4) == "3", "con un toque, la cara muestra el conteo")
+revisa(O.instruccion.contains("5 segundos") && O.instruccion.contains("mantén"), "VoiceOver dice los dos modos")
 
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

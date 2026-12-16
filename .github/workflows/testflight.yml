@@ -1769,9 +1769,17 @@ jobs:
           # La háptica no toca la sesión de audio (la música sigue sonando).
           if grep -nE 'AVAudioSession' Alma/ObturadorMoment.swift; then echo "::error file=Alma/ObturadorMoment.swift::La háptica del obturador no toca la sesión de audio (playsHapticsOnly)."; exit 1; fi
           grep -q 'playsHapticsOnly = true' Alma/ObturadorMoment.swift || { echo "::error file=Alma/ObturadorMoment.swift::La háptica del obturador no toca la sesión de audio (playsHapticsOnly)."; exit 1; }
-          # En Moments el disparador es el Obturador de goma; soltar pronto tira la toma; el marcador viaja con el Moment.
-          grep -q 'ObturadorMoment(grabando: c != nil' Alma/CamaraEnVivo.swift && grep -q 'let tira = ObturadorReglas.alSoltar(dura) == .tirar' Alma/ObturadorReglas.swift && grep -q 'O.avisoCorto(dura)' Alma/CamaraEnVivo.swift \
-            || { echo "::error file=Alma/CamaraEnVivo.swift::En Moments se graba manteniendo ObturadorMoment, que cuenta con el dedo (camara.sostener); menos de la presión mínima (ObturadorReglas.alSoltar) tira la toma con su aviso."; exit 1; }
+          # En Moments el disparador es el Obturador de goma, con dos modos (Juan, 16-dic-2026: «tenemos dos modos… con un tap, y
+          # la presión dejar presionado»): un toque graba 5 s solo con su conteo; dejar presionado corta al soltar, mínimo 1 s.
+          # Toque o presión lo decide la regla (ObturadorReglas.alLevantar), nunca la vista.
+          grep -q 'ObturadorMoment(grabando: c != nil, toque: camara.sostener.esToque' Alma/CamaraEnVivo.swift && grep -q 'switch ObturadorReglas.alLevantar(dura, por: s)' Alma/ObturadorReglas.swift \
+            && grep -q 'let tira = ObturadorReglas.alSoltar(dura) == .tirar' Alma/ObturadorReglas.swift && grep -q 'let n = O.conteo(camara.sostener.cuenta(' Alma/CamaraEnVivo.swift \
+            && grep -q 'self.cumplir(self.sostener.cumplio(t: CamaraEnVivo.ahora()), vuelta: vuelta)' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::En Moments, ObturadorMoment tiene dos modos (ObturadorReglas.alLevantar): un toque graba 5 s solo con el conteo (O.conteo); dejar presionado corta al soltar y, antes de 1 s, sigue hasta cumplirlo (sostener.cumplio)."; exit 1; }
+          if grep -nE 'umbralToque|alLevantar' Alma/ObturadorMoment.swift Alma/CamaraEnVivo.swift; then echo "::error file=Alma/CamaraEnVivo.swift::Toque o presión lo decide ObturadorReglas (umbralToque, alLevantar) dentro de Sostener.salir; la vista no lo sabe."; exit 1; fi
+          # El apretón con la cámara todavía abriendo no se pierde (ObturadorReglas.Pendiente).
+          grep -q 'didSet { if lista && !oldValue { cumplirPendiente() } }' Alma/CamaraEnVivo.swift && grep -q 'pendiente.apretar(m, t: Self.ahora())' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::Un apretón con la cámara todavía abriendo se guarda (ObturadorReglas.Pendiente) y se cumple al quedar lista."; exit 1; }
           # Arreglo (Juan, 16-dic-2026: «Al momento que solté, siguió contando»): toda salida corta por una sola puerta
           # (camara.salir → ObturadorReglas.Sostener.salir) y el stop nunca se manda mirando isRecording (ObturadorReglas.Parada).
           [ "$(grep -c 'sostener.salir(' Alma/CamaraEnVivo.swift)" = "1" ] && grep -q 'salir(nil, por: .vistaSeFue)' Alma/CamaraEnVivo.swift \
@@ -1789,11 +1797,26 @@ jobs:
           grep -q 'let lugar = O.lugar(ancho: ancho, alto: alto, aparato: aparato)' Alma/CamaraEnVivo.swift && grep -q 'disparador.position(x: CGFloat(l.x) - f.minX, y: CGFloat(l.y) - f.minY)' Alma/CamaraEnVivo.swift \
             && grep -q 'let abajo = CGFloat(max(O.abajoMinimo, alto - l.y - O.lado / 2))' Alma/CamaraEnVivo.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::El obturador va donde dice ObturadorReglas.lugar (iPhone vertical: abajo al centro; de lado y en el iPad: borde derecho a media altura)."; exit 1; }
-          grep -q 'BotonMomentoMagico(activo: camara.sostener.mano != nil) { momentoMagico() }' Alma/CamaraEnVivo.swift && grep -q 'marcar: { momentoMagico() })' Alma/CamaraEnVivo.swift \
+          grep -q 'BotonMomentoMagico(activo: camara.sostener.enCurso) { momentoMagico() }' Alma/CamaraEnVivo.swift && grep -q 'marcar: { momentoMagico() })' Alma/CamaraEnVivo.swift \
             && grep -q 'case .marcar: momentoMagico()' Alma/CamaraEnVivo.swift && [ "$(grep -c 'private func momentoMagico()' Alma/CamaraEnVivo.swift)" = "1" ] && ! grep -q 'marcarMoment' Alma/CamaraEnVivo.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::El Momento mágico es una sola función (momentoMagico) que llaman la presión fuerte, el botón y el volumen; no hay otra copia."; exit 1; }
           xcrun swiftc Alma/MomentsReglas.swift Alma/ObturadorReglas.swift Pruebas/Obturador/main.swift -o /tmp/obturador
           /tmp/obturador
+
+      # Juan, 16-dic-2026: «el encabezado debe de minimizarse para que se pueda ocultar… como un navigation bar invisible, para que…
+      # la imagen todavía se mire más hasta arriba»). En Moments el encabezado flota sobre la imagen, que sube hasta el borde de
+      # arriba (bajo la isla); se trae con un toque o deslizando desde arriba y se esconde solo. Lógica pura en
+      # EncabezadoMomentsReglas.
+      - name: Probar el encabezado de Moments
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'let arriba = CGFloat(E.imagenSube(camara.tipo, arriba: Double(g.safeAreaInsets.top)))' Alma/CamaraEnVivo.swift \
+            && grep -q 'encabezadoFlotante(fila, arriba: arriba)' Alma/CamaraEnVivo.swift && grep -q 'encabezadoFlotante(placa, arriba: arriba)' Alma/CamaraEnVivo.swift \
+            && grep -q 'if E.trae(dx: Double(v.translation.width), dy: Double(v.translation.height)) { traerEncabezado() }' Alma/CamaraEnVivo.swift \
+            && grep -q 'encabezado.vencio(v)' Alma/CamaraEnVivo.swift && grep -q 'encabezado.esconder()' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::En Moments el encabezado flota (encabezadoFlotante), la imagen sube hasta el borde (EncabezadoMomentsReglas.imagenSube), se trae con un toque o deslizando (E.trae) y se esconde solo o al grabar."; exit 1; }
+          xcrun swiftc Alma/MomentsReglas.swift Alma/EncabezadoMomentsReglas.swift Pruebas/EncabezadoMoments/main.swift -o /tmp/encabezado-moments
+          /tmp/encabezado-moments
 
       # Moments v3, T6 (Juan, 16-dic-2026: «qué deberíamos ir a grabar… Alma se va a la Island bar y desde ahí da sus
       # recomendaciones»): Moments te dice qué grabar, como el Modo creador. Alma mira 2 cuadros por segundo con Vision en el

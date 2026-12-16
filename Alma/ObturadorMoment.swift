@@ -14,6 +14,8 @@ import UIKit
 struct ObturadorMoment: View {
     typealias O = ObturadorReglas
     let grabando: Bool
+    /// Un toque que corre solo sus 5 s (ObturadorReglas, los dos modos): la cara muestra el conteo.
+    var toque = false
     /// Lo que va del Moment, de 0 a 1 (el anillo de 5 s).
     let avance: Double
     /// Los segundos desde que empezó (para el punto que late, sin otra animación).
@@ -90,9 +92,9 @@ struct ObturadorMoment: View {
         .onChange(of: grabando) { _, g in if !g { marcando = false } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(MomentsReglas.etiquetaBoton(.moments, grabando: grabando))
-        .accessibilityHint(O.pulsaYManten)
+        .accessibilityHint(O.instruccion)
         .accessibilityAddTraits(.isButton)
-        // VoiceOver no puede mantener: su acción graba los 5 s enteros (la cámara para sola).
+        // VoiceOver no puede mantener: su acción es un toque (graba los 5 s enteros y la cámara para sola).
         .accessibilityAction { if activo && !grabando && !morph.sordo { apretar() } }
     }
 
@@ -108,7 +110,7 @@ struct ObturadorMoment: View {
                     .frame(width: 15, height: 15)
                     .opacity(grabando && !sinMovimiento ? O.brilloPunto(segundos) : 1)
                     .shadow(color: grabando ? EstiloCamara.ambar : .clear, radius: 7)
-                Text(O.palabra(grabando: grabando))
+                Text(O.palabra(grabando: grabando, toque: toque, segundos: segundos))
                     .font(.system(size: 10, weight: .bold)).tracking(0.8)
                     .foregroundStyle(grabando ? EstiloCamara.ambar : EstiloCamara.tinta)
             }
