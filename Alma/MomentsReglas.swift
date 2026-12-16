@@ -309,6 +309,22 @@ enum MomentsReglas {
         guard cuantos > 0 else { return nil }
         return max(0, min(cuantos - 1, Int((t * tiraPorSegundo).rounded())))
     }
+    /// **Elegir el tramo** (Juan, 16-dic-2026: «el usuario debería de poder seleccionar entre diferentes fragmentos del video
+    /// para el slow motion (a pesar de que solo puede visualizar los 5 segundos de slow motion)»): debajo de la vista previa,
+    /// una tira de cuadros de la toma con la ventana ámbar que se arrastra. Cuántos cuadros caben (uno cada ~`anchoMiniatura`
+    /// puntos, entre 5 y 14) y de qué segundo de la toma sale cada uno (el centro de su casilla). Salen de la misma tira de
+    /// cuadros chicos del tiempo detenido: nada nuevo se lee del archivo.
+    static let anchoMiniatura = 34.0
+    static func cuantasMiniaturas(ancho: Double) -> Int {
+        guard ancho.isFinite, ancho > 0 else { return 0 }
+        return max(5, min(14, Int((ancho / anchoMiniatura).rounded(.down))))
+    }
+    static func tiemposMiniaturas(cuantas: Int, duracion: Double) -> [Double] {
+        let d = max(0, duracion)
+        guard cuantas > 0, d > 0 else { return [] }
+        return (0 ..< cuantas).map { (Double($0) + 0.5) / Double(cuantas) * d }
+    }
+
     /// Cuánto se apaga el color mientras el tiempo está detenido (1 = igual) y lo que tarda en volver al soltar.
     static let colorDetenido = 0.35
     static let vuelveElTiempo = 0.6

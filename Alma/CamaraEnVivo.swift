@@ -696,6 +696,10 @@ struct CamaraEnVivoVista: View {
     /// puerta de salida); aquí, dónde quedó el marcador en el anillo y la instrucción tras un Moment muy corto.
     @State private var marcaAnillo: Double?
     @Environment(\.scenePhase) private var escena
+    /// El iPad tiene su propio punto para el obturador (se sostiene por los costados también en vertical).
+    private var aparato: O.Aparato { UIDevice.current.userInterfaceIdiom == .pad ? .ipad : .iphone }
+    /// El área útil de la Cámara: los puntos del obturador (ObturadorReglas.lugar) se miden aquí.
+    private static let espacio = "camara-area"
     @State private var pista: String?
     @State private var haptica = HapticaObturador()
     /// Los efectos al grabar (Moments v3, T3; MomentoEfectos y MomentoSonido): cuándo se apretó y cuándo se soltó.
@@ -711,11 +715,16 @@ struct CamaraEnVivoVista: View {
     var body: some View {
         GeometryReader { g in
             let valida = G.medidaValida(ancho: g.size.width, alto: g.size.height)
-            let placa = valida ? M.acomodo(ancho: g.size.width, alto: g.size.height) == .placaClasica : horizontal
+            let ancho = G.medida(Double(g.size.width)), alto = G.medida(Double(g.size.height))
+            // El obturador va en el punto de los mapas de calor de cada aparato (ObturadorReglas.lugar): abajo al centro en el
+            // iPhone vertical; en el borde derecho a media altura en el iPhone horizontal y en el iPad.
+            let lugar = O.lugar(ancho: ancho, alto: alto, aparato: aparato)
+            let placa = valida ? lugar.lado == .derechaAlMedio : (horizontal || aparato == .ipad)
             Group {
-                if placa { placaClasica } else { perillasAlPulgar }
+                if placa { placaClasica(lugar) } else { perillasAlPulgar(lugar, alto: alto) }
             }
-            .frame(width: CGFloat(G.medida(Double(g.size.width))), height: CGFloat(G.medida(Double(g.size.height))))
+            .frame(width: CGFloat(ancho), height: CGFloat(alto))
+            .coordinateSpace(.named(Self.espacio))
             .onAppear { horizontal = G.horizontal(ancho: g.size.width, alto: g.size.height, antes: horizontal) }
             .onChange(of: g.size) { _, t in horizontal = G.horizontal(ancho: t.width, alto: t.height, antes: horizontal) }
         }
@@ -767,8 +776,12 @@ struct CamaraEnVivoVista: View {
 
     // MARK: Vertical, B · Perillas al pulgar
 
-    private var perillasAlPulgar: some View {
-        VStack(spacing: 12) {
+    /// El iPhone vertical: el obturador al centro, con su centro justo en `l.y` (ObturadorReglas.lugar): la fila del
+    /// obturador y, debajo, el Momento mágico (a las 4:30) y la línea de cómo se usa; la imagen toma lo que queda arriba.
+    private func perillasAlPulgar(_ l: O.Lugar, alto: Double) -> some View {
+        let abajo = CGFloat(max(O.abajoMinimo, alto - l.y - O.lado / 2))
+        let d = O.desplazamientoMagico()
+        return VStack(spacing: 12) {
             HStack(alignment: .center) {
                 botonCerrar
                 Spacer(minLength: 8)
@@ -780,23 +793,37 @@ struct CamaraEnVivoVista: View {
             visor
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .padding(.horizontal, 10)
-            HStack(alignment: .center) {
-                perillaLook(64)
-                Spacer(minLength: 6)
-                disparador
-                Spacer(minLength: 6)
-                perillaZoom(64)
+            ZStack(alignment: .top) {
+                HStack(alignment: .center) {
+                    perillaLook(64)
+                    Spacer(minLength: 6)
+                    disparador
+                    Spacer(minLength: 6)
+                    perillaZoom(64)
+                }
+                .padding(.horizontal, 22)
+                .frame(height: CGFloat(O.lado))
+                leyenda.padding(.bottom, 8).frame(maxHeight: .infinity, alignment: .bottom)
+                if camara.tipo == .moments {
+                    GeometryReader { b in
+                        botonMagico.position(x: b.size.width / 2 + CGFloat(d.x), y: CGFloat(O.lado / 2 + d.y))
+                    }
+                }
             }
-            .padding(.horizontal, 22)
-            leyenda.padding(.bottom, 8)
+            .frame(height: CGFloat(O.lado) + abajo)
         }
     }
 
     // MARK: Horizontal, A · Placa clásica
 
-    private var placaClasica: some View {
-        VStack(spacing: 0) {
+    /// En el borde derecho (iPhone horizontal e iPad): el obturador y su Momento mágico en el punto exacto (`l`, en puntos del
+    /// área útil), en la columna derecha, con la X arriba y la última toma abajo.
+    private func placaClasica(_ l: O.Lugar) -> some View {
+        let d = O.desplazamientoMagico()
+        return VStack(spacing: 0) {
             HStack(alignment: .center) {
+                // La X sube aquí: la columna derecha queda para el obturador, su Momento mágico y la última toma.
+                botonCerrar
                 perillaLook(46)
                 Spacer(minLength: 8)
                 VStack(spacing: 4) { tipos; leyenda }
@@ -811,17 +838,24 @@ struct CamaraEnVivoVista: View {
             )
             HStack(spacing: 12) {
                 visor.clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                VStack(spacing: 10) {
-                    botonCerrar
-                    Spacer(minLength: 4)
-                    disparador
-                    Spacer(minLength: 4)
-                    ultimaToma
+                GeometryReader { c in
+                    let f = c.frame(in: .named(Self.espacio))
+                    ZStack {
+                        VStack(spacing: 10) {
+                            Spacer(minLength: 4)
+                            ultimaToma
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.vertical, 10)
+                        disparador.position(x: CGFloat(l.x) - f.minX, y: CGFloat(l.y) - f.minY)
+                        if camara.tipo == .moments {
+                            botonMagico.position(x: CGFloat(l.x + d.x) - f.minX, y: CGFloat(l.y + d.y) - f.minY)
+                        }
+                    }
                 }
-                .frame(width: 104)
-                .padding(.vertical, 10)
+                .frame(width: CGFloat(O.columnaDerecha))
             }
-            .padding(.leading, 12).padding(.trailing, 8).padding(.top, 8).padding(.bottom, 6)
+            .padding(.leading, 12).padding(.trailing, CGFloat(O.margenDerecho)).padding(.top, 8).padding(.bottom, 6)
         }
     }
 
@@ -935,7 +969,7 @@ struct CamaraEnVivoVista: View {
                 let c = camara.sostener.cuenta(t: ctx.date.timeIntervalSinceReferenceDate)
                 ObturadorMoment(grabando: c != nil, avance: M.avance(c ?? 0), segundos: c ?? 0, marca: marcaAnillo,
                                 activo: camara.lista && guardando == nil,
-                                apretar: { apretarMoment(.dedo) }, soltar: { salirMoment(.dedo, por: .soltar) }, marcar: { marcarMoment() })
+                                apretar: { apretarMoment(.dedo) }, soltar: { salirMoment(.dedo, por: .soltar) }, marcar: { momentoMagico() })
                     // De aquí sale la onda de los efectos (MomentoEfectos).
                     .anchorPreference(key: PuntosEfectos.self, value: .bounds) { PuntosEfectos.Valor(obturador: $0) }
             } else {
@@ -972,7 +1006,7 @@ struct CamaraEnVivoVista: View {
                         case .disparar: disparar()
                         case .apretar: apretarMoment(.volumen)
                         case .soltar: salirMoment(.volumen, por: .soltar)
-                        case .marcar: marcarMoment()
+                        case .marcar: momentoMagico()
                         case .nada: break
                         }
                     })
@@ -1157,8 +1191,16 @@ struct CamaraEnVivoVista: View {
         }
     }
 
-    /// Apretar más fuerte (o un volumen con el dedo grabando): el Marcador del Moment, con un golpe rigid y su raya en el anillo.
-    private func marcarMoment() {
+    /// El botón **Momento mágico** (Juan, 16-dic-2026: «al presionarlo se ejecuta la misma acción que tenemos con el press
+    /// fuerte»): junto al obturador, a las 4:30. Llama a `momentoMagico()`, lo mismo que la presión fuerte.
+    private var botonMagico: some View {
+        BotonMomentoMagico(activo: camara.sostener.mano != nil) { momentoMagico() }
+    }
+
+    /// **El Momento mágico: un solo punto de entrada.** Lo llaman la presión fuerte sobre el obturador, el botón Momento mágico
+    /// y un volumen con el dedo grabando. Hoy deja el Marcador del Moment (golpe rigid y su raya en el anillo); el efecto
+    /// propio en pantalla que Juan pidió se colgará aquí (se decide en otro banco).
+    private func momentoMagico() {
         guard camara.grabando, camara.tipo == .moments, let c = camara.sostener.cuenta(t: CamaraEnVivo.ahora()) else { return }
         camara.marcar()
         haptica.marca()

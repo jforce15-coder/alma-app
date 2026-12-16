@@ -1689,8 +1689,8 @@ jobs:
           grep -q 'M.cuadroDeTira(M.cuadroQuieto(tramo), cuantos: tira.count)' Alma/MomentoArmado.swift && grep -q 'rep.cuadroListo' Alma/MomentoArmado.swift && grep -q 'rep.capaLista' Alma/MomentoArmado.swift \
             || { echo "::error file=Alma/MomentoArmado.swift::El cuadro quieto sale de la tira y tapa el cambio de video hasta ReproductorCamara.cuadroListo (CapaVideo alCambiarListo → capaLista)."; exit 1; }
           # El acomodo que Juan eligió en el banco y el zoom con el dedo (también mientras graba).
-          grep -q 'M.acomodo(ancho: g.size.width, alto: g.size.height) == .placaClasica' Alma/CamaraEnVivo.swift && grep -q 'camara.zoomArrastre(desde: ini, dy: v.translation.height)' Alma/CamaraEnVivo.swift \
-            || { echo "::error file=Alma/CamaraEnVivo.swift::Vertical B · Perillas al pulgar, horizontal A · Placa clásica, y el zoom deslizando el dedo sobre la imagen."; exit 1; }
+          grep -q 'let placa = valida ? lugar.lado == .derechaAlMedio' Alma/CamaraEnVivo.swift && grep -q 'camara.zoomArrastre(desde: ini, dy: v.translation.height)' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::iPhone vertical B · Perillas al pulgar; iPhone horizontal e iPad, A · Placa clásica (lo dice ObturadorReglas.lugar), y el zoom deslizando el dedo sobre la imagen."; exit 1; }
           # Tocar Cámara abre directo la cámara en vivo con un rollo nuevo, sin pantalla previa (Juan, 14-dic-2026); el chip de
           # arriba deja seguir un rollo anterior, y un rollo nuevo que se deja vacío no se queda.
           grep -q 'CamaraEnVivoVista(rolloId: id' Alma/CamaraVista.swift && grep -q 'rolloId = rollos.nuevo().id' Alma/CamaraVista.swift \
@@ -1767,6 +1767,15 @@ jobs:
           grep -q 'case moment(URL, fps: Double, toma: MomentoImagenReglas.Toma, marca: Double?, corte: Double?)' Alma/CamaraEnVivo.swift && grep -q 'M.tramoPorMarcador(marca:' Alma/MomentoArmado.swift \
             && grep -q 'hasta: moment.corte' Alma/MomentoArmado.swift \
             || { echo "::error file=Alma/MomentoArmado.swift::El Marcador del Moment y el corte (donde se soltó) viajan con el Moment; la revisión abre centrada en el marcador (MomentsReglas.tramoPorMarcador) y no pasa del corte."; exit 1; }
+          # Juan, 16-dic-2026: el obturador en el punto de los mapas de calor de cada aparato (ObturadorReglas.lugar, que ambos
+          # acomodos usan) y el botón Momento mágico a las 4:30, que llama a la MISMA función que la presión fuerte: una sola
+          # entrada, momentoMagico() (ahí se colgará su efecto).
+          grep -q 'let lugar = O.lugar(ancho: ancho, alto: alto, aparato: aparato)' Alma/CamaraEnVivo.swift && grep -q 'disparador.position(x: CGFloat(l.x) - f.minX, y: CGFloat(l.y) - f.minY)' Alma/CamaraEnVivo.swift \
+            && grep -q 'let abajo = CGFloat(max(O.abajoMinimo, alto - l.y - O.lado / 2))' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::El obturador va donde dice ObturadorReglas.lugar (iPhone vertical: abajo al centro; de lado y en el iPad: borde derecho a media altura)."; exit 1; }
+          grep -q 'BotonMomentoMagico(activo: camara.sostener.mano != nil) { momentoMagico() }' Alma/CamaraEnVivo.swift && grep -q 'marcar: { momentoMagico() })' Alma/CamaraEnVivo.swift \
+            && grep -q 'case .marcar: momentoMagico()' Alma/CamaraEnVivo.swift && [ "$(grep -c 'private func momentoMagico()' Alma/CamaraEnVivo.swift)" = "1" ] && ! grep -q 'marcarMoment' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::El Momento mágico es una sola función (momentoMagico) que llaman la presión fuerte, el botón y el volumen; no hay otra copia."; exit 1; }
           xcrun swiftc Alma/MomentsReglas.swift Alma/ObturadorReglas.swift Pruebas/Obturador/main.swift -o /tmp/obturador
           /tmp/obturador
 

@@ -136,6 +136,44 @@ revisa(O.volumen(.moments, apretado: false, grabandoCon: .dedo) == .nada, "solta
 revisa(O.volumen(.moments, apretado: true, grabandoCon: .volumen) == .nada, "el otro volumen mientras graba con uno: nada")
 revisa(O.volumen(.moments, apretado: false, grabandoCon: nil) == .nada, "soltar sin grabar: nada")
 
+// MARK: - Dónde va el obturador y el Momento mágico (Juan, 16-dic-2026)
+
+// Las áreas útiles (ancho × alto en puntos, sin la isla ni la barra de inicio) de los aparatos de hoy.
+let iphonesV: [(String, Double, Double)] = [("iPhone SE", 375, 647), ("iPhone 13 mini", 375, 728), ("iPhone 15", 393, 759),
+                                             ("iPhone 15 Pro Max", 430, 839)]
+let iphonesH: [(String, Double, Double)] = iphonesV.map { ($0.0 + " de lado", $0.2, $0.1 - 21) }
+let ipads: [(String, Double, Double)] = [("iPad mini vertical", 744, 1113), ("iPad vertical", 820, 1160), ("iPad Pro 13 vertical", 1032, 1356),
+                                         ("iPad mini de lado", 1133, 724), ("iPad de lado", 1180, 800), ("iPad Pro 13 de lado", 1376, 1012)]
+revisa(cerca(O.anguloReloj(hora: 4.5), 135) && cerca(O.anguloReloj(hora: 12), 0) && cerca(O.anguloReloj(hora: 3), 90), "las 4:30 de un reloj son 135° desde las 12")
+let dm = O.desplazamientoMagico()
+revisa(dm.x > 0 && dm.y > 0 && cerca(dm.x, dm.y, 1e-9), "el Momento mágico queda abajo a la derecha, en diagonal exacta (4:30)")
+revisa(cerca((dm.x * dm.x + dm.y * dm.y).squareRoot(), O.lado / 2 + O.separacionMagico + O.ladoMagico / 2), "pegado al anillo, con su aire")
+revisa(O.ladoMagico < O.lado && O.ladoMagico >= 44, "más chico que el obturador, pero se toca bien (44 puntos)")
+for (n, w, h) in iphonesV {
+    let l = O.lugar(ancho: w, alto: h, aparato: .iphone)
+    let ob = O.cajaObturador(l), mg = O.cajaMagico(l)
+    // La línea de cómo se usa va abajo de todo, a lo ancho; la perilla del zoom, a la derecha de la fila.
+    let linea = O.Caja(x: w / 2, y: h - 8 - O.lineaAbajo / 2, ancho: w, alto: O.lineaAbajo)
+    let zoom = O.Caja(x: w - 22 - 40, y: l.y, ancho: 80, alto: 101)
+    revisa(l.lado == .abajoAlCentro && cerca(l.x, w / 2) && cerca(l.y / h, O.alturaVertical, 0.03) && l.y / h > 2.0 / 3 - 0.03,
+           "\(n) vertical: al centro, en el tercio de abajo (\(Int(l.y)) de \(Int(h)))")
+    revisa(ob.dentro(ancho: w, alto: h) && mg.dentro(ancho: w, alto: h) && ob.separadoRedondo(mg) && !mg.toca(linea) && !mg.toca(zoom) && !ob.toca(linea),
+           "\(n) vertical: el obturador y el Momento mágico caben y no tapan nada")
+    revisa(ob.minY - 12 > h * 0.6, "\(n) vertical: la imagen se queda con más de la mitad de arriba")
+}
+for (n, w, h) in iphonesH + ipads {
+    let ap: O.Aparato = n.hasPrefix("iPad") ? .ipad : .iphone
+    let l = O.lugar(ancho: w, alto: h, aparato: ap)
+    let ob = O.cajaObturador(l), mg = O.cajaMagico(l)
+    // La columna derecha: debajo de la placa de arriba (con la X) y encima de la última toma (56 + su número).
+    let colIzq = w - O.margenDerecho - O.columnaDerecha
+    let placa = O.Caja(x: w / 2, y: O.placaArriba / 2, ancho: w, alto: O.placaArriba + 8)
+    let ultima = O.Caja(x: colIzq + O.columnaDerecha / 2, y: h - O.ultimaAbajo / 2, ancho: 56, alto: O.ultimaAbajo)
+    revisa(l.lado == .derechaAlMedio && abs(l.y - h / 2) <= 0.06 * h && w - l.x < 100, "\(n): en el borde derecho, a media altura (\(Int(l.y)) de \(Int(h)))")
+    revisa(ob.minX >= colIzq && mg.maxX <= w - O.margenDerecho && mg.dentro(ancho: w, alto: h), "\(n): el obturador y el Momento mágico caben en la columna")
+    revisa(ob.separadoRedondo(mg) && !ob.toca(placa) && !mg.toca(placa) && !ob.toca(ultima) && !mg.toca(ultima), "\(n): no tapan la placa de arriba ni la última toma")
+}
+
 // MARK: - La goma y la háptica
 
 revisa(O.escala(apretado: false, marcando: false) == 1 && O.escala(apretado: true, marcando: false) == 0.92, "al apretar se aplasta 8 %")

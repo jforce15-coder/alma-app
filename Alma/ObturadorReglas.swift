@@ -299,6 +299,103 @@ enum ObturadorReglas {
         return grabandoCon == .volumen ? .soltar : .nada
     }
 
+    // MARK: - Dónde va el obturador (Juan, 16-dic-2026: «La posición del botón debe ser exactamente en el punto que los mapas
+    // de calor recomiendan para cada dispositivo en su versión horizontal y vertical»)
+    //
+    // No hay un estudio propio de mapas de calor (Hub specs/2026-12-13-camara-de-alma/aclaraciones.md: «No hay ningún
+    // documento de mapas de calor»). Lo publicado (Steven Hoober, 1.333 personas; «Design for Fingers, Touch, and People»,
+    // UXmatters 2017 y A List Apart) dice: en el teléfono lo más fácil y certero es el centro y justo debajo; con una mano,
+    // el pulgar vive en la mitad de abajo, al centro, y las esquinas de arriba y de abajo son lejanas. En la tableta, y en el
+    // teléfono de lado, se sostiene por los costados: los pulgares viven en los bordes izquierdo y derecho, a media altura;
+    // arriba y abajo son zonas hostiles (abajo es la peor). El punto de cada aparato sale de ahí:
+    //   · iPhone vertical: al centro, a 80 % de la altura (dentro del tercio de abajo, debajo de la imagen).
+    //   · iPhone horizontal, iPad vertical e iPad horizontal: en el borde derecho (la mano diestra), a media altura.
+
+    /// El aparato (el iPad tiene su propio punto: se sostiene por los costados también en vertical).
+    enum Aparato: Equatable { case iphone, ipad }
+    /// Abajo al centro (iPhone vertical) o en el borde derecho a media altura (lo demás).
+    enum Lado: Equatable { case abajoAlCentro, derechaAlMedio }
+
+    /// Lo que mide el obturador y el botón Momento mágico (puntos).
+    static let lado = 92.0
+    static let ladoMagico = 44.0
+    /// El aire entre los dos.
+    static let separacionMagico = 6.0
+    /// Juan: «abajo a la derecha. (Posición 4:30 pm si el botón del obturador fuese un reloj)».
+    static let horaMagico = 4.5
+    /// El centro del obturador en el iPhone vertical: fracción de la altura del área útil, de arriba hacia abajo.
+    static let alturaVertical = 0.80
+    /// En el borde derecho: a media altura.
+    static let alturaLado = 0.5
+    /// Debajo del obturador, en vertical, siempre cabe el Momento mágico y la línea de cómo se usa.
+    static let lineaAbajo = 30.0
+    /// La columna derecha (horizontal y iPad): su ancho y su margen con el borde de la pantalla. En ella solo van el obturador,
+    /// el Momento mágico y la última toma (la X sube a la placa de arriba, para que quepan en el iPhone de lado).
+    static let columnaDerecha = 140.0
+    static let margenDerecho = 8.0
+    /// Lo alto de la placa de arriba (perillas con su nombre y su valor) y lo que ocupa abajo la última toma con su número.
+    static let placaArriba = 96.0
+    static let ultimaAbajo = 6.0 + 10 + 56 + 6
+
+    /// El ángulo de una hora del reloj, en grados desde las 12, en el sentido de las agujas.
+    static func anguloReloj(hora: Double) -> Double { hora.truncatingRemainder(dividingBy: 12) / 12 * 360 }
+
+    /// Dónde queda el centro del Momento mágico respecto al del obturador (x a la derecha, y hacia abajo): a las 4:30,
+    /// pegado al anillo.
+    static func desplazamientoMagico() -> (x: Double, y: Double) {
+        let a = anguloReloj(hora: horaMagico) * Double.pi / 180
+        let r = lado / 2 + separacionMagico + ladoMagico / 2
+        return (r * sin(a), -r * cos(a))
+    }
+
+    /// Lo que el Momento mágico sobresale del obturador hacia la derecha y hacia abajo.
+    static var sobresaleMagico: Double { desplazamientoMagico().x + ladoMagico / 2 - lado / 2 }
+
+    /// Lo que necesita debajo el obturador en vertical (desde su borde): el Momento mágico y la línea.
+    static var abajoMinimo: Double { sobresaleMagico + 4 + lineaAbajo }
+
+    struct Lugar: Equatable {
+        var lado: Lado
+        /// El centro del obturador, en puntos del área útil (de arriba a la izquierda).
+        var x: Double
+        var y: Double
+    }
+
+    /// El punto del obturador para un área útil de `ancho` × `alto`.
+    static func lugar(ancho: Double, alto: Double, aparato: Aparato) -> Lugar {
+        if aparato == .iphone && alto >= ancho {
+            let y = min(alto * alturaVertical, alto - lado / 2 - abajoMinimo)
+            return Lugar(lado: .abajoAlCentro, x: ancho / 2, y: y)
+        }
+        // La columna derecha: el obturador y su Momento mágico caben juntos sin pasar el borde.
+        let x = ancho - margenDerecho - 4 - (desplazamientoMagico().x + ladoMagico / 2)
+        // A media altura; si la placa de arriba no deja, lo justo debajo de ella.
+        let y = max(alto * alturaLado, placaArriba + 16 + lado / 2)
+        return Lugar(lado: .derechaAlMedio, x: x, y: y)
+    }
+
+    /// Un rectángulo (centro y tamaño) para revisar que nada se tape.
+    struct Caja: Equatable {
+        var x: Double, y: Double, ancho: Double, alto: Double
+        var minX: Double { x - ancho / 2 }
+        var maxX: Double { x + ancho / 2 }
+        var minY: Double { y - alto / 2 }
+        var maxY: Double { y + alto / 2 }
+        func toca(_ o: Caja) -> Bool { minX < o.maxX && o.minX < maxX && minY < o.maxY && o.minY < maxY }
+        func dentro(ancho w: Double, alto h: Double) -> Bool { minX >= 0 && minY >= 0 && maxX <= w && maxY <= h }
+        /// Dos botones redondos (su caja es el círculo de adentro) no se tocan.
+        func separadoRedondo(_ o: Caja) -> Bool {
+            let dx = x - o.x, dy = y - o.y
+            return (dx * dx + dy * dy).squareRoot() >= (min(ancho, alto) + min(o.ancho, o.alto)) / 2 - 1e-9
+        }
+    }
+
+    static func cajaObturador(_ l: Lugar) -> Caja { Caja(x: l.x, y: l.y, ancho: lado, alto: lado) }
+    static func cajaMagico(_ l: Lugar) -> Caja {
+        let d = desplazamientoMagico()
+        return Caja(x: l.x + d.x, y: l.y + d.y, ancho: ladoMagico, alto: ladoMagico)
+    }
+
     // MARK: - La goma
 
     /// Al apretar se aplasta ~8 % y al soltar rebota (resorte blando: respuesta y amortiguación de SwiftUI .spring).

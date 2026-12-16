@@ -244,6 +244,82 @@ struct TactoObturador: UIViewRepresentable {
     }
 }
 
+// MARK: - El botón Momento mágico
+
+/// **Momento mágico** (Juan, 16-dic-2026: «El obturador debe tener al lado otro botón abajo a la derecha. (Posición 4:30 pm si
+/// el botón del obturador fuese un reloj). Este otro botón es el botón del momento mágico: al presionarlo se ejecuta la misma
+/// acción que tenemos con el press fuerte»). Más chico que el obturador, con la misma cara de goma del Pedal y una chispa en
+/// ámbar. Lo pone la Cámara a las 4:30 (ObturadorReglas.desplazamientoMagico) y llama a la misma función que la presión fuerte.
+/// Lee su propio toque (TactoMagico, UIKit): así responde aunque el otro pulgar siga sosteniendo el obturador. Solo vale
+/// mientras se graba un Moment; si no, se ve apagado.
+struct BotonMomentoMagico: View {
+    var activo: Bool
+    let accion: () -> Void
+    @State private var abajo = false
+    @Environment(\.accessibilityReduceMotion) private var sinMovimiento
+
+    var body: some View {
+        let d = CGFloat(ObturadorReglas.ladoMagico)
+        ZStack {
+            Circle().fill(EllipticalGradient(colors: [Color(red: 0x3B / 255, green: 0x3A / 255, blue: 0x37 / 255),
+                                                      Color(red: 0x1C / 255, green: 0x1B / 255, blue: 0x1A / 255),
+                                                      Color(red: 0x0E / 255, green: 0x0D / 255, blue: 0x0D / 255)],
+                                             center: UnitPoint(x: 0.38, y: 0.30), startRadiusFraction: 0, endRadiusFraction: 0.75))
+            Circle().stroke(Color(red: 0x0B / 255, green: 0x0B / 255, blue: 0x0A / 255), lineWidth: 3)
+            Circle().stroke(activo ? EstiloCamara.ambar.opacity(0.7) : Color.white.opacity(0.08), lineWidth: 1.5).padding(3)
+            Image(systemName: "sparkles")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(activo ? EstiloCamara.ambar : EstiloCamara.gris)
+                .shadow(color: activo ? EstiloCamara.ambar.opacity(0.8) : .clear, radius: 5)
+        }
+        .frame(width: d, height: d)
+        .shadow(color: .black.opacity(0.7), radius: 5, y: 4)
+        .scaleEffect(sinMovimiento ? 1 : (abajo ? ObturadorReglas.aplastadoMarca : 1))
+        .animation(.spring(response: 0.18, dampingFraction: 0.5), value: abajo)
+        .opacity(activo ? 1 : 0.45)
+        .overlay(TactoMagico(activo: activo) {
+            abajo = true
+            accion()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { abajo = false }
+        }.clipShape(Circle()))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Momento mágico")
+        .accessibilityHint("Mientras grabas un Moment, marca este instante: lo mismo que apretar más fuerte el obturador")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { if activo { accion() } }
+    }
+}
+
+/// El toque del Momento mágico: dispara al tocar (como la presión fuerte, al instante), una vez por toque.
+struct TactoMagico: UIViewRepresentable {
+    var activo: Bool
+    let accion: () -> Void
+
+    func makeUIView(context: Context) -> Vista {
+        let v = Vista()
+        v.backgroundColor = .clear
+        v.isMultipleTouchEnabled = false
+        v.activo = activo
+        v.alTocar = accion
+        return v
+    }
+
+    func updateUIView(_ v: Vista, context: Context) {
+        v.activo = activo
+        v.alTocar = accion
+    }
+
+    final class Vista: UIView {
+        var activo = false
+        var alTocar: () -> Void = {}
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard activo else { return }
+            alTocar()
+        }
+    }
+}
+
 // MARK: - La háptica del obturador
 
 /// Los golpecitos del obturador, conectados a lo que pasa: suave al tocar, el latido que sube mientras graba (Core Haptics,
