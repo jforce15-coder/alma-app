@@ -8,6 +8,8 @@ struct ContentView: View {
     @State private var almaAbierta = false
     /// Los 4 en la isla: la página pidió esconder la hora de iOS (un aviso hace crecer la isla sobre ella; FranjaReglas.ocultaHora).
     @State private var horaIsla = false
+    /// Ordenar: Los 4 adentro de la isla grande, que tapa la hora de iOS (LosCuatroIslaReglas.escondeHora; aviso .ordenarHora).
+    @State private var horaOrdenar = false
     /// Triple toque a Alma en el navegador: captura de la pantalla que va como contexto de la conversación.
     @State private var captura: String?
     @State private var destello = false
@@ -38,6 +40,7 @@ struct ContentView: View {
     @State private var camara = false   // Cámara de Alma (CamaraVista.swift, alma://camara): los rollos y el video
     /// El Morph (Moments v3, T8): el botón de la Cámara del menú del que sale el círculo (MorphCamaraReglas); nil = abre como siempre.
     @State private var camaraMorph: MorphCamaraReglas.Marco?
+    @State private var clubs = false   // Clubs a pantalla completa (Clubs/ClubsVista.swift, alma://clubs; Hub Decisión 067)
     @State private var sala = false   // La Sala de Alma a pantalla completa (SalaVista.swift, alma://sala)
     @State private var salaDireccion = SalaReglas.direccion(codigo: nil)
     @State private var ordenar = false   // Ordenar el teléfono (OrdenarVista.swift, alma://ordenar): fotos y archivos
@@ -85,8 +88,12 @@ struct ContentView: View {
             // Los 4 en la isla (Hub Decisión 058): en el iPhone, mientras la isla crece con un aviso, la hora de iOS se esconde.
             // Alma en la isla (Hub Decisión 059): en el iPhone, acompañando una página, la línea llega a la hora y se esconde.
             .statusBarHidden(FranjaReglas.ocultaHora(pedida: horaIsla, enInicio: nav.enInicio, esIpad: UIDevice.current.userInterfaceIdiom == .pad)
-                             || AlmaEnIslaReglas.ocultaHora(islaModo, islaAparato))
+                             || AlmaEnIslaReglas.ocultaHora(islaModo, islaAparato) || horaOrdenar)   // Ordenar: Los 4 adentro (escondeHora)
             .onReceive(NotificationCenter.default.publisher(for: .islaHora)) { n in horaIsla = !((n.object as? Bool) ?? true) }
+            // Ordenar va en una hoja: quien la presenta manda en la barra de estado. Vuelve con animación al pasar a afuera.
+            .onReceive(NotificationCenter.default.publisher(for: .ordenarHora)) { n in
+                withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.35)) { horaOrdenar = (n.object as? Bool) ?? false }
+            }
             // Alma se llevó hacia un lado en el inicio: el navegador, con la barra lista para buscar. "" = volvió al centro.
             .onReceive(NotificationCenter.default.publisher(for: .modoNavegador)) { n in
                 let pos = n.object as? String ?? ""
@@ -157,7 +164,7 @@ struct ContentView: View {
             }
             // Guía de camino: la pantalla de dos paneles a pantalla completa (se baja con la flecha; la guía sigue por voz); la llamada se baja.
             .background { Color.clear.fullScreenCover(isPresented: $mapaCamino) { MapaCaminoVista() } }
-            .onReceive(NotificationCenter.default.publisher(for: .abrirGuiaCamino)) { _ in llamadaOculta = true; mapaCamino = true }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirGuiaCamino)) { _ in abrirGuiaCamino() }
             .background { Color.clear.sheet(isPresented: $tarjetasClub) { TarjetasClubVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirTarjetasClub)) { _ in llamadaOculta = true; tarjetasClub = true }
             .background { Color.clear.sheet(isPresented: $vocesLocales) { VocesLocalesVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
@@ -182,6 +189,9 @@ struct ContentView: View {
             // Cámara de Alma (CamaraVista.swift): a pantalla completa, con alma://camara.
             .background { Color.clear.fullScreenCover(isPresented: $camara) { CamaraVista().environment(\.morphCamara, camaraMorph) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirCamara)) { n in abrirCamara(n.object as? MorphCamaraReglas.Marco) }
+            // Clubs (Hub Decisión 067): el módulo a pantalla completa con la Ventanilla de Alma (ClubsEnAlma); la llamada se baja.
+            .background { Color.clear.fullScreenCover(isPresented: $clubs) { ClubsVista(ventanilla: ClubsEnAlma.shared) } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirClubs)) { _ in llamadaOculta = true; clubs = true }
             // La Sala de Alma (SalaVista.swift): a pantalla completa, sin barras ni hora; la llamada de Alma se baja.
             .background { Color.clear.fullScreenCover(isPresented: $sala) { SalaVista(direccion: salaDireccion).id(salaDireccion) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirSala)) { n in
@@ -209,11 +219,31 @@ struct ContentView: View {
         withTransaction(t) { camara = true }
     }
 
+    /// La cámara del grupo de Clubs pidió un Moment (T18): Clubs se cierra primero (dos pantallas completas no se presentan a la
+    /// vez) y la Cámara abre en Moments; el Moment se comparte al grupo con «Compartir en un grupo» (T5).
+    private func momentDesdeClubs() {
+        CamaraEnVivo.tipoAlAbrir = .moments
+        guard clubs else { abrirCamara(nil); return }
+        clubs = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { abrirCamara(nil) }
+    }
+
+    /// La Guía de camino sube su mapa. Si Clubs está abierto (la Reunión del grupo pidió «Guíame con el Mapa de Alma», T6),
+    /// Clubs se cierra primero: dos pantallas completas no se presentan a la vez y el mapa se quedaría sin salir.
+    private func abrirGuiaCamino() {
+        llamadaOculta = true
+        guard clubs else { mapaCamino = true; return }
+        clubs = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { mapaCamino = true }
+    }
+
     /// Modo Alice (ModoAliceVista.swift, Hub #988): a pantalla completa; aparte para que el compilador no se tarde de más.
     private var conAlice: some View {
         conAliceEnLinea
             .background { Color.clear.fullScreenCover(isPresented: $alice) { ModoAliceVista() } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirAlice)) { _ in llamadaOculta = true; listaAlice = false; ajustesAlice = false; alice = true }
+            // La cámara del grupo de Clubs pidió un Moment (T18); aquí y no en conDiagnostico, que ya llega al tope del compilador.
+            .onReceive(NotificationCenter.default.publisher(for: .clubsPideMoment)) { _ in momentDesdeClubs() }
             .onChange(of: alice) { _, on in AliceEnLinea.shared.pantallaAbierta = on }
             // Ajustes → Música → «Spotify en la app» (SpotifyVista.swift)
             .background { Color.clear.sheet(isPresented: $spotify) { SpotifyVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
@@ -282,11 +312,16 @@ struct ContentView: View {
             }
     }
 
-    /// Dónde vive la isla (iPhone con isla o iPad); nil: la roca de siempre.
+    /// Dónde vive la isla: la de verdad (iPhone con Dynamic Island) o la simulada (Hub Decisión 069: iPad, iPhone con muesca,
+    /// acostado, iPad en ventana); nil: la roca de siempre.
     private var islaAparato: AlmaEnIslaReglas.Aparato? {
         guard let v = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return nil }
-        return AlmaEnIslaReglas.aparato(ancho: v.bounds.width, alto: v.bounds.height, arriba: v.safeAreaInsets.top)
+        return AlmaEnIslaReglas.isla(ancho: v.bounds.width, alto: v.bounds.height, arriba: v.safeAreaInsets.top, pantalla: v.screen.bounds.size)
     }
+    /// La Isla simulada libre fuera del inicio: la página baja lo que ella ocupa arriba (AlmaEnIslaReglas.banda), nunca la tapa.
+    private var bandaIsla: CGFloat { barritaNativa ? AlmaEnIslaReglas.banda(islaAparato) : 0 }
+    /// Fuera del inicio y de las páginas que pintan su propia isla (la Sala, Pagar), la Isla simulada la pone la app.
+    private var barritaNativa: Bool { !nav.enInicio && !AlmaEnIslaReglas.paginaConIsla(nav.direccion) }
 
     /// De qué tamaño vive Alma en la isla ahora (nil: no vive ahí).
     private var islaModo: AlmaEnIslaReglas.Modo? {
@@ -449,6 +484,7 @@ struct ContentView: View {
         VStack(spacing: 0) {
             ZStack {
                 WebVista(web: nav.web)
+                    .padding(.top, bandaIsla)
                     // la página llega hasta abajo (la barra va encima) y, si lo declara, hasta los costados en horizontal
                     .ignoresSafeArea(.container, edges: inicioCompleto ? .all : (nav.bordeCompleto ? Edge.Set([.bottom, .horizontal]) : .bottom))
                     .ignoresSafeArea(.keyboard, edges: nav.escribiendo && !nav.enInicio ? .bottom : [])
@@ -472,6 +508,10 @@ struct ContentView: View {
                 if let ap = islaAparato, let m = islaModo {
                     AlmaEnIslaVista(modo: m, ap: ap, titulo: nav.titulo) { n in tocaron(n) }
                         .transition(sinMovimiento ? .opacity : .opacity.combined(with: .scale(scale: 0.86, anchor: .top)))
+                } else if let ap = islaAparato, ap.simulada, barritaNativa {
+                    // La Isla simulada (Hub Decisión 069): sin Alma adentro, la barrita arriba al centro (en el inicio la pinta la página)
+                    IslaSimuladaVista(ap: ap)
+                        .transition(sinMovimiento ? .opacity : .opacity.combined(with: .scale(scale: 0.6, anchor: .top)))
                 }
                 if !nav.esSpacio && mejora.estado != .apagada {
                     AvisoMejora(zona: roca.zona, texto: mejora.textoAviso)
@@ -519,7 +559,7 @@ struct ContentView: View {
                 Color.white.opacity(destello ? 0.55 : 0).allowsHitTesting(false).ignoresSafeArea()
             }
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: nav.esSpacio)
-            .animation(sinMovimiento ? .easeOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.84), value: islaModo)
+            .animation(sinMovimiento ? .easeOut(duration: 0.2) : (islaAparato?.simulada == true ? IslaSimuladaVista.muelle : Animation.spring(response: 0.42, dampingFraction: 0.84)), value: islaModo)
             .animation(.spring(response: 0.38, dampingFraction: 0.86), value: nav.privada)
         }
         .overlay(alignment: .bottom) {

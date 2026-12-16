@@ -9,7 +9,7 @@ import Foundation
 ///   · Todo cuenta desde que se aprieta el obturador. Primero la subida en reversa (el sonido); a los `golpe` segundos, el golpe
 ///     grave (en el oído y en la mano), nace la onda en el centro del obturador y llega a la esquina más lejana en `ondaDura`;
 ///     detrás de ella la imagen queda un poco más cálida y tenue, y entra el polvo dorado. Al soltar, el barrido de vuelta y
-///     el polvo se va en `sale`. Un toque corto (ObturadorReglas.toqueCorto < golpe) no alcanza a mostrar nada.
+///     el polvo se va en `sale`. Un toque (ObturadorReglas.umbralToque) graba sus 5 s solo, con su capa entera.
 ///   · Solo en la vista: nada de esto toca los cuadros que se graban (la salida de archivo de la cámara graba sin las capas de
 ///     SwiftUI; hay un check). Con «Reducir movimiento»: sin onda y el polvo quieto (solo aparece y se va).
 ///   · El sonido es propio, sintetizado aquí (sin muestras de nadie): `Sonido`. Se mezcla ENCIMA de la música (iOS no deja
@@ -259,6 +259,211 @@ enum MomentoEfectosReglas {
         return s < sale
     }
 
+    // MARK: - La ola de partículas (A + H)
+
+    // Juan, 16-dic-2026 (banco Moments › la onda, eligió una mezcla de A y H): «las partículas lo más pequeño que podamos… y
+    // que hayan muchísimas partículas y que se haga el efecto ola» y, de H, «los destellos» (el polvo dorado de arriba). La
+    // imagen de la cámara se parte en partículas cuadradas con su propio color (una por celda de `celda` puntos); la ola nace
+    // abajo al centro de la imagen (junto al obturador) con el golpe, las levanta con un resorte (`periodo`, `caida`) y cada
+    // una vuelve a su lugar; donde se levanta queda un hueco oscuro. Todo pasa SOLO dentro del recuadro de la imagen. Mientras
+    // se graba, la orilla de la imagen queda suelta y respira despacio. La dibuja un shader de Metal (MomentoOla.metal) con
+    // estos mismos números (se los pasa `tokens`): una sola fuente.
+
+    enum Ola {
+        /// La celda (lado de una partícula, en puntos): lo más chica que se ve como partícula, unas `columnas` a lo ancho.
+        static let celdaMin = 2.5
+        static let celdaMax = 3.5
+        static let columnas = 140.0
+        /// Lo que tarda la ola en cruzar la imagen, el resorte (periodo y caída), lo que dura suelta y cuánto empuja (celdas).
+        static let cruza = 0.9
+        static let periodo = 0.5
+        static let caida = 0.32
+        static let rompe = 0.3
+        static let empuje = 1.9
+        /// Lo suelta que queda la orilla mientras se graba (0 a 1).
+        static let orilla = 0.5
+        /// Cuántas veces por segundo se toma el cuadro de la cámara para los colores (solo mientras hay efecto).
+        static let cuadrosPorSegundo = 20.0
+
+        static func celda(ancho: Double) -> Double {
+            guard ancho.isFinite, ancho > 0 else { return celdaMin }
+            return max(celdaMin, min(celdaMax, ancho / columnas))
+        }
+
+        /// ¿Toca tomar otro cuadro? Solo con el efecto encendido y como mucho `cuadrosPorSegundo` veces por segundo.
+        static func tocaCuadro(ahora: Double, ultimo: Double?, activo: Bool) -> Bool {
+            guard activo else { return false }
+            guard let u = ultimo else { return true }
+            return ahora - u >= 1 / cuadrosPorSegundo - 1e-9 || ahora < u
+        }
+
+        /// El azar de cada celda (el mismo en el shader): tres números de 0 a 1 por columna y fila.
+        static func azar(_ q: Int, _ f: Int) -> (Double, Double, Double) {
+            var x = (UInt32(truncatingIfNeeded: q) &* 73_856_093) ^ (UInt32(truncatingIfNeeded: f) &* 19_349_663) ^ 0x9E37_79B9
+            func sig() -> Double {
+                x ^= x << 13
+                x ^= x >> 17
+                x ^= x << 5
+                return Double(x) / 4_294_967_296
+            }
+            return (sig(), sig(), sig())
+        }
+
+        /// Una partícula en un instante: cuánto se movió (puntos), lo suelta que está (0: quieta en su celda, se ve la imagen
+        /// en vivo; 1: suelta), lo que se levanta (brilla un poco) y lo dorada (Momento mágico).
+        struct Estado: Equatable {
+            var dx = 0.0
+            var dy = 0.0
+            var suelta = 0.0
+            var alza = 0.0
+            var oro = 0.0
+        }
+
+        /// La partícula de la columna `q` y la fila `f` en una imagen de `ancho` × `alto` puntos, a los `t` segundos de apretar;
+        /// `va`: lo que queda al soltar (1 a 0); `m`: segundos desde el Momento mágico (nil: no hubo).
+        static func particula(_ q: Int, _ f: Int, celda c: Double, ancho w: Double, alto h: Double, t: Double, va: Double = 1,
+                              m: Double? = nil) -> Estado {
+            var e = Estado()
+            let (h1, h2, h3) = azar(q, f)
+            let jit = 0.75 + 0.5 * h1, giro = (h2 - 0.5) * 0.7, fase = h3 * 2 * Double.pi
+            let px = (Double(q) + 0.5) * c, py = (Double(f) + 0.5) * c
+            // La ola: nace abajo al centro y cruza la imagen en `cruza`.
+            let ox = w / 2, oy = h, lejos = ((w / 2) * (w / 2) + h * h).squareRoot(), v = lejos / cruza
+            let rx = px - ox, ry = py - oy, r = max(1e-6, (rx * rx + ry * ry).squareRoot())
+            let tau = t - golpe - r / v
+            if tau > -0.04 {
+                let env = tau > 0 ? exp(-tau / caida) : 0
+                let amp = c * empuje * (0.6 + 0.4 * (1 - r / lejos)) * jit * va
+                let desp = amp * env * sin(2 * Double.pi / periodo * max(0, tau)), an = atan2(ry, rx) + giro
+                e.dx += cos(an) * desp
+                e.dy += sin(an) * desp
+                e.alza = max(e.alza, env * suave(0, 0.06, tau) * va)
+                e.suelta = max(e.suelta, suave(-0.03, 0.04, tau) * exp(-max(0, tau) / rompe) * va)
+            }
+            // La orilla suelta mientras se graba, respirando despacio.
+            let borde = min(px, w - px, py, h - py) / c
+            let bo = suave(golpe + 0.6, golpe + 1.2, t) * va * orilla * exp(-max(0, borde) / 1.4)
+            if bo > e.suelta {
+                e.suelta = bo
+                let ss = sin(t * 1.3 + fase) * c * 0.35 * bo
+                e.dx += ss * cos(fase)
+                e.dy += ss * sin(fase)
+            }
+            // El Momento mágico: desde el centro se doran y se levantan.
+            if let m, m.isFinite {
+                let cx = w / 2, cy = h / 2, dc = max(1e-6, (cx * cx + cy * cy).squareRoot())
+                let mx = px - cx, my = py - cy, rm = max(1e-6, (mx * mx + my * my).squareRoot())
+                let tm = m - rm / (dc / Magia.cruza)
+                if tm > -0.03 {
+                    let gm = suave(-0.02, 0.05, tm) * exp(-max(0, tm) / Magia.oro) * va
+                    e.oro = gm
+                    e.suelta = max(e.suelta, gm * 0.75)
+                    let em = exp(-max(0, tm) / 0.4)
+                    let dm = c * Magia.empuje * em * sin(2 * Double.pi / Magia.periodo * max(0, tm)) * jit * va
+                    let am = atan2(my, mx) + giro * 0.6
+                    e.dx += cos(am) * dm
+                    e.dy += sin(am) * dm
+                    e.alza = max(e.alza, em * suave(0, 0.05, tm) * va)
+                }
+            }
+            return e
+        }
+
+        /// El lado de la partícula dibujada: quieta llena su celda (la imagen se ve entera); suelta se encoge y deja ver el
+        /// hueco; lo que se levanta crece un poco.
+        static func lado(_ e: Estado, celda c: Double) -> Double {
+            c * (1.02 - 0.34 * min(1, e.suelta * 1.4) + 0.3 * e.alza)
+        }
+
+        /// Los números que el shader recibe, en el orden en que los lee (MomentoOla.metal): una sola fuente.
+        static var tokens: [[Double]] {
+            [[cruza, periodo, caida, rompe], [empuje, orilla, golpe, Magia.cruza], [Magia.oro, Magia.empuje, Magia.periodo, 0]]
+        }
+    }
+
+    // MARK: - El Momento mágico en pantalla
+
+    // Juan, 16-dic-2026: «cuando se hace el press más fuerte o se presiona el botón del momento mágico, debe haber un efecto en
+    // pantalla… algo que tenga que ver con las ondas… el sonido o las partículas de polvo dorado… que demuestre que es un
+    // momento distinto». Desde el centro de la imagen las partículas se doran y se levantan, laten dos anillos dorados, sube
+    // polvo dorado de donde pasa el oro y suena una campanita de dos notas (`Sonido.campana`). Con «Reducir movimiento»: solo
+    // el oro, un fundido sin viaje.
+    enum Magia {
+        /// Lo que tarda el oro en llegar del centro a las esquinas, lo que dura dorado y el salto de las partículas.
+        static let cruza = 0.55
+        static let oro = 0.7
+        static let empuje = 2.4
+        static let periodo = 0.55
+        /// Los dos anillos: cuándo nace cada uno (desde el mágico) y cuánto dura.
+        static let latidos = [0.0, 0.14]
+        static let latidoDura = 0.8
+        /// El polvo que sube: cuántas motas y cuánto vive todo.
+        static let cuantasMotas = 150
+        static let cola = 2.2
+        /// Entre un mágico y otro (nunca más de un destello por segundo).
+        static let espera = 0.9
+
+        /// ¿Puede haber otro mágico? (`ultima`: segundos del reloj del anterior).
+        static func puede(ultima: Double?, ahora: Double) -> Bool {
+            guard let u = ultima else { return true }
+            return ahora - u >= espera - 1e-9
+        }
+
+        /// Cuándo empieza a verse (segundos desde que se apretó): nunca antes de que se vea la capa (pasado el golpe).
+        static func inicio(ahora t: Double) -> Double { max(t, golpe + 0.1) }
+
+        /// ¿Sigue vivo? (`m`: segundos desde el mágico).
+        static func vivo(_ m: Double) -> Bool { m >= 0 && m < cola }
+
+        /// Un anillo: su radio (fracción de la media diagonal) y su alfa; nil si no está.
+        static func latido(_ m: Double, _ k: Int, va: Double = 1) -> (radio: Double, alfa: Double)? {
+            guard latidos.indices.contains(k) else { return nil }
+            let u = (m - latidos[k]) / latidoDura
+            guard u >= 0, u <= 1 else { return nil }
+            return (1.1 * (1 - pow(1 - u, 2.4)), 0.55 * pow(1 - u, 1.5) * va)
+        }
+
+        /// El brillo del centro (alfa).
+        static func brillo(_ m: Double, va: Double = 1) -> Double { 0.16 * exp(-max(0, m) / 0.35) * va }
+
+        /// Cuánto oro a una distancia `r` del centro (fracción de la media diagonal), para «Reducir movimiento» (sin viaje: parejo).
+        static func dorado(_ m: Double, r: Double, reducir: Bool, va: Double = 1) -> Double {
+            let tm = reducir ? m : m - r * cruza
+            return suave(-0.02, 0.05, tm) * exp(-max(0, tm) / oro) * va
+        }
+
+        /// Una mota de polvo: dónde nace (fracción de la imagen), cuándo sale (la alcanza el oro), cuánto vive, sube y se mece.
+        struct Mota: Equatable {
+            var x: Double
+            var y: Double
+            var sale: Double
+            var vida: Double
+            var sube: Double
+            var lado: Double
+            var tamano: Double
+            var fase: Double
+        }
+
+        static func motas(semilla s: UInt32) -> [Mota] {
+            var a = Azar(s)
+            return (0 ..< cuantasMotas).map { _ -> Mota in
+                let x = a.siguiente(), y = a.siguiente()
+                let r = min(1, (((x - 0.5) * (x - 0.5) + (y - 0.5) * (y - 0.5)).squareRoot()) / 0.7071)
+                return Mota(x: x, y: y, sale: r * cruza, vida: 1.1 + 1.1 * a.siguiente(), sube: 14 + 30 * a.siguiente(),
+                            lado: (a.siguiente() - 0.5) * 16, tamano: 0.7 + 1.6 * a.siguiente() * a.siguiente(), fase: a.siguiente() * 6.28)
+            }
+        }
+
+        /// La mota a los `m` segundos del mágico: cuánto se movió (puntos) y su alfa; nil si no se ve.
+        static func ponerMota(_ p: Mota, m: Double, va: Double = 1) -> (dx: Double, dy: Double, alfa: Double)? {
+            let tt = m - p.sale
+            guard tt >= 0, tt <= p.vida else { return nil }
+            let u = tt / p.vida
+            let a = sin(Double.pi * u) * (0.75 + 0.25 * sin(tt * 3 + p.fase)) * va
+            return (p.lado * u + 3 * sin(tt * 1.7 + p.fase), -p.sube * tt, a)
+        }
+    }
+
     // MARK: - El sonido (propio, sintetizado)
 
     /// ¿Puede sonar? Nunca en una llamada (la de Alma o una de teléfono) ni con el Modo calle o la conferencia escuchando:
@@ -391,6 +596,30 @@ enum MomentoEfectosReglas {
                 fase += 2 * Double.pi * tono / sr
                 x += 0.08 * env * sin(fase)
                 r[i] = Float(x)
+            }
+            return ajustar(r)
+        }
+
+        /// La campanita del Momento mágico: dos notas de campana, suaves y cortas (la segunda a los `campanaSegunda` s), con sus
+        /// parciales de campana; empieza y termina sin chasquido.
+        static let campanaDura = 1.3
+        static let campanaSegunda = 0.12
+        static let campanaNotas = [1318.51, 1975.53]
+
+        static func campana(tasa sr: Double = tasa) -> [Float] {
+            let n = Int(campanaDura * sr)
+            var r = [Float](repeating: 0, count: n)
+            let parciales: [(k: Double, nivel: Double, cae: Double)] = [(1, 1, 0.45), (2.76, 0.35, 0.22), (5.4, 0.12, 0.1)]
+            for i in 0 ..< n {
+                let t = Double(i) / sr
+                var x = 0.0
+                for (j, f) in campanaNotas.enumerated() {
+                    let d = t - Double(j) * campanaSegunda
+                    guard d >= 0 else { continue }
+                    let ataque = min(1, d / 0.004)
+                    for p in parciales { x += 0.16 * p.nivel * ataque * exp(-d / p.cae) * sin(2 * Double.pi * f * p.k * d) }
+                }
+                r[i] = Float(x * min(1, (campanaDura - t) / 0.05))
             }
             return ajustar(r)
         }

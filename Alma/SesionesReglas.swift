@@ -30,13 +30,53 @@ enum SesionesReglas {
             case .revisor: return "Revisor"
             }
         }
-        /// Naranja, verde, azul y blanco: el color de punto de cada uno, el mismo del Hub (js/alma-cuatro-colores.js, ROLES[3]).
+        /// Sus colores en neón, los mismos del Hub (js/alma-cuatro-colores.js: [centro, luz, borde, punto]; Juan, 16-dic-2026:
+        /// «El color del centro del círculo, más intenso, casi neón… El naranja no es naranja: es un peach orange… el blanco:
+        /// en su lugar va el amarillo»). colorHex es su punto: peach orange, verde, azul y amarillo (antes blanco, que no se
+        /// veía en claro). Hub Decisión 062.
         var colorHex: UInt32 {
             switch self {
-            case .coordinador: return 0xFF8A3D
-            case .buscador: return 0x3DCB78
-            case .navegador: return 0x4C8DFF
-            case .revisor: return 0xC9D2EA
+            case .coordinador: return 0xFF9A62
+            case .buscador: return 0x22DD77
+            case .navegador: return 0x3D8BFF
+            case .revisor: return 0xFFC800
+            }
+        }
+        /// Su núcleo casi blanco (el centro del tubo de neón; Hub ROLES[0]).
+        var nucleoHex: UInt32 {
+            switch self {
+            case .coordinador: return 0xFFF2EA
+            case .buscador: return 0xEDFFF4
+            case .navegador: return 0xEEF5FF
+            case .revisor: return 0xFFFBE3
+            }
+        }
+        /// Su luz: el tubo de la chispa (el círculo debajo de la estrella y el resplandor cerca del centro; Hub ROLES[1]).
+        var luzHex: UInt32 {
+            switch self {
+            case .coordinador: return 0xFFA675
+            case .buscador: return 0x4DF59A
+            case .navegador: return 0x5EA4FF
+            case .revisor: return 0xFFDD3C
+            }
+        }
+        /// Su halo de siempre en el mismo tono más hondo (el resplandor que lo hace legible en claro; Hub ROLES[2], AlmaCuatroColores.halo).
+        var haloHex: UInt32 {
+            switch self {
+            case .coordinador: return 0xFF7A45
+            case .buscador: return 0x0FBF5C
+            case .navegador: return 0x1F6BFF
+            case .revisor: return 0xEA9600
+            }
+        }
+        /// Su borde en claro: el mismo tono, más saturado y hondo, para que el punto se lea sobre lo claro (3:1 contra la barra
+        /// de día del Hub y el blanco; Hub AlmaCuatroColores.claro). Lo usa LosCuatroIsla.punto(claro: true); el oscuro no cambia.
+        var claroHex: UInt32 {
+            switch self {
+            case .coordinador: return 0xD54E00
+            case .buscador: return 0x008C40
+            case .navegador: return 0x1271FF
+            case .revisor: return 0xA87000
             }
         }
         /// El Coordinador reparte (no navega); el Revisor solo mira.
@@ -64,7 +104,8 @@ enum SesionesReglas {
 
     // MARK: - Los pasos (la lista cerrada)
 
-    static let pasos: Set<String> = ["abrir", "leer", "tocar", "escribir", "bajar", "esperar", "atras", "enlaces", "descargar", "adjuntar", "bandeja"]
+    /// «tarjeta» (Hub Decisión 071): solo el Navegador, con la tarjeta que pone el Hub en la entrega (TarjetaReglas).
+    static let pasos: Set<String> = ["abrir", "leer", "tocar", "escribir", "bajar", "esperar", "atras", "enlaces", "descargar", "adjuntar", "bandeja", "tarjeta"]
     static let pasosQueMiran: Set<String> = ["abrir", "leer", "bajar", "esperar", "atras", "enlaces", "bandeja"]
     /// Los que actúan sobre la página (ritmo humano y tope por sitio, como el modo control de las Manos de Alma).
     static let actuan: Set<String> = ["tocar", "escribir", "bajar", "adjuntar"]
@@ -95,6 +136,8 @@ enum SesionesReglas {
                 if t.trimmingCharacters(in: .whitespaces).isEmpty || t.count > textoMax { return "El texto va de 1 a \(textoMax) letras." }
                 if pareceTarjeta(t) { return "Eso parece una tarjeta: la escribe Juan." }
             }
+        case "tarjeta":
+            if rol != .navegador { return soloNavegadorPaga }
         case "adjuntar":
             let ids = (datos["archivos"] as? [String]) ?? []
             if ids.isEmpty || ids.count > archivosMax || !ids.allSatisfy(idValido) { return "Faltan los archivos de la bandeja (máximo \(archivosMax))." }
@@ -104,6 +147,8 @@ enum SesionesReglas {
     }
 
     /// 13 a 19 cifras que pasan la prueba de Luhn.
+    /// Se compila solo en varias pruebas (sin TarjetaReglas): el texto vive aquí y TarjetaReglas lo reusa.
+    static let soloNavegadorPaga = "Solo el Navegador paga con la Tarjeta de Alma."
     static func pareceTarjeta(_ s: String) -> Bool {
         let d = s.compactMap { $0.wholeNumberValue }
         guard (13...19).contains(d.count), s.allSatisfy({ $0.isNumber || $0 == " " || $0 == "-" }) else { return false }
@@ -211,6 +256,7 @@ enum SesionesReglas {
         case "descargar": return 190
         case "adjuntar": return 75
         case "bandeja": return 5
+        case "tarjeta": return 30
         default: return 45
         }
     }

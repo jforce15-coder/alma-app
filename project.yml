@@ -41,6 +41,9 @@ targets:
     platform: iOS
     sources:
       - Alma
+      # Clubs (Hub Decisión 067): el primer Módulo en su carpeta. Solo usa el Núcleo común y pide lo de Alma por su Ventanilla
+      # (Alma/ClubsEnAlma.swift); lo cuida «Probar Clubs» de testflight.yml.
+      - Clubs
       # El modelo del detector (~5 MB): el robot lo baja con su suma de comprobación (testflight.yml) y va dentro de la
       # app como la carpeta «Calle». No se guarda en el repo; sin él, el Modo calle avisa que falta.
       - path: Modelos/Calle
@@ -181,8 +184,8 @@ targets:
         # La vuelta del permiso usa el mismo esquema alma:// (alma://spotify-login): no hace falta otro.
         LSApplicationQueriesSchemes:
           - spotify
-        NSMicrophoneUsageDescription: Alma usa el micrófono para hablar contigo por voz; en el Modo calle, para esperar en tu teléfono a que digas «Alma» (sin grabar ni enviar audio), en el Modo Alice, para oír a quien te habla en otro idioma y traducírtelo al oído, en la Cámara de Alma, para grabar tu voz encima de tu video (se queda en tu teléfono), y en la Sala de Alma, para que te escuchen en la videollamada.
-        NSSpeechRecognitionUsageDescription: Alma entiende en tu teléfono lo que le pides para escribirlo por ti, despierta en el inicio cuando dices «Alma», en el Modo calle escribe solo lo que le pides después de «Alma», en modo conferencia transcribe la reunión sin enviar audio, en el Modo Alice oye a quien te habla en otro idioma para traducírtelo y, en la Cámara de Alma, escribe los subtítulos de tu voz sin enviarla.
+        NSMicrophoneUsageDescription: Alma usa el micrófono para hablar contigo por voz; en el Modo calle, para esperar en tu teléfono a que digas «Alma» (sin grabar ni enviar audio), en el Modo Alice, para oír a quien te habla en otro idioma y traducírtelo al oído, en la Cámara de Alma, para grabar tu voz encima de tu video (se queda en tu teléfono), en la Sala de Alma, para que te escuchen en la videollamada, y en Clubs, para grabar las notas de voz de tus grupos (por ahora se quedan en tu teléfono).
+        NSSpeechRecognitionUsageDescription: Alma entiende en tu teléfono lo que le pides para escribirlo por ti, despierta en el inicio cuando dices «Alma», en el Modo calle escribe solo lo que le pides después de «Alma», en modo conferencia transcribe la reunión sin enviar audio, en el Modo Alice oye a quien te habla en otro idioma para traducírtelo, en la Cámara de Alma escribe los subtítulos de tu voz sin enviarla y, en Clubs, escribe en tu teléfono lo que dices en las notas de tus grupos, sin enviar tu voz.
         # Modo compañero con sonido (Hub #727, Retransmision.swift): la voz de la llamada pasa al otro dispositivo por la red de cerca.
         # Bocinas de Google Home (BocinasGoogle.swift): busca tus bocinas y grupos en el Wi-Fi y les manda la voz de la llamada.
         NSLocalNetworkUsageDescription: Alma usa tu red para que la voz de la llamada suene en tus bocinas o grupos de Google Home cuando estás en casa y, en el Modo compañero, para pasar el sonido de la llamada de tu iPhone a tu iPad (o al revés).
@@ -214,7 +217,7 @@ targets:
         OneSignal_disable_badge_clearing: true
         # Alma te sigue (CamaraSeguimiento.swift): con el estabilizador conectado, la cámara frontal solo ve dónde estás (números en memoria).
         # La Cámara de Alma (CamaraEnVivo.swift, rebanada 2): sí graba fotos, videos y Moments, que se quedan en el rollo, en el teléfono.
-        NSCameraUsageDescription: Para escanear el código de tus tarjetas de clubes; en algunas páginas (Epi, Hola), para tomar fotos de los reportes y documentos; con tu estabilizador conectado, para que Alma te siga (solo ve dónde estás, sin grabar ni enviar imágenes); en la Cámara de Alma, para tomar fotos, videos y Moments que se guardan en tus rollos, solo en tu teléfono; y en la Sala de Alma, para que te vean en la videollamada.
+        NSCameraUsageDescription: Para escanear el código de tus tarjetas de clubes; en algunas páginas (Epi, Hola), para tomar fotos de los reportes y documentos; con tu estabilizador conectado, para que Alma te siga (solo ve dónde estás, sin grabar ni enviar imágenes); en la Cámara de Alma, para tomar fotos, videos y Moments que se guardan en tus rollos, solo en tu teléfono; en la Sala de Alma, para que te vean en la videollamada; y en Clubs, para grabar las notas con video y las fotos de tus grupos (por ahora se quedan en tu teléfono).
         # Ordenar el teléfono (OrdenarFotos.swift): leer y ordenar la fototeca en álbumes, en el teléfono; borrar solo con el sí de Juan y la pregunta de iOS.
         NSPhotoLibraryUsageDescription: Para subir fotos o documentos a las páginas que lo piden y, en Ordenar el teléfono, para ordenar tus fotos en álbumes por tipo y por año y mostrarte cuáles puedes borrar. Todo pasa en tu teléfono, nada sale de él, y Alma nunca borra sin tu sí.
         # La Cámara de Alma (CamaraVideo.swift): guardar el video terminado en Fotos. Solo agrega: no lee el carrete (importar usa
@@ -281,6 +284,12 @@ targets:
       - IslaAlma
       - Alma/ActividadAlma.swift
       - Alma/ActividadReglas.swift
+      # Alma en segundo plano (IslaFondoReglas): Alma viva y Los 4 con su única pieza (LosCuatroIsla y sus reglas).
+      - Alma/IslaFondoReglas.swift
+      - Alma/LosCuatroIsla.swift
+      - Alma/LosCuatroIslaReglas.swift
+      - Alma/AlmaEnIslaReglas.swift
+      - Alma/SesionesReglas.swift
       - Alma/RocaAlma.swift
       - Alma/RocaTokens.swift
       - Alma/RocaPulso.swift

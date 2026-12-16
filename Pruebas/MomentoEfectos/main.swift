@@ -156,5 +156,95 @@ revisa(abs(fuerza(bucle, 0, S.latido) - fuerza(bucle, S.latido, 2 * S.latido)) <
 revisa(fuerza(bucle, 0, S.bucleDura) < fuerza(entrada, E.golpe, E.golpe + 0.2), "mientras graba suena más bajo que el golpe")
 revisa(abs(salida.last ?? 1) < 0.001 && fuerza(salida, 0, 0.15) > fuerza(salida, 0.4, 0.55), "el barrido de vuelta se apaga sin chasquido")
 
+
+// MARK: - La campanita del Momento mágico
+
+let campana = S.campana(tasa: 16_000)
+func fuerza16(_ a: [Float], _ desde: Double, _ hasta: Double) -> Double {
+    let i = max(0, Int(desde * 16_000)), j = min(a.count, Int(hasta * 16_000))
+    guard j > i else { return 0 }
+    return (a[i ..< j].reduce(0.0) { $0 + Double($1 * $1) } / Double(j - i)).squareRoot()
+}
+revisa(campana.count == Int(S.campanaDura * 16_000) && campana.allSatisfy { $0.isFinite }, "la campanita dura lo suyo, sin números rotos")
+revisa(pico(campana) <= S.tope + 1e-6, "la campanita no pasa del tope")
+revisa(abs(campana.first ?? 1) < 0.001 && abs(campana.last ?? 1) < 0.001, "empieza y termina sin chasquido")
+revisa(S.campanaNotas.count == 2 && S.campanaSegunda > 0.05 && S.campanaSegunda < 0.3, "son dos notas, la segunda casi enseguida")
+revisa(fuerza16(campana, 0.9, 1.3) < 0.3 * fuerza16(campana, 0, 0.3), "es corta: se apaga sola")
+
+// MARK: - La ola de partículas (A + H, Juan 16-dic-2026)
+
+typealias O = E.Ola
+revisa(O.celda(ancho: 370) >= O.celdaMin && O.celda(ancho: 370) <= 3, "en el iPhone las partículas son diminutas (≤ 3 puntos)")
+revisa(O.celda(ancho: 2000) == O.celdaMax && O.celda(ancho: 10) == O.celdaMin && O.celda(ancho: .nan) == O.celdaMin, "la celda tiene tope arriba y abajo")
+let anchoI = 370.0, altoI = 493.0, cI = O.celda(ancho: anchoI)
+let colsI = Int(anchoI / cI), filasI = Int(altoI / cI)
+revisa(colsI * filasI > 15_000, "muchísimas partículas: más de 15 000 en la imagen del iPhone")
+revisa(!O.tocaCuadro(ahora: 10, ultimo: nil, activo: false), "sin efecto no se toma ningún cuadro")
+revisa(O.tocaCuadro(ahora: 10, ultimo: nil, activo: true) && !O.tocaCuadro(ahora: 10.01, ultimo: 10, activo: true)
+       && O.tocaCuadro(ahora: 10 + 1 / O.cuadrosPorSegundo, ultimo: 10, activo: true), "con efecto, como mucho 20 cuadros por segundo")
+revisa(O.cuadrosPorSegundo >= 15 && O.cuadrosPorSegundo <= 30, "los colores siguen a la imagen sin pesar")
+let a1 = O.azar(3, 7), a2 = O.azar(3, 7), a3 = O.azar(4, 7)
+revisa(a1 == a2 && a1 != a3 && [a1.0, a1.1, a1.2].allSatisfy { $0 >= 0 && $0 < 1 }, "el azar de cada celda es fijo y distinto entre celdas")
+// Antes del golpe nada se mueve.
+let antesGolpe = (0 ..< 200).map { O.particula($0 % colsI, $0 * 7 % filasI, celda: cI, ancho: anchoI, alto: altoI, t: E.golpe - 0.1) }
+revisa(antesGolpe.allSatisfy { $0 == O.Estado() }, "antes del golpe ninguna partícula se mueve (se ve la imagen en vivo)")
+// La ola nace abajo al centro: abajo se suelta antes que arriba.
+func cuandoSuelta(_ q: Int, _ f: Int) -> Double? {
+    for k in 0 ... 400 { let t = E.golpe + Double(k) * 0.005; if O.particula(q, f, celda: cI, ancho: anchoI, alto: altoI, t: t).suelta > 0.3 { return t } }
+    return nil
+}
+if let abajo = cuandoSuelta(colsI / 2, filasI - 2), let arriba = cuandoSuelta(colsI / 2, 1), let esquina = cuandoSuelta(0, 0) {
+    revisa(abajo < arriba && arriba <= esquina + 0.01, "la ola nace abajo al centro y sube")
+    revisa(esquina - E.golpe <= O.cruza + 0.1, "y cruza toda la imagen en menos de un segundo")
+} else { revisa(false, "la ola suelta las partículas a su paso") }
+// Se mueven poco (partículas diminutas que se levantan, no vuelan fuera) y vuelven a su lugar.
+var maxDesp = 0.0, vuelven = true
+for k in 0 ..< 400 {
+    let q = (k * 37) % colsI, f = (k * 53) % filasI
+    for j in 0 ... 60 {
+        let e = O.particula(q, f, celda: cI, ancho: anchoI, alto: altoI, t: E.golpe + Double(j) * 0.025)
+        maxDesp = max(maxDesp, (e.dx * e.dx + e.dy * e.dy).squareRoot())
+    }
+    let borde = min(q, colsI - 1 - q, f, filasI - 1 - f)
+    let tarde = O.particula(q, f, celda: cI, ancho: anchoI, alto: altoI, t: E.golpe + O.cruza + 2.5)
+    if borde > 8, (tarde.dx * tarde.dx + tarde.dy * tarde.dy).squareRoot() > 0.05 * cI || tarde.suelta > 0.02 { vuelven = false }
+}
+revisa(maxDesp > 0.8 * cI, "la ola se ve: las partículas se levantan")
+revisa(maxDesp < 3 * cI, "y se quedan cerca de su celda (el efecto vive dentro de la imagen)")
+revisa(vuelven, "pasada la ola, cada partícula vuelve a su lugar y la imagen queda en vivo (salvo la orilla)")
+// La orilla queda suelta mientras se graba; el centro no.
+let orillaE = O.particula(0, filasI / 2, celda: cI, ancho: anchoI, alto: altoI, t: 4)
+let centroE = O.particula(colsI / 2, filasI / 2, celda: cI, ancho: anchoI, alto: altoI, t: 4)
+revisa(orillaE.suelta > 0.3 && centroE.suelta < 0.02, "mientras se graba, la orilla respira suelta y el centro queda en vivo")
+// Al soltar todo se va.
+let va0 = O.particula(colsI / 2, filasI - 3, celda: cI, ancho: anchoI, alto: altoI, t: E.golpe + 0.1, va: 0)
+revisa(va0.suelta == 0 && va0.dx == 0 && va0.dy == 0, "al soltar (va 0) no queda nada")
+revisa(O.lado(O.Estado(), celda: cI) >= cI && O.lado(O.Estado(suelta: 1), celda: cI) < 0.75 * cI, "quieta llena su celda; suelta se encoge y deja ver el hueco")
+revisa(O.tokens.count == 3 && O.tokens.allSatisfy { $0.count == 4 } && O.tokens[0][0] == O.cruza && O.tokens[1][2] == E.golpe && O.tokens[1][3] == E.Magia.cruza,
+       "el shader recibe los mismos números (una sola fuente)")
+
+// MARK: - El Momento mágico en pantalla
+
+typealias Mg = E.Magia
+revisa(Mg.puede(ultima: nil, ahora: 1) && !Mg.puede(ultima: 1, ahora: 1.5) && Mg.puede(ultima: 1, ahora: 1 + Mg.espera), "nunca más de un mágico por segundo")
+revisa(Mg.inicio(ahora: 0.2) == E.golpe + 0.1 && Mg.inicio(ahora: 2) == 2, "se ve desde que la capa está viva, si no, al momento")
+revisa(Mg.vivo(0) && Mg.vivo(Mg.cola - 0.01) && !Mg.vivo(Mg.cola) && !Mg.vivo(-0.1), "dura su cola y se va")
+let centroOro = O.particula(colsI / 2, filasI / 2, celda: cI, ancho: anchoI, alto: altoI, t: 3, m: 0.06)
+let esquinaOro = O.particula(0, 0, celda: cI, ancho: anchoI, alto: altoI, t: 3, m: 0.06)
+revisa(centroOro.oro > 0.5 && esquinaOro.oro < 0.05, "el oro nace en el centro de la imagen")
+revisa(O.particula(0, 0, celda: cI, ancho: anchoI, alto: altoI, t: 3, m: Mg.cruza + 0.06).oro > 0.5, "y llega a las esquinas")
+revisa(O.particula(colsI / 2, filasI / 2, celda: cI, ancho: anchoI, alto: altoI, t: 3, m: 3).oro < 0.02, "y se suelta despacio")
+if let l0 = Mg.latido(0.4, 0), let l1 = Mg.latido(0.4, 1) {
+    revisa(l0.radio > l1.radio && l0.radio <= 1.1 && l0.alfa > 0, "dos anillos dorados que laten, uno tras otro")
+} else { revisa(false, "los dos anillos laten") }
+revisa(Mg.latido(Mg.latidoDura + 0.2, 0) == nil && Mg.latido(0.1, 5) == nil, "los anillos se van")
+let motasM = Mg.motas(semilla: 1)
+revisa(motasM.count == Mg.cuantasMotas && motasM == Mg.motas(semilla: 1), "el polvo que sube: siempre el mismo con la misma semilla")
+let subenM = motasM.compactMap { Mg.ponerMota($0, m: $0.sale + $0.vida / 2) }
+revisa(subenM.count == motasM.count && subenM.allSatisfy { $0.dy < 0 && $0.alfa > 0 }, "las motas suben")
+revisa(motasM.allSatisfy { Mg.ponerMota($0, m: $0.sale + $0.vida + 0.01) == nil && Mg.ponerMota($0, m: $0.sale - 0.01) == nil }, "y nacen cuando pasa el oro y se apagan")
+revisa(Mg.dorado(0.3, r: 1, reducir: true) == Mg.dorado(0.3, r: 0, reducir: true) && Mg.dorado(0.3, r: 0, reducir: true) > 0, "con «Reducir movimiento», solo el oro parejo (sin viaje)")
+revisa(Mg.brillo(0) > Mg.brillo(1) && Mg.brillo(0) <= 0.2, "el brillo del centro es suave y se va")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

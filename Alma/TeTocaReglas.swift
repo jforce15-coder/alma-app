@@ -35,6 +35,10 @@ enum TeTocaReglas {
         var pide: String? = nil
         /// Duerme esperando el respaldo de Safari hace más de 90 s (Hub sesiones.js, espera_safari).
         var esperaSafari = false
+        /// Lo que espera pagar (Hub sesVista_ compra): «Comida · US$ 14 · en sitio.com», y si la Tarjeta de Alma puede
+        /// pagarla con el sí de Juan («Aprobar compra», Hub Decisión 071).
+        var compra: String? = nil
+        var conTarjeta = false
     }
 
     struct Aviso: Equatable {
@@ -43,6 +47,8 @@ enum TeTocaReglas {
         var que: Que
         var sitio: String
         var detalle: String = ""
+        /// «Aprobar compra»: el sí de Juan la paga con la Tarjeta de Alma (TeToca: botones Sí · No).
+        var tarjeta = false
         /// El mismo aviso (para no repetirlo): el agente, qué necesita y dónde.
         var clave: String { rol + "|" + que.rawValue + "|" + sitio }
         private var donde: String { sitio.isEmpty ? "la página" : sitio }
@@ -53,6 +59,7 @@ enum TeTocaReglas {
             switch que {
             case .permiso: return detalle.isEmpty ? "¿Le das permiso?" : "¿Le das permiso? " + detalle
             case .safari: return "Espera el Safari"
+            case .pago where tarjeta: return "Aprobar compra" + (detalle.isEmpty ? "" : ": " + detalle)
             default: return EnfoqueReglas.frase(EnfoqueReglas.Motivo(rawValue: que.rawValue) ?? .clave, sitio: sitio)
             }
         }
@@ -62,6 +69,7 @@ enum TeTocaReglas {
             case .clave, .codigo, .tarjeta, .captcha: return accion + ". Los agentes no miran; cuando termines, toca «Listo, sigue»."
             case .acceso: return accion + ". Los agentes nunca lo aceptan por ti; cuando termines, toca «Listo, sigue»."
             case .permiso: return accion + ". Mira la pestaña y dile sí o no."
+            case .pago where tarjeta: return accion + ". Si dices sí, la paga la Tarjeta de Alma; si no, no se compra."
             case .pago: return accion + ". Los agentes nunca pagan: si quieres, págalo tú en la pestaña."
             case .safari: return "Se quedó esperando el Safari. Si hace falta, entra en su pestaña aquí y toca «Listo, sigue»: sigue desde la app."
             }
@@ -80,12 +88,23 @@ enum TeTocaReglas {
     /// pestaña olvidada en una página de entrar no molesta cuando Los 4 descansan).
     static func aviso(_ a: Agente) -> Aviso? {
         let base = Aviso(rol: a.rol, nombre: a.nombre, que: .clave, sitio: a.sitio)
-        if a.estado == "durmiendo", a.espera == "pago" { var x = base; x.que = .pago; return x }
+        if a.estado == "durmiendo", a.espera == "pago" { var x = base; x.que = .pago; x.tarjeta = a.conTarjeta; x.detalle = a.compra ?? ""; return x }
         if let p = a.pide, activos.contains(a.estado) { var x = base; x.que = .permiso; x.detalle = p; return x }
         if let q = motivo(a.pausa) { var x = base; x.que = q; return x }
         if let q = motivo(a.privadaLocal), activos.contains(a.estado) { var x = base; x.que = q; return x }
         if a.esperaSafari, a.estado == "durmiendo" { var x = base; x.que = .safari; return x }
         return nil
+    }
+
+    /// La compra que espera un agente (Hub sesVista_ compra), en una línea, y si la Tarjeta de Alma puede pagarla.
+    static func compra(_ c: [String: Any]?) -> (linea: String?, tarjeta: Bool) {
+        guard let c else { return (nil, false) }
+        let que = (c["que"] as? String) ?? "", sitio = (c["sitio"] as? String) ?? "", moneda = (c["moneda"] as? String) ?? "USD"
+        let monto = (c["monto"] as? NSNumber)?.doubleValue ?? 0
+        let cifra = monto == monto.rounded() ? String(Int(monto)) : String(format: "%.2f", monto)
+        let partes = [que, monto > 0 ? (moneda == "USD" ? "US$" : moneda) + " " + cifra : "", sitio.isEmpty ? "" : "en " + sitio]
+        let l = partes.filter { !$0.isEmpty }.joined(separator: " · ")
+        return (l.isEmpty ? nil : l, (c["tarjeta"] as? Bool) == true)
     }
 
     /// Lo más urgente primero: el pago, el permiso, el captcha, dar acceso, luego entrar, el código y la tarjeta; al final,

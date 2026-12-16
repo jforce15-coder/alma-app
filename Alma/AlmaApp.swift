@@ -39,7 +39,7 @@ struct AlmaApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(navegador)
-                // alma://abrir?u=<enlace> (atajo de Compartir de iOS) o alma://https://… · alma://calle?on=1|0 (Modo calle) · alma://alice (Modo Alice) · alma://camara (Cámara de Alma)
+                // alma://abrir?u=<enlace> (atajo de Compartir de iOS) o alma://https://… · alma://calle?on=1|0 (Modo calle) · alma://alice (Modo Alice) · alma://camara (Cámara de Alma) · alma://clubs (Clubs)
                 // Un archivo («Compartir» o «Abrir en Alma» desde Archivos, Mail…): queda cargado en el chat del inicio (ArchivosEntrada.swift)
                 // alma://spotify-login (la vuelta de Spotify al dar permiso) · alma://spotify (Ajustes → Música → Spotify en la app)
                 // alma://ordenar (Ordenar el teléfono: fotos y archivos, OrdenarVista.swift) · alma://isla?tipo=… (un toque en la isla)
@@ -71,6 +71,7 @@ extension AlmaApp {
             CamaraEnVivo.tipoAlAbrir = ControlesReglas.tipoCamara(u).flatMap { MomentsReglas.Tipo(rawValue: $0) }
             NotificationCenter.default.post(name: .abrirCamara, object: nil)
         }
+        else if u.host?.lowercased() == "clubs" { NotificationCenter.default.post(name: .abrirClubs, object: nil) }   // Clubs (Alma/ClubsEnAlma.swift, Hub Decisión 067)
         else if ActividadReglas.esIsla(u) { IslaActividades.abrir(u, navegador) }   // un toque en la isla (Actividades en vivo, IslaAlma)
         else if OrdenarReglas.esPantalla(u) { NotificationCenter.default.post(name: .abrirOrdenar, object: nil) }   // Ordenar el teléfono (OrdenarVista.swift)
         else { navegador.abrir(desdeEnlace: u) }

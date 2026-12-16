@@ -4,6 +4,10 @@ import UIKit
 extension Notification.Name {
     /// Ordenar el teléfono: Ajustes de Alma (Puente: accion "ordenar"), alma://ordenar o Siri («Ordena mi teléfono con Alma»).
     static let abrirOrdenar = Notification.Name("alma.ordenar.abrir")
+    /// La hora de iOS en Ordenar (object: Bool, true = esconderla): mientras Los 4 están adentro de la isla grande, que se
+    /// pinta sobre la barra de estado (LosCuatroIslaReglas.escondeHora). La escuchan OrdenarVista y ContentView (la hoja no
+    /// siempre manda en la barra de estado: la manda quien la presenta).
+    static let ordenarHora = Notification.Name("alma.ordenar.hora")
 }
 
 /// Ordenar el teléfono (Juan, 14-dic-2026: la memoria del iPhone está llena). Dos pestañas: Fotos y Archivos.
@@ -27,6 +31,8 @@ struct OrdenarVista: View {
     /// (OrdenarRitmo): ya ordenando, en Archivos con el selector o en Para revisar. Sin arranque, como siempre.
     var arranque: CarpetaReglas.Arranque? = nil
     @State private var arrancado: CarpetaReglas.Arranque?
+    /// Adentro de la isla grande, la hora de iOS se esconde (LosCuatroIslaReglas.escondeHora; aviso .ordenarHora).
+    @State private var horaOculta = false
 
     var body: some View {
         NavigationStack {
@@ -78,6 +84,12 @@ struct OrdenarVista: View {
         .onAppear { arrancar(arranque) }
         .onChange(of: arranque) { _, a in arrancar(a) }
         .tint(Tinta.peach)
+        // La isla grande de «adentro» se pinta sobre la barra de estado: mientras dura, sin hora; al pasar a afuera vuelve
+        // con animación (con «reducir movimiento», sin ella).
+        .statusBarHidden(horaOculta)
+        .onReceive(NotificationCenter.default.publisher(for: .ordenarHora)) { n in
+            withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.35)) { horaOculta = (n.object as? Bool) ?? false }
+        }
     }
 
     /// El mismo Ordenar de siempre, arrancado (CarpetaReglas.arranque): fotos con el río, archivos de una vez (sin borrar
@@ -148,6 +160,7 @@ struct EscenaOrdenarVista: View {
         }
         .onAppear { escena.preparar(f) }
         .onChange(of: f.version) { _, _ in escena.preparar(f) }
+        .onDisappear { escena.soltarHora() }   // al irse de la escena (otra pestaña o cerrar), la hora vuelve
         .onChange(of: f.forma) { _, _ in escena.preparar(f) }
         .onChange(of: pantalla) { _, p in if p == .ordenando { escena.reiniciar() } }
         // La forma nueva ya quedó guardada; «Sí, ordénalo» rehace los álbumes de Alma con ella (nunca borra fotos) y
@@ -198,12 +211,14 @@ struct EscenaOrdenarVista: View {
             let v = Self.ventana
             let lugar = LosCuatroIslaReglas.lugar(ancho: Double(v?.bounds.width ?? geo.size.width), alto: Double(v?.bounds.height ?? 844),
                                                   arriba: Double(v?.safeAreaInsets.top ?? 0))
-            let g = ER.Geometria(ancho: geo.size.width, alto: geo.size.height, origen: ER.P(Double(marco.minX), Double(marco.minY)), lugar: lugar)
+            let g0 = ER.Geometria(ancho: geo.size.width, alto: geo.size.height, origen: ER.P(Double(marco.minX), Double(marco.minY)), lugar: lugar)
             let p = pantalla
             let trabaja = p == .ordenando && !f.pausado
             let av = p == .ordenando ? f.avance : (p == .empezar ? 0 : 1)
             let viva = faseViva
             TimelineView(.animation(minimumInterval: quieto ? 1.0 / 8 : (trabaja ? 1.0 / 60 : 1.0 / 30), paused: p == .vaciar)) { ctx in
+                // adentro o afuera, y de qué lado (Hub Decisión 062): lo decide la escena con su reloj, sin relojes aparte
+                let g = escena.conReposo(g0, trabaja: trabaja, quieto: quieto)
                 let _ = escena.paso(ctx.date, g: g, fase: viva, trabaja: trabaja, avance: av, quieto: quieto, listo: p == .listo)
                 ZStack(alignment: .topLeading) {
                     Canvas { gc, _ in
@@ -301,8 +316,7 @@ struct EscenaOrdenarVista: View {
             ForEach(ER.Oficio.allCases, id: \.self) { o in
                 let activo = on.contains(o)
                 HStack(spacing: 6) {
-                    Circle().fill(Color(hex: LosCuatroIsla.colores[o.indice])).frame(width: 9, height: 9)
-                        .overlay(Circle().stroke(Color(hex: 0xAEB8D0), lineWidth: o == .cuida ? 1.3 : 0))
+                    ChispaCuatro(rol: o.rol, lado: 16)
                     (Text(o.nombre).bold() + Text(" " + o.verbo)).font(Tipo.sans(11.5)).lineLimit(1)
                 }
                 .foregroundStyle(activo ? Tinta.tinta : Tinta.suave)
@@ -401,6 +415,8 @@ final class EscenaOrdenar: ObservableObject {
     private var k = 0
     private var prox = 0.0
     private var reloj = 0.0
+    /// La semilla de la Espera viva de Los 4 en esta escena (otra cada vez que se abre).
+    private let semilla4 = UInt32.random(in: 0 ... UInt32.max)
     private var parts: [ER.Particula] = []
     private var creadas: Set<String> = []
     private var latido: [String: Double] = [:]
@@ -414,6 +430,36 @@ final class EscenaOrdenar: ObservableObject {
     private var toque: (nombre: String, u: Double, hecho: Bool)?
     private var esperaToque = 0.0
     private var listoMarcado = false
+
+    /// Adentro y afuera (Hub Decisión 062; Juan, 16-dic-2026: «estén en un lado o estén en el otro o estén abajo… no me
+    /// gusta que estén 2 de un lado y 2 del otro»): cuando dejan de trabajar, 30 s adentro de la isla grande
+    /// (LosCuatroIslaReglas.estado, creceIsla con el resorte de siempre); luego afuera, del lado de ladoAfuera (sin contexto
+    /// en Ordenar: cambia con calma cada minuto), siempre los 4 juntos. Con «reducir movimiento», la isla no crece.
+    private var terminoEn: Double?
+    private var trabajaba4 = false
+    /// Lo último que se avisó de la hora de iOS (LosCuatroIslaReglas.escondeHora): solo se avisa cuando cambia.
+    private var horaOculta = false
+    /// Avisa si la hora de iOS se esconde o vuelve, solo cuando cambia y fuera del cuadro (no se publica nada mientras se
+    /// dibuja).
+    private func avisarHora(_ oculta: Bool) {
+        guard oculta != horaOculta else { return }
+        horaOculta = oculta
+        DispatchQueue.main.async { NotificationCenter.default.post(name: .ordenarHora, object: oculta) }
+    }
+    /// La escena se fue: la hora vuelve.
+    func soltarHora() { avisarHora(false) }
+    func conReposo(_ g0: ER.Geometria, trabaja: Bool, quieto: Bool) -> ER.Geometria {
+        if trabajaba4 && !trabaja { terminoEn = reloj }
+        if trabaja { terminoEn = nil }
+        trabajaba4 = trabaja
+        let I = LosCuatroIslaReglas.self, desde = terminoEn.map { reloj - $0 }
+        var g = g0
+        g.ladoIsla = I.ladoAfuera(semilla: semilla4, t: reloj)
+        g.adentro = I.estado(desde: desde) == .adentro
+        g.crece = quieto ? (g.adentro ? 1 : 0) : I.creceIsla(desde: desde)
+        avisarHora(I.escondeHora(g.adentro ? .adentro : .afuera, g.lugar))   // adentro, la isla grande tapa la hora de iOS
+        return g
+    }
 
     /// Las fotos, lo que sobra y la Forma de ordenar (el plan se arma en el próximo cuadro, con el tamaño de la escena).
     func preparar(_ f: OrdenarFotos) {
@@ -600,6 +646,8 @@ final class EscenaOrdenar: ObservableObject {
             for ch in chispas { chispa(&gc, g, ch.oficio, ch.t) }
         }
         let activos = ER.trabajan(fase)
+        // la isla grande (recién terminaron): una forma negra pegada a la isla de verdad; Los 4 descansan encima, juntos
+        if let r = g.islaGrande { gc.fill(Path(roundedRect: r, cornerRadius: r.height / 2), with: .color(.black)) }
         for of in ER.Oficio.allCases { los4(&gc, g, of, quieto: quieto, trabaja: trabaja, activo: activos.contains(of)) }
     }
 
@@ -749,7 +797,7 @@ final class EscenaOrdenar: ObservableObject {
                 let pc = min(1, (o.t - tL) / ER.tCuida)
                 var anillo = Path()
                 anillo.addArc(center: CGPoint(x: pos.x, y: pos.y), radius: L * 0.72, startAngle: .degrees(-90), endAngle: .degrees(-90 + 360 * pc), clockwise: false)
-                gc.stroke(anillo, with: .color(Color(hex: 0xAEB8D0)), lineWidth: 2)
+                gc.stroke(anillo, with: .color(Self.color(.cuida)), lineWidth: 2)
             }
         }
         // La luz: nace en la mesa y viaja a su carpeta, a «Para revisar» o a Alma.
@@ -763,7 +811,7 @@ final class EscenaOrdenar: ObservableObject {
             if o.cuida {
                 var c = gc
                 c.opacity = fin
-                c.stroke(circulo(lp, 10 * g.esc * crece), with: .color(Color(hex: 0xAEB8D0)), lineWidth: 1.4)
+                c.stroke(circulo(lp, 10 * g.esc * crece), with: .color(Self.color(.cuida)), lineWidth: 1.4)
             }
             if let l2 = o.luz2, o.u2 > 0, o.u2 < 1 { luz(&gc, l2, 4.5 * g.esc, Color(hex: ER.colorAnio), 1) }
         }
@@ -798,7 +846,7 @@ final class EscenaOrdenar: ObservableObject {
         let ctrl = ER.P((a.x + b.x) / 2 + (Double(of.rawValue) - 1.5) * 30, min(a.y, b.y) - 30)
         let u = ER.sale(t)
         let p = ER.bez(a, ctrl, b, u), q = ER.bez(a, ctrl, b, max(0, u - 0.18))
-        let col = of == .cuida ? Color(hex: 0xAEB8D0) : Self.color(of)
+        let col = Self.color(of)
         var c = gc
         c.opacity = 1 - t * 0.5
         var linea = Path()
@@ -811,9 +859,18 @@ final class EscenaOrdenar: ObservableObject {
     /// El color de uno de Los 4 (el de LosCuatroIsla, la única fuente para pintarlos).
     private static func color(_ o: ER.Oficio) -> Color { Color(hex: LosCuatroIsla.colores[o.indice]) }
 
-    /// Uno de Los 4, pintado con la pieza común (LosCuatroIsla.punto): en casa chiquito (su tamaño de reposo), afuera de su
-    /// tamaño de trabajo, con una estela corta si va rápido y un latido cuando Alma le da una orden. Con «Reducir
-    /// movimiento», quieto: el que trabaja parpadea despacio (menos de 3 veces por segundo).
+    /// La Espera viva de uno de Los 4 en su casa (LosCuatroIslaReglas.espera; Hub Decisión 062): cada uno a su manera y
+    /// nunca dos a la vez, en la fila de su casa (siempre los 4 juntos: charlan los vecinos de la fila, también en el iPad).
+    private func espera4(_ of: ER.Oficio, _ g: ER.Geometria, suave: Bool) -> LosCuatroIslaReglas.Espero {
+        var ipad = false
+        if case .isla(let ap) = g.lugar { ipad = ap.ipad }
+        let N = LosCuatroIslaReglas.Num.self
+        return LosCuatroIslaReglas.espera(of.indice, t: reloj, semilla: semilla4, suave: suave, paso: ipad && !g.adentro ? N.ipadPaso : N.orejaPaso)
+    }
+
+    /// Uno de Los 4, pintado con la pieza común (LosCuatroIsla.punto): en casa chiquito (su tamaño de reposo) y con la Espera
+    /// viva, afuera de su tamaño de trabajo, con una estela corta si va rápido y un latido cuando Alma le da una orden. Con
+    /// «Reducir movimiento», quieto: en casa solo respira despacio y el que trabaja parpadea despacio (menos de 3 veces por segundo).
     private func los4(_ gc: inout GraphicsContext, _ g: ER.Geometria, _ of: ER.Oficio, quieto: Bool, trabaja: Bool, activo: Bool) {
         let i = of.rawValue, dd = d[i]
         if quieto {
@@ -824,7 +881,12 @@ final class EscenaOrdenar: ObservableObject {
             } else if trabaja {
                 c.opacity = 0.45
             }
-            LosCuatroIsla.punto(&c, of.indice, en: CGPoint(x: p.x, y: p.y), escala: trabaja ? 1 : LosCuatroIslaReglas.Num.reposo)
+            if !trabaja {
+                let e = espera4(of, g, suave: true)
+                LosCuatroIsla.punto(&c, of.indice, en: CGPoint(x: p.x + e.x, y: p.y + e.y), escala: LosCuatroIslaReglas.Num.reposo * e.escala, estira: e.estira, rumbo: e.rumbo, claro: true, t: reloj, quieto: quieto)
+                return
+            }
+            LosCuatroIsla.punto(&c, of.indice, en: CGPoint(x: p.x, y: p.y), escala: trabaja ? 1 : LosCuatroIslaReglas.Num.reposo, claro: true, t: reloj, quieto: quieto)
             if trabaja { texto(&gc, of.nombre, ER.P(p.x, p.y + 14), tam: 10, peso: .semibold, color: Tinta.suave) }
             return
         }
@@ -838,7 +900,12 @@ final class EscenaOrdenar: ObservableObject {
             linea.addLine(to: CGPoint(x: dd.m.x - dd.m.vx / v * L, y: dd.m.y - dd.m.vy / v * L))
             e.stroke(linea, with: .color(Self.color(of)), style: StrokeStyle(lineWidth: 5, lineCap: .round))
         }
-        LosCuatroIsla.punto(&gc, of.indice, en: CGPoint(x: dd.m.x, y: dd.m.y), escala: dd.escala, latido: latido4[i])
+        if dd.enCasa {
+            let e = espera4(of, g, suave: false)
+            LosCuatroIsla.punto(&gc, of.indice, en: CGPoint(x: dd.m.x + e.x, y: dd.m.y + e.y), escala: dd.escala * e.escala, latido: latido4[i], estira: e.estira, rumbo: e.rumbo, claro: true, t: reloj, quieto: quieto)
+            return
+        }
+        LosCuatroIsla.punto(&gc, of.indice, en: CGPoint(x: dd.m.x, y: dd.m.y), escala: dd.escala, latido: latido4[i], claro: true, t: reloj, quieto: quieto)
     }
 }
 

@@ -10,6 +10,9 @@ import UIKit
 ///   · Lo que manda una página del Hub por el Puente ({ accion: "actividad" }): el Moment del día (5:00), la música de Alma
 ///     con el disco holográfico, Jam Studio En vivo · Grabando y la limpieza en curso.
 ///   · Ordenar el teléfono (OrdenarFotos): la limpieza de fotos con Los 4 y «2 473 de 8 300», mientras ordena.
+///   · Alma en segundo plano (Juan, 16-dic-2026): a la izquierda Alma viva, a la derecha Los 4 (fila o círculo girando).
+///     Se empieza al irse Alma de la vista si el audio la mantiene viva; se quita al volver o al soltar el audio
+///     (IslaFondoReglas).
 /// Qué dice, cuándo alerta, cuándo vence y cuál va primero: ActividadReglas (Pruebas/Actividad). Cómo se ve: la extensión
 /// IslaAlma. Apple: solo se empiezan con la app en primer plano (con la app cerrada, push-to-start: T3) y se animan al
 /// cambiar su contenido, no con bucles propios.
@@ -30,6 +33,12 @@ final class IslaActividades {
     private var quietoDesde: Date?
     private var pasosBase: Set<String>?
     private var vigia: Task<Void, Never>?
+    /// Alma en segundo plano: desde cuándo da vueltas el aro, desde cuándo giran Los 4 y desde qué giro, el último giro y el
+    /// reloj del próximo cambio.
+    private var aroDesde: Date?
+    private var giroDesde: Date?
+    private var giroBase: Double = 0
+    private var reloj: Timer?
 
     /// El interruptor «Actividades en vivo» de Alma en Ajustes del iPhone (la app no lo puede encender).
     var habilitadas: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
@@ -50,8 +59,11 @@ final class IslaActividades {
         VozNativa.shared.$estado.receive(on: DispatchQueue.main).sink { [weak self] e in self?.llamada(e) }.store(in: &subs)
         let nc = NotificationCenter.default
         nc.publisher(for: UIApplication.didEnterBackgroundNotification).sink { [weak self] _ in self?.alFondo() }.store(in: &subs)
+        // Alma en segundo plano: se empieza cuando Alma se va de la vista (la app todavía está en primer plano, como pide Apple).
+        nc.publisher(for: UIApplication.willResignActiveNotification).sink { [weak self] _ in self?.fondo(alIrse: true) }.store(in: &subs)
+        nc.publisher(for: .audioDeAlma).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.fondo() }.store(in: &subs)
         nc.publisher(for: UIApplication.didBecomeActiveNotification).sink { [weak self] _ in
-            self?.encargo(); self?.llamada(VozNativa.shared.estado); self?.contar()
+            self?.encargo(); self?.llamada(VozNativa.shared.estado); self?.fondo(); self?.contar()
         }.store(in: &subs)
         vigia = Task { [weak self] in
             for await _ in ActivityAuthorizationInfo().activityEnablementUpdates {
@@ -75,7 +87,8 @@ final class IslaActividades {
 
     // MARK: - Los 4
 
-    private func encargo() {
+    /// Los 4 como los ve la app ahora (SesionesAgentes) y los pasos que ya hicieron.
+    private func agentesAhora() -> (agentes: [R.Agente], pasos: Set<String>) {
         let lista = (SesionesAgentes.shared.vista["agentes"] as? [[String: Any]]) ?? []
         var pasos = Set<String>()
         let agentes: [R.Agente] = SesionesReglas.Rol.allCases.map { rol in
@@ -87,6 +100,12 @@ final class IslaActividades {
                             activo: TeTocaReglas.activos.contains(estado) || corriendo,
                             trabajando: estado == "trabajando" || corriendo, paso: d["paso"] as? String ?? "")
         }
+        return (agentes, pasos)
+    }
+
+    private func encargo() {
+        let (agentes, pasos) = agentesAhora()
+        defer { fondo() }
         let tt = TeToca.shared.aviso.map { (rol: $0.rol, frase: $0.frase) }
         let ahora = Date()
         if agentes.contains(where: { $0.activo }) || tt != nil {
@@ -110,6 +129,40 @@ final class IslaActividades {
     private func alFondo() {
         guard let a = vivas[.encargo], IslaActividades.vive(a), let e = estados[.encargo], R.alertaAlFondo(e) else { return }
         mandar(a, .encargo, e, alerta: true)
+    }
+
+    // MARK: - Alma en segundo plano (IslaFondoReglas)
+
+    private typealias F = IslaFondoReglas
+
+    /// Empieza (solo al irse Alma de la vista), cambia o quita la de Alma en segundo plano, y pone el reloj del próximo cambio.
+    private func fondo(alIrse: Bool = false) {
+        let audio = SesionAudio.activa
+        if F.quitar(appActiva: appActiva, audioActivo: audio) && !alIrse {
+            if estados[.fondo] != nil || vivas[.fondo] != nil { terminar(.fondo, con: nil, ya: true) }
+            quitadas.remove(.fondo)
+            reloj?.invalidate(); reloj = nil
+            aroDesde = nil; giroDesde = nil; giroBase = 0
+            return
+        }
+        let viva = vivas[.fondo] != nil
+        guard viva || (alIrse && F.empezar(audioActivo: audio, yaViva: viva)) else { return }
+        let ahora = Date()
+        let agentes = agentesAhora().agentes
+        let m = F.modo(agentes)
+        if aroDesde == nil { aroDesde = ahora }
+        let ultimo = estados[.fondo]?.giro ?? giroBase
+        if m == .trabajando, giroDesde == nil { giroDesde = ahora; giroBase = F.vueltaEntera(ultimo) }
+        if m == .reposo { giroDesde = nil; giroBase = ultimo }
+        let e = IslaFondoReglas.estado(agentes, aroDesde: aroDesde ?? ahora, giroDesde: giroDesde, giroBase: giroBase, ahora: ahora)
+        if viva { poner(.fondo, e) } else { self.empezar(.fondo, e, aunInactiva: true) }
+        guard vivas[.fondo] != nil else { return }
+        let prox = F.proxima(m, aroDesde: aroDesde ?? ahora, giroDesde: giroDesde, ahora: ahora)
+        reloj?.invalidate()
+        let t = Timer(fire: prox.addingTimeInterval(0.05), interval: 0, repeats: false) { [weak self] _ in self?.fondo() }
+        t.tolerance = 0.3
+        RunLoop.main.add(t, forMode: .common)
+        reloj = t
     }
 
     // MARK: - La llamada con Alma
@@ -206,9 +259,11 @@ final class IslaActividades {
         ActivityContent(state: e, staleDate: R.vence(t, ahora: Date(), fin: e.fin), relevanceScore: R.relevancia(t, teToca: e.teToca))
     }
 
-    private func empezar(_ t: R.Tipo, _ e: R.Estado) {
-        // Apple: se empieza con la app en primer plano y con el interruptor encendido. Si no, se intenta al volver.
-        guard habilitadas, appActiva, R.bytes(e, tipo: t) < R.bytesMax else { return }
+    private func empezar(_ t: R.Tipo, _ e: R.Estado, aunInactiva: Bool = false) {
+        // Apple: se empieza con la app en primer plano y con el interruptor encendido. Si no, se intenta al volver. Alma en
+        // segundo plano se empieza al irse de la vista (inactiva: todavía en primer plano, a punto de irse al fondo).
+        let enFrente = appActiva || (aunInactiva && UIApplication.shared.applicationState == .inactive)
+        guard habilitadas, enFrente, R.bytes(e, tipo: t) < R.bytesMax else { return }
         if let s = R.sobra(activas: Array(vivas.keys), nueva: t) {
             if s == t { return }
             terminar(s, con: nil, ya: true)

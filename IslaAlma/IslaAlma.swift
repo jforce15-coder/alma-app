@@ -14,6 +14,10 @@ import WidgetKit
 /// Movimiento (Apple): la isla no corre bucles propios. Se mueve al cambiar el contenido (las barras suben y bajan, el disco
 /// gira un trecho, la línea entra empujando y los números cambian con su transición; cada animación dura 2 s como mucho) y
 /// con los relojes del sistema (la cuenta del Moment y el tiempo de la llamada), que sí avanzan solos.
+/// Alma en segundo plano (IslaFondoReglas; Juan, 16-dic-2026): a la izquierda Alma viva (la roca con su aro, un
+/// ProgressView(timerInterval:) que da la vuelta solo, y su respiro en cada vuelta) y a la derecha Los 4 con su dibujo de
+/// siempre (LosCuatroIsla.punto, la única pieza): en fila descansando; trabajando, girando en un círculo del tamaño de la roca
+/// (la app avanza un cuarto de vuelta cada 3 s y la isla lo anima, con una estela que da la vuelta sola entre paso y paso).
 /// Los controles de Alma en el Centro de control (ControlesAlma.swift) van aquí también, solo desde iOS 18.
 @main
 struct IslaAlmaPaquete: WidgetBundle {
@@ -90,6 +94,8 @@ struct Icono: View {
                     .frame(width: lado, height: lado)
                 if e.teToca { Circle().fill(Isla.color(ActividadReglas.coral)).frame(width: lado * 0.28, height: lado * 0.28) }
             }
+        case "almaViva":
+            AlmaViva(f: e.fondo, lado: lado)
         case "disco":
             DiscoHolo(giro: e.giro, lado: lado)
         default:
@@ -140,6 +146,8 @@ struct Dato: View {
                 .foregroundStyle(Isla.acento(e.color))
                 .multilineTextAlignment(.trailing)
                 .frame(width: grande ? 56 : 42)
+        case .los4:
+            Los4Isla(f: e.fondo, giro: e.giro, p: grande ? .expandida : .compacta)
         }
     }
 }
@@ -166,6 +174,13 @@ struct Minima: View {
             }
         case .reloj:
             RocaAlma(diametro: 16, fija: true).frame(width: 22, height: 22)
+        case .los4:
+            // Un solo círculo: Los 4 girando si trabajan; si descansan, Alma viva (IslaFondoReglas.piezas).
+            if IslaFondoReglas.piezas(.minima, e.fondo?.modo ?? .reposo).derecha == .los4 {
+                Los4Isla(f: e.fondo, giro: e.giro, p: .minima)
+            } else {
+                AlmaViva(f: e.fondo, lado: CGFloat(IslaFondoReglas.ladoAlma(.minima)))
+            }
         }
     }
 }
@@ -211,7 +226,7 @@ struct Abajo: View {
                 let ahora = Date()
                 ProgressView(timerInterval: ActividadReglas.rango(desde: ahora, hasta: e.fin ?? ahora), countsDown: true) { EmptyView() } currentValueLabel: { EmptyView() }
                     .tint(Isla.color(e.color))
-            case .reloj:
+            case .reloj, .los4:
                 EmptyView()
             }
             if let u = URL(string: e.enlace), let b = boton {
@@ -232,6 +247,7 @@ struct Abajo: View {
         case .jam: return "Volver a Jam Studio"
         case .musica: return "Abrir la música"
         case .llamada: return "Volver a la llamada"
+        case .fondo: return e.fondo?.modo == .trabajando ? "Ver Los 4" : "Volver a Alma"
         case .limpieza: return nil
         }
     }
@@ -359,5 +375,95 @@ struct DiscoHolo: View {
         .rotationEffect(.degrees(giro))
         .animation(Isla.resorte, value: giro)
         .frame(width: lado, height: lado)
+    }
+}
+
+// MARK: - Alma en segundo plano (IslaFondoReglas)
+
+/// Alma viva: la roca de siempre (quieta, fija) con su aro alrededor, que da la vuelta solo con el reloj del sistema
+/// (ProgressView(timerInterval:): se llena en una vuelta y se vacía en la siguiente, nunca salta), y respira un poco en cada
+/// vuelta (la app manda la vuelta nueva y la isla anima el cambio). El aro va por fuera de la roca: nada encima de ella.
+struct AlmaViva: View {
+    let f: IslaFondoReglas.Fondo?
+    let lado: CGFloat
+    var body: some View {
+        ZStack {
+            if let f {
+                ProgressView(timerInterval: ActividadReglas.rango(desde: f.aroDesde, hasta: f.aroHasta), countsDown: f.aroVacia) { EmptyView() } currentValueLabel: { EmptyView() }
+                    .progressViewStyle(.circular)
+                    .tint(Isla.color(ActividadReglas.coral))
+                    .frame(width: lado, height: lado)
+            }
+            RocaAlma(diametro: lado * CGFloat(IslaFondoReglas.rocaEnLado), fija: true)
+                .scaleEffect(CGFloat(IslaFondoReglas.escalaAlma(vuelta: f?.vuelta ?? 1)))
+                .animation(Isla.resorte, value: f?.vuelta)
+        }
+        .frame(width: lado, height: lado)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Los 4 en la isla: en fila y juntos descansando; trabajando, en círculo del tamaño de la roca de Alma, girando en su mismo
+/// lugar (la caja entera gira con rotationEffect, así la isla los lleva por el arco; cada uno se contragira para que su
+/// estrella quede derecha). La estela (ProgressView(timerInterval:) en el color del Coordinador) da la vuelta sola delante
+/// de él, al mismo ritmo de los pasos. Dónde va cada uno y cuánto mide: IslaFondoReglas.
+struct Los4Isla: View {
+    let f: IslaFondoReglas.Fondo?
+    let giro: Double
+    let p: IslaFondoReglas.Presentacion
+    var body: some View {
+        let F = IslaFondoReglas.self
+        let m = f?.modo ?? .reposo
+        let forma = F.forma(m)
+        let d = CGFloat(F.diametroRoca(p))
+        ZStack {
+            if m == .trabajando, let a = f?.estelaDesde, let b = f?.estelaHasta {
+                ProgressView(timerInterval: ActividadReglas.rango(desde: a, hasta: b), countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+                    .progressViewStyle(.circular)
+                    .tint(Isla.color(LosCuatroIsla.colores[0]))
+                    .frame(width: d * 1.18, height: d * 1.18)
+                    .opacity(0.6)
+            }
+            ZStack {
+                ForEach(0 ..< 4, id: \.self) { i in
+                    let pos = F.posicion(i, forma, p)
+                    ChispaIsla(i: i, radio: F.radio(forma, p), trabaja: m == .trabajando)
+                        .rotationEffect(.degrees(-giro))
+                        .offset(x: CGFloat(pos.x), y: CGFloat(pos.y))
+                }
+            }
+            .rotationEffect(.degrees(giro))
+        }
+        .frame(width: CGFloat(F.ancho(p)), height: CGFloat(max(F.alto(p), F.ladoAlma(p))))
+        .animation(Isla.resorte, value: giro)
+        .animation(Isla.resorte, value: m)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Uno de Los 4 con la única pieza que los dibuja (LosCuatroIsla.punto, su dibujo de la app), quieto: en la isla no hay
+/// reloj de animación. Descansando, con su pose de reposo (más tenue); trabajando, entero. El tamaño lo pone la caja.
+struct ChispaIsla: View {
+    let i: Int
+    let radio: Double
+    let trabaja: Bool
+    var body: some View {
+        Canvas { gc, size in
+            let pose = trabaja ? 1.0 : 0.85
+            let k = radio / (5.5 * LosCuatroIslaReglas.Num.tamano * pose)
+            var g = gc
+            g.translateBy(x: size.width / 2, y: size.height / 2)
+            g.scaleBy(x: k, y: k)
+            LosCuatroIsla.punto(&g, i, en: .zero, escala: pose)
+        }
+        .frame(width: CGFloat(radio * 4.4), height: CGFloat(radio * 4.4))
+    }
+}
+
+/// Los colores en 0xRRGGBB (LosCuatroIsla los pinta así). En la app vive en Health/SaludVista.swift, que la extensión no
+/// compila.
+extension Color {
+    init(hex: UInt32, opacity: Double = 1) {
+        self.init(.sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255, opacity: opacity)
     }
 }

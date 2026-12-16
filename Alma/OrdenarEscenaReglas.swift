@@ -266,6 +266,11 @@ enum OrdenarEscenaReglas {
         var alto: Double
         var origen: P
         var lugar: LosCuatroIslaReglas.Lugar
+        /// Adentro y afuera (Hub Decisión 062): de qué lado de la isla esperan afuera, si están adentro de la isla grande
+        /// (recién terminaron) y cuánto creció la isla (0…1). Los pone EscenaOrdenar.conReposo.
+        var ladoIsla: LosCuatroIslaReglas.Lado = .izquierda
+        var adentro = false
+        var crece = 0.0
 
         init(ancho: Double, alto: Double, origen: P = P(0, 150), lugar: LosCuatroIslaReglas.Lugar? = nil) {
             self.ancho = max(1, ancho)
@@ -314,8 +319,17 @@ enum OrdenarEscenaReglas {
         func enEscena(_ p: LosCuatroIslaReglas.P) -> P { P(p.x - origen.x, p.y - origen.y) }
         func enPantalla(_ p: P) -> LosCuatroIslaReglas.P { LosCuatroIslaReglas.P(p.x + origen.x, p.y + origen.y) }
 
-        /// Su casa en la isla (LosCuatroIslaReglas.casa), en la escena: arriba de ella (y negativa).
-        func casa(_ o: Oficio) -> P { enEscena(LosCuatroIslaReglas.casa(o.indice, lugar)) }
+        /// Su casa en la isla (LosCuatroIslaReglas.casa, del lado que toca; adentro de la isla grande, casaAdentro), en la
+        /// escena: arriba de ella (y negativa). Siempre los 4 juntos, nunca 2 y 2.
+        func casa(_ o: Oficio) -> P {
+            if adentro, let p = LosCuatroIslaReglas.casaAdentro(o.indice, lugar, lado: ladoIsla) { return enEscena(p) }
+            return enEscena(LosCuatroIslaReglas.casa(o.indice, lugar, lado: ladoIsla))
+        }
+        /// La isla grande (en la escena) mientras crece o está adentro; nil si no creció.
+        var islaGrande: CGRect? {
+            guard crece > 0.001, let r = LosCuatroIslaReglas.islaAdentro(lugar, crece: crece) else { return nil }
+            return r.offsetBy(dx: -CGFloat(origen.x), dy: -CGFloat(origen.y))
+        }
 
         /// Dónde espera cada uno cuando no tiene obra (el Coordinador pasea sobre las carpetas).
         func puesto(_ o: Oficio, reloj: Double) -> P {
@@ -369,6 +383,10 @@ enum OrdenarEscenaReglas {
         var desde = P(0, 0)
         var m = Movil(x: 0, y: 0)
         var escala = Isla.Num.reposo
+        /// Desde qué tamaño vuelve y si ya se sentó una vez (la primera vez aparece en su casa; después, si su casa se
+        /// mueve, viaja con el vuelo Weebo).
+        var escalaDesde = 1.0
+        var sentado = false
         var pos: P { P(m.x, m.y) }
         var enCasa: Bool { modo == .casa }
     }
@@ -390,18 +408,21 @@ enum OrdenarEscenaReglas {
                 d.escala = 1
             }
         } else {
-            if d.modo == .sale || d.modo == .trabaja { d.modo = .vuelve; d.t = 0; d.desde = d.pos }
+            if d.modo == .sale || d.modo == .trabaja { d.modo = .vuelve; d.t = 0; d.desde = d.pos; d.escalaDesde = d.escala }
+            // su casa cambió de lado (o entra o sale de la isla grande): viaja hasta allá, nunca salta
+            let c0 = g.casa(o)
+            if d.modo == .casa && d.sentado && hypot(c0.x - d.m.x, c0.y - d.m.y) > 0.5 { d.modo = .vuelve; d.t = 0; d.desde = d.pos; d.escalaDesde = d.escala }
             if d.modo == .vuelve {
                 d.t += paso
-                let pose = Isla.volver(i, g.lugar, desde: g.enPantalla(d.desde), t: d.t)
+                let pose = Isla.volverA(i, desde: g.enPantalla(d.desde), a: g.enPantalla(c0), t: d.t, desdeEscala: d.escalaDesde, techo: Isla.techo(g.lugar))
                 let p = g.enEscena(pose.pos)
                 d.m = Movil(x: p.x, y: p.y)
                 d.escala = pose.escala
                 if pose.u >= 1 { d.modo = .casa }
             } else {
-                let c = g.casa(o)
-                d.m = Movil(x: c.x, y: c.y)
+                d.m = Movil(x: c0.x, y: c0.y)
                 d.escala = Isla.Num.reposo
+                d.sentado = true
             }
         }
     }

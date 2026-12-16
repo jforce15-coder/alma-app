@@ -6,8 +6,9 @@ import UIKit
 /// slow motion; el usuario no mira el video en tiempo real. Solo se reproduce y se guarda lo que se guarde como moment.
 /// Debemos corregir el flickering del slomotion.»). Salió de CamaraEnVivo.swift para que la cámara en vivo y el Moment se
 /// puedan trabajar por separado. Lógica pura en MomentsReglas (el plan) y MomentoImagenReglas (la luz).
-///   · El Moment es **solo el tramo**, estirado ×8 (a 240) y a 30 cuadros fijos: se ve en bucle al revisarlo y es lo único
-///     que se guarda.
+///   · El Moment es **solo el tramo**, estirado en lento (×8 a 240) hasta durar siempre 5 s y a 30 cuadros fijos: se ve en
+///     bucle al revisarlo y es lo único que se guarda. Si lo grabado es poco, se estira más lento; nunca se acelera. Llega
+///     hasta donde se soltó el obturador (MomentPorRevisar.corte).
 ///   · Imagen propia (T7): el mismo videoComposition junta cada cuadro con los de justo antes (menos ruido), lo afila según el
 ///     zoom con que se grabó (MomentPorRevisar.toma) y le pone la luz cálida y suave de Moments.
 ///   · Sin parpadeo: la luz de cada cuadro se empareja (MomentoImagen.composicion, en la revisión y al guardar); un solo
@@ -83,12 +84,16 @@ enum MomentArmado {
     /// salen de la toma (si no, los que dijo la cámara). `luces` es la luz de cada cuadro de la toma (MomentoImagen.luces);
     /// sin ella el Moment sale igual, sin corregir la luz. `toma` es el zoom y la luz con que se grabó (T7: nitidez y menos
     /// ruido).
+    /// `hasta`: donde se soltó el obturador (ObturadorReglas.Sostener.Fin.corte): lo de después no entra aunque la cámara
+    /// haya parado tarde.
     @MainActor
-    static func armar(_ u: URL, tramo: M.Tramo, fps: Double, luces: MomentoImagen.Luces?, toma: MomentoImagenReglas.Toma) async throws -> Armado {
+    static func armar(_ u: URL, tramo: M.Tramo, fps: Double, luces: MomentoImagen.Luces?, toma: MomentoImagenReglas.Toma,
+                      hasta: Double? = nil) async throws -> Armado {
         let a = AVURLAsset(url: u)
         guard let fuente = try await a.loadTracks(withMediaType: .video).first else { throw Falla.sinVideo }
         let (tf, rango, cuadros, tamano) = try await fuente.load(.preferredTransform, .timeRange, .nominalFrameRate, .naturalSize)
-        let p = M.plan(duracion: rango.duration.seconds, tramo: tramo, fps: cuadros > 1 ? Double(cuadros) : fps)
+        let util = ObturadorReglas.largoUtil(archivo: rango.duration.seconds, corte: hasta)
+        let p = M.plan(duracion: util, tramo: tramo, fps: cuadros > 1 ? Double(cuadros) : fps)
         guard p.tramo.largo > 0.05 else { throw Falla.sinVideo }
         let comp = AVMutableComposition()
         guard let pista = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw Falla.sinVideo }
@@ -232,6 +237,9 @@ struct RevisarMomentVista: View {
             .padding(.horizontal, 18)
 
             BotonPrincipalCamara(titulo: guardando ? "Guardando…" : "Guardar Moment", icono: "film", activo: plan != nil && !guardando) { guardar() }
+                .padding(.horizontal, 18).padding(.bottom, PuertasAClubs.abierta == nil ? 10 : 0)
+            // Clubs T5: «Compartir en un grupo», solo si la app tiene la Puerta a Clubs (MomentoEscoger.swift).
+            CompartirEnUnGrupo(activo: plan != nil && !guardando) { guardar(enGrupo: $0) }
                 .padding(.horizontal, 18).padding(.bottom, 10)
         }
         .background(GeometryReader { g in
@@ -252,12 +260,16 @@ struct RevisarMomentVista: View {
             async let mov = MomentArmado.movimiento(moment.url)
             async let luz = MomentoImagen.luces(moment.url)
             let (m, l) = await (mov, luz)
-            movimiento = m.valores
             luces = l
-            if m.duracion > 0 { duracion = m.duracion }
-            // Con Marcador del Moment (Moments v3, T2), el tramo abre centrado en él; si no, el de más movimiento.
-            tramo = moment.marca.map { M.tramoPorMarcador(marca: $0, duracion: duracion) }
-                ?? M.tramoPorDefecto(movimiento: m.valores, paso: MomentArmado.paso, duracion: duracion)
+            // Lo que sirve de la toma: hasta donde se soltó el obturador (aunque la cámara haya parado tarde).
+            let util = ObturadorReglas.largoUtil(archivo: m.duracion, corte: moment.corte)
+            if util > 0 { duracion = util }
+            movimiento = Array(m.valores.prefix(max(1, Int((duracion / MomentArmado.paso).rounded(.down)))))
+            // El tramo que da 5 s en lento (MomentsReglas.largoTramo). Con Marcador del Moment (Moments v3, T2), abre centrado
+            // en él; si no, el de más movimiento.
+            let largo = M.largoTramo(duracion: duracion, fps: moment.fps)
+            tramo = moment.marca.map { M.tramoPorMarcador(marca: $0, duracion: duracion, largo: largo) }
+                ?? M.tramoPorDefecto(movimiento: movimiento, paso: MomentArmado.paso, duracion: duracion, largo: largo)
             await rearmar()
             // La tira del tiempo detenido, después del primer lento (no lo atrasa).
             tira = await MomentoImagen.tira(moment.url, duracion: duracion)
@@ -272,28 +284,49 @@ struct RevisarMomentVista: View {
         guard let p = plan else { return "MIDIENDO EL MOVIMIENTO…" }
         let fps = Int(moment.fps.rounded())
         var t: String = fps > 0 ? "\(fps) CUADROS/S · " : ""
-        t += "LENTO ×\(Int(p.factor)) · DURA "
+        t += "LENTO ×\(Int(p.factor.rounded())) · DURA "
         t += CamaraReglas.segundos(p.duracionFinal).uppercased()
         return t
     }
 
-    /// Los 5 s grabados: el movimiento en rayitas, el tramo lento en ámbar (se arrastra entero) y la marca que corre.
+    /// Lo grabado: la tira de cuadros de la toma (o, mientras llega, el movimiento en rayitas), la ventana ámbar del tramo lento
+    /// (se arrastra entera: eso es lo que se ve, 5 s en cámara lenta) y la marca que corre.
     private var barrita: some View {
         GeometryReader { g in
             let w = max(1, g.size.width), h = CGFloat(G.medida(Double(g.size.height)))
             let d = max(0.01, duracion)
             let x0 = CGFloat(tramo.inicio / d) * w, x1 = CGFloat(tramo.fin / d) * w
             let tope = max(0.02, movimiento.max() ?? 0.02)
+            let n = M.cuantasMiniaturas(ancho: Double(w))
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 10).fill(EstiloCamara.boton)
-                HStack(alignment: .bottom, spacing: 1) {
-                    ForEach(Array(movimiento.enumerated()), id: \.offset) { _, v in
-                        Capsule().fill(EstiloCamara.gris.opacity(0.45)).frame(height: max(2, CGFloat(v / tope) * (h - 16)))
+                if tira.isEmpty {
+                    // Mientras llega la tira de cuadros: el movimiento en rayitas.
+                    HStack(alignment: .bottom, spacing: 1) {
+                        ForEach(Array(movimiento.enumerated()), id: \.offset) { _, v in
+                            Capsule().fill(EstiloCamara.gris.opacity(0.45)).frame(height: max(2, CGFloat(v / tope) * (h - 16)))
+                        }
                     }
+                    .frame(width: max(1, w - 4), height: max(0, h - 8), alignment: .bottom)
+                    .padding(.horizontal, 2)
+                } else {
+                    // Elegir el tramo: la tira de cuadros de la toma (MomentsReglas.tiemposMiniaturas, de la misma tira chica del
+                    // tiempo detenido) y, fuera de la ventana ámbar, más oscuro.
+                    HStack(spacing: 0) {
+                        ForEach(Array(M.tiemposMiniaturas(cuantas: n, duracion: d).enumerated()), id: \.offset) { _, t in
+                            if let i = M.cuadroDeTira(t, cuantos: tira.count) {
+                                Image(decorative: tira[i], scale: 1).resizable().scaledToFill()
+                                    .frame(width: w / CGFloat(max(1, n)), height: h).clipped()
+                            }
+                        }
+                    }
+                    .frame(width: w, height: h, alignment: .leading)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .allowsHitTesting(false)
+                    Rectangle().fill(Color.black.opacity(0.5)).frame(width: max(0, x0), height: h).allowsHitTesting(false)
+                    Rectangle().fill(Color.black.opacity(0.5)).frame(width: max(0, w - x1), height: h).offset(x: x1).allowsHitTesting(false)
                 }
-                .frame(width: max(1, w - 4), height: max(0, h - 8), alignment: .bottom)
-                .padding(.horizontal, 2)
-                RoundedRectangle(cornerRadius: 8).fill(EstiloCamara.ambar.opacity(0.3))
+                RoundedRectangle(cornerRadius: 8).fill(EstiloCamara.ambar.opacity(tira.isEmpty ? 0.3 : 0.08))
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(EstiloCamara.ambar, lineWidth: 2.5))
                     .overlay(Text("LENTO").font(EstiloCamara.mono(10)).foregroundStyle(EstiloCamara.ambar))
                     .frame(width: max(18, x1 - x0), height: h)
@@ -391,17 +424,12 @@ struct RevisarMomentVista: View {
     }
 
 
-    /// Su puesto de trabajo: las cuatro esquinas del tramo ámbar (en puntos de la pantalla), un poco por fuera.
+    /// Su puesto de trabajo: los 4 juntos en fila sobre el centro del tramo ámbar (en puntos de la pantalla), un poco por
+    /// fuera; nunca 2 y 2 en sus esquinas (Hub Decisión 062: «no me gusta que estén 2 de un lado y 2 del otro»).
     private func puestoLos4(_ i: Int) -> LosCuatroIslaReglas.P {
         let r = barritaEnPantalla, d = max(0.01, duracion)
         let x0 = Double(r.minX) + tramo.inicio / d * Double(r.width), x1 = Double(r.minX) + tramo.fin / d * Double(r.width)
-        let y0 = Double(r.minY) - 6, y1 = Double(r.maxY) + 6
-        switch i {
-        case 0: return .init(x0, y0)
-        case 1: return .init(x1, y0)
-        case 2: return .init(x0, y1)
-        default: return .init(x1, y1)
-        }
+        return .init((x0 + x1) / 2 + (Double(i) - 1.5) * LosCuatroIslaReglas.Num.arribaPaso, Double(r.minY) - 6)
     }
 
     /// Los 4 sostienen el tramo mientras el dedo lo mueve (salen de la isla y lo siguen) y vuelven a casa al soltar. Con
@@ -417,13 +445,13 @@ struct RevisarMomentVista: View {
                         let pose = LosCuatroIslaReglas.salir(i, l, a: puestoLos4(i), t: t)
                         // Ya en su puesto, laten despacio: están sosteniendo el tiempo.
                         let lat = pose.u >= 1 && !sinMovimiento ? 0.18 * (1 + sin(t * 4 + Double(i))) / 2 : 0
-                        LosCuatroIsla.punto(&gc, i, pose, latido: lat)
+                        LosCuatroIsla.punto(&gc, i, pose, latido: lat, t: t, quieto: sinMovimiento)
                     }
                 } else if let v = los4Vuelven, los4Desde.count == LosCuatroIslaReglas.cuantos {
                     let t = sinMovimiento ? 99 : ctx.date.timeIntervalSince(v)
                     if t < LosCuatroIslaReglas.total(LosCuatroIslaReglas.Num.vuelve) {
                         for i in 0 ..< LosCuatroIslaReglas.cuantos {
-                            LosCuatroIsla.punto(&gc, i, LosCuatroIslaReglas.volver(i, l, desde: los4Desde[i], t: t))
+                            LosCuatroIsla.punto(&gc, i, LosCuatroIslaReglas.volver(i, l, desde: los4Desde[i], t: t), t: t, quieto: sinMovimiento)
                         }
                     }
                 }
@@ -444,7 +472,7 @@ struct RevisarMomentVista: View {
         vuelta += 1
         let mia = vuelta
         do {
-            let a = try await MomentArmado.armar(moment.url, tramo: tramo, fps: moment.fps, luces: luces, toma: moment.toma)
+            let a = try await MomentArmado.armar(moment.url, tramo: tramo, fps: moment.fps, luces: luces, toma: moment.toma, hasta: moment.corte)
             // El dedo volvió a tomar el tramo mientras se armaba (al soltar se arma otra vez con el nuevo), o ya hay otro
             // armado en camino: este no se pone.
             guard mia == vuelta, !detenido else { return }
@@ -461,13 +489,24 @@ struct RevisarMomentVista: View {
         armando = false
     }
 
-    private func guardar() {
+    /// Con `enGrupo` (Clubs T5, la Puerta a Clubs), Clubs copia el Moment a tu circulito del grupo antes de que el rollo lo
+    /// mueva; el Moment se guarda en el rollo igual que siempre.
+    private func guardar(enGrupo puerta: PuertaAClubs? = nil) {
         guard let a = armado, !guardando else { return }
         guardando = true
         rep.pause()
         Task { @MainActor in
             do {
                 let u = try await MomentArmado.exportar(a)
+                if let puerta {
+                    do { _ = try puerta.compartir(moment: u, titulo: nil) } catch {
+                        try? FileManager.default.removeItem(at: u)
+                        guardando = false
+                        falla = "No se pudo compartir en el grupo. Prueba otra vez."
+                        return
+                    }
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                }
                 if await RollosCamara.shared.agregar(u, tipo: .video, momento: true, a: rolloId) == nil { throw MomentArmado.Falla.exportar("rollo") }
                 try? FileManager.default.removeItem(at: moment.url)
                 listo()

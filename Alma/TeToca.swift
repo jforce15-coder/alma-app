@@ -58,7 +58,9 @@ final class TeToca: ObservableObject {
                                        sitio: sitio, pausa: (d["pausa"] as? [String: Any])?["motivo"] as? String,
                                        privadaLocal: SesionesAgentes.shared.pestanas[rol].flatMap { $0.privada?.rawValue ?? $0.deJuan },
                                        pide: TeToca.pide(d["pide"] as? [String: Any]),
-                                       esperaSafari: (d["espera_safari"] as? Bool) == true)
+                                       esperaSafari: (d["espera_safari"] as? Bool) == true,
+                                       compra: TeTocaReglas.compra(d["compra"] as? [String: Any]).linea,
+                                       conTarjeta: TeTocaReglas.compra(d["compra"] as? [String: Any]).tarjeta)
         }
     }
 
@@ -112,10 +114,22 @@ final class TeToca: ObservableObject {
         if let r = abierta { SesionesAgentes.shared.permiso(r, si: si) }
         salir()
     }
+    /// El sí o el no de Juan a «Aprobar compra» (Hub op compra, Decisión 071). Si el Hub dice que no (pasa el máximo
+    /// mensual, falta configurarla), el motivo queda a la vista en la pestaña y Juan puede pagar él.
+    func compra(si: Bool) {
+        guard let r = abierta else { return }
+        nota = nil
+        SesionesAgentes.shared.compra(r, si: si) { [weak self] error in
+            if let error { self?.nota = error } else { self?.salir() }
+        }
+    }
+    /// El motivo de un «no» del Hub a la compra (en la pestaña abierta).
+    @Published private(set) var nota: String?
     /// Cerrar la pestaña sin avisar (Juan lo hará después): el aviso sigue y vuelve en 10 min.
     func salir() {
         if let r = abierta { SesionesAgentes.shared.pestanas[r]?.ir(.tarjeta) }
         if let a = aviso, abierta != nil { cerrado[a.clave] = Date() }
+        nota = nil
         abierta = nil
         revisar()
     }
@@ -347,8 +361,7 @@ struct CapaTeToca: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
             HStack(alignment: .top, spacing: 8) {
-                Circle().fill(rol.color).frame(width: 10, height: 10).padding(.top, 4)
-                    .overlay(Circle().stroke(tinta.principal.opacity(0.25), lineWidth: rol == .revisor ? 1 : 0).padding(.top, 4))
+                ChispaCuatro(rol: rol, lado: 16).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Te toca a ti").font(Tema.letra(TemaReglas.nota, .seminegrita)).foregroundStyle(tinta.acento)
                     Text(a.frase).font(Tema.letra(TemaReglas.cuerpo, .medio)).foregroundStyle(tinta.principal).lineLimit(2)
@@ -382,7 +395,7 @@ struct CapaTeToca: View {
         let a = t.aviso?.rol == rol.rawValue ? t.aviso : nil
         return VStack(spacing: 10) {
             HStack(spacing: 10) {
-                Circle().fill(rol.color).frame(width: 12, height: 12)
+                ChispaCuatro(rol: rol, lado: 18)
                 Text(rol.nombre).font(Tema.letra(TemaReglas.subtitulo, .seminegrita)).foregroundStyle(tinta.principal)
                 Text(SesionesReglas.sitio(tab.direccion)).font(Tema.letra(TemaReglas.nota)).foregroundStyle(tinta.suave).lineLimit(1)
                 Spacer(minLength: 4)
@@ -395,12 +408,17 @@ struct CapaTeToca: View {
             if let a {
                 Text(a.ayuda).font(Tema.letra(TemaReglas.cuerpo)).foregroundStyle(tinta.principal).frame(maxWidth: .infinity, alignment: .leading)
             }
+            if let n = t.nota {
+                Text(n).font(Tema.letra(TemaReglas.nota)).foregroundStyle(Color.red).frame(maxWidth: .infinity, alignment: .leading)
+            }
             PestanaViva(tab: tab, lugar: .aviso)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(rol.color.opacity(0.6), lineWidth: 1.5))
             HStack(spacing: 10) {
                 if a?.que == .permiso {
                     PermisoBotones(si: { t.permiso(si: true) }, no: { t.permiso(si: false) })
+                } else if a?.que == .pago, a?.tarjeta == true {
+                    CompraBotones(si: { t.compra(si: true) }, no: { t.compra(si: false) })
                 } else if a?.que == .pago {
                     Button("Cerrar") { t.salir() }.buttonStyle(.bordered).tint(.almaTinta)
                 } else {
@@ -411,6 +429,27 @@ struct CapaTeToca: View {
         }
         .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
         .background(Color.almaFondo.ignoresSafeArea())
+    }
+}
+
+/// «Aprobar compra» (Hub Decisión 071): «Sí, con la Tarjeta de Alma» · «No». Misma letra clara que PermisoBotones.
+struct CompraBotones: View {
+    let si: () -> Void
+    let no: () -> Void
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(action: si) {
+                Text("Sí, con la Tarjeta de Alma").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.white).padding(.horizontal, 8)
+            }
+            .buttonStyle(.borderedProminent).tint(.almaTinta)
+            .accessibilityLabel("Sí, pagar con la Tarjeta de Alma")
+            Button(action: no) {
+                Text("No").font(.system(size: 16, weight: .medium)).foregroundStyle(Color.almaTinta).padding(.horizontal, 8)
+            }
+            .buttonStyle(.bordered).tint(.almaTinta)
+            .accessibilityLabel("No comprar")
+        }
+        .environment(\.colorScheme, .light)
     }
 }
 

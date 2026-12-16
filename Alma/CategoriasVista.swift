@@ -1,4 +1,5 @@
 import Photos
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -10,6 +11,9 @@ import UIKit
 /// «Abrir Fotos»: iOS no deja abrir una foto exacta en Fotos; un archivo se abre en Archivos). La lógica es
 /// CategoriasReglas; lo guardado, CategoriasGuardadas (esta vista nunca escribe el archivo). Sin reloj de animación: solo
 /// resortes de SwiftUI, que se pueden interrumpir; con «Reducir movimiento» nada viaja.
+/// T4: buscar con palabras («recibo de luz», «cocina», «playa») y «Crear con lo encontrado». T5: en una categoría tuya, las
+/// fotos de ejemplo (el selector de Fotos), «Importar todas las coincidencias» con su línea de avance y Parar, y «Quitar» en
+/// lo que Alma trajo. Con P1 · A (Juan, 16-dic-2026) todo eso agrega: la pieza sigue también en su categoría de antes.
 struct CategoriasVista: View {
     typealias C = CategoriasReglas
     @ObservedObject private var g = CategoriasGuardadas.shared
@@ -25,24 +29,32 @@ struct CategoriasVista: View {
     @State private var renombrando: C.Categoria?
     @State private var nombreEscrito = ""
     @State private var noSePudo: String?
+    /// Buscar con palabras (T4).
+    @State private var consulta = ""
+    @State private var encontradas: [String] = []
+    /// Fotos de ejemplo e importar (T5).
+    @ObservedObject private var coinc = CoincidenciasFotos.shared
+    @State private var elegidas: [PhotosPickerItem] = []
 
     private var vista: C.Vista { C.vista(vistaGuardada) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let p = pieza {
-                PiezaVista(pieza: p, categoria: categoria(abierta), viendoOrigen: $viendoOrigen,
-                           otras: C.visibles(g.estado).filter { $0.id != abierta && !(p.en.contains($0.id)) },
+                PiezaVista(pieza: p, categoria: categoria(abierta), quien: C.quienEn(p, abierta, g.estado), viendoOrigen: $viendoOrigen,
+                           otras: abierta == nil ? [] : C.visibles(g.estado).filter { $0.id != abierta && !(p.en.contains($0.id)) },
                            mover: { a in mover(p.id, a: a) }) { cerrarPieza() }
             } else if let c = abierta, let cat = categoria(c) {
                 cabezaCategoria(cat)
                 filtros
+                ejemplosBarra(cat)
                 ScrollView { celdas(c) }
                 soltarEn(c)
             } else {
                 cabeza
                 filtros
-                ScrollView { inicio }
+                buscador
+                ScrollView { if C.terminos(consulta).isEmpty { inicio } else { resultados } }
             }
         }
         .padding(.horizontal, 16)
@@ -61,6 +73,16 @@ struct CategoriasVista: View {
         .alert("No se pudo", isPresented: Binding(get: { noSePudo != nil }, set: { if !$0 { noSePudo = nil } })) {
             Button("Bien", role: .cancel) {}
         } message: { Text(noSePudo ?? "") }
+        .task(id: consulta) {
+            // Buscar con palabras (T4): un respiro mientras escribe y el índice de fotos, leído una vez fuera del hilo principal.
+            let q = consulta
+            guard !C.terminos(q).isEmpty else { encontradas = []; return }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            if Task.isCancelled { return }
+            let v = await g.indiceParaBuscar()
+            if Task.isCancelled { return }
+            encontradas = C.buscar(q, en: g.estado, vistas: v)
+        }
         .task(id: g.aviso) {
             // El aviso del cambio se va solo a los 6 s (Deshacer sigue en el menú «…»).
             guard g.aviso != nil else { return }
@@ -76,6 +98,30 @@ struct CategoriasVista: View {
         guard let de = abierta else { return }
         if let e = g.cambiar(.mover(pieza: id, de: de, a: a)) { noSePudo = e; return }
         animar { pieza = nil; viendoOrigen = false }
+    }
+
+    /// T4 · Crear con lo encontrado: una categoría nueva con la búsqueda de nombre; con P1 · A las piezas siguen también en la
+    /// suya. Después se abre la nueva.
+    private func crearConLoEncontrado(_ ids: [String]) {
+        if let e = g.cambiar(.crearCon(nombre: consulta, piezas: ids)) { noSePudo = e; return }
+        let nueva = g.estado.categorias.last?.id
+        consulta = ""
+        encontradas = []
+        if let n = nueva { abrir(n) }
+    }
+
+    /// T5 · Las fotos de ejemplo que eligió en el selector de Fotos (solo sus identificadores: nada sale del teléfono).
+    private func meterEjemplos(_ items: [PhotosPickerItem], en c: String) {
+        guard !items.isEmpty else { return }
+        let ids = items.compactMap { $0.itemIdentifier }
+        elegidas = []
+        guard !ids.isEmpty else { noSePudo = "Para usarlas de ejemplo, Alma necesita ver tus fotos (Ajustes › Alma › Fotos)."; return }
+        if let e = g.cambiar(.meterEjemplos(categoria: c, piezas: CoincidenciasFotos.piezas(ids))) { noSePudo = e }
+    }
+
+    /// T5 · Quitar lo que Alma trajo (una o todas): sale de esta categoría y de su álbum, queda «no va» y se puede deshacer.
+    private func quitar(_ ids: [String], de c: String) {
+        if let e = g.cambiar(.quitarTraidas(categoria: c, piezas: ids)) { noSePudo = e }
     }
 
     @ViewBuilder private var avisoCambio: some View {
@@ -225,6 +271,125 @@ struct CategoriasVista: View {
         }
     }
 
+    // MARK: - Buscar con palabras (T4)
+
+    private var buscador: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.system(size: 13, weight: .medium)).foregroundStyle(Tinta.suave)
+            TextField("Buscar: recibo de luz, cocina, playa", text: $consulta)
+                .font(Tipo.sans(14))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+            if !consulta.isEmpty {
+                Button { consulta = "" } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 15)).foregroundStyle(Tinta.suave)
+                }
+                .buttonStyle(.plain).accessibilityLabel("Limpiar la búsqueda")
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .background(Capsule().fill(Color.white.opacity(0.7)))
+        .overlay(Capsule().stroke(Tinta.tinta.opacity(0.12), lineWidth: 1))
+    }
+
+    /// Lo encontrado (con el filtro de fecha), vengan de la categoría que vengan, y «Crear con lo encontrado».
+    @ViewBuilder private var resultados: some View {
+        let hoy = Date()
+        let ids = encontradas.filter { g.estado.piezas[$0].map { C.pasa($0.fecha, filtro.fecha, hoy: hoy) } ?? false }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Text(C.textoEncontradas(ids.count)).font(Tipo.sans(13, .semibold)).monospacedDigit()
+                Spacer(minLength: 4)
+                if !ids.isEmpty {
+                    Button { crearConLoEncontrado(ids) } label: {
+                        Label("Crear con lo encontrado", systemImage: "plus.rectangle.on.folder")
+                            .font(Tipo.sans(13, .semibold)).foregroundStyle(Color.white)
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                            .background(Capsule().fill(Tinta.tinta))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if ids.isEmpty {
+                Text("Prueba con otra palabra: lo que se ve en la foto («cocina», «playa») o lo que está escrito en una captura.")
+                    .font(Tipo.sans(13)).foregroundStyle(Tinta.suave).padding(.top, 20)
+            } else {
+                Text("Al crear la categoría, siguen también en su categoría de antes.").font(Tipo.sans(11)).foregroundStyle(Tinta.suave)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 10)], spacing: 14) {
+                    ForEach(ids, id: \.self) { id in
+                        if let p = g.estado.piezas[id] {
+                            Button { animar { pieza = p } } label: { CeldaPieza(pieza: p) }.buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.bottom, 20)
+    }
+
+    // MARK: - Fotos de ejemplo e «Importar todas las coincidencias» (T5)
+
+    /// En una categoría tuya: «Mete 5 fotos de ejemplo» (con el selector de Fotos) hasta tener 3; luego el botón «Importar
+    /// todas las coincidencias», su línea de avance con Parar y «Quitar todas las que trajo». Las de fábrica no lo llevan:
+    /// ya las arma Alma por lo que ve.
+    @ViewBuilder private func ejemplosBarra(_ c: C.Categoria) -> some View {
+        if !c.deFabrica {
+            let n = CoincidenciasReglas.ejemplos(de: c.id, g.estado).count
+            let traidas = C.traidas(de: c.id, g.estado)
+            let mia = coinc.categoria == c.id
+            let importando = mia && coinc.trabajando
+            VStack(alignment: .leading, spacing: 8) {
+                if importando {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text(coinc.texto ?? "").font(Tipo.sans(13)).monospacedDigit().lineLimit(2)
+                        Spacer(minLength: 4)
+                        Button("Parar") { coinc.detener() }
+                            .font(Tipo.sans(13, .semibold)).foregroundStyle(Tinta.tinta)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(Capsule().fill(Tinta.tinta.opacity(0.07)))
+                    }
+                } else if CoincidenciasReglas.puedeImportar(n) {
+                    Button { coinc.importar(c.id) } label: {
+                        Label("Importar todas las coincidencias", systemImage: "sparkles")
+                            .font(Tipo.sans(14, .semibold)).foregroundStyle(Color.white)
+                            .frame(maxWidth: .infinity).padding(.vertical, 12)
+                            .background(Capsule().fill(Tinta.tinta))
+                    }
+                    .buttonStyle(.plain)
+                    if mia, let t = coinc.texto { Text(t).font(Tipo.sans(12)).foregroundStyle(Tinta.suave) }
+                } else {
+                    Text(CoincidenciasReglas.textoEjemplos(n)).font(Tipo.sans(14, .semibold))
+                    Text("Con 3 o más, Alma busca en tu teléfono las fotos parecidas y las trae. Nada sale del teléfono.")
+                        .font(Tipo.sans(11)).foregroundStyle(Tinta.suave)
+                }
+                if !importando {
+                    HStack(spacing: 8) {
+                        PhotosPicker(selection: $elegidas, maxSelectionCount: CoincidenciasReglas.ejemplosPedidos,
+                                     matching: .images, photoLibrary: .shared()) {
+                            Label(CoincidenciasReglas.puedeImportar(n) ? "Meter más ejemplos" : "Elegir fotos de ejemplo",
+                                  systemImage: "photo.badge.plus")
+                                .font(Tipo.sans(12, .semibold)).foregroundStyle(Tinta.tinta)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(Capsule().fill(Tinta.tinta.opacity(0.07)))
+                        }
+                        Spacer(minLength: 4)
+                        if !traidas.isEmpty {
+                            Button("Quitar todas las que trajo (\(traidas.count))") { quitar(traidas, de: c.id) }
+                                .font(Tipo.sans(12, .semibold)).foregroundStyle(Tinta.tinta)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(Capsule().fill(Tinta.tinta.opacity(0.07)))
+                        }
+                    }
+                }
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 18).fill(Color.white.opacity(0.7)))
+            .onChange(of: elegidas) { _, nuevas in meterEjemplos(nuevas, en: c.id) }
+        }
+    }
+
     @ViewBuilder private func etiqueta(_ t: String, _ elegido: Bool) -> some View {
         if elegido { Label(t, systemImage: "checkmark") } else { Text(t) }
     }
@@ -260,26 +425,14 @@ struct CategoriasVista: View {
 
     @ViewBuilder private func celdas(_ c: String) -> some View {
         let ps = C.piezas(de: c, g.estado, fecha: filtro.fecha, hoy: Date())
+        let traidas = g.estado.traidas[c] ?? []
         if ps.isEmpty {
             Text("Vacía.").font(Tipo.sans(14)).foregroundStyle(Tinta.suave)
                 .frame(maxWidth: .infinity).multilineTextAlignment(.center).padding(.top, 40)
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 10)], spacing: 14) {
                 ForEach(Array(ps.enumerated()), id: \.element.id) { i, p in
-                    Button { animar { pieza = p } } label: { CeldaPieza(pieza: p) }
-                        .buttonStyle(.plain)
-                        .draggable(p.id) { MiniaturaPieza(pieza: p, lado: 72) }
-                        .contextMenu {
-                            Menu("Mover a…") {
-                                ForEach(C.visibles(g.estado).filter { $0.id != c && !p.en.contains($0.id) }) { otra in
-                                    Button(otra.nombre) { mover(p.id, a: otra.id) }
-                                }
-                            }
-                        }
-                        // Pilas: el montoncito se abre en abanico con un resorte (solo las primeras; con Reducir movimiento, nada viaja).
-                        .rotationEffect(.degrees(desplegado || i >= 12 ? 0 : Double(i % 3 - 1) * 9))
-                        .scaleEffect(desplegado || i >= 12 ? 1 : 0.72)
-                        .opacity(desplegado || i >= 12 ? 1 : 0)
+                    celda(p, i, en: c, traida: traidas.contains(p.id))
                 }
             }
             .padding(.bottom, 20)
@@ -288,6 +441,38 @@ struct CategoriasVista: View {
                 withAnimation(.spring(response: 0.5, dampingFraction: 0.74)) { desplegado = true }
             }
         }
+    }
+
+    /// Una pieza de la categoría abierta: tocar la abre, mantener la lleva a otra y, si Alma la trajo, «Quitar» (T5).
+    private func celda(_ p: C.Pieza, _ i: Int, en c: String, traida: Bool) -> some View {
+        Button { animar { pieza = p } } label: { CeldaPieza(pieza: p, traida: traida) }
+            .buttonStyle(.plain)
+            .overlay(alignment: .topTrailing) {
+                // T5: lo que Alma trajo lleva «Quitar» (sale de aquí, queda «no va» y no vuelve).
+                if traida {
+                    Button { quitar([p.id], de: c) } label: {
+                        Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Tinta.tinta)
+                            .frame(width: 26, height: 26)
+                            .background(Circle().fill(Color.white.opacity(0.92)))
+                    }
+                    .buttonStyle(.plain).padding(4).accessibilityLabel("Quitar: no va")
+                }
+            }
+            .draggable(p.id) { MiniaturaPieza(pieza: p, lado: 72) }
+            .contextMenu {
+                if traida {
+                    Button { quitar([p.id], de: c) } label: { Label("Quitar: no va", systemImage: "xmark") }
+                }
+                Menu("Mover a…") {
+                    ForEach(C.visibles(g.estado).filter { $0.id != c && !p.en.contains($0.id) }) { otra in
+                        Button(otra.nombre) { mover(p.id, a: otra.id) }
+                    }
+                }
+            }
+            // Pilas: el montoncito se abre en abanico con un resorte (solo las primeras; con Reducir movimiento, nada viaja).
+            .rotationEffect(.degrees(desplegado || i >= 12 ? 0 : Double(i % 3 - 1) * 9))
+            .scaleEffect(desplegado || i >= 12 ? 1 : 0.72)
+            .opacity(desplegado || i >= 12 ? 1 : 0)
     }
 }
 
@@ -416,6 +601,8 @@ struct PilaCategoria: View {
 /// Una pieza en la cuadrícula de una categoría.
 struct CeldaPieza: View {
     let pieza: CategoriasReglas.Pieza
+    /// T5: Alma la trajo a esta categoría (dice «Alma la trajo»).
+    var traida = false
     var body: some View {
         VStack(spacing: 5) {
             MiniaturaPieza(pieza: pieza, lado: 96)
@@ -424,6 +611,9 @@ struct CeldaPieza: View {
                 Text(CategoriasReglas.titulo(pieza)).font(Tipo.sans(11)).lineLimit(2)
             }
             .foregroundStyle(Tinta.tinta)
+            if traida {
+                Text(CategoriasReglas.Quien.importada.texto).font(Tipo.sans(10, .semibold)).foregroundStyle(Tinta.suave)
+            }
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
@@ -436,6 +626,8 @@ struct PiezaVista: View {
     typealias C = CategoriasReglas
     let pieza: C.Pieza
     let categoria: C.Categoria?
+    /// Quién la puso en ESTA categoría (CategoriasReglas.quienEn): «Alma la trajo» solo donde Alma la importó.
+    let quien: C.Quien
     @Binding var viendoOrigen: Bool
     /// Las categorías a donde se puede mover (T3) y el movimiento (pasa por CategoriasGuardadas.cambiar).
     let otras: [C.Categoria]
@@ -483,7 +675,7 @@ struct PiezaVista: View {
     private var tarjeta: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(C.titulo(pieza)).font(Tipo.sans(16, .semibold))
-            Text(C.textoPieza(pieza, en: categoria)).font(Tipo.sans(13)).foregroundStyle(Tinta.suave)
+            Text(C.textoPieza(pieza, en: categoria, quien: quien)).font(Tipo.sans(13)).foregroundStyle(Tinta.suave)
             Button {
                 viendoOrigen = true
                 if pieza.clase != .archivo { albumes = Self.albumesDe(pieza.id) }

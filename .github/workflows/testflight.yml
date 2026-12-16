@@ -375,7 +375,7 @@ jobs:
           if ! grep -q 'Fotos › Álbumes › Eliminado' Alma/OrdenarReglas.swift || ! grep -q 'Eliminado' Alma/OrdenarVista.swift; then
             echo "::error::La pantalla tiene que decir que el espacio se libera al vaciar Eliminado (Fotos › Álbumes › Eliminado)."; exit 1
           fi
-          if grep -nE 'URLSession|URLRequest|Llave\.leer' Alma/OrdenarFotos.swift Alma/OrdenarArchivos.swift Alma/OrdenarVista.swift Alma/OrdenarReglas.swift Alma/OrdenarRitmo.swift Alma/CarpetaReglas.swift Alma/Categorias*.swift; then
+          if grep -nE 'URLSession|URLRequest|Llave\.leer' Alma/OrdenarFotos.swift Alma/OrdenarArchivos.swift Alma/OrdenarVista.swift Alma/OrdenarReglas.swift Alma/OrdenarRitmo.swift Alma/CarpetaReglas.swift Alma/Categorias*.swift Alma/Coincidencias*.swift; then
             echo "::error::Ordenar el teléfono no manda nada fuera del teléfono: ni fotos, ni nombres de archivos, ni números."; exit 1
           fi
           grep -q 'OrdenarReglas.esPantalla' Alma/AlmaApp.swift || { echo "::error::alma://ordenar tiene que abrir la pantalla (onOpenURL de AlmaApp)."; exit 1; }
@@ -430,7 +430,7 @@ jobs:
         if: env.SUBIR != 'true'
         run: |
           grep -q 'IslaActividades.shared.ordenar(' Alma/OrdenarFotos.swift && grep -q 'IslaActividades.shared.ordenarTermina()' Alma/OrdenarFotos.swift || { echo "::error file=Alma/OrdenarFotos.swift::Mientras ordena, Los 4 van en la isla (IslaActividades.ordenar) y se quitan al terminar (ordenarTermina)."; exit 1; }
-          xcrun swiftc Alma/OrdenarReglas.swift Alma/ActividadReglas.swift Alma/OrdenarRioReglas.swift Pruebas/OrdenarRio/main.swift -o /tmp/ordenar-rio
+          xcrun swiftc Alma/OrdenarReglas.swift Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Alma/OrdenarRioReglas.swift Pruebas/OrdenarRio/main.swift -o /tmp/ordenar-rio
           /tmp/ordenar-rio
 
       # Ordenar escena · Los 4 trabajando (Juan, 15-dic-2026: «No debería ser la misma foto viajando alrededor de la
@@ -454,7 +454,7 @@ jobs:
           otras=$(grep -n 'MiniaturasFotos.shared.pedir(' Alma/OrdenarVista.swift | grep -v 'lado: CGFloat(ER.ladoMiniatura)' | grep -vc 'lado: 110) { imagen = \$0 }' || true)
           [ "$otras" = "0" ] || { echo "::error file=Alma/OrdenarVista.swift::En la escena las miniaturas se piden con OrdenarEscenaReglas.ladoMiniatura (144 px como mucho); la única otra es la cuadrícula de Revisar."; exit 1; }
           ! grep -n 'deleteAssets\|PHAssetChangeRequest' Alma/OrdenarVista.swift Alma/OrdenarEscenaReglas.swift || { echo "::error::La escena nunca borra: lo que sobra se aparta a «Para revisar»."; exit 1; }
-          xcrun swiftc Alma/OrdenarReglas.swift Alma/ActividadReglas.swift Alma/OrdenarRioReglas.swift Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Alma/OrdenarEscenaReglas.swift Pruebas/OrdenarEscena/main.swift -o /tmp/ordenar-escena
+          xcrun swiftc Alma/OrdenarReglas.swift Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Alma/OrdenarRioReglas.swift Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Alma/OrdenarEscenaReglas.swift Pruebas/OrdenarEscena/main.swift -o /tmp/ordenar-escena
           /tmp/ordenar-escena
 
       # Ordenar por categorías (Juan, 16-dic-2026: «no deberíamos de clasificar por año, sino… por categoría… que se agrupen
@@ -476,8 +476,27 @@ jobs:
           # Cambiar a mano (T3): una sola puerta, CategoriasReglas.aplicar, y solo la llama CategoriasGuardadas.cambiar.
           if grep -rnE '(CategoriasReglas|C)\.aplicar\(' Alma/ | grep -v '^Alma/CategoriasGuardadas.swift:' | grep -v '^Alma/CategoriasReglas.swift:'; then echo "::error::Cambiar las categorías va por una sola puerta: CategoriasGuardadas.cambiar (que usa CategoriasReglas.aplicar)."; exit 1; fi
           grep -q 'CategoriasGuardadas.shared.meter(fs' Alma/OrdenarFotos.swift && grep -q 'armarCategorias(cats' Alma/OrdenarFotos.swift || { echo "::error file=Alma/OrdenarFotos.swift::Al ordenar Por categorías, lo nuevo entra con CategoriasGuardadas.meter y los álbumes salen de las categorías (armarCategorias)."; exit 1; }
+          # Buscar con palabras (T4): el texto se lee solo en capturas y documentos, en la misma pasada de Vision (un solo pedido,
+          # PedidosVision.texto, y solo si OrdenarReglas.leerTexto dice que sí). Lo leído queda en el índice local.
+          grep -q 'R.leerTexto(' Alma/OrdenarFotos.swift && [ "$(grep -c 'VNRecognizeTextRequest()' Alma/OrdenarFotos.swift)" = "1" ] || { echo "::error file=Alma/OrdenarFotos.swift::El texto se lee solo en capturas y documentos: un solo VNRecognizeTextRequest (PedidosVision.texto) y solo si R.leerTexto(…) dice que sí."; exit 1; }
           xcrun swiftc Alma/OrdenarReglas.swift Alma/CategoriasReglas.swift Pruebas/Categorias/main.swift -o /tmp/categorias
           /tmp/categorias
+
+      # Importar todas las coincidencias (T5 de «Ordenar por categorías»; Juan, 16-dic-2026: «…meter unas 5 fotos que
+      # pertenezcan a esa categoría, y después debería tener un botón para importar todas las coincidencias»). Las huellas de
+      # imagen se calculan solo en CoincidenciasFotos, con la miniatura que ya está en el teléfono; lo encontrado entra por la
+      # única puerta de cambios y nada se borra. Nada sale del teléfono (el check de red de «Probar Ordenar el teléfono» también
+      # mira Alma/Coincidencias*.swift). Lógica pura: CoincidenciasReglas (Pruebas/Coincidencias).
+      - name: Probar Coincidencias
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -rln 'VNGenerateImageFeaturePrintRequest' Alma/ | grep -v '^Alma/CoincidenciasFotos.swift$'; then echo "::error::Las huellas de imagen se calculan solo en CoincidenciasFotos (R-04): pídelas ahí."; exit 1; fi
+          if grep -nE 'deleteAssets|deleteAssetCollections|deleteCollectionLists|removeItem|trashItem' Alma/Coincidencias*.swift; then echo "::error::Importar y quitar nunca borran fotos ni álbumes: solo agregan o quitan de una categoría y de su álbum."; exit 1; fi
+          grep -q 'CategoriasGuardadas.shared.cambiar(.importar(' Alma/CoincidenciasFotos.swift || { echo "::error file=Alma/CoincidenciasFotos.swift::Lo encontrado entra por la única puerta de cambios: CategoriasGuardadas.cambiar(.importar(…))."; exit 1; }
+          grep -q 'isNetworkAccessAllowed = false' Alma/CoincidenciasFotos.swift || { echo "::error file=Alma/CoincidenciasFotos.swift::Las huellas se calculan con la miniatura que ya está en el teléfono (isNetworkAccessAllowed = false)."; exit 1; }
+          grep -q 'static let minimoEjemplos = 3' Alma/CoincidenciasReglas.swift || { echo "::error file=Alma/CoincidenciasReglas.swift::«Importar todas las coincidencias» se enciende desde 3 fotos de ejemplo (supuesto S5)."; exit 1; }
+          xcrun swiftc Alma/OrdenarReglas.swift Alma/CategoriasReglas.swift Alma/CoincidenciasReglas.swift Pruebas/Coincidencias/main.swift -o /tmp/coincidencias
+          /tmp/coincidencias
 
       # Modo compañero (Hub #607 T-C1): cuándo se manda al Hub el estado y los subtítulos de la llamada. Lógica pura.
       - name: Probar el modo compañero
@@ -889,7 +908,7 @@ jobs:
       - name: Probar Los 4 en la isla
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Pruebas/LosCuatroIsla/main.swift -o /tmp/los4isla
+          xcrun swiftc Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Pruebas/LosCuatroIsla/main.swift -o /tmp/los4isla
           /tmp/los4isla
           # Quién puede leer los colores de Los 4: su fuente (SesionesReglas), la pieza (LosCuatroIsla), la lista de Sesiones,
           # la isla con la app cerrada (IslaActividades) y la ventanita «Te toca a ti». La escena de Ordenar ya los pinta con
@@ -902,6 +921,23 @@ jobs:
           # Su punto y su halo (Juan, 16-dic-2026: «el glow… un poco más intenso. Los círculos… un poco más pequeños») salen de
           # Num.tamano y Num.halo (los del Hub, LOS4), y la pose lleva su deformación del vuelo Weebo (estira, rumbo).
           grep -q 'N.tamano' Alma/LosCuatroIsla.swift && grep -q 'N.halo' Alma/LosCuatroIsla.swift && grep -q 'estira: p.estira, rumbo: p.rumbo' Alma/LosCuatroIsla.swift || { echo "::error file=Alma/LosCuatroIsla.swift::LosCuatroIsla.punto usa LosCuatroIslaReglas.Num.tamano y Num.halo (no números sueltos) y pinta la deformación de la pose (estira, rumbo)"; exit 1; }
+          # En neón (Juan, 16-dic-2026: «casi neón… peach orange… en su lugar va el amarillo»): el halo de su tono (halos, de
+          # SesionesReglas.Rol.haloHex) y su núcleo casi blanco (nucleos); sin el halo frío ni el aro gris del blanco de antes.
+          grep -q 'halos\[k\]' Alma/LosCuatroIsla.swift && grep -q 'nucleos\[k\]' Alma/LosCuatroIsla.swift && ! grep -q -e 'haloFrio' -e '0xAEB8D0' Alma/LosCuatroIsla.swift || { echo "::error file=Alma/LosCuatroIsla.swift::LosCuatroIsla.punto pinta su halo con halos[k] y su núcleo con nucleos[k] (SesionesReglas.Rol), sin el halo frío del blanco (Hub Decisión 062)"; exit 1; }
+          # Los 4 se dibujan siempre como la chispa (Juan, 16-dic-2026: «Tenemos que usar la versión de la chispa. La otra
+          # versión que tenemos en la de las fotos, ese dibujo no se tiene que usar»): ni el punto redondo con aro ni puntos sueltos.
+          grep -q 'LosCuatroIslaReglas.Chispa.estrella()' Alma/LosCuatroIsla.swift && grep -q 'K.todas\[k\]' Alma/LosCuatroIsla.swift && grep -q 'K.donde(q, t: t, quieto: quieto)' Alma/LosCuatroIsla.swift && grep -q 'TimelineView(.animation(minimumInterval: 1.0 / 30, paused: quieto))' Alma/LosCuatroIsla.swift && [ "$(grep -c 't: reloj, quieto: quieto)' Alma/OrdenarVista.swift)" -ge 4 ] && [ "$(grep -c 'quieto: sinMovimiento)' Alma/MomentoArmado.swift)" -ge 2 ] && ! grep -q 'rad + 1.6' Alma/LosCuatroIsla.swift && grep -q 'ChispaCuatro(rol: o.rol' Alma/OrdenarVista.swift && grep -q 'ChispaCuatro(rol: rol' Alma/SesionesVista.swift && [ "$(grep -c 'ChispaCuatro(rol: rol' Alma/TeToca.swift)" -ge 2 ] && ! grep -q 'Circle().fill(rol.color)' Alma/TeToca.swift && ! grep -q 'Circle().fill(color(rol))' Alma/SesionesVista.swift && ! grep -q 'Circle().fill(Color(hex: LosCuatroIsla.colores' Alma/OrdenarVista.swift || { echo "::error file=Alma/LosCuatroIsla.swift::Los 4 se dibujan siempre como su mini universo con la chispa (B: LosCuatroIsla.punto con LosCuatroIslaReglas.Chispa, sus partículas con el reloj de quien dibuja; o ChispaCuatro en una fila), nunca con el punto redondo con aro ni con un Circle de su color (Hub Decisión 062)"; exit 1; }
+          [ "$(grep -c 'claro: true, t: reloj' Alma/OrdenarVista.swift)" -ge 4 ] && grep -q 'if claro { g.stroke(circulo(K.aro \* tip)' Alma/LosCuatroIsla.swift || { echo "::error file=Alma/OrdenarVista.swift::Sobre lo claro (Ordenar, sobre el papel) Los 4 se pintan con LosCuatroIsla.punto(..., claro: true): su chispa enciende su aro de tono hondo (Rol.claroHex), como .c4-bo del Hub (Hub Decisión 062)"; exit 1; }
+          # La Espera viva (Juan, 16-dic-2026: «no deberían estar rebotando… nunca al mismo tiempo»): en su casa, Ordenar los
+          # mueve con LosCuatroIslaReglas.espera (la misma cuenta del Hub), también con Reducir movimiento (suave: solo respiran).
+          grep -q 'LosCuatroIslaReglas.espera(' Alma/OrdenarVista.swift && grep -q 'espera4(of, g, suave: true)' Alma/OrdenarVista.swift && grep -q 'espera4(of, g, suave: false)' Alma/OrdenarVista.swift || { echo "::error file=Alma/OrdenarVista.swift::en su casa, Los 4 esperan con LosCuatroIslaReglas.espera (la Espera viva; con Reducir movimiento, suave)"; exit 1; }
+          # Adentro y afuera, híbrido, nunca 2 y 2 (Hub Decisión 062; Juan, 16-dic-2026: «no me gusta que estén 2 de un lado y
+          # 2 del otro. Eso lo quiero eliminar»): ningún par de dos y dos, y Ordenar decide su reposo con LosCuatroIslaReglas.
+          ! grep -rq '\[\[0, 1\], \[2, 3\]\]' Alma && grep -q 'escena.conReposo(g0' Alma/OrdenarVista.swift && grep -q 'I.ladoAfuera(semilla: semilla4' Alma/OrdenarVista.swift && grep -q 'I.estado(desde: desde)' Alma/OrdenarVista.swift && grep -q 'LosCuatroIslaReglas.casaAdentro(o.indice, lugar, lado: ladoIsla)' Alma/OrdenarEscenaReglas.swift && ! grep -q 'case 2: return .init(x0, y1)' Alma/MomentoArmado.swift || { echo "::error file=Alma/OrdenarVista.swift::Los 4 siempre juntos (Hub Decisión 062): nada de pares [[0, 1], [2, 3]] ni de esquinas 2 y 2; en Ordenar, adentro de la isla grande al terminar y afuera del lado de LosCuatroIslaReglas.ladoAfuera (EscenaOrdenar.conReposo)"; exit 1; }
+          # Nunca por encima de la isla y la hora de iOS en Ordenar (16-dic-2026): el vuelo lleva el techo de su lugar
+          # (LosCuatroIslaReglas.techo) y, mientras Los 4 están adentro de la isla grande, la hora se esconde (escondeHora) y
+          # vuelve con animación al pasar a afuera.
+          grep -q 'techo: techo(l))' Alma/LosCuatroIslaReglas.swift && grep -q 'techo: Isla.techo(g.lugar))' Alma/OrdenarEscenaReglas.swift && grep -q 'avisarHora(I.escondeHora(' Alma/OrdenarVista.swift && grep -q '.statusBarHidden(horaOculta)' Alma/OrdenarVista.swift && grep -q 'publisher(for: .ordenarHora)' Alma/ContentView.swift && grep -q '|| horaOrdenar)' Alma/ContentView.swift || { echo "::error file=Alma/OrdenarVista.swift::Los 4 vuelan con el techo de su lugar (LosCuatroIslaReglas.techo, nunca por encima de la isla) y en Ordenar, adentro de la isla grande, la hora de iOS se esconde (LosCuatroIslaReglas.escondeHora → .ordenarHora en OrdenarVista y ContentView)"; exit 1; }
       # Archivar en la isla (Hub Decisión 061): un pedido resuelto vuela como destello a la isla de Los 4 (lo dibuja el inicio);
       # el iPhone lo siente con un toque suave por destello, como mucho 3 y nunca más de 3 en un segundo.
       - name: Probar Archivar en la isla
@@ -918,6 +954,10 @@ jobs:
           /tmp/almaenisla
           grep -q 'AlmaEnIslaVista(modo: m, ap: ap' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::Alma en la isla se pinta con AlmaEnIslaVista (forma de AlmaEnIslaReglas), no con otra píldora"; exit 1; }
           grep -q 'AlmaEnIslaReglas.forma(modo, ap, texto: mide)' Alma/AlmaEnIsla.swift || { echo "::error file=Alma/AlmaEnIsla.swift::la forma de la isla sale de AlmaEnIslaReglas.forma (sin números sueltos)"; exit 1; }
+          # La Isla simulada (Hub Decisión 069): una sola regla de qué isla hay (AlmaEnIslaReglas.isla) y la barrita en reposo la
+          # pinta IslaSimuladaVista con su forma (barrita) y su resorte (Elastica); el háptico, por el Puente «isla» (golpe).
+          grep -q 'AlmaEnIslaReglas.isla(ancho: v.bounds.width' Alma/ContentView.swift && grep -q 'IslaSimuladaVista(ap: ap)' Alma/ContentView.swift && grep -q 'AlmaEnIslaReglas.barrita(ap)' Alma/AlmaEnIsla.swift && grep -q 'AlmaEnIslaReglas.golpe(d\["golpe"\]' Alma/Puente.swift \
+            || { echo "::error file=Alma/ContentView.swift::La Isla simulada (Hub Decisión 069): qué isla hay sale de AlmaEnIslaReglas.isla, la barrita la pinta IslaSimuladaVista (AlmaEnIslaReglas.barrita) y el golpe va por el Puente «isla»."; exit 1; }
           grep -q '.opacity(nav.esSpacio || islaModo != nil ? 0 : 1)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::con Alma en la isla la roca de la capa se esconde: una sola Alma"; exit 1; }
           grep -q 'post(name: .conferenciaCambio' Alma/Conferencia.swift || { echo "::error file=Alma/Conferencia.swift::la conferencia avisa al encender y apagar (Alma escucha desde la isla)"; exit 1; }
 
@@ -998,6 +1038,18 @@ jobs:
           grep -q 'TeTocaReglas.primero(agentes())' Alma/TeToca.swift && grep -q 'TeTocaReglas.mostrar(' Alma/TeToca.swift || { echo "::error file=Alma/TeToca.swift::cuándo sale la ventanita lo deciden TeTocaReglas.primero y TeTocaReglas.mostrar (10 min entre avisos)"; exit 1; }
           grep -q 'TeToca.shared.arrancar()' Alma/SesionAgente.swift && grep -q 'TeToca.shared.desdeNotificacion' Alma/Notificaciones.swift && grep -q 'TeToca.shared.panelAbierto' Alma/SesionesVista.swift || { echo "::error::Te toca a ti: falta el arranque (SesionAgente), la notificación (Notificaciones) o la pantalla de Los 4"; exit 1; }
 
+      # Tarjeta de Alma (Hub Decisión 071, 16-dic-2026): el Hub pone la tarjeta en la entrega del paso «tarjeta» y la pestaña
+      # del Navegador la escribe en los campos del pago sin que el agente la vea; nada de la tarjeta vuelve al Hub ni al
+      # registro (TarjetaReglas.salida). «Aprobar compra» en Te toca a ti: Sí con la tarjeta · No.
+      - name: Probar la Tarjeta de Alma
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/TarjetaReglas.swift Alma/SesionesReglas.swift Alma/TeTocaReglas.swift Alma/EnfoqueReglas.swift Pruebas/Tarjeta/main.swift -o /tmp/tarjeta
+          /tmp/tarjeta
+          grep -q 'TarjetaReglas.salida(r)' Alma/SesionAgente.swift && grep -q 'llenarTarjeta(' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::el paso tarjeta lo llena llenarTarjeta y solo devuelve TarjetaReglas.salida (nunca la tarjeta)"; exit 1; }
+          grep -q 'CompraBotones' Alma/TeToca.swift || { echo "::error file=Alma/TeToca.swift::Aprobar compra necesita sus botones Sí · No (CompraBotones)"; exit 1; }
+          if grep -nE 'print\(|NSLog|os_log|Logger' Alma/TarjetaReglas.swift; then echo "::error file=Alma/TarjetaReglas.swift::la Tarjeta de Alma no escribe en el registro"; exit 1; fi
+
       # Actividades en vivo (Juan, 14-dic-2026; Hub «Isla › Avisos del día» T2): Alma en la isla del iPhone y en la pantalla
       # bloqueada con la app cerrada (Los 4 con «Te toca» y su alerta, la llamada, el Moment, la música, Jam Studio y la
       # limpieza). Lógica pura y lo que no se puede escribir: solo IslaActividades.swift empieza, cambia o termina una; nada
@@ -1005,7 +1057,7 @@ jobs:
       - name: Probar las Actividades en vivo
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/ActividadReglas.swift Pruebas/Actividad/main.swift -o /tmp/actividad
+          xcrun swiftc Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Pruebas/Actividad/main.swift -o /tmp/actividad
           /tmp/actividad
           if grep -rlE 'Activity(<[A-Za-z]+>)?\.request\(|\.update\([^)]*alertConfiguration|\.end\([^)]*dismissalPolicy' Alma IslaAlma | grep -v '^Alma/IslaActividades.swift$'; then
             echo "::error::Solo Alma/IslaActividades.swift empieza, cambia o termina una Actividad en vivo (una sola entrada): usa IslaActividades.shared."; exit 1
@@ -1022,6 +1074,21 @@ jobs:
             echo "::error::En la isla (IslaAlma) la roca va con RocaAlma(diametro:…, fija: true): las Actividades en vivo no corren bucles propios."; exit 1
           fi
 
+      # La isla con Alma en segundo plano (Juan, 16-dic-2026: «del lado izquierdo a Alma, pero Alma tiene que estar viva […] del
+      # otro lado a los 4 fantásticos […] si están trabajando […] van girando, hacen un círculo»; tinta 35: el círculo del tamaño
+      # de la roca, en su mismo lugar; tinta 34: en fila, nunca 2 y 2). Qué va en cada presentación, dónde va cada uno, el giro,
+      # los relojes del sistema que la mueven solos y cada cuánto la cambia la app (IslaFondoReglas). Los 4 se dibujan en la
+      # isla con la única pieza (LosCuatroIsla.punto), nunca con colores sueltos; la extensión compila esa pieza.
+      - name: Probar la isla en segundo plano
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Pruebas/IslaFondo/main.swift -o /tmp/islafondo
+          /tmp/islafondo
+          grep -q 'LosCuatroIsla.punto(' IslaAlma/IslaAlma.swift && ! grep -nE 'colorHex|nucleoHex|haloHex|0xFF9A62|0x22DD77|0x3D8BFF|0xFFC800' IslaAlma/*.swift || { echo "::error file=IslaAlma/IslaAlma.swift::en la isla, Los 4 se pintan con LosCuatroIsla.punto (la única pieza, Hub Decisión 061), sin sus colores sueltos."; exit 1; }
+          grep -q -- '- Alma/IslaFondoReglas.swift' project.yml && grep -q -- '- Alma/LosCuatroIsla.swift' project.yml && grep -q -- '- Alma/LosCuatroIslaReglas.swift' project.yml || { echo "::error file=project.yml::la extensión IslaAlma compila IslaFondoReglas y la pieza de Los 4 (LosCuatroIsla con sus reglas)."; exit 1; }
+          grep -q 'IslaFondoReglas.estado(' Alma/IslaActividades.swift && grep -q 'willResignActiveNotification' Alma/IslaActividades.swift && grep -q 'SesionAudio.activa' Alma/IslaActividades.swift || { echo "::error file=Alma/IslaActividades.swift::Alma en segundo plano sale de IslaFondoReglas.estado, se empieza al irse de la vista (willResignActive) y vive mientras SesionAudio.activa."; exit 1; }
+          grep -q 'ProgressView(timerInterval: ActividadReglas.rango(desde: f.aroDesde' IslaAlma/IslaAlma.swift || { echo "::error file=IslaAlma/IslaAlma.swift::Alma viva: su aro es un reloj del sistema (ProgressView(timerInterval:)), lo único que avanza solo en una Actividad en vivo."; exit 1; }
+
       # Tema insignia (Juan, 15-dic-2026: avisos de Los 4 negros con letra negra): toda letra sobre un fondo que cambia sale
       # de TemaReglas.tintaSobre (contraste WCAG ≥ 4,5; títulos ≥ 3, también a través del vidrio y en la pantalla bloqueada),
       # la escala de letra es la del Hub (ds/tokens/typography.css), los avisos son AvisoTema y la píldora de título es una
@@ -1029,7 +1096,7 @@ jobs:
       - name: Probar Tema
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/TemaReglas.swift Pruebas/Tema/main.swift -o /tmp/tema
+          xcrun swiftc Alma/SesionesReglas.swift Alma/TemaReglas.swift Pruebas/Tema/main.swift -o /tmp/tema
           /tmp/tema
           python3 -I .github/revisar-local.py --avisos
           grep -q 'activityBackgroundTint(Tema.color(TemaReglas.isla, TemaReglas.islaVelo))' IslaAlma/IslaAlma.swift || { echo "::error file=IslaAlma/IslaAlma.swift::la tarjeta de la pantalla bloqueada usa el negro de la isla de TemaReglas (isla, islaVelo): es el fondo que revisa la prueba"; exit 1; }
@@ -1560,12 +1627,12 @@ jobs:
         if: env.SUBIR != 'true'
         run: |
           # La cámara en vivo (rebanada 2) vive solo en Alma/CamaraEnVivo.swift: los demás archivos de la Cámara no abren la cámara.
-          if grep -nE 'AVCaptureSession|AVCaptureDevice|AVCaptureMovieFileOutput' Alma/CamaraReglas.swift Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/ObturadorMoment.swift Alma/MomentoEfectos.swift Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift; then
+          if grep -nE 'AVCaptureSession|AVCaptureDevice|AVCaptureMovieFileOutput' Alma/CamaraReglas.swift Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/ObturadorMoment.swift Alma/MomentoEfectos.swift Alma/MomentoOlaCuadro.swift Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift; then
             echo "::error::La grabación con cámara de la Cámara de Alma va solo en Alma/CamaraEnVivo.swift (nunca en Alma/CamaraSeguimiento.swift ni en los archivos de la rebanada 1)."; exit 1
           fi
           # Las tomas son privadas: carpeta de la app fuera del respaldo de iCloud y nada por la red.
           grep -q 'isExcludedFromBackup = true' Alma/CamaraRollos.swift || { echo "::error file=Alma/CamaraRollos.swift::Las tomas del rollo no van a la nube: marca la carpeta con isExcludedFromBackup = true."; exit 1; }
-          if grep -nE 'URLSession|URLRequest|https?://' Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/CamaraEnVivo.swift Alma/MomentsReglas.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/MomentoImagenReglas.swift Alma/ObturadorMoment.swift Alma/ObturadorReglas.swift Alma/MomentoEfectos.swift Alma/MomentoEfectosReglas.swift Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift; then
+          if grep -nE 'URLSession|URLRequest|https?://' Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/CamaraEnVivo.swift Alma/MomentsReglas.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/MomentoImagenReglas.swift Alma/ObturadorMoment.swift Alma/ObturadorReglas.swift Alma/MomentoEfectos.swift Alma/MomentoEfectosReglas.swift Alma/MomentoOlaCuadro.swift Alma/MomentoOla.metal Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift; then
             echo "::error::La Cámara de Alma trabaja sin red: nada de sus tomas, su voz ni su video sale del teléfono (solo el video final, cuando Juan lo guarda o lo comparte)."; exit 1
           fi
           # La voz se transcribe en el teléfono; sin eso, no se manda a ningún servidor (subtítulos a mano).
@@ -1638,8 +1705,8 @@ jobs:
           grep -q 'M.cuadroDeTira(M.cuadroQuieto(tramo), cuantos: tira.count)' Alma/MomentoArmado.swift && grep -q 'rep.cuadroListo' Alma/MomentoArmado.swift && grep -q 'rep.capaLista' Alma/MomentoArmado.swift \
             || { echo "::error file=Alma/MomentoArmado.swift::El cuadro quieto sale de la tira y tapa el cambio de video hasta ReproductorCamara.cuadroListo (CapaVideo alCambiarListo → capaLista)."; exit 1; }
           # El acomodo que Juan eligió en el banco y el zoom con el dedo (también mientras graba).
-          grep -q 'M.acomodo(ancho: g.size.width, alto: g.size.height) == .placaClasica' Alma/CamaraEnVivo.swift && grep -q 'camara.zoomArrastre(desde: ini, dy: v.translation.height)' Alma/CamaraEnVivo.swift \
-            || { echo "::error file=Alma/CamaraEnVivo.swift::Vertical B · Perillas al pulgar, horizontal A · Placa clásica, y el zoom deslizando el dedo sobre la imagen."; exit 1; }
+          grep -q 'let placa = valida ? lugar.lado == .derechaAlMedio' Alma/CamaraEnVivo.swift && grep -q 'camara.zoomArrastre(desde: ini, dy: v.translation.height)' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::iPhone vertical B · Perillas al pulgar; iPhone horizontal e iPad, A · Placa clásica (lo dice ObturadorReglas.lugar), y el zoom deslizando el dedo sobre la imagen."; exit 1; }
           # Tocar Cámara abre directo la cámara en vivo con un rollo nuevo, sin pantalla previa (Juan, 14-dic-2026); el chip de
           # arriba deja seguir un rollo anterior, y un rollo nuevo que se deja vacío no se queda.
           grep -q 'CamaraEnVivoVista(rolloId: id' Alma/CamaraVista.swift && grep -q 'rolloId = rollos.nuevo().id' Alma/CamaraVista.swift \
@@ -1702,13 +1769,54 @@ jobs:
           # La háptica no toca la sesión de audio (la música sigue sonando).
           if grep -nE 'AVAudioSession' Alma/ObturadorMoment.swift; then echo "::error file=Alma/ObturadorMoment.swift::La háptica del obturador no toca la sesión de audio (playsHapticsOnly)."; exit 1; fi
           grep -q 'playsHapticsOnly = true' Alma/ObturadorMoment.swift || { echo "::error file=Alma/ObturadorMoment.swift::La háptica del obturador no toca la sesión de audio (playsHapticsOnly)."; exit 1; }
-          # En Moments el disparador es el Obturador de goma; soltar pronto tira la toma; el marcador viaja con el Moment.
-          grep -q 'ObturadorMoment(grabando: camara.grabando' Alma/CamaraEnVivo.swift && grep -q 'O.alSoltar(Date().timeIntervalSince(d))' Alma/CamaraEnVivo.swift && grep -q 'camara.parar(tirar: true)' Alma/CamaraEnVivo.swift \
-            || { echo "::error file=Alma/CamaraEnVivo.swift::En Moments se graba manteniendo ObturadorMoment; un toque corto (ObturadorReglas.alSoltar) tira la toma."; exit 1; }
-          grep -q 'case moment(URL, fps: Double, toma: MomentoImagenReglas.Toma, marca: Double?)' Alma/CamaraEnVivo.swift && grep -q 'M.tramoPorMarcador(marca:' Alma/MomentoArmado.swift \
-            || { echo "::error file=Alma/MomentoArmado.swift::El Marcador del Moment viaja con el Moment y la revisión abre centrada en él (MomentsReglas.tramoPorMarcador)."; exit 1; }
+          # En Moments el disparador es el Obturador de goma, con dos modos (Juan, 16-dic-2026: «tenemos dos modos… con un tap, y
+          # la presión dejar presionado»): un toque graba 5 s solo con su conteo; dejar presionado corta al soltar, mínimo 1 s.
+          # Toque o presión lo decide la regla (ObturadorReglas.alLevantar), nunca la vista.
+          grep -q 'ObturadorMoment(grabando: c != nil, toque: camara.sostener.esToque' Alma/CamaraEnVivo.swift && grep -q 'switch ObturadorReglas.alLevantar(dura, por: s)' Alma/ObturadorReglas.swift \
+            && grep -q 'let tira = ObturadorReglas.alSoltar(dura) == .tirar' Alma/ObturadorReglas.swift && grep -q 'let n = O.conteo(camara.sostener.cuenta(' Alma/CamaraEnVivo.swift \
+            && grep -q 'self.cumplir(self.sostener.cumplio(t: CamaraEnVivo.ahora()), vuelta: vuelta)' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::En Moments, ObturadorMoment tiene dos modos (ObturadorReglas.alLevantar): un toque graba 5 s solo con el conteo (O.conteo); dejar presionado corta al soltar y, antes de 1 s, sigue hasta cumplirlo (sostener.cumplio)."; exit 1; }
+          if grep -nE 'umbralToque|alLevantar' Alma/ObturadorMoment.swift Alma/CamaraEnVivo.swift; then echo "::error file=Alma/CamaraEnVivo.swift::Toque o presión lo decide ObturadorReglas (umbralToque, alLevantar) dentro de Sostener.salir; la vista no lo sabe."; exit 1; fi
+          # El apretón con la cámara todavía abriendo no se pierde (ObturadorReglas.Pendiente).
+          grep -q 'didSet { if lista && !oldValue { cumplirPendiente() } }' Alma/CamaraEnVivo.swift && grep -q 'pendiente.apretar(m, t: Self.ahora())' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::Un apretón con la cámara todavía abriendo se guarda (ObturadorReglas.Pendiente) y se cumple al quedar lista."; exit 1; }
+          # Arreglo (Juan, 16-dic-2026: «Al momento que solté, siguió contando»): toda salida corta por una sola puerta
+          # (camara.salir → ObturadorReglas.Sostener.salir) y el stop nunca se manda mirando isRecording (ObturadorReglas.Parada).
+          [ "$(grep -c 'sostener.salir(' Alma/CamaraEnVivo.swift)" = "1" ] && grep -q 'salir(nil, por: .vistaSeFue)' Alma/CamaraEnVivo.swift \
+            && grep -q 'salirMoment(nil, por: .appSeFue)' Alma/CamaraEnVivo.swift && grep -q 'case .ended, .cancelled: c.evento(false)' Alma/CamaraEnVivo.swift \
+            && grep -q 'self.parada.empezoDeVerdad()' Alma/CamaraEnVivo.swift && grep -q 'override func willMove(toWindow' Alma/ObturadorMoment.swift && grep -q 'd.phase == .ended || d.phase == .cancelled' Alma/ObturadorMoment.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::Toda salida del Moment (soltar, cancelar, el dedo perdido, la Cámara que se va, la app que se va, el volumen cancelado) corta por camara.salir; el stop sale con ObturadorReglas.Parada."; exit 1; }
+          awk '/func parar\(tirar/,/^    }/' Alma/CamaraEnVivo.swift | grep -q 'if self.parada.parar(), self.salidaVideo.isRecording' \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::parar() pasa por ObturadorReglas.Parada: isRecording ya dice true antes de que la cámara grabe de verdad."; exit 1; }
+          grep -q 'case moment(URL, fps: Double, toma: MomentoImagenReglas.Toma, marca: Double?, corte: Double?)' Alma/CamaraEnVivo.swift && grep -q 'M.tramoPorMarcador(marca:' Alma/MomentoArmado.swift \
+            && grep -q 'hasta: moment.corte' Alma/MomentoArmado.swift \
+            || { echo "::error file=Alma/MomentoArmado.swift::El Marcador del Moment y el corte (donde se soltó) viajan con el Moment; la revisión abre centrada en el marcador (MomentsReglas.tramoPorMarcador) y no pasa del corte."; exit 1; }
+          # Juan, 16-dic-2026: el obturador en el punto de los mapas de calor de cada aparato (ObturadorReglas.lugar, que ambos
+          # acomodos usan) y el botón Momento mágico a las 4:30, que llama a la MISMA función que la presión fuerte: una sola
+          # entrada, momentoMagico() (ahí se colgará su efecto).
+          grep -q 'let lugar = O.lugar(ancho: ancho, alto: alto, aparato: aparato)' Alma/CamaraEnVivo.swift && grep -q 'disparador.position(x: CGFloat(l.x) - f.minX, y: CGFloat(l.y) - f.minY)' Alma/CamaraEnVivo.swift \
+            && grep -q 'let abajo = CGFloat(max(O.abajoMinimo, alto - l.y - O.lado / 2))' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::El obturador va donde dice ObturadorReglas.lugar (iPhone vertical: abajo al centro; de lado y en el iPad: borde derecho a media altura)."; exit 1; }
+          grep -q 'BotonMomentoMagico(activo: camara.sostener.enCurso) { momentoMagico() }' Alma/CamaraEnVivo.swift && grep -q 'marcar: { momentoMagico() })' Alma/CamaraEnVivo.swift \
+            && grep -q 'case .marcar: momentoMagico()' Alma/CamaraEnVivo.swift && [ "$(grep -c 'private func momentoMagico()' Alma/CamaraEnVivo.swift)" = "1" ] && ! grep -q 'marcarMoment' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::El Momento mágico es una sola función (momentoMagico) que llaman la presión fuerte, el botón y el volumen; no hay otra copia."; exit 1; }
           xcrun swiftc Alma/MomentsReglas.swift Alma/ObturadorReglas.swift Pruebas/Obturador/main.swift -o /tmp/obturador
           /tmp/obturador
+
+      # Juan, 16-dic-2026: «el encabezado debe de minimizarse para que se pueda ocultar… como un navigation bar invisible, para que…
+      # la imagen todavía se mire más hasta arriba»). En Moments el encabezado flota sobre la imagen, que sube hasta el borde de
+      # arriba (bajo la isla); se trae con un toque o deslizando desde arriba y se esconde solo. Lógica pura en
+      # EncabezadoMomentsReglas.
+      - name: Probar el encabezado de Moments
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'let arriba = CGFloat(E.imagenSube(camara.tipo, arriba: Double(g.safeAreaInsets.top)))' Alma/CamaraEnVivo.swift \
+            && grep -q 'encabezadoFlotante(fila, arriba: arriba)' Alma/CamaraEnVivo.swift && grep -q 'encabezadoFlotante(placa, arriba: arriba)' Alma/CamaraEnVivo.swift \
+            && grep -q 'if E.trae(dx: Double(v.translation.width), dy: Double(v.translation.height)) { traerEncabezado() }' Alma/CamaraEnVivo.swift \
+            && grep -q 'encabezado.vencio(v)' Alma/CamaraEnVivo.swift && grep -q 'encabezado.esconder()' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::En Moments el encabezado flota (encabezadoFlotante), la imagen sube hasta el borde (EncabezadoMomentsReglas.imagenSube), se trae con un toque o deslizando (E.trae) y se esconde solo o al grabar."; exit 1; }
+          xcrun swiftc Alma/MomentsReglas.swift Alma/EncabezadoMomentsReglas.swift Pruebas/EncabezadoMoments/main.swift -o /tmp/encabezado-moments
+          /tmp/encabezado-moments
 
       # Moments v3, T6 (Juan, 16-dic-2026: «qué deberíamos ir a grabar… Alma se va a la Island bar y desde ahí da sus
       # recomendaciones»): Moments te dice qué grabar, como el Modo creador. Alma mira 2 cuadros por segundo con Vision en el
@@ -1748,7 +1856,7 @@ jobs:
         run: |
           # Nunca en el archivo: son una capa de la vista. MomentoEfectos no toca la cámara, el videoComposition ni archivos, y el
           # armado del Moment (MomentoArmado, MomentoImagen) no los nombra.
-          if grep -nE 'AVCapture|AVAsset|VideoComposition|videoComposition|FileManager|write\(to' Alma/MomentoEfectos.swift Alma/MomentoEfectosReglas.swift Alma/MomentoSonido.swift; then echo "::error file=Alma/MomentoEfectos.swift::Los efectos al grabar son solo de la pantalla: no tocan la cámara, el videoComposition ni archivos (nunca quedan en el Moment)."; exit 1; fi
+          if grep -nE 'AVCapture|AVAsset|VideoComposition|videoComposition|FileManager|write\(to' Alma/MomentoEfectos.swift Alma/MomentoEfectosReglas.swift Alma/MomentoSonido.swift Alma/MomentoOlaCuadro.swift Alma/MomentoOla.metal; then echo "::error file=Alma/MomentoEfectos.swift::Los efectos al grabar son solo de la pantalla: no tocan la cámara, el videoComposition ni archivos (nunca quedan en el Moment)."; exit 1; fi
           if grep -nE 'MomentoEfectos|PuntosEfectos|MomentoSonido' Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/MomentoImagenReglas.swift; then echo "::error file=Alma/MomentoArmado.swift::El Moment se arma sin los efectos al grabar (la onda, el polvo y el sonido son solo de la pantalla)."; exit 1; fi
           # La capa va encima de toda la Cámara, con el centro del obturador y la imagen; el sonido va solo por MomentoSonido.
           grep -q '.overlayPreferenceValue(PuntosEfectos.self)' Alma/CamaraEnVivo.swift && grep -q 'MomentoEfectos(desde: d, soltado: efectosSoltado' Alma/CamaraEnVivo.swift \
@@ -1764,6 +1872,16 @@ jobs:
           # Liviano: una sola animación (un TimelineView que solo existe mientras hay efecto) y con «Reducir movimiento», sin onda ni viaje.
           [ "$(grep -c 'TimelineView(' Alma/MomentoEfectos.swift)" = "1" ] && grep -q 'accessibilityReduceMotion' Alma/MomentoEfectos.swift && grep -q 'reducir: sinMovimiento' Alma/MomentoEfectos.swift \
             || { echo "::error file=Alma/MomentoEfectos.swift::Los efectos van en un solo TimelineView y respetan «Reducir movimiento» (MomentoEfectosReglas con reducir)."; exit 1; }
+          # La ola de partículas (Juan, 16-dic-2026: mezcla de A y H): el shader recibe sus números de MomentoEfectosReglas.Ola.tokens
+          # (una sola fuente), los colores salen del cuadro de la cámara que CamaraEnVivo toma solo mientras hay efecto, y el
+          # Momento mágico se cuelga de momentoMagico() con su campanita.
+          grep -q 'ShaderLibrary.olaParticulas(' Alma/MomentoEfectos.swift && grep -q 'E.Ola.tokens' Alma/MomentoEfectos.swift && grep -q 'olaParticulas(float2 pos, SwiftUI::Layer' Alma/MomentoOla.metal \
+            && grep -q 'if cuadroOla.toca(ahora), let pb = CMSampleBufferGetImageBuffer(sb) { cuadroOla.tomar(pb) }' Alma/CamaraEnVivo.swift && grep -q 'camara.cuadroOla.encender(true)' Alma/CamaraEnVivo.swift \
+            && grep -q 'O.tocaCuadro(ahora: ahora, ultimo: ultimo, activo: activo)' Alma/MomentoOlaCuadro.swift \
+            && grep -A6 'private func momentoMagico()' Alma/CamaraEnVivo.swift | grep -q 'efectoMagico()' && grep -q 'MomentoSonido.shared.campana()' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/MomentoEfectos.swift::La ola de partículas usa ShaderLibrary.olaParticulas con MomentoEfectosReglas.Ola.tokens y el cuadro de CuadroOla (tomado solo mientras hay efecto, Ola.tocaCuadro); momentoMagico() llama a efectoMagico() con la campanita."; exit 1; }
+          # En el shader, los números del resorte y la ola llegan de tokens: ninguna constante de tiempo escrita a mano.
+          if grep -nE 'golpe = 0|cruza = |periodo = |caida = ' Alma/MomentoOla.metal; then echo "::error file=Alma/MomentoOla.metal::Los números de la ola llegan de MomentoEfectosReglas.Ola.tokens (una sola fuente)."; exit 1; fi
           # El golpe en la mano cae con el golpe grave del sonido y la onda.
           grep -q 'relativeTime: MomentoEfectosReglas.golpe' Alma/ObturadorMoment.swift || { echo "::error file=Alma/ObturadorMoment.swift::El golpe en la mano cae con el golpe grave del sonido (MomentoEfectosReglas.golpe)."; exit 1; }
           xcrun swiftc Alma/MomentoEfectosReglas.swift Pruebas/MomentoEfectos/main.swift -o /tmp/momento-efectos
@@ -1787,7 +1905,7 @@ jobs:
             || { echo "::error file=Alma/MomentoImagen.swift::La imagen propia del Moment junta los vecinos (MomentoImagenReglas.pesos y su máscara), afila según el zoom (nitidez), pone la curva cálida (coeficientes) y respeta el giro (hayQueGirar)."; exit 1; }
           # El Moment se lleva el zoom y la luz con que se grabó, y la noche baja los cuadros por segundo al instante (nunca
           # mientras graba) con MomentoImagenReglas.divisorParaLuz.
-          grep -q '.moment(u, fps: fps, toma: toma, marca: marca)' Alma/CamaraEnVivo.swift && grep -q 'toma: moment.toma)' Alma/MomentoArmado.swift \
+          grep -q '.moment(u, fps: fps, toma: toma, marca: marca, corte: fin.corte)' Alma/CamaraEnVivo.swift && grep -q 'toma: moment.toma, hasta: moment.corte)' Alma/MomentoArmado.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::El Moment se lleva su toma (zoom y luz) hasta el armado (MomentPorRevisar.toma)."; exit 1; }
           grep -q 'MomentoImagenReglas.divisorParaLuz(luzDivisor' Alma/CamaraEnVivo.swift && grep -q 'grabando: grabandoEnCola || salidaVideo.isRecording' Alma/CamaraEnVivo.swift \
             && grep -q 'dev.observe(\\.iso' Alma/CamaraEnVivo.swift \
@@ -1896,6 +2014,188 @@ jobs:
           [ "$(grep -c 'ASSETCATALOG_COMPILER_APPICON_NAME: AlmaRoca' project.yml)" = "1" ] && [ "$(grep -c 'ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon' project.yml)" = "2" ] \
             || { echo "::error file=project.yml::Solo la app Alma usa AlmaRoca; el App Clip y Jam Studio siguen con su AppIcon."; exit 1; }
           if awk '/^  AlmaClip:/,/^  JamStudio:/' project.yml | grep -q 'AlmaRoca'; then echo "::error file=project.yml::El App Clip no lleva el ícono nuevo (se decide aparte)."; exit 1; fi
+
+      # CLUBS › GRUPO PRIVADO (Juan, 16-dic-2026: «Ahorita desarrollemos»; Hub Decisiones 065 y 067). Clubs es el primer Módulo
+      # en su carpeta (Clubs/): solo usa el Núcleo común y pide lo de Alma por su Ventanilla (Alma/ClubsEnAlma.swift la contesta).
+      # Aquí: que no nombre las tripas de Alma ni de otro módulo, una sola roca (nada de dibujar otra), red solo en
+      # ClubsServidorNube (fase 2), una sola sesión de cámara (ClubsGrabador, T3) y nada a Fotos, el micrófono por TapSeguro,
+      # el tope de 30 s solo en ClubsGrabarReglas.tope, cinco seguidas como mucho (una sola regla), la entrada desde Alma, cada regla con su prueba y, la prueba de verdad,
+      # que Clubs/ compile SOLO con el Núcleo común (swiftc -typecheck con el SDK del iPhone).
+      - name: Probar Clubs
+        if: env.SUBIR != 'true'
+        run: |
+          PISTA="pídelo por la Ventanilla (Clubs/ClubsVentanilla.swift, contestada en Alma/ClubsEnAlma.swift) o bájalo al Núcleo común (Hub Decisión 065)"
+          sincom() { grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; }
+          if grep -rnwE 'Puente|VozNativa|AgenteVoz|RocaAlma|Navegador|ContentView|ModoCalle|LosCuatro[A-Za-z]*|IslaActividades|CamaraVista|CamaraEnVivo|GuiaCamino|Llave[A-Za-z]*|SesionAudio|SpotifyAlma|PushAlma|ClubsEnAlma' Clubs | sincom | grep .; then
+            echo "::error::Clubs es un Módulo: no nombra las tripas de Alma ni de otro módulo (una sola roca: nada de otra roca; el centro usa la cuenta de RocaPulso y RocaBrillo). $PISTA."; exit 1
+          fi
+          if grep -rnE 'URLSession|URLRequest|https?://|WKWebView' Clubs | grep -v '^Clubs/ClubsServidorNube[.]swift:' | sincom | grep .; then
+            echo "::error::La red de Clubs vive solo en ClubsServidorNube (fase 2): el resto habla con el protocolo ClubsServidor."; exit 1
+          fi
+          if grep -rn 'AVCaptureSession()' Clubs | grep -v '^Clubs/ClubsGrabador[.]swift:' | grep .; then
+            echo "::error::Clubs tiene una sola sesión de cámara (con voz), en ClubsGrabador (T3); la Cámara de Alma no se usa ni se toca."; exit 1
+          fi
+          GRAB="Clubs/ClubsGrabador"
+          [ -f "${GRAB}.swift" ] && [ "$(grep -c 'AVCaptureSession()' "${GRAB}.swift")" -eq 1 ] \
+            || { echo "::error file=${GRAB}.swift::Una sola sesión de cámara en Clubs, con video y voz: AVCaptureSession() una vez y solo en ClubsGrabador (T3)."; exit 1; }
+          # Grabar (T3): el audio de la app lo pide la Ventanilla (dentro de Alma, SesionAudio con su Quien .clubs); la sesión de
+          # cámara no lo toca; el texto se escribe solo en el teléfono; el botón no es un Button (TactoClubs lee cada UITouch).
+          if grep -rnE 'AVAudioSession|AVAudioRecorder|AVAudioEngine' Clubs | sincom | grep .; then
+            echo "::error::Clubs no toca el audio de la app: pídelo por la Ventanilla (tomarAudio / soltarAudio). $PISTA."; exit 1
+          fi
+          grep -q 'automaticallyConfiguresApplicationAudioSession = false' "${GRAB}.swift" \
+            && grep -q 'ventanilla.tomarAudio' Clubs/ClubsGrabarControl.swift && grep -q 'ventanilla.soltarAudio()' Clubs/ClubsGrabarControl.swift \
+            && grep -q 'SesionAudio.tomar(.clubs' Alma/ClubsEnAlma.swift && grep -q 'SesionAudio.soltar(.clubs)' Alma/ClubsEnAlma.swift \
+            || { echo "::error file=${GRAB}.swift::La cámara de Clubs no configura el audio (automaticallyConfiguresApplicationAudioSession = false): ClubsGrabarControl lo pide y lo suelta por la Ventanilla y Alma/ClubsEnAlma lo toma con SesionAudio (.clubs)."; exit 1; }
+          grep -q 'requiresOnDeviceRecognition = true' "${GRAB}.swift" && ! grep -rq 'requiresOnDeviceRecognition = false' Clubs \
+            && ! grep -rqE 'SFSpeechURLRecognitionRequest|URLSession' "${GRAB}.swift" \
+            || { echo "::error file=${GRAB}.swift::Lo que dices en una nota se escribe solo en el teléfono (requiresOnDeviceRecognition = true): la voz nunca sale."; exit 1; }
+          if awk '/^struct ClubsObturador/,/^}/' Clubs/ClubsGrabarVista.swift | grep -nE 'Button[ ({]|onTapGesture|onLongPressGesture'; then
+            echo "::error file=Clubs/ClubsGrabarVista.swift::El botón de grabar no es un Button ni un gesto de SwiftUI: lo toca TactoClubs (UIKit lee cada UITouch: mantener, deslizar para cancelar, soltar)."; exit 1
+          fi
+          grep -q 'TactoClubs(' Clubs/ClubsGrabarVista.swift && grep -q 'override func touchesBegan' Clubs/ClubsGrabarVista.swift \
+            && grep -q 'override func touchesCancelled' Clubs/ClubsGrabarVista.swift \
+            || { echo "::error file=Clubs/ClubsGrabarVista.swift::El botón de grabar lee cada UITouch con TactoClubs (apretar, mover, soltar y el toque cortado por iOS)."; exit 1; }
+          for k in NSCameraUsageDescription NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription; do
+            awk '/^  Alma:/{f=1;next} f&&/^  [A-Za-z]/{f=0} f' project.yml | grep -qE "^ +${k}:.*Clubs" \
+              || { echo "::error file=project.yml::${k} dice para qué usa Clubs la cámara, el micrófono y el texto de la voz (T3)."; exit 1; }
+          done
+          if grep -rnE 'PHPhotoLibrary|UIImageWriteToSavedPhotosAlbum|UISaveVideoAtPathToSavedPhotosAlbum|installTap|Keychain|SecItem|sa_auth|script[.]google' Clubs | sincom | grep .; then
+            echo "::error::En Clubs nada va a Fotos, el micrófono se escucha por TapSeguro (pídelo por la Ventanilla) y no hay llaves ni sesión de Alma. $PISTA."; exit 1
+          fi
+          # La Reunión del grupo (T6) agrega al calendario con la hoja de EventKitUI (EKEventEditViewController), que desde iOS 17
+          # no pide permiso: ni Clubs ni Alma piden leer o escribir el calendario. Y la hoja vive en la tarjeta de la Reunión.
+          if grep -rnE 'requestFullAccessToEvents|requestWriteOnlyAccessToEvents|requestAccess\(to: *[.]event' Alma Clubs | sincom | grep .; then
+            echo "::error::Para agregar al calendario usa la hoja de EventKitUI (ClubsHojaCalendario en Clubs/ClubsReunionVista.swift), que no pide permiso: nada de pedir acceso al calendario."; exit 1
+          fi
+          grep -q 'EKEventEditViewController()' Clubs/ClubsReunionVista.swift \
+            || { echo "::error file=Clubs/ClubsReunionVista.swift::«Agregar a mi calendario» abre la hoja del calendario del iPhone ya llena (EKEventEditViewController), sin pedir permiso."; exit 1; }
+          grep -qE '^    static let tope: Double = 30$' Clubs/ClubsGrabarReglas.swift \
+            || { echo "::error file=Clubs/ClubsGrabarReglas.swift::Una nota dura lo que la persona grabe, con tope de 30 s (Juan, 16-dic-2026: «Vamos a ponerle treinta segundos»): ClubsGrabarReglas.tope = 30."; exit 1; }
+          # Cinco seguidas (Juan, 16-dic-2026): una sola regla (ClubsGrabarReglas.puedePoner), preguntada en un solo lugar
+          # (ClubsGrupoEstado.puedoPoner) por el botón, la foto y el texto; las líneas de captura no son notas y no entran.
+          grep -qE '^    static let seguidas = 5$' Clubs/ClubsGrabarReglas.swift \
+            && grep -q 'var puedoPoner: Bool { ClubsGrabarReglas.puedePoner(notas, yo: grupo.yo?.id) }' Clubs/ClubsGrupoEstado.swift \
+            && grep -q 'guard let e = estado, !e.puedoPoner else { return true }' Clubs/ClubsGrabarControl.swift \
+            && grep -q 'ClubsGrabarBarra(control: estado.grabar, apagado: !estado.puedoPoner)' Clubs/ClubsGrabarVista.swift \
+            || { echo "::error file=Clubs/ClubsGrabarReglas.swift::Cinco seguidas como mucho (Juan, 16-dic-2026): ClubsGrabarReglas.seguidas = 5 y puedePoner, preguntada solo por ClubsGrupoEstado.puedoPoner (con las notas, nunca las capturas); ClubsGrabarControl.puedoPoner y ClubsGrabarVista la usan."; exit 1; }
+          if grep -rn 'puedePoner(' Clubs | grep -vE '^Clubs/(ClubsGrabarReglas|ClubsGrupoEstado)[.]swift:' | sincom | grep .; then
+            echo "::error::Las cinco seguidas se preguntan solo con ClubsGrupoEstado.puedoPoner: no llames a ClubsGrabarReglas.puedePoner desde otro lugar."; exit 1
+          fi
+          if grep -nE '(let|var) seguidas\b' Clubs/*.swift | grep -v '^Clubs/ClubsGrabarReglas[.]swift:' | sincom | grep .; then
+            echo "::error::El número de seguidas vive solo en ClubsGrabarReglas.seguidas: úsalo, no escribas otro."; exit 1
+          fi
+          if grep -rnE '(let|var) tope\b' Clubs | grep -v '^Clubs/ClubsGrabarReglas[.]swift:' | sincom | grep .; then
+            echo "::error::El tope de una nota vive solo en ClubsGrabarReglas.tope: úsalo, no escribas otro."; exit 1
+          fi
+          # Un solo bucle de animación en Clubs (T2): el TimelineView de ClubsEscena, que se apaga en reposo; el centro se mueve
+          # con la gelatina de la roca (RocaPulso.Gelatina), nunca con una copia.
+          n=$(grep -rnE 'TimelineView\(|CADisplayLink' Clubs | sincom | grep -c . || true)
+          [ "$n" -le 1 ] && grep -q 'paused: !mov.vivo' Clubs/ClubsOrbitasVista.swift \
+            || { echo "::error file=Clubs/ClubsOrbitasVista.swift::Un solo bucle de animación en Clubs (hay $n): mueve lo nuevo con ClubsMovimiento (el TimelineView de ClubsEscena, pausado en reposo)."; exit 1; }
+          if grep -rnE 'class [A-Za-z]*Gelatina|func jPaso|RocaTokens[.]Gelatina[.](resorte|amortiguacion|golpe|sube|baja)\b' Clubs | sincom | grep .; then
+            echo "::error::El centro de Clubs reacciona con la gelatina de la roca (RocaPulso.Gelatina, por ClubsCentroReglas.voz): no la copies."; exit 1
+          fi
+          # Escuchar (T4): el reproductor pide y suelta el audio por la Ventanilla y pregunta una sola cosa antes de sonar,
+          # ventanilla.puedoSonar(), cuyos motivos (la llamada con Alma y la pantalla que se graba) se juntan en
+          # ClubsColaReglas.puedeSonar, dentro de Alma y fuera. Lo del grupo no sale: el video va en un AVPlayerLayer, sin
+          # pantalla completa, AirPlay ni PiP, y nada se comparte, se copia, se arrastra ni se selecciona.
+          REP="Clubs/ClubsReproductor.swift"
+          grep -q 'ventanilla.tomarAudio' "$REP" && grep -q 'ventanilla.soltarAudio()' "$REP" && grep -q 'ventanilla.puedoSonar()' "$REP" \
+            && grep -q 'allowsExternalPlayback = false' "$REP" && grep -q 'AVPlayerLayer' "$REP" \
+            || { echo "::error file=${REP}::El reproductor de Clubs pide y suelta el audio por la Ventanilla (tomarAudio / soltarAudio), pregunta ventanilla.puedoSonar() antes de sonar y muestra el video en un AVPlayerLayer sin AirPlay (allowsExternalPlayback = false)."; exit 1; }
+          grep -q 'ClubsColaReglas.puedeSonar(enLlamada: VozNativa.enLlamadaAhora, pantallaGrabada: ClubsPantalla.seGraba)' Alma/ClubsEnAlma.swift \
+            && grep -q 'ClubsColaReglas.puedeSonar(enLlamada: false, pantallaGrabada: ClubsPantalla.seGraba)' Clubs/ClubsVentanilla.swift \
+            || { echo "::error file=Alma/ClubsEnAlma.swift::Una sola forma de no sonar: puedoSonar de la Ventanilla, con sus motivos en ClubsColaReglas.puedeSonar (la llamada con Alma y la pantalla que se graba). Un motivo nuevo entra ahí, no por otra vía."; exit 1; }
+          if grep -rnE 'AVPlayerViewController|AVPictureInPictureController|VideoPlayer\(|AVRoutePickerView|ShareLink|UIActivityViewController|UIPasteboard|textSelection\(\.enabled\)|\.onDrag\b|\.draggable\(' Clubs | sincom | grep .; then
+            echo "::error::Lo del grupo no sale del teléfono: video en un AVPlayerLayer (sin pantalla completa, AirPlay ni PiP), sin compartir, copiar, arrastrar ni seleccionar texto (Clubs, capa privada)."; exit 1
+          fi
+          # La entrada desde Alma: el menú ({ accion: "clubs" }), alma://clubs y «clubs» en el estado (el Hub la muestra solo así).
+          grep -q 'case "clubs":' Alma/Puente.swift && grep -q 'host?.lowercased() == "clubs"' Alma/AlmaApp.swift \
+            && grep -q '"clubs": true' Alma/VozNativa.swift && grep -q 'ClubsVista(ventanilla: ClubsEnAlma.shared)' Alma/ContentView.swift \
+            || { echo "::error file=Alma/ClubsEnAlma.swift::Clubs se abre desde el menú (Puente: case clubs), con alma://clubs (AlmaApp) y la app lo avisa en su estado (\"clubs\": true en VozNativa); ContentView lo pone a pantalla completa con la Ventanilla de Alma."; exit 1; }
+          awk '/^  Alma:/{f=1;next} f&&/^  [A-Za-z]/{f=0} f' project.yml | grep -qE '^      - Clubs$' \
+            || { echo "::error file=project.yml::El target Alma compila la carpeta Clubs (sources: - Clubs)."; exit 1; }
+          # Cada regla de Clubs con su prueba, nombrada aquí.
+          for f in Clubs/*Reglas[.]swift; do
+            algo="$(basename "$f" | sed -E 's/^Clubs//; s/Reglas[.]swift$//')"
+            prueba="Pruebas/Clubs${algo}/main"
+            [ -f "${prueba}.swift" ] && grep -q "${prueba}[.]swift" .github/workflows/testflight.yml \
+              || { echo "::error file=$f::Cada regla de Clubs lleva su prueba (${prueba}.swift) y se compila en «Probar Clubs»."; exit 1; }
+          done
+          # T5 · Moments en el grupo (spec A.10): lo del grupo no sale del grupo; la hoja de Moments va dentro del grupo (ClubsPrivado),
+          # sus videos mudos con AVPlayerLayer; compartir va solo de Moments al grupo por la Puerta a Clubs, guardado en el teléfono
+          # con protección completa y fuera de la copia de seguridad; Moments solo conoce el protocolo de la Puerta.
+          if grep -rnE 'AVPlayerViewController|AVPictureInPicture|ShareLink|UIActivityViewController|UIDocumentInteractionController|UIPasteboard|textSelection\(\.enabled\)|\.onDrag\b|\.draggable\b|fileExporter' Clubs | sincom | grep .; then
+            echo "::error::Lo del grupo no sale del grupo (spec A.10): video con AVPlayerLayer (nunca AVPlayerViewController ni PiP) y nada de compartir, copiar, arrastrar ni exportar. Compartir va solo de Moments al grupo (Clubs/ClubsPuerta.swift)."; exit 1
+          fi
+          if grep -nE '[.](sheet|fullScreenCover|popover)[(]' Clubs/ClubsGrupoVista.swift | sincom | grep .; then
+            echo "::error file=Clubs/ClubsGrupoVista.swift::Lo que se abre encima del grupo va dentro de él, en ClubsPrivado { } (los Moments: ClubsHojaMoments), nunca en otra presentación que quede fuera de la Capa privada."; exit 1
+          fi
+          MG=Clubs/ClubsMomentsGrupoVista.swift
+          grep -q 'ClubsHojaMoments(estado: estado)' Clubs/ClubsGrupoVista.swift && grep -q 'ClubsPrivado {' "$MG" \
+            && grep -q 'p.isMuted = true' "$MG" && grep -q 'p.allowsExternalPlayback = false' "$MG" && grep -q 'layerClass: AnyClass { AVPlayerLayer.self }' "$MG" \
+            && ! grep -nE 'isMuted = false|[.]volume = ' "$MG" | sincom | grep -q . \
+            || { echo "::error file=$MG::La hoja de Moments va dentro de ClubsPrivado y no toca el audio: sus videos con AVPlayerLayer, isMuted = true y allowsExternalPlayback = false (la nota del grupo sigue sonando)."; exit 1; }
+          grep -q 'completeFileProtection' Clubs/ClubsPuerta.swift && grep -q 'FileProtectionType.complete' Clubs/ClubsPuerta.swift && grep -q 'isExcludedFromBackup = true' Clubs/ClubsPuerta.swift \
+            || { echo "::error file=Clubs/ClubsPuerta.swift::Lo que Clubs guarda en el teléfono va a Application Support/Clubs con protección completa y fuera de la copia de seguridad."; exit 1; }
+          if grep -nE '\bClubs[A-Z][A-Za-z]*' Alma/MomentoEscoger.swift Alma/MomentoArmado.swift | sincom | grep .; then
+            echo "::error file=Alma/MomentoEscoger.swift::Moments solo conoce el protocolo de la Puerta a Clubs (PuertaAClubs, PuertasAClubs.abierta): nada de Clubs/ (Hub Decisión 065)."; exit 1
+          fi
+          grep -q 'if let puerta = PuertasAClubs.abierta' Alma/MomentoEscoger.swift && grep -q 'CompartirEnUnGrupo(activo:' Alma/MomentoArmado.swift && grep -q 'try puerta.compartir(moment: u' Alma/MomentoArmado.swift \
+            || { echo "::error file=Alma/MomentoEscoger.swift::«Compartir en un grupo» solo sale si hay Puerta a Clubs (PuertasAClubs.abierta) y comparte el Moment armado por ella."; exit 1; }
+          NUCLEO="Alma/TemaReglas.swift Alma/Tema.swift Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/AudioCalle.swift Alma/SesionAudioReglas.swift"
+          for f in $NUCLEO; do [ -f "$f" ] || { echo "::error::Falta $f del Núcleo común de Clubs."; exit 1; }; done
+          # La prueba de verdad: Clubs/ con el Núcleo común y una Ventanilla de prueba, nada más. Si no compila: $PISTA.
+          xcrun --sdk iphonesimulator swiftc -typecheck -target arm64-apple-ios17.0-simulator Clubs/*.swift $NUCLEO Pruebas/ClubsModulo/main.swift
+          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsServidor.swift Clubs/ClubsServidorEjemplo.swift Clubs/ClubsGrabarReglas.swift Clubs/ClubsReunionReglas.swift Clubs/ClubsCarpetaReglas.swift Pruebas/ClubsModelo/main.swift -o /tmp/clubs-modelo
+          /tmp/clubs-modelo
+          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsGrabarReglas.swift Pruebas/ClubsGrabar/main.swift -o /tmp/clubs-grabar
+          /tmp/clubs-grabar
+          xcrun swiftc Clubs/ClubsTranscribirReglas.swift Pruebas/ClubsTranscribir/main.swift -o /tmp/clubs-transcribir
+          /tmp/clubs-transcribir
+          xcrun swiftc Alma/RocaTokens.swift Clubs/ClubsModelo.swift Clubs/ClubsServidor.swift Clubs/ClubsServidorEjemplo.swift Clubs/ClubsGrabarReglas.swift Clubs/ClubsReunionReglas.swift Clubs/ClubsCarpetaReglas.swift Clubs/ClubsOrbitasReglas.swift Pruebas/ClubsOrbitas/main.swift -o /tmp/clubs-orbitas
+          /tmp/clubs-orbitas
+          xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Clubs/ClubsCentroReglas.swift Pruebas/ClubsCentro/main.swift -o /tmp/clubs-centro
+          /tmp/clubs-centro
+          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsColaReglas.swift Pruebas/ClubsCola/main.swift -o /tmp/clubs-cola
+          /tmp/clubs-cola
+          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsMomentsGrupoReglas.swift Pruebas/ClubsMomentsGrupo/main.swift -o /tmp/clubs-moments-grupo
+          /tmp/clubs-moments-grupo
+          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsReunionReglas.swift Pruebas/ClubsReunion/main.swift -o /tmp/clubs-reunion
+          /tmp/clubs-reunion
+          # T18 · La Carpeta del grupo (elección de Juan, 16-dic-2026): a dónde va cada cosa, el abanico, los filtros y la cámara.
+          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsServidor.swift Clubs/ClubsServidorEjemplo.swift Clubs/ClubsGrabarReglas.swift Clubs/ClubsReunionReglas.swift Clubs/ClubsCarpetaReglas.swift Pruebas/ClubsCarpeta/main.swift -o /tmp/clubs-carpeta
+          /tmp/clubs-carpeta
+          # T12 · Capa privada del grupo (supuestos S12 y S13; Hub Decisión 067): todo lo del grupo va dentro de ClubsPrivado (la
+          # capa segura, el tapado al grabar la pantalla y en el selector de apps, el aviso de captura) y nada sale del grupo.
+          SALIDA="Clubs no deja sacar nada del grupo: Decisión 067"
+          if grep -rnE 'allowsPictureInPicturePlayback *= *true|UIActivityViewController|PHPhotoLibrary|UIPasteboard|textSelection\(\.enabled\)' Clubs | sincom | grep .; then
+            echo "::error::${SALIDA} (sin PiP, compartir, Fotos, portapapeles ni texto seleccionable). La única salida es agregar la Reunión del grupo al calendario."; exit 1
+          fi
+          for f in $(grep -rlE '\bAVPlayer\(' Clubs); do
+            [ "$(grep -cE 'allowsExternalPlayback = false' "$f")" -ge "$(grep -cE '\bAVPlayer\(' "$f")" ] \
+              || { echo "::error file=$f::Cada AVPlayer( de Clubs va con allowsExternalPlayback = false (sin AirPlay ni pantalla externa): ${SALIDA}."; exit 1; }
+          done
+          for f in Clubs/*.swift; do
+            awk -v f="$f" '/^[[:space:]]*\/\//{next} /[.](sheet|fullScreenCover|popover)[(]/{if ($0 !~ /ClubsPrivado/) {p=FNR}; next} p {if ($0 !~ /ClubsPrivado/) {print f":"p; mal=1}; p=0} END{exit mal}' "$f" \
+              || { echo "::error file=$f::Lo que se abre encima del grupo (.sheet, .fullScreenCover, .popover) es otra presentación: ponlo dentro de ClubsPrivado { … } (en la misma línea o en la siguiente)."; exit 1; }
+          done
+          PRIV=Clubs/ClubsPrivado.swift
+          grep -q 'isSecureTextEntry = true' "$PRIV" && grep -q 'ClubsPrivadoReglas.capaSegura(' "$PRIV" && grep -q 'ClubsPantalla.seGraba' "$PRIV" \
+            && grep -q 'userDidTakeScreenshotNotification' "$PRIV" && grep -q 'willResignActiveNotification' "$PRIV" \
+            && ! grep -nE 'fatalError|try!|as! ' "$PRIV" | sincom | grep -q . \
+            || { echo "::error file=$PRIV::ClubsPrivado monta el grupo en la capa segura (isSecureTextEntry, buscada por su capa con ClubsPrivadoReglas.capaSegura), lo tapa al grabar la pantalla (ClubsPantalla.seGraba) y en el selector de apps, avisa la captura, y sin capa sigue sin ella: nada que haga caer la app (fatalError, try!, as!)."; exit 1; }
+          grep -q 'ClubsPrivado(alCapturar:' Clubs/ClubsGrupoVista.swift \
+            || { echo "::error file=Clubs/ClubsGrupoVista.swift::La pantalla del grupo va entera dentro de ClubsPrivado(alCapturar:) { … } (Capa privada, T12)."; exit 1; }
+          if grep -rnE 'class [A-Za-z]*(Pausa|Pausar)[A-Za-z]*|func pausarPorGrabacion|isCaptured' Clubs | sincom | grep .; then
+            echo "::error::Al grabar la pantalla la nota para por la única forma de no sonar (ventanilla.puedoSonar con ClubsPantalla.seGraba en ClubsColaReglas.puedeSonar): no inventes otra pausa."; exit 1
+          fi
+          grep -q 'ClubsDisco.preparar(carpeta)' Clubs/ClubsServidorEjemplo.swift && grep -q 'FileProtectionType.complete' Clubs/ClubsServidor.swift \
+            && grep -q 'isExcludedFromBackup = true' Clubs/ClubsServidor.swift && grep -q 'completeFileProtection' Clubs/ClubsGrabarControl.swift \
+            || { echo "::error file=Clubs/ClubsServidor.swift::Lo que Clubs guarda va a Application Support/Clubs con protección completa y fuera de la copia de seguridad (ClubsDisco.preparar)."; exit 1; }
+          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsColaReglas.swift Clubs/ClubsPrivadoReglas.swift Pruebas/ClubsPrivado/main.swift -o /tmp/clubs-privado
+          /tmp/clubs-privado
 
       - name: Generar el proyecto (XcodeGen)
         run: |

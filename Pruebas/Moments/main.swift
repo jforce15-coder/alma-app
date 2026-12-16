@@ -58,42 +58,65 @@ revisa(M.fpsMoment(M.Formato(ancho: 1280, alto: 720, fps: 480)) == 240 && M.fpsM
 revisa(M.factorLento(fps: 240) == 8 && M.factorLento(fps: 120) == 4 && M.factorLento(fps: 60) == 2 && M.factorLento(fps: 30) == 1, "240 → 8 veces más lento; 120 → 4")
 revisa(M.factorLento(fps: 24) == 1 && M.factorLento(fps: 1000) == 8, "nunca más rápido que normal ni más de 8 veces")
 revisa(M.factorLento(fps: 239.9) == 8 && M.factorLento(fps: 119.8) == 4, "una toma que dice 239,9 sigue siendo ×8 (un cuadro grabado por cuadro del Moment)")
-let c = M.tramoCentral(duracion: 5)
-revisa(cerca(c.inicio, 1.9) && cerca(c.fin, 3.1), "el tramo del centro de un Moment de 5 s: 1,9 a 3,1")
-revisa(cerca(M.tramoCentral(duracion: 0.8).largo, 0.8), "una toma más corta que el tramo: entera")
-let mv = M.moverTramo(inicio: 4.5, duracion: 5)
+let c = M.tramoCentral(duracion: 5, largo: 1.2)
+revisa(cerca(c.inicio, 1.9) && cerca(c.fin, 3.1), "el tramo del centro de 1,2 s en una toma de 5 s: 1,9 a 3,1")
+revisa(cerca(M.tramoLento, 0.625), "el tramo de fábrica a 240: 0,625 s (×8 = 5 s)")
+revisa(cerca(M.tramoCentral(duracion: 0.8, largo: 1.2).largo, 0.8), "una toma más corta que el tramo: entera")
+let mv = M.moverTramo(inicio: 4.5, largo: 1.2, duracion: 5)
 revisa(cerca(mv.inicio, 3.8) && cerca(mv.fin, 5), "arrastrar el tramo al final: se queda dentro")
 revisa(M.moverTramo(inicio: -1, duracion: 5).inicio == 0, "arrastrar al inicio: desde 0")
 
 // 5 s muestreados cada 0,1 s: el movimiento fuerte entre 0,5 y 1,5 s.
 var mov = [Double](repeating: 0.001, count: 49)
 for k in 5 ..< 15 { mov[k] = 0.08 }
-let t = M.tramoPorDefecto(movimiento: mov, paso: 0.1, duracion: 5)
+let t = M.tramoPorDefecto(movimiento: mov, paso: 0.1, duracion: 5, largo: 1.2)
 revisa(cerca(t.inicio, 0.4) && cerca(t.fin, 1.6), "el tramo por defecto: donde más se mueve, con el movimiento al centro")
 var fin = [Double](repeating: 0.001, count: 50)
 for k in 46 ..< 50 { fin[k] = 0.2 }
-let tf = M.tramoPorDefecto(movimiento: fin, paso: 0.1, duracion: 5)
-revisa(cerca(tf.fin, 5) && cerca(tf.largo, M.tramoLento), "movimiento al final: el tramo llega al final y no se sale")
-let quieto = M.tramoPorDefecto(movimiento: [Double](repeating: 0.001, count: 49), paso: 0.1, duracion: 5)
+let tf = M.tramoPorDefecto(movimiento: fin, paso: 0.1, duracion: 5, largo: 1.2)
+revisa(cerca(tf.fin, 5), "movimiento al final: el tramo llega al final y no se sale")
+revisa(cerca(tf.fin, 5) && cerca(tf.largo, 1.2), "(con el largo que se le pida)")
+let quieto = M.tramoPorDefecto(movimiento: [Double](repeating: 0.001, count: 49), paso: 0.1, duracion: 5, largo: 1.2)
 revisa(quieto == c, "si nada se mueve: el tramo del centro")
-revisa(M.tramoPorDefecto(movimiento: [], paso: 0.1, duracion: 5) == c, "sin muestras: el tramo del centro")
+revisa(M.tramoPorDefecto(movimiento: [], paso: 0.1, duracion: 5, largo: 1.2) == c, "sin muestras: el tramo del centro")
+let t240 = M.tramoPorDefecto(movimiento: mov, paso: 0.1, duracion: 5, largo: M.largoTramo(duracion: 5, fps: 240))
+revisa(cerca(t240.largo, 0.625) && t240.inicio >= 0.4 && t240.fin <= 1.6 + 1e-9, "a 240 el tramo mide 0,625 s y cae donde más se mueve")
 revisa(cerca(M.diferencia([0, 0, 255, 255], [0, 0, 0, 0]), 0.5) && M.diferencia([9, 9], [9, 9]) == 0 && M.diferencia([], []) == 0, "la diferencia entre dos cuadros, de 0 a 1")
 
 // MARK: - El Moment armado
 
 // Juan, 16-dic-2026: «solo se deben ver los momentos en slow motion… Solo se reproduce y se guarda lo que se guarde como moment».
+// Y (arreglo, 16-dic-2026): «siempre la reproducción tiene que ser de 5 segundos. Si no, tenemos que alargar el video».
 let p = M.plan(duracion: 5, tramo: M.Tramo(inicio: 1.9, fin: 3.1), fps: 240)
-revisa(p.factor == 8 && cerca(p.lentoFinal, 9.6) && cerca(p.duracionFinal, 9.6), "el Moment es solo el tramo: 1,2 s a 240 → 9,6 s en lento, nada en tiempo real")
+revisa(p.factor == 8 && cerca(p.lentoFinal, 5) && cerca(p.duracionFinal, 5), "a 240: el tramo de 0,625 s ×8 → 5 s en lento, nada en tiempo real")
+revisa(cerca(p.tramo.inicio, 2.1875) && cerca(p.tramo.fin, 2.8125), "el tramo toma su largo de 5 s con el mismo centro que traía (2,5)")
 let p120 = M.plan(duracion: 5, tramo: M.Tramo(inicio: 0, fin: 1.2), fps: 120)
-revisa(cerca(p120.duracionFinal, 4.8), "a 120: 1,2 s → 4,8 s en lento")
+revisa(cerca(p120.duracionFinal, 5) && p120.factor == 4 && cerca(p120.tramo.largo, 1.25), "a 120: 1,25 s ×4 → 5 s")
 revisa(cerca(p.duracion, 5), "el plan recuerda lo que dura la toma (para la barrita)")
 let fuera = M.plan(duracion: 5, tramo: M.Tramo(inicio: 4.5, fin: 5.7), fps: 240).tramo
-revisa(cerca(fuera.inicio, 3.8) && cerca(fuera.fin, 5), "el plan corrige un tramo que se sale")
-revisa(cerca(M.tiempoGrabado(enFinal: 0, p), 1.9), "el Moment empieza donde empieza el tramo")
-revisa(cerca(M.tiempoGrabado(enFinal: 4.8, p), 2.5), "a mitad del Moment, a mitad del tramo grabado")
-revisa(cerca(M.tiempoGrabado(enFinal: 9.6, p), 3.1), "al final del Moment, el final del tramo")
-revisa(cerca(M.tiempoGrabado(enFinal: 50, p), 3.1) && cerca(M.tiempoGrabado(enFinal: -1, p), 1.9), "nunca se sale del tramo")
+revisa(cerca(fuera.fin, 5) && cerca(fuera.largo, 0.625), "el plan corrige un tramo que se sale")
+revisa(cerca(M.tiempoGrabado(enFinal: 0, p), 2.1875), "el Moment empieza donde empieza el tramo")
+revisa(cerca(M.tiempoGrabado(enFinal: 2.5, p), 2.5), "a mitad del Moment, a mitad del tramo grabado")
+revisa(cerca(M.tiempoGrabado(enFinal: 5, p), 2.8125), "al final del Moment, el final del tramo")
+revisa(cerca(M.tiempoGrabado(enFinal: 50, p), 2.8125) && cerca(M.tiempoGrabado(enFinal: -1, p), 2.1875), "nunca se sale del tramo")
 revisa(cerca(M.tiempoGrabado(enFinal: 1.0 / 30, p) - M.tiempoGrabado(enFinal: 0, p), 1.0 / 240), "cada cuadro del Moment (1/30 s) es un cuadro grabado (1/240 s)")
+// Lo que Juan vio: una toma corta (o con pocos cuadros) se veía como un pedacito rápido. Ahora: toda duración grabada y todos
+// los cuadros por segundo dan 5 s en pantalla, y nunca más rápido que la realidad.
+var siempre5 = true, nuncaRapido = true
+for fps in [24.0, 30, 60, 119.8, 120, 239.9, 240] {
+    for dur in [0.4, 0.6, 1.0, 1.3, 2.0, 2.6, 3.7, 4.99, 5.0] {
+        let q = M.plan(duracion: dur, tramo: M.tramoCentral(duracion: dur), fps: fps)
+        if !cerca(q.duracionFinal, 5, 1e-6) { siempre5 = false; print("  no da 5 s: \(dur) s a \(fps) → \(q.duracionFinal)") }
+        if q.factor < 1 || q.tramo.largo > dur + 1e-9 || q.tramo.inicio < -1e-9 { nuncaRapido = false }
+    }
+}
+revisa(siempre5, "cualquier toma (0,4 a 5 s, de 24 a 240 cuadros): el Moment dura siempre 5 s")
+revisa(nuncaRapido, "y nunca se acelera ni se sale de la toma")
+let corta = M.plan(duracion: 0.6, tramo: M.tramoCentral(duracion: 0.6), fps: 240)
+revisa(cerca(corta.tramo.largo, 0.6) && cerca(corta.factor, 5 / 0.6), "0,6 s grabados a 240: la toma entera, estirada ×8,3 hasta 5 s")
+let pocos = M.plan(duracion: 1.0, tramo: M.tramoCentral(duracion: 1.0), fps: 30)
+revisa(cerca(pocos.factor, 5) && cerca(pocos.duracionFinal, 5), "1 s grabado a 30 cuadros: ×5 hasta 5 s (antes salía 1 s en tiempo real)")
+revisa(cerca(M.largoTramo(duracion: 5, fps: 240), 0.625) && cerca(M.largoTramo(duracion: 5, fps: 60), 2.5) && cerca(M.largoTramo(duracion: 0.3, fps: 240), 0.3), "el largo del tramo: 0,625 s a 240, 2,5 s a 60; la toma entera si es más corta")
 
 // MARK: - Grabando
 
@@ -108,15 +131,16 @@ revisa(M.topeVisible(.moments) == 3 && M.topeVisible(.foto) == 10, "en Moments e
 revisa(M.maximoDispositivo(maximo: 123, base: 2, tope: M.topeVisible(.moments)) == 6, "×3 visible con gran angular es el factor 6")
 revisa(M.marcas(base: 2, maximoVisible: 3, tipo: .moments) == [0.5, 1, 2, 3], "Moments: ×0,5 · ×1 · ×2 · ×3")
 revisa(M.marcas(base: 1, maximoVisible: 2.5, tipo: .moments) == [1, 2], "×3 no sale si la cámara no llega")
-revisa(M.comoSeUsa(.moments, grabando: false) == "Pulsa y mantén · hasta 5 s · después escoge tu Moment", "la línea chiquita de cómo se usa (Moments v3: pulsa y mantén)")
+revisa(M.comoSeUsa(.moments, grabando: false) == "Toca: 5 s · o mantén y suelta · luego escoge tu Moment", "la línea chiquita de cómo se usa (los dos modos: toque y dejar presionado)")
 revisa(M.comoSeUsa(.moments, grabando: true) == nil && M.comoSeUsa(.foto, grabando: false) == nil, "solo en Moments y sin grabar")
 // Moments v3, T2: el Marcador del Moment manda el tramo (centrado en la marca, dentro de la toma). El volumen está en Pruebas/Obturador.
-let tmk = M.tramoPorMarcador(marca: 2.5, duracion: 5)
+let tmk = M.tramoPorMarcador(marca: 2.5, duracion: 5, largo: 1.2)
 revisa(cerca(tmk.inicio, 1.9) && cerca(tmk.fin, 3.1), "con marcador, el tramo queda centrado en él")
-let tm0 = M.tramoPorMarcador(marca: 0.2, duracion: 5)
+let tm0 = M.tramoPorMarcador(marca: 0.2, duracion: 5, largo: 1.2)
 revisa(cerca(tm0.inicio, 0) && cerca(tm0.fin, 1.2), "una marca al principio no saca el tramo de la toma")
-revisa(cerca(M.tramoPorMarcador(marca: 4.9, duracion: 5).fin, 5) && cerca(M.tramoPorMarcador(marca: 4.9, duracion: 5).largo, 1.2), "ni una marca al final")
-revisa(cerca(M.tramoPorMarcador(marca: 0.5, duracion: 0.8).largo, 0.8), "en una toma más corta que el tramo, toda la toma")
+revisa(cerca(M.tramoPorMarcador(marca: 4.9, duracion: 5, largo: 1.2).fin, 5) && cerca(M.tramoPorMarcador(marca: 4.9, duracion: 5, largo: 1.2).largo, 1.2), "ni una marca al final")
+revisa(cerca(M.tramoPorMarcador(marca: 0.5, duracion: 0.8, largo: 1.2).largo, 0.8), "en una toma más corta que el tramo, toda la toma")
+revisa(cerca(M.tramoPorMarcador(marca: 2.5, duracion: 5).largo, 0.625), "de fábrica, el tramo del marcador es el de 5 s a 240")
 let tq = M.Tramo(inicio: 1.7, fin: 2.9)
 revisa(M.cuadroQuieto(tq) == 1.7, "mientras arrastra, la toma queda quieta donde empieza el tramo")
 revisa(M.arranqueAlSoltar(M.plan(duracion: 5, tramo: tq, fps: 240)) == 0, "al soltar, arranca desde el principio del Moment, que es el principio del lento")
@@ -125,6 +149,14 @@ revisa(tira.count == 100 && tira.first == 0 && cerca(tira[20], 1), "la tira del 
 revisa(M.tiemposTira(duracion: 0).isEmpty && M.tiemposTira(duracion: 0.01).count == 1, "sin toma no hay tira; una toma cortísima, un cuadro")
 revisa(M.cuadroDeTira(1.7, cuantos: 100) == 34 && M.cuadroDeTira(9, cuantos: 100) == 99 && M.cuadroDeTira(-1, cuantos: 100) == 0, "el cuadro quieto sale de la tira (el más cercano)")
 revisa(M.cuadroDeTira(1, cuantos: 0) == nil, "sin tira, ninguno")
+
+// Elegir el tramo (Juan, 16-dic-2026: «seleccionar entre diferentes fragmentos del video para el slow motion»): la tira de
+// cuadros bajo la vista previa.
+revisa(M.cuantasMiniaturas(ancho: 340) == 10 && M.cuantasMiniaturas(ancho: 100) == 5 && M.cuantasMiniaturas(ancho: 2000) == 14 && M.cuantasMiniaturas(ancho: 0) == 0, "la tira: un cuadro cada ~34 puntos, entre 5 y 14")
+let mins = M.tiemposMiniaturas(cuantas: 10, duracion: 5)
+revisa(mins.count == 10 && cerca(mins[0], 0.25) && cerca(mins[9], 4.75), "cada cuadro sale del centro de su casilla")
+revisa(M.tiemposMiniaturas(cuantas: 10, duracion: 0).isEmpty && M.tiemposMiniaturas(cuantas: 0, duracion: 5).isEmpty, "sin toma o sin espacio, sin cuadros")
+revisa(mins.allSatisfy { M.cuadroDeTira($0, cuantos: 100) != nil }, "y todos salen de la tira chica del tiempo detenido")
 
 // Moments v3, T4 (Juan, 16-dic-2026: «tiene que verse mágico… Tiene que intervenir Alma y los cuatro fantásticos»): los tics
 // del dedo (como una perilla), la línea de Alma en la isla y su brillo, que sube con el movimiento del dedo.
