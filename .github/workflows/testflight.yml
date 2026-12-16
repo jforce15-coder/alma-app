@@ -1469,12 +1469,12 @@ jobs:
         if: env.SUBIR != 'true'
         run: |
           # La cámara en vivo (rebanada 2) vive solo en Alma/CamaraEnVivo.swift: los demás archivos de la Cámara no abren la cámara.
-          if grep -nE 'AVCaptureSession|AVCaptureDevice|AVCaptureMovieFileOutput' Alma/CamaraReglas.swift Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift; then
+          if grep -nE 'AVCaptureSession|AVCaptureDevice|AVCaptureMovieFileOutput' Alma/CamaraReglas.swift Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift; then
             echo "::error::La grabación con cámara de la Cámara de Alma va solo en Alma/CamaraEnVivo.swift (nunca en Alma/CamaraSeguimiento.swift ni en los archivos de la rebanada 1)."; exit 1
           fi
           # Las tomas son privadas: carpeta de la app fuera del respaldo de iCloud y nada por la red.
           grep -q 'isExcludedFromBackup = true' Alma/CamaraRollos.swift || { echo "::error file=Alma/CamaraRollos.swift::Las tomas del rollo no van a la nube: marca la carpeta con isExcludedFromBackup = true."; exit 1; }
-          if grep -nE 'URLSession|URLRequest|https?://' Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/CamaraEnVivo.swift Alma/MomentsReglas.swift; then
+          if grep -nE 'URLSession|URLRequest|https?://' Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/CamaraEnVivo.swift Alma/MomentsReglas.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/MomentoImagenReglas.swift; then
             echo "::error::La Cámara de Alma trabaja sin red: nada de sus tomas, su voz ni su video sale del teléfono (solo el video final, cuando Juan lo guarda o lo comparte)."; exit 1
           fi
           # La voz se transcribe en el teléfono; sin eso, no se manda a ningún servidor (subtítulos a mano).
@@ -1483,7 +1483,7 @@ jobs:
           # Guardar en Fotos pide solo agregar; importar usa el selector del sistema (sin permiso de lectura del carrete).
           grep -qE '^\s+NSPhotoLibraryAddUsageDescription:\s*\S' project.yml || { echo "::error file=project.yml::Falta NSPhotoLibraryAddUsageDescription: guardar el video en Fotos cerraría la app."; exit 1; }
           grep -q 'requestAuthorization(for: .addOnly)' Alma/CamaraVideo.swift || { echo "::error file=Alma/CamaraVideo.swift::Guardar en Fotos pide el permiso de solo agregar (.addOnly)."; exit 1; }
-          if grep -nE 'PHPhotoLibrary\.requestAuthorization\(for: \.readWrite\)|PHAsset\.fetchAssets' Alma/Camara*.swift; then echo "::error::La Cámara no lee el carrete: importa con PhotosPicker."; exit 1; fi
+          if grep -nE 'PHPhotoLibrary\.requestAuthorization\(for: \.readWrite\)|PHAsset\.fetchAssets' Alma/Camara*.swift Alma/Momento*.swift; then echo "::error::La Cámara no lee el carrete: importa con PhotosPicker."; exit 1; fi
           # Sin sonido salvo la voz: el armado nunca copia el audio de las tomas.
           test "$(grep -c 'loadTracks(withMediaType: .audio)' Alma/CamaraVideo.swift)" = 1 && grep -B2 'loadTracks(withMediaType: .audio)' Alma/CamaraVideo.swift | grep -q 'AVURLAsset(url: RollosCamara.archivo(r, v.archivo))' \
             || { echo "::error file=Alma/CamaraVideo.swift::El video sale sin sonido salvo la voz: el único audio que se copia es el de la voz del rollo."; exit 1; }
@@ -1495,8 +1495,9 @@ jobs:
 
       # La Cámara de Alma, rebanada 2 «cámara en vivo con Moments» (Juan, 13-dic-2026, banco «Cámara de Alma»): Foto · Video ·
       # Moments en palabras arriba; en vertical B · Perillas al pulgar y en horizontal A · Placa clásica; zoom deslizando el dedo
-      # (×0,5 · ×1 · ×2; en Moments hasta ×3); un Moment graba 5 s a la mayor velocidad de cuadros y se repite normal → lento → normal, con el tramo en
-      # una barrita (AVMutableComposition + scaleTimeRange). Cada toma entra al rollo abierto. Lógica pura en MomentsReglas.
+      # (×0,5 · ×1 · ×2; en Moments hasta ×3); un Moment graba 5 s a la mayor velocidad de cuadros y se ve y se guarda solo el tramo en
+      # lento (Moments v3, Juan 16-dic-2026), con el tramo en una barrita (AVMutableComposition + scaleTimeRange, Alma/MomentoArmado.swift).
+      # Cada toma entra al rollo abierto. Lógica pura en MomentsReglas.
       - name: Probar el Modo creador de la Cámara
         if: env.SUBIR != 'true'
         run: |
@@ -1518,12 +1519,18 @@ jobs:
           if grep -nE 'for: \.audio|AVCaptureAudioDataOutput|requestRecordPermission|AVAudioSession' Alma/CamaraEnVivo.swift; then echo "::error file=Alma/CamaraEnVivo.swift::La cámara en vivo no graba audio: el sonido de la Cámara es solo la voz encima."; exit 1; fi
           grep -q 'automaticallyConfiguresApplicationAudioSession = false' Alma/CamaraEnVivo.swift || { echo "::error file=Alma/CamaraEnVivo.swift::La cámara en vivo no toca la sesión de audio."; exit 1; }
           # Lo grabado entra al rollo (carpeta privada) por RollosCamara.agregar, igual que lo importado; nunca a Fotos directo.
-          grep -q 'rollos.agregar(u, tipo: .foto, a: rolloId)' Alma/CamaraEnVivo.swift && grep -q 'agregar(u, tipo: .video, momento: true, a: rolloId)' Alma/CamaraEnVivo.swift \
-            || { echo "::error file=Alma/CamaraEnVivo.swift::Cada foto, video o Moment entra como toma al rollo abierto (RollosCamara.agregar)."; exit 1; }
-          if grep -nE 'PHPhotoLibrary|PHAssetCreationRequest|UIImageWriteToSavedPhotosAlbum|UISaveVideoAtPathToSavedPhotosAlbum' Alma/CamaraEnVivo.swift; then echo "::error file=Alma/CamaraEnVivo.swift::Las tomas se quedan en el rollo: solo el video final va a Fotos (Alma/CamaraVideo.swift)."; exit 1; fi
+          grep -q 'rollos.agregar(u, tipo: .foto, a: rolloId)' Alma/CamaraEnVivo.swift && grep -q 'agregar(u, tipo: .video, momento: true, a: rolloId)' Alma/MomentoArmado.swift \
+            || { echo "::error file=Alma/MomentoArmado.swift::Cada foto, video o Moment entra como toma al rollo abierto (RollosCamara.agregar; el Moment, desde Alma/MomentoArmado.swift)."; exit 1; }
+          if grep -nE 'PHPhotoLibrary|PHAssetCreationRequest|UIImageWriteToSavedPhotosAlbum|UISaveVideoAtPathToSavedPhotosAlbum' Alma/CamaraEnVivo.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift; then echo "::error file=Alma/CamaraEnVivo.swift::Las tomas se quedan en el rollo: solo el video final va a Fotos (Alma/CamaraVideo.swift)."; exit 1; fi
           # El lento del Moment: AVMutableComposition + scaleTimeRange con el plan de MomentsReglas; el tramo por defecto, de la app.
-          grep -q 'scaleTimeRange(lento, toDuration: CMTime(seconds: p.lentoFinal' Alma/CamaraEnVivo.swift && grep -q 'M.tramoPorDefecto(movimiento:' Alma/CamaraEnVivo.swift \
-            || { echo "::error file=Alma/CamaraEnVivo.swift::El Moment se arma con scaleTimeRange según MomentsReglas.plan y el tramo por defecto lo elige la app."; exit 1; }
+          grep -q 'scaleTimeRange(lento, toDuration: CMTime(seconds: p.lentoFinal' Alma/MomentoArmado.swift && grep -q 'M.tramoPorDefecto(movimiento:' Alma/MomentoArmado.swift \
+            || { echo "::error file=Alma/MomentoArmado.swift::El Moment se arma con scaleTimeRange según MomentsReglas.plan y el tramo por defecto lo elige la app."; exit 1; }
+          # Moments v3 (Juan, 16-dic-2026: «Solo se reproduce y se guarda lo que se guarde como moment»): el Moment es solo el
+          # tramo (nada de normal → lento → normal) y se arma y se guarda con la imagen sin parpadeo (MomentoImagen.composicion).
+          grep -q 'try pista.insertTimeRange(soloElTramo, of: fuente, at: .zero)' Alma/MomentoArmado.swift && ! grep -q 'insertTimeRange(rango, of: fuente' Alma/MomentoArmado.swift \
+            || { echo "::error file=Alma/MomentoArmado.swift::El Moment es solo el tramo: inserta soloElTramo (nunca la toma entera) y lo estira con scaleTimeRange."; exit 1; }
+          grep -q 'MomentoImagen.composicion(comp, luces: luces)' Alma/MomentoArmado.swift && grep -q 's.videoComposition = armado.imagen' Alma/MomentoArmado.swift && grep -q 'i.videoComposition = imagen' Alma/MomentoArmado.swift \
+            || { echo "::error file=Alma/MomentoArmado.swift::El Moment se ve y se guarda con la misma imagen sin parpadeo (MomentoImagen.composicion en el AVPlayerItem y en la exportación)."; exit 1; }
           grep -q 'M.mejorFormato(infos)' Alma/CamaraEnVivo.swift && grep -q 'maxRecordedDuration = t == .moments' Alma/CamaraEnVivo.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::Un Moment graba 5 s con el formato más rápido (MomentsReglas.mejorFormato)."; exit 1; }
           # Juan, 15-dic-2026 (#1732): abre en Moments, el volumen dispara como la cámara del iPhone, el zoom de Moments llega a
@@ -1531,8 +1538,13 @@ jobs:
           grep -q 'var tipo: M.Tipo = M.tipoDeFabrica' Alma/CamaraEnVivo.swift && grep -q 'AVCaptureEventInteraction' Alma/CamaraEnVivo.swift \
             && grep -q 'M.volumenDispara(camara.tipo' Alma/CamaraEnVivo.swift && grep -q 'tope: M.topeVisible(t)' Alma/CamaraEnVivo.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::La Cámara abre en Moments (MomentsReglas.tipoDeFabrica), el volumen dispara (AVCaptureEventInteraction + MomentsReglas.volumenDispara) y el zoom respeta MomentsReglas.topeVisible."; exit 1; }
-          grep -q 'M.cuadroQuieto(tramo)' Alma/CamaraEnVivo.swift && grep -q 'M.arranqueAlSoltar(p)' Alma/CamaraEnVivo.swift && grep -q 'LosCuatroIslaReglas.salir(i, l, a: puestoLos4(i)' Alma/CamaraEnVivo.swift \
-            || { echo "::error file=Alma/CamaraEnVivo.swift::Al escoger el Moment el tiempo se detiene bajo el dedo (cuadroQuieto), arranca en el lento al soltar (arranqueAlSoltar) y Los 4 salen de la isla (LosCuatroIslaReglas.salir)."; exit 1; }
+          grep -q 'M.cuadroQuieto(tramo)' Alma/MomentoArmado.swift && grep -q 'M.arranqueAlSoltar(a.plan)' Alma/MomentoArmado.swift && grep -q 'LosCuatroIslaReglas.salir(i, l, a: puestoLos4(i)' Alma/MomentoArmado.swift \
+            || { echo "::error file=Alma/MomentoArmado.swift::Al escoger el Moment el tiempo se detiene bajo el dedo (cuadroQuieto), arranca en el lento al soltar (arranqueAlSoltar) y Los 4 salen de la isla (LosCuatroIslaReglas.salir)."; exit 1; }
+          # Sin parpadeo al tomar y soltar el tramo: el cuadro quieto sale de la tira (nunca se busca en el archivo de 240 ni se
+          # cambia de video al tocar) y tapa el cambio de video hasta que el nuevo tiene su primer cuadro (cuadroListo).
+          if grep -nE 'rep\.player\.seek|AVPlayerItem\(url: moment\.url\)' Alma/MomentoArmado.swift; then echo "::error file=Alma/MomentoArmado.swift::Mientras el dedo arrastra no se busca en el archivo de 240 ni se pone la toma cruda: el cuadro quieto sale de MomentoImagen.tira."; exit 1; fi
+          grep -q 'M.cuadroDeTira(M.cuadroQuieto(tramo), cuantos: tira.count)' Alma/MomentoArmado.swift && grep -q 'rep.cuadroListo' Alma/MomentoArmado.swift && grep -q 'rep.capaLista' Alma/MomentoArmado.swift \
+            || { echo "::error file=Alma/MomentoArmado.swift::El cuadro quieto sale de la tira y tapa el cambio de video hasta ReproductorCamara.cuadroListo (CapaVideo alCambiarListo → capaLista)."; exit 1; }
           # El acomodo que Juan eligió en el banco y el zoom con el dedo (también mientras graba).
           grep -q 'M.acomodo(ancho: g.size.width, alto: g.size.height) == .placaClasica' Alma/CamaraEnVivo.swift && grep -q 'camara.zoomArrastre(desde: ini, dy: v.translation.height)' Alma/CamaraEnVivo.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::Vertical B · Perillas al pulgar, horizontal A · Placa clásica, y el zoom deslizando el dedo sobre la imagen."; exit 1; }
@@ -1547,6 +1559,18 @@ jobs:
           grep -q 'NSCameraUsageDescription:.*Cámara de Alma.*solo en tu teléfono' project.yml || { echo "::error file=project.yml::NSCameraUsageDescription dice que la Cámara de Alma graba fotos, videos y Moments que se quedan en el teléfono."; exit 1; }
           xcrun swiftc Alma/MomentsReglas.swift Pruebas/Moments/main.swift -o /tmp/moments
           /tmp/moments
+
+      # Moments v3, T1 (Juan, 16-dic-2026: «Debemos corregir el flickering del slomotion»): a 240 cuadros las bombillas laten
+      # (100 o 120 veces por segundo) y, estirado ×8, se ve como parpadeo. Se mide la luz de cada cuadro y se empareja con la
+      # media de 1/20 s (5 latidos de 100 Hz, 6 de 120 Hz). Lógica pura en MomentoImagenReglas.
+      - name: Probar la imagen del Moment
+        if: env.SUBIR != 'true'
+        run: |
+          # La luz se mide en el teléfono (AVAssetReader) y se corrige con Core Image en el videoComposition, a 30 cuadros fijos.
+          grep -q 'I.ganancias(luces:' Alma/MomentoImagen.swift && grep -q 'AVAssetReaderTrackOutput' Alma/MomentoImagen.swift && grep -q 'vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale(M.cuadrosSalida))' Alma/MomentoImagen.swift \
+            || { echo "::error file=Alma/MomentoImagen.swift::La imagen del Moment mide la luz de cada cuadro (AVAssetReader), la empareja con MomentoImagenReglas.ganancias y sale a 30 cuadros fijos."; exit 1; }
+          xcrun swiftc Alma/MomentoImagenReglas.swift Pruebas/MomentoImagen/main.swift -o /tmp/momentoimagen
+          /tmp/momentoimagen
 
       # La Cámara se cerraba al girar el teléfono con la cámara abierta (Juan, 14-dic-2026): cada cambio de acomodo hacía otra
       # capa de imagen en vivo sobre la misma sesión y otro coordinador de giro. Lógica pura en CamaraGiroReglas.

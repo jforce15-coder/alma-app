@@ -8,9 +8,11 @@ import Foundation
 ///     horizontal, **A · Placa clásica** (las perillas arriba en las esquinas y el botón a la derecha).
 ///   · Zoom: deslizar el dedo arriba y abajo sobre la imagen acerca y aleja (también mientras graba), con las marcas ×0,5 · ×1 ·
 ///     ×2 (×0,5 solo si el teléfono tiene gran angular).
-///   · **Moment**: el botón graba 5 s a la mayor velocidad de cuadros que dé la cámara (hasta 240 por segundo). Al guardarse, la
-///     toma se repite normal → lento solo en un tramo → normal. El tramo lo elige la app (el de más movimiento; si no se mueve
-///     nada, el del centro, de 1,2 s) y se arrastra en una barrita. El lento se arma con AVMutableComposition y scaleTimeRange.
+///   · **Moment**: el botón graba 5 s a la mayor velocidad de cuadros que dé la cámara (hasta 240 por segundo). Lo que se ve y
+///     se guarda es **solo el tramo en cámara lenta** (Juan, 16-dic-2026: «el usuario no mira el video en tiempo real. Solo se
+///     reproduce y se guarda lo que se guarde como moment»), en bucle al revisarlo y a 30 cuadros fijos. El tramo lo elige la
+///     app (el de más movimiento; si no se mueve nada, el del centro, de 1,2 s) y se arrastra en una barrita. El lento se arma
+///     con AVMutableComposition y scaleTimeRange (MomentoArmado.swift) y sin parpadeo (MomentoImagenReglas).
 enum MomentsReglas {
 
     // MARK: - Los tipos
@@ -138,9 +140,10 @@ enum MomentsReglas {
     /// Debajo de esto (diferencia media entre cuadros, de 0 a 1) no hay movimiento que elegir: va el tramo del centro.
     static let movimientoMinimo = 0.004
 
-    /// Cuántas veces más lento va el tramo: 240 → 8, 120 → 4, 60 → 2, 30 → 1.
+    /// Cuántas veces más lento va el tramo: 240 → 8, 120 → 4, 60 → 2, 30 → 1. La toma dice a veces 239,9 en vez de 240: con
+    /// un pelo de holgura sigue siendo 8 (con 7 saldrían cuadros de más y el lento no iría parejo a 30).
     static func factorLento(fps: Double) -> Double {
-        max(1, min(lentoMaximo, (fps / cuadrosSalida).rounded(.down)))
+        max(1, min(lentoMaximo, (fps / cuadrosSalida + 0.05).rounded(.down)))
     }
 
     struct Tramo: Equatable {
@@ -197,13 +200,14 @@ enum MomentsReglas {
 
     // MARK: - El Moment armado
 
-    /// El plan del Moment: normal hasta el tramo, el tramo `factor` veces más lento, normal hasta el final.
+    /// El plan del Moment: **solo el tramo**, `factor` veces más lento (Juan, 16-dic-2026: «solo se deben ver los momentos en
+    /// slow motion»). `duracion` es lo que dura la toma grabada (la barrita), no el Moment.
     struct Plan: Equatable {
         var duracion: Double
         var tramo: Tramo
         var factor: Double
-        /// Lo que dura el Moment ya armado.
-        var duracionFinal: Double { duracion - tramo.largo + tramo.largo * factor }
+        /// Lo que dura el Moment ya armado: el tramo estirado, nada más.
+        var duracionFinal: Double { lentoFinal }
         /// Lo que dura el tramo lento ya estirado (lo que se le pide a scaleTimeRange).
         var lentoFinal: Double { tramo.largo * factor }
     }
@@ -214,12 +218,11 @@ enum MomentsReglas {
         return Plan(duracion: d, tramo: t, factor: factorLento(fps: fps))
     }
 
-    /// Un segundo del Moment armado → el segundo de la toma grabada (para la marca que corre en la barrita).
+    /// Un segundo del Moment armado → el segundo de la toma grabada (para la marca que corre en la barrita y para saber qué
+    /// cuadro grabado se ve en cada cuadro del Moment): el Moment entero cae dentro del tramo.
     static func tiempoGrabado(enFinal t: Double, _ p: Plan) -> Double {
         let t = max(0, min(t, p.duracionFinal))
-        if t <= p.tramo.inicio { return t }
-        if t <= p.tramo.inicio + p.lentoFinal { return p.tramo.inicio + (t - p.tramo.inicio) / max(1, p.factor) }
-        return t - p.lentoFinal + p.tramo.largo
+        return p.tramo.inicio + t / max(1, p.factor)
     }
 
     // MARK: - Grabando
@@ -261,10 +264,28 @@ enum MomentsReglas {
 
     /// Juan, 15-dic-2026: «mientras el usuario mueve, como que tiene el tiempo; y cuando suelta se empieza a reproducir en
     /// slow motion el fragmento que seleccionó». Mientras el dedo arrastra el tramo, la toma queda quieta en el cuadro donde
-    /// empieza el tramo (lo que el dedo «tiene»); al soltar, el Moment armado arranca justo ahí, en lento.
+    /// empieza el tramo (lo que el dedo «tiene»: sale de la tira de cuadros chicos, sin buscar en el archivo de 240); al
+    /// soltar, el Moment armado arranca justo ahí, en lento.
     static func cuadroQuieto(_ t: Tramo) -> Double { t.inicio }
-    /// Al soltar, desde dónde suena el Moment armado (antes del tramo el armado y la toma van iguales).
-    static func arranqueAlSoltar(_ p: Plan) -> Double { p.tramo.inicio }
+    /// Al soltar, desde dónde suena el Moment armado: desde su principio, que ya es el principio del tramo (es solo el lento).
+    static func arranqueAlSoltar(_ p: Plan) -> Double { 0 }
+
+    /// La tira de cuadros chicos para el tiempo detenido: cuántos por segundo y de qué tamaño (el lado largo, en puntos de
+    /// imagen). 20 por segundo × 5 s a 400 puntos ≈ 36 MB: liviano y de sobra para la imagen quieta bajo el dedo.
+    static let tiraPorSegundo = 20.0
+    static let tiraLado = 400.0
+    /// Los segundos de la tira para una toma de `duracion`.
+    static func tiemposTira(duracion: Double) -> [Double] {
+        let d = max(0, duracion)
+        guard d > 0 else { return [] }
+        let n = max(1, Int((d * tiraPorSegundo).rounded(.down)))
+        return (0 ..< n).map { Double($0) / tiraPorSegundo }
+    }
+    /// El cuadro de la tira más cercano a `t` (nil sin tira).
+    static func cuadroDeTira(_ t: Double, cuantos: Int) -> Int? {
+        guard cuantos > 0 else { return nil }
+        return max(0, min(cuantos - 1, Int((t * tiraPorSegundo).rounded())))
+    }
     /// Cuánto se apaga el color mientras el tiempo está detenido (1 = igual) y lo que tarda en volver al soltar.
     static let colorDetenido = 0.35
     static let vuelveElTiempo = 0.6

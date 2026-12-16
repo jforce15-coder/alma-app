@@ -519,16 +519,24 @@ struct VisorToma: View {
 // MARK: - Reproductor
 
 /// Un AVPlayer con vuelta al inicio (una toma en su recorte, o el video entero en la edición) y el tiempo para la pantalla.
+/// `cuadroListo` dice si el video que se puso ya tiene su primer cuadro en la capa (Moments v3, T1): cambiar de video deja la
+/// capa en negro un instante, y la revisión del Moment tapa ese instante con el cuadro quieto hasta que esto sea true.
 final class ReproductorCamara: ObservableObject {
     let player = AVPlayer()
     @Published private(set) var tiempo: Double = 0
     @Published private(set) var sonando = false
+    @Published private(set) var cuadroListo = false
     /// Al llegar al final (la edición lo usa para terminar de grabar la voz).
     var alTerminar: (() -> Void)?
     private var desde: Double = 0
     private var limite: Any?
     private var periodico: Any?
     private var finItem: NSObjectProtocol?
+    private var estadoItem: NSKeyValueObservation?
+    /// Lo último que dijo la capa (CapaVideo con alCambiarListo) y si, desde que se puso el video, ya la vio sin cuadro (así
+    /// un «listo» que llega tarde del video anterior no cuenta).
+    private var capaConCuadro = false
+    private var capaSinCuadro = false
 
     init() {
         player.actionAtItemEnd = .pause
@@ -536,6 +544,10 @@ final class ReproductorCamara: ObservableObject {
             guard let self else { return }
             self.tiempo = t.seconds
             self.sonando = self.player.rate != 0
+            // Por si la capa no avisa: si el video ya corre un rato desde donde se puso, ya se está viendo.
+            if !self.cuadroListo, self.player.rate != 0, self.player.currentItem?.status == .readyToPlay, t.seconds > self.desde + 0.15 {
+                self.cuadroListo = true
+            }
         }
     }
 
@@ -543,6 +555,19 @@ final class ReproductorCamara: ObservableObject {
         if let periodico { player.removeTimeObserver(periodico) }
         if let limite { player.removeTimeObserver(limite) }
         if let finItem { NotificationCenter.default.removeObserver(finItem) }
+        estadoItem?.invalidate()
+    }
+
+    /// La capa de video avisa si ya tiene un cuadro para mostrar (AVPlayerLayer.isReadyForDisplay), en el hilo principal.
+    func capaLista(_ lista: Bool) {
+        capaConCuadro = lista
+        if !lista { capaSinCuadro = true }
+        revisarListo()
+    }
+
+    private func revisarListo() {
+        guard !cuadroListo, capaConCuadro, capaSinCuadro, player.currentItem?.status == .readyToPlay else { return }
+        cuadroListo = true
     }
 
     var mudo: Bool {
@@ -554,6 +579,12 @@ final class ReproductorCamara: ObservableObject {
         if let limite { player.removeTimeObserver(limite); self.limite = nil }
         if let finItem { NotificationCenter.default.removeObserver(finItem); self.finItem = nil }
         self.desde = desde
+        cuadroListo = false
+        capaSinCuadro = false
+        estadoItem?.invalidate()
+        estadoItem = item.observe(\.status, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.revisarListo() }
+        }
         player.replaceCurrentItem(with: item)
         player.isMuted = mudo
         player.seek(to: CMTime(seconds: desde, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
@@ -579,14 +610,18 @@ final class ReproductorCamara: ObservableObject {
     func irA(_ s: Double) { player.seek(to: CMTime(seconds: s, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
 }
 
-/// La capa de video del AVPlayer para SwiftUI.
+/// La capa de video del AVPlayer para SwiftUI. Con `alCambiarListo`, avisa (en el hilo principal) cada vez que la capa tiene
+/// o deja de tener un cuadro para mostrar (ReproductorCamara.capaLista).
 struct CapaVideo: UIViewRepresentable {
     let player: AVPlayer
     var llenar = false
+    var alCambiarListo: ((Bool) -> Void)? = nil
 
     final class Vista: UIView {
         override class var layerClass: AnyClass { AVPlayerLayer.self }
         var capa: AVPlayerLayer { layer as! AVPlayerLayer }
+        var listo: NSKeyValueObservation?
+        deinit { listo?.invalidate() }
     }
 
     func makeUIView(context: Context) -> Vista {
@@ -594,6 +629,12 @@ struct CapaVideo: UIViewRepresentable {
         v.backgroundColor = .black
         v.capa.player = player
         v.capa.videoGravity = llenar ? .resizeAspectFill : .resizeAspect
+        if let avisar = alCambiarListo {
+            v.listo = v.capa.observe(\.isReadyForDisplay, options: [.initial, .new]) { capa, _ in
+                let l = capa.isReadyForDisplay
+                DispatchQueue.main.async { avisar(l) }
+            }
+        }
         return v
     }
 
