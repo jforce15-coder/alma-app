@@ -26,6 +26,7 @@ final class ClubsServidorEjemplo: ClubsServidor {
     /// Donde queda lo que grabas en el ejemplo (fuera de iCloud); se borra al cerrar.
     let carpeta: URL
     private var cuenta = 0
+    private var simuladas = 0
 
     init(ahora: Date = Date(), carpeta: URL? = nil) {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
@@ -89,6 +90,30 @@ final class ClubsServidorEjemplo: ClubsServidor {
 
     func marcarVistoAhora(_ id: String) {
         for i in listaMoments.indices where listaMoments[i].id == id { listaMoments[i].visto = true }
+    }
+
+    /// «Simular › Entra alguien nuevo» (solo el ejemplo, como el banco): la siguiente persona inventada de porEntrar entra
+    /// ahora al grupo. nil cuando ya entraron todas.
+    @discardableResult
+    func entrarAhora(ahora: Date = Date()) -> ClubsPersona? {
+        guard var p = porEntrar.first(where: { q in !grupo.personas.contains { $0.id == q.id } }) else { return nil }
+        p.entro = ahora
+        grupo.personas.append(p)
+        return p
+    }
+
+    /// «Simular › Habla alguien callado» (solo el ejemplo): una nota de voz nueva de esa persona, sin oír, con su envolvente.
+    @discardableResult
+    func hablaAhora(_ id: String, ahora: Date = Date()) -> ClubsNota? {
+        guard grupo.persona(id) != nil else { return nil }
+        simuladas += 1
+        let texto = Self.callados[(simuladas - 1) % Self.callados.count]
+        let dur = Self.duracion(texto)
+        let n = ClubsNota(id: "sim-\(simuladas)", de: id, tipo: .voz, creada: ahora, duracion: dur,
+                          envolvente: Self.envolvente(duracion: dur, semilla: 100 + simuladas), texto: texto, archivo: nil,
+                          dibujo: nil, vista: false)
+        notas.append(n)
+        return n
     }
 
     /// La carpeta privada para lo que grabes en el ejemplo, creada y fuera de la copia de iCloud.
@@ -237,6 +262,13 @@ final class ClubsServidorEjemplo: ClubsServidor {
         NotaSemilla(de: "santi", minutos: 175, tipo: .foto, texto: "Así está el gimnasio hoy", dibujo: "gimnasio", vista: false),
         NotaSemilla(de: "tomas", minutos: 120, tipo: .video, texto: "Entonces queda así: martes a las siete, en el gimnasio del parque. ¡Nos vemos!", vista: false),
         NotaSemilla(de: "emilio", minutos: 40, tipo: .voz, texto: "Listo, ahí estaré. Llevo agua para todos y una cuerda extra.", vista: false)
+    ]
+
+    /// Lo que dice alguien callado cuando habla (el «Simular» del banco).
+    static let callados = [
+        "Hola a todos. Yo también voy el martes, llevo mis guantes nuevos.",
+        "¿Hay lugar para uno más? Llevo a un amigo que quiere empezar.",
+        "Yo llego a las siete y cuarto, salgo del trabajo un poco tarde."
     ]
 
     private static let momentsSemilla: [(de: String, dibujo: String, titulo: String, horas: Double, visto: Bool)] = [

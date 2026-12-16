@@ -1920,6 +1920,14 @@ jobs:
           if grep -rnE '(let|var) tope\b' Clubs | grep -v '^Clubs/ClubsGrabarReglas[.]swift:' | sincom | grep .; then
             echo "::error::El tope de una nota vive solo en ClubsGrabarReglas.tope: úsalo, no escribas otro."; exit 1
           fi
+          # Un solo bucle de animación en Clubs (T2): el TimelineView de ClubsEscena, que se apaga en reposo; el centro se mueve
+          # con la gelatina de la roca (RocaPulso.Gelatina), nunca con una copia.
+          n=$(grep -rnE 'TimelineView\(|CADisplayLink' Clubs | sincom | grep -c . || true)
+          [ "$n" -le 1 ] && grep -q 'paused: !mov.vivo' Clubs/ClubsOrbitasVista.swift \
+            || { echo "::error file=Clubs/ClubsOrbitasVista.swift::Un solo bucle de animación en Clubs (hay $n): mueve lo nuevo con ClubsMovimiento (el TimelineView de ClubsEscena, pausado en reposo)."; exit 1; }
+          if grep -rnE 'class [A-Za-z]*Gelatina|func jPaso|RocaTokens[.]Gelatina[.](resorte|amortiguacion|golpe|sube|baja)\b' Clubs | sincom | grep .; then
+            echo "::error::El centro de Clubs reacciona con la gelatina de la roca (RocaPulso.Gelatina, por ClubsCentroReglas.voz): no la copies."; exit 1
+          fi
           # La entrada desde Alma: el menú ({ accion: "clubs" }), alma://clubs y «clubs» en el estado (el Hub la muestra solo así).
           grep -q 'case "clubs":' Alma/Puente.swift && grep -q 'host?.lowercased() == "clubs"' Alma/AlmaApp.swift \
             && grep -q '"clubs": true' Alma/VozNativa.swift && grep -q 'ClubsVista(ventanilla: ClubsEnAlma.shared)' Alma/ContentView.swift \
@@ -1941,9 +1949,9 @@ jobs:
           /tmp/clubs-modelo
           xcrun swiftc Clubs/ClubsGrabarReglas.swift Pruebas/ClubsGrabar/main.swift -o /tmp/clubs-grabar
           /tmp/clubs-grabar
-          xcrun swiftc Clubs/ClubsOrbitasReglas.swift Pruebas/ClubsOrbitas/main.swift -o /tmp/clubs-orbitas
+          xcrun swiftc Alma/RocaTokens.swift Clubs/ClubsModelo.swift Clubs/ClubsServidor.swift Clubs/ClubsServidorEjemplo.swift Clubs/ClubsGrabarReglas.swift Clubs/ClubsReunionReglas.swift Clubs/ClubsOrbitasReglas.swift Pruebas/ClubsOrbitas/main.swift -o /tmp/clubs-orbitas
           /tmp/clubs-orbitas
-          xcrun swiftc Clubs/ClubsCentroReglas.swift Pruebas/ClubsCentro/main.swift -o /tmp/clubs-centro
+          xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Clubs/ClubsCentroReglas.swift Pruebas/ClubsCentro/main.swift -o /tmp/clubs-centro
           /tmp/clubs-centro
           xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsColaReglas.swift Pruebas/ClubsCola/main.swift -o /tmp/clubs-cola
           /tmp/clubs-cola
