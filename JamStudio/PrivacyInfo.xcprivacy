@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Manifiesto de privacidad que Apple exige (ITMS-91053) para Jam Studio, la app aparte: no rastrea, no junta datos (lo que
+     se toca y se graba se queda en el aparato) y su código no usa API de «motivo requerido». Si agregas una (UserDefaults,
+     systemUptime, fechas o tamaño de archivos, espacio en disco, teclados), declárala aquí. -->
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array/>
+</dict>
+</plist>

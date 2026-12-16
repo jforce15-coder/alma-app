@@ -1374,10 +1374,76 @@ jobs:
             || { echo "::error file=Alma/ContentView.swift::ContentView no abre SalaVista con .abrirSala."; exit 1; }
           grep -q 'SalaReglas.concedeMedios(' Alma/SalaVista.swift && ! grep -q 'Avisos.permiso' Alma/SalaVista.swift \
             || { echo "::error file=Alma/SalaVista.swift::La cámara y el micrófono de la Sala se conceden solo con SalaReglas.concedeMedios (solo hub.spacioam.com)."; exit 1; }
-          grep -q 'allowsInlineMediaPlayback = true' Alma/SalaVista.swift && grep -q 'mediaTypesRequiringUserActionForPlayback = \[\]' Alma/SalaVista.swift \
-            || { echo "::error file=Alma/SalaVista.swift::La Sala necesita video en la página y sin toque previo."; exit 1; }
+          # El WKWebView de la Sala es el de la pantalla de página completa (Alma/PaginaCompleta.swift, compartida con las apps aparte).
+          grep -q 'PaginaCompleta(direccion: direccion, reglas: SalaVista.reglas' Alma/SalaVista.swift && ! grep -q 'WKWebView(' Alma/SalaVista.swift \
+            || { echo "::error file=Alma/SalaVista.swift::La Sala usa la pantalla de página completa (PaginaCompleta) con sus reglas; no arma otro WKWebView."; exit 1; }
+          grep -q 'allowsInlineMediaPlayback = true' Alma/PaginaCompleta.swift && grep -q 'mediaTypesRequiringUserActionForPlayback = \[\]' Alma/PaginaCompleta.swift \
+            || { echo "::error file=Alma/PaginaCompleta.swift::La Sala necesita video en la página y sin toque previo."; exit 1; }
           xcrun swiftc Alma/SalaReglas.swift Pruebas/Sala/main.swift -o /tmp/sala
           /tmp/sala
+
+      # Jam Studio, la primera App aparte del Ecosistema de Alma (Juan, 16-dic-2026; Hub: Decisión 065). Una Cáscara: el target
+      # JamStudio abre la página de Jam Studio del Hub con la pantalla de página completa (PaginaCompleta, la de la Sala).
+      # Aquí: que el target sea MÍNIMO (su carpeta y, del Núcleo común, solo la página completa y los avisos; sin paquetes, sin
+      # permisos de Apple, sin enlaces; un solo permiso de iOS, el micrófono), que nada de Alma viaje (ni llaves, ni sesión, ni
+      # puente con la página), que la Cáscara no arme su propio WKWebView ni decida nada fuera de JamReglas, que su robot
+      # (jam-studio.yml) siga apagado detrás de su variable y vigile las mismas fuentes, y las reglas (JamReglas) con su prueba.
+      - name: Probar Jam Studio
+        if: env.SUBIR != 'true'
+        run: |
+          JAMYML="$(awk '/^  JamStudio:/{f=1;print;next} f&&/^  [A-Za-z]/{f=0} f' project.yml)"
+          [ -n "$JAMYML" ] || { echo "::error file=project.yml::Falta el target JamStudio (la Cáscara de Jam Studio, la app aparte)."; exit 1; }
+          if printf '%s\n' "$JAMYML" | grep -nE '^[[:space:]]+(dependencies|entitlements):|^[[:space:]]+- (package|framework|sdk|target):|UIBackgroundModes|CFBundleURLTypes|CFBundleDocumentTypes|associated-domains|NSAppClip|NSBonjourServices'; then
+            echo "::error file=project.yml::Jam Studio (app aparte) es una Cáscara mínima: sin dependencias (paquetes, SDK, otros targets), sin permisos de Apple (entitlements), sin enlaces ni esquemas propios y sin modos de fondo."; exit 1
+          fi
+          if grep -nE '^[[:space:]]+- target: JamStudio[[:space:]]*$' project.yml; then
+            echo "::error file=project.yml::Jam Studio no va dentro de Alma ni de otro target: es una app aparte, con su propio robot."; exit 1
+          fi
+          printf '%s\n' "$JAMYML" | grep -qE '^    type: application[[:space:]]*$' \
+            && printf '%s\n' "$JAMYML" | grep -q 'PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.jamstudio$' \
+            && printf '%s\n' "$JAMYML" | grep -q 'CFBundleDisplayName: Jam Studio$' \
+            && grep -q 'static let bundle = "com.spacioam.jamstudio"' JamStudio/JamReglas.swift \
+            || { echo "::error file=project.yml::JamStudio: una app (type: application) con su identificador propio com.spacioam.jamstudio (JamReglas.bundle; no el de Alma ni el de un Clip) y el nombre «Jam Studio» bajo el ícono."; exit 1; }
+          FUENTES="$(printf '%s\n' "$JAMYML" | awk '/^    sources:/{f=1;next} f&&/^    [a-z]/{f=0} f' | grep -E '^[[:space:]]+- ' | sed -E 's/^[[:space:]]+- (path: )?//' | LC_ALL=C sort | paste -sd' ' -)"
+          [ "$FUENTES" = "Alma/Avisos.swift Alma/PaginaCompleta.swift JamStudio" ] \
+            || { echo "::error file=project.yml::La Cáscara de Jam Studio solo nombra su carpeta (JamStudio) y, del Núcleo común, Alma/PaginaCompleta.swift y Alma/Avisos.swift. Tiene: $FUENTES. Nada más de Alma viaja a una app aparte (Decisión 065 del Hub): si hace falta algo, que baje al Núcleo común y se agrega aquí y en jam-studio.yml."; exit 1; }
+          USOS="$(printf '%s\n' "$JAMYML" | grep -oE 'NS[A-Za-z]+UsageDescription' | LC_ALL=C sort -u | paste -sd' ' -)"
+          [ "$USOS" = "NSMicrophoneUsageDescription" ] \
+            || { echo "::error file=project.yml::Jam Studio (app aparte) pide un solo permiso de iOS: el micrófono (NSMicrophoneUsageDescription). Tiene: $USOS."; exit 1; }
+          if grep -rnE 'WKWebView\(|struct PaginaCompleta|WKUserContentController|messageHandlers|evaluateJavaScript|WKUserScript' JamStudio; then
+            echo "::error::La Cáscara no arma su propio WKWebView, no copia la página completa y no le mete código ni puente a la página: usa PaginaCompleta (la misma de la Sala)."; exit 1
+          fi
+          if grep -rnE 'Keychain|SecItem|UserDefaults|script\.google|sa_auth|Authorization|[Aa]pi[_-]?[Kk]ey|OneSignal|GoogleMaps|Spotify|SherpaOnnx' JamStudio --include='*.swift'; then
+            echo "::error::Jam Studio (app aparte) no lleva llaves, sesión, datos guardados de Alma ni sus paquetes pesados (Decisión 065 del Hub)."; exit 1
+          fi
+          grep -q 'PaginaCompleta(direccion: JamReglas.pagina, reglas: JamVista.reglas' JamStudio/JamStudioApp.swift \
+            && grep -q 'JamReglas.navegacion(u, principal: principal)' JamStudio/JamStudioApp.swift \
+            && grep -q 'JamReglas.concedeMicrofono(protocolo: protocolo, host: host, principal: principal, medio: JamVista.medio(tipo))' JamStudio/JamStudioApp.swift \
+            && grep -q 'contenido: PaginaCompleta.Contenido(id: JamReglas.contenidoID, json: JamReglas.contenidoJSON)' JamStudio/JamStudioApp.swift \
+            && grep -q 'abreVentanasFuera: false' JamStudio/JamStudioApp.swift && ! grep -q 'mensajes:' JamStudio/JamStudioApp.swift \
+            || { echo "::error file=JamStudio/JamStudioApp.swift::La Cáscara abre JamReglas.pagina con PaginaCompleta y todo lo decide JamReglas: navegación, micrófono (concedeMicrofono) y la lista de lo que carga (contenidoJSON); nada se abre fuera y la página no le manda mensajes a la app."; exit 1; }
+          # La lista se pone ANTES de abrir la página y, si WebKit no la acepta, no se abre nada.
+          grep -q 'compileContentRuleList(forIdentifier: contenido.id, encodedContentRuleList: contenido.json)' Alma/PaginaCompleta.swift \
+            && grep -q 'guard let lista else { self.padre.alEstado(.fallo); return }' Alma/PaginaCompleta.swift \
+            || { echo "::error file=Alma/PaginaCompleta.swift::Con reglas de contenido, la página se abre solo después de ponerlas; si WebKit no las acepta, no se abre (Estado.fallo)."; exit 1; }
+          plutil -lint JamStudio/PrivacyInfo.xcprivacy 2>/dev/null || python3 -c "import plistlib;plistlib.load(open('JamStudio/PrivacyInfo.xcprivacy','rb'))" \
+            || { echo "::error file=JamStudio/PrivacyInfo.xcprivacy::Manifiesto de privacidad de Jam Studio mal formado (ITMS-91053)."; exit 1; }
+          # Su robot: apagado detrás de su variable, aparte de este (Alma no espera ni falla por Jam Studio) y con las mismas fuentes.
+          R=.github/workflows/jam-studio.yml
+          grep -qE "^    if: vars\.JAM_STUDIO_TESTFLIGHT == 'si'[[:space:]]*$" "$R" \
+            || { echo "::error file=$R::El robot de Jam Studio sube solo con la variable del repo JAM_STUDIO_TESTFLIGHT = si (apagado hasta que exista su ficha en App Store Connect, que crea Juan)."; exit 1; }
+          grep -q 'ASC_BUNDLE: com.spacioam.jamstudio$' "$R" && grep -q -- '-scheme Jam[S]tudio ' "$R" \
+            || { echo "::error file=$R::El robot de Jam Studio archiva el esquema JamStudio y espera a Apple con ASC_BUNDLE com.spacioam.jamstudio."; exit 1; }
+          for f in $FUENTES project.yml ExportOptions.plist "$R"; do
+            case "$f" in *.*) ruta="$f" ;; *) ruta="$f/**" ;; esac
+            grep -qF -- "- '$ruta'" "$R" || { echo "::error file=$R::El robot de Jam Studio no vigila $ruta (on.push.paths): con un cambio ahí, la app aparte no subiría."; exit 1; }
+          done
+          [ "$(grep -c -- '-scheme Jam[S]tudio ' .github/workflows/testflight.yml)" = "1" ] \
+            && grep -- '-scheme Jam[S]tudio ' .github/workflows/testflight.yml | grep -q -- '-configuration Release \\$' \
+            && ! grep -qE 'Jam[S]tudio\.xcarchive|export-[j]am' .github/workflows/testflight.yml \
+            || { echo "::error::En testflight.yml Jam Studio solo se compila sin firmar en el PR; no se archiva ni se sube aquí: tiene su propio robot (jam-studio.yml), para que Alma nunca espere ni falle por él."; exit 1; }
+          xcrun swiftc JamStudio/JamReglas.swift Pruebas/Jam/main.swift -o /tmp/jam
+          /tmp/jam
 
       # La Cámara desde la pantalla de inicio (Juan, 14-dic-2026): dejar apretado el ícono → «Cámara» (acción rápida de
       # project.yml) y el atajo de la app «Abrir la Cámara de Alma» (Siri, Atajos, Botón de Acción). Aquí: que el tipo de
@@ -1733,6 +1799,36 @@ jobs:
             || { echo "::error::Alma/Alma.entitlements no trae com.apple.developer.siri (la respuesta por Siri)."; exit 1; }
           # El mismo arreglo de la subida (ver abajo), para probarlo en cada PR.
           bash .github/quitar-frameworks-estaticos.sh build/dd/Build/Products/Release-iphoneos/Alma.app
+
+      # Jam Studio (app aparte): cada PR compila también su Cáscara, sin firmar, y mira lo que quedó adentro. Subirla a
+      # TestFlight es de su propio robot (jam-studio.yml), no de este.
+      - name: Compilar Jam Studio sin firmar (PR)
+        if: env.SUBIR != 'true'
+        run: |
+          set -o pipefail
+          xcodebuild -project Alma.xcodeproj -scheme JamStudio -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build > build-jam.log 2>&1 \
+            || { grep -E "error:" -A3 build-jam.log | head -80; tail -20 build-jam.log; exit 1; }
+          tail -5 build-jam.log
+          JAM=build/dd/Build/Products/Release-iphoneos/JamStudio.app
+          test -x "$JAM/JamStudio" || { echo "::error::No salió JamStudio.app (la Cáscara de Jam Studio)."; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$JAM/Info.plist")" = "com.spacioam.jamstudio" ] \
+            && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$JAM/Info.plist")" = "Jam Studio" ] \
+            && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundlePackageType' "$JAM/Info.plist")" = "APPL" ] \
+            || { echo "::error::JamStudio.app no es la app com.spacioam.jamstudio con el nombre «Jam Studio»."; exit 1; }
+          if /usr/libexec/PlistBuddy -c 'Print :NSAppClip' "$JAM/Info.plist" >/dev/null 2>&1; then echo "::error::Jam Studio no es un App Clip: es una app aparte."; exit 1; fi
+          USOS="$(/usr/libexec/PlistBuddy -c 'Print' "$JAM/Info.plist" | grep -oE 'NS[A-Za-z]+UsageDescription' | LC_ALL=C sort -u | paste -sd' ' -)"
+          [ "$USOS" = "NSMicrophoneUsageDescription" ] \
+            || { echo "::error::Jam Studio pide un solo permiso de iOS, el micrófono. Su Info.plist trae: $USOS."; exit 1; }
+          # Nada de Alma adentro: ni los SDK pesados, ni extensiones, ni el App Clip, ni frameworks propios.
+          PESADO="$( { otool -L "$JAM/JamStudio"; ls -R "$JAM"; } | grep -iE 'sherpa|onnxruntime|OneSignal|GoogleMaps|Spotify' | head -3 || true)"
+          [ -z "$PESADO" ] || { echo "::error::Jam Studio trae un SDK pesado de Alma: $PESADO. La app aparte es solo su Cáscara."; exit 1; }
+          DEMAS="$(find "$JAM" \( -name '*.appex' -o -name '*.framework' -o -name '*.dylib' -o -name 'AppClips' -o -name '*.onnx' -o -name '*.bin' \) | head -5)"
+          [ -z "$DEMAS" ] || { echo "::error::Jam Studio trae algo que no es suyo: $DEMAS."; exit 1; }
+          test -s "$JAM/Assets.car" || { echo "::error::JamStudio.app no trae su catálogo (Assets.car) con su ícono."; exit 1; }
+          plutil -lint "$JAM/PrivacyInfo.xcprivacy" || { echo "::error::Falta o está mal el manifiesto de privacidad de Jam Studio."; exit 1; }
+          KB=$(du -sk "$JAM" | cut -f1)
+          echo "Jam Studio (app aparte): $KB KB sin comprimir, sin firmar." | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Llave de App Store Connect
         if: env.SUBIR == 'true'

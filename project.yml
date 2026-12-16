@@ -319,6 +319,8 @@ targets:
       - Alma/ClipReglas.swift
       - Alma/SalaReglas.swift
       - Alma/SalaVista.swift
+      # La pantalla de página completa (el WKWebView de la Sala, compartido con las apps aparte que son una página del Hub).
+      - Alma/PaginaCompleta.swift
       - Alma/Avisos.swift
       # El ícono y el color de fondo de la app (el mismo catálogo, ~100 KB).
       - Alma/Assets.xcassets
@@ -370,3 +372,49 @@ targets:
           NSAppClipRequestLocationConfirmation: false
         NSCameraUsageDescription: Para que te vean en la videollamada de la Sala de Alma.
         NSMicrophoneUsageDescription: Para que te escuchen en la videollamada de la Sala de Alma.
+  # Jam Studio, la primera App aparte del Ecosistema de Alma (Juan, 16-dic-2026: «Sí, empieza con Jam Studio como primera app
+  # aparte»; Hub: Decisión 065; JamStudio/JamReglas.swift). Es una Cáscara: abre la página de Jam Studio del Hub a pantalla
+  # completa con la misma pantalla de página completa de la Sala (Alma/PaginaCompleta.swift). NO va dentro de Alma (no es
+  # dependencia de ningún target): es otra app, con su identificador propio, su ícono y su nombre, y sube a TestFlight con su
+  # propio robot (.github/workflows/jam-studio.yml). MÍNIMA: su carpeta y, del Núcleo común, solo la página completa y los
+  # avisos de las páginas, nombrados archivo por archivo. Sin paquetes ni SDK, sin permisos de Apple (entitlements), sin
+  # enlaces ni esquemas propios, y un solo permiso de iOS: el micrófono. El ícono y el nombre son provisionales (los elige Juan).
+  JamStudio:
+    type: application
+    platform: iOS
+    sources:
+      - JamStudio
+      - Alma/PaginaCompleta.swift
+      - Alma/Avisos.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.jamstudio
+        PRODUCT_NAME: JamStudio
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: JamStudio/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: es
+        CFBundleDisplayName: Jam Studio
+        CFBundleName: JamStudio
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundlePackageType: APPL
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen:
+          UIColorName: Fondo
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSMicrophoneUsageDescription: Jam Studio usa el micrófono para escuchar la música que suena a tu alrededor y ponerse en su tono, su tempo y su ritmo, y para la flauta, que suena cuando soplas. Nada se graba ni sale de tu teléfono.
