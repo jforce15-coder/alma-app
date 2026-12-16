@@ -180,6 +180,7 @@ struct TactoObturador: UIViewRepresentable {
             let conFuerza = traitCollection.forceTouchCapability == .available
             presion = ObturadorReglas.Presion(fuerzaMax: conFuerza ? Double(t.maximumPossibleForce) : 0)
             _ = presion.muestra(t: 0, radio: Double(t.majorRadius), tolerancia: Double(t.majorRadiusTolerance), fuerza: Double(t.force))
+            vigilar()
             alApretar()
         }
 
@@ -205,8 +206,40 @@ struct TactoObturador: UIViewRepresentable {
 
         private func terminar(_ touches: Set<UITouch>) {
             guard let d = dedo, touches.contains(d) else { return }
+            soltarYa()
+        }
+
+        /// Toda salida del dedo llega aquí, una sola vez: el aviso de iOS (ended, cancelled), la vista que se quita con el
+        /// dedo encima o el dedo que ya no está y nadie avisó (ObturadorReglas.Salida).
+        private func soltarYa() {
+            guard dedo != nil else { return }
             dedo = nil
+            vigia?.invalidate()
+            vigia = nil
             alSoltar()
+        }
+
+        // La vista se quita (SwiftUI la rehace, la Cámara se cierra) con el dedo encima: su touchesEnded ya no llegaría aquí.
+        override func willMove(toWindow w: UIWindow?) {
+            super.willMove(toWindow: w)
+            if w == nil { soltarYa() }
+        }
+
+        // El vigía: mientras el dedo está encima, cada cuadro mira el toque mismo. Si iOS ya lo terminó (o lo sacó de la
+        // ventana) y el aviso no llegó, suelta igual. Solo vive mientras se sostiene.
+        private var vigia: CADisplayLink?
+
+        private func vigilar() {
+            vigia?.invalidate()
+            let l = CADisplayLink(target: self, selector: #selector(mirarDedo))
+            l.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 30, preferred: 20)
+            l.add(to: .main, forMode: .common)
+            vigia = l
+        }
+
+        @objc private func mirarDedo() {
+            guard let d = dedo else { vigia?.invalidate(); vigia = nil; return }
+            if d.phase == .ended || d.phase == .cancelled || d.window == nil { soltarYa() }
         }
     }
 }

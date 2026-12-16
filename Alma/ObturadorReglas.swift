@@ -6,7 +6,10 @@ import Foundation
 /// presionado».»). Lógica pura, sin iOS: se prueba sola en Pruebas/Obturador (testflight.yml, «Probar el obturador de Moments»).
 /// La usan ObturadorMoment.swift (la vista, el dedo y la háptica) y CamaraEnVivo.swift (grabar, parar y el volumen).
 ///   · Apretar empieza a grabar al instante (así el Moment no pierde lo que pasó al apretar). Soltar para. A los 5 s para solo.
-///     Un toque corto (menos de 0,35 s) no queda: la toma se tira y se ve «Pulsa y mantén presionado».
+///     Menos de la presión mínima (`minimo`, 1 s) no queda: la toma se tira y se ve «Pulsa y mantén presionado» (un toque) o
+///     «Mantén un poco más».
+///   · Toda salida del dedo corta por un solo camino (`Sostener.salir`): soltar, cancelar, perder el dedo, cerrar la Cámara o
+///     irse la app. La pantalla deja de contar al soltar y el Moment se corta donde se soltó.
 ///   · **Marcador del Moment** (Juan eligió A el 16-dic-2026, Pregunta 1): mientras graba, apretar más fuerte deja una marca y la
 ///     revisión abre centrada en ella. Los iPhone desde 2019 no sienten la fuerza (sin 3D Touch): se mide el dedo que se
 ///     aplasta (UITouch.majorRadius sube ≥ 35 % y se sostiene ≥ 80 ms). La fuerza real solo si el aparato la da.
@@ -17,10 +20,16 @@ enum ObturadorReglas {
 
     /// Lo más que dura un Moment (el anillo se llena en este tiempo).
     static let maximo = MomentsReglas.segundos
-    /// Menos que esto es un toque corto: no queda Moment, solo la instrucción (como la cámara del iPhone).
+    /// **Presión mínima** (Juan, 16-dic-2026: «Debe haber una presión mínima de tiempo para el botón moment para no tener
+    /// videos que no sirven»): un Moment sostenido menos que esto no se guarda. Este es el único lugar del número: para
+    /// cambiarlo, cambia solo esta línea (el tope sigue en `maximo`, 5 s).
+    static let minimo = 1.0
+    /// Menos que esto ni siquiera fue mantener (un toque): la instrucción es la de siempre, no «un poco más».
     static let toqueCorto = 0.35
-    /// Lo que se ve tras un toque corto.
+    /// Lo que se ve tras un toque.
     static let pulsaYManten = "Pulsa y mantén presionado"
+    /// Lo que se ve si se mantuvo, pero menos que el mínimo (amable: casi lo logra).
+    static let mantenMas = "Mantén un poco más"
     /// Cuánto se ve esa instrucción.
     static let pulsaYMantenDura = 1.8
 
@@ -41,14 +50,152 @@ enum ObturadorReglas {
 
     static func esToqueCorto(_ segundos: Double) -> Bool { segundos < toqueCorto }
 
-    /// Lo que queda grabado tras mantener `segundos`: nada si fue un toque corto; si no, hasta 5 s.
+    /// ¿Alcanzó la presión mínima? (con un pelo de holgura: justo 1,0 s cuenta).
+    static func alcanzaMinimo(_ segundos: Double) -> Bool { segundos >= minimo - 1e-9 }
+
+    /// Lo que queda grabado tras mantener `segundos`: nada si no llegó al mínimo; si no, hasta 5 s.
     static func grabado(apretadoDurante segundos: Double) -> Double {
-        esToqueCorto(segundos) ? 0 : min(maximo, max(0, segundos))
+        alcanzaMinimo(segundos) ? min(maximo, max(0, segundos)) : 0
     }
 
-    /// Al soltar: la toma se tira (toque corto) o se revisa.
+    /// Al soltar: la toma se tira (no llegó al mínimo) o se revisa.
     enum AlSoltar: Equatable { case tirar, revisar }
-    static func alSoltar(_ segundos: Double) -> AlSoltar { esToqueCorto(segundos) ? .tirar : .revisar }
+    static func alSoltar(_ segundos: Double) -> AlSoltar { alcanzaMinimo(segundos) ? .revisar : .tirar }
+
+    /// Lo que se ve cuando la toma se tira: tras un toque, «Pulsa y mantén presionado»; si mantuvo pero poco, «Mantén un poco
+    /// más».
+    static func avisoCorto(_ segundos: Double) -> String { esToqueCorto(segundos) ? pulsaYManten : mantenMas }
+
+    // MARK: - Toda salida del dedo corta (Juan, 16-dic-2026: «dejé presionado. Al momento que solté, siguió contando»)
+
+    /// Por dónde puede terminar un Moment sostenido. Todas pasan por la misma puerta (`Sostener.salir`) y cortan igual.
+    enum Salida: Equatable {
+        /// El dedo se levanta (touchesEnded) o el volumen se suelta.
+        case soltar
+        /// iOS cancela el toque (touchesCancelled) o el volumen (fase cancelled): un gesto del sistema, una llamada.
+        case cancelado
+        /// El dedo ya no está y nadie avisó: la vista se quitó con el dedo encima o el toque ya terminó sin su aviso.
+        case perdido
+        /// La Cámara se cierra o se tapa.
+        case vistaSeFue
+        /// La app se va al fondo.
+        case appSeFue
+
+        /// La vista y la app cortan lo que sostenga quien sea; las demás, solo lo de su mano (soltar el volumen no para lo
+        /// que sostiene el dedo).
+        var deCualquiera: Bool { self == .vistaSeFue || self == .appSeFue }
+    }
+
+    /// El Moment sostenido, de apretar a que la cámara termina, con **una sola puerta de salida**. Vive en CamaraEnVivo (hilo
+    /// principal); la pantalla cuenta con él (al soltar deja de contar al instante, aunque la cámara tarde en cerrar el
+    /// archivo) y el Moment se corta donde se soltó (`Fin.corte`), aunque la cámara haya parado tarde. `t` en segundos de un
+    /// mismo reloj (Date.timeIntervalSinceReferenceDate).
+    struct Sostener: Equatable {
+        enum Estado: Equatable {
+            case libre
+            case sosteniendo(Mano, desde: Double)
+            /// Ya se soltó: la cámara está cerrando el archivo.
+            case parando(tirar: Bool)
+        }
+        enum Accion: Equatable { case grabar, parar(tirar: Bool), nada }
+        /// Cómo terminó la toma: si se tira, cuánto de ella sirve (de que la cámara empezó de verdad a que se soltó) y si
+        /// llegó a los 5 s con el dedo todavía encima.
+        struct Fin: Equatable {
+            var tirar: Bool
+            var corte: Double?
+            var lleno: Bool
+        }
+
+        private(set) var estado: Estado = .libre
+        private(set) var soltoEn: Double?
+
+        init() {}
+
+        var mano: Mano? { if case .sosteniendo(let m, _) = estado { return m }; return nil }
+        var desde: Double? { if case .sosteniendo(_, let d) = estado { return d }; return nil }
+
+        /// Lo que la pantalla cuenta (el anillo, el reloj): solo mientras alguien sostiene, y nunca más de 5 s.
+        func cuenta(t: Double) -> Double? {
+            guard let d = desde else { return nil }
+            return min(ObturadorReglas.maximo, max(0, t - d))
+        }
+
+        /// Apretar: graba solo si no hay otro Moment en curso (ni sostenido ni cerrándose).
+        mutating func apretar(_ m: Mano, t: Double) -> Accion {
+            guard estado == .libre else { return .nada }
+            estado = .sosteniendo(m, desde: t)
+            soltoEn = nil
+            return .grabar
+        }
+
+        /// **La única salida.** Soltar, cancelar, perder el dedo, cerrar la Cámara o irse la app: todas cortan aquí, al
+        /// instante. Se tira si no llegó a la presión mínima.
+        mutating func salir(_ m: Mano?, por s: Salida, t: Double) -> Accion {
+            guard case .sosteniendo(let quien, let d) = estado else { return .nada }
+            guard s.deCualquiera || m == quien else { return .nada }
+            let dura = min(ObturadorReglas.maximo, max(0, t - d))
+            let tira = ObturadorReglas.alSoltar(dura) == .tirar
+            soltoEn = d + dura
+            estado = .parando(tirar: tira)
+            return .parar(tirar: tira)
+        }
+
+        /// La cámara terminó (soltaron, llegó a los 5 s o iOS la paró). `empezoEn`: cuando la cámara empezó a grabar de verdad.
+        mutating func termino(empezoEn: Double?) -> Fin {
+            var tira = false, lleno = false
+            switch estado {
+            case .parando(let x): tira = x
+            case .sosteniendo: lleno = true
+            case .libre: break
+            }
+            var corte: Double?
+            if let e = empezoEn, let s = soltoEn { corte = min(ObturadorReglas.maximo, max(0, s - e)) }
+            estado = .libre
+            soltoEn = nil
+            return Fin(tirar: tira, corte: corte, lleno: lleno)
+        }
+    }
+
+    /// La parada de la cámara, en su cola: el «para» nunca se pierde, llegue antes o después de que la cámara empiece de
+    /// verdad. Antes se miraba AVCaptureMovieFileOutput.isRecording, que ya dice true en cuanto se pide grabar: si se soltaba
+    /// mientras la cámara a 240 cuadros todavía arrancaba, el stop llegaba a una grabación que no había empezado y la cámara
+    /// seguía hasta su tope de 5 s (el reloj «siguió contando»). Ahora manda el aviso de la propia cámara (didStartRecording).
+    struct Parada: Equatable {
+        private(set) var pedida = false
+        private(set) var empezo = false
+        private(set) var pararPedido = false
+
+        init() {}
+
+        /// Se pidió grabar.
+        mutating func grabar() { self = Parada(); pedida = true }
+        /// Soltar: true si hay que parar ya (la cámara ya graba de verdad); si todavía no empezó, queda pedido.
+        mutating func parar() -> Bool {
+            guard pedida else { return false }
+            pararPedido = true
+            return empezo
+        }
+        /// La cámara avisó que empezó: true si ya habían soltado (se para ahora mismo).
+        mutating func empezoDeVerdad() -> Bool {
+            guard pedida else { return false }
+            empezo = true
+            return pararPedido
+        }
+        /// La cámara cerró el archivo.
+        mutating func termino() { self = Parada() }
+    }
+
+    /// Si la cámara no cierra el archivo, se le vuelve a pedir cada `esperaParada` segundos, hasta `reintentosParada` veces;
+    /// después la pantalla se suelta sola (el obturador nunca se queda tomado).
+    static let esperaParada = 0.8
+    static let reintentosParada = 2
+
+    /// El Moment que sirve: lo grabado hasta donde se soltó (si se sabe) y nunca más que el archivo.
+    static func largoUtil(archivo: Double, corte: Double?) -> Double {
+        let a = max(0, archivo)
+        guard let c = corte, c > 0.05 else { return a }
+        return min(a, c)
+    }
 
     // MARK: - El marcador: apretar más fuerte
 

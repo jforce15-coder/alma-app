@@ -47,8 +47,9 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         case foto(URL)
         case video(URL)
         /// `toma`: el zoom y la luz con que se grabó (T7). `marca`: el segundo del Marcador del Moment dentro de la toma
-        /// (ObturadorReglas), si se apretó más fuerte.
-        case moment(URL, fps: Double, toma: MomentoImagenReglas.Toma, marca: Double?)
+        /// (ObturadorReglas), si se apretó más fuerte. `corte`: hasta dónde sirve la toma (donde se soltó el obturador,
+        /// ObturadorReglas.Sostener.Fin), aunque la cámara haya parado tarde.
+        case moment(URL, fps: Double, toma: MomentoImagenReglas.Toma, marca: Double?, corte: Double?)
     }
 
     @Published private(set) var permiso: Bool? = CamaraEnVivo.leerPermiso()
@@ -96,15 +97,22 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     private var luzDuracionTope: CMTime = .invalid, luzDuracionMax: CMTime = .invalid
     private var luzCambio = Date.distantPast, luzRevisada = Date.distantPast
     private var observaLuz: [NSKeyValueObservation] = []
-    /// Moments v3, T2 (mantener para grabar): se pidió grabar y todavía no termina; y soltaron antes de que la cámara de verdad
-    /// empezara (se para apenas empiece).
-    private var grabacionPedida = false
-    private var pararPendiente = false
+    /// La parada (en la cola; ObturadorReglas.Parada): se pidió grabar, la cámara avisó que empezó de verdad y si ya
+    /// soltaron. El «para» se manda cuando la cámara de verdad graba, nunca antes (antes se perdía: «siguió contando»).
+    private var parada = O.Parada()
 
-    // En el hilo principal: el Marcador del Moment, cuándo empezó de verdad la toma y si se tira (toque corto).
+    // En el hilo principal: el Marcador del Moment, cuándo empezó de verdad la toma y si se tira (toque corto en Video no
+    // aplica; en Moments lo dice `sostener`).
     private var marcaEn: Date?
     private var empezoEn: Date?
     private var tirarToma = false
+    /// El Moment sostenido (ObturadorReglas.Sostener), con una sola puerta de salida: soltar, cancelar, perder el dedo, cerrar
+    /// la Cámara o irse la app cortan por `salir`. La pantalla cuenta con él (deja de contar al soltar).
+    @Published private(set) var sostener = O.Sostener()
+    /// Cómo terminó el último Moment (para el golpe firme si llegó a los 5 s con el dedo encima).
+    private(set) var ultimoFin: O.Sostener.Fin?
+    /// Cada Moment cuenta una vuelta (la vigilancia de la parada solo mira la suya).
+    private var vueltaMoment = 0
 
     // En el hilo principal: el zoom (factor del dispositivo), la imagen en vivo y su giro.
     private(set) var zoomDispositivo = 1.0
@@ -124,6 +132,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         let nc = NotificationCenter.default
         avisos.append(nc.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: sesion, queue: .main) { [weak self] _ in
             self?.aviso = "La cámara se pausó: otra parte del teléfono la está usando."
+            self?.salir(nil, por: .appSeFue)
         })
         avisos.append(nc.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: sesion, queue: .main) { [weak self] _ in
             self?.aviso = nil
@@ -188,6 +197,8 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     }
 
     func cerrar() {
+        // Cerrar la Cámara corta el Moment sostenido por la misma puerta que soltar.
+        salir(nil, por: .vistaSeFue)
         cola.async { [weak self] in
             guard let self else { return }
             if self.salidaVideo.isRecording { self.salidaVideo.stopRecording() }
@@ -267,7 +278,12 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         tirarToma = false
         cola.async { [weak self] in
             guard let self, self.sesion.outputs.contains(self.salidaVideo), !self.salidaVideo.isRecording else {
-                DispatchQueue.main.async { self?.grabando = false; self?.desde = nil }
+                // No pudo empezar: la pantalla y el obturador se sueltan (nunca se quedan tomados).
+                DispatchQueue.main.async {
+                    self?.grabando = false
+                    self?.desde = nil
+                    _ = self?.sostener.termino(empezoEn: nil)
+                }
                 return
             }
             if let c = self.salidaVideo.connection(with: .video) {
@@ -283,20 +299,69 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
             self.grabandoEnCola = true
             self.salidaVideo.maxRecordedDuration = t == .moments ? CMTime(seconds: M.segundos, preferredTimescale: 600) : .invalid
             let u = FileManager.default.temporaryDirectory.appendingPathComponent("camara-\(UUID().uuidString).mov")
-            self.grabacionPedida = true
-            self.pararPendiente = false
+            self.parada.grabar()
             self.salidaVideo.startRecording(to: u, recordingDelegate: self)
         }
     }
 
-    /// Para la grabación. `tirar`: un toque corto en Moments (ObturadorReglas.alSoltar) no deja toma. Si la cámara todavía no
-    /// empezó de verdad (soltaron enseguida), para apenas empiece.
+    /// Para la grabación. `tirar`: un Moment más corto que la presión mínima (ObturadorReglas.alSoltar) no deja toma. Si la
+    /// cámara todavía no empezó de verdad (soltaron mientras arrancaba), para apenas avise que empezó (ObturadorReglas.Parada).
     func parar(tirar: Bool = false) {
         if tirar { tirarToma = true }
         cola.async { [weak self] in
             guard let self else { return }
-            if self.salidaVideo.isRecording { self.salidaVideo.stopRecording() }
-            else if self.grabacionPedida { self.pararPendiente = true }
+            if self.parada.parar(), self.salidaVideo.isRecording { self.salidaVideo.stopRecording() }
+        }
+    }
+
+    // MARK: - El Moment sostenido: una sola puerta de salida (hilo principal)
+
+    static func ahora() -> Double { Date().timeIntervalSinceReferenceDate }
+
+    /// Apretar el obturador (o un volumen) en Moments: graba al instante. true si empezó.
+    func apretar(_ m: O.Mano) -> Bool {
+        guard tipo == .moments, lista, !grabando, sostener.apretar(m, t: Self.ahora()) == .grabar else { return false }
+        vueltaMoment += 1
+        ultimoFin = nil
+        grabar()
+        return true
+    }
+
+    /// **La única salida del Moment**: soltar el dedo o el volumen, el toque cancelado o perdido, la Cámara que se cierra o
+    /// la app que se va. Corta al instante (la pantalla deja de contar) y pide parar a la cámara; si la cámara no cierra el
+    /// archivo, se le vuelve a pedir (ObturadorReglas.esperaParada).
+    @discardableResult
+    func salir(_ m: O.Mano?, por s: O.Salida) -> O.Sostener.Accion {
+        let a = sostener.salir(m, por: s, t: Self.ahora())
+        if case .parar(let tira) = a {
+            parar(tirar: tira)
+            vigilarParada(vueltaMoment, intento: 1)
+        }
+        return a
+    }
+
+    private func vigilarParada(_ vuelta: Int, intento: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + O.esperaParada) { [weak self] in
+            guard let self, self.vueltaMoment == vuelta, case .parando = self.sostener.estado else { return }
+            if intento <= O.reintentosParada {
+                self.cola.async {
+                    if self.parada.parar(), self.salidaVideo.isRecording { self.salidaVideo.stopRecording() }
+                }
+                self.vigilarParada(vuelta, intento: intento + 1)
+            } else {
+                // La cámara nunca empezó ni avisó: la pantalla y el obturador se sueltan solos.
+                self.cola.async {
+                    guard !self.salidaVideo.isRecording else { return }
+                    self.parada.termino()
+                    DispatchQueue.main.async {
+                        guard self.vueltaMoment == vuelta, case .parando = self.sostener.estado else { return }
+                        self.ultimoFin = self.sostener.termino(empezoEn: nil)
+                        self.tirarToma = false
+                        self.grabando = false
+                        self.desde = nil
+                    }
+                }
+            }
         }
     }
 
@@ -546,12 +611,12 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     }
 
     func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo u: URL, from connections: [AVCaptureConnection]) {
-        // Desde aquí cuenta el Marcador del Moment (la toma empieza aquí, no al apretar).
+        // Desde aquí cuenta el Marcador del Moment y el corte (la toma empieza aquí, no al apretar).
         let ahora = Date()
         DispatchQueue.main.async { self.empezoEn = ahora }
+        // Si soltaron mientras la cámara arrancaba, se para ahora que de verdad graba (ObturadorReglas.Parada).
         cola.async { [weak self] in
-            guard let self, self.pararPendiente, self.salidaVideo.isRecording else { return }
-            self.pararPendiente = false
+            guard let self, self.parada.empezoDeVerdad(), self.salidaVideo.isRecording else { return }
             self.salidaVideo.stopRecording()
         }
     }
@@ -562,16 +627,19 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         let t = tipoGrabando, fps = fpsGrabando, toma = tomaGrabando
         cola.async { [weak self] in
             self?.grabandoEnCola = false
-            self?.grabacionPedida = false
-            self?.pararPendiente = false
+            self?.parada.termino()
         }
         DispatchQueue.main.async {
+            // El Moment sostenido termina aquí: si se tira y hasta dónde sirve (donde se soltó).
+            let fin = self.sostener.termino(empezoEn: self.empezoEn?.timeIntervalSinceReferenceDate)
+            self.ultimoFin = fin
+            if t == .moments && fin.tirar { self.tirarToma = true }
             self.grabando = false
             self.desde = nil
             let marca = self.marcaEn.map { O.marcaEnToma($0.timeIntervalSince(self.empezoEn ?? $0)) }
             self.marcaEn = nil
             if self.tirarToma {
-                // Toque corto: no queda Moment (la vista ya dijo «Pulsa y mantén presionado»).
+                // Más corto que la presión mínima: no queda Moment (la vista ya lo dijo).
                 self.tirarToma = false
                 try? FileManager.default.removeItem(at: u)
                 return
@@ -581,7 +649,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
                 self.aviso = "Se cortó la grabación. Prueba otra vez."
                 return
             }
-            self.alTerminar?(t == .moments ? .moment(u, fps: fps, toma: toma, marca: marca) : .video(u))
+            self.alTerminar?(t == .moments ? .moment(u, fps: fps, toma: toma, marca: marca, corte: fin.corte) : .video(u))
         }
     }
 }
@@ -597,6 +665,8 @@ struct MomentPorRevisar: Identifiable {
     var toma = MomentoImagenReglas.Toma()
     /// El segundo del Marcador del Moment dentro de la toma (ObturadorReglas), si lo hay: la revisión abre centrada ahí.
     var marca: Double? = nil
+    /// Hasta dónde sirve la toma: donde se soltó el obturador (ObturadorReglas.Sostener.Fin.corte).
+    var corte: Double? = nil
 }
 
 struct CamaraEnVivoVista: View {
@@ -622,11 +692,10 @@ struct CamaraEnVivoVista: View {
     @State private var elegirRollo = false
     /// El acomodo de ahora: con una medida de paso a medio giro (0 × 0), se queda el de antes (CamaraGiroReglas.horizontal).
     @State private var horizontal = false
-    /// El Obturador de goma (Moments v3, T2): quién sostiene el Moment (el dedo o un volumen), desde cuándo, dónde quedó el
-    /// marcador en el anillo y la instrucción tras un toque corto.
-    @State private var sostiene: O.Mano?
-    @State private var apretadoDesde: Date?
+    /// El Obturador de goma (Moments v3, T2): quién sostiene el Moment y desde cuándo lo dice camara.sostener (una sola
+    /// puerta de salida); aquí, dónde quedó el marcador en el anillo y la instrucción tras un Moment muy corto.
     @State private var marcaAnillo: Double?
+    @Environment(\.scenePhase) private var escena
     @State private var pista: String?
     @State private var haptica = HapticaObturador()
     /// Los efectos al grabar (Moments v3, T3; MomentoEfectos y MomentoSonido): cuándo se apretó y cuándo se soltó.
@@ -666,9 +735,13 @@ struct CamaraEnVivoVista: View {
         // Con la cámara ya abierta, otro pedido (el control «Moment»): pone su tipo.
         .onReceive(NotificationCenter.default.publisher(for: .abrirCamara)) { _ in tomarTipoPedido() }
         .onDisappear {
+            // La Cámara se va: el Moment sostenido se corta por la misma puerta que soltar.
+            salirMoment(nil, por: .vistaSeFue)
             terminarEfectos(corto: true)
             camara.cerrar()
         }
+        // La app se va al fondo con el dedo encima: también corta.
+        .onChange(of: escena) { _, f in if f == .background { salirMoment(nil, por: .appSeFue) } }
         .onChange(of: camara.grabando) { _, g in if !g { paroLaGrabacion() } }
         // Otro rollo (el chip): lo que se grabe desde ahora entra a ese.
         .onChange(of: rolloId) { _, _ in camara.alTerminar = { recibir($0) } }
@@ -853,13 +926,16 @@ struct CamaraEnVivoVista: View {
     }
 
     private var disparador: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !camara.grabando)) { ctx in
+        let enMoments = camara.tipo == .moments
+        return TimelineView(.animation(minimumInterval: 1.0 / 30, paused: enMoments ? camara.sostener.mano == nil : !camara.grabando)) { ctx in
             let s = camara.desde.map { ctx.date.timeIntervalSince($0) } ?? 0
-            if camara.tipo == .moments {
+            if enMoments {
                 // El Obturador de goma: mantener graba, soltar para, máximo 5 s; apretar más fuerte marca (ObturadorReglas).
-                ObturadorMoment(grabando: camara.grabando, avance: M.avance(s), segundos: s, marca: marcaAnillo,
+                // Cuenta con el dedo (camara.sostener), no con la cámara: al soltar deja de contar al instante.
+                let c = camara.sostener.cuenta(t: ctx.date.timeIntervalSinceReferenceDate)
+                ObturadorMoment(grabando: c != nil, avance: M.avance(c ?? 0), segundos: c ?? 0, marca: marcaAnillo,
                                 activo: camara.lista && guardando == nil,
-                                apretar: { apretarMoment(.dedo) }, soltar: { soltarMoment(.dedo) }, marcar: { marcarMoment() })
+                                apretar: { apretarMoment(.dedo) }, soltar: { salirMoment(.dedo, por: .soltar) }, marcar: { marcarMoment() })
                     // De aquí sale la onda de los efectos (MomentoEfectos).
                     .anchorPreference(key: PuntosEfectos.self, value: .bounds) { PuntosEfectos.Valor(obturador: $0) }
             } else {
@@ -892,10 +968,10 @@ struct CamaraEnVivoVista: View {
                     // apretar graba y soltar para; con el dedo grabando, marcan.
                     .background(BotonesVolumenCamara { apretado in
                         guard camara.lista, guardando == nil else { return }
-                        switch O.volumen(camara.tipo, apretado: apretado, grabandoCon: sostiene) {
+                        switch O.volumen(camara.tipo, apretado: apretado, grabandoCon: camara.sostener.mano) {
                         case .disparar: disparar()
                         case .apretar: apretarMoment(.volumen)
-                        case .soltar: soltarMoment(.volumen)
+                        case .soltar: salirMoment(.volumen, por: .soltar)
                         case .marcar: marcarMoment()
                         case .nada: break
                         }
@@ -920,7 +996,7 @@ struct CamaraEnVivoVista: View {
                         }
                     }
                 VStack {
-                    if camara.grabando { reloj } else { chipRollo }
+                    if enPantallaGrabando { reloj } else { chipRollo }
                     Spacer()
                     if let t = guardando ?? camara.aviso ?? pista {
                         Text(t).font(EstiloCamara.texto(13, .semibold)).foregroundStyle(EstiloCamara.tinta)
@@ -1004,11 +1080,16 @@ struct CamaraEnVivoVista: View {
         .accessibilityLabel(R.chip(rollo, nuevo: rollos.esNuevo(rolloId)) + ". Seguir un rollo anterior o empezar otro")
     }
 
-    /// Grabando: el punto rojo y el reloj (en un Moment, lo que falta de sus 5 s).
+    /// Lo que la pantalla muestra como grabando: en Moments, mientras el dedo (o el volumen) sostiene; en Video, la cámara.
+    private var enPantallaGrabando: Bool { camara.tipo == .moments ? camara.sostener.mano != nil : camara.grabando }
+
+    /// Grabando: el punto rojo y el reloj (en un Moment, lo que falta de sus 5 s, contado con el dedo).
     @ViewBuilder private var reloj: some View {
-        if camara.grabando {
+        if enPantallaGrabando {
             TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
-                let s = camara.desde.map { ctx.date.timeIntervalSince($0) } ?? 0
+                let s = camara.tipo == .moments
+                    ? (camara.sostener.cuenta(t: ctx.date.timeIntervalSinceReferenceDate) ?? 0)
+                    : (camara.desde.map { ctx.date.timeIntervalSince($0) } ?? 0)
                 HStack(spacing: 8) {
                     Circle().fill(EstiloCamara.rojo).frame(width: 9, height: 9)
                     Text(textoReloj(s))
@@ -1037,7 +1118,7 @@ struct CamaraEnVivoVista: View {
         case .video:
             camara.grabando ? camara.parar() : camara.grabar()
         case .moments:
-            // Moments se graba manteniendo el Obturador de goma (apretarMoment / soltarMoment).
+            // Moments se graba manteniendo el Obturador de goma (apretarMoment / salirMoment).
             break
         }
     }
@@ -1047,53 +1128,46 @@ struct CamaraEnVivoVista: View {
     /// Apretar (el dedo o un volumen): graba al instante, con su golpecito y el latido que sube. (VoiceOver aprieta sin soltar:
     /// graba los 5 s enteros y la cámara para sola.)
     private func apretarMoment(_ mano: O.Mano) {
-        guard camara.tipo == .moments, camara.lista, guardando == nil, !camara.grabando, sostiene == nil else { return }
-        sostiene = mano
-        apretadoDesde = Date()
+        guard guardando == nil, camara.apretar(mano) else { return }
         marcaAnillo = nil
         pista = nil
         haptica.toque()
-        camara.grabar()
         haptica.empezarLatido()
         empezarEfectos()
     }
 
-    /// Soltar: para. Un toque corto (ObturadorReglas.alSoltar) no deja Moment: se tira y se ve «Pulsa y mantén presionado».
-    private func soltarMoment(_ mano: O.Mano) {
-        guard sostiene == mano, let d = apretadoDesde else { return }
-        sostiene = nil
-        apretadoDesde = nil
-        guard camara.grabando else { return }   // ya paró sola a los 5 s
-        switch O.alSoltar(Date().timeIntervalSince(d)) {
-        case .tirar:
+    /// **La única salida del Moment** en la pantalla (soltar el dedo o el volumen, el toque cancelado o perdido, la Cámara que
+    /// se va, la app que se va): camara.salir corta la grabación al instante. Si no llegó a la presión mínima
+    /// (ObturadorReglas.minimo) no queda Moment: se tira y se ve «Pulsa y mantén presionado» o «Mantén un poco más».
+    private func salirMoment(_ mano: O.Mano?, por s: O.Salida) {
+        let dura = camara.sostener.cuenta(t: CamaraEnVivo.ahora()) ?? 0
+        guard case .parar(let tira) = camara.salir(mano, por: s) else { return }
+        if tira {
             haptica.corto()
             terminarEfectos(corto: true)
-            camara.parar(tirar: true)
             marcaAnillo = nil
-            pista = O.pulsaYManten
+            let aviso = O.avisoCorto(dura)
+            pista = aviso
             DispatchQueue.main.asyncAfter(deadline: .now() + O.pulsaYMantenDura) {
-                if pista == O.pulsaYManten { pista = nil }
+                if pista == aviso { pista = nil }
             }
-        case .revisar:
+        } else {
             haptica.pararLatido()
             terminarEfectos()
-            camara.parar()
         }
     }
 
     /// Apretar más fuerte (o un volumen con el dedo grabando): el Marcador del Moment, con un golpe rigid y su raya en el anillo.
     private func marcarMoment() {
-        guard camara.grabando, camara.tipo == .moments, sostiene != nil, let d = apretadoDesde else { return }
+        guard camara.grabando, camara.tipo == .moments, let c = camara.sostener.cuenta(t: CamaraEnVivo.ahora()) else { return }
         camara.marcar()
         haptica.marca()
-        marcaAnillo = M.avance(Date().timeIntervalSince(d))
+        marcaAnillo = M.avance(c)
     }
 
     /// La cámara dejó de grabar: si el dedo seguía, fue a los 5 s (golpe firme). Todo vuelve a suelto.
     private func paroLaGrabacion() {
-        if sostiene != nil, let d = apretadoDesde, Date().timeIntervalSince(d) >= O.maximo - 0.3 { haptica.lleno() } else { haptica.pararLatido() }
-        sostiene = nil
-        apretadoDesde = nil
+        if camara.ultimoFin?.lleno == true { haptica.lleno() } else { haptica.pararLatido() }
         terminarEfectos()
     }
 
@@ -1141,9 +1215,9 @@ struct CamaraEnVivoVista: View {
                 if await rollos.agregar(u, tipo: .video, a: rolloId) == nil { camara.aviso = "No se pudo guardar el video en el rollo." }
                 guardando = nil
             }
-        case .moment(let u, let fps, let toma, let marca):
+        case .moment(let u, let fps, let toma, let marca, let corte):
             marcaAnillo = nil
-            moment = MomentPorRevisar(url: u, fps: fps, toma: toma, marca: marca)
+            moment = MomentPorRevisar(url: u, fps: fps, toma: toma, marca: marca, corte: corte)
         }
     }
 }
@@ -1311,7 +1385,8 @@ struct BotonesVolumenCamara: UIViewRepresentable {
             v.addInteraction(AVCaptureEventInteraction { e in
                 switch e.phase {
                 case .began: c.evento(true)
-                case .ended: c.evento(false)
+                // Soltar o que iOS cancele el botón: los dos sueltan (toda salida corta el Moment).
+                case .ended, .cancelled: c.evento(false)
                 default: break
                 }
             })
