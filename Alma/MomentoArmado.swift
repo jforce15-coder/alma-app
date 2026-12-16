@@ -6,8 +6,9 @@ import UIKit
 /// slow motion; el usuario no mira el video en tiempo real. Solo se reproduce y se guarda lo que se guarde como moment.
 /// Debemos corregir el flickering del slomotion.»). Salió de CamaraEnVivo.swift para que la cámara en vivo y el Moment se
 /// puedan trabajar por separado. Lógica pura en MomentsReglas (el plan) y MomentoImagenReglas (la luz).
-///   · El Moment es **solo el tramo**, estirado ×8 (a 240) y a 30 cuadros fijos: se ve en bucle al revisarlo y es lo único
-///     que se guarda.
+///   · El Moment es **solo el tramo**, estirado en lento (×8 a 240) hasta durar siempre 5 s y a 30 cuadros fijos: se ve en
+///     bucle al revisarlo y es lo único que se guarda. Si lo grabado es poco, se estira más lento; nunca se acelera. Llega
+///     hasta donde se soltó el obturador (MomentPorRevisar.corte).
 ///   · Imagen propia (T7): el mismo videoComposition junta cada cuadro con los de justo antes (menos ruido), lo afila según el
 ///     zoom con que se grabó (MomentPorRevisar.toma) y le pone la luz cálida y suave de Moments.
 ///   · Sin parpadeo: la luz de cada cuadro se empareja (MomentoImagen.composicion, en la revisión y al guardar); un solo
@@ -83,12 +84,16 @@ enum MomentArmado {
     /// salen de la toma (si no, los que dijo la cámara). `luces` es la luz de cada cuadro de la toma (MomentoImagen.luces);
     /// sin ella el Moment sale igual, sin corregir la luz. `toma` es el zoom y la luz con que se grabó (T7: nitidez y menos
     /// ruido).
+    /// `hasta`: donde se soltó el obturador (ObturadorReglas.Sostener.Fin.corte): lo de después no entra aunque la cámara
+    /// haya parado tarde.
     @MainActor
-    static func armar(_ u: URL, tramo: M.Tramo, fps: Double, luces: MomentoImagen.Luces?, toma: MomentoImagenReglas.Toma) async throws -> Armado {
+    static func armar(_ u: URL, tramo: M.Tramo, fps: Double, luces: MomentoImagen.Luces?, toma: MomentoImagenReglas.Toma,
+                      hasta: Double? = nil) async throws -> Armado {
         let a = AVURLAsset(url: u)
         guard let fuente = try await a.loadTracks(withMediaType: .video).first else { throw Falla.sinVideo }
         let (tf, rango, cuadros, tamano) = try await fuente.load(.preferredTransform, .timeRange, .nominalFrameRate, .naturalSize)
-        let p = M.plan(duracion: rango.duration.seconds, tramo: tramo, fps: cuadros > 1 ? Double(cuadros) : fps)
+        let util = ObturadorReglas.largoUtil(archivo: rango.duration.seconds, corte: hasta)
+        let p = M.plan(duracion: util, tramo: tramo, fps: cuadros > 1 ? Double(cuadros) : fps)
         guard p.tramo.largo > 0.05 else { throw Falla.sinVideo }
         let comp = AVMutableComposition()
         guard let pista = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw Falla.sinVideo }
@@ -255,12 +260,16 @@ struct RevisarMomentVista: View {
             async let mov = MomentArmado.movimiento(moment.url)
             async let luz = MomentoImagen.luces(moment.url)
             let (m, l) = await (mov, luz)
-            movimiento = m.valores
             luces = l
-            if m.duracion > 0 { duracion = m.duracion }
-            // Con Marcador del Moment (Moments v3, T2), el tramo abre centrado en él; si no, el de más movimiento.
-            tramo = moment.marca.map { M.tramoPorMarcador(marca: $0, duracion: duracion) }
-                ?? M.tramoPorDefecto(movimiento: m.valores, paso: MomentArmado.paso, duracion: duracion)
+            // Lo que sirve de la toma: hasta donde se soltó el obturador (aunque la cámara haya parado tarde).
+            let util = ObturadorReglas.largoUtil(archivo: m.duracion, corte: moment.corte)
+            if util > 0 { duracion = util }
+            movimiento = Array(m.valores.prefix(max(1, Int((duracion / MomentArmado.paso).rounded(.down)))))
+            // El tramo que da 5 s en lento (MomentsReglas.largoTramo). Con Marcador del Moment (Moments v3, T2), abre centrado
+            // en él; si no, el de más movimiento.
+            let largo = M.largoTramo(duracion: duracion, fps: moment.fps)
+            tramo = moment.marca.map { M.tramoPorMarcador(marca: $0, duracion: duracion, largo: largo) }
+                ?? M.tramoPorDefecto(movimiento: movimiento, paso: MomentArmado.paso, duracion: duracion, largo: largo)
             await rearmar()
             // La tira del tiempo detenido, después del primer lento (no lo atrasa).
             tira = await MomentoImagen.tira(moment.url, duracion: duracion)
@@ -275,7 +284,7 @@ struct RevisarMomentVista: View {
         guard let p = plan else { return "MIDIENDO EL MOVIMIENTO…" }
         let fps = Int(moment.fps.rounded())
         var t: String = fps > 0 ? "\(fps) CUADROS/S · " : ""
-        t += "LENTO ×\(Int(p.factor)) · DURA "
+        t += "LENTO ×\(Int(p.factor.rounded())) · DURA "
         t += CamaraReglas.segundos(p.duracionFinal).uppercased()
         return t
     }
@@ -442,7 +451,7 @@ struct RevisarMomentVista: View {
         vuelta += 1
         let mia = vuelta
         do {
-            let a = try await MomentArmado.armar(moment.url, tramo: tramo, fps: moment.fps, luces: luces, toma: moment.toma)
+            let a = try await MomentArmado.armar(moment.url, tramo: tramo, fps: moment.fps, luces: luces, toma: moment.toma, hasta: moment.corte)
             // El dedo volvió a tomar el tramo mientras se armaba (al soltar se arma otra vez con el nuevo), o ya hay otro
             // armado en camino: este no se pone.
             guard mia == vuelta, !detenido else { return }

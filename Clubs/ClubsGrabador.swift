@@ -6,7 +6,7 @@ import UIKit
 /// LA CÁMARA CON VOZ DE CLUBS (T3; reglas en ClubsGrabarReglas.swift y ClubsTranscribirReglas.swift). Aquí vive la única sesión
 /// de cámara de Clubs (AVCaptureSession, con video y voz; lo revisa «Probar Clubs»). La Cámara de Alma no se usa ni se toca:
 /// esa no graba audio y Clubs es un Módulo aparte.
-///   · Con cámara: video vertical de 720 × 1280 en HEVC (H.264 si el teléfono no tiene HEVC), unos 1 MB por 10 s, con la voz.
+///   · Con cámara: video vertical de 720 × 1280 en HEVC (H.264 si el teléfono no tiene HEVC), unos 3 MB por 30 s, con la voz.
 ///   · Solo audio: la misma sesión sin la cámara (no se enciende su luz), la voz en AAC.
 ///   · La envolvente sale de AVCaptureAudioDataOutput (20 niveles por segundo); cada nivel nuevo llega a `alNivel` para que el
 ///     centro reaccione a tu voz mientras grabas.

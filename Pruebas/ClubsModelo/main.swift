@@ -59,10 +59,10 @@ let notasVuelta = try! JSONDecoder().decode([ClubsNota].self, from: try! JSONEnc
 revisa(notasVuelta == h, "las notas van y vuelven igual")
 
 // MARK: - Mandar y borrar
-let mia = e.mandarAhora(ClubsNota(id: "x", de: "tomas", tipo: .voz, creada: .distantPast, duracion: 14, envolvente: [], texto: "Voy",
+let mia = e.mandarAhora(ClubsNota(id: "x", de: "tomas", tipo: .voz, creada: .distantPast, duracion: 44, envolvente: [], texto: "Voy",
                                   archivo: nil, dibujo: nil, vista: false), ahora: ahora)
 revisa(mia.de == "tu" && mia.vista && mia.creada == ahora && mia.id != "x", "mi nota entra como mía, ya oída y con id nuevo")
-revisa(mia.duracion == ClubsGrabarReglas.tope, "una nota nunca pasa del tope de 10 s")
+revisa(mia.duracion == ClubsGrabarReglas.tope, "una nota nunca pasa del tope de 30 s")
 revisa(e.historiasAhora(desde: nil).last == mia, "mi nota queda al final de las historias")
 var cayo: ClubsFallo?
 do { try e.borrarAhora("n01") } catch let f as ClubsFallo { cayo = f } catch {}

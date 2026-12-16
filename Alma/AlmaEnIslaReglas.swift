@@ -12,17 +12,24 @@ import Foundation
 /// · escucha: la llamada con su pantalla abajo (minimizada) o el modo conferencia. La roca chiquita junto a la isla de la
 ///   cámara (iPhone) o dentro de la isla propia (iPad), con un pulso leve. Del tamaño de la isla.
 /// · acompaña: leyendo una página. Crece poco hacia los lados, con la roca y una línea (el título de la página).
-/// Siempre de una línea (el alto de la isla). La roca nunca encima de la isla de la cámara. Sin isla (iPhone con muesca o
-/// acostado), la roca de siempre. Lógica pura: la prueba Pruebas/AlmaEnIsla.
+/// Siempre de una línea (el alto de la isla). La roca nunca encima de la isla de la cámara. Sin isla de verdad (iPhone con
+/// muesca o acostado, iPad en ventana), la Isla simulada (Hub Decisión 069: isla(), libre, arriba al centro; la barrita en
+/// reposo la pinta IslaSimuladaVista). Lógica pura: la prueba Pruebas/AlmaEnIsla.
 enum AlmaEnIslaReglas {
     enum Modo: String { case escucha, acompana }
 
     /// Dónde vive la isla: el iPhone con isla (la de la cámara) o el iPad (una isla propia al centro de la barra de estado).
+    /// simulada: la pinta Alma (no es la Dynamic Island de verdad: Hub Decisión 069); libre: la simulada arriba al centro,
+    /// debajo de la zona segura (o colgada de la muesca), fuera de la franja de la barra de estado del iPad.
     struct Aparato: Equatable {
         let ipad: Bool
         let ancho: CGFloat
         let arriba: CGFloat
         let isla: CGRect
+        var simulada = false
+        var libre = false
+        /// La simulada libre colgada de la muesca (iPhone con muesca de pie): crece a los lados y llega a la hora.
+        var muesca = false
     }
     struct Forma: Equatable {
         let rect: CGRect
@@ -68,9 +75,87 @@ enum AlmaEnIslaReglas {
         }
         if ancho >= 600 && arriba >= 18 && arriba <= 32 {
             let h = min(18, arriba - 6)
-            return Aparato(ipad: true, ancho: ancho, arriba: arriba, isla: CGRect(x: ancho / 2 - Ipad.base / 2, y: (arriba - h) / 2, width: Ipad.base, height: h))
+            return Aparato(ipad: true, ancho: ancho, arriba: arriba, isla: CGRect(x: ancho / 2 - Ipad.base / 2, y: (arriba - h) / 2, width: Ipad.base, height: h),
+                           simulada: true)
         }
         return nil
+    }
+
+    // ── La Isla simulada (Hub Decisión 069, docs/decisiones/069-isla-simulada.md; Juan, 16-dic-2026: «en mi iPad ya no viene
+    // el Island Bar… vamos a hacer un Island Bar simulado para las pantallas que no lo tienen… siempre arriba en el centro…
+    // súper elástico… siempre regresa a su estado original, que es la barrita»). La misma regla que AlmaIslaReglas.isla, con
+    // los mismos números (los revisa .github/isla-reglas.js del Hub).
+
+    /// La isla libre (AlmaIslaReglas.VIRTUAL): su aire de arriba, sus tamaños y dónde cuelga de la muesca.
+    enum Simulada {
+        static let y: CGFloat = 6
+        static let iphone = CGSize(width: 126, height: 37.33)
+        static let ancha = CGSize(width: 64, height: 26)
+        static let muesca: CGFloat = 26
+        /// El filo de la barrita en oscuro (para que se lea sobre un fondo oscuro).
+        static let filo: Double = 0.18
+    }
+    /// Las pantallas con Dynamic Island (AlmaIslaReglas.PANTALLAS_CON_ISLA), en pt de pie.
+    static let pantallasConIsla: [CGSize] = [CGSize(width: 393, height: 852), CGSize(width: 402, height: 874), CGSize(width: 420, height: 912),
+                                             CGSize(width: 430, height: 932), CGSize(width: 440, height: 956)]
+    static func tieneIslaReal(_ p: CGSize) -> Bool {
+        let a = min(p.width, p.height), b = max(p.width, p.height)
+        return pantallasConIsla.contains { $0.width == a && $0.height == b }
+    }
+
+    /// LA regla de qué isla hay (AlmaIslaReglas.isla): la de verdad (iPhone con Dynamic Island de pie) o la simulada (la
+    /// franja del iPad, o libre: iPhone con muesca, cualquier iPhone acostado, iPad en ventana, la app en la computadora).
+    /// Nunca junto a una Dynamic Island de pie (nunca dos islas). pantalla: el tamaño de la pantalla (no de la ventana).
+    static func isla(ancho: CGFloat, alto: CGFloat, arriba: CGFloat, pantalla: CGSize) -> Aparato? {
+        if let ap = aparato(ancho: ancho, alto: alto, arriba: arriba) { return ap }
+        guard ancho > 0 else { return nil }
+        if tieneIslaReal(pantalla) && alto > ancho { return nil }
+        let t = ancho >= 600 ? Simulada.ancha : Simulada.iphone
+        let a = max(0, arriba)
+        let cuelga = ancho < 600 && alto > ancho && a >= 40   // cuelga de la muesca: una sola forma negra
+        let y = cuelga ? Simulada.muesca : a + Simulada.y
+        return Aparato(ipad: ancho >= 600, ancho: ancho, arriba: a, isla: CGRect(x: (ancho - t.width) / 2, y: y, width: t.width, height: t.height),
+                       simulada: true, libre: true, muesca: cuelga)
+    }
+
+    /// Lo que ocupa la isla libre debajo de la zona segura (AlmaIslaReglas.banda): la página le deja ese lugar.
+    static func banda(_ ap: Aparato?) -> CGFloat {
+        guard let ap, ap.libre else { return 0 }
+        return max(0, ap.isla.maxY + Simulada.y - ap.arriba)
+    }
+
+    /// Las páginas del Hub que pintan su propia isla (el inicio: js/alma-isla.js; la Sala de Alma y Pagar, su isla virtual):
+    /// ahí la app no pone la barrita ni baja la página (nunca dos islas).
+    static let paginasConIsla = ["/alma/inicio.html", "/sala/", "/pagar/"]
+    static func paginaConIsla(_ direccion: String) -> Bool {
+        guard let u = URL(string: direccion), let h = u.host?.lowercased(), h == "spacioam.com" || h.hasSuffix(".spacioam.com") else { return false }
+        return paginasConIsla.contains { u.path == $0 || u.path.hasPrefix($0) || (u.path + "/") == $0 }
+    }
+
+    /// La barrita: la isla misma, sin nadie adentro (AlmaIslaReglas.forma sin aviso).
+    static func barrita(_ ap: Aparato) -> Forma { Forma(rect: ap.isla, radio: ap.isla.height / 2) }
+
+    /// La elasticidad de la isla simulada (AlmaIslaReglas.ELASTICA): el resorte de la roca, al máximo. ms y hz son del reloj de
+    /// la roca (a la base de 0,6: aquí se estiran); amort es el bamboleo de la gelatina de roca.json (la roca usa 0,36).
+    enum Elastica {
+        static let ms: Double = 1000
+        static let hz: Double = 3.6
+        static let amort: Double = 0.22
+        static let ritmo: Double = 0.6
+        /// El resorte en segundos de verdad: rigidez (2π·hz)² y amortiguación 2·z·√rigidez, de masa 1 (lo que pide SwiftUI).
+        static var rigidez: Double { let w = 2 * Double.pi * hz * ritmo; return w * w }
+        static var amortiguacion: Double { 2 * amort * rigidez.squareRoot() }
+        /// Con reducir movimiento: cambia de tamaño suave, sin rebote (s de verdad).
+        static let suaveS: Double = 0.42 / 0.6
+    }
+    /// El golpe háptico de la isla simulada (Puente «isla», golpe): «aviso» al llegar uno, «vuelve» al recogerse. Devuelve la
+    /// fuerza (0…1) y si es firme; nil: nada.
+    static func golpe(_ que: String?) -> (fuerza: Double, firme: Bool)? {
+        switch que {
+        case "aviso": return (0.75, true)
+        case "vuelve": return (0.4, false)
+        default: return nil
+        }
     }
 
     /// ¿Alma en la isla y de qué tamaño? En el inicio no (la pinta la página). Con el modo conferencia o la llamada con su
@@ -88,6 +173,14 @@ enum AlmaEnIslaReglas {
     /// texto: lo que mide la línea (pt); con escucha no cuenta.
     static func forma(_ m: Modo, _ ap: Aparato, texto: CGFloat) -> Forma {
         let I = ap.isla
+        if ap.libre {
+            // sin cámara en medio (la simulada libre: AlmaIslaReglas.forma, rama virtual): la roca a la izquierda y lo de Alma
+            // a su derecha; escucha, del tamaño de la isla; acompaña crece poco
+            let d = ap.ipad ? Tam.rocaIpad : Tam.rocaIphone, dentro = Tam.aire + d + 6
+            let tope = ap.ipad ? min(ap.ancho - 2 * margen, Tam.ipadAcompana) : min(ap.ancho - 2 * margen, I.width + 2 * Tam.acompana)
+            let w = m == .escucha ? max(I.width, dentro + Tam.pulso + Tam.aire) : max(I.width, min(tope, dentro + medida(texto) + Tam.aire))
+            return Forma(rect: CGRect(x: (ap.ancho - w) / 2, y: I.minY, width: w, height: I.height), radio: I.height / 2)
+        }
         if !ap.ipad {
             let tope = (ap.ancho - 2 * margen - I.width) / 2
             var lado = m == .escucha ? Tam.escucha : max(Tam.escucha, min(Tam.acompana, medida(texto) + pegado + Tam.aire))
@@ -106,17 +199,17 @@ enum AlmaEnIslaReglas {
     /// izquierda de su isla propia.
     static func rocaEn(_ f: Forma, _ ap: Aparato) -> Roca {
         let I = ap.isla, d = ap.ipad ? Tam.rocaIpad : Tam.rocaIphone
-        let cx = ap.ipad ? f.rect.minX + Tam.aire + d / 2 : I.minX - pegado - d / 2
+        let cx = ap.ipad || ap.libre ? f.rect.minX + Tam.aire + d / 2 : I.minX - pegado - d / 2
         return Roca(centro: CGPoint(x: cx, y: I.midY), diametro: d)
     }
 
     /// Dónde va lo de la derecha (el pulso o la línea): x de inicio y ancho, dentro de la forma.
     static func derecha(_ f: Forma, _ ap: Aparato) -> (x: CGFloat, ancho: CGFloat) {
-        if !ap.ipad {
+        if !ap.ipad && !ap.libre {
             let x = ap.isla.maxX + pegado
             return (x, max(0, f.rect.maxX - Tam.aire - x))
         }
-        let x = f.rect.minX + Tam.aire + Tam.rocaIpad + 6
+        let x = f.rect.minX + Tam.aire + (ap.ipad ? Tam.rocaIpad : Tam.rocaIphone) + 6
         return (x, max(0, f.rect.maxX - Tam.aire - x))
     }
 
@@ -128,7 +221,12 @@ enum AlmaEnIslaReglas {
     }
 
     /// La hora de iOS se esconde solo en el iPhone acompañando (la línea llega a ella); escuchando, no llega.
-    static func ocultaHora(_ m: Modo?, _ ap: Aparato?) -> Bool { m == .acompana && ap != nil && ap?.ipad == false }
+    /// La simulada colgada de la muesca también llega a la hora (Hub AlmaIslaReglas.escondeHora); la del iPad y la libre de
+    /// debajo de la zona segura, nunca.
+    static func ocultaHora(_ m: Modo?, _ ap: Aparato?) -> Bool {
+        guard m == .acompana, let ap else { return false }
+        return (!ap.ipad && !ap.simulada) || ap.muesca
+    }
 
     /// La línea de acompaña: el título de la página (una línea, sin saltos, con tope) o «Leyendo contigo».
     static func linea(titulo: String) -> String {

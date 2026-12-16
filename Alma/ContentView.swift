@@ -301,11 +301,16 @@ struct ContentView: View {
             }
     }
 
-    /// Dónde vive la isla (iPhone con isla o iPad); nil: la roca de siempre.
+    /// Dónde vive la isla: la de verdad (iPhone con Dynamic Island) o la simulada (Hub Decisión 069: iPad, iPhone con muesca,
+    /// acostado, iPad en ventana); nil: la roca de siempre.
     private var islaAparato: AlmaEnIslaReglas.Aparato? {
         guard let v = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first else { return nil }
-        return AlmaEnIslaReglas.aparato(ancho: v.bounds.width, alto: v.bounds.height, arriba: v.safeAreaInsets.top)
+        return AlmaEnIslaReglas.isla(ancho: v.bounds.width, alto: v.bounds.height, arriba: v.safeAreaInsets.top, pantalla: v.screen.bounds.size)
     }
+    /// La Isla simulada libre fuera del inicio: la página baja lo que ella ocupa arriba (AlmaEnIslaReglas.banda), nunca la tapa.
+    private var bandaIsla: CGFloat { barritaNativa ? AlmaEnIslaReglas.banda(islaAparato) : 0 }
+    /// Fuera del inicio y de las páginas que pintan su propia isla (la Sala, Pagar), la Isla simulada la pone la app.
+    private var barritaNativa: Bool { !nav.enInicio && !AlmaEnIslaReglas.paginaConIsla(nav.direccion) }
 
     /// De qué tamaño vive Alma en la isla ahora (nil: no vive ahí).
     private var islaModo: AlmaEnIslaReglas.Modo? {
@@ -468,6 +473,7 @@ struct ContentView: View {
         VStack(spacing: 0) {
             ZStack {
                 WebVista(web: nav.web)
+                    .padding(.top, bandaIsla)
                     // la página llega hasta abajo (la barra va encima) y, si lo declara, hasta los costados en horizontal
                     .ignoresSafeArea(.container, edges: inicioCompleto ? .all : (nav.bordeCompleto ? Edge.Set([.bottom, .horizontal]) : .bottom))
                     .ignoresSafeArea(.keyboard, edges: nav.escribiendo && !nav.enInicio ? .bottom : [])
@@ -491,6 +497,10 @@ struct ContentView: View {
                 if let ap = islaAparato, let m = islaModo {
                     AlmaEnIslaVista(modo: m, ap: ap, titulo: nav.titulo) { n in tocaron(n) }
                         .transition(sinMovimiento ? .opacity : .opacity.combined(with: .scale(scale: 0.86, anchor: .top)))
+                } else if let ap = islaAparato, ap.simulada, barritaNativa {
+                    // La Isla simulada (Hub Decisión 069): sin Alma adentro, la barrita arriba al centro (en el inicio la pinta la página)
+                    IslaSimuladaVista(ap: ap)
+                        .transition(sinMovimiento ? .opacity : .opacity.combined(with: .scale(scale: 0.6, anchor: .top)))
                 }
                 if !nav.esSpacio && mejora.estado != .apagada {
                     AvisoMejora(zona: roca.zona, texto: mejora.textoAviso)
@@ -538,7 +548,7 @@ struct ContentView: View {
                 Color.white.opacity(destello ? 0.55 : 0).allowsHitTesting(false).ignoresSafeArea()
             }
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: nav.esSpacio)
-            .animation(sinMovimiento ? .easeOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.84), value: islaModo)
+            .animation(sinMovimiento ? .easeOut(duration: 0.2) : (islaAparato?.simulada == true ? IslaSimuladaVista.muelle : Animation.spring(response: 0.42, dampingFraction: 0.84)), value: islaModo)
             .animation(.spring(response: 0.38, dampingFraction: 0.86), value: nav.privada)
         }
         .overlay(alignment: .bottom) {

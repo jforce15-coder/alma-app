@@ -39,6 +39,10 @@ final class ClubsGrupoEstado: ObservableObject {
 
     var nuevas: Int { notas.filter { !$0.vista }.count }
 
+    /// ¿Puedo poner algo? No con 5 seguidas mías hasta que otra persona ponga algo (ClubsGrabarReglas.puedePoner). La única
+    /// pregunta de Clubs: la usan el botón de grabar, la foto y el texto (ClubsGrabarControl y ClubsGrabarVista).
+    var puedoPoner: Bool { ClubsGrabarReglas.puedePoner(notas, yo: grupo.yo?.id) }
+
     @MainActor
     func cargar() async {
         do {
