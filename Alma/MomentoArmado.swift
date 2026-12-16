@@ -289,23 +289,44 @@ struct RevisarMomentVista: View {
         return t
     }
 
-    /// Los 5 s grabados: el movimiento en rayitas, el tramo lento en ámbar (se arrastra entero) y la marca que corre.
+    /// Lo grabado: la tira de cuadros de la toma (o, mientras llega, el movimiento en rayitas), la ventana ámbar del tramo lento
+    /// (se arrastra entera: eso es lo que se ve, 5 s en cámara lenta) y la marca que corre.
     private var barrita: some View {
         GeometryReader { g in
             let w = max(1, g.size.width), h = CGFloat(G.medida(Double(g.size.height)))
             let d = max(0.01, duracion)
             let x0 = CGFloat(tramo.inicio / d) * w, x1 = CGFloat(tramo.fin / d) * w
             let tope = max(0.02, movimiento.max() ?? 0.02)
+            let n = M.cuantasMiniaturas(ancho: Double(w))
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 10).fill(EstiloCamara.boton)
-                HStack(alignment: .bottom, spacing: 1) {
-                    ForEach(Array(movimiento.enumerated()), id: \.offset) { _, v in
-                        Capsule().fill(EstiloCamara.gris.opacity(0.45)).frame(height: max(2, CGFloat(v / tope) * (h - 16)))
+                if tira.isEmpty {
+                    // Mientras llega la tira de cuadros: el movimiento en rayitas.
+                    HStack(alignment: .bottom, spacing: 1) {
+                        ForEach(Array(movimiento.enumerated()), id: \.offset) { _, v in
+                            Capsule().fill(EstiloCamara.gris.opacity(0.45)).frame(height: max(2, CGFloat(v / tope) * (h - 16)))
+                        }
                     }
+                    .frame(width: max(1, w - 4), height: max(0, h - 8), alignment: .bottom)
+                    .padding(.horizontal, 2)
+                } else {
+                    // Elegir el tramo: la tira de cuadros de la toma (MomentsReglas.tiemposMiniaturas, de la misma tira chica del
+                    // tiempo detenido) y, fuera de la ventana ámbar, más oscuro.
+                    HStack(spacing: 0) {
+                        ForEach(Array(M.tiemposMiniaturas(cuantas: n, duracion: d).enumerated()), id: \.offset) { _, t in
+                            if let i = M.cuadroDeTira(t, cuantos: tira.count) {
+                                Image(decorative: tira[i], scale: 1).resizable().scaledToFill()
+                                    .frame(width: w / CGFloat(max(1, n)), height: h).clipped()
+                            }
+                        }
+                    }
+                    .frame(width: w, height: h, alignment: .leading)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .allowsHitTesting(false)
+                    Rectangle().fill(Color.black.opacity(0.5)).frame(width: max(0, x0), height: h).allowsHitTesting(false)
+                    Rectangle().fill(Color.black.opacity(0.5)).frame(width: max(0, w - x1), height: h).offset(x: x1).allowsHitTesting(false)
                 }
-                .frame(width: max(1, w - 4), height: max(0, h - 8), alignment: .bottom)
-                .padding(.horizontal, 2)
-                RoundedRectangle(cornerRadius: 8).fill(EstiloCamara.ambar.opacity(0.3))
+                RoundedRectangle(cornerRadius: 8).fill(EstiloCamara.ambar.opacity(tira.isEmpty ? 0.3 : 0.08))
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(EstiloCamara.ambar, lineWidth: 2.5))
                     .overlay(Text("LENTO").font(EstiloCamara.mono(10)).foregroundStyle(EstiloCamara.ambar))
                     .frame(width: max(18, x1 - x0), height: h)

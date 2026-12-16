@@ -150,6 +150,14 @@ revisa(M.tiemposTira(duracion: 0).isEmpty && M.tiemposTira(duracion: 0.01).count
 revisa(M.cuadroDeTira(1.7, cuantos: 100) == 34 && M.cuadroDeTira(9, cuantos: 100) == 99 && M.cuadroDeTira(-1, cuantos: 100) == 0, "el cuadro quieto sale de la tira (el más cercano)")
 revisa(M.cuadroDeTira(1, cuantos: 0) == nil, "sin tira, ninguno")
 
+// Elegir el tramo (Juan, 16-dic-2026: «seleccionar entre diferentes fragmentos del video para el slow motion»): la tira de
+// cuadros bajo la vista previa.
+revisa(M.cuantasMiniaturas(ancho: 340) == 10 && M.cuantasMiniaturas(ancho: 100) == 5 && M.cuantasMiniaturas(ancho: 2000) == 14 && M.cuantasMiniaturas(ancho: 0) == 0, "la tira: un cuadro cada ~34 puntos, entre 5 y 14")
+let mins = M.tiemposMiniaturas(cuantas: 10, duracion: 5)
+revisa(mins.count == 10 && cerca(mins[0], 0.25) && cerca(mins[9], 4.75), "cada cuadro sale del centro de su casilla")
+revisa(M.tiemposMiniaturas(cuantas: 10, duracion: 0).isEmpty && M.tiemposMiniaturas(cuantas: 0, duracion: 5).isEmpty, "sin toma o sin espacio, sin cuadros")
+revisa(mins.allSatisfy { M.cuadroDeTira($0, cuantos: 100) != nil }, "y todos salen de la tira chica del tiempo detenido")
+
 // Moments v3, T4 (Juan, 16-dic-2026: «tiene que verse mágico… Tiene que intervenir Alma y los cuatro fantásticos»): los tics
 // del dedo (como una perilla), la línea de Alma en la isla y su brillo, que sube con el movimiento del dedo.
 let tk1 = M.ticks(antes: 1.0, despues: 1.35)
