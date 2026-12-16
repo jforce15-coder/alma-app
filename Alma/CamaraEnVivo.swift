@@ -53,7 +53,8 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     }
 
     @Published private(set) var permiso: Bool? = CamaraEnVivo.leerPermiso()
-    @Published private(set) var lista = false
+    /// La cámara quedó lista: un apretón que llegó mientras abría (ObturadorReglas.Pendiente) se cumple ahora.
+    @Published private(set) var lista = false { didSet { if lista && !oldValue { cumplirPendiente() } } }
     @Published private(set) var tipo: M.Tipo = M.tipoDeFabrica
     /// El tipo con que abre la cámara la próxima vez (alma://camara?tipo=moments, el control «Moment» del Centro de control,
     /// ControlesReglas): la vista lo toma una vez al aparecer (o al volver a pedirse con la cámara ya abierta).
@@ -115,6 +116,10 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     private(set) var ultimoFin: O.Sostener.Fin?
     /// Cada Moment cuenta una vuelta (la vigilancia de la parada solo mira la suya).
     private var vueltaMoment = 0
+    /// Un apretón que llegó con la cámara todavía abriendo: no se pierde (ObturadorReglas.Pendiente).
+    private var pendiente = O.Pendiente()
+    /// La vista: un Moment empezó solo (el apretón pendiente se cumplió al quedar lista la cámara).
+    var alEmpezarSolo: (() -> Void)?
 
     // En el hilo principal: el zoom (factor del dispositivo), la imagen en vivo y su giro.
     private(set) var zoomDispositivo = 1.0
@@ -320,26 +325,58 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
 
     static func ahora() -> Double { Date().timeIntervalSinceReferenceDate }
 
-    /// Apretar el obturador (o un volumen) en Moments: graba al instante. true si empezó.
+    /// Apretar el obturador (o un volumen) en Moments: graba al instante. true si empezó. Con la cámara todavía abriendo, el
+    /// apretón se guarda y se cumple apenas quede lista (ObturadorReglas.Pendiente; la vista se entera por `alEmpezarSolo`).
     func apretar(_ m: O.Mano) -> Bool {
-        guard tipo == .moments, lista, !grabando, sostener.apretar(m, t: Self.ahora()) == .grabar else { return false }
+        guard tipo == .moments, !grabando else { return false }
+        guard lista else {
+            pendiente.apretar(m, t: Self.ahora())
+            return false
+        }
+        return empezarMoment(m)
+    }
+
+    private func empezarMoment(_ m: O.Mano) -> Bool {
+        guard sostener.apretar(m, t: Self.ahora()) == .grabar else { return false }
         vueltaMoment += 1
         ultimoFin = nil
         grabar()
         return true
     }
 
+    /// La cámara quedó lista con un apretón guardado: empieza el Moment; si ya soltaron, fue un toque (sus 5 s).
+    private func cumplirPendiente() {
+        guard let p = pendiente.lista(t: Self.ahora()), tipo == .moments, !grabando, empezarMoment(p.mano) else { return }
+        alEmpezarSolo?()
+        if p.toque { salir(p.mano, por: .soltar) }
+    }
+
     /// **La única salida del Moment**: soltar el dedo o el volumen, el toque cancelado o perdido, la Cámara que se cierra o
-    /// la app que se va. Corta al instante (la pantalla deja de contar) y pide parar a la cámara; si la cámara no cierra el
-    /// archivo, se le vuelve a pedir (ObturadorReglas.esperaParada).
+    /// la app que se va. Soltar decide el modo (ObturadorReglas.Sostener.salir): un toque sigue solo hasta sus 5 s (nadie para a
+    /// la cámara); dejar presionado menos de 1 s sigue hasta cumplir 1 s; si no, corta al instante (la pantalla deja de
+    /// contar) y pide parar a la cámara; si la cámara no cierra el archivo, se le vuelve a pedir (ObturadorReglas.esperaParada).
     @discardableResult
     func salir(_ m: O.Mano?, por s: O.Salida) -> O.Sostener.Accion {
+        pendiente.salir(m, por: s)
         let a = sostener.salir(m, por: s, t: Self.ahora())
-        if case .parar(let tira) = a {
-            parar(tirar: tira)
-            vigilarParada(vueltaMoment, intento: 1)
-        }
+        cumplir(a, vuelta: vueltaMoment)
         return a
+    }
+
+    /// Lo que pide la puerta de salida: parar (y vigilar que la cámara cierre) o esperar a que se cumpla el segundo mínimo.
+    private func cumplir(_ a: O.Sostener.Accion, vuelta: Int) {
+        switch a {
+        case .parar(let tira):
+            parar(tirar: tira)
+            vigilarParada(vuelta, intento: 1)
+        case .esperar(let falta):
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0.01, falta)) { [weak self] in
+                guard let self, self.vueltaMoment == vuelta else { return }
+                self.cumplir(self.sostener.cumplio(t: CamaraEnVivo.ahora()), vuelta: vuelta)
+            }
+        default:
+            break
+        }
     }
 
     private func vigilarParada(_ vuelta: Int, intento: Int) {
@@ -678,6 +715,7 @@ struct CamaraEnVivoVista: View {
     typealias R = CamaraReglas
     typealias G = CamaraGiroReglas
     typealias O = ObturadorReglas
+    typealias E = EncabezadoMomentsReglas
     /// El rollo abierto (CamaraVista lo cambia con el chip sin cerrar la cámara).
     let rolloId: UUID
     /// La X: cierra la Cámara.
@@ -697,20 +735,21 @@ struct CamaraEnVivoVista: View {
     /// El acomodo de ahora: con una medida de paso a medio giro (0 × 0), se queda el de antes (CamaraGiroReglas.horizontal).
     @State private var horizontal = false
     /// El Obturador de goma (Moments v3, T2): quién sostiene el Moment y desde cuándo lo dice camara.sostener (una sola
-    /// puerta de salida); aquí, dónde quedó el marcador en el anillo y la instrucción tras un Moment muy corto.
+    /// puerta de salida); aquí, dónde quedó el marcador en el anillo.
     @State private var marcaAnillo: Double?
     @Environment(\.scenePhase) private var escena
     /// El iPad tiene su propio punto para el obturador (se sostiene por los costados también en vertical).
     private var aparato: O.Aparato { UIDevice.current.userInterfaceIdiom == .pad ? .ipad : .iphone }
     /// El área útil de la Cámara: los puntos del obturador (ObturadorReglas.lugar) se miden aquí.
     private static let espacio = "camara-area"
-    @State private var pista: String?
     @State private var haptica = HapticaObturador()
     /// Los efectos al grabar (Moments v3, T3; MomentoEfectos y MomentoSonido): cuándo se apretó y cuándo se soltó.
     @State private var efectosDesde: Date?
     @State private var efectosSoltado: Date?
     /// El Momento mágico en pantalla (MomentoEfectosReglas.Magia): cuándo empieza a verse.
     @State private var efectosMagia: Date?
+    /// El encabezado de Moments (EncabezadoMomentsReglas): flota sobre la imagen y se esconde solo.
+    @State private var encabezado = E.Estado()
 
     private var rollo: R.Rollo? { rollos.rollo(rolloId) }
     /// Alma aconseja desde la isla (T6) solo con la Cámara en Moments, lista, sin grabar y sin nada encima (ni la revisión de
@@ -726,8 +765,10 @@ struct CamaraEnVivoVista: View {
             // iPhone vertical; en el borde derecho a media altura en el iPhone horizontal y en el iPad.
             let lugar = O.lugar(ancho: ancho, alto: alto, aparato: aparato)
             let placa = valida ? lugar.lado == .derechaAlMedio : (horizontal || aparato == .ipad)
+            // Lo alto del área segura de arriba (la isla o el notch): en Moments la imagen sube hasta ahí; los controles no.
+            let arriba = CGFloat(E.imagenSube(camara.tipo, arriba: Double(g.safeAreaInsets.top)))
             Group {
-                if placa { placaClasica(lugar) } else { perillasAlPulgar(lugar, alto: alto) }
+                if placa { placaClasica(lugar, arriba: arriba) } else { perillasAlPulgar(lugar, alto: alto, arriba: arriba) }
             }
             .frame(width: CGFloat(ancho), height: CGFloat(alto))
             .coordinateSpace(.named(Self.espacio))
@@ -743,6 +784,9 @@ struct CamaraEnVivoVista: View {
         .statusBarHidden(true)
         .onAppear {
             camara.alTerminar = { recibir($0) }
+            // Un apretón que llegó mientras la cámara abría se cumple al quedar lista (ObturadorReglas.Pendiente).
+            camara.alEmpezarSolo = { empezoMoment() }
+            traerEncabezado()
             tomarTipoPedido()
             camara.abrir()
             MomentoSonido.shared.preparar()
@@ -759,6 +803,9 @@ struct CamaraEnVivoVista: View {
         // La app se va al fondo con el dedo encima: también corta.
         .onChange(of: escena) { _, f in if f == .background { salirMoment(nil, por: .appSeFue) } }
         .onChange(of: camara.grabando) { _, g in if !g { paroLaGrabacion() } }
+        // El encabezado de Moments: al grabar se esconde ya; al volver a Moments se ve un momento y se esconde solo.
+        .onChange(of: enPantallaGrabando) { _, g in if g { withAnimation(.easeIn(duration: E.anima)) { encabezado.esconder() } } }
+        .onChange(of: camara.tipo) { _, t in if E.seEsconde(t) { traerEncabezado() } }
         // Otro rollo (el chip): lo que se grabe desde ahora entra a ese.
         .onChange(of: rolloId) { _, _ in camara.alTerminar = { recibir($0) } }
         .sheet(isPresented: $elegirRollo) {
@@ -785,21 +832,28 @@ struct CamaraEnVivoVista: View {
 
     /// El iPhone vertical: el obturador al centro, con su centro justo en `l.y` (ObturadorReglas.lugar): la fila del
     /// obturador y, debajo, el Momento mágico (a las 4:30) y la línea de cómo se usa; la imagen toma lo que queda arriba.
-    private func perillasAlPulgar(_ l: O.Lugar, alto: Double) -> some View {
+    private func perillasAlPulgar(_ l: O.Lugar, alto: Double, arriba: CGFloat) -> some View {
         let abajo = CGFloat(max(O.abajoMinimo, alto - l.y - O.lado / 2))
         let d = O.desplazamientoMagico()
+        // En Moments el encabezado flota (EncabezadoMomentsReglas) y la imagen sube hasta el borde de arriba, de lado a lado.
+        let flota = E.seEsconde(camara.tipo)
+        let fila = HStack(alignment: .center) {
+            botonCerrar
+            Spacer(minLength: 8)
+            tipos
+            Spacer(minLength: 8)
+            ultimaToma
+        }
+        .padding(.horizontal, 16).padding(.top, 6)
         return VStack(spacing: 12) {
-            HStack(alignment: .center) {
-                botonCerrar
-                Spacer(minLength: 8)
-                tipos
-                Spacer(minLength: 8)
-                ultimaToma
-            }
-            .padding(.horizontal, 16).padding(.top, 6)
-            visor
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .padding(.horizontal, 10)
+            if !flota { fila }
+            visor(bajan: flota ? arriba + CGFloat(E.avisosBajan(camara.tipo)) : 0)
+                .clipShape(UnevenRoundedRectangle(topLeadingRadius: flota ? 0 : 22, bottomLeadingRadius: 22,
+                                                  bottomTrailingRadius: 22, topTrailingRadius: flota ? 0 : 22, style: .continuous))
+                .padding(.horizontal, flota ? 0 : 10)
+                // El encabezado flota sobre la imagen ya subida (de la orilla de la pantalla hacia abajo).
+                .overlay(alignment: .top) { if flota { encabezadoFlotante(fila, arriba: arriba) } }
+                .padding(.top, -arriba)
             ZStack(alignment: .top) {
                 HStack(alignment: .center) {
                     perillaLook(64)
@@ -825,26 +879,34 @@ struct CamaraEnVivoVista: View {
 
     /// En el borde derecho (iPhone horizontal e iPad): el obturador y su Momento mágico en el punto exacto (`l`, en puntos del
     /// área útil), en la columna derecha, con la X arriba y la última toma abajo.
-    private func placaClasica(_ l: O.Lugar) -> some View {
+    private func placaClasica(_ l: O.Lugar, arriba: CGFloat) -> some View {
         let d = O.desplazamientoMagico()
+        // En Moments la placa flota sobre la imagen y se esconde sola (EncabezadoMomentsReglas); la imagen sube hasta arriba.
+        let flota = E.seEsconde(camara.tipo)
+        let placa = HStack(alignment: .center) {
+            // La X sube aquí: la columna derecha queda para el obturador, su Momento mágico y la última toma.
+            botonCerrar
+            perillaLook(46)
+            Spacer(minLength: 8)
+            VStack(spacing: 4) { tipos; leyenda }
+            Spacer(minLength: 8)
+            perillaZoom(46)
+        }
+        .padding(.horizontal, 20).padding(.vertical, 6)
         return VStack(spacing: 0) {
-            HStack(alignment: .center) {
-                // La X sube aquí: la columna derecha queda para el obturador, su Momento mágico y la última toma.
-                botonCerrar
-                perillaLook(46)
-                Spacer(minLength: 8)
-                VStack(spacing: 4) { tipos; leyenda }
-                Spacer(minLength: 8)
-                perillaZoom(46)
+            if !flota {
+                placa.background(
+                    LinearGradient(colors: [EstiloCamara.boton, EstiloCamara.cuerpo], startPoint: .top, endPoint: .bottom)
+                        .overlay(Rectangle().fill(EstiloCamara.raya).frame(height: 1), alignment: .bottom)
+                        .ignoresSafeArea(edges: .top)
+                )
             }
-            .padding(.horizontal, 20).padding(.vertical, 6)
-            .background(
-                LinearGradient(colors: [EstiloCamara.boton, EstiloCamara.cuerpo], startPoint: .top, endPoint: .bottom)
-                    .overlay(Rectangle().fill(EstiloCamara.raya).frame(height: 1), alignment: .bottom)
-                    .ignoresSafeArea(edges: .top)
-            )
             HStack(spacing: 12) {
-                visor.clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                visor(bajan: flota ? arriba + CGFloat(E.avisosBajan(camara.tipo)) : 0)
+                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: flota ? 0 : 18, bottomLeadingRadius: 18,
+                                                      bottomTrailingRadius: 18, topTrailingRadius: flota ? 0 : 18, style: .continuous))
+                    .overlay(alignment: .top) { if flota { encabezadoFlotante(placa, arriba: arriba) } }
+                    .padding(.top, -arriba)
                 GeometryReader { c in
                     let f = c.frame(in: .named(Self.espacio))
                     ZStack {
@@ -862,7 +924,43 @@ struct CamaraEnVivoVista: View {
                 }
                 .frame(width: CGFloat(O.columnaDerecha))
             }
-            .padding(.leading, 12).padding(.trailing, CGFloat(O.margenDerecho)).padding(.top, 8).padding(.bottom, 6)
+            .padding(.leading, 12).padding(.trailing, CGFloat(O.margenDerecho)).padding(.top, flota ? 0 : 8).padding(.bottom, 6)
+        }
+    }
+
+    // MARK: El encabezado de Moments (EncabezadoMomentsReglas)
+
+    /// En Moments el encabezado no ocupa lugar: flota sobre la imagen con una sombra para leerse, respeta la isla y se esconde
+    /// solo. Escondido, queda una franja invisible arriba: un toque o deslizar hacia abajo lo trae.
+    @ViewBuilder private func encabezadoFlotante<C: View>(_ contenido: C, arriba: CGFloat) -> some View {
+        if encabezado.seVe(camara.tipo, grabando: enPantallaGrabando) {
+            contenido
+                .padding(.top, arriba)
+                .padding(.bottom, 14)
+                .background(LinearGradient(colors: [.black.opacity(0.72), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .allowsHitTesting(false))
+                // Usarlo lo deja otro rato.
+                .simultaneousGesture(TapGesture().onEnded { traerEncabezado() })
+                .transition(.move(edge: .top).combined(with: .opacity))
+        } else {
+            Color.clear
+                .frame(height: arriba + CGFloat(E.franja))
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onEnded { v in
+                    if E.trae(dx: Double(v.translation.width), dy: Double(v.translation.height)) { traerEncabezado() }
+                })
+                .accessibilityElement()
+                .accessibilityLabel("Mostrar los controles de arriba")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { traerEncabezado() }
+        }
+    }
+
+    /// Trae el encabezado de Moments y lo esconde solo a los segundos de EncabezadoMomentsReglas.seVe.
+    private func traerEncabezado() {
+        guard let v = withAnimation(.easeOut(duration: E.anima), { encabezado.traer(grabando: enPantallaGrabando) }) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + E.seVe) {
+            withAnimation(.easeIn(duration: E.anima)) { encabezado.vencio(v) }
         }
     }
 
@@ -968,14 +1066,15 @@ struct CamaraEnVivoVista: View {
 
     private var disparador: some View {
         let enMoments = camara.tipo == .moments
-        return TimelineView(.animation(minimumInterval: 1.0 / 30, paused: enMoments ? camara.sostener.mano == nil : !camara.grabando)) { ctx in
+        return TimelineView(.animation(minimumInterval: 1.0 / 30, paused: enMoments ? !camara.sostener.enCurso : !camara.grabando)) { ctx in
             let s = camara.desde.map { ctx.date.timeIntervalSince($0) } ?? 0
             if enMoments {
-                // El Obturador de goma: mantener graba, soltar para, máximo 5 s; apretar más fuerte marca (ObturadorReglas).
-                // Cuenta con el dedo (camara.sostener), no con la cámara: al soltar deja de contar al instante.
+                // El Obturador de goma, dos modos (ObturadorReglas): un toque graba 5 s solo con su conteo; dejar presionado graba
+                // hasta soltar (mínimo 1 s); apretar más fuerte marca. Cuenta con camara.sostener, no con la cámara: al cortar
+                // deja de contar al instante. Activo aunque la cámara siga abriendo: el apretón se guarda (Pendiente).
                 let c = camara.sostener.cuenta(t: ctx.date.timeIntervalSinceReferenceDate)
-                ObturadorMoment(grabando: c != nil, avance: M.avance(c ?? 0), segundos: c ?? 0, marca: marcaAnillo,
-                                activo: camara.lista && guardando == nil,
+                ObturadorMoment(grabando: c != nil, toque: camara.sostener.esToque, avance: M.avance(c ?? 0), segundos: c ?? 0, marca: marcaAnillo,
+                                activo: camara.permiso != false && guardando == nil,
                                 apretar: { apretarMoment(.dedo) }, soltar: { salirMoment(.dedo, por: .soltar) }, marcar: { momentoMagico() })
                     // De aquí sale la onda de los efectos (MomentoEfectos).
                     .anchorPreference(key: PuntosEfectos.self, value: .bounds) { PuntosEfectos.Valor(obturador: $0) }
@@ -987,8 +1086,9 @@ struct CamaraEnVivoVista: View {
         }
     }
 
-    /// La imagen en vivo con el look aproximado, las marcas del zoom, el reloj de la grabación y los avisos.
-    private var visor: some View {
+    /// La imagen en vivo con el look aproximado, las marcas del zoom, el reloj de la grabación y los avisos. `bajan`: en Moments
+    /// la imagen sube bajo la isla y el encabezado escondido; los avisos de arriba bajan esto para quedar a la vista.
+    private func visor(bajan: CGFloat) -> some View {
         let a = look.ajuste
         return ZStack {
             EstiloCamara.cuerpo
@@ -1008,9 +1108,9 @@ struct CamaraEnVivoVista: View {
                     // Los botones de volumen son el obturador, como la cámara del iPhone (ObturadorReglas.volumen): en Moments,
                     // apretar graba y soltar para; con el dedo grabando, marcan.
                     .background(BotonesVolumenCamara { apretado in
-                        guard camara.lista, guardando == nil else { return }
-                        switch O.volumen(camara.tipo, apretado: apretado, grabandoCon: camara.sostener.mano) {
-                        case .disparar: disparar()
+                        guard guardando == nil else { return }
+                        switch O.volumen(camara.tipo, apretado: apretado, grabandoCon: camara.sostener.quienMarca) {
+                        case .disparar: if camara.lista { disparar() }
                         case .apretar: apretarMoment(.volumen)
                         case .soltar: salirMoment(.volumen, por: .soltar)
                         case .marcar: momentoMagico()
@@ -1039,13 +1139,16 @@ struct CamaraEnVivoVista: View {
                 VStack {
                     if enPantallaGrabando { reloj } else { chipRollo }
                     Spacer()
-                    if let t = guardando ?? camara.aviso ?? pista {
+                    if let t = guardando ?? camara.aviso {
                         Text(t).font(EstiloCamara.texto(13, .semibold)).foregroundStyle(EstiloCamara.tinta)
                             .padding(.horizontal, 14).padding(.vertical, 8).background(Capsule().fill(.black.opacity(0.7)))
                     }
                     marcasZoom
                 }
                 .padding(12)
+                .padding(.top, bajan)
+                // Un toque graba sus 5 s solo: el conteo 1, 2, 3, 4, 5, grande en la imagen (ObturadorReglas.conteo).
+                conteoToque
                 if destello { Color.white.opacity(0.85).allowsHitTesting(false) }
             }
         }
@@ -1123,7 +1226,25 @@ struct CamaraEnVivoVista: View {
     }
 
     /// Lo que la pantalla muestra como grabando: en Moments, mientras el dedo (o el volumen) sostiene; en Video, la cámara.
-    private var enPantallaGrabando: Bool { camara.tipo == .moments ? camara.sostener.mano != nil : camara.grabando }
+    private var enPantallaGrabando: Bool { camara.tipo == .moments ? camara.sostener.enCurso : camara.grabando }
+
+    /// El conteo de un toque (1, 2, 3, 4, 5), grande en el centro de la imagen, solo mientras ese toque graba sus 5 s.
+    @ViewBuilder private var conteoToque: some View {
+        if camara.tipo == .moments && camara.sostener.esToque {
+            TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
+                let n = O.conteo(camara.sostener.cuenta(t: ctx.date.timeIntervalSinceReferenceDate) ?? 0)
+                Text("\(n)")
+                    .font(.system(size: 112, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(EstiloCamara.crema)
+                    .shadow(color: .black.opacity(0.55), radius: 12)
+                    .contentTransition(.numericText(countsDown: false))
+                    .animation(.spring(response: 0.3, dampingFraction: 0.6), value: n)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
 
     /// Grabando: el punto rojo y el reloj (en un Moment, lo que falta de sus 5 s, contado con el dedo).
     @ViewBuilder private var reloj: some View {
@@ -1167,32 +1288,32 @@ struct CamaraEnVivoVista: View {
 
     // MARK: El Obturador de goma (Moments v3, T2)
 
-    /// Apretar (el dedo o un volumen): graba al instante, con su golpecito y el latido que sube. (VoiceOver aprieta sin soltar:
-    /// graba los 5 s enteros y la cámara para sola.)
+    /// Apretar (el dedo o un volumen): graba al instante, con su golpecito y el latido que sube. Si la cámara todavía abre, el
+    /// apretón se guarda y empieza solo al quedar lista (camara.alEmpezarSolo). (VoiceOver aprieta sin soltar: graba los 5 s
+    /// enteros y la cámara para sola.)
     private func apretarMoment(_ mano: O.Mano) {
         guard guardando == nil, camara.apretar(mano) else { return }
+        empezoMoment()
+    }
+
+    /// Empezó un Moment (al apretar, o el apretón guardado al quedar lista la cámara).
+    private func empezoMoment() {
         marcaAnillo = nil
-        pista = nil
         haptica.toque()
         haptica.empezarLatido()
         empezarEfectos()
     }
 
     /// **La única salida del Moment** en la pantalla (soltar el dedo o el volumen, el toque cancelado o perdido, la Cámara que
-    /// se va, la app que se va): camara.salir corta la grabación al instante. Si no llegó a la presión mínima
-    /// (ObturadorReglas.minimo) no queda Moment: se tira y se ve «Pulsa y mantén presionado» o «Mantén un poco más».
+    /// se va, la app que se va): camara.salir decide (ObturadorReglas.Sostener.salir). Un toque sigue solo hasta sus 5 s con el
+    /// conteo (el latido y los efectos siguen hasta que la cámara para); dejar presionado menos de 1 s sigue hasta cumplir 1 s;
+    /// si no, corta al instante. Solo si la Cámara o la app se van antes de 1 s no queda Moment (se tira).
     private func salirMoment(_ mano: O.Mano?, por s: O.Salida) {
-        let dura = camara.sostener.cuenta(t: CamaraEnVivo.ahora()) ?? 0
         guard case .parar(let tira) = camara.salir(mano, por: s) else { return }
         if tira {
             haptica.corto()
             terminarEfectos(corto: true)
             marcaAnillo = nil
-            let aviso = O.avisoCorto(dura)
-            pista = aviso
-            DispatchQueue.main.asyncAfter(deadline: .now() + O.pulsaYMantenDura) {
-                if pista == aviso { pista = nil }
-            }
         } else {
             haptica.pararLatido()
             terminarEfectos()
@@ -1200,9 +1321,10 @@ struct CamaraEnVivoVista: View {
     }
 
     /// El botón **Momento mágico** (Juan, 16-dic-2026: «al presionarlo se ejecuta la misma acción que tenemos con el press
-    /// fuerte»): junto al obturador, a las 4:30. Llama a `momentoMagico()`, lo mismo que la presión fuerte.
+    /// fuerte»): junto al obturador, a las 4:30. Llama a `momentoMagico()`, lo mismo que la presión fuerte. Vale mientras el
+    /// Moment está en curso (sostenido, un toque que corre solo o completando su segundo).
     private var botonMagico: some View {
-        BotonMomentoMagico(activo: camara.sostener.mano != nil) { momentoMagico() }
+        BotonMomentoMagico(activo: camara.sostener.enCurso) { momentoMagico() }
     }
 
     /// **El Momento mágico: un solo punto de entrada.** Lo llaman la presión fuerte sobre el obturador, el botón Momento mágico

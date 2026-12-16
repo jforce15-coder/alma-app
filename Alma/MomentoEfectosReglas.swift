@@ -9,7 +9,7 @@ import Foundation
 ///   · Todo cuenta desde que se aprieta el obturador. Primero la subida en reversa (el sonido); a los `golpe` segundos, el golpe
 ///     grave (en el oído y en la mano), nace la onda en el centro del obturador y llega a la esquina más lejana en `ondaDura`;
 ///     detrás de ella la imagen queda un poco más cálida y tenue, y entra el polvo dorado. Al soltar, el barrido de vuelta y
-///     el polvo se va en `sale`. Un toque corto (ObturadorReglas.toqueCorto < golpe) no alcanza a mostrar nada.
+///     el polvo se va en `sale`. Un toque (ObturadorReglas.umbralToque) graba sus 5 s solo, con su capa entera.
 ///   · Solo en la vista: nada de esto toca los cuadros que se graban (la salida de archivo de la cámara graba sin las capas de
 ///     SwiftUI; hay un check). Con «Reducir movimiento»: sin onda y el polvo quieto (solo aparece y se va).
 ///   · El sonido es propio, sintetizado aquí (sin muestras de nadie): `Sonido`. Se mezcla ENCIMA de la música (iOS no deja
