@@ -192,7 +192,6 @@ struct ContentView: View {
             // Clubs (Hub Decisión 067): el módulo a pantalla completa con la Ventanilla de Alma (ClubsEnAlma); la llamada se baja.
             .background { Color.clear.fullScreenCover(isPresented: $clubs) { ClubsVista(ventanilla: ClubsEnAlma.shared) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirClubs)) { _ in llamadaOculta = true; clubs = true }
-            .onReceive(NotificationCenter.default.publisher(for: .clubsPideMoment)) { _ in momentDesdeClubs() }
             // La Sala de Alma (SalaVista.swift): a pantalla completa, sin barras ni hora; la llamada de Alma se baja.
             .background { Color.clear.fullScreenCover(isPresented: $sala) { SalaVista(direccion: salaDireccion).id(salaDireccion) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirSala)) { n in
@@ -243,6 +242,8 @@ struct ContentView: View {
         conAliceEnLinea
             .background { Color.clear.fullScreenCover(isPresented: $alice) { ModoAliceVista() } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirAlice)) { _ in llamadaOculta = true; listaAlice = false; ajustesAlice = false; alice = true }
+            // La cámara del grupo de Clubs pidió un Moment (T18); aquí y no en conDiagnostico, que ya llega al tope del compilador.
+            .onReceive(NotificationCenter.default.publisher(for: .clubsPideMoment)) { _ in momentDesdeClubs() }
             .onChange(of: alice) { _, on in AliceEnLinea.shared.pantallaAbierta = on }
             // Ajustes → Música → «Spotify en la app» (SpotifyVista.swift)
             .background { Color.clear.sheet(isPresented: $spotify) { SpotifyVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
