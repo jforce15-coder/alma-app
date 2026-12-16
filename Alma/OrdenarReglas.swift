@@ -11,6 +11,9 @@ enum OrdenarReglas {
 
     static let carpetaPorAnio = "Alma · Por año"
     static let carpetaPorTipo = "Alma · Por tipo"
+    /// Por categorías (Juan, 16-dic-2026: «no deberíamos de clasificar por año, sino… por tipo, por categoría»): un álbum por
+    /// categoría dentro de esta carpeta, 2 niveles y sin años (CategoriasReglas).
+    static let carpetaCategorias = "Alma · Categorías"
     /// Álbum suelto (y carpeta en Archivos) con lo sugerido: Juan lo revisa antes de eliminar.
     static let paraRevisar = "Para revisar · eliminar"
     static let albumParaRevisar = "Alma · " + paraRevisar
@@ -30,6 +33,23 @@ enum OrdenarReglas {
             case .casa: return "Casa y apartamentos"
             case .comida: return "Comida"
             case .personas: return "Personas"
+            case .paisajes: return "Paisajes"
+            case .otros: return "Otros"
+            }
+        }
+
+        /// El nombre de su categoría de fábrica en «Alma · Categorías» (supuesto S6 del spec «Ordenar por categorías»): las
+        /// primeras las arma Alma sola con lo que ve Vision; las finas («Bancos», «Cocina de la casa del lago») las crea el
+        /// usuario. Aquí y no en CategoriasReglas para que OrdenarReglas se siga compilando sola (CategoriasReglas.deFabrica
+        /// la usa: un solo lugar para los nombres).
+        var categoria: String {
+            switch self {
+            case .capturas: return "Capturas"
+            case .videos: return "Videos"
+            case .documentos: return "Documentos"
+            case .casa: return "Casa y diseño"
+            case .comida: return "Comida"
+            case .personas: return "Personas y familia"
             case .paisajes: return "Paisajes"
             case .otros: return "Otros"
             }
@@ -421,9 +441,11 @@ enum OrdenarReglas {
         return porExt
     }
 
-    /// La carpeta de destino: Categoría/Año («Documentos/2026»), o Categoría/Sin fecha.
+    /// La carpeta de destino: solo la categoría («Documentos»), sin año (Juan, 16-dic-2026: «no deberíamos de clasificar por
+    /// año, sino… por categoría»). Las carpetas de año que ya existen se quedan; al ordenar otra vez, Alma propone sacar de
+    /// ahí lo que tiene (se puede deshacer y nada se borra).
     static func carpeta(_ a: Archivo) -> String {
-        categoria(a).carpeta + "/" + album(anio: a.fecha)
+        categoria(a).carpeta
     }
 
     /// Nombre claro: «AAAA-MM-DD · nombre.ext». Quita guiones bajos y espacios de más; si ya empieza con una fecha, lo deja.
@@ -464,7 +486,7 @@ enum OrdenarReglas {
     /// Un comprimido o instalador sin tocar en más de esto se sugiere revisar.
     static let diasComprimido = 365
 
-    /// El plan de movimientos: cada archivo a Categoría/Año con su nombre claro; los repetidos (misma huella, se queda el más
+    /// El plan de movimientos: cada archivo a su categoría (sin año) con su nombre claro; los repetidos (misma huella, se queda el más
     /// antiguo), las capturas de más de 30 días y los comprimidos de más de un año a «Para revisar · eliminar/Categoría».
     /// Los documentos, contratos y facturas nunca van a revisar por viejos. Lo que ya está donde le toca no se mueve. Dos
     /// archivos con el mismo destino no se pisan: «nombre (2).ext». `existentes` son las rutas que ya hay en la carpeta.
@@ -527,10 +549,11 @@ enum OrdenarReglas {
     // ordena (con el botón, desde la Carpeta, un aviso o de noche). Por lugar no está: nombrar un lugar pide internet.
 
     enum Forma: String, CaseIterable, Codable {
-        case anioYTipo, anio, anioMes, tipo, tipoEnAnio
+        case categorias, anioYTipo, anio, anioMes, tipo, tipoEnAnio
 
         var nombre: String {
             switch self {
+            case .categorias: return "Por categorías"
             case .anioYTipo: return "Por año y por tipo"
             case .anio: return "Por año"
             case .anioMes: return "Por año y mes"
@@ -542,6 +565,7 @@ enum OrdenarReglas {
         /// Cómo queda en Fotos › Álbumes, con un ejemplo.
         var ejemplo: String {
             switch self {
+            case .categorias: return "Familia · Capturas · Casa y diseño…"
             case .anioYTipo: return "2026, 2025… y aparte Comida, Personas…"
             case .anio: return "2026 · 2025 · 2024…"
             case .anioMes: return "2026 › 12 · Diciembre"
@@ -554,11 +578,12 @@ enum OrdenarReglas {
         var frase: String { nombre.prefix(1).lowercased() + String(nombre.dropFirst()) }
 
         /// Si necesita saber de qué es cada foto (Vision, lo largo). Por año y Por año y mes no esperan a Vision.
-        var necesitaMirar: Bool { self == .anioYTipo || self == .tipo || self == .tipoEnAnio }
+        var necesitaMirar: Bool { self == .categorias || self == .anioYTipo || self == .tipo || self == .tipoEnAnio }
 
         /// Las carpetas de álbumes de Alma que arma (de primer nivel en Fotos › Álbumes).
         var carpetas: [String] {
             switch self {
+            case .categorias: return [OrdenarReglas.carpetaCategorias]
             case .anioYTipo: return [OrdenarReglas.carpetaPorAnio, OrdenarReglas.carpetaPorTipo]
             case .anio: return [OrdenarReglas.carpetaPorAnio]
             case .anioMes: return [OrdenarReglas.carpetaPorAnioMes]
@@ -571,8 +596,12 @@ enum OrdenarReglas {
     static let carpetaPorAnioMes = "Alma · Por año y mes"
     static let carpetaTipoEnAnio = "Alma · Por tipo en cada año"
 
-    /// De fábrica, como ordenaba hasta hoy: las dos carpetas, por año y por tipo.
-    static let formaDeFabrica: Forma = .anioYTipo
+    /// De fábrica, Por categorías (Juan, 16-dic-2026). Quien había elegido otra forma la conserva (se guardó en su iPhone);
+    /// quien nunca eligió, pasa a Por categorías. Las formas viejas siguen en el selector (supuesto S1).
+    static let formaDeFabrica: Forma = .categorias
+    /// Con qué forma quedaron armados los álbumes la última vez (UserDefaults): para avisar una vez que los álbumes viejos ya
+    /// no se llenan (avisoOrdenado).
+    static let claveFormaArmada = "ordenar_forma_armada"
     /// La clave de UserDefaults (solo en este iPhone, como el ritmo de CarpetaReglas).
     static let claveForma = "ordenar_forma"
     static func forma(_ s: String?) -> Forma { s.flatMap { Forma(rawValue: $0) } ?? formaDeFabrica }
@@ -591,6 +620,7 @@ enum OrdenarReglas {
     static func rutas(_ f: Foto, forma: Forma) -> [[String]] {
         let anio = album(anio: f.fecha), t = tipo(f).album
         switch forma {
+        case .categorias: return [[carpetaCategorias, tipo(f).categoria]]
         case .anioYTipo: return [[carpetaPorAnio, anio], [carpetaPorTipo, t]]
         case .anio: return [[carpetaPorAnio, anio]]
         case .anioMes: return f.fecha == nil ? [[carpetaPorAnioMes, anio]] : [[carpetaPorAnioMes, anio, album(mes: f.fecha)]]
@@ -619,6 +649,8 @@ enum OrdenarReglas {
         if let nx, let ny, nx != ny { return nx > ny }   // 2026 antes que 2025; diciembre antes que enero
         let tipos = TipoFoto.allCases.map { $0.album }
         if let ix = tipos.firstIndex(of: x), let iy = tipos.firstIndex(of: y) { return ix < iy }
+        let cats = TipoFoto.allCases.map { $0.categoria }
+        if let ix = cats.firstIndex(of: x), let iy = cats.firstIndex(of: y) { return ix < iy }
         return x < y
     }
 
@@ -633,11 +665,25 @@ enum OrdenarReglas {
         "Quedó guardado: desde ahora Alma ordena tus fotos \(f.frase). Tus fotos no se mueven ni se borran: solo se arman los álbumes."
     }
 
-    /// Lo que dice la pantalla al terminar de ordenar, con las carpetas de la forma.
-    static func avisoOrdenado(_ f: Forma) -> String {
+    /// Lo que dice la pantalla al terminar de ordenar, con las carpetas de la forma. Si antes los álbumes se armaron con otra
+    /// forma (`antes`), una vez: sus carpetas ya no se llenan y las fotos siguen ahí (Alma nunca borra álbumes).
+    static func avisoOrdenado(_ f: Forma, antes: Forma? = nil) -> String {
         let cs = f.carpetas.map { "«\($0)»" }
         let carpetas = cs.count > 1 ? "las carpetas " + cs.joined(separator: " y ") : "la carpeta " + cs[0]
-        return "Listo: en Fotos › Álbumes están \(carpetas) y el álbum «\(albumParaRevisar)». Tus fotos siguen en su lugar: un álbum no ocupa espacio."
+        var t = "Listo: en Fotos › Álbumes están \(carpetas) y el álbum «\(albumParaRevisar)». Tus fotos siguen en su lugar: un álbum no ocupa espacio."
+        let viejas = (antes ?? f).carpetas.filter { !f.carpetas.contains($0) }.map { "«\($0)»" }
+        if !viejas.isEmpty {
+            t += viejas.count > 1 ? " Los álbumes de " + viejas.joined(separator: " y ") + " ya no se llenan; tus fotos siguen ahí."
+                                  : " Los álbumes de " + viejas[0] + " ya no se llenan; tus fotos siguen ahí."
+        }
+        return t
+    }
+
+    /// Con qué forma se armaron los álbumes antes de este orden: la guardada; si no hay y ya había ordenado alguna vez, la de
+    /// fábrica de entonces (Por año y por tipo); si nunca ordenó, ninguna (no hay álbumes viejos que avisar).
+    static func formaAntes(guardada: String?, yaOrdeno: Bool) -> Forma? {
+        if let g = guardada, let f = Forma(rawValue: g) { return f }
+        return yaOrdeno ? .anioYTipo : nil
     }
 
     // MARK: - Leer rápido (Juan, 15-dic-2026: «que la lectura de fotos y la organización sea muy rápido»)

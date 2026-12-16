@@ -11,7 +11,8 @@ import Vision
 ///      y la Actividad en vivo de limpieza en la isla (IslaActividades.ordenar) mientras trabaja.
 ///   1) Analizar: no cambia nada. Cuenta y pesa por tipo y por año, y arma lo sugerido para eliminar.
 ///   2) Ordenar: las carpetas de álbumes de la Forma de ordenar de este usuario (OrdenarReglas.Forma, guardada en este iPhone;
-///      de fábrica «Alma · Por año» y «Alma · Por tipo») y el álbum «Alma · Para revisar · eliminar». Agregar a un álbum no
+///      de fábrica, desde el 16-dic-2026, Por categorías: «Alma · Categorías» › un álbum por categoría, sin años) y el álbum
+///      «Alma · Para revisar · eliminar». Agregar a un álbum no
 ///      ocupa espacio ni mueve el original.
 ///   Rápido (Juan, 15-dic-2026: «que la lectura de fotos y la organización sea muy rápido»): leer no le pregunta el peso a
 ///   cada foto (PHAssetResource, una consulta lenta por foto): usa el peso ya guardado o uno por cálculo, y pesa de verdad,
@@ -249,19 +250,32 @@ final class OrdenarFotos: ObservableObject {
     private func correrOrdenar() async {
         guard analizado else { return }
         let fs = fotos, fm = forma, revisar = aEliminar, quitar = Array(guardar), b = parar
+        // Con qué forma se armaron los álbumes antes (para avisar una vez que los viejos ya no se llenan).
+        let antes = R.formaAntes(guardada: UserDefaults.standard.string(forKey: R.claveFormaArmada), yaOrdeno: OrdenarRitmo.shared.ultimoFotos != nil)
         aviso = nil
         paso = .ordenando(0, fs.count)
+        // Por categorías (Juan, 16-dic-2026): lo nuevo entra a su categoría (CategoriasGuardadas) y los álbumes de
+        // «Alma · Categorías» salen de ahí, con lo que el usuario cambió a mano; Alma los reconoce por su identificador.
+        if fm == .categorias { CategoriasGuardadas.shared.meter(fs, todas: !limitado) }
+        let cats = fm == .categorias ? CategoriasGuardadas.shared.albumesParaFotos() : []
+        let guardados = fm == .categorias ? CategoriasGuardadas.shared.estado.albumes : [:]
         do {
-            try await Task.detached(priority: .userInitiated) {
+            let armados = try await Task.detached(priority: .userInitiated) { () throws -> [String: String] in
+                let ids = try OrdenarFotos.armarCategorias(cats, guardados: guardados, parar: b) { h, t in
+                    Task { @MainActor in OrdenarFotos.shared.avanza(.ordenando(h, t)) }
+                }
                 try OrdenarFotos.armarAlbumes(fs, forma: fm, revisar: revisar, quitarDeRevisar: quitar, parar: b) { h, t in
                     Task { @MainActor in OrdenarFotos.shared.avanza(.ordenando(h, t)) }
                 }
+                return ids
             }.value
+            CategoriasGuardadas.shared.albumesArmados(armados)
             guard !Task.isCancelled else { return }
             paso = .ordenado
             OrdenarRitmo.shared.ordenado(fotos: true)   // el Ritmo cuenta desde aquí y el aviso de respaldo se corre
             formaArmada = fm
-            aviso = R.avisoOrdenado(fm)
+            UserDefaults.standard.set(fm.rawValue, forKey: R.claveFormaArmada)
+            aviso = R.avisoOrdenado(fm, antes: antes)
             pesarResto()
         } catch {
             guard !Task.isCancelled, !b.on else { return }
@@ -537,10 +551,11 @@ final class OrdenarFotos: ObservableObject {
     }
 
     /// Arma los álbumes de la forma (OrdenarReglas.albumes: carpeta › … › álbum; las carpetas se buscan o se crean una vez)
-    /// y el álbum «Para revisar». Nunca borra fotos ni álbumes: solo agrega lo que falta.
+    /// y el álbum «Para revisar». Nunca borra fotos ni álbumes: solo agrega lo que falta. Por categorías los arma antes
+    /// armarCategorias (con lo que el usuario cambió a mano), así que aquí solo va «Para revisar».
     nonisolated static func armarAlbumes(_ fotos: [R.Foto], forma: R.Forma, revisar: [String], quitarDeRevisar: [String],
                                          parar: BanderaParar, progreso: @escaping (Int, Int) -> Void) throws {
-        let albumes = R.albumes(fotos, forma: forma)
+        let albumes: [(ruta: [String], ids: [String])] = forma == .categorias ? [] : R.albumes(fotos, forma: forma)
         let total = albumes.reduce(0) { $0 + $1.ids.count } + revisar.count
         var hechas = 0
         var carpetas: [[String]: PHCollectionList] = [:]
@@ -614,6 +629,77 @@ final class OrdenarFotos: ObservableObject {
             try PHPhotoLibrary.shared().performChangesAndWait { PHAssetCollectionChangeRequest(for: album)?.addAssets(assets) }
             i += 1000
         }
+    }
+}
+
+// MARK: - Categorías en Fotos (Ordenar por categorías, Juan 16-dic-2026): «Alma · Categorías» › un álbum por categoría.
+
+extension OrdenarFotos {
+    /// Arma «Alma · Categorías» con un álbum por categoría y le agrega las fotos que faltan. Cada álbum se busca primero por
+    /// el identificador guardado (si el usuario renombró la categoría, el álbum toma su nombre) y, si no está, por su título
+    /// dentro de la carpeta o se crea. Nunca borra fotos ni álbumes. Devuelve el identificador del álbum de cada categoría.
+    nonisolated static func armarCategorias(_ cats: [CategoriasReglas.AlbumCategoria], guardados: [String: String],
+                                            parar: BanderaParar, progreso: @escaping (Int, Int) -> Void) throws -> [String: String] {
+        guard !cats.isEmpty else { return [:] }
+        let total = cats.reduce(0) { $0 + $1.ids.count }
+        var hechas = 0
+        var r: [String: String] = [:]
+        let carpetaCat = try carpeta(R.carpetaCategorias, en: nil)
+        for c in cats {
+            guard parar.esperar() else { throw CancellationError() }
+            let a = try albumCategoria(c.id, nombre: c.nombre, guardados: guardados, en: carpetaCat)
+            try agregar(c.ids, a: a)
+            r[c.id] = a.localIdentifier
+            hechas += c.ids.count; progreso(hechas, total)
+        }
+        return r
+    }
+
+    /// Un cambio a mano en Categorías (T3), en Fotos: agregar o quitar fotos del álbum de una categoría o renombrarlo. Quitar
+    /// de un álbum no borra la foto (sigue en la fototeca y en sus otros álbumes); nunca se borra un álbum. Sin permiso de
+    /// Fotos no hace nada. Devuelve los identificadores de los álbumes que tocó (o creó).
+    func categoriasEnFotos(_ acciones: [CategoriasReglas.AccionFotos], nombres: [String: String], guardados: [String: String]) async -> [String: String] {
+        let st = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard st == .authorized || st == .limited else { return [:] }
+        return await Task.detached(priority: .userInitiated) { () -> [String: String] in
+            (try? OrdenarFotos.cambiarAlbumesCategorias(acciones, nombres: nombres, guardados: guardados)) ?? [:]
+        }.value
+    }
+
+    nonisolated static func cambiarAlbumesCategorias(_ acciones: [CategoriasReglas.AccionFotos], nombres: [String: String],
+                                                     guardados: [String: String]) throws -> [String: String] {
+        let carpetaCat = try carpeta(R.carpetaCategorias, en: nil)
+        var r: [String: String] = [:]
+        func albumDe(_ id: String) throws -> PHAssetCollection {
+            let a = try albumCategoria(id, nombre: nombres[id] ?? id, guardados: guardados.merging(r) { $1 }, en: carpetaCat)
+            r[id] = a.localIdentifier
+            return a
+        }
+        for ac in acciones {
+            switch ac {
+            case .renombrar(let id, _):
+                _ = try albumDe(id)   // albumCategoria le pone el nombre de ahora
+            case .agregar(let id, let ids):
+                try agregar(ids, a: try albumDe(id))
+            case .quitar(let id, let ids):
+                let a = try albumDe(id)
+                let fuera = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: todas())
+                try PHPhotoLibrary.shared().performChangesAndWait { PHAssetCollectionChangeRequest(for: a)?.removeAssets(fuera) }
+            }
+        }
+        return r
+    }
+
+    /// El álbum de una categoría: por su identificador guardado (con el nombre al día) o, si no está, por título o nuevo.
+    nonisolated static func albumCategoria(_ id: String, nombre: String, guardados: [String: String],
+                                           en carpetaCat: PHCollectionList) throws -> PHAssetCollection {
+        if let lid = guardados[id], let a = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [lid], options: nil).firstObject {
+            if a.localizedTitle != nombre {
+                try PHPhotoLibrary.shared().performChangesAndWait { PHAssetCollectionChangeRequest(for: a)?.title = nombre }
+            }
+            return a
+        }
+        return try album(nombre, en: carpetaCat)
     }
 }
 

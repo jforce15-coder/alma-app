@@ -375,7 +375,7 @@ jobs:
           if ! grep -q 'Fotos › Álbumes › Eliminado' Alma/OrdenarReglas.swift || ! grep -q 'Eliminado' Alma/OrdenarVista.swift; then
             echo "::error::La pantalla tiene que decir que el espacio se libera al vaciar Eliminado (Fotos › Álbumes › Eliminado)."; exit 1
           fi
-          if grep -nE 'URLSession|URLRequest|Llave\.leer' Alma/OrdenarFotos.swift Alma/OrdenarArchivos.swift Alma/OrdenarVista.swift Alma/OrdenarReglas.swift Alma/OrdenarRitmo.swift Alma/CarpetaReglas.swift; then
+          if grep -nE 'URLSession|URLRequest|Llave\.leer' Alma/OrdenarFotos.swift Alma/OrdenarArchivos.swift Alma/OrdenarVista.swift Alma/OrdenarReglas.swift Alma/OrdenarRitmo.swift Alma/CarpetaReglas.swift Alma/Categorias*.swift; then
             echo "::error::Ordenar el teléfono no manda nada fuera del teléfono: ni fotos, ni nombres de archivos, ni números."; exit 1
           fi
           grep -q 'OrdenarReglas.esPantalla' Alma/AlmaApp.swift || { echo "::error::alma://ordenar tiene que abrir la pantalla (onOpenURL de AlmaApp)."; exit 1; }
@@ -456,6 +456,28 @@ jobs:
           ! grep -n 'deleteAssets\|PHAssetChangeRequest' Alma/OrdenarVista.swift Alma/OrdenarEscenaReglas.swift || { echo "::error::La escena nunca borra: lo que sobra se aparta a «Para revisar»."; exit 1; }
           xcrun swiftc Alma/OrdenarReglas.swift Alma/ActividadReglas.swift Alma/OrdenarRioReglas.swift Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Alma/OrdenarEscenaReglas.swift Pruebas/OrdenarEscena/main.swift -o /tmp/ordenar-escena
           /tmp/ordenar-escena
+
+      # Ordenar por categorías (Juan, 16-dic-2026: «no deberíamos de clasificar por año, sino… por categoría… que se agrupen
+      # solas al principio, pero que el usuario tenga la capacidad de cambiar esas agrupaciones en cualquier momento»). La
+      # forma de fábrica es Por categorías («Alma · Categorías» › un álbum por categoría, sin años) y los archivos van a su
+      # categoría sin año. Lógica pura: CategoriasReglas (Pruebas/Categorias). Nada sale del teléfono (el check de red de
+      # «Probar Ordenar el teléfono» también mira Alma/Categorias*.swift).
+      - name: Probar Categorías
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'static let formaDeFabrica: Forma = .categorias' Alma/OrdenarReglas.swift || { echo "::error file=Alma/OrdenarReglas.swift::La Forma de ordenar de fábrica es Por categorías (Juan, 16-dic-2026: no por año)."; exit 1; }
+          # Pestaña Categorías: Lista de fábrica (Juan eligió C, con un cambio a B · Pilas); solo CategoriasGuardadas escribe
+          # categorias.json, fuera del respaldo de iCloud; la vista nunca toca el archivo y nada borra fotos ni álbumes.
+          grep -q 'static let vistaDeFabrica: Vista = .lista' Alma/CategoriasReglas.swift || { echo "::error file=Alma/CategoriasReglas.swift::La vista de fábrica de Categorías es Lista (Juan eligió C)."; exit 1; }
+          [ "$(grep -c 'isExcludedFromBackup = true' Alma/CategoriasGuardadas.swift)" -ge 2 ] && grep -q 'applicationSupportDirectory' Alma/CategoriasGuardadas.swift || { echo "::error file=Alma/CategoriasGuardadas.swift::categorias.json vive en Application Support y se marca fuera del respaldo (isExcludedFromBackup = true en la carpeta y en cada escritura)."; exit 1; }
+          if grep -rln 'categorias.json' Alma/ | grep -v '^Alma/CategoriasGuardadas.swift$'; then echo "::error::Solo CategoriasGuardadas lee y escribe categorias.json: pide el cambio por CategoriasGuardadas."; exit 1; fi
+          if grep -nE 'write\(to|FileManager|JSONEncoder' Alma/CategoriasVista.swift; then echo "::error file=Alma/CategoriasVista.swift::La vista de Categorías no escribe nada: pide el cambio a CategoriasGuardadas."; exit 1; fi
+          if grep -nE 'deleteAssets|deleteAssetCollections|deleteCollectionLists|removeItem|trashItem' Alma/Categorias*.swift; then echo "::error::Categorías nunca borra fotos, álbumes ni archivos: solo agrega o quita de una categoría y de su álbum."; exit 1; fi
+          # Cambiar a mano (T3): una sola puerta, CategoriasReglas.aplicar, y solo la llama CategoriasGuardadas.cambiar.
+          if grep -rnE '(CategoriasReglas|C)\.aplicar\(' Alma/ | grep -v '^Alma/CategoriasGuardadas.swift:' | grep -v '^Alma/CategoriasReglas.swift:'; then echo "::error::Cambiar las categorías va por una sola puerta: CategoriasGuardadas.cambiar (que usa CategoriasReglas.aplicar)."; exit 1; fi
+          grep -q 'CategoriasGuardadas.shared.meter(fs' Alma/OrdenarFotos.swift && grep -q 'armarCategorias(cats' Alma/OrdenarFotos.swift || { echo "::error file=Alma/OrdenarFotos.swift::Al ordenar Por categorías, lo nuevo entra con CategoriasGuardadas.meter y los álbumes salen de las categorías (armarCategorias)."; exit 1; }
+          xcrun swiftc Alma/OrdenarReglas.swift Alma/CategoriasReglas.swift Pruebas/Categorias/main.swift -o /tmp/categorias
+          /tmp/categorias
 
       # Modo compañero (Hub #607 T-C1): cuándo se manda al Hub el estado y los subtítulos de la llamada. Lógica pura.
       - name: Probar el modo compañero

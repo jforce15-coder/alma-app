@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 /// Ordenar el teléfono · Archivos (OrdenarVista.swift; Juan, 14-dic-2026). Juan elige una carpeta en el selector de Archivos
 /// (el mismo que se abre al subir un archivo en una página: iCloud Drive, En mi iPhone o la que quiera) y Alma le propone
-/// Categoría/Año con nombres claros («AAAA-MM-DD · nombre»). Lo repetido o viejo va a «Para revisar · eliminar»: Juan decide.
+/// una carpeta por categoría (sin año) con nombres claros («AAAA-MM-DD · nombre»). Lo repetido o viejo va a «Para revisar · eliminar»: Juan decide.
 /// NADA SE BORRA: aquí solo se mueve y se renombra, con NSFileCoordinator (iCloud), y lo último se puede deshacer. Hay un
 /// check en testflight.yml («Probar Ordenar el teléfono») que no deja borrar archivos en este archivo. Ningún nombre ni
 /// contenido sale del teléfono. La lógica es OrdenarReglas.swift.
@@ -204,6 +204,7 @@ final class OrdenarArchivos: ObservableObject {
             }
         }.value
         hechos = r.hechos.map { Hecho(desde: $0.0, hasta: $0.1) }
+        CategoriasGuardadas.shared.archivosMovidos(r.hechos)   // cada archivo, pieza de su categoría (Ordenar por categorías)
         plan = []
         paso = .ordenado
         let movidos = Set(r.hechos.map { $0.0 })
@@ -226,6 +227,7 @@ final class OrdenarArchivos: ObservableObject {
                 OrdenarArchivos.mover(vuelta, raiz: raiz) { h, t in Task { @MainActor in OrdenarArchivos.shared.avanza(.ordenando(h, t)) } }
             }.value
             self.hechos = []
+            CategoriasGuardadas.shared.archivosMovidos(r.hechos)   // las piezas vuelven a su ruta de antes
             self.paso = .inicio
             self.aviso = r.fallos == 0 ? "Deshecho: todo volvió a su lugar." : "Volvieron \(r.hechos.count); \(r.fallos) no pudieron volver."
         }

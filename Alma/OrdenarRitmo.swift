@@ -209,7 +209,7 @@ final class OrdenarRitmo {
         return n
     }
 
-    /// Los archivos sueltos en la carpeta elegida (lo que Ordenar movería a Categoría/Año). Solo cuenta.
+    /// Los archivos sueltos en la carpeta elegida (lo que Ordenar movería a su categoría). Solo cuenta.
     nonisolated static func contarArchivos(_ raiz: URL) -> Int {
         guard raiz.startAccessingSecurityScopedResource() else { return 0 }
         defer { raiz.stopAccessingSecurityScopedResource() }

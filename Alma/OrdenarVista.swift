@@ -35,11 +35,14 @@ struct OrdenarVista: View {
                 Picker("Qué ordenar", selection: $pestana) {
                     Text("Fotos").tag(0)
                     Text("Archivos").tag(1)
+                    Text("Categorías").tag(2)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16).padding(.bottom, 6)
                 if pestana == 0 {
                     EscenaOrdenarVista { revisando = true }
+                } else if pestana == 2 {
+                    CategoriasVista()   // Ordenar por categorías (Juan, 16-dic-2026): Lista de fábrica, con un cambio a Pilas
                 } else {
                     List {
                         TarjetaArchivosOrdenar(eligiendoCarpeta: $eligiendoCarpeta, confirmarMover: $confirmarMover)
@@ -950,7 +953,7 @@ struct TarjetaArchivosOrdenar: View {
         } header: {
             Text("Archivos").font(Tipo.sans(12, .medium))
         } footer: {
-            Text("Cada archivo va a Categoría/Año (Documentos/2026, Fotos/2025, Contratos, Facturas, Capturas…) con un nombre claro: AAAA-MM-DD · nombre. Lo repetido, las capturas de más de 30 días y los comprimidos de más de un año van a «Para revisar · eliminar». Nada se borra.")
+            Text("Cada archivo va a la carpeta de su categoría, sin año (Documentos, Fotos, Contratos, Facturas, Capturas…), con un nombre claro: AAAA-MM-DD · nombre. Lo repetido, las capturas de más de 30 días y los comprimidos de más de un año van a «Para revisar · eliminar». Nada se borra.")
                 .font(Tipo.sans(11))
         }
     }
