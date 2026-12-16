@@ -225,7 +225,9 @@ struct RevisarMomentVista: View {
             movimiento = m.valores
             luces = l
             if m.duracion > 0 { duracion = m.duracion }
-            tramo = M.tramoPorDefecto(movimiento: m.valores, paso: MomentArmado.paso, duracion: duracion)
+            // Con Marcador del Moment (Moments v3, T2), el tramo abre centrado en él; si no, el de más movimiento.
+            tramo = moment.marca.map { M.tramoPorMarcador(marca: $0, duracion: duracion) }
+                ?? M.tramoPorDefecto(movimiento: m.valores, paso: MomentArmado.paso, duracion: duracion)
             await rearmar()
             // La tira del tiempo detenido, después del primer lento (no lo atrasa).
             tira = await MomentoImagen.tira(moment.url, duracion: duracion)
