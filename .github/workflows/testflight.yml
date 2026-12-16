@@ -1989,6 +1989,27 @@ jobs:
             [ -f "${prueba}.swift" ] && grep -q "${prueba}[.]swift" .github/workflows/testflight.yml \
               || { echo "::error file=$f::Cada regla de Clubs lleva su prueba (${prueba}.swift) y se compila en «Probar Clubs»."; exit 1; }
           done
+          # T5 · Moments en el grupo (spec A.10): lo del grupo no sale del grupo; la hoja de Moments va dentro del grupo (ClubsPrivado),
+          # sus videos mudos con AVPlayerLayer; compartir va solo de Moments al grupo por la Puerta a Clubs, guardado en el teléfono
+          # con protección completa y fuera de la copia de seguridad; Moments solo conoce el protocolo de la Puerta.
+          if grep -rnE 'AVPlayerViewController|AVPictureInPicture|ShareLink|UIActivityViewController|UIDocumentInteractionController|UIPasteboard|textSelection\(\.enabled\)|\.onDrag\b|\.draggable\b|fileExporter' Clubs | sincom | grep .; then
+            echo "::error::Lo del grupo no sale del grupo (spec A.10): video con AVPlayerLayer (nunca AVPlayerViewController ni PiP) y nada de compartir, copiar, arrastrar ni exportar. Compartir va solo de Moments al grupo (Clubs/ClubsPuerta.swift)."; exit 1
+          fi
+          if grep -nE '[.](sheet|fullScreenCover|popover)[(]' Clubs/ClubsGrupoVista.swift | sincom | grep .; then
+            echo "::error file=Clubs/ClubsGrupoVista.swift::Lo que se abre encima del grupo va dentro de él, en ClubsPrivado { } (los Moments: ClubsHojaMoments), nunca en otra presentación que quede fuera de la Capa privada."; exit 1
+          fi
+          MG=Clubs/ClubsMomentsGrupoVista.swift
+          grep -q 'ClubsHojaMoments(estado: estado)' Clubs/ClubsGrupoVista.swift && grep -q 'ClubsPrivado {' "$MG" \
+            && grep -q 'p.isMuted = true' "$MG" && grep -q 'p.allowsExternalPlayback = false' "$MG" && grep -q 'layerClass: AnyClass { AVPlayerLayer.self }' "$MG" \
+            && ! grep -nE 'isMuted = false|[.]volume = ' "$MG" | sincom | grep -q . \
+            || { echo "::error file=$MG::La hoja de Moments va dentro de ClubsPrivado y no toca el audio: sus videos con AVPlayerLayer, isMuted = true y allowsExternalPlayback = false (la nota del grupo sigue sonando)."; exit 1; }
+          grep -q 'completeFileProtection' Clubs/ClubsPuerta.swift && grep -q 'FileProtectionType.complete' Clubs/ClubsPuerta.swift && grep -q 'isExcludedFromBackup = true' Clubs/ClubsPuerta.swift \
+            || { echo "::error file=Clubs/ClubsPuerta.swift::Lo que Clubs guarda en el teléfono va a Application Support/Clubs con protección completa y fuera de la copia de seguridad."; exit 1; }
+          if grep -nE '\bClubs[A-Z][A-Za-z]*' Alma/MomentoEscoger.swift Alma/MomentoArmado.swift | sincom | grep .; then
+            echo "::error file=Alma/MomentoEscoger.swift::Moments solo conoce el protocolo de la Puerta a Clubs (PuertaAClubs, PuertasAClubs.abierta): nada de Clubs/ (Hub Decisión 065)."; exit 1
+          fi
+          grep -q 'if let puerta = PuertasAClubs.abierta' Alma/MomentoEscoger.swift && grep -q 'CompartirEnUnGrupo(activo:' Alma/MomentoArmado.swift && grep -q 'try puerta.compartir(moment: u' Alma/MomentoArmado.swift \
+            || { echo "::error file=Alma/MomentoEscoger.swift::«Compartir en un grupo» solo sale si hay Puerta a Clubs (PuertasAClubs.abierta) y comparte el Moment armado por ella."; exit 1; }
           NUCLEO="Alma/TemaReglas.swift Alma/Tema.swift Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/AudioCalle.swift Alma/SesionAudioReglas.swift"
           for f in $NUCLEO; do [ -f "$f" ] || { echo "::error::Falta $f del Núcleo común de Clubs."; exit 1; }; done
           # La prueba de verdad: Clubs/ con el Núcleo común y una Ventanilla de prueba, nada más. Si no compila: $PISTA.

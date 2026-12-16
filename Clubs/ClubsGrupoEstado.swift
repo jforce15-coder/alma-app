@@ -14,8 +14,11 @@ final class ClubsGrupoEstado: ObservableObject {
     @Published var cargando = true
     /// Un aviso de una línea (algo no se pudo).
     @Published var aviso: String?
-    /// La persona cuyos Moments se están mirando (T5).
-    @Published var momentsDe: ClubsPersona?
+    /// La persona cuyos Moments se están mirando (T5): la hoja va encima del grupo, dentro de él (ClubsPrivado), y la nota
+    /// del grupo sigue sonando. Se abre y se cierra con abrirMoments / cerrarMoments.
+    @Published private(set) var momentsDe: ClubsPersona?
+    /// La nota que suena ahora en el centro (la pone quien reproduce, T4); la hoja de Moments la muestra en chico arriba.
+    @Published var suena: ClubsNota?
     /// El único bucle de la escena: los viajes por las órbitas y la reacción del centro a la voz (ponVoz) (T2).
     let movimiento = ClubsMovimiento()
     /// Grabar una nota (T3): el botón, la cámara con voz, la foto y el texto. Lo que mandas entra a `notas`; mientras grabas,
@@ -38,6 +41,8 @@ final class ClubsGrupoEstado: ObservableObject {
         do {
             notas = try await servidor.historias(grupo: grupo.id, desde: nil)
             moments = try await servidor.moments(grupo: grupo.id)
+            // En el ejemplo, lo que compartiste desde Moments (la Puerta a Clubs) vive solo en tu teléfono (T5).
+            if servidor.esEjemplo, let yo = grupo.yo?.id { moments += ClubsPuerta.compartida.moments(de: yo) }
             reunion = try await servidor.reunion(grupo: grupo.id)
         } catch let f as ClubsFallo {
             aviso = f.texto
@@ -45,5 +50,28 @@ final class ClubsGrupoEstado: ObservableObject {
             aviso = "No se pudo abrir el grupo."
         }
         cargando = false
+    }
+
+    // MARK: - Los Moments de una persona (T5)
+
+    /// Abre la hoja con sus Moments vigentes (si no compartió ninguno, no tiene circulito y no se abre).
+    @MainActor
+    func abrirMoments(_ p: ClubsPersona) {
+        guard ClubsMomentsGrupoReglas.circulito(moments, de: p.id, ahora: Date()) != nil else { return }
+        if let otra = momentsDe, otra.id != p.id { cerrarMoments() }   // los de la otra persona quedan vistos
+        momentsDe = p
+    }
+
+    /// Cierra la hoja: sus vigentes quedan vistos (el circulito queda sin anillo, como el banco v2).
+    @MainActor
+    func cerrarMoments() {
+        guard let p = momentsDe else { return }
+        let R = ClubsMomentsGrupoReglas.self
+        let ids = R.vistosAlCerrar(R.vigentes(moments, de: p.id, ahora: Date()))
+        momentsDe = nil
+        guard !ids.isEmpty else { return }
+        moments = R.marcar(moments, vistos: ids)
+        let srv = servidor, gid = grupo.id
+        Task { for id in ids { try? await srv.marcarVisto(moment: id, grupo: gid) } }
     }
 }

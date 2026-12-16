@@ -87,7 +87,7 @@ struct ClubsCentroVista: View {
 }
 
 /// Lo que se ve de la nota que suena, adentro del círculo: el video (AVPlayerLayer), la cara quieta de quien habla, la foto
-/// (o el dibujo del ejemplo) con su cara en chico, o el texto en grande, que no se puede seleccionar.
+/// (o el dibujo del ejemplo, ClubsDibujo de T5) con su cara en chico, o el texto en grande, que no se puede seleccionar.
 struct ClubsCentroNota: View {
     let nota: ClubsNota
     let persona: ClubsPersona?
@@ -111,7 +111,7 @@ struct ClubsCentroNota: View {
                 if let i = imagen {
                     Image(uiImage: i).resizable().scaledToFill().frame(width: d, height: d).clipped()
                 } else {
-                    ClubsCentroDibujo(nombre: nota.dibujo, tintas: tintas, disco: disco, diametro: d)
+                    ClubsDibujo(nombre: nota.dibujo ?? "", llenar: true).frame(width: d, height: d)
                 }
                 if let p = persona {
                     ClubsCaraVista(persona: p, tam: d * 0.28)
@@ -137,30 +137,6 @@ struct ClubsCentroNota: View {
 
     @ViewBuilder private func cara(_ d: CGFloat) -> some View {
         if let p = persona { ClubsCaraVista(persona: p, tam: d) } else { Circle().fill(tintas.suave.opacity(0.3)) }
-    }
-}
-
-/// El dibujo de una foto o un Moment del grupo de ejemplo (nada de fotos de personas): un símbolo sobre un fondo cálido.
-struct ClubsCentroDibujo: View {
-    let nombre: String?
-    let tintas: Tema.Tintas
-    let disco: UInt32
-    let diametro: CGFloat
-
-    private static let simbolos: [String: String] = [
-        "gimnasio": "dumbbell.fill", "pesas": "dumbbell.fill", "guantes": "hand.raised.fill", "saco": "figure.boxing",
-        "sombra": "figure.boxing", "botella": "waterbottle.fill", "cuerda": "figure.jumprope", "corre": "figure.run"
-    ]
-
-    var body: some View {
-        ZStack {
-            Circle().fill(Tema.color(TemaReglas.mezcla(TemaReglas.coral, sobre: disco, alfa: 0.22)))
-            Image(systemName: Self.simbolos[nombre ?? ""] ?? "photo")
-                .font(.system(size: diametro * 0.3, weight: .regular))
-                .foregroundStyle(tintas.principal.opacity(0.75))
-                .offset(y: -diametro * 0.04)
-        }
-        .accessibilityHidden(true)
     }
 }
 

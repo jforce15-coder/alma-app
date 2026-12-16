@@ -22,8 +22,11 @@ final class ClubsReproductor: ObservableObject {
     private weak var estado: ClubsGrupoEstado?
     /// La cola que suena (nil: en silencio).
     @Published private(set) var cola: Q.Cola?
-    /// La nota que está en el centro ahora (nil entre una y otra, o en silencio).
-    @Published private(set) var actual: ClubsNota?
+    /// La nota que está en el centro ahora (se queda en la pausa entre una y otra; nil en silencio). También es
+    /// estado.suena: la pastilla de la hoja de Moments (T5) dice quién suena.
+    @Published private(set) var actual: ClubsNota? {
+        didSet { if estado?.suena != actual { estado?.suena = actual } }
+    }
     /// Cuánto dura la nota del centro (s).
     @Published private(set) var duracion: Double = 0
     /// La foto de la nota del centro, ya leída (no se lee en cada cuadro).
