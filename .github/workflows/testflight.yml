@@ -1038,6 +1038,18 @@ jobs:
           grep -q 'TeTocaReglas.primero(agentes())' Alma/TeToca.swift && grep -q 'TeTocaReglas.mostrar(' Alma/TeToca.swift || { echo "::error file=Alma/TeToca.swift::cuándo sale la ventanita lo deciden TeTocaReglas.primero y TeTocaReglas.mostrar (10 min entre avisos)"; exit 1; }
           grep -q 'TeToca.shared.arrancar()' Alma/SesionAgente.swift && grep -q 'TeToca.shared.desdeNotificacion' Alma/Notificaciones.swift && grep -q 'TeToca.shared.panelAbierto' Alma/SesionesVista.swift || { echo "::error::Te toca a ti: falta el arranque (SesionAgente), la notificación (Notificaciones) o la pantalla de Los 4"; exit 1; }
 
+      # Tarjeta de Alma (Hub Decisión 071, 16-dic-2026): el Hub pone la tarjeta en la entrega del paso «tarjeta» y la pestaña
+      # del Navegador la escribe en los campos del pago sin que el agente la vea; nada de la tarjeta vuelve al Hub ni al
+      # registro (TarjetaReglas.salida). «Aprobar compra» en Te toca a ti: Sí con la tarjeta · No.
+      - name: Probar la Tarjeta de Alma
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/TarjetaReglas.swift Alma/SesionesReglas.swift Alma/TeTocaReglas.swift Alma/EnfoqueReglas.swift Pruebas/Tarjeta/main.swift -o /tmp/tarjeta
+          /tmp/tarjeta
+          grep -q 'TarjetaReglas.salida(r)' Alma/SesionAgente.swift && grep -q 'llenarTarjeta(' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::el paso tarjeta lo llena llenarTarjeta y solo devuelve TarjetaReglas.salida (nunca la tarjeta)"; exit 1; }
+          grep -q 'CompraBotones' Alma/TeToca.swift || { echo "::error file=Alma/TeToca.swift::Aprobar compra necesita sus botones Sí · No (CompraBotones)"; exit 1; }
+          if grep -nE 'print\(|NSLog|os_log|Logger' Alma/TarjetaReglas.swift; then echo "::error file=Alma/TarjetaReglas.swift::la Tarjeta de Alma no escribe en el registro"; exit 1; fi
+
       # Actividades en vivo (Juan, 14-dic-2026; Hub «Isla › Avisos del día» T2): Alma en la isla del iPhone y en la pantalla
       # bloqueada con la app cerrada (Los 4 con «Te toca» y su alerta, la llamada, el Moment, la música, Jam Studio y la
       # limpieza). Lógica pura y lo que no se puede escribir: solo IslaActividades.swift empieza, cambia o termina una; nada

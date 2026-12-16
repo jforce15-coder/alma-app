@@ -104,7 +104,8 @@ enum SesionesReglas {
 
     // MARK: - Los pasos (la lista cerrada)
 
-    static let pasos: Set<String> = ["abrir", "leer", "tocar", "escribir", "bajar", "esperar", "atras", "enlaces", "descargar", "adjuntar", "bandeja"]
+    /// «tarjeta» (Hub Decisión 071): solo el Navegador, con la tarjeta que pone el Hub en la entrega (TarjetaReglas).
+    static let pasos: Set<String> = ["abrir", "leer", "tocar", "escribir", "bajar", "esperar", "atras", "enlaces", "descargar", "adjuntar", "bandeja", "tarjeta"]
     static let pasosQueMiran: Set<String> = ["abrir", "leer", "bajar", "esperar", "atras", "enlaces", "bandeja"]
     /// Los que actúan sobre la página (ritmo humano y tope por sitio, como el modo control de las Manos de Alma).
     static let actuan: Set<String> = ["tocar", "escribir", "bajar", "adjuntar"]
@@ -135,6 +136,8 @@ enum SesionesReglas {
                 if t.trimmingCharacters(in: .whitespaces).isEmpty || t.count > textoMax { return "El texto va de 1 a \(textoMax) letras." }
                 if pareceTarjeta(t) { return "Eso parece una tarjeta: la escribe Juan." }
             }
+        case "tarjeta":
+            if rol != .navegador { return soloNavegadorPaga }
         case "adjuntar":
             let ids = (datos["archivos"] as? [String]) ?? []
             if ids.isEmpty || ids.count > archivosMax || !ids.allSatisfy(idValido) { return "Faltan los archivos de la bandeja (máximo \(archivosMax))." }
@@ -144,6 +147,8 @@ enum SesionesReglas {
     }
 
     /// 13 a 19 cifras que pasan la prueba de Luhn.
+    /// Se compila solo en varias pruebas (sin TarjetaReglas): el texto vive aquí y TarjetaReglas lo reusa.
+    static let soloNavegadorPaga = "Solo el Navegador paga con la Tarjeta de Alma."
     static func pareceTarjeta(_ s: String) -> Bool {
         let d = s.compactMap { $0.wholeNumberValue }
         guard (13...19).contains(d.count), s.allSatisfy({ $0.isNumber || $0 == " " || $0 == "-" }) else { return false }
@@ -251,6 +256,7 @@ enum SesionesReglas {
         case "descargar": return 190
         case "adjuntar": return 75
         case "bandeja": return 5
+        case "tarjeta": return 30
         default: return 45
         }
     }
