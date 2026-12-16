@@ -75,6 +75,8 @@ enum JamReglas {
 
     /// La lista, en orden: gana la última regla que toca a la dirección. Primero nada de la red; después lo estático de Jam
     /// Studio en el Hub y sus letras; al final, lo que es de Alma, que no se carga nunca en la app aparte.
+    /// La página se revisa del otro lado con esta misma lista: Hub, .github/jam-aparte.js (CONTENIDO). Si cambias una,
+    /// cambia la otra en su repo: un archivo que la página cargue y esta lista no deje pasar no llega a la app aparte.
     static let contenido: [Regla] = [
         Regla(filtro: "^https?://", deja: false),
         Regla(filtro: "^wss?://", deja: false),
