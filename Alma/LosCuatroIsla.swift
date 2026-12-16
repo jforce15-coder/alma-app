@@ -11,6 +11,7 @@ enum LosCuatroIsla {
     static let colores: [UInt32] = SesionesReglas.Rol.allCases.map { $0.colorHex }
     static let nucleos: [UInt32] = SesionesReglas.Rol.allCases.map { $0.nucleoHex }
     static let halos: [UInt32] = SesionesReglas.Rol.allCases.map { $0.haloHex }
+    static let claros: [UInt32] = SesionesReglas.Rol.allCases.map { $0.claroHex }
 
     /// Uno de Los 4 en un Canvas: su resplandor, su aro claro y su punto. escala sale de la pose (reposo en casa, 1
     /// trabajando); latido (0…1) lo agranda un momento cuando hace algo; estira y rumbo, su deformación al volar (el vuelo
@@ -18,8 +19,10 @@ enum LosCuatroIsla {
     /// LosCuatroIslaReglas.Num (tamano, halo; Juan, 16-dic-2026: «el glow de cada uno fuera un poco más intenso. Los círculos
     /// de cada uno fueran un poco más pequeños»): el punto achica y el halo queda del mismo ancho, más fuerte. No es otro
     /// brillo: Hub Decisión 062 (docs/decisiones/062-los-4-viven-en-la-isla.md). En neón (16-dic-2026): el halo en su tono
-    /// hondo y el punto con su núcleo casi blanco en el centro (un degradado, como el puntito de la barra del Hub).
-    static func punto(_ gc: inout GraphicsContext, _ i: Int, en c: CGPoint, escala: Double = 1, latido: Double = 0, estira: Double = 1, rumbo: Double = 0) {
+    /// hondo y el punto con su núcleo casi blanco en el centro (un degradado, como el puntito de la barra del Hub). claro: lo
+    /// de atrás es claro (Ordenar, sobre el papel): su aro va en su borde de tono hondo (Rol.claroHex) en vez de blanco, para
+    /// que el punto se lea (3:1); el mismo tamaño. Sobre oscuro, el aro blanco de siempre.
+    static func punto(_ gc: inout GraphicsContext, _ i: Int, en c: CGPoint, escala: Double = 1, latido: Double = 0, estira: Double = 1, rumbo: Double = 0, claro: Bool = false) {
         let N = LosCuatroIslaReglas.Num.self
         let k = max(0, min(colores.count - 1, i))
         let rad = 5.5 * N.tamano * max(0.1, escala) * (1 + 0.7 * max(0, min(1, latido)))
@@ -34,14 +37,14 @@ enum LosCuatroIsla {
             g.translateBy(x: -c.x, y: -c.y)
         }
         g.fill(circulo(rad * 2.1 * N.halo.squareRoot()), with: .color(Color(hex: halos[k]).opacity(0.22 * N.halo)))
-        g.fill(circulo(rad + 1.6 * N.tamano), with: .color(Color.white))
+        g.fill(circulo(rad + 1.6 * N.tamano), with: .color(claro ? Color(hex: claros[k]) : Color.white))
         let neon = Gradient(stops: [.init(color: Color(hex: nucleos[k]), location: 0), .init(color: Color(hex: nucleos[k]), location: 0.3),
                                     .init(color: color, location: 0.68), .init(color: color, location: 1)])
         g.fill(circulo(rad), with: .radialGradient(neon, center: c, startRadius: 0, endRadius: rad))
     }
 
     /// Lo mismo con una pose de LosCuatroIslaReglas (salir o volver), con su deformación.
-    static func punto(_ gc: inout GraphicsContext, _ i: Int, _ p: LosCuatroIslaReglas.Pose, latido: Double = 0) {
-        punto(&gc, i, en: CGPoint(x: p.pos.x, y: p.pos.y), escala: p.escala, latido: latido, estira: p.estira, rumbo: p.rumbo)
+    static func punto(_ gc: inout GraphicsContext, _ i: Int, _ p: LosCuatroIslaReglas.Pose, latido: Double = 0, claro: Bool = false) {
+        punto(&gc, i, en: CGPoint(x: p.pos.x, y: p.pos.y), escala: p.escala, latido: latido, estira: p.estira, rumbo: p.rumbo, claro: claro)
     }
 }

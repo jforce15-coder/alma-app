@@ -60,6 +60,16 @@ enum SesionesReglas {
             case .revisor: return 0xEA9600
             }
         }
+        /// Su borde en claro: el mismo tono, más saturado y hondo, para que el punto se lea sobre lo claro (3:1 contra la barra
+        /// de día del Hub y el blanco; Hub AlmaCuatroColores.claro). Lo usa LosCuatroIsla.punto(claro: true); el oscuro no cambia.
+        var claroHex: UInt32 {
+            switch self {
+            case .coordinador: return 0xD54E00
+            case .buscador: return 0x008C40
+            case .navegador: return 0x1271FF
+            case .revisor: return 0xA87000
+            }
+        }
         /// El Coordinador reparte (no navega); el Revisor solo mira.
         var pasos: Set<String> {
             switch self {

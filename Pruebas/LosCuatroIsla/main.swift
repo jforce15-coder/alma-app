@@ -93,6 +93,15 @@ revisa(Rol.allCases.allSatisfy { r -> Bool in
 let rojo = canal(Rol.revisor.colorHex, 16), verde = canal(Rol.revisor.colorHex, 8), azul = canal(Rol.revisor.colorHex, 0)
 revisa(rojo > 0.95 && verde > 0.7 && azul < 0.1 && contraste(Rol.revisor.haloHex, 0xE2DAD9) > contraste(0xC9D2EA, 0xE2DAD9), "el Revisor es amarillo y se ve en claro mejor que el blanco de antes")
 
+// en claro (seguimiento del 16-dic-2026: en claro se veían pálidos): su borde, el mismo tono más hondo, llega a 3:1 contra la
+// barra de día del Hub y el blanco; el mismo del Hub (AlmaCuatroColores.claro; .github/los4-isla.js, BORDE)
+let bordes: [UInt32] = [0xD54E00, 0x008C40, 0x1271FF, 0xA87000]
+revisa(Rol.allCases.enumerated().allSatisfy { k, r -> Bool in r.claroHex == bordes[k] }, "el borde en claro es el del Hub (Rol.claroHex)")
+revisa(Rol.allCases.allSatisfy { r -> Bool in
+    let barra: Double = contraste(r.claroHex, 0xE2DAD9), blanco: Double = contraste(r.claroHex, 0xFFFFFF)
+    return barra >= 3 && blanco >= 3
+}, "en claro el punto se lee: su borde llega a 3:1 contra la barra de día y el blanco")
+
 let EV = L.Espera.self
 let numerosE: [Bool] = [EV.turno == 2, EV.turnos == 4, EV.descansanMax == 1, EV.charlaRacha == 4, EV.alto == 3.4, EV.lado == 2.6, EV.respira.count == 4, abs(EV.respira[0] - 1900.0 / 600) < 1e-9]
 revisa(!numerosE.contains(false), "los mismos números del Hub (AlmaIslaReglas.ESPERA: turno 1200 ms → 2 s, respira 1900/2240/2560/2080 ms)")
