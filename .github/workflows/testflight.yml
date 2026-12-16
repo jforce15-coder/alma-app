@@ -950,6 +950,10 @@ jobs:
           /tmp/almaenisla
           grep -q 'AlmaEnIslaVista(modo: m, ap: ap' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::Alma en la isla se pinta con AlmaEnIslaVista (forma de AlmaEnIslaReglas), no con otra píldora"; exit 1; }
           grep -q 'AlmaEnIslaReglas.forma(modo, ap, texto: mide)' Alma/AlmaEnIsla.swift || { echo "::error file=Alma/AlmaEnIsla.swift::la forma de la isla sale de AlmaEnIslaReglas.forma (sin números sueltos)"; exit 1; }
+          # La Isla simulada (Hub Decisión 069): una sola regla de qué isla hay (AlmaEnIslaReglas.isla) y la barrita en reposo la
+          # pinta IslaSimuladaVista con su forma (barrita) y su resorte (Elastica); el háptico, por el Puente «isla» (golpe).
+          grep -q 'AlmaEnIslaReglas.isla(ancho: v.bounds.width' Alma/ContentView.swift && grep -q 'IslaSimuladaVista(ap: ap)' Alma/ContentView.swift && grep -q 'AlmaEnIslaReglas.barrita(ap)' Alma/AlmaEnIsla.swift && grep -q 'AlmaEnIslaReglas.golpe(d\["golpe"\]' Alma/Puente.swift \
+            || { echo "::error file=Alma/ContentView.swift::La Isla simulada (Hub Decisión 069): qué isla hay sale de AlmaEnIslaReglas.isla, la barrita la pinta IslaSimuladaVista (AlmaEnIslaReglas.barrita) y el golpe va por el Puente «isla»."; exit 1; }
           grep -q '.opacity(nav.esSpacio || islaModo != nil ? 0 : 1)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::con Alma en la isla la roca de la capa se esconde: una sola Alma"; exit 1; }
           grep -q 'post(name: .conferenciaCambio' Alma/Conferencia.swift || { echo "::error file=Alma/Conferencia.swift::la conferencia avisa al encender y apagar (Alma escucha desde la isla)"; exit 1; }
 
