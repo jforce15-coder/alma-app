@@ -8,6 +8,8 @@ import UIKit
 /// puedan trabajar por separado. Lógica pura en MomentsReglas (el plan) y MomentoImagenReglas (la luz).
 ///   · El Moment es **solo el tramo**, estirado ×8 (a 240) y a 30 cuadros fijos: se ve en bucle al revisarlo y es lo único
 ///     que se guarda.
+///   · Imagen propia (T7): el mismo videoComposition junta cada cuadro con los de justo antes (menos ruido), lo afila según el
+///     zoom con que se grabó (MomentPorRevisar.toma) y le pone la luz cálida y suave de Moments.
 ///   · Sin parpadeo: la luz de cada cuadro se empareja (MomentoImagen.composicion, en la revisión y al guardar); un solo
 ///     AVPlayerItem por armado; mientras el dedo tiene el tiempo, el cuadro quieto sale de una tira de cuadros chicos (nunca
 ///     se busca en el archivo de 240), y al soltar ese cuadro queda encima hasta que el Moment nuevo tiene su primer cuadro
@@ -73,14 +75,15 @@ enum MomentArmado {
         return px
     }
 
-    /// Solo el tramo, `factor` veces más lento, con la luz pareja y a 30 cuadros. Los cuadros por segundo salen de la toma
-    /// (si no, los que dijo la cámara). `luces` es la luz de cada cuadro de la toma (MomentoImagen.luces); sin ella el Moment
-    /// sale igual, sin corregir la luz.
+    /// Solo el tramo, `factor` veces más lento, con la luz pareja, la imagen propia y a 30 cuadros. Los cuadros por segundo
+    /// salen de la toma (si no, los que dijo la cámara). `luces` es la luz de cada cuadro de la toma (MomentoImagen.luces);
+    /// sin ella el Moment sale igual, sin corregir la luz. `toma` es el zoom y la luz con que se grabó (T7: nitidez y menos
+    /// ruido).
     @MainActor
-    static func armar(_ u: URL, tramo: M.Tramo, fps: Double, luces: MomentoImagen.Luces?) async throws -> Armado {
+    static func armar(_ u: URL, tramo: M.Tramo, fps: Double, luces: MomentoImagen.Luces?, toma: MomentoImagenReglas.Toma) async throws -> Armado {
         let a = AVURLAsset(url: u)
         guard let fuente = try await a.loadTracks(withMediaType: .video).first else { throw Falla.sinVideo }
-        let (tf, rango, cuadros) = try await fuente.load(.preferredTransform, .timeRange, .nominalFrameRate)
+        let (tf, rango, cuadros, tamano) = try await fuente.load(.preferredTransform, .timeRange, .nominalFrameRate, .naturalSize)
         let p = M.plan(duracion: rango.duration.seconds, tramo: tramo, fps: cuadros > 1 ? Double(cuadros) : fps)
         guard p.tramo.largo > 0.05 else { throw Falla.sinVideo }
         let comp = AVMutableComposition()
@@ -96,7 +99,9 @@ enum MomentArmado {
             let lento = CMTimeRange(start: .zero, duration: pista.timeRange.duration)
             pista.scaleTimeRange(lento, toDuration: CMTime(seconds: p.lentoFinal, preferredTimescale: escala))
         }
-        let imagen = MomentoImagen.composicion(comp, luces: luces) { M.tiempoGrabado(enFinal: $0, p) }
+        let giro = MomentoImagenReglas.Giro(a: Double(tf.a), b: Double(tf.b), c: Double(tf.c), d: Double(tf.d),
+                                             ancho: Double(tamano.width), alto: Double(tamano.height))
+        let imagen = MomentoImagen.composicion(comp, luces: luces, toma: toma, giro: giro) { M.tiempoGrabado(enFinal: $0, p) }
         return Armado(comp: comp, imagen: imagen, plan: p)
     }
 
@@ -383,7 +388,7 @@ struct RevisarMomentVista: View {
         vuelta += 1
         let mia = vuelta
         do {
-            let a = try await MomentArmado.armar(moment.url, tramo: tramo, fps: moment.fps, luces: luces)
+            let a = try await MomentArmado.armar(moment.url, tramo: tramo, fps: moment.fps, luces: luces, toma: moment.toma)
             // El dedo volvió a tomar el tramo mientras se armaba (al soltar se arma otra vez con el nuevo), o ya hay otro
             // armado en camino: este no se pone.
             guard mia == vuelta, !detenido else { return }

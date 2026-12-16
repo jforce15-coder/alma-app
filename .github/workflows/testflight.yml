@@ -1529,7 +1529,7 @@ jobs:
           # tramo (nada de normal → lento → normal) y se arma y se guarda con la imagen sin parpadeo (MomentoImagen.composicion).
           grep -q 'try pista.insertTimeRange(soloElTramo, of: fuente, at: .zero)' Alma/MomentoArmado.swift && ! grep -q 'insertTimeRange(rango, of: fuente' Alma/MomentoArmado.swift \
             || { echo "::error file=Alma/MomentoArmado.swift::El Moment es solo el tramo: inserta soloElTramo (nunca la toma entera) y lo estira con scaleTimeRange."; exit 1; }
-          grep -q 'MomentoImagen.composicion(comp, luces: luces)' Alma/MomentoArmado.swift && grep -q 's.videoComposition = armado.imagen' Alma/MomentoArmado.swift && grep -q 'i.videoComposition = imagen' Alma/MomentoArmado.swift \
+          grep -q 'MomentoImagen.composicion(comp, luces: luces, toma: toma, giro: giro)' Alma/MomentoArmado.swift && grep -q 's.videoComposition = armado.imagen' Alma/MomentoArmado.swift && grep -q 'i.videoComposition = imagen' Alma/MomentoArmado.swift \
             || { echo "::error file=Alma/MomentoArmado.swift::El Moment se ve y se guarda con la misma imagen sin parpadeo (MomentoImagen.composicion en el AVPlayerItem y en la exportación)."; exit 1; }
           grep -q 'M.mejorFormato(infos)' Alma/CamaraEnVivo.swift && grep -q 'maxRecordedDuration = t == .moments' Alma/CamaraEnVivo.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::Un Moment graba 5 s con el formato más rápido (MomentsReglas.mejorFormato)."; exit 1; }
@@ -1580,7 +1580,7 @@ jobs:
           # En Moments el disparador es el Obturador de goma; soltar pronto tira la toma; el marcador viaja con el Moment.
           grep -q 'ObturadorMoment(grabando: camara.grabando' Alma/CamaraEnVivo.swift && grep -q 'O.alSoltar(Date().timeIntervalSince(d))' Alma/CamaraEnVivo.swift && grep -q 'camara.parar(tirar: true)' Alma/CamaraEnVivo.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::En Moments se graba manteniendo ObturadorMoment; un toque corto (ObturadorReglas.alSoltar) tira la toma."; exit 1; }
-          grep -q 'case moment(URL, fps: Double, marca: Double?)' Alma/CamaraEnVivo.swift && grep -q 'M.tramoPorMarcador(marca:' Alma/MomentoArmado.swift \
+          grep -q 'case moment(URL, fps: Double, toma: MomentoImagenReglas.Toma, marca: Double?)' Alma/CamaraEnVivo.swift && grep -q 'M.tramoPorMarcador(marca:' Alma/MomentoArmado.swift \
             || { echo "::error file=Alma/MomentoArmado.swift::El Marcador del Moment viaja con el Moment y la revisión abre centrada en él (MomentsReglas.tramoPorMarcador)."; exit 1; }
           xcrun swiftc Alma/MomentsReglas.swift Alma/ObturadorReglas.swift Pruebas/Obturador/main.swift -o /tmp/obturador
           /tmp/obturador
@@ -1594,7 +1594,21 @@ jobs:
           # La luz se mide en el teléfono (AVAssetReader) y se corrige con Core Image en el videoComposition, a 30 cuadros fijos.
           grep -q 'I.ganancias(luces:' Alma/MomentoImagen.swift && grep -q 'AVAssetReaderTrackOutput' Alma/MomentoImagen.swift && grep -q 'vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale(M.cuadrosSalida))' Alma/MomentoImagen.swift \
             || { echo "::error file=Alma/MomentoImagen.swift::La imagen del Moment mide la luz de cada cuadro (AVAssetReader), la empareja con MomentoImagenReglas.ganancias y sale a 30 cuadros fijos."; exit 1; }
-          xcrun swiftc Alma/MomentoImagenReglas.swift Pruebas/MomentoImagen/main.swift -o /tmp/momentoimagen
+          # T7 (Juan, 16-dic-2026: «nuestro propio picture enhancement para zoom… luz Fuji… de noche adaptarse inmediatamente»):
+          # en el mismo videoComposition, los vecinos (menos ruido, con máscara de movimiento), la nitidez según el zoom de la
+          # toma, la curva cálida y el giro de la toma; todo con las reglas de MomentoImagenReglas.
+          grep -q 'I.pesos(zoom: toma.zoom' Alma/MomentoImagen.swift && grep -q 'I.nitidez(zoom: toma.zoom' Alma/MomentoImagen.swift \
+            && grep -q '"CISharpenLuminance"' Alma/MomentoImagen.swift && grep -q 'I.coeficientes(I.curvaRojo)' Alma/MomentoImagen.swift \
+            && grep -q 'I.coeficientesMascara()' Alma/MomentoImagen.swift && grep -q 'I.hayQueGirar(ancho:' Alma/MomentoImagen.swift \
+            || { echo "::error file=Alma/MomentoImagen.swift::La imagen propia del Moment junta los vecinos (MomentoImagenReglas.pesos y su máscara), afila según el zoom (nitidez), pone la curva cálida (coeficientes) y respeta el giro (hayQueGirar)."; exit 1; }
+          # El Moment se lleva el zoom y la luz con que se grabó, y la noche baja los cuadros por segundo al instante (nunca
+          # mientras graba) con MomentoImagenReglas.divisorParaLuz.
+          grep -q '.moment(u, fps: fps, toma: toma, marca: marca)' Alma/CamaraEnVivo.swift && grep -q 'toma: moment.toma)' Alma/MomentoArmado.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::El Moment se lleva su toma (zoom y luz) hasta el armado (MomentPorRevisar.toma)."; exit 1; }
+          grep -q 'MomentoImagenReglas.divisorParaLuz(luzDivisor' Alma/CamaraEnVivo.swift && grep -q 'grabando: grabandoEnCola || salidaVideo.isRecording' Alma/CamaraEnVivo.swift \
+            && grep -q 'dev.observe(\\.iso' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::Noche al instante: en Moments se mira el ISO (KVO) y se baja de 240 a 120 y a 60 con MomentoImagenReglas.divisorParaLuz, nunca mientras graba."; exit 1; }
+          xcrun swiftc Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Pruebas/MomentoImagen/main.swift -o /tmp/momentoimagen
           /tmp/momentoimagen
 
       # La Cámara se cerraba al girar el teléfono con la cámara abierta (Juan, 14-dic-2026): cada cambio de acomodo hacía otra

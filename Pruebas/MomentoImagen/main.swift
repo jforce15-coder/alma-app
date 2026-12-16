@@ -1,7 +1,10 @@
 // Pruebas de la imagen del Moment sin parpadeo (Alma/MomentoImagenReglas.swift; Moments v3, T1; Juan, 16-dic-2026: «Debemos
 // corregir el flickering del slomotion»): la luz que late con la red eléctrica (100 y 120 veces por segundo) grabada a 240
-// cuadros queda pareja, la luz pareja no se toca y un cambio de luz de verdad no se aplana.
-//   swiftc Alma/MomentoImagenReglas.swift Pruebas/MomentoImagen/main.swift -o /tmp/momentoimagen && /tmp/momentoimagen
+// cuadros queda pareja, la luz pareja no se toca y un cambio de luz de verdad no se aplana. Y la imagen propia (T7; Juan,
+// 16-dic-2026: «nuestro propio picture enhancement para zoom… luz Fuji… de noche adaptarse inmediatamente»): con poca luz
+// baja a 120 y a 60 cuadros (y vuelve), la nitidez sube con el zoom, los vecinos quitan ruido sin fantasmas, la curva es
+// cálida y suave, y el giro de la toma se respeta.
+//   swiftc Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Pruebas/MomentoImagen/main.swift -o /tmp/momentoimagen && /tmp/momentoimagen
 // Las corre el robot en cada PR (testflight.yml, «Probar la imagen del Moment»).
 import Foundation
 
@@ -11,6 +14,7 @@ func revisa(_ ok: Bool, _ que: String, linea: Int = #line) {
 }
 func cerca(_ a: Double, _ b: Double, _ e: Double = 0.0001) -> Bool { abs(a - b) < e }
 typealias I = MomentoImagenReglas
+typealias M = MomentsReglas
 
 /// La luz corregida: cada cuadro por su ganancia.
 func corregida(_ luces: [Double], fps: Double) -> [Double] {
@@ -92,6 +96,125 @@ revisa(cerca(mitad, 0.5, 0.01), "medio negro y medio blanco: luz 0,5")
 let gris = [UInt8](repeating: 51, count: 40 * 10)
 revisa(cerca(gris.withUnsafeBytes { I.luzMedia($0, ancho: 32, alto: 10, fila: 40) }, 0.2, 0.001), "con relleno al final de cada línea: solo cuenta la imagen")
 revisa([UInt8]().withUnsafeBytes { I.luzMedia($0, ancho: 10, alto: 10, fila: 10) } == 0, "sin bytes, 0")
+
+// MARK: - T7 · Noche al instante: 240 → 120 → 60 cuadros
+
+let isoMax = 3200.0, expMax = 0.5
+func luzCon(iso: Double, exp: Double) -> I.Luz { I.Luz(iso: iso, isoMax: isoMax, exposicion: exp, exposicionMax: expMax) }
+revisa(I.divisoresPosibles(tope: 240, minimo: 1) == [1, 2, 4], "a 240 caben 240, 120 y 60")
+revisa(I.divisoresPosibles(tope: 120, minimo: 1) == [1, 2] && I.divisoresPosibles(tope: 240, minimo: 100) == [1, 2], "a 120 solo 120 y 60; si el formato no baja de 100, solo 240 y 120")
+revisa(I.divisoresPosibles(tope: 30, minimo: 1) == [1], "a 30 no hay a dónde bajar")
+revisa(cerca(I.capacidad(fps: 240, isoMax: 3200, exposicionMax: 0.5), 3200.0 / 240) && cerca(I.capacidad(fps: 120, isoMax: 3200, exposicionMax: 0.005), 3200 * 0.005), "lo que da la cámara: ISO máximo × la exposición más larga que cabe")
+// Las velas: ISO al tope y la exposición al tope de 1/240.
+let velas = luzCon(iso: 3200, exp: 1.0 / 240)
+revisa(I.divisorParaLuz(1, luz: velas, tope: 240, minimo: 1, desdeCambio: 5, grabando: false) == 2, "las velas: ISO y exposición al tope a 240 → baja a 120")
+revisa(I.divisorParaLuz(1, luz: velas, tope: 240, minimo: 1, desdeCambio: I.esperaBajar, grabando: false) == 2, "y baja al instante (0,3 s)")
+let velas120 = luzCon(iso: 3200, exp: 1.0 / 120)
+revisa(I.divisorParaLuz(2, luz: velas120, tope: 240, minimo: 1, desdeCambio: 0.4, grabando: false) == 4, "si sigue oscuro a 120 → baja a 60")
+revisa(I.divisorParaLuz(4, luz: luzCon(iso: 3200, exp: 1.0 / 60), tope: 240, minimo: 1, desdeCambio: 9, grabando: false) == 4, "a 60 ya no baja más")
+revisa(I.divisorParaLuz(1, luz: velas, tope: 240, minimo: 1, desdeCambio: 5, grabando: true) == 1, "mientras graba no cambia (el Moment va entero a la misma velocidad)")
+revisa(I.divisorParaLuz(1, luz: velas, tope: 240, minimo: 1, desdeCambio: 0.1, grabando: false) == 1, "recién cambió: espera un instante antes de volver a cambiar")
+// De día: ISO bajo y exposición corta.
+let dia = luzCon(iso: 50, exp: 1.0 / 2000)
+revisa(I.divisorParaLuz(1, luz: dia, tope: 240, minimo: 1, desdeCambio: 9, grabando: false) == 1, "luz de día → se queda en 240")
+revisa(I.divisorParaLuz(4, luz: dia, tope: 240, minimo: 1, desdeCambio: 9, grabando: false) == 2, "vuelve la luz a 60 → sube a 120")
+revisa(I.divisorParaLuz(2, luz: dia, tope: 240, minimo: 1, desdeCambio: 9, grabando: false) == 1, "y a 120 → vuelve a 240")
+revisa(I.divisorParaLuz(2, luz: dia, tope: 240, minimo: 1, desdeCambio: 1, grabando: false) == 2, "subir espera 2 s de luz de sobra")
+// Sin ir y volver: justo después de bajar, la misma escena a 120 (la cámara baja el ISO a la mitad) no sube.
+let mismaA120 = luzCon(iso: 3200 * 0.92 / 2, exp: 1.0 / 120)
+revisa(I.divisorParaLuz(1, luz: luzCon(iso: 3200 * 0.92, exp: 1.0 / 240), tope: 240, minimo: 1, desdeCambio: 9, grabando: false) == 2, "al 92 % de lo que da a 240 → baja (desde el 90 %)")
+revisa(I.divisorParaLuz(2, luz: mismaA120, tope: 240, minimo: 1, desdeCambio: 9, grabando: false) == 2, "y la misma luz a 120 no lo hace subir otra vez (no va y vuelve)")
+revisa(I.divisorParaLuz(2, luz: luzCon(iso: 2000, exp: 1.0 / 120), tope: 240, minimo: 1, desdeCambio: 9, grabando: false) == 2, "con algo más de luz pero sin sobrar, se queda en 120")
+revisa(I.divisorParaLuz(1, luz: velas, tope: 240, minimo: 200, desdeCambio: 9, grabando: false) == 1, "si el formato no baja de 200, se queda en 240")
+revisa(I.divisorParaLuz(3, luz: luzCon(iso: 2000, exp: 1.0 / 120), tope: 240, minimo: 1, desdeCambio: 9, grabando: false) == 2, "un divisor raro se acomoda al posible de abajo (3 → 2)")
+revisa(I.divisorParaLuz(2, luz: I.Luz(iso: 0, isoMax: 0, exposicion: 0, exposicionMax: 0), tope: 240, minimo: 1, desdeCambio: 9, grabando: false) == 2, "sin medida de la cámara, no cambia")
+// El lento sigue a 30 cuadros, un cuadro grabado por cuadro (MomentsReglas.factorLento).
+revisa(M.factorLento(fps: 240 / 1) == 8 && M.factorLento(fps: 240 / 2) == 4 && M.factorLento(fps: 240 / 4) == 2, "240 → lento ×8, 120 → ×4, 60 → ×2")
+revisa(I.divisores.allSatisfy { cerca(240 / Double($0) / M.factorLento(fps: 240 / Double($0)), M.cuadrosSalida) }, "cada paso de luz sale justo a 30 cuadros")
+revisa(M.factorLento(fps: 239.9 / 4) == 2, "aunque la cámara diga 239,9")
+revisa(I.leyendaLuz(fps: 240, divisor: 1) == "240 CUADROS/S · 5 S" && I.leyendaLuz(fps: 120, divisor: 2) == "120 CUADROS/S · POCA LUZ", "la leyenda del visor dice cuando hay poca luz")
+
+// MARK: - T7 · Nitidez en zoom
+
+revisa(I.nitidez(zoom: 1).cantidad == 0 && I.nitidez(zoom: 0.5).cantidad == 0 && I.nitidez(zoom: 1.2).cantidad == 0, "sin zoom (×0,5, ×1, ×1,2): no se afila")
+let zs = stride(from: 1.2, through: 3.0, by: 0.1).map { I.nitidez(zoom: $0).cantidad }
+revisa(zip(zs, zs.dropFirst()).allSatisfy { $1 > $0 }, "la nitidez sube parejo con el zoom")
+revisa(cerca(I.nitidez(zoom: 3).cantidad, I.nitidezMaxima) && cerca(I.nitidez(zoom: 3).radio, I.radioMaximo), "en ×3 (el tope de Moments), la máxima")
+revisa(cerca(I.nitidez(zoom: 8).cantidad, I.nitidezMaxima), "más allá de ×3 no pasa de la máxima")
+revisa(I.nitidez(zoom: 2).cantidad > 0.2 && I.nitidez(zoom: 2).cantidad < I.nitidezMaxima, "en ×2, a medias")
+revisa(I.nitidez(zoom: 3, isoRelativo: 0.9).cantidad < I.nitidez(zoom: 3).cantidad, "de noche (ISO alto) se afila menos: no se agranda el grano")
+
+// MARK: - T7 · Menos ruido con los cuadros vecinos
+
+revisa(I.pesos(zoom: 1, fps: 240, isoRelativo: 0.1) == [1], "×1 con buena luz: no se junta nada")
+revisa(I.pesos(zoom: 3, fps: 240, isoRelativo: 0.1).count == 3, "×3 a 240: el cuadro y los 2 de antes (1/120 s de toma)")
+revisa(I.pesos(zoom: 1, fps: 60, isoRelativo: 0.9).count == 2, "de noche a 60: solo 2 (tres ya se verían corridos)")
+revisa(I.pesos(zoom: 3, fps: 30, isoRelativo: 0.9) == [1], "a 30 cuadros no hay vecinos tan cerca")
+for (z, f, iso) in [(3.0, 240.0, 0.1), (1.0, 60.0, 0.9), (2.0, 120.0, 0.3)] {
+    let p = I.pesos(zoom: z, fps: f, isoRelativo: iso)
+    revisa(cerca(p.reduce(0, +), 1) && p[0] == p.max(), "los pesos suman 1 y el cuadro mismo pesa más (×\(z), \(Int(f)) cuadros)")
+}
+revisa(I.mascara(diferencia: 0) == 1 && I.mascara(diferencia: I.umbralMovimiento * 0.5) == 1, "quieto (o solo ruido): entra el vecino entero")
+revisa(I.mascara(diferencia: I.umbralMovimiento * 1.5) == 0 && I.mascara(diferencia: 0.9) == 0, "algo se movió: el vecino no entra (sin fantasmas)")
+let ms = stride(from: 0.0, through: 0.2, by: 0.01).map { I.mascara(diferencia: $0) }
+revisa(zip(ms, ms.dropFirst()).allSatisfy { $1 <= $0 } && ms.allSatisfy { $0 >= 0 && $0 <= 1 }, "la máscara baja pareja de 1 a 0")
+let cm = I.coeficientesMascara()
+revisa(cerca(cm.sesgo + cm.peso * 3 * 0.1, 1.5 - 0.1 / I.umbralMovimiento), "Core Image usa la misma máscara (sesgo + peso × (r + g + b))")
+let paso = 1.0 / 30
+revisa(I.esVecino(guardado: 2 - paso, ahora: 2, j: 1, paso: paso) && I.esVecino(guardado: 2 - 2 * paso, ahora: 2, j: 2, paso: paso), "el de justo antes es el vecino 1 y el anterior el 2")
+revisa(!I.esVecino(guardado: 9.5, ahora: 0, j: 1, paso: paso) && !I.esVecino(guardado: 2 - 3 * paso, ahora: 2, j: 1, paso: paso), "al volver el bucle o saltar, no es vecino")
+revisa(!I.esVecino(guardado: 2, ahora: 2, j: 1, paso: paso) && !I.esVecino(guardado: 1, ahora: 2, j: 0, paso: paso), "el mismo cuadro no es su vecino")
+// Simulación: un punto quieto con ruido queda más parejo y un punto que cambia de golpe no deja fantasma.
+var semilla: UInt64 = 7
+func azar() -> Double { semilla = semilla &* 6364136223846793005 &+ 1442695040888963407; return Double(semilla >> 11) / Double(1 << 53) }
+let ruido = (0 ..< 240).map { _ in 0.4 + (azar() - 0.5) * 0.06 }
+let pw = I.pesos(zoom: 3, fps: 240, isoRelativo: 0.1)
+func junto(_ xs: [Double], _ k: Int) -> Double {
+    var s = pw[0] * xs[k]
+    for j in 1 ..< pw.count {
+        let m = I.mascara(diferencia: abs(xs[k - j] - xs[k]))
+        s += pw[j] * (m * xs[k - j] + (1 - m) * xs[k])
+    }
+    return s
+}
+func desviacion(_ xs: [Double]) -> Double { let m = xs.reduce(0, +) / Double(xs.count); return (xs.map { ($0 - m) * ($0 - m) }.reduce(0, +) / Double(xs.count)).squareRoot() }
+let limpio = (2 ..< 240).map { junto(ruido, $0) }
+revisa(desviacion(limpio) < desviacion(Array(ruido[2...])) * 0.8, "un punto quieto con grano: menos ruido (más de 20 % menos)")
+let golpe2 = [Double](repeating: 0.2, count: 10) + [Double](repeating: 0.8, count: 10)
+revisa(abs(junto(golpe2, 10) - 0.8) < 0.001, "algo que pasa de oscuro a claro de golpe: sin fantasma del cuadro de antes")
+
+// MARK: - T7 · Luz cálida y suave («luz Fuji, soft shadow»)
+
+let kR = I.coeficientes(I.curvaRojo), kG = I.coeficientes(I.curvaVerde), kB = I.coeficientes(I.curvaAzul)
+for (nombre, k, p) in [("rojo", kR, I.curvaRojo), ("verde", kG, I.curvaVerde), ("azul", kB, I.curvaAzul)] {
+    revisa(cerca(I.curva(0, k), p.negro) && cerca(I.curva(0.5, k), p.medio) && cerca(I.curva(1, k), p.blanco), "la curva del \(nombre) pasa por sus puntos")
+    let h = 1e-5
+    revisa(cerca((I.curva(0.5 + h, k) - I.curva(0.5 - h, k)) / (2 * h), p.pendiente, 0.001), "y con su pendiente en el medio (\(nombre))")
+    let xs = stride(from: 0.0, through: 1.0, by: 0.005).map { I.curva($0, k) }
+    revisa(zip(xs, xs.dropFirst()).allSatisfy { $1 > $0 } && xs.allSatisfy { $0 >= 0 && $0 <= 1 }, "siempre sube y se queda entre 0 y 1 (\(nombre)): no hay bandas ni colores quemados")
+}
+revisa(abs(I.curva(0.5, kG) - 0.5) < 0.01 && abs(I.curva(0.5, kR) - 0.5) < 0.01 && abs(I.curva(0.5, kB) - 0.5) < 0.015, "el gris medio queda casi igual")
+revisa(I.curva(0, kG) > 0.02 && I.curva(0.1, kG) > 0.1, "las sombras se levantan (soft shadow)")
+revisa(I.curvaVerde.pendiente < 1 && I.curva(1, kG) < 1, "contraste suave: pendiente menor que 1 y las altas luces no se queman")
+revisa(I.curva(0.85, kR) > I.curva(0.85, kG) && I.curva(0.85, kG) > I.curva(0.85, kB) && I.curva(0.85, kR) - I.curva(0.85, kB) < 0.05, "las altas luces, tibias (y sutiles: el Look del rollo pone lo demás)")
+revisa(abs(I.curva(0.1, kR) - I.curva(0.1, kB)) < 0.02, "las sombras casi neutras")
+
+// MARK: - T7 · El giro de la toma
+
+let vertical = I.Giro(a: 0, b: 1, c: -1, d: 0, ancho: 1920, alto: 1080)
+revisa(I.orientacion(vertical) == 6, "la toma vertical del iPhone (90° a la derecha) es la orientación 6")
+revisa(I.orientacion(I.Giro(a: 1, b: 0, c: 0, d: 1, ancho: 1920, alto: 1080)) == 1, "derecha (horizontal): 1")
+revisa(I.orientacion(I.Giro(a: -1, b: 0, c: 0, d: -1, ancho: 1920, alto: 1080)) == 3, "de cabeza: 3")
+revisa(I.orientacion(I.Giro(a: 0, b: -1, c: 1, d: 0, ancho: 1920, alto: 1080)) == 8, "a la izquierda: 8")
+revisa(I.orientacion(I.Giro(a: 6.1e-17, b: 1, c: -1, d: 6.1e-17, ancho: 1920, alto: 1080)) == 6, "con los decimales que trae el teléfono, igual")
+revisa(I.orientacion(I.Giro(a: 0.7, b: 0.7, c: -0.7, d: 0.7, ancho: 1, alto: 1)) == 1, "un giro raro: se deja derecho")
+let tg = I.tamanoGirado(vertical)
+revisa(tg.ancho == 1080 && tg.alto == 1920, "vertical: 1080 × 1920 ya girado")
+revisa(I.tamanoGirado(I.Giro(a: -1, b: 0, c: 0, d: -1, ancho: 1920, alto: 1080)).ancho == 1920, "de cabeza no cambia el tamaño")
+revisa(I.hayQueGirar(ancho: 1920, alto: 1080, vertical), "vertical y el cuadro llega sin girar (1920 × 1080): se gira")
+revisa(!I.hayQueGirar(ancho: 1080, alto: 1920, vertical), "vertical y el cuadro ya llega girado: no se toca (girarlo otra vez lo dejaría de lado)")
+revisa(!I.hayQueGirar(ancho: 1920, alto: 1080, I.Giro(a: 1, b: 0, c: 0, d: 1, ancho: 1920, alto: 1080)), "horizontal: nunca se gira")
+revisa(!I.hayQueGirar(ancho: 1080, alto: 1080, I.Giro(a: 0, b: 1, c: -1, d: 0, ancho: 1080, alto: 1080)), "un cuadro cuadrado no se puede saber: no se toca")
 
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")
