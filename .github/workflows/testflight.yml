@@ -1689,6 +1689,39 @@ jobs:
           xcrun swiftc Alma/CamaraGiroReglas.swift Pruebas/CamaraGiro/main.swift -o /tmp/camaragiro
           /tmp/camaragiro
 
+      # Moments v3, T8 (Juan, 16-dic-2026: «Presión fuerte en ese botón abre Moments; swipe para arriba presionando el botón
+      # también abre Moments, con transición Morph: el botón del menú se convierte en el obturador»; eligió el viaje A · «Crece
+      # y sube» en el banco; Hub Decisión 064). La página manda el botón en puntos; la app no le cree sin mirar. Lógica pura
+      # en MorphCamaraReglas.
+      - name: Probar el Morph de la Cámara
+        if: env.SUBIR != 'true'
+        run: |
+          # Lo que manda la página pasa por MorphCamaraReglas (solo la página principal, números de verdad, dentro de la
+          # pantalla); si falta o es raro, la Cámara abre como siempre.
+          grep -q 'MorphCamaraReglas.pedido(d, principal: m.frameInfo.isMainFrame)' Alma/Puente.swift && grep -q 'Puente.enPantalla($0, de: m.webView)' Alma/Puente.swift \
+            && grep -q 'MorphCamaraReglas.cabe(c, ancho:' Alma/Puente.swift && grep -q 'MorphCamaraReglas.sinZoom(' Alma/Puente.swift \
+            || { echo "::error file=Alma/Puente.swift::El «desde» de la página pasa por MorphCamaraReglas.pedido (solo la página principal) y por Puente.enPantalla (dentro de la pantalla, sin acercar); si no, la Cámara abre como siempre."; exit 1; }
+          if awk '/case "camara":/,/case "vocesLocales":/' Alma/Puente.swift | grep -nE 'd\["(desde|tipo)"\]'; then echo "::error file=Alma/Puente.swift::El Puente no lee «tipo» ni «desde» a mano: los valida MorphCamaraReglas.pedido."; exit 1; fi
+          # Con Morph la Cámara no sube desde abajo: se presenta sin la animación del sistema y aparece detrás del círculo.
+          grep -q 'CamaraVista().environment(\\.morphCamara, camaraMorph)' Alma/ContentView.swift && awk '/private func abrirCamara/,/^    }/' Alma/ContentView.swift | grep -q 't.disablesAnimations = true' \
+            || { echo "::error file=Alma/ContentView.swift::Con el botón del menú de dónde salir, ContentView abre la Cámara sin la subida de siempre y le pasa el botón (morphCamara)."; exit 1; }
+          grep -q '.modifier(MorphCamaraCapa())' Alma/CamaraVista.swift && grep -q 'R.cuadro(t: ' Alma/CamaraVista.swift && grep -q '.presentationBackground(fondo)' Alma/CamaraVista.swift \
+            || { echo "::error file=Alma/CamaraVista.swift::El Morph es MorphCamaraCapa: cada cuadro sale de MorphCamaraReglas.cuadro y la Cámara aparece detrás (fondo transparente)."; exit 1; }
+          # Liviano y accesible: un solo bucle de animación, que se quita al llegar, y con «Reducir movimiento» no viaja.
+          [ "$(grep -c 'TimelineView(' Alma/CamaraVista.swift)" = "1" ] && grep -q 'if let desde, !termino { circulo(desde) }' Alma/CamaraVista.swift \
+            && grep -q 'R.viaja(hayObturador: true, reducir: sinMovimiento)' Alma/CamaraVista.swift && grep -q 'if sinMovimiento { empezar(viaja: false) }' Alma/CamaraVista.swift \
+            || { echo "::error file=Alma/CamaraVista.swift::El Morph va en un solo TimelineView que se quita al llegar y, con «Reducir movimiento», se funde sin viajar (MorphCamaraReglas.viaja)."; exit 1; }
+          # El círculo ES el obturador: viaja el mismo ObturadorMoment, y el de verdad espera escondido y sordo (aunque el dedo
+          # siga apretado al llegar, no graba solo: se graba con un apretón nuevo).
+          awk '/^private struct MorphCamaraCapa/,/^}/' Alma/CamaraVista.swift | grep -q 'ObturadorMoment(grabando: false' \
+            || { echo "::error file=Alma/CamaraVista.swift::El círculo del Morph se convierte en el mismo ObturadorMoment (no en otro botón dibujado aparte)."; exit 1; }
+          grep -q '.allowsHitTesting(!morph.sordo)' Alma/ObturadorMoment.swift && grep -q 'morph.oculto ? 0 :' Alma/ObturadorMoment.swift && grep -q 'morph.avisa?(marco, activo)' Alma/ObturadorMoment.swift \
+            && grep -q '!grabando && !morph.sordo' Alma/ObturadorMoment.swift \
+            || { echo "::error file=Alma/ObturadorMoment.swift::Durante el Morph el obturador de verdad avisa dónde está (morph.avisa) y espera escondido y sordo (morph.oculto, morph.sordo): no graba solo."; exit 1; }
+          if awk '/^private struct MorphCamaraCapa/,/^}/' Alma/CamaraVista.swift | grep -nE 'apretar: \{[^}]*[A-Za-z]'; then echo "::error file=Alma/CamaraVista.swift::El círculo del Morph no graba: su copia del obturador no hace nada al apretar."; exit 1; fi
+          xcrun swiftc Alma/MorphCamaraReglas.swift Pruebas/MorphCamara/main.swift -o /tmp/morph-camara
+          /tmp/morph-camara
+
       - name: Generar el proyecto (XcodeGen)
         run: |
           brew install xcodegen
