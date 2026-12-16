@@ -33,7 +33,10 @@ revisa(T.tintaSobre(T.avisoClaro) == T.tinta && T.tintaSobre(T.alabastro) == T.t
 revisa(T.acentoSobre(T.coral, T.avisoClaro) == T.coralLetra && T.acentoSobre(T.coral, T.isla) == T.coral, "«Te toca a ti»: coral sobre la isla, coral de letra sobre claro")
 revisa(T.acentoSobre(0x202020, T.isla) == T.blanco && T.acentoSobre(0x000000, T.isla) == T.blanco, "un acento oscuro (o sin color) sobre la isla pasa a letra blanca: nunca negro sobre negro")
 revisa(T.rellenoConLetra(T.coral) == T.coralLetra && T.tintaSobre(T.coralLetra) == T.blanco, "un botón coral con letra va en coral de letra con letra blanca (5,2:1)")
-revisa(T.tintaSobre(SesionesReglas.Rol.coordinador.colorHex) == T.negro && T.tintaSobre(SesionesReglas.Rol.navegador.colorHex) == T.negro, "los botones del Coordinador (peach orange) y del Navegador en la isla, con letra negra (la tinta no llega con holgura)")
+for r in [SesionesReglas.Rol.coordinador, .navegador] {
+    let letra = T.tintaSobre(r.colorHex)
+    revisa((letra == T.negro || letra == T.tinta) && T.contraste(letra, r.colorHex) >= T.minimoTexto, "el botón del \(r.nombre) en la isla, con letra oscura (en neón el peach orange ya lleva la tinta de Alma): #\(hex(letra)), \(r2(T.contraste(letra, r.colorHex)))")
+}
 revisa(SesionesReglas.Rol.allCases.allSatisfy { r in T.fondosConLetra.contains { $0.nombre == r.nombre && $0.color == r.colorHex } }, "los colores de Los 4 en la tabla son los de su fuente (SesionesReglas.Rol.colorHex, en neón)")
 revisa(T.contraste(T.tintaSobre(SesionesReglas.Rol.revisor.colorHex), SesionesReglas.Rol.revisor.colorHex) >= T.minimoTexto, "el Revisor amarillo, con letra legible")
 
