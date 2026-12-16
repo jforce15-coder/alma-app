@@ -16,6 +16,8 @@ final class ClubsGrupoEstado: ObservableObject {
     @Published var aviso: String?
     /// La persona cuyos Moments se están mirando (T5).
     @Published var momentsDe: ClubsPersona?
+    /// El único bucle de la escena: los viajes por las órbitas y la reacción del centro a la voz (ponVoz) (T2).
+    let movimiento = ClubsMovimiento()
 
     init(grupo: ClubsGrupo, servidor: ClubsServidor, ventanilla: ClubsVentanilla) {
         self.grupo = grupo

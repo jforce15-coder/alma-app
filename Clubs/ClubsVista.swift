@@ -65,10 +65,6 @@ enum ClubsTema {
     static func tarjeta(_ fondo: UInt32, oscuro: Bool) -> UInt32 {
         TemaReglas.mezcla(TemaReglas.blanco, sobre: fondo, alfa: oscuro ? 0.08 : 0.65)
     }
-    /// El diámetro del centro, como parte del lado de la escena.
-    static let centro: CGFloat = 0.36
-    /// El radio de cada órbita, como parte del lado de la escena (T2 los ajusta mirando el banco).
-    static let orbitas: [CGFloat] = [0.27, 0.37, 0.46]
 }
 
 /// La cabecera de Clubs: «‹ VOLVER», el título, una etiqueta («Ejemplo») y una línea de detalle.
