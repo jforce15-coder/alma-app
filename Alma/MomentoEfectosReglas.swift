@@ -122,7 +122,8 @@ enum MomentoEfectosReglas {
         }
     }
 
-    /// De fábrica: sutil (Juan: «sutilmente visibles»). En el banco se eligen A · B · C mirándolas.
+    /// Sutil: Juan lo eligió mirándolo (16-dic-2026, prueba «Moments: tiempo detenido, onda y polvo dorado», polvo A · Sutil;
+    /// antes: «sutilmente visibles»). Medio y Más visible quedan solo para comparar en el banco; no se cambia sin Juan.
     static let intensidad: Intensidad = .sutil
 
     /// Cuántas partículas y su semilla fija (las mismas en cada Moment y en el banco).
