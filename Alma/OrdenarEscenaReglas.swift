@@ -268,7 +268,7 @@ enum OrdenarEscenaReglas {
         var lugar: LosCuatroIslaReglas.Lugar
         /// Adentro y afuera (Hub Decisión 062): de qué lado de la isla esperan afuera, si están adentro de la isla grande
         /// (recién terminaron) y cuánto creció la isla (0…1). Los pone EscenaOrdenar.conReposo.
-        var lado: LosCuatroIslaReglas.Lado = .izquierda
+        var ladoIsla: LosCuatroIslaReglas.Lado = .izquierda
         var adentro = false
         var crece = 0.0
 
@@ -322,8 +322,8 @@ enum OrdenarEscenaReglas {
         /// Su casa en la isla (LosCuatroIslaReglas.casa, del lado que toca; adentro de la isla grande, casaAdentro), en la
         /// escena: arriba de ella (y negativa). Siempre los 4 juntos, nunca 2 y 2.
         func casa(_ o: Oficio) -> P {
-            if adentro, let p = LosCuatroIslaReglas.casaAdentro(o.indice, lugar, lado: lado) { return enEscena(p) }
-            return enEscena(LosCuatroIslaReglas.casa(o.indice, lugar, lado: lado))
+            if adentro, let p = LosCuatroIslaReglas.casaAdentro(o.indice, lugar, lado: ladoIsla) { return enEscena(p) }
+            return enEscena(LosCuatroIslaReglas.casa(o.indice, lugar, lado: ladoIsla))
         }
         /// La isla grande (en la escena) mientras crece o está adentro; nil si no creció.
         var islaGrande: CGRect? {

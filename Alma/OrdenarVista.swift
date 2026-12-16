@@ -430,7 +430,7 @@ final class EscenaOrdenar: ObservableObject {
         trabajaba4 = trabaja
         let I = LosCuatroIslaReglas.self, desde = terminoEn.map { reloj - $0 }
         var g = g0
-        g.lado = I.ladoAfuera(semilla: semilla4, t: reloj)
+        g.ladoIsla = I.ladoAfuera(semilla: semilla4, t: reloj)
         g.adentro = I.estado(desde: desde) == .adentro
         g.crece = quieto ? (g.adentro ? 1 : 0) : I.creceIsla(desde: desde)
         return g
