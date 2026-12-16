@@ -1966,6 +1966,20 @@ jobs:
           if grep -rnE 'class [A-Za-z]*Gelatina|func jPaso|RocaTokens[.]Gelatina[.](resorte|amortiguacion|golpe|sube|baja)\b' Clubs | sincom | grep .; then
             echo "::error::El centro de Clubs reacciona con la gelatina de la roca (RocaPulso.Gelatina, por ClubsCentroReglas.voz): no la copies."; exit 1
           fi
+          # Escuchar (T4): el reproductor pide y suelta el audio por la Ventanilla y pregunta una sola cosa antes de sonar,
+          # ventanilla.puedoSonar(), cuyos motivos (la llamada con Alma y la pantalla que se graba) se juntan en
+          # ClubsColaReglas.puedeSonar, dentro de Alma y fuera. Lo del grupo no sale: el video va en un AVPlayerLayer, sin
+          # pantalla completa, AirPlay ni PiP, y nada se comparte, se copia, se arrastra ni se selecciona.
+          REP="Clubs/ClubsReproductor.swift"
+          grep -q 'ventanilla.tomarAudio' "$REP" && grep -q 'ventanilla.soltarAudio()' "$REP" && grep -q 'ventanilla.puedoSonar()' "$REP" \
+            && grep -q 'allowsExternalPlayback = false' "$REP" && grep -q 'AVPlayerLayer' "$REP" \
+            || { echo "::error file=${REP}::El reproductor de Clubs pide y suelta el audio por la Ventanilla (tomarAudio / soltarAudio), pregunta ventanilla.puedoSonar() antes de sonar y muestra el video en un AVPlayerLayer sin AirPlay (allowsExternalPlayback = false)."; exit 1; }
+          grep -q 'ClubsColaReglas.puedeSonar(enLlamada: VozNativa.enLlamadaAhora, pantallaGrabada: ClubsPantalla.seGraba)' Alma/ClubsEnAlma.swift \
+            && grep -q 'ClubsColaReglas.puedeSonar(enLlamada: false, pantallaGrabada: ClubsPantalla.seGraba)' Clubs/ClubsVentanilla.swift \
+            || { echo "::error file=Alma/ClubsEnAlma.swift::Una sola forma de no sonar: puedoSonar de la Ventanilla, con sus motivos en ClubsColaReglas.puedeSonar (la llamada con Alma y la pantalla que se graba). Un motivo nuevo entra ahí, no por otra vía."; exit 1; }
+          if grep -rnE 'AVPlayerViewController|AVPictureInPictureController|VideoPlayer\(|AVRoutePickerView|ShareLink|UIActivityViewController|UIPasteboard|textSelection\(\.enabled\)|\.onDrag\b|\.draggable\(' Clubs | sincom | grep .; then
+            echo "::error::Lo del grupo no sale del teléfono: video en un AVPlayerLayer (sin pantalla completa, AirPlay ni PiP), sin compartir, copiar, arrastrar ni seleccionar texto (Clubs, capa privada)."; exit 1
+          fi
           # La entrada desde Alma: el menú ({ accion: "clubs" }), alma://clubs y «clubs» en el estado (el Hub la muestra solo así).
           grep -q 'case "clubs":' Alma/Puente.swift && grep -q 'host?.lowercased() == "clubs"' Alma/AlmaApp.swift \
             && grep -q '"clubs": true' Alma/VozNativa.swift && grep -q 'ClubsVista(ventanilla: ClubsEnAlma.shared)' Alma/ContentView.swift \
