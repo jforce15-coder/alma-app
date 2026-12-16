@@ -13,7 +13,7 @@ typealias R = ActividadReglas
 let ahora = Date(timeIntervalSince1970: 1_797_000_000)
 
 func agente(_ rol: String, _ nombre: String, activo: Bool = false, trabajando: Bool = false, paso: String = "") -> R.Agente {
-    R.Agente(rol: rol, nombre: nombre, color: 0x4C8DFF, activo: activo, trabajando: trabajando, paso: paso)
+    R.Agente(rol: rol, nombre: nombre, color: 0x3D8BFF, activo: activo, trabajando: trabajando, paso: paso)
 }
 let quietos = [agente("coordinador", "Coordinador"), agente("buscador", "Buscador"), agente("navegador", "Navegador"), agente("revisor", "Revisor")]
 
@@ -184,7 +184,7 @@ do {
     revisa(R.textoPaso(hechos: 2473, total: 8300, listo: false) == "2" + nb + "473 de 8" + nb + "300", "más de 999: «2 473 de 8 300», sin «Paso»")
     revisa(R.textoPaso(hechos: 3, total: R.pasosMax, listo: false) == "Paso 3 de 999", "hasta 999 siguen siendo pasos (la limpieza del Hub)")
     revisa(R.dePagina(["tipo": "limpieza", "hechos": 5, "total": 5000], ahora: ahora)?.1.total == R.pasosMax, "una página no pasa de pasosMax: sigue diciendo «Paso»")
-    let colores: [UInt32] = [0xFF8A3D, 0x3DCB78, 0x4C8DFF, 0xC9D2EA]
+    let colores: [UInt32] = [0xFF9A62, 0x22DD77, 0x3D8BFF, 0xFFC800]
     let o = R.ordenar(hechos: 2473, total: 8300, colores: colores)
     revisa(o.titulo == "Los 4" && o.linea == "Ordenando tus fotos · 2" + nb + "473 de 8" + nb + "300", "ordenando: «Los 4» y «Ordenando tus fotos · 2 473 de 8 300»")
     revisa(o.puntos.count == 4 && o.puntos.allSatisfy { $0.on } && o.puntos.map { $0.color } == colores, "Los 4 trabajando, con sus colores")

@@ -21,6 +21,8 @@ import Foundation
 ///     mismas muestras en las dos pruebas. Con suave (Reducir movimiento): directo y suave, sin piruetas ni estirarse.
 ///   · su punto y su halo (Juan, 16-dic-2026: «el glow de cada uno fuera un poco más intenso. Los círculos de cada uno
 ///     fueran un poco más pequeños»): Num.tamano y Num.halo, los mismos de AlmaIslaReglas.LOS4 (Hub Decisión 062).
+///   · la Espera viva (espera, plan, pieza): cómo esperan en su casa cuando nadie trabaja, cada uno a su manera y nunca dos
+///     a la vez; la misma cuenta que AlmaIslaReglas.espera del Hub.
 /// Todo en puntos de la pantalla (arriba a la izquierda, sin zona segura): la vista que los dibuja va con
 /// ignoresSafeArea. Con «reducir movimiento» la vista no los hace viajar: los pone en su lugar (u = 1). Lógica pura: la
 /// prueba Pruebas/LosCuatroIsla. Los dibuja LosCuatroIsla.punto (Alma/LosCuatroIsla.swift).
@@ -201,4 +203,200 @@ enum LosCuatroIslaReglas {
 
     /// Cuánto dura todo el viaje de los 4 (el último sale escalon × 3 después).
     static func total(_ dur: Double) -> Double { dur + Double(cuantos - 1) * Num.escalon }
+
+    // MARK: - La Espera viva
+
+    /// La Espera viva (Juan, 16-dic-2026: «Estado pasivo: no deberían estar rebotando. Tal vez rebotar un par de veces, pero
+    /// nunca al mismo tiempo. Moverse aleatoriamente, en el mismo sitio, con movimientos que ya tenemos preestablecidos, cada
+    /// uno distinto. A veces interactúan entre ellos… nunca se quedan quietos del todo. Pero en pasivo, medio tranquilos»).
+    /// Cómo esperan Los 4 en su casa cuando nadie trabaja. La misma cuenta que AlmaIslaReglas.espera del Hub (allá en ms del
+    /// reloj de la roca; aquí en segundos ya estirados: ms / 600), con las mismas muestras en las dos pruebas:
+    ///   · respiran siempre, cada uno a su ritmo (Espera.respira) y con su fase al azar: nunca respiran a la vez;
+    ///   · ciclos de 4 turnos barajados con su semilla: en su turno, cada uno hace una pieza que ya existía (Espera.piezas:
+    ///     el rebote de la barra, pasitos, carrito, picada, péndulo, la vueltita y el vaivén del vuelo Weebo, el desgano y el
+    ///     dormitar de la siesta, el desperezo de su deformación), con su gusto (Espera.suya); en un ciclo nunca se repite una
+    ///     pieza y los turnos no se pisan: nunca dos a la vez, menos lo mismo; como mucho descansa uno por ciclo;
+    ///   · cada 3 a 5 ciclos, una charla entre dos vecinos en los turnos del medio (Espera.charlas), cada uno con su parte;
+    ///   · con suave (Reducir movimiento): casi quietos, solo una respiración lenta.
+    /// Hub Decisión 062 (docs/decisiones/062-los-4-viven-en-la-isla.md).
+    enum Espera {
+        static let turno = 2.0
+        static let turnos = 4
+        static let gestoMin = 0.6
+        static let gestoMax = 0.9
+        static let descansa = 0.3
+        static let descansanMax = 1
+        static let carino = 3.0
+        static let charlaRacha = 4
+        /// Segundos de cada respiración (Hub respira_ms / 600), cuánto crece y sube, y cuánto más lenta y chica con suave.
+        static let respira: [Double] = [1900.0, 2240.0, 2560.0, 2080.0].map { $0 / 600 }
+        static let respiraK = 0.04
+        static let respiraY = 0.35
+        static let suaveLento = 1.6
+        static let suaveK = 0.6
+        /// Lo más alto (rebote) y lo más de lado (pasitos, carrito), en pt.
+        static let alto = 3.4
+        static let lado = 2.6
+        static let piezas = ["rebote", "pasitos", "carrito", "picada", "pendulo", "vueltita", "mece", "desgano", "dormita", "despereza"]
+        static let suya: [[String]] = [["pasitos"], ["carrito"], ["picada", "vueltita"], ["pendulo", "mece"]]
+        static let charlas: [(String, String)] = [("mira", "responde"), ("empuja", "empujado"), ("guia", "sigue")]
+        static var ciclo: Double { turno * Double(turnos) }
+    }
+
+    /// Uno de Los 4 esperando: dónde va alrededor de su casa (pt), su tamaño, su deformación y qué pieza hace ("" si solo respira).
+    struct Espero: Equatable {
+        var x = 0.0
+        var y = 0.0
+        var escala = 1.0
+        var estira = 1.0
+        var rumbo = 0.0
+        var pieza = ""
+    }
+
+    /// Un gesto del ciclo: quién, qué pieza, desde y cuánto (s dentro del ciclo), su variante y para dónde está su vecino.
+    struct Gesto: Equatable {
+        var i: Int
+        var pieza: String
+        var desde: Double
+        var dura: Double
+        var v: Double
+        var d: Double
+    }
+
+    /// El azar con semilla (mulberry32, el mismo del Hub con las mismas cuentas en 32 bits).
+    struct Azar {
+        var a: UInt32
+        mutating func siguiente() -> Double {
+            a = a &+ 0x6D2B79F5
+            var t = a
+            t = (t ^ (t >> 15)) &* (t | 1)
+            t ^= t &+ ((t ^ (t >> 7)) &* (t | 61))
+            return Double(t ^ (t >> 14)) / 4294967296
+        }
+    }
+    static func sembrar(_ semilla: UInt32, _ n: Int, _ sal: UInt32) -> Azar {
+        Azar(a: semilla ^ (UInt32(truncatingIfNeeded: n + 1) &* 0x9E3779B1) ^ (sal &* 0x85EBCA77))
+    }
+
+    private static func suaveU(_ x: Double) -> Double { let v = max(0, min(1, x)); return v * v * (3 - 2 * v) }
+    private static func ven(_ u: Double, _ a: Double, _ b: Double) -> Double { suaveU((u - a) / (b - a)) }
+    private static func campana(_ u: Double, _ a: Double, _ b: Double) -> Double { let w = (u - a) / (b - a); return w <= 0 || w >= 1 ? 0 : sin(Double.pi * w) }
+    private static func parab(_ u: Double, _ a: Double, _ b: Double) -> Double { let w = (u - a) / (b - a); return w <= 0 || w >= 1 ? 0 : 4 * w * (1 - w) }
+    private static func meseta(_ u: Double, _ a: Double, _ b: Double, _ c: Double, _ d: Double) -> Double { ven(u, a, b) * (1 - ven(u, c, d)) }
+
+    /// Una pieza en u (0…1): empieza y termina en su casa, redonda y de su tamaño (la misma de AlmaIslaReglas.esperaPieza).
+    static func pieza(_ nombre: String, u uu: Double, v: Double, d dd: Double, g gg: Double) -> Espero {
+        let E = Espera.self, V = Double.pi / 2, dir: Double = v < 0.5 ? -1 : 1
+        let u = max(0, min(1, uu.isFinite ? uu : 0)), d: Double = dd < 0 ? -1 : 1, g = gg > 0 ? gg : Num.orejaPaso
+        var P = Espero()
+        switch nombre {
+        case "rebote":
+            let dos = v >= 0.5
+            P.y = -E.alto * parab(u, 0.1, 0.56) - (dos ? 0.4 * E.alto * parab(u, 0.56, 0.82) : 0)
+            P.estira = 1 + 0.1 * parab(u, 0.12, 0.54) - 0.14 * campana(u, 0, 0.1) - 0.2 * campana(u, 0.52, 0.64) - (dos ? 0.1 * campana(u, 0.8, 0.9) : 0)
+            P.rumbo = V
+        case "pasitos":
+            var ida = 0.0
+            for k in 0 ..< 3 { let a = 0.18 * Double(k); ida += ven(u, a, a + 0.18); P.y -= 1.1 * parab(u, a, a + 0.18) }
+            P.x = dir * 0.9 * E.lado * ida / 3 * (1 - ven(u, 0.68, 1))
+        case "carrito":
+            P.x = dir * E.lado * ven(u, 0, 0.34) * (1 - ven(u, 0.58, 0.95)); P.y = -1.5 * parab(u, 0.37, 0.55)
+            if u > 0.34 && u < 0.58 { P.estira = 1 + 0.1 * parab(u, 0.37, 0.55) - 0.12 * campana(u, 0.34, 0.39) - 0.12 * campana(u, 0.53, 0.58); P.rumbo = V }
+            else { P.estira = 1 + 0.06 * campana(u, 0, 0.34) + 0.06 * campana(u, 0.58, 0.95) }
+        case "picada":
+            let w = ven(u, 0.42, 0.66)
+            P.x = dir * 2.4 * w * (1 - ven(u, 0.7, 1)); P.y = (-1.4 * ven(u, 0, 0.4) + 1.8 * w) * (1 - ven(u, 0.7, 1))
+            P.estira = 1 + 0.16 * campana(u, 0.42, 0.66); P.rumbo = atan2(1.8, dir * 2.4)
+        case "pendulo":
+            let a = sin(2 * Double.pi * u); P.x = dir * 1.1 * E.lado * a * sin(Double.pi * u); P.y = -1.1 * a * a
+        case "vueltita":
+            let a = 2 * Double.pi * suaveU(u); P.x = dir * 1.7 * sin(a); P.y = -1.7 * (1 - cos(a))
+            P.estira = 1 + 0.08 * sin(Double.pi * u); P.rumbo = dir > 0 ? a : Double.pi - a
+        case "mece":
+            P.x = dir * 1.9 * sin(4 * Double.pi * u) * sin(Double.pi * u); P.y = -0.5 * pow(sin(Double.pi * u), 2)
+        case "desgano":
+            P.x = 0.9 * sin(4 * Double.pi * ven(u, 0, 0.55)) * campana(u, 0, 0.55)
+            let w = meseta(u, 0.55, 0.68, 0.86, 1); P.escala = 1 - 0.09 * w; P.y = 0.7 * w
+        case "dormita":
+            let w = meseta(u, 0.05, 0.35, 0.68, 0.8); P.escala = 1 - 0.12 * w; P.y = 0.9 * w - 1.1 * campana(u, 0.72, 0.94)
+            P.estira = 1 + 0.14 * campana(u, 0.72, 0.94); P.rumbo = V
+        case "despereza":
+            P.estira = 1 + 0.25 * campana(u, 0.1, 0.5) - 0.14 * campana(u, 0.5, 0.75); P.rumbo = V
+            P.y = -0.8 * campana(u, 0.1, 0.5) + 0.3 * campana(u, 0.5, 0.75); P.escala = 1 + 0.06 * campana(u, 0.1, 0.5)
+        case "mira":
+            let w = meseta(u, 0.05, 0.25, 0.75, 0.95); P.x = d * 0.16 * g * w; P.estira = 1 + 0.1 * w
+        case "responde":
+            P.x = d * 0.12 * g * meseta(u, 0.3, 0.45, 0.75, 0.95); P.y = -1.6 * parab(u, 0.5, 0.66)
+            P.estira = 1 + 0.12 * parab(u, 0.5, 0.66) - 0.12 * campana(u, 0.64, 0.7); P.rumbo = V
+        case "empuja":
+            P.x = d * 0.36 * g * ven(u, 0.05, 0.35) * (1 - ven(u, 0.5, 0.95))
+            P.estira = 1 + 0.12 * campana(u, 0.05, 0.35) - 0.12 * campana(u, 0.33, 0.45)
+        case "empujado":
+            let w = max(0, (u - 0.36) / 0.64)
+            P.x = u <= 0.36 ? 0 : -d * 0.3 * g * 2 * sin(2.5 * Double.pi * w) * exp(-3 * w) * (1 - w)
+            P.estira = 1 - 0.15 * campana(u, 0.34, 0.46)
+        case "guia":
+            let w = ven(u, 0.05, 0.3) * (1 - ven(u, 0.5, 0.78)); P.x = -d * 0.25 * g * w; P.y = -1.4 * campana(u, 0.05, 0.78)
+        case "sigue":
+            let u2 = u - 0.14, w = ven(u2, 0.05, 0.3) * (1 - ven(u2, 0.5, 0.78)); P.x = d * 0.24 * g * w; P.y = -1.3 * campana(u2, 0.05, 0.78)
+        default: break
+        }
+        return P
+    }
+
+    /// El ciclo c: la charla (si toca) y los gestos (la misma cuenta que AlmaIslaReglas.esperaPlan). pares: los vecinos que
+    /// pueden charlar (en el iPad, [[0, 1], [2, 3]]: la isla queda en medio).
+    static func plan(_ semilla: UInt32, ciclo cc: Int, pares pp: [[Int]]? = nil) -> (charla: (a: Int, b: Int, tipo: String)?, gestos: [Gesto]) {
+        let E = Espera.self, T = E.turno, c = max(0, cc), pares = (pp?.isEmpty == false) ? pp! : [[0, 1], [1, 2], [2, 3]]
+        let racha = c / E.charlaRacha
+        var rr = sembrar(semilla, racha, 7)
+        let enRacha = 1 + Int(floor(rr.siguiente() * 2))
+        var z = sembrar(semilla, c, 1)
+        var orden = [0, 1, 2, 3], gestos: [Gesto] = [], usadas = Set<String>()
+        var charla: (a: Int, b: Int, tipo: String)? = nil
+        for k in stride(from: 3, to: 0, by: -1) { let j = Int(floor(z.siguiente() * Double(k + 1))); orden.swapAt(k, j) }
+        var turnos: [(Int, Int)] = [(orden[0], 0), (orden[1], 1), (orden[2], 2), (orden[3], 3)]
+        if c % E.charlaRacha == enRacha {
+            let par = pares[Int(floor(z.siguiente() * Double(pares.count)))]
+            let tipo = E.charlas[Int(floor(z.siguiente() * Double(E.charlas.count)))]
+            let lider = z.siguiente() < 0.5 ? 0 : 1
+            let a = par[lider], b = par[1 - lider]
+            charla = (a, b, tipo.0)
+            gestos.append(Gesto(i: a, pieza: tipo.0, desde: T, dura: 2 * T, v: 0, d: b > a ? 1 : -1))
+            gestos.append(Gesto(i: b, pieza: tipo.1, desde: T, dura: 2 * T, v: 0, d: a > b ? 1 : -1))
+            let libres = orden.filter { $0 != a && $0 != b }
+            turnos = [(libres[0], 0), (libres[1], 3)]
+        }
+        var descansan = 0
+        for (i, turno) in turnos {
+            let r = z.siguiente()
+            if descansan < E.descansanMax && r < E.descansa { descansan += 1; continue }
+            let suya = E.suya[i]
+            var peso = 0.0
+            let pesos = E.piezas.map { p -> Double in let q = usadas.contains(p) ? 0 : (suya.contains(p) ? E.carino : 1); peso += q; return q }
+            var t = z.siguiente() * peso, pieza = ""
+            for m in 0 ..< pesos.count where pesos[m] > 0 { pieza = E.piezas[m]; t -= pesos[m]; if t < 0 { break } }
+            usadas.insert(pieza)
+            let dura = T * (E.gestoMin + z.siguiente() * (E.gestoMax - E.gestoMin)), desde = Double(turno) * T + z.siguiente() * (T - dura)
+            gestos.append(Gesto(i: i, pieza: pieza, desde: desde, dura: dura, v: z.siguiente(), d: 1))
+        }
+        return (charla, gestos)
+    }
+
+    /// Uno de Los 4 esperando, t segundos después de empezar (ya estirados al Ritmo de Alma), alrededor de su casa. paso: pt
+    /// entre vecinos (la oreja o los lados del iPad). La misma cuenta que AlmaIslaReglas.espera del Hub.
+    static func espera(_ i: Int, t tt: Double, semilla: UInt32, suave: Bool = false, paso: Double = Num.orejaPaso, pares: [[Int]]? = nil) -> Espero {
+        let E = Espera.self, k = indice(i), t = max(0, tt.isFinite ? tt : 0), amp = suave ? E.suaveK : 1
+        var fz = sembrar(semilla, k, 3)
+        let fase = fz.siguiente(), P = E.respira[k] * (suave ? E.suaveLento : 1), b = sin(2 * Double.pi * (t / P + fase))
+        var out = Espero(x: 0, y: -E.respiraY * amp * b, escala: 1 + E.respiraK * amp * b)
+        if suave { return out }
+        let c = Int(floor(t / E.ciclo)), dentro = t - Double(c) * E.ciclo
+        for g in plan(semilla, ciclo: c, pares: pares).gestos where g.i == k && dentro >= g.desde && dentro < g.desde + g.dura {
+            let p = pieza(g.pieza, u: (dentro - g.desde) / g.dura, v: g.v, d: g.d, g: paso)
+            out.x = p.x; out.y += p.y; out.escala *= p.escala; out.estira = p.estira; out.rumbo = p.rumbo; out.pieza = g.pieza
+            break
+        }
+        return out
+    }
 }

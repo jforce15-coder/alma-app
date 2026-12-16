@@ -1,6 +1,6 @@
 // Pruebas de Los 4 viven en la isla (Alma/LosCuatroIslaReglas.swift; Hub Decisión 061): salen de la isla, descansan en la
 // isla (visibles) y vuelven a ella, con los mismos números que la isla del Hub.
-//   swiftc Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Pruebas/LosCuatroIsla/main.swift -o /tmp/los4isla && /tmp/los4isla
+//   swiftc Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Pruebas/LosCuatroIsla/main.swift -o /tmp/los4isla && /tmp/los4isla
 // Las corre el robot en cada PR (testflight.yml, «Probar Los 4 en la isla»).
 import CoreGraphics
 import Foundation
@@ -71,6 +71,60 @@ revisa(abs(lado) < 1e-6 && sv.estira == 1, "con Reducir movimiento: directo y su
 revisa(abs(L.weebo(2, de: L.P(0, 0), a: L.P(20, 0), t: 0.4 * N.sale + 2 * N.escalon, dur: N.sale).pos.y) < 6, "un brinco corto no hace piruetas grandes")
 let sw = L.salir(1, tel, a: trabajo, t: 0.3 * N.sale + N.escalon)
 revisa(sw.estira != 1 && sw.rumbo != 0, "salir lleva su deformación en la pose (LosCuatroIsla.punto la pinta)")
+
+// 4c · en neón y la Espera viva (Juan, 16-dic-2026: «El color del centro del círculo, más intenso, casi neón… El naranja no es
+// naranja: es un peach orange… el blanco: en su lugar va el amarillo… Estado pasivo: no deberían estar rebotando… nunca al
+// mismo tiempo… A veces interactúan entre ellos… nunca se quedan quietos del todo»)
+typealias Rol = SesionesReglas.Rol
+// Los mismos del Hub (js/alma-cuatro-colores.js, ROLES: [centro, luz, borde, punto]; .github/los4-isla.js, NEON): si uno cambia, cambian los dos.
+let neon: [(UInt32, UInt32, UInt32)] = [(0xFFF2EA, 0xFF7A45, 0xFF9A62), (0xEDFFF4, 0x0FBF5C, 0x22DD77), (0xEEF5FF, 0x1F6BFF, 0x3D8BFF), (0xFFFBE3, 0xEA9600, 0xFFC800)]
+revisa(Rol.allCases.enumerated().allSatisfy { k, r -> Bool in r.nucleoHex == neon[k].0 && r.haloHex == neon[k].1 && r.colorHex == neon[k].2 }, "los colores en neón son los del Hub: núcleo, halo y punto (peach orange, verde, azul y amarillo)")
+func canal(_ h: UInt32, _ s: UInt32) -> Double { Double((h >> s) & 0xFF) / 255 }
+func lineal(_ c: Double) -> Double { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+func lum(_ h: UInt32) -> Double {
+    let r: Double = lineal(canal(h, 16)), g: Double = lineal(canal(h, 8)), b: Double = lineal(canal(h, 0))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+func contraste(_ a: UInt32, _ b: UInt32) -> Double { let x = lum(a), y = lum(b); return (max(x, y) + 0.05) / (min(x, y) + 0.05) }
+revisa(Rol.allCases.allSatisfy { r -> Bool in
+    let nucleo: Bool = lum(r.nucleoHex) > 0.85, halo: Bool = contraste(r.haloHex, 0xE2DAD9) >= 1.7, punto: Bool = contraste(r.colorHex, 0x000000) >= 4.3
+    return nucleo && halo && punto
+}, "como neón: núcleo casi blanco, su halo se ve en claro (≥ 1,7:1 en la barra de día) y su punto en la isla (≥ 4,3:1)")
+let rojo = canal(Rol.revisor.colorHex, 16), verde = canal(Rol.revisor.colorHex, 8), azul = canal(Rol.revisor.colorHex, 0)
+revisa(rojo > 0.95 && verde > 0.7 && azul < 0.1 && contraste(Rol.revisor.haloHex, 0xE2DAD9) > contraste(0xC9D2EA, 0xE2DAD9), "el Revisor es amarillo y se ve en claro mejor que el blanco de antes")
+
+let EV = L.Espera.self
+let numerosE: [Bool] = [EV.turno == 2, EV.turnos == 4, EV.descansanMax == 1, EV.charlaRacha == 4, EV.alto == 3.4, EV.lado == 2.6, EV.respira.count == 4, abs(EV.respira[0] - 1900.0 / 600) < 1e-9]
+revisa(!numerosE.contains(false), "los mismos números del Hub (AlmaIslaReglas.ESPERA: turno 1200 ms → 2 s, respira 1900/2240/2560/2080 ms)")
+// Las mismas muestras del Hub (.github/los4-isla.js, MUESTRAS_E; allá en ms del reloj de la roca: aquí ms / 600).
+let muestrasE: [(UInt32, Int, Double, Double, Double, Double, Double, String)] = [(20261216, 0, 1781, 0, -0.5763, 1.0348, 1.2375, "despereza"), (20261216, 3, 2603, -0.6164, -0.2094, 1.0107, 1.0358, "vueltita"), (20261216, 1, 3699, -0.0649, -0.7682, 1.0144, 1, "pasitos"), (20261216, 3, 5069, 0, -1.2288, 1.0396, 1.0112, "rebote"), (20261216, 2, 7672, 0, 0.6552, 0.9091, 1, "dormita"), (20261216, 1, 8768, 0, -0.5416, 0.9616, 1, "picada"), (20261216, 2, 11097, -0.5168, -0.2203, 1.0252, 1.0308, "mira"), (20261216, 1, 11782, 1.0307, -0.1077, 1.0123, 1, "responde"), (20261216, 1, 19591, 1.5341, 0.0784, 0.991, 1.0589, "carrito"), (20261216, 1, 25482, -0.488, -0.3022, 1.0345, 1.0779, "empuja"), (20261216, 0, 26167, -2.416, -0.1635, 1.0187, 0.8504, "empujado"), (20261216, 1, 31510, 0.3053, 0.2739, 0.9687, 1, "desgano"), (20261216, 0, 43429, -0.817, -0.1119, 0.998, 1, "mece"), (20261216, 0, 61376, 0.6472, -0.3665, 0.9885, 1, "pendulo"), (20261216, 0, 63842, -0.2815, -0.6538, 1.04, 1, "guia"), (20261216, 1, 64253, -0.6366, -0.5059, 1.0064, 1, "sigue")]
+for (s, i, ms, x, y, k, e, p) in muestrasE {
+    let q = L.espera(i, t: ms / 600, semilla: s, paso: 10.5)
+    revisa(cerca(q.x, x, 0.001) && cerca(q.y, y, 0.001) && cerca(q.escala, k, 0.001) && cerca(q.estira, e, 0.001) && q.pieza == p, "espera: la misma muestra que el Hub (\(i), \(ms) ms, \(p)) → (\(q.x), \(q.y), \(q.escala), \(q.estira), \(q.pieza))")
+}
+let qs = L.espera(2, t: 4321.0 / 600, semilla: 7, suave: true)
+revisa(cerca(qs.y, -0.1363, 0.001) && cerca(qs.escala, 1.0156, 0.001) && qs.pieza == "", "espera con suave: la misma respiración que el Hub")
+var igualE = 0, juntosE = 0, reboteE = 0
+for s: UInt32 in [1, 2, 20261216] {
+    var t = 0.0
+    while t < 600 {
+        let ps = (0 ..< 4).map { L.espera($0, t: t, semilla: s, paso: 10.5).pieza }.filter { !$0.isEmpty }
+        if Set(ps).count < ps.count { igualE += 1 }
+        if ps.filter({ EV.piezas.contains($0) }).count > 1 { juntosE += 1 }
+        if ps.contains("rebote") && ps.count > 1 { reboteE += 1 }
+        t += 0.05
+    }
+}
+revisa(igualE == 0 && juntosE == 0 && reboteE == 0, "espera: nunca dos lo mismo a la vez; fuera de una charla, nunca dos a la vez; el rebote siempre suelto")
+var charlasE: [Int] = [], minG = 9
+for c in 0 ..< 450 { let p = L.plan(5, ciclo: c); if p.charla != nil { charlasE.append(c) } else { minG = min(minG, p.gestos.count) } }
+let gapsE = zip(charlasE.dropFirst(), charlasE).map { $0 - $1 }
+revisa(gapsE.min() == 3 && gapsE.max() == 5 && minG >= 3, "espera: una charla de vecinos cada 3 a 5 ciclos (24 a 40 s) y al menos 3 hacen algo en cada ciclo")
+func secuencia(_ s: UInt32) -> String { (0 ..< 20).map { c in L.plan(s, ciclo: c).gestos.map { "\($0.i)\($0.pieza)" }.joined(separator: ",") }.joined(separator: "|") }
+revisa(secuencia(1) != secuencia(2) && secuencia(1) == secuencia(1), "espera: cada semilla da su propia espera (y la misma semilla, la misma)")
+var quietoE = 0, maxXE = 0.0
+for k in 0 ..< 2400 { let q = L.espera(1, t: Double(k) * 0.05, semilla: 99, suave: true); if !q.pieza.isEmpty || q.x != 0 || abs(q.escala - 1) > 0.025 { quietoE += 1 }; maxXE = max(maxXE, abs(L.espera(k % 4, t: Double(k) * 0.05, semilla: 99, paso: 10.5).x)) }
+revisa(quietoE == 0 && maxXE <= 0.45 * 10.5, "espera: con Reducir movimiento solo respiran; y tranquilos, en su sitio (hasta \(maxXE) pt de lado)")
 
 // 5 · tiempos
 revisa(cerca(L.total(L.Num.sale), L.Num.sale + 3 * L.Num.escalon), "todo el viaje dura el del último")
