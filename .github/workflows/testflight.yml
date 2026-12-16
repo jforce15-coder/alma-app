@@ -1535,12 +1535,12 @@ jobs:
         if: env.SUBIR != 'true'
         run: |
           # La cámara en vivo (rebanada 2) vive solo en Alma/CamaraEnVivo.swift: los demás archivos de la Cámara no abren la cámara.
-          if grep -nE 'AVCaptureSession|AVCaptureDevice|AVCaptureMovieFileOutput' Alma/CamaraReglas.swift Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/ObturadorMoment.swift Alma/MomentoEfectos.swift Alma/MomentoSonido.swift; then
+          if grep -nE 'AVCaptureSession|AVCaptureDevice|AVCaptureMovieFileOutput' Alma/CamaraReglas.swift Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/ObturadorMoment.swift Alma/MomentoEfectos.swift Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift; then
             echo "::error::La grabación con cámara de la Cámara de Alma va solo en Alma/CamaraEnVivo.swift (nunca en Alma/CamaraSeguimiento.swift ni en los archivos de la rebanada 1)."; exit 1
           fi
           # Las tomas son privadas: carpeta de la app fuera del respaldo de iCloud y nada por la red.
           grep -q 'isExcludedFromBackup = true' Alma/CamaraRollos.swift || { echo "::error file=Alma/CamaraRollos.swift::Las tomas del rollo no van a la nube: marca la carpeta con isExcludedFromBackup = true."; exit 1; }
-          if grep -nE 'URLSession|URLRequest|https?://' Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/CamaraEnVivo.swift Alma/MomentsReglas.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/MomentoImagenReglas.swift Alma/ObturadorMoment.swift Alma/ObturadorReglas.swift Alma/MomentoEfectos.swift Alma/MomentoEfectosReglas.swift Alma/MomentoSonido.swift; then
+          if grep -nE 'URLSession|URLRequest|https?://' Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/CamaraEnVivo.swift Alma/MomentsReglas.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/MomentoImagenReglas.swift Alma/ObturadorMoment.swift Alma/ObturadorReglas.swift Alma/MomentoEfectos.swift Alma/MomentoEfectosReglas.swift Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift; then
             echo "::error::La Cámara de Alma trabaja sin red: nada de sus tomas, su voz ni su video sale del teléfono (solo el video final, cuando Juan lo guarda o lo comparte)."; exit 1
           fi
           # La voz se transcribe en el teléfono; sin eso, no se manda a ningún servidor (subtítulos a mano).
@@ -1817,6 +1817,32 @@ jobs:
           if awk '/^private struct MorphCamaraCapa/,/^}/' Alma/CamaraVista.swift | grep -nE 'apretar: \{[^}]*[A-Za-z]'; then echo "::error file=Alma/CamaraVista.swift::El círculo del Morph no graba: su copia del obturador no hace nada al apretar."; exit 1; fi
           xcrun swiftc Alma/MorphCamaraReglas.swift Pruebas/MorphCamara/main.swift -o /tmp/morph-camara
           /tmp/morph-camara
+
+      # Moments, R1 (Juan, 16-dic-2026: «la persona puede hacer un recopilado y hacer una edición escogiendo varios moments»):
+      # «Recopilado» en «Tus rollos» escoge Moments de cualquier rollo, en orden, y arma un rollo nuevo marcado como Recopilado
+      # que se edita como cualquier rollo. Lógica pura en RecopiladoReglas.
+      - name: Probar el Recopilado
+        if: env.SUBIR != 'true'
+        run: |
+          # El armado es uno solo: CamaraVideo. La cuadrícula del Recopilado no arma ni exporta video por su cuenta.
+          if grep -nE 'AVMutableComposition|AVAssetExportSession' Alma/RecopiladoVista.swift Alma/RecopiladoReglas.swift; then
+            echo "::error file=Alma/RecopiladoVista.swift::El armado es uno solo: CamaraVideo. El Recopilado abre la edición de siempre (EdicionCamaraVista)."; exit 1
+          fi
+          grep -q 'EdicionCamaraVista(id: id)' Alma/RecopiladoVista.swift && grep -q 'RecopiladoVista()' Alma/CamaraVista.swift \
+            || { echo "::error file=Alma/RecopiladoVista.swift::«Recopilado» se abre desde «Tus rollos» (Alma/CamaraVista.swift) y, al armar, abre la edición de siempre."; exit 1; }
+          # Alma no borra nada por su cuenta: armar enlaza o copia, nunca mueve ni borra los Moments de origen.
+          awk '/func recopilar/,/^    }/' Alma/CamaraRollos.swift | grep -q 'linkItem(at: origen, to: destino)' \
+            || { echo "::error file=Alma/CamaraRollos.swift::El Recopilado enlaza cada archivo (linkItem) y, si no se puede, lo copia."; exit 1; }
+          if awk '/func recopilar/,/^    }/' Alma/CamaraRollos.swift | grep -nE '\.moveItem\(|borrarToma|removeItem\(at: origen'; then
+            echo "::error file=Alma/CamaraRollos.swift::Armar un Recopilado no mueve ni borra los Moments de origen."; exit 1
+          fi
+          if grep -nE 'removeItem|borrarToma|borrar\(' Alma/RecopiladoVista.swift Alma/RecopiladoReglas.swift; then
+            echo "::error file=Alma/RecopiladoVista.swift::El Recopilado no borra nada."; exit 1
+          fi
+          grep -q 'recopilado = try c.decodeIfPresent(Bool.self, forKey: .recopilado)' Alma/CamaraReglas.swift \
+            || { echo "::error file=Alma/CamaraReglas.swift::Rollo.recopilado se lee con decodeIfPresent: un rollo de antes abre igual."; exit 1; }
+          xcrun swiftc Alma/CamaraReglas.swift Alma/RecopiladoReglas.swift Pruebas/Recopilado/main.swift -o /tmp/recopilado
+          /tmp/recopilado
 
       - name: Generar el proyecto (XcodeGen)
         run: |

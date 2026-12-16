@@ -118,7 +118,7 @@ enum CamaraVideo {
         let a = try await armar(r)
         guard let s = AVAssetExportSession(asset: a.composicion, presetName: AVAssetExportPresetHighestQuality) else { throw Falla.exportar("el teléfono no deja exportar") }
         s.videoComposition = a.video
-        let salida = FileManager.default.temporaryDirectory.appendingPathComponent("Alma-" + R.nombre(r.numero).replacingOccurrences(of: " ", with: "-") + ".mp4")
+        let salida = FileManager.default.temporaryDirectory.appendingPathComponent("Alma-" + R.nombre(r).replacingOccurrences(of: " ", with: "-") + ".mp4")
         try? FileManager.default.removeItem(at: salida)
         if #available(iOS 18.0, *) {
             try await s.export(to: salida, as: .mp4)
