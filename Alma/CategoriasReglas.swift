@@ -24,4 +24,330 @@ enum CategoriasReglas {
 
     /// Las de fábrica, en su orden de siempre.
     static var deFabricaTodas: [Categoria] { O.TipoFoto.allCases.map(deFabrica) }
+
+    // MARK: - T2 · Piezas y a qué categoría va cada una
+
+    /// De dónde viene una pieza (para el ícono, el texto y «Ver de dónde salió»).
+    enum Clase: String, Codable {
+        case foto, captura, video, archivo
+        var nombre: String {
+            switch self {
+            case .foto: return "Foto"
+            case .captura: return "Captura"
+            case .video: return "Video"
+            case .archivo: return "Archivo"
+            }
+        }
+    }
+
+    /// Quién puso la pieza en su categoría. Lo que Tú moviste, Alma ya no lo cambia (categoriaDe no lo toca).
+    enum Quien: String, Codable {
+        case alma, tu, importada
+        var texto: String {
+            switch self {
+            case .alma: return "Alma lo agrupó"
+            case .tu: return "Tú lo moviste"
+            case .importada: return "Alma la trajo"
+            }
+        }
+    }
+
+    /// Una foto, captura, video o archivo dentro de una o varias categorías. `id`: el localIdentifier de la foto o la ruta del
+    /// archivo relativa a la carpeta elegida. La pertenencia es de muchas a muchas (`en`): una pieza puede estar en varias
+    /// categorías sin duplicarse (sirve para las dos respuestas de P1). Claves cortas: pueden ser decenas de miles.
+    struct Pieza: Codable, Equatable, Identifiable {
+        var id: String
+        var clase: Clase
+        var fecha: Date?
+        var quien: Quien = .alma
+        var en: Set<String> = []
+        enum CodingKeys: String, CodingKey { case id = "i", clase = "c", fecha = "f", quien = "q", en = "e" }
+    }
+
+    /// Todo lo de las categorías de este teléfono (CategoriasGuardadas lo guarda en Application Support, fuera del respaldo).
+    struct Estado: Codable, Equatable {
+        var categorias: [Categoria] = []
+        var piezas: [String: Pieza] = [:]
+        /// Al juntar A en B: lo que Alma mandaría a A va a B (A queda vacía y no se muestra).
+        var desvios: [String: String] = [:]
+        /// El localIdentifier del álbum de cada categoría en «Alma · Categorías» (Alma lo reconoce por esto, no por el título).
+        var albumes: [String: String] = [:]
+    }
+
+    /// La categoría (por id) siguiendo los desvíos de juntar (como mucho 20 saltos: nunca un ciclo eterno).
+    static func destino(_ id: String, _ e: Estado) -> String {
+        var actual = id, saltos = 0
+        while let sig = e.desvios[actual], sig != actual, saltos < 20 { actual = sig; saltos += 1 }
+        return actual
+    }
+
+    /// LA regla de a qué categoría va una foto (R-01): la de fábrica de su tipo (lo que ve Vision), siguiendo los desvíos.
+    static func categoriaDe(_ f: O.Foto, en e: Estado) -> String {
+        destino(deFabrica(O.tipo(f)).id, e)
+    }
+
+    static func clase(_ f: O.Foto) -> Clase {
+        f.esCaptura ? .captura : f.esVideo ? .video : .foto
+    }
+
+    /// Mete lo que Alma acaba de ordenar: cada foto nueva va a su categoría (categoriaDe) con «Alma lo agrupó». Las que ya
+    /// agrupó Alma siguen a categoriaDe (si Vision la ve mejor, se acomoda); lo que Tú moviste y lo que Alma trajo nunca
+    /// cambia. Con `todas` (acceso completo a Fotos), las fotos que ya no están en el teléfono salen (los archivos no se tocan).
+    static func meter(_ fotos: [O.Foto], en e: Estado, todas: Bool) -> Estado {
+        var r = e
+        asegurarFabrica(&r)
+        var vistas = Set<String>()
+        vistas.reserveCapacity(fotos.count)
+        for f in fotos {
+            vistas.insert(f.id)
+            let cat = categoriaDe(f, en: r)
+            if var p = r.piezas[f.id] {
+                p.fecha = f.fecha
+                p.clase = clase(f)
+                if p.quien == .alma { p.en = [cat] }
+                r.piezas[f.id] = p
+            } else {
+                r.piezas[f.id] = Pieza(id: f.id, clase: clase(f), fecha: f.fecha, quien: .alma, en: [cat])
+            }
+        }
+        if todas {
+            for (id, p) in r.piezas where p.clase != .archivo && !vistas.contains(id) { r.piezas[id] = nil }
+        }
+        return r
+    }
+
+    /// Las categorías de fábrica están siempre (aunque vacías no se muestran); las que faltan se agregan al principio, en orden.
+    static func asegurarFabrica(_ e: inout Estado) {
+        let ya = Set(e.categorias.map { $0.id })
+        let faltan = deFabricaTodas.filter { !ya.contains($0.id) }
+        if !faltan.isEmpty { e.categorias = faltan + e.categorias }
+    }
+
+    // MARK: Archivos (la carpeta que el usuario eligió en Ordenar › Archivos)
+
+    /// La categoría de un archivo: si su carpeta se llama como una de fábrica (Documentos, Capturas, Videos, Otros), esa; si
+    /// no, una con el nombre de su carpeta (Contratos, Facturas, Hojas de cálculo…).
+    static func deArchivo(_ c: O.Categoria) -> Categoria {
+        if let t = O.TipoFoto.allCases.first(where: { $0.categoria == c.carpeta }) { return deFabrica(t) }
+        return Categoria(id: "fab-arc-" + c.rawValue, nombre: c.carpeta, deFabrica: true)
+    }
+
+    /// La fecha del nombre claro («2026-02-03 · notas.pdf»), o nil.
+    static func fechaDeNombre(_ ruta: String) -> Date? {
+        let n = (ruta as NSString).lastPathComponent
+        guard O.empiezaConFecha(n) else { return nil }
+        let c = Array(n.prefix(10))
+        guard let a = Int(String(c[0..<4])), let m = Int(String(c[5..<7])), let d = Int(String(c[8..<10])) else { return nil }
+        var dc = DateComponents(); dc.year = a; dc.month = m; dc.day = d; dc.hour = 12
+        return O.calendario.date(from: dc)
+    }
+
+    /// Lo que OrdenarArchivos movió (desde, hasta): la pieza que ya existía cambia de ruta y se queda en sus categorías; uno
+    /// nuevo entra a la categoría de su carpeta con «Alma lo agrupó». Lo que va a «Para revisar · eliminar» sale de las
+    /// categorías (Juan decide en Archivos). Al deshacer se llama con los pares al revés.
+    static func moverArchivos(_ pares: [(String, String)], en e: Estado) -> Estado {
+        var r = e
+        asegurarFabrica(&r)
+        for (de, a) in pares {
+            let vieja = r.piezas[de]
+            r.piezas[de] = nil
+            if a.hasPrefix(O.paraRevisar + "/") { continue }
+            if var p = vieja {
+                p.id = a
+                r.piezas[a] = p
+                continue
+            }
+            let carpeta = a.split(separator: "/").first.map(String.init) ?? ""
+            guard a.contains("/"), let c = O.Categoria.allCases.first(where: { $0.carpeta == carpeta }) else { continue }
+            let cat = deArchivo(c)
+            if !r.categorias.contains(where: { $0.id == cat.id }) { r.categorias.append(cat) }
+            r.piezas[a] = Pieza(id: a, clase: .archivo, fecha: fechaDeNombre(a), quien: .alma, en: [destino(cat.id, r)])
+        }
+        return r
+    }
+
+    /// Un álbum de «Alma · Categorías»: la categoría (id y nombre) con sus fotos (los archivos no van a Fotos).
+    struct AlbumCategoria: Equatable, Sendable {
+        var id: String
+        var nombre: String
+        var ids: [String]
+    }
+
+    /// Los álbumes que hay que armar: cada categoría con al menos una foto, en su orden, y sus fotos de la más nueva a la más
+    /// vieja. Agregar a un álbum no copia ni mueve la foto.
+    static func albumes(_ e: Estado) -> [AlbumCategoria] {
+        var m: [String: [Pieza]] = [:]
+        for p in e.piezas.values where p.clase != .archivo { for c in p.en { m[c, default: []].append(p) } }
+        return e.categorias.compactMap { c -> AlbumCategoria? in
+            guard let ps = m[c.id], !ps.isEmpty else { return nil }
+            return AlbumCategoria(id: c.id, nombre: c.nombre, ids: ps.sorted(by: masNueva).map { $0.id })
+        }
+    }
+
+    // MARK: Filtros (Fecha × Categorías, combinados)
+
+    enum FiltroFecha: Equatable, Hashable {
+        case todo, esteMes, esteAnio, anio(Int)
+    }
+
+    struct Filtro: Equatable {
+        var fecha: FiltroFecha = .todo
+        /// Vacío: todas.
+        var categorias: Set<String> = []
+    }
+
+    static func pasa(_ fecha: Date?, _ f: FiltroFecha, hoy: Date) -> Bool {
+        if f == .todo { return true }
+        guard let d = fecha else { return false }
+        let a = O.calendario.component(.year, from: d), ah = O.calendario.component(.year, from: hoy)
+        switch f {
+        case .todo: return true
+        case .esteMes: return a == ah && O.calendario.component(.month, from: d) == O.calendario.component(.month, from: hoy)
+        case .esteAnio: return a == ah
+        case .anio(let x): return a == x
+        }
+    }
+
+    /// Una categoría en la Lista o en las Pilas: cuántas piezas (y cuántas de Fotos y de Archivos), de qué fecha a qué fecha y
+    /// las 3 más nuevas para las miniaturas.
+    struct Grupo: Equatable, Identifiable {
+        var categoria: Categoria
+        var total = 0
+        var fotos = 0
+        var archivos = 0
+        var desde: Date?
+        var hasta: Date?
+        var muestra: [Pieza] = []
+        var id: String { categoria.id }
+    }
+
+    /// Las categorías que se ven: sin las juntadas en otra (desvío) y en su orden.
+    static func visibles(_ e: Estado) -> [Categoria] { e.categorias.filter { e.desvios[$0.id] == nil } }
+
+    /// Lo más nuevo primero; sin fecha al final.
+    static func masNueva(_ a: Pieza, _ b: Pieza) -> Bool {
+        let fa = a.fecha ?? .distantPast, fb = b.fecha ?? .distantPast
+        return fa != fb ? fa > fb : a.id < b.id
+    }
+
+    /// Los grupos con el filtro (R-01 ya decidió dónde va cada pieza): una de fábrica vacía no sale; una tuya vacía sí (para
+    /// poder llenarla), salvo con un filtro de fecha.
+    static func grupos(_ e: Estado, _ f: Filtro, hoy: Date) -> [Grupo] {
+        var m: [String: Grupo] = [:]
+        var tops: [String: [Pieza]] = [:]
+        let cats = visibles(e).filter { f.categorias.isEmpty || f.categorias.contains($0.id) }
+        for c in cats { m[c.id] = Grupo(categoria: c) }
+        for p in e.piezas.values where pasa(p.fecha, f.fecha, hoy: hoy) {
+            for c in p.en {
+                guard var g = m[c] else { continue }
+                g.total += 1
+                if p.clase == .archivo { g.archivos += 1 } else { g.fotos += 1 }
+                if let d = p.fecha {
+                    if g.desde == nil || d < g.desde! { g.desde = d }
+                    if g.hasta == nil || d > g.hasta! { g.hasta = d }
+                }
+                m[c] = g
+                var t = tops[c, default: []]
+                t.append(p)
+                if t.count > 6 { t.sort(by: masNueva); t.removeLast(t.count - 3) }
+                tops[c] = t
+            }
+        }
+        return cats.compactMap { c -> Grupo? in
+            guard var g = m[c.id] else { return nil }
+            g.muestra = Array((tops[c.id] ?? []).sorted(by: masNueva).prefix(3))
+            if g.total == 0 && (c.deFabrica || f.fecha != .todo) { return nil }
+            return g
+        }
+    }
+
+    /// Cuántas piezas distintas pasan el filtro (una pieza en dos categorías cuenta una vez).
+    static func cuantasPiezas(_ e: Estado, _ f: Filtro, hoy: Date) -> Int {
+        let cats = Set(visibles(e).map { $0.id }).filter { f.categorias.isEmpty || f.categorias.contains($0) }
+        return e.piezas.values.filter { !$0.en.isDisjoint(with: cats) && pasa($0.fecha, f.fecha, hoy: hoy) }.count
+    }
+
+    /// Las piezas de una categoría con el filtro de fecha, de la más nueva a la más vieja.
+    static func piezas(de c: String, _ e: Estado, fecha: FiltroFecha, hoy: Date) -> [Pieza] {
+        e.piezas.values.filter { $0.en.contains(c) && pasa($0.fecha, fecha, hoy: hoy) }.sorted(by: masNueva)
+    }
+
+    /// Los años que tienen piezas, del más nuevo al más viejo (para «Elegir un año»).
+    static func anios(_ e: Estado) -> [Int] {
+        Set(e.piezas.values.compactMap { $0.fecha.map { O.calendario.component(.year, from: $0) } }).sorted(by: >)
+    }
+
+    // MARK: Vista (Juan, 16-dic-2026: «escogí C, pero también me gustaría que fuese posible con algún toggle cambiarlo a la
+    // vista tipo B»): C · Lista de fábrica, con un cambio a B · Pilas que se recuerda en el teléfono (UserDefaults).
+
+    enum Vista: String, CaseIterable {
+        case lista, pilas
+        var nombre: String { self == .lista ? "Lista" : "Pilas" }
+    }
+    static let vistaDeFabrica: Vista = .lista
+    static let claveVista = "ordenar_categorias_vista"
+    static func vista(_ s: String?) -> Vista { s.flatMap { Vista(rawValue: $0) } ?? vistaDeFabrica }
+
+    // MARK: Textos
+
+    static let mesesCortos = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+
+    /// «16 mar 2024».
+    static func fechaTexto(_ d: Date?) -> String {
+        guard let d else { return "Sin fecha" }
+        let c = O.calendario.dateComponents([.year, .month, .day], from: d)
+        return "\(c.day ?? 1) \(mesesCortos[max(1, min(12, c.month ?? 1)) - 1]) \(c.year ?? 0)"
+    }
+
+    /// «mar 2024».
+    static func mesTexto(_ d: Date) -> String {
+        let c = O.calendario.dateComponents([.year, .month], from: d)
+        return "\(mesesCortos[max(1, min(12, c.month ?? 1)) - 1]) \(c.year ?? 0)"
+    }
+
+    /// El título de una pieza: el nombre del archivo, o «Foto · 16 mar 2024».
+    static func titulo(_ p: Pieza) -> String {
+        p.clase == .archivo ? (p.id as NSString).lastPathComponent : p.clase.nombre + " · " + fechaTexto(p.fecha)
+    }
+
+    /// «6 fotos», «3 fotos · 4 archivos», «1 archivo», «Vacía».
+    static func cuantas(_ g: Grupo) -> String {
+        var partes: [String] = []
+        if g.fotos > 0 { partes.append(g.fotos == 1 ? "1 foto" : "\(g.fotos) fotos") }
+        if g.archivos > 0 { partes.append(g.archivos == 1 ? "1 archivo" : "\(g.archivos) archivos") }
+        return partes.isEmpty ? "Vacía" : partes.joined(separator: " · ")
+    }
+
+    /// «mar 2024 – dic 2026», «dic 2026» o "".
+    static func fechas(_ g: Grupo) -> String {
+        guard let d = g.desde, let h = g.hasta else { return "" }
+        let a = mesTexto(d), b = mesTexto(h)
+        return a == b ? a : a + " – " + b
+    }
+
+    static func textoFecha(_ f: FiltroFecha) -> String {
+        switch f {
+        case .todo: return "Todo"
+        case .esteMes: return "Este mes"
+        case .esteAnio: return "Este año"
+        case .anio(let a): return String(a)
+        }
+    }
+
+    static func textoCategorias(_ sel: Set<String>, _ e: Estado) -> String {
+        let nombres = visibles(e).filter { sel.contains($0.id) }.map { $0.nombre }
+        if nombres.isEmpty { return "Todas" }
+        return nombres.count == 1 ? nombres[0] : "\(nombres.count) categorías"
+    }
+
+    /// «43 piezas».
+    static func textoPiezas(_ n: Int) -> String { n == 1 ? "1 pieza" : "\(n) piezas" }
+
+    /// Lo que dice la tarjeta de la pieza: quién la puso, dónde y que sigue en su lugar.
+    static func textoPieza(_ p: Pieza, en c: Categoria?) -> String {
+        let donde = c.map { " en «\($0.nombre)»" } ?? ""
+        let sigue = p.clase == .archivo ? "Sigue en Archivos, en tu teléfono." : "Sigue en Fotos, en tu teléfono."
+        return p.quien.texto + donde + ". " + sigue
+    }
 }
+

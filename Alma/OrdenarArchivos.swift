@@ -204,6 +204,7 @@ final class OrdenarArchivos: ObservableObject {
             }
         }.value
         hechos = r.hechos.map { Hecho(desde: $0.0, hasta: $0.1) }
+        CategoriasGuardadas.shared.archivosMovidos(r.hechos)   // cada archivo, pieza de su categoría (Ordenar por categorías)
         plan = []
         paso = .ordenado
         let movidos = Set(r.hechos.map { $0.0 })
@@ -226,6 +227,7 @@ final class OrdenarArchivos: ObservableObject {
                 OrdenarArchivos.mover(vuelta, raiz: raiz) { h, t in Task { @MainActor in OrdenarArchivos.shared.avanza(.ordenando(h, t)) } }
             }.value
             self.hechos = []
+            CategoriasGuardadas.shared.archivosMovidos(r.hechos)   // las piezas vuelven a su ruta de antes
             self.paso = .inicio
             self.aviso = r.fallos == 0 ? "Deshecho: todo volvió a su lugar." : "Volvieron \(r.hechos.count); \(r.fallos) no pudieron volver."
         }
