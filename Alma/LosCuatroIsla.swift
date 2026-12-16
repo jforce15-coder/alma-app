@@ -6,18 +6,19 @@ import SwiftUI
 /// nueva con Los 4 los pone con LosCuatroIslaReglas.salir / volver y los pinta con LosCuatroIsla.punto (lo revisa el paso
 /// «Probar Los 4 en la isla» de testflight.yml).
 enum LosCuatroIsla {
-    /// Naranja, verde, azul y blanco (0 Coordinador · 1 Buscador · 2 Navegador · 3 Revisor).
+    /// Peach orange, verde, azul y amarillo, en neón (0 Coordinador · 1 Buscador · 2 Navegador · 3 Revisor): su punto, su
+    /// núcleo casi blanco y su halo (el mismo tono más hondo), de SesionesReglas.Rol (los mismos de AlmaCuatroColores del Hub).
     static let colores: [UInt32] = SesionesReglas.Rol.allCases.map { $0.colorHex }
-
-    /// El tono frío suave del halo del blanco, para que se vea sobre fondo claro (el mismo de AlmaCuatroColores.halo del Hub).
-    static let haloFrio: UInt32 = 0x9AA6CC
+    static let nucleos: [UInt32] = SesionesReglas.Rol.allCases.map { $0.nucleoHex }
+    static let halos: [UInt32] = SesionesReglas.Rol.allCases.map { $0.haloHex }
 
     /// Uno de Los 4 en un Canvas: su resplandor, su aro claro y su punto. escala sale de la pose (reposo en casa, 1
     /// trabajando); latido (0…1) lo agranda un momento cuando hace algo; estira y rumbo, su deformación al volar (el vuelo
     /// Weebo: estirado hacia donde va, aplastado al frenar). Su tamaño y la fuerza de su mismo halo salen de
     /// LosCuatroIslaReglas.Num (tamano, halo; Juan, 16-dic-2026: «el glow de cada uno fuera un poco más intenso. Los círculos
     /// de cada uno fueran un poco más pequeños»): el punto achica y el halo queda del mismo ancho, más fuerte. No es otro
-    /// brillo: Hub Decisión 062 (docs/decisiones/062-los-4-viven-en-la-isla.md).
+    /// brillo: Hub Decisión 062 (docs/decisiones/062-los-4-viven-en-la-isla.md). En neón (16-dic-2026): el halo en su tono
+    /// hondo y el punto con su núcleo casi blanco en el centro (un degradado, como el puntito de la barra del Hub).
     static func punto(_ gc: inout GraphicsContext, _ i: Int, en c: CGPoint, escala: Double = 1, latido: Double = 0, estira: Double = 1, rumbo: Double = 0) {
         let N = LosCuatroIslaReglas.Num.self
         let k = max(0, min(colores.count - 1, i))
@@ -32,9 +33,11 @@ enum LosCuatroIsla {
             g.scaleBy(x: e, y: 1 / e)
             g.translateBy(x: -c.x, y: -c.y)
         }
-        g.fill(circulo(rad * 2.1 * N.halo.squareRoot()), with: .color((k == 3 ? Color(hex: haloFrio) : color).opacity(0.22 * N.halo)))
-        g.fill(circulo(rad + 1.6 * N.tamano), with: .color(k == 3 ? Color(hex: 0xAEB8D0) : Color.white))
-        g.fill(circulo(rad), with: .color(color))
+        g.fill(circulo(rad * 2.1 * N.halo.squareRoot()), with: .color(Color(hex: halos[k]).opacity(0.22 * N.halo)))
+        g.fill(circulo(rad + 1.6 * N.tamano), with: .color(Color.white))
+        let neon = Gradient(stops: [.init(color: Color(hex: nucleos[k]), location: 0), .init(color: Color(hex: nucleos[k]), location: 0.3),
+                                    .init(color: color, location: 0.68), .init(color: color, location: 1)])
+        g.fill(circulo(rad), with: .radialGradient(neon, center: c, startRadius: 0, endRadius: rad))
     }
 
     /// Lo mismo con una pose de LosCuatroIslaReglas (salir o volver), con su deformación.

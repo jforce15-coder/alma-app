@@ -30,13 +30,34 @@ enum SesionesReglas {
             case .revisor: return "Revisor"
             }
         }
-        /// Naranja, verde, azul y blanco: el color de punto de cada uno, el mismo del Hub (js/alma-cuatro-colores.js, ROLES[3]).
+        /// Sus colores en neón, los mismos del Hub (js/alma-cuatro-colores.js: [centro, luz, borde, punto]; Juan, 16-dic-2026:
+        /// «El color del centro del círculo, más intenso, casi neón… El naranja no es naranja: es un peach orange… el blanco:
+        /// en su lugar va el amarillo»). colorHex es su punto: peach orange, verde, azul y amarillo (antes blanco, que no se
+        /// veía en claro). Hub Decisión 062.
         var colorHex: UInt32 {
             switch self {
-            case .coordinador: return 0xFF8A3D
-            case .buscador: return 0x3DCB78
-            case .navegador: return 0x4C8DFF
-            case .revisor: return 0xC9D2EA
+            case .coordinador: return 0xFF9A62
+            case .buscador: return 0x22DD77
+            case .navegador: return 0x3D8BFF
+            case .revisor: return 0xFFC800
+            }
+        }
+        /// Su núcleo casi blanco (el centro del tubo de neón; Hub ROLES[0]).
+        var nucleoHex: UInt32 {
+            switch self {
+            case .coordinador: return 0xFFF2EA
+            case .buscador: return 0xEDFFF4
+            case .navegador: return 0xEEF5FF
+            case .revisor: return 0xFFFBE3
+            }
+        }
+        /// Su halo de siempre en el mismo tono más hondo (el resplandor que lo hace legible en claro; Hub ROLES[2], AlmaCuatroColores.halo).
+        var haloHex: UInt32 {
+            switch self {
+            case .coordinador: return 0xFF7A45
+            case .buscador: return 0x0FBF5C
+            case .navegador: return 0x1F6BFF
+            case .revisor: return 0xEA9600
             }
         }
         /// El Coordinador reparte (no navega); el Revisor solo mira.

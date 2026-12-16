@@ -14,7 +14,7 @@ typealias S = SesionesReglas
 do {
     revisa(S.almacen == UUID(uuidString: "5E510A04-0003-4C4F-9A11-0000000000A0"), "un solo almacén, el que era del Navegador (los logins de ahí siguen)")
     revisa(S.almacenesViejos.count == 3 && !S.almacenesViejos.contains(S.almacen), "los almacenes viejos de los otros tres se unen al único (nunca el único mismo)")
-    revisa(S.Rol.coordinador.colorHex == 0xFF8A3D && S.Rol.buscador.colorHex == 0x3DCB78 && S.Rol.navegador.colorHex == 0x4C8DFF && S.Rol.revisor.colorHex == 0xC9D2EA, "naranja, verde, azul y blanco (los de js/alma-cuatro-colores.js del Hub)")
+    revisa(S.Rol.coordinador.colorHex == 0xFF9A62 && S.Rol.buscador.colorHex == 0x22DD77 && S.Rol.navegador.colorHex == 0x3D8BFF && S.Rol.revisor.colorHex == 0xFFC800, "peach orange, verde, azul y amarillo en neón (los de js/alma-cuatro-colores.js del Hub)")
     revisa(S.Rol.coordinador.pasos.isEmpty && !S.Rol.revisor.pasos.contains("tocar") && S.Rol.navegador.pasos.contains("adjuntar"), "el Coordinador no navega, el Revisor solo mira, el Navegador hace todo")
 }
 

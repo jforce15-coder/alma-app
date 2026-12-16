@@ -18,6 +18,9 @@ final class ClubsGrupoEstado: ObservableObject {
     @Published var momentsDe: ClubsPersona?
     /// El único bucle de la escena: los viajes por las órbitas y la reacción del centro a la voz (ponVoz) (T2).
     let movimiento = ClubsMovimiento()
+    /// Grabar una nota (T3): el botón, la cámara con voz, la foto y el texto. Lo que mandas entra a `notas`; mientras grabas,
+    /// tu voz mueve el centro (movimiento.ponVoz).
+    lazy var grabar = ClubsGrabarControl(estado: self)
 
     init(grupo: ClubsGrupo, servidor: ClubsServidor, ventanilla: ClubsVentanilla) {
         self.grupo = grupo
