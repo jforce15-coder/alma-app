@@ -51,6 +51,15 @@ enum SesionesReglas {
             case .revisor: return 0xFFFBE3
             }
         }
+        /// Su luz: el tubo de la chispa (el círculo debajo de la estrella y el resplandor cerca del centro; Hub ROLES[1]).
+        var luzHex: UInt32 {
+            switch self {
+            case .coordinador: return 0xFFA675
+            case .buscador: return 0x4DF59A
+            case .navegador: return 0x5EA4FF
+            case .revisor: return 0xFFDD3C
+            }
+        }
         /// Su halo de siempre en el mismo tono más hondo (el resplandor que lo hace legible en claro; Hub ROLES[2], AlmaCuatroColores.halo).
         var haloHex: UInt32 {
             switch self {
@@ -58,6 +67,16 @@ enum SesionesReglas {
             case .buscador: return 0x0FBF5C
             case .navegador: return 0x1F6BFF
             case .revisor: return 0xEA9600
+            }
+        }
+        /// Su borde en claro: el mismo tono, más saturado y hondo, para que el punto se lea sobre lo claro (3:1 contra la barra
+        /// de día del Hub y el blanco; Hub AlmaCuatroColores.claro). Lo usa LosCuatroIsla.punto(claro: true); el oscuro no cambia.
+        var claroHex: UInt32 {
+            switch self {
+            case .coordinador: return 0xD54E00
+            case .buscador: return 0x008C40
+            case .navegador: return 0x1271FF
+            case .revisor: return 0xA87000
             }
         }
         /// El Coordinador reparte (no navega); el Revisor solo mira.

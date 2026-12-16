@@ -143,7 +143,7 @@ struct SesionesVista: View {
         let estado = SesionesReglas.estado(d["estado"] as? String ?? "", espera: d["espera"] as? String ?? "", pausa: d["pausa"] is [String: Any] || agentes.pestanas[rol]?.privada != nil)
         let sitio = (d["sitio"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (rol.pasos.isEmpty ? "Sin pestaña" : "Pestaña en blanco")
         return HStack(spacing: 8) {
-            Circle().fill(color(rol)).frame(width: 12, height: 12).overlay(Circle().stroke(Color.almaTinta.opacity(0.25), lineWidth: rol == .revisor ? 1 : 0))
+            ChispaCuatro(rol: rol, lado: 18)
             Text(rol.nombre).font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.almaTinta)
             Text(sitio).font(.system(size: 13)).foregroundStyle(Color.almaTinta.opacity(0.6)).lineLimit(1)
             Spacer(minLength: 4)

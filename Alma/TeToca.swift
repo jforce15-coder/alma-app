@@ -347,8 +347,7 @@ struct CapaTeToca: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
             HStack(alignment: .top, spacing: 8) {
-                Circle().fill(rol.color).frame(width: 10, height: 10).padding(.top, 4)
-                    .overlay(Circle().stroke(tinta.principal.opacity(0.25), lineWidth: rol == .revisor ? 1 : 0).padding(.top, 4))
+                ChispaCuatro(rol: rol, lado: 16).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Te toca a ti").font(Tema.letra(TemaReglas.nota, .seminegrita)).foregroundStyle(tinta.acento)
                     Text(a.frase).font(Tema.letra(TemaReglas.cuerpo, .medio)).foregroundStyle(tinta.principal).lineLimit(2)
@@ -382,7 +381,7 @@ struct CapaTeToca: View {
         let a = t.aviso?.rol == rol.rawValue ? t.aviso : nil
         return VStack(spacing: 10) {
             HStack(spacing: 10) {
-                Circle().fill(rol.color).frame(width: 12, height: 12)
+                ChispaCuatro(rol: rol, lado: 18)
                 Text(rol.nombre).font(Tema.letra(TemaReglas.subtitulo, .seminegrita)).foregroundStyle(tinta.principal)
                 Text(SesionesReglas.sitio(tab.direccion)).font(Tema.letra(TemaReglas.nota)).foregroundStyle(tinta.suave).lineLimit(1)
                 Spacer(minLength: 4)
