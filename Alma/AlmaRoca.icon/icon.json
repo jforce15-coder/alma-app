@@ -1,6 +1,19 @@
 {
   "fill": {
-    "solid": "extended-srgb:0.93725,0.91765,0.89412,1.00000"
+    "linear-gradient": [
+      "extended-srgb:0.59216,0.64314,0.74510,1.00000",
+      "extended-srgb:0.72157,0.64314,0.60784,1.00000"
+    ],
+    "orientation": {
+      "start": {
+        "x": 0.5,
+        "y": 0
+      },
+      "stop": {
+        "x": 0.5,
+        "y": 1
+      }
+    }
   },
   "fill-specializations": [
     {

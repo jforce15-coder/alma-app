@@ -16,7 +16,8 @@ usa Xcode 27) con sus capas, de adelante hacia atrás:
   La chispa va 3 veces más grande que en el inicio (`astro.sol` × 3) para que se lea a 60 pt; el resplandor es el oficial.
 - **Los ojos**: donde los deja `rocaCaraPose` (cx = 51 o 491 + `cara.ojos.dx`, cy = 50,25 + `cara.ojos.dy`, en unidades
   del logo), círculos de `cara.robot.w` = 80 unidades: en la roca de radio 50, a (±13,5; −15,5) con radio 4,43.
-- **Fondo**: en el modo normal iOS pide un ícono opaco, así que lleva el relleno de `fondos.json` (el que eligió Juan);
+- **Fondo**: en el modo normal iOS pide un ícono opaco. Juan eligió **B · Cielo de Alma** (16-dic-2026): en icon.json va como
+  `linear-gradient` de arriba hacia abajo con el primero y el último color de `fondos.json` (Icon Composer usa 2 colores);
   en Oscuro, el oscuro (C). En Claro/Oscuro Transparente y en Tintado iOS 26 quita el relleno y deja la roca en vidrio.
 - El App Clip y Jam Studio siguen con su AppIcon (se deciden aparte).
 

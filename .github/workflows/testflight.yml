@@ -2007,8 +2007,10 @@ jobs:
               assert b[:4] == b'\x89PNG', c + ' no es PNG'
               w, h, prof, color = struct.unpack('>IIBB', b[16:26])
               assert (w, h) == (1024, 1024) and color == 6, c + ' tiene que ser PNG de 1024 x 1024 con transparencia (es %dx%d, tipo %d)' % (w, h, color)
-          assert 'solid' in d['fill'], 'el modo normal lleva un relleno opaco (fill.solid): iOS no deja íconos transparentes ahí'
-          assert d['fill']['solid'].endswith(',1.00000'), 'el relleno del modo normal es opaco (alfa 1)'
+          # Juan eligió el fondo B · Cielo de Alma (16-dic-2026): degradado de arriba hacia abajo, opaco (docs/icono/fondos.json).
+          g = d['fill'].get('linear-gradient')
+          assert g and len(g) == 2, 'el modo normal lleva el fondo B · Cielo de Alma: fill.linear-gradient con 2 colores (Juan, 16-dic-2026)'
+          assert all(x.endswith(',1.00000') for x in g), 'el degradado del modo normal es opaco (alfa 1): iOS no deja íconos transparentes ahí'
           assert any(x.get('appearance') == 'dark' for x in d.get('fill-specializations', [])), 'falta el relleno del modo oscuro'
           " || { echo "::error file=Alma/AlmaRoca.icon/icon.json::El ícono de Alma no está completo (mira el mensaje de arriba)."; exit 1; }
           [ "$(grep -c 'ASSETCATALOG_COMPILER_APPICON_NAME: AlmaRoca' project.yml)" = "1" ] && [ "$(grep -c 'ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon' project.yml)" = "2" ] \
