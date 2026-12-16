@@ -77,6 +77,8 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     /// Moments te dice qué grabar (T6): lo que Alma aconseja desde la isla y la salida de cuadros con que mira (solo en
     /// Moments). Si la cámara falla con esa salida puesta, se quita y no vuelve: grabar el Moment va primero.
     let consejo = MomentsConsejo()
+    /// El cuadro para los colores de la ola de partículas del Moment (MomentoEfectos): solo mientras hay efecto.
+    let cuadroOla = CuadroOla()
     private let salidaCuadros = AVCaptureVideoDataOutput()
     private let colaCuadros = DispatchQueue(label: "alma.camara.consejo", qos: .utility)
     private var cuadrosNegados = false   // en la cola
@@ -409,7 +411,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     private var giroDe: String?
 
     private func girarPrevia(_ a: Double) {
-        if let x = G.angulo(a) { consejo.girar(x) }   // Alma sabe qué es izquierda y derecha en la pantalla (T6)
+        if let x = G.angulo(a) { consejo.girar(x); cuadroOla.girar(x) }   // Alma sabe qué es izquierda y derecha en la pantalla (T6)
         guard let x = G.angulo(a), let con = vistaPrevia?.capa.connection, con.isVideoRotationAngleSupported(CGFloat(x)) else { return }
         con.videoRotationAngle = CGFloat(x)
     }
@@ -606,6 +608,8 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     /// MomentsConsejoReglas.tocaMirar). El cuadro se mira en el teléfono y se suelta: no se guarda ni sale de aquí.
     func captureOutput(_ output: AVCaptureOutput, didOutput sb: CMSampleBuffer, from connection: AVCaptureConnection) {
         let ahora = ProcessInfo.processInfo.systemUptime
+        // La ola de partículas del Moment (MomentoEfectos): un cuadro cada 1/20 s, solo mientras hay efecto.
+        if cuadroOla.toca(ahora), let pb = CMSampleBufferGetImageBuffer(sb) { cuadroOla.tomar(pb) }
         guard consejo.toca(ahora), let pb = CMSampleBufferGetImageBuffer(sb) else { return }
         consejo.mirar(pb, ahora: ahora)
     }
@@ -705,6 +709,8 @@ struct CamaraEnVivoVista: View {
     /// Los efectos al grabar (Moments v3, T3; MomentoEfectos y MomentoSonido): cuándo se apretó y cuándo se soltó.
     @State private var efectosDesde: Date?
     @State private var efectosSoltado: Date?
+    /// El Momento mágico en pantalla (MomentoEfectosReglas.Magia): cuándo empieza a verse.
+    @State private var efectosMagia: Date?
 
     private var rollo: R.Rollo? { rollos.rollo(rolloId) }
     /// Alma aconseja desde la isla (T6) solo con la Cámara en Moments, lista, sin grabar y sin nada encima (ni la revisión de
@@ -747,6 +753,7 @@ struct CamaraEnVivoVista: View {
             // La Cámara se va: el Moment sostenido se corta por la misma puerta que soltar.
             salirMoment(nil, por: .vistaSeFue)
             terminarEfectos(corto: true)
+            camara.cuadroOla.encender(false)
             camara.cerrar()
         }
         // La app se va al fondo con el dedo encima: también corta.
@@ -1052,7 +1059,8 @@ struct CamaraEnVivoVista: View {
         if let d = efectosDesde, let o = p.obturador, let i = p.imagen {
             GeometryReader { geo in
                 let b = geo[o]
-                MomentoEfectos(desde: d, soltado: efectosSoltado, centro: CGPoint(x: b.midX, y: b.midY), imagen: geo[i], tamano: geo.size)
+                MomentoEfectos(desde: d, soltado: efectosSoltado, centro: CGPoint(x: b.midX, y: b.midY), imagen: geo[i], tamano: geo.size,
+                               cuadro: camara.cuadroOla, magia: efectosMagia)
             }
             .ignoresSafeArea()
             .allowsHitTesting(false)
@@ -1198,13 +1206,25 @@ struct CamaraEnVivoVista: View {
     }
 
     /// **El Momento mágico: un solo punto de entrada.** Lo llaman la presión fuerte sobre el obturador, el botón Momento mágico
-    /// y un volumen con el dedo grabando. Hoy deja el Marcador del Moment (golpe rigid y su raya en el anillo); el efecto
-    /// propio en pantalla que Juan pidió se colgará aquí (se decide en otro banco).
+    /// y un volumen con el dedo grabando. Deja el Marcador del Moment (golpe rigid y su raya en el anillo) y su efecto en
+    /// pantalla (Juan, 16-dic-2026): las partículas se doran desde el centro, laten dos anillos, sube polvo dorado y suena la
+    /// campanita (MomentoEfectosReglas.Magia; nunca más de uno por `espera`).
     private func momentoMagico() {
         guard camara.grabando, camara.tipo == .moments, let c = camara.sostener.cuenta(t: CamaraEnVivo.ahora()) else { return }
         camara.marcar()
         haptica.marca()
         marcaAnillo = M.avance(c)
+        efectoMagico()
+    }
+
+    /// El efecto del Momento mágico en la capa de los efectos (si está viva) y la campanita.
+    private func efectoMagico() {
+        guard let d = efectosDesde, efectosSoltado == nil else { return }
+        let t = Date().timeIntervalSince(d)
+        guard MomentoEfectosReglas.Magia.puede(ultima: efectosMagia.map { $0.timeIntervalSince(d) }, ahora: t) else { return }
+        let inicio = MomentoEfectosReglas.Magia.inicio(ahora: t)
+        efectosMagia = d.addingTimeInterval(inicio)
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, inicio - t)) { MomentoSonido.shared.campana() }
     }
 
     /// La cámara dejó de grabar: si el dedo seguía, fue a los 5 s (golpe firme). Todo vuelve a suelto.
@@ -1219,6 +1239,8 @@ struct CamaraEnVivoVista: View {
     private func empezarEfectos() {
         efectosDesde = Date()
         efectosSoltado = nil
+        efectosMagia = nil
+        camara.cuadroOla.encender(true)
         MomentoSonido.shared.empezar()
     }
 
@@ -1229,6 +1251,8 @@ struct CamaraEnVivoVista: View {
         MomentoSonido.shared.terminar(corto: corto)
         if corto {
             efectosDesde = nil
+            efectosMagia = nil
+            camara.cuadroOla.encender(false)
             return
         }
         efectosSoltado = Date()
@@ -1236,6 +1260,8 @@ struct CamaraEnVivoVista: View {
             if efectosDesde == d {
                 efectosDesde = nil
                 efectosSoltado = nil
+                efectosMagia = nil
+                camara.cuadroOla.encender(false)
             }
         }
     }
