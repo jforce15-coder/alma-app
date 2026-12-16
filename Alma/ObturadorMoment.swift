@@ -27,6 +27,9 @@ struct ObturadorMoment: View {
     @State private var abajo = false
     @State private var marcando = false
     @Environment(\.accessibilityReduceMotion) private var sinMovimiento
+    /// El Morph (Moments v3, T8; MorphCamaraCapa en CamaraVista.swift): mientras el botón del menú viaja hasta aquí, este
+    /// obturador avisa dónde está y espera escondido y sordo (no graba solo aunque el dedo siga apretado al llegar).
+    @Environment(\.morphObturador) private var morph
 
     private static let anillo = Color(red: 0x2A / 255, green: 0x28 / 255, blue: 0x26 / 255)
     private static let hueco = Color(red: 0x0E / 255, green: 0x0E / 255, blue: 0x0D / 255)
@@ -59,10 +62,18 @@ struct ObturadorMoment: View {
             caraPedal(lado - 18)
         }
         .frame(width: lado, height: lado)
+        // Dónde está en la pantalla y si está activo, para el Morph (el círculo llega justo encima y es igual a él).
+        .background(GeometryReader { g in
+            let marco = g.frame(in: .global)
+            Color.clear
+                .onAppear { morph.avisa?(marco, activo) }
+                .onChange(of: marco) { _, m in morph.avisa?(m, activo) }
+                .onChange(of: activo) { _, a in morph.avisa?(marco, a) }
+        })
         .scaleEffect(sinMovimiento ? 1 : O.escala(apretado: abajo, marcando: marcando))
         .animation(.spring(response: O.resorteRespuesta, dampingFraction: O.resorteAmortiguacion), value: abajo)
         .animation(.spring(response: 0.18, dampingFraction: 0.5), value: marcando)
-        .opacity(activo ? 1 : 0.45)
+        .opacity(morph.oculto ? 0 : (activo ? 1 : 0.45))
         .overlay(
             TactoObturador(activo: activo,
                            apretar: { abajo = true; apretar() },
@@ -75,13 +86,14 @@ struct ObturadorMoment: View {
                            })
                 .clipShape(Circle())
         )
+        .allowsHitTesting(!morph.sordo)
         .onChange(of: grabando) { _, g in if !g { marcando = false } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(MomentsReglas.etiquetaBoton(.moments, grabando: grabando))
         .accessibilityHint(O.pulsaYManten)
         .accessibilityAddTraits(.isButton)
         // VoiceOver no puede mantener: su acción graba los 5 s enteros (la cámara para sola).
-        .accessibilityAction { if activo && !grabando { apretar() } }
+        .accessibilityAction { if activo && !grabando && !morph.sordo { apretar() } }
     }
 
     /// La cara del Pedal: degradado radial con luz arriba a la izquierda, borde negro, sombra, textura y el punto.

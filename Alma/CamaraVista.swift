@@ -14,6 +14,8 @@ import SwiftUI
 ///     que se reordenan arrastrando), el recorte de la toma elegida y «Cerrar rollo», que abre la edición (CamaraEdicion.swift).
 /// Rebanada 2 (CamaraEnVivo.swift, MomentsReglas.swift): la cámara en vivo (Foto · Video · Moments); lo que se graba entra al
 /// rollo como toma, igual que lo importado. Aquí no se abre la cámara: la sesión de cámara vive solo en CamaraEnVivo.swift.
+/// El Morph (Moments v3, T8; MorphCamaraCapa, abajo): abierta al mantener la Cámara de la Barra del inicio o al deslizarla hacia
+/// arriba, la Cámara no sube desde abajo: aparece detrás del botón del menú, que viaja y se convierte en el Obturador de goma.
 extension Notification.Name {
     /// alma://camara (AlmaApp.swift): ContentView abre la Cámara a pantalla completa.
     static let abrirCamara = Notification.Name("alma.camara.abrir")
@@ -46,6 +48,8 @@ struct CamaraVista: View {
         }
         .tint(EstiloCamara.ambar)
         .preferredColorScheme(.dark)
+        // El Morph (Moments v3, T8): con el botón del menú de dónde salir, la Cámara aparece detrás del círculo que viaja.
+        .modifier(MorphCamaraCapa())
         .onAppear { if rolloId == nil { rolloId = rollos.nuevo().id } }
         .onDisappear { if let id = rolloId { rollos.soltarSiVacio(id) } }
     }
@@ -60,6 +64,143 @@ struct CamaraVista: View {
 }
 
 enum PasoCamara: Hashable { case rollo(UUID), cerrar(UUID) }
+
+// MARK: - El Morph (Moments v3, T8)
+
+/// Lo que el Morph le pide al Obturador de goma (ObturadorMoment.swift): mientras el círculo viaja, el obturador de verdad
+/// espera escondido (`oculto`) y sordo (`sordo`: aunque el dedo siga apretado al llegar, no graba solo), y avisa dónde está
+/// en la pantalla y si está activo (`avisa`), para que el círculo llegue justo encima y sea igual a él.
+struct MorphObturador {
+    var oculto = false
+    var sordo = false
+    var avisa: ((CGRect, Bool) -> Void)? = nil
+}
+
+private struct MorphObturadorClave: EnvironmentKey { static let defaultValue = MorphObturador() }
+private struct MorphCamaraClave: EnvironmentKey { static let defaultValue: MorphCamaraReglas.Marco? = nil }
+
+extension EnvironmentValues {
+    /// El botón de la Cámara del menú del que sale el Morph, en puntos de la pantalla (ContentView lo pone al abrir la Cámara
+    /// con lo que mandó la página: Puente.swift); nil = la Cámara abre como siempre.
+    var morphCamara: MorphCamaraReglas.Marco? {
+        get { self[MorphCamaraClave.self] }
+        set { self[MorphCamaraClave.self] = newValue }
+    }
+    var morphObturador: MorphObturador {
+        get { self[MorphObturadorClave.self] }
+        set { self[MorphObturadorClave.self] = newValue }
+    }
+}
+
+/// El **Morph** de la Cámara (Juan, 16-dic-2026: «el botón del menú se convierte en el obturador»; eligió el viaje A · «Crece y
+/// sube» en el banco; lógica pura en MorphCamaraReglas.swift). La Cámara se presenta sin la subida de siempre y con el fondo
+/// transparente: aparece (se funde) detrás de un círculo del tamaño del botón del menú, que crece en su lugar, sube y llega
+/// justo sobre el Obturador de goma, mientras su blanco se vuelve la cara del obturador. Al terminar, el círculo se quita y
+/// queda el obturador de verdad en ese mismo lugar: sin salto ni doble botón.
+///   · El círculo no se toca y el obturador de verdad está sordo hasta que llega: si el dedo sigue apretado, no graba solo.
+///   · Un solo bucle de animación (TimelineView), que solo existe mientras dura el viaje.
+///   · Con «Reducir movimiento», o si el obturador no dice dónde está a tiempo, no hay viaje: el botón se funde en su lugar.
+/// Sin botón de dónde salir (`morphCamara` nil), no hace nada: la Cámara abre como siempre.
+private struct MorphCamaraCapa: ViewModifier {
+    typealias R = MorphCamaraReglas
+    @Environment(\.morphCamara) private var desde
+    @Environment(\.accessibilityReduceMotion) private var sinMovimiento
+    /// El obturador de verdad: dónde está ahora y si está activo (lo avisa ObturadorMoment).
+    @State private var hasta: R.Marco?
+    @State private var activo = false
+    /// Cuándo empezó y si viaja o solo se funde (se decide una vez, al empezar).
+    @State private var empezo: Date?
+    @State private var viaja = false
+    @State private var camaraALaVista = false
+    @State private var termino = false
+
+    /// Hay Morph y todavía no termina.
+    private var enCurso: Bool { desde != nil && !termino }
+
+    func body(content: Content) -> some View {
+        // Mientras espera o viaja, el obturador de verdad no se ve; hasta terminar, no oye el dedo.
+        var pide = MorphObturador(oculto: enCurso && (empezo == nil || viaja), sordo: enCurso)
+        if enCurso { pide.avisa = { marco, a in midio(marco, a) } }
+        // Con Morph, el fondo de la presentación es transparente: detrás se ve el inicio mientras la Cámara aparece.
+        let fondo = desde != nil ? AnyShapeStyle(Color.clear) : AnyShapeStyle(BackgroundStyle())
+        return content
+            .environment(\.morphObturador, pide)
+            .opacity(desde == nil || camaraALaVista ? 1 : 0)
+            .overlay { if let desde, !termino { circulo(desde) } }
+            .presentationBackground(fondo)
+            .onAppear {
+                guard desde != nil else { return }
+                if sinMovimiento { empezar(viaja: false) }
+                withAnimation(.timingCurve(R.curvaCamara.x1, R.curvaCamara.y1, R.curvaCamara.x2, R.curvaCamara.y2, duration: R.camaraEntra)) {
+                    camaraALaVista = true
+                }
+            }
+            // Si el obturador no dice dónde está (otro tipo de cámara, un acomodo raro), el botón no se queda esperando.
+            .task {
+                guard desde != nil else { return }
+                try? await Task.sleep(nanoseconds: UInt64(R.esperaMaxima * 1_000_000_000))
+                if !Task.isCancelled { empezar(viaja: false) }
+            }
+            // Al terminar el viaje (o el fundido), el círculo se quita y el obturador de verdad se ve y oye el dedo.
+            .task(id: empezo) {
+                guard desde != nil, let e = empezo else { return }
+                let falta = R.dura(viaja: viaja) - Date().timeIntervalSince(e)
+                if falta > 0 { try? await Task.sleep(nanoseconds: UInt64(falta * 1_000_000_000)) }
+                if !Task.isCancelled { termino = true }
+            }
+    }
+
+    /// El obturador avisó dónde está: la meta del viaje (si se mueve a medio viaje, el círculo va a su lugar nuevo) y, la
+    /// primera vez, la salida.
+    private func midio(_ marco: CGRect, _ a: Bool) {
+        activo = a
+        guard let m = R.obturador(x: Double(marco.minX), y: Double(marco.minY), ancho: Double(marco.width), alto: Double(marco.height)) else { return }
+        hasta = m
+        empezar(viaja: R.viaja(hayObturador: true, reducir: sinMovimiento))
+    }
+
+    private func empezar(viaja v: Bool) {
+        guard empezo == nil else { return }
+        viaja = v
+        empezo = Date()
+    }
+
+    /// El círculo que viaja, en puntos de la pantalla (los mismos de `desde` y del marco del obturador).
+    private func circulo(_ desde: R.Marco) -> some View {
+        GeometryReader { geo in
+            let origen = geo.frame(in: .global).origin
+            TimelineView(.animation) { ctx in
+                let meta = viaja ? hasta : nil
+                let c = R.cuadro(t: empezo.map { ctx.date.timeIntervalSince($0) } ?? 0, desde: desde, hasta: meta)
+                ZStack {
+                    // El botón del menú: la píldora blanca con el icono de la Cámara.
+                    RoundedRectangle(cornerRadius: CGFloat(c.radio), style: .circular)
+                        .fill(Color.white)
+                        .shadow(color: .black.opacity(0.3), radius: 10, y: 6)
+                        .opacity(1 - c.cara)
+                    Image(systemName: "camera")
+                        .font(.system(size: 20))
+                        .foregroundStyle(Color.almaCoral)
+                        .opacity(c.icono)
+                    // El obturador en que se convierte: el mismo ObturadorMoment, quieto, del tamaño del círculo.
+                    if let meta {
+                        ObturadorMoment(grabando: false, avance: 0, segundos: 0, marca: nil, activo: activo,
+                                        apretar: {}, soltar: {}, marcar: {})
+                            .environment(\.morphObturador, MorphObturador())
+                            .scaleEffect(CGFloat(c.w / meta.w))
+                            .opacity(c.cara)
+                    }
+                }
+                .frame(width: CGFloat(c.w), height: CGFloat(c.h))
+                .opacity(c.circulo)
+                .position(x: CGFloat(c.x) - origen.x, y: CGFloat(c.y) - origen.y)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
 
 // MARK: - Estilo
 

@@ -66,6 +66,10 @@ import WebKit
 ///                                              musica · jam · limpieza → AlmaActividad.evento({ habilitadas, activas, aviso })
 ///   { accion: "isla", hora }               → Los 4 en la isla (Hub js/alma-isla.js): hora false esconde la hora de iOS mientras la isla
 ///                                              crece con un aviso (solo iPhone, en el inicio: FranjaReglas.ocultaHora); true la vuelve a mostrar
+///   { accion: "camara", tipo, desde }      → la Cámara de Alma a pantalla completa (CamaraVista.swift). Con tipo "moments" y
+///                                              desde { x, y, r, w, h } (mantener la Cámara de la Barra del inicio o deslizarla
+///                                              hacia arriba; Hub Decisión 064), abre en Moments con el Morph: el botón se
+///                                              convierte en el obturador (MorphCamaraReglas.swift). Sin eso, abre como siempre.
 ///   { accion: "archivar", tareas, resto }  → Archivar en la isla (Hub Decisión 061): un destello llegó a la isla de Los 4; el iPhone lo
 ///                                              siente con un toque suave por destello (Archivar.swift, ArchivarReglas)
 /// Solo responde a páginas de hub.spacioam.com.
@@ -208,7 +212,16 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
                 self?.responder("AlmaOrdenar.evento", [e])
             }
         case "camara":   // menú de Alma → «Cámara» y Ajustes → Tú → «Cámara y Moments» (CamaraVista.swift): la Cámara a pantalla completa
-            NotificationCenter.default.post(name: .abrirCamara, object: nil)
+            // El Morph (Moments v3, T8; Hub Decisión 064): mantener la Cámara de la Barra del inicio o deslizarla hacia arriba
+            // manda { tipo: "moments", desde: { x, y, r, w, h } } (el botón en puntos). La Cámara abre en Moments y, con un
+            // «desde» bueno, el botón se convierte en el obturador; si falta o es raro, abre como siempre (MorphCamaraReglas).
+            var morph: MorphCamaraReglas.Marco?
+            if case .moments(let desde) = MorphCamaraReglas.pedido(d, principal: m.frameInfo.isMainFrame) {
+                CamaraEnVivo.tipoAlAbrir = .moments
+                morph = desde.flatMap { Puente.enPantalla($0, de: m.webView) }
+                UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.8)   // el golpecito lo da la app al recibirlo
+            }
+            NotificationCenter.default.post(name: .abrirCamara, object: morph)
         case "vocesLocales":   // Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift): Kokoro o el iPhone para Claudio y Maricarmen
             NotificationCenter.default.post(name: .abrirVocesLocales, object: nil)
         case "anilloBle":   // Ajustes → Alma con el anillo → «Diagnóstico del anillo (Bluetooth)» (DiagnosticoAnillo.swift): pantalla nativa
@@ -312,6 +325,22 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             Salud.shared.manejar(d["que"] as? String ?? "leer") { [weak self] datos in self?.responder("AlmaSalud.datos", [datos]) }
         default: break
         }
+    }
+
+    /// El botón que mandó la página (en puntos de su ventana, MorphCamaraReglas.desde), en puntos de la pantalla, o nil si no
+    /// se puede saber dónde está o no cabe entero en ella (sin Morph: la Cámara abre como siempre). La página mide desde la
+    /// esquina de lo que se ve de ella: con la página bajo la hora (sin «viewport-fit=cover»), eso empieza donde termina el
+    /// margen que el sistema le pone a su vista.
+    static func enPantalla(_ b: MorphCamaraReglas.Marco, de web: WKWebView?) -> MorphCamaraReglas.Marco? {
+        guard let web, let ventana = web.window else { return nil }
+        let s = web.scrollView
+        guard MorphCamaraReglas.sinZoom(Double(s.zoomScale)) else { return nil }
+        let margen = CGPoint(x: s.adjustedContentInset.left - s.contentInset.left, y: s.adjustedContentInset.top - s.contentInset.top)
+        let p = web.convert(CGPoint(x: CGFloat(b.x) + margen.x, y: CGFloat(b.y) + margen.y), to: nil)
+        var c = b
+        c.x = Double(p.x)
+        c.y = Double(p.y)
+        return MorphCamaraReglas.cabe(c, ancho: Double(ventana.bounds.width), alto: Double(ventana.bounds.height)) ? c : nil
     }
 
     /// La rueda de la roca (Hub #1209 T6, RuedaReglas.swift), de las páginas del Hub («alma») y de la roca del navegador
