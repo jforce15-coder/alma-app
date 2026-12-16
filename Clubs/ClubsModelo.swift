@@ -87,6 +87,16 @@ struct ClubsNota: Codable, Hashable, Identifiable {
     var vista: Bool
 }
 
+/// Una línea de sistema en las historias del grupo (T12, supuesto S13): alguien intentó tomar una captura (salió en negro).
+/// No es una nota: no suena, no cuenta como nueva ni como actividad en las órbitas. En la fase 1 es local (solo las tuyas, solo
+/// en este teléfono); con el servidor la ve todo el grupo (T15).
+struct ClubsCaptura: Codable, Hashable, Identifiable {
+    var id: String
+    /// El id de la persona que la intentó.
+    var de: String
+    var creada: Date
+}
+
 /// Un Moment que una persona compartió al grupo (Hub Decisión 065: a Clubs llega solo lo que la persona decide compartir).
 struct ClubsMoment: Codable, Hashable, Identifiable {
     var id: String

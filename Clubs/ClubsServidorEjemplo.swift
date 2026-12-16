@@ -2,8 +2,8 @@ import Foundation
 
 /// EL GRUPO DE EJEMPLO (fase 1 de Clubs; Hub Decisión 067, supuesto S2 del spec): el grupo «Boxeo de los martes» del banco v2
 /// que Juan aprobó, con sus 18 personas dibujadas y sus nombres inventados, sus notas, sus Moments y la reunión que acordaron.
-/// Vive solo en el teléfono, en memoria: nada va a la red. Lo que grabes en él va a una carpeta privada fuera de iCloud
-/// (carpetaLista) y se borra al salir de Clubs (cerrar). Nada de personas reales: la prueba (Pruebas/ClubsModelo) revisa que
+/// Vive solo en el teléfono, en memoria: nada va a la red. Lo que grabes en él va a una carpeta privada, protegida y fuera de
+/// iCloud (carpetaLista) y se borra al salir de Clubs (cerrar). Nada de personas reales: la prueba (Pruebas/ClubsModelo) revisa que
 /// todo nombre esté en nombresInventados y que no haya correos ni teléfonos.
 /// Lo de adentro es sincrónico (…Ahora) y se prueba solo; lo de ClubsServidor lo envuelve.
 final class ClubsServidorEjemplo: ClubsServidor {
@@ -23,14 +23,16 @@ final class ClubsServidorEjemplo: ClubsServidor {
     /// Personas inventadas que pueden entrar al grupo (el «Simular › Entra alguien nuevo» del banco).
     let porEntrar: [ClubsPersona]
     let resumenLineas: [String]
-    /// Donde queda lo que grabas en el ejemplo (fuera de iCloud); se borra al cerrar.
+    /// Donde queda lo que grabas en el ejemplo (protegida y fuera de iCloud); se borra al cerrar.
     let carpeta: URL
+    /// La carpeta es la de fábrica (Application Support/Clubs/Ejemplo), no la de una prueba.
+    private let deFabrica: Bool
     private var cuenta = 0
     private var simuladas = 0
 
     init(ahora: Date = Date(), carpeta: URL? = nil) {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
-        self.carpeta = carpeta ?? base.appendingPathComponent("ClubsEjemplo", isDirectory: true)
+        self.carpeta = carpeta ?? ClubsDisco.raiz.appendingPathComponent("Ejemplo", isDirectory: true)
+        deFabrica = carpeta == nil
         let entro = ahora.addingTimeInterval(-30 * 86400)
         let personas = Self.semillas.map { $0.persona(entro: entro) }
         grupo = ClubsGrupo(id: Self.grupoId, nombre: Self.nombreGrupo, anfitrion: "tomas", personas: personas, esEjemplo: true,
@@ -116,14 +118,11 @@ final class ClubsServidorEjemplo: ClubsServidor {
         return n
     }
 
-    /// La carpeta privada para lo que grabes en el ejemplo, creada y fuera de la copia de iCloud.
+    /// La carpeta privada para lo que grabes en el ejemplo (Application Support/Clubs/Ejemplo), creada, con protección
+    /// completa y fuera de la copia de iCloud (ClubsDisco, T12).
     func carpetaLista() throws -> URL {
-        try FileManager.default.createDirectory(at: carpeta, withIntermediateDirectories: true)
-        var u = carpeta
-        var v = URLResourceValues()
-        v.isExcludedFromBackup = true
-        try u.setResourceValues(v)
-        return u
+        try ClubsDisco.preparar(carpeta)
+        return carpeta
     }
 
     // MARK: - ClubsServidor
@@ -181,6 +180,8 @@ final class ClubsServidorEjemplo: ClubsServidor {
 
     func cerrar() {
         try? FileManager.default.removeItem(at: carpeta)
+        // La carpeta de antes de T12 (Application Support/ClubsEjemplo), por si quedó algo de una versión anterior.
+        if deFabrica { try? FileManager.default.removeItem(at: ClubsDisco.raiz.deletingLastPathComponent().appendingPathComponent("ClubsEjemplo")) }
     }
 
     private func revisar(_ id: String) throws {

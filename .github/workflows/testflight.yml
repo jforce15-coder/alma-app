@@ -2034,6 +2034,35 @@ jobs:
           /tmp/clubs-moments-grupo
           xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsReunionReglas.swift Pruebas/ClubsReunion/main.swift -o /tmp/clubs-reunion
           /tmp/clubs-reunion
+          # T12 · Capa privada del grupo (supuestos S12 y S13; Hub Decisión 067): todo lo del grupo va dentro de ClubsPrivado (la
+          # capa segura, el tapado al grabar la pantalla y en el selector de apps, el aviso de captura) y nada sale del grupo.
+          SALIDA="Clubs no deja sacar nada del grupo: Decisión 067"
+          if grep -rnE 'allowsPictureInPicturePlayback *= *true|UIActivityViewController|PHPhotoLibrary|UIPasteboard|textSelection\(\.enabled\)' Clubs | sincom | grep .; then
+            echo "::error::${SALIDA} (sin PiP, compartir, Fotos, portapapeles ni texto seleccionable). La única salida es agregar la Reunión del grupo al calendario."; exit 1
+          fi
+          for f in $(grep -rlE '\bAVPlayer\(' Clubs); do
+            [ "$(grep -cE 'allowsExternalPlayback = false' "$f")" -ge "$(grep -cE '\bAVPlayer\(' "$f")" ] \
+              || { echo "::error file=$f::Cada AVPlayer( de Clubs va con allowsExternalPlayback = false (sin AirPlay ni pantalla externa): ${SALIDA}."; exit 1; }
+          done
+          for f in Clubs/*.swift; do
+            awk -v f="$f" '/^[[:space:]]*\/\//{next} /[.](sheet|fullScreenCover|popover)[(]/{if ($0 !~ /ClubsPrivado/) {p=FNR}; next} p {if ($0 !~ /ClubsPrivado/) {print f":"p; mal=1}; p=0} END{exit mal}' "$f" \
+              || { echo "::error file=$f::Lo que se abre encima del grupo (.sheet, .fullScreenCover, .popover) es otra presentación: ponlo dentro de ClubsPrivado { … } (en la misma línea o en la siguiente)."; exit 1; }
+          done
+          PRIV=Clubs/ClubsPrivado.swift
+          grep -q 'isSecureTextEntry = true' "$PRIV" && grep -q 'ClubsPrivadoReglas.capaSegura(' "$PRIV" && grep -q 'ClubsPantalla.seGraba' "$PRIV" \
+            && grep -q 'userDidTakeScreenshotNotification' "$PRIV" && grep -q 'willResignActiveNotification' "$PRIV" \
+            && ! grep -nE 'fatalError|try!|as! ' "$PRIV" | sincom | grep -q . \
+            || { echo "::error file=$PRIV::ClubsPrivado monta el grupo en la capa segura (isSecureTextEntry, buscada por su capa con ClubsPrivadoReglas.capaSegura), lo tapa al grabar la pantalla (ClubsPantalla.seGraba) y en el selector de apps, avisa la captura, y sin capa sigue sin ella: nada que haga caer la app (fatalError, try!, as!)."; exit 1; }
+          grep -q 'ClubsPrivado(alCapturar:' Clubs/ClubsGrupoVista.swift \
+            || { echo "::error file=Clubs/ClubsGrupoVista.swift::La pantalla del grupo va entera dentro de ClubsPrivado(alCapturar:) { … } (Capa privada, T12)."; exit 1; }
+          if grep -rnE 'class [A-Za-z]*(Pausa|Pausar)[A-Za-z]*|func pausarPorGrabacion|isCaptured' Clubs | sincom | grep .; then
+            echo "::error::Al grabar la pantalla la nota para por la única forma de no sonar (ventanilla.puedoSonar con ClubsPantalla.seGraba en ClubsColaReglas.puedeSonar): no inventes otra pausa."; exit 1
+          fi
+          grep -q 'ClubsDisco.preparar(carpeta)' Clubs/ClubsServidorEjemplo.swift && grep -q 'FileProtectionType.complete' Clubs/ClubsServidor.swift \
+            && grep -q 'isExcludedFromBackup = true' Clubs/ClubsServidor.swift && grep -q 'completeFileProtection' Clubs/ClubsGrabarControl.swift \
+            || { echo "::error file=Clubs/ClubsServidor.swift::Lo que Clubs guarda va a Application Support/Clubs con protección completa y fuera de la copia de seguridad (ClubsDisco.preparar)."; exit 1; }
+          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsColaReglas.swift Clubs/ClubsPrivadoReglas.swift Pruebas/ClubsPrivado/main.swift -o /tmp/clubs-privado
+          /tmp/clubs-privado
 
       - name: Generar el proyecto (XcodeGen)
         run: |

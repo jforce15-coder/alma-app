@@ -35,8 +35,8 @@ protocol ClubsServidor: AnyObject {
     func sacar(persona: String, grupo: String) async throws
     /// El Resumen del grupo desde una fecha (la última visita).
     func resumen(grupo: String, desde: Date?) async throws -> ClubsResumen
-    /// La carpeta privada (fuera de iCloud) donde queda lo que grabas antes de mandarlo (T3). En la fase 1 no sale de ahí:
-    /// el de ejemplo la borra al cerrar.
+    /// La carpeta privada (protegida y fuera de iCloud: ClubsDisco) donde queda lo que grabas antes de mandarlo (T3). En la
+    /// fase 1 no sale de ahí: el de ejemplo la borra al cerrar.
     func carpetaLista() throws -> URL
     /// Al cerrar Clubs: el de ejemplo borra lo que grabaste en él.
     func cerrar()
@@ -57,6 +57,36 @@ enum ClubsFallo: Error, Equatable {
         case .noTeToca: return "Eso solo lo puede hacer el anfitrión del grupo."
         case .soloConServidor: return "Eso llega cuando Clubs tenga su servidor. Por ahora es un grupo de ejemplo."
         }
+    }
+}
+
+/// Donde Clubs guarda en el teléfono (T12, supuesto S12): Application Support/Clubs, con protección completa del iPhone (con
+/// el teléfono bloqueado no se lee) y fuera de la copia de seguridad (iCloud o la computadora). Lo que se crea dentro de una
+/// carpeta protegida nace con su protección.
+enum ClubsDisco {
+    /// Application Support/Clubs.
+    static var raiz: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("Clubs", isDirectory: true)
+    }
+
+    /// Crea la carpeta (y las de arriba) y la protege; si está dentro de Clubs, también Clubs.
+    static func preparar(_ carpeta: URL) throws {
+        try FileManager.default.createDirectory(at: carpeta, withIntermediateDirectories: true)
+        let r = raiz.standardizedFileURL.path
+        if carpeta.standardizedFileURL.path.hasPrefix(r + "/") { try proteger(raiz) }
+        try proteger(carpeta)
+    }
+
+    /// Protección completa (en el iPhone) y fuera de la copia de seguridad.
+    static func proteger(_ u: URL) throws {
+        #if os(iOS)
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: u.path)
+        #endif
+        var url = u
+        var v = URLResourceValues()
+        v.isExcludedFromBackup = true
+        try url.setResourceValues(v)
     }
 }
 

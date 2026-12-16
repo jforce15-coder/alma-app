@@ -94,7 +94,7 @@ struct ClubsGrabarBarra: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $control.tomandoFoto) { ClubsFotoVista(control: control) }
+        .fullScreenCover(isPresented: $control.tomandoFoto) { ClubsPrivado { ClubsFotoVista(control: control) }.ignoresSafeArea() }
         .onChange(of: control.escribiendo) { _, si in enTexto = si }
         .onDisappear { control.cerrar() }
     }
