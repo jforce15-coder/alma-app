@@ -1561,6 +1561,40 @@ jobs:
           xcrun swiftc Alma/MomentsReglas.swift Pruebas/Moments/main.swift -o /tmp/moments
           /tmp/moments
 
+      # Moments v3, T4 (Juan, 16-dic-2026: «El momento en que se selecciona el Moment en la línea del tiempo tiene que verse
+      # mágico… Tiene que intervenir Alma y los cuatro fantásticos. Se tiene que sentir como que el tiempo se va deteniendo con
+      # el dedo del usuario»): escoger el Moment. Alma interviene desde la isla (una sola roca y una sola isla: Hub Decisiones
+      # 059 y 061), Los 4 salen de ella a sostener el tramo (062), el polvo dorado queda quieto sobre el cuadro detenido y la
+      # mano siente un tic por décima. Todo es de la pantalla: nada entra al Moment. Lógica pura en MomentsReglas (tics, línea
+      # y brillo), MomentoEfectosReglas (polvoQuieto) y AlmaEnIslaReglas (cabe).
+      - name: Probar escoger el Moment
+        if: env.SUBIR != 'true'
+        run: |
+          # Alma va por la isla (AlmaEnIslaVista, forma acompaña) con su línea y su brillo de MomentsReglas; nunca otra roca.
+          grep -q 'AlmaEnIslaVista(modo: .acompana, ap: ap, titulo: M.lineaAlma(fase, ancha: ap.ipad), nivel: CGFloat(brillo))' Alma/MomentoEscoger.swift \
+            && grep -q 'AlmaEnRevisionMoment(fase: faseAlma, brillo: brilloAlma)' Alma/MomentoArmado.swift \
+            || { echo "::error file=Alma/MomentoEscoger.swift::Al escoger el Moment Alma interviene desde la isla: AlmaEnRevisionMoment pinta AlmaEnIslaVista (acompaña) con MomentsReglas.lineaAlma y su brillo."; exit 1; }
+          if grep -nE 'RocaAlma\(|RocaVista\(' Alma/MomentoArmado.swift Alma/MomentoEscoger.swift; then echo "::error file=Alma/MomentoArmado.swift::Una sola roca: en la revisión del Moment Alma va por AlmaEnIslaVista (la roca de la isla), nunca con otra RocaAlma."; exit 1; fi
+          grep -q 'nivel: nivel ?? voz.nivel' Alma/AlmaEnIsla.swift || { echo "::error file=Alma/AlmaEnIsla.swift::El brillo de Alma en la isla es el de su roca (RocaAlma nivel): el de la voz o el que le pasa quien la pone (al escoger un Moment, el dedo)."; exit 1; }
+          grep -q 'statusBarHidden(AlmaEnRevisionMoment.ocultaHora)' Alma/MomentoArmado.swift && grep -q 'AlmaEnIslaReglas.ocultaHora(.acompana, aparato)' Alma/MomentoEscoger.swift \
+            || { echo "::error file=Alma/MomentoArmado.swift::En el iPhone la línea de Alma llega a la hora de iOS: la revisión la esconde con la regla de la isla (AlmaEnIslaReglas.ocultaHora)."; exit 1; }
+          # Una sola isla: Los 4 salen de ella y vuelven a ella, y se pintan con su pieza.
+          grep -q 'LosCuatroIslaReglas.salir(i, l, a: puestoLos4(i)' Alma/MomentoArmado.swift && grep -q 'LosCuatroIslaReglas.volver(i, l, desde: los4Desde\[i\]' Alma/MomentoArmado.swift \
+            && [ "$(grep -c 'LosCuatroIsla.punto(&gc' Alma/MomentoArmado.swift)" = "2" ] \
+            || { echo "::error file=Alma/MomentoArmado.swift::Al escoger el Moment Los 4 salen de la isla y vuelven a ella (LosCuatroIslaReglas.salir y volver), pintados con LosCuatroIsla.punto."; exit 1; }
+          # El dedo: un tic por décima de segundo (MomentsReglas.ticks) y el brillo de Alma sube con lo rápido que va.
+          grep -q 'M.ticks(antes: ancla, despues: inicio)' Alma/MomentoEscoger.swift && grep -q 'dedo.mover(a: tramo.inicio)' Alma/MomentoArmado.swift \
+            && grep -q 'M.brilloAlma(.detenido, velocidad: velocidad)' Alma/MomentoArmado.swift \
+            || { echo "::error file=Alma/MomentoArmado.swift::Mientras el dedo arrastra el tramo se siente un tic por décima (MomentsReglas.ticks, DedoEnTramo) y el brillo de Alma sigue al dedo (MomentsReglas.brilloAlma)."; exit 1; }
+          # El polvo: la misma capa de grabar en modo quieto (sin reloj mientras el dedo tiene el tiempo); al soltar gira y se va.
+          grep -q 'tamano: g.size, quieto: true)' Alma/MomentoEscoger.swift && grep -q 'paused: quieto && soltado == nil' Alma/MomentoEfectos.swift \
+            && grep -q 'E.polvoQuieto(soltadoHace: s, reducir: sinMovimiento)' Alma/MomentoEfectos.swift && grep -q 'PolvoDelMoment(desde: d, soltado: polvoSoltado' Alma/MomentoArmado.swift \
+            || { echo "::error file=Alma/MomentoEscoger.swift::El polvo de escoger el Moment es MomentoEfectos en modo quieto (MomentoEfectosReglas.polvoQuieto): quieto bajo el dedo, sin reloj, y gira al soltar."; exit 1; }
+          # Solo en la pantalla: lo mágico no toca el video, el armado ni el rollo.
+          if grep -nE 'AVAsset|AVPlayer|AVMutable|AVFoundation|VideoComposition|videoComposition|RollosCamara|FileManager|write\(to|URLSession' Alma/MomentoEscoger.swift; then echo "::error file=Alma/MomentoEscoger.swift::Lo mágico de escoger el Moment es solo de la pantalla: este archivo no toca el video, el armado ni el rollo."; exit 1; fi
+          xcrun swiftc Alma/AlmaEnIslaReglas.swift Alma/MomentsReglas.swift Pruebas/MomentoEscoger/main.swift -o /tmp/momento-escoger
+          /tmp/momento-escoger
+
       # Moments v3, T2 (Juan, 16-dic-2026: «El botón de Moments / obturador debe mejorar: sentirse analógico, casi de goma… Si el
       # usuario mantiene presionado, graba mientras esté presionado; si suelta, para; máximo cinco segundos»): el Obturador de goma.
       # Apretar más fuerte deja el Marcador del Moment (Juan eligió A: el dedo que se aplasta, UITouch.majorRadius). Lógica pura

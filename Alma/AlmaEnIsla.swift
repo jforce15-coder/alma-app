@@ -12,6 +12,8 @@ struct AlmaEnIslaVista: View {
     let modo: AlmaEnIslaReglas.Modo
     let ap: AlmaEnIslaReglas.Aparato
     let titulo: String
+    /// El brillo de la roca (0…1) cuando no lo manda la voz: al escoger un Moment sube con el dedo. nil: el nivel de la voz.
+    var nivel: CGFloat? = nil
     /// Sobre la Cámara (Moments v3, T6; MomentsConsejo.swift) Alma solo dice su línea: la isla no recibe toques.
     var soloDice = false
     let alToques: (Int) -> Void
@@ -46,7 +48,7 @@ struct AlmaEnIslaVista: View {
                 .accessibilityAddTraits(soloDice ? [] : .isButton)
                 .accessibilityAction { alToques(1) }
                 .position(x: f.rect.midX, y: f.rect.midY)
-            RocaAlma(diametro: r.diametro, nivel: voz.nivel, enLlamada: enLlamada, claudio: voz.agente == .claudio)
+            RocaAlma(diametro: r.diametro, nivel: nivel ?? voz.nivel, enLlamada: enLlamada, claudio: voz.agente == .claudio)
                 .frame(width: r.diametro, height: r.diametro)
                 .position(x: r.centro.x, y: r.centro.y)
                 .allowsHitTesting(false)

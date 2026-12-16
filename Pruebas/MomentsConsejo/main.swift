@@ -49,7 +49,7 @@ for (ancho, alto, arriba) in [(393.0, 852.0, 59.0), (402.0, 874.0, 62.0), (430.0
     var largas: [String] = []
     for f in todas {
         let mide = (f as NSString).size(withAttributes: [.font: letra]).width
-        if A.derecha(A.forma(.acompana, ap, texto: mide), ap).ancho < mide { largas.append("\(f) (\(Int(mide.rounded())) pt)") }
+        if !A.cabe(texto: mide, ap) { largas.append("\(f) (\(Int(mide.rounded())) pt)") }
     }
     revisa(largas.isEmpty, "iPhone \(Int(ancho)): cada frase cabe entera en la línea de la isla" + (largas.isEmpty ? "" : ": no caben " + largas.joined(separator: ", ")))
 }

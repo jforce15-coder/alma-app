@@ -126,5 +126,39 @@ revisa(M.tiemposTira(duracion: 0).isEmpty && M.tiemposTira(duracion: 0.01).count
 revisa(M.cuadroDeTira(1.7, cuantos: 100) == 34 && M.cuadroDeTira(9, cuantos: 100) == 99 && M.cuadroDeTira(-1, cuantos: 100) == 0, "el cuadro quieto sale de la tira (el más cercano)")
 revisa(M.cuadroDeTira(1, cuantos: 0) == nil, "sin tira, ninguno")
 
+// Moments v3, T4 (Juan, 16-dic-2026: «tiene que verse mágico… Tiene que intervenir Alma y los cuatro fantásticos»): los tics
+// del dedo (como una perilla), la línea de Alma en la isla y su brillo, que sube con el movimiento del dedo.
+let tk1 = M.ticks(antes: 1.0, despues: 1.35)
+revisa(tk1.cuantos == 3 && cerca(tk1.ancla, 1.3), "un tic por cada décima de segundo que cruza el dedo (de 1,0 a 1,35: tres)")
+revisa(M.ticks(antes: tk1.ancla, despues: 1.38).cuantos == 0 && cerca(M.ticks(antes: tk1.ancla, despues: 1.38).ancla, 1.3), "entre décimas, ninguno (y el ancla no se mueve)")
+let tk2 = M.ticks(antes: 1.3, despues: 1.19)
+revisa(tk2.cuantos == 1 && cerca(tk2.ancla, 1.2), "hacia atrás también hace tic")
+revisa(M.ticks(antes: 1.3, despues: 1.29).cuantos == 0 && M.ticks(antes: 1.3, despues: 1.31).cuantos == 0, "un dedo que tiembla en el mismo punto no zumba")
+revisa(M.ticks(antes: 2, despues: 2.1).cuantos == 1 && M.ticks(antes: 0, despues: 3.8).cuantos == 38, "justo una décima es un tic; toda la barrita, uno por décima")
+let ticRoto = M.ticks(antes: 1, despues: Double.nan), ticSinPaso = M.ticks(antes: 1, despues: 2, paso: 0)
+revisa(ticRoto.cuantos == 0 && ticSinPaso.cuantos == 0 && ticRoto.ancla == 1, "un número roto o un paso de cero no hacen tic")
+var ancla = 0.5, sentidos = 0
+for k in 1 ... 100 { let r = M.ticks(antes: ancla, despues: 0.5 + Double(k) * 0.01); sentidos += r.cuantos; ancla = r.ancla }
+revisa(sentidos == 10, "arrastrando despacio un segundo de la toma se sienten diez tics")
+revisa(M.lineaAlma(.detenido, ancha: true) == "El tiempo se detiene…" && M.lineaAlma(.soltado, ancha: true) == "Mira…", "Alma en la isla: «El tiempo se detiene…» mientras el dedo arrastra y «Mira…» al soltar")
+revisa(M.lineaAlma(.detenido, ancha: false) == "Se detiene…" && M.lineaAlma(.soltado, ancha: false) == "Mira…" && M.lineaAlma(.reposo, ancha: false) == "Tu Moment", "en la isla del iPhone, la frase corta (crece poco hacia los lados)")
+for f in [M.FaseAlma.reposo, .detenido, .soltado] {
+    for ancha in [false, true] {
+        let l = M.lineaAlma(f, ancha: ancha)
+        revisa(!l.isEmpty && !l.contains("\n") && l.count <= (ancha ? 24 : 12), "una sola línea y corta: «\(l)»")
+    }
+}
+revisa(M.brilloAlma(.reposo) == 0 && M.brilloAlma(.reposo, velocidad: 9) == 0, "sin tocar el tramo, la roca de Alma respira como siempre")
+revisa(cerca(M.brilloAlma(.detenido), M.brilloQuieto) && M.brilloQuieto > 0, "con el dedo quieto ya brilla un poco: tiene el tiempo")
+revisa(M.brilloAlma(.detenido, velocidad: 1) > M.brilloAlma(.detenido, velocidad: 0.3) && M.brilloAlma(.detenido, velocidad: 0.3) > M.brilloAlma(.detenido), "su brillo sube con el movimiento del dedo")
+revisa(M.brilloAlma(.detenido, velocidad: M.velocidadTope) == 1 && M.brilloAlma(.detenido, velocidad: 99) == 1, "nunca pasa de 1")
+let brilloRoto = M.brilloAlma(.detenido, velocidad: Double.nan), brilloAtras = M.brilloAlma(.detenido, velocidad: -3)
+revisa(brilloRoto == M.brilloQuieto && brilloAtras == M.brilloQuieto, "ni se rompe con un número raro")
+revisa(M.brilloAlma(.soltado) > M.brilloQuieto && M.brilloAlma(.soltado) < 1, "al soltar, un destello corto")
+revisa(cerca(M.velocidadTramo(antes: 1, despues: 1.5, segundos: 0.5), 1) && cerca(M.velocidadTramo(antes: 1.5, despues: 1, segundos: 0.5), 1), "la velocidad del tramo: segundos de la toma por segundo, hacia cualquier lado")
+let pegados = M.velocidadTramo(antes: 1, despues: 1.1, segundos: 0), rota = M.velocidadTramo(antes: 1, despues: Double.nan, segundos: 0.1)
+revisa(pegados <= 12.0001 && rota == 0, "dos avisos pegados no dan una velocidad enorme (ni un número roto)")
+revisa(M.miraDura > 1 && M.miraDura < 4 && M.brilloCalma < 0.3, "«Mira…» se queda un momento y el brillo se calma pronto")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")
