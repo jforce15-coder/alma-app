@@ -908,7 +908,7 @@ jobs:
       - name: Probar Los 4 en la isla
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Pruebas/LosCuatroIsla/main.swift -o /tmp/los4isla
+          xcrun swiftc Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Pruebas/LosCuatroIsla/main.swift -o /tmp/los4isla
           /tmp/los4isla
           # Quién puede leer los colores de Los 4: su fuente (SesionesReglas), la pieza (LosCuatroIsla), la lista de Sesiones,
           # la isla con la app cerrada (IslaActividades) y la ventanita «Te toca a ti». La escena de Ordenar ya los pinta con
@@ -921,6 +921,12 @@ jobs:
           # Su punto y su halo (Juan, 16-dic-2026: «el glow… un poco más intenso. Los círculos… un poco más pequeños») salen de
           # Num.tamano y Num.halo (los del Hub, LOS4), y la pose lleva su deformación del vuelo Weebo (estira, rumbo).
           grep -q 'N.tamano' Alma/LosCuatroIsla.swift && grep -q 'N.halo' Alma/LosCuatroIsla.swift && grep -q 'estira: p.estira, rumbo: p.rumbo' Alma/LosCuatroIsla.swift || { echo "::error file=Alma/LosCuatroIsla.swift::LosCuatroIsla.punto usa LosCuatroIslaReglas.Num.tamano y Num.halo (no números sueltos) y pinta la deformación de la pose (estira, rumbo)"; exit 1; }
+          # En neón (Juan, 16-dic-2026: «casi neón… peach orange… en su lugar va el amarillo»): el halo de su tono (halos, de
+          # SesionesReglas.Rol.haloHex) y su núcleo casi blanco (nucleos); sin el halo frío ni el aro gris del blanco de antes.
+          grep -q 'halos\[k\]' Alma/LosCuatroIsla.swift && grep -q 'nucleos\[k\]' Alma/LosCuatroIsla.swift && ! grep -q -e 'haloFrio' -e '0xAEB8D0' Alma/LosCuatroIsla.swift || { echo "::error file=Alma/LosCuatroIsla.swift::LosCuatroIsla.punto pinta su halo con halos[k] y su núcleo con nucleos[k] (SesionesReglas.Rol), sin el halo frío del blanco (Hub Decisión 062)"; exit 1; }
+          # La Espera viva (Juan, 16-dic-2026: «no deberían estar rebotando… nunca al mismo tiempo»): en su casa, Ordenar los
+          # mueve con LosCuatroIslaReglas.espera (la misma cuenta del Hub), también con Reducir movimiento (suave: solo respiran).
+          grep -q 'LosCuatroIslaReglas.espera(' Alma/OrdenarVista.swift && grep -q 'espera4(of, g, suave: true)' Alma/OrdenarVista.swift && grep -q 'espera4(of, g, suave: false)' Alma/OrdenarVista.swift || { echo "::error file=Alma/OrdenarVista.swift::en su casa, Los 4 esperan con LosCuatroIslaReglas.espera (la Espera viva; con Reducir movimiento, suave)"; exit 1; }
       # Archivar en la isla (Hub Decisión 061): un pedido resuelto vuela como destello a la isla de Los 4 (lo dibuja el inicio);
       # el iPhone lo siente con un toque suave por destello, como mucho 3 y nunca más de 3 en un segundo.
       - name: Probar Archivar en la isla
@@ -1048,7 +1054,7 @@ jobs:
       - name: Probar Tema
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/TemaReglas.swift Pruebas/Tema/main.swift -o /tmp/tema
+          xcrun swiftc Alma/SesionesReglas.swift Alma/TemaReglas.swift Pruebas/Tema/main.swift -o /tmp/tema
           /tmp/tema
           python3 -I .github/revisar-local.py --avisos
           grep -q 'activityBackgroundTint(Tema.color(TemaReglas.isla, TemaReglas.islaVelo))' IslaAlma/IslaAlma.swift || { echo "::error file=IslaAlma/IslaAlma.swift::la tarjeta de la pantalla bloqueada usa el negro de la isla de TemaReglas (isla, islaVelo): es el fondo que revisa la prueba"; exit 1; }
@@ -1941,6 +1947,14 @@ jobs:
           if grep -rnE '(let|var) tope\b' Clubs | grep -v '^Clubs/ClubsGrabarReglas[.]swift:' | sincom | grep .; then
             echo "::error::El tope de una nota vive solo en ClubsGrabarReglas.tope: úsalo, no escribas otro."; exit 1
           fi
+          # Un solo bucle de animación en Clubs (T2): el TimelineView de ClubsEscena, que se apaga en reposo; el centro se mueve
+          # con la gelatina de la roca (RocaPulso.Gelatina), nunca con una copia.
+          n=$(grep -rnE 'TimelineView\(|CADisplayLink' Clubs | sincom | grep -c . || true)
+          [ "$n" -le 1 ] && grep -q 'paused: !mov.vivo' Clubs/ClubsOrbitasVista.swift \
+            || { echo "::error file=Clubs/ClubsOrbitasVista.swift::Un solo bucle de animación en Clubs (hay $n): mueve lo nuevo con ClubsMovimiento (el TimelineView de ClubsEscena, pausado en reposo)."; exit 1; }
+          if grep -rnE 'class [A-Za-z]*Gelatina|func jPaso|RocaTokens[.]Gelatina[.](resorte|amortiguacion|golpe|sube|baja)\b' Clubs | sincom | grep .; then
+            echo "::error::El centro de Clubs reacciona con la gelatina de la roca (RocaPulso.Gelatina, por ClubsCentroReglas.voz): no la copies."; exit 1
+          fi
           # La entrada desde Alma: el menú ({ accion: "clubs" }), alma://clubs y «clubs» en el estado (el Hub la muestra solo así).
           grep -q 'case "clubs":' Alma/Puente.swift && grep -q 'host?.lowercased() == "clubs"' Alma/AlmaApp.swift \
             && grep -q '"clubs": true' Alma/VozNativa.swift && grep -q 'ClubsVista(ventanilla: ClubsEnAlma.shared)' Alma/ContentView.swift \
@@ -1964,9 +1978,9 @@ jobs:
           /tmp/clubs-grabar
           xcrun swiftc Clubs/ClubsTranscribirReglas.swift Pruebas/ClubsTranscribir/main.swift -o /tmp/clubs-transcribir
           /tmp/clubs-transcribir
-          xcrun swiftc Clubs/ClubsOrbitasReglas.swift Pruebas/ClubsOrbitas/main.swift -o /tmp/clubs-orbitas
+          xcrun swiftc Alma/RocaTokens.swift Clubs/ClubsModelo.swift Clubs/ClubsServidor.swift Clubs/ClubsServidorEjemplo.swift Clubs/ClubsGrabarReglas.swift Clubs/ClubsReunionReglas.swift Clubs/ClubsOrbitasReglas.swift Pruebas/ClubsOrbitas/main.swift -o /tmp/clubs-orbitas
           /tmp/clubs-orbitas
-          xcrun swiftc Clubs/ClubsCentroReglas.swift Pruebas/ClubsCentro/main.swift -o /tmp/clubs-centro
+          xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Clubs/ClubsCentroReglas.swift Pruebas/ClubsCentro/main.swift -o /tmp/clubs-centro
           /tmp/clubs-centro
           xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsColaReglas.swift Pruebas/ClubsCola/main.swift -o /tmp/clubs-cola
           /tmp/clubs-cola

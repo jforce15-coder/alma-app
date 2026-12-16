@@ -401,6 +401,8 @@ final class EscenaOrdenar: ObservableObject {
     private var k = 0
     private var prox = 0.0
     private var reloj = 0.0
+    /// La semilla de la Espera viva de Los 4 en esta escena (otra cada vez que se abre).
+    private let semilla4 = UInt32.random(in: 0 ... UInt32.max)
     private var parts: [ER.Particula] = []
     private var creadas: Set<String> = []
     private var latido: [String: Double] = [:]
@@ -811,9 +813,18 @@ final class EscenaOrdenar: ObservableObject {
     /// El color de uno de Los 4 (el de LosCuatroIsla, la única fuente para pintarlos).
     private static func color(_ o: ER.Oficio) -> Color { Color(hex: LosCuatroIsla.colores[o.indice]) }
 
-    /// Uno de Los 4, pintado con la pieza común (LosCuatroIsla.punto): en casa chiquito (su tamaño de reposo), afuera de su
-    /// tamaño de trabajo, con una estela corta si va rápido y un latido cuando Alma le da una orden. Con «Reducir
-    /// movimiento», quieto: el que trabaja parpadea despacio (menos de 3 veces por segundo).
+    /// La Espera viva de uno de Los 4 en su casa (LosCuatroIslaReglas.espera; Hub Decisión 062): cada uno a su manera y
+    /// nunca dos a la vez, en la oreja del iPhone o a los lados del iPad (allá charlan solo los del mismo lado).
+    private func espera4(_ of: ER.Oficio, _ g: ER.Geometria, suave: Bool) -> LosCuatroIslaReglas.Espero {
+        var ipad = false
+        if case .isla(let ap) = g.lugar { ipad = ap.ipad }
+        let N = LosCuatroIslaReglas.Num.self
+        return LosCuatroIslaReglas.espera(of.indice, t: reloj, semilla: semilla4, suave: suave, paso: ipad ? N.ipadPaso : N.orejaPaso, pares: ipad ? [[0, 1], [2, 3]] : nil)
+    }
+
+    /// Uno de Los 4, pintado con la pieza común (LosCuatroIsla.punto): en casa chiquito (su tamaño de reposo) y con la Espera
+    /// viva, afuera de su tamaño de trabajo, con una estela corta si va rápido y un latido cuando Alma le da una orden. Con
+    /// «Reducir movimiento», quieto: en casa solo respira despacio y el que trabaja parpadea despacio (menos de 3 veces por segundo).
     private func los4(_ gc: inout GraphicsContext, _ g: ER.Geometria, _ of: ER.Oficio, quieto: Bool, trabaja: Bool, activo: Bool) {
         let i = of.rawValue, dd = d[i]
         if quieto {
@@ -823,6 +834,11 @@ final class EscenaOrdenar: ObservableObject {
                 c.opacity = 0.6 + 0.4 * (0.5 + 0.5 * sin(reloj * 2 * Double.pi * ER.parpadeo(trabaja: true) + Double(i)))
             } else if trabaja {
                 c.opacity = 0.45
+            }
+            if !trabaja {
+                let e = espera4(of, g, suave: true)
+                LosCuatroIsla.punto(&c, of.indice, en: CGPoint(x: p.x + e.x, y: p.y + e.y), escala: LosCuatroIslaReglas.Num.reposo * e.escala, estira: e.estira, rumbo: e.rumbo)
+                return
             }
             LosCuatroIsla.punto(&c, of.indice, en: CGPoint(x: p.x, y: p.y), escala: trabaja ? 1 : LosCuatroIslaReglas.Num.reposo)
             if trabaja { texto(&gc, of.nombre, ER.P(p.x, p.y + 14), tam: 10, peso: .semibold, color: Tinta.suave) }
@@ -837,6 +853,11 @@ final class EscenaOrdenar: ObservableObject {
             linea.move(to: CGPoint(x: dd.m.x, y: dd.m.y))
             linea.addLine(to: CGPoint(x: dd.m.x - dd.m.vx / v * L, y: dd.m.y - dd.m.vy / v * L))
             e.stroke(linea, with: .color(Self.color(of)), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+        }
+        if dd.enCasa {
+            let e = espera4(of, g, suave: false)
+            LosCuatroIsla.punto(&gc, of.indice, en: CGPoint(x: dd.m.x + e.x, y: dd.m.y + e.y), escala: dd.escala * e.escala, latido: latido4[i], estira: e.estira, rumbo: e.rumbo)
+            return
         }
         LosCuatroIsla.punto(&gc, of.indice, en: CGPoint(x: dd.m.x, y: dd.m.y), escala: dd.escala, latido: latido4[i])
     }

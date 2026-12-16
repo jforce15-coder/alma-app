@@ -157,7 +157,9 @@ enum TemaReglas {
         ("aviso claro", avisoClaro), ("aviso oscuro", avisoOscuro), ("isla", isla),
         ("pantalla bloqueada sobre fondo blanco", mezcla(isla, sobre: blanco, alfa: islaVelo)),
         ("blanco", blanco), ("alabastro", alabastro), ("coral con letra", coralLetra), ("coral", coral),
-        ("Coordinador", 0xFF8A3D), ("Buscador", 0x3DCB78), ("Navegador", 0x4C8DFF), ("Revisor", 0xC9D2EA),
+        // Los 4 en neón: los mismos puntos de SesionesReglas.Rol (la extensión IslaAlma compila este archivo sin
+        // SesionesReglas; la prueba Tema revisa que sean iguales). Hub Decisión 062.
+        ("Coordinador", 0xFF9A62), ("Buscador", 0x22DD77), ("Navegador", 0x3D8BFF), ("Revisor", 0xFFC800),
         ("Limpieza", 0x7FD1C7), ("Moment", 0xF5C451), ("Jam", 0xFF5A5F)
     ]
 

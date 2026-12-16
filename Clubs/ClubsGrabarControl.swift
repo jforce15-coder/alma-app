@@ -7,6 +7,7 @@ import UIKit
 ///   · El audio de la app se pide por la Ventanilla (tomarAudio) y se suelta al terminar (soltarAudio): Clubs no lo toca.
 ///   · Al mandar, la nota entra al servidor (fase 1: el grupo de ejemplo, en tu teléfono) y a las historias del grupo; como eres
 ///     quien habló más recién, tu círculo sube a la 1ª órbita.
+///   · Mientras grabas, tu voz mueve el centro como a la roca (movimiento.ponVoz: la gelatina del único bucle de la escena).
 ///   · Sin reloj propio: el tiempo avanza con cada nivel de la voz (20 por segundo) y un solo aviso al tope corta la nota.
 /// Todo en el hilo principal.
 final class ClubsGrabarControl: ObservableObject {
@@ -37,6 +38,7 @@ final class ClubsGrabarControl: ObservableObject {
     private var borrarMensaje: DispatchWorkItem?
     private var corte: DispatchWorkItem?
     private var conAudio = false
+    private var conVoz = false
     private let suave = UIImpactFeedbackGenerator(style: .soft)
     private let rigido = UIImpactFeedbackGenerator(style: .rigid)
     private let firme = UIImpactFeedbackGenerator(style: .heavy)
@@ -112,6 +114,7 @@ final class ClubsGrabarControl: ObservableObject {
             nivel = 0
             grabador.descartar { [weak self] in self?.soltarAudio() }
         }
+        ponerVoz(false)
         if tomandoFoto { cerrarFoto() }
     }
 
@@ -123,6 +126,14 @@ final class ClubsGrabarControl: ObservableObject {
         case .muyCorta: tirar(G.muyCorta, advertir: true)
         case .cancelada: tirar(G.cancelada, advertir: false)
         }
+        if !boton.grabando { ponerVoz(false) }
+    }
+
+    /// Mientras grabas, tu voz mueve el centro como a la roca (la gelatina de ClubsMovimiento, el único bucle de la escena).
+    private func ponerVoz(_ si: Bool) {
+        guard let m = estado?.movimiento, si != conVoz else { return }
+        conVoz = si
+        if si { m.ponVoz { [weak self] in Double(self?.nivel ?? 0) } } else { m.ponVoz(nil) }
     }
 
     private func empezar() {
@@ -141,11 +152,13 @@ final class ClubsGrabarControl: ObservableObject {
         let m = modo
         let archivo = carpeta.appendingPathComponent("nota-\(UUID().uuidString)." + (m == .camara ? "mp4" : "m4a"))
         let ronda = boton.desde
+        ponerVoz(true)
         e.ventanilla.tomarAudio { [weak self] ok in
             guard let self else { return }
             guard ok else {
                 if self.boton.grabando, self.boton.desde == ronda { self.boton.parar() }
                 self.corte?.cancel()
+                if !self.boton.grabando { self.ponerVoz(false) }
                 self.mostrar("Termina la llamada para grabar una nota", por: 2.4)
                 return
             }
@@ -156,6 +169,7 @@ final class ClubsGrabarControl: ObservableObject {
                 guard let self, !listo else { return }
                 if self.boton.grabando, self.boton.desde == ronda { self.boton.parar() }
                 self.corte?.cancel()
+                if !self.boton.grabando { self.ponerVoz(false) }
                 self.grabador.descartar { [weak self] in self?.soltarAudio() }
                 self.mostrar("No se pudo abrir la cámara o el micrófono", por: 2.4)
             }
@@ -215,6 +229,7 @@ final class ClubsGrabarControl: ObservableObject {
     private func cortada() {
         guard boton.grabando else { return }
         boton.parar()
+        ponerVoz(false)
         tirar("Se cortó la grabación", advertir: true)
     }
 

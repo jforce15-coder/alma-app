@@ -297,13 +297,31 @@ struct TactoClubs: UIViewRepresentable {
 
 // MARK: - El centro mientras grabas
 
+/// Encima de la escena del grupo, solo mientras grabas: ClubsGrabarCentro en el mismo lugar y del mismo tamaño que el centro
+/// (ClubsOrbitasReglas.geometria). Debajo, el centro de la roca sigue: su halo y su luz reaccionan a tu voz (ClubsGrabarControl
+/// le pone tu nivel con movimiento.ponVoz).
+struct ClubsGrabarEncima: View {
+    @ObservedObject var control: ClubsGrabarControl
+    let yo: ClubsPersona?
+
+    var body: some View {
+        if control.grabando {
+            GeometryReader { g in
+                let geo = ClubsOrbitasReglas.geometria(ancho: Double(g.size.width), alto: Double(g.size.height))
+                ClubsGrabarCentro(control: control, yo: yo, diametro: CGFloat(geo.centro))
+                    .position(x: g.size.width / 2, y: g.size.height / 2)
+            }
+        }
+    }
+}
+
 /// Encima del centro, mientras grabas: tu cámara (o tu cara si es solo audio) en el círculo, «REC», «Tú 0:03 / 10 s» debajo y
 /// el botón para girar la cámara. El círculo crece un poco con tu voz (el nivel de la envolvente, sin reloj propio).
 struct ClubsGrabarCentro: View {
     typealias G = ClubsGrabarReglas
     @ObservedObject var control: ClubsGrabarControl
     let yo: ClubsPersona?
-    let lado: CGFloat
+    let diametro: CGFloat
     @Environment(\.colorScheme) private var esquema
     @Environment(\.accessibilityReduceMotion) private var sinMovimiento
 
@@ -312,7 +330,7 @@ struct ClubsGrabarCentro: View {
             let oscuro = esquema == .dark
             let fondo = ClubsTema.fondo(oscuro)
             let t = Tema.tintas(sobre: fondo)
-            let d = lado * ClubsTema.centro
+            let d = diametro
             let coral = Tema.color(TemaReglas.coral)
             ZStack {
                 Group {
