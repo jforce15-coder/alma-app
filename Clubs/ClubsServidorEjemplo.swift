@@ -1,0 +1,274 @@
+import Foundation
+
+/// EL GRUPO DE EJEMPLO (fase 1 de Clubs; Hub Decisión 067, supuesto S2 del spec): el grupo «Boxeo de los martes» del banco v2
+/// que Juan aprobó, con sus 18 personas dibujadas y sus nombres inventados, sus notas, sus Moments y la reunión que acordaron.
+/// Vive solo en el teléfono, en memoria: nada va a la red. Lo que grabes en él va a una carpeta privada fuera de iCloud
+/// (carpetaLista) y se borra al salir de Clubs (cerrar). Nada de personas reales: la prueba (Pruebas/ClubsModelo) revisa que
+/// todo nombre esté en nombresInventados y que no haya correos ni teléfonos.
+/// Lo de adentro es sincrónico (…Ahora) y se prueba solo; lo de ClubsServidor lo envuelve.
+final class ClubsServidorEjemplo: ClubsServidor {
+    static let grupoId = "ejemplo-boxeo"
+    static let nombreGrupo = "Boxeo de los martes"
+    /// Todos los nombres que pueden salir en el ejemplo (inventados, del banco v2).
+    static let nombresInventados: Set<String> = [
+        "Tomás", "Lucía", "Emilio", "Abril", "Tú", "Nico", "Vera", "Santi", "Marta", "Joel", "Iván", "Paula", "Hugo", "Elsa",
+        "Teo", "Noa", "Dani", "Lola", "Mara", "Gael", "Inés"
+    ]
+
+    let esEjemplo = true
+    private(set) var grupo: ClubsGrupo
+    private(set) var notas: [ClubsNota]
+    private(set) var listaMoments: [ClubsMoment]
+    private(set) var laReunion: ClubsReunion?
+    /// Personas inventadas que pueden entrar al grupo (el «Simular › Entra alguien nuevo» del banco).
+    let porEntrar: [ClubsPersona]
+    let resumenLineas: [String]
+    /// Donde queda lo que grabas en el ejemplo (fuera de iCloud); se borra al cerrar.
+    let carpeta: URL
+    private var cuenta = 0
+
+    init(ahora: Date = Date(), carpeta: URL? = nil) {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        self.carpeta = carpeta ?? base.appendingPathComponent("ClubsEjemplo", isDirectory: true)
+        let entro = ahora.addingTimeInterval(-30 * 86400)
+        let personas = Self.semillas.map { $0.persona(entro: entro) }
+        grupo = ClubsGrupo(id: Self.grupoId, nombre: Self.nombreGrupo, anfitrion: "tomas", personas: personas, esEjemplo: true,
+                           version: ClubsModelo.version)
+        porEntrar = Self.nuevos.map { $0.persona(entro: ahora) }
+        notas = Self.notasSemilla.enumerated().map { i, n in n.nota(numero: i + 1, ahora: ahora) }
+        listaMoments = Self.momentsSemilla.enumerated().map { i, m in
+            ClubsMoment(id: String(format: "m%02d", i + 1), de: m.de, titulo: m.titulo, creado: ahora.addingTimeInterval(-m.horas * 3600),
+                        dibujo: m.dibujo, archivo: nil, visto: m.visto)
+        }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: ClubsReunionReglas.zonaDeFabrica) ?? TimeZone.current
+        let martes = cal.nextDate(after: ahora, matching: DateComponents(hour: 19, minute: 0, weekday: 3), matchingPolicy: .nextTime)
+        laReunion = ClubsReunion(titulo: "Entrenamiento de boxeo", lugar: "Gimnasio del parque",
+                                 cuando: martes ?? ahora.addingTimeInterval(2 * 86400), zona: ClubsReunionReglas.zonaDeFabrica)
+        resumenLineas = [
+            "Entrenan el martes a las 7:00 pm, en el gimnasio del parque.",
+            "Van Tomás, Lucía, Emilio, Abril y Santi. Faltan Nico y Vera.",
+            "Lucía lleva el saco nuevo, Vera las vendas y Emilio el agua.",
+            "Tomás, Lucía, Abril, Paula y Hugo tienen Moments que no has visto."
+        ]
+    }
+
+    // MARK: - Lo de adentro (sincrónico, se prueba solo)
+
+    func fichasAhora() -> [ClubsFicha] { [ClubsFicha(grupo: grupo, nuevas: notas.filter { !$0.vista }.count)] }
+
+    func historiasAhora(desde: Date?) -> [ClubsNota] {
+        let todas = notas.sorted { $0.creada < $1.creada }
+        guard let d = desde else { return todas }
+        return todas.filter { $0.creada > d }
+    }
+
+    /// Mi nota entra al grupo como mía, ya oída, con un id nuevo y nunca más larga que el tope de grabar.
+    func mandarAhora(_ nota: ClubsNota, ahora: Date = Date()) -> ClubsNota {
+        cuenta += 1
+        var n = nota
+        n.id = "yo-\(cuenta)"
+        n.de = grupo.yo?.id ?? "tu"
+        n.creada = ahora
+        n.duracion = min(ClubsGrabarReglas.tope, max(0, n.duracion))
+        n.vista = true
+        notas.append(n)
+        return n
+    }
+
+    func borrarAhora(_ id: String) throws {
+        guard let i = notas.firstIndex(where: { $0.id == id }) else { throw ClubsFallo.noExiste }
+        let yo = grupo.yo
+        guard notas[i].de == yo?.id || yo?.esAnfitrion == true else { throw ClubsFallo.noTeToca }
+        notas.remove(at: i)
+    }
+
+    func marcarOidasAhora(_ ids: [String]) {
+        for i in notas.indices where ids.contains(notas[i].id) { notas[i].vista = true }
+    }
+
+    func marcarVistoAhora(_ id: String) {
+        for i in listaMoments.indices where listaMoments[i].id == id { listaMoments[i].visto = true }
+    }
+
+    /// La carpeta privada para lo que grabes en el ejemplo, creada y fuera de la copia de iCloud.
+    func carpetaLista() throws -> URL {
+        try FileManager.default.createDirectory(at: carpeta, withIntermediateDirectories: true)
+        var u = carpeta
+        var v = URLResourceValues()
+        v.isExcludedFromBackup = true
+        try u.setResourceValues(v)
+        return u
+    }
+
+    // MARK: - ClubsServidor
+
+    func grupos() async throws -> [ClubsFicha] { fichasAhora() }
+
+    func historias(grupo id: String, desde: Date?) async throws -> [ClubsNota] {
+        try revisar(id)
+        return historiasAhora(desde: desde)
+    }
+
+    func mandar(nota: ClubsNota, grupo id: String) async throws -> ClubsNota {
+        try revisar(id)
+        return mandarAhora(nota)
+    }
+
+    func borrar(nota: String, grupo id: String) async throws {
+        try revisar(id)
+        try borrarAhora(nota)
+    }
+
+    func marcarOidas(_ ids: [String], grupo id: String) async throws {
+        try revisar(id)
+        marcarOidasAhora(ids)
+    }
+
+    func moments(grupo id: String) async throws -> [ClubsMoment] {
+        try revisar(id)
+        return listaMoments
+    }
+
+    func marcarVisto(moment: String, grupo id: String) async throws {
+        try revisar(id)
+        marcarVistoAhora(moment)
+    }
+
+    func reunion(grupo id: String) async throws -> ClubsReunion? {
+        try revisar(id)
+        return laReunion
+    }
+
+    func invitar(grupo: String) async throws -> URL { throw ClubsFallo.soloConServidor }
+    func unirse(enlace: URL) async throws -> ClubsGrupo { throw ClubsFallo.soloConServidor }
+    func salir(grupo: String, borrarLoMio: Bool) async throws { throw ClubsFallo.soloConServidor }
+
+    func sacar(persona: String, grupo id: String) async throws {
+        try revisar(id)
+        throw grupo.yo?.esAnfitrion == true ? ClubsFallo.soloConServidor : ClubsFallo.noTeToca
+    }
+
+    func resumen(grupo id: String, desde: Date?) async throws -> ClubsResumen {
+        try revisar(id)
+        return ClubsResumen(lineas: resumenLineas, reunion: laReunion)
+    }
+
+    func cerrar() {
+        try? FileManager.default.removeItem(at: carpeta)
+    }
+
+    private func revisar(_ id: String) throws {
+        guard id == grupo.id else { throw ClubsFallo.noExiste }
+    }
+
+    // MARK: - Los datos inventados (del banco v2)
+
+    private struct Semilla {
+        let id: String, nombre: String
+        let piel: UInt32, pelo: UInt32, ropa: UInt32, fondo: UInt32
+        let peinado: ClubsCara.Peinado
+        var anfitrion = false
+        var yo = false
+
+        func persona(entro: Date) -> ClubsPersona {
+            ClubsPersona(id: id, nombre: nombre, color: ropa,
+                         cara: ClubsCara(piel: piel, pelo: pelo, ropa: ropa, fondo: fondo, peinado: peinado),
+                         entro: entro, esAnfitrion: anfitrion, soyYo: yo)
+        }
+    }
+
+    private static let semillas: [Semilla] = [
+        Semilla(id: "tomas", nombre: "Tomás", piel: 0xC68F6E, pelo: 0x3E3F3F, ropa: 0x3E3F3F, fondo: 0xE6D3C5, peinado: .barba, anfitrion: true),
+        Semilla(id: "lucia", nombre: "Lucía", piel: 0xF0CFB4, pelo: 0x5A4034, ropa: 0xE9826A, fondo: 0xEFDCCB, peinado: .largo),
+        Semilla(id: "emilio", nombre: "Emilio", piel: 0xA8704F, pelo: 0x2E2C2B, ropa: 0xF5F3F0, fondo: 0xD8D4CE, peinado: .rizos),
+        Semilla(id: "abril", nombre: "Abril", piel: 0xE0B091, pelo: 0x2E2C2B, ropa: 0x6F6867, fondo: 0xE3C9B8, peinado: .mono),
+        Semilla(id: "tu", nombre: "Tú", piel: 0xE0B091, pelo: 0x5A4034, ropa: 0x3E3F3F, fondo: 0xF5F3F0, peinado: .corto, yo: true),
+        Semilla(id: "nico", nombre: "Nico", piel: 0xF0CFB4, pelo: 0xB08A5E, ropa: 0x938B8A, fondo: 0xEAD9C6, peinado: .gorra),
+        Semilla(id: "vera", nombre: "Vera", piel: 0x8A5A3F, pelo: 0x2E2C2B, ropa: 0xF5F3F0, fondo: 0xD9C2B4, peinado: .rizos),
+        Semilla(id: "santi", nombre: "Santi", piel: 0xC68F6E, pelo: 0x6F6867, ropa: 0xE9826A, fondo: 0xCFC6BD, peinado: .corto),
+        Semilla(id: "marta", nombre: "Marta", piel: 0xF0CFB4, pelo: 0x8A5A3F, ropa: 0x8FA5C8, fondo: 0xE6D8CB, peinado: .largo),
+        Semilla(id: "joel", nombre: "Joel", piel: 0x8A5A3F, pelo: 0x2E2C2B, ropa: 0xE3A47F, fondo: 0xDCD3C9, peinado: .corto),
+        Semilla(id: "ivan", nombre: "Iván", piel: 0xE0B091, pelo: 0x3E3F3F, ropa: 0x5F7BA8, fondo: 0xE9DED2, peinado: .barba),
+        Semilla(id: "paula", nombre: "Paula", piel: 0xC68F6E, pelo: 0x2E2C2B, ropa: 0xD99AA0, fondo: 0xEFDCCB, peinado: .mono),
+        Semilla(id: "hugo", nombre: "Hugo", piel: 0xA8704F, pelo: 0x2E2C2B, ropa: 0xF5F3F0, fondo: 0xCFC6BD, peinado: .rizos),
+        Semilla(id: "elsa", nombre: "Elsa", piel: 0xE0B091, pelo: 0x5A4034, ropa: 0x6F6867, fondo: 0xE6D3C5, peinado: .mono),
+        Semilla(id: "teo", nombre: "Teo", piel: 0xE0B091, pelo: 0x6F6867, ropa: 0x938B8A, fondo: 0xEAD9C6, peinado: .corto),
+        Semilla(id: "noa", nombre: "Noa", piel: 0xF0CFB4, pelo: 0x8A5A3F, ropa: 0xE9826A, fondo: 0xD8D4CE, peinado: .rizos),
+        Semilla(id: "dani", nombre: "Dani", piel: 0xC68F6E, pelo: 0x3E3F3F, ropa: 0x938B8A, fondo: 0xEAD9C6, peinado: .gorra),
+        Semilla(id: "lola", nombre: "Lola", piel: 0x8A5A3F, pelo: 0x2E2C2B, ropa: 0xF5F3F0, fondo: 0xE3C9B8, peinado: .largo)
+    ]
+
+    private static let nuevos: [Semilla] = [
+        Semilla(id: "mara", nombre: "Mara", piel: 0xE0B091, pelo: 0xB08A5E, ropa: 0x8FB38C, fondo: 0xEFDCCB, peinado: .largo),
+        Semilla(id: "gael", nombre: "Gael", piel: 0xA8704F, pelo: 0x2E2C2B, ropa: 0xC9705E, fondo: 0xDCD3C9, peinado: .corto),
+        Semilla(id: "ines", nombre: "Inés", piel: 0xF0CFB4, pelo: 0x3E3F3F, ropa: 0xA9A4CC, fondo: 0xE6D3C5, peinado: .mono)
+    ]
+
+    private struct NotaSemilla {
+        let de: String
+        let minutos: Double
+        let tipo: ClubsTipoNota
+        let texto: String
+        var dibujo: String? = nil
+        var vista = true
+
+        func nota(numero: Int, ahora: Date) -> ClubsNota {
+            let dur = tipo.suena ? ClubsServidorEjemplo.duracion(texto) : 0
+            return ClubsNota(id: String(format: "n%02d", numero), de: de, tipo: tipo, creada: ahora.addingTimeInterval(-minutos * 60),
+                             duracion: dur, envolvente: tipo.suena ? ClubsServidorEjemplo.envolvente(duracion: dur, semilla: numero) : [],
+                             texto: texto, archivo: nil, dibujo: dibujo, vista: vista)
+        }
+    }
+
+    private static let notasSemilla: [NotaSemilla] = [
+        NotaSemilla(de: "paula", minutos: 8000, tipo: .video, texto: "Hola a todos. Soy nueva en el boxeo y me encantaría aprender con ustedes."),
+        NotaSemilla(de: "ivan", minutos: 7000, tipo: .video, texto: "Bienvenidos al grupo. Aquí nos ponemos de acuerdo para entrenar cada semana."),
+        NotaSemilla(de: "joel", minutos: 6000, tipo: .voz, texto: "¿Alguien tiene vendas de sobra? Las mías ya no aguantan otro entrenamiento."),
+        NotaSemilla(de: "marta", minutos: 5000, tipo: .video, texto: "Esta semana no puedo, pero el próximo martes cuenten conmigo."),
+        NotaSemilla(de: "tomas", minutos: 4400, tipo: .video, texto: "Buenas. ¿Quién se apunta a entrenar esta semana? Yo puedo casi todos los días."),
+        NotaSemilla(de: "lucia", minutos: 4300, tipo: .video, texto: "Yo sí. Ya me llegó el saco nuevo, lo llevo para que lo probemos todos."),
+        NotaSemilla(de: "lucia", minutos: 4200, tipo: .moment, texto: "El saco nuevo", dibujo: "saco"),
+        NotaSemilla(de: "emilio", minutos: 1500, tipo: .voz, texto: "Cuenten conmigo. Solo díganme la hora y ahí estoy, con los guantes listos."),
+        NotaSemilla(de: "nico", minutos: 1400, tipo: .foto, texto: "Mis guantes, ya secos", dibujo: "guantes"),
+        NotaSemilla(de: "vera", minutos: 1300, tipo: .texto, texto: "Yo llevo las vendas."),
+        NotaSemilla(de: "abril", minutos: 300, tipo: .video, texto: "Yo puedo martes o jueves, después de las seis. Antes salgo tarde del trabajo.", vista: false),
+        NotaSemilla(de: "santi", minutos: 180, tipo: .voz, texto: "El martes me queda perfecto. ¿En el gimnasio del parque, como la otra vez?", vista: false),
+        NotaSemilla(de: "santi", minutos: 175, tipo: .foto, texto: "Así está el gimnasio hoy", dibujo: "gimnasio", vista: false),
+        NotaSemilla(de: "tomas", minutos: 120, tipo: .video, texto: "Entonces queda así: martes a las siete, en el gimnasio del parque. ¡Nos vemos!", vista: false),
+        NotaSemilla(de: "emilio", minutos: 40, tipo: .voz, texto: "Listo, ahí estaré. Llevo agua para todos y una cuerda extra.", vista: false)
+    ]
+
+    private static let momentsSemilla: [(de: String, dibujo: String, titulo: String, horas: Double, visto: Bool)] = [
+        ("tomas", "gimnasio", "Así quedó el gimnasio", 3, false), ("tomas", "guantes", "Guantes para prestar", 2, false),
+        ("lucia", "saco", "El saco nuevo, colgado", 6, false), ("lucia", "botella", "Lista para el martes", 1, false),
+        ("abril", "cuerda", "Calentando con la cuerda", 5, false), ("nico", "guantes", "Mis guantes, ya secos", 20, true),
+        ("paula", "corre", "Corrida de la mañana", 4, false), ("marta", "pesas", "Pesas antes del trabajo", 20, true),
+        ("hugo", "sombra", "Mi sombra de hoy", 2, false), ("teo", "botella", "Agua y a dormir", 20, true)
+    ]
+
+    /// Cuánto dura una nota dicha en voz alta (unas 2,6 palabras por segundo), nunca más que el tope de grabar.
+    static func duracion(_ texto: String) -> Double {
+        let palabras = texto.split(separator: " ").count
+        return min(ClubsGrabarReglas.tope, max(1.2, Double(palabras) * 0.38 + 0.6))
+    }
+
+    /// Una envolvente inventada pero con forma de voz: unas 4 sílabas por segundo, frases que suben y bajan, entra y sale suave.
+    static func envolvente(duracion: Double, semilla: Int) -> [Float] {
+        let porSegundo = Double(ClubsModelo.envolventePorSegundo)
+        let n = max(0, Int((duracion * porSegundo).rounded()))
+        let s = Double(semilla)
+        var e: [Float] = []
+        e.reserveCapacity(n)
+        for k in 0..<n {
+            let t = Double(k) / porSegundo
+            let silaba = 0.5 + 0.5 * sin(t * 2 * Double.pi * 4.2 + s)
+            let frase = 0.75 + 0.25 * sin(t * 2 * Double.pi * 0.45 + s * 0.7)
+            let entra = min(1, t / 0.15)
+            let sale = min(1, max(0, duracion - t) / 0.25)
+            let nivel = min(1, max(0, 0.12 + 0.78 * silaba * frase)) * entra * sale
+            e.append(Float(nivel))
+        }
+        return e
+    }
+}

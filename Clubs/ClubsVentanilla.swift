@@ -1,0 +1,39 @@
+import Foundation
+
+/// LA VENTANILLA DE CLUBS (Hub Decisiones 065 y 067): la lista corta de preguntas y pedidos que Clubs le hace a la app donde
+/// está, en vez de meter la mano en lo suyo. Dentro de Alma la contesta Alma/ClubsEnAlma.swift con todo lo de Alma (la
+/// llamada, quién tiene el audio, la Guía de camino); el día que Clubs sea app aparte, la contesta esa app con lo mínimo.
+/// Todo tiene un valor de fábrica que no hace nada (ClubsVentanillaVacia): así Clubs se compila solo con el Núcleo común.
+///   · volverA: el nombre del botón para salir de Clubs («‹ ALMA»); nil = no hay a dónde volver (la app aparte).
+///   · puedoSonar: si hay una llamada con Alma, las notas no suenan (supuesto S11 del spec).
+///   · tomarAudio / soltarAudio: pedir y soltar el audio para que suene una nota (dentro de Alma, quien tiene el audio).
+///   · guiar(lugar:): llévame a la Reunión del grupo (dentro de Alma, la Guía de camino).
+///   · quienSoy: el nombre y el color de quien usa Clubs.
+///   · pase: el pase para hablar con el servidor de Clubs (fase 2; hoy, nil).
+///   · avisar: un aviso corto de una línea (dentro de Alma, la isla).
+protocol ClubsVentanilla: AnyObject {
+    var volverA: String? { get }
+    func puedoSonar() -> Bool
+    func tomarAudio(_ listo: @escaping (Bool) -> Void)
+    func soltarAudio()
+    func guiar(lugar: String)
+    func quienSoy() -> ClubsYo?
+    func pase(_ listo: @escaping (String?) -> Void)
+    func avisar(_ texto: String)
+}
+
+extension ClubsVentanilla {
+    var volverA: String? { nil }
+    func puedoSonar() -> Bool { true }
+    func tomarAudio(_ listo: @escaping (Bool) -> Void) { listo(true) }
+    func soltarAudio() {}
+    func guiar(lugar: String) {}
+    func quienSoy() -> ClubsYo? { nil }
+    func pase(_ listo: @escaping (String?) -> Void) { listo(nil) }
+    func avisar(_ texto: String) {}
+}
+
+/// La Ventanilla de fábrica: no hace nada (la prueba del módulo y la app aparte de mañana).
+final class ClubsVentanillaVacia: ClubsVentanilla {
+    init() {}
+}

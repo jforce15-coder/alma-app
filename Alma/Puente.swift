@@ -70,6 +70,8 @@ import WebKit
 ///                                              desde { x, y, r, w, h } (mantener la Cámara de la Barra del inicio o deslizarla
 ///                                              hacia arriba; Hub Decisión 064), abre en Moments con el Morph: el botón se
 ///                                              convierte en el obturador (MorphCamaraReglas.swift). Sin eso, abre como siempre.
+///   { accion: "clubs" }                    → Clubs a pantalla completa (Clubs/ClubsVista.swift con la Ventanilla de Alma,
+///                                              Alma/ClubsEnAlma.swift; Hub Decisión 067)
 ///   { accion: "archivar", tareas, resto }  → Archivar en la isla (Hub Decisión 061): un destello llegó a la isla de Los 4; el iPhone lo
 ///                                              siente con un toque suave por destello (Archivar.swift, ArchivarReglas)
 /// Solo responde a páginas de hub.spacioam.com.
@@ -222,6 +224,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
                 UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.8)   // el golpecito lo da la app al recibirlo
             }
             NotificationCenter.default.post(name: .abrirCamara, object: morph)
+        case "clubs":   // menú de Alma → «Clubs» (Hub Decisión 067): el módulo Clubs a pantalla completa (Alma/ClubsEnAlma.swift)
+            NotificationCenter.default.post(name: .abrirClubs, object: nil)
         case "vocesLocales":   // Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift): Kokoro o el iPhone para Claudio y Maricarmen
             NotificationCenter.default.post(name: .abrirVocesLocales, object: nil)
         case "anilloBle":   // Ajustes → Alma con el anillo → «Diagnóstico del anillo (Bluetooth)» (DiagnosticoAnillo.swift): pantalla nativa

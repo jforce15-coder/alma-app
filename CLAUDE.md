@@ -10,3 +10,6 @@ docs/PIRAMIDE.md de Hub-Spacioam (si no está en la sesión, en GitHub: jforce15
   si tocas llaves, la sesión, permisos o lo que se manda al Hub; `actualizador-docs` si cambia una función o un concepto;
   `/verify` antes de abrir el PR (`python3 -I .github/revisar-local.py` y el check «TestFlight»; pega su bloque en la
   Evidencia); `/learn` al cerrar una corrección de Juan.
+- **Módulos que también son apps aparte** (Decisión 065 y 067 del Hub): Clubs vive en `Clubs/` y no importa nada de `Alma/`
+  fuera del núcleo común (tema, roca, audio); habla con Alma solo por `ClubsVentanilla` (en Alma: `Alma/ClubsEnAlma.swift`) y
+  con los datos solo por `ClubsServidor` (fase 1: `ClubsServidorEjemplo`, grupo de ejemplo sin red). Lo cuida «Probar Clubs».

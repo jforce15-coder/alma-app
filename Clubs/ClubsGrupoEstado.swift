@@ -1,0 +1,41 @@
+import SwiftUI
+
+/// Lo que se sabe de un Grupo privado abierto: sus notas, sus Moments y su reunión. Lo comparten las piezas de la pantalla
+/// del grupo (el centro, las órbitas, la cola, grabar, los Moments, la reunión). Lo que cambia la pantalla pasa en el hilo
+/// principal (los métodos @MainActor).
+final class ClubsGrupoEstado: ObservableObject {
+    let servidor: ClubsServidor
+    let ventanilla: ClubsVentanilla
+    @Published var grupo: ClubsGrupo
+    /// Las historias del grupo, de lo más viejo a lo más nuevo.
+    @Published var notas: [ClubsNota] = []
+    @Published var moments: [ClubsMoment] = []
+    @Published var reunion: ClubsReunion?
+    @Published var cargando = true
+    /// Un aviso de una línea (algo no se pudo).
+    @Published var aviso: String?
+    /// La persona cuyos Moments se están mirando (T5).
+    @Published var momentsDe: ClubsPersona?
+
+    init(grupo: ClubsGrupo, servidor: ClubsServidor, ventanilla: ClubsVentanilla) {
+        self.grupo = grupo
+        self.servidor = servidor
+        self.ventanilla = ventanilla
+    }
+
+    var nuevas: Int { notas.filter { !$0.vista }.count }
+
+    @MainActor
+    func cargar() async {
+        do {
+            notas = try await servidor.historias(grupo: grupo.id, desde: nil)
+            moments = try await servidor.moments(grupo: grupo.id)
+            reunion = try await servidor.reunion(grupo: grupo.id)
+        } catch let f as ClubsFallo {
+            aviso = f.texto
+        } catch {
+            aviso = "No se pudo abrir el grupo."
+        }
+        cargando = false
+    }
+}

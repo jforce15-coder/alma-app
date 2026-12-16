@@ -1866,6 +1866,70 @@ jobs:
           xcrun swiftc Alma/CamaraReglas.swift Alma/RecopiladoReglas.swift Pruebas/Recopilado/main.swift -o /tmp/recopilado
           /tmp/recopilado
 
+      # CLUBS › GRUPO PRIVADO (Juan, 16-dic-2026: «Ahorita desarrollemos»; Hub Decisiones 065 y 067). Clubs es el primer Módulo
+      # en su carpeta (Clubs/): solo usa el Núcleo común y pide lo de Alma por su Ventanilla (Alma/ClubsEnAlma.swift la contesta).
+      # Aquí: que no nombre las tripas de Alma ni de otro módulo, una sola roca (nada de dibujar otra), red solo en
+      # ClubsServidorNube (fase 2), una sola sesión de cámara (ClubsGrabador, T3) y nada a Fotos, el micrófono por TapSeguro,
+      # el tope de 10 s solo en ClubsGrabarReglas.tope, la entrada desde Alma, cada regla con su prueba y, la prueba de verdad,
+      # que Clubs/ compile SOLO con el Núcleo común (swiftc -typecheck con el SDK del iPhone).
+      - name: Probar Clubs
+        if: env.SUBIR != 'true'
+        run: |
+          PISTA="pídelo por la Ventanilla (Clubs/ClubsVentanilla.swift, contestada en Alma/ClubsEnAlma.swift) o bájalo al Núcleo común (Hub Decisión 065)"
+          sincom() { grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; }
+          if grep -rnwE 'Puente|VozNativa|AgenteVoz|RocaAlma|Navegador|ContentView|ModoCalle|LosCuatro[A-Za-z]*|IslaActividades|CamaraVista|CamaraEnVivo|GuiaCamino|Llave[A-Za-z]*|SesionAudio|SpotifyAlma|PushAlma|ClubsEnAlma' Clubs | sincom | grep .; then
+            echo "::error::Clubs es un Módulo: no nombra las tripas de Alma ni de otro módulo (una sola roca: nada de otra roca; el centro usa la cuenta de RocaPulso y RocaBrillo). $PISTA."; exit 1
+          fi
+          if grep -rnE 'URLSession|URLRequest|https?://|WKWebView' Clubs | grep -v '^Clubs/ClubsServidorNube[.]swift:' | sincom | grep .; then
+            echo "::error::La red de Clubs vive solo en ClubsServidorNube (fase 2): el resto habla con el protocolo ClubsServidor."; exit 1
+          fi
+          if grep -rn 'AVCaptureSession()' Clubs | grep -v '^Clubs/ClubsGrabador[.]swift:' | grep .; then
+            echo "::error::Clubs tiene una sola sesión de cámara (con voz), en ClubsGrabador (T3); la Cámara de Alma no se usa ni se toca."; exit 1
+          fi
+          GRAB="Clubs/ClubsGrabador"
+          if [ -f "${GRAB}.swift" ] && [ "$(grep -c 'AVCaptureSession()' "${GRAB}.swift")" -gt 1 ]; then
+            echo "::error::Una sola sesión de cámara en Clubs (ClubsGrabador)."; exit 1
+          fi
+          if grep -rnE 'PHPhotoLibrary|UIImageWriteToSavedPhotosAlbum|UISaveVideoAtPathToSavedPhotosAlbum|installTap|Keychain|SecItem|sa_auth|script[.]google' Clubs | sincom | grep .; then
+            echo "::error::En Clubs nada va a Fotos, el micrófono se escucha por TapSeguro (pídelo por la Ventanilla) y no hay llaves ni sesión de Alma. $PISTA."; exit 1
+          fi
+          grep -qE '^    static let tope: Double = 10$' Clubs/ClubsGrabarReglas.swift \
+            || { echo "::error file=Clubs/ClubsGrabarReglas.swift::Una nota dura lo que la persona grabe, con tope de 10 s (Juan, 16-dic-2026): ClubsGrabarReglas.tope = 10."; exit 1; }
+          if grep -rnE '(let|var) tope\b' Clubs | grep -v '^Clubs/ClubsGrabarReglas[.]swift:' | sincom | grep .; then
+            echo "::error::El tope de una nota vive solo en ClubsGrabarReglas.tope: úsalo, no escribas otro."; exit 1
+          fi
+          # La entrada desde Alma: el menú ({ accion: "clubs" }), alma://clubs y «clubs» en el estado (el Hub la muestra solo así).
+          grep -q 'case "clubs":' Alma/Puente.swift && grep -q 'host?.lowercased() == "clubs"' Alma/AlmaApp.swift \
+            && grep -q '"clubs": true' Alma/VozNativa.swift && grep -q 'ClubsVista(ventanilla: ClubsEnAlma.shared)' Alma/ContentView.swift \
+            || { echo "::error file=Alma/ClubsEnAlma.swift::Clubs se abre desde el menú (Puente: case clubs), con alma://clubs (AlmaApp) y la app lo avisa en su estado (\"clubs\": true en VozNativa); ContentView lo pone a pantalla completa con la Ventanilla de Alma."; exit 1; }
+          awk '/^  Alma:/{f=1;next} f&&/^  [A-Za-z]/{f=0} f' project.yml | grep -qE '^      - Clubs$' \
+            || { echo "::error file=project.yml::El target Alma compila la carpeta Clubs (sources: - Clubs)."; exit 1; }
+          # Cada regla de Clubs con su prueba, nombrada aquí.
+          for f in Clubs/*Reglas[.]swift; do
+            algo="$(basename "$f" | sed -E 's/^Clubs//; s/Reglas[.]swift$//')"
+            prueba="Pruebas/Clubs${algo}/main"
+            [ -f "${prueba}.swift" ] && grep -q "${prueba}[.]swift" .github/workflows/testflight.yml \
+              || { echo "::error file=$f::Cada regla de Clubs lleva su prueba (${prueba}.swift) y se compila en «Probar Clubs»."; exit 1; }
+          done
+          NUCLEO="Alma/TemaReglas.swift Alma/Tema.swift Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/AudioCalle.swift Alma/SesionAudioReglas.swift"
+          for f in $NUCLEO; do [ -f "$f" ] || { echo "::error::Falta $f del Núcleo común de Clubs."; exit 1; }; done
+          # La prueba de verdad: Clubs/ con el Núcleo común y una Ventanilla de prueba, nada más. Si no compila: $PISTA.
+          xcrun --sdk iphonesimulator swiftc -typecheck -target arm64-apple-ios17.0-simulator Clubs/*.swift $NUCLEO Pruebas/ClubsModulo/main.swift
+          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsServidor.swift Clubs/ClubsServidorEjemplo.swift Clubs/ClubsGrabarReglas.swift Clubs/ClubsReunionReglas.swift Pruebas/ClubsModelo/main.swift -o /tmp/clubs-modelo
+          /tmp/clubs-modelo
+          xcrun swiftc Clubs/ClubsGrabarReglas.swift Pruebas/ClubsGrabar/main.swift -o /tmp/clubs-grabar
+          /tmp/clubs-grabar
+          xcrun swiftc Clubs/ClubsOrbitasReglas.swift Pruebas/ClubsOrbitas/main.swift -o /tmp/clubs-orbitas
+          /tmp/clubs-orbitas
+          xcrun swiftc Clubs/ClubsCentroReglas.swift Pruebas/ClubsCentro/main.swift -o /tmp/clubs-centro
+          /tmp/clubs-centro
+          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsColaReglas.swift Pruebas/ClubsCola/main.swift -o /tmp/clubs-cola
+          /tmp/clubs-cola
+          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsMomentsGrupoReglas.swift Pruebas/ClubsMomentsGrupo/main.swift -o /tmp/clubs-moments-grupo
+          /tmp/clubs-moments-grupo
+          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsReunionReglas.swift Pruebas/ClubsReunion/main.swift -o /tmp/clubs-reunion
+          /tmp/clubs-reunion
+
       - name: Generar el proyecto (XcodeGen)
         run: |
           brew install xcodegen
