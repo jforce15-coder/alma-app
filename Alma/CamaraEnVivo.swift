@@ -32,7 +32,12 @@ import UIKit
 ///     mira el ISO y la exposición (KVO) y, si la cámara llega a su tope, baja de 240 a 120 cuadros y luego a 60 sin rehacer
 ///     la sesión (MomentoImagenReglas.divisorParaLuz); con luz vuelve a 240. Nunca mientras graba. El Moment se lleva el zoom
 ///     y la luz con que se grabó (MomentoImagenReglas.Toma) para su imagen propia al armarlo.
-final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, AVCaptureFileOutputRecordingDelegate {
+///   · Moments te dice qué grabar (Moments v3, T6; Juan, 16-dic-2026: «Alma se va a la Island bar y desde ahí da sus
+///     recomendaciones», como el Modo creador): en Moments la sesión lleva además una salida de cuadros. Alma mira 2 por
+///     segundo y ninguno mientras se graba (MomentsConsejo.swift, MomentsConsejoReglas.tocaMirar); los cuadros se miran en el
+///     teléfono y se sueltan. El consejo sale en la isla, encima de la Cámara (MomentsConsejoIsla).
+final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, AVCaptureFileOutputRecordingDelegate,
+                          AVCaptureVideoDataOutputSampleBufferDelegate {
     typealias M = MomentsReglas
     typealias G = CamaraGiroReglas
     typealias O = ObturadorReglas
@@ -52,7 +57,8 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     /// El tipo con que abre la cámara la próxima vez (alma://camara?tipo=moments, el control «Moment» del Centro de control,
     /// ControlesReglas): la vista lo toma una vez al aparecer (o al volver a pedirse con la cámara ya abierta).
     static var tipoAlAbrir: M.Tipo?
-    @Published private(set) var grabando = false
+    /// Al empezar a grabar Alma calla y deja de mirar (T6); al terminar puede volver.
+    @Published private(set) var grabando = false { didSet { if grabando != oldValue { consejo.grabando(grabando) } } }
     @Published private(set) var desde: Date?
     @Published private(set) var zoomVisible: Double = 1
     @Published private(set) var marcas: [Double] = [1, 2]
@@ -67,6 +73,12 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     private let cola = DispatchQueue(label: "alma.camara.envivo", qos: .userInitiated)
     private let salidaFoto = AVCapturePhotoOutput()
     private let salidaVideo = AVCaptureMovieFileOutput()
+    /// Moments te dice qué grabar (T6): lo que Alma aconseja desde la isla y la salida de cuadros con que mira (solo en
+    /// Moments). Si la cámara falla con esa salida puesta, se quita y no vuelve: grabar el Moment va primero.
+    let consejo = MomentsConsejo()
+    private let salidaCuadros = AVCaptureVideoDataOutput()
+    private let colaCuadros = DispatchQueue(label: "alma.camara.consejo", qos: .utility)
+    private var cuadrosNegados = false   // en la cola
 
     // En la cola.
     private var configurada = false
@@ -107,6 +119,8 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     override init() {
         super.init()
         sesion.automaticallyConfiguresApplicationAudioSession = false   // sin micrófono: la sesión de audio no se toca
+        salidaCuadros.alwaysDiscardsLateVideoFrames = true   // Alma mira 2 cuadros por segundo: los que llegan tarde se sueltan
+        salidaCuadros.setSampleBufferDelegate(self, queue: colaCuadros)
         let nc = NotificationCenter.default
         avisos.append(nc.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: sesion, queue: .main) { [weak self] _ in
             self?.aviso = "La cámara se pausó: otra parte del teléfono la está usando."
@@ -116,7 +130,10 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         })
         avisos.append(nc.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: sesion, queue: .main) { [weak self] _ in
             guard let self else { return }
-            self.cola.async { if !self.sesion.isRunning { self.sesion.startRunning() } }
+            self.cola.async {
+                self.quitarCuadros()
+                if !self.sesion.isRunning { self.sesion.startRunning() }
+            }
         })
     }
 
@@ -327,6 +344,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     private var giroDe: String?
 
     private func girarPrevia(_ a: Double) {
+        if let x = G.angulo(a) { consejo.girar(x) }   // Alma sabe qué es izquierda y derecha en la pantalla (T6)
         guard let x = G.angulo(a), let con = vistaPrevia?.capa.connection, con.isVideoRotationAngleSupported(CGFloat(x)) else { return }
         con.videoRotationAngle = CGFloat(x)
     }
@@ -371,6 +389,13 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         } else {
             if sesion.outputs.contains(salidaFoto) { sesion.removeOutput(salidaFoto) }
             if !sesion.outputs.contains(salidaVideo), sesion.canAddOutput(salidaVideo) { sesion.addOutput(salidaVideo) }
+        }
+        // Moments te dice qué grabar (T6): la salida de cuadros vive solo en Moments, después de la de video (que manda). Si la
+        // sesión no la deja convivir con ella, Alma no aconseja y la Cámara queda como antes.
+        if t == .moments && !cuadrosNegados {
+            if !sesion.outputs.contains(salidaCuadros), sesion.canAddOutput(salidaCuadros) { sesion.addOutput(salidaCuadros) }
+        } else if sesion.outputs.contains(salidaCuadros) {
+            sesion.removeOutput(salidaCuadros)
         }
         if entrada?.device.uniqueID != quiero.uniqueID, let nueva = try? AVCaptureDeviceInput(device: quiero) {
             if let vieja = entrada { sesion.removeInput(vieja) }
@@ -474,6 +499,16 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         }
     }
 
+    /// La cámara falló con la salida de cuadros de Alma puesta (T6): se quita y no vuelve mientras esta cámara viva. Grabar el
+    /// Moment va primero; sin esa salida, Alma solo deja de aconsejar. En la cola.
+    private func quitarCuadros() {
+        guard sesion.outputs.contains(salidaCuadros) else { return }
+        cuadrosNegados = true
+        sesion.beginConfiguration()
+        sesion.removeOutput(salidaCuadros)
+        sesion.commitConfiguration()
+    }
+
     /// El factor del dispositivo que equivale a ×1: con gran angular, donde entra el lente normal (2); sin él, 1.
     private static func factorNormal(_ dev: AVCaptureDevice) -> Double {
         guard dev.constituentDevices.contains(where: { $0.deviceType == .builtInUltraWideCamera }) else { return 1 }
@@ -499,6 +534,15 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
             return
         }
         DispatchQueue.main.async { self.alTerminar?(.foto(u)) }
+    }
+
+    /// Los cuadros para Alma (Moments te dice qué grabar, T6). Llegan en su cola a la velocidad de la cámara (hasta 240 por
+    /// segundo) y casi todos se sueltan aquí mismo: Alma mira 2 por segundo y ninguno mientras se graba (MomentsConsejo.toca →
+    /// MomentsConsejoReglas.tocaMirar). El cuadro se mira en el teléfono y se suelta: no se guarda ni sale de aquí.
+    func captureOutput(_ output: AVCaptureOutput, didOutput sb: CMSampleBuffer, from connection: AVCaptureConnection) {
+        let ahora = ProcessInfo.processInfo.systemUptime
+        guard consejo.toca(ahora), let pb = CMSampleBufferGetImageBuffer(sb) else { return }
+        consejo.mirar(pb, ahora: ahora)
     }
 
     func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo u: URL, from connections: [AVCaptureConnection]) {
@@ -590,6 +634,9 @@ struct CamaraEnVivoVista: View {
     @State private var efectosSoltado: Date?
 
     private var rollo: R.Rollo? { rollos.rollo(rolloId) }
+    /// Alma aconseja desde la isla (T6) solo con la Cámara en Moments, lista, sin grabar y sin nada encima (ni la revisión de
+    /// un Moment ni el Modo creador).
+    private var almaMira: Bool { camara.tipo == .moments && camara.lista && !camara.grabando && moment == nil && !creador }
     private var look: R.Look { rollo?.look ?? .calida }
 
     var body: some View {
@@ -605,6 +652,8 @@ struct CamaraEnVivoVista: View {
         }
         // Los efectos al grabar un Moment: una capa encima de todo (la onda cruza toda la pantalla), nunca en el archivo.
         .overlayPreferenceValue(PuntosEfectos.self) { p in efectos(p) }
+        // Moments te dice qué grabar (T6): Alma en la isla con su consejo, encima de la Cámara; calla al grabar.
+        .overlay { MomentsConsejoIsla(consejo: camara.consejo, enMoments: almaMira) }
         .background(EstiloCamara.negro.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .statusBarHidden(true)
