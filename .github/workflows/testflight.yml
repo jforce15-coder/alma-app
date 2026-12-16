@@ -1915,9 +1915,30 @@ jobs:
             echo "::error::Clubs tiene una sola sesión de cámara (con voz), en ClubsGrabador (T3); la Cámara de Alma no se usa ni se toca."; exit 1
           fi
           GRAB="Clubs/ClubsGrabador"
-          if [ -f "${GRAB}.swift" ] && [ "$(grep -c 'AVCaptureSession()' "${GRAB}.swift")" -gt 1 ]; then
-            echo "::error::Una sola sesión de cámara en Clubs (ClubsGrabador)."; exit 1
+          [ -f "${GRAB}.swift" ] && [ "$(grep -c 'AVCaptureSession()' "${GRAB}.swift")" -eq 1 ] \
+            || { echo "::error file=${GRAB}.swift::Una sola sesión de cámara en Clubs, con video y voz: AVCaptureSession() una vez y solo en ClubsGrabador (T3)."; exit 1; }
+          # Grabar (T3): el audio de la app lo pide la Ventanilla (dentro de Alma, SesionAudio con su Quien .clubs); la sesión de
+          # cámara no lo toca; el texto se escribe solo en el teléfono; el botón no es un Button (TactoClubs lee cada UITouch).
+          if grep -rnE 'AVAudioSession|AVAudioRecorder|AVAudioEngine' Clubs | sincom | grep .; then
+            echo "::error::Clubs no toca el audio de la app: pídelo por la Ventanilla (tomarAudio / soltarAudio). $PISTA."; exit 1
           fi
+          grep -q 'automaticallyConfiguresApplicationAudioSession = false' "${GRAB}.swift" \
+            && grep -q 'ventanilla.tomarAudio' Clubs/ClubsGrabarControl.swift && grep -q 'ventanilla.soltarAudio()' Clubs/ClubsGrabarControl.swift \
+            && grep -q 'SesionAudio.tomar(.clubs' Alma/ClubsEnAlma.swift && grep -q 'SesionAudio.soltar(.clubs)' Alma/ClubsEnAlma.swift \
+            || { echo "::error file=${GRAB}.swift::La cámara de Clubs no configura el audio (automaticallyConfiguresApplicationAudioSession = false): ClubsGrabarControl lo pide y lo suelta por la Ventanilla y Alma/ClubsEnAlma lo toma con SesionAudio (.clubs)."; exit 1; }
+          grep -q 'requiresOnDeviceRecognition = true' "${GRAB}.swift" && ! grep -rq 'requiresOnDeviceRecognition = false' Clubs \
+            && ! grep -rqE 'SFSpeechURLRecognitionRequest|URLSession' "${GRAB}.swift" \
+            || { echo "::error file=${GRAB}.swift::Lo que dices en una nota se escribe solo en el teléfono (requiresOnDeviceRecognition = true): la voz nunca sale."; exit 1; }
+          if awk '/^struct ClubsObturador/,/^}/' Clubs/ClubsGrabarVista.swift | grep -nE 'Button[ ({]|onTapGesture|onLongPressGesture'; then
+            echo "::error file=Clubs/ClubsGrabarVista.swift::El botón de grabar no es un Button ni un gesto de SwiftUI: lo toca TactoClubs (UIKit lee cada UITouch: mantener, deslizar para cancelar, soltar)."; exit 1
+          fi
+          grep -q 'TactoClubs(' Clubs/ClubsGrabarVista.swift && grep -q 'override func touchesBegan' Clubs/ClubsGrabarVista.swift \
+            && grep -q 'override func touchesCancelled' Clubs/ClubsGrabarVista.swift \
+            || { echo "::error file=Clubs/ClubsGrabarVista.swift::El botón de grabar lee cada UITouch con TactoClubs (apretar, mover, soltar y el toque cortado por iOS)."; exit 1; }
+          for k in NSCameraUsageDescription NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription; do
+            awk '/^  Alma:/{f=1;next} f&&/^  [A-Za-z]/{f=0} f' project.yml | grep -qE "^ +${k}:.*Clubs" \
+              || { echo "::error file=project.yml::${k} dice para qué usa Clubs la cámara, el micrófono y el texto de la voz (T3)."; exit 1; }
+          done
           if grep -rnE 'PHPhotoLibrary|UIImageWriteToSavedPhotosAlbum|UISaveVideoAtPathToSavedPhotosAlbum|installTap|Keychain|SecItem|sa_auth|script[.]google' Clubs | sincom | grep .; then
             echo "::error::En Clubs nada va a Fotos, el micrófono se escucha por TapSeguro (pídelo por la Ventanilla) y no hay llaves ni sesión de Alma. $PISTA."; exit 1
           fi
@@ -1953,8 +1974,10 @@ jobs:
           xcrun --sdk iphonesimulator swiftc -typecheck -target arm64-apple-ios17.0-simulator Clubs/*.swift $NUCLEO Pruebas/ClubsModulo/main.swift
           xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsServidor.swift Clubs/ClubsServidorEjemplo.swift Clubs/ClubsGrabarReglas.swift Clubs/ClubsReunionReglas.swift Pruebas/ClubsModelo/main.swift -o /tmp/clubs-modelo
           /tmp/clubs-modelo
-          xcrun swiftc Clubs/ClubsGrabarReglas.swift Pruebas/ClubsGrabar/main.swift -o /tmp/clubs-grabar
+          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsGrabarReglas.swift Pruebas/ClubsGrabar/main.swift -o /tmp/clubs-grabar
           /tmp/clubs-grabar
+          xcrun swiftc Clubs/ClubsTranscribirReglas.swift Pruebas/ClubsTranscribir/main.swift -o /tmp/clubs-transcribir
+          /tmp/clubs-transcribir
           xcrun swiftc Alma/RocaTokens.swift Clubs/ClubsModelo.swift Clubs/ClubsServidor.swift Clubs/ClubsServidorEjemplo.swift Clubs/ClubsGrabarReglas.swift Clubs/ClubsReunionReglas.swift Clubs/ClubsOrbitasReglas.swift Pruebas/ClubsOrbitas/main.swift -o /tmp/clubs-orbitas
           /tmp/clubs-orbitas
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Clubs/ClubsCentroReglas.swift Pruebas/ClubsCentro/main.swift -o /tmp/clubs-centro

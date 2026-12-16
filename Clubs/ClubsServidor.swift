@@ -35,6 +35,9 @@ protocol ClubsServidor: AnyObject {
     func sacar(persona: String, grupo: String) async throws
     /// El Resumen del grupo desde una fecha (la última visita).
     func resumen(grupo: String, desde: Date?) async throws -> ClubsResumen
+    /// La carpeta privada (fuera de iCloud) donde queda lo que grabas antes de mandarlo (T3). En la fase 1 no sale de ahí:
+    /// el de ejemplo la borra al cerrar.
+    func carpetaLista() throws -> URL
     /// Al cerrar Clubs: el de ejemplo borra lo que grabaste en él.
     func cerrar()
 }
