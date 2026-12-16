@@ -16,13 +16,73 @@ typealias O = ObturadorReglas
 
 revisa(O.maximo == 5, "un Moment dura hasta 5 s")
 revisa(O.esToqueCorto(0.2) && O.grabado(apretadoDurante: 0.2) == 0 && O.alSoltar(0.2) == .tirar, "un toque de 0,2 s no graba: la toma se tira")
-revisa(O.pulsaYManten == "Pulsa y mantén presionado", "tras el toque corto se ve «Pulsa y mantén presionado»")
+revisa(O.pulsaYManten == "Pulsa y mantén presionado" && O.avisoCorto(0.2) == O.pulsaYManten, "tras un toque se ve «Pulsa y mantén presionado»")
 revisa(cerca(O.grabado(apretadoDurante: 2), 2) && O.alSoltar(2) == .revisar, "mantener 2 s graba 2 s y abre la revisión")
 revisa(cerca(O.grabado(apretadoDurante: 7), 5), "mantener 7 s para en 5")
-revisa(!O.esToqueCorto(0.35) && O.esToqueCorto(0.349), "el toque corto es de menos de 0,35 s")
+revisa(!O.esToqueCorto(0.35) && O.esToqueCorto(0.349), "el toque es de menos de 0,35 s")
+// Presión mínima (Juan, 16-dic-2026: «Debe haber una presión mínima… para no tener videos que no sirven»): 1 s, en un solo lugar.
+revisa(O.minimo == 1.0 && O.minimo < O.maximo && O.minimo > O.toqueCorto, "la presión mínima es 1 s (el tope sigue en 5 s)")
+revisa(O.alSoltar(0.6) == .tirar && O.grabado(apretadoDurante: 0.99) == 0, "mantener 0,6 s o 0,99 s no deja Moment")
+revisa(O.avisoCorto(0.6) == "Mantén un poco más", "si mantuvo pero poco, el aviso amable: «Mantén un poco más»")
+revisa(O.alSoltar(1.0) == .revisar && cerca(O.grabado(apretadoDurante: 1.0), 1), "justo 1 s ya cuenta")
 revisa(O.fase(apretado: false, segundos: 3) == .suelto, "suelto, nada")
 revisa(O.fase(apretado: true, segundos: 0) == .grabando && O.fase(apretado: true, segundos: 4.9) == .grabando, "apretado graba desde el primer instante")
 revisa(O.fase(apretado: true, segundos: 5) == .lleno && O.fase(apretado: true, segundos: 6) == .lleno, "a los 5 s para solo aunque el dedo siga")
+
+// MARK: - Toda salida del dedo corta (Juan, 16-dic-2026: «Al momento que solté, siguió contando»)
+
+// La causa, reproducida: la cámara dice «grabando» (isRecording) en cuanto se le pide, antes de grabar de verdad. Mirar eso al
+// soltar mandaba el stop a una grabación que no había empezado y la cámara seguía hasta los 5 s. Con la Parada, el stop se
+// guarda y sale apenas la cámara avisa que empezó.
+var pa = O.Parada()
+revisa(!pa.parar(), "sin pedir grabar, soltar no para nada")
+pa.grabar()
+revisa(!pa.parar(), "soltar mientras la cámara arranca: todavía no hay a quién parar…")
+revisa(pa.empezoDeVerdad(), "…y apenas la cámara avisa que empezó, se para (el stop no se pierde)")
+pa.termino()
+pa.grabar()
+revisa(!pa.empezoDeVerdad(), "la cámara empieza y nadie ha soltado: sigue grabando")
+revisa(pa.parar(), "soltar con la cámara grabando de verdad: para ya")
+pa.termino()
+revisa(!pa.parar() && !pa.empezoDeVerdad(), "con el archivo cerrado, ni soltar ni un aviso tardío hacen nada")
+
+// El Moment sostenido: una sola puerta de salida y la pantalla cuenta con el dedo.
+var so = O.Sostener()
+revisa(so.apretar(.dedo, t: 100) == .grabar && so.mano == .dedo, "apretar graba")
+revisa(cerca(so.cuenta(t: 102)!, 2) && cerca(so.cuenta(t: 109)!, 5), "la pantalla cuenta lo que lleva el dedo, hasta 5 s")
+revisa(so.apretar(.volumen, t: 101) == .nada, "un segundo apretón mientras graba no hace otro Moment")
+revisa(so.salir(.volumen, por: .soltar, t: 101) == .nada && so.mano == .dedo, "soltar el volumen no para lo que sostiene el dedo")
+revisa(so.salir(.dedo, por: .soltar, t: 102.5) == .parar(tirar: false), "soltar el dedo corta al instante")
+revisa(so.cuenta(t: 103) == nil && so.mano == nil, "y la pantalla deja de contar en ese mismo instante, aunque la cámara tarde")
+revisa(so.apretar(.dedo, t: 102.6) == .nada, "mientras la cámara cierra el archivo, otro apretón espera")
+revisa(so.salir(.dedo, por: .soltar, t: 102.7) == .nada, "un segundo aviso de soltar no hace nada (una sola vez)")
+// La cámara empezó de verdad 0,2 s tarde y paró 1 s tarde: el Moment se corta donde se soltó (2,3 s de toma).
+let f1 = so.termino(empezoEn: 100.2)
+revisa(!f1.tirar && cerca(f1.corte ?? -1, 2.3) && !f1.lleno, "el Moment se corta donde se soltó, aunque la cámara parara tarde")
+revisa(so.estado == .libre, "y todo vuelve a suelto")
+for s in [O.Salida.soltar, .cancelado, .perdido] {
+    var x = O.Sostener()
+    _ = x.apretar(.dedo, t: 0)
+    revisa(x.salir(.dedo, por: s, t: 2) == .parar(tirar: false), "salida «\(s)» del dedo: corta")
+}
+for s in [O.Salida.vistaSeFue, .appSeFue] {
+    var x = O.Sostener()
+    _ = x.apretar(.volumen, t: 0)
+    revisa(x.salir(nil, por: s, t: 2) == .parar(tirar: false), "«\(s)»: corta lo que sostenga quien sea")
+}
+var vc = O.Sostener()
+_ = vc.apretar(.volumen, t: 0)
+revisa(vc.salir(.volumen, por: .cancelado, t: 1.5) == .parar(tirar: false), "iOS cancela el volumen: también corta (antes se quedaba grabando)")
+var co = O.Sostener()
+_ = co.apretar(.dedo, t: 0)
+revisa(co.salir(.dedo, por: .soltar, t: 0.6) == .parar(tirar: true) && co.termino(empezoEn: 0.1).tirar, "menos de 1 s: corta y se tira")
+var ll = O.Sostener()
+_ = ll.apretar(.dedo, t: 0)
+let fl = ll.termino(empezoEn: 0.1)
+revisa(fl.lleno && !fl.tirar && fl.corte == nil, "a los 5 s la cámara para sola con el dedo encima: golpe firme, la toma entera")
+revisa(ll.salir(.dedo, por: .soltar, t: 6) == .nada, "soltar después del tope no hace nada")
+revisa(O.esperaParada > 0 && O.esperaParada < 2 && O.reintentosParada >= 1, "si la cámara no cierra, se le vuelve a pedir pronto y la pantalla nunca queda tomada")
+revisa(cerca(O.largoUtil(archivo: 4.8, corte: 2.3), 2.3) && cerca(O.largoUtil(archivo: 1.9, corte: 2.3), 1.9) && cerca(O.largoUtil(archivo: 3, corte: nil), 3) && cerca(O.largoUtil(archivo: 3, corte: 0), 3), "lo que sirve: hasta donde se soltó, nunca más que el archivo")
 
 // MARK: - El marcador: el dedo que se aplasta
 

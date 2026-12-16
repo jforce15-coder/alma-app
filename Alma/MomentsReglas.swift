@@ -10,8 +10,9 @@ import Foundation
 ///     ×2 (×0,5 solo si el teléfono tiene gran angular).
 ///   · **Moment**: mantener el Obturador de goma (ObturadorReglas) graba hasta 5 s a la mayor velocidad de cuadros que dé la
 ///     cámara (hasta 240 por segundo). Lo que se ve y se guarda es **solo el tramo en cámara lenta** (Juan, 16-dic-2026: «el usuario no mira el video en tiempo real. Solo se
-///     reproduce y se guarda lo que se guarde como moment»), en bucle al revisarlo y a 30 cuadros fijos. El tramo lo elige la
-///     app (el de más movimiento; si no se mueve nada, el del centro, de 1,2 s) y se arrastra en una barrita. El lento se arma
+///     reproduce y se guarda lo que se guarde como moment»), en bucle al revisarlo y a 30 cuadros fijos, y **siempre dura 5 s**
+///     (si lo grabado es poco, se estira más lento; nunca se acelera). El tramo lo elige la app (el de más movimiento; si no se
+///     mueve nada, el del centro) y se arrastra en una barrita. El lento se arma
 ///     con AVMutableComposition y scaleTimeRange (MomentoArmado.swift) y sin parpadeo (MomentoImagenReglas).
 enum MomentsReglas {
 
@@ -132,11 +133,15 @@ enum MomentsReglas {
 
     // MARK: - El tramo lento
 
-    /// Lo largo del tramo lento por defecto.
-    static let tramoLento = 1.2
     /// El video final va a 30 cuadros: el lento se estira hasta que cada cuadro grabado se vea (240 → 8 veces más lento).
     static let cuadrosSalida = 30.0
     static let lentoMaximo = 8.0
+    /// **Lo que dura un Moment al verse: siempre 5 s** (Juan, 16-dic-2026: «siempre la reproducción tiene que ser de 5
+    /// segundos. Si no, tenemos que alargar el video»).
+    static let duracionMoment = segundos
+    /// Lo largo del tramo lento a 240 cuadros: lo que, estirado ×8, dura los 5 s (0,625 s). Con menos cuadros el tramo es más
+    /// largo (MomentsReglas.largoTramo).
+    static let tramoLento = duracionMoment / lentoMaximo
     /// Debajo de esto (diferencia media entre cuadros, de 0 a 1) no hay movimiento que elegir: va el tramo del centro.
     static let movimientoMinimo = 0.004
 
@@ -150,6 +155,13 @@ enum MomentsReglas {
         var inicio: Double
         var fin: Double
         var largo: Double { fin - inicio }
+    }
+
+    /// Lo largo del tramo que, en cámara lenta, dura justo los 5 s: lo que da `factorLento` (un cuadro grabado por cuadro del
+    /// Moment: 0,625 s a 240, 1,25 s a 120, 2,5 s a 60). Si la toma es más corta, la toma entera: se estira más lento hasta
+    /// los 5 s; nunca se acelera.
+    static func largoTramo(duracion: Double, fps: Double) -> Double {
+        min(max(0, duracion), duracionMoment / factorLento(fps: fps))
     }
 
     /// El tramo del centro, de `largo` (o la toma entera si es más corta).
@@ -207,22 +219,29 @@ enum MomentsReglas {
 
     // MARK: - El Moment armado
 
-    /// El plan del Moment: **solo el tramo**, `factor` veces más lento (Juan, 16-dic-2026: «solo se deben ver los momentos en
-    /// slow motion»). `duracion` es lo que dura la toma grabada (la barrita), no el Moment.
+    /// El plan del Moment: **solo el tramo**, estirado en cámara lenta hasta durar **siempre 5 s** (Juan, 16-dic-2026: «solo
+    /// se deben ver los momentos en slow motion»; «siempre la reproducción tiene que ser de 5 segundos»). `duracion` es lo
+    /// que dura la toma grabada (la barrita), no el Moment.
     struct Plan: Equatable {
         var duracion: Double
         var tramo: Tramo
+        /// Cuántas veces más lento va (siempre 1 o más: nunca se acelera).
         var factor: Double
-        /// Lo que dura el Moment ya armado: el tramo estirado, nada más.
+        /// Lo que dura el Moment ya armado: el tramo estirado, nada más (5 s).
         var duracionFinal: Double { lentoFinal }
         /// Lo que dura el tramo lento ya estirado (lo que se le pide a scaleTimeRange).
         var lentoFinal: Double { tramo.largo * factor }
     }
 
+    /// El tramo toma el largo que da 5 s en lento (largoTramo), con el mismo centro que traía y dentro de la toma; el factor
+    /// es lo que falta para llegar a los 5 s (×8 a 240; más si la toma es corta).
     static func plan(duracion: Double, tramo: Tramo, fps: Double) -> Plan {
         let d = max(0, duracion)
-        let t = moverTramo(inicio: tramo.inicio, largo: tramo.largo, duracion: d)
-        return Plan(duracion: d, tramo: t, factor: factorLento(fps: fps))
+        let l = largoTramo(duracion: d, fps: fps)
+        let centro = (tramo.inicio + tramo.fin) / 2
+        let t = moverTramo(inicio: centro - l / 2, largo: l, duracion: d)
+        let factor = t.largo > 0 ? max(1, duracionMoment / t.largo) : 1
+        return Plan(duracion: d, tramo: t, factor: factor)
     }
 
     /// Un segundo del Moment armado → el segundo de la toma grabada (para la marca que corre en la barrita y para saber qué

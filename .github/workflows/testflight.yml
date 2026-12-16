@@ -1754,10 +1754,19 @@ jobs:
           if grep -nE 'AVAudioSession' Alma/ObturadorMoment.swift; then echo "::error file=Alma/ObturadorMoment.swift::La háptica del obturador no toca la sesión de audio (playsHapticsOnly)."; exit 1; fi
           grep -q 'playsHapticsOnly = true' Alma/ObturadorMoment.swift || { echo "::error file=Alma/ObturadorMoment.swift::La háptica del obturador no toca la sesión de audio (playsHapticsOnly)."; exit 1; }
           # En Moments el disparador es el Obturador de goma; soltar pronto tira la toma; el marcador viaja con el Moment.
-          grep -q 'ObturadorMoment(grabando: camara.grabando' Alma/CamaraEnVivo.swift && grep -q 'O.alSoltar(Date().timeIntervalSince(d))' Alma/CamaraEnVivo.swift && grep -q 'camara.parar(tirar: true)' Alma/CamaraEnVivo.swift \
-            || { echo "::error file=Alma/CamaraEnVivo.swift::En Moments se graba manteniendo ObturadorMoment; un toque corto (ObturadorReglas.alSoltar) tira la toma."; exit 1; }
-          grep -q 'case moment(URL, fps: Double, toma: MomentoImagenReglas.Toma, marca: Double?)' Alma/CamaraEnVivo.swift && grep -q 'M.tramoPorMarcador(marca:' Alma/MomentoArmado.swift \
-            || { echo "::error file=Alma/MomentoArmado.swift::El Marcador del Moment viaja con el Moment y la revisión abre centrada en él (MomentsReglas.tramoPorMarcador)."; exit 1; }
+          grep -q 'ObturadorMoment(grabando: c != nil' Alma/CamaraEnVivo.swift && grep -q 'let tira = ObturadorReglas.alSoltar(dura) == .tirar' Alma/ObturadorReglas.swift && grep -q 'O.avisoCorto(dura)' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::En Moments se graba manteniendo ObturadorMoment, que cuenta con el dedo (camara.sostener); menos de la presión mínima (ObturadorReglas.alSoltar) tira la toma con su aviso."; exit 1; }
+          # Arreglo (Juan, 16-dic-2026: «Al momento que solté, siguió contando»): toda salida corta por una sola puerta
+          # (camara.salir → ObturadorReglas.Sostener.salir) y el stop nunca se manda mirando isRecording (ObturadorReglas.Parada).
+          [ "$(grep -c 'sostener.salir(' Alma/CamaraEnVivo.swift)" = "1" ] && grep -q 'salir(nil, por: .vistaSeFue)' Alma/CamaraEnVivo.swift \
+            && grep -q 'salirMoment(nil, por: .appSeFue)' Alma/CamaraEnVivo.swift && grep -q 'case .ended, .cancelled: c.evento(false)' Alma/CamaraEnVivo.swift \
+            && grep -q 'self.parada.empezoDeVerdad()' Alma/CamaraEnVivo.swift && grep -q 'override func willMove(toWindow' Alma/ObturadorMoment.swift && grep -q 'd.phase == .ended || d.phase == .cancelled' Alma/ObturadorMoment.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::Toda salida del Moment (soltar, cancelar, el dedo perdido, la Cámara que se va, la app que se va, el volumen cancelado) corta por camara.salir; el stop sale con ObturadorReglas.Parada."; exit 1; }
+          awk '/func parar\(tirar/,/^    }/' Alma/CamaraEnVivo.swift | grep -q 'if self.parada.parar(), self.salidaVideo.isRecording' \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::parar() pasa por ObturadorReglas.Parada: isRecording ya dice true antes de que la cámara grabe de verdad."; exit 1; }
+          grep -q 'case moment(URL, fps: Double, toma: MomentoImagenReglas.Toma, marca: Double?, corte: Double?)' Alma/CamaraEnVivo.swift && grep -q 'M.tramoPorMarcador(marca:' Alma/MomentoArmado.swift \
+            && grep -q 'hasta: moment.corte' Alma/MomentoArmado.swift \
+            || { echo "::error file=Alma/MomentoArmado.swift::El Marcador del Moment y el corte (donde se soltó) viajan con el Moment; la revisión abre centrada en el marcador (MomentsReglas.tramoPorMarcador) y no pasa del corte."; exit 1; }
           xcrun swiftc Alma/MomentsReglas.swift Alma/ObturadorReglas.swift Pruebas/Obturador/main.swift -o /tmp/obturador
           /tmp/obturador
 
@@ -1838,7 +1847,7 @@ jobs:
             || { echo "::error file=Alma/MomentoImagen.swift::La imagen propia del Moment junta los vecinos (MomentoImagenReglas.pesos y su máscara), afila según el zoom (nitidez), pone la curva cálida (coeficientes) y respeta el giro (hayQueGirar)."; exit 1; }
           # El Moment se lleva el zoom y la luz con que se grabó, y la noche baja los cuadros por segundo al instante (nunca
           # mientras graba) con MomentoImagenReglas.divisorParaLuz.
-          grep -q '.moment(u, fps: fps, toma: toma, marca: marca)' Alma/CamaraEnVivo.swift && grep -q 'toma: moment.toma)' Alma/MomentoArmado.swift \
+          grep -q '.moment(u, fps: fps, toma: toma, marca: marca, corte: fin.corte)' Alma/CamaraEnVivo.swift && grep -q 'toma: moment.toma, hasta: moment.corte)' Alma/MomentoArmado.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::El Moment se lleva su toma (zoom y luz) hasta el armado (MomentPorRevisar.toma)."; exit 1; }
           grep -q 'MomentoImagenReglas.divisorParaLuz(luzDivisor' Alma/CamaraEnVivo.swift && grep -q 'grabando: grabandoEnCola || salidaVideo.isRecording' Alma/CamaraEnVivo.swift \
             && grep -q 'dev.observe(\\.iso' Alma/CamaraEnVivo.swift \
