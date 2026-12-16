@@ -11,6 +11,10 @@ final class CategoriasGuardadas: ObservableObject {
     typealias C = CategoriasReglas
 
     @Published private(set) var estado: C.Estado
+    /// Los últimos cambios a mano, para deshacer (tope CategoriasReglas.topeDeshacer). Solo en memoria.
+    @Published private(set) var historial: [C.Paso] = []
+    /// El aviso corto del último cambio («La moviste a «Bancos»…»), con Deshacer.
+    @Published private(set) var aviso: String?
 
     private init() {
         var e = Self.leer() ?? C.Estado()
@@ -38,6 +42,48 @@ final class CategoriasGuardadas: ObservableObject {
         var e = estado
         e.albumes.merge(ids) { $1 }
         poner(e)
+    }
+
+    // MARK: - Cambiar a mano (T3): la única puerta es CategoriasReglas.aplicar
+
+    /// Aplica un cambio a mano. nil si se pudo; si no, el texto de por qué no (nombre vacío, repetido…).
+    @discardableResult func cambiar(_ c: C.Cambio) -> String? {
+        do {
+            let r = try C.aplicar(c, a: estado, nuevoId: "u-" + UUID().uuidString)
+            historial.append(r.paso)
+            if historial.count > C.topeDeshacer { historial.removeFirst(historial.count - C.topeDeshacer) }
+            poner(r.estado)
+            aviso = r.aviso
+            alDia(r.fotos)
+            return nil
+        } catch let x as C.Rechazo {
+            return x.texto
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// Deshace el último cambio a mano (y sus álbumes en Fotos).
+    func deshacer() {
+        guard let p = historial.popLast() else { return }
+        let r = C.deshacer(p, en: estado)
+        poner(r.estado)
+        aviso = "Deshecho: quedó como antes."
+        alDia(r.fotos)
+    }
+
+    func quitarAviso() { aviso = nil }
+
+    /// Los álbumes de «Alma · Categorías» al día con el cambio (agregar, quitar o renombrar; nunca borrar). Solo si los
+    /// álbumes ya se armaron alguna vez (Ordenar Por categorías); si no, se arman al ordenar.
+    private func alDia(_ acciones: [C.AccionFotos]) {
+        guard !acciones.isEmpty, !estado.albumes.isEmpty else { return }
+        let nombres = Dictionary(estado.categorias.map { ($0.id, $0.nombre) }, uniquingKeysWith: { a, _ in a })
+        let guardados = estado.albumes
+        Task {
+            let ids = await OrdenarFotos.shared.categoriasEnFotos(acciones, nombres: nombres, guardados: guardados)
+            self.albumesArmados(ids)
+        }
     }
 
     private func poner(_ e: C.Estado) {

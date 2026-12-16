@@ -349,5 +349,142 @@ enum CategoriasReglas {
         let sigue = p.clase == .archivo ? "Sigue en Archivos, en tu teléfono." : "Sigue en Fotos, en tu teléfono."
         return p.quien.texto + donde + ". " + sigue
     }
+
+    // MARK: - T3 · Cambiar a mano (Juan, 16-dic-2026: «que el usuario tenga la capacidad de cambiar esas agrupaciones en
+    // cualquier momento»). Una sola puerta (R-02): aplicar(_:a:nuevoId:), con su deshacer. La vista nunca toca lo guardado.
+
+    enum Cambio: Equatable {
+        /// Mover a mano SÍ saca la pieza de la categoría de antes (tinta de Juan) y queda «Tú lo moviste».
+        case mover(pieza: String, de: String, a: String)
+        case renombrar(categoria: String, nombre: String)
+        /// A queda vacía y lo que Alma mandaría a A va a B (desvío). Su álbum se queda (Alma no borra álbumes).
+        case juntar(String, en: String)
+        case crearVacia(nombre: String)
+    }
+
+    /// Lo que hay que hacer en Fotos después de un cambio: agregar o quitar fotos de un álbum (nunca borrar) o renombrarlo.
+    enum AccionFotos: Equatable, Sendable {
+        case renombrar(categoria: String, nombre: String)
+        case agregar(categoria: String, ids: [String])
+        case quitar(categoria: String, ids: [String])
+    }
+
+    enum Rechazo: Error, Equatable {
+        case nombreVacio, nombreLargo, nombreRepetido, noExiste, mismaCategoria
+        var texto: String {
+            switch self {
+            case .nombreVacio: return "Escribe un nombre."
+            case .nombreLargo: return "Un nombre corto, de \(CategoriasReglas.largoNombre) letras como mucho."
+            case .nombreRepetido: return "Ya hay una categoría con ese nombre."
+            case .noExiste: return "Esa categoría ya no está."
+            case .mismaCategoria: return "Ya está ahí."
+            }
+        }
+    }
+
+    /// Cómo estaba lo que tocó un cambio (para deshacer): las categorías, los desvíos y las piezas tocadas, tal como eran.
+    struct Paso: Equatable {
+        var categorias: [Categoria]
+        var desvios: [String: String]
+        var piezas: [String: Pieza]
+        var aviso: String
+    }
+
+    struct Resultado: Equatable {
+        var estado: Estado
+        var fotos: [AccionFotos]
+        var paso: Paso
+        var aviso: String
+    }
+
+    static let largoNombre = 40
+    /// Cuántos cambios se pueden deshacer.
+    static let topeDeshacer = 20
+
+    /// El nombre limpio y si se puede usar (de 1 a 40 letras y sin repetir otra categoría visible, sin mirar acentos).
+    static func nombreValido(_ n: String, _ e: Estado, salvo: String? = nil) throws -> String {
+        let limpio = n.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" }).joined(separator: " ")
+        if limpio.isEmpty { throw Rechazo.nombreVacio }
+        if limpio.count > largoNombre { throw Rechazo.nombreLargo }
+        let clave = O.sinAcentos(limpio).lowercased()
+        if visibles(e).contains(where: { $0.id != salvo && O.sinAcentos($0.nombre).lowercased() == clave }) { throw Rechazo.nombreRepetido }
+        return limpio
+    }
+
+    static func nombre(_ id: String, _ e: Estado) -> String { e.categorias.first { $0.id == id }?.nombre ?? "" }
+
+    /// LA puerta para cambiar las categorías (R-02): devuelve el estado nuevo, lo que hay que hacer en Fotos, cómo deshacerlo
+    /// y el aviso corto. `nuevoId` es el id de una categoría nueva (lo da quien llama: CategoriasGuardadas).
+    static func aplicar(_ c: Cambio, a e: Estado, nuevoId: String) throws -> Resultado {
+        var r = e
+        var tocadas: [String] = []
+        let aviso: String
+        switch c {
+        case .mover(let id, let de, let a):
+            guard var p = r.piezas[id], visibles(r).contains(where: { $0.id == a }) else { throw Rechazo.noExiste }
+            if de == a || (p.en.contains(a) && !p.en.contains(de)) { throw Rechazo.mismaCategoria }
+            p.en.remove(de)
+            p.en.insert(a)
+            p.quien = .tu
+            r.piezas[id] = p
+            tocadas = [id]
+            aviso = "La moviste a «\(nombre(a, r))». Dice «Tú lo moviste» y Alma ya no la cambia."
+        case .renombrar(let id, let n):
+            guard let i = r.categorias.firstIndex(where: { $0.id == id }) else { throw Rechazo.noExiste }
+            let limpio = try nombreValido(n, r, salvo: id)
+            r.categorias[i].nombre = limpio
+            aviso = "Ahora se llama «\(limpio)». Su álbum en Fotos también."
+        case .juntar(let a, let b):
+            guard a != b else { throw Rechazo.mismaCategoria }
+            guard visibles(r).contains(where: { $0.id == a }), visibles(r).contains(where: { $0.id == b }) else { throw Rechazo.noExiste }
+            for (id, var p) in r.piezas where p.en.contains(a) {
+                p.en.remove(a)
+                p.en.insert(b)
+                p.quien = .tu
+                r.piezas[id] = p
+                tocadas.append(id)
+            }
+            for (k, v) in r.desvios where v == a { r.desvios[k] = b }
+            r.desvios[a] = b
+            let total = r.piezas.values.filter { $0.en.contains(b) }.count
+            aviso = "Juntaste «\(nombre(a, r))» en «\(nombre(b, r))»: ahora son \(textoPiezas(total))."
+        case .crearVacia(let n):
+            let limpio = try nombreValido(n, r)
+            r.categorias.append(Categoria(id: nuevoId, nombre: limpio, deFabrica: false))
+            aviso = "Creaste «\(limpio)». Está vacía: mantén una pieza y suéltala aquí."
+        }
+        var antes: [String: Pieza] = [:]
+        for id in tocadas { antes[id] = e.piezas[id] }
+        let paso = Paso(categorias: e.categorias, desvios: e.desvios, piezas: antes, aviso: aviso)
+        return Resultado(estado: r, fotos: acciones(de: e, a: r, tocadas: tocadas), paso: paso, aviso: aviso)
+    }
+
+    /// Deshacer el último cambio: todo como estaba (categorías, desvíos y piezas tocadas) y lo que hay que hacer en Fotos.
+    static func deshacer(_ p: Paso, en e: Estado) -> (estado: Estado, fotos: [AccionFotos]) {
+        var r = e
+        r.categorias = p.categorias
+        r.desvios = p.desvios
+        for (id, pieza) in p.piezas { r.piezas[id] = pieza }
+        return (r, acciones(de: e, a: r, tocadas: Array(p.piezas.keys)))
+    }
+
+    /// Lo que cambia en Fotos entre dos estados: los álbumes renombrados y, de las piezas tocadas que son fotos (no archivos),
+    /// las que entran o salen de cada categoría. Primero renombrar, luego agregar y al final quitar.
+    static func acciones(de a: Estado, a b: Estado, tocadas: [String]) -> [AccionFotos] {
+        var r: [AccionFotos] = []
+        for c in b.categorias {
+            if let v = a.categorias.first(where: { $0.id == c.id }), v.nombre != c.nombre { r.append(.renombrar(categoria: c.id, nombre: c.nombre)) }
+        }
+        var entran: [String: [String]] = [:], salen: [String: [String]] = [:]
+        for id in tocadas.sorted() {
+            guard let p = b.piezas[id] ?? a.piezas[id], p.clase != .archivo else { continue }
+            let ya = a.piezas[id]?.en ?? [], ahora = b.piezas[id]?.en ?? []
+            for c in ahora.subtracting(ya) { entran[c, default: []].append(id) }
+            for c in ya.subtracting(ahora) { salen[c, default: []].append(id) }
+        }
+        for c in entran.keys.sorted() { r.append(.agregar(categoria: c, ids: entran[c]!)) }
+        for c in salen.keys.sorted() { r.append(.quitar(categoria: c, ids: salen[c]!)) }
+        return r
+    }
 }
 

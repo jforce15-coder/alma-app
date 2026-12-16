@@ -77,5 +77,42 @@ revisa(alb.allSatisfy { a in a.ids.allSatisfy { ea.piezas[$0]?.clase != .archivo
 let codigo = try! JSONEncoder().encode(ea)
 revisa((try? JSONDecoder().decode(C.Estado.self, from: codigo)) == ea, "lo guardado vuelve igual")
 
+// T3 · Cambiar a mano: una sola puerta (aplicar), con deshacer y los álbumes al día
+func cambia(_ c: C.Cambio, _ en: C.Estado, _ id: String = "u-1") -> C.Resultado? { try? C.aplicar(c, a: en, nuevoId: id) }
+func rechazo(_ c: C.Cambio, _ en: C.Estado) -> C.Rechazo? {
+    do { _ = try C.aplicar(c, a: en, nuevoId: "u-x"); return nil } catch let r as C.Rechazo { return r } catch { return nil }
+}
+let mv = cambia(.mover(pieza: "p1", de: "fab-paisajes", a: "fab-personas"), e)!
+revisa(mv.estado.piezas["p1"]?.en == ["fab-personas"] && mv.estado.piezas["p1"]?.quien == .tu, "mover la saca de la de antes y pone «Tú lo moviste»")
+revisa(mv.aviso == "La moviste a «Personas y familia». Dice «Tú lo moviste» y Alma ya no la cambia.", "el aviso de mover")
+revisa(mv.fotos == [.agregar(categoria: "fab-personas", ids: ["p1"]), .quitar(categoria: "fab-paisajes", ids: ["p1"])], "en Fotos: entra al álbum nuevo y sale del viejo (nunca se borra)")
+let reordena = C.meter(fotos, en: mv.estado, todas: true)
+revisa(reordena.piezas["p1"]?.en == ["fab-personas"], "al volver a ordenar, Alma no la regresa")
+let des = C.deshacer(mv.paso, en: mv.estado)
+revisa(des.estado == e, "deshacer deja todo como antes")
+revisa(des.fotos == [.agregar(categoria: "fab-paisajes", ids: ["p1"]), .quitar(categoria: "fab-personas", ids: ["p1"])], "y sus álbumes también")
+revisa(rechazo(.mover(pieza: "p1", de: "fab-paisajes", a: "fab-paisajes"), e) == .mismaCategoria && rechazo(.mover(pieza: "zz", de: "fab-paisajes", a: "fab-comida"), e) == .noExiste, "mover a la misma o una pieza que no está: no")
+let nueva = cambia(.crearVacia(nombre: "  Ideas   de cocina "), e, "u-cocina")!
+revisa(nueva.estado.categorias.last == C.Categoria(id: "u-cocina", nombre: "Ideas de cocina", deFabrica: false) && nueva.fotos.isEmpty, "crear una vacía (el nombre limpio, sin tocar Fotos)")
+revisa(C.grupos(nueva.estado, C.Filtro(), hoy: hoy).contains { $0.id == "u-cocina" && $0.total == 0 }, "una vacía tuya sí se ve (para llenarla)")
+revisa(rechazo(.crearVacia(nombre: "   "), e) == .nombreVacio && rechazo(.crearVacia(nombre: "paisajes"), e) == .nombreRepetido && rechazo(.crearVacia(nombre: String(repeating: "a", count: 41)), e) == .nombreLargo,
+       "un nombre vacío, repetido (sin mirar mayúsculas ni acentos) o largo: no")
+let ren = cambia(.renombrar(categoria: "fab-paisajes", nombre: "Viajes"), e)!
+revisa(C.nombre("fab-paisajes", ren.estado) == "Viajes" && ren.fotos == [.renombrar(categoria: "fab-paisajes", nombre: "Viajes")], "renombrar cambia el nombre y el título de su álbum (el id no cambia)")
+revisa(rechazo(.renombrar(categoria: "fab-paisajes", nombre: "Comida"), e) == .nombreRepetido && cambia(.renombrar(categoria: "fab-paisajes", nombre: "PAISAJES"), e) != nil, "renombrar a otra que ya existe: no; a sí misma con otras letras: sí")
+revisa(C.deshacer(ren.paso, en: ren.estado).estado == e, "deshacer un renombre")
+let jun = cambia(.juntar("fab-paisajes", en: "fab-personas"), e)!
+revisa(C.grupos(jun.estado, C.Filtro(), hoy: hoy).first { $0.id == "fab-personas" }?.total == 3, "juntar suma bien (1 + 2)")
+revisa(!C.visibles(jun.estado).contains { $0.id == "fab-paisajes" } && jun.estado.piezas.values.filter { $0.en.contains("fab-paisajes") }.isEmpty, "la que sobra queda vacía y no se muestra (su álbum se queda)")
+revisa(C.categoriaDe(fotos[0], en: jun.estado) == "fab-personas", "lo nuevo que iría a la juntada va a la otra")
+revisa(jun.fotos == [.agregar(categoria: "fab-personas", ids: ["p1", "p2"]), .quitar(categoria: "fab-paisajes", ids: ["p1", "p2"])], "en Fotos: las fotos pasan al álbum de la otra")
+revisa(jun.aviso == "Juntaste «Paisajes» en «Personas y familia»: ahora son 3 piezas.", "el aviso de juntar")
+revisa(C.deshacer(jun.paso, en: jun.estado).estado == e, "juntar y deshacer: vuelven a ser dos, como antes")
+var conArchivo = ea
+let mvA = cambia(.mover(pieza: "Documentos/2026-02-03 · notas.pdf", de: "fab-documentos", a: "fab-comida"), conArchivo)!
+revisa(mvA.fotos.isEmpty && mvA.estado.piezas["Documentos/2026-02-03 · notas.pdf"]?.en == ["fab-comida"], "un archivo se mueve de categoría sin tocar Fotos")
+conArchivo = mvA.estado
+revisa(C.topeDeshacer == 20 && C.largoNombre == 40, "se pueden deshacer los últimos 20 cambios; nombres de hasta 40 letras")
+
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("Todo bien.")

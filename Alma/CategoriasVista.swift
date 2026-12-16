@@ -20,17 +20,25 @@ struct CategoriasVista: View {
     @State private var pieza: C.Pieza?
     @State private var viendoOrigen = false
     @State private var desplegado = true
+    /// Cambiar a mano (T3): las preguntas con nombre (Nueva categoría, Renombrar) y el porqué si no se pudo.
+    @State private var pidiendoNueva = false
+    @State private var renombrando: C.Categoria?
+    @State private var nombreEscrito = ""
+    @State private var noSePudo: String?
 
     private var vista: C.Vista { C.vista(vistaGuardada) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let p = pieza {
-                PiezaVista(pieza: p, categoria: categoria(abierta), viendoOrigen: $viendoOrigen) { cerrarPieza() }
+                PiezaVista(pieza: p, categoria: categoria(abierta), viendoOrigen: $viendoOrigen,
+                           otras: C.visibles(g.estado).filter { $0.id != abierta && !(p.en.contains($0.id)) },
+                           mover: { a in mover(p.id, a: a) }) { cerrarPieza() }
             } else if let c = abierta, let cat = categoria(c) {
                 cabezaCategoria(cat)
                 filtros
                 ScrollView { celdas(c) }
+                soltarEn(c)
             } else {
                 cabeza
                 filtros
@@ -39,6 +47,80 @@ struct CategoriasVista: View {
         }
         .padding(.horizontal, 16)
         .foregroundStyle(Tinta.tinta)
+        .safeAreaInset(edge: .bottom) { avisoCambio }
+        .alert("Nueva categoría", isPresented: $pidiendoNueva) {
+            TextField("Nombre", text: $nombreEscrito)
+            Button("Crear") { probar(g.cambiar(.crearVacia(nombre: nombreEscrito))) }
+            Button("Cancelar", role: .cancel) {}
+        } message: { Text("Después mantén una pieza y suéltala en ella.") }
+        .alert("Renombrar", isPresented: Binding(get: { renombrando != nil }, set: { if !$0 { renombrando = nil } })) {
+            TextField("Nombre", text: $nombreEscrito)
+            Button("Guardar") { if let c = renombrando { probar(g.cambiar(.renombrar(categoria: c.id, nombre: nombreEscrito))) } }
+            Button("Cancelar", role: .cancel) {}
+        } message: { Text("Su álbum en Fotos también cambia de nombre.") }
+        .alert("No se pudo", isPresented: Binding(get: { noSePudo != nil }, set: { if !$0 { noSePudo = nil } })) {
+            Button("Bien", role: .cancel) {}
+        } message: { Text(noSePudo ?? "") }
+        .task(id: g.aviso) {
+            // El aviso del cambio se va solo a los 6 s (Deshacer sigue en el menú «…»).
+            guard g.aviso != nil else { return }
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            if !Task.isCancelled { g.quitarAviso() }
+        }
+    }
+
+    private func probar(_ error: String?) { noSePudo = error }
+
+    /// Mover a mano saca la pieza de la categoría abierta (tinta de Juan) y queda «Tú lo moviste».
+    private func mover(_ id: String, a: String) {
+        guard let de = abierta else { return }
+        if let e = g.cambiar(.mover(pieza: id, de: de, a: a)) { noSePudo = e; return }
+        animar { pieza = nil; viendoOrigen = false }
+    }
+
+    @ViewBuilder private var avisoCambio: some View {
+        if let t = g.aviso {
+            HStack(spacing: 10) {
+                Text(t).font(Tipo.sans(13)).foregroundStyle(Tinta.tinta).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                if !g.historial.isEmpty && !t.hasPrefix("Deshecho") {
+                    Button("Deshacer") { g.deshacer() }
+                        .font(Tipo.sans(13, .semibold)).foregroundStyle(Tinta.tinta)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(Capsule().fill(Tinta.tinta.opacity(0.07)))
+                }
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 20).fill(Color.white.opacity(0.95)))
+            .padding(.horizontal, 16).padding(.bottom, 8)
+            .transition(.opacity)
+        }
+    }
+
+    /// Mantén una pieza (~0,4 s) y suéltala en otra categoría.
+    @ViewBuilder private func soltarEn(_ abierta: String) -> some View {
+        let otras = C.visibles(g.estado).filter { $0.id != abierta }
+        if !otras.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Mantén una pieza y suéltala en otra categoría").font(Tipo.sans(11)).foregroundStyle(Tinta.suave)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(otras) { c in
+                            Text(c.nombre).font(Tipo.sans(13, .medium)).lineLimit(1)
+                                .padding(.horizontal, 12).padding(.vertical, 9)
+                                .background(Capsule().fill(Color.white.opacity(0.8)))
+                                .overlay(Capsule().stroke(Tinta.tinta.opacity(0.12), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                                .dropDestination(for: String.self) { ids, _ in
+                                    guard let id = ids.first else { return false }
+                                    mover(id, a: c.id)
+                                    return true
+                                }
+                        }
+                    }
+                }
+            }
+            .padding(.bottom, 6)
+        }
     }
 
     private func categoria(_ id: String?) -> C.Categoria? {
@@ -74,6 +156,7 @@ struct CategoriasVista: View {
             }
             .pickerStyle(.segmented)
             .frame(width: 96)
+            BotonCirculo(simbolo: "plus", etiqueta: "Nueva categoría") { nombreEscrito = ""; pidiendoNueva = true }
         }
     }
 
@@ -91,6 +174,24 @@ struct CategoriasVista: View {
                     .font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
             }
             Spacer()
+            Menu {
+                Button { nombreEscrito = c.nombre; renombrando = c } label: { Label("Renombrar", systemImage: "pencil") }
+                Menu {
+                    ForEach(C.visibles(g.estado).filter { $0.id != c.id }) { otra in
+                        Button(otra.nombre) {
+                            if let e = g.cambiar(.juntar(c.id, en: otra.id)) { noSePudo = e } else { animar { abierta = otra.id } }
+                        }
+                    }
+                } label: { Label("Juntar con…", systemImage: "arrow.triangle.merge") }
+                Button { nombreEscrito = ""; pidiendoNueva = true } label: { Label("Nueva categoría", systemImage: "plus") }
+                if !g.historial.isEmpty {
+                    Button { g.deshacer() } label: { Label("Deshacer", systemImage: "arrow.uturn.backward") }
+                }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 15, weight: .medium)).frame(width: 40, height: 40)
+                    .background(Circle().fill(Tinta.tinta.opacity(0.06)))
+            }
+            .accessibilityLabel("Cambiar esta categoría")
         }
     }
 
@@ -167,6 +268,14 @@ struct CategoriasVista: View {
                 ForEach(Array(ps.enumerated()), id: \.element.id) { i, p in
                     Button { animar { pieza = p } } label: { CeldaPieza(pieza: p) }
                         .buttonStyle(.plain)
+                        .draggable(p.id) { MiniaturaPieza(pieza: p, lado: 72) }
+                        .contextMenu {
+                            Menu("Mover a…") {
+                                ForEach(C.visibles(g.estado).filter { $0.id != c && !p.en.contains($0.id) }) { otra in
+                                    Button(otra.nombre) { mover(p.id, a: otra.id) }
+                                }
+                            }
+                        }
                         // Pilas: el montoncito se abre en abanico con un resorte (solo las primeras; con Reducir movimiento, nada viaja).
                         .rotationEffect(.degrees(desplegado || i >= 12 ? 0 : Double(i % 3 - 1) * 9))
                         .scaleEffect(desplegado || i >= 12 ? 1 : 0.72)
@@ -328,6 +437,9 @@ struct PiezaVista: View {
     let pieza: C.Pieza
     let categoria: C.Categoria?
     @Binding var viendoOrigen: Bool
+    /// Las categorías a donde se puede mover (T3) y el movimiento (pasa por CategoriasGuardadas.cambiar).
+    let otras: [C.Categoria]
+    let mover: (String) -> Void
     let volver: () -> Void
     @State private var imagen: UIImage?
     @State private var albumes: [String] = []
@@ -382,6 +494,15 @@ struct PiezaVista: View {
                     .background(Capsule().fill(Tinta.tinta))
             }
             .buttonStyle(.plain)
+            if !otras.isEmpty {
+                Menu {
+                    ForEach(otras) { c in Button(c.nombre) { mover(c.id) } }
+                } label: {
+                    Text("Mover").font(Tipo.sans(14, .semibold)).foregroundStyle(Tinta.tinta)
+                        .frame(maxWidth: .infinity).padding(.vertical, 13)
+                        .background(Capsule().fill(Tinta.tinta.opacity(0.07)))
+                }
+            }
         }
         .padding(16)
         .background(RoundedRectangle(cornerRadius: 22).fill(Color.white.opacity(0.85)))

@@ -473,6 +473,8 @@ jobs:
           if grep -rln 'categorias.json' Alma/ | grep -v '^Alma/CategoriasGuardadas.swift$'; then echo "::error::Solo CategoriasGuardadas lee y escribe categorias.json: pide el cambio por CategoriasGuardadas."; exit 1; fi
           if grep -nE 'write\(to|FileManager|JSONEncoder' Alma/CategoriasVista.swift; then echo "::error file=Alma/CategoriasVista.swift::La vista de Categorías no escribe nada: pide el cambio a CategoriasGuardadas."; exit 1; fi
           if grep -nE 'deleteAssets|deleteAssetCollections|deleteCollectionLists|removeItem|trashItem' Alma/Categorias*.swift; then echo "::error::Categorías nunca borra fotos, álbumes ni archivos: solo agrega o quita de una categoría y de su álbum."; exit 1; fi
+          # Cambiar a mano (T3): una sola puerta, CategoriasReglas.aplicar, y solo la llama CategoriasGuardadas.cambiar.
+          if grep -rnE '(CategoriasReglas|C)\.aplicar\(' Alma/ | grep -v '^Alma/CategoriasGuardadas.swift:' | grep -v '^Alma/CategoriasReglas.swift:'; then echo "::error::Cambiar las categorías va por una sola puerta: CategoriasGuardadas.cambiar (que usa CategoriasReglas.aplicar)."; exit 1; fi
           grep -q 'CategoriasGuardadas.shared.meter(fs' Alma/OrdenarFotos.swift && grep -q 'armarCategorias(cats' Alma/OrdenarFotos.swift || { echo "::error file=Alma/OrdenarFotos.swift::Al ordenar Por categorías, lo nuevo entra con CategoriasGuardadas.meter y los álbumes salen de las categorías (armarCategorias)."; exit 1; }
           xcrun swiftc Alma/OrdenarReglas.swift Alma/CategoriasReglas.swift Pruebas/Categorias/main.swift -o /tmp/categorias
           /tmp/categorias

@@ -655,6 +655,41 @@ extension OrdenarFotos {
         return r
     }
 
+    /// Un cambio a mano en Categorías (T3), en Fotos: agregar o quitar fotos del álbum de una categoría o renombrarlo. Quitar
+    /// de un álbum no borra la foto (sigue en la fototeca y en sus otros álbumes); nunca se borra un álbum. Sin permiso de
+    /// Fotos no hace nada. Devuelve los identificadores de los álbumes que tocó (o creó).
+    func categoriasEnFotos(_ acciones: [CategoriasReglas.AccionFotos], nombres: [String: String], guardados: [String: String]) async -> [String: String] {
+        let st = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard st == .authorized || st == .limited else { return [:] }
+        return await Task.detached(priority: .userInitiated) { () -> [String: String] in
+            (try? OrdenarFotos.cambiarAlbumesCategorias(acciones, nombres: nombres, guardados: guardados)) ?? [:]
+        }.value
+    }
+
+    nonisolated static func cambiarAlbumesCategorias(_ acciones: [CategoriasReglas.AccionFotos], nombres: [String: String],
+                                                     guardados: [String: String]) throws -> [String: String] {
+        let carpetaCat = try carpeta(R.carpetaCategorias, en: nil)
+        var r: [String: String] = [:]
+        func albumDe(_ id: String) throws -> PHAssetCollection {
+            let a = try albumCategoria(id, nombre: nombres[id] ?? id, guardados: guardados.merging(r) { $1 }, en: carpetaCat)
+            r[id] = a.localIdentifier
+            return a
+        }
+        for ac in acciones {
+            switch ac {
+            case .renombrar(let id, _):
+                _ = try albumDe(id)   // albumCategoria le pone el nombre de ahora
+            case .agregar(let id, let ids):
+                try agregar(ids, a: try albumDe(id))
+            case .quitar(let id, let ids):
+                let a = try albumDe(id)
+                let fuera = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: todas())
+                try PHPhotoLibrary.shared().performChangesAndWait { PHAssetCollectionChangeRequest(for: a)?.removeAssets(fuera) }
+            }
+        }
+        return r
+    }
+
     /// El álbum de una categoría: por su identificador guardado (con el nombre al día) o, si no está, por título o nuevo.
     nonisolated static func albumCategoria(_ id: String, nombre: String, guardados: [String: String],
                                            en carpetaCat: PHCollectionList) throws -> PHAssetCollection {
