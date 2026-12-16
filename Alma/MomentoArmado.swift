@@ -232,6 +232,9 @@ struct RevisarMomentVista: View {
             .padding(.horizontal, 18)
 
             BotonPrincipalCamara(titulo: guardando ? "Guardando…" : "Guardar Moment", icono: "film", activo: plan != nil && !guardando) { guardar() }
+                .padding(.horizontal, 18).padding(.bottom, PuertasAClubs.abierta == nil ? 10 : 0)
+            // Clubs T5: «Compartir en un grupo», solo si la app tiene la Puerta a Clubs (MomentoEscoger.swift).
+            CompartirEnUnGrupo(activo: plan != nil && !guardando) { guardar(enGrupo: $0) }
                 .padding(.horizontal, 18).padding(.bottom, 10)
         }
         .background(GeometryReader { g in
@@ -461,13 +464,24 @@ struct RevisarMomentVista: View {
         armando = false
     }
 
-    private func guardar() {
+    /// Con `enGrupo` (Clubs T5, la Puerta a Clubs), Clubs copia el Moment a tu circulito del grupo antes de que el rollo lo
+    /// mueva; el Moment se guarda en el rollo igual que siempre.
+    private func guardar(enGrupo puerta: PuertaAClubs? = nil) {
         guard let a = armado, !guardando else { return }
         guardando = true
         rep.pause()
         Task { @MainActor in
             do {
                 let u = try await MomentArmado.exportar(a)
+                if let puerta {
+                    do { _ = try puerta.compartir(moment: u, titulo: nil) } catch {
+                        try? FileManager.default.removeItem(at: u)
+                        guardando = false
+                        falla = "No se pudo compartir en el grupo. Prueba otra vez."
+                        return
+                    }
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                }
                 if await RollosCamara.shared.agregar(u, tipo: .video, momento: true, a: rolloId) == nil { throw MomentArmado.Falla.exportar("rollo") }
                 try? FileManager.default.removeItem(at: moment.url)
                 listo()
