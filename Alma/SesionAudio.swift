@@ -52,9 +52,14 @@ enum SesionAudio {
         return o
     }
 
+    /// La app tiene el audio tomado: es lo que la mantiene viva en segundo plano (la isla pone entonces a Alma viva y a Los 4:
+    /// IslaActividades, IslaFondoReglas). Cambia con activar y soltar, y avisa con `.audioDeAlma`.
+    private(set) static var activa = false { didSet { if activa != oldValue { NotificationCenter.default.post(name: .audioDeAlma, object: nil) } } }
+
     /// Toma el audio (lo que pidió `poner`).
     static func activar(_ quien: Quien) throws {
         try AVAudioSession.sharedInstance().setActive(true)
+        activa = true
     }
 
     /// poner + activar, sin errores (los que no los necesitan).
@@ -67,9 +72,15 @@ enum SesionAudio {
     /// Suelta el audio SIEMPRE avisando a las otras apps: es lo que hace que Spotify siga y que iOS les devuelva el volumen.
     static func soltar(_ quien: Quien) {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        activa = false
     }
 
     private static func anotar(_ t: String) {
         if Thread.isMainThread { VozNativa.shared.anotar(t) } else { DispatchQueue.main.async { VozNativa.shared.anotar(t) } }
     }
+}
+
+extension Notification.Name {
+    /// La app tomó o soltó el audio (SesionAudio.activa).
+    static let audioDeAlma = Notification.Name("alma.audioDeAlma")
 }

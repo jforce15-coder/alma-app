@@ -430,7 +430,7 @@ jobs:
         if: env.SUBIR != 'true'
         run: |
           grep -q 'IslaActividades.shared.ordenar(' Alma/OrdenarFotos.swift && grep -q 'IslaActividades.shared.ordenarTermina()' Alma/OrdenarFotos.swift || { echo "::error file=Alma/OrdenarFotos.swift::Mientras ordena, Los 4 van en la isla (IslaActividades.ordenar) y se quitan al terminar (ordenarTermina)."; exit 1; }
-          xcrun swiftc Alma/OrdenarReglas.swift Alma/ActividadReglas.swift Alma/OrdenarRioReglas.swift Pruebas/OrdenarRio/main.swift -o /tmp/ordenar-rio
+          xcrun swiftc Alma/OrdenarReglas.swift Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Alma/OrdenarRioReglas.swift Pruebas/OrdenarRio/main.swift -o /tmp/ordenar-rio
           /tmp/ordenar-rio
 
       # Ordenar escena · Los 4 trabajando (Juan, 15-dic-2026: «No debería ser la misma foto viajando alrededor de la
@@ -454,7 +454,7 @@ jobs:
           otras=$(grep -n 'MiniaturasFotos.shared.pedir(' Alma/OrdenarVista.swift | grep -v 'lado: CGFloat(ER.ladoMiniatura)' | grep -vc 'lado: 110) { imagen = \$0 }' || true)
           [ "$otras" = "0" ] || { echo "::error file=Alma/OrdenarVista.swift::En la escena las miniaturas se piden con OrdenarEscenaReglas.ladoMiniatura (144 px como mucho); la única otra es la cuadrícula de Revisar."; exit 1; }
           ! grep -n 'deleteAssets\|PHAssetChangeRequest' Alma/OrdenarVista.swift Alma/OrdenarEscenaReglas.swift || { echo "::error::La escena nunca borra: lo que sobra se aparta a «Para revisar»."; exit 1; }
-          xcrun swiftc Alma/OrdenarReglas.swift Alma/ActividadReglas.swift Alma/OrdenarRioReglas.swift Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Alma/OrdenarEscenaReglas.swift Pruebas/OrdenarEscena/main.swift -o /tmp/ordenar-escena
+          xcrun swiftc Alma/OrdenarReglas.swift Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Alma/OrdenarRioReglas.swift Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Alma/OrdenarEscenaReglas.swift Pruebas/OrdenarEscena/main.swift -o /tmp/ordenar-escena
           /tmp/ordenar-escena
 
       # Ordenar por categorías (Juan, 16-dic-2026: «no deberíamos de clasificar por año, sino… por categoría… que se agrupen
@@ -1034,7 +1034,7 @@ jobs:
       - name: Probar las Actividades en vivo
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/ActividadReglas.swift Pruebas/Actividad/main.swift -o /tmp/actividad
+          xcrun swiftc Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Pruebas/Actividad/main.swift -o /tmp/actividad
           /tmp/actividad
           if grep -rlE 'Activity(<[A-Za-z]+>)?\.request\(|\.update\([^)]*alertConfiguration|\.end\([^)]*dismissalPolicy' Alma IslaAlma | grep -v '^Alma/IslaActividades.swift$'; then
             echo "::error::Solo Alma/IslaActividades.swift empieza, cambia o termina una Actividad en vivo (una sola entrada): usa IslaActividades.shared."; exit 1
@@ -1050,6 +1050,21 @@ jobs:
           if grep -n 'RocaAlma(' IslaAlma/*.swift | grep -v 'fija: true'; then
             echo "::error::En la isla (IslaAlma) la roca va con RocaAlma(diametro:…, fija: true): las Actividades en vivo no corren bucles propios."; exit 1
           fi
+
+      # La isla con Alma en segundo plano (Juan, 16-dic-2026: «del lado izquierdo a Alma, pero Alma tiene que estar viva […] del
+      # otro lado a los 4 fantásticos […] si están trabajando […] van girando, hacen un círculo»; tinta 35: el círculo del tamaño
+      # de la roca, en su mismo lugar; tinta 34: en fila, nunca 2 y 2). Qué va en cada presentación, dónde va cada uno, el giro,
+      # los relojes del sistema que la mueven solos y cada cuánto la cambia la app (IslaFondoReglas). Los 4 se dibujan en la
+      # isla con la única pieza (LosCuatroIsla.punto), nunca con colores sueltos; la extensión compila esa pieza.
+      - name: Probar la isla en segundo plano
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Pruebas/IslaFondo/main.swift -o /tmp/islafondo
+          /tmp/islafondo
+          grep -q 'LosCuatroIsla.punto(' IslaAlma/IslaAlma.swift && ! grep -nE 'colorHex|nucleoHex|haloHex|0xFF9A62|0x22DD77|0x3D8BFF|0xFFC800' IslaAlma/*.swift || { echo "::error file=IslaAlma/IslaAlma.swift::en la isla, Los 4 se pintan con LosCuatroIsla.punto (la única pieza, Hub Decisión 061), sin sus colores sueltos."; exit 1; }
+          grep -q -- '- Alma/IslaFondoReglas.swift' project.yml && grep -q -- '- Alma/LosCuatroIsla.swift' project.yml && grep -q -- '- Alma/LosCuatroIslaReglas.swift' project.yml || { echo "::error file=project.yml::la extensión IslaAlma compila IslaFondoReglas y la pieza de Los 4 (LosCuatroIsla con sus reglas)."; exit 1; }
+          grep -q 'IslaFondoReglas.estado(' Alma/IslaActividades.swift && grep -q 'willResignActiveNotification' Alma/IslaActividades.swift && grep -q 'SesionAudio.activa' Alma/IslaActividades.swift || { echo "::error file=Alma/IslaActividades.swift::Alma en segundo plano sale de IslaFondoReglas.estado, se empieza al irse de la vista (willResignActive) y vive mientras SesionAudio.activa."; exit 1; }
+          grep -q 'ProgressView(timerInterval: ActividadReglas.rango(desde: f.aroDesde' IslaAlma/IslaAlma.swift || { echo "::error file=IslaAlma/IslaAlma.swift::Alma viva: su aro es un reloj del sistema (ProgressView(timerInterval:)), lo único que avanza solo en una Actividad en vivo."; exit 1; }
 
       # Tema insignia (Juan, 15-dic-2026: avisos de Los 4 negros con letra negra): toda letra sobre un fondo que cambia sale
       # de TemaReglas.tintaSobre (contraste WCAG ≥ 4,5; títulos ≥ 3, también a través del vidrio y en la pantalla bloqueada),

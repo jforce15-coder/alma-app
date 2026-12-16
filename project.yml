@@ -281,6 +281,12 @@ targets:
       - IslaAlma
       - Alma/ActividadAlma.swift
       - Alma/ActividadReglas.swift
+      # Alma en segundo plano (IslaFondoReglas): Alma viva y Los 4 con su única pieza (LosCuatroIsla y sus reglas).
+      - Alma/IslaFondoReglas.swift
+      - Alma/LosCuatroIsla.swift
+      - Alma/LosCuatroIslaReglas.swift
+      - Alma/AlmaEnIslaReglas.swift
+      - Alma/SesionesReglas.swift
       - Alma/RocaAlma.swift
       - Alma/RocaTokens.swift
       - Alma/RocaPulso.swift
