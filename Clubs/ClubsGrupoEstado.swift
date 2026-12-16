@@ -11,6 +11,14 @@ final class ClubsGrupoEstado: ObservableObject {
     @Published var notas: [ClubsNota] = []
     @Published var moments: [ClubsMoment] = []
     @Published var reunion: ClubsReunion?
+    /// La Carpeta del grupo (T18): fotos y archivos que subieron, ya clasificados por la Ventanilla.
+    @Published var piezas: [ClubsPieza] = []
+    /// La carpeta abierta encima del grupo, dentro de él (ClubsHojaCarpeta, en ClubsPrivado), y en qué vista.
+    @Published var carpetaAbierta = false
+    @Published var vistaCarpeta: ClubsCarpetaReglas.Vista = ClubsCarpetaReglas.vistaDeFabrica
+    @Published var filtroCarpeta = ClubsCarpetaReglas.Filtro()
+    /// Subiendo algo a la carpeta (el aviso dice por qué fue a donde fue).
+    @Published var subiendo = false
     @Published var cargando = true
     /// Un aviso de una línea (algo no se pudo).
     @Published var aviso: String?
@@ -51,6 +59,7 @@ final class ClubsGrupoEstado: ObservableObject {
             // En el ejemplo, lo que compartiste desde Moments (la Puerta a Clubs) vive solo en tu teléfono (T5).
             if servidor.esEjemplo, let yo = grupo.yo?.id { moments += ClubsPuerta.compartida.moments(de: yo) }
             reunion = try await servidor.reunion(grupo: grupo.id)
+            piezas = try await servidor.carpeta(grupo: grupo.id)
         } catch let f as ClubsFallo {
             aviso = f.texto
         } catch {
@@ -91,5 +100,69 @@ final class ClubsGrupoEstado: ObservableObject {
         moments = R.marcar(moments, vistos: ids)
         let srv = servidor, gid = grupo.id
         Task { for id in ids { try? await srv.marcarVisto(moment: id, grupo: gid) } }
+    }
+
+    // MARK: - La Carpeta del grupo (T18)
+
+    /// Abre la carpeta (en la vista B, de fábrica); con una persona, ya filtrada a lo suyo.
+    @MainActor
+    func abrirCarpeta(de persona: String? = nil) {
+        filtroCarpeta.persona = persona
+        filtroCarpeta.categoria = nil
+        vistaCarpeta = ClubsCarpetaReglas.vistaDeFabrica
+        carpetaAbierta = true
+    }
+
+    @MainActor
+    func cerrarCarpeta() { carpetaAbierta = false }
+
+    /// Sube una foto (de la cámara del grupo o del carrete): la Ventanilla la clasifica (con Ordenar, dentro de Alma) y el
+    /// aviso dice a dónde fue y por qué.
+    @MainActor
+    func subirFoto(_ datos: Data, nombre: String = "Foto.jpg") {
+        guard Int64(datos.count) <= ClubsCarpetaReglas.maximoBytes else { aviso = ClubsCarpetaReglas.muyGrande; return }
+        subiendo = true
+        ventanilla.clasificar(foto: datos, nombre: nombre) { [weak self] clase in
+            self?.subir(clase: clase, nombre: nombre, datos: datos)
+        }
+    }
+
+    /// Sube un archivo (del selector de documentos, en modo importar). Una imagen se mira como foto.
+    @MainActor
+    func subirArchivo(_ datos: Data, nombre: String) {
+        guard Int64(datos.count) <= ClubsCarpetaReglas.maximoBytes else { aviso = ClubsCarpetaReglas.muyGrande; return }
+        if ClubsCarpetaReglas.claseDeFabrica(archivo: nombre).tipo == .foto { subirFoto(datos, nombre: nombre); return }
+        subiendo = true
+        ventanilla.clasificar(archivo: nombre) { [weak self] clase in
+            self?.subir(clase: clase, nombre: nombre, datos: datos)
+        }
+    }
+
+    /// Lo llama la Ventanilla al contestar (en el hilo principal); lo que cambia la pantalla va en una Task del hilo principal.
+    private func subir(clase: ClubsClase, nombre: String, datos: Data) {
+        let yo = grupo.yo?.id ?? "tu"
+        let pieza = ClubsCarpetaReglas.nueva(id: UUID().uuidString, de: yo, clase: clase, nombre: nombre, bytes: Int64(datos.count),
+                                             archivo: nil, ahora: Date())
+        let srv = servidor, gid = grupo.id
+        Task { @MainActor [weak self] in
+            do {
+                let p = try await srv.subir(pieza: pieza, datos: datos, grupo: gid)
+                self?.piezas.insert(p, at: 0)
+                self?.aviso = ClubsCarpetaReglas.aviso(p.clase)
+            } catch let f as ClubsFallo {
+                self?.aviso = f.texto
+            } catch {
+                self?.aviso = ClubsCarpetaReglas.noSeSubio
+            }
+            self?.subiendo = false
+        }
+    }
+
+    /// La cámara del grupo manda un Moment (lo destacado): lo pide a la Ventanilla.
+    @MainActor
+    func grabarMoment() {
+        ventanilla.grabarMoment { [weak self] porQueNo in
+            if let t = porQueNo { self?.aviso = t }
+        }
     }
 }

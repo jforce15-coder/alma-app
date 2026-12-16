@@ -13,6 +13,11 @@ import Foundation
 ///   · quienSoy: el nombre y el color de quien usa Clubs.
 ///   · pase: el pase para hablar con el servidor de Clubs (fase 2; hoy, nil).
 ///   · avisar: un aviso corto de una línea (dentro de Alma, la isla).
+///   · clasificar(foto:) / clasificar(archivo:): qué es una pieza de la Carpeta del grupo (T18). Dentro de Alma, con la
+///     configuración de Ordenar (OrdenarReglas y su Vision: caras, texto, tipo): una sola regla. De fábrica, sin Vision ni
+///     Ordenar (ClubsCarpetaReglas.claseDeFabrica): nada va al collage.
+///   · grabarMoment: la cámara del grupo manda un Moment (T18, lo destacado): dentro de Alma abre la Cámara en Moments y se
+///     comparte al grupo con «Compartir en un grupo» (T5). listo(nil) = se abrió; listo(texto) = por qué no.
 protocol ClubsVentanilla: AnyObject {
     var volverA: String? { get }
     func puedoSonar() -> Bool
@@ -22,6 +27,9 @@ protocol ClubsVentanilla: AnyObject {
     func quienSoy() -> ClubsYo?
     func pase(_ listo: @escaping (String?) -> Void)
     func avisar(_ texto: String)
+    func clasificar(foto datos: Data, nombre: String, _ listo: @escaping (ClubsClase) -> Void)
+    func clasificar(archivo nombre: String, _ listo: @escaping (ClubsClase) -> Void)
+    func grabarMoment(_ listo: @escaping (String?) -> Void)
 }
 
 extension ClubsVentanilla {
@@ -33,6 +41,13 @@ extension ClubsVentanilla {
     func quienSoy() -> ClubsYo? { nil }
     func pase(_ listo: @escaping (String?) -> Void) { listo(nil) }
     func avisar(_ texto: String) {}
+    func clasificar(foto datos: Data, nombre: String, _ listo: @escaping (ClubsClase) -> Void) {
+        listo(ClubsCarpetaReglas.claseDeFabrica(foto: true))
+    }
+    func clasificar(archivo nombre: String, _ listo: @escaping (ClubsClase) -> Void) {
+        listo(ClubsCarpetaReglas.claseDeFabrica(archivo: nombre))
+    }
+    func grabarMoment(_ listo: @escaping (String?) -> Void) { listo("Aquí no hay Cámara de Moments. Manda una foto.") }
 }
 
 /// La Ventanilla de fábrica: no hace nada (la prueba del módulo y la app aparte de mañana).

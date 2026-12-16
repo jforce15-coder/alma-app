@@ -35,6 +35,12 @@ protocol ClubsServidor: AnyObject {
     func sacar(persona: String, grupo: String) async throws
     /// El Resumen del grupo desde una fecha (la última visita).
     func resumen(grupo: String, desde: Date?) async throws -> ClubsResumen
+    /// La Carpeta del grupo (T18): las fotos y los archivos que subieron las personas, ya clasificados.
+    func carpeta(grupo: String) async throws -> [ClubsPieza]
+    /// Sube una pieza mía (con sus datos; nil en lo dibujado); devuelve la pieza como quedó guardada.
+    func subir(pieza: ClubsPieza, datos: Data?, grupo: String) async throws -> ClubsPieza
+    /// Borra una pieza (la mía, o cualquiera si soy el anfitrión).
+    func borrar(pieza: String, grupo: String) async throws
     /// La carpeta privada (protegida y fuera de iCloud: ClubsDisco) donde queda lo que grabas antes de mandarlo (T3). En la
     /// fase 1 no sale de ahí: el de ejemplo la borra al cerrar.
     func carpetaLista() throws -> URL

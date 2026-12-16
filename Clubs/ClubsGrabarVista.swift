@@ -3,8 +3,8 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-/// GRABAR EN EL GRUPO PRIVADO (T3; banco v2 que Juan aprobó). Abajo, de izquierda a derecha: Foto, el botón de grabar, el
-/// interruptor «Solo audio» y, a un lado, el teclado chico para un texto corto (la última opción). Lo que pasa al tocar vive en
+/// GRABAR EN EL GRUPO PRIVADO (T3; banco v2 que Juan aprobó). Abajo, de izquierda a derecha: Carpeta (T18), Cámara (abre la
+/// bandeja: Moment, lo destacado, y Foto, aparte), el botón de grabar, el interruptor «Solo audio» y, a un lado, el teclado chico para un texto corto (la última opción). Lo que pasa al tocar vive en
 /// ClubsGrabarControl; las reglas, en ClubsGrabarReglas (lo revisa Pruebas/ClubsGrabar).
 ///   · El botón no es un Button: lo toca una vista de UIKit (TactoClubs) que lee cada UITouch: apretar, el dedo que sube 56 pt
 ///     («Suelta para cancelar») y soltar. Mantener y soltar manda; un toque deja grabando y otro toque manda; al tope corta.
@@ -30,6 +30,8 @@ struct ClubsGrabarBarra: View {
     @State private var eligeFoto = false
     @State private var carrete = false
     @State private var elegida: PhotosPickerItem?
+    /// La bandeja de la cámara: Moment (destacado) y Foto.
+    @State private var bandeja = false
     @FocusState private var enTexto: Bool
 
     var body: some View {
@@ -37,9 +39,12 @@ struct ClubsGrabarBarra: View {
         let fondo = ClubsTema.fondo(oscuro)
         let t = Tema.tintas(sobre: fondo)
         ZStack(alignment: .bottom) {
-            HStack(alignment: .bottom, spacing: 18) {
-                lado(icono: "photo", nombre: "Foto", t: t, fondo: fondo, oscuro: oscuro) { if control.puedoPoner() { eligeFoto = true } }
-                    .accessibilityLabel("Subir una foto")
+            HStack(alignment: .bottom, spacing: 12) {
+                // La Carpeta del grupo (T18), al lado de la cámara (Juan, 16-dic-2026); nunca se apaga: mirar no es poner.
+                carpeta(t: t, fondo: fondo, oscuro: oscuro)
+                // La cámara del grupo: un Moment (lo destacado) o una foto, como opción aparte (ClubsCarpetaReglas.opcionesCamara).
+                lado(icono: "camera", nombre: "Cámara", t: t, fondo: fondo, oscuro: oscuro) { if control.puedoPoner() { bandeja.toggle() } }
+                    .accessibilityLabel("Cámara: un Moment o una foto")
                 ClubsObturador(control: control, fondo: fondo, tintas: t, apagado: apagadoAhora)
                 interruptor(t: t, fondo: fondo, oscuro: oscuro)
             }
@@ -64,6 +69,14 @@ struct ClubsGrabarBarra: View {
                 escribir(t: t, fondo: fondo, oscuro: oscuro)
             }
         }
+        .overlay(alignment: .top) {
+            if bandeja && !apagadoAhora {
+                bandejaCamara(t: t, fondo: fondo, oscuro: oscuro)
+                    .offset(y: -56)
+                    .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .bottom)))
+            }
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 0.82), value: bandeja)
         .overlay(alignment: .top) {
             if let p = control.pista ?? (apagadoAhora ? G.yaPusiste : nil) {
                 Text(p)
@@ -107,6 +120,50 @@ struct ClubsGrabarBarra: View {
     /// Apagado solo si no estás grabando ni mandando (la nota que empezaste se termina y se manda).
     private var apagadoAhora: Bool { apagado && !control.grabando && !control.enviando }
 
+    /// La Carpeta del grupo (T18): abre la carpeta encima del grupo, en la vista B.
+    private func carpeta(t: Tema.Tintas, fondo: UInt32, oscuro: Bool) -> some View {
+        Button { bandeja = false; control.abrirCarpeta() } label: {
+            VStack(spacing: 2) {
+                Image(systemName: "folder")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(t.principal)
+                    .frame(width: 42, height: 42)
+                    .background(Circle().fill(Tema.color(ClubsTema.tarjeta(fondo, oscuro: oscuro))))
+                    .overlay(Circle().stroke(t.suave.opacity(0.35), lineWidth: 1))
+                Text("Carpeta")
+                    .font(Tema.letra(TemaReglas.etiqueta, .seminegrita))
+                    .foregroundStyle(t.suave)
+            }
+            .frame(width: 56)
+        }
+        .buttonStyle(.plain)
+        .disabled(control.grabando)
+        .accessibilityLabel("Abrir la carpeta del grupo")
+    }
+
+    /// La bandeja de la cámara: el Moment grande y en coral (lo que Juan quiere resaltar) y la Foto al lado, más chica.
+    private func bandejaCamara(t: Tema.Tintas, fondo: UInt32, oscuro: Bool) -> some View {
+        HStack(spacing: 8) {
+            ForEach(ClubsCarpetaReglas.opcionesCamara, id: \.self) { o in
+                let grande = o == ClubsCarpetaReglas.destacada
+                Button {
+                    bandeja = false
+                    if o == .moment { control.grabarMoment() } else { eligeFoto = true }
+                } label: {
+                    Label(o.nombre, systemImage: o.icono)
+                        .font(Tema.letra(grande ? TemaReglas.cuerpo : TemaReglas.nota, .seminegrita))
+                        .foregroundStyle(grande ? Tema.color(TemaReglas.blanco) : t.principal)
+                        .padding(.horizontal, grande ? 18 : 12)
+                        .frame(height: grande ? 44 : 36)
+                        .background(Capsule().fill(grande ? Tema.color(TemaReglas.coral) : Tema.color(ClubsTema.tarjeta(fondo, oscuro: oscuro))))
+                        .overlay(Capsule().stroke(t.suave.opacity(grande ? 0 : 0.35), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(grande ? "Grabar un Moment para el grupo" : "Mandar una foto")
+            }
+        }
+    }
+
     /// Un botón de los lados (Foto): círculo de 42 pt con su nombre debajo.
     private func lado(icono: String, nombre: String, t: Tema.Tintas, fondo: UInt32, oscuro: Bool, accion: @escaping () -> Void) -> some View {
         Button(action: accion) {
@@ -121,7 +178,7 @@ struct ClubsGrabarBarra: View {
                     .font(Tema.letra(TemaReglas.etiqueta, .seminegrita))
                     .foregroundStyle(t.suave)
             }
-            .frame(width: 62)
+            .frame(width: 56)
         }
         .buttonStyle(.plain)
         .opacity(apagadoAhora ? G.opacidadApagado : 1)

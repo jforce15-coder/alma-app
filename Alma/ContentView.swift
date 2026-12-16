@@ -192,6 +192,7 @@ struct ContentView: View {
             // Clubs (Hub Decisión 067): el módulo a pantalla completa con la Ventanilla de Alma (ClubsEnAlma); la llamada se baja.
             .background { Color.clear.fullScreenCover(isPresented: $clubs) { ClubsVista(ventanilla: ClubsEnAlma.shared) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirClubs)) { _ in llamadaOculta = true; clubs = true }
+            .onReceive(NotificationCenter.default.publisher(for: .clubsPideMoment)) { _ in momentDesdeClubs() }
             // La Sala de Alma (SalaVista.swift): a pantalla completa, sin barras ni hora; la llamada de Alma se baja.
             .background { Color.clear.fullScreenCover(isPresented: $sala) { SalaVista(direccion: salaDireccion).id(salaDireccion) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirSala)) { n in
@@ -217,6 +218,15 @@ struct ContentView: View {
         var t = Transaction()
         t.disablesAnimations = true
         withTransaction(t) { camara = true }
+    }
+
+    /// La cámara del grupo de Clubs pidió un Moment (T18): Clubs se cierra primero (dos pantallas completas no se presentan a la
+    /// vez) y la Cámara abre en Moments; el Moment se comparte al grupo con «Compartir en un grupo» (T5).
+    private func momentDesdeClubs() {
+        CamaraEnVivo.tipoAlAbrir = .moments
+        guard clubs else { abrirCamara(nil); return }
+        clubs = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { abrirCamara(nil) }
     }
 
     /// La Guía de camino sube su mapa. Si Clubs está abierto (la Reunión del grupo pidió «Guíame con el Mapa de Alma», T6),
