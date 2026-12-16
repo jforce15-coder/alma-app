@@ -16,6 +16,8 @@ final class ClubsGrupoEstado: ObservableObject {
     @Published var aviso: String?
     /// La persona cuyos Moments se están mirando (T5).
     @Published var momentsDe: ClubsPersona?
+    /// Grabar una nota (T3): el botón, la cámara con voz, la foto y el texto. Lo que mandas entra a `notas`.
+    lazy var grabar = ClubsGrabarControl(estado: self)
 
     init(grupo: ClubsGrupo, servidor: ClubsServidor, ventanilla: ClubsVentanilla) {
         self.grupo = grupo

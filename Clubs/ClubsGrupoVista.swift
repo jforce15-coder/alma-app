@@ -27,6 +27,7 @@ struct ClubsGrupoVista: View {
                 ZStack {
                     ClubsOrbitasVista(estado: estado, lado: lado)
                     ClubsCentroVista(estado: estado, lado: lado)
+                    ClubsGrabarCentro(control: estado.grabar, yo: estado.grupo.yo, lado: lado)
                 }
                 .frame(width: g.size.width, height: g.size.height)
             }
