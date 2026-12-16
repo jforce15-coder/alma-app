@@ -14,6 +14,10 @@ import UIKit
 ///     AVPlayerItem por armado; mientras el dedo tiene el tiempo, el cuadro quieto sale de una tira de cuadros chicos (nunca
 ///     se busca en el archivo de 240), y al soltar ese cuadro queda encima hasta que el Moment nuevo tiene su primer cuadro
 ///     listo (ReproductorCamara.cuadroListo): nunca se ve el negro del cambio de video.
+///   · Escoger el Moment, mágico (T4): mientras el dedo tiene el tiempo, Los 4 sostienen el tramo, Alma interviene desde la
+///     isla (AlmaEnRevisionMoment: su línea y su brillo siguen al dedo), el polvo dorado queda quieto sobre el cuadro
+///     detenido (PolvoDelMoment) y la mano siente un tic por cada décima de segundo que cruza (DedoEnTramo). Esas capas viven
+///     en MomentoEscoger.swift y son solo de la pantalla: el Moment se arma y se guarda sin ellas.
 
 // MARK: - El Moment: movimiento, lento y archivo
 
@@ -157,6 +161,14 @@ struct RevisarMomentVista: View {
     /// Dónde está la barrita y dónde empieza lo que no tapa iOS (puntos de la pantalla), para el viaje de Los 4.
     @State private var barritaEnPantalla: CGRect = .zero
     @State private var arriba: Double = 0
+    /// Escoger el Moment, mágico (Moments v3, T4): lo que hace Alma desde la isla (su línea y su brillo, MomentsReglas), el
+    /// polvo dorado sobre el cuadro detenido (desde que el dedo toma el tramo; al soltar gira y se va) y lo que el dedo lleva
+    /// (los tics de la mano y los relojes cortos).
+    @State private var faseAlma: M.FaseAlma = .reposo
+    @State private var brilloAlma = 0.0
+    @State private var polvoDesde: Date?
+    @State private var polvoSoltado: Date?
+    @State private var dedo = DedoEnTramo()
     @Environment(\.accessibilityReduceMotion) private var sinMovimiento
 
     var body: some View {
@@ -191,6 +203,15 @@ struct RevisarMomentVista: View {
                 .saturation(detenido ? M.colorDetenido : 1)
                 .scaleEffect(detenido && !sinMovimiento ? 0.97 : 1)
                 .animation(.easeOut(duration: M.vuelveElTiempo), value: detenido)
+                // El polvo dorado, quieto sobre el cuadro detenido; al soltar gira y se va. Va encima del color apagado (el
+                // polvo no se apaga) y solo en la pantalla: no es parte del Moment.
+                .overlay {
+                    if let d = polvoDesde {
+                        PolvoDelMoment(desde: d, soltado: polvoSoltado, proporcion: proporcionImagen)
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)).padding(6)
+                            .id(d)
+                    }
+                }
                 if plan == nil || (!rep.cuadroListo && cuadroEncima == nil && !detenido) { ProgressView().tint(EstiloCamara.ambar) }
             }
             .frame(maxHeight: .infinity)
@@ -219,6 +240,10 @@ struct RevisarMomentVista: View {
                 .onChange(of: g.frame(in: .global).minY) { _, y in arriba = Double(y) }
         })
         .overlay { los4.ignoresSafeArea().allowsHitTesting(false) }
+        // Alma interviene desde la isla (una sola roca: la de AlmaEnIslaVista), encima de Los 4: ellos salen de debajo de la
+        // isla y vuelven a ella.
+        .overlay { AlmaEnRevisionMoment(fase: faseAlma, brillo: brilloAlma) }
+        .statusBarHidden(AlmaEnRevisionMoment.ocultaHora)
         .background(EstiloCamara.negro.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .interactiveDismissDisabled(true)
@@ -237,7 +262,10 @@ struct RevisarMomentVista: View {
             // La tira del tiempo detenido, después del primer lento (no lo atrasa).
             tira = await MomentoImagen.tira(moment.url, duracion: duracion)
         }
-        .onDisappear { rep.pause() }
+        .onDisappear {
+            rep.pause()
+            dedo.parar()
+        }
     }
 
     private var detalle: String {
@@ -278,6 +306,7 @@ struct RevisarMomentVista: View {
                                 // La toma queda quieta en el cuadro que el dedo tiene (cuadroEncima, de la tira): sin buscar
                                 // en el archivo de 240, que no alcanza a decodificar y hacía saltar la imagen.
                                 tramo = M.moverTramo(inicio: ini + Double(v.translation.width / w) * d, largo: tramo.largo, duracion: d)
+                                dedoMovio()
                             }
                             .onEnded { _ in
                                 tramoAlTocar = nil
@@ -321,6 +350,20 @@ struct RevisarMomentVista: View {
         detenido = true
         los4Vuelven = nil
         los4Salen = Date()
+        // Alma, desde la isla, dice que el tiempo se detiene; el polvo dorado queda quieto sobre el cuadro.
+        dedo.tomar(tramo.inicio)
+        faseAlma = .detenido
+        brilloAlma = M.brilloAlma(.detenido)
+        polvoSoltado = nil
+        polvoDesde = Date()
+    }
+
+    /// El dedo movió el tramo: un tic en la mano por cada décima de segundo que cruza (como una perilla) y el brillo de Alma
+    /// sube con lo rápido que va; si el dedo se queda quieto, vuelve a su base.
+    private func dedoMovio() {
+        let velocidad = dedo.mover(a: tramo.inicio)
+        brilloAlma = M.brilloAlma(.detenido, velocidad: velocidad)
+        dedo.luego("brillo", M.brilloCalma) { brilloAlma = M.brilloAlma(faseAlma == .detenido ? .detenido : .reposo) }
     }
 
     /// El dedo suelta: el Moment se arma con el tramo nuevo y arranca justo en el lento; Los 4 vuelven a la isla.
@@ -331,7 +374,20 @@ struct RevisarMomentVista: View {
         los4Vuelven = Date()
         armando = true
         detenido = false
+        // Alma dice «Mira…» con un destello corto y vuelve al reposo; el polvo gira, se va y su capa se quita (sin reloj).
+        dedo.soltar()
+        faseAlma = .soltado
+        brilloAlma = M.brilloAlma(.soltado)
+        polvoSoltado = Date()
+        dedo.luego("brillo", M.brilloCalma * 2) { brilloAlma = M.brilloAlma(faseAlma == .detenido ? .detenido : .reposo) }
+        dedo.luego("mira", M.miraDura) { if faseAlma == .soltado { faseAlma = .reposo } }
+        dedo.luego("polvo", PolvoDelMoment.dura(reducir: sinMovimiento)) { if !detenido { polvoDesde = nil; polvoSoltado = nil } }
         Task { await rearmar(enElLento: true) }
+    }
+
+    /// La imagen del Moment, ancho entre alto (de la tira; nil si todavía no está): el polvo se centra en ella.
+    private var proporcionImagen: CGFloat? {
+        tira.first.map { CGFloat($0.width) / CGFloat(max(1, $0.height)) }
     }
 
 

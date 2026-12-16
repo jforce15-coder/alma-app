@@ -294,6 +294,72 @@ enum MomentsReglas {
     static let colorDetenido = 0.35
     static let vuelveElTiempo = 0.6
 
+    // MARK: - Escoger el Moment, mágico (Moments v3, T4)
+
+    // Juan, 16-dic-2026: «El momento en que se selecciona el Moment en la línea del tiempo tiene que verse mágico… Tiene que
+    // intervenir Alma y los cuatro fantásticos. Se tiene que sentir como que el tiempo se va deteniendo con el dedo del
+    // usuario: mientras el usuario mueve tiene el tiempo, y cuando suelta se empieza a reproducir en slow motion el fragmento
+    // que seleccionó». Los 4 ya sostienen el tramo (LosCuatroIslaReglas); aquí va lo que siente la mano y lo que hace Alma
+    // desde la isla (AlmaEnIslaVista: una sola roca, una sola isla).
+
+    /// El dedo se siente como una perilla: un tic en la mano por cada décima de segundo de la toma que cruza el tramo.
+    static let pasoTic = 0.1
+
+    /// Los tics del dedo. `antes` es donde cayó el último tic (al tomar el tramo, donde estaba su principio) y `despues`,
+    /// donde está ahora: cada `paso` segundos de la toma que se aleja de ahí es un tic, y el ancla avanza con ellos. Un dedo
+    /// que tiembla en el mismo punto no zumba: para otro tic tiene que cruzar otra décima entera, hacia cualquier lado.
+    static func ticks(antes: Double, despues: Double, paso: Double = pasoTic) -> (cuantos: Int, ancla: Double) {
+        guard paso > 0, antes.isFinite, despues.isFinite else { return (0, antes) }
+        let n = Int((abs(despues - antes) / paso + 1e-9).rounded(.down))
+        guard n > 0 else { return (0, antes) }
+        return (n, antes + (despues > antes ? 1 : -1) * Double(n) * paso)
+    }
+
+    /// Lo que hace Alma desde la isla mientras se escoge el Moment: acompaña (reposo), el dedo tiene el tiempo (detenido) o
+    /// lo acaba de soltar (soltado).
+    enum FaseAlma: Equatable {
+        case reposo, detenido, soltado
+    }
+
+    /// La línea de Alma en la isla (una sola línea). `ancha` es la isla del iPad, donde cabe la frase entera; la del iPhone
+    /// crece poco hacia los lados (Hub Decisión 059) y lleva la corta, para que nunca salga cortada. Que cada una cabe en su
+    /// isla lo mide la prueba Pruebas/MomentoEscoger.
+    static func lineaAlma(_ f: FaseAlma, ancha: Bool) -> String {
+        switch f {
+        case .reposo: return ancha ? "Escoge tu Moment" : "Tu Moment"
+        case .detenido: return ancha ? "El tiempo se detiene…" : "Se detiene…"
+        case .soltado: return "Mira…"
+        }
+    }
+
+    /// Cuánto se queda «Mira…» tras soltar, antes de volver al reposo (s).
+    static let miraDura = 2.4
+
+    /// El brillo de Alma en la isla (de 0 a 1: el nivel de su roca) según lo rápido que el dedo mueve el tramo (`velocidad`,
+    /// en segundos de la toma por segundo). Con el dedo quieto ya brilla un poco (tiene el tiempo) y sube con el movimiento;
+    /// al soltar, un destello corto; en reposo, su respiración de siempre.
+    static let brilloQuieto = 0.25
+    static let brilloAlSoltar = 0.7
+    static let velocidadTope = 2.5
+    /// Sin movimiento del dedo durante este rato (s), el brillo vuelve a su base.
+    static let brilloCalma = 0.18
+    static func brilloAlma(_ f: FaseAlma, velocidad: Double = 0) -> Double {
+        switch f {
+        case .reposo: return 0
+        case .soltado: return brilloAlSoltar
+        case .detenido:
+            let v = velocidad.isFinite ? max(0, velocidad) : 0
+            return min(1, brilloQuieto + (1 - brilloQuieto) * min(1, v / velocidadTope))
+        }
+    }
+
+    /// Lo rápido que va el tramo (segundos de la toma por segundo) entre dos avisos del dedo. Dos avisos pegados (menos de un
+    /// cuadro de 120) cuentan como un cuadro: un salto no se vuelve una velocidad enorme.
+    static func velocidadTramo(antes: Double, despues: Double, segundos: Double) -> Double {
+        guard antes.isFinite, despues.isFinite, segundos.isFinite else { return 0 }
+        return abs(despues - antes) / max(1.0 / 120, segundos)
+    }
+
     /// Lo que dice el botón para quien no ve (VoiceOver).
     static func etiquetaBoton(_ t: Tipo, grabando: Bool) -> String {
         switch (t, grabando) {
