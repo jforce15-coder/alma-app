@@ -17,6 +17,9 @@ final class ClubsGrupoEstado: ObservableObject {
     /// La persona cuyos Moments se están mirando (T5): la hoja va encima del grupo, dentro de él (ClubsPrivado), y la nota
     /// del grupo sigue sonando. Se abre y se cierra con abrirMoments / cerrarMoments.
     @Published private(set) var momentsDe: ClubsPersona?
+    /// Las líneas de captura de las historias (T12, supuesto S13): quién intentó tomar una captura dentro del grupo.
+    @Published private(set) var capturas: [ClubsCaptura] = []
+    private var avisosCaptura = ClubsPrivadoReglas.Avisos()
     /// La nota que suena ahora en el centro (la pone quien reproduce, T4); la hoja de Moments la muestra en chico arriba.
     @Published var suena: ClubsNota?
     /// El único bucle de la escena: los viajes por las órbitas y la reacción del centro a la voz (ponVoz) (T2).
@@ -50,6 +53,17 @@ final class ClubsGrupoEstado: ObservableObject {
             aviso = "No se pudo abrir el grupo."
         }
         cargando = false
+    }
+
+    // MARK: - La Capa privada (T12)
+
+    /// Alguien (en la fase 1, tú) tomó una captura dentro del grupo: salió en negro (ClubsPrivado) y el grupo lo ve en sus
+    /// historias, como mucho una vez por persona por minuto (S13), con un aviso corto por la Ventanilla. Lo llama ClubsPrivado
+    /// de la pantalla del grupo, en el hilo principal. Nada de red: el aviso a todo el grupo es T15.
+    func capturaron(ahora: Date = Date()) {
+        guard let yo = grupo.yo, avisosCaptura.toca(yo.id, ahora: ahora) else { return }
+        capturas.append(ClubsCaptura(id: "captura-\(yo.id)-\(Int(ahora.timeIntervalSince1970))", de: yo.id, creada: ahora))
+        ventanilla.avisar(ClubsPrivadoReglas.lineaCaptura(nombre: yo.nombre, soyYo: true))
     }
 
     // MARK: - Los Moments de una persona (T5)

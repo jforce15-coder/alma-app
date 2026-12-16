@@ -6,7 +6,9 @@ import SwiftUI
 /// T3; mientras grabas, ClubsGrabarEncima pone tu cámara sobre el centro). Los Moments de una persona salen en una hoja
 /// sólida encima del grupo y DENTRO de él (ClubsHojaMoments, T5; nunca una .sheet, que sería otra presentación fuera de la
 /// Capa privada), y la nota que suena sigue sonando. La escena (ClubsEscena, T2) lleva el único bucle de animación de Clubs;
-/// en el grupo de ejemplo, «Simular» arriba a la derecha (ClubsSimular).
+/// en el grupo de ejemplo, «Simular» arriba a la derecha (ClubsSimular). Todo va dentro de la Capa privada (ClubsPrivado,
+/// T12): capturas y grabaciones salen en negro, se tapa al grabar la pantalla y en el selector de apps, y una captura deja su
+/// línea en las historias (ClubsLineaCaptura). La hoja de Moments trae su propia ClubsPrivado.
 struct ClubsGrupoVista: View {
     @StateObject private var estado: ClubsGrupoEstado
     @Environment(\.dismiss) private var volver
@@ -20,21 +22,26 @@ struct ClubsGrupoVista: View {
         let oscuro = esquema == .dark
         let fondo = ClubsTema.fondo(oscuro)
         let t = Tema.tintas(sobre: fondo)
-        VStack(spacing: 0) {
-            ClubsCabecera(volver: "CLUBS", titulo: estado.grupo.nombre, etiqueta: estado.grupo.esEjemplo ? "Ejemplo" : nil,
-                          detalle: "Grupo privado · \(estado.grupo.personas.count) personas", tintas: t) { volver() }
-                .overlay(alignment: .topTrailing) { ClubsSimular(estado: estado).padding(.top, 10).padding(.trailing, 20) }
-            ClubsColaVista(estado: estado)
-            ClubsEscena(estado: estado, mov: estado.movimiento)
-                .overlay { ClubsGrabarEncima(control: estado.grabar, yo: estado.grupo.yo) }
-            ClubsReunionVista(estado: estado)
-            ClubsGrabarVista(estado: estado)
-            if let a = estado.aviso {
-                Text(a)
-                    .font(Tema.letra(TemaReglas.nota))
-                    .foregroundStyle(t.suave)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 12)
+        ClubsPrivado(alCapturar: { [estado] in estado.capturaron() }) {
+            VStack(spacing: 0) {
+                ClubsCabecera(volver: "CLUBS", titulo: estado.grupo.nombre, etiqueta: estado.grupo.esEjemplo ? "Ejemplo" : nil,
+                              detalle: "Grupo privado · \(estado.grupo.personas.count) personas", tintas: t) { volver() }
+                    .overlay(alignment: .topTrailing) { ClubsSimular(estado: estado).padding(.top, 10).padding(.trailing, 20) }
+                ClubsColaVista(estado: estado)
+                ClubsEscena(estado: estado, mov: estado.movimiento)
+                    .overlay { ClubsGrabarEncima(control: estado.grabar, yo: estado.grupo.yo) }
+                ClubsReunionVista(estado: estado)
+                ClubsGrabarVista(estado: estado)
+                if let c = estado.capturas.last {
+                    ClubsLineaCaptura(captura: c, grupo: estado.grupo, tintas: t)
+                }
+                if let a = estado.aviso {
+                    Text(a)
+                        .font(Tema.letra(TemaReglas.nota))
+                        .foregroundStyle(t.suave)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 12)
+                }
             }
         }
         .background(Tema.color(fondo).ignoresSafeArea())

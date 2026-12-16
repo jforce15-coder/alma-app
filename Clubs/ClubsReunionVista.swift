@@ -12,7 +12,6 @@ import SwiftUI
 struct ClubsReunionVista: View {
     @ObservedObject var estado: ClubsGrupoEstado
     @Environment(\.colorScheme) private var esquema
-    @Environment(\.scenePhase) private var fase
     @State private var ahora = Date()
     @State private var hoja = false
     @State private var enCalendario = false
@@ -24,15 +23,20 @@ struct ClubsReunionVista: View {
                 tarjeta(r)
                     .task(id: r) { await esperarQueSeVaya(r) }
                     .sheet(isPresented: $hoja) {
-                        ClubsHojaCalendario(evento: ClubsReunionReglas.evento(r, grupo: estado.grupo.nombre)) { guardado in
-                            if guardado { enCalendario = true }
-                            hoja = false
+                        ClubsPrivado {
+                            ClubsHojaCalendario(evento: ClubsReunionReglas.evento(r, grupo: estado.grupo.nombre)) { guardado in
+                                if guardado { enCalendario = true }
+                                hoja = false
+                            }
+                            .ignoresSafeArea()
                         }
                         .ignoresSafeArea()
                     }
             }
         }
-        .onChange(of: fase) { _, f in if f == .active { ahora = Date() } }
+        // Al volver a la app, la hora de nuevo. Con la notificación de UIKit y no con scenePhase: dentro de la Capa privada
+        // (ClubsPrivado, T12) la tarjeta vive en su propio UIHostingController, que no recibe la fase de la escena.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in ahora = Date() }
     }
 
     private func tarjeta(_ r: ClubsReunion) -> some View {

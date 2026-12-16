@@ -343,7 +343,7 @@ final class ClubsGrabarControl: ObservableObject {
         }
         let archivo = carpeta.appendingPathComponent("foto-\(UUID().uuidString).jpg")
         do {
-            try datos.write(to: archivo, options: .atomic)
+            try datos.write(to: archivo, options: [.atomic, .completeFileProtection])
         } catch {
             mostrar("No se pudo guardar la foto", por: 2.4)
             return
