@@ -158,7 +158,7 @@ struct ContentView: View {
             }
             // Guía de camino: la pantalla de dos paneles a pantalla completa (se baja con la flecha; la guía sigue por voz); la llamada se baja.
             .background { Color.clear.fullScreenCover(isPresented: $mapaCamino) { MapaCaminoVista() } }
-            .onReceive(NotificationCenter.default.publisher(for: .abrirGuiaCamino)) { _ in llamadaOculta = true; mapaCamino = true }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirGuiaCamino)) { _ in abrirGuiaCamino() }
             .background { Color.clear.sheet(isPresented: $tarjetasClub) { TarjetasClubVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirTarjetasClub)) { _ in llamadaOculta = true; tarjetasClub = true }
             .background { Color.clear.sheet(isPresented: $vocesLocales) { VocesLocalesVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
@@ -211,6 +211,15 @@ struct ContentView: View {
         var t = Transaction()
         t.disablesAnimations = true
         withTransaction(t) { camara = true }
+    }
+
+    /// La Guía de camino sube su mapa. Si Clubs está abierto (la Reunión del grupo pidió «Guíame con el Mapa de Alma», T6),
+    /// Clubs se cierra primero: dos pantallas completas no se presentan a la vez y el mapa se quedaría sin salir.
+    private func abrirGuiaCamino() {
+        llamadaOculta = true
+        guard clubs else { mapaCamino = true; return }
+        clubs = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { mapaCamino = true }
     }
 
     /// Modo Alice (ModoAliceVista.swift, Hub #988): a pantalla completa; aparte para que el compilador no se tarde de más.

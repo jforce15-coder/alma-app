@@ -1942,6 +1942,13 @@ jobs:
           if grep -rnE 'PHPhotoLibrary|UIImageWriteToSavedPhotosAlbum|UISaveVideoAtPathToSavedPhotosAlbum|installTap|Keychain|SecItem|sa_auth|script[.]google' Clubs | sincom | grep .; then
             echo "::error::En Clubs nada va a Fotos, el micrófono se escucha por TapSeguro (pídelo por la Ventanilla) y no hay llaves ni sesión de Alma. $PISTA."; exit 1
           fi
+          # La Reunión del grupo (T6) agrega al calendario con la hoja de EventKitUI (EKEventEditViewController), que desde iOS 17
+          # no pide permiso: ni Clubs ni Alma piden leer o escribir el calendario. Y la hoja vive en la tarjeta de la Reunión.
+          if grep -rnE 'requestFullAccessToEvents|requestWriteOnlyAccessToEvents|requestAccess\(to: *[.]event' Alma Clubs | sincom | grep .; then
+            echo "::error::Para agregar al calendario usa la hoja de EventKitUI (ClubsHojaCalendario en Clubs/ClubsReunionVista.swift), que no pide permiso: nada de pedir acceso al calendario."; exit 1
+          fi
+          grep -q 'EKEventEditViewController()' Clubs/ClubsReunionVista.swift \
+            || { echo "::error file=Clubs/ClubsReunionVista.swift::«Agregar a mi calendario» abre la hoja del calendario del iPhone ya llena (EKEventEditViewController), sin pedir permiso."; exit 1; }
           grep -qE '^    static let tope: Double = 10$' Clubs/ClubsGrabarReglas.swift \
             || { echo "::error file=Clubs/ClubsGrabarReglas.swift::Una nota dura lo que la persona grabe, con tope de 10 s (Juan, 16-dic-2026): ClubsGrabarReglas.tope = 10."; exit 1; }
           if grep -rnE '(let|var) tope\b' Clubs | grep -v '^Clubs/ClubsGrabarReglas[.]swift:' | sincom | grep .; then
