@@ -67,5 +67,15 @@ revisa(R.texto(.calle, antes: true, pone: bajando, guardia: .igual, musica: true
 revisa(R.texto(.escucha, antes: nil, pone: escucha, guardia: .igual, musica: true) == nil, "al arrancar (sin audio antes): nada")
 revisa(R.Quien.allCases.allSatisfy { !$0.texto.isEmpty }, "cada uno tiene su nombre para el registro")
 
+// MARK: - El sonido del Moment (Moments v3, T3): encima de la música, nunca la corta
+
+revisa(R.guardia(.moment, pide: [.mezclar], musica: true, eligioPausar: true, spotifyConectado: true) == .igual,
+       "el sonido del Moment no pasa por la guardia: no baja ni pausa la música")
+revisa(R.mezcla(R.aplicar(.igual, [.mezclar])), "el sonido del Moment se mezcla: la música sigue")
+revisa(R.texto(.moment, antes: nil, pone: [.mezclar], guardia: .igual, musica: true) == nil,
+       "el sonido del Moment con música sonando no deja «iOS la pausa» en el registro")
+revisa(R.texto(.moment, antes: false, pone: [.mezclar], guardia: .igual, musica: true)?.contains("el sonido del Moment: el audio se mezcla") == true,
+       "si antes no se mezclaba, queda anotado que el Moment lo dejó mezclándose")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")
