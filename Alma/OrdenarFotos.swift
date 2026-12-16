@@ -423,8 +423,9 @@ final class OrdenarFotos: ObservableObject {
     /// Vision en el teléfono sobre una miniatura chica de cada foto, varias a la vez (una tarea por núcleo menos uno, como
     /// mucho 4: OrdenarReglas.tareasMirar), en el orden que llegan (de la más nueva a la más vieja). En una sola pasada:
     /// etiquetas (VNClassifyImageRequest), caras (VNDetectFaceRectanglesRequest) y, desde iOS 18, la nota de estética
-    /// (VNCalculateImageAestheticsScoresRequest). Sin internet: una foto que solo está en iCloud sin miniatura en el teléfono
-    /// queda como «Otros» y sin caras sabidas (protegida). Guarda lo visto en el índice de fotos cada
+    /// (VNCalculateImageAestheticsScoresRequest) y, solo en capturas y documentos, su texto (OrdenarReglas.leerTexto). Sin
+    /// internet: una foto que solo está en iCloud sin miniatura en el teléfono queda como «Otros» y sin caras sabidas
+    /// (protegida). Guarda lo visto en el índice de fotos cada
     /// OrdenarReglas.guardarCada fotos y al final, aunque se pare. Devuelve lo visto por foto.
     nonisolated static func mirar(_ ids: [String], parar: BanderaParar,
                                   progreso: @escaping (Int, Int) -> Void) -> [String: R.Vista] {
@@ -478,7 +479,28 @@ final class OrdenarFotos: ObservableObject {
         let et = obs.prefix(12).map { R.EtiquetaVision($0.identifier, Double($0.confidence)) }
         let caras = pedidos.caras.results?.count ?? 0
         let (estetica, utilitaria) = pedidos.estetica(mano)
-        return R.vista(etiquetas: Array(et), caras: caras, estetica: estetica, utilitaria: utilitaria, lugar: lugar)
+        // Buscar con palabras (T4): en la misma pasada, solo si es captura o documento, se lee su texto.
+        let leer = R.leerTexto(esCaptura: a.mediaSubtypes.contains(.photoScreenshot), tipo: R.tipo(etiquetas: Array(et)))
+        let palabras = leer ? leerPalabras(a, gestor: gestor, chica: cg, pedidos: pedidos) : nil
+        return R.vista(etiquetas: Array(et), caras: caras, estetica: estetica, utilitaria: utilitaria, lugar: lugar, palabras: palabras)
+    }
+
+    /// El texto de una captura o un documento (VNRecognizeTextRequest rápido, en español e inglés, en el teléfono), sobre una
+    /// imagen de 1 000 px (en la de 299 px la letra no se lee; si no hay otra en el teléfono, la chica). Devuelve las
+    /// palabras normalizadas (OrdenarReglas.palabrasLeidas, como mucho 40); vacío si no hay texto o Vision falla.
+    nonisolated private static func leerPalabras(_ a: PHAsset, gestor: PHImageManager, chica: CGImage, pedidos: PedidosVision) -> [String] {
+        let op = PHImageRequestOptions()
+        op.isSynchronous = true
+        op.deliveryMode = .highQualityFormat
+        op.resizeMode = .fast
+        op.isNetworkAccessAllowed = false
+        var grande: CGImage?
+        gestor.requestImage(for: a, targetSize: CGSize(width: R.ladoTexto, height: R.ladoTexto), contentMode: .aspectFit, options: op) { im, _ in
+            grande = im?.cgImage
+        }
+        let mano = VNImageRequestHandler(cgImage: grande ?? chica, options: [:])
+        guard (try? mano.perform([pedidos.texto])) != nil, let obs = pedidos.texto.results else { return [] }
+        return R.palabrasLeidas(obs.compactMap { $0.topCandidates(1).first?.string })
     }
 
     // MARK: - El índice de fotos (solo en este teléfono: Application Support, fuera del respaldo de iCloud; no va al Hub)
@@ -725,6 +747,14 @@ final class MiniaturasFotos {
 final class PedidosVision {
     let clasificar = VNClassifyImageRequest()
     let caras = VNDetectFaceRectanglesRequest()
+    /// Buscar con palabras (T4): el texto de capturas y documentos, rápido y sin corregir (solo para encontrarlas).
+    let texto: VNRecognizeTextRequest = {
+        let t = VNRecognizeTextRequest()
+        t.recognitionLevel = .fast
+        t.recognitionLanguages = ["es-ES", "en-US"]
+        t.usesLanguageCorrection = false
+        return t
+    }()
     private let notaPedido: VNRequest?
 
     init() {

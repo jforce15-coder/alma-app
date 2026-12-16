@@ -354,5 +354,30 @@ revisa(R.tareasMirar(nucleos: 6) == 4 && R.tareasMirar(nucleos: 2) == 1 && R.tar
 revisa(R.esPantalla(URL(string: "alma://ordenar")!), "alma://ordenar abre la pantalla")
 revisa(!R.esPantalla(URL(string: "alma://camara")!) && !R.esPantalla(URL(string: "https://ordenar.com")!), "otros enlaces no")
 
+// Buscar con palabras (T4 de «Ordenar por categorías»): lo leído de capturas y documentos, en el índice y solo en el teléfono
+revisa(R.palabrasLeidas(["Recibo de LUZ", "Energía Eléctrica · Total Q 345.00", "recibo", "Cuenta 1234567890", "NIT 12345-6"])
+       == ["recibo", "luz", "energia", "electrica", "total", "cuenta", "nit"],
+       "lo leído queda sin acentos ni mayúsculas, sin repetir, sin palabras de 1 o 2 letras y sin números largos (ni cuentas)")
+revisa(R.palabrasLeidas([String](repeating: "", count: 1) + (1...60).map { "palabra\($0)" }).count == R.maxPalabras && R.maxPalabras == 40,
+       "como mucho 40 palabras por foto")
+var capT = foto("ct", dia(2026, 12, 1)); capT.esCaptura = true
+var docT = foto("dt", dia(2026, 11, 1)); docT.tipoGuardado = .documentos
+var docLeido = docT; docLeido.id = "dl"; docLeido.palabras = ["recibo"]
+var playaT = foto("pt", dia(2026, 10, 1)); playaT.tipoGuardado = .paisajes
+var vidT = foto("vt", dia(2026, 10, 1)); vidT.esVideo = true; vidT.esCaptura = true
+revisa(R.leerTexto(capT) && R.leerTexto(docT) && !R.leerTexto(playaT) && !R.leerTexto(vidT), "se lee el texto solo de capturas y documentos (nunca de videos ni paisajes)")
+revisa(R.leerTexto(esCaptura: false, tipo: .documentos) && !R.leerTexto(esCaptura: false, tipo: .comida), "en la misma pasada: documento sí, comida no")
+revisa(R.porLeer([capT, docT, docLeido, playaT, vidT]) == ["ct", "dt"], "por leer: lo que aún no se leyó (lo ya leído no se repite)")
+revisa(R.porMirar([capT, docT, playaT], forma: .categorias, hoy: hoy) == ["ct", "dt"], "Por categorías, Vision también mira las capturas y documentos sin leer")
+revisa(R.porMirar([capT, docT, playaT], forma: .anio, hoy: hoy) == [], "con otra forma no se leen de más")
+let vT = R.vista(etiquetas: [et("document", 0.9)], caras: 0, palabras: (1...50).map { "p\($0)x" })
+revisa(vT.palabras?.count == 40, "el índice guarda como mucho 40 palabras")
+let jsonT = try! JSONEncoder().encode(vT)
+revisa(String(data: jsonT, encoding: .utf8)!.contains("\"w\"") && (try? JSONDecoder().decode(R.Vista.self, from: jsonT)) == vT, "las palabras van con clave corta y vuelven igual")
+let viejoT = try? JSONDecoder().decode(R.Vista.self, from: "{\"t\":\"documentos\",\"e\":[]}".data(using: .utf8)!)
+revisa(viejoT != nil && viejoT?.palabras == nil, "el índice de antes (sin palabras) se sigue leyendo y queda por leer")
+var aplT = foto("ap", dia(2026, 1, 1)); R.aplicar(vT, a: &aplT)
+revisa(aplT.palabras?.count == 40, "las palabras del índice se ponen en la foto")
+
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("Todo bien.")

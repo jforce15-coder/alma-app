@@ -375,7 +375,7 @@ jobs:
           if ! grep -q 'Fotos › Álbumes › Eliminado' Alma/OrdenarReglas.swift || ! grep -q 'Eliminado' Alma/OrdenarVista.swift; then
             echo "::error::La pantalla tiene que decir que el espacio se libera al vaciar Eliminado (Fotos › Álbumes › Eliminado)."; exit 1
           fi
-          if grep -nE 'URLSession|URLRequest|Llave\.leer' Alma/OrdenarFotos.swift Alma/OrdenarArchivos.swift Alma/OrdenarVista.swift Alma/OrdenarReglas.swift Alma/OrdenarRitmo.swift Alma/CarpetaReglas.swift Alma/Categorias*.swift; then
+          if grep -nE 'URLSession|URLRequest|Llave\.leer' Alma/OrdenarFotos.swift Alma/OrdenarArchivos.swift Alma/OrdenarVista.swift Alma/OrdenarReglas.swift Alma/OrdenarRitmo.swift Alma/CarpetaReglas.swift Alma/Categorias*.swift Alma/Coincidencias*.swift; then
             echo "::error::Ordenar el teléfono no manda nada fuera del teléfono: ni fotos, ni nombres de archivos, ni números."; exit 1
           fi
           grep -q 'OrdenarReglas.esPantalla' Alma/AlmaApp.swift || { echo "::error::alma://ordenar tiene que abrir la pantalla (onOpenURL de AlmaApp)."; exit 1; }
@@ -476,8 +476,27 @@ jobs:
           # Cambiar a mano (T3): una sola puerta, CategoriasReglas.aplicar, y solo la llama CategoriasGuardadas.cambiar.
           if grep -rnE '(CategoriasReglas|C)\.aplicar\(' Alma/ | grep -v '^Alma/CategoriasGuardadas.swift:' | grep -v '^Alma/CategoriasReglas.swift:'; then echo "::error::Cambiar las categorías va por una sola puerta: CategoriasGuardadas.cambiar (que usa CategoriasReglas.aplicar)."; exit 1; fi
           grep -q 'CategoriasGuardadas.shared.meter(fs' Alma/OrdenarFotos.swift && grep -q 'armarCategorias(cats' Alma/OrdenarFotos.swift || { echo "::error file=Alma/OrdenarFotos.swift::Al ordenar Por categorías, lo nuevo entra con CategoriasGuardadas.meter y los álbumes salen de las categorías (armarCategorias)."; exit 1; }
+          # Buscar con palabras (T4): el texto se lee solo en capturas y documentos, en la misma pasada de Vision (un solo pedido,
+          # PedidosVision.texto, y solo si OrdenarReglas.leerTexto dice que sí). Lo leído queda en el índice local.
+          grep -q 'R.leerTexto(' Alma/OrdenarFotos.swift && [ "$(grep -c 'VNRecognizeTextRequest()' Alma/OrdenarFotos.swift)" = "1" ] || { echo "::error file=Alma/OrdenarFotos.swift::El texto se lee solo en capturas y documentos: un solo VNRecognizeTextRequest (PedidosVision.texto) y solo si R.leerTexto(…) dice que sí."; exit 1; }
           xcrun swiftc Alma/OrdenarReglas.swift Alma/CategoriasReglas.swift Pruebas/Categorias/main.swift -o /tmp/categorias
           /tmp/categorias
+
+      # Importar todas las coincidencias (T5 de «Ordenar por categorías»; Juan, 16-dic-2026: «…meter unas 5 fotos que
+      # pertenezcan a esa categoría, y después debería tener un botón para importar todas las coincidencias»). Las huellas de
+      # imagen se calculan solo en CoincidenciasFotos, con la miniatura que ya está en el teléfono; lo encontrado entra por la
+      # única puerta de cambios y nada se borra. Nada sale del teléfono (el check de red de «Probar Ordenar el teléfono» también
+      # mira Alma/Coincidencias*.swift). Lógica pura: CoincidenciasReglas (Pruebas/Coincidencias).
+      - name: Probar Coincidencias
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -rln 'VNGenerateImageFeaturePrintRequest' Alma/ | grep -v '^Alma/CoincidenciasFotos.swift$'; then echo "::error::Las huellas de imagen se calculan solo en CoincidenciasFotos (R-04): pídelas ahí."; exit 1; fi
+          if grep -nE 'deleteAssets|deleteAssetCollections|deleteCollectionLists|removeItem|trashItem' Alma/Coincidencias*.swift; then echo "::error::Importar y quitar nunca borran fotos ni álbumes: solo agregan o quitan de una categoría y de su álbum."; exit 1; fi
+          grep -q 'CategoriasGuardadas.shared.cambiar(.importar(' Alma/CoincidenciasFotos.swift || { echo "::error file=Alma/CoincidenciasFotos.swift::Lo encontrado entra por la única puerta de cambios: CategoriasGuardadas.cambiar(.importar(…))."; exit 1; }
+          grep -q 'isNetworkAccessAllowed = false' Alma/CoincidenciasFotos.swift || { echo "::error file=Alma/CoincidenciasFotos.swift::Las huellas se calculan con la miniatura que ya está en el teléfono (isNetworkAccessAllowed = false)."; exit 1; }
+          grep -q 'static let minimoEjemplos = 3' Alma/CoincidenciasReglas.swift || { echo "::error file=Alma/CoincidenciasReglas.swift::«Importar todas las coincidencias» se enciende desde 3 fotos de ejemplo (supuesto S5)."; exit 1; }
+          xcrun swiftc Alma/OrdenarReglas.swift Alma/CategoriasReglas.swift Alma/CoincidenciasReglas.swift Pruebas/Coincidencias/main.swift -o /tmp/coincidencias
+          /tmp/coincidencias
 
       # Modo compañero (Hub #607 T-C1): cuándo se manda al Hub el estado y los subtítulos de la llamada. Lógica pura.
       - name: Probar el modo compañero
