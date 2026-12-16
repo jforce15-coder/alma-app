@@ -68,6 +68,10 @@ struct ClubsOrbitasVista: View {
                     let cir = ClubsMomentsGrupoReglas.circulito(estado.moments, de: p.id, ahora: Date())
                     ClubsPersonaEnOrbita(persona: p, tam: CGFloat(r.p), nuevo: mov.nuevos.contains(p.id),
                                          orbita: mov.orbita[p.id] ?? 3, tintas: t, fondo: fondo)
+                        .background {
+                            // La Carpeta (T18): detrás de cada persona, las últimas 3 cosas que subió; tocarlo abre lo suyo.
+                            ClubsAbanicoDePersona(estado: estado, persona: p, tam: CGFloat(r.p), tintas: t, fondo: fondo)
+                        }
                         .overlay {
                             // El circulito de sus Moments (T5), del lado de afuera: tocarlo abre la hoja sin cortar la nota.
                             if let cir {

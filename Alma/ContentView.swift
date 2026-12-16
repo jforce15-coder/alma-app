@@ -219,6 +219,15 @@ struct ContentView: View {
         withTransaction(t) { camara = true }
     }
 
+    /// La cámara del grupo de Clubs pidió un Moment (T18): Clubs se cierra primero (dos pantallas completas no se presentan a la
+    /// vez) y la Cámara abre en Moments; el Moment se comparte al grupo con «Compartir en un grupo» (T5).
+    private func momentDesdeClubs() {
+        CamaraEnVivo.tipoAlAbrir = .moments
+        guard clubs else { abrirCamara(nil); return }
+        clubs = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { abrirCamara(nil) }
+    }
+
     /// La Guía de camino sube su mapa. Si Clubs está abierto (la Reunión del grupo pidió «Guíame con el Mapa de Alma», T6),
     /// Clubs se cierra primero: dos pantallas completas no se presentan a la vez y el mapa se quedaría sin salir.
     private func abrirGuiaCamino() {
@@ -233,6 +242,8 @@ struct ContentView: View {
         conAliceEnLinea
             .background { Color.clear.fullScreenCover(isPresented: $alice) { ModoAliceVista() } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirAlice)) { _ in llamadaOculta = true; listaAlice = false; ajustesAlice = false; alice = true }
+            // La cámara del grupo de Clubs pidió un Moment (T18); aquí y no en conDiagnostico, que ya llega al tope del compilador.
+            .onReceive(NotificationCenter.default.publisher(for: .clubsPideMoment)) { _ in momentDesdeClubs() }
             .onChange(of: alice) { _, on in AliceEnLinea.shared.pantallaAbierta = on }
             // Ajustes → Música → «Spotify en la app» (SpotifyVista.swift)
             .background { Color.clear.sheet(isPresented: $spotify) { SpotifyVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }

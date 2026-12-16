@@ -340,6 +340,18 @@ final class ClubsGrabarControl: ObservableObject {
     }
 
     /// Una foto del carrete (PhotosPicker: no lee el resto de tus fotos).
+    /// La Carpeta del grupo (T18): la abre encima del grupo.
+    func abrirCarpeta() {
+        guard let e = estado else { return }
+        Task { @MainActor in e.abrirCarpeta() }
+    }
+
+    /// La cámara del grupo manda un Moment (lo destacado, T18): lo pide el grupo a su Ventanilla.
+    func grabarMoment() {
+        guard puedoPoner(), let e = estado else { return }
+        Task { @MainActor in e.grabarMoment() }
+    }
+
     func subirFoto(datos: Data) {
         guard puedoPoner() else { return }
         guard let imagen = UIImage(data: datos) else {
@@ -363,6 +375,8 @@ final class ClubsGrabarControl: ObservableObject {
             return
         }
         mandar(G.nota(.foto, segundos: 0, envolvente: [], texto: "", archivo: archivo.path, ahora: Date()), aviso: G.fotoEnviada)
+        // La foto también queda en la Carpeta del grupo (T18), clasificada por la Ventanilla.
+        Task { @MainActor in e.subirFoto(datos, nombre: "Foto del grupo.jpg") }
     }
 
     /// La foto sin pasar de `lado` puntos por su lado más largo.

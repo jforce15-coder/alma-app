@@ -2085,13 +2085,13 @@ jobs:
           for f in $NUCLEO; do [ -f "$f" ] || { echo "::error::Falta $f del Núcleo común de Clubs."; exit 1; }; done
           # La prueba de verdad: Clubs/ con el Núcleo común y una Ventanilla de prueba, nada más. Si no compila: $PISTA.
           xcrun --sdk iphonesimulator swiftc -typecheck -target arm64-apple-ios17.0-simulator Clubs/*.swift $NUCLEO Pruebas/ClubsModulo/main.swift
-          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsServidor.swift Clubs/ClubsServidorEjemplo.swift Clubs/ClubsGrabarReglas.swift Clubs/ClubsReunionReglas.swift Pruebas/ClubsModelo/main.swift -o /tmp/clubs-modelo
+          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsServidor.swift Clubs/ClubsServidorEjemplo.swift Clubs/ClubsGrabarReglas.swift Clubs/ClubsReunionReglas.swift Clubs/ClubsCarpetaReglas.swift Pruebas/ClubsModelo/main.swift -o /tmp/clubs-modelo
           /tmp/clubs-modelo
           xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsGrabarReglas.swift Pruebas/ClubsGrabar/main.swift -o /tmp/clubs-grabar
           /tmp/clubs-grabar
           xcrun swiftc Clubs/ClubsTranscribirReglas.swift Pruebas/ClubsTranscribir/main.swift -o /tmp/clubs-transcribir
           /tmp/clubs-transcribir
-          xcrun swiftc Alma/RocaTokens.swift Clubs/ClubsModelo.swift Clubs/ClubsServidor.swift Clubs/ClubsServidorEjemplo.swift Clubs/ClubsGrabarReglas.swift Clubs/ClubsReunionReglas.swift Clubs/ClubsOrbitasReglas.swift Pruebas/ClubsOrbitas/main.swift -o /tmp/clubs-orbitas
+          xcrun swiftc Alma/RocaTokens.swift Clubs/ClubsModelo.swift Clubs/ClubsServidor.swift Clubs/ClubsServidorEjemplo.swift Clubs/ClubsGrabarReglas.swift Clubs/ClubsReunionReglas.swift Clubs/ClubsCarpetaReglas.swift Clubs/ClubsOrbitasReglas.swift Pruebas/ClubsOrbitas/main.swift -o /tmp/clubs-orbitas
           /tmp/clubs-orbitas
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Clubs/ClubsCentroReglas.swift Pruebas/ClubsCentro/main.swift -o /tmp/clubs-centro
           /tmp/clubs-centro
@@ -2101,6 +2101,9 @@ jobs:
           /tmp/clubs-moments-grupo
           xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsReunionReglas.swift Pruebas/ClubsReunion/main.swift -o /tmp/clubs-reunion
           /tmp/clubs-reunion
+          # T18 · La Carpeta del grupo (elección de Juan, 16-dic-2026): a dónde va cada cosa, el abanico, los filtros y la cámara.
+          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsServidor.swift Clubs/ClubsServidorEjemplo.swift Clubs/ClubsGrabarReglas.swift Clubs/ClubsReunionReglas.swift Clubs/ClubsCarpetaReglas.swift Pruebas/ClubsCarpeta/main.swift -o /tmp/clubs-carpeta
+          /tmp/clubs-carpeta
           # T12 · Capa privada del grupo (supuestos S12 y S13; Hub Decisión 067): todo lo del grupo va dentro de ClubsPrivado (la
           # capa segura, el tapado al grabar la pantalla y en el selector de apps, el aviso de captura) y nada sale del grupo.
           SALIDA="Clubs no deja sacar nada del grupo: Decisión 067"

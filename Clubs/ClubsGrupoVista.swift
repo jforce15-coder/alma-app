@@ -8,7 +8,8 @@ import SwiftUI
 /// Capa privada), y la nota que suena sigue sonando. La escena (ClubsEscena, T2) lleva el único bucle de animación de Clubs;
 /// en el grupo de ejemplo, «Simular» arriba a la derecha (ClubsSimular). Todo va dentro de la Capa privada (ClubsPrivado,
 /// T12): capturas y grabaciones salen en negro, se tapa al grabar la pantalla y en el selector de apps, y una captura deja su
-/// línea en las historias (ClubsLineaCaptura). La hoja de Moments trae su propia ClubsPrivado.
+/// línea en las historias (ClubsLineaCaptura). La hoja de Moments trae su propia ClubsPrivado, y la Carpeta del grupo
+/// (ClubsHojaCarpeta, T18: el botón Carpeta al lado de la Cámara o el abanico detrás de una persona) también.
 struct ClubsGrupoVista: View {
     @StateObject private var estado: ClubsGrupoEstado
     @Environment(\.dismiss) private var volver
@@ -47,6 +48,7 @@ struct ClubsGrupoVista: View {
         .background(Tema.color(fondo).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .overlay { ClubsHojaMoments(estado: estado) }
+        .overlay { ClubsHojaCarpeta(estado: estado) }
         .task { await estado.cargar() }
     }
 }

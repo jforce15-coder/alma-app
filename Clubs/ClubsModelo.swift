@@ -10,8 +10,8 @@ import Foundation
 ///     reaccione igual en cualquier teléfono sin escuchar el audio otra vez (supuesto S10 del spec).
 ///   · Todo es Codable y lleva versión: la fase 2 lo guarda y lo manda sin cambiar la pantalla.
 enum ClubsModelo {
-    /// Sube cuando cambia la forma de lo guardado.
-    static let version = 1
+    /// Sube cuando cambia la forma de lo guardado (2: la Carpeta del grupo, ClubsPieza).
+    static let version = 2
     /// La envolvente de una nota: niveles de 0 a 1, tantos por segundo.
     static let envolventePorSegundo = 20
 
@@ -149,4 +149,42 @@ struct ClubsYo: Hashable {
 struct ClubsResumen: Hashable {
     var lineas: [String]
     var reunion: ClubsReunion?
+}
+
+/// Qué es una pieza de la Carpeta del grupo (T18), como la contesta la Ventanilla (ClubsVentanilla.clasificar; dentro de Alma,
+/// con la configuración de Ordenar: OrdenarReglas y el Vision de Ordenar). Clubs no clasifica solo: solo decide con esto a dónde
+/// va (ClubsCarpetaReglas.destino).
+struct ClubsClase: Codable, Hashable {
+    enum Tipo: String, Codable { case foto, archivo }
+    var tipo: Tipo
+    /// Cuántas caras vio Vision (0 en un archivo, o si no se pudo mirar: entonces nunca va al collage).
+    var caras: Int
+    /// Cuántas palabras se leyeron en la foto (un afiche, un menú o un papel tienen texto y no van al collage).
+    var palabras: Int
+    /// ¿Es una captura de pantalla?
+    var captura: Bool
+    /// La clave de su categoría en Ordenar («documentos», «facturas», «comida»…) y cómo se nombra.
+    var categoria: String
+    var nombreCategoria: String
+}
+
+/// Una pieza de la Carpeta del grupo (T18): una foto o un archivo que alguien subió. Las fotos con personas y sin texto son las
+/// Fotos del grupo (el collage); lo demás es lo Compartido, por categoría.
+struct ClubsPieza: Codable, Hashable, Identifiable {
+    var id: String
+    /// El id de quien la subió.
+    var de: String
+    var clase: ClubsClase
+    /// El nombre del archivo, o el pie de la foto.
+    var nombre: String
+    var bytes: Int64
+    var fecha: Date
+    /// El archivo en el teléfono (fase 1, en la carpeta privada); nil en lo dibujado del ejemplo.
+    var archivo: String?
+    /// Solo el ejemplo: el dibujo (el fondo de una foto del grupo o la cosa de una foto compartida).
+    var dibujo: String?
+    /// Solo el ejemplo: quiénes salen en una foto del grupo (ids de personas del grupo).
+    var gente: [String]?
+    /// Alguien la movió de categoría a mano: Alma ya no la cambia.
+    var movidaAMano: Bool
 }

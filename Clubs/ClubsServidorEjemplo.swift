@@ -20,6 +20,8 @@ final class ClubsServidorEjemplo: ClubsServidor {
     private(set) var notas: [ClubsNota]
     private(set) var listaMoments: [ClubsMoment]
     private(set) var laReunion: ClubsReunion?
+    /// La Carpeta del grupo (T18): lo del banco de la carpeta (9 fotos del grupo, 8 compartidas, 9 archivos) y lo que subas.
+    private(set) var piezas: [ClubsPieza] = []
     /// Personas inventadas que pueden entrar al grupo (el «Simular › Entra alguien nuevo» del banco).
     let porEntrar: [ClubsPersona]
     let resumenLineas: [String]
@@ -54,6 +56,7 @@ final class ClubsServidorEjemplo: ClubsServidor {
             "Lucía lleva el saco nuevo, Vera las vendas y Emilio el agua.",
             "Tomás, Lucía, Abril, Paula y Hugo tienen Moments que no has visto."
         ]
+        piezas = Self.carpetaSemilla(ahora: ahora)
     }
 
     // MARK: - Lo de adentro (sincrónico, se prueba solo)
@@ -125,7 +128,59 @@ final class ClubsServidorEjemplo: ClubsServidor {
         return carpeta
     }
 
+    // MARK: - La Carpeta del grupo (T18)
+
+    func carpetaAhora() -> [ClubsPieza] { ClubsCarpetaReglas.ordenadas(piezas) }
+
+    /// Mi pieza entra como mía, con un id nuevo; sus datos van a la carpeta privada (se borran al salir del ejemplo).
+    func subirAhora(_ pieza: ClubsPieza, datos: Data?, ahora: Date = Date()) throws -> ClubsPieza {
+        cuenta += 1
+        var p = pieza
+        p.id = "pieza-yo-\(cuenta)"
+        p.de = grupo.yo?.id ?? "tu"
+        p.fecha = ahora
+        if let d = datos {
+            let dir = try carpetaLista().appendingPathComponent("Carpeta", isDirectory: true)
+            try ClubsDisco.preparar(dir)
+            let ext = (pieza.nombre as NSString).pathExtension
+            let u = dir.appendingPathComponent(ext.isEmpty ? p.id : p.id + "." + ext)
+            #if os(iOS)
+            try d.write(to: u, options: [.atomic, .completeFileProtection])
+            #else
+            try d.write(to: u, options: [.atomic])
+            #endif
+            p.archivo = u.path
+            p.bytes = Int64(d.count)
+        }
+        piezas.append(p)
+        return p
+    }
+
+    /// Borra una pieza: la mía, o cualquiera si soy el anfitrión.
+    func borrarPiezaAhora(_ id: String) throws {
+        guard let i = piezas.firstIndex(where: { $0.id == id }) else { throw ClubsFallo.noExiste }
+        let yo = grupo.yo
+        guard piezas[i].de == yo?.id || yo?.esAnfitrion == true else { throw ClubsFallo.noTeToca }
+        if let a = piezas[i].archivo { try? FileManager.default.removeItem(atPath: a) }
+        piezas.remove(at: i)
+    }
+
     // MARK: - ClubsServidor
+
+    func carpeta(grupo id: String) async throws -> [ClubsPieza] {
+        try revisar(id)
+        return carpetaAhora()
+    }
+
+    func subir(pieza: ClubsPieza, datos: Data?, grupo id: String) async throws -> ClubsPieza {
+        try revisar(id)
+        return try subirAhora(pieza, datos: datos)
+    }
+
+    func borrar(pieza: String, grupo id: String) async throws {
+        try revisar(id)
+        try borrarPiezaAhora(pieza)
+    }
 
     func grupos() async throws -> [ClubsFicha] { fichasAhora() }
 
@@ -303,5 +358,56 @@ final class ClubsServidorEjemplo: ClubsServidor {
             e.append(Float(nivel))
         }
         return e
+    }
+}
+
+// MARK: - La carpeta dibujada del ejemplo (la del banco de la carpeta; todo inventado)
+
+extension ClubsServidorEjemplo {
+    /// Cómo contestaría Ordenar (la Ventanilla dentro de Alma) por cada pieza dibujada.
+    private static func foto(_ caras: Int, _ cat: String, _ nombre: String, palabras: Int = 0, captura: Bool = false) -> ClubsClase {
+        ClubsClase(tipo: .foto, caras: caras, palabras: palabras, captura: captura, categoria: cat, nombreCategoria: nombre)
+    }
+
+    private static func archivo(_ cat: String, _ nombre: String) -> ClubsClase {
+        ClubsClase(tipo: .archivo, caras: 0, palabras: 0, captura: false, categoria: cat, nombreCategoria: nombre)
+    }
+
+    static func carpetaSemilla(ahora: Date) -> [ClubsPieza] {
+        func p(_ id: String, _ de: String, _ c: ClubsClase, _ nombre: String, kb: Int64, dias: Double, dibujo: String? = nil,
+               gente: [String]? = nil) -> ClubsPieza {
+            ClubsPieza(id: id, de: de, clase: c, nombre: nombre, bytes: kb * 1000, fecha: ahora.addingTimeInterval(-dias * 86400 - 3600),
+                       archivo: nil, dibujo: dibujo, gente: gente, movidaAMano: false)
+        }
+        let per = foto(1, "personas", "Personas y familia")
+        func g(_ n: Int) -> ClubsClase { var c = per; c.caras = n; return c }
+        return [
+            p("g1", "tomas", g(5), "Después del martes", kb: 2400, dias: 1, dibujo: "gim", gente: ["tomas", "lucia", "emilio", "abril", "santi"]),
+            p("g2", "lucia", g(2), "Sparring", kb: 2100, dias: 2, dibujo: "ring", gente: ["lucia", "abril"]),
+            p("g3", "abril", g(3), "Corrida del domingo", kb: 2600, dias: 4, dibujo: "parque", gente: ["abril", "nico", "paula"]),
+            p("g4", "lucia", g(4), "Cena de fin de mes", kb: 2300, dias: 6, dibujo: "noche", gente: ["lucia", "tomas", "marta", "joel"]),
+            p("g5", "nico", g(3), "Selfie en el ring", kb: 1900, dias: 9, dibujo: "ring", gente: ["nico", "emilio", "vera"]),
+            p("g6", "tomas", g(4), "Primer torneo", kb: 2800, dias: 24, dibujo: "gim", gente: ["tomas", "ivan", "santi", "lucia"]),
+            p("g7", "paula", g(2), "Calentando", kb: 2000, dias: 30, dibujo: "parque", gente: ["paula", "marta"]),
+            p("g8", "lucia", g(5), "Cumple de Abril", kb: 3100, dias: 45, dibujo: "casa", gente: ["abril", "lucia", "tomas", "hugo", "elsa"]),
+            p("g9", "emilio", g(2), "Primera clase", kb: 1700, dias: 120, dibujo: "gim", gente: ["emilio", "santi"]),
+            p("s1", "lucia", foto(0, "otros", "Otros"), "El saco nuevo", kb: 1500, dias: 3, dibujo: "saco"),
+            p("s2", "nico", foto(0, "otros", "Otros"), "Guantes para prestar", kb: 1400, dias: 5, dibujo: "guantes"),
+            p("s3", "tomas", foto(0, "casa", "Casa y diseño"), "Así quedó el gimnasio", kb: 1800, dias: 8, dibujo: "gimnasio"),
+            p("s4", "abril", foto(0, "capturas", "Capturas", palabras: 12, captura: true), "Captura del horario", kb: 400, dias: 2, dibujo: "horario"),
+            p("s5", "tomas", foto(0, "documentos", "Documentos", palabras: 20), "Precios de la cafetería", kb: 900, dias: 12, dibujo: "menu"),
+            p("s6", "paula", foto(0, "comida", "Comida"), "Batido de después", kb: 1300, dias: 7, dibujo: "batido"),
+            p("s7", "marta", foto(0, "paisajes", "Paisajes"), "Saliendo del parque", kb: 1600, dias: 20, dibujo: "atardecer"),
+            p("s8", "nico", foto(0, "otros", "Otros"), "Pesas nuevas", kb: 1200, dias: 40, dibujo: "pesas"),
+            p("f1", "tomas", archivo("documentos", "Documentos"), "Reglamento del torneo.pdf", kb: 820, dias: 3),
+            p("f2", "lucia", archivo("facturas", "Facturas"), "Factura guantes nuevos.pdf", kb: 140, dias: 5),
+            p("f3", "tomas", archivo("hojas", "Hojas de cálculo"), "Horario de diciembre.xlsx", kb: 36, dias: 2),
+            p("f4", "abril", archivo("documentos", "Documentos"), "Rutina de 4 semanas.pdf", kb: 410, dias: 10),
+            p("f5", "tomas", archivo("contratos", "Contratos"), "Contrato del local.pdf", kb: 1240, dias: 380),
+            p("f6", "nico", archivo("audio", "Audio"), "Música para calentar.m4a", kb: 5300, dias: 15),
+            p("f7", "emilio", archivo("facturas", "Facturas"), "Recibo inscripción torneo.pdf", kb: 95, dias: 22),
+            p("f8", "paula", archivo("documentos", "Documentos"), "Plan de comidas.docx", kb: 64, dias: 33),
+            p("f9", "lucia", archivo("documentos", "Documentos"), "Lista para el viaje.pdf", kb: 52, dias: 60)
+        ]
     }
 }

@@ -1,4 +1,6 @@
 import Foundation
+import ImageIO
+import Vision
 
 /// CLUBS DENTRO DE ALMA (Hub Decisiones 065 y 067). Clubs es un Módulo en su carpeta (Clubs/): no conoce nada de Alma y le
 /// pide lo que necesita por su Ventanilla (Clubs/ClubsVentanilla.swift). Aquí Alma la contesta con lo suyo:
@@ -55,7 +57,65 @@ final class ClubsEnAlma: ClubsVentanilla {
     }
 }
 
+// MARK: - La Carpeta del grupo (T18): clasifica con la configuración de Ordenar (una sola regla) y la cámara manda un Moment
+
+extension ClubsEnAlma {
+    /// Una foto: el Vision de Ordenar (PedidosVision: tipo, caras y, si hay caras o parece papel, el texto) sobre una imagen de
+    /// OrdenarReglas.ladoTexto px, en el teléfono y fuera del hilo principal. Lo que contesta va en el hilo principal.
+    func clasificar(foto datos: Data, nombre: String, _ listo: @escaping (ClubsClase) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let c = ClubsEnAlma.mirar(datos, nombre: nombre)
+            DispatchQueue.main.async { listo(c) }
+        }
+    }
+
+    /// Un archivo: la categoría de Ordenar por su nombre (contrato, factura) y su tipo (OrdenarReglas.categoria).
+    func clasificar(archivo nombre: String, _ listo: @escaping (ClubsClase) -> Void) {
+        let cat = OrdenarReglas.categoria(OrdenarReglas.Archivo(ruta: nombre, bytes: 0, fecha: nil))
+        listo(ClubsClase(tipo: .archivo, caras: 0, palabras: 0, captura: false, categoria: cat.rawValue, nombreCategoria: cat.carpeta))
+    }
+
+    /// La cámara del grupo manda un Moment: Clubs se cierra y la Cámara abre en Moments (ContentView, .clubsPideMoment); se
+    /// comparte al grupo con «Compartir en un grupo» (T5).
+    func grabarMoment(_ listo: @escaping (String?) -> Void) {
+        NotificationCenter.default.post(name: .clubsPideMoment, object: nil)
+        listo(nil)
+    }
+
+    /// Lo que Vision ve de la foto, dicho como lo dice Ordenar. Si no se puede mirar: la de fábrica (nunca al collage).
+    static func mirar(_ datos: Data, nombre: String) -> ClubsClase {
+        typealias R = OrdenarReglas
+        let fabrica = ClubsCarpetaReglas.claseDeFabrica(foto: true)
+        let op: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                   kCGImageSourceThumbnailMaxPixelSize: R.ladoTexto]
+        guard let fuente = CGImageSourceCreateWithData(datos as CFData, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(fuente, 0, op as CFDictionary) else { return fabrica }
+        let props = CGImageSourceCopyPropertiesAtIndex(fuente, 0, nil) as? [CFString: Any] ?? [:]
+        let ancho = props[kCGImagePropertyPixelWidth] as? Int ?? cg.width
+        let alto = props[kCGImagePropertyPixelHeight] as? Int ?? cg.height
+        let deCamara = (props[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFMake] != nil
+        // Captura: el nombre lo dice (como en Ordenar), o no viene de una cámara y no tiene medidas de cámara.
+        let porNombre = R.categoria(R.Archivo(ruta: nombre, bytes: 0, fecha: nil)) == .capturas
+        let captura = porNombre || (!deCamara && !R.medidasDeCamara(ancho: ancho, alto: alto))
+        let pedidos = PedidosVision()
+        let mano = VNImageRequestHandler(cgImage: cg, options: [:])
+        guard (try? mano.perform([pedidos.clasificar, pedidos.caras])) != nil, let obs = pedidos.clasificar.results else { return fabrica }
+        let et = obs.prefix(12).map { R.EtiquetaVision($0.identifier, Double($0.confidence)) }
+        let caras = pedidos.caras.results?.count ?? 0
+        let tipo = captura ? R.TipoFoto.capturas : R.tipo(etiquetas: Array(et))
+        var palabras = 0
+        if caras > 0 || R.leerTexto(esCaptura: captura, tipo: tipo),
+           (try? mano.perform([pedidos.texto])) != nil, let leido = pedidos.texto.results {
+            palabras = R.palabrasLeidas(leido.compactMap { $0.topCandidates(1).first?.string }).count
+        }
+        return ClubsClase(tipo: .foto, caras: caras, palabras: palabras, captura: captura, categoria: tipo.rawValue,
+                          nombreCategoria: tipo.categoria)
+    }
+}
+
 extension Notification.Name {
     /// El menú de Alma («Clubs») o alma://clubs: ContentView abre Clubs a pantalla completa.
     static let abrirClubs = Notification.Name("alma.clubs.abrir")
+    /// La cámara del grupo pidió un Moment (T18): ContentView cierra Clubs y abre la Cámara en Moments.
+    static let clubsPideMoment = Notification.Name("alma.clubs.moment")
 }
