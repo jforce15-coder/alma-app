@@ -8,8 +8,8 @@ import Foundation
 ///     horizontal, **A · Placa clásica** (las perillas arriba en las esquinas y el botón a la derecha).
 ///   · Zoom: deslizar el dedo arriba y abajo sobre la imagen acerca y aleja (también mientras graba), con las marcas ×0,5 · ×1 ·
 ///     ×2 (×0,5 solo si el teléfono tiene gran angular).
-///   · **Moment**: el botón graba 5 s a la mayor velocidad de cuadros que dé la cámara (hasta 240 por segundo). Lo que se ve y
-///     se guarda es **solo el tramo en cámara lenta** (Juan, 16-dic-2026: «el usuario no mira el video en tiempo real. Solo se
+///   · **Moment**: mantener el Obturador de goma (ObturadorReglas) graba hasta 5 s a la mayor velocidad de cuadros que dé la
+///     cámara (hasta 240 por segundo). Lo que se ve y se guarda es **solo el tramo en cámara lenta** (Juan, 16-dic-2026: «el usuario no mira el video en tiempo real. Solo se
 ///     reproduce y se guarda lo que se guarde como moment»), en bucle al revisarlo y a 30 cuadros fijos. El tramo lo elige la
 ///     app (el de más movimiento; si no se mueve nada, el del centro, de 1,2 s) y se arrastra en una barrita. El lento se arma
 ///     con AVMutableComposition y scaleTimeRange (MomentoArmado.swift) y sin parpadeo (MomentoImagenReglas).
@@ -189,6 +189,13 @@ enum MomentsReglas {
         return moverTramo(inicio: centro - largo / 2, largo: largo, duracion: d)
     }
 
+    /// El tramo del **Marcador del Moment** (Moments v3, T2; Juan, 16-dic-2026: «si mientras está presionado hace esa presión
+    /// más fuerte, ese es el Moment que queremos: queda como marcador, y un poco antes y un poco después de ese punto es lo que se
+    /// muestra primero»): centrado en la marca (`marca`, segundos desde que empezó la toma) y dentro de la toma.
+    static func tramoPorMarcador(marca: Double, duracion: Double, largo: Double = tramoLento) -> Tramo {
+        moverTramo(inicio: marca - largo / 2, largo: largo, duracion: duracion)
+    }
+
     /// Cuánto cambió la imagen entre dos cuadros chiquitos en gris (bytes de 0 a 255): la diferencia media, de 0 a 1.
     static func diferencia(_ a: [UInt8], _ b: [UInt8]) -> Double {
         let n = min(a.count, b.count)
@@ -240,10 +247,11 @@ enum MomentsReglas {
     // MARK: - Cómo se usa (la línea chiquita debajo del visor)
 
     /// Juan, 15-dic-2026: «tiene que tener en algún lado, en pequeño, una explicación: presiona, graba cinco segundos y
-    /// después escoge tu Moment». Solo en Moments y sin grabar (mientras graba manda el reloj).
+    /// después escoge tu Moment». Desde Moments v3 (Juan, 16-dic-2026: «La instrucción: pulsa y mantén presionado») se graba
+    /// manteniendo el Obturador de goma (ObturadorReglas). Solo en Moments y sin grabar (mientras graba manda el reloj).
     static func comoSeUsa(_ t: Tipo, grabando: Bool) -> String? {
         guard t == .moments, !grabando else { return nil }
-        return "Presiona · graba 5 s · después escoge tu Moment"
+        return "Pulsa y mantén · hasta 5 s · después escoge tu Moment"
     }
 
     /// El tipo con que abre la Cámara si nadie pidió otro: Moments (Juan, 15-dic-2026: «cuando abrimos cámara lo primero que
@@ -252,13 +260,9 @@ enum MomentsReglas {
 
     // MARK: - Los botones de volumen
 
-    /// Juan, 15-dic-2026: «igual que en la app de cámara del iPhone, cada vez que usamos el volumen se activa el obturador».
-    /// Cualquiera de los dos botones dispara al apretarse (no al soltar: un Moment empieza al instante); el soltar no hace nada.
-    /// Mientras un Moment graba, otro toque no hace nada (sus 5 s terminan solos).
-    static func volumenDispara(_ t: Tipo, apretado: Bool, grabando: Bool) -> Bool {
-        guard apretado else { return false }
-        return !(t == .moments && grabando)
-    }
+    // Los botones de volumen son el obturador (Juan, 15-dic-2026: «igual que en la app de cámara del iPhone»). Desde Moments
+    // v3, T2, lo que hace cada uno lo dice ObturadorReglas.volumen: en Foto y Video disparan al apretar; en Moments, apretar
+    // graba y soltar para (y con el dedo grabando, marcan).
 
     // MARK: - Escoger el Moment: el tiempo se detiene bajo el dedo
 
@@ -296,7 +300,7 @@ enum MomentsReglas {
         case (.foto, _): return "Tomar foto"
         case (.video, false): return "Grabar video"
         case (.video, true): return "Parar y guardar el video"
-        case (.moments, false): return "Grabar un Moment de 5 segundos"
+        case (.moments, false): return "Grabar un Moment: mantén presionado, hasta 5 segundos"
         case (.moments, true): return "Grabando el Moment"
         }
     }

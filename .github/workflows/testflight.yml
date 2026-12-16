@@ -1469,12 +1469,12 @@ jobs:
         if: env.SUBIR != 'true'
         run: |
           # La cámara en vivo (rebanada 2) vive solo en Alma/CamaraEnVivo.swift: los demás archivos de la Cámara no abren la cámara.
-          if grep -nE 'AVCaptureSession|AVCaptureDevice|AVCaptureMovieFileOutput' Alma/CamaraReglas.swift Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift; then
+          if grep -nE 'AVCaptureSession|AVCaptureDevice|AVCaptureMovieFileOutput' Alma/CamaraReglas.swift Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/ObturadorMoment.swift; then
             echo "::error::La grabación con cámara de la Cámara de Alma va solo en Alma/CamaraEnVivo.swift (nunca en Alma/CamaraSeguimiento.swift ni en los archivos de la rebanada 1)."; exit 1
           fi
           # Las tomas son privadas: carpeta de la app fuera del respaldo de iCloud y nada por la red.
           grep -q 'isExcludedFromBackup = true' Alma/CamaraRollos.swift || { echo "::error file=Alma/CamaraRollos.swift::Las tomas del rollo no van a la nube: marca la carpeta con isExcludedFromBackup = true."; exit 1; }
-          if grep -nE 'URLSession|URLRequest|https?://' Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/CamaraEnVivo.swift Alma/MomentsReglas.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/MomentoImagenReglas.swift; then
+          if grep -nE 'URLSession|URLRequest|https?://' Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/CamaraEnVivo.swift Alma/MomentsReglas.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/MomentoImagenReglas.swift Alma/ObturadorMoment.swift Alma/ObturadorReglas.swift; then
             echo "::error::La Cámara de Alma trabaja sin red: nada de sus tomas, su voz ni su video sale del teléfono (solo el video final, cuando Juan lo guarda o lo comparte)."; exit 1
           fi
           # La voz se transcribe en el teléfono; sin eso, no se manda a ningún servidor (subtítulos a mano).
@@ -1533,11 +1533,12 @@ jobs:
             || { echo "::error file=Alma/MomentoArmado.swift::El Moment se ve y se guarda con la misma imagen sin parpadeo (MomentoImagen.composicion en el AVPlayerItem y en la exportación)."; exit 1; }
           grep -q 'M.mejorFormato(infos)' Alma/CamaraEnVivo.swift && grep -q 'maxRecordedDuration = t == .moments' Alma/CamaraEnVivo.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::Un Moment graba 5 s con el formato más rápido (MomentsReglas.mejorFormato)."; exit 1; }
-          # Juan, 15-dic-2026 (#1732): abre en Moments, el volumen dispara como la cámara del iPhone, el zoom de Moments llega a
-          # ×3 y, al escoger el Moment, el tiempo se detiene bajo el dedo con Los 4 sosteniendo el tramo.
+          # Juan, 15-dic-2026 (#1732): abre en Moments, el volumen es el obturador como en la cámara del iPhone (Moments v3: en
+          # Moments, apretar graba y soltar para; ObturadorReglas.volumen), el zoom de Moments llega a ×3 y, al escoger el Moment,
+          # el tiempo se detiene bajo el dedo con Los 4 sosteniendo el tramo.
           grep -q 'var tipo: M.Tipo = M.tipoDeFabrica' Alma/CamaraEnVivo.swift && grep -q 'AVCaptureEventInteraction' Alma/CamaraEnVivo.swift \
-            && grep -q 'M.volumenDispara(camara.tipo' Alma/CamaraEnVivo.swift && grep -q 'tope: M.topeVisible(t)' Alma/CamaraEnVivo.swift \
-            || { echo "::error file=Alma/CamaraEnVivo.swift::La Cámara abre en Moments (MomentsReglas.tipoDeFabrica), el volumen dispara (AVCaptureEventInteraction + MomentsReglas.volumenDispara) y el zoom respeta MomentsReglas.topeVisible."; exit 1; }
+            && grep -q 'O.volumen(camara.tipo, apretado: apretado' Alma/CamaraEnVivo.swift && grep -q 'tope: M.topeVisible(t)' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::La Cámara abre en Moments (MomentsReglas.tipoDeFabrica), el volumen es el obturador (AVCaptureEventInteraction + ObturadorReglas.volumen) y el zoom respeta MomentsReglas.topeVisible."; exit 1; }
           grep -q 'M.cuadroQuieto(tramo)' Alma/MomentoArmado.swift && grep -q 'M.arranqueAlSoltar(a.plan)' Alma/MomentoArmado.swift && grep -q 'LosCuatroIslaReglas.salir(i, l, a: puestoLos4(i)' Alma/MomentoArmado.swift \
             || { echo "::error file=Alma/MomentoArmado.swift::Al escoger el Moment el tiempo se detiene bajo el dedo (cuadroQuieto), arranca en el lento al soltar (arranqueAlSoltar) y Los 4 salen de la isla (LosCuatroIslaReglas.salir)."; exit 1; }
           # Sin parpadeo al tomar y soltar el tramo: el cuadro quieto sale de la tira (nunca se busca en el archivo de 240 ni se
@@ -1560,6 +1561,30 @@ jobs:
           xcrun swiftc Alma/MomentsReglas.swift Pruebas/Moments/main.swift -o /tmp/moments
           /tmp/moments
 
+      # Moments v3, T2 (Juan, 16-dic-2026: «El botón de Moments / obturador debe mejorar: sentirse analógico, casi de goma… Si el
+      # usuario mantiene presionado, graba mientras esté presionado; si suelta, para; máximo cinco segundos»): el Obturador de goma.
+      # Apretar más fuerte deja el Marcador del Moment (Juan eligió A: el dedo que se aplasta, UITouch.majorRadius). Lógica pura
+      # en ObturadorReglas.
+      - name: Probar el obturador de Moments
+        if: env.SUBIR != 'true'
+        run: |
+          # El obturador de Moments no es un Button: una vista de UIKit lee cada UITouch (mantener, soltar, el ancho del dedo).
+          if awk '/^struct ObturadorMoment/,/^}/' Alma/ObturadorMoment.swift | grep -nE 'Button[ ({]'; then echo "::error file=Alma/ObturadorMoment.swift::El Obturador de goma no es un Button: mantener graba y soltar para (TactoObturador lee cada UITouch)."; exit 1; fi
+          grep -q 'ObturadorReglas.Presion(fuerzaMax: conFuerza' Alma/ObturadorMoment.swift && grep -q 'forceTouchCapability == .available' Alma/ObturadorMoment.swift && grep -q 'c.majorRadiusTolerance' Alma/ObturadorMoment.swift \
+            || { echo "::error file=Alma/ObturadorMoment.swift::El marcador mide el dedo que se aplasta (majorRadius con su tolerancia) con ObturadorReglas.Presion; la fuerza solo si forceTouchCapability == .available."; exit 1; }
+          grep -q 'O.escala(apretado: abajo, marcando: marcando)' Alma/ObturadorMoment.swift && grep -q 'makeAdvancedPlayer' Alma/ObturadorMoment.swift \
+            || { echo "::error file=Alma/ObturadorMoment.swift::El obturador se aplasta como goma (ObturadorReglas.escala) y late mientras graba (Core Haptics)."; exit 1; }
+          # La háptica no toca la sesión de audio (la música sigue sonando).
+          if grep -nE 'AVAudioSession' Alma/ObturadorMoment.swift; then echo "::error file=Alma/ObturadorMoment.swift::La háptica del obturador no toca la sesión de audio (playsHapticsOnly)."; exit 1; fi
+          grep -q 'playsHapticsOnly = true' Alma/ObturadorMoment.swift || { echo "::error file=Alma/ObturadorMoment.swift::La háptica del obturador no toca la sesión de audio (playsHapticsOnly)."; exit 1; }
+          # En Moments el disparador es el Obturador de goma; soltar pronto tira la toma; el marcador viaja con el Moment.
+          grep -q 'ObturadorMoment(grabando: camara.grabando' Alma/CamaraEnVivo.swift && grep -q 'O.alSoltar(Date().timeIntervalSince(d))' Alma/CamaraEnVivo.swift && grep -q 'camara.parar(tirar: true)' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::En Moments se graba manteniendo ObturadorMoment; un toque corto (ObturadorReglas.alSoltar) tira la toma."; exit 1; }
+          grep -q 'case moment(URL, fps: Double, toma: MomentoImagenReglas.Toma, marca: Double?)' Alma/CamaraEnVivo.swift && grep -q 'M.tramoPorMarcador(marca:' Alma/MomentoArmado.swift \
+            || { echo "::error file=Alma/MomentoArmado.swift::El Marcador del Moment viaja con el Moment y la revisión abre centrada en él (MomentsReglas.tramoPorMarcador)."; exit 1; }
+          xcrun swiftc Alma/MomentsReglas.swift Alma/ObturadorReglas.swift Pruebas/Obturador/main.swift -o /tmp/obturador
+          /tmp/obturador
+
       # Moments v3, T1 (Juan, 16-dic-2026: «Debemos corregir el flickering del slomotion»): a 240 cuadros las bombillas laten
       # (100 o 120 veces por segundo) y, estirado ×8, se ve como parpadeo. Se mide la luz de cada cuadro y se empareja con la
       # media de 1/20 s (5 latidos de 100 Hz, 6 de 120 Hz). Lógica pura en MomentoImagenReglas.
@@ -1578,7 +1603,7 @@ jobs:
             || { echo "::error file=Alma/MomentoImagen.swift::La imagen propia del Moment junta los vecinos (MomentoImagenReglas.pesos y su máscara), afila según el zoom (nitidez), pone la curva cálida (coeficientes) y respeta el giro (hayQueGirar)."; exit 1; }
           # El Moment se lleva el zoom y la luz con que se grabó, y la noche baja los cuadros por segundo al instante (nunca
           # mientras graba) con MomentoImagenReglas.divisorParaLuz.
-          grep -q '.moment(u, fps: fps, toma: toma)' Alma/CamaraEnVivo.swift && grep -q 'toma: moment.toma)' Alma/MomentoArmado.swift \
+          grep -q '.moment(u, fps: fps, toma: toma, marca: marca)' Alma/CamaraEnVivo.swift && grep -q 'toma: moment.toma)' Alma/MomentoArmado.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::El Moment se lleva su toma (zoom y luz) hasta el armado (MomentPorRevisar.toma)."; exit 1; }
           grep -q 'MomentoImagenReglas.divisorParaLuz(luzDivisor' Alma/CamaraEnVivo.swift && grep -q 'grabando: grabandoEnCola || salidaVideo.isRecording' Alma/CamaraEnVivo.swift \
             && grep -q 'dev.observe(\\.iso' Alma/CamaraEnVivo.swift \
