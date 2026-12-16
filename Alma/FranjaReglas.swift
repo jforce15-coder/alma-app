@@ -34,9 +34,9 @@ enum FranjaReglas {
         return .nada
     }
 
-    /// El toque llega a la página solo en el inicio a pantalla completa (ahí la página empieza en el borde de la pantalla:
-    /// sus coordenadas son las de la franja). En las demás pantallas la página empieza debajo de la hora.
-    static func pasaToque(_ g: Gesto, inicioCompleto: Bool) -> Bool { g == .toque && inicioCompleto }
+    /// El toque llega a la página solo si la página llega hasta arriba (el inicio y la prueba, PantallaPropiaReglas.hastaArriba:
+    /// ahí empieza en el borde de la pantalla y sus coordenadas son las de la franja). En las demás empieza debajo de la hora.
+    static func pasaToque(_ g: Gesto, hastaArriba: Bool) -> Bool { g == .toque && hastaArriba }
 
     /// El JavaScript que hace el toque en la página: el elemento que está en ese punto recibe un click que sube a sus padres
     /// (también si es un dibujo SVG, que no tiene .click()); si no hay nada ahí, nada.
