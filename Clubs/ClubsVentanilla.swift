@@ -8,7 +8,8 @@ import Foundation
 ///   · puedoSonar: la única forma de no sonar (T4): con una llamada con Alma (supuesto S11 del spec) o con la pantalla
 ///     grabándose, las notas no suenan. Los motivos se juntan en ClubsColaReglas.puedeSonar; uno nuevo entra ahí.
 ///   · tomarAudio / soltarAudio: pedir y soltar el audio para que suene una nota (dentro de Alma, quien tiene el audio).
-///   · guiar(lugar:): llévame a la Reunión del grupo (dentro de Alma, la Guía de camino).
+///   · guiar(lugar:listo:): llévame a la Reunión del grupo (dentro de Alma, la Guía de camino, T6). listo(nil) = la guía
+///     empezó; listo(texto) = por qué no (una línea para el aviso del grupo).
 ///   · quienSoy: el nombre y el color de quien usa Clubs.
 ///   · pase: el pase para hablar con el servidor de Clubs (fase 2; hoy, nil).
 ///   · avisar: un aviso corto de una línea (dentro de Alma, la isla).
@@ -17,7 +18,7 @@ protocol ClubsVentanilla: AnyObject {
     func puedoSonar() -> Bool
     func tomarAudio(_ listo: @escaping (Bool) -> Void)
     func soltarAudio()
-    func guiar(lugar: String)
+    func guiar(lugar: String, _ listo: @escaping (String?) -> Void)
     func quienSoy() -> ClubsYo?
     func pase(_ listo: @escaping (String?) -> Void)
     func avisar(_ texto: String)
@@ -28,7 +29,7 @@ extension ClubsVentanilla {
     func puedoSonar() -> Bool { ClubsColaReglas.puedeSonar(enLlamada: false, pantallaGrabada: ClubsPantalla.seGraba) }
     func tomarAudio(_ listo: @escaping (Bool) -> Void) { listo(true) }
     func soltarAudio() {}
-    func guiar(lugar: String) {}
+    func guiar(lugar: String, _ listo: @escaping (String?) -> Void) { listo("Aquí no hay Mapa para guiarte.") }
     func quienSoy() -> ClubsYo? { nil }
     func pase(_ listo: @escaping (String?) -> Void) { listo(nil) }
     func avisar(_ texto: String) {}
