@@ -400,3 +400,41 @@ enum LosCuatroIslaReglas {
         return out
     }
 }
+
+// MARK: - La chispa (el único dibujo de Los 4)
+
+extension LosCuatroIslaReglas {
+    /// El dibujo de cada uno de Los 4: la chispa del Hub (AlmaCuatroColores.chispa, js/alma-cuatro-colores.js), con sus mismas
+    /// proporciones, en unidades de su caja (de -lado a lado). Juan, 16-dic-2026: «Tienes 2 versiones. Tenemos que usar la
+    /// versión de la chispa. La otra versión que tenemos en la de las fotos, ese dibujo no se tiene que usar» (el punto redondo
+    /// con aro se fue). Su resplandor radial (núcleo → luz → borde transparente), un círculo de luz, la estrella blanca de 4
+    /// puntas encima y, sobre lo claro, su aro de tono hondo (.c4-bo del Hub; Rol.claroHex). Hub Decisión 062.
+    enum Chispa {
+        static let lado = 4.4
+        /// La estrella: 4 puntas (8 vértices), radio 1 en las puntas y 0,2 en los valles, la primera punta hacia arriba.
+        static let puntas = 4
+        static let punta = 1.0
+        static let valle = 0.2
+        /// El círculo de luz debajo de la estrella.
+        static let luz = 0.62
+        /// El aro en claro (.c4-bo): su radio y su trazo.
+        static let aro = 0.78
+        static let aroAncho = 0.44
+        /// Las paradas del resplandor: dónde (0…1 del lado), de qué color (0 núcleo · 1 luz · 2 borde) y cuánto se ve (0,95 × k).
+        static let paradas: [(donde: Double, color: Int, opacidad: Double)] = [(0, 0, 0.95), (0.14, 1, 0.95 * 0.92), (0.34, 1, 0.95 * 0.55), (0.66, 2, 0.95 * 0.18), (1, 2, 0)]
+        /// Cuántos pt mide una unidad por cada pt del radio de su punto (5,5 × tamano × escala): descansando en casa, la misma
+        /// chispa de la oreja del Hub (≈ 0,95 pt por unidad).
+        static let porRadio = 0.4
+        /// Descansando sobre oscuro se ve a descansa × Num.halo (la oreja del Hub: opacidad .55 × LOS4.halo); trabajando o sobre
+        /// lo claro, entera.
+        static let descansa = 0.55
+
+        /// Los vértices de la estrella (en unidades), la primera punta hacia arriba (y negativa, como en la pantalla).
+        static func estrella() -> [P] {
+            (0 ..< 2 * puntas).map { i in
+                let an = Double(i) * Double.pi / Double(puntas), r = i % 2 == 1 ? valle : punta
+                return P(r * sin(an), -r * cos(an))
+            }
+        }
+    }
+}

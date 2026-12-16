@@ -102,6 +102,18 @@ revisa(Rol.allCases.allSatisfy { r -> Bool in
     return barra >= 3 && blanco >= 3
 }, "en claro el punto se lee: su borde llega a 3:1 contra la barra de día y el blanco")
 
+// la chispa: el único dibujo de Los 4 (Juan, 16-dic-2026: «Tenemos que usar la versión de la chispa. La otra versión que
+// tenemos en la de las fotos, ese dibujo no se tiene que usar»); las mismas proporciones de AlmaCuatroColores.chispa del Hub
+let CH = L.Chispa.self
+let est = CH.estrella()
+revisa(est.count == 8 && CH.puntas == 4, "la chispa es la estrella de 4 puntas (8 vértices), no el punto con aro")
+revisa(cerca(est[0].x, 0, 1e-9) && cerca(est[0].y, -1, 1e-9) && cerca(est[2].x, 1, 1e-9) && cerca(est[2].y, 0, 1e-9), "la primera punta hacia arriba y radio 1 en las puntas")
+revisa(stride(from: 1, to: 8, by: 2).allSatisfy { k in cerca(hypot(est[k].x, est[k].y), 0.2, 1e-9) } && stride(from: 0, to: 8, by: 2).allSatisfy { k in cerca(hypot(est[k].x, est[k].y), 1, 1e-9) }, "los valles de la estrella a 0,2 y las puntas a 1")
+let numerosC: [Bool] = [CH.lado == 4.4, CH.descansa == 0.55, CH.luz == 0.62, CH.aro == 0.78, CH.aroAncho == 0.44, CH.paradas.count == 5, CH.paradas.map { $0.donde } == [0, 0.14, 0.34, 0.66, 1], CH.paradas.map { $0.color } == [0, 1, 1, 2, 2], cerca(CH.paradas[1].opacidad, 0.874, 1e-9)]
+revisa(!numerosC.contains(false), "la chispa con los números del Hub: lado 4,4, círculo de luz 0,62, aro en claro 0,78 y 0,44, el resplandor núcleo → luz → borde")
+let luzHub: [UInt32] = [0xFFA675, 0x4DF59A, 0x5EA4FF, 0xFFDD3C]
+revisa(Rol.allCases.enumerated().allSatisfy { k, r -> Bool in r.luzHex == luzHub[k] }, "la luz de cada chispa es la del Hub (AlmaCuatroColores.roles[1])")
+
 let EV = L.Espera.self
 let numerosE: [Bool] = [EV.turno == 2, EV.turnos == 4, EV.descansanMax == 1, EV.charlaRacha == 4, EV.alto == 3.4, EV.lado == 2.6, EV.respira.count == 4, abs(EV.respira[0] - 1900.0 / 600) < 1e-9]
 revisa(!numerosE.contains(false), "los mismos números del Hub (AlmaIslaReglas.ESPERA: turno 1200 ms → 2 s, respira 1900/2240/2560/2080 ms)")

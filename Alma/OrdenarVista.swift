@@ -301,8 +301,7 @@ struct EscenaOrdenarVista: View {
             ForEach(ER.Oficio.allCases, id: \.self) { o in
                 let activo = on.contains(o)
                 HStack(spacing: 6) {
-                    Circle().fill(Color(hex: LosCuatroIsla.colores[o.indice])).frame(width: 9, height: 9)
-                        .overlay(Circle().stroke(Color(hex: 0xAEB8D0), lineWidth: o == .cuida ? 1.3 : 0))
+                    ChispaCuatro(rol: o.rol, lado: 16)
                     (Text(o.nombre).bold() + Text(" " + o.verbo)).font(Tipo.sans(11.5)).lineLimit(1)
                 }
                 .foregroundStyle(activo ? Tinta.tinta : Tinta.suave)
@@ -751,7 +750,7 @@ final class EscenaOrdenar: ObservableObject {
                 let pc = min(1, (o.t - tL) / ER.tCuida)
                 var anillo = Path()
                 anillo.addArc(center: CGPoint(x: pos.x, y: pos.y), radius: L * 0.72, startAngle: .degrees(-90), endAngle: .degrees(-90 + 360 * pc), clockwise: false)
-                gc.stroke(anillo, with: .color(Color(hex: 0xAEB8D0)), lineWidth: 2)
+                gc.stroke(anillo, with: .color(Self.color(.cuida)), lineWidth: 2)
             }
         }
         // La luz: nace en la mesa y viaja a su carpeta, a «Para revisar» o a Alma.
@@ -765,7 +764,7 @@ final class EscenaOrdenar: ObservableObject {
             if o.cuida {
                 var c = gc
                 c.opacity = fin
-                c.stroke(circulo(lp, 10 * g.esc * crece), with: .color(Color(hex: 0xAEB8D0)), lineWidth: 1.4)
+                c.stroke(circulo(lp, 10 * g.esc * crece), with: .color(Self.color(.cuida)), lineWidth: 1.4)
             }
             if let l2 = o.luz2, o.u2 > 0, o.u2 < 1 { luz(&gc, l2, 4.5 * g.esc, Color(hex: ER.colorAnio), 1) }
         }
@@ -800,7 +799,7 @@ final class EscenaOrdenar: ObservableObject {
         let ctrl = ER.P((a.x + b.x) / 2 + (Double(of.rawValue) - 1.5) * 30, min(a.y, b.y) - 30)
         let u = ER.sale(t)
         let p = ER.bez(a, ctrl, b, u), q = ER.bez(a, ctrl, b, max(0, u - 0.18))
-        let col = of == .cuida ? Color(hex: 0xAEB8D0) : Self.color(of)
+        let col = Self.color(of)
         var c = gc
         c.opacity = 1 - t * 0.5
         var linea = Path()
