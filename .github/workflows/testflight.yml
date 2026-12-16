@@ -1924,7 +1924,7 @@ jobs:
       # en su carpeta (Clubs/): solo usa el Núcleo común y pide lo de Alma por su Ventanilla (Alma/ClubsEnAlma.swift la contesta).
       # Aquí: que no nombre las tripas de Alma ni de otro módulo, una sola roca (nada de dibujar otra), red solo en
       # ClubsServidorNube (fase 2), una sola sesión de cámara (ClubsGrabador, T3) y nada a Fotos, el micrófono por TapSeguro,
-      # el tope de 10 s solo en ClubsGrabarReglas.tope, la entrada desde Alma, cada regla con su prueba y, la prueba de verdad,
+      # el tope de 30 s solo en ClubsGrabarReglas.tope, cinco seguidas como mucho (una sola regla), la entrada desde Alma, cada regla con su prueba y, la prueba de verdad,
       # que Clubs/ compile SOLO con el Núcleo común (swiftc -typecheck con el SDK del iPhone).
       - name: Probar Clubs
         if: env.SUBIR != 'true'
@@ -1975,8 +1975,21 @@ jobs:
           fi
           grep -q 'EKEventEditViewController()' Clubs/ClubsReunionVista.swift \
             || { echo "::error file=Clubs/ClubsReunionVista.swift::«Agregar a mi calendario» abre la hoja del calendario del iPhone ya llena (EKEventEditViewController), sin pedir permiso."; exit 1; }
-          grep -qE '^    static let tope: Double = 10$' Clubs/ClubsGrabarReglas.swift \
-            || { echo "::error file=Clubs/ClubsGrabarReglas.swift::Una nota dura lo que la persona grabe, con tope de 10 s (Juan, 16-dic-2026): ClubsGrabarReglas.tope = 10."; exit 1; }
+          grep -qE '^    static let tope: Double = 30$' Clubs/ClubsGrabarReglas.swift \
+            || { echo "::error file=Clubs/ClubsGrabarReglas.swift::Una nota dura lo que la persona grabe, con tope de 30 s (Juan, 16-dic-2026: «Vamos a ponerle treinta segundos»): ClubsGrabarReglas.tope = 30."; exit 1; }
+          # Cinco seguidas (Juan, 16-dic-2026): una sola regla (ClubsGrabarReglas.puedePoner), preguntada en un solo lugar
+          # (ClubsGrupoEstado.puedoPoner) por el botón, la foto y el texto; las líneas de captura no son notas y no entran.
+          grep -qE '^    static let seguidas = 5$' Clubs/ClubsGrabarReglas.swift \
+            && grep -q 'var puedoPoner: Bool { ClubsGrabarReglas.puedePoner(notas, yo: grupo.yo?.id) }' Clubs/ClubsGrupoEstado.swift \
+            && grep -q 'guard let e = estado, !e.puedoPoner else { return true }' Clubs/ClubsGrabarControl.swift \
+            && grep -q 'ClubsGrabarBarra(control: estado.grabar, apagado: !estado.puedoPoner)' Clubs/ClubsGrabarVista.swift \
+            || { echo "::error file=Clubs/ClubsGrabarReglas.swift::Cinco seguidas como mucho (Juan, 16-dic-2026): ClubsGrabarReglas.seguidas = 5 y puedePoner, preguntada solo por ClubsGrupoEstado.puedoPoner (con las notas, nunca las capturas); ClubsGrabarControl.puedoPoner y ClubsGrabarVista la usan."; exit 1; }
+          if grep -rn 'puedePoner(' Clubs | grep -vE '^Clubs/(ClubsGrabarReglas|ClubsGrupoEstado)[.]swift:' | sincom | grep .; then
+            echo "::error::Las cinco seguidas se preguntan solo con ClubsGrupoEstado.puedoPoner: no llames a ClubsGrabarReglas.puedePoner desde otro lugar."; exit 1
+          fi
+          if grep -nE '(let|var) seguidas\b' Clubs/*.swift | grep -v '^Clubs/ClubsGrabarReglas[.]swift:' | sincom | grep .; then
+            echo "::error::El número de seguidas vive solo en ClubsGrabarReglas.seguidas: úsalo, no escribas otro."; exit 1
+          fi
           if grep -rnE '(let|var) tope\b' Clubs | grep -v '^Clubs/ClubsGrabarReglas[.]swift:' | sincom | grep .; then
             echo "::error::El tope de una nota vive solo en ClubsGrabarReglas.tope: úsalo, no escribas otro."; exit 1
           fi

@@ -8,20 +8,24 @@ import UIKit
 /// ClubsGrabarControl; las reglas, en ClubsGrabarReglas (lo revisa Pruebas/ClubsGrabar).
 ///   · El botón no es un Button: lo toca una vista de UIKit (TactoClubs) que lee cada UITouch: apretar, el dedo que sube 56 pt
 ///     («Suelta para cancelar») y soltar. Mantener y soltar manda; un toque deja grabando y otro toque manda; al tope corta.
-///   · Goma: crece 8 % al grabar y se encoge en «Suelta para cancelar» (resorte de 0,28 s); el aro se llena en 10 s; háptica al
+///   · Goma: crece 8 % al grabar y se encoge en «Suelta para cancelar» (resorte de 0,28 s); el aro se llena en 30 s; háptica al
 ///     tocar, al entrar a cancelar, al mandar y al tope.
+///   · Cinco seguidas (ClubsGrabarReglas.puedePoner): con 5 cosas tuyas seguidas, el botón, la foto y el teclado quedan apagados
+///     (se encogen y se aclaran con el resorte suave) y la línea dice «Ya pusiste 5 seguidas…» hasta que otra persona ponga algo.
 ///   · Foto: con la misma cámara de Clubs (ClubsFotoVista) o del carrete con PhotosPicker (no lee el resto de tus fotos).
 struct ClubsGrabarVista: View {
     @ObservedObject var estado: ClubsGrupoEstado
 
     var body: some View {
-        ClubsGrabarBarra(control: estado.grabar)
+        ClubsGrabarBarra(control: estado.grabar, apagado: !estado.puedoPoner)
     }
 }
 
 struct ClubsGrabarBarra: View {
     typealias G = ClubsGrabarReglas
     @ObservedObject var control: ClubsGrabarControl
+    /// Ya pusiste 5 seguidas: todo queda apagado hasta que otra persona ponga algo (no mientras grabas: esa nota se termina).
+    var apagado = false
     @Environment(\.colorScheme) private var esquema
     @State private var eligeFoto = false
     @State private var carrete = false
@@ -34,9 +38,9 @@ struct ClubsGrabarBarra: View {
         let t = Tema.tintas(sobre: fondo)
         ZStack(alignment: .bottom) {
             HStack(alignment: .bottom, spacing: 18) {
-                lado(icono: "photo", nombre: "Foto", t: t, fondo: fondo, oscuro: oscuro) { eligeFoto = true }
+                lado(icono: "photo", nombre: "Foto", t: t, fondo: fondo, oscuro: oscuro) { if control.puedoPoner() { eligeFoto = true } }
                     .accessibilityLabel("Subir una foto")
-                ClubsObturador(control: control, fondo: fondo, tintas: t)
+                ClubsObturador(control: control, fondo: fondo, tintas: t, apagado: apagadoAhora)
                 interruptor(t: t, fondo: fondo, oscuro: oscuro)
             }
             .frame(maxWidth: .infinity)
@@ -52,6 +56,7 @@ struct ClubsGrabarBarra: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.bottom, 8)
+                .opacity(apagadoAhora ? G.opacidadApagado : 1)
                 .disabled(control.grabando || control.enviando)
                 .accessibilityLabel("Escribir un texto")
             }
@@ -60,7 +65,7 @@ struct ClubsGrabarBarra: View {
             }
         }
         .overlay(alignment: .top) {
-            if let p = control.pista {
+            if let p = control.pista ?? (apagadoAhora ? G.yaPusiste : nil) {
                 Text(p)
                     .font(Tema.letra(TemaReglas.nota, .seminegrita))
                     .foregroundStyle(Tema.color(fondo))
@@ -99,6 +104,9 @@ struct ClubsGrabarBarra: View {
         .onDisappear { control.cerrar() }
     }
 
+    /// Apagado solo si no estás grabando ni mandando (la nota que empezaste se termina y se manda).
+    private var apagadoAhora: Bool { apagado && !control.grabando && !control.enviando }
+
     /// Un botón de los lados (Foto): círculo de 42 pt con su nombre debajo.
     private func lado(icono: String, nombre: String, t: Tema.Tintas, fondo: UInt32, oscuro: Bool, accion: @escaping () -> Void) -> some View {
         Button(action: accion) {
@@ -116,6 +124,7 @@ struct ClubsGrabarBarra: View {
             .frame(width: 62)
         }
         .buttonStyle(.plain)
+        .opacity(apagadoAhora ? G.opacidadApagado : 1)
         .disabled(control.grabando || control.enviando)
     }
 
@@ -196,6 +205,8 @@ struct ClubsObturador: View {
     @ObservedObject var control: ClubsGrabarControl
     let fondo: UInt32
     let tintas: Tema.Tintas
+    /// Ya pusiste 5 seguidas: se encoge y se aclara con el resorte suave; tocarlo solo dice por qué.
+    var apagado = false
     @Environment(\.accessibilityReduceMotion) private var sinMovimiento
 
     var body: some View {
@@ -219,9 +230,10 @@ struct ClubsObturador: View {
             }
         }
         .frame(width: lado, height: lado)
-        .scaleEffect(CGFloat(sinMovimiento ? 1 : G.escala(control.boton.fase)))
+        .scaleEffect(CGFloat(sinMovimiento ? 1 : (apagado ? G.escalaApagado : G.escala(control.boton.fase))))
         .animation(.spring(response: G.resorteRespuesta, dampingFraction: G.resorteAmortiguacion), value: control.boton.fase)
-        .opacity(control.enviando ? 0.5 : 1)
+        .opacity(control.enviando ? 0.5 : (apagado ? G.opacidadApagado : 1))
+        .animation(.spring(response: G.resorteRespuesta, dampingFraction: G.resorteAmortiguacion), value: apagado)
         .overlay(
             TactoClubs(apretar: { control.apretar() },
                        mover: { control.mover(arriba: $0) },
@@ -230,7 +242,7 @@ struct ClubsObturador: View {
                 .clipShape(Circle())
         )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(G.nombreBoton(modo, grabando: grabando))
+        .accessibilityLabel(apagado ? G.nombreApagado : G.nombreBoton(modo, grabando: grabando))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { control.alternar() }
     }
@@ -315,7 +327,7 @@ struct ClubsGrabarEncima: View {
     }
 }
 
-/// Encima del centro, mientras grabas: tu cámara (o tu cara si es solo audio) en el círculo, «REC», «Tú 0:03 / 10 s» debajo y
+/// Encima del centro, mientras grabas: tu cámara (o tu cara si es solo audio) en el círculo, «REC», «Tú 0:03 / 30 s» debajo y
 /// el botón para girar la cámara. El círculo crece un poco con tu voz (el nivel de la envolvente, sin reloj propio).
 struct ClubsGrabarCentro: View {
     typealias G = ClubsGrabarReglas
