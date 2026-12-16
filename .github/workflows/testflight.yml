@@ -424,19 +424,38 @@ jobs:
           /tmp/carpeta
 
       # Ordenar el teléfono · C · Río (Juan eligió C el 14-dic-2026; Hub banco «Ordenar el teléfono › Alma ordenando»): un
-      # solo botón «Ordenar»; las fotos bajan del carrete, pasan por Alma y salen a su carpeta por año; lo que sobra cae con
-      # peso a «Para revisar»; Los 4 en la isla (Actividad de limpieza) mientras ordena. Lógica pura (OrdenarRioReglas) y lo
-      # que no se puede escribir: un solo reloj (nada de Timer ni de un reloj por miniatura), «Reducir movimiento» y la isla.
+      # solo botón «Ordenar»; las tres fases en una barra, el contador y la tarjeta final; Los 4 en la isla (Actividad de
+      # limpieza) mientras ordena. Lógica pura (OrdenarRioReglas) y la isla.
       - name: Probar Ordenar el teléfono · Río
         if: env.SUBIR != 'true'
         run: |
-          if grep -nE 'Timer\.|CADisplayLink|asyncAfter' Alma/OrdenarVista.swift; then
-            echo "::error file=Alma/OrdenarVista.swift::El río tiene un solo reloj (el TimelineView de RioOrdenarVista): nada de Timer, CADisplayLink ni asyncAfter por miniatura."; exit 1
-          fi
-          grep -q 'Rio.nacen(' Alma/OrdenarVista.swift && grep -q 'accessibilityReduceMotion' Alma/OrdenarVista.swift || { echo "::error file=Alma/OrdenarVista.swift::El río nace con OrdenarRioReglas.nacen (nunca más de maxEnPantalla miniaturas) y respeta Reducir movimiento."; exit 1; }
           grep -q 'IslaActividades.shared.ordenar(' Alma/OrdenarFotos.swift && grep -q 'IslaActividades.shared.ordenarTermina()' Alma/OrdenarFotos.swift || { echo "::error file=Alma/OrdenarFotos.swift::Mientras ordena, Los 4 van en la isla (IslaActividades.ordenar) y se quitan al terminar (ordenarTermina)."; exit 1; }
           xcrun swiftc Alma/OrdenarReglas.swift Alma/ActividadReglas.swift Alma/OrdenarRioReglas.swift Pruebas/OrdenarRio/main.swift -o /tmp/ordenar-rio
           /tmp/ordenar-rio
+
+      # Ordenar escena · Los 4 trabajando (Juan, 15-dic-2026: «No debería ser la misma foto viajando alrededor de la
+      # pantalla… Todo debería ser una animación fluida… Alma comandando a los 4 fantásticos»; Hub banco «Ordenar el
+      # teléfono › Los 4 trabajando»). Quién hace qué, los tiempos y los topes son OrdenarEscenaReglas (Pruebas/OrdenarEscena).
+      # Lo que no se puede escribir: más de un reloj (un solo TimelineView, nada de Timer ni asyncAfter), saltarse «Reducir
+      # movimiento», pedir miniaturas grandes (más de 160 px) o guardar más de 5 a la vez, o pasar el tope de partículas.
+      - name: Probar Ordenar escena
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'Timer\.|CADisplayLink|asyncAfter' Alma/OrdenarVista.swift; then
+            echo "::error file=Alma/OrdenarVista.swift::La escena de Ordenar tiene un solo reloj (el TimelineView de EscenaOrdenarVista): nada de Timer, CADisplayLink ni asyncAfter."; exit 1
+          fi
+          n=$(grep -c 'TimelineView(' Alma/OrdenarVista.swift || true)
+          [ "$n" = "1" ] || { echo "::error file=Alma/OrdenarVista.swift::Un solo bucle de animación en Ordenar: hay $n TimelineView."; exit 1; }
+          grep -q 'accessibilityReduceMotion' Alma/OrdenarVista.swift || { echo "::error file=Alma/OrdenarVista.swift::La escena respeta Reducir movimiento (Los 4 quietos que parpadean y una barra)."; exit 1; }
+          grep -q 'ER.cuantasNacen(' Alma/OrdenarVista.swift || { echo "::error file=Alma/OrdenarVista.swift::Los puntos de luz nacen con OrdenarEscenaReglas.cuantasNacen (tope maxParticulas)."; exit 1; }
+          # Las miniaturas de la escena: de ladoMiniatura (48 pt, 144 px) y solo las últimas 5 (OrdenarEscenaReglas.guardar).
+          grep -q 'targetSize: CGSize(width: lado \* 3, height: lado \* 3)' Alma/OrdenarFotos.swift && grep -q 'static let escalaPedido = 3.0' Alma/OrdenarEscenaReglas.swift || { echo "::error file=Alma/OrdenarFotos.swift::MiniaturasFotos pide lado × 3 píxeles y OrdenarEscenaReglas.escalaPedido debe decir lo mismo (la prueba revisa que no pase de 160 px)."; exit 1; }
+          grep -q 'ER.guardar(guardadas' Alma/OrdenarVista.swift || { echo "::error file=Alma/OrdenarVista.swift::La escena guarda solo las últimas 5 miniaturas (OrdenarEscenaReglas.guardar)."; exit 1; }
+          otras=$(grep -n 'MiniaturasFotos.shared.pedir(' Alma/OrdenarVista.swift | grep -v 'lado: CGFloat(ER.ladoMiniatura)' | grep -vc 'lado: 110) { imagen = \$0 }' || true)
+          [ "$otras" = "0" ] || { echo "::error file=Alma/OrdenarVista.swift::En la escena las miniaturas se piden con OrdenarEscenaReglas.ladoMiniatura (144 px como mucho); la única otra es la cuadrícula de Revisar."; exit 1; }
+          ! grep -n 'deleteAssets\|PHAssetChangeRequest' Alma/OrdenarVista.swift Alma/OrdenarEscenaReglas.swift || { echo "::error::La escena nunca borra: lo que sobra se aparta a «Para revisar»."; exit 1; }
+          xcrun swiftc Alma/OrdenarReglas.swift Alma/ActividadReglas.swift Alma/OrdenarRioReglas.swift Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Alma/OrdenarEscenaReglas.swift Pruebas/OrdenarEscena/main.swift -o /tmp/ordenar-escena
+          /tmp/ordenar-escena
 
       # Modo compañero (Hub #607 T-C1): cuándo se manda al Hub el estado y los subtítulos de la llamada. Lógica pura.
       - name: Probar el modo compañero
@@ -851,9 +870,9 @@ jobs:
           xcrun swiftc Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Pruebas/LosCuatroIsla/main.swift -o /tmp/los4isla
           /tmp/los4isla
           # Quién puede leer los colores de Los 4: su fuente (SesionesReglas), la pieza (LosCuatroIsla), la lista de Sesiones,
-          # la isla con la app cerrada (IslaActividades) y la ventanita «Te toca a ti». OrdenarVista pasa a LosCuatroIsla en
-          # su propio PR (Ordenar: Los 4 trabajando); al pasarse, sale de esta lista.
-          FUERA=$(grep -rln 'colorHex' Alma | grep -v -e '^Alma/SesionesReglas.swift$' -e '^Alma/LosCuatroIsla.swift$' -e '^Alma/SesionesVista.swift$' -e '^Alma/IslaActividades.swift$' -e '^Alma/TeToca.swift$' -e '^Alma/OrdenarVista.swift$' || true)
+          # la isla con la app cerrada (IslaActividades) y la ventanita «Te toca a ti». La escena de Ordenar ya los pinta con
+          # LosCuatroIsla.punto (salió de esta lista).
+          FUERA=$(grep -rln 'colorHex' Alma | grep -v -e '^Alma/SesionesReglas.swift$' -e '^Alma/LosCuatroIsla.swift$' -e '^Alma/SesionesVista.swift$' -e '^Alma/IslaActividades.swift$' -e '^Alma/TeToca.swift$' || true)
           if [ -n "$FUERA" ]; then
             echo "::error::Los 4 salen de la isla y vuelven a ella (Hub Decisión 061): en $FUERA ponlos con LosCuatroIslaReglas.salir / volver y píntalos con LosCuatroIsla.punto, no con sus colores sueltos."; exit 1
           fi

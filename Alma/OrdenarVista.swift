@@ -7,9 +7,10 @@ extension Notification.Name {
 }
 
 /// Ordenar el teléfono (Juan, 14-dic-2026: la memoria del iPhone está llena). Dos pestañas: Fotos y Archivos.
-/// Fotos es C · Río (Juan lo eligió el 14-dic-2026 en el banco «Ordenar el teléfono › Alma ordenando»): un solo botón
-/// «Ordenar» que analiza y ordena en álbumes de una vez; Alma al centro; las fotos bajan del carrete, pasan por Alma y salen
-/// a su carpeta por año; lo que sobra cae a «Para revisar». Al final, «Libera X GB» → Revisar (tocar una foto la guarda) →
+/// Fotos (C · Río, Juan 14-dic-2026; Los 4 trabajando, Juan 15-dic-2026): un solo botón «Ordenar» que analiza y ordena en
+/// álbumes de una vez; Alma abajo comanda a Los 4, que salen de la isla: el Buscador vuelve cada foto luz de su tema, el
+/// Coordinador crea las carpetas, el Navegador las llena y el Revisor cuida lo bonito y aparta a «Para revisar» lo que
+/// sobra (OrdenarEscenaReglas). Al final, «Libera X GB» → Revisar (tocar una foto la guarda) →
 /// Mover a eliminados (pregunta Alma y luego iOS) → el recordatorio de vaciar Eliminado con «Abrir Fotos».
 /// Archivos sigue como antes (el selector de carpeta). Alma nunca borra sola: las fotos van a «Eliminado» solo con el toque
 /// de Juan y la confirmación de iOS; los archivos nunca se borran.
@@ -38,7 +39,7 @@ struct OrdenarVista: View {
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16).padding(.bottom, 6)
                 if pestana == 0 {
-                    RioOrdenarVista { revisando = true }
+                    EscenaOrdenarVista { revisando = true }
                 } else {
                     List {
                         TarjetaArchivosOrdenar(eligiendoCarpeta: $eligiendoCarpeta, confirmarMover: $confirmarMover)
@@ -106,20 +107,21 @@ struct OrdenarVista: View {
     }
 }
 
-// MARK: - Fotos · C · Río
+// MARK: - Fotos · Los 4 trabajando
 
-/// La pantalla del río (OrdenarRioReglas). Un solo reloj: el TimelineView mueve todo lo que vuela (RioOrdenar.paso) y un
-/// Canvas lo dibuja; nada de un timer por miniatura. Con «Reducir movimiento» o en pausa el reloj se para: nada vuela y las
-/// carpetas se llenan en su lugar con la cuenta.
-struct RioOrdenarVista: View {
+/// La pantalla de Fotos (Juan, 15-dic-2026): Alma abajo comanda a Los 4, que salen de la isla, trabajan y vuelven a ella
+/// (OrdenarEscenaReglas). Un solo reloj: el TimelineView mueve todo (EscenaOrdenar.paso) y un Canvas lo dibuja; nada de un
+/// timer por foto. Con «Reducir movimiento», Los 4 quedan quietos en fila (el que trabaja parpadea despacio) y hay una barra.
+struct EscenaOrdenarVista: View {
     @ObservedObject private var f = OrdenarFotos.shared
-    @StateObject private var rio = RioOrdenar()
+    @StateObject private var escena = EscenaOrdenar()
     @Environment(\.accessibilityReduceMotion) private var quieto
     /// Cambió la Forma de ordenar: «¿Lo ordeno así ahora?» (Juan, 15-dic-2026).
     @State private var preguntarForma = false
     let revisar: () -> Void
     typealias Rio = OrdenarRioReglas
     typealias R = OrdenarReglas
+    typealias ER = OrdenarEscenaReglas
 
     private var pantalla: Rio.Pantalla {
         Rio.pantalla(trabajando: f.paso.trabajando, ordenado: f.paso == .ordenado, eliminadas: f.eliminadas)
@@ -133,14 +135,18 @@ struct RioOrdenarVista: View {
         }
     }
 
+    /// La fase de verdad mientras ordena (nil si no).
+    private var faseViva: Rio.Fase? { pantalla == .ordenando ? fase : nil }
+
     var body: some View {
         VStack(spacing: 0) {
-            escena
+            escenaVista
             abajo.padding(.horizontal, 20).padding(.bottom, 12)
         }
-        .onAppear { rio.preparar(f) }
-        .onChange(of: f.version) { _, _ in rio.preparar(f) }
-        .onChange(of: pantalla) { _, p in if p == .ordenando { rio.reiniciar() } }
+        .onAppear { escena.preparar(f) }
+        .onChange(of: f.version) { _, _ in escena.preparar(f) }
+        .onChange(of: f.forma) { _, _ in escena.preparar(f) }
+        .onChange(of: pantalla) { _, p in if p == .ordenando { escena.reiniciar() } }
         // La forma nueva ya quedó guardada; «Sí, ordénalo» rehace los álbumes de Alma con ella (nunca borra fotos) y
         // «Después» la deja para la próxima vez que se ordene.
         .confirmationDialog(R.preguntaForma, isPresented: $preguntarForma, titleVisibility: .visible) {
@@ -178,25 +184,39 @@ struct RioOrdenarVista: View {
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: La escena: carrete, Alma, las carpetas y lo que vuela
+    // MARK: La escena: el carrete, la mesa, las carpetas, Alma y Los 4
 
-    private var escena: some View {
+    private var escenaVista: some View {
         GeometryReader { geo in
-            let g = Rio.Geometria(ancho: geo.size.width, alto: geo.size.height)
+            // Los 4 salen de la isla, que está arriba de la escena: el lienzo sube hasta el borde de la pantalla. Dónde viven
+            // es LosCuatroIslaReglas (en puntos de la pantalla).
+            let marco = geo.frame(in: .global)
+            let arriba = max(0, marco.minY)
+            let v = Self.ventana
+            let lugar = LosCuatroIslaReglas.lugar(ancho: Double(v?.bounds.width ?? geo.size.width), alto: Double(v?.bounds.height ?? 844),
+                                                  arriba: Double(v?.safeAreaInsets.top ?? 0))
+            let g = ER.Geometria(ancho: geo.size.width, alto: geo.size.height, origen: ER.P(Double(marco.minX), Double(marco.minY)), lugar: lugar)
             let p = pantalla
-            let anima = p == .ordenando && !quieto && !f.pausado
+            let trabaja = p == .ordenando && !f.pausado
             let av = p == .ordenando ? f.avance : (p == .empezar ? 0 : 1)
-            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !anima)) { ctx in
-                let _ = rio.paso(ctx.date, g: g, avance: av, anima: anima)
-                ZStack {
+            let viva = faseViva
+            TimelineView(.animation(minimumInterval: quieto ? 1.0 / 8 : (trabaja ? 1.0 / 60 : 1.0 / 30), paused: p == .vaciar)) { ctx in
+                let _ = escena.paso(ctx.date, g: g, fase: viva, trabaja: trabaja, avance: av, quieto: quieto, listo: p == .listo)
+                ZStack(alignment: .topLeading) {
                     Canvas { gc, _ in
-                        rio.dibujar(&gc, g: g, avance: av, pantalla: p, vuela: anima || (p == .ordenando && f.pausado && !quieto))
+                        gc.translateBy(x: 0, y: arriba)
+                        escena.dibujar(&gc, g: g, avance: av, pantalla: p, quieto: quieto, trabaja: trabaja, fase: viva)
                     }
+                    .frame(width: geo.size.width, height: geo.size.height + arriba)
+                    .offset(y: -arriba)
+                    .allowsHitTesting(false)
+                    // Alma da las órdenes: asiente un poco (su roca no cambia ni lleva otra luz).
                     RocaAlma(diametro: g.radio * 2)
-                        .scaleEffect(1 + 0.045 * sin(Double.pi * rio.empuje))
+                        .scaleEffect(quieto ? 1 : 1 + 0.03 * sin(Double.pi * escena.empuje))
                         .position(x: g.alma.x, y: g.alma.y)
                         .accessibilityHidden(true)
                 }
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             }
         }
         .frame(minHeight: 380)
@@ -204,21 +224,21 @@ struct RioOrdenarVista: View {
         .accessibilityLabel(etiquetaEscena)
     }
 
+    private static var ventana: UIWindow? {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+    }
+
     private var etiquetaEscena: String {
-        let hoy = rio.hoy
-        let partes = Rio.Carpeta.allCases.map { c -> String in
-            let n = pantalla == .ordenando ? Rio.lleno(rio.cuentas[c.rawValue], avance: f.avance) : rio.cuentas[c.rawValue]
-            return "\(c.titulo(hoy: hoy)): \(n)"
-        }
+        let carpetas = escena.carpetasTexto(avance: pantalla == .ordenando ? f.avance : 1)
         switch pantalla {
-        case .empezar: return "Alma al centro, lista para ordenar tus fotos."
-        case .ordenando: return "Alma ordenando tus fotos. " + partes.joined(separator: ", ")
-        case .listo: return "Tus fotos en su lugar. " + partes.joined(separator: ", ")
+        case .empezar: return "Alma abajo y Los 4 en la isla, listos para ordenar tus fotos."
+        case .ordenando: return "Alma ordenando tus fotos con Los 4. " + ER.queHace(fase) + ". " + carpetas
+        case .listo: return "Tus fotos en su lugar. " + carpetas
         case .vaciar: return "Alma te recuerda vaciar Eliminado."
         }
     }
 
-    // MARK: Abajo: lo que dice Alma y el botón
+    // MARK: Abajo: lo que dice Alma, quién hace qué y el botón
 
     @ViewBuilder private var abajo: some View {
         switch pantalla {
@@ -261,7 +281,7 @@ struct RioOrdenarVista: View {
                     .font(Tipo.sans(14, .medium)).foregroundStyle(Tinta.suave).monospacedDigit()
                     .contentTransition(.numericText())
             }
-            Text(Rio.queHace(fase)).font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
+            leyenda.padding(.top, 4)
             BotonRio(titulo: f.pausado ? "Seguir" : "Pausar", oscuro: f.pausado) {
                 if f.pausado { f.seguir() } else { f.pausar() }
             }.padding(.top, 6)
@@ -269,6 +289,27 @@ struct RioOrdenarVista: View {
                 Button("Parar") { f.cancelar() }.font(Tipo.sans(13, .medium)).foregroundStyle(Tinta.suave)
             }
         }
+    }
+
+    /// Quién hace qué: Los 4 con su oficio; se resalta el que trabaja en esta fase (la de verdad de OrdenarFotos).
+    private var leyenda: some View {
+        let on = f.pausado ? [] : ER.trabajan(faseViva)
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 6)], spacing: 6) {
+            ForEach(ER.Oficio.allCases, id: \.self) { o in
+                let activo = on.contains(o)
+                HStack(spacing: 6) {
+                    Circle().fill(Color(hex: LosCuatroIsla.colores[o.indice])).frame(width: 9, height: 9)
+                        .overlay(Circle().stroke(Color(hex: 0xAEB8D0), lineWidth: o == .cuida ? 1.3 : 0))
+                    (Text(o.nombre).bold() + Text(" " + o.verbo)).font(Tipo.sans(11.5)).lineLimit(1)
+                }
+                .foregroundStyle(activo ? Tinta.tinta : Tinta.suave)
+                .padding(.horizontal, 9).padding(.vertical, 5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Capsule().fill(activo ? Color.white : Tinta.tinta.opacity(0.05)))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(ER.queHace(fase))
     }
 
     private var listo: some View {
@@ -316,7 +357,7 @@ struct RioOrdenarVista: View {
     }
 }
 
-/// El botón grande de la pantalla del río (Ordenar · Pausar · Revisar · Abrir Fotos).
+/// El botón grande de la pantalla de Fotos (Ordenar · Pausar · Revisar · Abrir Fotos).
 struct BotonRio: View {
     let titulo: String
     var oscuro = false
@@ -333,103 +374,201 @@ struct BotonRio: View {
     }
 }
 
-/// El estado del río: las miniaturas que vuelan, lo que late (Alma, Los 4, las carpetas) y la última foto de cada carpeta.
-/// Lo mueve el único reloj (TimelineView de RioOrdenarVista); las cuentas y los caminos son OrdenarRioReglas. Las miniaturas
-/// son chicas (MiniaturasFotos, PHCachingImageManager, sin internet) y nunca hay más de `maxEnPantalla` a la vez.
+/// El estado de la escena: Los 4 (con resorte), las obras en curso, los puntos de luz, las chispas de Alma y las carpetas
+/// ya creadas. Lo mueve el único reloj (TimelineView de EscenaOrdenarVista); quién hace qué, los tiempos y los topes son
+/// OrdenarEscenaReglas. Solo unas pocas miniaturas de verdad (MiniaturasFotos, sin internet), de 144 px como mucho y nunca
+/// más de 5 guardadas.
 @MainActor
-final class RioOrdenar: ObservableObject {
-    typealias Rio = OrdenarRioReglas
-    /// Sube cuando llega la miniatura de una carpeta (con el reloj parado, para que se vea).
-    @Published private(set) var listas = 0
-    private(set) var cuentas = [0, 0, 0, 0]
-    private(set) var hoy = Date()
+final class EscenaOrdenar: ObservableObject {
+    typealias ER = OrdenarEscenaReglas
+    typealias O = OrdenarReglas
     private(set) var empuje = 0.0
-    private var gotas: [Rio.Gota] = []
-    private var orden: [(id: String, carpeta: Rio.Carpeta)] = []
-    private var muestra: [String?] = [nil, nil, nil, nil]
-    private var ultimaEn: [String?] = [nil, nil, nil, nil]
+    private var fotos: [O.Foto] = []
+    private var sobran: Set<String> = []
+    private var motivos: [String: O.Motivo] = [:]
+    private var forma: O.Forma = O.formaDeFabrica
+    private var plan = ER.Plan()
+    private var planCupo = 0
+    private var sucio = true
+    /// Los 4 (por OrdenarEscenaReglas.Oficio.rawValue): en casa (la isla), saliendo, trabajando o volviendo.
+    private var d = [ER.Destello](repeating: ER.Destello(), count: 4)
+    private var llamado = [false, false, false, false]
     private var latido4 = [0.0, 0.0, 0.0, 0.0]
-    private var latidoCarpeta = [0.0, 0.0, 0.0, 0.0]
+    private var obras: [ER.Obra] = []
+    private var k = 0
+    private var prox = 0.0
+    private var reloj = 0.0
+    private var parts: [ER.Particula] = []
+    private var creadas: Set<String> = []
+    private var latido: [String: Double] = [:]
+    private var latRev = 0.0
+    private var enRev = 0
+    private var chispas: [(oficio: ER.Oficio, t: Double)] = []
     private var ultimo: Date?
-    private var relojNacer = 0.0
-    private var nacidas = 0
-    /// Segundos desde que Los 4 salieron a sus puestos.
-    private var fuera = 0.0
     private var imagenes: [String: UIImage] = [:]
-    private var pedidas: [String] = []
+    private var guardadas: [String] = []
+    /// El Coordinador, libre, ordena: toca una carpeta ya hecha.
+    private var toque: (nombre: String, u: Double, hecho: Bool)?
+    private var esperaToque = 0.0
+    private var listoMarcado = false
 
-    /// Reparte las fotos (cada una a su carpeta) y busca una foto de muestra por carpeta.
+    /// Las fotos, lo que sobra y la Forma de ordenar (el plan se arma en el próximo cuadro, con el tamaño de la escena).
     func preparar(_ f: OrdenarFotos) {
-        hoy = Date()
-        let sobran = Set(f.aEliminar)
-        orden = f.fotos.map { (id: $0.id, carpeta: Rio.carpeta($0, sobra: sobran.contains($0.id), hoy: hoy)) }
-        cuentas = Rio.cuentas(f.fotos, sobran: sobran, hoy: hoy)
-        var m: [String?] = [nil, nil, nil, nil]
-        for o in orden.reversed() where m[o.carpeta.rawValue] == nil {
-            m[o.carpeta.rawValue] = o.id
-            if !m.contains(where: { $0 == nil }) { break }
-        }
-        muestra = m
-        for case let id? in m { pedir(id, aviso: true) }
+        fotos = f.fotos
+        forma = f.forma
+        var m: [String: O.Motivo] = [:]
+        for s in f.sugerencias { m[s.id] = s.motivo }
+        motivos = m
+        sobran = Set(m.keys)
+        sucio = true
     }
 
+    /// Empieza a ordenar: todo de nuevo, Los 4 en la isla hasta que Alma los llama.
     func reiniciar() {
-        gotas = []; ultimaEn = [nil, nil, nil, nil]
-        latido4 = [0, 0, 0, 0]; latidoCarpeta = [0, 0, 0, 0]
-        relojNacer = 0; nacidas = 0; fuera = 0; empuje = 0; ultimo = nil
+        obras = []; parts = []; chispas = []; creadas = []; latido = [:]
+        latRev = 0; enRev = 0; k = 0; prox = reloj; empuje = 0
+        llamado = [false, false, false, false]
+        toque = nil; esperaToque = 0; listoMarcado = false
     }
 
-    /// Un cuadro del reloj. Sin animar solo anota la hora (al volver, el primer cuadro no salta).
-    func paso(_ ahora: Date, g: Rio.Geometria, avance: Double, anima: Bool) {
+    func carpetasTexto(avance: Double) -> String {
+        plan.carpetas.filter { creadas.contains($0.nombre) }
+            .map { "\($0.nombre): \(ActividadReglas.miles(OrdenarRioReglas.lleno($0.total, avance: avance)))" }
+            .joined(separator: ", ")
+    }
+
+    /// Un cuadro del reloj. Sin `ultimo` solo anota la hora (al volver, el primer cuadro no salta).
+    func paso(_ ahora: Date, g: ER.Geometria, fase: ER.Fase?, trabaja: Bool, avance: Double, quieto: Bool, listo: Bool) {
         defer { ultimo = ahora }
-        guard anima, let u = ultimo else { return }
+        if sucio || g.cupo != planCupo {
+            plan = ER.plan(fotos, forma: forma, sobran: sobran, cupo: g.cupo)
+            planCupo = g.cupo; sucio = false
+        }
+        if listo && !listoMarcado { listoMarcado = true; creadas = Set(plan.carpetas.map { $0.nombre }); enRev = max(enRev, 6) }
+        if !listo { listoMarcado = false }
+        guard let u = ultimo else { return }
         let dt = min(0.05, max(0, ahora.timeIntervalSince(u)))
         guard dt > 0 else { return }
-        fuera += dt
-        if !orden.isEmpty && avance < 1 {
-            let n = Rio.nacen(reloj: relojNacer, dt: dt, vivas: gotas.count)
-            relojNacer = n.reloj
-            for _ in 0..<n.cuantas { nacer(avance: avance, g: g) }
+        reloj += dt
+        if quieto {
+            obras = []; parts = []; chispas = []
+            for o in ER.Oficio.allCases { ER.mover(&d[o.rawValue], o, afuera: false, hacia: g.casa(o), g: g, dt: 10) }
+            return
         }
-        var vivas: [Rio.Gota] = []
-        vivas.reserveCapacity(gotas.count)
-        for var o in gotas {
-            for e in Rio.avanzar(&o, dt: dt, g) {
-                switch e {
-                case .llegaAlma: empuje = 1
-                case .pasaGuardia(let c): latido4[c.rawValue] = 1
-                case .llega(let c): latidoCarpeta[c.rawValue] = 1; ultimaEn[c.rawValue] = o.id
-                }
+        // Alma llama a los que la fase pide (salen de la isla); la obra siguiente espera a que lleguen.
+        if trabaja {
+            let nuevos = ER.necesarios(fase).filter { !llamado[$0.rawValue] }
+            for o in nuevos { suceso(.manda(o)) }
+            if !nuevos.isEmpty { prox = max(prox, reloj + ER.salidaCompleta) }
+        }
+        // Una obra nueva cada tanto, solo mientras trabajan.
+        if trabaja && fase != nil {
+            if reloj >= prox { prox = reloj + ER.cadencia; nuevaObra(g: g, fase: fase, avance: avance) }
+        } else {
+            prox = max(prox, reloj)
+        }
+        var objetivos: [ER.Oficio: ER.P] = [:]
+        var vivas: [ER.Obra] = []
+        vivas.reserveCapacity(obras.count)
+        for var o in obras {
+            var obj: [ER.Oficio: ER.P] = [:]
+            for e in ER.avanzar(&o, dt: dt, g: g, plan: plan, objetivos: &obj) {
+                if e == .lee { nacenParticulas(o, g: g) } else { suceso(e) }
             }
-            if o.tramo != .fin { vivas.append(o) }
+            for (of, p) in obj { objetivos[of] = p }
+            if !o.termino { vivas.append(o) }
         }
-        gotas = vivas
-        empuje = Rio.apaga(empuje, dt: dt, rapidez: 5)
-        latido4 = latido4.map { Rio.apaga($0, dt: dt) }
-        latidoCarpeta = latidoCarpeta.map { Rio.apaga($0, dt: dt, rapidez: 4) }
+        obras = vivas
+        // Los 4: a su obra, a su puesto o a la isla (regla de Juan: salen de la isla y vuelven a ella). En casa otra vez,
+        // hay que llamarlos de nuevo.
+        for of in ER.Oficio.allCases {
+            let i = of.rawValue
+            let afuera = ER.afuera(llamado: llamado[i], trabajando: trabaja, ocupado: objetivos[of] != nil)
+            let hacia = objetivos[of] ?? (afuera ? libre(of, g: g, dt: dt) : g.casa(of))
+            ER.mover(&d[i], of, afuera: afuera, hacia: hacia, g: g, dt: dt)
+            if !afuera && d[i].enCasa { llamado[i] = false }
+            latido4[i] = ER.apaga(latido4[i], dt: dt, rapidez: 4)
+        }
+        var pv: [ER.Particula] = []
+        pv.reserveCapacity(parts.count)
+        for q0 in parts {
+            var q = q0
+            if ER.mover(&q, hacia: g.mesa, dt: dt) { pv.append(q) }
+        }
+        parts = pv
+        chispas = chispas.compactMap { c -> (oficio: ER.Oficio, t: Double)? in
+            let t = c.t + dt / ER.tOrden
+            return t < 1 ? (oficio: c.oficio, t: t) : nil
+        }
+        empuje = ER.apaga(empuje, dt: dt, rapidez: 5)
+        for (n, v) in latido { latido[n] = ER.apaga(v, dt: dt, rapidez: 4) }
+        latRev = ER.apaga(latRev, dt: dt, rapidez: 4)
     }
 
-    private func nacer(avance: Double, g: Rio.Geometria) {
-        guard let i = Rio.indice(avance: avance, total: orden.count, k: nacidas) else { return }
-        nacidas += 1
-        let o = orden[i]
-        gotas.append(Rio.nueva(id: o.id, destino: o.carpeta, azar: .random(in: 0...1), azarGiro: .random(in: 0...1),
-                               azarDur: .random(in: 0...1), g))
-        pedir(o.id, aviso: false)
+    private func nuevaObra(g: ER.Geometria, fase: ER.Fase?, avance: Double) {
+        let kk = k
+        k += 1
+        var foto: O.Foto? = nil
+        if let i = ER.foto(plan: plan, k: kk, avance: avance), i >= 0, i < fotos.count { foto = fotos[i] }
+        let reservadas = Set(obras.flatMap { $0.nuevas })
+        let o = ER.obra(k: kk, f: foto, forma: forma, fase: fase, sobra: foto.map { sobran.contains($0.id) } ?? false,
+                        motivo: foto.flatMap { motivos[$0.id] }, plan: plan, creadas: creadas, reservadas: reservadas, g: g)
+        if o.real, let id = o.id { pedir(id) }
+        obras.append(o)
     }
 
-    /// Pide la miniatura chica (una vez); guarda como mucho 64 y suelta las más viejas (menos las de las carpetas).
-    private func pedir(_ id: String, aviso: Bool) {
-        guard imagenes[id] == nil, !pedidas.contains(id) else { return }
-        pedidas.append(id)
-        MiniaturasFotos.shared.pedir(id, lado: 24) { [weak self] im in
-            guard let self, let im else { return }
+    private func suceso(_ e: ER.Suceso) {
+        switch e {
+        case .manda(let o):
+            llamado[o.rawValue] = true
+            empuje = 1
+            latido4[o.rawValue] = 1
+            chispas.append((oficio: o, t: 0))
+        case .lee:
+            break
+        case .creada(let n):
+            creadas.insert(n); latido[n] = 1
+        case .llega(let n):
+            creadas.insert(n); latido[n] = 1
+        case .aparta:
+            latRev = 1; enRev += 1
+        case .aAlma:
+            empuje = max(empuje, 0.5)
+        }
+    }
+
+    /// La foto se deshace en puntos de luz del color de su tema (con tope: OrdenarEscenaReglas.maxParticulas).
+    private func nacenParticulas(_ o: ER.Obra, g: ER.Geometria) {
+        let n = ER.cuantasNacen(vivas: parts.count, pedidas: ER.particulas(real: o.real))
+        for i in 0..<n {
+            parts.append(ER.particula(i, de: n, en: g, color: o.color, a: .random(in: 0...1), b: .random(in: 0...1), c: .random(in: 0...1)))
+        }
+    }
+
+    /// Adónde va uno que está afuera sin obra. El Coordinador, libre, toca una carpeta ya hecha (la ordena).
+    private func libre(_ of: ER.Oficio, g: ER.Geometria, dt: Double) -> ER.P {
+        var p = g.puesto(of, reloj: reloj)
+        guard of == .carpetas else { return p }
+        esperaToque -= dt
+        let hechas = plan.carpetas.filter { creadas.contains($0.nombre) }
+        if esperaToque <= 0, let c = hechas.randomElement() { esperaToque = 2.4; toque = (nombre: c.nombre, u: 0, hecho: false) }
+        if var t = toque, t.u < 1 {
+            t.u += dt / 0.9
+            if let i = plan.indice(t.nombre) { let s = g.casilla(i); p = ER.P(s.x, s.y - 34 * g.esc) }
+            if t.u >= 0.55 && !t.hecho { t.hecho = true; latido[t.nombre] = 0.5 }
+            toque = t
+        }
+        return p
+    }
+
+    /// Pide la miniatura chica (48 pt: 144 px) y guarda solo las últimas 5.
+    private func pedir(_ id: String) {
+        guardadas = ER.guardar(guardadas, nueva: id)
+        for v in Array(imagenes.keys) where !guardadas.contains(v) { imagenes[v] = nil }
+        guard imagenes[id] == nil else { return }
+        MiniaturasFotos.shared.pedir(id, lado: CGFloat(ER.ladoMiniatura)) { [weak self] im in
+            guard let self, let im, self.guardadas.contains(id) else { return }
             self.imagenes[id] = im
-            if aviso { self.listas += 1 }
-        }
-        while pedidas.count > 64 {
-            let viejo = pedidas.removeFirst()
-            if !muestra.contains(viejo) && !ultimaEn.contains(viejo) { imagenes[viejo] = nil }
         }
     }
 
@@ -438,136 +577,265 @@ final class RioOrdenar: ObservableObject {
     private static let papel = Color(hex: 0xE9DFD3)
     private static let papelOscuro = Color(hex: 0xDED2C4)
     private static let coral = Color(hex: 0xE9826A)
-    private static let colores4: [UInt32] = SesionesReglas.Rol.allCases.map { $0.colorHex }
+    private static let tintaSuave = Color(hex: 0x8A847F)
 
-    func dibujar(_ gc: inout GraphicsContext, g: Rio.Geometria, avance: Double, pantalla: Rio.Pantalla, vuela: Bool) {
+    func dibujar(_ gc: inout GraphicsContext, g: ER.Geometria, avance: Double, pantalla: OrdenarRioReglas.Pantalla, quieto: Bool,
+                 trabaja: Bool, fase: ER.Fase?) {
         guard pantalla != .vaciar else { return }
-        carrete(&gc, g, avance: avance)
-        for c in Rio.Carpeta.allCases {
-            let total = cuentas[c.rawValue]
-            // Antes de empezar, las carpetas esperan vacías y sin cuenta.
-            let n: Int? = pantalla == .empezar ? nil : Rio.lleno(total, avance: avance)
-            if c == .revisar { cubeta(&gc, g, n: n) } else { carpeta(&gc, c, g, n: n) }
+        carrete(&gc, g, listo: pantalla == .listo)
+        cubeta(&gc, g, n: pantalla == .empezar ? nil : OrdenarRioReglas.lleno(sobran.count, avance: avance), listo: pantalla == .listo)
+        carpetas(&gc, g, avance: avance, pantalla: pantalla, quieto: quieto)
+        if quieto {
+            if pantalla == .ordenando { barra(&gc, g, avance: avance) }
+        } else {
+            for o in obras { obra(&gc, g, o) }
+            for q in parts where q.vida >= 0 {
+                var c = gc
+                c.opacity = max(0, 1 - max(0, q.vida - 0.6) / 0.5) * 0.9
+                c.fill(circulo(ER.P(q.x, q.y), q.r), with: .color(q.blanca ? Color.white : Color(hex: q.color)))
+            }
+            for ch in chispas { chispa(&gc, g, ch.oficio, ch.t) }
         }
-        guard pantalla == .ordenando, vuela else { return }
-        for o in gotas { gota(&gc, o) }
-        for i in 0..<4 { punto(&gc, i, g) }
+        let activos = ER.trabajan(fase)
+        for of in ER.Oficio.allCases { los4(&gc, g, of, quieto: quieto, trabaja: trabaja, activo: activos.contains(of)) }
     }
 
-    private func carrete(_ gc: inout GraphicsContext, _ g: Rio.Geometria, avance: Double) {
+    private func circulo(_ p: ER.P, _ r: Double) -> Path {
+        Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2))
+    }
+
+    private func texto(_ gc: inout GraphicsContext, _ t: String, _ p: ER.P, tam: Double, peso: Font.Weight, color: Color) {
+        gc.draw(Text(t).font(.system(size: tam, weight: peso)).foregroundStyle(color), at: CGPoint(x: p.x, y: p.y), anchor: .top)
+    }
+
+    private func carrete(_ gc: inout GraphicsContext, _ g: ER.Geometria, listo: Bool) {
         var c = gc
-        c.opacity = 1 - 0.75 * min(1, max(0, avance))
+        c.opacity = listo ? 0.35 : 1
         let r = CGRect(x: g.carreteX, y: g.carreteY, width: g.carreteAncho, height: g.carreteAlto)
         let forma = Path(roundedRect: r, cornerRadius: 12)
         c.fill(forma, with: .color(Tinta.tinta.opacity(0.05)))
         var k = c
         k.clip(to: forma)
-        var x = r.minX + 3
+        var x = r.minX + 4, j = 0
         while x < r.maxX {
-            k.fill(Path(roundedRect: CGRect(x: x, y: r.minY + 4, width: 14, height: r.height - 8), cornerRadius: 3),
-                   with: .color(Tinta.tinta.opacity(0.07)))
-            x += 17
+            k.fill(Path(roundedRect: CGRect(x: x, y: r.minY + 5, width: 14, height: r.height - 10), cornerRadius: 3),
+                   with: .color(Tinta.tinta.opacity(0.06 + Double(j % 3) * 0.015)))
+            x += 17; j += 1
         }
-        c.draw(Text("TU CARRETE").font(.system(size: 10.5, weight: .semibold)).tracking(0.9).foregroundStyle(Tinta.suave),
-               at: CGPoint(x: r.midX, y: r.maxY + 10), anchor: .center)
+        texto(&c, "TU CARRETE", ER.P(r.midX, r.maxY + 4), tam: 10, peso: .semibold, color: Self.tintaSuave)
     }
 
-    private func carpeta(_ gc: inout GraphicsContext, _ cp: Rio.Carpeta, _ g: Rio.Geometria, n: Int?) {
-        let p = g.centro(cp), i = cp.rawValue
+    /// «Para revisar»: una cubeta abierta con borde de rayas coral; lo apartado se queda a la vista (nada se destruye).
+    private func cubeta(_ gc: inout GraphicsContext, _ g: ER.Geometria, n: Int?, listo: Bool) {
+        let p = g.revisar, e = g.esc, w = 80 * e, h = 38 * e
         var c = gc
         c.translateBy(x: p.x, y: p.y)
-        let s = 1 + 0.08 * latidoCarpeta[i]
-        c.scaleBy(x: s, y: s)
-        let cuerpo = CGRect(x: -35, y: -26, width: 70, height: 52)
-        c.fill(Path(roundedRect: CGRect(x: -29, y: -32, width: 26, height: 10), cornerRadius: 4), with: .color(Self.papel))
-        c.fill(Path(roundedRect: cuerpo, cornerRadius: 9), with: .color(Self.papel))
-        c.fill(Path(roundedRect: CGRect(x: -35, y: 12, width: 70, height: 14), cornerRadius: 9), with: .color(Self.papelOscuro))
-        c.fill(Path(ellipseIn: CGRect(x: -5, y: -22, width: 10, height: 10)), with: .color(Color(hex: Self.colores4[i])))
-        if (n ?? 0) > 0, let id = ultimaEn[i] ?? muestra[i] {
-            var m = c
-            m.translateBy(x: 0, y: -6)
-            m.rotate(by: .degrees(Double(i % 2 == 0 ? -4 : 3)))
-            miniatura(&m, id, lado: 26)
-        }
-        gc.draw(Text(cp.titulo(hoy: hoy)).font(.system(size: 11.5, weight: .bold)).foregroundStyle(Tinta.tinta),
-                at: CGPoint(x: p.x, y: p.y + 34), anchor: .top)
-        if let n {
-            gc.draw(Text(ActividadReglas.miles(n)).font(.system(size: 10.5, weight: .medium).monospacedDigit()).foregroundStyle(Tinta.suave),
-                    at: CGPoint(x: p.x, y: p.y + 49), anchor: .top)
-        }
-    }
-
-    /// «Para revisar»: una cubeta abierta, con borde de rayas coral.
-    private func cubeta(_ gc: inout GraphicsContext, _ g: Rio.Geometria, n: Int?) {
-        let p = g.centro(.revisar)
-        var c = gc
-        c.translateBy(x: p.x, y: p.y)
-        let s = 1 + 0.08 * latidoCarpeta[Rio.Carpeta.revisar.rawValue]
+        let s = 1 + 0.08 * latRev
         c.scaleBy(x: s, y: s)
         var borde = Path()
-        borde.move(to: CGPoint(x: -42, y: -20))
-        borde.addLine(to: CGPoint(x: -42, y: 4))
-        borde.addQuadCurve(to: CGPoint(x: -26, y: 20), control: CGPoint(x: -42, y: 20))
-        borde.addLine(to: CGPoint(x: 26, y: 20))
-        borde.addQuadCurve(to: CGPoint(x: 42, y: 4), control: CGPoint(x: 42, y: 20))
-        borde.addLine(to: CGPoint(x: 42, y: -20))
+        borde.move(to: CGPoint(x: -w / 2, y: -h / 2))
+        borde.addLine(to: CGPoint(x: -w / 2, y: h / 2 - 12))
+        borde.addQuadCurve(to: CGPoint(x: -w / 2 + 14, y: h / 2), control: CGPoint(x: -w / 2, y: h / 2))
+        borde.addLine(to: CGPoint(x: w / 2 - 14, y: h / 2))
+        borde.addQuadCurve(to: CGPoint(x: w / 2, y: h / 2 - 12), control: CGPoint(x: w / 2, y: h / 2))
+        borde.addLine(to: CGPoint(x: w / 2, y: -h / 2))
         c.fill(borde, with: .color(Self.coral.opacity(0.07)))
         c.stroke(borde, with: .color(Self.coral), style: StrokeStyle(lineWidth: 1.4, dash: [4, 3]))
-        if (n ?? 0) > 0, let id = ultimaEn[Rio.Carpeta.revisar.rawValue] ?? muestra[Rio.Carpeta.revisar.rawValue] {
-            var m = c
-            m.translateBy(x: -14, y: 2)
-            m.rotate(by: .degrees(-8))
-            miniatura(&m, id, lado: 22)
+        let apartadas = listo ? 6 : min(6, enRev)
+        for i in 0..<apartadas {
+            let r = CGRect(x: -w / 2 + 8 + Double(i) * 10 * e, y: h / 2 - 14 - Double(i % 2) * 3, width: 12 * e, height: 9)
+            c.fill(Path(roundedRect: r, cornerRadius: 2.5), with: .color(Color(hex: i % 2 == 1 ? 0x9AA3B5 : 0xB9AFA6).opacity(0.8)))
         }
-        gc.draw(Text("Para revisar").font(.system(size: 11.5, weight: .bold)).foregroundStyle(Self.coral),
-                at: CGPoint(x: p.x, y: p.y + 26), anchor: .top)
-        if let n {
-            gc.draw(Text(ActividadReglas.miles(n)).font(.system(size: 10.5, weight: .medium).monospacedDigit()).foregroundStyle(Tinta.suave),
-                    at: CGPoint(x: p.x, y: p.y + 41), anchor: .top)
+        texto(&gc, "Para revisar", ER.P(p.x, p.y + h / 2 + 5), tam: 11.5, peso: .bold, color: Self.coral)
+        if let n { texto(&gc, ActividadReglas.miles(n), ER.P(p.x, p.y + h / 2 + 19), tam: 10.5, peso: .medium, color: Self.tintaSuave) }
+    }
+
+    /// Las carpetas de verdad: aparecen cuando el Coordinador las dibuja (su trazo naranja y su nombre letra a letra).
+    private func carpetas(_ gc: inout GraphicsContext, _ g: ER.Geometria, avance: Double, pantalla: OrdenarRioReglas.Pantalla, quieto: Bool) {
+        let e = g.esc, te = min(1.15, e)
+        for (i, cp) in plan.carpetas.prefix(g.cupo).enumerated() {
+            let hecha = creadas.contains(cp.nombre) || (quieto && pantalla != .empezar)
+            let haciendo = obras.first { $0.creando == cp.nombre }
+            guard hecha || haciendo != nil else { continue }
+            let p = haciendo?.crea ?? 1
+            let s = g.casilla(i), w = 60 * e, h = 44 * e
+            let pts = ER.contorno(s, esc: e)
+            var forma = Path()
+            forma.move(to: CGPoint(x: pts[0].x, y: pts[0].y))
+            for q in pts.dropFirst() { forma.addLine(to: CGPoint(x: q.x, y: q.y)) }
+            var c = gc
+            let lat = 1 + 0.08 * (latido[cp.nombre] ?? 0)
+            c.translateBy(x: s.x, y: s.y); c.scaleBy(x: lat, y: lat); c.translateBy(x: -s.x, y: -s.y)
+            let relleno = hecha ? 1 : max(0, (p - 0.7) / 0.3)
+            if relleno > 0 {
+                var r = c
+                r.opacity = relleno
+                r.fill(forma, with: .color(Self.papel))
+                r.fill(Path(roundedRect: CGRect(x: s.x - w / 2, y: s.y + h / 2 - 13 * e, width: w, height: 13 * e), cornerRadius: 6),
+                       with: .color(Self.papelOscuro))
+                r.fill(circulo(ER.P(s.x, s.y - 4 * e), 5 * e), with: .color(Color(hex: cp.color)))
+            }
+            if !hecha {
+                c.stroke(forma.trimmedPath(from: 0, to: p), with: .color(Self.color(.carpetas)),
+                         style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            }
+            let letras = hecha ? cp.nombre.count : Int(Double(cp.nombre.count) * max(0, (p - 0.45) / 0.55))
+            if letras > 0 {
+                texto(&gc, String(cp.nombre.prefix(letras)), ER.P(s.x, s.y + h / 2 + 6), tam: 11.5 * te, peso: .bold, color: Tinta.tinta)
+            }
+            if hecha && pantalla != .empezar {
+                texto(&gc, ActividadReglas.miles(OrdenarRioReglas.lleno(cp.total, avance: avance)), ER.P(s.x, s.y + h / 2 + 21 * te),
+                      tam: 10.5 * te, peso: .medium, color: Self.tintaSuave)
+            }
+        }
+        // Las que no caben: «+N carpetas más».
+        if plan.mas > 0 && (pantalla == .listo || creadas.count >= g.cupo - 1 || (quieto && pantalla != .empezar)) {
+            let s = g.casilla(g.cupo - 1)
+            gc.fill(Path(roundedRect: CGRect(x: s.x - 30 * e, y: s.y - 22 * e, width: 60 * e, height: 44 * e), cornerRadius: 9),
+                    with: .color(Tinta.tinta.opacity(0.06)))
+            texto(&gc, "+\(plan.mas)", ER.P(s.x, s.y - 9), tam: 15, peso: .bold, color: Tinta.suave)
+            texto(&gc, "carpetas más", ER.P(s.x, s.y + 22 * e + 6), tam: 11.5 * te, peso: .bold, color: Tinta.tinta)
+            if pantalla != .empezar {
+                texto(&gc, ActividadReglas.miles(OrdenarRioReglas.lleno(plan.masTotal, avance: avance)), ER.P(s.x, s.y + 22 * e + 21 * te),
+                      tam: 10.5 * te, peso: .medium, color: Self.tintaSuave)
+            }
         }
     }
 
-    private func gota(_ gc: inout GraphicsContext, _ o: Rio.Gota) {
+    /// Con «Reducir movimiento»: una barra de avance bajo Los 4.
+    private func barra(_ gc: inout GraphicsContext, _ g: ER.Geometria, avance: Double) {
+        let w = min(g.ancho * 0.7, 360), x = (g.ancho - w) / 2, y = g.mesa.y + 44
+        gc.fill(Path(roundedRect: CGRect(x: x, y: y, width: w, height: 6), cornerRadius: 3), with: .color(Color(hex: 0xE9E3DD)))
+        gc.fill(Path(roundedRect: CGRect(x: x, y: y, width: max(6, w * min(1, max(0, avance))), height: 6), cornerRadius: 3),
+                with: .color(Tinta.peach))
+    }
+
+    /// Una obra: la foto (de verdad o luz) que el Buscador sube y lee, el anillo del Revisor, la luz que viaja y su etiqueta.
+    private func obra(_ gc: inout GraphicsContext, _ g: ER.Geometria, _ o: ER.Obra) {
+        let tL = ER.empiezaLee, tO = ER.mandaEnviar, L = g.lado
+        if let pos = o.foto, o.t < tO {
+            let u = o.t < tL ? 0 : (o.t - tL) / ER.tLee
+            let a = 1 - ER.suave(min(1, u / 0.8))
+            if a > 0.01 {
+                let lado = L * (0.85 + 0.15 * a)
+                var c = gc
+                c.opacity = a
+                c.translateBy(x: pos.x, y: pos.y)
+                c.rotate(by: .degrees((o.k % 2 == 1 ? 1 : -1) * 3.4 * a))
+                let r = CGRect(x: -lado / 2, y: -lado / 2, width: lado, height: lado)
+                if o.real, let id = o.id, let im = imagenes[id] {
+                    c.fill(Path(roundedRect: r.insetBy(dx: -2, dy: -2), cornerRadius: lado * 0.24), with: .color(Color.white))
+                    var k = c
+                    k.clip(to: Path(roundedRect: r, cornerRadius: lado * 0.22))
+                    let t = im.size, esc = max(r.width / max(1, t.width), r.height / max(1, t.height))
+                    let w = t.width * esc, h = t.height * esc
+                    k.draw(Image(uiImage: im), in: CGRect(x: -w / 2, y: -h / 2, width: w, height: h))
+                } else {
+                    var k = c
+                    k.opacity = a * 0.55
+                    k.fill(Path(roundedRect: r.insetBy(dx: lado * 0.1, dy: lado * 0.1), cornerRadius: lado * 0.2), with: .color(Color(hex: o.color)))
+                }
+                if u > 0 && u < 0.7 {   // la luz del Buscador que lee
+                    let yy = -lado / 2 + lado * (u / 0.7)
+                    var k = c
+                    k.opacity = a * 0.85
+                    k.fill(Path(CGRect(x: -lado / 2, y: yy - 1.2, width: lado, height: 2.4)), with: .color(Self.color(.clasifica)))
+                }
+            }
+            if o.cuida && o.t >= tL {   // el anillo del Revisor
+                let pc = min(1, (o.t - tL) / ER.tCuida)
+                var anillo = Path()
+                anillo.addArc(center: CGPoint(x: pos.x, y: pos.y), radius: L * 0.72, startAngle: .degrees(-90), endAngle: .degrees(-90 + 360 * pc), clockwise: false)
+                gc.stroke(anillo, with: .color(Color(hex: 0xAEB8D0)), lineWidth: 2)
+            }
+        }
+        // La luz: nace en la mesa y viaja a su carpeta, a «Para revisar» o a Alma.
+        let crece = o.t < tL ? 0 : min(1, (o.t - tL) / ER.tLee)
+        let lp = (o.t >= tO ? o.luz : nil) ?? g.mesa
+        var fin = 1.0
+        if o.t >= tO && o.u1 >= 1 && (o.destinos.count < 2 || o.u2 >= 1) { fin = max(0, 1 - (o.t - tO - ER.tEnvia) / 0.25) }
+        if o.sobra && o.aparto { fin = 0 }
+        if crece > 0 && fin > 0 {
+            luz(&gc, lp, 6.5 * crece * g.esc, Color(hex: o.color), fin)
+            if o.cuida {
+                var c = gc
+                c.opacity = fin
+                c.stroke(circulo(lp, 10 * g.esc * crece), with: .color(Color(hex: 0xAEB8D0)), lineWidth: 1.4)
+            }
+            if let l2 = o.luz2, o.u2 > 0, o.u2 < 1 { luz(&gc, l2, 4.5 * g.esc, Color(hex: ER.colorAnio), 1) }
+        }
+        // La etiqueta de su tema, bajo la mesa.
+        if !o.etiqueta.isEmpty && o.t > tL + 0.25 && o.t < tO + 0.5 {
+            var c = gc
+            c.opacity = min(1, (o.t - tL - 0.25) / 0.2) * min(1, (tO + 0.5 - o.t) / 0.2)
+            let te = min(1.15, g.esc)
+            let t = c.resolve(Text(o.etiqueta).font(.system(size: 12 * te, weight: .semibold))
+                .foregroundStyle(o.sobra ? Self.coral : Tinta.tinta))
+            let tam = t.measure(in: CGSize(width: 320, height: 40))
+            let y0 = g.mesa.y + L / 2 + 10
+            c.fill(Path(roundedRect: CGRect(x: g.mesa.x - tam.width / 2 - 9, y: y0, width: tam.width + 18, height: tam.height + 9), cornerRadius: (tam.height + 9) / 2),
+                   with: .color(Color.white))
+            c.draw(t, at: CGPoint(x: g.mesa.x, y: y0 + 4.5), anchor: .top)
+        }
+    }
+
+    private func luz(_ gc: inout GraphicsContext, _ p: ER.P, _ r: Double, _ color: Color, _ a: Double) {
         var c = gc
-        c.translateBy(x: o.pos.x, y: o.pos.y)
-        c.rotate(by: .degrees(o.giro))
-        let e = max(0.05, o.escala)
-        c.scaleBy(x: e, y: e)
-        miniatura(&c, o.id, lado: Rio.lado)
+        c.opacity = 0.25 * a
+        c.fill(circulo(p, r * 2.2), with: .color(color))
+        c.opacity = a
+        c.fill(circulo(p, r), with: .color(color))
+        c.opacity = 0.8 * a
+        c.fill(circulo(ER.P(p.x - r * 0.25, p.y - r * 0.25), r * 0.38), with: .color(Color.white))
     }
 
-    /// Una miniatura con su borde blanco y su sombra, centrada en el origen.
-    private func miniatura(_ c: inout GraphicsContext, _ id: String, lado l: Double) {
-        let r = CGRect(x: -l / 2, y: -l / 2, width: l, height: l)
-        c.fill(Path(roundedRect: r.offsetBy(dx: 0, dy: 1.5), cornerRadius: l * 0.24), with: .color(Color.black.opacity(0.12)))
-        c.fill(Path(roundedRect: r.insetBy(dx: -1.5, dy: -1.5), cornerRadius: l * 0.26), with: .color(Color.white))
-        let forma = Path(roundedRect: r, cornerRadius: l * 0.22)
-        guard let im = imagenes[id] else {
-            c.fill(forma, with: .color(Self.papel))
+    /// La orden de Alma: una chispa que sale de su borde de arriba hacia el que manda.
+    private func chispa(_ gc: inout GraphicsContext, _ g: ER.Geometria, _ of: ER.Oficio, _ t: Double) {
+        let b = d[of.rawValue].pos, a = ER.P(g.alma.x, g.alma.y - g.radio * 1.02)
+        let ctrl = ER.P((a.x + b.x) / 2 + (Double(of.rawValue) - 1.5) * 30, min(a.y, b.y) - 30)
+        let u = ER.sale(t)
+        let p = ER.bez(a, ctrl, b, u), q = ER.bez(a, ctrl, b, max(0, u - 0.18))
+        let col = of == .cuida ? Color(hex: 0xAEB8D0) : Self.color(of)
+        var c = gc
+        c.opacity = 1 - t * 0.5
+        var linea = Path()
+        linea.move(to: CGPoint(x: q.x, y: q.y))
+        linea.addLine(to: CGPoint(x: p.x, y: p.y))
+        c.stroke(linea, with: .color(col), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        c.fill(circulo(p, 2.6), with: .color(col))
+    }
+
+    /// El color de uno de Los 4 (el de LosCuatroIsla, la única fuente para pintarlos).
+    private static func color(_ o: ER.Oficio) -> Color { Color(hex: LosCuatroIsla.colores[o.indice]) }
+
+    /// Uno de Los 4, pintado con la pieza común (LosCuatroIsla.punto): en casa chiquito (su tamaño de reposo), afuera de su
+    /// tamaño de trabajo, con una estela corta si va rápido y un latido cuando Alma le da una orden. Con «Reducir
+    /// movimiento», quieto: el que trabaja parpadea despacio (menos de 3 veces por segundo).
+    private func los4(_ gc: inout GraphicsContext, _ g: ER.Geometria, _ of: ER.Oficio, quieto: Bool, trabaja: Bool, activo: Bool) {
+        let i = of.rawValue, dd = d[i]
+        if quieto {
+            let p = trabaja ? g.puestoQuieto(of) : g.casa(of)
+            var c = gc
+            if trabaja && activo {
+                c.opacity = 0.6 + 0.4 * (0.5 + 0.5 * sin(reloj * 2 * Double.pi * ER.parpadeo(trabaja: true) + Double(i)))
+            } else if trabaja {
+                c.opacity = 0.45
+            }
+            LosCuatroIsla.punto(&c, of.indice, en: CGPoint(x: p.x, y: p.y), escala: trabaja ? 1 : LosCuatroIslaReglas.Num.reposo)
+            if trabaja { texto(&gc, of.nombre, ER.P(p.x, p.y + 14), tam: 10, peso: .semibold, color: Tinta.suave) }
             return
         }
-        var k = c
-        k.clip(to: forma)
-        let t = im.size, esc = max(r.width / max(1, t.width), r.height / max(1, t.height))
-        let w = t.width * esc, h = t.height * esc
-        k.draw(Image(uiImage: im), in: CGRect(x: r.midX - w / 2, y: r.midY - h / 2, width: w, height: h))
-    }
-
-    /// Uno de Los 4: baja de arriba (de la isla) a cuidar su desvío, flota apenas y late cuando pasa una foto.
-    private func punto(_ gc: inout GraphicsContext, _ i: Int, _ g: Rio.Geometria) {
-        let destino = Rio.guardia(i, g)
-        let salida = Rio.P(g.ancho / 2 + Double(i) * 14 - 21, -12)
-        let u = Rio.suave(min(1, max(0, (fuera - Double(i) * 0.15) / 1.1)))
-        let ctrl = Rio.P((salida.x + destino.x) / 2 + Double(i * 2 - 3) * 25, min(salida.y, destino.y) + 40)
-        var q = Rio.bezier(salida, ctrl, destino, u)
-        if u >= 1 { q.y += sin(fuera * 3 + Double(i)) * 2.2 }
-        let rad = 5.5 * (1 + 0.7 * latido4[i])
-        let color = Color(hex: Self.colores4[i])
-        let centro = CGPoint(x: q.x, y: q.y)
-        func circulo(_ r: Double) -> Path { Path(ellipseIn: CGRect(x: centro.x - r, y: centro.y - r, width: r * 2, height: r * 2)) }
-        gc.fill(circulo(rad * 2.1), with: .color(color.opacity(0.22)))
-        gc.fill(circulo(rad + 1.6), with: .color(i == 3 ? Color(hex: 0xAEB8D0) : Color.white))
-        gc.fill(circulo(rad), with: .color(color))
+        let v = hypot(dd.m.vx, dd.m.vy)
+        if dd.modo == .trabaja && v > 40 {   // la estela
+            let L = min(22, v * 0.05)
+            var e = gc
+            e.opacity = 0.3
+            var linea = Path()
+            linea.move(to: CGPoint(x: dd.m.x, y: dd.m.y))
+            linea.addLine(to: CGPoint(x: dd.m.x - dd.m.vx / v * L, y: dd.m.y - dd.m.vy / v * L))
+            e.stroke(linea, with: .color(Self.color(of)), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+        }
+        LosCuatroIsla.punto(&gc, of.indice, en: CGPoint(x: dd.m.x, y: dd.m.y), escala: dd.escala, latido: latido4[i])
     }
 }
 
