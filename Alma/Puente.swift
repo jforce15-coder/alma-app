@@ -64,7 +64,7 @@ import WebKit
 ///                                              → AlmaPruebaGuiada.evento({ tipo: hola | empieza | va | dicho | oido, id, texto })
 ///   { accion: "actividad", que, tipo, … }  → Actividades en vivo (IslaActividades.swift): que = poner · quitar · estado; tipo = moment ·
 ///                                              musica · jam · limpieza → AlmaActividad.evento({ habilitadas, activas, aviso })
-///   { accion: "isla", hora }               → Los 4 en la isla (Hub js/alma-isla.js): hora false esconde la hora de iOS mientras la isla
+///   { accion: "isla", hora, golpe }        → Los 4 en la isla (Hub js/alma-isla.js): hora false esconde la hora de iOS mientras la isla
 ///                                              crece con un aviso (solo iPhone, en el inicio: FranjaReglas.ocultaHora); true la vuelve a mostrar
 ///   { accion: "camara", tipo, desde }      → la Cámara de Alma a pantalla completa (CamaraVista.swift). Con tipo "moments" y
 ///                                              desde { x, y, r, w, h } (mantener la Cámara de la Barra del inicio o deslizarla
@@ -192,7 +192,12 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             guard m.frameInfo.isMainFrame else { return }
             Archivar.shared.recibir(d)
         case "isla":   // Los 4 en la isla (Hub js/alma-isla.js, Decisión 058): { hora: false } mientras la isla crece con un aviso en el iPhone; { hora: true } al recogerse
-            NotificationCenter.default.post(name: .islaHora, object: (d["hora"] as? Bool) ?? true)
+            // La Isla simulada (Hub Decisión 069): { golpe: "aviso" | "vuelve" } es el golpe háptico de cada morph (sin tocar la hora)
+            if let g = AlmaEnIslaReglas.golpe(d["golpe"] as? String) {
+                let gen = UIImpactFeedbackGenerator(style: g.firme ? .rigid : .soft)
+                gen.impactOccurred(intensity: CGFloat(g.fuerza))
+            }
+            if let h = d["hora"] as? Bool { NotificationCenter.default.post(name: .islaHora, object: h) }
         case "sesiones":   // Los 4 → «Sesiones de los 4» (SesionesVista.swift): las cuatro pestañas de agente, pantalla nativa
             NotificationCenter.default.post(name: .abrirSesiones, object: nil)
         case "spotify":   // Ajustes → Música → «Spotify en la app» (SpotifyVista.swift): qué suena, los mandos y cómo conectarlo
