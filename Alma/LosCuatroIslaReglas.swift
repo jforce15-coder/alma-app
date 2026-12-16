@@ -110,6 +110,11 @@ enum LosCuatroIslaReglas {
         static let cercaDura = 20.0
         static let adentroCrece = 54.0
         static let adentroIpad = 24.0
+        /// Nunca por encima de la isla (Hub LOS4.techo y techo_suave; 16-dic-2026: en la isla del iPad, de 18 pt de alto, el
+        /// resorte se pasaba hasta 16 pt y Los 4 se salían por arriba): del borde de arriba de la isla al centro de cada uno,
+        /// lo más arriba que llega (pt), y los pt en que el vuelo se va frenando contra ese techo (sin tope duro).
+        static let techo = 5.0
+        static let techoSuave = 6.0
     }
 
     /// De qué lado de la isla esperan afuera (siempre los 4 juntos).
@@ -169,6 +174,15 @@ enum LosCuatroIslaReglas {
         return d < (dura > 0 ? dura : Num.adentro) ? .adentro : .afuera
     }
 
+    /// La hora de iOS mientras dura adentro (16-dic-2026: en Ordenar la isla grande se pintaba sobre la barra de estado y,
+    /// en claro, la hora negra quedaba sobre negro): en el iPhone con isla, adentro la esconde; afuera vuelve (con
+    /// animación, la pone la vista). En el iPad la isla vive entre la hora y la batería y no la tapa. Como el Hub (sentar:
+    /// hora(!grande) solo en el iPhone).
+    static func escondeHora(_ estado: Estado, _ l: Lugar) -> Bool {
+        guard estado == .adentro, case .isla(let ap) = l else { return false }
+        return !ap.ipad
+    }
+
     /// La isla grande del estado adentro: crece Num.adentroCrece a cada lado en el iPhone (Num.adentroIpad en el iPad).
     static func islaAdentro(_ l: Lugar, crece: Double = 1) -> CGRect? {
         guard case .isla(let ap) = l else { return nil }
@@ -192,6 +206,25 @@ enum LosCuatroIslaReglas {
         let I = ap.isla, k = Double(indice(i))
         let cx = ap.ipad ? Double(I.midX) : lado == .derecha ? Double(I.maxX) + Num.adentroCrece / 2 : Double(I.minX) - Num.adentroCrece / 2
         return P(cx + (k - 1.5) * Num.orejaPaso, Double(I.midY))
+    }
+
+    /// El techo del vuelo en este lugar: lo más arriba que puede ir el centro de cada uno (pt de la pantalla), el borde de
+    /// arriba de la isla más Num.techo. Sin isla (arriba al centro, donde esperan por encima del borde a propósito): nil.
+    /// La misma regla que AlmaIslaReglas.techo del Hub.
+    static func techo(_ l: Lugar) -> Double? {
+        guard case .isla(let ap) = l else { return nil }
+        return Double(ap.isla.minY) + Num.techo
+    }
+
+    /// Frena y contra el techo sin tope duro: igual hasta Num.techoSuave pt por encima del techo y, de ahí para arriba, se
+    /// acerca sin llegar nunca (la misma velocidad en el empalme). Si a o b quedan más cerca del techo, el frenado empieza
+    /// en el más alto de los dos (sale y llega justo donde iba). La misma cuenta que bajoTecho del Hub.
+    static func bajoTecho(_ y: Double, de a: P, a b: P, techo: Double?) -> Double {
+        guard let te = techo, te.isFinite else { return y }
+        let m = min(Num.techoSuave, a.y - te, b.y - te)
+        guard m > 0 else { return y }
+        let e = te + m
+        return y >= e ? y : te + m * exp((y - e) / m)
     }
 
     /// Cuánto lleva del viaje (0…1, suave) a los t segundos de empezar, esperando su turno (escalon).
@@ -226,7 +259,7 @@ enum LosCuatroIslaReglas {
     }
 
     /// Dónde va en la fracción t (0…1) del vuelo de a a b (suave: directo).
-    private static func weeboEn(_ i: Int, de a: P, a b: P, t tt: Double, suave: Bool) -> P {
+    private static func weeboEn(_ i: Int, de a: P, a b: P, t tt: Double, suave: Bool, techo: Double? = nil) -> P {
         let k = indice(i), dx = b.x - a.x, dy = b.y - a.y, dist = (dx * dx + dy * dy).squareRoot()
         let t = max(0, min(1, tt))
         if t <= 0 { return a }
@@ -240,17 +273,18 @@ enum LosCuatroIslaReglas {
         func ventana(_ de: Double, _ a2: Double) -> Double { let s = max(0, min(1, (t - de) / (a2 - de))); return s * s * (3 - 2 * s) }
         if k == 0 { let sb = sin(Double.pi * ventana(0.55, 0.75)); y -= Num.salto * f * sb * sb }   // el naranja: un saltito
         if k == 2 { let sv = 2 * Double.pi * ventana(0.25, 0.55); x += haciaX * Num.vuelta * f * sin(sv); y -= Num.vuelta * f * (1 - cos(sv)) }   // el azul: una vueltita
-        return P(x, y)
+        return P(x, bajoTecho(y, de: a, a: b, techo: techo))   // nunca por encima de la isla (techo)
     }
 
     /// Un cuadro del vuelo Weebo de a a b, t segundos después de empezar (uno tras otro: escalon), en un viaje de dur
-    /// segundos. La misma cuenta que AlmaIslaReglas.weebo del Hub (allá en ms del reloj de la roca: dur / 0,6).
-    static func weebo(_ i: Int, de a: P, a b: P, t: Double, dur: Double, suave: Bool = false) -> Vuelo {
+    /// segundos. La misma cuenta que AlmaIslaReglas.weebo del Hub (allá en ms del reloj de la roca: dur / 0,6). techo
+    /// (techo(lugar)): lo más arriba que va, frenado suave contra él (bajoTecho).
+    static func weebo(_ i: Int, de a: P, a b: P, t: Double, dur: Double, suave: Bool = false, techo: Double? = nil) -> Vuelo {
         let t0 = dur > 0 && t.isFinite ? max(0, min(1, (t - Double(indice(i)) * Num.escalon) / dur)) : 1
-        let u = avance(i, t: t, dur: dur), p = weeboEn(i, de: a, a: b, t: t0, suave: suave)
+        let u = avance(i, t: t, dur: dur), p = weeboEn(i, de: a, a: b, t: t0, suave: suave, techo: techo)
         var estira = 1.0, rumbo = 0.0
         if !suave && t0 > 0 && t0 < 1 && dur > 0 {
-            let e = 0.01, p1 = weeboEn(i, de: a, a: b, t: t0 - e, suave: false), p2 = weeboEn(i, de: a, a: b, t: t0 + e, suave: false)
+            let e = 0.01, p1 = weeboEn(i, de: a, a: b, t: t0 - e, suave: false, techo: techo), p2 = weeboEn(i, de: a, a: b, t: t0 + e, suave: false, techo: techo)
             let vx = (p2.x - p1.x) / (2 * e * dur), vy = (p2.y - p1.y) / (2 * e * dur), v = (vx * vx + vy * vy).squareRoot()
             let ax = (p2.x - 2 * p.x + p1.x) / (e * e * dur * dur), ay = (p2.y - 2 * p.y + p1.y) / (e * e * dur * dur)
             let frena = v > 1 ? max(0, -(ax * vx + ay * vy) / v) : 0
@@ -262,19 +296,20 @@ enum LosCuatroIslaReglas {
 
     /// Salir a trabajar: de su casa a su punto de trabajo, t segundos después de que se les llamó (con el vuelo Weebo).
     static func salir(_ i: Int, _ l: Lugar, a trabajo: P, t: Double, suave: Bool = false, lado: Lado = .izquierda) -> Pose {
-        let w = weebo(i, de: casa(i, l, lado: lado), a: trabajo, t: t, dur: Num.sale, suave: suave)
+        let w = weebo(i, de: casa(i, l, lado: lado), a: trabajo, t: t, dur: Num.sale, suave: suave, techo: techo(l))
         return Pose(pos: w.pos, escala: Num.reposo + (1 - Num.reposo) * w.llega, u: w.u, estira: w.estira, rumbo: w.rumbo)
     }
 
     /// Volver a descansar: de donde está a su casa, t segundos después de terminar (con el vuelo Weebo).
     static func volver(_ i: Int, _ l: Lugar, desde: P, t: Double, suave: Bool = false, lado: Lado = .izquierda) -> Pose {
-        volverA(i, desde: desde, a: casa(i, l, lado: lado), t: t, suave: suave)
+        volverA(i, desde: desde, a: casa(i, l, lado: lado), t: t, suave: suave, techo: techo(l))
     }
 
     /// Volver a un lugar de descanso cualquiera (su casa de otro lado, o adentro de la isla grande), desde su tamaño de
-    /// entonces (desdeEscala) hasta el de reposo, con el vuelo Weebo: así cambian de lado sin saltar.
-    static func volverA(_ i: Int, desde: P, a destino: P, t: Double, suave: Bool = false, desdeEscala: Double = 1) -> Pose {
-        let w = weebo(i, de: desde, a: destino, t: t, dur: Num.vuelve, suave: suave)
+    /// entonces (desdeEscala) hasta el de reposo, con el vuelo Weebo: así cambian de lado sin saltar. techo: el de su lugar
+    /// (techo(lugar)), para no salirse nunca por encima de la isla.
+    static func volverA(_ i: Int, desde: P, a destino: P, t: Double, suave: Bool = false, desdeEscala: Double = 1, techo: Double? = nil) -> Pose {
+        let w = weebo(i, de: desde, a: destino, t: t, dur: Num.vuelve, suave: suave, techo: techo)
         return Pose(pos: w.pos, escala: desdeEscala + (Num.reposo - desdeEscala) * w.llega, u: w.u, estira: w.estira, rumbo: w.rumbo)
     }
 

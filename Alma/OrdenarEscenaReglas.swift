@@ -414,7 +414,7 @@ enum OrdenarEscenaReglas {
             if d.modo == .casa && d.sentado && hypot(c0.x - d.m.x, c0.y - d.m.y) > 0.5 { d.modo = .vuelve; d.t = 0; d.desde = d.pos; d.escalaDesde = d.escala }
             if d.modo == .vuelve {
                 d.t += paso
-                let pose = Isla.volverA(i, desde: g.enPantalla(d.desde), a: g.enPantalla(c0), t: d.t, desdeEscala: d.escalaDesde)
+                let pose = Isla.volverA(i, desde: g.enPantalla(d.desde), a: g.enPantalla(c0), t: d.t, desdeEscala: d.escalaDesde, techo: Isla.techo(g.lugar))
                 let p = g.enEscena(pose.pos)
                 d.m = Movil(x: p.x, y: p.y)
                 d.escala = pose.escala
