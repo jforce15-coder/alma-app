@@ -931,6 +931,9 @@ jobs:
           # La Espera viva (Juan, 16-dic-2026: «no deberían estar rebotando… nunca al mismo tiempo»): en su casa, Ordenar los
           # mueve con LosCuatroIslaReglas.espera (la misma cuenta del Hub), también con Reducir movimiento (suave: solo respiran).
           grep -q 'LosCuatroIslaReglas.espera(' Alma/OrdenarVista.swift && grep -q 'espera4(of, g, suave: true)' Alma/OrdenarVista.swift && grep -q 'espera4(of, g, suave: false)' Alma/OrdenarVista.swift || { echo "::error file=Alma/OrdenarVista.swift::en su casa, Los 4 esperan con LosCuatroIslaReglas.espera (la Espera viva; con Reducir movimiento, suave)"; exit 1; }
+          # Adentro y afuera, híbrido, nunca 2 y 2 (Hub Decisión 062; Juan, 16-dic-2026: «no me gusta que estén 2 de un lado y
+          # 2 del otro. Eso lo quiero eliminar»): ningún par de dos y dos, y Ordenar decide su reposo con LosCuatroIslaReglas.
+          ! grep -rq '\[\[0, 1\], \[2, 3\]\]' Alma && grep -q 'escena.conReposo(g0' Alma/OrdenarVista.swift && grep -q 'I.ladoAfuera(semilla: semilla4' Alma/OrdenarVista.swift && grep -q 'I.estado(desde: desde)' Alma/OrdenarVista.swift && grep -q 'LosCuatroIslaReglas.casaAdentro(o.indice, lugar, lado: ladoIsla)' Alma/OrdenarEscenaReglas.swift && ! grep -q 'case 2: return .init(x0, y1)' Alma/MomentoArmado.swift || { echo "::error file=Alma/OrdenarVista.swift::Los 4 siempre juntos (Hub Decisión 062): nada de pares [[0, 1], [2, 3]] ni de esquinas 2 y 2; en Ordenar, adentro de la isla grande al terminar y afuera del lado de LosCuatroIslaReglas.ladoAfuera (EscenaOrdenar.conReposo)"; exit 1; }
       # Archivar en la isla (Hub Decisión 061): un pedido resuelto vuela como destello a la isla de Los 4 (lo dibuja el inicio);
       # el iPhone lo siente con un toque suave por destello, como mucho 3 y nunca más de 3 en un segundo.
       - name: Probar Archivar en la isla

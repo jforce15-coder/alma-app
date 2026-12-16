@@ -8,9 +8,13 @@ import Foundation
 ///
 /// La ÚNICA regla de por dónde salen y a dónde vuelven Los 4 en cualquier pantalla de la app (Ordenar, Sesiones, lo que
 /// venga). Los mismos números que la isla del Hub (js/alma-isla-reglas.js: AlmaIslaReglas.LOS4, casa, salir y volver).
-///   · casa: donde descansan, visibles y disponibles. iPhone con isla: en la oreja, entre la hora de iOS y la isla de la
-///     cámara (los mismos asientos de la isla del inicio). iPad: dos a cada lado de la isla propia de Alma. Sin isla (un
-///     iPhone con muesca o acostado): arriba al centro, por encima del borde (salen de arriba, nunca de en medio).
+///   · casa: donde descansan, visibles y disponibles, SIEMPRE los 4 juntos de un solo lado de la isla (Lado: izquierda, la
+///     oreja entre la hora de iOS y la isla; derecha, su espejo entre la isla y la batería; debajo, en fila bajo la isla;
+///     también en el iPad: nunca 2 y 2). Sin isla (un iPhone con muesca o acostado): arriba al centro, por encima del borde.
+///   · Adentro y afuera (Hub Decisión 062; Juan, 16-dic-2026: «estén en un lado o estén en el otro o estén abajo… no me gusta
+///     que estén 2 de un lado y 2 del otro»): estado dice adentro (recién terminaron: la isla crece, islaAdentro, y los 4
+///     descansan adentro juntos a un lado de la cámara, casaAdentro) los primeros Num.adentro segundos y luego afuera;
+///     ladoAfuera elige el lado de afuera (el contexto manda; sin él, cada Num.ladoBloque cambia a otro lado, con calma).
 ///   · salir: de su casa a su punto de trabajo, uno tras otro (escalon), con una curva (nada va en línea recta) y creciendo
 ///     de su tamaño de reposo al de trabajo.
 ///   · volver: de donde están a su casa, al revés: se encogen al llegar.
@@ -97,7 +101,21 @@ enum LosCuatroIslaReglas {
         static let aplasta = 0.00015
         static let estiraMin = 0.78
         static let estiraMax = 1.4
+        /// Adentro y afuera (Hub LOS4: debajo_aire, adentro_ms, lado_ms, cerca_ms, adentro_crece, adentro_ipad): del borde de
+        /// abajo de la isla a la fila de debajo (pt); segundos adentro al terminar; cada cuánto cambian de lado sin contexto;
+        /// cuánto cuenta lo último que se tocó; lo que crece la isla a cada lado (iPhone, iPad).
+        static let debajoAire = 9.0
+        static let adentro = 30.0
+        static let ladoBloque = 60.0
+        static let cercaDura = 20.0
+        static let adentroCrece = 54.0
+        static let adentroIpad = 24.0
     }
+
+    /// De qué lado de la isla esperan afuera (siempre los 4 juntos).
+    enum Lado: String, CaseIterable { case izquierda, derecha, debajo }
+    /// Los dos estados de reposo.
+    enum Estado: String { case adentro, afuera }
     static let cuantos = 4
 
     /// Dónde viven en este aparato (la misma regla de la isla: AlmaEnIslaReglas.aparato).
@@ -108,19 +126,72 @@ enum LosCuatroIslaReglas {
 
     private static func indice(_ i: Int) -> Int { max(0, min(cuantos - 1, i)) }
 
-    /// Su casa (0 Coordinador · 1 Buscador · 2 Navegador · 3 Revisor): donde descansa, visible y disponible.
-    static func casa(_ i: Int, _ l: Lugar) -> P {
-        let k = indice(i)
+    /// Su casa (0 Coordinador · 1 Buscador · 2 Navegador · 3 Revisor): donde descansa, visible y disponible, en fila con los
+    /// otros 3 del lado que toca (sin lado, la oreja de siempre). La misma cuenta que AlmaIslaReglas.casa del Hub.
+    static func casa(_ i: Int, _ l: Lugar, lado: Lado = .izquierda) -> P {
+        let k = Double(indice(i))
         switch l {
         case .isla(let ap):
-            let I = ap.isla
-            if !ap.ipad { return P(Double(I.minX) - Num.orejaDesde + Double(k) * Num.orejaPaso, Double(I.midY)) }
-            let lado: Double = k < 2 ? -1 : 1
-            let j = Double(k < 2 ? 1 - k : k - 2)
-            return P(Double(ap.ancho) / 2 + lado * (Double(I.width) / 2 + Num.ipadAire + Num.ipadPaso * j), Double(I.midY))
+            let I = ap.isla, cy = Double(I.midY)
+            let paso = ap.ipad ? Num.ipadPaso : Num.orejaPaso, junto = ap.ipad ? Num.ipadAire : Num.orejaDesde - 3 * Num.orejaPaso
+            switch lado {
+            case .debajo: return P(Double(I.midX) + (k - 1.5) * paso, Double(I.maxY) + Num.debajoAire)
+            case .derecha: return P(Double(I.maxX) + junto + k * paso, cy)
+            case .izquierda: return P(Double(I.minX) - junto - (3 - k) * paso, cy)
+            }
         case .arriba(let ancho):
-            return P(ancho / 2 + (Double(k) - 1.5) * Num.arribaPaso, -Num.arribaFuera)
+            return P(ancho / 2 + (k - 1.5) * Num.arribaPaso, -Num.arribaFuera)
         }
+    }
+
+    /// El lado de afuera: cerca (lo que el usuario toca o la pantalla que trabaja) manda; sin él, el bloque b = piso(t /
+    /// bloque) elige con la semilla: piso(b · φ + β) sube 1 o 2 de un bloque al siguiente, así que su resto entre 3 nunca
+    /// repite el lado anterior (la misma cuenta y las mismas muestras que AlmaIslaReglas.ladoAfuera del Hub).
+    static let phi = 1.618033988749895
+    static func ladoAfuera(semilla: UInt32, t: Double, cerca: Lado? = nil, bloque: Double = Num.ladoBloque) -> Lado {
+        if let c = cerca { return c }
+        let s = Double(UInt64(semilla) % 2147483647), bl = bloque > 0 ? bloque : Num.ladoBloque
+        let b = t.isFinite ? max(0, (t / bl).rounded(.down)) : 0
+        let beta = (s * 0.7548776662466927).truncatingRemainder(dividingBy: 1)
+        let k = (b * phi + beta).rounded(.down) + s
+        return Lado.allCases[Int(k.truncatingRemainder(dividingBy: 3))]
+    }
+
+    /// El tercio de la pantalla que se toca: izquierda, derecha o en medio (debajo).
+    static func ladoCerca(ancho: Double, x: Double) -> Lado? {
+        guard ancho > 0, x.isFinite else { return nil }
+        return x < ancho / 3 ? .izquierda : x > 2 * ancho / 3 ? .derecha : .debajo
+    }
+
+    /// El estado de reposo: adentro los primeros dura segundos desde que terminaron (desde: nil si no han trabajado).
+    static func estado(desde: Double?, dura: Double = Num.adentro) -> Estado {
+        guard let d = desde, d.isFinite, d >= 0 else { return .afuera }
+        return d < (dura > 0 ? dura : Num.adentro) ? .adentro : .afuera
+    }
+
+    /// La isla grande del estado adentro: crece Num.adentroCrece a cada lado en el iPhone (Num.adentroIpad en el iPad).
+    static func islaAdentro(_ l: Lugar, crece: Double = 1) -> CGRect? {
+        guard case .isla(let ap) = l else { return nil }
+        let c = CGFloat((ap.ipad ? Num.adentroIpad : Num.adentroCrece) * max(0, crece))
+        return ap.isla.insetBy(dx: -c, dy: 0)
+    }
+
+    /// Cuánto creció la isla (0…1, con el resorte del vuelo Weebo: se pasa un poquito y vuelve) a los desde segundos de
+    /// terminar: crece al entrar (Num.sale) y se recoge al pasar a afuera (Num.vuelve); nil o fuera de eso, 0.
+    static func creceIsla(desde: Double?, dura: Double = Num.adentro) -> Double {
+        guard let d = desde, d.isFinite, d >= 0 else { return 0 }
+        let D = dura > 0 ? dura : Num.adentro
+        if d < D { return resorte(min(1, d / Num.sale)) }
+        return max(0, 1 - resorte(min(1, (d - D) / Num.vuelve)))
+    }
+
+    /// Dónde descansa cada uno adentro de la isla grande: los 4 juntos en fila (cada orejaPaso), en la parte que creció del
+    /// lado que toca (derecha; si no, izquierda) en el iPhone, nunca encima de la cámara; en el iPad, al centro.
+    static func casaAdentro(_ i: Int, _ l: Lugar, lado: Lado = .izquierda) -> P? {
+        guard case .isla(let ap) = l else { return nil }
+        let I = ap.isla, k = Double(indice(i))
+        let cx = ap.ipad ? Double(I.midX) : lado == .derecha ? Double(I.maxX) + Num.adentroCrece / 2 : Double(I.minX) - Num.adentroCrece / 2
+        return P(cx + (k - 1.5) * Num.orejaPaso, Double(I.midY))
     }
 
     /// Cuánto lleva del viaje (0…1, suave) a los t segundos de empezar, esperando su turno (escalon).
@@ -190,15 +261,21 @@ enum LosCuatroIslaReglas {
     }
 
     /// Salir a trabajar: de su casa a su punto de trabajo, t segundos después de que se les llamó (con el vuelo Weebo).
-    static func salir(_ i: Int, _ l: Lugar, a trabajo: P, t: Double, suave: Bool = false) -> Pose {
-        let w = weebo(i, de: casa(i, l), a: trabajo, t: t, dur: Num.sale, suave: suave)
+    static func salir(_ i: Int, _ l: Lugar, a trabajo: P, t: Double, suave: Bool = false, lado: Lado = .izquierda) -> Pose {
+        let w = weebo(i, de: casa(i, l, lado: lado), a: trabajo, t: t, dur: Num.sale, suave: suave)
         return Pose(pos: w.pos, escala: Num.reposo + (1 - Num.reposo) * w.llega, u: w.u, estira: w.estira, rumbo: w.rumbo)
     }
 
     /// Volver a descansar: de donde está a su casa, t segundos después de terminar (con el vuelo Weebo).
-    static func volver(_ i: Int, _ l: Lugar, desde: P, t: Double, suave: Bool = false) -> Pose {
-        let w = weebo(i, de: desde, a: casa(i, l), t: t, dur: Num.vuelve, suave: suave)
-        return Pose(pos: w.pos, escala: 1 - (1 - Num.reposo) * w.llega, u: w.u, estira: w.estira, rumbo: w.rumbo)
+    static func volver(_ i: Int, _ l: Lugar, desde: P, t: Double, suave: Bool = false, lado: Lado = .izquierda) -> Pose {
+        volverA(i, desde: desde, a: casa(i, l, lado: lado), t: t, suave: suave)
+    }
+
+    /// Volver a un lugar de descanso cualquiera (su casa de otro lado, o adentro de la isla grande), desde su tamaño de
+    /// entonces (desdeEscala) hasta el de reposo, con el vuelo Weebo: así cambian de lado sin saltar.
+    static func volverA(_ i: Int, desde: P, a destino: P, t: Double, suave: Bool = false, desdeEscala: Double = 1) -> Pose {
+        let w = weebo(i, de: desde, a: destino, t: t, dur: Num.vuelve, suave: suave)
+        return Pose(pos: w.pos, escala: desdeEscala + (Num.reposo - desdeEscala) * w.llega, u: w.u, estira: w.estira, rumbo: w.rumbo)
     }
 
     /// Cuánto dura todo el viaje de los 4 (el último sale escalon × 3 después).
@@ -345,7 +422,7 @@ enum LosCuatroIslaReglas {
     }
 
     /// El ciclo c: la charla (si toca) y los gestos (la misma cuenta que AlmaIslaReglas.esperaPlan). pares: los vecinos que
-    /// pueden charlar (en el iPad, [[0, 1], [2, 3]]: la isla queda en medio).
+    /// pueden charlar (sin él, los vecinos de la fila: siempre los 4 juntos, Hub Decisión 062).
     static func plan(_ semilla: UInt32, ciclo cc: Int, pares pp: [[Int]]? = nil) -> (charla: (a: Int, b: Int, tipo: String)?, gestos: [Gesto]) {
         let E = Espera.self, T = E.turno, c = max(0, cc), pares = (pp?.isEmpty == false) ? pp! : [[0, 1], [1, 2], [2, 3]]
         let racha = c / E.charlaRacha

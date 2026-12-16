@@ -24,8 +24,8 @@ let c0 = L.casa(0, tel), c3 = L.casa(3, tel)
 revisa(cerca(c0, L.P(133.5 - 39.5, 11 + 37.33 / 2)) && cerca(c3.x, 133.5 - 39.5 + 3 * 10.5), "iPhone: en la oreja, entre la hora y la isla (39,5 pt antes, cada 10,5)")
 revisa(c3.x < 133.5, "iPhone: nunca encima de la isla de la cámara")
 let p0 = L.casa(0, pad), p1 = L.casa(1, pad), p2 = L.casa(2, pad), p3 = L.casa(3, pad)
-revisa(p0.x < p1.x && p1.x < 512 && p2.x > 512 && p2.x < p3.x, "iPad: dos a cada lado de su isla, en orden")
-revisa(cerca(p1.x, 512 - (32 + 15)) && cerca(p2.x, 512 + 32 + 15) && cerca(p0.x, 512 - (32 + 15 + 19)), "iPad: los mismos números que el Hub (15 pt de aire, 19 entre uno y otro)")
+revisa(p0.x < p1.x && p1.x < p2.x && p2.x < p3.x && p3.x < 512 - 32, "iPad: sin lado, los 4 juntos a la izquierda de su isla, en orden (nunca dos a cada lado)")
+revisa(cerca(p3.x, 512 - (32 + 15)) && cerca(p2.x, 512 - (32 + 15 + 19)) && cerca(p0.x, 512 - (32 + 15 + 3 * 19)), "iPad: los mismos números que el Hub (15 pt de aire, 19 entre uno y otro)")
 let a0 = L.casa(0, muesca), a3 = L.casa(3, muesca)
 revisa(a0.y < 0 && cerca(a0.y, -12) && cerca((a0.x + a3.x) / 2, 195), "sin isla: esperan arriba al centro, por encima del borde")
 revisa(cerca(L.casa(9, tel).x, c3.x) && cerca(L.casa(-2, tel).x, c0.x), "un número fuera de 0…3 cuenta como el más cercano")
@@ -162,6 +162,55 @@ revisa(secuencia(1) != secuencia(2) && secuencia(1) == secuencia(1), "espera: ca
 var quietoE = 0, maxXE = 0.0
 for k in 0 ..< 2400 { let q = L.espera(1, t: Double(k) * 0.05, semilla: 99, suave: true); if !q.pieza.isEmpty || q.x != 0 || abs(q.escala - 1) > 0.025 { quietoE += 1 }; maxXE = max(maxXE, abs(L.espera(k % 4, t: Double(k) * 0.05, semilla: 99, paso: 10.5).x)) }
 revisa(quietoE == 0 && maxXE <= 0.45 * 10.5, "espera: con Reducir movimiento solo respiran; y tranquilos, en su sitio (hasta \(maxXE) pt de lado)")
+
+// 7 · adentro y afuera, híbrido, nunca 2 y 2 (Hub Decisión 062; Juan, 16-dic-2026: «estén en un lado o estén en el otro o
+// estén abajo… no me gusta que estén 2 de un lado y 2 del otro. Eso lo quiero eliminar»). Las mismas muestras del Hub
+// (.github/los4-isla.js, 7).
+let nombresLado: [String] = L.Lado.allCases.map { $0.rawValue }
+let numerosAdentro: Bool = N.debajoAire == 9 && N.adentro == 30 && N.ladoBloque == 60 && N.cercaDura == 20
+revisa(numerosAdentro && N.adentroCrece == 54 && N.adentroIpad == 24 && nombresLado == ["izquierda", "derecha", "debajo"],
+       "adentro y afuera: los mismos números del Hub (LOS4: debajo 9 · adentro 30 s · lado 60 s · cerca 20 s · crece 54 y 24)")
+func enFila(_ cs: [L.P], _ paso: Double) -> Bool { (1 ..< cs.count).allSatisfy { cerca(cs[$0].x - cs[$0 - 1].x, paso) && cerca(cs[$0].y, cs[0].y) } }
+var malLado: [String] = []
+for (nombre, l) in [("iPhone", tel), ("iPad", pad), ("iPhone Max", L.lugar(ancho: 430, alto: 932, arriba: 59)), ("iPad 11", L.lugar(ancho: 820, alto: 1180, arriba: 24))] {
+    guard case .isla(let ap) = l else { malLado.append(nombre + " sin isla"); continue }
+    let I = ap.isla, paso = ap.ipad ? N.ipadPaso : N.orejaPaso
+    for lado in L.Lado.allCases {
+        let cs = (0 ..< 4).map { L.casa($0, l, lado: lado) }
+        let unLado: Bool
+        switch lado {
+        case .izquierda: unLado = cs.allSatisfy { $0.x < Double(I.minX) }
+        case .derecha: unLado = cs.allSatisfy { $0.x > Double(I.maxX) }
+        case .debajo: unLado = cs.allSatisfy { $0.y > Double(I.maxY) && abs($0.x - Double(I.midX)) < 2 * paso }
+        }
+        if !unLado || !enFila(cs, paso) { malLado.append(nombre + " " + lado.rawValue) }
+        let grande = L.islaAdentro(l)!, ca = (0 ..< 4).map { L.casaAdentro($0, l, lado: lado)! }
+        let dentro = ca.allSatisfy { $0.x - 6 > Double(grande.minX) && $0.x + 6 < Double(grande.maxX) && cerca($0.y, Double(I.midY)) }
+        let deUnLado = ap.ipad || ca.allSatisfy { $0.x + 6 < Double(I.minX) } || ca.allSatisfy { $0.x - 6 > Double(I.maxX) }
+        if !dentro || !deUnLado || !enFila(ca, N.orejaPaso) || !(grande.width > I.width) { malLado.append(nombre + " adentro " + lado.rawValue) }
+    }
+}
+revisa(malLado.isEmpty, "nunca 2 y 2: en el iPhone y el iPad, a la izquierda, a la derecha, debajo y adentro de la isla grande, los 4 juntos en fila \(malLado)")
+let iz3 = L.casa(3, tel, lado: .izquierda), de0 = L.casa(0, tel, lado: .derecha)
+revisa(cerca(133.5 - iz3.x, de0.x - (133.5 + 126)) && cerca(L.casa(0, tel).x, 94) && de0.x + 3 * N.orejaPaso < 393 - 90, "iPhone: la derecha es el espejo de la oreja y no llega a la batería; sin lado, la oreja de siempre")
+let ladoMuestras: [(UInt32, String)] = [(7, "der deb der izq der izq der izq deb izq deb der"), (12345, "izq deb der deb der izq der izq der izq deb izq"), (4000000000, "izq der izq deb izq deb izq deb der deb der izq")]
+func secuenciaLado(_ s: UInt32) -> String {
+    var partes: [String] = []
+    for b in 0 ..< 12 { partes.append(String(L.ladoAfuera(semilla: s, t: Double(b) * 60 + 59.999).rawValue.prefix(3))) }
+    return partes.joined(separator: " ")
+}
+revisa(ladoMuestras.allSatisfy { secuenciaLado($0.0) == $0.1 }, "ladoAfuera: las mismas muestras que el Hub (una sola cuenta en los dos lados)")
+var repiteL = 0, cuentaL: [L.Lado: Int] = [:]
+for b in 0 ..< 600 { let l = L.ladoAfuera(semilla: 99, t: Double(b) * 60); cuentaL[l, default: 0] += 1; if b > 0 && l == L.ladoAfuera(semilla: 99, t: Double(b - 1) * 60) { repiteL += 1 } }
+revisa(repiteL == 0 && L.Lado.allCases.allSatisfy { (cuentaL[$0] ?? 0) > 150 }, "ladoAfuera: sin contexto cambia de lado cada bloque, nunca al mismo, y los tres salen parejo")
+revisa(L.ladoAfuera(semilla: 7, t: 0) == L.ladoAfuera(semilla: 7, t: 59.9) && L.ladoAfuera(semilla: 7, t: 0, cerca: .debajo) == .debajo && L.ladoAfuera(semilla: 7, t: 120, bloque: 120) == L.ladoAfuera(semilla: 7, t: 60), "ladoAfuera: con calma, el mismo lado todo el bloque; el contexto manda")
+revisa(L.ladoCerca(ancho: 390, x: 40) == .izquierda && L.ladoCerca(ancho: 390, x: 350) == .derecha && L.ladoCerca(ancho: 390, x: 195) == .debajo && L.ladoCerca(ancho: 0, x: 5) == nil, "ladoCerca: el tercio de la pantalla que se toca")
+revisa(L.estado(desde: 0) == .adentro && L.estado(desde: 29.999) == .adentro && L.estado(desde: 30) == .afuera && L.estado(desde: nil) == .afuera && L.estado(desde: -1) == .afuera && L.estado(desde: 40, dura: 50) == .adentro, "estado: adentro los 30 s después de terminar, luego afuera")
+var maxCrece = 0.0
+for k in 0 ... 400 { maxCrece = max(maxCrece, L.creceIsla(desde: Double(k) * 0.1)) }
+revisa(L.creceIsla(desde: nil) == 0 && L.creceIsla(desde: 0) == 0 && cerca(L.creceIsla(desde: 15), 1) && L.creceIsla(desde: 30 + N.vuelve) == 0 && maxCrece > 1.02 && maxCrece < 1.1, "la isla grande crece con el resorte (se pasa un poquito) y se recoge al pasar a afuera")
+let vA = L.volverA(1, desde: L.casa(1, tel, lado: .izquierda), a: L.casa(1, tel, lado: .derecha), t: 0, desdeEscala: N.reposo), vB = L.volverA(1, desde: L.casa(1, tel, lado: .izquierda), a: L.casa(1, tel, lado: .derecha), t: L.total(N.vuelve))
+revisa(cerca(vA.escala, N.reposo) && cerca(vB.pos, L.casa(1, tel, lado: .derecha)) && vB.u == 1, "cambiar de lado: viaja de una casa a la otra con el vuelo Weebo, sin crecer ni saltar")
 
 // 5 · tiempos
 revisa(cerca(L.total(L.Num.sale), L.Num.sale + 3 * L.Num.escalon), "todo el viaje dura el del último")
