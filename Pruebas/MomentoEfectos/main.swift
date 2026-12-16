@@ -115,6 +115,25 @@ revisa(E.puedeSonar(enLlamada: false, escuchando: false), "sin llamada suena")
 revisa(!E.puedeSonar(enLlamada: true, escuchando: false) && !E.puedeSonar(enLlamada: false, escuchando: true),
        "en una llamada o con el Modo calle escuchando, calla (no toca la sesión de audio)")
 
+// MARK: - El polvo quieto (escoger el Moment, T4)
+
+let qQuieto = E.polvoQuieto(soltadoHace: nil)
+revisa(qQuieto == E.Quieto(t: 0, cuanto: 1), "mientras el dedo tiene el tiempo, el polvo está quieto y entero")
+let particulasQ = E.particulas()
+revisa(particulasQ.allSatisfy { E.poner($0, t: E.polvoQuieto(soltadoHace: nil).t) == E.poner($0, t: 0) }, "quieto: cada partícula en su lugar")
+let qA = E.polvoQuieto(soltadoHace: 0.3), qB = E.polvoQuieto(soltadoHace: 0.6)
+revisa(qA.t > 0 && qB.t > qA.t && (qB.t - qA.t) > qA.t, "al soltar, el polvo gira y cada vez más rápido (el tiempo vuelve)")
+revisa(qB.t / 0.6 > 1.5, "y más rápido que al grabar")
+revisa(E.polvoQuieto(soltadoHace: 0).cuanto == 1 && qB.cuanto < qA.cuanto && qA.cuanto < 1, "se va de a poco")
+revisa(E.polvoQuieto(soltadoHace: E.quietoSale).cuanto == 0 && E.polvoQuieto(soltadoHace: 9).cuanto == 0, "y a su tiempo ya no queda nada")
+let giroQ = particulasQ.filter { let a = E.poner($0, t: 0), b = E.poner($0, t: qB.t); return a.alfa > 0.05 && b.alfa > 0.05 && (a.x != b.x || a.y != b.y) }
+revisa(giroQ.count > 20, "las partículas que se ven se mueven al soltar")
+let qR = E.polvoQuieto(soltadoHace: 0.2, reducir: true)
+revisa(qR.t == 0 && qR.cuanto < 1 && E.polvoQuieto(soltadoHace: E.fundidoQuieto, reducir: true).cuanto == 0, "con «Reducir movimiento» no gira: solo se va")
+revisa(E.quietoDura(reducir: false) == E.quietoSale && E.quietoDura(reducir: true) == E.fundidoQuieto && E.quietoSale <= 1, "la capa vive menos de un segundo después de soltar")
+let qRoto = E.polvoQuieto(soltadoHace: Double.nan), qAntes = E.polvoQuieto(soltadoHace: -1)
+revisa(qRoto == E.Quieto(t: 0, cuanto: 1) && qAntes.cuanto == 1 && qAntes.t == 0, "un reloj raro no lo rompe")
+
 typealias S = E.Sonido
 let sr = 8_000.0   // más chico para la prueba: la forma es la misma
 let entrada = S.entrada(tasa: sr), bucle = S.bucle(tasa: sr), salida = S.salida(tasa: sr)
