@@ -27,6 +27,21 @@ enum PantallaPropiaReglas {
     /// trae su roca (nunca una pantalla sin salida: las que la traen tienen su «‹ Volver» y la roca); fuera, siempre.
     static func conCerrar(enInicio: Bool, propia: Bool, sinRoca: Bool) -> Bool { !enInicio && (!propia || sinRoca) }
 
+    /// Hasta arriba, con la hora encima (Juan, 16-dic-2026: «Cuando estamos en las pruebas no aparece la pantalla completa...
+    /// la batería y señal aparecen de otro fondo»). Fuera del inicio la página queda debajo de la hora y esa franja muestra
+    /// el fondo de la app, no el de la página: varias páginas del Hub no manejan safe-area-inset-top. Llegan hasta arriba
+    /// solo el inicio (enInicio) y las rutas de esta lista, que pintan su fondo hasta el borde y ya respetan la zona segura
+    /// con env(safe-area-inset-top) (alma/prueba.html y el armazón js/sa-prueba.js). Una ruta nueva entra aquí solo si
+    /// cumple eso. Con la barra a la vista (pedida o sitio de fuera), nunca.
+    static let rutasHastaArriba = ["/alma/prueba.html"]
+    static let hostHub = "hub.spacioam.com"
+    static func hastaArriba(direccion: String, enInicio: Bool, pedida: Bool) -> Bool {
+        if conBarra(direccion: direccion, pedida: pedida) { return false }
+        if enInicio { return true }
+        guard let u = URL(string: direccion.trimmingCharacters(in: .whitespacesAndNewlines)), u.host?.lowercased() == hostHub else { return false }
+        return rutasHastaArriba.contains { NavegadorReglas.mismaRuta($0, u.path) }
+    }
+
     /// ¿Cambió de página? (otro sitio u otra ruta; un #ancla o un ?parámetro no cuentan). La barra pedida se va al cambiar.
     static func otraPagina(_ a: String, _ b: String) -> Bool {
         let ua = URL(string: a), ub = URL(string: b)

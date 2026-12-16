@@ -28,7 +28,7 @@ revisa(F.gesto(dx: 0, dy: 31) == .barra && F.gesto(dx: 20, dy: 60) == .barra, "d
 revisa(F.gesto(dx: 80, dy: 40) == .nada, "deslizar de lado no trae la barra ni toca la página")
 revisa(F.gesto(dx: 0, dy: -40) == .nada && F.gesto(dx: 0, dy: 20) == .nada, "hacia arriba o un deslizar corto: nada")
 revisa(F.gesto(dx: 0, dy: F.toqueMax + 1) == .nada, "pasado el tope del toque ya no es toque")
-revisa(F.pasaToque(.toque, inicioCompleto: true) && !F.pasaToque(.toque, inicioCompleto: false) && !F.pasaToque(.barra, inicioCompleto: true), "el toque llega a la página solo en el inicio a pantalla completa")
+revisa(F.pasaToque(.toque, hastaArriba: true) && !F.pasaToque(.toque, hastaArriba: false) && !F.pasaToque(.barra, hastaArriba: true), "el toque llega a la página solo si la página llega hasta arriba (inicio, prueba)")
 let js = F.jsToque(x: 196.4, y: 29.7)
 revisa(js.contains("elementFromPoint(x,y)") && js.hasSuffix("(196,30)"), "el toque se hace en el punto de la franja (redondeado)")
 revisa(F.jsToque(x: .nan, y: .infinity).hasSuffix("(0,0)"), "un punto raro no rompe el JavaScript")

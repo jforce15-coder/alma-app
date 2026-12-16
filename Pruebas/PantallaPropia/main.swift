@@ -57,12 +57,30 @@ do {
     revisa(P.otraPagina("", cocina), "de vacía a una página es otra página")
 }
 
+// Hasta arriba con la hora encima (Juan, 16-dic-2026: en las pruebas la batería y la señal salían sobre otro fondo)
+do {
+    let prueba = "https://hub.spacioam.com/alma/prueba.html?id=pjabc123"
+    revisa(P.hastaArriba(direccion: prueba, enInicio: false, pedida: false), "la prueba llega hasta arriba")
+    revisa(P.hastaArriba(direccion: "https://HUB.spacioam.com/alma/prueba.html#x", enInicio: false, pedida: false), "la prueba, con mayúsculas y #ancla, también")
+    revisa(P.hastaArriba(direccion: "https://hub.spacioam.com/alma/inicio.html?prueba=pv:1", enInicio: true, pedida: false), "el inicio (con ?prueba=) llega hasta arriba")
+    revisa(P.hastaArriba(direccion: "", enInicio: true, pedida: false), "la app abriendo (inicio) llega hasta arriba, como antes")
+    revisa(!P.hastaArriba(direccion: prueba, enInicio: false, pedida: true), "con la barra pedida, la prueba queda bajo la hora")
+    revisa(!P.hastaArriba(direccion: "https://hub.spacioam.com/alma/inicio.html", enInicio: true, pedida: true), "con la barra pedida, el inicio tampoco")
+    for d in ["https://hub.spacioam.com/alma/cocina.html", "https://hub.spacioam.com/alma/los4.html", "https://hub.spacioam.com/",
+              "https://hola.spacioam.com/alma/prueba.html", "https://www.google.com/alma/prueba.html", "https://hub.spacioam.com/alma/prueba-vieja.html"] {
+        revisa(!P.hastaArriba(direccion: d, enInicio: false, pedida: false), "\(d) → bajo la hora, como estaba")
+    }
+    revisa(P.rutasHastaArriba == ["/alma/prueba.html"], "la lista de rutas hasta arriba es corta y explícita")
+}
+
 // En el código: la barra ya no depende de la lista fija del inicio
 do {
     let vista = (try? String(contentsOfFile: "Alma/ContentView.swift", encoding: .utf8)) ?? ""   // corre desde la raíz del repo
     revisa(vista.contains("PantallaPropiaReglas.conBarra(direccion: nav.direccion, pedida: nav.barraPedida)"), "ContentView decide la barra con PantallaPropiaReglas.conBarra")
     revisa(vista.contains("PantallaPropiaReglas.conCerrar(enInicio: nav.enInicio, propia: nav.pantallaPropia, sinRoca: nav.webSinRoca)"), "ContentView decide el ✕ con PantallaPropiaReglas.conCerrar")
     revisa(!vista.contains("limpio: Bool { nav.enInicio"), "el modo limpio ya no sale de enInicio (la lista fija)")
+    revisa(vista.contains("PantallaPropiaReglas.hastaArriba(direccion: nav.direccion, enInicio: nav.enInicio, pedida: nav.barraPedida)"), "ContentView decide hasta arriba con PantallaPropiaReglas.hastaArriba")
+    revisa(!vista.contains("nav.enInicio && limpio"), "hasta arriba ya no es solo el inicio (la vista no lo decide sola)")
 }
 
 if fallos > 0 { print("\n\(fallos) fallo(s)"); exit(1) }

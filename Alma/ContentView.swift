@@ -73,9 +73,9 @@ struct ContentView: View {
     /// Pantalla propia (toda página de Spacio AM, no una lista; Juan, 12-dic-2026): sin barra de dirección, sin pestañita,
     /// como la app. Deslizar desde arriba muestra la barra (nav.barraPedida). Fuera de Spacio AM, la barra como siempre.
     private var limpio: Bool { !PantallaPropiaReglas.conBarra(direccion: nav.direccion, pedida: nav.barraPedida) }
-    /// El inicio sin barra: la página llega hasta arriba (la hora encima). Las demás pantallas propias quedan bajo la hora,
-    /// como estaban (varias páginas del Hub no manejan safe-area-inset-top).
-    private var inicioCompleto: Bool { nav.enInicio && limpio }
+    /// El inicio y la prueba sin barra: la página llega hasta arriba (la hora encima, sobre el fondo de la página). Las demás
+    /// pantallas propias quedan bajo la hora, como estaban (varias páginas del Hub no manejan safe-area-inset-top).
+    private var hastaArriba: Bool { PantallaPropiaReglas.hastaArriba(direccion: nav.direccion, enInicio: nav.enInicio, pedida: nav.barraPedida) }
 
     /// Alto de la zona de la hora (barra de estado) de la ventana: ahí vive la franja de deslizar del inicio.
     private var arribaVentana: CGFloat {
@@ -435,12 +435,12 @@ struct ContentView: View {
         if !nav.enInicio { nav.irAlInicio() }
     }
 
-    /// Lo que hace un gesto en la franja de arriba: deslizar hacia abajo trae la barra; un toque corto, en el inicio a pantalla
-    /// completa, llega a la página en ese mismo punto (la página empieza en el borde de la pantalla: mismas coordenadas).
+    /// Lo que hace un gesto en la franja de arriba: deslizar hacia abajo trae la barra; un toque corto, en una página que llega
+    /// hasta arriba (el inicio, la prueba), llega a la página en ese mismo punto (la página empieza en el borde de la pantalla: mismas coordenadas).
     private func franjaGesto(_ g: DragGesture.Value) {
         let gesto = FranjaReglas.gesto(dx: g.translation.width, dy: g.translation.height)
         if gesto == .barra { pedirBarra(); return }
-        if FranjaReglas.pasaToque(gesto, inicioCompleto: inicioCompleto) {
+        if FranjaReglas.pasaToque(gesto, hastaArriba: hastaArriba) {
             nav.web.evaluateJavaScript(FranjaReglas.jsToque(x: g.location.x, y: g.location.y), completionHandler: nil)
         }
     }
@@ -486,7 +486,7 @@ struct ContentView: View {
                 WebVista(web: nav.web)
                     .padding(.top, bandaIsla)
                     // la página llega hasta abajo (la barra va encima) y, si lo declara, hasta los costados en horizontal
-                    .ignoresSafeArea(.container, edges: inicioCompleto ? .all : (nav.bordeCompleto ? Edge.Set([.bottom, .horizontal]) : .bottom))
+                    .ignoresSafeArea(.container, edges: hastaArriba ? .all : (nav.bordeCompleto ? Edge.Set([.bottom, .horizontal]) : .bottom))
                     .ignoresSafeArea(.keyboard, edges: nav.escribiendo && !nav.enInicio ? .bottom : [])
                 if limpio {
                     // franja invisible en la zona de la hora: deslizar hacia abajo trae la barra para escribir una dirección.
