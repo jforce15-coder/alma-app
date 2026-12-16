@@ -89,49 +89,5 @@ do {
     revisa(R.islaToca(antes: 0.99, ahora: 1, ultima: t0, reloj: t0), "al terminar: sí, enseguida")
 }
 
-// El río
-do {
-    for (w, h) in [(390.0, 560.0), (820.0, 900.0), (320.0, 420.0)] {
-        let g = R.Geometria(ancho: w, alto: h)
-        let cs = R.Carpeta.allCases.map { g.centro($0) }
-        revisa(cs.allSatisfy { $0.x > 30 && $0.x < w - 30 && $0.y < h }, "\(Int(w))×\(Int(h)): las carpetas caben en el lienzo")
-        revisa(g.alma.y - g.radio > g.carreteY + g.carreteAlto && g.alma.y + g.radio < cs[0].y - 30, "\(Int(w))×\(Int(h)): Alma entre el carrete y las carpetas")
-        revisa(cs[0].x < cs[1].x && cs[1].x < cs[2].x && cs[3].y > cs[2].y, "\(Int(w))×\(Int(h)): carpetas en fila y «Para revisar» abajo")
-        revisa(g.carreteX >= 0 && g.carreteX + g.carreteAncho <= w, "\(Int(w))×\(Int(h)): el carrete cabe")
-    }
-    let g = R.Geometria(ancho: 390, alto: 560)
-    // Una foto de este año: baja a Alma, sale a su carpeta y llega, pasando una vez junto a quien la cuida
-    var o = R.nueva(id: "a", destino: .esteAnio, azar: 0.5, azarGiro: 0.5, azarDur: 0, g)
-    revisa(o.pos.y == g.carreteCentroY && abs(o.giro) <= 8, "nace en el carrete, apenas girada")
-    var ev: [R.Evento] = [], t = 0.0
-    while o.tramo != .fin && t < 10 { ev += R.avanzar(&o, dt: 1.0 / 60, g); t += 1.0 / 60 }
-    revisa(ev == [.llegaAlma, .pasaGuardia(.esteAnio), .llega(.esteAnio)], "pasa por Alma, junto a su guardia y llega a su carpeta")
-    revisa(abs(o.pos.x - g.centro(.esteAnio).x) < 0.5 && abs(o.pos.y - (g.centro(.esteAnio).y - 14)) < 0.5, "termina sobre su carpeta")
-    revisa(t > 2 && t < 3, "tarda lo de un río tranquilo (\(String(format: "%.2f", t)) s)")
-    // Lo que sobra: sale a un lado y cae con peso, sin rebote largo
-    var s = R.nueva(id: "s", destino: .revisar, azar: 0.2, azarGiro: 0, azarDur: 1, g)
-    var evs: [R.Evento] = [], ts = 0.0, vMax = 0.0, sube = 0
-    var yAntes = -Double.infinity
-    while s.tramo != .fin && ts < 10 {
-        let tramo = s.tramo
-        evs += R.avanzar(&s, dt: 1.0 / 60, g); ts += 1.0 / 60
-        if tramo == .cae { vMax = max(vMax, s.vy); if s.pos.y < yAntes - 0.001 { sube += 1 } ; yAntes = s.pos.y }
-    }
-    revisa(evs.first == .llegaAlma && evs.last == .llega(.revisar), "lo que sobra pasa por Alma y llega a «Para revisar»")
-    revisa(vMax > 300 && sube == 0, "cae con gravedad (acelera, nunca sube mientras cae)")
-    revisa(abs(s.pos.y - (g.centro(.revisar).y - 6)) < 0.5, "queda en el fondo de «Para revisar» (sin rebote largo)")
-    // Guardias de Los 4
-    revisa((0..<4).allSatisfy { i in let p = R.guardia(i, g); return p.x > 0 && p.x < 390 && p.y > g.alma.y && p.y < 560 }, "Los 4 cuidan entre Alma y las carpetas")
-    // Cuántas nacen
-    var reloj = 0.0, vivas = 0, nacidas = 0
-    for _ in 0..<(60 * 10) { let n = R.nacen(reloj: reloj, dt: 1.0 / 60, vivas: vivas); reloj = n.reloj; nacidas += n.cuantas; vivas = min(R.maxEnPantalla, vivas + n.cuantas) }
-    revisa(nacidas <= R.maxEnPantalla && vivas == R.maxEnPantalla, "nunca más de \(R.maxEnPantalla) a la vez")
-    let n2 = R.nacen(reloj: 0, dt: 1, vivas: 0)
-    revisa(n2.cuantas == 7 && n2.reloj > 0, "en 1 s nacen unas 6 o 7 (una cada \(R.cadencia) s): \(n2.cuantas)")
-    revisa(R.nacen(reloj: 0, dt: 30, vivas: 0).cuantas == R.maxEnPantalla, "volver de fondo no suelta un chorro")
-    revisa(R.indice(avance: 0.5, total: 0, k: 3) == nil && (0..<200).allSatisfy { k in (R.indice(avance: 0.99, total: 50, k: k) ?? -1) < 50 }, "la foto que baja siempre existe")
-    revisa(R.apaga(1, dt: 0.1) < 1 && R.apaga(0.1, dt: 1) == 0, "lo que late se apaga solo")
-}
-
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("Todo bien.")

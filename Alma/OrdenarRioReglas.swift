@@ -1,20 +1,19 @@
 import Foundation
 
 /// Ordenar el teléfono · C · Río (Juan eligió C el 14-dic-2026 en el banco «Ordenar el teléfono › Alma ordenando», proyecto
-/// pjmxns2goo703). Un solo botón «Ordenar» analiza y ordena en álbumes de una vez; Alma al centro; las miniaturas bajan del
-/// carrete como un río, pasan por Alma y salen a 3 carpetas por año (este año, el pasado, antes); Los 4 cuidan cada desvío y
-/// lo que sobra (lo que ya decide OrdenarReglas.sugerencias) cae con peso a «Para revisar». Al final, «Libera X GB».
-/// Lógica pura, sin iOS (Pruebas/OrdenarRio): a qué carpeta va cada foto, las tres fases en una sola barra, el contador
-/// «2 473 de 8 300», el camino de cada miniatura, cuándo se le cuenta el avance a la isla y qué dice la tarjeta final.
-/// La pantalla es RioOrdenarVista (OrdenarVista.swift): un solo reloj (TimelineView + Canvas), como mucho `maxEnPantalla`
-/// miniaturas a la vez y, con «Reducir movimiento», nada vuela: las carpetas se llenan en su lugar.
+/// pjmxns2goo703). Un solo botón «Ordenar» analiza y ordena en álbumes de una vez; Alma al centro; lo que sobra (lo que ya
+/// decide OrdenarReglas.sugerencias) va a «Para revisar». Al final, «Libera X GB».
+/// Lógica pura, sin iOS (Pruebas/OrdenarRio): las tres fases en una sola barra, el contador «2 473 de 8 300», cuándo se le
+/// cuenta el avance a la isla y qué dice la tarjeta final. Lo que se mueve en la pantalla ya no es el río de miniaturas
+/// (Juan, 15-dic-2026: «No debería ser la misma foto viajando alrededor de la pantalla»): es Los 4 trabajando,
+/// OrdenarEscenaReglas.swift.
 enum OrdenarRioReglas {
     typealias O = OrdenarReglas
 
     // MARK: - Las carpetas del río
 
-    /// Las 3 carpetas por año y «Para revisar». El orden es el de Los 4: el Coordinador cuida este año, el Buscador el
-    /// pasado, el Navegador lo de antes y el Revisor lo que sobra.
+    /// Las 3 carpetas por año y «Para revisar» (el resumen por año). Las carpetas que se ven en la escena son las de la
+    /// Forma de ordenar (OrdenarEscenaReglas.plan).
     enum Carpeta: Int, CaseIterable {
         case esteAnio, pasado, antes, revisar
 
@@ -139,192 +138,4 @@ enum OrdenarRioReglas {
         if ahora >= 1 && a < 1 { return true }
         return Int(ahora * 100) > Int(a * 100) && reloj.timeIntervalSince(u) >= 2
     }
-
-    // MARK: - El río: dónde está cada cosa
-
-    struct P: Equatable {
-        var x: Double
-        var y: Double
-        init(_ x: Double, _ y: Double) { self.x = x; self.y = y }
-    }
-
-    /// Las piezas del río en un lienzo de `ancho` × `alto` (puntos): el carrete arriba, Alma al centro, las 3 carpetas
-    /// abajo y «Para revisar» abajo a la derecha (como el banco, en iPhone y en iPad).
-    struct Geometria: Equatable {
-        var ancho: Double
-        var alto: Double
-
-        init(ancho: Double, alto: Double) {
-            self.ancho = max(1, ancho)
-            self.alto = max(1, alto)
-        }
-
-        /// El carrete: una tira arriba, centrada, de 44 de alto.
-        var carreteAncho: Double { min(ancho * 0.84, 460) }
-        var carreteX: Double { (ancho - carreteAncho) / 2 }
-        var carreteY: Double { 4 }
-        var carreteAlto: Double { 44 }
-        var carreteCentroY: Double { carreteY + carreteAlto / 2 }
-
-        var radio: Double { min(84, max(44, min(ancho, alto) * 0.16)) }
-        var alma: P { P(ancho / 2, max(carreteY + carreteAlto + radio + 36, alto * 0.34)) }
-
-        /// Separación de las carpetas (centro a centro).
-        var paso: Double { min(ancho * 0.3, 170) }
-        /// El centro de cada carpeta (y de «Para revisar»).
-        func centro(_ c: Carpeta) -> P {
-            switch c {
-            case .esteAnio: return P(ancho / 2 - paso, alto * 0.7)
-            case .pasado: return P(ancho / 2, alto * 0.7 + 10)
-            case .antes: return P(ancho / 2 + paso, alto * 0.7)
-            case .revisar: return P(ancho / 2 + min(ancho * 0.34, paso * 1.13), alto * 0.88)
-            }
-        }
-
-        /// La gravedad de la caída (la misma de la web, CAE.g de js/alma-fisica.js: 3 400 px/s² en una pantalla de 844),
-        /// en proporción al alto.
-        var gravedad: Double { 3400 * alto / 844 }
-    }
-
-    // MARK: - El camino de una miniatura
-
-    static func bezier(_ a: P, _ b: P, _ c: P, _ d: P, _ u: Double) -> P {
-        let v = 1 - u
-        let x = v * v * v * a.x + 3 * v * v * u * b.x + 3 * v * u * u * c.x + u * u * u * d.x
-        let y = v * v * v * a.y + 3 * v * v * u * b.y + 3 * v * u * u * c.y + u * u * u * d.y
-        return P(x, y)
-    }
-
-    static func bezier(_ a: P, _ c: P, _ b: P, _ u: Double) -> P {
-        let v = 1 - u
-        return P(v * v * a.x + 2 * v * u * c.x + u * u * b.x, v * v * a.y + 2 * v * u * c.y + u * u * b.y)
-    }
-
-    /// Entra y sale suave (el río baja hacia Alma).
-    static func suave(_ u: Double) -> Double { u < 0.5 ? 4 * u * u * u : 1 - pow(-2 * u + 2, 3) / 2 }
-    /// Sale rápido y frena al llegar (de Alma a su carpeta).
-    static func sale(_ u: Double) -> Double { 1 - pow(1 - u, 3) }
-
-    /// El desvío de Alma a una carpeta de año: sale por abajo de Alma y baja a la carpeta.
-    static func ramal(_ c: Carpeta, _ g: Geometria) -> [P] {
-        let a = g.alma, d = g.centro(c), dy = d.y - a.y
-        return [P(a.x, a.y + g.radio * 0.92), P(a.x + (d.x - a.x) * 0.1, a.y + g.radio + dy * 0.25), P(d.x, d.y - dy * 0.4), P(d.x, d.y - 14)]
-    }
-
-    /// Dónde cuida cada uno de Los 4 su desvío (0 Coordinador · 1 Buscador · 2 Navegador · 3 Revisor, junto a «Para revisar»).
-    static func guardia(_ i: Int, _ g: Geometria) -> P {
-        guard let c = Carpeta(rawValue: i), c != .revisar else {
-            let r = g.centro(.revisar)
-            return P(r.x - 46, r.y - 30)
-        }
-        let k = ramal(c, g)
-        return bezier(k[0], k[1], k[2], k[3], 0.52)
-    }
-
-    /// Una miniatura en el río.
-    struct Gota: Equatable {
-        enum Tramo: Equatable { case baja, sale, aUnLado, cae, posa, fin }
-        var id: String
-        var destino: Carpeta
-        var tramo: Tramo = .baja
-        var t: Double = 0
-        var dur: Double
-        /// Dónde sale del carrete (x).
-        var desdeX: Double
-        var pos: P
-        var escala: Double = 1
-        var giro: Double
-        var vy: Double = 0
-        /// Ya pasó junto al que cuida su desvío (el punto de Los 4 late una vez).
-        var paso: Bool = false
-    }
-
-    /// Lo que pasa en un cuadro (la vista hace latir a Alma, al que cuida el desvío o a la carpeta).
-    enum Evento: Equatable { case llegaAlma, pasaGuardia(Carpeta), llega(Carpeta) }
-
-    /// Cada cuánto nace una miniatura y cuántas puede haber a la vez como mucho (que no se caiga en el iPhone).
-    static let cadencia = 0.16
-    static let maxEnPantalla = 24
-    /// El lado de una miniatura en el río (puntos).
-    static let lado = 34.0
-
-    /// Cuántas nacen en este cuadro: una cada `cadencia`, nunca más de `maxEnPantalla` vivas. Devuelve también lo que
-    /// queda en el reloj de nacer.
-    static func nacen(reloj: Double, dt: Double, vivas: Int) -> (cuantas: Int, reloj: Double) {
-        var r = reloj - max(0, dt), n = 0
-        while r <= 0 {
-            r += cadencia
-            if vivas + n < maxEnPantalla { n += 1 }
-        }
-        return (n, r)
-    }
-
-    /// Qué foto toca bajar: la que va por el avance, con un salto para que no bajen siempre vecinas (k cuenta las nacidas).
-    static func indice(avance: Double, total: Int, k: Int) -> Int? {
-        guard total > 0 else { return nil }
-        let base = hechos(avance: avance, total: total)
-        return (base + (k * 7) % 37) % total
-    }
-
-    /// Una gota nueva: sale del carrete en `azar` (0…1 a lo ancho), con un giro de -8° a 8° (`azarGiro` 0…1).
-    static func nueva(id: String, destino: Carpeta, azar: Double, azarGiro: Double, azarDur: Double, _ g: Geometria) -> Gota {
-        let x = g.carreteX + 14 + min(1, max(0, azar)) * max(0, g.carreteAncho - 28)
-        return Gota(id: id, destino: destino, dur: 1.25 + 0.3 * min(1, max(0, azarDur)), desdeX: x,
-                    pos: P(x, g.carreteCentroY), giro: azarGiro * 16 - 8)
-    }
-
-    /// Mueve una gota `dt` segundos. Baja del carrete a Alma; de ahí, a su carpeta por su desvío, o (lo que sobra) sale hacia
-    /// un lado y cae con peso a «Para revisar» (gravedad, sin rebote largo: un asiento chico y queda).
-    static func avanzar(_ o: inout Gota, dt: Double, _ g: Geometria) -> [Evento] {
-        var ev: [Evento] = []
-        o.t += max(0, dt)
-        let u = min(1, o.t / max(0.01, o.dur))
-        let a = g.alma
-        switch o.tramo {
-        case .baja:
-            let c0 = P(o.desdeX, g.carreteCentroY)
-            let c1 = P(o.desdeX, g.carreteCentroY + (a.y - g.carreteCentroY) * 0.5)
-            let c2 = P(a.x + (o.desdeX - a.x) * 0.5, max(g.carreteCentroY, a.y - g.radio * 2))
-            o.pos = bezier(c0, c1, c2, a, suave(u))
-            o.escala = 1 - 0.6 * u * u
-            o.giro *= 0.99
-            if u >= 1 {
-                ev.append(.llegaAlma)
-                o.t = 0
-                if o.destino == .revisar { o.tramo = .aUnLado; o.dur = 0.5 } else { o.tramo = .sale; o.dur = 1.05 }
-            }
-        case .sale:
-            let k = ramal(o.destino, g)
-            o.pos = bezier(k[0], k[1], k[2], k[3], sale(u))
-            o.escala = 0.3 + 0.65 * sin(Double.pi * min(1, u * 1.1)) - (u > 0.85 ? 0.3 * (u - 0.85) / 0.15 : 0)
-            if !o.paso && u > 0.5 { o.paso = true; ev.append(.pasaGuardia(o.destino)) }
-            if u >= 1 { o.tramo = .fin; ev.append(.llega(o.destino)) }
-        case .aUnLado:
-            let r = g.centro(.revisar)
-            o.pos = bezier(P(a.x + g.radio * 0.7, a.y + g.radio * 0.2), P(a.x + g.radio * 1.4, a.y - g.radio * 0.9), P(r.x, a.y + g.radio * 0.3), sale(u))
-            o.escala = 0.5 + 0.3 * u
-            o.giro += dt * 200
-            if u >= 1 { o.tramo = .cae; o.t = 0; o.vy = 0; o.dur = 10 }
-        case .cae:
-            // Caída libre con la gravedad de la web: cada cuadro suma velocidad; al tocar el fondo, se asienta.
-            let suelo = g.centro(.revisar).y - 6
-            o.vy += g.gravedad * max(0, dt)
-            o.pos.y = min(suelo, o.pos.y + o.vy * max(0, dt))
-            o.giro += dt * 120
-            if o.pos.y >= suelo {
-                o.tramo = .posa; o.t = 0; o.dur = 0.18
-                ev.append(.pasaGuardia(.revisar))
-            }
-        case .posa:
-            let suelo = g.centro(.revisar).y - 6
-            o.pos.y = suelo - sin(Double.pi * u) * 4
-            if u >= 1 { o.tramo = .fin; ev.append(.llega(.revisar)) }
-        case .fin:
-            break
-        }
-        return ev
-    }
-
-    /// Lo que late (Alma, Los 4 y las carpetas): vuelve a 0 solo, sin rebote.
-    static func apaga(_ v: Double, dt: Double, rapidez: Double = 3.5) -> Double { max(0, v - max(0, dt) * rapidez) }
 }
