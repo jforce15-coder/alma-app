@@ -1247,6 +1247,41 @@ jobs:
           xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/MicrofonoReglas.swift Pruebas/Microfono/main.swift -o /tmp/microfono
           /tmp/microfono
 
+      # El App Clip de la Sala (Juan, 15-dic-2026; Alma/ClipReglas.swift): el enlace hub.spacioam.com/sala/?s=… abre la Sala en
+      # nuestra propia app sin instalar nada (tarjeta «Abrir» de Apple). Aquí, lo que no se puede escribir mal: el Clip es mínimo
+      # (sin paquetes ni dependencias: ningún SDK pesado), reusa SalaVista (nunca una copia), lee la dirección con que lo abren
+      # por ClipReglas.sala, «Obtener Alma» solo al salir, y los permisos que pide Apple (appclips: en el Clip y en la app, la
+      # app madre). El tamaño y el binario se revisan después de compilar («Compilar sin firmar (PR)»).
+      - name: Probar el App Clip
+        if: env.SUBIR != 'true'
+        run: |
+          CLIPYML="$(awk '/^  AlmaClip:/{f=1;print;next} f&&/^  [A-Za-z]/{f=0} f' project.yml)"
+          [ -n "$CLIPYML" ] || { echo "::error file=project.yml::Falta el target AlmaClip (el App Clip de la Sala)."; exit 1; }
+          if printf '%s\n' "$CLIPYML" | grep -nE '^\s+(dependencies|- package|- framework|- sdk):|^\s+- package:'; then
+            echo "::error file=project.yml::El App Clip (AlmaClip) no lleva dependencias: ni paquetes ni SDK (sherpa-onnx, OneSignal, Google Maps, Spotify). Solo la Sala."; exit 1
+          fi
+          printf '%s\n' "$CLIPYML" | grep -q 'type: application.on-demand-install-capable' \
+            && printf '%s\n' "$CLIPYML" | grep -q 'PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.alma.Clip$' \
+            && printf '%s\n' "$CLIPYML" | grep -q -- '- P873UDT96V.com.spacioam.alma$' \
+            && printf '%s\n' "$CLIPYML" | grep -q -- '- appclips:hub.spacioam.com$' \
+            && printf '%s\n' "$CLIPYML" | grep -q 'NSAppClip:' \
+            || { echo "::error file=project.yml::AlmaClip: tipo App Clip, com.spacioam.alma.Clip (ClipReglas.bundleClip), la app madre P873UDT96V.com.spacioam.alma, appclips:hub.spacioam.com y NSAppClip."; exit 1; }
+          printf '%s\n' "$CLIPYML" | grep -q -- '- Alma/SalaVista.swift$' && printf '%s\n' "$CLIPYML" | grep -q -- '- Alma/SalaReglas.swift$' \
+            || { echo "::error file=project.yml::El App Clip reusa la pantalla Sala de la app (Alma/SalaVista.swift y Alma/SalaReglas.swift)."; exit 1; }
+          if grep -rnE 'struct SalaVista|enum SalaReglas|WKWebView\(' AlmaClip; then
+            echo "::error::AlmaClip no copia la Sala ni arma otro WKWebView: usa SalaVista (la misma de la app)."; exit 1
+          fi
+          APPYML="$(awk '/^  Alma:/{f=1;print;next} f&&/^  [A-Za-z]/{f=0} f' project.yml)"
+          printf '%s\n' "$APPYML" | grep -qE '^\s+- target: AlmaClip\s*$' && printf '%s\n' "$APPYML" | grep -qE '^\s+- appclips:hub\.spacioam\.com\s*$' \
+            || { echo "::error file=project.yml::La app lleva el Clip (- target: AlmaClip) y también appclips:hub.spacioam.com: con la app instalada, el enlace abre la app."; exit 1; }
+          grep -q 'ClipReglas.sala(a.webpageURL)' AlmaClip/AlmaClipApp.swift && grep -q 'SalaVista(direccion: d)' AlmaClip/AlmaClipApp.swift \
+            && grep -q 'ClipReglas.muestraObtener(fase)' AlmaClip/AlmaClipApp.swift && grep -q 'SKOverlay.AppClipConfiguration' AlmaClip/AlmaClipApp.swift \
+            || { echo "::error file=AlmaClip/AlmaClipApp.swift::El Clip lee la dirección con ClipReglas.sala(a.webpageURL), abre SalaVista y muestra «Obtener Alma» (SKOverlay.AppClipConfiguration) solo con ClipReglas.muestraObtener."; exit 1; }
+          plutil -lint AlmaClip/PrivacyInfo.xcprivacy 2>/dev/null || python3 -c "import plistlib;plistlib.load(open('AlmaClip/PrivacyInfo.xcprivacy','rb'))" \
+            || { echo "::error file=AlmaClip/PrivacyInfo.xcprivacy::Manifiesto de privacidad del Clip mal formado (ITMS-91053)."; exit 1; }
+          xcrun swiftc Alma/SalaReglas.swift Alma/ClipReglas.swift Pruebas/Clip/main.swift -o /tmp/clip
+          /tmp/clip
+
       # Enlaces universales (Juan, 5-dic-2026): https://hub.spacioam.com/alma/… tocado en Mensajes, WhatsApp, Mail o Notas
       # abre la app en esa página. El permiso applinks:hub.spacioam.com está en project.yml, .onOpenURL pasa por la regla y la
       # regla solo acepta https://hub.spacioam.com/alma/… (otro dominio o ruta se ignora). El Hub publica el archivo
@@ -1438,6 +1473,24 @@ jobs:
           [ "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$ISLA/Info.plist")" = "com.apple.widgetkit-extension" ] \
             || { echo "::error::IslaAlma.appex no es una extensión de widgets."; exit 1; }
           [ "$(/usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$APP/Info.plist")" = "true" ] || { echo "::error::El Info.plist de Alma no trae NSSupportsLiveActivities."; exit 1; }
+          # El App Clip de la Sala (ClipReglas.swift): dentro de la app en AppClips, con NSAppClip, sin ningún SDK pesado (ni en su
+          # carpeta ni en lo que carga su binario) y bajo el tope (ClipReglas.topeMB, sin comprimir; esta compilación ya es solo arm64).
+          CLIP="$APP/AppClips/AlmaClip.app"
+          test -x "$CLIP/AlmaClip" || { echo "::error::Alma.app no trae AppClips/AlmaClip.app (el App Clip de la Sala)."; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$CLIP/Info.plist")" = "com.spacioam.alma.Clip" ] \
+            && /usr/libexec/PlistBuddy -c 'Print :NSAppClip' "$CLIP/Info.plist" >/dev/null \
+            || { echo "::error::AlmaClip.app no es el App Clip com.spacioam.alma.Clip (falta NSAppClip o el identificador)."; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$CLIP/Info.plist")" = "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")" ] \
+            || { echo "::error::El Clip y la app deben tener la misma versión (Apple lo exige)."; exit 1; }
+          PESADO="$( { otool -L "$CLIP/AlmaClip"; ls -R "$CLIP"; } | grep -iE 'sherpa|onnxruntime|OneSignal|GoogleMaps|Spotify' | head -3 || true)"
+          [ -z "$PESADO" ] || { echo "::error::El App Clip trae un SDK pesado: $PESADO. El Clip es solo la Sala."; exit 1; }
+          TOPE=$(grep -oE 'static let topeMB = [0-9]+' Alma/ClipReglas.swift | grep -oE '[0-9]+$')
+          KB=$(du -sk "$CLIP" | cut -f1)
+          echo "App Clip de la Sala: $((KB / 1024)) MB ($KB KB) sin comprimir; tope $TOPE MB." | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$KB" -lt $((TOPE * 1024)) ] || { echo "::error::El App Clip pesa $KB KB: pasa el tope de $TOPE MB (ClipReglas.topeMB)."; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:1' Alma/Alma.entitlements)" = "appclips:hub.spacioam.com" ] \
+            && [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.parent-application-identifiers:0' AlmaClip/AlmaClip.entitlements)" = "P873UDT96V.com.spacioam.alma" ] \
+            || { echo "::error::Faltan los permisos del App Clip (appclips: en la app; la app madre en AlmaClip.entitlements)."; exit 1; }
           test -d "$APP/Frameworks/OneSignalFramework.framework" || { echo "::error::Alma.app no trae OneSignalFramework."; exit 1; }
           test -d "$APP/Frameworks/SpotifyiOS.framework" || { echo "::error::Alma.app no trae SpotifyiOS (Spotify en la app)."; exit 1; }
           [ "$(/usr/libexec/PlistBuddy -c 'Print :LSApplicationQueriesSchemes:0' "$APP/Info.plist")" = "spotify" ] || { echo "::error::El Info.plist no trae LSApplicationQueriesSchemes spotify."; exit 1; }
@@ -1445,7 +1498,7 @@ jobs:
           test -n "$(find "$APP" -maxdepth 3 -name GoogleMaps.bundle)" || { echo "::error::Alma.app no trae GoogleMaps.bundle (los recursos del mapa de Google)."; exit 1; }
           /usr/libexec/PlistBuddy -c 'Print :GoogleMapsKey' "$APP/Info.plist" >/dev/null || { echo "::error::El Info.plist no trae GoogleMapsKey."; exit 1; }
           # Manifiesto de privacidad (ITMS-91053): sin él Apple manda el correo de «Missing API declaration» en cada subida.
-          for m in "$APP/PrivacyInfo.xcprivacy" "$EXT/PrivacyInfo.xcprivacy" "$ISLA/PrivacyInfo.xcprivacy"; do
+          for m in "$APP/PrivacyInfo.xcprivacy" "$EXT/PrivacyInfo.xcprivacy" "$ISLA/PrivacyInfo.xcprivacy" "$CLIP/PrivacyInfo.xcprivacy"; do
             plutil -lint "$m" || { echo "::error::Falta o está mal $m (manifiesto de privacidad)."; exit 1; }
           done
           # Enlaces universales (Juan, 5-dic-2026): el permiso que XcodeGen escribe y con el que se firma la subida (ver abajo).
@@ -1516,12 +1569,32 @@ jobs:
               *) codesign --force --sign - "$x" ;;
             esac
           done
+          # El App Clip de la Sala (AlmaClip, dentro de AppClips) se firma antes que la app, con SUS permisos (la app madre,
+          # appclips:); la exportación lo firma para distribución con su App ID com.spacioam.alma.Clip.
+          CLIP=build/Alma.xcarchive/Products/Applications/Alma.app/AppClips/AlmaClip.app
+          [ -d "$CLIP" ] && codesign --force --sign - --entitlements AlmaClip/AlmaClip.entitlements "$CLIP"
           codesign --force --sign - --entitlements Alma/Alma.entitlements build/Alma.xcarchive/Products/Applications/Alma.app
           # Guardia antes de subir (correos de Apple del 3-nov: ITMS-90035 SherpaOnnxC sin firma válida en la 123 e ITMS-90208
           # MinimumOSVersion de onnxruntime en la 130 y la 131). Si algo de eso vuelve, el robot falla aquí en rojo y no sube.
           bash .github/revisar-frameworks.sh build/Alma.xcarchive/Products/Applications/Alma.app
-          xcodebuild -exportArchive -archivePath build/Alma.xcarchive -exportOptionsPlist ExportOptions.plist \
-            -exportPath build/export $AUTH | tail -60
+          # Si Apple no deja firmar el App Clip (la llave no puede crear su App ID o su perfil), la versión sube igual SIN el Clip
+          # para no frenar TestFlight, y el motivo exacto queda en el resumen y como aviso (el robot no queda verde en silencio).
+          if ! xcodebuild -exportArchive -archivePath build/Alma.xcarchive -exportOptionsPlist ExportOptions.plist \
+              -exportPath build/export $AUTH > export.log 2>&1; then
+            tail -60 export.log
+            [ -d "$CLIP" ] || exit 1
+            MOTIVO="$(grep -E 'error:|Error Domain|No profiles|rovisioning|App ID|entitlement' export.log | sort -u | head -6 | tr '\n' ' ')"
+            echo "::warning::El App Clip de la Sala no se pudo firmar; esta versión sube sin él. Motivo: $MOTIVO"
+            echo "App Clip: NO se pudo firmar (sube sin él). Motivo de Apple: $MOTIVO" >> "$GITHUB_STEP_SUMMARY"
+            rm -rf "$(dirname "$CLIP")"
+            codesign --force --sign - --entitlements Alma/Alma.entitlements build/Alma.xcarchive/Products/Applications/Alma.app
+            rm -rf build/export
+            xcodebuild -exportArchive -archivePath build/Alma.xcarchive -exportOptionsPlist ExportOptions.plist \
+              -exportPath build/export $AUTH | tail -60
+          else
+            tail -60 export.log
+            [ -d "$CLIP" ] && echo "App Clip de la Sala: firmado y dentro de la versión." >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "Versión 1.0 (${{ github.run_number }}) enviada a TestFlight. Apple la procesa en 5–15 min (el paso «Apple la procesa» espera el resultado)." >> "$GITHUB_STEP_SUMMARY"
 
       # Los símbolos de la versión (dSYM): con ellos se lee qué archivo y qué línea cerraron la app en un informe de fallo

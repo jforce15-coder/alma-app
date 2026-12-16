@@ -66,6 +66,8 @@ targets:
       # Actividades en vivo (Hub «Isla › Avisos del día» T2, IslaActividades.swift): la extensión que dibuja a Alma en la isla
       # del iPhone y en la pantalla bloqueada con la app cerrada, dentro de la app en PlugIns.
       - target: IslaAlma
+      # El App Clip de la Sala (Juan, 15-dic-2026, AlmaClip/): va dentro de la app en AppClips (XcodeGen lo pone ahí solo).
+      - target: AlmaClip
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.alma
@@ -94,6 +96,9 @@ targets:
         # /.well-known/apple-app-site-association (solo /alma/*); la app decide qué acepta en EnlaceUniversalReglas.swift.
         com.apple.developer.associated-domains:
           - applinks:hub.spacioam.com
+          # El App Clip de la Sala (Juan, 15-dic-2026): con la app instalada, el enlace de la Sala abre la app y no el Clip
+          # (Apple pide el mismo appclips: en la app). El Hub declara /sala/* en applinks y la app lo abre en SalaVista.
+          - appclips:hub.spacioam.com
         # Responderle a Alma por Siri (Juan, 10-dic-2026, RespuestaSiri.swift): Siri le pasa a la app la respuesta a un aviso
         # anunciado (INSendMessageIntent). La exportación la activa en el App ID con -allowProvisioningUpdates, como las demás.
         com.apple.developer.siri: true
@@ -292,3 +297,67 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  # El App Clip de la Sala (Juan, 15-dic-2026; Alma/ClipReglas.swift): quien toca hub.spacioam.com/sala/?s=… sin tener la app
+  # ve la tarjeta «Abrir» de Apple y entra a la Sala a pantalla completa, sin instalar nada. MÍNIMO: solo la Sala (SalaVista y
+  # SalaReglas, las mismas de la app) y los avisos de las páginas (Avisos.swift). Sin paquetes ni SDK de terceros, sin App Group,
+  # bajo el tope de ClipReglas.topeMB (testflight.yml lo revisa). Su App ID es el de la app más «.Clip» (Apple lo exige); la
+  # exportación lo firma con -allowProvisioningUpdates, como las extensiones.
+  AlmaClip:
+    type: application.on-demand-install-capable
+    platform: iOS
+    sources:
+      - AlmaClip
+      - Alma/ClipReglas.swift
+      - Alma/SalaReglas.swift
+      - Alma/SalaVista.swift
+      - Alma/Avisos.swift
+      # El ícono y el color de fondo de la app (el mismo catálogo, ~100 KB).
+      - Alma/Assets.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.alma.Clip
+        PRODUCT_NAME: AlmaClip
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SWIFT_OPTIMIZATION_LEVEL: -Osize
+        DEAD_CODE_STRIPPING: YES
+    # El equipo va escrito (no $(AppIdentifierPrefix)): el robot firma este archivo tal cual antes de exportar (testflight.yml).
+    entitlements:
+      path: AlmaClip/AlmaClip.entitlements
+      properties:
+        com.apple.developer.parent-application-identifiers:
+          - P873UDT96V.com.spacioam.alma
+        com.apple.developer.on-demand-install-capable: true
+        com.apple.developer.associated-domains:
+          - appclips:hub.spacioam.com
+    info:
+      path: AlmaClip/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: es
+        CFBundleDisplayName: Alma
+        CFBundleName: AlmaClip
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundlePackageType: APPL
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen:
+          UIColorName: Fondo
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # Sin notificaciones de 8 horas ni confirmación de lugar: el Clip solo es la Sala.
+        NSAppClip:
+          NSAppClipRequestEphemeralUserNotification: false
+          NSAppClipRequestLocationConfirmation: false
+        NSCameraUsageDescription: Para que te vean en la videollamada de la Sala de Alma.
+        NSMicrophoneUsageDescription: Para que te escuchen en la videollamada de la Sala de Alma.

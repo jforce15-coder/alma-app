@@ -757,8 +757,8 @@ extension Navegador: WKUIDelegate {
     }
 }
 
-/// alert(), confirm() y prompt() de las páginas, como avisos de iOS. Lo usan el visor y el panel de Alma.
-enum Avisos {
+/// El permiso de micrófono, cámara y movimiento de las páginas (los avisos están en Avisos.swift, compartidos con el App Clip).
+extension Avisos {
     /// Micrófono, cámara y sensor de movimiento: las páginas de Spacio AM sin preguntar (ya lo autorizaste para la app), pero
     /// solo si el marco que lo pide también es de Spacio AM; un iframe de afuera u opaco, no; las demás páginas preguntan
     /// (MicrofonoReglas, Juan 12-dic-2026).
@@ -768,37 +768,5 @@ enum Avisos {
         case .negar: return .deny
         case .preguntar: return .prompt
         }
-    }
-
-    static func alerta(_ texto: String, _ listo: @escaping () -> Void) {
-        let a = UIAlertController(title: nil, message: texto, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "OK", style: .default) { _ in listo() })
-        if !mostrar(a) { listo() }
-    }
-
-    static func confirmar(_ texto: String, _ listo: @escaping (Bool) -> Void) {
-        let a = UIAlertController(title: nil, message: texto, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "Cancelar", style: .cancel) { _ in listo(false) })
-        a.addAction(UIAlertAction(title: "Aceptar", style: .default) { _ in listo(true) })
-        if !mostrar(a) { listo(false) }
-    }
-
-    static func preguntar(_ texto: String, _ inicial: String?, _ listo: @escaping (String?) -> Void) {
-        let a = UIAlertController(title: nil, message: texto, preferredStyle: .alert)
-        a.addTextField { $0.text = inicial }
-        a.addAction(UIAlertAction(title: "Cancelar", style: .cancel) { _ in listo(nil) })
-        a.addAction(UIAlertAction(title: "Aceptar", style: .default) { _ in listo(a.textFields?.first?.text) })
-        if !mostrar(a) { listo(nil) }
-    }
-
-    /// Presenta sobre lo que esté encima (el visor o el panel de Alma). false si no hay dónde.
-    @discardableResult
-    static func mostrar(_ vc: UIViewController) -> Bool {
-        let escena = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
-            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        guard var arriba = escena?.windows.first(where: { $0.isKeyWindow })?.rootViewController ?? escena?.windows.first?.rootViewController else { return false }
-        while let p = arriba.presentedViewController { arriba = p }
-        arriba.present(vc, animated: true)
-        return true
     }
 }
