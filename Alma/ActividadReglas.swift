@@ -30,6 +30,9 @@ enum ActividadReglas {
         case jam
         /// Una llamada con Alma abierta.
         case llamada
+        /// Alma en segundo plano (Juan, 16-dic-2026): a la izquierda Alma viva, a la derecha Los 4 (en fila descansando, en
+        /// círculo girando cuando trabajan). Lo decide IslaFondoReglas; la pone solo la app.
+        case fondo
 
         /// Las que puede poner una página del Hub. El encargo y la llamada los pone solo la app (los sabe ella).
         var dePagina: Bool { [.limpieza, .moment, .musica, .jam].contains(self) }
@@ -70,6 +73,8 @@ enum ActividadReglas {
         var listo: Bool = false
         /// A dónde lleva un toque: alma://isla?…
         var enlace: String = ""
+        /// Solo la de Alma en segundo plano: el aro de Alma, Los 4 y su forma (IslaFondoReglas.Fondo). nil en las demás.
+        var fondo: IslaFondoReglas.Fondo? = nil
     }
 
     /// El coral de Alma (Color.almaCoral): «Te toca a ti» y la llamada.
@@ -92,6 +97,8 @@ enum ActividadReglas {
         case cuenta
         /// El reloj que sube del sistema (avanza solo).
         case reloj
+        /// Los 4 (en fila o en círculo girando: IslaFondoReglas).
+        case los4
     }
 
     static func dato(_ t: Tipo) -> Dato {
@@ -100,13 +107,16 @@ enum ActividadReglas {
         case .musica, .jam: return .ecualizador
         case .moment: return .cuenta
         case .llamada: return .reloj
+        case .fondo: return .los4
         }
     }
 
-    /// El ícono de la izquierda: «roca» (la roca de Alma con sus ojos Λ), «disco» (el disco holográfico) o un SF Symbol.
+    /// El ícono de la izquierda: «roca» (la roca de Alma con sus ojos Λ), «almaViva» (la misma roca con su aro que da la
+    /// vuelta y respira: IslaFondoReglas), «disco» (el disco holográfico) o un SF Symbol.
     static func icono(_ t: Tipo) -> String {
         switch t {
         case .encargo, .llamada: return "roca"
+        case .fondo: return "almaViva"
         case .musica: return "disco"
         case .jam: return "record.circle"
         case .moment: return "camera.aperture"
@@ -255,6 +265,8 @@ enum ActividadReglas {
         case .musica: return ahora.addingTimeInterval(10 * 60)
         case .jam: return ahora.addingTimeInterval(15 * 60)
         case .llamada: return nil
+        // Sin la app que la cambie se ve vieja enseguida (la app la quita al soltar el audio o al volver).
+        case .fondo: return ahora.addingTimeInterval(2 * 60)
         }
     }
 
@@ -263,15 +275,18 @@ enum ActividadReglas {
         switch t {
         case .encargo, .limpieza: return 15 * 60
         case .jam: return 5 * 60
-        case .moment, .musica, .llamada: return 0
+        case .moment, .musica, .llamada, .fondo: return 0
         }
     }
 
-    /// Cuál va primero cuando hay varias (relevanceScore): lo que necesita a Juan, luego lo que tiene reloj.
+    /// Cuál va primero cuando hay varias (relevanceScore): lo que necesita a Juan, luego lo que tiene reloj. Alma en segundo
+    /// plano va antes que la llamada y el encargo (Juan quiere ver a Alma viva y a Los 4 en la isla; la tarjeta del encargo
+    /// sigue en la pantalla bloqueada), pero «Te toca» y la cuenta del Moment le ganan.
     static func relevancia(_ t: Tipo, teToca: Bool) -> Double {
         if teToca { return 100 }
         switch t {
         case .moment: return 90
+        case .fondo: return 85
         case .llamada: return 80
         case .encargo: return 60
         case .jam: return 50
@@ -295,6 +310,7 @@ enum ActividadReglas {
     static func cadaCuanto(_ t: Tipo) -> TimeInterval {
         switch t {
         case .musica, .jam: return 4
+        case .fondo: return IslaFondoReglas.cadaGiro - 0.5
         default: return 2
         }
     }
