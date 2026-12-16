@@ -21,6 +21,9 @@ final class ClubsGrupoEstado: ObservableObject {
     /// Grabar una nota (T3): el botón, la cámara con voz, la foto y el texto. Lo que mandas entra a `notas`; mientras grabas,
     /// tu voz mueve el centro (movimiento.ponVoz).
     lazy var grabar = ClubsGrabarControl(estado: self)
+    /// Escuchar (T4): la cola de lo nuevo y de «Últimas 10», la nota del centro y quién habla (reproductor.habla). Mientras
+    /// suena, la envolvente de la nota mueve el centro (movimiento.ponVoz).
+    lazy var reproductor = ClubsReproductor(estado: self)
 
     init(grupo: ClubsGrupo, servidor: ClubsServidor, ventanilla: ClubsVentanilla) {
         self.grupo = grupo

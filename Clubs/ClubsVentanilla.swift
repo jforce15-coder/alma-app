@@ -5,7 +5,8 @@ import Foundation
 /// llamada, quién tiene el audio, la Guía de camino); el día que Clubs sea app aparte, la contesta esa app con lo mínimo.
 /// Todo tiene un valor de fábrica que no hace nada (ClubsVentanillaVacia): así Clubs se compila solo con el Núcleo común.
 ///   · volverA: el nombre del botón para salir de Clubs («‹ ALMA»); nil = no hay a dónde volver (la app aparte).
-///   · puedoSonar: si hay una llamada con Alma, las notas no suenan (supuesto S11 del spec).
+///   · puedoSonar: la única forma de no sonar (T4): con una llamada con Alma (supuesto S11 del spec) o con la pantalla
+///     grabándose, las notas no suenan. Los motivos se juntan en ClubsColaReglas.puedeSonar; uno nuevo entra ahí.
 ///   · tomarAudio / soltarAudio: pedir y soltar el audio para que suene una nota (dentro de Alma, quien tiene el audio).
 ///   · guiar(lugar:): llévame a la Reunión del grupo (dentro de Alma, la Guía de camino).
 ///   · quienSoy: el nombre y el color de quien usa Clubs.
@@ -24,7 +25,7 @@ protocol ClubsVentanilla: AnyObject {
 
 extension ClubsVentanilla {
     var volverA: String? { nil }
-    func puedoSonar() -> Bool { true }
+    func puedoSonar() -> Bool { ClubsColaReglas.puedeSonar(enLlamada: false, pantallaGrabada: ClubsPantalla.seGraba) }
     func tomarAudio(_ listo: @escaping (Bool) -> Void) { listo(true) }
     func soltarAudio() {}
     func guiar(lugar: String) {}

@@ -137,6 +137,7 @@ final class ClubsGrabarControl: ObservableObject {
     }
 
     private func empezar() {
+        estado?.reproductor.parar()   // grabar calla la nota que sonaba (T4): una sola voz mueve el centro
         suave.impactOccurred(intensity: 0.8)
         firme.prepare()
         mensaje = nil
