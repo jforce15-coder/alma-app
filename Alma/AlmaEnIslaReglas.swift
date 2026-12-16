@@ -120,6 +120,13 @@ enum AlmaEnIslaReglas {
         return (x, max(0, f.rect.maxX - Tam.aire - x))
     }
 
+    /// ¿Cabe entera, en la forma de acompaña de este aparato, una línea que mide `texto` puntos con la letra de la isla? Lo
+    /// que Alma dice por su cuenta (no el título de una página) se escribe para que quepa: nunca cortado con «…».
+    static func cabe(texto: CGFloat, _ ap: Aparato) -> Bool {
+        guard texto.isFinite, texto >= 0 else { return false }
+        return derecha(forma(.acompana, ap, texto: texto), ap).ancho + 0.01 >= medida(texto)
+    }
+
     /// La hora de iOS se esconde solo en el iPhone acompañando (la línea llega a ella); escuchando, no llega.
     static func ocultaHora(_ m: Modo?, _ ap: Aparato?) -> Bool { m == .acompana && ap != nil && ap?.ipad == false }
 

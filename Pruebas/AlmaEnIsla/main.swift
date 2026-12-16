@@ -21,6 +21,12 @@ revisa(A.aparato(ancho: 852, alto: 393, arriba: 0) == nil, "iPhone acostado: sin
 let padH = A.aparato(ancho: 1180, alto: 820, arriba: 24), padV = A.aparato(ancho: 820, alto: 1180, arriba: 24)
 revisa(padH?.ipad == true && padV?.ipad == true && padH!.isla.width == 64 && padH!.isla.height == 18 && padH!.isla.minY == 3, "iPad: la isla propia de 64 × 18 al centro de la barra de estado")
 
+// 1b · lo que Alma dice por su cuenta cabe entero (nunca cortado)
+revisa(A.cabe(texto: 62, tel!) && A.cabe(texto: 91, tel!) && !A.cabe(texto: 93, tel!) && !A.cabe(texto: 140, tel!), "iPhone: en acompaña cabe una línea de hasta 92 pt (la isla crece poco)")
+revisa(A.cabe(texto: 91, pro!) && !A.cabe(texto: 93, pro!), "igual en el iPhone Pro")
+revisa(A.cabe(texto: 120, padH!) && A.cabe(texto: 203, padV!) && !A.cabe(texto: 206, padH!), "iPad: hasta 204 pt")
+revisa(!A.cabe(texto: .nan, tel!) && !A.cabe(texto: -1, tel!) && A.cabe(texto: 0, tel!), "una medida rota no cabe")
+
 // 2 · cuándo y de qué tamaño
 revisa(A.modo(enInicio: true, propia: true, conferencia: true, llamada: true, pantallaLlamada: false) == nil, "en el inicio no: la pinta la página")
 revisa(A.modo(enInicio: false, propia: false, conferencia: true, llamada: false, pantallaLlamada: false) == .escucha, "modo conferencia (una reunión): escucha")

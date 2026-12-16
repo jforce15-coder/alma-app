@@ -221,6 +221,37 @@ enum MomentoEfectosReglas {
         intensidad.vineta * suave(0.35, 1, r)
     }
 
+    // MARK: - El polvo quieto (escoger el Moment)
+
+    // Moments v3, T4 (Juan, 16-dic-2026: «Se tiene que sentir como que el tiempo se va deteniendo con el dedo del usuario»):
+    // al escoger el Moment en la revisión, el mismo polvo aparece **quieto** sobre el cuadro detenido mientras el dedo tiene
+    // el tiempo (sin reloj: la capa está en pausa); al soltar, el tiempo vuelve: el polvo gira hacia el centro, cada vez más
+    // rápido, y se va. Con «Reducir movimiento» no gira: solo se va.
+
+    /// Lo que tarda en aparecer al tomar el tramo y en irse al soltarlo.
+    static let quietoEntra = 0.25
+    static let quietoSale = 0.9
+    /// Al soltar, el polvo corre esta cantidad de veces más rápido que al grabar; arranca suave (`quietoArranca` segundos).
+    static let quietoPrisa = 4.0
+    static let quietoArranca = 0.15
+
+    /// El polvo quieto en un instante: el tiempo de polvo que se le pasa a `poner` (0: en su lugar) y cuánto se ve.
+    struct Quieto: Equatable {
+        var t: Double
+        var cuanto: Double
+    }
+
+    /// `soltadoHace`: segundos desde que el dedo soltó el tramo (nil: lo sigue teniendo → quieto y entero).
+    static func polvoQuieto(soltadoHace: Double?, reducir: Bool = false) -> Quieto {
+        guard let s0 = soltadoHace, s0.isFinite else { return Quieto(t: 0, cuanto: 1) }
+        let s = max(0, s0)
+        if reducir { return Quieto(t: 0, cuanto: 1 - suave(0, fundidoQuieto, s)) }
+        return Quieto(t: quietoPrisa * s * s / (s + quietoArranca), cuanto: 1 - suave(quietoArranca, quietoSale, s))
+    }
+
+    /// Cuánto vive la capa después de soltar (luego la vista la quita y no queda ningún reloj).
+    static func quietoDura(reducir: Bool) -> Double { reducir ? fundidoQuieto : quietoSale }
+
     /// ¿Está vivo algún efecto? (la capa solo existe y anima mientras tanto; quieta, no hay bucle).
     static func vivo(_ t: Double, soltadoHace: Double?) -> Bool {
         guard t >= 0 else { return false }

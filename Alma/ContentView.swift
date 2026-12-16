@@ -36,6 +36,8 @@ struct ContentView: View {
     @State private var creator = false
     @State private var sesiones = false   // Sesiones de los 4 (SesionesVista.swift)
     @State private var camara = false   // Cámara de Alma (CamaraVista.swift, alma://camara): los rollos y el video
+    /// El Morph (Moments v3, T8): el botón de la Cámara del menú del que sale el círculo (MorphCamaraReglas); nil = abre como siempre.
+    @State private var camaraMorph: MorphCamaraReglas.Marco?
     @State private var sala = false   // La Sala de Alma a pantalla completa (SalaVista.swift, alma://sala)
     @State private var salaDireccion = SalaReglas.direccion(codigo: nil)
     @State private var ordenar = false   // Ordenar el teléfono (OrdenarVista.swift, alma://ordenar): fotos y archivos
@@ -178,8 +180,8 @@ struct ContentView: View {
             .background { Color.clear.sheet(isPresented: $estabilizador) { EstabilizadorVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirEstabilizador)) { _ in llamadaOculta = true; estabilizador = true }
             // Cámara de Alma (CamaraVista.swift): a pantalla completa, con alma://camara.
-            .background { Color.clear.fullScreenCover(isPresented: $camara) { CamaraVista() } }
-            .onReceive(NotificationCenter.default.publisher(for: .abrirCamara)) { _ in llamadaOculta = true; camara = true }
+            .background { Color.clear.fullScreenCover(isPresented: $camara) { CamaraVista().environment(\.morphCamara, camaraMorph) } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirCamara)) { n in abrirCamara(n.object as? MorphCamaraReglas.Marco) }
             // La Sala de Alma (SalaVista.swift): a pantalla completa, sin barras ni hora; la llamada de Alma se baja.
             .background { Color.clear.fullScreenCover(isPresented: $sala) { SalaVista(direccion: salaDireccion).id(salaDireccion) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirSala)) { n in
@@ -192,6 +194,19 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirOrdenar)) { n in
                 ordenarArranque = n.userInfo?["arranque"] as? CarpetaReglas.Arranque; llamadaOculta = true; ordenar = true
             }
+    }
+
+    /// Abre la Cámara. Con el botón del menú de dónde salir (el Morph: Moments v3, T8; Puente.swift), sin la subida de
+    /// siempre: la Cámara aparece detrás del botón, que viaja y se convierte en el obturador (MorphCamaraCapa, CamaraVista.swift).
+    /// Con la Cámara ya abierta no cambia nada (CamaraEnVivoVista toma el tipo pedido).
+    private func abrirCamara(_ morph: MorphCamaraReglas.Marco?) {
+        llamadaOculta = true
+        guard !camara else { return }
+        camaraMorph = morph
+        guard morph != nil else { camara = true; return }
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { camara = true }
     }
 
     /// Modo Alice (ModoAliceVista.swift, Hub #988): a pantalla completa; aparte para que el compilador no se tarde de más.

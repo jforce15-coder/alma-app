@@ -14,6 +14,9 @@ import SwiftUI
 ///     todo se dibuja en Canvas. Con «Reducir movimiento»: sin onda y el polvo quieto.
 ///   · Solo en la pantalla: esto es una capa de la vista. La cámara graba con su salida de archivo, que no ve las capas
 ///     de SwiftUI, y el Moment se arma sin ella (hay un check: MomentoArmado y MomentoImagen no la nombran).
+///   · Modo **quieto** (Moments v3, T4: escoger el Moment en la revisión, PolvoDelMoment en MomentoEscoger.swift): solo el
+///     polvo, quieto sobre el cuadro detenido mientras el dedo tiene el tiempo (el reloj en pausa: no hay bucle) y, al
+///     soltar, gira hacia el centro y se va (MomentoEfectosReglas.polvoQuieto). Sin onda y sin tinte.
 struct MomentoEfectos: View {
     typealias E = MomentoEfectosReglas
     /// Cuándo se apretó el obturador y cuándo se soltó (nil: sigue apretado).
@@ -24,6 +27,9 @@ struct MomentoEfectos: View {
     let imagen: CGRect
     let tamano: CGSize
     var intensidad: E.Intensidad = E.intensidad
+    /// Escoger el Moment: solo el polvo, quieto mientras el dedo tiene el tiempo (`desde`: cuándo lo tomó; `soltado`: cuándo
+    /// lo soltó). Mientras lo tiene, el reloj está en pausa.
+    var quieto = false
     @Environment(\.accessibilityReduceMotion) private var sinMovimiento
 
     /// Las partículas: siempre las mismas (semilla fija), hechas una vez.
@@ -34,9 +40,10 @@ struct MomentoEfectos: View {
     private static let esquina: CGFloat = 20
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: false)) { ctx in
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: quieto && soltado == nil)) { ctx in
             let t = ctx.date.timeIntervalSince(desde)
-            capas(t: t, soltadoHace: soltado.map { ctx.date.timeIntervalSince($0) })
+            let s = soltado.map { ctx.date.timeIntervalSince($0) }
+            if quieto { polvoQuieto(soltadoHace: s) } else { capas(t: t, soltadoHace: s) }
         }
         .frame(width: tamano.width, height: tamano.height)
         .allowsHitTesting(false)
@@ -54,6 +61,13 @@ struct MomentoEfectos: View {
             if polvo > 0.001 { polvoDorado(t: t - E.golpe, cuanto: polvo) }
             if let o = onda, o.opacidad > 0.01 { anillo(o) }
         }
+    }
+
+    /// El polvo de escoger el Moment: quieto en su lugar y, al soltar, gira hacia el centro y se va.
+    @ViewBuilder
+    private func polvoQuieto(soltadoHace s: Double?) -> some View {
+        let q = E.polvoQuieto(soltadoHace: s, reducir: sinMovimiento)
+        if q.cuanto > 0.001 { polvoDorado(t: q.t, cuanto: q.cuanto) }
     }
 
     /// Lo cálido y tenue sobre la imagen: mientras la onda viaja, solo donde ya pasó.
