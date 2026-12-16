@@ -858,6 +858,15 @@ jobs:
             echo "::error::Los 4 salen de la isla y vuelven a ella (Hub Decisión 061): en $FUERA ponlos con LosCuatroIslaReglas.salir / volver y píntalos con LosCuatroIsla.punto, no con sus colores sueltos."; exit 1
           fi
           grep -q 'LosCuatroIslaReglas.Pose' Alma/LosCuatroIsla.swift || { echo "::error file=Alma/LosCuatroIsla.swift::LosCuatroIsla.punto pinta la pose de LosCuatroIslaReglas"; exit 1; }
+      # Archivar en la isla (Hub Decisión 061): un pedido resuelto vuela como destello a la isla de Los 4 (lo dibuja el inicio);
+      # el iPhone lo siente con un toque suave por destello, como mucho 3 y nunca más de 3 en un segundo.
+      - name: Probar Archivar en la isla
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/ArchivarReglas.swift Pruebas/Archivar/main.swift -o /tmp/archivar
+          /tmp/archivar
+          grep -q 'case "archivar":' Alma/Puente.swift && grep -q 'Archivar.shared.recibir(d)' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::el puente recibe { accion: \"archivar\" } y se lo pasa a Archivar"; exit 1; }
+          grep -q 'ArchivarReglas.toques(' Alma/Archivar.swift || { echo "::error file=Alma/Archivar.swift::los toques salen de ArchivarReglas.toques (como mucho 3 por segundo)"; exit 1; }
       - name: Probar Alma en la isla
         if: env.SUBIR != 'true'
         run: |
