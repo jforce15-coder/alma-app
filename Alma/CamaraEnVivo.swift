@@ -20,6 +20,9 @@ import UIKit
 ///     de cuadros que dé la cámara (hasta 240); soltar para y apretar más fuerte deja el Marcador del Moment (ObturadorReglas).
 ///     Después se revisa y se guarda solo el tramo en cámara lenta, sin parpadeo (MomentoArmado.swift: el armado, la revisión
 ///     con la barrita y «Guardar Moment»).
+///   · Efectos al grabar (Moments v3, T3): mientras se graba un Moment, la onda que sale del obturador, lo cálido detrás de ella
+///     y el polvo dorado son una capa encima de la vista (MomentoEfectos.swift, que nunca llega al archivo), y el sonido de
+///     tiempo detenido va por MomentoSonido.swift (aquí no se toca el audio).
 ///   · Sin micrófono: el video de la Cámara va sin sonido salvo la voz encima (CamaraReglas), así que la cámara no graba audio y
 ///     no toca la sesión de audio. Su sesión de cámara es propia (la de CamaraSeguimiento es la frontal mínima de «Alma te
 ///     sigue», que no graba y no se toca): si iOS le da la cámara a otra, aquí se avisa.
@@ -582,6 +585,9 @@ struct CamaraEnVivoVista: View {
     @State private var marcaAnillo: Double?
     @State private var pista: String?
     @State private var haptica = HapticaObturador()
+    /// Los efectos al grabar (Moments v3, T3; MomentoEfectos y MomentoSonido): cuándo se apretó y cuándo se soltó.
+    @State private var efectosDesde: Date?
+    @State private var efectosSoltado: Date?
 
     private var rollo: R.Rollo? { rollos.rollo(rolloId) }
     private var look: R.Look { rollo?.look ?? .calida }
@@ -597,6 +603,8 @@ struct CamaraEnVivoVista: View {
             .onAppear { horizontal = G.horizontal(ancho: g.size.width, alto: g.size.height, antes: horizontal) }
             .onChange(of: g.size) { _, t in horizontal = G.horizontal(ancho: t.width, alto: t.height, antes: horizontal) }
         }
+        // Los efectos al grabar un Moment: una capa encima de todo (la onda cruza toda la pantalla), nunca en el archivo.
+        .overlayPreferenceValue(PuntosEfectos.self) { p in efectos(p) }
         .background(EstiloCamara.negro.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .statusBarHidden(true)
@@ -604,10 +612,14 @@ struct CamaraEnVivoVista: View {
             camara.alTerminar = { recibir($0) }
             tomarTipoPedido()
             camara.abrir()
+            MomentoSonido.shared.preparar()
         }
         // Con la cámara ya abierta, otro pedido (el control «Moment»): pone su tipo.
         .onReceive(NotificationCenter.default.publisher(for: .abrirCamara)) { _ in tomarTipoPedido() }
-        .onDisappear { camara.cerrar() }
+        .onDisappear {
+            terminarEfectos(corto: true)
+            camara.cerrar()
+        }
         .onChange(of: camara.grabando) { _, g in if !g { paroLaGrabacion() } }
         // Otro rollo (el chip): lo que se grabe desde ahora entra a ese.
         .onChange(of: rolloId) { _, _ in camara.alTerminar = { recibir($0) } }
@@ -799,6 +811,8 @@ struct CamaraEnVivoVista: View {
                 ObturadorMoment(grabando: camara.grabando, avance: M.avance(s), segundos: s, marca: marcaAnillo,
                                 activo: camara.lista && guardando == nil,
                                 apretar: { apretarMoment(.dedo) }, soltar: { soltarMoment(.dedo) }, marcar: { marcarMoment() })
+                    // De aquí sale la onda de los efectos (MomentoEfectos).
+                    .anchorPreference(key: PuntosEfectos.self, value: .bounds) { PuntosEfectos.Valor(obturador: $0) }
             } else {
                 DisparadorCamara(tipo: camara.tipo, grabando: camara.grabando, avance: M.avance(s), activo: camara.lista && guardando == nil) {
                     disparar()
@@ -868,6 +882,21 @@ struct CamaraEnVivoVista: View {
                 .padding(12)
                 if destello { Color.white.opacity(0.85).allowsHitTesting(false) }
             }
+        }
+        // El polvo dorado de los efectos se centra en la imagen (MomentoEfectos).
+        .anchorPreference(key: PuntosEfectos.self, value: .bounds) { PuntosEfectos.Valor(imagen: $0) }
+    }
+
+    /// La capa de los efectos al grabar un Moment (MomentoEfectos), mientras viven: la onda sale del obturador y el polvo se
+    /// centra en la imagen. Sin efecto no hay capa (ni bucle de animación).
+    @ViewBuilder private func efectos(_ p: PuntosEfectos.Valor) -> some View {
+        if let d = efectosDesde, let o = p.obturador, let i = p.imagen {
+            GeometryReader { geo in
+                let b = geo[o]
+                MomentoEfectos(desde: d, soltado: efectosSoltado, centro: CGPoint(x: b.midX, y: b.midY), imagen: geo[i], tamano: geo.size)
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
         }
     }
 
@@ -977,6 +1006,7 @@ struct CamaraEnVivoVista: View {
         haptica.toque()
         camara.grabar()
         haptica.empezarLatido()
+        empezarEfectos()
     }
 
     /// Soltar: para. Un toque corto (ObturadorReglas.alSoltar) no deja Moment: se tira y se ve «Pulsa y mantén presionado».
@@ -988,6 +1018,7 @@ struct CamaraEnVivoVista: View {
         switch O.alSoltar(Date().timeIntervalSince(d)) {
         case .tirar:
             haptica.corto()
+            terminarEfectos(corto: true)
             camara.parar(tirar: true)
             marcaAnillo = nil
             pista = O.pulsaYManten
@@ -996,6 +1027,7 @@ struct CamaraEnVivoVista: View {
             }
         case .revisar:
             haptica.pararLatido()
+            terminarEfectos()
             camara.parar()
         }
     }
@@ -1013,6 +1045,34 @@ struct CamaraEnVivoVista: View {
         if sostiene != nil, let d = apretadoDesde, Date().timeIntervalSince(d) >= O.maximo - 0.3 { haptica.lleno() } else { haptica.pararLatido() }
         sostiene = nil
         apretadoDesde = nil
+        terminarEfectos()
+    }
+
+    // MARK: Los efectos al grabar (Moments v3, T3)
+
+    /// Al apretar: nace la capa (la onda y el polvo llegan con el golpe, MomentoEfectosReglas.golpe) y suena la subida en reversa.
+    private func empezarEfectos() {
+        efectosDesde = Date()
+        efectosSoltado = nil
+        MomentoSonido.shared.empezar()
+    }
+
+    /// Al soltar (o a los 5 s): el barrido de vuelta y todo se va en MomentoEfectosReglas.sale; luego la capa se quita. `corto`:
+    /// un toque corto (todavía no se veía nada): se quita ya, sin barrido.
+    private func terminarEfectos(corto: Bool = false) {
+        guard let d = efectosDesde, efectosSoltado == nil else { return }
+        MomentoSonido.shared.terminar(corto: corto)
+        if corto {
+            efectosDesde = nil
+            return
+        }
+        efectosSoltado = Date()
+        DispatchQueue.main.asyncAfter(deadline: .now() + MomentoEfectosReglas.sale + 0.05) {
+            if efectosDesde == d {
+                efectosDesde = nil
+                efectosSoltado = nil
+            }
+        }
     }
 
     /// El tipo que pidió el control «Moment» (CamaraEnVivo.tipoAlAbrir), una sola vez; sin pedido, queda como estaba.

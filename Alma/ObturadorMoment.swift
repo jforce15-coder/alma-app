@@ -234,6 +234,11 @@ final class HapticaObturador {
                 CHHapticEventParameter(parameterID: .hapticSharpness, value: Float(l.nitidez)),
             ], relativeTime: l.t)
         }
+        // El golpe en la mano, junto al golpe grave del sonido y la onda que nace (Moments v3, T3: MomentoEfectosReglas.golpe).
+        eventos.append(CHHapticEvent(eventType: .hapticTransient, parameters: [
+            CHHapticEventParameter(parameterID: .hapticIntensity, value: 1),
+            CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.15),
+        ], relativeTime: MomentoEfectosReglas.golpe))
         eventos.append(CHHapticEvent(eventType: .hapticContinuous, parameters: [
             CHHapticEventParameter(parameterID: .hapticIntensity, value: 1),
             CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.1),
