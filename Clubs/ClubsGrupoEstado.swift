@@ -68,7 +68,7 @@ final class ClubsGrupoEstado: ObservableObject {
         momentsDe = nil
         guard !ids.isEmpty else { return }
         moments = R.marcar(moments, vistos: ids)
-        let servidor = servidor, grupo = grupo.id
-        Task { for id in ids { try? await servidor.marcarVisto(moment: id, grupo: grupo) } }
+        let srv = servidor, gid = grupo.id
+        Task { for id in ids { try? await srv.marcarVisto(moment: id, grupo: gid) } }
     }
 }
