@@ -140,7 +140,10 @@ def estado():
             di(f"    Copyright: {ca.get('copyright') or 'FALTA (Juan)'} · lanzamiento: {ca.get('releaseType')}")
     precio = intenta("precio", lambda: get(f"/v1/apps/{app['id']}/appPriceSchedule").get("data"))
     di(f"  Precio: {'puesto' if precio else 'FALTA (Juan)'}")
-    disp = intenta("disponibilidad", lambda: get(f"/v1/apps/{app['id']}/appAvailabilityV2").get("data"))
+    try:   # 404 = todavía no hay países elegidos
+        disp = get(f"/v1/apps/{app['id']}/appAvailabilityV2").get("data")
+    except ErrorApple:
+        disp = None
     di(f"  Países: {'puestos' if disp else 'FALTAN (Juan)'}")
     # El App Clip
     clips = intenta("App Clips", lambda: get(f"/v1/apps/{app['id']}/appClips").get("data")) or []
@@ -236,7 +239,8 @@ def preparar(e, f):
         v = r["data"]
         e["v_locs"] = get(f"/v1/appStoreVersions/{v['id']}/appStoreVersionLocalizations")["data"]
         di(f"  ✓ Versión {f['version']['versionString']} creada (en preparación)")
-    # 3. Textos de la versión por idioma.
+    # 3. Textos de la versión por idioma (se vuelven a leer: un idioma nuevo de la app crea también el de la versión).
+    e["v_locs"] = get(f"/v1/appStoreVersions/{v['id']}/appStoreVersionLocalizations")["data"]
     attrs = {k: f["version"][k] for k in ("description", "keywords", "promotionalText")}
     tiene = {l["attributes"]["locale"]: l for l in e["v_locs"]}
     vlocs = {}
