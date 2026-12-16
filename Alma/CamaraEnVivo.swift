@@ -23,6 +23,10 @@ import UIKit
 ///     sigue», que no graba y no se toca): si iOS le da la cámara a otra, aquí se avisa.
 ///   · El Look de la perilla es el del rollo (el mismo que se elige al cerrarlo); en vivo se ve aproximado y se pone de verdad
 ///     al armar el video.
+///   · Noche al instante (Moments v3, T7; Juan, 16-dic-2026: «de noche con poca luz adaptarse inmediatamente»): en Moments se
+///     mira el ISO y la exposición (KVO) y, si la cámara llega a su tope, baja de 240 a 120 cuadros y luego a 60 sin rehacer
+///     la sesión (MomentoImagenReglas.divisorParaLuz); con luz vuelve a 240. Nunca mientras graba. El Moment se lleva el zoom
+///     y la luz con que se grabó (MomentoImagenReglas.Toma) para su imagen propia al armarlo.
 final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, AVCaptureFileOutputRecordingDelegate {
     typealias M = MomentsReglas
     typealias G = CamaraGiroReglas
@@ -31,7 +35,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     enum Hecho {
         case foto(URL)
         case video(URL)
-        case moment(URL, fps: Double)
+        case moment(URL, fps: Double, toma: MomentoImagenReglas.Toma)
     }
 
     @Published private(set) var permiso: Bool? = CamaraEnVivo.leerPermiso()
@@ -46,6 +50,8 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     @Published private(set) var marcas: [Double] = [1, 2]
     /// Los cuadros por segundo con los que graba un Moment en este teléfono (0 mientras no se sabe).
     @Published private(set) var fpsMoment: Double = 0
+    /// Entre cuánto se partieron los cuadros por la poca luz (1 = el tope del formato; 2 o 4 = poca luz).
+    @Published private(set) var divisorLuz = 1
     @Published var aviso: String?
     var alTerminar: ((Hecho) -> Void)?
 
@@ -61,6 +67,15 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     private var granAngular: AVCaptureDevice?
     private var tipoGrabando: M.Tipo = .video
     private var fpsGrabando = 30.0
+    private var tomaGrabando = MomentoImagenReglas.Toma()
+    // Noche al instante (en la cola): el formato de Moments (su tope, su mínimo y la duración de cuadro de cada extremo), el
+    // divisor de ahora, cuándo cambió y la observación del ISO y la exposición.
+    private var tipoAplicado: M.Tipo = .foto
+    private var grabandoEnCola = false
+    private var luzTope = 0.0, luzMinimo = 0.0, luzDivisor = 1
+    private var luzDuracionTope: CMTime = .invalid, luzDuracionMax: CMTime = .invalid
+    private var luzCambio = Date.distantPast, luzRevisada = Date.distantPast
+    private var observaLuz: [NSKeyValueObservation] = []
 
     // En el hilo principal: el zoom (factor del dispositivo), la imagen en vivo y su giro.
     private(set) var zoomDispositivo = 1.0
@@ -210,7 +225,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
 
     func grabar() {
         guard !grabando else { return }
-        let a = anguloCaptura, t = tipo, fps = fpsMoment
+        let a = anguloCaptura, t = tipo, fps = fpsMoment, zoom = zoomVisible
         grabando = true
         desde = Date()
         cola.async { [weak self] in
@@ -223,7 +238,12 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
                 if c.isVideoStabilizationSupported { c.preferredVideoStabilizationMode = .auto }
             }
             self.tipoGrabando = t
-            self.fpsGrabando = fps
+            // En Moments, los cuadros de verdad (los de la luz de ahora) y lo que la imagen propia necesita saber al armar.
+            self.fpsGrabando = t == .moments && self.luzTope > 0 ? self.luzTope / Double(self.luzDivisor) : fps
+            let dev = self.entrada?.device
+            let isoMax = Double(dev?.activeFormat.maxISO ?? 0)
+            self.tomaGrabando = MomentoImagenReglas.Toma(zoom: zoom, isoRelativo: isoMax > 0 ? Double(dev?.iso ?? 0) / isoMax : 0)
+            self.grabandoEnCola = true
             self.salidaVideo.maxRecordedDuration = t == .moments ? CMTime(seconds: M.segundos, preferredTimescale: 600) : .invalid
             let u = FileManager.default.temporaryDirectory.appendingPathComponent("camara-\(UUID().uuidString).mov")
             self.salidaVideo.startRecording(to: u, recordingDelegate: self)
@@ -341,9 +361,17 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
                     ?? CMTime(value: 1, timescale: CMTimeScale(e.fps.rounded()))
                 dev.activeVideoMinFrameDuration = d
                 dev.activeVideoMaxFrameDuration = d
+                luzTope = e.fps
+                luzMinimo = rango.map { Double($0.minFrameRate) } ?? e.fps
+                luzDuracionTope = d
+                luzDuracionMax = rango?.maxFrameDuration ?? d
+                luzDivisor = 1
+                luzCambio = Date()
             } else {
                 dev.activeVideoMinFrameDuration = .invalid
                 dev.activeVideoMaxFrameDuration = .invalid
+                luzTope = 0
+                luzDivisor = 1
             }
             // La luz (Juan, 15-dic-2026: «si tomamos de noche con poca luz, que se adapte inmediatamente», como un trompetista
             // a la luz de las candelas): exposición y balance de blancos siempre automáticos y, donde el teléfono lo dé, el
@@ -353,6 +381,12 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
             if dev.isLowLightBoostSupported { dev.automaticallyEnablesLowLightBoostWhenAvailable = true }
             dev.unlockForConfiguration()
         }
+        // Noche al instante (T7): en Moments se mira el ISO y la exposición; en Foto y Video no.
+        tipoAplicado = t
+        observaLuz = t == .moments && luzTope > 0 ? [
+            dev.observe(\.iso, options: [.new]) { [weak self] _, _ in self?.cola.async { self?.revisarLuz() } },
+            dev.observe(\.exposureDuration, options: [.new]) { [weak self] _, _ in self?.cola.async { self?.revisarLuz() } },
+        ] : []
 
         // El zoom: el mismo que se veía (×1 sigue siendo ×1 aunque cambie de cámara), dentro de lo que da este formato.
         let b = Self.factorNormal(dev)
@@ -365,6 +399,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         }
         let fps = elegido?.fps ?? 0
         DispatchQueue.main.async {
+            self.divisorLuz = 1
             self.base = b; self.zMin = mn; self.zMax = mx
             self.zoomDispositivo = z
             self.zoomVisible = M.visible(z, base: b)
@@ -373,6 +408,37 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
             // El coordinador de giro: solo si falta o cambió el lente (girar el teléfono no lo rehace).
             self.dispositivo = dev
             self.rehacerGiroSiHaceFalta()
+        }
+    }
+
+    /// Noche al instante (T7; Juan, 16-dic-2026: «de noche con poca luz adaptarse inmediatamente», como un trompetista a la
+    /// luz de las velas): si la cámara llega a su ISO máximo con la exposición al tope, baja de 240 a 120 cuadros (el doble de
+    /// luz por cuadro) y luego a 60; con luz de sobra vuelve (MomentoImagenReglas.divisorParaLuz). Solo cambia la duración del
+    /// cuadro (sin rehacer la sesión) y nunca mientras graba. En la cola; a lo más 10 veces por segundo.
+    private func revisarLuz() {
+        let ahora = Date()
+        guard tipoAplicado == .moments, luzTope > 0, ahora.timeIntervalSince(luzRevisada) >= 0.1, let dev = entrada?.device else { return }
+        luzRevisada = ahora
+        let f = dev.activeFormat
+        let luz = MomentoImagenReglas.Luz(iso: Double(dev.iso), isoMax: Double(f.maxISO),
+                                          exposicion: dev.exposureDuration.seconds, exposicionMax: f.maxExposureDuration.seconds)
+        let nuevo = MomentoImagenReglas.divisorParaLuz(luzDivisor, luz: luz, tope: luzTope, minimo: luzMinimo,
+                                                       desdeCambio: ahora.timeIntervalSince(luzCambio),
+                                                       grabando: grabandoEnCola || salidaVideo.isRecording)
+        guard nuevo != luzDivisor, luzDuracionTope.isValid else { return }
+        let d = CMTimeMultiply(luzDuracionTope, multiplier: Int32(nuevo))
+        // La duración tiene que caber en el formato (si no, el teléfono se niega con una excepción).
+        guard CMTimeCompare(d, luzDuracionTope) >= 0, !luzDuracionMax.isValid || CMTimeCompare(d, luzDuracionMax) <= 0,
+              (try? dev.lockForConfiguration()) != nil else { return }
+        dev.activeVideoMinFrameDuration = d
+        dev.activeVideoMaxFrameDuration = d
+        dev.unlockForConfiguration()
+        luzDivisor = nuevo
+        luzCambio = ahora
+        let fps = luzTope / Double(nuevo)
+        DispatchQueue.main.async {
+            self.fpsMoment = fps
+            self.divisorLuz = nuevo
         }
     }
 
@@ -406,7 +472,8 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo u: URL, from connections: [AVCaptureConnection], error: Error?) {
         // Un Moment termina «con error» al llegar a sus 5 s: si el archivo quedó bien, sirve.
         let bien = error == nil || ((error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool ?? false)
-        let t = tipoGrabando, fps = fpsGrabando
+        let t = tipoGrabando, fps = fpsGrabando, toma = tomaGrabando
+        cola.async { [weak self] in self?.grabandoEnCola = false }
         DispatchQueue.main.async {
             self.grabando = false
             self.desde = nil
@@ -415,7 +482,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
                 self.aviso = "Se cortó la grabación. Prueba otra vez."
                 return
             }
-            self.alTerminar?(t == .moments ? .moment(u, fps: fps) : .video(u))
+            self.alTerminar?(t == .moments ? .moment(u, fps: fps, toma: toma) : .video(u))
         }
     }
 }
@@ -427,6 +494,8 @@ struct MomentPorRevisar: Identifiable {
     let id = UUID()
     let url: URL
     let fps: Double
+    /// El zoom y la luz con que se grabó (para la imagen propia al armarlo, T7).
+    var toma = MomentoImagenReglas.Toma()
 }
 
 struct CamaraEnVivoVista: View {
@@ -628,7 +697,7 @@ struct CamaraEnVivoVista: View {
 
     private var leyenda: some View {
         var partes: [String] = ["LOOK " + look.nombre.uppercased(), M.etiqueta(camara.zoomVisible)]
-        if camara.tipo == .moments && camara.fpsMoment > 0 { partes.append("\(Int(camara.fpsMoment.rounded())) CUADROS/S · 5 S") }
+        if camara.tipo == .moments && camara.fpsMoment > 0 { partes.append(MomentoImagenReglas.leyendaLuz(fps: camara.fpsMoment, divisor: camara.divisorLuz)) }
         return VStack(spacing: 3) {
             Text(partes.joined(separator: " · ")).font(EstiloCamara.mono(11)).foregroundStyle(EstiloCamara.gris).lineLimit(1)
             // Cómo se usa un Moment, en pequeño (MomentsReglas.comoSeUsa).
@@ -835,8 +904,8 @@ struct CamaraEnVivoVista: View {
                 if await rollos.agregar(u, tipo: .video, a: rolloId) == nil { camara.aviso = "No se pudo guardar el video en el rollo." }
                 guardando = nil
             }
-        case .moment(let u, let fps):
-            moment = MomentPorRevisar(url: u, fps: fps)
+        case .moment(let u, let fps, let toma):
+            moment = MomentPorRevisar(url: u, fps: fps, toma: toma)
         }
     }
 }

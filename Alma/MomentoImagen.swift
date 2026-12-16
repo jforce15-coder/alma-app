@@ -8,6 +8,10 @@ import CoreImage
 ///     borrado) y a 30 cuadros fijos por segundo (nada de partes a 240 y partes a 30). Va igual en la revisión y al guardar.
 ///   · `tira`: los cuadros chicos de la toma para el tiempo detenido bajo el dedo (así no se busca cuadro por cuadro en el
 ///     archivo de 240 mientras el dedo arrastra, que es lo que hacía saltar la imagen).
+///   · Imagen propia (T7; Juan, 16-dic-2026: «nuestro propio picture enhancement para zoom… luz Fuji… de noche adaptarse
+///     inmediatamente»): en el mismo videoComposition, después de emparejar la luz, cada cuadro se junta con los grabados
+///     justo antes (menos ruido, salvo donde algo se mueve), se afila según el zoom de la toma y pasa por la curva cálida.
+///     El giro de la toma se respeta: si el cuadro llega sin girar, se gira aquí (MomentoImagenReglas.hayQueGirar).
 enum MomentoImagen {
     typealias I = MomentoImagenReglas
     typealias M = MomentsReglas
@@ -64,26 +68,135 @@ enum MomentoImagen {
         return l
     }
 
-    /// El videoComposition del Moment: cada cuadro con su ganancia de luz y 30 cuadros fijos por segundo. `fuente` dice, para
-    /// cada segundo del Moment, de qué segundo de la toma viene (MomentsReglas.tiempoGrabado). Sin medida de luz, solo fija
-    /// los 30 cuadros.
-    static func composicion(_ comp: AVAsset, luces: Luces?, fuente: @escaping (Double) -> Double) -> AVMutableVideoComposition {
+    /// El videoComposition del Moment: cada cuadro con su ganancia de luz, la imagen propia (vecinos, nitidez, curva cálida)
+    /// y 30 cuadros fijos por segundo. `fuente` dice, para cada segundo del Moment, de qué segundo de la toma viene
+    /// (MomentsReglas.tiempoGrabado). `toma` es el zoom y la luz con que se grabó y `giro` el giro de la toma. Sin medida de
+    /// luz no se empareja la luz; lo demás va igual.
+    static func composicion(_ comp: AVAsset, luces: Luces?, toma: I.Toma, giro: I.Giro?, fuente: @escaping (Double) -> Double) -> AVMutableVideoComposition {
         let tiempos = luces?.tiempos ?? [], fps = luces?.fps ?? 0
         let ganancias = I.ganancias(luces: luces?.valores ?? [], fps: fps)
+        let pesos = I.pesos(zoom: toma.zoom, fps: fps, isoRelativo: toma.isoRelativo)
+        let afilar = I.nitidez(zoom: toma.zoom, isoRelativo: toma.isoRelativo)
+        let vecinos = Vecinos(cuantos: pesos.count - 1)
+        let paso = 1 / M.cuadrosSalida
         let vc = AVMutableVideoComposition(asset: comp) { pedido in
-            let img = pedido.sourceImage
-            let g = I.gananciaLineal(I.ganancia(en: fuente(pedido.compositionTime.seconds), tiempos: tiempos, ganancias: ganancias, fps: fps))
-            guard abs(g - 1) > 0.002 else { pedido.finish(with: img, context: nil); return }
-            let k = CGFloat(g)
-            let pareja = img.applyingFilter("CIColorMatrix", parameters: [
-                "inputRVector": CIVector(x: k, y: 0, z: 0, w: 0),
-                "inputGVector": CIVector(x: 0, y: k, z: 0, w: 0),
-                "inputBVector": CIVector(x: 0, y: 0, z: k, w: 0),
-            ]).cropped(to: img.extent)
-            pedido.finish(with: pareja, context: nil)
+            var img = pedido.sourceImage
+            let extent0 = img.extent
+            // El giro: si el cuadro llega sin girar (con la toma de lado), se gira aquí; si ya llega girado, no se toca.
+            if let giro, I.hayQueGirar(ancho: Double(extent0.width), alto: Double(extent0.height), giro) {
+                img = img.oriented(forExifOrientation: I.orientacion(giro))
+                img = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
+            }
+            let marco = img.extent
+            let ahora = pedido.compositionTime.seconds
+            // 1. La luz pareja (el latido de las bombillas, borrado; T1).
+            let g = I.gananciaLineal(I.ganancia(en: fuente(ahora), tiempos: tiempos, ganancias: ganancias, fps: fps))
+            if abs(g - 1) > 0.002 { img = MomentoImagen.escalar(img, CGFloat(g), alfa: false) }
+            // 2. Menos ruido: se junta con los cuadros grabados justo antes, salvo donde algo se movió.
+            if pesos.count > 1 {
+                let anteriores = vecinos.tomar(ahora: ahora, paso: paso)
+                vecinos.guardar(img, en: ahora)
+                img = MomentoImagen.juntar(img, anteriores, pesos: pesos)
+            }
+            // 3. Nitidez según el zoom con que se grabó (solo el brillo).
+            if afilar.cantidad > 0.001 {
+                img = img.applyingFilter("CISharpenLuminance", parameters: [
+                    "inputSharpness": afilar.cantidad,
+                    "inputRadius": afilar.radio,
+                ])
+            }
+            // 4. La luz cálida y suave de Moments, en el brillo que se ve.
+            img = MomentoImagen.calida(img)
+            pedido.finish(with: img.cropped(to: marco), context: nil)
         }
         vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale(M.cuadrosSalida))
         return vc
+    }
+
+    /// Cada canal por `k` (y el alfa también, si `alfa`: para sumar imágenes con pesos que suman 1).
+    private static func escalar(_ img: CIImage, _ k: CGFloat, alfa: Bool) -> CIImage {
+        img.applyingFilter("CIColorMatrix", parameters: [
+            "inputRVector": CIVector(x: k, y: 0, z: 0, w: 0),
+            "inputGVector": CIVector(x: 0, y: k, z: 0, w: 0),
+            "inputBVector": CIVector(x: 0, y: 0, z: k, w: 0),
+            "inputAVector": CIVector(x: 0, y: 0, z: 0, w: alfa ? k : 1),
+        ])
+    }
+
+    /// El cuadro junto con sus vecinos (MomentoImagenReglas.pesos). Donde un vecino cambió mucho (algo se movió) entra el
+    /// cuadro mismo en su lugar (MomentoImagenReglas.mascara): así no quedan fantasmas. Un vecino que falta pone su peso en el
+    /// cuadro.
+    private static func juntar(_ img: CIImage, _ anteriores: [CIImage?], pesos: [Double]) -> CIImage {
+        let marco = img.extent
+        let p = I.coeficientesMascara()
+        let k = CGFloat(p.peso), b = CGFloat(p.sesgo)
+        let visto = img.applyingFilter("CILinearToSRGBToneCurve")
+        var propio = pesos[0]
+        var partes: [CIImage] = []
+        for (j, ant) in anteriores.enumerated() where j + 1 < pesos.count {
+            guard let ant else { propio += pesos[j + 1]; continue }
+            let dif = ant.applyingFilter("CILinearToSRGBToneCurve")
+                .applyingFilter("CIDifferenceBlendMode", parameters: [kCIInputBackgroundImageKey: visto])
+            let mascara = dif.applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: k, y: k, z: k, w: 0),
+                "inputGVector": CIVector(x: k, y: k, z: k, w: 0),
+                "inputBVector": CIVector(x: k, y: k, z: k, w: 0),
+                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                "inputBiasVector": CIVector(x: b, y: b, z: b, w: 1),
+            ]).applyingFilter("CIColorClamp", parameters: [
+                "inputMinComponents": CIVector(x: 0, y: 0, z: 0, w: 0),
+                "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1),
+            ])
+            let quieto = ant.applyingFilter("CIBlendWithMask", parameters: [
+                kCIInputBackgroundImageKey: img,
+                kCIInputMaskImageKey: mascara,
+            ]).cropped(to: marco)
+            partes.append(escalar(quieto, CGFloat(pesos[j + 1]), alfa: true))
+        }
+        guard !partes.isEmpty else { return img }
+        var suma = escalar(img, CGFloat(propio), alfa: true)
+        for x in partes {
+            suma = x.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: suma])
+        }
+        return suma.cropped(to: marco)
+    }
+
+    /// La curva cálida (MomentoImagenReglas.curvaRojo/Verde/Azul) en el brillo que se ve: Core Image filtra en luz lineal,
+    /// así que se pasa a la curva del video, se aplica y se vuelve.
+    private static func calida(_ img: CIImage) -> CIImage {
+        func v(_ k: [Double]) -> CIVector { CIVector(x: CGFloat(k[0]), y: CGFloat(k[1]), z: CGFloat(k[2]), w: CGFloat(k[3])) }
+        return img.applyingFilter("CILinearToSRGBToneCurve")
+            .applyingFilter("CIColorPolynomial", parameters: [
+                "inputRedCoefficients": v(I.coeficientes(I.curvaRojo)),
+                "inputGreenCoefficients": v(I.coeficientes(I.curvaVerde)),
+                "inputBlueCoefficients": v(I.coeficientes(I.curvaAzul)),
+                "inputAlphaCoefficients": CIVector(x: 0, y: 1, z: 0, w: 0),
+            ])
+            .applyingFilter("CISRGBToneCurveToLinear")
+    }
+
+    /// Los últimos cuadros que pasaron por el filtro (ya con la luz pareja), con su segundo del Moment, para juntarlos con el
+    /// siguiente. El filtro puede llamarse desde cualquier hilo: todo bajo candado. Solo sirven si son los de justo antes
+    /// (MomentoImagenReglas.esVecino): al saltar el bucle o al buscar no se junta nada.
+    private final class Vecinos: @unchecked Sendable {
+        private let candado = NSLock()
+        private var guardados: [(t: Double, img: CIImage)] = []
+        let cuantos: Int
+        init(cuantos: Int) { self.cuantos = max(0, cuantos) }
+
+        /// Los vecinos 1…cuantos del cuadro de `ahora` (nil el que no está o no es justo el de antes).
+        func tomar(ahora: Double, paso: Double) -> [CIImage?] {
+            candado.lock(); defer { candado.unlock() }
+            return (0 ..< cuantos).map { k in
+                guardados.first(where: { I.esVecino(guardado: $0.t, ahora: ahora, j: k + 1, paso: paso) })?.img
+            }
+        }
+
+        func guardar(_ img: CIImage, en t: Double) {
+            candado.lock(); defer { candado.unlock() }
+            guardados.insert((t, img), at: 0)
+            if guardados.count > cuantos { guardados.removeLast(guardados.count - cuantos) }
+        }
     }
 
     /// La tira de cuadros chicos de la toma (MomentsReglas.tiemposTira), en orden y sin huecos (un cuadro que no salió toma
