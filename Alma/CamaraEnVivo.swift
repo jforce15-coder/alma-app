@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import SwiftUI
 import UIKit
 
@@ -36,7 +37,10 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
 
     @Published private(set) var permiso: Bool? = CamaraEnVivo.leerPermiso()
     @Published private(set) var lista = false
-    @Published private(set) var tipo: M.Tipo = .foto
+    @Published private(set) var tipo: M.Tipo = M.tipoDeFabrica
+    /// El tipo con que abre la cámara la próxima vez (alma://camara?tipo=moments, el control «Moment» del Centro de control,
+    /// ControlesReglas): la vista lo toma una vez al aparecer (o al volver a pedirse con la cámara ya abierta).
+    static var tipoAlAbrir: M.Tipo?
     @Published private(set) var grabando = false
     @Published private(set) var desde: Date?
     @Published private(set) var zoomVisible: Double = 1
@@ -342,13 +346,19 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
                 dev.activeVideoMinFrameDuration = .invalid
                 dev.activeVideoMaxFrameDuration = .invalid
             }
+            // La luz (Juan, 15-dic-2026: «si tomamos de noche con poca luz, que se adapte inmediatamente», como un trompetista
+            // a la luz de las candelas): exposición y balance de blancos siempre automáticos y, donde el teléfono lo dé, el
+            // refuerzo de poca luz. Lo cálido lo pone el Look del rollo.
+            if dev.isExposureModeSupported(.continuousAutoExposure) { dev.exposureMode = .continuousAutoExposure }
+            if dev.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { dev.whiteBalanceMode = .continuousAutoWhiteBalance }
+            if dev.isLowLightBoostSupported { dev.automaticallyEnablesLowLightBoostWhenAvailable = true }
             dev.unlockForConfiguration()
         }
 
         // El zoom: el mismo que se veía (×1 sigue siendo ×1 aunque cambie de cámara), dentro de lo que da este formato.
         let b = Self.factorNormal(dev)
         let mn = Double(dev.minAvailableVideoZoomFactor)
-        let mx = max(mn, M.maximoDispositivo(maximo: Double(dev.maxAvailableVideoZoomFactor), base: b))
+        let mx = max(mn, M.maximoDispositivo(maximo: Double(dev.maxAvailableVideoZoomFactor), base: b, tope: M.topeVisible(t)))
         let z = max(mn, min(mx, M.dispositivo(visible, base: b)))
         if (try? dev.lockForConfiguration()) != nil {
             dev.videoZoomFactor = CGFloat(z)
@@ -359,7 +369,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
             self.base = b; self.zMin = mn; self.zMax = mx
             self.zoomDispositivo = z
             self.zoomVisible = M.visible(z, base: b)
-            self.marcas = M.marcas(base: b, maximoVisible: M.visible(mx, base: b))
+            self.marcas = M.marcas(base: b, maximoVisible: M.visible(mx, base: b), tipo: t)
             if t == .moments { self.fpsMoment = fps }
             // El coordinador de giro: solo si falta o cambió el lente (girar el teléfono no lo rehace).
             self.dispositivo = dev
@@ -544,8 +554,11 @@ struct CamaraEnVivoVista: View {
         .statusBarHidden(true)
         .onAppear {
             camara.alTerminar = { recibir($0) }
+            tomarTipoPedido()
             camara.abrir()
         }
+        // Con la cámara ya abierta, otro pedido (el control «Moment»): pone su tipo.
+        .onReceive(NotificationCenter.default.publisher(for: .abrirCamara)) { _ in tomarTipoPedido() }
         .onDisappear { camara.cerrar() }
         // Otro rollo (el chip): lo que se grabe desde ahora entra a ese.
         .onChange(of: rolloId) { _, _ in camara.alTerminar = { recibir($0) } }
@@ -699,7 +712,14 @@ struct CamaraEnVivoVista: View {
     private var leyenda: some View {
         var partes: [String] = ["LOOK " + look.nombre.uppercased(), M.etiqueta(camara.zoomVisible)]
         if camara.tipo == .moments && camara.fpsMoment > 0 { partes.append("\(Int(camara.fpsMoment.rounded())) CUADROS/S · 5 S") }
-        return Text(partes.joined(separator: " · ")).font(EstiloCamara.mono(11)).foregroundStyle(EstiloCamara.gris).lineLimit(1)
+        return VStack(spacing: 3) {
+            Text(partes.joined(separator: " · ")).font(EstiloCamara.mono(11)).foregroundStyle(EstiloCamara.gris).lineLimit(1)
+            // Cómo se usa un Moment, en pequeño (MomentsReglas.comoSeUsa).
+            if let ayuda = M.comoSeUsa(camara.tipo, grabando: camara.grabando) {
+                Text(ayuda).font(EstiloCamara.texto(11)).foregroundStyle(EstiloCamara.gris.opacity(0.85)).lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+        }
     }
 
     private func perillaLook(_ t: CGFloat) -> some View {
@@ -749,6 +769,12 @@ struct CamaraEnVivoVista: View {
                     .overlay(EllipticalGradient(colors: [.clear, .black.opacity(a.vineta * 0.5)], center: .center, startRadiusFraction: 0.45, endRadiusFraction: 0.8)
                         .allowsHitTesting(false))
                     .contentShape(Rectangle())
+                    // Los botones de volumen disparan, como la cámara del iPhone (MomentsReglas.volumenDispara).
+                    .background(BotonesVolumenCamara { apretado in
+                        guard camara.lista, guardando == nil,
+                              M.volumenDispara(camara.tipo, apretado: apretado, grabando: camara.grabando) else { return }
+                        disparar()
+                    })
                     .gesture(
                         DragGesture(minimumDistance: 6)
                             .onChanged { v in
@@ -875,6 +901,13 @@ struct CamaraEnVivoVista: View {
         }
     }
 
+    /// El tipo que pidió el control «Moment» (CamaraEnVivo.tipoAlAbrir), una sola vez; sin pedido, queda como estaba.
+    private func tomarTipoPedido() {
+        guard let t = CamaraEnVivo.tipoAlAbrir else { return }
+        CamaraEnVivo.tipoAlAbrir = nil
+        camara.poner(t)
+    }
+
     private func recibir(_ h: CamaraEnVivo.Hecho) {
         switch h {
         case .foto(let u):
@@ -908,6 +941,16 @@ struct RevisarMomentVista: View {
     @State private var guardando = false
     @State private var falla: String?
     @State private var tramoAlTocar: Double?
+    /// El tiempo detenido bajo el dedo (MomentsReglas.cuadroQuieto): la toma queda quieta y Los 4 salen de la isla a sostener
+    /// el tramo; al soltar vuelven a su casa y el Moment arranca en lento (Juan, 15-dic-2026: «que se sienta mágico»).
+    @State private var detenido = false
+    @State private var los4Salen: Date?
+    @State private var los4Vuelven: Date?
+    @State private var los4Desde: [LosCuatroIslaReglas.P] = []
+    /// Dónde está la barrita y dónde empieza lo que no tapa iOS (puntos de la pantalla), para el viaje de Los 4.
+    @State private var barritaEnPantalla: CGRect = .zero
+    @State private var arriba: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var sinMovimiento
 
     var body: some View {
         VStack(spacing: 16) {
@@ -928,6 +971,9 @@ struct RevisarMomentVista: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 22, style: .continuous).fill(EstiloCamara.cuerpo)
                 CapaVideo(player: rep.player, llenar: false).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)).padding(6)
+                    .saturation(detenido ? M.colorDetenido : 1)
+                    .scaleEffect(detenido && !sinMovimiento ? 0.97 : 1)
+                    .animation(.easeOut(duration: M.vuelveElTiempo), value: detenido)
                 if plan == nil { ProgressView().tint(EstiloCamara.ambar) }
             }
             .frame(maxHeight: .infinity)
@@ -936,7 +982,13 @@ struct RevisarMomentVista: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(detalle).font(EstiloCamara.mono(11)).foregroundStyle(EstiloCamara.gris)
                 barrita.frame(height: 56)
-                Text("Arrastra el tramo ámbar: ahí va lento.").font(EstiloCamara.texto(13)).foregroundStyle(EstiloCamara.gris)
+                    .background(GeometryReader { g in
+                        Color.clear
+                            .onAppear { barritaEnPantalla = g.frame(in: .global) }
+                            .onChange(of: g.frame(in: .global)) { _, r in barritaEnPantalla = r }
+                    })
+                Text(detenido ? "El tiempo se detiene… suelta y se ve en lento." : "Arrastra el tramo ámbar: ahí va lento.")
+                    .font(EstiloCamara.texto(13)).foregroundStyle(detenido ? EstiloCamara.ambar : EstiloCamara.gris)
                 if let falla { Text(falla).font(EstiloCamara.texto(13, .semibold)).foregroundStyle(EstiloCamara.rojo) }
             }
             .padding(.horizontal, 18)
@@ -944,6 +996,12 @@ struct RevisarMomentVista: View {
             BotonPrincipalCamara(titulo: guardando ? "Guardando…" : "Guardar Moment", icono: "film", activo: plan != nil && !guardando) { guardar() }
                 .padding(.horizontal, 18).padding(.bottom, 10)
         }
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { arriba = Double(g.frame(in: .global).minY) }
+                .onChange(of: g.frame(in: .global).minY) { _, y in arriba = Double(y) }
+        })
+        .overlay { los4.ignoresSafeArea().allowsHitTesting(false) }
         .background(EstiloCamara.negro.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .interactiveDismissDisabled(true)
@@ -991,12 +1049,15 @@ struct RevisarMomentVista: View {
                         DragGesture(minimumDistance: 0)
                             .onChanged { v in
                                 let ini = tramoAlTocar ?? tramo.inicio
-                                if tramoAlTocar == nil { tramoAlTocar = ini }
+                                if tramoAlTocar == nil { tramoAlTocar = ini; detener() }
                                 tramo = M.moverTramo(inicio: ini + Double(v.translation.width / w) * d, largo: tramo.largo, duracion: d)
+                                // La toma, quieta en el cuadro que el dedo tiene.
+                                rep.player.seek(to: CMTime(seconds: M.cuadroQuieto(tramo), preferredTimescale: 600),
+                                                toleranceBefore: .zero, toleranceAfter: .zero)
                             }
                             .onEnded { _ in
                                 tramoAlTocar = nil
-                                Task { await rearmar() }
+                                soltar()
                             }
                     )
                     .accessibilityElement()
@@ -1019,14 +1080,85 @@ struct RevisarMomentVista: View {
         }
     }
 
+    // MARK: El tiempo detenido y Los 4
+
+    /// El dedo toma el tramo: el tiempo se detiene (la toma grabada, quieta) y Los 4 salen de la isla.
+    private func detener() {
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        rep.poner(AVPlayerItem(url: moment.url), desde: M.cuadroQuieto(tramo), mudo: true)
+        rep.pause()
+        detenido = true
+        los4Vuelven = nil
+        los4Salen = Date()
+    }
+
+    /// El dedo suelta: el Moment se arma con el tramo nuevo y arranca justo en el lento; Los 4 vuelven a la isla.
+    private func soltar() {
+        UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.7)
+        los4Desde = (0 ..< LosCuatroIslaReglas.cuantos).map { puestoLos4($0) }
+        los4Salen = nil
+        los4Vuelven = Date()
+        detenido = false
+        Task { await rearmar(enElLento: true) }
+    }
+
+
+    /// Su puesto de trabajo: las cuatro esquinas del tramo ámbar (en puntos de la pantalla), un poco por fuera.
+    private func puestoLos4(_ i: Int) -> LosCuatroIslaReglas.P {
+        let r = barritaEnPantalla, d = max(0.01, duracion)
+        let x0 = Double(r.minX) + tramo.inicio / d * Double(r.width), x1 = Double(r.minX) + tramo.fin / d * Double(r.width)
+        let y0 = Double(r.minY) - 6, y1 = Double(r.maxY) + 6
+        switch i {
+        case 0: return .init(x0, y0)
+        case 1: return .init(x1, y0)
+        case 2: return .init(x0, y1)
+        default: return .init(x1, y1)
+        }
+    }
+
+    /// Los 4 sostienen el tramo mientras el dedo lo mueve (salen de la isla y lo siguen) y vuelven a casa al soltar. Con
+    /// «reducir movimiento» llegan sin viajar.
+    private var los4: some View {
+        let activo = los4Salen != nil || los4Vuelven != nil
+        return TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !activo)) { ctx in
+            Canvas { gc, size in
+                let l = LosCuatroIslaReglas.lugar(ancho: Double(size.width), alto: Double(size.height), arriba: arriba)
+                if let s = los4Salen {
+                    let t = sinMovimiento ? 99 : ctx.date.timeIntervalSince(s)
+                    for i in 0 ..< LosCuatroIslaReglas.cuantos {
+                        let pose = LosCuatroIslaReglas.salir(i, l, a: puestoLos4(i), t: t)
+                        // Ya en su puesto, laten despacio: están sosteniendo el tiempo.
+                        let lat = pose.u >= 1 && !sinMovimiento ? 0.18 * (1 + sin(t * 4 + Double(i))) / 2 : 0
+                        LosCuatroIsla.punto(&gc, i, pose, latido: lat)
+                    }
+                } else if let v = los4Vuelven, los4Desde.count == LosCuatroIslaReglas.cuantos {
+                    let t = sinMovimiento ? 99 : ctx.date.timeIntervalSince(v)
+                    if t < LosCuatroIslaReglas.total(LosCuatroIslaReglas.Num.vuelve) {
+                        for i in 0 ..< LosCuatroIslaReglas.cuantos {
+                            LosCuatroIsla.punto(&gc, i, LosCuatroIslaReglas.volver(i, l, desde: los4Desde[i], t: t))
+                        }
+                    }
+                }
+            }
+        }
+        .onChange(of: los4Vuelven) { _, v in
+            // Ya en casa: el reloj de la animación se apaga.
+            guard v != nil else { return }
+            let espera = sinMovimiento ? 0.05 : LosCuatroIslaReglas.total(LosCuatroIslaReglas.Num.vuelve) + 0.05
+            DispatchQueue.main.asyncAfter(deadline: .now() + espera) { if los4Vuelven == v { los4Vuelven = nil } }
+        }
+    }
+
     @MainActor
-    private func rearmar() async {
+    private func rearmar(enElLento: Bool = false) async {
         do {
             let (c, p) = try await MomentArmado.armar(moment.url, tramo: tramo, fps: moment.fps)
+            // El dedo volvió a tomar el tramo mientras se armaba: al soltar se arma otra vez con el nuevo.
+            guard !detenido else { return }
             comp = c
             plan = p
             tramo = p.tramo
-            rep.poner(AVPlayerItem(asset: c), mudo: true)
+            rep.poner(AVPlayerItem(asset: c), desde: enElLento ? M.arranqueAlSoltar(p) : 0, mudo: true)
             rep.play()
             falla = nil
         } catch {
@@ -1196,4 +1328,38 @@ struct PreviaCamara: UIViewRepresentable {
     static func dismantleUIView(_ caja: UIView, coordinator: ()) {
         caja.subviews.forEach { $0.removeFromSuperview() }
     }
+}
+
+// MARK: - Los botones de volumen como obturador
+
+/// Los botones de volumen (y el de Acción o el Control de cámara, donde los haya) disparan mientras la cámara está abierta,
+/// como en la cámara del iPhone (Juan, 15-dic-2026). Usa AVCaptureEventInteraction (iOS 17.2): solo actúa con la sesión de
+/// cámara corriendo, así que con la cámara en pausa (revisando un Moment, el Creador) el volumen vuelve a ser volumen.
+struct BotonesVolumenCamara: UIViewRepresentable {
+    /// true al apretar, false al soltar.
+    let evento: (Bool) -> Void
+
+    final class Coordinador { var evento: (Bool) -> Void = { _ in } }
+
+    func makeCoordinator() -> Coordinador { Coordinador() }
+
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView()
+        v.backgroundColor = .clear
+        v.isUserInteractionEnabled = true
+        context.coordinator.evento = evento
+        if #available(iOS 17.2, *) {
+            let c = context.coordinator
+            v.addInteraction(AVCaptureEventInteraction { e in
+                switch e.phase {
+                case .began: c.evento(true)
+                case .ended: c.evento(false)
+                default: break
+                }
+            })
+        }
+        return v
+    }
+
+    func updateUIView(_ v: UIView, context: Context) { context.coordinator.evento = evento }
 }

@@ -711,6 +711,11 @@ extension Navegador: WKNavigationDelegate {
     /// La última app que una página quiso abrir sola y se frenó (para que Alma se entere y no diga «se ve igual»).
     static var frenada: (esquema: String, t: Date)?
     static func decidir(_ accion: WKNavigationAction, _ decision: @escaping (WKNavigationActionPolicy) -> Void) {
+        // La Sala de Alma no se abre en una pestaña: va a su pantalla sin barras (SalaVista.swift, SalaReglas.swift).
+        if accion.targetFrame?.isMainFrame ?? true, let u = accion.request.url, SalaReglas.esSala(u), let s = SalaReglas.desdeEnlace(u) {
+            NotificationCenter.default.post(name: .abrirSala, object: nil, userInfo: ["url": s])
+            decision(.cancel); return
+        }
         if let u = accion.request.url, let s = u.scheme?.lowercased(), !NavegadorReglas.esWeb(s) {
             if NavegadorReglas.abreApp(esquema: s, tocado: accion.navigationType == .linkActivated) { UIApplication.shared.open(u) }
             else { frenada = (esquema: s, t: Date()) }   // Alma lo dice después del toque (ManosAlma.resultado)

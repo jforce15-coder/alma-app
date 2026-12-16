@@ -203,7 +203,7 @@ struct SesionesVista: View {
                 aviso(color: .almaCoral) {
                     Text("Te toca a ti").font(.system(size: 14, weight: .semibold))
                     Text(pausa + (chico ? " Toca para abrir la pestaña." : " Los agentes no miran.")).font(.system(size: 13))
-                    if !chico { Button("Listo, sigue") { agentes.listo(rol) }.buttonStyle(.borderedProminent).tint(.almaCoral) }
+                    if !chico { Button("Listo, sigue") { agentes.listo(rol) }.buttonStyle(.borderedProminent).tint(Tema.color(TemaReglas.rellenoConLetra(TemaReglas.coral))) }
                 }
             } else if let pide {
                 let n = { (k: String) in (pide[k] as? NSNumber)?.intValue ?? 0 }

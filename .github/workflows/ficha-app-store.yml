@@ -1,0 +1,38 @@
+# La ficha de Alma en el App Store y el App Clip de la Sala (Juan, 15-dic-2026): qué existe en App Store Connect y el borrador.
+#   · En cada PR que toca la ficha: revisa docs/app-store/ficha.json y sus imágenes y muestra el estado (solo lee).
+#   · A mano (Actions › Ficha App Store › Run workflow): «revisar» (solo lee) o «preparar» (deja el BORRADOR: textos, capturas,
+#     build con el Clip, experiencia por defecto del Clip e invocación de prueba en TestFlight).
+# Nunca envía a revisión ni contesta lo legal: eso lo hace Juan en App Store Connect. El registro es público: el script no
+# imprime nada personal.
+name: Ficha App Store
+
+on:
+  workflow_dispatch:
+    inputs:
+      accion:
+        description: revisar (solo lee) o preparar (deja el borrador, sin enviar a revisión)
+        default: revisar
+        type: choice
+        options: [revisar, preparar]
+  pull_request:
+    paths:
+      - .github/ficha-app-store.py
+      - .github/workflows/ficha-app-store.yml
+      - docs/app-store/**
+
+jobs:
+  ficha:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: La ficha en App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ACCION: ${{ inputs.accion || 'revisar' }}
+        run: |
+          pip install --quiet pyjwt cryptography
+          python3 .github/ficha-app-store.py validar
+          python3 .github/ficha-app-store.py "$ACCION"

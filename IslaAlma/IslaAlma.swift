@@ -14,16 +14,23 @@ import WidgetKit
 /// Movimiento (Apple): la isla no corre bucles propios. Se mueve al cambiar el contenido (las barras suben y bajan, el disco
 /// gira un trecho, la línea entra empujando y los números cambian con su transición; cada animación dura 2 s como mucho) y
 /// con los relojes del sistema (la cuenta del Moment y el tiempo de la llamada), que sí avanzan solos.
+/// Los controles de Alma en el Centro de control (ControlesAlma.swift) van aquí también, solo desde iOS 18.
 @main
 struct IslaAlmaPaquete: WidgetBundle {
-    var body: some Widget { IslaAlmaActividad() }
+    var body: some Widget {
+        IslaAlmaActividad()
+        if #available(iOS 18.0, *) {
+            ControlesAlmaUno().body
+            ControlesAlmaDos().body
+        }
+    }
 }
 
 struct IslaAlmaActividad: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ActividadAlma.self) { ctx in
             Bloqueada(tipo: ctx.attributes.clase, e: ctx.state)
-                .activityBackgroundTint(Color.black.opacity(0.86))
+                .activityBackgroundTint(Tema.color(TemaReglas.isla, TemaReglas.islaVelo))
                 .activitySystemActionForegroundColor(.white)
                 .widgetURL(URL(string: ctx.state.enlace))
         } dynamicIsland: { ctx in
@@ -60,7 +67,11 @@ enum Isla {
     static func color(_ h: UInt32) -> Color { RocaAlma.rgb(h) }
     /// La paleta del atardecer de Alma (la del halo de la roca): las barras y el disco.
     static let paleta: [Color] = RocaAlma.atardecer
-    static let tenue = Color.white.opacity(0.62)
+    /// La letra sobre la isla negra (TemaReglas.tintaSobre): nunca un color fijo. La suave es la de antes (blanco al 62 %).
+    static let tinta = Tema.tintas(sobre: TemaReglas.isla)
+    static let tenue = tinta.suave
+    /// Un acento como letra o símbolo sobre la isla: el del agente si se lee; si no (un color oscuro), la letra de la isla.
+    static func acento(_ h: UInt32) -> Color { Tema.acento(h, sobre: TemaReglas.isla) }
     /// Animaciones cortas (Apple: 2 s como mucho).
     static let resorte = Animation.spring(response: 0.55, dampingFraction: 0.68)
 }
@@ -84,7 +95,7 @@ struct Icono: View {
         default:
             Image(systemName: ActividadReglas.icono(tipo))
                 .font(.system(size: lado * 0.62, weight: .semibold))
-                .foregroundStyle(Isla.color(e.color))
+                .foregroundStyle(Isla.acento(e.color))
                 .symbolRenderingMode(.hierarchical)
                 .frame(width: lado, height: lado)
         }
@@ -100,12 +111,14 @@ struct Dato: View {
         switch ActividadReglas.dato(tipo) {
         case .progreso:
             if e.teToca {
-                Text("Te toca").font(.system(size: grande ? 15 : 13, weight: .bold)).foregroundStyle(Isla.color(ActividadReglas.coral))
+                Text("Te toca").font(Tema.letra(grande ? TemaReglas.cuerpo : TemaReglas.nota, .negrita)).foregroundStyle(Isla.acento(ActividadReglas.coral))
+                    .lineLimit(1).minimumScaleFactor(0.8)
             } else if e.listo {
-                Image(systemName: "checkmark.circle.fill").font(.system(size: grande ? 22 : 16)).foregroundStyle(Isla.color(e.color))
+                Image(systemName: "checkmark.circle.fill").font(.system(size: grande ? 22 : 16)).foregroundStyle(Isla.acento(e.color))
             } else if grande {
                 Text(ActividadReglas.textoPaso(hechos: e.hechos, total: e.total, listo: e.listo))
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Isla.color(e.color))
+                    .font(Tema.letra(TemaReglas.nota, .seminegrita)).foregroundStyle(Isla.acento(e.color))
+                    .lineLimit(1).minimumScaleFactor(0.8)
                     .contentTransition(.numericText())
             } else {
                 AnilloAvance(avance: ActividadReglas.avance(hechos: e.hechos, total: e.total, listo: e.listo), color: Isla.color(e.color))
@@ -117,14 +130,14 @@ struct Dato: View {
             let ahora = Date()
             Text(timerInterval: ActividadReglas.rango(desde: ahora, hasta: e.fin ?? ahora), countsDown: true)
                 .font(.system(size: grande ? 17 : 14, weight: .semibold).monospacedDigit())
-                .foregroundStyle(Isla.color(e.color))
+                .foregroundStyle(Isla.acento(e.color))
                 .multilineTextAlignment(.trailing)
                 .frame(width: grande ? 56 : 42)
         case .reloj:
             let desde = e.desde ?? Date()
             Text(timerInterval: desde...Date.distantFuture, countsDown: false)
                 .font(.system(size: grande ? 17 : 14, weight: .semibold).monospacedDigit())
-                .foregroundStyle(Isla.color(e.color))
+                .foregroundStyle(Isla.acento(e.color))
                 .multilineTextAlignment(.trailing)
                 .frame(width: grande ? 56 : 42)
         }
@@ -162,8 +175,9 @@ struct Cabeza: View {
     let e: ActividadReglas.Estado
     var body: some View {
         VStack(spacing: 1) {
-            Text(e.titulo).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-            Text(e.linea).font(.system(size: 13)).foregroundStyle(Isla.tenue).lineLimit(1)
+            Text(e.titulo).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(Isla.tinta.principal)
+                .lineLimit(1).minimumScaleFactor(0.85)
+            Text(e.linea).font(Tema.letra(TemaReglas.nota, .medio)).foregroundStyle(Isla.tenue).lineLimit(1)
                 .id(e.linea)
                 .transition(.push(from: .bottom))
         }
@@ -184,12 +198,12 @@ struct Abajo: View {
                 HStack(alignment: .bottom, spacing: 10) {
                     Ecualizador(niveles: e.niveles, alto: 30, ancho: 6)
                     if e.gente > 0 {
-                        Label("\(e.gente)", systemImage: "person.2.fill").font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white).contentTransition(.numericText())
+                        Label("\(e.gente)", systemImage: "person.2.fill").font(Tema.letra(TemaReglas.nota, .seminegrita))
+                            .foregroundStyle(Isla.tinta.principal).contentTransition(.numericText())
                     }
                     if tipo == .jam, let d = e.desde {
                         Text(timerInterval: d...Date.distantFuture, countsDown: false)
-                            .font(.system(size: 13, weight: .semibold).monospacedDigit()).foregroundStyle(Isla.color(e.color))
+                            .font(.system(size: 13, weight: .semibold).monospacedDigit()).foregroundStyle(Isla.acento(e.color))
                             .frame(width: 52)
                     }
                 }
@@ -202,9 +216,8 @@ struct Abajo: View {
             }
             if let u = URL(string: e.enlace), let b = boton {
                 Link(destination: u) {
-                    Text(b).font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
-                        .frame(maxWidth: .infinity).padding(.vertical, 7)
-                        .background(Capsule().fill(Isla.color(e.teToca ? ActividadReglas.coral : e.color)))
+                    // La píldora de título única: al centro, en una línea, y la letra de tintaSobre(su color), no negro fijo.
+                    PildoraTitulo(texto: b, fondo: e.teToca ? ActividadReglas.coral : e.color, ancha: true, alto: 31)
                 }
             }
         }
@@ -233,8 +246,9 @@ struct Bloqueada: View {
             HStack(spacing: 12) {
                 Icono(tipo: tipo, e: e, lado: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(e.titulo).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-                    Text(e.linea).font(.system(size: 14)).foregroundStyle(Isla.tenue).lineLimit(2)
+                    Text(e.titulo).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(Isla.tinta.principal)
+                        .lineLimit(1).minimumScaleFactor(0.85)
+                    Text(e.linea).font(Tema.letra(TemaReglas.cuerpo)).foregroundStyle(Isla.tenue).lineLimit(2)
                         .id(e.linea).transition(.push(from: .bottom))
                 }
                 .animation(Isla.resorte, value: e.linea)
@@ -244,6 +258,8 @@ struct Bloqueada: View {
             if ActividadReglas.dato(tipo) != .reloj { Abajo(tipo: tipo, e: e) }
         }
         .padding(16)
+        // La tarjeta es negra en modo claro y oscuro: lo que el sistema pinta solo (la barra de la cuenta) también va oscuro.
+        .environment(\.colorScheme, .dark)
     }
 }
 
@@ -256,7 +272,7 @@ struct Camino: View {
     let e: ActividadReglas.Estado
     var body: some View {
         let avance = ActividadReglas.avance(hechos: e.hechos, total: e.total, listo: e.listo)
-        let c = Isla.color(e.teToca ? ActividadReglas.coral : e.color)
+        let c = Isla.acento(e.teToca ? ActividadReglas.coral : e.color)
         VStack(spacing: 6) {
             HStack(spacing: 8) {
                 Image(systemName: tipo == .limpieza ? "bubbles.and.sparkles" : "circle.dotted").font(.system(size: 13, weight: .semibold)).foregroundStyle(c)
@@ -279,7 +295,7 @@ struct Camino: View {
             }
             HStack {
                 Text(ActividadReglas.textoPaso(hechos: e.hechos, total: e.total, listo: e.listo))
-                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(Isla.tenue)
+                    .font(Tema.letra(TemaReglas.nota, .seminegrita)).foregroundStyle(Isla.tenue)
                     .contentTransition(.numericText())
                 Spacer()
                 if !e.puntos.isEmpty {

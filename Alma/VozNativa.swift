@@ -1282,8 +1282,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     }
 
     private func infoBloqueo(_ texto: String) {
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = [MPMediaItemPropertyTitle: "Alma", MPMediaItemPropertyArtist: texto,
-                                                           MPNowPlayingInfoPropertyPlaybackRate: estado == .hablando ? 1.0 : 0.0]
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = PortadaAlma.con([MPMediaItemPropertyTitle: "Alma", MPMediaItemPropertyArtist: texto,
+                                                                           MPNowPlayingInfoPropertyPlaybackRate: estado == .hablando ? 1.0 : 0.0])
     }
 
     // MARK: - Hablar

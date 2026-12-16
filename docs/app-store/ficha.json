@@ -1,0 +1,29 @@
+{
+  "_que_es": "La ficha de Alma en el App Store (Juan, 15-dic-2026: App Clip de la Sala + publicar la app). La sube el robot «Ficha App Store» (.github/ficha-app-store.py, accion preparar) como BORRADOR: nunca envía a revisión ni contesta lo legal (privacidad, edad, cifrado, precio, países, URL de privacidad, contacto, cuenta de prueba): eso lo hace Juan en App Store Connect. Repo público: nada de datos personales aquí.",
+  "locales": ["es-MX", "es-ES"],
+  "app_info": {
+    "subtitle": "Tu asistente de Spacio AM"
+  },
+  "version": {
+    "versionString": "1.0",
+    "promotionalText": "Abre la Sala con un enlace y entra a la videollamada al instante, a pantalla completa y sin instalar nada.",
+    "keywords": "asistente,voz,videollamada,sala,reuniones,traductor,notas,agenda,equipo,casas,huéspedes",
+    "description": "Alma es la asistente de Spacio AM: le hablas como a una persona y te ayuda con tu día.\n\nLA SALA\nVideollamadas propias con un enlace. Quien lo recibe entra al instante, a pantalla completa y sin barras, sin cuentas y sin instalar nada (App Clip). Muestra una presentación a todos, controla las diapositivas desde el iPad y deja que Alma tome notas.\n\nHABLA CON ALMA\nPor voz o por chat. Te avisa lo importante, te responde y hace encargos por ti.\n\nMODO ALICE\nCuando alguien te habla en otro idioma, Alma te lo traduce al oído.\n\nGUÍA DE CAMINO\nPídele cómo llegar y te lleva paso a paso, también con el teléfono bloqueado.\n\nCÁMARA Y ORDENAR EL TELÉFONO\nFotos, videos y Moments en tus rollos, y tu fototeca ordenada en álbumes. Todo pasa en tu teléfono y Alma nunca borra sin tu sí.\n\nAPPLE SALUD Y TU ANILLO\nTus pasos, tu sueño y tu ritmo cardíaco a la vista (solo lectura).\n\nAlma es para el equipo y los socios de Spacio AM: para entrar necesitas tu cuenta. La Sala la puede usar cualquiera que tenga el enlace."
+  },
+  "revision": {
+    "notes": "CÓMO PROBAR LA SALA (no hace falta cuenta)\n1. En un iPhone o iPad abre https://hub.spacioam.com/sala/ en Safari.\n2. Escribe un nombre y toca el botón ámbar (Crear sala): se abre la sala con tu cámara.\n3. Toca Personas › Compartir enlace y abre ese enlace en un segundo aparato: los dos se ven y se oyen.\n4. App Clip: en un aparato sin la app, el mismo enlace muestra la tarjeta «Abrir» y entra a la sala a pantalla completa. Al salir (botón rojo), «Obtener Alma» ofrece la app completa.\n\nHOW TO TEST THE ROOM (no account needed)\n1. On an iPhone or iPad open https://hub.spacioam.com/sala/ in Safari.\n2. Type a name and tap the amber button (Crear sala): the room opens with your camera.\n3. Tap Personas › Compartir enlace and open that link on a second device: both devices see and hear each other.\n4. App Clip: on a device without the app, the same link shows the «Abrir» (Open) card and joins the room full screen. After leaving (red button), «Obtener Alma» offers the full app.\n\nEl resto de la app es para el equipo de Spacio AM y necesita una cuenta: la cuenta de prueba va en los datos de inicio de sesión de esta ficha. / The rest of the app is for the Spacio AM team and needs an account: the demo account is in this listing's sign-in information."
+  },
+  "clip": {
+    "action": "OPEN",
+    "subtitle": "Entra a la videollamada al instante",
+    "header": "docs/app-store/tarjeta-clip.png"
+  },
+  "beta_invocacion": {
+    "url": "https://hub.spacioam.com/sala/?s=prueba-clip",
+    "title": "Sala de prueba"
+  },
+  "capturas": {
+    "APP_IPHONE_67": ["docs/app-store/capturas/iphone-1-sala.png", "docs/app-store/capturas/iphone-2-entrada.png", "docs/app-store/capturas/iphone-3-alma.png"],
+    "APP_IPAD_PRO_3GEN_129": ["docs/app-store/capturas/ipad-1-sala.png", "docs/app-store/capturas/ipad-2-entrada.png", "docs/app-store/capturas/ipad-3-alma.png"]
+  }
+}

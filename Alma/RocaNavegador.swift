@@ -94,12 +94,15 @@ struct AvisoMejora: View {
     var body: some View {
         GeometryReader { g in
             let abajo = zona.midY < g.size.height / 2
-            Text(texto)
-                .font(.system(size: 14, weight: .medium)).foregroundStyle(Color.almaTinta).lineLimit(4).multilineTextAlignment(.center)
-                .padding(.horizontal, 14).padding(.vertical, 9)
-                .background(Capsule().fill(.ultraThinMaterial)).overlay(Capsule().stroke(Color.almaBorde, lineWidth: 0.5))
-                .frame(maxWidth: min(g.size.width - 40, 300))
-                .position(x: max(min(zona.midX, g.size.width - 160), min(160, g.size.width / 2)),
+            // Un aviso de vidrio (AvisoTema): la letra sigue al modo claro u oscuro. Antes, tinta fija sobre el vidrio, que
+            // en modo oscuro se ponía negro (Juan, 15-dic-2026: avisos negros con letra negra).
+            AvisoTema(forma: .capsula) { t in
+                Text(texto)
+                    .font(Tema.letra(TemaReglas.cuerpo, .medio)).foregroundStyle(t.principal).lineLimit(4).multilineTextAlignment(.center)
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+            }
+            .frame(maxWidth: min(g.size.width - 40, 300))
+            .position(x: max(min(zona.midX, g.size.width - 160), min(160, g.size.width / 2)),
                           y: abajo ? zona.maxY + 44 : zona.minY - 44)
         }
         .allowsHitTesting(false)

@@ -66,6 +66,8 @@ import WebKit
 ///                                              musica · jam · limpieza → AlmaActividad.evento({ habilitadas, activas, aviso })
 ///   { accion: "isla", hora }               → Los 4 en la isla (Hub js/alma-isla.js): hora false esconde la hora de iOS mientras la isla
 ///                                              crece con un aviso (solo iPhone, en el inicio: FranjaReglas.ocultaHora); true la vuelve a mostrar
+///   { accion: "archivar", tareas, resto }  → Archivar en la isla (Hub Decisión 061): un destello llegó a la isla de Los 4; el iPhone lo
+///                                              siente con un toque suave por destello (Archivar.swift, ArchivarReglas)
 /// Solo responde a páginas de hub.spacioam.com.
 final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
     static let nombre = "alma"
@@ -180,6 +182,9 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             let ia = IslaActividades.shared
             ia.alEvento = { [weak self] e in self?.responder("AlmaActividad.evento", [e], seguro: true) }
             responder("AlmaActividad.evento", [ia.desdePagina(d)], seguro: true)
+        case "archivar":   // Archivar en la isla (Hub Decisión 061): solo la página principal (el inicio), nunca un iframe
+            guard m.frameInfo.isMainFrame else { return }
+            Archivar.shared.recibir(d)
         case "isla":   // Los 4 en la isla (Hub js/alma-isla.js, Decisión 058): { hora: false } mientras la isla crece con un aviso en el iPhone; { hora: true } al recogerse
             NotificationCenter.default.post(name: .islaHora, object: (d["hora"] as? Bool) ?? true)
         case "sesiones":   // Los 4 → «Sesiones de los 4» (SesionesVista.swift): las cuatro pestañas de agente, pantalla nativa

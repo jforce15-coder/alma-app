@@ -57,12 +57,22 @@ enum MomentsReglas {
         return max(minimo, min(maximo, z))
     }
 
-    /// Lo más que acerca el dispositivo (su máximo, sin pasar de ×10 visible).
-    static func maximoDispositivo(maximo: Double, base: Double) -> Double { min(maximo, dispositivo(zoomVisibleMaximo, base: base)) }
+    /// En Moments el zoom va de ×0,5 a ×3 (Juan, 15-dic-2026: «deberíamos poder hacer zoom hasta 3X y salir hasta 0.5X»):
+    /// a 240 cuadros más allá de ×3 la imagen se deshace.
+    static let zoomMaximoMoments = 3.0
 
-    /// Las marcas: ×0,5 (si hay gran angular) · ×1 · ×2, las que quepan.
-    static func marcas(base: Double, maximoVisible: Double) -> [Double] {
+    /// Lo más que se ve con ese tipo: ×3 en Moments, ×10 en Foto y Video.
+    static func topeVisible(_ t: Tipo) -> Double { t == .moments ? zoomMaximoMoments : zoomVisibleMaximo }
+
+    /// Lo más que acerca el dispositivo (su máximo, sin pasar del tope visible: ×10, o ×3 en Moments).
+    static func maximoDispositivo(maximo: Double, base: Double, tope: Double = zoomVisibleMaximo) -> Double {
+        min(maximo, dispositivo(tope, base: base))
+    }
+
+    /// Las marcas: ×0,5 (si hay gran angular) · ×1 · ×2, las que quepan; en Moments también ×3 (su tope).
+    static func marcas(base: Double, maximoVisible: Double, tipo: Tipo = .foto) -> [Double] {
         var m: [Double] = base > 1.01 ? [1 / base, 1, 2] : [1, 2]
+        if tipo == .moments { m.append(zoomMaximoMoments) }
         m = m.filter { $0 <= maximoVisible + 0.001 }
         return m.isEmpty ? [1] : m
     }
@@ -223,6 +233,41 @@ enum MomentsReglas {
 
     /// Lo que va de un Moment (de 0 a 1), para el anillo del botón.
     static func avance(_ s: Double) -> Double { max(0, min(1, s / segundos)) }
+
+    // MARK: - Cómo se usa (la línea chiquita debajo del visor)
+
+    /// Juan, 15-dic-2026: «tiene que tener en algún lado, en pequeño, una explicación: presiona, graba cinco segundos y
+    /// después escoge tu Moment». Solo en Moments y sin grabar (mientras graba manda el reloj).
+    static func comoSeUsa(_ t: Tipo, grabando: Bool) -> String? {
+        guard t == .moments, !grabando else { return nil }
+        return "Presiona · graba 5 s · después escoge tu Moment"
+    }
+
+    /// El tipo con que abre la Cámara si nadie pidió otro: Moments (Juan, 15-dic-2026: «cuando abrimos cámara lo primero que
+    /// vemos es Moments»).
+    static let tipoDeFabrica: Tipo = .moments
+
+    // MARK: - Los botones de volumen
+
+    /// Juan, 15-dic-2026: «igual que en la app de cámara del iPhone, cada vez que usamos el volumen se activa el obturador».
+    /// Cualquiera de los dos botones dispara al apretarse (no al soltar: un Moment empieza al instante); el soltar no hace nada.
+    /// Mientras un Moment graba, otro toque no hace nada (sus 5 s terminan solos).
+    static func volumenDispara(_ t: Tipo, apretado: Bool, grabando: Bool) -> Bool {
+        guard apretado else { return false }
+        return !(t == .moments && grabando)
+    }
+
+    // MARK: - Escoger el Moment: el tiempo se detiene bajo el dedo
+
+    /// Juan, 15-dic-2026: «mientras el usuario mueve, como que tiene el tiempo; y cuando suelta se empieza a reproducir en
+    /// slow motion el fragmento que seleccionó». Mientras el dedo arrastra el tramo, la toma queda quieta en el cuadro donde
+    /// empieza el tramo (lo que el dedo «tiene»); al soltar, el Moment armado arranca justo ahí, en lento.
+    static func cuadroQuieto(_ t: Tramo) -> Double { t.inicio }
+    /// Al soltar, desde dónde suena el Moment armado (antes del tramo el armado y la toma van iguales).
+    static func arranqueAlSoltar(_ p: Plan) -> Double { p.tramo.inicio }
+    /// Cuánto se apaga el color mientras el tiempo está detenido (1 = igual) y lo que tarda en volver al soltar.
+    static let colorDetenido = 0.35
+    static let vuelveElTiempo = 0.6
 
     /// Lo que dice el botón para quien no ve (VoiceOver).
     static func etiquetaBoton(_ t: Tipo, grabando: Bool) -> String {

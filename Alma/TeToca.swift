@@ -322,6 +322,8 @@ extension SesionesReglas.Rol {
 struct CapaTeToca: View {
     @ObservedObject private var t = TeToca.shared
     @ObservedObject private var agentes = SesionesAgentes.shared
+    /// La letra sobre el fondo de Alma (TemaReglas.tintaSobre): «Te toca a ti» en coral de letra, nunca coral sobre claro.
+    private var tinta: Tema.Tintas { Tema.tintas(sobre: TemaReglas.fondo) }
 
     var body: some View {
         Group {
@@ -346,10 +348,10 @@ struct CapaTeToca: View {
             .clipped()
             HStack(alignment: .top, spacing: 8) {
                 Circle().fill(rol.color).frame(width: 10, height: 10).padding(.top, 4)
-                    .overlay(Circle().stroke(Color.almaTinta.opacity(0.25), lineWidth: rol == .revisor ? 1 : 0).padding(.top, 4))
+                    .overlay(Circle().stroke(tinta.principal.opacity(0.25), lineWidth: rol == .revisor ? 1 : 0).padding(.top, 4))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Te toca a ti").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.almaCoral)
-                    Text(a.frase).font(.system(size: 14, weight: .medium)).foregroundStyle(Color.almaTinta).lineLimit(2)
+                    Text("Te toca a ti").font(Tema.letra(TemaReglas.nota, .seminegrita)).foregroundStyle(tinta.acento)
+                    Text(a.frase).font(Tema.letra(TemaReglas.cuerpo, .medio)).foregroundStyle(tinta.principal).lineLimit(2)
                 }
                 Spacer(minLength: 0)
             }
@@ -360,8 +362,11 @@ struct CapaTeToca: View {
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(rol.color.opacity(0.85), lineWidth: 2))
         .overlay(alignment: .topTrailing) {
             Button { t.cerrar() } label: {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.almaTinta)
-                    .frame(width: 28, height: 28).background(Circle().fill(.regularMaterial))
+                // La X sobre la miniatura: un aviso de vidrio redondo (antes, tinta fija sobre vidrio que se ponía negro).
+                AvisoTema(forma: .capsula) { c in
+                    Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(c.principal)
+                        .frame(width: 28, height: 28)
+                }
             }
             .padding(8)
             .accessibilityLabel("Cerrar el aviso")
@@ -378,17 +383,17 @@ struct CapaTeToca: View {
         return VStack(spacing: 10) {
             HStack(spacing: 10) {
                 Circle().fill(rol.color).frame(width: 12, height: 12)
-                Text(rol.nombre).font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.almaTinta)
-                Text(SesionesReglas.sitio(tab.direccion)).font(.system(size: 13)).foregroundStyle(Color.almaTinta.opacity(0.6)).lineLimit(1)
+                Text(rol.nombre).font(Tema.letra(TemaReglas.subtitulo, .seminegrita)).foregroundStyle(tinta.principal)
+                Text(SesionesReglas.sitio(tab.direccion)).font(Tema.letra(TemaReglas.nota)).foregroundStyle(tinta.suave).lineLimit(1)
                 Spacer(minLength: 4)
                 Button { t.salir() } label: {
-                    Image(systemName: "chevron.down").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.almaTinta)
+                    Image(systemName: "chevron.down").font(.system(size: 15, weight: .semibold)).foregroundStyle(tinta.principal)
                         .frame(width: 36, height: 36).background(Circle().fill(Color.white.opacity(0.8)))
                 }
                 .accessibilityLabel("Cerrar la pestaña")
             }
             if let a {
-                Text(a.ayuda).font(.system(size: 14)).foregroundStyle(Color.almaTinta).frame(maxWidth: .infinity, alignment: .leading)
+                Text(a.ayuda).font(Tema.letra(TemaReglas.cuerpo)).foregroundStyle(tinta.principal).frame(maxWidth: .infinity, alignment: .leading)
             }
             PestanaViva(tab: tab, lugar: .aviso)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -400,7 +405,7 @@ struct CapaTeToca: View {
                     Button("Cerrar") { t.salir() }.buttonStyle(.bordered).tint(.almaTinta)
                 } else {
                     Button { t.listoSigue() } label: { Text("Listo, sigue").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent).tint(.almaCoral).controlSize(.large)
+                        .buttonStyle(.borderedProminent).tint(Tema.color(TemaReglas.rellenoConLetra(TemaReglas.coral))).controlSize(.large)
                 }
             }
         }

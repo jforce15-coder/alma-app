@@ -98,5 +98,20 @@ revisa(M.avance(2.5) == 0.5 && M.avance(9) == 1 && M.avance(-1) == 0, "el anillo
 revisa(M.segundos == 5, "un Moment dura 5 s")
 revisa(M.etiquetaBoton(.foto, grabando: false) == "Tomar foto" && M.etiquetaBoton(.video, grabando: true) == "Parar y guardar el video", "el botón dice qué hace (VoiceOver)")
 
+// Juan, 15-dic-2026: Moments primero, zoom de ×0,5 a ×3, el volumen como obturador y el tiempo que se detiene bajo el dedo.
+revisa(M.tipoDeFabrica == .moments, "la Cámara abre en Moments")
+revisa(M.topeVisible(.moments) == 3 && M.topeVisible(.foto) == 10, "en Moments el zoom llega a ×3; en Foto y Video, a ×10")
+revisa(M.maximoDispositivo(maximo: 123, base: 2, tope: M.topeVisible(.moments)) == 6, "×3 visible con gran angular es el factor 6")
+revisa(M.marcas(base: 2, maximoVisible: 3, tipo: .moments) == [0.5, 1, 2, 3], "Moments: ×0,5 · ×1 · ×2 · ×3")
+revisa(M.marcas(base: 1, maximoVisible: 2.5, tipo: .moments) == [1, 2], "×3 no sale si la cámara no llega")
+revisa(M.comoSeUsa(.moments, grabando: false) == "Presiona · graba 5 s · después escoge tu Moment", "la línea chiquita de cómo se usa")
+revisa(M.comoSeUsa(.moments, grabando: true) == nil && M.comoSeUsa(.foto, grabando: false) == nil, "solo en Moments y sin grabar")
+revisa(M.volumenDispara(.foto, apretado: true, grabando: false) && !M.volumenDispara(.foto, apretado: false, grabando: false), "el volumen dispara al apretar, no al soltar")
+revisa(M.volumenDispara(.video, apretado: true, grabando: true), "en Video, otro toque del volumen para la grabación")
+revisa(!M.volumenDispara(.moments, apretado: true, grabando: true), "un Moment grabando no se corta con el volumen")
+let tq = M.Tramo(inicio: 1.7, fin: 2.9)
+revisa(M.cuadroQuieto(tq) == 1.7, "mientras arrastra, la toma queda quieta donde empieza el tramo")
+revisa(M.arranqueAlSoltar(M.plan(duracion: 5, tramo: tq, fps: 240)) == 1.7, "al soltar, arranca justo en el lento")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")
