@@ -244,9 +244,10 @@ enum LosCuatroIslaReglas {
         return Fila(forma: I, puntos: puntos, cara: c, paso: paso, toque: toque)
     }
 
-    /// ¿Se ven Los 4 en la fila cuando nadie trabaja ni te pide nada? LA regla, en una sola línea, para cambiarla cuando Juan
-    /// decida (registro pjmxrq3noq215: en el iPhone, la fila pasa por la señal y la batería). Hoy, como el Hub: siempre.
-    static func mostrarEnReposo(trabajando: Bool, teToca: Bool) -> Bool { true }   // la recomendada: trabajando || teToca
+    /// ¿Se ven Los 4 en la fila cuando nadie trabaja ni te pide nada? Siempre (Juan, 17-dic-2026, registro pjmxrq3noq215:
+    /// «Los 4 siempre están disponibles»; Hub Decisión 087), en el iPad y en el iPhone, como en el Hub. Tocarlos quietos abre
+    /// la Pregunta de Los 4 (Los4ToqueReglas). No la vuelvas a atar a trabajando o te toca: el check lo revisa.
+    static func mostrarEnReposo(trabajando: Bool, teToca: Bool) -> Bool { true }
 
     /// Dónde descansa cada uno afuera: en la fila al lado de la isla si cabe (Decisión 087); si no, su casa de siempre.
     static func casaReposo(_ i: Int, _ l: Lugar, lado: Lado = .izquierda) -> P {

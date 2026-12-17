@@ -963,6 +963,14 @@ final class SesionesAgentes: ObservableObject {
         }
     }
 
+    /// Las Tareas anteriores de Los 4 (la Pregunta de Los 4): lo que el Hub guarda de sus pedidos (cuatrotareas.js), solo lectura.
+    func tareasAnteriores(_ fin: @escaping (_ tareas: [Los4ToqueReglas.Tarea]?) -> Void) {
+        hub(["action": "cuatro", "tareas": 1]) { j in
+            guard let j else { fin(nil); return }
+            fin(Los4ToqueReglas.tareas(j["tareas"] as? [[String: Any]]))
+        }
+    }
+
     /// La versión con su número de compilación («1.4 (812)»): así se ve si el iPad y el iPhone llevan la misma.
     static var version: String {
         let v = Bundle.main.infoDictionary
@@ -982,7 +990,7 @@ final class SesionesAgentes: ObservableObject {
 
     /// La petición al Hub: la misma para el latido, los resultados y lo que contesta el vigía.
     static func peticion(_ u: URL, token: String, sesion: String, cuerpo: [String: Any]) -> URLRequest {
-        // «cuatro» solo para el arranque rápido y la Tarjeta de ayuda; todo lo demás es «sesiones».
+        // «cuatro» solo para el arranque rápido, la Tarjeta de ayuda, la Pregunta de Los 4 y sus Tareas anteriores; todo lo demás es «sesiones».
         var b = cuerpo; b["hub"] = 1; b["action"] = (cuerpo["action"] as? String) == "cuatro" ? "cuatro" : "sesiones"; b["token"] = token; b["session"] = sesion
         var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 15
         r.httpBody = try? JSONSerialization.data(withJSONObject: b)
