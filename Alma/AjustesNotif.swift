@@ -132,6 +132,11 @@ enum AjustesNotif {
         return p
     }
 
+    /// Con la app abierta (Hub Decisión 099; Juan, 17-dic-2026: «Ahí están en 1000 notificaciones todo el tiempo»): lo que no
+    /// espera una decisión de Juan y no es urgente llega callado, solo a la lista (sin banner ni sonido); adentro, la isla
+    /// suma el número y la ventanita solo sale sola con una decisión. `decide` nil (un Hub que no lo dice): como antes.
+    static func abiertaCallada(decide: Bool?, urgente: Bool) -> Bool { decide == false && !urgente }
+
     /// Notificación push (Hub, Ticket #28): la arma la extensión (NotifAlma) con la app dormida, porque el Hub solo la manda
     /// así. La extensión no sabe si el teléfono está bloqueado ni puede esperar al desbloqueo: se toma como bloqueado (lo de
     /// «solo desbloqueado» sale genérico, como en la web) y lo que no va en la pantalla bloqueada llega pasivo (sin banner ni

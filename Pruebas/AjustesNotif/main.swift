@@ -101,5 +101,12 @@ revisa(pp.hilo != AjustesNotif.hiloDeSiempre, "la prueba va en su propio hilo, n
 revisa(AjustesNotif.pruebaEn == 15 && AjustesNotif.textoPrueba == "Prueba: si Siri te lee esto, los anuncios funcionan.", "a los 15 s, con el texto que pidió Juan")
 revisa(AjustesNotif.pruebaDesdeHub > 0 && AjustesNotif.pruebaDesdeHub < AjustesNotif.pruebaEn, "la que pide el Hub web sale al llegar (iOS pide más de 0 s)")
 
+// MARK: - Con la app abierta, lo informativo va callado (Hub Decisión 099; Juan, 17-dic-2026)
+
+revisa(AjustesNotif.abiertaCallada(decide: false, urgente: false), "con la app abierta, lo que no espera una decisión va callado a la lista (sin banner)")
+revisa(!AjustesNotif.abiertaCallada(decide: true, urgente: false), "una decisión sí sale arriba")
+revisa(!AjustesNotif.abiertaCallada(decide: false, urgente: true), "lo urgente sale aunque solo informe")
+revisa(!AjustesNotif.abiertaCallada(decide: nil, urgente: false), "un Hub que no dice si decide: como antes")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")
