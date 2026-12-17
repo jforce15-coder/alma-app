@@ -238,7 +238,7 @@ do {
     revisa(NSDictionary(dictionary: S.conLectura(no, nil)).isEqual(to: no), "sin lectura, el resultado sale igual")
 }
 
-// La conexión y la Base de Los 4 (Hub Decisión 081, 17-dic-2026).
+// La conexión y la Base de Los 4 (Hub Decisión 083, 17-dic-2026).
 do {
     revisa(S.conexion(fallos: 0) == .bien && S.conexion(fallos: 1) == .reconectando && S.conexion(fallos: 2) == .sin && S.conexion(fallos: 9) == .sin, "un latido lento dice «Reconectando…»; «Sin conexión» solo desde el segundo seguido")
     revisa(S.reintento(fallos: 0, negado: false, cada: 3) == 3 && S.reintento(fallos: 1, negado: false, cada: 3) == 3 && S.reintento(fallos: 2, negado: false, cada: 3) == 8 && S.reintento(fallos: 5, negado: false, cada: 3) == 20 && S.reintento(fallos: 0, negado: true, cada: 3) == 300, "tras un fallo reintenta pronto (3 s, 8 s, luego 20 s); si el Hub dijo que no, cada 5 min")

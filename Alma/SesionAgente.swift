@@ -70,7 +70,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         uc.addUserScript(WKUserScript(source: EnfoqueReglas.script + "\n;window.__almaEnfoque && window.__almaEnfoque.vigilar();",
                                       injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         uc.addUserScript(WKUserScript(source: LecturaPagina.jsVigia, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
-        // La Base de Los 4 (Hub Decisión 081): «Seguir» y «Darla por hecha» desde alma/base-los4.html. El puente vive en el
+        // La Base de Los 4 (Hub Decisión 083): «Seguir» y «Darla por hecha» desde alma/base-los4.html. El puente vive en el
         // mundo de la página; solo cuenta si quien habla es la Base exacta del Hub (SesionesReglas.esBase), nunca otra página.
         uc.add(PuenteDebil(self), contentWorld: .page, name: "almaBase")
         // Avisos de cookies (Juan, 13-dic-2026): la pestaña los acepta o cierra sola, sin despertar a Juan; nunca pagos,
@@ -912,7 +912,7 @@ final class SesionesAgentes: ObservableObject {
         pestanas[rol]?.listo()
         hub(["op": "listo", "rol": rol.rawValue]) { [weak self] j in if let v = j?["vista"] as? [String: Any] { self?.vista = v } }
     }
-    /// «Reiniciar» en la tarjeta del agente (Hub Decisión 081): guarda lo que tenía, su pestaña va a la Base y su carril
+    /// «Reiniciar» en la tarjeta del agente (Hub Decisión 083): guarda lo que tenía, su pestaña va a la Base y su carril
     /// queda libre para lo siguiente. fin: el motivo si el Hub dijo que no, o nil.
     func reiniciar(_ rol: SesionesReglas.Rol, _ fin: @escaping (String?) -> Void = { _ in }) {
         hub(["op": "reiniciar", "rol": rol.rawValue]) { [weak self] j in

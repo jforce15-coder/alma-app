@@ -149,7 +149,7 @@ struct SesionesVista: View {
             Spacer(minLength: 4)
             Text(estado).font(.system(size: 12, weight: .semibold)).padding(.horizontal, 9).padding(.vertical, 4)
                 .background(Capsule().fill(color(rol).opacity(0.22))).foregroundStyle(Color.almaTinta)
-            // «Reiniciar» (Hub Decisión 081): guarda lo que tenía, su pestaña va a la Base y su carril queda libre.
+            // «Reiniciar» (Hub Decisión 083): guarda lo que tenía, su pestaña va a la Base y su carril queda libre.
             if SesionesReglas.puedeReiniciar(rol, estado: d["estado"] as? String ?? "") {
                 Button { agentes.reiniciar(rol) } label: {
                     Image(systemName: "arrow.counterclockwise").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30)
