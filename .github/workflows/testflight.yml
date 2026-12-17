@@ -31,9 +31,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 17-dic-2026: la imagen de la Mac del 16-dic trae Xcode 27.3, y con él los paquetes no se resuelven (al descomprimir
+      # onnxruntime-libs 1.28.2, que pide sherpa-onnx 1.13.8, «symlink 'Resources' points to a nonexistent target»). Con
+      # 27.2 sí. Mientras XCODE_TOPE diga 27.2, se elige el Xcode más nuevo que no pase de ese tope; si la Mac ya no lo
+      # trae, el más nuevo que haya. Para quitarlo: deja XCODE_TOPE vacío cuando sherpa-onnx y Xcode se entiendan.
       - name: Xcode más reciente de la Mac
+        env:
+          XCODE_TOPE: "27.2"
         run: |
+          ls -d /Applications/Xcode_*.app
           X="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          if [ -n "$XCODE_TOPE" ]; then
+            T="$(ls -d /Applications/Xcode_*.app | sed -E 's#.*/Xcode_([0-9.]+).*\.app#\1 &#' | awk -v t="$XCODE_TOPE" '{ split($1,a,"."); split(t,b,"."); if (a[1]<b[1] || (a[1]==b[1] && (a[2]+0)<=(b[2]+0))) print }' | sort -V | tail -1 | cut -d' ' -f2-)"
+            [ -n "$T" ] && X="$T" || echo "::warning::No hay Xcode de hasta $XCODE_TOPE en la Mac: uso $X"
+          fi
           sudo xcode-select -s "$X"
           xcodebuild -version
           xcodebuild -version | grep -q '^Xcode 2[7-9]' || { echo "::error::Hace falta Xcode 27 o más nuevo (ITMS-90725)"; exit 1; }
