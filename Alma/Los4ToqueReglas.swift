@@ -26,7 +26,8 @@ enum Los4ToqueReglas {
 
     /// ¿Alguno espera algo de Juan? (lo mismo que Los4MapaReglas.necesita, sin la frase)
     private static func espera(_ a: [String: Any]) -> Bool {
-        a["pide"] is [String: Any] || a["pausa"] is [String: Any] || a["compra"] != nil
+        // `compra: null` llega como NSNull (no es nil): solo un diccionario es una compra.
+        a["pide"] is [String: Any] || a["pausa"] is [String: Any] || a["compra"] is [String: Any]
             || ["pago", "aprobacion", "persona"].contains(s(a["espera"]))
     }
 

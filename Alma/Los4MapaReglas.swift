@@ -31,10 +31,21 @@ enum Los4MapaReglas {
         guard let a else { return "" }
         if let p = a["pide"] as? [String: Any] { let q = sinPunto(s(p["que"])); return q.isEmpty ? "Necesita tu sí" : "Necesita tu sí: " + q }
         if let p = a["pausa"] as? [String: Any] { let t = sinPunto(s(p["aviso"])); return t.isEmpty ? "Te toca a ti" : "Te toca a ti: " + t }
-        if a["compra"] != nil || s(a["espera"]) == "pago" { return "Necesita tu sí para pagar" }
+        // Una compra es solo un diccionario: `compra: null` llega como NSNull, que no es nil (Juan, 17-dic-2026: los cuatro
+        // «pedían pagar» a la vez). El pago dice qué se paga, cuánto y dónde (Los4PantallaReglas.detallePago).
+        if let c = a["compra"] as? [String: Any] { let d = pagoDetalle(c); return "Necesita tu sí para pagar" + (d.isEmpty ? "" : ": " + d) }
+        if s(a["espera"]) == "pago" { return "Necesita tu sí para pagar" }
         if s(a["espera"]) == "aprobacion" { return "Necesita tu sí" }
         if s(a["espera"]) == "persona" { return "Espera algo de ti" }
         return ""
+    }
+
+    /// «Lámpara · US$ 14 · en tienda.com» (la misma que Los4PantallaReglas.detallePago y pagoDetalle del Hub).
+    static func pagoDetalle(_ c: [String: Any]) -> String {
+        let m = (c["monto"] as? NSNumber)?.doubleValue ?? 0, mon = s(c["moneda"]).isEmpty ? "USD" : s(c["moneda"])
+        let cifra = m == m.rounded() ? String(Int(m)) : String(format: "%.2f", m)
+        return [sinPunto(s(c["que"])), m > 0 ? (mon == "USD" ? "US$" : mon) + " " + cifra : "", s(c["sitio"]).isEmpty ? "" : "en " + s(c["sitio"])]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private static let deParte: [String: Estado] = ["hecha": .listo, "cerrada": .listo, "tomada": .trabaja, "trabada": .trabaja, "libre": .cola]

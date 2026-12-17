@@ -175,8 +175,8 @@ struct ContentView: View {
                 guard !CreatorReglas.esCreator(nav.web.url) else { llamadaOculta = true; return }   // ya lo ve en el navegador
                 llamadaOculta = true; creator = true
             }
-            // Sesiones de los 4 (SesionesVista.swift): las cuatro pestañas de agente; iPad mosaico, iPhone tarjetas.
-            .background { Color.clear.fullScreenCover(isPresented: $sesiones) { SesionesVista() } }
+            // Sesiones de los 4 (SesionesVista.swift): Los 4 en burbujas sobre el inicio, que queda detrás velado (Lo que pienso).
+            .background { Color.clear.fullScreenCover(isPresented: $sesiones) { SesionesVista(inicioDetras: nav.enInicio) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirSesiones)) { n in abrirLos4(n) }
     }
 
