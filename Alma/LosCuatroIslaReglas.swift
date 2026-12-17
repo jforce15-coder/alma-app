@@ -265,7 +265,7 @@ enum LosCuatroIslaReglas {
 
     /// El aro que dice el estado de uno en la fila (Hub js/alma-isla.js, .isla4.fila .aro): alrededor de su mini universo
     /// lleva un aro fino a Aro.aire pt de su borde; trabajando, de su color; trabado, ámbar y quieto; «te toca a ti», durazno
-    /// y late (crece a Aro.crece y se apaga en Aro.late s); apagado, sin aro y el círculo tenue (Aro.tenue).
+    /// y late (crece a Aro.crece y se apaga en Aro.late s); apagado, sin aro y su dibujo entero (Juan, 17-dic-2026: «como apagados… no debería ser así»): tenue ya no se usa en la fila.
     enum Aro: Equatable {
         case ninguno, trabajando, trabado, teToca
 
