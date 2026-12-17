@@ -40,6 +40,17 @@ enum RocaPulso {
         return min(1, base + 0.45 * nivel(n))
     }
 
+    /// UNA SOLA CARA (Juan, 17-dic-2026): el parpadeo de los ojos de la roca, la misma cuenta que rocaCaraPose de la web
+    /// (js/sa-nav.js): cada RocaTokens.Ojos.parpadeo s se cierran un momento (dura s) hasta Ojos.cierra del ojo. Devuelve
+    /// cuánto están cerrados (0 = abiertos). Con «Reducir movimiento» o un reloj inválido, abiertos y quietos.
+    static func parpadeo(_ t: Double, quieto: Bool) -> Double {
+        let O = RocaTokens.Ojos.self
+        guard !quieto, t.isFinite, O.parpadeo > 0, O.dura > 0 else { return 0 }
+        var ph = (t + O.parpadeo / 2).truncatingRemainder(dividingBy: O.parpadeo)
+        if ph < 0 { ph += O.parpadeo }
+        return ph < O.dura ? O.cierra * sin(Double.pi * ph / O.dura) : 0
+    }
+
     /// Escala total que se ve sin la gelatina (para revisar que nunca se achica de más ni crece sin voz).
     static func total(_ t: Double, nivel n: Double, enLlamada: Bool, quieto: Bool) -> Double {
         respira(t, enLlamada: enLlamada, quieto: quieto) * voz(n)

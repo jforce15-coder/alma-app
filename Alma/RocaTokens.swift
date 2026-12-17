@@ -102,6 +102,14 @@ enum RocaTokens {
                                     trazo: 0.0, recorte: nil, ancho: 0.22,
                                     comandos: [.m(12.0, 2.5), .c(12.4, 7.1, 13.6, 8.7, 19.0, 10.0), .c(13.6, 11.3, 12.4, 12.9, 12.0, 19.5), .c(11.6, 12.9, 10.4, 11.3, 5.0, 10.0), .c(10.4, 8.7, 11.6, 7.1, 12.0, 2.5), .z])
     static let destelloColor: UInt32 = 0xCBC4BC, destelloChico = 0.3
+
+    // Una sola cara (Juan, 17-dic-2026): los dos ojos redondos de la roca oficial en reposo (rocaCaraPose de la web), en
+    // fracción del radio de la piedra (y negativo = arriba), con su color y su parpadeo (cada «parpadeo» s, dura «dura» s).
+    enum Ojos {
+        static let x: CGFloat = 0.2701, y: CGFloat = -0.3094, r: CGFloat = 0.0886
+        static let color: UInt32 = 0xAAA198
+        static let parpadeo = 5.5, dura = 0.17, cierra = 0.85
+    }
 }
 
 /// Un glifo de la roca (logo, monograma o destello) en su caja SVG.

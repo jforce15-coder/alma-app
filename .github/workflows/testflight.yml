@@ -359,14 +359,14 @@ jobs:
             echo "::warning::No pude leer los tokens de la roca del Hub (privado y sin HUB_LECTURA): no comparo los tokens de la app esta vez."
           fi
           # La roca nunca se vuelve destello (Juan, 4-dic-2026: «Ese icono de sparkle ya no lo vamos a tener ahí… iniciar la
-          # llamada no debe interrumpir lo que se está mostrando»): la piedra lleva siempre su logo, también hablando o en
+          # llamada no debe interrumpir lo que se está mostrando»): la piedra lleva siempre su cara, también hablando o en
           # llamada. El destello (Destello) solo es la marca ✦ «lo hizo Alma»; en la web, la X del estado 2 del menú.
           if grep -nE 'DestelloRoca|Destello\(\)|haciendo|hace \?' Alma/RocaAlma.swift || grep -rn 'RocaAlma(.*haciendo:' Alma; then
-            echo "::error file=Alma/RocaAlma.swift::La roca no lleva destello: al llamar o hablar sigue con su logo (glifo). El destello solo es la marca ✦ «lo hizo Alma» (Destello) fuera de la roca."; exit 1
+            echo "::error file=Alma/RocaAlma.swift::La roca no lleva destello: al llamar o hablar sigue con su cara (glifo: los ojos de OjosAlma). El destello solo es la marca ✦ «lo hizo Alma» (Destello) fuera de la roca."; exit 1
           fi
           # Un solo objeto (Juan, 4-dic-2026): el tamaño, el estirón y el aplastón van sobre la roca entera (halo + piedra +
           # cara), nunca sobre una capa suelta.
-          if perl -0ne 'exit((/^\s*(brillo|piedra(\([^\n]*\))?|brilloInterno\([^\n]*\)|LogoAlma\([^\n]*\))\s*(\n\s*)?\.(scaleEffect|rotationEffect)\(/m) ? 0 : 1)' Alma/RocaAlma.swift; then
+          if perl -0ne 'exit((/^\s*(brillo|piedra(\([^\n]*\))?|brilloInterno\([^\n]*\)|LogoAlma\([^\n]*\)|OjosAlma\([^\n]*\))\s*(\n\s*)?\.(scaleEffect|rotationEffect)\(/m) ? 0 : 1)' Alma/RocaAlma.swift; then
             echo "::error::La roca es un solo objeto: pon scaleEffect y rotationEffect sobre el ZStack de la roca entera (halo, piedra y cara juntos), no sobre una capa."; exit 1
           fi
           # Un solo brillo interno (Juan, 4-dic-2026: «nunca los glow internos van a ser adicionales: siempre el del botón roca,
@@ -380,6 +380,21 @@ jobs:
           fi
           if grep -rn -A3 'RocaAlma(diametro' Alma IslaAlma TecladoAlma | grep -E '\.(overlay|shadow|blur|brightness|blendMode)\('; then
             echo "::error::Nada de luz extra sobre la roca (overlay, sombra, blur, brillo): tiñe su brillo interno con RocaAlma(luzColor:)."; exit 1
+          fi
+          # UNA SOLA CARA (Juan, 17-dic-2026: «no estás usando Alma Roca, el oficial, el que está en la pantalla de inicio.
+          # Tenemos que siempre usar el oficial. No podemos tener pantallas con un alma distinta»): la cara de la roca son los
+          # ojos redondos de la roca del inicio (OjosAlma, con RocaTokens.Ojos de roca.json), nunca las dos Λ ni el logo.
+          # Para poner a Alma en una pantalla, RocaAlma(diametro:) (glifo: false = lisa). Lista cerrada de excepciones:
+          #   · Alma/Portal.swift: el logo ΛLMΛ del portal a pantalla completa (como el de la web) y el monograma que respira
+          #     mientras la página tapada carga (Transición de página, Juan 12-dic-2026): no van sobre una roca.
+          if ! grep -q 'if glifo { OjosAlma(diametro: diametro' Alma/RocaAlma.swift || grep -nE '^[^/]*(LogoAlma|GlifoVista)\(' Alma/RocaAlma.swift | grep -v -e 'struct ' -e 'GlifoVista(g: g, ancho: diametro \* g.ancho'; then
+            echo "::error file=Alma/RocaAlma.swift::La cara de la roca son los ojos redondos del inicio: en piedra va «if glifo { OjosAlma(diametro: diametro, t: t, quieto: quieto) }», nunca LogoAlma ni las dos Λ."; exit 1
+          fi
+          if grep -rnE --include='*.swift' '^[^/]*(LogoAlma\(|GlifoVista\(|RocaTokens\.(monograma|logoCompleto)\b)' Alma IslaAlma | grep -v -e '^Alma/RocaAlma.swift:' -e '^Alma/RocaTokens.swift:' -e '^Alma/Portal.swift:'; then
+            echo "::error::Esa pantalla dibuja su propia cara de Alma (el logo o las dos Λ). Usa RocaAlma(diametro:): su cara son los ojos redondos del inicio (OjosAlma), la misma de la web."; exit 1
+          fi
+          if grep -rnE --include='*.swift' '^[^/]*struct [A-Za-z]*(Ojos|Cara)[A-Za-z]*: (View|Shape)' Alma IslaAlma | grep -v '^Alma/RocaAlma.swift:[0-9]*:struct OjosAlma: View'; then
+            echo "::error::Solo OjosAlma (en Alma/RocaAlma.swift) dibuja la cara de Alma: no hagas otra vista de ojos o de cara; pon RocaAlma(diametro:)."; exit 1
           fi
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Pruebas/RocaPulso/main.swift -o /tmp/roca-pulso
           /tmp/roca-pulso
