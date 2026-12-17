@@ -581,6 +581,7 @@ enum SesionesReglas {
             }
         case "trabado": return "Trabado"
         case "terminado": return "Terminó"
+        case "apagado": return "Se apagó"   // la hora se acabó a medias (Hub #1800): nunca «Libre» con trabajo a medio hacer
         default: return "Libre"
         }
     }
