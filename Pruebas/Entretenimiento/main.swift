@@ -23,5 +23,17 @@ if case .abrir(_, let siNo)? = E.hacer("netflix") { revisa(siNo.host == "apps.ap
 if case .abrir(_, let siNo)? = E.hacer("disneyplus") { revisa(siNo.host == "apps.apple.com", "sin la app de Disney+, la App Store") }
 revisa(E.Servicio.allCases.count == 6, "son los seis cuadros del pedido")
 
+// El buscador: solo el dominio del servicio, https, sin cuenta ni puerto
+revisa(E.busqueda("netflix", "https://www.netflix.com/search?q=Mi%20pel%C3%ADcula") != nil, "buscador: Netflix con su búsqueda abre")
+revisa(E.busqueda("disneyplus", "https://www.disneyplus.com/search?q=Mi%20pel%C3%ADcula") != nil, "buscador: Disney+ con su búsqueda abre")
+revisa(E.busqueda("rightnow", "https://app.rightnowmedia.org/") != nil, "buscador: RightNow su biblioteca")
+revisa(E.busqueda("netflix", "https://www.disneyplus.com/search?q=x") == nil, "buscador: el enlace de otro servicio no")
+revisa(E.busqueda("netflix", "http://www.netflix.com/search?q=x") == nil, "buscador: sin https no")
+revisa(E.busqueda("netflix", "https://www.netflix.com.otro.io/search?q=x") == nil, "buscador: un dominio parecido no")
+revisa(E.busqueda("netflix", "https://alguien@www.netflix.com/") == nil, "buscador: con cuenta en el enlace no")
+revisa(E.busqueda("netflix", "https://www.netflix.com:8443/") == nil, "buscador: con puerto no")
+revisa(E.busqueda("xbox", "https://www.xbox.com/es-ES/play") == nil && E.busqueda("iptv", "https://x.com") == nil, "buscador: Xbox e IPTV no van por aquí")
+revisa(E.busqueda("netflix", "") == nil, "buscador: sin enlace, lo del cuadro")
+
 if fallos > 0 { print("\(fallos) fallos"); exit(1) }
 print("Entretenimiento: todo bien")
