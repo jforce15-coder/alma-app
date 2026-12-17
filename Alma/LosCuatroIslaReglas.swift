@@ -203,18 +203,22 @@ enum LosCuatroIslaReglas {
     // Juan, 17-dic-2026: «el tamaño de los 4 fantásticos tiene que ser el mismo tamaño que usa Apple para sus botones cuando
     // están minimizados en las ventanas… El mismo» y «deberían de estar justo al lado del island bar… no deberían estar
     // abajo»). La misma regla que AlmaIslaReglas.fila del Hub, con los mismos números:
-    //   · Semaforo: los botones de ventana de Apple en reposo, un círculo de 12 pt con 8 pt entre uno y otro (20 pt de centro
+    //   · Semaforo: la medida de los botones de ventana de Apple en reposo, 12 pt con 8 pt entre uno y otro (20 pt de centro
     //     a centro), iguales en el iPhone y en el iPad. Es la ÚNICA medida de Los 4 descansando en la isla.
     //   · Al LADO de la isla, nunca dentro ni debajo: pegados a su derecha, afuera de lo negro, con Semaforo.hueco de aire y
     //     su mismo centro vertical. Solo las 4 esferas, sin texto (el estado se lee en el aro: Aro).
     //   · Lo que se toca no se achica: toque mide Semaforo.toque (44 pt) o más de alto, de la isla a la fila.
     //   · Si en este ancho no cabe, fila da nil y Los 4 descansan en su casa de siempre (casa).
 
-    /// La medida de los semáforos de Apple (Hub AlmaIslaReglas.SEMAFORO y FILA4.toque).
+    /// La medida de los semáforos de Apple (Hub AlmaIslaReglas.SEMAFORO y FILA4.toque). Se toma su tamaño, no su forma: cada
+    /// uno sigue siendo su mini universo con la chispa (LosCuatroIsla.enFila; Juan, 17-dic-2026: el aspecto de Los 4 solo lo
+    /// cambia él). chispa: la escala de LosCuatroIsla.punto con la que su nube (Chispa.R) mide punto de lado a lado, como
+    /// --i4-uni en el Hub.
     enum Semaforo {
         static let punto = 12.0
         static let hueco = 8.0
         static let toque = 44.0
+        static var chispa: Double { (punto / 2 / Chispa.R) / (5.5 * Num.tamano * Chispa.porRadio) }
     }
 
     struct Fila: Equatable {
@@ -258,7 +262,7 @@ enum LosCuatroIslaReglas {
         return !ap.simulada || ap.muesca
     }
 
-    /// El aro que dice el estado de uno en la fila (Hub js/alma-isla.js, .isla4.fila .aro): el círculo sólido de su color
+    /// El aro que dice el estado de uno en la fila (Hub js/alma-isla.js, .isla4.fila .aro): alrededor de su mini universo
     /// lleva un aro fino a Aro.aire pt de su borde; trabajando, de su color; trabado, ámbar y quieto; «te toca a ti», durazno
     /// y late (crece a Aro.crece y se apaga en Aro.late s); apagado, sin aro y el círculo tenue (Aro.tenue).
     enum Aro: Equatable {
