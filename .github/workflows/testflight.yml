@@ -1002,6 +1002,16 @@ jobs:
           grep -q 'Los4MapaReglas.arrancar(vista, ultimo: arranco' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::el arranque rápido lo decide Los4MapaReglas.arrancar (una vez por minuto)"; exit 1; }
           grep -q 'BotonLos4(web: nav.web)' Alma/ContentView.swift && grep -q 'Los4AyudaReglas.disponible(url:' Alma/ContentView.swift && grep -q 'Los4AyudaReglas.pedido(o, url: url' Alma/Los4AyudaVista.swift && grep -q 'evaluateJavaScript(Los4AyudaReglas.sondeo)' Alma/Los4AyudaVista.swift || { echo "::error file=Alma/Los4AyudaVista.swift::el botón Los 4 del navegador mira la página solo con Los4AyudaReglas.sondeo y manda solo Los4AyudaReglas.pedido (sin claves ni tarjetas)"; exit 1; }
           ! grep -n 'evaluateJavaScript(' Alma/Los4AyudaVista.swift | grep -v 'evaluateJavaScript(Los4AyudaReglas.sondeo)' || { echo "::error file=Alma/Los4AyudaVista.swift::la Tarjeta de ayuda no corre otro JavaScript en la página que el sondeo"; exit 1; }
+      # Tocar Los 4 en cualquier lado (Juan, 17-dic-2026; Hub glosario «Pregunta de Los 4»): quietos abren una pestaña nueva
+      # con la Pregunta de Los 4 y «Navega con la voz» a la vista; trabajando, trabados o esperando a Juan, sus pestañas. Lo
+      # pedido se reparte entre navegar y tarea (a Los 4, modo tarea) en una sola regla, y nada con claves ni tarjetas va al Hub.
+      - name: Probar tocar Los 4
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/Los4AyudaReglas.swift Alma/Los4ToqueReglas.swift Pruebas/Los4Toque/main.swift -o /tmp/los4toque
+          /tmp/los4toque
+          grep -q 'Los4ToqueReglas.destino(SesionesAgentes.shared.vista' Alma/ContentView.swift && grep -q 'PreguntaLos4Vista {' Alma/ContentView.swift && grep -q '"toque": true' Alma/Puente.swift || { echo "::error file=Alma/ContentView.swift::el toque de Los 4 decide con Los4ToqueReglas.destino (una sola regla) y abre la Pregunta de Los 4 (PreguntaLos4Vista)"; exit 1; }
+          grep -q 'R.clasificar(t, pareceSecreto: Los4AyudaReglas.pareceSecreto)' Alma/PreguntaLos4Vista.swift && grep -q 'R.pedido(x, pareceSecreto: Los4AyudaReglas.pareceSecreto)' Alma/PreguntaLos4Vista.swift || { echo "::error file=Alma/PreguntaLos4Vista.swift::la Pregunta de Los 4 manda solo Los4ToqueReglas.pedido (sin claves ni tarjetas)"; exit 1; }
       # Archivar en la isla (Hub Decisión 061): un pedido resuelto vuela como destello a la isla de Los 4 (lo dibuja el inicio);
       # el iPhone lo siente con un toque suave por destello, como mucho 3 y nunca más de 3 en un segundo.
       - name: Probar Archivar en la isla

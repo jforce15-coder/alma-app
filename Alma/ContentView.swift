@@ -53,6 +53,7 @@ struct ContentView: View {
     @ObservedObject private var tarjeta = TarjetaDatos.shared
     /// La Macro (Macro.swift): la franja del recorrido, arriba del navegador; sigue aunque la llamada termine.
     @ObservedObject private var macro = Macro.shared
+    @ObservedObject private var pregunta = PreguntaLos4.shared   // la Pregunta de Los 4 (PreguntaLos4Vista.swift)
     /// La roca de Alma del navegador: la misma de las web apps, en una capa encima de la página.
     @StateObject private var roca = RocaNavegador()
     @State private var llamadaOculta = false
@@ -176,7 +177,7 @@ struct ContentView: View {
             }
             // Sesiones de los 4 (SesionesVista.swift): las cuatro pestañas de agente; iPad mosaico, iPhone tarjetas.
             .background { Color.clear.fullScreenCover(isPresented: $sesiones) { SesionesVista() } }
-            .onReceive(NotificationCenter.default.publisher(for: .abrirSesiones)) { _ in llamadaOculta = true; sesiones = true }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirSesiones)) { n in abrirLos4(n) }
     }
 
     /// Diagnóstico: el del anillo y el Explorador del estabilizador (Estabilizador.swift); aparte para que el compilador no se tarde de más.
@@ -323,6 +324,16 @@ struct ContentView: View {
     /// La Isla simulada libre fuera del inicio: la página baja lo que ella ocupa arriba (AlmaEnIslaReglas.banda), nunca la tapa.
     private var bandaIsla: CGFloat { barritaNativa ? AlmaEnIslaReglas.banda(islaAparato) : 0 }
     /// Fuera del inicio y de las páginas que pintan su propia isla (la Sala, Pagar), la Isla simulada la pone la app.
+    /// Tocar Los 4 (Juan, 17-dic-2026): quietos → una pestaña nueva con la Pregunta de Los 4; si no, sus pestañas.
+    /// Sin «toque» (un botón «Sesiones» explícito o la isla de iOS), siempre sus pestañas.
+    private func abrirLos4(_ n: Notification) {
+        llamadaOculta = true
+        let toque = (n.userInfo?["toque"] as? Bool) == true
+        if toque && Los4ToqueReglas.destino(SesionesAgentes.shared.vista, teToca: TeToca.shared.aviso != nil) == .pregunta {
+            nav.nuevaPestana(); pregunta.abrir()
+        } else { sesiones = true }
+    }
+
     private var barritaNativa: Bool { !nav.enInicio && !AlmaEnIslaReglas.paginaConIsla(nav.direccion) }
 
     /// De qué tamaño vive Alma en la isla ahora (nil: no vive ahí).
@@ -518,8 +529,14 @@ struct ContentView: View {
                     .padding(.bottom, conPestanita ? 40 : (barraVisible ? 76 : 0))   // la roca de abajo queda encima de la pestañita y de la barra, nunca sobre ellas
                     .opacity(nav.esSpacio || islaModo != nil ? 0 : 1)
                     .allowsHitTesting(!nav.esSpacio && islaModo == nil)
+                // La Pregunta de Los 4 (Los4ToqueReglas): encima de la página nueva y debajo de «Navega con la voz», que sigue a la vista.
+                if pregunta.abierta && !nav.enInicio {
+                    PreguntaLos4Vista { sesiones = true }
+                        .zIndex(1)
+                }
                 // «Navega con la voz» en el lugar del obturador de la Cámara (NavegadorVoz.swift; Hub Decisión 084).
                 BotonNavegaVoz()
+                    .zIndex(2)
                 // Alma en la isla (Hub Decisión 059): arriba, encima de la franja; tocarla es tocar la roca.
                 if let ap = islaAparato, let m = islaModo {
                     AlmaEnIslaVista(modo: m, ap: ap, titulo: nav.titulo) { n in tocaron(n) }

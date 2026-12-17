@@ -202,7 +202,10 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             }
             if let h = d["hora"] as? Bool { NotificationCenter.default.post(name: .islaHora, object: h) }
         case "sesiones":   // Los 4 → «Sesiones de los 4» (SesionesVista.swift): las cuatro pestañas de agente, pantalla nativa
-            NotificationCenter.default.post(name: .abrirSesiones, object: nil)
+            // toque = 1: los tocaron en la barra o en la isla; ContentView decide con Los4ToqueReglas.destino (quietos → la
+            // Pregunta de Los 4). Sin toque (un botón «Sesiones» explícito), siempre sus pestañas.
+            let toque = (d["toque"] as? NSNumber)?.intValue == 1
+            NotificationCenter.default.post(name: .abrirSesiones, object: nil, userInfo: toque ? ["toque": true] : nil)
         case "spotify":   // Ajustes → Música → «Spotify en la app» (SpotifyVista.swift): qué suena, los mandos y cómo conectarlo
             NotificationCenter.default.post(name: .abrirSpotify, object: nil)
         case "ordenar":   // Ajustes → «Ordenar el teléfono» (OrdenarVista.swift): fotos y archivos; nada sale del teléfono.
