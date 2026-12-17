@@ -298,7 +298,7 @@ enum OrdenarEscenaReglas {
         /// «Para revisar», a la derecha de la mesa.
         var revisar: P { P(ancho - min(70, ancho * 0.16) * esc, mesa.y + 4) }
         var radio: Double { min(52, max(34, min(ancho, alto) * 0.1)) }
-        /// Dónde está la roca oficial del inicio (RocaNavegador, en la escena), si está: desde ahí da las órdenes (Juan,
+        /// Dónde está la roca oficial (RocaAlma, abajo a la derecha de la hoja; en la escena), si está: desde ahí da las órdenes (Juan,
         /// 17-dic-2026: «siempre hay que usar la Alma Roca oficial»). nil: abajo al centro, como antes.
         var almaFuera: P? = nil
         /// Abajo al centro: el lugar de siempre (con él se reparten las filas de carpetas, esté donde esté la roca).

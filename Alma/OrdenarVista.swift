@@ -65,7 +65,7 @@ struct OrdenarVista: View {
             }
             .background { if noche { FondoNocheOrdenar() } else { FondoAtardecer() } }
             .foregroundStyle(noche ? Color(hex: 0xFFFDFB) : Tinta.tinta)
-            // La roca oficial del inicio (la de las web apps), la misma en las tres pestañas: un toque, una orden de voz.
+            // La Alma oficial (RocaAlma, la misma cara de toda la app), en las tres pestañas: un toque, una orden de voz.
             .overlay { RocaOficialOrdenar(centro: $rocaEn) }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $revisando) {
@@ -148,7 +148,7 @@ struct EscenaOrdenarVista: View {
     /// Sobre el cielo de noche (Ordenar › Fotos con el diseño de Lo que pienso): letra clara y «Libera X GB» va aparte, al
     /// final de las tarjetas (OrdenFotosVista).
     var nocturna = false
-    /// Dónde está la roca oficial del inicio en la pantalla (RocaNavegador): Alma da las órdenes desde ahí.
+    /// Dónde está la roca oficial en la pantalla (RocaOficialOrdenar): Alma da las órdenes desde ahí.
     var rocaEn: CGPoint? = nil
     /// Arriba de las tarjetas (ya ordenado): la escena más baja, con una fila de carpetas.
     var compacta = false
@@ -252,8 +252,8 @@ struct EscenaOrdenarVista: View {
                     .frame(width: geo.size.width, height: geo.size.height + arriba)
                     .offset(y: -arriba)
                     .allowsHitTesting(false)
-                    // Alma da las órdenes desde la roca oficial del inicio (RocaNavegador, encima de toda la hoja de Ordenar):
-                    // aquí no se dibuja otra Alma.
+                    // Alma da las órdenes desde su roca oficial, abajo a la derecha de la hoja (RocaOficialOrdenar): aquí no
+                    // se dibuja otra.
                 }
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             }

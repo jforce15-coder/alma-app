@@ -6,8 +6,8 @@ import UIKit
 // Ordenar › Fotos con el diseño de Lo que pienso (Hub specs/2026-12-17-ordenar-por-carpetas, T1). Juan, 17-dic-2026: «usa la
 // segunda foto de referencia para que usemos ese mismo diseño en la página de las fotos… el objetivo no es eliminar
 // fotografías; eso va a ser una consecuencia del orden». Cielo de noche con burbujas que flotan (el fondo del inicio), título
-// serif, tarjetas claras con su punto y su chip (Propuesta · Tuya), botones de vidrio y la roca oficial del inicio
-// (RocaNavegador, la de las web apps), nunca un dibujo propio de Alma. Los 4 siguen ordenando arriba (EscenaOrdenarVista).
+// serif, tarjetas claras con su punto y su chip (Propuesta · Tuya), botones de vidrio y la Alma oficial (RocaAlma tal cual,
+// abajo a la derecha), nunca un dibujo propio. Los 4 siguen ordenando arriba (EscenaOrdenarVista).
 // Los cambios entran solo por CategoriasGuardadas.cambiar; la voz se escucha en el teléfono y se entiende con OrdenVozReglas.
 
 /// El cielo de noche de Lo que pienso con sus burbujas que flotan despacio (sin reloj propio: una animación de SwiftUI que se
@@ -433,26 +433,30 @@ struct TarjetaOrden: View {
     }
 }
 
-/// La roca oficial del inicio en la hoja de Ordenar (la de las web apps, por hub.spacioam.com/alma/roca.html; Juan,
-/// 17-dic-2026: «no podemos tener pantallas con un Alma distinta»), en una capa encima de toda la hoja: abajo a la derecha,
-/// como en Lo que pienso. Solo la roca recibe toques (RocaWebView); un toque escucha una orden de voz y brilla mientras escucha.
+/// La Alma oficial (RocaAlma, la misma cara de toda la app: Hub #1846 «una sola cara»; Juan, 17-dic-2026: «no podemos
+/// tener pantallas con un Alma distinta»), encima de toda la hoja de Ordenar, abajo a la derecha como en Lo que pienso. Un
+/// toque escucha una orden de voz; mientras escucha, se enciende como en una llamada.
 struct RocaOficialOrdenar: View {
-    @StateObject private var roca = RocaNavegador()
     @ObservedObject private var voz = OrdenVozEscucha.shared
     /// El centro de la roca en la pantalla (Los 4 reciben las órdenes de ahí).
     @Binding var centro: CGPoint?
+    static let diametro = RocaTokens.Tam.boton
 
     var body: some View {
         GeometryReader { geo in
+            let d = Self.diametro
+            let aqui = CGPoint(x: geo.size.width - 20 - d / 2, y: geo.size.height - 12 - d / 2)
             let o = geo.frame(in: .global).origin
-            RocaVista(web: roca.web)
-                .onAppear {
-                    roca.alToques = { _ in Task { @MainActor in OrdenVozEscucha.shared.alternar() } }
-                    roca.ir("br")
-                }
-                .onChange(of: roca.zona) { _, z in centro = z.width > 0 ? CGPoint(x: o.x + z.midX, y: o.y + z.midY) : nil }
-                .onChange(of: voz.estado) { _, e in roca.escuchar(e == .escuchando) }
+            Button { voz.alternar() } label: {
+                RocaAlma(diametro: d, enLlamada: voz.estado != .quieta)
+            }
+            .buttonStyle(.plain)
+            .frame(width: d, height: d)
+            .position(aqui)
+            .accessibilityLabel("Alma")
+            .accessibilityHint(voz.estado == .escuchando ? "Te está escuchando. Toca para terminar." : "Toca y dile cómo quieres tus categorías.")
+            .onAppear { centro = CGPoint(x: o.x + aqui.x, y: o.y + aqui.y) }
+            .onChange(of: geo.size) { _, _ in centro = CGPoint(x: o.x + aqui.x, y: o.y + aqui.y) }
         }
-        .ignoresSafeArea()
     }
 }
