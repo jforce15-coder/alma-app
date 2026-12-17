@@ -207,6 +207,8 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirOrdenar)) { n in
                 ordenarArranque = n.userInfo?["arranque"] as? CarpetaReglas.Arranque; llamadaOculta = true; ordenar = true
             }
+            // Progreso de cada pedido (ProgresoVista.swift): alma://progreso o el toque en un fijado de la isla; la llamada se baja.
+            .modifier(ProgresoHoja(llamadaOculta: $llamadaOculta))
     }
 
     /// Abre la Cámara. Con el botón del menú de dónde salir (el Morph: Moments v3, T8; Puente.swift), sin la subida de

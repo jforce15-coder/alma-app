@@ -74,6 +74,9 @@ extension AlmaApp {
         else if u.host?.lowercased() == "clubs" { NotificationCenter.default.post(name: .abrirClubs, object: nil) }   // Clubs (Alma/ClubsEnAlma.swift, Hub Decisión 067)
         else if ActividadReglas.esIsla(u) { IslaActividades.abrir(u, navegador) }   // un toque en la isla (Actividades en vivo, IslaAlma)
         else if OrdenarReglas.esPantalla(u) { NotificationCenter.default.post(name: .abrirOrdenar, object: nil) }   // Ordenar el teléfono (OrdenarVista.swift)
+        else if ProgresoReglas.esPantalla(u) {   // Progreso de cada pedido (ProgresoVista.swift): el toque en un fijado de la isla
+            NotificationCenter.default.post(name: .abrirProgreso, object: nil, userInfo: ProgresoReglas.idDe(u).map { ["id": $0] })
+        }
         // Alma como navegador por defecto (Juan, 17-dic-2026; PestanasReglas.entrante): un enlace web de otra app va directo a
         // esa dirección, en una pestaña nueva (o en la de Alma si es de Spacio AM). Llega solo si iOS tiene a Alma como
         // navegador por defecto (permiso com.apple.developer.web-browser, interruptor NAVEGADOR_POR_DEFECTO en testflight.yml).

@@ -98,6 +98,10 @@ struct Icono: View {
             AlmaViva(f: e.fondo, lado: lado)
         case "disco":
             DiscoHolo(giro: e.giro, lado: lado)
+        case "los4uno":
+            // Progreso de cada pedido (ProgresoReglas): el mini universo del de Los 4 que hace la etapa del fijado que toca.
+            ChispaIsla(i: e.progreso?.actual?.rol ?? 0, radio: Double(lado) / 4.4, trabaja: !e.listo)
+                .frame(width: lado, height: lado)
         default:
             Image(systemName: ActividadReglas.icono(tipo))
                 .font(.system(size: lado * 0.62, weight: .semibold))
@@ -148,6 +152,18 @@ struct Dato: View {
                 .frame(width: grande ? 56 : 42)
         case .los4:
             Los4Isla(f: e.fondo, giro: e.giro, p: grande ? .expandida : .compacta)
+        case .etapas:
+            if e.listo {
+                Image(systemName: "checkmark.circle.fill").font(.system(size: grande ? 22 : 16)).foregroundStyle(Isla.acento(e.color))
+            } else if grande {
+                Text(e.progreso?.actual?.etapa ?? "")
+                    .font(Tema.letra(TemaReglas.nota, .seminegrita)).foregroundStyle(Isla.acento(e.teToca ? ActividadReglas.coral : e.color))
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            } else {
+                Text("\(min(7, e.hechos + 1))/7").font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(Isla.acento(e.teToca ? ActividadReglas.coral : e.color))
+                    .contentTransition(.numericText())
+            }
         }
     }
 }
@@ -174,6 +190,8 @@ struct Minima: View {
             }
         case .reloj:
             RocaAlma(diametro: 16, fija: true).frame(width: 22, height: 22)
+        case .etapas:
+            Icono(tipo: tipo, e: e, lado: 20)
         case .los4:
             // Un solo círculo: Los 4 girando si trabajan; si descansan, Alma viva (IslaFondoReglas.piezas).
             if IslaFondoReglas.piezas(.minima, e.fondo?.modo ?? .reposo).derecha == .los4 {
@@ -228,6 +246,8 @@ struct Abajo: View {
                     .tint(Isla.color(e.color))
             case .reloj, .los4:
                 EmptyView()
+            case .etapas:
+                if let p = e.progreso { EtapasIsla(p: p) }
             }
             if let u = URL(string: e.enlace), let b = boton {
                 Link(destination: u) {
@@ -249,6 +269,7 @@ struct Abajo: View {
         case .llamada: return "Volver a la llamada"
         case .fondo: return e.fondo?.modo == .trabajando ? "Ver Los 4" : "Volver a Alma"
         case .limpieza: return nil
+        case .progreso: return "Ver su línea de tiempo"
         }
     }
 }
@@ -457,6 +478,39 @@ struct ChispaIsla: View {
             LosCuatroIsla.punto(&g, i, en: .zero, escala: pose)
         }
         .frame(width: CGFloat(radio * 4.4), height: CGFloat(radio * 4.4))
+    }
+}
+
+/// Progreso de cada pedido (ProgresoReglas; Hub Decisión 100): los fijados, cada uno con su línea de 7 puntos. Cada punto es
+/// el mini universo del de Los 4 que hace esa etapa (ChispaIsla, quieto: en la isla no hay reloj de animación); el que
+/// trabaja ahora es más grande, los que vienen son un aro tenue. El que toca en la rotación va resaltado.
+struct EtapasIsla: View {
+    let p: ProgresoReglas.Isla
+    var body: some View {
+        VStack(spacing: 6) {
+            ForEach(Array(p.items.enumerated()), id: \.offset) { k, it in
+                HStack(spacing: 8) {
+                    Text(it.corto).font(Tema.letra(TemaReglas.nota, k == p.turno ? .seminegrita : .medio))
+                        .foregroundStyle(k == p.turno ? Isla.tinta.principal : Isla.tenue).lineLimit(1).frame(width: 92, alignment: .leading)
+                    HStack(spacing: 0) {
+                        ForEach(Array(ProgresoReglas.puntos(n: it.n, hecho: it.hecho, desvio: it.desvio).enumerated()), id: \.offset) { i, q in
+                            ZStack {
+                                switch q {
+                                case .hecho: ChispaIsla(i: p.rol(i), radio: 2.2, trabaja: false)
+                                case .ahora: ChispaIsla(i: it.rol, radio: 3.6, trabaja: true)
+                                case .futuro: Circle().stroke(Isla.color(LosCuatroIsla.colores[p.rol(i)]).opacity(0.45), lineWidth: 1.2).frame(width: 6, height: 6)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .frame(height: 16)
+                }
+                .opacity(k == p.turno ? 1 : 0.7)
+            }
+        }
+        .animation(Isla.resorte, value: p)
+        .accessibilityElement(children: .combine)
     }
 }
 

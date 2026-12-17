@@ -10,6 +10,8 @@ import UIKit
 ///   · Lo que manda una página del Hub por el Puente ({ accion: "actividad" }): el Moment del día (5:00), la música de Alma
 ///     con el disco holográfico, Jam Studio En vivo · Grabando y la limpieza en curso.
 ///   · Ordenar el teléfono (OrdenarFotos): la limpieza de fotos con Los 4 y «2 473 de 8 300», mientras ordena.
+///   · Progreso de cada pedido (Juan, 17-dic-2026; Hub Decisión 100): los pedidos fijados en la Isla, con la etapa del que
+///     toca y el mini universo del de Los 4 que la hace; si hay varios, rotan (ProgresoReglas, ProgresoPedidos).
 ///   · Alma en segundo plano (Juan, 16-dic-2026): a la izquierda Alma viva, a la derecha Los 4 (fila o círculo girando).
 ///     Se empieza al irse Alma de la vista si el audio la mantiene viva; se quita al volver o al soltar el audio
 ///     (IslaFondoReglas).
@@ -58,12 +60,17 @@ final class IslaActividades {
         TeToca.shared.$aviso.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.encargo() }.store(in: &subs)
         VozNativa.shared.$estado.receive(on: DispatchQueue.main).sink { [weak self] e in self?.llamada(e) }.store(in: &subs)
         let nc = NotificationCenter.default
-        nc.publisher(for: UIApplication.didEnterBackgroundNotification).sink { [weak self] _ in self?.alFondo() }.store(in: &subs)
+        nc.publisher(for: UIApplication.didEnterBackgroundNotification).sink { [weak self] _ in
+            self?.alFondo()
+            // Progreso de cada pedido: con fijados vivos, la tarea de fondo los pone al día con la app cerrada.
+            Task { @MainActor in ProgresoPedidos.shared.programarFondo() }
+        }.store(in: &subs)
         // Alma en segundo plano: se empieza cuando Alma se va de la vista (la app todavía está en primer plano, como pide Apple).
         nc.publisher(for: UIApplication.willResignActiveNotification).sink { [weak self] _ in self?.fondo(alIrse: true) }.store(in: &subs)
         nc.publisher(for: .audioDeAlma).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.fondo() }.store(in: &subs)
         nc.publisher(for: UIApplication.didBecomeActiveNotification).sink { [weak self] _ in
             self?.encargo(); self?.llamada(VozNativa.shared.estado); self?.fondo(); self?.contar()
+            Task { @MainActor in ProgresoPedidos.shared.cargar(soloFijados: true) }   // los fijados en la Isla, al día
         }.store(in: &subs)
         vigia = Task { [weak self] in
             for await _ in ActivityAuthorizationInfo().activityEnablementUpdates {
@@ -163,6 +170,41 @@ final class IslaActividades {
         t.tolerance = 0.3
         RunLoop.main.add(t, forMode: .common)
         reloj = t
+    }
+
+    // MARK: - Progreso de cada pedido (los fijados en la Isla, ProgresoReglas; Hub Decisión 100)
+
+    private var fijados: [ProgresoReglas.Fijado] = []
+    private var lineaRoles: [Int] = []
+    private var relojProgreso: Timer?
+
+    /// Lo llama ProgresoPedidos cada vez que llegan los fijados del Hub (al fijar, al volver a la app, de fondo).
+    func progreso(_ f: [ProgresoReglas.Fijado], linea: [Int]) {
+        fijados = f; lineaRoles = linea
+        rotar()
+    }
+
+    /// La Actividad «progreso» con el fijado que toca (o se termina si no queda ninguno vivo). Con la app a la vista, un
+    /// reloj la hace rotar y quita el completado a su hora; con la app cerrada cambia en cada vuelta de la tarea de fondo
+    /// (las Actividades no corren bucles propios).
+    private func rotar() {
+        relojProgreso?.invalidate(); relojProgreso = nil
+        let ahora = Date(), colores = LosCuatroIsla.colores
+        guard let e = ProgresoReglas.actividad(fijados, ahora: ahora, linea: lineaRoles,
+                                               color: { colores[max(0, min(colores.count - 1, $0))] }) else {
+            if estados[.progreso] != nil || vivas[.progreso] != nil { terminar(.progreso, con: nil, ya: true) }
+            quitadas.remove(.progreso)
+            return
+        }
+        poner(.progreso, e)
+        let vivos = ProgresoReglas.vivos(fijados, ahora: ahora)
+        guard appActiva, vivos.count > 1 || vivos.contains(where: { $0.quitarEn != nil }) else { return }
+        let cada = ProgresoReglas.rotarCada
+        let prox = Date(timeIntervalSince1970: ((ahora.timeIntervalSince1970 / cada).rounded(.down) + 1) * cada)
+        let t = Timer(fire: prox.addingTimeInterval(0.05), interval: 0, repeats: false) { [weak self] _ in self?.rotar() }
+        t.tolerance = 0.5
+        RunLoop.main.add(t, forMode: .common)
+        relojProgreso = t
     }
 
     // MARK: - La llamada con Alma
