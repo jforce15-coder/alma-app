@@ -42,6 +42,10 @@ struct PreguntaLos4Vista: View {
                     }
                     .accessibilityLabel("Cerrar la pregunta")
                     Spacer()
+                    if R.tareasEstilo == .boton {
+                        botonTareas
+                        Spacer()
+                    }
                     ChispasLos4()
                 }
                 .padding(.top, 8)
@@ -49,13 +53,14 @@ struct PreguntaLos4Vista: View {
                 campo
                 if let r = respuesta { aviso(r) }
                 sugerenciasVista
-                tareasVista
+                if R.tareasEstilo == .seccion { tareasVista }
                 Spacer(minLength: 170)   // abajo, libre: ahí vive «Navega con la voz»
             }
             .padding(.horizontal, 20)
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity) }
             .scrollDismissesKeyboard(.interactively)
+            if R.tareasEstilo == .boton && verTareas { listaArriba }
         }
         .onAppear { cargarTareas() }
         .transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -153,6 +158,48 @@ struct PreguntaLos4Vista: View {
                 ForEach(L.prefix(6)) { t in tarjeta(t) }
             }
         }
+    }
+
+    /// B · Botón arriba (Juan, 17-dic-2026): en la barra de arriba, entre la X y Los 4; al tocarlo abre la lista encima.
+    private var botonTareas: some View {
+        Button { withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { verTareas.toggle() } } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "clock.arrow.circlepath").font(.system(size: 14, weight: .semibold))
+                Text("Tareas anteriores").font(.system(size: 14, weight: .semibold))
+                Image(systemName: verTareas ? "chevron.up" : "chevron.down").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12).frame(height: 36)
+            .background(Capsule().fill(Color(.secondarySystemBackground)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(tareas.map { R.resumen($0) } ?? "Cargando")
+    }
+
+    /// La lista del botón: una tarjeta que cae debajo de la barra, encima de la pregunta; tocar afuera la cierra.
+    private var listaArriba: some View {
+        ZStack(alignment: .top) {
+            Color.black.opacity(0.001).ignoresSafeArea()
+                .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { verTareas = false } }
+            ViewThatFits(in: .vertical) {   // del alto de sus tareas; si no caben, se desliza
+                listaTareas
+                ScrollView { listaTareas }
+            }
+            .frame(maxHeight: 440)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.systemBackground))
+                .shadow(color: .black.opacity(0.22), radius: 18, y: 10))
+            .padding(.horizontal, 20).padding(.top, 52)
+            .frame(maxWidth: 560)
+        }
+        .transition(.opacity.combined(with: .move(edge: .top)))
+    }
+
+    private var listaTareas: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(tareas.map { R.resumen($0) } ?? "Cargando…").font(.system(size: 13)).foregroundStyle(.secondary)
+            if let L = tareas { ForEach(L.prefix(6)) { t in tarjeta(t) } }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func tarjeta(_ t: R.Tarea) -> some View {
