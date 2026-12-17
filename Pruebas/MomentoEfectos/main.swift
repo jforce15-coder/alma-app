@@ -103,7 +103,7 @@ if let p = ps.first {
 revisa(E.alfaRadial(0.5) > E.alfaRadial(0.15) && E.alfaRadial(0.5) > E.alfaRadial(1.1), "se ve más entre el centro y la orilla")
 let s = E.poner(ps[3], t: 2, intensidad: .sutil).alfa, m = E.poner(ps[3], t: 2, intensidad: .medio).alfa, v = E.poner(ps[3], t: 2, intensidad: .visible).alfa
 revisa(s <= m && m <= v, "A sutil · B medio · C más visible")
-revisa(E.intensidad == .sutil, "de fábrica, sutil (Juan: «sutilmente visibles»)")
+revisa(E.intensidad == .sutil, "el polvo va sutil: Juan eligió A · Sutil (16-dic-2026)")
 revisa(E.vineta(0) == 0 && E.vineta(1) > E.vineta(0.6) && E.vineta(1, intensidad: .visible) <= 0.4, "la viñeta deja el centro claro y oscurece poco la orilla")
 revisa(E.polvo(E.golpe) == 0 && E.polvo(E.golpe + E.polvoEntra) == 1, "el polvo entra tras el golpe")
 revisa(E.polvo(4, soltadoHace: E.sale) == 0, "y se va al soltar")
