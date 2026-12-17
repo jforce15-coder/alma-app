@@ -794,10 +794,11 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         guard JSONSerialization.isValidJSONObject(cuerpo), let datos = try? JSONSerialization.data(withJSONObject: cuerpo) else { fin(nil); return }
         var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 20
         r.httpBody = datos
-        URLSession.shared.dataTask(with: r) { data, _, _ in
+        // jouleEstado (solo lee) se pide otra vez si Google no lo corrió; registro, latido y órdenes salen una vez (HubReintentoReglas).
+        HubReintento.pedir(r) { data, _, _ in
             let j = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             DispatchQueue.main.async { fin(j) }
-        }.resume()
+        }
     }
 
     // MARK: - Un Joule, dos aparatos

@@ -982,10 +982,11 @@ final class SesionesAgentes: ObservableObject {
             DispatchQueue.main.async { fin(nil) }; return
         }
         vigia.llaves(url: u, token: token, sesion: sesion)
-        URLSession.shared.dataTask(with: SesionesAgentes.peticion(u, token: token, sesion: sesion, cuerpo: cuerpo)) { data, _, _ in
+        // Una lectura (las Tareas anteriores) se pide otra vez si Google no la corrió; lo demás sale una vez (HubReintentoReglas).
+        HubReintento.pedir(SesionesAgentes.peticion(u, token: token, sesion: sesion, cuerpo: cuerpo)) { data, _, _ in
             let j = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             DispatchQueue.main.async { fin(j) }
-        }.resume()
+        }
     }
 
     /// La petición al Hub: la misma para el latido, los resultados y lo que contesta el vigía.
