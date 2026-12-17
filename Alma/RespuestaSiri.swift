@@ -32,6 +32,16 @@ final class AlmaDelegado: NSObject, UIApplicationDelegate {
         return true
     }
 
+    /// Un push de Alma con la app en segundo plano (el Hub lo manda con content_available, apps-script/pushapp.js): el aviso
+    /// va a la isla del iPhone con la forma B, en la Actividad en vivo de Alma que esté viva (IslaActividades.avisoDePush,
+    /// Hub Decisión 103). Con la app abierta no hace nada aquí: el mensaje lo toma la isla de la página.
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler fin: @escaping (UIBackgroundFetchResult) -> Void) {
+        let puso = IslaActividades.shared.avisoDePush(userInfo)
+        // La isla se pone al día en otra tarea (Activity.update): un momento antes de devolverle el turno a iOS.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { fin(puso ? .newData : .noData) }
+    }
+
     /// La ventana de Alma lleva la escena EscenaAlma (AccionRapida.swift): ahí llega la acción rápida «Cámara» del ícono.
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let c = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
