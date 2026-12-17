@@ -655,15 +655,18 @@ extension Navegador: WKNavigationDelegate {
         }
     }
 
-    /// El aviso de un sitio no seguro: el sitio, sus riesgos y qué no escribir; «Volver» o «Entrar de todos modos».
+    /// El aviso de un sitio no seguro a pantalla completa (Juan eligió la B, PaginaNoSeguraVista): el sitio, sus riesgos y qué
+    /// no escribir; «Volver a lo seguro» o «Entiendo los riesgos, entrar».
     private func preguntarSitio(_ j: SitioSeguroReglas.Juicio, _ u: URL, _ webView: WKWebView) {
-        let a = UIAlertController(title: SitioSeguroReglas.tituloAviso, message: SitioSeguroReglas.aviso(j), preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: SitioSeguroReglas.botonVolver, style: .cancel))
-        a.addAction(UIAlertAction(title: SitioSeguroReglas.botonEntrar, style: .destructive) { [weak self, weak webView] _ in
+        weak var vc: UIViewController?
+        let vista = PaginaNoSeguraVista(juicio: j, volver: { vc?.dismiss(animated: true) }, entrar: { [weak self, weak webView] in
             self?.sitiosPermitidos.insert(j.sitio)
-            webView?.load(URLRequest(url: u))
+            vc?.dismiss(animated: true) { webView?.load(URLRequest(url: u)) }
         })
-        Avisos.mostrar(a)
+        let h = UIHostingController(rootView: vista)
+        h.modalPresentationStyle = .fullScreen
+        vc = h
+        Avisos.mostrar(h)
     }
 
     /// Transición de página (Juan, 12-dic-2026): lo que tarda en cargar una página nueva lo tapa el círculo de Alma: sale de

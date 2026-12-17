@@ -93,9 +93,13 @@ enum SitioSeguroReglas {
     static func aviso(_ j: Juicio) -> String {
         "«\(j.sitio)» no es un sitio seguro. " + j.riesgos.joined(separator: " ") + " Si entras, no escribas ahí contraseñas, tarjetas ni datos personales."
     }
-    static let tituloAviso = "Este sitio no es seguro"
-    static let botonVolver = "Volver"
-    static let botonEntrar = "Entrar de todos modos"
+    // La pantalla del aviso: Juan eligió «B · Pantalla completa» en la prueba (17-dic-2026, banco «Página no segura»): tapa
+    // toda la página, con el sitio, sus riesgos y dos botones (PaginaNoSeguraVista.swift).
+    static let firma = "Find by ALMA te cuida"
+    static let tituloAviso = "Mejor no entres aquí"
+    static let notaAviso = "Si entras, no escribas contraseñas, tarjetas ni datos personales."
+    static let botonVolver = "Volver a lo seguro"
+    static let botonEntrar = "Entiendo los riesgos, entrar"
 
     /// ¿Hay que preguntar antes de abrir? Solo en una pestaña de navegar, en la página entera, si no es seguro y Juan no dijo
     /// ya que sí a ese sitio (el sí dura mientras la app sigue abierta). Las páginas de Spacio AM nunca preguntan.
