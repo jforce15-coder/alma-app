@@ -101,5 +101,17 @@ revisa(pp.hilo != AjustesNotif.hiloDeSiempre, "la prueba va en su propio hilo, n
 revisa(AjustesNotif.pruebaEn == 15 && AjustesNotif.textoPrueba == "Prueba: si Siri te lee esto, los anuncios funcionan.", "a los 15 s, con el texto que pidió Juan")
 revisa(AjustesNotif.pruebaDesdeHub > 0 && AjustesNotif.pruebaDesdeHub < AjustesNotif.pruebaEn, "la que pide el Hub web sale al llegar (iOS pide más de 0 s)")
 
+// MARK: - Dentro de la app, solo la isla (Juan, 17-dic-2026; Hub Decisión 099)
+
+revisa(!AjustesNotif.delSistemaConAppAbierta(deAlma: true), "con la app abierta, ninguna notificación de Alma sale del sistema (ni banner, ni sonido, ni lista): solo la isla")
+revisa(AjustesNotif.jsALaIsla.contains("SADestino.sinLeer()"), "el mensaje se le pasa a la isla del inicio (SADestino.sinLeer)")
+let fuenteNotif = (try? String(contentsOfFile: "Alma/Notificaciones.swift", encoding: .utf8)) ?? ""
+if !fuenteNotif.isEmpty {
+    let wp = fuenteNotif.components(separatedBy: "willPresent n: UNNotification").dropFirst().first ?? ""
+    let antesDeDar = wp.components(separatedBy: "dar([.banner").first ?? ""
+    revisa(antesDeDar.contains("delSistemaConAppAbierta(deAlma: true)") && antesDeDar.contains("fin([]); return"),
+           "willPresent corta con opciones vacías antes de cualquier banner (no se puede deshacer sin que falle)")
+}
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

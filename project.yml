@@ -207,9 +207,14 @@ targets:
           - location
           # El Ritmo de Ordenar (OrdenarRitmo.swift): de noche, con el iPhone cargando, Alma ordena sola lo nuevo (nunca borra).
           - processing
+          # Progreso de cada pedido (ProgresoVista.swift): con la app cerrada, iOS la despierta de vez en cuando (BGAppRefresh)
+          # para poner al día los pedidos fijados en la Isla.
+          - fetch
         # La tarea de noche del Ritmo de Ordenar: el mismo identificador que CarpetaReglas.tareaNoche (hay un check).
+        # La del Progreso de cada pedido: el mismo que ProgresoReglas.tareaFondo (hay un check).
         BGTaskSchedulerPermittedIdentifiers:
           - com.spacioam.alma.ordenar.noche
+          - com.spacioam.alma.progreso
         # Actividades en vivo (IslaActividades.swift): con esto Alma sale en la isla y en la pantalla bloqueada con la app cerrada.
         # El interruptor «Actividades en vivo» de Alma en Ajustes del iPhone es de la persona: la app solo lee si está encendido.
         NSSupportsLiveActivities: true
@@ -290,6 +295,8 @@ targets:
       - Alma/LosCuatroIslaReglas.swift
       - Alma/AlmaEnIslaReglas.swift
       - Alma/SesionesReglas.swift
+      # Progreso de cada pedido: los fijados con su línea de 7 puntos (ProgresoReglas.Isla).
+      - Alma/ProgresoReglas.swift
       - Alma/RocaAlma.swift
       - Alma/RocaTokens.swift
       - Alma/RocaPulso.swift

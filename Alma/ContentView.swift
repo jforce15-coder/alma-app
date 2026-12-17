@@ -182,7 +182,7 @@ struct ContentView: View {
 
     /// Diagnóstico: el del anillo y el Explorador del estabilizador (Estabilizador.swift); aparte para que el compilador no se tarde de más.
     private var conDiagnostico: some View {
-        conAlice
+        conProgreso
             .background { Color.clear.sheet(isPresented: $diagAnillo) { DiagnosticoAnilloVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirDiagnosticoAnillo)) { _ in diagAnillo = true }
             .background { Color.clear.sheet(isPresented: $estabilizador) { EstabilizadorVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
@@ -238,6 +238,12 @@ struct ContentView: View {
         guard clubs else { mapaCamino = true; return }
         clubs = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { mapaCamino = true }
+    }
+
+    /// Progreso de cada pedido (ProgresoVista.swift): alma://progreso o el toque en un fijado de la isla; la llamada se baja.
+    /// Aparte y no en conDiagnostico, que ya llega al tope del compilador.
+    private var conProgreso: some View {
+        conAlice.modifier(ProgresoHoja(llamadaOculta: $llamadaOculta))
     }
 
     /// Modo Alice (ModoAliceVista.swift, Hub #988): a pantalla completa; aparte para que el compilador no se tarde de más.
@@ -296,6 +302,8 @@ struct ContentView: View {
                 abrirChatOrbita()   // la app se abrió tocando una notificación
             }
             .onReceive(NotificationCenter.default.publisher(for: .abrirChatOrbita)) { _ in abrirChatOrbita() }
+            // Dentro de la app, los mensajes de Alma llegan solo por la isla (Hub Decisión 099): el inicio los vuelve a pedir.
+            .onReceive(NotificationCenter.default.publisher(for: .mensajeALaIsla)) { _ in if nav.esDominioSpacio { nav.web.evaluateJavaScript(AjustesNotif.jsALaIsla) } }
     }
 
     private var textoActivo: Bool { nav.campo != nil || nav.escribiendo }

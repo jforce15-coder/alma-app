@@ -33,6 +33,9 @@ enum ActividadReglas {
         /// Alma en segundo plano (Juan, 16-dic-2026): a la izquierda Alma viva, a la derecha Los 4 (en fila descansando, en
         /// círculo girando cuando trabajan). Lo decide IslaFondoReglas; la pone solo la app.
         case fondo
+        /// Los pedidos fijados en la Isla (Progreso de cada pedido, Hub Decisión 100): la etapa del que toca, con el mini
+        /// universo del de Los 4 que la hace; si hay varios, rotan. La pone solo la app (ProgresoReglas.actividad).
+        case progreso
 
         /// Las que puede poner una página del Hub. El encargo y la llamada los pone solo la app (los sabe ella).
         var dePagina: Bool { [.limpieza, .moment, .musica, .jam].contains(self) }
@@ -75,6 +78,8 @@ enum ActividadReglas {
         var enlace: String = ""
         /// Solo la de Alma en segundo plano: el aro de Alma, Los 4 y su forma (IslaFondoReglas.Fondo). nil en las demás.
         var fondo: IslaFondoReglas.Fondo? = nil
+        /// Solo la de los pedidos fijados (ProgresoReglas.Isla). nil en las demás.
+        var progreso: ProgresoReglas.Isla? = nil
     }
 
     /// El coral de Alma (Color.almaCoral): «Te toca a ti» y la llamada.
@@ -99,6 +104,8 @@ enum ActividadReglas {
         case reloj
         /// Los 4 (en fila o en círculo girando: IslaFondoReglas).
         case los4
+        /// La línea de 7 puntos del pedido fijado (ProgresoReglas.puntos).
+        case etapas
     }
 
     static func dato(_ t: Tipo) -> Dato {
@@ -108,6 +115,7 @@ enum ActividadReglas {
         case .moment: return .cuenta
         case .llamada: return .reloj
         case .fondo: return .los4
+        case .progreso: return .etapas
         }
     }
 
@@ -121,6 +129,7 @@ enum ActividadReglas {
         case .jam: return "record.circle"
         case .moment: return "camera.aperture"
         case .limpieza: return "bubbles.and.sparkles"
+        case .progreso: return "los4uno"
         }
     }
 
@@ -261,6 +270,8 @@ enum ActividadReglas {
         switch t {
         case .encargo: return ahora.addingTimeInterval(20 * 60)
         case .limpieza: return ahora.addingTimeInterval(60 * 60)
+        // Con la app cerrada la pone al día la tarea de fondo (ProgresoReglas.fondoCada); sin ella, se ve vieja a los 40 min.
+        case .progreso: return ahora.addingTimeInterval(40 * 60)
         case .moment: return fin ?? ahora.addingTimeInterval(5 * 60)
         case .musica: return ahora.addingTimeInterval(10 * 60)
         case .jam: return ahora.addingTimeInterval(15 * 60)
@@ -275,7 +286,7 @@ enum ActividadReglas {
         switch t {
         case .encargo, .limpieza: return 15 * 60
         case .jam: return 5 * 60
-        case .moment, .musica, .llamada, .fondo: return 0
+        case .moment, .musica, .llamada, .fondo, .progreso: return 0
         }
     }
 
@@ -291,6 +302,7 @@ enum ActividadReglas {
         case .encargo: return 60
         case .jam: return 50
         case .limpieza: return 40
+        case .progreso: return 55
         case .musica: return 30
         }
     }

@@ -110,8 +110,8 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
         conPermiso(pedir: n > 0) { UNUserNotificationCenter.current().setBadgeCount(max(0, n)) }
     }
 
-    /// Con la app abierta, la notificación igual se ve arriba (y suena). Si Alma la dice en voz alta, solo queda en la lista:
-    /// ni banner ni sonido, así nada se encima a su voz.
+    /// Con la app abierta, ninguna notificación de Alma sale del sistema: el mensaje llega por la isla (Juan, 17-dic-2026;
+    /// AjustesNotif.delSistemaConAppAbierta). Lo de abajo (banner según su tipo) queda por si esa regla cambia.
     func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification,
                                 withCompletionHandler fin: @escaping (UNNotificationPresentationOptions) -> Void) {
         // El fin de la cocción del Joule con la app abierta: suena la alarma de adentro, con «Parar» (CoccionJoule.swift).
@@ -120,6 +120,12 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
         // El fin de un Temporizador con Alma con la app abierta: «Parar» adentro (y el pitido si suena en el celular).
         if n.request.content.userInfo["temporizador"] is String { Temporizadores.shared.llegoElFin(); fin([]); return }
         if Companero.shared.callaAvisos { fin([]); return }   // iPad con el Modo compañero: ni banner ni sonido (Juan, 19-nov-2026)
+        // Dentro de la app, solo la isla (Juan, 17-dic-2026; AjustesNotif.delSistemaConAppAbierta): nada del sistema; el
+        // mensaje se le pasa a la isla del inicio. Va después del Joule y del Temporizador, que suenan adentro.
+        if !AjustesNotif.delSistemaConAppAbierta(deAlma: true) {
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .mensajeALaIsla, object: nil) }
+            fin([]); return
+        }
         // En una llamada (Juan, 27-nov-2026: «las notificaciones no deben cortar la llamada»): se ve, pero sin sonido.
         let callar = !MomentoAviso.puedeSonar(enLlamada: VozNativa.enLlamadaAhora)
         let dar: (UNNotificationPresentationOptions) -> Void = { o in var x = o; if callar { x.remove(.sound) }; fin(x) }
@@ -139,4 +145,6 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
 extension Notification.Name {
     /// Tocaron una notificación: ContentView abre su destino (la conversación, la tarjeta, el chat o el renglón).
     static let abrirChatOrbita = Notification.Name("alma.notif.abrirChat")
+    /// Llegó un mensaje de Alma con la app abierta: la isla del inicio lo toma (AjustesNotif.jsALaIsla).
+    static let mensajeALaIsla = Notification.Name("alma.notif.aLaIsla")
 }
