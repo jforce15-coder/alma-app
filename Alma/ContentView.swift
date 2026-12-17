@@ -177,14 +177,7 @@ struct ContentView: View {
             }
             // Sesiones de los 4 (SesionesVista.swift): las cuatro pestañas de agente; iPad mosaico, iPhone tarjetas.
             .background { Color.clear.fullScreenCover(isPresented: $sesiones) { SesionesVista() } }
-            .onReceive(NotificationCenter.default.publisher(for: .abrirSesiones)) { n in
-                llamadaOculta = true
-                // Tocar Los 4 (Juan, 17-dic-2026): quietos → una pestaña nueva con la Pregunta de Los 4; si no, sus pestañas.
-                if (n.userInfo?["toque"] as? Bool) == true,
-                   Los4ToqueReglas.destino(SesionesAgentes.shared.vista, teToca: TeToca.shared.aviso != nil) == .pregunta {
-                    nav.nuevaPestana(); pregunta.abrir()
-                } else { sesiones = true }
-            }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirSesiones)) { n in abrirLos4(n) }
     }
 
     /// Diagnóstico: el del anillo y el Explorador del estabilizador (Estabilizador.swift); aparte para que el compilador no se tarde de más.
@@ -280,7 +273,7 @@ struct ContentView: View {
     private var conRoca: some View {
         conIsla
             .overlay { karaokeMinimizado }   // la llamada con su pantalla abajo: el karaoke sigue junto a la roca
-            .onChange(of: nav.enInicio) { _, en in nav.mostrarBarra(); if en { pregunta.abierta = false }; if !en { nav.barraPedida = false; macro.pedirMejoras() } }   // al abrir el navegador: las directas a prueba (mejora continua T5)   // cada pantalla empieza con la barra a la vista
+            .onChange(of: nav.enInicio) { _, en in nav.mostrarBarra(); if !en { nav.barraPedida = false; macro.pedirMejoras() } }   // al abrir el navegador: las directas a prueba (mejora continua T5)   // cada pantalla empieza con la barra a la vista
             .onChange(of: nav.esSpacio) { _, s in roca.web.isHidden = s || islaModo != nil; if !s { roca.abajo(textoActivo) } }   // al salir: a tu lugar (por si la moviste en el inicio)
             // Con el teclado arriba (un cuadro de texto de la página o la barra), Alma va abajo al centro; al terminar, vuelve a su lugar.
             .onChange(of: textoActivo) { _, on in alma(abajo: on) }
@@ -331,6 +324,16 @@ struct ContentView: View {
     /// La Isla simulada libre fuera del inicio: la página baja lo que ella ocupa arriba (AlmaEnIslaReglas.banda), nunca la tapa.
     private var bandaIsla: CGFloat { barritaNativa ? AlmaEnIslaReglas.banda(islaAparato) : 0 }
     /// Fuera del inicio y de las páginas que pintan su propia isla (la Sala, Pagar), la Isla simulada la pone la app.
+    /// Tocar Los 4 (Juan, 17-dic-2026): quietos → una pestaña nueva con la Pregunta de Los 4; si no, sus pestañas.
+    /// Sin «toque» (un botón «Sesiones» explícito o la isla de iOS), siempre sus pestañas.
+    private func abrirLos4(_ n: Notification) {
+        llamadaOculta = true
+        let toque = (n.userInfo?["toque"] as? Bool) == true
+        if toque && Los4ToqueReglas.destino(SesionesAgentes.shared.vista, teToca: TeToca.shared.aviso != nil) == .pregunta {
+            nav.nuevaPestana(); pregunta.abrir()
+        } else { sesiones = true }
+    }
+
     private var barritaNativa: Bool { !nav.enInicio && !AlmaEnIslaReglas.paginaConIsla(nav.direccion) }
 
     /// De qué tamaño vive Alma en la isla ahora (nil: no vive ahí).

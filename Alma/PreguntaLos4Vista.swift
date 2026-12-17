@@ -52,6 +52,7 @@ struct PreguntaLos4Vista: View {
             .frame(maxWidth: 560)
         }
         .transition(.opacity.combined(with: .move(edge: .bottom)))
+        .onDisappear { pregunta.abierta = false }   // al volver al inicio se cierra: no reaparece en la próxima pestaña
     }
 
     @ViewBuilder private var cabeza: some View {
