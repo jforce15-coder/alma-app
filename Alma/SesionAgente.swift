@@ -70,6 +70,9 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         uc.addUserScript(WKUserScript(source: EnfoqueReglas.script + "\n;window.__almaEnfoque && window.__almaEnfoque.vigilar();",
                                       injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         uc.addUserScript(WKUserScript(source: LecturaPagina.jsVigia, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+        // La Base de Los 4 (Hub Decisión 083): «Seguir» y «Darla por hecha» desde alma/base-los4.html. El puente vive en el
+        // mundo de la página; solo cuenta si quien habla es la Base exacta del Hub (SesionesReglas.esBase), nunca otra página.
+        uc.add(PuenteDebil(self), contentWorld: .page, name: "almaBase")
         // Avisos de cookies (Juan, 13-dic-2026): la pestaña los acepta o cierra sola, sin despertar a Juan; nunca pagos,
         // cuentas, términos ni permisos (CookiesReglas.tocar). También en los marcos: muchos avisos viven en un iframe.
         uc.addUserScript(WKUserScript(source: CookiesReglas.js, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient))
@@ -154,6 +157,11 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     // MARK: - Pausa de privacidad
 
     func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) {
+        if m.name == "almaBase" {
+            guard m.frameInfo.isMainFrame, SesionesReglas.esBase(m.frameInfo.request.url ?? web.url), let a = SesionesReglas.accionBase(m.body) else { return }
+            SesionesAgentes.shared.base(rol, a)
+            return
+        }
         if m.name == "almaEnfoque", m.frameInfo.isMainFrame, let d = m.body as? [String: Any] {
             visto = EnfoqueReglas.Visto(motivo: d["motivo"] as? String ?? "", paso: d["paso"] as? String ?? "")
             revisarPrivada()
@@ -742,6 +750,11 @@ final class SesionesAgentes: ObservableObject {
     @Published private(set) var vista: [String: Any] = [:]
     @Published private(set) var tuyo = false
     @Published private(set) var conectado = false
+    /// Cómo va la conexión con el Hub (SesionesReglas.conexion): un latido lento no es «Sin conexión».
+    @Published private(set) var conexion: SesionesReglas.Conexion = .bien
+    /// Lo que contestó el Hub cuando dijo que no (p. ej. no es el administrador principal).
+    @Published private(set) var errorHub: String?
+    private var fallos = 0
     private(set) var pestanas: [SesionesReglas.Rol: PestanaAgente] = [:]
     private var reloj: Timer?
     private var cada: TimeInterval = SesionesReglas.latidoQuieto
@@ -805,6 +818,10 @@ final class SesionesAgentes: ObservableObject {
         hub(b) { [weak self] j in
             guard let self else { return }
             self.latiendo = false
+            let negado = (j?["ok"] as? Bool) == false
+            self.fallos = j == nil ? self.fallos + 1 : 0
+            self.conexion = SesionesReglas.conexion(fallos: self.fallos)
+            self.errorHub = negado ? (j?["error"] as? String ?? "El Hub dijo que no.") : nil
             self.conectado = (j?["ok"] as? Bool) == true
             self.cada = SesionesReglas.cada((j?["cada"] as? NSNumber)?.doubleValue)
             if let v = j?["vista"] as? [String: Any] { self.vista = v; self.arrancarSiToca() }
@@ -812,8 +829,8 @@ final class SesionesAgentes: ObservableObject {
             for p in (j?["pasos"] as? [[String: Any]]) ?? [] { self.correr(p) }
             self.pantalla(SesionesReglas.despierta(tuyo: self.tuyo, activos: (j?["activos"] as? Bool) == true,
                                                    corriendo: self.pestanas.values.contains { $0.corriendo }, cada: self.cada))
-            // Sin conexión, 20 s; si el Hub dice que no (no es el administrador principal), cada 5 min.
-            self.programar(j == nil ? 20 : (j?["ok"] as? Bool) == false ? 300 : self.cada)
+            // Tras un fallo, pronto (3 s, 8 s) y después 20 s; si el Hub dice que no (no es el principal), cada 5 min.
+            self.programar(SesionesReglas.reintento(fallos: self.fallos, negado: negado, cada: self.cada))
         }
     }
 
@@ -894,6 +911,22 @@ final class SesionesAgentes: ObservableObject {
     func listo(_ rol: SesionesReglas.Rol) {
         pestanas[rol]?.listo()
         hub(["op": "listo", "rol": rol.rawValue]) { [weak self] j in if let v = j?["vista"] as? [String: Any] { self?.vista = v } }
+    }
+    /// «Reiniciar» en la tarjeta del agente (Hub Decisión 083): guarda lo que tenía, su pestaña va a la Base y su carril
+    /// queda libre para lo siguiente. fin: el motivo si el Hub dijo que no, o nil.
+    func reiniciar(_ rol: SesionesReglas.Rol, _ fin: @escaping (String?) -> Void = { _ in }) {
+        hub(["op": "reiniciar", "rol": rol.rawValue]) { [weak self] j in
+            if let v = j?["vista"] as? [String: Any] { self?.vista = v }
+            self?.refrescar()
+            fin((j?["ok"] as? Bool) == true ? nil : ((j?["error"] as? String) ?? "Sin conexión con el Hub: prueba otra vez."))
+        }
+    }
+    /// «Seguir» o «Darla por hecha» desde la Base (la pestaña del agente).
+    func base(_ rol: SesionesReglas.Rol, _ a: SesionesReglas.AccionBase) {
+        hub(["op": "base", "rol": rol.rawValue, "que": a.que.rawValue, "pedido": a.pedido, "parte": a.parte]) { [weak self] j in
+            if let v = j?["vista"] as? [String: Any] { self?.vista = v }
+            self?.refrescar()
+        }
     }
     /// El sí o el no de Juan a lo que pidió un agente (un borrado de fotos): el Hub pone el permiso, nunca el agente.
     func permiso(_ rol: SesionesReglas.Rol, si: Bool) {

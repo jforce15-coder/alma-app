@@ -77,6 +77,7 @@ do {
     revisa(S.historial(["1", "2", "3", "4", "5", "6", "7"]).count == 5, "el historial muestra las últimas 5 cosas")
     revisa(S.minimiza(arrastre: -150, velocidad: 0) && S.minimiza(arrastre: -20, velocidad: -1000) && !S.minimiza(arrastre: -40, velocidad: -100), "deslizar hacia arriba minimiza")
     revisa(S.estado("durmiendo", espera: "aprobacion", pausa: false) == "Espera tu sí" && S.estado("trabajando", espera: "", pausa: true) == "Te toca a ti", "la pastilla de estado")
+revisa(S.estado("apagado", espera: "", pausa: false) == "Se apagó", "apagado a medias no dice Libre")
 }
 
 // La historia de cada agente (Juan, 13-dic-2026: «no queda claro cuál es el primero y cuál es el último»)
@@ -236,6 +237,19 @@ do {
     let ya = S.conLectura(["ok": false, "error": "Esperé 10 s y no apareció «x».", "texto": "viejo"], ["texto": "nuevo"])
     revisa((ya["texto"] as? String) == "viejo", "conLectura no pisa un texto que ya venía")
     revisa(NSDictionary(dictionary: S.conLectura(no, nil)).isEqual(to: no), "sin lectura, el resultado sale igual")
+}
+
+// La conexión y la Base de Los 4 (Hub Decisión 083, 17-dic-2026).
+do {
+    revisa(S.conexion(fallos: 0) == .bien && S.conexion(fallos: 1) == .reconectando && S.conexion(fallos: 2) == .sin && S.conexion(fallos: 9) == .sin, "un latido lento dice «Reconectando…»; «Sin conexión» solo desde el segundo seguido")
+    revisa(S.reintento(fallos: 0, negado: false, cada: 3) == 3 && S.reintento(fallos: 1, negado: false, cada: 3) == 3 && S.reintento(fallos: 2, negado: false, cada: 3) == 8 && S.reintento(fallos: 5, negado: false, cada: 3) == 20 && S.reintento(fallos: 0, negado: true, cada: 3) == 300, "tras un fallo reintenta pronto (3 s, 8 s, luego 20 s); si el Hub dijo que no, cada 5 min")
+    revisa(S.textoConexion(.bien, trabajando: "Trabajando en el iPad", error: nil) == "Trabajando en el iPad" && S.textoConexion(.reconectando, trabajando: "x", error: nil) == "Reconectando…" && S.textoConexion(.sin, trabajando: "x", error: nil) == "Sin conexión con el Hub", "la línea de arriba dice cómo va la conexión")
+    revisa(S.textoConexion(.bien, trabajando: "x", error: "Las sesiones de los 4 son solo del administrador principal.").hasPrefix("Las sesiones"), "si el Hub contesta que no, se dice lo que contestó")
+    revisa(S.esBase(URL(string: "https://hub.spacioam.com/alma/base-los4.html?rol=buscador#%7B%7D")) && !S.esBase(URL(string: "http://hub.spacioam.com/alma/base-los4.html")) && !S.esBase(URL(string: "https://hub.spacioam.com.ejemplo.test/alma/base-los4.html")) && !S.esBase(URL(string: "https://www.airbnb.com/alma/base-los4.html")) && !S.esBase(nil), "solo la Base del Hub (https, su dirección exacta) le habla a la app")
+    let a = S.accionBase(["que": "hecha", "rol": "buscador", "pedido": "c4pmxrkfw71-50", "parte": "pt1"])
+    revisa(a == S.AccionBase(que: .hecha, pedido: "c4pmxrkfw71-50", parte: "pt1") && S.accionBase(["que": "seguir", "pedido": "", "parte": ""])?.que == .seguir, "«Darla por hecha» y «Seguir» con su pedido y su parte")
+    revisa(S.accionBase(["que": "borrar", "pedido": "p", "parte": "x"]) == nil && S.accionBase(["que": "hecha", "pedido": "<script>", "parte": "x"]) == nil && S.accionBase("hecha") == nil, "nada más: otra orden o un id raro no hacen nada")
+    revisa(S.puedeReiniciar(.buscador, estado: "durmiendo") && S.puedeReiniciar(.revisor, estado: "trabado") && !S.puedeReiniciar(.buscador, estado: "libre") && !S.puedeReiniciar(.coordinador, estado: "trabajando"), "«Reiniciar» solo para un agente con pestaña y algo a medias")
 }
 
 print(fallos == 0 ? "OK: Sesiones de los 4" : "FALLARON \(fallos)")
