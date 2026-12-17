@@ -26,7 +26,7 @@ final class Navegador: NSObject, ObservableObject {
     @Published private(set) var pestanas: [Pestana] = []
     @Published private(set) var actual = 0
     /// Los sitios no seguros a los que Juan ya dijo «Entrar de todos modos» (Find by ALMA, SitioSeguroReglas; Hub Decisión
-    /// 095). Solo en memoria: al cerrar la app se vuelve a preguntar.
+    /// 097). Solo en memoria: al cerrar la app se vuelve a preguntar.
     private var sitiosPermitidos = Set<String>()
     /// La lista de pestañas está abierta (el botón de la barra).
     @Published var verPestanas = false
@@ -637,7 +637,7 @@ extension Navegador: WKNavigationDelegate {
             }
             if telefono, NavegadorReglas.escritorio(u.host ?? "") { preferences.preferredContentMode = .desktop }
         }
-        // Sitio seguro (Find by ALMA; Hub Decisión 095): en una pestaña de navegar, un sitio no seguro no se abre sin el sí de
+        // Sitio seguro (Find by ALMA; Hub Decisión 097): en una pestaña de navegar, un sitio no seguro no se abre sin el sí de
         // Juan. Se detiene, se le dicen los riesgos y él decide (Volver · Entrar de todos modos). Una sola regla: SitioSeguroReglas.
         if navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url,
            pestanas.dropFirst().contains(where: { $0.web === webView }),

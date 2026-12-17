@@ -1028,14 +1028,14 @@ jobs:
           ! grep -n 'URLSession.shared.dataTask' Alma/HubReintentoReglas.swift || { echo "::error file=Alma/HubReintentoReglas.swift::las reglas del reintento no llaman a la red: la llamada vive en Alma/HubReintento.swift"; exit 1; }
       # Find by ALMA, la navegación ideal (Hub specs/2026-12-17-navegacion-ideal; Juan, 17-dic-2026): las cuatro intenciones
       # (trámite con su plan, sección de un sitio, las mejores opciones, una página), el Plan del trámite que Juan cambia antes
-      # de «Empezar», cancelar una tarea, «Parar» y el Sitio seguro (Hub Decisión 095: la misma regla y los mismos casos que el
+      # de «Empezar», cancelar una tarea, «Parar» y el Sitio seguro (Hub Decisión 097: la misma regla y los mismos casos que el
       # Hub; una pestaña de navegar no abre un sitio no seguro sin el sí de Juan).
       - name: Probar la navegación ideal (Find by ALMA)
         if: env.SUBIR != 'true'
         run: |
           xcrun swiftc Alma/SitioSeguroReglas.swift Alma/NavegadorVozReglas.swift Alma/Los4AyudaReglas.swift Alma/Los4ToqueReglas.swift Alma/IntencionReglas.swift Alma/TramitePlanReglas.swift Pruebas/NavegacionIdeal/main.swift -o /tmp/nav-ideal
           /tmp/nav-ideal
-          grep -q 'SitioSeguroReglas.preguntar(u.absoluteString, permitidos: sitiosPermitidos)' Alma/Navegador.swift || { echo "::error file=Alma/Navegador.swift::una pestaña de navegar no abre un sitio no seguro sin el sí de Juan: una sola regla, SitioSeguroReglas.preguntar (Hub Decisión 095)"; exit 1; }
+          grep -q 'SitioSeguroReglas.preguntar(u.absoluteString, permitidos: sitiosPermitidos)' Alma/Navegador.swift || { echo "::error file=Alma/Navegador.swift::una pestaña de navegar no abre un sitio no seguro sin el sí de Juan: una sola regla, SitioSeguroReglas.preguntar (Hub Decisión 097)"; exit 1; }
           grep -q 'IntencionReglas.intencion(t, pedido: pedido, voz: false)' Alma/PreguntaLos4Vista.swift && grep -q 'IntencionReglas.intencion(dicho, pedido:' Alma/NavegadorVoz.swift || { echo "::error file=Alma/PreguntaLos4Vista.swift::lo que Juan pide se reparte en las cuatro intenciones con una sola regla (IntencionReglas.intencion), escrito y por voz"; exit 1; }
           grep -q 'TramitePlanReglas.pagina(p, pareceSecreto: Los4AyudaReglas.pareceSecreto)' Alma/PreguntaLos4Vista.swift || { echo "::error file=Alma/PreguntaLos4Vista.swift::«Empezar» manda solo TramitePlanReglas.pagina (sin claves ni tarjetas)"; exit 1; }
           grep -q 'Los4ToqueReglas.puedeParar(agentes.vista)' Alma/SesionesVista.swift && grep -q '"cancelar_pedido": id' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionesVista.swift::«Parar» a la vista mientras Los 4 trabajan y cada tarea se cancela sola (Hub cancelar_pedido)"; exit 1; }

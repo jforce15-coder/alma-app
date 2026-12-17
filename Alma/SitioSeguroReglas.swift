@@ -1,8 +1,8 @@
 import Foundation
 
 /// Sitio seguro (Find by ALMA; Juan, 17-dic-2026: «siempre navegamos en ambientes seguros, y si vamos a ir a páginas no
-/// seguras, pedimos la autorización especial del usuario para seguir y le hacemos ver los riesgos»). Hub Decisión 095
-/// (docs/decisiones/095-sitio-no-seguro-pide-permiso.md).
+/// seguras, pedimos la autorización especial del usuario para seguir y le hacemos ver los riesgos»). Hub Decisión 097
+/// (docs/decisiones/097-sitio-no-seguro-pide-permiso.md).
 /// UNA sola regla decide si un sitio es seguro. Es la misma del Hub (apps-script/sitioseguro.js, sitioSeguro_) con los mismos
 /// casos de prueba (Hub .github/navegacion-ideal.js y aquí Pruebas/NavegacionIdeal): si cambias una, cambia la otra.
 /// La usan el Navegador (una pestaña de navegar no abre un sitio no seguro sin el sí de Juan, Navegador.swift) y la
