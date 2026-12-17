@@ -1,0 +1,58 @@
+// Pruebas de tocar Los 4 en cualquier lado (Alma/Los4ToqueReglas.swift; Hub glosario «Pregunta de Los 4»): quietos abren la
+// Pregunta de Los 4; trabajando, trabados o esperando a Juan, sus pestañas; lo pedido se reparte entre navegar y tarea, y
+// nada con claves ni tarjetas va al Hub.
+//   swiftc Alma/Los4AyudaReglas.swift Alma/Los4ToqueReglas.swift Pruebas/Los4Toque/main.swift -o /tmp/los4toque && /tmp/los4toque
+// Las corre el robot en cada PR (testflight.yml, «Probar tocar Los 4»).
+import Foundation
+
+var fallos = 0
+func revisa(_ ok: Bool, _ que: String, linea: Int = #line) {
+    if ok { print("✓ " + que) } else { fallos += 1; print("✗ " + que + " (línea \(linea))") }
+}
+typealias T = Los4ToqueReglas
+let secreto = Los4AyudaReglas.pareceSecreto
+
+// 1 · adónde lleva el toque
+func ag(_ estado: String, _ extra: [String: Any] = [:]) -> [String: Any] { var d: [String: Any] = ["rol": "buscador", "estado": estado]; for (k, v) in extra { d[k] = v }; return d }
+revisa(T.destino([:], teToca: false) == .pregunta, "sin datos del Hub: la Pregunta de Los 4")
+revisa(T.destino(["agentes": [ag("libre"), ag("apagado")]], teToca: false) == .pregunta, "libres o apagados: la Pregunta")
+revisa(T.destino(["agentes": [ag("libre"), ag("trabajando")]], teToca: false) == .sesiones, "uno trabajando: sus pestañas")
+revisa(T.destino(["agentes": [ag("trabado")]], teToca: false) == .sesiones, "uno trabado: sus pestañas")
+revisa(T.destino(["agentes": [ag("durmiendo")]], teToca: false) == .sesiones, "uno dormido a medio paso: sus pestañas")
+revisa(T.destino(["agentes": [ag("libre", ["corriendo": true])]], teToca: false) == .sesiones, "corriendo un paso: sus pestañas")
+revisa(T.destino(["agentes": [ag("libre", ["pide": ["que": "borrar"]])]], teToca: false) == .sesiones, "pide permiso: sus pestañas")
+revisa(T.destino(["agentes": [ag("libre", ["espera": "pago"])]], teToca: false) == .sesiones, "espera un pago: sus pestañas")
+revisa(T.destino(["agentes": [ag("libre")]], teToca: true) == .sesiones, "«Te toca a ti»: sus pestañas")
+revisa(T.destino(["mapa": ["partes": [["estado": "libre"]]]], teToca: false) == .sesiones, "un plan a medias: sus pestañas")
+revisa(T.destino(["mapa": ["partes": [["estado": "hecha"], ["estado": "cerrada"]]]], teToca: false) == .pregunta, "el plan terminado: la Pregunta")
+
+// 2 · navegar o tarea
+revisa(T.clasificar("quiero hacer el trámite de la nacionalidad", pareceSecreto: secreto) == .tarea("quiero hacer el trámite de la nacionalidad"), "el trámite de la nacionalidad: tarea")
+revisa(T.clasificar("Renovar el pasaporte", pareceSecreto: secreto) == .tarea("Renovar el pasaporte"), "renovar: tarea")
+revisa(T.clasificar("sacar cita en el consulado", pareceSecreto: secreto) == .tarea("sacar cita en el consulado"), "sacar cita: tarea")
+revisa(T.clasificar("necesito un vuelo a Madrid en enero", pareceSecreto: secreto) == .tarea("necesito un vuelo a Madrid en enero"), "necesito algo (no ver): tarea")
+revisa(T.clasificar("quiero ver las noticias de hoy", pareceSecreto: secreto) == .navegar("quiero ver las noticias de hoy"), "quiero ver…: navegar")
+revisa(T.clasificar("el clima de hoy", pareceSecreto: secreto) == .navegar("el clima de hoy"), "una búsqueda: navegar")
+revisa(T.clasificar("netflix.com", pareceSecreto: secreto) == .navegar("netflix.com"), "una dirección: navegar")
+revisa(T.clasificar("https://www.ejemplo.org/a b", pareceSecreto: secreto) == .navegar("https://www.ejemplo.org/a b"), "con https: navegar")
+revisa(T.clasificar("   ", pareceSecreto: secreto) == .nada, "vacío: nada")
+revisa(T.clasificar("mi contraseña es hola123", pareceSecreto: secreto) == .secreto, "una contraseña: no se manda")
+revisa(T.clasificar("pagar con 4111 1111 1111 1111", pareceSecreto: secreto) == .secreto, "una tarjeta: no se manda")
+revisa(T.esDireccion("sat.gob.mx/tramites") && !T.esDireccion("hola mundo.com") && !T.esDireccion("hola"), "qué es una dirección")
+
+// 3 · lo que va al Hub
+revisa(T.pedido("quiero hacer el trámite de la nacionalidad", pareceSecreto: secreto) == ["modo": "tarea", "que": "quiero hacer el trámite de la nacionalidad"], "la tarea va con modo tarea y el texto")
+revisa(T.pedido("  ", pareceSecreto: secreto) == nil && T.pedido("el cvv es 123", pareceSecreto: secreto) == nil, "vacío o con secreto: nada")
+revisa((T.pedido(String(repeating: "a", count: 400), pareceSecreto: secreto)?["que"]?.count ?? 0) == 280, "como mucho 280 letras")
+
+// 4 · las sugerencias
+let su = T.sugerencias(recientes: ["www.netflix.com", "netflix.com", "www.google.com", "hub.spacioam.com", "sat.gob.mx", "a.com", "b.com"])
+revisa(su.first?.texto == "netflix.com" && su.filter { $0.texto == "netflix.com" }.count == 1, "lo reciente primero, sin repetir ni www")
+revisa(!su.contains { $0.texto.contains("google") || $0.texto.contains("spacioam") }, "sin Google ni Spacio AM")
+revisa(su.count == 6 && su.filter { !$0.tarea && $0.completa }.count >= 3, "como mucho 6, con 3 recientes")
+revisa(T.sugerencias(recientes: []) == T.deSiempre, "sin recientes: las de siempre")
+revisa(T.deSiempre.contains { $0.tarea && !$0.completa }, "una de siempre empieza una tarea para terminarla")
+revisa(T.estilo == .centro, "se construye la recomendada (B · Pregunta al centro) hasta que Juan elija")
+
+print(fallos == 0 ? "Tocar Los 4: todo bien" : "Tocar Los 4: \(fallos) fallo(s)")
+exit(fallos == 0 ? 0 : 1)

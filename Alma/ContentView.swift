@@ -53,6 +53,7 @@ struct ContentView: View {
     @ObservedObject private var tarjeta = TarjetaDatos.shared
     /// La Macro (Macro.swift): la franja del recorrido, arriba del navegador; sigue aunque la llamada termine.
     @ObservedObject private var macro = Macro.shared
+    @ObservedObject private var pregunta = PreguntaLos4.shared   // la Pregunta de Los 4 (PreguntaLos4Vista.swift)
     /// La roca de Alma del navegador: la misma de las web apps, en una capa encima de la página.
     @StateObject private var roca = RocaNavegador()
     @State private var llamadaOculta = false
@@ -176,7 +177,14 @@ struct ContentView: View {
             }
             // Sesiones de los 4 (SesionesVista.swift): las cuatro pestañas de agente; iPad mosaico, iPhone tarjetas.
             .background { Color.clear.fullScreenCover(isPresented: $sesiones) { SesionesVista() } }
-            .onReceive(NotificationCenter.default.publisher(for: .abrirSesiones)) { _ in llamadaOculta = true; sesiones = true }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirSesiones)) { n in
+                llamadaOculta = true
+                // Tocar Los 4 (Juan, 17-dic-2026): quietos → una pestaña nueva con la Pregunta de Los 4; si no, sus pestañas.
+                if (n.userInfo?["toque"] as? Bool) == true,
+                   Los4ToqueReglas.destino(SesionesAgentes.shared.vista, teToca: TeToca.shared.aviso != nil) == .pregunta {
+                    nav.nuevaPestana(); pregunta.abrir()
+                } else { sesiones = true }
+            }
     }
 
     /// Diagnóstico: el del anillo y el Explorador del estabilizador (Estabilizador.swift); aparte para que el compilador no se tarde de más.
@@ -272,7 +280,7 @@ struct ContentView: View {
     private var conRoca: some View {
         conIsla
             .overlay { karaokeMinimizado }   // la llamada con su pantalla abajo: el karaoke sigue junto a la roca
-            .onChange(of: nav.enInicio) { _, en in nav.mostrarBarra(); if !en { nav.barraPedida = false; macro.pedirMejoras() } }   // al abrir el navegador: las directas a prueba (mejora continua T5)   // cada pantalla empieza con la barra a la vista
+            .onChange(of: nav.enInicio) { _, en in nav.mostrarBarra(); if en { pregunta.abierta = false }; if !en { nav.barraPedida = false; macro.pedirMejoras() } }   // al abrir el navegador: las directas a prueba (mejora continua T5)   // cada pantalla empieza con la barra a la vista
             .onChange(of: nav.esSpacio) { _, s in roca.web.isHidden = s || islaModo != nil; if !s { roca.abajo(textoActivo) } }   // al salir: a tu lugar (por si la moviste en el inicio)
             // Con el teclado arriba (un cuadro de texto de la página o la barra), Alma va abajo al centro; al terminar, vuelve a su lugar.
             .onChange(of: textoActivo) { _, on in alma(abajo: on) }
@@ -518,8 +526,14 @@ struct ContentView: View {
                     .padding(.bottom, conPestanita ? 40 : (barraVisible ? 76 : 0))   // la roca de abajo queda encima de la pestañita y de la barra, nunca sobre ellas
                     .opacity(nav.esSpacio || islaModo != nil ? 0 : 1)
                     .allowsHitTesting(!nav.esSpacio && islaModo == nil)
+                // La Pregunta de Los 4 (Los4ToqueReglas): encima de la página nueva y debajo de «Navega con la voz», que sigue a la vista.
+                if pregunta.abierta && !nav.enInicio {
+                    PreguntaLos4Vista { sesiones = true }
+                        .zIndex(1)
+                }
                 // «Navega con la voz» en el lugar del obturador de la Cámara (NavegadorVoz.swift; Hub Decisión 084).
                 BotonNavegaVoz()
+                    .zIndex(2)
                 // Alma en la isla (Hub Decisión 059): arriba, encima de la franja; tocarla es tocar la roca.
                 if let ap = islaAparato, let m = islaModo {
                     AlmaEnIslaVista(modo: m, ap: ap, titulo: nav.titulo) { n in tocaron(n) }
