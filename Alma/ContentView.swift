@@ -296,6 +296,8 @@ struct ContentView: View {
                 abrirChatOrbita()   // la app se abrió tocando una notificación
             }
             .onReceive(NotificationCenter.default.publisher(for: .abrirChatOrbita)) { _ in abrirChatOrbita() }
+            // Dentro de la app, los mensajes de Alma llegan solo por la isla (Hub Decisión 099): el inicio los vuelve a pedir.
+            .onReceive(NotificationCenter.default.publisher(for: .mensajeALaIsla)) { _ in if nav.esDominioSpacio { nav.web.evaluateJavaScript(AjustesNotif.jsALaIsla) } }
     }
 
     private var textoActivo: Bool { nav.campo != nil || nav.escribiendo }

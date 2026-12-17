@@ -132,10 +132,15 @@ enum AjustesNotif {
         return p
     }
 
-    /// Con la app abierta (Hub Decisión 099; Juan, 17-dic-2026: «Ahí están en 1000 notificaciones todo el tiempo»): lo que no
-    /// espera una decisión de Juan y no es urgente llega callado, solo a la lista (sin banner ni sonido); adentro, la isla
-    /// suma el número y la ventanita solo sale sola con una decisión. `decide` nil (un Hub que no lo dice): como antes.
-    static func abiertaCallada(decide: Bool?, urgente: Bool) -> Bool { decide == false && !urgente }
+    /// DENTRO DE LA APP, SOLO LA ISLA (Juan, 17-dic-2026: «Cuando estemos dentro del app de Alma, las notificaciones push de
+    /// Alma deberían estar desactivadas y solo se debería ver mensajes para el usuario por medio de la isla»; Hub Decisión 099).
+    /// Con la app en primer plano, ninguna notificación de Alma se muestra del sistema: ni banner, ni sonido, ni lista
+    /// (willPresent devuelve opciones vacías). El mensaje llega a la isla (SADestino.sinLeer en el inicio), donde solo una
+    /// decisión sale sola y lo demás suma al número. Con la app cerrada o en segundo plano, el push sigue igual (willPresent
+    /// no corre). Lo que suena adentro (el fin del Joule o de un Temporizador) lo hace la app misma, no el sistema.
+    static func delSistemaConAppAbierta(deAlma: Bool) -> Bool { !deAlma }
+    /// Lo que la app le pide a la página para que el mensaje llegue a la isla (js/sa-destino.js, SADestino.sinLeer).
+    static let jsALaIsla = "try{if(window.SADestino&&SADestino.sinLeer)SADestino.sinLeer()}catch(e){}"
 
     /// Notificación push (Hub, Ticket #28): la arma la extensión (NotifAlma) con la app dormida, porque el Hub solo la manda
     /// así. La extensión no sabe si el teléfono está bloqueado ni puede esperar al desbloqueo: se toma como bloqueado (lo de

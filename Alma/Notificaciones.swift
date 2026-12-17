@@ -40,10 +40,8 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
     /// `siNoEsta` (avisos del Hub, Ticket #28): si una con el mismo id ya está en el centro (la trajo el push), no se arma otra.
     /// `orbita` (Hub #583 T1.3): el id del anillo o del tema del que habla; al tocarla se abre el chat con ese id.
     /// `abrir` (Juan, 27-nov-2026; Hub avisoAbrir_): a dónde lleva al tocarla (la conversación, la tarjeta o su renglón).
-    /// `decide` y `urgente` (Hub Decisión 099): si espera una decisión de Juan y si es urgente; con la app abierta, lo que no
-    /// llega callado a la lista (willPresent, AjustesNotif.abiertaCallada).
     func mostrar(id: String, texto: String, titulo: String = "", lineas: [String] = [], seDice: Bool = false, tipo: String? = nil, siNoEsta: Bool = false, orbita: String? = nil,
-                 abrir: [String: Any]? = nil, decide: Bool? = nil, urgente: Bool = false) {
+                 abrir: [String: Any]? = nil) {
         guard !texto.isEmpty else { return }
         guard !Companero.shared.callaAvisos else { return }   // iPad con el Modo compañero (Juan, 19-nov-2026): llegan al teléfono
         let enLlamada = VozNativa.enLlamadaAhora   // Juan, 27-nov-2026: nada suena ni la anuncia Siri en una llamada
@@ -58,8 +56,7 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
             n.title = c.titulo; n.subtitle = c.subtitulo; n.body = c.cuerpo
             n.sound = .default; n.threadIdentifier = "alma.retomar"
             if EstadoCalle.notificacionCallada(seDice: seDice, enLlamada: enLlamada) { n.sound = nil; n.interruptionLevel = .passive }   // en una llamada, callada
-            n.categoryIdentifier = "alma.aviso"; n.userInfo = ["id": id, "seDice": seDice, "urgente": urgente]
-            if let decide { n.userInfo["decide"] = decide }
+            n.categoryIdentifier = "alma.aviso"; n.userInfo = ["id": id, "seDice": seDice]
             if let o = NotifPush.idOrbita(orbita) { n.userInfo["orbita"] = o; n.userInfo["titulo"] = titulo }
             if let ab = abrir, let t = ab["t"] as? String, let i = ab["id"] as? String { n.userInfo["abrir"] = ["t": t, "id": i]; n.userInfo["titulo"] = titulo }
             if let clase, let plan { self.publicar(n, id: id, plan: plan, tipo: clase); return }
@@ -113,8 +110,8 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
         conPermiso(pedir: n > 0) { UNUserNotificationCenter.current().setBadgeCount(max(0, n)) }
     }
 
-    /// Con la app abierta, la notificación igual se ve arriba (y suena). Si Alma la dice en voz alta, solo queda en la lista:
-    /// ni banner ni sonido, así nada se encima a su voz.
+    /// Con la app abierta, ninguna notificación de Alma sale del sistema: el mensaje llega por la isla (Juan, 17-dic-2026;
+    /// AjustesNotif.delSistemaConAppAbierta). Lo de abajo (banner según su tipo) queda por si esa regla cambia.
     func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification,
                                 withCompletionHandler fin: @escaping (UNNotificationPresentationOptions) -> Void) {
         // El fin de la cocción del Joule con la app abierta: suena la alarma de adentro, con «Parar» (CoccionJoule.swift).
@@ -123,17 +120,16 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
         // El fin de un Temporizador con Alma con la app abierta: «Parar» adentro (y el pitido si suena en el celular).
         if n.request.content.userInfo["temporizador"] is String { Temporizadores.shared.llegoElFin(); fin([]); return }
         if Companero.shared.callaAvisos { fin([]); return }   // iPad con el Modo compañero: ni banner ni sonido (Juan, 19-nov-2026)
+        // Dentro de la app, solo la isla (Juan, 17-dic-2026; AjustesNotif.delSistemaConAppAbierta): nada del sistema; el
+        // mensaje se le pasa a la isla del inicio. Va después del Joule y del Temporizador, que suenan adentro.
+        if !AjustesNotif.delSistemaConAppAbierta(deAlma: true) {
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .mensajeALaIsla, object: nil) }
+            fin([]); return
+        }
         // En una llamada (Juan, 27-nov-2026: «las notificaciones no deben cortar la llamada»): se ve, pero sin sonido.
         let callar = !MomentoAviso.puedeSonar(enLlamada: VozNativa.enLlamadaAhora)
+        let dar: (UNNotificationPresentationOptions) -> Void = { o in var x = o; if callar { x.remove(.sound) }; fin(x) }
         let u = n.request.content.userInfo
-        // Con la app abierta, lo que no espera una decisión (y no es urgente) va callado a la lista: sin banner encima de la
-        // app (Hub Decisión 099; AjustesNotif.abiertaCallada).
-        let informa = AjustesNotif.abiertaCallada(decide: u["decide"] as? Bool, urgente: (u["urgente"] as? Bool) == true)
-        let dar: (UNNotificationPresentationOptions) -> Void = { o in
-            var x = o; if callar { x.remove(.sound) }
-            if informa { x.remove(.banner); x.remove(.sound); x.insert(.list) }
-            fin(x)
-        }
         if let banner = u["banner"] as? Bool {   // armada con los ajustes de su tipo (NotifArmar.swift)
             var o: UNNotificationPresentationOptions = []
             if banner { o.insert(.banner) }
@@ -149,4 +145,6 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
 extension Notification.Name {
     /// Tocaron una notificación: ContentView abre su destino (la conversación, la tarjeta, el chat o el renglón).
     static let abrirChatOrbita = Notification.Name("alma.notif.abrirChat")
+    /// Llegó un mensaje de Alma con la app abierta: la isla del inicio lo toma (AjustesNotif.jsALaIsla).
+    static let mensajeALaIsla = Notification.Name("alma.notif.aLaIsla")
 }
