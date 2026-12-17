@@ -12,10 +12,12 @@ import WebKit
 ///   · Con reglas de contenido (Reglas.contenido), la página no se abre hasta que WebKit las tiene puestas: lo que no está en
 ///     la lista no se carga. Si WebKit no las acepta, no se abre nada (Estado.fallo).
 ///   · Al cerrar suelta la cámara y el micrófono (carga una página vacía).
-/// La usan SalaVista.swift (la app y el App Clip) y JamStudio/JamStudioApp.swift. Solo WebKit, UIKit y Avisos.swift.
+/// La usan SalaVista.swift (la app y el App Clip), JamStudio/JamStudioApp.swift y XboxVista.swift (Entretenimiento, con su user
+/// script y pantalla completa). Solo WebKit, UIKit y Avisos.swift.
 struct PaginaCompleta: UIViewRepresentable {
-    /// Qué hacer con una navegación: se queda en la pantalla, se abre fuera (Safari u otra app) o no se abre.
-    enum Paso: Equatable { case sigue, fuera, nada }
+    /// Qué hacer con una navegación: se queda en la pantalla, se abre fuera (Safari u otra app), no se abre o se abre otra
+    /// dirección en su lugar (ir: la nueva URL corregida de Xbox, XboxReglas).
+    enum Paso: Equatable { case sigue, fuera, nada, ir(URL) }
     /// Cómo va la página: cargando, ya cargó o no se pudo abrir.
     enum Estado: Equatable { case cargando, lista, fallo }
 
@@ -43,6 +45,11 @@ struct PaginaCompleta: UIViewRepresentable {
         var tecladoDePregunta: UIKeyboardType = .default
         /// Reglas de contenido: con ellas, la página no se abre hasta tenerlas puestas.
         var contenido: Contenido? = nil
+        /// Código que corre al empezar cada página del marco principal (el user script de Xbox, ya envuelto por quien lo usa
+        /// para que solo corra en sus direcciones: XboxReglas.envolver). Vacío = ninguno.
+        var scripts: [String] = []
+        /// Un video o juego de la página puede ponerse a pantalla completa (Xbox).
+        var pantallaCompleta = false
     }
 
     let direccion: URL
@@ -59,6 +66,8 @@ struct PaginaCompleta: UIViewRepresentable {
         conf.allowsInlineMediaPlayback = true
         conf.mediaTypesRequiringUserActionForPlayback = []
         conf.applicationNameForUserAgent = reglas.agente
+        if reglas.pantallaCompleta { conf.preferences.isElementFullscreenEnabled = true }
+        for js in reglas.scripts { conf.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true)) }
         if let nombre = reglas.mensajes { conf.userContentController.add(Puente(context.coordinator), name: nombre) }
         let web = WKWebView(frame: .zero, configuration: conf)
         web.navigationDelegate = context.coordinator
@@ -122,6 +131,9 @@ struct PaginaCompleta: UIViewRepresentable {
                 if let u = accion.request.url { UIApplication.shared.open(u) }
                 decisionHandler(.cancel)
             case .nada: decisionHandler(.cancel)
+            case .ir(let otra):
+                decisionHandler(.cancel)
+                webView.load(URLRequest(url: otra))
             }
         }
 

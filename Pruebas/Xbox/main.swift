@@ -1,0 +1,78 @@
+// Pruebas de Xbox en Entretenimiento (Alma/XboxReglas.swift; Juan, 17-dic-2026: «ya debería de venir con el user script
+// instalado y a la corrección de la nueva URL corregida»): la cabecera del user script, dónde corre (@match), la nueva URL
+// (play.xbox.com vuelve al sitio de siempre, sin pelear sin fin) y qué se queda en la pantalla. Las corre el robot en cada PR
+// (testflight.yml, «Probar Entretenimiento»). El script de aquí es uno de mentira con la forma de Better xCloud.
+import Foundation
+
+var fallos = 0
+func revisa(_ ok: Bool, _ que: String, linea: Int = #line) {
+    if ok { print("✓ " + que) } else { fallos += 1; print("✗ " + que + " (línea \(linea))") }
+}
+typealias X = XboxReglas
+
+let script = """
+// ==UserScript==
+// @name         Better xCloud
+// @namespace    https://github.com/redphx
+// @version      6.7.13
+// @description  Improve Xbox Cloud Gaming (xCloud) experience
+// @author       redphx
+// @license      MIT
+// @match        https://www.xbox.com/*/play*
+// @match        https://www.xbox.com/*/auth/msa?*loggedIn*
+// @run-at       document-start
+// @grant        none
+// ==/UserScript==
+console.log("hola");
+"""
+
+// La cabecera
+let c = X.cabecera(script)
+revisa(c?.nombre == "Better xCloud", "lee el nombre")
+revisa(c?.version == "6.7.13", "lee la versión")
+revisa(c?.licencia == "MIT", "lee la licencia")
+revisa(c?.matches == ["https://www.xbox.com/*/play*", "https://www.xbox.com/*/auth/msa?*loggedIn*"], "lee los dos @match")
+revisa(X.valida(c) && X.usable(script), "Better xCloud de verdad se usa")
+revisa(X.cabecera("console.log(1)") == nil && !X.usable("console.log(1)"), "sin cabecera no se usa")
+revisa(!X.usable(script.replacingOccurrences(of: "Better xCloud", with: "Otro script")), "otro script no se usa")
+revisa(!X.usable(script.replacingOccurrences(of: "// @version      6.7.13\n", with: "")), "sin versión no se usa")
+revisa(!X.usable(script.replacingOccurrences(of: "www.xbox.com", with: "ejemplo.com")), "sin @match en xbox.com no se usa")
+revisa(!X.usable(script + String(repeating: " ", count: X.pesoTope)), "uno que pesa de más no se usa")
+revisa(X.fuente.scheme == "https" && X.fuente.host == "github.com" && X.fuente.path.hasPrefix("/redphx/"), "se baja solo de su fuente oficial")
+
+// Dónde corre
+let m = c?.matches ?? []
+revisa(X.coincide(URL(string: "https://www.xbox.com/es-ES/play")!, matches: m), "corre en el inicio de Xbox")
+revisa(X.coincide(URL(string: "https://www.xbox.com/es-ES/play/games/overcooked-2/BVJLKDG2TX8H")!, matches: m), "corre en un juego")
+revisa(!X.coincide(URL(string: "https://play.xbox.com/")!, matches: m), "no corre en el sitio nuevo")
+revisa(!X.coincide(URL(string: "https://login.live.com/oauth20_authorize.srf")!, matches: m), "no corre en el inicio de sesión")
+revisa(!X.coincide(URL(string: "https://evil.example/https://www.xbox.com/es-ES/play")!, matches: m), "no corre en otra página que la nombra")
+let env = X.envolver("console.log(1)", matches: m)
+revisa(env.hasPrefix("(function(){") && env.hasSuffix("\n})();") && env.contains("console.log(1)") && env.contains("location.href"), "el script va envuelto y mira la dirección primero")
+
+// La nueva URL
+revisa(X.inicio.absoluteString == "https://www.xbox.com/es-ES/play", "entra por el sitio de siempre")
+revisa(X.corregida(URL(string: "https://play.xbox.com/products/BVJLKDG2TX8H/overcooked-2")!)?.absoluteString == "https://www.xbox.com/es-ES/play/games/overcooked-2/BVJLKDG2TX8H", "un juego del sitio nuevo va al mismo juego")
+revisa(X.corregida(URL(string: "https://play.xbox.com/?xr=shellnav")!) == X.inicio, "el inicio del sitio nuevo va al inicio")
+revisa(X.corregida(URL(string: "https://www.xbox.com/es-ES/play")!) == nil, "el sitio de siempre no se toca")
+
+let t0 = Date(timeIntervalSince1970: 1_797_000_000)
+let nuevo = URL(string: "https://play.xbox.com/")!
+revisa(X.paso(nuevo, principal: true, vueltas: [], ahora: t0) == .ir(X.inicio), "la primera vez lo regresa")
+revisa(X.paso(nuevo, principal: true, vueltas: [t0.addingTimeInterval(-5)], ahora: t0) == .ir(X.inicio), "la segunda también")
+let dos = [t0.addingTimeInterval(-8), t0.addingTimeInterval(-3)]
+revisa(X.paso(nuevo, principal: true, vueltas: dos, ahora: t0) == .sigue, "si Xbox insiste, deja de pelear")
+revisa(X.insistio(nuevo, vueltas: dos, ahora: t0) && !X.insistio(X.inicio, vueltas: dos, ahora: t0), "y avisa solo en el sitio nuevo")
+revisa(X.paso(nuevo, principal: true, vueltas: [t0.addingTimeInterval(-60), t0.addingTimeInterval(-50)], ahora: t0) == .ir(X.inicio), "las vueltas viejas no cuentan")
+
+// Qué se queda en la pantalla
+revisa(X.paso(X.inicio, principal: true, vueltas: [], ahora: t0) == .sigue, "Xbox se queda")
+revisa(X.paso(URL(string: "https://login.live.com/x")!, principal: true, vueltas: [], ahora: t0) == .sigue, "el inicio de sesión de Microsoft se queda")
+revisa(X.paso(URL(string: "https://www.youtube.com/")!, principal: true, vueltas: [], ahora: t0) == .fuera, "otra página se abre en Safari")
+revisa(X.paso(URL(string: "https://xbox.com.evil.example/")!, principal: true, vueltas: [], ahora: t0) == .fuera, "un dominio que solo se parece no se queda")
+revisa(X.paso(URL(string: "http://www.xbox.com/")!, principal: true, vueltas: [], ahora: t0) == .nada, "sin https no se abre")
+revisa(X.paso(URL(string: "https://cualquier.cosa/")!, principal: false, vueltas: [], ahora: t0) == .sigue, "los marcos de adentro siguen")
+revisa(X.paso(nil, principal: true, vueltas: [], ahora: t0) == .nada, "sin dirección, nada")
+
+if fallos > 0 { print("\(fallos) fallos"); exit(1) }
+print("Xbox: todo bien")

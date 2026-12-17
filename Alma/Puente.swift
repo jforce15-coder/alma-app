@@ -72,6 +72,9 @@ import WebKit
 ///                                              convierte en el obturador (MorphCamaraReglas.swift). Sin eso, abre como siempre.
 ///   { accion: "clubs" }                    → Clubs a pantalla completa (Clubs/ClubsVista.swift con la Ventanilla de Alma,
 ///                                              Alma/ClubsEnAlma.swift; Hub Decisión 067)
+///   { accion: "entretenimiento", servicio } → un cuadro de Entretenimiento (EntretenimientoReglas): xbox abre Xbox con Better
+///                                              xCloud (XboxVista.swift); netflix, disney y rightnow, su app (o la App Store o la web);
+///                                              moments, Clubs; iptv dice qué falta
 ///   { accion: "archivar", tareas, resto }  → Archivar en la isla (Hub Decisión 061): un destello llegó a la isla de Los 4; el iPhone lo
 ///                                              siente con un toque suave por destello (Archivar.swift, ArchivarReglas)
 /// Solo responde a páginas de hub.spacioam.com.
@@ -231,6 +234,15 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             NotificationCenter.default.post(name: .abrirCamara, object: morph)
         case "clubs":   // menú de Alma → «Clubs» (Hub Decisión 067): el módulo Clubs a pantalla completa (Alma/ClubsEnAlma.swift)
             NotificationCenter.default.post(name: .abrirClubs, object: nil)
+        case "entretenimiento":   // menú de Alma → «Entretenimiento» (Hub js/alma-tablero.js): un cuadro del bento (EntretenimientoReglas)
+            switch EntretenimientoReglas.hacer(d["servicio"] as? String ?? "") {
+            case .xbox: NotificationCenter.default.post(name: .abrirXbox, object: nil)
+            case .moments: NotificationCenter.default.post(name: .abrirClubs, object: nil)
+            case .abrir(let app, let siNo):
+                UIApplication.shared.open(app, options: [.universalLinksOnly: true]) { ok in if !ok { UIApplication.shared.open(siNo) } }
+            case .falta(let texto): Avisos.alerta(texto) {}
+            case nil: break
+            }
         case "vocesLocales":   // Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift): Kokoro o el iPhone para Claudio y Maricarmen
             NotificationCenter.default.post(name: .abrirVocesLocales, object: nil)
         case "anilloBle":   // Ajustes → Alma con el anillo → «Diagnóstico del anillo (Bluetooth)» (DiagnosticoAnillo.swift): pantalla nativa
