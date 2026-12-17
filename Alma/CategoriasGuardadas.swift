@@ -92,7 +92,9 @@ final class CategoriasGuardadas: ObservableObject {
     /// álbumes ya se armaron alguna vez (Ordenar Por categorías); si no, se arman al ordenar.
     private func alDia(_ acciones: [C.AccionFotos]) {
         guard !acciones.isEmpty, !estado.albumes.isEmpty else { return }
-        let nombres = Dictionary(estado.categorias.map { ($0.id, $0.nombre) }, uniquingKeysWith: { a, _ in a })
+        // con el nombre completo: el álbum de una subcategoría es «Personas y familia › 2024»
+        let e = estado
+        let nombres = Dictionary(e.categorias.map { ($0.id, C.nombreCompleto($0, e)) }, uniquingKeysWith: { a, _ in a })
         let guardados = estado.albumes
         Task {
             let ids = await OrdenarFotos.shared.categoriasEnFotos(acciones, nombres: nombres, guardados: guardados)

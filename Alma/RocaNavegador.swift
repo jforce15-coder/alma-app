@@ -64,6 +64,13 @@ final class RocaNavegador: NSObject, ObservableObject, WKScriptMessageHandler, W
         js(on ? "window.AlmaRoca && (AlmaRoca.ir ? AlmaRoca.ir('bc') : AlmaRoca.apartar())" : "window.AlmaRoca && AlmaRoca.volver()")
     }
 
+    /// Lleva la roca a uno de sus 8 lugares («br»: abajo a la derecha, como en Lo que pienso) sin cambiar dónde la dejaste en
+    /// el navegador. La usa Ordenar › Fotos (OrdenFotosVista).
+    func ir(_ lugar: String) {
+        guard ["tl", "tc", "tr", "ml", "mr", "bl", "bc", "br"].contains(lugar) else { return }
+        js("window.AlmaRoca && AlmaRoca.ir && AlmaRoca.ir('\(lugar)')")
+    }
+
     /// El brillo de Alma mientras escucha o escribe.
     func escuchar(_ on: Bool) { js("window.AlmaRoca && AlmaRoca.escuchar(\(on))") }
 

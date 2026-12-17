@@ -1,0 +1,458 @@
+import AVFoundation
+import Speech
+import SwiftUI
+import UIKit
+
+// Ordenar › Fotos con el diseño de Lo que pienso (Hub specs/2026-12-17-ordenar-por-carpetas, T1). Juan, 17-dic-2026: «usa la
+// segunda foto de referencia para que usemos ese mismo diseño en la página de las fotos… el objetivo no es eliminar
+// fotografías; eso va a ser una consecuencia del orden». Cielo de noche con burbujas que flotan (el fondo del inicio), título
+// serif, tarjetas claras con su punto y su chip (Propuesta · Tuya), botones de vidrio y la roca oficial del inicio
+// (RocaNavegador, la de las web apps), nunca un dibujo propio de Alma. Los 4 siguen ordenando arriba (EscenaOrdenarVista).
+// Los cambios entran solo por CategoriasGuardadas.cambiar; la voz se escucha en el teléfono y se entiende con OrdenVozReglas.
+
+/// El cielo de noche de Lo que pienso con sus burbujas que flotan despacio (sin reloj propio: una animación de SwiftUI que se
+/// repite). Con «Reducir movimiento», quietas.
+struct FondoNocheOrdenar: View {
+    @Environment(\.accessibilityReduceMotion) private var quieto
+    @State private var flota = false
+
+    private struct Burbuja {
+        var x: CGFloat, y: CGFloat, r: CGFloat, color: UInt32, dx: CGFloat, dy: CGFloat, dura: Double
+    }
+
+    private static let burbujas: [Burbuja] = [
+        Burbuja(x: 0.18, y: 0.16, r: 150, color: 0x3B3A6E, dx: 18, dy: 12, dura: 13),
+        Burbuja(x: 0.86, y: 0.30, r: 120, color: 0x4A3D6B, dx: -14, dy: 16, dura: 17),
+        Burbuja(x: 0.30, y: 0.62, r: 170, color: 0x5A4560, dx: 16, dy: -10, dura: 19),
+        Burbuja(x: 0.78, y: 0.86, r: 190, color: 0x7A5560, dx: -12, dy: -14, dura: 15),
+        Burbuja(x: 0.12, y: 0.92, r: 120, color: 0x6B5A78, dx: 10, dy: -8, dura: 21),
+    ]
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack {
+                LinearGradient(colors: [Color(hex: 0x1E1C2A), Color(hex: 0x1B1D3B), Color(hex: 0x23223F), Color(hex: 0x2E2740)],
+                               startPoint: .top, endPoint: .bottom)
+                ForEach(0 ..< Self.burbujas.count, id: \.self) { i in
+                    let b = Self.burbujas[i]
+                    // una mancha de color difuminada (no una esfera: la única roca es la oficial)
+                    Circle()
+                        .fill(Color(hex: b.color, opacity: 0.55))
+                        .frame(width: b.r * 1.3, height: b.r * 1.3)
+                        .blur(radius: b.r * 0.35)
+                        .position(x: g.size.width * b.x + (flota ? b.dx : -b.dx), y: g.size.height * b.y + (flota ? b.dy : -b.dy))
+                        .animation(quieto ? nil : .easeInOut(duration: b.dura).repeatForever(autoreverses: true), value: flota)
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear { if !quieto { flota = true } }
+    }
+}
+
+/// Lo que el usuario le dice a Alma en Ordenar (glosario: Órdenes de voz de Ordenar). Escucha en el teléfono (dictado sin
+/// internet cuando se puede), entiende con OrdenVozReglas, aplica por la única puerta (CategoriasGuardadas.cambiar) y dice
+/// qué hizo. Nunca borra. Si Alma preguntó los nombres de las partes, la frase siguiente los trae (`pendiente`).
+@MainActor
+final class OrdenVozEscucha: ObservableObject {
+    static let shared = OrdenVozEscucha()
+    enum Estado { case quieta, escuchando, diciendo }
+    @Published private(set) var estado = Estado.quieta
+    /// Lo que va oyendo mientras habla el usuario.
+    @Published private(set) var oido = ""
+    /// Lo último que Alma dijo (se ve junto a las tarjetas).
+    @Published private(set) var respuesta = ""
+    private(set) var pendiente: OrdenVozReglas.Pendiente?
+
+    private let reconocedor = SFSpeechRecognizer(locale: Locale(identifier: "es-MX"))
+    private let motor = AVAudioEngine()
+    private var pedido: SFSpeechAudioBufferRecognitionRequest?
+    private var tarea: SFSpeechRecognitionTask?
+    private var reloj: Timer?
+    private var desde = Date(), ultimoCambio = Date()
+    private let sintetizador = AVSpeechSynthesizer()
+    private var reproductor: AVAudioPlayer?
+    /// Al cambiar algo por voz (para mover la roca o avisar).
+    var alCambiar: (() -> Void)?
+
+    /// Un toque a la roca o «Dímelo con tu voz»: empieza a escuchar (o, si ya escucha, termina).
+    func alternar() {
+        if estado == .escuchando { terminar(oido) } else { empezar() }
+    }
+
+    func empezar() {
+        guard estado != .escuchando, VozNativa.shared.estado != .hablando, VozNativa.shared.estado != .conectando else { return }
+        reproductor?.stop()
+        sintetizador.stopSpeaking(at: .immediate)
+        SFSpeechRecognizer.requestAuthorization { st in
+            AVAudioSession.sharedInstance().requestRecordPermission { mic in
+                Task { @MainActor in
+                    guard st == .authorized, mic, self.reconocedor?.isAvailable == true else {
+                        self.decir("Para dictarme, activa el micrófono y el reconocimiento de voz para Alma en Ajustes.")
+                        return
+                    }
+                    self.escuchar()
+                }
+            }
+        }
+    }
+
+    private func escuchar(otraVez: Bool = false) {
+        VozNativa.sesionEscucha()   // se mezcla: las otras apps siguen sonando
+        let p = SFSpeechAudioBufferRecognitionRequest()
+        p.shouldReportPartialResults = true
+        if reconocedor?.supportsOnDeviceRecognition == true { p.requiresOnDeviceRecognition = true }   // la voz no sale del teléfono
+        pedido = p
+        let entrada = motor.inputNode, formato = entrada.outputFormat(forBus: 0)
+        guard formato.sampleRate > 0 else { terminar(nil); return }
+        guard TapSeguro.instalar(en: entrada, buffer: 1024, formato: formato, bloque: { [weak p] b, _ in p?.append(b) }) else {
+            if otraVez { terminar(nil) } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + TapSeguro.espera) { [weak self] in
+                    Task { @MainActor in self?.escuchar(otraVez: true) }
+                }
+            }
+            return
+        }
+        motor.prepare()
+        do { try motor.start() } catch { terminar(nil); return }
+        tarea = reconocedor?.recognitionTask(with: p) { [weak self] r, _ in
+            guard let r else { return }
+            let t = r.bestTranscription.formattedString
+            Task { @MainActor in
+                guard let self, self.estado == .escuchando else { return }
+                if t != self.oido { self.oido = t; self.ultimoCambio = Date() }
+            }
+        }
+        oido = ""
+        respuesta = ""
+        estado = .escuchando
+        desde = Date(); ultimoCambio = Date()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        reloj?.invalidate()
+        reloj = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.revisar() }
+        }
+    }
+
+    /// ¿Ya terminó de hablar (1,6 s sin cambios)? ¿Lleva 8 s sin decir nada?
+    private func revisar() {
+        guard estado == .escuchando else { return }
+        let ahora = Date()
+        if !oido.isEmpty {
+            if ahora.timeIntervalSince(ultimoCambio) > 1.6 { terminar(oido) }
+        } else if ahora.timeIntervalSince(desde) > 8 {
+            terminar(nil)
+        }
+    }
+
+    private func detener() {
+        reloj?.invalidate(); reloj = nil
+        if motor.isRunning { motor.stop() }
+        motor.inputNode.removeTap(onBus: 0)
+        pedido?.endAudio(); tarea?.cancel(); pedido = nil; tarea = nil
+    }
+
+    private func terminar(_ dicho: String?) {
+        detener()
+        estado = .quieta
+        guard let dicho, !dicho.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            oido = ""
+            VozNativa.soltarAudio()
+            return
+        }
+        atender(dicho)
+    }
+
+    /// Entiende la frase y la hace (o pregunta); siempre dice qué pasó.
+    func atender(_ dicho: String) {
+        let g = CategoriasGuardadas.shared
+        switch OrdenVozReglas.entender(dicho, g.estado, pendiente: pendiente) {
+        case .cambio(let c):
+            pendiente = nil
+            if let no = g.cambiar(c) { decir(no) } else { alCambiar?(); decir(g.aviso ?? "Listo.") }
+        case .deshacer:
+            pendiente = nil
+            if g.historial.isEmpty { decir("No hay nada que deshacer.") } else { g.deshacer(); decir("Deshecho: quedó como antes.") }
+        case .pregunta(let t, let p):
+            pendiente = p
+            decir(t)
+        case .nada(let t):
+            decir(t)
+        }
+    }
+
+    /// Alma lo dice con su voz del teléfono (la de mujer si no está la neural) y se ve escrito junto a las tarjetas.
+    func decir(_ t: String) {
+        respuesta = t
+        oido = ""
+        estado = .diciendo
+        VocesLocales.shared.decirEntera(t, .alma, espera: 2.5) { [weak self] w in
+            Task { @MainActor in
+                guard let self, self.respuesta == t else { return }
+                VozNativa.sesionEscucha()
+                if let w, let pl = try? AVAudioPlayer(data: w) {
+                    self.reproductor = pl; pl.volume = 1; pl.play()
+                    self.callar(t, en: pl.duration + 0.6)
+                } else {
+                    let u = AVSpeechUtterance(string: t)
+                    u.voice = VozIphone.elegida
+                    self.sintetizador.speak(u)
+                    self.callar(t, en: max(2.5, Double(t.count) / 13))
+                }
+            }
+        }
+    }
+
+    private func callar(_ t: String, en s: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in
+            Task { @MainActor in
+                guard let self, self.estado == .diciendo, self.respuesta == t else { return }
+                self.estado = .quieta
+                if self.pendiente == nil { VozNativa.soltarAudio() } else { self.empezar() }   // preguntó: escucha la respuesta
+            }
+        }
+    }
+
+    /// Al cerrar Ordenar: deja de escuchar y de hablar.
+    func soltar() {
+        if estado == .escuchando { detener() }
+        reproductor?.stop()
+        sintetizador.stopSpeaking(at: .immediate)
+        estado = .quieta; oido = ""; pendiente = nil
+        VozNativa.soltarAudio()
+    }
+}
+
+/// La pestaña de Fotos: Los 4 ordenan arriba; al terminar, las categorías que Alma propone como tarjetas de Lo que pienso,
+/// que el usuario guía con la voz o con un toque; «Liberar espacio» queda al final, secundario.
+struct FotosOrdenVista: View {
+    @ObservedObject private var f = OrdenarFotos.shared
+    @ObservedObject private var g = CategoriasGuardadas.shared
+    @ObservedObject private var voz = OrdenVozEscucha.shared
+    let revisar: () -> Void
+    /// Dónde está la roca oficial en la pantalla (para que Los 4 reciban las órdenes de ahí).
+    var rocaEn: CGPoint?
+    @State private var renombrando: CategoriasReglas.Categoria?
+    @State private var dividiendo: CategoriasReglas.Categoria?
+    @State private var nombreEscrito = ""
+    @State private var noSePudo: String?
+    typealias C = CategoriasReglas
+    typealias Rio = OrdenarRioReglas
+
+    static let claro = Color(hex: 0xFFFDFB)
+    static let tinta = Color(hex: 0x3E3F3F)
+    static let gris = Color(hex: 0x6F6867)
+
+    private var pantalla: Rio.Pantalla {
+        Rio.pantalla(trabajando: f.paso.trabajando, ordenado: f.paso == .ordenado, eliminadas: f.eliminadas)
+    }
+
+    /// Las tarjetas se ven cuando Los 4 no están trabajando y ya hay algo agrupado.
+    private var conTarjetas: Bool { pantalla != .ordenando && !g.estado.piezas.isEmpty }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("ALMA PROPONE · TÚ GUÍAS CON TU VOZ")
+                .font(Tipo.sans(10, .semibold)).tracking(1.6).foregroundStyle(Self.claro.opacity(0.8))
+                .padding(.top, 4).padding(.bottom, 2)
+            if conTarjetas {
+                EscenaOrdenarVista(revisar: revisar, nocturna: true, rocaEn: rocaEn, compacta: true)
+                ScrollView { lista.padding(.horizontal, 16).padding(.top, 6) }
+                    .scrollIndicators(.hidden)
+            } else {
+                EscenaOrdenarVista(revisar: revisar, nocturna: true, rocaEn: rocaEn)
+            }
+        }
+        .foregroundStyle(Self.claro)
+        .alert("Renombrar", isPresented: Binding(get: { renombrando != nil }, set: { if !$0 { renombrando = nil } })) {
+            TextField("Nombre", text: $nombreEscrito)
+            Button("Guardar") { if let c = renombrando { probar(.renombrar(categoria: c.id, nombre: nombreEscrito)) } }
+            Button("Cancelar", role: .cancel) {}
+        }
+        .alert("Dividir en…", isPresented: Binding(get: { dividiendo != nil }, set: { if !$0 { dividiendo = nil } })) {
+            TextField("Grow, Epi, Casa", text: $nombreEscrito)
+            Button("Dividir") {
+                if let c = dividiendo {
+                    let ns = OrdenVozReglas.nombres(OrdenVozReglas.palabras(nombreEscrito), esperadas: nil)
+                    probar(.dividirEn(categoria: c.id, nombres: ns))
+                }
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Escribe los nombres separados por comas. Las fotos se quedan arriba hasta que las muevas.")
+        }
+        .alert("No se pudo", isPresented: Binding(get: { noSePudo != nil }, set: { if !$0 { noSePudo = nil } })) {
+            Button("Bien", role: .cancel) {}
+        } message: {
+            Text(noSePudo ?? "")
+        }
+    }
+
+    private func probar(_ c: C.Cambio) {
+        if let e = g.cambiar(c) { noSePudo = e }
+    }
+
+    // MARK: Las tarjetas
+
+    private var lista: some View {
+        let ts = C.tarjetas(g.estado)
+        let todas = C.visibles(g.estado)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("TUS CATEGORÍAS").font(Tipo.sans(10, .semibold)).tracking(1.6).foregroundStyle(Self.claro.opacity(0.86))
+                Spacer()
+                if !g.historial.isEmpty {
+                    Button("Deshacer") { g.deshacer() }.font(Tipo.sans(12, .semibold)).foregroundStyle(Self.claro)
+                }
+            }
+            .padding(.horizontal, 6)
+            if let t = lineaVoz {
+                Text(t).font(Tipo.sans(13.5, .medium)).foregroundStyle(Self.claro).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.16)))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5))
+                    .transition(.opacity)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+            ForEach(ts) { t in
+                Menu {
+                    acciones(t.categoria, todas: todas, puedeAnios: true)
+                } label: {
+                    TarjetaOrden(t: t)
+                }
+                .accessibilityHint("Toca para renombrar, dividir o juntar. También puedes decírselo a Alma.")
+            }
+            HStack(spacing: 10) {
+                BotonRio(noche: true, titulo: voz.estado == .escuchando ? "Te escucho…" : "Dímelo con tu voz") { voz.alternar() }
+                BotonRio(noche: true, titulo: "Ordenar otra vez") { f.ordenarTodo() }
+            }
+            .padding(.top, 4)
+            liberar.padding(.top, 10)
+            Color.clear.frame(height: 120)   // la roca vive abajo a la derecha: nada queda tapado
+        }
+    }
+
+    /// Lo que se ve de la voz: lo que oye, lo que Alma contestó o el aviso del último cambio a mano.
+    private var lineaVoz: String? {
+        switch voz.estado {
+        case .escuchando: return voz.oido.isEmpty ? "Te escucho… dime, por ejemplo, «a Comida llámala Restaurantes»." : voz.oido
+        case .diciendo: return voz.respuesta
+        case .quieta: return g.aviso ?? (voz.respuesta.isEmpty ? nil : voz.respuesta)
+        }
+    }
+
+    /// Renombrar · Dividir por años · Dividir en… · Juntar con… (lo mismo que se puede decir).
+    @ViewBuilder private func acciones(_ c: C.Categoria, todas: [C.Categoria], puedeAnios: Bool) -> some View {
+        Button { nombreEscrito = c.nombre; renombrando = c } label: { Label("Renombrar", systemImage: "pencil") }
+        if c.reparto == nil {
+            if puedeAnios {
+                Button { probar(.dividirPorAnios(categoria: c.id)) } label: { Label("Dividir por años", systemImage: "calendar") }
+            }
+            Button { nombreEscrito = ""; dividiendo = c } label: { Label("Dividir en…", systemImage: "square.split.2x2") }
+        }
+        Menu {
+            ForEach(todas.filter { $0.id != c.id && !C.ancestros($0.id, g.estado).contains(c.id) }) { otra in
+                Button(C.nombreCompleto(otra, g.estado)) { probar(.juntar(c.id, en: otra.id)) }
+            }
+        } label: { Label("Juntar con…", systemImage: "arrow.triangle.merge") }
+    }
+
+    // MARK: Liberar espacio (al final, secundario: nada se borra sin tu sí y el de iOS)
+
+    /// Solo lo que sobra; el recordatorio de vaciar Eliminado ya lo muestra la escena (EscenaOrdenarVista.vaciar).
+    @ViewBuilder private var liberar: some View {
+        if pantalla != .vaciar && !f.aEliminar.isEmpty {
+            tarjetaSecundaria(arriba: "LIBERAR ESPACIO · CUANDO QUIERAS", titulo: Rio.libera(bytes: f.liberable),
+                              texto: Rio.detalleSobra(f.sugerencias, sin: f.guardar), boton: "Revisar lo que sobra", accion: revisar)
+        }
+    }
+
+    private func tarjetaSecundaria(arriba: String, titulo: String, texto: String, boton: String, accion: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(arriba).font(Tipo.sans(10, .semibold)).tracking(1.6).foregroundStyle(Self.claro.opacity(0.7))
+            Text(titulo).font(Tipo.sans(15, .semibold)).foregroundStyle(Self.claro)
+            Text(texto).font(Tipo.sans(12.5)).foregroundStyle(Self.claro.opacity(0.78)).fixedSize(horizontal: false, vertical: true)
+            Button(boton, action: accion).font(Tipo.sans(13, .semibold)).foregroundStyle(Self.claro)
+                .padding(.horizontal, 16).frame(height: 40)
+                .background(Capsule().fill(Color.white.opacity(0.2)))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.45), lineWidth: 0.5))
+                .padding(.top, 2)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5))
+    }
+}
+
+/// Una tarjeta de Lo que pienso: el punto de su color a la izquierda, el nombre, cuántas fotos y de cuándo, sus subcategorías
+/// y el chip Propuesta · Tuya a la derecha.
+struct TarjetaOrden: View {
+    let t: CategoriasReglas.Tarjeta
+    typealias C = CategoriasReglas
+
+    private static let colores: [UInt32] = [0xE9826A, 0x9DB0D6, 0xF2C46B, 0x7DA383, 0xB79AD1, 0xF2B08F, 0x9AA3B5, 0xE3A47F]
+
+    /// Siempre el mismo color para la misma categoría (por su id, que no cambia al renombrar).
+    static func color(_ id: String) -> Color {
+        let n = id.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0x7FFF_FFFF }
+        return Color(hex: colores[n % colores.count])
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Circle().fill(Self.color(t.id)).frame(width: 14, height: 14)
+                .padding(3).background(Circle().fill(Color.white.opacity(0.8)))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(t.categoria.nombre).font(Tipo.sans(14.5, .semibold)).foregroundStyle(FotosOrdenVista.tinta)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                Text(([C.textoTarjeta(t)] + [C.textoArriba(t)].compactMap { $0 }).joined(separator: " · "))
+                    .font(Tipo.sans(12, .medium)).foregroundStyle(FotosOrdenVista.gris).lineLimit(2)
+                if !t.hijas.isEmpty {
+                    Text(t.hijas.prefix(6).map { "\($0.categoria.nombre) · \(C.miles($0.total))" }.joined(separator: "   ")
+                         + (t.hijas.count > 6 ? "   +\(t.hijas.count - 6)" : ""))
+                        .font(Tipo.sans(11.5, .semibold)).foregroundStyle(Color(hex: 0x9A4A22)).lineLimit(2)
+                }
+            }
+            Spacer(minLength: 8)
+            Text(C.chip(t).uppercased()).font(Tipo.sans(9.5, .semibold)).tracking(1.1)
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(t.tuya ? Color(hex: 0xF7E3D4) : Color(hex: 0xEFEAE4)))
+                .foregroundStyle(t.tuya ? Color(hex: 0x9A4A22) : Color(hex: 0x55524F))
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(hex: 0xFAF8F6, opacity: 0.86)))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.7), lineWidth: 0.5))
+        .shadow(color: Color(hex: 0x321E1E, opacity: 0.35), radius: 14, y: 10)
+        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// La roca oficial del inicio en la hoja de Ordenar (la de las web apps, por hub.spacioam.com/alma/roca.html; Juan,
+/// 17-dic-2026: «no podemos tener pantallas con un Alma distinta»), en una capa encima de toda la hoja: abajo a la derecha,
+/// como en Lo que pienso. Solo la roca recibe toques (RocaWebView); un toque escucha una orden de voz y brilla mientras escucha.
+struct RocaOficialOrdenar: View {
+    @StateObject private var roca = RocaNavegador()
+    @ObservedObject private var voz = OrdenVozEscucha.shared
+    /// El centro de la roca en la pantalla (Los 4 reciben las órdenes de ahí).
+    @Binding var centro: CGPoint?
+
+    var body: some View {
+        GeometryReader { geo in
+            let o = geo.frame(in: .global).origin
+            RocaVista(web: roca.web)
+                .onAppear {
+                    roca.alToques = { _ in Task { @MainActor in OrdenVozEscucha.shared.alternar() } }
+                    roca.ir("br")
+                }
+                .onChange(of: roca.zona) { _, z in centro = z.width > 0 ? CGPoint(x: o.x + z.midX, y: o.y + z.midY) : nil }
+                .onChange(of: voz.estado) { _, e in roca.escuchar(e == .escuchando) }
+        }
+        .ignoresSafeArea()
+    }
+}

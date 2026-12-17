@@ -525,6 +525,19 @@ jobs:
           xcrun swiftc Alma/OrdenarReglas.swift Alma/CategoriasReglas.swift Pruebas/Categorias/main.swift -o /tmp/categorias
           /tmp/categorias
 
+      # Órdenes de voz de Ordenar (Hub specs/2026-12-17-ordenar-por-carpetas, T1; Juan, 17-dic-2026: «con su voz va a poder
+      # decir: la carpeta de trabajo le quiero llamar Spacio AM…»). Se entiende en el teléfono, sin modelo; el cambio entra por
+      # la única puerta (CategoriasGuardadas.cambiar) y nunca borra. La pantalla de Fotos usa la roca oficial del inicio
+      # (RocaNavegador, la de las web apps), nunca un dibujo propio de Alma.
+      - name: Probar Órdenes de voz
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'RocaAlma\(' Alma/OrdenarVista.swift Alma/OrdenFotosVista.swift; then echo "::error file=Alma/OrdenarVista.swift::Ordenar › Fotos usa la roca oficial del inicio (RocaNavegador, la de las web apps), no RocaAlma (Juan, 17-dic-2026: «no podemos tener pantallas con un Alma distinta»)."; exit 1; fi
+          grep -q 'RocaNavegador(' Alma/OrdenFotosVista.swift || { echo "::error file=Alma/OrdenFotosVista.swift::Ordenar › Fotos muestra la roca oficial (RocaNavegador)."; exit 1; }
+          if grep -nE 'deleteAssets|removeItem|trashItem' Alma/OrdenVozReglas.swift Alma/OrdenFotosVista.swift; then echo "::error::Las órdenes de voz nunca borran: renombran, dividen o juntan por CategoriasGuardadas.cambiar."; exit 1; fi
+          xcrun swiftc Alma/OrdenarReglas.swift Alma/CategoriasReglas.swift Alma/OrdenVozReglas.swift Pruebas/OrdenVoz/main.swift -o /tmp/ordenvoz
+          /tmp/ordenvoz
+
       # Importar todas las coincidencias (T5 de «Ordenar por categorías»; Juan, 16-dic-2026: «…meter unas 5 fotos que
       # pertenezcan a esa categoría, y después debería tener un botón para importar todas las coincidencias»). Las huellas de
       # imagen se calculan solo en CoincidenciasFotos, con la miniatura que ya está en el teléfono; lo encontrado entra por la

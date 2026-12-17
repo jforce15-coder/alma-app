@@ -15,6 +15,72 @@ enum CategoriasReglas {
         var nombre: String
         /// La armó Alma sola al principio (supuesto S6); las demás las crea el usuario.
         var deFabrica: Bool
+        /// Subcategoría (Juan, 17-dic-2026: «las fotos de mi familia las quiero dividir por años»): la categoría de arriba.
+        /// nil = de primer nivel. Lo guardado antes no lo trae y se lee nil.
+        var padre: String? = nil
+        /// Cómo se dividió (Dividir): por años o en N con nombres. nil = no se dividió.
+        var reparto: Reparto? = nil
+        /// El usuario la tocó (renombrar, dividir, juntar en ella): pasa de Propuesta a Tuya. nil en lo guardado antes.
+        var tocada: Bool? = nil
+    }
+
+    /// Cómo se dividió una categoría (glosario: Dividir).
+    enum Reparto: String, Codable { case anios, nombres }
+
+    /// Propuesta · Tuya: la armó Alma y nadie la tocó, o es del usuario.
+    static func esTuya(_ c: Categoria) -> Bool { !c.deFabrica || c.tocada == true }
+
+    /// El nombre con el de arriba: «Personas y familia › 2024» (así se llama su álbum en Fotos).
+    static func nombreCompleto(_ c: Categoria, _ e: Estado) -> String {
+        var partes = [c.nombre], actual = c.padre, saltos = 0
+        while let p = actual, saltos < 4, let arriba = e.categorias.first(where: { $0.id == p }) {
+            partes.insert(arriba.nombre, at: 0)
+            actual = arriba.padre
+            saltos += 1
+        }
+        return partes.joined(separator: " › ")
+    }
+
+    static func nombreCompleto(_ id: String, _ e: Estado) -> String {
+        e.categorias.first { $0.id == id }.map { nombreCompleto($0, e) } ?? ""
+    }
+
+    /// Las subcategorías que se ven de una categoría; las de años, de la más nueva a la más vieja.
+    static func hijas(_ id: String, _ e: Estado) -> [Categoria] {
+        let hs = visibles(e).filter { $0.padre == id }
+        guard e.categorias.first(where: { $0.id == id })?.reparto == .anios else { return hs }
+        return hs.sorted { $0.nombre > $1.nombre }
+    }
+
+    /// Las de arriba de una categoría, de la más cercana a la de primer nivel (como mucho 4: nunca un ciclo eterno).
+    static func ancestros(_ id: String, _ e: Estado) -> [String] {
+        var r: [String] = [], actual = e.categorias.first { $0.id == id }?.padre
+        while let p = actual, r.count < 4, !r.contains(p) {
+            r.append(p)
+            actual = e.categorias.first { $0.id == p }?.padre
+        }
+        return r
+    }
+
+    /// La de primer nivel de una categoría (ella misma si no tiene padre).
+    static func raiz(_ id: String, _ e: Estado) -> String { ancestros(id, e).last ?? id }
+
+    /// El id de la subcategoría de un año («fab-personas·2024»).
+    static func idAnio(_ padre: String, _ anio: Int) -> String { padre + "·" + String(anio) }
+
+    /// Si la categoría se dividió por años, la subcategoría del año de esa fecha (siguiendo los desvíos); si no, la misma.
+    /// Sin fecha se queda arriba.
+    static func porAnio(_ c: String, _ fecha: Date?, _ e: Estado) -> String {
+        guard let d = fecha, e.categorias.first(where: { $0.id == c })?.reparto == .anios else { return c }
+        return destino(idAnio(c, O.calendario.component(.year, from: d)), e)
+    }
+
+    /// Si `id` es la subcategoría de un año que todavía no existe (llegó una foto de 2027), la crea dentro de su categoría.
+    static func asegurarAnio(_ id: String, _ e: inout Estado) {
+        guard !e.categorias.contains(where: { $0.id == id }), let corte = id.lastIndex(of: "·") else { return }
+        let padre = String(id[..<corte]), anio = String(id[id.index(after: corte)...])
+        guard anio.count == 4, Int(anio) != nil, e.categorias.first(where: { $0.id == padre })?.reparto == .anios else { return }
+        e.categorias.append(Categoria(id: id, nombre: anio, deFabrica: false, padre: padre, tocada: true))
     }
 
     /// La categoría de fábrica de un tipo de foto (los nombres viven en OrdenarReglas.TipoFoto.categoria).
@@ -99,9 +165,10 @@ enum CategoriasReglas {
         return actual
     }
 
-    /// LA regla de a qué categoría va una foto (R-01): la de fábrica de su tipo (lo que ve Vision), siguiendo los desvíos.
+    /// LA regla de a qué categoría va una foto (R-01): la de fábrica de su tipo (lo que ve Vision), siguiendo los desvíos; si
+    /// esa categoría se dividió por años, la subcategoría de su año.
     static func categoriaDe(_ f: O.Foto, en e: Estado) -> String {
-        destino(deFabrica(O.tipo(f)).id, e)
+        porAnio(destino(deFabrica(O.tipo(f)).id, e), f.fecha, e)
     }
 
     static func clase(_ f: O.Foto) -> Clase {
@@ -119,6 +186,7 @@ enum CategoriasReglas {
         for f in fotos {
             vistas.insert(f.id)
             let cat = categoriaDe(f, en: r)
+            asegurarAnio(cat, &r)
             if var p = r.piezas[f.id] {
                 p.fecha = f.fecha
                 p.clase = clase(f)
@@ -179,7 +247,9 @@ enum CategoriasReglas {
             guard a.contains("/"), let c = O.Categoria.allCases.first(where: { $0.carpeta == carpeta }) else { continue }
             let cat = deArchivo(c)
             if !r.categorias.contains(where: { $0.id == cat.id }) { r.categorias.append(cat) }
-            r.piezas[a] = Pieza(id: a, clase: .archivo, fecha: fechaDeNombre(a), quien: .alma, en: [destino(cat.id, r)])
+            let fecha = fechaDeNombre(a), va = porAnio(destino(cat.id, r), fecha, r)
+            asegurarAnio(va, &r)
+            r.piezas[a] = Pieza(id: a, clase: .archivo, fecha: fecha, quien: .alma, en: [va])
         }
         return r
     }
@@ -198,7 +268,7 @@ enum CategoriasReglas {
         for p in e.piezas.values where p.clase != .archivo { for c in p.en { m[c, default: []].append(p) } }
         return e.categorias.compactMap { c -> AlbumCategoria? in
             guard let ps = m[c.id], !ps.isEmpty else { return nil }
-            return AlbumCategoria(id: c.id, nombre: c.nombre, ids: ps.sorted(by: masNueva).map { $0.id })
+            return AlbumCategoria(id: c.id, nombre: nombreCompleto(c, e), ids: ps.sorted(by: masNueva).map { $0.id })
         }
     }
 
@@ -395,6 +465,12 @@ enum CategoriasReglas {
         case importar(categoria: String, piezas: [Pieza])
         /// T5 · Quitar lo que Alma trajo (una o todas): sale de esta categoría y de su álbum (la foto no se toca) y queda «no va».
         case quitarTraidas(categoria: String, piezas: [String])
+        /// Dividir por años (Juan, 17-dic-2026: «las fotos de mi familia las quiero dividir por años»): cada pieza con fecha va
+        /// a la subcategoría de su año; lo que Alma agrupe después cae solo en su año (porAnio). Sin fecha se queda arriba.
+        case dividirPorAnios(categoria: String)
+        /// Dividir en N (Juan: «Spacio AM lo quiero dividir en 4 carpetas según cada uno de los proyectos»): nacen vacías con
+        /// esos nombres; las piezas se quedan arriba («sin repartir») hasta que el usuario las mueva (supuesto S3).
+        case dividirEn(categoria: String, nombres: [String])
     }
 
     /// Lo que hay que hacer en Fotos después de un cambio: agregar o quitar fotos de un álbum (nunca borrar) o renombrarlo.
@@ -406,8 +482,13 @@ enum CategoriasReglas {
 
     enum Rechazo: Error, Equatable {
         case nombreVacio, nombreLargo, nombreRepetido, noExiste, mismaCategoria, nadaEncontrado, nadaNuevo
+        case yaDividida, nadaQueDividir, pocasPartes, muchasPartes
         var texto: String {
             switch self {
+            case .yaDividida: return "Esa categoría ya está dividida. Divide una de sus subcategorías o deshaz la división."
+            case .nadaQueDividir: return "No tiene fotos con fecha para repartir por años."
+            case .pocasPartes: return "Dime al menos dos nombres."
+            case .muchasPartes: return "Como mucho \(CategoriasReglas.maxPartes) partes a la vez."
             case .nadaEncontrado: return "No encontré nada con esa búsqueda."
             case .nadaNuevo: return "No hay fotos nuevas para traer: ya están aquí o las quitaste antes."
             case .nombreVacio: return "Escribe un nombre."
@@ -439,17 +520,33 @@ enum CategoriasReglas {
     }
 
     static let largoNombre = 40
+    /// Cuántas subcategorías como mucho al dividir en N.
+    static let maxPartes = 12
     /// Cuántos cambios se pueden deshacer.
     static let topeDeshacer = 20
 
     /// El nombre limpio y si se puede usar (de 1 a 40 letras y sin repetir otra categoría visible, sin mirar acentos).
-    static func nombreValido(_ n: String, _ e: Estado, salvo: String? = nil) throws -> String {
+    /// Sin repetir entre las del mismo nivel (`padre`): dos subcategorías «2024» pueden vivir en categorías distintas.
+    static func nombreValido(_ n: String, _ e: Estado, salvo: String? = nil, padre: String? = nil) throws -> String {
         let limpio = n.split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" }).joined(separator: " ")
         if limpio.isEmpty { throw Rechazo.nombreVacio }
         if limpio.count > largoNombre { throw Rechazo.nombreLargo }
         let clave = O.sinAcentos(limpio).lowercased()
-        if visibles(e).contains(where: { $0.id != salvo && O.sinAcentos($0.nombre).lowercased() == clave }) { throw Rechazo.nombreRepetido }
+        let nivel = salvo.flatMap { s in e.categorias.first { $0.id == s }?.padre } ?? padre
+        if visibles(e).contains(where: { $0.id != salvo && $0.padre == nivel && O.sinAcentos($0.nombre).lowercased() == clave }) {
+            throw Rechazo.nombreRepetido
+        }
         return limpio
+    }
+
+    /// Marca la categoría como Tuya.
+    static func tocar(_ id: String, _ e: inout Estado) {
+        if let i = e.categorias.firstIndex(where: { $0.id == id }) { e.categorias[i].tocada = true }
+    }
+
+    /// «Grow, Epi, Casa y Web».
+    static func lista(_ ns: [String]) -> String {
+        ns.count <= 1 ? (ns.first ?? "") : ns.dropLast().joined(separator: ", ") + " y " + ns.last!
     }
 
     static func nombre(_ id: String, _ e: Estado) -> String { e.categorias.first { $0.id == id }?.nombre ?? "" }
@@ -476,17 +573,26 @@ enum CategoriasReglas {
             guard let i = r.categorias.firstIndex(where: { $0.id == id }) else { throw Rechazo.noExiste }
             let limpio = try nombreValido(n, r, salvo: id)
             r.categorias[i].nombre = limpio
+            r.categorias[i].tocada = true
             aviso = "Ahora se llama «\(limpio)». Su álbum en Fotos también."
         case .juntar(let a, let b):
             guard a != b else { throw Rechazo.mismaCategoria }
             guard visibles(r).contains(where: { $0.id == a }), visibles(r).contains(where: { $0.id == b }) else { throw Rechazo.noExiste }
+            // Juntar una categoría en una de sus propias subcategorías haría un círculo (la de arriba dentro de su hija).
+            if ancestros(b, r).contains(a) { throw Rechazo.mismaCategoria }
             for (id, var p) in r.piezas where p.en.contains(a) {
                 p.en.remove(a)
-                p.en.insert(b)
+                // Si B se dividió por años, cada una va a su año (la subcategoría nace si falta).
+                let va = porAnio(b, p.fecha, r)
+                asegurarAnio(va, &r)
+                p.en.insert(va)
                 p.quien = .tu
                 r.piezas[id] = p
                 tocadas.append(id)
             }
+            // Las subcategorías de A pasan a B; B queda Tuya.
+            for i in r.categorias.indices where r.categorias[i].padre == a { r.categorias[i].padre = b }
+            tocar(b, &r)
             for (k, v) in r.desvios where v == a { r.desvios[k] = b }
             r.desvios[a] = b
             if let t = r.traidas.removeValue(forKey: a) { r.traidas[b, default: []].formUnion(t) }
@@ -569,6 +675,40 @@ enum CategoriasReglas {
             if r.traidas[cat]?.isEmpty == true { r.traidas[cat] = nil }
             aviso = tocadas.count == 1 ? "La quitaste de «\(nombre(cat, r))». Alma no la vuelve a traer."
                                        : "Quitaste \(tocadas.count) de «\(nombre(cat, r))». Alma no las vuelve a traer."
+        case .dividirPorAnios(let id):
+            guard let i = r.categorias.firstIndex(where: { $0.id == id }), visibles(r).contains(where: { $0.id == id }) else { throw Rechazo.noExiste }
+            if r.categorias[i].reparto != nil || !hijas(id, r).isEmpty { throw Rechazo.yaDividida }
+            r.categorias[i].reparto = .anios
+            r.categorias[i].tocada = true
+            var anios = Set<Int>()
+            for (pid, var p) in r.piezas where p.en.contains(id) && p.fecha != nil {
+                let va = porAnio(id, p.fecha, r)
+                asegurarAnio(va, &r)
+                p.en.remove(id)
+                p.en.insert(va)
+                r.piezas[pid] = p
+                tocadas.append(pid)
+                anios.insert(O.calendario.component(.year, from: p.fecha!))
+            }
+            guard !anios.isEmpty else { throw Rechazo.nadaQueDividir }
+            let nombres = anios.sorted().map(String.init)
+            aviso = "Dividiste «\(nombre(id, r))» por años: \(lista(nombres)). Las fotos nuevas caen solas en su año."
+        case .dividirEn(let id, let ns):
+            guard let i = r.categorias.firstIndex(where: { $0.id == id }), visibles(r).contains(where: { $0.id == id }) else { throw Rechazo.noExiste }
+            if r.categorias[i].reparto != nil || !hijas(id, r).isEmpty { throw Rechazo.yaDividida }
+            var limpios: [String] = []
+            for n in ns {
+                let l = try nombreValido(primeraMayuscula(n), r, padre: id)
+                if !limpios.contains(where: { O.sinAcentos($0).lowercased() == O.sinAcentos(l).lowercased() }) { limpios.append(l) }
+            }
+            if limpios.count < 2 { throw Rechazo.pocasPartes }
+            if limpios.count > maxPartes { throw Rechazo.muchasPartes }
+            r.categorias[i].reparto = .nombres
+            r.categorias[i].tocada = true
+            for (k, n) in limpios.enumerated() {
+                r.categorias.append(Categoria(id: nuevoId + "-" + String(k + 1), nombre: n, deFabrica: false, padre: id, tocada: true))
+            }
+            aviso = "Dividiste «\(nombre(id, r))» en \(lista(limpios)). Sus fotos siguen arriba hasta que las muevas."
         }
         var antes: [String: Pieza] = [:]
         var creadas: [String] = []
@@ -602,7 +742,11 @@ enum CategoriasReglas {
     static func acciones(de a: Estado, a b: Estado, tocadas: [String]) -> [AccionFotos] {
         var r: [AccionFotos] = []
         for c in b.categorias {
-            if let v = a.categorias.first(where: { $0.id == c.id }), v.nombre != c.nombre { r.append(.renombrar(categoria: c.id, nombre: c.nombre)) }
+            // con el nombre completo: renombrar una categoría también renombra los álbumes de sus subcategorías
+            if let v = a.categorias.first(where: { $0.id == c.id }) {
+                let antes = nombreCompleto(v, a), ahora = nombreCompleto(c, b)
+                if antes != ahora { r.append(.renombrar(categoria: c.id, nombre: ahora)) }
+            }
         }
         var entran: [String: [String]] = [:], salen: [String: [String]] = [:]
         for id in tocadas.sorted() {
@@ -712,7 +856,7 @@ extension CategoriasReglas {
         let ts = terminos(consulta)
         guard !ts.isEmpty else { return [] }
         var nombres: [String: [String]] = [:]
-        for c in e.categorias { nombres[c.id] = partes(c.nombre) }
+        for c in e.categorias { nombres[c.id] = partes(nombreCompleto(c, e)) }
         return e.piezas.values.filter { p in
             let ns = p.en.flatMap { nombres[destino($0, e)] ?? [] }
             let arch = p.clase == .archivo ? partes((p.id as NSString).lastPathComponent) : []
@@ -740,5 +884,130 @@ extension CategoriasReglas {
     /// Lo que Alma trajo a una categoría y sigue ahí (para «Quitar todas las que trajo»).
     static func traidas(de c: String, _ e: Estado) -> [String] {
         (e.traidas[c] ?? []).filter { e.piezas[$0]?.en.contains(c) == true }.sorted()
+    }
+}
+
+
+// MARK: - Ordenar por categorías que guías con la voz (Hub specs/2026-12-17-ordenar-por-carpetas, T1). Juan, 17-dic-2026: «el
+// objetivo no es eliminar fotografías; eso va a ser una consecuencia del orden… el usuario va a ver ahí todas las carpetas y con
+// su voz va a poder decir…». Las tarjetas de Ordenar › Fotos (Propuesta · Tuya) y Mi orden, la taxonomía del usuario.
+
+extension CategoriasReglas {
+    /// Una subcategoría dentro de su tarjeta: cuántas fotos tiene (con las de sus propias subcategorías).
+    struct Hija: Equatable, Identifiable {
+        var categoria: Categoria
+        var total = 0
+        var id: String { categoria.id }
+    }
+
+    /// Una tarjeta de Ordenar › Fotos: una categoría de primer nivel con todas sus fotos (las suyas y las de sus
+    /// subcategorías, cada una una vez), sus fechas, su chip y sus subcategorías. `arriba`: las que quedan sin repartir.
+    struct Tarjeta: Equatable, Identifiable {
+        var categoria: Categoria
+        var total = 0
+        var arriba = 0
+        var desde: Date?
+        var hasta: Date?
+        var tuya = false
+        var hijas: [Hija] = []
+        var id: String { categoria.id }
+    }
+
+    /// Las tarjetas de Fotos, en el orden de las categorías: solo fotos y videos (los archivos viven en Archivos). Una de
+    /// fábrica vacía y sin subcategorías no sale; una tuya vacía sí (para poder llenarla).
+    static func tarjetas(_ e: Estado) -> [Tarjeta] {
+        let vis = visibles(e)
+        let ids = Set(vis.map { $0.id })
+        var raizDe: [String: String] = [:], cadenaDe: [String: [String]] = [:]
+        for c in vis {
+            let a = ancestros(c.id, e)
+            raizDe[c.id] = a.last ?? c.id
+            cadenaDe[c.id] = [c.id] + a
+        }
+        var t: [String: Tarjeta] = [:]
+        for c in vis where c.padre == nil { t[c.id] = Tarjeta(categoria: c, tuya: esTuya(c)) }
+        var porHija: [String: Int] = [:]
+        for p in e.piezas.values where p.clase != .archivo {
+            var raices = Set<String>(), hijasDe = Set<String>()
+            for c in p.en where ids.contains(c) {
+                guard let r = raizDe[c] else { continue }
+                raices.insert(r)
+                if c != r {
+                    // la hija de primer nivel bajo la raíz (la cuenta incluye a sus propias subcategorías)
+                    let cadena = cadenaDe[c] ?? [c]
+                    if let i = cadena.firstIndex(of: r), i > 0 { hijasDe.insert(cadena[i - 1]) }
+                }
+            }
+            for h in hijasDe { porHija[h, default: 0] += 1 }
+            for r in raices {
+                guard var x = t[r] else { continue }
+                x.total += 1
+                if p.en.contains(r) { x.arriba += 1 }
+                if let d = p.fecha {
+                    if x.desde == nil || d < x.desde! { x.desde = d }
+                    if x.hasta == nil || d > x.hasta! { x.hasta = d }
+                }
+                t[r] = x
+            }
+        }
+        return vis.filter { $0.padre == nil }.compactMap { c -> Tarjeta? in
+            guard var x = t[c.id] else { return nil }
+            x.hijas = hijas(c.id, e).map { Hija(categoria: $0, total: porHija[$0.id] ?? 0) }
+            if x.total == 0 && x.hijas.isEmpty && !x.tuya { return nil }
+            return x
+        }
+    }
+
+    /// «1 240 fotos · mar 2019 – dic 2026» (sin fotos: «Vacía»).
+    static func textoTarjeta(_ t: Tarjeta) -> String {
+        guard t.total > 0 else { return t.hijas.isEmpty ? "Vacía" : "Vacía · \(t.hijas.count) subcategorías" }
+        var s = t.total == 1 ? "1 foto" : "\(miles(t.total)) fotos"
+        if let a = t.desde, let b = t.hasta {
+            let x = mesTexto(a), y = mesTexto(b)
+            s += " · " + (x == y ? x : x + " – " + y)
+        }
+        return s
+    }
+
+    /// Lo que dice la tarjeta de una dividida con fotos arriba: «320 sin repartir» (en N) o «12 sin fecha» (por años).
+    static func textoArriba(_ t: Tarjeta) -> String? {
+        guard !t.hijas.isEmpty, t.arriba > 0 else { return nil }
+        return miles(t.arriba) + (t.categoria.reparto == .anios ? " sin fecha" : " sin repartir")
+    }
+
+    /// «1 240»: miles con espacio duro (como ActividadReglas.miles; aquí sin depender de ella para la prueba).
+    static func miles(_ n: Int) -> String {
+        let s = String(abs(n))
+        var r = ""
+        for (i, c) in s.enumerated() {
+            if i > 0 && (s.count - i) % 3 == 0 { r.append("\u{00A0}") }
+            r.append(c)
+        }
+        return (n < 0 ? "-" : "") + r
+    }
+
+    /// El chip de la tarjeta (glosario: Propuesta · Tuya).
+    static func chip(_ t: Tarjeta) -> String { t.tuya ? "Tuya" : "Propuesta" }
+
+    // MARK: Mi orden (glosario): la taxonomía del usuario, solo nombres y reglas
+
+    /// Una categoría de Mi orden: su nombre, cómo se dividió, si la propuso Alma y nadie la tocó, y sus subcategorías.
+    /// Nada de ids de fotos, caras ni fechas de fotos: es lo único que algún día podrá salir del teléfono (T3 del spec).
+    struct Nodo: Codable, Equatable {
+        var nombre: String
+        /// "anios" o "nombres" (Dividir); nil: no se dividió.
+        var regla: String?
+        var propuesta: Bool
+        var sub: [Nodo] = []
+    }
+
+    /// LA lectura de Mi orden (una sola función): la usarán Archivos, Correos y Conversaciones (T3 y T4 del spec).
+    static func miOrden(_ e: Estado) -> [Nodo] {
+        let vis = visibles(e)
+        func nodo(_ c: Categoria, _ nivel: Int) -> Nodo {
+            let hs = nivel < 4 ? hijas(c.id, e) : []
+            return Nodo(nombre: c.nombre, regla: c.reparto?.rawValue, propuesta: !esTuya(c), sub: hs.map { nodo($0, nivel + 1) })
+        }
+        return vis.filter { $0.padre == nil }.map { nodo($0, 0) }
     }
 }
