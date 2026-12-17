@@ -340,7 +340,7 @@ jobs:
         env:
           HUB_LECTURA: ${{ secrets.HUB_LECTURA }}
         run: |
-          if grep -rln "RadialGradient" Alma IslaAlma | grep -v -e '^Alma/RocaAlma.swift$'; then
+          if grep -rln "RadialGradient" Alma IslaAlma TecladoAlma | grep -v -e '^Alma/RocaAlma.swift$'; then
             echo "::error::Solo Alma/RocaAlma.swift dibuja la roca. Usa RocaAlma(diametro:) en vez de pintar otra esfera."; exit 1
           fi
           if grep -rlniE "0x(F7F5F2|EFECE8|E3DFDA|D3CEC8|8FA5C8|B8B6C8|A98C93|FFB25E|FF9A3C|CBC4BC|AAA198)\b" Alma | grep -v -e '^Alma/RocaAlma.swift$' -e '^Alma/RocaTokens.swift$'; then
@@ -378,7 +378,7 @@ jobs:
           if grep -rlE 'RocaTokens\.luz|RocaBrillo\.' Alma | grep -v -e '^Alma/RocaAlma.swift$' -e '^Alma/RocaPulso.swift$' -e '^Alma/RocaTokens.swift$'; then
             echo "::error::Solo RocaAlma pinta el brillo interno de la roca: desde otra pantalla, tíñelo con RocaAlma(luzColor:)."; exit 1
           fi
-          if grep -rn -A3 'RocaAlma(diametro' Alma IslaAlma | grep -E '\.(overlay|shadow|blur|brightness|blendMode)\('; then
+          if grep -rn -A3 'RocaAlma(diametro' Alma IslaAlma TecladoAlma | grep -E '\.(overlay|shadow|blur|brightness|blendMode)\('; then
             echo "::error::Nada de luz extra sobre la roca (overlay, sombra, blur, brillo): tiñe su brillo interno con RocaAlma(luzColor:)."; exit 1
           fi
           # UNA SOLA CARA (Juan, 17-dic-2026: «no estás usando Alma Roca, el oficial, el que está en la pantalla de inicio.
@@ -1111,6 +1111,33 @@ jobs:
           grep -q 'case TecladoReglas.accion:' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::el Puente debe contestar { accion: \"teclado\" } con AlmaEscritorio.teclado (Modo tableta o Modo escritorio)"; exit 1; }
           grep -q 'forName: Teclado.cambio' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::el Puente debe avisarle a la página cada vez que se conecta o se quita el teclado"; exit 1; }
           grep -q 'GCKeyboardDidConnect' Alma/Teclado.swift && grep -q 'GCKeyboardDidDisconnect' Alma/Teclado.swift || { echo "::error file=Alma/Teclado.swift::el teclado se mira con los avisos de GameController al conectar y desconectar"; exit 1; }
+
+      # El Teclado de Alma (Juan, 17-dic-2026, camino A; Hub specs/2026-12-17-alma-teclado T1): la Barrita de Alma en cualquier
+      # app. Lo que se manda al tocar Mejora, cómo se cambia y se deshace, dónde no corre y la medida (lógica pura); y las reglas
+      # de la casa en el código: nada sale sin un toque, el teclado nunca tiene la sesión del Hub y no guarda el texto.
+      - name: Probar el Teclado de Alma
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/TecladoAlmaReglas.swift Pruebas/TecladoAlma/main.swift -o /tmp/teclado-alma
+          /tmp/teclado-alma
+          V=TecladoAlma/TecladoViewController.swift
+          # Nada sale sin un toque: una sola llamada a la red (pedirAlHub), que solo abre planear, que solo abre tocoMejora.
+          [ "$(grep -c 'URLSession' $V)" = 1 ] && grep -q 'URLSession(configuration: .ephemeral)' $V && [ "$(grep -c 'pedirAlHub(' $V)" = 2 ] && [ "$(grep -c 'planear(yaMovi:' $V)" = 3 ] \
+            || { echo "::error file=$V::El teclado solo habla con el Hub en pedirAlHub (sesión efímera, sin caché), y solo después de tocar Mejora (tocoMejora → planear → pedirAlHub)."; exit 1; }
+          ! grep -rnE 'URLSession|dataTask|URLRequest' TecladoAlma Alma/TecladoLlavero.swift | grep -v "^$V:" || { echo "::error::En el teclado, la red solo va en pedirAlHub de $V."; exit 1; }
+          # El teclado nunca tiene la sesión del Hub (solo la Ficha del teclado) ni lee el portapapeles; sin teclas físicas (regla 4.4.1).
+          ! grep -rnE 'voz_sesion|voz_token|Llave\.leer|UIPasteboard|pressesBegan|UIKeyCommand' TecladoAlma Alma/TecladoLlavero.swift Alma/TecladoAlmaReglas.swift \
+            || { echo "::error::El Teclado de Alma no lee la sesión del Hub ni el portapapeles, ni usa teclas físicas: solo la Ficha del teclado (TecladoLlavero) y botones."; exit 1; }
+          # No guarda el texto: en el llavero compartido solo url, ficha, vence y medida.
+          [ -z "$(grep -rhoE 'TecladoLlavero\.guardar\("[a-z]+"' TecladoAlma Alma | grep -vE '"(url|ficha|vence|medida)"')" ] \
+            || { echo "::error::En el llavero compartido solo van url, ficha, vence y medida (nunca un texto escrito)."; exit 1; }
+          grep -q 'TecladoAlmaReglas.campoPermitido(' $V && grep -q 'TecladoAlmaReglas.sigueIgual(' $V && grep -q 'needsInputModeSwitchKey' $V \
+            || { echo "::error file=$V::La barrita revisa el campo (claves y códigos no), que el texto siga igual antes de cambiarlo, y muestra el globo."; exit 1; }
+          grep -q 'RequestsOpenAccess: true' project.yml && grep -q 'NSExtensionPointIdentifier: com.apple.keyboard-service' project.yml && grep -q -- '- target: TecladoAlma' project.yml \
+            || { echo "::error file=project.yml::La extensión TecladoAlma (keyboard-service, con RequestsOpenAccess) va dentro de la app."; exit 1; }
+          grep -q 'TecladoFicha.alDia()' Alma/VozNativa.swift && grep -q '"action": "tecladoFicha"' Alma/TecladoFicha.swift \
+            || { echo "::error::La app pide la Ficha del teclado al Hub (tecladoFicha) al abrir con sesión (VozNativa.configurar)."; exit 1; }
+          if grep -n 'RocaAlma(' $V | grep -v 'fija: true'; then echo "::error file=$V::En el teclado la roca va quieta: RocaAlma(diametro:…, fija: true)."; exit 1; fi
 
       - name: Probar la rueda de la roca
         if: env.SUBIR != 'true'
@@ -2494,6 +2521,16 @@ jobs:
           # «Reproduciendo» (PortadaAlma) es la foto de Alma dentro de la app.
           test -s "$ISLA/Assets.car" || { echo "::error::IslaAlma.appex no trae su catálogo (Assets.car) con el símbolo de Alma de los controles."; exit 1; }
           test -s "$APP/alma-foto.png" || { echo "::error::Alma.app no trae alma-foto.png (la portada de Alma en Reproduciendo)."; exit 1; }
+          # El Teclado de Alma (TecladoAlma): la extensión de teclado va dentro de la app, pide acceso total y comparte el llavero.
+          TEC="$APP/PlugIns/TecladoAlma.appex"
+          test -x "$TEC/TecladoAlma" || { echo "::error::Alma.app no trae PlugIns/TecladoAlma.appex (el Teclado de Alma)."; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$TEC/Info.plist")" = "com.apple.keyboard-service" ] \
+            && [ "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:RequestsOpenAccess' "$TEC/Info.plist")" = "true" ] \
+            || { echo "::error::TecladoAlma.appex no es un teclado con acceso total (keyboard-service, RequestsOpenAccess)."; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:0' Alma/Alma.entitlements)" = "P873UDT96V.com.spacioam.alma" ] \
+            && [ "$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:1' Alma/Alma.entitlements)" = "P873UDT96V.com.spacioam.alma.compartido" ] \
+            && [ "$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:0' TecladoAlma/TecladoAlma.entitlements)" = "P873UDT96V.com.spacioam.alma.compartido" ] \
+            || { echo "::error::El llavero compartido: la app con su grupo de siempre primero y el compartido; el teclado, solo el compartido."; exit 1; }
           [ "$(/usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$APP/Info.plist")" = "true" ] || { echo "::error::El Info.plist de Alma no trae NSSupportsLiveActivities."; exit 1; }
           # El App Clip de la Sala (ClipReglas.swift): dentro de la app en AppClips, con NSAppClip, sin ningún SDK pesado (ni en su
           # carpeta ni en lo que carga su binario) y bajo el tope (ClipReglas.topeMB, sin comprimir; esta compilación ya es solo arm64).
@@ -2520,7 +2557,7 @@ jobs:
           test -n "$(find "$APP" -maxdepth 3 -name GoogleMaps.bundle)" || { echo "::error::Alma.app no trae GoogleMaps.bundle (los recursos del mapa de Google)."; exit 1; }
           /usr/libexec/PlistBuddy -c 'Print :GoogleMapsKey' "$APP/Info.plist" >/dev/null || { echo "::error::El Info.plist no trae GoogleMapsKey."; exit 1; }
           # Manifiesto de privacidad (ITMS-91053): sin él Apple manda el correo de «Missing API declaration» en cada subida.
-          for m in "$APP/PrivacyInfo.xcprivacy" "$EXT/PrivacyInfo.xcprivacy" "$ISLA/PrivacyInfo.xcprivacy" "$CLIP/PrivacyInfo.xcprivacy"; do
+          for m in "$APP/PrivacyInfo.xcprivacy" "$EXT/PrivacyInfo.xcprivacy" "$ISLA/PrivacyInfo.xcprivacy" "$CLIP/PrivacyInfo.xcprivacy" "$TEC/PrivacyInfo.xcprivacy"; do
             plutil -lint "$m" || { echo "::error::Falta o está mal $m (manifiesto de privacidad)."; exit 1; }
           done
           # Enlaces universales (Juan, 5-dic-2026): el permiso que XcodeGen escribe y con el que se firma la subida (ver abajo).
@@ -2625,12 +2662,14 @@ jobs:
             codesign --force --sign - "$f"
           done
           # Las extensiones se firman antes que la app, cada una con SUS permisos: la de las notificaciones push (Ticket #28)
-          # con la notificación de comunicación; la de la isla (IslaAlma, Actividades en vivo) sin permisos. La exportación las
-          # firma para distribución, cada una con su propio App ID (com.spacioam.alma.notificaciones, com.spacioam.alma.isla).
+          # con la notificación de comunicación; el Teclado de Alma (TecladoAlma) con el llavero compartido; la de la isla
+          # (IslaAlma, Actividades en vivo) sin permisos. La exportación las firma para distribución, cada una con su propio App
+          # ID (com.spacioam.alma.notificaciones, com.spacioam.alma.teclado, com.spacioam.alma.isla).
           for x in build/Alma.xcarchive/Products/Applications/Alma.app/PlugIns/*.appex; do
             [ -d "$x" ] || continue
             case "$(basename "$x")" in
               NotifAlma.appex) codesign --force --sign - --entitlements NotifAlma/NotifAlma.entitlements "$x" ;;
+              TecladoAlma.appex) codesign --force --sign - --entitlements TecladoAlma/TecladoAlma.entitlements "$x" ;;
               *) codesign --force --sign - "$x" ;;
             esac
           done
@@ -2644,8 +2683,23 @@ jobs:
           bash .github/revisar-frameworks.sh build/Alma.xcarchive/Products/Applications/Alma.app
           # Si Apple no deja firmar el App Clip (la llave no puede crear su App ID o su perfil), la versión sube igual SIN el Clip
           # para no frenar TestFlight, y el motivo exacto queda en el resumen y como aviso (el robot no queda verde en silencio).
-          if ! xcodebuild -exportArchive -archivePath build/Alma.xcarchive -exportOptionsPlist ExportOptions.plist \
-              -exportPath build/export $AUTH > export.log 2>&1; then
+          # Lo mismo con el Teclado de Alma (TecladoAlma, su App ID com.spacioam.alma.teclado y el llavero compartido): si Apple no
+          # deja firmarlo, la versión sube sin él y sin el llavero compartido (la app queda como antes), con el motivo a la vista.
+          exportar() { rm -rf build/export; xcodebuild -exportArchive -archivePath build/Alma.xcarchive -exportOptionsPlist ExportOptions.plist \
+              -exportPath build/export $AUTH > export.log 2>&1; }
+          TECLADO=build/Alma.xcarchive/Products/Applications/Alma.app/PlugIns/TecladoAlma.appex
+          if exportar; then EXPORTO=1; else EXPORTO=0; fi
+          if [ "$EXPORTO" = 0 ] && [ -d "$TECLADO" ] && grep -qiE 'teclado|keyboard|keychain' export.log; then
+            tail -60 export.log
+            MOTIVO="$(grep -E 'error:|Error Domain|No profiles|rovisioning|App ID|entitlement' export.log | sort -u | head -6 | tr '\n' ' ')"
+            echo "::warning::El Teclado de Alma no se pudo firmar; esta versión sube sin él. Motivo: $MOTIVO"
+            echo "Teclado de Alma: NO se pudo firmar (sube sin él). Motivo de Apple: $MOTIVO" >> "$GITHUB_STEP_SUMMARY"
+            rm -rf "$TECLADO"
+            /usr/libexec/PlistBuddy -c 'Delete :keychain-access-groups' Alma/Alma.entitlements || true
+            codesign --force --sign - --entitlements Alma/Alma.entitlements build/Alma.xcarchive/Products/Applications/Alma.app
+            if exportar; then EXPORTO=1; fi
+          fi
+          if [ "$EXPORTO" = 0 ]; then
             tail -60 export.log
             [ -d "$CLIP" ] || exit 1
             MOTIVO="$(grep -E 'error:|Error Domain|No profiles|rovisioning|App ID|entitlement' export.log | sort -u | head -6 | tr '\n' ' ')"
@@ -2659,6 +2713,7 @@ jobs:
           else
             tail -60 export.log
             [ -d "$CLIP" ] && echo "App Clip de la Sala: firmado y dentro de la versión." >> "$GITHUB_STEP_SUMMARY"
+            [ -d "$TECLADO" ] && echo "Teclado de Alma: firmado y dentro de la versión." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "Versión 1.0 (${{ github.run_number }}) enviada a TestFlight. Apple la procesa en 5–15 min (el paso «Apple la procesa» espera el resultado)." >> "$GITHUB_STEP_SUMMARY"
 

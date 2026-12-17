@@ -494,6 +494,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     func configurar(url: String, token: String, sesion: String) {
         Llave.guardar("voz_url", url); Llave.guardar("voz_token", token); Llave.guardar("voz_sesion", sesion)
         SaludosGrabados.shared.actualizar()   // Saludos grabados (Hub #724): los que falten, en segundo plano
+        TecladoFicha.alDia()   // Teclado de Alma (Hub specs/2026-12-17-alma-teclado T1): la ficha del teclado y su medida
     }
 
     func ponerModoAnillo(_ on: Bool) {
