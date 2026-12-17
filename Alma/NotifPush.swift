@@ -120,6 +120,24 @@ enum NotifPush {
         return "(function(t,i,n){var ya=0;function f(){try{if(window.SADestino&&SADestino.abrir){SADestino.abrir(t,i);return}if(window.SANav&&SANav.ver&&SANav.datos){var d=SANav.datos();if(d&&(t==='pend'?d.pend:d.noti)){SANav.ver(t,i);return}if(!ya){ya=1;SANav.ver(t,i)}}}catch(e){}if(--n>0)setTimeout(f,500)}f()})(\"" + tipo + "\",\"" + i + "\",30)"
     }
 
+    /// VOLVER AL INICIO antes de ir al destino (Juan, 17-dic-2026: «al cerrar una prueba o alguna notificación Alma se está
+    /// quedando atascada»: pantalla crema con solo la roca). Toda notificación pasa por aquí: primero SADestino.inicio()
+    /// (Hub js/sa-destino.js) cierra las pruebas abiertas y quita su tapa, y después se abre su destino. Con un Hub viejo,
+    /// sin SADestino, solo el destino. Decisión 090 del Hub (docs/decisiones/090-el-mensaje-de-alma-con-su-contexto.md).
+    static let inicioJS = "try{if(window.SADestino&&SADestino.inicio)SADestino.inicio()}catch(e){};"
+    /// La única pieza que arma el JavaScript de un destino: el inicio completo y luego la conversación, la tarjeta, el mensaje
+    /// (con su contexto, en la ventanita de SADestino) o el chat. "" si el id no sirve (no se hace nada).
+    static func destinoJS(_ d: Destino, texto: String) -> String {
+        let js: String
+        switch d {
+        case .conversacion(let id): js = abrirConvJS(id)   // dentro del inicio, sin cargar otra página (Hub #1394)
+        case .pendiente(let id): js = verJS(pendiente: true, id: id)
+        case .notificacion(let id): js = verJS(pendiente: false, id: id)   // «Alma te dejó un mensaje»: SADestino abre ese mensaje
+        case .orbita(let id): js = abrirChatJS(orbita: id, texto: texto)
+        }
+        return js.isEmpty ? "" : inicioJS + js
+    }
+
     /// Lo que se le pregunta a Alma al abrir el chat desde la notificación (como al tocar el anillo: «¿Qué pasó con «X»?»).
     static func pregunta(titulo: String) -> String {
         let t = titulo.trimmingCharacters(in: .whitespacesAndNewlines)
