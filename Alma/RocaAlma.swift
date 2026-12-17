@@ -3,8 +3,8 @@ import SwiftUI
 /// UNA SOLA ROCA (Juan, 16-nov y 26-nov-2026, Hub #1067): «que en todos lados donde usemos el botón roca se use exactamente
 /// el mismo». Esta es la única piedra que dibuja la app: la gemela de la de la web (piedraHTML de js/sa-nav.js), con los
 /// mismos números (Alma/RocaTokens.swift, que sale de ds/tokens/roca.json del Hub): el halo del atardecer (todo naranja con
-/// Claudio) proporcional al diámetro, su anillo, el alabastro con su luz, el borde y, al centro, el logo ΛLMΛ (solo los dos ojos Λ si
-/// mide menos de 120), siempre: la roca nunca se vuelve destello, tampoco hablando o en llamada (Juan, 4-dic-2026: «Ese icono
+/// Claudio) proporcional al diámetro, su anillo, el alabastro con su luz, el borde y su cara: los dos ojos redondos de la roca
+/// del inicio (OjosAlma; Una sola cara, Juan 17-dic-2026), siempre: la roca nunca se vuelve destello, tampoco al hablar o en llamada (Juan, 4-dic-2026: «Ese icono
 /// de sparkle ya no lo vamos a tener ahí… la única vez… estado 2… como una X… iniciar la llamada no debe interrumpir lo que
 /// se está mostrando»). El destello solo es la X del estado 2 del menú de la roca (en la web) y la marca ✦ «lo hizo Alma».
 /// La usan la llamada (LlamadaVista), Health, el Modo Alice, el mapa de la Guía de camino y el portal. Ninguna otra
@@ -21,7 +21,8 @@ struct RocaAlma: View {
     var enLlamada: Bool = false
     /// Hablar con Claudio (Hub #550): el halo todo naranja. false = el atardecer de Alma.
     var claudio: Bool = false
-    /// El logo al centro. false: nada (el portal y el Modo Alice ponen lo suyo encima).
+    /// La cara (los ojos redondos de OjosAlma). false: lisa, como la roca del inicio cuando Alma se fue (el portal y el Modo
+    /// Alice ponen lo suyo encima).
     var glifo: Bool = true
     /// El color que tiñe el brillo interno (el de una expresión: enojo rojo…; nil = su color de reposo). Es la única forma de
     /// cambiarlo: la roca no lleva otra luz adentro (Juan, 4-dic-2026). Cambia con un fundido (RocaTokens.luzFundido).
@@ -71,7 +72,7 @@ struct RocaAlma: View {
         return ZStack {
             brillo
                 .opacity(min(1.5, RocaPulso.halo(t, nivel: Double(nivel), quieto: quieto) + G.v * RocaTokens.Gelatina.haloVoz))
-            piedra(colores)
+            piedra(colores, t: t, quieto: quieto)
         }
         .scaleEffect(RocaPulso.respira(t, enLlamada: enLlamada, quieto: quieto) * (1 + G.v))
         // el bamboleo: se estira en un ángulo al azar en cada golpe de voz (como la web)
@@ -105,7 +106,7 @@ struct RocaAlma: View {
     }
 
     /// La piedra: anillo del halo, alabastro, su brillo interno, el borde y el logo o el destello (las capas de piedraHTML en la web).
-    private func piedra(_ colores: [UInt32]) -> some View {
+    private func piedra(_ colores: [UInt32], t: Double, quieto: Bool) -> some View {
         let banda = max(RocaTokens.anilloBandaMin, diametro * CGFloat(RocaTokens.anilloBanda))
         let S = RocaTokens.sombraLejos, sombra = RocaAlma.rgb(RocaTokens.sombraColor)
         return ZStack {
@@ -120,24 +121,57 @@ struct RocaAlma: View {
                 .fill(RadialGradient(stops: RocaTokens.bordeBrillo.map { .init(color: .white.opacity($0.alfa), location: $0.en) } +
                                             RocaTokens.bordeSombra.map { .init(color: .black.opacity($0.alfa), location: $0.en) },
                                      center: UnitPoint(x: RocaTokens.bordeCentro.x, y: RocaTokens.bordeCentro.y), startRadius: 0, endRadius: diametro * 0.72))
-            // La cara sigue (Juan, 4-dic-2026): el logo se queda también al llamar y al hablar; nunca se cambia por el destello.
-            if glifo { LogoAlma(diametro: diametro) }
+            // La cara sigue (Juan, 4-dic-2026): se queda también al llamar y al hablar; nunca se cambia por el destello. Es la
+            // del inicio (Juan, 17-dic-2026: «Tenemos que siempre usar el oficial»): los ojos redondos, nunca las Λ ni el logo.
+            if glifo { OjosAlma(diametro: diametro, t: t, quieto: quieto) }
         }
         .frame(width: diametro, height: diametro)
     }
 }
 
-/// El logo de Alma grabado en la piedra: ΛLMΛ en la de 120 o más, en la más chica solo los dos ojos Λ, sin nariz (RocaTokens.logo).
-/// El trazo nunca baja de RocaTokens.logoTrazoMin.
+/// UNA SOLA CARA (Juan, 17-dic-2026: «En las fotos estás usando a Alma dentro de la animación de las carpetas, pero no estás
+/// usando Alma Roca, el oficial, el que está en la pantalla de inicio. Tenemos que siempre usar el oficial. No podemos tener
+/// pantallas con un alma distinta»). La cara de la roca: los dos ojos redondos de la roca del inicio en reposo (rocaCaraPose
+/// de js/sa-nav.js), donde la web los pone y de su tamaño (RocaTokens.Ojos, que sale de ds/tokens/roca.json), grabados en la
+/// piedra con el mismo relieve que la roca quieta de los bancos (luz abajo, sombra arriba). Parpadean como en la web
+/// (RocaPulso.parpadeo); con «Reducir movimiento» o la roca fija, quietos y abiertos. Nadie más dibuja una cara de Alma: las
+/// dos Λ (el monograma) y el logo ΛLMΛ en la piedra eran otra Alma (lo revisa testflight.yml, «Probar una sola roca»).
+struct OjosAlma: View {
+    var diametro: CGFloat
+    var t: Double = 0
+    var quieto: Bool = true
+    var body: some View {
+        let O = RocaTokens.Ojos.self, R = diametro / 2
+        let abierto = CGFloat(1 - RocaPulso.parpadeo(t, quieto: quieto))
+        ZStack {
+            par(Color.white.opacity(0.85), dy: diametro * 0.009, abierto: abierto)
+            par(Color(red: 80 / 255, green: 70 / 255, blue: 60 / 255).opacity(0.3), dy: -diametro * 0.007, abierto: abierto)
+            par(RocaAlma.rgb(O.color), dy: 0, abierto: abierto)
+        }
+        .offset(y: O.y * R)
+        .frame(width: diametro, height: diametro)
+        .allowsHitTesting(false)
+    }
+    /// Los dos ojos de un color, a ±Ojos.x del centro; al parpadear se cierran de arriba y abajo (como la web).
+    private func par(_ c: Color, dy: CGFloat, abierto: CGFloat) -> some View {
+        let O = RocaTokens.Ojos.self, R = diametro / 2, d = 2 * O.r * R
+        return ZStack {
+            Ellipse().fill(c).frame(width: d, height: max(d * 0.06, d * abierto)).offset(x: -O.x * R)
+            Ellipse().fill(c).frame(width: d, height: max(d * 0.06, d * abierto)).offset(x: O.x * R)
+        }
+        .offset(y: dy)
+    }
+}
+
+/// El logo ΛLMΛ (la marca, no la cara): solo en el portal entre pantallas, a pantalla completa, como el portal de la web
+/// (RocaTokens.Tam.portal). Nunca va en la roca: su cara son los ojos (OjosAlma). El trazo nunca baja de RocaTokens.logoTrazoMin.
 struct LogoAlma: View {
     var diametro: CGFloat
     var body: some View {
-        let grande = diametro >= RocaTokens.logoGrandeDesde, chico = diametro <= RocaTokens.monogramaChicoHasta
-        let g = grande ? RocaTokens.logoCompleto : RocaTokens.monograma
-        let ancho = diametro * (chico && !grande ? CGFloat(RocaTokens.monogramaAnchoChico) : g.ancho)
-        GlifoVista(g: g, ancho: ancho, color: RocaAlma.rgb(chico ? RocaTokens.logoColorChico : RocaTokens.logoColor))
-            .shadow(color: .white.opacity(0.85), radius: 0, y: chico ? 0.5 : 1)
-            .shadow(color: Color(red: 80 / 255, green: 70 / 255, blue: 60 / 255).opacity(chico ? 0 : 0.30), radius: 0, y: -0.8)
+        let g = RocaTokens.logoCompleto
+        GlifoVista(g: g, ancho: diametro * g.ancho, color: RocaAlma.rgb(RocaTokens.logoColor))
+            .shadow(color: .white.opacity(0.85), radius: 0, y: 1)
+            .shadow(color: Color(red: 80 / 255, green: 70 / 255, blue: 60 / 255).opacity(0.30), radius: 0, y: -0.8)
     }
 }
 
