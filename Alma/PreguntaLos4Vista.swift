@@ -4,10 +4,15 @@ import SwiftUI
 /// buscar o ver?», sugerencias, un campo y, abajo, siempre «Navega con la voz» (BotonNavegaVoz va encima de esta vista en
 /// ContentView). Las reglas (adónde lleva el toque, navegar o tarea, las sugerencias, lo que va al Hub) están en
 /// Los4ToqueReglas.swift; aquí solo se dibuja. Una tarea va a Los 4 con SesionesAgentes.pedirDesdePagina (modo tarea).
+/// Find by ALMA (IntencionReglas, TramitePlanReglas): un trámite primero muestra su Plan del trámite (los pasos, que Juan
+/// cambia) con «Empezar» y «Cancelar»; nada corre antes de «Empezar». Cada tarea en curso se puede cancelar sola.
 final class PreguntaLos4: ObservableObject {
     static let shared = PreguntaLos4()
     @Published var abierta = false
+    /// Un trámite dicho en «Navega con la voz»: la pregunta se abre y calcula su plan.
+    @Published var tramite: String?
     func abrir() { withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) { abierta = true } }
+    func planear(_ que: String) { tramite = que; abrir() }
     func cerrar() { withAnimation(.easeOut(duration: 0.2)) { abierta = false } }
 }
 
@@ -21,6 +26,10 @@ struct PreguntaLos4Vista: View {
     @State private var tareas: [R.Tarea]?          // las Tareas anteriores (nil: cargando o sin conexión)
     @State private var verTareas = R.tareasEstilo == .seccion
     @State private var abierta: String?            // la tarea con su paso a paso a la vista
+    @State private var plan: TramitePlanReglas.Plan?   // el Plan del trámite, mientras Juan lo revisa
+    @State private var calculando: String?         // el trámite cuyo plan se está calculando
+    @State private var sinPlan: String?            // si el plan no salió: mandarlo a Los 4 sin plan
+    @State private var cancelar: R.Tarea?          // la tarea que Juan quiere cancelar (pide confirmación)
     var abrirSesiones: () -> Void
 
     private typealias R = Los4ToqueReglas
@@ -52,7 +61,9 @@ struct PreguntaLos4Vista: View {
                 cabeza
                 campo
                 if let r = respuesta { aviso(r) }
-                sugerenciasVista
+                if let q = calculando { calculandoVista(q) }
+                if plan != nil { planVista }
+                if plan == nil && calculando == nil { sugerenciasVista }
                 if R.tareasEstilo == .seccion { tareasVista }
                 Spacer(minLength: 170)   // abajo, libre: ahí vive «Navega con la voz»
             }
@@ -62,7 +73,12 @@ struct PreguntaLos4Vista: View {
             .scrollDismissesKeyboard(.interactively)
             if R.tareasEstilo == .boton && verTareas { listaArriba }
         }
-        .onAppear { cargarTareas() }
+        .onAppear { cargarTareas(); tomarTramite() }
+        .onChange(of: pregunta.tramite) { _, _ in tomarTramite() }
+        .confirmationDialog(R.cancelarTitulo, isPresented: Binding(get: { cancelar != nil }, set: { if !$0 { cancelar = nil } }), titleVisibility: .visible) {
+            Button("Cancelar la tarea", role: .destructive) { if let t = cancelar { cancelarTarea(t) }; cancelar = nil }
+            Button("No, que siga", role: .cancel) { cancelar = nil }
+        } message: { Text(R.cancelarMensaje) }
         .transition(.opacity.combined(with: .move(edge: .bottom)))
         .onDisappear { pregunta.abierta = false }   // al volver al inicio se cierra: no reaparece en la próxima pestaña
     }
@@ -229,6 +245,9 @@ struct PreguntaLos4Vista: View {
                 if let b = t.boton {
                     Button(b) { accion(t) }.font(.system(size: 15, weight: .semibold)).disabled(enviando)
                 }
+                if t.cancelable {
+                    Button("Cancelar esta tarea", role: .destructive) { cancelar = t }.font(.system(size: 15, weight: .semibold)).disabled(enviando)
+                }
             }
         }
         .padding(12)
@@ -264,6 +283,7 @@ struct PreguntaLos4Vista: View {
             Image(systemName: r.ok ? "checkmark.circle.fill" : "exclamationmark.circle").foregroundStyle(r.ok ? .green : .orange)
             Text(r.frase).font(.system(size: 15)).frame(maxWidth: .infinity, alignment: .leading)
             if r.ok { Button("Ver a Los 4") { pregunta.cerrar(); abrirSesiones() }.font(.system(size: 15, weight: .semibold)) }
+            else if let q = sinPlan { Button("Mandarlo sin plan") { mandarSinPlan(q) }.font(.system(size: 15, weight: .semibold)).disabled(enviando) }
         }
         .padding(12).background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(.secondarySystemBackground)))
     }
@@ -272,21 +292,143 @@ struct PreguntaLos4Vista: View {
         if s.completa { mandar(s.texto) } else { texto = s.texto; enCampo = true }
     }
 
+    /// Las cuatro intenciones de Find by ALMA (IntencionReglas): un trámite, primero su plan; las mejores opciones, una
+    /// sección o una página, el Navegador; varios pasos que no son trámite, a Los 4 como antes.
     private func mandar(_ t: String) {
-        switch R.clasificar(t, pareceSecreto: Los4AyudaReglas.pareceSecreto) {
+        let pedido = R.clasificar(t, pareceSecreto: Los4AyudaReglas.pareceSecreto)
+        switch IntencionReglas.intencion(t, pedido: pedido, voz: false) {
         case .nada: return
         case .secreto:
-            respuesta = (false, "Eso parece una clave o una tarjeta: escríbelo tú en la página, Los 4 no lo reciben.")
-        case .navegar(let x):
+            respuesta = (false, IntencionReglas.fraseSecreto)
+        case .pagina(let x), .seccion(let x):
             enCampo = false; pregunta.cerrar(); nav.abrir(texto: x)
+        case .mejores(let q, _):
+            enCampo = false; pregunta.cerrar(); nav.abrir(texto: q.isEmpty ? t : q)
+        case .tramite(let x):
+            enCampo = false; calcular(x)
         case .tarea(let x):
-            guard let p = R.pedido(x, pareceSecreto: Los4AyudaReglas.pareceSecreto), !enviando else { return }
-            enCampo = false; enviando = true
-            SesionesAgentes.shared.pedirDesdePagina(p) { ok, frase in
-                enviando = false
-                respuesta = (ok, frase)
-                if ok { texto = ""; cargarTareas() }
+            mandarSinPlan(x)
+        }
+    }
+
+    /// A Los 4 sin plan (como antes): una tarea que no es trámite, o un trámite cuyo plan no salió.
+    private func mandarSinPlan(_ x: String) {
+        guard let p = R.pedido(x, pareceSecreto: Los4AyudaReglas.pareceSecreto), !enviando else { return }
+        enCampo = false; enviando = true
+        SesionesAgentes.shared.pedirDesdePagina(p) { ok, frase in
+            enviando = false
+            respuesta = (ok, frase)
+            if ok { texto = ""; sinPlan = nil; cargarTareas() }
+        }
+    }
+
+    // MARK: Find by ALMA: el Plan del trámite (TramitePlanReglas; Hub tramiteplan.js)
+
+    private func tomarTramite() {
+        guard let q = pregunta.tramite else { return }
+        pregunta.tramite = nil
+        texto = q; calcular(q)
+    }
+
+    private func calcular(_ que: String) {
+        guard calculando == nil else { return }
+        respuesta = nil; plan = nil; sinPlan = nil; calculando = que
+        SesionesAgentes.shared.planTramite(que) { p, frase in
+            calculando = nil
+            if let p { withAnimation(.easeOut(duration: 0.2)) { plan = p } }
+            else { respuesta = (false, frase); sinPlan = que }
+        }
+    }
+
+    private func calculandoVista(_ q: String) -> some View {
+        HStack(spacing: 10) {
+            ProgressView()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(TramitePlanReglas.fraseCalculando).font(.system(size: 16, weight: .semibold))
+                Text(q).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(2)
             }
+            Spacer(minLength: 0)
+        }
+        .padding(12).background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(.secondarySystemBackground)))
+    }
+
+    @ViewBuilder private var planVista: some View {
+        if let p = plan {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Los pasos").font(.system(size: 20, weight: .semibold))
+                Text(p.queSigue.isEmpty ? "Revisa los pasos: puedes quitar, cambiar o agregar." : p.queSigue)
+                    .font(.system(size: 14)).foregroundStyle(.secondary)
+                ForEach(Array(p.pasos.enumerated()), id: \.element.id) { i, paso in pasoVista(i, paso) }
+                if p.pasos.count < TramitePlanReglas.pasosMax {
+                    Button { plan = TramitePlanReglas.agregar(p).plan } label: {
+                        Label("Agregar un paso", systemImage: "plus").font(.system(size: 15, weight: .medium))
+                    }
+                }
+                Text(TramitePlanReglas.fraseSigue).font(.system(size: 13)).foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Button(role: .cancel) { withAnimation(.easeOut(duration: 0.2)) { plan = nil } } label: {
+                        Text("Cancelar").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 46)
+                    }
+                    .buttonStyle(.bordered)
+                    Button { empezar(p) } label: {
+                        Text(enviando ? "Empezando…" : "Empezar").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 46)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(enviando || !TramitePlanReglas.listo(p))
+                }
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemBackground)))
+        }
+    }
+
+    private func pasoVista(_ i: Int, _ paso: TramitePlanReglas.Paso) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text("\(i + 1)").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                .frame(width: 24, height: 24).background(Circle().fill(Color.accentColor))
+            VStack(alignment: .leading, spacing: 4) {
+                TextField("Escribe el paso", text: Binding(
+                    get: { plan?.pasos.first { $0.id == paso.id }?.texto ?? "" },
+                    set: { nuevo in if let p = plan, let k = p.pasos.firstIndex(where: { $0.id == paso.id }) { plan?.pasos[k].texto = String(nuevo.prefix(TramitePlanReglas.pasoMax)) } }
+                ), axis: .vertical)
+                .font(.system(size: 15))
+                if !paso.sitio.isEmpty { Text(paso.sitio).font(.system(size: 12)).foregroundStyle(.secondary) }
+                let marca = TramitePlanReglas.marca(paso)
+                if !marca.isEmpty {
+                    Text(marca).font(.system(size: 12, weight: .semibold)).foregroundStyle(paso.nivel == "no_seguro" ? Color.orange : Color.green)
+                }
+                if paso.toca != .nadie {
+                    Label(paso.toca.texto, systemImage: "hand.raised.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(.orange)
+                }
+            }
+            Spacer(minLength: 0)
+            Button { plan = plan.map { TramitePlanReglas.quitar($0, id: paso.id) } } label: {
+                Image(systemName: "minus.circle").font(.system(size: 18)).foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Quitar el paso \(i + 1)")
+        }
+    }
+
+    private func empezar(_ p: TramitePlanReglas.Plan) {
+        guard !enviando else { return }
+        if let n = TramitePlanReglas.pasoConSecreto(p, pareceSecreto: Los4AyudaReglas.pareceSecreto) {
+            respuesta = (false, TramitePlanReglas.fraseSecreto(n)); return
+        }
+        guard let pg = TramitePlanReglas.pagina(p, pareceSecreto: Los4AyudaReglas.pareceSecreto) else { return }
+        enviando = true
+        SesionesAgentes.shared.pedirDesdePagina(pg) { ok, frase in
+            enviando = false
+            respuesta = (ok, frase)
+            if ok { plan = nil; texto = ""; cargarTareas() }
+        }
+    }
+
+    private func cancelarTarea(_ t: R.Tarea) {
+        enviando = true
+        SesionesAgentes.shared.cancelarTarea(t.id) { ok, frase in
+            enviando = false; respuesta = (ok, frase)
+            cargarTareas()
         }
     }
 }
