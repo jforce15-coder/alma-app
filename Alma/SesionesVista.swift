@@ -2,9 +2,10 @@ import SwiftUI
 import WebKit
 
 /// La pantalla de las Sesiones de los 4 (Juan, 12-dic-2026; banco en Alma › Pruebas):
-/// · iPad: las cuatro a la vez, mosaico 2 × 2.
-/// · iPhone: tarjetas que se recorren de lado, como el selector de apps; un toque la abre a pantalla completa y se vuelve
-///   deslizando hacia arriba o con el botón de minimizar.
+/// · El Mapa del Coordinador (Hub Decisión 079; Juan eligió «C · Carril» el 14-dic-2026): el Coordinador arriba como destello
+///   y tres filas de 4 pantallas (Los4MapaVista), igual en el iPad y en el iPhone. Ocupa el lugar del mosaico 2 × 2
+///   y de las tarjetas de lado (donde chocaban, gana el carril). Un toque abre esa pantalla a pantalla completa y se vuelve
+///   con «Volver a Los 4», deslizando hacia arriba o con el botón de minimizar.
 /// · Cada tarjeta: el color y el nombre del agente, en qué está, su pestaña en vivo y las últimas 5 cosas que hizo.
 /// · «Te toca a ti» (pantalla privada): Juan lo hace en la pestaña y toca «Listo». «¿Borro…?»: Sí o No de Juan.
 struct SesionesVista: View {
@@ -15,7 +16,7 @@ struct SesionesVista: View {
     @State private var borrar: SesionesReglas.Rol?
     @State private var vaciar = false
     @State private var bandeja = Bandeja.shared.archivos.count
-    private var disposicion: SesionesReglas.Disposicion { SesionesReglas.disposicion(esPad: UIDevice.current.userInterfaceIdiom == .pad) }
+    private let esPad = UIDevice.current.userInterfaceIdiom == .pad
 
     var body: some View {
         ZStack {
@@ -23,7 +24,7 @@ struct SesionesVista: View {
             if let rol = abierta { completa(rol) } else {
                 VStack(spacing: 10) {
                     arriba
-                    if disposicion == .mosaico { mosaico } else { tarjetas }
+                    Los4MapaVista(vista: agentes.vista, esPad: esPad, abrir: abrir).padding(.bottom, 12)
                 }
                 .padding(.horizontal, 16)
             }
@@ -66,33 +67,6 @@ struct SesionesVista: View {
         .padding(.top, 8)
     }
 
-    // MARK: - iPad: mosaico 2 × 2
-
-    private var mosaico: some View {
-        let columnas = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
-        return GeometryReader { g in
-            LazyVGrid(columns: columnas, spacing: 12) {
-                ForEach(SesionesReglas.Rol.allCases) { rol in
-                    tarjeta(rol).frame(height: max(220, (g.size.height - 12) / 2))
-                        .onTapGesture { abrir(rol) }
-                }
-            }
-        }
-        .padding(.bottom, 12)
-    }
-
-    // MARK: - iPhone: tarjetas tipo selector de apps
-
-    private var tarjetas: some View {
-        TabView {
-            ForEach(SesionesReglas.Rol.allCases) { rol in
-                tarjeta(rol).padding(.horizontal, 6).padding(.bottom, 34)
-                    .onTapGesture { abrir(rol) }
-            }
-        }
-        .tabViewStyle(.page(indexDisplayMode: .always))
-    }
-
     private func abrir(_ rol: SesionesReglas.Rol) {
         agentes.pestana(rol)?.ir(.completa)   // la pestaña viva pasa a la pantalla completa (y solo ahí se toca)
         withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { arrastre = 0; abierta = rol }
@@ -106,32 +80,6 @@ struct SesionesVista: View {
 
     private func datos(_ rol: SesionesReglas.Rol) -> [String: Any] {
         ((agentes.vista["agentes"] as? [[String: Any]]) ?? []).first { ($0["rol"] as? String) == rol.rawValue } ?? [:]
-    }
-
-    @ViewBuilder
-    private func tarjeta(_ rol: SesionesReglas.Rol) -> some View {
-        let d = datos(rol)
-        VStack(alignment: .leading, spacing: 8) {
-            cabeza(rol, d)
-            ZStack {
-                if let tab = agentes.pestana(rol) {
-                    PestanaViva(tab: tab, lugar: .tarjeta).allowsHitTesting(false)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                } else {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.6))
-                        .overlay(Text((d["paso"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Reparte el trabajo a los otros tres")
-                            .font(.system(size: 15)).foregroundStyle(Color.almaTinta.opacity(0.75)).multilineTextAlignment(.center).padding(16))
-                }
-                avisos(rol, d, chico: true)
-            }
-            historia(rol, d, chico: true)
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.55)))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(color(rol).opacity(0.55), lineWidth: 1.5))
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(rol.nombre)
     }
 
     private func color(_ rol: SesionesReglas.Rol) -> Color {
@@ -249,10 +197,10 @@ struct SesionesVista: View {
                     } label: { Image(systemName: "ellipsis.circle").font(.system(size: 20)) }
                 }
                 Button { minimizar() } label: {
-                    Image(systemName: "rectangle.on.rectangle").font(.system(size: 17, weight: .semibold)).frame(width: 36, height: 36)
-                        .background(Circle().fill(Color.white.opacity(0.7)))
+                    Label("Volver a Los 4", systemImage: "square.grid.3x3").font(.system(size: 14, weight: .semibold))
+                        .padding(.horizontal, 12).frame(height: 36).background(Capsule().fill(Color.white.opacity(0.7)))
                 }
-                .accessibilityLabel("Minimizar")
+                .accessibilityLabel("Volver a Los 4")
             }
             .foregroundStyle(Color.almaTinta)
             ZStack {

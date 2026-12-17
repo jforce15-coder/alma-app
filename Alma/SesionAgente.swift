@@ -824,7 +824,7 @@ final class SesionesAgentes: ObservableObject {
             self.errorHub = negado ? (j?["error"] as? String ?? "El Hub dijo que no.") : nil
             self.conectado = (j?["ok"] as? Bool) == true
             self.cada = SesionesReglas.cada((j?["cada"] as? NSNumber)?.doubleValue)
-            if let v = j?["vista"] as? [String: Any] { self.vista = v }
+            if let v = j?["vista"] as? [String: Any] { self.vista = v; self.arrancarSiToca() }
             self.tuyo = (j?["tuyo"] as? Bool) == true
             for p in (j?["pasos"] as? [[String: Any]]) ?? [] { self.correr(p) }
             self.pantalla(SesionesReglas.despierta(tuyo: self.tuyo, activos: (j?["activos"] as? Bool) == true,
@@ -941,6 +941,28 @@ final class SesionesAgentes: ObservableObject {
     }
     func refrescar() { programar(0.1) }
 
+    /// El arranque rápido (Hub Decisión 079; Juan, 17-dic-2026: «que si le hacemos un pedido se ponga a trabajar muy
+    /// rápido»): si el Hub dice que hay un pedido sin primer turno (vista.mapa.arrancar), lo pide ya, una vez por minuto,
+    /// en lugar de esperar al disparador (que llega cerca de un minuto tarde).
+    private var arranco: Date?
+    private func arrancarSiToca() {
+        guard Los4MapaReglas.arrancar(vista, ultimo: arranco, ahora: Date()) else { return }
+        arranco = Date()
+        hub(["action": "cuatro", "arrancar": 1]) { [weak self] _ in self?.programar(3) }
+    }
+
+    /// La Tarjeta de ayuda de Los 4 en el navegador (Los4AyudaReglas.pedido): el toque de Juan en su app es su canal.
+    /// Devuelve la frase para Juan o el error.
+    func pedirDesdePagina(_ pagina: [String: Any], _ fin: @escaping (_ ok: Bool, _ frase: String) -> Void) {
+        hub(["action": "cuatro", "pagina": pagina]) { [weak self] j in
+            let h = j?["hecho"] as? [String: Any]
+            guard let h else { fin(false, "Sin conexión con el Hub: prueba otra vez."); return }
+            let ok = (h["ok"] as? Bool) == true
+            fin(ok, ok ? ((h["que"] as? String) ?? "Los 4 ya lo tienen.") : ((h["error"] as? String) ?? "No se pudo."))
+            if ok { self?.refrescar() }
+        }
+    }
+
     /// La versión con su número de compilación («1.4 (812)»): así se ve si el iPad y el iPhone llevan la misma.
     static var version: String {
         let v = Bundle.main.infoDictionary
@@ -960,7 +982,8 @@ final class SesionesAgentes: ObservableObject {
 
     /// La petición al Hub: la misma para el latido, los resultados y lo que contesta el vigía.
     static func peticion(_ u: URL, token: String, sesion: String, cuerpo: [String: Any]) -> URLRequest {
-        var b = cuerpo; b["hub"] = 1; b["action"] = "sesiones"; b["token"] = token; b["session"] = sesion
+        // «cuatro» solo para el arranque rápido y la Tarjeta de ayuda; todo lo demás es «sesiones».
+        var b = cuerpo; b["hub"] = 1; b["action"] = (cuerpo["action"] as? String) == "cuatro" ? "cuatro" : "sesiones"; b["token"] = token; b["session"] = sesion
         var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 15
         r.httpBody = try? JSONSerialization.data(withJSONObject: b)
         return r

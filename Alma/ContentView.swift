@@ -538,10 +538,14 @@ struct ContentView: View {
                         .transition(.opacity)
                 }
                 // El botón Macro (Juan, 7-dic-2026): con la lista abierta, lo toca y le enseña a Alma el recorrido haciéndolo una vez.
+                // A su lado, Los 4 (Juan, 17-dic-2026): la Tarjeta de ayuda de la página (Los4AyudaVista.swift).
                 if !nav.enInicio && !nav.esSpacio && !macro.aLaVista && nav.privada == nil {
-                    BotonMacro(recetas: macro.recetas, ensenar: { macro.ensenar(); capturar() }, recorrer: { macro.recorrerTarjetas(filtro: $0) },
-                               repetir: { macro.repetir($0) }, olvidar: { macro.olvidar($0) },
-                               originales: macro.originales, probar: { macro.probarDirecta($0) }, deshacer: { macro.deshacer($0) })
+                    HStack(spacing: 8) {
+                        if Los4AyudaReglas.disponible(url: nav.direccion) { BotonLos4(web: nav.web) }
+                        BotonMacro(recetas: macro.recetas, ensenar: { macro.ensenar(); capturar() }, recorrer: { macro.recorrerTarjetas(filtro: $0) },
+                                   repetir: { macro.repetir($0) }, olvidar: { macro.olvidar($0) },
+                                   originales: macro.originales, probar: { macro.probarDirecta($0) }, deshacer: { macro.deshacer($0) })
+                    }
                         .padding(.trailing, 6).padding(.top, 4)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .transition(.opacity)
