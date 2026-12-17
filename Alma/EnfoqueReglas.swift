@@ -14,13 +14,14 @@ enum EnfoqueReglas {
 
     /// Lo que le toca a Juan (las mismas palabras que el Hub: apps-script/sesiones.js, SES_MOTIVOS_).
     enum Motivo: String, CaseIterable {
-        case clave, codigo, tarjeta, captcha, pago, acceso
+        case clave, codigo, tarjeta, captcha, pago, acceso, llave
     }
 
     /// El comienzo de cada frase; la frase entera es «<comienzo> <sitio>» («Inicia sesión en airbnb.com»).
     static let frases: [Motivo: String] = [
         .clave: "Inicia sesión en", .codigo: "Escribe el código de", .tarjeta: "Escribe la tarjeta en",
         .captcha: "Demuestra que eres humano en", .pago: "Aprueba el pago en", .acceso: "Da el permiso en",
+        .llave: "Guarda tu llave nueva de",
     ]
 
     /// «Inicia sesión en airbnb.com»; sin sitio, «la página».
@@ -129,7 +130,8 @@ enum EnfoqueReglas {
      resortes de la casa (levantar al entrar, soltar al volver; ds/tokens/roca.json) y directo con «reducir movimiento». */
   if (typeof window === 'undefined' || window.__almaEnfoque) return;
   var FRASES = { clave: 'Inicia sesión en', codigo: 'Escribe el código de', tarjeta: 'Escribe la tarjeta en',
-    captcha: 'Demuestra que eres humano en', pago: 'Aprueba el pago en', acceso: 'Da el permiso en' };
+    captcha: 'Demuestra que eres humano en', pago: 'Aprueba el pago en', acceso: 'Da el permiso en',
+    llave: 'Guarda tu llave nueva de' };
   var ESTILOS = ['atenuar', 'esconder'];
   var ENTRAR_URL = /(^|[\/._-])(log-?in|sign-?in|signin|iniciar-?sesion|inicia-?sesion|acceder|ingresar|authenticate|session\/new|ap\/signin|account\/login|cuenta\/entrar)([\/._?#-]|$)/i;
   var ENTRAR_TXT = /(\blog ?in\b|\bsign ?in\b|iniciar sesi[oó]n|inicia sesi[oó]n|ingresa a tu cuenta|entra a tu cuenta|accede a tu cuenta|welcome back|bienvenid[oa] de nuevo|continue with (email|google|apple|facebook|phone)|continuar con (correo|google|apple|facebook|tel[eé]fono))/i;

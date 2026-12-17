@@ -169,7 +169,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         }
         guard m.name == "almaPrivada", m.frameInfo.isMainFrame, let d = m.body as? [String: Any] else { return }
         let si = { (k: String) in (d[k] as? Bool) ?? false }
-        senales = NavegadorReglas.Senales(clave: si("clave"), codigo: si("codigo"), tarjeta: si("tarjeta"), captcha: si("captcha"), enfocado: si("enfocado"))
+        senales = NavegadorReglas.Senales(clave: si("clave"), codigo: si("codigo"), tarjeta: si("tarjeta"), captcha: si("captcha"), llave: si("llave"), enfocado: si("enfocado"))
         if senales.enfocado { liberada = nil }
         revisarPrivada()
     }

@@ -31,7 +31,10 @@ do {
     revisa(R.pausar(R.Senales(clave: true), liberada: true) == nil, "con «Listo» Alma vuelve a ver la página aunque el campo siga")
     revisa(R.pausar(R.Senales(clave: true, enfocado: true), liberada: true) == .clave, "si Juan vuelve al campo, se pausa otra vez")
     revisa(R.pausar(R.Senales(captcha: true), liberada: true) == .captcha, "«Listo» no salta un captcha a la vista")
-    for m in [R.Motivo.clave, .codigo, .tarjeta, .captcha] {
+    revisa(R.motivo(R.Senales(llave: true)) == .llave, "una llave nueva a la vista pausa")
+    revisa(R.pausar(R.Senales(llave: true), liberada: true) == .llave, "«Listo» no libera una llave a la vista")
+    revisa(R.motivo(R.Senales(clave: true, captcha: true, llave: true)) == .captcha && R.motivo(R.Senales(clave: true, llave: true)) == .llave, "el captcha va antes que la llave, y la llave antes que la contraseña")
+    for m in [R.Motivo.clave, .codigo, .tarjeta, .captcha, .llave] {
         revisa(m.aviso.hasPrefix("Te toca a ti"), "el aviso de \(m.rawValue) dice «Te toca a ti»")
         revisa(m.paraAlma.contains("No la ves") && m.paraAlma.contains("nunca le pidas"), "a Alma: no ve y no pide que se lo digan (\(m.rawValue))")
     }
