@@ -214,7 +214,7 @@ revisa(cerca(vA.escala, N.reposo) && cerca(vB.pos, L.casa(1, tel, lado: .derecha
 
 // 7b · nunca por encima de la isla (16-dic-2026: en la isla del iPad, de 18 pt de alto, el resorte se pasaba hasta 16 pt y
 // Los 4 se salían por arriba). Las mismas muestras del Hub (.github/los4-isla.js, 3d).
-revisa(N.techo == 5 && N.techoSuave == 6 && L.techo(muesca) == nil && L.techo(pad).map { cerca($0, 3 + 5) } == true,
+revisa(N.techo == 5 && N.techoSuave == 6 && L.techo(muesca) == nil && L.techo(pad).map { cerca($0, 0 + 5) } == true,
        "techo: los mismos números del Hub (LOS4.techo 5 · techo_suave 6), el borde de arriba de la isla más 5; sin isla, ninguno")
 var saleArriba: [String] = [], malTecho: [String] = [], sinTechoPad = 99.0
 for (nombre, l) in [("iPhone", tel), ("iPad", pad), ("iPhone Max", L.lugar(ancho: 430, alto: 932, arriba: 59)), ("iPad 11", L.lugar(ancho: 820, alto: 1180, arriba: 24))] {
@@ -246,8 +246,9 @@ revisa(malTecho.isEmpty, "con techo, sin saltos, sale de donde está y llega jus
 revisa(sinTechoPad < 0, "sin techo el resorte del iPad sí los sacaba por arriba (\(sinTechoPad) pt): el techo hace falta")
 revisa(cerca(L.bajoTecho(40, de: L.P(0, 30), a: L.P(0, 30), techo: 8), 40) && L.bajoTecho(-50, de: L.P(0, 30), a: L.P(0, 30), techo: 8) > 8 && cerca(L.bajoTecho(-50, de: L.P(0, 30), a: L.P(0, 30), techo: 8), 8, 1e-3) && L.bajoTecho(-50, de: L.P(0, 30), a: L.P(0, 30), techo: nil) == -50,
        "bajoTecho: igual lejos del techo, se acerca sin llegar nunca, sin techo no toca nada")
-// las mismas muestras del Hub (TECHO_MUESTRAS: iPad 1024 × 1366 con 24 arriba, de debajo a adentro, con techo)
-let techoMuestras: [(Int, Double, Double, Double, Double)] = [(0, 0.45, 499.298, 10.067, 0.8780), (1, 0.5, 508.323, 9.659, 0.9875), (3, 0.6, 522.548, 9.765, 1.0020), (0, 0.7, 501.002, 10.183, 0.9888)]
+// las mismas muestras del Hub (TECHO_MUESTRAS: iPad 1024 × 1366 con 24 arriba, de debajo a adentro, con techo). Hub Decisión
+// 087 (17-dic-2026): la isla plegada del iPad mide la barra de estado (y 0, alto 24), así que las muestras son las nuevas.
+let techoMuestras: [(Int, Double, Double, Double, Double)] = [(0, 0.45, 499.15, 9.564, 0.8718), (1, 0.5, 508.218, 8.942, 0.9848), (3, 0.6, 522.632, 9.108, 1.0022), (0, 0.7, 501.044, 9.706, 0.9614)]
 for (i, f, x, y, e) in techoMuestras {
     let c = L.weebo(i, de: L.casa(i, pad, lado: .debajo), a: L.casaAdentro(i, pad, lado: .izquierda)!, t: f * N.sale + Double(i) * N.escalon, dur: N.sale, techo: L.techo(pad))
     revisa(cerca(c.pos.x, x, 0.01) && cerca(c.pos.y, y, 0.01) && cerca(c.estira, e, 0.001), "con techo: la misma muestra que el Hub (\(i), \(f)) → (\(c.pos.x), \(c.pos.y), \(c.estira))")
@@ -258,6 +259,36 @@ for (i, f, x, y, e) in techoMuestras {
 revisa(L.escondeHora(.adentro, tel) && !L.escondeHora(.afuera, tel) && !L.escondeHora(.adentro, pad) && !L.escondeHora(.adentro, muesca)
        && L.escondeHora(L.estado(desde: 10), tel) && !L.escondeHora(L.estado(desde: 31), tel) && !L.escondeHora(L.estado(desde: nil), tel),
        "escondeHora: adentro (los 30 s después de terminar) se esconde en el iPhone; afuera vuelve; en el iPad y sin isla, nunca")
+
+// 7d · la fila al lado de la isla (Hub Decisión 087: Los 4 del tamaño de los semáforos de Apple). La misma regla que
+// AlmaIslaReglas.fila del Hub (lo revisa .github/los4-fila.js).
+revisa(L.Semaforo.punto == 12 && L.Semaforo.hueco == 8 && L.Semaforo.toque == 44, "semáforo: 12 pt con 8 pt entre uno y otro (20 de centro a centro), toque de 44 pt; los mismos del Hub")
+var malFila: [String] = []
+for (nombre, l) in [("iPhone", tel), ("iPad", pad), ("iPhone Max", L.lugar(ancho: 430, alto: 932, arriba: 59)), ("iPad 11", L.lugar(ancho: 820, alto: 1180, arriba: 24))] {
+    guard case .isla(let ap) = l, let f = L.fila(ap) else { malFila.append(nombre + " sin fila"); continue }
+    let I = ap.isla, ps = f.puntos
+    let alLado = ps.count == 4 && cerca(ps[0].x - 6, Double(I.maxX) + 8) && ps.allSatisfy { cerca($0.y, Double(I.midY), 1) && $0.x - 6 > Double(I.maxX) }
+    let pasos = (1 ..< 4).allSatisfy { cerca(ps[$0].x - ps[$0 - 1].x, 20) }
+    let toque = f.toque.height >= 44 && f.toque.minX <= I.minX && Double(f.toque.maxX) >= ps[3].x + 6 && f.forma == I
+    let cabe = ps[3].x + 6 <= Double(ap.ancho - AlmaEnIslaReglas.margen)
+    if !alLado || !pasos || !toque || !cabe || f.cara != 12 { malFila.append(nombre) }
+    if !(0 ..< 4).allSatisfy({ L.casaReposo($0, l, lado: .debajo) == ps[$0] }) { malFila.append(nombre + " casaReposo") }
+}
+revisa(malFila.isEmpty, "la fila: pegada a la derecha de la isla (8 pt), afuera de lo negro, a su centro vertical, cada 20 pt, con toque de 44 pt; la forma de reposo es la isla misma \(malFila)")
+revisa(L.casaReposo(2, muesca) == L.casa(2, muesca), "sin isla: descansan en su casa de siempre (arriba al centro)")
+if case .isla(let ap) = L.lugar(ancho: 393, alto: 852, arriba: 59) {
+    let angosto = AlmaEnIslaReglas.Aparato(ipad: false, ancho: 300, arriba: 59, isla: ap.isla)
+    revisa(L.fila(angosto) == nil, "si en este ancho no cabe, no hay fila (descansan en su casa de siempre)")
+}
+revisa(L.escondeHoraFila(tel, visible: true) && !L.escondeHoraFila(tel, visible: false) && !L.escondeHoraFila(pad, visible: true) && !L.escondeHoraFila(muesca, visible: true),
+       "la hora con la fila: en el iPhone la fila pasa por la señal y la batería y se esconde la barra de estado; en el iPad y sin isla, nunca")
+revisa(L.mostrarEnReposo(trabajando: false, teToca: false) && L.mostrarEnReposo(trabajando: true, teToca: false), "en reposo la fila se ve (como el Hub hoy; pregunta abierta a Juan para el iPhone)")
+revisa(L.Aro.de(estado: "trabajando", encendido: true, pide: false) == .trabajando && L.Aro.de(estado: "trabado", encendido: true, pide: false) == .trabado
+       && L.Aro.de(estado: "trabajando", encendido: true, pide: true) == .teToca && L.Aro.de(estado: "trabajando", encendido: false, pide: true) == .ninguno
+       && L.Aro.de(estado: "libre", encendido: true, pide: false) == .ninguno, "el aro: te toca manda, luego trabado y trabajando; apagado, ninguno")
+revisa(L.Aro.ambar == 0xE3A008 && L.Aro.durazno == 0xE9826A && L.Aro.ancho == 2.4 && L.Aro.aire == 5 && L.Aro.tenue == 0.45, "el aro y lo tenue: los mismos del Hub (ámbar E3A008, durazno E9826A, 2,4 pt a 5 pt, apagado 0,45)")
+let l0 = L.Aro.latido(t: 0, quieto: false), l7 = L.Aro.latido(t: 0.7, quieto: false), lq = L.Aro.latido(t: 0.7, quieto: true)
+revisa(cerca(l0.escala, 1) && cerca(l0.opacidad, 1) && cerca(l7.escala, 1.125) && cerca(l7.opacidad, 0.5) && lq.escala == 1 && lq.opacidad == 1, "te toca: el aro late (crece a 1,25 y se apaga en 1,4 s); con reducir movimiento, quieto")
 
 // 5 · tiempos
 revisa(cerca(L.total(L.Num.sale), L.Num.sale + 3 * L.Num.escalon), "todo el viaje dura el del último")

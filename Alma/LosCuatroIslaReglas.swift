@@ -199,6 +199,101 @@ enum LosCuatroIslaReglas {
         return max(0, 1 - resorte(min(1, (d - D) / Num.vuelve)))
     }
 
+    // ── LA FILA DE LOS 4 AL LADO DE LA ISLA (Hub Decisión 087, docs/decisiones/087-los-4-del-tamano-de-los-semaforos.md;
+    // Juan, 17-dic-2026: «el tamaño de los 4 fantásticos tiene que ser el mismo tamaño que usa Apple para sus botones cuando
+    // están minimizados en las ventanas… El mismo» y «deberían de estar justo al lado del island bar… no deberían estar
+    // abajo»). La misma regla que AlmaIslaReglas.fila del Hub, con los mismos números:
+    //   · Semaforo: los botones de ventana de Apple en reposo, un círculo de 12 pt con 8 pt entre uno y otro (20 pt de centro
+    //     a centro), iguales en el iPhone y en el iPad. Es la ÚNICA medida de Los 4 descansando en la isla.
+    //   · Al LADO de la isla, nunca dentro ni debajo: pegados a su derecha, afuera de lo negro, con Semaforo.hueco de aire y
+    //     su mismo centro vertical. Solo las 4 esferas, sin texto (el estado se lee en el aro: Aro).
+    //   · Lo que se toca no se achica: toque mide Semaforo.toque (44 pt) o más de alto, de la isla a la fila.
+    //   · Si en este ancho no cabe, fila da nil y Los 4 descansan en su casa de siempre (casa).
+
+    /// La medida de los semáforos de Apple (Hub AlmaIslaReglas.SEMAFORO y FILA4.toque).
+    enum Semaforo {
+        static let punto = 12.0
+        static let hueco = 8.0
+        static let toque = 44.0
+    }
+
+    struct Fila: Equatable {
+        /// La isla misma (la forma de reposo no crece para llevarlos).
+        var forma: CGRect
+        /// El centro de cada uno (0 Coordinador · 1 Buscador · 2 Navegador · 3 Revisor), de izquierda a derecha.
+        var puntos: [P]
+        var cara: Double
+        var paso: Double
+        /// La zona del toque: de la isla a la última esfera, de 44 pt o más de alto. Abre las Sesiones de los 4.
+        var toque: CGRect
+    }
+
+    /// La fila al lado de la isla (AlmaIslaReglas.fila del Hub); nil si no cabe en este ancho.
+    static func fila(_ ap: AlmaEnIslaReglas.Aparato) -> Fila? {
+        let I = ap.isla, c = Semaforo.punto, paso = c + Semaforo.hueco
+        let cy = Double(I.midY), x0 = Double(I.maxX) + Semaforo.hueco + c / 2
+        let puntos = (0..<cuantos).map { P(x0 + Double($0) * paso, cy) }
+        let fin = puntos[cuantos - 1].x + c / 2
+        if fin > Double(ap.ancho - AlmaEnIslaReglas.margen) { return nil }
+        let th = max(Double(I.height), Semaforo.toque)
+        let toque = CGRect(x: Double(I.minX), y: max(0, cy - th / 2), width: fin + Semaforo.hueco / 2 - Double(I.minX), height: th)
+        return Fila(forma: I, puntos: puntos, cara: c, paso: paso, toque: toque)
+    }
+
+    /// ¿Se ven Los 4 en la fila cuando nadie trabaja ni te pide nada? LA regla, en una sola línea, para cambiarla cuando Juan
+    /// decida (registro pjmxrq3noq215: en el iPhone, la fila pasa por la señal y la batería). Hoy, como el Hub: siempre.
+    static func mostrarEnReposo(trabajando: Bool, teToca: Bool) -> Bool { true }   // la recomendada: trabajando || teToca
+
+    /// Dónde descansa cada uno afuera: en la fila al lado de la isla si cabe (Decisión 087); si no, su casa de siempre.
+    static func casaReposo(_ i: Int, _ l: Lugar, lado: Lado = .izquierda) -> P {
+        if case .isla(let ap) = l, let f = fila(ap) { return f.puntos[indice(i)] }
+        return casa(i, l, lado: lado)
+    }
+
+    /// La hora de iOS con la fila a la vista: en el iPhone la fila pasa por donde iOS pone la señal y la batería, así que
+    /// mientras se ve la app esconde la barra de estado (como el Hub: hora(false) con la fila, también colgada de la muesca).
+    /// En el iPad, nunca.
+    static func escondeHoraFila(_ l: Lugar, visible: Bool) -> Bool {
+        guard visible, case .isla(let ap) = l, !ap.ipad, fila(ap) != nil else { return false }
+        return !ap.simulada || ap.muesca
+    }
+
+    /// El aro que dice el estado de uno en la fila (Hub js/alma-isla.js, .isla4.fila .aro): el círculo sólido de su color
+    /// lleva un aro fino a Aro.aire pt de su borde; trabajando, de su color; trabado, ámbar y quieto; «te toca a ti», durazno
+    /// y late (crece a Aro.crece y se apaga en Aro.late s); apagado, sin aro y el círculo tenue (Aro.tenue).
+    enum Aro: Equatable {
+        case ninguno, trabajando, trabado, teToca
+
+        static let aire = 5.0
+        static let ancho = 2.4
+        static let ambar: UInt32 = 0xE3A008
+        static let durazno: UInt32 = 0xE9826A
+        static let late = 1.4
+        static let crece = 1.25
+        static let tenue = 0.45
+        /// El filo fino y oscuro de los botones de Apple (para leerse también sobre claro).
+        static let filo = 0.16
+
+        /// pide manda sobre lo demás (le toca a Juan); luego trabado y trabajando.
+        static func de(estado: String?, encendido: Bool, pide: Bool) -> Aro {
+            guard encendido else { return .ninguno }
+            if pide { return .teToca }
+            switch estado ?? "" {
+            case "trabado": return .trabado
+            case "trabajando": return .trabajando
+            default: return .ninguno
+            }
+        }
+
+        /// Cuánto creció y cuánto se ve el aro que late a los t s (quieto: Reducir movimiento, fijo).
+        static func latido(t: Double, quieto: Bool) -> (escala: Double, opacidad: Double) {
+            guard !quieto, t.isFinite else { return (1, 1) }
+            let u = (t / late).truncatingRemainder(dividingBy: 1)
+            let v = u < 0 ? u + 1 : u
+            return (1 + (crece - 1) * v, 1 - v)
+        }
+    }
+
     /// Dónde descansa cada uno adentro de la isla grande: los 4 juntos en fila (cada orejaPaso), en la parte que creció del
     /// lado que toca (derecha; si no, izquierda) en el iPhone, nunca encima de la cámara; en el iPad, al centro.
     static func casaAdentro(_ i: Int, _ l: Lugar, lado: Lado = .izquierda) -> P? {
