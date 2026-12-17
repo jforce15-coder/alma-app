@@ -263,6 +263,10 @@ revisa(L.escondeHora(.adentro, tel) && !L.escondeHora(.afuera, tel) && !L.escond
 // 7d · la fila al lado de la isla (Hub Decisión 087: Los 4 del tamaño de los semáforos de Apple). La misma regla que
 // AlmaIslaReglas.fila del Hub (lo revisa .github/los4-fila.js).
 revisa(L.Semaforo.punto == 12 && L.Semaforo.hueco == 8 && L.Semaforo.toque == 44, "semáforo: 12 pt con 8 pt entre uno y otro (20 de centro a centro), toque de 44 pt; los mismos del Hub")
+// el tamaño cambia, el dibujo no (Juan, 17-dic-2026: «ya no son destellos ni son galaxias… ahora son círculos»): en la fila
+// cada uno es su mini universo (LosCuatroIsla.punto) con la escala Semaforo.chispa, con la que su nube mide 12 pt
+revisa(cerca(2 * L.Chispa.R * 5.5 * L.Num.tamano * L.Semaforo.chispa * L.Chispa.porRadio, L.Semaforo.punto) && L.Semaforo.chispa >= 1,
+       "en la fila su nube de partículas mide 12 pt (Semaforo.chispa), entera y sin atenuar: el aspecto de Los 4 solo lo cambia Juan")
 var malFila: [String] = []
 for (nombre, l) in [("iPhone", tel), ("iPad", pad), ("iPhone Max", L.lugar(ancho: 430, alto: 932, arriba: 59)), ("iPad 11", L.lugar(ancho: 820, alto: 1180, arriba: 24))] {
     guard case .isla(let ap) = l, let f = L.fila(ap) else { malFila.append(nombre + " sin fila"); continue }
