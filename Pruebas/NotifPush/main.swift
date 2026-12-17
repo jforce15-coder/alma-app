@@ -123,6 +123,10 @@ revisa(conv.contains("AlmaConv.abrir(\"/alma/bandeja.html?p=\"+encodeURIComponen
 let ver = NotifPush.verJS(pendiente: true, id: "p9")
 revisa(ver.contains("SANav.ver(t,i)") && ver.contains("\"pend\",\"p9\"") && ver.hasSuffix(",30)") && NotifPush.verJS(pendiente: false, id: "x'y") == "",
        "el JavaScript abre la tarjeta en su hoja (SANav.ver) y reintenta mientras carga; con un id raro, nada")
+// Decisión 089 (Hub): con SADestino la abre la misma pieza que la push del Hub web (si ya se resolvió, dice por quién).
+let iSD = ver.range(of: "SADestino.abrir(t,i)"), iSN = ver.range(of: "SANav.ver(t,i)")
+revisa(iSD != nil && iSN != nil && iSD!.lowerBound < iSN!.lowerBound && ver.contains("window.SADestino&&SADestino.abrir"),
+       "el JavaScript usa SADestino primero (tarjeta resuelta: «Ya está resuelto» y por quién) y SANav.ver con un Hub viejo")
 
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")
