@@ -111,10 +111,13 @@ enum NotifPush {
     /// El JavaScript que abre la tarjeta en su hoja (SANav.ver("pend" | "noti", id), js/sa-nav.js): en cuanto la página está
     /// lista abre la hoja (así se cargan sus datos) y, con los datos ya cargados, la abre en esa tarjeta (cada medio segundo,
     /// hasta 15 s). "" si el id no sirve.
+    /// Con el Hub nuevo la abre SADestino (Hub js/sa-destino.js, Decisión 089: Juan, 17-dic-2026, «que me lleve directamente a
+    /// una página donde yo pueda ver el contexto y tomar una decisión»): la misma pieza que la push del Hub web; si la tarjeta
+    /// ya se resolvió, dice «Ya está resuelto» y por quién en vez de una hoja sin nada. Sin SADestino (Hub viejo), como antes.
     static func verJS(pendiente: Bool, id: String) -> String {
         guard let i = idSeguro(id) else { return "" }
         let tipo = pendiente ? "pend" : "noti"
-        return "(function(t,i,n){var ya=0;function f(){try{if(window.SANav&&SANav.ver&&SANav.datos){var d=SANav.datos();if(d&&(t==='pend'?d.pend:d.noti)){SANav.ver(t,i);return}if(!ya){ya=1;SANav.ver(t,i)}}}catch(e){}if(--n>0)setTimeout(f,500)}f()})(\"" + tipo + "\",\"" + i + "\",30)"
+        return "(function(t,i,n){var ya=0;function f(){try{if(window.SADestino&&SADestino.abrir){SADestino.abrir(t,i);return}if(window.SANav&&SANav.ver&&SANav.datos){var d=SANav.datos();if(d&&(t==='pend'?d.pend:d.noti)){SANav.ver(t,i);return}if(!ya){ya=1;SANav.ver(t,i)}}}catch(e){}if(--n>0)setTimeout(f,500)}f()})(\"" + tipo + "\",\"" + i + "\",30)"
     }
 
     /// Lo que se le pregunta a Alma al abrir el chat desde la notificación (como al tocar el anillo: «¿Qué pasó con «X»?»).
