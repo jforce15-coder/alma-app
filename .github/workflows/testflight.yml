@@ -2096,13 +2096,14 @@ jobs:
           xcrun swiftc Alma/CamaraReglas.swift Alma/RecopiladoReglas.swift Pruebas/Recopilado/main.swift -o /tmp/recopilado
           /tmp/recopilado
 
-      # El ícono de Alma (Juan, 16-dic-2026: «el botón roca, el oficial… con los ojos circulares de Alma y su destello a las
-      # 2 p.m.» y «fondo transparente la mayor cantidad posible»): un archivo de Icon Composer (Alma/AlmaRoca.icon, Xcode 26 o
-      # más nuevo) con sus capas de atrás hacia adelante: halo · anillo · piedra con los ojos redondos · destello (el astro
-      # de día a las 14:00: grados = ((14·60) mod 720) / 720 · 360 = 60, como astroPon del Hub). En el modo normal iOS pide un
-      # fondo opaco (el relleno de icon.json; en oscuro, el suyo); en Claro/Transparente y Tintado el sistema quita ese relleno
-      # y deja la roca en vidrio. Las capas salen de las piezas oficiales del Hub (ds/tokens/roca.json y
-      # docs/plantillas/roca-quieta.svg; cómo se generan: docs/icono/LEEME.md). El App Clip y Jam Studio siguen con su AppIcon.
+      # El ícono de Alma (Juan, 16-dic-2026: «el botón roca, el oficial… y su destello a las 2 p.m.»; 17-dic-2026, en la
+      # prueba del icono: A · Cielo de noche con los ojos Λ Λ de la roca chica y un círculo grande que llena casi todo el
+      # cuadro): un archivo de Icon Composer (Alma/AlmaRoca.icon, Xcode 26 o más nuevo) con sus capas de atrás hacia
+      # adelante: halo · anillo (con la sombra) · piedra con los ojos Λ · destello a las 2 en punto (60° desde las 12).
+      # En el modo normal iOS pide un fondo opaco (el relleno de icon.json, el cielo de noche; en oscuro, el suyo); en
+      # Claro/Transparente y Tintado el sistema quita ese relleno y deja la roca en vidrio. Las capas salen de
+      # docs/icono/icono-grande.js, el mismo dibujo de la prueba (cómo se generan: docs/icono/LEEME.md). El App Clip y Jam
+      # Studio siguen con su AppIcon.
       - name: Probar el ícono de Alma
         run: |
           test -s Alma/AlmaRoca.icon/icon.json || { echo "::error file=Alma/AlmaRoca.icon/icon.json::Falta el ícono de Alma (Alma/AlmaRoca.icon/icon.json)."; exit 1; }
@@ -2116,9 +2117,10 @@ jobs:
               assert b[:4] == b'\x89PNG', c + ' no es PNG'
               w, h, prof, color = struct.unpack('>IIBB', b[16:26])
               assert (w, h) == (1024, 1024) and color == 6, c + ' tiene que ser PNG de 1024 x 1024 con transparencia (es %dx%d, tipo %d)' % (w, h, color)
-          # Juan eligió el fondo B · Cielo de Alma (16-dic-2026): degradado de arriba hacia abajo, opaco (docs/icono/fondos.json).
+          # Juan eligió A · Cielo de noche (17-dic-2026): degradado de arriba hacia abajo, opaco, del azul noche de icono-grande.js.
           g = d['fill'].get('linear-gradient')
-          assert g and len(g) == 2, 'el modo normal lleva el fondo B · Cielo de Alma: fill.linear-gradient con 2 colores (Juan, 16-dic-2026)'
+          assert g and len(g) == 2, 'el modo normal lleva el fondo A · Cielo de noche: fill.linear-gradient con 2 colores (Juan, 17-dic-2026)'
+          assert g[0].startswith('extended-srgb:0.05490,0.07843,0.18824'), 'arriba va el azul noche #0E1430 (A · Cielo de noche, Juan 17-dic-2026; docs/icono/icono-grande.js)'
           assert all(x.endswith(',1.00000') for x in g), 'el degradado del modo normal es opaco (alfa 1): iOS no deja íconos transparentes ahí'
           assert any(x.get('appearance') == 'dark' for x in d.get('fill-specializations', [])), 'falta el relleno del modo oscuro'
           " || { echo "::error file=Alma/AlmaRoca.icon/icon.json::El ícono de Alma no está completo (mira el mensaje de arriba)."; exit 1; }
