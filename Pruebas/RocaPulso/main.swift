@@ -62,5 +62,14 @@ ok(fu.ahora(10 + RocaTokens.luzFundido / 2, quieto: false) == medio && fu.ahora(
 fu.cambia(a: rojo, t: 200, quieto: true)
 ok(fu.ahora(200, quieto: true) == enojado, "6 · con «reducir movimiento», el color cambia sin fundido")
 
+// 7 · una sola cara (Juan, 17-dic-2026): los ojos redondos de la roca del inicio, con los números de la web (roca.json)
+let O = RocaTokens.Ojos.self
+ok(O.x > 0.2 && O.x < 0.35 && O.y < -0.25 && O.y > -0.4 && O.r > 0.07 && O.r < 0.11, "7 · dos ojos redondos arriba del centro, separados y chicos (los de rocaCaraPose en reposo)")
+let parp = stride(from: 0.0, to: O.parpadeo * 3, by: 0.01).map { RocaPulso.parpadeo($0, quieto: false) }
+ok(parp.allSatisfy { $0 >= 0 && $0 <= O.cierra + 1e-9 } && parp.max()! > O.cierra * 0.9, "7 · parpadea y nunca cierra más que Ojos.cierra")
+ok(Double(parp.filter { $0 > 0 }.count) * 0.01 <= 3 * O.dura + 0.05, "7 · el parpadeo dura poco (Ojos.dura por cada ciclo)")
+ok(RocaPulso.parpadeo(O.parpadeo / 2 + O.dura / 2, quieto: true) == 0 && RocaPulso.parpadeo(.nan, quieto: false) == 0, "7 · con «reducir movimiento» o un reloj inválido, los ojos quedan abiertos")
+ok(RocaPulso.parpadeo(-O.parpadeo / 2 + O.dura / 2, quieto: false) > 0, "7 · con reloj negativo también parpadea (sin saltos)")
+
 if fallas > 0 { print("\(fallas) falla(s)"); exit(1) }
 print("Todo bien.")
