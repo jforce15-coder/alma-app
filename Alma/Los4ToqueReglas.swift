@@ -14,6 +14,10 @@ enum Los4ToqueReglas {
     enum Estilo: String { case tarjetas, centro, conversacion }
     static let estilo: Estilo = .centro
 
+    /// Cómo se ven las Tareas anteriores en la pregunta (banco A · B · C, segunda pregunta). Se construye la recomendada.
+    enum TareasEstilo: String { case seccion, boton }
+    static let tareasEstilo: TareasEstilo = .seccion
+
     static let activos: Set<String> = ["trabajando", "durmiendo", "trabado"]
     private static let partesVivas: Set<String> = ["tomada", "trabada", "libre"]
 
@@ -114,4 +118,74 @@ enum Los4ToqueReglas {
         }
         return Array((L + deSiempre).prefix(tope))
     }
+
+    // MARK: - Tareas anteriores
+
+    /// Las Tareas anteriores (Juan, 17-dic-2026: «si pusimos a ejecutar un trámite, ahí me debería aparecer cómo se ejecutó,
+    /// qué pasó, si se quedó parado»). Vienen del Hub (`cuatro` con `tareas: 1`, cuatrotareas.js): los pedidos de Los 4 y sus
+    /// informes, sin almacén nuevo. Aquí solo se leen y se ordenan para pintarlas.
+    enum Quedo: String {
+        case terminada, trabajando, espera, parada, fallo
+        var texto: String {
+            switch self {
+            case .terminada: return "Terminada"
+            case .trabajando: return "Trabajando"
+            case .espera: return "Te espera"
+            case .parada: return "Parada"
+            case .fallo: return "Falló"
+            }
+        }
+        var icono: String {
+            switch self {
+            case .terminada: return "checkmark.circle.fill"
+            case .trabajando: return "circle.dotted"
+            case .espera: return "hand.raised.fill"
+            case .parada: return "pause.circle.fill"
+            case .fallo: return "exclamationmark.triangle.fill"
+            }
+        }
+        /// Lo que pide a Juan va primero: te espera, falló, parada, trabajando y al final lo terminado.
+        var orden: Int { [.espera: 0, .fallo: 1, .parada: 2, .trabajando: 3, .terminada: 4][self] ?? 5 }
+    }
+    enum Accion: String { case ninguna = "", responder, otraVez = "otra_vez" }
+    struct Paso: Equatable { var texto: String; var ok: Bool; var falta: Bool }
+    struct Tarea: Equatable, Identifiable {
+        var id: String; var que: String; var creado: Double; var quedo: Quedo
+        var pasos: [Paso]; var porque: String; var necesita: String; var accion: Accion
+        /// El botón de la tarjeta, o nil.
+        var boton: String? {
+            switch accion {
+            case .responder: return "Responder en sus pestañas"
+            case .otraVez: return "Pedirla otra vez"
+            case .ninguna: return nil
+            }
+        }
+    }
+
+    static func tareas(_ lista: [[String: Any]]?) -> [Tarea] {
+        let L: [Tarea] = (lista ?? []).compactMap { d in
+            let id = s(d["id"]), que = s(d["que"])
+            guard !id.isEmpty, !que.isEmpty, let q = Quedo(rawValue: s(d["quedo"])) else { return nil }
+            let pasos = ((d["pasos"] as? [[String: Any]]) ?? []).compactMap { p -> Paso? in
+                let t = s(p["t"]); return t.isEmpty ? nil : Paso(texto: t, ok: (p["ok"] as? Bool) ?? true, falta: (p["falta"] as? Bool) == true)
+            }
+            return Tarea(id: id, que: que, creado: (d["creado"] as? NSNumber)?.doubleValue ?? 0, quedo: q, pasos: pasos,
+                         porque: s(d["porque"]), necesita: s(d["necesita"]), accion: Accion(rawValue: s(d["accion"])) ?? .ninguna)
+        }
+        // lo que pide a Juan primero; dentro de cada grupo, la más nueva primero
+        return L.sorted { a, b in a.quedo.orden != b.quedo.orden ? a.quedo.orden < b.quedo.orden : a.creado > b.creado }
+    }
+
+    /// La línea corta de la sección cerrada: «3 tareas · 1 te espera».
+    static func resumen(_ L: [Tarea]) -> String {
+        guard !L.isEmpty else { return "Todavía no hay tareas" }
+        let n = L.count, esp = L.filter { $0.quedo == .espera }.count, par = L.filter { $0.quedo == .parada || $0.quedo == .fallo }.count
+        var t = n == 1 ? "1 tarea" : "\(n) tareas"
+        if esp > 0 { t += " · \(esp) te espera" + (esp == 1 ? "" : "n") }
+        if par > 0 { t += " · \(par) " + (par == 1 ? "parada" : "paradas") }
+        return t
+    }
+
+    /// Lo que va al Hub al tocar «Pedirla otra vez»: la misma tarea (sin claves ni tarjetas).
+    static func otraVez(_ t: Tarea, pareceSecreto: (String) -> Bool) -> [String: String]? { pedido(t.que, pareceSecreto: pareceSecreto) }
 }

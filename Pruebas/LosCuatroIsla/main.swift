@@ -282,7 +282,7 @@ if case .isla(let ap) = L.lugar(ancho: 393, alto: 852, arriba: 59) {
 }
 revisa(L.escondeHoraFila(tel, visible: true) && !L.escondeHoraFila(tel, visible: false) && !L.escondeHoraFila(pad, visible: true) && !L.escondeHoraFila(muesca, visible: true),
        "la hora con la fila: en el iPhone la fila pasa por la señal y la batería y se esconde la barra de estado; en el iPad y sin isla, nunca")
-revisa(L.mostrarEnReposo(trabajando: false, teToca: false) && L.mostrarEnReposo(trabajando: true, teToca: false), "en reposo la fila se ve (como el Hub hoy; pregunta abierta a Juan para el iPhone)")
+revisa(L.mostrarEnReposo(trabajando: false, teToca: false) && L.mostrarEnReposo(trabajando: true, teToca: false) && L.mostrarEnReposo(trabajando: false, teToca: true), "Los 4 siempre a la vista, también en reposo y en el iPhone (Juan, 17-dic-2026: «siempre están disponibles»)")
 revisa(L.Aro.de(estado: "trabajando", encendido: true, pide: false) == .trabajando && L.Aro.de(estado: "trabado", encendido: true, pide: false) == .trabado
        && L.Aro.de(estado: "trabajando", encendido: true, pide: true) == .teToca && L.Aro.de(estado: "trabajando", encendido: false, pide: true) == .ninguno
        && L.Aro.de(estado: "libre", encendido: true, pide: false) == .ninguno, "el aro: te toca manda, luego trabado y trabajando; apagado, ninguno")

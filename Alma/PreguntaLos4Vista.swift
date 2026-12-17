@@ -18,6 +18,9 @@ struct PreguntaLos4Vista: View {
     @State private var enviando = false
     @State private var respuesta: (ok: Bool, frase: String)?
     @FocusState private var enCampo: Bool
+    @State private var tareas: [R.Tarea]?          // las Tareas anteriores (nil: cargando o sin conexión)
+    @State private var verTareas = R.tareasEstilo == .seccion
+    @State private var abierta: String?            // la tarea con su paso a paso a la vista
     var abrirSesiones: () -> Void
 
     private typealias R = Los4ToqueReglas
@@ -31,7 +34,7 @@ struct PreguntaLos4Vista: View {
         ZStack(alignment: .top) {
             Color(.systemBackground).opacity(0.97).ignoresSafeArea()
                 .onTapGesture { enCampo = false }
-            VStack(spacing: 18) {
+            ScrollView { VStack(spacing: 18) {
                 HStack {
                     Button { pregunta.cerrar() } label: {
                         Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).frame(width: 36, height: 36)
@@ -46,11 +49,15 @@ struct PreguntaLos4Vista: View {
                 campo
                 if let r = respuesta { aviso(r) }
                 sugerenciasVista
+                tareasVista
                 Spacer(minLength: 170)   // abajo, libre: ahí vive «Navega con la voz»
             }
             .padding(.horizontal, 20)
             .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity) }
+            .scrollDismissesKeyboard(.interactively)
         }
+        .onAppear { cargarTareas() }
         .transition(.opacity.combined(with: .move(edge: .bottom)))
         .onDisappear { pregunta.abierta = false }   // al volver al inicio se cierra: no reaparece en la próxima pestaña
     }
@@ -120,6 +127,91 @@ struct PreguntaLos4Vista: View {
         }
     }
 
+    // MARK: Tareas anteriores (Los4ToqueReglas.tareas; Hub cuatrotareas.js)
+
+    private func cargarTareas() {
+        SesionesAgentes.shared.tareasAnteriores { L in tareas = L ?? tareas ?? [] }
+    }
+
+    @ViewBuilder private var tareasVista: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { verTareas.toggle() } } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "clock.arrow.circlepath").font(.system(size: 16, weight: .semibold))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Tareas anteriores").font(.system(size: 16, weight: .semibold))
+                        Text(tareas.map { R.resumen($0) } ?? "Cargando…").font(.system(size: 13)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: verTareas ? "chevron.up" : "chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(.secondarySystemBackground)))
+            }
+            .buttonStyle(.plain)
+            if verTareas, let L = tareas {
+                ForEach(L.prefix(6)) { t in tarjeta(t) }
+            }
+        }
+    }
+
+    private func tarjeta(_ t: R.Tarea) -> some View {
+        let abiertaYa = abierta == t.id
+        return VStack(alignment: .leading, spacing: 8) {
+            Button { withAnimation(.easeOut(duration: 0.2)) { abierta = abiertaYa ? nil : t.id } } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: t.quedo.icono).foregroundStyle(color(t.quedo)).font(.system(size: 17))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t.que).font(.system(size: 15, weight: .medium)).lineLimit(abiertaYa ? nil : 2).multilineTextAlignment(.leading)
+                        Text(t.quedo.texto).font(.system(size: 13, weight: .semibold)).foregroundStyle(color(t.quedo))
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            .buttonStyle(.plain)
+            if abiertaYa {
+                ForEach(Array(t.pasos.enumerated()), id: \.offset) { _, p in
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: p.falta ? "circle" : (p.ok ? "checkmark" : "xmark")).font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(p.falta ? Color.secondary : (p.ok ? Color.green : Color.orange)).frame(width: 14).padding(.top, 3)
+                        Text(p.texto).font(.system(size: 14)).foregroundStyle(p.falta ? .secondary : .primary)
+                    }
+                }
+                if !t.porque.isEmpty { Text(t.porque).font(.system(size: 14, weight: .medium)) }
+                if !t.necesita.isEmpty { Text("Necesita: " + t.necesita).font(.system(size: 14)).foregroundStyle(.secondary) }
+                if let b = t.boton {
+                    Button(b) { accion(t) }.font(.system(size: 15, weight: .semibold)).disabled(enviando)
+                }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color(.separator), lineWidth: 0.5))
+    }
+
+    private func color(_ q: R.Quedo) -> Color {
+        switch q {
+        case .terminada: return .green
+        case .trabajando: return .blue
+        case .espera: return .orange
+        case .parada: return .gray
+        case .fallo: return .red
+        }
+    }
+
+    private func accion(_ t: R.Tarea) {
+        switch t.accion {
+        case .responder: pregunta.cerrar(); abrirSesiones()
+        case .otraVez:
+            guard let p = R.otraVez(t, pareceSecreto: Los4AyudaReglas.pareceSecreto), !enviando else { return }
+            enviando = true
+            SesionesAgentes.shared.pedirDesdePagina(p) { ok, frase in
+                enviando = false; respuesta = (ok, frase)
+                if ok { cargarTareas() }
+            }
+        case .ninguna: break
+        }
+    }
+
     private func aviso(_ r: (ok: Bool, frase: String)) -> some View {
         HStack(spacing: 10) {
             Image(systemName: r.ok ? "checkmark.circle.fill" : "exclamationmark.circle").foregroundStyle(r.ok ? .green : .orange)
@@ -146,7 +238,7 @@ struct PreguntaLos4Vista: View {
             SesionesAgentes.shared.pedirDesdePagina(p) { ok, frase in
                 enviando = false
                 respuesta = (ok, frase)
-                if ok { texto = "" }
+                if ok { texto = ""; cargarTareas() }
             }
         }
     }

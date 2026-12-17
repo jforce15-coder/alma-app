@@ -54,5 +54,24 @@ revisa(T.sugerencias(recientes: []) == T.deSiempre, "sin recientes: las de siemp
 revisa(T.deSiempre.contains { $0.tarea && !$0.completa }, "una de siempre empieza una tarea para terminarla")
 revisa(T.estilo == .centro, "se construye la recomendada (B · Pregunta al centro) hasta que Juan elija")
 
+// 5 · Tareas anteriores (lo que llega del Hub, cuatrotareas.js)
+let hub: [[String: Any]] = [
+    ["id": "p1", "que": "el horario del museo", "creado": 100, "quedo": "terminada", "pasos": [["t": "Buscador: abre de 9 a 17", "ok": true]], "porque": "", "necesita": "", "accion": ""],
+    ["id": "p2", "que": "renovar un documento", "creado": 200, "quedo": "parada", "pasos": [], "porque": "Llegó a su tope de gasto.", "necesita": "Sube el tope", "accion": "otra_vez"],
+    ["id": "p3", "que": "quiero hacer el trámite de ejemplo", "creado": 300, "quedo": "espera",
+     "pasos": [["t": "Plan: buscar y llenar", "ok": true], ["t": "Falta, Revisor: revisar", "ok": false, "falta": true]], "porque": "Navegador espera tu sí.", "necesita": "Tu respuesta", "accion": "responder"],
+    ["id": "p4", "que": "otra terminada", "creado": 400, "quedo": "terminada", "pasos": [], "accion": ""],
+    ["id": "", "que": "sin id", "quedo": "terminada"], ["id": "p9", "que": "rara", "quedo": "inventado"],
+]
+let ts = T.tareas(hub)
+revisa(ts.map { $0.id } == ["p3", "p2", "p4", "p1"], "lo que te espera primero, luego lo parado y lo terminado (la más nueva primero)")
+revisa(ts.count == 4, "sin id o con un estado que no existe: fuera")
+revisa(ts[0].boton == "Responder en sus pestañas" && ts[1].boton == "Pedirla otra vez" && ts[2].boton == nil, "el botón según lo que necesita")
+revisa(ts[0].pasos.count == 2 && ts[0].pasos[1].falta && !ts[0].pasos[1].ok && ts[0].quedo.texto == "Te espera", "paso a paso, con lo que falta")
+revisa(T.resumen(ts) == "4 tareas · 1 te espera · 1 parada" && T.resumen([]) == "Todavía no hay tareas", "el resumen de la sección cerrada")
+revisa(T.tareas(nil).isEmpty && T.tareas([]).isEmpty, "sin datos: nada")
+revisa(T.otraVez(ts[1], pareceSecreto: secreto) == ["modo": "tarea", "que": "renovar un documento"], "pedirla otra vez manda la misma tarea")
+revisa(T.tareasEstilo == .seccion, "se construye la recomendada (A · Sección abajo) hasta que Juan elija")
+
 print(fallos == 0 ? "Tocar Los 4: todo bien" : "Tocar Los 4: \(fallos) fallo(s)")
 exit(fallos == 0 ? 0 : 1)
