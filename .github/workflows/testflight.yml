@@ -172,6 +172,22 @@ jobs:
           xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Pruebas/Navegador/main.swift -o /tmp/navegador
           /tmp/navegador
 
+      # Navegación por voz (Juan, 17-dic-2026; Decisión 084 del Hub): el botón «Navega con la voz» en el lugar del obturador
+      # de la Cámara y Alma lleva a donde se pidió (sin página, busca el sitio en la web y gana el oficial). Atajos sin modelo,
+      # puntaje local y, solo en la duda, una pregunta corta al Hub. Nunca toca pagar, enviar ni borrar, y en un inicio de
+      # sesión se detiene. El dictado es en el teléfono cuando se puede.
+      - name: Probar la navegación por voz
+        if: env.SUBIR != 'true'
+        run: |
+          if ! grep -q "BotonNavegaVoz()" Alma/ContentView.swift || ! grep -q "ObturadorReglas.lugar(" Alma/NavegadorVoz.swift || ! grep -q "ObturadorReglas.lado" Alma/NavegadorVoz.swift || ! grep -q "requiresOnDeviceRecognition" Alma/NavegadorVoz.swift; then
+            echo "::error file=Alma/NavegadorVoz.swift::«Navega con la voz» va en el lugar y del tamaño del obturador (ObturadorReglas.lugar y .lado, nunca números copiados), lo dibuja ContentView, y el dictado pide hacerse en el teléfono (requiresOnDeviceRecognition)."; exit 1
+          fi
+          if ! grep -q "if (cmd === 'tabla')" Alma/ManosAlma.swift || ! grep -q "stale_target" Alma/ManosAlma.swift; then
+            echo "::error file=Alma/ManosAlma.swift::Las manos tienen «tabla» y, antes de tocar, comprueban que el elemento sigue ahí (stale_target)."; exit 1
+          fi
+          xcrun swiftc Alma/NavegadorVozReglas.swift Pruebas/NavegadorVoz/main.swift -o /tmp/navegador-voz
+          /tmp/navegador-voz
+
       # Transiciones (Juan, 12-dic-2026): toda página nueva se tapa con el círculo de Alma, sobre negro si la siguiente es
       # oscura y sobre blanco si es clara; la carga se esconde con movimiento.
       - name: Probar las transiciones entre páginas
