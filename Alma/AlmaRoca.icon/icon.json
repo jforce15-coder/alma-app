@@ -1,8 +1,8 @@
 {
   "fill": {
     "linear-gradient": [
-      "extended-srgb:0.59216,0.64314,0.74510,1.00000",
-      "extended-srgb:0.72157,0.64314,0.60784,1.00000"
+      "extended-srgb:0.05490,0.07843,0.18824,1.00000",
+      "extended-srgb:0.18431,0.20784,0.31373,1.00000"
     ],
     "orientation": {
       "start": {
@@ -19,7 +19,7 @@
     {
       "appearance": "dark",
       "value": {
-        "solid": "extended-srgb:0.11765,0.10980,0.12941,1.00000"
+        "solid": "extended-srgb:0.03922,0.05490,0.12549,1.00000"
       }
     }
   ],

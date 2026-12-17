@@ -1016,6 +1016,16 @@ jobs:
           grep -q 'R.clasificar(t, pareceSecreto: Los4AyudaReglas.pareceSecreto)' Alma/PreguntaLos4Vista.swift && grep -q 'R.pedido(x, pareceSecreto: Los4AyudaReglas.pareceSecreto)' Alma/PreguntaLos4Vista.swift || { echo "::error file=Alma/PreguntaLos4Vista.swift::la Pregunta de Los 4 manda solo Los4ToqueReglas.pedido (sin claves ni tarjetas)"; exit 1; }
           grep -q 'SesionesAgentes.shared.tareasAnteriores' Alma/PreguntaLos4Vista.swift && grep -q 'Los4ToqueReglas.tareas(j\["tareas"\]' Alma/SesionAgente.swift && grep -q 'tareasVista' Alma/PreguntaLos4Vista.swift || { echo "::error file=Alma/PreguntaLos4Vista.swift::las Tareas anteriores salen del Hub (cuatro con tareas: 1, cuatrotareas.js) y se leen solo con Los4ToqueReglas.tareas: nada de otro almacén"; exit 1; }
           grep -q 'static func mostrarEnReposo(trabajando: Bool, teToca: Bool) -> Bool { true }' Alma/LosCuatroIslaReglas.swift || { echo "::error file=Alma/LosCuatroIslaReglas.swift::Los 4 siempre a la vista, también en reposo (Juan, 17-dic-2026; Hub Decisión 087)"; exit 1; }
+      # El reintento al Hub (Hub 8-dic-2026, DEADLINE_EXCEEDED): una lectura se pide otra vez, una sola, tras una espera corta,
+      # si Google no la corrió o se agotó el tiempo; un envío, un pago, una orden o un latido nunca se repiten. Qué es lectura
+      # lo dice una sola regla (HubReintentoReglas) y las llamadas pasan por HubReintento.pedir.
+      - name: Probar el reintento al Hub
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/HubReintentoReglas.swift Pruebas/HubReintento/main.swift -o /tmp/hubreintento
+          /tmp/hubreintento
+          grep -q 'HubReintento.pedir(SesionesAgentes.peticion' Alma/SesionAgente.swift && grep -q 'HubReintento.pedir(r)' Alma/Joule.swift || { echo "::error file=Alma/HubReintento.swift::las llamadas de Los 4 y del Joule al Hub pasan por HubReintento.pedir (repite solo lecturas)"; exit 1; }
+          ! grep -n 'URLSession.shared.dataTask' Alma/HubReintentoReglas.swift || { echo "::error file=Alma/HubReintentoReglas.swift::las reglas del reintento no llaman a la red: la llamada vive en Alma/HubReintento.swift"; exit 1; }
       # Archivar en la isla (Hub Decisión 061): un pedido resuelto vuela como destello a la isla de Los 4 (lo dibuja el inicio);
       # el iPhone lo siente con un toque suave por destello, como mucho 3 y nunca más de 3 en un segundo.
       - name: Probar Archivar en la isla
@@ -2096,13 +2106,14 @@ jobs:
           xcrun swiftc Alma/CamaraReglas.swift Alma/RecopiladoReglas.swift Pruebas/Recopilado/main.swift -o /tmp/recopilado
           /tmp/recopilado
 
-      # El ícono de Alma (Juan, 16-dic-2026: «el botón roca, el oficial… con los ojos circulares de Alma y su destello a las
-      # 2 p.m.» y «fondo transparente la mayor cantidad posible»): un archivo de Icon Composer (Alma/AlmaRoca.icon, Xcode 26 o
-      # más nuevo) con sus capas de atrás hacia adelante: halo · anillo · piedra con los ojos redondos · destello (el astro
-      # de día a las 14:00: grados = ((14·60) mod 720) / 720 · 360 = 60, como astroPon del Hub). En el modo normal iOS pide un
-      # fondo opaco (el relleno de icon.json; en oscuro, el suyo); en Claro/Transparente y Tintado el sistema quita ese relleno
-      # y deja la roca en vidrio. Las capas salen de las piezas oficiales del Hub (ds/tokens/roca.json y
-      # docs/plantillas/roca-quieta.svg; cómo se generan: docs/icono/LEEME.md). El App Clip y Jam Studio siguen con su AppIcon.
+      # El ícono de Alma (Juan, 16-dic-2026: «el botón roca, el oficial… y su destello a las 2 p.m.»; 17-dic-2026, en la
+      # prueba del icono: A · Cielo de noche con los ojos Λ Λ de la roca chica y un círculo grande que llena casi todo el
+      # cuadro): un archivo de Icon Composer (Alma/AlmaRoca.icon, Xcode 26 o más nuevo) con sus capas de atrás hacia
+      # adelante: halo · anillo (con la sombra) · piedra con los ojos Λ · destello a las 2 en punto (60° desde las 12).
+      # En el modo normal iOS pide un fondo opaco (el relleno de icon.json, el cielo de noche; en oscuro, el suyo); en
+      # Claro/Transparente y Tintado el sistema quita ese relleno y deja la roca en vidrio. Las capas salen de
+      # docs/icono/icono-grande.js, el mismo dibujo de la prueba (cómo se generan: docs/icono/LEEME.md). El App Clip y Jam
+      # Studio siguen con su AppIcon.
       - name: Probar el ícono de Alma
         run: |
           test -s Alma/AlmaRoca.icon/icon.json || { echo "::error file=Alma/AlmaRoca.icon/icon.json::Falta el ícono de Alma (Alma/AlmaRoca.icon/icon.json)."; exit 1; }
@@ -2116,9 +2127,10 @@ jobs:
               assert b[:4] == b'\x89PNG', c + ' no es PNG'
               w, h, prof, color = struct.unpack('>IIBB', b[16:26])
               assert (w, h) == (1024, 1024) and color == 6, c + ' tiene que ser PNG de 1024 x 1024 con transparencia (es %dx%d, tipo %d)' % (w, h, color)
-          # Juan eligió el fondo B · Cielo de Alma (16-dic-2026): degradado de arriba hacia abajo, opaco (docs/icono/fondos.json).
+          # Juan eligió A · Cielo de noche (17-dic-2026): degradado de arriba hacia abajo, opaco, del azul noche de icono-grande.js.
           g = d['fill'].get('linear-gradient')
-          assert g and len(g) == 2, 'el modo normal lleva el fondo B · Cielo de Alma: fill.linear-gradient con 2 colores (Juan, 16-dic-2026)'
+          assert g and len(g) == 2, 'el modo normal lleva el fondo A · Cielo de noche: fill.linear-gradient con 2 colores (Juan, 17-dic-2026)'
+          assert g[0].startswith('extended-srgb:0.05490,0.07843,0.18824'), 'arriba va el azul noche #0E1430 (A · Cielo de noche, Juan 17-dic-2026; docs/icono/icono-grande.js)'
           assert all(x.endswith(',1.00000') for x in g), 'el degradado del modo normal es opaco (alfa 1): iOS no deja íconos transparentes ahí'
           assert any(x.get('appearance') == 'dark' for x in d.get('fill-specializations', [])), 'falta el relleno del modo oscuro'
           " || { echo "::error file=Alma/AlmaRoca.icon/icon.json::El ícono de Alma no está completo (mira el mensaje de arriba)."; exit 1; }

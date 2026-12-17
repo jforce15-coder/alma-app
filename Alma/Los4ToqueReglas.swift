@@ -10,13 +10,14 @@ enum Los4ToqueReglas {
     /// Adónde lleva el toque.
     enum Destino: Equatable { case sesiones, pregunta }
 
-    /// Cómo se ve la Pregunta de Los 4: lo decide Juan en la prueba (banco A · B · C). Se construye la recomendada.
+    /// Cómo se ve la Pregunta de Los 4 (banco A · B · C). Juan eligió B · Pregunta al centro (17-dic-2026).
     enum Estilo: String { case tarjetas, centro, conversacion }
     static let estilo: Estilo = .centro
 
-    /// Cómo se ven las Tareas anteriores en la pregunta (banco A · B · C, segunda pregunta). Se construye la recomendada.
+    /// Cómo se ven las Tareas anteriores en la pregunta (banco, segunda pregunta). Juan eligió B · Botón arriba
+    /// (17-dic-2026): un botón chico en la barra de arriba que, al tocarlo, abre la lista encima de la pregunta.
     enum TareasEstilo: String { case seccion, boton }
-    static let tareasEstilo: TareasEstilo = .seccion
+    static let tareasEstilo: TareasEstilo = .boton
 
     static let activos: Set<String> = ["trabajando", "durmiendo", "trabado"]
     private static let partesVivas: Set<String> = ["tomada", "trabada", "libre"]

@@ -52,7 +52,7 @@ revisa(!su.contains { $0.texto.contains("google") || $0.texto.contains("spacioam
 revisa(su.count == 6 && su.filter { !$0.tarea && $0.completa }.count >= 3, "como mucho 6, con 3 recientes")
 revisa(T.sugerencias(recientes: []) == T.deSiempre, "sin recientes: las de siempre")
 revisa(T.deSiempre.contains { $0.tarea && !$0.completa }, "una de siempre empieza una tarea para terminarla")
-revisa(T.estilo == .centro, "se construye la recomendada (B · Pregunta al centro) hasta que Juan elija")
+revisa(T.estilo == .centro, "Juan eligió B · Pregunta al centro (17-dic-2026)")
 
 // 5 · Tareas anteriores (lo que llega del Hub, cuatrotareas.js)
 let hub: [[String: Any]] = [
@@ -71,7 +71,7 @@ revisa(ts[0].pasos.count == 2 && ts[0].pasos[1].falta && !ts[0].pasos[1].ok && t
 revisa(T.resumen(ts) == "4 tareas · 1 te espera · 1 parada" && T.resumen([]) == "Todavía no hay tareas", "el resumen de la sección cerrada")
 revisa(T.tareas(nil).isEmpty && T.tareas([]).isEmpty, "sin datos: nada")
 revisa(T.otraVez(ts[1], pareceSecreto: secreto) == ["modo": "tarea", "que": "renovar un documento"], "pedirla otra vez manda la misma tarea")
-revisa(T.tareasEstilo == .seccion, "se construye la recomendada (A · Sección abajo) hasta que Juan elija")
+revisa(T.tareasEstilo == .boton, "Juan eligió B · Botón arriba para las Tareas anteriores (17-dic-2026)")
 
 print(fallos == 0 ? "Tocar Los 4: todo bien" : "Tocar Los 4: \(fallos) fallo(s)")
 exit(fallos == 0 ? 0 : 1)
