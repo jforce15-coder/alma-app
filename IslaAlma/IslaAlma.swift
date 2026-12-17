@@ -34,7 +34,7 @@ struct IslaAlmaActividad: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ActividadAlma.self) { ctx in
             Group {
-                // Un mensaje de Alma con la app fuera de la vista (Hub Decisión 102): el banner B en la pantalla bloqueada.
+                // Un mensaje de Alma con la app fuera de la vista (Hub Decisión 103): el banner B en la pantalla bloqueada.
                 if let av = ctx.state.aviso { AvisoBloqueada(av: av, e: ctx.state) } else { Bloqueada(tipo: ctx.attributes.clase, e: ctx.state) }
             }
             .activityBackgroundTint(Tema.color(TemaReglas.isla, TemaReglas.islaVelo))
@@ -42,7 +42,7 @@ struct IslaAlmaActividad: Widget {
             .widgetURL(URL(string: ctx.state.aviso.map(AvisoFormaReglas.enlace) ?? ctx.state.enlace))
         } dynamicIsland: { ctx in
             let t = ctx.attributes.clase, e = ctx.state
-            // Un mensaje de Alma con la app fuera de la vista: la isla es el banner B (AvisoIsla, Hub Decisión 102).
+            // Un mensaje de Alma con la app fuera de la vista: la isla es el banner B (AvisoIsla, Hub Decisión 103).
             if let av = e.aviso { return AvisoIsla.isla(av, e) }
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -527,7 +527,7 @@ extension Color {
     }
 }
 
-// MARK: - El aviso de Alma en la isla (Hub Decisión 102, AvisoFormaReglas)
+// MARK: - El aviso de Alma en la isla (Hub Decisión 103, AvisoFormaReglas)
 
 /// Fuera de la app, la notificación de Alma en la isla con la forma B que eligió Juan (17-dic-2026: «en la isla,
 /// notificaciones así, arriba, y Alma va a aparecer del otro lado de la isla animada, moviéndose. Y si es posible, poner a

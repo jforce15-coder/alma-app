@@ -19,7 +19,7 @@ struct DatosPush: Equatable {
     var titulo = ""
     var lineas: [String] = []
     var orbita = ""
-    /// Las tres formas del aviso (Hub Decisión 102): espera una decisión, es de un trámite de Los 4 y de cuál (su rol).
+    /// Las tres formas del aviso (Hub Decisión 103): espera una decisión, es de un trámite de Los 4 y de cuál (su rol).
     var decide = false
     var los4 = false
     var rol = ""

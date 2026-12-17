@@ -34,7 +34,7 @@ final class AlmaDelegado: NSObject, UIApplicationDelegate {
 
     /// Un push de Alma con la app en segundo plano (el Hub lo manda con content_available, apps-script/pushapp.js): el aviso
     /// va a la isla del iPhone con la forma B, en la Actividad en vivo de Alma que esté viva (IslaActividades.avisoDePush,
-    /// Hub Decisión 102). Con la app abierta no hace nada aquí: el mensaje lo toma la isla de la página.
+    /// Hub Decisión 103). Con la app abierta no hace nada aquí: el mensaje lo toma la isla de la página.
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler fin: @escaping (UIBackgroundFetchResult) -> Void) {
         let puso = IslaActividades.shared.avisoDePush(userInfo)

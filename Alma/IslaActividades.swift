@@ -69,7 +69,7 @@ final class IslaActividades {
         nc.publisher(for: UIApplication.willResignActiveNotification).sink { [weak self] _ in self?.fondo(alIrse: true) }.store(in: &subs)
         nc.publisher(for: .audioDeAlma).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.fondo() }.store(in: &subs)
         nc.publisher(for: UIApplication.didBecomeActiveNotification).sink { [weak self] _ in
-            self?.quitarAviso()   // dentro de la app, el mensaje lo toma la isla de la página (Decisión 102)
+            self?.quitarAviso()   // dentro de la app, el mensaje lo toma la isla de la página (Decisión 103)
             self?.encargo(); self?.llamada(VozNativa.shared.estado); self?.fondo(); self?.contar()
             Task { @MainActor in ProgresoPedidos.shared.cargar(soloFijados: true) }   // los fijados en la Isla, al día
         }.store(in: &subs)
@@ -273,7 +273,7 @@ final class IslaActividades {
         }
     }
 
-    // MARK: - El aviso de Alma en la isla (Hub Decisión 102, AvisoFormaReglas)
+    // MARK: - El aviso de Alma en la isla (Hub Decisión 103, AvisoFormaReglas)
 
     /// El aviso que está en la isla y en cuál Actividad va.
     private var avisoActual: R.Aviso?

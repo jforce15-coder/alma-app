@@ -1229,7 +1229,7 @@ jobs:
           grep -q 'IslaFondoReglas.estado(' Alma/IslaActividades.swift && grep -q 'willResignActiveNotification' Alma/IslaActividades.swift && grep -q 'SesionAudio.activa' Alma/IslaActividades.swift || { echo "::error file=Alma/IslaActividades.swift::Alma en segundo plano sale de IslaFondoReglas.estado, se empieza al irse de la vista (willResignActive) y vive mientras SesionAudio.activa."; exit 1; }
           grep -q 'ProgressView(timerInterval: ActividadReglas.rango(desde: f.aroDesde' IslaAlma/IslaAlma.swift || { echo "::error file=IslaAlma/IslaAlma.swift::Alma viva: su aro es un reloj del sistema (ProgressView(timerInterval:)), lo único que avanza solo en una Actividad en vivo."; exit 1; }
 
-      # Las tres formas del aviso (Hub Decisión 102; Juan, 17-dic-2026, banco «Avisos desde la isla»): C (solo el número) en
+      # Las tres formas del aviso (Hub Decisión 103; Juan, 17-dic-2026, banco «Avisos desde la isla»): C (solo el número) en
       # una reunión, una llamada o el modo conferencia; B (el banner) en lo demás; A solo al tocar; lo informativo nunca sale
       # solo. La misma tabla que forma() en js/sa-destino.js. Fuera de la app, el aviso va en la isla con la forma B (el
       # mensaje a un lado, Alma viva del otro, Los 4 si es suyo), en la Actividad viva y sin una alerta propia.

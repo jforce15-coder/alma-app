@@ -1,6 +1,6 @@
 import Foundation
 
-/// Las tres formas del aviso (Hub Decisión 102; Juan, 17-dic-2026, en el banco «Avisos desde la isla»: «Serían todas las
+/// Las tres formas del aviso (Hub Decisión 103; Juan, 17-dic-2026, en el banco «Avisos desde la isla»: «Serían todas las
 /// opciones, dependiendo del uso o el momento. Primero la píldora en la isla: la quiero cuando estamos en algunas pantallas,
 /// por ejemplo en reuniones […] en cualquier otra pantalla, el banner tipo B, y que al hacer tap en ese banner se abra el
 /// tipo A […] este mismo estilo de banner es el que tenemos que usar para las notificaciones de Alma cuando estamos fuera de

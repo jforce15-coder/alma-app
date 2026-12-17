@@ -1,4 +1,4 @@
-// Pruebas de las tres formas del aviso (Alma/AvisoFormaReglas.swift; Hub Decisión 102; Juan, 17-dic-2026): C (solo el
+// Pruebas de las tres formas del aviso (Alma/AvisoFormaReglas.swift; Hub Decisión 103; Juan, 17-dic-2026): C (solo el
 // número) en una reunión, una llamada o el modo conferencia; B (el banner que cuelga de la isla) para la decisión que sale
 // sola; A (la isla crece) solo al tocar; lo informativo nunca sale solo. Es la misma tabla que .github/notif-ajustes.js
 // (bloque 13) revisa en js/sa-destino.js. Fuera de la app: el aviso en la isla con la forma B, en la Actividad viva, y la

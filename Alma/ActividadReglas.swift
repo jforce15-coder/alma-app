@@ -80,7 +80,7 @@ enum ActividadReglas {
         var fondo: IslaFondoReglas.Fondo? = nil
         /// Solo la de los pedidos fijados (ProgresoReglas.Isla). nil en las demás.
         var progreso: ProgresoReglas.Isla? = nil
-        /// Un mensaje de Alma que llegó con la app fuera de la vista (Hub Decisión 102, AvisoFormaReglas): mientras esté, la
+        /// Un mensaje de Alma que llegó con la app fuera de la vista (Hub Decisión 103, AvisoFormaReglas): mientras esté, la
         /// isla lo muestra como el banner B (el mensaje a un lado, Alma viva del otro). nil casi siempre.
         var aviso: Aviso? = nil
     }
