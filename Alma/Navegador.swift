@@ -25,6 +25,9 @@ final class Navegador: NSObject, ObservableObject {
     }
     @Published private(set) var pestanas: [Pestana] = []
     @Published private(set) var actual = 0
+    /// Los sitios no seguros a los que Juan ya dijo «Entrar de todos modos» (Find by ALMA, SitioSeguroReglas; Hub Decisión
+    /// 097). Solo en memoria: al cerrar la app se vuelve a preguntar.
+    private var sitiosPermitidos = Set<String>()
     /// La lista de pestañas está abierta (el botón de la barra).
     @Published var verPestanas = false
     /// La última pestaña de navegar que se usó: ahí vuelve el botón Navegador del inicio.
@@ -634,6 +637,15 @@ extension Navegador: WKNavigationDelegate {
             }
             if telefono, NavegadorReglas.escritorio(u.host ?? "") { preferences.preferredContentMode = .desktop }
         }
+        // Sitio seguro (Find by ALMA; Hub Decisión 097): en una pestaña de navegar, un sitio no seguro no se abre sin el sí de
+        // Juan. Se detiene, se le dicen los riesgos y él decide (Volver · Entrar de todos modos). Una sola regla: SitioSeguroReglas.
+        if navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url,
+           pestanas.dropFirst().contains(where: { $0.web === webView }),
+           let j = SitioSeguroReglas.preguntar(u.absoluteString, permitidos: sitiosPermitidos) {
+            decisionHandler(.cancel, preferences)
+            preguntarSitio(j, u, webView)
+            return
+        }
         Navegador.decidir(navigationAction) { [weak self] pol in
             if pol != .cancel, webView === self?.web, navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url, self?.taparCarga(hacia: u) == true {
                 let t = self?.tonoHacia(u) ?? .claro
@@ -641,6 +653,20 @@ extension Navegador: WKNavigationDelegate {
             }
             decisionHandler(pol, preferences)
         }
+    }
+
+    /// El aviso de un sitio no seguro a pantalla completa (Juan eligió la B, PaginaNoSeguraVista): el sitio, sus riesgos y qué
+    /// no escribir; «Volver a lo seguro» o «Entiendo los riesgos, entrar».
+    private func preguntarSitio(_ j: SitioSeguroReglas.Juicio, _ u: URL, _ webView: WKWebView) {
+        weak var vc: UIViewController?
+        let vista = PaginaNoSeguraVista(juicio: j, volver: { vc?.dismiss(animated: true) }, entrar: { [weak self, weak webView] in
+            self?.sitiosPermitidos.insert(j.sitio)
+            vc?.dismiss(animated: true) { webView?.load(URLRequest(url: u)) }
+        })
+        let h = UIHostingController(rootView: vista)
+        h.modalPresentationStyle = .fullScreen
+        vc = h
+        Avisos.mostrar(h)
     }
 
     /// Transición de página (Juan, 12-dic-2026): lo que tarda en cargar una página nueva lo tapa el círculo de Alma: sale de

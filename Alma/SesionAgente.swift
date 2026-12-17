@@ -971,29 +971,64 @@ final class SesionesAgentes: ObservableObject {
         }
     }
 
+    // MARK: Find by ALMA: el plan del trámite, cancelar una tarea y parar (Hub cuatro.js, tramiteplan.js)
+
+    /// El Plan del trámite (TramitePlanReglas): el Hub busca la página oficial y enumera los pasos. Tarda más que lo demás
+    /// (una llamada con hasta 2 búsquedas web): espera hasta 60 s. fin: el plan, o la frase de lo que pasó.
+    func planTramite(_ que: String, _ fin: @escaping (_ plan: TramitePlanReglas.Plan?, _ frase: String) -> Void) {
+        hub(["action": "cuatro", "plan_tramite": que], espera: 60) { j in
+            guard let h = j?["hecho"] as? [String: Any] else { fin(nil, "Sin conexión con el Hub: prueba otra vez."); return }
+            if (h["ok"] as? Bool) == true, let p = TramitePlanReglas.leer(h["plan"] as? [String: Any]) { fin(p, ""); return }
+            fin(nil, (h["error"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "No pude calcular los pasos ahora.")
+        }
+    }
+
+    /// Cancelar una sola tarea (Tareas anteriores): el Hub la cierra como «cancelada»; las demás siguen.
+    func cancelarTarea(_ id: String, _ fin: @escaping (_ ok: Bool, _ frase: String) -> Void) {
+        hub(["action": "cuatro", "cancelar_pedido": id]) { [weak self] j in
+            guard let h = j?["hecho"] as? [String: Any] else { fin(false, "Sin conexión con el Hub: prueba otra vez."); return }
+            let ok = (h["ok"] as? Bool) == true
+            fin(ok, ok ? ((h["que"] as? String) ?? "Cancelé la tarea.") : ((h["error"] as? String) ?? "No se pudo."))
+            if ok { self?.refrescar() }
+        }
+    }
+
+    /// «Parar» a Los 4 (arriba en sus pestañas): apagar a todos; guardan dónde quedaron y se sigue desde la Base.
+    func parar(_ fin: @escaping (_ ok: Bool, _ frase: String) -> Void) {
+        hub(["action": "cuatro", "apagar": true]) { [weak self] j in
+            guard let h = j?["hecho"] as? [String: Any] else { fin(false, "Sin conexión con el Hub: prueba otra vez."); return }
+            let ok = (h["ok"] as? Bool) == true
+            fin(ok, ok ? "Los 4 pararon. Puedes seguir desde la Base." : ((h["error"] as? String) ?? "No se pudo."))
+            self?.refrescar()
+        }
+    }
+
     /// La versión con su número de compilación («1.4 (812)»): así se ve si el iPad y el iPhone llevan la misma.
     static var version: String {
         let v = Bundle.main.infoDictionary
         return SesionesReglas.version(v?["CFBundleShortVersionString"] as? String, compilacion: v?["CFBundleVersion"] as? String)
     }
 
-    private func hub(_ cuerpo: [String: Any], _ fin: @escaping ([String: Any]?) -> Void) {
+    /// espera: lo más que se espera al Hub (15 s; el Plan del trámite, más).
+    private func hub(_ cuerpo: [String: Any], espera: TimeInterval = 15, _ fin: @escaping ([String: Any]?) -> Void) {
         guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else {
             DispatchQueue.main.async { fin(nil) }; return
         }
         vigia.llaves(url: u, token: token, sesion: sesion)
         // Una lectura (las Tareas anteriores) se pide otra vez si Google no la corrió; lo demás sale una vez (HubReintentoReglas).
-        HubReintento.pedir(SesionesAgentes.peticion(u, token: token, sesion: sesion, cuerpo: cuerpo)) { data, _, _ in
+        HubReintento.pedir(SesionesAgentes.peticion(u, token: token, sesion: sesion, cuerpo: cuerpo, espera: espera)) { data, _, _ in
             let j = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             DispatchQueue.main.async { fin(j) }
         }
     }
 
     /// La petición al Hub: la misma para el latido, los resultados y lo que contesta el vigía.
-    static func peticion(_ u: URL, token: String, sesion: String, cuerpo: [String: Any]) -> URLRequest {
-        // «cuatro» solo para el arranque rápido, la Tarjeta de ayuda, la Pregunta de Los 4 y sus Tareas anteriores; todo lo demás es «sesiones».
+    /// espera: lo más que se espera al Hub (15 s; el Plan del trámite, más).
+    static func peticion(_ u: URL, token: String, sesion: String, cuerpo: [String: Any], espera: TimeInterval = 15) -> URLRequest {
+        // «cuatro» solo para el arranque rápido, la Tarjeta de ayuda, la Pregunta de Los 4, sus Tareas anteriores y Find by ALMA
+        // (el plan del trámite, cancelar una tarea, parar); todo lo demás es «sesiones».
         var b = cuerpo; b["hub"] = 1; b["action"] = (cuerpo["action"] as? String) == "cuatro" ? "cuatro" : "sesiones"; b["token"] = token; b["session"] = sesion
-        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 15
+        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = espera
         r.httpBody = try? JSONSerialization.data(withJSONObject: b)
         return r
     }

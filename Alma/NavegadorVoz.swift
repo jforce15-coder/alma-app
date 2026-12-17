@@ -48,6 +48,8 @@ final class NavegadorVoz: NSObject, ObservableObject {
     private var pronto = false
     /// La opción que ya se marcó con lo dicho a medias (su número en la tabla).
     private var marcadoAntes: String?
+    /// Las mejores opciones que Alma acaba de decir (Find by ALMA): «abre la 2» abre la segunda.
+    private var mejoresDichas: [R.Elemento] = []
 
     private var nav: Navegador? { ManosAlma.shared.nav }
 
@@ -170,6 +172,19 @@ final class NavegadorVoz: NSObject, ObservableObject {
         fase = .yendo
         if let a = R.atajo(dicho) { atajo(a, nav); return }
         if nav.privada != nil && !nav.privadaLiberada { decir(R.fraseLogin, .tuTurno); return }
+        // Find by ALMA: las cuatro intenciones (IntencionReglas). Un trámite abre su plan; las mejores opciones se dicen
+        // numeradas y «abre la 2» abre esa. Lo demás (una sección, una página) sigue como siempre.
+        if !mejoresDichas.isEmpty, let n = IntencionReglas.elegida(dicho) {
+            if n >= 1, n <= mejoresDichas.count { abrirMejor(mejoresDichas[n - 1], nav) } else { decir(IntencionReglas.fraseMejores(mejoresDichas), .nada) }
+            return
+        }
+        mejoresDichas = []   // pidió otra cosa: la lista de antes ya no vale
+        switch IntencionReglas.intencion(dicho, pedido: Los4ToqueReglas.clasificar(dicho, pareceSecreto: Los4AyudaReglas.pareceSecreto), voz: true) {
+        case .secreto: decir(IntencionReglas.fraseSecreto, .nada); return
+        case .tramite(let q): PreguntaLos4.shared.planear(q); decir(IntencionReglas.fraseTramite, .llego); return
+        case .mejores(let q, let n): mejores(q, n, nav); return
+        default: break
+        }
         if R.sinPagina(nav.direccion) { enResultados(dicho, nav); return }
         leerTabla(conservar: marcadoAntes != nil) { [weak self] t in
             guard let self else { return }
@@ -299,6 +314,38 @@ final class NavegadorVoz: NSObject, ObservableObject {
                 }
             }
         }
+    }
+
+    /// Las N mejores opciones (Find by ALMA): sin búsqueda dicha, las de los resultados que ya están abiertos; si no, busca.
+    /// Las dice numeradas (los primeros sitios distintos, en el orden del buscador) y espera «abre la 2».
+    private func mejores(_ q: String, _ n: Int, _ nav: Navegador) {
+        let host = URL(string: nav.direccion)?.host ?? ""
+        let enResultados = !host.isEmpty && R.esBuscador(host)
+        guard !q.isEmpty || enResultados else { decir(IntencionReglas.fraseMejoresDeQue, .nada); return }
+        if q.isEmpty { leerMejores(n); return }
+        nota = R.fraseBuscandoWeb
+        let antes = nav.direccion
+        nav.abrir(texto: q)
+        cuandoCambie(de: antes) { [weak self] in
+            ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 0.5) { _ in self?.leerMejores(n) }
+        }
+    }
+
+    private func leerMejores(_ n: Int) {
+        leerTabla(conservar: false) { [weak self] t in
+            guard let self else { return }
+            guard let t, R.hayResultados(t.elementos) else { self.decir(R.fraseSinResultados, .nada); return }
+            let L = IntencionReglas.mejores(t.elementos, n)
+            self.mejoresDichas = L
+            self.decir(IntencionReglas.fraseMejores(L), L.isEmpty ? .nada : .llego)
+        }
+    }
+
+    /// «abre la 2»: la abre por su dirección (si no es segura, el Navegador pide el sí de Juan antes, SitioSeguroReglas).
+    private func abrirMejor(_ e: R.Elemento, _ nav: Navegador) {
+        mejoresDichas = []
+        nav.abrir(texto: IntencionReglas.direccion(e))
+        decir(IntencionReglas.fraseAbro(e), .llego)
     }
 
     /// Sin página: si ya hay resultados del buscador abiertos y uno trae todo lo pedido, se abre ese; si no, se busca.

@@ -153,6 +153,8 @@ enum Los4ToqueReglas {
     struct Tarea: Equatable, Identifiable {
         var id: String; var que: String; var creado: Double; var quedo: Quedo
         var pasos: [Paso]; var porque: String; var necesita: String; var accion: Accion
+        /// Sigue en curso: se puede cancelar solo esa (Find by ALMA; Hub cuatroCancelarPedido_, cancelar_pedido).
+        var cancelable: Bool = false
         /// El botón de la tarjeta, o nil.
         var boton: String? {
             switch accion {
@@ -171,7 +173,8 @@ enum Los4ToqueReglas {
                 let t = s(p["t"]); return t.isEmpty ? nil : Paso(texto: t, ok: (p["ok"] as? Bool) ?? true, falta: (p["falta"] as? Bool) == true)
             }
             return Tarea(id: id, que: que, creado: (d["creado"] as? NSNumber)?.doubleValue ?? 0, quedo: q, pasos: pasos,
-                         porque: s(d["porque"]), necesita: s(d["necesita"]), accion: Accion(rawValue: s(d["accion"])) ?? .ninguna)
+                         porque: s(d["porque"]), necesita: s(d["necesita"]), accion: Accion(rawValue: s(d["accion"])) ?? .ninguna,
+                         cancelable: (d["cancelable"] as? Bool) == true)
         }
         // lo que pide a Juan primero; dentro de cada grupo, la más nueva primero
         return L.sorted { a, b in a.quedo.orden != b.quedo.orden ? a.quedo.orden < b.quedo.orden : a.creado > b.creado }
@@ -186,6 +189,18 @@ enum Los4ToqueReglas {
         if par > 0 { t += " · \(par) " + (par == 1 ? "parada" : "paradas") }
         return t
     }
+
+    /// «Parar» arriba en Los 4 (Find by ALMA; Juan, 17-dic-2026: «el usuario lo puede parar o cancelar en cualquier momento,
+    /// siempre va a tener ese control»): se ve mientras alguno trabaja, duerme a medio paso, está trabado o espera a Juan.
+    /// Parar es apagar a todos (Hub { apagar }): guardan dónde quedaron y se retoma con «Seguir» desde la Base.
+    static func puedeParar(_ vista: [String: Any]) -> Bool {
+        let agentes = (vista["agentes"] as? [[String: Any]]) ?? []
+        return agentes.contains { activos.contains(s($0["estado"])) || ($0["corriendo"] as? Bool) == true || espera($0) }
+    }
+    static let pararTitulo = "¿Parar a Los 4?"
+    static let pararMensaje = "Dejan lo que hacen y guardan dónde quedaron. Puedes seguir después desde la Base. Para quitar una sola tarea, cancélala en Tareas anteriores."
+    static let cancelarTitulo = "¿Cancelar esta tarea?"
+    static let cancelarMensaje = "Los 4 la dejan. Lo que alcanzaron a hacer queda en Tareas anteriores. Las demás tareas siguen."
 
     /// Lo que va al Hub al tocar «Pedirla otra vez»: la misma tarea (sin claves ni tarjetas).
     static func otraVez(_ t: Tarea, pareceSecreto: (String) -> Bool) -> [String: String]? { pedido(t.que, pareceSecreto: pareceSecreto) }
