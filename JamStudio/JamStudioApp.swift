@@ -56,7 +56,18 @@ struct JamVista: View {
         // Al volver a la app después de un fallo (ya hay internet), se intenta de nuevo sola.
         .onChange(of: fase) { _, nueva in
             if nueva == .active, estado == .fallo { reintentar() }
+            if nueva == .active { rotarIcono() }
         }
+        .onAppear { rotarIcono() }
+    }
+
+    /// El ícono de la semana (JamReglas.instrumento: trompeta, saxofón y piano en rotación; Juan, 16-dic-2026). Solo se
+    /// cambia si no es el que ya tiene: iOS avisa con su mensajito, así que pasa una vez por semana como mucho.
+    private func rotarIcono() {
+        let app = UIApplication.shared
+        guard app.supportsAlternateIcons,
+              let quiere = JamReglas.cambiaIcono(actual: app.alternateIconName, en: Date()) else { return }
+        app.setAlternateIconName(quiere) { _ in }
     }
 
     private func reintentar() {
