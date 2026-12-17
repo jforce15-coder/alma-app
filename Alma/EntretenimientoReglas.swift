@@ -42,4 +42,22 @@ enum EntretenimientoReglas {
         case .rightnow: return .abrir(URL(string: "https://app.rightnowmedia.org/")!, siNo: URL(string: "https://app.rightnowmedia.org/")!)
         }
     }
+
+    /// EL BUSCADOR (Juan, 17-dic-2026: «si yo pongo una película… me debería de buscar en Disney Plus, en Netflix, en IPTV, en
+    /// Right Now Media… y abrir directamente la opción para ver esa película»). El Hub dice en qué servicio está (TMDB con datos
+    /// de JustWatch, apps-script/entretenimiento.js) y la página manda { servicio, url }. La app abre ese enlace en la app del
+    /// servicio (enlace universal) y, si no está, en Safari. Solo https y solo el dominio de ese servicio, sin cuenta ni puerto:
+    /// la página no puede hacer que la app abra otra cosa. Nil si no cuadra (entonces la app hace lo del cuadro).
+    static let dominios: [Servicio: Set<String>] = [
+        .netflix: ["www.netflix.com"],
+        .disneyplus: ["www.disneyplus.com"],
+        .rightnow: ["app.rightnowmedia.org", "www.rightnowmedia.org"]
+    ]
+
+    static func busqueda(_ servicio: String, _ enlace: String) -> URL? {
+        guard let s = Servicio(rawValue: servicio.lowercased()), let permitidos = dominios[s],
+              let u = URL(string: enlace), u.scheme == "https", let h = u.host?.lowercased(), permitidos.contains(h),
+              u.user == nil, u.password == nil, u.port == nil, enlace.count <= 300 else { return nil }
+        return u
+    }
 }
