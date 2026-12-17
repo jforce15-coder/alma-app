@@ -3362,8 +3362,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 if !deLaLista, n <= NivelAvisos.nivel("telefono"), NotifPush.mostrarLocal(a, enCentro: []) {
                     Notificaciones.shared.mostrar(id: id, texto: texto, titulo: titulo, lineas: lineas, seDice: seDice, tipo: a["notif_tipo"] as? String, siNoEsta: true,
                                                   orbita: a["orbita"] as? String,   // al tocarla, el chat con su id (Hub #583)
-                                                  abrir: a["abrir"] as? [String: Any],   // o la conversación, la tarjeta o el renglón exacto (Juan, 27-nov-2026)
-                                                  decide: a["decide"] as? Bool, urgente: n == 1)   // con la app abierta, lo informativo va callado (Hub Decisión 099)
+                                                  abrir: a["abrir"] as? [String: Any])   // o la conversación, la tarjeta o el renglón exacto (Juan, 27-nov-2026)
                 }
                 if hablarlo {
                     ModoCalle.shared.avisoHablado(id: id, texto: texto, nivel: n, resultado: resultado, hablar: a["hablar"] as? String ?? "",
