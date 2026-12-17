@@ -13,7 +13,7 @@ import Foundation
 /// Nunca se guardan ni se piden contraseñas: Juan entra él mismo en cada app. Sin logos de terceros: solo el nombre.
 enum EntretenimientoReglas {
     enum Servicio: String, CaseIterable {
-        case xbox, netflix, disney, iptv, rightnow, moments
+        case xbox, netflix, disneyplus, iptv, rightnow, moments
     }
 
     /// Qué hace la app con cada cuadro.
@@ -38,7 +38,7 @@ enum EntretenimientoReglas {
         case .moments: return .moments
         case .iptv: return .falta(faltaIPTV)
         case .netflix: return .abrir(URL(string: "https://www.netflix.com/browse")!, siNo: URL(string: "https://apps.apple.com/app/id363590051")!)
-        case .disney: return .abrir(URL(string: "https://www.disneyplus.com/home")!, siNo: URL(string: "https://apps.apple.com/app/id1446075923")!)
+        case .disneyplus: return .abrir(URL(string: "https://www.disneyplus.com/home")!, siNo: URL(string: "https://apps.apple.com/app/id1446075923")!)
         case .rightnow: return .abrir(URL(string: "https://app.rightnowmedia.org/")!, siNo: URL(string: "https://app.rightnowmedia.org/")!)
         }
     }

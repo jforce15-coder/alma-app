@@ -73,7 +73,7 @@ import WebKit
 ///   { accion: "clubs" }                    → Clubs a pantalla completa (Clubs/ClubsVista.swift con la Ventanilla de Alma,
 ///                                              Alma/ClubsEnAlma.swift; Hub Decisión 067)
 ///   { accion: "entretenimiento", servicio } → un cuadro de Entretenimiento (EntretenimientoReglas): xbox abre Xbox con Better
-///                                              xCloud (XboxVista.swift); netflix, disney y rightnow, su app (o la App Store o la web);
+///                                              xCloud (XboxVista.swift); netflix, disneyplus y rightnow, su app (o la App Store o la web);
 ///                                              moments, Clubs; iptv dice qué falta
 ///   { accion: "archivar", tareas, resto }  → Archivar en la isla (Hub Decisión 061): un destello llegó a la isla de Los 4; el iPhone lo
 ///                                              siente con un toque suave por destello (Archivar.swift, ArchivarReglas)
