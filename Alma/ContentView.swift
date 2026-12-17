@@ -192,6 +192,8 @@ struct ContentView: View {
             // Clubs (Hub Decisión 067): el módulo a pantalla completa con la Ventanilla de Alma (ClubsEnAlma); la llamada se baja.
             .background { Color.clear.fullScreenCover(isPresented: $clubs) { ClubsVista(ventanilla: ClubsEnAlma.shared) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirClubs)) { _ in llamadaOculta = true; clubs = true }
+            // Xbox de Entretenimiento (XboxVista.swift): a pantalla completa con Better xCloud; la llamada se baja.
+            .modifier(XboxCubierta(llamadaOculta: $llamadaOculta))
             // La Sala de Alma (SalaVista.swift): a pantalla completa, sin barras ni hora; la llamada de Alma se baja.
             .background { Color.clear.fullScreenCover(isPresented: $sala) { SalaVista(direccion: salaDireccion).id(salaDireccion) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirSala)) { n in

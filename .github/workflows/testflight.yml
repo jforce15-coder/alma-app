@@ -2114,6 +2114,27 @@ jobs:
       # ClubsServidorNube (fase 2), una sola sesión de cámara (ClubsGrabador, T3) y nada a Fotos, el micrófono por TapSeguro,
       # el tope de 30 s solo en ClubsGrabarReglas.tope, cinco seguidas como mucho (una sola regla), la entrada desde Alma, cada regla con su prueba y, la prueba de verdad,
       # que Clubs/ compile SOLO con el Núcleo común (swiftc -typecheck con el SDK del iPhone).
+      # Entretenimiento (Juan, 17-dic-2026: «ya debería de venir con el user script instalado y a la corrección de la nueva URL»).
+      # Qué hace cada cuadro es EntretenimientoReglas; Xbox (la nueva URL, la cabecera y el @match de Better xCloud) es XboxReglas.
+      # Lo que no se puede escribir: otro WKWebView para Xbox (usa PaginaCompleta, la del Núcleo común), un puente de la página
+      # de Xbox con la app, bajar el script de otra parte que XboxReglas.fuente, o meter el script sin envolver en su @match.
+      - name: Probar Entretenimiento
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'PaginaCompleta(direccion: XboxReglas.inicio' Alma/XboxVista.swift && ! grep -q 'WKWebView(' Alma/XboxVista.swift \
+            || { echo "::error file=Alma/XboxVista.swift::Xbox usa la pantalla de página completa (PaginaCompleta) con sus reglas; no arma otro WKWebView."; exit 1; }
+          grep -q 'mensajes: nil' Alma/XboxVista.swift && ! grep -qE 'messageHandlers|evaluateJavaScript|userContentController' Alma/XboxVista.swift \
+            || { echo "::error file=Alma/XboxVista.swift::La página de Xbox no tiene puente con la app (mensajes: nil): el user script es de terceros."; exit 1; }
+          [ "$(grep -c 'URLSession' Alma/XboxVista.swift)" = "1" ] && grep -q 'URLRequest(url: XboxReglas.fuente' Alma/XboxVista.swift \
+            || { echo "::error file=Alma/XboxVista.swift::El user script se baja solo de XboxReglas.fuente (su fuente oficial), una sola vez."; exit 1; }
+          grep -q 'script = XboxReglas.envolver(' Alma/XboxVista.swift \
+            || { echo "::error file=Alma/XboxVista.swift::El script entra a la página envuelto en sus @match (XboxReglas.envolver): nunca corre en otra página."; exit 1; }
+          if grep -rn 'better-xcloud' Alma/ Pruebas/ | grep -v '^Alma/XboxReglas.swift:' | grep -v '^Alma/XboxVista.swift:' | grep -q .; then
+            echo "::error::El script de Better xCloud no se copia al repo: se baja de su fuente oficial (XboxReglas.fuente)."; exit 1
+          fi
+          xcrun swiftc Alma/XboxReglas.swift Pruebas/Xbox/main.swift -o /tmp/xbox && /tmp/xbox
+          xcrun swiftc Alma/EntretenimientoReglas.swift Pruebas/Entretenimiento/main.swift -o /tmp/entretenimiento && /tmp/entretenimiento
+
       - name: Probar Clubs
         if: env.SUBIR != 'true'
         run: |
