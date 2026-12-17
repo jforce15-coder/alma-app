@@ -11,6 +11,8 @@ import Vision
 ///     memoria) y, cuando toca un consejo, le pregunta a Vision EN EL TELÉFONO qué hay (VNClassifyImageRequest) y cuántas
 ///     personas (VNDetectHumanRectanglesRequest). El cuadro se mira y se suelta: no se guarda, no se convierte en imagen y nada
 ///     sale del teléfono (hay un check).
+///   · Los mismos cuadros (2 por segundo) van también a `marcas` (MomentsMarcas.swift, rebanada 2: Alma marca en la imagen
+///     lo que reconoce). Para nombrar lo que resalta usa lo último que Vision reconoció aquí (`ultimas`).
 ///   · `MomentsConsejoIsla` es Alma en la isla sobre la Cámara: la misma isla de siempre (AlmaEnIslaVista, forma acompaña; Hub
 ///     Decisiones 059 y 061: una sola isla, una sola roca) con el consejo en su línea. Sin isla (un iPhone con muesca o
 ///     acostado, el iPad con la Cámara abierta), Alma no aconseja y la Cámara queda como antes.
@@ -19,6 +21,8 @@ final class MomentsConsejo: ObservableObject {
 
     /// Lo que Alma dice ahora en la isla (nil: calla).
     @Published private(set) var frase: String?
+    /// Lo que Alma marca en la imagen (rebanada 2): lo pinta MomentsMarcasVista encima de la vista previa.
+    let marcas = MomentsMarcas()
 
     // Con el candado: lo tocan el hilo principal y la cola de los cuadros.
     private let candado = NSLock()
@@ -32,6 +36,8 @@ final class MomentsConsejo: ObservableObject {
     // Solo en la cola de los cuadros (mirar).
     private var estado = R.Estado()
     private var rejilla: [Double]?
+    /// Lo último que Vision reconoció para el consejo: nombra lo que resalta en las marcas.
+    private var ultimas: [String: Double] = [:]
     private let clasifica = VNClassifyImageRequest()
     private let personas = VNDetectHumanRectanglesRequest()
 
@@ -69,6 +75,7 @@ final class MomentsConsejo: ObservableObject {
         ultimoCuadro = nil
         candado.unlock()
         if frase != nil { frase = nil }
+        marcas.borrar()
     }
 
     // MARK: - En la cola de los cuadros
@@ -91,6 +98,8 @@ final class MomentsConsejo: ObservableObject {
         if limpia {
             estado = R.callar(estado)
             rejilla = nil
+            ultimas = [:]
+            marcas.reiniciar()
         }
         var visto = R.Visto()
         if let nueva = Self.luces(pb) {
@@ -103,14 +112,21 @@ final class MomentsConsejo: ObservableObject {
             visto.camaraSeMueve = m.camaraSeMueve
         }
         estado = R.mirar(estado, ahora: ahora)
-        guard R.tocaConsejo(estado, ahora: ahora) else { return }
-        // Vision, en el teléfono y solo cuando toca un consejo (no en cada cuadro).
         let orientacion = CGImagePropertyOrientation(rawValue: R.orientacion(giro)) ?? .right
+        // Las marcas (rebanada 2): en cada cuadro mirado, dónde hay personas, animales y lo que resalta (MomentsMarcas).
+        let pintura = marcas.mirar(pb, orientacion: orientacion, angulo: giro, ahora: ahora, etiquetas: ultimas)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.sigue(mia) else { return }
+            self.marcas.pintar(pintura)
+        }
+        guard R.tocaConsejo(estado, ahora: ahora) else { return }
+        // Qué hay (las etiquetas), en el teléfono y solo cuando toca un consejo (no en cada cuadro).
         let pedido = VNImageRequestHandler(cvPixelBuffer: pb, orientation: orientacion, options: [:])
         if (try? pedido.perform([clasifica, personas])) != nil {
             var etiquetas: [String: Double] = [:]
             for o in clasifica.results ?? [] where Double(o.confidence) >= R.confianza { etiquetas[o.identifier] = Double(o.confidence) }
             visto.etiquetas = etiquetas
+            ultimas = etiquetas
             visto.personas = personas.results?.count ?? 0
         }
         estado = R.aconsejar(estado, visto: visto, ahora: ahora)

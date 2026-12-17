@@ -35,7 +35,8 @@ import UIKit
 ///   · Moments te dice qué grabar (Moments v3, T6; Juan, 16-dic-2026: «Alma se va a la Island bar y desde ahí da sus
 ///     recomendaciones», como el Modo creador): en Moments la sesión lleva además una salida de cuadros. Alma mira 2 por
 ///     segundo y ninguno mientras se graba (MomentsConsejo.swift, MomentsConsejoReglas.tocaMirar); los cuadros se miran en el
-///     teléfono y se sueltan. El consejo sale en la isla, encima de la Cámara (MomentsConsejoIsla).
+///     teléfono y se sueltan. El consejo sale en la isla, encima de la Cámara (MomentsConsejoIsla), y lo que Alma reconoce
+///     se marca en la imagen (MomentsMarcas, rebanada 2; Juan, 17-dic-2026).
 final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, AVCaptureFileOutputRecordingDelegate,
                           AVCaptureVideoDataOutputSampleBufferDelegate {
     typealias M = MomentsReglas
@@ -1104,6 +1105,9 @@ struct CamaraEnVivoVista: View {
                     // La viñeta del look, a lo ancho y alto del visor (no es una esfera: la roca solo la dibuja RocaAlma).
                     .overlay(EllipticalGradient(colors: [.clear, .black.opacity(a.vineta * 0.5)], center: .center, startRadiusFraction: 0.45, endRadiusFraction: 0.8)
                         .allowsHitTesting(false))
+                    // Alma marca lo que reconoce (Moments te dice qué grabar, rebanada 2): encima de la imagen y en su mismo
+                    // acomodo; solo hay marcas con el consejo vivo (Moments, sin grabar, la isla a la vista).
+                    .overlay(MomentsMarcasVista(marcas: camara.consejo.marcas))
                     .contentShape(Rectangle())
                     // Los botones de volumen son el obturador, como la cámara del iPhone (ObturadorReglas.volumen): en Moments,
                     // apretar graba y soltar para; con el dedo grabando, marcan.

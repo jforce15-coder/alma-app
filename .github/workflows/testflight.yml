@@ -1837,7 +1837,8 @@ jobs:
           # Nada sale del teléfono y ningún cuadro se guarda: de lo que mira Alma solo quedan números en memoria (como en el
           # seguimiento). Ni red, ni archivos, ni imágenes, ni registros de lo que ve.
           if grep -nE 'URLSession|URLRequest|https?://|FileManager|write\(to|jpegData|pngData|UIImage|CGImage[^P]|CIImage|CIContext|AVAssetWriter|AVCapture|UserDefaults|CVPixelBufferCreate|print\(|os_log|Logger' Alma/MomentsConsejo.swift Alma/MomentsConsejoReglas.swift; then echo "::error file=Alma/MomentsConsejo.swift::Lo que Alma mira en Moments no sale del teléfono ni se guarda: nada de red, archivos, imágenes ni registros; solo los números de MomentsConsejoReglas.Visto (y la cámara, solo en Alma/CamaraEnVivo.swift)."; exit 1; fi
-          # Vision corre en el teléfono (qué hay y cuántas personas) y solo cuando toca un consejo, no en cada cuadro.
+          # Vision corre en el teléfono (qué hay y cuántas personas) y solo cuando toca un consejo, no en cada cuadro (las marcas
+          # de la rebanada 2 miran en cada cuadro mirado: «Probar Alma marca lo que ve en Moments»).
           grep -q 'VNClassifyImageRequest()' Alma/MomentsConsejo.swift && grep -q 'VNDetectHumanRectanglesRequest()' Alma/MomentsConsejo.swift && grep -q 'guard R.tocaConsejo(estado, ahora: ahora) else { return }' Alma/MomentsConsejo.swift \
             || { echo "::error file=Alma/MomentsConsejo.swift::Alma mira con Vision en el teléfono (VNClassifyImageRequest y VNDetectHumanRectanglesRequest) y solo cuando toca un consejo (MomentsConsejoReglas.tocaConsejo)."; exit 1; }
           # La salida de cuadros vive solo en la cámara en vivo y solo en Moments, soltando los cuadros que llegan tarde. Alma
@@ -1856,6 +1857,27 @@ jobs:
           grep -q 'camara.tipo == .moments && camara.lista && !camara.grabando && moment == nil && !creador' Alma/CamaraEnVivo.swift || { echo "::error file=Alma/CamaraEnVivo.swift::Alma aconseja solo en Moments, con la cámara lista, sin grabar y sin la revisión ni el Modo creador encima (almaMira)."; exit 1; }
           xcrun swiftc Alma/MomentsConsejoReglas.swift Alma/AlmaEnIslaReglas.swift Pruebas/MomentsConsejo/main.swift -o /tmp/momentsconsejo
           /tmp/momentsconsejo
+
+      # Moments te dice qué grabar, rebanada 2 (Juan, 17-dic-2026, «otra versión» en Pruebas: «Solo texto en island bar, pero
+      # también debería reconocer objetos visualmente y marcarlos en pantalla»): Alma marca en la imagen hasta 3 cosas que
+      # reconoce (personas, animales, lo que resalta) con su nombre en español. Mira los mismos cuadros del consejo (2 por
+      # segundo, nunca grabando) con Vision en el teléfono. Lógica pura en MomentsMarcasReglas.
+      - name: Probar Alma marca lo que ve en Moments
+        if: env.SUBIR != 'true'
+        run: |
+          # Como el consejo: nada sale del teléfono ni se guarda; de cada cuadro solo quedan cajas (números) en memoria.
+          if grep -nE 'URLSession|URLRequest|https?://|FileManager|write\(to|jpegData|pngData|UIImage|CGImage[^P]|CIImage|CIContext|AVAssetWriter|AVCapture|UserDefaults|CVPixelBufferCreate|print\(|os_log|Logger' Alma/MomentsMarcas.swift Alma/MomentsMarcasReglas.swift; then echo "::error file=Alma/MomentsMarcas.swift::Lo que Alma marca en Moments no sale del teléfono ni se guarda: nada de red, archivos, imágenes ni registros; solo las cajas de MomentsMarcasReglas."; exit 1; fi
+          # Las marcas miran los cuadros que ya mira el consejo (nunca una salida de cuadros propia ni mientras se graba) y se
+          # borran cuando Alma calla.
+          grep -q 'let pintura = marcas.mirar(pb, orientacion: orientacion, angulo: giro, ahora: ahora, etiquetas: ultimas)' Alma/MomentsConsejo.swift \
+            && grep -q 'marcas.borrar()' Alma/MomentsConsejo.swift && grep -q 'marcas.reiniciar()' Alma/MomentsConsejo.swift \
+            && grep -q '.overlay(MomentsMarcasVista(marcas: camara.consejo.marcas))' Alma/CamaraEnVivo.swift \
+            && [ "$(grep -c 'MomentsMarcasVista(' Alma/CamaraEnVivo.swift)" = "1" ] \
+            || { echo "::error file=Alma/MomentsConsejo.swift::Las marcas salen de los cuadros del consejo (MomentsConsejo.mirar → marcas.mirar), se borran cuando Alma calla y se pintan una sola vez encima de la imagen en vivo (MomentsMarcasVista)."; exit 1; }
+          # La isla sigue solo con texto (la opción A de Juan): las marcas no dibujan otra roca ni otra isla.
+          if grep -nE 'RocaAlma\(|AlmaEnIslaVista\(' Alma/MomentsMarcas.swift; then echo "::error file=Alma/MomentsMarcas.swift::Las marcas no dibujan roca ni isla: el consejo sigue en la isla de siempre, solo texto."; exit 1; fi
+          xcrun swiftc Alma/MomentsConsejoReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/MomentsMarcas/main.swift -o /tmp/momentsmarcas
+          /tmp/momentsmarcas
 
       # Moments v3, T3 (Juan, 16-dic-2026: un sonido «que simule ese momento que se está quedando parado en el tiempo», «una onda
       # expansiva… que emane del botón de Moments… y se expanda por toda la pantalla» y polvo dorado radial; «Este efecto solo se
