@@ -128,5 +128,16 @@ let iSD = ver.range(of: "SADestino.abrir(t,i)"), iSN = ver.range(of: "SANav.ver(
 revisa(iSD != nil && iSN != nil && iSD!.lowerBound < iSN!.lowerBound && ver.contains("window.SADestino&&SADestino.abrir"),
        "el JavaScript usa SADestino primero (tarjeta resuelta: «Ya está resuelto» y por quién) y SANav.ver con un Hub viejo")
 
+// Decisión 090 (Hub): toda notificación vuelve primero al inicio completo (SADestino.inicio) y después abre su destino.
+let destinos: [NotifPush.Destino] = [.conversacion("HM4X2B9"), .pendiente("p9"), .notificacion("av:m1:1"), .orbita("mp12")]
+let jsDest = destinos.map { NotifPush.destinoJS($0, texto: "¿Qué pasó?") }
+revisa(jsDest.allSatisfy { $0.hasPrefix(NotifPush.inicioJS) } && NotifPush.inicioJS.contains("SADestino.inicio()") && NotifPush.inicioJS.hasPrefix("try{"),
+       "cada destino empieza con SADestino.inicio() (cierra las pruebas y quita la tapa: nunca la pantalla con solo la roca)")
+revisa(jsDest[0].hasSuffix(NotifPush.abrirConvJS("HM4X2B9")) && jsDest[1].hasSuffix(NotifPush.verJS(pendiente: true, id: "p9"))
+       && jsDest[2].hasSuffix(NotifPush.verJS(pendiente: false, id: "av:m1:1")) && jsDest[2].contains("\"noti\",\"av:m1:1\""),
+       "después del inicio va su destino; «Alma te dejó un mensaje» lleva el id del mensaje (SADestino lo abre con su contexto)")
+revisa(NotifPush.destinoJS(.pendiente("x'y"), texto: "") == "" && NotifPush.destinoJS(.conversacion(""), texto: "") == "",
+       "con un id raro no se arma nada (ni siquiera la vuelta al inicio)")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")
