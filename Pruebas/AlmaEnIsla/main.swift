@@ -19,7 +19,7 @@ revisa(pro != nil && pro!.isla.minY == 14, "iPhone Pro de zona 62: la isla 14 pt
 revisa(A.aparato(ancho: 390, alto: 844, arriba: 47) == nil, "iPhone con muesca: sin isla (la roca de siempre)")
 revisa(A.aparato(ancho: 852, alto: 393, arriba: 0) == nil, "iPhone acostado: sin isla")
 let padH = A.aparato(ancho: 1180, alto: 820, arriba: 24), padV = A.aparato(ancho: 820, alto: 1180, arriba: 24)
-revisa(padH?.ipad == true && padV?.ipad == true && padH!.isla.width == 64 && padH!.isla.height == 18 && padH!.isla.minY == 3, "iPad: la isla propia de 64 × 18 al centro de la barra de estado")
+revisa(padH?.ipad == true && padV?.ipad == true && padH!.isla.width == 64 && padH!.isla.height == 24 && padH!.isla.minY == 0, "iPad: la isla propia de 64 × 24, del alto exacto de la barra de estado y pegada arriba (Hub Decisión 087)")
 
 // 1b · lo que Alma dice por su cuenta cabe entero (nunca cortado)
 revisa(A.cabe(texto: 62, tel!) && A.cabe(texto: 91, tel!) && !A.cabe(texto: 93, tel!) && !A.cabe(texto: 140, tel!), "iPhone: en acompaña cabe una línea de hasta 92 pt (la isla crece poco)")
@@ -74,15 +74,15 @@ revisa(padH!.simulada && !padH!.libre && A.isla(ancho: 1180, alto: 820, arriba: 
 let iMue = A.isla(ancho: 390, alto: 844, arriba: 47, pantalla: P.mue), iAco = A.isla(ancho: 844, alto: 390, arriba: 0, pantalla: P.mue)
 let iAcoIsla = A.isla(ancho: 852, alto: 393, arriba: 0, pantalla: P.tel), iVent = A.isla(ancho: 1180, alto: 820, arriba: 0, pantalla: CGSize(width: 820, height: 1180))
 revisa([iMue, iAco, iAcoIsla, iVent].allSatisfy { $0 != nil && $0!.simulada && $0!.libre && cerca($0!.isla.midX, $0!.ancho / 2) }, "muesca, acostado (con o sin Dynamic Island) e iPad en ventana: la simulada libre, arriba al centro")
-revisa(iMue!.muesca && !iAco!.muesca && iMue!.isla.minY == A.Simulada.muesca && iMue!.isla.width == 126 && iAco!.isla.minY == A.Simulada.y && iAco!.isla.size == A.Simulada.ancha, "con muesca cuelga de ella; acostado, debajo de la zona segura")
+revisa(iMue!.muesca && !iAco!.muesca && iMue!.isla.minY == 0 && iMue!.isla.height == 47 && iMue!.isla.width == 126 && iAco!.isla.minY == 0 && iAco!.isla.height == A.barraEstado && iAco!.isla.width == A.Simulada.ancha.width, "plegada vive en la barra de estado con su alto (con muesca, sale de ella); sin barra, el alto de la del iPad (Hub Decisión 087)")
 revisa(A.isla(ancho: 393, alto: 793, arriba: 0, pantalla: P.tel) == nil, "nunca dos islas: con la Dynamic Island de pie, ninguna simulada")
-revisa(A.banda(iAco) == 6 + 26 + 6 && cerca(A.banda(iMue), 26 + 37.33 + 6 - 47) && A.banda(padH) == 0 && A.banda(nil) == 0, "la banda: lo que ocupa la libre debajo de la zona segura")
+revisa(A.banda(iAco) == A.barraEstado + A.Simulada.y && A.banda(iMue) == 0 && A.banda(padH) == 0 && A.banda(nil) == 0, "la banda: dentro de la barra de estado no empuja nada; sin barra, su alto y su aire (Hub Decisión 087)")
 for ap in [iMue!, iAco!] {
     let e = A.forma(.escucha, ap, texto: 0), a = A.forma(.acompana, ap, texto: 5000), r = A.rocaEn(a, ap), dd = A.derecha(a, ap)
     revisa(e.rect.height == ap.isla.height && a.rect.height == ap.isla.height && cerca(e.rect.midX, ap.ancho / 2) && a.rect.width > e.rect.width, "simulada libre \(Int(ap.ancho)): una línea, centrada; acompaña crece poco")
     revisa(r.centro.x - r.diametro / 2 >= a.rect.minX && dd.x >= r.centro.x + r.diametro / 2 && A.ocultaHora(.acompana, ap) == ap.muesca && !A.ocultaHora(.escucha, ap), "simulada libre: la roca adentro a la izquierda, la línea a su derecha; la hora se esconde solo colgada de la muesca y acompañando")
 }
-revisa(A.barrita(iMue!).rect == iMue!.isla && A.barrita(padH!).radio == 9, "la barrita es la isla misma")
+revisa(A.barrita(iMue!).rect == iMue!.isla && A.barrita(padH!).radio == 12, "la barrita es la isla misma")
 revisa(A.Elastica.ms == 1000 && A.Elastica.hz == 3.6 && A.Elastica.amort == 0.22 && A.Elastica.amortiguacion < 2 * A.Elastica.rigidez.squareRoot() * 0.36, "la elasticidad: los números del Hub, más blanda que la roca (0,22 < 0,36)")
 revisa(A.paginaConIsla("https://hub.spacioam.com/alma/inicio.html") && A.paginaConIsla("https://hub.spacioam.com/sala/?s=abc-defg-hij") && A.paginaConIsla("https://hub.spacioam.com/pagar/")
        && !A.paginaConIsla("https://hub.spacioam.com/cocina/") && !A.paginaConIsla("https://www.google.com/sala/") && !A.paginaConIsla(""), "la app no pone la barrita donde la página pinta su isla (inicio, Sala, Pagar)")

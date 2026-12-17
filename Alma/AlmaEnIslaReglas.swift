@@ -74,8 +74,10 @@ enum AlmaEnIslaReglas {
                            isla: CGRect(x: (ancho - islaIphone.width) / 2, y: y, width: islaIphone.width, height: islaIphone.height))
         }
         if ancho >= 600 && arriba >= 18 && arriba <= 32 {
-            let h = min(18, arriba - 6)
-            return Aparato(ipad: true, ancho: ancho, arriba: arriba, isla: CGRect(x: ancho / 2 - Ipad.base / 2, y: (arriba - h) / 2, width: Ipad.base, height: h),
+            // plegada, la isla mide EXACTAMENTE la barra de estado (la zona segura de arriba) y vive en ella, pegada arriba
+            // (Juan, 17-dic-2026: «el island bar tiene que ser de la misma altura que… la batería, el Wi-Fi, la hora»).
+            // Hub Decisión 087 (docs/decisiones/087-los-4-del-tamano-de-los-semaforos.md), AlmaIslaReglas.aparato.
+            return Aparato(ipad: true, ancho: ancho, arriba: arriba, isla: CGRect(x: ancho / 2 - Ipad.base / 2, y: 0, width: Ipad.base, height: arriba),
                            simulada: true)
         }
         return nil
@@ -87,6 +89,10 @@ enum AlmaEnIslaReglas {
     // los mismos números (los revisa .github/isla-reglas.js del Hub).
 
     /// La isla libre (AlmaIslaReglas.VIRTUAL): su aire de arriba, sus tamaños y dónde cuelga de la muesca.
+    /// La barra de estado de Apple en el iPad: el alto de la isla plegada cuando no hay barra visible (Hub BARRA_ESTADO,
+    /// Decisión 087).
+    static let barraEstado: CGFloat = 24
+
     enum Simulada {
         static let y: CGFloat = 6
         static let iphone = CGSize(width: 126, height: 37.33)
@@ -112,16 +118,21 @@ enum AlmaEnIslaReglas {
         if tieneIslaReal(pantalla) && alto > ancho { return nil }
         let t = ancho >= 600 ? Simulada.ancha : Simulada.iphone
         let a = max(0, arriba)
-        let cuelga = ancho < 600 && alto > ancho && a >= 40   // cuelga de la muesca: una sola forma negra
-        let y = cuelga ? Simulada.muesca : a + Simulada.y
-        return Aparato(ipad: ancho >= 600, ancho: ancho, arriba: a, isla: CGRect(x: (ancho - t.width) / 2, y: y, width: t.width, height: t.height),
+        let cuelga = ancho < 600 && alto > ancho && a >= 40   // sale de la muesca: una sola forma negra
+        // Decisión 087 (Juan, 17-dic-2026): plegada, la isla vive EN la barra de estado y mide su alto exacto, pegada arriba
+        // (con muesca, sale de la muesca misma). Sin barra de estado (acostado, en ventana), del alto de la del iPad
+        // (barraEstado). Nunca se monta debajo. La misma regla que AlmaIslaReglas.isla del Hub.
+        let h = a >= 18 ? a : barraEstado
+        return Aparato(ipad: ancho >= 600, ancho: ancho, arriba: a, isla: CGRect(x: (ancho - t.width) / 2, y: 0, width: t.width, height: h),
                        simulada: true, libre: true, muesca: cuelga)
     }
 
     /// Lo que ocupa la isla libre debajo de la zona segura (AlmaIslaReglas.banda): la página le deja ese lugar.
     static func banda(_ ap: Aparato?) -> CGFloat {
         guard let ap, ap.libre else { return 0 }
-        return max(0, ap.isla.maxY + Simulada.y - ap.arriba)
+        // dentro de la barra de estado no empuja nada; sin ella, su alto y su aire (Hub AlmaIslaReglas.banda, Decisión 087)
+        let b = ap.isla.maxY - ap.arriba
+        return b > 0.01 ? b + Simulada.y : 0
     }
 
     /// Las páginas del Hub que pintan su propia isla (el inicio: js/alma-isla.js; la Sala de Alma y Pagar, su isla virtual):

@@ -104,7 +104,7 @@ do {
         revisa(g.mesa.y - g.lado / 2 > g.carreteY + g.carreteAlto, "\(n): la mesa queda bajo el carrete")
         revisa(g.alma.y + g.radio <= h && g.alma.x == w / 2, "\(n): Alma abajo al centro, entera")
         revisa(E.Oficio.allCases.allSatisfy { g.casa($0).y < 0 }, "\(n): su casa (la isla) está arriba de la escena")
-        revisa(E.Oficio.allCases.allSatisfy { g.casa($0) == g.enEscena(LosCuatroIslaReglas.casa($0.indice, lugar)) }, "\(n): la casa es la de LosCuatroIslaReglas")
+        revisa(E.Oficio.allCases.allSatisfy { g.casa($0) == g.enEscena(LosCuatroIslaReglas.casaReposo($0.indice, lugar)) }, "\(n): la casa es la de LosCuatroIslaReglas (afuera, la fila de los semáforos: Hub Decisión 087)")
     }
 }
 

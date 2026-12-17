@@ -78,6 +78,31 @@ enum LosCuatroIsla {
         g.fill(estrella, with: .color(Color.white))
     }
 
+    /// Uno de Los 4 descansando en la fila al lado de la isla (Hub Decisión 087, docs/decisiones/087-los-4-del-tamano-de-los-
+    /// semaforos.md): como los botones de ventana de Apple, un círculo SÓLIDO de su color de LosCuatroIslaReglas.Semaforo.punto
+    /// (12 pt), nítido (sin partículas, resplandor, desenfoque ni vidrio), con el filo fino y oscuro de los de Apple y opacidad
+    /// 1 encendido; apagado, tenue. El estado se lee en su aro (LosCuatroIslaReglas.Aro): trabajando, de su color; trabado,
+    /// ámbar quieto; «te toca a ti», durazno que late (con quieto, sin latido). Sin texto: las palabras son para VoiceOver.
+    static func semaforo(_ gc: inout GraphicsContext, _ i: Int, en c: CGPoint, aro: LosCuatroIslaReglas.Aro = .ninguno, encendido: Bool = true, t: Double = 0, quieto: Bool = false) {
+        let S = LosCuatroIslaReglas.Semaforo.self, A = LosCuatroIslaReglas.Aro.self
+        let k = max(0, min(colores.count - 1, i)), r = S.punto / 2
+        let cx = Double(c.x), cy = Double(c.y)
+        func circulo(_ rr: Double) -> Path { Path(ellipseIn: CGRect(x: cx - rr, y: cy - rr, width: rr * 2, height: rr * 2)) }
+        var g = gc
+        g.opacity = encendido ? 1 : A.tenue
+        g.fill(circulo(r), with: .color(Color(hex: colores[k])))
+        g.stroke(circulo(r - 0.5), with: .color(Color.black.opacity(A.filo)), lineWidth: 1)
+        let ra = r + A.aire - A.ancho / 2
+        switch aro {
+        case .ninguno: break
+        case .trabajando: gc.stroke(circulo(ra), with: .color(Color(hex: colores[k]).opacity(0.9)), lineWidth: A.ancho)
+        case .trabado: gc.stroke(circulo(ra), with: .color(Color(hex: A.ambar)), lineWidth: A.ancho)
+        case .teToca:
+            let l = A.latido(t: t, quieto: quieto)
+            gc.stroke(circulo(ra * l.escala), with: .color(Color(hex: A.durazno).opacity(l.opacidad)), lineWidth: A.ancho)
+        }
+    }
+
     /// Lo mismo con una pose de LosCuatroIslaReglas (salir o volver), con su deformación.
     static func punto(_ gc: inout GraphicsContext, _ i: Int, _ p: LosCuatroIslaReglas.Pose, latido: Double = 0, claro: Bool = false, t: Double = 0, quieto: Bool = false) {
         punto(&gc, i, en: CGPoint(x: p.pos.x, y: p.pos.y), escala: p.escala, latido: latido, estira: p.estira, rumbo: p.rumbo, claro: claro, t: t, quieto: quieto)

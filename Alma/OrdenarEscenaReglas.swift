@@ -319,11 +319,17 @@ enum OrdenarEscenaReglas {
         func enEscena(_ p: LosCuatroIslaReglas.P) -> P { P(p.x - origen.x, p.y - origen.y) }
         func enPantalla(_ p: P) -> LosCuatroIslaReglas.P { LosCuatroIslaReglas.P(p.x + origen.x, p.y + origen.y) }
 
-        /// Su casa en la isla (LosCuatroIslaReglas.casa, del lado que toca; adentro de la isla grande, casaAdentro), en la
-        /// escena: arriba de ella (y negativa). Siempre los 4 juntos, nunca 2 y 2.
+        /// Su casa en la isla, en la escena: arriba de ella (y negativa). Siempre los 4 juntos, nunca 2 y 2. Adentro de la
+        /// isla grande, casaAdentro; afuera, la fila del tamaño de los semáforos pegada a la derecha de la isla (Hub Decisión
+        /// 087: LosCuatroIslaReglas.casaReposo; si no cabe, su casa de siempre del lado que toca).
         func casa(_ o: Oficio) -> P {
             if adentro, let p = LosCuatroIslaReglas.casaAdentro(o.indice, lugar, lado: ladoIsla) { return enEscena(p) }
-            return enEscena(LosCuatroIslaReglas.casa(o.indice, lugar, lado: ladoIsla))
+            return enEscena(LosCuatroIslaReglas.casaReposo(o.indice, lugar, lado: ladoIsla))
+        }
+        /// ¿Descansan en la fila de los semáforos? (afuera y con la fila en este ancho; Hub Decisión 087)
+        var enFila: Bool {
+            guard !adentro, case .isla(let ap) = lugar else { return false }
+            return LosCuatroIslaReglas.fila(ap) != nil
         }
         /// La isla grande (en la escena) mientras crece o está adentro; nil si no creció.
         var islaGrande: CGRect? {
