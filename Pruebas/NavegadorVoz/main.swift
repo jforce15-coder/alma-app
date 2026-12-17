@@ -103,6 +103,12 @@ do {
     revisa(R.elegirSitio("muéstrame google", [resultados[3]]) == nil, "nunca elige una página del buscador")
     revisa(R.elegirSitio("muéstrame España", resultados) == nil, "solo el país no dice qué sitio")
     revisa(id(R.decidir(dicho, [])) == "ninguna", "sin tabla: ninguna (la app va a la web)")
+    // Sin internet o con el aviso de cookies del buscador: no hay resultados (no se dice «no vi un sitio claro»)
+    revisa(R.hayResultados(resultados) && !R.hayResultados([resultados[3]]) && !R.hayResultados([]), "resultados: solo enlaces a otros sitios")
+    // Unos resultados que ya estaban abiertos: solo un sitio con todo lo pedido (y del país); si no, se busca de nuevo
+    revisa(R.elegirSitio(dicho, resultados, todas: true)?.id == "w3", "resultados abiertos: el oficial con todo lo pedido")
+    revisa(R.elegirSitio("muéstrame seguridad social de Guatemala", resultados, todas: true) == nil, "otro país: se busca de nuevo")
+    revisa(R.elegirSitio("muéstrame el clima de mañana", resultados, todas: true) == nil, "otra cosa: se busca de nuevo")
     // Con la página ya abierta
     revisa(R.yaAqui(dicho, titulo: "Seguridad Social: Inicio", host: "www.seg-social.es"), "la misma petición con el sitio abierto: ya estás ahí")
     revisa(!R.yaAqui("muéstrame la vida laboral", titulo: "Seguridad Social: Inicio", host: "www.seg-social.es"), "algo de adentro: no está ahí todavía")
@@ -139,6 +145,15 @@ do {
     revisa(R.corto(String(repeating: "a", count: 60)).count == 48, "las frases recortan los nombres largos")
     revisa(R.fraseNinguna("llévame a horarios").contains("«horarios»"), "«no encontré» dice lo que se buscó, sin la forma de pedirlo")
     revisa(R.fraseYaAqui("Seguridad Social") == "Ya estás en «Seguridad Social».", "ya estás ahí")
+    // Toda frase se dice en voz alta: corta (cabe en la burbuja de 3 líneas) y termina en punto o en «…»
+    let largo = String(repeating: "Nombre muy largo de una opción ", count: 4)
+    let frases = [R.fraseLogin, R.fraseRiesgo(largo), R.fraseLlegada(nombre: largo, titulo: largo), R.fraseIgual(largo),
+                  R.fraseNinguna(largo), R.fraseBuscador, R.fraseNoOi, R.fraseTapado, R.fraseYaAqui(largo), R.fraseBuscandoWeb,
+                  R.fraseSinResultados, R.fraseSinSitio(largo), R.fraseSitioSinResto(sitio: largo, resto: largo), R.fraseMicOcupado,
+                  R.fraseSinDictado, R.frasePermisos, R.fraseMicNo, R.fraseSinRespuesta, R.fraseCambio, R.fraseSinAtras,
+                  R.fraseSinAdelante, R.fraseNoBusca]
+    revisa(frases.allSatisfy { $0.count <= 110 }, "toda frase cabe en la burbuja (110 letras o menos)")
+    revisa(frases.allSatisfy { $0.hasSuffix(".") || $0.hasSuffix("…") }, "toda frase termina en punto")
 }
 
 if fallos > 0 { print("\(fallos) pruebas fallaron"); exit(1) }

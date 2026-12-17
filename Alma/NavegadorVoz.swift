@@ -70,13 +70,13 @@ final class NavegadorVoz: NSObject, ObservableObject {
     func escuchar() {
         guard fase != .escuchando, disponible else { return }
         if ModoCalle.shared.ocupaMicrofono || Conferencia.shared.activa || ModoAlice.shared.activo || GestosMano.shared.dictando {
-            mostrar("El micrófono lo está usando otro modo de Alma. Apágalo y vuelve a intentar.", .nada); return
+            mostrar(R.fraseMicOcupado, .nada); return
         }
-        guard let reconocedor, reconocedor.isAvailable else { mostrar("El dictado del iPhone no está disponible ahora.", .nada); return }
+        guard let reconocedor, reconocedor.isAvailable else { mostrar(R.fraseSinDictado, .nada); return }
         SFSpeechRecognizer.requestAuthorization { st in
             AVAudioSession.sharedInstance().requestRecordPermission { mic in
                 DispatchQueue.main.async {
-                    guard st == .authorized, mic else { self.mostrar("Activa el micrófono y el dictado para Alma en Ajustes del iPhone.", .nada); return }
+                    guard st == .authorized, mic else { self.mostrar(R.frasePermisos, .nada); return }
                     self.empezar(reconocedor)
                 }
             }
@@ -100,10 +100,10 @@ final class NavegadorVoz: NSObject, ObservableObject {
             pedido = nil
             if intento == 0 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + TapSeguro.espera) { [weak self] in self?.empezar(rec, intento: 1) }
-            } else { SesionAudio.soltar(.navegador); mostrar("No pude abrir el micrófono. Vuelve a tocar en un momento.", .nada) }
+            } else { SesionAudio.soltar(.navegador); mostrar(R.fraseMicNo, .nada) }
             return
         }
-        do { motor.prepare(); try motor.start() } catch { soltar(); mostrar("No pude abrir el micrófono. Vuelve a tocar en un momento.", .nada); return }
+        do { motor.prepare(); try motor.start() } catch { soltar(); mostrar(R.fraseMicNo, .nada); return }
         fase = .escuchando
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         // Mientras habla, se lee la página: lo dicho a medias ya puede marcar a dónde va (y el dictado espera sus palabras).
@@ -170,10 +170,10 @@ final class NavegadorVoz: NSObject, ObservableObject {
         fase = .yendo
         if let a = R.atajo(dicho) { atajo(a, nav); return }
         if nav.privada != nil && !nav.privadaLiberada { decir(R.fraseLogin, .tuTurno); return }
-        if R.sinPagina(nav.direccion) { buscarEnWeb(dicho); return }
+        if R.sinPagina(nav.direccion) { enResultados(dicho, nav); return }
         leerTabla(conservar: marcadoAntes != nil) { [weak self] t in
             guard let self else { return }
-            guard let t else { self.decir("La página no contestó. Espera a que cargue y vuelve a pedírmelo.", .nada); return }
+            guard let t else { self.decir(R.fraseSinRespuesta, .nada); return }
             if t.login && !R.pideLogin(dicho) { self.decir(R.fraseLogin, .tuTurno); return }
             if R.yaAqui(dicho, titulo: t.titulo, host: t.host) { self.decir(R.fraseYaAqui(t.titulo), .llego); return }
             self.decidir(dicho, t, reintento: false, enSitio: false)
@@ -182,8 +182,8 @@ final class NavegadorVoz: NSObject, ObservableObject {
 
     private func atajo(_ a: R.Atajo, _ nav: Navegador) {
         switch a {
-        case .atras: if nav.puedeAtras { nav.web.goBack(); listo() } else { decir("No hay página anterior.", .nada) }
-        case .adelante: if nav.puedeAdelante { nav.web.goForward(); listo() } else { decir("No hay página siguiente.", .nada) }
+        case .atras: if nav.puedeAtras { nav.web.goBack(); listo() } else { decir(R.fraseSinAtras, .nada) }
+        case .adelante: if nav.puedeAdelante { nav.web.goForward(); listo() } else { decir(R.fraseSinAdelante, .nada) }
         case .recargar: nav.web.reload(); listo()
         case .arriba: ManosAlma.shared.js("bajar", ["cuanto": "subir"]) { [weak self] _ in self?.listo() }
         case .abajo: ManosAlma.shared.js("bajar", ["cuanto": "pantalla"]) { [weak self] _ in self?.listo() }
@@ -197,7 +197,7 @@ final class NavegadorVoz: NSObject, ObservableObject {
                 f.presentFindNavigator(showingReplace: false)
                 f.findNext()
                 listo()
-            } else { decir("No pude buscar en esta página.", .nada) }
+            } else { decir(R.fraseNoBusca, .nada) }
         }
     }
 
@@ -226,7 +226,15 @@ final class NavegadorVoz: NSObject, ObservableObject {
 
     /// `enSitio`: ya se abrió el sitio desde la web y se busca adentro; si no está, no se vuelve a la web.
     private func decidir(_ dicho: String, _ t: Tabla, reintento: Bool, enSitio: Bool, sitio: String = "") {
-        switch R.decidir(dicho, t.elementos) {
+        let d = R.decidir(dicho, t.elementos)
+        // Lo dicho a medias marcó otra cosa y la frase final no la confirma: se borra ese círculo antes de seguir.
+        if let antes = marcadoAntes {
+            if case .ir(let e) = d, e.id == antes {} else {
+                ManosAlma.shared.js("limpiar", [:]) { _ in }
+                marcadoAntes = nil
+            }
+        }
+        switch d {
         case .ir(let e): ir(e, dicho, reintento: reintento, enSitio: enSitio)
         case .dudar(let ops): elegirEnHub(dicho, ops, t.titulo, reintento: reintento, enSitio: enSitio)
         case .ninguna:
@@ -283,11 +291,24 @@ final class NavegadorVoz: NSObject, ObservableObject {
             ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 0.5) { _ in
                 guard let self else { return }
                 self.leerTabla(conservar: false) { t in
-                    guard let t, !t.login else { self.decir(R.fraseLogin, .tuTurno); return }
+                    guard let t else { self.decir(R.fraseSinResultados, .nada); return }
+                    if t.login { self.decir(R.fraseLogin, .tuTurno); return }
+                    guard R.hayResultados(t.elementos) else { self.decir(R.fraseSinResultados, .nada); return }
                     guard let sitio = R.elegirSitio(dicho, t.elementos) else { self.decir(R.fraseSinSitio(dicho), .nada); return }
                     self.ir(sitio, dicho, reintento: true, enSitio: false, luego: R.resto(dicho, sitio: sitio), sitio: sitio.nombre)
                 }
             }
+        }
+    }
+
+    /// Sin página: si ya hay resultados del buscador abiertos y uno trae todo lo pedido, se abre ese; si no, se busca.
+    private func enResultados(_ dicho: String, _ nav: Navegador) {
+        guard let h = URL(string: nav.direccion)?.host, R.esBuscador(h) else { buscarEnWeb(dicho); return }
+        leerTabla(conservar: false) { [weak self] t in
+            guard let self else { return }
+            if let t, let s = R.elegirSitio(dicho, t.elementos, todas: true) {
+                self.ir(s, dicho, reintento: true, enSitio: false, luego: R.resto(dicho, sitio: s), sitio: s.nombre)
+            } else { self.buscarEnWeb(dicho) }
         }
     }
 
@@ -318,12 +339,12 @@ final class NavegadorVoz: NSObject, ObservableObject {
             if e.y >= 0 { a["y"] = e.y }
             ManosAlma.shared.js("ir", a) { [weak self] r in
                 guard let self else { return }
-                guard let r else { self.decir("La página no contestó. Vuelve a pedírmelo.", .nada); return }
+                guard let r else { self.decir(R.fraseSinRespuesta, .nada); return }
                 if r["te_toca"] != nil { self.decir(R.fraseLogin, .tuTurno); return }
                 if r["stale_target"] != nil {
-                    guard !reintento else { self.decir("La página cambió mientras buscaba. Vuelve a pedírmelo.", .nada); return }
+                    guard !reintento else { self.decir(R.fraseCambio, .nada); return }
                     self.leerTabla(conservar: false) { t in
-                        guard let t else { self.decir("La página no contestó. Vuelve a pedírmelo.", .nada); return }
+                        guard let t else { self.decir(R.fraseSinRespuesta, .nada); return }
                         self.decidir(dicho, t, reintento: true, enSitio: enSitio)
                     }
                     return
@@ -413,7 +434,6 @@ struct BotonNavegaVoz: View {
     @ObservedObject private var voz = NavegadorVoz.shared
     @EnvironmentObject private var nav: Navegador
     @Environment(\.accessibilityReduceMotion) private var sinMovimiento
-    @State private var gira = false
 
     private var aparato: ObturadorReglas.Aparato { UIDevice.current.userInterfaceIdiom == .pad ? .ipad : .iphone }
 
@@ -446,7 +466,8 @@ struct BotonNavegaVoz: View {
         }()
         if let t {
             Text(t)
-                .font(.system(size: 15, weight: .medium))
+                .font(.subheadline.weight(.medium))
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)   // crece con la letra de Juan, sin salirse de la burbuja
                 .foregroundStyle(Color.almaTinta)
                 .multilineTextAlignment(.center)
                 .lineLimit(3)
@@ -468,12 +489,15 @@ struct BotonNavegaVoz: View {
                 Circle().fill(vivo ? Color.almaCoral : Color(red: 250 / 255, green: 248 / 255, blue: 246 / 255))
                 Circle().stroke(Color.almaCoral.opacity(vivo ? 0 : 0.55), lineWidth: 2.5).padding(1.5)
                 // yendo: el progreso que gira alrededor
+                // (el ángulo sale del reloj: no depende de un onAppear que SwiftUI puede juntar con el cambio de fase)
                 if voz.fase == .yendo {
-                    Circle().trim(from: 0, to: 0.28)
-                        .stroke(Color.white, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-                        .padding(5)
-                        .rotationEffect(.degrees(gira ? 360 : 0))
-                        .onAppear { gira = false; if !sinMovimiento { withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { gira = true } } }
+                    TimelineView(.animation(paused: sinMovimiento)) { tl in
+                        let vuelta = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9
+                        Circle().trim(from: 0, to: 0.28)
+                            .stroke(Color.white, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                            .padding(5)
+                            .rotationEffect(.degrees(sinMovimiento ? 0 : vuelta * 360))
+                    }
                 }
                 VStack(spacing: 3) {
                     Image(systemName: icono)
@@ -494,7 +518,18 @@ struct BotonNavegaVoz: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(voz.fase == .escuchando ? "Te escucho. Toca para terminar." : "Navega con la voz")
-        .accessibilityHint("Di a dónde quieres ir, por ejemplo: llévame a precios")
+        .accessibilityValue(valorAccesible)
+        .accessibilityHint("Di a dónde quieres ir, por ejemplo: muéstrame seguridad social de España")
+    }
+
+    /// Para VoiceOver: lo que pasó (la burbuja), sin repetir la voz de Alma mientras habla.
+    private var valorAccesible: String {
+        switch voz.fase {
+        case .quieta: return ""
+        case .escuchando: return voz.oido
+        case .yendo: return voz.nota.isEmpty ? "Voy" : voz.nota
+        case .dijo(let s): return s
+        }
     }
 
     private var icono: String {

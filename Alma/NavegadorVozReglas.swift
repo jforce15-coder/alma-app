@@ -220,9 +220,17 @@ enum NavegadorVozReglas {
     /// Palabras que no dicen qué sitio: «sitio oficial», «la web de…».
     static let deSitio: Set<String> = ["sitio", "web", "oficial", "portal", "pagina", "www", "com", "org", "net", "muestrame", "gobierno"]
 
+    /// ¿La página del buscador trae resultados (enlaces a otros sitios)? Sin ellos: no hubo internet, o el buscador pidió
+    /// otra cosa (aceptar cookies, «no soy un robot»).
+    static func hayResultados(_ elementos: [Elemento]) -> Bool {
+        elementos.contains { !$0.dominio.isEmpty && !esBuscador($0.dominio) && !$0.dominio.contains("google") }
+    }
+
     /// El sitio que más se parece a lo pedido entre los resultados del buscador: las palabras en su nombre o su dominio, más
     /// si es oficial (gana un dominio como .gob.es) y si es del país que se dijo. Empates: el que el buscador puso antes.
-    static func elegirSitio(_ dicho: String, _ elementos: [Elemento]) -> Elemento? {
+    /// `todas`: en unos resultados que ya estaban abiertos, solo un sitio con todas las palabras (y del país, si se dijo);
+    /// si no, se busca de nuevo.
+    static func elegirSitio(_ dicho: String, _ elementos: [Elemento], todas: Bool = false) -> Elemento? {
         let q = palabras(consulta(dicho))
         let pais = q.compactMap { paises[$0] }.first
         let buscadas = q.filter { paises[$0] == nil && !deSitio.contains($0) }
@@ -232,6 +240,7 @@ enum NavegadorVozReglas {
             let suyas = palabras(e.nombre) + palabras(e.dominio.replacingOccurrences(of: ".", with: " ").replacingOccurrences(of: "-", with: " "))
             let halladas = buscadas.filter { d in suyas.contains { coincide(d, $0) } }.count
             guard halladas > 0 else { continue }
+            if todas && (halladas < buscadas.count || pais.map { !e.dominio.lowercased().hasSuffix("." + $0) } == true) { continue }
             var p = Double(halladas) / Double(buscadas.count)
             if oficial(e.dominio) { p += 0.35 }
             if let pais, e.dominio.lowercased().hasSuffix("." + pais) { p += 0.2 }
@@ -285,7 +294,7 @@ enum NavegadorVozReglas {
     // MARK: - Lo que dice
 
     static let fraseLogin = "Aquí está el inicio de sesión. Te toca a ti."
-    static func fraseRiesgo(_ nombre: String) -> String { "Lo encontré: «" + corto(nombre) + "». Eso paga, envía o borra algo: si quieres, tócalo tú." }
+    static func fraseRiesgo(_ nombre: String) -> String { "Lo encontré: «" + corto(nombre, 40) + "». Eso paga, envía o borra: si quieres, tócalo tú." }
     static func fraseLlegada(nombre: String, titulo: String) -> String {
         let t = titulo.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? "Listo: abrí «" + corto(nombre) + "»." : "Listo: estás en «" + corto(t) + "»."
@@ -302,7 +311,18 @@ enum NavegadorVozReglas {
         let t = titulo.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? "Ya estás ahí." : "Ya estás en «" + corto(t) + "»."
     }
+    // Lo que no salió (cortas, dicen qué hacer; en un solo lugar para que suenen igual)
+    static let fraseMicOcupado = "El micrófono lo está usando otro modo de Alma. Apágalo y vuelve a intentar."
+    static let fraseSinDictado = "El dictado del iPhone no está disponible ahora."
+    static let frasePermisos = "Activa el micrófono y el dictado para Alma en Ajustes del iPhone."
+    static let fraseMicNo = "No pude abrir el micrófono. Vuelve a tocar en un momento."
+    static let fraseSinRespuesta = "La página no contestó. Espera a que cargue y vuelve a pedírmelo."
+    static let fraseCambio = "La página cambió mientras buscaba. Vuelve a pedírmelo."
+    static let fraseSinAtras = "No hay página anterior."
+    static let fraseSinAdelante = "No hay página siguiente."
+    static let fraseNoBusca = "No pude buscar en esta página."
     static let fraseBuscandoWeb = "Lo busco en la web…"
+    static let fraseSinResultados = "No me llegaron resultados de la web. Revisa el internet y vuelve a pedírmelo."
     static func fraseSinSitio(_ dicho: String) -> String {
         let q = consulta(dicho)
         return "Te dejo los resultados de «" + corto(q.isEmpty ? dicho : q) + "»: no vi un sitio claro."
