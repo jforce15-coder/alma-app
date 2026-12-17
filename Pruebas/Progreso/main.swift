@@ -1,0 +1,118 @@
+// Pruebas del Progreso de cada pedido en la app (Alma/ProgresoReglas.swift; Juan, 17-dic-2026, Hub Decisión 100): leer
+// «progreso_lista» del Hub, qué fijado sigue vivo (la hora de quitarse la pone el Hub: 1 h después de «En tu app»), a quién
+// le toca en la rotación, qué dice la Actividad en vivo «progreso», los 7 puntos de la línea, los enlaces y el toque.
+// Corren solas, sin iOS:
+//   swiftc Alma/ProgresoReglas.swift Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Pruebas/Progreso/main.swift -o /tmp/progreso && /tmp/progreso
+// Las corre el robot en cada PR (testflight.yml, «Probar Progreso»).
+import Foundation
+
+var fallos = 0
+func revisa(_ ok: Bool, _ que: String, linea: Int = #line) {
+    if ok { print("✓ " + que) } else { fallos += 1; print("✗ " + que + " (línea \(linea))") }
+}
+typealias P = ProgresoReglas
+let ahora = Date(timeIntervalSince1970: 1_797_000_000)
+let ms = ahora.timeIntervalSince1970 * 1000
+
+func etapa(_ k: String, _ t: String, _ rol: String, _ quien: String, n: Int, tono: String = "curso", hecho: Bool = false, desvio: Bool = false) -> [String: Any] {
+    ["k": k, "t": t, "rol": rol, "quien": quien, "n": n, "tono": tono, "frase": "Así va", "hecho": hecho, "desvio": desvio]
+}
+// Lo que manda el Hub (la misma forma que progresoLista_ en apps-script/progreso.js)
+let respuesta: [String: Any] = [
+    "ok": true, "ahora": ms, "max": 5,
+    "etapas": [
+        ["k": "recibido", "t": "Recibido", "rol": "coordinador"], ["k": "analizando", "t": "Analizando", "rol": "coordinador"],
+        ["k": "construyendo", "t": "Construyendo", "rol": "buscador"], ["k": "probando", "t": "Probando", "rol": "revisor"],
+        ["k": "unido", "t": "Unido", "rol": "navegador"], ["k": "publicado", "t": "Publicado", "rol": "navegador"],
+        ["k": "en_app", "t": "En tu app", "rol": "navegador"], ["k": "choco", "t": "Chocó", "rol": "revisor"]
+    ] as [[String: Any]],
+    "linea": ["recibido", "analizando", "construyendo", "probando", "unido", "publicado", "en_app"],
+    "pedidos": [
+        ["id": "pjabc123", "nombre": "Progreso de cada pedido", "corto": "Progreso", "etapa": etapa("probando", "Probando", "revisor", "Revisor", n: 3),
+         "log": [["k": "recibido", "t": "Recibido", "ts": ms - 3_600_000, "frase": "Llegó"], ["k": "probando", "t": "Probando", "ts": ms - 60_000, "frase": "Revisa"], ["k": "x", "ts": 0]] as [[String: Any]],
+         "prs": ["https://github.com/jforce15-coder/Hub-Spacioam/pull/1", "javascript:alert(1)"], "fijado": true] as [String: Any],
+        ["id": "pjsin", "nombre": "Sin etapa", "etapa": [String: Any]()] as [String: Any]
+    ] as [[String: Any]],
+    "fijados": [
+        ["id": "pjabc123", "corto": "Progreso", "etapa": etapa("probando", "Probando", "revisor", "Revisor", n: 3)] as [String: Any],
+        ["id": "pjchoco", "corto": "Sala", "etapa": etapa("choco", "Chocó", "revisor", "Revisor", n: 3, desvio: true)] as [String: Any],
+        ["id": "pjlisto", "corto": "Pagar", "etapa": etapa("en_app", "En tu app", "navegador", "Navegador", n: 6, tono: "listo", hecho: true), "quitar_en": ms + 1_800_000] as [String: Any],
+        ["id": "pjviejo", "corto": "Viejo", "etapa": etapa("en_app", "En tu app", "navegador", "Navegador", n: 6, tono: "listo", hecho: true), "quitar_en": ms - 1] as [String: Any]
+    ] as [[String: Any]]
+]
+
+// Leer la respuesta del Hub
+let l = P.leer(respuesta)!
+do {
+    revisa(P.leer(nil) == nil && P.leer(["ok": false]) == nil, "sin «ok» no se lee nada")
+    revisa(l.pedidos.count == 1 && l.pedidos[0].id == "pjabc123", "un pedido sin etapa se salta")
+    revisa(l.pedidos[0].log.count == 2, "un paso sin hora se salta")
+    revisa(l.pedidos[0].prs == ["https://github.com/jforce15-coder/Hub-Spacioam/pull/1"], "solo enlaces de GitHub")
+    revisa(l.fijados.count == 4 && l.fijados[0].quitarEn == nil && l.fijados[2].quitarEn != nil, "los fijados con su hora de quitarse (o sin ella)")
+    revisa(l.linea.count == 7 && l.rolDe["construyendo"] == "buscador" && l.max == 5, "la línea de 7 y de quién es cada etapa")
+    revisa(P.lineaRoles(l) == [0, 0, 1, 3, 2, 2, 2], "los roles de la línea: Coordinador, Buscador, Revisor y Navegador (el que une)")
+    let raro = P.etapa(["k": "x", "rol": "pirata", "n": 99] as [String: Any])!
+    revisa(raro.rol == "coordinador" && raro.n == 6 && raro.tono == "curso", "un rol o lugar raro no rompe la línea")
+}
+
+// Los fijados vivos y la rotación
+do {
+    let v = P.vivos(l.fijados, ahora: ahora)
+    revisa(v.map { $0.id } == ["pjabc123", "pjchoco", "pjlisto"], "el que pasó su hora (1 h sin revisar) se quita solo")
+    revisa(P.vivos(l.fijados, ahora: ahora.addingTimeInterval(1_800_001)).count == 2, "el completado se va a la hora que puso el Hub")
+    revisa(P.turno(0, ahora: ahora) == 0, "sin fijados, turno 0")
+    let t0 = P.turno(3, ahora: ahora), t1 = P.turno(3, ahora: ahora.addingTimeInterval(P.rotarCada))
+    revisa(t1 == (t0 + 1) % 3, "cada \(Int(P.rotarCada)) s le toca al siguiente")
+    revisa(P.turno(3, ahora: Date(timeIntervalSince1970: -7)) >= 0, "nunca un turno negativo")
+    let k = Int(ahora.timeIntervalSince1970 * 1000 / 6000) % 3
+    revisa(t0 == k, "el mismo turno que js/progreso-isla.js (Date.now() / ROTAR_MS)")
+}
+
+// La Actividad en vivo
+do {
+    let colores: [UInt32] = [0xFF9A62, 0x22DD77, 0x3D8BFF, 0xFFC800]
+    let lin = P.lineaRoles(l)
+    revisa(P.actividad([], ahora: ahora, linea: lin, color: { colores[$0] }) == nil, "sin fijados vivos no hay Actividad (se termina)")
+    revisa(P.actividad([l.fijados[3]], ahora: ahora, linea: lin, color: { colores[$0] }) == nil, "solo uno vencido: tampoco")
+    let e = P.actividad(l.fijados, ahora: ahora, linea: lin, color: { colores[$0] })!
+    let isla = e.progreso!
+    revisa(isla.items.count == 3 && isla.linea == lin, "lleva los vivos (como mucho \(P.maxIsla)) y la línea de roles")
+    let x = isla.items[isla.turno]
+    revisa(e.titulo == x.corto && e.linea.contains(x.etapa) && e.linea.contains("/3"), "dice el del turno, su etapa y «k/3»")
+    revisa(e.color == colores[x.rol], "del color de quien hace su etapa")
+    revisa(e.hechos == x.n && e.total == 6, "su lugar en la línea de 7")
+    revisa(!e.listo, "no está listo mientras uno siga en camino")
+    revisa(e.enlace == P.enlace(id: x.id), "tocarla abre la línea de ese pedido")
+    revisa(isla.actual == x && isla.rol(2) == 1 && isla.rol(99) == 0, "el actual y el rol de cada punto")
+    let solo = P.actividad([l.fijados[2]], ahora: ahora, linea: lin, color: { colores[$0] })!
+    revisa(solo.listo && !solo.linea.contains("/"), "todos en tu app: lista; con uno solo no hay «k/n»")
+    let dec = P.Fijado(id: "pjdec", corto: "Voz", etapa: P.etapa(etapa("decision", "Espera tu decisión", "coordinador", "Coordinador", n: 1, tono: "decision"))!, quitarEn: nil)
+    revisa(P.actividad([dec], ahora: ahora, linea: lin, color: { colores[$0] })!.teToca, "«Espera tu decisión» es Te toca")
+    let largo = P.Fijado(id: "pjlargo", corto: String(repeating: "Pedido larguísimo ", count: 40),
+                         etapa: P.etapa(etapa("construyendo", String(repeating: "Construyendo ", count: 40), "buscador", "Buscador", n: 2))!, quitarEn: nil)
+    let mucho = P.actividad(Array(repeating: largo, count: 5), ahora: ahora, linea: lin, color: { colores[$0] })!
+    revisa(mucho.progreso!.items.count == P.maxIsla, "nunca más de \(P.maxIsla) en la isla")
+    revisa(ActividadReglas.bytes(mucho, tipo: .progreso) < ActividadReglas.bytesMax, "cabe en los 4 KB de Apple aunque los nombres sean largos")
+    revisa(ActividadReglas.dato(.progreso) == .etapas && !ActividadReglas.icono(.progreso).isEmpty, "en la pastilla: Los 4 y la línea")
+    revisa(ActividadReglas.quedaTrasTerminar(.progreso) == 0, "al soltar el último se va enseguida")
+}
+
+// Los 7 puntos
+do {
+    revisa(P.puntos(n: 3, hecho: false, desvio: false) == [.hecho, .hecho, .hecho, .ahora, .futuro, .futuro, .futuro], "los de antes hechos, el de ahora, los que vienen")
+    revisa(P.puntos(n: 3, hecho: false, desvio: true) == [.hecho, .hecho, .hecho, .futuro, .futuro, .futuro, .futuro], "en un desvío el de ahora va abajo, en el lazo")
+    revisa(P.puntos(n: 6, hecho: true, desvio: false) == [.hecho, .hecho, .hecho, .hecho, .hecho, .hecho, .ahora], "en tu app: todos hechos y el último brilla")
+    revisa(P.puntos(n: -4, hecho: false, desvio: false).first == .ahora && P.puntos(n: 40, hecho: false, desvio: false).count == 7, "nunca fuera de la línea")
+}
+
+// Enlaces y el toque
+do {
+    revisa(P.enlace(id: "pjabc123") == "alma://progreso?id=pjabc123", "el enlace de un pedido")
+    revisa(P.enlace(id: "x y<script>") == P.pantalla, "un id raro abre solo la pantalla")
+    revisa(P.esPantalla(URL(string: "alma://progreso")!) && !P.esPantalla(URL(string: "alma://isla?tipo=progreso")!), "alma://progreso es la pantalla")
+    revisa(P.idDe(URL(string: "alma://progreso?id=pjabc123")!) == "pjabc123" && P.idDe(URL(string: "alma://progreso?id=%3Cb%3E")!) == nil, "el id solo si es limpio")
+    revisa(P.toque(l.fijados[2]) == .visto("pjlisto") && P.toque(l.fijados[0]) == .abrir("pjabc123"), "tocar uno en tu app lo quita; si no, abre su línea")
+}
+
+print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallo(s).")
+exit(fallos == 0 ? 0 : 1)

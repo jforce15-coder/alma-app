@@ -23,6 +23,8 @@ final class AlmaDelegado: NSObject, UIApplicationDelegate {
         }
         // La tarea de noche del Ritmo de Ordenar (OrdenarRitmo.swift): iOS exige registrarla antes de que termine de abrir.
         OrdenarRitmo.registrar()
+        // La tarea de fondo del Progreso de cada pedido (ProgresoVista.swift): pone al día los fijados en la Isla.
+        ProgresoPedidos.registrar()
         // La cocción del Joule (CoccionJoule.swift): si había una, o si iOS abrió la app por el Joule (la restauración de
         // CoreBluetooth), el Joule se crea ya para que se reconecte solo y la alarma siga.
         let porBluetooth = ((launchOptions?[.bluetoothCentrals] as? [String]) ?? []).contains(JouleReglas.restaurar)

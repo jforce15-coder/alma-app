@@ -457,7 +457,7 @@ jobs:
           fi
           ID=$(sed -n 's/.*static let tareaNoche = "\([^"]*\)".*/\1/p' Alma/CarpetaReglas.swift)
           [ -n "$ID" ] && grep -q -- "- $ID" project.yml && grep -q -- '- processing' project.yml || { echo "::error file=project.yml::La tarea de noche ($ID) va en BGTaskSchedulerPermittedIdentifiers y UIBackgroundModes lleva processing; si no, iOS cierra la app al registrarla."; exit 1; }
-          [ "$(grep -rn 'BGTaskScheduler.shared.register(' Alma/ | wc -l | tr -d ' ')" = "1" ] && grep -q 'CarpetaReglas.tareaNoche' Alma/OrdenarRitmo.swift || { echo "::error::Una sola tarea de fondo registrada, con CarpetaReglas.tareaNoche (OrdenarRitmo.registrar)."; exit 1; }
+          [ "$(grep -rn 'BGTaskScheduler.shared.register(' Alma/ | wc -l | tr -d ' ')" = "2" ] && grep -q 'register(forTaskWithIdentifier: CarpetaReglas.tareaNoche' Alma/OrdenarRitmo.swift && grep -q 'register(forTaskWithIdentifier: ProgresoReglas.tareaFondo' Alma/ProgresoVista.swift || { echo "::error::Cada tarea de fondo se registra una sola vez y con su identificador: CarpetaReglas.tareaNoche (OrdenarRitmo.registrar) y ProgresoReglas.tareaFondo (ProgresoPedidos.registrar)."; exit 1; }
           grep -q 'OrdenarRitmo.registrar()' Alma/RespuestaSiri.swift || { echo "::error file=Alma/RespuestaSiri.swift::OrdenarRitmo.registrar() va en didFinishLaunching (iOS exige registrar la tarea antes de que termine de abrir)."; exit 1; }
           grep -q 'requiresExternalPower = true' Alma/OrdenarRitmo.swift && grep -q 'UNCalendarNotificationTrigger' Alma/OrdenarRitmo.swift || { echo "::error file=Alma/OrdenarRitmo.swift::De noche solo con el iPhone cargando (requiresExternalPower) y el aviso de respaldo con hora fija (UNCalendarNotificationTrigger)."; exit 1; }
           grep -q 'OrdenarFotos.shared.ordenarSola()' Alma/OrdenarRitmo.swift && grep -q 'OrdenarArchivos.shared.ordenarSolo()' Alma/OrdenarRitmo.swift || { echo "::error file=Alma/OrdenarRitmo.swift::De noche se ordena con el motor de siempre (OrdenarFotos.ordenarSola, OrdenarArchivos.ordenarSolo), no con otro."; exit 1; }
@@ -473,7 +473,7 @@ jobs:
         if: env.SUBIR != 'true'
         run: |
           grep -q 'IslaActividades.shared.ordenar(' Alma/OrdenarFotos.swift && grep -q 'IslaActividades.shared.ordenarTermina()' Alma/OrdenarFotos.swift || { echo "::error file=Alma/OrdenarFotos.swift::Mientras ordena, Los 4 van en la isla (IslaActividades.ordenar) y se quitan al terminar (ordenarTermina)."; exit 1; }
-          xcrun swiftc Alma/OrdenarReglas.swift Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Alma/OrdenarRioReglas.swift Pruebas/OrdenarRio/main.swift -o /tmp/ordenar-rio
+          xcrun swiftc Alma/OrdenarReglas.swift Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Alma/ProgresoReglas.swift Alma/OrdenarRioReglas.swift Pruebas/OrdenarRio/main.swift -o /tmp/ordenar-rio
           /tmp/ordenar-rio
 
       # Ordenar escena · Los 4 trabajando (Juan, 15-dic-2026: «No debería ser la misma foto viajando alrededor de la
@@ -497,7 +497,7 @@ jobs:
           otras=$(grep -n 'MiniaturasFotos.shared.pedir(' Alma/OrdenarVista.swift | grep -v 'lado: CGFloat(ER.ladoMiniatura)' | grep -vc 'lado: 110) { imagen = \$0 }' || true)
           [ "$otras" = "0" ] || { echo "::error file=Alma/OrdenarVista.swift::En la escena las miniaturas se piden con OrdenarEscenaReglas.ladoMiniatura (144 px como mucho); la única otra es la cuadrícula de Revisar."; exit 1; }
           ! grep -n 'deleteAssets\|PHAssetChangeRequest' Alma/OrdenarVista.swift Alma/OrdenarEscenaReglas.swift || { echo "::error::La escena nunca borra: lo que sobra se aparta a «Para revisar»."; exit 1; }
-          xcrun swiftc Alma/OrdenarReglas.swift Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Alma/OrdenarRioReglas.swift Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Alma/OrdenarEscenaReglas.swift Pruebas/OrdenarEscena/main.swift -o /tmp/ordenar-escena
+          xcrun swiftc Alma/OrdenarReglas.swift Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Alma/ProgresoReglas.swift Alma/OrdenarRioReglas.swift Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Alma/OrdenarEscenaReglas.swift Pruebas/OrdenarEscena/main.swift -o /tmp/ordenar-escena
           /tmp/ordenar-escena
 
       # Ordenar por categorías (Juan, 16-dic-2026: «no deberíamos de clasificar por año, sino… por categoría… que se agrupen
@@ -1158,7 +1158,7 @@ jobs:
       - name: Probar las Actividades en vivo
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Pruebas/Actividad/main.swift -o /tmp/actividad
+          xcrun swiftc Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Alma/ProgresoReglas.swift Pruebas/Actividad/main.swift -o /tmp/actividad
           /tmp/actividad
           if grep -rlE 'Activity(<[A-Za-z]+>)?\.request\(|\.update\([^)]*alertConfiguration|\.end\([^)]*dismissalPolicy' Alma IslaAlma | grep -v '^Alma/IslaActividades.swift$'; then
             echo "::error::Solo Alma/IslaActividades.swift empieza, cambia o termina una Actividad en vivo (una sola entrada): usa IslaActividades.shared."; exit 1
@@ -1175,6 +1175,30 @@ jobs:
             echo "::error::En la isla (IslaAlma) la roca va con RocaAlma(diametro:…, fija: true): las Actividades en vivo no corren bucles propios."; exit 1
           fi
 
+      # Progreso de cada pedido (Juan, 17-dic-2026; Hub Decisión 100): la línea de tiempo con Los 4 como puntos (Coordinador
+      # recibe, analiza y te pregunta · Buscador construye · Revisor prueba y repara · Navegador une y lo lleva a tu app) y
+      # Fijar en la Isla, con la rotación entre los fijados y el completado que se quita solo a la hora. La etapa la calcula el
+      # Hub (una sola función); aquí la lógica pura (ProgresoReglas) y lo que no se puede escribir: la etapa no se calcula en la
+      # app, la isla pinta Los 4 con su única pieza y la tarea de fondo tiene su identificador en project.yml.
+      - name: Probar Progreso
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/ProgresoReglas.swift Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Pruebas/Progreso/main.swift -o /tmp/progreso
+          /tmp/progreso
+          ID=$(sed -n 's/.*static let tareaFondo = "\([^"]*\)".*/\1/p' Alma/ProgresoReglas.swift)
+          [ -n "$ID" ] && grep -q -- "- $ID" project.yml && grep -q -- '- fetch' project.yml || { echo "::error file=project.yml::La tarea de fondo del Progreso ($ID) va en BGTaskSchedulerPermittedIdentifiers y UIBackgroundModes lleva fetch; si no, iOS cierra la app al registrarla."; exit 1; }
+          grep -q 'ProgresoPedidos.registrar()' Alma/RespuestaSiri.swift || { echo "::error file=Alma/RespuestaSiri.swift::ProgresoPedidos.registrar() va en didFinishLaunching (iOS exige registrar la tarea antes de que termine de abrir)."; exit 1; }
+          grep -q -- '- Alma/ProgresoReglas.swift' project.yml || { echo "::error file=project.yml::la extensión IslaAlma compila ProgresoReglas (la línea de los fijados)."; exit 1; }
+          grep -q 'ProgresoReglas.actividad(' Alma/IslaActividades.swift && grep -q 'ProgresoReglas.esPantalla(u)' Alma/AlmaApp.swift || { echo "::error::Progreso: la Actividad sale de ProgresoReglas.actividad (IslaActividades) y alma://progreso abre la pantalla (AlmaApp)."; exit 1; }
+          # La etapa la decide el Hub (apps-script/progreso.js, progresoEtapa_): la app no mira GitHub ni el registro por su cuenta.
+          if grep -nE 'api\.github\.com|mergeable|check-runs|check_runs' Alma/ProgresoReglas.swift Alma/ProgresoVista.swift; then
+            echo "::error file=Alma/ProgresoVista.swift::La etapa de cada pedido la calcula una sola función del Hub (progresoEtapa_); la app solo la pinta (progreso_lista)."; exit 1
+          fi
+          # Nada de porcentajes ni «barra de progreso» (Hub docs/GLOSARIO.md: Progreso de cada pedido).
+          if grep -nE '[0-9] ?%|barra de progreso' Alma/ProgresoReglas.swift Alma/ProgresoVista.swift; then
+            echo "::error::Progreso de cada pedido: la línea de 7 etapas con Los 4, sin porcentajes ni «barra de progreso» (Hub GLOSARIO)."; exit 1
+          fi
+
       # La isla con Alma en segundo plano (Juan, 16-dic-2026: «del lado izquierdo a Alma, pero Alma tiene que estar viva […] del
       # otro lado a los 4 fantásticos […] si están trabajando […] van girando, hacen un círculo»; tinta 35: el círculo del tamaño
       # de la roca, en su mismo lugar; tinta 34: en fila, nunca 2 y 2). Qué va en cada presentación, dónde va cada uno, el giro,
@@ -1183,7 +1207,7 @@ jobs:
       - name: Probar la isla en segundo plano
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Pruebas/IslaFondo/main.swift -o /tmp/islafondo
+          xcrun swiftc Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Alma/ProgresoReglas.swift Pruebas/IslaFondo/main.swift -o /tmp/islafondo
           /tmp/islafondo
           grep -q 'LosCuatroIsla.punto(' IslaAlma/IslaAlma.swift && ! grep -nE 'colorHex|nucleoHex|haloHex|0xFF9A62|0x22DD77|0x3D8BFF|0xFFC800' IslaAlma/*.swift || { echo "::error file=IslaAlma/IslaAlma.swift::en la isla, Los 4 se pintan con LosCuatroIsla.punto (la única pieza, Hub Decisión 061), sin sus colores sueltos."; exit 1; }
           grep -q -- '- Alma/IslaFondoReglas.swift' project.yml && grep -q -- '- Alma/LosCuatroIsla.swift' project.yml && grep -q -- '- Alma/LosCuatroIslaReglas.swift' project.yml || { echo "::error file=project.yml::la extensión IslaAlma compila IslaFondoReglas y la pieza de Los 4 (LosCuatroIsla con sus reglas)."; exit 1; }
