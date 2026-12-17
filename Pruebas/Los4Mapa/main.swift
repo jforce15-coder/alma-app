@@ -15,6 +15,10 @@ revisa(M.necesita(["pide": ["que": "Pagar la cita."]]) == "Necesita tu sí: Paga
 revisa(M.necesita(["pausa": ["aviso": "Escribe tu código"]]) == "Te toca a ti: Escribe tu código", "una pausa: te toca a ti")
 revisa(M.necesita(["espera": "pago"]) == "Necesita tu sí para pagar", "un pago espera su sí")
 revisa(M.necesita(nil) == "" && M.necesita(["estado": "trabajando"]) == "", "sin nada pendiente: nada")
+// Juan, 17-dic-2026: los cuatro «pedían pagar» a la vez: el Hub manda compra: null y JSONSerialization lo vuelve NSNull.
+revisa(M.necesita(["estado": "libre", "compra": NSNull(), "pide": NSNull(), "pausa": NSNull()]) == "", "compra: null (NSNull) no es un pago")
+revisa(M.necesita(["compra": ["que": "Lámpara.", "sitio": "tienda.test", "monto": 14, "moneda": "USD"]]) == "Necesita tu sí para pagar: Lámpara · US$ 14 · en tienda.test",
+       "el pago dice qué se paga, cuánto y dónde")
 
 // 2 · las pantallas con plan
 let v1: [String: Any] = [

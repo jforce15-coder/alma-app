@@ -1031,6 +1031,20 @@ jobs:
           grep -q 'Los4MapaReglas.arrancar(vista, ultimo: arranco' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::el arranque rápido lo decide Los4MapaReglas.arrancar (una vez por minuto)"; exit 1; }
           grep -q 'BotonLos4(web: nav.web)' Alma/ContentView.swift && grep -q 'Los4AyudaReglas.disponible(url:' Alma/ContentView.swift && grep -q 'Los4AyudaReglas.pedido(o, url: url' Alma/Los4AyudaVista.swift && grep -q 'evaluateJavaScript(Los4AyudaReglas.sondeo)' Alma/Los4AyudaVista.swift || { echo "::error file=Alma/Los4AyudaVista.swift::el botón Los 4 del navegador mira la página solo con Los4AyudaReglas.sondeo y manda solo Los4AyudaReglas.pedido (sin claves ni tarjetas)"; exit 1; }
           ! grep -n 'evaluateJavaScript(' Alma/Los4AyudaVista.swift | grep -v 'evaluateJavaScript(Los4AyudaReglas.sondeo)' || { echo "::error file=Alma/Los4AyudaVista.swift::la Tarjeta de ayuda no corre otro JavaScript en la página que el sondeo"; exit 1; }
+      # La pantalla de Los 4 (Juan, 17-dic-2026): el aviso de pago dice su trámite y lleva a una pestaña que existe (compra:
+      # null no es un pago), las miniaturas son fotos de verdad (nunca de una pantalla privada ni del pago), el diseño de Lo
+      # que pienso (burbujas sobre el inicio velado), la barra de direcciones (Navegar a mano) y la voz (Corrección de Juan).
+      - name: Probar la pantalla de Los 4
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/Los4AyudaReglas.swift Alma/Los4PantallaReglas.swift Pruebas/Los4Pantalla/main.swift -o /tmp/los4pantalla
+          /tmp/los4pantalla
+          ! grep -rnE '\["compra"\] != nil' Alma || { echo "::error::compra: null llega como NSNull, que no es nil: una compra es solo un diccionario (a[\"compra\"] is [String: Any])"; exit 1; }
+          grep -q 'P.primero(vista)' Alma/Los4MapaVista.swift && grep -q 'abrir(destino)' Alma/Los4MapaVista.swift || { echo "::error file=Alma/Los4MapaVista.swift::el aviso de arriba sale de Los4PantallaReglas.primero y su botón abre su destino (una pestaña que existe)"; exit 1; }
+          grep -q 'Los4PantallaReglas.puedeFotografiar(direccion: direccion, privada: privada != nil, deJuan: deJuan != nil' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::las miniaturas nunca se toman de una pantalla privada ni del pago (Los4PantallaReglas.puedeFotografiar)"; exit 1; }
+          grep -q 'P.direccion(texto, pareceSecreto: Los4AyudaReglas.pareceSecreto)' Alma/SesionesVista.swift && grep -q 'P.voz(dicho, conPestana:' Alma/SesionesVista.swift && grep -q 'agentes.mano(rol, true)' Alma/SesionesVista.swift || { echo "::error file=Alma/SesionesVista.swift::la barra y la voz pasan por Los4PantallaReglas.direccion y .voz (sin claves ni tarjetas) y Navegar a mano avisa al Hub (op mano)"; exit 1; }
+          grep -q 'presentationBackground(.clear)' Alma/SesionesVista.swift && grep -q 'FondoLos4(inicioDetras:' Alma/SesionesVista.swift || { echo "::error file=Alma/SesionesVista.swift::Los 4 se ven sobre el inicio velado (Lo que pienso): presentationBackground(.clear) y FondoLos4"; exit 1; }
+          ! grep -n 'no navega: reparte el trabajo' Alma/SesionesVista.swift || { echo "::error file=Alma/SesionesVista.swift::el Coordinador muestra lo que reparte y lo que juntó (Los4PantallaReglas.resumen), no un panel vacío"; exit 1; }
       # Tocar Los 4 en cualquier lado (Juan, 17-dic-2026; Hub glosario «Pregunta de Los 4»): quietos abren una pestaña nueva
       # con la Pregunta de Los 4 y «Navega con la voz» a la vista; trabajando, trabados o esperando a Juan, sus pestañas. Lo
       # pedido se reparte entre navegar y tarea (a Los 4, modo tarea) en una sola regla, y nada con claves ni tarjetas va al Hub.
@@ -1130,7 +1144,7 @@ jobs:
           grep -q 'c.websiteDataStore = AlmacenAgentes.shared.datos' Alma/SesionAgente.swift && grep -q 'WKWebsiteDataStore(forIdentifier: SesionesReglas.almacen)' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::las pestañas de agente usan un solo almacén (AlmacenAgentes.shared.datos, SesionesReglas.almacen), nunca el del navegador de Juan"; exit 1; }
           ! grep -nE 'evaluateJavaScript\((datos|p\[|accion)' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::la app nunca corre texto que manda el Hub: solo ManosAlma.script con sus órdenes"; exit 1; }
           grep -q "cmd === 'adjuntar'" Alma/ManosAlma.swift || { echo "::error file=Alma/ManosAlma.swift::las manos necesitan «adjuntar» (DataTransfer en el campo de archivos o soltar), nunca el selector"; exit 1; }
-          grep -q 'case "sesiones":' Alma/Puente.swift && grep -q 'SesionesVista()' Alma/ContentView.swift && grep -q 'SesionesAgentes.shared.arrancar()' Alma/AlmaApp.swift || { echo "::error::Sesiones de los 4: falta el Puente (accion sesiones), la pantalla en ContentView o el latido desde AlmaApp"; exit 1; }
+          grep -q 'case "sesiones":' Alma/Puente.swift && grep -q 'SesionesVista(inicioDetras: nav.enInicio)' Alma/ContentView.swift && grep -q 'SesionesAgentes.shared.arrancar()' Alma/AlmaApp.swift || { echo "::error::Sesiones de los 4: falta el Puente (accion sesiones), la pantalla en ContentView o el latido desde AlmaApp"; exit 1; }
           # Juan, 13-dic-2026 («la abro y sale en blanco»): la pestaña viva vive en un solo lugar y lo decide la pestaña
           # (PestanaAgente.ir, SesionesReglas.dondeVive); ningún contenedor se la quita a otro.
           ! grep -nE 'WebDeAgente\(web:|web\.superview !== v' Alma/*.swift || { echo "::error file=Alma/SesionesVista.swift::el contenedor no se lleva el WKWebView: usa WebDeAgente(tab:lugar:) y PestanaAgente.ir(_:) (SesionesReglas.dondeVive)"; exit 1; }

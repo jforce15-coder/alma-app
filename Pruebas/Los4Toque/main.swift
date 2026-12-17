@@ -16,6 +16,9 @@ let secreto = Los4AyudaReglas.pareceSecreto
 func ag(_ estado: String, _ extra: [String: Any] = [:]) -> [String: Any] { var d: [String: Any] = ["rol": "buscador", "estado": estado]; for (k, v) in extra { d[k] = v }; return d }
 revisa(T.destino([:], teToca: false) == .pregunta, "sin datos del Hub: la Pregunta de Los 4")
 revisa(T.destino(["agentes": [ag("libre"), ag("apagado")]], teToca: false) == .pregunta, "libres o apagados: la Pregunta")
+// compra: null llega como NSNull (Juan, 17-dic-2026): no es una compra, ni abre sus pestañas ni deja «Parar» a la vista.
+revisa(T.destino(["agentes": [["rol": "coordinador", "estado": "libre", "compra": NSNull(), "pide": NSNull(), "pausa": NSNull()]]], teToca: false) == .pregunta
+       && !T.puedeParar(["agentes": [["rol": "coordinador", "estado": "libre", "compra": NSNull()]]]), "compra: null (NSNull) no es una compra")
 revisa(T.destino(["agentes": [ag("libre"), ag("trabajando")]], teToca: false) == .sesiones, "uno trabajando: sus pestañas")
 revisa(T.destino(["agentes": [ag("trabado")]], teToca: false) == .sesiones, "uno trabado: sus pestañas")
 revisa(T.destino(["agentes": [ag("durmiendo")]], teToca: false) == .sesiones, "uno dormido a medio paso: sus pestañas")

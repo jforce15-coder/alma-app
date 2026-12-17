@@ -555,6 +555,31 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         revisarPrivada()
         if privada == nil, let r = SesionesReglas.paraRecordar(direccion) { UserDefaults.standard.set(r, forKey: recuerdo) }
         AlmacenAgentes.shared.guardar()   // el login que se acaba de hacer queda guardado (SesionGuardadaReglas)
+        // La miniatura de la página (la pantalla de Los 4), cuando ya se dibujó.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in self?.fotografiar() }
+    }
+
+    // MARK: - Las miniaturas (Juan, 17-dic-2026: «deberían haber miniaturas como screenshots del website»)
+
+    /// La foto de una página que abrió esta pestaña. Solo en memoria, en este aparato: nunca va al Hub.
+    struct FotoPagina: Identifiable { let sitio: String; let imagen: UIImage; var id: String { sitio } }
+    /// Sus últimas páginas, de la más nueva a la más vieja, una por sitio (Los4PantallaReglas.sumarFoto).
+    @Published private(set) var fotos: [FotoPagina] = []
+    /// Toma la foto de la página de ahora si se puede: nunca de una pantalla privada ni de la del pago o dar acceso
+    /// (Los4PantallaReglas.puedeFotografiar). Chica (160 puntos de ancho) y solo el principio de la página.
+    func fotografiar() {
+        guard web.window != nil, Los4PantallaReglas.puedeFotografiar(direccion: direccion, privada: privada != nil, deJuan: deJuan != nil, cargando: cargando) else { return }
+        let sitio = Los4PantallaReglas.sitio(direccion), b = web.bounds
+        guard b.width > 10, b.height > 10 else { return }
+        let c = WKSnapshotConfiguration()
+        c.rect = CGRect(x: 0, y: 0, width: b.width, height: min(b.height, b.width * 1.1))
+        c.snapshotWidth = 160
+        web.takeSnapshot(with: c) { [weak self] img, _ in
+            guard let self, let img, Los4PantallaReglas.sitio(self.direccion) == sitio, self.privada == nil, self.deJuan == nil else { return }
+            let orden = Los4PantallaReglas.sumarFoto(self.fotos.map(\.sitio), nueva: sitio)
+            let todas = [FotoPagina(sitio: sitio, imagen: img)] + self.fotos.filter { $0.sitio != sitio }
+            self.fotos = orden.compactMap { s in todas.first { $0.sitio == s } }
+        }
     }
 
     /// «Borrar la sesión»: el almacén es uno para las tres pestañas, así que se olvidan los logins, cookies y caché de
@@ -563,6 +588,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         for t in SesionesAgentes.shared.pestanas.values where t !== self { t.web.load(URLRequest(url: URL(string: "about:blank")!)) }
         web.load(URLRequest(url: URL(string: "about:blank")!))
         for r in SesionesReglas.Rol.allCases { UserDefaults.standard.removeObject(forKey: PestanaAgente.recuerdo(r)) }
+        for t in SesionesAgentes.shared.pestanas.values { t.fotos = [] }   // las miniaturas se van con la sesión
         AlmacenAgentes.shared.borrar(fin)
     }
 }
@@ -940,6 +966,30 @@ final class SesionesAgentes: ObservableObject {
         }
     }
     func refrescar() { programar(0.1) }
+
+    /// Navegar a mano (Hub glosario): Juan toma la pestaña (escribe en su barra) y el Hub no le da pasos a ese agente hasta
+    /// que la suelta («Que siga») o pasan 8 min. Al soltarla va el sitio donde la dejó (nunca la dirección completa al
+    /// estado del Hub: el Hub se queda solo con el sitio).
+    @Published private(set) var aMano: Set<SesionesReglas.Rol> = []
+    func mano(_ rol: SesionesReglas.Rol, _ si: Bool, url: String = "") {
+        guard !rol.pasos.isEmpty, si != aMano.contains(rol) else { return }
+        if si { aMano.insert(rol) } else { aMano.remove(rol) }
+        hub(["op": "mano", "rol": rol.rawValue, "si": si, "url": si ? "" : url]) { [weak self] j in
+            if let v = j?["vista"] as? [String: Any] { self?.vista = v }
+            self?.refrescar()
+        }
+    }
+    /// La Corrección de Juan (Hub glosario): lo que le dice a un agente llega como instrucción suya al contexto del pedido.
+    /// fin: si llegó y la frase para Juan (o el motivo del no).
+    func corregir(_ rol: SesionesReglas.Rol, _ texto: String, _ fin: @escaping (_ ok: Bool, _ frase: String) -> Void) {
+        hub(["op": "corregir", "rol": rol.rawValue, "texto": texto]) { [weak self] j in
+            guard let j else { fin(false, "Sin conexión con el Hub: prueba otra vez."); return }
+            let ok = (j["ok"] as? Bool) == true
+            if let v = j["vista"] as? [String: Any] { self?.vista = v }
+            fin(ok, ok ? ((j["que"] as? String) ?? "Se lo dije.") : ((j["error"] as? String) ?? "No se pudo."))
+            if ok { self?.refrescar() }
+        }
+    }
 
     /// El arranque rápido (Hub Decisión 079; Juan, 17-dic-2026: «que si le hacemos un pedido se ponga a trabajar muy
     /// rápido»): si el Hub dice que hay un pedido sin primer turno (vista.mapa.arrancar), lo pide ya, una vez por minuto,

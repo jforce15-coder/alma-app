@@ -1,13 +1,18 @@
 import SwiftUI
 
 /// El Mapa del Coordinador (Hub Decisión 079; Juan eligió «C · Carril» el 14-dic-2026, registro pjmxmayhmb134; 17-dic-2026:
-/// «que se mire el coordinador como destello, que se mire cómo le manda información a uno de los buscadores o al navegador»):
-/// arriba el Coordinador como destello naranja que flota con sus decisiones; debajo tres filas (1 Buscador, 2 Navegador,
-/// 3 Revisor) de 4 pantallas cada una. Los destellos viajan por los caminos con los datos reales del latido
-/// (Los4MapaReglas.envios): naranja del Coordinador a cada fila, verde del Buscador al Navegador y azul del
-/// Navegador al Revisor; uno coral de Alma al Coordinador cuando le pasa lo privado (Hub Decisión 080). Un toque abre esa
-/// pantalla en grande; si Los 4 necesitan a Juan, arriba sale la banda con «Ir a esa pantalla». Las reglas son las de
-/// js/alma-cuatro-mapa.js del Hub. Decisión 079 (docs/decisiones/079-mapa-del-coordinador.md, Hub)
+/// «que se mire el coordinador como destello, que se mire cómo le manda información a uno de los buscadores o al navegador»),
+/// con el diseño de Lo que pienso (Juan, 17-dic-2026: «el diseño de esta pantalla también va en línea con el diseño (Lo que
+/// pienso): las burbujas flotando y el background de la pantalla de inicio de fondo»): sobre el cielo del inicio, velado,
+/// burbujas de vidrio claro que flotan, cada una con el destello del agente a la izquierda y su chip de estado («EN CURSO»,
+/// «TE ESPERA», «LISTO») a la derecha. Arriba el Coordinador con sus decisiones; debajo el Buscador (1), el Navegador (2) y
+/// el Revisor (3), cada uno con las miniaturas de las páginas que abrió su pestaña (fotos de verdad; sin fotos, ningún
+/// cuadro) y sus partes del plan. Los destellos viajan por los caminos con los datos reales del latido
+/// (Los4MapaReglas.envios): naranja del Coordinador a cada uno, verde del Buscador al Navegador y azul del Navegador al
+/// Revisor; uno coral de Alma (la roca oficial, RocaAlma) al Coordinador cuando le pasa lo privado (Hub Decisión 080).
+/// Arriba de todo, si alguien necesita a Juan, la burbuja del aviso dice qué, el trámite, el monto y el sitio, y su botón
+/// abre esa pestaña (Los4PantallaReglas.primero). Las reglas: js/alma-cuatro-mapa.js del Hub y Los4PantallaReglas.
+/// Decisión 079 (docs/decisiones/079-mapa-del-coordinador.md, Hub)
 struct Los4MapaVista: View {
     let vista: [String: Any]
     let esPad: Bool
@@ -16,62 +21,37 @@ struct Los4MapaVista: View {
     @Environment(\.accessibilityReduceMotion) private var quieto
     @State private var vuelos: [Vuelo] = []
     @State private var antes: [String: Any]?
-    @State private var despues = ""   // la frase de la banda que Juan dejó para después
+    @State private var despues = ""   // el aviso que Juan dejó para después (su clave)
 
     struct Vuelo: Identifiable { let id = UUID(); let k: String; let desde: Date }
     private typealias M = Los4MapaReglas
+    private typealias P = Los4PantallaReglas
     private static let dura: TimeInterval = 1.1
     private let filas: [SesionesReglas.Rol] = [.buscador, .navegador, .revisor]
 
-    /// Dónde va cada cosa (un solo cálculo para dibujar y para los destellos).
-    private struct Lugares {
-        let w: CGFloat, h: CGFloat, arriba: CGFloat, fila: CGFloat
-        init(_ s: CGSize, esPad: Bool) {
-            w = s.width; h = s.height; arriba = esPad ? 170 : 132
-            fila = max(110, (s.height - arriba - 8) / 3)
-        }
-        var gx: CGFloat { 26 }
-        var coord: CGPoint { CGPoint(x: w / 2, y: 40) }
-        var alma: CGPoint { CGPoint(x: 30, y: 22) }
-        func chispa(_ i: Int) -> CGPoint { CGPoint(x: gx, y: arriba + fila * CGFloat(i) + 16) }
-        func arribaDe(_ i: Int) -> CGFloat { arriba + fila * CGFloat(i) }
-        /// El camino de un destello: inicio, control y fin de una curva.
-        func camino(_ k: String) -> (CGPoint, CGPoint, CGPoint)? {
-            let c = CGPoint(x: coord.x, y: coord.y + 22)
-            switch k {
-            case "a-c": return (alma, CGPoint(x: (alma.x + c.x) / 2, y: alma.y), CGPoint(x: coord.x - 26, y: coord.y))
-            case "c-buscador": return (c, CGPoint(x: gx, y: c.y), chispa(0))
-            case "c-navegador": return (c, CGPoint(x: gx + 20, y: c.y + 40), chispa(1))
-            case "c-revisor": return (c, CGPoint(x: gx + 40, y: c.y + 80), chispa(2))
-            case "b-n": let a = chispa(0), b = chispa(1); return (a, CGPoint(x: a.x - 14, y: (a.y + b.y) / 2), b)
-            case "n-r": let a = chispa(1), b = chispa(2); return (a, CGPoint(x: a.x - 14, y: (a.y + b.y) / 2), b)
-            default: return nil
-            }
-        }
-        static func punto(_ c: (CGPoint, CGPoint, CGPoint), _ t: CGFloat) -> CGPoint {
-            let u = 1 - t
-            return CGPoint(x: u * u * c.0.x + 2 * u * t * c.1.x + t * t * c.2.x, y: u * u * c.0.y + 2 * u * t * c.1.y + t * t * c.2.y)
-        }
-    }
-
     var body: some View {
-        GeometryReader { g in
-            let L = Lugares(g.size, esPad: esPad)
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.55))
-                caminos(L)
-                coordinador(L)
-                ForEach(Array(filas.enumerated()), id: \.offset) { i, rol in fila(rol, i, L) }
-                if !vuelos.isEmpty { destellos(L) }
-                banda.padding(10)
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 12) {
+                if let a = aviso { banda(a).transition(.move(edge: .top).combined(with: .opacity)) }
+                Los4Estilo.seccion("El Coordinador")
+                coordinador
+                Los4Estilo.seccion("Sus pestañas").padding(.top, 4)
+                ForEach(Array(filas.enumerated()), id: \.offset) { i, rol in burbuja(rol, i) }
             }
+            .padding(.horizontal, 16).padding(.bottom, 28)
+            .frame(maxWidth: esPad ? 680 : .infinity)
+            .frame(maxWidth: .infinity)
+            // los caminos van detrás de las burbujas (se ven entre una y otra); los destellos, encima
+            .backgroundPreferenceValue(PuntosLos4.self) { pts in GeometryReader { g in caminos(pts, g) } }
+            .overlayPreferenceValue(PuntosLos4.self) { pts in GeometryReader { g in if !vuelos.isEmpty { destellos(pts, g) } } }
         }
-        .environment(\.colorScheme, .light)
+        .animation(quieto ? nil : .spring(response: 0.4, dampingFraction: 0.86), value: aviso?.clave ?? "")
         .onAppear { antes = vista }
         .onChange(of: firma) { _, _ in recibir() }
     }
 
-    /// Lo que cambia en el mapa (para saber cuándo mirar si hay destellos nuevos).
+    // MARK: - Lo que cambia (para los destellos)
+
     private var firma: String {
         guard let m = M.mapa(vista) else { return "" }
         let o: [String: Any] = ["p": m["pedido"] as? String ?? "", "a": (m["alma"] as? [Any])?.count ?? 0, "x": m["partes"] as? [Any] ?? []]
@@ -91,35 +71,63 @@ struct Los4MapaVista: View {
         }
     }
 
-    // MARK: - Los caminos y los destellos
+    // MARK: - Los caminos y los destellos (entre los destellos de cada burbuja)
 
-    private func caminos(_ L: Lugares) -> some View {
-        Canvas { gc, _ in
+    /// El camino de un destello: inicio, control y fin de una curva que sale por la izquierda de las burbujas.
+    private func camino(_ k: String, _ p: [String: CGPoint]) -> (CGPoint, CGPoint, CGPoint)? {
+        func curva(_ a: CGPoint?, _ b: CGPoint?, _ lado: CGFloat) -> (CGPoint, CGPoint, CGPoint)? {
+            guard let a, let b else { return nil }
+            return (a, CGPoint(x: min(a.x, b.x) - lado, y: (a.y + b.y) / 2), b)
+        }
+        switch k {
+        case "a-c": return curva(p["alma"], p["coordinador"], 6)
+        case "c-buscador": return curva(p["coordinador"], p["buscador"], 10)
+        case "c-navegador": return curva(p["coordinador"], p["navegador"], 16)
+        case "c-revisor": return curva(p["coordinador"], p["revisor"], 22)
+        case "b-n": return curva(p["buscador"], p["navegador"], 8)
+        case "n-r": return curva(p["navegador"], p["revisor"], 8)
+        default: return nil
+        }
+    }
+    private static func punto(_ c: (CGPoint, CGPoint, CGPoint), _ t: CGFloat) -> CGPoint {
+        let u = 1 - t
+        return CGPoint(x: u * u * c.0.x + 2 * u * t * c.1.x + t * t * c.2.x, y: u * u * c.0.y + 2 * u * t * c.1.y + t * t * c.2.y)
+    }
+    private func resueltos(_ pts: [String: Anchor<CGPoint>], _ g: GeometryProxy) -> [String: CGPoint] {
+        var o: [String: CGPoint] = [:]
+        for (k, a) in pts { o[k] = g[a] }
+        return o
+    }
+
+    private func caminos(_ pts: [String: Anchor<CGPoint>], _ g: GeometryProxy) -> some View {
+        let p = resueltos(pts, g)
+        return Canvas { gc, _ in
             for (k, col) in [("a-c", Color.almaCoral), ("c-buscador", color(.coordinador)), ("c-navegador", color(.coordinador)),
                              ("c-revisor", color(.coordinador)), ("b-n", color(.buscador)), ("n-r", color(.navegador))] {
-                guard let c = L.camino(k) else { continue }
-                var p = Path(); p.move(to: c.0); p.addQuadCurve(to: c.2, control: c.1)
-                gc.stroke(p, with: .color(col.opacity(0.35)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [3, 5]))
+                guard let c = camino(k, p) else { continue }
+                var path = Path(); path.move(to: c.0); path.addQuadCurve(to: c.2, control: c.1)
+                gc.stroke(path, with: .color(col.opacity(0.45)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [3, 5]))
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    private func destellos(_ L: Lugares) -> some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
+    private func destellos(_ pts: [String: Anchor<CGPoint>], _ g: GeometryProxy) -> some View {
+        let p = resueltos(pts, g)
+        return TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
             Canvas { gc, _ in
                 for v in vuelos {
                     let t = ctx.date.timeIntervalSince(v.desde) / Self.dura
-                    guard t >= 0, t <= 1, let c = L.camino(v.k) else { continue }
+                    guard t >= 0, t <= 1, let c = camino(v.k, p) else { continue }
                     let e = CGFloat(1 - pow(1 - t, 3))   // sale rápido y llega suave
-                    let p = Lugares.punto(c, e)
+                    let q = Self.punto(c, e)
                     let col = tono(v.k)
                     gc.drawLayer { l in
                         l.addFilter(.blur(radius: 6))
-                        l.fill(Path(ellipseIn: CGRect(x: p.x - 11, y: p.y - 11, width: 22, height: 22)), with: .color(col.opacity(0.75)))
+                        l.fill(Path(ellipseIn: CGRect(x: q.x - 11, y: q.y - 11, width: 22, height: 22)), with: .color(col.opacity(0.75)))
                     }
-                    gc.fill(Path(ellipseIn: CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8)), with: .color(.white))
+                    gc.fill(Path(ellipseIn: CGRect(x: q.x - 4, y: q.y - 4, width: 8, height: 8)), with: .color(.white))
                 }
             }
         }
@@ -136,128 +144,248 @@ struct Los4MapaVista: View {
         }
     }
 
-    // MARK: - El Coordinador (arriba)
+    // MARK: - El aviso (lo que necesita a Juan)
 
-    private func coordinador(_ L: Lugares) -> some View {
+    private var aviso: P.Aviso? {
+        guard let a = P.primero(vista), a.clave != despues else { return nil }
+        return a
+    }
+
+    private func banda(_ a: P.Aviso) -> some View {
+        let quien = SesionesReglas.Rol(rawValue: a.rol) ?? .coordinador
+        let destino = SesionesReglas.Rol(rawValue: a.destino) ?? quien
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                ChispaCuatro(rol: quien, lado: 30)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(quien.nombre) · \(a.titulo)").font(Los4Estilo.letra(15, .semibold))
+                    if !a.detalle.isEmpty {
+                        Text(a.detalle).font(Los4Estilo.letra(13, .medium)).foregroundStyle(Los4Estilo.suave).lineLimit(3)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 10) {
+                Button { abrir(destino) } label: {
+                    Text(a.boton).font(Los4Estilo.letra(14, .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 16).frame(height: 40).background(Capsule().fill(Tema.color(TemaReglas.rellenoConLetra(TemaReglas.coral))))
+                }
+                .accessibilityLabel(a.boton + " del " + destino.nombre)
+                Button { despues = a.clave } label: {
+                    Text("Después").font(Los4Estilo.letra(14, .medium)).foregroundStyle(Color.almaTinta)
+                        .padding(.horizontal, 16).frame(height: 40).background(Capsule().fill(Color.almaTinta.opacity(0.08)))
+                }
+            }
+        }
+        .foregroundStyle(Color.almaTinta)
+        .modifier(Burbuja(borde: Color.almaCoral.opacity(0.85)))
+        .accessibilityElement(children: .contain)
+    }
+
+    // MARK: - El Coordinador
+
+    private var coordinador: some View {
         let c = M.coord(vista)
         let dec = M.decisiones(vista, esPad: esPad)
-        return ZStack(alignment: .topLeading) {
-            Text("Alma").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.almaTinta.opacity(0.75))
-                .padding(.horizontal, 8).padding(.vertical, 3).background(Capsule().fill(Color.almaCoral.opacity(0.18)))
-                .position(L.alma)
-            VStack(spacing: 4) {
-                ChispaCuatro(rol: .coordinador, lado: esPad ? 56 : 44)
+        let a = M.agente(vista, "coordinador")
+        let chip = c.piensa ? P.Chip(texto: "PENSANDO", tono: .curso) : c.quieto ? P.chip(a) : P.Chip(texto: "REPARTE", tono: .curso)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                ChispaCuatro(rol: .coordinador, lado: 34)
                     .scaleEffect(c.piensa && !quieto ? 1.12 : 1)
                     .animation(quieto ? nil : .easeInOut(duration: 1.2).repeatForever(autoreverses: true), value: c.piensa)
-                Text("Coordinador").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.almaTinta)
-                Text(c.texto).font(.system(size: 13)).foregroundStyle(Color.almaTinta.opacity(0.75)).lineLimit(1)
-                ForEach(Array(dec.enumerated()), id: \.offset) { _, d in
-                    Text((d.alma ? "De Alma · " : "→ ") + d.t).font(.system(size: 12)).lineLimit(1)
-                        .foregroundStyle(Color.almaTinta.opacity(0.7))
+                    .anchorPreference(key: PuntosLos4.self, value: .center) { ["coordinador": $0] }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Coordinador").font(Los4Estilo.letra(15, .semibold))
+                    Text(c.texto).font(Los4Estilo.letra(12.5, .medium)).foregroundStyle(Los4Estilo.suave).lineLimit(2)
                 }
+                Spacer(minLength: 4)
+                ChipLos4(chip: chip)
             }
-            .frame(width: max(160, min(L.w - 120, 520)))
-            .position(x: L.coord.x, y: L.coord.y + (esPad ? 52 : 36))
-            .contentShape(Rectangle())
-            .onTapGesture { abrir(.coordinador) }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Coordinador: \(c.texto)")
-            .accessibilityAddTraits(.isButton)
-        }
-        .frame(width: L.w, height: L.arriba)
-    }
-
-    // MARK: - Una fila de 4 pantallas
-
-    private func fila(_ rol: SesionesReglas.Rol, _ i: Int, _ L: Lugares) -> some View {
-        let a = M.agente(vista, rol.rawValue)
-        let ps = M.pantallas(vista, rol: rol.rawValue)
-        let viva = ps.firstIndex { $0.e == .trabaja }
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                ChispaCuatro(rol: rol, lado: 22)
-                Text("\(i + 1) · \(rol.nombre)").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.almaTinta)
-                Text(M.ahora(a)).font(.system(size: 12)).foregroundStyle(Color.almaTinta.opacity(0.7)).lineLimit(1)
-            }
-            .padding(.leading, L.gx - 11)
-            HStack(spacing: 8) {
-                ForEach(Array(ps.enumerated()), id: \.offset) { k, p in
-                    mini(p, rol, viva: k == viva).onTapGesture { abrir(rol) }
-                }
-            }
-            .padding(.leading, L.gx + 20).padding(.trailing, 12)
-        }
-        .frame(width: L.w, height: L.fila - 6, alignment: .topLeading)
-        .offset(y: L.arribaDe(i) + 2)
-    }
-
-    @ViewBuilder
-    private func mini(_ p: M.Pantalla, _ rol: SesionesReglas.Rol, viva: Bool) -> some View {
-        let borde: Color = p.e == .toca ? .almaCoral : p.e == .trabaja ? color(rol) : Color.almaTinta.opacity(p.e == .vacia ? 0.12 : 0.22)
-        ZStack(alignment: .bottomLeading) {
-            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(p.e == .vacia ? 0.35 : 0.92))
-            if viva, let tab = agentes.pestana(rol) {
-                PestanaViva(tab: tab, lugar: .tarjeta).allowsHitTesting(false)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            if p.e != .vacia {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        if p.e == .listo { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(red: 0.24, green: 0.42, blue: 0.32)) }
-                        if p.e == .toca { Image(systemName: "hand.raised.fill").foregroundStyle(Color.almaCoral) }
-                        Text(p.sitio).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+            if !dec.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(Array(dec.enumerated()), id: \.offset) { _, d in
+                        HStack(spacing: 6) {
+                            if d.alma {
+                                // lo que Alma les pasó: la roca oficial, de donde sale su destello
+                                RocaAlma(diametro: 18, fija: true).frame(width: 18, height: 18)
+                                    .anchorPreference(key: PuntosLos4.self, value: .center) { ["alma": $0] }
+                                Text("De Alma · " + d.t)
+                            } else {
+                                Image(systemName: "arrow.turn.down.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Los4Estilo.suave)
+                                Text(d.t)
+                            }
+                        }
+                        .font(Los4Estilo.letra(12, .medium)).foregroundStyle(Color.almaTinta.opacity(0.8)).lineLimit(1)
                     }
-                    .font(.system(size: 10))
-                    Text(p.titulo).font(.system(size: 11)).lineLimit(viva ? 1 : 3)
                 }
-                .foregroundStyle(Color.almaTinta)
-                .padding(6).frame(maxWidth: .infinity, alignment: .leading)
-                .background(viva ? Color.white.opacity(0.94) : Color.clear)
+                .padding(.leading, 46)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .stroke(borde, style: StrokeStyle(lineWidth: p.e == .trabaja || p.e == .toca ? 2 : 1, dash: p.e == .cola || p.e == .vacia ? [4, 4] : [])))
+        .foregroundStyle(Color.almaTinta)
+        .modifier(Burbuja(borde: nil))
         .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(p.e == .vacia ? "\(rol.nombre): pantalla libre" : "\(rol.nombre): \(p.titulo)")
+        .onTapGesture { abrir(.coordinador) }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Coordinador: \(c.texto)")
         .accessibilityAddTraits(.isButton)
     }
 
-    // MARK: - La banda «te toca a ti»
+    // MARK: - Uno de Los 4 con su pestaña
 
-    /// Quién necesita a Juan primero y su frase (nil si nadie, o si Juan dejó esa misma frase para después).
-    private var necesita: (rol: SesionesReglas.Rol, frase: String)? {
-        let todos: [SesionesReglas.Rol] = [.coordinador] + filas
-        for r in todos {
-            let f = M.necesita(M.agente(vista, r.rawValue))
-            if !f.isEmpty { return f == despues ? nil : (rol: r, frase: f) }
-        }
-        return nil
-    }
-
-    @ViewBuilder
-    private var banda: some View {
-        if let n = necesita {
-            let quien = n.rol, frase = n.frase
-            VStack(alignment: .leading, spacing: 8) {
-                Text("\(quien.nombre) · \(frase)").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.almaTinta)
-                HStack(spacing: 10) {
-                    Button("Ir a esa pantalla") { abrir(quien) }
-                        .buttonStyle(.borderedProminent).tint(Tema.color(TemaReglas.rellenoConLetra(TemaReglas.coral)))
-                    Button("Después") { despues = frase }.buttonStyle(.bordered).tint(Color.almaTinta)
+    private func burbuja(_ rol: SesionesReglas.Rol, _ i: Int) -> some View {
+        let a = M.agente(vista, rol.rawValue)
+        let partes = M.pantallas(vista, rol: rol.rawValue).filter { $0.e != .vacia }
+        let deJuan = P.aviso(vista, rol: rol.rawValue) != nil
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                ChispaCuatro(rol: rol, lado: 30)
+                    .anchorPreference(key: PuntosLos4.self, value: .center) { [rol.rawValue: $0] }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(i + 1) · \(rol.nombre)").font(Los4Estilo.letra(15, .semibold))
+                    Text(M.ahora(a)).font(Los4Estilo.letra(12.5, .medium)).foregroundStyle(Los4Estilo.suave).lineLimit(2)
+                }
+                Spacer(minLength: 4)
+                ChipLos4(chip: P.chip(a))
+            }
+            if let tab = agentes.pestanas[rol] {
+                MiniaturasLos4(tab: tab, color: color(rol), viva: (a?["estado"] as? String) == "trabajando" || (a?["corriendo"] as? Bool) == true,
+                               cupo: P.fotosVisibles(esPad: esPad), alto: esPad ? 118 : 88)
+            }
+            if !partes.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(partes.prefix(esPad ? 4 : 3).enumerated()), id: \.offset) { _, p in parte(p, rol) }
                 }
             }
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.97)))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.almaCoral.opacity(0.8), lineWidth: 2))
-            .transition(.move(edge: .top).combined(with: .opacity))
+        }
+        .foregroundStyle(Color.almaTinta)
+        .modifier(Burbuja(borde: deJuan ? Color.almaCoral.opacity(0.8) : nil))
+        .contentShape(Rectangle())
+        .onTapGesture { abrir(rol) }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(rol.nombre): \(M.ahora(a))")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private func parte(_ p: M.Pantalla, _ rol: SesionesReglas.Rol) -> some View {
+        HStack(spacing: 8) {
+            Group {
+                switch p.e {
+                case .listo: Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(red: 0.24, green: 0.42, blue: 0.32))
+                case .toca: Image(systemName: "hand.raised.fill").foregroundStyle(Color.almaCoral)
+                case .trabaja: PuntoQueLate(color: color(rol))
+                default: Circle().stroke(Color.almaTinta.opacity(0.4), lineWidth: 1.2).frame(width: 9, height: 9)
+                }
+            }
+            .font(.system(size: 12)).frame(width: 16, height: 16)
+            Text(p.titulo).font(Los4Estilo.letra(12.5, p.e == .trabaja || p.e == .toca ? .semibold : .medium))
+                .foregroundStyle(Color.almaTinta.opacity(p.e == .listo ? 0.6 : 0.9)).lineLimit(1)
+            Spacer(minLength: 0)
         }
     }
 
     private func color(_ rol: SesionesReglas.Rol) -> Color {
         let h = rol.colorHex
         return Color(red: Double((h >> 16) & 0xFF) / 255, green: Double((h >> 8) & 0xFF) / 255, blue: Double(h & 0xFF) / 255)
+    }
+}
+
+/// Dónde está el destello de cada uno (y la roca de Alma): para dibujar los caminos y que los destellos viajen entre ellos.
+struct PuntosLos4: PreferenceKey {
+    static var defaultValue: [String: Anchor<CGPoint>] = [:]
+    static func reduce(value: inout [String: Anchor<CGPoint>], nextValue: () -> [String: Anchor<CGPoint>]) {
+        value.merge(nextValue()) { $1 }
+    }
+}
+
+/// Las miniaturas de una pestaña: la foto de sus últimas páginas (PestanaAgente.fotos), de la más nueva a la más vieja,
+/// con su sitio abajo. La primera lleva el color del agente si está trabajando. Sin fotos no se dibuja nada (Juan: «si no
+/// está en uso algún navegador… quitar el cuadro»).
+struct MiniaturasLos4: View {
+    @ObservedObject var tab: PestanaAgente
+    let color: Color
+    let viva: Bool
+    let cupo: Int
+    let alto: CGFloat
+    var body: some View {
+        let fotos = Array(tab.fotos.prefix(cupo))
+        if !fotos.isEmpty {
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(Array(fotos.enumerated()), id: \.element.id) { k, f in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Image(uiImage: f.imagen).resizable().aspectRatio(contentMode: .fill)
+                            .frame(maxWidth: .infinity).frame(height: alto, alignment: .top).clipped()
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(k == 0 && viva ? color : Color.white.opacity(0.9), lineWidth: k == 0 && viva ? 2 : 1))
+                            .shadow(color: Color.black.opacity(0.12), radius: 6, y: 3)
+                        Text(f.sitio).font(Los4Estilo.letra(10, .semibold)).foregroundStyle(Los4Estilo.suave).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Página de " + f.sitio)
+                }
+                // los lugares libres no se dibujan: solo guardan el ancho para que las fotos no se estiren
+                ForEach(fotos.count..<cupo, id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+            }
+        }
+    }
+}
+
+/// El chip de estado de una burbuja (como «EN CURSO» y «LISTO» de Lo que pienso).
+struct ChipLos4: View {
+    let chip: Los4PantallaReglas.Chip
+    var body: some View {
+        Text(chip.texto).font(Los4Estilo.letra(10, .semibold)).kerning(1.2).foregroundStyle(ChipLos4.letra(chip.tono))
+            .padding(.horizontal, 10).padding(.vertical, 6).background(Capsule().fill(ChipLos4.fondo(chip.tono)))
+            .fixedSize()
+            .accessibilityLabel(chip.texto.capitalized)
+    }
+}
+
+extension ChipLos4 {
+    /// Los tonos de Lo que pienso: en curso durazno, te espera coral suave, listo y libre arena.
+    static func fondo(_ t: Los4PantallaReglas.Tono) -> Color {
+        switch t {
+        case .curso: return Color(red: 0xF7 / 255, green: 0xE3 / 255, blue: 0xD4 / 255)
+        case .espera: return Color(red: 0xF2 / 255, green: 0xDA / 255, blue: 0xD5 / 255)
+        case .listo, .quieto: return Color(red: 0xEF / 255, green: 0xEA / 255, blue: 0xE4 / 255)
+        }
+    }
+    static func letra(_ t: Los4PantallaReglas.Tono) -> Color {
+        switch t {
+        case .curso: return Color(red: 0x9A / 255, green: 0x4A / 255, blue: 0x22 / 255)
+        case .espera: return Color(red: 0x9E / 255, green: 0x33 / 255, blue: 0x26 / 255)
+        case .listo, .quieto: return Color(red: 0x55 / 255, green: 0x52 / 255, blue: 0x4F / 255)
+        }
+    }
+}
+
+/// La burbuja de vidrio claro de Lo que pienso: flota sobre el cielo velado (sombra suave, filo de luz).
+struct Burbuja: ViewModifier {
+    let borde: Color?
+    func body(content: Content) -> some View {
+        content
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.ultraThinMaterial)
+                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(red: 0xFA / 255, green: 0xF8 / 255, blue: 0xF6 / 255).opacity(0.82)))
+            )
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(borde ?? Color.white.opacity(0.7), lineWidth: borde == nil ? 0.5 : 2))
+            .shadow(color: Color(red: 0.2, green: 0.12, blue: 0.12).opacity(0.28), radius: 20, y: 12)
+            .environment(\.colorScheme, .light)
+    }
+}
+
+/// La letra y las etiquetas de Lo que pienso (Montserrat; los títulos en la serif del tema).
+enum Los4Estilo {
+    static let suave = Color(red: 0x6F / 255, green: 0x68 / 255, blue: 0x67 / 255)
+    static func letra(_ tam: CGFloat, _ peso: Font.Weight = .regular) -> Font { Font.custom(TemaReglas.sans, size: tam).weight(peso) }
+    static func titulo(_ tam: CGFloat) -> Font { Font.custom(TemaReglas.serif, size: tam).weight(.medium) }
+    /// «EN PROCESO», «CON RESULTADO»: mayúsculas espaciadas, claras sobre el cielo.
+    static func seccion(_ t: String) -> some View {
+        Text(t.uppercased()).font(letra(10.5, .semibold)).kerning(2).foregroundStyle(Color.white.opacity(0.88))
+            .padding(.leading, 6).accessibilityAddTraits(.isHeader)
     }
 }
