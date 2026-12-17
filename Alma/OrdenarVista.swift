@@ -871,12 +871,12 @@ final class EscenaOrdenar: ObservableObject {
         return LosCuatroIslaReglas.espera(of.indice, t: reloj, semilla: semilla4, suave: suave, paso: ipad && !g.adentro ? N.ipadPaso : N.orejaPaso)
     }
 
-    /// Uno de Los 4 descansando en la fila de los semáforos, al lado de la isla (Hub Decisión 087): el círculo sólido de 12 pt
-    /// (LosCuatroIsla.semaforo), nítido y quieto, sin la Espera viva que lo encoge. Si la regla de reposo dice que no se ven
-    /// (LosCuatroIslaReglas.mostrarEnReposo), no se pinta.
-    private func semaforo4(_ gc: inout GraphicsContext, _ of: ER.Oficio, en p: ER.P, trabaja: Bool, quieto: Bool) {
+    /// Uno de Los 4 descansando en la fila de los semáforos, al lado de la isla (Hub Decisión 087): su mini universo con la
+    /// chispa de siempre, con su nube de 12 pt (LosCuatroIsla.enFila), nítido, encendido y en su sitio, sin la Espera viva que
+    /// lo encoge. Si la regla de reposo dice que no se ven (LosCuatroIslaReglas.mostrarEnReposo), no se pinta.
+    private func fila4(_ gc: inout GraphicsContext, _ of: ER.Oficio, en p: ER.P, trabaja: Bool, quieto: Bool) {
         guard LosCuatroIslaReglas.mostrarEnReposo(trabajando: trabaja, teToca: false) else { return }
-        LosCuatroIsla.semaforo(&gc, of.indice, en: CGPoint(x: p.x, y: p.y), t: reloj, quieto: quieto)
+        LosCuatroIsla.enFila(&gc, of.indice, en: CGPoint(x: p.x, y: p.y), claro: true, t: reloj, quieto: quieto)
     }
 
     /// Uno de Los 4, pintado con la pieza común (LosCuatroIsla.punto): en casa chiquito (su tamaño de reposo) y con la Espera
@@ -893,7 +893,7 @@ final class EscenaOrdenar: ObservableObject {
                 c.opacity = 0.45
             }
             if !trabaja {
-                if g.enFila { semaforo4(&gc, of, en: p, trabaja: trabaja, quieto: true); return }
+                if g.enFila { fila4(&gc, of, en: p, trabaja: trabaja, quieto: true); return }
                 let e = espera4(of, g, suave: true)
                 LosCuatroIsla.punto(&c, of.indice, en: CGPoint(x: p.x + e.x, y: p.y + e.y), escala: LosCuatroIslaReglas.Num.reposo * e.escala, estira: e.estira, rumbo: e.rumbo, claro: true, t: reloj, quieto: quieto)
                 return
@@ -913,7 +913,7 @@ final class EscenaOrdenar: ObservableObject {
             e.stroke(linea, with: .color(Self.color(of)), style: StrokeStyle(lineWidth: 5, lineCap: .round))
         }
         if dd.enCasa {
-            if g.enFila { semaforo4(&gc, of, en: ER.P(dd.m.x, dd.m.y), trabaja: trabaja, quieto: quieto); return }
+            if g.enFila { fila4(&gc, of, en: ER.P(dd.m.x, dd.m.y), trabaja: trabaja, quieto: quieto); return }
             let e = espera4(of, g, suave: false)
             LosCuatroIsla.punto(&gc, of.indice, en: CGPoint(x: dd.m.x + e.x, y: dd.m.y + e.y), escala: dd.escala * e.escala, latido: latido4[i], estira: e.estira, rumbo: e.rumbo, claro: true, t: reloj, quieto: quieto)
             return

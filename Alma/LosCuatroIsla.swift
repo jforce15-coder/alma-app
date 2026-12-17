@@ -79,19 +79,22 @@ enum LosCuatroIsla {
     }
 
     /// Uno de Los 4 descansando en la fila al lado de la isla (Hub Decisión 087, docs/decisiones/087-los-4-del-tamano-de-los-
-    /// semaforos.md): como los botones de ventana de Apple, un círculo SÓLIDO de su color de LosCuatroIslaReglas.Semaforo.punto
-    /// (12 pt), nítido (sin partículas, resplandor, desenfoque ni vidrio), con el filo fino y oscuro de los de Apple y opacidad
-    /// 1 encendido; apagado, tenue. El estado se lee en su aro (LosCuatroIslaReglas.Aro): trabajando, de su color; trabado,
-    /// ámbar quieto; «te toca a ti», durazno que late (con quieto, sin latido). Sin texto: las palabras son para VoiceOver.
-    static func semaforo(_ gc: inout GraphicsContext, _ i: Int, en c: CGPoint, aro: LosCuatroIslaReglas.Aro = .ninguno, encendido: Bool = true, t: Double = 0, quieto: Bool = false) {
+    /// semaforos.md): SU DIBUJO DE SIEMPRE, el mini universo con la chispa (punto: su resplandor, su nube de partículas que
+    /// giran y titilan, su núcleo y la estrella, con su borde de partículas encendido como en la fila del Hub), escalado para
+    /// que su nube mida LosCuatroIslaReglas.Semaforo.punto (12 pt; Semaforo.chispa). Juan, 17-dic-2026, cuando se cambió por
+    /// un círculo sólido: «ya no son destellos ni son galaxias como lo habíamos diseñado con partículas, sino que ahora son
+    /// círculos y no es lo que habíamos pedido… Lo que cambiamos fue únicamente funcionalidad y visibilidad y comportamiento».
+    /// Nítido y encendido: opacidad 1 encendido (apagado, tenue), sin desenfoque; claro: sobre lo claro, su tono hondo. El
+    /// estado se lee en su aro (LosCuatroIslaReglas.Aro): trabajando, de su color; trabado, ámbar quieto; «te toca a ti»,
+    /// durazno que late (con quieto, sin latido). Sin texto: las palabras son para VoiceOver.
+    static func enFila(_ gc: inout GraphicsContext, _ i: Int, en c: CGPoint, aro: LosCuatroIslaReglas.Aro = .ninguno, encendido: Bool = true, claro: Bool = true, t: Double = 0, quieto: Bool = false) {
         let S = LosCuatroIslaReglas.Semaforo.self, A = LosCuatroIslaReglas.Aro.self
         let k = max(0, min(colores.count - 1, i)), r = S.punto / 2
         let cx = Double(c.x), cy = Double(c.y)
         func circulo(_ rr: Double) -> Path { Path(ellipseIn: CGRect(x: cx - rr, y: cy - rr, width: rr * 2, height: rr * 2)) }
         var g = gc
         g.opacity = encendido ? 1 : A.tenue
-        g.fill(circulo(r), with: .color(Color(hex: colores[k])))
-        g.stroke(circulo(r - 0.5), with: .color(Color.black.opacity(A.filo)), lineWidth: 1)
+        punto(&g, k, en: c, escala: S.chispa, claro: claro, t: t, quieto: quieto, grande: true)
         let ra = r + A.aire - A.ancho / 2
         switch aro {
         case .ninguno: break
