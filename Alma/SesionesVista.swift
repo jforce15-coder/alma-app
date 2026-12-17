@@ -15,6 +15,8 @@ struct SesionesVista: View {
     @State private var arrastre: CGFloat = 0
     @State private var borrar: SesionesReglas.Rol?
     @State private var vaciar = false
+    @State private var parar = false              // «Parar» a Los 4 (pide confirmación)
+    @State private var paro: String?              // lo que dijo el Hub al parar
     @State private var bandeja = Bandeja.shared.archivos.count
     private let esPad = UIDevice.current.userInterfaceIdiom == .pad
 
@@ -41,6 +43,9 @@ struct SesionesVista: View {
         .confirmationDialog("¿Vaciar la bandeja del aparato?", isPresented: $vaciar, titleVisibility: .visible) {
             Button("Vaciar bandeja", role: .destructive) { Bandeja.shared.vaciar() }
         } message: { Text("Se borran los archivos que bajaron las pestañas (se vacía sola a las 24 h).") }
+        .confirmationDialog(Los4ToqueReglas.pararTitulo, isPresented: $parar, titleVisibility: .visible) {
+            Button("Parar a Los 4", role: .destructive) { agentes.parar { _, frase in paro = frase } }
+        } message: { Text(Los4ToqueReglas.pararMensaje) }
     }
 
     // MARK: - Arriba: el turno y la bandeja
@@ -49,10 +54,18 @@ struct SesionesVista: View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Los 4").font(.system(size: 22, weight: .semibold)).foregroundStyle(Color.almaTinta)
-                Text(SesionesReglas.textoConexion(agentes.conexion, trabajando: agentes.vista["trabajando"] as? String ?? "", error: agentes.errorHub))
+                Text(paro ?? SesionesReglas.textoConexion(agentes.conexion, trabajando: agentes.vista["trabajando"] as? String ?? "", error: agentes.errorHub))
                     .font(.system(size: 13)).foregroundStyle(Color.almaTinta.opacity(0.65)).lineLimit(1)
             }
             Spacer()
+            // «Parar» siempre a la vista mientras Los 4 trabajan (Find by ALMA; Los4ToqueReglas.puedeParar).
+            if Los4ToqueReglas.puedeParar(agentes.vista) {
+                Button { paro = nil; parar = true } label: {
+                    Label("Parar", systemImage: "stop.fill").font(.system(size: 14, weight: .semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 8).background(Capsule().fill(Color.white.opacity(0.7)))
+                }
+                .accessibilityLabel("Parar a Los 4")
+            }
             Button { vaciar = true } label: {
                 Label("\(bandeja)", systemImage: "tray.full").font(.system(size: 14, weight: .medium))
                     .padding(.horizontal, 12).padding(.vertical, 8).background(Capsule().fill(Color.white.opacity(0.7)))

@@ -203,7 +203,8 @@ enum NavegadorVozReglas {
         return ["google.", "bing.com", "duckduckgo.com", "search.yahoo.", "ecosia.org"].contains { h.hasPrefix($0) || h.contains("." + $0) }
     }
 
-    /// ¿Es un sitio oficial? .gob.es, .gob.gt, .gov, .gov.uk, .gouv.fr, .go.jp, europa.eu…
+    /// ¿Es un sitio oficial? .gob.es, .gob.gt, .gov, .gov.uk, .gouv.fr, .go.jp, europa.eu… Solo para ordenar resultados (gana
+    /// la terminación del gobierno). Si un sitio es seguro o no lo decide SitioSeguroReglas (Find by ALMA, Hub Decisión 097).
     static func oficial(_ dominio: String) -> Bool {
         let p = dominio.lowercased().split(separator: ".").map(String.init)
         guard p.count >= 2 else { return false }
