@@ -540,6 +540,18 @@ jobs:
           xcrun swiftc Alma/OrdenarReglas.swift Alma/CategoriasReglas.swift Pruebas/Categorias/main.swift -o /tmp/categorias
           /tmp/categorias
 
+      # Órdenes de voz de Ordenar (Hub specs/2026-12-17-ordenar-por-carpetas, T1; Juan, 17-dic-2026: «con su voz va a poder
+      # decir: la carpeta de trabajo le quiero llamar Spacio AM…»). Se entiende en el teléfono, sin modelo; el cambio entra por
+      # la única puerta (CategoriasGuardadas.cambiar) y nunca borra. Ordenar usa la Alma oficial (RocaAlma tal cual; Hub #1846
+      # «una sola cara»), nunca un dibujo propio.
+      - name: Probar Órdenes de voz
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'RocaAlma(diametro: d' Alma/OrdenFotosVista.swift && grep -q 'RocaOficialOrdenar(centro:' Alma/OrdenarVista.swift || { echo "::error file=Alma/OrdenFotosVista.swift::Ordenar muestra la Alma oficial (RocaAlma tal cual, RocaOficialOrdenar), nunca un dibujo propio (Juan, 17-dic-2026)."; exit 1; }
+          if grep -nE 'deleteAssets|removeItem|trashItem' Alma/OrdenVozReglas.swift Alma/OrdenFotosVista.swift; then echo "::error::Las órdenes de voz nunca borran: renombran, dividen o juntan por CategoriasGuardadas.cambiar."; exit 1; fi
+          xcrun swiftc Alma/OrdenarReglas.swift Alma/CategoriasReglas.swift Alma/OrdenVozReglas.swift Pruebas/OrdenVoz/main.swift -o /tmp/ordenvoz
+          /tmp/ordenvoz
+
       # Importar todas las coincidencias (T5 de «Ordenar por categorías»; Juan, 16-dic-2026: «…meter unas 5 fotos que
       # pertenezcan a esa categoría, y después debería tener un botón para importar todas las coincidencias»). Las huellas de
       # imagen se calculan solo en CoincidenciasFotos, con la miniatura que ya está en el teléfono; lo encontrado entra por la

@@ -185,5 +185,61 @@ revisa(leidoViejo != nil && leidoViejo!.traidas.isEmpty && leidoViejo!.noVan.isE
 let codImp = try! JSONEncoder().encode(qt.estado)
 revisa((try? JSONDecoder().decode(C.Estado.self, from: codImp)) == qt.estado, "lo traído y lo que no va se guardan y vuelven igual")
 
+// Ordenar por categorías que guías con la voz (Hub specs/2026-12-17-ordenar-por-carpetas, T1): Propuesta · Tuya, Dividir
+// (por años y en N), juntar, deshacer y Mi orden. Nada se borra: las fotos siguen siendo las mismas.
+let fam = [foto("a1", dia(2024, 2, 1), .personas), foto("a2", dia(2025, 7, 9), .personas), foto("a3", dia(2025, 8, 1), .personas),
+           foto("a4", nil, .personas), foto("b1", dia(2026, 1, 3), .comida)]
+let ef = C.meter(fam, en: C.Estado(), todas: true)
+let tj0 = C.tarjetas(ef)
+revisa(tj0.map { $0.id } == ["fab-comida", "fab-personas"] && tj0.allSatisfy { !$0.tuya && C.chip($0) == "Propuesta" }, "al ordenar, cada categoría es una tarjeta «Propuesta»")
+revisa(C.textoTarjeta(tj0[1]) == "4 fotos · feb 2024 – ago 2025", "la tarjeta dice cuántas fotos y de qué fecha a qué fecha")
+let rn = cambia(.renombrar(categoria: "fab-comida", nombre: "Restaurantes"), ef)!
+revisa(C.tarjetas(rn.estado).first { $0.id == "fab-comida" }.map { $0.tuya && C.chip($0) == "Tuya" } == true, "renombrar la hace «Tuya»")
+let dv = cambia(.dividirPorAnios(categoria: "fab-personas"), ef)!
+revisa(dv.estado.piezas["a1"]?.en == ["fab-personas·2024"] && dv.estado.piezas["a2"]?.en == ["fab-personas·2025"] && dv.estado.piezas["a4"]?.en == ["fab-personas"],
+       "dividir por años: cada foto a su año; la que no tiene fecha se queda arriba")
+revisa(C.hijas("fab-personas", dv.estado).map { $0.nombre } == ["2025", "2024"], "las subcategorías de años, de la más nueva a la más vieja")
+revisa(C.nombreCompleto("fab-personas·2024", dv.estado) == "Personas y familia › 2024", "su álbum se llama «Personas y familia › 2024»")
+revisa(dv.aviso == "Dividiste «Personas y familia» por años: 2024 y 2025. Las fotos nuevas caen solas en su año.", "el aviso de dividir por años")
+revisa(dv.estado.piezas.count == ef.piezas.count, "dividir no borra ninguna foto")
+let tdv = C.tarjetas(dv.estado).first { $0.id == "fab-personas" }!
+revisa(tdv.total == 4 && tdv.arriba == 1 && tdv.hijas.map { $0.total } == [2, 1] && tdv.tuya, "la tarjeta cuenta sus fotos y las de sus subcategorías")
+revisa(C.textoArriba(tdv) == "1 sin fecha", "y dice cuántas quedaron arriba")
+let nueva27 = C.meter(fam + [foto("a9", dia(2027, 1, 2), .personas)], en: dv.estado, todas: true)
+revisa(nueva27.piezas["a9"]?.en == ["fab-personas·2027"] && C.hijas("fab-personas", nueva27).first?.nombre == "2027", "una foto nueva de 2027 cae sola en 2027 (la subcategoría nace)")
+revisa(C.albumes(nueva27).contains { $0.nombre == "Personas y familia › 2027" && $0.ids == ["a9"] }, "y su álbum en Fotos")
+revisa(dv.fotos.contains(.agregar(categoria: "fab-personas·2024", ids: ["a1"])) && dv.fotos.contains(.quitar(categoria: "fab-personas", ids: ["a1", "a2", "a3"])),
+       "en Fotos: entran a los álbumes de su año y salen del de arriba (nunca se borran)")
+revisa(C.deshacer(dv.paso, en: dv.estado).estado == ef, "deshacer la división: todo como antes")
+revisa(rechazo(.dividirPorAnios(categoria: "fab-personas"), dv.estado) == .yaDividida, "dividir otra vez la misma: no")
+revisa(rechazo(.dividirPorAnios(categoria: "fab-capturas"), ef) == .nadaQueDividir, "sin fotos con fecha no hay años que hacer")
+let ren2 = cambia(.renombrar(categoria: "fab-personas", nombre: "Familia"), dv.estado)!
+revisa(ren2.fotos.contains(.renombrar(categoria: "fab-personas·2024", nombre: "Familia › 2024")), "renombrar la de arriba renombra los álbumes de sus subcategorías")
+let dn = cambia(.dividirEn(categoria: "fab-comida", nombres: ["grow", "Epi", " Casa ", "epi"]), ef, "u-sp")!
+revisa(C.hijas("fab-comida", dn.estado).map { $0.nombre } == ["Grow", "Epi", "Casa"] && C.hijas("fab-comida", dn.estado).allSatisfy { $0.padre == "fab-comida" && C.esTuya($0) },
+       "dividir en N: nacen con esos nombres (con mayúscula y sin repetir)")
+revisa(dn.estado.piezas["b1"]?.en == ["fab-comida"] && dn.fotos.isEmpty, "nacen vacías: las fotos se quedan arriba hasta moverlas (S3)")
+revisa(C.textoArriba(C.tarjetas(dn.estado).first { $0.id == "fab-comida" }!) == "1 sin repartir", "la tarjeta dice cuántas faltan por repartir")
+revisa(dn.aviso == "Dividiste «Comida» en Grow, Epi y Casa. Sus fotos siguen arriba hasta que las muevas.", "el aviso de dividir en N")
+revisa(rechazo(.dividirEn(categoria: "fab-comida", nombres: ["Solo"]), ef) == .pocasPartes, "dividir en una sola: no")
+revisa(rechazo(.dividirEn(categoria: "fab-comida", nombres: (1...13).map { "P\($0)" }), ef) == .muchasPartes, "más de 12 partes: no")
+revisa(cambia(.dividirEn(categoria: "fab-personas", nombres: ["2024", "Viajes"]), dv.estado) == nil, "una ya dividida no se divide otra vez")
+revisa(cambia(.crearVacia(nombre: "Grow"), dn.estado) != nil, "una subcategoría puede llamarse como otra de arriba")
+revisa(C.deshacer(dn.paso, en: dn.estado).estado == ef, "deshacer dividir en N")
+let jv = cambia(.juntar("fab-comida", en: "fab-personas"), dv.estado)!
+revisa(jv.estado.piezas["b1"]?.en == ["fab-personas·2026"], "juntar en una dividida por años: cada foto va a su año")
+revisa(rechazo(.juntar("fab-personas", en: "fab-personas·2024"), dv.estado) == .mismaCategoria, "juntar una categoría en su propia subcategoría: no")
+let mo = C.miOrden(dn.estado)
+revisa(mo.first { $0.nombre == "Comida" }.map { $0.regla == "nombres" && !$0.propuesta && $0.sub.map { $0.nombre } == ["Grow", "Epi", "Casa"] } == true,
+       "Mi orden: nombres, reglas y subcategorías")
+revisa(mo.first { $0.nombre == "Capturas" }?.propuesta == true, "lo que nadie tocó sigue como propuesta de Alma")
+let moJSON = String(data: try! JSONEncoder().encode(mo), encoding: .utf8)!
+revisa(!moJSON.contains("b1") && !moJSON.contains("a1") && !moJSON.contains("fab-"), "Mi orden no lleva ids de fotos ni de categorías: solo nombres y reglas")
+let viejaCat = "{\"categorias\":[{\"id\":\"fab-comida\",\"nombre\":\"Comida\",\"deFabrica\":true}],\"piezas\":{}}"
+let leidaCat = try? JSONDecoder().decode(C.Estado.self, from: viejaCat.data(using: .utf8)!)
+revisa(leidaCat?.categorias.first.map { $0.padre == nil && $0.reparto == nil && !C.esTuya($0) } == true, "lo guardado antes de las subcategorías se sigue leyendo")
+let codDv = try! JSONEncoder().encode(dv.estado)
+revisa((try? JSONDecoder().decode(C.Estado.self, from: codDv)) == dv.estado, "las subcategorías se guardan y vuelven igual")
+
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("Todo bien.")

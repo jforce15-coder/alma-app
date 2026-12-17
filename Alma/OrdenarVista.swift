@@ -33,6 +33,11 @@ struct OrdenarVista: View {
     @State private var arrancado: CarpetaReglas.Arranque?
     /// Adentro de la isla grande, la hora de iOS se esconde (LosCuatroIslaReglas.escondeHora; aviso .ordenarHora).
     @State private var horaOculta = false
+    /// Dónde está la roca oficial del inicio en la pantalla (RocaOficialOrdenar): Los 4 reciben las órdenes de ahí.
+    @State private var rocaEn: CGPoint?
+
+    /// Fotos con el diseño de Lo que pienso (cielo de noche; Hub specs/2026-12-17-ordenar-por-carpetas, T1).
+    private var noche: Bool { pestana == 0 }
 
     var body: some View {
         NavigationStack {
@@ -44,9 +49,11 @@ struct OrdenarVista: View {
                     Text("Categorías").tag(2)
                 }
                 .pickerStyle(.segmented)
+                .environment(\.colorScheme, noche ? .dark : .light)
                 .padding(.horizontal, 16).padding(.bottom, 6)
                 if pestana == 0 {
-                    EscenaOrdenarVista { revisando = true }
+                    // Alma propone las categorías y el usuario las guía con la voz o un toque; liberar espacio va al final.
+                    FotosOrdenVista(revisar: { revisando = true }, rocaEn: rocaEn)
                 } else if pestana == 2 {
                     CategoriasVista()   // Ordenar por categorías (Juan, 16-dic-2026): Lista de fábrica, con un cambio a Pilas
                 } else {
@@ -56,8 +63,10 @@ struct OrdenarVista: View {
                     .scrollContentBackground(.hidden)
                 }
             }
-            .background(FondoAtardecer())
-            .foregroundStyle(Tinta.tinta)
+            .background { if noche { FondoNocheOrdenar() } else { FondoAtardecer() } }
+            .foregroundStyle(noche ? Color(hex: 0xFFFDFB) : Tinta.tinta)
+            // La Alma oficial (RocaAlma, la misma cara de toda la app), en las tres pestañas: un toque, una orden de voz.
+            .overlay { RocaOficialOrdenar(centro: $rocaEn) }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $revisando) {
                 RevisarFotosVista { confirmarEliminar = true }
@@ -82,6 +91,7 @@ struct OrdenarVista: View {
         // Ya se movieron: de Revisar vuelve al recordatorio de vaciar Eliminado.
         .onChange(of: fotos.eliminadas) { _, n in if n > 0 { revisando = false } }
         .onAppear { arrancar(arranque) }
+        .onDisappear { OrdenVozEscucha.shared.soltar() }
         .onChange(of: arranque) { _, a in arrancar(a) }
         .tint(Tinta.peach)
         // La isla grande de «adentro» se pinta sobre la barra de estado: mientras dura, sin hora; al pasar a afuera vuelve
@@ -111,7 +121,8 @@ struct OrdenarVista: View {
         HStack {
             Button { cerrar() } label: {
                 Image(systemName: "xmark").font(.system(size: 15, weight: .medium)).frame(width: 40, height: 40)
-                    .background(Circle().fill(Tinta.tinta.opacity(0.06)))
+                    .background(Circle().fill(noche ? Color.white.opacity(0.18) : Tinta.tinta.opacity(0.06)))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(noche ? 0.35 : 0), lineWidth: 0.5))
             }.buttonStyle(.plain).accessibilityLabel("Cerrar")
             Spacer()
             (Text("Ordenar ") + Text("el teléfono").italic()).font(Tipo.serif(26)).accessibilityAddTraits(.isHeader)
@@ -134,6 +145,15 @@ struct EscenaOrdenarVista: View {
     /// Cambió la Forma de ordenar: «¿Lo ordeno así ahora?» (Juan, 15-dic-2026).
     @State private var preguntarForma = false
     let revisar: () -> Void
+    /// Sobre el cielo de noche (Ordenar › Fotos con el diseño de Lo que pienso): letra clara y «Libera X GB» va aparte, al
+    /// final de las tarjetas (OrdenFotosVista).
+    var nocturna = false
+    /// Dónde está la roca oficial en la pantalla (RocaOficialOrdenar): Alma da las órdenes desde ahí.
+    var rocaEn: CGPoint? = nil
+    /// Arriba de las tarjetas (ya ordenado): la escena más baja, con una fila de carpetas.
+    var compacta = false
+    private var tinta: Color { nocturna ? Color(hex: 0xFFFDFB) : Tinta.tinta }
+    private var suave: Color { nocturna ? Color(hex: 0xFFFDFB, opacity: 0.72) : Tinta.suave }
     typealias Rio = OrdenarRioReglas
     typealias R = OrdenarReglas
     typealias ER = OrdenarEscenaReglas
@@ -188,14 +208,14 @@ struct EscenaOrdenarVista: View {
                     Text(f.forma.nombre).font(Tipo.sans(13, .medium))
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
                 }
-                .foregroundStyle(Tinta.tinta)
+                .foregroundStyle(tinta)
                 .padding(.horizontal, 12).padding(.vertical, 7)
-                .background(Capsule().fill(Tinta.tinta.opacity(0.06)))
+                .background(Capsule().fill(tinta.opacity(0.06)))
             }
             .disabled(f.paso.trabajando)
             .accessibilityLabel("Forma de ordenar: \(f.forma.nombre)")
             .accessibilityHint("Elige cómo arma Alma tus álbumes. Queda guardada.")
-            Text(f.forma.ejemplo).font(Tipo.sans(11.5)).foregroundStyle(Tinta.suave).accessibilityHidden(true)
+            Text(f.forma.ejemplo).font(Tipo.sans(11.5)).foregroundStyle(suave).accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity)
     }
@@ -211,7 +231,10 @@ struct EscenaOrdenarVista: View {
             let v = Self.ventana
             let lugar = LosCuatroIslaReglas.lugar(ancho: Double(v?.bounds.width ?? geo.size.width), alto: Double(v?.bounds.height ?? 844),
                                                   arriba: Double(v?.safeAreaInsets.top ?? 0))
-            let g0 = ER.Geometria(ancho: geo.size.width, alto: geo.size.height, origen: ER.P(Double(marco.minX), Double(marco.minY)), lugar: lugar)
+            let base = ER.Geometria(ancho: geo.size.width, alto: geo.size.height, origen: ER.P(Double(marco.minX), Double(marco.minY)), lugar: lugar)
+            // La roca oficial (no un dibujo propio; Juan, 17-dic-2026): las órdenes salen de donde está, dentro de la escena.
+            let g0 = ER.Geometria(ancho: geo.size.width, alto: geo.size.height, origen: base.origen, lugar: lugar,
+                                  almaFuera: rocaEn.map { r in base.dentro(Double(r.x - marco.minX), Double(r.y - marco.minY)) })
             let p = pantalla
             let trabaja = p == .ordenando && !f.pausado
             let av = p == .ordenando ? f.avance : (p == .empezar ? 0 : 1)
@@ -219,6 +242,7 @@ struct EscenaOrdenarVista: View {
             TimelineView(.animation(minimumInterval: quieto ? 1.0 / 8 : (trabaja ? 1.0 / 60 : 1.0 / 30), paused: p == .vaciar)) { ctx in
                 // adentro o afuera, y de qué lado (Hub Decisión 062): lo decide la escena con su reloj, sin relojes aparte
                 let g = escena.conReposo(g0, trabaja: trabaja, quieto: quieto)
+                let _ = escena.tono(nocturna: nocturna)
                 let _ = escena.paso(ctx.date, g: g, fase: viva, trabaja: trabaja, avance: av, quieto: quieto, listo: p == .listo)
                 ZStack(alignment: .topLeading) {
                     Canvas { gc, _ in
@@ -228,16 +252,13 @@ struct EscenaOrdenarVista: View {
                     .frame(width: geo.size.width, height: geo.size.height + arriba)
                     .offset(y: -arriba)
                     .allowsHitTesting(false)
-                    // Alma da las órdenes: asiente un poco (su roca no cambia ni lleva otra luz).
-                    RocaAlma(diametro: g.radio * 2)
-                        .scaleEffect(quieto ? 1 : 1 + 0.03 * sin(Double.pi * escena.empuje))
-                        .position(x: g.alma.x, y: g.alma.y)
-                        .accessibilityHidden(true)
+                    // Alma da las órdenes desde su roca oficial, abajo a la derecha de la hoja (RocaOficialOrdenar): aquí no
+                    // se dibuja otra.
                 }
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             }
         }
-        .frame(minHeight: 380)
+        .frame(minHeight: compacta ? 250 : 380, maxHeight: compacta ? 250 : .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(etiquetaEscena)
     }
@@ -272,7 +293,7 @@ struct EscenaOrdenarVista: View {
             Text(f.analizado ? "\(ActividadReglas.miles(f.resumen.total.cantidad)) fotos · \(R.texto(bytes: f.resumen.total.bytes))" : "Tus fotos")
                 .font(Tipo.serif(30)).multilineTextAlignment(.center)
             Text("Alma las ordena en álbumes \(f.forma.frase). Todo pasa en tu teléfono y nunca borra sin tu sí.")
-                .font(Tipo.sans(13)).foregroundStyle(Tinta.suave).multilineTextAlignment(.center)
+                .font(Tipo.sans(13)).foregroundStyle(suave).multilineTextAlignment(.center)
             switch f.paso {
             case .sinPermiso:
                 Text("Alma no tiene permiso para ver tus fotos.").font(Tipo.sans(13, .medium))
@@ -284,10 +305,10 @@ struct EscenaOrdenarVista: View {
             }
             if f.limitado {
                 Text("Alma solo ve las fotos que le diste. Para ordenarlas todas: Ajustes › Alma › Fotos › Acceso total.")
-                    .font(Tipo.sans(12)).foregroundStyle(Tinta.suave).multilineTextAlignment(.center)
+                    .font(Tipo.sans(12)).foregroundStyle(suave).multilineTextAlignment(.center)
             }
             selectorForma.padding(.top, 2)
-            BotonRio(titulo: "Ordenar", oscuro: true) { f.ordenarTodo() }.padding(.top, 4)
+            BotonRio(noche: nocturna, titulo: "Ordenar", oscuro: true) { f.ordenarTodo() }.padding(.top, 4)
         }
     }
 
@@ -296,15 +317,15 @@ struct EscenaOrdenarVista: View {
             Text(f.pausado ? "En pausa" : "Ordenando…").font(Tipo.serif(30))
             if f.totalFotos > 0 {
                 Text(Rio.contador(avance: f.avance, total: f.totalFotos) + " fotos")
-                    .font(Tipo.sans(14, .medium)).foregroundStyle(Tinta.suave).monospacedDigit()
+                    .font(Tipo.sans(14, .medium)).foregroundStyle(suave).monospacedDigit()
                     .contentTransition(.numericText())
             }
             leyenda.padding(.top, 4)
-            BotonRio(titulo: f.pausado ? "Seguir" : "Pausar", oscuro: f.pausado) {
+            BotonRio(noche: nocturna, titulo: f.pausado ? "Seguir" : "Pausar", oscuro: f.pausado) {
                 if f.pausado { f.seguir() } else { f.pausar() }
             }.padding(.top, 6)
             if f.pausado {
-                Button("Parar") { f.cancelar() }.font(Tipo.sans(13, .medium)).foregroundStyle(Tinta.suave)
+                Button("Parar") { f.cancelar() }.font(Tipo.sans(13, .medium)).foregroundStyle(suave)
             }
         }
     }
@@ -319,10 +340,10 @@ struct EscenaOrdenarVista: View {
                     ChispaCuatro(rol: o.rol, lado: 16)
                     (Text(o.nombre).bold() + Text(" " + o.verbo)).font(Tipo.sans(11.5)).lineLimit(1)
                 }
-                .foregroundStyle(activo ? Tinta.tinta : Tinta.suave)
+                .foregroundStyle(activo ? Tinta.tinta : suave)
                 .padding(.horizontal, 9).padding(.vertical, 5)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Capsule().fill(activo ? Color.white : Tinta.tinta.opacity(0.05)))
+                .background(Capsule().fill(activo ? Color.white : tinta.opacity(0.05)))
             }
         }
         .accessibilityElement(children: .ignore)
@@ -330,17 +351,35 @@ struct EscenaOrdenarVista: View {
     }
 
     private var listo: some View {
+        Group {
+            if nocturna { listoNoche } else { listoDia }
+        }
+    }
+
+    /// De noche (Ordenar › Fotos con el diseño de Lo que pienso): el orden es lo primero; «Libera X GB» va al final de las
+    /// tarjetas (OrdenFotosVista), como algo secundario.
+    private var listoNoche: some View {
+        VStack(spacing: 4) {
+            Text("Todo en su lugar").font(Tipo.serif(26))
+            Text("Abajo están las categorías que Alma te propone. Cámbialas con tu voz o con un toque.")
+                .font(Tipo.sans(12.5)).foregroundStyle(suave).multilineTextAlignment(.center)
+            Button("Ordenar otra vez") { f.ordenarTodo() }.font(Tipo.sans(12, .medium)).foregroundStyle(tinta).padding(.top, 2)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var listoDia: some View {
         let sobra = !f.aEliminar.isEmpty
         return VStack(alignment: .leading, spacing: 6) {
             Text(sobra ? "LO QUE SOBRA" : "LISTO").font(Tipo.sans(11, .bold)).tracking(1.6).foregroundStyle(Tinta.peach)
             Text(sobra ? Rio.libera(bytes: f.liberable) : "Todo en su lugar").font(Tipo.serif(32))
-            Text(Rio.detalleSobra(f.sugerencias, sin: f.guardar)).font(Tipo.sans(13)).foregroundStyle(Tinta.suave)
+            Text(Rio.detalleSobra(f.sugerencias, sin: f.guardar)).font(Tipo.sans(13)).foregroundStyle(suave)
                 .fixedSize(horizontal: false, vertical: true)
             if sobra {
-                BotonRio(titulo: "Revisar lo que sobra", oscuro: true) { revisar() }.padding(.top, 6)
+                BotonRio(noche: nocturna, titulo: "Revisar lo que sobra", oscuro: true) { revisar() }.padding(.top, 6)
             }
             Text("Ya están en Fotos › Álbumes: \((f.formaArmada ?? f.forma).carpetas.joined(separator: " y "))")
-                .font(Tipo.sans(11.5)).foregroundStyle(Tinta.suave).frame(maxWidth: .infinity).multilineTextAlignment(.center)
+                .font(Tipo.sans(11.5)).foregroundStyle(suave).frame(maxWidth: .infinity).multilineTextAlignment(.center)
             selectorForma.padding(.top, 2)
             Button("Ordenar otra vez") { f.ordenarTodo() }.font(Tipo.sans(12, .medium)).frame(maxWidth: .infinity)
         }
@@ -352,17 +391,17 @@ struct EscenaOrdenarVista: View {
     private var vaciar: some View {
         VStack(spacing: 8) {
             Text(Rio.tituloVaciar(cantidad: f.eliminadas)).font(Tipo.serif(30)).multilineTextAlignment(.center)
-            Text(Rio.textoVaciar(bytes: f.bytesEliminados)).font(Tipo.sans(13)).foregroundStyle(Tinta.suave)
+            Text(Rio.textoVaciar(bytes: f.bytesEliminados)).font(Tipo.sans(13)).foregroundStyle(suave)
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 ForEach(["Fotos", "Álbumes", "Eliminado", "Eliminar todo"], id: \.self) { p in
                     Text(p).font(Tipo.sans(11.5, .medium)).padding(.horizontal, 9).padding(.vertical, 5)
-                        .background(Capsule().fill(p == "Eliminar todo" ? Tinta.peach.opacity(0.18) : Tinta.tinta.opacity(0.06)))
+                        .background(Capsule().fill(p == "Eliminar todo" ? Tinta.peach.opacity(0.18) : tinta.opacity(0.06)))
                 }
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Fotos, Álbumes, Eliminado, Eliminar todo")
-            BotonRio(titulo: "Abrir Fotos", oscuro: true) {
+            BotonRio(noche: nocturna, titulo: "Abrir Fotos", oscuro: true) {
                 if let u = URL(string: "photos-redirect://") { UIApplication.shared.open(u) }
             }.padding(.top, 6)
             Button("Ordenar otra vez") { f.ordenarTodo() }.font(Tipo.sans(12, .medium))
@@ -374,8 +413,10 @@ struct EscenaOrdenarVista: View {
     }
 }
 
-/// El botón grande de la pantalla de Fotos (Ordenar · Pausar · Revisar · Abrir Fotos).
+/// El botón grande de la pantalla de Fotos (Ordenar · Pausar · Revisar · Abrir Fotos). De noche (Lo que pienso): el
+/// principal es claro con letra oscura y el otro, de vidrio con letra clara.
 struct BotonRio: View {
+    var noche = false
     let titulo: String
     var oscuro = false
     let accion: () -> Void
@@ -384,8 +425,10 @@ struct BotonRio: View {
         Button(action: accion) {
             Text(titulo).font(Tipo.sans(16, .semibold))
                 .frame(maxWidth: .infinity).frame(height: 54)
-                .foregroundStyle(oscuro ? Color.white : Tinta.tinta)
-                .background(Capsule().fill(oscuro ? Tinta.tinta : Tinta.tinta.opacity(0.07)))
+                .foregroundStyle(noche ? (oscuro ? Color(hex: 0x3E3F3F) : Color(hex: 0xFFFDFB)) : (oscuro ? Color.white : Tinta.tinta))
+                .background(Capsule().fill(noche ? (oscuro ? Color(hex: 0xFAF8F6, opacity: 0.94) : Color.white.opacity(0.2))
+                                                 : (oscuro ? Tinta.tinta : Tinta.tinta.opacity(0.07))))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(noche && !oscuro ? 0.45 : 0), lineWidth: 0.5))
         }
         .buttonStyle(.plain)
     }
@@ -630,6 +673,13 @@ final class EscenaOrdenar: ObservableObject {
     private static let papelOscuro = Color(hex: 0xDED2C4)
     private static let coral = Color(hex: 0xE9826A)
     private static let tintaSuave = Color(hex: 0x8A847F)
+    /// Sobre el cielo de noche de Ordenar › Fotos (el diseño de Lo que pienso; Juan, 17-dic-2026): la letra y los trazos
+    /// claros. El dibujo y el movimiento no cambian.
+    var nocturna = false
+    func tono(nocturna n: Bool) { if nocturna != n { nocturna = n } }
+    private var tintaE: Color { nocturna ? Color(hex: 0xFFFDFB) : Tinta.tinta }
+    private var suaveE: Color { nocturna ? Color(hex: 0xFFFDFB, opacity: 0.72) : Tinta.suave }
+    private var tintaSuaveE: Color { nocturna ? Color(hex: 0xFFFDFB, opacity: 0.6) : Self.tintaSuave }
 
     func dibujar(_ gc: inout GraphicsContext, g: ER.Geometria, avance: Double, pantalla: OrdenarRioReglas.Pantalla, quieto: Bool,
                  trabaja: Bool, fase: ER.Fase?) {
@@ -667,16 +717,16 @@ final class EscenaOrdenar: ObservableObject {
         c.opacity = listo ? 0.35 : 1
         let r = CGRect(x: g.carreteX, y: g.carreteY, width: g.carreteAncho, height: g.carreteAlto)
         let forma = Path(roundedRect: r, cornerRadius: 12)
-        c.fill(forma, with: .color(Tinta.tinta.opacity(0.05)))
+        c.fill(forma, with: .color(tintaE.opacity(0.05)))
         var k = c
         k.clip(to: forma)
         var x = r.minX + 4, j = 0
         while x < r.maxX {
             k.fill(Path(roundedRect: CGRect(x: x, y: r.minY + 5, width: 14, height: r.height - 10), cornerRadius: 3),
-                   with: .color(Tinta.tinta.opacity(0.06 + Double(j % 3) * 0.015)))
+                   with: .color(tintaE.opacity(0.06 + Double(j % 3) * 0.015)))
             x += 17; j += 1
         }
-        texto(&c, "TU CARRETE", ER.P(r.midX, r.maxY + 4), tam: 10, peso: .semibold, color: Self.tintaSuave)
+        texto(&c, "TU CARRETE", ER.P(r.midX, r.maxY + 4), tam: 10, peso: .semibold, color: tintaSuaveE)
     }
 
     /// «Para revisar»: una cubeta abierta con borde de rayas coral; lo apartado se queda a la vista (nada se destruye).
@@ -701,7 +751,7 @@ final class EscenaOrdenar: ObservableObject {
             c.fill(Path(roundedRect: r, cornerRadius: 2.5), with: .color(Color(hex: i % 2 == 1 ? 0x9AA3B5 : 0xB9AFA6).opacity(0.8)))
         }
         texto(&gc, "Para revisar", ER.P(p.x, p.y + h / 2 + 5), tam: 11.5, peso: .bold, color: Self.coral)
-        if let n { texto(&gc, ActividadReglas.miles(n), ER.P(p.x, p.y + h / 2 + 19), tam: 10.5, peso: .medium, color: Self.tintaSuave) }
+        if let n { texto(&gc, ActividadReglas.miles(n), ER.P(p.x, p.y + h / 2 + 19), tam: 10.5, peso: .medium, color: tintaSuaveE) }
     }
 
     /// Las carpetas de verdad: aparecen cuando el Coordinador las dibuja (su trazo naranja y su nombre letra a letra).
@@ -735,23 +785,23 @@ final class EscenaOrdenar: ObservableObject {
             }
             let letras = hecha ? cp.nombre.count : Int(Double(cp.nombre.count) * max(0, (p - 0.45) / 0.55))
             if letras > 0 {
-                texto(&gc, String(cp.nombre.prefix(letras)), ER.P(s.x, s.y + h / 2 + 6), tam: 11.5 * te, peso: .bold, color: Tinta.tinta)
+                texto(&gc, String(cp.nombre.prefix(letras)), ER.P(s.x, s.y + h / 2 + 6), tam: 11.5 * te, peso: .bold, color: tintaE)
             }
             if hecha && pantalla != .empezar {
                 texto(&gc, ActividadReglas.miles(OrdenarRioReglas.lleno(cp.total, avance: avance)), ER.P(s.x, s.y + h / 2 + 21 * te),
-                      tam: 10.5 * te, peso: .medium, color: Self.tintaSuave)
+                      tam: 10.5 * te, peso: .medium, color: tintaSuaveE)
             }
         }
         // Las que no caben: «+N carpetas más».
         if plan.mas > 0 && (pantalla == .listo || creadas.count >= g.cupo - 1 || (quieto && pantalla != .empezar)) {
             let s = g.casilla(g.cupo - 1)
             gc.fill(Path(roundedRect: CGRect(x: s.x - 30 * e, y: s.y - 22 * e, width: 60 * e, height: 44 * e), cornerRadius: 9),
-                    with: .color(Tinta.tinta.opacity(0.06)))
-            texto(&gc, "+\(plan.mas)", ER.P(s.x, s.y - 9), tam: 15, peso: .bold, color: Tinta.suave)
-            texto(&gc, "carpetas más", ER.P(s.x, s.y + 22 * e + 6), tam: 11.5 * te, peso: .bold, color: Tinta.tinta)
+                    with: .color(tintaE.opacity(0.06)))
+            texto(&gc, "+\(plan.mas)", ER.P(s.x, s.y - 9), tam: 15, peso: .bold, color: suaveE)
+            texto(&gc, "carpetas más", ER.P(s.x, s.y + 22 * e + 6), tam: 11.5 * te, peso: .bold, color: tintaE)
             if pantalla != .empezar {
                 texto(&gc, ActividadReglas.miles(OrdenarRioReglas.lleno(plan.masTotal, avance: avance)), ER.P(s.x, s.y + 22 * e + 21 * te),
-                      tam: 10.5 * te, peso: .medium, color: Self.tintaSuave)
+                      tam: 10.5 * te, peso: .medium, color: tintaSuaveE)
             }
         }
     }
@@ -899,7 +949,7 @@ final class EscenaOrdenar: ObservableObject {
                 return
             }
             LosCuatroIsla.punto(&c, of.indice, en: CGPoint(x: p.x, y: p.y), escala: trabaja ? 1 : LosCuatroIslaReglas.Num.reposo, claro: true, t: reloj, quieto: quieto)
-            if trabaja { texto(&gc, of.nombre, ER.P(p.x, p.y + 14), tam: 10, peso: .semibold, color: Tinta.suave) }
+            if trabaja { texto(&gc, of.nombre, ER.P(p.x, p.y + 14), tam: 10, peso: .semibold, color: suaveE) }
             return
         }
         let v = hypot(dd.m.vx, dd.m.vy)

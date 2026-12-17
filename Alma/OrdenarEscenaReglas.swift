@@ -272,11 +272,18 @@ enum OrdenarEscenaReglas {
         var adentro = false
         var crece = 0.0
 
-        init(ancho: Double, alto: Double, origen: P = P(0, 150), lugar: LosCuatroIslaReglas.Lugar? = nil) {
+        init(ancho: Double, alto: Double, origen: P = P(0, 150), lugar: LosCuatroIslaReglas.Lugar? = nil, almaFuera: P? = nil) {
             self.ancho = max(1, ancho)
             self.alto = max(1, alto)
             self.origen = origen
             self.lugar = lugar ?? .arriba(ancho: max(1, ancho))
+            self.almaFuera = almaFuera
+        }
+
+        /// Un punto llevado adentro de la escena (a un radio de Alma del borde): si la roca está más abajo, las órdenes salen
+        /// del borde más cercano a ella.
+        func dentro(_ x: Double, _ y: Double) -> P {
+            P(min(max(x, radio), ancho - radio), min(max(y, radio), alto - radio))
         }
 
         var esc: Double { ancho >= 600 ? 1.25 : 1 }
@@ -291,15 +298,20 @@ enum OrdenarEscenaReglas {
         /// «Para revisar», a la derecha de la mesa.
         var revisar: P { P(ancho - min(70, ancho * 0.16) * esc, mesa.y + 4) }
         var radio: Double { min(52, max(34, min(ancho, alto) * 0.1)) }
-        /// Alma, abajo al centro: desde ahí da las órdenes.
-        var alma: P { P(ancho / 2, alto - radio - 8) }
+        /// Dónde está la roca oficial (RocaAlma, abajo a la derecha de la hoja; en la escena), si está: desde ahí da las órdenes (Juan,
+        /// 17-dic-2026: «siempre hay que usar la Alma Roca oficial»). nil: abajo al centro, como antes.
+        var almaFuera: P? = nil
+        /// Abajo al centro: el lugar de siempre (con él se reparten las filas de carpetas, esté donde esté la roca).
+        var almaCentro: P { P(ancho / 2, alto - radio - 8) }
+        /// Alma: desde ahí da las órdenes.
+        var alma: P { almaFuera ?? almaCentro }
         var columnas: Int { OrdenarEscenaReglas.columnas(ancho: ancho) }
         /// Dos filas de carpetas; en una escena baja (menos de 420), una sola, para no tapar a Alma.
         var filas: Int { alto >= 420 ? 2 : 1 }
         var cupo: Int { columnas * filas }
         var paso: Double { min(ancho * 0.29, 150) }
         var fila0: Double { mesa.y + lado / 2 + 40 + 22 * esc + max(0, alto * 0.2 - 100) }
-        var filaPaso: Double { min(130, max(70, alma.y - radio - 16 - 52 - fila0)) }
+        var filaPaso: Double { min(130, max(70, almaCentro.y - radio - 16 - 52 - fila0)) }
         /// La gravedad de lo que se aparta (la de la web, CAE.g, suavizada para una luz).
         var gravedad: Double { 1190 * esc }
 

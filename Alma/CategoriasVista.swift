@@ -152,7 +152,7 @@ struct CategoriasVista: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(otras) { c in
-                            Text(c.nombre).font(Tipo.sans(13, .medium)).lineLimit(1)
+                            Text(CategoriasReglas.nombreCompleto(c, CategoriasGuardadas.shared.estado)).font(Tipo.sans(13, .medium)).lineLimit(1)
                                 .padding(.horizontal, 12).padding(.vertical, 9)
                                 .background(Capsule().fill(Color.white.opacity(0.8)))
                                 .overlay(Capsule().stroke(Tinta.tinta.opacity(0.12), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
@@ -215,7 +215,7 @@ struct CategoriasVista: View {
         return HStack(spacing: 10) {
             BotonCirculo(simbolo: "chevron.left", etiqueta: "Volver a las categorías") { animar { abierta = nil } }
             VStack(alignment: .leading, spacing: 1) {
-                Text(c.nombre).font(Tipo.serif(26)).lineLimit(2).accessibilityAddTraits(.isHeader)
+                Text(CategoriasReglas.nombreCompleto(c, CategoriasGuardadas.shared.estado)).font(Tipo.serif(26)).lineLimit(2).accessibilityAddTraits(.isHeader)
                 Text(C.textoPiezas(grupo.total) + (grupo.total > 0 ? " · " + C.cuantas(grupo) : ""))
                     .font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
             }
@@ -224,7 +224,7 @@ struct CategoriasVista: View {
                 Button { nombreEscrito = c.nombre; renombrando = c } label: { Label("Renombrar", systemImage: "pencil") }
                 Menu {
                     ForEach(C.visibles(g.estado).filter { $0.id != c.id }) { otra in
-                        Button(otra.nombre) {
+                        Button(CategoriasReglas.nombreCompleto(otra, CategoriasGuardadas.shared.estado)) {
                             if let e = g.cambiar(.juntar(c.id, en: otra.id)) { noSePudo = e } else { animar { abierta = otra.id } }
                         }
                     }
@@ -465,7 +465,7 @@ struct CategoriasVista: View {
                 }
                 Menu("Mover a…") {
                     ForEach(C.visibles(g.estado).filter { $0.id != c && !p.en.contains($0.id) }) { otra in
-                        Button(otra.nombre) { mover(p.id, a: otra.id) }
+                        Button(CategoriasReglas.nombreCompleto(otra, CategoriasGuardadas.shared.estado)) { mover(p.id, a: otra.id) }
                     }
                 }
             }
@@ -554,7 +554,7 @@ struct FilaCategoria: View {
             }
             .frame(width: 68, height: 60)
             VStack(alignment: .leading, spacing: 3) {
-                Text(grupo.categoria.nombre).font(Tipo.sans(15, .semibold)).lineLimit(2)
+                Text(CategoriasReglas.nombreCompleto(grupo.categoria, CategoriasGuardadas.shared.estado)).font(Tipo.sans(15, .semibold)).lineLimit(2)
                 Text([C.cuantas(grupo), C.fechas(grupo)].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(Tipo.sans(12)).foregroundStyle(Tinta.suave).lineLimit(1)
             }
@@ -586,7 +586,7 @@ struct PilaCategoria: View {
             }
             .frame(height: 118)
             HStack(alignment: .top) {
-                Text(grupo.categoria.nombre).font(Tipo.sans(14, .semibold)).lineLimit(2)
+                Text(CategoriasReglas.nombreCompleto(grupo.categoria, CategoriasGuardadas.shared.estado)).font(Tipo.sans(14, .semibold)).lineLimit(2)
                 Spacer(minLength: 4)
                 Text("\(grupo.total)").font(Tipo.sans(12, .semibold)).monospacedDigit()
                     .padding(.horizontal, 9).padding(.vertical, 3)
@@ -688,7 +688,7 @@ struct PiezaVista: View {
             .buttonStyle(.plain)
             if !otras.isEmpty {
                 Menu {
-                    ForEach(otras) { c in Button(c.nombre) { mover(c.id) } }
+                    ForEach(otras) { c in Button(CategoriasReglas.nombreCompleto(c, CategoriasGuardadas.shared.estado)) { mover(c.id) } }
                 } label: {
                     Text("Mover").font(Tipo.sans(14, .semibold)).foregroundStyle(Tinta.tinta)
                         .frame(maxWidth: .infinity).padding(.vertical, 13)
