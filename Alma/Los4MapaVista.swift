@@ -208,7 +208,7 @@ struct Los4MapaVista: View {
                         HStack(spacing: 6) {
                             if d.alma {
                                 // lo que Alma les pasó: la roca oficial, de donde sale su destello
-                                RocaAlma(diametro: 16, glifo: false, fija: true).frame(width: 16, height: 16)
+                                RocaAlma(diametro: 18, fija: true).frame(width: 18, height: 18)
                                     .anchorPreference(key: PuntosLos4.self, value: .center) { ["alma": $0] }
                                 Text("De Alma · " + d.t)
                             } else {
