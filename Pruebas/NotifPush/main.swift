@@ -130,11 +130,11 @@ revisa(iSD != nil && iSN != nil && iSD!.lowerBound < iSN!.lowerBound && ver.cont
 
 // Decisión 090 (Hub): toda notificación vuelve primero al inicio completo (SADestino.inicio) y después abre su destino.
 let destinos: [NotifPush.Destino] = [.conversacion("HM4X2B9"), .pendiente("p9"), .notificacion("av:m1:1"), .orbita("mp12")]
-let js = destinos.map { NotifPush.destinoJS($0, texto: "¿Qué pasó?") }
-revisa(js.allSatisfy { $0.hasPrefix(NotifPush.inicioJS) } && NotifPush.inicioJS.contains("SADestino.inicio()") && NotifPush.inicioJS.hasPrefix("try{"),
+let jsDest = destinos.map { NotifPush.destinoJS($0, texto: "¿Qué pasó?") }
+revisa(jsDest.allSatisfy { $0.hasPrefix(NotifPush.inicioJS) } && NotifPush.inicioJS.contains("SADestino.inicio()") && NotifPush.inicioJS.hasPrefix("try{"),
        "cada destino empieza con SADestino.inicio() (cierra las pruebas y quita la tapa: nunca la pantalla con solo la roca)")
-revisa(js[0].hasSuffix(NotifPush.abrirConvJS("HM4X2B9")) && js[1].hasSuffix(NotifPush.verJS(pendiente: true, id: "p9"))
-       && js[2].hasSuffix(NotifPush.verJS(pendiente: false, id: "av:m1:1")) && js[2].contains("\"noti\",\"av:m1:1\""),
+revisa(jsDest[0].hasSuffix(NotifPush.abrirConvJS("HM4X2B9")) && jsDest[1].hasSuffix(NotifPush.verJS(pendiente: true, id: "p9"))
+       && jsDest[2].hasSuffix(NotifPush.verJS(pendiente: false, id: "av:m1:1")) && jsDest[2].contains("\"noti\",\"av:m1:1\""),
        "después del inicio va su destino; «Alma te dejó un mensaje» lleva el id del mensaje (SADestino lo abre con su contexto)")
 revisa(NotifPush.destinoJS(.pendiente("x'y"), texto: "") == "" && NotifPush.destinoJS(.conversacion(""), texto: "") == "",
        "con un id raro no se arma nada (ni siquiera la vuelta al inicio)")
