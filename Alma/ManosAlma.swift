@@ -943,7 +943,7 @@ final class ManosAlma {
     return { ok: true, que: 'Solté ' + fs.length + (fs.length === 1 ? ' archivo' : ' archivos') + ' en «' + etiqueta(e) + '»', como: 'soltar', cuantos: fs.length };
   }
 
-  /* ── Navegación por voz (NavegadorVoz.swift, Decisión 081 del Hub): la tabla de elementos y el «ir» comprobado ──
+  /* ── Navegación por voz (NavegadorVoz.swift, Decisión 084 del Hub): la tabla de elementos y el «ir» comprobado ──
      Idea de Freefall (github.com/walidboulanouar/freefall, MIT), adaptada: una tabla numerada con rol, nombre y zona (lo de
      un modal o un menú abierto va primero) y, justo antes de tocar, volver a mirar que el elemento sea el mismo
      (stale_target). Usa rol, etiqueta, riesgo y sensible de aquí mismo: una sola forma de nombrar y de juzgar un elemento. */

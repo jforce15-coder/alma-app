@@ -3,7 +3,7 @@ import Speech
 import SwiftUI
 import UIKit
 
-/// Navegación por voz en el Navegador de Alma (Juan, 17-dic-2026; Decisión 081 del Hub). Juan toca **«Navega con la voz»**
+/// Navegación por voz en el Navegador de Alma (Juan, 17-dic-2026; Decisión 084 del Hub). Juan toca **«Navega con la voz»**
 /// (en el lugar del obturador de la Cámara) y dice a dónde quiere ir: «muéstrame seguridad social de España», «llévame a
 /// precios». Alma escucha en el teléfono (la voz no sale de él cuando se puede) y va:
 ///   1. Atajos sin modelo: atrás, adelante, recargar, arriba, abajo, al principio, al final, buscar en la página, cancelar.

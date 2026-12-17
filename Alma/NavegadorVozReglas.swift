@@ -1,6 +1,6 @@
 import Foundation
 
-/// Navegación por voz en el Navegador de Alma (Juan, 17-dic-2026; Decisión 081 del Hub): Juan abre una página, dice qué
+/// Navegación por voz en el Navegador de Alma (Juan, 17-dic-2026; Decisión 084 del Hub): Juan abre una página, dice qué
 /// busca y Alma encuentra en la navegación de la página la opción que más se parece y lo lleva ahí. Si llega a un inicio de
 /// sesión, se lo muestra y se detiene («te toca a ti»). Aquí solo las reglas puras (se prueban solas: Pruebas/NavegadorVoz);
 /// lo que escucha y toca está en NavegadorVoz.swift, y la tabla de elementos en el JS de las manos (ManosAlma.swift, «tabla»
@@ -17,7 +17,7 @@ enum NavegadorVozReglas {
 
     // Juan eligió (17-dic-2026) la entrada: un botón «Navega con la voz» en el mismo lugar y del mismo tamaño que el
     // obturador de la Cámara de Alma, en vertical y en horizontal (ObturadorReglas.lugar y ObturadorReglas.lado: si el
-    // obturador se mueve, este botón se mueve con él). Decisión 081.
+    // obturador se mueve, este botón se mueve con él). Decisión 084.
 
     /// La pausa que cierra lo dicho, y lo más que se escucha.
     static let silencioFin: TimeInterval = 1.3
