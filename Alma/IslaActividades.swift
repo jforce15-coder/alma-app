@@ -69,6 +69,7 @@ final class IslaActividades {
         nc.publisher(for: UIApplication.willResignActiveNotification).sink { [weak self] _ in self?.fondo(alIrse: true) }.store(in: &subs)
         nc.publisher(for: .audioDeAlma).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.fondo() }.store(in: &subs)
         nc.publisher(for: UIApplication.didBecomeActiveNotification).sink { [weak self] _ in
+            self?.quitarAviso()   // dentro de la app, el mensaje lo toma la isla de la página (Decisión 102)
             self?.encargo(); self?.llamada(VozNativa.shared.estado); self?.fondo(); self?.contar()
             Task { @MainActor in ProgresoPedidos.shared.cargar(soloFijados: true) }   // los fijados en la Isla, al día
         }.store(in: &subs)
@@ -272,10 +273,52 @@ final class IslaActividades {
         }
     }
 
+    // MARK: - El aviso de Alma en la isla (Hub Decisión 102, AvisoFormaReglas)
+
+    /// El aviso que está en la isla y en cuál Actividad va.
+    private var avisoActual: R.Aviso?
+    private var avisoEn: R.Tipo?
+
+    /// Un push de Alma con la app fuera de la vista (AlmaDelegado: el Hub lo manda con content_available y iOS despierta a
+    /// la app). Fuera de la app, la notificación de Alma va en la isla del iPhone con la forma B: el mensaje a un lado y Alma
+    /// viva del otro, y Los 4 si es de un trámite suyo (en no molestar, solo el número). Va en la Actividad de Alma que esté
+    /// viva (AvisoFormaReglas.donde), sin alerta propia: la notificación ya avisó y nunca suenan dos. Sin Actividad viva, iOS
+    /// no deja empezar una desde el fondo: queda la notificación de siempre. → true si la puso.
+    @discardableResult
+    func avisoDePush(_ userInfo: [AnyHashable: Any]) -> Bool {
+        guard !appActiva, let d = NotifPush.datos(userInfo), !d.prueba else { return false }
+        let ahora = Date()
+        let vivasYa = vivas.filter { IslaActividades.vive($0.value) }.map { $0.key }
+        let momento = AvisoFormaReglas.Momento(conferencia: Conferencia.shared.activa,
+                                llamada: VozNativa.shared.estado == .conectando || VozNativa.shared.estado == .hablando)
+        guard AvisoFormaReglas.forma(hay: true, decide: d.decide, momento: momento, appAbierta: false, actividadViva: !vivasYa.isEmpty) != .sistema,
+              let t = AvisoFormaReglas.donde(vivas: vivasYa), let e = estados[t] else { return false }
+        let aps = userInfo["aps"] as? [String: Any]
+        let cuerpo = ((aps?["alert"] as? [String: Any])?["body"] as? String) ?? (aps?["alert"] as? String) ?? ""
+        let rol = SesionesReglas.Rol.allCases.firstIndex { $0.rawValue == d.rol }
+        let antes = AvisoFormaReglas.vigente(avisoActual, ahora: ahora) ? (avisoActual?.cuantos ?? 0) : 0
+        let av = AvisoFormaReglas.aviso(id: d.id, titulo: d.titulo.isEmpty ? cuerpo : d.titulo, linea: d.titulo.isEmpty ? "" : (d.lineas.first ?? cuerpo),
+                         decide: d.decide, los4: d.los4, rol: rol, momento: momento, cuantos: antes + 1, ahora: ahora)
+        // Si estaba en otra Actividad, se le quita de ahí: un solo aviso en la isla.
+        if let viejo = avisoEn, viejo != t, let ev = estados[viejo] { avisoActual = nil; avisoEn = nil; poner(viejo, ev) }
+        avisoActual = av; avisoEn = t
+        poner(t, e)
+        return true
+    }
+
+    /// Al volver a la app (o al vencer): la Actividad vuelve a lo suyo.
+    private func quitarAviso() {
+        guard let t = avisoEn else { return }
+        avisoActual = nil; avisoEn = nil
+        if let e = estados[t] { poner(t, e) }
+    }
+
     // MARK: - Empezar, cambiar y terminar (solo aquí)
 
-    private func poner(_ t: R.Tipo, _ e: R.Estado) {
+    private func poner(_ t: R.Tipo, _ e0: R.Estado) {
         guard !quitadas.contains(t) else { return }
+        // El aviso de Alma va solo en la Actividad que lo lleva, mientras esté vigente (AvisoFormaReglas).
+        let e = AvisoFormaReglas.conAviso(e0, avisoEn == t ? avisoActual : nil, ahora: Date())
         if let a = vivas[t], !IslaActividades.vive(a) {
             // Juan la quitó de la pantalla bloqueada (o iOS la terminó): no vuelve hasta que eso termine.
             vivas[t] = nil

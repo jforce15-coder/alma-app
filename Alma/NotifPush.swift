@@ -19,6 +19,10 @@ struct DatosPush: Equatable {
     var titulo = ""
     var lineas: [String] = []
     var orbita = ""
+    /// Las tres formas del aviso (Hub Decisión 102): espera una decisión, es de un trámite de Los 4 y de cuál (su rol).
+    var decide = false
+    var los4 = false
+    var rol = ""
 }
 
 /// Cómo se ve una notificación de Alma: título, subtítulo y cuerpo (lo mismo con push y local).
@@ -39,6 +43,10 @@ enum NotifPush {
         x.titulo = (d["titulo"] as? String) ?? ""
         x.lineas = ((d["lineas"] as? [Any]) ?? []).compactMap { $0 as? String }
         x.orbita = idOrbita(d["orbita"] as? String) ?? ""
+        x.decide = (d["decide"] as? Bool) == true
+        x.los4 = (d["los4"] as? Bool) == true
+        let rol = (d["rol"] as? String) ?? ""
+        x.rol = rol.range(of: "^[a-z]{3,20}$", options: .regularExpression) != nil ? rol : ""
         return x
     }
 

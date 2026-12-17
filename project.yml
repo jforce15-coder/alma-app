@@ -297,6 +297,8 @@ targets:
       - Alma/SesionesReglas.swift
       # Progreso de cada pedido: los fijados con su línea de 7 puntos (ProgresoReglas.Isla).
       - Alma/ProgresoReglas.swift
+      # Las tres formas del aviso (Hub Decisión 102): el aviso de Alma en la isla, con Alma viva y Los 4.
+      - Alma/AvisoFormaReglas.swift
       - Alma/RocaAlma.swift
       - Alma/RocaTokens.swift
       - Alma/RocaPulso.swift

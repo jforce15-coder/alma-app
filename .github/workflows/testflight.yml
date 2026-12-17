@@ -1214,6 +1214,20 @@ jobs:
           grep -q 'IslaFondoReglas.estado(' Alma/IslaActividades.swift && grep -q 'willResignActiveNotification' Alma/IslaActividades.swift && grep -q 'SesionAudio.activa' Alma/IslaActividades.swift || { echo "::error file=Alma/IslaActividades.swift::Alma en segundo plano sale de IslaFondoReglas.estado, se empieza al irse de la vista (willResignActive) y vive mientras SesionAudio.activa."; exit 1; }
           grep -q 'ProgressView(timerInterval: ActividadReglas.rango(desde: f.aroDesde' IslaAlma/IslaAlma.swift || { echo "::error file=IslaAlma/IslaAlma.swift::Alma viva: su aro es un reloj del sistema (ProgressView(timerInterval:)), lo único que avanza solo en una Actividad en vivo."; exit 1; }
 
+      # Las tres formas del aviso (Hub Decisión 102; Juan, 17-dic-2026, banco «Avisos desde la isla»): C (solo el número) en
+      # una reunión, una llamada o el modo conferencia; B (el banner) en lo demás; A solo al tocar; lo informativo nunca sale
+      # solo. La misma tabla que forma() en js/sa-destino.js. Fuera de la app, el aviso va en la isla con la forma B (el
+      # mensaje a un lado, Alma viva del otro, Los 4 si es suyo), en la Actividad viva y sin una alerta propia.
+      - name: Probar las tres formas del aviso
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/AvisoFormaReglas.swift Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Alma/ProgresoReglas.swift Pruebas/AvisoForma/main.swift -o /tmp/avisoforma
+          /tmp/avisoforma
+          grep -q 'AvisoFormaReglas.forma(' Alma/IslaActividades.swift && grep -q 'AvisoFormaReglas.conAviso(' Alma/IslaActividades.swift || { echo "::error file=Alma/IslaActividades.swift::el aviso de Alma en la isla sale de AvisoFormaReglas.forma y va en la Actividad con AvisoFormaReglas.conAviso (una sola regla)."; exit 1; }
+          grep -q 'IslaActividades.shared.avisoDePush(' Alma/RespuestaSiri.swift || { echo "::error file=Alma/RespuestaSiri.swift::el push de Alma con la app en segundo plano pone el aviso en la isla (IslaActividades.avisoDePush)."; exit 1; }
+          grep -q 'if let av = e.aviso { return AvisoIsla.isla(av, e) }' IslaAlma/IslaAlma.swift && grep -q 'AlmaViva(f: e.fondo' IslaAlma/IslaAlma.swift && grep -q -- '- Alma/AvisoFormaReglas.swift' project.yml || { echo "::error file=IslaAlma/IslaAlma.swift::con un aviso, la isla es el banner B con Alma viva (AvisoIsla) y la extensión compila AvisoFormaReglas."; exit 1; }
+          if grep -nE 'alerta: true' Alma/IslaActividades.swift | grep -n 'avisoActual'; then echo "::error file=Alma/IslaActividades.swift::el aviso en la isla no lleva alerta propia: la notificación ya avisó (nunca suenan dos)."; exit 1; fi
+
       # Tema insignia (Juan, 15-dic-2026: avisos de Los 4 negros con letra negra): toda letra sobre un fondo que cambia sale
       # de TemaReglas.tintaSobre (contraste WCAG ≥ 4,5; títulos ≥ 3, también a través del vidrio y en la pantalla bloqueada),
       # la escala de letra es la del Hub (ds/tokens/typography.css), los avisos son AvisoTema y la píldora de título es una

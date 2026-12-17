@@ -33,12 +33,17 @@ struct IslaAlmaPaquete: WidgetBundle {
 struct IslaAlmaActividad: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ActividadAlma.self) { ctx in
-            Bloqueada(tipo: ctx.attributes.clase, e: ctx.state)
-                .activityBackgroundTint(Tema.color(TemaReglas.isla, TemaReglas.islaVelo))
-                .activitySystemActionForegroundColor(.white)
-                .widgetURL(URL(string: ctx.state.enlace))
+            Group {
+                // Un mensaje de Alma con la app fuera de la vista (Hub Decisión 102): el banner B en la pantalla bloqueada.
+                if let av = ctx.state.aviso { AvisoBloqueada(av: av, e: ctx.state) } else { Bloqueada(tipo: ctx.attributes.clase, e: ctx.state) }
+            }
+            .activityBackgroundTint(Tema.color(TemaReglas.isla, TemaReglas.islaVelo))
+            .activitySystemActionForegroundColor(.white)
+            .widgetURL(URL(string: ctx.state.aviso.map(AvisoFormaReglas.enlace) ?? ctx.state.enlace))
         } dynamicIsland: { ctx in
             let t = ctx.attributes.clase, e = ctx.state
+            // Un mensaje de Alma con la app fuera de la vista: la isla es el banner B (AvisoIsla, Hub Decisión 102).
+            if let av = e.aviso { return AvisoIsla.isla(av, e) }
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     Icono(tipo: t, e: e, lado: 36).padding(.leading, 4)
@@ -519,5 +524,119 @@ struct EtapasIsla: View {
 extension Color {
     init(hex: UInt32, opacity: Double = 1) {
         self.init(.sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255, opacity: opacity)
+    }
+}
+
+// MARK: - El aviso de Alma en la isla (Hub Decisión 102, AvisoFormaReglas)
+
+/// Fuera de la app, la notificación de Alma en la isla con la forma B que eligió Juan (17-dic-2026: «en la isla,
+/// notificaciones así, arriba, y Alma va a aparecer del otro lado de la isla animada, moviéndose. Y si es posible, poner a
+/// Los 4 presentes»): el mensaje a un lado y Alma viva del otro (la roca de siempre con su aro, que da la vuelta sola con el
+/// reloj del sistema: lo único que se mueve solo en una Actividad), y Los 4 debajo cuando es de un trámite suyo. En no
+/// molestar (reunión, llamada, conferencia), la pastilla solo dice el número. Tocar abre la app en ESE mensaje (la forma A).
+enum AvisoIsla {
+    static func isla(_ av: ActividadReglas.Aviso, _ e: ActividadReglas.Estado) -> DynamicIsland {
+        DynamicIsland {
+            DynamicIslandExpandedRegion(.leading, priority: 1) {
+                AvisoTexto(av: av, lineas: 2).padding(.leading, 6)
+            }
+            DynamicIslandExpandedRegion(.trailing) {
+                AlmaViva(f: e.fondo, lado: 46).padding(.trailing, 4)
+            }
+            DynamicIslandExpandedRegion(.bottom) {
+                AvisoAbajo(av: av).padding(.horizontal, 4)
+            }
+        } compactLeading: {
+            AvisoCorto(av: av)
+        } compactTrailing: {
+            AlmaViva(f: e.fondo, lado: 22)
+        } minimal: {
+            AlmaViva(f: e.fondo, lado: CGFloat(IslaFondoReglas.ladoAlma(.minima)))
+        }
+        .widgetURL(URL(string: AvisoFormaReglas.enlace(av)))
+        .keylineTint(Isla.color(ActividadReglas.coral))
+    }
+}
+
+/// De qué es, el título y la línea: el mensaje (a la izquierda).
+struct AvisoTexto: View {
+    let av: ActividadReglas.Aviso
+    let lineas: Int
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(av.pildora ? "\(av.cuantos) por leer" : av.de).font(Tema.letra(TemaReglas.nota, .seminegrita))
+                .foregroundStyle(Isla.acento(ActividadReglas.coral)).lineLimit(1)
+            Text(av.titulo).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(Isla.tinta.principal)
+                .lineLimit(1).minimumScaleFactor(0.85)
+                .id(av.titulo).transition(.push(from: .bottom))
+            if !av.linea.isEmpty {
+                Text(av.linea).font(Tema.letra(TemaReglas.nota, .medio)).foregroundStyle(Isla.tenue).lineLimit(lineas)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(Isla.resorte, value: av.titulo)
+    }
+}
+
+/// La pastilla compacta: el punto coral y «Decide», «Alma» o el número (el mensaje a un lado; Alma viva al otro).
+struct AvisoCorto: View {
+    let av: ActividadReglas.Aviso
+    var body: some View {
+        HStack(spacing: 4) {
+            Circle().fill(Isla.color(ActividadReglas.coral)).frame(width: 7, height: 7)
+            Text(AvisoFormaReglas.corto(av)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Isla.tinta.principal)
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .contentTransition(.numericText())
+        }
+        .accessibilityLabel(av.titulo)
+    }
+}
+
+/// Abajo de la expandida: Los 4 si es de un trámite suyo (con el que lo lleva resaltado) y el botón que abre ese mensaje.
+struct AvisoAbajo: View {
+    let av: ActividadReglas.Aviso
+    var body: some View {
+        VStack(spacing: 8) {
+            if av.los4 { AvisoLos4(rol: av.rol) }
+            if let u = URL(string: AvisoFormaReglas.enlace(av)) {
+                Link(destination: u) {
+                    PildoraTitulo(texto: av.decide ? "Decidir" : "Ver el mensaje", fondo: ActividadReglas.coral, ancha: true, alto: 31)
+                }
+            }
+        }
+    }
+}
+
+/// Los 4 con su dibujo de siempre (la única pieza, ChispaIsla → LosCuatroIsla.punto): el que lleva el trámite, entero y más
+/// grande; los otros, en reposo.
+struct AvisoLos4: View {
+    let rol: Int?
+    var body: some View {
+        HStack(spacing: 10) {
+            ForEach(0 ..< 4, id: \.self) { i in
+                ChispaIsla(i: i, radio: rol == i ? 3.6 : 2.6, trabaja: rol == nil || rol == i)
+                    .opacity(rol == nil || rol == i ? 1 : 0.7)
+            }
+        }
+        .frame(height: 18)
+        .accessibilityHidden(true)
+    }
+}
+
+/// La pantalla bloqueada con un mensaje de Alma: el banner B en una tarjeta negra (el mensaje a la izquierda, Alma viva a la
+/// derecha) y, debajo, Los 4 y el botón.
+struct AvisoBloqueada: View {
+    let av: ActividadReglas.Aviso
+    let e: ActividadReglas.Estado
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                AvisoTexto(av: av, lineas: 2)
+                AlmaViva(f: e.fondo, lado: 44)
+            }
+            AvisoAbajo(av: av)
+        }
+        .padding(16)
+        .environment(\.colorScheme, .dark)
     }
 }

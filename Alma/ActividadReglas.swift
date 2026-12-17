@@ -80,6 +80,28 @@ enum ActividadReglas {
         var fondo: IslaFondoReglas.Fondo? = nil
         /// Solo la de los pedidos fijados (ProgresoReglas.Isla). nil en las demás.
         var progreso: ProgresoReglas.Isla? = nil
+        /// Un mensaje de Alma que llegó con la app fuera de la vista (Hub Decisión 102, AvisoFormaReglas): mientras esté, la
+        /// isla lo muestra como el banner B (el mensaje a un lado, Alma viva del otro). nil casi siempre.
+        var aviso: Aviso? = nil
+    }
+
+    /// El aviso en la isla (AvisoFormaReglas.aviso lo arma; IslaActividades lo pone en la Actividad viva).
+    struct Aviso: Codable, Hashable {
+        /// «Decisión» o «Alma».
+        var de: String
+        var titulo: String
+        var linea: String
+        var decide: Bool
+        /// Es de un trámite de Los 4: salen en la isla, con el que lo lleva (rol 0…3) resaltado.
+        var los4: Bool
+        var rol: Int?
+        /// En no molestar (reunión, llamada, conferencia): solo el número.
+        var pildora: Bool
+        var cuantos: Int
+        /// Hasta cuándo se queda.
+        var hasta: Date
+        /// La página que abre ESE mensaje (/alma/inicio.html?ver=noti:…), o "".
+        var ruta: String
     }
 
     /// El coral de Alma (Color.almaCoral): «Te toca a ti» y la llamada.
