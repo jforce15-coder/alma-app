@@ -24,7 +24,7 @@ enum LosCuatroIsla {
     /// momento; estira y rumbo, su deformación al volar (el vuelo Weebo), al mini universo entero. Su tamaño, de
     /// LosCuatroIslaReglas.Num.tamano; descansando sobre oscuro se ve a Chispa.descansa × Num.halo. El mismo brillo, no otro:
     /// Hub Decisión 062 (docs/decisiones/062-los-4-viven-en-la-isla.md).
-    static func punto(_ gc: inout GraphicsContext, _ i: Int, en c: CGPoint, escala: Double = 1, latido: Double = 0, estira: Double = 1, rumbo: Double = 0, claro: Bool = false, t: Double = 0, quieto: Bool = false, grande: Bool? = nil) {
+    static func punto(_ gc: inout GraphicsContext, _ i: Int, en c: CGPoint, escala: Double = 1, latido: Double = 0, estira: Double = 1, rumbo: Double = 0, claro: Bool = false, t: Double = 0, quieto: Bool = false, grande: Bool? = nil, centroNeon: Bool = false) {
         let N = LosCuatroIslaReglas.Num.self, K = LosCuatroIslaReglas.Chispa.self
         let k = max(0, min(colores.count - 1, i))
         let rad = 5.5 * N.tamano * max(0.1, escala) * (1 + 0.7 * max(0, min(1, latido)))
@@ -66,10 +66,10 @@ enum LosCuatroIsla {
         parts.nube.forEach(particula)
         // su núcleo brillante (en claro, en su tono hondo)
         let nr = K.nucleo * R
-        g.fill(circulo(nr), with: degradado(claro ? [(0, nu, 1), (0.22, pu, 0.9), (0.45, ho, 0.55), (1, ho, 0)] : [(0, nu, 1), (0.18, nu, 0.95), (0.45, lz, 0.7), (1, lz, 0)], nr))
+        g.fill(circulo(nr), with: degradado(claro && !centroNeon ? [(0, nu, 1), (0.22, pu, 0.9), (0.45, ho, 0.55), (1, ho, 0)] : [(0, nu, 1), (0.18, nu, 0.95), (0.45, lz, 0.7), (1, lz, 0)], nr))
         // la estrella de 4 puntas al centro (en claro, con su aro de tono hondo)
         let tip = K.punta * R
-        if claro { g.stroke(circulo(K.aro * tip), with: .color(Color(hex: ho)), lineWidth: K.aroAncho * tip) }
+        if claro && !centroNeon { g.stroke(circulo(K.aro * tip), with: .color(Color(hex: ho)), lineWidth: K.aroAncho * tip) }
         var estrella = Path()
         let v = LosCuatroIslaReglas.Chispa.estrella()
         estrella.move(to: CGPoint(x: v[0].x * tip, y: v[0].y * tip))
@@ -84,17 +84,20 @@ enum LosCuatroIsla {
     /// que su nube mida LosCuatroIslaReglas.Semaforo.punto (12 pt; Semaforo.chispa). Juan, 17-dic-2026, cuando se cambió por
     /// un círculo sólido: «ya no son destellos ni son galaxias como lo habíamos diseñado con partículas, sino que ahora son
     /// círculos y no es lo que habíamos pedido… Lo que cambiamos fue únicamente funcionalidad y visibilidad y comportamiento».
-    /// Nítido y encendido: opacidad 1 encendido (apagado, tenue), sin desenfoque; claro: sobre lo claro, su tono hondo. El
+    /// Nítido y encendido en todo estado, también en reposo y apagado (Juan, 17-dic-2026, ya con el vestido galaxia: «aparecen
+    /// como difuminados o como dos colores, como apagados… no debería ser así»): opacidad 1, sin desenfoque, su borde de
+    /// partículas solo trabajando y, sobre lo claro, solo sus partículas en su tono hondo (centroNeon: el núcleo y la
+    /// estrella siempre en su neón, sin el aro hondo que los partía en dos tonos; como la fila del Hub). El
     /// estado se lee en su aro (LosCuatroIslaReglas.Aro): trabajando, de su color; trabado, ámbar quieto; «te toca a ti»,
     /// durazno que late (con quieto, sin latido). Sin texto: las palabras son para VoiceOver.
-    static func enFila(_ gc: inout GraphicsContext, _ i: Int, en c: CGPoint, aro: LosCuatroIslaReglas.Aro = .ninguno, encendido: Bool = true, claro: Bool = true, t: Double = 0, quieto: Bool = false) {
+    static func enFila(_ gc: inout GraphicsContext, _ i: Int, en c: CGPoint, aro: LosCuatroIslaReglas.Aro = .ninguno, claro: Bool = true, t: Double = 0, quieto: Bool = false) {
         let S = LosCuatroIslaReglas.Semaforo.self, A = LosCuatroIslaReglas.Aro.self
         let k = max(0, min(colores.count - 1, i)), r = S.punto / 2
         let cx = Double(c.x), cy = Double(c.y)
         func circulo(_ rr: Double) -> Path { Path(ellipseIn: CGRect(x: cx - rr, y: cy - rr, width: rr * 2, height: rr * 2)) }
         var g = gc
-        g.opacity = encendido ? 1 : A.tenue
-        punto(&g, k, en: c, escala: S.chispa, claro: claro, t: t, quieto: quieto, grande: true)
+        g.opacity = 1
+        punto(&g, k, en: c, escala: S.chispa, claro: claro, t: t, quieto: quieto, grande: aro == .trabajando, centroNeon: true)
         let ra = r + A.aire - A.ancho / 2
         switch aro {
         case .ninguno: break
