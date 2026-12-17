@@ -78,7 +78,7 @@ struct SesionesVista: View {
     private var arriba: some View {
         VStack(spacing: 4) {
             HStack(spacing: 10) {
-                BotonCirculo(icono: "chevron.left") { cerrar() }.accessibilityLabel("Cerrar Los 4")
+                BotonCirculoLos4(icono: "chevron.left") { cerrar() }.accessibilityLabel("Cerrar Los 4")
                 Spacer()
                 // «Parar» siempre a la vista mientras Los 4 trabajan (Find by ALMA; Los4ToqueReglas.puedeParar).
                 if Los4ToqueReglas.puedeParar(agentes.vista) {
@@ -280,7 +280,7 @@ struct SesionesVista: View {
         let mano = agentes.aMano.contains(rol) || (d["mano"] as? Bool) == true
         return VStack(spacing: 10) {
             HStack(spacing: 10) {
-                BotonCirculo(icono: "chevron.left") { minimizar() }.accessibilityLabel("Volver a Los 4")
+                BotonCirculoLos4(icono: "chevron.left") { minimizar() }.accessibilityLabel("Volver a Los 4")
                 HStack(spacing: 10) {
                     ChispaCuatro(rol: rol, lado: 26)
                     VStack(alignment: .leading, spacing: 1) {
@@ -301,7 +301,7 @@ struct SesionesVista: View {
                             Button("Reiniciar a \(rol.nombre)") { agentes.reiniciar(rol) }
                         }
                         if tab != nil { Button("Borrar la sesión", role: .destructive) { borrar = rol } }
-                    } label: { BotonCirculo.cara(icono: "ellipsis") }
+                    } label: { BotonCirculoLos4.cara(icono: "ellipsis") }
                     .accessibilityLabel("Más")
                 }
             }
@@ -451,10 +451,10 @@ struct FondoLos4: View {
 }
 
 /// El botón redondo de vidrio de Lo que pienso (la flecha de volver, el menú).
-struct BotonCirculo: View {
+struct BotonCirculoLos4: View {
     let icono: String
     let accion: () -> Void
-    var body: some View { Button(action: accion) { BotonCirculo.cara(icono: icono) } }
+    var body: some View { Button(action: accion) { BotonCirculoLos4.cara(icono: icono) } }
     static func cara(icono: String) -> some View {
         Image(systemName: icono).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
             .frame(width: 40, height: 40).background(Circle().fill(Color.white.opacity(0.18)))
