@@ -7,6 +7,19 @@ extension Notification.Name {
     static let abrirXbox = Notification.Name("alma.xbox.abrir")
 }
 
+/// El Xbox de Entretenimiento sobre la app: a pantalla completa y la llamada se baja. ContentView lo pone con un solo
+/// .modifier para que su cuerpo no crezca: con dos líneas más el compilador ya no alcanzaba a revisarlo a tiempo.
+struct XboxCubierta: ViewModifier {
+    @Binding var llamadaOculta: Bool
+    @State private var abierta = false
+
+    func body(content: Content) -> some View {
+        content
+            .background { Color.clear.fullScreenCover(isPresented: $abierta) { XboxVista() } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirXbox)) { _ in llamadaOculta = true; abierta = true }
+    }
+}
+
 /// XBOX A PANTALLA COMPLETA (Entretenimiento; Juan, 17-dic-2026). Xbox Cloud Gaming en la página completa del Núcleo común
 /// (PaginaCompleta) con el user script Better xCloud ya puesto y la nueva URL corregida. Todo lo que decide sale de
 /// XboxReglas (Pruebas/Xbox); aquí solo se baja y se guarda el script, y se dibuja la pantalla.

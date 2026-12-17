@@ -41,7 +41,6 @@ struct ContentView: View {
     /// El Morph (Moments v3, T8): el botón de la Cámara del menú del que sale el círculo (MorphCamaraReglas); nil = abre como siempre.
     @State private var camaraMorph: MorphCamaraReglas.Marco?
     @State private var clubs = false   // Clubs a pantalla completa (Clubs/ClubsVista.swift, alma://clubs; Hub Decisión 067)
-    @State private var xbox = false   // Xbox con Better xCloud a pantalla completa (XboxVista.swift; Entretenimiento)
     @State private var sala = false   // La Sala de Alma a pantalla completa (SalaVista.swift, alma://sala)
     @State private var salaDireccion = SalaReglas.direccion(codigo: nil)
     @State private var ordenar = false   // Ordenar el teléfono (OrdenarVista.swift, alma://ordenar): fotos y archivos
@@ -194,8 +193,7 @@ struct ContentView: View {
             .background { Color.clear.fullScreenCover(isPresented: $clubs) { ClubsVista(ventanilla: ClubsEnAlma.shared) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirClubs)) { _ in llamadaOculta = true; clubs = true }
             // Xbox de Entretenimiento (XboxVista.swift): a pantalla completa con Better xCloud; la llamada se baja.
-            .background { Color.clear.fullScreenCover(isPresented: $xbox) { XboxVista() } }
-            .onReceive(NotificationCenter.default.publisher(for: .abrirXbox)) { _ in llamadaOculta = true; xbox = true }
+            .modifier(XboxCubierta(llamadaOculta: $llamadaOculta))
             // La Sala de Alma (SalaVista.swift): a pantalla completa, sin barras ni hora; la llamada de Alma se baja.
             .background { Color.clear.fullScreenCover(isPresented: $sala) { SalaVista(direccion: salaDireccion).id(salaDireccion) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirSala)) { n in
