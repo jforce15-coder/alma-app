@@ -504,6 +504,8 @@ struct ContentView: View {
                     .padding(.bottom, conPestanita ? 40 : (barraVisible ? 76 : 0))   // la roca de abajo queda encima de la pestañita y de la barra, nunca sobre ellas
                     .opacity(nav.esSpacio || islaModo != nil ? 0 : 1)
                     .allowsHitTesting(!nav.esSpacio && islaModo == nil)
+                // «Navega con la voz» en el lugar del obturador de la Cámara (NavegadorVoz.swift; Hub Decisión 081).
+                BotonNavegaVoz()
                 // Alma en la isla (Hub Decisión 059): arriba, encima de la franja; tocarla es tocar la roca.
                 if let ap = islaAparato, let m = islaModo {
                     AlmaEnIslaVista(modo: m, ap: ap, titulo: nav.titulo) { n in tocaron(n) }

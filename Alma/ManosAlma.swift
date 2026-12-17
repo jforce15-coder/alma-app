@@ -943,6 +943,101 @@ final class ManosAlma {
     return { ok: true, que: 'Solté ' + fs.length + (fs.length === 1 ? ' archivo' : ' archivos') + ' en «' + etiqueta(e) + '»', como: 'soltar', cuantos: fs.length };
   }
 
+  /* ── Navegación por voz (NavegadorVoz.swift, Decisión 081 del Hub): la tabla de elementos y el «ir» comprobado ──
+     Idea de Freefall (github.com/walidboulanouar/freefall, MIT), adaptada: una tabla numerada con rol, nombre y zona (lo de
+     un modal o un menú abierto va primero) y, justo antes de tocar, volver a mirar que el elemento sea el mismo
+     (stale_target). Usa rol, etiqueta, riesgo y sensible de aquí mismo: una sola forma de nombrar y de juzgar un elemento. */
+  var ZONA_MODAL = 'dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true]';
+  var ZONA_NAV = 'nav,header,[role=navigation],[role=banner]';
+  function zona(e) {
+    if (e.closest(ZONA_MODAL)) return 'modal';
+    if (e.closest('[role=menu],[role=menubar]')) return 'menu';
+    if (e.closest(ZONA_NAV)) return 'nav';
+    return '';
+  }
+  /* La ruta de un enlace web (sin dominio): dice mucho de a dónde lleva («/facturacion»). */
+  function rutaDe(e) {
+    if (e.tagName !== 'A') return '';
+    try {
+      var u = new URL(e.getAttribute('href') || '', location.href);
+      if (!/^https?:$/.test(u.protocol)) return '';
+      var r = u.pathname + u.search; try { r = decodeURIComponent(r); } catch (x) {}
+      return limpio(r, 80);
+    } catch (x) { return ''; }
+  }
+  /* Fijo o pegado arriba: su posición en el documento cambia al bajar la página (no cuenta para «se movió»). */
+  function fijo(e) {
+    for (var x = e; x && x !== document.body && x !== document.documentElement; x = x.parentElement) {
+      var p = getComputedStyle(x).position; if (p === 'fixed' || p === 'sticky') return true;
+    }
+    return false;
+  }
+  function docY(e) { return Math.round(e.getBoundingClientRect().top + scrollY); }
+  /* El sitio al que lleva un enlace, si es otro (sin «www.»): en los resultados de un buscador, cada sitio. Los enlaces
+     envueltos del buscador (/url?q=…) dicen el sitio de adentro. */
+  function dominioDe(e) {
+    if (e.tagName !== 'A') return '';
+    try {
+      var u = new URL(e.getAttribute('href') || '', location.href);
+      if (!/^https?:$/.test(u.protocol)) return '';
+      var q = u.pathname === '/url' ? (u.searchParams.get('q') || u.searchParams.get('url')) : '';
+      if (q && /^https?:/i.test(q)) u = new URL(q);
+      var h = u.hostname.replace(/^www\./, '').toLowerCase(), aqui = location.hostname.replace(/^www\./, '').toLowerCase();
+      return h && h !== aqui ? h : '';
+    } catch (x) { return ''; }
+  }
+  function visibleDe(sel) {
+    var hay = false;
+    document.querySelectorAll(sel).forEach(function (e) { if (!hay && visible(e)) hay = true; });
+    return hay;
+  }
+  function tabla(a) {
+    var pv = privada(); if (pv) return pv;
+    if (!(a && a.conservar)) limpiarSenal();   /* conservar: el círculo que ya marcó lo dicho a medias */
+    olvidar();
+    var filas = [], vistos = new Set();
+    function poner(e, oculto) {
+      if (filas.length >= 400 || vistos.has(e) || e.closest('#__alma_senal') || e.disabled) return;
+      var R = rol(e), txt = etiqueta(e);
+      if (!txt && R !== 'campo') return;
+      vistos.add(e);
+      var z = oculto ? 'oculto' : zona(e);
+      filas.push({ id: marcar(e), rol: R, nombre: txt, zona: z, ruta: rutaDe(e), dominio: dominioDe(e), riesgo: !!riesgo(e), sensible: R === 'contraseña' || !!sensible(e),
+        y: oculto ? -1 : docY(e), _o: z === 'modal' ? 0 : z === 'menu' ? 1 : z === 'nav' ? 2 : z === 'oculto' ? 4 : 3 });
+    }
+    Array.prototype.slice.call(document.querySelectorAll(SEL)).concat(tarjetas()).forEach(function (e) { if (visible(e)) poner(e, false); });
+    /* Los enlaces de un menú cerrado (la hamburguesa, el que se abre al pasar el ratón): no se ven, pero tienen su dirección. */
+    document.querySelectorAll('nav a[href],header a[href],[role=navigation] a[href],[role=menu] a[href],[role=menubar] a[href]').forEach(function (e) {
+      if (!visible(e) && rutaDe(e)) poner(e, true);
+    });
+    filas.sort(function (a, b) { return a._o - b._o || a.y - b.y; });
+    filas = filas.slice(0, 150);
+    filas.forEach(function (f) { delete f._o; });
+    var titulos = [document.title];
+    document.querySelectorAll('h1,[role=heading][aria-level="1"],legend').forEach(function (h) { if (titulos.length < 4 && visible(h)) titulos.push(limpio(h.innerText, 120)); });
+    return { url: location.href, titulo: document.title, elementos: filas, titulos: limpio(titulos.join(' · '), 300),
+      clave: visibleDe('input[type=password]'), codigo: visibleDe('input[autocomplete="one-time-code"]') };
+  }
+  /* Ir al elemento que eligió la voz, solo si sigue siendo el mismo: mismo rol, mismo nombre y, si no es fijo, casi en el
+     mismo lugar. Si no, stale_target y la voz vuelve a leer la tabla. Lo que compra, paga, envía o borra nunca se toca. */
+  function ir(a) {
+    var pv = privada(); if (pv) return pv;
+    var e = buscar(a.id);
+    if (!e) return { stale_target: true, motivo: 'ya no está en la página' };
+    if (rol(e) !== a.rol || etiqueta(e) !== a.nombre) return { stale_target: true, motivo: 'cambió' };
+    var oculto = !visible(e);
+    if (!oculto && typeof a.y === 'number' && a.y >= 0 && !fijo(e) && Math.abs(docY(e) - a.y) > 160) return { stale_target: true, motivo: 'se movió' };
+    var r = riesgo(e); if (r) return { necesita_permiso: true, que: r };
+    if (oculto) {
+      var dir = e.tagName === 'A' ? e.href : '';
+      if (!/^https?:/i.test(dir)) return { ok: false, error: 'Está en un menú cerrado y no tiene dirección.' };
+      var antes = estado();
+      location.assign(dir);
+      return { ok: true, que: 'Abrí «' + etiqueta(e) + '», que estaba en un menú cerrado', como: 'dirección', antes: antes };
+    }
+    return tocar(a.id, false);
+  }
+
   window.__almaManos = function (cmd, a) {
     a = a || {};
     libre = a.libre === true;
@@ -962,6 +1057,8 @@ final class ManosAlma {
       if (cmd === 'tocar_nueva') return res(tocarNueva(a.filtro, a.hechas, a.desde_arriba === true, a.anio));
       if (cmd === 'texto') return res(textoPagina());
       if (cmd === 'adjuntar') return res(adjuntar(a.id));
+      if (cmd === 'tabla') return res(tabla(a));
+      if (cmd === 'ir') return res(ir(a));
       if (cmd === 'limpiar') { limpiarSenal(); return res({ ok: true }); }
       return res({ error: 'No sé hacer «' + cmd + '».' });
     } catch (x) { return res({ error: 'La página no me dejó: ' + String(x && x.message || x).slice(0, 160) }); }
