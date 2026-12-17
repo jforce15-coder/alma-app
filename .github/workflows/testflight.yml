@@ -172,6 +172,22 @@ jobs:
           xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Pruebas/Navegador/main.swift -o /tmp/navegador
           /tmp/navegador
 
+      # Pestañas como Safari (Juan, 17-dic-2026): deslizar la barra cambia de pestaña (más allá de la última, una nueva), la
+      # cuadrícula con miniaturas (cerrar deslizando, la de Alma nunca), la fila del iPad, y los enlaces web que llegan de
+      # otra app (Alma como navegador por defecto) directo a su dirección en una pestaña nueva. Las miniaturas solo en
+      # memoria y nunca con la pausa de privacidad a la vista.
+      - name: Probar las pestañas
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'guard privada == nil' Alma/Navegador.swift && ! grep -nE 'fotos.*(write|UserDefaults|jpegData|pngData)' Alma/Navegador.swift \
+            || { echo "::error file=Alma/Navegador.swift::Las miniaturas de las pestañas (fotografiar) solo en memoria y nunca con la pausa de privacidad a la vista."; exit 1; }
+          grep -q 'PestanasReglas.entrante(u)' Alma/AlmaApp.swift \
+            || { echo "::error file=Alma/AlmaApp.swift::Un enlace web que llega (navegador por defecto) va por PestanasReglas.entrante: directo a su dirección."; exit 1; }
+          grep -q 'DeslizaPestanas {' Alma/ContentView.swift && grep -q 'GestoPestanas(apagado: enfocado)' Alma/ContentView.swift \
+            || { echo "::error file=Alma/ContentView.swift::La página va dentro de DeslizaPestanas y la barra lleva GestoPestanas (cambiar de pestaña como Safari)."; exit 1; }
+          xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/PestanasReglas.swift Pruebas/Pestanas/main.swift -o /tmp/pestanas
+          /tmp/pestanas
+
       # Navegación por voz (Juan, 17-dic-2026; Decisión 084 del Hub): el botón «Navega con la voz» en el lugar del obturador
       # de la Cámara y Alma lleva a donde se pidió (sin página, busca el sitio en la web y gana el oficial). Atajos sin modelo,
       # puntaje local y, solo en la duda, una pregunta corta al Hub. Nunca toca pagar, enviar ni borrar, y en un inicio de
@@ -2263,6 +2279,26 @@ jobs:
           xcodegen generate
           # El ícono de Alma es un archivo de Icon Composer: XcodeGen lo reconoce desde la 2.45.1 (wrapper.icon, a Recursos).
           grep -q 'AlmaRoca.icon in Resources' Alma.xcodeproj/project.pbxproj || { echo "::error file=project.yml::XcodeGen no puso Alma/AlmaRoca.icon en los recursos de Alma (hace falta XcodeGen 2.45.1 o más nuevo)."; exit 1; }
+
+      # Alma como navegador por defecto (Juan, 17-dic-2026; PestanasReglas.entrante). Apple lo da con un permiso aparte
+      # (com.apple.developer.web-browser) que se pide con un formulario; sin él, la firma falla. Por eso va detrás de la
+      # variable NAVEGADOR_POR_DEFECTO (Settings → Secrets and variables → Actions → Variables): con «1», la app declara
+      # http y https y lleva el permiso. Apple rechaza en la revisión un navegador con Apple Salud o Bluetooth siempre
+      # encendido: el paso avisa si todavía están.
+      - name: Navegador por defecto (si Apple ya dio el permiso)
+        if: vars.NAVEGADOR_POR_DEFECTO == '1'
+        run: |
+          set -e
+          PB=/usr/libexec/PlistBuddy
+          $PB -c 'Add :com.apple.developer.web-browser bool true' Alma/Alma.entitlements
+          N=$($PB -c 'Print :CFBundleURLTypes' Alma/Info.plist | grep -c 'CFBundleURLName' || true)
+          $PB -c "Add :CFBundleURLTypes:$N dict" -c "Add :CFBundleURLTypes:$N:CFBundleURLName string com.spacioam.alma.web" \
+              -c "Add :CFBundleURLTypes:$N:CFBundleURLSchemes array" -c "Add :CFBundleURLTypes:$N:CFBundleURLSchemes:0 string http" \
+              -c "Add :CFBundleURLTypes:$N:CFBundleURLSchemes:1 string https" Alma/Info.plist
+          for k in NSHealthShareUsageDescription NSHealthUpdateUsageDescription NSBluetoothAlwaysUsageDescription NSPhotoLibraryUsageDescription NSLocationAlwaysAndWhenInUseUsageDescription NSHomeKitUsageDescription; do
+            if $PB -c "Print :$k" Alma/Info.plist >/dev/null 2>&1; then echo "::warning file=project.yml::Navegador por defecto: Apple rechaza en la revisión un navegador con $k."; fi
+          done
+          echo "Alma va como navegador por defecto (http y https y el permiso com.apple.developer.web-browser)." | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Compilar sin firmar (PR)
         if: env.SUBIR != 'true'
