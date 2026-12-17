@@ -77,6 +77,7 @@ do {
     revisa(S.historial(["1", "2", "3", "4", "5", "6", "7"]).count == 5, "el historial muestra las últimas 5 cosas")
     revisa(S.minimiza(arrastre: -150, velocidad: 0) && S.minimiza(arrastre: -20, velocidad: -1000) && !S.minimiza(arrastre: -40, velocidad: -100), "deslizar hacia arriba minimiza")
     revisa(S.estado("durmiendo", espera: "aprobacion", pausa: false) == "Espera tu sí" && S.estado("trabajando", espera: "", pausa: true) == "Te toca a ti", "la pastilla de estado")
+revisa(S.estado("apagado", espera: "", pausa: false) == "Se apagó", "apagado a medias no dice Libre")
 }
 
 // La historia de cada agente (Juan, 13-dic-2026: «no queda claro cuál es el primero y cuál es el último»)
