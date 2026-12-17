@@ -1,0 +1,5 @@
+{
+  "A": { "nombre": "Plain claro", "solido": "#EFEAE4" },
+  "B": { "nombre": "Cielo de Alma", "degradado": ["#97A4BE", "#B2A5A9", "#B8A49B"] },
+  "C": { "nombre": "Plain oscuro", "solido": "#1E1C21" }
+}

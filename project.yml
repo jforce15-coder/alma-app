@@ -75,7 +75,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.alma
         PRODUCT_NAME: Alma
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # El ícono de Alma (Juan, 16-dic-2026): la roca oficial con los ojos redondos y su destello a las 2 p. m., en capas de
+        # Icon Composer (Alma/AlmaRoca.icon; modos Claro, Oscuro, Tintado y Transparente). El App Clip y Jam Studio siguen con
+        # su AppIcon (testflight.yml, «Probar el ícono de Alma»).
+        ASSETCATALOG_COMPILER_APPICON_NAME: AlmaRoca
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         # Modo Alice (Hub #988): la traducción de Apple (Translation) existe desde iOS 17.4 y se usa desde iOS 18; la app sigue
         # pidiendo iOS 17.0, así que se enlaza débil (en un iPhone sin ella no se cae: traduce el Hub).

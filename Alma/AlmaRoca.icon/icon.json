@@ -1,0 +1,96 @@
+{
+  "fill": {
+    "linear-gradient": [
+      "extended-srgb:0.59216,0.64314,0.74510,1.00000",
+      "extended-srgb:0.72157,0.64314,0.60784,1.00000"
+    ],
+    "orientation": {
+      "start": {
+        "x": 0.5,
+        "y": 0
+      },
+      "stop": {
+        "x": 0.5,
+        "y": 1
+      }
+    }
+  },
+  "fill-specializations": [
+    {
+      "appearance": "dark",
+      "value": {
+        "solid": "extended-srgb:0.11765,0.10980,0.12941,1.00000"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "Destello",
+      "layers": [
+        {
+          "image-name": "destello.png",
+          "name": "destello",
+          "glass": false
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "name": "Piedra",
+      "layers": [
+        {
+          "image-name": "piedra.png",
+          "name": "piedra",
+          "glass": false
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "name": "Halo",
+      "layers": [
+        {
+          "image-name": "anillo.png",
+          "name": "anillo",
+          "glass": false
+        },
+        {
+          "image-name": "halo.png",
+          "name": "halo",
+          "glass": false,
+          "hidden-specializations": [
+            {
+              "appearance": "tinted",
+              "value": true
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

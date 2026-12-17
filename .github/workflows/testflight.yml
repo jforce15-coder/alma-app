@@ -1987,6 +1987,36 @@ jobs:
           xcrun swiftc Alma/CamaraReglas.swift Alma/RecopiladoReglas.swift Pruebas/Recopilado/main.swift -o /tmp/recopilado
           /tmp/recopilado
 
+      # El ícono de Alma (Juan, 16-dic-2026: «el botón roca, el oficial… con los ojos circulares de Alma y su destello a las
+      # 2 p.m.» y «fondo transparente la mayor cantidad posible»): un archivo de Icon Composer (Alma/AlmaRoca.icon, Xcode 26 o
+      # más nuevo) con sus capas de atrás hacia adelante: halo · anillo · piedra con los ojos redondos · destello (el astro
+      # de día a las 14:00: grados = ((14·60) mod 720) / 720 · 360 = 60, como astroPon del Hub). En el modo normal iOS pide un
+      # fondo opaco (el relleno de icon.json; en oscuro, el suyo); en Claro/Transparente y Tintado el sistema quita ese relleno
+      # y deja la roca en vidrio. Las capas salen de las piezas oficiales del Hub (ds/tokens/roca.json y
+      # docs/plantillas/roca-quieta.svg; cómo se generan: docs/icono/LEEME.md). El App Clip y Jam Studio siguen con su AppIcon.
+      - name: Probar el ícono de Alma
+        run: |
+          test -s Alma/AlmaRoca.icon/icon.json || { echo "::error file=Alma/AlmaRoca.icon/icon.json::Falta el ícono de Alma (Alma/AlmaRoca.icon/icon.json)."; exit 1; }
+          python3 -I -c "
+          import json, struct, sys
+          d = json.load(open('Alma/AlmaRoca.icon/icon.json'))
+          capas = [l['image-name'] for g in d['groups'] for l in g['layers']]
+          assert capas == ['destello.png', 'piedra.png', 'anillo.png', 'halo.png'], 'las capas van de adelante hacia atrás: destello, piedra, anillo, halo (%s)' % capas
+          for c in capas:
+              b = open('Alma/AlmaRoca.icon/Assets/' + c, 'rb').read(33)
+              assert b[:4] == b'\x89PNG', c + ' no es PNG'
+              w, h, prof, color = struct.unpack('>IIBB', b[16:26])
+              assert (w, h) == (1024, 1024) and color == 6, c + ' tiene que ser PNG de 1024 x 1024 con transparencia (es %dx%d, tipo %d)' % (w, h, color)
+          # Juan eligió el fondo B · Cielo de Alma (16-dic-2026): degradado de arriba hacia abajo, opaco (docs/icono/fondos.json).
+          g = d['fill'].get('linear-gradient')
+          assert g and len(g) == 2, 'el modo normal lleva el fondo B · Cielo de Alma: fill.linear-gradient con 2 colores (Juan, 16-dic-2026)'
+          assert all(x.endswith(',1.00000') for x in g), 'el degradado del modo normal es opaco (alfa 1): iOS no deja íconos transparentes ahí'
+          assert any(x.get('appearance') == 'dark' for x in d.get('fill-specializations', [])), 'falta el relleno del modo oscuro'
+          " || { echo "::error file=Alma/AlmaRoca.icon/icon.json::El ícono de Alma no está completo (mira el mensaje de arriba)."; exit 1; }
+          [ "$(grep -c 'ASSETCATALOG_COMPILER_APPICON_NAME: AlmaRoca' project.yml)" = "1" ] && [ "$(grep -c 'ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon' project.yml)" = "2" ] \
+            || { echo "::error file=project.yml::Solo la app Alma usa AlmaRoca; el App Clip y Jam Studio siguen con su AppIcon."; exit 1; }
+          if awk '/^  AlmaClip:/,/^  JamStudio:/' project.yml | grep -q 'AlmaRoca'; then echo "::error file=project.yml::El App Clip no lleva el ícono nuevo (se decide aparte)."; exit 1; fi
+
       # CLUBS › GRUPO PRIVADO (Juan, 16-dic-2026: «Ahorita desarrollemos»; Hub Decisiones 065 y 067). Clubs es el primer Módulo
       # en su carpeta (Clubs/): solo usa el Núcleo común y pide lo de Alma por su Ventanilla (Alma/ClubsEnAlma.swift la contesta).
       # Aquí: que no nombre las tripas de Alma ni de otro módulo, una sola roca (nada de dibujar otra), red solo en
@@ -2173,6 +2203,8 @@ jobs:
         run: |
           brew install xcodegen
           xcodegen generate
+          # El ícono de Alma es un archivo de Icon Composer: XcodeGen lo reconoce desde la 2.45.1 (wrapper.icon, a Recursos).
+          grep -q 'AlmaRoca.icon in Resources' Alma.xcodeproj/project.pbxproj || { echo "::error file=project.yml::XcodeGen no puso Alma/AlmaRoca.icon en los recursos de Alma (hace falta XcodeGen 2.45.1 o más nuevo)."; exit 1; }
 
       - name: Compilar sin firmar (PR)
         if: env.SUBIR != 'true'
@@ -2247,6 +2279,19 @@ jobs:
             || { echo "::error::Alma/Alma.entitlements no trae com.apple.developer.siri (la respuesta por Siri)."; exit 1; }
           # El mismo arreglo de la subida (ver abajo), para probarlo en cada PR.
           bash .github/quitar-frameworks-estaticos.sh build/dd/Build/Products/Release-iphoneos/Alma.app
+
+      # El ícono de Alma ya compilado: la app lo nombra como su ícono (CFBundleIconName) y el App Clip sigue con el suyo.
+      - name: Revisar el ícono compilado (PR)
+        if: env.SUBIR != 'true'
+        run: |
+          APP=build/dd/Build/Products/Release-iphoneos/Alma.app
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$APP/Info.plist")" = "AlmaRoca" ] \
+            || { echo "::error::El Info.plist de Alma no nombra AlmaRoca como su ícono."; /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons' "$APP/Info.plist" || true; exit 1; }
+          test -s "$APP/Assets.car" || { echo "::error::Alma.app no trae su catálogo compilado (Assets.car) con el ícono."; exit 1; }
+          xcrun assetutil --info "$APP/Assets.car" | grep -E '"(Name|RenditionName|AssetType)"' | grep -i -E 'almaroca|icon' | sort | uniq -c | head -20 || true
+          CLIP="$APP/AppClips/AlmaClip.app"
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$CLIP/Info.plist")" = "AppIcon" ] \
+            || { echo "::error::El App Clip cambió de ícono: sigue con AppIcon hasta que Juan decida."; exit 1; }
 
       # Jam Studio (app aparte): cada PR compila también su Cáscara, sin firmar, y mira lo que quedó adentro. Subirla a
       # TestFlight es de su propio robot (jam-studio.yml), no de este.
