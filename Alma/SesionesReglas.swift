@@ -231,6 +231,45 @@ enum SesionesReglas {
     static let latidoActivo: TimeInterval = 3
     static let latidoQuieto: TimeInterval = 20
     static func cada(_ hub: Double?) -> TimeInterval { min(latidoQuieto, max(2, hub ?? latidoQuieto)) }
+    // MARK: - La conexión con el Hub (Juan, 17-dic-2026: «Sin conexión con el Hub» arriba mientras el Buscador seguía
+    // trabajando). Un solo latido lento (15 s: el Hub ocupado con su candado o con el tic de Los 4) ya decía «Sin conexión»
+    // y esperaba 20 s; el Hub dejaba de verlo latir. Ahora el primer fallo dice «Reconectando…» y reintenta en 3 s; solo
+    // desde el segundo seguido dice «Sin conexión con el Hub». Si el Hub contesta que no, se dice lo que contestó.
+
+    enum Conexion: Equatable { case bien, reconectando, sin }
+    static func conexion(fallos: Int) -> Conexion { fallos <= 0 ? .bien : fallos == 1 ? .reconectando : .sin }
+    /// Cuándo vuelve a latir: el ritmo del Hub si todo bien; tras un fallo, pronto (3 s, 8 s) y después cada 20 s; si el Hub
+    /// dijo que no (no es el administrador principal), cada 5 min.
+    static func reintento(fallos: Int, negado: Bool, cada: TimeInterval) -> TimeInterval {
+        if negado { return 300 }
+        switch fallos { case ...0: return cada; case 1: return 3; case 2: return 8; default: return latidoQuieto }
+    }
+    /// La línea de arriba de Los 4.
+    static func textoConexion(_ c: Conexion, trabajando: String, error: String?) -> String {
+        if let e = error?.trimmingCharacters(in: .whitespacesAndNewlines), !e.isEmpty { return corto(e) }
+        switch c { case .bien: return trabajando.isEmpty ? "…" : trabajando; case .reconectando: return "Reconectando…"; case .sin: return "Sin conexión con el Hub" }
+    }
+
+    // MARK: - La Base de Los 4 (Hub cuatrobase.js, Decisión 083): la pantalla intermedia a la que vuelve el agente trabado.
+
+    static let baseHost = "hub.spacioam.com", basePath = "/alma/base-los4.html"
+    /// Solo la Base del Hub puede hablarle a la app (almaBase): cualquier otra página que lo intente no hace nada.
+    static func esBase(_ u: URL?) -> Bool { u?.scheme == "https" && u?.host == baseHost && u?.path == basePath }
+    enum QueBase: String { case seguir, hecha }
+    struct AccionBase: Equatable { let que: QueBase; let pedido: String; let parte: String }
+    /// Lo que pide la Base: «Seguir» o «Darla por hecha», con su pedido y su parte (ids cortos del Hub, nada más).
+    static func accionBase(_ cuerpo: Any?) -> AccionBase? {
+        guard let d = cuerpo as? [String: Any], let q = QueBase(rawValue: d["que"] as? String ?? "") else { return nil }
+        let id = { (k: String) -> String? in
+            let v = d[k] as? String ?? ""
+            return v.count <= 40 && v.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) ? v : nil
+        }
+        guard let pe = id("pedido"), let pa = id("parte") else { return nil }
+        return AccionBase(que: q, pedido: pe, parte: pa)
+    }
+    /// «Reiniciar» en la tarjeta: solo para un agente con pestaña que tiene algo a medias (trabajando, dormido o trabado).
+    static func puedeReiniciar(_ rol: Rol, estado: String) -> Bool { !rol.pasos.isEmpty && ["trabajando", "durmiendo", "trabado"].contains(estado) }
+
     /// La pantalla no se duerme mientras los 4 trabajan en este aparato (Juan, 13-dic-2026: «tengo a los 4 haciendo nada»:
     /// el iPad se bloqueaba solo a los 2 o 3 minutos y, con la app fuera de la pantalla, las pestañas se detienen). Despierta
     /// si una pestaña corre un paso, o si el turno es de este aparato y hay un pedido abierto o el Hub pide el latido rápido

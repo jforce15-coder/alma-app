@@ -48,7 +48,7 @@ struct SesionesVista: View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Los 4").font(.system(size: 22, weight: .semibold)).foregroundStyle(Color.almaTinta)
-                Text(agentes.conectado ? (agentes.vista["trabajando"] as? String ?? "…") : "Sin conexión con el Hub")
+                Text(SesionesReglas.textoConexion(agentes.conexion, trabajando: agentes.vista["trabajando"] as? String ?? "", error: agentes.errorHub))
                     .font(.system(size: 13)).foregroundStyle(Color.almaTinta.opacity(0.65)).lineLimit(1)
             }
             Spacer()
@@ -149,6 +149,14 @@ struct SesionesVista: View {
             Spacer(minLength: 4)
             Text(estado).font(.system(size: 12, weight: .semibold)).padding(.horizontal, 9).padding(.vertical, 4)
                 .background(Capsule().fill(color(rol).opacity(0.22))).foregroundStyle(Color.almaTinta)
+            // «Reiniciar» (Hub Decisión 083): guarda lo que tenía, su pestaña va a la Base y su carril queda libre.
+            if SesionesReglas.puedeReiniciar(rol, estado: d["estado"] as? String ?? "") {
+                Button { agentes.reiniciar(rol) } label: {
+                    Image(systemName: "arrow.counterclockwise").font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30)
+                        .background(Circle().fill(Color.white.opacity(0.8))).foregroundStyle(Color.almaTinta)
+                }
+                .accessibilityLabel("Reiniciar a \(rol.nombre)")
+            }
         }
     }
 
