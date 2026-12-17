@@ -17,8 +17,49 @@ enum JamReglas {
     /// (com.spacioam.alma): una app aparte no es una extensión ni un App Clip.
     static let equipo = "P873UDT96V"
     static let bundle = "com.spacioam.jamstudio"
-    /// El nombre bajo el ícono (provisional: el nombre y el ícono los elige Juan mirando su banco).
+    /// El nombre bajo el ícono.
     static let nombre = "Jam Studio"
+
+    // MARK: - El ícono que rota
+
+    /// El ícono (Juan, 16-dic-2026, prueba «Jam Studio › Nombre e ícono»): A · blanco y negro, la roca y las notas en ámbar.
+    /// Del músico dijo «me gustan todas… las pondría en rotación»: el ícono cambia de instrumento cada semana, en este orden.
+    /// iOS deja cambiar el ícono desde la app (setAlternateIconName) y avisa con su mensajito cada vez; por eso es una vez por
+    /// semana y nunca más seguido. Cada instrumento tiene su juego de ícono en JamStudio/Assets.xcassets (nombre en `icono`).
+    enum Instrumento: String, CaseIterable {
+        case trompeta, saxofon, piano
+
+        /// El juego de íconos del catálogo. La trompeta es el ícono principal (AppIcon): nil = volver al principal.
+        var icono: String? {
+            switch self {
+            case .trompeta: return nil
+            case .saxofon: return "AppIconSaxofon"
+            case .piano: return "AppIconPiano"
+            }
+        }
+    }
+
+    /// Los íconos alternos que lleva la app (project.yml: ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES, en este orden).
+    static var iconosAlternos: [String] { Instrumento.allCases.compactMap(\.icono) }
+
+    /// El lunes desde el que se cuentan las semanas (14-dic-2026, 00:00 UTC: la semana en que Juan eligió; empieza la trompeta). Fijo: la rotación no depende de cuándo se instaló.
+    static let inicioRotacion = Date(timeIntervalSince1970: 1_797_206_400)
+    static let semana: TimeInterval = 7 * 24 * 3600
+
+    /// El instrumento de la semana de `fecha`: uno por semana, en orden, y los tres se repiten. Antes del inicio, la trompeta.
+    static func instrumento(en fecha: Date) -> Instrumento {
+        let t = fecha.timeIntervalSince(inicioRotacion)
+        guard t >= 0, t.isFinite else { return .trompeta }
+        let n = Int(t / semana)
+        let todos = Instrumento.allCases
+        return todos[n % todos.count]
+    }
+
+    /// ¿Hay que cambiar el ícono? Solo si el de la semana no es el que ya tiene (`actual`: alternateIconName; nil = principal).
+    static func cambiaIcono(actual: String?, en fecha: Date) -> String?? {
+        let quiere = instrumento(en: fecha).icono
+        return quiere == actual ? nil : .some(quiere)
+    }
 
     /// El único dominio y la única página.
     static let dominio = "hub.spacioam.com"

@@ -1508,6 +1508,15 @@ jobs:
           if grep -rnE 'Keychain|SecItem|UserDefaults|script\.google|sa_auth|Authorization|[Aa]pi[_-]?[Kk]ey|OneSignal|GoogleMaps|Spotify|SherpaOnnx' JamStudio --include='*.swift'; then
             echo "::error::Jam Studio (app aparte) no lleva llaves, sesión, datos guardados de Alma ni sus paquetes pesados (Decisión 065 del Hub)."; exit 1
           fi
+          # El ícono rota (Juan, 16-dic-2026): cada alterno de JamReglas tiene su juego en el catálogo y está en project.yml.
+          for I in AppIcon AppIconSaxofon AppIconPiano; do
+            test -s "JamStudio/Assets.xcassets/$I.appiconset/icon-1024.png" && grep -q '"luminosity"' "JamStudio/Assets.xcassets/$I.appiconset/Contents.json" \
+              || { echo "::error file=JamStudio/Assets.xcassets::Falta el ícono $I de Jam Studio (1024 con su versión tintada)."; exit 1; }
+          done
+          printf '%s\n' "$JAMYML" | grep -q 'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIconSaxofon AppIconPiano"' \
+            && grep -q 'case .saxofon: return "AppIconSaxofon"' JamStudio/JamReglas.swift && grep -q 'case .piano: return "AppIconPiano"' JamStudio/JamReglas.swift \
+            && grep -q 'JamReglas.cambiaIcono(actual: app.alternateIconName, en: Date())' JamStudio/JamStudioApp.swift \
+            || { echo "::error file=project.yml::Los íconos alternos de Jam Studio (project.yml) son los de JamReglas.Instrumento, y la app solo cambia el ícono con JamReglas.cambiaIcono."; exit 1; }
           grep -q 'PaginaCompleta(direccion: JamReglas.pagina, reglas: JamVista.reglas' JamStudio/JamStudioApp.swift \
             && grep -q 'JamReglas.navegacion(u, principal: principal)' JamStudio/JamStudioApp.swift \
             && grep -q 'JamReglas.concedeMicrofono(protocolo: protocolo, host: host, principal: principal, medio: JamVista.medio(tipo))' JamStudio/JamStudioApp.swift \

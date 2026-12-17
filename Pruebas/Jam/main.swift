@@ -150,4 +150,24 @@ revisa(JamReglas.nombre == "Jam Studio", "el nombre bajo el ícono")
 revisa(JamReglas.agente == "JamStudioApp", "la marca que lee la página del Hub")
 
 print(fallos == 0 ? "OK: Jam Studio" : "FALLAN \(fallos)")
+
+// MARK: - El ícono que rota (Juan, 16-dic-2026: ícono A; «me gustan todas… las pondría en rotación»)
+
+let dia: TimeInterval = 24 * 3600
+let ini = JamReglas.inicioRotacion
+revisa(JamReglas.instrumento(en: ini) == .trompeta, "la rotación empieza con la trompeta (la semana del 14-dic-2026)")
+revisa(JamReglas.instrumento(en: ini.addingTimeInterval(6 * dia + 3600 * 23)) == .trompeta, "toda la semana es el mismo instrumento")
+revisa(JamReglas.instrumento(en: ini.addingTimeInterval(7 * dia)) == .saxofon, "la semana siguiente, el saxofón")
+revisa(JamReglas.instrumento(en: ini.addingTimeInterval(14 * dia)) == .piano, "y luego el piano")
+revisa(JamReglas.instrumento(en: ini.addingTimeInterval(21 * dia)) == .trompeta, "y vuelve a la trompeta")
+revisa(JamReglas.instrumento(en: ini.addingTimeInterval(-dia)) == .trompeta, "antes del inicio, la trompeta (el principal)")
+var vistos = Set<String>()
+for k in 0 ..< 9 { vistos.insert(JamReglas.instrumento(en: ini.addingTimeInterval(Double(k) * 7 * dia + dia)).rawValue) }
+revisa(vistos.count == 3, "en tres semanas salen los tres instrumentos")
+revisa(JamReglas.Instrumento.trompeta.icono == nil, "la trompeta es el ícono principal (AppIcon)")
+revisa(JamReglas.iconosAlternos == ["AppIconSaxofon", "AppIconPiano"], "los alternos son el saxofón y el piano")
+revisa(JamReglas.cambiaIcono(actual: nil, en: ini) == nil, "si ya tiene el de la semana, no se cambia (iOS avisaría de gusto)")
+if let c = JamReglas.cambiaIcono(actual: nil, en: ini.addingTimeInterval(8 * dia)) { revisa(c == "AppIconSaxofon", "si toca el saxofón y tiene la trompeta, cambia al saxofón") } else { revisa(false, "si toca el saxofón y tiene la trompeta, cambia") }
+if let c = JamReglas.cambiaIcono(actual: "AppIconPiano", en: ini) { revisa(c == nil, "si toca la trompeta y tiene el piano, vuelve al principal") } else { revisa(false, "si toca la trompeta y tiene el piano, vuelve") }
+
 exit(fallos == 0 ? 0 : 1)
