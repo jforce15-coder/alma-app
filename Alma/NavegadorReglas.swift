@@ -116,7 +116,7 @@ enum NavegadorReglas {
         var codigo = false     // autocomplete one-time-code o un campo de código de verificación (OTP, 2FA, SMS)
         var tarjeta = false    // autocomplete cc-* o un campo de tarjeta / CVV
         var captcha = false    // reCAPTCHA, hCaptcha, Turnstile, Arkose o «verifica que eres humano»
-        var llave = false      // una llave o token nuevo a la vista (sk-…, AIza…): la copia Juan (Hub, Decisión 103)
+        var llave = false      // una llave o token nuevo a la vista (sk-…, AIza…): la copia Juan (Hub, Decisión 104)
         var enfocado = false   // el campo sensible tiene el cursor (Juan está escribiendo ahí)
     }
 
@@ -164,7 +164,7 @@ enum NavegadorReglas {
 
     /// «Listo» en el aviso: Alma vuelve a ver esa página, aunque el campo siga ahí (ya lleno), hasta que Juan vuelva a poner
     /// el cursor en un campo sensible o la página cambie. Un captcha o una llave a la vista no se liberan con «Listo»: con la
-    /// llave, sigue cuando Juan cierra su cuadro o cambia de página (Hub, Decisión 103).
+    /// llave, sigue cuando Juan cierra su cuadro o cambia de página (Hub, Decisión 104).
     static func pausar(_ s: Senales, liberada: Bool) -> Motivo? {
         guard let m = motivo(s) else { return nil }
         if m == .captcha || m == .llave { return m }

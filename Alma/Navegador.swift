@@ -543,7 +543,7 @@ extension Navegador {
   var TARJETA = /(card.?number|cardnumber|cc-?num|cc-?csc|cc-?exp|\bcvv\b|\bcvc\b|\bcsc\b|n[uú]mero de (la )?tarjeta|c[oó]digo de seguridad|fecha de vencimiento)/i;
   var CAPTCHA_SRC = /(recaptcha|hcaptcha|challenges\.cloudflare\.com|turnstile|arkoselabs|funcaptcha|captcha-delivery|px-cloud|px-captcha|geo\.captcha)/i;
   var PAGO_SRC = /(js\.stripe\.com|stripe\.network|braintreegateway|adyen|checkoutshopper|secure\.checkout|paypal\.com\/.*(card|checkout)|mercadopago|recurly|chargify)/i;
-  /* El VALOR de una llave o token (la misma de CUATRO_LLAVE_RE_ del Hub, sin el JWT; Decisión 103): solo dice sí o no. */
+  /* El VALOR de una llave o token (la misma de CUATRO_LLAVE_RE_ del Hub, sin el JWT; Decisión 104): solo dice sí o no. */
   var LLAVE = /\b(sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|xox[abprs]-[A-Za-z0-9-]{20,})/;
   var HUMANO = /(verify (that )?you are (a )?human|are you a robot|i'?m not a robot|not a robot|no soy un robot|verifica(r)? que (eres|sos) (un )?humano|confirma que (eres|sos) (un )?humano|demuestra que eres humano|press (and|&) hold|mant[eé]n presionado)/i;
   function vis(e) {
