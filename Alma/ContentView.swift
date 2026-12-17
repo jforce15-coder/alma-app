@@ -454,6 +454,8 @@ struct ContentView: View {
 
     /// La barra de dirección está a la vista (flota abajo, encima de la página).
     private var barraVisible: Bool { !limpio && !nav.barraOculta }
+    /// iPad: la fila de pestañas arriba (como Safari de iPad), fuera de las pantallas propias de Spacio AM.
+    private var filaPestanas: Bool { UIDevice.current.userInterfaceIdiom == .pad && !limpio && !nav.pantallaPropia }
     /// Con la barra escondida: la pestañita abajo al centro (no con el teclado arriba).
     private var conPestanita: Bool { !limpio && nav.barraOculta && !textoActivo }
     /// Si la roca está abajo al centro en una página de Spacio AM (la de la página no se puede subir), la pestañita se corre.
@@ -483,11 +485,21 @@ struct ContentView: View {
         // con su teclado. En el inicio de Alma sí se acomoda con el teclado, porque ahí la roca baja a hacerle lugar.
         VStack(spacing: 0) {
             ZStack {
-                WebVista(web: nav.web)
-                    .padding(.top, bandaIsla)
-                    // la página llega hasta abajo (la barra va encima) y, si lo declara, hasta los costados en horizontal
-                    .ignoresSafeArea(.container, edges: hastaArriba ? .all : (nav.bordeCompleto ? Edge.Set([.bottom, .horizontal]) : .bottom))
-                    .ignoresSafeArea(.keyboard, edges: nav.escribiendo && !nav.enInicio ? .bottom : [])
+                // Deslizar la barra cambia de pestaña: la página sigue al dedo y la vecina entra por el lado (PestanasVista.swift).
+                DeslizaPestanas {
+                    WebVista(web: nav.web)
+                        .padding(.top, bandaIsla + (filaPestanas ? 46 : 0))
+                        // la página llega hasta abajo (la barra va encima) y, si lo declara, hasta los costados en horizontal
+                        .ignoresSafeArea(.container, edges: hastaArriba ? .all : (nav.bordeCompleto ? Edge.Set([.bottom, .horizontal]) : .bottom))
+                        .ignoresSafeArea(.keyboard, edges: nav.escribiendo && !nav.enInicio ? .bottom : [])
+                }
+                // iPad: la fila de pestañas arriba, como Safari de iPad (entre el ✕ y el botón Macro).
+                if filaPestanas {
+                    FilaPestanas()
+                        .padding(.leading, 58).padding(.trailing, nav.esSpacio ? 12 : 128).padding(.top, bandaIsla + 4)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .transition(.opacity)
+                }
                 if limpio {
                     // franja invisible en la zona de la hora: deslizar hacia abajo trae la barra para escribir una dirección.
                     // Nunca encima de los botones de arriba de la página (les robaba el toque): FranjaReglas.
@@ -567,9 +579,9 @@ struct ContentView: View {
         .overlay(alignment: .bottom) {
             if barraVisible { BarraDireccion().transition(.move(edge: .bottom).combined(with: .opacity)) }
         }
-        // La lista de pestañas cuelga de la pantalla (no de la barra, que se esconde sola).
-        .sheet(isPresented: $nav.verPestanas) {
-            PestanasVista().environmentObject(nav).presentationDetents([.medium, .large]).presentationDragIndicator(.visible).presentationCornerRadius(28)
+        // La cuadrícula de pestañas cuelga de la pantalla (no de la barra, que se esconde sola), a pantalla completa como Safari.
+        .fullScreenCover(isPresented: $nav.verPestanas) {
+            PestanasVista().environmentObject(nav)
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: limpio)
         .animation(.spring(response: 0.35, dampingFraction: 0.86), value: nav.barraOculta)
@@ -643,6 +655,7 @@ extension ContentView {
 /// Para actualizar se desliza la página hacia abajo (Navegador.alTirar); ya no hay botón de recargar.
 struct BarraDireccion: View {
     @EnvironmentObject var nav: Navegador
+    @ObservedObject private var arrastre = ArrastrePestanas.shared
     @State private var texto = ""
     @FocusState private var enfocado: Bool
 
@@ -686,7 +699,13 @@ struct BarraDireccion: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
+            // Deslizar la barra a un lado cambia de pestaña, como Safari (PestanasVista.swift): la barra sigue al dedo y entra
+            // el nombre de la vecina.
+            .offset(x: arrastre.activo ? arrastre.dx : 0)
+            .overlay { BarraVecina() }
+            .modifier(GestoPestanas(apagado: enfocado))
         }
+        .clipped()
         // Una tarjeta que flota abajo (como el cuadro de anotar de las pruebas): la página sigue entera detrás.
         .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(red: 250 / 255, green: 248 / 255, blue: 246 / 255).opacity(0.96)))
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -740,7 +759,7 @@ extension BarraDireccion {
 
     /// Las pestañas: un cuadrito con cuántas hay abiertas (como en Chrome); abre la lista.
     var botonPestanas: some View {
-        Button { nav.verPestanas = true } label: {
+        Button { nav.mostrarPestanas() } label: {
             Text("\(max(nav.deNavegar, 1))")
                 .font(.system(size: 12, weight: .bold)).foregroundStyle(Color.almaTinta)
                 .frame(width: 22, height: 22)
@@ -748,6 +767,14 @@ extension BarraDireccion {
                 .frame(width: 36, height: 38).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // Dejarlo apretado, como en Safari: nueva pestaña o cerrar esta.
+        .contextMenu {
+            Button { nav.nuevaPestana(); nav.pedirBusqueda = true } label: { Label("Nueva pestaña", systemImage: "plus.square.on.square") }
+                .disabled(nav.deNavegar >= NavegadorReglas.pestanasTope)
+            if nav.actual > 0 {
+                Button(role: .destructive) { nav.cerrarPestana(nav.actual) } label: { Label("Cerrar esta pestaña", systemImage: "xmark") }
+            }
+        }
         .accessibilityLabel("Pestañas: \(nav.deNavegar) abiertas")
     }
 }
@@ -883,63 +910,4 @@ struct Boton: View {
 
 /// El WKWebView del navegador dentro de SwiftUI: WebVista vive en GiroVista.swift (en su controlador, para el Giro sin cortes).
 
-/// La lista de pestañas (el botón de la barra): la de Alma, las de navegar con su ✕ y «Nueva pestaña».
-struct PestanasVista: View {
-    @EnvironmentObject var nav: Navegador
-    @Environment(\.dismiss) private var cerrar
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Pestañas").font(.custom("Montserrat", size: 12).weight(.semibold)).tracking(1.6).textCase(.uppercase)
-                .foregroundStyle(Color.almaTinta.opacity(0.6)).padding(.horizontal, 20).padding(.top, 22).padding(.bottom, 8)
-            ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(Array(nav.pestanas.enumerated()), id: \.element.id) { i, p in
-                        fila(i, p)
-                    }
-                    Button {
-                        nav.nuevaPestana(); cerrar()
-                    } label: {
-                        Label("Nueva pestaña", systemImage: "plus").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                            .frame(maxWidth: .infinity, minHeight: 48).background(Capsule().fill(Color.almaTinta))
-                    }
-                    .buttonStyle(.plain).padding(.top, 6)
-                    .disabled(nav.deNavegar >= NavegadorReglas.pestanasTope)
-                    .opacity(nav.deNavegar >= NavegadorReglas.pestanasTope ? 0.4 : 1)
-                    if nav.deNavegar >= NavegadorReglas.pestanasTope {
-                        Text("Caben \(NavegadorReglas.pestanasTope) pestañas. Cierra una para abrir otra.").font(.system(size: 12)).foregroundStyle(Color.almaTinta.opacity(0.6))
-                    }
-                }
-                .padding(.horizontal, 14).padding(.bottom, 20)
-            }
-        }
-        .background(Color.almaFondo.ignoresSafeArea())
-    }
-
-    private func fila(_ i: Int, _ p: Navegador.Pestana) -> some View {
-        let esta = i == nav.actual
-        return HStack(spacing: 10) {
-            Image(systemName: i == 0 ? "house.fill" : "globe").font(.system(size: 15, weight: .medium))
-                .foregroundStyle(esta ? Color.almaCoral : Color.almaTinta.opacity(0.6)).frame(width: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(i == 0 ? "Alma" : p.nombre).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.almaTinta).lineLimit(1)
-                Text(i == 0 ? "Inicio y apps de Spacio AM" : NavegadorReglas.sitioPestana(p.url)).font(.system(size: 12)).foregroundStyle(Color.almaTinta.opacity(0.6)).lineLimit(1)
-            }
-            Spacer(minLength: 6)
-            if i > 0 {
-                Button { nav.cerrarPestana(i) } label: {
-                    Image(systemName: "xmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.almaTinta.opacity(0.7))
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).accessibilityLabel("Cerrar la pestaña \(p.nombre)")
-            }
-        }
-        .padding(.leading, 12).padding(.trailing, i > 0 ? 0 : 12).frame(minHeight: 56)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(esta ? 1 : 0.7)))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(esta ? Color.almaCoral : Color.almaBorde, lineWidth: esta ? 1.5 : 0.5))
-        .contentShape(Rectangle())
-        .onTapGesture { if i == 0 { nav.irAlInicio() } else { nav.elegir(i) }; cerrar() }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-    }
-}
+/// La cuadrícula de pestañas (PestanasVista), la fila del iPad (FilaPestanas) y el gesto de la barra viven en PestanasVista.swift.

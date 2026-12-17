@@ -13,7 +13,7 @@ final class Navegador: NSObject, ObservableObject {
     /// La página a la vista: la de la pestaña abierta (cambia al cambiar de pestaña).
     private(set) var web: WKWebView
 
-    /// Pestañas como las de Chrome (Juan, 7-dic-2026). La primera es la de Alma (el inicio y las apps de Spacio AM) y no se
+    /// Pestañas (Juan, 7-dic-2026; se cambian como en Safari desde el 17-dic-2026, PestanasReglas). La primera es la de Alma (el inicio y las apps de Spacio AM) y no se
     /// cierra; las demás son para navegar. Cada una tiene su página viva; las guardadas de la vez pasada se cargan al abrirlas.
     final class Pestana: Identifiable {
         let id = UUID()
@@ -31,6 +31,11 @@ final class Navegador: NSObject, ObservableObject {
     private var ultimaDeNavegar: UUID?
     static let google = URL(string: "https://www.google.com/")!
     private static let clavePestanas = "nav_pestanas"
+    /// Cuál pestaña de navegar se usó la última vez (contando desde 1), para retomarla al volver a abrir la app.
+    private static let claveUltima = "nav_pestana_ultima"
+    /// La miniatura de cada pestaña para la cuadrícula (como Safari). Solo en memoria, nunca en disco, y nunca de una página
+    /// con la pausa de privacidad a la vista (contraseña, código, tarjeta o captcha): esa queda sin foto.
+    @Published private(set) var fotos: [UUID: UIImage] = [:]
 
     @Published var direccion = "" {
         // Desliza para actualizar en todas las páginas, menos en las pantallas completas (el inicio con Alma y Health).
@@ -113,6 +118,8 @@ final class Navegador: NSObject, ObservableObject {
         // Las pestañas de la vez pasada: quedan en la lista y cada una se carga al abrirla.
         let guardadas = UserDefaults.standard.stringArray(forKey: Navegador.clavePestanas) ?? []
         pestanas += guardadas.prefix(NavegadorReglas.pestanasTope).compactMap { URL(string: $0) }.map { Pestana(pendiente: $0) }
+        let ultima = UserDefaults.standard.object(forKey: Navegador.claveUltima) as? Int
+        if let i = PestanasReglas.retomar(guardada: ultima, deNavegar: deNavegar) { ultimaDeNavegar = pestanas[i].id }
     }
 
     /// Lo que lleva cada página nueva (la de Alma y cada pestaña): los puentes, los detectores y el bloqueo.
@@ -180,6 +187,7 @@ final class Navegador: NSObject, ObservableObject {
     /// Pasa a la pestaña i. La página de la anterior sigue viva detrás.
     func irA(_ i: Int) {
         guard pestanas.indices.contains(i), i != actual else { return }
+        if pestanas.indices.contains(actual) { fotografiar(pestanas[actual], web) }   // la miniatura de la que se deja
         web.scrollView.refreshControl = nil
         if cargaTapada { cargaTapada = false; Portal.shared.descubrir(hacia: puntoRoca?()) }
         let p = pestanas[i]
@@ -188,7 +196,7 @@ final class Navegador: NSObject, ObservableObject {
             w = WKWebView(frame: .zero, configuration: Navegador.configuracion()); preparar(w); p.web = w
         }
         web = w; actual = i
-        if i > 0 { ultimaDeNavegar = p.id }
+        if i > 0 { ultimaDeNavegar = p.id; UserDefaults.standard.set(i, forKey: Navegador.claveUltima) }
         if let u = p.pendiente { p.pendiente = nil; w.load(URLRequest(url: u)) }
         atar()
         if direccion.isEmpty, let u = w.url { direccion = u.absoluteString }
@@ -218,10 +226,50 @@ final class Navegador: NSObject, ObservableObject {
         let p = pestanas.remove(at: i)
         if actual > i { actual -= 1 }
         if ultimaDeNavegar == p.id { ultimaDeNavegar = nil }
+        fotos[p.id] = nil
         p.web?.stopLoading()
         p.web?.configuration.userContentController.removeAllScriptMessageHandlers()
         p.web = nil
         guardarPestanas()
+    }
+
+    // MARK: - Pestañas como Safari (PestanasReglas, Juan 17-dic-2026)
+
+    /// Soltar la barra después de deslizarla: a la vecina, a una nueva o a quedarse.
+    func ir(_ s: PestanasReglas.Soltar) {
+        switch s {
+        case .quedarse: return
+        case .ir(let i): elegir(i)
+        case .nueva: Macro.shared.pausar(); nuevaPestana(); pedirBusqueda = true   // como Safari: lista para escribir
+        }
+    }
+
+    /// El botón de pestañas: primero la foto de la que se ve, después la cuadrícula.
+    func mostrarPestanas() {
+        if pestanas.indices.contains(actual) { fotografiar(pestanas[actual], web) }
+        verPestanas = true
+    }
+
+    /// La miniatura de una pestaña (chica, solo en memoria). Con la pausa de privacidad a la vista no hay foto.
+    private func fotografiar(_ p: Pestana, _ w: WKWebView) {
+        guard privada == nil, w.bounds.width > 0, w.url != nil else { if privada != nil { fotos[p.id] = nil }; return }
+        let c = WKSnapshotConfiguration()
+        c.snapshotWidth = NSNumber(value: Double(min(w.bounds.width, 360)))
+        let id = p.id
+        w.takeSnapshot(with: c) { [weak self] img, _ in
+            guard let self, let img, self.pestanas.contains(where: { $0.id == id }) else { return }
+            self.fotos[id] = img
+        }
+    }
+
+    /// Un enlace web que llega de otra app (Alma como navegador por defecto, o «Abrir en Alma»): una página de Spacio AM va a
+    /// la pestaña de Alma; cualquier otra, directo a esa dirección en una pestaña nueva (como Safari).
+    func abrirEntrante(_ e: PestanasReglas.Entrante) {
+        verPestanas = false
+        switch e {
+        case .enAlma(let u): cargarEnAlma(u)
+        case .nueva(let u): Macro.shared.pausar(); nuevaPestana(u)
+        }
     }
 
     /// El botón Navegador del inicio: vuelve a la pestaña donde quedaste; sin ninguna, abre una con Google.
