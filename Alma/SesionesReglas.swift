@@ -250,7 +250,7 @@ enum SesionesReglas {
         switch c { case .bien: return trabajando.isEmpty ? "…" : trabajando; case .reconectando: return "Reconectando…"; case .sin: return "Sin conexión con el Hub" }
     }
 
-    // MARK: - La Base de Los 4 (Hub cuatrobase.js, Decisión 081): la pantalla intermedia a la que vuelve el agente trabado.
+    // MARK: - La Base de Los 4 (Hub cuatrobase.js, Decisión 083): la pantalla intermedia a la que vuelve el agente trabado.
 
     static let baseHost = "hub.spacioam.com", basePath = "/alma/base-los4.html"
     /// Solo la Base del Hub puede hablarle a la app (almaBase): cualquier otra página que lo intente no hace nada.
