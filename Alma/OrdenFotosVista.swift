@@ -513,7 +513,7 @@ struct FotosOrdenVista: View {
     @ViewBuilder private var liberar: some View {
         if pantalla != .vaciar && !f.aEliminar.isEmpty {
             tarjetaSecundaria(arriba: "LIBERAR ESPACIO · CUANDO QUIERAS", titulo: Rio.libera(bytes: f.liberable),
-                              texto: Rio.detalleSobra(f.sugerencias, sin: f.guardar), boton: "Revisar lo que sobra", accion: revisar)
+                              texto: Rio.detalleSobra(f.sugerencias, sin: f.guardar), boton: "Ver grupos para liberar", accion: revisar)
         }
     }
 
