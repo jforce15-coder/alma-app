@@ -17,6 +17,7 @@ struct XboxCubierta: ViewModifier {
         content
             .background { Color.clear.fullScreenCover(isPresented: $abierta) { XboxVista() } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirXbox)) { _ in llamadaOculta = true; abierta = true }
+            .onChange(of: abierta) { _, a in PantallasEncima.shared.poner("xbox", a) }   // tapa el inicio (Hub Decisión 142, IslaTapada)
     }
 }
 
