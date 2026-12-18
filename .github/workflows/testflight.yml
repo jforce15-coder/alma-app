@@ -1132,6 +1132,14 @@ jobs:
           /tmp/hubreintento
           grep -q 'HubReintento.pedir(SesionesAgentes.peticion' Alma/SesionAgente.swift && grep -q 'HubReintento.pedir(r)' Alma/Joule.swift || { echo "::error file=Alma/HubReintento.swift::las llamadas de Los 4 y del Joule al Hub pasan por HubReintento.pedir (repite solo lecturas)"; exit 1; }
           ! grep -n 'URLSession.shared.dataTask' Alma/HubReintentoReglas.swift || { echo "::error file=Alma/HubReintentoReglas.swift::las reglas del reintento no llaman a la red: la llamada vive en Alma/HubReintento.swift"; exit 1; }
+      # El trámite de Los 4 con sus pasos (Hub Decisión 124): lo que manda el Hub (Los 4 · Te toca a ti · Listo · Atorado), la
+      # pantalla de la acción que se minimiza, se cierra y retoma, Abrir · Más tarde · Ya lo hice, fijarlo en la isla (el mismo
+      # progreso_fijar) y el paso previo del Plan del trámite.
+      - name: Probar el trámite con sus pasos
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/TramiteReglas.swift Alma/TramitePlanReglas.swift Alma/ProgresoReglas.swift Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Pruebas/Tramite/main.swift -o /tmp/tramite
+          /tmp/tramite
       # Find by ALMA, la navegación ideal (Hub specs/2026-12-17-navegacion-ideal; Juan, 17-dic-2026): las cuatro intenciones
       # (trámite con su plan, sección de un sitio, las mejores opciones, una página), el Plan del trámite que Juan cambia antes
       # de «Empezar», cancelar una tarea, «Parar» y el Sitio seguro (Hub Decisión 097: la misma regla y los mismos casos que el
