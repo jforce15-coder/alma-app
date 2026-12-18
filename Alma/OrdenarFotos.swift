@@ -821,7 +821,7 @@ extension OrdenarFotos {
 
     /// Las carpetas de una ruta de categorías dentro de «Alma · Categorías»: cada una por su id anotado (AlbumesDeAlma, con el
     /// nombre al día y en su lugar) o, si no está, por título o nueva. `hechas`: las ya buscadas en esta pasada.
-    nonisolated static func carpetaDeRuta(_ ruta: [CategoriasReglas.Tramo], raiz: PHCollectionList,
+    nonisolated static func carpetaDeRuta(_ ruta: [CategoriasReglas.CarpetaFotos], raiz: PHCollectionList,
                                           hechas: inout [String: PHCollectionList]) throws -> PHCollectionList {
         var padre = raiz
         for t in ruta {

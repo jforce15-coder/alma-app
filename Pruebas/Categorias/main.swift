@@ -210,7 +210,7 @@ revisa(nueva27.piezas["a9"]?.en == ["fab-personas·2027"] && C.hijas("fab-person
 revisa(C.albumes(nueva27).contains { $0.nombre == "Personas y familia › 2027" && $0.ids == ["a9"] }, "y su álbum en Fotos")
 // Álbumes de verdad en Fotos (Juan, 18-dic-2026: «no estamos creando nuevas carpetas ni nuevos álbumes»): anidados como en la app
 let a27 = C.albumes(nueva27).first { $0.id == "fab-personas·2027" }
-revisa(a27?.hoja == "2027" && a27?.ruta == [C.Tramo(id: "fab-personas", nombre: "Personas y familia")], "el álbum del año va dentro de la carpeta de su categoría: Personas y familia › 2027")
+revisa(a27?.hoja == "2027" && a27?.ruta == [C.CarpetaFotos(id: "fab-personas", nombre: "Personas y familia")], "el álbum del año va dentro de la carpeta de su categoría: Personas y familia › 2027")
 revisa(C.albumes(nueva27).filter { $0.ruta.isEmpty }.allSatisfy { C.hijas($0.id, nueva27).isEmpty }, "una categoría sin subcategorías es un álbum suelto dentro de «Alma · Categorías»")
 let lug = C.lugaresFotos(nueva27)
 revisa(lug["fab-personas"]?.esCarpeta == true && lug["fab-personas·2027"]?.esCarpeta == false, "la categoría dividida es carpeta; su año, álbum")

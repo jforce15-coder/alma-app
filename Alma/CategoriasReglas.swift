@@ -306,7 +306,7 @@ enum CategoriasReglas {
     }
 
     /// Una carpeta de álbumes en Fotos que es una categoría: su id (no cambia al renombrar) y su nombre de ahora.
-    struct Tramo: Equatable, Sendable {
+    struct CarpetaFotos: Equatable, Sendable {
         var id: String
         var nombre: String
     }
@@ -320,14 +320,14 @@ enum CategoriasReglas {
         var nombre: String
         var ids: [String]
         var hoja: String = ""
-        var ruta: [Tramo] = []
+        var ruta: [CarpetaFotos] = []
     }
 
     /// Las carpetas (categorías de arriba) donde va el álbum de `c`, de la de más arriba a la de más abajo; si `c` tiene
     /// subcategorías, también la suya.
-    static func rutaFotos(_ c: Categoria, _ e: Estado) -> [Tramo] {
-        var r = ancestros(c.id, e).reversed().compactMap { id in e.categorias.first { $0.id == id }.map { Tramo(id: $0.id, nombre: $0.nombre) } }
-        if !hijas(c.id, e).isEmpty { r.append(Tramo(id: c.id, nombre: c.nombre)) }
+    static func rutaFotos(_ c: Categoria, _ e: Estado) -> [CarpetaFotos] {
+        var r = ancestros(c.id, e).reversed().compactMap { id in e.categorias.first { $0.id == id }.map { CarpetaFotos(id: $0.id, nombre: $0.nombre) } }
+        if !hijas(c.id, e).isEmpty { r.append(CarpetaFotos(id: c.id, nombre: c.nombre)) }
         return r
     }
 
@@ -347,7 +347,7 @@ enum CategoriasReglas {
     /// para que un cambio a mano (renombrar, mover, dividir) deje cada álbum en su lugar.
     struct LugarFotos: Equatable, Sendable {
         var hoja: String
-        var ruta: [Tramo]
+        var ruta: [CarpetaFotos]
         var esCarpeta: Bool
     }
 
