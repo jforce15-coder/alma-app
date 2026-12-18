@@ -352,6 +352,9 @@ targets:
       - Alma/IslaFondoReglas.swift
       - Alma/LosCuatroIsla.swift
       - Alma/LosCuatroIslaReglas.swift
+      # Una pieza por cosa (Hub Decisión 136): la escala y los estados de las piezas (los puntos de Los 4 de la Actividad).
+      - Alma/Piezas/PiezasTokens.swift
+      - Alma/Piezas/PiezasReglas.swift
       - Alma/AlmaEnIslaReglas.swift
       - Alma/SesionesReglas.swift
       # Progreso de cada pedido: los fijados con su línea de 7 puntos (ProgresoReglas.Isla).

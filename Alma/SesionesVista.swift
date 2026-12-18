@@ -127,10 +127,8 @@ struct SesionesVista: View {
         ((agentes.vista["agentes"] as? [[String: Any]]) ?? []).first { ($0["rol"] as? String) == rol.rawValue } ?? [:]
     }
 
-    private func color(_ rol: SesionesReglas.Rol) -> Color {
-        let h = rol.colorHex
-        return Color(red: Double((h >> 16) & 0xFF) / 255, green: Double((h >> 8) & 0xFF) / 255, blue: Double(h & 0xFF) / 255)
-    }
+    /// Su color (para teñir su tarjeta); a él se lo dibuja con PiezaLos4 (Hub Decisión 136).
+    private func color(_ rol: SesionesReglas.Rol) -> Color { rol.color }
 
     // MARK: - La voz y la barra (Navegar a mano y la Corrección de Juan)
 
@@ -172,7 +170,7 @@ struct SesionesVista: View {
         let filas = Array(SesionesReglas.lineaDeTiempo(h).prefix(esPad ? 5 : 3))
         let letra: CGFloat = 13
         return VStack(alignment: .leading, spacing: 8) {
-            FilaAhoraVista(fila: ahora, color: color(rol), letra: letra + 1)
+            FilaAhoraVista(fila: ahora, rol: rol, color: color(rol), letra: letra + 1)
                 .accessibilitySortPriority(2)   // la fila Ahora se lee primero
             VStack(alignment: .leading, spacing: 0) {
                 Text(SesionesReglas.tituloHistoria.uppercased()).font(Los4Estilo.letra(10, .semibold)).kerning(1.6)
@@ -499,10 +497,11 @@ struct BarraPestana: View {
     }
 }
 
-/// La fila «Ahora» de un agente: una sola, bien marcada. Necesita tu sí o te toca a ti: en coral; trabajando: un punto
-/// que late suave (quieto si el aparato pide menos movimiento); libre: tenue.
+/// La fila «Ahora» de un agente: una sola, bien marcada. Necesita tu sí o te toca a ti: en coral; trabajando: él mismo, su
+/// pieza (PiezaLos4 trabajando; quieta si el aparato pide menos movimiento; Hub Decisión 136); libre: tenue.
 struct FilaAhoraVista: View {
     let fila: SesionesReglas.FilaAhora
+    let rol: SesionesReglas.Rol
     let color: Color
     let letra: CGFloat
     private var deJuan: Bool { fila.tipo == .permiso || fila.tipo == .teToca }
@@ -510,7 +509,7 @@ struct FilaAhoraVista: View {
         HStack(alignment: .center, spacing: 8) {
             ZStack {
                 if fila.tipo == .trabaja {
-                    PuntoQueLate(color: color)
+                    PiezaLos4(rol: rol, tam: .pequeno, estado: .trabaja)
                 } else if deJuan {
                     Image(systemName: fila.tipo == .permiso ? "hand.raised.fill" : "person.fill")
                         .font(.system(size: letra - 2, weight: .semibold)).foregroundStyle(Color.almaCoral)
@@ -530,24 +529,6 @@ struct FilaAhoraVista: View {
             .stroke(deJuan ? Color.almaCoral.opacity(0.75) : color.opacity(fila.tipo == .trabaja ? 0.6 : 0.25), lineWidth: deJuan ? 1.5 : 1))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(fila.texto)
-    }
-}
-
-/// El punto de «Ahora: …»: un halo que crece y se apaga cada 1,6 s; quieto si el aparato pide menos movimiento.
-struct PuntoQueLate: View {
-    let color: Color
-    @Environment(\.accessibilityReduceMotion) private var quieto
-    @State private var late = false
-    var body: some View {
-        ZStack {
-            Circle().fill(color.opacity(0.35)).frame(width: 14, height: 14)
-                .scaleEffect(quieto ? 1 : (late ? 1.3 : 0.6)).opacity(quieto ? 0.5 : (late ? 0 : 0.9))
-            Circle().fill(color).frame(width: 8, height: 8).overlay(Circle().stroke(Color.almaTinta.opacity(0.25), lineWidth: 0.5))
-        }
-        .onAppear {
-            guard !quieto else { return }
-            withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { late = true }
-        }
     }
 }
 

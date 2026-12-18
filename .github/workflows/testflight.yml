@@ -1040,6 +1040,29 @@ jobs:
       # posicionan en el Island Bar, disponibles. De ahí salen y ahí se esconden»): una sola regla de por dónde salen y a dónde
       # vuelven (LosCuatroIslaReglas) y una sola forma de pintarlos (LosCuatroIsla.punto). Una pantalla nueva que pinte a Los 4
       # con sus colores por su cuenta (colorHex) aparecería sin salir de la isla: el paso la rechaza.
+      # UNA PIEZA POR COSA (Hub Decisión 136; Juan, 18-dic-2026: «Los mismos Cuatro Fantásticos que vemos en el navegador, en
+      # el área de fotos, en la isla, en Pendientes: exactamente los mismos en todas las pantallas»). A Los 4 se los dibuja solo
+      # con su pieza (PiezaLos4, PildoraLos4; en la isla ChispaIsla): nada de Circle de su color, PuntoQueLate ni el ícono de
+      # destellos (revisar-local.py --piezas, con dobles). La escala común, los 6 estados y la roca en la escala son lógica
+      # pura (PiezasReglas) y PiezasTokens sale de ds/tokens/piezas.json del Hub (se compara con el de main del Hub).
+      - name: Probar las piezas
+        if: env.SUBIR != 'true'
+        env:
+          HUB_LECTURA: ${{ secrets.HUB_LECTURA }}
+        run: |
+          python3 -I .github/revisar-local.py --piezas
+          xcrun swiftc Alma/Piezas/PiezasTokens.swift Alma/Piezas/PiezasReglas.swift Alma/SesionesReglas.swift Alma/RocaTokens.swift Pruebas/Piezas/main.swift -o /tmp/piezas
+          /tmp/piezas
+          mkdir -p /tmp/piezas-hub/ds/tokens /tmp/piezas-hub/tools
+          bajar() {   # $1 = ruta dentro del Hub
+            if [ -n "$HUB_LECTURA" ] && curl -sfL -H "Authorization: Bearer $HUB_LECTURA" "https://raw.githubusercontent.com/jforce15-coder/Hub-Spacioam/main/$1" -o "/tmp/piezas-hub/$1"; then return 0; fi
+            curl -sfL "https://raw.githubusercontent.com/jforce15-coder/Hub-Spacioam/main/$1" -o "/tmp/piezas-hub/$1" || curl -sfL "https://hub.spacioam.com/$1" -o "/tmp/piezas-hub/$1"
+          }
+          if bajar ds/tokens/piezas.json && bajar tools/piezas-generar.js; then
+            node /tmp/piezas-hub/tools/piezas-generar.js --revisar --swift Alma/Piezas/PiezasTokens.swift
+          else
+            echo "::warning::No pude leer las piezas del Hub (sin HUB_LECTURA o todavía no están en main): no comparo PiezasTokens esta vez."
+          fi
       - name: Probar Los 4 en la isla
         if: env.SUBIR != 'true'
         run: |
@@ -1050,7 +1073,7 @@ jobs:
           # El Mapa del Coordinador (Hub Decisión 079) solo los usa para el color de sus caminos y destellos; a Los 4 los pinta
           # con ChispaCuatro. La escena de Ordenar ya los pinta con
           # LosCuatroIsla.punto (salió de esta lista).
-          FUERA=$(grep -rln 'colorHex' Alma | grep -v -e '^Alma/SesionesReglas.swift$' -e '^Alma/LosCuatroIsla.swift$' -e '^Alma/SesionesVista.swift$' -e '^Alma/IslaActividades.swift$' -e '^Alma/TeToca.swift$' -e '^Alma/Los4MapaVista.swift$' || true)
+          FUERA=$(grep -rln 'colorHex' Alma | grep -v -e '^Alma/SesionesReglas.swift$' -e '^Alma/LosCuatroIsla.swift$' -e '^Alma/Piezas/PiezaLos4.swift$' -e '^Alma/SesionesVista.swift$' -e '^Alma/IslaActividades.swift$' -e '^Alma/TeToca.swift$' -e '^Alma/Los4MapaVista.swift$' || true)
           if [ -n "$FUERA" ]; then
             echo "::error::Los 4 salen de la isla y vuelven a ella (Hub Decisión 061): en $FUERA ponlos con LosCuatroIslaReglas.salir / volver y píntalos con LosCuatroIsla.punto, no con sus colores sueltos."; exit 1
           fi
