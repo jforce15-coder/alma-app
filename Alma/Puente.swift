@@ -1,6 +1,7 @@
 import AuthenticationServices
 import LocalAuthentication
 import Security
+import SwiftUI
 import UIKit
 import WebKit
 
@@ -600,4 +601,25 @@ final class PuenteDebil: NSObject, WKScriptMessageHandler {
 extension Notification.Name {
     /// La página de inicio pide esconder (false) o mostrar (true) la hora de iOS: Los 4 en la isla (FranjaReglas.ocultaHora).
     static let islaHora = Notification.Name("alma.isla.hora")
+}
+
+/// La isla de la página, tapada (Puente «isla», Hub Decisión 134: docs/decisiones/134-o-los-4-o-el-texto.md): mientras una
+/// pantalla de la app (una hoja, una pantalla de vidrio) está encima del inicio, la página apaga su isla y Los 4 (si no, se
+/// veían borrosos por el vidrio o atrás con la hoja, con la hora de iOS encima); al cerrarse, vuelven y la página manda la
+/// hora otra vez. SwiftUI no avisa cuando presenta: se mira cada FranjaReglas.miraCada s y solo se habla al cambiar.
+struct IslaTapada: ViewModifier {
+    let web: WKWebView
+    let enInicio: Bool
+    @State private var tapada = false
+    private let reloj = Timer.publish(every: FranjaReglas.miraCada, on: .main, in: .common).autoconnect()
+
+    func body(content: Content) -> some View {
+        content.onReceive(reloj) { _ in
+            let encima = web.window?.rootViewController?.presentedViewController != nil
+            let t = FranjaReglas.tapada(presentada: encima, enInicio: enInicio)
+            guard t != tapada else { return }
+            tapada = t
+            web.evaluateJavaScript(FranjaReglas.jsTapada(t), completionHandler: nil)
+        }
+    }
 }

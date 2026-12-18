@@ -36,5 +36,10 @@ revisa(F.ocultaHora(pedida: true, enInicio: true, esIpad: false), "iPhone: con u
 revisa(!F.ocultaHora(pedida: true, enInicio: true, esIpad: true), "iPad: la hora de iOS nunca se esconde")
 revisa(!F.ocultaHora(pedida: true, enInicio: false, esIpad: false) && !F.ocultaHora(pedida: false, enInicio: true, esIpad: false), "fuera del inicio o sin pedirla, la hora se ve")
 
+// Hub Decisión 134: una pantalla de la app encima del inicio apaga la isla de la página; en otra página, nada
+revisa(F.tapada(presentada: true, enInicio: true) && !F.tapada(presentada: false, enInicio: true) && !F.tapada(presentada: true, enInicio: false), "tapada solo con una pantalla encima del inicio")
+revisa(F.jsTapada(true) == "window.AlmaIsla&&AlmaIsla.tapada&&AlmaIsla.tapada(true)" && F.jsTapada(false).hasSuffix("tapada(false)"), "el JavaScript llama a AlmaIsla.tapada (Hub js/alma-isla.js)")
+revisa(F.miraCada > 0 && F.miraCada <= 0.25, "mira seguido: la isla se apaga antes de que la hoja termine de subir")
+
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("Todo bien")
