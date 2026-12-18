@@ -47,5 +47,17 @@ revisa(T.evento(.soloTexto)["tipo"] as? String == "soloTexto" && T.evento(.soloT
 revisa(T.pedido(["on": true], ahora: .conVoz) == .soloTexto && T.pedido(["on": false], ahora: .soloTexto) == .conVoz, "la página puede pedir uno u otro")
 revisa(T.pedido([:], ahora: .conVoz) == .soloTexto && T.pedido(["on": "x"], ahora: .soloTexto) == .conVoz, "sin «on», alterna")
 
+// En silencio (Juan, 18-dic-2026: como Skydive): Alma te oye y ejecuta, su voz no suena
+revisa(T.empezar(enSilencio: true) == .silencio && T.empezar(enSilencio: false) == .conVoz, "la llamada pedida en silencio empieza en silencio; las demás con voz")
+revisa(!T.suena(.silencio), "en silencio la voz de Alma no suena")
+revisa(T.mandaMicrofono(.silencio, mudo: false, pausada: false) && T.vigilaMicrofono(.silencio, mudo: false, pausada: false), "en silencio Alma sí te oye")
+revisa(!T.mandaMicrofono(.silencio, mudo: true, pausada: false), "el micrófono en pausa también calla en silencio")
+revisa(T.alternarSilencio(.silencio) == .conVoz && T.alternarSilencio(.conVoz) == .silencio && T.alternarSilencio(.soloTexto) == .conVoz, "dentro de la llamada se pasa de silencio a voz y al revés")
+revisa(T.pedidoSilencio(["on": true], ahora: .conVoz) == .silencio && T.pedidoSilencio(["on": false], ahora: .silencio) == .conVoz && T.pedidoSilencio([:], ahora: .silencio) == .conVoz, "la página pide silencio o voz; sin «on», alterna")
+let si = T.aviso(.silencio)
+revisa(si.contains("EN SILENCIO") && si.contains("No preguntes si sigue ahí") && !si.lowercased().contains("elevenlabs"), "Alma sabe que va en silencio y que responde corto")
+revisa(T.evento(.silencio)["silencio"] as? Bool == true && T.evento(.silencio)["on"] as? Bool == false, "la página sabe si va en silencio")
+revisa(T.cuelgaPorSilencio(.silencio, enChat: false, mudo: false), "en silencio le hablas: una pausa larga la cuelga como con voz")
+
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallo(s).")
 exit(fallos == 0 ? 0 : 1)

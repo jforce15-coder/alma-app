@@ -333,6 +333,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// Solo texto (SoloTextoReglas; Juan, 2-dic-2026): la llamada sigue por escrito. La voz de Alma no suena (se lee en el
     /// chat y en la pantalla de la llamada) y el micrófono no le manda nada. Cada llamada empieza con voz.
     @Published private(set) var modoTexto: SoloTextoReglas.Modo = SoloTextoReglas.alEmpezar
+    /// La llamada que se pidió en silencio (Puente «hablar» con silencio: true; Juan, 18-dic-2026): empieza en silencio y sin
+    /// saludo grabado. Se borra al terminar la llamada.
+    var silencioAlEmpezar = false
+    private var callada: Bool { silencioAlEmpezar || !SoloTextoReglas.suena(modoTexto) }
     /// Nivel parejo en la llamada (NivelLlamadaReglas; Hub #1160 y #1161): el estado de esta llamada y si el Hub no lo apagó
     /// (ficha `nivel_llamada: false`).
     private var nivelLlamada = NivelLlamadaReglas.Estado(), nivelEncendido = true
@@ -453,7 +457,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let l = SaludosGrabadosReglas.Llamada(alma: agente == .alma && !volviendo, reabierta: reabierta != nil, porAviso: porAviso != nil, pantalla: pantalla != nil,
                                               conferencia: conferencia != nil || alOir, conPedido: !(textoInicial ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                                               juanHabla: vozAlConectar >= 0.25, sinRed: enRespaldo || !Senal.shared.hayRed)
-        guard SaludosGrabadosReglas.toca(l), let u = SaludosGrabados.shared.elegirSaludo(), let a = try? AVAudioPlayer(contentsOf: u) else { return }
+        guard !callada, SaludosGrabadosReglas.toca(l), let u = SaludosGrabados.shared.elegirSaludo(), let a = try? AVAudioPlayer(contentsOf: u) else { return }
         campanas["grabado"]?.stop(); campanas["grabado"] = a
         a.volume = 1; a.play()
         grabadoSono = true; finGrabado = Date().addingTimeInterval(a.duration + 0.3); colaVoz = []
@@ -469,7 +473,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + max(0.2, finGrabado.timeIntervalSinceNow + 0.2)) { [weak self] in self?.sigoConectando(llamada) }
             return
         }
-        guard agente == .alma, InicioVoz.sigoConectando(segundos: seg, conectando: estado == .conectando, fichaLlego: fichaLlego, yaSono: conectaSono,
+        guard agente == .alma, !callada, InicioVoz.sigoConectando(segundos: seg, conectando: estado == .conectando, fichaLlego: fichaLlego, yaSono: conectaSono,
                                                          otraSuena: otra, juanHabla: vozAlConectar >= 0.25),
               let u = SaludosGrabados.shared.elegirConecta(), let a = try? AVAudioPlayer(contentsOf: u) else { return }
         conectaSono = true
@@ -1301,7 +1305,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         EscuchaInicio.shared.detener()
         estado = .conectando; colaVoz = []; saludoDesde = nil; pausada = false; pausaRemotaEn = nil; cerrarTrasRespuesta = false; vozAlConectar = 0; inicioEnviado = false; antesDeFicha = []
         mudo = false; enChat = false; player.volume = LlamadaContinua.volumenVoz; cortesVoz = 0   // cada llamada empieza oyéndose
-        modoTexto = SoloTextoReglas.alEmpezar; nivelLlamada = NivelLlamadaReglas.Estado()   // con voz y con el nivel de nuevo
+        modoTexto = SoloTextoReglas.empezar(enSilencio: silencioAlEmpezar); nivelLlamada = NivelLlamadaReglas.Estado()   // con voz (o en silencio, si se pidió así) y con el nivel de nuevo
+        if modoTexto != SoloTextoReglas.alEmpezar { emitir(SoloTextoReglas.evento(modoTexto)) }
         ultimaLlamada = (0, nil); motivoCalle = nil; reabiertas = 0; reabierta = nil; motivoFin = nil
         weebo = nil; weeboCambio = 0; adaptacion = nil; flechaT?.cancel(); reglasGif.reiniciar()
         idLlamada = nil; idClaudio = nil; reglasTarjeta.terminar(); publicarTarjeta()
@@ -1843,7 +1848,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                     self.mandar(["type": "contextual_update", "text": "LLAMADA LARGA: sigue la conversación con normalidad y no la cortes tú. Pero desde ahora, NUNCA preguntes si Juan sigue ahí. En la próxima pausa larga (cuando antes preguntarías si sigue ahí), di solo esta frase: «\(d)» y cuelga con end_call; la app queda escuchando en modo conferencia."])
                     // Respaldo: si tras la pausa nadie dijo nada en 16 s (7 s de espera + la despedida), la app cuelga y pasa a conferencia.
                     self.vigiaLargo = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-                        guard let self, self.estado == .hablando, !self.pausada, !self.herramienta, self.modoTexto == .conVoz else { return }   // en solo texto Juan escribe: no se cuelga
+                        guard let self, self.estado == .hablando, !self.pausada, !self.herramienta, self.modoTexto != .soloTexto else { return }   // en solo texto Juan escribe: no se cuelga (en silencio le habla: sí)
                         if self.juanOcupado { self.ultimaActividad = Date(); return }   // Juan escribe su contraseña o enseña la Macro: ese silencio no cuenta
                         if Date().timeIntervalSince(max(self.ultimaActividad, self.finVozAlma)) > 16 { self.paso("Pausa larga sin respuesta: pasa al modo conferencia"); self.motivoFin = "llamada larga con una pausa de 16 s: queda escuchando en modo conferencia"; self.terminar() }
                     }
@@ -1863,7 +1868,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if let t = textoInicial, !t.isEmpty { mandar(["type": "user_message", "text": t]) }; textoInicial = nil
             if let v = vistaPendiente { vistaPendiente = nil; mandar(["type": "contextual_update", "text": v]) }   // la captura llegó mientras conectaba
             infoBloqueo("Te escucho · dos toques para pausar")
-            if modoTexto == .soloTexto { mandar(["type": "contextual_update", "text": SoloTextoReglas.aviso(modoTexto)]) }   // se reabrió en solo texto: Alma lo sabe otra vez
+            if modoTexto != .conVoz { mandar(["type": "contextual_update", "text": SoloTextoReglas.aviso(modoTexto)]) }   // en solo texto o en silencio (empezó así o se reabrió): Alma lo sabe
             emitirPersonalidad()   // los chips de la llamada (si es el principal)
             if agente == .alma, !enRespaldo, let id = ev["conversation_id"] as? String { vincular(id) }   // Claudio: el Hub lo reconoce por su firma; la voz de respaldo ya va por el Chat con Alma
             if agente == .claudio, let id = ev["conversation_id"] as? String { idClaudio = id; pedirPanelClaudio(intento: 0) }   // Panel de Claudio: la lista al entrar
@@ -2543,6 +2548,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let pasarAConferencia = aConferencia && (estado == .hablando || estado == .conectando); aConferencia = false
         let charla = pasarAConferencia ? charlaReciente : []   // de qué se hablaba: el modo conferencia lo lleva de contexto
         pausaT?.cancel(); pausaT = nil; pausada = false; pausaRemotaEn = nil; cerrarTrasRespuesta = false; colaVoz = []; saludoDesde = nil; inicioEnviado = false; antesDeFicha = []; mudo = false; enChat = false; player.volume = LlamadaContinua.volumenVoz
+        silencioAlEmpezar = false
         if modoTexto != SoloTextoReglas.alEmpezar { modoTexto = SoloTextoReglas.alEmpezar; emitir(SoloTextoReglas.evento(modoTexto)) }
         let habia = estado == .hablando || estado == .conectando
         if let c = causaLocal { causaLocal = nil; reportarLocal("sale", c, detalle: "terminó la llamada") }   // Respaldo de voz local

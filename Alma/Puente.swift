@@ -427,7 +427,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         }
     }
 
-    /// Alma con el teléfono bloqueado (VozNativa.swift): { accion: "voz", que: "configurar" | "anillo" | "alternar" | "hablar" | "colgar" | "texto" | "mudo" | "solotexto" | "personalidad" | "tarjeta" | "claudioPanel" | "estado", … }
+    /// Alma con el teléfono bloqueado (VozNativa.swift): { accion: "voz", que: "configurar" | "anillo" | "alternar" | "hablar" | "colgar" | "texto" | "mudo" | "solotexto" | "silencio" | "personalidad" | "tarjeta" | "claudioPanel" | "estado", … }
     /// Lo que pasa (estado, lo que dices, lo que responde Alma) va a la página como AlmaVoz.evento({ tipo, … }).
     private func voz(_ d: [String: Any]) {
         let v = VozNativa.shared
@@ -438,6 +438,10 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "anillo": v.ponerModoAnillo((d["on"] as? Bool) ?? false)
         case "alternar": v.alternar()
         case "hablar":   // la roca del inicio abre la conversación; la de la Cocina también, con lo que se ve (Hub js/alma-cocina.js)
+            // La llamada en silencio (Juan, 18-dic-2026; SoloTextoReglas.silencio): Alma oye y ejecuta, su voz no suena
+            if (d["silencio"] as? Bool) == true {
+                if SoloTextoReglas.disponible(estado: v.estado.rawValue) { v.ponerSoloTexto(.silencio) } else { v.silencioAlEmpezar = true }
+            }
             v.hablarDesdePantalla()
             v.contextoPagina(d["contexto"], quedarse: (d["quedarse"] as? Bool) ?? false)
         case "contexto":   // la Cocina cambió de pantalla o volvió con la llamada abierta: Alma lo sabe y la pantalla de la llamada se baja
@@ -446,6 +450,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "texto": v.escribir(d["texto"] as? String ?? "")
         case "mudo": v.silenciar((d["on"] as? Bool) ?? false, motivo: d["motivo"] as? String ?? "")   // motivo: qué lo pausó (Hub #1550)
         case "sinvoz": v.sinVoz((d["on"] as? Bool) ?? false)   // modo chat: Alma oye pero no habla
+        case "silencio": v.ponerSoloTexto(SoloTextoReglas.pedidoSilencio(d, ahora: v.modoTexto))   // En silencio ⇄ con voz dentro de la llamada (Juan, 18-dic-2026)
         case "solotexto": v.ponerSoloTexto(SoloTextoReglas.pedido(d, ahora: v.modoTexto))   // Solo texto (Juan, 2-dic-2026): la voz calla y Alma no escucha; sin «on», alterna
         case "sonido": v.sonar(d["n"] as? String ?? ""); return   // la señal de la voz de las páginas (alma-voz.js)
         // Coro «Alma está trabajando» de la voz de las páginas (alma-voz.js): la página dice a qué volumen y en cuánto tiempo.
