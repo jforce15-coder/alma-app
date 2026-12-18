@@ -150,8 +150,13 @@ enum LlamadaContinua {
     /// ¿Se espera a que vuelva el audio en vez de colgar? Solo en una llamada que la app cierra sola (conferencia, Modo
     /// calle, la que abrió un aviso). No con una llamada de teléfono (Juan va a hablar por teléfono: se cuelga como antes) ni
     /// cuando iOS suspendió la app (motivo 1, appWasSuspended: no hay a qué volver).
-    static func esperaTrasInterrupcion(continua: Bool, motivo: UInt?, telefono: Bool) -> Bool {
-        continua && !telefono && motivo != 1
+    /// Guardia 18-dic-2026 (Hub #1877 parte 2): en una llamada normal (la roca, el anillo), con la app a la vista, iOS
+    /// interrumpió el audio (motivo 0) pegado a un cambio de salida y la app colgó en el acto sin que Juan se despidiera.
+    /// Ahora también espera la llamada normal si la app está a la vista o si la interrupción vino pegada a un cambio de ruta
+    /// (`pegadaARuta`, la misma regla de volverAlCambiarRuta). En segundo plano y sin cambio de ruta, cuelga como antes.
+    static func esperaTrasInterrupcion(continua: Bool, motivo: UInt?, telefono: Bool, aLaVista: Bool = false, pegadaARuta: Bool = false) -> Bool {
+        guard !telefono, motivo != 1 else { return false }
+        return continua || aLaVista || pegadaARuta
     }
 
     /// Guardia 2-dic-2026 (en el carro): al conectarse el teléfono al manos libres del carro (Bluetooth), iOS interrumpió el
@@ -165,12 +170,30 @@ enum LlamadaContinua {
         return abs(interrumpida.timeIntervalSince(c)) <= rutaInterrupcion
     }
 
+    /// Al vencer la espera sin que iOS avise que terminó: ¿se intenta tomar el audio UNA vez antes de colgar? Con cambio de
+    /// ruta (como antes) y, en una llamada normal, también si la app estaba a la vista (guardia 18-dic-2026). Nunca con
+    /// una llamada de teléfono.
+    static func intentaVolverAlVencer(continua: Bool, aLaVista: Bool, pegadaARuta: Bool, telefono: Bool) -> Bool {
+        guard !telefono else { return false }
+        return pegadaARuta || (!continua && aLaVista)
+    }
+
+    /// Guardia 18-dic-2026: el paso de la interrupción se cortaba a 140 caracteres y no decía quién tenía el audio. Va en un
+    /// paso aparte: qué pieza de Alma lo pidió por última vez (SesionAudio) y si otra app suena.
+    static func notaAudio(ultimo: String?, hace: TimeInterval?, otraSuena: Bool, callarOtras: Bool) -> String {
+        var t = "Audio al interrumpir · lo pidió " + String((ultimo ?? "?").prefix(40))
+        if let h = hace { t += String(format: " hace %.0f s", max(0, h)) }
+        t += otraSuena ? " · otra app suena" : " · ninguna otra app suena"
+        if callarOtras { t += " · iOS pide callar lo secundario" }
+        return String(t.prefix(120))
+    }
+
     /// Guardia 20-nov-2026 (Maricarmen): por qué una interrupción colgó en el acto, para el registro ("" si se espera).
     /// La espera vale igual con ElevenLabs y con la voz local (voz de respaldo, Maricarmen, Claudio local): las dos van
     /// con la llamada en estado «hablando».
-    static func porQueNoEspera(hablando: Bool, continua: Bool, motivo: UInt?, telefono: Bool) -> String {
+    static func porQueNoEspera(hablando: Bool, continua: Bool, motivo: UInt?, telefono: Bool, aLaVista: Bool = false, pegadaARuta: Bool = false) -> String {
         if !hablando { return "la llamada todavía no estaba conectada" }
-        if !continua { return "no es conferencia ni Modo calle" }
+        if !continua && !aLaVista && !pegadaARuta { return "llamada normal en segundo plano y sin cambio de salida" }
         if telefono { return "hay una llamada de teléfono" }
         if motivo == 1 { return "iOS suspendió la app" }
         return ""

@@ -383,6 +383,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private var interrumpidaDesde: Date?
     /// La conexión se cayó durante la interrupción: qué pasó (se decide cuando vuelve el audio).
     private var corteEnInterrupcion: String?
+    /// La interrupción en curso empezó con la app a la vista y/o pegada a un cambio de ruta (para decidir al vencer la espera;
+    /// guardia 18-dic-2026, LlamadaContinua.intentaVolverAlVencer).
+    private var interrupcionALaVista = false, interrupcionConRuta = false
     /// El tiempo que se le pide a iOS en segundo plano mientras se espera el audio o sale el aviso de cierre.
     private var tareaFondo = UIBackgroundTaskIdentifier.invalid
     /// El último fallo al volver a abrir el micrófono (AnilloVuelve.revivirAlReacomodar: sin bucle fuera de una llamada).
@@ -1193,14 +1196,27 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             let motivoN = n.userInfo?[AVAudioSessionInterruptionReasonKey] as? UInt
             let motivo = motivoN.map { " (motivo \($0))" } ?? ""
             self.paso("iOS interrumpió el audio de la llamada" + motivo + self.corteNota())
+            // Guardia 18-dic-2026: quién tenía el audio, en un paso aparte (el de arriba se corta a 140 caracteres).
+            let u = SesionAudio.ultimo
+            self.paso(LlamadaContinua.notaAudio(ultimo: u.map { $0.quien.texto + ($0.mezcla ? " (se mezcla)" : " (no se mezcla)") },
+                                                hace: u.map { Date().timeIntervalSince($0.cuando) },
+                                                otraSuena: SesionAudio.otraAppSuena,
+                                                callarOtras: AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint))
             // Guardia 20-nov-2026: en conferencia y en el Modo calle no se cuelga en el acto (la Guía de camino en la calle,
             // otra app que suena un momento): se espera unos segundos a que iOS devuelva el audio y sigue la misma conversación.
             let telefono = CXCallObserver().calls.contains { !$0.hasEnded }
-            if self.estado == .hablando, LlamadaContinua.esperaTrasInterrupcion(continua: self.tiemposCierre != nil, motivo: motivoN, telefono: telefono) {
+            // Guardia 18-dic-2026: la llamada normal también espera con la app a la vista o pegada a un cambio de salida.
+            let aLaVista = UIApplication.shared.applicationState == .active
+            let conRuta = LlamadaContinua.volverAlCambiarRuta(cambioRuta: self.cambioRuta?.cuando, interrumpida: Date(), telefono: telefono)
+            if self.estado == .hablando, LlamadaContinua.esperaTrasInterrupcion(continua: self.tiemposCierre != nil, motivo: motivoN, telefono: telefono, aLaVista: aLaVista, pegadaARuta: conRuta) {
+                self.interrupcionALaVista = aLaVista; self.interrupcionConRuta = conRuta
                 self.esperarInterrupcion(); return
             }
-            let porQue = LlamadaContinua.porQueNoEspera(hablando: self.estado == .hablando, continua: self.tiemposCierre != nil, motivo: motivoN, telefono: telefono)
-            if self.tiemposCierre != nil { self.paso("Otra app o una llamada tomó el audio" + (porQue.isEmpty ? "" : " (no espero: " + porQue + ")")); self.pedirTiempoFondo(); self.colgarCalle(.corte) } else { self.fallo("Otra app o una llamada tomó el audio.") }
+            let porQue = LlamadaContinua.porQueNoEspera(hablando: self.estado == .hablando, continua: self.tiemposCierre != nil, motivo: motivoN, telefono: telefono, aLaVista: aLaVista, pegadaARuta: conRuta)
+            if self.tiemposCierre != nil { self.paso("Otra app o una llamada tomó el audio" + (porQue.isEmpty ? "" : " (no espero: " + porQue + ")")); self.pedirTiempoFondo(); self.colgarCalle(.corte) } else {
+                if !porQue.isEmpty { self.paso("No espero a que vuelva el audio: " + porQue) }
+                self.fallo("Otra app o una llamada tomó el audio.")
+            }
         }
         // Al abrir la app (o al volver a ella) el micrófono queda listo otra vez.
         // Guardia 2-dic-2026: al salir de la app se deja una ficha fresca: si llama desde el anillo, la pantalla bloqueada o
@@ -2582,7 +2598,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // cortaba a veces y ElevenLabs lo anotaba como corte anormal, 1006, aunque hubiera colgado la app).
         // Guardia 20-nov-2026: en segundo plano iOS suspendía la app antes de que saliera ese aviso (ElevenLabs veía 1006):
         // se pide un momento para que salga.
-        interrumpidaDesde = nil; corteEnInterrupcion = nil
+        interrumpidaDesde = nil; corteEnInterrupcion = nil; interrupcionALaVista = false; interrupcionConRuta = false
         if ws != nil, UIApplication.shared.applicationState == .background { pedirTiempoFondo() }
         if tareaFondo != .invalid { soltarTiempoFondo(tras: LlamadaContinua.tiempoCierre) }
         ws?.cancel(with: .normalClosure, reason: nil); ws = nil
@@ -3032,7 +3048,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     // MARK: - Si iOS interrumpe el audio a media llamada (guardia 20-nov-2026, LlamadaContinua.esperaInterrupcion)
 
-    /// Otra app tomó el audio en conferencia o en el Modo calle: la llamada no cuelga; espera a que iOS lo devuelva.
+    /// Otra app tomó el audio (conferencia, Modo calle o, desde el 18-dic-2026, una llamada normal con la app a la vista o con
+    /// cambio de ruta): la llamada no cuelga; espera a que iOS lo devuelva.
     private func esperarInterrupcion() {
         guard interrumpidaDesde == nil else { return }
         let desde = Date(), llamada = inicioLlamada
@@ -3043,30 +3060,39 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             guard let self, self.interrumpidaDesde == desde, self.inicioLlamada == llamada else { return }
             // Guardia 2-dic-2026 (el Bluetooth del carro): la interrupción vino con un cambio de ruta y iOS nunca avisó que
             // terminó. Sin llamada de teléfono se intenta volver una vez antes de colgar (LlamadaContinua.volverAlCambiarRuta).
+            // Guardia 18-dic-2026: en una llamada normal con la app a la vista también se intenta una vez (LlamadaContinua.intentaVolverAlVencer).
             let telefono = CXCallObserver().calls.contains { !$0.hasEnded }
-            if LlamadaContinua.volverAlCambiarRuta(cambioRuta: self.cambioRuta?.cuando, interrumpida: desde, telefono: telefono) {
-                self.paso(String(format: "iOS no devolvió el audio en %.0f s; vino con un cambio de salida: intento volver una vez", LlamadaContinua.esperaInterrupcion))
+            let conRuta = self.interrupcionConRuta || LlamadaContinua.volverAlCambiarRuta(cambioRuta: self.cambioRuta?.cuando, interrumpida: desde, telefono: telefono)
+            if LlamadaContinua.intentaVolverAlVencer(continua: self.tiemposCierre != nil, aLaVista: self.interrupcionALaVista, pegadaARuta: conRuta, telefono: telefono) {
+                self.paso(String(format: "iOS no devolvió el audio en %.0f s: intento tomarlo una vez", LlamadaContinua.esperaInterrupcion) + (conRuta ? " (vino con un cambio de salida)" : " (app a la vista)"))
                 do { try SesionAudio.activar(.llamada); self.volverTrasInterrupcion(); return }
                 catch { self.paso("No pude tomar el audio otra vez (\((error as NSError).code))") }
             }
             self.interrumpidaDesde = nil; self.corteEnInterrupcion = nil
             self.paso(String(format: "iOS no devolvió el audio en %.0f s", LlamadaContinua.esperaInterrupcion))
-            self.colgarCalle(.corte)   // terminar() cierra el socket con 1000 y deja tiempo para que salga
+            self.cortarTrasInterrupcion()   // terminar() cierra el socket con 1000 y deja tiempo para que salga
             self.soltarTiempoFondo(tras: LlamadaContinua.tiempoCierre)
         }
     }
 
     /// iOS devolvió el audio: el micrófono y la voz se vuelven a abrir y sigue la misma conversación. Si la conexión se cayó
     /// mientras tanto, se reabre (LlamadaContinua.trasCorte con interrumpida).
+    /// Si el audio no vuelve: la conferencia y el Modo calle cuelgan con su cierre (colgarCalle); la llamada normal con el
+    /// error de siempre (guardia 18-dic-2026).
+    private func cortarTrasInterrupcion() {
+        interrupcionALaVista = false; interrupcionConRuta = false
+        if tiemposCierre != nil { colgarCalle(.corte) } else { fallo("Otra app o una llamada tomó el audio.") }
+    }
+
     private func volverTrasInterrupcion() {
         guard let desde = interrumpidaDesde else { return }
-        interrumpidaDesde = nil
+        interrumpidaDesde = nil; interrupcionALaVista = false; interrupcionConRuta = false
         let caido = corteEnInterrupcion; corteEnInterrupcion = nil
         guard estado == .hablando || estado == .conectando else { soltarTiempoFondo(tras: 0); return }
         do { try prepararMotor() } catch {
             falloMicrofono = Date()
             paso("Volvió el audio pero no pude abrir el micrófono (\((error as NSError).code))")
-            colgarCalle(.corte); return
+            cortarTrasInterrupcion(); return
         }
         ultimaVoz = Date(); finVozAlma = Date()
         asegurarSalida(String(format: "Volvió el audio a los %.0f s", Date().timeIntervalSince(desde)))
