@@ -21,6 +21,12 @@ enum MomentoImagen {
         var tiempos: [Double] = []
         var valores: [Double] = []
         var fps: Double = 0
+        /// La luz de cada zona de cada cuadro (`zonas[cuadro][zona]`, MomentoImagenReglas.lucesZonas; Juan, 18-dic-2026:
+        /// «el flickering en las luces en la noche»): las franjas del sensor y cada lámpara con su latido. Vacío si no se midió.
+        var zonas: [[Double]] = []
+        /// El tamaño del plano medido (para orientar la rejilla de zonas igual que el cuadro).
+        var ancho = 0
+        var alto = 0
     }
 
     /// Mide la luz de cada cuadro de la toma, fuera del hilo principal. nil si no se pudo leer: el Moment sale igual, sin
@@ -45,7 +51,8 @@ enum MomentoImagen {
         guard lector.canAdd(salida) else { return nil }
         lector.add(salida)
         guard lector.startReading() else { return nil }
-        var medidas: [(Double, Double)] = []
+        var medidas: [(Double, Double, [Double])] = []
+        var anchoPlano = 0, altoPlano = 0
         while let muestra = salida.copyNextSampleBuffer() {
             guard let px = CMSampleBufferGetImageBuffer(muestra) else { continue }
             let t = CMSampleBufferGetPresentationTimeStamp(muestra).seconds - inicio
@@ -56,13 +63,18 @@ enum MomentoImagen {
             let ancho = CVPixelBufferGetWidthOfPlane(px, 0), alto = CVPixelBufferGetHeightOfPlane(px, 0)
             let fila = CVPixelBufferGetBytesPerRowOfPlane(px, 0)
             let bytes = UnsafeRawBufferPointer(start: base, count: fila * alto)
-            medidas.append((t, I.luzMedia(bytes, ancho: ancho, alto: alto, fila: fila)))
+            anchoPlano = ancho; altoPlano = alto
+            medidas.append((t, I.luzMedia(bytes, ancho: ancho, alto: alto, fila: fila),
+                            I.lucesZonas(bytes, ancho: ancho, alto: alto, fila: fila, paso: 8)))
         }
         guard lector.status == .completed, medidas.count > 2 else { return nil }
         medidas.sort { $0.0 < $1.0 }
         var l = Luces()
         l.tiempos = medidas.map { $0.0 }
         l.valores = medidas.map { $0.1 }
+        l.zonas = medidas.map { $0.2 }
+        l.ancho = anchoPlano
+        l.alto = altoPlano
         let tramo = (l.tiempos.last ?? 0) - (l.tiempos.first ?? 0)
         l.fps = fps > 1 ? fps : (tramo > 0 ? Double(medidas.count - 1) / tramo : 0)
         return l
@@ -75,13 +87,24 @@ enum MomentoImagen {
     static func composicion(_ comp: AVAsset, luces: Luces?, toma: I.Toma, giro: I.Giro?, fuente: @escaping (Double) -> Double) -> AVMutableVideoComposition {
         let tiempos = luces?.tiempos ?? [], fps = luces?.fps ?? 0
         let ganancias = I.ganancias(luces: luces?.valores ?? [], fps: fps)
-        let pesos = I.pesos(zoom: toma.zoom, fps: fps, isoRelativo: toma.isoRelativo)
-        let afilar = I.nitidez(zoom: toma.zoom, isoRelativo: toma.isoRelativo)
+        // La ganancia por zonas (de noche, las franjas que suben y cada lámpara con su latido). Sin zonas, la de todo el cuadro.
+        let zonas = luces.map { $0.zonas.count == tiempos.count && !$0.zonas.isEmpty ? I.gananciasZonas($0.zonas, fps: fps) : [] } ?? []
+        let plano = (ancho: Double(luces?.ancho ?? 0), alto: Double(luces?.alto ?? 0))
+        let pesos = I.pesos(zoom: toma.zoomEfectivo, fps: fps, isoRelativo: toma.isoRelativo)
+        let afilar = I.nitidez(zoom: toma.zoomEfectivo, isoRelativo: toma.isoRelativo)
         let vecinos = Vecinos(cuantos: pesos.count - 1)
         let paso = 1 / M.cuadrosSalida
         let vc = AVMutableVideoComposition(asset: comp) { pedido in
             var img = pedido.sourceImage
             let extent0 = img.extent
+            let ahora0 = pedido.compositionTime.seconds
+            // 1. La luz pareja por zonas, sobre el cuadro tal como llega (la rejilla se midió en ese mismo plano).
+            var porZonas = false
+            if !zonas.isEmpty, let i = I.indice(en: fuente(ahora0), tiempos: tiempos, fps: fps), i < zonas.count,
+               let mapa = MomentoImagen.mapaZonas(zonas[i], marco: extent0, plano: plano, giro: giro) {
+                img = mapa.applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: img]).cropped(to: extent0)
+                porZonas = true
+            }
             // El giro: si el cuadro llega sin girar (con la toma de lado), se gira aquí; si ya llega girado, no se toca.
             if let giro, I.hayQueGirar(ancho: Double(extent0.width), alto: Double(extent0.height), giro) {
                 img = img.oriented(forExifOrientation: I.orientacion(giro))
@@ -89,9 +112,11 @@ enum MomentoImagen {
             }
             let marco = img.extent
             let ahora = pedido.compositionTime.seconds
-            // 1. La luz pareja (el latido de las bombillas, borrado; T1).
-            let g = I.gananciaLineal(I.ganancia(en: fuente(ahora), tiempos: tiempos, ganancias: ganancias, fps: fps))
-            if abs(g - 1) > 0.002 { img = MomentoImagen.escalar(img, CGFloat(g), alfa: false) }
+            // 1. La luz pareja (el latido de las bombillas, borrado; T1), si no fue por zonas.
+            if !porZonas {
+                let g = I.gananciaLineal(I.ganancia(en: fuente(ahora), tiempos: tiempos, ganancias: ganancias, fps: fps))
+                if abs(g - 1) > 0.002 { img = MomentoImagen.escalar(img, CGFloat(g), alfa: false) }
+            }
             // 2. Menos ruido: se junta con los cuadros grabados justo antes, salvo donde algo se movió.
             if pesos.count > 1 {
                 let anteriores = vecinos.tomar(ahora: ahora, paso: paso)
@@ -111,6 +136,32 @@ enum MomentoImagen {
         }
         vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale(M.cuadrosSalida))
         return vc
+    }
+
+    /// La rejilla de ganancias de un cuadro (MomentoImagenReglas.gananciasZonas, en brillo) como imagen del tamaño del cuadro:
+    /// una imagen chica de columnas × filas, estirada con muestreo bilineal (sin bloques), con la ganancia lineal en R, G y B.
+    /// Si el cuadro llega girado respecto del plano medido, la rejilla se gira igual. nil si no cuadra.
+    private static func mapaZonas(_ g: [Double], marco: CGRect, plano: (ancho: Double, alto: Double), giro: I.Giro?) -> CIImage? {
+        let cols = I.columnas, filas = I.filas
+        guard g.count == cols * filas, marco.width > 0, marco.height > 0 else { return nil }
+        var px = [Float](repeating: 1, count: cols * filas * 4)
+        for z in 0 ..< g.count {
+            let v = Float(I.gananciaLineal(g[z]))
+            px[z * 4] = v; px[z * 4 + 1] = v; px[z * 4 + 2] = v
+        }
+        let datos = px.withUnsafeBufferPointer { Data(buffer: $0) }
+        var mapa = CIImage(bitmapData: datos, bytesPerRow: cols * 16, size: CGSize(width: cols, height: filas), format: .RGBAf, colorSpace: nil)
+        // Llega girado (el plano medido tiene el ancho y el alto cambiados): la rejilla se gira con la toma.
+        let mismo = abs(Double(marco.width) - plano.ancho) <= 1 && abs(Double(marco.height) - plano.alto) <= 1
+        if !mismo, let giro, I.orientacion(giro) != 1 {
+            mapa = mapa.oriented(forExifOrientation: I.orientacion(giro))
+            mapa = mapa.transformed(by: CGAffineTransform(translationX: -mapa.extent.minX, y: -mapa.extent.minY))
+        }
+        let e = mapa.extent
+        return mapa.samplingLinear().clampedToExtent()
+            .transformed(by: CGAffineTransform(scaleX: marco.width / e.width, y: marco.height / e.height)
+                .concatenating(CGAffineTransform(translationX: marco.minX, y: marco.minY)))
+            .cropped(to: marco)
     }
 
     /// Cada canal por `k` (y el alfa también, si `alfa`: para sumar imágenes con pesos que suman 1).

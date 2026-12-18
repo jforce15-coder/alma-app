@@ -33,13 +33,12 @@ struct ObturadorMoment: View {
     /// obturador avisa dónde está y espera escondido y sordo (no graba solo aunque el dedo siga apretado al llegar).
     @Environment(\.morphObturador) private var morph
 
-    private static let anillo = Color(red: 0x2A / 255, green: 0x28 / 255, blue: 0x26 / 255)
+    // Juan, 18-dic-2026: rojo con textura de látex (los tonos viven en ObturadorReglas.Latex).
+    private static let anillo = Color(hex: ObturadorReglas.Latex.anillo)
     private static let hueco = Color(red: 0x0E / 255, green: 0x0E / 255, blue: 0x0D / 255)
-    private static let borde = Color(red: 0x0B / 255, green: 0x0B / 255, blue: 0x0A / 255)
-    private static let cara = [Color(red: 0x3B / 255, green: 0x3A / 255, blue: 0x37 / 255),
-                               Color(red: 0x1C / 255, green: 0x1B / 255, blue: 0x1A / 255),
-                               Color(red: 0x0E / 255, green: 0x0D / 255, blue: 0x0D / 255)]
-    private static let puntoApagado = Color(red: 0x3A / 255, green: 0x22 / 255, blue: 0x10 / 255)
+    private static let borde = Color(hex: ObturadorReglas.Latex.borde)
+    private static let cara = [Color(hex: ObturadorReglas.Latex.luz), Color(hex: ObturadorReglas.Latex.medio), Color(hex: ObturadorReglas.Latex.sombra)]
+    private static let puntoApagado = Color(hex: ObturadorReglas.Latex.sombra)
 
     var body: some View {
         let lado: CGFloat = 92
@@ -102,17 +101,26 @@ struct ObturadorMoment: View {
     private func caraPedal(_ d: CGFloat) -> some View {
         ZStack {
             Circle().fill(EllipticalGradient(colors: Self.cara, center: UnitPoint(x: 0.38, y: 0.30), startRadiusFraction: 0, endRadiusFraction: 0.75))
-            TexturaGoma().clipShape(Circle()).allowsHitTesting(false)
+            TexturaLatex().clipShape(Circle()).allowsHitTesting(false)
+            // El reflejo húmedo del látex, arriba a la izquierda, y un brillo de borde abajo a la derecha.
+            Ellipse().fill(Color.white.opacity(ObturadorReglas.Latex.brillo))
+                .frame(width: d * 0.46, height: d * 0.26)
+                .offset(x: -d * 0.14, y: -d * 0.22)
+                .blur(radius: 3)
+                .allowsHitTesting(false)
+            Circle().trim(from: 0.55, to: 0.85).rotation(.degrees(180))
+                .stroke(Color.white.opacity(0.12), lineWidth: 1.5).padding(2)
             Circle().stroke(LinearGradient(colors: [.white.opacity(0.09), .clear], startPoint: .top, endPoint: .center), lineWidth: 1)
             VStack(spacing: 4) {
                 Circle()
-                    .fill(grabando ? EstiloCamara.ambar : Self.puntoApagado)
+                    .fill(grabando ? EstiloCamara.crema : Self.puntoApagado)
                     .frame(width: 15, height: 15)
                     .opacity(grabando && !sinMovimiento ? O.brilloPunto(segundos) : 1)
-                    .shadow(color: grabando ? EstiloCamara.ambar : .clear, radius: 7)
+                    .shadow(color: grabando ? EstiloCamara.crema : .clear, radius: 7)
+                // Sobre el rojo, el ámbar no se lee: el punto y la palabra van en crema.
                 Text(O.palabra(grabando: grabando, toque: toque, segundos: segundos))
                     .font(.system(size: 10, weight: .bold)).tracking(0.8)
-                    .foregroundStyle(grabando ? EstiloCamara.ambar : EstiloCamara.tinta)
+                    .foregroundStyle(EstiloCamara.crema)
             }
         }
         .frame(width: d, height: d)
@@ -121,8 +129,9 @@ struct ObturadorMoment: View {
     }
 }
 
-/// La textura de la cara: un grano fino y quieto (puntos fijos, se dibuja una vez), como la goma del Pedal.
-private struct TexturaGoma: View {
+/// La textura de látex: relieve fino y quieto (puntos fijos con semilla, se dibuja una vez; nada animado). Cada punto es un
+/// brillo claro con su sombra 0,6 px abajo a la derecha: se lee como látex con relieve (Juan, 18-dic-2026).
+private struct TexturaLatex: View {
     var body: some View {
         Canvas { ctx, size in
             var semilla: UInt64 = 0x9E3779B97F4A7C15
@@ -130,9 +139,11 @@ private struct TexturaGoma: View {
                 semilla = semilla &* 6364136223846793005 &+ 1442695040888963407
                 return CGFloat(semilla >> 33) / CGFloat(UInt32.max >> 1)
             }
-            for _ in 0 ..< 140 {
-                let x = azar() * size.width, y = azar() * size.height, a = 0.03 + azar() * 0.05
-                ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.2, height: 1.2)), with: .color(.white.opacity(a)))
+            for _ in 0 ..< ObturadorReglas.Latex.relieve {
+                let x = azar() * size.width, y = azar() * size.height
+                let t = 1.0 + azar() * 0.8, claro = 0.05 + azar() * 0.05, oscuro = 0.10 + azar() * 0.08
+                ctx.fill(Path(ellipseIn: CGRect(x: x + 0.6, y: y + 0.6, width: t, height: t)), with: .color(.black.opacity(oscuro)))
+                ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: t, height: t)), with: .color(.white.opacity(claro)))
             }
         }
         .drawingGroup()

@@ -69,6 +69,14 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     @Published private(set) var fpsMoment: Double = 0
     /// Entre cuánto se partieron los cuadros por la poca luz (1 = el tope del formato; 2 o 4 = poca luz).
     @Published private(set) var divisorLuz = 1
+    /// Luces de noche que laten (Juan, 18-dic-2026: «el flickering en las luces en la noche»): Moments bajó a 120 cuadros con
+    /// la obturación fija en 1/120 s (MomentoImagenReglas.Antiparpadeo). La leyenda dice «SIN PARPADEO».
+    @Published private(set) var antiparpadeo = false
+    /// El histograma del brillo para las Guías de cámara (GuiasCamaraReglas.histograma), 4 veces por segundo, solo en Moments
+    /// con el histograma encendido y sin grabar. Vacío si no hay.
+    @Published private(set) var histogramaVivo: [Double] = []
+    /// Lo que se mide en cada cuadro de Moments (el parpadeo y el histograma), en la cola de los cuadros.
+    let medidor = MedidorCuadros()
     @Published var aviso: String?
     var alTerminar: ((Hecho) -> Void)?
 
@@ -104,6 +112,9 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     /// La parada (en la cola; ObturadorReglas.Parada): se pidió grabar, la cámara avisó que empezó de verdad y si ya
     /// soltaron. El «para» se manda cuando la cámara de verdad graba, nunca antes (antes se perdía: «siguió contando»).
     private var parada = O.Parada()
+    /// El antiparpadeo de captura (en la cola): si está puesto y si la obturación quedó fija en 1/120.
+    private var antiparpadeoEstado = MomentoImagenReglas.Antiparpadeo()
+    private var obturacionFija = false
 
     // En el hilo principal: el Marcador del Moment, cuándo empezó de verdad la toma y si se tira (toque corto en Video no
     // aplica; en Moments lo dice `sostener`).
@@ -137,6 +148,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         sesion.automaticallyConfiguresApplicationAudioSession = false   // sin micrófono: la sesión de audio no se toca
         salidaCuadros.alwaysDiscardsLateVideoFrames = true   // Alma mira 2 cuadros por segundo: los que llegan tarde se sueltan
         salidaCuadros.setSampleBufferDelegate(self, queue: colaCuadros)
+        medidor.alHistograma = { [weak self] h in DispatchQueue.main.async { self?.histogramaVivo = h } }
         let nc = NotificationCenter.default
         avisos.append(nc.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: sesion, queue: .main) { [weak self] _ in
             self?.aviso = "La cámara se pausó: otra parte del teléfono la está usando."
@@ -231,6 +243,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     /// Deslizar sobre la imagen: `inicial` es el zoom (del dispositivo) al tocar y `dy` lo que se movió el dedo.
     func zoomArrastre(desde inicial: Double, dy: Double) {
         let antes = zoomVisible
+        formatoPorZoom?.cancel()   // el dedo volvió: el cambio de formato espera a que suelte
         let z = M.zoomArrastre(inicial: inicial, dy: dy, minimo: zMin, maximo: zMax)
         ponerZoom(z, rampa: false)
         if M.marcaCruzada(antes: antes, despues: zoomVisible, marcas: marcas) != nil { tic.selectionChanged() }
@@ -240,6 +253,41 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     func irAMarca(_ visible: Double) {
         ponerZoom(max(zMin, min(zMax, M.dispositivo(visible, base: base))), rampa: true)
         tic.selectionChanged()
+        revisarFormatoPorZoom()
+    }
+
+    /// Zoom con calidad (Juan, 18-dic-2026: «mejorar la calidad cuando hacemos zoom»): al soltar el zoom, si con este zoom
+    /// otro formato da más detalle (MomentsReglas.mejorFormato con zoom; 4K a 120 en vez de 1080p a 240), se cambia. Espera
+    /// 0,35 s (si el dedo vuelve, se cancela); solo en Moments y nunca grabando. La imagen se corta un instante.
+    private var formatoPorZoom: DispatchWorkItem?
+    func revisarFormatoPorZoom() {
+        formatoPorZoom?.cancel()
+        guard tipo == .moments else { return }
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.tipo == .moments, !self.grabando else { return }
+            let z = self.zoomVisible
+            self.cola.async {
+                guard self.configurada, self.tipoAplicado == .moments, !self.grabandoEnCola, !self.salidaVideo.isRecording,
+                      let e = self.elegirFormato(.moments, zoom: z), let actual = self.entrada?.device else { return }
+                if e.dev.uniqueID != actual.uniqueID || e.formato != actual.activeFormat { self.aplicar(.moments, zoom: z) }
+            }
+        }
+        formatoPorZoom = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: item)
+    }
+
+    /// La línea de datos de las Guías de cámara: cuadros por segundo, obturación, ISO y temperatura (de la cámara de ahora).
+    func datosGuias() -> String? {
+        guard let dev = dispositivo else { return nil }
+        var fps = tipo == .moments ? fpsMoment : 0
+        if fps <= 0 {
+            let d = dev.activeVideoMinFrameDuration.seconds
+            fps = d.isFinite && d > 0 ? 1 / d : 30
+        }
+        let g = dev.deviceWhiteBalanceGains, mx = dev.maxWhiteBalanceGain
+        let valida = [g.redGain, g.greenGain, g.blueGain].allSatisfy { $0 >= 1 && $0 <= mx }
+        let k = valida ? Double(dev.temperatureAndTintValues(for: g).temperature) : nil
+        return GuiasCamaraReglas.datos(fps: fps, exposicion: dev.exposureDuration.seconds, iso: Double(dev.iso), kelvin: k)
     }
 
     /// La marca que sigue (o la anterior), en vuelta.
@@ -303,7 +351,10 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
             self.fpsGrabando = t == .moments && self.luzTope > 0 ? self.luzTope / Double(self.luzDivisor) : fps
             let dev = self.entrada?.device
             let isoMax = Double(dev?.activeFormat.maxISO ?? 0)
-            self.tomaGrabando = MomentoImagenReglas.Toma(zoom: zoom, isoRelativo: isoMax > 0 ? Double(dev?.iso ?? 0) / isoMax : 0)
+            // La escala del formato (4K = 2): con más píxeles, el mismo zoom se afila menos al armar.
+            let anchoFormato = dev.map { Double(CMVideoFormatDescriptionGetDimensions($0.activeFormat.formatDescription).width) } ?? 1920
+            self.tomaGrabando = MomentoImagenReglas.Toma(zoom: zoom, isoRelativo: isoMax > 0 ? Double(dev?.iso ?? 0) / isoMax : 0,
+                                                         escala: anchoFormato / 1920)
             self.grabandoEnCola = true
             self.salidaVideo.maxRecordedDuration = t == .moments ? CMTime(seconds: M.segundos, preferredTimescale: 600) : .invalid
             let u = FileManager.default.temporaryDirectory.appendingPathComponent("camara-\(UUID().uuidString).mov")
@@ -473,18 +524,23 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
 
     /// Pone el tipo: la salida que le toca (foto, o video para Video y Moments), el formato y la cámara. Un Moment usa el
     /// formato más rápido (MomentsReglas.mejorFormato) de la cámara trasera o, si es más rápido, del lente normal solo.
+    /// Con zoom mayor a ×1,3 elige el formato que da más detalle (MomentsReglas.mejorFormato con zoom).
+    private func elegirFormato(_ t: M.Tipo, zoom visible: Double) -> (dev: AVCaptureDevice, formato: AVCaptureDevice.Format, fps: Double)? {
+        guard t == .moments, let trasera else { return nil }
+        var elegido: (dev: AVCaptureDevice, formato: AVCaptureDevice.Format, fps: Double)?
+        for dev in [trasera, granAngular].compactMap({ $0 }) where elegido == nil || dev.uniqueID != elegido!.dev.uniqueID {
+            let fs = dev.formats
+            let infos = fs.map(Self.info)
+            guard let k = M.mejorFormato(infos, zoom: visible) else { continue }
+            let fps = M.fpsMoment(infos[k])
+            if elegido == nil || fps > elegido!.fps + 0.5 { elegido = (dev, fs[k], fps) }
+        }
+        return elegido
+    }
+
     private func aplicar(_ t: M.Tipo, zoom visible: Double) {
         guard let trasera else { return }
-        var elegido: (dev: AVCaptureDevice, formato: AVCaptureDevice.Format, fps: Double)?
-        if t == .moments {
-            for dev in [trasera, granAngular].compactMap({ $0 }) where elegido == nil || dev.uniqueID != elegido!.dev.uniqueID {
-                let fs = dev.formats
-                let infos = fs.map(Self.info)
-                guard let k = M.mejorFormato(infos) else { continue }
-                let fps = M.fpsMoment(infos[k])
-                if elegido == nil || fps > elegido!.fps + 0.5 { elegido = (dev, fs[k], fps) }
-            }
-        }
+        let elegido = elegirFormato(t, zoom: visible)
         let quiero = elegido?.dev ?? trasera
 
         sesion.beginConfiguration()
@@ -539,15 +595,19 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
             // a la luz de las candelas): exposición y balance de blancos siempre automáticos y, donde el teléfono lo dé, el
             // refuerzo de poca luz. Lo cálido lo pone el Look del rollo.
             if dev.isExposureModeSupported(.continuousAutoExposure) { dev.exposureMode = .continuousAutoExposure }
+            obturacionFija = false
             if dev.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { dev.whiteBalanceMode = .continuousAutoWhiteBalance }
             if dev.isLowLightBoostSupported { dev.automaticallyEnablesLowLightBoostWhenAvailable = true }
             dev.unlockForConfiguration()
         }
         // Noche al instante (T7): en Moments se mira el ISO y la exposición; en Foto y Video no.
         tipoAplicado = t
+        medidor.fps = t == .moments ? luzTope : 0
         observaLuz = t == .moments && luzTope > 0 ? [
             dev.observe(\.iso, options: [.new]) { [weak self] _, _ in self?.cola.async { self?.revisarLuz() } },
             dev.observe(\.exposureDuration, options: [.new]) { [weak self] _, _ in self?.cola.async { self?.revisarLuz() } },
+            // Con la obturación fija en 1/120 el ISO sigue a la escena con lo que la cámara dice que falta.
+            dev.observe(\.exposureTargetOffset, options: [.new]) { [weak self] _, _ in self?.cola.async { self?.revisarLuz() } },
         ] : []
 
         // El zoom: el mismo que se veía (×1 sigue siendo ×1 aunque cambie de cámara), dentro de lo que da este formato.
@@ -562,6 +622,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         let fps = elegido?.fps ?? 0
         DispatchQueue.main.async {
             self.divisorLuz = 1
+            self.antiparpadeo = false
             self.base = b; self.zMin = mn; self.zMax = mx
             self.zoomDispositivo = z
             self.zoomVisible = M.visible(z, base: b)
@@ -584,9 +645,15 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         let f = dev.activeFormat
         let luz = MomentoImagenReglas.Luz(iso: Double(dev.iso), isoMax: Double(f.maxISO),
                                           exposicion: dev.exposureDuration.seconds, exposicionMax: f.maxExposureDuration.seconds)
+        // Luces de noche que laten (Juan, 18-dic-2026): lo medido en los cuadros decide el antiparpadeo; con él, 120 cuadros y
+        // la obturación fija en 1/120 (al final, con el divisor ya puesto).
+        let enGrabacion = grabandoEnCola || salidaVideo.isRecording
+        let medido = medidor.estado()
+        let anti = antiparpadeoEstado.revisar(parpadeo: medido.parpadeo, luz: medido.luz, t: ahora.timeIntervalSinceReferenceDate, grabando: enGrabacion)
+        defer { obturacionRed(dev, puesta: anti && luzDivisor == 2, grabando: enGrabacion) }
         let nuevo = MomentoImagenReglas.divisorParaLuz(luzDivisor, luz: luz, tope: luzTope, minimo: luzMinimo,
                                                        desdeCambio: ahora.timeIntervalSince(luzCambio),
-                                                       grabando: grabandoEnCola || salidaVideo.isRecording)
+                                                       grabando: grabandoEnCola || salidaVideo.isRecording, parpadeo: anti)
         guard nuevo != luzDivisor, luzDuracionTope.isValid else { return }
         let d = CMTimeMultiply(luzDuracionTope, multiplier: Int32(nuevo))
         // La duración tiene que caber en el formato (si no, el teléfono se niega con una excepción).
@@ -598,9 +665,46 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         luzDivisor = nuevo
         luzCambio = ahora
         let fps = luzTope / Double(nuevo)
+        medidor.fps = fps
         DispatchQueue.main.async {
             self.fpsMoment = fps
             self.divisorLuz = nuevo
+        }
+    }
+
+    /// La obturación anclada a la red (Juan, 18-dic-2026: «el flickering en las luces en la noche»): con las luces que laten
+    /// y Moments a 120 cuadros, cada cuadro expone 1/120 s (un latido entero de la red de 60 Hz) y el ISO sigue a la escena
+    /// (MomentoImagenReglas.isoInicial e isoCorregido, a lo más 1/3 de paso por vez). Al irse (sin grabar) vuelve a la
+    /// exposición automática. Solo si 1/120 cabe en el formato y en el cuadro. En la cola.
+    private func obturacionRed(_ dev: AVCaptureDevice, puesta: Bool, grabando: Bool) {
+        let I = MomentoImagenReglas.self
+        let f = dev.activeFormat
+        let d = CMTime(value: 1, timescale: 120)
+        let cabe = dev.isExposureModeSupported(.custom) && CMTimeCompare(d, f.minExposureDuration) >= 0
+            && CMTimeCompare(d, f.maxExposureDuration) <= 0
+            && (!dev.activeVideoMinFrameDuration.isValid || CMTimeCompare(d, dev.activeVideoMinFrameDuration) <= 0)
+        if puesta && cabe {
+            let mn = Double(f.minISO), mx = Double(f.maxISO)
+            if obturacionFija {
+                let iso = I.isoCorregido(iso: Double(dev.iso), desfaseEV: Double(dev.exposureTargetOffset), minimo: mn, maximo: mx)
+                guard abs(iso - Double(dev.iso)) >= 1, (try? dev.lockForConfiguration()) != nil else { return }
+                dev.setExposureModeCustom(duration: AVCaptureDevice.currentExposureDuration, iso: Float(iso), completionHandler: nil)
+                dev.unlockForConfiguration()
+            } else {
+                let iso = I.isoInicial(iso: Double(dev.iso), exposicion: dev.exposureDuration.seconds, minimo: mn, maximo: mx)
+                guard (try? dev.lockForConfiguration()) != nil else { return }
+                dev.setExposureModeCustom(duration: d, iso: Float(iso), completionHandler: nil)
+                dev.unlockForConfiguration()
+                obturacionFija = true
+                DispatchQueue.main.async { self.antiparpadeo = true }
+            }
+        } else if obturacionFija && !grabando {
+            if (try? dev.lockForConfiguration()) != nil {
+                if dev.isExposureModeSupported(.continuousAutoExposure) { dev.exposureMode = .continuousAutoExposure }
+                dev.unlockForConfiguration()
+            }
+            obturacionFija = false
+            DispatchQueue.main.async { self.antiparpadeo = false }
         }
     }
 
@@ -646,6 +750,8 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     /// MomentsConsejoReglas.tocaMirar). El cuadro se mira en el teléfono y se suelta: no se guarda ni sale de aquí.
     func captureOutput(_ output: AVCaptureOutput, didOutput sb: CMSampleBuffer, from connection: AVCaptureConnection) {
         let ahora = ProcessInfo.processInfo.systemUptime
+        // Cada cuadro: el parpadeo de las luces y, si está encendido, el histograma de las Guías (MedidorCuadros, barato).
+        if let pb = CMSampleBufferGetImageBuffer(sb) { medidor.medir(pb, ahora: ahora) }
         // La ola de partículas del Moment (MomentoEfectos): un cuadro cada 1/20 s, solo mientras hay efecto.
         if cuadroOla.toca(ahora), let pb = CMSampleBufferGetImageBuffer(sb) { cuadroOla.tomar(pb) }
         guard consejo.toca(ahora), let pb = CMSampleBufferGetImageBuffer(sb) else { return }
@@ -696,6 +802,75 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     }
 }
 
+// MARK: - Lo que se mide en cada cuadro
+
+/// Lo que se mide en cada cuadro de Moments, en la cola de los cuadros (Juan, 18-dic-2026): la luz media de cada cuadro para
+/// saber si las luces laten (MomentoImagenReglas.hayParpadeo, cada 0,25 s sobre el último medio segundo) y, si está
+/// encendido, el histograma de las Guías de cámara (4 veces por segundo). Un punto de cada 16: barato aun a 240 cuadros. Si se
+/// saltan cuadros (llegaron tarde), la serie vuelve a empezar (el parpadeo se mide con cuadros seguidos). Nada se guarda.
+final class MedidorCuadros: @unchecked Sendable {
+    typealias I = MomentoImagenReglas
+    private let candado = NSLock()
+    private var luces: [Double] = []
+    private var ultimo = 0.0, revisado = 0.0, histoEn = 0.0
+    private var parpadeo = false
+    private var luz = 0.0
+    private var _fps = 0.0
+    private var _histograma = false
+    /// El histograma nuevo (desde la cola de los cuadros).
+    var alHistograma: (([Double]) -> Void)?
+
+    /// Los cuadros por segundo de ahora (0 fuera de Moments: no se mide nada).
+    var fps: Double {
+        get { candado.lock(); defer { candado.unlock() }; return _fps }
+        set { candado.lock(); _fps = newValue; luces.removeAll(); parpadeo = false; candado.unlock() }
+    }
+
+    /// Si se calcula el histograma (Guías encendidas, en Moments y sin grabar).
+    var histograma: Bool {
+        get { candado.lock(); defer { candado.unlock() }; return _histograma }
+        set { candado.lock(); _histograma = newValue; candado.unlock() }
+    }
+
+    /// Lo último medido: si las luces laten y la luz media.
+    func estado() -> (parpadeo: Bool, luz: Double) {
+        candado.lock(); defer { candado.unlock() }
+        return (parpadeo, luz)
+    }
+
+    func medir(_ pb: CVPixelBuffer, ahora: Double) {
+        candado.lock()
+        let fps = _fps, conHisto = _histograma && ahora - histoEn >= 0.25
+        if conHisto { histoEn = ahora }
+        candado.unlock()
+        guard fps > 0, CVPixelBufferGetPlaneCount(pb) >= 2,
+              CVPixelBufferLockBaseAddress(pb, .readOnly) == kCVReturnSuccess else { return }
+        var l = 0.0
+        var h: [Double] = []
+        if let base = CVPixelBufferGetBaseAddressOfPlane(pb, 0) {
+            let ancho = CVPixelBufferGetWidthOfPlane(pb, 0), alto = CVPixelBufferGetHeightOfPlane(pb, 0)
+            let fila = CVPixelBufferGetBytesPerRowOfPlane(pb, 0)
+            let bytes = UnsafeRawBufferPointer(start: base, count: fila * alto)
+            l = I.luzMedia(bytes, ancho: ancho, alto: alto, fila: fila, paso: 16)
+            if conHisto { h = GuiasCamaraReglas.histograma(bytes, ancho: ancho, alto: alto, fila: fila) }
+        }
+        CVPixelBufferUnlockBaseAddress(pb, .readOnly)
+        candado.lock()
+        if ultimo > 0, ahora - ultimo > 1.5 / fps { luces.removeAll() }
+        ultimo = ahora
+        luz = l
+        luces.append(l)
+        let cabe = max(8, Int(0.5 * fps))
+        if luces.count > cabe { luces.removeFirst(luces.count - cabe) }
+        if ahora - revisado >= 0.25 {
+            revisado = ahora
+            parpadeo = I.hayParpadeo(luces: luces, fps: fps)
+        }
+        candado.unlock()
+        if conHisto, !h.isEmpty { alHistograma?(h) }
+    }
+}
+
 // MARK: - La pantalla de la cámara en vivo
 
 /// Un Moment recién grabado, por revisar.
@@ -728,6 +903,9 @@ struct CamaraEnVivoVista: View {
     @StateObject private var camara = CamaraEnVivo()
     @ObservedObject private var rollos = RollosCamara.shared
     @State private var zoomAlTocar: Double?
+    /// Las Guías de cámara (GuiasCamaraReglas): lo que está encendido, guardado en el teléfono.
+    @AppStorage(GuiasCamaraReglas.clave) private var guiasDatos: Data = Data()
+    private var guias: GuiasCamaraReglas.Guias { GuiasCamaraReglas.leer(guiasDatos) }
     @State private var moment: MomentPorRevisar?
     @State private var destello = false
     @State private var guardando: String?
@@ -1034,7 +1212,7 @@ struct CamaraEnVivoVista: View {
 
     private var leyenda: some View {
         var partes: [String] = ["LOOK " + look.nombre.uppercased(), M.etiqueta(camara.zoomVisible)]
-        if camara.tipo == .moments && camara.fpsMoment > 0 { partes.append(MomentoImagenReglas.leyendaLuz(fps: camara.fpsMoment, divisor: camara.divisorLuz)) }
+        if camara.tipo == .moments && camara.fpsMoment > 0 { partes.append(MomentoImagenReglas.leyendaLuz(fps: camara.fpsMoment, divisor: camara.divisorLuz, antiparpadeo: camara.antiparpadeo)) }
         return VStack(spacing: 3) {
             Text(partes.joined(separator: " · ")).font(EstiloCamara.mono(11)).foregroundStyle(EstiloCamara.gris).lineLimit(1)
             // Cómo se usa un Moment, en pequeño (MomentsReglas.comoSeUsa).
@@ -1108,6 +1286,13 @@ struct CamaraEnVivoVista: View {
                     // Alma marca lo que reconoce (Moments te dice qué grabar, rebanada 2): encima de la imagen y en su mismo
                     // acomodo; solo hay marcas con el consejo vivo (Moments, sin grabar, la isla a la vista).
                     .overlay(MomentsMarcasVista(marcas: camara.consejo.marcas))
+                    // Las Guías de cámara (Juan, 18-dic-2026): cuadrícula, nivel, datos e histograma; nunca llegan al archivo.
+                    .overlay {
+                        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                            GuiasCamaraVista(guias: guias, datos: guias.datos ? camara.datosGuias() : nil,
+                                             histograma: camara.tipo == .moments ? camara.histogramaVivo : [])
+                        }
+                    }
                     .contentShape(Rectangle())
                     // Los botones de volumen son el obturador, como la cámara del iPhone (ObturadorReglas.volumen): en Moments,
                     // apretar graba y soltar para; con el dedo grabando, marcan.
@@ -1128,7 +1313,11 @@ struct CamaraEnVivoVista: View {
                                 if zoomAlTocar == nil { zoomAlTocar = ini }
                                 camara.zoomArrastre(desde: ini, dy: v.translation.height)
                             }
-                            .onEnded { _ in zoomAlTocar = nil }
+                            .onEnded { _ in
+                                zoomAlTocar = nil
+                                // Zoom con calidad: al soltar, el formato que da más detalle con este zoom.
+                                camara.revisarFormatoPorZoom()
+                            }
                     )
                     .accessibilityElement()
                     .accessibilityLabel("La imagen de la cámara. Desliza hacia arriba para acercar y hacia abajo para alejar.")
@@ -1148,6 +1337,8 @@ struct CamaraEnVivoVista: View {
                             .padding(.horizontal, 14).padding(.vertical, 8).background(Capsule().fill(.black.opacity(0.7)))
                     }
                     marcasZoom
+                        .frame(maxWidth: .infinity)
+                        .overlay(alignment: .leading) { botonGuias }
                 }
                 .padding(12)
                 .padding(.top, bajan)
@@ -1158,6 +1349,48 @@ struct CamaraEnVivoVista: View {
         }
         // El polvo dorado de los efectos se centra en la imagen (MomentoEfectos).
         .anchorPreference(key: PuntosEfectos.self, value: .bounds) { PuntosEfectos.Valor(imagen: $0) }
+        .onAppear { ponerHistograma() }
+        .onChange(of: guiasDatos) { _, _ in ponerHistograma() }
+        .onChange(of: camara.grabando) { _, _ in ponerHistograma() }
+    }
+
+    /// El histograma se calcula solo con las Guías encendidas y sin grabar (en Moments: la salida de cuadros vive ahí).
+    private func ponerHistograma() {
+        camara.medidor.histograma = guias.histograma && !camara.grabando
+    }
+
+    /// El botón de las Guías de cámara, abajo a la izquierda de la imagen: cuadrícula, nivel, datos e histograma. Mientras graba
+    /// no se cambia (las guías siguen a la vista).
+    private var botonGuias: some View {
+        Menu {
+            Picker("Cuadrícula", selection: guia(\.cuadricula)) {
+                ForEach(GuiasCamaraReglas.Cuadricula.allCases, id: \.self) { Text($0.nombre).tag($0) }
+            }
+            Toggle("Nivel", isOn: guia(\.nivel))
+            Toggle("Datos de la cámara", isOn: guia(\.datos))
+            if camara.tipo == .moments {
+                Toggle("Histograma", isOn: guia(\.histograma))
+            } else {
+                Toggle("Histograma (solo en Moments)", isOn: .constant(false)).disabled(true)
+            }
+        } label: {
+            Image(systemName: "grid")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(EstiloCamara.tinta)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(Color.black.opacity(0.55)))
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .disabled(camara.grabando)
+        .accessibilityLabel("Guías de cámara")
+    }
+
+    private func guia<V>(_ k: WritableKeyPath<GuiasCamaraReglas.Guias, V>) -> Binding<V> {
+        Binding(get: { guias[keyPath: k] }, set: { v in
+            var g = guias
+            g[keyPath: k] = v
+            guiasDatos = GuiasCamaraReglas.guardar(g)
+        })
     }
 
     /// La capa de los efectos al grabar un Moment (MomentoEfectos), mientras viven: la onda sale del obturador y el polvo se
