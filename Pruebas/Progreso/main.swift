@@ -114,7 +114,7 @@ do {
     revisa(P.toque(l.fijados[2]) == .visto("pjlisto") && P.toque(l.fijados[0]) == .abrir("pjabc123"), "tocar uno en tu app lo quita; si no, abre su línea")
 }
 
-// Las secciones, los filtros y decidir ahí mismo (Hub Decisión 141: el Hub manda grupo, lugar, turno, motivo y accion)
+// Las secciones, los filtros y decidir ahí mismo (Hub Decisión 143: el Hub manda grupo, lugar, turno, motivo y accion)
 do {
     func ped(_ id: String, _ g: String, _ e: [String: Any], _ extra: [String: Any] = [:]) -> [String: Any] {
         var d: [String: Any] = ["id": id, "nombre": "Pedido " + id, "etapa": e, "grupo": g]
@@ -140,7 +140,7 @@ do {
     revisa(s.lugares == 3 && s.grupos.count == 5, "las secciones y los lugares vienen del Hub")
     revisa(s.pedidos[0].lugar == 1 && s.pedidos[2].turno == 2 && s.pedidos[5].motivo == "Falta la llave", "cada uno con su lugar, su turno o su motivo")
     revisa(s.pedidos[6].grupo == "lista", "una sección rara cae a la que dice su etapa")
-    revisa(P.resumen(s) == "1 de 3 lugares trabajando · 2 en cola · 2 te esperan" && P.libres(s) == 2, "el resumen de arriba y los lugares libres")
+    revisa(P.resumen(s) == "2 te esperan · 1 de 3 lugares · 2 en cola" && P.libres(s) == 2, "el resumen: primero lo que te espera, luego los lugares y la cola")
     let todas = P.secciones(s, filtro: "todas")
     revisa(todas.map { $0.grupo } == ["trabajando", "cola", "decision", "frenada", "lista"], "primero lo que trabaja, luego la cola, lo que te espera, lo frenado y lo listo")
     let solo = P.secciones(s, filtro: "decision")
@@ -157,6 +157,22 @@ do {
     revisa(P.cuerpo(a2, eleccion: "  ") == nil, "sin texto no se manda nada")
     let c3 = P.cuerpo(a3, eleccion: "")
     revisa(c3?["action"] as? String == "pendienteResolver" && c3?["id"] as? String == "pj:pjf1" && a3.url.isEmpty, "«Ya lo hice» va por pendienteResolver; un enlace raro no se abre")
+    // Reintentar va por el mismo cuerpo (progreso_reintentar)
+    let ar = P.accion(["tipo": "reintentar", "pregunta": "El video se atoró", "id": "mo1"])!
+    let cr = P.cuerpo(ar, eleccion: "")
+    revisa(cr?["action"] as? String == "progreso_reintentar" && cr?["id"] as? String == "mo1", "Reintentar va por progreso_reintentar con su id")
+    revisa(P.accion(["tipo": "opciones", "pregunta": "¿?", "opciones": ["A"], "id": "pj:x~q1", "quedan": 2])?.quedan == 2 && a2.quedan == 1, "cuántas preguntas quedan (sin dato, 1)")
+    // Elegir sin esperar (Hub Decisión 137): con su cid y su hora, guardada en el aparato hasta el ok
+    let e1 = P.elegida(a1, opcion: "B", grupo: "forma", cid: "c1", creada: 1700)!
+    let ce = P.cuerpo(de: e1)
+    revisa(ce["cid"] as? String == "c1" && ce["creada"] as? Int == 1700 && ce["action"] as? String == "pruebaElegir" && ce["opcion"] as? String == "B", "elegir lleva cid y creada")
+    revisa(P.elegida(a1, opcion: "Z", grupo: "forma", cid: "c", creada: 1) == nil && P.elegida(a2, opcion: "Dos", grupo: "", cid: "c", creada: 1) == nil, "solo letras de la prueba y solo en elegir")
+    var cola = P.encolar([], e1)
+    cola = P.encolar(cola, P.Elegida(cid: "c2", creada: 1800, proyecto: "pjd1", grupo: "forma", opcion: "A"))
+    cola = P.encolar(cola, P.Elegida(cid: "c3", creada: 1900, proyecto: "pjd1", grupo: "color", opcion: "C"))
+    revisa(cola.count == 2 && P.elegidas(cola, proyecto: "pjd1") == ["forma": "A", "color": "C"] && P.elegidas(cola, proyecto: "otro").isEmpty, "la misma pregunta se queda con lo último; cada grupo por su lado")
+    let datos = try? JSONEncoder().encode(cola)
+    revisa(datos.flatMap { try? JSONDecoder().decode([P.Elegida].self, from: $0) } == cola, "la cola se guarda y se lee igual en el aparato")
 }
 
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallo(s).")

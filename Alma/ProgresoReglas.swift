@@ -10,7 +10,7 @@ import Foundation
 /// «progreso_lista» con la tabla de etapas, quién de Los 4 hace cada una y la línea de 7 puntos. Aquí solo se lee esa
 /// respuesta, se decide qué punto de la línea va hecho, ahora o por venir, qué fijado sigue vivo (comparando la hora con
 /// su quitar_en, que pone el Hub), a quién le toca en la rotación (el turno sale de la hora: el mismo de la isla del Hub,
-/// js/progreso-isla.js) y qué dice la Actividad en vivo «progreso». Por secciones (Juan, 18-dic-2026; Hub Decisión 141): el Hub
+/// js/progreso-isla.js) y qué dice la Actividad en vivo «progreso». Por secciones (Juan, 18-dic-2026; Hub Decisión 143): el Hub
 /// manda la sección (trabajando · cola · decision · frenada · lista), el lugar, el turno y lo que se puede hacer ahí mismo;
 /// aquí se filtra, se cuenta y se arma lo que se manda al decidir (ProgresoReglas.cuerpo). Lógica pura, sin iOS: la usan ProgresoVista (la
 /// pantalla), IslaActividades (la Actividad) y la extensión de la isla (IslaAlma); se prueba sola (Pruebas/Progreso).
@@ -50,7 +50,7 @@ enum ProgresoReglas {
         var frase: String
     }
 
-    /// Lo que Juan puede hacer ahí mismo con un pedido que lo espera o está frenado (Hub progresoAccion_, Decisión 141). Se
+    /// Lo que Juan puede hacer ahí mismo con un pedido que lo espera o está frenado (Hub progresoAccion_, Decisión 143). Se
     /// contesta por los caminos que ya existen: pruebaElegir, pendienteResponder (pj: o mp:) y pendienteResolver.
     struct Accion: Equatable {
         struct Grupo: Equatable {
@@ -71,6 +71,8 @@ enum ProgresoReglas {
         var prueba: String
         var pasos: [String]
         var url: String
+        /// Cuántas preguntas quedan (opciones): al contestar una, la hoja trae la siguiente.
+        var quedan: Int = 1
     }
 
     struct Pedido: Equatable, Identifiable {
@@ -148,7 +150,7 @@ enum ProgresoReglas {
         return Accion(tipo: texto(d, "tipo"), pregunta: texto(d, "pregunta"), porque: texto(d, "porque"), grupos: gs,
                       opciones: (d["opciones"] as? [String] ?? []).filter { !$0.isEmpty }, recomendada: texto(d, "recomendada"),
                       id: texto(d, "id"), proyectoId: texto(d, "proyecto_id"), prueba: texto(d, "prueba"),
-                      pasos: d["pasos"] as? [String] ?? [], url: url.hasPrefix("https://") ? url : "")
+                      pasos: d["pasos"] as? [String] ?? [], url: url.hasPrefix("https://") ? url : "", quedan: Swift.max(1, Int(numero(d, "quedan"))))
     }
 
     /// La respuesta de «progreso_lista» (o nil si no sirve).
@@ -179,12 +181,13 @@ enum ProgresoReglas {
                      grupos: gs.isEmpty ? gruposFabrica : gs, lugares: lug > 0 ? lug : 3)
     }
 
-    /// Un Hub viejo (sin «grupo»): la sección sale solo del tono de la etapa, sin cola (lo de la cola lo sabe el Hub).
+    /// Respaldo temporal para un Hub viejo (sin «grupo»): la sección sale solo del tono de la etapa, sin cola (lo de la cola
+    /// lo sabe el Hub). Se puede borrar cuando todos los Hub publicados manden «grupo» (Hub Decisión 143).
     static func grupoSinHub(_ e: Etapa) -> String {
         e.tono == "decision" ? "decision" : e.tono == "detenido" ? "frenada" : e.hecho ? "lista" : "trabajando"
     }
 
-    // MARK: - Las secciones y los filtros (Hub Decisión 141)
+    // MARK: - Las secciones y los filtros (Hub Decisión 143)
 
     /// Las secciones que se ven con un filtro («todas» o una sección), con sus pedidos en el orden del Hub. Con «todas», las
     /// vacías no salen, salvo «trabajando» (para ver sus lugares libres); con un filtro, sale esa aunque esté vacía.
@@ -203,27 +206,27 @@ enum ProgresoReglas {
         for p in l.pedidos { n[p.grupo, default: 0] += 1 }
         return n
     }
-    /// «3 de 3 lugares trabajando · 4 en cola · 2 te esperan»
+    /// «2 te esperan · 3 de 3 lugares · 4 en cola»: primero lo que te espera (lo único que pide algo de ti).
     static func resumen(_ l: Lista) -> String {
         let n = cuenta(l), t = n["trabajando"] ?? 0, c = n["cola"] ?? 0, d = n["decision"] ?? 0
-        var s = t <= l.lugares ? "\(t) de \(l.lugares) lugares trabajando" : "\(t) trabajando"
-        s += " · \(c) en cola"
-        if d > 0 { s += d == 1 ? " · 1 te espera" : " · \(d) te esperan" }
-        return s
+        var s = d == 0 ? "" : d == 1 ? "1 te espera · " : "\(d) te esperan · "
+        s += t <= l.lugares ? "\(t) de \(l.lugares) lugares" : "\(t) trabajando"
+        return s + " · \(c) en cola"
     }
     /// Los lugares libres que se dibujan debajo de lo que trabaja.
     static func libres(_ l: Lista) -> Int { Swift.max(0, l.lugares - (cuenta(l)["trabajando"] ?? 0)) }
 
     /// Lo que se le manda al Hub al decidir ahí mismo (o nil si falta algo). eleccion: la letra (elegir), la opción
-    /// (opciones), el texto (texto) o vacío («Ya lo hice»). grupo: el de la letra en elegir.
+    /// (opciones), el texto (texto) o vacío («Ya lo hice», «Reintentar»). grupo: el de la letra en elegir.
     static func cuerpo(_ a: Accion, eleccion: String, grupo: String = "") -> [String: Any]? {
         let e = eleccion.trimmingCharacters(in: .whitespacesAndNewlines)
         switch a.tipo {
         case "elegir":
-            guard !a.proyectoId.isEmpty, !e.isEmpty else { return nil }
-            let g = grupo.isEmpty ? (a.grupos.first?.grupo ?? "") : grupo
-            guard a.grupos.contains(where: { $0.grupo == g && $0.opciones.contains { $0.k == e } }) else { return nil }
-            return ["action": "pruebaElegir", "proyecto_id": a.proyectoId, "grupo": g, "opcion": e]
+            guard let x = elegida(a, opcion: e, grupo: grupo, cid: "", creada: 0) else { return nil }
+            return cuerpo(de: x)
+        case "reintentar":
+            guard !a.id.isEmpty else { return nil }
+            return ["action": "progreso_reintentar", "id": a.id]
         case "opciones", "texto":
             guard !a.id.isEmpty, !e.isEmpty else { return nil }
             return ["action": "pendienteResponder", "id": a.id, "texto": String(e.prefix(1500)), "canal": "app"]
@@ -233,6 +236,40 @@ enum ProgresoReglas {
         default:
             return nil
         }
+    }
+
+    // MARK: - Elegir A · B · C sin esperar (Hub Decisión 137 y 143)
+
+    /// Una elección que espera en el aparato hasta que el Hub dice ok: se marca al instante, nunca se desmarca y sale con
+    /// su cid y su hora (el Hub no guarda dos veces el mismo cid ni deja que una vieja pise a una más nueva).
+    struct Elegida: Codable, Equatable {
+        var cid: String
+        var creada: Int
+        var proyecto: String
+        var grupo: String
+        var opcion: String
+        var clave: String { proyecto + "|" + grupo }
+    }
+    /// La elección de una letra (o nil si la letra no está en ese grupo).
+    static func elegida(_ a: Accion, opcion: String, grupo: String, cid: String, creada: Int) -> Elegida? {
+        let e = opcion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard a.tipo == "elegir", !a.proyectoId.isEmpty, !e.isEmpty else { return nil }
+        let g = grupo.isEmpty ? (a.grupos.first?.grupo ?? "") : grupo
+        guard a.grupos.contains(where: { $0.grupo == g && $0.opciones.contains { $0.k == e } }) else { return nil }
+        return Elegida(cid: cid, creada: creada, proyecto: a.proyectoId, grupo: g, opcion: e)
+    }
+    static func cuerpo(de x: Elegida) -> [String: Any] {
+        var c: [String: Any] = ["action": "pruebaElegir", "proyecto_id": x.proyecto, "grupo": x.grupo, "opcion": x.opcion]
+        if !x.cid.isEmpty { c["cid"] = x.cid; c["creada"] = x.creada }
+        return c
+    }
+    /// La cola del aparato: la misma pregunta se queda con lo último.
+    static func encolar(_ l: [Elegida], _ x: Elegida) -> [Elegida] { l.filter { $0.clave != x.clave } + [x] }
+    /// Lo que ya elegiste de un pedido (grupo → letra), aunque todavía no haya llegado al Hub.
+    static func elegidas(_ l: [Elegida], proyecto: String) -> [String: String] {
+        var r: [String: String] = [:]
+        for x in l where x.proyecto == proyecto { r[x.grupo] = x.opcion }
+        return r
     }
 
     // MARK: - Los fijados en la isla
