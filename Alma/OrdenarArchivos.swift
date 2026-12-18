@@ -83,7 +83,7 @@ final class OrdenarArchivos: ObservableObject {
             switch r {
             case .failure(let e): self.paso = .fallo(e.localizedDescription)
             case .success(let l):
-                self.plan = R.plan(l.archivos, hoy: Date())
+                self.plan = R.plan(l.archivos, hoy: Date(), forma: OrdenarFotos.shared.forma)
                 self.revisados = l.archivos.count
                 self.enNube = l.enNube
                 self.paso = .listo
@@ -108,10 +108,12 @@ final class OrdenarArchivos: ObservableObject {
     nonisolated static func leer(_ raiz: URL, subcarpetas: Bool, parar: BanderaParar) -> Result<Lectura, Error> {
         guard raiz.startAccessingSecurityScopedResource() else { return .failure(Fallo.sinAcceso) }
         defer { raiz.stopAccessingSecurityScopedResource() }
-        let claves: [URLResourceKey] = [.isRegularFileKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey, .creationDateKey,
+        let claves: [URLResourceKey] = [.isRegularFileKey, .isPackageKey, .isDirectoryKey, .fileSizeKey, .contentModificationDateKey, .creationDateKey,
                                         .ubiquitousItemDownloadingStatusKey]
-        var opciones: FileManager.DirectoryEnumerationOptions = [.skipsPackageDescendants]
-        if !subcarpetas { opciones.insert(.skipsSubdirectoryDescendants) }
+        // Sin «Incluir subcarpetas» se leen los archivos sueltos y lo que está en las carpetas de Alma (OrdenarReglas.esRutaDeAlma):
+        // así, si el usuario cambia de sistema (Por categorías → Por año), lo ya ordenado se reorganiza igual (Juan, 18-dic-2026).
+        // Las carpetas que armó la persona no se abren.
+        let opciones: FileManager.DirectoryEnumerationOptions = [.skipsPackageDescendants]
         let base = raiz.resolvingSymlinksInPath().path
         guard let e = FileManager.default.enumerator(at: raiz, includingPropertiesForKeys: claves, options: opciones) else { return .failure(Fallo.sinAcceso) }
         var archivos: [R.Archivo] = [], urls: [String: URL] = [:], nube = 0, local = Set<String>()
@@ -119,13 +121,18 @@ final class OrdenarArchivos: ObservableObject {
             if parar.on { break }
             let nombre = u.lastPathComponent
             if nombre.hasPrefix(".") {
-                if nombre.hasSuffix(".icloud") { nube += 1 }   // iCloud sin bajar: no se toca
+                if nombre.hasSuffix(".icloud") { nube += 1 } else { e.skipDescendants() }   // iCloud sin bajar: no se toca; lo oculto, tampoco
                 continue
             }
-            guard let v = try? u.resourceValues(forKeys: Set(claves)), v.isRegularFile == true || v.isPackage == true else { continue }
+            guard let v = try? u.resourceValues(forKeys: Set(claves)) else { continue }
             let p = u.resolvingSymlinksInPath().path
             guard p.hasPrefix(base + "/") else { continue }
             let rel = String(p.dropFirst(base.count + 1))
+            if v.isDirectory == true && v.isPackage != true {
+                if !subcarpetas && !R.esRutaDeAlma(rel) { e.skipDescendants() }
+                continue
+            }
+            guard v.isRegularFile == true || v.isPackage == true else { continue }
             let bajado = v.ubiquitousItemDownloadingStatus == nil || v.ubiquitousItemDownloadingStatus == .current
             if !bajado { nube += 1 }
             // La fecha del archivo: la de creación si es más vieja que la de cambio (un archivo copiado guarda la original).
@@ -180,7 +187,7 @@ final class OrdenarArchivos: ObservableObject {
             paso = .fallo(e.localizedDescription)
             return nil
         case .success(let l):
-            plan = R.plan(l.archivos, hoy: Date())
+            plan = R.plan(l.archivos, hoy: Date(), forma: OrdenarFotos.shared.forma)
             revisados = l.archivos.count
             enNube = l.enNube
         }
