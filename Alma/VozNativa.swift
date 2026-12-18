@@ -2085,6 +2085,18 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             }
             return
         }
+        // Mandado de transporte (Hub Decisión 110; TransporteEnCurso.swift): «llévame a casa». Sin medio, la página muestra las
+        // opciones; Uber, el enlace listo y la espera; los demás medios, la Guía de camino. Siempre contesta.
+        if nombre == TransporteReglas.herramienta {
+            herramienta = true; paso("Alma usa pedir_transporte")
+            let llamada = inicioLlamada
+            TransporteEnCurso.shared.herramienta(p) { [weak self] res, error in
+                guard let self, self.inicioLlamada == llamada else { return }
+                self.herramienta = false; self.ultimaActividad = Date()
+                self.mandar(["type": "client_tool_result", "tool_call_id": id, "result": res, "is_error": error])
+            }
+            return
+        }
         // Guía de camino (Hub #661): la ruta, el mapa y los pasos al oído justo a tiempo (GuiaCamino.swift). Siempre contesta.
         if nombre == "guiar_camino" {
             herramienta = true; paso("Alma usa guiar_camino")

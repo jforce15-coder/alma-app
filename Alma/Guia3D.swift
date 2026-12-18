@@ -70,8 +70,6 @@ final class MotorGuia3D: NSObject, ObservableObject, SCNSceneRendererDelegate {
     private let yoNodo = SCNNode()
     private let conoNodo = SCNNode()
     private var avatares: [GuiaPantalla.Medio3D: SCNNode] = [:]
-    private var piernas: [SCNNode] = []
-    private var brazos: [SCNNode] = []
     private var pedales: [SCNNode] = []
     private var piscinas: [ObjetoVisto.Tipo: [SCNNode]] = [:]
     private var moldes: [ObjetoVisto.Tipo: SCNNode] = [:]
@@ -214,12 +212,16 @@ final class MotorGuia3D: NSObject, ObservableObject, SCNSceneRendererDelegate {
         escena.rootNode.addChildNode(ciudad)
         escena.rootNode.addChildNode(rutaNodo)
 
-        // Tú: los cuatro medios (uno a la vista), la luz de Alma debajo y la luz de rumbo.
+        // Tú: los cuatro medios (uno a la vista), la luz de Alma debajo y la luz de rumbo. Alma va contigo (Juan, 18-dic-2026):
+        // a pie es su roca (en vez de la persona blanca); en carro, bus y bici flota encima del vehículo (el techo + 0,6).
         let carro = Guia3DMallas.carroTuyo(), bus = Guia3DMallas.busTuyo()
         let (bici, pd) = Guia3DMallas.biciTuya()
-        let (pie, pi, br) = Guia3DMallas.personaTuya()
+        let pie = SCNNode(); pie.addChildNode(Guia3DMallas.almaRoca())
+        carro.addChildNode(Guia3DMallas.almaRoca(altura: 2.0))
+        bus.addChildNode(Guia3DMallas.almaRoca(altura: 3.7))
+        bici.addChildNode(Guia3DMallas.almaRoca(altura: 2.3))
         avatares = [.carro: carro, .bus: bus, .bici: bici, .pie: pie]
-        pedales = pd; piernas = pi; brazos = br
+        pedales = pd
         for (_, n) in avatares { n.isHidden = true; yoNodo.addChildNode(n) }
         yoNodo.addChildNode(Guia3DMallas.brillo())
         escena.rootNode.addChildNode(yoNodo)
@@ -385,14 +387,9 @@ final class MotorGuia3D: NSObject, ObservableObject, SCNSceneRendererDelegate {
         while k < postes.count { postes[k].isHidden = true; focos[k].isHidden = true; k += 1 }
     }
 
+    /// A pie ya no hay piernas que mover: Alma flota con su vaivén (Guia3DMallas.almaRoca). `v` queda para los demás medios.
     private func animarTuyo(_ m: GuiaPantalla.Medio3D, v: Double, quieto: Bool) {
-        let ritmo = min(1, v / 1.0)
         switch m {
-        case .pie:
-            let w = quieto ? 0 : sin(fase) * 0.55 * ritmo
-            if piernas.count == 2 { piernas[0].eulerAngles.z = Float(w); piernas[1].eulerAngles.z = Float(-w) }
-            if brazos.count == 2 { brazos[0].eulerAngles.z = Float(-w * 0.8); brazos[1].eulerAngles.z = Float(w * 0.8) }
-            avatares[.pie]?.position.y = quieto ? 0 : Float(abs(cos(fase)) * 0.04 * ritmo)
         case .bici:
             for (k, p) in pedales.enumerated() {
                 let a = quieto ? Double(k) * .pi : fase + Double(k) * .pi

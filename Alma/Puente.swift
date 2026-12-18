@@ -31,6 +31,9 @@ import WebKit
 ///   { accion: "coccion", que }              → la cocción en curso del Joule para cualquier página (CoccionJoule.swift): estado · parar
 ///                                              (la alarma) → AlmaCoccion.evento(estado); y solo, cada vez que cambia (js/sa-nav.js lo
 ///                                              pone en AlmaJoule.estado y el evento «alma-coccion»). No prende el Bluetooth.
+///   { accion: "transporte", que, minutos, on } → el Mandado de transporte (TransporteEnCurso.swift, Hub js/alma-transporte.js):
+///                                              estado · llega_en (minutos) · recogido · cancelar · musica (on)
+///                                              → AlmaTransporte.evento(estado); y solo, cada vez que cambia.
 ///   { accion: "temporizador", que, reclamar } → los Temporizadores con Alma (Temporizadores.swift): sincronizar (con reclamar:
 ///                                              la página acaba de pedir uno por chat) · parar (la alarma) · estado
 ///                                              → AlmaTemporizador.evento({ lista, sonando }); y solo, cada vez que cambia (el halo).
@@ -97,6 +100,11 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         NotificationCenter.default.addObserver(forName: CoccionJoule.cambio, object: nil, queue: .main) { [weak self] n in
             guard let e = n.object as? [String: Any] else { return }
             self?.responder("AlmaCoccion.evento", [e], seguro: true)
+        }
+        // El Mandado de transporte cambió (TransporteEnCurso.swift): a la página que esté a la vista (la Pantalla del transporte).
+        NotificationCenter.default.addObserver(forName: TransporteEnCurso.cambio, object: nil, queue: .main) { [weak self] n in
+            guard let e = n.object as? [String: Any] else { return }
+            self?.responder(TransporteReglas.funcionPagina, [e], seguro: true)
         }
         // Los Temporizadores con Alma cambiaron (Temporizadores.swift): a la página que esté a la vista, para el halo.
         NotificationCenter.default.addObserver(forName: Temporizadores.cambio, object: nil, queue: .main) { [weak self] n in
@@ -172,6 +180,17 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             guard m.frameInfo.isMainFrame else { return }
             if (d["que"] as? String) == "parar" { CoccionJoule.shared.pararAlarma() }
             responder("AlmaCoccion.evento", [CoccionJoule.shared.estado], seguro: true)
+        case "transporte":   // el Mandado de transporte desde la Pantalla del transporte (js/alma-transporte.js): solo la página principal
+            guard m.frameInfo.isMainFrame else { return }
+            let t = TransporteEnCurso.shared
+            switch d["que"] as? String ?? "" {
+            case "llega_en": if let n = TransporteReglas.minutos(d) { t.llegaEn(n) }
+            case "recogido": t.recogido()
+            case "cancelar": t.cancelar()
+            case "musica": t.musica((d["on"] as? Bool) ?? true)
+            default: break
+            }
+            responder(TransporteReglas.funcionPagina, [t.estado], seguro: true)
         case TemporizadorReglas.accionPuente:   // Temporizadores con Alma, desde cualquier página (js/sa-nav.js, AlmaTemporizador)
             guard m.frameInfo.isMainFrame else { return }
             let t = Temporizadores.shared

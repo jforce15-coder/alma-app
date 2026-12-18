@@ -29,6 +29,8 @@ final class AlmaDelegado: NSObject, UIApplicationDelegate {
         // CoreBluetooth), el Joule se crea ya para que se reconecte solo y la alarma siga.
         let porBluetooth = ((launchOptions?[.bluetoothCentrals] as? [String]) ?? []).contains(JouleReglas.restaurar)
         CoccionJoule.shared.alAbrir(porBluetooth: porBluetooth)
+        // El Mandado de transporte (TransporteEnCurso.swift): si había uno, sigue (GPS, lo-fi y la Pantalla del transporte).
+        TransporteEnCurso.shared.alAbrir()
         return true
     }
 
