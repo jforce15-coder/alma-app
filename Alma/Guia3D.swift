@@ -76,6 +76,11 @@ final class MotorGuia3D: NSObject, ObservableObject, SCNSceneRendererDelegate {
     private var postes: [SCNNode] = []
     private var focos: [SCNNode] = []
     private var focoGeo: [Semaforo: SCNGeometry] = [:]
+    // Las luces (bajan con la fase del día) y cuándo se revisó la fase por última vez (hilo principal).
+    private let ambNodo = SCNNode()
+    private let solNodo = SCNNode()
+    private var ultimoChequeo: Date?
+    private var faseAplicada: FaseDia?
 
     /// Lo que se arma junto (en segundo plano) y se cambia de una vez en la escena.
     struct Paquete {
@@ -124,6 +129,21 @@ final class MotorGuia3D: NSObject, ObservableObject, SCNSceneRendererDelegate {
         if clave != lineaClave || nuevoMedio != medio { lineaClave = clave; medio = nuevoMedio; rehacer = true }
         let pr = proy
         candado.unlock()
+        // La fase del día (Decisión 113 del Hub): una vez por minuto, con el sol del lugar donde estás; si cambió, el cielo,
+        // la niebla y la luz cambian ya y la ciudad se rearma con los colores nuevos.
+        let ahora = Date()
+        if ultimoChequeo.map({ ahora.timeIntervalSince($0) >= 60 }) ?? true {
+            ultimoChequeo = ahora
+            EstiloMapa.refrescar(ahora, lat: posicion?.coordinate.latitude, lon: posicion?.coordinate.longitude)
+            let f = EstiloMapa.fase
+            if f != faseAplicada {
+                let antes = faseAplicada
+                faseAplicada = f
+                NSLog("EstiloMapa fase=%@", f.rawValue)
+                aplicarFase()
+                if antes != nil, !rehacer { reconstruir() }
+            }
+        }
         guard let pr else { return }
         if rehacer {
             base = linea.map { pr.metros($0) }
@@ -195,19 +215,28 @@ final class MotorGuia3D: NSObject, ObservableObject, SCNSceneRendererDelegate {
 
     // MARK: - La escena fija
 
-    private func armarEscena() {
-        escena.background.contents = Guia3DMallas.colorFondo
+    /// El cielo (degradado de la Barra de arriba de esa fase), la niebla del horizonte, el suelo y la luz de la fase vigente.
+    private func aplicarFase() {
+        escena.background.contents = Guia3DMallas.cieloImagen()
         escena.fogColor = Guia3DMallas.colorFondo
+        suelo.geometry?.firstMaterial?.diffuse.contents = Guia3DMallas.suelo_
+        ambNodo.light?.intensity = CGFloat(720 * EstiloMapa.luzEscena)
+        solNodo.light?.intensity = CGFloat(620 * EstiloMapa.luzEscena)
+    }
+
+    private func armarEscena() {
+        EstiloMapa.refrescar()
         escena.fogStartDistance = 70
         escena.fogEndDistance = 300
         let cam = SCNCamera()
         cam.zNear = 0.4; cam.zFar = 900; cam.fieldOfView = 55
         camaraNodo.camera = cam
         escena.rootNode.addChildNode(camaraNodo)
-        let amb = SCNNode(); amb.light = SCNLight(); amb.light?.type = .ambient; amb.light?.intensity = 720; amb.light?.color = EstiloMapa.luz.ui
-        let sol = SCNNode(); sol.light = SCNLight(); sol.light?.type = .directional; sol.light?.intensity = 620
+        let amb = ambNodo; amb.light = SCNLight(); amb.light?.type = .ambient; amb.light?.color = EstiloMapa.luz.ui
+        let sol = solNodo; sol.light = SCNLight(); sol.light?.type = .directional
         sol.eulerAngles = SCNVector3(-1.05, -0.6, 0)
         escena.rootNode.addChildNode(amb); escena.rootNode.addChildNode(sol)
+        aplicarFase()
         escena.rootNode.addChildNode(suelo)
         escena.rootNode.addChildNode(ciudad)
         escena.rootNode.addChildNode(rutaNodo)

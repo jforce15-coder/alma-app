@@ -495,7 +495,8 @@ struct MapaLocal {
                 if planta.count > 3, planta.first == planta.last { planta.removeLast() }
                 guard planta.count >= 3 else { continue }
                 let niveles = Calle.numero(tags["building:levels"])
-                let alto = Calle.numero(tags["height"]) ?? niveles.map { $0 * 3.2 } ?? 9
+                let alto = Calle.numero(tags["height"]) ?? niveles.map { $0 * 3.2 }
+                    ?? Planta.altoSinDato(lat: geo[0]["lat"] as? Double ?? 0, lon: geo[0]["lon"] as? Double ?? 0, area: Planta.area(planta))
                 eds.append(OSMEdificio(puntos: planta, alto: min(max(alto, 3), 120)))
             } else if tags["highway"] != nil {
                 let id = (e["id"] as? NSNumber)?.int64Value ?? 0
@@ -610,6 +611,28 @@ struct LimiteOSM: Equatable {
 /// El techo de un edificio: su planta partida en triángulos (orejas). Sirve para plantas con entrantes (en L, en U); si
 /// la planta viene rota (se cruza), cae a un abanico.
 enum Planta {
+    /// El alto de un edificio sin dato en OpenStreetMap (Decisión 113 del Hub, versión E: la ciudad con edificios altos):
+    /// de 12 a 30 m, siempre el mismo para el mismo edificio (sale de su primer punto en lat/lon redondeado), y si la planta
+    /// es chica (< 60 m²) no pasa de 15 m.
+    static func altoSinDato(lat: Double, lon: Double, area: Double) -> Double {
+        var h: UInt64 = 1469598103934665603
+        for v in [Int64((lat * 1e5).rounded()), Int64((lon * 1e5).rounded())] {
+            var x = UInt64(bitPattern: v)
+            for _ in 0..<8 { h = (h ^ (x & 0xFF)) &* 1099511628211; x >>= 8 }
+        }
+        let t = Double(h % 1000) / 999
+        let alto = ((12 + t * 18) * 10).rounded() / 10
+        return area < 60 ? min(alto, 15) : alto
+    }
+
+    /// El área de una planta (m², sin signo).
+    static func area(_ p: [P2]) -> Double {
+        guard p.count >= 3 else { return 0 }
+        var a = 0.0
+        for i in 0..<p.count { let u = p[i], v = p[(i + 1) % p.count]; a += u.x * v.y - v.x * u.y }
+        return abs(a) / 2
+    }
+
     /// Índices de los triángulos (de 3 en 3), en el sentido contrario al reloj.
     static func triangulos(_ p: [P2]) -> [Int] {
         let n = p.count
