@@ -325,13 +325,8 @@ final class RaizTeToca: UIViewController {
 
 // MARK: - Lo que se ve
 
-extension SesionesReglas.Rol {
-    /// El color de punto de cada uno (Hub js/alma-cuatro-colores.js, una sola fuente: SesionesReglas.Rol.colorHex).
-    var color: Color {
-        let h = colorHex
-        return Color(red: Double((h >> 16) & 0xFF) / 255, green: Double((h >> 8) & 0xFF) / 255, blue: Double(h & 0xFF) / 255)
-    }
-}
+// El color de punto de cada uno (SesionesReglas.Rol.color) vive con la pieza de Los 4: Alma/Piezas/PiezaLos4.swift
+// (Una pieza por cosa, Hub Decisión 136).
 
 struct CapaTeToca: View {
     @ObservedObject private var t = TeToca.shared

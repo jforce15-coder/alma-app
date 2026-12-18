@@ -12,17 +12,9 @@ struct BotonLos4: View {
     @State private var mirando = false
 
     var body: some View {
+        // La píldora de Los 4 (Una pieza por cosa, Hub Decisión 136): los 4 en pequeño y «Los 4», no un ícono de destellos.
         Button(action: mirar) {
-            Label("Los 4", systemImage: "sparkles")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color.almaTinta)
-                .padding(.horizontal, 14)
-                .frame(height: 36)
-                .background(Capsule().fill(Color.white))
-                .overlay(Capsule().stroke(Color.almaTinta.opacity(0.15), lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            PildoraLos4()
         }
         .disabled(mirando)
         .accessibilityLabel("Pedirle ayuda a Los 4 en esta página")

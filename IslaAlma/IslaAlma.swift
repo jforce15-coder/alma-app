@@ -341,10 +341,12 @@ struct Camino: View {
                     .contentTransition(.numericText())
                 Spacer()
                 if !e.puntos.isEmpty {
-                    HStack(spacing: 5) {
+                    // Los 4 con su pieza de siempre (ChispaIsla, quieta; Hub Decisión 136), no un punto de su color
+                    HStack(spacing: -2) {
                         ForEach(Array(e.puntos.enumerated()), id: \.offset) { _, p in
-                            Circle().fill(Isla.color(p.color).opacity(p.on ? 1 : 0.28)).frame(width: 8, height: 8)
-                                .scaleEffect(p.on ? 1 : 0.8)
+                            if let k = PiezasReglas.rol(deColor: p.color) {
+                                ChispaIsla(i: k, radio: 3.4, trabaja: p.on).opacity(p.on ? 1 : 0.45)
+                            }
                         }
                     }
                     .animation(Isla.resorte, value: e.puntos)
