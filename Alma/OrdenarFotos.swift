@@ -67,7 +67,10 @@ final class OrdenarFotos: ObservableObject {
     @Published private(set) var version = 0
     /// La Forma de ordenar de este usuario (Juan, 15-dic-2026). Vive en este iPhone (UserDefaults) y sobrevive a cerrar la
     /// app; cada orden la usa: con el botón, desde la Carpeta, un aviso o de noche.
-    @Published private(set) var forma: R.Forma = R.forma(UserDefaults.standard.string(forKey: R.claveForma))
+    @Published private(set) var forma: R.Forma = OrdenarFotos.formaAlAbrir()
+    /// El usuario ya dijo «Crear álbumes» (Juan, 18-dic-2026): desde entonces cada orden (el botón, un aviso o de noche) los
+    /// pone al día sin volver a preguntar. «Quitar los álbumes de Alma» lo apaga.
+    @Published private(set) var hayAlbumes = UserDefaults.standard.bool(forKey: R.claveAlbumesSi)
     /// Con qué forma quedaron armados los álbumes la última vez (si eligió otra y dijo «Después», todavía es la de antes).
     @Published private(set) var formaArmada: R.Forma?
     private(set) var fotos: [R.Foto] = []
@@ -81,6 +84,15 @@ final class OrdenarFotos: ObservableObject {
     private var parar = BanderaParar()
 
     var liberable: Int64 { R.bytes(sugerencias, sin: guardar) }
+
+    /// Una sola vez: la forma vieja pasa a Por categorías (OrdenarReglas.formaAlAbrir); se guarda en este iPhone.
+    nonisolated static func formaAlAbrir() -> R.Forma {
+        let d = UserDefaults.standard
+        let f = R.formaAlAbrir(d.string(forKey: R.claveForma), yaPaso: d.bool(forKey: R.clavePasoCategorias))
+        d.set(f.rawValue, forKey: R.claveForma)
+        d.set(true, forKey: R.clavePasoCategorias)
+        return f
+    }
 
     /// «No lo quiero así, lo quiero de esta otra forma»: la guarda para siempre en este iPhone. true si hay que preguntar
     /// «¿Lo ordeno así ahora?» (cambió y no está ordenando). Con «Después» queda guardada para la próxima vez.
@@ -113,7 +125,10 @@ final class OrdenarFotos: ObservableObject {
     // MARK: - Ordenar de una vez (C · Río): analizar y armar los álbumes con un solo botón
 
     /// `isla: false` (de noche, OrdenarRitmo): iOS no deja empezar la Actividad en vivo en segundo plano.
-    func ordenarTodo(isla: Bool = true) {
+    /// `crear`: armar también los álbumes en Fotos. Sin decirlo, solo si el usuario ya dijo «Crear álbumes» una vez
+    /// (hayAlbumes); si no, Alma analiza y agrupa, y la pantalla pregunta antes de crear (Juan, 18-dic-2026).
+    func ordenarTodo(isla: Bool = true, crear: Bool? = nil) {
+        let armar = crear ?? hayAlbumes
         guard !paso.trabajando else { return }
         tarea?.cancel(); parar.on = true
         parar = BanderaParar()
@@ -124,7 +139,7 @@ final class OrdenarFotos: ObservableObject {
         tarea = Task {
             await self.correrAnalisis()
             guard !Task.isCancelled else { return }
-            if self.paso == .listo && self.analizado { await self.correrOrdenar() }
+            if armar && self.paso == .listo && self.analizado { await self.correrOrdenar() }
             guard !Task.isCancelled else { return }
             self.terminaIsla()
         }
@@ -133,9 +148,10 @@ final class OrdenarFotos: ObservableObject {
     /// De noche (OrdenarRitmo, Carpeta de archivos · Ritmo): lo mismo que el botón Ordenar, sin la isla y sin pedir permiso
     /// (OrdenarRitmo solo la llama con el permiso ya dado). Nunca borra: solo analiza y arma los álbumes. true si terminó.
     func ordenarSola() async -> Bool {
+        let armar = hayAlbumes
         ordenarTodo(isla: false)
         await tarea?.value
-        return paso == .ordenado
+        return paso == (armar ? .ordenado : .listo)
     }
 
     /// Pausar: el trabajo largo espera (BanderaParar.esperar) hasta Seguir. La isla dice «En pausa».
@@ -223,6 +239,9 @@ final class OrdenarFotos: ObservableObject {
             guard !Task.isCancelled else { return }
             recalcular()
         }
+        // Por categorías (Juan, 16 y 18-dic-2026): lo nuevo entra a su categoría al analizar, así las tarjetas y las carpetas
+        // se ven antes de crear nada en Fotos; los álbumes salen después, con el sí del usuario (crearAlbumes).
+        if forma == .categorias { let fs = fotos; CategoriasGuardadas.shared.meter(fs, todas: !limitado) }
         paso = .listo
     }
 
@@ -247,6 +266,80 @@ final class OrdenarFotos: ObservableObject {
         tarea = Task { await self.correrOrdenar() }
     }
 
+    /// «Crear álbumes» (Juan, 18-dic-2026: «no estamos creando nuevas carpetas ni nuevos álbumes»): después de la pregunta de
+    /// la pantalla (cuántos álbumes, carpetas y fotos), arma en Fotos › Álbumes «Alma · Categorías» › una carpeta por
+    /// categoría › un álbum por año (o por lo que el usuario dividió) y les agrega las fotos. Agregar a un álbum no mueve ni
+    /// copia la foto; si un álbum ya está, lo usa. Desde aquí, cada orden los pone al día solo.
+    func crearAlbumes() {
+        guard analizado, !paso.trabajando else { return }
+        UserDefaults.standard.set(true, forKey: R.claveAlbumesSi)
+        hayAlbumes = true
+        tarea?.cancel()
+        parar = BanderaParar()
+        tarea = Task { await self.correrOrdenar() }
+    }
+
+    /// «Quitar los álbumes de Alma» (deshacer, Juan 18-dic-2026): borra SOLO lo que Alma armó en Fotos (las carpetas y álbumes
+    /// que anotó al crearlos, los de sus categorías y las carpetas «Alma · …» con lo de adentro). Nunca una foto: siguen en la
+    /// fototeca y en tus otros álbumes. iOS pide su propia confirmación. La llama solo la confirmación de FotosOrdenVista.
+    func quitarAlbumesDeAlma() {
+        guard !paso.trabajando else { return }
+        let extra = Array(CategoriasGuardadas.shared.estado.albumes.values)
+        Task {
+            let (albs, listas) = await Task.detached(priority: .userInitiated) { OrdenarFotos.deAlma(extra: extra) }.value
+            guard !albs.isEmpty || !listas.isEmpty else { self.olvidarAlbumes(); self.aviso = "No hay álbumes de Alma en Fotos."; return }
+            do {
+                try await PHPhotoLibrary.shared().performChanges {
+                    if !albs.isEmpty {
+                        PHAssetCollectionChangeRequest.deleteAssetCollections(PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: albs, options: nil))
+                    }
+                    if !listas.isEmpty {
+                        PHCollectionListChangeRequest.deleteCollectionLists(PHCollectionList.fetchCollectionLists(withLocalIdentifiers: listas, options: nil))
+                    }
+                }
+                self.olvidarAlbumes()
+                self.aviso = R.avisoQuitados(albumes: albs.count, carpetas: listas.count)
+            } catch {
+                // Dijo «No permitir» en la pregunta de iOS (o iOS no pudo): no se quitó nada.
+                self.aviso = "No se quitó nada de Fotos."
+            }
+        }
+    }
+
+    private func olvidarAlbumes() {
+        AlbumesDeAlma.olvidar()
+        UserDefaults.standard.removeObject(forKey: R.claveAlbumesSi)
+        UserDefaults.standard.removeObject(forKey: R.claveFormaArmada)
+        hayAlbumes = false
+        formaArmada = nil
+        CategoriasGuardadas.shared.albumesQuitados()
+        if paso == .ordenado { paso = .listo }
+    }
+
+    /// Lo de Alma en Fotos: lo anotado en AlbumesDeAlma, los álbumes de sus categorías (`extra`) y las carpetas y álbumes de
+    /// primer nivel con los nombres de Alma (los de antes de anotar), con todo lo que llevan adentro. Solo ids.
+    nonisolated static func deAlma(extra: [String]) -> (albumes: [String], carpetas: [String]) {
+        var albs = Set<String>(), listas = Set<String>()
+        func anotar(_ c: PHCollection) {
+            if let l = c as? PHCollectionList {
+                guard listas.insert(l.localIdentifier).inserted else { return }
+                PHCollection.fetchCollections(in: l, options: nil).enumerateObjects { x, _, _ in anotar(x) }
+            } else if c is PHAssetCollection {
+                albs.insert(c.localIdentifier)
+            }
+        }
+        let nombres = Set(R.Forma.allCases.flatMap { $0.carpetas } + [R.albumParaRevisar])
+        PHCollectionList.fetchTopLevelUserCollections(with: nil).enumerateObjects { c, _, _ in
+            if let t = c.localizedTitle, nombres.contains(t) { anotar(c) }
+        }
+        let ids = AlbumesDeAlma.creados() + Array(AlbumesDeAlma.carpetas().values) + extra
+        if !ids.isEmpty {
+            PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: ids, options: nil).enumerateObjects { a, _, _ in anotar(a) }
+            PHCollectionList.fetchCollectionLists(withLocalIdentifiers: ids, options: nil).enumerateObjects { l, _, _ in anotar(l) }
+        }
+        return (Array(albs), Array(listas))
+    }
+
     private func correrOrdenar() async {
         guard analizado else { return }
         let fs = fotos, fm = forma, revisar = aEliminar, quitar = Array(guardar), b = parar
@@ -254,9 +347,8 @@ final class OrdenarFotos: ObservableObject {
         let antes = R.formaAntes(guardada: UserDefaults.standard.string(forKey: R.claveFormaArmada), yaOrdeno: OrdenarRitmo.shared.ultimoFotos != nil)
         aviso = nil
         paso = .ordenando(0, fs.count)
-        // Por categorías (Juan, 16-dic-2026): lo nuevo entra a su categoría (CategoriasGuardadas) y los álbumes de
-        // «Alma · Categorías» salen de ahí, con lo que el usuario cambió a mano; Alma los reconoce por su identificador.
-        if fm == .categorias { CategoriasGuardadas.shared.meter(fs, todas: !limitado) }
+        // Por categorías (Juan, 16-dic-2026): lo nuevo ya entró a su categoría al analizar (CategoriasGuardadas) y los
+        // álbumes de «Alma · Categorías» salen de ahí, con lo que el usuario cambió a mano; Alma los reconoce por su id.
         let cats = fm == .categorias ? CategoriasGuardadas.shared.albumesParaFotos() : []
         let guardados = fm == .categorias ? CategoriasGuardadas.shared.estado.albumes : [:]
         do {
@@ -617,6 +709,7 @@ final class OrdenarFotos: ObservableObject {
             if let l = lista { PHCollectionListChangeRequest(for: l)?.addChildCollections([ph] as NSArray) }
         }
         guard let id, let l = PHCollectionList.fetchCollectionLists(withLocalIdentifiers: [id], options: nil).firstObject else { throw Fallo.noSeCreo(titulo) }
+        AlbumesDeAlma.anotar(id)
         return l
     }
 
@@ -635,6 +728,7 @@ final class OrdenarFotos: ObservableObject {
             if let l = lista { PHCollectionListChangeRequest(for: l)?.addChildCollections([ph] as NSArray) }
         }
         guard let id, let a = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [id], options: nil).firstObject else { throw Fallo.noSeCreo(titulo) }
+        AlbumesDeAlma.anotar(id)
         return a
     }
 
@@ -666,10 +760,12 @@ extension OrdenarFotos {
         let total = cats.reduce(0) { $0 + $1.ids.count }
         var hechas = 0
         var r: [String: String] = [:]
-        let carpetaCat = try carpeta(R.carpetaCategorias, en: nil)
+        let raiz = try carpeta(R.carpetaCategorias, en: nil)
+        var listas: [String: PHCollectionList] = [:]
         for c in cats {
             guard parar.esperar() else { throw CancellationError() }
-            let a = try albumCategoria(c.id, nombre: c.nombre, guardados: guardados, en: carpetaCat)
+            let dentro = try carpetaDeRuta(c.ruta, raiz: raiz, hechas: &listas)
+            let a = try albumCategoria(c.id, nombre: c.hoja.isEmpty ? c.nombre : c.hoja, guardados: guardados, en: dentro)
             try agregar(c.ids, a: a)
             r[c.id] = a.localIdentifier
             hechas += c.ids.count; progreso(hechas, total)
@@ -680,45 +776,97 @@ extension OrdenarFotos {
     /// Un cambio a mano en Categorías (T3), en Fotos: agregar o quitar fotos del álbum de una categoría o renombrarlo. Quitar
     /// de un álbum no borra la foto (sigue en la fototeca y en sus otros álbumes); nunca se borra un álbum. Sin permiso de
     /// Fotos no hace nada. Devuelve los identificadores de los álbumes que tocó (o creó).
-    func categoriasEnFotos(_ acciones: [CategoriasReglas.AccionFotos], nombres: [String: String], guardados: [String: String]) async -> [String: String] {
+    func categoriasEnFotos(_ acciones: [CategoriasReglas.AccionFotos], lugares: [String: CategoriasReglas.LugarFotos],
+                           guardados: [String: String]) async -> [String: String] {
         let st = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         guard st == .authorized || st == .limited else { return [:] }
         return await Task.detached(priority: .userInitiated) { () -> [String: String] in
-            (try? OrdenarFotos.cambiarAlbumesCategorias(acciones, nombres: nombres, guardados: guardados)) ?? [:]
+            (try? OrdenarFotos.cambiarAlbumesCategorias(acciones, lugares: lugares, guardados: guardados)) ?? [:]
         }.value
     }
 
-    nonisolated static func cambiarAlbumesCategorias(_ acciones: [CategoriasReglas.AccionFotos], nombres: [String: String],
+    /// Cada cambio deja el álbum en su lugar de ahora (su carpeta y su nombre: CategoriasReglas.lugaresFotos). Renombrar o
+    /// quitar solo toca álbumes que ya existen; agregar lo crea si falta.
+    nonisolated static func cambiarAlbumesCategorias(_ acciones: [CategoriasReglas.AccionFotos], lugares: [String: CategoriasReglas.LugarFotos],
                                                      guardados: [String: String]) throws -> [String: String] {
-        let carpetaCat = try carpeta(R.carpetaCategorias, en: nil)
+        let raiz = try carpeta(R.carpetaCategorias, en: nil)
+        var listas: [String: PHCollectionList] = [:]
         var r: [String: String] = [:]
-        func albumDe(_ id: String) throws -> PHAssetCollection {
-            let a = try albumCategoria(id, nombre: nombres[id] ?? id, guardados: guardados.merging(r) { $1 }, en: carpetaCat)
+        func albumDe(_ id: String, crear: Bool) throws -> PHAssetCollection? {
+            let l = lugares[id] ?? CategoriasReglas.LugarFotos(hoja: id, ruta: [], esCarpeta: false)
+            let g = guardados.merging(r) { $1 }
+            guard crear || g[id] != nil else { return nil }
+            let dentro = try carpetaDeRuta(l.ruta, raiz: raiz, hechas: &listas)
+            let a = try albumCategoria(id, nombre: l.hoja, guardados: g, en: dentro)
             r[id] = a.localIdentifier
             return a
         }
         for ac in acciones {
             switch ac {
             case .renombrar(let id, _):
-                _ = try albumDe(id)   // albumCategoria le pone el nombre de ahora
+                // una categoría con subcategorías es carpeta: su carpeta toma el nombre nuevo (carpetaDeRuta)
+                if let l = lugares[id], l.esCarpeta { _ = try carpetaDeRuta(l.ruta, raiz: raiz, hechas: &listas) }
+                _ = try albumDe(id, crear: false)
             case .agregar(let id, let ids):
-                try agregar(ids, a: try albumDe(id))
+                if let a = try albumDe(id, crear: true) { try agregar(ids, a: a) }
             case .quitar(let id, let ids):
-                let a = try albumDe(id)
-                let fuera = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: todas())
-                try PHPhotoLibrary.shared().performChangesAndWait { PHAssetCollectionChangeRequest(for: a)?.removeAssets(fuera) }
+                if let a = try albumDe(id, crear: false) {
+                    let fuera = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: todas())
+                    try PHPhotoLibrary.shared().performChangesAndWait { PHAssetCollectionChangeRequest(for: a)?.removeAssets(fuera) }
+                }
             }
         }
         return r
     }
 
-    /// El álbum de una categoría: por su identificador guardado (con el nombre al día) o, si no está, por título o nuevo.
+    /// Las carpetas de una ruta de categorías dentro de «Alma · Categorías»: cada una por su id anotado (AlbumesDeAlma, con el
+    /// nombre al día y en su lugar) o, si no está, por título o nueva. `hechas`: las ya buscadas en esta pasada.
+    nonisolated static func carpetaDeRuta(_ ruta: [CategoriasReglas.CarpetaFotos], raiz: PHCollectionList,
+                                          hechas: inout [String: PHCollectionList]) throws -> PHCollectionList {
+        var padre = raiz
+        for t in ruta {
+            if let x = hechas[t.id] { padre = x; continue }
+            let x: PHCollectionList
+            if let lid = AlbumesDeAlma.carpetas()[t.id], let l = PHCollectionList.fetchCollectionLists(withLocalIdentifiers: [lid], options: nil).firstObject {
+                if l.localizedTitle != t.nombre {
+                    try PHPhotoLibrary.shared().performChangesAndWait { PHCollectionListChangeRequest(for: l)?.title = t.nombre }
+                }
+                try ponerEn(l, padre)
+                x = l
+            } else {
+                x = try carpeta(t.nombre, en: padre)
+                AlbumesDeAlma.carpeta(t.id, x.localIdentifier)
+            }
+            hechas[t.id] = x
+            padre = x
+        }
+        return padre
+    }
+
+    /// Lleva un álbum o una carpeta de Alma a su carpeta de ahora (si la categoría se movió o se dividió). Mover no borra:
+    /// sale de la carpeta de antes y entra a la nueva, con sus fotos.
+    nonisolated static func ponerEn(_ c: PHCollection, _ padre: PHCollectionList) throws {
+        var yaEsta = false
+        var otros: [PHCollectionList] = []
+        PHCollectionList.fetchCollectionListsContaining(c, options: nil).enumerateObjects { l, _, _ in
+            if l.localIdentifier == padre.localIdentifier { yaEsta = true } else { otros.append(l) }
+        }
+        guard !yaEsta else { return }
+        try PHPhotoLibrary.shared().performChangesAndWait {
+            for o in otros { PHCollectionListChangeRequest(for: o)?.removeChildCollections([c] as NSArray) }
+            PHCollectionListChangeRequest(for: padre)?.addChildCollections([c] as NSArray)
+        }
+    }
+
+    /// El álbum de una categoría: por su identificador guardado (con el nombre al día y en su carpeta de ahora) o, si no
+    /// está, por título dentro de su carpeta o nuevo.
     nonisolated static func albumCategoria(_ id: String, nombre: String, guardados: [String: String],
                                            en carpetaCat: PHCollectionList) throws -> PHAssetCollection {
         if let lid = guardados[id], let a = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [lid], options: nil).firstObject {
             if a.localizedTitle != nombre {
                 try PHPhotoLibrary.shared().performChangesAndWait { PHAssetCollectionChangeRequest(for: a)?.title = nombre }
             }
+            try ponerEn(a, carpetaCat)
             return a
         }
         return try album(nombre, en: carpetaCat)
@@ -816,5 +964,41 @@ final class BanderaParar: @unchecked Sendable {
     func esperar() -> Bool {
         while pausa && !on { Thread.sleep(forTimeInterval: 0.2) }
         return !on
+    }
+}
+
+/// Lo que Alma creó en Fotos (solo identificadores de PhotoKit, en este iPhone; nada sale del teléfono): para reusar cada
+/// carpeta de categoría aunque se renombre y para que «Quitar los álbumes de Alma» quite solo lo suyo.
+enum AlbumesDeAlma {
+    static let claveCreados = "ordenar_albumes_alma"
+    static let claveCarpetas = "ordenar_carpetas_categoria"
+    private static let candado = NSLock()
+
+    static func creados() -> [String] { UserDefaults.standard.stringArray(forKey: claveCreados) ?? [] }
+
+    static func anotar(_ id: String) {
+        candado.lock(); defer { candado.unlock() }
+        var a = creados()
+        guard !a.contains(id) else { return }
+        a.append(id)
+        UserDefaults.standard.set(a, forKey: claveCreados)
+    }
+
+    /// La carpeta de cada categoría (id de la categoría → id de la carpeta en Fotos).
+    static func carpetas() -> [String: String] {
+        (UserDefaults.standard.dictionary(forKey: claveCarpetas) as? [String: String]) ?? [:]
+    }
+
+    static func carpeta(_ categoria: String, _ id: String) {
+        candado.lock(); defer { candado.unlock() }
+        var m = carpetas()
+        m[categoria] = id
+        UserDefaults.standard.set(m, forKey: claveCarpetas)
+    }
+
+    static func olvidar() {
+        candado.lock(); defer { candado.unlock() }
+        UserDefaults.standard.removeObject(forKey: claveCreados)
+        UserDefaults.standard.removeObject(forKey: claveCarpetas)
     }
 }

@@ -305,11 +305,30 @@ enum CategoriasReglas {
         return r
     }
 
-    /// Un álbum de «Alma · Categorías»: la categoría (id y nombre) con sus fotos (los archivos no van a Fotos).
+    /// Una carpeta de álbumes en Fotos que es una categoría: su id (no cambia al renombrar) y su nombre de ahora.
+    struct CarpetaFotos: Equatable, Sendable {
+        var id: String
+        var nombre: String
+    }
+
+    /// Un álbum de «Alma · Categorías»: la categoría (id y nombre completo) con sus fotos (los archivos no van a Fotos).
+    /// En Fotos va anidado como en la app (Juan, 18-dic-2026: «no estamos creando nuevas carpetas ni nuevos álbumes»):
+    /// «Alma · Categorías» › `ruta` (carpetas, una por categoría de arriba) › álbum `hoja`. Una categoría con subcategorías
+    /// es carpeta; si además tiene fotos propias, dentro de su carpeta va un álbum con su mismo nombre.
     struct AlbumCategoria: Equatable, Sendable {
         var id: String
         var nombre: String
         var ids: [String]
+        var hoja: String = ""
+        var ruta: [CarpetaFotos] = []
+    }
+
+    /// Las carpetas (categorías de arriba) donde va el álbum de `c`, de la de más arriba a la de más abajo; si `c` tiene
+    /// subcategorías, también la suya.
+    static func rutaFotos(_ c: Categoria, _ e: Estado) -> [CarpetaFotos] {
+        var r = ancestros(c.id, e).reversed().compactMap { id in e.categorias.first { $0.id == id }.map { CarpetaFotos(id: $0.id, nombre: $0.nombre) } }
+        if !hijas(c.id, e).isEmpty { r.append(CarpetaFotos(id: c.id, nombre: c.nombre)) }
+        return r
     }
 
     /// Los álbumes que hay que armar: cada categoría con al menos una foto, en su orden, y sus fotos de la más nueva a la más
@@ -319,8 +338,43 @@ enum CategoriasReglas {
         for p in e.piezas.values where p.clase != .archivo { for c in p.en { m[c, default: []].append(p) } }
         return e.categorias.compactMap { c -> AlbumCategoria? in
             guard let ps = m[c.id], !ps.isEmpty else { return nil }
-            return AlbumCategoria(id: c.id, nombre: nombreCompleto(c, e), ids: ps.sorted(by: masNueva).map { $0.id })
+            return AlbumCategoria(id: c.id, nombre: nombreCompleto(c, e), ids: ps.sorted(by: masNueva).map { $0.id },
+                                  hoja: c.nombre, ruta: rutaFotos(c, e))
         }
+    }
+
+    /// Dónde va en Fotos el álbum de cada categoría (su nombre y sus carpetas), y cuáles son carpetas (tienen subcategorías):
+    /// para que un cambio a mano (renombrar, mover, dividir) deje cada álbum en su lugar.
+    struct LugarFotos: Equatable, Sendable {
+        var hoja: String
+        var ruta: [CarpetaFotos]
+        var esCarpeta: Bool
+    }
+
+    static func lugaresFotos(_ e: Estado) -> [String: LugarFotos] {
+        var r: [String: LugarFotos] = [:]
+        for c in e.categorias { r[c.id] = LugarFotos(hoja: c.nombre, ruta: rutaFotos(c, e), esCarpeta: !hijas(c.id, e).isEmpty) }
+        return r
+    }
+
+    /// Lo que se le pregunta antes de crear (Juan, 18-dic-2026): cuántos álbumes, cuántas carpetas y cuántas fotos distintas.
+    static func cuentaAlbumes(_ e: Estado) -> (albumes: Int, carpetas: Int, fotos: Int) {
+        let a = albumes(e)
+        var carpetas = Set<String>(), fotos = Set<String>()
+        for x in a {
+            for t in x.ruta { carpetas.insert(t.id) }
+            fotos.formUnion(x.ids)
+        }
+        return (a.count, carpetas.count, fotos.count)
+    }
+
+    /// «Crear 14 álbumes en 6 carpetas con 43 394 fotos».
+    static func textoCrear(_ e: Estado) -> String {
+        let c = cuentaAlbumes(e)
+        let alb = c.albumes == 1 ? "1 álbum" : "\(miles(c.albumes)) álbumes"
+        let car = c.carpetas == 0 ? "" : (c.carpetas == 1 ? " en 1 carpeta" : " en \(miles(c.carpetas)) carpetas")
+        let fot = c.fotos == 1 ? "1 foto" : "\(miles(c.fotos)) fotos"
+        return "Crear \(alb)\(car) con \(fot)"
     }
 
     // MARK: Filtros (Fecha × Categorías, combinados)
@@ -531,6 +585,9 @@ enum CategoriasReglas {
         case sinDividir(categoria: String)
         /// Mover una categoría dentro de otra (`dentroDe`) o al primer nivel (nil), con sus fotos y subcategorías.
         case moverA(categoria: String, dentroDe: String?)
+        /// Mover varias fotos de una carpeta a otra (Juan, 18-dic-2026: entrar a la carpeta y cambiar): como `mover`, de una
+        /// vez y con un solo Deshacer. Las que ya estaban en la otra solo salen de esta.
+        case moverVarias(piezas: [String], de: String, a: String)
     }
 
     /// Lo que hay que hacer en Fotos después de un cambio: agregar o quitar fotos de un álbum (nunca borrar) o renombrarlo.
@@ -635,6 +692,27 @@ enum CategoriasReglas {
             if r.traidas[de]?.isEmpty == true { r.traidas[de] = nil }
             tocadas = [id]
             aviso = "La moviste a «\(nombre(a, r))». Dice «Tú lo moviste» y Alma ya no la cambia."
+        case .moverVarias(let ids, let de, let a):
+            guard visibles(r).contains(where: { $0.id == a }) else { throw Rechazo.noExiste }
+            guard de != a else { throw Rechazo.mismaCategoria }
+            var n = 0
+            for id in Set(ids) {
+                guard var p = r.piezas[id], p.en.contains(de) else { continue }
+                p.en.remove(de)
+                // si la otra se divide por fecha, cada una va a su año o mes (la subcategoría nace si falta)
+                let va = porAnio(a, p.fecha, r)
+                asegurarAnio(va, &r)
+                p.en.insert(va)
+                p.quien = .tu
+                r.piezas[id] = p
+                r.traidas[de]?.remove(id)
+                tocadas.append(id)
+                n += 1
+            }
+            if r.traidas[de]?.isEmpty == true { r.traidas[de] = nil }
+            guard n > 0 else { throw Rechazo.noExiste }
+            aviso = n == 1 ? "La moviste a «\(nombre(a, r))». Dice «Tú lo moviste» y Alma ya no la cambia."
+                           : "Moviste \(miles(n)) a «\(nombre(a, r))». Dicen «Tú lo moviste» y Alma ya no las cambia."
         case .renombrar(let id, let n):
             guard let i = r.categorias.firstIndex(where: { $0.id == id }) else { throw Rechazo.noExiste }
             let limpio = try nombreValido(n, r, salvo: id)

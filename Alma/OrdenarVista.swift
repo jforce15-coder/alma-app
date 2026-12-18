@@ -158,8 +158,9 @@ struct EscenaOrdenarVista: View {
     typealias R = OrdenarReglas
     typealias ER = OrdenarEscenaReglas
 
+    /// Analizado ya cuenta como listo (Juan, 18-dic-2026): las carpetas se ven antes de crear los álbumes en Fotos.
     private var pantalla: Rio.Pantalla {
-        Rio.pantalla(trabajando: f.paso.trabajando, ordenado: f.paso == .ordenado, eliminadas: f.eliminadas)
+        Rio.pantalla(trabajando: f.paso.trabajando, ordenado: f.paso == .ordenado || (f.paso == .listo && f.analizado), eliminadas: f.eliminadas)
     }
 
     private var fase: Rio.Fase {
@@ -176,7 +177,11 @@ struct EscenaOrdenarVista: View {
     var body: some View {
         VStack(spacing: 0) {
             escenaVista
-            abajo.padding(.horizontal, 20).padding(.bottom, 12)
+            // Arriba de las tarjetas (compacta) lo de abajo lo dicen las tarjetas. De noche, lo de abajo queda encima de la roca
+            // oficial (abajo a la derecha): ningún texto tapado (Juan, 18-dic-2026).
+            if !compacta {
+                abajo.padding(.horizontal, 20).padding(.bottom, nocturna ? RocaOficialOrdenar.diametro + 18 : 12)
+            }
         }
         .onAppear { escena.preparar(f) }
         .onChange(of: f.version) { _, _ in escena.preparar(f) }
@@ -307,7 +312,8 @@ struct EscenaOrdenarVista: View {
                 Text("Alma solo ve las fotos que le diste. Para ordenarlas todas: Ajustes › Alma › Fotos › Acceso total.")
                     .font(Tipo.sans(12)).foregroundStyle(suave).multilineTextAlignment(.center)
             }
-            selectorForma.padding(.top, 2)
+            // De noche la pantalla es de categorías (Juan, 18-dic-2026): sin el selector de formas viejas.
+            if !nocturna { selectorForma.padding(.top, 2) }
             BotonRio(noche: nocturna, titulo: "Ordenar", oscuro: true) { f.ordenarTodo() }.padding(.top, 4)
         }
     }
@@ -361,7 +367,7 @@ struct EscenaOrdenarVista: View {
     private var listoNoche: some View {
         VStack(spacing: 4) {
             Text("Todo en su lugar").font(Tipo.serif(26))
-            Text("Abajo están las categorías que Alma te propone. Cámbialas con tu voz o con un toque.")
+            Text(f.hayAlbumes ? "Tus álbumes están en Fotos › Álbumes › «\(R.carpetaCategorias)»." : "Alma no encontró fotos para agrupar todavía.")
                 .font(Tipo.sans(12.5)).foregroundStyle(suave).multilineTextAlignment(.center)
             Button("Ordenar otra vez") { f.ordenarTodo() }.font(Tipo.sans(12, .medium)).foregroundStyle(tinta).padding(.top, 2)
         }
@@ -469,6 +475,9 @@ final class EscenaOrdenar: ObservableObject {
     private var ultimo: Date?
     private var imagenes: [String: UIImage] = [:]
     private var guardadas: [String] = []
+    /// Tu carrete de verdad (Juan, 18-dic-2026: se veía vacío, cuadros grises): las fotos más nuevas, en miniaturas de 48 px (ER.ladoCarrete).
+    private var rollo: [String: UIImage] = [:]
+    private var rolloIds: [String] = []
     /// El Coordinador, libre, ordena: toca una carpeta ya hecha.
     private var toque: (nombre: String, u: Double, hecho: Bool)?
     private var esperaToque = 0.0
@@ -516,6 +525,21 @@ final class EscenaOrdenar: ObservableObject {
         motivos = m
         sobran = Set(m.keys)
         sucio = true
+        pedirRollo()
+    }
+
+    /// Las miniaturas del carrete: las 28 fotos más nuevas (lo que cabe), una vez por cambio.
+    private func pedirRollo() {
+        let ids = fotos.sorted { ($0.fecha ?? .distantPast) > ($1.fecha ?? .distantPast) }.prefix(ER.rolloMax).map { $0.id }
+        guard ids != rolloIds else { return }
+        rolloIds = ids
+        for v in Array(rollo.keys) where !ids.contains(v) { rollo[v] = nil }
+        for id in ids where rollo[id] == nil {
+            MiniaturasFotos.shared.pedir(id, lado: CGFloat(ER.ladoCarrete)) { [weak self] im in
+                guard let self, let im, self.rolloIds.contains(id) else { return }
+                self.rollo[id] = im
+            }
+        }
     }
 
     /// Empieza a ordenar: todo de nuevo, Los 4 en la isla hasta que Alma los llama.
@@ -538,6 +562,9 @@ final class EscenaOrdenar: ObservableObject {
         if sucio || g.cupo != planCupo {
             plan = ER.plan(fotos, forma: forma, sobran: sobran, cupo: g.cupo)
             planCupo = g.cupo; sucio = false
+            // Si el plan cambió ya terminado (llegaron las fotos o cambió el cupo), sus carpetas se ven: antes quedaban
+            // vacías y solo salía «+N carpetas más» (Juan, 18-dic-2026).
+            if listoMarcado { creadas = Set(plan.carpetas.map { $0.nombre }) }
         }
         if listo && !listoMarcado { listoMarcado = true; creadas = Set(plan.carpetas.map { $0.nombre }); enRev = max(enRev, 6) }
         if !listo { listoMarcado = false }
@@ -714,7 +741,7 @@ final class EscenaOrdenar: ObservableObject {
 
     private func carrete(_ gc: inout GraphicsContext, _ g: ER.Geometria, listo: Bool) {
         var c = gc
-        c.opacity = listo ? 0.35 : 1
+        c.opacity = listo ? (rollo.isEmpty ? 0.35 : 0.75) : 1
         let r = CGRect(x: g.carreteX, y: g.carreteY, width: g.carreteAncho, height: g.carreteAlto)
         let forma = Path(roundedRect: r, cornerRadius: 12)
         c.fill(forma, with: .color(tintaE.opacity(0.05)))
@@ -722,8 +749,18 @@ final class EscenaOrdenar: ObservableObject {
         k.clip(to: forma)
         var x = r.minX + 4, j = 0
         while x < r.maxX {
-            k.fill(Path(roundedRect: CGRect(x: x, y: r.minY + 5, width: 14, height: r.height - 10), cornerRadius: 3),
-                   with: .color(tintaE.opacity(0.06 + Double(j % 3) * 0.015)))
+            let celda = CGRect(x: x, y: r.minY + 5, width: 14, height: r.height - 10)
+            let marco = Path(roundedRect: celda, cornerRadius: 3)
+            if j < rolloIds.count, let im = rollo[rolloIds[j]], im.size.width > 0, im.size.height > 0 {
+                // la foto de verdad, recortada a su tira (llena la tira sin deformarse)
+                let e = max(celda.width / im.size.width, celda.height / im.size.height)
+                let w = im.size.width * e, h = im.size.height * e
+                var q = k
+                q.clip(to: marco)
+                q.draw(Image(uiImage: im), in: CGRect(x: celda.midX - w / 2, y: celda.midY - h / 2, width: w, height: h))
+            } else {
+                k.fill(marco, with: .color(tintaE.opacity(0.06 + Double(j % 3) * 0.015)))
+            }
             x += 17; j += 1
         }
         texto(&c, "TU CARRETE", ER.P(r.midX, r.maxY + 4), tam: 10, peso: .semibold, color: tintaSuaveE)

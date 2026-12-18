@@ -248,6 +248,11 @@ struct FotosOrdenVista: View {
     @State private var asiQuedo: String?
     /// Recorrer tus categorías como carpetas, en árbol, sin fotos (Juan, 18-dic-2026).
     @State private var carpetas = false
+    /// Tocar una tarjeta o una carpeta entra (CarpetaAdentroVista; Juan, 18-dic-2026: «no se pueden meter a las carpetas»).
+    @State private var entrar: String?
+    /// Las dos preguntas de los álbumes en Fotos: antes de crear y antes de quitarlos.
+    @State private var confirmarCrear = false
+    @State private var confirmarQuitar = false
     @State private var cerradas: Set<String> = []
     typealias C = CategoriasReglas
     typealias Rio = OrdenarRioReglas
@@ -257,7 +262,7 @@ struct FotosOrdenVista: View {
     static let gris = Color(hex: 0x6F6867)
 
     private var pantalla: Rio.Pantalla {
-        Rio.pantalla(trabajando: f.paso.trabajando, ordenado: f.paso == .ordenado, eliminadas: f.eliminadas)
+        Rio.pantalla(trabajando: f.paso.trabajando, ordenado: f.paso == .ordenado || (f.paso == .listo && f.analizado), eliminadas: f.eliminadas)
     }
 
     /// Las tarjetas se ven cuando Los 4 no están trabajando y ya hay algo agrupado.
@@ -277,6 +282,21 @@ struct FotosOrdenVista: View {
             }
         }
         .foregroundStyle(Self.claro)
+        .navigationDestination(item: $entrar) { CarpetaAdentroVista(id: $0) }
+        // Antes de crear (Juan, 18-dic-2026): cuántos álbumes, carpetas y fotos; nada se mueve ni se borra.
+        .confirmationDialog("¿\(C.textoCrear(g.estado))?", isPresented: $confirmarCrear, titleVisibility: .visible) {
+            Button("Crear álbumes") { f.crearAlbumes() }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Alma los arma en Fotos › Álbumes › «\(OrdenarReglas.carpetaCategorias)», una carpeta por categoría. Ninguna foto se mueve ni se borra: un álbum solo las junta. Los puedes quitar cuando quieras.")
+        }
+        // Deshacer: solo lo que Alma armó en Fotos; iOS pregunta otra vez.
+        .confirmationDialog("¿Quitar los álbumes de Alma?", isPresented: $confirmarQuitar, titleVisibility: .visible) {
+            Button("Quitar los álbumes", role: .destructive) { f.quitarAlbumesDeAlma() }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Se quitan solo las carpetas y álbumes que Alma armó en Fotos. Tus fotos no se tocan: siguen en tu fototeca. iOS te va a preguntar otra vez.")
+        }
         .alert("Renombrar", isPresented: Binding(get: { renombrando != nil }, set: { if !$0 { renombrando = nil } })) {
             TextField("Nombre", text: $nombreEscrito)
             Button("Guardar") { if let c = renombrando { probar(.renombrar(categoria: c.id, nombre: nombreEscrito)) } }
@@ -329,6 +349,7 @@ struct FotosOrdenVista: View {
                 }
             }
             .padding(.horizontal, 6)
+            enFotos
             if let t = lineaVoz {
                 Text(t).font(Tipo.sans(13.5, .medium)).foregroundStyle(Self.claro).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 14).padding(.vertical, 10)
@@ -342,12 +363,10 @@ struct FotosOrdenVista: View {
                 arbolVista(todas: todas).transition(.opacity)
             } else {
                 ForEach(ts) { t in
-                    Menu {
-                        acciones(t.categoria, todas: todas)
-                    } label: {
-                        TarjetaOrden(t: t)
-                    }
-                    .accessibilityHint("Toca para renombrar, dividir, mover o juntar. También puedes decírselo a Alma.")
+                    Button { entrar = t.id } label: { TarjetaOrden(t: t) }
+                        .buttonStyle(.plain)
+                        .contextMenu { acciones(t.categoria, todas: todas) }
+                        .accessibilityHint("Toca para entrar y ver sus fotos. Mantén para renombrar, dividir, mover o juntar. También puedes decírselo a Alma.")
                 }
             }
             HStack(spacing: 10) {
@@ -391,12 +410,10 @@ struct FotosOrdenVista: View {
                     } else {
                         Color.clear.frame(width: 28, height: 44)
                     }
-                    Menu {
-                        acciones(r.categoria, todas: todas)
-                    } label: {
-                        CarpetaOrden(r: r, color: TarjetaOrden.color(C.raiz(r.id, g.estado)))
-                    }
-                    .accessibilityHint("Toca para renombrar, dividir, mover o juntar.")
+                    Button { entrar = r.id } label: { CarpetaOrden(r: r, color: TarjetaOrden.color(C.raiz(r.id, g.estado))) }
+                        .buttonStyle(.plain)
+                        .contextMenu { acciones(r.categoria, todas: todas) }
+                        .accessibilityHint("Toca para entrar. Mantén para renombrar, dividir, mover o juntar.")
                 }
                 .padding(.leading, CGFloat(r.nivel) * 18)
             }
@@ -441,6 +458,53 @@ struct FotosOrdenVista: View {
                 Button(C.nombreCompleto(otra, g.estado)) { probar(.juntar(c.id, en: otra.id)) }
             }
         } label: { Label("Juntar con…", systemImage: "arrow.triangle.merge") }
+    }
+
+    // MARK: Los álbumes en tu app Fotos (Juan, 18-dic-2026: «no estamos creando nuevas carpetas ni nuevos álbumes»)
+
+    /// Antes: cuántos álbumes se van a crear y el botón «Crear álbumes» (con su pregunta). Después: dónde están, Abrir Fotos,
+    /// Poner al día y Quitar los álbumes de Alma (deshacer, con su pregunta y la de iOS).
+    private var enFotos: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("EN TU APP FOTOS").font(Tipo.sans(10, .semibold)).tracking(1.6).foregroundStyle(Self.claro.opacity(0.7))
+            Text(f.hayAlbumes ? "Tus álbumes están en Fotos" : C.textoCrear(g.estado)).font(Tipo.sans(15, .semibold))
+            Text(f.hayAlbumes
+                 ? "Fotos › Álbumes › «\(OrdenarReglas.carpetaCategorias)». Lo que cambies aquí se pasa solo a tus álbumes."
+                 : "En Fotos › Álbumes, una carpeta por categoría y adentro un álbum por año. Tus fotos no se mueven ni se borran.")
+                .font(Tipo.sans(12.5)).foregroundStyle(Self.claro.opacity(0.78)).fixedSize(horizontal: false, vertical: true)
+            if case .fallo(let t) = f.paso {
+                Text(t).font(Tipo.sans(12.5, .medium)).foregroundStyle(Color(hex: 0xF2B08F)).fixedSize(horizontal: false, vertical: true)
+            }
+            if let a = f.aviso {
+                Text(a).font(Tipo.sans(12.5, .medium)).foregroundStyle(Self.claro).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                if f.hayAlbumes {
+                    botonVidrio("Abrir Fotos", fuerte: true) { if let u = URL(string: "photos-redirect://") { UIApplication.shared.open(u) } }
+                    botonVidrio("Poner al día") { f.crearAlbumes() }
+                } else {
+                    botonVidrio("Crear álbumes", fuerte: true) { confirmarCrear = true }
+                }
+            }
+            .padding(.top, 2)
+            if f.hayAlbumes {
+                Button("Quitar los álbumes de Alma") { confirmarQuitar = true }
+                    .font(Tipo.sans(12, .medium)).foregroundStyle(Self.claro.opacity(0.8)).padding(.top, 2)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.1)))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.28), lineWidth: 0.5))
+    }
+
+    private func botonVidrio(_ t: String, fuerte: Bool = false, _ accion: @escaping () -> Void) -> some View {
+        Button(t, action: accion).font(Tipo.sans(13, .semibold))
+            .foregroundStyle(fuerte ? Self.tinta : Self.claro)
+            .padding(.horizontal, 16).frame(height: 40)
+            .background(Capsule().fill(fuerte ? Self.claro : Color.white.opacity(0.2)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.45), lineWidth: 0.5))
+            .disabled(f.paso.trabajando)
     }
 
     // MARK: Liberar espacio (al final, secundario: nada se borra sin tu sí y el de iOS)
@@ -571,6 +635,233 @@ struct RocaOficialOrdenar: View {
             .accessibilityHint(voz.estado == .escuchando ? "Te está escuchando. Toca para terminar." : "Toca y dile cómo quieres tus categorías.")
             .onAppear { centro = CGPoint(x: o.x + aqui.x, y: o.y + aqui.y) }
             .onChange(of: geo.size) { _, _ in centro = CGPoint(x: o.x + aqui.x, y: o.y + aqui.y) }
+        }
+    }
+}
+
+/// Adentro de una carpeta (Juan, 18-dic-2026: «nos muestra las carpetas, no se pueden meter a las carpetas, no se puede hacer
+/// cambios»). Tocar una tarjeta o una carpeta de Ordenar › Fotos entra aquí: su nombre, sus subcarpetas (tocar entra otra
+/// vez) y sus fotos. Tocar fotos las elige y «Mover a…» las lleva a otra carpeta (CategoriasReglas.Cambio.moverVarias, un
+/// solo Deshacer). «…» renombra, divide, mueve, junta o quita la carpeta, lo mismo que se le puede decir a Alma (la roca
+/// oficial sigue abajo a la derecha). Todo entra por CategoriasGuardadas.cambiar; si los álbumes ya están en Fotos, se ponen al
+/// día solos. Nunca se borra una foto.
+struct CarpetaAdentroVista: View {
+    let id: String
+    @ObservedObject private var g = CategoriasGuardadas.shared
+    @ObservedObject private var voz = OrdenVozEscucha.shared
+    @Environment(\.dismiss) private var volver
+    @State private var elegidas: Set<String> = []
+    @State private var entrar: String?
+    @State private var renombrando = false
+    @State private var nombreEscrito = ""
+    @State private var noSePudo: String?
+    /// Cuántas fotos se ven (de a poco: una carpeta puede tener miles).
+    @State private var cuantas = 180
+    /// Sus subcarpetas y sus fotos, calculadas solo cuando cambian las categorías (no en cada toque al elegir: una carpeta
+    /// puede tener miles de fotos y el teléfono decenas de miles).
+    @State private var subs: [C.Rama] = []
+    @State private var ps: [C.Pieza] = []
+    typealias C = CategoriasReglas
+    private let claro = FotosOrdenVista.claro
+
+    private var cat: C.Categoria? { g.estado.categorias.first { $0.id == id } }
+
+    var body: some View {
+        let e = g.estado
+        VStack(spacing: 0) {
+            cabeza(total: ps.count, subs: subs.count)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let t = linea {
+                        Text(t).font(Tipo.sans(13, .medium)).fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 14).padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.16)))
+                    }
+                    if !subs.isEmpty {
+                        Text("CARPETAS").font(Tipo.sans(10, .semibold)).tracking(1.6).foregroundStyle(claro.opacity(0.8))
+                        ForEach(subs) { r in
+                            Button { entrar = r.id } label: { CarpetaOrden(r: r, color: TarjetaOrden.color(C.raiz(r.id, e))) }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Toca para entrar.")
+                        }
+                    }
+                    if !ps.isEmpty {
+                        Text("FOTOS · \(C.miles(ps.count)) · TOCA PARA ELEGIR").font(Tipo.sans(10, .semibold)).tracking(1.4)
+                            .foregroundStyle(claro.opacity(0.8)).padding(.top, subs.isEmpty ? 0 : 6)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 78, maximum: 110), spacing: 6)], spacing: 6) {
+                            ForEach(Array(ps.prefix(cuantas))) { p in celda(p) }
+                        }
+                        if ps.count > cuantas {
+                            Button("Ver más fotos") { cuantas += 360 }.font(Tipo.sans(13, .semibold)).frame(maxWidth: .infinity).padding(.vertical, 8)
+                        }
+                    }
+                    if subs.isEmpty && ps.isEmpty {
+                        Text("Esta carpeta está vacía. Mueve fotos aquí desde otra carpeta o díselo a Alma.")
+                            .font(Tipo.sans(13)).foregroundStyle(claro.opacity(0.8))
+                    }
+                    Color.clear.frame(height: 150)   // la barra de mover y la roca viven abajo: nada queda tapado
+                }
+                .padding(.horizontal, 16)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .foregroundStyle(claro)
+        .background { FondoNocheOrdenar() }
+        .overlay(alignment: .bottomLeading) { barra }
+        .overlay { RocaOficialOrdenar(centro: .constant(nil)) }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(item: $entrar) { CarpetaAdentroVista(id: $0) }
+        .onReceive(g.$estado) { e in
+            // si se juntó con otra (ya no se ve), vuelve; las elegidas que ya no están aquí se sueltan
+            if !ps.isEmpty || !subs.isEmpty, !C.visibles(e).contains(where: { $0.id == id }) { volver(); return }
+            subs = C.arbol(e).filter { $0.categoria.padre == id }
+            ps = C.piezas(de: id, e, fecha: .todo, hoy: Date()).filter { $0.clase != .archivo }
+            elegidas = elegidas.intersection(Set(ps.map { $0.id }))
+        }
+        .alert("Renombrar", isPresented: $renombrando) {
+            TextField("Nombre", text: $nombreEscrito)
+            Button("Guardar") { probar(.renombrar(categoria: id, nombre: nombreEscrito)) }
+            Button("Cancelar", role: .cancel) {}
+        } message: { Text("Su álbum en Fotos también cambia de nombre.") }
+        .alert("No se pudo", isPresented: Binding(get: { noSePudo != nil }, set: { if !$0 { noSePudo = nil } })) {
+            Button("Bien", role: .cancel) {}
+        } message: { Text(noSePudo ?? "") }
+    }
+
+    /// Lo que dice Alma (voz) o el aviso del último cambio.
+    private var linea: String? {
+        switch voz.estado {
+        case .escuchando: return voz.oido.isEmpty ? "Te escucho… dime, por ejemplo, «a esta llámala Viajes»." : voz.oido
+        case .diciendo: return voz.respuesta
+        case .quieta: return g.aviso
+        }
+    }
+
+    private func cabeza(total: Int, subs: Int) -> some View {
+        HStack(spacing: 10) {
+            Button { volver() } label: {
+                Image(systemName: "chevron.left").font(.system(size: 15, weight: .semibold)).frame(width: 40, height: 40)
+                    .background(Circle().fill(Color.white.opacity(0.18)))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5))
+            }
+            .buttonStyle(.plain).accessibilityLabel("Volver")
+            VStack(alignment: .leading, spacing: 1) {
+                Text(cat?.nombre ?? "").font(Tipo.serif(24)).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+                Text(subtitulo(total: total, subs: subs))
+                    .font(Tipo.sans(11.5, .medium)).foregroundStyle(claro.opacity(0.75)).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if let c = cat {
+                Menu { acciones(c) } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).frame(width: 40, height: 40)
+                        .background(Circle().fill(Color.white.opacity(0.18)))
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5))
+                }
+                .accessibilityLabel("Cambiar esta carpeta")
+            }
+        }
+        .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 8)
+    }
+
+    /// «Personas y familia › 2024 · 312 fotos» (la ruta solo si está dentro de otra).
+    private func subtitulo(total: Int, subs: Int) -> String {
+        var partes: [String] = []
+        if let c = cat, c.padre != nil { partes.append(C.nombreCompleto(c, g.estado)) }
+        if subs > 0 { partes.append(subs == 1 ? "1 carpeta" : "\(subs) carpetas") }
+        if total > 0 || subs == 0 { partes.append(total == 1 ? "1 foto" : "\(C.miles(total)) fotos") }
+        return partes.joined(separator: " · ")
+    }
+
+    private func celda(_ p: C.Pieza) -> some View {
+        let si = elegidas.contains(p.id)
+        return Button {
+            if si { elegidas.remove(p.id) } else { elegidas.insert(p.id) }
+        } label: {
+            MiniaturaPieza(pieza: p, lado: 78)
+                .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(si ? Tinta.peach : Color.clear, lineWidth: 3))
+                .overlay(alignment: .topTrailing) {
+                    if si {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 18)).foregroundStyle(Color.white, Tinta.peach)
+                            .padding(4)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(si ? "Foto elegida" : "Foto")
+        .accessibilityAddTraits(si ? .isSelected : [])
+    }
+
+    /// Con fotos elegidas: «Mover a…» (las carpetas que no se reparten solas por fecha; si la otra se divide por años, cada
+    /// foto cae en su año) y «Listo». A la izquierda: la roca queda libre a la derecha.
+    @ViewBuilder private var barra: some View {
+        if !elegidas.isEmpty {
+            HStack(spacing: 8) {
+                Text("\(C.miles(elegidas.count)) elegidas").font(Tipo.sans(13, .semibold)).foregroundStyle(FotosOrdenVista.tinta)
+                Menu {
+                    ForEach(destinos) { otra in
+                        Button(C.nombreCompleto(otra, g.estado)) { probar(.moverVarias(piezas: Array(elegidas), de: id, a: otra.id)) }
+                    }
+                } label: {
+                    Text("Mover a…").font(Tipo.sans(13, .semibold)).foregroundStyle(claro)
+                        .padding(.horizontal, 14).frame(height: 36)
+                        .background(Capsule().fill(FotosOrdenVista.tinta))
+                }
+                Button("Listo") { elegidas = [] }.font(Tipo.sans(13, .medium)).foregroundStyle(FotosOrdenVista.tinta)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Capsule().fill(Color(hex: 0xFAF8F6, opacity: 0.95)))
+            .shadow(color: Color.black.opacity(0.25), radius: 14, y: 6)
+            .padding(.leading, 16).padding(.trailing, RocaOficialOrdenar.diametro + 32).padding(.bottom, 22)
+        }
+    }
+
+    /// A dónde se pueden mover fotos: toda carpeta que se ve, menos esta y las de año o mes (esas las reparte la fecha).
+    private var destinos: [C.Categoria] {
+        C.visibles(g.estado).filter { c in c.id != id && !(c.padre.map(porFecha) ?? false) }
+    }
+
+    /// Si esa categoría reparte sus fotos solas por fecha (años o meses).
+    private func porFecha(_ id: String) -> Bool {
+        guard let rep = g.estado.categorias.first(where: { $0.id == id })?.reparto else { return false }
+        return rep == .anios || rep == .meses
+    }
+
+    private func probar(_ c: C.Cambio) {
+        if let e = g.cambiar(c) { noSePudo = e; return }
+        if case .moverVarias = c { elegidas = [] }
+    }
+
+    /// Lo mismo que se le puede decir a Alma: Renombrar · Dividir · No dividir · Mover a… · Juntar con… · Quitar esta carpeta
+    /// (sus fotos vuelven a la de arriba; nunca se borra una foto).
+    @ViewBuilder private func acciones(_ c: C.Categoria) -> some View {
+        Button { nombreEscrito = c.nombre; renombrando = true } label: { Label("Renombrar", systemImage: "pencil") }
+        let porTiempo = c.reparto == .anios || c.reparto == .meses
+        if c.reparto == nil || porTiempo {
+            Menu {
+                if c.reparto != .anios { Button("Por años") { probar(.dividirPorAnios(categoria: c.id)) } }
+                if c.reparto != .meses { Button("Por meses") { probar(.dividirPorMeses(categoria: c.id)) } }
+                Button("Que Alma la divida") { probar(.dividirSola(categoria: c.id, partes: 0)) }
+            } label: { Label("Dividir", systemImage: "square.split.2x2") }
+            if porTiempo {
+                Button { probar(.sinDividir(categoria: c.id)) } label: { Label("No dividir", systemImage: "rectangle.compress.vertical") }
+            }
+        }
+        Menu {
+            if c.padre != nil { Button("Al primer nivel") { probar(.moverA(categoria: c.id, dentroDe: nil)) } }
+            ForEach(C.destinosMover(c.id, g.estado)) { otra in
+                Button(C.nombreCompleto(otra, g.estado)) { probar(.moverA(categoria: c.id, dentroDe: otra.id)) }
+            }
+        } label: { Label("Mover a…", systemImage: "folder") }
+        Menu {
+            ForEach(C.visibles(g.estado).filter { $0.id != c.id && !C.ancestros($0.id, g.estado).contains(c.id) }) { otra in
+                Button(C.nombreCompleto(otra, g.estado)) { probar(.juntar(c.id, en: otra.id)) }
+            }
+        } label: { Label("Juntar con…", systemImage: "arrow.triangle.merge") }
+        if let p = c.padre, !porFecha(p) {
+            Button(role: .destructive) { probar(.juntar(c.id, en: p)) } label: {
+                Label("Quitar esta carpeta", systemImage: "folder.badge.minus")
+            }
         }
     }
 }
