@@ -63,5 +63,12 @@ do {
     revisa(A.bytes(conTodo, tipo: .fondo) < A.bytesMax, "con el aviso, la Actividad sigue debajo de 4 KB")
 }
 
+// Hub Decisión 117: a la isla del iPhone solo va lo que pide algo
+do {
+    revisa(F.vaEnIsla(decide: true, isla: ""), "una decisión va a la isla")
+    revisa(F.vaEnIsla(decide: false, isla: "accion"), "lo que pide algo (huésped escalado) va a la isla")
+    revisa(!F.vaEnIsla(decide: false, isla: "progreso") && !F.vaEnIsla(decide: false, isla: ""), "«Cambio listo» y lo que solo se lee no van a la isla")
+}
+
 if fallos > 0 { print("✗ \(fallos) fallaron"); exit(1) }
 print("Todo bien.")
