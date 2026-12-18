@@ -28,5 +28,8 @@ revisa(!EncargoEsperaReglas.sostieneLlamada(desde: t0, ahora: t0.addingTimeInter
 revisa(!EncargoEsperaReglas.sostieneLlamada(desde: nil, ahora: t0), "sin encargo no sostiene nada")
 revisa(EncargoEsperaReglas.sostiene < EncargoEsperaReglas.dura, "se sostiene menos que lo que dura la espera (créditos)")
 
+// Guardia 18-dic-2026 (Hub #1951): la nota no deja ofrecer «¿quieres que te avise?» y dice qué hacer si Juan asiente.
+revisa(EncargoEsperaReglas.nota.contains("¿quieres que te avise?») && EncargoEsperaReglas.nota.contains("solo asiente"), "la nota del encargo en espera dice qué hacer si Juan asiente y prohíbe ofrecer el aviso")
+
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallaron.")
 exit(fallos == 0 ? 0 : 1)

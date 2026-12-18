@@ -30,6 +30,12 @@ import Foundation
 ///      contestó y no se entendió; la misma pregunta se calló (reglas 3 y 5) y la nota le pidió callar: la llamada quedó muda.
 ///      Si Juan contestó algo (no solo asentir, aceptar ni pedir que repita), una pregunta repetida suena una vez (la de la
 ///      respuesta siguiente, `pase`); la nota de una pregunta callada le da salida (`nota(pregunta:)`).
+///   7. Guardia 18-dic-2026 (Hub #1951, conv_1201ma4zwbtne3qrpxmvs9fjcy6y, segundos 113-129): con un encargo de Los 4 en
+///      espera, Juan dijo «Vale, vale», «Sí, está bien», «Está bien» y Alma preguntó tres veces «¿Quieres que te avise en
+///      cuanto llegue la respuesta de Los Cuatro?», cada vez con otra entrada («Gracias por tu paciencia.», «Gracias.»,
+///      «Perfecto.»): la frase entera cambiaba y nada la atrapó. Tras un silencio o un asentir, si la pregunta final (de
+///      `palabrasRepetida` o más) ya la hizo en los últimos `ventanaSilencio`, la respuesta se calla aunque cambie
+///      el inicio, si ese inicio es una entrada corta (`entradaMaxima`): si trae algo nuevo, suena.
 /// Lógica pura, sin iOS: se prueba sola en Pruebas/FiltroVoz.
 struct FiltroVoz {
     enum Motivo: Equatable { case comando, repetida }
@@ -60,6 +66,25 @@ struct FiltroVoz {
     static func nota(pregunta: Bool) -> String { pregunta ? notaPreguntaRepetida : notaRepetida }
     /// ¿Es una pregunta? (el texto crudo, con sus signos)
     static func esPregunta(_ t: String) -> Bool { t.contains("?") || t.contains("¿") }
+    /// Lo que va antes de la pregunta final es solo una entrada corta («Gracias.», «Perfecto, Juan.»: `entradaMaxima` palabras
+    /// o menos). Si trae algo nuevo (el resultado que esperaba), la respuesta suena aunque repita la pregunta. Regla 7.
+    static let entradaMaxima = 4
+    static func entradaCorta(_ t: String) -> Bool {
+        guard let q = preguntaFinal(t) else { return false }
+        return normalizar(t).split(separator: " ").count - q.split(separator: " ").count <= entradaMaxima
+    }
+    /// La pregunta con que termina la respuesta (normalizada), si tiene `palabrasRepetida` o más palabras; si no, nil.
+    /// «Gracias. ¿Quieres que te avise en cuanto llegue?» → «quieres que te avise en cuanto llegue». Regla 7.
+    static func preguntaFinal(_ t: String) -> String? {
+        let x = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard x.hasSuffix("?") else { return nil }
+        let cuerpo = String(x.dropLast())
+        var desde = cuerpo.startIndex
+        if let a = cuerpo.range(of: "¿", options: .backwards) { desde = a.upperBound }
+        else if let p = cuerpo.rangeOfCharacter(from: CharacterSet(charactersIn: ".!?…"), options: .backwards) { desde = p.upperBound }
+        let n = normalizar(String(cuerpo[desde...]))
+        return n.split(separator: " ").count >= palabrasRepetida ? n : nil
+    }
     /// ¿Juan contestó algo de verdad? Hay palabras, no solo asiente, no pide que repita y no empieza aceptando.
     static func contesto(_ t: String) -> Bool {
         let ps = normalizar(t).split(separator: " ").map(String.init)
@@ -81,6 +106,7 @@ struct FiltroVoz {
     private var juanContesto = false                          // Juan contestó algo y Alma todavía no responde (regla 6)
     private var pase: Int?                                    // la respuesta (event_id) que puede repetir una pregunta una vez
     private(set) var ultimaCalladaPregunta = false            // lo último que se calló era una pregunta (para la nota)
+    private var preguntas: [(texto: String, t: Date)] = []    // las preguntas finales que ya sonaron (normalizadas), regla 7
 
     /// Un turno de Juan sin palabras (el silencio de ElevenLabs, «...»): lo que Alma ya dijo no se repite.
     mutating func silencio() { trasSilencio = true; pidioRepetir = false; juanContesto = false }
@@ -122,6 +148,9 @@ struct FiltroVoz {
         else if !otraVez, !pidioRepetir, n.split(separator: " ").count >= FiltroVoz.palabrasRepetida, let a = anterior, a.texto == n, ahora.timeIntervalSince(a.t) < FiltroVoz.ventana { m = .repetida }
         else if trasSilencio, !n.isEmpty, yaDicho(n, parcial: false, ahora: ahora) || (n.split(separator: " ").count >= FiltroVoz.palabrasRepetida && yaDicho(n, parcial: true, ahora: ahora, minimo: FiltroVoz.palabrasRepetida)) { m = .repetida }   // tras un silencio, «lo ya dicho + algo» también (guardia #1594)
         else if !otraVez, !pidioRepetir, n.split(separator: " ").count >= FiltroVoz.palabrasBucle, yaDicho(n, parcial: false, ahora: ahora) { m = .repetida }
+        let fin = FiltroVoz.preguntaFinal(texto)
+        if m == nil, trasSilencio, !otraVez, !pidioRepetir, let q = fin, FiltroVoz.entradaCorta(texto), preguntas.contains(where: { $0.texto == q && ahora.timeIntervalSince($0.t) < FiltroVoz.ventanaSilencio }) { m = .repetida }   // regla 7
+        if m == nil, let q = fin { preguntas.removeAll { $0.texto == q }; preguntas.append((q, ahora)); if preguntas.count > FiltroVoz.cuantasRecientes { preguntas.removeFirst() } }
         if !n.isEmpty, m != .comando {
             anterior = (n, ahora)
             if m == nil { recientes.removeAll { $0.texto == n }; recientes.append((n, ahora)); if recientes.count > FiltroVoz.cuantasRecientes { recientes.removeFirst() } }
