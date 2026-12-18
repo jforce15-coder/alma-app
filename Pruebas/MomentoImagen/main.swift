@@ -216,5 +216,61 @@ revisa(!I.hayQueGirar(ancho: 1080, alto: 1920, vertical), "vertical y el cuadro 
 revisa(!I.hayQueGirar(ancho: 1920, alto: 1080, I.Giro(a: 1, b: 0, c: 0, d: 1, ancho: 1920, alto: 1080)), "horizontal: nunca se gira")
 revisa(!I.hayQueGirar(ancho: 1080, alto: 1080, I.Giro(a: 0, b: 1, c: -1, d: 0, ancho: 1080, alto: 1080)), "un cuadro cuadrado no se puede saber: no se toca")
 
+// MARK: - Luces de noche que laten (Juan, 18-dic-2026: «el flickering en las luces en la noche»)
+
+let lateNoche = tramo(fps: 240, segundos: 0.5) { 0.3 * (1 + 0.1 * sin(2 * .pi * 120 * $0 + .pi / 4)) }
+revisa(I.hayParpadeo(luces: lateNoche, fps: 240), "una lámpara que late 10 % a 120 Hz, grabada a 240: hay parpadeo")
+revisa(!I.hayParpadeo(luces: tramo(fps: 240, segundos: 0.5) { _ in 0.3 }, fps: 240), "luz pareja: no hay parpadeo")
+revisa(!I.hayParpadeo(luces: tramo(fps: 240, segundos: 0.5) { 0.2 + 0.2 * $0 }, fps: 240), "una luz que sube despacio no es parpadeo")
+revisa(!I.hayParpadeo(luces: tramo(fps: 30, segundos: 1) { 0.3 * (1 + 0.1 * sin(2 * .pi * 120 * $0 + .pi / 4)) }, fps: 30), "a 30 cuadros no se mide")
+revisa(!I.hayParpadeo(luces: Array(lateNoche.prefix(20)), fps: 240), "con menos de 0,25 s no se decide")
+
+let mucha = luzCon(iso: 50, exp: 1.0 / 2000)
+revisa(I.divisorParaLuz(1, luz: mucha, tope: 240, minimo: 1, desdeCambio: 5, grabando: false, parpadeo: true) == 2, "con parpadeo y tope 240 → 120 cuadros")
+revisa(I.divisorParaLuz(1, luz: mucha, tope: 240, minimo: 1, desdeCambio: 5, grabando: true, parpadeo: true) == 1, "mientras graba no cambia, aunque haya parpadeo")
+revisa(I.divisorParaLuz(2, luz: mucha, tope: 240, minimo: 1, desdeCambio: 5, grabando: false, parpadeo: true) == 2, "con parpadeo no vuelve a 240 aunque sobre luz")
+revisa(I.divisorParaLuz(2, luz: mucha, tope: 240, minimo: 1, desdeCambio: 2.1, grabando: false, parpadeo: false) == 1, "sin parpadeo, pasados 2 s con luz, vuelve a 240")
+revisa(I.divisorParaLuz(1, luz: mucha, tope: 120, minimo: 1, desdeCambio: 5, grabando: false, parpadeo: true) == 1, "un formato de 120 ya expone 1/120: no baja")
+revisa(I.leyendaLuz(fps: 120, divisor: 2, antiparpadeo: true) == "120 CUADROS/S · SIN PARPADEO" && I.leyendaLuz(fps: 240, divisor: 1) == "240 CUADROS/S · 5 S", "la leyenda dice SIN PARPADEO")
+
+revisa(I.isoCorregido(iso: 400, desfaseEV: -1, minimo: 50, maximo: 3200) > 400, "oscuro (desfase negativo): el ISO sube")
+revisa(cerca(I.isoCorregido(iso: 400, desfaseEV: -3, minimo: 50, maximo: 3200), 400 * pow(2, 1.0 / 3), 0.01), "pero nunca más de 1/3 de paso por vez")
+revisa(I.isoCorregido(iso: 3000, desfaseEV: -2, minimo: 50, maximo: 3200) == 3200, "y nunca pasa del máximo")
+revisa(I.isoCorregido(iso: 400, desfaseEV: 1, minimo: 50, maximo: 3200) < 400 && I.isoCorregido(iso: 60, desfaseEV: 3, minimo: 50, maximo: 3200) == 50, "claro: baja, sin pasar del mínimo")
+revisa(cerca(I.isoInicial(iso: 800, exposicion: 1.0 / 240, minimo: 50, maximo: 3200), 400), "al fijar 1/120 desde 1/240, el ISO baja a la mitad (mismo brillo)")
+
+var ap = I.Antiparpadeo()
+revisa(!ap.revisar(parpadeo: false, luz: 0.3, t: 0, grabando: false), "sin parpadeo no se pone")
+revisa(ap.revisar(parpadeo: true, luz: 0.3, t: 0.25, grabando: false), "con parpadeo se pone")
+revisa(ap.revisar(parpadeo: false, luz: 0.32, t: 1, grabando: false), "a 1/120 ya no se ve el latido: con la misma luz sigue puesto")
+revisa(ap.revisar(parpadeo: false, luz: 0.9, t: 2, grabando: false) && ap.revisar(parpadeo: false, luz: 0.9, t: 3.5, grabando: false), "otra luz: espera 2 s")
+revisa(!ap.revisar(parpadeo: false, luz: 0.9, t: 4.1, grabando: false), "y pasados 2 s con otra luz, se quita")
+var ap2 = I.Antiparpadeo()
+_ = ap2.revisar(parpadeo: true, luz: 0.3, t: 0, grabando: false)
+revisa(ap2.revisar(parpadeo: false, luz: 0.9, t: 1, grabando: true) && ap2.revisar(parpadeo: false, luz: 0.9, t: 9, grabando: true), "mientras graba no se quita")
+
+// La ganancia por zonas: franjas que suben (cada fila con otra fase) quedan parejas en cada zona.
+let nz = I.filas * I.columnas
+let franjas: [[Double]] = (0 ..< 288).map { k in
+    let t = Double(k) / 240
+    return (0 ..< nz).map { z in
+        let f = Double(z / I.columnas)
+        return 0.3 * (1 + 0.1 * sin(2 * .pi * 120 * t + .pi / 4 + f * .pi / 32))
+    }
+}
+let gz = I.gananciasZonas(franjas, fps: 240)
+revisa(gz.count == franjas.count && gz.allSatisfy { $0.count == nz }, "una ganancia por cuadro y zona")
+let peor = (0 ..< nz).map { z in I.variacion((24 ..< 264).map { franjas[$0][z] * gz[$0][z] }) }.max() ?? 1
+revisa(peor < 0.02, "las franjas quedan parejas en cada zona (\(String(format: "%.4f", peor)))")
+let parejaZ = I.gananciasZonas([[Double]](repeating: [Double](repeating: 0.4, count: nz), count: 120), fps: 240)
+revisa(parejaZ.allSatisfy { $0.allSatisfy { cerca($0, 1) } }, "luz pareja: todo 1")
+revisa(I.gananciasZonas(franjas, fps: 240).joined().allSatisfy { $0 >= I.gananciaMinima && $0 <= I.gananciaMaxima }, "siempre dentro de los topes")
+let planoZ: [UInt8] = (0 ..< 64 * 64).map { i in i / 64 < 32 ? 50 : 200 }
+let lz = planoZ.withUnsafeBytes { I.lucesZonas($0, ancho: 64, alto: 64, fila: 64) }
+revisa(lz.count == nz && cerca(lz[0], 50.0 / 255) && cerca(lz[nz - 1], 200.0 / 255), "la luz de cada zona: arriba oscura, abajo clara")
+
+// La toma en 4K: el mismo zoom recorta menos (se afila menos).
+revisa(I.Toma(zoom: 3, escala: 2).zoomEfectivo == 1.5 && I.Toma(zoom: 3).zoomEfectivo == 3 && I.Toma(zoom: 0.5, escala: 0.5).zoomEfectivo == 0.5, "zoom efectivo = zoom ÷ escala (nunca se agranda)")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

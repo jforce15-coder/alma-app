@@ -254,5 +254,15 @@ revisa(O.palabra(grabando: false) == "TOCA" && O.palabra(grabando: true) == "SUE
 revisa(O.palabra(grabando: true, toque: true, segundos: 2.4) == "3", "con un toque, la cara muestra el conteo")
 revisa(O.instruccion.contains("5 segundos") && O.instruccion.contains("mantén"), "VoiceOver dice los dos modos")
 
+// MARK: - El látex rojo (Juan, 18-dic-2026)
+
+for (n, h) in [("luz", O.Latex.luz), ("medio", O.Latex.medio)] {
+    let c = O.Latex.rgb(h)
+    revisa(c.r > c.g * 2 && c.r > c.b * 2, "el tono \(n) del látex es rojo")
+}
+let sum: (UInt32) -> Int = { let c = O.Latex.rgb($0); return c.r + c.g + c.b }
+revisa(sum(O.Latex.sombra) < sum(O.Latex.medio) && sum(O.Latex.medio) < sum(O.Latex.luz), "la sombra es más oscura que el medio, y el medio que la luz")
+revisa(O.Latex.brillo > 0 && O.Latex.brillo < 0.6 && O.Latex.relieve > 100, "el reflejo es suave y la textura tiene relieve")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

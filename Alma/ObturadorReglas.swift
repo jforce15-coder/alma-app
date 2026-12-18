@@ -20,6 +20,30 @@ import Foundation
 ///     en curso, un volumen marca.
 enum ObturadorReglas {
 
+    // MARK: - El látex rojo
+
+    /// Los tonos del obturador (Juan, 18-dic-2026: «hoy el botón de moments es negro… lo cambiáramos para un rojo, que se mire
+    /// como textura látex el botón, látex texturizado»). Una sola fuente: la vista (ObturadorMoment) los lee de aquí.
+    /// El Momento mágico no cambia: sigue oscuro (solo el obturador es rojo).
+    enum Latex {
+        /// La luz de la cara (arriba a la izquierda), el medio y la sombra del degradado.
+        static let luz: UInt32 = 0xE5483F
+        static let medio: UInt32 = 0xB5121F
+        static let sombra: UInt32 = 0x5C0911
+        /// El borde de la cara y el anillo de 5 s.
+        static let borde: UInt32 = 0x2E0407
+        static let anillo: UInt32 = 0x3A0A0C
+        /// La opacidad del reflejo húmedo del látex.
+        static let brillo = 0.38
+        /// Los puntos de relieve de la textura (cada uno con su sombra).
+        static let relieve = 220
+
+        /// Rojo, verde y azul de 0 a 255.
+        static func rgb(_ hex: UInt32) -> (r: Int, g: Int, b: Int) {
+            (Int((hex >> 16) & 0xFF), Int((hex >> 8) & 0xFF), Int(hex & 0xFF))
+        }
+    }
+
     // MARK: - Los dos modos: toque (5 s solos) y dejar presionado
 
     /// Lo más que dura un Moment (el anillo se llena en este tiempo). Un toque graba esto entero.

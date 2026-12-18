@@ -139,10 +139,16 @@ enum MomentoImagenReglas {
 
     /// El divisor que toca con esta luz. `actual` es el de ahora, `tope` los cuadros por segundo del formato (240),
     /// `desdeCambio` los segundos desde el último cambio. Mientras graba no cambia (un Moment va entero a la misma velocidad).
-    static func divisorParaLuz(_ actual: Int, luz: Luz, tope: Double, minimo: Double, desdeCambio: Double, grabando: Bool) -> Int {
+    /// Con `parpadeo` (luces que laten, medido por `Antiparpadeo`) y un formato de 200 cuadros o más, no baja de 2 (240 → 120):
+    /// a 120 cuadros cada cuadro puede exponer 1/120 s, un latido entero de la red de 60 Hz, y las franjas desaparecen
+    /// (Juan, 18-dic-2026: «solucionar el tema del flickering en las luces en la noche»).
+    static func divisorParaLuz(_ actual: Int, luz: Luz, tope: Double, minimo: Double, desdeCambio: Double, grabando: Bool, parpadeo: Bool = false) -> Int {
         let posibles = divisoresPosibles(tope: tope, minimo: minimo)
         let ahora = posibles.contains(actual) ? actual : (posibles.last(where: { $0 <= actual }) ?? posibles[0])
         guard !grabando, tope > 0, luz.isoMax > 0, luz.exposicionMax > 0 else { return ahora }
+        if parpadeo, tope >= 200, ahora < 2, posibles.contains(2) {
+            return 2
+        }
         let usada = max(0, luz.iso) * max(0, luz.exposicion)
         if let i = posibles.firstIndex(of: ahora) {
             // Más oscuro: al siguiente (la mitad de cuadros, el doble de luz por cuadro).
@@ -151,7 +157,7 @@ enum MomentoImagenReglas {
                 return posibles[i + 1]
             }
             // Volvió la luz: al anterior, si allá arriba sobraría luz.
-            if i > 0, desdeCambio >= esperaSubir,
+            if i > 0, desdeCambio >= esperaSubir, !(parpadeo && tope >= 200 && posibles[i - 1] < 2),
                usada <= usoParaSubir * capacidad(fps: tope / Double(posibles[i - 1]), isoMax: luz.isoMax, exposicionMax: luz.exposicionMax) {
                 return posibles[i - 1]
             }
@@ -159,18 +165,156 @@ enum MomentoImagenReglas {
         return ahora
     }
 
-    /// Lo que dice la leyenda del visor en Moments: «240 CUADROS/S · 5 S» o, con poca luz, «120 CUADROS/S · POCA LUZ».
-    static func leyendaLuz(fps: Double, divisor: Int) -> String {
-        "\(Int(fps.rounded())) CUADROS/S · " + (divisor > 1 ? "POCA LUZ" : "5 S")
+    /// Lo que dice la leyenda del visor en Moments: «240 CUADROS/S · 5 S», con poca luz «120 CUADROS/S · POCA LUZ» y con
+    /// el antiparpadeo puesto «120 CUADROS/S · SIN PARPADEO».
+    static func leyendaLuz(fps: Double, divisor: Int, antiparpadeo: Bool = false) -> String {
+        "\(Int(fps.rounded())) CUADROS/S · " + (antiparpadeo ? "SIN PARPADEO" : divisor > 1 ? "POCA LUZ" : "5 S")
+    }
+
+    // MARK: - Luces de noche que laten (Juan, 18-dic-2026: «el flickering en las luces en la noche»)
+    //
+    // La ganancia de T1 empareja la luz de todo el cuadro, y de noche no alcanza: (a) el sensor lee fila por fila, así que el
+    // latido de 120 Hz sale como franjas que suben (cada fila tiene otra luz) y (b) cada lámpara late con su fase. Dos arreglos:
+    //   · Al grabar (lo que hacen los profesionales): si se mide parpadeo, Moments baja a 120 cuadros y fija la obturación en
+    //     1/120 s (un latido entero por cuadro), con el ISO siguiendo a la escena (`isoCorregido`).
+    //   · Al armar: la ganancia va por zonas (`lucesZonas`, `gananciasZonas`), así se borran también las franjas.
+
+    /// Lo que varía la luz, ya sin lo lento, desde lo que se considera parpadeo (4 %).
+    static let umbralParpadeo = 0.04
+    /// Las muestras mínimas para decidir (en segundos) y los cuadros por segundo mínimos (a menos, cada cuadro ya junta latidos).
+    static let muestrasParpadeo = 0.25
+    static let fpsParpadeo = 100.0
+    /// La obturación anclada a la red de Guatemala (60 Hz → la luz late 120 veces por segundo).
+    static let obturacionRed = 1.0 / 120
+    /// Lo más que sube o baja el ISO en cada revisión (1/3 de paso): sin saltos de luz.
+    static let pasoISO = 1.0 / 3
+
+    /// ¿Las luces laten? A cada luz se le resta la media de su ventana (1/20 s: latidos enteros) y se mira cuánto queda.
+    static func hayParpadeo(luces: [Double], fps: Double) -> Bool {
+        let n = luces.count
+        guard fps >= fpsParpadeo, Double(n) >= muestrasParpadeo * fps else { return false }
+        let media = luces.reduce(0, +) / Double(n)
+        guard media >= luzMinima else { return false }
+        let w = min(n, cuadrosVentana(fps: fps))
+        var suma = [Double](repeating: 0, count: n + 1)
+        for k in 0 ..< n { suma[k + 1] = suma[k] + luces[k] }
+        var lo = Double.infinity, hi = -Double.infinity
+        for k in 0 ..< n {
+            let a = max(0, min(k - w / 2, n - w))
+            let r = luces[k] - (suma[a + w] - suma[a]) / Double(w)
+            lo = min(lo, r); hi = max(hi, r)
+        }
+        return (hi - lo) / media > umbralParpadeo
+    }
+
+    /// El ISO que corrige la exposición con la obturación fija: `desfaseEV` es lo que la cámara dice que falta (negativo =
+    /// oscuro). Sube o baja como mucho 1/3 de paso por llamada y nunca sale de [minimo, maximo].
+    static func isoCorregido(iso: Double, desfaseEV: Double, minimo: Double, maximo: Double) -> Double {
+        let ev = max(-pasoISO, min(pasoISO, -desfaseEV))
+        return max(minimo, min(maximo, iso * pow(2, ev)))
+    }
+
+    /// El ISO con que se arranca la obturación fija: el mismo brillo que tenía la cámara en automático.
+    static func isoInicial(iso: Double, exposicion: Double, minimo: Double, maximo: Double) -> Double {
+        max(minimo, min(maximo, iso * exposicion / obturacionRed))
+    }
+
+    /// Cuándo se pone y se quita el antiparpadeo de captura. Con la obturación en 1/120 el latido ya no se ve, así que no
+    /// se puede medir si sigue: queda puesto mientras la escena tenga la misma luz (entre la mitad y el doble de cuando
+    /// entró). Si la luz cambia por 2 s seguidos (otra escena), se quita y se vuelve a medir a 240.
+    struct Antiparpadeo: Equatable {
+        private(set) var puesto = false
+        private var luzEntrada = 0.0
+        private var fueraDesde: Double?
+        static let salida = 2.0
+
+        init() {}
+
+        /// `parpadeo`: lo medido ahora (solo vale sin el antiparpadeo puesto); `luz`: la luz media; `t`: segundos.
+        /// Devuelve si queda puesto. Mientras graba no cambia.
+        mutating func revisar(parpadeo: Bool, luz: Double, t: Double, grabando: Bool) -> Bool {
+            guard !grabando else { return puesto }
+            if !puesto {
+                if parpadeo { puesto = true; luzEntrada = max(luz, MomentoImagenReglas.luzMinima); fueraDesde = nil }
+                return puesto
+            }
+            let r = luz / luzEntrada
+            if r >= 0.5 && r <= 2 { fueraDesde = nil; return true }
+            if let f = fueraDesde {
+                if t - f >= Self.salida { puesto = false; fueraDesde = nil }
+            } else {
+                fueraDesde = t
+            }
+            return puesto
+        }
+
+        mutating func quitar() { puesto = false; fueraDesde = nil }
+    }
+
+    // MARK: - La ganancia por zonas (al armar)
+
+    /// La rejilla de zonas: 16 filas (las franjas del sensor van por filas) y 4 columnas (cada lámpara en su lado).
+    static let filas = 16
+    static let columnas = 4
+
+    /// La luz media de cada zona (fila mayor: zona = fila × columnas + columna), mirando un punto de cada `paso`.
+    static func lucesZonas(_ bytes: UnsafeRawBufferPointer, ancho: Int, alto: Int, fila: Int, filas: Int = filas, columnas: Int = columnas, paso: Int = 4) -> [Double] {
+        let nz = filas * columnas
+        guard ancho > 0, alto > 0, filas > 0, columnas > 0, fila >= ancho, bytes.count >= fila * (alto - 1) + ancho else {
+            return [Double](repeating: 0, count: max(0, nz))
+        }
+        var s = [Int](repeating: 0, count: nz), n = [Int](repeating: 0, count: nz)
+        let p = max(1, paso)
+        var y = p / 2
+        while y < alto {
+            let zf = min(filas - 1, y * filas / alto), base = y * fila
+            var x = p / 2
+            while x < ancho {
+                let z = zf * columnas + min(columnas - 1, x * columnas / ancho)
+                s[z] += Int(bytes[base + x]); n[z] += 1
+                x += p
+            }
+            y += p
+        }
+        return (0 ..< nz).map { n[$0] > 0 ? Double(s[$0]) / Double(n[$0]) / 255 : 0 }
+    }
+
+    /// Las ganancias por zona de cada cuadro (`series[cuadro][zona]`): la de T1 en la serie de cada zona y, en cada cuadro,
+    /// un suavizado leve con las filas vecinas de la misma columna (así no se ven bloques). Siempre dentro de los topes.
+    static func gananciasZonas(_ series: [[Double]], fps: Double, filas: Int = filas, columnas: Int = columnas) -> [[Double]] {
+        let n = series.count, nz = filas * columnas
+        guard n > 0, nz > 0, series.allSatisfy({ $0.count == nz }) else { return series.map { $0.map { _ in 1 } } }
+        var g = [[Double]](repeating: [Double](repeating: 1, count: nz), count: n)
+        for z in 0 ..< nz {
+            let gz = ganancias(luces: series.map { $0[z] }, fps: fps)
+            for k in 0 ..< n { g[k][z] = gz[k] }
+        }
+        guard filas > 2 else { return g }
+        for k in 0 ..< n {
+            let c = g[k]
+            for f in 0 ..< filas {
+                for col in 0 ..< columnas {
+                    let z = f * columnas + col
+                    let arriba = c[max(0, f - 1) * columnas + col], abajo = c[min(filas - 1, f + 1) * columnas + col]
+                    g[k][z] = max(gananciaMinima, min(gananciaMaxima, 0.25 * arriba + 0.5 * c[z] + 0.25 * abajo))
+                }
+            }
+        }
+        return g
     }
 
     // MARK: - La toma: con qué zoom y cuánta luz se grabó (T7)
 
     /// Lo que la cámara sabía al grabar el Moment: el zoom que se veía (×1 = lente normal) y el ISO de ese momento dividido
     /// por su máximo (0 = mucha luz, 1 = la cámara al tope).
+    /// `escala`: el ancho del formato con que se grabó dividido por 1920 (4K = 2): con más píxeles, el mismo zoom recorta
+    /// menos y se afila como si fuera menos zoom (`zoomEfectivo`).
     struct Toma: Equatable {
         var zoom: Double = 1
         var isoRelativo: Double = 0
+        var escala: Double = 1
+
+        var zoomEfectivo: Double { zoom / max(1, escala) }
     }
 
     // MARK: - Nitidez en zoom (T7)

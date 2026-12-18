@@ -114,10 +114,31 @@ enum MomentsReglas {
     /// Lo más grande que conviene para un Moment (1080p): más grande no da más velocidad.
     static let pixelesIdeales = 1920 * 1080
 
+    /// Con zoom, la calidad (Juan, 18-dic-2026: «mejorar la calidad cuando hacemos zoom»): el zoom digital recorta el
+    /// formato (a ×3, 1080p queda en 640×360 estirado). Desde ×1,3 se elige el formato que deja más píxeles de verdad en lo
+    /// que se ve (4K a 120 en vez de 1080p a 240), sin bajar de 120 cuadros si hay alguno así.
+    static let zoomCalidad = 1.3
+    static let fpsZoomMinimo = 120.0
+
     /// El mejor formato para un Moment: el más rápido (hasta 240); entre iguales, el más grande sin pasar de 1080p; si todos
-    /// pasan, el más chico. nil si no hay formatos.
-    static func mejorFormato(_ fs: [Formato]) -> Int? {
+    /// pasan, el más chico. Con zoom mayor a ×1,3 (`zoomCalidad`), primero la calidad y luego la velocidad: los píxeles que
+    /// quedan tras el recorte (hasta 1080p) y entre iguales el más rápido. nil si no hay formatos.
+    static func mejorFormato(_ fs: [Formato], zoom: Double = 1) -> Int? {
         guard !fs.isEmpty else { return nil }
+        if zoom > zoomCalidad {
+            let rapidos = fs.indices.filter { fs[$0].fps >= fpsZoomMinimo - 0.01 }
+            let candidatos = rapidos.isEmpty ? Array(fs.indices) : rapidos
+            func calidad(_ f: Formato) -> (Double, Double) {
+                let utiles = (Double(f.ancho) / zoom) * (Double(f.alto) / zoom)
+                return (min(utiles, Double(pixelesIdeales)), min(f.fps, fpsMaximo))
+            }
+            return candidatos.max { a, b in
+                let pa = calidad(fs[a]), pb = calidad(fs[b])
+                if pa.0 != pb.0 { return pa.0 < pb.0 }
+                if pa.1 != pb.1 { return pa.1 < pb.1 }
+                return fs[a].ancho * fs[a].alto > fs[b].ancho * fs[b].alto   // entre iguales, el más chico (menos trabajo)
+            }
+        }
         func puntos(_ f: Formato) -> (Double, Int) {
             let px = f.ancho * f.alto
             return (min(f.fps, fpsMaximo), px <= pixelesIdeales ? px : -px)

@@ -51,6 +51,12 @@ revisa(M.mejorFormato([M.Formato(ancho: 1920, alto: 1080, fps: 60), M.Formato(an
 revisa(M.mejorFormato([M.Formato(ancho: 3840, alto: 2160, fps: 120), M.Formato(ancho: 4032, alto: 3024, fps: 120)]) == 0, "si todos pasan de 1080p, el más chico")
 revisa(M.mejorFormato([M.Formato(ancho: 1280, alto: 720, fps: 480), M.Formato(ancho: 1920, alto: 1080, fps: 240)]) == 1, "más de 240 no cuenta: gana el más grande")
 revisa(M.mejorFormato([]) == nil, "sin formatos, nada")
+// Zoom con calidad (Juan, 18-dic-2026: «mejorar la calidad cuando hacemos zoom»).
+let fz = [M.Formato(ancho: 1920, alto: 1080, fps: 240), M.Formato(ancho: 3840, alto: 2160, fps: 120), M.Formato(ancho: 3840, alto: 2160, fps: 60)]
+revisa(M.mejorFormato(fz) == 0 && M.mejorFormato(fz, zoom: 1) == 0 && M.mejorFormato(fz, zoom: 1.3) == 0, "sin zoom (o hasta ×1,3), igual que antes: 1080p a 240")
+revisa(M.mejorFormato(fz, zoom: 2) == 1 && M.mejorFormato(fz, zoom: 3) == 1, "con zoom ×2 o ×3, 4K a 120 (más detalle; nunca el de 60)")
+revisa(M.mejorFormato(fs, zoom: 1) == M.mejorFormato(fs), "con zoom 1 da lo mismo que antes")
+revisa(M.mejorFormato([M.Formato(ancho: 3840, alto: 2160, fps: 60), M.Formato(ancho: 1920, alto: 1080, fps: 60)], zoom: 2) == 0, "si ninguno llega a 120, el de más detalle")
 revisa(M.fpsMoment(M.Formato(ancho: 1280, alto: 720, fps: 480)) == 240 && M.fpsMoment(fs[2]) == 240, "un Moment graba hasta 240 por segundo")
 
 // MARK: - El tramo lento
