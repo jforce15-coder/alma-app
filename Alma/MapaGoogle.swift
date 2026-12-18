@@ -14,7 +14,8 @@ enum MapaGoogle {
     static let listo: Bool = !llave.isEmpty && GMSServices.provideAPIKey(llave)
 
     /// La ciudad de un solo color (Juan, 7-dic-2026): el estilo sale de EstiloMapaReglas (los mismos tokens que la 3D).
-    static let estilo = EstiloMapa.estiloGoogle
+    /// Sigue la fase del día (Decisión 113 del Hub): se vuelve a poner cuando la fase cambia.
+    static var estilo: String { EstiloMapa.estiloGoogle }
 
     /// Qué tan cerca y qué tan inclinado va el mapa según el medio (caminando se ve más de cerca).
     static func camara(_ modo: String) -> (zoom: Float, inclinacion: Double) {
@@ -44,6 +45,8 @@ struct MapaGoogleVista: UIViewRepresentable {
     @Binding var siguiendo: Bool
     /// Cada vez que mueves el mapa con el dedo (MapaCaminoVista cuenta los segundos para volver a seguirte).
     var tocaste: () -> Void = {}
+    /// La fase del día de la pantalla: cuando cambia, SwiftUI vuelve a pasar por updateUIView y el estilo se repinta.
+    var fase: FaseDia?
 
     final class Coordinador: NSObject, GMSMapViewDelegate {
         var linea: GMSPolyline?
@@ -53,6 +56,8 @@ struct MapaGoogleVista: UIViewRepresentable {
         var rumbo: CLLocationDirection = 0
         var tu: CLLocationCoordinate2D?
         var enRuta = false
+        /// La fase del día con la que se pintó el estilo.
+        var fase: FaseDia?
         var soltar: () -> Void = {}
         func mapView(_ mapView: GMSMapView, willMove gesture: Bool) { if gesture { soltar() } }
         func mapView(_ mapView: GMSMapView, didChange position: GMSCameraPosition) { avisar(mapView) }
@@ -74,7 +79,9 @@ struct MapaGoogleVista: UIViewRepresentable {
         m.settings.myLocationButton = false
         m.settings.compassButton = false   // la brújula es la píldora de la pantalla (BrujulaGuia)
         m.settings.tiltGestures = true
+        EstiloMapa.refrescar()
         m.mapStyle = try? GMSMapStyle(jsonString: MapaGoogle.estilo)
+        context.coordinator.fase = EstiloMapa.fase
         m.padding = margen
         return m
     }
@@ -82,6 +89,7 @@ struct MapaGoogleVista: UIViewRepresentable {
     func updateUIView(_ m: GMSMapView, context: Context) {
         let c = context.coordinator, azul = EstiloMapa.azul.ui, meta = EstiloMapa.meta.ui
         if !verRuta, m.padding != margen { m.padding = margen }
+        if c.fase != EstiloMapa.fase { c.fase = EstiloMapa.fase; m.mapStyle = try? GMSMapStyle(jsonString: MapaGoogle.estilo) }
         c.tu = posicion?.coordinate
         let avisarToque = tocaste
         c.soltar = { DispatchQueue.main.async { if siguiendo { siguiendo = false }; avisarToque() } }

@@ -32,6 +32,9 @@ struct MapaCaminoVista: View {
     /// La vista que elegiste, una para vertical y otra para acostado (nil = la de por defecto).
     @State private var elegidaVertical: GuiaPantalla.Vista?
     @State private var elegidaAcostada: GuiaPantalla.Vista?
+    /// La fase del día de los mapas (Decisión 113 del Hub): se revisa al abrir y cada minuto, con el sol de donde estás.
+    @State private var faseMapa = EstiloMapa.fase
+    private let cadaMinuto = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
     private var puntos: [CLLocationCoordinate2D] { guia.linea.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lng) } }
     private var fin: CLLocationCoordinate2D? { guia.fin.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lng) } }
@@ -74,7 +77,8 @@ struct MapaCaminoVista: View {
         .ignoresSafeArea()
         .background(GuiaColor.fondo)
         .preferredColorScheme(.light)
-        .onAppear { guia.rumbo(true); alimentar() }
+        .onAppear { guia.rumbo(true); refrescarFase(); alimentar() }
+        .onReceive(cadaMinuto) { _ in refrescarFase() }
         .onDisappear { guia.rumbo(false); RumboGuia.shared.apagar() }
         .onChange(of: guia.activa) { _, a in if !a { MotorGuia3D.shared.reiniciar(); cerrar() } }
         .onChange(of: guia.posicion) { _, _ in alimentar() }
@@ -87,6 +91,12 @@ struct MapaCaminoVista: View {
             try? await Task.sleep(nanoseconds: UInt64(GuiaPantalla.volverASeguir * 1_000_000_000))
             if !Task.isCancelled, !siguiendo { centrar() }
         }
+    }
+
+    /// La fase del día con tu ubicación; si cambió, el mapa 2D se repinta (la 3D la revisa sola en datos()).
+    private func refrescarFase() {
+        EstiloMapa.refrescar(Date(), lat: guia.posicion?.coordinate.latitude, lon: guia.posicion?.coordinate.longitude)
+        if faseMapa != EstiloMapa.fase { faseMapa = EstiloMapa.fase }
     }
 
     /// Le pasa a la 3D la ruta, tu ubicación, el medio y el rumbo del teléfono.
@@ -244,7 +254,7 @@ struct MapaCaminoVista: View {
     @ViewBuilder private func mapa(margen: UIEdgeInsets) -> some View {
         if MapaGoogle.listo {
             MapaGoogleVista(puntos: puntos, fin: fin, destino: guia.destino, posicion: guia.posicion, modo: guia.modo, margen: margen,
-                            verRuta: verRuta, siguiendo: $siguiendo, tocaste: { verRuta = false; toque += 1 })
+                            verRuta: verRuta, siguiendo: $siguiendo, tocaste: { verRuta = false; toque += 1 }, fase: faseMapa)
         } else {
             Map(position: $camara) {
                 if puntos.count >= 2 {
