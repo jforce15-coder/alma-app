@@ -1364,6 +1364,12 @@ jobs:
           if grep -nE '[0-9] ?%|barra de progreso' Alma/ProgresoReglas.swift Alma/ProgresoVista.swift; then
             echo "::error::Progreso de cada pedido: la línea de 7 etapas con Los 4, sin porcentajes ni «barra de progreso» (Hub GLOSARIO)."; exit 1
           fi
+          # Nada de GitHub a la vista (Juan, 18-dic-2026; Hub Decisión 143): los cambios van al reporte «Cambios por pedido».
+          # Elegir A · B · C no espera al Hub ni se desmarca (Hub Decisión 137 y 143): va por la cola del aparato con cid y creada.
+          grep -q 'p.elegir(e)' Alma/ProgresoVista.swift && grep -q 'UserDefaults.standard.set(d, forKey: Self.elegidasClave)' Alma/ProgresoVista.swift && ! grep -q 'p.aviso = e' Alma/ProgresoVista.swift || { echo "::error file=Alma/ProgresoVista.swift::Progreso: elegir va por ProgresoPedidos.elegir (guardada en el aparato hasta el ok, con cid y creada) y el error al decidir sale en la hoja, no en p.aviso."; exit 1; }
+          if grep -nE '\.prs\b|github\.com|Ver el cambio' Alma/ProgresoVista.swift; then
+            echo "::error file=Alma/ProgresoVista.swift::Progreso: los cambios de GitHub no se ven en la pantalla (Hub Decisión 143); van al reporte «Cambios por pedido» del Centro de mando."; exit 1
+          fi
 
       # El inicio vivo (Hub Decisión 138): salir del inicio lo estaciona vivo y volver lo destapa sin cargar ni repetir la
       # apertura. La lógica pura y lo que no se puede escribir: Navegador decide con InicioVivoReglas y nunca vuelve a cargar el
