@@ -35,6 +35,14 @@ revisa(A.modo(enInicio: false, propia: true, conferencia: false, llamada: true, 
 revisa(A.modo(enInicio: false, propia: false, conferencia: false, llamada: true, pantallaLlamada: true) == .acompana, "con la pantalla de la llamada arriba, la página sigue acompañada detrás")
 revisa(A.modo(enInicio: false, propia: false, conferencia: false, llamada: false, pantallaLlamada: false) == .acompana, "leyendo una página de fuera: acompaña")
 revisa(A.modo(enInicio: false, propia: true, conferencia: false, llamada: false, pantallaLlamada: false) == nil, "una pantalla propia sin llamada: su roca de siempre")
+// Chats (Juan, 17-dic-2026): en la Bandeja Alma vive en la isla y no tapa la flecha ni la foto del encabezado
+revisa(A.modo(enInicio: false, propia: true, conferencia: false, llamada: false, pantallaLlamada: false, chat: true) == .acompana, "un chat del Hub: Alma en la isla")
+revisa(A.modo(enInicio: false, propia: true, conferencia: false, llamada: true, pantallaLlamada: false, chat: true) == .escucha, "un chat con la llamada minimizada: escucha")
+revisa(A.modo(enInicio: true, propia: true, conferencia: false, llamada: false, pantallaLlamada: false, chat: true) == nil, "el inicio sigue siendo de la página")
+revisa(A.paginaChat("https://hub.spacioam.com/alma/bandeja.html?p=1"), "la Bandeja es un chat")
+revisa(A.paginaChat("https://hub.spacioam.com/alma/conversaciones.html"), "Conversaciones es un chat")
+revisa(!A.paginaChat("https://hub.spacioam.com/alma/inicio.html"), "el inicio no es un chat")
+revisa(!A.paginaChat("https://otro.com/alma/bandeja.html"), "solo el Hub")
 
 // 3 · la forma: siempre una línea, escucha pequeñita, acompaña crece poco
 for ap in [tel!, pro!] {
