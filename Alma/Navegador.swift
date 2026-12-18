@@ -107,6 +107,9 @@ final class Navegador: NSObject, ObservableObject {
     /// El inicio estacionado (InicioVivoReglas; Hub Decisión 138): al salir del inicio a otra página en la pestaña de Alma, el
     /// inicio se queda vivo aquí y la página nueva va en otra vista encima; volver lo destapa tal como estaba, sin cargar.
     private var inicioVivo: WKWebView?
+    /// La vista del inicio para quien le habla aunque esté estacionado (IslaTapada, Hub Decisión 142): el inicio vivo o, si no
+    /// hay, la de la pestaña. Cambia junto con «pestanas» (@Published), así que SwiftUI la vuelve a leer.
+    var webDelInicio: WKWebView { inicioVivo ?? web }
     /// Cuándo se estacionó (más de InicioVivoReglas.vence y volver lo carga como antes).
     private var estacionadoEn = Date.distantPast
     private var estacionadoHace: TimeInterval { Date().timeIntervalSince(estacionadoEn) }

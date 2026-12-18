@@ -99,7 +99,7 @@ struct ContentView: View {
                              || AlmaEnIslaReglas.ocultaHora(islaModo, islaAparato) || horaOrdenar)   // Ordenar: Los 4 adentro (escondeHora)
             .onReceive(NotificationCenter.default.publisher(for: .islaHora)) { n in horaIsla = !((n.object as? Bool) ?? true) }
             // Una pantalla de la app encima del inicio apaga la isla de la página (Hub Decisión 142; Puente.swift, IslaTapada)
-            .modifier(IslaTapada(web: nav.web, enInicio: nav.enInicio, propias: pantallasPropias))
+            .modifier(IslaTapada(web: nav.webDelInicio, enInicio: nav.enInicio, propias: pantallasPropias))
             // Ordenar va en una hoja: quien la presenta manda en la barra de estado. Vuelve con animación al pasar a afuera.
             .onReceive(NotificationCenter.default.publisher(for: .ordenarHora)) { n in
                 withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.35)) { horaOrdenar = (n.object as? Bool) ?? false }
