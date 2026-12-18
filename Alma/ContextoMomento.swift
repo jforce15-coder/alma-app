@@ -47,7 +47,9 @@ final class ContextoMomento {
             self.avisar()
         }
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.avisar() }
+        let t = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.avisar() }
+        RunLoop.main.add(t, forMode: .common)   // sigue contando aunque se esté deslizando la pantalla
+        timer = t
         // Si iOS lo niega, la próxima vez queda «sin» (la página usa el Papel del aparato).
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             guard let self else { return }
@@ -56,6 +58,8 @@ final class ContextoMomento {
     }
 
     private func avisar() {
+        // Si Juan negó el permiso de Movimiento (aunque haya tardado en contestar): «sin» y disponible false.
+        if CMMotionActivityManager.authorizationStatus() == .denied { negado = true; parar(); alCambiar?(estado); return }
         let c = calcular()
         guard c != ultimo else { return }
         ultimo = c
@@ -68,6 +72,7 @@ final class ContextoMomento {
         timer?.invalidate(); timer = nil
         corriendo = false
         ultimo = nil
+        actual = .desconocido; anterior = nil; desde = Date()   // al volver no sale un «ruta» o «casa» viejo
     }
 
     /// Se cerró la Cámara: «creando» por un rato (ContextoReglas.creandoDura).
