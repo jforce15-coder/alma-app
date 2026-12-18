@@ -8,20 +8,33 @@ import UIKit
 /// GPU dibuje la ciudad en un puñado de llamadas; lo que se repite (carros, personas, bicis) comparte su malla.
 /// Coordenadas: el mapa (x al este, y al norte) en SceneKit es (X, arriba, −Z).
 enum Guia3DMallas {
-    static let colorFondo = EstiloMapa.fondo.ui
-    static let suelo_ = EstiloMapa.suelo.ui
-    static let calle = EstiloMapa.calle.ui
-    static let acera = EstiloMapa.acera.ui
-    static let linea = EstiloMapa.linea.ui
-    static let ciclo = EstiloMapa.ciclo.ui
-    static let edificio = EstiloMapa.edificio.ui
-    static let gris = EstiloMapa.gris.ui
-    static let camion = EstiloMapa.camion.ui
-    static let persona = EstiloMapa.persona.ui
+    static var colorFondo: UIColor { EstiloMapa.fondo.ui }
+    static var suelo_: UIColor { EstiloMapa.suelo.ui }
+    static var calle: UIColor { EstiloMapa.calle.ui }
+    static var acera: UIColor { EstiloMapa.acera.ui }
+    static var linea: UIColor { EstiloMapa.linea.ui }
+    static var ciclo: UIColor { EstiloMapa.ciclo.ui }
+    static var edificio: UIColor { EstiloMapa.edificio.ui }
+    static var gris: UIColor { EstiloMapa.gris.ui }
+    static var camion: UIColor { EstiloMapa.camion.ui }
+    static var persona: UIColor { EstiloMapa.persona.ui }
     static let azul = EstiloMapa.azul.ui
     static let coral = EstiloMapa.coral.ui
     static let blanco = EstiloMapa.blanco.ui
-    static let vidrio = EstiloMapa.vidrio.ui
+    static var vidrio: UIColor { EstiloMapa.vidrio.ui }
+
+    /// El cielo de la fase del día vigente (Decisión 113 del Hub): un degradado vertical con las paradas de EstiloMapa.cielo
+    /// (arriba el cielo, abajo el horizonte del color de la niebla). Para escena.background.
+    static func cieloImagen(alto: CGFloat = 256) -> UIImage {
+        let paradas = EstiloMapa.cielo
+        let tam = CGSize(width: 4, height: alto)
+        return UIGraphicsImageRenderer(size: tam).image { ctx in
+            let colores = paradas.map { $0.0.ui.cgColor } as CFArray
+            var pos = paradas.map { CGFloat($0.1) }
+            guard let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colores, locations: &pos) else { return }
+            ctx.cgContext.drawLinearGradient(g, start: .zero, end: CGPoint(x: 0, y: alto), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        }
+    }
 
     /// La diferencia más corta de b hacia a (rad, −π…π).
     static func dif(_ a: Double, _ b: Double) -> Double {

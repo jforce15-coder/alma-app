@@ -254,6 +254,15 @@ do {
     revisa(r.map { abs($0.vias[0].puntos[1].y - 110.5) < 1 } == true, "y las pasa a metros")
     revisa(r?.edificios.count == 1 && r?.edificios[0].puntos.count == 3 && abs((r?.edificios[0].alto ?? 0) - 12.8) < 0.01, "los edificios con su planta y su alto (4 niveles)")
     revisa(MapaLocal.leer(Data("no".utf8), pr) == nil, "una respuesta rota no rompe nada")
+    // Sin altura ni niveles (Decisión 113 del Hub, versión E): de 12 a 30 m, siempre el mismo; planta chica, hasta 15 m.
+    let a1 = Planta.altoSinDato(lat: 14.6, lon: -90.4999, area: 400), a2 = Planta.altoSinDato(lat: 14.6, lon: -90.4999, area: 400)
+    revisa(a1 == a2, "el mismo edificio sin dato siempre mide lo mismo (\(a1) m)")
+    var altos: [Double] = []
+    for i in 0..<300 { altos.append(Planta.altoSinDato(lat: 14.6 + Double(i) * 0.0003, lon: -90.5 - Double(i) * 0.0002, area: 300)) }
+    revisa(altos.allSatisfy { $0 >= 12 && $0 <= 30 }, "sin dato, siempre entre 12 y 30 m")
+    revisa(Set(altos).count > 20, "y variados (\(Set(altos).count) altos distintos)")
+    revisa((0..<300).allSatisfy { Planta.altoSinDato(lat: 14.6 + Double($0) * 0.0003, lon: -90.5, area: 40) <= 15 }, "una planta chica no pasa de 15 m")
+    revisa(abs(Planta.area([P2(0, 0), P2(10, 0), P2(10, 5)]) - 25) < 1e-9, "el área de la planta")
     let g = GuiaPunto(lat: 14.61, lng: -90.52), m = pr.metros(g), v = pr.punto(m)
     revisa(abs(v.lat - g.lat) < 1e-9 && abs(v.lng - g.lng) < 1e-9, "metros y lat/lng van y vuelven")
 }

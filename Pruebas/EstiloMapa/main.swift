@@ -1,6 +1,6 @@
-// Pruebas del estilo del mapa (Alma/EstiloMapaReglas.swift): los valores del banco que eligió Juan (7-dic-2026: negro,
+// Pruebas del estilo del mapa (Alma/EstiloMapaReglas.swift) y su tema por fase del día (Decisión 113 del Hub): los valores del banco que eligió Juan (7-dic-2026: negro,
 // brillo suave), las mezclas, el contraste de la ruta azul y el estilo de Google. Corren solas, sin iOS:
-//   swiftc Alma/EstiloMapaReglas.swift Pruebas/EstiloMapa/main.swift -o /tmp/estilo-mapa && /tmp/estilo-mapa
+//   swiftc Alma/FaseDiaReglas.swift Alma/EstiloMapaReglas.swift Pruebas/EstiloMapa/main.swift -o /tmp/estilo-mapa && /tmp/estilo-mapa
 // Las corre el robot en cada PR (testflight.yml, «Probar estilo del mapa»).
 import Foundation
 
@@ -12,8 +12,13 @@ func h(_ c: ColorMapa) -> String { String(format: "%06X", c.hex) }
 
 typealias E = EstiloMapa
 
+// De día, en Guatemala, al mediodía: el tema es la versión E.
 do {
-    revisa(E.tema == E.negro && E.tema.base == 0x2E2D2C && E.tema.fondo == 0xF2F1EF && E.tema.linea == 0.16, "el tema es negro, como en el banco")
+    var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "America/Guatemala")!
+    let mediodia = c.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 12))!
+    E.refrescar(mediodia, lat: 14.63, lon: -90.51)
+    revisa(E.fase == .dia, "al mediodía la fase es día")
+    revisa(E.tema == E.dia && E.tema.base == 0x2E2D2C && E.tema.fondo == 0xF2F1EF && E.tema.linea == 0.16, "de día el tema es la versión E (base 2E2D2C, fondo F2F1EF, línea 0,16)")
     revisa(E.brillo == E.suave && E.brillo.spec == 0.16 && E.brillo.rim == 0.12, "el brillo es suave (spec 0,16 · rim 0,12)")
     revisa(E.base.hex == 0x2E2D2C && E.fondo.hex == 0xF2F1EF, "base y fondo")
 }
@@ -59,6 +64,30 @@ do {
     revisa(!usados.isEmpty && usados.isSubset(of: tokens), "el estilo de Google solo usa colores de la ciudad (\(usados.sorted().joined(separator: " ")))")
     revisa(json.contains(E.base.css) && json.contains("\"saturation\":-100"), "monocromo: tierra de la base y los íconos sin color")
 }
+
+// Las 5 fases: lo tuyo se sigue leyendo, el cielo empata con la niebla y la noche es toda oscura.
+for f in FaseDia.allCases {
+    E.fijar(f)
+    let t = E.tema, n = f.rawValue
+    revisa(E.paleta(f).base == E.base && E.paleta(f).calle == E.calle && E.paleta(f).fondo == E.fondo, "\(n): la paleta pura es la del estado")
+    let c = ColorMapa.contraste(E.azul, E.calle)
+    revisa(c >= 3, "\(n): la ruta azul sobre la calle (\(String(format: "%.2f", c)) ≥ 3)")
+    revisa(ColorMapa.contraste(E.halo, E.base) >= 7, "\(n): el halo blanco sobre la ciudad ≥ 7")
+    revisa(ColorMapa.contraste(E.meta, E.base) >= 3, "\(n): la meta coral sobre la ciudad ≥ 3")
+    revisa(ColorMapa.contraste(E.blanco, E.base) >= 7, "\(n): tu medio blanco sobre la ciudad ≥ 7")
+    revisa(E.oscuro, "\(n): el mapa de Apple va en modo oscuro")
+    let json = E.estiloGoogle
+    let datos = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]]
+    let tokens = Set([E.tierra, E.manzana, E.via, E.viaPrincipal, E.viaBorde, E.agua, E.texto, E.textoBorde].map { $0.css })
+    let r = try! NSRegularExpression(pattern: "#[0-9a-f]{6}")
+    let usados = Set(r.matches(in: json, range: NSRange(json.startIndex..., in: json)).map { (json as NSString).substring(with: $0.range) })
+    revisa(datos != nil && usados.isSubset(of: tokens), "\(n): el estilo de Google es JSON válido y solo con colores de la ciudad")
+    revisa(t.cielo.count == t.pct.count && t.cielo.count >= 2 && t.cielo.last == t.fondo && t.pct.first == 0 && t.pct.last == 1, "\(n): el cielo termina en el horizonte (fondo)")
+    revisa(E.cielo.count == t.cielo.count && E.luzEscena == t.luz && t.luz > 0 && t.luz <= 1, "\(n): cielo y luz de la escena")
+}
+revisa(E.paleta(.noche).fondo.luminancia < 0.05, "de noche todo oscuro (fondo \(String(format: "%.3f", E.paleta(.noche).fondo.luminancia)))")
+revisa(E.paleta(.dia).fondo.luminancia > 0.8, "de día el horizonte es blanco")
+revisa(E.tema(.dia).luz > E.tema(.noche).luz, "de noche la luz baja")
 
 print(fallos == 0 ? "Todo bien." : "\(fallos) fallo(s).")
 exit(fallos == 0 ? 0 : 1)
