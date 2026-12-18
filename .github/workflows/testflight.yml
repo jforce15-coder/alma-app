@@ -215,6 +215,40 @@ jobs:
           xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/TransicionReglas.swift Pruebas/Transicion/main.swift -o /tmp/transicion
           /tmp/transicion
 
+      # El arranque (Juan, 17-dic-2026: «ese círculo no está alineado: debería estar alineado con la posición de Alma en la
+      # pantalla de inicio»; Hub Decisión 103): el círculo del portal nace y termina en la roca del inicio, la que dice la
+      # página (centro y diámetro), nunca un número fijo; encima, la roca oficial; el color del fundido es una sola constante.
+      - name: Probar el arranque
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'tam\.height - [0-9]+' Alma/ContentView.swift; then
+            echo "::error file=Alma/ContentView.swift::La roca del inicio no es un número fijo: la dice la página (Portal.rocaInicio, ArranqueReglas). Si no, el círculo del arranque se esconde lejos de Alma."; exit 1
+          fi
+          if ! grep -q 'Portal.rocaInicio(tam)' Alma/ContentView.swift || ! grep -q 'Portal.shared.aterrizar(en:' Alma/Puente.swift || ! grep -q 'case "arranque":' Alma/Puente.swift || ! grep -q 'Portal.shared.esperarInicio(' Alma/Navegador.swift; then
+            echo "::error file=Alma/Portal.swift::El arranque: la página dice dónde quedó su roca (Puente, «arranque» → Portal.aterrizar), la app la guarda y la usa (Portal.rocaInicio) y espera al inicio (Portal.esperarInicio)."; exit 1
+          fi
+          if ! grep -q 'ArranqueReglas.circulo(' Alma/Portal.swift || ! grep -q 'RocaAlma(diametro: CGFloat(r.d), glifo: false)' Alma/Portal.swift || grep -nE 'MonogramaEspera|GlifoVista' Alma/Portal.swift; then
+            echo "::error file=Alma/Portal.swift::El círculo del portal sale de ArranqueReglas.circulo (nace y aterriza en la roca) y encima va la roca oficial (RocaAlma), nunca otra cara (las Λ del monograma)."; exit 1
+          fi
+          if [ "$(grep -cE '^ *static let fundido: Fundido = \.(cielo|negro|blanco)$' Alma/ArranqueReglas.swift)" != "1" ]; then
+            echo "::error file=Alma/ArranqueReglas.swift::El color del fundido es UNA sola constante: ArranqueReglas.fundido (.cielo, .negro o .blanco)."; exit 1
+          fi
+          # Los tiempos son los de la web (ROCA.arranque en ds/tokens/roca.json del Hub, Decisión 105): la roca de la página entra
+          # al mismo paso que se va la del portal. Si el Hub no responde o aún no los tiene, avisa y sigue.
+          if curl -sfL "https://raw.githubusercontent.com/jforce15-coder/Hub-Spacioam/main/ds/tokens/roca.json" -o /tmp/roca-arranque.json || curl -sfL "https://hub.spacioam.com/ds/tokens/roca.json" -o /tmp/roca-arranque.json; then
+            node -e '
+              const a = (JSON.parse(require("fs").readFileSync("/tmp/roca-arranque.json", "utf8")).arranque) || null;
+              if (!a) { console.log("::warning::roca.json del Hub aún no tiene arranque: no comparo los tiempos esta vez."); process.exit(0); }
+              const s = require("fs").readFileSync("Alma/ArranqueReglas.swift", "utf8"), v = (n) => { const m = new RegExp("static let " + n + " = ([0-9.]+)").exec(s); return m ? +m[1] : NaN; };
+              const mal = [["aterriza", a.aterriza_ms], ["aterrizaQuieto", a.quieto_ms], ["cruce", a.cruce_ms]].filter(([n, ms]) => Math.abs(v(n) * 1000 - ms) > 0.5);
+              if (mal.length) { console.log("::error file=Alma/ArranqueReglas.swift::" + mal.map(([n, ms]) => "ArranqueReglas." + n + " debe ser " + ms / 1000 + " (ROCA.arranque del Hub)").join("; ")); process.exit(1); }
+              console.log("tiempos del arranque iguales a ROCA.arranque");'
+          else
+            echo "::warning::No pude leer roca.json del Hub: no comparo los tiempos del arranque esta vez."
+          fi
+          xcrun swiftc Alma/ArranqueReglas.swift Pruebas/Arranque/main.swift -o /tmp/arranque
+          /tmp/arranque
+
       # Pantallas propias (Juan, 12-dic-2026): toda página de Spacio AM se ve como la app, sin barra de dirección, sin
       # pestañita y sin ✕ (si trae su roca). Sin lista fija: una página nueva del Hub nace sin barra.
       - name: Probar las pantallas propias
@@ -385,8 +419,8 @@ jobs:
           # Tenemos que siempre usar el oficial. No podemos tener pantallas con un alma distinta»): la cara de la roca son los
           # ojos redondos de la roca del inicio (OjosAlma, con RocaTokens.Ojos de roca.json), nunca las dos Λ ni el logo.
           # Para poner a Alma en una pantalla, RocaAlma(diametro:) (glifo: false = lisa). Lista cerrada de excepciones:
-          #   · Alma/Portal.swift: el logo ΛLMΛ del portal a pantalla completa (como el de la web) y el monograma que respira
-          #     mientras la página tapada carga (Transición de página, Juan 12-dic-2026): no van sobre una roca.
+          #   · Alma/Portal.swift: el logo ΛLMΛ del portal a pantalla completa (como el de la web): no va sobre una roca. Mientras
+          #     la página tapada carga respira la roca oficial lisa, ya no el monograma (El arranque, Hub Decisión 103).
           if ! grep -q 'if glifo { OjosAlma(diametro: diametro' Alma/RocaAlma.swift || grep -nE '^[^/]*(LogoAlma|GlifoVista)\(' Alma/RocaAlma.swift | grep -v -e 'struct ' -e 'GlifoVista(g: g, ancho: diametro \* g.ancho'; then
             echo "::error file=Alma/RocaAlma.swift::La cara de la roca son los ojos redondos del inicio: en piedra va «if glifo { OjosAlma(diametro: diametro, t: t, quieto: quieto) }», nunca LogoAlma ni las dos Λ."; exit 1
           fi

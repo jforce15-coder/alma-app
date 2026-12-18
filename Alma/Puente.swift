@@ -55,6 +55,8 @@ import WebKit
 ///                                              creator → la llamada directa (sin pasar por Alma) o el Modo Creator
 ///   { accion: "teclado" }                    → si hay un teclado físico (Teclado.swift) → AlmaEscritorio.teclado(on); la página decide el
 ///                                              Modo tableta o el Modo escritorio (modoDe, js/alma-escritorio.js) y la app le avisa cada cambio
+///   { accion: "arranque", que: "listo", roca } → El arranque (ArranqueReglas.swift, Hub Decisión 103): el inicio se abrió y dice
+///                                              dónde quedó su roca ({ x, y, d }); el portal se encoge hasta ella y se desvanece
 ///   { accion: "giro", que, cielo, color }    → el Giro sin cortes (GiroVista.swift): la página gira sola («sabe»), el color del cielo
 ///                                              de la fase («cielo») y «listo» (ya pintó su primer cuadro: la cubierta se va)
 ///   { accion: "gestos", que: "pantalla", on } → Gestos en la pantalla (Hub, Decisión 051): la página tiene una pantalla de niveles a la
@@ -121,6 +123,11 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         guard m.frameInfo.securityOrigin.host.lowercased() == "hub.spacioam.com",
               let d = m.body as? [String: Any], let accion = d["accion"] as? String else { return }
         switch accion {
+        case "arranque":   // El arranque (ArranqueReglas.swift; Hub Decisión 103): el inicio se abrió y dice dónde quedó su roca
+            // (en puntos de su página): el portal aterriza ahí, en el mismo lugar y del mismo tamaño. Solo la página principal.
+            guard m.frameInfo.isMainFrame, d["que"] as? String == "listo", let r = ArranqueReglas.roca(d["roca"]),
+                  let p = Puente.enPantalla(MorphCamaraReglas.Marco(x: r.x, y: r.y, w: r.d, h: r.d, r: r.d / 2), de: m.webView) else { break }
+            Portal.shared.aterrizar(en: ArranqueReglas.Roca(x: p.x, y: p.y, d: r.d))
         case "giro":   // El Giro sin cortes (GiroReglas.swift, GiroVista.swift): { que: "sabe", cielo } · { que: "cielo", color } · { que: "listo" }
             GiroPagina.shared.recibir(d, de: m.webView)
         case "estado":
