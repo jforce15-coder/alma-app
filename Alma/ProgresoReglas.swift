@@ -113,6 +113,8 @@ enum ProgresoReglas {
         /// Las secciones en su orden y los lugares de trabajo a la vez (los manda el Hub).
         var grupos: [String] = ProgresoReglas.gruposFabrica
         var lugares: Int = 3
+        /// Cuántos lugares están ocupados: lo cuenta el Hub (usados; Decisión 143) y aquí solo se lee.
+        var usados: Int = 0
     }
 
     /// Las secciones, por si un Hub viejo no las manda (el orden de PROGRESO_GRUPOS_).
@@ -178,7 +180,9 @@ enum ProgresoReglas {
         let gs = (j["grupos"] as? [String] ?? []).filter { gruposFabrica.contains($0) }
         let lug = Int(numero(j, "lugares"))
         return Lista(pedidos: peds, fijados: fij, linea: Array(linea), rolDe: rolDe, nombreDe: nombreDe, max: Int(numero(j, "max")),
-                     grupos: gs.isEmpty ? gruposFabrica : gs, lugares: lug > 0 ? lug : 3)
+                     grupos: gs.isEmpty ? gruposFabrica : gs, lugares: lug > 0 ? lug : 3,
+                     // Un Hub viejo sin «usados»: los que traen lugar (nunca todo lo que trabaja: lo que se publica no ocupa uno).
+                     usados: j["usados"] != nil ? Int(numero(j, "usados")) : peds.filter { $0.lugar > 0 }.count)
     }
 
     /// Respaldo temporal para un Hub viejo (sin «grupo»): la sección sale solo del tono de la etapa, sin cola (lo de la cola
@@ -208,13 +212,13 @@ enum ProgresoReglas {
     }
     /// «2 te esperan · 3 de 3 lugares · 4 en cola»: primero lo que te espera (lo único que pide algo de ti).
     static func resumen(_ l: Lista) -> String {
-        let n = cuenta(l), t = n["trabajando"] ?? 0, c = n["cola"] ?? 0, d = n["decision"] ?? 0
+        let n = cuenta(l), c = n["cola"] ?? 0, d = n["decision"] ?? 0
         var s = d == 0 ? "" : d == 1 ? "1 te espera · " : "\(d) te esperan · "
-        s += t <= l.lugares ? "\(t) de \(l.lugares) lugares" : "\(t) trabajando"
+        s += "\(l.usados) de \(l.lugares) lugares"
         return s + " · \(c) en cola"
     }
     /// Los lugares libres que se dibujan debajo de lo que trabaja.
-    static func libres(_ l: Lista) -> Int { Swift.max(0, l.lugares - (cuenta(l)["trabajando"] ?? 0)) }
+    static func libres(_ l: Lista) -> Int { Swift.max(0, l.lugares - l.usados) }
 
     /// Lo que se le manda al Hub al decidir ahí mismo (o nil si falta algo). eleccion: la letra (elegir), la opción
     /// (opciones), el texto (texto) o vacío («Ya lo hice», «Reintentar»). grupo: el de la letra en elegir.
@@ -248,7 +252,21 @@ enum ProgresoReglas {
         var proyecto: String
         var grupo: String
         var opcion: String
+        /// Ya llegó al Hub (ok): sigue marcada hasta que una carga nueva ya no ofrezca ese grupo (nunca se desmarca).
+        var llego = false
         var clave: String { proyecto + "|" + grupo }
+    }
+    /// Las que faltan por mandar.
+    static func porMandar(_ l: [Elegida]) -> [Elegida] { l.filter { !$0.llego } }
+    /// El ok del Hub: se anota que llegó, sin quitarla (la marca se queda).
+    static func llego(_ l: [Elegida], cid: String) -> [Elegida] { l.map { var x = $0; if x.cid == cid { x.llego = true }; return x } }
+    /// Con una carga nueva: las que ya llegaron se van cuando su pedido ya no ofrece ese grupo (el Hub ya la tiene).
+    static func podar(_ l: [Elegida], lista: Lista) -> [Elegida] {
+        l.filter { x in
+            guard x.llego else { return true }
+            guard let p = lista.pedidos.first(where: { $0.id == x.proyecto }), let a = p.accion, a.tipo == "elegir" else { return false }
+            return a.grupos.contains { $0.grupo == x.grupo }
+        }
     }
     /// La elección de una letra (o nil si la letra no está en ese grupo).
     static func elegida(_ a: Accion, opcion: String, grupo: String, cid: String, creada: Int) -> Elegida? {

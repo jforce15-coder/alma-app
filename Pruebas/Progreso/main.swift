@@ -141,6 +141,14 @@ do {
     revisa(s.pedidos[0].lugar == 1 && s.pedidos[2].turno == 2 && s.pedidos[5].motivo == "Falta la llave", "cada uno con su lugar, su turno o su motivo")
     revisa(s.pedidos[6].grupo == "lista", "una sección rara cae a la que dice su etapa")
     revisa(P.resumen(s) == "2 te esperan · 1 de 3 lugares · 2 en cola" && P.libres(s) == 2, "el resumen: primero lo que te espera, luego los lugares y la cola")
+    // Lo que se publica está en Trabajando pero no ocupa un lugar: usados lo cuenta el Hub (y sin el dato, solo lo que trae lugar)
+    var r2 = r; var ps = r2["pedidos"] as! [[String: Any]]
+    ps.append(ped("pjpub", "trabajando", etapa("publicado", "Publicado", "navegador", "Navegador", n: 5), ["lugar": 0]))
+    r2["pedidos"] = ps
+    let s2 = P.leer(r2)!
+    revisa(s2.usados == 1 && P.libres(s2) == 2 && P.resumen(s2).contains("1 de 3 lugares"), "un pedido publicándose no ocupa un lugar")
+    r2["usados"] = 2
+    revisa(P.leer(r2)!.usados == 2 && P.libres(P.leer(r2)!) == 1, "usados lo manda el Hub y la app solo lo lee")
     let todas = P.secciones(s, filtro: "todas")
     revisa(todas.map { $0.grupo } == ["trabajando", "cola", "decision", "frenada", "lista"], "primero lo que trabaja, luego la cola, lo que te espera, lo frenado y lo listo")
     let solo = P.secciones(s, filtro: "decision")
@@ -171,6 +179,14 @@ do {
     cola = P.encolar(cola, P.Elegida(cid: "c2", creada: 1800, proyecto: "pjd1", grupo: "forma", opcion: "A"))
     cola = P.encolar(cola, P.Elegida(cid: "c3", creada: 1900, proyecto: "pjd1", grupo: "color", opcion: "C"))
     revisa(cola.count == 2 && P.elegidas(cola, proyecto: "pjd1") == ["forma": "A", "color": "C"] && P.elegidas(cola, proyecto: "otro").isEmpty, "la misma pregunta se queda con lo último; cada grupo por su lado")
+    // Después del ok la letra sigue marcada (Hub Decisión 137: nunca se desmarca) hasta que el Hub ya no ofrece ese grupo
+    let cid2 = cola.first { $0.grupo == "forma" }!.cid
+    let tras = P.llego(cola, cid: cid2)
+    revisa(P.elegidas(tras, proyecto: "pjd1")["forma"] == "A" && P.porMandar(tras).count == 1, "después del ok la letra sigue marcada y ya no se vuelve a mandar")
+    revisa(P.elegidas(P.podar(tras, lista: s), proyecto: "pjd1")["forma"] == "A", "mientras el Hub siga ofreciendo ese grupo, la marca se queda")
+    var sinGrupo = s; sinGrupo.pedidos[3].accion = nil
+    let podada = P.podar(tras, lista: sinGrupo)
+    revisa(P.elegidas(podada, proyecto: "pjd1")["forma"] == nil && P.elegidas(podada, proyecto: "pjd1")["color"] == "C", "cuando el Hub ya la tiene, se va la que llegó; la que falta por mandar se queda")
     let datos = try? JSONEncoder().encode(cola)
     revisa(datos.flatMap { try? JSONDecoder().decode([P.Elegida].self, from: $0) } == cola, "la cola se guarda y se lee igual en el aparato")
 }
