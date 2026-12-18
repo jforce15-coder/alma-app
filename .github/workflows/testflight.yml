@@ -1481,6 +1481,11 @@ jobs:
         run: |
           xcrun swiftc Alma/AudioCalle.swift Alma/SesionAudioReglas.swift Alma/SpotifyReglas.swift Pruebas/Spotify/main.swift -o /tmp/spotify
           /tmp/spotify
+      - name: Probar el contexto del momento
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/ContextoReglas.swift Pruebas/Contexto/main.swift -o /tmp/contexto
+          /tmp/contexto
 
       # El porqué de un cierre (guardia 21-nov-2026): el informe de fallo de iOS y la excepción que tumbó la app, en pasos
       # cortos para el registro del Hub (la pila del hilo que falló, el motivo, las salidas raras por memoria).
