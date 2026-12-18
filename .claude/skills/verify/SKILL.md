@@ -31,7 +31,7 @@ Trabaja en tu worktree (`git rev-parse --show-toplevel`), nunca en el repo compa
    no está en la sesión: `gh api repos/jforce15-coder/Hub-Spacioam/contents/.github/como-probarlo.js -H 'Accept: application/vnd.github.raw' > <scratchpad>/como-probarlo.js`.
    Y que estén las secciones Resumen · Evidencia antes y después · Peligros al unir
    (`grep -ciE '^##+ *(resumen|evidencia|peligros)' <scratchpad>/pr-cuerpo.md` da 3).
-   Y el bloque del **Consejo de expertos** (`/consejo`, Decisión 113 del Hub; córrelo antes de este skill):
+   Y el bloque del **Consejo de expertos** (`/consejo`, Decisión 114 del Hub; córrelo antes de este skill):
    `CUERPO="$(cat <scratchpad>/pr-cuerpo.md)" node <Hub-Spacioam>/.github/consejo.js <Hub-Spacioam> --pr` (al menos 2
    miembros y su «Resultado» OK, o «Consejo: no aplica: <por qué>»). Sin el Hub en la sesión, baja `.github/consejo.js` y
    `.claude/skills/consejo/miembros.json` con `gh api … -H 'Accept: application/vnd.github.raw'` a una carpeta del

@@ -8,7 +8,7 @@ docs/PIRAMIDE.md de Hub-Spacioam (si no está en la sesión, en GitHub: jforce15
 - **Herramientas de la sesión** (`.claude/`): `/checkpoint` al empezar, antes de un cambio grande y al terminar (estado al
   registro de proyectos del Hub); el agente `planificador` antes de construir algo con niebla o grande; `revisor-seguridad`
   si tocas llaves, la sesión, permisos o lo que se manda al Hub; `actualizador-docs` si cambia una función o un concepto;
-  `/consejo` antes de entregar (el Consejo de expertos del Hub, Decisión 113: varios expertos revisan en paralelo; su
+  `/consejo` antes de entregar (el Consejo de expertos del Hub, Decisión 114: varios expertos revisan en paralelo; su
   bloque va en la Evidencia); `/verify` antes de abrir el PR (`python3 -I .github/revisar-local.py` y el check «TestFlight»; pega su bloque en la
   Evidencia); `/learn` al cerrar una corrección de Juan.
 - **Módulos que también son apps aparte** (Decisión 065 y 067 del Hub): Clubs vive en `Clubs/` y no importa nada de `Alma/`

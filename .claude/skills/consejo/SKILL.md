@@ -6,7 +6,7 @@ argument-hint: "[tipo: app|backend|voz|imagen|marketing|documento] [lo que se en
 
 # /consejo · el Consejo de expertos (en la app)
 
-Es el mismo `/consejo` del Hub (Juan, 18-dic-2026; Decisión 113 del Hub, `docs/decisiones/113-consejo-de-expertos.md`).
+Es el mismo `/consejo` del Hub (Juan, 18-dic-2026; Decisión 114 del Hub, `docs/decisiones/114-consejo-de-expertos.md`).
 Un solo modelo (Claude) que encarna a cada experto por separado; nada de otros proveedores.
 
 1. **Lee el método y los miembros del Hub** (fuente única; no se copian aquí para que no se separen):
