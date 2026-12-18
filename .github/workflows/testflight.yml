@@ -1329,6 +1329,15 @@ jobs:
           ID=$(sed -n 's/.*static let tareaFondo = "\([^"]*\)".*/\1/p' Alma/ProgresoReglas.swift)
           [ -n "$ID" ] && grep -q -- "- $ID" project.yml && grep -q -- '- fetch' project.yml || { echo "::error file=project.yml::La tarea de fondo del Progreso ($ID) va en BGTaskSchedulerPermittedIdentifiers y UIBackgroundModes lleva fetch; si no, iOS cierra la app al registrarla."; exit 1; }
           grep -q 'ProgresoPedidos.registrar()' Alma/RespuestaSiri.swift || { echo "::error file=Alma/RespuestaSiri.swift::ProgresoPedidos.registrar() va en didFinishLaunching (iOS exige registrar la tarea antes de que termine de abrir)."; exit 1; }
+      # El inicio vivo (Hub Decisión 134): salir del inicio lo estaciona vivo y volver lo destapa sin cargar ni repetir la
+      # apertura. La lógica pura y lo que no se puede escribir: Navegador decide con InicioVivoReglas y nunca vuelve a cargar el
+      # inicio de cero si hay uno estacionado.
+      - name: Probar el inicio vivo
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/InicioVivoReglas.swift Pruebas/InicioVivo/main.swift -o /tmp/iniciovivo
+          /tmp/iniciovivo
+          grep -q 'InicioVivoReglas.decidir(' Alma/Navegador.swift && grep -q 'InicioVivoReglas.jsVolvio' Alma/Navegador.swift || { echo "::error file=Alma/Navegador.swift::La pestaña de Alma decide con InicioVivoReglas.decidir y al destapar el inicio le manda InicioVivoReglas.jsVolvio (Hub Decisión 134). No vuelvas a cargar el inicio de cero al volver."; exit 1; }
           grep -q -- '- Alma/ProgresoReglas.swift' project.yml || { echo "::error file=project.yml::la extensión IslaAlma compila ProgresoReglas (la línea de los fijados)."; exit 1; }
           grep -q 'ProgresoReglas.actividad(' Alma/IslaActividades.swift && grep -q 'ProgresoReglas.esPantalla(u)' Alma/AlmaApp.swift || { echo "::error::Progreso: la Actividad sale de ProgresoReglas.actividad (IslaActividades) y alma://progreso abre la pantalla (AlmaApp)."; exit 1; }
           # La etapa la decide el Hub (apps-script/progreso.js, progresoEtapa_): la app no mira GitHub ni el registro por su cuenta.
