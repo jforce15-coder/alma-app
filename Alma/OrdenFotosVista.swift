@@ -657,6 +657,10 @@ struct CarpetaAdentroVista: View {
     @State private var noSePudo: String?
     /// Cuántas fotos se ven (de a poco: una carpeta puede tener miles).
     @State private var cuantas = 180
+    /// Sus subcarpetas y sus fotos, calculadas solo cuando cambian las categorías (no en cada toque al elegir: una carpeta
+    /// puede tener miles de fotos y el teléfono decenas de miles).
+    @State private var subs: [C.Rama] = []
+    @State private var ps: [C.Pieza] = []
     typealias C = CategoriasReglas
     private let claro = FotosOrdenVista.claro
 
@@ -664,8 +668,6 @@ struct CarpetaAdentroVista: View {
 
     var body: some View {
         let e = g.estado
-        let subs = C.arbol(e).filter { $0.categoria.padre == id }
-        let ps = C.piezas(de: id, e, fecha: .todo, hoy: Date()).filter { $0.clase != .archivo }
         VStack(spacing: 0) {
             cabeza(total: ps.count, subs: subs.count)
             ScrollView {
@@ -710,11 +712,12 @@ struct CarpetaAdentroVista: View {
         .overlay { RocaOficialOrdenar(centro: .constant(nil)) }
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $entrar) { CarpetaAdentroVista(id: $0) }
-        .onChange(of: g.estado) { _, e in
+        .onReceive(g.$estado) { e in
             // si se juntó con otra (ya no se ve), vuelve; las elegidas que ya no están aquí se sueltan
-            if !C.visibles(e).contains(where: { $0.id == id }) { volver(); return }
-            let aqui = Set(C.piezas(de: id, e, fecha: .todo, hoy: Date()).map { $0.id })
-            elegidas = elegidas.intersection(aqui)
+            if !ps.isEmpty || !subs.isEmpty, !C.visibles(e).contains(where: { $0.id == id }) { volver(); return }
+            subs = C.arbol(e).filter { $0.categoria.padre == id }
+            ps = C.piezas(de: id, e, fecha: .todo, hoy: Date()).filter { $0.clase != .archivo }
+            elegidas = elegidas.intersection(Set(ps.map { $0.id }))
         }
         .alert("Renombrar", isPresented: $renombrando) {
             TextField("Nombre", text: $nombreEscrito)
