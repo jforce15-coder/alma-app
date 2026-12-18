@@ -286,7 +286,7 @@ final class IslaActividades {
     /// no deja empezar una desde el fondo: queda la notificación de siempre. → true si la puso.
     @discardableResult
     func avisoDePush(_ userInfo: [AnyHashable: Any]) -> Bool {
-        guard !appActiva, let d = NotifPush.datos(userInfo), !d.prueba else { return false }
+        guard !appActiva, let d = NotifPush.datos(userInfo), !d.prueba, AvisoFormaReglas.vaEnIsla(decide: d.decide, isla: d.isla) else { return false }   // Hub Decisión 117
         let ahora = Date()
         let vivasYa = vivas.filter { IslaActividades.vive($0.value) }.map { $0.key }
         let momento = AvisoFormaReglas.Momento(conferencia: Conferencia.shared.activa,

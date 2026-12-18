@@ -58,6 +58,13 @@ enum AvisoFormaReglas {
 
     // MARK: - Fuera de la app: el aviso en la isla del iPhone
 
+    /// LA ISLA SOLO PIDE ALGO O MUESTRA EL AVANCE (Hub Decisión 117; Juan, 18-dic-2026: «solo deberíamos de poner
+    /// notificaciones que necesiten nuestra acción o ver el progreso de alguna solicitud… Todas las notificaciones de quedó
+    /// pedido, ya está en proceso, esas no son necesarias»). Un push va a la isla del iPhone solo si pide algo: una decisión
+    /// o lo que el Hub marcó «accion» (mensajeIsla_). El avance va en la Actividad «progreso» (ProgresoReglas); lo demás se
+    /// queda en la notificación de siempre.
+    static func vaEnIsla(decide: Bool, isla: String) -> Bool { decide || isla == "accion" }
+
     /// Cuánto se queda el aviso en la isla si Juan no abre la app (después, la Actividad vuelve a lo suyo).
     static let dura: TimeInterval = 30 * 60
 

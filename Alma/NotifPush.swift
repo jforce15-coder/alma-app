@@ -23,6 +23,8 @@ struct DatosPush: Equatable {
     var decide = false
     var los4 = false
     var rol = ""
+    /// Qué es para la isla (Hub Decisión 117, mensajeIsla_): «accion» (pide algo a Juan), «progreso» o "" (solo se lee).
+    var isla = ""
 }
 
 /// Cómo se ve una notificación de Alma: título, subtítulo y cuerpo (lo mismo con push y local).
@@ -45,6 +47,8 @@ enum NotifPush {
         x.orbita = idOrbita(d["orbita"] as? String) ?? ""
         x.decide = (d["decide"] as? Bool) == true
         x.los4 = (d["los4"] as? Bool) == true
+        let isla = (d["isla"] as? String) ?? ""
+        x.isla = ["accion", "progreso"].contains(isla) ? isla : ""
         let rol = (d["rol"] as? String) ?? ""
         x.rol = rol.range(of: "^[a-z]{3,20}$", options: .regularExpression) != nil ? rol : ""
         return x
