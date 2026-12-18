@@ -73,7 +73,8 @@ do {   // la sesión de pestaña que hereda la vista nueva (sin ella, sa-nav pon
     revisa(js.contains("\"hub.spacioam.com\"") && js.contains("location.hostname"), "solo en hub.spacioam.com")
     revisa(js.contains("sa_nav_app") && js.contains("sa_relogin") && !js.contains("otra"), "lleva solo las claves conocidas")
     revisa(js.contains("getItem(k)===null"), "no pisa lo que la página ya tenga")
-    revisa(R.jsSesion([:]) == nil, "sin sesión, sin guion")
+    revisa(R.jsSesion([:])?.contains("\"sa_nav_desde_inicio\":\"1\"") == true, "sin sesión igual deja la marca de llegada desde el inicio (por si no llega el Referer)")
+    revisa(js.contains("sa_nav_desde_inicio"), "con sesión también")
     revisa(R.jsLeer.contains("AlmaVozAqui") && R.jsLeer.contains("sa_nav_state"), "antes de estacionar pregunta por la llamada y la sesión")
     revisa(R.jsEstacionado.contains("alma:estacionado"), "el inicio se entera de que se estaciona")
 }

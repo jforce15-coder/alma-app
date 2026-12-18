@@ -98,9 +98,14 @@ enum InicioVivoReglas {
         return (voz, ses)
     }
 
+    /// La marca de llegada desde el inicio: sa-nav (saNavAbre) la acepta como «misma app» aunque la carga llegue sin Referer.
+    static let marcaDesdeInicio = "sa_nav_desde_inicio"
+
     /// El guion que la vista nueva corre al empezar cada página: solo en el Hub, y solo si su sesión de pestaña no la tiene.
+    /// Siempre deja la marca de llegada desde el inicio.
     static func jsSesion(_ ses: [String: String]) -> String? {
-        let l = ses.filter { claves.contains($0.key) }
+        var l = ses.filter { claves.contains($0.key) }
+        l[marcaDesdeInicio] = "1"
         guard !l.isEmpty, let d = try? JSONSerialization.data(withJSONObject: l, options: [.sortedKeys]), let j = String(data: d, encoding: .utf8),
               let h = try? JSONSerialization.data(withJSONObject: [hostSesion]), let hs = String(data: h, encoding: .utf8) else { return nil }
         return "(function(){try{if(" + hs + "[0]!==location.hostname)return;var s=" + j

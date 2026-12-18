@@ -515,7 +515,7 @@ final class Navegador: NSObject, ObservableObject {
         let vivo = web
         if taparCarga(hacia: u) { cargaTapada = true; Portal.shared.cubrir(desde: rocaPortal?(), tono: tonoHacia(u), inicio: false) }
         let capa = WKWebView(frame: .zero, configuration: Navegador.configuracion()); preparar(capa)
-        if let js = InicioVivoReglas.jsSesion(sesion) {
+        if let js = InicioVivoReglas.jsSesion(sesion) {   // la sesión de pestaña y la marca de llegada desde el inicio
             capa.configuration.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         capa.customUserAgent = vivo.customUserAgent
@@ -542,7 +542,7 @@ final class Navegador: NSObject, ObservableObject {
         if cargaTapada { cargaTapada = false; Portal.shared.descubrir(hacia: puntoRoca?()) }
         atar(); revisarRoca()
         let p = puntoRoca?()
-        vivo.evaluateJavaScript(InicioVivoReglas.jsVolvio(desde: desde, roca: p.map { (x: Double($0.x), y: Double($0.y)) }))
+        avisarVolvio(vivo, InicioVivoReglas.jsVolvio(desde: desde, roca: p.map { (x: Double($0.x), y: Double($0.y)) }))
         if let foto {
             foto.frame = vivo.bounds; foto.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             vivo.addSubview(foto)
@@ -566,6 +566,17 @@ final class Navegador: NSObject, ObservableObject {
     }
 
     @objc private func pocaMemoria() { soltarInicio() }
+
+    /// «alma:volver-inicio» se manda cuando la vista ya volvió a la ventana (SwiftUI la pone en el siguiente ciclo): antes,
+    /// la página sigue escondida (document.hidden) y lo que pide al volver no correría. Si tarda, se manda igual (sa-nav
+    /// guarda la marca y pide todo con el próximo «visible»).
+    private func avisarVolvio(_ vivo: WKWebView, _ js: String, intento: Int = 0) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (intento == 0 ? 0 : 0.016)) { [weak self, weak vivo] in
+            guard let self, let vivo, vivo === self.web else { return }
+            if vivo.window == nil, intento < 30 { self.avisarVolvio(vivo, js, intento: intento + 1); return }
+            vivo.evaluateJavaScript(js)
+        }
+    }
 
     @objc private func bordeAtras(_ g: UIScreenEdgePanGestureRecognizer) {
         guard g.state == .ended, g.view === web, !web.canGoBack, actual == 0, inicioVivo != nil,
