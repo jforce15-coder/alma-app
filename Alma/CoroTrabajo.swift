@@ -29,7 +29,7 @@ final class CoroTrabajo {
     /// La canción de esta llamada y el tramo de la vez anterior (CoroReglas.cancion / tramo).
     private var cancion = 0
     private var tramoAnterior: Int?
-    private static let ultimaCancion = "musica_espera_ultima"
+    static let ultimaCancion = "musica_espera_ultima"   // también la lee el lo-fi del transporte (TransporteEnCurso.swift)
 
     /// Llamada nueva: otra canción (distinta de la llamada anterior) que se queda toda la llamada.
     func nuevaLlamada() {

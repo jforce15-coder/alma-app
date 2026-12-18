@@ -483,25 +483,44 @@ enum Guia3DMallas {
         return (n, piernas)
     }
 
-    /// La persona a pie; devuelve también las piernas y los brazos (para caminar).
-    static func personaTuya() -> (SCNNode, [SCNNode], [SCNNode]) {
-        let n = SCNNode(), yo = material(blanco)
-        let torso = capsula(0.2, 0.42, yo); torso.position.y = 1.23; n.addChildNode(torso)
-        let cabeza = SCNSphere(radius: 0.135); cabeza.materials = [yo]
-        let cn = SCNNode(geometry: cabeza); cn.position.y = 1.68; n.addChildNode(cn)
-        var piernas: [SCNNode] = [], brazos: [SCNNode] = []
-        for z: Float in [-0.11, 0.11] {
-            let cadera = SCNNode(); cadera.position = SCNVector3(0, 0.92, z)
-            let p = capsula(0.085, 0.66, yo); p.position.y = -0.42
-            cadera.addChildNode(p); n.addChildNode(cadera); piernas.append(cadera)
+    /// Alma en la Guía 3D (Juan, 18-dic-2026: «donde hoy está "tú" debe aparecer Alma»): su roca de siempre (RocaAlma) como
+    /// un cartel que siempre mira a la cámara, a 1 m del suelo, con un vaivén suave (±0,05 en 2,4 s; quieta con «Reducir
+    /// movimiento»). A pie es el avatar; en carro, bus y bici flota sobre el vehículo (`altura`). La imagen se hace una vez.
+    static func almaRoca(altura: Float = 1.0) -> SCNNode {
+        let plano = SCNPlane(width: 0.9, height: 0.9)
+        let m = SCNMaterial()
+        m.diffuse.contents = imagenRoca
+        m.lightingModel = .constant
+        m.isDoubleSided = true
+        m.transparencyMode = .aOne
+        m.blendMode = .alpha
+        m.writesToDepthBuffer = false
+        plano.materials = [m]
+        let n = SCNNode(geometry: plano)
+        n.renderingOrder = 30
+        n.constraints = [SCNBillboardConstraint()]
+        n.position.y = altura
+        if !UIAccessibility.isReduceMotionEnabled {
+            let sube = SCNAction.moveBy(x: 0, y: 0.05, z: 0, duration: 0.6); sube.timingMode = .easeInEaseOut
+            let baja = SCNAction.moveBy(x: 0, y: -0.1, z: 0, duration: 1.2); baja.timingMode = .easeInEaseOut
+            let vuelve = SCNAction.moveBy(x: 0, y: 0.05, z: 0, duration: 0.6); vuelve.timingMode = .easeInEaseOut
+            n.runAction(.repeatForever(.sequence([sube, baja, vuelve])), forKey: "vaiven")
         }
-        for z: Float in [-0.27, 0.27] {
-            let hombro = SCNNode(); hombro.position = SCNVector3(0, 1.44, z)
-            let b = capsula(0.06, 0.46, yo); b.position.y = -0.3
-            hombro.addChildNode(b); n.addChildNode(hombro); brazos.append(hombro)
-        }
-        return (n, piernas, brazos)
+        return n
     }
+
+    /// La roca de Alma hecha imagen (ImageRenderer, escala 2), una sola vez. ImageRenderer vive en el hilo principal.
+    private static let imagenRoca: UIImage? = {
+        let hacer = { () -> UIImage? in
+            MainActor.assumeIsolated {
+                let r = ImageRenderer(content: RocaAlma(diametro: 120, fija: true).frame(width: 150, height: 150))
+                r.scale = 2
+                r.isOpaque = false
+                return r.uiImage
+            }
+        }
+        return Thread.isMainThread ? hacer() : DispatchQueue.main.sync(execute: hacer)
+    }()
 
     // MARK: - Semáforos
 

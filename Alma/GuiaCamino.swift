@@ -96,11 +96,16 @@ final class GuiaCamino: NSObject, ObservableObject, CLLocationManagerDelegate, A
         if donde && (activa || destino.isEmpty) { listo(GuiaCamino.json(estadoParaAlma), false); return }
         guard !destino.isEmpty else { listo(GuiaCamino.json(["error": "Falta a dónde va: pregúntaselo."]), true); return }
         let modo = (p["modo"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        // Mandado de transporte (Hub Decisión 110): «casa» es la Casa guardada en el Hub; guardar_casa la guarda con este destino.
+        let guardarCasa = TransporteReglas.guardarCasa(p)
         ubicacion { [weak self] loc in
             guard let self else { return }
             guard let loc else { listo(GuiaCamino.json(["error": self.sinUbicacion()]), true); return }
-            self.pedirRuta(destino, modo: modo, desde: loc) { j in
+            self.pedirRuta(destino, modo: modo, desde: loc, guardarCasa: guardarCasa) { j in
                 guard let j else { listo(GuiaCamino.json(["error": "El Hub no contestó a tiempo. Dile que lo intentas de nuevo en un momento."]), true); return }
+                if (j["necesita_casa"] as? Bool) == true {   // sin Casa guardada: el Hub dice qué preguntar
+                    listo(GuiaCamino.json(j), false); return
+                }
                 if (j["necesita_modo"] as? Bool) == true {
                     listo(GuiaCamino.json(["necesita_modo": true, "instruccion": "Pregúntale en una frase: «¿Vas caminando, en carro, en bici o en bus?» y vuelve a llamar guiar_camino con el mismo destino y su respuesta."]), false); return
                 }
@@ -178,9 +183,10 @@ final class GuiaCamino: NSObject, ObservableObject, CLLocationManagerDelegate, A
         return true
     }
 
-    private func pedirRuta(_ destino: String, modo: String, desde l: CLLocation, _ listo: @escaping ([String: Any]?) -> Void) {
+    private func pedirRuta(_ destino: String, modo: String, desde l: CLLocation, guardarCasa: Bool = false, _ listo: @escaping ([String: Any]?) -> Void) {
         var b: [String: Any] = ["destino": destino, "lat": l.coordinate.latitude, "lng": l.coordinate.longitude]
         if !modo.isEmpty { b["modo"] = modo }
+        if guardarCasa { b["guardar_casa"] = true }
         llamarHub(b, accion: "guiaCamino", timeout: 15, listo)
     }
 
@@ -235,7 +241,8 @@ final class GuiaCamino: NSObject, ObservableObject, CLLocationManagerDelegate, A
 
     // MARK: - Ubicación
 
-    private func ubicacion(_ listo: @escaping (CLLocation?) -> Void) {
+    /// La ubicación de ahora (también la usa el Mandado de transporte, TransporteEnCurso.swift, para pedir el Uber).
+    func ubicacion(_ listo: @escaping (CLLocation?) -> Void) {
         let st = gps.authorizationStatus, visible = UIApplication.shared.applicationState == .active
         if st == .denied || st == .restricted { listo(nil); return }
         if let u = ultima, -u.timestamp.timeIntervalSinceNow < 15, u.horizontalAccuracy >= 0, u.horizontalAccuracy <= 100 { listo(u); return }
@@ -255,7 +262,7 @@ final class GuiaCamino: NSObject, ObservableObject, CLLocationManagerDelegate, A
         if !activa { gps.stopUpdatingLocation() }
     }
 
-    private func sinUbicacion() -> String {
+    func sinUbicacion() -> String {
         switch gps.authorizationStatus {
         case .denied, .restricted:
             return "La app de Alma no tiene permiso de ubicación. Dile que lo active en Ajustes del iPhone → Alma → Ubicación."
@@ -433,7 +440,8 @@ final class GuiaCamino: NSObject, ObservableObject, CLLocationManagerDelegate, A
 
     // MARK: - El Hub
 
-    private func llamarHub(_ cuerpo: [String: Any], accion: String, timeout: TimeInterval, _ listo: @escaping ([String: Any]?) -> Void) {
+    /// Una acción del robot de la app con la sesión de siempre (también la usa TransporteEnCurso.swift: transporteUber).
+    func llamarHub(_ cuerpo: [String: Any], accion: String, timeout: TimeInterval, _ listo: @escaping ([String: Any]?) -> Void) {
         guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else {
             DispatchQueue.main.async { listo(nil) }; return
         }

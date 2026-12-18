@@ -974,6 +974,19 @@ jobs:
           grep -q 'if nombre == CocinaReglas.herramienta' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::tema_cocina se atiende en herramientaCliente y pasa a la página (emitir)."; exit 1; }
           grep -q '"tema_cocina"' Alma/CoroTrabajoReglas.swift || { echo "::error file=Alma/CoroTrabajoReglas.swift::tema_cocina no espera respuesta: sin música de espera."; exit 1; }
 
+      # Mandado de transporte, «llévame a casa» (Juan, 18-dic-2026; Hub Decisión 110, js/alma-transporte.js): Uber con la ruta
+      # lista, la espera con lo-fi, recogido y llegaste con el GPS (nunca inventados) y la Pantalla del transporte en la página.
+      - name: Probar Transporte
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/TransporteReglas.swift Pruebas/Transporte/main.swift -o /tmp/transporte
+          /tmp/transporte
+          grep -q 'if nombre == TransporteReglas.herramienta' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::pedir_transporte se atiende en herramientaCliente (TransporteEnCurso)."; exit 1; }
+          grep -q 'TransporteEnCurso.cambio' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::Cada cambio del transporte va a la página (AlmaTransporte.evento)."; exit 1; }
+          grep -q 'case "transporte":' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::La Pantalla del transporte habla con la app por «transporte»."; exit 1; }
+          grep -q 'TransporteEnCurso.shared.alAbrir()' Alma/RespuestaSiri.swift || { echo "::error file=Alma/RespuestaSiri.swift::Un transporte guardado se retoma al abrir la app."; exit 1; }
+          grep -q 'R.llego(distancia' Alma/TransporteEnCurso.swift && grep -q 'R.recogido(' Alma/TransporteEnCurso.swift || { echo "::error file=Alma/TransporteEnCurso.swift::Recogido y llegaste salen del GPS por TransporteReglas, nunca inventados."; exit 1; }
+
       # Wearables (Juan, 17-nov-2026): agregar audífonos sin repetir ni confundirlos con los lentes, la batería sin inventar y
       # lo que va a Ajustes (una tarjeta por wearable). Lógica pura.
       - name: Probar Wearables
