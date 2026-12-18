@@ -571,6 +571,8 @@ jobs:
           # Buscar con palabras (T4): el texto se lee solo en capturas y documentos, en la misma pasada de Vision (un solo pedido,
           # PedidosVision.texto, y solo si OrdenarReglas.leerTexto dice que sí). Lo leído queda en el índice local.
           grep -q 'R.leerTexto(' Alma/OrdenarFotos.swift && [ "$(grep -c 'VNRecognizeTextRequest()' Alma/OrdenarFotos.swift)" = "1" ] || { echo "::error file=Alma/OrdenarFotos.swift::El texto se lee solo en capturas y documentos: un solo VNRecognizeTextRequest (PedidosVision.texto) y solo si R.leerTexto(…) dice que sí."; exit 1; }
+          # Juan, 18-dic-2026: por defecto categoría › año. Lo nuevo entra con CategoriasReglas.porDefecto después de meter.
+          grep -q 'C.porDefecto(C.meter(' Alma/CategoriasGuardadas.swift || { echo "::error file=Alma/CategoriasGuardadas.swift::Por defecto el orden es categoría › año: meter pasa por C.porDefecto(C.meter(…))."; exit 1; }
           xcrun swiftc Alma/OrdenarReglas.swift Alma/CategoriasReglas.swift Pruebas/Categorias/main.swift -o /tmp/categorias
           /tmp/categorias
 
