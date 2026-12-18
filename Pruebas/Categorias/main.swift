@@ -303,19 +303,19 @@ revisa(C.nombreTramo(dia(2023, 11, 2), dia(2024, 2, 9), dias: false) == "Nov 202
        "los nombres de los tramos")
 
 // Mover y recorrer como carpetas
-let mv = cambia(.moverA(categoria: "u-sp-1", dentroDe: nil), dn.estado)!
-revisa(mv.estado.categorias.first { $0.id == "u-sp-1" }?.padre == nil && mv.fotos.contains(.renombrar(categoria: "u-sp-1", nombre: "Grow")),
+let mueve1 = cambia(.moverA(categoria: "u-sp-1", dentroDe: nil), dn.estado)!
+revisa(mueve1.estado.categorias.first { $0.id == "u-sp-1" }?.padre == nil && mueve1.fotos.contains(.renombrar(categoria: "u-sp-1", nombre: "Grow")),
        "mover al primer nivel (y su álbum se renombra)")
-revisa(mv.aviso == "«Grow» quedó en el primer nivel. Su álbum en Fotos también.", "el aviso de mover al primer nivel")
-let mv2 = cambia(.moverA(categoria: "u-sp-2", dentroDe: "u-sp-1"), mv.estado)!
-revisa(C.nombreCompleto("u-sp-2", mv2.estado) == "Grow › Epi" && mv2.aviso == "Moviste «Epi» a «Grow». Su álbum en Fotos también.", "mover dentro de otra")
-let mv3 = cambia(.moverA(categoria: "u-sp-3", dentroDe: nil), mv2.estado)!
-revisa(mv3.estado.categorias.first { $0.id == "fab-comida" }?.reparto == nil, "si se queda sin subcategorías, se puede volver a dividir")
-revisa(rechazo(.moverA(categoria: "u-sp-1", dentroDe: "u-sp-2"), mv2.estado) == .dentroDeSiMisma, "dentro de una suya: no")
-revisa(rechazo(.moverA(categoria: "u-sp-1", dentroDe: "fab-personas"), C.porDefecto(mv.estado)) == .noCabe, "dentro de una que se reparte por años: no")
+revisa(mueve1.aviso == "«Grow» quedó en el primer nivel. Su álbum en Fotos también.", "el aviso de mover al primer nivel")
+let mueve2 = cambia(.moverA(categoria: "u-sp-2", dentroDe: "u-sp-1"), mueve1.estado)!
+revisa(C.nombreCompleto("u-sp-2", mueve2.estado) == "Grow › Epi" && mueve2.aviso == "Moviste «Epi» a «Grow». Su álbum en Fotos también.", "mover dentro de otra")
+let mueve3 = cambia(.moverA(categoria: "u-sp-3", dentroDe: nil), mueve2.estado)!
+revisa(mueve3.estado.categorias.first { $0.id == "fab-comida" }?.reparto == nil, "si se queda sin subcategorías, se puede volver a dividir")
+revisa(rechazo(.moverA(categoria: "u-sp-1", dentroDe: "u-sp-2"), mueve2.estado) == .dentroDeSiMisma, "dentro de una suya: no")
+revisa(rechazo(.moverA(categoria: "u-sp-1", dentroDe: "fab-personas"), C.porDefecto(mueve1.estado)) == .noCabe, "dentro de una que se reparte por años: no")
 revisa(rechazo(.moverA(categoria: "u-sp-2", dentroDe: "fab-comida"), dn.estado) == .mismaCategoria, "a donde ya está: ya está ahí")
-revisa(C.deshacer(mv2.paso, en: mv2.estado).estado == mv.estado, "deshacer mover")
-revisa(!C.destinosMover("u-sp-1", mv2.estado).contains { $0.id == "u-sp-1" || $0.id == "u-sp-2" }, "a dónde mover: nunca ella ni una suya")
+revisa(C.deshacer(mueve2.paso, en: mueve2.estado).estado == mueve1.estado, "deshacer mover")
+revisa(!C.destinosMover("u-sp-1", mueve2.estado).contains { $0.id == "u-sp-1" || $0.id == "u-sp-2" }, "a dónde mover: nunca ella ni una suya")
 let ar = C.arbol(sola.estado)
 let iP = ar.firstIndex { $0.id == "fab-personas" }!
 revisa(ar[iP].nivel == 0 && ar[iP + 1 ... iP + 3].map { "\($0.categoria.nombre)/\($0.nivel)" } == ["2024/1", "2025/1", "Sin fecha/1"], "el árbol: la categoría y debajo sus subcategorías")
