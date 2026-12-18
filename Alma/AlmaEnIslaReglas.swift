@@ -172,10 +172,20 @@ enum AlmaEnIslaReglas {
     /// ¿Alma en la isla y de qué tamaño? En el inicio no (la pinta la página). Con el modo conferencia o la llamada con su
     /// pantalla abajo, escucha (en toda página). Leyendo una página de fuera (el navegador), acompaña. Las pantallas propias
     /// de Spacio AM (la Cocina, Los 4…) son la app, no el navegador: sin llamada, su roca de siempre (propia).
-    static func modo(enInicio: Bool, propia: Bool, conferencia: Bool, llamada: Bool, pantallaLlamada: Bool) -> Modo? {
+    /// chat: una pantalla de chat de Spacio AM (paginaChat): Alma vive en la isla y no tapa el encabezado (Juan, 17-dic-2026:
+    /// «en pantallas como esta, me gustaría que Alma viviera en el Island Bar para que no interrumpiera con la pantalla»).
+    static func modo(enInicio: Bool, propia: Bool, conferencia: Bool, llamada: Bool, pantallaLlamada: Bool, chat: Bool = false) -> Modo? {
         if enInicio { return nil }
         if conferencia || (llamada && !pantallaLlamada) { return .escucha }
-        return propia ? nil : .acompana
+        return propia && !chat ? nil : .acompana
+    }
+
+    /// Las pantallas de chat del Hub (la Bandeja: las conversaciones con huéspedes y equipo): Alma en la isla, nunca encima de
+    /// la flecha de volver ni de la foto. Solo en hub.spacioam.com.
+    static let paginasChat = ["/alma/bandeja.html", "/alma/conversaciones.html"]
+    static func paginaChat(_ direccion: String) -> Bool {
+        guard let u = URL(string: direccion), u.host?.lowercased() == "hub.spacioam.com" else { return false }
+        return paginasChat.contains(u.path)
     }
 
     private static func medida(_ x: CGFloat) -> CGFloat { x.isFinite ? ceil(max(0, x)) + 1 : 1 }

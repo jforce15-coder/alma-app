@@ -349,7 +349,7 @@ struct ContentView: View {
         guard islaAparato != nil else { return nil }
         let enLlamada = voz.estado == .hablando || voz.estado == .conectando
         return AlmaEnIslaReglas.modo(enInicio: nav.enInicio, propia: nav.esSpacio, conferencia: conferencia, llamada: enLlamada,
-                                     pantallaLlamada: llamada.wrappedValue)
+                                     pantallaLlamada: llamada.wrappedValue, chat: AlmaEnIslaReglas.paginaChat(nav.direccion))
     }
 
     /// La página del Hub esconde su botón roca mientras Alma vive en la isla de la app (SANav.enIsla).
