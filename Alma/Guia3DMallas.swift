@@ -23,7 +23,7 @@ enum Guia3DMallas {
     static let blanco = EstiloMapa.blanco.ui
     static var vidrio: UIColor { EstiloMapa.vidrio.ui }
 
-    /// El cielo de la fase del día vigente (Decisión 113 del Hub): un degradado vertical con las paradas de EstiloMapa.cielo
+    /// El cielo de la fase del día vigente (Decisión 118 del Hub): un degradado vertical con las paradas de EstiloMapa.cielo
     /// (arriba el cielo, abajo el horizonte del color de la niebla). Para escena.background.
     static func cieloImagen(alto: CGFloat = 256) -> UIImage {
         let paradas = EstiloMapa.cielo

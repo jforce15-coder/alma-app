@@ -254,7 +254,7 @@ do {
     revisa(r.map { abs($0.vias[0].puntos[1].y - 110.5) < 1 } == true, "y las pasa a metros")
     revisa(r?.edificios.count == 1 && r?.edificios[0].puntos.count == 3 && abs((r?.edificios[0].alto ?? 0) - 12.8) < 0.01, "los edificios con su planta y su alto (4 niveles)")
     revisa(MapaLocal.leer(Data("no".utf8), pr) == nil, "una respuesta rota no rompe nada")
-    // Sin altura ni niveles (Decisión 113 del Hub, versión E): de 12 a 30 m, siempre el mismo; planta chica, hasta 15 m.
+    // Sin altura ni niveles (Decisión 118 del Hub, versión E): de 12 a 30 m, siempre el mismo; planta chica, hasta 15 m.
     let a1 = Planta.altoSinDato(lat: 14.6, lon: -90.4999, area: 400), a2 = Planta.altoSinDato(lat: 14.6, lon: -90.4999, area: 400)
     revisa(a1 == a2, "el mismo edificio sin dato siempre mide lo mismo (\(a1) m)")
     var altos: [Double] = []

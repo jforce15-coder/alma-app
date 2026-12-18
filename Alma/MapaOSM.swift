@@ -611,7 +611,7 @@ struct LimiteOSM: Equatable {
 /// El techo de un edificio: su planta partida en triángulos (orejas). Sirve para plantas con entrantes (en L, en U); si
 /// la planta viene rota (se cruza), cae a un abanico.
 enum Planta {
-    /// El alto de un edificio sin dato en OpenStreetMap (Decisión 113 del Hub, versión E: la ciudad con edificios altos):
+    /// El alto de un edificio sin dato en OpenStreetMap (Decisión 118 del Hub, versión E: la ciudad con edificios altos):
     /// de 12 a 30 m, siempre el mismo para el mismo edificio (sale de su primer punto en lat/lon redondeado), y si la planta
     /// es chica (< 60 m²) no pasa de 15 m.
     static func altoSinDato(lat: Double, lon: Double, area: Double) -> Double {
