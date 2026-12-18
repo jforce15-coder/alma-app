@@ -7,6 +7,10 @@ import Foundation
 /// antes de «Empezar», y el Hub vuelve a revisar los pasos (tramitePasos_): ninguno lleva claves ni tarjetas. Lo que le toca
 /// a Juan (entrar, pagar, firmar, ir a la cita) queda marcado: ahí Los 4 se detienen y esperan. Se prueba sola:
 /// Pruebas/NavegacionIdeal.
+///
+/// Paso previo (Hub Decisión 124, Juan 18-dic-2026): lo que se saca antes y en otra entidad (los antecedentes de Guatemala
+/// para la nacionalidad española) llega marcado y primero; al «Empezar», Los 4 lo empiezan de inmediato. Aquí solo se lee,
+/// se marca («Paso previo · empieza ya») y se manda tal cual; el Hub lo vuelve a ordenar (tramitePasos_).
 enum TramitePlanReglas {
     static let pasosMax = 10, pasoMax = 160
 
@@ -31,6 +35,8 @@ enum TramitePlanReglas {
         /// oficial · confiable · no_seguro (lo juzga el Hub con la misma regla que SitioSeguroReglas).
         var nivel: String = ""
         var riesgo: String = ""
+        /// Se saca antes y en otra entidad: Los 4 lo empiezan ya, en paralelo (Hub Decisión 124).
+        var previo: Bool = false
     }
 
     struct Plan: Equatable {
@@ -52,7 +58,7 @@ enum TramitePlanReglas {
             let t = String(s(p["t"]).prefix(pasoMax))
             guard t.count >= 4 else { continue }
             pasos.append(Paso(id: pasos.count, texto: t, sitio: s(p["sitio"]), toca: Toca(rawValue: s(p["toca"])) ?? .nadie,
-                              nivel: s(p["nivel"]), riesgo: s(p["riesgo"])))
+                              nivel: s(p["nivel"]), riesgo: s(p["riesgo"]), previo: p["previo"] as? Bool ?? false))
         }
         guard !pasos.isEmpty else { return nil }
         return Plan(que: s(d["que"]), pasos: pasos, oficial: s(d["oficial"]), queSigue: s(d["que_sigue"]), siguiente: pasos.count)
@@ -60,12 +66,16 @@ enum TramitePlanReglas {
 
     /// La marca de un paso, para que Juan vea de dónde sale: «Oficial», «No seguro: …» o nada.
     static func marca(_ p: Paso) -> String {
+        let nivel: String
         switch p.nivel {
-        case "oficial": return "Oficial"
-        case "no_seguro": return "No seguro: te pedirán tu sí antes de abrirlo" + (p.riesgo.isEmpty ? "" : " · " + p.riesgo)
-        default: return ""
+        case "oficial": nivel = "Oficial"
+        case "no_seguro": nivel = "No seguro: te pedirán tu sí antes de abrirlo" + (p.riesgo.isEmpty ? "" : " · " + p.riesgo)
+        default: nivel = ""
         }
+        guard p.previo else { return nivel }
+        return nivel.isEmpty ? marcaPrevio : marcaPrevio + " · " + nivel
     }
+    static let marcaPrevio = "Paso previo · empieza ya"
 
     /// Reescribir un paso. Si queda vacío, se quita. Lo que Juan escribe pierde su marca (el Hub la vuelve a juzgar).
     static func cambiar(_ plan: Plan, id: Int, texto: String) -> Plan {
@@ -105,7 +115,9 @@ enum TramitePlanReglas {
             let t = p.texto.trimmingCharacters(in: .whitespacesAndNewlines)
             guard t.count >= 4 else { continue }
             if pareceSecreto(t) { return nil }
-            pasos.append(["t": String(t.prefix(pasoMax)), "sitio": p.sitio, "toca": p.toca.rawValue])
+            var x = ["t": String(t.prefix(pasoMax)), "sitio": p.sitio, "toca": p.toca.rawValue]
+            if p.previo { x["previo"] = "si" }   // el Hub lo acepta así (tramitePaso_) y lo pone primero
+            pasos.append(x)
         }
         return ["modo": "tarea", "que": String(que.prefix(280)), "pasos": pasos]
     }
