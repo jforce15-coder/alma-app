@@ -99,6 +99,11 @@ revisa(NotifPush.idOrbita("xx123") == nil && NotifPush.idOrbita("mp\"><script>")
        "solo ids del Hub («mp», «es», «ob», «tm» y letras o números): lo demás nunca llega a la página")
 revisa(NotifPush.pregunta(titulo: "Cupos Google") == "¿Qué pasó con «Cupos Google»? Cuéntame qué se hizo y en qué estado quedó."
        && NotifPush.pregunta(titulo: " ").hasPrefix("¿Qué pasó con esto?"), "la pregunta, como la del anillo (con su nombre si lo trae)")
+revisa(NotifPush.pregunta(titulo: "No se pudo").hasPrefix("¿Qué pasó con esto?")
+       && NotifPush.pregunta(titulo: "Cambio listo").hasPrefix("¿Qué pasó con esto?")
+       && NotifPush.pregunta(titulo: "x").hasPrefix("¿Qué pasó con esto?")
+       && NotifPush.pregunta(titulo: "Llamada fallida navegador").hasPrefix("¿Qué pasó con «Llamada fallida navegador»?"),
+       "un título genérico («No se pudo», una letra) no va entre «» (Decisión 127)")
 let js = NotifPush.abrirChatJS(orbita: "mpmpcupos1", texto: "¿Qué pasó con «Cupos \"Google\"»?")
 revisa(js.contains("SANav.chat(o)") && js.contains("\"orbita\":\"mpmpcupos1\"") && js.contains("\\\"Google\\\"") && js.hasSuffix(",30)"),
        "el JavaScript llama a SANav.chat con texto y orbita (en JSON, las comillas escapadas) y reintenta mientras carga")
