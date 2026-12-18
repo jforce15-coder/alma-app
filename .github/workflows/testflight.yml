@@ -1535,6 +1535,26 @@ jobs:
         run: |
           xcrun swiftc Alma/FotosContactos.swift Pruebas/FotosContactos/main.swift -o /tmp/fotos-contactos
           /tmp/fotos-contactos
+      # Mapa de la foto y Foto que habla (Hub specs/2026-12-17-foto-que-habla T2; Juan, 18-dic-2026: «un mapa de los labios,
+      # de los ojos, de la figura y, si tiene cuerpo, una estructura de palitos… para animar la foto de forma rápida»).
+      # Lo que no se puede escribir: red o subir algo desde la Lectura, el Almacén o la Vista (la foto no sale del teléfono);
+      # más de un reloj en la Vista; saltarse «Reducir movimiento»; guardar el mapa en otro lugar que junto a su foto.
+      - name: Probar Foto que habla
+        if: env.SUBIR != 'true'
+        run: |
+          F="Alma/FotoHablaReglas.swift Alma/FotoHablaLectura.swift Alma/FotoHablaAlmacen.swift Alma/FotoHablaVista.swift"
+          if grep -nE 'URLSession|URLRequest|https?://|AlmaHub|Puente|base64EncodedString' $F | grep -vE ':[0-9]+:[[:space:]]*//'; then
+            echo "::error::La foto de perfil y su mapa no salen del teléfono (Perfil de la persona): nada de red en FotoHabla*. Si algún día sube algo, lo decide Juan."; exit 1
+          fi
+          [ "$(grep -c 'TimelineView(' Alma/FotoHablaVista.swift)" = "1" ] && grep -q 'accessibilityReduceMotion' Alma/FotoHablaVista.swift \
+            || { echo "::error file=Alma/FotoHablaVista.swift::Un solo reloj (un TimelineView) y quieta con «Reducir movimiento»."; exit 1; }
+          if grep -rn '"mapa.json"' Alma Clubs | grep -v '^Alma/FotoHablaAlmacen[.]swift:' | grep .; then
+            echo "::error::El mapa vive solo junto a su foto, en FotoHablaAlmacen (se borra con ella)."; exit 1
+          fi
+          grep -q 'isExcludedFromBackup = true' Alma/FotoHablaAlmacen.swift \
+            || { echo "::error file=Alma/FotoHablaAlmacen.swift::La foto y su mapa no van a la copia de iCloud (isExcludedFromBackup)."; exit 1; }
+          xcrun swiftc Alma/FotoHablaReglas.swift Pruebas/FotoHabla/main.swift -o /tmp/foto-habla
+          /tmp/foto-habla
       # Diagnóstico del anillo por Bluetooth (ticket #29, paso 1): el nombre de una persona no sale, «solo teclado» se dice
       # claro, los servicios propios se anotan y el registro cabe en el Hub (recorta lo más viejo). Lógica pura.
       - name: Probar el diagnóstico del anillo
