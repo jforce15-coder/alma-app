@@ -71,7 +71,7 @@ struct ContentView: View {
                 set: { if !$0 { llamadaOculta = true } })
     }
 
-    /// Las pantallas de ContentView que tapan el inicio (Hub Decisión 134, IslaTapada): hojas y pantallas completas. Una nueva
+    /// Las pantallas de ContentView que tapan el inicio (Hub Decisión 142, IslaTapada): hojas y pantallas completas. Una nueva
     /// se agrega aquí; las de otro archivo se anotan en PantallasEncima (Progreso, el Xbox).
     private var pantallasPropias: [Bool] {
         [almaAbierta, salud, diagAnillo, estabilizador, wearables, mapaCamino, tarjetasClub, vocesLocales, spotify, alice, listaAlice,
@@ -98,7 +98,7 @@ struct ContentView: View {
             .statusBarHidden(FranjaReglas.ocultaHora(pedida: horaIsla, enInicio: nav.enInicio, esIpad: UIDevice.current.userInterfaceIdiom == .pad)
                              || AlmaEnIslaReglas.ocultaHora(islaModo, islaAparato) || horaOrdenar)   // Ordenar: Los 4 adentro (escondeHora)
             .onReceive(NotificationCenter.default.publisher(for: .islaHora)) { n in horaIsla = !((n.object as? Bool) ?? true) }
-            // Una pantalla de la app encima del inicio apaga la isla de la página (Hub Decisión 134; Puente.swift, IslaTapada)
+            // Una pantalla de la app encima del inicio apaga la isla de la página (Hub Decisión 142; Puente.swift, IslaTapada)
             .modifier(IslaTapada(web: nav.web, enInicio: nav.enInicio, propias: pantallasPropias))
             // Ordenar va en una hoja: quien la presenta manda en la barra de estado. Vuelve con animación al pasar a afuera.
             .onReceive(NotificationCenter.default.publisher(for: .ordenarHora)) { n in

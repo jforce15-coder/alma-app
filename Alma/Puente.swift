@@ -235,7 +235,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
                 gen.impactOccurred(intensity: CGFloat(g.fuerza))
             }
             if let h = d["hora"] as? Bool { NotificationCenter.default.post(name: .islaHora, object: h) }
-            if (d["tapada"] as? String) == "?", m.frameInfo.isMainFrame { NotificationCenter.default.post(name: .islaPreguntaTapada, object: nil) }   // Hub Decisión 134
+            if (d["tapada"] as? String) == "?", m.frameInfo.isMainFrame { NotificationCenter.default.post(name: .islaPreguntaTapada, object: nil) }   // Hub Decisión 142
         case "sesiones":   // Los 4 → «Sesiones de los 4» (SesionesVista.swift): las cuatro pestañas de agente, pantalla nativa
             // toque = 1: los tocaron en la barra o en la isla; ContentView decide con Los4ToqueReglas.destino (quietos → la
             // Pregunta de Los 4). Sin toque (un botón «Sesiones» explícito), siempre sus pestañas.
@@ -602,12 +602,12 @@ final class PuenteDebil: NSObject, WKScriptMessageHandler {
 extension Notification.Name {
     /// La página de inicio pide esconder (false) o mostrar (true) la hora de iOS: Los 4 en la isla (FranjaReglas.ocultaHora).
     static let islaHora = Notification.Name("alma.isla.hora")
-    /// La página del inicio cargó y pregunta si está tapada (Hub Decisión 134): IslaTapada le vuelve a decir el valor actual.
+    /// La página del inicio cargó y pregunta si está tapada (Hub Decisión 142): IslaTapada le vuelve a decir el valor actual.
     static let islaPreguntaTapada = Notification.Name("alma.isla.preguntaTapada")
 }
 
 /// Las pantallas de la app que tapan el inicio y no viven en ContentView (Progreso, el Xbox): cada una se anota al abrirse y
-/// se borra al cerrarse (Hub Decisión 134). Una sola fuente de verdad junto con las de ContentView (FranjaReglas.encima).
+/// se borra al cerrarse (Hub Decisión 142). Una sola fuente de verdad junto con las de ContentView (FranjaReglas.encima).
 final class PantallasEncima: ObservableObject {
     static let shared = PantallasEncima()
     @Published private(set) var otras: Set<String> = []
@@ -616,7 +616,7 @@ final class PantallasEncima: ObservableObject {
     }
 }
 
-/// La isla de la página, tapada (Puente «isla», Hub Decisión 134: docs/decisiones/134-o-los-4-o-el-texto.md): mientras una
+/// La isla de la página, tapada (Puente «isla», Hub Decisión 142: docs/decisiones/142-o-los-4-o-el-texto.md): mientras una
 /// pantalla de la app (una hoja, una pantalla de vidrio) está encima del inicio, la página apaga su isla y Los 4 (si no, se
 /// veían borrosos por el vidrio o atrás con la hoja, con la hora de iOS encima); al cerrarse, vuelven y la página manda la
 /// hora otra vez. Sin sondeo: cambia con lo que la app presenta (propias, de ContentView, y PantallasEncima) y se vuelve a
