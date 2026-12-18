@@ -608,6 +608,20 @@ enum OrdenarReglas {
     /// La clave de UserDefaults (solo en este iPhone, como el ritmo de CarpetaReglas).
     static let claveForma = "ordenar_forma"
     static func forma(_ s: String?) -> Forma { s.flatMap { Forma(rawValue: $0) } ?? formaDeFabrica }
+    /// La pantalla de Fotos dice «Categoría» (Juan, 18-dic-2026: «nos muestra las carpetas muy bonito, pero no las ordena»):
+    /// quien se quedó con una forma vieja (Por año y por tipo, de antes del 16-dic) veía tarjetas vacías y sus álbumes iban a
+    /// otra carpeta. Una sola vez, al abrir, pasa a Por categorías; después, lo que elija se respeta.
+    static let clavePasoCategorias = "ordenar_forma_paso_categorias"
+    /// El usuario dijo «Crear álbumes» (UserDefaults): desde entonces cada orden pone al día los álbumes sin volver a preguntar.
+    static let claveAlbumesSi = "ordenar_albumes_si"
+
+    /// Después de «Quitar los álbumes de Alma».
+    static func avisoQuitados(albumes: Int, carpetas: Int) -> String {
+        let a = albumes == 1 ? "1 álbum" : "\(albumes) álbumes"
+        let c = carpetas == 0 ? "" : (carpetas == 1 ? " y 1 carpeta" : " y \(carpetas) carpetas")
+        return "Listo: quité \(a)\(c) de Alma en Fotos. Tus fotos siguen todas en tu fototeca."
+    }
+    static func formaAlAbrir(_ guardada: String?, yaPaso: Bool) -> Forma { yaPaso ? forma(guardada) : .categorias }
 
     static let meses = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
 

@@ -59,6 +59,13 @@ final class CategoriasGuardadas: ObservableObject {
         poner(e)
     }
 
+    /// «Quitar los álbumes de Alma» (OrdenarFotos): ya no hay álbumes que seguir; las categorías se quedan.
+    func albumesQuitados() {
+        var e = estado
+        e.albumes = [:]
+        poner(e)
+    }
+
     // MARK: - Cambiar a mano (T3): la única puerta es CategoriasReglas.aplicar
 
     /// Aplica un cambio a mano. nil si se pudo; si no, el texto de por qué no (nombre vacío, repetido…).
@@ -93,12 +100,11 @@ final class CategoriasGuardadas: ObservableObject {
     /// álbumes ya se armaron alguna vez (Ordenar Por categorías); si no, se arman al ordenar.
     private func alDia(_ acciones: [C.AccionFotos]) {
         guard !acciones.isEmpty, !estado.albumes.isEmpty else { return }
-        // con el nombre completo: el álbum de una subcategoría es «Personas y familia › 2024»
-        let e = estado
-        let nombres = Dictionary(e.categorias.map { ($0.id, C.nombreCompleto($0, e)) }, uniquingKeysWith: { a, _ in a })
+        // cada álbum en su carpeta de ahora y con su nombre (Alma · Categorías › Personas y familia › 2024)
+        let lugares = C.lugaresFotos(estado)
         let guardados = estado.albumes
         Task {
-            let ids = await OrdenarFotos.shared.categoriasEnFotos(acciones, nombres: nombres, guardados: guardados)
+            let ids = await OrdenarFotos.shared.categoriasEnFotos(acciones, lugares: lugares, guardados: guardados)
             self.albumesArmados(ids)
         }
     }

@@ -48,6 +48,7 @@ do {
     for k in 0..<200 { vivas = min(E.maxParticulas, vivas + E.cuantasNacen(vivas: vivas, pedidas: E.particulas(real: E.esReal(k)))) }
     revisa(vivas <= E.maxParticulas, "ni con muchas obras seguidas")
     revisa(E.pixelesPedidos(lado: E.ladoMiniatura) <= E.maxPixeles && E.maxPixeles <= 160, "una miniatura nunca pide más de 160 px (\(Int(E.pixelesPedidos(lado: E.ladoMiniatura))))")
+    revisa(E.pixelesPedidos(lado: E.ladoCarrete) <= 48 && E.rolloMax <= 30, "el carrete pide miniaturas de 48 px como mucho y solo las que caben")
     revisa(E.maxMiniaturas <= 5, "como mucho 5 miniaturas a la vez")
     var guardadas: [String] = []
     for k in 0..<60 where E.esReal(k) { guardadas = E.guardar(guardadas, nueva: "f\(k)") }

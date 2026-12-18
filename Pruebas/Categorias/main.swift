@@ -208,6 +208,22 @@ revisa(C.textoArriba(tdv) == nil, "ninguna queda suelta arriba: las sin fecha vi
 let nueva27 = C.meter(fam + [foto("a9", dia(2027, 1, 2), .personas)], en: dv.estado, todas: true)
 revisa(nueva27.piezas["a9"]?.en == ["fab-personas·2027"] && C.hijas("fab-personas", nueva27).first?.nombre == "2027", "una foto nueva de 2027 cae sola en 2027 (la subcategoría nace)")
 revisa(C.albumes(nueva27).contains { $0.nombre == "Personas y familia › 2027" && $0.ids == ["a9"] }, "y su álbum en Fotos")
+// Álbumes de verdad en Fotos (Juan, 18-dic-2026: «no estamos creando nuevas carpetas ni nuevos álbumes»): anidados como en la app
+let a27 = C.albumes(nueva27).first { $0.id == "fab-personas·2027" }
+revisa(a27?.hoja == "2027" && a27?.ruta == [C.Tramo(id: "fab-personas", nombre: "Personas y familia")], "el álbum del año va dentro de la carpeta de su categoría: Personas y familia › 2027")
+revisa(C.albumes(nueva27).filter { $0.ruta.isEmpty }.allSatisfy { C.hijas($0.id, nueva27).isEmpty }, "una categoría sin subcategorías es un álbum suelto dentro de «Alma · Categorías»")
+let lug = C.lugaresFotos(nueva27)
+revisa(lug["fab-personas"]?.esCarpeta == true && lug["fab-personas·2027"]?.esCarpeta == false, "la categoría dividida es carpeta; su año, álbum")
+let cu = C.cuentaAlbumes(nueva27)
+revisa(cu.carpetas >= 1 && cu.albumes == C.albumes(nueva27).count && cu.fotos == Set(C.albumes(nueva27).flatMap { $0.ids }).count, "antes de crear: cuántos álbumes, carpetas y fotos distintas")
+revisa(C.textoCrear(nueva27).hasPrefix("Crear ") && C.textoCrear(nueva27).contains(" fotos") , "el texto de Crear álbumes")
+// Mover varias de una carpeta a otra, con un solo Deshacer
+let anio27 = "fab-personas·2027"
+let mvv = cambia(.moverVarias(piezas: ["a9"], de: anio27, a: "fab-paisajes"), nueva27)!
+revisa(mvv.estado.piezas["a9"]?.en == ["fab-paisajes"] && mvv.estado.piezas["a9"]?.quien == .tu, "mover varias las saca de la carpeta y las pone en la otra («Tú lo moviste»)")
+revisa(mvv.fotos.contains(.agregar(categoria: "fab-paisajes", ids: ["a9"])) && mvv.fotos.contains(.quitar(categoria: anio27, ids: ["a9"])), "en Fotos: entran al álbum nuevo y salen del viejo (nunca se borran)")
+revisa(rechazo(.moverVarias(piezas: ["a9"], de: anio27, a: anio27), nueva27) == .mismaCategoria, "a la misma carpeta: no")
+revisa(rechazo(.moverVarias(piezas: ["no-existe"], de: anio27, a: "fab-paisajes"), nueva27) == .noExiste, "sin fotos que mover: no")
 revisa(dv.fotos.contains(.agregar(categoria: "fab-personas·2024", ids: ["a1"])) && dv.fotos.contains(.quitar(categoria: "fab-personas", ids: ["a1", "a2", "a3", "a4"])),
        "en Fotos: entran a los álbumes de su año y salen del de arriba (nunca se borran)")
 revisa(C.deshacer(dv.paso, en: dv.estado).estado == ef, "deshacer la división: todo como antes")

@@ -475,9 +475,17 @@ jobs:
           grep -q 'OrdenarTelefonoAlma()' Alma/IntentsAlma.swift || { echo "::error::Falta el atajo «Ordenar mi teléfono» en AtajosDeAlma."; exit 1; }
           # Forma de ordenar (Juan, 15-dic-2026): se guarda en el iPhone y cada orden la usa; rehacer álbumes nunca borra.
           grep -q 'UserDefaults.standard.set(f.rawValue, forKey: R.claveForma)' Alma/OrdenarFotos.swift && grep -q 'armarAlbumes(fs, forma: fm,' Alma/OrdenarFotos.swift || { echo "::error file=Alma/OrdenarFotos.swift::La Forma de ordenar se guarda en UserDefaults (R.claveForma) y cada orden arma los álbumes con ella (armarAlbumes(fs, forma: fm, …))."; exit 1; }
-          if grep -nE 'deleteAssetCollections|deleteCollectionLists' Alma/Ordenar*.swift; then
-            echo "::error::Cambiar la forma rehace los álbumes de Alma agregando: nunca borra álbumes ni fotos."; exit 1
+          # Álbumes de verdad (Juan, 18-dic-2026: «no estamos creando nuevas carpetas ni nuevos álbumes»): crear pregunta antes
+          # (crearAlbumes solo desde la confirmación de FotosOrdenVista) y deshacer va en UN solo lugar,
+          # OrdenarFotos.quitarAlbumesDeAlma (solo lo que Alma armó; iOS confirma), que solo llama la confirmación de la pantalla.
+          [ "$(grep -rn 'deleteAssetCollections(' Alma/ | wc -l | tr -d ' ')" = "1" ] && [ "$(grep -rn 'deleteCollectionLists(' Alma/ | wc -l | tr -d ' ')" = "1" ] \
+            && grep -q 'PHAssetCollectionChangeRequest.deleteAssetCollections(' Alma/OrdenarFotos.swift && grep -q 'PHCollectionListChangeRequest.deleteCollectionLists(' Alma/OrdenarFotos.swift \
+            || { echo "::error file=Alma/OrdenarFotos.swift::Quitar álbumes va en un solo lugar: OrdenarFotos.quitarAlbumesDeAlma (solo lo que Alma armó). Usa esa función, no otra."; exit 1; }
+          if grep -rn 'quitarAlbumesDeAlma()\|crearAlbumes()' Alma/ | grep -v '^Alma/OrdenarFotos.swift:' | grep -v '^Alma/OrdenFotosVista.swift:' | grep -q .; then
+            echo "::error::crearAlbumes() y quitarAlbumesDeAlma() solo los llaman las tarjetas de Ordenar › Fotos (con su pregunta)."; exit 1
           fi
+          [ "$(grep -c 'f.quitarAlbumesDeAlma()' Alma/OrdenFotosVista.swift)" = "1" ] && grep -q 'Button("Crear álbumes") { f.crearAlbumes() }' Alma/OrdenFotosVista.swift \
+            || { echo "::error file=Alma/OrdenFotosVista.swift::Crear álbumes pregunta antes (confirmationDialog con «Crear álbumes») y quitarlos va una sola vez, en su confirmación."; exit 1; }
           # Leer rápido (Juan, 15-dic-2026): PHAssetResource (una consulta lenta por foto) solo en pesoReal, y pesoReal solo
           # desde pesar (pocas fotos y varias a la vez), nunca foto por foto al leer.
           [ "$(grep -c 'PHAssetResource.assetResources' Alma/OrdenarFotos.swift)" = "1" ] && [ "$(grep -c 'pesoReal(' Alma/OrdenarFotos.swift)" = "2" ] || { echo "::error file=Alma/OrdenarFotos.swift::El peso de verdad (PHAssetResource) va solo en pesoReal y solo lo llama pesar: leer usa el peso guardado o OrdenarReglas.pesoEstimado."; exit 1; }
@@ -540,10 +548,11 @@ jobs:
           [ "$n" = "1" ] || { echo "::error file=Alma/OrdenarVista.swift::Un solo bucle de animación en Ordenar: hay $n TimelineView."; exit 1; }
           grep -q 'accessibilityReduceMotion' Alma/OrdenarVista.swift || { echo "::error file=Alma/OrdenarVista.swift::La escena respeta Reducir movimiento (Los 4 quietos que parpadean y una barra)."; exit 1; }
           grep -q 'ER.cuantasNacen(' Alma/OrdenarVista.swift || { echo "::error file=Alma/OrdenarVista.swift::Los puntos de luz nacen con OrdenarEscenaReglas.cuantasNacen (tope maxParticulas)."; exit 1; }
-          # Las miniaturas de la escena: de ladoMiniatura (48 pt, 144 px) y solo las últimas 5 (OrdenarEscenaReglas.guardar).
+          # Las miniaturas de la escena: de ladoMiniatura (48 pt, 144 px) y solo las últimas 5 (OrdenarEscenaReglas.guardar); las del
+          # carrete, de ladoCarrete (16 pt, 48 px) y como mucho rolloMax.
           grep -q 'targetSize: CGSize(width: lado \* 3, height: lado \* 3)' Alma/OrdenarFotos.swift && grep -q 'static let escalaPedido = 3.0' Alma/OrdenarEscenaReglas.swift || { echo "::error file=Alma/OrdenarFotos.swift::MiniaturasFotos pide lado × 3 píxeles y OrdenarEscenaReglas.escalaPedido debe decir lo mismo (la prueba revisa que no pase de 160 px)."; exit 1; }
           grep -q 'ER.guardar(guardadas' Alma/OrdenarVista.swift || { echo "::error file=Alma/OrdenarVista.swift::La escena guarda solo las últimas 5 miniaturas (OrdenarEscenaReglas.guardar)."; exit 1; }
-          otras=$(grep -n 'MiniaturasFotos.shared.pedir(' Alma/OrdenarVista.swift | grep -v 'lado: CGFloat(ER.ladoMiniatura)' | grep -vc 'lado: 110) { imagen = \$0 }' || true)
+          otras=$(grep -n 'MiniaturasFotos.shared.pedir(' Alma/OrdenarVista.swift | grep -v 'lado: CGFloat(ER.ladoMiniatura)' | grep -v 'lado: CGFloat(ER.ladoCarrete)' | grep -vc 'lado: 110) { imagen = \$0 }' || true)
           [ "$otras" = "0" ] || { echo "::error file=Alma/OrdenarVista.swift::En la escena las miniaturas se piden con OrdenarEscenaReglas.ladoMiniatura (144 px como mucho); la única otra es la cuadrícula de Revisar."; exit 1; }
           ! grep -n 'deleteAssets\|PHAssetChangeRequest' Alma/OrdenarVista.swift Alma/OrdenarEscenaReglas.swift || { echo "::error::La escena nunca borra: lo que sobra se aparta a «Para revisar»."; exit 1; }
           xcrun swiftc Alma/OrdenarReglas.swift Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Alma/ProgresoReglas.swift Alma/OrdenarRioReglas.swift Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Alma/OrdenarEscenaReglas.swift Pruebas/OrdenarEscena/main.swift -o /tmp/ordenar-escena

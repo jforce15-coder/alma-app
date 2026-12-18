@@ -379,5 +379,12 @@ revisa(viejoT != nil && viejoT?.palabras == nil, "el índice de antes (sin palab
 var aplT = foto("ap", dia(2026, 1, 1)); R.aplicar(vT, a: &aplT)
 revisa(aplT.palabras?.count == 40, "las palabras del índice se ponen en la foto")
 
+// Una sola vez, la forma vieja pasa a Por categorías (Juan, 18-dic-2026); después se respeta lo que elija
+revisa(R.formaAlAbrir("anioYTipo", yaPaso: false) == .categorias && R.formaAlAbrir(nil, yaPaso: false) == .categorias, "al abrir por primera vez: Por categorías")
+revisa(R.formaAlAbrir("anio", yaPaso: true) == .anio && R.formaAlAbrir(nil, yaPaso: true) == .categorias, "después, la que eligió")
+
+revisa(R.avisoQuitados(albumes: 12, carpetas: 3) == "Listo: quité 12 álbumes y 3 carpetas de Alma en Fotos. Tus fotos siguen todas en tu fototeca.", "quitar los álbumes de Alma dice que las fotos siguen")
+revisa(R.avisoQuitados(albumes: 1, carpetas: 0).hasPrefix("Listo: quité 1 álbum de Alma"), "un solo álbum, sin carpetas")
+
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("Todo bien.")

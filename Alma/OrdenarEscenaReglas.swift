@@ -89,6 +89,10 @@ enum OrdenarEscenaReglas {
     static let maxMiniaturas = 5
     /// El lado que se le pide a MiniaturasFotos (puntos); pide `lado × escalaPedido` píxeles.
     static let ladoMiniatura = 48.0
+    /// Tu carrete (Juan, 18-dic-2026: se veía vacío): tiras de 14 pt con las fotos más nuevas, pedidas de 16 pt (48 px) y
+    /// como mucho las que caben (rolloMax).
+    static let ladoCarrete = 16.0
+    static let rolloMax = 28
     static let escalaPedido = 3.0
     static let maxPixeles = 160.0
     static func pixelesPedidos(lado: Double) -> Double { lado * escalaPedido }
