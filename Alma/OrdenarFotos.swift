@@ -282,6 +282,8 @@ final class OrdenarFotos: ObservableObject {
     /// «Quitar los álbumes de Alma» (deshacer, Juan 18-dic-2026): borra SOLO lo que Alma armó en Fotos (las carpetas y álbumes
     /// que anotó al crearlos, los de sus categorías y las carpetas «Alma · …» con lo de adentro). Nunca una foto: siguen en la
     /// fototeca y en tus otros álbumes. iOS pide su propia confirmación. La llama solo la confirmación de FotosOrdenVista.
+    /// Es la única excepción a «nunca borra» de Ordenar (Juan la pidió el 18-dic-2026): crear, rehacer y ordenar solo agregan.
+    /// Decisión 126 (docs/decisiones/126-quitar-los-albumes-de-alma.md, en Hub-Spacioam)
     func quitarAlbumesDeAlma() {
         guard !paso.trabajando else { return }
         let extra = Array(CategoriasGuardadas.shared.estado.albumes.values)
