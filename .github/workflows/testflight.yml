@@ -1364,6 +1364,10 @@ jobs:
           if grep -nE '[0-9] ?%|barra de progreso' Alma/ProgresoReglas.swift Alma/ProgresoVista.swift; then
             echo "::error::Progreso de cada pedido: la línea de 7 etapas con Los 4, sin porcentajes ni «barra de progreso» (Hub GLOSARIO)."; exit 1
           fi
+          # Nada de GitHub a la vista (Juan, 18-dic-2026; Hub Decisión 141): los cambios van al reporte «Cambios por pedido».
+          if grep -nE '\.prs\b|github\.com|Ver el cambio' Alma/ProgresoVista.swift; then
+            echo "::error file=Alma/ProgresoVista.swift::Progreso: los cambios de GitHub no se ven en la pantalla (Hub Decisión 141); van al reporte «Cambios por pedido» del Centro de mando."; exit 1
+          fi
 
       # El inicio vivo (Hub Decisión 138): salir del inicio lo estaciona vivo y volver lo destapa sin cargar ni repetir la
       # apertura. La lógica pura y lo que no se puede escribir: Navegador decide con InicioVivoReglas y nunca vuelve a cargar el

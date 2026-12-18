@@ -10,7 +10,9 @@ import Foundation
 /// «progreso_lista» con la tabla de etapas, quién de Los 4 hace cada una y la línea de 7 puntos. Aquí solo se lee esa
 /// respuesta, se decide qué punto de la línea va hecho, ahora o por venir, qué fijado sigue vivo (comparando la hora con
 /// su quitar_en, que pone el Hub), a quién le toca en la rotación (el turno sale de la hora: el mismo de la isla del Hub,
-/// js/progreso-isla.js) y qué dice la Actividad en vivo «progreso». Lógica pura, sin iOS: la usan ProgresoVista (la
+/// js/progreso-isla.js) y qué dice la Actividad en vivo «progreso». Por secciones (Juan, 18-dic-2026; Hub Decisión 141): el Hub
+/// manda la sección (trabajando · cola · decision · frenada · lista), el lugar, el turno y lo que se puede hacer ahí mismo;
+/// aquí se filtra, se cuenta y se arma lo que se manda al decidir (ProgresoReglas.cuerpo). Lógica pura, sin iOS: la usan ProgresoVista (la
 /// pantalla), IslaActividades (la Actividad) y la extensión de la isla (IslaAlma); se prueba sola (Pruebas/Progreso).
 enum ProgresoReglas {
 
@@ -48,14 +50,46 @@ enum ProgresoReglas {
         var frase: String
     }
 
+    /// Lo que Juan puede hacer ahí mismo con un pedido que lo espera o está frenado (Hub progresoAccion_, Decisión 141). Se
+    /// contesta por los caminos que ya existen: pruebaElegir, pendienteResponder (pj: o mp:) y pendienteResolver.
+    struct Accion: Equatable {
+        struct Grupo: Equatable {
+            var grupo: String
+            var titulo: String
+            var opciones: [(k: String, t: String)]
+            static func == (a: Grupo, b: Grupo) -> Bool { a.grupo == b.grupo && a.titulo == b.titulo && a.opciones.map { $0.k } == b.opciones.map { $0.k } && a.opciones.map { $0.t } == b.opciones.map { $0.t } }
+        }
+        /// elegir · opciones · texto · hecho · esfera · reintentar
+        var tipo: String
+        var pregunta: String
+        var porque: String
+        var grupos: [Grupo]
+        var opciones: [String]
+        var recomendada: String
+        var id: String
+        var proyectoId: String
+        var prueba: String
+        var pasos: [String]
+        var url: String
+    }
+
     struct Pedido: Equatable, Identifiable {
         var id: String
         var nombre: String
         var corto: String
         var etapa: Etapa
         var log: [Paso]
+        /// Los cambios de GitHub: solo llegan al reporte «Cambios por pedido» (Hub, cambios: true); la pantalla no los muestra.
         var prs: [String]
         var fijado: Bool
+        /// La sección (Hub progresoGrupo_): trabajando · cola · decision · frenada · lista.
+        var grupo: String = "trabajando"
+        /// El lugar de lo que trabaja (1, 2, 3…) y el turno de la cola (1 = entra al siguiente lugar libre); 0 si no aplica.
+        var lugar: Int = 0
+        var turno: Int = 0
+        /// Por qué está frenada.
+        var motivo: String = ""
+        var accion: Accion? = nil
     }
 
     struct Fijado: Equatable {
@@ -74,6 +108,19 @@ enum ProgresoReglas {
         var rolDe: [String: String]
         var nombreDe: [String: String]
         var max: Int
+        /// Las secciones en su orden y los lugares de trabajo a la vez (los manda el Hub).
+        var grupos: [String] = ProgresoReglas.gruposFabrica
+        var lugares: Int = 3
+    }
+
+    /// Las secciones, por si un Hub viejo no las manda (el orden de PROGRESO_GRUPOS_).
+    static let gruposFabrica = ["trabajando", "cola", "decision", "frenada", "lista"]
+    /// El nombre de cada sección y de su filtro (cuál va en cuál lo decide el Hub).
+    static func seccion(_ g: String) -> String {
+        ["trabajando": "Trabajando ahora", "cola": "En cola", "decision": "Te espera", "frenada": "Frenadas", "lista": "Listas"][g] ?? g
+    }
+    static func filtroNombre(_ g: String) -> String {
+        ["todas": "Todas", "trabajando": "Trabajando", "cola": "En cola", "decision": "Te espera", "frenada": "Frenadas", "lista": "Listas"][g] ?? g
     }
 
     private static func texto(_ d: [String: Any], _ k: String) -> String { d[k] as? String ?? "" }
@@ -91,6 +138,19 @@ enum ProgresoReglas {
                      frase: texto(d, "frase"), hecho: d["hecho"] as? Bool ?? false, desvio: d["desvio"] as? Bool ?? false)
     }
 
+    static func accion(_ d: [String: Any]?) -> Accion? {
+        guard let d, !texto(d, "tipo").isEmpty else { return nil }
+        let gs: [Accion.Grupo] = (d["grupos"] as? [[String: Any]] ?? []).compactMap { g -> Accion.Grupo? in
+            let ops = (g["opciones"] as? [[String: Any]] ?? []).map { (k: texto($0, "k"), t: texto($0, "t")) }.filter { !$0.k.isEmpty }
+            return texto(g, "grupo").isEmpty || ops.isEmpty ? nil : Accion.Grupo(grupo: texto(g, "grupo"), titulo: texto(g, "titulo"), opciones: ops)
+        }
+        let url = texto(d, "url")
+        return Accion(tipo: texto(d, "tipo"), pregunta: texto(d, "pregunta"), porque: texto(d, "porque"), grupos: gs,
+                      opciones: (d["opciones"] as? [String] ?? []).filter { !$0.isEmpty }, recomendada: texto(d, "recomendada"),
+                      id: texto(d, "id"), proyectoId: texto(d, "proyecto_id"), prueba: texto(d, "prueba"),
+                      pasos: d["pasos"] as? [String] ?? [], url: url.hasPrefix("https://") ? url : "")
+    }
+
     /// La respuesta de «progreso_lista» (o nil si no sirve).
     static func leer(_ j: [String: Any]?) -> Lista? {
         guard let j, j["ok"] as? Bool == true else { return nil }
@@ -100,8 +160,11 @@ enum ProgresoReglas {
                 guard let ts = fecha(numero(x, "ts")) else { return nil }
                 return Paso(k: texto(x, "k"), t: texto(x, "t"), ts: ts, frase: texto(x, "frase"))
             }
+            let g = texto(p, "grupo")
             return Pedido(id: texto(p, "id"), nombre: texto(p, "nombre"), corto: texto(p, "corto"), etapa: e, log: log,
-                          prs: (p["prs"] as? [String] ?? []).filter { $0.hasPrefix("https://github.com/") }, fijado: p["fijado"] as? Bool ?? false)
+                          prs: (p["prs"] as? [String] ?? []).filter { $0.hasPrefix("https://github.com/") }, fijado: p["fijado"] as? Bool ?? false,
+                          grupo: gruposFabrica.contains(g) ? g : grupoSinHub(e), lugar: Int(numero(p, "lugar")), turno: Int(numero(p, "turno")),
+                          motivo: texto(p, "motivo"), accion: accion(p["accion"] as? [String: Any]))
         }
         let fij: [Fijado] = (j["fijados"] as? [[String: Any]] ?? []).compactMap { f in
             guard let e = etapa(f["etapa"] as? [String: Any]), !texto(f, "id").isEmpty else { return nil }
@@ -110,7 +173,66 @@ enum ProgresoReglas {
         var rolDe: [String: String] = [:], nombreDe: [String: String] = [:]
         for x in j["etapas"] as? [[String: Any]] ?? [] { rolDe[texto(x, "k")] = texto(x, "rol"); nombreDe[texto(x, "k")] = texto(x, "t") }
         let linea = (j["linea"] as? [String] ?? []).prefix(7)
-        return Lista(pedidos: peds, fijados: fij, linea: Array(linea), rolDe: rolDe, nombreDe: nombreDe, max: Int(numero(j, "max")))
+        let gs = (j["grupos"] as? [String] ?? []).filter { gruposFabrica.contains($0) }
+        let lug = Int(numero(j, "lugares"))
+        return Lista(pedidos: peds, fijados: fij, linea: Array(linea), rolDe: rolDe, nombreDe: nombreDe, max: Int(numero(j, "max")),
+                     grupos: gs.isEmpty ? gruposFabrica : gs, lugares: lug > 0 ? lug : 3)
+    }
+
+    /// Un Hub viejo (sin «grupo»): la sección sale solo del tono de la etapa, sin cola (lo de la cola lo sabe el Hub).
+    static func grupoSinHub(_ e: Etapa) -> String {
+        e.tono == "decision" ? "decision" : e.tono == "detenido" ? "frenada" : e.hecho ? "lista" : "trabajando"
+    }
+
+    // MARK: - Las secciones y los filtros (Hub Decisión 141)
+
+    /// Las secciones que se ven con un filtro («todas» o una sección), con sus pedidos en el orden del Hub. Con «todas», las
+    /// vacías no salen, salvo «trabajando» (para ver sus lugares libres); con un filtro, sale esa aunque esté vacía.
+    static func secciones(_ l: Lista, filtro: String) -> [(grupo: String, pedidos: [Pedido])] {
+        l.grupos.compactMap { g -> (grupo: String, pedidos: [Pedido])? in
+            guard filtro == "todas" || filtro == g else { return nil }
+            let ps = l.pedidos.filter { $0.grupo == g }
+            if ps.isEmpty && filtro == "todas" && g != "trabajando" { return nil }
+            return (g, ps)
+        }
+    }
+    /// Cuántos hay en cada sección (para los filtros y el resumen de arriba).
+    static func cuenta(_ l: Lista) -> [String: Int] {
+        var n: [String: Int] = [:]
+        for g in l.grupos { n[g] = 0 }
+        for p in l.pedidos { n[p.grupo, default: 0] += 1 }
+        return n
+    }
+    /// «3 de 3 lugares trabajando · 4 en cola · 2 te esperan»
+    static func resumen(_ l: Lista) -> String {
+        let n = cuenta(l), t = n["trabajando"] ?? 0, c = n["cola"] ?? 0, d = n["decision"] ?? 0
+        var s = t <= l.lugares ? "\(t) de \(l.lugares) lugares trabajando" : "\(t) trabajando"
+        s += " · \(c) en cola"
+        if d > 0 { s += d == 1 ? " · 1 te espera" : " · \(d) te esperan" }
+        return s
+    }
+    /// Los lugares libres que se dibujan debajo de lo que trabaja.
+    static func libres(_ l: Lista) -> Int { Swift.max(0, l.lugares - (cuenta(l)["trabajando"] ?? 0)) }
+
+    /// Lo que se le manda al Hub al decidir ahí mismo (o nil si falta algo). eleccion: la letra (elegir), la opción
+    /// (opciones), el texto (texto) o vacío («Ya lo hice»). grupo: el de la letra en elegir.
+    static func cuerpo(_ a: Accion, eleccion: String, grupo: String = "") -> [String: Any]? {
+        let e = eleccion.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch a.tipo {
+        case "elegir":
+            guard !a.proyectoId.isEmpty, !e.isEmpty else { return nil }
+            let g = grupo.isEmpty ? (a.grupos.first?.grupo ?? "") : grupo
+            guard a.grupos.contains(where: { $0.grupo == g && $0.opciones.contains { $0.k == e } }) else { return nil }
+            return ["action": "pruebaElegir", "proyecto_id": a.proyectoId, "grupo": g, "opcion": e]
+        case "opciones", "texto":
+            guard !a.id.isEmpty, !e.isEmpty else { return nil }
+            return ["action": "pendienteResponder", "id": a.id, "texto": String(e.prefix(1500)), "canal": "app"]
+        case "hecho":
+            guard !a.id.isEmpty else { return nil }
+            return ["action": "pendienteResolver", "id": a.id]
+        default:
+            return nil
+        }
     }
 
     // MARK: - Los fijados en la isla

@@ -100,6 +100,21 @@ final class ProgresoPedidos: ObservableObject {
         }
     }
 
+    /// Decidir ahí mismo (Hub Decisión 141): manda lo que armó ProgresoReglas.cuerpo (pruebaElegir, pendienteResponder o
+    /// pendienteResolver, los caminos de siempre) y, al guardarse, trae la lista otra vez.
+    func actuar(_ cuerpo: [String: Any], _ fin: @escaping (Bool, String?) -> Void) {
+        hub(cuerpo) { [weak self] j in
+            let ok = j?["ok"] as? Bool == true
+            fin(ok, ok ? nil : (j?["error"] as? String) ?? "No pude guardarlo. Inténtalo otra vez.")
+            if ok { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.cargar() } }
+        }
+    }
+
+    /// Reintentar un video atorado del Estudio (progreso_reintentar).
+    func reintentar(_ id: String, _ fin: @escaping (Bool, String?) -> Void) {
+        actuar(["action": "progreso_reintentar", "id": id], fin)
+    }
+
     /// Un toque en la isla o un enlace con id: si ya está en tu app, cuenta como revisado y se quita de la isla. Con la app
     /// recién abierta los fijados todavía no llegaron: se revisa cuando lleguen.
     func abrir(_ id: String?) {
@@ -146,50 +161,40 @@ struct ProgresoHoja: ViewModifier {
     }
 }
 
-/// La pantalla (alma://progreso): Los 4 y lo que hace cada uno arriba; abajo cada pedido con su línea y su botón Fijar.
+/// La pantalla (alma://progreso), por secciones (Juan, 18-dic-2026; eligió B · Secciones; Hub Decisión 141): arriba el
+/// resumen y los filtros (filtran de verdad); luego «Trabajando ahora» con sus lugares, «En cola» con su turno, «Te espera»,
+/// «Frenadas» con su motivo y «Listas», cada cabecera fija al bajar. Al tocar un pedido, su hoja deja decidir ahí mismo.
+/// La sección, el lugar, el turno y lo que se puede hacer los manda el Hub; nada de GitHub a la vista (va al reporte
+/// «Cambios por pedido» del Centro de mando).
 struct ProgresoVista: View {
     var abrir: String?
     @ObservedObject private var p = ProgresoPedidos.shared
     @Environment(\.dismiss) private var cerrar
     @Environment(\.colorScheme) private var esquema
-    @State private var abierto: String? = nil
+    @State private var filtro = "todas"
+    @State private var detalle: P.Pedido? = nil
+    @State private var abrirPendiente: String? = nil
     private let reloj = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 
+    private typealias P = ProgresoReglas
     private var fondo: UInt32 { esquema == .dark ? TemaReglas.avisoOscuro : TemaReglas.fondo }
 
     var body: some View {
         let t = Tema.tintas(sobre: fondo)
         NavigationStack {
-            ScrollViewReader { lector in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        leyenda(t)
-                        if let a = p.aviso {
-                            Text(a).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.acento)
-                        }
-                        if let l = p.lista {
-                            if l.pedidos.isEmpty {
-                                Text("No hay pedidos en camino.").font(Tema.letra(TemaReglas.cuerpo)).foregroundStyle(t.suave).padding(.top, 24)
-                            }
-                            ForEach(l.pedidos) { x in
-                                FilaProgreso(x: x, linea: P.lineaRoles(l), abierta: abierto == x.id, max: l.max,
-                                             fijados: l.fijados.count, fondo: fondo) {
-                                    withAnimation(.easeInOut(duration: 0.25)) { abierto = abierto == x.id ? nil : x.id }
-                                } fijar: { si in p.fijar(x.id, si) }
-                                .id(x.id)
-                            }
-                        } else if p.cargando {
-                            ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
-                        }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8, pinnedViews: [.sectionHeaders]) {
+                    if let a = p.aviso {
+                        Text(a).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.acento)
                     }
-                    .padding(16)
-                }
-                .onChange(of: p.lista?.pedidos.count ?? 0) { _, _ in
-                    if let id = abrir, p.lista?.pedidos.contains(where: { $0.id == id }) == true {
-                        abierto = id
-                        withAnimation { lector.scrollTo(id, anchor: .center) }
+                    if let l = p.lista {
+                        Section { contenido(l, t) } header: { cabecera(l, t) }
+                    } else if p.cargando {
+                        ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
             }
             .background(Tema.color(fondo).ignoresSafeArea())
             .navigationTitle("Progreso de cada pedido")
@@ -200,133 +205,355 @@ struct ProgresoVista: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) { Button("Listo") { cerrar() } }
             }
+            .sheet(item: $detalle) { x in
+                ProgresoDetalle(id: x.id, fondo: fondo).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+            }
         }
-        .onAppear { p.abrir(abrir); p.cargar() }
+        .onAppear { abrirPendiente = abrir; p.abrir(abrir); p.cargar() }
         .onReceive(reloj) { _ in p.cargar() }
+        .onChange(of: p.lista?.pedidos.count ?? 0) { _, _ in
+            if let id = abrirPendiente, let x = p.lista?.pedidos.first(where: { $0.id == id }) { abrirPendiente = nil; detalle = x }
+        }
     }
 
-    private typealias P = ProgresoReglas
-
-    /// Los 4 y lo que hace cada uno (la misma leyenda que alma/progreso.html).
-    private func leyenda(_ t: Tema.Tintas) -> some View {
-        let hace = ["recibe, analiza y te pregunta", "construye", "une y lo lleva a tu app", "prueba y repara"]
-        return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 10) {
-            ForEach(Array(SesionesReglas.Rol.allCases.enumerated()), id: \.offset) { i, r in
-                HStack(spacing: 8) {
-                    PuntoProgreso(i: i, lado: 26, vivo: false, claro: esquema != .dark)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(r.nombre).font(Tema.letra(TemaReglas.etiqueta, .seminegrita)).foregroundStyle(t.principal)
-                        Text(hace[i]).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave).lineLimit(2)
+    /// El resumen y los filtros: se quedan arriba al bajar.
+    private func cabecera(_ l: P.Lista, _ t: Tema.Tintas) -> some View {
+        let n = P.cuenta(l)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(P.resumen(l)).font(Tema.letra(TemaReglas.nota, .seminegrita)).foregroundStyle(t.suave)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(["todas"] + l.grupos, id: \.self) { g in
+                        let si = filtro == g
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) { filtro = (si && g != "todas") ? "todas" : g }
+                        } label: {
+                            HStack(spacing: 5) {
+                                if g != "todas" { Circle().fill(color(g, t)).frame(width: 7, height: 7) }
+                                Text(P.filtroNombre(g)).font(Tema.letra(TemaReglas.nota, .seminegrita))
+                                Text("\(g == "todas" ? l.pedidos.count : n[g] ?? 0)").font(Tema.letra(TemaReglas.nota, .negrita))
+                            }
+                            .padding(.horizontal, 12).frame(minHeight: 36)
+                            .foregroundStyle(si ? Tema.color(fondo) : t.principal)
+                            .background(Capsule().fill(si ? t.principal : Tema.color(tarjeta)))
+                            .overlay(Capsule().stroke(t.suave.opacity(si ? 0 : 0.25), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(si ? .isSelected : [])
                     }
                 }
             }
         }
-        .accessibilityElement(children: .combine)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tema.color(fondo))
+    }
+
+    @ViewBuilder private func contenido(_ l: P.Lista, _ t: Tema.Tintas) -> some View {
+        if l.pedidos.isEmpty {
+            Text("Nada en curso. Cuando me pidas algo, aquí ves en qué va.").font(Tema.letra(TemaReglas.cuerpo)).foregroundStyle(t.suave).padding(.top, 24)
+        }
+        ForEach(P.secciones(l, filtro: filtro), id: \.grupo) { s in
+            HStack {
+                Text(P.seccion(s.grupo).uppercased()).font(Tema.letra(TemaReglas.etiqueta, .negrita)).tracking(1.2).foregroundStyle(s.grupo == "cola" ? t.suave : color(s.grupo, t))
+                Spacer()
+                Text(s.grupo == "trabajando" && s.pedidos.count <= l.lugares ? "\(s.pedidos.count) de \(l.lugares) lugares" : "\(s.pedidos.count)")
+                    .font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave)
+            }
+            .padding(.top, 12).padding(.horizontal, 2)
+            if s.pedidos.isEmpty {
+                vacio(vacioDe(s.grupo), t)
+            }
+            ForEach(s.pedidos) { x in
+                FilaProgreso(x: x, linea: P.lineaRoles(l), fondo: fondo, tarjeta: tarjeta, color: color(x.grupo, t)) { detalle = x }
+            }
+            if s.grupo == "trabajando" {
+                ForEach(0 ..< P.libres(l), id: \.self) { k in
+                    vacio("Lugar \(s.pedidos.count + k + 1) libre" + ((P.cuenta(l)["cola"] ?? 0) > 0 ? ": entra el turno 1 de la cola" : ""), t)
+                }
+            }
+        }
+    }
+
+    private func vacio(_ s: String, _ t: Tema.Tintas) -> some View {
+        Text(s).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave).frame(maxWidth: .infinity).padding(12)
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(t.suave.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+    }
+    private func vacioDe(_ g: String) -> String {
+        ["trabajando": "Nadie trabaja ahora", "cola": "No hay nada en cola", "decision": "Nada te espera: todo sigue solo", "frenada": "Nada frenado", "lista": "Nada listo todavía"][g] ?? ""
+    }
+    private var tarjeta: UInt32 { fondo == TemaReglas.fondo ? 0xFFFFFF : 0x2A2928 }
+    /// El color de cada sección (lila te espera, rojo frenada, verde lista; lo que trabaja con el acento).
+    private func color(_ g: String, _ t: Tema.Tintas) -> Color {
+        switch g {
+        case "decision": return Tema.acento(0x5E4B8B, sobre: fondo)
+        case "frenada": return Tema.acento(0xB03A2E, sobre: fondo)
+        case "lista": return Tema.acento(0x3D6B52, sobre: fondo)
+        case "cola": return t.suave
+        default: return t.acento
+        }
     }
 }
 
-/// Un pedido: su nombre, la etapa de ahora (quién y qué), la línea de 7 puntos y el botón Fijar. Al tocarlo, su historia
-/// con la hora de cada etapa y los enlaces a sus cambios.
+/// Un pedido en su sección: su chispa (o su turno en la cola), el nombre, qué pasa y su botón (Decidir, Turno…). Los que
+/// trabajan llevan su línea de 7 puntos con Los 4.
 private struct FilaProgreso: View {
     let x: ProgresoReglas.Pedido
     let linea: [Int]
-    let abierta: Bool
-    let max: Int
-    let fijados: Int
     let fondo: UInt32
+    let tarjeta: UInt32
+    let color: Color
     let tocar: () -> Void
-    let fijar: (Bool) -> Void
     @Environment(\.colorScheme) private var esquema
 
     private func rol(_ i: Int) -> Int { i >= 0 && i < linea.count ? Swift.max(0, Swift.min(3, linea[i])) : 0 }
+    private var sub: String {
+        let e = x.etapa
+        switch x.grupo {
+        case "trabajando": return "\(e.quien) · \(e.t)" + (e.frase.isEmpty ? "" : " · \(e.frase)")
+        case "cola": return "Turno \(x.turno)" + (x.turno == 1 ? " · entra al siguiente lugar libre" : "")
+        case "decision": return x.accion?.pregunta.isEmpty == false ? x.accion!.pregunta : e.frase
+        case "frenada": return x.motivo.isEmpty ? e.frase : x.motivo
+        default: return e.frase
+        }
+    }
+    private var boton: String {
+        switch x.grupo {
+        case "decision": return x.accion?.tipo == "esfera" ? "Ver" : "Decidir"
+        case "frenada": return x.accion?.tipo == "hecho" ? "Destrabar" : x.accion?.tipo == "reintentar" ? "Reintentar" : "Ver por qué"
+        case "cola": return "Turno \(x.turno)"
+        case "lista": return "Listo"
+        default: return ""
+        }
+    }
+
+    var body: some View {
+        let t = Tema.tintas(sobre: fondo), quien = ProgresoReglas.rolIndice(x.etapa.rol), lila = x.grupo == "decision"
+        Button(action: tocar) {
+            HStack(spacing: 10) {
+                if x.grupo == "cola" {
+                    Text("\(x.turno)").font(Tema.letra(TemaReglas.nota, .negrita)).foregroundStyle(t.suave)
+                        .frame(width: 28, height: 28).background(Circle().fill(t.suave.opacity(0.12)))
+                } else {
+                    PuntoProgreso(i: quien, lado: 28, vivo: x.grupo == "trabajando", claro: esquema != .dark)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(x.nombre.isEmpty ? x.corto : x.nombre).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(t.principal).lineLimit(1)
+                    Text(sub).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave).lineLimit(1)
+                    if x.grupo == "trabajando" { pista }
+                }
+                Spacer(minLength: 4)
+                if !boton.isEmpty {
+                    Text(boton).font(Tema.letra(TemaReglas.nota, .negrita))
+                        .foregroundStyle(lila ? Color.white : color)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Capsule().fill(lila ? color : color.opacity(0.12)))
+                }
+            }
+            .padding(12)
+            .frame(minHeight: 60)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(lila ? color.opacity(0.1) : Tema.color(tarjeta)))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(lila ? color.opacity(0.3) : t.suave.opacity(0.15), lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(x.nombre). \(ProgresoReglas.seccion(x.grupo)). \(sub)")
+    }
+
+    /// Los 7 puntos, chicos: los que pasaron, quietos; el de ahora, moviéndose; los que vienen, un aro tenue.
+    private var pista: some View {
+        let e = x.etapa, q = ProgresoReglas.puntos(n: e.n, hecho: e.hecho, desvio: e.desvio), quien = ProgresoReglas.rolIndice(e.rol)
+        return HStack(spacing: 0) {
+            ForEach(0 ..< 7, id: \.self) { i in
+                Group {
+                    switch q[i] {
+                    case .hecho: PuntoProgreso(i: rol(i), lado: 12, vivo: false, claro: esquema != .dark)
+                    case .ahora: PuntoProgreso(i: quien, lado: 22, vivo: true, claro: esquema != .dark)
+                    case .futuro: Circle().stroke(Tema.color(LosCuatroIsla.claros[rol(i)]), lineWidth: 1.5).frame(width: 8, height: 8)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 24)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// La hoja de un pedido: lo que se necesita de ti y la acción ahí mismo (elegir, tocar una opción, responder, «Ya lo hice»,
+/// reintentar), su historia con la hora y Fijar en la Isla. Sin enlaces de GitHub (Hub Decisión 141).
+private struct ProgresoDetalle: View {
+    let id: String
+    let fondo: UInt32
+    @ObservedObject private var p = ProgresoPedidos.shared
+    @Environment(\.dismiss) private var cerrar
+    @Environment(\.colorScheme) private var esquema
+    @State private var elegida: String? = nil
+    @State private var texto = ""
+    @State private var enviando = false
+    @State private var listo: String? = nil
+    /// El pedido como estaba al abrir la hoja: si al decidir cambia de sección, la hoja no salta.
+    @State private var fijo: ProgresoReglas.Pedido? = nil
+
+    private var x: ProgresoReglas.Pedido? { fijo ?? p.lista?.pedidos.first { $0.id == id } }
 
     var body: some View {
         let t = Tema.tintas(sobre: fondo)
-        let e = x.etapa, quien = ProgresoReglas.rolIndice(e.rol)
-        let acento = e.tono == "decision" ? TemaReglas.coral : LosCuatroIsla.colores[quien]
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(x.nombre.isEmpty ? x.corto : x.nombre).font(Tema.letra(TemaReglas.subtitulo)).foregroundStyle(t.principal).lineLimit(2)
-                    Text("\(e.quien) · \(e.t)").font(Tema.letra(TemaReglas.nota, .seminegrita)).foregroundStyle(Tema.acento(acento, sobre: fondo))
-                    if !e.frase.isEmpty { Text(e.frase).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave).lineLimit(abierta ? nil : 2) }
-                }
-                Spacer(minLength: 4)
-                Button { fijar(!x.fijado) } label: {
-                    Image(systemName: x.fijado ? "pin.fill" : "pin").font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(x.fijado ? t.acento : t.suave)
-                        .frame(width: 44, height: 44)
-                }
-                .disabled(!x.fijado && fijados >= max && max > 0)
-                .accessibilityLabel(x.fijado ? "Soltar de la Isla" : "Fijar en la Isla")
-            }
-            pista
-            if abierta { historia(t) }
-        }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Tema.color(fondo == TemaReglas.fondo ? 0xFFFFFF : 0x2A2928)))
-        .contentShape(Rectangle())
-        .onTapGesture(perform: tocar)
-        .accessibilityAddTraits(.isButton)
-    }
-
-    /// Los 7 puntos: los que pasaron, quietos; el de ahora, grande y moviéndose; los que vienen, un aro tenue. En un desvío
-    /// (chocó, adaptando, reintentando) el de ahora va abajo, en el lazo.
-    private var pista: some View {
-        let e = x.etapa, q = ProgresoReglas.puntos(n: e.n, hecho: e.hecho, desvio: e.desvio), quien = ProgresoReglas.rolIndice(e.rol)
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 0) {
-                ForEach(0 ..< 7, id: \.self) { i in
-                    Group {
-                        switch q[i] {
-                        case .hecho: PuntoProgreso(i: rol(i), lado: 18, vivo: false, claro: esquema != .dark)
-                        case .ahora: PuntoProgreso(i: quien, lado: 34, vivo: true, claro: esquema != .dark)
-                        case .futuro: Circle().stroke(Tema.color(LosCuatroIsla.claros[rol(i)]), lineWidth: 1.5).frame(width: 10, height: 10)
-                        }
+        ScrollView {
+            if let x {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(x.nombre.isEmpty ? x.corto : x.nombre).font(Tema.letra(TemaReglas.titulo)).foregroundStyle(t.principal)
+                    HStack(spacing: 6) {
+                        PuntoProgreso(i: ProgresoReglas.rolIndice(x.etapa.rol), lado: 20, vivo: x.grupo == "trabajando", claro: esquema != .dark)
+                        Text(estado(x)).font(Tema.letra(TemaReglas.nota, .negrita)).foregroundStyle(t.principal)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 36)
+                    if let a = x.accion, x.grupo == "decision" || x.grupo == "frenada" {
+                        if x.grupo == "frenada" { dato("Por qué", x.motivo.isEmpty ? x.etapa.frase : x.motivo, t) }
+                        accion(a, x, t)
+                    } else {
+                        cuerpo(x, t)
+                    }
+                    if let l = listo {
+                        Text(l).font(Tema.letra(TemaReglas.nota, .seminegrita)).foregroundStyle(Tema.acento(0x3D6B52, sobre: fondo))
+                            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Tema.color(0x3D6B52, 0.12)))
+                    }
+                    historia(x, t)
+                    HStack(spacing: 8) {
+                        if x.accion?.tipo != "elegir" {
+                            Button(x.fijado ? "Soltar de la Isla" : "Fijar en la Isla") { p.fijar(x.id, !x.fijado); fijo = nil }
+                                .buttonStyle(.bordered).clipShape(Capsule())
+                        }
+                        Button("Cerrar") { cerrar() }.buttonStyle(.bordered).clipShape(Capsule())
+                    }
+                    .padding(.top, 6)
                 }
-            }
-            if e.desvio && !e.hecho {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.uturn.backward").font(.system(size: 12, weight: .semibold)).foregroundStyle(Tema.acento(0xF2A93B, sobre: fondo))
-                    PuntoProgreso(i: quien, lado: 28, vivo: true, claro: esquema != .dark)
-                    Text(e.t).font(Tema.letra(TemaReglas.nota, .medio)).foregroundStyle(Tema.acento(0xF2A93B, sobre: fondo))
-                }
-                .padding(.leading, CGFloat(Swift.max(0, e.n)) * 40)
+                .padding(.horizontal, 20).padding(.top, 20)
+                .padding(.bottom, 110)   // lugar para Alma abajo: la roca no tapa los botones
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Etapa \(Swift.min(7, e.n + 1)) de 7: \(e.t), la hace \(e.quien)")
+        .background(Tema.color(fondo).ignoresSafeArea())
     }
 
-    /// La hora en 12 horas como en todo Alma (SesionesReglas.hora12, el SAHora.texto del Hub); otro día, con su fecha.
+    private func estado(_ x: ProgresoReglas.Pedido) -> String {
+        switch x.grupo {
+        case "trabajando": return "Trabajando · lugar \(x.lugar) · \(x.etapa.quien)"
+        case "cola": return "En cola · turno \(x.turno)"
+        case "decision": return "Te espera"
+        case "frenada": return "Frenada"
+        default: return "Lista"
+        }
+    }
+
+    private func dato(_ k: String, _ v: String, _ t: Tema.Tintas) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(k).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave).frame(width: 96, alignment: .leading)
+            Text(v).font(Tema.letra(TemaReglas.cuerpo)).foregroundStyle(t.principal)
+        }
+    }
+
+    @ViewBuilder private func cuerpo(_ x: ProgresoReglas.Pedido, _ t: Tema.Tintas) -> some View {
+        switch x.grupo {
+        case "cola":
+            dato("Su turno", "\(x.turno)", t)
+            dato("Cuándo entra", x.turno == 1 ? "Al siguiente lugar libre" : "Después del turno \(x.turno - 1)", t)
+        case "frenada":
+            dato("Por qué", x.motivo.isEmpty ? x.etapa.frase : x.motivo, t)
+            Text("No necesitas hacer nada: \(x.etapa.quien) lo está viendo.").font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave)
+        default:
+            Text(x.etapa.frase).font(Tema.letra(TemaReglas.cuerpo)).foregroundStyle(t.suave)
+        }
+    }
+
+    @ViewBuilder private func accion(_ a: ProgresoReglas.Accion, _ x: ProgresoReglas.Pedido, _ t: Tema.Tintas) -> some View {
+        let lila = Tema.acento(0x5E4B8B, sobre: fondo)
+        Text(a.pregunta).font(Tema.letra(TemaReglas.subtitulo)).foregroundStyle(t.principal).padding(.top, 4)
+        if !a.porque.isEmpty { Text(a.porque).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave) }
+        switch a.tipo {
+        case "elegir":
+            ForEach(a.grupos, id: \.grupo) { g in
+                if a.grupos.count > 1 && !g.titulo.isEmpty { Text(g.titulo.uppercased()).font(Tema.letra(TemaReglas.etiqueta, .negrita)).foregroundStyle(t.suave) }
+                ForEach(g.opciones, id: \.k) { o in
+                    opcion(letra: o.k, texto: o.t, si: elegida == g.grupo + "·" + o.k, lila: lila, t: t) {
+                        mandar(x, ProgresoReglas.cuerpo(a, eleccion: o.k, grupo: g.grupo), marca: g.grupo + "·" + o.k, listo: "Elegiste la \(o.k). Entra a la cola para construirla.")
+                    }
+                }
+            }
+        case "opciones":
+            ForEach(a.opciones, id: \.self) { o in
+                opcion(letra: nil, texto: o + (o == a.recomendada ? " (la que te recomiendo)" : ""), si: elegida == o, lila: lila, t: t) {
+                    mandar(x, ProgresoReglas.cuerpo(a, eleccion: o), marca: o, listo: "Elegiste «\(o)». Sigo con eso.")
+                }
+            }
+        case "texto":
+            TextField("Escribe tu respuesta", text: $texto, axis: .vertical).lineLimit(3 ... 6).textFieldStyle(.roundedBorder)
+            Button("Responder") { mandar(x, ProgresoReglas.cuerpo(a, eleccion: texto), marca: "texto", listo: "Respondiste. Sigo con eso.") }
+                .buttonStyle(.borderedProminent).tint(lila).clipShape(Capsule()).disabled(enviando || listo != nil)
+        case "hecho":
+            ForEach(Array(a.pasos.enumerated()), id: \.offset) { i, s in
+                Text("\(i + 1). \(s)").font(Tema.letra(TemaReglas.cuerpo)).foregroundStyle(t.principal)
+            }
+            if let u = URL(string: a.url), !a.url.isEmpty { Link("Ir a hacerlo", destination: u).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)) }
+            Button("Ya lo hice") { mandar(x, ProgresoReglas.cuerpo(a, eleccion: ""), marca: "hecho", listo: "Anotado: lo hiciste. Sigo solo.") }
+                .buttonStyle(.borderedProminent).tint(t.principal).clipShape(Capsule()).disabled(enviando || listo != nil)
+        case "reintentar":
+            Button("Reintentar") { p.reintentar(x.id) { ok, r in listo = ok ? "Lo volví a pedir: en 5 a 10 minutos está." : r } }
+                .buttonStyle(.borderedProminent).tint(t.principal).clipShape(Capsule()).disabled(listo != nil)
+        default:
+            Text("Contéstalo en el inicio, en la Esfera de encargo.").font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave)
+        }
+    }
+
+    private func opcion(letra: String?, texto: String, si: Bool, lila: Color, t: Tema.Tintas, _ hacer: @escaping () -> Void) -> some View {
+        Button(action: hacer) {
+            HStack(spacing: 10) {
+                if let letra {
+                    Text(letra).font(Tema.letra(TemaReglas.nota, .negrita)).foregroundStyle(si ? Color.white : t.principal)
+                        .frame(width: 28, height: 28).background(Circle().fill(si ? lila : t.suave.opacity(0.12)))
+                }
+                Text(texto).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(t.principal).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(12).frame(minHeight: 48)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(si ? lila.opacity(0.12) : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(si ? lila : t.suave.opacity(0.25), lineWidth: si ? 1.5 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(enviando || listo != nil)
+        .accessibilityAddTraits(si ? .isSelected : [])
+    }
+
+    /// Se marca al instante; si el Hub no lo guarda, se desmarca y lo dice.
+    private func mandar(_ x: ProgresoReglas.Pedido, _ c: [String: Any]?, marca: String, listo l: String) {
+        guard let c, !enviando else { return }
+        fijo = x; elegida = marca; enviando = true
+        p.actuar(c) { ok, error in
+            enviando = false
+            if ok { listo = l } else { elegida = nil; listo = nil; p.aviso = error }
+        }
+    }
+
+    @ViewBuilder private func historia(_ x: ProgresoReglas.Pedido, _ t: Tema.Tintas) -> some View {
+        if !x.log.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(x.log.reversed().enumerated()), id: \.offset) { _, paso in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(cuando(paso.ts)).font(Tema.letra(TemaReglas.etiqueta)).foregroundStyle(t.suave).lineLimit(1).frame(width: 122, alignment: .leading)
+                        Text(paso.t.isEmpty ? paso.frase : paso.t).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.principal)
+                    }
+                }
+            }
+            .padding(.top, 8)
+        }
+    }
+
+    /// La hora en 12 horas como en todo Alma (SesionesReglas.hora12); otro día, con su fecha.
     private func cuando(_ d: Date) -> String {
         let h = SesionesReglas.hora12(d.timeIntervalSince1970 * 1000)
         guard !Calendar.current.isDateInToday(d) else { return h }
         let f = DateFormatter()
         f.locale = Locale(identifier: "es"); f.setLocalizedDateFormatFromTemplate("d MMM")
         return f.string(from: d) + " · " + h
-    }
-
-    private func historia(_ t: Tema.Tintas) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(x.log.reversed().enumerated()), id: \.offset) { _, paso in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(cuando(paso.ts)).font(Tema.letra(TemaReglas.etiqueta)).foregroundStyle(t.suave).lineLimit(1).frame(width: 122, alignment: .leading)
-                    Text(paso.t.isEmpty ? paso.frase : paso.t).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.principal)
-                }
-            }
-            ForEach(x.prs, id: \.self) { s in
-                if let u = URL(string: s) {
-                    Link(destination: u) {
-                        Label(u.pathComponents.suffix(3).joined(separator: " "), systemImage: "arrow.up.right.square")
-                            .font(Tema.letra(TemaReglas.nota, .medio)).foregroundStyle(t.acento)
-                    }
-                }
-            }
-        }
-        .padding(.top, 4)
     }
 }
 
