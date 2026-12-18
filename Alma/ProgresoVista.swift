@@ -142,6 +142,7 @@ struct ProgresoHoja: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .abrirProgreso)) { n in
                 id = n.userInfo?["id"] as? String; llamadaOculta = true; abierta = true
             }
+            .onChange(of: abierta) { _, a in PantallasEncima.shared.poner("progreso", a) }   // tapa el inicio (Hub Decisión 142, IslaTapada)
     }
 }
 
