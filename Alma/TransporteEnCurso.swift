@@ -22,10 +22,10 @@ final class TransporteEnCurso: NSObject, CLLocationManagerDelegate {
     /// Cambió el transporte: object = el estado para la página ([String: Any]).
     static let cambio = Notification.Name("TransporteEnCurso.cambio")
 
-    private typealias R = TransporteReglas
+    private typealias R = TransporteReglas   // solo para lo de adentro (lo público usa el nombre completo)
     private let clave = "transporte_en_curso"
     private let idAviso = "transporte.fase"
-    private(set) var transporte: R.Transporte?
+    private(set) var transporte: TransporteReglas.Transporte?
     private let gps = CLLocationManager()
     private var muestras: [(Date, Double)] = []
     private var ultimoRecalculo = Date.distantPast
