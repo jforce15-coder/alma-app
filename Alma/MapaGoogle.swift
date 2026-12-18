@@ -14,7 +14,7 @@ enum MapaGoogle {
     static let listo: Bool = !llave.isEmpty && GMSServices.provideAPIKey(llave)
 
     /// La ciudad de un solo color (Juan, 7-dic-2026): el estilo sale de EstiloMapaReglas (los mismos tokens que la 3D).
-    /// Sigue la fase del día (Decisión 116 del Hub): se vuelve a poner cuando la fase cambia.
+    /// Sigue la fase del día (Decisión 118 del Hub): se vuelve a poner cuando la fase cambia.
     static var estilo: String { EstiloMapa.estiloGoogle }
 
     /// Qué tan cerca y qué tan inclinado va el mapa según el medio (caminando se ve más de cerca).

@@ -101,7 +101,7 @@ jobs:
           xcrun swiftc Alma/GuiaCaminoReglas.swift Alma/GuiaPantallaReglas.swift Alma/Guia3DReglas.swift Alma/MapaOSM.swift Alma/FuenteObjetos.swift Pruebas/GuiaCamino/main.swift -o /tmp/guia-camino
           /tmp/guia-camino
 
-      # La Fase del día en la app (Decisión 116 del Hub): el espejo de faseDia() del Hub, con el sol real del lugar, para
+      # La Fase del día en la app (Decisión 118 del Hub): el espejo de faseDia() del Hub, con el sol real del lugar, para
       # que los mapas cambien con la hora igual que la Barra de arriba del inicio. Lógica pura.
       - name: Probar fase del día
         if: env.SUBIR != 'true'
@@ -110,7 +110,7 @@ jobs:
       # El estilo del mapa (Juan, 7-dic-2026, banco «Calle clay»: la ciudad de un solo color, negro mate con brillo suave, como
       # plastilina). EstiloMapaReglas es la única fuente de colores y brillo de la Guía 3D, el minimapa y los mapas de Google y
       # Apple: ningún Guia*.swift ni Mapa*.swift lleva un color suelto. Lógica pura (valores del banco, contraste de la ruta
-      # y su tema por fase del día, Decisión 116 del Hub).
+      # y su tema por fase del día, Decisión 118 del Hub).
       - name: Probar estilo del mapa
         if: env.SUBIR != 'true'
         run: |
