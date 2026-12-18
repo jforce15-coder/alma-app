@@ -9,12 +9,12 @@ enum TeTocaReglas {
 
     /// Lo que necesita el agente de Juan.
     enum Que: String, CaseIterable {
-        case clave, codigo, tarjeta, captcha, acceso, permiso, pago, safari
+        case clave, codigo, tarjeta, captcha, acceso, permiso, pago, safari, llave
         /// Pantallas privadas, dar acceso (una pantalla de «permitir» de un sitio) y la espera del Safari: Juan lo hace en
         /// la pestaña y toca «Listo, sigue».
-        var conListo: Bool { [.clave, .codigo, .tarjeta, .captcha, .acceso, .safari].contains(self) }
+        var conListo: Bool { [.clave, .codigo, .tarjeta, .captcha, .llave, .acceso, .safari].contains(self) }
         /// Las pantallas privadas (las que puede ver la pestaña o contar el Hub como pausa).
-        var privada: Bool { [.clave, .codigo, .tarjeta, .captcha].contains(self) }
+        var privada: Bool { [.clave, .codigo, .tarjeta, .captcha, .llave].contains(self) }
         /// Lo que ve la página (la pestaña o el Hub): las privadas, el pago y dar acceso (EnfoqueReglas.Motivo).
         var dePagina: Bool { EnfoqueReglas.Motivo(rawValue: rawValue) != nil }
     }
@@ -66,7 +66,7 @@ enum TeTocaReglas {
         /// Lo de arriba de la pestaña abierta: qué hacer y cómo seguir.
         var ayuda: String {
             switch que {
-            case .clave, .codigo, .tarjeta, .captcha: return accion + ". Los agentes no miran; cuando termines, toca «Listo, sigue»."
+            case .clave, .codigo, .tarjeta, .captcha, .llave: return accion + ". Los agentes no miran; cuando termines, toca «Listo, sigue»."
             case .acceso: return accion + ". Los agentes nunca lo aceptan por ti; cuando termines, toca «Listo, sigue»."
             case .permiso: return accion + ". Mira la pestaña y dile sí o no."
             case .pago where tarjeta: return accion + ". Si dices sí, la paga la Tarjeta de Alma; si no, no se compra."
@@ -109,7 +109,7 @@ enum TeTocaReglas {
 
     /// Lo más urgente primero: el pago, el permiso, el captcha, dar acceso, luego entrar, el código y la tarjeta; al final,
     /// el Safari.
-    static let orden: [Que] = [.pago, .permiso, .captcha, .acceso, .clave, .codigo, .tarjeta, .safari]
+    static let orden: [Que] = [.pago, .permiso, .captcha, .acceso, .llave, .clave, .codigo, .tarjeta, .safari]
 
     /// El aviso que sale (uno a la vez): el más urgente; con dos iguales, en el orden de Los 4.
     static func primero(_ l: [Agente]) -> Aviso? {

@@ -112,7 +112,7 @@ struct AvisoTeToca: View {
                 Text(motivo.aviso).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(t.principal)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                if motivo != .captcha {
+                if motivo != .captcha && motivo != .llave {   // la llave sigue al cerrar su cuadro (Hub, Decisión 104)
                     Button(action: listo) {
                         Text("Listo").font(Tema.letra(TemaReglas.nota, .negrita)).foregroundStyle(Tema.acento(TemaReglas.coral, sobre: TemaReglas.blanco))
                             .padding(.horizontal, 12).padding(.vertical, 7).background(Capsule().fill(Color.white))

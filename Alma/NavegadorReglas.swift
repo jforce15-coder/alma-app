@@ -116,11 +116,12 @@ enum NavegadorReglas {
         var codigo = false     // autocomplete one-time-code o un campo de código de verificación (OTP, 2FA, SMS)
         var tarjeta = false    // autocomplete cc-* o un campo de tarjeta / CVV
         var captcha = false    // reCAPTCHA, hCaptcha, Turnstile, Arkose o «verifica que eres humano»
+        var llave = false      // una llave o token nuevo a la vista (sk-…, AIza…): la copia Juan (Hub, Decisión 104)
         var enfocado = false   // el campo sensible tiene el cursor (Juan está escribiendo ahí)
     }
 
     enum Motivo: String, Equatable {
-        case clave, codigo, tarjeta, captcha
+        case clave, codigo, tarjeta, captcha, llave
 
         /// El aviso en la pantalla (arriba del navegador).
         var aviso: String {
@@ -129,6 +130,7 @@ enum NavegadorReglas {
             case .codigo: return "Te toca a ti: escribe el código. Alma no mira."
             case .tarjeta: return "Te toca a ti: escribe los datos de la tarjeta. Alma no mira."
             case .captcha: return "Te toca a ti: esta página quiere saber si eres humano."
+            case .llave: return "Te toca a ti: copia tu llave nueva y guárdala en Ajustes › Llaves. Alma no mira."
             }
         }
 
@@ -140,6 +142,7 @@ enum NavegadorReglas {
             case .codigo: que = "un código de verificación"
             case .tarjeta: que = "datos de tarjeta"
             case .captcha: que = "una prueba de «no soy un robot»"
+            case .llave: que = "una llave nueva (API key)"
             }
             return "PAUSA DE PRIVACIDAD: en la página hay " + que + ". No la ves ni la lees, y no se guarda nada de esta pantalla. "
                 + "Dile a Juan en una frase «te toca a ti» (que lo haga él solo) y nunca le pidas que te lo diga en voz alta. "
@@ -152,6 +155,7 @@ enum NavegadorReglas {
     /// ¿Hay que pausar? El captcha manda primero (siempre es de Juan); luego lo que está enfocado; luego lo que está a la vista.
     static func motivo(_ s: Senales) -> Motivo? {
         if s.captcha { return .captcha }
+        if s.llave { return .llave }
         if s.clave { return .clave }
         if s.codigo { return .codigo }
         if s.tarjeta { return .tarjeta }
@@ -159,10 +163,11 @@ enum NavegadorReglas {
     }
 
     /// «Listo» en el aviso: Alma vuelve a ver esa página, aunque el campo siga ahí (ya lleno), hasta que Juan vuelva a poner
-    /// el cursor en un campo sensible o la página cambie. Un captcha a la vista no se libera con «Listo».
+    /// el cursor en un campo sensible o la página cambie. Un captcha o una llave a la vista no se liberan con «Listo»: con la
+    /// llave, sigue cuando Juan cierra su cuadro o cambia de página (Hub, Decisión 104).
     static func pausar(_ s: Senales, liberada: Bool) -> Motivo? {
         guard let m = motivo(s) else { return nil }
-        if m == .captcha { return m }
+        if m == .captcha || m == .llave { return m }
         if liberada && !s.enfocado { return nil }
         return m
     }

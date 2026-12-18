@@ -167,7 +167,7 @@ final class Navegador: NSObject, ObservableObject {
         w.evaluateJavaScript("window.__almaPrivada ? __almaPrivada() : null", in: nil, in: .defaultClient) { [weak self] r in
             guard let self, self.web === w, case .success(let v) = r, let d = v as? [String: Any] else { return }
             let si = { (k: String) in (d[k] as? Bool) ?? ((d[k] as? NSNumber)?.boolValue ?? false) }
-            self.senales = NavegadorReglas.Senales(clave: si("clave"), codigo: si("codigo"), tarjeta: si("tarjeta"), captcha: si("captcha"), enfocado: si("enfocado"))
+            self.senales = NavegadorReglas.Senales(clave: si("clave"), codigo: si("codigo"), tarjeta: si("tarjeta"), captcha: si("captcha"), llave: si("llave"), enfocado: si("enfocado"))
             self.revisarPrivada()
         }
         observaciones = [
@@ -504,7 +504,7 @@ extension Navegador: WKScriptMessageHandler {
         guard m.webView === web else { return }   // solo la pestaña a la vista
         if m.name == "almaPrivada", let d = m.body as? [String: Any] {
             let si = { (k: String) in (d[k] as? Bool) ?? ((d[k] as? NSNumber)?.boolValue ?? false) }
-            senales = NavegadorReglas.Senales(clave: si("clave"), codigo: si("codigo"), tarjeta: si("tarjeta"), captcha: si("captcha"), enfocado: si("enfocado"))
+            senales = NavegadorReglas.Senales(clave: si("clave"), codigo: si("codigo"), tarjeta: si("tarjeta"), captcha: si("captcha"), llave: si("llave"), enfocado: si("enfocado"))
             if senales.enfocado { liberada = nil }   // volvió al campo: otra vez es solo de Juan
             revisarPrivada(); return
         }
@@ -546,6 +546,8 @@ extension Navegador {
   var TARJETA = /(card.?number|cardnumber|cc-?num|cc-?csc|cc-?exp|\bcvv\b|\bcvc\b|\bcsc\b|n[uú]mero de (la )?tarjeta|c[oó]digo de seguridad|fecha de vencimiento)/i;
   var CAPTCHA_SRC = /(recaptcha|hcaptcha|challenges\.cloudflare\.com|turnstile|arkoselabs|funcaptcha|captcha-delivery|px-cloud|px-captcha|geo\.captcha)/i;
   var PAGO_SRC = /(js\.stripe\.com|stripe\.network|braintreegateway|adyen|checkoutshopper|secure\.checkout|paypal\.com\/.*(card|checkout)|mercadopago|recurly|chargify)/i;
+  /* El VALOR de una llave o token (la misma de CUATRO_LLAVE_RE_ del Hub, sin el JWT; Decisión 104): solo dice sí o no. */
+  var LLAVE = /\b(sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|xox[abprs]-[A-Za-z0-9-]{20,})/;
   var HUMANO = /(verify (that )?you are (a )?human|are you a robot|i'?m not a robot|not a robot|no soy un robot|verifica(r)? que (eres|sos) (un )?humano|confirma que (eres|sos) (un )?humano|demuestra que eres humano|press (and|&) hold|mant[eé]n presionado)/i;
   function vis(e) {
     var r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false;
@@ -568,11 +570,12 @@ extension Navegador {
     return '';
   }
   function estado() {
-    var o = { clave: false, codigo: false, tarjeta: false, captcha: false, enfocado: false };
+    var o = { clave: false, codigo: false, tarjeta: false, captcha: false, llave: false, enfocado: false };
     var act = document.activeElement, cajitas = 0;
     var campos = document.querySelectorAll('input,textarea');
     for (var i = 0; i < campos.length; i++) {
       var e = campos[i], t = tipo(e), foco = e === act;
+      if (!o.llave && vis(e) && LLAVE.test(e.value || '')) o.llave = true;   // una llave nueva en un campo (solo el sí/no)
       if (!t && e.tagName === 'INPUT' && e.maxLength === 1 && vis(e)) cajitas++;   // el código en cajitas de una cifra
       if (!t || !(foco || vis(e))) continue;
       o[t] = true; if (foco) o.enfocado = true;
@@ -587,6 +590,7 @@ extension Navegador {
     }
     var cajas = document.querySelectorAll('.g-recaptcha,.h-captcha,.cf-turnstile,#px-captcha,#challenge-form,#challenge-stage,[data-sitekey]');
     for (var k = 0; k < cajas.length; k++) if (vis(cajas[k]) && cajas[k].getAttribute('data-size') !== 'invisible' && !cajas[k].closest('.grecaptcha-badge')) o.captcha = true;
+    if (!o.llave && document.body && LLAVE.test(String(document.body.innerText || '').slice(0, 20000))) o.llave = true;
     if (!o.captcha) {
       var b = document.body ? String(document.body.innerText || '').slice(0, 3000) : '';
       if (HUMANO.test(document.title + ' ' + b)) o.captcha = true;
@@ -595,7 +599,7 @@ extension Navegador {
   }
   window.__almaPrivada = function () {
     var o = estado();
-    o.motivo = o.captcha ? 'captcha' : o.clave ? 'clave' : o.codigo ? 'codigo' : o.tarjeta ? 'tarjeta' : '';
+    o.motivo = o.captcha ? 'captcha' : o.llave ? 'llave' : o.clave ? 'clave' : o.codigo ? 'codigo' : o.tarjeta ? 'tarjeta' : '';
     return o;
   };
   window.__almaPrivadaVigilar = function () {
