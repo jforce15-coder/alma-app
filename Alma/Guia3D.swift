@@ -129,7 +129,7 @@ final class MotorGuia3D: NSObject, ObservableObject, SCNSceneRendererDelegate {
         if clave != lineaClave || nuevoMedio != medio { lineaClave = clave; medio = nuevoMedio; rehacer = true }
         let pr = proy
         candado.unlock()
-        // La fase del día (Decisión 113 del Hub): una vez por minuto, con el sol del lugar donde estás; si cambió, el cielo,
+        // La fase del día (Decisión 116 del Hub): una vez por minuto, con el sol del lugar donde estás; si cambió, el cielo,
         // la niebla y la luz cambian ya y la ciudad se rearma con los colores nuevos.
         let ahora = Date()
         if ultimoChequeo.map({ ahora.timeIntervalSince($0) >= 60 }) ?? true {

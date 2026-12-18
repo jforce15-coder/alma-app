@@ -1,4 +1,4 @@
-// Pruebas del estilo del mapa (Alma/EstiloMapaReglas.swift) y su tema por fase del día (Decisión 113 del Hub): los valores del banco que eligió Juan (7-dic-2026: negro,
+// Pruebas del estilo del mapa (Alma/EstiloMapaReglas.swift) y su tema por fase del día (Decisión 116 del Hub): los valores del banco que eligió Juan (7-dic-2026: negro,
 // brillo suave), las mezclas, el contraste de la ruta azul y el estilo de Google. Corren solas, sin iOS:
 //   swiftc Alma/FaseDiaReglas.swift Alma/EstiloMapaReglas.swift Pruebas/EstiloMapa/main.swift -o /tmp/estilo-mapa && /tmp/estilo-mapa
 // Las corre el robot en cada PR (testflight.yml, «Probar estilo del mapa»).

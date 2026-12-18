@@ -32,7 +32,7 @@ struct MapaCaminoVista: View {
     /// La vista que elegiste, una para vertical y otra para acostado (nil = la de por defecto).
     @State private var elegidaVertical: GuiaPantalla.Vista?
     @State private var elegidaAcostada: GuiaPantalla.Vista?
-    /// La fase del día de los mapas (Decisión 113 del Hub): se revisa al abrir y cada minuto, con el sol de donde estás.
+    /// La fase del día de los mapas (Decisión 116 del Hub): se revisa al abrir y cada minuto, con el sol de donde estás.
     @State private var faseMapa = EstiloMapa.fase
     private let cadaMinuto = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
 

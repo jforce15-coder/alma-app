@@ -15,7 +15,7 @@ import UIKit
 /// un color suelto: así ninguna pantalla de mapa puede volver a otros colores. Para cambiar el tono o el brillo, cambia
 /// `tema` o `brillo` aquí (los otros temas del banco están abajo).
 ///
-/// Versión E (Juan, 14-dic-2026, galería «¿Cuál es el bueno?») y la fase del día (Decisión 113 del Hub): la ciudad sigue
+/// Versión E (Juan, 14-dic-2026, galería «¿Cuál es el bueno?») y la fase del día (Decisión 116 del Hub): la ciudad sigue
 /// siendo clay de un solo color con brillo suave; lo que cambia con la Fase del día (FaseDiaReglas, igual que la Barra de
 /// arriba del inicio) es el cielo, la niebla del horizonte, un tinte leve de la ciudad y la luz. De noche, todo oscuro.
 /// Los tokens de la ciudad son `static var`: salen del tema de la fase vigente (`refrescar`).

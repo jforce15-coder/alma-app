@@ -2,7 +2,7 @@ import Foundation
 
 /// La Fase del día (amanecer, día, atardecer, anochecer, noche): el espejo en Swift de faseDia() de js/sa-nav.js y de sol()
 /// de js/alma-fondo.js del Hub (Decisión 035 y 041 del Hub), para que los mapas de la app cambien con la hora igual que la
-/// Barra de arriba del inicio (Decisión 113 del Hub, Juan 14-dic-2026: versión E y «los mapas siguen la fase del día»).
+/// Barra de arriba del inicio (Decisión 116 del Hub, Juan 14-dic-2026: versión E y «los mapas siguen la fase del día»).
 /// Mismos bordes que FASE en sa-nav.js. Sin fundido: el mapa cambia de golpe en el minuto del borde (el fundido es del
 /// vidrio del Hub). Lógica pura (solo Foundation); la prueba vive en Pruebas/FaseDia.
 enum FaseDia: String, CaseIterable { case amanecer, dia, atardecer, anochecer, noche }
