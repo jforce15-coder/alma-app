@@ -707,7 +707,7 @@ struct BarraDireccion: View {
             // Al tocar la barra: acceso directo al home de Spacio AM (arriba del campo, que está abajo).
             if enfocado { atajoHome }
             HStack(spacing: 6) {
-                Boton(simbolo: "chevron.left", activo: nav.puedeAtras) { nav.atras() }   // sin historial, el inicio vivo (Hub Decisión 134)
+                Boton(simbolo: "chevron.left", activo: nav.puedeAtras) { nav.atras() }   // sin historial, el inicio vivo (Hub Decisión 138)
                 Boton(simbolo: "chevron.right", activo: nav.puedeAdelante) { nav.web.goForward() }
                 if !enfocado { botonPestanas }
                 TextField("Dirección o búsqueda", text: $texto)

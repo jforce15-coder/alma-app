@@ -8,7 +8,7 @@ import Foundation
 /// Ahora el inicio queda estacionado, vivo, detrás de la página nueva (su propio WKWebView) y volver lo destapa tal como
 /// lo dejaste, en el mismo cuadro: sin carga, sin Portal y sin repetir la apertura. La página nueva va en otra vista.
 /// Lógica pura (sin UIKit): Navegador.swift la usa en decidePolicyFor; la prueba es Pruebas/InicioVivo/main.swift.
-/// Hub Decisión 134 (docs/decisiones/134-el-inicio-queda-vivo.md).
+/// Hub Decisión 138 (docs/decisiones/138-el-inicio-queda-vivo.md).
 enum InicioVivoReglas {
     enum Que: Equatable {
         /// Seguir como siempre.

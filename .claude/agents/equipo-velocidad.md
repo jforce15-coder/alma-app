@@ -9,7 +9,7 @@ tools: Read, Grep, Glob, Bash, Edit, Write
   "tarea": "Primer pintado útil en menos de 300 ms al volver a una pantalla ya vista y nunca una pantalla en blanco; medir, quitar la espera más cara y dejar la medida antes y después.",
   "contexto": [
     "Lee primero el playbook del Hub: playbooks/equipo-velocidad.md (presupuesto, inventario de páginas, lecciones, cómo medir, ronda). Si no está en la sesión, en GitHub: jforce15-coder/Hub-Spacioam.",
-    "Lo ya hecho en la app: el inicio vivo (Alma/InicioVivoReglas.swift, Hub Decisión 134: el inicio queda estacionado y volver lo destapa sin cargar) y el Portal (Alma/TransicionReglas.swift, Portal.swift). No vuelvas a cargar el inicio a mano: pasa por Navegador.irAlInicio o Navegador.atras.",
+    "Lo ya hecho en la app: el inicio vivo (Alma/InicioVivoReglas.swift, Hub Decisión 138: el inicio queda estacionado y volver lo destapa sin cargar) y el Portal (Alma/TransicionReglas.swift, Portal.swift). No vuelvas a cargar el inicio a mano: pasa por Navegador.irAlInicio o Navegador.atras.",
     "Medir en la app: Safari › Desarrollo › el iPhone › la página (los WKWebView son inspeccionables) y, en lo nativo, Instruments o un os_signpost alrededor de la apertura."
   ],
   "pasos": [

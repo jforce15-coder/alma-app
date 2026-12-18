@@ -104,7 +104,7 @@ final class Navegador: NSObject, ObservableObject {
     var rocaPortal: (() -> ArranqueReglas.Roca?)?
 
     private var observaciones: [NSKeyValueObservation] = []
-    /// El inicio estacionado (InicioVivoReglas; Hub Decisión 134): al salir del inicio a otra página en la pestaña de Alma, el
+    /// El inicio estacionado (InicioVivoReglas; Hub Decisión 138): al salir del inicio a otra página en la pestaña de Alma, el
     /// inicio se queda vivo aquí y la página nueva va en otra vista encima; volver lo destapa tal como estaba, sin cargar.
     private var inicioVivo: WKWebView?
     /// Entrar con Face ID o Google desde la página de inicio (Puente.swift).
@@ -474,7 +474,7 @@ final class Navegador: NSObject, ObservableObject {
         if !enInicio { web.load(URLRequest(url: Navegador.inicio)) }
     }
 
-    // MARK: - El inicio vivo (InicioVivoReglas; Hub Decisión 134)
+    // MARK: - El inicio vivo (InicioVivoReglas; Hub Decisión 138)
 
     /// «‹» de la barra y «atrás» de la voz: el historial de la página; sin historial, el inicio estacionado.
     func atras() {
@@ -740,7 +740,7 @@ extension Navegador: WKNavigationDelegate {
             return
         }
         Navegador.decidir(navigationAction) { [weak self] pol in
-            // El inicio vivo (Hub Decisión 134): salir del inicio lo estaciona; volver lo destapa sin cargarlo de cero.
+            // El inicio vivo (Hub Decisión 138): salir del inicio lo estaciona; volver lo destapa sin cargarlo de cero.
             if pol != .cancel, let self, webView === self.web, let u = navigationAction.request.url,
                self.decidirInicioVivo(navigationAction, u) { decisionHandler(.cancel, preferences); return }
             if pol != .cancel, webView === self?.web, navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url, self?.taparCarga(hacia: u) == true {
