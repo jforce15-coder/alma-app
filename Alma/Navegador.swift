@@ -99,6 +99,9 @@ final class Navegador: NSObject, ObservableObject {
     private var jsInicio: String?
     /// Dónde está la roca de Alma en la pantalla (lo da ContentView): de ahí sale y ahí vuelve la transición.
     var puntoRoca: (() -> CGPoint?)?
+    /// La roca para el portal (lo da ContentView): en el inicio, la que dijo la página (centro y diámetro; ArranqueReglas,
+    /// Hub Decisión 103); en otro lado, solo el punto de puntoRoca.
+    var rocaPortal: (() -> ArranqueReglas.Roca?)?
 
     private var observaciones: [NSKeyValueObservation] = []
     /// Entrar con Face ID o Google desde la página de inicio (Puente.swift).
@@ -648,8 +651,9 @@ extension Navegador: WKNavigationDelegate {
         }
         Navegador.decidir(navigationAction) { [weak self] pol in
             if pol != .cancel, webView === self?.web, navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url, self?.taparCarga(hacia: u) == true {
+                // hacia el inicio, el círculo aterriza en su roca con el color del fundido (El arranque, ArranqueReglas)
                 let t = self?.tonoHacia(u) ?? .claro
-                self?.cargaTapada = true; Portal.shared.cubrir(desde: self?.puntoRoca?(), tono: t)
+                self?.cargaTapada = true; Portal.shared.cubrir(desde: self?.rocaPortal?(), tono: t, inicio: Navegador.esInicio(u))
             }
             decisionHandler(pol, preferences)
         }
@@ -683,10 +687,15 @@ extension Navegador: WKNavigationDelegate {
     /// El tono de la página que se ve ahora (para que Salud, al cerrar, vuelva sobre el mismo color).
     static var tonoActual: TransicionReglas.Tono = .claro
 
+    /// ¿Es la página del inicio de Alma (hub.spacioam.com/alma/inicio)?
+    static func esInicio(_ u: URL) -> Bool {
+        u.host?.lowercased() == Navegador.inicio.host && NavegadorReglas.mismaRuta(Navegador.inicio.path, u.path)
+    }
+
     /// El tono de la pantalla siguiente: el inicio, su cielo; otra página, el que se aprendió; nunca vista, blanco.
     func tonoHacia(_ u: URL) -> TransicionReglas.Tono {
         TransicionReglas.destino(clave: TransicionReglas.clave(u), aprendidos: tonos,
-                                 esInicio: u.host?.lowercased() == Navegador.inicio.host && NavegadorReglas.mismaRuta(Navegador.inicio.path, u.path),
+                                 esInicio: Navegador.esInicio(u),
                                  cielo: UserDefaults.standard.string(forKey: GiroReglas.claveCielo))
     }
 
@@ -770,11 +779,14 @@ extension Navegador: WKNavigationDelegate {
             webView.load(URLRequest(url: liviana))
         }
     }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { if webView === web { terminarTirar(); destapar() } }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { if webView === web { terminarTirar(); destapar() } }
-    private func destapar() {
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { if webView === web { terminarTirar(); destapar(fallo: true) } }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { if webView === web { terminarTirar(); destapar(fallo: true) } }
+    private func destapar(fallo: Bool = false) {
         guard cargaTapada else { return }
         cargaTapada = false
+        // El arranque (ArranqueReglas, Hub Decisión 103): el inicio cargado dice dónde quedó su roca cuando se abre (Puente,
+        // «arranque»); el portal aterriza ahí. Si no lo dice, a los ArranqueReglas.espera s se destapa hacia la guardada.
+        if enInicio && !fallo { Portal.shared.esperarInicio(respaldo: rocaPortal?()); return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in Portal.shared.descubrir(hacia: self?.puntoRoca?()) }   // un instante para que pinte
     }
 

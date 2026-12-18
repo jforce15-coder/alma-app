@@ -299,6 +299,7 @@ struct ContentView: View {
                 roca.web.isHidden = nav.esSpacio || islaModo != nil
                 roca.alToques = { n in tocaron(n) }
                 nav.puntoRoca = { puntoRoca() }
+                nav.rocaPortal = { rocaPortal() }
                 abrirChatOrbita()   // la app se abrió tocando una notificación
             }
             .onReceive(NotificationCenter.default.publisher(for: .abrirChatOrbita)) { _ in abrirChatOrbita() }
@@ -482,8 +483,9 @@ struct ContentView: View {
         return roca.zona.width > 0 && roca.zona.minX < 64 && roca.zona.minY < 64
     }
 
-    /// Dónde está la roca en la pantalla: en el navegador, la de la capa (a la derecha); en el inicio, abajo al centro
-    /// (ahí queda mientras se escribe la búsqueda).
+    /// Dónde está la roca en la pantalla: en el navegador, la de la capa (a la derecha); en el inicio, la que dijo la página
+    /// (Portal.rocaInicio; El arranque, Hub Decisión 103): nunca un número fijo (el de antes, abajo al centro, ya no era la
+    /// roca del inicio y el círculo del arranque se escondía lejos de Alma).
     private func puntoRoca() -> CGPoint? {
         let v = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
         let arriba = v?.safeAreaInsets.top ?? 0, tam = v?.bounds.size ?? .zero
@@ -491,8 +493,16 @@ struct ContentView: View {
             return AlmaEnIslaReglas.rocaEn(AlmaEnIslaReglas.forma(m, ap, texto: 0), ap).centro
         }
         if !nav.esSpacio, roca.zona.width > 0 { return CGPoint(x: roca.zona.midX, y: roca.zona.midY + arriba) }
-        if nav.enInicio { return CGPoint(x: tam.width / 2, y: tam.height - 150) }
+        if nav.enInicio, let r = Portal.rocaInicio(tam) { return CGPoint(x: r.x, y: r.y) }
         return nil
+    }
+
+    /// La roca para el portal: en el inicio (sin la isla), la que dijo la página, con su centro y su diámetro (el círculo del
+    /// arranque nace y termina en ella); en otro lado, solo el punto de puntoRoca.
+    private func rocaPortal() -> ArranqueReglas.Roca? {
+        let tam = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds.size ?? .zero
+        if islaModo == nil, nav.enInicio, let r = Portal.rocaInicio(tam) { return r }
+        return puntoRoca().map { ArranqueReglas.Roca(x: Double($0.x), y: Double($0.y), d: 0) }
     }
 
     private var pantalla: some View {
