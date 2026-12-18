@@ -59,6 +59,8 @@ enum FranjaReglas {
     /// El JavaScript que se lo dice a la página (sin la isla, no hace nada).
     static func jsTapada(_ t: Bool) -> String { "window.AlmaIsla&&AlmaIsla.tapada&&AlmaIsla.tapada(\(t ? "true" : "false"))" }
 
-    /// Cada cuánto mira la app si hay una pantalla encima (s): UIKit no avisa cuando SwiftUI presenta una hoja.
-    static let miraCada: Double = 0.2
+    /// Las pantallas propias de la app que tapan el inicio (sin sondeo: sale de lo que la app ya presenta, Hub Decisión 134).
+    /// propias: las de ContentView; otras: las que anotan las demás (PantallasEncima: Progreso, el Xbox). Una alerta, el menú
+    /// de compartir o un menú contextual no cuentan (no son pantallas: no se anotan).
+    static func encima(propias: [Bool], otras: Set<String>) -> Bool { propias.contains(true) || !otras.isEmpty }
 }
