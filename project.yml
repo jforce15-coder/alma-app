@@ -240,6 +240,7 @@ targets:
         # La foto del contacto en la bandeja del Hub (#567 T4, FotosContactosIOS.swift): solo los números sin foto que pide el Hub.
         NSContactsUsageDescription: Alma busca en tus contactos solo los números de las conversaciones de tu bandeja que no tienen foto, para mostrar su foto ahí. No sube tu agenda ni los nombres.
         NSLocationWhenInUseUsageDescription: Alma usa tu ubicación para guiarte paso a paso cuando le pides cómo llegar a un lugar, y algunas páginas la usan, por ejemplo para las rutas del equipo.
+        NSMotionUsageDescription: Alma mira si vas caminando, en bici o en carro para sugerirte música o un Moment arriba de ella. No sale de tu iPhone.
         NSLocationAlwaysAndWhenInUseUsageDescription: Con «Siempre», Alma puede empezar a guiarte aunque tengas el teléfono bloqueado (en el Modo calle). Solo mide tu ubicación mientras te guía.
   # Extensión de notificaciones (Ticket #28): cada push del Hub pasa por aquí antes de verse (con la app cerrada o dormida)
   # y se arma con los ajustes de su tipo; si el tipo tiene Siri, como mensaje de Alma con su foto. Comparte con la app la

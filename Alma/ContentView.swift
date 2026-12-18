@@ -188,7 +188,7 @@ struct ContentView: View {
             .background { Color.clear.sheet(isPresented: $estabilizador) { EstabilizadorVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirEstabilizador)) { _ in llamadaOculta = true; estabilizador = true }
             // Cámara de Alma (CamaraVista.swift): a pantalla completa, con alma://camara.
-            .background { Color.clear.fullScreenCover(isPresented: $camara) { CamaraVista().environment(\.morphCamara, camaraMorph) } }
+            .background { Color.clear.fullScreenCover(isPresented: $camara, onDismiss: { ContextoMomento.shared.marcarCamara() }) { CamaraVista().environment(\.morphCamara, camaraMorph) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirCamara)) { n in abrirCamara(n.object as? MorphCamaraReglas.Marco) }
             // Clubs (Hub Decisión 067): el módulo a pantalla completa con la Ventanilla de Alma (ClubsEnAlma); la llamada se baja.
             .background { Color.clear.fullScreenCover(isPresented: $clubs) { ClubsVista(ventanilla: ClubsEnAlma.shared) } }

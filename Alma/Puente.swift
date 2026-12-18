@@ -34,6 +34,8 @@ import WebKit
 ///   { accion: "transporte", que, minutos, on } → el Mandado de transporte (TransporteEnCurso.swift, Hub js/alma-transporte.js):
 ///                                              estado · llega_en (minutos) · recogido · cancelar · musica (on)
 ///                                              → AlmaTransporte.evento(estado); y solo, cada vez que cambia.
+///   { accion: "contexto" }                  → Alma guía (Hub js/alma-guia.js, Decisión 121): el Contexto del momento
+///                                              → AlmaGuia.contexto({ contexto, disponible }) al pedirlo y en cada cambio (ContextoMomento.swift)
 ///   { accion: "temporizador", que, reclamar } → los Temporizadores con Alma (Temporizadores.swift): sincronizar (con reclamar:
 ///                                              la página acaba de pedir uno por chat) · parar (la alarma) · estado
 ///                                              → AlmaTemporizador.evento({ lista, sonando }); y solo, cada vez que cambia (el halo).
@@ -191,6 +193,11 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             default: break
             }
             responder(TransporteReglas.funcionPagina, [t.estado], seguro: true)
+        case "contexto":   // Alma guía en el inicio (Hub js/alma-guia.js): el Contexto del momento, calculado aquí y solo para la página
+            guard m.frameInfo.isMainFrame else { return }
+            let c = ContextoMomento.shared
+            c.empezar { [weak self] d in self?.responder(ContextoReglas.funcionPagina, [d], seguro: true) }
+            responder(ContextoReglas.funcionPagina, [c.estado], seguro: true)
         case TemporizadorReglas.accionPuente:   // Temporizadores con Alma, desde cualquier página (js/sa-nav.js, AlmaTemporizador)
             guard m.frameInfo.isMainFrame else { return }
             let t = Temporizadores.shared
