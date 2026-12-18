@@ -1032,7 +1032,7 @@ jobs:
           ! grep -q 'Color.clear.contentShape(Rectangle()).frame(maxWidth: .infinity).frame(height: 28)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::volvió la franja fija de 28 pt debajo de la hora: tapa los botones de arriba de la página"; exit 1; }
           grep -q 'FranjaReglas.pasaToque(gesto, hastaArriba: hastaArriba)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::la franja de arriba tiene que dejar pasar los toques cortos a la página (los avisos de Los 4 en la isla viven ahí): usa FranjaReglas.gesto y pasaToque"; exit 1; }
           grep -q 'statusBarHidden(FranjaReglas.ocultaHora(' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::la hora de iOS se esconde solo con FranjaReglas.ocultaHora (iPhone, en el inicio, cuando la isla crece; nunca en el iPad)"; exit 1; }
-          grep -q '.modifier(IslaTapada(web: nav.web, enInicio: nav.enInicio, propias: pantallasPropias))' Alma/ContentView.swift && grep -q 'FranjaReglas.jsTapada(t)' Alma/Puente.swift && grep -q 'PantallasEncima.shared.poner("progreso", a)' Alma/ProgresoVista.swift && ! grep -q 'Timer.publish(every: FranjaReglas' Alma/Puente.swift || { echo "::error file=Alma/ContentView.swift::una pantalla de la app encima del inicio apaga la isla de la página (IslaTapada, FranjaReglas.tapada; Hub Decisión 142)"; exit 1; }
+          grep -q '.modifier(IslaTapada(web: nav.webDelInicio, enInicio: nav.enInicio, propias: pantallasPropias))' Alma/ContentView.swift && grep -q 'var webDelInicio: WKWebView { inicioVivo ?? web }' Alma/Navegador.swift && grep -q 'FranjaReglas.jsTapada(t)' Alma/Puente.swift && grep -q 'PantallasEncima.shared.poner("progreso", a)' Alma/ProgresoVista.swift && ! grep -q 'Timer.publish(every: FranjaReglas' Alma/Puente.swift || { echo "::error file=Alma/ContentView.swift::una pantalla de la app encima del inicio apaga la isla de la página (IslaTapada, FranjaReglas.tapada; Hub Decisión 142)"; exit 1; }
           P=$(awk '/private var pantallasPropias/,/^    }/' Alma/ContentView.swift); for v in $(grep -oE '(sheet|fullScreenCover)\(isPresented: \$[A-Za-z.]*' Alma/ContentView.swift | sed 's/.*\$//' | sort -u); do echo "$P" | grep -qw "$v" || { echo "::error file=Alma/ContentView.swift::la hoja o pantalla $v se presenta encima del inicio y no está en pantallasPropias: agrégala (si no, la isla de la página queda borrosa debajo; IslaTapada, Hub Decisión 142)"; exit 1; }; done
 
       # Alma en la isla (Hub Decisión 059; Juan, 14-dic-2026): en el navegador Alma vive en la isla. Escucha (minimizada o en
@@ -1365,6 +1365,15 @@ jobs:
             echo "::error::Progreso de cada pedido: la línea de 7 etapas con Los 4, sin porcentajes ni «barra de progreso» (Hub GLOSARIO)."; exit 1
           fi
 
+      # El inicio vivo (Hub Decisión 138): salir del inicio lo estaciona vivo y volver lo destapa sin cargar ni repetir la
+      # apertura. La lógica pura y lo que no se puede escribir: Navegador decide con InicioVivoReglas y nunca vuelve a cargar el
+      # inicio de cero si hay uno estacionado.
+      - name: Probar el inicio vivo
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/InicioVivoReglas.swift Pruebas/InicioVivo/main.swift -o /tmp/iniciovivo
+          /tmp/iniciovivo
+          grep -q 'InicioVivoReglas.decidir(' Alma/Navegador.swift && grep -q 'InicioVivoReglas.jsVolvio' Alma/Navegador.swift || { echo "::error file=Alma/Navegador.swift::La pestaña de Alma decide con InicioVivoReglas.decidir y al destapar el inicio le manda InicioVivoReglas.jsVolvio (Hub Decisión 138). No vuelvas a cargar el inicio de cero al volver."; exit 1; }
       # La isla con Alma en segundo plano (Juan, 16-dic-2026: «del lado izquierdo a Alma, pero Alma tiene que estar viva […] del
       # otro lado a los 4 fantásticos […] si están trabajando […] van girando, hacen un círculo»; tinta 35: el círculo del tamaño
       # de la roca, en su mismo lugar; tinta 34: en fila, nunca 2 y 2). Qué va en cada presentación, dónde va cada uno, el giro,

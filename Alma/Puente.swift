@@ -621,8 +621,8 @@ final class PantallasEncima: ObservableObject {
 /// veían borrosos por el vidrio o atrás con la hoja, con la hora de iOS encima); al cerrarse, vuelven y la página manda la
 /// hora otra vez. Sin sondeo: cambia con lo que la app presenta (propias, de ContentView, y PantallasEncima) y se vuelve a
 /// mandar cuando la página del inicio carga y lo pregunta ({ accion: "isla", tapada: "?" }).
-/// Cuando se una alma-app #434 (el inicio vivo): nav.web pasa a ser la vista de ENCIMA y el inicio estacionado vive en
-/// inicioVivo; a esta isla hay que hablarle al inicio: pasa aquí esa vista (inicioVivo ?? nav.web), no nav.web.
+/// Con el inicio vivo (alma-app #434, Hub Decisión 138), nav.web es la vista de ENCIMA y el inicio estacionado vive en
+/// inicioVivo: por eso ContentView pasa nav.webDelInicio (inicioVivo ?? web), no nav.web.
 struct IslaTapada: ViewModifier {
     let web: WKWebView
     let enInicio: Bool
