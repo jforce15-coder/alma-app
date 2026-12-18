@@ -171,7 +171,12 @@ final class OrdenVozEscucha: ObservableObject {
         switch OrdenVozReglas.entender(dicho, g.estado, pendiente: pendiente) {
         case .cambio(let c):
             pendiente = nil
-            if let no = g.cambiar(c) { decir(no) } else { alCambiar?(); decir(g.aviso ?? "Listo.") }
+            if let no = g.cambiar(c) { decir(no) } else {
+                // tras dividir en N, Alma pregunta si quiere cambiar algún nombre y escucha la respuesta (Juan, 18-dic-2026)
+                pendiente = OrdenVozReglas.despues(c)
+                alCambiar?()
+                decir(g.aviso ?? "Listo.")
+            }
         case .deshacer:
             pendiente = nil
             if g.historial.isEmpty { decir("No hay nada que deshacer.") } else { g.deshacer(); decir("Deshecho: quedó como antes.") }
@@ -179,6 +184,7 @@ final class OrdenVozEscucha: ObservableObject {
             pendiente = p
             decir(t)
         case .nada(let t):
+            if pendiente?.renombrar == true { pendiente = nil }
             decir(t)
         }
     }
@@ -238,6 +244,11 @@ struct FotosOrdenVista: View {
     @State private var dividiendo: CategoriasReglas.Categoria?
     @State private var nombreEscrito = ""
     @State private var noSePudo: String?
+    /// Tras dividir en N con un toque: «Así quedó: … ¿Quieres cambiar algún nombre?».
+    @State private var asiQuedo: String?
+    /// Recorrer tus categorías como carpetas, en árbol, sin fotos (Juan, 18-dic-2026).
+    @State private var carpetas = false
+    @State private var cerradas: Set<String> = []
     typealias C = CategoriasReglas
     typealias Rio = OrdenarRioReglas
 
@@ -273,7 +284,7 @@ struct FotosOrdenVista: View {
         }
         .alert("Dividir en…", isPresented: Binding(get: { dividiendo != nil }, set: { if !$0 { dividiendo = nil } })) {
             TextField("Grow, Epi, Casa", text: $nombreEscrito)
-            Button("Dividir") {
+            Button("Dividir así") {
                 if let c = dividiendo {
                     let ns = OrdenVozReglas.nombres(OrdenVozReglas.palabras(nombreEscrito), esperadas: nil)
                     probar(.dividirEn(categoria: c.id, nombres: ns))
@@ -281,7 +292,13 @@ struct FotosOrdenVista: View {
             }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text("Escribe los nombres separados por comas. Las fotos se quedan arriba hasta que las muevas.")
+            Text("Escribe los nombres separados por comas: Alma usa exactamente esos. Las fotos se quedan arriba hasta que las muevas.")
+        }
+        .alert("Así quedó", isPresented: Binding(get: { asiQuedo != nil }, set: { if !$0 { asiQuedo = nil } })) {
+            Button("Cambiar un nombre") { withAnimation(.easeInOut(duration: 0.3)) { carpetas = true } }
+            Button("Así está bien", role: .cancel) {}
+        } message: {
+            Text(asiQuedo ?? "")
         }
         .alert("No se pudo", isPresented: Binding(get: { noSePudo != nil }, set: { if !$0 { noSePudo = nil } })) {
             Button("Bien", role: .cancel) {}
@@ -291,7 +308,8 @@ struct FotosOrdenVista: View {
     }
 
     private func probar(_ c: C.Cambio) {
-        if let e = g.cambiar(c) { noSePudo = e }
+        if let e = g.cambiar(c) { noSePudo = e; return }
+        if OrdenVozReglas.despues(c) != nil { asiQuedo = g.aviso }
     }
 
     // MARK: Las tarjetas
@@ -303,6 +321,9 @@ struct FotosOrdenVista: View {
             HStack {
                 Text("TUS CATEGORÍAS").font(Tipo.sans(10, .semibold)).tracking(1.6).foregroundStyle(Self.claro.opacity(0.86))
                 Spacer()
+                Button(carpetas ? "Ver tarjetas" : "Recorrer carpetas") { withAnimation(.easeInOut(duration: 0.3)) { carpetas.toggle() } }
+                    .font(Tipo.sans(12, .semibold)).foregroundStyle(Self.claro)
+                    .padding(.trailing, 8)
                 if !g.historial.isEmpty {
                     Button("Deshacer") { g.deshacer() }.font(Tipo.sans(12, .semibold)).foregroundStyle(Self.claro)
                 }
@@ -317,13 +338,17 @@ struct FotosOrdenVista: View {
                     .transition(.opacity)
                     .accessibilityAddTraits(.updatesFrequently)
             }
-            ForEach(ts) { t in
-                Menu {
-                    acciones(t.categoria, todas: todas, puedeAnios: true)
-                } label: {
-                    TarjetaOrden(t: t)
+            if carpetas {
+                arbolVista(todas: todas).transition(.opacity)
+            } else {
+                ForEach(ts) { t in
+                    Menu {
+                        acciones(t.categoria, todas: todas)
+                    } label: {
+                        TarjetaOrden(t: t)
+                    }
+                    .accessibilityHint("Toca para renombrar, dividir, mover o juntar. También puedes decírselo a Alma.")
                 }
-                .accessibilityHint("Toca para renombrar, dividir o juntar. También puedes decírselo a Alma.")
             }
             HStack(spacing: 10) {
                 BotonRio(noche: true, titulo: voz.estado == .escuchando ? "Te escucho…" : "Dímelo con tu voz") { voz.alternar() }
@@ -344,15 +369,73 @@ struct FotosOrdenVista: View {
         }
     }
 
-    /// Renombrar · Dividir por años · Dividir en… · Juntar con… (lo mismo que se puede decir).
-    @ViewBuilder private func acciones(_ c: C.Categoria, todas: [C.Categoria], puedeAnios: Bool) -> some View {
-        Button { nombreEscrito = c.nombre; renombrando = c } label: { Label("Renombrar", systemImage: "pencil") }
-        if c.reparto == nil {
-            if puedeAnios {
-                Button { probar(.dividirPorAnios(categoria: c.id)) } label: { Label("Dividir por años", systemImage: "calendar") }
+    /// Recorrer tus categorías: carpetas en árbol, sin fotos (solo nombres, cuántas y de cuándo). Cada carpeta abre lo mismo
+    /// que su tarjeta; la flecha abre o cierra sus subcategorías.
+    @ViewBuilder private func arbolVista(todas: [C.Categoria]) -> some View {
+        let ramas = C.arbol(g.estado)
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(ramas.filter { r in !C.ancestros(r.id, g.estado).contains { cerradas.contains($0) } }) { r in
+                HStack(spacing: 6) {
+                    if r.subcategorias > 0 {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.25)) {
+                                if cerradas.contains(r.id) { cerradas.remove(r.id) } else { cerradas.insert(r.id) }
+                            }
+                        } label: {
+                            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
+                                .rotationEffect(.degrees(cerradas.contains(r.id) ? 0 : 90))
+                                .frame(width: 28, height: 44)
+                        }
+                        .foregroundStyle(Self.claro)
+                        .accessibilityLabel(cerradas.contains(r.id) ? "Abrir \(r.categoria.nombre)" : "Cerrar \(r.categoria.nombre)")
+                    } else {
+                        Color.clear.frame(width: 28, height: 44)
+                    }
+                    Menu {
+                        acciones(r.categoria, todas: todas)
+                    } label: {
+                        CarpetaOrden(r: r, color: TarjetaOrden.color(C.raiz(r.id, g.estado)))
+                    }
+                    .accessibilityHint("Toca para renombrar, dividir, mover o juntar.")
+                }
+                .padding(.leading, CGFloat(r.nivel) * 18)
             }
-            Button { nombreEscrito = ""; dividiendo = c } label: { Label("Dividir en…", systemImage: "square.split.2x2") }
         }
+    }
+
+    /// Renombrar · Dividir (por años, por meses, que Alma la divida o con tus nombres) · No dividir · Mover a… · Juntar con…
+    /// (lo mismo que se puede decir).
+    @ViewBuilder private func acciones(_ c: C.Categoria, todas: [C.Categoria]) -> some View {
+        Button { nombreEscrito = c.nombre; renombrando = c } label: { Label("Renombrar", systemImage: "pencil") }
+        let porTiempo = c.reparto == .anios || c.reparto == .meses
+        if c.reparto == nil || porTiempo {
+            Menu {
+                if c.reparto != .anios {
+                    Button { probar(.dividirPorAnios(categoria: c.id)) } label: { Label("Por años", systemImage: "calendar") }
+                }
+                if c.reparto != .meses {
+                    Button { probar(.dividirPorMeses(categoria: c.id)) } label: { Label("Por meses", systemImage: "calendar.day.timeline.left") }
+                }
+                Menu {
+                    Button("Alma elige cuántas") { probar(.dividirSola(categoria: c.id, partes: 0)) }
+                    ForEach(2 ..< 7, id: \.self) { n in
+                        Button("En \(n)") { probar(.dividirSola(categoria: c.id, partes: n)) }
+                    }
+                } label: { Label("Que Alma la divida", systemImage: "sparkles") }
+                Button { nombreEscrito = ""; dividiendo = c } label: { Label("Con tus nombres…", systemImage: "square.split.2x2") }
+            } label: { Label("Dividir", systemImage: "square.split.2x2") }
+            if porTiempo {
+                Button { probar(.sinDividir(categoria: c.id)) } label: { Label("No dividir", systemImage: "rectangle.compress.vertical") }
+            }
+        }
+        Menu {
+            if c.padre != nil {
+                Button("Al primer nivel") { probar(.moverA(categoria: c.id, dentroDe: nil)) }
+            }
+            ForEach(C.destinosMover(c.id, g.estado)) { otra in
+                Button(C.nombreCompleto(otra, g.estado)) { probar(.moverA(categoria: c.id, dentroDe: otra.id)) }
+            }
+        } label: { Label("Mover a…", systemImage: "folder") }
         Menu {
             ForEach(todas.filter { $0.id != c.id && !C.ancestros($0.id, g.estado).contains(c.id) }) { otra in
                 Button(C.nombreCompleto(otra, g.estado)) { probar(.juntar(c.id, en: otra.id)) }
@@ -429,6 +512,37 @@ struct TarjetaOrden: View {
         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.7), lineWidth: 0.5))
         .shadow(color: Color(hex: 0x321E1E, opacity: 0.35), radius: 14, y: 10)
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Una carpeta del árbol de Recorrer tus categorías: el ícono de carpeta con el color de su categoría de arriba, el nombre,
+/// cuántas fotos y de cuándo (nunca las fotos) y el chip Propuesta · Tuya.
+struct CarpetaOrden: View {
+    let r: CategoriasReglas.Rama
+    let color: Color
+    typealias C = CategoriasReglas
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: r.subcategorias > 0 ? "folder.fill" : "folder").font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(color)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(r.categoria.nombre).font(Tipo.sans(14, .semibold)).foregroundStyle(FotosOrdenVista.tinta)
+                    .lineLimit(2).multilineTextAlignment(.leading)
+                Text(C.textoRama(r)).font(Tipo.sans(11.5, .medium)).foregroundStyle(FotosOrdenVista.gris).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            Text((r.tuya ? "Tuya" : "Propuesta").uppercased()).font(Tipo.sans(9, .semibold)).tracking(1)
+                .padding(.horizontal, 7).padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(r.tuya ? Color(hex: 0xF7E3D4) : Color(hex: 0xEFEAE4)))
+                .foregroundStyle(r.tuya ? Color(hex: 0x9A4A22) : Color(hex: 0x55524F))
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(hex: 0xFAF8F6, opacity: r.nivel == 0 ? 0.88 : 0.74)))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.6), lineWidth: 0.5))
+        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }

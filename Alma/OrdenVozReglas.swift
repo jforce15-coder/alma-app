@@ -3,17 +3,28 @@ import Foundation
 /// Órdenes de voz de Ordenar (glosario; Hub specs/2026-12-17-ordenar-por-carpetas, T1). Juan, 17-dic-2026: «con su voz va a
 /// poder decir: la carpeta de trabajo le quiero llamar Spacio AM, cámbiale el nombre; o Spacio AM lo quiero dividir en 4
 /// carpetas…; o las fotos de mi familia las quiero dividir por años». Lo que el usuario dice en Ordenar › Fotos se escucha en
-/// el teléfono y se entiende aquí, sin modelo y sin internet: renombrar, dividir por años, dividir en N, juntar y deshacer.
+/// el teléfono y se entiende aquí, sin modelo y sin internet: renombrar, dividir por años o por meses, dividir en N (con los
+/// nombres que dice el usuario o, sin nombres, Alma elige: Juan, 18-dic-2026), no dividir, mover, juntar y deshacer.
 /// Solo devuelve el cambio: lo aplica la única puerta (CategoriasGuardadas.cambiar). Nunca borra nada.
 /// Pruebas: Pruebas/OrdenVoz/main.swift.
 enum OrdenVozReglas {
     typealias C = CategoriasReglas
 
-    /// Lo que Alma espera de la frase siguiente: los nombres de las partes («¿Cómo se llaman las 4?», supuesto S2: Alma no
-    /// inventa nombres). `partes` 0: no dijo cuántas.
+    /// Lo que Alma espera de la frase siguiente: los nombres de las partes («¿Cómo se llaman las 4?», cuando dijo un número
+    /// y otra cantidad de nombres) o, con `renombrar`, si quiere cambiar algún nombre después de dividir (Juan, 18-dic-2026:
+    /// «Así quedó: A, B y C. ¿Quieres cambiar algún nombre?»). `partes` 0: no dijo cuántas.
     struct Pendiente: Equatable {
         var categoria: String
         var partes: Int
+        var renombrar = false
+    }
+
+    /// Después de un cambio, lo que Alma espera: tras dividir en N, si quiere cambiar algún nombre.
+    static func despues(_ c: C.Cambio) -> Pendiente? {
+        switch c {
+        case .dividirSola(let id, _), .dividirEn(let id, _): return Pendiente(categoria: id, partes: 0, renombrar: true)
+        default: return nil
+        }
     }
 
     enum Orden: Equatable {
@@ -25,7 +36,10 @@ enum OrdenVozReglas {
         case nada(String)
     }
 
-    static let ayuda = "Puedes decirme: «a Comida llámala Restaurantes», «divide Personas y familia por años», «divide Paisajes en Playa, Montaña y Ciudad», «junta Comida con Paisajes» o «deshaz»."
+    static let ayuda = "Puedes decirme: «a Comida llámala Restaurantes», «divide Paisajes en 3», «divide Paisajes en Playa, Montaña y Ciudad», «divide Personas por meses», «mueve Comida a Paisajes», «junta Comida con Paisajes» o «deshaz»."
+    static let asiSeQueda = "Perfecto, así se queda."
+    static let cualCambio = "Dime cuál cambio, por ejemplo: «a la segunda llámala Viajes»."
+    static let porLugarTodavia = "Por lugar o por persona todavía no: llega cuando Alma guarde dónde y con quién son tus fotos. Puedo dividirla por años, por meses o en partes."
 
     // MARK: Las palabras
 
@@ -80,6 +94,18 @@ enum OrdenVozReglas {
     static let numeros: [String: Int] = ["dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8,
                                          "nueve": 9, "diez": 10, "once": 11, "doce": 12]
     static let partesV: Set<String> = ["carpetas", "partes", "categorias", "subcategorias", "grupos", "pedazos", "secciones", "albumes"]
+    static let moverV: Set<String> = ["mueve", "mover", "muevela", "muevelo", "muevelas", "muevelos", "saca", "sacar", "sacala", "sacalo"]
+    /// «así está bien», «no», «perfecto»: no cambia ningún nombre.
+    static let basta: Set<String> = ["no", "asi", "esta", "estan", "bien", "perfecto", "listo", "dejalo", "dejala", "dejalos", "dejalas",
+                                     "quedan", "queda", "ok", "okay", "vale", "nada", "ninguno", "ninguna", "gracias", "todo", "me", "gusta",
+                                     "gustan", "excelente", "genial", "bueno", "claro"]
+    static let ordinales: [String: Int] = ["primera": 0, "primero": 0, "segunda": 1, "segundo": 1, "tercera": 2, "tercero": 2,
+                                           "cuarta": 3, "cuarto": 3, "quinta": 4, "quinto": 4, "sexta": 5, "sexto": 5,
+                                           "septima": 6, "septimo": 6, "octava": 7, "octavo": 7, "novena": 8, "noveno": 8,
+                                           "decima": 9, "decimo": 9, "ultima": -1, "ultimo": -1]
+    static let tiempoV: Set<String> = ["anos", "ano", "anio", "anios", "meses", "mes", "division", "divisiones"]
+    static let lugarV: Set<String> = ["lugar", "lugares", "sitio", "sitios", "pais", "paises", "ciudad", "ciudades", "persona",
+                                      "personas", "gente", "viaje", "viajes"]
 
     static func numero(_ k: String) -> Int? { Int(k) ?? numeros[k] }
 
@@ -91,7 +117,24 @@ enum OrdenVozReglas {
         let ks = ps.map { $0.k }
         guard !ps.isEmpty else { return .nada(ayuda) }
         if ks.contains(where: { deshacerV.contains($0) }) || dicho.lowercased().contains("como estaba") { return .deshacer }
-        let verbo = ks.firstIndex { dividirV.contains($0) || juntarV.contains($0) || llamarV.contains($0) || renombrarV.contains($0) }
+        // «no dividas Personas por años», «deja Personas sin dividir», «quítale los años a Personas»
+        let noDividir = ks.indices.contains { i in
+            dividirV.contains(ks[i]) && ((i >= 1 && ["no", "sin"].contains(ks[i - 1])) || (i >= 2 && ks[i - 2] == "no"))
+        } || (ks.contains { ["quita", "quitale", "quitar", "quitarle"].contains($0) } && ks.contains { tiempoV.contains($0) })
+        if noDividir {
+            let fuera: Set<String> = dividirV.union(tiempoV).union(["no", "sin", "por", "quita", "quitale", "quitar", "quitarle", "deja",
+                                                                    "dejala", "dejalo", "dejes", "a"])
+            let nombra = ps.filter { !fuera.contains($0.k) }
+            guard let c = categoria(nombra, e) else { return noEncontre(nombra) }
+            return .cambio(.sinDividir(categoria: c.id))
+        }
+        let verbo = ks.firstIndex { dividirV.contains($0) || juntarV.contains($0) || llamarV.contains($0) || renombrarV.contains($0) || moverV.contains($0) }
+        let padre = pendiente?.renombrar == true ? pendiente?.categoria : nil
+        // Después de «¿Quieres cambiar algún nombre?»: «no, así está bien» o cuál cambia.
+        if let p = pendiente, p.renombrar, verbo == nil {
+            if ks.first == "no" || ks.allSatisfy({ basta.contains($0) || relleno.contains($0) }) { return .nada(asiSeQueda) }
+            return .pregunta(cualCambio, pendiente: p)
+        }
         // La respuesta a «¿Cómo se llaman las 4?»: solo los nombres.
         if let p = pendiente, verbo == nil {
             let ns = nombres(ps, esperadas: p.partes > 0 ? p.partes : nil)
@@ -100,24 +143,48 @@ enum OrdenVozReglas {
         }
         guard let i = verbo else { return .nada(ayuda) }
         if dividirV.contains(ks[i]) { return dividir(ps, i, e) }
-        if let j = ks.firstIndex(where: { llamarV.contains($0) }) { return renombrarLlamando(ps, j, e) }
+        if let j = ks.firstIndex(where: { llamarV.contains($0) }) { return renombrarLlamando(ps, j, e, en: padre) }
         if renombrarV.contains(ks[i]) {
-            if ks.contains("nombre") || ks[i].hasPrefix("renombr") { return renombrar(ps, i, e) }
+            if ks.contains("nombre") || ks[i].hasPrefix("renombr") { return renombrar(ps, i, e, en: padre) }
             return .nada(ayuda)
         }
+        if moverV.contains(ks[i]) { return mover(ps, i, e) }
         return juntar(ps, i, e)
     }
 
-    /// «a Comida llámala Restaurantes», «la carpeta de trabajo le quiero llamar Spacio AM, cámbiale el nombre».
-    static func renombrarLlamando(_ ps: [Palabra], _ i: Int, _ e: C.Estado) -> Orden {
-        guard let c = categoria(Array(ps[..<i]), e) else { return noEncontre(Array(ps[..<i])) }
+    /// «mueve Comida a Paisajes», «mueve Comida dentro de Paisajes»; «saca 2024 de Personas» (al primer nivel).
+    static func mover(_ ps: [Palabra], _ i: Int, _ e: C.Estado) -> Orden {
+        let resto = Array(ps[(i + 1)...])
+        let ks = resto.map { $0.k }
+        if ps[i].k.hasPrefix("saca") || ks.contains("afuera") || ks.contains("fuera") || (ks.contains("primer") && ks.contains("nivel")) {
+            let corte = ks.firstIndex { ["de", "del", "afuera", "fuera", "al", "a"].contains($0) } ?? ks.count
+            var nombra = Array(resto[..<corte])
+            if C.terminos(nombra.map { $0.o }.joined(separator: " ")).isEmpty { nombra = Array(ps[..<i]) }
+            guard let c = categoria(nombra, e) else { return noEncontre(nombra) }
+            return .cambio(.moverA(categoria: c.id, dentroDe: nil))
+        }
+        guard let s = ks.firstIndex(where: { ["a", "al", "en", "dentro", "adentro", "hacia"].contains($0) }) else { return .nada(ayuda) }
+        var a = Array(resto[..<s])
+        if C.terminos(a.map { $0.o }.joined(separator: " ")).isEmpty { a = Array(ps[..<i]) }
+        var b = Array(resto[(s + 1)...])
+        while let f = b.first, ["de", "del", "la", "el"].contains(f.k) { b.removeFirst() }
+        guard let ca = categoria(a, e) else { return noEncontre(a) }
+        guard let cb = categoria(b, e) else { return noEncontre(b) }
+        guard ca.id != cb.id else { return .nada("Esas dos son la misma categoría.") }
+        return .cambio(.moverA(categoria: ca.id, dentroDe: cb.id))
+    }
+
+    /// «a Comida llámala Restaurantes», «la carpeta de trabajo le quiero llamar Spacio AM, cámbiale el nombre»; tras dividir,
+    /// «a la segunda llámala Viajes» (`en`: la categoría que se acaba de dividir).
+    static func renombrarLlamando(_ ps: [Palabra], _ i: Int, _ e: C.Estado, en padre: String? = nil) -> Orden {
+        guard let c = categoria(Array(ps[..<i]), e, en: padre) else { return noEncontre(Array(ps[..<i])) }
         let n = nombreNuevo(Array(ps[(i + 1)...]))
         guard !n.isEmpty else { return .nada("¿Cómo quieres que se llame «\(c.nombre)»?") }
         return .cambio(.renombrar(categoria: c.id, nombre: C.primeraMayuscula(n)))
     }
 
     /// «renombra Comida a Restaurantes», «cámbiale el nombre a Comida por Restaurantes».
-    static func renombrar(_ ps: [Palabra], _ i: Int, _ e: C.Estado) -> Orden {
+    static func renombrar(_ ps: [Palabra], _ i: Int, _ e: C.Estado, en padre: String? = nil) -> Orden {
         var resto = Array(ps[(i + 1)...])
         while let f = resto.first, ["el", "nombre", "de", "la", "lo"].contains(f.k) { resto.removeFirst() }
         let ks = resto.map { $0.k }
@@ -126,7 +193,7 @@ enum OrdenVozReglas {
         var antes = Array(resto[..<s])
         if antes.first?.k == "a" { antes.removeFirst() }
         if C.terminos(antes.map { $0.o }.joined(separator: " ")).isEmpty { antes = Array(ps[..<i]) }
-        guard let c = categoria(antes, e) else { return noEncontre(antes) }
+        guard let c = categoria(antes, e, en: padre) else { return noEncontre(antes) }
         let n = nombreNuevo(Array(resto[(s + 1)...]))
         guard !n.isEmpty else { return .nada("¿Cómo quieres que se llame «\(c.nombre)»?") }
         return .cambio(.renombrar(categoria: c.id, nombre: C.primeraMayuscula(n)))
@@ -145,7 +212,9 @@ enum OrdenVozReglas {
         return fuera.joined(separator: " ")
     }
 
-    /// «divide Personas y familia por años», «Spacio AM lo quiero dividir en 4 carpetas», «divide Trabajo en Grow, Epi y Casa».
+    /// «divide Personas y familia por años» o «por meses», «divide Trabajo en Grow, Epi y Casa» (con esos nombres, tal cual);
+    /// «Spacio AM lo quiero dividir en 4 carpetas» o «divide Paisajes» sin nombres: Alma reparte y pone los nombres (Juan,
+    /// 18-dic-2026: «Alma en automático siempre elige los nombres de las categorías»).
     static func dividir(_ ps: [Palabra], _ i: Int, _ e: C.Estado) -> Orden {
         let ks = ps.map { $0.k }
         let despues = Array(ps[(i + 1)...])
@@ -153,10 +222,10 @@ enum OrdenVozReglas {
         var nombra = Array(despues[..<fin])
         if C.terminos(nombra.map { $0.o }.joined(separator: " ")).isEmpty { nombra = Array(ps[..<i]) }
         guard let c = categoria(nombra, e) else { return noEncontre(nombra) }
+        if let j = ks.firstIndex(of: "por"), j + 1 < ks.count, lugarV.contains(ks[j + 1]) { return .nada(porLugarTodavia) }
         if ks.contains(where: { ["anos", "ano", "anio", "anios"].contains($0) }) { return .cambio(.dividirPorAnios(categoria: c.id)) }
-        guard fin < despues.count, despues[fin].k == "en" else {
-            return .pregunta("¿En qué partes divido «\(c.nombre)»? Dime sus nombres.", pendiente: Pendiente(categoria: c.id, partes: 0))
-        }
+        if ks.contains(where: { ["meses", "mes"].contains($0) }) { return .cambio(.dividirPorMeses(categoria: c.id)) }
+        guard fin < despues.count, despues[fin].k == "en" else { return .cambio(.dividirSola(categoria: c.id, partes: 0)) }
         var cola = Array(despues[(fin + 1)...])
         var n: Int?
         if let f = cola.first, let x = numero(f.k) {
@@ -166,6 +235,10 @@ enum OrdenVozReglas {
             while let g = cola.first, g.k == "," || g.k == "que" || g.k == "se" || g.k == "llaman" { cola.removeFirst() }
         }
         let ns = nombres(cola, esperadas: n)
+        if let n, ns.isEmpty { return .cambio(.dividirSola(categoria: c.id, partes: n)) }
+        if n == nil, cola.allSatisfy({ partesV.contains($0.k) || ["varias", "algunas", "unas", "pocas"].contains($0.k) }) {
+            return .cambio(.dividirSola(categoria: c.id, partes: 0))
+        }
         if let n, ns.count != n {
             return .pregunta("¿Cómo se llaman las \(n) partes de «\(c.nombre)»?", pendiente: Pendiente(categoria: c.id, partes: n))
         }
@@ -220,9 +293,15 @@ enum OrdenVozReglas {
 
     /// La categoría que nombran esas palabras: la que comparte más palabras con lo dicho (singular o plural da igual); una
     /// subcategoría también cuenta las de su categoría de arriba, pero menos («2024 de personas» es Personas y familia › 2024).
-    static func categoria(_ ps: [Palabra], _ e: C.Estado) -> C.Categoria? {
+    /// Con `en` (la que se acaba de dividir), «la segunda» es su segunda subcategoría.
+    static func categoria(_ ps: [Palabra], _ e: C.Estado, en padre: String? = nil) -> C.Categoria? {
         let dichas = ps.map { $0.k }.filter { !relleno.contains($0) }
         guard !dichas.isEmpty else { return nil }
+        if let padre, let k = dichas.compactMap({ ordinales[$0] }).first {
+            let hs = C.hijas(padre, e)
+            if k == -1 { return hs.last }
+            if k < hs.count { return hs[k] }
+        }
         func comparte(_ ws: [String]) -> Int {
             dichas.filter { d in ws.contains { w in w == d || C.formas(d).contains(w) || C.formas(w).contains(d) } }.count
         }

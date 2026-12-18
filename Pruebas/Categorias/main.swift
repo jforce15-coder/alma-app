@@ -196,19 +196,19 @@ revisa(C.textoTarjeta(tj0[1]) == "4 fotos · feb 2024 – ago 2025", "la tarjeta
 let rn = cambia(.renombrar(categoria: "fab-comida", nombre: "Restaurantes"), ef)!
 revisa(C.tarjetas(rn.estado).first { $0.id == "fab-comida" }.map { $0.tuya && C.chip($0) == "Tuya" } == true, "renombrar la hace «Tuya»")
 let dv = cambia(.dividirPorAnios(categoria: "fab-personas"), ef)!
-revisa(dv.estado.piezas["a1"]?.en == ["fab-personas·2024"] && dv.estado.piezas["a2"]?.en == ["fab-personas·2025"] && dv.estado.piezas["a4"]?.en == ["fab-personas"],
-       "dividir por años: cada foto a su año; la que no tiene fecha se queda arriba")
-revisa(C.hijas("fab-personas", dv.estado).map { $0.nombre } == ["2025", "2024"], "las subcategorías de años, de la más nueva a la más vieja")
+revisa(dv.estado.piezas["a1"]?.en == ["fab-personas·2024"] && dv.estado.piezas["a2"]?.en == ["fab-personas·2025"] && dv.estado.piezas["a4"]?.en == ["fab-personas·sin-fecha"],
+       "dividir por años: cada foto a su año; la que no tiene fecha, a «Sin fecha» dentro de su categoría (Juan, 18-dic-2026)")
+revisa(C.hijas("fab-personas", dv.estado).map { $0.nombre } == ["2025", "2024", "Sin fecha"], "las subcategorías de años, de la más nueva a la más vieja, y «Sin fecha» al final")
 revisa(C.nombreCompleto("fab-personas·2024", dv.estado) == "Personas y familia › 2024", "su álbum se llama «Personas y familia › 2024»")
-revisa(dv.aviso == "Dividiste «Personas y familia» por años: 2024 y 2025. Las fotos nuevas caen solas en su año.", "el aviso de dividir por años")
+revisa(dv.aviso == "Dividiste «Personas y familia» por años: 2024 y 2025. Las fotos nuevas caen solas en su año. Las que no tienen fecha están en «Sin fecha».", "el aviso de dividir por años")
 revisa(dv.estado.piezas.count == ef.piezas.count, "dividir no borra ninguna foto")
 let tdv = C.tarjetas(dv.estado).first { $0.id == "fab-personas" }!
-revisa(tdv.total == 4 && tdv.arriba == 1 && tdv.hijas.map { $0.total } == [2, 1] && tdv.tuya, "la tarjeta cuenta sus fotos y las de sus subcategorías")
-revisa(C.textoArriba(tdv) == "1 sin fecha", "y dice cuántas quedaron arriba")
+revisa(tdv.total == 4 && tdv.arriba == 0 && tdv.hijas.map { $0.total } == [2, 1, 1] && tdv.tuya, "la tarjeta cuenta sus fotos y las de sus subcategorías")
+revisa(C.textoArriba(tdv) == nil, "ninguna queda suelta arriba: las sin fecha viven en «Sin fecha»")
 let nueva27 = C.meter(fam + [foto("a9", dia(2027, 1, 2), .personas)], en: dv.estado, todas: true)
 revisa(nueva27.piezas["a9"]?.en == ["fab-personas·2027"] && C.hijas("fab-personas", nueva27).first?.nombre == "2027", "una foto nueva de 2027 cae sola en 2027 (la subcategoría nace)")
 revisa(C.albumes(nueva27).contains { $0.nombre == "Personas y familia › 2027" && $0.ids == ["a9"] }, "y su álbum en Fotos")
-revisa(dv.fotos.contains(.agregar(categoria: "fab-personas·2024", ids: ["a1"])) && dv.fotos.contains(.quitar(categoria: "fab-personas", ids: ["a1", "a2", "a3"])),
+revisa(dv.fotos.contains(.agregar(categoria: "fab-personas·2024", ids: ["a1"])) && dv.fotos.contains(.quitar(categoria: "fab-personas", ids: ["a1", "a2", "a3", "a4"])),
        "en Fotos: entran a los álbumes de su año y salen del de arriba (nunca se borran)")
 revisa(C.deshacer(dv.paso, en: dv.estado).estado == ef, "deshacer la división: todo como antes")
 revisa(rechazo(.dividirPorAnios(categoria: "fab-personas"), dv.estado) == .yaDividida, "dividir otra vez la misma: no")
@@ -220,10 +220,13 @@ revisa(C.hijas("fab-comida", dn.estado).map { $0.nombre } == ["Grow", "Epi", "Ca
        "dividir en N: nacen con esos nombres (con mayúscula y sin repetir)")
 revisa(dn.estado.piezas["b1"]?.en == ["fab-comida"] && dn.fotos.isEmpty, "nacen vacías: las fotos se quedan arriba hasta moverlas (S3)")
 revisa(C.textoArriba(C.tarjetas(dn.estado).first { $0.id == "fab-comida" }!) == "1 sin repartir", "la tarjeta dice cuántas faltan por repartir")
-revisa(dn.aviso == "Dividiste «Comida» en Grow, Epi y Casa. Sus fotos siguen arriba hasta que las muevas.", "el aviso de dividir en N")
+revisa(dn.aviso == "Así quedó: Grow, Epi y Casa. ¿Quieres cambiar algún nombre?", "al dividir con sus nombres, Alma pregunta si quiere cambiar alguno (Juan, 18-dic-2026)")
 revisa(rechazo(.dividirEn(categoria: "fab-comida", nombres: ["Solo"]), ef) == .pocasPartes, "dividir en una sola: no")
 revisa(rechazo(.dividirEn(categoria: "fab-comida", nombres: (1...13).map { "P\($0)" }), ef) == .muchasPartes, "más de 12 partes: no")
-revisa(cambia(.dividirEn(categoria: "fab-personas", nombres: ["2024", "Viajes"]), dv.estado) == nil, "una ya dividida no se divide otra vez")
+let dvn = cambia(.dividirEn(categoria: "fab-personas", nombres: ["Boda", "Viajes"]), dv.estado)
+revisa(dvn.map { C.hijas("fab-personas", $0.estado).map { $0.nombre } == ["Boda", "Viajes"] && $0.estado.piezas["a1"]?.en == ["fab-personas"] } == true,
+       "si pide otra división, la de años se quita y queda la que pidió (las fotos vuelven arriba)")
+revisa(rechazo(.dividirEn(categoria: "fab-comida", nombres: ["A", "B"]), dn.estado) == .yaDividida, "una dividida con nombres no se divide otra vez")
 revisa(cambia(.crearVacia(nombre: "Grow"), dn.estado) != nil, "una subcategoría puede llamarse como otra de arriba")
 revisa(C.deshacer(dn.paso, en: dn.estado).estado == ef, "deshacer dividir en N")
 let jv = cambia(.juntar("fab-comida", en: "fab-personas"), dv.estado)!
@@ -240,6 +243,89 @@ let leidaCat = try? JSONDecoder().decode(C.Estado.self, from: viejaCat.data(usin
 revisa(leidaCat?.categorias.first.map { $0.padre == nil && $0.reparto == nil && !C.esTuya($0) } == true, "lo guardado antes de las subcategorías se sigue leyendo")
 let codDv = try! JSONEncoder().encode(dv.estado)
 revisa((try? JSONDecoder().decode(C.Estado.self, from: codDv)) == dv.estado, "las subcategorías se guardan y vuelven igual")
+
+// Juan, 18-dic-2026: por defecto categoría › año (las sin fecha en «Sin fecha»), salvo que pida otra cosa; «divide en 3» sin
+// nombres: Alma reparte y pone los nombres; con nombres, esos tal cual; al terminar pregunta; y se recorre como carpetas.
+let ed0 = C.porDefecto(C.meter(fam, en: C.Estado(), todas: true))
+revisa(ed0.categorias.first { $0.id == "fab-personas" }?.reparto == .anios && ed0.categorias.first { $0.id == "fab-comida" }?.reparto == .anios,
+       "por defecto: primero la categoría y dentro, por años")
+revisa(C.hijas("fab-personas", ed0).map { $0.nombre } == ["2025", "2024", "Sin fecha"] && ed0.piezas["a4"]?.en == ["fab-personas·sin-fecha"],
+       "por defecto: categoría › año, y las sin fecha en «Sin fecha» dentro de su categoría")
+revisa(C.hijas("fab-personas", ed0).allSatisfy { !C.esTuya($0) } && C.tarjetas(ed0).allSatisfy { C.chip($0) == "Propuesta" },
+       "la división de fábrica sigue siendo Propuesta")
+revisa(ed0.categorias.first { $0.id == "fab-capturas" }?.reparto == nil, "una categoría sin fotos no se divide")
+revisa(C.porDefecto(C.meter(fam, en: ed0, todas: true)) == ed0, "ordenar otra vez no cambia nada")
+let conMia = cambia(.crearVacia(nombre: "Mía"), ed0, "u-mia")!.estado
+revisa(C.porDefecto(conMia).categorias.first { $0.id == "u-mia" }?.reparto == nil, "las categorías del usuario no se dividen solas")
+let sd = cambia(.sinDividir(categoria: "fab-personas"), ed0)!
+revisa(sd.estado.piezas["a1"]?.en == ["fab-personas"] && sd.estado.piezas["a4"]?.en == ["fab-personas"] && C.hijas("fab-personas", sd.estado).isEmpty,
+       "«no la dividas por años»: sus fotos quedan juntas")
+revisa(sd.aviso == "Listo: «Personas y familia» ya no se divide por años. Sus fotos quedaron juntas.", "el aviso de no dividir")
+revisa(C.porDefecto(C.meter(fam, en: sd.estado, todas: true)).piezas["a1"]?.en == ["fab-personas"], "y la división por años no vuelve sola al ordenar")
+revisa(C.deshacer(sd.paso, en: sd.estado).estado == ed0, "deshacer «no dividir»")
+revisa(rechazo(.sinDividir(categoria: "fab-personas"), sd.estado) == .yaSinDividir, "no dividir una que no está dividida: lo dice")
+let pm = cambia(.dividirPorMeses(categoria: "fab-personas"), ed0)!
+revisa(pm.estado.piezas["a2"]?.en == ["fab-personas·2025-07"] && C.hijas("fab-personas", pm.estado).map { $0.nombre } == ["Ago 2025", "Jul 2025", "Feb 2024", "Sin fecha"],
+       "«divide por meses» cambia la división interna de fábrica")
+revisa(pm.aviso == "Dividiste «Personas y familia» por meses: 3 meses. Las fotos nuevas caen solas en su mes. Las que no tienen fecha están en «Sin fecha».",
+       "el aviso de dividir por meses")
+revisa(!pm.estado.categorias.contains { $0.id == "fab-personas·2024" }, "las subcategorías de años salen al cambiar a meses")
+revisa(C.meter(fam + [foto("a7", dia(2025, 7, 20), .personas)], en: pm.estado, todas: true).piezas["a7"]?.en == ["fab-personas·2025-07"], "una foto nueva cae en su mes")
+revisa(rechazo(.dividirPorAnios(categoria: "fab-personas"), ed0) == .yaDividida, "dividir por años la que ya está por años: no")
+
+// «divide en N» sin nombres: Alma decide
+let sola = cambia(.dividirSola(categoria: "fab-personas", partes: 2), ed0, "u-s")!
+revisa(C.hijas("fab-personas", sola.estado).map { $0.nombre } == ["2024", "2025", "Sin fecha"], "Alma divide sola con su criterio y pone los nombres")
+revisa(sola.estado.piezas["a1"]?.en == ["u-s-1"] && sola.estado.piezas["a3"]?.en == ["u-s-2"] && sola.estado.piezas["a4"]?.en == ["fab-personas·sin-fecha"],
+       "cada foto a su parte; las sin fecha siguen en «Sin fecha»")
+revisa(sola.aviso == "Así quedó: 2024 y 2025. ¿Quieres cambiar algún nombre?", "y al terminar pregunta si quiere cambiar algún nombre")
+revisa(C.hijas("fab-personas", sola.estado).filter { $0.id.hasPrefix("u-s-") }.allSatisfy { !C.esTuya($0) }, "lo que Alma armó sale como Propuesta")
+revisa(C.meter(fam + [foto("a8", dia(2025, 12, 1), .personas)], en: sola.estado, todas: true).piezas["a8"]?.en == ["u-s-2"], "una foto nueva cae en la parte de su fecha")
+revisa(C.meter(fam, en: sola.estado, todas: true).piezas["a1"]?.en == ["u-s-1"], "ordenar otra vez no deshace lo que Alma dividió")
+revisa(C.deshacer(sola.paso, en: sola.estado).estado == ed0, "deshacer «divide en 2»")
+revisa(rechazo(.dividirSola(categoria: "fab-personas", partes: 5), ed0) == .pocosMomentos(3), "más partes que días con fotos: lo dice")
+revisa(rechazo(.dividirSola(categoria: "fab-personas", partes: 1), ed0) == .pocasPartes, "en una sola parte: no")
+let ren3 = cambia(.renombrar(categoria: "u-s-2", nombre: "Viajes"), sola.estado)!
+revisa(C.esTuya(ren3.estado.categorias.first { $0.id == "u-s-2" }!) && ren3.fotos.contains(.renombrar(categoria: "u-s-2", nombre: "Personas y familia › Viajes")),
+       "cambiar el nombre después: pasa a Tuya y su álbum también")
+var viajes: [String: Date] = [:]
+for d in 1 ... 5 { viajes["m\(d)"] = dia(2024, 3, d) }
+for d in 10 ... 12 { viajes["j\(d)"] = dia(2024, 7, d) }
+for d in 20 ... 24 { viajes["d\(d)"] = dia(2024, 12, d) }
+let tv = C.repartoSolo(viajes, partes: 3)
+revisa(tv?.map { $0.nombre } == ["Mar 2024", "Jul 2024", "Dic 2024"] && tv?.map { $0.ids.count } == [5, 3, 5], "corta en los saltos largos: los momentos de la vida")
+var parejo: [String: Date] = [:]
+for d in 1 ... 9 { parejo["q\(d)"] = dia(2024, 3, d) }
+let tp = C.repartoSolo(parejo, partes: 3)
+revisa(tp?.map { $0.nombre } == ["1 – 3 mar 2024", "4 – 6 mar 2024", "7 – 9 mar 2024"], "sin saltos claros, partes parejas; si los meses se repiten, los días")
+revisa(C.repartoSolo(parejo, partes: 10) == nil, "nunca corta un día por la mitad")
+revisa(C.nombreTramo(dia(2023, 11, 2), dia(2024, 2, 9), dias: false) == "Nov 2023 – feb 2024" && C.nombreTramo(dia(2019, 1, 2), dia(2021, 12, 9), dias: false) == "2019 – 2021",
+       "los nombres de los tramos")
+
+// Mover y recorrer como carpetas
+let mv = cambia(.moverA(categoria: "u-sp-1", dentroDe: nil), dn.estado)!
+revisa(mv.estado.categorias.first { $0.id == "u-sp-1" }?.padre == nil && mv.fotos.contains(.renombrar(categoria: "u-sp-1", nombre: "Grow")),
+       "mover al primer nivel (y su álbum se renombra)")
+revisa(mv.aviso == "«Grow» quedó en el primer nivel. Su álbum en Fotos también.", "el aviso de mover al primer nivel")
+let mv2 = cambia(.moverA(categoria: "u-sp-2", dentroDe: "u-sp-1"), mv.estado)!
+revisa(C.nombreCompleto("u-sp-2", mv2.estado) == "Grow › Epi" && mv2.aviso == "Moviste «Epi» a «Grow». Su álbum en Fotos también.", "mover dentro de otra")
+let mv3 = cambia(.moverA(categoria: "u-sp-3", dentroDe: nil), mv2.estado)!
+revisa(mv3.estado.categorias.first { $0.id == "fab-comida" }?.reparto == nil, "si se queda sin subcategorías, se puede volver a dividir")
+revisa(rechazo(.moverA(categoria: "u-sp-1", dentroDe: "u-sp-2"), mv2.estado) == .dentroDeSiMisma, "dentro de una suya: no")
+revisa(rechazo(.moverA(categoria: "u-sp-1", dentroDe: "fab-personas"), C.porDefecto(mv.estado)) == .noCabe, "dentro de una que se reparte por años: no")
+revisa(rechazo(.moverA(categoria: "u-sp-2", dentroDe: "fab-comida"), dn.estado) == .mismaCategoria, "a donde ya está: ya está ahí")
+revisa(C.deshacer(mv2.paso, en: mv2.estado).estado == mv.estado, "deshacer mover")
+revisa(!C.destinosMover("u-sp-1", mv2.estado).contains { $0.id == "u-sp-1" || $0.id == "u-sp-2" }, "a dónde mover: nunca ella ni una suya")
+let ar = C.arbol(sola.estado)
+let iP = ar.firstIndex { $0.id == "fab-personas" }!
+revisa(ar[iP].nivel == 0 && ar[iP + 1 ... iP + 3].map { "\($0.categoria.nombre)/\($0.nivel)" } == ["2024/1", "2025/1", "Sin fecha/1"], "el árbol: la categoría y debajo sus subcategorías")
+revisa(C.textoRama(ar[iP]) == "4 fotos · feb 2024 – ago 2025" && C.textoRama(ar[iP + 1]) == "1 foto · feb 2024" && C.textoRama(ar[iP + 3]) == "1 foto",
+       "cada carpeta dice cuántas fotos y de cuándo, sin mostrarlas")
+revisa(!ar.contains { $0.id == "fab-capturas" }, "las de fábrica vacías no salen en el árbol")
+let viejoCat2 = "{\"categorias\":[{\"id\":\"fab-personas\",\"nombre\":\"Personas y familia\",\"deFabrica\":true,\"reparto\":\"anios\"}],\"piezas\":{}}"
+revisa((try? JSONDecoder().decode(C.Estado.self, from: viejoCat2.data(using: .utf8)!))?.categorias.first?.sinAnios == nil, "lo guardado antes se sigue leyendo")
+let codSola = try! JSONEncoder().encode(sola.estado)
+revisa((try? JSONDecoder().decode(C.Estado.self, from: codSola)) == sola.estado, "los tramos de Alma se guardan y vuelven igual")
 
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("Todo bien.")

@@ -43,9 +43,22 @@ revisa(oye("divide Spacio AM en grow epi casa y web") == .cambio(.dividirEn(cate
 revisa(oye("divide Paisajes en Casa del lago y Playa") == .cambio(.dividirEn(categoria: "fab-paisajes", nombres: ["Casa del lago", "Playa"])),
        "un nombre de varias palabras («Casa del lago»)")
 let p4 = V.Pendiente(categoria: "u-spacio", partes: 4)
-revisa(oye("Spacio AM lo quiero dividir en 4 carpetas según cada uno de los proyectos") == .pregunta("¿Cómo se llaman las 4 partes de «Spacio AM»?", pendiente: p4),
-       "la frase de Juan: «Spacio AM lo quiero dividir en 4 carpetas…» → Alma pregunta los nombres (S2: no los inventa)")
-revisa(oye("divide spacio am en cuatro") == .pregunta("¿Cómo se llaman las 4 partes de «Spacio AM»?", pendiente: p4), "«en cuatro» también")
+revisa(oye("Spacio AM lo quiero dividir en 4 carpetas según cada uno de los proyectos") == .cambio(.dividirSola(categoria: "u-spacio", partes: 4)),
+       "la frase de Juan: «Spacio AM lo quiero dividir en 4 carpetas…» → Alma divide sola y pone los nombres (Juan, 18-dic-2026)")
+revisa(oye("divide spacio am en cuatro") == .cambio(.dividirSola(categoria: "u-spacio", partes: 4)), "«en cuatro» también")
+revisa(oye("Divide Paisajes en 3") == .cambio(.dividirSola(categoria: "fab-paisajes", partes: 3)), "la frase de Juan: «divide esta categoría en 3», sin nombres")
+revisa(oye("divide Paisajes") == .cambio(.dividirSola(categoria: "fab-paisajes", partes: 0)) && oye("divide Paisajes en varias partes") == .cambio(.dividirSola(categoria: "fab-paisajes", partes: 0)),
+       "sin número ni nombres: Alma elige cuántas")
+revisa(oye("divide Spacio AM en 3: trabajo, familia y viajes") == .cambio(.dividirEn(categoria: "u-spacio", nombres: ["Trabajo", "Familia", "Viajes"])),
+       "la frase de Juan: «divídela en 3: trabajo, familia y viajes» → exactamente esas")
+revisa(oye("divide Personas y familia por meses") == .cambio(.dividirPorMeses(categoria: "fab-personas")), "«divide por meses»")
+revisa(oye("divide Paisajes por lugar") == .nada(V.porLugarTodavia), "«por lugar»: todavía no, y lo dice")
+revisa(oye("no dividas Personas y familia por años") == .cambio(.sinDividir(categoria: "fab-personas")), "«no la dividas por años»")
+revisa(oye("deja Personas sin dividir") == .cambio(.sinDividir(categoria: "fab-personas")), "«déjala sin dividir»")
+revisa(oye("mueve Comida a Paisajes") == .cambio(.moverA(categoria: "fab-comida", dentroDe: "fab-paisajes")), "«mueve Comida a Paisajes»")
+revisa(V.despues(.dividirSola(categoria: "fab-paisajes", partes: 3)) == V.Pendiente(categoria: "fab-paisajes", partes: 0, renombrar: true)
+       && V.despues(.dividirEn(categoria: "u-spacio", nombres: ["A", "B"]))?.renombrar == true && V.despues(.renombrar(categoria: "u-spacio", nombre: "X")) == nil,
+       "tras dividir en N, Alma espera si quiere cambiar algún nombre")
 revisa(oye("Grow Epi Casa y Web", p4) == .cambio(.dividirEn(categoria: "u-spacio", nombres: ["Grow", "Epi", "Casa", "Web"])), "la respuesta: los 4 nombres")
 revisa(oye("Grow, Epi", p4) == .cambio(.dividirEn(categoria: "u-spacio", nombres: ["Grow", "Epi"])), "si dice menos, se divide en los que dijo")
 if case .pregunta = oye("Grow", p4) {} else { revisa(false, "un solo nombre: vuelve a preguntar") }
@@ -67,6 +80,21 @@ var ed = e
 ed.categorias.append(C.Categoria(id: "fab-personas·2024", nombre: "2024", deFabrica: false, padre: "fab-personas", tocada: true))
 revisa(V.entender("a 2024 de personas llámalo Boda", ed) == .cambio(.renombrar(categoria: "fab-personas·2024", nombre: "Boda")), "una subcategoría por su nombre y el de arriba")
 revisa(V.entender("divide personas por años", ed) == .cambio(.dividirPorAnios(categoria: "fab-personas")), "a puntos iguales, la de arriba")
+
+// Después de «Así quedó: 2024 y 2025. ¿Quieres cambiar algún nombre?» (Juan, 18-dic-2026)
+var es = e
+if let i = es.categorias.firstIndex(where: { $0.id == "fab-paisajes" }) { es.categorias[i].reparto = .alma }
+es.categorias.append(C.Categoria(id: "ps-1", nombre: "2024", deFabrica: true, padre: "fab-paisajes"))
+es.categorias.append(C.Categoria(id: "ps-2", nombre: "2025", deFabrica: true, padre: "fab-paisajes"))
+let pr = V.Pendiente(categoria: "fab-paisajes", partes: 0, renombrar: true)
+revisa(V.entender("a la segunda llámala Viajes", es, pendiente: pr) == .cambio(.renombrar(categoria: "ps-2", nombre: "Viajes")), "«a la segunda llámala Viajes»")
+revisa(V.entender("la primera ponle Playa", es, pendiente: pr) == .cambio(.renombrar(categoria: "ps-1", nombre: "Playa")), "«la primera, ponle Playa»")
+revisa(V.entender("a la última llámala Boda", es, pendiente: pr) == .cambio(.renombrar(categoria: "ps-2", nombre: "Boda")), "«la última»")
+revisa(V.entender("a 2025 llámala Viajes", es, pendiente: pr) == .cambio(.renombrar(categoria: "ps-2", nombre: "Viajes")), "o por su nombre")
+revisa(V.entender("No, así está bien", es, pendiente: pr) == .nada(V.asiSeQueda) && V.entender("perfecto", es, pendiente: pr) == .nada(V.asiSeQueda),
+       "«no, así está bien»: no cambia nada")
+revisa(V.entender("qué bonito", es, pendiente: pr) == .pregunta(V.cualCambio, pendiente: pr), "si no se entiende cuál, Alma pregunta otra vez")
+revisa(V.entender("saca 2024 de paisajes", es) == .cambio(.moverA(categoria: "ps-1", dentroDe: nil)), "«saca 2024 de Paisajes» (al primer nivel)")
 
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("Todo bien.")
