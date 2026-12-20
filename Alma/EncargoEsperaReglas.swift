@@ -21,8 +21,9 @@ enum EncargoEsperaReglas {
         let s = ahora.timeIntervalSince(d)
         return s >= 0 && s < sostiene
     }
-    /// Lo que la app le dice a Alma (contextual_update) al empezar la espera.
-    static let nota = "ENCARGO EN ESPERA: lo que pidió Juan sigue por detrás y la app te pasará el resultado en esta llamada. Hasta entonces, a cada silencio («...») usa skip_turn sin hablar. Nunca digas «sigo en eso», «ya casi» ni «casi tengo la respuesta»: no sabes cuánto falta. Si Juan habla de otra cosa, atiéndelo normal."
+    /// Lo que la app le dice a Alma (contextual_update) al empezar la espera. Guardia 18-dic-2026 (Hub #1951): tras la nota, a
+    /// cada «vale» de Juan Alma ofrecía «¿Quieres que te avise en cuanto llegue…?» (tres veces): el asentir no pide nada.
+    static let nota = "ENCARGO EN ESPERA: lo que pidió Juan sigue por detrás y la app te pasará el resultado en esta llamada. Hasta entonces, a cada silencio («...») usa skip_turn sin hablar. Nunca digas «sigo en eso», «ya casi» ni «casi tengo la respuesta»: no sabes cuánto falta. Si Juan solo asiente («vale», «está bien», «gracias»), contesta una sola vez muy corto («Va») o usa skip_turn. Nunca le preguntes «¿quieres que te avise?»: la app ya le avisa sola. Si Juan habla de otra cosa, atiéndelo normal."
     /// Frases de relleno (ya normalizadas: sin acentos ni signos, en minúsculas).
     static let rellenos = ["sigo en eso", "ya casi", "casi tengo", "casi lo tengo", "sigo trabajando", "sigo aqui", "sigo revisando",
                            "un momento mas", "ya mero", "todavia lo estoy", "en eso estoy", "dame un momento", "aun no me responde",

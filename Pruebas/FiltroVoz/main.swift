@@ -195,5 +195,27 @@ do {
 revisa(FiltroVoz.normalizar("¡Te LEO, Juan!") == "te leo juan", "normaliza sin acentos ni signos")
 revisa(FiltroVoz.normalizar("[friendly] Hola, Juan.") == "hola juan", "sin las marcas de tono")
 
+// MARK: - 7. La misma pregunta final con otra entrada (guardia 18-dic-2026, Hub #1951)
+do {
+    var f = FiltroVoz()
+    let q = "¿Quieres que te avise en cuanto llegue la respuesta de Los Cuatro?"
+    revisa(FiltroVoz.preguntaFinal("Gracias. " + q) == "quieres que te avise en cuanto llegue la respuesta de los cuatro", "(7) saca la pregunta final")
+    revisa(FiltroVoz.preguntaFinal("¿Algo más?") == nil, "(7) una pregunta corta («¿Algo más?») no cuenta")
+    revisa(FiltroVoz.preguntaFinal("Listo, quedó.") == nil, "(7) sin pregunta al final, nada")
+    revisa(f.respuesta("Gracias por tu paciencia. " + q, evento: 1, ahora: t0) == nil, "(7) la primera vez suena")
+    f.juanHablo("Vale, vale")
+    revisa(f.respuesta("Gracias. " + q, evento: 2, ahora: t0.addingTimeInterval(6)) == .repetida, "(7) tras «Vale, vale», la misma pregunta con otra entrada se calla")
+    revisa(f.callado(2) && f.ultimaCalladaPregunta, "(7) su audio no suena y la nota es la de pregunta")
+    f.juanHablo("Está bien")
+    revisa(f.respuesta("Perfecto. " + q, evento: 3, ahora: t0.addingTimeInterval(14)) == .repetida, "(7) tras «Está bien», tampoco")
+    f.juanHablo("Vale")
+    revisa(f.respuesta("Ya llegó lo de Los Cuatro: mañana hay dos reservas en el 1104. " + q, evento: 5, ahora: t0.addingTimeInterval(16)) == nil, "(7) si antes de la pregunta trae algo nuevo (el resultado), suena")
+    f.juanHablo("No, mejor dime cuántas reservas hay mañana")
+    revisa(f.respuesta("Mañana hay dos. " + q, evento: 4, ahora: t0.addingTimeInterval(20)) == nil, "(7) si Juan contestó algo de verdad, suena (regla 6)")
+    var g = FiltroVoz()
+    _ = g.respuesta("Gracias. " + q, evento: 1, ahora: t0); g.silencio()
+    revisa(g.respuesta("Perfecto. ¿Quieres que le escriba a Recepción ahora?", evento: 2, ahora: t0.addingTimeInterval(8)) == nil, "(7) otra pregunta distinta suena")
+}
+
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallaron.")
 exit(fallos == 0 ? 0 : 1)
