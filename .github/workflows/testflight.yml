@@ -1813,6 +1813,17 @@ jobs:
           xcrun swiftc Alma/SalaReglas.swift Pruebas/Sala/main.swift -o /tmp/sala
           /tmp/sala
 
+      # El Ecosistema de Alma (Hub: Decisión 065, «Cómo se cuida»): cada Módulo vive en su carpeta y solo usa el Núcleo común,
+      # que ahora tiene nombre en un solo lugar (Ecosistema.json). Aquí, para todos los módulos a la vez: que toda app de
+      # project.yml sea de Alma o la app aparte declarada de un módulo; que una app aparte nombre solo su carpeta y lo suyo del
+      # Núcleo común y no vaya dentro de otro target; que un módulo no nombre a otro ni el Núcleo común a un módulo; y la prueba
+      # de verdad: el Núcleo común compila solo y cada módulo compila solo con lo suyo (swiftc -typecheck con el SDK del
+      # iPhone). Si falla: pídelo por la Ventanilla o bájalo al Núcleo común y anótalo en Ecosistema.json.
+      - name: Probar que un módulo no importa a otro
+        if: env.SUBIR != 'true'
+        run: |
+          python3 -I .github/ecosistema.py --compilar
+
       # Jam Studio, la primera App aparte del Ecosistema de Alma (Juan, 16-dic-2026; Hub: Decisión 065). Una Cáscara: el target
       # JamStudio abre la página de Jam Studio del Hub con la pantalla de página completa (PaginaCompleta, la de la Sala).
       # Aquí: que el target sea MÍNIMO (su carpeta y, del Núcleo común, solo la página completa y los avisos; sin paquetes, sin
@@ -1837,7 +1848,7 @@ jobs:
             || { echo "::error file=project.yml::JamStudio: una app (type: application) con su identificador propio com.spacioam.jamstudio (JamReglas.bundle; no el de Alma ni el de un Clip) y el nombre «Jam Studio» bajo el ícono."; exit 1; }
           FUENTES="$(printf '%s\n' "$JAMYML" | awk '/^    sources:/{f=1;next} f&&/^    [a-z]/{f=0} f' | grep -E '^[[:space:]]+- ' | sed -E 's/^[[:space:]]+- (path: )?//' | LC_ALL=C sort | paste -sd' ' -)"
           [ "$FUENTES" = "Alma/Avisos.swift Alma/PaginaCompleta.swift JamStudio" ] \
-            || { echo "::error file=project.yml::La Cáscara de Jam Studio solo nombra su carpeta (JamStudio) y, del Núcleo común, Alma/PaginaCompleta.swift y Alma/Avisos.swift. Tiene: $FUENTES. Nada más de Alma viaja a una app aparte (Decisión 065 del Hub): si hace falta algo, que baje al Núcleo común y se agrega aquí y en jam-studio.yml."; exit 1; }
+            || { echo "::error file=project.yml::La Cáscara de Jam Studio solo nombra su carpeta (JamStudio) y, del Núcleo común, Alma/PaginaCompleta.swift y Alma/Avisos.swift. Tiene: $FUENTES. Nada más de Alma viaja a una app aparte (Decisión 065 del Hub): si hace falta algo, que baje al Núcleo común y se agrega en Ecosistema.json, aquí y en jam-studio.yml."; exit 1; }
           USOS="$(printf '%s\n' "$JAMYML" | grep -oE 'NS[A-Za-z]+UsageDescription' | LC_ALL=C sort -u | paste -sd' ' -)"
           [ "$USOS" = "NSMicrophoneUsageDescription" ] \
             || { echo "::error file=project.yml::Jam Studio (app aparte) pide un solo permiso de iOS: el micrófono (NSMicrophoneUsageDescription). Tiene: $USOS."; exit 1; }
