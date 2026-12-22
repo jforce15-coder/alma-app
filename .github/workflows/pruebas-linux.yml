@@ -1,0 +1,26 @@
+name: Pruebas en Linux
+
+# Las pruebas de lógica, antes de la Mac (.github/pruebas-linux.py). Las Mac de GitHub no dan abasto; las Linux sobran.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [claude/pruebas-linux]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Correr las pruebas de lógica con el Swift de Linux
+        run: |
+          swiftc --version
+          python3 -I .github/pruebas-linux.py
