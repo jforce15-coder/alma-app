@@ -166,7 +166,7 @@ struct ContentView: View {
     /// Las hojas que suben sobre la pantalla (anillo, Wearables, Guía de camino, tarjetas de clubes), aparte del body
     /// para que el compilador no se tarde de más.
     private var conHojas: some View {
-        conDiagnostico
+        conVozID
             // Wearables (el anillo, los lentes y los audífonos): desde Ajustes o cuando Alma la abre (anillo_estado con mostrar);
             // a pantalla completa en iPhone y iPad (nada de hojas chicas); la llamada se baja.
             .background { Color.clear.fullScreenCover(isPresented: $wearables) { WearablesVista(inicial: wearableInicial) } }
@@ -180,8 +180,6 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirTarjetasClub)) { _ in llamadaOculta = true; tarjetasClub = true }
             .background { Color.clear.sheet(isPresented: $vocesLocales) { VocesLocalesVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirVocesLocales)) { _ in vocesLocales = true }
-            .background { Color.clear.sheet(isPresented: $vozID) { VozIDVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
-            .onReceive(NotificationCenter.default.publisher(for: .abrirVozID)) { _ in vozID = true }
             .background { Color.clear.fullScreenCover(isPresented: $creator) { CreatorVista() } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirCreator)) { _ in
                 guard !CreatorReglas.esCreator(nav.web.url) else { llamadaOculta = true; return }   // ya lo ve en el navegador
@@ -193,6 +191,13 @@ struct ContentView: View {
     }
 
     /// Diagnóstico: el del anillo y el Explorador del estabilizador (Estabilizador.swift); aparte para que el compilador no se tarde de más.
+    /// Voice ID (VozID.swift, Hub #2011): aparte, para que el compilador no se tarde de más con conHojas.
+    private var conVozID: some View {
+        conDiagnostico
+            .background { Color.clear.sheet(isPresented: $vozID) { VozIDVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirVozID)) { _ in vozID = true }
+    }
+
     private var conDiagnostico: some View {
         conProgreso
             .background { Color.clear.sheet(isPresented: $diagAnillo) { DiagnosticoAnilloVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
