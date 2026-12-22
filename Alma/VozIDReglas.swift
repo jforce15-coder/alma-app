@@ -17,6 +17,9 @@ enum VozIDReglas {
     static let bandas = 26
     static let coef = 12            // c1…c12 (sin c0: el volumen no es la voz)
     static let version = 1
+    /// Los primeros coeficientes del promedio (c1, c2) son sobre todo la inclinación del micrófono (AirPods, el carro, el
+    /// teléfono), no la voz: no se comparan. Así la voz de Juan por otro micrófono no sale «otra» (Pruebas/VozID).
+    static let quitar = 2
     /// Segundos de voz (sin silencios) para que el veredicto valga; menos que eso es «poca».
     static let minVoz: Double = 0.8
     /// Lo más que se mira de una frase (los últimos segundos de voz).
@@ -64,13 +67,14 @@ enum VozIDReglas {
         let segundos = Double(conVoz.count * salto) / hz
         guard segundos >= minVoz else { return nil }
 
-        let filtros = bancoMel()
-        let ventana = (0..<marco).map { Float(0.54 - 0.46 * cos(2 * Double.pi * Double($0) / Double(marco - 1))) }
+        let filtros = banco, ventana = ventanaHamming
+        var re = [Float](repeating: 0, count: nfft), im = [Float](repeating: 0, count: nfft)
+        var potencia = [Float](repeating: 0, count: nfft / 2 + 1), logMel = [Float](repeating: 0, count: bandas)
         var suma = [Double](repeating: 0, count: coef), suma2 = [Double](repeating: 0, count: coef)
         var tonos: [Float] = []
         for (k, i) in conVoz.enumerated() {
             let o = i * salto
-            var re = [Float](repeating: 0, count: nfft), im = [Float](repeating: 0, count: nfft)
+            for j in 0..<nfft { re[j] = 0; im[j] = 0 }
             var previo: Float = o > 0 ? x[o - 1] : 0
             for j in 0..<marco {
                 let s = x[o + j]
@@ -78,12 +82,11 @@ enum VozIDReglas {
                 previo = s
             }
             fft(&re, &im)
-            var potencia = [Float](repeating: 0, count: nfft / 2 + 1)
             for b in 0...(nfft / 2) { potencia[b] = re[b] * re[b] + im[b] * im[b] }
-            let logMel = filtros.map { f -> Float in
+            for (m, f) in filtros.enumerated() {
                 var s: Float = 0
                 for (b, w) in f { s += potencia[b] * w }
-                return log(max(s, 1e-10))
+                logMel[m] = log(max(s, 1e-10))
             }
             let c = dct(logMel)
             for m in 0..<coef { suma[m] += Double(c[m]); suma2[m] += Double(c[m] * c[m]) }
@@ -111,9 +114,13 @@ enum VozIDReglas {
         guard r0 > 1e-6 else { return nil }
         var mejor: Float = 0, lag = 0
         var rs = [Float](repeating: 0, count: maxLag + 2)
+        // La energía de la parte corrida, deslizante: e1(l) = Σ x[o+l…o+largo-1]²; al subir l sale una muestra.
+        var e1: Float = 0
+        for j in minLag..<largo { e1 += x[o + j] * x[o + j] }
         for l in minLag...maxLag {
-            var r: Float = 0, e1: Float = 0
-            for j in 0..<(largo - l) { r += x[o + j] * x[o + j + l]; e1 += x[o + j + l] * x[o + j + l] }
+            if l > minLag { let s = x[o + l - 1]; e1 = max(0, e1 - s * s) }
+            var r: Float = 0
+            for j in 0..<(largo - l) { r += x[o + j] * x[o + j + l] }
             let norm = r / sqrt(max(r0 * e1, 1e-12))
             rs[l] = norm
             if norm > mejor { mejor = norm; lag = l }
@@ -134,7 +141,7 @@ enum VozIDReglas {
         var centro = [Float](repeating: 0, count: 2 * coef)
         for h in buenas { for i in 0..<centro.count { centro[i] += h.timbre[i] / Float(buenas.count) } }
         let tono = mediana(buenas.map(\.tono))
-        let radio = buenas.map { distanciaTimbre($0.timbre, centro) }.max() ?? 0
+        let radio = buenas.map { distanciaTimbre(comparable($0.timbre), comparable(centro)) }.max() ?? 0
         let tonoRadio = buenas.map { semitonos($0.tono, tono) }.max() ?? 0
         return Perfil(centro: centro, tono: tono, radio: max(radio, radioMin), tonoRadio: tonoRadio, frases: buenas.count, version: version)
     }
@@ -143,7 +150,15 @@ enum VozIDReglas {
     static let radioMin: Float = 1.5
 
     /// Qué tan lejos queda una frase de tu huella, en «radios» (1 = tan lejos como tu frase más distinta).
-    static func distancia(_ h: Huella, _ p: Perfil) -> Float { distanciaTimbre(h.timbre, p.centro) / max(p.radio, radioMin) }
+    static func distancia(_ h: Huella, _ p: Perfil) -> Float {
+        distanciaTimbre(comparable(h.timbre), comparable(p.centro)) / max(p.radio, radioMin)
+    }
+
+    /// Lo que se compara del timbre: el promedio sin c1 y c2, y la variación completa.
+    static func comparable(_ t: [Float]) -> [Float] {
+        guard t.count == 2 * coef else { return t }
+        return Array(t[quitar..<coef]) + Array(t[coef...])
+    }
 
     /// Semitonos entre dos tonos (0 si falta alguno).
     static func semitonos(_ a: Float, _ b: Float) -> Float {
@@ -247,6 +262,12 @@ enum VozIDReglas {
         }
     }
 
+    static let banco = bancoMel()
+    static let ventanaHamming: [Float] = (0..<marco).map { Float(0.54 - 0.46 * cos(2 * Double.pi * Double($0) / Double(marco - 1))) }
+    static let tablaDCT: [[Float]] = (1...coef).map { k in
+        (0..<bandas).map { i in Float(cos(Double.pi * Double(k) * (Double(i) + 0.5) / Double(bandas)) * sqrt(2 / Double(bandas))) }
+    }
+
     /// Filtros triangulares en escala mel de 100 a 4000 Hz: por cada banda, (bin, peso).
     static func bancoMel() -> [[(Int, Float)]] {
         func mel(_ f: Double) -> Double { 2595 * log10(1 + f / 700) }
@@ -257,7 +278,9 @@ enum VozIDReglas {
         return (1...bandas).map { m in
             var f: [(Int, Float)] = []
             let a = bin[m - 1], c = bin[m], b = bin[m + 1]
-            for k in Int(a.rounded(.up))...Int(b.rounded(.down)) where k >= 0 && k <= nfft / 2 {
+            let desde = max(0, Int(a.rounded(.up))), hasta = min(nfft / 2, Int(b.rounded(.down)))
+            guard desde <= hasta else { return f }
+            for k in desde...hasta {
                 let x = Double(k)
                 let w = x <= c ? (x - a) / max(c - a, 1e-9) : (b - x) / max(b - c, 1e-9)
                 if w > 0 { f.append((k, Float(w))) }
@@ -268,11 +291,11 @@ enum VozIDReglas {
 
     /// DCT tipo II de las bandas → c1…c12.
     static func dct(_ v: [Float]) -> [Float] {
-        let n = Double(v.count)
-        return (1...coef).map { k in
-            var s: Double = 0
-            for (i, x) in v.enumerated() { s += Double(x) * cos(Double.pi * Double(k) * (Double(i) + 0.5) / n) }
-            return Float(s * sqrt(2 / n))
+        guard v.count == bandas else { return [Float](repeating: 0, count: coef) }
+        return tablaDCT.map { fila in
+            var s: Float = 0
+            for i in 0..<bandas { s += v[i] * fila[i] }
+            return s
         }
     }
 }

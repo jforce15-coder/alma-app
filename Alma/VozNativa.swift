@@ -1784,6 +1784,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         }
         guard out.frameLength > 0, let p = out.int16ChannelData else { return }
         // Voice ID (VozID.swift, Hub #2011): solo tu voz cuenta; lo que suena mientras habla Alma, la señal o el coro, no.
+        // Decisión 151 del Hub (docs/decisiones/151-voice-id-solo-para-lo-que-actua.md).
         VozID.shared.oir(p[0], Int(out.frameLength), cuenta: !comoSilencio && !suenaAlma && !suenaCoro && !saludando)
         let datos = Data(bytes: p[0], count: Int(out.frameLength) * 2)
         let seg = Double(out.frameLength) / 16000

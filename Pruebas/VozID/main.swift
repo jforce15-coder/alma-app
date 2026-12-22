@@ -82,6 +82,23 @@ for s: UInt32 in [11, 12] {
     let parecida = R.huella(voz(130, 1.1, semilla: s))
     ok(R.veredicto(parecida, perfil) != .tuya, "una voz parecida pero no igual no pasa como «tuya»")
 }
+// La voz de Juan por otro micrófono (más agudos, o como teléfono): sigue siendo Juan, nunca «otra».
+func inclinar(_ x: [Float], _ a: Float) -> [Float] {
+    var y = x; for i in 1..<x.count { y[i] = x[i] - a * x[i - 1] }
+    let m = y.map { abs($0) }.max() ?? 1; return y.map { $0 / max(m, 1e-9) * 0.4 }
+}
+func pasoBajo(_ x: [Float], _ a: Float) -> [Float] {
+    var y = x, p: Float = 0; for i in 0..<x.count { p = (1 - a) * x[i] + a * p; y[i] = p }
+    let m = y.map { abs($0) }.max() ?? 1; return y.map { $0 / max(m, 1e-9) * 0.4 }
+}
+for s: UInt32 in [11, 12] {
+    let agudos = R.huella(inclinar(voz(115, 1.0, semilla: s), 0.7))
+    ok(R.veredicto(agudos, perfil) != .otra, "Juan con un micrófono de más agudos no es «otra» (\(agudos.map { R.distancia($0, perfil) } ?? -1))")
+    let tel = R.huella(pasoBajo(inclinar(voz(115, 1.0, semilla: s), 0.9), 0.5))
+    ok(R.veredicto(tel, perfil) != .otra, "Juan como por teléfono no es «otra»")
+    ok(R.veredicto(R.huella(inclinar(voz(210, 1.17, semilla: s), 0.7)), perfil) == .otra, "otra voz por el mismo micrófono sigue siendo «otra»")
+}
+ok(R.comparable([Float](repeating: 1, count: 24)).count == 22, "se comparan 22 de 24 (sin c1 ni c2 del promedio)")
 ok(R.huella(voz(115, 1.0, semilla: 5, segundos: 0.5)) == nil, "medio segundo no alcanza para una huella")
 ok(R.veredicto(nil, perfil) == .poca, "sin huella de la frase: «poca» (no frena)")
 ok(R.veredicto(juan[0], nil) == .sinHuella, "sin perfil: «sin_huella» (no frena)")
