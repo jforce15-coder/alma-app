@@ -27,7 +27,7 @@ extension Notificaciones {
         n.userInfo["tipo"] = tipo.rawValue
         n.userInfo["banner"] = p.bannerAbierta; n.userInfo["lista"] = p.listaAbierta; n.userInfo["sonido"] = p.sonido
         n.categoryIdentifier = AjustesNotif.categoria(tipo)
-        if p.contenido != .completo { n.title = "Alma"; n.subtitle = ""; n.body = AjustesNotif.generico(tipo) }
+        if p.contenido != .completo { n.title = "Alma"; n.subtitle = ""; n.body = AjustesNotif.generico(tipo); n.userInfo.removeValue(forKey: "previo") }
         let salida: UNNotificationContent = p.siri ? (comunicacion(n) ?? n) : n
         if p.esperarDesbloqueo { AlDesbloquear.shared.poner(id: id, contenido: salida, quitar: p.quitarDelCentro); return }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: salida, trigger: trigger)) { e in

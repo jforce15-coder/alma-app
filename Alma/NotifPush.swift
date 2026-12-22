@@ -5,12 +5,12 @@ import Foundation
 ///   · El Hub (pushapp.js) manda un aviso por push SOLO si la app duerme (no preguntó en 100 s o avisó al dormirse) y su push
 ///     está listo. Despierta, la app arma la notificación local como siempre: Siri nunca habla encima de Alma.
 ///   · El push trae en `data.alma` el id del aviso, su tipo y el ajuste de ese tipo (y, con vista previa, el título y hasta 3
-///     líneas). La extensión arma la notificación igual que la app (`contenido`) y con el plan de su tipo (`plan`).
+///     líneas, con `vista_real` si Juan eligió «solo desbloqueado»). La extensión arma la notificación igual que la app (`contenido`) y con el plan de su tipo (`plan`).
 ///   · Sin duplicados: el aviso que salió por push llega a la app con `push: true` y la app no arma otra; además push y local
 ///     usan el mismo identificador (el id del aviso, `collapse_id` en OneSignal) y la app no arma una que ya esté en el centro.
 ///   · Sin datos del Hub (sin `alma`): la extensión deja el push tal cual.
-///   · Al tocarla (Hub #583 T1.3): si habla de un anillo o un tema, trae su id (`orbita`: «mp…», «es…», «ob…», «tm…») y la app
-///     abre el chat de la roca con ese id, el mismo camino que tocar el anillo en el inicio (SANav.chat con orbita).
+///   · Al tocarla (Hub #583 T1.3): si habla de un anillo o un tema, trae su id (`orbita`: «mp…», «es…», «ob…», «tm…») y lo que
+///     terminó se lee en la ventanita (Hub Decisión 150); el chat de ese pedido queda en «Ver todo».
 struct DatosPush: Equatable {
     var id: String
     var tipo: TipoNotif
@@ -25,6 +25,8 @@ struct DatosPush: Equatable {
     var rol = ""
     /// Qué es para la isla (Hub Decisión 117, mensajeIsla_): «accion» (pide algo a Juan), «progreso» o "" (solo se lee).
     var isla = ""
+    /// Juan eligió «solo desbloqueado» (Hub Decisión 150): si el iPhone muestra las previsualizaciones siempre, se tapa aquí.
+    var soloDesbloqueado = false
 }
 
 /// Cómo se ve una notificación de Alma: título, subtítulo y cuerpo (lo mismo con push y local).
@@ -46,6 +48,7 @@ enum NotifPush {
         x.lineas = ((d["lineas"] as? [Any]) ?? []).compactMap { $0 as? String }
         x.orbita = idOrbita(d["orbita"] as? String) ?? ""
         x.decide = (d["decide"] as? Bool) == true
+        x.soloDesbloqueado = (d["vista_real"] as? String) == "desbloqueado"
         x.los4 = (d["los4"] as? Bool) == true
         let isla = (d["isla"] as? String) ?? ""
         x.isla = ["accion", "progreso"].contains(isla) ? isla : ""
@@ -129,7 +132,7 @@ enum NotifPush {
     static func verJS(pendiente: Bool, id: String, previo: Previo? = nil) -> String {
         guard let i = idSeguro(id) else { return "" }
         let tipo = pendiente ? "pend" : "noti"
-        return "(function(t,i,n,p){var ya=0;function f(){try{if(window.SADestino&&SADestino.abrir){SADestino.abrir(t,i,p);return}if(window.SANav&&SANav.ver&&SANav.datos){var d=SANav.datos();if(d&&(t==='pend'?d.pend:d.noti)){SANav.ver(t,i);return}if(!ya){ya=1;SANav.ver(t,i)}}}catch(e){}if(--n>0)setTimeout(f,150)}f()})(\"" + tipo + "\",\"" + i + "\",100," + previoJS(previo) + ")"
+        return "(function(t,i,n,p){var ya=0;function f(){try{if(window.SADestino&&SADestino.abrir){SADestino.abrir(t,i,p);return}if(document.readyState==='complete'&&window.SANav&&SANav.ver&&SANav.datos){var d=SANav.datos();if(d&&(t==='pend'?d.pend:d.noti)){SANav.ver(t,i);return}if(!ya){ya=1;SANav.ver(t,i)}}}catch(e){}if(--n>0)setTimeout(f,150)}f()})(\"" + tipo + "\",\"" + i + "\",200," + previoJS(previo) + ")"
     }
 
     /// VOLVER AL INICIO antes de ir al destino (Juan, 17-dic-2026: «al cerrar una prueba o alguna notificación Alma se está
@@ -140,17 +143,13 @@ enum NotifPush {
     /// Lo que decía la notificación (Juan, 22-dic-2026: «no carga en automático lo que deberíamos de ver, que es la
     /// notificación»): va con el toque y la ventanita sale ya, sin esperar al Hub (SADestino.abrir, Hub Decisión 150).
     struct Previo: Equatable { var titulo = "", texto = "", lineas: [String] = [] }
-    /// De lo que se ve en la notificación (`contenido` al revés). nil si iba sin vista previa: el genérico no dice nada.
-    static func previo(titulo: String, subtitulo: String, cuerpo: String) -> Previo? {
-        let genericos = [AjustesNotif.generico] + TipoNotif.allCases.map { AjustesNotif.generico($0) }
-        let c = cuerpo.trimmingCharacters(in: .whitespacesAndNewlines), s = subtitulo.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !c.isEmpty, !genericos.contains(c) else { return nil }
-        let t = titulo.replacingOccurrences(of: "Alma · ", with: "")
-        let filas = c.components(separatedBy: "\n")
-        if !s.isEmpty, filas.allSatisfy({ $0.hasPrefix("· ") }) {
-            return Previo(titulo: t == "Alma" ? "" : t, texto: s, lineas: filas.map { String($0.dropFirst(2)) })
-        }
-        return Previo(titulo: t == "Alma" ? "" : t, texto: c)
+    /// El aviso tal cual (título, texto y líneas) se guarda en la notificación solo cuando va completa; al tocarla se lee de
+    /// ahí. No se reconstruye de lo que se ve: el genérico nunca pasa por aviso y nada llega recortado.
+    static func paraVer(titulo: String, texto: String, lineas: [String]) -> [String: Any] { ["titulo": titulo, "texto": texto, "lineas": lineas] }
+    static func previo(_ userInfo: [AnyHashable: Any]) -> Previo? {
+        guard let p = userInfo["previo"] as? [String: Any],
+              let t = (p["texto"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+        return Previo(titulo: p["titulo"] as? String ?? "", texto: t, lineas: p["lineas"] as? [String] ?? [])
     }
     /// En JSON para la página (comillas, etiquetas y saltos escapados); «null» sin él.
     static func previoJS(_ p: Previo?) -> String {
@@ -163,6 +162,15 @@ enum NotifPush {
 
     /// La única pieza que arma el JavaScript de un destino: el inicio completo y luego la conversación, la tarjeta, el mensaje
     /// (con su contexto, en la ventanita de SADestino) o el chat. "" si el id no sirve (no se hace nada).
+    /// Solo la ventanita entra apenas la página existe: su guion insiste hasta que está lista. La conversación y el chat
+    /// esperan a que termine de cargar (con red lenta, su plazo se vencería antes).
+    static func entraTemprano(_ d: Destino) -> Bool {
+        switch d {
+        case .pendiente, .notificacion: return true
+        case .conversacion, .orbita: return false
+        }
+    }
+
     static func destinoJS(_ d: Destino, texto: String, previo: Previo? = nil) -> String {
         let js: String
         switch d {

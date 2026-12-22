@@ -1740,7 +1740,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
             let d = UserDefaults.standard, l = d.stringArray(forKey: "avisos_dichos") ?? []
             if !l.contains(id) { d.set(Array((l + [id]).suffix(60)), forKey: "avisos_dichos") }
         }
-        if let s = suena, s.turno == turnoVoz, fase == .hablando || fase == .pensando {
+        if let s = suena, s.turno == turnoVoz, fase == .hablando {
             anotar("Tocaste una notificación: me callo mientras la revisas")
             soltarAviso(s.id)
         }
@@ -1943,6 +1943,11 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
                     let ok = (j?["ok"] as? Bool) == true
                     let hablar = ok ? ((j?["hablar"] as? String) ?? "") : ""
                     if ok, j?["audio"] == nil, let m = j?["vozMotivo"] as? String { self.anotar("Aviso sin audio del Hub: " + ModoCalle.corto(m, palabras: 18)) }
+                    // La tocó (o está leyendo otra) mientras se pedía la frase: no se dice encima.
+                    guard self.avisos[a.id] != nil, !self.revisandoAviso else {
+                        if self.fase == .pensando { self.soltarAviso(a.id) } else { self.avisoEnCurso = false }
+                        return
+                    }
                     self.decir(hablar.isEmpty ? frase : hablar, audio: ok ? j?["audio"] as? String : nil, pedirVoz: !(j == nil && self.sinRed),
                                vozAlma: "Alma (ElevenLabs, pedida con el aviso)", espera: EstadoCalle.esperaVozAviso, reintentos: 1, donde: "aviso", aviso: a.id, luego: luego)
                 }

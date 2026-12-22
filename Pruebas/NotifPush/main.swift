@@ -126,7 +126,7 @@ revisa(conv.contains("AlmaConv.abrir(\"/alma/bandeja.html?p=\"+encodeURIComponen
        && NotifPush.abrirConvJS("x'y") == "" && NotifPush.abrirConvJS("") == "",
        "la conversación se abre dentro del inicio (capa de Conversaciones, Hub #1394); con una página vieja, como antes; un id raro no arma nada")
 let ver = NotifPush.verJS(pendiente: true, id: "p9")
-revisa(ver.contains("SANav.ver(t,i)") && ver.contains("\"pend\",\"p9\"") && ver.hasSuffix(",100,null)") && NotifPush.verJS(pendiente: false, id: "x'y") == "",
+revisa(ver.contains("SANav.ver(t,i)") && ver.contains("\"pend\",\"p9\"") && ver.hasSuffix(",200,null)") && NotifPush.verJS(pendiente: false, id: "x'y") == "",
        "el JavaScript abre la tarjeta en su hoja (SANav.ver) y reintenta mientras carga; con un id raro, nada")
 // Decisión 089 (Hub): con SADestino la abre la misma pieza que la push del Hub web (si ya se resolvió, dice por quién).
 let iSD = ver.range(of: "SADestino.abrir(t,i,p)"), iSN = ver.range(of: "SANav.ver(t,i)")
@@ -145,14 +145,16 @@ revisa(NotifPush.destinoJS(.pendiente("x'y"), texto: "") == "" && NotifPush.dest
        "con un id raro no se arma nada (ni siquiera la vuelta al inicio)")
 
 // Hub Decisión 150: el toque lleva lo que decía la notificación, para verlo ya.
-let conLineas = NotifPush.contenido(texto: "Ya está el cambio.", titulo: "Facturas", lineas: ["Pedido: botón", "Falta: unir"])
-revisa(NotifPush.previo(titulo: conLineas.titulo, subtitulo: conLineas.subtitulo, cuerpo: conLineas.cuerpo) == NotifPush.Previo(titulo: "Facturas", texto: "Ya está el cambio.", lineas: ["Pedido: botón", "Falta: unir"]),
-       "el título, el texto y las líneas vuelven a ser los del aviso")
-let largo = "El técnico terminó. " + String(repeating: "Dejó todo en orden y ", count: 6)
-let cl = NotifPush.contenido(texto: largo)
-revisa(NotifPush.previo(titulo: cl.titulo, subtitulo: cl.subtitulo, cuerpo: cl.cuerpo)?.texto == cl.cuerpo, "sin líneas, el texto entero (no solo su primera frase)")
-revisa(NotifPush.previo(titulo: "Alma", subtitulo: "", cuerpo: AjustesNotif.generico(.socios)) == nil && NotifPush.previo(titulo: "Alma", subtitulo: "", cuerpo: AjustesNotif.generico) == nil,
-       "sin vista previa no se manda el genérico: lo trae el Hub")
+let largo = "El técnico terminó. " + String(repeating: "Dejó todo en orden y ", count: 20)
+revisa(NotifPush.previo(["previo": NotifPush.paraVer(titulo: "Facturas", texto: largo, lineas: ["Pedido: botón"])])
+       == NotifPush.Previo(titulo: "Facturas", texto: largo.trimmingCharacters(in: .whitespacesAndNewlines), lineas: ["Pedido: botón"]),
+       "el título, el texto entero y las líneas son los del aviso")
+revisa(NotifPush.previo([:]) == nil && NotifPush.previo(["previo": NotifPush.paraVer(titulo: "", texto: "  ", lineas: [])]) == nil,
+       "sin vista previa no va nada: lo trae el Hub")
+revisa(AjustesNotif.tapar(soloDesbloqueado: true, muestraSiempre: true) && !AjustesNotif.tapar(soloDesbloqueado: true, muestraSiempre: false)
+       && !AjustesNotif.tapar(soloDesbloqueado: false, muestraSiempre: true), "«solo desbloqueado» con previsualizaciones «Siempre»: la tapa la app")
+revisa(NotifPush.entraTemprano(.notificacion("av:m1:1")) && NotifPush.entraTemprano(.pendiente("pd1")) && !NotifPush.entraTemprano(.conversacion("h1")) && !NotifPush.entraTemprano(.orbita("m1")),
+       "solo la ventanita entra antes de que la página termine de cargar")
 let raro = NotifPush.previoJS(NotifPush.Previo(titulo: "a\"b", texto: "</script>\u{2028}x"))
 revisa(!raro.contains("</script>") && !raro.contains("\u{2028}") && raro.contains("a\\\"b"), "el texto va escapado a la página")
 revisa(NotifPush.destinoJS(.notificacion("av:m1:1"), texto: "", previo: NotifPush.Previo(titulo: "T", texto: "Hola")).contains("\"texto\":\"Hola\""), "va con el toque")

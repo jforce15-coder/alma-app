@@ -10,7 +10,7 @@ import Foundation
 ///   · Sonido o no; urgente (time-sensitive) solo lo de Urgentes cuando Siri lo puede anunciar.
 ///   · Número en el ícono: el Hub ya lo cuenta por tipo (`numero` en vozAvisos); la notificación no lo toca.
 ///   · Agrupar: automático (como antes, todo junto), por tipo (un hilo por tipo) o no (cada una sola).
-///   · Vista previa: siempre · solo desbloqueado (con el teléfono bloqueado llega tapada y se destapa al desbloquear) ·
+///   · Vista previa: siempre · solo desbloqueado (el texto va completo y lo tapa iOS con el teléfono bloqueado; con previsualizaciones «Siempre», la app; Hub Decisión 150) ·
 ///     nunca («Alma te dejó un mensaje»).
 ///   · Siri (notificación de comunicación, con su voz): solo si el tipo lo tiene encendido y la app NO está activa en primer
 ///     plano, ni en conferencia, ni en Modo calle, ni Alma la va a decir. Si Alma está activa, habla Alma y la notificación
@@ -156,8 +156,7 @@ enum AjustesNotif {
     static let jsALaIsla = "try{if(window.SADestino&&SADestino.sinLeer)SADestino.sinLeer()}catch(e){}"
 
     /// Notificación push (Hub, Ticket #28): la arma la extensión (NotifAlma) con la app dormida, porque el Hub solo la manda
-    /// así. La extensión no sabe si el teléfono está bloqueado ni puede esperar al desbloqueo: se toma como bloqueado (lo de
-    /// «solo desbloqueado» sale genérico, como en la web) y lo que no va en la pantalla bloqueada llega pasivo (sin banner ni
+    /// así. La extensión no sabe si el teléfono está bloqueado ni puede esperar al desbloqueo: se toma como bloqueado, y lo que no va en la pantalla bloqueada llega pasivo (sin banner ni
     /// sonido, directo al centro). Tampoco se quita del centro después: la extensión termina al entregarla.
     static func planPush(tipo: TipoNotif, ajuste a: AjusteNotif, id: String) -> PlanNotif {
         var p = plan(tipo: tipo, ajuste: a, momento: MomentoNotif(bloqueado: true), id: id)
@@ -182,6 +181,9 @@ enum AjustesNotif {
     }
 
     /// Lo que se guarda para la próxima vez (JSON de lo que mandó el Hub; nil si no vino nada).
+    /// «Solo desbloqueado» con el iPhone en «Mostrar previsualizaciones: Siempre»: el sistema no la taparía, la tapa la app.
+    static func tapar(soloDesbloqueado: Bool, muestraSiempre: Bool) -> Bool { soloDesbloqueado && muestraSiempre }
+
     static func paraGuardar(_ hub: Any?) -> Data? {
         guard let d = hub as? [String: Any], !d.isEmpty, JSONSerialization.isValidJSONObject(d) else { return nil }
         return try? JSONSerialization.data(withJSONObject: d)

@@ -97,6 +97,8 @@ final class Navegador: NSObject, ObservableObject {
     var cargaTapada = false
     /// JavaScript para el inicio en cuanto termine de cargar (Hub #583 T1.3: abrir el chat desde una notificación).
     private var jsInicio: String?
+    private var toqueInicio = 0   // cada encargo al inicio corre una sola vez por página (alInicio)
+    private var jsTemprano = false
     /// Dónde está la roca de Alma en la pantalla (lo da ContentView): de ahí sale y ahí vuelve la transición.
     var puntoRoca: (() -> CGPoint?)?
     /// La roca para el portal (lo da ContentView): en el inicio, la que dijo la página (centro y diámetro; ArranqueReglas,
@@ -880,6 +882,9 @@ extension Navegador: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         ponerAhorro(webView)
         if webView === web, bordeCompleto { bordeCompleto = false }
+        // El encargo (una notificación tocada) entra en cuanto la página existe, sin esperar a que termine de cargar; la
+        // página lo corre una vez, y en didFinish solo vuelve a correr si entretanto cambió de documento.
+        if webView === web, jsTemprano, let js = jsInicio, let u = webView.url, Navegador.esInicio(u) { correrEnInicio(js) }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -888,17 +893,28 @@ extension Navegador: WKNavigationDelegate {
         guard webView === web else { return }   // una pestaña de atrás terminó de cargar: nada que mover en pantalla
         terminarTirar(); destapar(); revisarRoca(); revisarBorde(); aprenderTono(webView)
         Bloqueo.shared.visitada(webView.url)   // para «Medir» en Ajustes (solo el inicio del sitio, fuera de los de trabajo)
-        if let js = jsInicio, enInicio { jsInicio = nil; web.evaluateJavaScript(js) }
+        if let js = jsInicio, enInicio { jsInicio = nil; correrEnInicio(js) }
     }
 
     /// Corre `js` en el inicio: ya, si está abierto y cargado; si no, va al inicio y corre al terminar de cargar.
-    func alInicio(_ js: String) {
+    func alInicio(_ js: String, temprano: Bool = false) {
         guard !js.isEmpty else { return }
         irA(0)
         if !enInicio, inicioVivo != nil { volverAlInicio() }
-        if enInicio && !web.isLoading { web.evaluateJavaScript(js); return }
-        jsInicio = js
-        if !enInicio { irAlInicio() }
+        toqueInicio += 1
+        let una = "if(window.__almaToque!==\(toqueInicio)){window.__almaToque=\(toqueInicio);\(js)}"
+        let aqui = web.url.map(Navegador.esInicio) ?? true   // sin dirección todavía: es la primera carga del inicio
+        if aqui && !web.isLoading { correrEnInicio(una); return }
+        jsInicio = una; jsTemprano = temprano
+        if !aqui { if enInicio { web.load(URLRequest(url: Navegador.inicio)) } else { irAlInicio() } }   // /health/ cuenta como inicio
+    }
+    /// Si iOS cerró el proceso de la página mientras dormía, el encargo se guarda y se vuelve a abrir: nada se pierde callado.
+    private func correrEnInicio(_ js: String) {
+        web.evaluateJavaScript(js) { [weak self] _, e in
+            guard let self, (e as? WKError)?.code == .webContentProcessTerminated else { return }
+            self.jsInicio = js
+            if !self.web.isLoading { self.web.reload() }
+        }
     }
     /// iOS cerró el proceso de la página (memoria, o el audio de la voz en la página): se vuelve a abrir sola en vez de
     /// quedar en blanco o parecer que la app se cerró. Queda anotado en Ajustes («voz_ultimo_error»).
