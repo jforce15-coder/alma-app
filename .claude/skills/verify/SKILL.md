@@ -31,8 +31,8 @@ Trabaja en tu worktree (`git rev-parse --show-toplevel`), nunca en el repo compa
    no está en la sesión: `gh api repos/jforce15-coder/Hub-Spacioam/contents/.github/como-probarlo.js -H 'Accept: application/vnd.github.raw' > <scratchpad>/como-probarlo.js`.
    Y que estén las secciones Resumen · Evidencia antes y después · Peligros al unir
    (`grep -ciE '^##+ *(resumen|evidencia|peligros)' <scratchpad>/pr-cuerpo.md` da 3).
-   Y el bloque de las **guías del Consejo** (`/consejo`, Decisión 114 del Hub), corrido desde la raíz de la app para que vea tus archivos:
-   `CUERPO="$(cat <scratchpad>/pr-cuerpo.md)" node <Hub-Spacioam>/.github/consejo.js <Hub-Spacioam> --pr` (un renglón por
+   Y el bloque de las **guías del Consejo** (`/consejo`, Decisión 114 del Hub), corrido desde la raíz de la app para que vea tus archivos, con la copia de `main` que sacó `/consejo`:
+   `CUERPO="$(cat <scratchpad>/pr-cuerpo.md)" node <scratchpad>/guias-main/.github/consejo.js --pr` (un renglón por
    guía, qué toca, «Seguridad» si toca sus casos y su «Resultado» OK, o «Consejo: no aplica: <por qué>»).
 6. **Repaso propio del diff** (`git diff origin/main...HEAD`):
    - **Contra el pedido:** cada cosa pedida, hecha o no; nada de más.
