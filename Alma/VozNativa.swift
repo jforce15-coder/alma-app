@@ -1011,7 +1011,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             let v = VozNativa.shared
             guard !v.anilloListo, v.estado == .apagada, !Conferencia.shared.activa, !EscuchaInicio.shared.escuchando, !ModoAlice.shared.activo, !GestosMano.shared.dictando,
-                  !ModoCalle.shared.ocupaMicrofono, MejoraCampo.shared.estado == .apagada, !v.campanas.values.contains(where: { $0.isPlaying }) else { return }
+                  !ModoCalle.shared.ocupaMicrofono, !GrabaHuella.activa, MejoraCampo.shared.estado == .apagada, !v.campanas.values.contains(where: { $0.isPlaying }) else { return }
             VigiaMusica.tomo("al soltar el audio")
             SesionAudio.soltar(.escucha)
             // Queda la sesión que se mezcla: un sonido suelto (la señal de la voz de las páginas) ya no pausa a las otras apps.
@@ -1785,7 +1785,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         guard out.frameLength > 0, let p = out.int16ChannelData else { return }
         // Voice ID (VozID.swift, Hub #2011): solo tu voz cuenta; lo que suena mientras habla Alma, la señal o el coro, no.
         // Decisión 151 del Hub (docs/decisiones/151-voice-id-solo-para-lo-que-actua.md).
-        VozID.shared.oir(p[0], Int(out.frameLength), cuenta: !comoSilencio && !suenaAlma && !suenaCoro && !saludando)
+        VozID.shared.oir(p[0], Int(out.frameLength), cuenta: !comoSilencio && !suenaAlma && !suenaCoro && !saludando && !suenaSenal)
         let datos = Data(bytes: p[0], count: Int(out.frameLength) * 2)
         let seg = Double(out.frameLength) / 16000
         DispatchQueue.main.async {

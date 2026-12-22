@@ -143,6 +143,8 @@ final class GrabaHuella: ObservableObject {
     private var convertidor: AVAudioConverter?
     private let formato16 = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: VozIDReglas.hz, channels: 1, interleaved: false)!
 
+    /// Graba una huella ahora (VozNativa.soltarAudio no suelta el audio mientras tanto).
+    private(set) static var activa = false
     @Published private(set) var revisando = false
     @Published private(set) var sinPermiso = false
     @Published private(set) var avance: Double = 0
@@ -156,7 +158,7 @@ final class GrabaHuella: ObservableObject {
             || ModoAlice.shared.activo || GestosMano.shared.dictando || ModoCalle.shared.ocupaMicrofono
     }
 
-    deinit { reloj?.invalidate(); if grabando { motor.inputNode.removeTap(onBus: 0); motor.stop(); VozNativa.soltarAudio() } }
+    deinit { reloj?.invalidate(); if grabando { GrabaHuella.activa = false; motor.inputNode.removeTap(onBus: 0); motor.stop(); VozNativa.soltarAudio() } }
 
     func grabar(segundos: TimeInterval = 6, _ fin: @escaping (VozIDReglas.Huella?) -> Void) {
         guard !grabando, !revisando else { return }
@@ -182,7 +184,7 @@ final class GrabaHuella: ObservableObject {
         guard TapSeguro.instalar(en: entrada, buffer: 2048, formato: f, bloque: { [weak self] b, _ in self?.oir(b, conv) }) else { terminar(); fin(nil); return }
         motor.prepare()
         do { try motor.start() } catch { terminar(); fin(nil); return }
-        grabando = true; avance = 0; self.fin = fin
+        grabando = true; GrabaHuella.activa = true; avance = 0; self.fin = fin
         let desde = Date()
         reloj = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] t in
             guard let self else { t.invalidate(); return }
@@ -219,7 +221,7 @@ final class GrabaHuella: ObservableObject {
         reloj?.invalidate(); reloj = nil
         motor.inputNode.removeTap(onBus: 0)
         if motor.isRunning { motor.stop() }
-        convertidor = nil; grabando = false; nivel = 0; avance = 0
+        convertidor = nil; grabando = false; GrabaHuella.activa = false; nivel = 0; avance = 0
         VozNativa.soltarAudio()   // suelta solo si nadie más usa el audio (nunca corta otra escucha)
     }
 }

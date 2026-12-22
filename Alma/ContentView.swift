@@ -190,7 +190,6 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirSesiones)) { n in abrirLos4(n) }
     }
 
-    /// Diagnóstico: el del anillo y el Explorador del estabilizador (Estabilizador.swift); aparte para que el compilador no se tarde de más.
     /// Voice ID (VozID.swift, Hub #2011): aparte, para que el compilador no se tarde de más con conHojas.
     private var conVozID: some View {
         conDiagnostico
@@ -198,6 +197,7 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirVozID)) { _ in vozID = true }
     }
 
+    /// Diagnóstico: el del anillo y el Explorador del estabilizador (Estabilizador.swift); aparte para que el compilador no se tarde de más.
     private var conDiagnostico: some View {
         conProgreso
             .background { Color.clear.sheet(isPresented: $diagAnillo) { DiagnosticoAnilloVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
