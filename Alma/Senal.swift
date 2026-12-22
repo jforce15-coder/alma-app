@@ -19,6 +19,10 @@ final class Senal {
     /// del cambio, no de la señal (LlamadaContinua.corteDeCambio, guardia 5-dic-2026).
     private(set) var cambioRed: Date?
     private var interfaz: String?   // nil: todavía no llega la primera lectura (abrir la app no es un cambio)
+    /// La conexión es limitada (modo de datos bajos, o datos caros sin Wi-Fi): la señal de la isla baja a 1 (Hub Decisión 155).
+    private(set) var limitada = false
+    /// El último corte de la voz con internet (anotarCorte): un minuto después, la señal de la isla vuelve a subir.
+    private(set) var ultimoCorte: Date?
 
     private let monitor = NWPathMonitor()
     private var mandando = false
@@ -28,11 +32,16 @@ final class Senal {
         monitor.pathUpdateHandler = { [weak self] p in
             let hay = p.status == .satisfied
             let i = !hay ? "" : p.usesInterfaceType(.wifi) ? "wifi" : p.usesInterfaceType(.cellular) ? "datos" : "otra"
+            let lim = hay && (p.isConstrained || (p.isExpensive && i != "wifi"))
             DispatchQueue.main.async {
                 guard let self else { return }
-                if let antes = self.interfaz, antes != i { self.cambioRed = Date() }
+                let cambio = self.interfaz != nil && self.interfaz != i
+                if cambio { self.cambioRed = Date() }
                 self.interfaz = i
-                guard hay != self.hayRed else { return }
+                let limCambio = lim != self.limitada
+                self.limitada = lim
+                // la isla (IslaAparato) también quiere saber si cambió la red o si quedó limitada (Hub Decisión 155)
+                guard hay != self.hayRed else { if cambio || limCambio { NotificationCenter.default.post(name: Senal.cambio, object: nil) }; return }
                 self.hayRed = hay; self.buenaDesde = hay ? Date() : nil
                 NotificationCenter.default.post(name: Senal.cambio, object: nil)
                 if hay { self.mandarPendientes() }
@@ -45,7 +54,11 @@ final class Senal {
     func empezar() { if hayRed { mandarPendientes() } }
 
     /// Un corte de la voz con internet: la señal no es tan buena; vuelve a contar desde ahora.
-    func anotarCorte() { if hayRed { buenaDesde = Date() } }
+    func anotarCorte() {
+        guard hayRed else { return }
+        buenaDesde = Date(); ultimoCorte = Date()
+        NotificationCenter.default.post(name: Senal.cambio, object: nil)   // la señal de la isla baja un rato (Hub Decisión 155)
+    }
 
     // MARK: - Lo guardado sin internet
 
