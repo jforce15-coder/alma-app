@@ -132,7 +132,6 @@ revisa(MomentoAviso.esAvisoDeLaApp("  (aviso de la app, no lo dije yo: x)"), "la
 revisa(MomentoAviso.contextoEnLlamada(String(repeating: "a", count: 900)).count < 800, "el contexto del aviso va corto (600 caracteres más su aviso de no mezclarlo)")
 
 // Revisando un aviso tocado (Hub Decisión 150)
-let t0 = Date(timeIntervalSince1970: 1000)
 revisa(MomentoAviso.revisando(hasta: t0.addingTimeInterval(25), ahora: t0, alFrente: true), "la página dijo que sigue ahí: la voz espera")
 revisa(!MomentoAviso.revisando(hasta: t0.addingTimeInterval(25), ahora: t0.addingTimeInterval(26), alFrente: true), "la página dejó de avisar: la voz vuelve sola")
 revisa(!MomentoAviso.revisando(hasta: t0.addingTimeInterval(25), ahora: t0, alFrente: false), "Alma se fue atrás: la voz vuelve")
