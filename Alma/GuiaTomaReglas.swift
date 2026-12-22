@@ -31,33 +31,24 @@ enum GuiaTomaReglas {
 
     // MARK: - La rejilla de luz
 
-    /// La rejilla de luz como llega del sensor (acostado): `columnas` × `filas`, mirando un punto de cada `paso`.
+    /// La rejilla de luz como llega del sensor (acostado): `columnas` × `filas`. La lee MomentoImagenReglas.lucesZonas (la
+    /// misma función que mide el parpadeo; una sola para leer la luz del cuadro) con el paso que da `paso(ancho:alto:)`.
     static let columnas = 32
     static let filas = 24
-    static let paso = 4
     /// Cada cuánto se mira un cuadro (s): 4 veces por segundo.
     static let cada = 0.25
 
-    /// La luz media (0…1) de cada celda, fila por fila (un byte por punto, `fila` bytes por línea). Vacío si no cabe.
-    static func rejilla(_ bytes: UnsafeRawBufferPointer, ancho: Int, alto: Int, fila: Int,
-                        columnas c: Int = columnas, filas f: Int = filas, paso: Int = paso) -> [Double] {
-        guard c > 0, f > 0, ancho >= c, alto >= f, fila >= ancho, bytes.count >= fila * (alto - 1) + ancho else { return [] }
-        let p = max(1, min(paso, ancho / c, alto / f))   // que ninguna celda quede sin mirar
-        var suma = [Double](repeating: 0, count: c * f)
-        var cuenta = [Int](repeating: 0, count: c * f)
-        var y = p / 2
-        while y < alto {
-            let base = y * fila, j = min(f - 1, y * f / alto)
-            var x = p / 2
-            while x < ancho {
-                let k = j * c + min(c - 1, x * c / ancho)
-                suma[k] += Double(bytes[base + x])
-                cuenta[k] += 1
-                x += p
-            }
-            y += p
-        }
-        return (0 ..< c * f).map { cuenta[$0] > 0 ? suma[$0] / (255 * Double(cuenta[$0])) : 0 }
+    /// Un punto de cada cuántos: unos 8 × 8 puntos por celda (en 4K no se leen medio millón de puntos), y nunca más que una
+    /// celda (que ninguna quede sin mirar).
+    static func paso(ancho: Int, alto: Int) -> Int {
+        max(1, min(ancho / columnas, alto / filas, max(4, ancho / (columnas * 8))))
+    }
+
+    /// La rejilla de luz de un cuadro (un byte por punto, `fila` bytes por línea), fila por fila. Vacía si no cabe.
+    static func rejilla(_ bytes: UnsafeRawBufferPointer, ancho: Int, alto: Int, fila: Int) -> [Double] {
+        guard ancho >= columnas, alto >= filas, fila >= ancho, bytes.count >= fila * (alto - 1) + ancho else { return [] }
+        return MomentoImagenReglas.lucesZonas(bytes, ancho: ancho, alto: alto, fila: fila, filas: filas, columnas: columnas,
+                                              paso: paso(ancho: ancho, alto: alto))
     }
 
     /// Pone de pie la rejilla del sensor según el giro de la vista (MomentsConsejoReglas.cuarto), igual que la imagen en la
@@ -100,9 +91,10 @@ enum GuiaTomaReglas {
     static let plana = 0.04
     /// El salto de luz mínimo entre filas para contar como orilla de una capa, y el que ya vale fuerza 1.
     static let saltoCapa = 0.06
-    static let saltoLleno = 0.25
-    /// La parte de las columnas que tiene que seguir el mismo salto para que sea una capa a lo ancho.
-    static let anchoCapa = 0.6
+    static let saltoLleno = 0.15
+    /// La parte de las columnas que tiene que seguir el mismo salto para que sea una capa a lo ancho. La fuerza cuenta desde
+    /// la mitad (en el ruido, la mitad sube y la mitad baja): toda la fila igual vale 1.
+    static let anchoCapa = 0.7
 
     /// Busca la composición más fuerte. nil: imagen plana o nada claro.
     static func analizar(_ r: [Double], columnas c: Int) -> Lectura? {
@@ -135,19 +127,24 @@ enum GuiaTomaReglas {
     /// `par(k, m)`: los valores de la línea k a cada lado, el de distancia m del eje. Devuelve nil si no hay forma que comparar.
     private static func espejo(lineas: Int, ancho: Int, _ par: (Int, Int) -> (Double, Double)) -> Double? {
         guard lineas > 0, ancho > 0 else { return nil }
-        var a = [Double](), b = [Double]()
-        a.reserveCapacity(lineas * ancho); b.reserveCapacity(lineas * ancho)
+        // Primera pasada: la media de cada lado en cada línea. Segunda: el desvío de lo que queda y la diferencia en espejo.
+        var ma = [Double](repeating: 0, count: lineas), mb = ma
         for k in 0 ..< lineas {
-            var fa = [Double](), fb = [Double]()
-            for m in 0 ..< ancho { let p = par(k, m); fa.append(p.0); fb.append(p.1) }
-            let ma = fa.reduce(0, +) / Double(ancho), mb = fb.reduce(0, +) / Double(ancho)
-            a += fa.map { $0 - ma }; b += fb.map { $0 - mb }
+            for m in 0 ..< ancho { let p = par(k, m); ma[k] += p.0; mb[k] += p.1 }
+            ma[k] /= Double(ancho); mb[k] /= Double(ancho)
         }
-        let s = desvio(a + b)
+        var cuadrados = 0.0, dif = 0.0
+        for k in 0 ..< lineas {
+            for m in 0 ..< ancho {
+                let p = par(k, m), a = p.0 - ma[k], b = p.1 - mb[k]
+                cuadrados += a * a + b * b
+                dif += abs(a - b)
+            }
+        }
+        let n = Double(lineas * ancho)
+        let s = (cuadrados / (2 * n)).squareRoot()   // las dos mitades ya tienen media 0
         guard s >= plana else { return nil }
-        var d = 0.0
-        for i in a.indices { d += abs(a[i] - b[i]) }
-        return max(0, min(1, 1 - d / Double(a.count) / (2 * s)))
+        return max(0, min(1, 1 - dif / n / (2 * s)))
     }
 
     private static func simetria(_ r: [Double], _ c: Int, _ f: Int) -> Lectura? {
@@ -183,23 +180,34 @@ enum GuiaTomaReglas {
     }
 
     private static func capas(_ r: [Double], _ c: Int, _ f: Int) -> Lectura? {
-        guard f >= 3 else { return nil }
-        // El salto de luz de cada columna entre la fila j y la j+1, y el de la fila completa, suavizado (¼ ½ ¼).
-        func salto(_ j: Int, _ i: Int) -> Double { r[(j + 1) * c + i] - r[j * c + i] }
-        func suave(_ j: Int, _ v: (Int) -> Double) -> Double {
-            0.5 * v(j) + 0.25 * (j > 0 ? v(j - 1) : v(j)) + 0.25 * (j < f - 2 ? v(j + 1) : v(j))
+        guard f >= 4 else { return nil }
+        // El salto de luz de una orilla (entre la fila j y la j+1): la banda de 2 filas de abajo menos la de 2 filas de arriba.
+        // Así un horizonte suave (repartido en 2 o 3 filas) cuenta entero.
+        let banda = 2
+        func luz(_ j0: Int, _ j1: Int, _ i: Int) -> Double {
+            var t = 0.0
+            for j in j0 ... j1 { t += r[j * c + i] }
+            return t / Double(j1 - j0 + 1)
         }
-        let fila: (Int) -> Double = { j in (0 ..< c).reduce(0) { $0 + salto(j, $1) } / Double(c) }
-        let s = (0 ..< f - 1).map { suave($0, fila) }
+        var saltos = [Double](repeating: 0, count: f - 1), partes = saltos
+        for j in 0 ..< f - 1 {
+            let a0 = max(0, j - banda + 1), b1 = min(f - 1, j + banda)
+            var total = 0.0, suben = 0, bajan = 0
+            for i in 0 ..< c {
+                let d = luz(j + 1, b1, i) - luz(a0, j, i)
+                total += d
+                if d > 0.01 { suben += 1 } else if d < -0.01 { bajan += 1 }
+            }
+            saltos[j] = total / Double(c)
+            partes[j] = Double(saltos[j] > 0 ? suben : bajan) / Double(c)
+        }
         var orillas: [(y: Double, fuerza: Double)] = []
         for j in 0 ..< f - 1 {
-            let a = abs(s[j])
-            guard a >= saltoCapa, j == 0 || a > abs(s[j - 1]), j == f - 2 || a >= abs(s[j + 1]) else { continue }
-            // A lo ancho: la mayoría de las columnas sube (o baja) igual en esa orilla.
-            let iguales = (0 ..< c).filter { i in suave(j, { salto($0, i) }) * s[j] > 0 }.count
-            let parte = Double(iguales) / Double(c)
-            guard parte >= anchoCapa else { continue }
-            orillas.append((Double(j + 1) / Double(f), min(1, a / saltoLleno) * parte))
+            let a = abs(saltos[j])
+            // Una orilla: un salto que pesa, más que el de sus vecinas, y que sigue casi todo el ancho.
+            guard a >= saltoCapa, j == 0 || a > abs(saltos[j - 1]), j == f - 2 || a >= abs(saltos[j + 1]),
+                  partes[j] >= anchoCapa else { continue }
+            orillas.append((Double(j + 1) / Double(f), min(1, a / saltoLleno) * (2 * partes[j] - 1)))
         }
         orillas.sort { $0.fuerza > $1.fuerza }
         guard let o = orillas.first else { return nil }
@@ -209,10 +217,13 @@ enum GuiaTomaReglas {
     // MARK: - En la pantalla
 
     /// La meta de la línea: simetría y reflejo al centro; capas al tercio más cercano (en 0,5 justo, el de arriba: más suelo).
-    static func meta(_ t: Tipo, eje: Double) -> Double {
+    /// `antes`: la meta de capas que ya tenía; cerca de la mitad (±0,08) se queda (la flecha no salta de arriba a abajo).
+    static func meta(_ t: Tipo, eje: Double, antes: Double? = nil) -> Double {
         switch t {
         case .simetria, .reflejo: return 0.5
-        case .capas: return eje <= 0.5 ? 1.0 / 3 : 2.0 / 3
+        case .capas:
+            if let a = antes, abs(eje - 0.5) < 0.08 { return a }
+            return eje <= 0.5 ? 1.0 / 3 : 2.0 / 3
         }
     }
 
@@ -230,31 +241,33 @@ enum GuiaTomaReglas {
         return (v - (1 - f) / 2) / f
     }
 
-    /// Hasta aquí (de la pantalla) cuenta como alineada.
+    /// Hasta aquí (de la pantalla) entra a alineada; ya lista, sale solo pasado `toleranciaSalir` (con la mano que tiembla
+    /// no parpadea ni da toques seguidos).
     static let tolerancia = 0.03
+    static let toleranciaSalir = 0.05
 
     /// La flecha apunta hacia donde está la línea respecto de la meta: ahí hay que mover el teléfono. Mover a la izquierda
     /// corre la imagen a la derecha (el eje viene al centro); inclinar hacia abajo sube la línea.
-    static func flecha(_ t: Tipo, ejePantalla e: Double, meta m: Double) -> Flecha {
-        if abs(e - m) <= tolerancia { return .lista }
+    static func flecha(_ t: Tipo, ejePantalla e: Double, meta m: Double, estaba: Flecha? = nil) -> Flecha {
+        if abs(e - m) <= (estaba == .lista ? toleranciaSalir : tolerancia) { return .lista }
         switch t {
         case .simetria: return e < m ? .izquierda : .derecha
         case .reflejo, .capas: return e > m ? .abajo : .arriba
         }
     }
 
-    /// Lo que dice el visor (≤ `maxLetras`): «SIMETRÍA · VE A LA IZQUIERDA», «CAPAS · LISTA».
-    static func etiqueta(_ t: Tipo, _ f: Flecha) -> String { t.nombre + " · " + accion(f).uppercased() }
+    /// Lo que dice el visor (≤ `maxLetras`, con la flecha al lado): «SIMETRÍA · A LA IZQUIERDA», «CAPAS · LISTA».
+    static func etiqueta(_ t: Tipo, _ f: Flecha) -> String { t.nombre + " · " + accion(f, corta: true).uppercased() }
 
-    /// Para VoiceOver: «Alma guía la toma: simetría, ve a la izquierda».
-    static func voz(_ t: Tipo, _ f: Flecha) -> String { "Alma guía la toma: " + t.nombre.lowercased() + ", " + accion(f) }
+    /// Para VoiceOver: «Guía de la toma: simetría, gira a la izquierda».
+    static func voz(_ t: Tipo, _ f: Flecha) -> String { "Guía de la toma: " + t.nombre.lowercased() + ", " + accion(f) }
 
     static let maxLetras = 28
 
-    private static func accion(_ f: Flecha) -> String {
+    private static func accion(_ f: Flecha, corta: Bool = false) -> String {
         switch f {
-        case .izquierda: return "ve a la izquierda"
-        case .derecha: return "ve a la derecha"
+        case .izquierda: return corta ? "a la izquierda" : "gira a la izquierda"
+        case .derecha: return corta ? "a la derecha" : "gira a la derecha"
         case .arriba: return "inclina arriba"
         case .abajo: return "inclina abajo"
         case .lista: return "lista"
@@ -271,6 +284,8 @@ enum GuiaTomaReglas {
     static let entrada = 0.5
     /// Cuánto se acerca el eje a lo nuevo en cada lectura (0…1).
     static let suavizado = 0.5
+    /// Más lejos que esto (0…1) es otra línea (en capas, otra orilla): entra con la misma calma que otro tipo, sin promediar.
+    static let brinco = 0.12
 
     /// Lo que se dibuja, con su calma.
     struct Estado: Equatable {
@@ -281,6 +296,7 @@ enum GuiaTomaReglas {
         var visto = 0.0
         /// El que quiere entrar y desde cuándo gana.
         var candidato: Tipo?
+        var candidatoEje = 0.5
         var candidatoDesde = 0.0
     }
 
@@ -292,14 +308,15 @@ enum GuiaTomaReglas {
             if n.tipo != nil, ahora - n.visto > vida { n = Estado() }
             return n
         }
-        if l.tipo == e.tipo {
+        if l.tipo == e.tipo, abs(l.eje - e.eje) <= brinco {
             n.eje += suavizado * (l.eje - e.eje)
             n.capas = l.capas
             n.visto = ahora
             n.candidato = nil
             return n
         }
-        if n.candidato != l.tipo { n.candidato = l.tipo; n.candidatoDesde = ahora }
+        if n.candidato != l.tipo || abs(l.eje - n.candidatoEje) > brinco { n.candidato = l.tipo; n.candidatoDesde = ahora }
+        n.candidatoEje = l.eje
         if ahora - n.candidatoDesde >= (e.tipo == nil ? entrada : cambio) {
             return Estado(tipo: l.tipo, eje: l.eje, capas: l.capas, visto: ahora)
         }

@@ -2293,7 +2293,7 @@ jobs:
           grep -q 'GuiaTomaVista(' Alma/CamaraEnVivo.swift && grep -q 'GuiaTomaReglas.analizar(' Alma/CamaraEnVivo.swift \
             && grep -q '.allowsHitTesting(false)' Alma/GuiaToma.swift \
             || { echo "::error file=Alma/GuiaToma.swift::La Guía de la toma se busca en MedidorCuadros (GuiaTomaReglas.analizar en MedidorCuadros, Alma/CamaraEnVivo.swift), se dibuja encima del visor con GuiaTomaVista y no recibe toques (.allowsHitTesting(false))."; exit 1; }
-          xcrun swiftc Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/GuiasCamaraReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma
+          xcrun swiftc Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/GuiasCamaraReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma
           /tmp/toma
 
       - name: Probar la imagen del Moment

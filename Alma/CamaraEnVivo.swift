@@ -158,6 +158,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         let nc = NotificationCenter.default
         avisos.append(nc.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: sesion, queue: .main) { [weak self] _ in
             self?.aviso = "La cámara se pausó: otra parte del teléfono la está usando."
+            self?.guiaToma.reiniciar()   // sin cuadros no llegan lecturas: la guía no se queda quieta sobre la imagen pausada
             self?.salir(nil, por: .appSeFue)
         })
         avisos.append(nc.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: sesion, queue: .main) { [weak self] _ in
@@ -506,7 +507,11 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     private var giroDe: String?
 
     private func girarPrevia(_ a: Double) {
-        if let x = G.angulo(a) { consejo.girar(x); cuadroOla.girar(x); medidor.angulo = x }   // Alma sabe qué es izquierda y derecha en la pantalla (T6)
+        if let x = G.angulo(a) {   // Alma sabe qué es izquierda y derecha en la pantalla (T6)
+            consejo.girar(x); cuadroOla.girar(x)
+            // La Guía de la toma: la rejilla se pone de pie con el giro nuevo y la línea de antes ya no vale.
+            if medidor.angulo != x { medidor.angulo = x; guiaToma.reiniciar() }
+        }
         guard let x = G.angulo(a), let con = vistaPrevia?.capa.connection, con.isVideoRotationAngleSupported(CGFloat(x)) else { return }
         con.videoRotationAngle = CGFloat(x)
     }
@@ -826,6 +831,9 @@ final class MedidorCuadros: @unchecked Sendable {
     private var _histograma = false
     private var _toma = false
     private var _angulo = 90.0
+    /// El análisis de la Guía de la toma va en su propia cola (la de los cuadros vuelve enseguida), uno a la vez.
+    private let colaToma = DispatchQueue(label: "alma.camara.toma", qos: .utility)
+    private var tomaOcupada = false
     /// El histograma nuevo (desde la cola de los cuadros).
     var alHistograma: (([Double]) -> Void)?
     /// La lectura de la Guía de la toma (nil: nada claro) y el tamaño del cuadro ya de pie (desde la cola de los cuadros).
@@ -865,14 +873,18 @@ final class MedidorCuadros: @unchecked Sendable {
         candado.lock()
         let fps = _fps, conHisto = _histograma && ahora - histoEn >= 0.25
         if conHisto { histoEn = ahora }
-        let conToma = _toma && ahora - tomaEn >= GuiaTomaReglas.cada, angulo = _angulo
-        if conToma { tomaEn = ahora }
+        // Nunca en el mismo cuadro que el histograma (los dos costos no se suman) ni con un análisis todavía en curso.
+        let conToma = _toma && !conHisto && !tomaOcupada && ahora - tomaEn >= GuiaTomaReglas.cada, angulo = _angulo
+        if conToma { tomaEn = ahora; tomaOcupada = true }
         candado.unlock()
         guard fps > 0, CVPixelBufferGetPlaneCount(pb) >= 2,
-              CVPixelBufferLockBaseAddress(pb, .readOnly) == kCVReturnSuccess else { return }
+              CVPixelBufferLockBaseAddress(pb, .readOnly) == kCVReturnSuccess else {
+            if conToma { candado.lock(); tomaOcupada = false; candado.unlock() }   // la guía no queda trabada
+            return
+        }
         var l = 0.0
         var h: [Double] = []
-        var lectura: GuiaTomaReglas.Lectura?
+        var rejilla: [Double] = []
         var imagen = CGSize.zero
         if let base = CVPixelBufferGetBaseAddressOfPlane(pb, 0) {
             let ancho = CVPixelBufferGetWidthOfPlane(pb, 0), alto = CVPixelBufferGetHeightOfPlane(pb, 0)
@@ -881,10 +893,8 @@ final class MedidorCuadros: @unchecked Sendable {
             l = I.luzMedia(bytes, ancho: ancho, alto: alto, fila: fila, paso: 16)
             if conHisto { h = GuiasCamaraReglas.histograma(bytes, ancho: ancho, alto: alto, fila: fila) }
             if conToma {
-                // La luz del cuadro en una rejilla, de pie como en la pantalla; se busca la composición y el cuadro se suelta.
-                let r = GuiaTomaReglas.rejilla(bytes, ancho: ancho, alto: alto, fila: fila)
-                let g = GuiaTomaReglas.girar(r, columnas: GuiaTomaReglas.columnas, angulo: angulo)
-                lectura = GuiaTomaReglas.analizar(g.valores, columnas: g.columnas)
+                // Del cuadro solo queda la rejilla de luz (32 × 24 números); el cuadro se suelta enseguida.
+                rejilla = GuiaTomaReglas.rejilla(bytes, ancho: ancho, alto: alto, fila: fila)
                 let t = MomentsMarcasReglas.imagenGirada(ancho: Double(ancho), alto: Double(alto), angulo: angulo)
                 imagen = CGSize(width: t.ancho, height: t.alto)
             }
@@ -903,7 +913,16 @@ final class MedidorCuadros: @unchecked Sendable {
         }
         candado.unlock()
         if conHisto, !h.isEmpty { alHistograma?(h) }
-        if conToma { alToma?(lectura, imagen) }
+        if conToma {
+            // De pie como en la pantalla y se busca la composición, fuera de la cola de los cuadros.
+            let r = rejilla, img = imagen
+            colaToma.async { [weak self] in
+                guard let self else { return }
+                let g = GuiaTomaReglas.girar(r, columnas: GuiaTomaReglas.columnas, angulo: angulo)
+                self.alToma?(GuiaTomaReglas.analizar(g.valores, columnas: g.columnas), img)
+                self.candado.lock(); self.tomaOcupada = false; self.candado.unlock()
+            }
+        }
     }
 }
 
@@ -1332,7 +1351,7 @@ struct CamaraEnVivoVista: View {
                     // La Guía de la toma (Juan, 18-dic-2026: eligió B · Guía con flecha): solo en Moments y sin grabar; se apaga
                     // en el botón de las Guías. Se redibuja sola con cada lectura (GuiaTomaVivo), no la pantalla entera.
                     .overlay {
-                        if guiaTomaPuesta { GuiaTomaVista(vivo: camara.guiaToma) }
+                        if guiaTomaPuesta { GuiaTomaVista(vivo: camara.guiaToma, bajan: bajan, nivel: guias.nivel) }
                     }
                     .contentShape(Rectangle())
                     // Los botones de volumen son el obturador, como la cámara del iPhone (ObturadorReglas.volumen): en Moments,
@@ -1394,6 +1413,7 @@ struct CamaraEnVivoVista: View {
         .onChange(of: guiasDatos) { _, _ in ponerHistograma() }
         .onChange(of: camara.grabando) { _, _ in ponerHistograma() }
         .onChange(of: camara.tipo) { _, _ in ponerHistograma() }
+        .onChange(of: almaMira) { _, _ in ponerHistograma() }
     }
 
     /// Lo que VoiceOver dice del visor: el zoom y, con la Guía de la toma, qué hacer («Alma guía la toma: capas, lista»).
@@ -1403,8 +1423,9 @@ struct CamaraEnVivoVista: View {
         return zoom + " · " + v
     }
 
-    /// La Guía de la toma se busca y se dibuja solo en Moments, con la guía puesta y sin grabar.
-    private var guiaTomaPuesta: Bool { guias.toma && camara.tipo == .moments && !camara.grabando }
+    /// La Guía de la toma se busca y se dibuja con la guía puesta y cuando Alma mira (Moments, lista, sin grabar y sin nada
+    /// encima): la misma regla que el consejo de la isla.
+    private var guiaTomaPuesta: Bool { guias.toma && almaMira }
 
     /// El histograma y la Guía de la toma se calculan solo con su guía encendida y sin grabar (en Moments: la salida de
     /// cuadros vive ahí).
