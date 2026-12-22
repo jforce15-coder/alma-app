@@ -121,30 +121,54 @@ enum NotifPush {
         return "(function(i,v,n){function f(){try{if(window.AlmaConv&&AlmaConv.abrir&&AlmaConv.abrir(\"/alma/bandeja.html?p=\"+encodeURIComponent(i)))return}catch(e){}if(--n>0)setTimeout(f,500);else location.href=v}f()})(\"" + i + "\",\"" + viejo + "\",30)"
     }
     /// El JavaScript que abre la tarjeta en su hoja (SANav.ver("pend" | "noti", id), js/sa-nav.js): en cuanto la página está
-    /// lista abre la hoja (así se cargan sus datos) y, con los datos ya cargados, la abre en esa tarjeta (cada medio segundo,
-    /// hasta 15 s). "" si el id no sirve.
+    /// lista abre la hoja (así se cargan sus datos) y, con los datos ya cargados, la abre en esa tarjeta (seis veces por
+    /// segundo, hasta 15 s). "" si el id no sirve.
     /// Con el Hub nuevo la abre SADestino (Hub js/sa-destino.js, Decisión 089: Juan, 17-dic-2026, «que me lleve directamente a
     /// una página donde yo pueda ver el contexto y tomar una decisión»): la misma pieza que la push del Hub web; si la tarjeta
     /// ya se resolvió, dice «Ya está resuelto» y por quién en vez de una hoja sin nada. Sin SADestino (Hub viejo), como antes.
-    static func verJS(pendiente: Bool, id: String) -> String {
+    static func verJS(pendiente: Bool, id: String, previo: Previo? = nil) -> String {
         guard let i = idSeguro(id) else { return "" }
         let tipo = pendiente ? "pend" : "noti"
-        return "(function(t,i,n){var ya=0;function f(){try{if(window.SADestino&&SADestino.abrir){SADestino.abrir(t,i);return}if(window.SANav&&SANav.ver&&SANav.datos){var d=SANav.datos();if(d&&(t==='pend'?d.pend:d.noti)){SANav.ver(t,i);return}if(!ya){ya=1;SANav.ver(t,i)}}}catch(e){}if(--n>0)setTimeout(f,500)}f()})(\"" + tipo + "\",\"" + i + "\",30)"
+        return "(function(t,i,n,p){var ya=0;function f(){try{if(window.SADestino&&SADestino.abrir){SADestino.abrir(t,i,p);return}if(window.SANav&&SANav.ver&&SANav.datos){var d=SANav.datos();if(d&&(t==='pend'?d.pend:d.noti)){SANav.ver(t,i);return}if(!ya){ya=1;SANav.ver(t,i)}}}catch(e){}if(--n>0)setTimeout(f,150)}f()})(\"" + tipo + "\",\"" + i + "\",100," + previoJS(previo) + ")"
     }
 
     /// VOLVER AL INICIO antes de ir al destino (Juan, 17-dic-2026: «al cerrar una prueba o alguna notificación Alma se está
     /// quedando atascada»: pantalla crema con solo la roca). Toda notificación pasa por aquí: primero SADestino.inicio()
     /// (Hub js/sa-destino.js) cierra las pruebas abiertas y quita su tapa, y después se abre su destino. Con un Hub viejo,
     /// sin SADestino, solo el destino. Decisión 090 del Hub (docs/decisiones/090-el-mensaje-de-alma-con-su-contexto.md).
-    static let inicioJS = "try{if(window.SADestino&&SADestino.inicio)SADestino.inicio()}catch(e){};"
+    static let inicioJS = "try{if(window.SADestino&&SADestino.inicio){SADestino.inicio();if(SADestino.revisar)SADestino.revisar()}}catch(e){};"
+    /// Lo que decía la notificación (Juan, 22-dic-2026: «no carga en automático lo que deberíamos de ver, que es la
+    /// notificación»): va con el toque y la ventanita sale ya, sin esperar al Hub (SADestino.abrir, Hub Decisión 150).
+    struct Previo: Equatable { var titulo = "", texto = "", lineas: [String] = [] }
+    /// De lo que se ve en la notificación (`contenido` al revés). nil si iba sin vista previa: el genérico no dice nada.
+    static func previo(titulo: String, subtitulo: String, cuerpo: String) -> Previo? {
+        let genericos = [AjustesNotif.generico] + TipoNotif.allCases.map { AjustesNotif.generico($0) }
+        let c = cuerpo.trimmingCharacters(in: .whitespacesAndNewlines), s = subtitulo.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !c.isEmpty, !genericos.contains(c) else { return nil }
+        let t = titulo.replacingOccurrences(of: "Alma · ", with: "")
+        let filas = c.components(separatedBy: "\n")
+        if !s.isEmpty, filas.allSatisfy({ $0.hasPrefix("· ") }) {
+            return Previo(titulo: t == "Alma" ? "" : t, texto: s, lineas: filas.map { String($0.dropFirst(2)) })
+        }
+        return Previo(titulo: t == "Alma" ? "" : t, texto: c)
+    }
+    /// En JSON para la página (comillas, etiquetas y saltos escapados); «null» sin él.
+    static func previoJS(_ p: Previo?) -> String {
+        guard let p, let data = try? JSONSerialization.data(withJSONObject: ["titulo": p.titulo, "texto": p.texto, "lineas": p.lineas] as [String: Any], options: [.sortedKeys]),
+              let j = String(data: data, encoding: .utf8) else { return "null" }
+        return j.replacingOccurrences(of: "\u{2028}", with: "\\u2028").replacingOccurrences(of: "\u{2029}", with: "\\u2029").replacingOccurrences(of: "<", with: "\\u003c")
+    }
+    /// El id del aviso que tocaron (para no decirlo en voz alta): local en userInfo, push en `data.alma`.
+    static func idAviso(_ userInfo: [AnyHashable: Any]) -> String? { idSeguro(userInfo["id"] as? String) ?? idSeguro(datos(userInfo)?.id) }
+
     /// La única pieza que arma el JavaScript de un destino: el inicio completo y luego la conversación, la tarjeta, el mensaje
     /// (con su contexto, en la ventanita de SADestino) o el chat. "" si el id no sirve (no se hace nada).
-    static func destinoJS(_ d: Destino, texto: String) -> String {
+    static func destinoJS(_ d: Destino, texto: String, previo: Previo? = nil) -> String {
         let js: String
         switch d {
         case .conversacion(let id): js = abrirConvJS(id)   // dentro del inicio, sin cargar otra página (Hub #1394)
         case .pendiente(let id): js = verJS(pendiente: true, id: id)
-        case .notificacion(let id): js = verJS(pendiente: false, id: id)   // «Alma te dejó un mensaje»: SADestino abre ese mensaje
+        case .notificacion(let id): js = verJS(pendiente: false, id: id, previo: previo)   // el aviso mismo, en su ventanita
         case .orbita(let id): js = abrirChatJS(orbita: id, texto: texto)
         }
         return js.isEmpty ? "" : inicioJS + js

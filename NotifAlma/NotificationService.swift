@@ -21,12 +21,12 @@ final class NotificationService: UNNotificationServiceExtension {
             let c = NotifPush.contenido(texto: request.content.body, titulo: d.titulo, lineas: d.lineas)
             n.title = c.titulo; n.subtitle = c.subtitulo; n.body = c.cuerpo
         } else {
-            n.title = "Alma"; n.subtitle = ""; n.body = AjustesNotif.generico
+            n.title = "Alma"; n.subtitle = ""; n.body = AjustesNotif.generico(d.tipo)
         }
         n.threadIdentifier = p.hilo
         n.sound = p.sonido ? .default : nil
         n.interruptionLevel = p.nivel == .pasiva ? .passive : (p.nivel == .urgente ? .timeSensitive : .active)
-        n.categoryIdentifier = "alma.aviso"
+        n.categoryIdentifier = AjustesNotif.categoria(d.tipo)
         n.userInfo["id"] = d.id; n.userInfo["tipo"] = d.tipo.rawValue; n.userInfo["push"] = true
         if !d.orbita.isEmpty { n.userInfo["orbita"] = d.orbita; n.userInfo["titulo"] = d.titulo }   // al tocarla, el chat con su id (Hub #583)
         // Con la app abierta (raro: el Hub solo manda push con la app dormida), como las locales armadas por tipo.

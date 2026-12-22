@@ -1727,6 +1727,31 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         ritmo.resuelto(id); avisos[id] = nil
     }
 
+    /// Juan tocó una notificación y la está revisando (Juan, 22-dic-2026; Hub Decisión 150; MomentoAviso.revisando).
+    private var revisandoHasta: Date?
+    private var revisandoAviso: Bool {
+        MomentoAviso.revisando(hasta: revisandoHasta, ahora: Date(), alFrente: UIApplication.shared.applicationState != .background)
+    }
+    /// Tocó la notificación `id`: ese aviso ya no se dice, el que esté sonando se calla y los demás esperan.
+    func revisarAviso(_ id: String?) {
+        revisandoHasta = Date().addingTimeInterval(MomentoAviso.alTocar)
+        let suena = avisoTurno
+        if let id {
+            let d = UserDefaults.standard, l = d.stringArray(forKey: "avisos_dichos") ?? []
+            if !l.contains(id) { d.set(Array((l + [id]).suffix(60)), forKey: "avisos_dichos") }
+        }
+        if let s = suena, s.turno == turnoVoz, fase == .hablando || fase == .pensando {
+            anotar("Tocaste una notificación: me callo mientras la revisas")
+            soltarAviso(s.id)
+        }
+        if let id { avisoAtendido(id) }
+    }
+    /// La página (Puente, «aviso»): sigue revisando (on) o ya terminó.
+    func revisando(_ on: Bool) {
+        revisandoHasta = on ? Date().addingTimeInterval(MomentoAviso.latido) : nil
+        if !on { procesarAvisos() }
+    }
+
     /// Ya no se puede hablar (se apagó o la app se fue sin Modo calle): quedan en Pendientes y en la notificación.
     private func vaciarAvisos() {
         ritmo.vaciar(); avisos = [:]
@@ -1740,6 +1765,10 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         // Solo en el Modo calle o en conferencia (Juan, 25-nov-2026): fuera de ahí queda la notificación y su tarjeta.
         // Minimizada cuenta como conferencia (Juan, 10-dic-2026): Alma lo dice dentro de la llamada (enLaLlamada).
         if !puedeHablarAvisos { vaciarAvisos(); return }
+        if revisandoAviso {   // Juan está leyendo el aviso que tocó: nadie habla encima; se mira otra vez en 1,5 s
+            relojAvisos = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in self?.procesarAvisos() }
+            return
+        }
         let v = VozNativa.shared.estado
         // Nunca en una llamada (Juan, 27-nov-2026): ni la de Alma ni una de teléfono o WhatsApp. Espera a que cuelgue y sale
         // en el primer silencio (MomentoAviso.enLlamada; antes, con la conferencia encendida, podía hablar encima de una
@@ -1936,8 +1965,8 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     /// Justo antes de sonar: si lo que va a sonar es un aviso y ya hay una llamada (de Alma o de teléfono), no suena; vuelve
     /// a la fila para decirse dentro de la llamada (o al colgar). true: se quedó sin sonar.
     private func avisoCayoEnLlamada() -> Bool {
-        guard let at = avisoTurno, at.turno == turnoVoz, !MomentoAviso.puedeSonar(enLlamada: VozNativa.enLlamadaAhora) else { return false }
-        anotar("Se abrió una llamada mientras llegaba la voz del aviso: no suena aparte, espera a decirse en la llamada")
+        guard let at = avisoTurno, at.turno == turnoVoz, revisandoAviso || !MomentoAviso.puedeSonar(enLlamada: VozNativa.enLlamadaAhora) else { return false }
+        anotar(revisandoAviso ? "Estás revisando una notificación: este aviso espera" : "Se abrió una llamada mientras llegaba la voz del aviso: no suena aparte, espera a decirse en la llamada")
         soltarAviso(at.id)
         return true
     }

@@ -59,7 +59,7 @@ struct MomentoNotif: Equatable {
 /// Cómo se arma una notificación.
 struct PlanNotif: Equatable {
     enum Nivel: String { case pasiva, activa, urgente }
-    enum Contenido: String { case completo, generico, tapado }   // tapado: genérica ahora, completa al desbloquear
+    enum Contenido: String { case completo, generico }
     var mostrar = true
     var esperarDesbloqueo = false
     var nivel: Nivel = .activa
@@ -76,6 +76,19 @@ struct PlanNotif: Equatable {
 
 enum AjustesNotif {
     static let generico = "Alma te dejó un mensaje"
+    /// Sin vista previa (o tapada por el iPhone): solo de qué tipo es, nunca de quién ni qué. Lo mismo que el Hub (notifGenerico_).
+    static func generico(_ t: TipoNotif?) -> String {
+        switch t {
+        case .urgentes?: return "Algo urgente te espera. Tócalo para verlo."
+        case .huespedes?: return "Novedad de un huésped. Tócalo para verlo."
+        case .equipo?: return "Novedad del equipo. Tócalo para verlo."
+        case .socios?: return "Novedad de un socio. Tócalo para verlo."
+        case .pendientes?: return "Novedad de tus pendientes. Tócalo para verlo."
+        case nil: return generico
+        }
+    }
+    /// La categoría de iOS de cada tipo: su texto tapado con el teléfono bloqueado dice el tipo (Notificaciones.registrarCategorias).
+    static func categoria(_ t: TipoNotif?) -> String { t.map { "alma.aviso." + $0.rawValue } ?? "alma.aviso" }
     static let hiloDeSiempre = "alma.retomar"
     /// UserDefaults: los últimos ajustes que mandó el Hub (JSON), para usarlos aunque el Hub no conteste.
     static let clave = "notif_ajustes"
@@ -124,7 +137,7 @@ enum AjustesNotif {
         switch a.vista {
         case .siempre: p.contenido = .completo
         case .nunca: p.contenido = .generico
-        case .desbloqueado: p.contenido = m.bloqueado && !p.esperarDesbloqueo ? .tapado : .completo
+        case .desbloqueado: p.contenido = .completo   // con el teléfono bloqueado lo tapa iOS (Mostrar previsualizaciones); Juan, 22-dic-2026; Hub Decisión 150
         }
         p.quitarDelCentro = !a.centro
         p.bannerAbierta = a.banner && !m.seDice
@@ -149,7 +162,6 @@ enum AjustesNotif {
     static func planPush(tipo: TipoNotif, ajuste a: AjusteNotif, id: String) -> PlanNotif {
         var p = plan(tipo: tipo, ajuste: a, momento: MomentoNotif(bloqueado: true), id: id)
         if p.esperarDesbloqueo { p.esperarDesbloqueo = false; p.nivel = .pasiva; p.sonido = false }
-        if p.contenido == .tapado { p.contenido = .generico }
         p.quitarDelCentro = false
         return p
     }
