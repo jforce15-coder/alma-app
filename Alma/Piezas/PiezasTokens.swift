@@ -44,4 +44,17 @@ enum PiezasTokens {
         static let mediano: [(uso: String, lado: CGFloat)] = [("bandeja", 46.0), ("boton", 74.0)]
         static let grande: [(uso: String, lado: CGFloat)] = [("llamada", 180.0)]
     }
+
+    /// Enviar: el círculo gris con la flecha clara; apagado (sin texto) baja a esa opacidad y no se esconde (Hub Decisión 145).
+    enum Enviar {
+        static let lado: CGFloat = 40.0, toque: CGFloat = 44.0
+        static let fondo: UInt32 = 0x3E3F3F, flecha: UInt32 = 0xFFFDFB
+        static let apagado = 0.35
+    }
+
+    /// Grabar (Record): el pedal Consola del Estudio. El lado de cada tamaño y el color de cada estado.
+    enum Grabar {
+        static let pequeno: CGFloat = 40.0, mediano: CGFloat = 88.0, grande: CGFloat = 132.0
+        static let rojo: UInt32 = 0xFF4D3D, verde: UInt32 = 0x7FD6A2, ambar: UInt32 = 0xF0A64A, gris: UInt32 = 0x8E8983
+    }
 }
