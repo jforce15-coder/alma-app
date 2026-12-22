@@ -1,5 +1,5 @@
 {
-  "_que_es": "El Ecosistema de Alma en un solo lugar (Hub: Decisión 065): el Núcleo común con nombre, cada Módulo con su carpeta y su app aparte, y los que faltan. Lo lee y lo cuida .github/ecosistema.py (paso «Probar que un módulo no importa a otro» de testflight.yml). Si nace un módulo o una app aparte, se declara aquí primero.",
+  "_que_es": "El Ecosistema de Alma en un solo lugar (Hub: Decisión 065): el Núcleo común con nombre, cada Módulo con su carpeta y su app aparte, y los que todavía no tienen carpeta. Lo lee y lo cuida .github/ecosistema.py (paso «Probar que un módulo no importa a otro» de testflight.yml). Si nace un módulo o una app aparte, se declara aquí primero.",
   "nucleo": [
     "Alma/TemaReglas.swift",
     "Alma/Tema.swift",
@@ -35,6 +35,7 @@
       "dentro_de_alma": false,
       "_dentro_de_alma": "Dentro de Alma, Jam Studio es la misma página del Hub (alma/musica-estudio.html); esta carpeta es solo su Cáscara.",
       "app_aparte": "JamStudio",
+      "robot": ".github/workflows/jam-studio.yml",
       "nucleo": [
         "Alma/PaginaCompleta.swift",
         "Alma/Avisos.swift"
@@ -43,6 +44,7 @@
       "compila_en": null
     }
   ],
-  "faltan": ["Moments", "Body Skills", "Finanzas", "Cocina"],
+  "_sin_carpeta_todavia": "Módulos de la Decisión 065 que todavía no tienen carpeta ni app aparte: Moments vive hoy dentro de Alma/ (la Cámara) y se muda cuando se toque; Body Skills aún no existe; Cocina y Finanzas son páginas del Hub y serían Cáscaras.",
+  "sin_carpeta_todavia": ["Moments", "Body Skills", "Finanzas", "Cocina"],
   "apps_de_alma": ["Alma", "AlmaClip"]
 }
