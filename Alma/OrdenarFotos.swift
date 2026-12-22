@@ -54,7 +54,10 @@ final class OrdenarFotos: ObservableObject {
     @Published private(set) var resumen = R.Resumen()
     @Published private(set) var sugerencias: [R.Sugerencia] = []
     /// Las que Juan quitó del plan para guardarlas.
-    @Published var guardar: Set<String> = []
+    @Published var guardar: Set<String> = [] { didSet { regrupar() } }
+    /// Liberar espacio (Juan, 18-dic-2026): lo que sobra en grupos (Clase › carpeta › subcarpeta › año) para confirmar uno a
+    /// la vez (LiberarEspacioReglas). Se rearma cuando cambian las fotos, lo sugerido, lo guardado o el sistema elegido.
+    @Published private(set) var grupos: [LiberarEspacioReglas.Grupo] = []
     @Published private(set) var aviso: String?
     /// Ordenar de una vez (C · Río): la barra de las tres fases (0…1, solo sube), cuántas fotos son, si está en pausa y lo
     /// que se movió a Eliminado (la pantalla pasa al recordatorio de vaciarlo).
@@ -101,6 +104,7 @@ final class OrdenarFotos: ObservableObject {
         guard f != antes else { return false }
         forma = f
         UserDefaults.standard.set(f.rawValue, forKey: R.claveForma)
+        regrupar()
         return R.preguntar(antes: antes, ahora: f, trabajando: paso.trabajando)
     }
     var aEliminar: [String] { sugerencias.map { $0.id }.filter { !guardar.contains($0) } }
@@ -209,10 +213,10 @@ final class OrdenarFotos: ObservableObject {
         guard st == .authorized || st == .limited else { paso = .sinPermiso; return }
         limitado = st == .limited
         paso = .leyendo(0, 0)
-        let b = parar, hoy = Date()
+        let b = parar, hoy = Date(), almaExtra = Array(CategoriasGuardadas.shared.estado.albumes.values)
         // 1) Leer: fecha, forma, captura, ráfaga y selfie de cada foto, sin preguntarle el peso a cada una.
         var leidas = await Task.detached(priority: .userInitiated) {
-            OrdenarFotos.leer(parar: b) { h, t in Task { @MainActor in OrdenarFotos.shared.avanza(.leyendo(h, t)) } }
+            OrdenarFotos.leer(parar: b, almaExtra: almaExtra) { h, t in Task { @MainActor in OrdenarFotos.shared.avanza(.leyendo(h, t)) } }
         }.value
         guard !Task.isCancelled else { return }
         // 2) El peso de verdad solo de lo que se puede sugerir (repetidas, capturas viejas, ráfagas), varias a la vez.
@@ -250,7 +254,34 @@ final class OrdenarFotos: ObservableObject {
     private func recalcular() {
         resumen = R.resumen(fotos)
         sugerencias = R.sugerencias(fotos, hoy: Date())
+        regrupar()
         version += 1
+    }
+
+    /// Los grupos de Liberar espacio con las carpetas del sistema que eligió el usuario (sus categorías y subcategorías, o su tipo).
+    func regrupar() {
+        let fm = forma
+        let cats = fm == .categorias ? OrdenarFotos.categoriaDe(CategoriasGuardadas.shared.estado) : [:]
+        grupos = LiberarEspacioReglas.grupos(sugerencias, fotos: fotos, sin: guardar) {
+            LiberarEspacioReglas.carpetas($0, forma: fm, categoriaDe: cats)
+        }
+    }
+
+    /// Foto → [categoría, subcategoría] (nombres), de lo que el usuario dejó en Categorías. Una foto en varias: la primera por nombre.
+    static func categoriaDe(_ e: CategoriasReglas.Estado) -> [String: [String]] {
+        var porId: [String: CategoriasReglas.Categoria] = [:]
+        for c in e.categorias { porId[c.id] = c }
+        func ruta(_ id: String) -> [String] {
+            guard let c = porId[id] else { return [] }
+            if let p = c.padre, let pc = porId[p] { return [pc.nombre, c.nombre] }
+            return [c.nombre]
+        }
+        var r: [String: [String]] = [:]
+        for p in e.piezas.values where p.clase != .archivo {
+            let rs = p.en.map(ruta).filter { !$0.isEmpty }.sorted { $0.joined() < $1.joined() }
+            if let primera = rs.first { r[p.id] = primera }
+        }
+        return r
     }
 
     func sugerencia(_ id: String) -> R.Sugerencia? { sugerencias.first { $0.id == id } }
@@ -400,9 +431,15 @@ final class OrdenarFotos: ObservableObject {
 
     // MARK: - Mover a eliminados (solo con el sí de Juan; iOS confirma otra vez)
 
-    /// La llama SOLO el botón de confirmación de OrdenarVista. iOS muestra su propia pregunta antes de mover nada.
-    func moverAEliminados() {
-        let ids = aEliminar, b = liberable
+    /// Mueve UN grupo de Liberar espacio a «Eliminado» (Decisión 130 del Hub: Alma nunca borra sin permiso; sugiere grupos y el
+    /// usuario confirma). La llama SOLO el botón de confirmación de OrdenarVista, que muestra el grupo, cuántas fotos son y
+    /// cuánto ocupan. Justo antes se vuelve a preguntar qué se puede borrar (LiberarEspacioReglas.aBorrar: sigue sugerida,
+    /// no guardada y no protegida). iOS muestra su propia pregunta antes de mover nada.
+    /// Decisión 130 (docs/decisiones/130-alma-nunca-borra-sin-permiso.md, en Hub-Spacioam)
+    func moverAEliminados(grupo g: LiberarEspacioReglas.Grupo) {
+        let ids = LiberarEspacioReglas.aBorrar(g, sugerencias: sugerencias, fotos: fotos, sin: guardar)
+        let pesos = Dictionary(sugerencias.map { ($0.id, $0.bytes) }, uniquingKeysWith: { a, _ in a })
+        let b = ids.reduce(Int64(0)) { $0 + (pesos[$1] ?? 0) }
         guard !ids.isEmpty, !paso.trabajando else { return }
         Task {
             do {
@@ -430,13 +467,24 @@ final class OrdenarFotos: ObservableObject {
         return o
     }
 
-    nonisolated static func leer(parar: BanderaParar, progreso: @escaping (Int, Int) -> Void) -> [R.Foto] {
+    nonisolated static func leer(parar: BanderaParar, almaExtra: [String] = [], progreso: @escaping (Int, Int) -> Void) -> [R.Foto] {
         let op = todas()
         op.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
         let todos = PHAsset.fetchAssets(with: op)
         var selfies = Set<String>()
         PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: .smartAlbumSelfPortraits, options: nil).enumerateObjects { c, _, _ in
             PHAsset.fetchAssets(in: c, options: OrdenarFotos.todas()).enumerateObjects { a, _, _ in selfies.insert(a.localIdentifier) }
+        }
+        // Liberar espacio (Juan, 18-dic-2026): lo que está en un álbum que armó la persona queda protegido; lo que está en el
+        // álbum de una app (WhatsApp, Descargas…) se guardó, no se tomó. Los álbumes de Alma no cuentan como de la persona.
+        let idsDeAlma = Set(OrdenarFotos.deAlma(extra: almaExtra).albumes)
+        var enUsuario = Set<String>(), enApp = Set<String>()
+        PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil).enumerateObjects { c, _, _ in
+            guard !idsDeAlma.contains(c.localIdentifier) else { return }
+            let app = LiberarEspacioReglas.esAlbumDeApp(c.localizedTitle ?? "")
+            PHAsset.fetchAssets(in: c, options: nil).enumerateObjects { a, _, _ in
+                if app { enApp.insert(a.localIdentifier) } else { enUsuario.insert(a.localIdentifier) }
+            }
         }
         let indice = leerIndice(), pesos = leerPesos()
         let total = todos.count
@@ -457,6 +505,8 @@ final class OrdenarFotos: ObservableObject {
             f.esFavorita = a.isFavorite
             f.esSelfie = selfies.contains(a.localIdentifier)
             f.conUbicacion = a.location != nil
+            f.enAlbumUsuario = enUsuario.contains(a.localIdentifier)
+            f.deApp = enApp.contains(a.localIdentifier)
             if let b = a.burstIdentifier {
                 f.rafaga = b
                 // Se queda la que Juan eligió o la que Fotos muestra de la ráfaga (mejor guardar de más que de menos).

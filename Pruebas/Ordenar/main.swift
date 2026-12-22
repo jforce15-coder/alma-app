@@ -114,9 +114,10 @@ revisa(!R.protegida(pDocBaja), "una etiqueta de arte con poca confianza no prote
 var pFea = capturaVieja("pfe"); pFea.estetica = 0.2
 revisa(!R.protegida(pFea), "nota de estética baja no protege")
 var conLugar = foto("cl", dia(2026, 10, 1)); conLugar.conUbicacion = true
-revisa(R.protegida(conLugar), "una foto de cámara con ubicación está protegida")
+revisa(R.protegida(conLugar, .descargaVieja) && R.protegida(conLugar, .capturaVieja), "una foto de cámara con ubicación está protegida (la tomó la persona)")
+revisa(!R.protegida(conLugar, .duplicado), "salvo como copia repetida: la mejor se queda (Juan, 18-dic-2026)")
 conLugar.utilitaria = true
-revisa(!R.protegida(conLugar), "salvo que sea utilitaria (iOS 18)")
+revisa(R.protegida(conLugar, .descargaVieja), "aunque sea utilitaria: lo que la persona tomó no se sugiere como guardada")
 // Repetidas y ráfagas también pasan por protegida
 var dc1 = foto("dc1", dia(2026, 3, 1), 3_000_000, caras: 1)
 var dc2 = foto("dc2", dia(2026, 3, 1, 1), 3_010_000, caras: 1)
@@ -134,7 +135,7 @@ let d31 = descarga("d31", dia(2026, 11, 13)), d29 = descarga("d29", dia(2026, 11
 revisa(R.descargaProbable(d31) && R.descargaProbable(d29), "una imagen de documento sin ubicación ni medidas de cámara es descarga probable")
 let sd = R.sugerencias([d31, d29], hoy: hoy)
 revisa(sd.map { $0.id } == ["d31"] && sd.first?.motivo == .descargaVieja, "la descarga de 31 días se sugiere; la de 29 no")
-revisa(R.Motivo.descargaVieja.texto == "Descarga de más de 30 días", "con su motivo")
+revisa(R.Motivo.descargaVieja.texto == "Meme o imagen guardada de más de 30 días", "con su motivo")
 // (cada una otro día: si no, serían repetidas entre sí)
 var dLugar = descarga("dl", dia(2026, 1, 1)); dLugar.conUbicacion = true
 var dCamara = descarga("dc", dia(2026, 1, 2)); dCamara.ancho = 4032; dCamara.alto = 3024
@@ -385,6 +386,26 @@ revisa(R.formaAlAbrir("anio", yaPaso: true) == .anio && R.formaAlAbrir(nil, yaPa
 
 revisa(R.avisoQuitados(albumes: 12, carpetas: 3) == "Listo: quité 12 álbumes y 3 carpetas de Alma en Fotos. Tus fotos siguen todas en tu fototeca.", "quitar los álbumes de Alma dice que las fotos siguen")
 revisa(R.avisoQuitados(albumes: 1, carpetas: 0).hasPrefix("Listo: quité 1 álbum de Alma"), "un solo álbum, sin carpetas")
+
+// Archivos con el mismo sistema que eligió el usuario (Juan, 18-dic-2026: «igual con los archivos»).
+revisa(R.carpeta(arch("notas.pdf"), forma: .categorias) == "Documentos" && R.carpeta(arch("notas.pdf"), forma: .tipo) == "Documentos",
+       "por categorías o por tipo: la categoría")
+revisa(R.carpeta(arch("notas.pdf"), forma: .anio) == "2026" && R.carpeta(arch("notas.pdf"), forma: .anioMes) == "2026/02 · Febrero"
+       && R.carpeta(arch("notas.pdf"), forma: .tipoEnAnio) == "2026/Documentos", "por año, por año y mes y por tipo en cada año")
+revisa(R.carpeta(arch("notas.pdf", nil), forma: .anioMes) == "Sin fecha", "sin fecha: «Sin fecha»")
+revisa(R.esRutaDeAlma("Documentos") && R.esRutaDeAlma("2026/02 · Febrero") && R.esRutaDeAlma("2026/Documentos") && R.esRutaDeAlma(""),
+       "las carpetas que arma Alma se reconocen")
+revisa(!R.esRutaDeAlma("Viaje a Lisboa") && !R.esRutaDeAlma("Documentos/Proyecto X") && !R.esRutaDeAlma(R.paraRevisar),
+       "las de la persona (y Para revisar) no")
+let yaOrd = [arch("Documentos/2026-02-03 · listo.pdf"), arch("Fotos/2026-02-03 · playa.jpg"), arch("suelto.pdf")]
+let porAnio = R.plan(yaOrd, hoy: hoy, forma: .anio)
+revisa(porAnio.first { $0.desde == "Documentos/2026-02-03 · listo.pdf" }?.hasta == "2026/2026-02-03 · listo.pdf",
+       "al cambiar a Por año, lo que ya estaba ordenado pasa a su año con el mismo nombre")
+revisa(porAnio.first { $0.desde == "suelto.pdf" }?.hasta == "2026/2026-02-03 · suelto.pdf", "lo suelto también, con su nombre claro")
+revisa(R.plan(yaOrd, hoy: hoy, forma: .categorias).allSatisfy { $0.desde == "suelto.pdf" }, "con el mismo sistema, lo ya ordenado no se mueve (idempotente)")
+let deVuelta = R.plan(porAnio.map { arch($0.hasta) }, hoy: hoy, forma: .categorias)
+revisa(Set(deVuelta.map { $0.hasta }) == ["Documentos/2026-02-03 · listo.pdf", "Fotos/2026-02-03 · playa.jpg", "Documentos/2026-02-03 · suelto.pdf"],
+       "y si vuelve a Por categorías, todo regresa a su categoría sin otra fecha en el nombre")
 
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }
 print("Todo bien.")

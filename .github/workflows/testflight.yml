@@ -462,19 +462,23 @@ jobs:
           if [ "$N" != "1" ] || ! grep -q 'PHAssetChangeRequest.deleteAssets(' Alma/OrdenarFotos.swift; then
             echo "::error::Borrar fotos va en un solo lugar: OrdenarFotos.moverAEliminados (PHAssetChangeRequest.deleteAssets, que iOS confirma). Hay $N. Usa esa función, no otra."; exit 1
           fi
-          if grep -rn 'moverAEliminados()' Alma/ | grep -v '^Alma/OrdenarFotos.swift:' | grep -v '^Alma/OrdenarVista.swift:' | grep -q .; then
-            echo "::error::moverAEliminados() solo la llama el botón de confirmación de OrdenarVista: Alma nunca borra sola."; exit 1
+          if grep -rn 'moverAEliminados(' Alma/ | grep -v '^Alma/OrdenarFotos.swift:' | grep -v '^Alma/OrdenarVista.swift:' | grep -q .; then
+            echo "::error::moverAEliminados(grupo:) solo la llama el botón de confirmación de OrdenarVista: Alma nunca borra sola."; exit 1
           fi
-          if [ "$(grep -c 'fotos.moverAEliminados()' Alma/OrdenarVista.swift)" != "1" ] || ! grep -q 'confirmationDialog' Alma/OrdenarVista.swift; then
-            echo "::error::En OrdenarVista, moverAEliminados() va una sola vez, dentro del confirmationDialog (el sí de Juan antes del de iOS)."; exit 1
+          if [ "$(grep -c 'fotos.moverAEliminados(grupo: g)' Alma/OrdenarVista.swift)" != "1" ] || ! grep -q 'confirmationDialog(grupoAEliminar.map(LiberarEspacioReglas.pregunta)' Alma/OrdenarVista.swift; then
+            echo "::error::En OrdenarVista, moverAEliminados(grupo: g) va una sola vez, dentro del confirmationDialog del grupo (el sí del usuario, con cuántas fotos, antes del de iOS; Decisión 130 del Hub)."; exit 1
           fi
+          # Liberar espacio (Juan, 18-dic-2026; Decisión 130 del Hub): se borra un grupo confirmado y, justo antes, se vuelve a
+          # preguntar qué se puede (LiberarEspacioReglas.aBorrar); los grupos nunca llevan una foto protegida (segundo candado).
+          grep -q 'let ids = LiberarEspacioReglas.aBorrar(g, ' Alma/OrdenarFotos.swift && grep -q '!O.protegida(f, s.motivo)' Alma/LiberarEspacioReglas.swift \
+            || { echo "::error file=Alma/OrdenarFotos.swift::Mover un grupo a Eliminado pasa por LiberarEspacioReglas.aBorrar (sugerida, no guardada, no protegida) y LiberarEspacioReglas.grupos pregunta protegida(f, s.motivo). No armes la lista de otra manera."; exit 1; }
           if grep -nE 'removeItem|trashItem|unlink\(|deleteAssets' Alma/OrdenarArchivos.swift; then
             echo "::error::Ordenar archivos nunca borra: solo mueve y renombra (a «Para revisar · eliminar» lo que Juan decide)."; exit 1
           fi
           if ! grep -q 'Fotos › Álbumes › Eliminado' Alma/OrdenarReglas.swift || ! grep -q 'Eliminado' Alma/OrdenarVista.swift; then
             echo "::error::La pantalla tiene que decir que el espacio se libera al vaciar Eliminado (Fotos › Álbumes › Eliminado)."; exit 1
           fi
-          if grep -nE 'URLSession|URLRequest|Llave\.leer' Alma/OrdenarFotos.swift Alma/OrdenarArchivos.swift Alma/OrdenarVista.swift Alma/OrdenarReglas.swift Alma/OrdenarRitmo.swift Alma/CarpetaReglas.swift Alma/Categorias*.swift Alma/Coincidencias*.swift; then
+          if grep -nE 'URLSession|URLRequest|Llave\.leer' Alma/OrdenarFotos.swift Alma/OrdenarArchivos.swift Alma/OrdenarVista.swift Alma/OrdenarReglas.swift Alma/LiberarEspacioReglas.swift Alma/OrdenarRitmo.swift Alma/CarpetaReglas.swift Alma/Categorias*.swift Alma/Coincidencias*.swift; then
             echo "::error::Ordenar el teléfono no manda nada fuera del teléfono: ni fotos, ni nombres de archivos, ni números."; exit 1
           fi
           grep -q 'OrdenarReglas.esPantalla' Alma/AlmaApp.swift || { echo "::error::alma://ordenar tiene que abrir la pantalla (onOpenURL de AlmaApp)."; exit 1; }
@@ -499,14 +503,22 @@ jobs:
           # Limpieza segura (Juan, 15-dic-2026: «NUNCA se borran arte, fotos bonitas, paisajes, fotografías ni fotos de
           # personas»): sugerir eliminar una foto va por UNA sola puerta, OrdenarReglas.sugerencia, que pregunta protegida(.
           N=$(grep -rn 'Sugerencia(id:' Alma/ | wc -l | tr -d ' ')
-          if [ "$N" != "1" ] || ! grep -n 'Sugerencia(id:' Alma/OrdenarReglas.swift | grep -q 'protegida(f)'; then
-            echo "::error file=Alma/OrdenarReglas.swift::Sugerir eliminar una foto va por una sola puerta: OrdenarReglas.sugerencia(f, motivo), que pregunta protegida(f) en la misma línea. Hay $N «Sugerencia(id:» en Alma/. Usa sugerencia(f, motivo) en lugar de armar otra Sugerencia."; exit 1
+          if [ "$N" != "1" ] || ! grep -n 'Sugerencia(id:' Alma/OrdenarReglas.swift | grep -q 'protegida(f, m)'; then
+            echo "::error file=Alma/OrdenarReglas.swift::Sugerir eliminar una foto va por una sola puerta: OrdenarReglas.sugerencia(f, motivo), que pregunta protegida(f, m) en la misma línea. Hay $N «Sugerencia(id:» en Alma/. Usa sugerencia(f, motivo) en lugar de armar otra Sugerencia."; exit 1
           fi
           grep -q 'let s = sugerencia(f, m)' Alma/OrdenarReglas.swift || { echo "::error file=Alma/OrdenarReglas.swift::OrdenarReglas.sugerencias pone cada foto con sugerencia(f, m), la puerta que pregunta protegida(f)."; exit 1; }
           # El índice de fotos: en Application Support, fuera del respaldo de iCloud (isExcludedFromBackup), solo en el teléfono.
           grep -q 'applicationSupportDirectory' Alma/OrdenarFotos.swift && [ "$(grep -c 'isExcludedFromBackup = true' Alma/OrdenarFotos.swift)" -ge 2 ] || { echo "::error file=Alma/OrdenarFotos.swift::El índice de fotos vive en Application Support y se marca fuera del respaldo de iCloud (isExcludedFromBackup = true en la carpeta y en cada escritura)."; exit 1; }
           xcrun swiftc Alma/OrdenarReglas.swift Pruebas/Ordenar/main.swift -o /tmp/ordenar
           /tmp/ordenar
+
+      # Liberar espacio (Juan, 18-dic-2026): lo que sobra en grupos (Clase › carpeta › subcarpeta › año) con conteo, espacio y
+      # muestra; nunca recuerdos ni lo que la persona tomó. Incluye la prueba de que una foto protegida nunca entra a un grupo.
+      - name: Probar Liberar espacio
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/OrdenarReglas.swift Alma/LiberarEspacioReglas.swift Pruebas/LiberarEspacio/main.swift -o /tmp/liberar
+          /tmp/liberar
 
       # Carpeta de archivos · Ordenar todo (Juan eligió B el 14-dic-2026 en el banco «Carpeta de archivos › Ordenar»): la
       # Carpeta del inicio abre el MISMO Ordenar el teléfono; el Ritmo (Cada 2 días · 3 días · semana · Solo avísame) avisa a
@@ -1590,6 +1602,26 @@ jobs:
         run: |
           xcrun swiftc Alma/FotosContactos.swift Pruebas/FotosContactos/main.swift -o /tmp/fotos-contactos
           /tmp/fotos-contactos
+      # Mapa de la foto y Foto que habla (Hub specs/2026-12-17-foto-que-habla T2; Juan, 18-dic-2026: «un mapa de los labios,
+      # de los ojos, de la figura y, si tiene cuerpo, una estructura de palitos… para animar la foto de forma rápida»).
+      # Lo que no se puede escribir: red o subir algo desde la Lectura, el Almacén o la Vista (la foto no sale del teléfono);
+      # más de un reloj en la Vista; saltarse «Reducir movimiento»; guardar el mapa en otro lugar que junto a su foto.
+      - name: Probar Foto que habla
+        if: env.SUBIR != 'true'
+        run: |
+          F="Alma/FotoHablaReglas.swift Alma/FotoHablaLectura.swift Alma/FotoHablaAlmacen.swift Alma/FotoHablaVista.swift"
+          if grep -nE 'URLSession|URLRequest|https?://|AlmaHub|Puente|base64EncodedString' $F | grep -vE ':[0-9]+:[[:space:]]*//'; then
+            echo "::error::La foto de perfil y su mapa no salen del teléfono (Perfil de la persona): nada de red en FotoHabla*. Si algún día sube algo, lo decide Juan."; exit 1
+          fi
+          [ "$(grep -c 'TimelineView(' Alma/FotoHablaVista.swift)" = "1" ] && grep -q 'accessibilityReduceMotion' Alma/FotoHablaVista.swift \
+            || { echo "::error file=Alma/FotoHablaVista.swift::Un solo reloj (un TimelineView) y quieta con «Reducir movimiento»."; exit 1; }
+          if grep -rn '"mapa.json"' Alma Clubs | grep -v '^Alma/FotoHablaAlmacen[.]swift:' | grep .; then
+            echo "::error::El mapa vive solo junto a su foto, en FotoHablaAlmacen (se borra con ella)."; exit 1
+          fi
+          grep -q 'isExcludedFromBackup = true' Alma/FotoHablaAlmacen.swift \
+            || { echo "::error file=Alma/FotoHablaAlmacen.swift::La foto y su mapa no van a la copia de iCloud (isExcludedFromBackup)."; exit 1; }
+          xcrun swiftc Alma/FotoHablaReglas.swift Pruebas/FotoHabla/main.swift -o /tmp/foto-habla
+          /tmp/foto-habla
       # Diagnóstico del anillo por Bluetooth (ticket #29, paso 1): el nombre de una persona no sale, «solo teclado» se dice
       # claro, los servicios propios se anotan y el registro cabe en el Hub (recorta lo más viejo). Lógica pura.
       - name: Probar el diagnóstico del anillo
@@ -1987,12 +2019,12 @@ jobs:
         if: env.SUBIR != 'true'
         run: |
           # La cámara en vivo (rebanada 2) vive solo en Alma/CamaraEnVivo.swift: los demás archivos de la Cámara no abren la cámara.
-          if grep -nE 'AVCaptureSession|AVCaptureDevice|AVCaptureMovieFileOutput' Alma/CamaraReglas.swift Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/ObturadorMoment.swift Alma/MomentoEfectos.swift Alma/MomentoOlaCuadro.swift Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift Alma/GuiasCamara.swift Alma/GuiasCamaraReglas.swift; then
+          if grep -nE 'AVCaptureSession|AVCaptureDevice|AVCaptureMovieFileOutput' Alma/CamaraReglas.swift Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/ObturadorMoment.swift Alma/MomentoEfectos.swift Alma/MomentoOlaCuadro.swift Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift Alma/GuiasCamara.swift Alma/GuiasCamaraReglas.swift Alma/GuiaToma.swift Alma/GuiaTomaReglas.swift; then
             echo "::error::La grabación con cámara de la Cámara de Alma va solo en Alma/CamaraEnVivo.swift (nunca en Alma/CamaraSeguimiento.swift ni en los archivos de la rebanada 1)."; exit 1
           fi
           # Las tomas son privadas: carpeta de la app fuera del respaldo de iCloud y nada por la red.
           grep -q 'isExcludedFromBackup = true' Alma/CamaraRollos.swift || { echo "::error file=Alma/CamaraRollos.swift::Las tomas del rollo no van a la nube: marca la carpeta con isExcludedFromBackup = true."; exit 1; }
-          if grep -nE 'URLSession|URLRequest|https?://' Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/CamaraEnVivo.swift Alma/MomentsReglas.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/MomentoImagenReglas.swift Alma/ObturadorMoment.swift Alma/ObturadorReglas.swift Alma/MomentoEfectos.swift Alma/MomentoEfectosReglas.swift Alma/MomentoOlaCuadro.swift Alma/MomentoOla.metal Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift Alma/GuiasCamara.swift Alma/GuiasCamaraReglas.swift; then
+          if grep -nE 'URLSession|URLRequest|https?://' Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/CamaraEnVivo.swift Alma/MomentsReglas.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/MomentoImagenReglas.swift Alma/ObturadorMoment.swift Alma/ObturadorReglas.swift Alma/MomentoEfectos.swift Alma/MomentoEfectosReglas.swift Alma/MomentoOlaCuadro.swift Alma/MomentoOla.metal Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift Alma/GuiasCamara.swift Alma/GuiasCamaraReglas.swift Alma/GuiaToma.swift Alma/GuiaTomaReglas.swift; then
             echo "::error::La Cámara de Alma trabaja sin red: nada de sus tomas, su voz ni su video sale del teléfono (solo el video final, cuando Juan lo guarda o lo comparte)."; exit 1
           fi
           # La voz se transcribe en el teléfono; sin eso, no se manda a ningún servidor (subtítulos a mano).
@@ -2286,6 +2318,17 @@ jobs:
           xcrun swiftc Alma/GuiasCamaraReglas.swift Pruebas/GuiasCamara/main.swift -o /tmp/guias
           /tmp/guias
 
+      - name: Probar la guía de la toma
+        if: env.SUBIR != 'true'
+        run: |
+          # La Guía de la toma (Juan, 18-dic-2026: eligió B · Guía con flecha): Alma busca simetría, reflejo o capas en la luz
+          # del cuadro, en el teléfono, y dibuja la línea, la meta y la flecha encima del visor de Moments. Lógica pura en GuiaTomaReglas.
+          grep -q 'GuiaTomaVista(' Alma/CamaraEnVivo.swift && grep -q 'GuiaTomaReglas.analizar(' Alma/CamaraEnVivo.swift \
+            && grep -q '.allowsHitTesting(false)' Alma/GuiaToma.swift && [ "$(grep -c '^struct GuiaTomaVista' Alma/GuiaToma.swift)" = 1 ] \
+            || { echo "::error file=Alma/GuiaToma.swift::Una sola GuiaTomaVista. La Guía de la toma se busca en MedidorCuadros (GuiaTomaReglas.analizar en MedidorCuadros, Alma/CamaraEnVivo.swift), se dibuja encima del visor con GuiaTomaVista y no recibe toques (.allowsHitTesting(false))."; exit 1; }
+          xcrun swiftc Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/GuiasCamaraReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma
+          /tmp/toma
+
       - name: Probar la imagen del Moment
         if: env.SUBIR != 'true'
         run: |
@@ -2540,7 +2583,7 @@ jobs:
           grep -q 'case "clubs":' Alma/Puente.swift && grep -q 'host?.lowercased() == "clubs"' Alma/AlmaApp.swift \
             && grep -q '"clubs": true' Alma/VozNativa.swift && grep -q 'ClubsVista(ventanilla: ClubsEnAlma.shared)' Alma/ContentView.swift \
             || { echo "::error file=Alma/ClubsEnAlma.swift::Clubs se abre desde el menú (Puente: case clubs), con alma://clubs (AlmaApp) y la app lo avisa en su estado (\"clubs\": true en VozNativa); ContentView lo pone a pantalla completa con la Ventanilla de Alma."; exit 1; }
-          awk '/^  Alma:/{f=1;next} f&&/^  [A-Za-z]/{f=0} f' project.yml | grep -qE '^      - Clubs$' \
+          awk '/^  Alma:/{f=1;next} f&&/^  [A-Za-z]/{f=0} f' project.yml | grep -E '^      - Clubs$' > /dev/null \
             || { echo "::error file=project.yml::El target Alma compila la carpeta Clubs (sources: - Clubs)."; exit 1; }
           # Cada regla de Clubs con su prueba, nombrada aquí.
           for f in Clubs/*Reglas[.]swift; do

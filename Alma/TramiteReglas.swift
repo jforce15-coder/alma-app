@@ -94,7 +94,7 @@ enum TramiteReglas {
         (j?["tramites"] as? [[String: Any]] ?? []).compactMap { leer($0) }
     }
 
-    /// 0…1: la barra del trámite (los pasos listos sobre el total).
+    /// 0…1: cuánto de la línea del trámite va listo (los pasos listos sobre el total).
     static func avance(_ t: Tramite) -> Double { t.total > 0 ? min(1, Double(t.hechos) / Double(t.total)) : 0 }
 
     /// «Paso 2 de 5 · Los 4», «Te toca a ti · Pagar la tasa», «Atorado · …» o «Listo».
@@ -178,7 +178,12 @@ enum TramiteReglas {
     /// «Ya lo hice» al Hub (cuatro → tramite_ya): ese paso queda listo y, si un agente lo esperaba, sigue.
     static func cuerpoYaLoHice(_ t: Tramite) -> [String: Any]? {
         guard let tt = t.teToca else { return nil }
-        let ya: [String: Any] = ["pedido": t.pedido, "paso": tt.paso]
+        return cuerpoYaLoHice(pedido: t.pedido, paso: tt.paso)
+    }
+    /// El mismo cuerpo desde la hoja de Progreso (ProgresoReglas.Tramite, que lee la extensión de la isla).
+    static func cuerpoYaLoHice(pedido: String, paso: Int) -> [String: Any]? {
+        guard !pedido.isEmpty, paso >= 0 else { return nil }
+        let ya: [String: Any] = ["pedido": pedido, "paso": paso]
         return ["action": "cuatro", "tramite_ya": ya]
     }
 
