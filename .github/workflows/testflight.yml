@@ -1416,6 +1416,7 @@ jobs:
           xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/InicioVivoReglas.swift Pruebas/InicioVivo/main.swift -o /tmp/iniciovivo
           /tmp/iniciovivo
           grep -q 'InicioVivoReglas.decidir(' Alma/Navegador.swift && grep -q 'InicioVivoReglas.jsVolvio' Alma/Navegador.swift || { echo "::error file=Alma/Navegador.swift::La pestaña de Alma decide con InicioVivoReglas.decidir y al destapar el inicio le manda InicioVivoReglas.jsVolvio (Hub Decisión 138). No vuelvas a cargar el inicio de cero al volver."; exit 1; }
+          grep -q 'InicioVivoReglas.roca(' Alma/Navegador.swift && grep -q 'InicioVivoReglas.cae(' Alma/Navegador.swift && grep -q 'layer.mask' Alma/Navegador.swift || { echo "::error file=Alma/Navegador.swift::La caída de vuelta (Hub Decisión 156): antes de destapar se pregunta por la roca de encima (InicioVivoReglas.roca) y solo se manda cae con InicioVivoReglas.cae, con la foto con su hueco (layer.mask). Sin eso se verían dos rocas."; exit 1; }
       # La isla con Alma en segundo plano (Juan, 16-dic-2026: «del lado izquierdo a Alma, pero Alma tiene que estar viva […] del
       # otro lado a los 4 fantásticos […] si están trabajando […] van girando, hacen un círculo»; tinta 35: el círculo del tamaño
       # de la roca, en su mismo lugar; tinta 34: en fila, nunca 2 y 2). Qué va en cada presentación, dónde va cada uno, el giro,
