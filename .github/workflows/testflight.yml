@@ -18,7 +18,8 @@ on:
 
 concurrency:
   group: testflight-${{ github.ref }}
-  cancel-in-progress: true
+  # En main nunca se corta una compilación empezada: al unir varios cambios seguidos, ninguna llegaba a TestFlight (22-dic-2026).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   app:
