@@ -27,6 +27,7 @@ struct ContentView: View {
     @State private var tarjetasClub = false
     /// Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift).
     @State private var vocesLocales = false
+    @State private var vozID = false
     /// Ajustes → Música → «Spotify en la app» (SpotifyVista.swift).
     @State private var spotify = false
     /// Modo Alice (ModoAliceVista.swift, Hub #988): la traducción en vivo al oído, a pantalla completa.
@@ -74,7 +75,7 @@ struct ContentView: View {
     /// Las pantallas de ContentView que tapan el inicio (Hub Decisión 142, IslaTapada): hojas y pantallas completas. Una nueva
     /// se agrega aquí; las de otro archivo se anotan en PantallasEncima (Progreso, el Xbox).
     private var pantallasPropias: [Bool] {
-        [almaAbierta, salud, diagAnillo, estabilizador, wearables, mapaCamino, tarjetasClub, vocesLocales, spotify, alice, listaAlice,
+        [almaAbierta, salud, diagAnillo, estabilizador, wearables, mapaCamino, tarjetasClub, vocesLocales, vozID, spotify, alice, listaAlice,
          ajustesAlice, creator, sesiones, camara, clubs, sala, ordenar, llamada.wrappedValue, nav.verPestanas]
     }
 
@@ -179,6 +180,8 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirTarjetasClub)) { _ in llamadaOculta = true; tarjetasClub = true }
             .background { Color.clear.sheet(isPresented: $vocesLocales) { VocesLocalesVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirVocesLocales)) { _ in vocesLocales = true }
+            .background { Color.clear.sheet(isPresented: $vozID) { VozIDVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirVozID)) { _ in vozID = true }
             .background { Color.clear.fullScreenCover(isPresented: $creator) { CreatorVista() } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirCreator)) { _ in
                 guard !CreatorReglas.esCreator(nav.web.url) else { llamadaOculta = true; return }   // ya lo ve en el navegador

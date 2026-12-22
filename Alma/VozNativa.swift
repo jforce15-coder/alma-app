@@ -918,7 +918,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         var r: [String: Any] = ["tipo": "estado", "estado": estado.rawValue, "modoAnillo": modoAnillo, "pausada": pausada, "ultimoError": UserDefaults.standard.string(forKey: "voz_ultimo_error") ?? "",
                                 "pasos": UserDefaults.standard.stringArray(forKey: "voz_pasos") ?? [],
                                 "microfono": AVAudioSession.sharedInstance().recordPermission == .granted ? "si" : AVAudioSession.sharedInstance().recordPermission == .denied ? "no" : "sin preguntar",
-                                "agente": agente.rawValue, "diagBle": true, "estabilizador": true, "estabWear": true, "dispositivos": true, "tarjetas": true, "vocesLocales": true, "ordenar": true, "ordenarCarpeta": true, "camara": true, "contexto": true, "clubs": true, "entretenimiento": true, "alice": true, "aliceEnLinea": true, "spotify": true,
+                                "agente": agente.rawValue, "diagBle": true, "estabilizador": true, "estabWear": true, "dispositivos": true, "tarjetas": true, "vocesLocales": true, "vozId": true, "ordenar": true, "ordenarCarpeta": true, "camara": true, "contexto": true, "clubs": true, "entretenimiento": true, "alice": true, "aliceEnLinea": true, "spotify": true,
                                 "wearables": WearablesReglas.resumenWeb(WearablesModelo.shared.lista),
                                 "karaoke": local == nil, "soloTexto": modoTexto == .soloTexto, "soloTextoDisponible": true]   // Ajustes → Wearables: una tarjeta por wearable con su batería   // la app sabe abrir el Diagnóstico del anillo (Bluetooth) y las Tarjetas de clubes (TarjetasClub.swift)
         // la página que se abre a media llamada (o se recarga) pinta los chips con esto
@@ -1783,6 +1783,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             dado = true; st.pointee = .haveData; return mono
         }
         guard out.frameLength > 0, let p = out.int16ChannelData else { return }
+        // Voice ID (VozID.swift, Hub #2011): solo tu voz cuenta; lo que suena mientras habla Alma, la señal o el coro, no.
+        VozID.shared.oir(p[0], Int(out.frameLength), cuenta: !comoSilencio && !suenaAlma && !suenaCoro && !saludando)
         let datos = Data(bytes: p[0], count: Int(out.frameLength) * 2)
         let seg = Double(out.frameLength) / 16000
         DispatchQueue.main.async {
@@ -3777,6 +3779,11 @@ enum Llave {
         var r: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &r) == errSecSuccess, let d = r as? Data else { return nil }
         return String(data: d, encoding: .utf8)
+    }
+    /// Borra una entrada (la huella de Voice ID al borrarla en Ajustes).
+    static func borrar(_ k: String) {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.spacioam.alma.voz", kSecAttrAccount as String: k]
+        SecItemDelete(q as CFDictionary)
     }
 }
 

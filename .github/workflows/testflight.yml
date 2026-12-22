@@ -353,6 +353,14 @@ jobs:
           xcrun swiftc Alma/MuestraVoz.swift Pruebas/MuestraVoz/main.swift -o /tmp/muestra-voz
           /tmp/muestra-voz
 
+      # Voice ID (Hub #2011, Decisión 151 del Hub): la huella de voz de Juan vive en el aparato; solo «otra» (una voz claramente
+      # distinta) frena enviar, pagar o dar el código de una puerta por voz. Voces sintéticas, sin micrófono.
+      - name: Probar Voice ID
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc -O Alma/VozIDReglas.swift Pruebas/VozID/main.swift -o /tmp/voz-id
+          /tmp/voz-id
+
       # Pantalla sin lectura (Hub #908, 19-nov-2026): Alma no dice que ve la pantalla sin la lectura de la captura; si no se
       # pudo leer, el aviso es firme y trae el motivo. Lógica pura.
       - name: Probar que Alma no finge ver la pantalla

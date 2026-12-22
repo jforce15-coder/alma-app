@@ -50,6 +50,7 @@ import WebKit
 ///                                              aliceEnLinea): encender · apagar · pausa · destino · estado · lista · ajustes
 ///                                              → AlmaAlice.evento({ tipo: estado | linea | oyendo | nivel, … })
 ///   { accion: "spotify" }                    → abre Spotify en la app: qué suena, pausa/sigue y cómo conectarlo (SpotifyVista.swift)
+///   { accion: "vozId" }                      → abre Voice ID: la huella de voz que frena enviar, pagar o abrir puertas si no es tu voz (VozID.swift)
 ///   { accion: "vocesLocales" }               → abre Voces locales: Kokoro o la voz del iPhone para Claudio y Maricarmen (VocesLocalesVista.swift)
 ///   { accion: "ordenar" }                    → abre Ordenar el teléfono: fotos y archivos por tipo y año, todo en el teléfono (OrdenarVista.swift)
 ///   { accion: "ordenar", que, … }            → la Carpeta de archivos (B · Ordenar todo): estado · todo · ritmo · fuentes… (OrdenarRitmo.swift)
@@ -289,6 +290,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             case .falta(let texto): Avisos.alerta(texto) {}
             case nil: break
             }
+        case "vozId":   // Ajustes → Voz y modos → «Voice ID» (VozID.swift, Hub #2011): grabar o borrar la huella de voz
+            NotificationCenter.default.post(name: .abrirVozID, object: nil)
         case "vocesLocales":   // Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift): Kokoro o el iPhone para Claudio y Maricarmen
             NotificationCenter.default.post(name: .abrirVocesLocales, object: nil)
         case "anilloBle":   // Ajustes → Alma con el anillo → «Diagnóstico del anillo (Bluetooth)» (DiagnosticoAnillo.swift): pantalla nativa
