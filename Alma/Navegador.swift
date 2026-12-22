@@ -543,7 +543,7 @@ final class Navegador: NSObject, ObservableObject {
     /// dónde está su roca (jsRocaRect); con la respuesta, o a los esperaRoca, todo pasa en el mismo cuadro: la foto con un hueco
     /// donde estaba esa roca, el inicio a la vista y «alma:volver-inicio» con cae. Así nunca se ven dos rocas. Sin respuesta, o
     /// con el Portal tapando una carga (su círculo ya aterriza en la roca, Decisión 105), la foto va entera y cae: false.
-    /// Hub Decisión 155 (docs/decisiones/155-volver-quietas-cae.md).
+    /// Hub Decisión 156 (docs/decisiones/156-volver-quietas-cae.md).
     private func revelarInicio() {
         guard inicioVivo != nil, !revelando else { return }
         revelando = true

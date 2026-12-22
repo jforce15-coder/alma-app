@@ -97,7 +97,7 @@ do {   // lo que recibe el inicio al volver
     revisa(!js.contains("reload") && !js.contains("location"), "volver nunca recarga")
 }
 
-do {   // B «Quietas, cae» (Hub Decisión 155): la roca del inicio cae solo si la app tapó la de encima
+do {   // B «Quietas, cae» (Hub Decisión 156): la roca del inicio cae solo si la app tapó la de encima
     let cae = R.jsVolvio(desde: progreso, roca: nil, cae: true), quieta = R.jsVolvio(desde: progreso, roca: nil)
     revisa(cae.contains("\"cae\":true") && !quieta.contains("\"cae\""), "cae: true solo cuando la app lo pide")
     if let h = R.hueco("{\"x\":100,\"y\":300,\"w\":180,\"h\":180}") {

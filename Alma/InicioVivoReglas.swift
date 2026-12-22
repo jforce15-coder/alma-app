@@ -82,7 +82,7 @@ enum InicioVivoReglas {
     /// Cuánto dura el fundido neutro al volver (Juan, 18-dic-2026: «que volver al inicio sea inmediato, pero… que no solo
     /// sea ¡pum!»): la página de encima se desvanece sobre el inicio vivo, con las barras quietas. En el banco A/B/C Juan
     /// eligió B «Quietas, cae»: el fundido sigue para la página de encima y, en el inicio, la roca cae a su lugar (sa-nav,
-    /// rocaVuelveCae, con cae: true). Hub Decisión 155 (docs/decisiones/155-volver-quietas-cae.md).
+    /// rocaVuelveCae, con cae: true). Hub Decisión 156 (docs/decisiones/156-volver-quietas-cae.md).
     static let fundido = 0.22
 
     /// Antes de volver se le pregunta a la página de encima dónde está su roca: en la foto del fundido se le abre un hueco ahí,
@@ -172,7 +172,7 @@ enum InicioVivoReglas {
     /// pide Pendientes y Notificaciones ya y revisa la versión con su tope de 3 min; la isla y Los 4 se ponen al día.
     /// Es también el gancho del morph: de dónde vuelve (desde), dónde estaba la roca de la app (roca, en puntos) y cuánto
     /// dura el fundido (ms). cae: la foto ya tapa la roca de la página de encima; la del inicio cae a su lugar (B «Quietas,
-    /// cae», Hub Decisión 155). Sin cae, la roca del inicio queda quieta.
+    /// cae», Hub Decisión 156). Sin cae, la roca del inicio queda quieta.
     static func jsVolvio(desde: URL?, roca: (x: Double, y: Double)?, cae: Bool = false) -> String {
         var d: [String: Any] = ["desde": desde?.absoluteString ?? "", "ms": Int(fundido * 1000)]
         if let r = roca { d["roca"] = ["x": r.x, "y": r.y] }
