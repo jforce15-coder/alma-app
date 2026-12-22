@@ -32,8 +32,9 @@ Trabaja en tu worktree (`git rev-parse --show-toplevel`), nunca en el repo compa
    Y que estén las secciones Resumen · Evidencia antes y después · Peligros al unir
    (`grep -ciE '^##+ *(resumen|evidencia|peligros)' <scratchpad>/pr-cuerpo.md` da 3).
    Y el bloque del **Consejo de expertos** (`/consejo`, Decisión 114 del Hub; córrelo antes de este skill):
-   `CUERPO="$(cat <scratchpad>/pr-cuerpo.md)" node <Hub-Spacioam>/.github/consejo.js <Hub-Spacioam> --pr` (al menos 2
-   miembros y su «Resultado» OK, o «Consejo: no aplica: <por qué>»). Sin el Hub en la sesión, baja `.github/consejo.js` y
+   `CUERPO="$(cat <scratchpad>/pr-cuerpo.md)" node <Hub-Spacioam>/.github/consejo.js <Hub-Spacioam> --pr` (el bloque
+   con sus guías: «Guías · app» y un renglón por guía, con su «Resultado» OK, o «Consejo: no aplica: <por qué>»; es lo mismo
+   que revisa el check «Consejo» del PR). Sin el Hub en la sesión, baja `.github/consejo.js` y
    `.claude/skills/consejo/miembros.json` con `gh api … -H 'Accept: application/vnd.github.raw'` a una carpeta del
    scratchpad con esas mismas rutas y pásala como primer argumento.
 6. **Repaso propio del diff** (`git diff origin/main...HEAD`):
@@ -56,7 +57,7 @@ Revisiones locales OK (N; M pruebas Swift en la Mac) | FALLA: <paso>: <primera l
 Pruebas nuevas     OK | Falta Pruebas/<Algo> o su paso
 Commits            OK | <qué>
 Cuerpo del PR      OK | FALLA: <lo que falta>
-Consejo            OK (N expertos) | NO: <qué dijo> | falta correr /consejo
+Consejo            OK (guías) | NO: <qué falta> | falta correr /consejo
 Contra el pedido   OK | Falta: <qué>
 TestFlight del PR  verde | rojo: <paso> | aún corre
 Resultado          OK, listo para unir | NO: arregla lo de arriba
