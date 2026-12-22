@@ -6,7 +6,7 @@ import WebKit
 @MainActor
 enum NotasCompartidas {
     static func entregar(a web: WKWebView?) {
-        guard let web else { return }
+        guard let web, RuedaReglas.esHub(web.url) else { return }   // la página pudo cambiar desde que lo pidió
         for id in CompartirLlavero.pendientes() {
             guard let texto = CompartirLlavero.leer(id), let js = CompartirReglas.js(id: id, texto: texto) else { continue }
             web.evaluateJavaScript(js) { r, _ in

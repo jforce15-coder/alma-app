@@ -2849,7 +2849,7 @@ jobs:
           if exportar; then EXPORTO=1; else EXPORTO=0; fi
           # Lo mismo con «Compartir» (CompartirAlma, su App ID com.spacioam.alma.compartir): si Apple no deja, sube sin él.
           COMPARTIR=build/Alma.xcarchive/Products/Applications/Alma.app/PlugIns/CompartirAlma.appex
-          if [ "$EXPORTO" = 0 ] && [ -d "$COMPARTIR" ] && grep -qi 'compartir' export.log; then
+          if [ "$EXPORTO" = 0 ] && [ -d "$COMPARTIR" ] && grep -E 'error:|Error Domain|No profiles|rovisioning|App ID|entitlement' export.log | grep -qi 'compartir'; then
             tail -60 export.log
             MOTIVO="$(grep -E 'error:|Error Domain|No profiles|rovisioning|App ID|entitlement' export.log | sort -u | head -6 | tr '\n' ' ')"
             echo "::warning::Compartir a Notas no se pudo firmar; esta versión sube sin él. Motivo: $MOTIVO"
@@ -2864,6 +2864,8 @@ jobs:
             echo "::warning::El Teclado de Alma no se pudo firmar; esta versión sube sin él. Motivo: $MOTIVO"
             echo "Teclado de Alma: NO se pudo firmar (sube sin él). Motivo de Apple: $MOTIVO" >> "$GITHUB_STEP_SUMMARY"
             rm -rf "$TECLADO"
+            # Sin el grupo del llavero, «Compartir» diría «Guardada» y la app no podría leerla: tampoco va.
+            [ -d "$COMPARTIR" ] && rm -rf "$COMPARTIR" && echo "Compartir a Notas: esta versión sube sin él (usa el mismo llavero que el Teclado)." >> "$GITHUB_STEP_SUMMARY"
             /usr/libexec/PlistBuddy -c 'Delete :keychain-access-groups' Alma/Alma.entitlements || true
             codesign --force --sign - --entitlements Alma/Alma.entitlements build/Alma.xcarchive/Products/Applications/Alma.app
             if exportar; then EXPORTO=1; fi
@@ -2883,6 +2885,7 @@ jobs:
             tail -60 export.log
             [ -d "$CLIP" ] && echo "App Clip de la Sala: firmado y dentro de la versión." >> "$GITHUB_STEP_SUMMARY"
             [ -d "$TECLADO" ] && echo "Teclado de Alma: firmado y dentro de la versión." >> "$GITHUB_STEP_SUMMARY"
+            [ -d "$COMPARTIR" ] && echo "Compartir a Notas: firmado y dentro de la versión." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "Versión 1.0 (${{ github.run_number }}) enviada a TestFlight. Apple la procesa en 5–15 min (el paso «Apple la procesa» espera el resultado)." >> "$GITHUB_STEP_SUMMARY"
 

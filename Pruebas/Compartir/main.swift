@@ -14,6 +14,10 @@ revisa(CompartirReglas.texto(["Mira https://x.co/a"], enlace: "https://x.co/a") 
 revisa(CompartirReglas.texto(["Igual", "Igual"], enlace: nil) == "Igual", "el mismo texto dos veces va una")
 revisa(CompartirReglas.texto(["", " \n"], enlace: " ") == nil, "sin texto no hay nota")
 
+let nube = "https://www.icloud.com/notes/0abc"
+revisa(CompartirReglas.faltaLaNota([], enlace: nube) && CompartirReglas.faltaLaNota([nube], enlace: nil), "en «Colaborar» solo llega el enlace: se dice, no se guarda")
+revisa(!CompartirReglas.faltaLaNota(["Mi idea"], enlace: nube) && !CompartirReglas.faltaLaNota([], enlace: "https://x.co/a") && !CompartirReglas.faltaLaNota([], enlace: nil), "con el texto, u otro enlace, sí se guarda")
+
 let id = CompartirReglas.nuevoId()
 revisa(CompartirReglas.esId(id) && id.count == 21 && id != CompartirReglas.nuevoId(), "cada nota lleva su id, como los del Hub")
 revisa(!CompartirReglas.esId("url") && !CompartirReglas.esId("n123"), "otra cosa del llavero no es una nota")

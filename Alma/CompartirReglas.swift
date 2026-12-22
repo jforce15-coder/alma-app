@@ -12,6 +12,9 @@ enum CompartirReglas {
     static let servicioLlavero = "com.spacioam.alma.notas"
     static let guardada = "Guardada en Notas"
     static let vacia = "Aquí no hay texto para guardar."
+    static let sinAdjuntos = "Guardé el texto. Las fotos y los archivos se quedan en la nota original."
+    /// La app Notas del iPhone, en «Colaborar», comparte un enlace a la nota y no lo que dice: no se guarda como si fuera ella.
+    static let soloEnlace = "Solo llegó el enlace de la nota. En Compartir, cambia «Colaborar» por «Enviar copia» y toca Alma otra vez."
     static let noPude = "No pude guardarla. Copia el texto y pégalo en Notas de Alma."
 
     /// Lo que se guarda: el texto y, si vino, el enlace que no esté ya en él. nil si no hay nada.
@@ -20,6 +23,16 @@ enum CompartirReglas {
         for p in partes.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }) where !p.isEmpty && !t.contains(p) { t.append(p) }
         if let e = enlace?.trimmingCharacters(in: .whitespacesAndNewlines), !e.isEmpty, !t.contains(where: { $0.contains(e) }) { t.append(e) }
         return t.isEmpty ? nil : t.joined(separator: "\n")
+    }
+
+    static func esNotaDeICloud(_ enlace: String?) -> Bool {
+        guard let u = URL(string: (enlace ?? "").trimmingCharacters(in: .whitespacesAndNewlines)), let h = u.host?.lowercased() else { return false }
+        return h == "share.icloud.com" || (h == "www.icloud.com" || h == "icloud.com") && u.path.hasPrefix("/notes")
+    }
+    /// ¿Llegó solo el enlace de una nota de iCloud, sin nada de lo que dice?
+    static func faltaLaNota(_ partes: [String], enlace: String?) -> Bool {
+        let t = partes.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        return t.allSatisfy(esNotaDeICloud) && (esNotaDeICloud(enlace) || !t.isEmpty)
     }
 
     /// El id de la nota, el mismo en el llavero, en el aparato y en el Hub (allá: ^n[a-z0-9]{6,30}$).
