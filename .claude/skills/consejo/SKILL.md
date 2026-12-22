@@ -1,37 +1,62 @@
 ---
 name: consejo
-description: "Úsalo antes de entregar CUALQUIER trabajo de la app a Juan (antes de abrir el PR, antes de decir «listo» y antes de mandarle un resultado): reúne al Consejo de expertos del Hub (UI/UX, diseño y sistema de estilo de Alma, imágenes, interfaz por plataforma, funcionalidad, funciones de Alma, memoria, rendimiento, marketing, calidad) en paralelo con contexto limpio, y la presidencia dice qué arreglar. Deja el bloque «Consejo» para la Evidencia del PR."
-argument-hint: "[tipo: app|backend|voz|imagen|marketing|documento] [lo que se entrega]"
+description: "Úsalo al EMPEZAR cualquier trabajo de la app que se le entrega a Juan (carga las guías del Consejo de expertos del Hub para la app: funcionalidad, funciones de Alma, calidad, UI/UX, diseño, interfaz por plataforma, rendimiento, memoria) y al TERMINAR, antes del PR o de decir «listo» (compruebas con ellas y dejas el bloque «Consejo» de la Evidencia; lo revisa el check «Consejo»). Con «expertos», revisan este trabajo solo si Juan lo pide."
+argument-hint: "[tipo: app|backend|voz|imagen|marketing|documento] | expertos"
 ---
 
-# /consejo · el Consejo de expertos (en la app)
+# /consejo · trabajar con las guías de los expertos (en la app)
 
-Es el mismo `/consejo` del Hub (Juan, 18-dic-2026; Decisión 114 del Hub, `docs/decisiones/114-consejo-de-expertos.md`).
-Un solo modelo (Claude) que encarna a cada experto por separado; nada de otros proveedores.
+Es el mismo `/consejo` del Hub (Decisión 114 del Hub, `docs/decisiones/114-consejo-de-expertos.md`, con su enmienda del 22-dic-2026):
+se trabaja con las **guías** de los expertos y ellos auditan después lo unido. Las guías y los miembros viven solo en el Hub; aquí
+no se copian.
 
-1. **Lee el método y los miembros del Hub** (fuente única; no se copian aquí para que no se separen):
-   - Si el Hub está en la sesión: `Hub-Spacioam/.claude/skills/consejo/SKILL.md` y `Hub-Spacioam/.claude/skills/consejo/miembros.json`.
-   - Si no: `gh api repos/jforce15-coder/Hub-Spacioam/contents/.claude/skills/consejo/miembros.json -H 'Accept: application/vnd.github.raw' > <scratchpad>/miembros.json`
-     (y lo mismo con `SKILL.md`).
-2. **Tipo** `app` por omisión: siempre los de `siempre` (ids `funcionalidad`, `alma`, `calidad`), más los `suma` del tipo
-   `app` (ids `ux`, `diseno`, `plataforma`, `rendimiento`). Como mucho 7 miembros y 2 rondas. Cada miembro se llama por su
-   aporte: usa el `nombre` y el `aporte` de su ficha en `miembros.json`, nunca un nombre propio (Decisión 139 del Hub).
-   Los nombres no se copian aquí: se leen del Hub.
-3. Lanza un subagente `consejo-miembro` por miembro, **todos en un solo mensaje** (herramienta Agent), cada uno con su ficha
-   del `miembros.json` (su `nombre`, su `aporte` y su lista), el pedido de Juan tal cual y el diff (`git diff origin/main...HEAD`).
-   En la app, los de `plataforma` y `rendimiento` miran además: lógica en `Alma/<Algo>Reglas.swift` con su prueba en `Pruebas/` y su paso en `testflight.yml`, la roca
-   `RocaAlma`, las áreas seguras y la Dynamic Island, iPhone y iPad, y que nada se trabe en el aparato.
-4. **Presidencia:** junta, quita duplicados, arregla lo CRÍTICO y ALTO antes de entregar (MEDIO si es barato); si es visual
-   o cambia lo que Juan ve o paga, es una pregunta para Juan. Ronda 2 solo con quienes marcaron CRÍTICO o ALTO.
-5. **Bloque** para la Evidencia del PR (lo revisa `node <Hub-Spacioam>/.github/consejo.js --pr` desde `/verify`). Un renglón
-   por miembro que se sentó, con su `nombre` de `miembros.json` y su `titulo`; un nombre propio («Marta · …») no pasa:
+## 1. Al empezar: carga tus guías
+
+Siempre del `main` del Hub (tipo `app` por omisión; dos tipos: `--guias=app,backend`):
+
+```
+H=<carpeta de Hub-Spacioam>; T=<scratchpad>/guias-main; mkdir -p "$T"
+git -C "$H" fetch -q origin main && git -C "$H" archive origin/main .github/consejo.js .claude/skills/consejo | tar -x -C "$T" && node "$T/.github/consejo.js" --guias=app
+```
+
+Sin el Hub en la sesión, baja con `gh api repos/jforce15-coder/Hub-Spacioam/contents/<ruta> -H 'Accept: application/vnd.github.raw'`
+`.github/consejo.js`, `.claude/skills/consejo/miembros.json` y cada `.claude/skills/consejo/guias/<id>.md` a `$T` con esas mismas
+rutas, y corre el mismo `node "$T/.github/consejo.js" --guias=app`.
+
+**Si no ves «# Guía · Funcionalidad», no cargó:** no sigas como si las hubieras leído. A un subagente que construye, su encargo se
+las manda leer con este mismo comando. Las guías orientan, no frenan: si una empeora el resultado, haz lo mejor y dilo en su renglón.
+
+## 2. Al terminar: compruébalo tú
+
+Pasa cada guía contra tu diff, una vez. En la app, Interfaz por plataforma y Rendimiento miran además: lógica en
+`Alma/<Algo>Reglas.swift` con su prueba en `Pruebas/` y su paso en `testflight.yml`, la roca `RocaAlma`, las áreas seguras y la
+Dynamic Island, iPhone y iPad, y que nada se trabe en el aparato. Lo CRÍTICO o ALTO se arregla antes de entregar.
+
+**Seguridad revisa siempre en el momento:** si tocas llaves, la sesión, permisos o lo que se manda al Hub, lanza `revisor-seguridad`.
+
+## 3. El bloque «Consejo» de la Evidencia
+
+Un renglón por guía de tu tipo, con lo que comprobaste y cómo (los nombres salen de `--guias=app`). Lo exige el check «Consejo»
+del PR (`.github/workflows/consejo.yml`, que llama a `consejo-pr.yml` del Hub); un renglón vacío, copiado o con solo «OK» no pasa.
 
 ```
 ### Consejo
-Consejo · app · <N> expertos · <R> ronda(s)
-<nombre del id funcionalidad> · <su titulo>    OK
-<nombre del id plataforma> · <su titulo>       ALTO arreglado: <qué>
-Resultado                                      OK, listo para entregar | NO: <qué falta>
+Guías · app
+UI/UX               <qué comprobaste y cómo>
+Diseño              <…>
+Plataforma          <iPhone y iPad, áreas seguras, Dynamic Island>
+Funcionalidad       <las cosas del pedido, y el caso raro que probaste>
+Funciones de Alma   <qué ya existía y usaste>
+Memoria             <qué se guarda y quién lo ve | no aplica: por qué>
+Rendimiento         <qué mediste o contaste>
+Calidad             <la prueba Swift, y que falla sin el arreglo>
+Toca                nada delicado | llaves, sesiones…
+Seguridad           OK: <qué miró revisor-seguridad> (solo si toca algo)
+Resultado           OK, listo para entregar | NO: <qué falta>
 ```
 
 Un cambio chico donde todo es tinta: `Consejo: no aplica: <por qué>`.
+
+## /consejo expertos
+
+Solo si Juan pide que los expertos revisen este trabajo: 2 personas, 1 ronda, como dice `/consejo expertos` del Hub.
