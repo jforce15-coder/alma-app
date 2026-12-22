@@ -115,6 +115,8 @@ enum OrdenarRioReglas {
         if r > 0 { partes.append(r == 1 ? "1 de una ráfaga" : "\(ActividadReglas.miles(r)) de ráfagas") }
         if c > 0 { partes.append((c == 1 ? "1 captura" : "\(ActividadReglas.miles(c)) capturas") + " de hace más de \(O.diasCaptura) días") }
         if dv > 0 { partes.append(dv == 1 ? "1 descarga vieja" : "\(ActividadReglas.miles(dv)) descargas viejas") }
+        let mc = n(.malaCalidad)
+        if mc > 0 { partes.append(mc == 1 ? "1 borrosa" : "\(ActividadReglas.miles(mc)) borrosas o de mala calidad") }
         let lista = partes.count > 1 ? partes.dropLast().joined(separator: ", ") + " y " + partes.last! : (partes.first ?? "")
         let total = quedan.count == 1 ? "1 foto" : "\(ActividadReglas.miles(quedan.count)) fotos"
         return lista.isEmpty ? "\(total). Tú decides cuáles se van." : "\(total): \(lista). Tú decides cuáles se van."

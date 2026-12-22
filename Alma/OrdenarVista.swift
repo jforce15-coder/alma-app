@@ -14,8 +14,8 @@ extension Notification.Name {
 /// Fotos (C · Río, Juan 14-dic-2026; Los 4 trabajando, Juan 15-dic-2026): un solo botón «Ordenar» que analiza y ordena en
 /// álbumes de una vez; Alma abajo comanda a Los 4, que salen de la isla: el Buscador vuelve cada foto luz de su tema, el
 /// Coordinador crea las carpetas, el Navegador las llena y el Revisor cuida lo bonito y aparta a «Para revisar» lo que
-/// sobra (OrdenarEscenaReglas). Al final, «Libera X GB» → Revisar (tocar una foto la guarda) →
-/// Mover a eliminados (pregunta Alma y luego iOS) → el recordatorio de vaciar Eliminado con «Abrir Fotos».
+/// sobra (OrdenarEscenaReglas). Al final, «Libera X GB» → Liberar espacio (grupos sugeridos: Clase › carpeta › año, con
+/// muestra; Juan, 18-dic-2026) → Eliminar un grupo (pregunta Alma y luego iOS) → el recordatorio de vaciar Eliminado.
 /// Archivos sigue como antes (el selector de carpeta). Alma nunca borra sola: las fotos van a «Eliminado» solo con el toque
 /// de Juan y la confirmación de iOS; los archivos nunca se borran.
 struct OrdenarVista: View {
@@ -25,7 +25,8 @@ struct OrdenarVista: View {
     @State private var pestana = 0
     @State private var revisando = false
     @State private var eligiendoCarpeta = false
-    @State private var confirmarEliminar = false
+    /// Liberar espacio: el grupo que el usuario tocó para eliminar (abre la pregunta de Alma; después iOS pregunta la suya).
+    @State private var grupoAEliminar: LiberarEspacioReglas.Grupo?
     @State private var confirmarMover = false
     /// Cómo arranca cuando la abre la Carpeta de archivos («Ordenar ahora», B · Ordenar todo) o un aviso del Ritmo
     /// (OrdenarRitmo): ya ordenando, en Archivos con el selector o en Para revisar. Sin arranque, como siempre.
@@ -69,7 +70,7 @@ struct OrdenarVista: View {
             .overlay { RocaOficialOrdenar(centro: $rocaEn) }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $revisando) {
-                RevisarFotosVista { confirmarEliminar = true }
+                RevisarFotosVista { grupoAEliminar = $0 }
             }
             .sheet(isPresented: $eligiendoCarpeta) {
                 SelectorCarpeta { u in archivos.elegida(u) }.ignoresSafeArea()
@@ -81,15 +82,18 @@ struct OrdenarVista: View {
                 Text("Se mueven y se renombran dentro de «\(archivos.carpetaNombre ?? "la carpeta")». No se borra nada y lo puedes deshacer.")
             }
         }
-        // El sí de Alma antes del de iOS (va en el NavigationStack: se pide desde Revisar, que está encima).
-        .confirmationDialog("¿Mover \(fotos.aEliminar.count) a Eliminado?", isPresented: $confirmarEliminar, titleVisibility: .visible) {
-            Button("Mover a eliminados", role: .destructive) { fotos.moverAEliminados() }
+        // El sí de Alma antes del de iOS, un grupo a la vez (Decisión 130 del Hub: Alma nunca borra sin permiso; sugiere grupos
+        // y el usuario confirma). Va en el NavigationStack: se pide desde Liberar espacio, que está encima.
+        .confirmationDialog(grupoAEliminar.map(LiberarEspacioReglas.pregunta) ?? "",
+                            isPresented: Binding(get: { grupoAEliminar != nil }, set: { if !$0 { grupoAEliminar = nil } }),
+                            titleVisibility: .visible, presenting: grupoAEliminar) { g in
+            Button("Mover a eliminados (\(OrdenarReglas.texto(bytes: g.bytes)))", role: .destructive) { fotos.moverAEliminados(grupo: g) }
             Button("Cancelar", role: .cancel) {}
-        } message: {
-            Text("Quedan en Fotos › Álbumes › Eliminado 30 días; ahí puedes recuperarlas. iOS te va a preguntar otra vez. Si usas Fotos de iCloud, también se van de tus otros aparatos.")
+        } message: { _ in
+            Text(LiberarEspacioReglas.detallePregunta)
         }
-        // Ya se movieron: de Revisar vuelve al recordatorio de vaciar Eliminado.
-        .onChange(of: fotos.eliminadas) { _, n in if n > 0 { revisando = false } }
+        // Ya se movieron y no quedan grupos: de Liberar espacio vuelve al recordatorio de vaciar Eliminado.
+        .onChange(of: fotos.eliminadas) { _, n in if n > 0 && fotos.grupos.isEmpty { revisando = false } }
         .onAppear { arrancar(arranque) }
         .onDisappear { OrdenVozEscucha.shared.soltar() }
         .onChange(of: arranque) { _, a in arrancar(a) }
@@ -382,7 +386,7 @@ struct EscenaOrdenarVista: View {
             Text(Rio.detalleSobra(f.sugerencias, sin: f.guardar)).font(Tipo.sans(13)).foregroundStyle(suave)
                 .fixedSize(horizontal: false, vertical: true)
             if sobra {
-                BotonRio(noche: nocturna, titulo: "Revisar lo que sobra", oscuro: true) { revisar() }.padding(.top, 6)
+                BotonRio(noche: nocturna, titulo: "Ver grupos para liberar", oscuro: true) { revisar() }.padding(.top, 6)
             }
             Text("Ya están en Fotos › Álbumes: \((f.formaArmada ?? f.forma).carpetas.joined(separator: " y "))")
                 .font(Tipo.sans(11.5)).foregroundStyle(suave).frame(maxWidth: .infinity).multilineTextAlignment(.center)
@@ -1009,59 +1013,133 @@ final class EscenaOrdenar: ObservableObject {
     }
 }
 
-/// Revisar lo que sobra: cada foto con su motivo; un toque la guarda (corazón: sale del plan), otro la vuelve a poner.
-/// Abajo, «Mover a eliminados»: pide el sí de Alma (el confirmationDialog de OrdenarVista) y después iOS pregunta el suyo.
+/// Liberar espacio (Juan, 18-dic-2026): en lugar de fotos sueltas, grupos sugeridos (Clase › carpeta › subcarpeta › año), cada
+/// uno con cuántas fotos son, cuánto ocupan y una muestra. «Ver fotos» abre el grupo (tocar una la guarda); «Eliminar este
+/// grupo» pide el sí de Alma (el confirmationDialog de OrdenarVista) y después iOS pregunta el suyo. Nunca mueve nada sola.
 struct RevisarFotosVista: View {
     @ObservedObject private var f = OrdenarFotos.shared
-    /// Abre la pregunta de Alma en OrdenarVista (nunca mueve nada por sí sola).
-    let mover: () -> Void
+    /// Abre la pregunta de Alma en OrdenarVista para ese grupo (nunca mueve nada por sí sola).
+    let mover: (LiberarEspacioReglas.Grupo) -> Void
     typealias R = OrdenarReglas
-    private let columnas = [GridItem(.adaptive(minimum: 96), spacing: 4)]
+    typealias L = LiberarEspacioReglas
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("Revisar lo que sobra").font(Tipo.serif(30)).accessibilityAddTraits(.isHeader)
-                Text("Toca una foto para guardarla: sale del plan y no se elimina. Nunca se sugieren fotos con personas, paisajes, arte, fotos bonitas ni favoritas.")
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Liberar espacio").font(Tipo.serif(30)).accessibilityAddTraits(.isHeader)
+                Text("Alma te sugiere grupos; tú decides cuál se va. Nunca entran fotos con personas, favoritas, Live Photos, las de tus álbumes ni las que tomaste con la cámara (salvo copias repetidas o borrosas).")
                     .font(Tipo.sans(13)).foregroundStyle(Tinta.suave)
-                HStack {
-                    Button("Guardar todas") { f.guardar = Set(f.sugerencias.map { $0.id }) }
-                    Spacer()
-                    Button("Marcar todas") { f.guardar = [] }
-                }.font(Tipo.sans(13, .medium))
-                ForEach(motivos, id: \.self) { m in
-                    let ids = f.sugerencias.filter { $0.motivo == m }.map { $0.id }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("\(m.texto) · \(ids.count)").font(Tipo.sans(12, .medium)).foregroundStyle(Tinta.suave)
-                        LazyVGrid(columns: columnas, spacing: 4) {
-                            ForEach(ids, id: \.self) { id in
-                                CeldaFotoOrdenar(id: id, guardada: f.guardar.contains(id)) { f.alternar(id) }
-                            }
-                        }
-                    }
+                if f.eliminadas > 0 {
+                    // Lo que ya se movió: Alma dice que queda 30 días en Eliminado y cómo liberar el espacio ya.
+                    Text(R.avisoEliminado(cantidad: f.eliminadas, bytes: f.bytesEliminados)).font(Tipo.sans(13, .medium))
                 }
-                if f.sugerencias.isEmpty {
+                ForEach(f.grupos) { g in TarjetaGrupoLiberar(g: g, nivel: 0, mover: mover) }
+                if f.grupos.isEmpty {
                     Text("No hay nada sugerido para eliminar.").font(Tipo.sans(14))
                 }
             }
             .padding(16)
         }
-        .safeAreaInset(edge: .bottom) {
-            BotonRio(titulo: f.aEliminar.isEmpty ? "No queda nada por mover" : "Mover a eliminados (\(f.aEliminar.count) · \(R.texto(bytes: f.liberable)))",
-                     oscuro: true) { mover() }
-                .disabled(f.aEliminar.isEmpty)
-                .padding(.horizontal, 20).padding(.vertical, 10)
-                .background(Tinta.papel.opacity(0.96))
+        .background(FondoAtardecer())
+        .navigationTitle(R.texto(bytes: L.total(f.grupos).bytes))
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { f.regrupar() }   // por si cambió una categoría desde la última vez
+    }
+}
+
+/// Un grupo de Liberar espacio: su nombre, «34 fotos · 120 MB», por qué se sugiere, una muestra y sus botones. Adentro, sus
+/// carpetas, subcarpetas o años (cada uno con su propio «Eliminar»).
+struct TarjetaGrupoLiberar: View {
+    let g: LiberarEspacioReglas.Grupo
+    let nivel: Int
+    let mover: (LiberarEspacioReglas.Grupo) -> Void
+    @State private var abierto = false
+    typealias L = LiberarEspacioReglas
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(g.titulo).font(nivel == 0 ? Tipo.serif(22) : Tipo.sans(15, .medium))
+                Spacer()
+                Text(L.resumen(g)).font(Tipo.sans(12, .medium)).foregroundStyle(Tinta.suave)
+            }
+            if nivel == 0, let c = L.Clase.allCases.first(where: { $0.titulo == g.titulo }) {
+                Text(c.porQue).font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
+            }
+            HStack(spacing: 4) {
+                ForEach(g.muestra, id: \.self) { id in MuestraFotoLiberar(id: id) }
+            }
+            .accessibilityLabel("Muestra de \(g.muestra.count) fotos del grupo")
+            HStack(spacing: 14) {
+                NavigationLink { GrupoFotosVista(titulo: g.id, ids: g.ids) } label: {
+                    Text("Ver fotos").font(Tipo.sans(13, .medium))
+                }
+                if !g.hijos.isEmpty {
+                    Button { abierto.toggle() } label: {
+                        Label(abierto ? "Cerrar" : "Por \(g.hijos.count) grupos", systemImage: abierto ? "chevron.up" : "chevron.down")
+                            .font(Tipo.sans(13, .medium))
+                    }
+                }
+                Spacer()
+                Button(role: .destructive) { mover(g) } label: {
+                    Text("Eliminar").font(Tipo.sans(13, .semibold))
+                }
+                .accessibilityLabel("Eliminar \(L.resumen(g)) de \(g.id)")
+            }
+            if abierto {
+                ForEach(g.hijos) { h in TarjetaGrupoLiberar(g: h, nivel: nivel + 1, mover: mover) }
+                    .padding(.leading, 10)
+            }
+        }
+        .padding(nivel == 0 ? 14 : 10)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(nivel == 0 ? 0.7 : 0.45)))
+    }
+}
+
+/// Una foto de la muestra (solo se ve; tocar se hace en «Ver fotos»).
+struct MuestraFotoLiberar: View {
+    let id: String
+    @State private var imagen: UIImage?
+
+    var body: some View {
+        Color.black.opacity(0.06)
+            .overlay { if let i = imagen { Image(uiImage: i).resizable().scaledToFill() } }
+            .clipped()
+            .aspectRatio(1, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .frame(maxWidth: 72)   // la misma miniatura que la cuadrícula (lado 110): se reusa
+            .onAppear { MiniaturasFotos.shared.pedir(id, lado: 110) { imagen = $0 } }
+    }
+}
+
+/// Las fotos de un grupo: tocar una la guarda (corazón: sale del grupo y no se elimina), otro toque la vuelve a poner. Las
+/// fotos son las del grupo al abrirlo (guardar una no la hace desaparecer de aquí).
+struct GrupoFotosVista: View {
+    @ObservedObject private var f = OrdenarFotos.shared
+    let titulo: String
+    let ids: [String]
+    private let columnas = [GridItem(.adaptive(minimum: 96), spacing: 4)]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Toca una foto para guardarla: sale del grupo y no se elimina.").font(Tipo.sans(13)).foregroundStyle(Tinta.suave)
+                HStack {
+                    Button("Guardar todas") { f.guardar.formUnion(ids) }
+                    Spacer()
+                    Button("Marcar todas") { f.guardar.subtract(ids) }
+                }.font(Tipo.sans(13, .medium))
+                LazyVGrid(columns: columnas, spacing: 4) {
+                    ForEach(ids, id: \.self) { id in
+                        CeldaFotoOrdenar(id: id, guardada: f.guardar.contains(id)) { f.alternar(id) }
+                    }
+                }
+            }
+            .padding(16)
         }
         .background(FondoAtardecer())
-        .navigationTitle("\(f.aEliminar.count) · \(R.texto(bytes: f.liberable))")
+        .navigationTitle(titulo)
         .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private var motivos: [R.Motivo] {
-        var vistos: [R.Motivo] = []
-        for s in f.sugerencias where !vistos.contains(s.motivo) { vistos.append(s.motivo) }
-        return vistos
     }
 }
 
