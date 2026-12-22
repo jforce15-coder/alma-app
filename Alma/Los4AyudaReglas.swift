@@ -67,7 +67,7 @@ enum Los4AyudaReglas {
     if(['hidden','submit','button','reset','image','file','checkbox','radio','range','color'].indexOf(t)>=0||!v(e))return;
     var n=((e.name||'')+' '+(e.id||'')+' '+(e.autocomplete||'')).toLowerCase();
     if(t==='search'||/(^|\\W)(q|search|buscar|busqueda)(\\W|$)/.test(n))return;
-    if(t==='password'||/cc-|card|tarjeta|cvv|cvc|otp|one-time-code|pin/.test(n)){x++;return;}c++;});
+    if(t==='password'||/cc[-_ ]|card|tarjeta|cvv|cvc|otp|one-time-code|pin/.test(n)){x++;return;}c++;});
     var txt=(document.body&&document.body.innerText)||'';var p=/paso\\s*\\d+\\s*(de|\\/)\\s*\\d+|step\\s*\\d+\\s*(of|\\/)\\s*\\d+/i.test(txt)||!!document.querySelector('[class*=stepper],[class*=wizard],[aria-label*=paso i],[role=progressbar]');
     return JSON.stringify({campos:c,secretos:x,pasos:p,palabras:txt.split(/\\s+/).length});})()
     """

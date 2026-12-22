@@ -25,6 +25,9 @@ struct TarjetaTelefonoVista: View {
     @State private var quitar = false
     @State private var grabando = UIScreen.main.isCaptured
     @State private var conCara = true
+    /// Face ID (o la huella) y la cámara, para Alma: se miran al abrir y al volver de Ajustes.
+    @State private var estado = TarjetaTelefono.estado
+    @State private var camaraNegada = false
     @FocusState private var foco: Campo?
     typealias R = TarjetaTelefonoReglas
 
@@ -33,7 +36,12 @@ struct TarjetaTelefonoVista: View {
     private var cifrasCodigo: Int { R.cifrasCodigo(R.cifras(numero)) }
 
     /// Con la app a medio salir (el selector de apps le toma una foto) o la pantalla grabándose, no se ve el número.
-    private var tapada: Bool { (fase != .active || grabando) && (paso == .foto || paso == .confirma || paso == .mano) }
+    /// Mientras Face ID pregunta (mirando) la app está «inactiva» y no se tapa: ahí solo hay puntos.
+    private var tapada: Bool {
+        let fuera = fase == .background || (fase == .inactive && !mirando)
+        return (fuera && paso != .vacia) || (grabando && (paso == .foto || paso == .confirma || paso == .mano))
+    }
+    private var esAmex: Bool { cifrasCodigo == 4 }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -60,9 +68,10 @@ struct TarjetaTelefonoVista: View {
         .confirmationDialog("¿Quitar esta tarjeta?", isPresented: $quitar, titleVisibility: .visible) {
             Button("Sí, quitarla", role: .destructive) { tarjeta.borrar(); cerrar() }
             Button("Dejarla", role: .cancel) {}
-        } message: { Text("Se borra de este \(aparato) y Alma ya no puede pagar con ella.") }
+        } message: { Text("Se borra de este \(aparato) y Alma ya no puede usarla.") }
         .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in grabando = UIScreen.main.isCaptured }
-        .onAppear { conCara = TarjetaTelefono.conCara; montos.cargar() }
+        .onChange(of: fase) { _, f in if f == .active { mirarPermisos() } }
+        .onAppear { mirarPermisos(); montos.cargar() }
         .onDisappear { limpiar(); montos.guardarYa() }
     }
 
@@ -72,7 +81,8 @@ struct TarjetaTelefonoVista: View {
         ZStack {
             Text(paso == .guardada ? "Tarjeta" : "Tu tarjeta").font(Tipo.sans(16, .semibold)).accessibilityAddTraits(.isHeader)
             HStack {
-                if paso != .guardada { Button("Cancelar") { cancelar() }.disabled(mirando) }
+                if paso == .codigo { Button("Atrás") { corregir() }.disabled(mirando) }
+                else if paso != .guardada { Button("Cancelar") { cancelar() } }
                 Spacer()
                 if paso == .guardada { Button("Listo") { cerrar() }.fontWeight(.semibold) }
             }
@@ -102,6 +112,7 @@ struct TarjetaTelefonoVista: View {
         switch paso {
         case .vacia:
             Button { tocarHueco() } label: { hueco }.buttonStyle(.plain)
+                .disabled(estado != .lista)
                 .accessibilityLabel(hayCamara ? "Aquí va tu tarjeta. Tomarle foto" : "Aquí va tu tarjeta. Escribirla")
         case .foto:
             LectorTarjeta { l in leida(l) }
@@ -109,7 +120,7 @@ struct TarjetaTelefonoVista: View {
                 .overlay { TarjetaEsquinas().stroke(leyo ? c.coral : Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round)).padding(12) }
                 .accessibilityElement(children: .ignore).accessibilityLabel("Cámara: pon tu tarjeta enfrente")
         default:
-            TarjetaVoltea(grados: paso == .codigo ? 180 : 0, quieto: quieto) { frente } dorso: { dorso }
+            TarjetaVoltea(grados: paso == .codigo && !esAmex ? 180 : 0, quieto: quieto) { frente } dorso: { dorso }
                 .background { campoCodigo }
         }
     }
@@ -128,7 +139,7 @@ struct TarjetaTelefonoVista: View {
         TarjetaCara(marca: R.marca(R.cifras(numero)) ?? "") {
             if paso == .mano {
                 TextField("", text: $numero, prompt: Text("0000 0000 0000 0000").foregroundColor(.white.opacity(0.45)))
-                    .keyboardType(.numberPad).textContentType(.creditCardNumber).focused($foco, equals: .numero)
+                    .keyboardType(.phonePad).textContentType(.creditCardNumber).focused($foco, equals: .numero)
                     .onChange(of: numero) { antes, n in numeroCambio(antes, n) }
                     .accessibilityLabel("Número de la tarjeta")
             } else {
@@ -137,7 +148,7 @@ struct TarjetaTelefonoVista: View {
         } vence: {
             if paso == .mano {
                 TextField("", text: $vence, prompt: Text("Vence").foregroundColor(.white.opacity(0.6)))
-                    .keyboardType(.numberPad).textContentType(.creditCardExpiration).focused($foco, equals: .vence)
+                    .keyboardType(.phonePad).textContentType(.creditCardExpiration).focused($foco, equals: .vence)
                     .onChange(of: vence) { antes, n in venceCambio(antes, n) }
                     .accessibilityLabel("Vence, mes y año")
             } else {
@@ -145,11 +156,18 @@ struct TarjetaTelefonoVista: View {
             }
         }
         .privacySensitive()
+        // American Express lleva el código adelante: no se gira y las 4 cajas salen aquí.
+        .overlay(alignment: .trailing) {
+            if paso == .codigo, esAmex {
+                TarjetaCasillas(escritas: codigo.count, cuantas: 4, borde: c.coral).padding(.trailing, 22).offset(y: -12)
+                    .contentShape(Rectangle()).onTapGesture { foco = .codigo }
+            }
+        }
         .accessibilityHidden(paso == .codigo)
     }
 
     private var dorso: some View {
-        TarjetaDorso(escritas: codigo.count, cuantas: cifrasCodigo, nota: cifrasCodigo == 4 ? "El código de adelante" : "El código de atrás", borde: c.coral)
+        TarjetaDorso(escritas: codigo.count, cuantas: cifrasCodigo, borde: c.coral)
             .contentShape(Rectangle())
             .onTapGesture { foco = .codigo }
             .accessibilityHidden(true)
@@ -158,7 +176,7 @@ struct TarjetaTelefonoVista: View {
     /// El campo de verdad va detrás de la tarjeta (el reverso solo pinta puntos): siempre puesto, para que el teclado no baje al girar.
     private var campoCodigo: some View {
         SecureField("", text: $codigo)
-            .keyboardType(.numberPad).textContentType(.creditCardSecurityCode).focused($foco, equals: .codigo)
+            .keyboardType(.phonePad).textContentType(.creditCardSecurityCode).focused($foco, equals: .codigo)
             .onChange(of: codigo) { _, n in codigoCambio(n) }
             .frame(height: 44).opacity(0.02).allowsHitTesting(false)
             .accessibilityLabel("Código de seguridad, \(cifrasCodigo) números")
@@ -175,10 +193,12 @@ struct TarjetaTelefonoVista: View {
 
     private var guia: String {
         switch paso {
-        case .vacia: return "Con ella, Alma paga lo que le pidas."
+        case .vacia:
+            if let no = R.falta(estado, cara: conCara) { return no }
+            return camaraNegada ? "Alma no tiene permiso para usar la cámara. Escríbela, o dale permiso en Ajustes." : "Alma la llena en tus compras y tú tocas Pagar."
         case .foto: return "Alma la lee sola. No hay que tocar nada."
         case .mano: return foco == .vence ? "Ahora, cuándo vence: mes y año." : "Escribe el número de adelante."
-        case .codigo: return cifrasCodigo == 4 ? "Escribe los 4 números chicos de adelante." : "Dale la vuelta y escribe los 3 números."
+        case .codigo: return esAmex ? "Escribe los 4 números chicos de adelante." : "Dale la vuelta y escribe los 3 números."
         case .confirma, .guardada: return ""
         }
     }
@@ -189,7 +209,12 @@ struct TarjetaTelefonoVista: View {
         VStack(spacing: 8) {
             switch paso {
             case .vacia:
-                if hayCamara {
+                if estado != .lista {
+                    if estado == .sinPermiso { TarjetaBoton("Abrir Ajustes", tono: .lleno, c) { abrirAjustes() } }
+                } else if camaraNegada {
+                    TarjetaBoton("Escribirla", tono: .lleno, c) { escribirla() }
+                    TarjetaBoton("Dar permiso", icono: "camera", tono: .suave, c) { abrirAjustes() }
+                } else if hayCamara {
                     TarjetaBoton("Tomarle foto", icono: "camera", tono: .lleno, c) { abrirCamara() }
                     TarjetaBoton("Escribirla", tono: .suave, c) { escribirla() }
                 } else {
@@ -206,10 +231,13 @@ struct TarjetaTelefonoVista: View {
                 TarjetaBoton("Mejor la escribo", tono: .suave, c) { escribirla() }
             case .confirma:
                 TarjetaBoton("Sí, está bien", tono: .lleno, c) { confirmada() }
+                TarjetaBoton("Corregir", tono: .suave, c) { corregir() }
                 TarjetaBoton("Otra foto", tono: .suave, c) { abrirCamara() }
             case .codigo:
                 // Face ID se pide solo al completar el código; el botón queda si no se confirmó.
-                if !aviso.isEmpty, !mirando, codigo.count == cifrasCodigo {
+                if estado == .sinPermiso, !mirando {
+                    TarjetaBoton("Abrir Ajustes", tono: .lleno, c) { abrirAjustes() }
+                } else if !aviso.isEmpty, !mirando, codigo.count == cifrasCodigo {
                     TarjetaBoton(conCara ? "Guardar con tu cara" : "Guardar con tu huella", icono: conCara ? "faceid" : "touchid", tono: .lleno, c) { guardar() }
                 }
             case .guardada:
@@ -218,7 +246,7 @@ struct TarjetaTelefonoVista: View {
                     TarjetaBoton("Quitarla", tono: .rojo, c) { quitar = true }
                 }
             case .mano:
-                EmptyView()
+                if R.numeroLleno(numero), vence.count == 5 { TarjetaBoton("Seguir", tono: .lleno, c) { pedirCodigo() } }
             }
         }
     }
@@ -240,7 +268,7 @@ struct TarjetaTelefonoVista: View {
             .accessibilityElement(children: .combine)
         }
         VStack(spacing: 0) {
-            monto(.dia, "Al día", "Sin preguntarte")
+            monto(.dia, "Al día", "Prepara sin preguntarte")
             Rectangle().fill(c.linea).frame(height: 0.5).padding(.leading, 14)
             monto(.mes, "Al mes", "Como máximo")
         }
@@ -248,6 +276,7 @@ struct TarjetaTelefonoVista: View {
         Text(textoMontos).font(Tipo.sans(13)).foregroundStyle(montos.aviso.isEmpty ? c.suave : c.tinta)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
+        if !montos.aviso.isEmpty { TarjetaBoton("Probar otra vez", tono: .suave, c) { montos.otraVez() } }
     }
 
     private var textoMontos: String {
@@ -286,7 +315,14 @@ struct TarjetaTelefonoVista: View {
 
     // MARK: - Lo que pasa
 
-    private var hayCamara: Bool { DataScannerViewController.isSupported }
+    private var hayCamara: Bool { DataScannerViewController.isSupported && !camaraNegada }
+
+    private func mirarPermisos() {
+        conCara = TarjetaTelefono.conCara
+        estado = TarjetaTelefono.estado
+        camaraNegada = DataScannerViewController.isSupported && AVCaptureDevice.authorizationStatus(for: .video) == .denied
+    }
+    private func abrirAjustes() { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
 
     private func ir(_ p: Paso) {
         withAnimation(quieto ? .easeInOut(duration: 0.2) : .timingCurve(0.32, 0.72, 0, 1, duration: 0.62)) { paso = p }
@@ -307,8 +343,9 @@ struct TarjetaTelefonoVista: View {
         AVCaptureDevice.requestAccess(for: .video) { si in
             DispatchQueue.main.async {
                 if si, DataScannerViewController.isAvailable { ir(.foto); return }
+                mirarPermisos()
                 ir(.vacia)
-                decir("La cámara no está disponible. Dale permiso en Ajustes del \(aparato) › Alma, o escríbela.")
+                if !camaraNegada { decir("La cámara no está disponible ahora. Escríbela.") }
             }
         }
     }
@@ -324,6 +361,9 @@ struct TarjetaTelefonoVista: View {
         if vence.isEmpty { ir(.mano); enfocar(.vence) } else { pedirCodigo() }
     }
 
+    /// A mano con lo que ya hay: lo que leyó la cámara o lo escrito, al volver del código.
+    private func corregir() { aviso = ""; codigo = ""; ir(.mano); enfocar(.numero) }
+
     private func escribirla() { limpiar(); ir(.mano); enfocar(.numero) }
 
     /// Un campo recién puesto acepta el foco en la vuelta siguiente.
@@ -333,11 +373,13 @@ struct TarjetaTelefonoVista: View {
         if let no = R.noFrente(numero: numero, vence: vence) { decir(no); return }
         aviso = ""; codigo = ""
         ir(.codigo)
+        numero = R.agrupar(numero)
         foco = .codigo
     }
 
     private func numeroCambio(_ antes: String, _ n: String) {
-        let g = R.agrupar(n)
+        guard paso == .mano else { return }
+        let g = R.trasEscribir(antes, n, agrupa: R.agrupar)
         if g != n { numero = g; return }
         guard n.count > antes.count, foco == .numero, R.numeroLleno(g) else { return }
         if SesionesReglas.pareceTarjeta(R.cifras(g)) { aviso = ""; if vence.isEmpty { foco = .vence } else { pedirCodigo() } }
@@ -366,6 +408,7 @@ struct TarjetaTelefonoVista: View {
         aviso = ""
         tarjeta.guardarConCara(t) { error in
             mirando = false
+            mirarPermisos()
             if let error { decir(error); return }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             limpiar()
@@ -465,28 +508,38 @@ struct TarjetaCara<Numero: View, Vence: View>: View {
     }
 }
 
-/// El reverso: la banda, la firma y las cajas del código. Pinta puntos, nunca los números.
+/// Las cajas del código. Pinta puntos, nunca los números.
+struct TarjetaCasillas: View {
+    let escritas: Int
+    let cuantas: Int
+    let borde: Color
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(0..<cuantas, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white).frame(width: 32, height: 36)
+                    .overlay { if i < escritas { Circle().fill(Color(hex: 0x262423)).frame(width: 9, height: 9) } }
+                    .overlay { if i == escritas { RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(borde, lineWidth: 2) } }
+            }
+        }
+        .padding(5).background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0xEFE7DF)))
+    }
+}
+
+/// El reverso: la banda, la firma y las cajas del código.
 struct TarjetaDorso: View {
     let escritas: Int
     let cuantas: Int
-    let nota: String
     let borde: Color
     var body: some View {
         VStack(spacing: 0) {
             Rectangle().fill(Color(hex: 0x0E0D0D)).frame(height: 42).padding(.top, 26)
             Spacer(minLength: 6)
-            HStack(spacing: 5) {
-                Spacer(minLength: 0)
-                ForEach(0..<cuantas, id: \.self) { i in
-                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white).frame(width: 32, height: 36)
-                        .overlay { if i < escritas { Circle().fill(Color(hex: 0x262423)).frame(width: 9, height: 9) } }
-                        .overlay { if i == escritas { RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(borde, lineWidth: 2) } }
-                }
-            }
-            .padding(5).background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0xEFE7DF)))
-            .padding(.horizontal, 22)
+            TarjetaCasillas(escritas: escritas, cuantas: cuantas, borde: borde)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0xEFE7DF)))
+                .padding(.horizontal, 22)
             Spacer(minLength: 6)
-            Text(nota).font(Tipo.sans(12.5)).foregroundStyle(Color(hex: 0xFBF4EF)).opacity(0.9)
+            Text("El código de atrás").font(Tipo.sans(12.5)).foregroundStyle(Color(hex: 0xFBF4EF)).opacity(0.9)
                 .frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 22).padding(.bottom, 14)
         }
         .background(LinearGradient(colors: [Color(hex: 0x423D3B), Color(hex: 0x262423)], startPoint: .topLeading, endPoint: .bottomTrailing))

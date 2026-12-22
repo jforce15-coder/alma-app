@@ -5,7 +5,8 @@ import Foundation
 /// «Aprobar compra»). La pestaña del Navegador la escribe en los campos de tarjeta que ella misma encuentra y devuelve solo
 /// sí o no: nunca el número, nunca texto de la página. El agente nunca la ve.
 /// Desde el 22-dic-2026 (misma Decisión), si hay una tarjeta en este aparato (TarjetaTelefono) el Hub no manda ninguna: manda
-/// la compra autorizada (sitio, monto, cuánto le queda) y la app usa la suya después de Face ID.
+/// la compra autorizada (su id, sitio, monto, cuánto le queda) y la app usa la suya después de Face ID. Con la del aparato
+/// Alma SOLO LLENA: Juan ve el total de la página y toca Pagar (tocaPagar); la app nunca lo toca, aunque se lo manden.
 /// Reglas puras (Pruebas/Tarjeta): qué tarjeta sirve, qué campo es cuál, qué va en cada uno y qué vuelve al Hub.
 enum TarjetaReglas {
 
@@ -64,29 +65,87 @@ enum TarjetaReglas {
         return .ninguna(r.no ?? sinTarjeta)
     }
 
-    /// La compra que autorizó el Hub: en qué sitio, por cuánto y hasta cuándo. Sin ella completa no se llena nada.
+    /// ¿Se toca el botón de pago? Solo con la tarjeta de Mercury y si el Hub lo pidió. Con la del aparato, nunca.
+    static func tocaPagar(_ datos: [String: Any]) -> Bool {
+        guard case .hub = origen(datos) else { return false }
+        return (datos["local"] as? Bool) != true && (datos["pagar"] as? Bool) == true
+    }
+
+    /// La compra que autorizó el Hub (su id, en qué sitio, cuánto en la moneda de la página y hasta cuándo) y la dirección real
+    /// de la pestaña: solo se escribe en esa. Sin ella completa no se llena nada.
     struct Permiso: Equatable {
+        let aut: String
         let sitio: String
-        let usd: Double
+        let monto: Double
+        let moneda: String
         let hasta: Date
+        let host: String
     }
-    static func permiso(_ datos: [String: Any], ahora: Date = Date()) -> Permiso? {
-        let sitio = ((datos["sitio"] as? String) ?? "").lowercased(), usd = (datos["usd"] as? NSNumber)?.doubleValue ?? 0
+    static func permiso(_ datos: [String: Any], url: URL?, ahora: Date = Date()) -> Permiso? {
+        let aut = (datos["aut"] as? String) ?? "", sitio = ((datos["sitio"] as? String) ?? "").lowercased()
+        let monto = (datos["monto"] as? NSNumber)?.doubleValue ?? 0, moneda = (datos["moneda"] as? String) ?? ""
         let s = (datos["segundos"] as? NSNumber)?.doubleValue ?? 0
-        guard sitioSirve(sitio), usd > 0, s > 0, s <= 15 * 60 else { return nil }
-        return Permiso(sitio: sitio, usd: usd, hasta: ahora.addingTimeInterval(s))
+        guard aut.range(of: "^[a-z0-9]{4,40}$", options: .regularExpression) != nil, sitioSirve(sitio), monto > 0,
+              moneda.range(of: "^[A-Z]{3}$", options: .regularExpression) != nil, s > 0, s <= 15 * 60 else { return nil }
+        return Permiso(aut: aut, sitio: sitio, monto: monto, moneda: moneda, hasta: ahora.addingTimeInterval(s), host: (url?.host ?? "").lowercased())
     }
-    /// Un sitio de verdad («campero.com»), nunca una terminación que comparten todos («com.gt»).
+    /// Alojamientos con páginas de cualquiera: ahí el sitio es la tienda completa. La misma lista del Hub (TJA_COMPARTIDOS_).
+    static let compartidos: Set<String> = ["myshopify.com", "shopify.com", "web.app", "firebaseapp.com", "github.io", "gitlab.io", "vercel.app", "netlify.app", "pages.dev", "workers.dev", "herokuapp.com", "onrender.com", "fly.dev", "railway.app", "replit.app", "repl.co", "glitch.me", "surge.sh", "azurewebsites.net", "cloudfront.net", "amazonaws.com", "appspot.com", "run.app", "blogspot.com", "wordpress.com", "wixsite.com", "weebly.com", "webflow.io", "square.site", "squarespace.com", "godaddysites.com", "carrd.co", "bigcartel.com", "mybigcommerce.com", "ngrok.io", "ngrok-free.app", "framer.website", "lovable.app"]
+    /// Un sitio de verdad («campero.com»), nunca una terminación que comparten todos («com.gt») ni un alojamiento entero.
     static func sitioSirve(_ s: String) -> Bool {
-        s.range(of: #"^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$"#, options: .regularExpression) != nil
+        !compartidos.contains(s) && s.range(of: #"^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$"#, options: .regularExpression) != nil
             && s.range(of: #"^(com|co|org|net|gob|gov|edu|ac)\.[a-z]{2}$"#, options: .regularExpression) == nil
     }
-    /// ¿Se puede llenar AHORA en esa dirección? Segura (https), del sitio autorizado y a tiempo. nil: sí; si no, por qué.
+    /// ¿Se puede llenar AHORA en esa dirección? Segura (https), del sitio autorizado, la misma que se vio en Face ID y a tiempo.
+    /// nil: sí; si no, por qué.
     static func noPuede(_ p: Permiso, url: URL?, ahora: Date = Date()) -> String? {
         guard ahora < p.hasta else { return venceCompra }
         let h = (url?.host ?? "").lowercased()
-        guard url?.scheme?.lowercased() == "https", h == p.sitio || h.hasSuffix("." + p.sitio) else { return otroSitio }
+        guard url?.scheme?.lowercased() == "https", h == p.host, h == p.sitio || h.hasSuffix("." + p.sitio) else { return otroSitio }
         return nil
+    }
+
+    // MARK: - Con la tarjeta puesta
+
+    /// Lo único que un agente puede hacer en una pestaña con la tarjeta puesta: irse a otra página o ver la bandeja.
+    static func permite(_ accion: String, conTarjeta: Bool) -> Bool { !conTarjeta || accion == "abrir" || accion == "bandeja" }
+    static let puesta = "La tarjeta está puesta en esta página: no la leo ni la toco hasta que cambie. Para seguir, abre otra página del sitio (sus pedidos). La compra NO está pagada hasta que Juan toque Pagar y el sitio lo confirme."
+    /// Cambió el documento: la marca se va, salvo si «atrás» devuelve la misma página (vuelve con lo escrito).
+    static func sigueMarcada(en marcada: String?, nueva: String, atras: Bool) -> Bool { atras && marcada != nil && marcada == nueva }
+
+    /// Las autorizaciones que este aparato ya usó (solo su id), también después de cerrar la app: ninguna se escribe dos veces.
+    struct Usadas {
+        var guardado: UserDefaults = .standard
+        static let llave = "alma.tarjeta.autorizaciones"
+        private var lista: [String] { guardado.stringArray(forKey: Usadas.llave) ?? [] }
+        func usada(_ aut: String) -> Bool { lista.contains(aut) }
+        /// La aparta antes de escribir. false: ya se usó.
+        func apartar(_ aut: String) -> Bool {
+            guard !lista.contains(aut) else { return false }
+            guardado.set(Array((lista + [aut]).suffix(200)), forKey: Usadas.llave)
+            return true
+        }
+        /// La página contestó que no escribió nada.
+        func devolver(_ aut: String) { guardado.set(lista.filter { $0 != aut }, forKey: Usadas.llave) }
+    }
+    static let yaUsada = "Esa compra ya se usó en este aparato: no se llena dos veces. Que Juan mire la pestaña."
+
+    /// «Es seguro que no se escribió nada»: con eso el Hub devuelve la autorización. Solo si el paso traía una y este aparato no
+    /// la usó. Un paso entregado otra vez llega sin ella: decirlo ahí devolvería una compra que quizá sí se llenó.
+    static func seguro(_ datos: [String: Any], _ usadas: Usadas = Usadas()) -> [String: Any] {
+        guard let a = datos["aut"] as? String, !a.isEmpty, !usadas.usada(a) else { return [:] }
+        return ["no_escrito": true]
+    }
+    static func sinEscribir(_ motivo: String, _ datos: [String: Any], _ usadas: Usadas = Usadas()) -> [String: Any] {
+        var o = seguro(datos, usadas)
+        o["ok"] = false; o["error"] = motivo
+        return o
+    }
+    /// Hay algo que solo Juan puede hacer en la página (su contraseña, un código): la tarjeta no se escribió.
+    static func tocaAJuan(_ datos: [String: Any]) -> [String: Any] {
+        var o = seguro(datos)
+        o["te_toca"] = true
+        return o
     }
 
     /// Qué campo de tarjeta es (o nil si no es de tarjeta). Primero el autocomplete; si no, el nombre y la etiqueta.
@@ -99,13 +158,14 @@ enum TarjetaReglas {
         case "cc-csc": return .cvc
         default: break
         }
-        let t = (p.nombre + " " + p.etiqueta).lowercased().folding(options: .diacriticInsensitive, locale: nil)
+        // Los nombres salen de la misma lista con la que la página se detecta y se tapa (TarjetaCampos).
+        let t = TarjetaCampos.normal(p.nombre + " " + p.etiqueta)
         func hay(_ l: [String]) -> Bool { l.contains { t.contains($0) } }
-        if hay(["cvc", "cvv", "csc", "security code", "codigo de seguridad", "card code"]) { return .cvc }
-        if hay(["card number", "cardnumber", "card_number", "card-number", "ccnum", "cc-num", "cc_number", "numero de tarjeta", "numero de la tarjeta", "card no"]) { return .numero }
-        let vence = hay(["expir", "vencim", "caducidad", "exp date", "exp-date", "expdate", "mm/yy", "mm / yy", "mm/aa", "mm / aa", "valid thru"])
-        if hay(["exp-month", "exp_month", "expmonth", "expiry month", "expiration month", "mes de venc", "mes de exp"]) || (vence && hay(["month", " mes"]) && !hay(["year", "ano", "/"])) { return .mes }
-        if hay(["exp-year", "exp_year", "expyear", "expiry year", "expiration year", "ano de venc", "ano de exp"]) || (vence && hay(["year", " ano"]) && !hay(["month", "mes", "/"])) { return .anio }
+        if TarjetaCampos.es("cvc", t) { return .cvc }
+        if TarjetaCampos.es("numero", t) { return .numero }
+        let vence = TarjetaCampos.es("vence", t)
+        if TarjetaCampos.es("mes", t) || (vence && hay(["month", " mes"]) && !hay(["year", "ano", "/"])) { return .mes }
+        if TarjetaCampos.es("anio", t) || (vence && hay(["year", " ano"]) && !hay(["month", "mes", "/"])) { return .anio }
         return vence ? .vence : nil
     }
 
@@ -157,14 +217,16 @@ enum TarjetaReglas {
     /// o un captcha (eso es de Juan).
     static func puede(privada: String?) -> Bool { privada == nil || privada == "tarjeta" }
 
-    /// Lo único que vuelve al Hub de un paso «tarjeta»: sí o no, cuántos campos, si tocó el botón de pago y el motivo.
-    static let vuelve: Set<String> = ["ok", "error", "llenados", "pago_tocado", "nota"]
+    /// Lo único que vuelve al Hub de un paso «tarjeta»: sí o no, cuántos campos, si tocó el botón de pago, el motivo y si es
+    /// seguro que no se escribió nada.
+    static let vuelve: Set<String> = ["ok", "error", "llenados", "pago_tocado", "nota", "no_escrito"]
     static func salida(_ r: [String: Any]) -> [String: Any] {
         var o: [String: Any] = [:]
         for (k, v) in r where vuelve.contains(k) {
             if let s = v as? String { o[k] = String(s.prefix(200)) } else if v is Bool || v is NSNumber { o[k] = v }
         }
-        if let e = o["error"] as? String, SesionesReglas.pareceTarjeta(e.filter { $0.isNumber || $0 == " " }) { o["error"] = "No se pudo llenar la tarjeta." }
+        for k in ["error", "nota"] { if let e = o[k] as? String { o[k] = SesionesReglas.tapar(e) } }
+        if (o["ok"] as? Bool) == true { o["no_escrito"] = nil }
         if o["ok"] == nil { o["ok"] = false }
         if (o["ok"] as? Bool) == false, o["error"] == nil { o["error"] = "No se pudo llenar la tarjeta." }
         return o
@@ -219,17 +281,19 @@ enum TarjetaReglas {
     for (var i = 0; i < l.length; i++) if (vis(l[i]) && !l[i].disabled && PAGAR.test(txt(l[i].textContent || l[i].value))) return l[i];
     return null;
   }
-  /* La página en la que de verdad se escribe: segura y del sitio autorizado (la pestaña pudo cambiar mientras Juan confirmaba). */
-  function enSitio(s) {
-    var h = String(location.hostname || '').toLowerCase(); s = String(s || '');
-    return location.protocol === 'https:' && s.length > 3 && (h === s || h.slice(-s.length - 1) === '.' + s);
+  /* La página en la que de verdad se escribe: segura y exactamente la que Juan vio en Face ID (pudo cambiar mientras confirmaba). */
+  function enSitio(host) {
+    var h = String(location.hostname || '').toLowerCase(); host = String(host || '');
+    return location.protocol === 'https:' && host.length > 3 && h === host;
   }
-  function llenar(valores, pagar, sitio) {
-    if (!enSitio(sitio)) return { ok: false, error: 'La pestaña cambió de sitio: no se llenó nada.' };
-    var l = todos(), n = 0, primero = null;
-    for (var i = 0; i < valores.length; i++) {
-      var e = l[valores[i].i]; if (!e) return { ok: false, error: 'La página cambió mientras llenaba la tarjeta.' };
-      if (!primero) primero = e;
+  function llenar(valores, pagar, host) {
+    if (!enSitio(host)) return { ok: false, no_escrito: true, error: 'La pestaña cambió de sitio: no se llenó nada.' };
+    var l = todos(), n = 0, i;
+    if (!valores.length) return { ok: false, no_escrito: true, error: 'No llegó qué llenar.' };
+    for (i = 0; i < valores.length; i++) if (!l[valores[i].i]) return { ok: false, no_escrito: true, error: 'La página cambió antes de llenar la tarjeta.' };
+    var campos = valores.map(function (v) { return l[v.i]; }), primero = campos[0];
+    for (i = 0; i < valores.length; i++) {
+      var e = campos[i];
       if (poner(e, String(valores[i].v))) n++;
     }
     if (n < valores.length) return { ok: false, llenados: n, error: 'La página no aceptó todos los campos de la tarjeta.' };
@@ -243,7 +307,7 @@ enum TarjetaReglas {
     a = a || {};
     try {
       if (cmd === 'tarjeta_campos') return JSON.stringify(campos());
-      if (cmd === 'tarjeta_llenar') return JSON.stringify(llenar(a.valores || [], a.pagar === true, a.sitio));
+      if (cmd === 'tarjeta_llenar') return JSON.stringify(llenar(a.valores || [], a.pagar === true, a.host));
       return JSON.stringify({ ok: false, error: 'No sé hacer eso.' });
     } catch (x) { return JSON.stringify({ ok: false, error: 'La página no dejó llenar la tarjeta.' }); }
   };

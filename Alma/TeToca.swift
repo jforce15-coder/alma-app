@@ -146,8 +146,9 @@ final class TeToca: ObservableObject {
     private func fotografiar() {
         guard visible, let a = aviso, let rol = SesionesReglas.Rol(rawValue: a.rol), let tab = SesionesAgentes.shared.pestanas[rol],
               tab.web.window != nil, !tab.enBlanco else { return }
+        guard !tab.conTarjeta else { miniatura = nil; return }   // con la tarjeta puesta no hay foto de la página
         let c = WKSnapshotConfiguration(); c.snapshotWidth = 480
-        tab.web.takeSnapshot(with: c) { [weak self] img, _ in if let img { self?.miniatura = img } }
+        tab.web.takeSnapshot(with: c) { [weak self] img, _ in if let img, !tab.conTarjeta { self?.miniatura = img } }
     }
 
     // MARK: - En segundo plano
@@ -414,7 +415,7 @@ struct CapaTeToca: View {
                     PermisoBotones(si: { t.permiso(si: true) }, no: { t.permiso(si: false) })
                 } else if a?.que == .pago, a?.tarjeta == true {
                     CompraBotones(si: { t.compra(si: true) }, no: { t.compra(si: false) })
-                } else if a?.que == .pago {
+                } else if a?.que == .pago, a?.puesta != true {
                     Button("Cerrar") { t.salir() }.buttonStyle(.bordered).tint(.almaTinta)
                 } else {
                     Button { t.listoSigue() } label: { Text("Listo, sigue").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity) }
@@ -437,7 +438,7 @@ struct CompraBotones: View {
                 Text("Sí, con la Tarjeta de Alma").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.white).padding(.horizontal, 8)
             }
             .buttonStyle(.borderedProminent).tint(.almaTinta)
-            .accessibilityLabel("Sí, pagar con la Tarjeta de Alma")
+            .accessibilityLabel("Sí, con la Tarjeta de Alma")
             Button(action: no) {
                 Text("No").font(.system(size: 16, weight: .medium)).foregroundStyle(Color.almaTinta).padding(.horizontal, 8)
             }

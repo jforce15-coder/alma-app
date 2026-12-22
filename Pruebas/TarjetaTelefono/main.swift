@@ -1,6 +1,6 @@
 // Pruebas de «Tu tarjeta en este iPhone» (Alma/TarjetaTelefonoReglas.swift; Hub Decisión 071, enmienda del 22-dic-2026): qué
 // se lee con la cámara (y qué no), qué sirve al escribirla, qué se enseña y qué dice Face ID. Solo números de prueba.
-//   swiftc Alma/TarjetaTelefonoReglas.swift Alma/TarjetaReglas.swift Alma/SesionesReglas.swift Pruebas/TarjetaTelefono/main.swift -o /tmp/tt && /tmp/tt
+//   swiftc Alma/TarjetaTelefonoReglas.swift Alma/TarjetaReglas.swift Alma/TarjetaCampos.swift Alma/SesionesReglas.swift Pruebas/TarjetaTelefono/main.swift -o /tmp/tt && /tmp/tt
 // Las corre el robot en cada PR (testflight.yml, «Probar tu tarjeta en este iPhone»).
 import Foundation
 
@@ -42,13 +42,65 @@ do {
 
 // Lo que se enseña y lo que dice Face ID
 do {
-    let r = R.resumen(TarjetaReglas.Tarjeta(numero: visa, mes: 7, anio: 2029, cvc: "987"))
+    let r = R.resumen(TarjetaReglas.Tarjeta(numero: visa, mes: 7, anio: 2029, cvc: "987"), dueno: "ana@prueba.test")
     revisa(r.nombre == "Visa •••• 4242" && r.vence == "07/29" && R.marca(master) == "Mastercard" && R.marca("9999") == nil, "marca, últimos 4 y vencimiento")
     let p = R.paraPagina(r, ahora: hoy), texto = String(describing: p)
     revisa(Set(p.keys) == ["tipo", "hay", "ultimos4", "nombre", "vence", "vencida"] && !texto.contains(visa) && !texto.contains("987") && (p["vencida"] as? Bool) == false, "a la página, nunca el número ni el código")
     revisa((R.paraPagina(nil)["hay"] as? Bool) == false && R.paraPagina(nil).count == 2, "sin tarjeta: solo que no hay")
-    revisa(R.motivo(TarjetaReglas.Permiso(sitio: "campero.com", usd: 14, hasta: hoy)) == "Pagar US$ 14.00 en campero.com", "Face ID dice cuánto y dónde")
+    revisa((R.paraPagina(nil, ajena: true)["ajena"] as? Bool) == true && !String(describing: R.paraPagina(nil, ajena: true)).contains("4242") && !texto.contains("ana@"), "de otra cuenta: que es ajena, y nada de ella; el correo tampoco sale")
+    let motivo = R.motivo(TarjetaReglas.Permiso(aut: "tja1", sitio: "campero.com", monto: 14, moneda: "USD", hasta: hoy, host: "pagos.campero.com"))
+    revisa(motivo == "Llenar tu tarjeta en pagos.campero.com para pagar USD 14.00", "Face ID dice la dirección real, el monto y la moneda, y que solo llena")
     revisa(R.topeFaceID + SesionesReglas.topeJS * 3 <= SesionesReglas.topePaso("tarjeta"), "Face ID y las tres respuestas de la página caben en el paso")
+}
+
+// De quién es: solo existe para la cuenta que la agregó
+do {
+    let firma = { (json: String) in Data(json.utf8).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") + ".firma" }
+    let ana = R.cuenta(sesion: firma(#"{"p":{"email":"Ana@prueba.test"},"exp":1}"#)), beto = R.cuenta(sesion: firma(#"{"e":"beto@prueba.test"}"#))
+    revisa(ana == "ana@prueba.test" && beto == "beto@prueba.test", "la cuenta sale de la sesión firmada")
+    revisa(R.cuenta(sesion: nil) == nil && R.cuenta(sesion: "x") == nil && R.cuenta(sesion: "!!!.x") == nil && R.cuenta(sesion: firma("{}")) == nil, "sin sesión legible, no hay cuenta")
+    let r = R.resumen(TarjetaReglas.Tarjeta(numero: visa, mes: 7, anio: 2029, cvc: "987"), dueno: "ana@prueba.test")
+    revisa(R.deQuien(r, cuenta: ana) == r, "con la cuenta que la agregó, está")
+    revisa(R.deQuien(r, cuenta: beto) == nil && R.deQuien(r, cuenta: nil) == nil && R.deQuien(r, cuenta: "") == nil && R.deQuien(nil, cuenta: ana) == nil, "con otra cuenta o sin sesión, no hay tarjeta")
+}
+
+// Face ID antes de la foto: cada caso con su frase
+do {
+    revisa(R.estado(error: nil, tiene: true) == .lista && R.estado(error: -7, tiene: true) == .noActivada && R.estado(error: -5, tiene: true) == .noActivada, "lista o sin activar")
+    revisa(R.estado(error: -6, tiene: true) == .sinPermiso && R.estado(error: -6, tiene: false) == .noTiene && R.estado(error: -8, tiene: true) == .bloqueada, "sin permiso para Alma, bloqueada por intentos, o un aparato que no trae")
+    let casos: [R.Estado] = [.noActivada, .sinPermiso, .bloqueada]
+    revisa(R.falta(.lista, cara: true) == nil && Set(casos.compactMap { R.falta($0, cara: true) }).count == 3, "cada caso dice algo distinto")
+    revisa(casos.allSatisfy { R.falta($0, cara: true)?.contains("Face ID") == true && R.falta($0, cara: false)?.contains("Touch ID") == true && R.falta($0, cara: false)?.contains("Face ID") == false }, "dice cara o huella según el aparato")
+}
+
+// Los montos: un guardado a la vez y la respuesta manda
+do {
+    typealias M = R.Montos
+    var g = R.Guardado()
+    revisa(g.mandar() == nil, "sin montos del Hub no se manda nada")
+    g.llegaron(M(dia: 0, mes: 0))
+    g.mover(.mes, mas: true)
+    let uno = g.mandar()
+    revisa(uno == M(dia: 0, mes: 50) && g.mandar() == nil, "un guardado a la vez")
+    g.mover(.mes, mas: true)
+    revisa(g.mandar() == nil && g.contesto(M(dia: 0, mes: 50), mandado: uno!) && g.delHub == M(dia: 0, mes: 50) && g.montos == M(dia: 0, mes: 100), "la respuesta siempre dice lo que tiene el Hub; si se movió mientras tanto, falta otro")
+    let dos = g.mandar()
+    revisa(dos == M(dia: 0, mes: 100) && !g.contesto(dos, mandado: dos!) && g.delHub == g.montos, "y se manda otra vez hasta quedar iguales")
+    g.mover(.mes, mas: false); g.mover(.mes, mas: true)
+    revisa(g.mandar() == nil, "si volvió a lo que tiene el Hub, no se manda")
+    g.mover(.dia, mas: true)
+    let tres = g.mandar()
+    revisa(!g.contesto(nil, mandado: tres!) && g.fallo && g.montos == M(dia: 10, mes: 100) && g.delHub == M(dia: 0, mes: 100), "si falló, se ve lo elegido y se sabe que el Hub tiene lo de antes")
+    revisa(g.mandar() == M(dia: 10, mes: 100) && !g.fallo, "«Probar otra vez» lo manda")
+    _ = g.contesto(M(dia: 5, mes: 100), mandado: M(dia: 10, mes: 100))
+    revisa(g.montos == M(dia: 5, mes: 100), "si el Hub lo ajustó, se ve lo del Hub")
+}
+
+// Corregir una cifra sin que el cursor salte
+do {
+    let e = { (a: String, b: String) in R.trasEscribir(a, b, agrupa: R.agrupar) }
+    revisa(e("4242 4242", "422 4242") == "422 4242" && e("422 4242", "4242 4242") == "4242 4242" && e("4242 4242 4", "4242 4242 ") == "4242 4242 ", "borrar o escribir en medio deja el texto como está")
+    revisa(e("4242", "42424") == "4242 4" && e("", "4242424242424242") == "4242 4242 4242 4242" && e("42", "4242424242424242") == "4242 4242 4242 4242", "al final o con autollenado, agrupa")
 }
 
 // El paso de un campo al otro y los montos
@@ -61,7 +113,7 @@ do {
     revisa(R.mover(M(dia: 60, mes: 100), .mes, mas: false) == M(dia: 50, mes: 50) && R.mover(M(dia: 0, mes: 0), .mes, mas: false) == M(dia: 0, mes: 0), "el día nunca pasa del mes ni baja de nada")
     revisa(R.mover(M(dia: 25, mes: 200), .dia, mas: true).dia == 30 && R.mover(M(dia: 25, mes: 200), .dia, mas: false).dia == 20 && R.mover(M(dia: 0, mes: 5000), .mes, mas: true).mes == 5000, "desde un monto que no es redondo y hasta el tope")
     revisa(R.dolares(0) == "Nada" && R.dolares(50) == "US$50" && R.dolares(1000) == "US$1,000" && R.dolares(12.5) == "US$12.50", "cómo se escribe un monto")
-    revisa(R.regla(M(dia: 0, mes: 0)).contains("todavía no paga") && R.regla(M(dia: 0, mes: 200)).hasPrefix("Alma te pregunta antes de cada compra.") && R.regla(M(dia: 60, mes: 200)).hasPrefix("Hasta US$60 al día") && R.regla(M(dia: 60, mes: 200), cara: false).hasSuffix("tu huella."), "la frase dice cuándo paga y cuándo pregunta")
+    revisa(R.regla(M(dia: 0, mes: 0)).contains("todavía no la usa") && R.regla(M(dia: 0, mes: 200)).hasPrefix("Alma te pregunta antes de preparar cada compra.") && R.regla(M(dia: 60, mes: 200)).hasPrefix("Hasta US$60 al día") && R.regla(M(dia: 60, mes: 200), cara: false).hasSuffix("con tu huella y tú tocas Pagar.") && !R.regla(M(dia: 60, mes: 200)).contains("Alma paga"), "la frase dice hasta cuánto prepara, cuándo pregunta y que paga Juan")
     revisa(R.montos(["dia": 60, "mes": 200.5]) == M(dia: 60, mes: 200.5) && R.montos(["dia": 60]) == nil && R.montos(nil) == nil, "los montos solo salen del Hub: sin ellos, ninguno inventado")
 }
 

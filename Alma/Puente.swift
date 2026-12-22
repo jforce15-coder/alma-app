@@ -117,7 +117,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         }
         // Se guardó, se cambió o se quitó «Tu tarjeta», o cambiaron sus montos (TarjetaTelefono.swift, TarjetaMontos.swift): la fila de Ajustes, al día.
         NotificationCenter.default.addObserver(forName: TarjetaTelefono.cambio, object: nil, queue: .main) { [weak self] _ in
-            self?.responder("AlmaTuTarjeta.evento", [TarjetaTelefonoReglas.paraPagina(TarjetaTelefono.shared.resumen, montos: TarjetaMontos.shared.delHub)], seguro: true)
+            self?.responder("AlmaTuTarjeta.evento", [TarjetaTelefonoReglas.paraPagina(TarjetaTelefono.shared.resumen, montos: TarjetaMontos.shared.delHub, ajena: TarjetaTelefono.shared.ajena)], seguro: true)
         }
         _ = Temporizadores.shared   // despierta: revisa los que terminaron y retoma el reloj
         // Gestos con la mano (GestosMano.swift): mientras dura el pellizco la roca escucha (SANav.escuchar, la misma de «escuchando»)
@@ -223,8 +223,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "tarjetaAlma":   // Ajustes → Tarjeta de Alma → «Tu tarjeta» (TarjetaTelefonoVista.swift, Hub Decisión 071): { que: "abrir" | "estado" }
             // → AlmaTuTarjeta.evento({ hay, ultimos4, nombre, vence, vencida, dia?, mes? }); solo la página principal, nunca un iframe
             guard m.frameInfo.isMainFrame else { return }
-            if (d["que"] as? String) == "abrir" { NotificationCenter.default.post(name: .abrirTarjetaTelefono, object: nil) }
-            responder("AlmaTuTarjeta.evento", [TarjetaTelefonoReglas.paraPagina(TarjetaTelefono.shared.resumen, montos: TarjetaMontos.shared.delHub)], seguro: true)
+            if (d["que"] as? String) == "abrir", !TarjetaTelefono.shared.ajena { NotificationCenter.default.post(name: .abrirTarjetaTelefono, object: nil) }
+            responder("AlmaTuTarjeta.evento", [TarjetaTelefonoReglas.paraPagina(TarjetaTelefono.shared.resumen, montos: TarjetaMontos.shared.delHub, ajena: TarjetaTelefono.shared.ajena)], seguro: true)
         case "alice":   // Ajustes → Voz y modos → «Modo Alice» (ModoAlice.swift, Hub #988): la traducción en vivo al oído, pantalla nativa
             let p = AliceReglas.pedidoWeb(d)
             if p == .pantalla { NotificationCenter.default.post(name: .abrirAlice, object: nil); return }

@@ -326,7 +326,7 @@ final class Navegador: NSObject, ObservableObject {
         if(t==='TEXTAREA') return !e.readOnly && !e.disabled; if(t!=='INPUT') return false;
         var ty=(e.type||'text').toLowerCase(); return ['text','search','email','url','tel','password','number'].indexOf(ty)>=0 && !e.readOnly && !e.disabled; }
       function val(e){ return e.isContentEditable ? e.innerText : e.value; }
-      var PRIV=/(one.?time|otp|2fa|mfa|verification.?code|c[oó]digo de (verificaci|segur|acceso)|security.?code|cvv|cvc|csc|card.?num|cc-?num|tarjeta|password|contrase|passcode|\\bpin\\b)/i;
+      var PRIV=/(one.?time|otp|2fa|mfa|verification.?code|c[oó]digo de (verificaci|segur|acceso)|security.?code|cvv|cvc|csc|card.?num|cc.?num|cc.?exp|tarjeta|password|contrase|passcode|\\bpin\\b)/i;
       function privado(e){ if((e.type||'')==='password') return true; var ac=(e.getAttribute('autocomplete')||'').toLowerCase();
         if(/current-password|new-password|one-time-code|cc-/.test(ac)) return true;
         return PRIV.test([e.name,e.id,e.placeholder,e.getAttribute('aria-label')].join(' ')); }
@@ -705,11 +705,12 @@ extension Navegador {
     /// reCAPTCHA, hCaptcha, Turnstile, Arkose, PerimeterX, DataDome). Nunca lee un valor. __almaPrivada() lo dice al momento
     /// (lo usan las manos antes de leer o actuar) y __almaPrivadaVigilar() avisa a la app cada vez que cambia.
     /// Probado en un navegador de verdad: Pruebas/Navegador/pagina.mjs.
-    static let jsPrivada = #"""
+    /// Qué campo es de tarjeta lo dice TarjetaCampos (la misma lista con la que se llena): va siempre delante.
+    static let jsPrivada = TarjetaCampos.js + "\n" + jsPrivadaPagina
+    static let jsPrivadaPagina = #"""
 (function(){
   if (window.__almaPrivada) return;
   var CODIGO = /(one.?time|\botp\b|2fa|mfa|verification.?code|verify.?code|c[oó]digo de verificaci[oó]n|c[oó]digo de acceso|c[oó]digo enviado|c[oó]digo sms|sms.?code|security.?code|totp|passcode|authenticator)/i;
-  var TARJETA = /(card.?number|cardnumber|cc-?num|cc-?csc|cc-?exp|\bcvv\b|\bcvc\b|\bcsc\b|n[uú]mero de (la )?tarjeta|c[oó]digo de seguridad|fecha de vencimiento)/i;
   var CAPTCHA_SRC = /(recaptcha|hcaptcha|challenges\.cloudflare\.com|turnstile|arkoselabs|funcaptcha|captcha-delivery|px-cloud|px-captcha|geo\.captcha)/i;
   var PAGO_SRC = /(js\.stripe\.com|stripe\.network|braintreegateway|adyen|checkoutshopper|secure\.checkout|paypal\.com\/.*(card|checkout)|mercadopago|recurly|chargify)/i;
   /* El VALOR de una llave o token (la misma de CUATRO_LLAVE_RE_ del Hub, sin el JWT; Decisión 104): solo dice sí o no. */
@@ -728,10 +729,9 @@ extension Navegador {
     var ty = (e.type || '').toLowerCase(), ac = (e.getAttribute('autocomplete') || '').toLowerCase();
     if (ty === 'password' || /current-password|new-password/.test(ac)) return 'clave';
     if (/one-time-code/.test(ac)) return 'codigo';
-    if (/cc-(number|csc|exp)/.test(ac)) return 'tarjeta';
     if (ty === 'hidden' || ty === 'checkbox' || ty === 'radio' || ty === 'submit' || ty === 'button') return '';
     var p = pista(e);
-    if (TARJETA.test(p)) return 'tarjeta';
+    if (window.__almaCampoTarjeta(e)) return 'tarjeta';
     if (CODIGO.test(p)) return 'codigo';
     return '';
   }

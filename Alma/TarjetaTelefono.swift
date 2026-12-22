@@ -14,9 +14,14 @@ final class TarjetaTelefono: ObservableObject {
     static let cambio = Notification.Name("alma.tarjetaTelefono.cambio")
     typealias R = TarjetaTelefonoReglas
 
-    @Published private(set) var resumen: R.Resumen?
+    @Published private var guardada: R.Resumen?
+    /// La tarjeta de quien tiene la sesión abierta en Alma (R.deQuien). Con otra cuenta, aquí «no hay».
+    var resumen: R.Resumen? { R.deQuien(guardada, cuenta: Self.cuenta) }
+    /// Hay una, pero la agregó otra cuenta: no se enseña, no se usa y no se abre su hoja.
+    var ajena: Bool { guardada != nil && resumen == nil }
+    private static var cuenta: String? { R.cuenta(sesion: Llave.leer("voz_sesion")) }
 
-    /// ¿Se puede pagar con ella? (hay una y no venció)
+    /// ¿Se puede usar? (hay una y no venció)
     var sirve: Bool { resumen.map { TarjetaReglas.vigente(mes: $0.mes, anio: $0.anio) } ?? false }
 
     private static let servicio = "com.spacioam.alma.tarjeta-de-pago"
@@ -32,45 +37,48 @@ final class TarjetaTelefono: ObservableObject {
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.revisar() }
     }
 
-    static var hayFaceID: Bool { LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) }
-
     /// El resumen solo vale si la tarjeta sigue en el llavero. Con el teléfono bloqueado no se sabe: no se toca nada.
     private func revisar() {
         guard UIApplication.shared.isProtectedDataAvailable else { return }
         guard UserDefaults.standard.bool(forKey: Self.marcaInstalada), Self.existe() else {
-            if resumen != nil || Self.leerResumen() != nil || Self.existe() { borrar() }
+            if guardada != nil || Self.leerResumen() != nil || Self.existe() { borrar() }
             return
         }
         let r = Self.leerResumen()
-        if r != resumen { poner(r) }
+        if r != guardada { poner(r) }
     }
 
     private func poner(_ r: R.Resumen?) {
-        resumen = r
+        guardada = r
         // En la vuelta siguiente: el Puente contesta leyendo `shared`, que durante init todavía no existe.
         DispatchQueue.main.async { NotificationCenter.default.post(name: Self.cambio, object: nil) }
     }
 
     /// ¿Este aparato usa la cara (Face ID) o la huella (Touch ID)? Solo para nombrarlo bien.
-    static var conCara: Bool {
+    static var conCara: Bool { biometria.cara }
+    /// Cómo está Face ID (o Touch ID) para Alma ahora: listo, sin activar, sin permiso o bloqueado (R.estado).
+    static var estado: R.Estado { biometria.estado }
+    private static var biometria: (cara: Bool, estado: R.Estado) {
         let c = LAContext()
-        _ = c.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
-        return c.biometryType != .touchID
+        var e: NSError?
+        let si = c.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &e)
+        return (c.biometryType != .touchID, R.estado(error: si ? nil : (e?.code ?? 0), tiene: c.biometryType != .none))
     }
 
     /// Guarda (o cambia) la tarjeta después de Face ID. Contesta en el hilo de la pantalla: nil si quedó; si no, la frase.
     func guardarConCara(_ t: TarjetaReglas.Tarjeta, _ fin: @escaping (String?) -> Void) {
-        guard Self.hayFaceID else { fin(R.sinFaceID); return }
+        if let no = R.falta(Self.estado, cara: Self.conCara) { fin(no); return }
         let c = LAContext()
         c.localizedFallbackTitle = ""
         c.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: R.motivoGuardar) { ok, _ in
-            DispatchQueue.main.async { fin(ok ? self.guardar(t) : R.noGuardoCara) }
+            DispatchQueue.main.async { fin(ok ? self.guardar(t) : R.falta(Self.estado, cara: Self.conCara) ?? R.noGuardoCara) }
         }
     }
 
     private func guardar(_ t: TarjetaReglas.Tarjeta) -> String? {
-        guard Self.hayFaceID else { return R.sinFaceID }
-        let r = R.resumen(t)
+        if let no = R.falta(Self.estado, cara: Self.conCara) { return no }
+        guard let dueno = Self.cuenta else { return R.noGuardo }
+        let r = R.resumen(t, dueno: dueno)
         guard let datos = try? JSONEncoder().encode(t), let corto = try? JSONEncoder().encode(r),
               let ac = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, .biometryCurrentSet, nil) else { return R.noGuardo }
         borrar()
@@ -95,7 +103,7 @@ final class TarjetaTelefono: ObservableObject {
         let c = LAContext()
         c.localizedReason = R.motivo(permiso)
         c.localizedFallbackTitle = ""
-        c.localizedCancelTitle = "No pagar"
+        c.localizedCancelTitle = "No llenar"
         let tope = DispatchWorkItem { c.invalidate() }
         DispatchQueue.main.asyncAfter(deadline: .now() + R.topeFaceID, execute: tope)
         DispatchQueue.global(qos: .userInitiated).async {

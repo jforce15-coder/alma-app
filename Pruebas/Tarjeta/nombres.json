@@ -1,0 +1,7 @@
+{
+  "numero": ["cc_number", "cc-number", "ccnum", "cardnumber", "card_number", "cardNumber", "Card No.", "Número de tarjeta", "Número de la tarjeta", "numero_tarjeta", "tarjeta_num"],
+  "cvc": ["cc_cvv", "cc_csc", "cvv2", "card_cvc", "CVN", "Código de seguridad"],
+  "vence": ["cc_expiration", "cc_exp", "ccexp", "card_expiry", "Fecha de vencimiento"],
+  "solo_con_numero": ["Security code", "Card code", "expiration", "MM / AA", "mm/yy", "exp_month", "exp_year", "valid thru"],
+  "ninguno": ["email", "Nombre en la tarjeta", "accountnumber", "telefono", "Buscar", "discount_code", "direccion"]
+}
