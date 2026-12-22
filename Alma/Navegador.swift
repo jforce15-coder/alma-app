@@ -107,6 +107,8 @@ final class Navegador: NSObject, ObservableObject {
     /// El inicio estacionado (InicioVivoReglas; Hub Decisión 138): al salir del inicio a otra página en la pestaña de Alma, el
     /// inicio se queda vivo aquí y la página nueva va en otra vista encima; volver lo destapa tal como estaba, sin cargar.
     private var inicioVivo: WKWebView?
+    /// revelarInicio ya preguntó por la roca de encima y espera (como mucho InicioVivoReglas.esperaRoca): no se pregunta dos veces.
+    private var revelando = false
     /// La vista del inicio para quien le habla aunque esté estacionado (IslaTapada, Hub Decisión 142): el inicio vivo o, si no
     /// hay, la de la pestaña. Cambia junto con «pestanas» (@Published), así que SwiftUI la vuelve a leer.
     var webDelInicio: WKWebView { inicioVivo ?? web }
@@ -536,44 +538,69 @@ final class Navegador: NSObject, ObservableObject {
     /// Vuelve al inicio estacionado: en el mismo cuadro, tal como lo dejaste (sin carga, sin Portal, sin la apertura). La
     /// página de encima se desvanece encima en InicioVivoReglas.fundido con las barras quietas, y el inicio recibe
     /// «alma:volver-inicio» (InicioVivoReglas.jsVolvio), que también es el gancho del morph.
-    /// B «Quietas, cae» (Juan, banco A/B/C del 18-dic-2026): las barras nativas quietas y la roca del inicio cae a su lugar.
-    /// Antes se le pregunta a la página de encima dónde está su roca (jsRocaRect) y la foto lleva un hueco ahí: así solo se
-    /// ve la que cae. Si no responde en esperaRoca, la foto va entera y el inicio no anima la roca (cae: false).
+    /// B «Quietas, cae» (Juan, banco A/B/C del 18-dic-2026), la caída de vuelta: las barras nativas quietas y la roca del inicio
+    /// cae a su lugar. Antes de cambiar de vista, mientras la de encima sigue en la ventana (responde rápido), se le pregunta
+    /// dónde está su roca (jsRocaRect); con la respuesta, o a los esperaRoca, todo pasa en el mismo cuadro: la foto con un hueco
+    /// donde estaba esa roca, el inicio a la vista y «alma:volver-inicio» con cae. Así nunca se ven dos rocas. Sin respuesta, o
+    /// con el Portal tapando una carga (su círculo ya aterriza en la roca, Decisión 105), la foto va entera y cae: false.
     /// Hub Decisión 155 (docs/decisiones/155-volver-quietas-cae.md).
     private func revelarInicio() {
+        guard inicioVivo != nil, !revelando else { return }
+        revelando = true
+        let capa = web
+        var listo = false
+        let seguir: (InicioVivoReglas.Roca) -> Void = { [weak self, weak capa] roca in
+            guard !listo else { return }; listo = true
+            guard let self else { return }
+            self.revelando = false
+            guard let capa, capa === self.web else { return }
+            self.destapar(capa, roca: roca)
+        }
+        capa.evaluateJavaScript(InicioVivoReglas.jsRocaRect) { r, e in seguir(InicioVivoReglas.roca(r, error: e != nil)) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + InicioVivoReglas.esperaRoca) { seguir(.sinRespuesta) }
+    }
+
+    /// El cambio de vista de revelarInicio, en un solo cuadro.
+    private func destapar(_ capa: WKWebView, roca rocaArriba: InicioVivoReglas.Roca) {
         guard let vivo = inicioVivo else { return }
-        let capa = web, desde = capa.url
+        let desde = capa.url
         let foto = capa.snapshotView(afterScreenUpdates: false)
+        // La foto va justo donde estaba la página de encima (en la ventana), sin estirarse al tamaño del inicio: Progreso no
+        // llega hasta arriba (área segura, isla, pestañas del iPad) y el inicio sí. Así el hueco cae sobre su roca.
+        let marco = capa.window != nil ? capa.convert(capa.bounds, to: nil) : nil
+        let habiaPortal = cargaTapada
         objectWillChange.send()
         inicioVivo = nil; pestanas[0].web = vivo; web = vivo
         if cargaTapada { cargaTapada = false; Portal.shared.descubrir(hacia: puntoRoca?()) }
         atar(); revisarRoca()
-        let p = puntoRoca?()
-        let roca = p.map { (x: Double($0.x), y: Double($0.y)) }
-        guard let foto else {
-            avisarVolvio(vivo, InicioVivoReglas.jsVolvio(desde: desde, roca: roca))
-            soltar(capa); return
-        }
-        foto.frame = vivo.bounds; foto.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        vivo.addSubview(foto)
-        UIView.animate(withDuration: InicioVivoReglas.fundido, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
-                       animations: { foto.alpha = 0 }, completion: { _ in foto.removeFromSuperview() })
-        var listo = false
-        let seguir: (Any?) -> Void = { [weak self, weak foto, weak vivo] r in
-            guard !listo else { return }; listo = true
-            guard let self else { return }
-            var cae = false
-            if let h = InicioVivoReglas.hueco(r), let foto {
+        let roca = puntoRoca?().map { (x: Double($0.x), y: Double($0.y)) }
+        let cae = !habiaPortal && InicioVivoReglas.cae(rocaArriba, conFoto: foto != nil)
+        if let foto {
+            if let marco { foto.frame = marco; aLaVentana(foto, en: vivo, marco: marco) }
+            else { foto.frame = vivo.bounds; foto.autoresizingMask = [.flexibleWidth, .flexibleHeight] }
+            if cae, case .en(let h) = rocaArriba {
                 let m = CAShapeLayer(), b = foto.bounds
                 let camino = UIBezierPath(rect: b); camino.append(UIBezierPath(ovalIn: CGRect(x: h.x, y: h.y, width: h.w, height: h.h)))
                 m.frame = b; m.path = camino.cgPath; m.fillRule = .evenOdd
-                foto.layer.mask = m; cae = true
+                foto.layer.mask = m
             }
-            if let vivo { self.avisarVolvio(vivo, InicioVivoReglas.jsVolvio(desde: desde, roca: roca, cae: cae)) }
-            self.soltar(capa)
+            vivo.addSubview(foto)
+            UIView.animate(withDuration: InicioVivoReglas.fundido, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
+                           animations: { foto.alpha = 0 }, completion: { _ in foto.removeFromSuperview() })
         }
-        capa.evaluateJavaScript(InicioVivoReglas.jsRocaRect) { r, _ in seguir(r) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + InicioVivoReglas.esperaRoca) { seguir(nil) }
+        avisarVolvio(vivo, InicioVivoReglas.jsVolvio(desde: desde, roca: roca, cae: cae))
+        soltar(capa)
+    }
+
+    /// El inicio vuelve a la ventana en el siguiente ciclo de SwiftUI: entonces la foto pasa de la ventana al inicio, en el
+    /// mismo lugar donde estaba la página de encima.
+    private func aLaVentana(_ foto: UIView, en vivo: WKWebView, marco: CGRect, intento: Int = 0) {
+        if vivo.window != nil { foto.frame = vivo.convert(marco, from: nil); return }
+        guard intento < 15 else { return }
+        DispatchQueue.main.async { [weak self, weak foto, weak vivo] in
+            guard let self, let foto, let vivo, foto.superview === vivo else { return }
+            self.aLaVentana(foto, en: vivo, marco: marco, intento: intento + 1)
+        }
     }
 
     /// Un inicio con encargo (?conv=…, #reportes…), o uno viejo, se carga en la vista de encima: el estacionado se suelta.

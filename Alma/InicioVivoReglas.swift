@@ -85,16 +85,47 @@ enum InicioVivoReglas {
     /// rocaVuelveCae, con cae: true). Hub Decisión 155 (docs/decisiones/155-volver-quietas-cae.md).
     static let fundido = 0.22
 
-    /// Antes de soltar la página de encima se le pregunta dónde está su roca: en la foto del fundido se le abre un hueco ahí,
+    /// Antes de volver se le pregunta a la página de encima dónde está su roca: en la foto del fundido se le abre un hueco ahí,
     /// para que solo se vea la del inicio, que cae (nunca dos rocas). → JSON {x,y,w,h} en puntos, o null.
-    /// La primera roca de sa-nav con tamaño (en Progreso va dentro del botón flotante; la conversación tiene la suya).
-    static let jsRocaRect = "(function(){try{var L=document.querySelectorAll('#sa-nav-root .san-rock');for(var i=0;i<L.length;i++){"
-        + "var r=L[i].getBoundingClientRect();if(r.width>0&&r.height>0&&getComputedStyle(L[i]).visibility!=='hidden')"
-        + "return JSON.stringify({x:r.left,y:r.top,w:r.width,h:r.height});}return null;}catch(z){return null;}})()"
-    /// Cuánto espera la foto la respuesta de jsRocaRect: si no llega, se suelta igual (sin hueco y sin caída).
-    static let esperaRoca = 0.12
+    /// La primera roca de sa-nav que se ve (en Progreso va dentro del botón flotante; la conversación tiene la suya), en puntos
+    /// de la vista: con zoom de pellizco se corrige con visualViewport. Sin roca: "no".
+    static let jsRocaRect = "(function(){try{var L=document.querySelectorAll('#sa-nav-root .san-rock'),v=window.visualViewport,"
+        + "k=v?v.scale:1,ox=v?v.offsetLeft:0,oy=v?v.offsetTop:0;for(var i=0;i<L.length;i++){var r=L[i].getBoundingClientRect(),"
+        + "s=getComputedStyle(L[i]);if(r.width>0&&r.height>0&&s.visibility!=='hidden'&&+s.opacity>0.05)"
+        + "return JSON.stringify({x:(r.left-ox)*k,y:(r.top-oy)*k,w:r.width*k,h:r.height*k});}return 'no';}catch(z){return null;}})()"
 
-    /// Lo que respondió jsRocaRect, agrandado margen puntos por lado (el halo y la sombra). nil si no vale.
+    /// Lo que se sabe de la roca de la página de encima.
+    enum Roca: Equatable {
+        /// Respondió con su lugar (ya agrandado, ver hueco).
+        case en(Hueco)
+        /// Respondió que no tiene roca: no puede haber dos, la del inicio cae igual.
+        case sinRoca
+        /// No respondió a tiempo, o falló: la foto va entera y la del inicio no cae.
+        case sinRespuesta
+    }
+    struct Hueco: Equatable { let x: Double, y: Double, w: Double, h: Double }
+
+    /// La respuesta de jsRocaRect (o su error) → Roca.
+    static func roca(_ r: Any?, error: Bool = false) -> Roca {
+        if error { return .sinRespuesta }
+        if let t = r as? String, t == "no" { return .sinRoca }
+        if let h = hueco(r) { return .en(Hueco(x: h.x, y: h.y, w: h.w, h: h.h)) }
+        return .sinRespuesta
+    }
+
+    /// ¿Cae la roca del inicio? Solo si se sabe que la de encima no se va a ver: hay foto con su hueco, o no había roca.
+    static func cae(_ r: Roca, conFoto: Bool) -> Bool {
+        switch r {
+        case .en: return conFoto
+        case .sinRoca: return true
+        case .sinRespuesta: return false
+        }
+    }
+    /// Cuánto espera volver la respuesta de jsRocaRect (la vista de encima sigue en la ventana: suele tardar unos ms). Si no
+    /// llega, se vuelve igual, sin hueco y sin caída.
+    static let esperaRoca = 0.08
+
+    /// Lo que respondió jsRocaRect, agrandado margen puntos por lado (el borde del halo). nil si no vale.
     static func hueco(_ r: Any?, margen: Double = 6) -> (x: Double, y: Double, w: Double, h: Double)? {
         guard let t = r as? String, let d = t.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
               let x = (o["x"] as? NSNumber)?.doubleValue, let y = (o["y"] as? NSNumber)?.doubleValue,
