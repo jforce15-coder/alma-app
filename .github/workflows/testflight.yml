@@ -683,6 +683,20 @@ jobs:
           xcrun swiftc Alma/ArchivosEntrada.swift Pruebas/ArchivosEntrada/main.swift -o /tmp/archivos-entrada
           /tmp/archivos-entrada
 
+      # «Alma» en el Compartir del iPhone (Hub Decisión 148): la extensión solo guarda en el llavero compartido (sin red, sin la
+      # sesión del Hub) y la nota se borra solo cuando la página contesta que ya la tiene. Lógica pura.
+      - name: Probar Compartir a Notas
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/CompartirReglas.swift Pruebas/Compartir/main.swift -o /tmp/compartir
+          /tmp/compartir
+          ! grep -rnE 'URLSession|URLRequest|voz_sesion|voz_token|Llave\.leer|TecladoLlavero' CompartirAlma Alma/CompartirLlavero.swift Alma/CompartirReglas.swift \
+            || { echo "::error::Compartir no usa la red ni la sesión del Hub: solo deja la nota en CompartirLlavero."; exit 1; }
+          grep -q 'if (r as? Bool) == true { CompartirLlavero.borrar(id) }' Alma/NotasCompartidas.swift \
+            || { echo "::error file=Alma/NotasCompartidas.swift::la nota se borra del llavero solo cuando la página contestó true."; exit 1; }
+          grep -q 'case CompartirReglas.accion:' Alma/Puente.swift \
+            || { echo "::error file=Alma/Puente.swift::el Puente debe contestar { accion: \"notasCompartidas\" } con NotasCompartidas.entregar."; exit 1; }
+
       # Alma abre la conversación (Hub #509 T4): solo con el aviso que el Hub marcó, en Modo calle o conferencia, una vez,
       # con la frase del aviso como primer mensaje y el sueño que cuelga si Juan no contesta. Lógica pura.
       - name: Probar Alma abre
@@ -2668,6 +2682,12 @@ jobs:
             && [ "$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:1' Alma/Alma.entitlements)" = "P873UDT96V.com.spacioam.alma.compartido" ] \
             && [ "$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:0' TecladoAlma/TecladoAlma.entitlements)" = "P873UDT96V.com.spacioam.alma.compartido" ] \
             || { echo "::error::El llavero compartido: la app con su grupo de siempre primero y el compartido; el teclado, solo el compartido."; exit 1; }
+          # «Alma» en Compartir (CompartirAlma): va dentro de la app, es de Compartir y usa solo el llavero compartido.
+          COM="$APP/PlugIns/CompartirAlma.appex"
+          test -x "$COM/CompartirAlma" || { echo "::error::Alma.app no trae PlugIns/CompartirAlma.appex (Compartir a Notas)."; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$COM/Info.plist")" = "com.apple.share-services" ] \
+            && [ "$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:0' CompartirAlma/CompartirAlma.entitlements)" = "P873UDT96V.com.spacioam.alma.compartido" ] \
+            || { echo "::error::CompartirAlma.appex no es de Compartir o no tiene el llavero compartido."; exit 1; }
           [ "$(/usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$APP/Info.plist")" = "true" ] || { echo "::error::El Info.plist de Alma no trae NSSupportsLiveActivities."; exit 1; }
           # El App Clip de la Sala (ClipReglas.swift): dentro de la app en AppClips, con NSAppClip, sin ningún SDK pesado (ni en su
           # carpeta ni en lo que carga su binario) y bajo el tope (ClipReglas.topeMB, sin comprimir; esta compilación ya es solo arm64).
@@ -2807,6 +2827,7 @@ jobs:
             case "$(basename "$x")" in
               NotifAlma.appex) codesign --force --sign - --entitlements NotifAlma/NotifAlma.entitlements "$x" ;;
               TecladoAlma.appex) codesign --force --sign - --entitlements TecladoAlma/TecladoAlma.entitlements "$x" ;;
+              CompartirAlma.appex) codesign --force --sign - --entitlements CompartirAlma/CompartirAlma.entitlements "$x" ;;
               *) codesign --force --sign - "$x" ;;
             esac
           done
@@ -2826,6 +2847,17 @@ jobs:
               -exportPath build/export $AUTH > export.log 2>&1; }
           TECLADO=build/Alma.xcarchive/Products/Applications/Alma.app/PlugIns/TecladoAlma.appex
           if exportar; then EXPORTO=1; else EXPORTO=0; fi
+          # Lo mismo con «Compartir» (CompartirAlma, su App ID com.spacioam.alma.compartir): si Apple no deja, sube sin él.
+          COMPARTIR=build/Alma.xcarchive/Products/Applications/Alma.app/PlugIns/CompartirAlma.appex
+          if [ "$EXPORTO" = 0 ] && [ -d "$COMPARTIR" ] && grep -qi 'compartir' export.log; then
+            tail -60 export.log
+            MOTIVO="$(grep -E 'error:|Error Domain|No profiles|rovisioning|App ID|entitlement' export.log | sort -u | head -6 | tr '\n' ' ')"
+            echo "::warning::Compartir a Notas no se pudo firmar; esta versión sube sin él. Motivo: $MOTIVO"
+            echo "Compartir a Notas: NO se pudo firmar (sube sin él). Motivo de Apple: $MOTIVO" >> "$GITHUB_STEP_SUMMARY"
+            rm -rf "$COMPARTIR"
+            codesign --force --sign - --entitlements Alma/Alma.entitlements build/Alma.xcarchive/Products/Applications/Alma.app
+            if exportar; then EXPORTO=1; fi
+          fi
           if [ "$EXPORTO" = 0 ] && [ -d "$TECLADO" ] && grep -qiE 'teclado|keyboard|keychain' export.log; then
             tail -60 export.log
             MOTIVO="$(grep -E 'error:|Error Domain|No profiles|rovisioning|App ID|entitlement' export.log | sort -u | head -6 | tr '\n' ' ')"

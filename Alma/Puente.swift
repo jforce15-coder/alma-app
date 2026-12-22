@@ -174,6 +174,9 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             GestosMano.shared.ponerPantalla((d["on"] as? Bool) ?? false)
         case TecladoReglas.accion:   // la página del inicio al cargar: ¿hay un teclado físico? (Modo tableta o Modo escritorio)
             responder(TecladoReglas.funcion, [Teclado.shared.conectado])
+        case CompartirReglas.accion:   // Notas (Hub Decisión 148): el inicio pide lo que quedó de «Compartir»; solo la página principal
+            guard m.frameInfo.isMainFrame else { return }
+            NotasCompartidas.entregar(a: m.webView)
         case "anillo":
             anillo(d)
         case "joule":   // Ajustes → Cocina (alma/cocina.html): el Joule por Bluetooth; calienta agua, así que solo desde la página principal
