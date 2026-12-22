@@ -450,7 +450,7 @@ struct ContentView: View {
         guard let p = Notificaciones.porAbrir else { return }
         Notificaciones.porAbrir = nil
         llamadaOculta = true
-        nav.alInicio(NotifPush.destinoJS(p.destino, texto: p.texto))   // primero el inicio completo (SADestino.inicio), luego su destino
+        nav.alInicio(NotifPush.destinoJS(p.destino, texto: p.texto, previo: p.previo), temprano: NotifPush.entraTemprano(p.destino))   // primero el inicio completo (SADestino.inicio), luego su destino
     }
 
     /// Se cerró el chat. Si lo abrió la voz, la llamada cuelga y la app queda en el inicio (escuchando como siempre).

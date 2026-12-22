@@ -18,13 +18,30 @@ on:
 
 concurrency:
   group: testflight-${{ github.ref }}
-  cancel-in-progress: true
+  # En main nunca se corta una compilación empezada: al unir varios cambios seguidos, ninguna llegaba a TestFlight (22-dic-2026).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # Primero lo barato (22-dic-2026): las Mac de GitHub no dan abasto y las Linux sobran. En un PR, las pruebas de lógica corren
+  # en Linux en un minuto; si una falla, no se pide la Mac. En la Mac corren otra vez, todas.
+  linux:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pruebas de lógica con el Swift de Linux
+        run: python3 -I .github/pruebas-linux.py
+
   app:
+    needs: linux
+    # Al unir no hay paso de Linux («skipped») y la app se compila y sube igual.
+    if: ${{ !cancelled() && needs.linux.result != 'failure' }}
     # Xcode 27 (Apple, 2-dic-2026, ITMS-90725: desde abril de 2027 las apps se suben con el SDK de iOS 27). La imagen
     # «xcode-27» de GitHub trae macOS 27 y Xcode 27; el paso de abajo elige el Xcode más nuevo de la Mac.
-    runs-on: xcode-27
+    # En un PR, la Mac con chip Intel (macOS 26, Xcode 26): a GitHub le faltan las de chip Apple, la común incluida (22-dic-2026).
+    # Lo que se sube a TestFlight siempre se compila con Xcode 27.
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'xcode-27' }}
     timeout-minutes: 45
     env:
       SUBIR: ${{ github.event_name != 'pull_request' }}
@@ -47,7 +64,9 @@ jobs:
           fi
           sudo xcode-select -s "$X"
           xcodebuild -version
-          xcodebuild -version | grep -q '^Xcode 2[7-9]' || { echo "::error::Hace falta Xcode 27 o más nuevo (ITMS-90725)"; exit 1; }
+          # En un PR basta Xcode 26 (no se sube nada); para subir, 27 o más nuevo.
+          MIN='2[7-9]'; [ "$SUBIR" = "true" ] || MIN='2[6-9]'
+          xcodebuild -version | grep -q "^Xcode $MIN" || { echo "::error::Hace falta Xcode 27 o más nuevo (ITMS-90725)"; exit 1; }
 
       # Modo calle: el modelo del detector de «Alma» (sherpa-onnx KWS zipformer zh-en 3M, Apache-2.0). Se baja de la
       # versión publicada por sherpa-onnx y solo se usa si cada archivo coincide con su suma de comprobación.
@@ -956,7 +975,7 @@ jobs:
           /tmp/ajustes-notif
 
       # Notificaciones push reales (Hub, Ticket #28): lo que trae el push, el plan con la app dormida (Siri por tipo, genérica sin
-      # vista previa), cómo se ve (igual que las locales), sin duplicados y cuándo la app está lista o avisa que se duerme.
+      # vista previa; «solo desbloqueado» con texto, y tapado por la app si iOS no lo tapa), cómo se ve (igual que las locales), sin duplicados y cuándo la app está lista o avisa que se duerme.
       # Hub #583 T1.3: al tocarla, el id del anillo o del tema (solo ids del Hub) y el JavaScript que abre el chat con ese id.
       - name: Probar las notificaciones push
         if: env.SUBIR != 'true'
@@ -2666,6 +2685,10 @@ jobs:
           xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsColaReglas.swift Clubs/ClubsPrivadoReglas.swift Pruebas/ClubsPrivado/main.swift -o /tmp/clubs-privado
           /tmp/clubs-privado
 
+      # Los gráficos (MomentoOla.metal) piden las herramientas de Metal, que la Mac Intel no trae (22-dic-2026).
+      - name: Herramientas de Metal
+        run: xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+
       - name: Generar el proyecto (XcodeGen)
         run: |
           brew install xcodegen
@@ -2964,7 +2987,8 @@ jobs:
   # por eso va aparte en Linux.
   procesado:
     needs: app
-    if: github.event_name != 'pull_request'
+    # Con su condición completa: al unir, «linux» queda saltado y GitHub saltaría también este paso.
+    if: ${{ !cancelled() && needs.app.result == 'success' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

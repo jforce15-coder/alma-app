@@ -17,18 +17,31 @@ final class NotificationService: UNNotificationServiceExtension {
             terminar(request.content); return
         }
         let p = NotifPush.plan(d)
+        guard d.soloDesbloqueado else { armar(n, request, d, p); return }
+        // Si iOS corta el plazo mientras se mira el ajuste, sale tapada, no con el texto.
+        let tapada = n.mutableCopy() as! UNMutableNotificationContent
+        tapada.title = "Alma"; tapada.subtitle = ""; tapada.body = AjustesNotif.generico(d.tipo); talCual = tapada
+        UNUserNotificationCenter.current().getNotificationSettings { [weak self] s in
+            var final = p
+            if AjustesNotif.tapar(soloDesbloqueado: true, muestraSiempre: s.showPreviewsSetting == .always) { final.contenido = .generico }
+            self?.armar(n, request, d, final)
+        }
+    }
+
+    private func armar(_ n: UNMutableNotificationContent, _ request: UNNotificationRequest, _ d: DatosPush, _ p: PlanNotif) {
         if p.contenido == .completo {
+            n.userInfo["previo"] = NotifPush.paraVer(titulo: d.titulo, texto: request.content.body, lineas: d.lineas)
             let c = NotifPush.contenido(texto: request.content.body, titulo: d.titulo, lineas: d.lineas)
             n.title = c.titulo; n.subtitle = c.subtitulo; n.body = c.cuerpo
         } else {
-            n.title = "Alma"; n.subtitle = ""; n.body = AjustesNotif.generico
+            n.title = "Alma"; n.subtitle = ""; n.body = AjustesNotif.generico(d.tipo)
         }
         n.threadIdentifier = p.hilo
         n.sound = p.sonido ? .default : nil
         n.interruptionLevel = p.nivel == .pasiva ? .passive : (p.nivel == .urgente ? .timeSensitive : .active)
-        n.categoryIdentifier = "alma.aviso"
+        n.categoryIdentifier = AjustesNotif.categoria(d.tipo)
         n.userInfo["id"] = d.id; n.userInfo["tipo"] = d.tipo.rawValue; n.userInfo["push"] = true
-        if !d.orbita.isEmpty { n.userInfo["orbita"] = d.orbita; n.userInfo["titulo"] = d.titulo }   // al tocarla, el chat con su id (Hub #583)
+        if !d.orbita.isEmpty { n.userInfo["orbita"] = d.orbita; n.userInfo["titulo"] = d.titulo }   // el id del anillo o del tema (Hub #583)
         // Con la app abierta (raro: el Hub solo manda push con la app dormida), como las locales armadas por tipo.
         n.userInfo["banner"] = p.bannerAbierta; n.userInfo["lista"] = p.listaAbierta; n.userInfo["sonido"] = p.sonido
         guard p.siri else { terminar(n); return }
