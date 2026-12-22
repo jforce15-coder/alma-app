@@ -2548,7 +2548,7 @@ jobs:
           grep -q 'case "clubs":' Alma/Puente.swift && grep -q 'host?.lowercased() == "clubs"' Alma/AlmaApp.swift \
             && grep -q '"clubs": true' Alma/VozNativa.swift && grep -q 'ClubsVista(ventanilla: ClubsEnAlma.shared)' Alma/ContentView.swift \
             || { echo "::error file=Alma/ClubsEnAlma.swift::Clubs se abre desde el menú (Puente: case clubs), con alma://clubs (AlmaApp) y la app lo avisa en su estado (\"clubs\": true en VozNativa); ContentView lo pone a pantalla completa con la Ventanilla de Alma."; exit 1; }
-          awk '/^  Alma:/{f=1;next} f&&/^  [A-Za-z]/{f=0} f' project.yml | grep -qE '^      - Clubs$' \
+          awk '/^  Alma:/{f=1;next} f&&/^  [A-Za-z]/{f=0} f' project.yml | grep -E '^      - Clubs$' > /dev/null \
             || { echo "::error file=project.yml::El target Alma compila la carpeta Clubs (sources: - Clubs)."; exit 1; }
           # Cada regla de Clubs con su prueba, nombrada aquí.
           for f in Clubs/*Reglas[.]swift; do
