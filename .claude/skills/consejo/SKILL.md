@@ -1,39 +1,25 @@
 ---
 name: consejo
-description: "Úsalo antes de entregar CUALQUIER trabajo de la app a Juan (antes de abrir el PR, antes de decir «listo» y antes de mandarle un resultado): reúne al Consejo de expertos del Hub: 2 personas en 1 ronda que entre las dos cubren las áreas del trabajo (UI/UX, diseño y sistema de estilo de Alma, imágenes, interfaz por plataforma, funcionalidad, funciones de Alma, memoria, rendimiento, marketing, calidad) en paralelo con contexto limpio, y la presidencia dice qué arreglar. Deja el bloque «Consejo» para la Evidencia del PR."
-argument-hint: "[tipo: app|backend|voz|imagen|marketing|documento] [lo que se entrega]"
+description: "Úsalo al EMPEZAR cualquier trabajo de la app que se le entrega a Juan (carga las guías del Consejo de expertos del Hub para la app: funcionalidad, funciones de Alma, calidad, plataforma, UI/UX, diseño, rendimiento, memoria) y al TERMINAR, antes del PR o de decir «listo» (compruebas con ellas y dejas el bloque «Consejo» de la Evidencia)."
+argument-hint: "[tipo: app|backend|voz|imagen|marketing|documento] | auditoria | expertos"
 ---
 
-# /consejo · el Consejo de expertos (en la app)
+# /consejo · las guías de los expertos (en la app)
 
-Es el mismo `/consejo` del Hub (Juan, 18-dic-2026; Decisión 114 del Hub, `docs/decisiones/114-consejo-de-expertos.md`).
-Un solo modelo (Claude) que encarna a cada experto por separado; nada de otros proveedores.
+Es el mismo `/consejo` del Hub (Juan, 22-dic-2026; Decisión 114 del Hub, `docs/decisiones/114-consejo-de-expertos.md`). Las guías
+viven solo allá; aquí no se copian.
 
-1. **Lee el método y los miembros del Hub** (fuente única; no se copian aquí para que no se separen):
-   - Si el Hub está en la sesión: `Hub-Spacioam/.claude/skills/consejo/SKILL.md` y `Hub-Spacioam/.claude/skills/consejo/miembros.json`.
-   - Si no: `gh api repos/jforce15-coder/Hub-Spacioam/contents/.claude/skills/consejo/miembros.json -H 'Accept: application/vnd.github.raw' > <scratchpad>/miembros.json`
-     (y lo mismo con `SKILL.md`).
-2. **2 personas y 1 ronda** (Juan, 22-dic-2026; enmienda de la Decisión 114 del Hub). Tipo `app` por omisión: la de `siempre`, que
-   lleva también las listas de `siempre_cubre`, y la de `suma` del tipo, que lleva también las de su `cubre`. El agente
-   `revisor-seguridad` se suma solo con llaves, dinero, envíos, datos privados, sesiones o roles. Los nombres no se copian
-   aquí: se leen de `miembros.json`.
-3. Lanza un subagente `consejo-miembro` por persona, **todos en un solo mensaje** (herramienta Agent), cada uno con su ficha
-   del `miembros.json`, las listas que también cubre (`tambien_cubres`), el pedido de Juan tal cual y el diff
-   (`git diff origin/main...HEAD`). En la app, la segunda persona mira además: lógica en `Alma/<Algo>Reglas.swift` con su prueba
-   en `Pruebas/` y su paso en `testflight.yml`, la roca `RocaAlma`, las áreas seguras y la Dynamic Island, iPhone y iPad, y que
-   nada se trabe en el aparato.
-4. **Presidencia:** junta, quita duplicados, arregla lo CRÍTICO y ALTO antes de entregar (MEDIO si es barato); si es visual
-   o cambia lo que Juan ve o paga, es una pregunta para Juan. Los arreglos los compruebas tú con una
-   prueba, sin otra ronda; uno sin comprobar es «Resultado NO».
-5. **Bloque** para la Evidencia del PR (lo revisa `node <Hub-Spacioam>/.github/consejo.js --pr` desde `/verify`). Un renglón
-   por miembro que se sentó, con su `nombre` de `miembros.json` y su `titulo`:
+1. **Al empezar, carga tus guías** (tipo `app` por omisión) y trabaja con ellas:
+   - Con el Hub en la sesión: `node <Hub-Spacioam>/.github/consejo.js --guias=app <Hub-Spacioam>`.
+   - Sin él: `git clone -q --depth 1 https://github.com/jforce15-coder/Hub-Spacioam.git <scratchpad>/hub` y lo mismo con esa carpeta.
+   A un subagente que construye, su encargo le manda correr ese comando primero.
+2. **En la app, además:** lógica en `Alma/<Algo>Reglas.swift` con su prueba en `Pruebas/` y su paso en `testflight.yml`; la roca
+   `RocaAlma`; las áreas seguras y la Dynamic Island; iPhone y iPad; y que nada se trabe en el aparato.
+3. **Al terminar, compruébalo tú:** cada guía contra tu diff, una vez. Lo CRÍTICO y ALTO se arregla antes de entregar. Las guías
+   orientan, no frenan: ninguna quita una función.
+4. **Seguridad, siempre en el momento:** con llaves, dinero, envíos, datos privados, sesiones o roles, corre `revisor-seguridad`.
+5. **Bloque** para la Evidencia del PR, un renglón por guía con qué comprobaste y cómo (la forma exacta está en el `/consejo` del
+   Hub). Lo revisa `/verify`. Un cambio chico donde todo es tinta: `Consejo: no aplica: <por qué>`.
 
-```
-### Consejo
-Consejo · app · 2 expertos · 1 ronda
-<nombre del id funcionalidad> · <su titulo>    OK
-<nombre del id plataforma> · <su titulo>       ALTO arreglado: <qué>
-Resultado                                      OK, listo para entregar | NO: <qué falta>
-```
-
-Un cambio chico donde todo es tinta: `Consejo: no aplica: <por qué>`.
+`/consejo auditoria` y `/consejo expertos` se hacen como dice el del Hub (`.claude/skills/consejo/SKILL.md`); el revisor es el
+agente `consejo-miembro`.
