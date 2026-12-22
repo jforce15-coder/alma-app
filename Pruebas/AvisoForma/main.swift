@@ -56,6 +56,7 @@ do {
     let p = F.aviso(id: "x", titulo: "t", linea: "", decide: true, los4: true, rol: nil, momento: conf, cuantos: 3, ahora: t0)
     revisa(p.pildora && F.corto(p) == "3", "en una reunión, la isla solo dice el número")
     revisa(F.corto(a) == "Decide", "la pastilla compacta: «Decide» a un lado, Alma viva al otro")
+    revisa(IslaFondoReglas.holguraSensor >= 4, "la pastilla compacta deja margen hacia la camara: la ultima letra no queda bajo la isla")
     revisa(F.vigente(a, ahora: t0.addingTimeInterval(60)) && !F.vigente(a, ahora: t0.addingTimeInterval(F.dura + 1)), "se queda " + String(Int(F.dura / 60)) + " min y se va")
     let e = A.Estado(titulo: "Alma", linea: "", color: A.coral)
     revisa(F.conAviso(e, a, ahora: t0).aviso == a && F.conAviso(e, a, ahora: t0.addingTimeInterval(F.dura + 1)).aviso == nil, "la Actividad lo lleva mientras esté vigente")

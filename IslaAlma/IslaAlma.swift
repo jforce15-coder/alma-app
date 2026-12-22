@@ -58,9 +58,9 @@ struct IslaAlmaActividad: Widget {
                     Abajo(tipo: t, e: e).padding(.horizontal, 4)
                 }
             } compactLeading: {
-                Icono(tipo: t, e: e, lado: 22)
+                Icono(tipo: t, e: e, lado: 22).padding(.trailing, CGFloat(IslaFondoReglas.holguraSensor))
             } compactTrailing: {
-                Dato(tipo: t, e: e, grande: false)
+                Dato(tipo: t, e: e, grande: false).padding(.leading, CGFloat(IslaFondoReglas.holguraSensor))
             } minimal: {
                 Minima(tipo: t, e: e)
             }
@@ -127,7 +127,7 @@ struct Dato: View {
         case .progreso:
             if e.teToca {
                 Text("Te toca").font(Tema.letra(grande ? TemaReglas.cuerpo : TemaReglas.nota, .negrita)).foregroundStyle(Isla.acento(ActividadReglas.coral))
-                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .lineLimit(1).fixedSize(horizontal: true, vertical: false)
             } else if e.listo {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: grande ? 22 : 16)).foregroundStyle(Isla.acento(e.color))
             } else if grande {
@@ -551,7 +551,7 @@ enum AvisoIsla {
         } compactLeading: {
             AvisoCorto(av: av)
         } compactTrailing: {
-            AlmaViva(f: e.fondo, lado: 22)
+            AlmaViva(f: e.fondo, lado: 22).padding(.leading, CGFloat(IslaFondoReglas.holguraSensor))
         } minimal: {
             AlmaViva(f: e.fondo, lado: CGFloat(IslaFondoReglas.ladoAlma(.minima)))
         }
@@ -587,9 +587,10 @@ struct AvisoCorto: View {
         HStack(spacing: 4) {
             Circle().fill(Isla.color(ActividadReglas.coral)).frame(width: 7, height: 7)
             Text(AvisoFormaReglas.corto(av)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Isla.tinta.principal)
-                .lineLimit(1).minimumScaleFactor(0.8)
+                .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                 .contentTransition(.numericText())
         }
+        .padding(.trailing, CGFloat(IslaFondoReglas.holguraSensor))
         .accessibilityLabel(av.titulo)
     }
 }

@@ -75,6 +75,10 @@ enum IslaFondoReglas {
         }
     }
 
+    /// El margen hacia la cámara en la pastilla compacta (pt): el sistema pega el contenido al sensor y la última letra
+    /// quedaba tapada por la isla física (Juan, 18-dic-2026: «la última A de Alma aparece cortada»).
+    static let holguraSensor: Double = 6
+
     /// El diámetro de la roca de Alma en cada presentación (pt): la isla la dibuja con este diámetro (RocaAlma fija) dentro
     /// de su lado, y es también el tamaño del círculo de Los 4 cuando giran (Juan, 16-dic-2026, tinta 35: «sin salirse de ese
     /// mismo espacio, hicieran como un círculo del tamaño de Alma roca»).
