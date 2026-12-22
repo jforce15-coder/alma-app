@@ -104,6 +104,15 @@ final class Navegador: NSObject, ObservableObject {
     var rocaPortal: (() -> ArranqueReglas.Roca?)?
 
     private var observaciones: [NSKeyValueObservation] = []
+    /// El inicio estacionado (InicioVivoReglas; Hub Decisión 138): al salir del inicio a otra página en la pestaña de Alma, el
+    /// inicio se queda vivo aquí y la página nueva va en otra vista encima; volver lo destapa tal como estaba, sin cargar.
+    private var inicioVivo: WKWebView?
+    /// La vista del inicio para quien le habla aunque esté estacionado (IslaTapada, Hub Decisión 142): el inicio vivo o, si no
+    /// hay, la de la pestaña. Cambia junto con «pestanas» (@Published), así que SwiftUI la vuelve a leer.
+    var webDelInicio: WKWebView { inicioVivo ?? web }
+    /// Cuándo se estacionó (más de InicioVivoReglas.vence y volver lo carga como antes).
+    private var estacionadoEn = Date.distantPast
+    private var estacionadoHace: TimeInterval { Date().timeIntervalSince(estacionadoEn) }
     /// Entrar con Face ID o Google desde la página de inicio (Puente.swift).
     private let puente = Puente()
 
@@ -119,6 +128,8 @@ final class Navegador: NSObject, ObservableObject {
         atar()
         // Modo de bajo consumo → vidrio básico en las páginas de Spacio AM (AhorroReglas.swift; Hub, Decisión 033).
         NotificationCenter.default.addObserver(self, selector: #selector(cambioAhorro), name: .NSProcessInfoPowerStateDidChange, object: nil)
+        // Con poca memoria, el inicio estacionado es lo primero que se suelta (volver lo carga como antes).
+        NotificationCenter.default.addObserver(self, selector: #selector(pocaMemoria), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
         web.load(URLRequest(url: Navegador.inicio))
         leerPosicion()
         // Las pestañas de la vez pasada: quedan en la lista y cada una se carga al abrirla.
@@ -160,7 +171,7 @@ final class Navegador: NSObject, ObservableObject {
         Bloqueo.shared.preparar(web)
         campo = nil; webSinRoca = false; bordeCompleto = false; liberada = nil; senales = NavegadorReglas.Senales(); ultimoY = web.scrollView.contentOffset.y
         direccion = web.url?.absoluteString ?? ""
-        titulo = web.title ?? ""; puedeAtras = web.canGoBack; puedeAdelante = web.canGoForward
+        titulo = web.title ?? ""; puedeAtras = atrasPosible(web); puedeAdelante = web.canGoForward
         progreso = web.estimatedProgress; cargando = web.isLoading
         revisarPrivada(); revisarBorde()
         let w = web
@@ -173,7 +184,7 @@ final class Navegador: NSObject, ObservableObject {
         observaciones = [
             web.observe(\.url, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.direccion = w.url?.absoluteString ?? ""; self?.campo = nil; self?.revisarPrivada() } },
             web.observe(\.title, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.titulo = w.title ?? "" } },
-            web.observe(\.canGoBack, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.puedeAtras = w.canGoBack } },
+            web.observe(\.canGoBack, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { guard let self else { return }; self.puedeAtras = self.atrasPosible(w) } },
             web.observe(\.canGoForward, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.puedeAdelante = w.canGoForward } },
             web.observe(\.estimatedProgress, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.progreso = w.estimatedProgress } },
             web.observe(\.isLoading, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.cargando = w.isLoading } },
@@ -463,10 +474,117 @@ final class Navegador: NSObject, ObservableObject {
         if let d = resto.removingPercentEncoding, !d.isEmpty { abrir(texto: d) }
     }
 
-    /// Al inicio de Alma: su pestaña (las de navegar quedan abiertas detrás) y, si andaba en otra página, el inicio.
+    /// Al inicio de Alma: su pestaña (las de navegar quedan abiertas detrás) y, si andaba en otra página, el inicio: el
+    /// estacionado si lo hay (sin cargar), si no, se carga.
     func irAlInicio() {
         irA(0)
+        if inicioVivo != nil { volverAlInicio(); return }
         if !enInicio { web.load(URLRequest(url: Navegador.inicio)) }
+    }
+
+    // MARK: - El inicio vivo (InicioVivoReglas; Hub Decisión 138)
+
+    /// «‹» de la barra y «atrás» de la voz: el historial de la página; sin historial, el inicio estacionado.
+    func atras() {
+        if web.canGoBack { web.goBack(); return }
+        if actual == 0, InicioVivoReglas.atrasEsInicio(puedeAtras: false, hayVivo: inicioVivo != nil) { volverAlInicio() }
+    }
+
+    private func atrasPosible(_ w: WKWebView) -> Bool {
+        w.canGoBack || (w === web && actual == 0 && inicioVivo != nil)
+    }
+
+    /// Volver sin una navegación: destapar el estacionado o, si venció, soltarlo y cargar el inicio (lo tapa el Portal).
+    private func volverAlInicio() {
+        guard inicioVivo != nil else { return }
+        if InicioVivoReglas.volverDestapa(estacionadoHace: estacionadoHace) { revelarInicio(); return }
+        soltarInicio()
+        web.load(URLRequest(url: Navegador.inicio))
+    }
+
+    private static var memoriaGB: Double { Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824 }
+
+    /// Lo que hace la pestaña de Alma con esta navegación de `webView` (la que se ve).
+    private func queInicioVivo(_ a: WKNavigationAction, _ u: URL, _ webView: WKWebView) -> InicioVivoReglas.Que {
+        InicioVivoReglas.decidir(desde: webView.url, hacia: u, inicio: Navegador.inicio, hayVivo: inicioVivo != nil,
+                                 pestanaAlma: actual == 0, marcoPrincipal: a.targetFrame?.isMainFrame ?? true,
+                                 metodo: a.request.httpMethod, atrasAdelante: a.navigationType == .backForward,
+                                 cargando: webView.isLoading, memoriaGB: Navegador.memoriaGB, estacionadoHace: estacionadoHace)
+    }
+
+    /// Sale del inicio: el inicio queda vivo detrás y la página nueva se carga en otra vista, con la sesión de pestaña del
+    /// inicio (sa-nav no la toma por otra app). El círculo del Portal tapa antes del cambio de vista: nunca se ve en blanco.
+    private func estacionarInicio(_ q: URLRequest, hacia u: URL, sesion: [String: String]) {
+        let vivo = web
+        if taparCarga(hacia: u) { cargaTapada = true; Portal.shared.cubrir(desde: rocaPortal?(), tono: tonoHacia(u), inicio: false) }
+        let capa = WKWebView(frame: .zero, configuration: Navegador.configuracion()); preparar(capa)
+        if let js = InicioVivoReglas.jsSesion(sesion) {   // la sesión de pestaña y la marca de llegada desde el inicio
+            capa.configuration.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        capa.customUserAgent = vivo.customUserAgent
+        // Sin historial propio, deslizar desde el borde no tiene a dónde ir: este borde vuelve al inicio estacionado.
+        let borde = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(bordeAtras(_:))); borde.edges = .left
+        borde.cancelsTouchesInView = false
+        capa.addGestureRecognizer(borde)
+        vivo.evaluateJavaScript(InicioVivoReglas.jsEstacionado)
+        objectWillChange.send()
+        inicioVivo = vivo; estacionadoEn = Date(); pestanas[0].web = capa; web = capa
+        atar()
+        capa.load(q)
+    }
+
+    /// Vuelve al inicio estacionado: en el mismo cuadro, tal como lo dejaste (sin carga, sin Portal, sin la apertura). La
+    /// página de encima se desvanece encima en InicioVivoReglas.fundido con las barras quietas, y el inicio recibe
+    /// «alma:volver-inicio» (InicioVivoReglas.jsVolvio), que también es el gancho del morph.
+    private func revelarInicio() {
+        guard let vivo = inicioVivo else { return }
+        let capa = web, desde = capa.url
+        let foto = capa.snapshotView(afterScreenUpdates: false)
+        objectWillChange.send()
+        inicioVivo = nil; pestanas[0].web = vivo; web = vivo
+        if cargaTapada { cargaTapada = false; Portal.shared.descubrir(hacia: puntoRoca?()) }
+        atar(); revisarRoca()
+        let p = puntoRoca?()
+        avisarVolvio(vivo, InicioVivoReglas.jsVolvio(desde: desde, roca: p.map { (x: Double($0.x), y: Double($0.y)) }))
+        if let foto {
+            foto.frame = vivo.bounds; foto.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            vivo.addSubview(foto)
+            UIView.animate(withDuration: InicioVivoReglas.fundido, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
+                           animations: { foto.alpha = 0 }, completion: { _ in foto.removeFromSuperview() })
+        }
+        soltar(capa)
+    }
+
+    /// Un inicio con encargo (?conv=…, #reportes…), o uno viejo, se carga en la vista de encima: el estacionado se suelta.
+    private func soltarInicio() {
+        guard let v = inicioVivo else { return }
+        inicioVivo = nil; soltar(v)
+        puedeAtras = web.canGoBack
+    }
+
+    private func soltar(_ w: WKWebView) {
+        w.stopLoading()
+        w.navigationDelegate = nil; w.uiDelegate = nil
+        w.configuration.userContentController.removeAllScriptMessageHandlers()
+    }
+
+    @objc private func pocaMemoria() { soltarInicio() }
+
+    /// «alma:volver-inicio» se manda cuando la vista ya volvió a la ventana (SwiftUI la pone en el siguiente ciclo): antes,
+    /// la página sigue escondida (document.hidden) y lo que pide al volver no correría. Si tarda, se manda igual (sa-nav
+    /// guarda la marca y pide todo con el próximo «visible»).
+    private func avisarVolvio(_ vivo: WKWebView, _ js: String, intento: Int = 0) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (intento == 0 ? 0 : 0.016)) { [weak self, weak vivo] in
+            guard let self, let vivo, vivo === self.web else { return }
+            if vivo.window == nil, intento < 30 { self.avisarVolvio(vivo, js, intento: intento + 1); return }
+            vivo.evaluateJavaScript(js)
+        }
+    }
+
+    @objc private func bordeAtras(_ g: UIScreenEdgePanGestureRecognizer) {
+        guard g.state == .ended, g.view === web, !web.canGoBack, actual == 0, inicioVivo != nil,
+              InicioVivoReglas.bordeVuelve(dx: Double(g.translation(in: g.view).x), velocidad: Double(g.velocity(in: g.view).x)) else { return }
+        volverAlInicio()
     }
 
     // MARK: - La barra que se esconde sola
@@ -654,12 +772,29 @@ extension Navegador: WKNavigationDelegate {
             return
         }
         Navegador.decidir(navigationAction) { [weak self] pol in
-            if pol != .cancel, webView === self?.web, navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url, self?.taparCarga(hacia: u) == true {
-                // hacia el inicio, el círculo aterriza en su roca con el color del fundido (El arranque, ArranqueReglas)
-                let t = self?.tonoHacia(u) ?? .claro
-                self?.cargaTapada = true; Portal.shared.cubrir(desde: self?.rocaPortal?(), tono: t, inicio: Navegador.esInicio(u))
+            let seguir: () -> Void = { [weak self] in
+                if pol != .cancel, webView === self?.web, navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url, self?.taparCarga(hacia: u) == true {
+                    // hacia el inicio, el círculo aterriza en su roca con el color del fundido (El arranque, ArranqueReglas)
+                    let t = self?.tonoHacia(u) ?? .claro
+                    self?.cargaTapada = true; Portal.shared.cubrir(desde: self?.rocaPortal?(), tono: t, inicio: Navegador.esInicio(u))
+                }
+                decisionHandler(pol, preferences)
             }
-            decisionHandler(pol, preferences)
+            // El inicio vivo (Hub Decisión 138): salir del inicio lo estaciona; volver lo destapa sin cargarlo de cero.
+            guard pol != .cancel, let self, webView === self.web, let u = navigationAction.request.url else { seguir(); return }
+            switch self.queInicioVivo(navigationAction, u, webView) {
+            case .nada: seguir()
+            case .revelar: self.revelarInicio(); decisionHandler(.cancel, preferences)
+            case .soltar: self.soltarInicio(); seguir()   // esta vista carga ese inicio (con su encargo)
+            case .estacionar:
+                // Antes, al inicio: con una llamada en la página no se estaciona; si no, su sesión de pestaña pasa a la vista nueva.
+                webView.evaluateJavaScript(InicioVivoReglas.jsLeer) { [weak self] r, _ in
+                    let l = InicioVivoReglas.leer(r)
+                    guard let self, !l.voz, webView === self.web, self.inicioVivo == nil else { seguir(); return }
+                    self.estacionarInicio(navigationAction.request, hacia: u, sesion: l.ses)
+                    decisionHandler(.cancel, preferences)
+                }
+            }
         }
     }
 
@@ -760,6 +895,7 @@ extension Navegador: WKNavigationDelegate {
     func alInicio(_ js: String) {
         guard !js.isEmpty else { return }
         irA(0)
+        if !enInicio, inicioVivo != nil { volverAlInicio() }
         if enInicio && !web.isLoading { web.evaluateJavaScript(js); return }
         jsInicio = js
         if !enInicio { irAlInicio() }
@@ -770,6 +906,8 @@ extension Navegador: WKNavigationDelegate {
     /// manda la raíz pesada del Hub, o la página que ya murió hace menos de 90 s, a la vista liviana, y le pasa la marca
     /// para que la caja negra del Hub anote «proceso_muerto».
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        // El inicio estacionado se cerró (memoria): se suelta y volver lo carga como antes, nunca en blanco.
+        if webView === inicioVivo { soltarInicio(); return }
         let d = UserDefaults.standard
         let antes = d.string(forKey: "proceso_muerto_url").map { ProcesoMuertoReglas.Muerte(url: $0, t: d.double(forKey: "proceso_muerto_t")) }
         let r = ProcesoMuertoReglas.decidir(murio: webView.url, antes: antes, ahora: Date().timeIntervalSince1970)

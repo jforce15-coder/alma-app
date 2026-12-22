@@ -151,9 +151,25 @@ enum NotifPush {
     }
 
     /// Lo que se le pregunta a Alma al abrir el chat desde la notificación (como al tocar el anillo: «¿Qué pasó con «X»?»).
+    /// Un título que no dice qué pedido es («No se pudo», «Cambio listo», una palabra o una letra) no va entre «»: se pregunta
+    /// por «esto» (Juan, 18-dic-2026: «Pedido · No se pudo» no dice nada). Igual que SAChat.fijado del Hub (js/sa-chat.js).
+    /// Decisión 127 (la roca no tapa la caja del chat; lo fijado lleva título y motivo).
+    static func tituloGenerico(_ titulo: String) -> Bool {
+        let t = titulo.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if t.count < 4 { return true }
+        let palabras = t.split(whereSeparator: { !$0.isLetter })
+        if !palabras.contains(where: { $0.count >= 3 }) { return true }
+        let genericos: Set<String> = ["no se pudo", "no pude", "cambio listo", "cambio unido", "necesito tu respuesta",
+            "ya tengo la respuesta", "te toca a ti", "todavía no está", "todavia no esta", "ya está lo que pediste",
+            "falló la publicación", "fallo la publicacion", "pedido", "pedidos", "pedido en curso", "tema", "temas", "chat",
+            "chat con alma", "alma", "listo", "en curso", "en trabajo", "error", "atorado", "hecho", "nada", "esto",
+            "este mensaje", "sin título", "sin titulo"]
+        return genericos.contains(t)
+    }
+
     static func pregunta(titulo: String) -> String {
         let t = titulo.trimmingCharacters(in: .whitespacesAndNewlines)
-        if t.isEmpty { return "¿Qué pasó con esto? Cuéntame qué se hizo y en qué estado quedó." }
+        if tituloGenerico(t) { return "¿Qué pasó con esto? Cuéntame qué se hizo y en qué estado quedó." }
         return "¿Qué pasó con «" + String(t.prefix(60)) + "»? Cuéntame qué se hizo y en qué estado quedó."
     }
 

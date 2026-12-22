@@ -197,7 +197,7 @@ final class NavegadorVoz: NSObject, ObservableObject {
 
     private func atajo(_ a: R.Atajo, _ nav: Navegador) {
         switch a {
-        case .atras: if nav.puedeAtras { nav.web.goBack(); listo() } else { decir(R.fraseSinAtras, .nada) }
+        case .atras: if nav.puedeAtras { nav.atras(); listo() } else { decir(R.fraseSinAtras, .nada) }
         case .adelante: if nav.puedeAdelante { nav.web.goForward(); listo() } else { decir(R.fraseSinAdelante, .nada) }
         case .recargar: nav.web.reload(); listo()
         case .arriba: ManosAlma.shared.js("bajar", ["cuanto": "subir"]) { [weak self] _ in self?.listo() }

@@ -683,6 +683,20 @@ jobs:
           xcrun swiftc Alma/ArchivosEntrada.swift Pruebas/ArchivosEntrada/main.swift -o /tmp/archivos-entrada
           /tmp/archivos-entrada
 
+      # «Alma» en el Compartir del iPhone (Hub Decisión 148): la extensión solo guarda en el llavero compartido (sin red, sin la
+      # sesión del Hub) y la nota se borra solo cuando la página contesta que ya la tiene. Lógica pura.
+      - name: Probar Compartir a Notas
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/CompartirReglas.swift Pruebas/Compartir/main.swift -o /tmp/compartir
+          /tmp/compartir
+          ! grep -rnE 'URLSession|URLRequest|voz_sesion|voz_token|Llave\.leer|TecladoLlavero' CompartirAlma Alma/CompartirLlavero.swift Alma/CompartirReglas.swift \
+            || { echo "::error::Compartir no usa la red ni la sesión del Hub: solo deja la nota en CompartirLlavero."; exit 1; }
+          grep -q 'if (r as? Bool) == true { CompartirLlavero.borrar(id) }' Alma/NotasCompartidas.swift \
+            || { echo "::error file=Alma/NotasCompartidas.swift::la nota se borra del llavero solo cuando la página contestó true."; exit 1; }
+          grep -q 'case CompartirReglas.accion:' Alma/Puente.swift \
+            || { echo "::error file=Alma/Puente.swift::el Puente debe contestar { accion: \"notasCompartidas\" } con NotasCompartidas.entregar."; exit 1; }
+
       # Alma abre la conversación (Hub #509 T4): solo con el aviso que el Hub marcó, en Modo calle o conferencia, una vez,
       # con la frase del aviso como primer mensaje y el sueño que cuelga si Juan no contesta. Lógica pura.
       - name: Probar Alma abre
@@ -1032,6 +1046,8 @@ jobs:
           ! grep -q 'Color.clear.contentShape(Rectangle()).frame(maxWidth: .infinity).frame(height: 28)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::volvió la franja fija de 28 pt debajo de la hora: tapa los botones de arriba de la página"; exit 1; }
           grep -q 'FranjaReglas.pasaToque(gesto, hastaArriba: hastaArriba)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::la franja de arriba tiene que dejar pasar los toques cortos a la página (los avisos de Los 4 en la isla viven ahí): usa FranjaReglas.gesto y pasaToque"; exit 1; }
           grep -q 'statusBarHidden(FranjaReglas.ocultaHora(' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::la hora de iOS se esconde solo con FranjaReglas.ocultaHora (iPhone, en el inicio, cuando la isla crece; nunca en el iPad)"; exit 1; }
+          grep -q '.modifier(IslaTapada(web: nav.webDelInicio, enInicio: nav.enInicio, propias: pantallasPropias))' Alma/ContentView.swift && grep -q 'var webDelInicio: WKWebView { inicioVivo ?? web }' Alma/Navegador.swift && grep -q 'FranjaReglas.jsTapada(t)' Alma/Puente.swift && grep -q 'PantallasEncima.shared.poner("progreso", a)' Alma/ProgresoVista.swift && ! grep -q 'Timer.publish(every: FranjaReglas' Alma/Puente.swift || { echo "::error file=Alma/ContentView.swift::una pantalla de la app encima del inicio apaga la isla de la página (IslaTapada, FranjaReglas.tapada; Hub Decisión 142)"; exit 1; }
+          P=$(awk '/private var pantallasPropias/,/^    }/' Alma/ContentView.swift); for v in $(grep -oE '(sheet|fullScreenCover)\(isPresented: \$[A-Za-z.]*' Alma/ContentView.swift | sed 's/.*\$//' | sort -u); do echo "$P" | grep -qw "$v" || { echo "::error file=Alma/ContentView.swift::la hoja o pantalla $v se presenta encima del inicio y no está en pantallasPropias: agrégala (si no, la isla de la página queda borrosa debajo; IslaTapada, Hub Decisión 142)"; exit 1; }; done
 
       # Alma en la isla (Hub Decisión 059; Juan, 14-dic-2026): en el navegador Alma vive en la isla. Escucha (minimizada o en
       # conferencia) del tamaño de la isla; acompaña (leyendo una página) crece poco. Los mismos números que la isla del Hub;
@@ -1040,6 +1056,29 @@ jobs:
       # posicionan en el Island Bar, disponibles. De ahí salen y ahí se esconden»): una sola regla de por dónde salen y a dónde
       # vuelven (LosCuatroIslaReglas) y una sola forma de pintarlos (LosCuatroIsla.punto). Una pantalla nueva que pinte a Los 4
       # con sus colores por su cuenta (colorHex) aparecería sin salir de la isla: el paso la rechaza.
+      # UNA PIEZA POR COSA (Hub Decisión 136; Juan, 18-dic-2026: «Los mismos Cuatro Fantásticos que vemos en el navegador, en
+      # el área de fotos, en la isla, en Pendientes: exactamente los mismos en todas las pantallas»). A Los 4 se los dibuja solo
+      # con su pieza (PiezaLos4, PildoraLos4; en la isla ChispaIsla): nada de Circle de su color, PuntoQueLate ni el ícono de
+      # destellos (revisar-local.py --piezas, con dobles). La escala común, los 6 estados y la roca en la escala son lógica
+      # pura (PiezasReglas) y PiezasTokens sale de ds/tokens/piezas.json del Hub (se compara con el de main del Hub).
+      - name: Probar las piezas
+        if: env.SUBIR != 'true'
+        env:
+          HUB_LECTURA: ${{ secrets.HUB_LECTURA }}
+        run: |
+          python3 -I .github/revisar-local.py --piezas
+          xcrun swiftc Alma/Piezas/PiezasTokens.swift Alma/Piezas/PiezasReglas.swift Alma/SesionesReglas.swift Alma/RocaTokens.swift Pruebas/Piezas/main.swift -o /tmp/piezas
+          /tmp/piezas
+          mkdir -p /tmp/piezas-hub/ds/tokens /tmp/piezas-hub/tools
+          bajar() {   # $1 = ruta dentro del Hub
+            if [ -n "$HUB_LECTURA" ] && curl -sfL -H "Authorization: Bearer $HUB_LECTURA" "https://raw.githubusercontent.com/jforce15-coder/Hub-Spacioam/main/$1" -o "/tmp/piezas-hub/$1"; then return 0; fi
+            curl -sfL "https://raw.githubusercontent.com/jforce15-coder/Hub-Spacioam/main/$1" -o "/tmp/piezas-hub/$1" || curl -sfL "https://hub.spacioam.com/$1" -o "/tmp/piezas-hub/$1"
+          }
+          if bajar ds/tokens/piezas.json && bajar tools/piezas-generar.js; then
+            node /tmp/piezas-hub/tools/piezas-generar.js --revisar --swift Alma/Piezas/PiezasTokens.swift
+          else
+            echo "::warning::No pude leer las piezas del Hub (sin HUB_LECTURA o todavía no están en main): no comparo PiezasTokens esta vez."
+          fi
       - name: Probar Los 4 en la isla
         if: env.SUBIR != 'true'
         run: |
@@ -1050,7 +1089,7 @@ jobs:
           # El Mapa del Coordinador (Hub Decisión 079) solo los usa para el color de sus caminos y destellos; a Los 4 los pinta
           # con ChispaCuatro. La escena de Ordenar ya los pinta con
           # LosCuatroIsla.punto (salió de esta lista).
-          FUERA=$(grep -rln 'colorHex' Alma | grep -v -e '^Alma/SesionesReglas.swift$' -e '^Alma/LosCuatroIsla.swift$' -e '^Alma/SesionesVista.swift$' -e '^Alma/IslaActividades.swift$' -e '^Alma/TeToca.swift$' -e '^Alma/Los4MapaVista.swift$' || true)
+          FUERA=$(grep -rln 'colorHex' Alma | grep -v -e '^Alma/SesionesReglas.swift$' -e '^Alma/LosCuatroIsla.swift$' -e '^Alma/Piezas/PiezaLos4.swift$' -e '^Alma/SesionesVista.swift$' -e '^Alma/IslaActividades.swift$' -e '^Alma/TeToca.swift$' -e '^Alma/Los4MapaVista.swift$' || true)
           if [ -n "$FUERA" ]; then
             echo "::error::Los 4 salen de la isla y vuelven a ella (Hub Decisión 061): en $FUERA ponlos con LosCuatroIslaReglas.salir / volver y píntalos con LosCuatroIsla.punto, no con sus colores sueltos."; exit 1
           fi
@@ -1339,7 +1378,22 @@ jobs:
           if grep -nE '[0-9] ?%|barra de progreso' Alma/ProgresoReglas.swift Alma/ProgresoVista.swift; then
             echo "::error::Progreso de cada pedido: la línea de 7 etapas con Los 4, sin porcentajes ni «barra de progreso» (Hub GLOSARIO)."; exit 1
           fi
+          # Nada de GitHub a la vista (Juan, 18-dic-2026; Hub Decisión 143): los cambios van al reporte «Cambios por pedido».
+          # Elegir A · B · C no espera al Hub ni se desmarca (Hub Decisión 137 y 143): va por la cola del aparato con cid y creada.
+          grep -q 'p.elegir(e)' Alma/ProgresoVista.swift && grep -q 'UserDefaults.standard.set(d, forKey: Self.elegidasClave)' Alma/ProgresoVista.swift && ! grep -q 'p.aviso = e' Alma/ProgresoVista.swift || { echo "::error file=Alma/ProgresoVista.swift::Progreso: elegir va por ProgresoPedidos.elegir (guardada en el aparato hasta el ok, con cid y creada) y el error al decidir sale en la hoja, no en p.aviso."; exit 1; }
+          if grep -nE '\.prs\b|github\.com|Ver el cambio' Alma/ProgresoVista.swift; then
+            echo "::error file=Alma/ProgresoVista.swift::Progreso: los cambios de GitHub no se ven en la pantalla (Hub Decisión 143); van al reporte «Cambios por pedido» del Centro de mando."; exit 1
+          fi
 
+      # El inicio vivo (Hub Decisión 138): salir del inicio lo estaciona vivo y volver lo destapa sin cargar ni repetir la
+      # apertura. La lógica pura y lo que no se puede escribir: Navegador decide con InicioVivoReglas y nunca vuelve a cargar el
+      # inicio de cero si hay uno estacionado.
+      - name: Probar el inicio vivo
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/InicioVivoReglas.swift Pruebas/InicioVivo/main.swift -o /tmp/iniciovivo
+          /tmp/iniciovivo
+          grep -q 'InicioVivoReglas.decidir(' Alma/Navegador.swift && grep -q 'InicioVivoReglas.jsVolvio' Alma/Navegador.swift || { echo "::error file=Alma/Navegador.swift::La pestaña de Alma decide con InicioVivoReglas.decidir y al destapar el inicio le manda InicioVivoReglas.jsVolvio (Hub Decisión 138). No vuelvas a cargar el inicio de cero al volver."; exit 1; }
       # La isla con Alma en segundo plano (Juan, 16-dic-2026: «del lado izquierdo a Alma, pero Alma tiene que estar viva […] del
       # otro lado a los 4 fantásticos […] si están trabajando […] van girando, hacen un círculo»; tinta 35: el círculo del tamaño
       # de la roca, en su mismo lugar; tinta 34: en fila, nunca 2 y 2). Qué va en cada presentación, dónde va cada uno, el giro,
@@ -2648,6 +2702,12 @@ jobs:
             && [ "$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:1' Alma/Alma.entitlements)" = "P873UDT96V.com.spacioam.alma.compartido" ] \
             && [ "$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:0' TecladoAlma/TecladoAlma.entitlements)" = "P873UDT96V.com.spacioam.alma.compartido" ] \
             || { echo "::error::El llavero compartido: la app con su grupo de siempre primero y el compartido; el teclado, solo el compartido."; exit 1; }
+          # «Alma» en Compartir (CompartirAlma): va dentro de la app, es de Compartir y usa solo el llavero compartido.
+          COM="$APP/PlugIns/CompartirAlma.appex"
+          test -x "$COM/CompartirAlma" || { echo "::error::Alma.app no trae PlugIns/CompartirAlma.appex (Compartir a Notas)."; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$COM/Info.plist")" = "com.apple.share-services" ] \
+            && [ "$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:0' CompartirAlma/CompartirAlma.entitlements)" = "P873UDT96V.com.spacioam.alma.compartido" ] \
+            || { echo "::error::CompartirAlma.appex no es de Compartir o no tiene el llavero compartido."; exit 1; }
           [ "$(/usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$APP/Info.plist")" = "true" ] || { echo "::error::El Info.plist de Alma no trae NSSupportsLiveActivities."; exit 1; }
           # El App Clip de la Sala (ClipReglas.swift): dentro de la app en AppClips, con NSAppClip, sin ningún SDK pesado (ni en su
           # carpeta ni en lo que carga su binario) y bajo el tope (ClipReglas.topeMB, sin comprimir; esta compilación ya es solo arm64).
@@ -2787,6 +2847,7 @@ jobs:
             case "$(basename "$x")" in
               NotifAlma.appex) codesign --force --sign - --entitlements NotifAlma/NotifAlma.entitlements "$x" ;;
               TecladoAlma.appex) codesign --force --sign - --entitlements TecladoAlma/TecladoAlma.entitlements "$x" ;;
+              CompartirAlma.appex) codesign --force --sign - --entitlements CompartirAlma/CompartirAlma.entitlements "$x" ;;
               *) codesign --force --sign - "$x" ;;
             esac
           done
@@ -2806,12 +2867,25 @@ jobs:
               -exportPath build/export $AUTH > export.log 2>&1; }
           TECLADO=build/Alma.xcarchive/Products/Applications/Alma.app/PlugIns/TecladoAlma.appex
           if exportar; then EXPORTO=1; else EXPORTO=0; fi
+          # Lo mismo con «Compartir» (CompartirAlma, su App ID com.spacioam.alma.compartir): si Apple no deja, sube sin él.
+          COMPARTIR=build/Alma.xcarchive/Products/Applications/Alma.app/PlugIns/CompartirAlma.appex
+          if [ "$EXPORTO" = 0 ] && [ -d "$COMPARTIR" ] && grep -E 'error:|Error Domain|No profiles|rovisioning|App ID|entitlement' export.log | grep -qi 'compartir'; then
+            tail -60 export.log
+            MOTIVO="$(grep -E 'error:|Error Domain|No profiles|rovisioning|App ID|entitlement' export.log | sort -u | head -6 | tr '\n' ' ')"
+            echo "::warning::Compartir a Notas no se pudo firmar; esta versión sube sin él. Motivo: $MOTIVO"
+            echo "Compartir a Notas: NO se pudo firmar (sube sin él). Motivo de Apple: $MOTIVO" >> "$GITHUB_STEP_SUMMARY"
+            rm -rf "$COMPARTIR"
+            codesign --force --sign - --entitlements Alma/Alma.entitlements build/Alma.xcarchive/Products/Applications/Alma.app
+            if exportar; then EXPORTO=1; fi
+          fi
           if [ "$EXPORTO" = 0 ] && [ -d "$TECLADO" ] && grep -qiE 'teclado|keyboard|keychain' export.log; then
             tail -60 export.log
             MOTIVO="$(grep -E 'error:|Error Domain|No profiles|rovisioning|App ID|entitlement' export.log | sort -u | head -6 | tr '\n' ' ')"
             echo "::warning::El Teclado de Alma no se pudo firmar; esta versión sube sin él. Motivo: $MOTIVO"
             echo "Teclado de Alma: NO se pudo firmar (sube sin él). Motivo de Apple: $MOTIVO" >> "$GITHUB_STEP_SUMMARY"
             rm -rf "$TECLADO"
+            # Sin el grupo del llavero, «Compartir» diría «Guardada» y la app no podría leerla: tampoco va.
+            [ -d "$COMPARTIR" ] && rm -rf "$COMPARTIR" && echo "Compartir a Notas: esta versión sube sin él (usa el mismo llavero que el Teclado)." >> "$GITHUB_STEP_SUMMARY"
             /usr/libexec/PlistBuddy -c 'Delete :keychain-access-groups' Alma/Alma.entitlements || true
             codesign --force --sign - --entitlements Alma/Alma.entitlements build/Alma.xcarchive/Products/Applications/Alma.app
             if exportar; then EXPORTO=1; fi
@@ -2831,6 +2905,7 @@ jobs:
             tail -60 export.log
             [ -d "$CLIP" ] && echo "App Clip de la Sala: firmado y dentro de la versión." >> "$GITHUB_STEP_SUMMARY"
             [ -d "$TECLADO" ] && echo "Teclado de Alma: firmado y dentro de la versión." >> "$GITHUB_STEP_SUMMARY"
+            [ -d "$COMPARTIR" ] && echo "Compartir a Notas: firmado y dentro de la versión." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "Versión 1.0 (${{ github.run_number }}) enviada a TestFlight. Apple la procesa en 5–15 min (el paso «Apple la procesa» espera el resultado)." >> "$GITHUB_STEP_SUMMARY"
 
