@@ -19,8 +19,11 @@ final class Senal {
     /// del cambio, no de la señal (LlamadaContinua.corteDeCambio, guardia 5-dic-2026).
     private(set) var cambioRed: Date?
     private var interfaz: String?   // nil: todavía no llega la primera lectura (abrir la app no es un cambio)
-    /// La conexión es limitada (modo de datos bajos, o datos caros sin Wi-Fi): la señal de la isla baja a 1 (Hub Decisión 155).
+    /// La conexión es limitada (modo de datos bajos): la señal de la isla baja a 1 (Hub Decisión 155). Los datos del celular
+    /// solos no cuentan: iOS los marca «caros» siempre, aunque la señal sea buena.
     private(set) var limitada = false
+    /// Cuándo volvió el internet por última vez: la señal de la isla se ve en 2 hasta que está estable.
+    private(set) var volvioRed: Date?
     /// El último corte de la voz con internet (anotarCorte): un minuto después, la señal de la isla vuelve a subir.
     private(set) var ultimoCorte: Date?
 
@@ -32,7 +35,7 @@ final class Senal {
         monitor.pathUpdateHandler = { [weak self] p in
             let hay = p.status == .satisfied
             let i = !hay ? "" : p.usesInterfaceType(.wifi) ? "wifi" : p.usesInterfaceType(.cellular) ? "datos" : "otra"
-            let lim = hay && (p.isConstrained || (p.isExpensive && i != "wifi"))
+            let lim = hay && p.isConstrained
             DispatchQueue.main.async {
                 guard let self else { return }
                 let cambio = self.interfaz != nil && self.interfaz != i
@@ -43,6 +46,7 @@ final class Senal {
                 // la isla (IslaAparato) también quiere saber si cambió la red o si quedó limitada (Hub Decisión 155)
                 guard hay != self.hayRed else { if cambio || limCambio { NotificationCenter.default.post(name: Senal.cambio, object: nil) }; return }
                 self.hayRed = hay; self.buenaDesde = hay ? Date() : nil
+                if hay { self.volvioRed = Date() }
                 NotificationCenter.default.post(name: Senal.cambio, object: nil)
                 if hay { self.mandarPendientes() }
             }

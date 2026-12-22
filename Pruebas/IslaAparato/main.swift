@@ -10,14 +10,14 @@ func revisa(_ ok: Bool, _ que: String, linea: Int = #line) {
 }
 typealias R = IslaAparatoReglas
 
-revisa(R.senalNivel(hayRed: false, conCortes: false, limitada: false, recienCambio: false) == 0, "sin red: 0")
-revisa(R.senalNivel(hayRed: true, conCortes: true, limitada: false, recienCambio: true) == 1 && R.senalNivel(hayRed: true, conCortes: false, limitada: true, recienCambio: false) == 1, "con cortes o limitada: 1")
-revisa(R.senalNivel(hayRed: true, conCortes: false, limitada: false, recienCambio: true) == 2, "recién cambió de red: 2")
-revisa(R.senalNivel(hayRed: true, conCortes: false, limitada: false, recienCambio: false) == 3, "buena: 3")
+revisa(R.senalNivel(hayRed: false, conCortes: false, limitada: false, recienVolvio: false) == 0, "sin red: 0")
+revisa(R.senalNivel(hayRed: true, conCortes: true, limitada: false, recienVolvio: true) == 1 && R.senalNivel(hayRed: true, conCortes: false, limitada: true, recienVolvio: false) == 1, "con cortes o limitada: 1")
+revisa(R.senalNivel(hayRed: true, conCortes: false, limitada: false, recienVolvio: true) == 2, "recién volvió el internet: 2")
+revisa(R.senalNivel(hayRed: true, conCortes: false, limitada: false, recienVolvio: false) == 3, "buena: 3 (también con datos del celular: no son «limitada»)")
 
 let t0 = Date(timeIntervalSince1970: 1_000_000)
 revisa(R.reciente(t0, ahora: t0.addingTimeInterval(59), dura: R.corteSeg) && !R.reciente(t0, ahora: t0.addingTimeInterval(61), dura: R.corteSeg) && !R.reciente(nil, ahora: t0, dura: 60), "un corte cuenta un minuto")
-revisa(abs((R.faltan(t0, ahora: t0.addingTimeInterval(2), dura: R.cambioSeg) ?? -1) - 3) < 0.001 && R.faltan(t0, ahora: t0.addingTimeInterval(6), dura: R.cambioSeg) == nil, "un solo reloj: cuánto falta para que el cambio deje de ser reciente")
+revisa(abs((R.faltan(t0, ahora: t0.addingTimeInterval(2), dura: R.estableSeg) ?? -1) - 18) < 0.001 && R.faltan(t0, ahora: t0.addingTimeInterval(21), dura: R.estableSeg) == nil && R.estableSeg == 20, "un solo reloj: cuánto falta para que la señal quede estable (20 s, como RespaldoReglas.estable)")
 
 revisa(R.bateria(-1) == nil && R.bateria(.nan) == nil && R.bateria(0.844) == 84 && R.bateria(1) == 100 && R.bateria(0.005) == 1, "la batería en por ciento entero; sin dato, nil")
 let p = R.paquete(nivel: 0.84, cargando: false, senal: 3)

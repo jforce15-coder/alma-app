@@ -8,15 +8,19 @@ import Foundation
 enum IslaAparatoReglas {
     /// La función de la página que recibe el paquete (Hub js/alma-isla.js).
     static let funcion = "AlmaIsla.aparato"
-    /// Un corte en este último rato baja la señal a 1; un cambio de red en este rato, a 2 (en segundos).
+    /// Un corte de la voz en este último rato baja la señal a 1 (en segundos).
     static let corteSeg: TimeInterval = 60
-    static let cambioSeg: TimeInterval = 5
+    /// Al volver el internet, la señal se ve en 2 hasta que está estable: los mismos 20 s con que la voz de respaldo
+    /// devuelve la voz de siempre (RespaldoReglas.estable): una sola idea de «señal estable» (Consejo, 22-dic-2026).
+    static let estableSeg: TimeInterval = 20
 
-    /// 0 sin red · 1 con cortes en el último minuto o limitada · 2 recién cambió de red · 3 buena.
-    static func senalNivel(hayRed: Bool, conCortes: Bool, limitada: Bool, recienCambio: Bool) -> Int {
+    /// LA regla de la señal (la página solo la pinta): 0 sin red · 1 con cortes en el último minuto o en modo de datos
+    /// bajos · 2 recién volvió el internet (aún no estable) · 3 buena. Pasar de Wi-Fi a datos no quita barras: con datos
+    /// del celular la señal puede ser buena.
+    static func senalNivel(hayRed: Bool, conCortes: Bool, limitada: Bool, recienVolvio: Bool) -> Int {
         if !hayRed { return 0 }
         if conCortes || limitada { return 1 }
-        return recienCambio ? 2 : 3
+        return recienVolvio ? 2 : 3
     }
 
     /// ¿Pasó algo hace menos de `dura` segundos? (nil: nunca)
