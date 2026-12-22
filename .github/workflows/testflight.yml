@@ -68,6 +68,15 @@ jobs:
           MIN='2[7-9]'; [ "$SUBIR" = "true" ] || MIN='2[6-9]'
           xcodebuild -version | grep -q "^Xcode $MIN" || { echo "::error::Hace falta Xcode 27 o más nuevo (ITMS-90725)"; exit 1; }
 
+      # Piezas del Hub (PiezasTokens, RocaTokens). 22-dic-2026: un cambio de piezas.json o roca.json del Hub trababa todas
+      # las compilaciones de la app hasta copiarlo a mano; ahora la app lo toma sola al compilar, en un PR y al unir (lo que
+      # sube a TestFlight lleva las piezas del Hub de ese momento). La copia del repo queda de respaldo si el Hub no responde
+      # o si la forma de las piezas cambió: entonces avisa y compila con ella. Nunca tumba la compilación.
+      - name: Traer las piezas del Hub
+        env:
+          HUB_LECTURA: ${{ secrets.HUB_LECTURA }}
+        run: bash .github/piezas-del-hub.sh
+
       # Modo calle: el modelo del detector de «Alma» (sherpa-onnx KWS zipformer zh-en 3M, Apache-2.0). Se baja de la
       # versión publicada por sherpa-onnx y solo se usa si cada archivo coincide con su suma de comprobación.
       - name: Modelo del detector de «Alma» (Modo calle)
@@ -412,6 +421,7 @@ jobs:
           bajar() {   # $1 = ruta dentro del Hub
             if [ -n "$HUB_LECTURA" ] && curl -sfL -H "Authorization: Bearer $HUB_LECTURA" "https://raw.githubusercontent.com/jforce15-coder/Hub-Spacioam/main/$1" -o "/tmp/roca/$1"; then return 0; fi
             curl -sfL "https://raw.githubusercontent.com/jforce15-coder/Hub-Spacioam/main/$1" -o "/tmp/roca/$1" || curl -sfL "https://hub.spacioam.com/$1" -o "/tmp/roca/$1"
+            [ -s "/tmp/roca/$1" ]   # que llegó (en revisar-local.py, sin curl, cae al aviso)
           }
           if bajar ds/tokens/roca.json && bajar tools/roca-generar.js; then
             node /tmp/roca/tools/roca-generar.js --revisar --swift Alma/RocaTokens.swift
@@ -1091,7 +1101,8 @@ jobs:
       # el área de fotos, en la isla, en Pendientes: exactamente los mismos en todas las pantallas»). A Los 4 se los dibuja solo
       # con su pieza (PiezaLos4, PildoraLos4; en la isla ChispaIsla): nada de Circle de su color, PuntoQueLate ni el ícono de
       # destellos (revisar-local.py --piezas, con dobles). La escala común, los 6 estados y la roca en la escala son lógica
-      # pura (PiezasReglas) y PiezasTokens sale de ds/tokens/piezas.json del Hub (se compara con el de main del Hub).
+      # pura (PiezasReglas) y PiezasTokens sale de ds/tokens/piezas.json del Hub (lo genera «Traer las piezas del Hub»;
+      # aquí se comprueba que quedó igual al de main del Hub).
       - name: Probar las piezas
         if: env.SUBIR != 'true'
         env:
@@ -1104,6 +1115,7 @@ jobs:
           bajar() {   # $1 = ruta dentro del Hub
             if [ -n "$HUB_LECTURA" ] && curl -sfL -H "Authorization: Bearer $HUB_LECTURA" "https://raw.githubusercontent.com/jforce15-coder/Hub-Spacioam/main/$1" -o "/tmp/piezas-hub/$1"; then return 0; fi
             curl -sfL "https://raw.githubusercontent.com/jforce15-coder/Hub-Spacioam/main/$1" -o "/tmp/piezas-hub/$1" || curl -sfL "https://hub.spacioam.com/$1" -o "/tmp/piezas-hub/$1"
+            [ -s "/tmp/piezas-hub/$1" ]   # que llegó (en revisar-local.py, sin curl, cae al aviso)
           }
           if bajar ds/tokens/piezas.json && bajar tools/piezas-generar.js; then
             node /tmp/piezas-hub/tools/piezas-generar.js --revisar --swift Alma/Piezas/PiezasTokens.swift
