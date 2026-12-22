@@ -145,9 +145,9 @@ revisa(NotifPush.destinoJS(.pendiente("x'y"), texto: "") == "" && NotifPush.dest
        "con un id raro no se arma nada (ni siquiera la vuelta al inicio)")
 
 // Hub Decisión 150: el toque lleva lo que decía la notificación, para verlo ya.
-let largo = "El técnico terminó. " + String(repeating: "Dejó todo en orden y ", count: 20)
-revisa(NotifPush.previo(["previo": NotifPush.paraVer(titulo: "Facturas", texto: largo, lineas: ["Pedido: botón"])])
-       == NotifPush.Previo(titulo: "Facturas", texto: largo.trimmingCharacters(in: .whitespacesAndNewlines), lineas: ["Pedido: botón"]),
+let entero = "El técnico terminó. " + String(repeating: "Dejó todo en orden y ", count: 20)
+revisa(NotifPush.previo(["previo": NotifPush.paraVer(titulo: "Facturas", texto: entero, lineas: ["Pedido: botón"])])
+       == NotifPush.Previo(titulo: "Facturas", texto: entero.trimmingCharacters(in: .whitespacesAndNewlines), lineas: ["Pedido: botón"]),
        "el título, el texto entero y las líneas son los del aviso")
 revisa(NotifPush.previo([:]) == nil && NotifPush.previo(["previo": NotifPush.paraVer(titulo: "", texto: "  ", lineas: [])]) == nil,
        "sin vista previa no va nada: lo trae el Hub")
