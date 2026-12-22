@@ -60,7 +60,7 @@ func segundos(_ u: URL) -> Double? {
     var i = 12, porSegundo = 48000 * 2
     while i + 8 <= d.count {
         let id = String(data: d.subdata(in: i..<(i + 4)), encoding: .ascii) ?? "", n = u32(i + 4)
-        if id == "fmt ", i + 16 <= d.count { porSegundo = u32(i + 16) }   // byte rate del WAV
+        if id == "fmt ", i + 20 <= d.count { porSegundo = u32(i + 16) }   // byte rate del WAV
         if id == "data" { return Double(n) / Double(porSegundo > 0 ? porSegundo : 48000 * 2) }
         i += 8 + n + (n & 1)
     }
