@@ -592,6 +592,16 @@ jobs:
           xcrun swiftc Alma/OrdenarReglas.swift Alma/CategoriasReglas.swift Pruebas/Categorias/main.swift -o /tmp/categorias
           /tmp/categorias
 
+      # Más categorías propuestas (Hub specs/2026-12-17-ordenar-por-carpetas, T2): Viajes, Fotos artísticas y Personas por sus
+      # caras. Se suman sin sacar la foto de la suya; el lugar no se guarda ni se nombra con internet.
+      - name: Probar Categorías propuestas
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'URLSession|CLGeocoder|MKLocalSearch|MKReverseGeocod|UserDefaults|FileManager|print\(' Alma/CategoriasPropuestasReglas.swift; then echo "::error file=Alma/CategoriasPropuestasReglas.swift::Las categorías propuestas se calculan en el teléfono: dónde es casa ni el lugar de una foto se guardan, se escriben ni salen."; exit 1; fi
+          grep -q 'ademas: CategoriasPropuestasReglas.ademas(fotos), propuestas: CategoriasPropuestasReglas.todas' Alma/CategoriasGuardadas.swift || { echo "::error file=Alma/CategoriasGuardadas.swift::Al meter las fotos se suman las categorías propuestas (CategoriasPropuestasReglas.ademas)."; exit 1; }
+          xcrun swiftc Alma/OrdenarReglas.swift Alma/CategoriasReglas.swift Alma/CategoriasPropuestasReglas.swift Pruebas/CategoriasPropuestas/main.swift -o /tmp/categoriaspropuestas
+          /tmp/categoriaspropuestas
+
       # Órdenes de voz de Ordenar (Hub specs/2026-12-17-ordenar-por-carpetas, T1; Juan, 17-dic-2026: «con su voz va a poder
       # decir: la carpeta de trabajo le quiero llamar Spacio AM…»). Se entiende en el teléfono, sin modelo; el cambio entra por
       # la única puerta (CategoriasGuardadas.cambiar) y nunca borra. Ordenar usa la Alma oficial (RocaAlma tal cual; Hub #1846

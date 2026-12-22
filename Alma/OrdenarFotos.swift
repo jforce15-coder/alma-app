@@ -452,6 +452,7 @@ final class OrdenarFotos: ObservableObject {
             f.pesoExacto = real != nil
             f.esVideo = a.mediaType == .video
             f.duracion = a.duration
+            f.lugar = a.location.map { R.lugar(lat: $0.coordinate.latitude, lng: $0.coordinate.longitude) }
             f.esCaptura = a.mediaSubtypes.contains(.photoScreenshot)
             f.esLive = a.mediaSubtypes.contains(.photoLive)
             f.esFavorita = a.isFavorite
