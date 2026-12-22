@@ -1343,6 +1343,23 @@ jobs:
           grep -q 'CompraBotones' Alma/TeToca.swift || { echo "::error file=Alma/TeToca.swift::Aprobar compra necesita sus botones Sí · No (CompraBotones)"; exit 1; }
           if grep -nE 'print\(|NSLog|os_log|Logger' Alma/TarjetaReglas.swift; then echo "::error file=Alma/TarjetaReglas.swift::la Tarjeta de Alma no escribe en el registro"; exit 1; fi
 
+      # Tu tarjeta en este iPhone (Hub Decisión 071, enmienda; Juan, 22-dic-2026: «una sección en settings en donde tengamos una
+      # tarjeta y podamos subirla tomándole fotos»). Vive solo en el llavero de este aparato, cada lectura pide Face ID, la lee
+      # solo la pestaña con la compra que autorizó el Hub, y ni la tarjeta ni su foto salen del teléfono ni quedan en un registro.
+      - name: Probar tu tarjeta en este iPhone
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/TarjetaTelefonoReglas.swift Alma/TarjetaReglas.swift Alma/SesionesReglas.swift Pruebas/TarjetaTelefono/main.swift -o /tmp/tarjeta-telefono
+          /tmp/tarjeta-telefono
+          f=Alma/TarjetaTelefono.swift
+          grep -q 'kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, .biometryCurrentSet' $f && grep -q 'kSecAttrSynchronizable as String: false' $f || { echo "::error file=$f::la tarjeta va en el llavero de este aparato, con Face ID en cada lectura y sin iCloud"; exit 1; }
+          if grep -nE 'touchIDAuthenticationAllowableReuseDuration|devicePasscode|userPresence' $f; then echo "::error file=$f::cada pago pide Face ID: sin reutilizar el anterior y sin aceptar solo el código"; exit 1; fi
+          if grep -nE 'print\(|NSLog|os_log|Logger|anotar\(|URLSession|URLRequest|write\(to|FileManager|UIPasteboard|jpegData|pngData|UIImageWriteToSavedPhotosAlbum|PHPhotoLibrary|capturePhoto' Alma/TarjetaTelefono.swift Alma/TarjetaTelefonoReglas.swift Alma/TarjetaTelefonoVista.swift; then echo "::error file=$f::la tarjeta y su foto no salen del teléfono, no se guardan en archivos ni en Fotos y no van al registro"; exit 1; fi
+          otros=$(grep -rlE 'TarjetaTelefono\.shared\.leer\(' Alma Clubs | grep -v '^Alma/SesionAgente.swift$' || true)
+          [ -z "$otros" ] || { echo "::error::solo PestanaAgente.llenarTarjeta lee la tarjeta del aparato (y siempre con la compra autorizada): $otros"; exit 1; }
+          [ "$(grep -c 'TarjetaReglas.noPuede(permiso, url:' Alma/SesionAgente.swift)" = "2" ] || { echo "::error file=Alma/SesionAgente.swift::el sitio, https y el tiempo se miran antes de empezar y otra vez justo antes de escribir (TarjetaReglas.noPuede)"; exit 1; }
+          grep -q 'b\["tarjeta_local"\] = true' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::el latido solo dice que hay una tarjeta (true), nunca cuál"; exit 1; }
+
       # Actividades en vivo (Juan, 14-dic-2026; Hub «Isla › Avisos del día» T2): Alma en la isla del iPhone y en la pantalla
       # bloqueada con la app cerrada (Los 4 con «Te toca» y su alerta, la llamada, el Moment, la música, Jam Studio y la
       # limpieza). Lógica pura y lo que no se puede escribir: solo IslaActividades.swift empieza, cambia o termina una; nada

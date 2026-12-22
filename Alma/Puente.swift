@@ -45,6 +45,7 @@ import WebKit
 ///                                               desde el 11-dic-2026 el Hub abre Wearables con id "estabilizador" si la app dice estabWear
 ///   { accion: "dispositivos", id? }          → abre Wearables: el anillo, los lentes y los audífonos (Wearables.swift); con id, ese
 ///   { accion: "tarjetas" }                   → abre Tarjetas de clubes (TarjetasClub.swift)
+///   { accion: "tarjetaAlma", que: "abrir" | "estado" } → «Tu tarjeta» (TarjetaTelefonoVista.swift) → AlmaTuTarjeta.evento(estado, sin el número)
 ///   { accion: "alice" }                      → abre el Modo Alice: traducción en vivo al oído (ModoAliceVista.swift, Hub #988)
 ///   { accion: "alice", que, destino? }       → el Modo Alice en línea, dentro del inicio (AliceEnLinea.swift; la app avisa
 ///                                              aliceEnLinea): encender · apagar · pausa · destino · estado · lista · ajustes
@@ -113,6 +114,10 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         NotificationCenter.default.addObserver(forName: Temporizadores.cambio, object: nil, queue: .main) { [weak self] n in
             guard let e = n.object as? [String: Any] else { return }
             self?.responder(TemporizadorReglas.funcionPagina, [e], seguro: true)
+        }
+        // Se guardó, se cambió o se quitó «Tu tarjeta» (TarjetaTelefono.swift): la fila de Ajustes, al día.
+        NotificationCenter.default.addObserver(forName: TarjetaTelefono.cambio, object: nil, queue: .main) { [weak self] _ in
+            self?.responder("AlmaTuTarjeta.evento", [TarjetaTelefonoReglas.paraPagina(TarjetaTelefono.shared.resumen)], seguro: true)
         }
         _ = Temporizadores.shared   // despierta: revisa los que terminaron y retoma el reloj
         // Gestos con la mano (GestosMano.swift): mientras dura el pellizco la roca escucha (SANav.escuchar, la misma de «escuchando»)
@@ -215,6 +220,11 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             NotificationCenter.default.post(name: .abrirWearables, object: d["id"] as? String)
         case "tarjetas":   // Ajustes → «Tarjetas de clubes» (TarjetasClub.swift): pantalla nativa, guardadas solo en este iPhone
             NotificationCenter.default.post(name: .abrirTarjetasClub, object: nil)
+        case "tarjetaAlma":   // Ajustes → Tarjeta de Alma → «Tu tarjeta» (TarjetaTelefonoVista.swift, Hub Decisión 071): { que: "abrir" | "estado" }
+            // → AlmaTuTarjeta.evento({ hay, nombre: "Visa •••• 4242", vence, vencida }); solo la página principal, nunca un iframe
+            guard m.frameInfo.isMainFrame else { return }
+            if (d["que"] as? String) == "abrir" { NotificationCenter.default.post(name: .abrirTarjetaTelefono, object: nil) }
+            responder("AlmaTuTarjeta.evento", [TarjetaTelefonoReglas.paraPagina(TarjetaTelefono.shared.resumen)], seguro: true)
         case "alice":   // Ajustes → Voz y modos → «Modo Alice» (ModoAlice.swift, Hub #988): la traducción en vivo al oído, pantalla nativa
             let p = AliceReglas.pedidoWeb(d)
             if p == .pantalla { NotificationCenter.default.post(name: .abrirAlice, object: nil); return }

@@ -76,6 +76,28 @@ do {
     revisa(R.script.contains("__almaTarjeta") && R.script.contains("password") && !R.script.contains("console."), "el JavaScript salta las contraseñas y no escribe en la consola")
 }
 
+// La compra autorizada: de dónde sale la tarjeta, el sitio, https y el tiempo
+do {
+    let ok: [String: Any] = ["local": true, "sitio": "campero.com", "usd": 14, "segundos": 600]
+    revisa(R.origen(ok, ahora: hoy) == .telefono && R.origen(["local": true, "no": "No hay compra."], ahora: hoy) == .ninguna("No hay compra."), "la del aparato solo si el Hub no dijo que no")
+    revisa(R.origen(["tarjeta": buena], ahora: hoy) == .hub(R.Tarjeta(numero: "4111111111111111", mes: 7, anio: 2029, cvc: "123")) && R.origen([:], ahora: hoy) == .ninguna(R.sinTarjeta), "la del Hub, o ninguna")
+    let p = R.permiso(ok, ahora: hoy)
+    revisa(p == R.Permiso(sitio: "campero.com", usd: 14, hasta: hoy.addingTimeInterval(600)), "la compra: sitio, monto y hasta cuándo")
+    for (k, v) in [("sitio", ""), ("sitio", "com.gt"), ("sitio", "co.uk"), ("sitio", "campero"), ("usd", 0), ("segundos", 0), ("segundos", 99999)] as [(String, Any)] {
+        var malo = ok; malo[k] = v
+        revisa(R.permiso(malo, ahora: hoy) == nil, "sin compra completa no se llena (\(k): «\(v)»)")
+    }
+    if let p {
+        let u = { (s: String) in URL(string: s) }
+        revisa(R.noPuede(p, url: u("https://www.campero.com/pago"), ahora: hoy) == nil && R.noPuede(p, url: u("https://campero.com"), ahora: hoy) == nil, "en su sitio, sí")
+        for s in ["http://www.campero.com/pago", "https://campero.com.evil.test/", "https://micampero.com/", "https://evil.test/?campero.com", "https://campero.com@evil.test/", "about:blank"] {
+            revisa(R.noPuede(p, url: u(s), ahora: hoy) == R.otroSitio, "fuera de su sitio o sin https, no: " + s)
+        }
+        revisa(R.noPuede(p, url: nil, ahora: hoy) == R.otroSitio && R.noPuede(p, url: u("https://campero.com"), ahora: hoy.addingTimeInterval(601)) == R.venceCompra, "sin dirección o vencida, no")
+    }
+    revisa(R.hayCampos([P(i: 1, ac: "cc-number"), P(i: 2, ac: "cc-exp"), P(i: 3, ac: "cc-csc")]) && !R.hayCampos([P(i: 1, ac: "cc-number"), P(i: 2, ac: "cc-exp")]), "sin todos los campos no se pide Face ID")
+}
+
 // «Aprobar compra»
 do {
     let c = TeTocaReglas.compra(["que": "Comida de Pollo Campero", "sitio": "campero.com", "monto": 14, "moneda": "USD", "tarjeta": true])

@@ -281,16 +281,43 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
 
     static let sinRespuesta: [String: Any] = ["ok": false, "error": "La página no contestó (quizá está cargando). No pude confirmar el resultado."]
 
-    /// La Tarjeta de Alma: cuenta los campos (sin leer valores), arma el plan (TarjetaReglas.plan) y los llena; o entera o
-    /// nada. La tarjeta solo vive en esta llamada: no se guarda ni se anota.
+    /// La Tarjeta de Alma: solo con la compra que autorizó el Hub, en su sitio y a tiempo (TarjetaReglas.noPuede, antes de
+    /// empezar y otra vez justo antes de escribir). Si es la de este aparato, primero mira que estén los campos y después pide
+    /// Face ID. La tarjeta solo vive en esta llamada: no se guarda ni se anota.
     private func llenarTarjeta(_ datos: [String: Any], pagar: Bool, _ vivo: @escaping () -> Bool, _ fin: @escaping ([String: Any]) -> Void) {
-        let (t, no) = TarjetaReglas.tarjeta(datos)
-        guard let t else { fin(["ok": false, "error": no ?? TarjetaReglas.sinTarjeta]); return }
+        let no = { (motivo: String) in fin(["ok": false, "error": motivo]) }
+        let origen = TarjetaReglas.origen(datos)
+        if case .ninguna(let motivo) = origen { no(motivo); return }
+        guard let permiso = TarjetaReglas.permiso(datos) else { no(TarjetaReglas.sinPermiso); return }
+        if let motivo = TarjetaReglas.noPuede(permiso, url: web.url) { no(motivo); return }
+        switch origen {
+        case .ninguna: return
+        case .hub(let t): escribirTarjeta(t, permiso, pagar: pagar, vivo, fin)
+        case .telefono:
+            js("tarjeta_campos", [:]) { [weak self] r in
+                guard self != nil, vivo() else { return }
+                guard TarjetaReglas.hayCampos(PestanaAgente.pistas(r)) else { no(TarjetaReglas.sinCampos); return }
+                TarjetaTelefono.shared.leer(permiso) { [weak self] t, motivo in
+                    guard let self, vivo() else { return }
+                    guard let t else { no(motivo ?? TarjetaTelefonoReglas.noConfirmo); return }
+                    self.escribirTarjeta(t, permiso, pagar: pagar, vivo, fin)
+                }
+            }
+        }
+    }
+
+    private static func pistas(_ r: [String: Any]?) -> [TarjetaReglas.Pista] {
+        ((r?["campos"] as? [[String: Any]]) ?? []).map(TarjetaReglas.pista)
+    }
+
+    /// Cuenta los campos (sin leer valores), arma el plan (TarjetaReglas.plan) y los llena; o entera o nada.
+    private func escribirTarjeta(_ t: TarjetaReglas.Tarjeta, _ permiso: TarjetaReglas.Permiso, pagar: Bool, _ vivo: @escaping () -> Bool, _ fin: @escaping ([String: Any]) -> Void) {
         js("tarjeta_campos", [:]) { [weak self] r in
             guard let self, vivo() else { return }
-            let pistas = ((r?["campos"] as? [[String: Any]]) ?? []).map(TarjetaReglas.pista)
-            guard let plan = TarjetaReglas.plan(pistas, t) else { fin(["ok": false, "error": TarjetaReglas.sinCampos]); return }
-            self.js("tarjeta_llenar", ["valores": plan.map { ["i": $0.i, "v": $0.v] as [String: Any] }, "pagar": pagar]) { r2 in
+            guard TarjetaReglas.puede(privada: self.privada?.rawValue) else { fin(["te_toca": true]); return }
+            if let motivo = TarjetaReglas.noPuede(permiso, url: self.web.url) { fin(["ok": false, "error": motivo]); return }
+            guard let plan = TarjetaReglas.plan(PestanaAgente.pistas(r), t) else { fin(["ok": false, "error": TarjetaReglas.sinCampos]); return }
+            self.js("tarjeta_llenar", ["valores": plan.map { ["i": $0.i, "v": $0.v] as [String: Any] }, "pagar": pagar, "sitio": permiso.sitio]) { r2 in
                 fin(r2 ?? ["ok": false, "error": "La página no contestó al llenar la tarjeta."])
             }
         }
@@ -839,7 +866,8 @@ final class SesionesAgentes: ObservableObject {
 
     private func latir() {
         guard SesionesReglas.late(vida), !latiendo else { programar(cada); return }
-        let b: [String: Any] = ["op": "latido", "aparato": aparato.rawValue, "version": SesionesAgentes.version, "seguro": seguro, "bandeja": Bandeja.shared.archivos.count]
+        var b: [String: Any] = ["op": "latido", "aparato": aparato.rawValue, "version": SesionesAgentes.version, "seguro": seguro, "bandeja": Bandeja.shared.archivos.count]
+        if TarjetaTelefono.shared.sirve { b["tarjeta_local"] = true }   // solo que hay una aquí: nunca cuál (Hub Decisión 071)
         latiendo = true
         hub(b) { [weak self] j in
             guard let self else { return }

@@ -177,6 +177,7 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirGuiaCamino)) { _ in abrirGuiaCamino() }
             .background { Color.clear.sheet(isPresented: $tarjetasClub) { TarjetasClubVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirTarjetasClub)) { _ in llamadaOculta = true; tarjetasClub = true }
+            .modifier(TarjetaTelefonoHoja { llamadaOculta = true })   // Ajustes → Tarjeta de Alma → «Tu tarjeta» (Hub Decisión 071)
             .background { Color.clear.sheet(isPresented: $vocesLocales) { VocesLocalesVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirVocesLocales)) { _ in vocesLocales = true }
             .background { Color.clear.fullScreenCover(isPresented: $creator) { CreatorVista() } }

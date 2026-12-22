@@ -295,7 +295,7 @@ enum SesionesReglas {
         case "descargar": return 190
         case "adjuntar": return 75
         case "bandeja": return 5
-        case "tarjeta": return 30
+        case "tarjeta": return 60   // cabe Face ID (TarjetaTelefonoReglas.topeFaceID) y tres respuestas de la página
         default: return 45
         }
     }
