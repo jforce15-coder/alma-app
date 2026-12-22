@@ -165,7 +165,7 @@ struct Dato: View {
                     .font(Tema.letra(TemaReglas.nota, .seminegrita)).foregroundStyle(Isla.acento(e.teToca ? ActividadReglas.coral : e.color))
                     .lineLimit(1).minimumScaleFactor(0.8)
             } else {
-                Text(ProgresoReglas.marcador(hechos: e.hechos, total: e.total, tramite: ProgresoReglas.esTramite(e))).font(.system(size: 13, weight: .semibold).monospacedDigit())
+                Text(ProgresoReglas.marcador(hechos: e.hechos, total: e.total, tramite: ProgresoReglas.actividadDeTramite(e))).font(.system(size: 13, weight: .semibold).monospacedDigit())
                     .foregroundStyle(Isla.acento(e.teToca ? ActividadReglas.coral : e.color))
                     .contentTransition(.numericText())
             }
@@ -277,7 +277,7 @@ struct Abajo: View {
         case .progreso:
             // Un trámite (Hub Decisión 124): tocar abre la hoja con todos sus pasos.
             if ProgresoReglas.atorado(e) { return "Ver qué se atoró" }
-            return ProgresoReglas.esTramite(e) ? "Ver sus pasos" : "Ver su línea de tiempo"
+            return ProgresoReglas.actividadDeTramite(e) ? "Ver sus pasos" : "Ver su línea de tiempo"
         }
     }
 }
@@ -540,10 +540,11 @@ struct TramiteIsla: View {
                     switch q {
                     case .hecho(let r): ChispaIsla(i: r, radio: 2.2, trabaja: false)
                     case .ahora(let r): ChispaIsla(i: r, radio: 3.6, trabaja: true)
-                    case .teToca: Circle().fill(Isla.color(ProgresoReglas.lila)).frame(width: 7, height: 7)
+                    // Sobre la isla negra, el lila y el rojo van con su acento (contraste de 3:1 o más), como el número chico.
+                    case .teToca: Circle().fill(Isla.acento(ProgresoReglas.lila)).frame(width: 7, height: 7)
                     case .atorado:
-                        Circle().fill(Isla.color(ProgresoReglas.rojo)).frame(width: 7, height: 7)
-                            .overlay(Circle().stroke(Isla.color(ProgresoReglas.rojo), lineWidth: 1).frame(width: 11, height: 11))
+                        Circle().fill(Isla.acento(ProgresoReglas.rojo)).frame(width: 7, height: 7)
+                            .overlay(Circle().stroke(Isla.acento(ProgresoReglas.rojo), lineWidth: 1).frame(width: 11, height: 11))
                     case .futuro(let r): Circle().stroke(Isla.color(LosCuatroIsla.colores[r]).opacity(0.45), lineWidth: 1.2).frame(width: 6, height: 6)
                     }
                 }

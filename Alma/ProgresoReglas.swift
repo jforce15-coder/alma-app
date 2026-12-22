@@ -100,8 +100,10 @@ enum ProgresoReglas {
 
     /// Juan eligió la A · píldora y, al tocarla, todos los pasos con el MISMO estilo de la línea de Progreso: un punto por
     /// paso (no los 7 de un pedido), el mini universo del de Los 4 que lo hace, el que trabaja grande, lila = te toca a ti,
-    /// rojo = atorado, aro tenue = por venir. El estado y el rol de cada paso los decide el Hub (tramiteVista_ y
-    /// tramitePasoRol_); aquí solo se lee y se decide qué punto va cómo (puntosTramite, la única).
+    /// rojo = atorado, aro tenue = por venir. El estado, el rol y cuál trabaja ahora los decide el Hub
+    /// (tramiteVista_, tramitePasoRol_ y progresoTramiteTrabaja_); aquí solo se leen. Este lector vive aquí y no en
+    /// TramiteReglas porque la extensión de la isla compila ProgresoReglas y no TramiteReglas; lo que solo usa la app
+    /// (abrir la página, «Ya lo hice», el texto del estado) sigue en TramiteReglas.
     struct PasoTramite: Equatable {
         var t: String
         /// los4 · te_toca · listo · atorado
@@ -110,6 +112,8 @@ enum ProgresoReglas {
         /// El de Los 4 que lo hace (índice: rolIndice).
         var rol: Int
         var porque: String
+        /// El que trabaja ahora (lo marca el Hub).
+        var trabaja: Bool = false
     }
     struct Tramite: Equatable {
         var pedido: String
@@ -118,7 +122,8 @@ enum ProgresoReglas {
         var teToca: Int? = nil
         var abrir: String = ""
     }
-    /// Un paso en la Actividad en vivo: una letra (l listo · 4 Los 4 · t te toca · a atorado) y el rol. Sin texto: la
+    /// Un paso en la Actividad en vivo: una letra (l listo · w trabaja ahora · 4 Los 4 por venir · t te toca · a atorado)
+    /// y el rol. Sin texto: la
     /// Actividad pesa poco (4 KB de Apple).
     struct PasoIsla: Codable, Hashable {
         var e: String
@@ -128,6 +133,8 @@ enum ProgresoReglas {
     /// El rojo de «Atorado» y el lila de «Te toca a ti» (los de alma/progreso.html: --mal y --lila).
     static let rojo: UInt32 = 0xB03A2E
     static let lila: UInt32 = 0x5E4B8B
+    /// El verde de «Listo» (--ok).
+    static let ok: UInt32 = 0x3D6B52
     static let letraDe = ["listo": "l", "los4": "4", "te_toca": "t", "atorado": "a"]
 
     enum PuntoTramite: Equatable {
@@ -142,30 +149,22 @@ enum ProgresoReglas {
         /// Por venir: aro tenue del color de quien lo hará.
         case futuro(Int)
     }
-    /// LA FUNCIÓN ÚNICA de la línea del trámite (la isla, la Actividad y la pantalla). El primero que tienen Los 4 trabaja,
-    /// salvo que antes haya un «te toca» o un atorado: entonces nadie trabaja y lo que sigue espera (como la página).
+    /// LA FUNCIÓN ÚNICA que pasa la línea del trámite a puntos (la isla, la Actividad y la pantalla). Cuál trabaja lo dice
+    /// el Hub con la letra «w»: aquí no se calcula.
     static func puntosTramite(_ p: [PasoIsla]) -> [PuntoTramite] {
-        var trabaja = false, parado = false
-        return p.prefix(pasosIslaMax * 2).map { x in
+        p.map { x in
             let r = max(0, min(3, x.r))
             switch x.e {
             case "l": return .hecho(r)
-            case "t": parado = true; return .teToca
-            case "a": parado = true; return .atorado
-            default:
-                if !trabaja && !parado { trabaja = true; return .ahora(r) }
-                return .futuro(r)
+            case "w": return .ahora(r)
+            case "t": return .teToca
+            case "a": return .atorado
+            default: return .futuro(r)
             }
         }
     }
     /// Los pasos de la hoja, en la forma de la isla (para dibujarlos con la misma función).
-    static func pasosIsla(_ t: Tramite) -> [PasoIsla] { t.pasos.map { PasoIsla(e: letraDe[$0.estado] ?? "4", r: $0.rol) } }
-    /// «Ya lo hice» de un paso del trámite: la misma acción del aviso y de la app (Hub cuatro · tramite_ya).
-    static func cuerpoTramiteYa(_ t: Tramite) -> [String: Any]? {
-        guard let i = t.teToca, !t.pedido.isEmpty else { return nil }
-        let ya: [String: Any] = ["pedido": t.pedido, "paso": i]
-        return ["action": "cuatro", "tramite_ya": ya]
-    }
+    static func pasosIsla(_ t: Tramite) -> [PasoIsla] { t.pasos.map { PasoIsla(e: $0.trabaja ? "w" : letraDe[$0.estado] ?? "4", r: $0.rol) } }
     /// El número chico de la isla: «3/7» en un pedido, «2/5» en un trámite (sus pasos de verdad).
     static func marcador(hechos: Int, total: Int, tramite: Bool) -> String {
         guard tramite, total > 0 else { return "\(min(7, hechos + 1))/7" }
@@ -176,13 +175,15 @@ enum ProgresoReglas {
         guard let it = e.progreso?.actual, !(it.pasos ?? []).isEmpty else { return false }
         return it.tono == "detenido"
     }
-    static func esTramite(_ e: ActividadReglas.Estado) -> Bool { !(e.progreso?.actual?.pasos ?? []).isEmpty }
+    static func actividadDeTramite(_ e: ActividadReglas.Estado) -> Bool { !(e.progreso?.actual?.pasos ?? []).isEmpty }
     static func tramite(_ d: [String: Any]?) -> Tramite? {
         guard let d, !texto(d, "pedido").isEmpty else { return nil }
-        let ps: [PasoTramite] = (d["pasos"] as? [[String: Any]] ?? []).prefix(10).compactMap { x in
+        // Todos los pasos (el Hub guarda como mucho 10) y en su lugar: un estado que no se conoce va como «Los 4», así el
+        // índice del paso que te toca sigue siendo el del Hub.
+        let ps: [PasoTramite] = (d["pasos"] as? [[String: Any]] ?? []).map { x in
             let e = texto(x, "estado")
-            guard letraDe[e] != nil else { return nil }
-            return PasoTramite(t: texto(x, "t"), estado: e, previo: x["previo"] as? Bool ?? false, rol: rolIndice(texto(x, "rol")), porque: texto(x, "porque"))
+            return PasoTramite(t: texto(x, "t"), estado: letraDe[e] != nil ? e : "los4", previo: x["previo"] as? Bool ?? false,
+                               rol: rolIndice(texto(x, "rol")), porque: texto(x, "porque"), trabaja: x["trabaja"] as? Bool ?? false)
         }
         guard !ps.isEmpty else { return nil }
         var tt: Int? = nil, abrir = ""
@@ -277,7 +278,7 @@ enum ProgresoReglas {
         let fij: [Fijado] = (j["fijados"] as? [[String: Any]] ?? []).compactMap { f in
             guard let e = etapa(f["etapa"] as? [String: Any]), !texto(f, "id").isEmpty else { return nil }
             let ps: [PasoIsla] = (f["pasos"] as? [[String: Any]] ?? []).compactMap { x in
-                let le = texto(x, "e"); return ["l", "4", "t", "a"].contains(le) ? PasoIsla(e: le, r: rolIndice(texto(x, "r"))) : nil
+                let le = texto(x, "e"); return ["l", "w", "4", "t", "a"].contains(le) ? PasoIsla(e: le, r: rolIndice(texto(x, "r"))) : nil
             }
             return Fijado(id: texto(f, "id"), corto: texto(f, "corto"), etapa: e, quitarEn: fecha(numero(f, "quitar_en")),
                           pasos: Array(ps.prefix(pasosIslaMax)), hechos: Int(numero(f, "hechos")), total: Int(numero(f, "total")))

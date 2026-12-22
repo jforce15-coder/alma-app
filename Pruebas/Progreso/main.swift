@@ -195,9 +195,9 @@ do {
 // pasos con el mismo estilo de Progreso).
 do {
     let pi = { (e: String, r: Int) in P.PasoIsla(e: e, r: r) }
-    revisa(P.puntosTramite([pi("l", 1), pi("l", 2), pi("4", 3), pi("4", 0), pi("t", 2)]) == [.hecho(1), .hecho(2), .ahora(3), .futuro(0), .teToca], "la línea: listos chicos, el primero de Los 4 trabaja, los demás por venir y lila el tuyo")
-    revisa(P.puntosTramite([pi("l", 1), pi("a", 2), pi("4", 2), pi("4", 0)]) == [.hecho(1), .atorado, .futuro(2), .futuro(0)], "tras un atorado nadie trabaja: rojo y lo que sigue espera")
-    revisa(P.puntosTramite([pi("4", 9)]) == [.ahora(3)], "un rol fuera de rango se queda dentro de Los 4")
+    revisa(P.puntosTramite([pi("l", 1), pi("l", 2), pi("w", 3), pi("4", 0), pi("t", 2)]) == [.hecho(1), .hecho(2), .ahora(3), .futuro(0), .teToca], "la línea: listos chicos, el que el Hub marca trabaja, los demás por venir y lila el tuyo")
+    revisa(P.puntosTramite([pi("l", 1), pi("a", 2), pi("4", 2), pi("4", 0)]) == [.hecho(1), .atorado, .futuro(2), .futuro(0)], "atorado en rojo y, sin «w», nadie trabaja")
+    revisa(P.puntosTramite([pi("w", 9)]) == [.ahora(3)], "un rol fuera de rango se queda dentro de Los 4")
     let tj: [String: Any] = [
         "ok": true, "linea": ["recibido"], "etapas": [] as [[String: Any]],
         "pedidos": [["id": "tr:c4x", "nombre": "Trámite de ejemplo", "corto": "Trámite", "grupo": "decision",
@@ -210,14 +210,16 @@ do {
                     ["id": "pjn", "corto": "Normal", "etapa": etapa("probando", "Probando", "revisor", "Revisor", n: 3)] as [String: Any]]]
     let tl = P.leer(tj)!
     let tr = tl.pedidos[0].tramite!
-    revisa(tr.pasos.count == 3 && tr.pasos[1].rol == 2 && tr.pasos[1].porque == "Paga tú" && tr.pasos[2].previo && tr.teToca == 1 && tr.abrir == "https://example.org", "la hoja del trámite lee cada paso con su rol, su porqué y el paso que te toca (un estado desconocido no entra)")
-    revisa(P.cuerpoTramiteYa(tr).map { ($0["action"] as? String) == "cuatro" && (($0["tramite_ya"] as? [String: Any])?["paso"] as? Int) == 1 } == true, "«Ya lo hice» va por cuatro · tramite_ya con su paso")
+    revisa(tr.pasos.count == 4 && tr.pasos[1].rol == 2 && tr.pasos[1].porque == "Paga tú" && tr.pasos[2].previo && tr.pasos[3].estado == "los4" && tr.teToca == 1 && tr.abrir == "https://example.org", "la hoja del trámite lee cada paso con su rol y su porqué; un estado desconocido va como Los 4 y el índice no se mueve")
+    // 12 pasos y te toca el 11: la hoja no corta, así «Ya lo hice» sigue
+    let doce: [String: Any] = ["pedido": "c4y", "te_toca": ["i": 11] as [String: Any], "pasos": (0 ..< 12).map { i -> [String: Any] in ["t": "Paso \(i)", "estado": i == 11 ? "te_toca" : "listo"] }]
+    revisa(P.tramite(doce)?.teToca == 11 && P.tramite(doce)?.pasos.count == 12, "con 12 pasos y te toca el 11, la hoja trae los 12 y su «Ya lo hice»")
     revisa(tl.fijados[0].pasos.map { $0.e } == ["l", "a", "4"] && tl.fijados[0].hechos == 1 && tl.fijados[0].total == 3 && tl.fijados[1].pasos.isEmpty, "el fijado del trámite trae su línea (sin letras raras); un pedido normal no")
     let ea = P.actividad([tl.fijados[0]], ahora: ahora, linea: [0, 0, 1, 3, 2, 2, 2], color: { _ in 0x123456 })!
-    revisa(ea.total == 3 && ea.hechos == 1 && ea.color == P.rojo && P.atorado(ea) && P.esTramite(ea), "la Actividad de un trámite atorado: cuenta sus 3 pasos y va en rojo")
+    revisa(ea.total == 3 && ea.hechos == 1 && ea.color == P.rojo && P.atorado(ea) && P.actividadDeTramite(ea), "la Actividad de un trámite atorado: cuenta sus 3 pasos y va en rojo")
     revisa(P.marcador(hechos: 1, total: 3, tramite: true) == "2/3" && P.marcador(hechos: 3, total: 6, tramite: false) == "4/7", "el número chico: sus pasos en un trámite, 7 en un pedido")
     let en = P.actividad([tl.fijados[1]], ahora: ahora, linea: [0, 0, 1, 3, 2, 2, 2], color: { _ in 0x123456 })!
-    revisa(en.total == 6 && en.color == 0x123456 && !P.esTramite(en) && en.progreso?.actual?.pasos == nil, "un pedido normal sigue con su línea de 7 de siempre")
+    revisa(en.total == 6 && en.color == 0x123456 && !P.actividadDeTramite(en) && en.progreso?.actual?.pasos == nil, "un pedido normal sigue con su línea de 7 de siempre")
     // Una Actividad de antes (sin pasos) se sigue leyendo
     let vieja = #"{"items":[{"id":"pj1","corto":"Uno","etapa":"Probando","quien":"Revisor","rol":3,"n":3,"tono":"curso","hecho":false,"desvio":false}],"turno":0,"linea":[0,0,1,3,2,2,2]}"#
     revisa((try? JSONDecoder().decode(P.Isla.self, from: Data(vieja.utf8)))?.items.first?.pasos == nil, "una Actividad vieja (sin pasos) se decodifica igual")
