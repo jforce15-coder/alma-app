@@ -22,7 +22,21 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # Primero lo barato (22-dic-2026): las Mac de GitHub no dan abasto y las Linux sobran. En un PR, las pruebas de lógica corren
+  # en Linux en un minuto; si una falla, no se pide la Mac. En la Mac corren otra vez, todas.
+  linux:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pruebas de lógica con el Swift de Linux
+        run: python3 -I .github/pruebas-linux.py
+
   app:
+    needs: linux
+    # Al unir no hay paso de Linux («skipped») y la app se compila y sube igual.
+    if: ${{ !cancelled() && needs.linux.result != 'failure' }}
     # Xcode 27 (Apple, 2-dic-2026, ITMS-90725: desde abril de 2027 las apps se suben con el SDK de iOS 27). La imagen
     # «xcode-27» de GitHub trae macOS 27 y Xcode 27; el paso de abajo elige el Xcode más nuevo de la Mac.
     runs-on: xcode-27
@@ -2965,7 +2979,8 @@ jobs:
   # por eso va aparte en Linux.
   procesado:
     needs: app
-    if: github.event_name != 'pull_request'
+    # Con su condición completa: al unir, «linux» queda saltado y GitHub saltaría también este paso.
+    if: ${{ !cancelled() && needs.app.result == 'success' && github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
