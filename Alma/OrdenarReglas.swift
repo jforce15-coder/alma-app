@@ -93,6 +93,11 @@ enum OrdenarReglas {
         /// Buscar con palabras (T4 de «Ordenar por categorías»): las palabras leídas de una captura o un documento, ya
         /// normalizadas (palabrasLeidas, como mucho 40). nil = aún no se leyó; vacío = se leyó y no había texto.
         var palabras: [String]? = nil
+        /// Liberar espacio (Juan, 18-dic-2026). `enAlbumUsuario`: está en un álbum que armó la persona (no uno de Alma ni de
+        /// una app): está protegida. `deApp`: está en el álbum de una app (WhatsApp, Telegram, Instagram, Descargas…), es
+        /// algo guardado, no algo que la persona tomó (memes, referencias).
+        var enAlbumUsuario = false
+        var deApp = false
     }
 
     struct EtiquetaVision: Equatable, Codable {
@@ -159,13 +164,14 @@ enum OrdenarReglas {
 
     // MARK: - Sugerir para eliminar (fotos)
 
-    enum Motivo: String, Codable {
-        case capturaVieja, descargaVieja, duplicado, rafaga, repetido, comprimidoViejo
+    enum Motivo: String, Codable, CaseIterable {
+        case capturaVieja, descargaVieja, duplicado, rafaga, repetido, comprimidoViejo, malaCalidad
 
         var texto: String {
             switch self {
             case .capturaVieja: return "Captura de más de \(OrdenarReglas.diasCaptura) días"
-            case .descargaVieja: return "Descarga de más de \(OrdenarReglas.diasDescarga) días"
+            case .descargaVieja: return "Meme o imagen guardada de más de \(OrdenarReglas.diasDescarga) días"
+            case .malaCalidad: return "Borrosa o de mala calidad"
             case .duplicado: return "Repetida (se queda la mejor)"
             case .rafaga: return "De una ráfaga (se queda la elegida)"
             case .repetido: return "Archivo repetido (se queda el más antiguo)"
@@ -194,13 +200,41 @@ enum OrdenarReglas {
         for f in fotos where esVieja(f.fecha, dias: diasDescarga, hoy: hoy) && descargaProbable(f) { poner(f, .descargaVieja) }
         for g in duplicados(fotos) { for f in g.dropFirst() { poner(f, .duplicado) } }
         for g in rafagasSobrantes(fotos) { poner(g, .rafaga) }
+        for f in fotos where bajaCalidad(f) && esVieja(f.fecha, dias: diasCaptura, hoy: hoy) { poner(f, .malaCalidad) }
         return r
     }
 
     /// La ÚNICA puerta para sugerir eliminar una foto: si está protegida no hay sugerencia. Armar una Sugerencia va una sola
     /// vez en Alma/, aquí y en la misma línea que protegida (check en testflight.yml, «Probar Ordenar el teléfono»).
     static func sugerencia(_ f: Foto, _ m: Motivo) -> Sugerencia? {
-        protegida(f) ? nil : Sugerencia(id: f.id, motivo: m, bytes: f.bytes)
+        protegida(f, m) ? nil : Sugerencia(id: f.id, motivo: m, bytes: f.bytes)
+    }
+
+    /// Protegida para este motivo (Juan, 18-dic-2026: «evitar siempre que se eliminen fotografías de recuerdos o fotografías
+    /// que la persona tomó»): lo siempre protegido (protegida(f)) y, además, lo que la persona tomó con la cámara, salvo una
+    /// copia que sobra (repetida o de ráfaga: la mejor se queda) o una de mala calidad. La usa la única puerta (sugerencia).
+    static func protegida(_ f: Foto, _ m: Motivo) -> Bool {
+        if protegida(f) { return true }
+        if m == .malaCalidad { return !bajaCalidad(f) }
+        guard tomadaPorLaPersona(f) else { return false }
+        return !(m == .duplicado || m == .rafaga)
+    }
+
+    /// Una foto o un video que la persona tomó con la cámara: no es captura ni algo guardado de una app, y tiene ubicación,
+    /// medidas de cámara, es Live o es video. Lo que se guarda de internet casi nunca tiene nada de eso.
+    static func tomadaPorLaPersona(_ f: Foto) -> Bool {
+        guard !f.esCaptura, !f.deApp else { return false }
+        return f.esVideo || f.esLive || f.conUbicacion || medidasDeCamara(ancho: f.ancho, alto: f.alto)
+    }
+
+    /// Nota de estética (iOS 18) hasta la que una foto es borrosa, oscura o movida.
+    static let notaMala = -0.4
+
+    /// De mala calidad: una foto (no video) que Vision miró, sin caras, con nota de estética de −0,4 o menos y que no es
+    /// utilitaria (un papel o una pizarra no se juzga por bonito). Sin nota (iOS 17 o sin mirar) nunca es de mala calidad.
+    static func bajaCalidad(_ f: Foto) -> Bool {
+        guard !f.esVideo, !f.esCaptura, f.caras == 0, let e = f.estetica, f.utilitaria != true else { return false }
+        return e <= notaMala
     }
 
     // MARK: - Foto protegida (Juan, 15-dic-2026: «NUNCA se borran arte, fotos bonitas, paisajes, fotografías ni fotos de
@@ -218,15 +252,18 @@ enum OrdenarReglas {
     /// Nota de estética (VNCalculateImageAestheticsScoresRequest, de −1 a 1, iOS 18) desde la que una foto es «bonita».
     static let notaBonita = 0.5
 
-    /// Una foto protegida NUNCA se sugiere para eliminar, por ningún motivo (ni repetida ni de ráfaga): favorita, selfie, con
-    /// caras, con etiquetas de personas, paisaje, arte o flores, con nota de estética de 0,5 o más, o una foto de cámara con
-    /// ubicación que no es utilitaria. Sin mirar (Vision aún no la vio, o no pudo: solo en iCloud) también: mejor guardar de más.
+    /// Una foto protegida NUNCA se sugiere para eliminar, por ningún motivo (ni repetida ni de ráfaga): favorita, selfie, en un
+    /// álbum de la persona, Live Photo, con caras, con etiquetas de personas, paisaje, arte o flores o con nota de estética de
+    /// 0,5 o más. Sin mirar (Vision aún no la vio, o no pudo: solo en iCloud) también: mejor guardar de más. La foto de cámara
+    /// (antes, «con ubicación») la cuida protegida(f, motivo): solo puede salir como copia repetida o de mala calidad.
     static func protegida(_ f: Foto) -> Bool {
         if f.esFavorita || f.esSelfie { return true }
+        // Juan, 18-dic-2026: lo que está en un álbum que armó la persona y los Live Photos (momentos, eventos), nunca.
+        if f.enAlbumUsuario { return true }
+        if f.esLive && !f.esCaptura { return true }
         guard let caras = f.caras else { return true }
         if caras > 0 { return true }
         if let e = f.estetica, e >= notaBonita { return true }
-        if f.conUbicacion && !f.esCaptura && f.utilitaria != true { return true }
         if f.tipoGuardado == .personas || f.tipoGuardado == .paisajes { return true }
         return f.etiquetas.contains { $0.confianza >= confianzaMinima && coincide($0.id, palabrasProtegen) }
     }
@@ -245,16 +282,19 @@ enum OrdenarReglas {
         return [4.0 / 3.0, 16.0 / 9.0, 1.0].contains { abs(r - $0) / $0 <= 0.02 }
     }
 
-    /// Lo que se sabe sin Vision de una posible descarga (iOS no dice de qué app vino una foto): no es captura, video ni
+    /// Lo que se sabe sin Vision de una posible descarga (iOS no dice de qué app vino una foto; si está en el álbum de una
+    /// app, `deApp`, sí se sabe y basta): no es captura, video ni
     /// selfie, no tiene ubicación y sus medidas no son de cámara.
     static func descargaPosible(_ f: Foto) -> Bool {
-        !f.esCaptura && !f.esVideo && !f.esSelfie && !f.conUbicacion && !medidasDeCamara(ancho: f.ancho, alto: f.alto)
+        guard !f.esCaptura, !f.esVideo, !f.esSelfie else { return false }
+        return f.deApp || (!f.conUbicacion && !medidasDeCamara(ancho: f.ancho, alto: f.alto))
     }
 
     /// Una descarga probable: descargaPosible y, además, utilitaria (iOS 18) o Vision la ve como documento o texto.
     static func descargaProbable(_ f: Foto) -> Bool {
         guard descargaPosible(f), f.caras != nil else { return false }
-        return f.utilitaria == true || tipo(f) == .documentos
+        // Con texto leído en la imagen (memes, referencias guardadas; Juan, 18-dic-2026) también.
+        return f.utilitaria == true || tipo(f) == .documentos || !(f.palabras ?? []).isEmpty
     }
 
     static func esVieja(_ fecha: Date?, dias: Int, hoy: Date) -> Bool {
@@ -454,6 +494,38 @@ enum OrdenarReglas {
         categoria(a).carpeta
     }
 
+    /// La carpeta en Archivos con el MISMO sistema que el usuario eligió para sus fotos (Juan, 18-dic-2026: «ese mismo sistema
+    /// se va a aplicar… igual con los archivos»): por categorías o por tipo, la categoría («Documentos»); por año, «2026»; por
+    /// año y mes, «2026/12 · Diciembre»; por tipo dentro de cada año, «2026/Documentos». Por año y por tipo (en Fotos, dos
+    /// álbumes) en Archivos va por categoría: un archivo vive en un solo lugar.
+    static func carpeta(_ a: Archivo, forma: Forma) -> String {
+        let anio = album(anio: a.fecha)
+        switch forma {
+        case .categorias, .tipo, .anioYTipo: return carpeta(a)
+        case .anio: return anio
+        case .anioMes: return a.fecha == nil ? anio : anio + "/" + album(mes: a.fecha)
+        case .tipoEnAnio: return anio + "/" + carpeta(a)
+        }
+    }
+
+    /// Las carpetas que arma Alma en Archivos (por cualquier forma): una categoría, un año («2026», «Sin fecha») o un mes
+    /// («12 · Diciembre»). Para volver a ordenar lo que ya está en ellas cuando el usuario cambia de sistema; las carpetas
+    /// que armó la persona no se abren (salvo que pida «Incluir subcarpetas»).
+    static func esCarpetaDeAlma(_ nombre: String) -> Bool {
+        if Categoria.allCases.contains(where: { $0.carpeta == nombre }) || nombre == "Sin fecha" { return true }
+        if nombre.count == 4, nombre.allSatisfy({ $0.isNumber }) { return true }
+        return meses.indices.contains { album(mesNumero: $0 + 1) == nombre }
+    }
+
+    /// Una ruta de carpeta («2026/12 · Diciembre») hecha solo de carpetas de Alma (vacía: la carpeta elegida).
+    static func esRutaDeAlma(_ dir: String) -> Bool {
+        dir.isEmpty || dir.split(separator: "/").allSatisfy { esCarpetaDeAlma(String($0)) }
+    }
+
+    static func album(mesNumero m: Int) -> String {
+        String(format: "%02ld · ", m) + meses[max(1, min(12, m)) - 1]
+    }
+
     /// Nombre claro: «AAAA-MM-DD · nombre.ext». Quita guiones bajos y espacios de más; si ya empieza con una fecha, lo deja.
     /// Nunca deja «/» ni «:» (Archivos no los acepta). La extensión va en minúsculas.
     static func nombreClaro(_ a: Archivo) -> String {
@@ -492,11 +564,11 @@ enum OrdenarReglas {
     /// Un comprimido o instalador sin tocar en más de esto se sugiere revisar.
     static let diasComprimido = 365
 
-    /// El plan de movimientos: cada archivo a su categoría (sin año) con su nombre claro; los repetidos (misma huella, se queda el más
+    /// El plan de movimientos: cada archivo a su carpeta del sistema elegido (`forma`; de fábrica, su categoría, sin año) con su nombre claro; los repetidos (misma huella, se queda el más
     /// antiguo), las capturas de más de 30 días y los comprimidos de más de un año a «Para revisar · eliminar/Categoría».
     /// Los documentos, contratos y facturas nunca van a revisar por viejos. Lo que ya está donde le toca no se mueve. Dos
     /// archivos con el mismo destino no se pisan: «nombre (2).ext». `existentes` son las rutas que ya hay en la carpeta.
-    static func plan(_ archivos: [Archivo], hoy: Date, existentes: Set<String> = []) -> [Movimiento] {
+    static func plan(_ archivos: [Archivo], hoy: Date, existentes: Set<String> = [], forma: Forma = .categorias) -> [Movimiento] {
         var repetidos = Set<String>()
         let conHuella = Dictionary(grouping: archivos.filter { $0.huella != nil }) { "\($0.huella!)-\($0.bytes)" }
         for (_, g) in conHuella where g.count > 1 {
@@ -513,8 +585,13 @@ enum OrdenarReglas {
             else if cat == .capturas && esVieja(a.fecha, dias: diasCaptura, hoy: hoy) { motivo = .capturaVieja }
             else if cat == .comprimidos && esVieja(a.fecha, dias: diasComprimido, hoy: hoy) { motivo = .comprimidoViejo }
             else { motivo = nil }
-            let dir = motivo == nil ? carpeta(a) : paraRevisar + "/" + cat.carpeta
-            var destino = dir + "/" + nombreClaro(a)
+            let dir = motivo == nil ? carpeta(a, forma: forma) : paraRevisar + "/" + cat.carpeta
+            // Lo que ya está en una carpeta de Alma (de este sistema o de otro que el usuario eligió antes) se cambia de
+            // carpeta si hace falta, con el nombre que ya tiene: nunca se le vuelve a poner fecha a lo que ya se ordenó.
+            let actual = (a.ruta as NSString).deletingLastPathComponent
+            let yaOrdenado = !actual.isEmpty && esRutaDeAlma(actual)
+            if motivo == nil && yaOrdenado && actual == dir { continue }
+            var destino = dir + "/" + (yaOrdenado ? a.nombre : nombreClaro(a))
             if destino == a.ruta { continue }
             destino = libre(destino, ocupadas: ocupadas)
             ocupadas.insert(destino)

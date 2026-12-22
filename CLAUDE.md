@@ -18,3 +18,7 @@ docs/PIRAMIDE.md de Hub-Spacioam (si no está en la sesión, en GitHub: jforce15
 - **Módulos que también son apps aparte** (Decisión 065 y 067 del Hub): Clubs vive en `Clubs/` y no importa nada de `Alma/`
   fuera del núcleo común (tema, roca, audio); habla con Alma solo por `ClubsVentanilla` (en Alma: `Alma/ClubsEnAlma.swift`) y
   con los datos solo por `ClubsServidor` (fase 1: `ClubsServidorEjemplo`, grupo de ejemplo sin red). Lo cuida «Probar Clubs».
+- **El Ecosistema en un solo lugar** (Decisión 065 del Hub): el Núcleo común con nombre, cada módulo con su carpeta y su app
+  aparte, y los que todavía no tienen carpeta, viven en `Ecosistema.json`. Un módulo o una app aparte nueva se declara ahí primero; lo cuida
+  «Probar que un módulo no importa a otro» (`.github/ecosistema.py`: un módulo no nombra a otro, la app aparte solo lleva lo
+  suyo y cada módulo compila solo con su parte del Núcleo común).
