@@ -52,6 +52,12 @@ revisa(!AjustesNotif.planPush(tipo: .equipo, ajuste: a, id: "e1").mostrar, "los 
 var dp = d1!; dp.prueba = true; dp.ajuste.siri = false
 revisa(NotifPush.plan(dp) == AjustesNotif.planPrueba(), "«Probar con Siri» por push: el plan de la prueba (con Siri aunque el tipo no lo tenga)")
 revisa(NotifPush.plan(d1!) == AjustesNotif.planPush(tipo: .socios, ajuste: d1!.ajuste, id: "av1"), "lo demás, el plan de su tipo")
+// El Resumen de la isla (Hub Decisión 154): llega como «resumen» y sale callado, sin Siri, aunque su tipo tenga sonido
+let dr = NotifPush.datos(["alma": ["id": "resumen-20261222_manana", "tipo": "pendientes", "isla": "resumen", "aj": ["sonido": true, "siri": true, "banner": true, "bloqueada": true, "centro": true]]])
+revisa(dr?.isla == "resumen", "el push del Resumen de la isla dice «resumen»")
+let pr = NotifPush.plan(dr!)
+revisa(pr.nivel == .pasiva && !pr.sonido && !pr.siri && pr.mostrar, "el Resumen de la isla sale callado (pasiva, sin sonido ni Siri) pero se ve")
+revisa(NotifPush.datos(["alma": ["id": "x", "tipo": "pendientes", "isla": "otra"]])?.isla == "", "una isla desconocida se queda en \"\"")
 
 // MARK: - Cómo se ve (igual con push y local)
 
