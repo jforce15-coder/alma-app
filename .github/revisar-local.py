@@ -17,7 +17,8 @@ RAIZ = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 YML = os.path.join(RAIZ, '.github/workflows/testflight.yml')
 MAC = shutil.which('xcrun') is not None
 SOLO_MAC = re.compile(r'^\s*(xcrun\b|curl\b|tar\b|echo .*\|\s*shasum\b|shasum\b|/tmp/[\w.-]+(\s|$)|sudo\b|xcodebuild\b|brew\b)')
-SUSTANCIA = re.compile(r'\b(grep|awk|test|\[)\b')
+# El paso del Ecosistema (.github/ecosistema.py) también tiene sustancia: corre aquí sin lo que pide la Mac.
+SUSTANCIA = re.compile(r'\b(grep|awk|test|\[)\b|\.github/ecosistema\.py\b')
 MAX_LINEAS = 20
 
 # Avisos legibles (Juan, 15-dic-2026: avisos de Los 4 negros con letra negra). Dentro de estas vistas de aviso la letra

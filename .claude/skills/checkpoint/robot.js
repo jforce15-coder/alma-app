@@ -1,6 +1,6 @@
 /* Robot del Hub para el registro de proyectos (/checkpoint, 26-nov-2026). La llave del robot nunca se escribe: se lee
-   de la variable de entorno ROBOT_TOKEN de la sesión y no se imprime. Solo dos acciones: proyecto_upsert y
-   proyectos_listar (apps-script/registro.js); para lo demás del robot, este script no sirve.
+   de la variable de entorno ROBOT_TOKEN de la sesión y no se imprime. Sus acciones: proyecto_upsert y
+   proyectos_listar (apps-script/registro.js), relevo y claudio_memoria (apps-script/claudiorelevo.js del Hub); para lo demás del robot, este script no sirve.
      node .claude/skills/checkpoint/robot.js proyecto_upsert '{"nombre":"…","estado":"en trabajo","que_falta":"…"}'
      node .claude/skills/checkpoint/robot.js proyectos_listar '{"abiertos":true,"quien_espera":"sesión"}'
      node .claude/skills/checkpoint/robot.js proyecto_upsert --archivo datos.json
@@ -9,7 +9,7 @@
    (Hub-Spacioam/.claude/skills/checkpoint/robot.js): se cambian juntas. */
 const fs = require('fs'), path = require('path');
 
-const ACCIONES = ['proyecto_upsert', 'proyectos_listar'];
+const ACCIONES = ['proyecto_upsert', 'proyectos_listar', 'relevo', 'claudio_memoria'];
 const URL_DEF = 'https://script.google.com/macros/s/AKfycbycTV0MsPWym02-ZcbpBBtwg9-WLw8dK9SAEDBslPd_9mgmizPQJS4-B_Q4uEkTWFqQ/exec';
 
 function urlHub() {
