@@ -51,8 +51,24 @@ final class TarjetaTelefono: ObservableObject {
         DispatchQueue.main.async { NotificationCenter.default.post(name: Self.cambio, object: nil) }
     }
 
-    /// Guarda (o cambia) la tarjeta. nil si quedó; si no, la frase para la pantalla.
-    func guardar(_ t: TarjetaReglas.Tarjeta) -> String? {
+    /// ¿Este aparato usa la cara (Face ID) o la huella (Touch ID)? Solo para nombrarlo bien.
+    static var conCara: Bool {
+        let c = LAContext()
+        _ = c.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        return c.biometryType != .touchID
+    }
+
+    /// Guarda (o cambia) la tarjeta después de Face ID. Contesta en el hilo de la pantalla: nil si quedó; si no, la frase.
+    func guardarConCara(_ t: TarjetaReglas.Tarjeta, _ fin: @escaping (String?) -> Void) {
+        guard Self.hayFaceID else { fin(R.sinFaceID); return }
+        let c = LAContext()
+        c.localizedFallbackTitle = ""
+        c.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: R.motivoGuardar) { ok, _ in
+            DispatchQueue.main.async { fin(ok ? self.guardar(t) : R.noGuardoCara) }
+        }
+    }
+
+    private func guardar(_ t: TarjetaReglas.Tarjeta) -> String? {
         guard Self.hayFaceID else { return R.sinFaceID }
         let r = R.resumen(t)
         guard let datos = try? JSONEncoder().encode(t), let corto = try? JSONEncoder().encode(r),

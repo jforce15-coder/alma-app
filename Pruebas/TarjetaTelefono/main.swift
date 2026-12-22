@@ -45,10 +45,24 @@ do {
     let r = R.resumen(TarjetaReglas.Tarjeta(numero: visa, mes: 7, anio: 2029, cvc: "987"))
     revisa(r.nombre == "Visa •••• 4242" && r.vence == "07/29" && R.marca(master) == "Mastercard" && R.marca("9999") == nil, "marca, últimos 4 y vencimiento")
     let p = R.paraPagina(r, ahora: hoy), texto = String(describing: p)
-    revisa(Set(p.keys) == ["tipo", "hay", "nombre", "vence", "vencida"] && !texto.contains(visa) && !texto.contains("987") && (p["vencida"] as? Bool) == false, "a la página, nunca el número ni el código")
+    revisa(Set(p.keys) == ["tipo", "hay", "ultimos4", "nombre", "vence", "vencida"] && !texto.contains(visa) && !texto.contains("987") && (p["vencida"] as? Bool) == false, "a la página, nunca el número ni el código")
     revisa((R.paraPagina(nil)["hay"] as? Bool) == false && R.paraPagina(nil).count == 2, "sin tarjeta: solo que no hay")
     revisa(R.motivo(TarjetaReglas.Permiso(sitio: "campero.com", usd: 14, hasta: hoy)) == "Pagar US$ 14.00 en campero.com", "Face ID dice cuánto y dónde")
     revisa(R.topeFaceID + SesionesReglas.topeJS * 3 <= SesionesReglas.topePaso("tarjeta"), "Face ID y las tres respuestas de la página caben en el paso")
+}
+
+// El paso de un campo al otro y los montos
+do {
+    revisa(R.numeroLleno("4242 4242 4242 4242") && !R.numeroLleno("4242 4242 4242 424") && R.numeroLleno("3782 822463 10005") && !R.numeroLleno("3782 822463 1000"), "el número completo pasa solo al vencimiento")
+    revisa(R.venceAlEscribir("7") == "07" && R.venceAlEscribir("1") == "1" && R.venceAlEscribir("0") == "0" && R.venceAlEscribir("072") == "07/2", "el vencimiento con el teclado de números")
+    revisa(R.noFrente(numero: visa, vence: "07/29", ahora: hoy) == nil && R.noFrente(numero: visa, vence: "11/26", ahora: hoy) != nil && R.noFrente(numero: "4242", vence: "07/29", ahora: hoy) != nil, "lo de adelante se revisa antes de darle la vuelta")
+    typealias M = R.Montos
+    revisa(R.mover(M(dia: 0, mes: 0), .dia, mas: true) == M(dia: 10, mes: 50) && R.mover(M(dia: 50, mes: 50), .dia, mas: true) == M(dia: 60, mes: 100), "al subir el día, el mes lo acompaña")
+    revisa(R.mover(M(dia: 60, mes: 100), .mes, mas: false) == M(dia: 50, mes: 50) && R.mover(M(dia: 0, mes: 0), .mes, mas: false) == M(dia: 0, mes: 0), "el día nunca pasa del mes ni baja de nada")
+    revisa(R.mover(M(dia: 25, mes: 200), .dia, mas: true).dia == 30 && R.mover(M(dia: 25, mes: 200), .dia, mas: false).dia == 20 && R.mover(M(dia: 0, mes: 5000), .mes, mas: true).mes == 5000, "desde un monto que no es redondo y hasta el tope")
+    revisa(R.dolares(0) == "Nada" && R.dolares(50) == "US$50" && R.dolares(1000) == "US$1,000" && R.dolares(12.5) == "US$12.50", "cómo se escribe un monto")
+    revisa(R.regla(M(dia: 0, mes: 0)).contains("todavía no paga") && R.regla(M(dia: 0, mes: 200)).hasPrefix("Alma te pregunta antes de cada compra.") && R.regla(M(dia: 60, mes: 200)).hasPrefix("Hasta US$60 al día") && R.regla(M(dia: 60, mes: 200), cara: false).hasSuffix("tu huella."), "la frase dice cuándo paga y cuándo pregunta")
+    revisa(R.montos(["dia": 60, "mes": 200.5]) == M(dia: 60, mes: 200.5) && R.montos(["dia": 60]) == nil && R.montos(nil) == nil, "los montos solo salen del Hub: sin ellos, ninguno inventado")
 }
 
 print(fallos == 0 ? "Tu tarjeta en este iPhone: todo bien" : "Tu tarjeta en este iPhone: \(fallos) fallos")

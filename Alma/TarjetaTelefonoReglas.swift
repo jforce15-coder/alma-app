@@ -21,9 +21,13 @@ enum TarjetaTelefonoReglas {
     }
 
     /// Lo que la página del Hub recibe para pintar su fila: nunca el número ni el código.
-    static func paraPagina(_ r: Resumen?, ahora: Date = Date()) -> [String: Any] {
+    /// Con los montos del Hub si la app ya los leyó o los acaba de cambiar.
+    static func paraPagina(_ r: Resumen?, montos: Montos? = nil, ahora: Date = Date()) -> [String: Any] {
         guard let r else { return ["tipo": "estado", "hay": false] }
-        return ["tipo": "estado", "hay": true, "nombre": r.nombre, "vence": r.vence, "vencida": !TarjetaReglas.vigente(mes: r.mes, anio: r.anio, ahora: ahora)]
+        var p: [String: Any] = ["tipo": "estado", "hay": true, "ultimos4": r.ultimos4, "nombre": r.nombre, "vence": r.vence]
+        p["vencida"] = !TarjetaReglas.vigente(mes: r.mes, anio: r.anio, ahora: ahora)
+        if let m = montos { p["dia"] = m.dia; p["mes"] = m.mes }
+        return p
     }
 
     static func marca(_ numero: String) -> String? {
@@ -70,11 +74,80 @@ enum TarjetaTelefonoReglas {
     /// Lo escrito, listo para guardar, o la frase que dice qué corregir.
     static func armar(numero: String, vence: String, codigo: String, ahora: Date = Date()) -> (tarjeta: TarjetaReglas.Tarjeta?, no: String?) {
         let n = cifras(numero), c = cifras(codigo)
-        guard SesionesReglas.pareceTarjeta(n) else { return (nil, "Revisa el número: no es el de una tarjeta.") }
-        guard let v = vencimiento(vence) else { return (nil, "Escribe el vencimiento con mes y año, como 07/29.") }
-        guard TarjetaReglas.vigente(mes: v.mes, anio: v.anio, ahora: ahora) else { return (nil, "Esa tarjeta ya venció.") }
+        if let no = noFrente(numero: numero, vence: vence, ahora: ahora) { return (nil, no) }
+        guard let v = vencimiento(vence) else { return (nil, malVence) }
         guard c.count == cifrasCodigo(n) else { return (nil, "El código de seguridad tiene \(cifrasCodigo(n)) cifras.") }
         return (TarjetaReglas.Tarjeta(numero: n, mes: v.mes, anio: v.anio, cvc: c), nil)
+    }
+
+    private static let malVence = "Escribe el vencimiento con mes y año, como 07/29."
+
+    /// Lo de adelante, antes de darle la vuelta: nil si está bien.
+    static func noFrente(numero: String, vence: String, ahora: Date = Date()) -> String? {
+        guard SesionesReglas.pareceTarjeta(cifras(numero)) else { return "Revisa el número: no es el de una tarjeta." }
+        guard let v = vencimiento(vence) else { return malVence }
+        return TarjetaReglas.vigente(mes: v.mes, anio: v.anio, ahora: ahora) ? nil : "Esa tarjeta ya venció."
+    }
+
+    /// ¿El número ya tiene todas sus cifras? Entonces se pasa solo al vencimiento.
+    static func numeroLleno(_ s: String) -> Bool {
+        let n = cifras(s), largo = marca(n) == "American Express" ? 15 : marca(n) == "Diners Club" ? 14 : 16
+        return n.count >= largo
+    }
+
+    /// El vencimiento con el teclado de números: «7» ya es julio («07»).
+    static func venceAlEscribir(_ s: String) -> String {
+        if s.count == 1, let d = s.first?.wholeNumberValue, d > 1 { return "0" + String(d) }
+        return conBarra(s)
+    }
+
+    // MARK: - Los montos (los guarda el Hub: tjaAjustes_)
+
+    /// Al día sin preguntar y al mes como máximo, en dólares. 0 = nada.
+    struct Montos: Equatable {
+        var dia: Double
+        var mes: Double
+    }
+    enum Cual { case dia, mes }
+    static let topeMonto: Double = 5000
+
+    static func montos(_ j: [String: Any]?) -> Montos? {
+        guard let j, let d = (j["dia"] as? NSNumber)?.doubleValue, let m = (j["mes"] as? NSNumber)?.doubleValue else { return nil }
+        return Montos(dia: d, mes: m)
+    }
+
+    /// «+» y «−»: al día de 10 en 10, al mes de 50 en 50. El día nunca pasa del mes: al subirlo, el mes lo acompaña.
+    static func mover(_ m: Montos, _ cual: Cual, mas: Bool) -> Montos {
+        var o = m
+        switch cual {
+        case .dia:
+            o.dia = salto(m.dia, 10, mas)
+            if o.dia > o.mes { o.mes = min(topeMonto, (o.dia / 50).rounded(.up) * 50) }
+        case .mes:
+            o.mes = salto(m.mes, 50, mas)
+            if o.dia > o.mes { o.dia = o.mes }
+        }
+        return o
+    }
+    private static func salto(_ v: Double, _ paso: Double, _ mas: Bool) -> Double {
+        let n = mas ? ((v / paso).rounded(.down) + 1) * paso : ((v / paso).rounded(.up) - 1) * paso
+        return min(topeMonto, max(0, n))
+    }
+
+    static func dolares(_ v: Double) -> String {
+        if v <= 0 { return "Nada" }
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "en_US"); f.numberStyle = .decimal
+        f.minimumFractionDigits = v == v.rounded() ? 0 : 2; f.maximumFractionDigits = 2
+        return "US$" + (f.string(from: NSNumber(value: v)) ?? String(Int(v)))
+    }
+
+    /// Cuándo paga y cuándo pregunta, en una frase.
+    static func regla(_ m: Montos, cara: Bool = true) -> String {
+        if m.mes <= 0 { return "Alma todavía no paga con ella: pon cuánto puede gastar al mes." }
+        let fin = " Nunca pasa de " + dolares(m.mes) + " al mes, y cada pago pide " + (cara ? "tu cara." : "tu huella.")
+        if m.dia <= 0 { return "Alma te pregunta antes de cada compra." + fin }
+        return "Hasta " + dolares(m.dia) + " al día, Alma paga lo que tú le pidas. Si es más, te pregunta." + fin
     }
 
     // MARK: - La cámara
@@ -136,6 +209,8 @@ enum TarjetaTelefonoReglas {
     static let topeFaceID: TimeInterval = 25
 
     static let sinFaceID = "Activa Face ID en este aparato para guardar tu tarjeta: así nadie más la usa."
+    static let motivoGuardar = "Guardar tu tarjeta en este aparato"
+    static let noGuardoCara = "Todavía no se guardó: falta confirmar que eres tú."
     static let noGuardo = "No se pudo guardar. Revisa que el aparato tenga código de bloqueo y prueba otra vez."
     static let noHay = "No hay una tarjeta en este aparato: esta vez paga Juan."
     static let noConfirmo = "Juan no confirmó con Face ID: no se llenó nada."

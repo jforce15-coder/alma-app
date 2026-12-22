@@ -1081,6 +1081,17 @@ final class SesionesAgentes: ObservableObject {
         }
     }
 
+    /// Los montos de la Tarjeta de Alma (TarjetaMontos.swift): los lee o, con `guardar`, los cambia; el Hub los valida (tjaAjustes_).
+    func tarjetaMontos(guardar: TarjetaTelefonoReglas.Montos? = nil, _ fin: @escaping (_ m: TarjetaTelefonoReglas.Montos?, _ error: String?) -> Void) {
+        var t: [String: Any] = ["ver": 1]
+        if let g = guardar { t["guardar"] = ["dia": g.dia, "mes": g.mes] }
+        hub(["action": "cuatro", "tarjeta": t]) { j in
+            let r = j?["tarjeta"] as? [String: Any]
+            let e = ((r?["error"] ?? j?["error"]) as? String) ?? ""
+            fin(TarjetaTelefonoReglas.montos(r), e.isEmpty ? nil : e)
+        }
+    }
+
     /// La versión con su número de compilación («1.4 (812)»): así se ve si el iPad y el iPhone llevan la misma.
     static var version: String {
         let v = Bundle.main.infoDictionary
