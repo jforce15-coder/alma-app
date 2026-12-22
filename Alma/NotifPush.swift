@@ -23,7 +23,8 @@ struct DatosPush: Equatable {
     var decide = false
     var los4 = false
     var rol = ""
-    /// Qué es para la isla (Hub Decisión 117, mensajeIsla_): «accion» (pide algo a Juan), «progreso» o "" (solo se lee).
+    /// Qué es para la isla (Hub Decisión 117, mensajeIsla_): «accion» (pide algo a Juan), «progreso», «resumen» (el Resumen
+    /// de la isla, 8 y 18 h, callado: Hub Decisión 154) o "" (solo se lee).
     var isla = ""
 }
 
@@ -48,7 +49,7 @@ enum NotifPush {
         x.decide = (d["decide"] as? Bool) == true
         x.los4 = (d["los4"] as? Bool) == true
         let isla = (d["isla"] as? String) ?? ""
-        x.isla = ["accion", "progreso"].contains(isla) ? isla : ""
+        x.isla = ["accion", "progreso", "resumen"].contains(isla) ? isla : ""
         let rol = (d["rol"] as? String) ?? ""
         x.rol = rol.range(of: "^[a-z]{3,20}$", options: .regularExpression) != nil ? rol : ""
         return x
@@ -184,7 +185,12 @@ enum NotifPush {
 
     /// El plan del push: la prueba siempre con Siri; lo demás con el ajuste de su tipo y la app dormida (AjustesNotif.planPush).
     static func plan(_ d: DatosPush) -> PlanNotif {
-        d.prueba ? AjustesNotif.planPrueba() : AjustesNotif.planPush(tipo: d.tipo, ajuste: d.ajuste, id: d.id)
+        if d.prueba { return AjustesNotif.planPrueba() }
+        var p = AjustesNotif.planPush(tipo: d.tipo, ajuste: d.ajuste, id: d.id)
+        /// El Resumen de la isla sale callado: sin sonido, sin vibración y sin Siri, aunque su tipo los tenga (Hub Decisión 154).
+        /// Tampoco enciende la Actividad en vivo: AvisoFormaReglas.vaEnIsla solo deja pasar «accion».
+        if d.isla == "resumen" && p.mostrar { p.nivel = .pasiva; p.sonido = false; p.siri = false }
+        return p
     }
 
     /// Título, subtítulo y cuerpo, como siempre (Notificaciones.mostrar): con líneas, «Alma · título», el aviso de subtítulo y

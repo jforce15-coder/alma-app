@@ -23,12 +23,14 @@ enum GuiasCamaraReglas {
         }
     }
 
-    /// Lo que está encendido. De fábrica: tercios, nivel y datos; el histograma apagado.
+    /// Lo que está encendido. De fábrica: tercios, nivel y datos; el histograma apagado; la Guía de la toma encendida (solo se
+    /// dibuja en Moments; GuiaTomaReglas).
     struct Guias: Codable, Equatable {
         var cuadricula: Cuadricula = .tercios
         var nivel = true
         var datos = true
         var histograma = false
+        var toma = true
     }
 
     /// Dónde se guardan (UserDefaults, con @AppStorage).
@@ -113,5 +115,19 @@ enum GuiasCamaraReglas {
         }
         guard let mx = cuenta.max(), mx > 0 else { return [Double](repeating: 0, count: barras) }
         return cuenta.map { Double($0) / Double(mx) }
+    }
+}
+
+/// Lo guardado se lee aunque le falte un campo (uno que llegó después, como `toma`): lo que falta queda de fábrica y lo que
+/// Juan eligió se conserva. Va en una extensión para no perder el init por miembros.
+extension GuiasCamaraReglas.Guias {
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        let f = Self()
+        cuadricula = (try? c.decodeIfPresent(GuiasCamaraReglas.Cuadricula.self, forKey: .cuadricula)) ?? f.cuadricula
+        nivel = (try? c.decodeIfPresent(Bool.self, forKey: .nivel)) ?? f.nivel
+        datos = (try? c.decodeIfPresent(Bool.self, forKey: .datos)) ?? f.datos
+        histograma = (try? c.decodeIfPresent(Bool.self, forKey: .histograma)) ?? f.histograma
+        toma = (try? c.decodeIfPresent(Bool.self, forKey: .toma)) ?? f.toma
     }
 }
