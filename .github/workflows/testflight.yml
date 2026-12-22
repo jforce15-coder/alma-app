@@ -1953,7 +1953,7 @@ jobs:
       # project.yml sea el de la regla, que la escena de Alma reciba la acción, que el atajo esté en AtajosDeAlma y la regla.
       # El Modo Alice desde el botón de Acción (Juan, 14-dic-2026): el atajo «Modo Alice» está en AtajosDeAlma, pasa por
       # AccionRapida (el mismo .abrirAlice de alma://alice) y la pantalla del Modo Alice lo enciende al aparecer.
-      - name: Probar las entradas rápidas (Cámara y Modo Alice)
+      - name: Probar las entradas rápidas (Cámara, Moment y Modo Alice)
         if: env.SUBIR != 'true'
         run: |
           tipo=$(grep -oE 'tipoCamara = "[^"]+"' Alma/AccionRapidaReglas.swift | sed -E 's/.*"(.*)"/\1/')
@@ -1974,6 +1974,20 @@ jobs:
             || { echo "::error file=Alma/AccionRapida.swift::El atajo «Modo Alice» y alma://alice deben mandar la misma notificación .abrirAlice."; exit 1; }
           grep -q 'onAppear { if !a.activo { a.encender() }' Alma/ModoAliceVista.swift \
             || { echo "::error file=Alma/ModoAliceVista.swift::La pantalla del Modo Alice ya no lo enciende al aparecer: el botón de Acción la abriría apagada."; exit 1; }
+          # Grabar un Moment al instante (Camino › Capture a moment, Juan 22-dic-2026).
+          tipoM=$(grep -oE 'tipoMoment = "[^"]+"' Alma/AccionRapidaReglas.swift | sed -E 's/.*"(.*)"/\1/')
+          test -n "$tipoM" || { echo "::error file=Alma/AccionRapidaReglas.swift::No encuentro AccionRapidaReglas.tipoMoment."; exit 1; }
+          grep -qE "^\s+- UIApplicationShortcutItemType: ${tipoM//./\\.}\s*$" project.yml \
+            || { echo "::error file=project.yml::La acción rápida «Grabar un Moment» (UIApplicationShortcutItems) no lleva el tipo $tipoM de AccionRapidaReglas.tipoMoment: ponla con ese tipo."; exit 1; }
+          grep -q 'AppShortcut(intent: GrabarMomentAlma()' Alma/IntentsAlma.swift \
+            || { echo "::error file=Alma/IntentsAlma.swift::«Grabar un Moment» no está en AtajosDeAlma: agrégalo para que salga en Siri, Atajos y el Botón de Acción."; exit 1; }
+          grep -q 'AccionRapida.pedir(.moment)' Alma/IntentsAlma.swift \
+            || { echo "::error file=Alma/IntentsAlma.swift::GrabarMomentAlma debe pasar por AccionRapida.pedir(.moment) (espera a que la app esté lista y pide grabar al abrir), no abrir la Cámara por su cuenta."; exit 1; }
+          grep -q 'grabarAlAbrir' Alma/CamaraEnVivo.swift && grep -q 'grabarAlAbrir' Alma/AlmaApp.swift && grep -q 'grabarAlAbrir' Alma/AccionRapida.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::Grabar un Moment pasa por CamaraEnVivo.grabarAlAbrir (el atajo en Alma/AccionRapida.swift y alma://camara?grabar=1 en Alma/AlmaApp.swift): vuelve a ponerlo en los tres."; exit 1; }
+          grep -A8 'private func intentarGrabarSolo()' Alma/CamaraEnVivo.swift | grep -q 'apretarMoment(.dedo)' \
+            && grep -A9 'private func intentarGrabarSolo()' Alma/CamaraEnVivo.swift | grep -q 'salirMoment(.dedo, por: .soltar)' \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::intentarGrabarSolo debe grabar como un toque por las puertas del dedo (apretarMoment(.dedo) y salirMoment(.dedo, por: .soltar)), no por un camino propio."; exit 1; }
           xcrun swiftc Alma/AccionRapidaReglas.swift Pruebas/AccionRapida/main.swift -o /tmp/accion-rapida
           /tmp/accion-rapida
 

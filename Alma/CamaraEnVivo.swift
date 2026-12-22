@@ -60,6 +60,10 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     /// El tipo con que abre la cámara la próxima vez (alma://camara?tipo=moments, el control «Moment» del Centro de control,
     /// ControlesReglas): la vista lo toma una vez al aparecer (o al volver a pedirse con la cámara ya abierta).
     static var tipoAlAbrir: M.Tipo?
+    /// Cuándo se pidió grabar un Moment al abrir (Camino › Capture a moment, Juan 22-dic-2026: el atajo «Grabar un Moment»,
+    /// AccionRapida.swift, y alma://camara?tipo=moments&grabar=1): la vista lo toma una vez y, al quedar lista la cámara,
+    /// graba como un toque (5 s solos). Si tarda más de AccionRapidaReglas.grabarHasta, no graba sola.
+    static var grabarAlAbrir: Date?
     /// Al empezar a grabar Alma calla y deja de mirar (T6); al terminar puede volver.
     @Published private(set) var grabando = false { didSet { if grabando != oldValue { consejo.grabando(grabando) } } }
     @Published private(set) var desde: Date?
@@ -964,6 +968,8 @@ struct CamaraEnVivoVista: View {
     @State private var moment: MomentPorRevisar?
     @State private var destello = false
     @State private var guardando: String?
+    /// Grabar un Moment al abrir (CamaraEnVivo.grabarAlAbrir): cuándo se pidió, hasta que la cámara quede lista.
+    @State private var grabarSolo: Date?
     @State private var creador = false
     @State private var elegirRollo = false
     /// El acomodo de ahora: con una medida de paso a medio giro (0 × 0), se queda el de antes (CamaraGiroReglas.horizontal).
@@ -1023,11 +1029,15 @@ struct CamaraEnVivoVista: View {
             traerEncabezado()
             tomarTipoPedido()
             camara.abrir()
+            intentarGrabarSolo()   // después de abrir: la cámara arranca antes de grabar
             MomentoSonido.shared.preparar()
         }
         // Con la cámara ya abierta, otro pedido (el control «Moment»): pone su tipo.
-        .onReceive(NotificationCenter.default.publisher(for: .abrirCamara)) { _ in tomarTipoPedido() }
+        .onReceive(NotificationCenter.default.publisher(for: .abrirCamara)) { _ in tomarTipoPedido(); intentarGrabarSolo() }
+        // Grabar un Moment al abrir: graba apenas la cámara queda lista.
+        .onChange(of: camara.lista) { _, l in if l { intentarGrabarSolo() } }
         .onDisappear {
+            grabarSolo = nil
             // La Cámara se va: el Moment sostenido se corta por la misma puerta que soltar.
             salirMoment(nil, por: .vistaSeFue)
             terminarEfectos(corto: true)
@@ -1704,10 +1714,24 @@ struct CamaraEnVivoVista: View {
     }
 
     /// El tipo que pidió el control «Moment» (CamaraEnVivo.tipoAlAbrir), una sola vez; sin pedido, queda como estaba.
+    /// También toma el pedido de grabar al abrir (CamaraEnVivo.grabarAlAbrir), una sola vez.
     private func tomarTipoPedido() {
+        if let d = CamaraEnVivo.grabarAlAbrir { CamaraEnVivo.grabarAlAbrir = nil; grabarSolo = d }
         guard let t = CamaraEnVivo.tipoAlAbrir else { return }
         CamaraEnVivo.tipoAlAbrir = nil
         camara.poner(t)
+    }
+
+    /// **Grabar un Moment** (Camino › Capture a moment, Juan 22-dic-2026): con la cámara lista en Moments, graba como un
+    /// toque (5 s solos, con su golpecito, latido, efectos y conteo) por las mismas puertas que el dedo: apretarMoment y
+    /// salirMoment. Si la cámara tarda más de AccionRapidaReglas.grabarHasta en quedar lista, no graba sola.
+    private func intentarGrabarSolo() {
+        guard let d = grabarSolo else { return }
+        guard AccionRapidaReglas.grabarAun(segundosDesdePedido: Date().timeIntervalSince(d)) else { grabarSolo = nil; return }
+        guard camara.lista, camara.tipo == .moments, !camara.grabando, moment == nil, guardando == nil else { return }
+        grabarSolo = nil
+        apretarMoment(.dedo)
+        salirMoment(.dedo, por: .soltar)
     }
 
     private func recibir(_ h: CamaraEnVivo.Hecho) {

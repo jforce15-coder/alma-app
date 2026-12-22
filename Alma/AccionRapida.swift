@@ -5,6 +5,8 @@ import UIKit
 /// alma://camara: la notificación .abrirCamara, que ContentView recibe para poner la Cámara a pantalla completa.
 /// El atajo «Modo Alice» (el botón de Acción) también pasa por aquí: .abrirAlice, lo mismo que alma://alice (ContentView pone
 /// ModoAliceVista, que enciende el Modo Alice al aparecer).
+/// «Grabar un Moment» (la acción rápida y el atajo GrabarMomentAlma) también: abre la Cámara en Moments y graba sola
+/// (CamaraEnVivo.grabarAlAbrir), como alma://camara?tipo=moments&grabar=1.
 /// Con la app cerrada, la acción queda pendiente hasta que la app está a la vista y su pantalla lista.
 /// Los controles del Centro de control (ControlesAbre.swift) esperan igual, con cuandoEsteLista.
 @MainActor
@@ -17,7 +19,11 @@ enum AccionRapida {
     private static var segundosDesdeVentana: Double? { ventanaConectada.map { Date().timeIntervalSince($0) } }
 
     static func pedir(_ d: AccionRapidaReglas.Destino) {
-        cuandoEsteLista { NotificationCenter.default.post(name: d.aviso, object: nil) }
+        cuandoEsteLista {
+            // Grabar un Moment (Camino › Capture a moment, Juan 22-dic-2026): la Cámara abre en Moments y graba sola.
+            if d == .moment { CamaraEnVivo.tipoAlAbrir = .moments; CamaraEnVivo.grabarAlAbrir = Date() }
+            NotificationCenter.default.post(name: d.aviso, object: nil)
+        }
     }
 
     /// Hace `hacer` cuando la app está a la vista y su pantalla lista (ya, si lo está). Lo último pedido gana.
@@ -58,7 +64,7 @@ extension AccionRapidaReglas.Destino {
     /// La notificación que abre cada destino: la misma que manda su enlace alma://<host> (AlmaApp.swift, .onOpenURL).
     var aviso: Notification.Name {
         switch self {
-        case .camara: return .abrirCamara
+        case .camara, .moment: return .abrirCamara
         case .alice: return .abrirAlice
         }
     }

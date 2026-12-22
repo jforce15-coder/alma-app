@@ -69,6 +69,8 @@ extension AlmaApp {
         else if u.host?.lowercased() == "camara" {   // Cámara de Alma (CamaraVista.swift): directo a la cámara en vivo
             // alma://camara?tipo=moments (el control «Moment»): la cámara abre en ese tipo, lista para grabar.
             CamaraEnVivo.tipoAlAbrir = ControlesReglas.tipoCamara(u).flatMap { MomentsReglas.Tipo(rawValue: $0) }
+            // alma://camara?tipo=moments&grabar=1 (Grabar un Moment, Juan 22-dic-2026): además graba sola, como un toque.
+            if AccionRapidaReglas.pideGrabar(u) { CamaraEnVivo.tipoAlAbrir = .moments; CamaraEnVivo.grabarAlAbrir = Date() }
             NotificationCenter.default.post(name: .abrirCamara, object: nil)
         }
         else if u.host?.lowercased() == "clubs" { NotificationCenter.default.post(name: .abrirClubs, object: nil) }   // Clubs (Alma/ClubsEnAlma.swift, Hub Decisión 067)
