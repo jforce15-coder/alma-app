@@ -39,9 +39,9 @@ jobs:
     if: ${{ !cancelled() && needs.linux.result != 'failure' }}
     # Xcode 27 (Apple, 2-dic-2026, ITMS-90725: desde abril de 2027 las apps se suben con el SDK de iOS 27). La imagen
     # «xcode-27» de GitHub trae macOS 27 y Xcode 27; el paso de abajo elige el Xcode más nuevo de la Mac.
-    # En un PR, la Mac común (macOS 26, Xcode 26): hay muchas más y la de Xcode 27 llegó a faltar toda una mañana (22-dic-2026).
+    # En un PR, la Mac con chip Intel (macOS 26, Xcode 26): a GitHub le faltan las de chip Apple, la común incluida (22-dic-2026).
     # Lo que se sube a TestFlight siempre se compila con Xcode 27.
-    runs-on: ${{ github.event_name == 'pull_request' && 'macos-26' || 'xcode-27' }}
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'xcode-27' }}
     timeout-minutes: 45
     env:
       SUBIR: ${{ github.event_name != 'pull_request' }}
