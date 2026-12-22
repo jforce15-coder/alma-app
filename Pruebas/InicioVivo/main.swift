@@ -101,14 +101,14 @@ do {   // B «Quietas, cae» (Hub Decisión 155): la roca del inicio cae solo si
     let cae = R.jsVolvio(desde: progreso, roca: nil, cae: true), quieta = R.jsVolvio(desde: progreso, roca: nil)
     revisa(cae.contains("\"cae\":true") && !quieta.contains("\"cae\""), "cae: true solo cuando la app lo pide")
     if let h = R.hueco("{\"x\":100,\"y\":300,\"w\":180,\"h\":180}") {
-        revisa(h.x == 94 && h.y == 294 && h.w == 192 && h.h == 192, "el hueco de la roca de encima, con su margen")
+        revisa(abs(h.x - 42.4) < 0.01 && abs(h.y - 242.4) < 0.01 && abs(h.w - 295.2) < 0.01 && abs(h.h - 316.8) < 0.01, "el hueco de la roca de encima, con su halo y su sombra")
     } else { revisa(false, "el hueco de la roca de encima se lee") }
     revisa(R.hueco(nil) == nil && R.hueco("basura") == nil && R.hueco(NSNull()) == nil && R.hueco("{\"x\":1,\"y\":1,\"w\":0,\"h\":5}") == nil,
            "sin roca, o sin tamaño, no hay hueco")
     revisa(R.jsRocaRect.contains("san-rock") && R.jsRocaRect.contains("visualViewport") && R.esperaRoca <= 0.1, "se pregunta por la roca (con zoom) y se espera poco")
     revisa(R.roca("no") == .sinRoca && R.roca(nil) == .sinRespuesta && R.roca("{\"x\":1,\"y\":1,\"w\":9,\"h\":9}", error: true) == .sinRespuesta,
            "sin roca arriba, sin respuesta y con error se distinguen")
-    if case .en(let h) = R.roca("{\"x\":10,\"y\":20,\"w\":60,\"h\":60}") { revisa(h.x == 4 && h.w == 72, "la roca de encima trae su hueco") } else { revisa(false, "la roca de encima trae su hueco") }
+    if case .en(let h) = R.roca("{\"x\":10,\"y\":20,\"w\":60,\"h\":60}") { revisa(abs(h.x + 9.2) < 0.01 && abs(h.w - 98.4) < 0.01, "la roca de encima trae su hueco") } else { revisa(false, "la roca de encima trae su hueco") }
     revisa(R.cae(.sinRoca, conFoto: false) && R.cae(.en(R.Hueco(x: 0, y: 0, w: 9, h: 9)), conFoto: true), "cae si la de encima no se va a ver")
     revisa(!R.cae(.sinRespuesta, conFoto: true) && !R.cae(.en(R.Hueco(x: 0, y: 0, w: 9, h: 9)), conFoto: false), "sin respuesta, o sin foto con hueco, quieta (nunca dos rocas)")
 }

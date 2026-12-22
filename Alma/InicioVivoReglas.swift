@@ -125,13 +125,15 @@ enum InicioVivoReglas {
     /// llega, se vuelve igual, sin hueco y sin caída.
     static let esperaRoca = 0.08
 
-    /// Lo que respondió jsRocaRect, agrandado margen puntos por lado (el borde del halo). nil si no vale.
+    /// Lo que respondió jsRocaRect, agrandado para que entren el halo y la sombra de la roca (ROCA.sombras.lejos llega a ~0,3
+    /// del diámetro hacia abajo): margen o 0,32 del ancho, lo que sea mayor, y la sombra de más hacia abajo. nil si no vale.
     static func hueco(_ r: Any?, margen: Double = 6) -> (x: Double, y: Double, w: Double, h: Double)? {
         guard let t = r as? String, let d = t.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
               let x = (o["x"] as? NSNumber)?.doubleValue, let y = (o["y"] as? NSNumber)?.doubleValue,
               let w = (o["w"] as? NSNumber)?.doubleValue, let h = (o["h"] as? NSNumber)?.doubleValue,
               w > 0, h > 0, x.isFinite, y.isFinite, w.isFinite, h.isFinite else { return nil }
-        return (x - margen, y - margen, w + 2 * margen, h + 2 * margen)
+        let m = max(margen, 0.32 * w), abajo = 0.12 * h
+        return (x - m, y - m, w + 2 * m, h + 2 * m + abajo)
     }
 
     /// Antes de estacionar se le pregunta al inicio: ¿hay una llamada en la página (AlmaVozAqui)? y su sesión de pestaña.
