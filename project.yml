@@ -74,6 +74,8 @@ targets:
       # El Teclado de Alma (Hub specs/2026-12-17-alma-teclado T1, TecladoAlma/): la Barrita de Alma en cualquier app, dentro de
       # la app en PlugIns.
       - target: TecladoAlma
+      # «Alma» en el Compartir del iPhone (Hub Decisión 148, CompartirAlma/): guarda en Notas lo que se comparte, en PlugIns.
+      - target: CompartirAlma
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.alma
@@ -111,8 +113,9 @@ targets:
         # Responderle a Alma por Siri (Juan, 10-dic-2026, RespuestaSiri.swift): Siri le pasa a la app la respuesta a un aviso
         # anunciado (INSendMessageIntent). La exportación la activa en el App ID con -allowProvisioningUpdates, como las demás.
         com.apple.developer.siri: true
-        # El llavero compartido con el Teclado de Alma (TecladoLlavero.swift): solo la dirección del Hub, la Ficha del teclado y
-        # la medida. El primero es el de siempre de la app (su identificador): así lo que ya guardaba sin grupo sigue igual.
+        # El llavero compartido con el Teclado de Alma (TecladoLlavero.swift: la dirección del Hub, la Ficha del teclado y la
+        # medida) y con «Compartir» (CompartirLlavero.swift: las notas que esperan). El primero es el de siempre de la app
+        # (su identificador): así lo que ya guardaba sin grupo sigue igual.
         # El equipo va escrito (no $(AppIdentifierPrefix)): el robot firma este archivo tal cual (testflight.yml).
         keychain-access-groups:
           - P873UDT96V.com.spacioam.alma
@@ -334,6 +337,46 @@ targets:
             PrefersRightToLeft: false
             PrimaryLanguage: es-MX
             RequestsOpenAccess: true
+  # «Alma» en la hoja de Compartir (Juan, 22-dic-2026; Hub Decisión 148, specs/2026-12-22-notas T2): recibe texto o un enlace
+  # de cualquier app (Notas del iPhone, Safari) y lo deja en el llavero compartido; la app se lo entrega a Notas al volver.
+  # Sin red, sin la sesión del Hub, sin paquetes ni SDK. La exportación la firma con su propio App ID
+  # (com.spacioam.alma.compartir) con -allowProvisioningUpdates; si Apple no deja, la versión sube sin ella (testflight.yml).
+  CompartirAlma:
+    type: app-extension
+    platform: iOS
+    sources:
+      - CompartirAlma
+      - Alma/CompartirReglas.swift
+      - Alma/CompartirLlavero.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.alma.compartir
+        PRODUCT_NAME: CompartirAlma
+        SKIP_INSTALL: YES
+    entitlements:
+      path: CompartirAlma/CompartirAlma.entitlements
+      properties:
+        keychain-access-groups:
+          - P873UDT96V.com.spacioam.alma.compartido
+    info:
+      path: CompartirAlma/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: es
+        CFBundleDisplayName: Alma
+        CFBundleName: CompartirAlma
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundlePackageType: XPC!
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: CompartirViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
   # La isla de Alma con la app cerrada (Hub «Isla › Avisos del día» T2): extensión de widgets solo con Actividades en vivo
   # (ActivityKit). Dibuja lo que la app le pasa (ActividadAlma, ActividadReglas) con la roca de siempre (RocaAlma, una sola
   # roca). Sin permisos, sin App Group, sin red y sin SDK de terceros. La exportación la firma con su propio App ID

@@ -10,6 +10,7 @@ IslaAlma/Info.plist
 AlmaClip/Info.plist
 JamStudio/Info.plist
 TecladoAlma/Info.plist
+CompartirAlma/Info.plist
 
 # La caché de Python no va al repo
 __pycache__/
