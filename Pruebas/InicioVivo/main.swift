@@ -97,5 +97,16 @@ do {   // lo que recibe el inicio al volver
     revisa(!js.contains("reload") && !js.contains("location"), "volver nunca recarga")
 }
 
+do {   // B «Quietas, cae» (Hub Decisión 155): la roca del inicio cae solo si la app tapó la de encima
+    let cae = R.jsVolvio(desde: progreso, roca: nil, cae: true), quieta = R.jsVolvio(desde: progreso, roca: nil)
+    revisa(cae.contains("\"cae\":true") && !quieta.contains("\"cae\""), "cae: true solo cuando la app lo pide")
+    if let h = R.hueco("{\"x\":100,\"y\":300,\"w\":180,\"h\":180}") {
+        revisa(h.x == 94 && h.y == 294 && h.w == 192 && h.h == 192, "el hueco de la roca de encima, con su margen")
+    } else { revisa(false, "el hueco de la roca de encima se lee") }
+    revisa(R.hueco(nil) == nil && R.hueco("basura") == nil && R.hueco(NSNull()) == nil && R.hueco("{\"x\":1,\"y\":1,\"w\":0,\"h\":5}") == nil,
+           "sin roca, o sin tamaño, no hay hueco")
+    revisa(R.jsRocaRect.contains("san-rock") && R.esperaRoca <= 0.15, "se pregunta por la roca y se espera poco")
+}
+
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallo(s).")
 exit(fallos == 0 ? 0 : 1)

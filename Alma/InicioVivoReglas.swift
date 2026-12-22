@@ -80,9 +80,28 @@ enum InicioVivoReglas {
     static func bordeVuelve(dx: Double, velocidad: Double) -> Bool { dx > 60 || (dx > 16 && velocidad > 500) }
 
     /// Cuánto dura el fundido neutro al volver (Juan, 18-dic-2026: «que volver al inicio sea inmediato, pero… que no solo
-    /// sea ¡pum!»): la página de encima se desvanece sobre el inicio vivo, con las barras quietas. El morph de las barras y la
-    /// roca lo diseña Physics and Motion sobre el gancho «alma:volver-inicio» y se decide en banco A/B/C antes de construirse.
+    /// sea ¡pum!»): la página de encima se desvanece sobre el inicio vivo, con las barras quietas. En el banco A/B/C Juan
+    /// eligió B «Quietas, cae»: el fundido sigue para la página de encima y, en el inicio, la roca cae a su lugar (sa-nav,
+    /// rocaVuelveCae, con cae: true). Hub Decisión 155 (docs/decisiones/155-volver-quietas-cae.md).
     static let fundido = 0.22
+
+    /// Antes de soltar la página de encima se le pregunta dónde está su roca: en la foto del fundido se le abre un hueco ahí,
+    /// para que solo se vea la del inicio, que cae (nunca dos rocas). → JSON {x,y,w,h} en puntos, o null.
+    /// La primera roca de sa-nav con tamaño (en Progreso va dentro del botón flotante; la conversación tiene la suya).
+    static let jsRocaRect = "(function(){try{var L=document.querySelectorAll('#sa-nav-root .san-rock');for(var i=0;i<L.length;i++){"
+        + "var r=L[i].getBoundingClientRect();if(r.width>0&&r.height>0&&getComputedStyle(L[i]).visibility!=='hidden')"
+        + "return JSON.stringify({x:r.left,y:r.top,w:r.width,h:r.height});}return null;}catch(z){return null;}})()"
+    /// Cuánto espera la foto la respuesta de jsRocaRect: si no llega, se suelta igual (sin hueco y sin caída).
+    static let esperaRoca = 0.12
+
+    /// Lo que respondió jsRocaRect, agrandado margen puntos por lado (el halo y la sombra). nil si no vale.
+    static func hueco(_ r: Any?, margen: Double = 6) -> (x: Double, y: Double, w: Double, h: Double)? {
+        guard let t = r as? String, let d = t.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let x = (o["x"] as? NSNumber)?.doubleValue, let y = (o["y"] as? NSNumber)?.doubleValue,
+              let w = (o["w"] as? NSNumber)?.doubleValue, let h = (o["h"] as? NSNumber)?.doubleValue,
+              w > 0, h > 0, x.isFinite, y.isFinite, w.isFinite, h.isFinite else { return nil }
+        return (x - margen, y - margen, w + 2 * margen, h + 2 * margen)
+    }
 
     /// Antes de estacionar se le pregunta al inicio: ¿hay una llamada en la página (AlmaVozAqui)? y su sesión de pestaña.
     static let jsLeer = "(function(){var o={voz:false,ses:{}};try{o.voz=!!(window.AlmaVozAqui&&window.AlmaVozAqui());}catch(e){}"
@@ -119,10 +138,12 @@ enum InicioVivoReglas {
     /// SAVersion bajara el inicio entero en cada vuelta). sa-nav lo escucha: deshace su portal de salida, acomoda la roca,
     /// pide Pendientes y Notificaciones ya y revisa la versión con su tope de 3 min; la isla y Los 4 se ponen al día.
     /// Es también el gancho del morph: de dónde vuelve (desde), dónde estaba la roca de la app (roca, en puntos) y cuánto
-    /// dura el fundido (ms).
-    static func jsVolvio(desde: URL?, roca: (x: Double, y: Double)?) -> String {
+    /// dura el fundido (ms). cae: la foto ya tapa la roca de la página de encima; la del inicio cae a su lugar (B «Quietas,
+    /// cae», Hub Decisión 155). Sin cae, la roca del inicio queda quieta.
+    static func jsVolvio(desde: URL?, roca: (x: Double, y: Double)?, cae: Bool = false) -> String {
         var d: [String: Any] = ["desde": desde?.absoluteString ?? "", "ms": Int(fundido * 1000)]
         if let r = roca { d["roca"] = ["x": r.x, "y": r.y] }
+        if cae { d["cae"] = true }
         let detalle = (try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys])).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         return "(function(){try{window.__almaVolvio=Date.now();"
             + "window.dispatchEvent(new CustomEvent(\"alma:volver-inicio\",{detail:" + detalle + "}));}catch(z){}})();"

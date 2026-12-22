@@ -536,6 +536,10 @@ final class Navegador: NSObject, ObservableObject {
     /// Vuelve al inicio estacionado: en el mismo cuadro, tal como lo dejaste (sin carga, sin Portal, sin la apertura). La
     /// página de encima se desvanece encima en InicioVivoReglas.fundido con las barras quietas, y el inicio recibe
     /// «alma:volver-inicio» (InicioVivoReglas.jsVolvio), que también es el gancho del morph.
+    /// B «Quietas, cae» (Juan, banco A/B/C del 18-dic-2026): las barras nativas quietas y la roca del inicio cae a su lugar.
+    /// Antes se le pregunta a la página de encima dónde está su roca (jsRocaRect) y la foto lleva un hueco ahí: así solo se
+    /// ve la que cae. Si no responde en esperaRoca, la foto va entera y el inicio no anima la roca (cae: false).
+    /// Hub Decisión 155 (docs/decisiones/155-volver-quietas-cae.md).
     private func revelarInicio() {
         guard let vivo = inicioVivo else { return }
         let capa = web, desde = capa.url
@@ -545,14 +549,31 @@ final class Navegador: NSObject, ObservableObject {
         if cargaTapada { cargaTapada = false; Portal.shared.descubrir(hacia: puntoRoca?()) }
         atar(); revisarRoca()
         let p = puntoRoca?()
-        avisarVolvio(vivo, InicioVivoReglas.jsVolvio(desde: desde, roca: p.map { (x: Double($0.x), y: Double($0.y)) }))
-        if let foto {
-            foto.frame = vivo.bounds; foto.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            vivo.addSubview(foto)
-            UIView.animate(withDuration: InicioVivoReglas.fundido, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
-                           animations: { foto.alpha = 0 }, completion: { _ in foto.removeFromSuperview() })
+        let roca = p.map { (x: Double($0.x), y: Double($0.y)) }
+        guard let foto else {
+            avisarVolvio(vivo, InicioVivoReglas.jsVolvio(desde: desde, roca: roca))
+            soltar(capa); return
         }
-        soltar(capa)
+        foto.frame = vivo.bounds; foto.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        vivo.addSubview(foto)
+        UIView.animate(withDuration: InicioVivoReglas.fundido, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
+                       animations: { foto.alpha = 0 }, completion: { _ in foto.removeFromSuperview() })
+        var listo = false
+        let seguir: (Any?) -> Void = { [weak self, weak foto, weak vivo] r in
+            guard !listo else { return }; listo = true
+            guard let self else { return }
+            var cae = false
+            if let h = InicioVivoReglas.hueco(r), let foto {
+                let m = CAShapeLayer(), b = foto.bounds
+                let camino = UIBezierPath(rect: b); camino.append(UIBezierPath(ovalIn: CGRect(x: h.x, y: h.y, width: h.w, height: h.h)))
+                m.frame = b; m.path = camino.cgPath; m.fillRule = .evenOdd
+                foto.layer.mask = m; cae = true
+            }
+            if let vivo { self.avisarVolvio(vivo, InicioVivoReglas.jsVolvio(desde: desde, roca: roca, cae: cae)) }
+            self.soltar(capa)
+        }
+        capa.evaluateJavaScript(InicioVivoReglas.jsRocaRect) { r, _ in seguir(r) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + InicioVivoReglas.esperaRoca) { seguir(nil) }
     }
 
     /// Un inicio con encargo (?conv=…, #reportes…), o uno viejo, se carga en la vista de encima: el estacionado se suelta.
