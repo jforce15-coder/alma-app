@@ -1,6 +1,6 @@
 // Pruebas de los Sonidos de Alma (Alma/SonidosReglas.swift; Hub specs/2026-12-18-sonidos-de-alma, Juan, 18-dic-2026).
 //   swiftc Alma/SonidosReglas.swift Pruebas/Sonidos/main.swift -o /tmp/sonidos && /tmp/sonidos
-// Las corre el robot en cada PR (testflight.yml, «Probar Sonidos de Alma»). Decisión 154 del Hub.
+// Las corre el robot en cada PR (testflight.yml, «Probar Sonidos de Alma»). Decisión 158 del Hub.
 import Foundation
 
 var fallos = 0

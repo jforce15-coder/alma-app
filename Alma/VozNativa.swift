@@ -2415,7 +2415,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     /// Los de barra (isla, arriba, abajo, botón clave): sonido del sistema, que respeta el modo silencio y no toca la sesión de
     /// audio de la llamada; su volumen va horneado en el WAV (tools/sonidos-de-alma.py del Hub).
-    /// Decisión 154 (Sonidos de Alma: una puerta, sistema en la app, callan en llamada): en llamada viva, Modo conferencia y
+    /// Decisión 158 (Sonidos de Alma: una puerta, sistema en la app, callan en llamada): en llamada viva, Modo conferencia y
     /// Solo texto callan, y también si otro de barra sonó hace menos de 0,25 s o la campana hace menos de 0,8 s.
     private func sonidoBarra(_ m: SonidosReglas.Momento) {
         let ahora = Date()

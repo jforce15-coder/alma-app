@@ -1,6 +1,6 @@
 // Sonidos de Alma: cuándo suena cada uno y cuándo calla (lógica pura, solo Foundation).
 // Hub specs/2026-12-18-sonidos-de-alma (Juan, 18-dic-2026; familia C · Madera tibia, elegida en su banco).
-// Decisión 154 del Hub (Sonidos de Alma: una puerta, sistema en la app, callan en llamada).
+// Decisión 158 del Hub (Sonidos de Alma: una puerta, sistema en la app, callan en llamada).
 // Los WAV viven en Alma/Recursos/Sonidos y los genera tools/sonidos-de-alma.py del Hub (--app); no se editan a mano.
 // La puerta es VozNativa.sonar: inicio y fin suenan como siempre (dentro del audio de la llamada); los de barra suenan como
 // sonido del sistema (respetan el modo silencio y no tocan la sesión de audio) y pasan por decidir().
@@ -42,7 +42,7 @@ enum SonidosReglas {
     static func decidir(_ m: Momento, ahora: Date, ultimo: [Momento: Date], estado: Estado) -> Decision {
         if let t = ultimo[m], ahora.timeIntervalSince(t) < mismo { return .calla("repetido") }
         guard m.esBarra else { return .suena }   // inicio y fin: solo la regla de 2,5 s, como hoy
-        // Decisión 154 (Sonidos de Alma): en conferencia, en solo texto y en llamada viva los de barra callan.
+        // Decisión 158 (Sonidos de Alma): en conferencia, en solo texto y en llamada viva los de barra callan.
         if estado.conferencia { return .calla("conferencia") }
         if estado.soloTexto { return .calla("solo texto") }
         if estado.enLlamada { return .calla("llamada") }

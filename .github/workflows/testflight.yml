@@ -149,7 +149,7 @@ jobs:
           fi
           xcrun swiftc Alma/SoloTextoReglas.swift Pruebas/SoloTexto/main.swift -o /tmp/solo-texto
           /tmp/solo-texto
-      # Sonidos de Alma (Decisión 154 del Hub, familia Madera tibia): cuándo suena y calla cada uno, y los 9 WAV (los de barra < 0,30 s).
+      # Sonidos de Alma (Decisión 158 del Hub, familia Madera tibia): cuándo suena y calla cada uno, y los 9 WAV (los de barra < 0,30 s).
       - name: Probar Sonidos de Alma
         if: env.SUBIR != 'true'
         run: xcrun swiftc Alma/SonidosReglas.swift Pruebas/Sonidos/main.swift -o /tmp/sonidos && /tmp/sonidos
