@@ -114,5 +114,82 @@ do {
     revisa(P.toque(l.fijados[2]) == .visto("pjlisto") && P.toque(l.fijados[0]) == .abrir("pjabc123"), "tocar uno en tu app lo quita; si no, abre su línea")
 }
 
+// Las secciones, los filtros y decidir ahí mismo (Hub Decisión 143: el Hub manda grupo, lugar, turno, motivo y accion)
+do {
+    func ped(_ id: String, _ g: String, _ e: [String: Any], _ extra: [String: Any] = [:]) -> [String: Any] {
+        var d: [String: Any] = ["id": id, "nombre": "Pedido " + id, "etapa": e, "grupo": g]
+        for (k, v) in extra { d[k] = v }
+        return d
+    }
+    let elegir: [String: Any] = ["tipo": "elegir", "pregunta": "¿Cómo se ve?", "proyecto_id": "pjd1", "prueba": "pr:pjd1",
+                                 "grupos": [["grupo": "forma", "titulo": "Forma", "opciones": [["k": "A", "t": "Una"], ["k": "B", "t": "Dos"]]]] as [[String: Any]]]
+    let opciones: [String: Any] = ["tipo": "opciones", "pregunta": "¿Cuál?", "opciones": ["Uno", "Dos"], "recomendada": "Dos", "id": "pj:pjd2~q1"]
+    let r: [String: Any] = ["ok": true, "max": 5, "lugares": 3, "grupos": ["trabajando", "cola", "decision", "frenada", "lista"],
+        "etapas": [] as [[String: Any]], "linea": [] as [String], "fijados": [] as [[String: Any]],
+        "pedidos": [
+            ped("pjt1", "trabajando", etapa("construyendo", "Construyendo", "buscador", "Buscador", n: 2), ["lugar": 1]),
+            ped("pjc1", "cola", etapa("recibido", "Recibido", "coordinador", "Coordinador", n: 0), ["turno": 1]),
+            ped("pjc2", "cola", etapa("recibido", "Recibido", "coordinador", "Coordinador", n: 0), ["turno": 2]),
+            ped("pjd1", "decision", etapa("decision", "Te espera", "coordinador", "Coordinador", n: 0, tono: "decision"), ["accion": elegir]),
+            ped("pjd2", "decision", etapa("decision", "Te espera", "coordinador", "Coordinador", n: 0, tono: "decision"), ["accion": opciones]),
+            ped("pjf1", "frenada", etapa("detenido", "Detenido", "coordinador", "Coordinador", n: 0, tono: "detenido"), ["motivo": "Falta la llave",
+                "accion": ["tipo": "hecho", "pregunta": "Pon la llave", "pasos": ["Abre Ajustes"], "id": "pj:pjf1", "url": "javascript:alert(1)"] as [String: Any]]),
+            ped("pjviejo", "rara", etapa("en_app", "Listo", "navegador", "Navegador", n: 6, tono: "listo", hecho: true))
+        ] as [[String: Any]]]
+    let s = P.leer(r)!
+    revisa(s.lugares == 3 && s.grupos.count == 5, "las secciones y los lugares vienen del Hub")
+    revisa(s.pedidos[0].lugar == 1 && s.pedidos[2].turno == 2 && s.pedidos[5].motivo == "Falta la llave", "cada uno con su lugar, su turno o su motivo")
+    revisa(s.pedidos[6].grupo == "lista", "una sección rara cae a la que dice su etapa")
+    revisa(P.resumen(s) == "2 te esperan · 1 de 3 lugares · 2 en cola" && P.libres(s) == 2, "el resumen: primero lo que te espera, luego los lugares y la cola")
+    // Lo que se publica está en Trabajando pero no ocupa un lugar: usados lo cuenta el Hub (y sin el dato, solo lo que trae lugar)
+    var r2 = r; var ps = r2["pedidos"] as! [[String: Any]]
+    ps.append(ped("pjpub", "trabajando", etapa("publicado", "Publicado", "navegador", "Navegador", n: 5), ["lugar": 0]))
+    r2["pedidos"] = ps
+    let s2 = P.leer(r2)!
+    revisa(s2.usados == 1 && P.libres(s2) == 2 && P.resumen(s2).contains("1 de 3 lugares"), "un pedido publicándose no ocupa un lugar")
+    r2["usados"] = 2
+    revisa(P.leer(r2)!.usados == 2 && P.libres(P.leer(r2)!) == 1, "usados lo manda el Hub y la app solo lo lee")
+    let todas = P.secciones(s, filtro: "todas")
+    revisa(todas.map { $0.grupo } == ["trabajando", "cola", "decision", "frenada", "lista"], "primero lo que trabaja, luego la cola, lo que te espera, lo frenado y lo listo")
+    let solo = P.secciones(s, filtro: "decision")
+    revisa(solo.count == 1 && solo[0].pedidos.map { $0.id } == ["pjd1", "pjd2"], "el filtro filtra de verdad: solo lo que te espera")
+    var sinCola = s; sinCola.pedidos.removeAll { $0.grupo == "cola" }
+    revisa(!P.secciones(sinCola, filtro: "todas").contains { $0.grupo == "cola" } && P.secciones(sinCola, filtro: "cola").first?.pedidos.isEmpty == true, "con todas, la sección vacía no sale; con su filtro sí (vacía)")
+    let a1 = s.pedidos[3].accion!, a2 = s.pedidos[4].accion!, a3 = s.pedidos[5].accion!
+    revisa(a1.tipo == "elegir" && a1.grupos[0].opciones.map { $0.k } == ["A", "B"], "elegir: las letras de la prueba")
+    let c1 = P.cuerpo(a1, eleccion: "B")
+    revisa(c1?["action"] as? String == "pruebaElegir" && c1?["proyecto_id"] as? String == "pjd1" && c1?["grupo"] as? String == "forma" && c1?["opcion"] as? String == "B", "elegir la B va por pruebaElegir")
+    revisa(P.cuerpo(a1, eleccion: "Z") == nil, "una letra que no está no se manda")
+    let c2 = P.cuerpo(a2, eleccion: "Dos")
+    revisa(c2?["action"] as? String == "pendienteResponder" && c2?["id"] as? String == "pj:pjd2~q1" && c2?["texto"] as? String == "Dos", "una opción va por pendienteResponder con su pregunta")
+    revisa(P.cuerpo(a2, eleccion: "  ") == nil, "sin texto no se manda nada")
+    let c3 = P.cuerpo(a3, eleccion: "")
+    revisa(c3?["action"] as? String == "pendienteResolver" && c3?["id"] as? String == "pj:pjf1" && a3.url.isEmpty, "«Ya lo hice» va por pendienteResolver; un enlace raro no se abre")
+    // Reintentar va por el mismo cuerpo (progreso_reintentar)
+    let ar = P.accion(["tipo": "reintentar", "pregunta": "El video se atoró", "id": "mo1"])!
+    let cr = P.cuerpo(ar, eleccion: "")
+    revisa(cr?["action"] as? String == "progreso_reintentar" && cr?["id"] as? String == "mo1", "Reintentar va por progreso_reintentar con su id")
+    revisa(P.accion(["tipo": "opciones", "pregunta": "¿?", "opciones": ["A"], "id": "pj:x~q1", "quedan": 2])?.quedan == 2 && a2.quedan == 1, "cuántas preguntas quedan (sin dato, 1)")
+    // Elegir sin esperar (Hub Decisión 137): con su cid y su hora, guardada en el aparato hasta el ok
+    let e1 = P.elegida(a1, opcion: "B", grupo: "forma", cid: "c1", creada: 1700)!
+    let ce = P.cuerpo(de: e1)
+    revisa(ce["cid"] as? String == "c1" && ce["creada"] as? Int == 1700 && ce["action"] as? String == "pruebaElegir" && ce["opcion"] as? String == "B", "elegir lleva cid y creada")
+    revisa(P.elegida(a1, opcion: "Z", grupo: "forma", cid: "c", creada: 1) == nil && P.elegida(a2, opcion: "Dos", grupo: "", cid: "c", creada: 1) == nil, "solo letras de la prueba y solo en elegir")
+    var cola = P.encolar([], e1)
+    cola = P.encolar(cola, P.Elegida(cid: "c2", creada: 1800, proyecto: "pjd1", grupo: "forma", opcion: "A"))
+    cola = P.encolar(cola, P.Elegida(cid: "c3", creada: 1900, proyecto: "pjd1", grupo: "color", opcion: "C"))
+    revisa(cola.count == 2 && P.elegidas(cola, proyecto: "pjd1") == ["forma": "A", "color": "C"] && P.elegidas(cola, proyecto: "otro").isEmpty, "la misma pregunta se queda con lo último; cada grupo por su lado")
+    // Después del ok la letra sigue marcada (Hub Decisión 137: nunca se desmarca) hasta que el Hub ya no ofrece ese grupo
+    let cid2 = cola.first { $0.grupo == "forma" }!.cid
+    let tras = P.llego(cola, cid: cid2)
+    revisa(P.elegidas(tras, proyecto: "pjd1")["forma"] == "A" && P.porMandar(tras).count == 1, "después del ok la letra sigue marcada y ya no se vuelve a mandar")
+    revisa(P.elegidas(P.podar(tras, lista: s), proyecto: "pjd1")["forma"] == "A", "mientras el Hub siga ofreciendo ese grupo, la marca se queda")
+    var sinGrupo = s; sinGrupo.pedidos[3].accion = nil
+    let podada = P.podar(tras, lista: sinGrupo)
+    revisa(P.elegidas(podada, proyecto: "pjd1")["forma"] == nil && P.elegidas(podada, proyecto: "pjd1")["color"] == "C", "cuando el Hub ya la tiene, se va la que llegó; la que falta por mandar se queda")
+    let datos = try? JSONEncoder().encode(cola)
+    revisa(datos.flatMap { try? JSONDecoder().decode([P.Elegida].self, from: $0) } == cola, "la cola se guarda y se lee igual en el aparato")
+}
+
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallo(s).")
 exit(fallos == 0 ? 0 : 1)

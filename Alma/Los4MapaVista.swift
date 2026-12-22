@@ -273,7 +273,8 @@ struct Los4MapaVista: View {
                 switch p.e {
                 case .listo: Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(red: 0.24, green: 0.42, blue: 0.32))
                 case .toca: Image(systemName: "hand.raised.fill").foregroundStyle(Color.almaCoral)
-                case .trabaja: PuntoQueLate(color: color(rol))
+                case .trabaja: PiezaLos4(rol: rol, tam: .pequeno, estado: .trabaja)
+                case .cola: PiezaLos4(rol: rol, tam: .pequeno, estado: .enCola)
                 default: Circle().stroke(Color.almaTinta.opacity(0.4), lineWidth: 1.2).frame(width: 9, height: 9)
                 }
             }
@@ -284,10 +285,8 @@ struct Los4MapaVista: View {
         }
     }
 
-    private func color(_ rol: SesionesReglas.Rol) -> Color {
-        let h = rol.colorHex
-        return Color(red: Double((h >> 16) & 0xFF) / 255, green: Double((h >> 8) & 0xFF) / 255, blue: Double(h & 0xFF) / 255)
-    }
+    /// Su color (para teñir sus caminos); a él se lo dibuja con PiezaLos4 (Hub Decisión 136).
+    private func color(_ rol: SesionesReglas.Rol) -> Color { rol.color }
 }
 
 /// Dónde está el destello de cada uno (y la roca de Alma): para dibujar los caminos y que los destellos viajen entre ellos.

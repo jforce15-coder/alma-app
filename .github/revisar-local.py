@@ -9,6 +9,7 @@ puede correr aquí; al final dice «OK (…)» o solo lo que falló, con sus lí
     paso, que cada Pruebas/<Nombre>/main.swift esté en un paso, y la sintaxis de los .sh, .py y .yml de .github.
     python3 .github/revisar-local.py
     python3 .github/revisar-local.py --avisos   (solo la regla de los avisos legibles; la corre «Probar Tema»)
+    python3 .github/revisar-local.py --piezas   (solo Una pieza por cosa; la corre «Probar las piezas»)
 """
 import glob, os, re, shutil, subprocess, sys
 
@@ -73,6 +74,49 @@ def avisos_legibles():
     return malos
 
 
+# Una pieza por cosa (Hub Decisión 136; Juan, 18-dic-2026: «Los mismos Cuatro Fantásticos… exactamente los mismos en todas
+# las pantallas»). A Los 4 se los dibuja solo con su pieza: PiezaLos4 / PildoraLos4 (Alma/Piezas), LosCuatroIsla.punto,
+# ChispaCuatro o ChispaIsla. Nadie pinta un Circle con el color de uno de Los 4, ni repite la cuenta hex → Color, ni vuelve
+# el punto que late (PuntoQueLate) ni el ícono de destellos del botón «Los 4». PIEZAS_DONDE son los únicos que pueden.
+PIEZAS_DONDE = {'Alma/Piezas/PiezaLos4.swift', 'Alma/LosCuatroIsla.swift'}
+COPIA_LOS4 = [
+    (re.compile(r'Circle\(\)\s*\.fill\([^)\n]*(?:colorHex|rol\.color|\.color\(\.(?:coordinador|buscador|navegador|revisor)\)|LosCuatroIsla\.colores|Isla\.color\(p\.color\)|color\(rol\))'),
+     'un Circle con el color de uno de Los 4: dibújalo con PiezaLos4(rol:tam:estado:) (o ChispaIsla en la isla)'),
+    (re.compile(r'let h = (?:rol\.)?colorHex\b'), 'la cuenta hex → Color de Los 4 repetida: usa rol.color (Alma/Piezas/PiezaLos4.swift)'),
+    (re.compile(r'\bPuntoQueLate\b'), 'el punto que late volvió: usa PiezaLos4(rol:, estado: .trabaja)'),
+    (re.compile(r'Label\("Los 4",\s*systemImage:'), 'el botón «Los 4» con un ícono: usa PildoraLos4() (los 4 en pequeño y «Los 4»)'),
+]
+# Las dobles: una copia de mentira tiene que fallar y la pieza tiene que pasar (si la regla se rompe, falla esto).
+DOBLES_PIEZAS = [
+    ('Circle().fill(color(rol)).frame(width: 8, height: 8)', True),
+    ('Circle().fill(Isla.color(p.color).opacity(1))', True),
+    ('let h = rol.colorHex', True),
+    ('return Color(red: Double((h >> 16) & 0xFF) / 255, green: 0, blue: 0)', False),
+    ('PuntoQueLate(color: c)', True),
+    ('Label("Los 4", systemImage: "sparkles")', True),
+    ('PiezaLos4(rol: rol, tam: .pequeno, estado: .trabaja)', False),
+    ('Circle().fill(Color.almaCoral)', False),
+]
+
+
+def piezas_unicas():
+    malos = []
+    for linea, copia in DOBLES_PIEZAS:
+        if any(r.search(linea) for r, _ in COPIA_LOS4) != copia:
+            malos.append('    la regla de las piezas no reconoce su doble: %s' % linea)
+    for ruta in sorted(glob.glob(os.path.join(RAIZ, '**/*.swift'), recursive=True)):
+        rel = os.path.relpath(ruta, RAIZ)
+        if rel in PIEZAS_DONDE or rel.startswith('Pruebas/') or rel.startswith('Clubs/'):
+            continue
+        for n, linea in enumerate(open(ruta, encoding='utf-8').read().splitlines(), 1):
+            if linea.strip().startswith('//'):
+                continue
+            for r, que in COPIA_LOS4:
+                if r.search(linea):
+                    malos.append('    %s:%d: %s (Hub Decisión 136).' % (rel, n, que))
+    return malos
+
+
 def correr(script):
     r = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', script], cwd=RAIZ,
                        capture_output=True, text=True, timeout=600)
@@ -129,6 +173,10 @@ def main():
     malos = avisos_legibles()
     if malos:
         fallas.append(('Avisos legibles', malos))
+    corridas += 1
+    malos = piezas_unicas()
+    if malos:
+        fallas.append(('Una pieza por cosa', malos))
     for f in glob.glob(os.path.join(RAIZ, '.github/workflows/*.yml')) + [os.path.join(RAIZ, 'project.yml')]:
         corridas += 1
         try:
@@ -150,5 +198,9 @@ if __name__ == '__main__':
     if '--avisos' in sys.argv:
         malos = avisos_legibles()
         print('\n'.join(['::error::Avisos legibles'] + malos) if malos else 'OK (avisos legibles)')
+        sys.exit(1 if malos else 0)
+    if '--piezas' in sys.argv:
+        malos = piezas_unicas()
+        print('\n'.join(['::error::Una pieza por cosa'] + malos) if malos else 'OK (una pieza por cosa)')
         sys.exit(1 if malos else 0)
     sys.exit(main())

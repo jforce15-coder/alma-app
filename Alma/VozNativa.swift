@@ -1907,6 +1907,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 var quitados: [Range<Int>] = []
                 if !letras.isEmpty {
                     let texto = letras.map { $0.c }.joined()
+                    // Guardia 18-dic-2026 (Hub #1951): en conferencia «¿Sigues ahí?» sonó dos veces (segundos 46 y 57) aunque
+                    // el texto se callaba: su audio corto llega antes que el texto. Ese trozo no suena; la respuesta entera la decide su texto.
+                    if sinSiguesAhi, FiltroVoz.esPregunta(texto), LlamadaContinua.esPreguntaDeSilencio(texto) { paso("Alma iba a preguntar si sigues ahí: este trozo no suena"); break }   // solo este trozo; el texto decide si se calla todo
                     let cortes = filtro.trozo(evento: eid, letras: letras)
                     if filtro.callado(eid) { callarRespuesta(eid); paso("Alma iba a repetir lo que ya dijo (tras un silencio o un sí): no suena"); avisarRepetida(pregunta: filtro.ultimaCalladaPregunta); break }
                     if let cortes = cortes {

@@ -48,4 +48,19 @@ enum FranjaReglas {
     /// Esconder la hora de iOS: solo si la página lo pide, en el inicio y en el iPhone. En el iPad nunca (allí la isla cabe en
     /// la franja y esconder la barra de estado cambiaría la zona segura y movería toda la página).
     static func ocultaHora(pedida: Bool, enInicio: Bool, esIpad: Bool) -> Bool { pedida && enInicio && !esIpad }
+
+    /// Una pantalla de la app tapa el inicio (Hub Decisión 142, docs/decisiones/142-o-los-4-o-el-texto.md; Juan, 18-dic-2026:
+    /// «la isla se puso de repente borrosa… Los 4 pasaron como a un layer atrás… quedaban atrás de la hora»). Una hoja
+    /// (Progreso) o una pantalla de vidrio (Sesiones de Los 4) deja la página debajo: su isla y Los 4 se veían borrosos o
+    /// se iban atrás con la hoja, con la hora de iOS encima. Tapada, la página apaga su isla (AlmaIsla.tapada) y al
+    /// destaparse la vuelve a poner y manda la hora otra vez. Solo en el inicio (donde vive la isla de la página).
+    static func tapada(presentada: Bool, enInicio: Bool) -> Bool { presentada && enInicio }
+
+    /// El JavaScript que se lo dice a la página (sin la isla, no hace nada).
+    static func jsTapada(_ t: Bool) -> String { "window.AlmaIsla&&AlmaIsla.tapada&&AlmaIsla.tapada(\(t ? "true" : "false"))" }
+
+    /// Las pantallas propias de la app que tapan el inicio (sin sondeo: sale de lo que la app ya presenta, Hub Decisión 142).
+    /// propias: las de ContentView; otras: las que anotan las demás (PantallasEncima: Progreso, el Xbox). Una alerta, el menú
+    /// de compartir o un menú contextual no cuentan (no son pantallas: no se anotan).
+    static func encima(propias: [Bool], otras: Set<String>) -> Bool { propias.contains(true) || !otras.isEmpty }
 }

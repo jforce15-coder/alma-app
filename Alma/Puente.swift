@@ -1,6 +1,7 @@
 import AuthenticationServices
 import LocalAuthentication
 import Security
+import SwiftUI
 import UIKit
 import WebKit
 
@@ -173,6 +174,9 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             GestosMano.shared.ponerPantalla((d["on"] as? Bool) ?? false)
         case TecladoReglas.accion:   // la página del inicio al cargar: ¿hay un teclado físico? (Modo tableta o Modo escritorio)
             responder(TecladoReglas.funcion, [Teclado.shared.conectado])
+        case CompartirReglas.accion:   // Notas (Hub Decisión 148): el inicio pide lo que quedó de «Compartir»; solo la página principal
+            guard m.frameInfo.isMainFrame else { return }
+            NotasCompartidas.entregar(a: m.webView)
         case "anillo":
             anillo(d)
         case "joule":   // Ajustes → Cocina (alma/cocina.html): el Joule por Bluetooth; calienta agua, así que solo desde la página principal
@@ -234,6 +238,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
                 gen.impactOccurred(intensity: CGFloat(g.fuerza))
             }
             if let h = d["hora"] as? Bool { NotificationCenter.default.post(name: .islaHora, object: h) }
+            if (d["tapada"] as? String) == "?", m.frameInfo.isMainFrame { NotificationCenter.default.post(name: .islaPreguntaTapada, object: nil) }   // Hub Decisión 142
         case "sesiones":   // Los 4 → «Sesiones de los 4» (SesionesVista.swift): las cuatro pestañas de agente, pantalla nativa
             // toque = 1: los tocaron en la barra o en la isla; ContentView decide con Los4ToqueReglas.destino (quietos → la
             // Pregunta de Los 4). Sin toque (un botón «Sesiones» explícito), siempre sus pestañas.
@@ -600,4 +605,45 @@ final class PuenteDebil: NSObject, WKScriptMessageHandler {
 extension Notification.Name {
     /// La página de inicio pide esconder (false) o mostrar (true) la hora de iOS: Los 4 en la isla (FranjaReglas.ocultaHora).
     static let islaHora = Notification.Name("alma.isla.hora")
+    /// La página del inicio cargó y pregunta si está tapada (Hub Decisión 142): IslaTapada le vuelve a decir el valor actual.
+    static let islaPreguntaTapada = Notification.Name("alma.isla.preguntaTapada")
+}
+
+/// Las pantallas de la app que tapan el inicio y no viven en ContentView (Progreso, el Xbox): cada una se anota al abrirse y
+/// se borra al cerrarse (Hub Decisión 142). Una sola fuente de verdad junto con las de ContentView (FranjaReglas.encima).
+final class PantallasEncima: ObservableObject {
+    static let shared = PantallasEncima()
+    @Published private(set) var otras: Set<String> = []
+    func poner(_ quien: String, _ abierta: Bool) {
+        if abierta { otras.insert(quien) } else { otras.remove(quien) }
+    }
+}
+
+/// La isla de la página, tapada (Puente «isla», Hub Decisión 142: docs/decisiones/142-o-los-4-o-el-texto.md): mientras una
+/// pantalla de la app (una hoja, una pantalla de vidrio) está encima del inicio, la página apaga su isla y Los 4 (si no, se
+/// veían borrosos por el vidrio o atrás con la hoja, con la hora de iOS encima); al cerrarse, vuelven y la página manda la
+/// hora otra vez. Sin sondeo: cambia con lo que la app presenta (propias, de ContentView, y PantallasEncima) y se vuelve a
+/// mandar cuando la página del inicio carga y lo pregunta ({ accion: "isla", tapada: "?" }).
+/// Con el inicio vivo (alma-app #434, Hub Decisión 138), nav.web es la vista de ENCIMA y el inicio estacionado vive en
+/// inicioVivo: por eso ContentView pasa nav.webDelInicio (inicioVivo ?? web), no nav.web.
+struct IslaTapada: ViewModifier {
+    let web: WKWebView
+    let enInicio: Bool
+    let propias: [Bool]
+    @ObservedObject private var encima = PantallasEncima.shared
+    @State private var dicha: Bool?
+
+    private var tapada: Bool { FranjaReglas.tapada(presentada: FranjaReglas.encima(propias: propias, otras: encima.otras), enInicio: enInicio) }
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: tapada) { _, t in decir(t) }
+            .onReceive(NotificationCenter.default.publisher(for: .islaPreguntaTapada)) { _ in decir(tapada, otraVez: true) }
+    }
+
+    private func decir(_ t: Bool, otraVez: Bool = false) {
+        guard otraVez || t != dicha else { return }
+        dicha = t
+        web.evaluateJavaScript(FranjaReglas.jsTapada(t), completionHandler: nil)
+    }
 }
