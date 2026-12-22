@@ -37,7 +37,7 @@ p = AjustesNotif.planPush(tipo: .urgentes, ajuste: .deFabrica(.urgentes), id: "u
 revisa(p.siri && p.nivel == .urgente, "lo urgente de fábrica: con Siri y time-sensitive")
 a = AjusteNotif.deFabrica(.equipo); a.vista = .desbloqueado
 p = AjustesNotif.planPush(tipo: .equipo, ajuste: a, id: "e1")
-revisa(p.contenido == .generico, "«solo desbloqueado» sale genérica (no se puede destapar después)")
+revisa(p.contenido == .completo, "«solo desbloqueado» va completa: la tapa iOS con el teléfono bloqueado (Hub Decisión 150)")
 a.vista = .nunca
 revisa(AjustesNotif.planPush(tipo: .equipo, ajuste: a, id: "e1").contenido == .generico, "«nunca»: genérica")
 a = AjusteNotif.deFabrica(.equipo); a.bloqueada = false
@@ -132,10 +132,10 @@ revisa(conv.contains("AlmaConv.abrir(\"/alma/bandeja.html?p=\"+encodeURIComponen
        && NotifPush.abrirConvJS("x'y") == "" && NotifPush.abrirConvJS("") == "",
        "la conversación se abre dentro del inicio (capa de Conversaciones, Hub #1394); con una página vieja, como antes; un id raro no arma nada")
 let ver = NotifPush.verJS(pendiente: true, id: "p9")
-revisa(ver.contains("SANav.ver(t,i)") && ver.contains("\"pend\",\"p9\"") && ver.hasSuffix(",30)") && NotifPush.verJS(pendiente: false, id: "x'y") == "",
+revisa(ver.contains("SANav.ver(t,i)") && ver.contains("\"pend\",\"p9\"") && ver.hasSuffix(",200,null)") && NotifPush.verJS(pendiente: false, id: "x'y") == "",
        "el JavaScript abre la tarjeta en su hoja (SANav.ver) y reintenta mientras carga; con un id raro, nada")
 // Decisión 089 (Hub): con SADestino la abre la misma pieza que la push del Hub web (si ya se resolvió, dice por quién).
-let iSD = ver.range(of: "SADestino.abrir(t,i)"), iSN = ver.range(of: "SANav.ver(t,i)")
+let iSD = ver.range(of: "SADestino.abrir(t,i,p)"), iSN = ver.range(of: "SANav.ver(t,i)")
 revisa(iSD != nil && iSN != nil && iSD!.lowerBound < iSN!.lowerBound && ver.contains("window.SADestino&&SADestino.abrir"),
        "el JavaScript usa SADestino primero (tarjeta resuelta: «Ya está resuelto» y por quién) y SANav.ver con un Hub viejo")
 
@@ -149,6 +149,22 @@ revisa(jsDest[0].hasSuffix(NotifPush.abrirConvJS("HM4X2B9")) && jsDest[1].hasSuf
        "después del inicio va su destino; «Alma te dejó un mensaje» lleva el id del mensaje (SADestino lo abre con su contexto)")
 revisa(NotifPush.destinoJS(.pendiente("x'y"), texto: "") == "" && NotifPush.destinoJS(.conversacion(""), texto: "") == "",
        "con un id raro no se arma nada (ni siquiera la vuelta al inicio)")
+
+// Hub Decisión 150: el toque lleva lo que decía la notificación, para verlo ya.
+let entero = "El técnico terminó. " + String(repeating: "Dejó todo en orden y ", count: 20)
+revisa(NotifPush.previo(["previo": NotifPush.paraVer(titulo: "Facturas", texto: entero, lineas: ["Pedido: botón"])])
+       == NotifPush.Previo(titulo: "Facturas", texto: entero.trimmingCharacters(in: .whitespacesAndNewlines), lineas: ["Pedido: botón"]),
+       "el título, el texto entero y las líneas son los del aviso")
+revisa(NotifPush.previo([:]) == nil && NotifPush.previo(["previo": NotifPush.paraVer(titulo: "", texto: "  ", lineas: [])]) == nil,
+       "sin vista previa no va nada: lo trae el Hub")
+revisa(AjustesNotif.tapar(soloDesbloqueado: true, muestraSiempre: true) && !AjustesNotif.tapar(soloDesbloqueado: true, muestraSiempre: false)
+       && !AjustesNotif.tapar(soloDesbloqueado: false, muestraSiempre: true), "«solo desbloqueado» con previsualizaciones «Siempre»: la tapa la app")
+revisa(NotifPush.entraTemprano(.notificacion("av:m1:1")) && NotifPush.entraTemprano(.pendiente("pd1")) && !NotifPush.entraTemprano(.conversacion("h1")) && !NotifPush.entraTemprano(.orbita("m1")),
+       "solo la ventanita entra antes de que la página termine de cargar")
+let raro = NotifPush.previoJS(NotifPush.Previo(titulo: "a\"b", texto: "</script>\u{2028}x"))
+revisa(!raro.contains("</script>") && !raro.contains("\u{2028}") && raro.contains("a\\\"b"), "el texto va escapado a la página")
+revisa(NotifPush.destinoJS(.notificacion("av:m1:1"), texto: "", previo: NotifPush.Previo(titulo: "T", texto: "Hola")).contains("\"texto\":\"Hola\""), "va con el toque")
+revisa(NotifPush.idAviso(["id": "av1"]) == "av1" && NotifPush.idAviso(pushConv) == "h1" && NotifPush.idAviso([:]) == nil, "el id del aviso tocado: local o push")
 
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

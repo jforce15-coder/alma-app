@@ -66,9 +66,10 @@ revisa(plan(.socios, a, id: "x1").hilo != plan(.socios, a, id: "x2").hilo, "agru
 // MARK: - Vista previa
 
 a = AjusteNotif.deFabrica(.huespedes); a.vista = .nunca
-revisa(plan(.huespedes, a).contenido == .generico && AjustesNotif.generico == "Alma te dejó un mensaje", "nunca: «Alma te dejó un mensaje»")
+revisa(plan(.huespedes, a).contenido == .generico && AjustesNotif.generico(.huespedes) == "Novedad de un huésped. Tócalo para verlo.", "nunca: solo de qué tipo es")
 a.vista = .desbloqueado
-revisa(plan(.huespedes, a, bloq).contenido == .tapado && plan(.huespedes, a).contenido == .completo, "solo desbloqueado: tapada con el teléfono bloqueado, completa desbloqueado")
+revisa(plan(.huespedes, a, bloq).contenido == .completo && plan(.huespedes, a).contenido == .completo, "solo desbloqueado: va completa; con el teléfono bloqueado la tapa iOS (Hub Decisión 150)")
+revisa(Set(TipoNotif.allCases.map { AjustesNotif.categoria($0) }).count == TipoNotif.allCases.count && AjustesNotif.categoria(nil) == "alma.aviso", "cada tipo con su categoría")
 a.bloqueada = false
 revisa(plan(.huespedes, a, bloq).contenido == .completo, "si espera al desbloqueo, ya sale completa")
 

@@ -39,6 +39,17 @@ enum MomentoAviso {
     /// ¿Espera la respuesta de Juan después de decirlo? Solo en conferencia.
     static func esperaRespuesta(_ d: Donde) -> Bool { d == .conferencia }
 
+    // MARK: - Revisando un aviso (Juan, 22-dic-2026; Hub Decisión 150)
+    /// «Deberíamos ponerle mute a las notificaciones de voz mientras la persona está revisando esa notificación». Al tocarla,
+    /// los avisos hablados esperan en su fila (no se pierden) hasta que la página diga que terminó. La página avisa cada 8 s
+    /// que sigue ahí (SADestino.revisar); si deja de avisar (se cerró, cambió de página) o Alma se va atrás, vuelven solos.
+    static let alTocar: TimeInterval = 60   // mientras el inicio abre y dice algo
+    static let latido: TimeInterval = 25
+    static func revisando(hasta: Date?, ahora: Date, alFrente: Bool) -> Bool {
+        guard alFrente, let h = hasta else { return false }
+        return ahora < h
+    }
+
     // MARK: - Dentro de la conversación (Juan, 25-nov-2026: «me decía que estaba en eso, pero jamás me dio una respuesta»)
     /// El 25-nov la conferencia con la voz local siguió abierta 9 min: lo que terminó en segundo plano llegó como aviso, pero
     /// la app no preguntaba por avisos con la llamada abierta y, si llegaban, esperaba a que la voz quedara libre (al colgar).

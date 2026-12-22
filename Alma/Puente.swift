@@ -139,6 +139,9 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             guard m.frameInfo.isMainFrame, d["que"] as? String == "listo", let r = ArranqueReglas.roca(d["roca"]),
                   let p = Puente.enPantalla(MorphCamaraReglas.Marco(x: r.x, y: r.y, w: r.d, h: r.d, r: r.d / 2), de: m.webView) else { break }
             Portal.shared.aterrizar(en: ArranqueReglas.Roca(x: p.x, y: p.y, d: r.d))
+        case "aviso":   // Juan revisa la notificación que tocó (Hub js/sa-destino.js, SADestino.revisar; Decisión 150): la voz espera
+            guard m.frameInfo.isMainFrame, d["que"] as? String == "revisando" else { return }
+            ModoCalle.shared.revisando((d["on"] as? Bool) == true)
         case "giro":   // El Giro sin cortes (GiroReglas.swift, GiroVista.swift): { que: "sabe", cielo } · { que: "cielo", color } · { que: "listo" }
             GiroPagina.shared.recibir(d, de: m.webView)
         case "estado":
