@@ -1986,12 +1986,12 @@ jobs:
         if: env.SUBIR != 'true'
         run: |
           # La cámara en vivo (rebanada 2) vive solo en Alma/CamaraEnVivo.swift: los demás archivos de la Cámara no abren la cámara.
-          if grep -nE 'AVCaptureSession|AVCaptureDevice|AVCaptureMovieFileOutput' Alma/CamaraReglas.swift Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/ObturadorMoment.swift Alma/MomentoEfectos.swift Alma/MomentoOlaCuadro.swift Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift Alma/GuiasCamara.swift Alma/GuiasCamaraReglas.swift; then
+          if grep -nE 'AVCaptureSession|AVCaptureDevice|AVCaptureMovieFileOutput' Alma/CamaraReglas.swift Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/ObturadorMoment.swift Alma/MomentoEfectos.swift Alma/MomentoOlaCuadro.swift Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift Alma/GuiasCamara.swift Alma/GuiasCamaraReglas.swift Alma/GuiaToma.swift Alma/GuiaTomaReglas.swift; then
             echo "::error::La grabación con cámara de la Cámara de Alma va solo en Alma/CamaraEnVivo.swift (nunca en Alma/CamaraSeguimiento.swift ni en los archivos de la rebanada 1)."; exit 1
           fi
           # Las tomas son privadas: carpeta de la app fuera del respaldo de iCloud y nada por la red.
           grep -q 'isExcludedFromBackup = true' Alma/CamaraRollos.swift || { echo "::error file=Alma/CamaraRollos.swift::Las tomas del rollo no van a la nube: marca la carpeta con isExcludedFromBackup = true."; exit 1; }
-          if grep -nE 'URLSession|URLRequest|https?://' Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/CamaraEnVivo.swift Alma/MomentsReglas.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/MomentoImagenReglas.swift Alma/ObturadorMoment.swift Alma/ObturadorReglas.swift Alma/MomentoEfectos.swift Alma/MomentoEfectosReglas.swift Alma/MomentoOlaCuadro.swift Alma/MomentoOla.metal Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift Alma/GuiasCamara.swift Alma/GuiasCamaraReglas.swift; then
+          if grep -nE 'URLSession|URLRequest|https?://' Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/CamaraEnVivo.swift Alma/MomentsReglas.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/MomentoImagenReglas.swift Alma/ObturadorMoment.swift Alma/ObturadorReglas.swift Alma/MomentoEfectos.swift Alma/MomentoEfectosReglas.swift Alma/MomentoOlaCuadro.swift Alma/MomentoOla.metal Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift Alma/GuiasCamara.swift Alma/GuiasCamaraReglas.swift Alma/GuiaToma.swift Alma/GuiaTomaReglas.swift; then
             echo "::error::La Cámara de Alma trabaja sin red: nada de sus tomas, su voz ni su video sale del teléfono (solo el video final, cuando Juan lo guarda o lo comparte)."; exit 1
           fi
           # La voz se transcribe en el teléfono; sin eso, no se manda a ningún servidor (subtítulos a mano).
@@ -2284,6 +2284,17 @@ jobs:
             || { echo "::error file=Alma/GuiasCamara.swift::Las Guías de cámara se dibujan encima del visor sin recibir toques, se guardan con GuiasCamaraReglas.clave y el nivel apaga el giroscopio al irse."; exit 1; }
           xcrun swiftc Alma/GuiasCamaraReglas.swift Pruebas/GuiasCamara/main.swift -o /tmp/guias
           /tmp/guias
+
+      - name: Probar la guía de la toma
+        if: env.SUBIR != 'true'
+        run: |
+          # La Guía de la toma (Juan, 18-dic-2026: eligió B · Guía con flecha): Alma busca simetría, reflejo o capas en la luz
+          # del cuadro, en el teléfono, y dibuja la línea, la meta y la flecha encima del visor de Moments. Lógica pura en GuiaTomaReglas.
+          grep -q 'GuiaTomaVista(' Alma/CamaraEnVivo.swift && grep -q 'GuiaTomaReglas.analizar(' Alma/CamaraEnVivo.swift \
+            && grep -q '.allowsHitTesting(false)' Alma/GuiaToma.swift \
+            || { echo "::error file=Alma/GuiaToma.swift::La Guía de la toma se busca en MedidorCuadros (GuiaTomaReglas.analizar en MedidorCuadros, Alma/CamaraEnVivo.swift), se dibuja encima del visor con GuiaTomaVista y no recibe toques (.allowsHitTesting(false))."; exit 1; }
+          xcrun swiftc Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/GuiasCamaraReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma
+          /tmp/toma
 
       - name: Probar la imagen del Moment
         if: env.SUBIR != 'true'
