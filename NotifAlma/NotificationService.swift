@@ -16,7 +16,7 @@ final class NotificationService: UNNotificationServiceExtension {
         guard let d = NotifPush.datos(request.content.userInfo), let n = request.content.mutableCopy() as? UNMutableNotificationContent else {
             terminar(request.content); return
         }
-        var p = NotifPush.plan(d)
+        let p = NotifPush.plan(d)
         guard d.soloDesbloqueado else { armar(n, request, d, p); return }
         // Si iOS corta el plazo mientras se mira el ajuste, sale tapada, no con el texto.
         let tapada = n.mutableCopy() as! UNMutableNotificationContent
