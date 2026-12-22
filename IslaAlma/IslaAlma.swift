@@ -165,7 +165,7 @@ struct Dato: View {
                     .font(Tema.letra(TemaReglas.nota, .seminegrita)).foregroundStyle(Isla.acento(e.teToca ? ActividadReglas.coral : e.color))
                     .lineLimit(1).minimumScaleFactor(0.8)
             } else {
-                Text("\(min(7, e.hechos + 1))/7").font(.system(size: 13, weight: .semibold).monospacedDigit())
+                Text(ProgresoReglas.marcador(hechos: e.hechos, total: e.total, tramite: ProgresoReglas.esTramite(e))).font(.system(size: 13, weight: .semibold).monospacedDigit())
                     .foregroundStyle(Isla.acento(e.teToca ? ActividadReglas.coral : e.color))
                     .contentTransition(.numericText())
             }
@@ -274,7 +274,10 @@ struct Abajo: View {
         case .llamada: return "Volver a la llamada"
         case .fondo: return e.fondo?.modo == .trabajando ? "Ver Los 4" : "Volver a Alma"
         case .limpieza: return nil
-        case .progreso: return "Ver su línea de tiempo"
+        case .progreso:
+            // Un trámite (Hub Decisión 124): tocar abre la hoja con todos sus pasos.
+            if ProgresoReglas.atorado(e) { return "Ver qué se atoró" }
+            return ProgresoReglas.esTramite(e) ? "Ver sus pasos" : "Ver su línea de tiempo"
         }
     }
 }
@@ -499,25 +502,54 @@ struct EtapasIsla: View {
                 HStack(spacing: 8) {
                     Text(it.corto).font(Tema.letra(TemaReglas.nota, k == p.turno ? .seminegrita : .medio))
                         .foregroundStyle(k == p.turno ? Isla.tinta.principal : Isla.tenue).lineLimit(1).frame(width: 92, alignment: .leading)
-                    HStack(spacing: 0) {
-                        ForEach(Array(ProgresoReglas.puntos(n: it.n, hecho: it.hecho, desvio: it.desvio).enumerated()), id: \.offset) { i, q in
-                            ZStack {
-                                switch q {
-                                case .hecho: ChispaIsla(i: p.rol(i), radio: 2.2, trabaja: false)
-                                case .ahora: ChispaIsla(i: it.rol, radio: 3.6, trabaja: true)
-                                case .futuro: Circle().stroke(Isla.color(LosCuatroIsla.colores[p.rol(i)]).opacity(0.45), lineWidth: 1.2).frame(width: 6, height: 6)
+                    if let ps = it.pasos, !ps.isEmpty {
+                        TramiteIsla(pasos: ps).frame(height: 16)
+                    } else {
+                        HStack(spacing: 0) {
+                            ForEach(Array(ProgresoReglas.puntos(n: it.n, hecho: it.hecho, desvio: it.desvio).enumerated()), id: \.offset) { i, q in
+                                ZStack {
+                                    switch q {
+                                    case .hecho: ChispaIsla(i: p.rol(i), radio: 2.2, trabaja: false)
+                                    case .ahora: ChispaIsla(i: it.rol, radio: 3.6, trabaja: true)
+                                    case .futuro: Circle().stroke(Isla.color(LosCuatroIsla.colores[p.rol(i)]).opacity(0.45), lineWidth: 1.2).frame(width: 6, height: 6)
+                                    }
                                 }
+                                .frame(maxWidth: .infinity)
                             }
-                            .frame(maxWidth: .infinity)
                         }
+                        .frame(height: 16)
                     }
-                    .frame(height: 16)
                 }
                 .opacity(k == p.turno ? 1 : 0.7)
             }
         }
         .animation(Isla.resorte, value: p)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// La línea de un trámite en la isla (Hub Decisión 124; Juan, 18-dic-2026: los pasos con el mismo estilo de Progreso): un
+/// punto por paso, de ProgresoReglas.puntosTramite (la única). Hecho = su mini universo chico; el que trabaja = grande;
+/// te toca = lila; atorado = rojo con su aro; por venir = aro tenue.
+struct TramiteIsla: View {
+    let pasos: [ProgresoReglas.PasoIsla]
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(ProgresoReglas.puntosTramite(pasos).enumerated()), id: \.offset) { _, q in
+                ZStack {
+                    switch q {
+                    case .hecho(let r): ChispaIsla(i: r, radio: 2.2, trabaja: false)
+                    case .ahora(let r): ChispaIsla(i: r, radio: 3.6, trabaja: true)
+                    case .teToca: Circle().fill(Isla.color(ProgresoReglas.lila)).frame(width: 7, height: 7)
+                    case .atorado:
+                        Circle().fill(Isla.color(ProgresoReglas.rojo)).frame(width: 7, height: 7)
+                            .overlay(Circle().stroke(Isla.color(ProgresoReglas.rojo), lineWidth: 1).frame(width: 11, height: 11))
+                    case .futuro(let r): Circle().stroke(Isla.color(LosCuatroIsla.colores[r]).opacity(0.45), lineWidth: 1.2).frame(width: 6, height: 6)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
     }
 }
 

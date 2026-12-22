@@ -424,7 +424,7 @@ private struct FilaProgreso: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(x.nombre.isEmpty ? x.corto : x.nombre).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(t.principal).lineLimit(grande ? 2 : 1)
                     Text(sub).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave).lineLimit(grande ? 2 : 1)
-                    if x.grupo == "trabajando" { pista }
+                    if let tr = x.tramite { LineaTramite(t: tr, claro: esquema != .dark) } else if x.grupo == "trabajando" { pista }
                 }
                 if !grande { Spacer(minLength: 4) }
                 if !boton.isEmpty {
@@ -497,7 +497,18 @@ private struct ProgresoDetalle: View {
                         PuntoProgreso(i: ProgresoReglas.rolIndice(x.etapa.rol), lado: 20, vivo: x.grupo == "trabajando", claro: esquema != .dark)
                         Text(estado(x)).font(Tema.letra(TemaReglas.nota, .negrita)).foregroundStyle(t.principal)
                     }
-                    if let a = x.accion, x.grupo == "decision" || x.grupo == "frenada" {
+                    if let tr = x.tramite {
+                        // Un trámite (Hub Decisión 124): todos sus pasos y, si te toca, «Ya lo hice» y «Abrir» ahí mismo.
+                        if !x.etapa.frase.isEmpty { Text(x.etapa.frase).font(Tema.letra(TemaReglas.cuerpo)).foregroundStyle(t.suave) }
+                        PasosTramite(t: tr, fondo: fondo, claro: esquema != .dark)
+                        if tr.teToca != nil {
+                            HStack(spacing: 8) {
+                                Button("Ya lo hice") { mandar(x, ProgresoReglas.cuerpoTramiteYa(tr), marca: "hecho", listo: "Anotado: lo hiciste. Los 4 siguen.") }
+                                    .buttonStyle(.borderedProminent).tint(Tema.acento(ProgresoReglas.lila, sobre: fondo)).clipShape(Capsule()).disabled(enviando || listo != nil)
+                                if let u = URL(string: tr.abrir), !tr.abrir.isEmpty { Link("Abrir", destination: u).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)) }
+                            }
+                        }
+                    } else if let a = x.accion, x.grupo == "decision" || x.grupo == "frenada" {
                         if x.grupo == "frenada" { dato("Por qué", x.motivo.isEmpty ? x.etapa.frase : x.motivo, t) }
                         accion(a, x, t)
                     } else {
@@ -667,6 +678,76 @@ private struct ProgresoDetalle: View {
         let f = DateFormatter()
         f.locale = Locale(identifier: "es"); f.setLocalizedDateFormatFromTemplate("d MMM")
         return f.string(from: d) + " · " + h
+    }
+}
+
+/// La línea de un trámite en su fila (Hub Decisión 124; Juan, 18-dic-2026, banco «Trámite en la isla»): un punto por paso
+/// con el mismo estilo de la línea de 7 (ProgresoReglas.puntosTramite, la única); lila = te toca a ti, rojo = atorado.
+private struct LineaTramite: View {
+    let t: ProgresoReglas.Tramite
+    let claro: Bool
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(ProgresoReglas.puntosTramite(ProgresoReglas.pasosIsla(t)).enumerated()), id: \.offset) { _, q in
+                NodoTramite(q: q, chico: 12, grande: 22, claro: claro).frame(maxWidth: .infinity, minHeight: 24)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Un punto de la línea del trámite (en la fila y en la hoja).
+private struct NodoTramite: View {
+    let q: ProgresoReglas.PuntoTramite
+    let chico: CGFloat
+    let grande: CGFloat
+    let claro: Bool
+    var body: some View {
+        switch q {
+        case .hecho(let r): PuntoProgreso(i: r, lado: chico, vivo: false, claro: claro)
+        case .ahora(let r): PuntoProgreso(i: r, lado: grande, vivo: true, claro: claro)
+        case .teToca:
+            Circle().fill(Tema.color(ProgresoReglas.lila)).frame(width: chico, height: chico)
+                .background(Circle().fill(Tema.color(ProgresoReglas.lila, 0.18)).frame(width: chico + 6, height: chico + 6))
+        case .atorado:
+            Circle().fill(Tema.color(ProgresoReglas.rojo)).frame(width: chico, height: chico)
+                .overlay(Circle().stroke(Tema.color(ProgresoReglas.rojo), lineWidth: 1.5).frame(width: chico + 8, height: chico + 8))
+        case .futuro(let r): Circle().stroke(Tema.color(LosCuatroIsla.claros[r]), lineWidth: 1.5).frame(width: 8, height: 8)
+        }
+    }
+}
+
+/// Todos los pasos del trámite, de arriba abajo: su punto, su texto, su estado y, en «Te toca a ti» o «Atorado», su porqué.
+private struct PasosTramite: View {
+    let t: ProgresoReglas.Tramite
+    let fondo: UInt32
+    let claro: Bool
+    private static let estado = ["los4": "Los 4", "te_toca": "Te toca a ti", "listo": "Listo", "atorado": "Atorado"]
+    var body: some View {
+        let ti = Tema.tintas(sobre: fondo), q = ProgresoReglas.puntosTramite(ProgresoReglas.pasosIsla(t))
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(t.pasos.enumerated()), id: \.offset) { i, p in
+                let color: UInt32? = p.estado == "te_toca" ? ProgresoReglas.lila : p.estado == "atorado" ? ProgresoReglas.rojo : nil
+                HStack(alignment: .top, spacing: 10) {
+                    NodoTramite(q: i < q.count ? q[i] : .futuro(p.rol), chico: 14, grande: 26, claro: claro).frame(width: 30, height: 30)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(p.t).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(ti.principal)
+                        HStack(spacing: 6) {
+                            Text(Self.estado[p.estado] ?? "").font(Tema.letra(TemaReglas.nota, .negrita))
+                                .foregroundStyle(color.map { Tema.acento($0, sobre: fondo) } ?? (p.estado == "listo" ? Tema.acento(0x3D6B52, sobre: fondo) : ti.suave))
+                            if p.previo { Text("Paso previo").font(Tema.letra(TemaReglas.etiqueta, .seminegrita)).foregroundStyle(ti.suave)
+                                .padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(ti.suave.opacity(0.12))) }
+                        }
+                        if color != nil, !p.porque.isEmpty { Text(p.porque).font(Tema.letra(TemaReglas.nota)).foregroundStyle(ti.suave) }
+                    }
+                    .padding(color == nil ? 0 : 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(color.map { Tema.color($0, 0.12) } ?? Color.clear))
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.top, 4)
     }
 }
 
