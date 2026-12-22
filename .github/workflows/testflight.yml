@@ -2685,6 +2685,10 @@ jobs:
           xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsColaReglas.swift Clubs/ClubsPrivadoReglas.swift Pruebas/ClubsPrivado/main.swift -o /tmp/clubs-privado
           /tmp/clubs-privado
 
+      # Los gráficos (MomentoOla.metal) piden las herramientas de Metal, que la Mac Intel no trae (22-dic-2026).
+      - name: Herramientas de Metal
+        run: xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+
       - name: Generar el proyecto (XcodeGen)
         run: |
           brew install xcodegen
