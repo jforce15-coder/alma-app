@@ -1,0 +1,48 @@
+{
+  "_que_es": "El Ecosistema de Alma en un solo lugar (Hub: Decisión 065): el Núcleo común con nombre, cada Módulo con su carpeta y su app aparte, y los que faltan. Lo lee y lo cuida .github/ecosistema.py (paso «Probar que un módulo no importa a otro» de testflight.yml). Si nace un módulo o una app aparte, se declara aquí primero.",
+  "nucleo": [
+    "Alma/TemaReglas.swift",
+    "Alma/Tema.swift",
+    "Alma/RocaTokens.swift",
+    "Alma/RocaPulso.swift",
+    "Alma/AudioCalle.swift",
+    "Alma/SesionAudioReglas.swift",
+    "Alma/PaginaCompleta.swift",
+    "Alma/Avisos.swift"
+  ],
+  "modulos": [
+    {
+      "nombre": "Clubs",
+      "carpeta": "Clubs",
+      "prefijo": "Clubs",
+      "dentro_de_alma": true,
+      "app_aparte": null,
+      "nucleo": [
+        "Alma/TemaReglas.swift",
+        "Alma/Tema.swift",
+        "Alma/RocaTokens.swift",
+        "Alma/RocaPulso.swift",
+        "Alma/AudioCalle.swift",
+        "Alma/SesionAudioReglas.swift"
+      ],
+      "ventanilla_de_prueba": "Pruebas/ClubsModulo/main.swift",
+      "compila_en": "Probar Clubs"
+    },
+    {
+      "nombre": "Jam Studio",
+      "carpeta": "JamStudio",
+      "prefijo": "Jam",
+      "dentro_de_alma": false,
+      "_dentro_de_alma": "Dentro de Alma, Jam Studio es la misma página del Hub (alma/musica-estudio.html); esta carpeta es solo su Cáscara.",
+      "app_aparte": "JamStudio",
+      "nucleo": [
+        "Alma/PaginaCompleta.swift",
+        "Alma/Avisos.swift"
+      ],
+      "ventanilla_de_prueba": null,
+      "compila_en": null
+    }
+  ],
+  "faltan": ["Moments", "Body Skills", "Finanzas", "Cocina"],
+  "apps_de_alma": ["Alma", "AlmaClip"]
+}

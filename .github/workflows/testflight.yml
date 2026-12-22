@@ -1813,6 +1813,17 @@ jobs:
           xcrun swiftc Alma/SalaReglas.swift Pruebas/Sala/main.swift -o /tmp/sala
           /tmp/sala
 
+      # El Ecosistema de Alma (Hub: Decisión 065, «Cómo se cuida»): cada Módulo vive en su carpeta y solo usa el Núcleo común,
+      # que ahora tiene nombre en un solo lugar (Ecosistema.json). Aquí, para todos los módulos a la vez: que toda app de
+      # project.yml sea de Alma o la app aparte declarada de un módulo; que una app aparte nombre solo su carpeta y lo suyo del
+      # Núcleo común y no vaya dentro de otro target; que un módulo no nombre a otro ni el Núcleo común a un módulo; y la prueba
+      # de verdad: el Núcleo común compila solo y cada módulo compila solo con lo suyo (swiftc -typecheck con el SDK del
+      # iPhone). Si falla: pídelo por la Ventanilla o bájalo al Núcleo común y anótalo en Ecosistema.json.
+      - name: Probar que un módulo no importa a otro
+        if: env.SUBIR != 'true'
+        run: |
+          python3 .github/ecosistema.py --compilar
+
       # Jam Studio, la primera App aparte del Ecosistema de Alma (Juan, 16-dic-2026; Hub: Decisión 065). Una Cáscara: el target
       # JamStudio abre la página de Jam Studio del Hub con la pantalla de página completa (PaginaCompleta, la de la Sala).
       # Aquí: que el target sea MÍNIMO (su carpeta y, del Núcleo común, solo la página completa y los avisos; sin paquetes, sin
