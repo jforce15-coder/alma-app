@@ -19,7 +19,7 @@ final class Senal {
     /// del cambio, no de la señal (LlamadaContinua.corteDeCambio, guardia 5-dic-2026).
     private(set) var cambioRed: Date?
     private var interfaz: String?   // nil: todavía no llega la primera lectura (abrir la app no es un cambio)
-    /// La conexión es limitada (modo de datos bajos): la señal de la isla baja a 1 (Hub Decisión 155). Los datos del celular
+    /// La conexión es limitada (modo de datos bajos): la señal de la isla baja a 1 (Hub Decisión 157). Los datos del celular
     /// solos no cuentan: iOS los marca «caros» siempre, aunque la señal sea buena.
     private(set) var limitada = false
     /// Cuándo volvió el internet por última vez: la señal de la isla se ve en 2 hasta que está estable.
@@ -43,7 +43,7 @@ final class Senal {
                 self.interfaz = i
                 let limCambio = lim != self.limitada
                 self.limitada = lim
-                // la isla (IslaAparato) también quiere saber si cambió la red o si quedó limitada (Hub Decisión 155)
+                // la isla (IslaAparato) también quiere saber si cambió la red o si quedó limitada (Hub Decisión 157)
                 guard hay != self.hayRed else { if cambio || limCambio { NotificationCenter.default.post(name: Senal.cambio, object: nil) }; return }
                 self.hayRed = hay; self.buenaDesde = hay ? Date() : nil
                 if hay { self.volvioRed = Date() }
@@ -61,7 +61,7 @@ final class Senal {
     func anotarCorte() {
         guard hayRed else { return }
         buenaDesde = Date(); ultimoCorte = Date()
-        NotificationCenter.default.post(name: Senal.cambio, object: nil)   // la señal de la isla baja un rato (Hub Decisión 155)
+        NotificationCenter.default.post(name: Senal.cambio, object: nil)   // la señal de la isla baja un rato (Hub Decisión 157)
     }
 
     // MARK: - Lo guardado sin internet

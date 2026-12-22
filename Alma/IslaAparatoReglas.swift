@@ -1,6 +1,6 @@
 import Foundation
 
-/// La isla con señal y batería (Hub Decisión 155: docs/decisiones/155-isla-con-bateria-y-senal.md; Juan eligió el 18-dic-2026
+/// La isla con señal y batería (Hub Decisión 157: docs/decisiones/157-isla-con-bateria-y-senal.md; Juan eligió el 18-dic-2026
 /// «A · Isla ancha: todo adentro, en blanco»). En el inicio del iPhone la isla de la página se ensancha y muestra adentro la
 /// señal y la pila, sin la hora de iOS. Esta es la parte pura: qué nivel de señal hay y qué se le manda a la página
 /// (AlmaIsla.aparato). La «señal» es la calidad de la conexión de la app: iOS no le da a una app las barras del celular.

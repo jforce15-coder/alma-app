@@ -75,7 +75,7 @@ import WebKit
 ///   { accion: "isla", hora, golpe }        → Los 4 en la isla (Hub js/alma-isla.js): hora false esconde la hora de iOS mientras la isla
 ///                                              crece con un aviso (solo iPhone, en el inicio: FranjaReglas.ocultaHora); true la vuelve a mostrar
 ///                                              { aparato: "?" }: la página cargó y pide la batería y la señal (IslaAparato →
-///                                              AlmaIsla.aparato; Hub Decisión 155: la isla ancha del inicio las muestra adentro)
+///                                              AlmaIsla.aparato; Hub Decisión 157: la isla ancha del inicio las muestra adentro)
 ///   { accion: "camara", tipo, desde }      → la Cámara de Alma a pantalla completa (CamaraVista.swift). Con tipo "moments" y
 ///                                              desde { x, y, r, w, h } (mantener la Cámara de la Barra del inicio o deslizarla
 ///                                              hacia arriba; Hub Decisión 064), abre en Moments con el Morph: el botón se
@@ -117,7 +117,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             self?.responder(TemporizadorReglas.funcionPagina, [e], seguro: true)
         }
         _ = Temporizadores.shared   // despierta: revisa los que terminaron y retoma el reloj
-        // La isla con señal y batería (Hub Decisión 155): lo que cambia se manda a la página a la vista (AlmaIsla.aparato).
+        // La isla con señal y batería (Hub Decisión 157): lo que cambia se manda a la página a la vista (AlmaIsla.aparato).
         NotificationCenter.default.addObserver(forName: IslaAparato.cambio, object: nil, queue: .main) { [weak self] n in
             guard let e = n.object as? [String: Any] else { return }
             self?.responder(IslaAparatoReglas.funcion, [e], seguro: true)
@@ -246,7 +246,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             }
             if let h = d["hora"] as? Bool { NotificationCenter.default.post(name: .islaHora, object: h) }
             if (d["tapada"] as? String) == "?", m.frameInfo.isMainFrame { NotificationCenter.default.post(name: .islaPreguntaTapada, object: nil) }   // Hub Decisión 142
-            if (d["aparato"] as? String) == "?", m.frameInfo.isMainFrame { IslaAparato.shared.avisar(forzar: true) }   // la batería y la señal ya (Hub Decisión 155)
+            if (d["aparato"] as? String) == "?", m.frameInfo.isMainFrame { IslaAparato.shared.avisar(forzar: true) }   // la batería y la señal ya (Hub Decisión 157)
         case "sesiones":   // Los 4 → «Sesiones de los 4» (SesionesVista.swift): las cuatro pestañas de agente, pantalla nativa
             // toque = 1: los tocaron en la barra o en la isla; ContentView decide con Los4ToqueReglas.destino (quietos → la
             // Pregunta de Los 4). Sin toque (un botón «Sesiones» explícito), siempre sus pestañas.

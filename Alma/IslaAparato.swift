@@ -1,6 +1,6 @@
 import UIKit
 
-/// Quien vigila la batería y la señal para la isla de la página (Hub Decisión 155; la regla: IslaAparatoReglas). Un solo
+/// Quien vigila la batería y la señal para la isla de la página (Hub Decisión 157; la regla: IslaAparatoReglas). Un solo
 /// dueño: escucha a UIDevice (batería) y a Senal (la conexión) y, cuando cambia algo que se ve, avisa al Puente, que llama a
 /// AlmaIsla.aparato en la página a la vista. Sin sondeo: un solo reloj de una vez cuando un corte o un cambio de red deja
 /// de ser reciente (para subir otra vez de nivel). Al volver la app al frente manda lo de ahora (en el fondo iOS no avisa).

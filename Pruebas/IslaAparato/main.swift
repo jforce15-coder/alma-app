@@ -1,4 +1,4 @@
-// Pruebas de la isla con señal y batería (Alma/IslaAparatoReglas.swift; Hub Decisión 155): la señal de 0 a 3 con los mismos
+// Pruebas de la isla con señal y batería (Alma/IslaAparatoReglas.swift; Hub Decisión 157): la señal de 0 a 3 con los mismos
 // números que el Hub (AlmaIslaReglas.senalNivel), la batería en por ciento entero y solo se manda lo que cambia.
 //   swiftc Alma/IslaAparatoReglas.swift Pruebas/IslaAparato/main.swift -o /tmp/islaaparato && /tmp/islaaparato
 // Las corre el robot en cada PR (testflight.yml, «Probar la isla con batería y señal»).

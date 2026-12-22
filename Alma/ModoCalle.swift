@@ -511,7 +511,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         uso.bateriaInicio = ModoCalle.bateria()
         reintentos = 0; interrumpido = false
         guard abrirMicrofono() else {
-            encendido = false; cerrarMicrofono()   // la batería sigue vigilada: la usa la isla (IslaAparato, Hub Decisión 155)
+            encendido = false; cerrarMicrofono()   // la batería sigue vigilada: la usa la isla (IslaAparato, Hub Decisión 157)
             fallar("No pude abrir el micrófono. Intenta de nuevo."); return
         }
         golpes = 0; ultimoGolpe = nil; sinDictado = 0
@@ -553,7 +553,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         // El detector se suelta (unos MB de memoria) hasta la próxima vez.
         detectorListo = false
         colaDetector.async { [weak self] in self?.detector = nil }
-        cerrarUso()   // la batería sigue vigilada: la usa la isla (IslaAparato, Hub Decisión 155)
+        cerrarUso()   // la batería sigue vigilada: la usa la isla (IslaAparato, Hub Decisión 157)
         VozNativa.soltarAudio()            // avisa a las otras apps (notifyOthersOnDeactivation) si nadie más escucha
         EscuchaInicio.shared.evaluar()     // de vuelta al Modo Inicio si está a la vista
         emitir()
