@@ -1,0 +1,18 @@
+# Consejo de expertos (Decisión 114 del Hub, enmienda «En todos los repos»): cada PR trae su bloque «Consejo».
+# Una sola revisión para todos los repos: la del Hub (consejo-pr.yml). Solo lee; sin secretos.
+name: Consejo
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  consejo:
+    uses: jforce15-coder/Hub-Spacioam/.github/workflows/consejo-pr.yml@main
+    with:
+      cuerpo: ${{ github.event.pull_request.body }}
+      base: ${{ github.base_ref }}
