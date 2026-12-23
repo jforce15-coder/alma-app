@@ -1,6 +1,7 @@
 // Pruebas de la Guía de la toma (Alma/GuiaTomaReglas.swift; Juan, 18-dic-2026: eligió B · Guía con flecha): lo que Alma
-// encuentra (simetría, reflejo, capas), la meta, la flecha, el giro de la rejilla, lo visible, la calma y lo que se guarda.
-//   swiftc Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/GuiasCamaraReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma && /tmp/toma
+// encuentra (simetría, reflejo, capas y, de las referencias de composición, marco, líneas guía, tercios y primer plano), la
+// meta, la flecha, el giro de la rejilla, lo visible, la calma y lo que se guarda.
+//   swiftc Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/GuiasCamaraReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma && /tmp/toma
 // Las corre el robot en cada PR (testflight.yml, «Probar la guía de la toma»).
 import Foundation
 
@@ -195,6 +196,134 @@ for t in T.Tipo.allCases { for fl in T.Flecha.allCases {
     revisa(et.count <= T.maxLetras && et == et.uppercased(), "«\(et)» cabe (\(et.count) ≤ \(T.maxLetras))")
 } }
 revisa(T.voz(.simetria, .izquierda) == "Guía de la toma: simetría, gira a la izquierda", "VoiceOver lo dice simple")
+
+// 13) Referencias de composición: marco (encuadre dentro de encuadre). De pie (24 × 32): una puerta clara en una pared
+// oscura, de 10 × 20 celdas (~40 % × 60 %), al centro.
+func conPuerta(_ i0: Int, _ j0: Int, ancho: Int = 10, alto: Int = 20, semilla: Int = 31) -> [Double] {
+    (0 ..< fp).flatMap { j in (0 ..< cp).map { i -> Double in
+        ((i0 ..< i0 + ancho).contains(i) && (j0 ..< j0 + alto).contains(j) ? 0.8 : 0.2) + 0.03 * ruido(i, j, semilla)
+    } }
+}
+let pm = T.analizar(conPuerta(7, 6), columnas: cp)
+revisa(pm?.tipo == .marco && (pm?.punto).map { cerca($0.x, 0.5, 0.03) && cerca($0.y, 0.5, 0.03) } == true, "una puerta al centro: marco, punto ~(0,5; 0,5) (\(String(describing: pm)))")
+revisa((pm?.caja).map { cerca($0.ancho, 10.0 / 24, 0.05) && cerca($0.alto, 20.0 / 32, 0.05) } == true, "marco: la caja es la puerta")
+revisa(pm.flatMap { $0.punto }.map { T.flecha($0, meta: T.metaPunto(.marco, $0)) } == .lista, "marco al centro: lista")
+let pmI = T.analizar(conPuerta(3, 6), columnas: cp)
+revisa(pmI?.tipo == .marco && pmI.flatMap { $0.punto }.map { T.flecha($0, meta: T.metaPunto(.marco, $0)) } == .izquierda, "la puerta corrida a la izquierda: a la izquierda (\(String(describing: pmI)))")
+let ventana = (0 ..< fp).flatMap { j in (0 ..< cp).map { i -> Double in   // una ventana oscura en una pared clara también
+    ((5 ..< 19).contains(i) && (4 ..< 18).contains(j) ? 0.15 : 0.7) + 0.03 * ruido(i, j, 33)
+} }
+revisa(T.analizar(ventana, columnas: cp)?.tipo == .marco, "un marco oscuro en una pared clara también")
+revisa(T.analizar(horizonte, columnas: c)?.tipo != .marco && T.analizar(suave, columnas: cp)?.tipo != .marco && T.analizar(bajo, columnas: c)?.tipo != .marco, "solo capas nunca es marco")
+let tres = (0 ..< fp).flatMap { j in (0 ..< cp).map { i -> Double in   // tres lados (sin el de abajo): no es marco
+    ((7 ..< 17).contains(i) && j >= 6 ? 0.8 : 0.2) + 0.03 * ruido(i, j, 34)
+} }
+revisa(T.analizar(tres, columnas: cp)?.tipo != .marco, "tres lados no son marco")
+
+// 14) Líneas guía: un pasillo (techo, paredes y suelo que se juntan en el punto de fuga (0,33; 0,4)).
+func pasillo(_ fx: Double, _ fy: Double, semilla: Int = 41) -> [Double] {
+    let vx = fx * Double(cp), vy = fy * Double(fp)
+    let esquinas = [(0.0, 0.0), (Double(cp), 0.0), (Double(cp), Double(fp)), (0.0, Double(fp))].map { atan2($0.1 - vy, $0.0 - vx) }
+    let luces = [0.7, 0.45, 0.25, 0.55]   // techo, pared derecha, suelo, pared izquierda
+    return (0 ..< fp).flatMap { j in (0 ..< cp).map { i -> Double in
+        let a = atan2(Double(j) + 0.5 - vy, Double(i) + 0.5 - vx)
+        // El sector entre la esquina k y la k+1 (en el sentido de las agujas).
+        var k = 3
+        for n in 0 ..< 4 {
+            let a0 = esquinas[n], a1 = esquinas[(n + 1) % 4]
+            let dentro = a0 <= a1 ? (a >= a0 && a < a1) : (a >= a0 || a < a1)
+            if dentro { k = n; break }
+        }
+        return luces[k] + 0.02 * ruido(i, j, semilla)
+    } }
+}
+let lp = T.analizar(pasillo(0.33, 0.4), columnas: cp)
+revisa(lp?.tipo == .lineas && (lp?.punto).map { $0.distancia(T.Punto(x: 0.33, y: 0.4)) <= 0.06 } == true, "un pasillo: líneas guía, el punto de fuga a ≤ 0,06 (2 celdas) (\(String(describing: lp)))")
+revisa((lp?.rayos.count ?? 0) >= 2, "líneas: con sus rayos (\(lp?.rayos.count ?? 0))")
+revisa(lp.flatMap { $0.punto }.map { T.metaPunto(.lineas, $0) } == T.Punto(x: 1.0 / 3, y: 1.0 / 3), "líneas: la meta es la esquina de tercios más cercana")
+let lc = T.analizar(pasillo(0.5, 0.5, semilla: 42), columnas: cp)
+// Al centro, un pasillo también es simetría: cualquiera de las dos dice que ya está.
+let listaLc = lc.map { l in l.punto.map { T.flecha($0, meta: T.metaPunto(.lineas, $0)) } ?? T.flecha(l.tipo, ejePantalla: l.eje, meta: 0.5) }
+revisa((lc?.tipo == .lineas || lc?.tipo == .simetria) && listaLc == .lista, "el pasillo al centro: lista (\(String(describing: lc)))")
+for (x, y) in [(0.4, 0.6), (0.6, 0.3), (0.33, 0.33)] {
+    let l = T.analizar(pasillo(x, y, semilla: 43), columnas: cp)
+    revisa(l?.tipo == .lineas && (l?.punto).map { $0.distancia(T.Punto(x: x, y: y)) <= 0.06 } == true, "pasillo con fuga en (\(x); \(y)): líneas (\(String(describing: l?.punto)))")
+}
+revisa(T.analizar(conPuerta(7, 6), columnas: cp)?.tipo != .lineas && T.analizar(horizonte, columnas: c)?.tipo != .lineas, "una puerta o un horizonte no son líneas guía")
+
+// El ruido nunca da marco ni líneas (las mismas 240 rejillas de arriba).
+var nuevasFalsas = 0
+for semilla in 0 ..< 60 {
+    let crudo = rejilla { ruido($0, $1, 100 + semilla) }
+    let dePie = T.girar(crudo, columnas: c, angulo: 90)
+    for (r, cc) in [(crudo, c), (suavizada(crudo, c), c), (dePie.valores, dePie.columnas), (suavizada(dePie.valores, dePie.columnas), dePie.columnas)] {
+        let t = T.analizar(r, columnas: cc)?.tipo
+        if t == .marco || t == .lineas { nuevasFalsas += 1 }
+    }
+}
+revisa(nuevasFalsas == 0, "ruido sin forma: nunca marco ni líneas (\(nuevasFalsas))")
+
+// 15) Tercios y primer plano, con las cajas que Alma ya marca.
+typealias MR = MomentsMarcasReglas
+let lejana = MR.Caja(x: 0.15, y: 0.25, ancho: 0.1, alto: 0.25, tipo: .persona)   // ojos en (0,2; 0,3)
+let tc = T.deSujeto([lejana])
+revisa(tc?.tipo == .tercios && (tc?.punto).map { cerca($0.x, 0.2) && cerca($0.y, 0.3) } == true, "persona chica: tercios, en sus ojos (\(String(describing: tc)))")
+let mt = T.metaPunto(.tercios, tc?.punto ?? T.Punto(x: 0, y: 0))
+revisa(mt == T.Punto(x: 1.0 / 3, y: 1.0 / 3) && T.flecha(tc!.punto!, meta: mt) == .izquierda, "tercios: meta (1/3; 1/3) y la flecha a la izquierda")
+let grande = MR.Caja(x: 0.1, y: 0.1, ancho: 0.75, alto: 0.6, tipo: .persona)   // 45 %
+let pp = T.deSujeto([grande])
+revisa(pp?.tipo == .primerPlano && pp?.caja != nil && cerca(T.metaPunto(.primerPlano, pp!.punto!).y, 1.0 / 3), "persona que llena: primer plano, ojos al tercio de arriba")
+revisa(cerca(T.metaPunto(.primerPlano, T.Punto(x: 0.1, y: 0.2)).x, 1.0 / 3) && cerca(T.metaPunto(.primerPlano, T.Punto(x: 0.5, y: 0.2)).x, 0.5), "primer plano: la x entre los dos tercios")
+revisa(T.deSujeto([MR.Caja(x: 0.4, y: 0.4, ancho: 0.1, alto: 0.1, tipo: .persona)]) == nil && T.deSujeto([]) == nil, "una caja de 1 % (o ninguna): nada")
+let conObjeto = T.deSujeto([MR.Caja(x: 0.5, y: 0.3, ancho: 0.4, alto: 0.5, tipo: .objeto), lejana])
+revisa(conObjeto?.tipo == .tercios && cerca(conObjeto?.punto?.x ?? 0, 0.2), "la persona gana a un objeto más grande")
+let objeto = T.deSujeto([MR.Caja(x: 0.5, y: 0.5, ancho: 0.2, alto: 0.2, tipo: .objeto)])
+revisa(objeto?.tipo == .tercios && cerca(objeto?.punto?.y ?? 0, 0.6) && cerca(objeto?.fuerza ?? 0, 0.7), "un objeto: su centro, con menos fuerza")
+revisa(T.deSujeto([MR.Caja(x: 0.4, y: 0.1, ancho: 0.2, alto: 0.7, tipo: .persona)])?.tipo == .primerPlano, "alta aunque angosta: primer plano")
+
+// 16) Elegir entre la luz y el sujeto.
+let luzFuerte = T.Lectura(tipo: .simetria, eje: 0.5, fuerza: 0.95)
+revisa(T.elegir(luzFuerte, tc)?.tipo == .simetria && T.elegir(T.Lectura(tipo: .capas, eje: 0.4, fuerza: 0.7), tc)?.tipo == .tercios, "gana la más fuerte")
+revisa(T.elegir(T.Lectura(tipo: .marco, eje: 0.5, fuerza: 0.8), tc)?.tipo == .tercios, "a igual fuerza, el sujeto (tercios antes que marco)")
+revisa(T.elegir(T.Lectura(tipo: .capas, eje: 0.4, fuerza: 0.5), nil) == nil && T.elegir(nil, nil) == nil, "bajo el umbral, nada")
+revisa(T.Tipo.allCases.map(\.orden).sorted() == Array(0 ..< T.Tipo.allCases.count), "cada tipo con su lugar en el desempate")
+
+// 17) La meta no salta entre esquinas, y la flecha 2D.
+let enMedio = T.Punto(x: 0.5, y: 0.34)
+revisa(T.metaPunto(.tercios, enMedio, antes: T.Punto(x: 2.0 / 3, y: 1.0 / 3)) == T.Punto(x: 2.0 / 3, y: 1.0 / 3)
+       && T.metaPunto(.tercios, T.Punto(x: 0.47, y: 0.34), antes: T.Punto(x: 2.0 / 3, y: 1.0 / 3)) == T.Punto(x: 2.0 / 3, y: 1.0 / 3), "en medio de dos esquinas, la meta se queda")
+revisa(T.metaPunto(.tercios, T.Punto(x: 0.3, y: 0.34), antes: T.Punto(x: 2.0 / 3, y: 1.0 / 3)) == T.Punto(x: 1.0 / 3, y: 1.0 / 3), "bastante más cerca de otra: cambia")
+let m3 = T.Punto(x: 1.0 / 3, y: 1.0 / 3)
+revisa(T.flecha(T.Punto(x: 0.35, y: 0.32), meta: m3) == .lista, "a menos de 0,03 en los dos ejes: lista")
+revisa(T.flecha(T.Punto(x: 0.375, y: 0.33), meta: m3) == .derecha && T.flecha(T.Punto(x: 0.375, y: 0.33), meta: m3, estaba: .lista) == .lista, "ya lista, sale solo pasado 0,05")
+revisa(T.flecha(T.Punto(x: 0.33, y: 0.5), meta: m3) == .abajo && T.flecha(T.Punto(x: 0.33, y: 0.2), meta: m3) == .arriba, "punto debajo: inclina abajo; arriba: inclina arriba")
+revisa(T.flecha(T.Punto(x: 0.2, y: 0.45), meta: m3, estaba: .izquierda) == .izquierda && T.flecha(T.Punto(x: 0.2, y: 0.45), meta: m3, estaba: .abajo) == .abajo, "el eje de antes se queda mientras el otro no falte 1,5 veces más")
+revisa(T.flecha(T.Punto(x: 0.25, y: 0.6), meta: m3, estaba: .izquierda) == .abajo, "si el otro falta mucho más, cambia de eje")
+
+// 18) La calma con punto.
+let lT = T.Lectura(tipo: .tercios, eje: 0.2, fuerza: 0.8, punto: T.Punto(x: 0.2, y: 0.3))
+var ep = T.Estado()
+ep = T.seguir(ep, lT, ahora: 0); revisa(ep.tipo == nil, "tercios: no aparece al primer cuadro")
+ep = T.seguir(ep, lT, ahora: 0.5); revisa(ep.tipo == .tercios && ep.punto == T.Punto(x: 0.2, y: 0.3), "aparece a los 0,5 s, en su punto")
+ep = T.seguir(ep, T.Lectura(tipo: .tercios, eje: 0.3, fuerza: 0.8, punto: T.Punto(x: 0.3, y: 0.3)), ahora: 0.75)
+revisa(cerca(ep.punto?.x ?? 0, 0.25) && cerca(ep.eje, 0.25), "el punto se acerca a la mitad (y el eje con él)")
+ep = T.seguir(ep, T.Lectura(tipo: .tercios, eje: 0.8, fuerza: 0.8, punto: T.Punto(x: 0.8, y: 0.7)), ahora: 1.0)
+revisa(cerca(ep.punto?.x ?? 0, 0.25), "un brinco lejos no se promedia")
+let lPP = T.Lectura(tipo: .primerPlano, eje: 0.5, fuerza: 0.85, punto: T.Punto(x: 0.5, y: 0.3), caja: T.Rect(x: 0.2, y: 0.1, ancho: 0.6, alto: 0.6))
+var eq = T.Estado(tipo: .primerPlano, eje: 0.5, visto: 5, punto: T.Punto(x: 0.5, y: 0.3), caja: T.Rect(x: 0.2, y: 0.1, ancho: 0.6, alto: 0.6))
+eq = T.seguir(eq, T.Lectura(tipo: .primerPlano, eje: 0.5, fuerza: 0.85, punto: T.Punto(x: 0.5, y: 0.3), caja: T.Rect(x: 0.2, y: 0.1, ancho: 0.8, alto: 0.6)), ahora: 5.25)
+revisa(cerca(eq.caja?.ancho ?? 0, 0.7), "la caja del sujeto también se suaviza")
+eq = T.seguir(eq, nil, ahora: 6.5); revisa(eq == T.Estado(), "sin lectura más de 1 s: se va, sin punto ni caja")
+_ = lPP
+
+// 19) VoiceOver y el tiempo.
+revisa(T.voz(.lineas, .lista) == "Guía de la toma: líneas guía, lista" && T.voz(.primerPlano, .arriba) == "Guía de la toma: primer plano, inclina arriba", "VoiceOver dice líneas guía y primer plano")
+let conMarco = conPuerta(7, 6)
+let t0 = Date()
+for _ in 0 ..< 100 { _ = T.analizar(conMarco, columnas: cp) }
+let dt = Date().timeIntervalSince(t0)
+// Sin optimizar (así compila esta prueba) unos 7 ms por lectura; en la app (-O), unos 0,2 ms. Hay una cada 250 ms.
+revisa(dt < 2.5, "100 lecturas con marco y líneas en \(Int(dt * 1000)) ms (sin optimizar)")
 
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")
