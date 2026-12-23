@@ -2759,7 +2759,7 @@ jobs:
           /tmp/clubs-modelo
           xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsGrabarReglas.swift Pruebas/ClubsGrabar/main.swift -o /tmp/clubs-grabar
           /tmp/clubs-grabar
-          xcrun swiftc Clubs/ClubsTranscribirReglas.swift Pruebas/ClubsTranscribir/main.swift -o /tmp/clubs-transcribir
+          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsTranscribirReglas.swift Pruebas/ClubsTranscribir/main.swift -o /tmp/clubs-transcribir
           /tmp/clubs-transcribir
           xcrun swiftc Alma/RocaTokens.swift Clubs/ClubsModelo.swift Clubs/ClubsServidor.swift Clubs/ClubsServidorEjemplo.swift Clubs/ClubsGrabarReglas.swift Clubs/ClubsReunionReglas.swift Clubs/ClubsCarpetaReglas.swift Clubs/ClubsOrbitasReglas.swift Pruebas/ClubsOrbitas/main.swift -o /tmp/clubs-orbitas
           /tmp/clubs-orbitas

@@ -215,7 +215,8 @@ final class ClubsGrabarControl: ObservableObject {
                 self.mostrar("No se pudo grabar la nota: inténtalo otra vez", por: 2.4)
                 return
             }
-            let nota = G.nota(m, segundos: s, envolvente: toma.envolvente, texto: toma.texto, archivo: toma.archivo.path, ahora: Date())
+            let nota = G.nota(m, segundos: s, envolvente: toma.envolvente, texto: toma.dicho.texto,
+                              palabras: toma.dicho.palabras, archivo: toma.archivo.path, ahora: Date())
             self.mandar(nota, aviso: G.enviada(m, segundos: s))
             ClubsGrabador.pedirTexto()
         }

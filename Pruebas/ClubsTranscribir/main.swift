@@ -21,10 +21,23 @@ revisa(T.limpiar(String(repeating: "a ", count: 800)).count == T.largo, "nunca m
 let treinta = Array(repeating: "Llevo las vendas y el agua para todos", count: 11).joined(separator: " ")
 revisa(T.limpiar(treinta).count < T.largo, "30 s de voz (unas 80 palabras) caben enteros")
 revisa(T.limpiar("ñandú") == "Ñandú", "la mayúscula también con acentos y eñe")
-revisa(T.elegir(definitivo: "Voy el martes.", parcial: "voy el") == "Voy el martes.", "vale el texto final")
-revisa(T.elegir(definitivo: nil, parcial: "voy el") == "Voy el", "si no llegó el final, lo último que entendió")
-revisa(T.elegir(definitivo: "  ", parcial: "voy") == "Voy", "un final vacío no borra lo que entendió")
-revisa(T.elegir(definitivo: nil, parcial: "") == "", "sin nada, sin texto")
+func dicho(_ s: String, _ ps: [ClubsPalabra] = []) -> T.Dicho { T.Dicho(texto: s, palabras: ps) }
+func palabra(_ t: String, _ i: Double, _ d: Double) -> ClubsPalabra { ClubsPalabra(texto: t, inicio: i, duracion: d) }
+revisa(T.elegir(definitivo: dicho("Voy el martes."), parcial: dicho("voy el")).texto == "Voy el martes.", "vale el texto final")
+revisa(T.elegir(definitivo: nil, parcial: dicho("voy el")).texto == "Voy el", "si no llegó el final, lo último que entendió")
+revisa(T.elegir(definitivo: dicho("  "), parcial: dicho("voy")).texto == "Voy", "un final vacío no borra lo que entendió")
+revisa(T.elegir(definitivo: nil, parcial: dicho("")) == dicho(""), "sin nada, sin texto")
+
+// El tiempo de cada palabra: el que da iOS, del mismo resultado que el texto; nunca inventado.
+let buenas = [palabra("Voy", 0.3, 0.2), palabra("el", 0.5, 0.1), palabra("martes.", 0.6, 0.5)]
+let enCero = [palabra("voy", 0, 0), palabra("el", 0, 0)]
+revisa(T.elegir(definitivo: dicho("Voy el martes.", buenas), parcial: dicho("voy el", enCero)).palabras == buenas, "el texto final va con sus tiempos")
+revisa(T.elegir(definitivo: nil, parcial: dicho("voy el", enCero)).palabras.isEmpty, "a medias iOS da ceros: la nota va sin tiempos")
+revisa(T.elegir(definitivo: dicho("", buenas), parcial: dicho("voy el", enCero)) == dicho("Voy el"), "los tiempos nunca son de otro texto")
+revisa(T.conTiempo([palabra("a", 1, 0.2), palabra("b", 0, 0)]).isEmpty, "si uno va para atrás, ninguno")
+revisa(T.conTiempo([palabra("a", .nan, 0.2)]).isEmpty && T.conTiempo([palabra("a", -1, 2)]).isEmpty, "un tiempo raro no entra")
+revisa(T.conTiempo([palabra("a", 0, 0.2), palabra(" ", 0.2, 0.1)]) == [palabra("a", 0, 0.2)], "una palabra en blanco no cuenta; empezar en cero sí vale")
+revisa(T.conTiempo([]).isEmpty, "sin palabras, nada")
 
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallos.")
 exit(fallos == 0 ? 0 : 1)
