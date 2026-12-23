@@ -2070,8 +2070,10 @@ jobs:
             echo "::error::Find by ALMA no lleva llaves, sesión con el Hub, Apple Salud, Bluetooth, ubicación, la galería ni los paquetes pesados de Alma (Decisión 065 del Hub)."; exit 1
           fi
           grep -q 'SitioSeguroReglas.preguntar(u.absoluteString, permitidos: permitidos)' FindByAlma/FindNavegador.swift \
+            && grep -q 'if principal, !FindReglas.principalPermitido(u) { decisionHandler(.cancel); return }' FindByAlma/FindNavegador.swift \
+            && grep -q 'FindReglas.abreApp(esquema: esquema, tocado: action.navigationType == .linkActivated)' FindByAlma/FindNavegador.swift \
             && grep -q 'PaginaNoSeguraVista(juicio: a.juicio' FindByAlma/FindVista.swift \
-            || { echo "::error file=FindByAlma/FindNavegador.swift::Un sitio no seguro no se abre sin el sí de la persona: SitioSeguroReglas.preguntar y el mismo aviso del Navegador de Alma (PaginaNoSeguraVista; Hub Decisión 097)."; exit 1; }
+            || { echo "::error file=FindByAlma/FindNavegador.swift::Un sitio no seguro no se abre sin el sí de la persona (SitioSeguroReglas.preguntar y PaginaNoSeguraVista; Hub Decisión 097), la pestaña entera solo va a http, https o en blanco (FindReglas.principalPermitido) y otra app solo se abre con un toque (FindReglas.abreApp)."; exit 1; }
           grep -q '\.onOpenURL { nav.abrirEntrante($0) }' FindByAlma/FindApp.swift && grep -q 'FindReglas.entrante(u)' FindByAlma/FindNavegador.swift \
             || { echo "::error file=FindByAlma/FindApp.swift::Un enlace que llega (navegador por defecto) va por FindReglas.entrante: directo a su dirección, en una pestaña nueva."; exit 1; }
           if grep -nE 'fotos.*(write|UserDefaults|jpegData|pngData)' FindByAlma/FindNavegador.swift; then

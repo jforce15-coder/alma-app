@@ -34,6 +34,9 @@ on:
       - '.github/workflows/find-by-alma.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: find-by-alma-${{ github.ref }}
   cancel-in-progress: true

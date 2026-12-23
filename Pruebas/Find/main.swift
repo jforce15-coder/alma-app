@@ -55,6 +55,19 @@ let muchas = (0..<12).map { "https://s\($0).com/" } + ["javascript:x", "about:bl
 revisa(F.paraGuardar(muchas).count == F.tope, "se guardan como mucho las que caben")
 revisa(F.paraGuardar(["about:blank", "https://a.com/", "file:///x"]) == ["https://a.com/"], "solo se guardan páginas web de verdad")
 
+revisa(F.paraGuardar(["https://a.com/entrar?code=123#t"]) == ["https://a.com/entrar"], "lo que va después del ? o del # no se guarda")
+
+// MARK: - Lo que la página lanza
+
+revisa(F.principalPermitido(URL(string: "https://a.com/")!) && F.principalPermitido(URL(string: "http://a.com/")!), "http y https sí")
+revisa(F.principalPermitido(URL(string: "about:blank")!), "la página en blanco sí")
+revisa(!F.principalPermitido(URL(string: "data:text/html,<b>hola</b>")!), "una data: no llena la pestaña (saltaría el aviso)")
+revisa(!F.principalPermitido(URL(string: "blob:https://a.com/1")!) && !F.principalPermitido(URL(string: "file:///x")!), "blob: y file: tampoco")
+revisa(!F.principalPermitido(URL(string: "javascript:alert(1)")!) && !F.principalPermitido(URL(string: "about:srcdoc")!), "javascript: y otros about: tampoco")
+revisa(F.abreApp(esquema: "tel", tocado: true) && F.abreApp(esquema: "whatsapp", tocado: true), "tocado, abre la app del teléfono")
+revisa(!F.abreApp(esquema: "whatsapp", tocado: false) && !F.abreApp(esquema: "sms", tocado: false), "sin tocar, una página no abre WhatsApp ni Mensajes")
+revisa(!F.abreApp(esquema: "https", tocado: true), "lo web nunca sale a otra app")
+
 // MARK: - Los 4 números
 
 var m = F.Medidas()

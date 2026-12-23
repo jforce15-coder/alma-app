@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Manifiesto de privacidad que Apple exige (ITMS-91053) para Find by ALMA, la app aparte del navegador: no rastrea y no
-     junta datos (las direcciones de las pestañas y los 4 números se quedan en el aparato). Usa UserDefaults solo para eso,
+     junta datos (las direcciones de las pestañas, sin parámetros, y los 4 números se quedan en el aparato). Usa UserDefaults solo para eso,
      dentro de la misma app (CA92.1). Si agregas otra API de «motivo requerido», declárala aquí. -->
 <plist version="1.0">
 <dict>

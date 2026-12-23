@@ -76,9 +76,35 @@ enum FindReglas {
         indice >= 0 && PestanasReglas.cierraDeslizando(indice: indice + 1, dx: dx, velocidad: velocidad, ancho: ancho)
     }
 
-    /// Lo que se guarda para la próxima vez: solo páginas web de verdad, como mucho `tope`.
+    /// Lo que se guarda para la próxima vez: solo páginas web de verdad, como mucho `tope`, y sin lo que va después del ? o
+    /// del # (ahí viajan códigos de un solo uso, de inicio de sesión o de cambiar la contraseña: no se quedan en el teléfono).
     static func paraGuardar(_ urls: [String]) -> [String] {
-        Array(urls.filter(NavegadorReglas.seGuarda).prefix(tope))
+        Array(urls.filter(NavegadorReglas.seGuarda).compactMap(sinParametros).prefix(tope))
+    }
+
+    static func sinParametros(_ url: String) -> String? {
+        guard var c = URLComponents(string: url) else { return nil }
+        c.query = nil
+        c.fragment = nil
+        return c.string
+    }
+
+    // MARK: - Lo que la página lanza
+
+    /// ¿La página puede llevar la pestaña entera (el marco principal) a esta dirección? Solo a http, https o la página en
+    /// blanco: una data:, blob:, file: o javascript: no tiene sitio que juzgar y saltaría el aviso de sitio no seguro.
+    static func principalPermitido(_ url: URL) -> Bool {
+        switch url.scheme?.lowercased() {
+        case "http"?, "https"?: return true
+        case "about"?: return url.absoluteString.lowercased() == "about:blank"
+        default: return false
+        }
+    }
+
+    /// ¿Se abre otra app (llamar, Mensajes, WhatsApp, el mapa, cualquier otra)? En Find, solo si la persona tocó el enlace:
+    /// una página no la saca sola a otra app, ni con un texto ya escrito (más estricto que dentro de Alma).
+    static func abreApp(esquema: String, tocado: Bool) -> Bool {
+        tocado && NavegadorReglas.abreApp(esquema: esquema, tocado: true)
     }
 
     // MARK: - Los 4 números (camino A: medir desde el día uno)

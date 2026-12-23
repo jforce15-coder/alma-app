@@ -244,14 +244,17 @@ extension FindNavegador: WKNavigationDelegate {
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let u = action.request.url else { decisionHandler(.allow); return }
         let esquema = u.scheme ?? ""
+        let principal = action.targetFrame?.isMainFrame ?? true
         if !NavegadorReglas.esWeb(esquema) {
-            // Llamar, escribir, el mapa: siempre a su app; otra app, solo si la persona tocó el enlace.
-            if NavegadorReglas.abreApp(esquema: esquema, tocado: action.navigationType == .linkActivated) {
+            // Otra app (llamar, Mensajes, WhatsApp, el mapa…): solo si la persona tocó el enlace (FindReglas.abreApp).
+            if FindReglas.abreApp(esquema: esquema, tocado: action.navigationType == .linkActivated) {
                 UIApplication.shared.open(u)
             }
             decisionHandler(.cancel); return
         }
-        if action.targetFrame?.isMainFrame ?? true,
+        // La pestaña entera solo va a http, https o en blanco: una data: o blob: no tiene sitio y saltaría el aviso.
+        if principal, !FindReglas.principalPermitido(u) { decisionHandler(.cancel); return }
+        if principal,
            let j = SitioSeguroReglas.preguntar(u.absoluteString, permitidos: permitidos) {
             decisionHandler(.cancel)
             DispatchQueue.main.async { [weak self] in self?.aviso = Aviso(juicio: j, url: u, web: webView) }
