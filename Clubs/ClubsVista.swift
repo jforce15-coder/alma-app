@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// CLUBS: LA LISTA DE GRUPOS (historia 1 del spec; Hub Decisión 067). Se abre a pantalla completa desde el menú de Alma o con
 /// alma://clubs (Alma/ClubsEnAlma.swift). Cada grupo dice cuántas notas nuevas tiene; el de ejemplo va marcado «Ejemplo».
@@ -9,6 +10,9 @@ struct ClubsVista: View {
     @State private var fichas: [ClubsFicha] = []
     @State private var cargando = true
     @State private var abierto: ClubsGrupo?
+    /// Tu foto de perfil de Clubs (la Ventanilla) y su hoja.
+    @State private var miFoto: UIImage?
+    @State private var hojaFoto = false
     @Environment(\.dismiss) private var cerrar
     @Environment(\.colorScheme) private var esquema
 
@@ -24,6 +28,12 @@ struct ClubsVista: View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 0) {
                 ClubsCabecera(volver: ventanilla.volverA, titulo: "Clubs", detalle: "Tus grupos privados", tintas: t) { cerrar() }
+                if ventanilla.hojaMiFoto({}) != nil {
+                    Button { hojaFoto = true } label: { tuFoto(t) }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 4)
+                }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(fichas) { f in
@@ -47,8 +57,38 @@ struct ClubsVista: View {
                 ClubsGrupoVista(grupo: g, servidor: servidor, ventanilla: ventanilla)
             }
         }
-        .task { await cargar() }
+        .environment(\.clubsMiFoto, miFoto)
+        .sheet(isPresented: $hojaFoto, onDismiss: { miFoto = ventanilla.miFoto() }) { ClubsPrivado {
+            ventanilla.hojaMiFoto { miFoto = ventanilla.miFoto() }
+        } }
+        .task { miFoto = ventanilla.miFoto(); await cargar() }
         .onDisappear { servidor.cerrar() }
+    }
+
+    /// «Tu foto»: tu cara de Clubs en chico y para qué es (abre la Hoja «Tu foto»).
+    private func tuFoto(_ t: Tema.Tintas) -> some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle().fill(t.suave.opacity(0.2))
+                if let f = miFoto {
+                    Image(uiImage: f).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "person.crop.circle.badge.plus").font(.system(size: 18)).foregroundStyle(t.suave)
+                }
+            }
+            .frame(width: 34, height: 34)
+            .clipShape(Circle())
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Tu foto").font(Tema.letra(TemaReglas.cuerpo, .medio)).foregroundStyle(t.principal)
+                Text(miFoto == nil ? "Ponla y hablará con tu voz" : "Habla con tu voz cuando mandas solo audio")
+                    .font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 
     @MainActor

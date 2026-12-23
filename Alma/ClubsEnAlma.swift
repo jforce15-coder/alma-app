@@ -1,5 +1,7 @@
 import Foundation
 import ImageIO
+import SwiftUI
+import UIKit
 import Vision
 
 /// CLUBS DENTRO DE ALMA (Hub Decisiones 065 y 067). Clubs es un Módulo en su carpeta (Clubs/): no conoce nada de Alma y le
@@ -110,6 +112,27 @@ extension ClubsEnAlma {
         }
         return ClubsClase(tipo: .foto, caras: caras, palabras: palabras, captura: captura, categoria: tipo.rawValue,
                           nombreCategoria: tipo.categoria)
+    }
+}
+
+// MARK: - Tu foto (Hub specs/2026-12-17-foto-que-habla, T1 y T3)
+
+extension ClubsEnAlma {
+    /// Tu foto de Clubs (o la general), la que ya está abierta en memoria.
+    func miFoto() -> UIImage? { FotoHablaAlmacen.abierta(escenario: "clubs")?.imagen }
+
+    /// Tu foto que habla con tu voz (`nivel`, la envolvente de tu nota en este instante), dibujada en el instante `ahora` del
+    /// bucle único de Clubs (R-06). Sin mapa, nil: Clubs muestra tu foto quieta. Apagada («Mi foto habla», H8) o con «Reducir
+    /// movimiento», la vista la deja quieta.
+    func miFotoQueHabla(ahora: Date, nivel: Double) -> AnyView? {
+        guard let a = FotoHablaAlmacen.abierta(escenario: "clubs"), let mapa = a.mapa else { return nil }
+        return AnyView(FotoHablaVista(imagen: a.imagen, mapa: mapa, hablando: true, nivel: { _ in nivel }, reloj: ahora,
+                                      encendida: FotoHablaAlmacen.encendida))
+    }
+
+    /// La Hoja «Tu foto», abierta en Clubs.
+    func hojaMiFoto(_ alCambiar: @escaping () -> Void) -> AnyView? {
+        AnyView(FotoHablaHoja(escenario: "clubs", alCambiar: alCambiar))
     }
 }
 
