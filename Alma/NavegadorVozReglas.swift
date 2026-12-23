@@ -301,7 +301,7 @@ enum NavegadorVozReglas {
     // MARK: - Lo que dice
 
     static let fraseLogin = "Aquí está el inicio de sesión. Te toca a ti."
-    static func fraseRiesgo(_ nombre: String) -> String { "Lo encontré: «" + corto(nombre, 40) + "». Eso paga, envía o borra: si quieres, tócalo tú." }
+    static func fraseRiesgo(_ nombre: String) -> String { "Lo encontré: «" + corto(nombre, 40) + "». Eso cambia, paga, envía o borra: mejor tócalo tú." }
     /// Lo que cambia la cuenta (no lo que paga, envía o borra) sí se puede hacer con la voz: se pregunta y se espera el sí.
     static func frasePregunta(_ nombre: String) -> String { "«" + corto(nombre, 40) + "» puede cambiar tu cuenta. ¿Lo toco? Toca el micrófono y di «sí»." }
     static let fraseNoLoToco = "Está bien, no lo toco."

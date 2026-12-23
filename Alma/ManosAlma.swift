@@ -307,7 +307,10 @@ final class ManosAlma {
     'continuar|continua|continue|continuer|continuez|quitar|quita|quite|remove|remover|retirar|retirer|supprimer|supprimez|excluir',
     'desactivar|desactiva|desactive|deactivate|disable|turn off|desativar|desative|desactiver|desactivez|activar|activa|activate|enable|turn on|ativar|ative|activer|activez',
     'vincular|vincula|vincule|desvincular|unlink|link (?:my|your|this|account|phone|number|device)|lier|associer|associar|dissocier',
-    'autorizar|autoriza|autorice|autorize|authorize|authorise|allow|autoriser|autorisez|permitir|permite'].join('|') + ')\\b');
+    'autorizar|autoriza|autorice|autorize|authorize|authorise|allow|autoriser|autorisez|permitir|permite',
+    'registrar|registrarse|registra|registre|registrate|register|sign up|registar|inscrire|inscrivez|reemplazar|reemplaza|reemplace|replace|substituir|substitua|remplacer|remplacez',
+    'crear|crea|cree|create|criar|crie|creer|creez|grabar|graba|grabe|record|subir|sube|suba|upload|carregar|carregue|enviar arquivo|televerser|televersez',
+    'speichern|sichern|aktualisieren|andern|hinzufugen|entfernen|loschen|bestatigen|registrieren|ersetzen|erstellen|hochladen'].join('|') + ')\\b');
   var LISTO = /^(listo|hecho|done|finish|finalizar|terminar|pronto|concluir|termine|terminer|link|ok|okay|si|yes|sim|oui)$/;
   /* Lo único que se toca sin preguntar cerca de un dato: buscar, filtrar, cerrar y volver (menús y pestañas, por su rol). */
   var SEGURO = /^((buscar|busca|search|pesquisar|procurar|rechercher|chercher|filtrar|filter|filtrer|filtros?|filters?|filtres?|limpiar filtros|clear filters|limpar filtros)( [a-z ]{1,30})?|cerrar|close|fechar|fermer|cerrar (ventana|dialogo|menu)|close (window|dialog|modal|menu)|volver|atras|regresar|back|go back|voltar|retour|x|×|✕|✖)$/;
@@ -322,6 +325,12 @@ final class ManosAlma {
   /* Un destino de viaje: buscador solo si a su lado hay un botón «Buscar» y nada que guarde (zonaDestino). */
   var DESTINO = /^(¿ ?)?(a ?donde|donde|destinos?|ciudad|where|destination|city|cidade|onde|ville)(?![a-z])/, DESTINO_NO = /(nacimiento|birth|residencia|residence|nascimento|naissance)/;
   var BUSCAR = /^(buscar|busca|search|pesquisar|procurar|rechercher|chercher)( (vuelos?|hotel(es)?|alojamientos?|viajes?|destinos?|disponibilidad|stays?|hotels?|flights?|homes?|trips?|availability|voos|hoteis|vols|hotels))?$/;
+  var CERRAR = /^(cerrar|close|fechar|fermer|limpiar|clear|limpar|effacer|x|×|✕|✖)$/;
+  var DOMICILIO = /\b(calle|street|direccion|address|adresse|endereco|domicilio|nombres?|name|nome|nom|apellidos?|surname|postal|zip|cep|rua|rue|colonia|barrio|piso|portal|provincia|departamento)\b/;
+  var SIGUE = /^(siguiente|anterior|next|previous|proximo|proxima|seguinte|suivant|precedent)$/;
+  /* Lo único que se acepta con un «sí» hablado, y lo que nunca: ni en el botón ni en la página donde se pregunta. */
+  var CON_VOZ = /^(guardar|guarda|save|salvar|salve|gravar|enregistrer|enregistrez|sauvegarder|actualizar|actualiza|update|atualizar|actualiser|mettre a jour|cambiar|cambia|change|alterar|mudar|modificar|modify|changer|modifier)( [a-z ]{1,40})?$/;
+  var SIN_VOZ = /\b(borr|elimin|delet|remov|eras|quitar|quita\b|quite\b|pag(ar|o|os|a|as|ue|amentos?)\b|pay|compr|buy|purchas|carrito|cart\b|basket|cesta|sacola|carrinho|panier|envi|send|submit|mandar|manda\b|desactiv|disabl|deactiv|turn off|apagar|cancel|excluir|exclu|suprim|supprim|effac|retir|desativ|achet|envoy|orders?\b|checkout|tarjeta|credit|card\b|cartao|carte\b|transfer|suscri|subscri|dar de baja|cerrar (la |tu |mi )?cuenta|close (your |my )?account|reservar|publicar|publish)/;
   var SOLO_FILTRO = /^((mas|todos los|all|more|mais|todos os|tous les|plus de) )?(filtros?|filters?|filtres?|busqueda|search|pesquisa|buscar|recherche)([-_ ]?(form|panel|modal|dialog))?$/;
   var TELEFONO = /(telefono|telefone|telephone|phone|celular|whatsapp)/, TEL_QUIZA = /(\bmovil\b|\bmobile\b|\btel\b)/, CORREO = /(correo|e-?mail|courriel)/;
   /* Campos donde un número largo es normal: se siguen viendo. */
@@ -407,29 +416,34 @@ final class ManosAlma {
     return /^(buscar|busca|busqueda|buscador|search|pesquisar|pesquisa|procurar|rechercher|recherche)\b/.test(l) || !!zonaDestino(e);
   }
   function nombres(e) { return [e.getAttribute('aria-label'), e.innerText, e.tagName === 'INPUT' ? e.value : '', e.title, etiqueta(e)].map(function (x) { return llano(limpio(x || '', 200)); }).filter(Boolean); }
-  /* Lo más chico alrededor de un destino que tiene su «Buscar», sin nada que guarde ni datos de nadie. Si no, null. */
+  function botones(c) { return Array.prototype.slice.call(c.querySelectorAll(BOTONES)).filter(visible); }
+  function soloBuscar(e) { var n = nombres(e); return !!n.length && n.every(function (x) { return BUSCAR.test(x); }); }
+  function soloCerrar(e) { var n = nombres(e); return !!n.length && n.every(function (x) { return CERRAR.test(x); }); }
+  function campoDeAlguien(x) {
+    var p = pistaDe(x), ac = (x.getAttribute('autocomplete') || '').toLowerCase();
+    return !!sensible(x) || /^(tel|email|file)$/.test(x.type || '') || /(tel|email|address|street|postal|name|organization)/.test(ac) || TELEFONO.test(p) || TEL_QUIZA.test(p) || CORREO.test(p) || DOMICILIO.test(p) || tapaSuelto(valorDe(x)) !== valorDe(x);
+  }
+  /* Lo más chico alrededor de un destino que tiene su «Buscar». Es de búsqueda solo si todos sus botones buscan, cierran o
+     abren un menú, y ni ahí ni justo alrededor se pide el nombre o la dirección de alguien. En la duda, null. Solo perdona
+     al botón «Buscar» y al Enter: lo demás de la zona se juzga como en cualquier otra parte. */
   function zonaDestino(e) {
     if (e.tagName !== 'INPUT' || !/^(text|search|)$/.test((e.getAttribute('type') || '').toLowerCase())) return null;
     var l = llano(limpio(e.getAttribute('aria-label') || (e.labels && e.labels[0] && sinControl(e.labels[0], e)) || e.placeholder || e.name || ''));
     if (!DESTINO.test(l) || DESTINO_NO.test(pistaDe(e))) return null;
-    var c = e.form || e.parentElement;
+    var f = e.form; if (f && ((f.method || 'get').toLowerCase() !== 'get' || RIESGO_URL.test(f.getAttribute('action') || ''))) return null;
+    var c = f || e.parentElement;
     for (var i = 0; c && c !== document.body && c !== document.documentElement && i < 5; i++, c = c.parentElement) {
-      var b = Array.prototype.slice.call(c.querySelectorAll(BOTONES)).filter(visible);
-      if (b.some(function (x) { return nombres(x).some(function (n) { return BUSCAR.test(n); }); })) {
-        return !b.some(function (x) { return nombres(x).some(function (n) { return GUARDA.test(n) || CAMBIA.test(n) || LISTO.test(n); }); }) &&
-          !Array.prototype.slice.call(c.querySelectorAll(CAMPOS)).some(function (x) {
-            return x !== e && (sensible(x) || /^(tel|email)$/.test(x.type || '') || /\b(tel|email)\b/.test(x.getAttribute('autocomplete') || '') || TELEFONO.test(pistaDe(x)) || TEL_QUIZA.test(pistaDe(x)) || CORREO.test(pistaDe(x)) || tapaSuelto(valorDe(x)) !== valorDe(x));
-          }) ? c : null;
+      var b = botones(c);
+      if (b.some(soloBuscar)) {
+        if (!b.every(function (x) { return !x.hasAttribute('formaction') && (soloBuscar(x) || soloCerrar(x) || (esMenu(x) && nombres(x).length && !nombres(x).some(function (n) { return GUARDA.test(n) || CAMBIA.test(n) || LISTO.test(n) || RIESGO.test(n); }))); })) return null;
+        var fuera = [c, e.closest('fieldset,section,dialog,[role=dialog],[role=group]'), /^(BODY|MAIN)$/.test((c.parentElement || {}).tagName || 'BODY') ? null : c.parentElement].filter(Boolean);
+        return fuera.some(function (z) { return Array.prototype.slice.call(z.querySelectorAll(CAMPOS)).some(campoDeAlguien); }) ? null : c;
       }
-      if (c === e.form) return null;
+      if (c === f) return null;
     }
     return null;
   }
-  var destinos = null;
-  function enDestino(e) {
-    if (!destinos) destinos = Array.prototype.slice.call(document.querySelectorAll('input')).filter(visible).map(zonaDestino).filter(Boolean);
-    return destinos.some(function (z) { return z.contains(e); });
-  }
+  function busquedaDestino(f) { return !!f && Array.prototype.slice.call(f.querySelectorAll('input')).some(zonaDestino); }
   function esTelefono(t) { var c = cifras(t); return c.length >= 8 && c.length <= 15 && !/^\d{1,4}[-. ]\d{1,2}[-. ]\d{1,4}$/.test(t) && !/^(19|20)\d\d[\s-](19|20)\d\d$/.test(t) && !/^\d{1,3}(\.\d{3})+$/.test(t); }
   function personal(e) {
     if (esBuscador(e)) return '';
@@ -513,11 +527,10 @@ final class ManosAlma {
     if (!f) return false;
     if ((f.getAttribute('role') || '') === 'search') return true;
     if ((f.method || 'get').toLowerCase() !== 'get') return false;
-    return !!f.querySelector('input[type=search],input[name=q],input[name=query],input[name=search],input[name=s],input[name=k],input[name=buscar]') || Array.prototype.slice.call(f.querySelectorAll('input')).some(zonaDestino);
+    return !!f.querySelector('input[type=search],input[name=q],input[name=query],input[name=search],input[name=s],input[name=k],input[name=buscar]');
   }
   /* ¿Está en el panel de un filtro o en una búsqueda? Solo si se llama así y no tiene datos de nadie: en la duda, no. */
   function deFiltro(e) {
-    if (enDestino(e)) return true;
     var c = e.closest('form,dialog,[role=dialog],[role=search]') || e.form || e.closest('aside,section,fieldset,[role=region],[role=group]'); if (!c) return false;
     var campos = Array.prototype.slice.call(c.querySelectorAll('input:not([type=hidden]),textarea,select,[contenteditable=true]'));
     if (campos.some(function (x) { return (x.type || '') === 'password' || sensible(x) || personal(x) || conDato(x); })) return false;
@@ -532,7 +545,7 @@ final class ManosAlma {
   var editados = new WeakSet(), tocados = null;
   ['input', 'change'].forEach(function (t) { document.addEventListener(t, function (ev) { var e = ev.composedPath ? ev.composedPath()[0] : ev.target; if (e && e.nodeType === 1) editados.add(e); }, true); });
   function editado(e) {
-    if (editados.has(e)) return true;
+    if (editados.has(e) || (e.files && e.files.length)) return true;
     if (e.tagName === 'SELECT') { var o = Array.prototype.slice.call(e.options), fab = o.some(function (x) { return x.defaultSelected; }); return fab && o.some(function (x) { return x.selected !== x.defaultSelected; }); }
     if (/^(checkbox|radio)$/.test(e.type || '')) return e.checked !== e.defaultChecked;
     return typeof e.defaultValue === 'string' && e.value !== e.defaultValue;
@@ -540,13 +553,15 @@ final class ManosAlma {
   function calientes() {
     if (tocados) return tocados;
     var tam = new Map();   /* lo que ya se contó de cada bloque */
-    function pocos(b) { if (!tam.has(b)) tam.set(b, Array.prototype.slice.call(b.querySelectorAll(BOTONES)).filter(visible).length <= 12); return tam.get(b); }
+    function pocos(b) { if (!tam.has(b)) tam.set(b, botones(b).length <= 12); return tam.get(b); }
     tocados = Array.prototype.slice.call(document.querySelectorAll(CAMPOS)).filter(function (e) {
-      if (/^(submit|button|reset|image)$/.test(e.type || '') || !visible(e) || esBuscador(e)) return false;
-      return (valorDe(e) && personal(e)) || conDato(e) || (editado(e) && !deFiltro(e));   /* uno vacío (un boletín) no cuenta */
+      if (/^(submit|button|reset|image)$/.test(e.type || '') || esBuscador(e)) return false;
+      /* Lo que no se ve no cuenta, salvo un archivo o una casilla editados: los sitios esconden el de verdad y dibujan otro. */
+      if (!visible(e) && !(/^(file|checkbox|radio)$/.test(e.type || '') && editado(e))) return false;
+      return (valorDe(e) && !/^(file|checkbox|radio)$/.test(e.type || '') && (personal(e) || conDato(e))) || (editado(e) && !deFiltro(e));   /* uno vacío (un boletín) no cuenta */
     }).map(function (e) {
-      var b = bloque(e), chico = !!b && (/^(FORM|DIALOG)$/.test(b.tagName) || /dialog$/.test(b.getAttribute('role') || '') || pocos(b));
-      return { e: e, ed: editado(e), b: b, chico: chico };
+      var b = bloque(e);
+      return { e: e, b: b, chico: /^(FORM|DIALOG)$/.test(b.tagName) || /dialog$/.test(b.getAttribute('role') || '') || (b !== document.body && pocos(b)) };
     });
     return tocados;
   }
@@ -557,20 +572,28 @@ final class ManosAlma {
     for (var x = e.parentElement; x && x !== document.body && x !== document.documentElement; x = x.parentElement) {
       if (Array.prototype.slice.call(x.querySelectorAll(BOTONES)).some(function (b) { return visible(b) && !esMenu(b) && !e.contains(b); })) return x;
     }
-    return null;
+    return document.body;
   }
   function esMenu(e) {
     return e.hasAttribute('aria-expanded') || /^(true|menu|listbox)$/.test(e.getAttribute('aria-haspopup') || '') || /^(tab|option)$/.test(e.getAttribute('role') || '');
   }
-  /* Junto a un dato: su formulario, su ventana o su bloque chico. En un bloque enorme o en la barra fija de abajo, solo un
-     botón sin nombre (un ✓): los que dicen guardar ya piden por su nombre. */
-  function cercaDeUnDato(e, mudo) {
-    return calientes().some(function (c) {
+  /* Junto a un dato: su formulario, su ventana o su bloque chico. En un bloque grande o en una barra fija también, salvo
+     «Siguiente» y las tarjetas de una lista de resultados. */
+  function cercaDeUnDato(e) {
+    var l = calientes(); if (!l.length) return false;
+    var pegado = fijo(e), lejos = false, chico = l.some(function (c) {
       if (c.e === e || c.e.contains(e)) return false;
       if (e.form && e.form === c.e.form) return true;
-      if (c.b && c.b.contains(e)) return c.chico || mudo;
-      return c.ed && mudo && fijo(e);
+      var ahi = c.b.contains(e); if (ahi || pegado) lejos = true;
+      return ahi && c.chico;
     });
+    if (chico || !lejos) return chico;
+    var n = nombres(e); return !((n.length && n.every(function (x) { return SIGUE.test(x); })) || esResultado(e));
+  }
+  /* Una tarjeta de una lista (tres o más iguales, con foto o título y sin campos). */
+  function esResultado(e) {
+    var c = e.closest('li,article,[role=listitem]'), p = c && c.parentElement; if (!p || c.querySelector(CAMPOS)) return false;
+    return Array.prototype.slice.call(p.children).filter(function (x) { return x.tagName === c.tagName; }).length >= 3 && !!e.querySelector('img,picture,h1,h2,h3,h4,h5,h6,[role=heading]');
   }
   function deLeer(x) {
     if (PASO.test(x) || COOKIES.test(x)) return true;
@@ -582,21 +605,28 @@ final class ManosAlma {
     var textos = nombres(e); if (textos.length && textos.every(deLeer)) return false;
     var cortos = textos.filter(function (x) { return x.length <= 80; });
     var guarda = cortos.some(function (x) { return GUARDA.test(x) && !/\d ?%/.test(x); });
-    if (!guarda && (aOtraPagina || esMenu(e) || saltaAqui(e))) return false;
-    var nombrado = guarda || cortos.some(function (x) { return CAMBIA.test(x) || LISTO.test(x); }), cerca = cercaDeUnDato(e, !textos.some(function (x) { return /[a-z0-9]/.test(x); }));
+    if (!guarda && (aOtraPagina || esMenu(e))) return false;
+    var nombrado = guarda || cortos.some(function (x) { return CAMBIA.test(x) || LISTO.test(x); }), cerca = cercaDeUnDato(e);
     /* Reconocido: todos sus nombres lo dicen («Buscar» con otro nombre que dice «Guardar», no). */
     if (!nombrado) return cerca && !(textos.length && textos.every(function (x) { return SEGURO.test(x); }));
     /* «Guardar búsqueda», «Aplicar filtros»: no, si no hay un dato al lado. */
     return cerca || !(deFiltro(e) || cortos.some(function (x) { return DE_VER.test(x); }));
   }
-  /* Un enlace a otra parte de esta misma página («#opiniones», y existe). */
-  function saltaAqui(e) {
-    var h = e.tagName === 'A' ? (e.getAttribute('href') || '') : '';
-    return /^#[\w-]+$/.test(h) && !e.hasAttribute('onclick') && !e.hasAttribute('role') && !!document.getElementById(h.slice(1)) && !nombres(e).some(function (x) { return CAMBIA.test(x) || LISTO.test(x) || !/[a-z0-9]/.test(x); });
-  }
   /* RIESGO, sin tomar «Ordenar por precio» (o un menú «Ordenar») por una compra. */
   function compra(e, x) { x = String(x || ''); return !(esMenu(e) && /^\s*ordenar\s*$/i.test(x)) && RIESGO.test(x.replace(ORDENAR, '')); }
   var DE_CUENTA = ' (puede cambiar algo de la cuenta)';
+  /* ¿Basta un «sí» hablado? Solo guardar, actualizar o cambiar, y si donde se pregunta no se habla de borrar, pagar, comprar,
+     enviar ni desactivar: la ventana abierta, el formulario, los títulos y, si la página es corta, toda. */
+  function conVoz(e) {
+    var n = nombres(e); if (!n.length || !n.every(function (x) { return CON_VOZ.test(x) && !SIN_VOZ.test(x); })) return false;
+    var f = e.form || e.closest('form'), t = [document.title, location.pathname.replace(/[-_\/]/g, ' '), f && String(f.getAttribute('action') || '').replace(/[-_\/]/g, ' ')];
+    var cerca = [f, e.closest('section,article,fieldset,li'), e.parentElement === document.body ? null : e.parentElement];
+    document.querySelectorAll('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true],h1,h2,[role=alert]').forEach(function (x) { if (visible(x)) cerca.push(x); });
+    for (var x = e; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).position === 'fixed') cerca.push(x);   /* una ventana que no dice que lo es */
+    var todo = document.body.innerText || ''; if (todo.length <= 600) t.push(todo);
+    cerca.forEach(function (x) { if (x) t.push(x.innerText, Array.prototype.slice.call(x.querySelectorAll('button,input[type=submit],input[type=button],[aria-label]')).map(function (b) { return (b.getAttribute('aria-label') || '') + ' ' + (b.tagName === 'INPUT' && /^(submit|button)$/.test(b.type) ? b.value : ''); }).join(' ')); });
+    return !SIN_VOZ.test(llano(t.filter(Boolean).join(' \n ')));
+  }
   /* ¿Este toque compra, paga, envía, borra o confirma? Devuelve qué haría, o "" si es seguro. */
   function riesgo(e) {
     var texto = etiqueta(e), t = e.tagName, ty = (e.type || '').toLowerCase();
@@ -629,7 +659,7 @@ final class ManosAlma {
       if (envia && RIESGO.test(f.getAttribute('action') || '')) return 'Enviar el formulario a ' + dir(f.getAttribute('action'));
       var ver = (f.method || 'get').toLowerCase() === 'get' && deFiltro(e) && GUARDA.test(llano(texto));   // «Guardar» de un filtro
       var campos = Array.prototype.slice.call(f.querySelectorAll(CAMPOS)), galletas = COOKIES.test(llano(texto)) && !campos.some(function (x) { return !/^(checkbox|radio|submit|button)$/.test(x.type || ''); });
-      if (envia && !busqueda(f) && !ver && !galletas) return 'Enviar el formulario («' + texto + '»)' + (GUARDA.test(llano(texto)) && !campos.some(sensible) ? DE_CUENTA : '');
+      if (envia && !busqueda(f) && !(soloBuscar(e) && busquedaDestino(f)) && !ver && !galletas) return 'Enviar el formulario («' + texto + '»)' + (GUARDA.test(llano(texto)) && !campos.some(sensible) ? DE_CUENTA : '');
     }
     var hijosQue = largo && t !== 'A' && t !== 'BUTTON' && t !== 'INPUT' ? hijos : [];
     if (cambiaCuenta(e, false) || hijosQue.some(function (h) { return cambiaCuenta(h, false); })) return 'Tocar «' + texto + '»' + DE_CUENTA;
@@ -984,7 +1014,7 @@ final class ManosAlma {
       var f = e.form || e.closest('form');
       /* Solo en un buscador reconocido (y su formulario, si tiene, también lo es y no lleva datos de nadie). */
       var otros = f && Array.prototype.slice.call(f.querySelectorAll(CAMPOS)).some(function (x) { return x !== e && (personal(x) || sensible(x)); });
-      if (!esBuscador(e) || (f && !busqueda(f)) || otros) { out.nota = 'No di Enter: aquí puede guardar o enviar algo. Toca su botón (pide permiso).'; return out; }
+      if (!esBuscador(e) || (f && !busqueda(f) && !zonaDestino(e)) || otros) { out.nota = 'No di Enter: aquí puede guardar o enviar algo. Toca su botón (pide permiso).'; return out; }
       out.antes = estado();   // para decir después qué cambió
       var k = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
       var sigue = e.dispatchEvent(new KeyboardEvent('keydown', k)); e.dispatchEvent(new KeyboardEvent('keyup', k));
@@ -1282,7 +1312,7 @@ final class ManosAlma {
     if (rol(e) !== a.rol || tapar(etiqueta(e)) !== a.nombre) return { stale_target: true, motivo: 'cambió' };
     var oculto = !visible(e);
     if (!oculto && typeof a.y === 'number' && a.y >= 0 && !fijo(e) && Math.abs(docY(e) - a.y) > 160) return { stale_target: true, motivo: 'se movió' };
-    var r = riesgo(e), voz = !!r && !oculto && r.slice(-DE_CUENTA.length) === DE_CUENTA, si = voz && a.confirmado === tapar(r);
+    var r = riesgo(e), voz = !!r && !oculto && r.slice(-DE_CUENTA.length) === DE_CUENTA && conVoz(e), si = voz && a.confirmado === tapar(r);
     if (r && !si) return { necesita_permiso: true, que: r, con_voz: voz };
     if (a.preguntar) return { stale_target: true, motivo: 'ya no pide el sí' };   /* solo se preguntaba: no toca */
     if (oculto) {
@@ -1296,7 +1326,7 @@ final class ManosAlma {
   }
 
   window.__almaManos = function (cmd, a) {
-    a = a || {}; tapas = null; tocados = null; destinos = null;
+    a = a || {}; tapas = null; tocados = null;
     libre = a.libre === true;
     agente = a.agente === true;
     try {

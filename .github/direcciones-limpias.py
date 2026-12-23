@@ -17,7 +17,7 @@ LOCALES = {
     'Alma/GiroVista.swift': 2,
     'Alma/InicioVivoReglas.swift': 1,
     'Alma/Macro.swift': 9,
-    'Alma/ManosAlma.swift': 17,
+    'Alma/ManosAlma.swift': 18,
     'Alma/Navegador.swift': 11,
     'Alma/NavegadorVoz.swift': 10,
     'Alma/NotifPush.swift': 2,

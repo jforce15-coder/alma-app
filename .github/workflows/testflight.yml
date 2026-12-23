@@ -263,7 +263,7 @@ jobs:
         run: |
           grep -q "if (cambiaCuenta(e, false)" Alma/ManosAlma.swift && grep -q "cambiaCuenta(e, otra)" Alma/ManosAlma.swift && grep -q "if (!nombrado) return cerca && " Alma/ManosAlma.swift \
             || { echo "::error file=Alma/ManosAlma.swift::riesgo() pide el sí en todo botón cerca de un campo editado o personal, y en lo que guarda o cambia una cuenta (cambiaCuenta)."; exit 1; }
-          grep -q "if (!esBuscador(e) || (f && !busqueda(f)) || otros)" Alma/ManosAlma.swift \
+          grep -q "if (!esBuscador(e) || (f && !busqueda(f) && !zonaDestino(e)) || otros)" Alma/ManosAlma.swift \
             || { echo "::error file=Alma/ManosAlma.swift::Enter solo se da en un buscador reconocido (esBuscador)."; exit 1; }
           grep -q "return JSON.stringify(tapar(o))" Alma/ManosAlma.swift && grep -q "out.valor = verValor(e, 60)" Alma/ManosAlma.swift \
             || { echo "::error file=Alma/ManosAlma.swift::Todo lo que contestan las manos pasa por tapar: un teléfono o un correo escrito en un campo sale tapado."; exit 1; }
@@ -281,7 +281,7 @@ jobs:
           if ! grep -q "if (cmd === 'tabla')" Alma/ManosAlma.swift || ! grep -q "stale_target" Alma/ManosAlma.swift; then
             echo "::error file=Alma/ManosAlma.swift::Las manos tienen «tabla» y, antes de tocar, comprueban que el elemento sigue ahí (stale_target)."; exit 1
           fi
-          if ! grep -q "R.sigueValiendo(p, direccion: nav.direccion" Alma/NavegadorVoz.swift || ! grep -q "a.confirmado === tapar(r)" Alma/ManosAlma.swift || ! grep -q 'r\["nota"\] as? String { cambio.append' Alma/SesionAgente.swift; then
+          if ! grep -q "R.sigueValiendo(p, direccion: nav.direccion" Alma/NavegadorVoz.swift || ! grep -q "a.confirmado === tapar(r)" Alma/ManosAlma.swift || ! grep -q "=== DE_CUENTA && conVoz(e)" Alma/ManosAlma.swift || ! grep -q 'r\["nota"\] as? String { cambio.append' Alma/SesionAgente.swift; then
             echo "::error file=Alma/NavegadorVoz.swift::El «sí» con la voz vale solo para esa pregunta y en esa página (sigueValiendo, a.confirmado); y la nota de por qué no se dio Enter llega a Los 4 (SesionAgente, «cambio»)."; exit 1
           fi
           xcrun swiftc Alma/NavegadorVozReglas.swift Pruebas/NavegadorVoz/main.swift -o /tmp/navegador-voz
