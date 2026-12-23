@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// La Pregunta de Los 4 (Hub docs/GLOSARIO.md): tocar Los 4 quietos abre una pestaña nueva del Navegador con «¿Qué quieres
-/// buscar o ver?», sugerencias, un campo y, abajo, siempre «Navega con la voz» (BotonNavegaVoz va encima de esta vista en
-/// ContentView). Las reglas (adónde lleva el toque, navegar o tarea, las sugerencias, lo que va al Hub) están en
+/// buscar o ver?», sugerencias, un campo y, abajo, siempre «Navega con la voz» (BotonNavegaVoz, en la barra de abajo
+/// del navegador). Las reglas (adónde lleva el toque, navegar o tarea, las sugerencias, lo que va al Hub) están en
 /// Los4ToqueReglas.swift; aquí solo se dibuja. Una tarea va a Los 4 con SesionesAgentes.pedirDesdePagina (modo tarea).
 /// Find by ALMA (IntencionReglas, TramitePlanReglas): un trámite primero muestra su Plan del trámite (los pasos, que Juan
 /// cambia) con «Empezar» y «Cancelar»; nada corre antes de «Empezar». Cada tarea en curso se puede cancelar sola.
@@ -65,7 +65,7 @@ struct PreguntaLos4Vista: View {
                 if plan != nil { planVista }
                 if plan == nil && calculando == nil { sugerenciasVista }
                 if R.tareasEstilo == .seccion { tareasVista }
-                Spacer(minLength: 170)   // abajo, libre: ahí vive «Navega con la voz»
+                Spacer(minLength: 24)
             }
             .padding(.horizontal, 20)
             .frame(maxWidth: 560)

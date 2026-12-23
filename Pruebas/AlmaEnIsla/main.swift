@@ -39,6 +39,37 @@ revisa(A.modo(enInicio: false, propia: true, conferencia: false, llamada: false,
 revisa(A.modo(enInicio: false, propia: true, conferencia: false, llamada: false, pantallaLlamada: false, chat: true) == .acompana, "un chat del Hub: Alma en la isla")
 revisa(A.modo(enInicio: false, propia: true, conferencia: false, llamada: true, pantallaLlamada: false, chat: true) == .escucha, "un chat con la llamada minimizada: escucha")
 revisa(A.modo(enInicio: true, propia: true, conferencia: false, llamada: false, pantallaLlamada: false, chat: true) == nil, "el inicio sigue siendo de la página")
+
+// 2b · el navegador (navega): en toda página de fuera, también con la llamada abajo; nunca tapa la hora ni la batería
+revisa(A.modo(enInicio: false, propia: false, conferencia: false, llamada: false, pantallaLlamada: false, navega: true) == .navega, "en el navegador: navega")
+revisa(A.modo(enInicio: false, propia: false, conferencia: true, llamada: true, pantallaLlamada: false, navega: true) == .navega, "con la llamada abajo, el campo y salir siguen a la mano")
+revisa(A.modo(enInicio: true, propia: true, conferencia: false, llamada: false, pantallaLlamada: false, navega: true) == nil, "en el inicio, no")
+revisa(!A.ocultaHora(.navega, tel) && !A.ocultaHora(.navega, padV), "navega no esconde la hora")
+do {
+    let muesca = A.isla(ancho: 390, alto: 844, arriba: 47, pantalla: CGSize(width: 390, height: 844))!, mini = A.isla(ancho: 375, alto: 812, arriba: 50, pantalla: CGSize(width: 375, height: 812))!
+    let boton = A.isla(ancho: 375, alto: 667, arriba: 20, pantalla: CGSize(width: 375, height: 667))!, chico = A.isla(ancho: 320, alto: 568, arriba: 20, pantalla: CGSize(width: 320, height: 568))!
+    let lado = A.isla(ancho: 844, alto: 390, arriba: 0, pantalla: CGSize(width: 390, height: 844))!
+    let perdida = A.siempre(nil, ancho: 393, arriba: 59)
+    let todos: [(String, A.Aparato)] = [("iPhone 15", tel!), ("iPhone Pro", pro!), ("muesca 390", muesca), ("muesca 375", mini), ("botón 375", boton), ("botón 320", chico),
+                                        ("de lado", lado), ("iPad acostado", padH!), ("iPad de pie", padV!), ("sin saber", perdida)]
+    for (n, ap) in todos {
+        for dice in [false, true] {
+            let f = A.formaNavega(ap, frase: dice), r = A.rocaNavega(f, ap), c = A.candadoNavega(f, ap), t = A.textoNavega(f, ap), z = A.toqueNavega(f, ap)
+            revisa(f.rect.minX >= 8 && f.rect.maxX <= ap.ancho - 8 && f.rect.minY >= 0, n + ": dentro de la pantalla")
+            revisa(f.rect.contains(CGRect(x: r.centro.x - r.diametro / 2, y: r.centro.y - r.diametro / 2, width: r.diametro, height: r.diametro)), n + ": la roca, adentro")
+            revisa(c.x + 9 <= f.rect.maxX && c.x > r.centro.x, n + ": el candado, adentro y al otro lado")
+            revisa(z.height >= 44 && z.minY >= 0 && z.contains(CGPoint(x: f.rect.midX, y: f.rect.midY)), n + ": se toca en 44 o más")
+            if !dice { revisa(z.maxY <= ap.arriba + A.bandaNavega(ap) + 0.01, n + ": en reposo no le quita toques a la página") }
+            if dice || A.fraseAdentro(ap) { revisa(t.width >= 140 && t.height >= 18 && t.minX >= f.rect.minX && t.maxX <= f.rect.maxX && t.minY >= f.rect.minY && t.maxY <= f.rect.maxY + 0.01, n + ": cabe la frase") }
+            if !ap.ipad, ap.ancho < 500, ap.arriba >= 40 { revisa(f.rect.minX >= 80 && f.rect.maxX <= ap.ancho - 80, n + ": deja libres la hora y la batería (80 a cada lado)") }
+        }
+    }
+    let q = A.formaNavega(tel!, frase: false), d = A.formaNavega(tel!, frase: true)
+    revisa(q.rect.width == d.rect.width && d.rect.height == q.rect.height + 32 && A.bandaNavega(tel!) == 0, "con isla de verdad la frase crece solo hacia abajo y la página no baja")
+    revisa(A.rocaNavega(d, tel!).centro.x + 12 <= tel!.isla.minX && A.candadoNavega(d, tel!).x - 9 >= tel!.isla.maxX, "nada encima de la cámara")
+    revisa(A.rocaNavega(A.formaNavega(muesca, frase: false), muesca).centro.y > 47, "con muesca, la roca debajo de ella")
+    revisa(A.formaNavega(boton, frase: true).rect.minY >= 20, "con botón de inicio, debajo de la hora del centro")
+}
 revisa(A.paginaChat("https://hub.spacioam.com/alma/bandeja.html?p=1"), "la Bandeja es un chat")
 revisa(A.paginaChat("https://hub.spacioam.com/alma/conversaciones.html"), "Conversaciones es un chat")
 revisa(!A.paginaChat("https://hub.spacioam.com/alma/inicio.html"), "el inicio no es un chat")

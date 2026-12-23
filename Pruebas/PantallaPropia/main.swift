@@ -44,7 +44,9 @@ do {
     revisa(!P.conCerrar(enInicio: true, propia: true, sinRoca: true), "en el inicio no hay ✕ aunque falte la roca")
     revisa(!P.conCerrar(enInicio: false, propia: true, sinRoca: false), "página de Spacio AM con su roca: sin ✕ (tiene «‹ Volver» y la roca)")
     revisa(P.conCerrar(enInicio: false, propia: true, sinRoca: true), "página de Spacio AM sin roca: queda el ✕")
-    revisa(P.conCerrar(enInicio: false, propia: false, sinRoca: false), "sitio de fuera: el ✕ como siempre")
+    revisa(!P.conCerrar(enInicio: false, propia: false, sinRoca: false), "sitio de fuera: sin ✕ encima de la página (se sale desde la isla)")
+    revisa(P.navega(direccion: "https://es.airbnb.com/", enInicio: false) && P.navega(direccion: "about:blank", enInicio: false), "fuera o en blanco: el navegador con su isla")
+    revisa(!P.navega(direccion: "https://hub.spacioam.com/alma/cocina.html", enInicio: false) && !P.navega(direccion: "", enInicio: false) && !P.navega(direccion: "https://www.google.com/", enInicio: true), "en Spacio AM y al abrir, no")
 }
 
 // La barra pedida se va al cambiar de página, no con un #ancla o un ?parámetro

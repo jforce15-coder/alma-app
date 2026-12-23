@@ -493,103 +493,51 @@ extension NavegadorVoz: AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
     }
 }
 
-// MARK: - El botón «Navega con la voz», en el lugar del obturador
+// MARK: - El botón «Navega con la voz», en la barra de abajo
 
-/// Juan (17-dic-2026): «en la misma posición donde estamos poniendo el botón de obturador de la cámara, tanto en vertical
-/// como en horizontal, ahí mismo en el navegador… un botón… va a decir navega con la voz». El lugar y el tamaño salen de
-/// ObturadorReglas.lugar y ObturadorReglas.lado (los mismos de la Cámara): si el obturador se mueve, este también.
-/// Encima de la página, en toda la pantalla del navegador; lo dibuja ContentView.
+/// Juan (17-dic-2026) pidió «un botón… va a decir navega con la voz». Vive en la barra de abajo del navegador
+/// (BarraNavegador), en su propio espacio: encima de la página «obstruye la vista» (Juan, 23-dic-2026).
 struct BotonNavegaVoz: View {
     @ObservedObject private var voz = NavegadorVoz.shared
-    @EnvironmentObject private var nav: Navegador
+    let ancho: CGFloat
     @Environment(\.accessibilityReduceMotion) private var sinMovimiento
 
-    private var aparato: ObturadorReglas.Aparato { UIDevice.current.userInterfaceIdiom == .pad ? .ipad : .iphone }
+    /// Lo que oye o lo que pasó: la barra lo pone en su propia línea, arriba de los botones.
+    static func frase(_ voz: NavegadorVoz) -> String? {
+        let oido = voz.oido.isEmpty ? nil : "«" + NavegadorVozReglas.corto(voz.oido, 80) + "»"
+        switch voz.fase {
+        case .quieta: return nil
+        case .escuchando: return oido
+        case .yendo: return voz.nota.isEmpty ? oido : voz.nota
+        case .dijo(let s): return s
+        }
+    }
 
     var body: some View {
-        GeometryReader { g in
-            let ancho = Double(g.size.width), alto = Double(g.size.height)
-            if voz.disponible, ancho > 0, alto > 0 {
-                let l = ObturadorReglas.lugar(ancho: ancho, alto: alto, aparato: aparato)
-                let lado = CGFloat(ObturadorReglas.lado)
-                frase(lado: l.lado)
-                    .position(l.lado == .abajoAlCentro
-                              ? CGPoint(x: l.x, y: l.y - Double(lado) / 2 - 36)
-                              : CGPoint(x: l.x - Double(lado) / 2 - 12 - 120, y: l.y))
-                boton(lado)
-                    .position(x: l.x, y: l.y)
-            }
-        }
-        .animation(.spring(response: 0.32, dampingFraction: 0.82), value: voz.fase)
-    }
-
-    /// La frase de lo que oye o de lo que pasó, arriba del botón (vertical) o a su izquierda (de lado).
-    @ViewBuilder private func frase(lado: ObturadorReglas.Lado) -> some View {
-        let t: String? = {
-            switch voz.fase {
-            case .quieta: return nil
-            case .escuchando: return voz.oido.isEmpty ? "Te escucho…" : "«" + NavegadorVozReglas.corto(voz.oido, 60) + "»"
-            case .yendo: return !voz.nota.isEmpty ? voz.nota : voz.oido.isEmpty ? nil : "«" + NavegadorVozReglas.corto(voz.oido, 60) + "»"
-            case .dijo(let s): return s
-            }
-        }()
-        if let t {
-            Text(t)
-                .font(.subheadline.weight(.medium))
-                .dynamicTypeSize(...DynamicTypeSize.xxLarge)   // crece con la letra de Juan, sin salirse de la burbuja
-                .foregroundStyle(Color.almaTinta)
-                .multilineTextAlignment(.center)
-                .lineLimit(3)
-                .padding(.horizontal, 14).padding(.vertical, 9)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(red: 250 / 255, green: 248 / 255, blue: 246 / 255).opacity(0.97)))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.almaBorde, lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
-                .frame(maxWidth: 240, alignment: lado == .abajoAlCentro ? .center : .trailing)
-                .fixedSize(horizontal: false, vertical: true)
-                .transition(.opacity.combined(with: .scale(scale: 0.94)))
-                .accessibilityAddTraits(.updatesFrequently)
-        }
-    }
-
-    private func boton(_ lado: CGFloat) -> some View {
         let vivo = voz.fase == .escuchando || voz.fase == .yendo
-        return Button { voz.alternar() } label: {
-            ZStack {
-                Circle().fill(vivo ? Color.almaCoral : Color(red: 250 / 255, green: 248 / 255, blue: 246 / 255))
-                Circle().stroke(Color.almaCoral.opacity(vivo ? 0 : 0.55), lineWidth: 2.5).padding(1.5)
-                // yendo: el progreso que gira alrededor
-                // (el ángulo sale del reloj: no depende de un onAppear que SwiftUI puede juntar con el cambio de fase)
-                if voz.fase == .yendo {
-                    TimelineView(.animation(paused: sinMovimiento)) { tl in
-                        let vuelta = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9
-                        Circle().trim(from: 0, to: 0.28)
-                            .stroke(Color.white, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-                            .padding(5)
-                            .rotationEffect(.degrees(sinMovimiento ? 0 : vuelta * 360))
-                    }
-                }
-                VStack(spacing: 3) {
-                    Image(systemName: icono)
-                        .font(.system(size: 22, weight: .semibold))
-                        .symbolEffect(.variableColor.iterative, isActive: voz.fase == .escuchando && !sinMovimiento)
-                    Text(texto)
-                        .font(.system(size: 11, weight: .semibold))
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
-                }
-                .foregroundStyle(vivo ? Color.white : Color.almaTinta)
-                .padding(.horizontal, 10)
+        Button { voz.alternar() } label: {
+            HStack(spacing: 8) {
+                Image(systemName: icono)
+                    .font(.system(size: 16, weight: .semibold))
+                    .symbolEffect(.variableColor.iterative, isActive: vivo && !sinMovimiento)
+                Text(texto).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .frame(width: lado, height: lado)
-            .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
-            .contentShape(Circle())
+            .foregroundStyle(vivo ? BotonNavegaVoz.tintaViva : Color.almaTinta)
+            .padding(.horizontal, 12)
+            .frame(width: ancho, height: CGFloat(NavegadorIslaReglas.Medida.voz))
+            .background(Capsule().fill(vivo ? BotonNavegaVoz.fondoVivo : Color.white))
+            .overlay(Capsule().stroke(vivo ? Color.almaCoral : Color.almaBorde, lineWidth: 1))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .disabled(!voz.disponible)
+        .opacity(voz.disponible ? 1 : 0.45)
         .accessibilityLabel(voz.fase == .escuchando ? "Te escucho. Toca para terminar." : "Navega con la voz")
         .accessibilityValue(valorAccesible)
         .accessibilityHint("Di a dónde quieres ir, por ejemplo: muéstrame seguridad social de España")
     }
+    private static let fondoVivo = Color(red: 0xFD / 255, green: 0xEF / 255, blue: 0xEB / 255)
+    private static let tintaViva = Color(red: 0xB5 / 255, green: 0x4D / 255, blue: 0x36 / 255)
 
     /// Para VoiceOver: lo que pasó (la burbuja), sin repetir la voz de Alma mientras habla.
     private var valorAccesible: String {

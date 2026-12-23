@@ -64,22 +64,41 @@ final class GiroControlador: UIViewController {
     private(set) var web: WKWebView
     private var cubierta: UIView?
     private var cielo: AnyCancellable?
+    private static weak var aLaVista: GiroControlador?
+
+    /// Una página que estaba en la ventana de Los 4 (la pestaña prestada, PrestamoReglas) vuelve aquí, si es la que Juan
+    /// tiene abierta y el navegador está en la pantalla.
+    @discardableResult
+    static func devolver(_ w: WKWebView) -> Bool {
+        guard let c = aLaVista, c.web === w, c.viewIfLoaded?.window != nil else { return false }
+        if w.superview is CasaDeWeb { w.removeFromSuperview() }
+        c.poner(w)
+        return true
+    }
 
     init(web: WKWebView) { self.web = web; super.init(nibName: nil, bundle: nil) }
     required init?(coder: NSCoder) { nil }   // solo se crea desde WebVista
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        GiroControlador.aLaVista = self
         poner(web)
         // El fondo de la vista y de la página es el cielo de la fase (nunca lila ni blanco detrás de lo que no se pintó).
         cielo = GiroPagina.shared.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.pintarFondo() }
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        poner(web)   // al cerrar otra pantalla: la página pudo trabajar fuera de aquí
+    }
+
     func poner(_ w: WKWebView) {
         guard isViewLoaded else { web = w; return }
+        if w.superview is CasaDeWeb, w.window != nil { web = w; return }   // se ve en la ventana de Los 4: ella la devuelve
         if view.subviews.first(where: { $0 is WKWebView }) === w { pintarFondo(); return }
         view.subviews.filter { $0 is WKWebView }.forEach { $0.removeFromSuperview() }
         web = w
+        w.transform = .identity
         w.frame = view.bounds
         w.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.insertSubview(w, at: 0)
