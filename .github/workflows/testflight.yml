@@ -863,7 +863,7 @@ jobs:
           for f in Alma/ClaudioLocal.swift Alma/ModoCalle.swift; do
             grep -q 'JuntaVozReglas.armar(' "$f" || { echo "::error file=$f::Si ya salió un pedido y la persona sigue hablando, lo nuevo pasa por JuntaVozReglas.armar: así nada se hace dos veces."; exit 1; }
           done
-          xcrun swiftc Alma/JuntaVozReglas.swift Alma/ClaudioLocalReglas.swift Alma/AgenteVoz.swift Alma/OidoCalle.swift Alma/PedidosGuardadosReglas.swift Pruebas/JuntaVoz/main.swift -o /tmp/junta-voz
+          xcrun swiftc Alma/JuntaVozReglas.swift Alma/ClaudioLocalReglas.swift Alma/AgenteVoz.swift Alma/OidoCalle.swift Alma/PedidosGuardadosReglas.swift Alma/AccionesLocalesReglas.swift Pruebas/JuntaVoz/main.swift -o /tmp/junta-voz
           /tmp/junta-voz
       # Voz de respaldo de Alma (Hub #657): cuándo entra (solo con problemas de conexión), cuándo vuelve a su voz y qué va al
       # Hub. Lógica pura.

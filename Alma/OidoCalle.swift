@@ -277,6 +277,55 @@ enum PedidoCalle {
     }
 }
 
+/// El Modo calle con el pedido ya mandado: el oído sigue un momento por si Juan no había terminado. Alrededor puede hablar otra
+/// gente, así que un pedazo solo cuenta si empieza enseguida y suena a continuación (JuntaVozReglas.continua). Decide aquí, no
+/// quien escucha, para que nunca se quede sin decir la respuesta: lo que deja de contar (el dictado se corrigió) deja de esperarse.
+struct OidoMas {
+    /// Empieza dentro de `ventana` s; oye `tope` s como mucho; una palabra suelta quieta este rato ya no crece.
+    static let ventana = 2.5, tope = 11.0, quietoSuelto = 1.5
+    enum Haz: Equatable { case sigue, otroDictado, cierra, manda(String) }
+    enum Vence: Equatable { case decirla, sumar, noMeLlego }
+
+    let primera: String
+    private var empezo: Double?, parece = false
+    /// El pedazo completo, cuando ya cerró.
+    private(set) var pedazo: String?
+    init(primera: String) { self.primera = primera }
+
+    /// ¿La respuesta que llega se guarda para decirla con lo nuevo? Si no, se dice ya y lo que se oyó se bota.
+    var guarda: Bool { pedazo != nil || parece }
+
+    /// Cada vuelta. `t`: lo que lleva el dictado; `lleva`: segundos desde que salió el pedido; `llego`: su respuesta espera.
+    /// cierra: se deja de oír y, si la respuesta espera, se dice.
+    mutating func oye(_ t: String, lleva: Double, quieto: Double, cerro: Bool, dictados: Int, llego: Bool) -> Haz {
+        guard pedazo == nil else { return .sigue }
+        let n = JuntaVozReglas.palabras(t).count
+        if n == 0 { empezo = nil } else if empezo == nil { empezo = lleva }
+        let aTiempo = (empezo ?? lleva) <= Self.ventana
+        parece = n > 0 && aTiempo && JuntaVozReglas.hayMas(t) && JuntaVozReglas.continua(t, de: primera)
+        guard parece else {
+            if llego || cerro || lleva > Self.tope { return .cierra }
+            return lleva > Self.ventana && (n >= 2 || quieto > Self.quietoSuelto) ? .cierra : .sigue
+        }
+        switch PedidoCalle.paso(pide: t, quieto: quieto, lleva: lleva, cerro: cerro, aviso: false, dictados: dictados) {
+        case .otroDictado where lleva <= Self.tope: return .otroDictado
+        case .mandar: break
+        default: if lleva <= Self.tope { return .sigue }
+        }
+        pedazo = t
+        return .manda(t)
+    }
+
+    /// Pasó el plazo de la respuesta (EsperaCalle.plazo): Alma habla siempre. Con un pedazo completo, dice que no supo cómo quedó
+    /// lo primero y va con él; si no, la respuesta que ya tenga o «No me llegó la respuesta».
+    func vence(_ e: JuntaVozReglas.Envio, llego: Bool, suelta: Bool) -> Vence {
+        if llego { return .decirla }
+        var x = e; x.suerte = .perdido
+        if let p = pedazo, case .sigue = JuntaVozReglas.armar(x, nuevo: p, suelta: suelta) { return .sumar }
+        return .noMeLlego
+    }
+}
+
 /// El botón del caminante (Juan, 4-nov-2026: «el botón no llama a Alma»; antes un toque encendía o apagaba el Modo calle y,
 /// si Alma estaba pensando, apagarlo tiraba la respuesta). Ahora un toque y Alma escucha ya, sin decir «Alma», con el Modo
 /// calle encendido o apagado (apagado: escucha una vez y no lo deja encendido). Qué hacer según la fase del Modo calle.

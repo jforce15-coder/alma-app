@@ -967,19 +967,20 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
 
     // MARK: - Lo que sigue diciendo después de mandado (JuntaVozReglas)
 
-    /// El pedido que ya salió, si Juan empezó a decir algo más (`sumando`), el pedazo nuevo ya completo y lo que contestó el de
-    /// antes, para decirlo junto con la respuesta del nuevo.
-    private var enviado: JuntaVozReglas.Envio?, sumando = false, pedazo: String?, delante = ""
+    /// El pedido que ya salió, lo que Juan sigue diciendo (OidoMas) y su respuesta entera, si llegó mientras seguía hablando.
+    /// `delante` y `conversarLuego`: lo que contestó el de antes, para decirlo con la respuesta del nuevo.
+    private var enviado: JuntaVozReglas.Envio?, mas: OidoMas?, alDecirla: (() -> Void)?, delante = "", conversarLuego = false
 
-    private func olvidarMas() { enviado = nil; sumando = false; pedazo = nil }
+    private func olvidarMas() { enviado = nil; mas = nil; alDecirla = nil }
+    private func esSuelta(_ t: String) -> Bool { AccionesLocales.shared.reglas?.esSuelta(t) ?? false }
 
-    /// El pedido ya salió y el oído sigue abierto un momento (JuntaVozReglas.masVentana): si Juan dice algo más, no se pierde ni
+    /// El pedido ya salió y el oído sigue abierto un momento (OidoMas): si Juan dice algo más, no se pierde ni
     /// se manda dos veces lo de antes.
     private func seguirOyendo(_ texto: String, id: String) {
         olvidarMas()
         guard ocupaMicrofono, micAbierto, !instrPedido, fase == .pensando else { return }
         cerrarEscucha()
-        enviado = .init(id: id, texto: texto)
+        enviado = .init(id: id, texto: texto); mas = OidoMas(primera: texto)
         textoAlma = nil; textoMejor = ""; errorDictado = nil; ultimoCambio = Date(); desde = Date()
         otroDictado()
         reloj = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] t in
@@ -989,48 +990,51 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     }
 
     private func revisarMas(cerro: Bool) {
-        guard fase == .pensando, enviado != nil, pedazo == nil else { return }
+        guard fase == .pensando, enviado != nil, mas != nil else { return }
         let t = PedidoCalle.limpiar(textoMejor, despuesDeAlma: Conferencia.pedidoAAlma(textoMejor))
-        let lleva = Date().timeIntervalSince(desde)
-        guard JuntaVozReglas.hayMas(t) else {
-            if cerro || lleva > JuntaVozReglas.masVentana { cerrarEscucha() }   // no dijo nada más: se espera la respuesta como siempre
-            return
-        }
-        if !sumando { sumando = true; anotar("Sigues hablando: lo junto con lo de antes") }
-        switch PedidoCalle.paso(pide: t, quieto: Date().timeIntervalSince(ultimoCambio), lleva: lleva, cerro: cerro, aviso: false, dictados: dictados) {
-        case .sigue, .rendirse: break
-        case .otroDictado: otroDictado()
-        case .mandar:
+        let que = mas?.oye(t, lleva: Date().timeIntervalSince(desde), quieto: Date().timeIntervalSince(ultimoCambio), cerro: cerro, dictados: dictados, llego: alDecirla != nil)
+        switch que {
+        case nil, .sigue?: break
+        case .otroDictado?: otroDictado()
+        case .cierra?:
+            cerrarEscucha()   // nada más que juntar: la respuesta, si ya llegó, se dice; si no, se espera como siempre
+            if let f = alDecirla { olvidarMas(); f() }
+        case .manda?:
+            anotar("Seguiste hablando: lo junto con lo de antes")
             cerrarEscucha()
-            pedazo = t
             VozNativa.shared.sonar("alma-fin")
             sumar()
         }
     }
 
-    /// Llegó cómo quedó el pedido de antes. true: Juan ya estaba diciendo más, así que no se dice todavía (va con lo nuevo).
-    private func quedaParaLuego(_ id: String, _ j: [String: Any]?) -> Bool {
+    /// Llegó cómo quedó el pedido de antes. true: Juan ya estaba diciendo más, así que se guarda entera (`decirla`) y se dice con
+    /// lo nuevo, o tal cual si al final no había nada.
+    private func quedaParaLuego(_ id: String, _ j: [String: Any]?, _ decirla: @escaping () -> Void) -> Bool {
         guard enviado?.id == id else { return false }
-        guard sumando else { olvidarMas(); cerrarEscucha(); return false }
-        let h = (j?["hablar"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        enviado?.suerte = VozFluidaReglas.omitido(j) ? .noHecho : (j?["ok"] as? Bool) == true ? .contesto(h.isEmpty ? "Listo." : h) : .perdido
+        guard mas?.guarda == true else { olvidarMas(); cerrarEscucha(); return false }
+        enviado?.suerte = JuntaVozReglas.suerte(j); alDecirla = decirla
+        conversarLuego = (j?["conversar"] as? Bool) ?? false
         sumar()
         return true
     }
 
     /// El pedazo nuevo ya está completo y se sabe cómo quedó lo de antes: va según JuntaVozReglas.armar, una sola vez.
-    private func sumar() {
-        guard let e = enviado, let t = pedazo, fase == .pensando else { return }
-        let que = JuntaVozReglas.armar(e, nuevo: t)
+    /// `vencio`: pasó el plazo sin saberlo; Alma lo dice ya, antes de ir con lo nuevo.
+    private func sumar(vencio: Bool = false) {
+        guard let e = enviado, let t = mas?.pedazo, fase == .pensando else { return }
+        let que = JuntaVozReglas.armar(e, nuevo: t, suelta: esSuelta(t))
         if que == .espera { return }
-        olvidarMas(); soltarEspera()
+        let decirla = alDecirla, conversa = conversarLuego
+        olvidarMas(); conversarLuego = false
+        if case .soloAntes = que, let decirla { decirla(); return }   // la respuesta entera, como si no hubiera seguido hablando
+        soltarEspera()
         turnoPedido += 1; abandonado = nil
-        let id = PedidosGuardadosReglas.idNuevo()
+        let id = PedidosGuardadosReglas.idNuevo(), mio = turnoPedido
         let mandar: (String, String) -> Void = { [weak self] texto, nota in
             guard let self else { return }
-            self.esperarRespuesta(self.turnoPedido)
-            if !Senal.shared.hayRed { self.sinInternet(texto, id: id, intentado: false, turno: self.turnoPedido); return }
-            self.preguntar(texto, aviso: nil, turno: self.turnoPedido, id: id, nota: nota)
+            self.esperarRespuesta(mio)
+            if !Senal.shared.hayRed { self.sinInternet(texto, id: id, intentado: false, turno: mio); return }
+            self.preguntar(texto, aviso: nil, turno: mio, id: id, nota: nota)
         }
         switch que {
         case .espera: break
@@ -1040,8 +1044,16 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         case .sigue(let nota, let antes):
             anotar("Lo de antes ya había salido: lo nuevo va como continuación, sin repetirlo")
             if e.suerte == .perdido, !Senal.shared.hayRed { _ = AccionesLocales.shared.guardarCallado(e.texto, id: e.id) }
-            delante = delante.isEmpty ? antes : delante + " " + antes
-            mandar(t, "\n(Nota de la app: " + nota + ")")
+            let conNota = "\n(Nota de la app: " + nota + ")"
+            guard vencio else {
+                delante = delante.isEmpty ? antes : delante + " " + antes; conversarLuego = conversa
+                mandar(t, conNota); return
+            }
+            decir(antes + " Voy con lo que agregaste.", audio: nil) { [weak self] in
+                guard let self, self.ocupaMicrofono, self.turnoPedido == mio else { return }
+                self.fase = .pensando
+                mandar(t, conNota)
+            }
         }
     }
 
@@ -1049,7 +1061,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     /// señal no se come el principio) y lo que siga llegando; para un aviso, solo lo que llega (no hace falta «Alma»).
     /// `boton`: la abrió el botón del caminante: solo lo que llega desde ahora, sin «Alma» (si la dice, se quita).
     private func escucharFrase(aviso: String?, boton: Bool = false) {
-        olvidarMas(); delante = ""
+        olvidarMas(); delante = ""; conversarLuego = false
         cerrarEscucha(); soltarArmado()   // un solo dictado a la vez; se vuelve a armar al esperar
         ids += 1; let mia = ids
         let p = nuevoPedido(revisar: false)
@@ -1355,7 +1367,13 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
             guard let self else { return }
             self.relojRespuesta = nil
             guard self.ocupaMicrofono, self.fase == .pensando, self.turnoPedido == mio else { return }
-            if self.sumando { self.enviado?.suerte = .perdido; self.sumar(); return }   // sigue hablando: no se le corta con «No me llegó»
+            if let e = self.enviado, let m = self.mas {   // seguía diciendo algo: igual habla ya (OidoMas.vence)
+                switch m.vence(e, llego: self.alDecirla != nil, suelta: self.esSuelta(m.pedazo ?? "")) {
+                case .decirla: let f = self.alDecirla; self.olvidarMas(); self.cerrarEscucha(); f?(); return
+                case .sumar: self.enviado?.suerte = .perdido; self.sumar(vencio: true); return
+                case .noMeLlego: break
+                }
+            }
             self.olvidarMas(); self.cerrarEscucha()
             self.abandonado = (mio, Date())   // si su respuesta llega poco después, todavía se puede decir
             self.turnoPedido += 1
@@ -1386,7 +1404,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
 
     /// De vuelta a esperar «Alma» (o, si era un aviso con la app abierta, se suelta el micrófono).
     private func volverAEsperar() {
-        olvidarMas(); delante = ""
+        olvidarMas(); delante = ""; conversarLuego = false
         ritmo.termino()   // terminó lo del aviso (si había uno): empieza su silencio (RitmoAvisos)
         finInteraccion = Date()   // terminó una interacción: el aviso puede salir ya (MomentoAviso)
         if temporal { terminarTemporal(); return }
@@ -1418,30 +1436,33 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         if let aviso { b["aviso_id"] = aviso; b["puede_callar"] = true }   // el juez del aviso del Hub (RespuestaAviso.swift)
         llamarHub(b, accion: "calle", timeout: EsperaCalle.plazo + EsperaCalle.tardeMax) { [weak self] j in
             guard let self, self.ocupaMicrofono else { return }
-            if self.quedaParaLuego(id, j) { return }
-            // Tras un aviso, lo que se oyó no le respondía (otra plática, ruido): Alma no dice nada y vuelve a esperar «Alma».
-            if aviso != nil, RespuestaAviso.callar(calle: j) {
-                if self.vigente(turno) { self.anotar("Tras el aviso: " + RespuestaAviso.motivo(j) + "; Alma se queda callada"); self.volverAEsperar() }
-                return
+            let seguir = { [weak self] in
+                guard let self, self.ocupaMicrofono else { return }
+                // Tras un aviso, lo que se oyó no le respondía (otra plática, ruido): Alma no dice nada y vuelve a esperar «Alma».
+                if aviso != nil, RespuestaAviso.callar(calle: j) {
+                    if self.vigente(turno) { self.anotar("Tras el aviso: " + RespuestaAviso.motivo(j) + "; Alma se queda callada"); self.volverAEsperar() }
+                    return
+                }
+                if let aviso { self.avisoAtendido(aviso) }
+                // Se fue la señal en el camino: el pedido no se pierde. Si ya se dijo «No me llegó la respuesta», se guarda callado.
+                if j == nil, aviso == nil, !Senal.shared.hayRed {
+                    if self.turnoPedido == turno, self.fase == .pensando { self.sinInternet(texto, id: id, intentado: true, turno: turno); return }
+                    if self.abandonado?.turno == turno { self.anotar("Sin internet: " + (AccionesLocales.shared.guardarCallado(texto, id: id) ?? "no era un pedido para guardar")) }
+                }
+                guard self.vigente(turno) else { self.llegoTarde(turno, j, pedido: texto); return }
+                if j == nil { self.sinRespuesta(EsperaCalle.motivo(red: self.errorRed, segundos: Date().timeIntervalSince(self.pedidoDesde))); return }
+                if let j, (j["ok"] as? Bool) == true {
+                    if (j["seguira"] as? Bool) == true { VozNativa.shared.avisosPronto() }   // sigue por detrás: su respuesta vuelve en cuanto esté
+                    self.atender(j, pedido: texto, turno: turno)
+                } else if (j?["error"] as? String) == "accion" {
+                    self.hubSinCalle = true; self.porChat(texto, aviso: aviso, turno: turno)
+                } else {
+                    if self.encendido { self.uso.errores += 1 }
+                    let e = (j?["error"] as? String).map { ModoCalle.corto($0, palabras: 20) } ?? ""
+                    self.responder(hablar: j == nil ? "No pude hablar con el Hub. Intenta otra vez." : (e.isEmpty ? "No pude hacerlo ahora." : e), conversar: false, audio: nil, pedido: texto, pedirVoz: j != nil)
+                }
             }
-            if let aviso { self.avisoAtendido(aviso) }
-            // Se fue la señal en el camino: el pedido no se pierde. Si ya se dijo «No me llegó la respuesta», se guarda callado.
-            if j == nil, aviso == nil, !Senal.shared.hayRed {
-                if self.turnoPedido == turno, self.fase == .pensando { self.sinInternet(texto, id: id, intentado: true, turno: turno); return }
-                if self.abandonado?.turno == turno { self.anotar("Sin internet: " + (AccionesLocales.shared.guardarCallado(texto, id: id) ?? "no era un pedido para guardar")) }
-            }
-            guard self.vigente(turno) else { self.llegoTarde(turno, j, pedido: texto); return }
-            if j == nil { self.sinRespuesta(EsperaCalle.motivo(red: self.errorRed, segundos: Date().timeIntervalSince(self.pedidoDesde))); return }
-            if let j, (j["ok"] as? Bool) == true {
-                if (j["seguira"] as? Bool) == true { VozNativa.shared.avisosPronto() }   // sigue por detrás: su respuesta vuelve en cuanto esté
-                self.atender(j, pedido: texto, turno: turno)
-            } else if (j?["error"] as? String) == "accion" {
-                self.hubSinCalle = true; self.porChat(texto, aviso: aviso, turno: turno)
-            } else {
-                if self.encendido { self.uso.errores += 1 }
-                let e = (j?["error"] as? String).map { ModoCalle.corto($0, palabras: 20) } ?? ""
-                self.responder(hablar: j == nil ? "No pude hablar con el Hub. Intenta otra vez." : (e.isEmpty ? "No pude hacerlo ahora." : e), conversar: false, audio: nil, pedido: texto, pedirVoz: j != nil)
-            }
+            if !self.quedaParaLuego(id, j, seguir) { seguir() }
         }
     }
 
@@ -1558,7 +1579,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
             return
         }
         let sola = hablar.isEmpty && !conversar && audio == nil ? "Listo." : hablar
-        let antes = delante; delante = ""   // lo que contestó el pedido de antes, en la misma frase
+        let antes = delante, conversar = conversar || conversarLuego; delante = ""; conversarLuego = false   // lo que contestó el pedido de antes, en la misma frase
         let frase = antes.isEmpty ? sola : antes + " " + sola
         decir(frase, audio: antes.isEmpty ? audio : nil, pedirVoz: pedirVoz) { [weak self] in
             guard let self, self.ocupaMicrofono else { return }

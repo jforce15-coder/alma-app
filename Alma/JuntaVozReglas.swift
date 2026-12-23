@@ -43,15 +43,17 @@ enum JuntaVozReglas {
 
     // MARK: - Sin espera
 
-    private static let frenos: Set<String> = ["para", "para ya", "parale", "alto", "cancela", "cancelalo", "cancelala", "cancela eso", "cancelar", "detente", "no", "no no",
-        "ya no", "mejor no", "no gracias", "dejalo", "dejalo asi", "olvidalo", "olvida eso", "no lo hagas", "no lo mandes", "no los mandes", "no hagas nada"]
-    private static let sies: Set<String> = ["si", "si si", "si por favor", "si claro", "claro", "claro que si", "dale", "si dale", "hazlo", "si hazlo", "mandalo", "mandalos", "si mandalo",
+    private static let frenos: Set<String> = ["para", "para ya", "parale", "alto", "cancela", "cancela ya", "cancelalo", "cancelala", "cancela eso", "cancelar", "detente", "no", "no no",
+        "ya no", "mejor no", "no mejor no", "no ya no", "no gracias", "dejalo", "dejalo asi", "olvidalo", "olvida eso", "no lo hagas", "no lo mandes", "no los mandes", "no hagas nada",
+        "espera", "espera espera", "no espera", "esperate", "basta", "basta ya", "ya basta", "stop", "callate", "callate ya"]
+    private static let sies: Set<String> = ["si", "si si", "si claro", "claro", "claro que si", "dale", "si dale", "hazlo", "si hazlo", "mandalo", "mandalos", "si mandalo",
         "si mandalos", "envialo", "envialos", "si envialo", "si envialos", "esta bien", "de acuerdo", "ok", "okey", "si ok", "correcto", "adelante", "por favor"]
 
     private static func suelta(_ t: String) -> String {
         var p = palabras(t)
         if p.first == "alma" { p.removeFirst() }
         if p.last == "alma" { p.removeLast() }
+        if p.count > 2, p.suffix(2) == ["por", "favor"] { p.removeLast(2) }
         return p.joined(separator: " ")
     }
     /// «Para», «cancela», «no», «ya no»… y nada más: frena lo que Alma está por hacer.
@@ -65,6 +67,33 @@ enum JuntaVozReglas {
     /// solo, únicamente poco después de que calló (más tarde puede ser de otra plática).
     static func frenaYa(_ t: String, quieto: TimeInterval, desdeQueCallo: TimeInterval) -> Bool {
         frena(t) && quieto >= instante && (suelta(t).hasPrefix("no") ? desdeQueCallo <= 10 : true)
+    }
+
+    // MARK: - Qué clase de frase
+
+    /// Con esto se le pide a Alma que haga algo.
+    private static let ordenes: Set<String> = Set(sinObjeto).subtracting(["necesito", "quiero", "quisiera"]).union(["pon", "pongan", "quita", "quitale", "borra", "haz", "envia", "enviale", "avisa",
+        "pregunta", "compra", "reserva", "agenda", "corre", "cierra", "apaga", "prende", "enciende", "sube", "baja", "llamale", "responde", "contesta", "guarda", "mueve"])
+    private static let interrogativas: Set<String> = ["qué", "cuál", "cuáles", "cómo", "cuándo", "dónde", "quién", "quiénes", "cuánto", "cuánta", "cuántos", "cuántas"]
+    private static let piden: Set<String> = ["puedes", "podrias", "puede", "podria", "quieres", "querrias"]
+
+    /// Solo pregunta, no pide hacer nada: contestarla antes de tiempo no tiene remedio que buscar. «¿Puedes mandarle…?» sí pide.
+    static func soloPregunta(_ t: String) -> Bool {
+        let p = palabras(t)
+        guard !p.contains(where: { ordenes.contains($0) || piden.contains($0) }) else { return false }
+        return t.contains("?") || t.contains("¿") || interrogativas.contains(primeraCruda(t))
+    }
+    /// La primera palabra con sus acentos: «qué» pregunta, «que» sigue la frase.
+    private static func primeraCruda(_ t: String) -> String {
+        t.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).first { !$0.isEmpty } ?? ""
+    }
+
+    private static let enlaces: Set<String> = ["y", "e", "o", "u", "ni", "que", "pero", "tambien", "ademas", "mejor", "no"]
+    /// ¿Esto sigue lo que acaba de pedir? Un freno, un enlace («y…», «que…», «mejor…»), una orden, o lo que sea si lo primero
+    /// quedó abierto. Lo demás puede ser plática de alguien más.
+    static func continua(_ t: String, de primera: String) -> Bool {
+        guard let u = palabras(t).first else { return false }
+        return frena(t) || abierta(primera) || ordenes.contains(u) || (enlaces.contains(u) && !interrogativas.contains(primeraCruda(t)))
     }
 
     // MARK: - Cuánto se espera
@@ -85,9 +114,9 @@ enum JuntaVozReglas {
     }
 
     /// Ya cerrada la frase, lo que se espera (oyendo) antes de hacer algo que no se deshace: abrir otra app, guardar, mandar.
-    /// Lo que no espera, no espera; una frase abierta ya esperó de más.
+    /// Lo que no espera, no espera; una frase abierta ya esperó de más; una pregunta no hace nada, así que tampoco.
     static let gracia: TimeInterval = 0.5, graciaMax: TimeInterval = 4
-    static func calma(_ t: String, pregunta: Bool = false) -> TimeInterval { alInstante(t, pregunta: pregunta) || abierta(t) ? 0 : gracia }
+    static func calma(_ t: String, pregunta: Bool = false) -> TimeInterval { alInstante(t, pregunta: pregunta) || abierta(t) || soloPregunta(t) ? 0 : gracia }
     /// Pasó su calma sin voz ni palabras nuevas. Con ruido (o una palabra suelta que no es de nadie), a los `graciaMax`.
     static func yaTermino(lleva: TimeInterval, sinVoz: TimeInterval?, palabras: Bool, calma: TimeInterval) -> Bool {
         lleva >= graciaMax || (lleva >= calma && !palabras && (sinVoz ?? calma) >= calma)
@@ -109,14 +138,22 @@ enum JuntaVozReglas {
         return x + " " + b
     }
 
-    /// Modo calle, con el pedido ya mandado: cuánto sigue abierto el oído por si hay más, y qué cuenta como más.
-    static let masVentana: TimeInterval = 5
+    /// Con el pedido ya mandado, qué cuenta como más (en el Modo calle, además OidoMas): una sílaba suelta no.
     static func hayMas(_ t: String) -> Bool { frena(t) || palabras(t).count >= 2 }
 
     // MARK: - Lo de antes ya había salido
 
     /// Cómo quedó lo que ya salió. noHecho: el Hub dijo que no lo hizo (omitido). perdido: no se sabe.
     enum Suerte: Equatable { case esperando, noHecho, contesto(String), perdido }
+    /// Lo que contestó el Hub, en una de esas. Pasar con Claudio no hizo nada: puede ir otra vez con todo junto. Un error solo es
+    /// noHecho si el Hub dice que no alcanzó a hacer nada (hizo: false) o no conoce la acción.
+    static func suerte(_ j: [String: Any]?) -> Suerte {
+        guard let j else { return .perdido }
+        if (j["omitido"] as? Bool) == true || (j["claudio"] as? Bool) == true { return .noHecho }
+        if (j["ok"] as? Bool) == false { return (j["hizo"] as? Bool) == false || (j["error"] as? String) == "accion" ? .noHecho : .perdido }
+        let h = (j["hablar"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return .contesto(h.isEmpty ? "Listo." : h)
+    }
     struct Envio: Equatable { let id: String, texto: String; var suerte: Suerte = .esperando }
 
     /// Qué se hace con el pedazo nuevo:
@@ -124,24 +161,29 @@ enum JuntaVozReglas {
     ///   · junto: lo de antes no se hizo; va todo en un solo pedido.
     ///   · cancelado: lo de antes no se hizo y lo nuevo es un freno.
     ///   · sigue: lo de antes no se repite; lo nuevo va solo, con su nota, y Alma dice `antes` con la respuesta.
-    ///   · soloAntes: al final no había nada nuevo; se dice lo de antes.
+    ///   · soloAntes: no había nada nuevo, o era una respuesta suelta («sí, claro», «la B»): se dice lo de antes y la persona contesta
+    ///     a lo que oyó. Un sí nunca confirma una pregunta que Alma todavía no dijo.
+    /// `suelta`: AccionesLocalesReglas.esSuelta(nuevo).
     enum Paso: Equatable { case espera, junto(String), cancelado, sigue(nota: String, antes: String), soloAntes(String) }
 
     static let cancele = "Listo, no lo hago."
     static let noSe = "No me llegó cómo quedó lo primero; no lo repetí."
-    static func armar(_ e: Envio, nuevo: String) -> Paso {
-        let hay = !palabras(nuevo).isEmpty
+    static func armar(_ e: Envio, nuevo: String, suelta: Bool) -> Paso {
+        let hay = !palabras(nuevo).allSatisfy { colgantes.contains($0) } && (frena(nuevo) || !(suelta || alInstante(nuevo, pregunta: true)))
         switch e.suerte {
         case .esperando: return .espera
-        case .noHecho: return frena(nuevo) ? .cancelado : .junto(unir(e.texto, nuevo))
+        case .noHecho: return frena(nuevo) ? .cancelado : .junto(hay ? unir(e.texto, nuevo) : e.texto)
         case .contesto(let h):
-            guard hay else { return .soloAntes(h) }
+            // «Sí, y que me espere» cuando Alma va a preguntar «¿Lo envío?»: primero oye la pregunta.
+            let contesta = pregunta(h) && !frena(nuevo) && afirma.contains(palabras(nuevo).first ?? "")
+            guard hay, !contesta else { return .soloAntes(h) }
             return .sigue(nota: nota(e.texto, seSabe: true), antes: "Lo primero ya iba en camino. " + punto(h))
         case .perdido:
             guard hay else { return .soloAntes(noSe) }
             return .sigue(nota: nota(e.texto, seSabe: false), antes: noSe)
         }
     }
+    private static let afirma: Set<String> = ["si", "claro", "dale", "ok", "okey", "okay", "vale", "correcto", "adelante", "hazlo", "mandalo", "mandalos", "envialo", "envialos"]
 
     /// La nota para Alma: solo lleva lo que dijo la persona, sin paréntesis que la corten. La respuesta de antes ya está en el chat.
     static func nota(_ antes: String, seSabe: Bool) -> String {
