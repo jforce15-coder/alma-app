@@ -715,23 +715,23 @@ final class ManosAlma {
         if (elegida < 0 && ot.indexOf(q) >= 0) elegida = i;
       }
       if (elegida < 0) return { error: 'Esa lista no tiene «' + limpio(texto, 40) + '». Opciones: ' + opciones(e, 220) };
-      e.selectedIndex = elegida; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true }));
+      e.selectedIndex = elegida; window.__almaEscribi && __almaEscribi(e); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true }));
       return { ok: true, que: 'Elegí «' + limpio(e.options[elegida].text, 40) + '» en «' + nombre + '»', confirmado: true };
     }
     if (t === 'INPUT' && /checkbox|radio/.test(e.type)) {
       var quiere = !/^(no|false|0|desmarcar|quitar|apagar)$/i.test(limpio(texto));
-      if (e.checked !== quiere) e.click();
+      if (e.checked !== quiere) e.click(); window.__almaEscribi && __almaEscribi(e);
       return { ok: true, que: (e.checked ? 'Marqué' : 'Desmarqué') + ' «' + nombre + '»', confirmado: e.checked === quiere };
     }
     if (e.focus) try { e.focus({ preventScroll: true }); } catch (x) {}
     if (e.isContentEditable) {
       var sel = getSelection(), rg = document.createRange(); rg.selectNodeContents(e); sel.removeAllRanges(); sel.addRange(rg);
-      document.execCommand('insertText', false, texto);
+      document.execCommand('insertText', false, texto); window.__almaEscribi && __almaEscribi(e);   // para no dormir la pestaña (DormirReglas)
       return { ok: true, que: 'Escribí en «' + nombre + '»', confirmado: limpio(e.innerText) === limpio(texto) };
     }
     if (t !== 'INPUT' && t !== 'TEXTAREA') return { error: 'Ahí no se escribe (es un ' + rol(e) + '). Usa tocar.' };
     var p = t === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    Object.getOwnPropertyDescriptor(p, 'value').set.call(e, texto);
+    Object.getOwnPropertyDescriptor(p, 'value').set.call(e, texto); window.__almaEscribi && __almaEscribi(e);
     e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true }));
     var out = { ok: true, que: 'Escribí en «' + nombre + '»', confirmado: e.value === texto, valor: e.value === texto ? undefined : limpio(e.value, 60) };
     if (enter) {   // «búscame…»: Enter solo en una búsqueda; un formulario de verdad se envía con su botón (y pide permiso)
@@ -925,7 +925,7 @@ final class ManosAlma {
     var dt = new DataTransfer(); fs.forEach(function (f) { dt.items.add(f); });
     if (campo) {
       if (fs.length > 1 && !campo.multiple) return { error: 'Ese campo acepta un solo archivo: adjunta de a uno.' };
-      campo.files = dt.files;
+      campo.files = dt.files; window.__almaEscribi && __almaEscribi(campo);
       campo.dispatchEvent(new Event('input', { bubbles: true }));
       campo.dispatchEvent(new Event('change', { bubbles: true }));
       var donde = limpio(campo.getAttribute('aria-label') || campo.name || campo.id || '', 40), n = document.querySelectorAll('input[type=file]').length;
@@ -933,6 +933,7 @@ final class ManosAlma {
         ' (acepta ' + (limpio(campo.accept || '', 60) || 'todo') + (campo.multiple ? ', varios' : ', uno') + '; campos de archivos en la página: ' + n + ')', como: 'campo', cuantos: campo.files ? campo.files.length : fs.length };
     }
     if (!e) return { error: 'No hay campo de archivos en la página: lee la página y usa el número de la zona donde se sueltan los archivos.' };
+    window.__almaEscribi && __almaEscribi();
     try { e.scrollIntoView({ block: 'center' }); } catch (x) {}
     ['dragenter', 'dragover', 'drop'].forEach(function (t) {
       var ev;

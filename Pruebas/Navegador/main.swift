@@ -222,5 +222,14 @@ revisa(!R.bordeCompleto(host: "hub.spacioam.com", meta: "") && !R.bordeCompleto(
 revisa(!R.bordeCompleto(host: "www.google.com", meta: "completo") && !R.bordeCompleto(host: "spacioam.com.evil.io", meta: "completo") && !R.bordeCompleto(host: nil, meta: "completo"), "una página de fuera no puede pedirlo")
 revisa(R.jsBorde.contains("meta[name=alma-borde]"), "la app lee la marca alma-borde de la página")
 
+// Apagar el bloqueo en un sitio (Juan, 23-dic-2026)
+revisa(BloqueoReglas.activo(host: "www.diario.example", encendido: true, apagados: []) && !BloqueoReglas.activo(host: "a.example", encendido: false, apagados: []), "prendido de fábrica en todos; apagado en Ajustes, en ninguno")
+let apagadoAhi = BloqueoReglas.alternar("www.diario.example", apagar: true, ["otro.example"])
+revisa(apagadoAhi == ["otro.example", "diario.example"] && !BloqueoReglas.activo(host: "m.diario.example", encendido: true, apagados: apagadoAhi), "apagado en un sitio vale para él y sus subdominios")
+revisa(BloqueoReglas.activo(host: "midiario.example", encendido: true, apagados: apagadoAhi) && BloqueoReglas.activo(host: nil, encendido: true, apagados: apagadoAhi), "uno que solo se le parece sigue con bloqueo, y una página sin sitio también")
+revisa(BloqueoReglas.alternar("m.diario.example", apagar: false, apagadoAhi) == ["otro.example"], "prenderlo desde un subdominio lo prende")
+revisa(BloqueoReglas.alternar("diario.example", apagar: true, apagadoAhi).filter { $0 == "diario.example" }.count == 1, "no se repite")
+revisa(BloqueoReglas.alternar("z.example", apagar: true, (0..<200).map { "s\($0).example" }).count == BloqueoReglas.apagadosTope, "con tope")
+
 print(fallos == 0 ? "OK: Navegador de Alma" : "FALLARON \(fallos)")
 exit(fallos == 0 ? 0 : 1)
