@@ -69,6 +69,8 @@ enum FotoHablaAlmacen {
         guard let dir = carpeta(escenario), let json = FotoHablaReglas.json(mapa) else { return false }
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            // Primero se va el mapa viejo: si la app se cierra a la mitad, nunca queda la foto nueva con el «soy yo» de otra.
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent("mapa.json"))
             try jpeg.write(to: dir.appendingPathComponent("foto.jpg"), options: [.atomic, .completeFileProtection])
             try json.write(to: dir.appendingPathComponent("mapa.json"), options: [.atomic, .completeFileProtection])
             var fuera = URLResourceValues()
