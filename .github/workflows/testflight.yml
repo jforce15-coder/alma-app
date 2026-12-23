@@ -950,16 +950,13 @@ jobs:
           xcrun swiftc Alma/FonemasES.swift Alma/VozKokoroReglas.swift Pruebas/VozKokoro/main.swift -o /tmp/voz-kokoro
           /tmp/voz-kokoro
       # La voz gratis (Pocket TTS, temporal; Juan, 18-nov-2026): el tokenizador (los mismos números que sentencepiece), los
-      # estados del modelo (bundle.json), el texto y las voces que trae la app. Baja los dos archivos chicos con su suma.
+      # estados del modelo (bundle.json), el texto y las voces que trae la app. Los dos archivos chicos van en el repo, con su suma.
       - name: Probar la voz gratis
         if: env.SUBIR != 'true'
         run: |
-          mkdir -p /tmp/pocket
-          B=https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/spanish
-          curl -sSfL --retry 3 -o /tmp/pocket/tokenizer.model "$B/tokenizer.model"
-          curl -sSfL --retry 3 -o /tmp/pocket/bundle.json "$B/bundle.json"
-          echo "aac2b96478e3e3068712bd5c45dc196f84b7341ea72587c33a2094957f0c1b0c  /tmp/pocket/tokenizer.model" | shasum -a 256 -c -
-          echo "c9f18b5fc326c2a99f645588b79ef27ef3c9c6c3066f8df73bccb7f7c1f855b3  /tmp/pocket/bundle.json" | shasum -a 256 -c -
+          P=Pruebas/VozPocket/datos
+          echo "aac2b96478e3e3068712bd5c45dc196f84b7341ea72587c33a2094957f0c1b0c  $P/tokenizer.model" | shasum -a 256 -c -
+          echo "c9f18b5fc326c2a99f645588b79ef27ef3c9c6c3066f8df73bccb7f7c1f855b3  $P/bundle.json" | shasum -a 256 -c -
           # Una oración, un solo tono (Juan, 25-nov-2026): dentro de una oración el modelo no vuelve al estado de la voz ni a
           # un decodificador nuevo. PocketOnnx.decir arma un Hilo por oración (otro solo si la memoria ya no alcanza),
           # el decodificador se crea solo si el hilo no tiene y cada trozo se prepara con prepararTrozo.
@@ -988,7 +985,7 @@ jobs:
             echo "::error::Ninguna unión sin fundido: lo que suena de la voz gratis pasa por VozPocketReglas.pulir (cada corte de silencio con fundido, cada oración entra y sale con fundido) y cada oración termina con VozPocketReglas.cerrar. Ver VozPocketReglas, «Pulir cada oración»."; exit 1
           fi
           xcrun swiftc Alma/FonemasES.swift Alma/VozKokoroReglas.swift Alma/VozPocketReglas.swift Pruebas/VozPocket/main.swift -o /tmp/voz-pocket
-          /tmp/voz-pocket /tmp/pocket
+          /tmp/voz-pocket $P
       # Voz local conversacional (Juan, 24-nov-2026: «se escucha completamente robótica»): la voz neural siempre que esté
       # lista (la del iPhone solo si fallan todas, por frase y anotada), lenta no es falla, pausas, frases cortas juntas y el
       # texto como se habla (horas, números). Lógica pura.
