@@ -861,6 +861,17 @@ jobs:
         run: |
           xcrun swiftc Alma/RespaldoReglas.swift Pruebas/Respaldo/main.swift -o /tmp/respaldo
           /tmp/respaldo
+      # Cerebro local, rebanada 1 (Juan, 23-dic-2026): solo mide el modelo de Apple, apagado de fábrica. Ni las llamadas ni el chat
+      # lo usan, no sale a la red y va enlazado débil (la app pide iOS 17). Las reglas y las 60 frases, lógica pura.
+      - name: Probar el cerebro local
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -rl 'CerebroLocal' Alma | grep -vE '^Alma/(CerebroLocal|CerebroLocalReglas|VocesLocalesVista)\.swift$'; then echo "::error::El cerebro local es solo una medición: ClaudioLocal, VozNativa, Senal, Puente y lo demás no lo usan. Quita CerebroLocal del archivo de arriba; si Juan ya aprobó usarlo, cambia este paso en el mismo PR."; exit 1; fi
+          if grep -nE 'URLSession|URLRequest|https?://|PrivateCloudCompute|Senal\.|Puente\.' Alma/CerebroLocal.swift Alma/CerebroLocalReglas.swift; then echo "::error::El cerebro local trabaja sin red: nada se manda al Hub, se baja ni va a la nube de Apple."; exit 1; fi
+          grep -q '@AppStorage("cerebro_local_prueba") private var encendido = false' Alma/VocesLocalesVista.swift || { echo "::error file=Alma/VocesLocalesVista.swift::La prueba del cerebro local va apagada de fábrica (cerebro_local_prueba = false)."; exit 1; }
+          grep -q -- '-weak_framework FoundationModels' project.yml || { echo "::error file=project.yml::FoundationModels va enlazada débil (-weak_framework): sin eso la app se cae al abrir en iOS 17 a 25."; exit 1; }
+          xcrun swiftc Alma/CerebroLocalReglas.swift Pruebas/CerebroLocal/main.swift -o /tmp/cerebro-local
+          /tmp/cerebro-local
       # Voz local fluida y Duplex A (Juan, 24-nov-2026): el tecleo y la frase de espera, la respuesta rápida del Hub,
       # pensar antes, interrumpir (eco vs voz real) y el tiempo de cada tramo. Lógica pura.
       # Paciente (Juan, 4-dic-2026: «empieza el tapping o la voz mientras yo estoy a media instrucción»): si Juan sigue
