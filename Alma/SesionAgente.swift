@@ -194,7 +194,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// Corre un paso del Hub y contesta SIEMPRE, una sola vez y dentro de su tope (lo que va al Hub ya pasó por
     /// SesionesReglas.salida). Es la única puerta de los pasos. Si algo de adentro no vuelve (la página trabada, una
     /// descarga muda), el tope contesta «no» con el motivo y la pestaña queda libre para el paso siguiente.
-    func correr(accion: String, datos: [String: Any], _ fin0: @escaping ([String: Any]) -> Void) {
+    func correr(accion: String, datos: [String: Any], riesgoSalida: Bool = false, _ fin0: @escaping ([String: Any]) -> Void) {
         if let no = SesionesReglas.validar(rol: rol, accion: accion, datos: datos) { fin0(["ok": false, "error": no]); return }
         guard !corriendo else { fin0(["ok": false, "error": "La pestaña todavía corre el paso anterior."]); return }
         corriendo = true
@@ -213,7 +213,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             r = SesionesReglas.conPedidos(r, self.pedidos, actua: actua)
             fin0(SesionesReglas.salida(r, pausa: self.privada?.rawValue, sitio: SesionesReglas.sitio(self.direccion)))
         }
-        let limite = SesionesReglas.topePaso(accion)
+        let limite = SesionesReglas.topePaso(accion, riesgoSalida: riesgoSalida)
         DispatchQueue.main.asyncAfter(deadline: .now() + limite) {
             fin(["ok": false, "error": SesionesReglas.fraseTope(SesionesReglas.pasoCorto(accion, datos: datos), segundos: limite)])
         }
@@ -805,6 +805,7 @@ final class SesionesAgentes: ObservableObject {
             nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.vigia.enPantalla(true); self?.programar(0.5) }
             nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
                 self?.reloj?.invalidate(); self?.reloj = nil
+                self?.avisarFondo()
                 self?.alFondo()
             }
             self.vigia.arrancar(aparato: self.aparato.rawValue, enPantalla: UIApplication.shared.applicationState != .background)
@@ -839,7 +840,7 @@ final class SesionesAgentes: ObservableObject {
 
     private func latir() {
         guard SesionesReglas.late(vida), !latiendo else { programar(cada); return }
-        let b: [String: Any] = ["op": "latido", "aparato": aparato.rawValue, "version": SesionesAgentes.version, "seguro": seguro, "bandeja": Bandeja.shared.archivos.count]
+        let b: [String: Any] = ["op": "latido", "aparato": aparato.rawValue, "version": SesionesAgentes.version, "seguro": seguro, "bandeja": Bandeja.shared.archivos.count, "estado": SesionesReglas.estado(vida)]
         latiendo = true
         hub(b) { [weak self] j in
             guard let self else { return }
@@ -887,36 +888,70 @@ final class SesionesAgentes: ObservableObject {
         }
         enCurso[rol] = id
         vigia.abrir(id: id, paso: SesionesReglas.pasoCorto(accion, datos: datos))
-        tab.correr(accion: accion, datos: datos) { [weak self] r in
+        let riesgo = SesionesReglas.riesgoSalida(p["nota"] as? String)
+        if riesgo { proteger(id) }
+        tab.correr(accion: accion, datos: datos, riesgoSalida: riesgo) { [weak self] r in
             guard let self else { return }
             if self.enCurso[rol] == id { self.enCurso[rol] = nil }
+            var enviado = false
+            defer { if !enviado { self.soltar(id) } }   // el tiempo pedido a iOS (sitio con riesgo de salida) nunca queda tomado
             guard self.vigia.cerrar(id) else { return }   // ya lo contestó el vigía (la pantalla se trabó o la app salió)
-            self.resultado(r, id: id)
+            enviado = true
+            self.resultado(r, id: id) { [weak self] in self?.soltar(id) }   // se suelta con el resultado ya en el Hub
         }
     }
 
     /// El resultado de un paso, al Hub. Si el Hub no contesta (la red se fue un momento) se intenta dos veces más: sin
     /// esto el Hub esperaba 90 s y volvía a entregar un paso que ya estaba hecho.
-    private func resultado(_ r: [String: Any], id: String, intento: Int = 0) {
+    private func resultado(_ r: [String: Any], id: String, intento: Int = 0, listo: (() -> Void)? = nil) {
         var b = r; b["op"] = "resultado"; b["id"] = id; b["aparato"] = aparato.rawValue
         hub(b) { [weak self] j in
-            guard let self else { return }
+            guard let self else { listo?(); return }
             if j == nil, intento < 2 {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.resultado(r, id: id, intento: intento + 1) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                    guard let self else { listo?(); return }
+                    self.resultado(r, id: id, intento: intento + 1, listo: listo)
+                }
                 return
             }
+            listo?()
             self.programar(0.3)
         }
     }
 
+    /// Los pasos a un sitio con riesgo de salida que corren con tiempo pedido a iOS (id → tarea). Solo en el hilo de la
+    /// pantalla. Si iOS ya no da más tiempo, el vigía contesta ese paso como «la app salió» y se suelta.
+    private var protegidos: [String: UIBackgroundTaskIdentifier] = [:]
+    private func proteger(_ id: String) {
+        let t = UIApplication.shared.beginBackgroundTask(withName: "alma.sesiones.riesgo") { [weak self] in
+            self?.vigia.contestar({ SesionesReglas.fraseSalio($0) }, solo: [id], fin: nil)
+            self?.soltar(id)
+        }
+        if t != .invalid { protegidos[id] = t }
+    }
+    private func soltar(_ id: String) {
+        if let t = protegidos.removeValue(forKey: id) { UIApplication.shared.endBackgroundTask(t) }
+    }
+
+    /// Al irse al fondo, un último latido con «al_fondo» (Hub sesLatidoApp_): el Hub deja de darle partes nuevas y pasa su
+    /// «abrir» al otro aparato sin esperar 2 min. Con el tiempo que iOS da antes de congelar la app.
+    private func avisarFondo() {
+        let app = UIApplication.shared
+        var tarea = UIBackgroundTaskIdentifier.invalid
+        tarea = app.beginBackgroundTask(withName: "alma.sesiones.fondo") { app.endBackgroundTask(tarea); tarea = .invalid }
+        let b: [String: Any] = ["op": "latido", "aparato": aparato.rawValue, "version": SesionesAgentes.version, "estado": SesionesReglas.estado(.fondo)]
+        hub(b) { _ in if tarea != .invalid { app.endBackgroundTask(tarea); tarea = .invalid } }
+    }
+
     /// La app salió de la pantalla con un paso a medias (la página abrió otra app, o alguien cambió de app): iOS detiene
-    /// las pestañas, así que el vigía contesta ya, en el momento que iOS da antes de congelar la app.
+    /// las pestañas, así que el vigía contesta ya, en el momento que iOS da antes de congelar la app. Menos los pasos
+    /// protegidos (sitio con riesgo de salida): esos siguen con su tiempo pedido a iOS y contestan solos.
     private func alFondo() {
         vigia.enPantalla(false)
         let app = UIApplication.shared
         var tarea = UIBackgroundTaskIdentifier.invalid
         tarea = app.beginBackgroundTask(withName: "alma.sesiones.paso") { app.endBackgroundTask(tarea); tarea = .invalid }
-        vigia.contestar({ SesionesReglas.fraseSalio($0) }) {
+        vigia.contestar({ SesionesReglas.fraseSalio($0) }, excepto: Set(protegidos.keys)) {
             DispatchQueue.main.async { if tarea != .invalid { app.endBackgroundTask(tarea); tarea = .invalid } }
         }
     }
@@ -1171,14 +1206,15 @@ final class VigiaPasos {
         }
     }
 
-    /// Contesta al Hub, desde el hilo del vigía, cada paso abierto con su motivo y lo cierra.
-    func contestar(_ frase: @escaping (String) -> String, fin: (() -> Void)?) {
+    /// Contesta al Hub, desde el hilo del vigía, cada paso abierto con su motivo y lo cierra. solo: únicamente esos ids;
+    /// excepto: menos esos (los pasos protegidos de un sitio con riesgo de salida, que siguen corriendo).
+    func contestar(_ frase: @escaping (String) -> String, solo: Set<String>? = nil, excepto: Set<String> = [], fin: (() -> Void)?) {
         cola.async { [weak self] in
             guard let self else { fin?(); return }
             self.candado.lock()
             let h = self.hub, ap = self.aparato
-            let pasos = h == nil ? [:] : self.abiertos
-            if !pasos.isEmpty { self.abiertos = [:]; self.guardar() }
+            let pasos = h == nil ? [:] : self.abiertos.filter { (solo?.contains($0.key) ?? true) && !excepto.contains($0.key) }
+            if !pasos.isEmpty { for k in pasos.keys { self.abiertos.removeValue(forKey: k) }; self.guardar() }
             self.candado.unlock()
             guard let h, !pasos.isEmpty else { fin?(); return }
             let grupo = DispatchGroup()

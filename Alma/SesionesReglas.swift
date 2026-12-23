@@ -299,6 +299,15 @@ enum SesionesReglas {
         default: return 45
         }
     }
+    /// Sitio con riesgo de salida (Mejora de navegación, 20-dic-2026; Hub cuatro.js, cuatroRiesgoSalida_): el Hub manda el
+    /// «abrir» con esta nota interna. La pestaña le da 60 s de tope (sigue antes de los 90 s en que el Hub lo vuelve a dar) y
+    /// SesionAgente pide tiempo a iOS (beginBackgroundTask) mientras corre, para que el paso termine aunque la app salga.
+    static let notaRiesgoSalida = "sitio_riesgo_salida"
+    static let topeRiesgoSalida: TimeInterval = 60
+    static func riesgoSalida(_ nota: String?) -> Bool { nota == notaRiesgoSalida }
+    static func topePaso(_ accion: String, riesgoSalida: Bool) -> TimeInterval {
+        accion == "abrir" && riesgoSalida ? max(topePaso(accion), topeRiesgoSalida) : topePaso(accion)
+    }
     /// Cómo se nombra un paso en un motivo: «tocar 5», «abrir example.com»; nunca el texto escrito ni la dirección entera.
     static func pasoCorto(_ accion: String, datos: [String: Any]) -> String {
         let n = (datos["numero"] as? String) ?? ((datos["numero"] as? NSNumber)?.stringValue ?? "")
@@ -334,6 +343,10 @@ enum SesionesReglas {
     /// las pestañas siguen trabajando. En segundo plano no: iOS las detiene.
     enum Vida: Equatable { case activa, inactiva, fondo }
     static func late(_ v: Vida) -> Bool { v != .fondo }
+    /// El estado que va en cada latido (Hub sesiones.js, sesLatidoApp_): «activa» en la pantalla (aunque tenga algo del
+    /// sistema encima), «al_fondo» en el último latido al irse. Con «al_fondo» más de 20 s el Hub no le da partes nuevas y
+    /// pasa su «abrir» al otro aparato; 30 s sin otro latido, la da por no disponible hasta que vuelva.
+    static func estado(_ v: Vida) -> String { v == .fondo ? "al_fondo" : "activa" }
     /// ¿Se corre el paso que llegó? Solo con la app al frente (Mejora de navegación, 15-dic-2026: «abrir airbnb.com» fallaba
     /// con «la app salió de la pantalla»). Si no, la app no lo intenta: lo devuelve con no_disponible y el Hub lo reencola
     /// (al otro aparato si es un «abrir»; si no, espera a que esta app vuelva), sin contarlo como error.
