@@ -41,6 +41,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// «Listo» de Juan en esta página: ya se puede leer aunque el campo siga ahí (salvo con el cursor en él o un captcha).
     private var liberada: String?
     private var tope = NavegadorReglas.Tope()
+    /// La última acción en esta pestaña: la pausa antes de la siguiente cuenta desde aquí (EsperasReglas.falta).
+    private var ultimaAccion: Date?
     private var observadores: [NSKeyValueObservation] = []
     /// Lo que se está bajando: a qué paso le contesta y dónde queda.
     private var bajando: [ObjectIdentifier: (destino: URL, nombre: String, fin: ((Bandeja.Archivo?, String?) -> Void)?)] = [:]
@@ -238,12 +240,14 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         case "abrir":
             guard let u = URL(string: t("url")) else { fin(["ok": false, "error": "Dirección inválida."]); return }
             liberada = nil
+            ultimaAccion = Date()
             web.load(URLRequest(url: u))
             esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 0.6) { [weak self] _ in self?.leer("", fin) }
         case "leer":
             esperarLista(tope: 3) { [weak self] _ in self?.leer(t("para"), fin) }
         case "atras":
             guard web.canGoBack else { fin(["ok": false, "error": "No hay página anterior en esta pestaña."]); return }
+            ultimaAccion = Date()
             web.goBack()
             esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 0.6) { [weak self] _ in self?.leer("", fin) }
         case "esperar":
@@ -305,10 +309,12 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             fin(["ok": false, "que": "pausa_sitio", "error": "Voy despacio en esta página para que no bloqueen la cuenta: vuelve a intentar en \(Int(falta.rounded(.up))) s."])
             return
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + NavegadorReglas.pausa(accion, azar: Double.random(in: 0...1))) { [weak self] in
+        let pausa = NavegadorReglas.pausa(accion, azar: Double.random(in: 0...1))
+        DispatchQueue.main.asyncAfter(deadline: .now() + EsperasReglas.falta(pausa, desde: ultimaAccion, ahora: Date())) { [weak self] in
             self?.esperarLista(tope: NavegadorReglas.topeActuar) { [weak self] _ in
                 guard let self, vivo() else { return }
                 if self.privada != nil { fin(["te_toca": true]); return }   // durante la espera apareció algo privado
+                self.ultimaAccion = Date()
                 hacer()
             }
         }
@@ -339,7 +345,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// Después de tocar (o de Enter): espera a que la página reaccione y dice qué cambió; trae la lectura nueva.
     private func despues(_ r: [String: Any], _ fin: @escaping ([String: Any]) -> Void) {
         let antes = r["antes"] as? [String: Any] ?? [:]
-        esperarLista(tope: NavegadorReglas.topeDespues, minimo: 1) { [weak self] _ in
+        esperarLista(tope: NavegadorReglas.topeDespues, minimo: 1, antesSiReacciono: true) { [weak self] _ in
             guard let self else { return }
             self.js("leer", ["para": ""]) { l in
                 var o = l ?? [:]
@@ -488,7 +494,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     }
 
     /// Página lista (idea de Obscura, LecturaPagina.swift): red quieta, DOM quieto y sin ruedas de «cargando», con tope.
-    func esperarLista(tope: TimeInterval, minimo: TimeInterval = 0, _ fin: @escaping (NavegadorReglas.EstadoLista) -> Void) {
+    /// `antesSiReacciono`: no espera el mínimo entero si ya se vio la reacción completa al toque (EsperasReglas.yaReacciono).
+    func esperarLista(tope: TimeInterval, minimo: TimeInterval = 0, antesSiReacciono: Bool = false, _ fin: @escaping (NavegadorReglas.EstadoLista) -> Void) {
         let desde = Date()
         func mirar() {
             js("medir", [:]) { [weak self] r in
@@ -497,11 +504,16 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
                 let m = NavegadorReglas.Medida(cargando: self.web.isLoading, estado: r?["estado"] as? String ?? "complete",
                                                red: n("red", 10_000), dom: n("dom", 10_000), ruedas: Int(n("ruedas", 0)))
                 let pasado = Date().timeIntervalSince(desde)
+                if antesSiReacciono, pasado < minimo {
+                    if r != nil, EsperasReglas.yaReacciono(m, pasado: pasado) { fin(.lista); return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + EsperasReglas.otraMirada(pasado: pasado, minimo: minimo)) { mirar() }
+                    return
+                }
                 let e = r == nil && pasado < tope ? NavegadorReglas.EstadoLista.esperar : NavegadorReglas.lista(m, pasado: pasado, tope: tope)
                 if e == .esperar { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { mirar() } } else { fin(e) }
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + minimo) { mirar() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (antesSiReacciono ? min(minimo, EsperasReglas.primeraMirada) : minimo)) { mirar() }
     }
 
     // MARK: - Navegación
@@ -906,6 +918,7 @@ final class SesionesAgentes: ObservableObject {
                 return
             }
             self.programar(0.3)
+            self.turnoYa(j)
         }
     }
 
@@ -913,6 +926,7 @@ final class SesionesAgentes: ObservableObject {
     /// las pestañas, así que el vigía contesta ya, en el momento que iOS da antes de congelar la app.
     private func alFondo() {
         vigia.enPantalla(false)
+        turno.cortar()
         let app = UIApplication.shared
         var tarea = UIBackgroundTaskIdentifier.invalid
         tarea = app.beginBackgroundTask(withName: "alma.sesiones.paso") { app.endBackgroundTask(tarea); tarea = .invalid }
@@ -936,7 +950,10 @@ final class SesionesAgentes: ObservableObject {
     /// «Listo» en «Te toca a ti»: la pestaña vuelve a leer y el agente despierta.
     func listo(_ rol: SesionesReglas.Rol) {
         pestanas[rol]?.listo()
-        hub(["op": "listo", "rol": rol.rawValue]) { [weak self] j in if let v = j?["vista"] as? [String: Any] { self?.vista = v } }
+        hub(["op": "listo", "rol": rol.rawValue]) { [weak self] j in
+            if let v = j?["vista"] as? [String: Any] { self?.vista = v }
+            self?.turnoYa(j)
+        }
     }
     /// «Reiniciar» en la tarjeta del agente (Hub Decisión 083): guarda lo que tenía, su pestaña va a la Base y su carril
     /// queda libre para lo siguiente. fin: el motivo si el Hub dijo que no, o nil.
@@ -956,12 +973,16 @@ final class SesionesAgentes: ObservableObject {
     }
     /// El sí o el no de Juan a lo que pidió un agente (un borrado de fotos): el Hub pone el permiso, nunca el agente.
     func permiso(_ rol: SesionesReglas.Rol, si: Bool) {
-        hub(["op": "permiso", "rol": rol.rawValue, "si": si]) { [weak self] j in if let v = j?["vista"] as? [String: Any] { self?.vista = v } }
+        hub(["op": "permiso", "rol": rol.rawValue, "si": si]) { [weak self] j in
+            if let v = j?["vista"] as? [String: Any] { self?.vista = v }
+            self?.turnoYa(j)
+        }
     }
     /// El sí o el no de Juan a «Aprobar compra» (Hub op compra, Decisión 071): el Hub autoriza esa compra, nunca la app.
     /// fin: el motivo si el Hub dijo que no (pasa el máximo mensual, sin configurar), o nil.
     func compra(_ rol: SesionesReglas.Rol, si: Bool, _ fin: @escaping (String?) -> Void) {
         hub(["op": "compra", "rol": rol.rawValue, "si": si]) { [weak self] j in
+            self?.turnoYa(j)
             if (j?["ok"] as? Bool) == true { self?.refrescar(); fin(nil) } else { fin((j?["error"] as? String) ?? "Sin conexión con el Hub: prueba otra vez.") }
         }
     }
@@ -996,9 +1017,36 @@ final class SesionesAgentes: ObservableObject {
     /// en lugar de esperar al disparador (que llega cerca de un minuto tarde).
     private var arranco: Date?
     private func arrancarSiToca() {
-        guard Los4MapaReglas.arrancar(vista, ultimo: arranco, ahora: Date()) else { return }
+        // Con un turno ya en camino no sale otro: la señal sigue en el latido siguiente.
+        guard !turno.ocupado, Los4MapaReglas.arrancar(vista, ultimo: arranco, ahora: Date()) else { return }
         arranco = Date()
-        hub(["action": "cuatro", "arrancar": 1]) { [weak self] _ in self?.programar(3) }
+        seguirTurno(turno.llego(true, puede: puedeTurno))
+    }
+
+    /// El turno al momento (Hub Decisión 079): si la respuesta trae `turno: true`, se pide ya, aparte y sin esperarlo; el
+    /// latido sigue y trae el paso siguiente. Cuándo pedir, repetir o cortar lo decide TurnoYa, igual para el arranque rápido.
+    private var turno = TurnoYa()
+    private var puedeTurno: Bool { SesionesReglas.late(vida) && Llave.leer("voz_sesion") != nil && Llave.leer("voz_token") != nil }
+    private func turnoYa(_ j: [String: Any]?) { seguirTurno(turno.llego(TurnoYa.turno(j), puede: puedeTurno)) }
+    private func seguirTurno(_ p: TurnoYa.Paso) {
+        switch p {
+        case .nada: return
+        case .pedir(let v): pedirTurno(v)
+        case .repetir(let s, let v):
+            DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in
+                guard let self, self.turno.toca(vuelta: v, puede: self.puedeTurno) else { return }
+                self.pedirTurno(v)
+            }
+        }
+    }
+    private func pedirTurno(_ v: Int) {
+        hub(["action": "cuatro", "arrancar": 1]) { [weak self] j in
+            guard let self else { return }
+            // El turno terminó: lo que decidió ya está en el Hub y se recoge ahora, no en el latido que toque. En segundo
+            // plano no se programa nada (el latido vuelve al abrir la app).
+            if j != nil, SesionesReglas.late(self.vida) { self.programar(0.3) }
+            self.seguirTurno(self.turno.contesto(vuelta: v, reintenta: TurnoYa.reintenta(j), puede: self.puedeTurno))
+        }
     }
 
     /// La Tarjeta de ayuda de Los 4 en el navegador (Los4AyudaReglas.pedido): el toque de Juan en su app es su canal.
