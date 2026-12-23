@@ -1,7 +1,7 @@
 // Pruebas de la Guía de la toma (Alma/GuiaTomaReglas.swift; Juan, 18-dic-2026: eligió B · Guía con flecha): lo que Alma
 // encuentra (simetría, reflejo, capas y, de las referencias de composición, marco, líneas guía, tercios y primer plano), la
 // meta, la flecha, el giro de la rejilla, lo visible, la calma y lo que se guarda.
-//   swiftc Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/GuiasCamaraReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma && /tmp/toma
+//   swiftc -O Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/GuiasCamaraReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma && /tmp/toma
 // Las corre el robot en cada PR (testflight.yml, «Probar la guía de la toma»).
 import Foundation
 
@@ -322,8 +322,9 @@ let conMarco = conPuerta(7, 6)
 let t0 = Date()
 for _ in 0 ..< 100 { _ = T.analizar(conMarco, columnas: cp) }
 let dt = Date().timeIntervalSince(t0)
-// Sin optimizar (así compila esta prueba) unos 7 ms por lectura; en la app (-O), unos 0,2 ms. Hay una cada 250 ms.
-revisa(dt < 2.5, "100 lecturas con marco y líneas en \(Int(dt * 1000)) ms (sin optimizar)")
+// Compilada con -O, como la app (testflight.yml): unos 0,2 ms por lectura en Linux; hay una cada 250 ms. Sin -O sale ~40 veces
+// más lento en la Mac Intel y no dice nada de la app.
+revisa(dt < 0.5, "100 lecturas con marco y líneas en \(Int(dt * 1000)) ms")
 
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

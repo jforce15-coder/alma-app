@@ -2374,7 +2374,8 @@ jobs:
             && grep -q '.allowsHitTesting(false)' Alma/GuiaToma.swift && [ "$(grep -c '^struct GuiaTomaVista' Alma/GuiaToma.swift)" = 1 ] \
             && grep -q 'T.deSujeto(' Alma/GuiaToma.swift \
             || { echo "::error file=Alma/GuiaToma.swift::Una sola GuiaTomaVista. La Guía de la toma se busca en MedidorCuadros (GuiaTomaReglas.analizar en MedidorCuadros, Alma/CamaraEnVivo.swift), suma el sujeto con T.deSujeto (las cajas de MomentsMarcas) en GuiaTomaVivo, se dibuja encima del visor con GuiaTomaVista y no recibe toques (.allowsHitTesting(false))."; exit 1; }
-          xcrun swiftc Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/GuiasCamaraReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma
+          # Con -O, como la app: la prueba también mide el tiempo de una lectura (4 por segundo, en colaToma).
+          xcrun swiftc -O Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/GuiasCamaraReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma
           /tmp/toma
 
       - name: Probar la imagen del Moment
