@@ -51,6 +51,9 @@ final class NavegadorVoz: NSObject, ObservableObject {
     /// Las mejores opciones que Alma acaba de decir (Find by ALMA): «abre la 2» abre la segunda.
     private var mejoresDichas: [R.Elemento] = []
 
+    /// Lo que se acaba de preguntar («¿lo toco?») y todavía no se contesta.
+    private var pregunta: R.Pregunta?
+
     private var nav: Navegador? { ManosAlma.shared.nav }
 
     /// ¿Se puede usar aquí? En el navegador (también en una pestaña nueva), sin llamada con Alma y sin el teclado abierto.
@@ -170,6 +173,14 @@ final class NavegadorVoz: NSObject, ObservableObject {
     func hacer(_ dicho: String) {
         guard let nav else { fase = .quieta; return }
         fase = .yendo
+        let antes = pregunta; pregunta = nil   // vale una sola vez, se conteste lo que se conteste
+        if let p = antes, let si = R.contesta(dicho) {
+            guard si else { ManosAlma.shared.js("limpiar", [:]) { _ in }; decir(R.fraseNoLoToco, .llego); return }
+            if nav.privada != nil && !nav.privadaLiberada { decir(R.fraseLogin, .tuTurno); return }
+            guard R.sigueValiendo(p, direccion: nav.direccion, ahora: Date()) else { decir(R.fraseCambio, .nada); return }
+            ir(p.elemento, dicho, reintento: true, enSitio: false, confirmado: p.que)
+            return
+        }
         if let a = R.atajo(dicho) { atajo(a, nav); return }
         if nav.privada != nil && !nav.privadaLiberada { decir(R.fraseLogin, .tuTurno); return }
         // Find by ALMA: las cuatro intenciones (IntencionReglas). Un trámite abre su plan; las mejores opciones se dicen
@@ -199,7 +210,7 @@ final class NavegadorVoz: NSObject, ObservableObject {
         switch a {
         case .atras: if nav.puedeAtras { nav.atras(); listo() } else { decir(R.fraseSinAtras, .nada) }
         case .adelante: if nav.puedeAdelante { nav.web.goForward(); listo() } else { decir(R.fraseSinAdelante, .nada) }
-        case .recargar: nav.web.reload(); listo()
+        case .recargar: nav.recargar(); listo()
         case .arriba: ManosAlma.shared.js("bajar", ["cuanto": "subir"]) { [weak self] _ in self?.listo() }
         case .abajo: ManosAlma.shared.js("bajar", ["cuanto": "pantalla"]) { [weak self] _ in self?.listo() }
         case .principio: ManosAlma.shared.js("bajar", ["cuanto": "inicio"]) { [weak self] _ in self?.listo() }
@@ -228,7 +239,7 @@ final class NavegadorVoz: NSObject, ObservableObject {
                 let filas = r["elementos"] as? [[String: Any]] ?? []
                 let els = filas.map { f in
                     R.Elemento(id: ManosAlma.texto(f["id"]), rol: f["rol"] as? String ?? "", nombre: f["nombre"] as? String ?? "",
-                               zona: f["zona"] as? String ?? "", ruta: f["ruta"] as? String ?? "",
+                               zona: f["zona"] as? String ?? "", ruta: f["ruta"] as? String ?? "", camino: f["camino"] as? String ?? "",
                                riesgo: f["riesgo"] as? Bool ?? false, sensible: f["sensible"] as? Bool ?? false,
                                y: (f["y"] as? NSNumber)?.doubleValue ?? -1, dominio: f["dominio"] as? String ?? "")
                 }
@@ -268,7 +279,8 @@ final class NavegadorVoz: NSObject, ObservableObject {
             if let e = ops.first { self.ir(e, dicho, reintento: reintento, enSitio: enSitio) } else { self.decir(R.fraseNinguna(dicho), .nada) }
         }
         let q = R.consulta(dicho)
-        let cuerpo: [String: Any] = ["pedido": q.isEmpty ? dicho : q, "titulo": String(titulo.prefix(120)), "opciones": R.paraHub(ops)]
+        let cuerpo: [String: Any] = ["pedido": q.isEmpty ? dicho : q, "titulo": String(Direcciones.texto(titulo).prefix(120)),
+                                     "opciones": R.paraHub(ops, direccion: Direcciones.limpia, texto: Direcciones.texto)]
         ModoCalle.shared.llamarHub(cuerpo, accion: "navVozElegir", timeout: R.esperaHub) { [weak self] j in
             guard let self, !hecho else { return }
             guard let j, j["error"] == nil, let n = (j["n"] as? NSNumber)?.intValue else { porPuntaje(); return }
@@ -370,13 +382,9 @@ final class NavegadorVoz: NSObject, ObservableObject {
 
     /// Marca el elemento, espera un instante (que Juan vea a dónde va) y va. Si ya no es el mismo, se lee la tabla otra vez.
     /// `luego`: lo que falta buscar dentro del sitio al llegar (desde la web).
-    private func ir(_ e: R.Elemento, _ dicho: String, reintento: Bool, enSitio: Bool, luego: String = "", sitio: String = "") {
-        if e.riesgo {
-            ManosAlma.shared.js("senalar", ["id": e.id, "texto": "Tócalo tú si quieres"]) { _ in }
-            decir(R.fraseRiesgo(e.nombre), .tuTurno); return
-        }
+    private func ir(_ e: R.Elemento, _ dicho: String, reintento: Bool, enSitio: Bool, luego: String = "", sitio: String = "", confirmado: String = "") {
         let yaMarcado = marcadoAntes == e.id
-        let marcar = e.zona != "oculto"
+        let marcar = e.zona != "oculto" && (!e.riesgo || !confirmado.isEmpty)   // lo que pide el sí se marca al preguntar
         if marcar { ManosAlma.shared.js("senalar", ["id": e.id, "texto": R.corto(e.nombre, 32)]) { _ in } }
         marcadoAntes = nil
         let pausa = !marcar ? 0.1 : (yaMarcado ? 0.35 : 0.9)
@@ -384,6 +392,8 @@ final class NavegadorVoz: NSObject, ObservableObject {
             guard let self else { return }
             var a: [String: Any] = ["id": e.id, "rol": e.rol, "nombre": e.nombre]
             if e.y >= 0 { a["y"] = e.y }
+            if !confirmado.isEmpty { a["confirmado"] = confirmado }   // el sí a esa misma pregunta; si cambió, se pregunta otra vez
+            else if e.riesgo { a["preguntar"] = true }   // ya venía marcado: solo dice qué haría, nunca toca
             ManosAlma.shared.js("ir", a) { [weak self] r in
                 guard let self else { return }
                 guard let r else { self.decir(R.fraseSinRespuesta, .nada); return }
@@ -396,12 +406,24 @@ final class NavegadorVoz: NSObject, ObservableObject {
                     }
                     return
                 }
-                if (r["necesita_permiso"] as? Bool) == true { self.decir(R.fraseRiesgo(e.nombre), .tuTurno); return }
+                if (r["necesita_permiso"] as? Bool) == true { self.preguntar(e, r); return }
                 if (r["tapado"] as? Bool) == true { self.decir(R.fraseTapado, .nada); return }
                 guard (r["ok"] as? Bool) == true else { self.decir(R.fraseNinguna(dicho), .nada); return }
                 self.llegada(e, antes: r["antes"] as? [String: Any] ?? [:], luego: luego, sitio: sitio)
             }
         }
+    }
+
+    /// Lo que cambia la cuenta se pregunta y se espera el «sí»; lo que paga, envía o borra lo toca la persona.
+    private func preguntar(_ e: R.Elemento, _ r: [String: Any]) {
+        let direccion = nav?.direccion ?? ""
+        guard (r["con_voz"] as? Bool) == true, let que = r["que"] as? String, !direccion.isEmpty else {
+            ManosAlma.shared.js("senalar", ["id": e.id, "texto": "Tócalo tú si quieres"]) { _ in }
+            decir(R.fraseRiesgo(e.nombre), .tuTurno); return
+        }
+        ManosAlma.shared.js("senalar", ["id": e.id, "texto": "¿Lo toco?"]) { _ in }
+        pregunta = R.Pregunta(elemento: e, que: que, direccion: direccion, hasta: Date().addingTimeInterval(R.preguntaVale))
+        decir(R.frasePregunta(e.nombre), .tuTurno)
     }
 
     /// Después de ir: espera a que la página esté lista y dice a dónde llegó (o que es un inicio de sesión, o que no cambió).

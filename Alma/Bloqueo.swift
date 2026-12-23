@@ -80,10 +80,27 @@ final class Bloqueo: NSObject {
     }
 
     /// Pone o quita las listas del visor según el ajuste (vale desde la próxima página que se cargue).
-    func aplicar() {
-        guard let uc = web?.configuration.userContentController else { return }
+    func aplicar() { if let web { aplicar(en: web, hacia: web.url?.host) } }
+
+    /// Antes de cada página (Navegador, decidePolicyFor): las listas van o no según el sitio al que se va.
+    func aplicar(en w: WKWebView, hacia host: String?) {
+        guard listo else { return }   // al terminar de prepararse, `preparar` las pone
+        let uc = w.configuration.userContentController
+        let van = BloqueoReglas.activo(host: host, encendido: encendido, apagados: apagados)
+        if puestas.object(forKey: uc)?.boolValue == van { return }
         compiladas.forEach { uc.remove($0) }
-        if encendido { compiladas.forEach { uc.add($0) } }
+        if van { compiladas.forEach { uc.add($0) } }
+        puestas.setObject(NSNumber(value: van), forKey: uc)
+    }
+    /// Qué visores las tienen puestas, para no ponerlas de nuevo en cada página.
+    private let puestas = NSMapTable<WKUserContentController, NSNumber>.weakToStrongObjects()
+
+    /// Los sitios donde Juan lo apagó (una página que se rompía). Solo en este aparato.
+    static let claveApagados = "nav_bloqueo_apagados"
+    var apagados: [String] { UserDefaults.standard.stringArray(forKey: Bloqueo.claveApagados) ?? [] }
+    func apagar(_ si: Bool, en host: String) {
+        UserDefaults.standard.set(BloqueoReglas.alternar(host, apagar: si, apagados), forKey: Bloqueo.claveApagados)
+        aplicar()
     }
 
     func poner(_ on: Bool) {

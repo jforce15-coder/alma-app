@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 import WebKit
 
@@ -19,9 +20,23 @@ final class Navegador: NSObject, ObservableObject {
         let id = UUID()
         fileprivate(set) var web: WKWebView?
         fileprivate(set) var pendiente: URL?
+        /// Dormida (DormirReglas): soltó su página y guarda, solo en memoria, con qué volver al mismo lugar. Se conserva hasta
+        /// que la página entra de verdad (didCommit): si no hay internet, no se pierde.
+        fileprivate struct Dormida { var url: URL; var titulo: String; var estado: Any?; var agente: String?; var sesion: String? }
+        fileprivate var dormida: Dormida?
+        /// Cuándo se dejó de ver, si su página salió de un formulario enviado y si se escribió en un marco de adentro.
+        fileprivate var vista = Date()
+        fileprivate var envio = DormirReglas.Envio()
+        /// Despertar no se pudo: espera a que Juan la abra otra vez.
+        fileprivate var fallo = false
+        /// Para medir cuánto tarda en abrir o en despertar (solo en el registro del aparato).
+        fileprivate var arranque: (t: Date, desperto: Bool, entro: TimeInterval?)?
+        fileprivate var escribioEnMarco = false
+        /// La sesión de pestaña que se le devuelve a la página que despierta (una sola vez).
+        fileprivate var sesionPorDevolver: String?
         fileprivate init(web: WKWebView? = nil, pendiente: URL? = nil) { self.web = web; self.pendiente = pendiente }
-        var url: String { (web?.url ?? pendiente)?.absoluteString ?? "" }
-        var nombre: String { NavegadorReglas.nombrePestana(titulo: web?.title ?? "", url: url) }
+        var url: String { (dormida?.url ?? web?.url ?? pendiente)?.absoluteString ?? "" }
+        var nombre: String { NavegadorReglas.nombrePestana(titulo: dormida?.titulo ?? web?.title ?? "", url: url) }
     }
     @Published private(set) var pestanas: [Pestana] = []
     @Published private(set) var actual = 0
@@ -136,6 +151,10 @@ final class Navegador: NSObject, ObservableObject {
         NotificationCenter.default.addObserver(self, selector: #selector(pocaMemoria), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
         web.load(URLRequest(url: Navegador.inicio))
         leerPosicion()
+        // Pestañas dormidas (DormirReglas): cada minuto se mira si alguna lleva rato sin verse. iOS lo para con la app cerrada.
+        let reloj = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.dormirLasQuietas() }
+        reloj.tolerance = 20
+        RunLoop.main.add(reloj, forMode: .common)
         // Las pestañas de la vez pasada: quedan en la lista y cada una se carga al abrirla.
         let guardadas = UserDefaults.standard.stringArray(forKey: Navegador.clavePestanas) ?? []
         pestanas += guardadas.prefix(NavegadorReglas.pestanasTope).compactMap { URL(string: $0) }.map { Pestana(pendiente: $0) }
@@ -144,26 +163,46 @@ final class Navegador: NSObject, ObservableObject {
     }
 
     /// Lo que lleva cada página nueva (la de Alma y cada pestaña): los puentes, los detectores y el bloqueo.
-    private func preparar(_ web: WKWebView) {
+    /// `navegar`: es de una pestaña de navegar (lleva además lo de ocultar y lo de dormir; la de Alma, nunca).
+    private func preparar(_ web: WKWebView, navegar: Bool = false, sesion: String? = nil) {
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
         if #available(iOS 16.4, *) { web.isInspectable = true }
         web.configuration.userContentController.add(PuenteDebil(puente), name: Puente.nombre)
         web.configuration.userContentController.add(PuenteDebil(self), name: "almaCampo")
-        web.configuration.userContentController.addUserScript(WKUserScript(source: Navegador.scriptCampo, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        // El detector de privacidad corre en el mundo de la app (la página no lo ve ni lo puede apagar) y solo dice qué hay
+        // El detector de privacidad corre en el mundo de la app (la página no puede leerlo, llamarlo ni apagarlo) y solo dice qué hay
         // a la vista, nunca un valor.
         web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaPrivada")
         // La Macro (Macro.swift): cada toque de Juan mientras le enseña a Alma el recorrido (solo qué tocó; la app lo ignora si no enseña).
         web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaToque")
+        if navegar {
+            web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaOcultar")
+            web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaEscribio")
+        }
+        ponerScripts(web, navegar: navegar, sesion: sesion)
+        web.scrollView.alwaysBounceVertical = true   // páginas más cortas que la pantalla también se pueden tirar
+    }
+
+    /// Los scripts de cada página. Se vuelven a poner enteros cuando cambia lo oculto (WebKit no deja cambiar uno solo).
+    private func ponerScripts(_ web: WKWebView, navegar: Bool, sesion: String? = nil) {
+        web.configuration.userContentController.removeAllUserScripts()
+        web.configuration.userContentController.addUserScript(WKUserScript(source: Navegador.scriptCampo, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        if navegar {
+            if let js = DormirReglas.jsDevolver(sesion) {
+                web.configuration.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+            }
+            // El detector de la pausa, desde el principio: dice qué cosa tiene algo privado y no se oculta.
+            web.configuration.userContentController.addUserScript(WKUserScript(source: Navegador.jsPrivada, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+            web.configuration.userContentController.addUserScript(WKUserScript(source: OcultarReglas.script(Ocultos.shared.sitios, sal: Ocultos.shared.sal), injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+            web.configuration.userContentController.addUserScript(WKUserScript(source: DormirReglas.js, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient))
+        }
         web.configuration.userContentController.addUserScript(WKUserScript(source: Macro.jsEnsenar, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         web.configuration.userContentController.addUserScript(WKUserScript(source: Navegador.jsPrivada + "\n;window.__almaPrivadaVigilar && __almaPrivadaVigilar();",
                                                                            injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         // Ideas de Obscura (LecturaPagina.swift, Bloqueo.swift): el vigía de «página lista» desde que empieza cada página (en
         // el mundo de la app) y el bloqueo de rastreadores y anuncios (Ajustes; fuera de los sitios de trabajo).
         web.configuration.userContentController.addUserScript(WKUserScript(source: LecturaPagina.jsVigia, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
-        web.scrollView.alwaysBounceVertical = true   // páginas más cortas que la pantalla también se pueden tirar
     }
 
     /// La página a la vista cambió (al abrir la app o al cambiar de pestaña): el puente, el bloqueo y lo que se ve en la
@@ -174,7 +213,7 @@ final class Navegador: NSObject, ObservableObject {
         puente.web = web
         Bloqueo.shared.preparar(web)
         campo = nil; webSinRoca = false; bordeCompleto = false; liberada = nil; senales = NavegadorReglas.Senales(); ultimoY = web.scrollView.contentOffset.y
-        direccion = web.url?.absoluteString ?? ""
+        direccion = direccionDe(web)
         titulo = web.title ?? ""; puedeAtras = atrasPosible(web); puedeAdelante = web.canGoForward
         progreso = web.estimatedProgress; cargando = web.isLoading
         revisarPrivada(); revisarBorde()
@@ -186,7 +225,7 @@ final class Navegador: NSObject, ObservableObject {
             self.revisarPrivada()
         }
         observaciones = [
-            web.observe(\.url, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.direccion = w.url?.absoluteString ?? ""; self?.campo = nil; self?.revisarPrivada() } },
+            web.observe(\.url, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.direccion = self?.direccionDe(w) ?? ""; self?.campo = nil; self?.revisarPrivada() } },
             web.observe(\.title, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.titulo = w.title ?? "" } },
             web.observe(\.canGoBack, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { guard let self else { return }; self.puedeAtras = self.atrasPosible(w) } },
             web.observe(\.canGoForward, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.puedeAdelante = w.canGoForward } },
@@ -200,6 +239,11 @@ final class Navegador: NSObject, ObservableObject {
         ]
     }
 
+    /// La dirección que se enseña: mientras una pestaña despierta, la suya (sin internet, la página está en blanco).
+    private func direccionDe(_ w: WKWebView) -> String {
+        (pestanas.first { $0.web === w }?.dormida?.url ?? w.url)?.absoluteString ?? ""
+    }
+
     // MARK: - Pestañas
 
     /// Cuántas pestañas de navegar hay (sin la de Alma).
@@ -208,19 +252,25 @@ final class Navegador: NSObject, ObservableObject {
     /// Pasa a la pestaña i. La página de la anterior sigue viva detrás.
     func irA(_ i: Int) {
         guard pestanas.indices.contains(i), i != actual else { return }
-        if pestanas.indices.contains(actual) { fotografiar(pestanas[actual], web) }   // la miniatura de la que se deja
+        let deja = pestanas.indices.contains(actual) ? pestanas[actual] : nil
+        if let deja { if deja.dormida == nil { fotografiar(deja, web) }; deja.vista = Date() }   // la miniatura de la que se deja
+        if actual > 0 { web.evaluateJavaScript(OcultarReglas.jsTerminar, in: nil, in: .defaultClient) { _ in } }
         web.scrollView.refreshControl = nil
         if cargaTapada { cargaTapada = false; Portal.shared.descubrir(hacia: puntoRoca?()) }
         let p = pestanas[i]
         let w: WKWebView
         if let ya = p.web { w = ya } else {
-            w = WKWebView(frame: .zero, configuration: Navegador.configuracion()); preparar(w); p.web = w
+            w = WKWebView(frame: .zero, configuration: Navegador.configuracion())
+            w.customUserAgent = p.dormida?.agente
+            preparar(w, navegar: i > 0, sesion: p.dormida?.sesion); p.web = w; p.sesionPorDevolver = p.dormida?.sesion
         }
         web = w; actual = i
         if i > 0 { ultimaDeNavegar = p.id; UserDefaults.standard.set(i, forKey: Navegador.claveUltima) }
-        if let u = p.pendiente { p.pendiente = nil; w.load(URLRequest(url: u)) }
+        if let deja, deja.dormida != nil, let v = deja.web, !v.isLoading { deja.web = nil; soltar(v) }   // no llegó a abrir: vuelve a quedar dormida
+        // Una que nunca se ha cargado despierta igual: su dirección se conserva hasta que la página entre.
+        if let u = p.pendiente { p.pendiente = nil; p.dormida = Pestana.Dormida(url: u, titulo: "", estado: nil, agente: nil, sesion: nil) }
+        if p.dormida != nil, !w.isLoading { despertar(p, w) }
         atar()
-        if direccion.isEmpty, let u = w.url { direccion = u.absoluteString }
         guardarPestanas()
     }
 
@@ -233,7 +283,7 @@ final class Navegador: NSObject, ObservableObject {
     /// Una pestaña nueva con esa página (Google, si no se dice otra). Con el tope lleno, la página se abre en la última.
     func nuevaPestana(_ u: URL = Navegador.google) {
         if deNavegar >= NavegadorReglas.pestanasTope {
-            irA(pestanas.count - 1); web.load(URLRequest(url: u)); return
+            irA(pestanas.count - 1); cargarAqui(u); return
         }
         pestanas.append(Pestana(pendiente: u))
         irA(pestanas.count - 1)
@@ -252,6 +302,173 @@ final class Navegador: NSObject, ObservableObject {
         p.web?.configuration.userContentController.removeAllScriptMessageHandlers()
         p.web = nil
         guardarPestanas()
+    }
+
+    // MARK: - Pestañas dormidas (DormirReglas)
+
+    /// Vuelve al mismo lugar: el historial con el punto donde iba; si iOS no lo toma, la dirección.
+    private func despertar(_ p: Pestana, _ w: WKWebView) {
+        guard let d = p.dormida else { return }
+        p.fallo = false
+        guard let e = d.estado else { w.load(URLRequest(url: d.url)); return }
+        w.interactionState = e
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak p, weak w] in
+            guard let p, let w, p.web === w, let d = p.dormida, !p.fallo, !w.isLoading else { return }
+            w.load(URLRequest(url: d.url))
+        }
+    }
+
+    /// Recargar lo que se ve. Una pestaña que no pudo despertar se intenta de nuevo.
+    func recargar() {
+        if let p = pestanas.first(where: { $0.web === web }), p.dormida != nil { despertar(p, web) } else { web.reload() }
+    }
+
+    /// La página entró: ya no hace falta lo guardado y se sabe si salió de un envío.
+    private func entro(_ p: Pestana, _ w: WKWebView) {
+        guard let u = w.url, u.absoluteString != "about:blank" else { return }
+        p.envio.entra(); p.escribioEnMarco = false; p.fallo = false
+        if p.dormida != nil { objectWillChange.send(); p.dormida = nil; if w === web { direccion = direccionDe(w) } }
+        if p.sesionPorDevolver != nil { p.sesionPorDevolver = nil; ponerScripts(w, navegar: true) }
+        if let a = p.arranque { p.arranque?.entro = Date().timeIntervalSince(a.t) }
+    }
+
+    /// No entró (falló, se canceló o era una descarga): sigue la página de antes, con su bloqueo y su marca. Se mira en el
+    /// siguiente ciclo: si ya va otra en camino, esa manda.
+    private func noEntro(_ w: WKWebView, _ error: Error) {
+        let e = error as NSError
+        DispatchQueue.main.async { [weak self, weak w] in
+            guard let self, let w, !w.isLoading, let p = self.pestanas.first(where: { $0.web === w }) else { return }
+            p.envio.descarta(); p.arranque = nil
+            guard p.dormida != nil else { Bloqueo.shared.aplicar(en: w, hacia: w.url?.host); return }
+            p.fallo = true
+            guard w === self.web else { p.web = nil; self.soltar(w); return }
+            self.direccion = self.direccionDe(w)
+            guard DormirReglas.ofrecerOtraVez(dominio: e.domain, codigo: e.code) else { return }
+            Avisos.confirmar("No se pudo abrir esta pestaña. Puede ser el internet. No se perdió: ¿la abro otra vez?") { [weak self] si in
+                if si, let self, p.web === self.web { self.recargar() }
+            }
+        }
+    }
+
+    private static let registro = Logger(subsystem: "com.spacioam.alma", category: "pestanas")
+
+    private func afuera(_ i: Int, _ w: WKWebView) -> DormirReglas.Afuera {
+        let p = pestanas[i]
+        return DormirReglas.Afuera(deAlma: i == 0, aLaVista: i == actual || w === web, cargando: w.isLoading,
+                                   enLlamada: w.cameraCaptureState != .none || w.microphoneCaptureState != .none,
+                                   macro: Macro.shared.aLaVista, envio: p.envio.pagina || p.envio.pendiente == true, escribioEnMarco: p.escribioEnMarco,
+                                   hace: Date().timeIntervalSince(p.vista))
+    }
+
+    /// Duerme las que llevan rato sin verse, la más vieja primero. `aprieto`: iOS avisó que falta memoria.
+    private func dormirLasQuietas(aprieto: Bool = false) {
+        let espera = DormirReglas.espera(ahorro: ProcessInfo.processInfo.isLowPowerModeEnabled, memoriaGB: Navegador.memoriaGB)
+        let listas = pestanas.indices.compactMap { i -> Pestana? in
+            guard let w = pestanas[i].web, DormirReglas.porqueNo(afuera(i, w), espera: espera, aprieto: aprieto) == nil else { return nil }
+            return pestanas[i]
+        }
+        for p in listas.sorted(by: { $0.vista < $1.vista }) { preguntarYDormir(p, espera: espera, aprieto: aprieto) }
+    }
+
+    /// La página dice si tiene algo que se perdería. Si no contesta, se queda despierta.
+    private func preguntarYDormir(_ p: Pestana, espera: TimeInterval, aprieto: Bool) {
+        guard let w = p.web else { return }
+        let pagina = w.url, vista = p.vista
+        w.requestMediaPlaybackState { [weak self, weak w] sonido in
+            guard let w else { return }
+            w.evaluateJavaScript(DormirReglas.jsEstado, in: nil, in: .defaultClient) { [weak self, weak w] r in
+                guard let self, let w, case .success(let v) = r, let d = v as? [String: Any] else { return }
+                let si = { (k: String) in (d[k] as? Bool) ?? ((d[k] as? NSNumber)?.boolValue ?? true) }
+                let dentro = DormirReglas.Adentro(escrito: si("escrito"), privada: si("privada"), sesionGrande: si("grande"),
+                                                  sonido: sonido == .playing ? .sonando : sonido == .none ? .nada : .enPausa)
+                // Mientras contestaba pudo volver a verse, cambiar de página o cerrarse: se mira todo otra vez.
+                guard let i = self.pestanas.firstIndex(where: { $0 === p }), p.web === w, w.url == pagina, p.vista == vista else { return }
+                let a = self.afuera(i, w)
+                guard DormirReglas.porqueNo(a, espera: espera, aprieto: aprieto) == nil,
+                      DormirReglas.porqueNo(dentro, hace: a.hace, aprieto: aprieto) == nil else { return }
+                self.dormir(p, w, sesion: d["sesion"] as? String)
+            }
+        }
+    }
+
+    /// false: no se pudo (se ve, o no tiene a dónde volver) y sigue como estaba.
+    @discardableResult
+    private func dormir(_ p: Pestana, _ w: WKWebView, sesion: String?) -> Bool {
+        guard w !== web else { return false }
+        if p.dormida != nil { p.web = nil; soltar(w); return true }   // no había terminado de despertar: sigue con lo que guardaba
+        guard let u = w.url, NavegadorReglas.seGuarda(u.absoluteString) else { return false }
+        objectWillChange.send()
+        // Si iOS cerró una página que salió de un envío, vuelve por su dirección: con el historial podría enviarse otra vez.
+        p.dormida = Pestana.Dormida(url: u, titulo: w.title ?? "", estado: p.envio.pagina ? nil : w.interactionState, agente: w.customUserAgent,
+                                    sesion: (sesion ?? "").isEmpty ? nil : sesion)
+        p.web = nil; p.sesionPorDevolver = nil
+        soltar(w)
+        return true
+    }
+
+    // MARK: - Lo de este sitio: ocultar y el bloqueo (menú del botón de pestañas)
+
+    /// El sitio de la página a la vista, para el menú: en una pestaña de navegar, nunca en Spacio AM.
+    var sitioDelMenu: String? { actual > 0 ? OcultarReglas.sitio(direccion) : nil }
+    /// El mismo, si además se puede ajustar algo: con la pausa de privacidad, no (el menú dice por qué).
+    var sitioAjustable: String? { actual > 0 && privada == nil ? OcultarReglas.sitio(direccion) : nil }
+    var ocultasAqui: [OcultarReglas.Cosa] { OcultarReglas.cosas(Ocultos.shared.sitios, sitioAjustable) }
+    /// nil: aquí no hay nada que apagar (el bloqueo está apagado en Ajustes o es un sitio de trabajo).
+    var bloqueoAqui: Bool? {
+        guard let s = sitioAjustable, Bloqueo.shared.encendido, !BloqueoReglas.esDeTrabajo(s) else { return nil }
+        return BloqueoReglas.activo(host: s, encendido: true, apagados: Bloqueo.shared.apagados)
+    }
+    func alternarBloqueo() {
+        guard let s = sitioAjustable, let va = bloqueoAqui else { return }
+        objectWillChange.send()
+        Bloqueo.shared.apagar(va, en: s)
+        web.reload()
+    }
+
+    /// Empieza a señalar: la página queda debajo de un velo y el próximo toque elige qué ocultar.
+    func ocultarAlgo() {
+        guard sitioAjustable != nil else {
+            if privada != nil, let t = OcultarReglas.porqueNo("privado") { Avisos.alerta(t) {} }
+            return
+        }
+        Macro.shared.pausar()
+        web.evaluateJavaScript(OcultarReglas.jsElegir, in: nil, in: .defaultClient) { r in
+            var dijo: String?
+            if case .success(let v) = r { dijo = v as? String }
+            if let t = OcultarReglas.porqueNo(dijo) { Avisos.alerta(t) {} }
+        }
+    }
+    func mostrarOculto(_ selector: String) {
+        guard let s = sitioAjustable else { return }
+        cambiarOcultos(OcultarReglas.mostrar(selector, en: s, Ocultos.shared.sitios), s, aviso: "Ya se ve otra vez")
+    }
+    func mostrarTodoLoOculto() {
+        guard let s = sitioAjustable else { return }
+        cambiarOcultos(OcultarReglas.mostrarTodo(en: s, Ocultos.shared.sitios), s, aviso: "Ya se ve todo")
+    }
+    private func cambiarOcultos(_ l: [OcultarReglas.Sitio], _ sitio: String, aviso: String) {
+        objectWillChange.send()
+        let quedo = Ocultos.shared.guardar(l), cosas = OcultarReglas.cosas(Ocultos.shared.sitios, sitio)
+        for w in pestanas.dropFirst().compactMap({ $0.web }) {
+            ponerScripts(w, navegar: true, sesion: pestanas.first { $0.web === w }?.sesionPorDevolver)
+            // Todas las pestañas abiertas en ese sitio cambian a la vez.
+            guard OcultarReglas.sitio(w.url?.absoluteString ?? "") == sitio else { continue }
+            w.evaluateJavaScript(OcultarReglas.jsPoner(cosas, aviso: quedo ? aviso : "No pude guardarlo. Prueba otra vez."), in: nil, in: .defaultClient) { _ in }
+        }
+    }
+    /// Lo que se tocó en la página. Solo cuenta si es del sitio que se ve y ahí se puede.
+    fileprivate func alOcultar(_ d: [String: Any]) {
+        guard let s = sitioAjustable, d["sitio"] as? String == s else { return }
+        let l = Ocultos.shared.sitios
+        if d["que"] as? String == "deshacer", let u = OcultarReglas.ultima(l, s) {
+            cambiarOcultos(OcultarReglas.mostrar(u, en: s, l), s, aviso: "Ya se ve otra vez")
+        } else if d["que"] as? String == "ocultar" {
+            guard let c = OcultarReglas.leer(d) else {
+                cambiarOcultos(l, s, aviso: "No pude ocultar eso. Prueba con otra parte."); return
+            }
+            let n = OcultarReglas.ocultar(c, en: s, l)
+            cambiarOcultos(n, s, aviso: "Oculto: " + (OcultarReglas.cosas(n, s).last?.nombre ?? ""))
+        }
     }
 
     // MARK: - Pestañas como Safari (PestanasReglas, Juan 17-dic-2026)
@@ -308,7 +525,18 @@ final class Navegador: NSObject, ObservableObject {
 
     /// Dónde se carga una dirección: desde la pestaña de Alma, lo que no es de Spacio AM se abre en una pestaña nueva.
     private func cargar(_ u: URL) {
-        if actual == 0, !NavegadorReglas.esDeSpacio(u.host) { nuevaPestana(u) } else { web.load(URLRequest(url: u)) }
+        if actual == 0, !NavegadorReglas.esDeSpacio(u.host) { nuevaPestana(u) } else { cargarAqui(u) }
+    }
+    /// Otra dirección en la pestaña que se ve. Si todavía no había podido despertar, ahora espera por esta: lo guardado de la
+    /// anterior (su historial y su sesión) ya no vale, y «otra vez» abre la nueva.
+    private func cargarAqui(_ u: URL) {
+        if let p = pestanas.first(where: { $0.web === web }), p.dormida != nil {
+            p.dormida = Pestana.Dormida(url: u, titulo: "", estado: nil, agente: nil, sesion: nil)
+            p.fallo = false
+            if p.sesionPorDevolver != nil { p.sesionPorDevolver = nil; ponerScripts(web, navegar: true) }
+            direccion = u.absoluteString
+        }
+        web.load(URLRequest(url: u))
     }
 
     /// Las pestañas de navegar se guardan (solo su dirección) para la próxima vez que se abra la app.
@@ -351,6 +579,7 @@ final class Navegador: NSObject, ObservableObject {
     func ponerEnCampo(_ texto: String) {
         guard let d = try? JSONSerialization.data(withJSONObject: [texto]), let j = String(data: d, encoding: .utf8) else { return }
         web.evaluateJavaScript("window.__almaPoner && __almaPoner(\(j)[0])")
+        web.evaluateJavaScript(DormirReglas.jsEscribi, in: nil, in: .defaultClient) { _ in }   // hay algo escrito: no se duerme
     }
 
     /// La posición que dejaron las web apps (cookie compartida de .spacioam.com).
@@ -590,7 +819,7 @@ final class Navegador: NSObject, ObservableObject {
             UIView.animate(withDuration: InicioVivoReglas.fundido, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
                            animations: { foto.alpha = 0 }, completion: { _ in foto.removeFromSuperview() })
         }
-        avisarVolvio(vivo, InicioVivoReglas.jsVolvio(desde: desde, roca: roca, cae: cae))
+        avisarVolvio(vivo, InicioVivoReglas.jsVolvio(desde: Direcciones.limpia(desde), roca: roca, cae: cae))
         soltar(capa)
     }
 
@@ -618,7 +847,7 @@ final class Navegador: NSObject, ObservableObject {
         w.configuration.userContentController.removeAllScriptMessageHandlers()
     }
 
-    @objc private func pocaMemoria() { soltarInicio() }
+    @objc private func pocaMemoria() { soltarInicio(); dormirLasQuietas(aprieto: true) }
 
     /// «alma:volver-inicio» se manda cuando la vista ya volvió a la ventana (SwiftUI la pone en el siguiente ciclo): antes,
     /// la página sigue escondida (document.hidden) y lo que pide al volver no correría. Si tarda, se manda igual (sa-nav
@@ -669,7 +898,9 @@ final class Navegador: NSObject, ObservableObject {
 
 extension Navegador: WKScriptMessageHandler {
     func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) {
+        if m.name == "almaEscribio" { pestanas.first { $0.web != nil && $0.web === m.webView }?.escribioEnMarco = true; return }
         guard m.webView === web else { return }   // solo la pestaña a la vista
+        if m.name == "almaOcultar", m.frameInfo.isMainFrame, let d = m.body as? [String: Any] { alOcultar(d); return }
         if m.name == "almaPrivada", let d = m.body as? [String: Any] {
             let si = { (k: String) in (d[k] as? Bool) ?? ((d[k] as? NSNumber)?.boolValue ?? false) }
             senales = NavegadorReglas.Senales(clave: si("clave"), codigo: si("codigo"), tarjeta: si("tarjeta"), captcha: si("captcha"), llave: si("llave"), enfocado: si("enfocado"))
@@ -737,6 +968,27 @@ extension Navegador {
     if (CODIGO.test(p)) return 'codigo';
     return '';
   }
+  /* El sello de reCAPTCHA invisible no es una prueba. */
+  function marco(f) {
+    var src = (f.getAttribute('src') || '') + ' ' + (f.getAttribute('title') || '');
+    if (/size=invisible/.test(src) || f.closest('.grecaptcha-badge')) return '';
+    if (CAPTCHA_SRC.test(src) || /captcha|challenge/i.test(f.getAttribute('title') || '')) return 'captcha';
+    return PAGO_SRC.test(src) ? 'tarjeta' : '';
+  }
+  var CAJAS = '.g-recaptcha,.h-captcha,.cf-turnstile,#px-captcha,#challenge-form,#challenge-stage,[data-sitekey]';
+  function caja(c) { return c.getAttribute('data-size') !== 'invisible' && !c.closest('.grecaptcha-badge'); }
+  function cajita(e) { return e.tagName === 'INPUT' && e.maxLength === 1 && e.type !== 'hidden'; }
+  /* ¿Hay algo privado dentro de `raiz`, se vea o no? La misma lista del detector, para lo que se quiere ocultar (OcultarReglas). */
+  window.__almaPrivadaEn = function (raiz) {
+    function todos(s) { var l = Array.prototype.slice.call(raiz.querySelectorAll(s)); if (raiz.matches(s)) l.push(raiz); return l; }
+    var campos = todos('input,textarea');
+    if (campos.some(function (e) { return tipo(e) || LLAVE.test(e.value || ''); })) return true;
+    if (campos.some(cajita) && Array.prototype.filter.call(document.querySelectorAll('input'), cajita).length >= 4) return true;
+    if (todos('iframe').some(marco) || todos(CAJAS).some(caja)) return true;
+    var t = '', n, w = document.createTreeWalker(raiz, 5, { acceptNode: function (x) { return x.nodeType === 1 && /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(x.tagName) ? 2 : 1; } });
+    while (t.length < 20000 && (n = w.nextNode())) if (n.nodeType === 3 && n.data.trim()) t += n.data + ' ';
+    return LLAVE.test(t) || HUMANO.test(t.slice(0, 3000));
+  };
   function estado() {
     var o = { clave: false, codigo: false, tarjeta: false, captcha: false, llave: false, enfocado: false };
     var act = document.activeElement, cajitas = 0;
@@ -750,14 +1002,9 @@ extension Navegador {
     }
     if (cajitas >= 4) o.codigo = true;
     var marcos = document.querySelectorAll('iframe');
-    for (var j = 0; j < marcos.length; j++) {
-      var f = marcos[j], src = (f.getAttribute('src') || '') + ' ' + (f.getAttribute('title') || '');
-      if (!vis(f) || /size=invisible/.test(src) || f.closest('.grecaptcha-badge')) continue;   // el sello de reCAPTCHA invisible no es una prueba
-      if (CAPTCHA_SRC.test(src) || /captcha|challenge/i.test(f.getAttribute('title') || '')) o.captcha = true;
-      else if (PAGO_SRC.test(src)) o.tarjeta = true;
-    }
-    var cajas = document.querySelectorAll('.g-recaptcha,.h-captcha,.cf-turnstile,#px-captcha,#challenge-form,#challenge-stage,[data-sitekey]');
-    for (var k = 0; k < cajas.length; k++) if (vis(cajas[k]) && cajas[k].getAttribute('data-size') !== 'invisible' && !cajas[k].closest('.grecaptcha-badge')) o.captcha = true;
+    for (var j = 0; j < marcos.length; j++) { var m = marco(marcos[j]); if (m && vis(marcos[j])) o[m] = true; }
+    var cajas = document.querySelectorAll(CAJAS);
+    for (var k = 0; k < cajas.length; k++) if (caja(cajas[k]) && vis(cajas[k])) o.captcha = true;
     if (!o.llave && document.body && LLAVE.test(String(document.body.innerText || '').slice(0, 20000))) o.llave = true;
     if (!o.captcha) {
       var b = document.body ? String(document.body.innerText || '').slice(0, 3000) : '';
@@ -778,6 +1025,7 @@ extension Navegador {
       var o = estado(), firma = JSON.stringify(o);
       if (firma === antes) return; antes = firma;
       try { webkit.messageHandlers.almaPrivada.postMessage(o); } catch (x) {}
+      if (window.__almaOcultos) __almaOcultos.pausa(o.captcha || o.llave || o.clave || o.codigo || o.tarjeta);   // con algo privado, nada queda oculto
     }
     function luego() { if (!reloj) reloj = setTimeout(avisar, 250); }
     document.addEventListener('focusin', luego, true);
@@ -817,12 +1065,14 @@ extension Navegador: WKNavigationDelegate {
         if navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url,
            pestanas.dropFirst().contains(where: { $0.web === webView }),
            let j = SitioSeguroReglas.preguntar(u.absoluteString, permitidos: sitiosPermitidos) {
+            pestanas.first { $0.web === webView }?.fallo = true   // si estaba despertando, no insiste: espera la respuesta
             decisionHandler(.cancel, preferences)
             preguntarSitio(j, u, webView)
             return
         }
         Navegador.decidir(navigationAction) { [weak self] pol in
             let seguir: () -> Void = { [weak self] in
+                if pol != .cancel, navigationAction.targetFrame?.isMainFrame == true { self?.alSalirHacia(navigationAction, webView) }
                 if pol != .cancel, webView === self?.web, navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url, self?.taparCarga(hacia: u) == true {
                     // hacia el inicio, el círculo aterriza en su roca con el color del fundido (El arranque, ArranqueReglas)
                     let t = self?.tonoHacia(u) ?? .claro
@@ -846,6 +1096,17 @@ extension Navegador: WKNavigationDelegate {
                 }
             }
         }
+    }
+
+    /// La última parada antes de cargar: el bloqueo va o no según el sitio, y se anota si la página sale de un envío (cuenta
+    /// solo cuando entra). Un enlace que abre otra pestaña no pasa por aquí: no cambia esta página.
+    private func alSalirHacia(_ a: WKNavigationAction, _ w: WKWebView) {
+        guard let u = a.request.url, let s = u.scheme?.lowercased(), s == "http" || s == "https" else { return }
+        Bloqueo.shared.aplicar(en: w, hacia: u.host)
+        pestanas.first { $0.web === w }?.envio.sale(metodo: a.request.httpMethod, reenvio: a.navigationType == .formResubmitted, desde: w.url, hacia: u)
+    }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        if let p = pestanas.dropFirst().first(where: { $0.web === webView }) { p.arranque = (Date(), p.dormida?.estado != nil, nil) }
     }
 
     /// El aviso de un sitio no seguro a pantalla completa (Juan eligió la B, PaginaNoSeguraVista): el sitio, sus riesgos y qué
@@ -907,7 +1168,7 @@ extension Navegador: WKNavigationDelegate {
             if (r as? String) == "pagina" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in if self?.cargando == false { self?.tirar.endRefreshing() } }
             } else {
-                self.web.reload()
+                self.recargar()
             }
         }
     }
@@ -930,6 +1191,7 @@ extension Navegador: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         ponerAhorro(webView)
         if webView === web, bordeCompleto { bordeCompleto = false }
+        if let p = pestanas.dropFirst().first(where: { $0.web === webView }) { entro(p, webView) }
         // El encargo (una notificación tocada) entra en cuanto la página existe, sin esperar a que termine de cargar; la
         // página lo corre una vez, y en didFinish solo vuelve a correr si entretanto cambió de documento.
         if webView === web, jsTemprano, let js = jsInicio, let u = webView.url, Navegador.esInicio(u) { correrEnInicio(js) }
@@ -938,6 +1200,12 @@ extension Navegador: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         ponerAhorro(webView)
         guardarPestanas()
+        if let p = pestanas.dropFirst().first(where: { $0.web === webView }), let a = p.arranque, let e = a.entro {
+            p.arranque = nil
+            let m = DormirReglas.medida(desperto: a.desperto, entro: e, fin: Date().timeIntervalSince(a.t),
+                                        vivas: pestanas.filter { $0.web != nil }.count, dormidas: pestanas.filter { $0.web == nil }.count)
+            Navegador.registro.info("\(m, privacy: .public)")
+        }
         guard webView === web else { return }   // una pestaña de atrás terminó de cargar: nada que mover en pantalla
         terminarTirar(); destapar(); revisarRoca(); revisarBorde(); aprenderTono(webView)
         Bloqueo.shared.visitada(webView.url)   // para «Medir» en Ajustes (solo el inicio del sitio, fuera de los de trabajo)
@@ -972,6 +1240,8 @@ extension Navegador: WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         // El inicio estacionado se cerró (memoria): se suelta y volver lo carga como antes, nunca en blanco.
         if webView === inicioVivo { soltarInicio(); return }
+        // Una pestaña de atrás no se vuelve a cargar a escondidas (gastaría la memoria que iOS acaba de pedir): queda dormida.
+        if webView !== web, let p = pestanas.dropFirst().first(where: { $0.web === webView }), dormir(p, webView, sesion: nil) { return }
         let d = UserDefaults.standard
         let antes = d.string(forKey: "proceso_muerto_url").map { ProcesoMuertoReglas.Muerte(url: $0, t: d.double(forKey: "proceso_muerto_t")) }
         let r = ProcesoMuertoReglas.decidir(murio: webView.url, antes: antes, ahora: Date().timeIntervalSince1970)
@@ -985,8 +1255,8 @@ extension Navegador: WKNavigationDelegate {
             webView.load(URLRequest(url: liviana))
         }
     }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { if webView === web { terminarTirar(); destapar(fallo: true) } }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { if webView === web { terminarTirar(); destapar(fallo: true) } }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { noEntro(webView, error); if webView === web { terminarTirar(); destapar(fallo: true) } }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { noEntro(webView, error); if webView === web { terminarTirar(); destapar(fallo: true) } }
     private func destapar(fallo: Bool = false) {
         guard cargaTapada else { return }
         cargaTapada = false

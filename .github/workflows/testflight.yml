@@ -223,6 +223,51 @@ jobs:
           xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/PestanasReglas.swift Pruebas/Pestanas/main.swift -o /tmp/pestanas
           /tmp/pestanas
 
+      # Ocultar algo de una página y pestañas dormidas (Juan, 23-dic-2026; specs/2026-12-23-navegador-search): solo en las
+      # pestañas de navegar, nunca en la de Alma ni en Spacio AM; con la pausa de privacidad todo vuelve a verse y nada se duerme.
+      - name: Probar ocultar en una página
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'actual > 0 && privada == nil ? OcultarReglas.sitio(direccion) : nil' Alma/Navegador.swift && grep -q '__almaOcultos.pausa(o.captcha || o.llave || o.clave || o.codigo || o.tarjeta)' Alma/Navegador.swift \
+            || { echo "::error file=Alma/Navegador.swift::Ocultar pasa por sitioAjustable (pestaña de navegar, sin pausa de privacidad, fuera de Spacio AM) y el detector lo pausa (__almaOcultos.pausa)."; exit 1; }
+          grep -q 'completeFileProtection\]' Alma/Ocultos.swift && grep -q 'isExcludedFromBackup = true' Alma/Ocultos.swift && ! grep -q 'UserDefaults' Alma/Ocultos.swift \
+            || { echo "::error file=Alma/Ocultos.swift::Lo oculto va en su archivo, fuera de la copia de iCloud y con protección completa; nunca en UserDefaults."; exit 1; }
+          grep -q '__almaPrivadaEn(e)' Alma/OcultarReglas.swift && ! grep -q 'nombre: nombre(' Alma/OcultarReglas.swift \
+            || { echo "::error file=Alma/OcultarReglas.swift::Lo privado lo dice el detector de la pausa (__almaPrivadaEn, una sola lista) y de la página no sale texto: solo tipo, lugar y huella."; exit 1; }
+          xcrun swiftc Alma/NavegadorReglas.swift Alma/OcultarReglas.swift Pruebas/Ocultar/main.swift -o /tmp/ocultar
+          /tmp/ocultar
+
+      - name: Probar las pestañas dormidas
+        if: env.SUBIR != 'true'
+        run: |
+          [ "$(grep -c 'DormirReglas.porqueNo(' Alma/Navegador.swift)" -ge 3 ] \
+            || { echo "::error file=Alma/Navegador.swift::Una pestaña solo se duerme si DormirReglas.porqueNo dice que sí antes de preguntarle a la página y otra vez después (pudo volver a verse mientras contestaba)."; exit 1; }
+          grep -q 'navigationAction.targetFrame?.isMainFrame == true { self?.alSalirHacia' Alma/Navegador.swift && [ "$(grep -c 'noEntro(webView, error)' Alma/Navegador.swift)" = "2" ] && grep -q 'p.envio.entra()' Alma/Navegador.swift \
+            || { echo "::error file=Alma/Navegador.swift::La marca de envío y el bloqueo se deciden solo para el marco principal, cuentan al entrar la página (entro) y se deshacen si no entró (noEntro)."; exit 1; }
+          [ "$(grep -c 'window.__almaEscribi &&' Alma/ManosAlma.swift)" -ge 6 ] && grep -q 'DormirReglas.jsEscribi' Alma/Navegador.swift \
+            || { echo "::error file=Alma/ManosAlma.swift::Todo lo que Alma escribe en una página se anota con __almaEscribi: sin eso, la pestaña se duerme y se pierde."; exit 1; }
+          xcrun swiftc Alma/DormirReglas.swift Pruebas/Dormir/main.swift -o /tmp/dormir
+          /tmp/dormir
+
+      - name: Probar las direcciones más limpias para los agentes
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'enum Direcciones' Alma/DireccionReglas.swift
+          python3 -I .github/direcciones-limpias.py
+          xcrun swiftc Alma/DireccionReglas.swift Pruebas/Direcciones/main.swift -o /tmp/direcciones
+          /tmp/direcciones
+
+      # La página se prueba con node Pruebas/Manos/pagina.mjs (Chromium; no está en la Mac del PR).
+      - name: Probar que pide el sí antes de cambiar una cuenta y tapa los campos personales
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q "if (cambiaCuenta(e, false)" Alma/ManosAlma.swift && grep -q "cambiaCuenta(e, otra)" Alma/ManosAlma.swift && grep -q "if (!nombrado) return cerca && " Alma/ManosAlma.swift \
+            || { echo "::error file=Alma/ManosAlma.swift::riesgo() pide el sí en todo botón cerca de un campo editado o personal, y en lo que guarda o cambia una cuenta (cambiaCuenta)."; exit 1; }
+          grep -q "if (!esBuscador(e) || (f && !busqueda(f) && !zonaDestino(e)) || otros)" Alma/ManosAlma.swift \
+            || { echo "::error file=Alma/ManosAlma.swift::Enter solo se da en un buscador reconocido (esBuscador)."; exit 1; }
+          grep -q "return JSON.stringify(tapar(o))" Alma/ManosAlma.swift && grep -q "out.valor = verValor(e, 60)" Alma/ManosAlma.swift \
+            || { echo "::error file=Alma/ManosAlma.swift::Todo lo que contestan las manos pasa por tapar: un teléfono o un correo escrito en un campo sale tapado."; exit 1; }
+
       # Navegación por voz (Juan, 17-dic-2026; Decisión 084 del Hub): el botón «Navega con la voz» en el lugar del obturador
       # de la Cámara y Alma lleva a donde se pidió (sin página, busca el sitio en la web y gana el oficial). Atajos sin modelo,
       # puntaje local y, solo en la duda, una pregunta corta al Hub. Nunca toca pagar, enviar ni borrar, y en un inicio de
@@ -235,6 +280,9 @@ jobs:
           fi
           if ! grep -q "if (cmd === 'tabla')" Alma/ManosAlma.swift || ! grep -q "stale_target" Alma/ManosAlma.swift; then
             echo "::error file=Alma/ManosAlma.swift::Las manos tienen «tabla» y, antes de tocar, comprueban que el elemento sigue ahí (stale_target)."; exit 1
+          fi
+          if ! grep -q "R.sigueValiendo(p, direccion: nav.direccion" Alma/NavegadorVoz.swift || ! grep -q "a.confirmado === tapar(r)" Alma/ManosAlma.swift || ! grep -q "=== DE_CUENTA && conVoz(e)" Alma/ManosAlma.swift || ! grep -q 'r\["nota"\] as? String { cambio.append' Alma/SesionAgente.swift; then
+            echo "::error file=Alma/NavegadorVoz.swift::El «sí» con la voz vale solo para esa pregunta y en esa página (sigueValiendo, a.confirmado); y la nota de por qué no se dio Enter llega a Los 4 (SesionAgente, «cambio»)."; exit 1
           fi
           xcrun swiftc Alma/NavegadorVozReglas.swift Pruebas/NavegadorVoz/main.swift -o /tmp/navegador-voz
           /tmp/navegador-voz

@@ -120,6 +120,8 @@ enum NavegadorVozReglas {
         var zona: String = ""
         /// La ruta del enlace (sin el dominio), si es enlace.
         var ruta: String = ""
+        /// La misma, entera y sin abrir: solo para limpiarla antes de mandarla (paraHub).
+        var camino: String = ""
         /// Compra, paga, envía, borra o confirma (el mismo `riesgo` de las manos): nunca se toca por voz.
         var riesgo: Bool = false
         var sensible: Bool = false
@@ -178,8 +180,12 @@ enum NavegadorVozReglas {
     }
 
     /// Las opciones numeradas para el Hub: solo el rol, el nombre y la ruta (nada de lo que se escribe en la página).
-    static func paraHub(_ ops: [Elemento]) -> [[String: Any]] {
-        ops.enumerated().map { i, e in ["n": i + 1, "rol": e.rol, "nombre": String(e.nombre.prefix(70)), "ruta": String(e.ruta.prefix(80)), "zona": e.zona] }
+    /// `direccion` y `texto` son las de Direcciones: se limpia primero y se corta después.
+    static func paraHub(_ ops: [Elemento], direccion: (String) -> String, texto: (String) -> String) -> [[String: Any]] {
+        ops.enumerated().map { i, e in
+            let r = direccion(e.camino.isEmpty ? e.ruta : e.camino)
+            return ["n": i + 1, "rol": e.rol, "nombre": String(texto(e.nombre).prefix(70)), "ruta": String((r.removingPercentEncoding ?? r).prefix(80)), "zona": e.zona]
+        }
     }
 
     /// El buscador del sitio, si hay: un campo que se llama buscar o search (nunca un campo sensible).
@@ -295,7 +301,21 @@ enum NavegadorVozReglas {
     // MARK: - Lo que dice
 
     static let fraseLogin = "Aquí está el inicio de sesión. Te toca a ti."
-    static func fraseRiesgo(_ nombre: String) -> String { "Lo encontré: «" + corto(nombre, 40) + "». Eso paga, envía o borra: si quieres, tócalo tú." }
+    static func fraseRiesgo(_ nombre: String) -> String { "Lo encontré: «" + corto(nombre, 40) + "». Eso cambia, paga, envía o borra: mejor tócalo tú." }
+    /// Lo que cambia la cuenta (no lo que paga, envía o borra) sí se puede hacer con la voz: se pregunta y se espera el sí.
+    static func frasePregunta(_ nombre: String) -> String { "«" + corto(nombre, 40) + "» puede cambiar tu cuenta. ¿Lo toco? Toca el micrófono y di «sí»." }
+    static let fraseNoLoToco = "Está bien, no lo toco."
+    /// Una pregunta sin contestar: vale poco rato, una sola vez y solo en la misma página.
+    struct Pregunta: Equatable { var elemento: Elemento; var que: String; var direccion: String; var hasta: Date }
+    static let preguntaVale: TimeInterval = 30
+    /// Lo que se contestó: sí, no, o nil (dijo otra cosa: la pregunta se olvida y se hace lo nuevo).
+    static func contesta(_ dicho: String) -> Bool? {
+        let t = llano(dicho)
+        if ["si", "si por favor", "si tocalo", "si hazlo", "si dale", "claro", "claro que si", "tocalo", "hazlo", "dale", "yes"].contains(t) { return true }
+        if ["no", "no gracias", "no lo toques", "cancela", "cancelar", "mejor no"].contains(t) { return false }
+        return nil
+    }
+    static func sigueValiendo(_ p: Pregunta, direccion: String, ahora: Date) -> Bool { !p.direccion.isEmpty && p.direccion == direccion && ahora <= p.hasta }
     static func fraseLlegada(nombre: String, titulo: String) -> String {
         let t = titulo.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? "Listo: abrí «" + corto(nombre) + "»." : "Listo: estás en «" + corto(t) + "»."

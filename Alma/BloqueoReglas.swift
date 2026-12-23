@@ -116,6 +116,27 @@ enum BloqueoReglas {
         return true
     }
 
+    // MARK: - Apagarlo en un sitio (Juan, 23-dic-2026, con el navegador Search)
+
+    /// El sitio que se anota al apagarlo: sin «www.». Vale para él y sus subdominios.
+    static func sitioDe(_ host: String) -> String {
+        let h = host.lowercased()
+        return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
+    }
+    /// ¿Van las listas en esa página? `apagados`: los sitios donde se apagó.
+    static func activo(host: String?, encendido: Bool, apagados: [String]) -> Bool {
+        guard encendido else { return false }
+        guard let h = host, !h.isEmpty else { return true }
+        return !apagados.contains { dentro(h, $0) }
+    }
+    static let apagadosTope = 200
+    /// Apagarlo o volver a prenderlo ahí. Prenderlo quita también el dominio de arriba si fue ahí donde se apagó.
+    static func alternar(_ host: String, apagar: Bool, _ apagados: [String]) -> [String] {
+        let s = sitioDe(host)
+        let resto = apagados.filter { !dentro(s, $0) }
+        return apagar ? Array((resto + [s]).suffix(apagadosTope)) : resto
+    }
+
     // MARK: - Las reglas de WebKit (WKContentRuleList, JSON)
 
     /// El comienzo de toda dirección a ese host o sus subdominios (sintaxis de WebKit: sin «|» ni llaves).

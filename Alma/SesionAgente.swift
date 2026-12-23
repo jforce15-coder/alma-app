@@ -148,7 +148,9 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// Al abrirla a pantalla completa en blanco: vuelve a la última página (la suya o la que sabe el Hub).
     func recuperar(hub: String?) {
         guard enBlanco, !corriendo, !cargando else { return }
-        let r = SesionesReglas.paraRecordar(UserDefaults.standard.string(forKey: recuerdo)) ?? SesionesReglas.paraRecordar(hub)
+        // La del Hub puede venir limpia: se vuelve a la completa, y si ya no se conoce, no se abre una a medias.
+        let deHub = SesionesReglas.paraRecordar(hub.map { Direcciones.completa($0) ?? $0 }).flatMap(Direcciones.completa)
+        let r = SesionesReglas.paraRecordar(UserDefaults.standard.string(forKey: recuerdo)) ?? deHub
         if let r, let u = URL(string: r) { web.load(URLRequest(url: u)) }
     }
 
@@ -210,7 +212,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             if self.mudo, (r["error"] as? String) == (PestanaAgente.sinRespuesta["error"] as? String) { r["error"] = SesionesReglas.fraseJSMudo }
             // La tarjeta vuelve solo con sí o no (TarjetaReglas.salida): con la tarjeta a la vista no es un «Te toca a ti».
             if accion == "tarjeta", r["te_toca"] == nil { fin0(TarjetaReglas.salida(r)); return }
-            r = SesionesReglas.conPedidos(r, self.pedidos, actua: actua)
+            r = Direcciones.salida(SesionesReglas.conPedidos(r, self.pedidos, actua: actua))
             fin0(SesionesReglas.salida(r, pausa: self.privada?.rawValue, sitio: SesionesReglas.sitio(self.direccion)))
         }
         let limite = SesionesReglas.topePaso(accion)
@@ -236,7 +238,9 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         if privada != nil, accion != "abrir", accion != "atras", accion != "bandeja" { fin(["te_toca": true]); return }
         switch accion {
         case "abrir":
-            guard let u = URL(string: t("url")) else { fin(["ok": false, "error": "Dirección inválida."]); return }
+            // Puede venir limpia: aquí se abre la completa (DireccionReglas), con la misma regla de siempre.
+            guard let d = Direcciones.completa(t("url")) else { fin(["ok": false, "error": Direcciones.noLaTengo]); return }
+            guard SesionesReglas.urlSegura(d), let u = URL(string: d) else { fin(["ok": false, "error": "Dirección inválida."]); return }
             liberada = nil
             web.load(URLRequest(url: u))
             esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 0.6) { [weak self] _ in self?.leer("", fin) }
@@ -258,7 +262,9 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             let l = Bandeja.shared.lista(filtro: t("filtro"))
             fin(["ok": true, "archivos": l.map { $0.paraHub }, "texto": l.isEmpty ? "La bandeja del aparato está vacía." : "\(l.count) archivos en la bandeja."])
         case "descargar":
-            guard let u = URL(string: t("url")) else { fin(["ok": false, "error": "Dirección inválida."]); return }
+            // Puede venir limpia: aquí se abre la completa (DireccionReglas), con la misma regla de siempre.
+            guard let d = Direcciones.completa(t("url")) else { fin(["ok": false, "error": Direcciones.noLaTengo]); return }
+            guard SesionesReglas.urlSegura(d), let u = URL(string: d) else { fin(["ok": false, "error": "Dirección inválida."]); return }
             descargar(u, fin)
         case "tocar", "escribir", "bajar", "adjuntar":
             conRitmo(accion, fin, vivo) { [weak self] in
@@ -348,6 +354,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
                 var cambio = (r["que"] as? String).map { [$0 + "."] } ?? []
                 if let u0 = antes["url"] as? String, u0 != url { cambio.append("La página cambió a «" + titulo + "».") }
                 if let x = r["luego"] as? String { cambio.append("El elemento " + x + ".") }
+                if let x = r["nota"] as? String { cambio.append(x) }   // por qué no se dio Enter: el agente sabe qué hacer ahora
                 // El toque sí se hizo; si después la página ya no contesta, se dice (no es un «todo bien» a secas).
                 if l == nil { o["ok"] = true; cambio.append(self.mudo ? SesionesReglas.fraseJSMudo : "No pude leer la página después.") }
                 o["cambio"] = cambio.joined(separator: " ")
@@ -974,7 +981,7 @@ final class SesionesAgentes: ObservableObject {
     func mano(_ rol: SesionesReglas.Rol, _ si: Bool, url: String = "") {
         guard !rol.pasos.isEmpty, si != aMano.contains(rol) else { return }
         if si { aMano.insert(rol) } else { aMano.remove(rol) }
-        hub(["op": "mano", "rol": rol.rawValue, "si": si, "url": si ? "" : url]) { [weak self] j in
+        hub(["op": "mano", "rol": rol.rawValue, "si": si, "url": si ? "" : Direcciones.limpia(url)]) { [weak self] j in
             if let v = j?["vista"] as? [String: Any] { self?.vista = v }
             self?.refrescar()
         }

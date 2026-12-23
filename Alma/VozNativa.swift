@@ -675,6 +675,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// Con `privada` (pausa de privacidad del navegador) no hay captura y Alma sabe que esa pantalla es solo de Juan.
     /// `lectura`: el texto de la página (LecturaPagina) cuando basta; entonces no se manda la captura a la IA.
     func hablarSobrePantalla(captura: String?, lectura: String? = nil, titulo: String, direccion: String, privada: Bool = false) {
+        let lectura = lectura.map(Direcciones.texto), direccion = Direcciones.limpia(direccion), titulo = Direcciones.texto(titulo)
         var donde = titulo.isEmpty ? direccion : "«" + titulo + "»" + (direccion.isEmpty ? "" : " (" + direccion + ")")
         if privada { donde += " — PANTALLA PRIVADA (contraseña, código, tarjeta o «soy humano»): no te llega captura y no la pidas; dile «te toca a ti» si pregunta por eso" }
         if estado == .hablando || estado == .conectando {

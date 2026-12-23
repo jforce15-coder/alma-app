@@ -816,11 +816,31 @@ extension BarraDireccion {
         .contextMenu {
             Button { nav.nuevaPestana(); nav.pedirBusqueda = true } label: { Label("Nueva pestaña", systemImage: "plus.square.on.square") }
                 .disabled(nav.deNavegar >= NavegadorReglas.pestanasTope)
+            if let sitio = nav.sitioDelMenu { deEsteSitio(sitio) }
             if nav.actual > 0 {
                 Button(role: .destructive) { nav.cerrarPestana(nav.actual) } label: { Label("Cerrar esta pestaña", systemImage: "xmark") }
             }
         }
         .accessibilityLabel("Pestañas: \(nav.deNavegar) abiertas")
+    }
+
+    /// Lo de este sitio (specs/2026-12-23-navegador-search): ocultar algo de la página y apagar el bloqueo si algo se rompe.
+    @ViewBuilder private func deEsteSitio(_ sitio: String) -> some View {
+        let ocultas = nav.ocultasAqui
+        Section(sitio) {
+            Button { nav.ocultarAlgo() } label: { Label("Ocultar algo de esta página", systemImage: "eye.slash") }
+            if !ocultas.isEmpty {
+                Menu {
+                    ForEach(ocultas) { c in Button("Mostrar «\(c.nombre)»") { nav.mostrarOculto(c.selector) } }
+                    Button { nav.mostrarTodoLoOculto() } label: { Label("Mostrar todo", systemImage: "eye") }
+                } label: { Label("Lo oculto aquí (\(ocultas.count))", systemImage: "eye") }
+            }
+            if let va = nav.bloqueoAqui {
+                Button { nav.alternarBloqueo() } label: {
+                    Label(va ? "Apagar el bloqueo de anuncios aquí" : "Prender el bloqueo de anuncios aquí", systemImage: va ? "shield.slash" : "shield")
+                }
+            }
+        }
     }
 }
 

@@ -203,6 +203,8 @@ enum SesionesReglas {
         } else if (o["ok"] as? Bool) == false, o["error"] == nil, o["necesita_permiso"] == nil {
             o["error"] = "La pestaña no pudo hacerlo y no dijo por qué. Vuelve a leer la página."
         }
+        // La página comprueba en el aparato si quedó bien escrito; aquí sale el sí o el no, nunca el valor.
+        if (r["confirmado"] as? Bool) == false { o["que"] = (o["que"] as? String ?? "") + " (ojo: el campo no quedó igual a lo que escribí; revísalo)" }
         if let t = o["texto"] as? String, t.count > 1800 { o["texto"] = String(t.prefix(1800)) }
         if let e = o["elementos"] as? [Any], e.count > 60 { o["elementos"] = Array(e.prefix(60)) }
         if let e = o["enlaces"] as? [Any], e.count > 60 { o["enlaces"] = Array(e.prefix(60)) }
