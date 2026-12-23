@@ -161,29 +161,41 @@ enum JuntaVozReglas {
     ///   · junto: lo de antes no se hizo; va todo en un solo pedido.
     ///   · cancelado: lo de antes no se hizo y lo nuevo es un freno.
     ///   · sigue: lo de antes no se repite; lo nuevo va solo, con su nota, y Alma dice `antes` con la respuesta.
-    ///   · soloAntes: no había nada nuevo, o era una respuesta suelta («sí, claro», «la B»): se dice lo de antes y la persona contesta
-    ///     a lo que oyó. Un sí nunca confirma una pregunta que Alma todavía no dijo.
+    ///   · soloAntes: no había nada nuevo, era una respuesta suelta («sí, claro», «la B»), o lo de antes trae una pregunta que la
+    ///     persona todavía no oyó. Con esa pregunta pendiente nada de lo nuevo se manda, diga lo que diga («mándaselo», «y anota
+    ///     pan»): el Hub podría tomarlo por el sí. Solo pasa un freno. Se dice lo de antes, con `repite` delante.
     /// `suelta`: AccionesLocalesReglas.esSuelta(nuevo).
     enum Paso: Equatable { case espera, junto(String), cancelado, sigue(nota: String, antes: String), soloAntes(String) }
 
     static let cancele = "Listo, no lo hago."
     static let noSe = "No me llegó cómo quedó lo primero; no lo repetí."
     static func armar(_ e: Envio, nuevo: String, suelta: Bool) -> Paso {
-        let hay = !palabras(nuevo).allSatisfy { colgantes.contains($0) } && (frena(nuevo) || !(suelta || alInstante(nuevo, pregunta: true)))
+        let hay = agrega(nuevo, suelta: suelta)
         switch e.suerte {
         case .esperando: return .espera
         case .noHecho: return frena(nuevo) ? .cancelado : .junto(hay ? unir(e.texto, nuevo) : e.texto)
         case .contesto(let h):
-            // «Sí, y que me espere» cuando Alma va a preguntar «¿Lo envío?»: primero oye la pregunta.
-            let contesta = pregunta(h) && !frena(nuevo) && afirma.contains(palabras(nuevo).first ?? "")
-            guard hay, !contesta else { return .soloAntes(h) }
+            guard hay, frena(nuevo) || !sinOir(h) else { return .soloAntes(h) }
             return .sigue(nota: nota(e.texto, seSabe: true), antes: "Lo primero ya iba en camino. " + punto(h))
         case .perdido:
             guard hay else { return .soloAntes(noSe) }
             return .sigue(nota: nota(e.texto, seSabe: false), antes: noSe)
         }
     }
-    private static let afirma: Set<String> = ["si", "claro", "dale", "ok", "okey", "okay", "vale", "correcto", "adelante", "hazlo", "mandalo", "mandalos", "envialo", "envialos"]
+    /// ¿El pedazo trae algo? No, si es puro relleno o una respuesta suelta.
+    private static func agrega(_ t: String, suelta: Bool) -> Bool {
+        !palabras(t).allSatisfy { colgantes.contains($0) } && (frena(t) || !(suelta || alInstante(t, pregunta: true)))
+    }
+    /// La respuesta guardada pregunta algo, en cualquier parte («¿Lo envío? Dime sí o no.»).
+    private static func sinOir(_ h: String) -> Bool { h.contains("?") || h.contains("¿") }
+
+    /// Lo que Alma dice antes de la pregunta guardada cuando lo nuevo no se mandó: así no se pierde en silencio. No se guarda para
+    /// mandarlo solo después, porque quedaría como un segundo sí. "" si no hay nada que repetir.
+    static let repite = "Te contesto primero esto; lo nuevo me lo repites después."
+    static func repetir(_ e: Envio, nuevo: String, suelta: Bool) -> String {
+        guard case .contesto(let h) = e.suerte, sinOir(h), !frena(nuevo), agrega(nuevo, suelta: suelta) else { return "" }
+        return repite
+    }
 
     /// La nota para Alma: solo lleva lo que dijo la persona, sin paréntesis que la corten. La respuesta de antes ya está en el chat.
     static func nota(_ antes: String, seSabe: Bool) -> String {

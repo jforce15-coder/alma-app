@@ -1026,7 +1026,11 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         if que == .espera { return }
         let decirla = alDecirla, conversa = conversarLuego
         olvidarMas(); conversarLuego = false
-        if case .soloAntes = que, let decirla { decirla(); return }   // la respuesta entera, como si no hubiera seguido hablando
+        if case .soloAntes = que, let decirla {   // la respuesta entera, como si no hubiera seguido hablando
+            let repite = JuntaVozReglas.repetir(e, nuevo: t, suelta: esSuelta(t))
+            if !repite.isEmpty { delante = delante.isEmpty ? repite : delante + " " + repite }
+            decirla(); return
+        }
         soltarEspera()
         turnoPedido += 1; abandonado = nil
         let id = PedidosGuardadosReglas.idNuevo(), mio = turnoPedido

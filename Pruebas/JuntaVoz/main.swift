@@ -146,7 +146,20 @@ revisa(J.armar(e, nuevo: "sí, claro", suelta: false) == .soloAntes("Ya le escri
 if case .sigue = armar(e, "sí, y que me espere abajo") {} else { revisa(false, "si Alma no iba a preguntar nada, «sí, y que me espere» sí va") }
 e.suerte = .contesto("¿Lo envío?")
 revisa(armar(e, "sí, y que me espere abajo") == .soloAntes("¿Lo envío?") && J.armar(e, nuevo: "sí, claro", suelta: false) == .soloAntes("¿Lo envío?"), "un sí con algo más, o sin las reglas de texto, tampoco la confirma")
-if case .sigue = armar(e, "y que me espere abajo") {} else { revisa(false, "lo que agrega sí va") }
+// Con una pregunta que Juan no oyó, nada de lo nuevo sale en vivo, diga lo que diga; solo un freno.
+for r in ["¿Lo envío?", "Tengo el mensaje para Marta. ¿Lo envío?", "¿Lo envío? Dime sí o no.", "Le digo que ya vas, ¿lo mando? 😊", "Lo mando?"] {
+    e.suerte = .contesto(r)
+    for t in ["mándaselo", "envíaselo ya", "órale, mándalo", "mándaselos de una vez", "que sí, que se lo mandes", "y mándaselo ya", "va, que salga", "perfecto, envíaselo a Marta",
+              "hágale", "ándale pues, mándalo", "así está bien, mándaselo", "tú dale nomás", "pero ya envíalo", "eso mismo", "y que me espere abajo", "anota pan", "no, a las cuatro", "¿qué hora es?"] {
+        for s in [true, false] { revisa(J.armar(e, nuevo: t, suelta: s) == .soloAntes(r), "«\(t)» con «\(r)» sin decir: no se manda") }
+        revisa(J.repetir(e, nuevo: t, suelta: false) == J.repite, "«\(t)»: Alma avisa que se lo repita")
+    }
+    for t in ["cancela", "no", "espera"] { if case .sigue = armar(e, t) {} else { revisa(false, "el freno «\(t)» sí va") }; revisa(J.repetir(e, nuevo: t, suelta: false) == "", "un freno no se repite") }
+    for t in ["", "eh", "sí, claro"] { revisa(J.repetir(e, nuevo: t, suelta: locales.esSuelta(t)) == "", "«\(t)»: nada que repetir") }
+}
+for s in [.contesto("Ya le escribí."), .perdido, .noHecho, .esperando] as [J.Suerte] { e.suerte = s; revisa(J.repetir(e, nuevo: "y que me espere", suelta: false) == "", "sin pregunta pendiente no se pide repetir") }
+e.suerte = .contesto("Ya le escribí.")
+if case .sigue = armar(e, "y que me espere abajo") {} else { revisa(false, "sin pregunta pendiente, lo que agrega sí va") }
 e.suerte = .perdido
 revisa(armar(e, "sí, claro") == .soloAntes(J.noSe), "sin saber cómo quedó, un sí suelto tampoco se manda")
 e.suerte = .noHecho

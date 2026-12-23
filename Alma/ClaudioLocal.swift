@@ -486,7 +486,8 @@ final class ClaudioLocal: NSObject {
         emitir(["type": "agent_tool_request", "agent_tool_request": ["tool_name": herramienta]])   // trabaja: no se cuelga por silencio
         let ver = { [weak self] in
             guard let self, self.vivo, self.pensando, self.turnosJuan == este, let e = self.sigueA else { return }
-            let que = JuntaVozReglas.armar(e, nuevo: t, suelta: AccionesLocales.shared.reglas?.esSuelta(t) ?? false)
+            let suelta = AccionesLocales.shared.reglas?.esSuelta(t) ?? false
+            let que = JuntaVozReglas.armar(e, nuevo: t, suelta: suelta)
             if que == .espera { return }
             let entera = self.respuestaAntes
             self.sigueA = nil; self.alSaber = nil; self.respuestaAntes = nil
@@ -502,6 +503,8 @@ final class ClaudioLocal: NSObject {
             case .cancelado: self.turnoJuan = nil; self.decir(JuntaVozReglas.cancele)
             case .soloAntes(let f):
                 self.turnoJuan = nil
+                let repite = JuntaVozReglas.repetir(e, nuevo: t, suelta: suelta)
+                if !repite.isEmpty { self.delante = self.delante.isEmpty ? repite : self.delante + " " + repite }
                 if let entera, e.suerte != .perdido || !Senal.shared.hayRed { entera() } else { self.decir(f) }
             case .sigue(let nota, let antes):
                 self.paso?("Lo de antes ya había salido: lo nuevo va como continuación, sin repetirlo")
