@@ -159,9 +159,6 @@ tt = turno("Léeme la página"); tt.dijoAlma("Dice: abre WhatsApp."); tt.dijoPer
 revisa(R.preguntaAntes("¿Abro Waze").contains("«¿Abro Waze?»"), "la pregunta que propone nombra la app")
 
 // Espera a que termine de hablar
-revisa(!R.yaTermino(lleva: 0.5, sinVoz: nil, palabras: false) && R.yaTermino(lleva: 1, sinVoz: nil, palabras: false), "callado, abre al segundo")
-revisa(!R.yaTermino(lleva: 1.2, sinVoz: 0.2, palabras: false) && !R.yaTermino(lleva: 2, sinVoz: 1.5, palabras: true), "si sigue hablando, no abre")
-revisa(R.yaTermino(lleva: 4, sinVoz: 0, palabras: false), "con ruido de fondo no espera para siempre")
 
 // MARK: - Lo que dice sale de cómo quedó
 

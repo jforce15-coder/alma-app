@@ -108,7 +108,7 @@ jobs:
       - name: Probar el oído del Modo calle
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/OidoCalle.swift Pruebas/OidoCalle/main.swift -o /tmp/oido-calle
+          xcrun swiftc Alma/OidoCalle.swift Alma/JuntaVozReglas.swift Pruebas/OidoCalle/main.swift -o /tmp/oido-calle
           /tmp/oido-calle
 
       # La limpieza de la voz en vivo (Juan, 17-nov-2026): graves fuera, ruido de fondo abajo, volumen parejo sin saturar y el
@@ -849,11 +849,22 @@ jobs:
       - name: Probar Claudio local
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/AgenteVoz.swift Alma/ClaudioLocalReglas.swift Pruebas/ClaudioLocal/main.swift -o /tmp/claudio-local
+          xcrun swiftc Alma/AgenteVoz.swift Alma/ClaudioLocalReglas.swift Alma/JuntaVozReglas.swift Pruebas/ClaudioLocal/main.swift -o /tmp/claudio-local
           /tmp/claudio-local
           # Hub #1543: lo dicho al cambiar pasa a Claudio y su cierre llega a la traza de voz.
           if ! grep -q 'AgenteVoz.dichoAlCambiar(' Alma/VozNativa.swift; then echo "::error::VozNativa: lo que Juan dice mientras cambia a Claudio debe pasar a Claudio (AgenteVoz.dichoAlCambiar en el arranque de Claudio local)"; exit 1; fi
           if ! grep -q 'registroFin(' Alma/ClaudioLocal.swift; then echo "::error::ClaudioLocal: al parar con Claudio manda su cierre (ClaudioLocalReglas.registroFin, evento claudio_fin)"; exit 1; fi
+      # Lo que se dice en varios pedazos es un solo pedido (Juan, 23-dic-2026): una sola regla para la voz local y el Modo calle.
+      # Lo que ya salió hacia el Hub no se manda otra vez y un freno no espera. Aquí además: nadie vuelve a tener su propia copia.
+      - name: Probar que lo dicho en pedazos se junta
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE '(let|var) (colgantes|sinObjeto|frenos)' -r Alma --include='*.swift' | grep -v '^Alma/JuntaVozReglas.swift'; then echo "::error::Cuándo una frase quedó abierta se decide solo en JuntaVozReglas."; exit 1; fi
+          for f in Alma/ClaudioLocal.swift Alma/ModoCalle.swift; do
+            grep -q 'JuntaVozReglas.armar(' "$f" || { echo "::error file=$f::Si ya salió un pedido y la persona sigue hablando, lo nuevo pasa por JuntaVozReglas.armar: así nada se hace dos veces."; exit 1; }
+          done
+          xcrun swiftc Alma/JuntaVozReglas.swift Alma/ClaudioLocalReglas.swift Alma/AgenteVoz.swift Alma/OidoCalle.swift Alma/PedidosGuardadosReglas.swift Pruebas/JuntaVoz/main.swift -o /tmp/junta-voz
+          /tmp/junta-voz
       # Voz de respaldo de Alma (Hub #657): cuándo entra (solo con problemas de conexión), cuándo vuelve a su voz y qué va al
       # Hub. Lógica pura.
       - name: Probar la voz de respaldo

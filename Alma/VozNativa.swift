@@ -2097,6 +2097,13 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         }
     }
 
+    /// Corre `hacer` cuando el micrófono deja de oír a la persona (callada: ya), con lo último que dijo. Si la llamada cambió, no corre.
+    private func cuandoCalle(_ llamada: Date, desde: Date = Date(), _ hacer: @escaping (AbrirAppReglas.Turno) -> Void) {
+        guard inicioLlamada == llamada else { return }
+        guard JuntaVozReglas.sigueHablando(sinVoz: ultimaVozJuanMic.map { Date().timeIntervalSince($0) }, lleva: Date().timeIntervalSince(desde)) else { hacer(turnoPersona); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.cuandoCalle(llamada, desde: desde, hacer) }
+    }
+
     /// Herramientas del lado de la app (client tools de ElevenLabs). mostrar_en_chat: abre el chat con lo que Alma
     /// pone en pantalla y la llamada sigue. Sin pantalla a la vista (teléfono bloqueado, modo anillo) no se muestra y se le
     /// dice a Alma que lo diga por voz. Las Manos de Alma (leer_pagina, senalar, tocar, escribir, bajar, abrir: ManosAlma.swift)
@@ -2175,8 +2182,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 self.herramienta = false; self.ultimaActividad = Date()
                 self.mandar(["type": "client_tool_result", "tool_call_id": id, "result": res, "is_error": error])
             }
-            if nombre == "correr_atajo" { AbrirApp.shared.herramientaAtajo(ManosAlma.texto(p["nombre"]), turno: turnoPersona, contestar) }
-            else if nombre == "abrir_app" { AbrirApp.shared.herramienta(ManosAlma.texto(p["app"]), turno: turnoPersona, contestar) }   // la misma lista que la voz local
+            // Las dos sacan de Alma: si la persona todavía habla, esperan a que calle (JuntaVozReglas.sigueHablando, 2 s como mucho).
+            if nombre == "correr_atajo" { cuandoCalle(llamada) { turnoPersona in AbrirApp.shared.herramientaAtajo(ManosAlma.texto(p["nombre"]), turno: turnoPersona, contestar) } }
+            else if nombre == "abrir_app" { cuandoCalle(llamada) { turnoPersona in AbrirApp.shared.herramienta(ManosAlma.texto(p["app"]), turno: turnoPersona, contestar) } }   // la misma lista que la voz local
             else if nombre == "abrir_apple_pay" { ApplePay.abrir(contestar) }   // Hub #662: Wallet o su atajo de Apple Pay
             else { ManosAlma.shared.correr(nombre, p, contestar) }
             return

@@ -106,6 +106,13 @@ final class PedidosGuardados {
         }
     }
 
+    /// Lo que sigue de un pedido recién guardado: queda uno solo. nil: no se pudo juntar.
+    func juntar(_ id: String, con t: String) -> String? {
+        guard cargar(), let p = lista.first(where: { $0.id == id }), p.de == yo,
+              let l = R.completar(lista, id: id, texto: JuntaVozReglas.unir(p.texto, t)), escribir(l) else { return nil }
+        return R.guardado
+    }
+
     var queGuarde: String { R.queGuarde(mios, ahora: Date(), .current) }
 
     // MARK: - Preguntar

@@ -40,11 +40,9 @@ enum ClaudioLocalReglas {
     /// Más paciente (Juan, 3-dic-2026: «a veces no me deja terminar, el tiempo de las pausas aún es demasiado corto»):
     /// 1,6 → 2,1 s; colgando 3 → 3,8 s.
     static let pausa = 2.1, pausaColgando = 3.8, tope = 60.0
-    static let colgantes: Set<String> = ["y", "o", "que", "pero", "de", "del", "con", "para", "por", "en", "a", "al", "el", "la", "los", "las", "un", "una", "como", "porque", "si", "cuando", "mmm", "este", "entonces", "eh", "ehh", "em", "pues", "bueno", "mi", "tu", "su", "sus", "mis", "tambien", "ademas"]
 
     static func pausa(para texto: String) -> Double {
-        let ultima = AgenteVoz.normal(texto).split(separator: " ").last.map(String.init) ?? ""
-        return colgantes.contains(ultima) ? pausaColgando : pausa
+        colgando(texto) ? pausaColgando : pausa
     }
     /// ¿Ya terminó? Solo con algo dicho: a la pausa sin cambios, o al tope desde que empezó a hablar.
     static func termino(texto: String, ultimoCambio: Date, empezo: Date, ahora: Date) -> Bool {
@@ -61,8 +59,6 @@ enum ClaudioLocalReglas {
     /// Antes era 0,7 s para todo y cortaba a Juan a media idea. 3-dic-2026 («aún es demasiado corto»): corta 1,1 → 1,3 s,
     /// normal 1,5 → 2 s, larga 2 → 2,6 s, colgando 2,6 → 3,5 s.
     static let pausaVozCorta = 1.3, pausaVoz = 2.0, pausaVozLarga = 2.6, pausaVozColgando = 3.5, textoQuieto = 0.3
-    /// Corta: hasta `palabrasCorta` palabras. Larga: desde `palabrasLarga` palabras o `hablandoLarga` s hablando.
-    static let palabrasCorta = 3, palabrasLarga = 10, hablandoLarga: TimeInterval = 4
     /// Al cerrar, el dictado termina de escribir lo último que oyó (endAudio); se espera su texto final como mucho esto.
     /// Voz local fluida (24-nov-2026): de 0,6 a 0,35 s; el texto parcial ya está escrito y el final solo pone los signos.
     static let esperaFinal = 0.35
@@ -73,18 +69,16 @@ enum ClaudioLocalReglas {
     static let maxSeguidas = 6
 
     /// La pausa que cierra esta frase. hablando: segundos desde que empezó la frase hasta la última voz oída.
-    static func pausaVoz(para texto: String, hablando: TimeInterval = 0) -> Double {
-        if colgando(texto) { return pausaVozColgando }
-        let n = AgenteVoz.normal(texto).split(separator: " ").count
-        if n >= palabrasLarga || hablando >= hablandoLarga { return pausaVozLarga }
-        return n <= palabrasCorta ? pausaVozCorta : pausaVoz
+    /// La regla es la de todos (JuntaVozReglas.pausa); aquí solo están los segundos de este oído. pregunta: Alma acaba de preguntar algo.
+    static func pausaVoz(para texto: String, hablando: TimeInterval = 0, pregunta: Bool = false) -> Double {
+        JuntaVozReglas.pausa(texto, .init(instante: JuntaVozReglas.instante, corta: pausaVozCorta, normal: pausaVoz, larga: pausaVozLarga, abierta: pausaVozColgando), hablando: hablando, pregunta: pregunta)
     }
 
     /// ¿Ya terminó? Con voz oída en esta frase manda el sonido: callado la pausa de esta frase (`pausaVoz(para:hablando:)`)
     /// y el texto quieto `textoQuieto`. El texto quieto solo ya NO la cierra mientras Juan siga sonando (un «eeeh», una
     /// palabra que el dictado aún no escribe): solo con un ruido que no se va (`pausaColgandoMax`) o al tope.
     /// Sin voz oída (micrófono muy bajito), manda la regla del texto (`termino` de 4 datos).
-    static func termino(texto: String, ultimoCambio: Date, empezo: Date, ultimaVoz: Date?, ahora: Date) -> Bool {
+    static func termino(texto: String, ultimoCambio: Date, empezo: Date, ultimaVoz: Date?, ahora: Date, pregunta: Bool = false) -> Bool {
         guard !texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         // La voz tiene que ser de esta frase (de cuando empezó a escribirse, con su atraso), no un ruido de antes.
         guard let v = ultimaVoz.flatMap({ $0 >= empezo.addingTimeInterval(-1) ? $0 : nil }) else {
@@ -92,32 +86,24 @@ enum ClaudioLocalReglas {
         }
         if ahora.timeIntervalSince(empezo) >= tope { return true }
         if ahora.timeIntervalSince(ultimoCambio) >= pausaColgandoMax { return true }
-        let p = pausaVoz(para: texto, hablando: v.timeIntervalSince(empezo))
+        let p = pausaVoz(para: texto, hablando: v.timeIntervalSince(empezo), pregunta: pregunta)
         return ahora.timeIntervalSince(v) >= p && ahora.timeIntervalSince(ultimoCambio) >= textoQuieto
     }
 
     /// ¿La frase quedó colgando? Termina en una palabra que la deja abierta («… para», «… que», «… y»).
-    static func colgando(_ texto: String) -> Bool { pausa(para: texto) == pausaColgando }
+    static func colgando(_ texto: String) -> Bool { JuntaVozReglas.abierta(texto) }
 
     /// El dictado cerró la frase por su cuenta (resultado final o se cansó) y no fue la app: si Juan no ha callado lo que
     /// pide esta frase y no pasó el tope, se sigue escuchando la MISMA frase (lo dicho queda y se le suma lo nuevo).
     /// Paciente (26-nov-2026): ya no solo colgando; el dictado de Apple cierra solo en pausas cortas de frases completas.
-    static func seguir(texto: String, empezo: Date, ultimaVoz: Date?, ahora: Date) -> Bool {
+    static func seguir(texto: String, empezo: Date, ultimaVoz: Date?, ahora: Date, pregunta: Bool = false) -> Bool {
         guard ahora.timeIntervalSince(empezo) < tope else { return false }
         guard let v = ultimaVoz else { return colgando(texto) }   // sin voz oída (micrófono bajito): solo si quedó colgando
-        return ahora.timeIntervalSince(v) < pausaVoz(para: texto, hablando: v.timeIntervalSince(empezo))
+        return ahora.timeIntervalSince(v) < pausaVoz(para: texto, hablando: v.timeIntervalSince(empezo), pregunta: pregunta)
     }
 
-    /// Lo que ya se dijo más lo que escribe el dictado nuevo de la misma frase.
-    static func unir(_ previo: String, _ nuevo: String) -> String {
-        let a = previo.trimmingCharacters(in: .whitespacesAndNewlines), b = nuevo.trimmingCharacters(in: .whitespacesAndNewlines)
-        if a.isEmpty { return b }
-        if b.isEmpty { return a }
-        // El dictado anterior pudo cerrar con punto: la frase sigue.
-        var x = a
-        while let u = x.last, ".…".contains(u) { x.removeLast() }
-        return x + " " + b
-    }
+    /// Lo que ya se dijo más lo que escribe el dictado nuevo de la misma frase (JuntaVozReglas).
+    static func unir(_ previo: String, _ nuevo: String) -> String { JuntaVozReglas.unir(previo, nuevo) }
 
     // MARK: - El dictado que vuelve a empezar tras una pausa (Juan, 4-dic-2026: «no se sabe dónde se quedó, si escuchó»)
 
