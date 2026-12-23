@@ -3032,7 +3032,7 @@ jobs:
             && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$FIND/Info.plist")" = "Find by ALMA" ] \
             && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundlePackageType' "$FIND/Info.plist")" = "APPL" ] \
             || { echo "::error::FindByAlma.app no es la app com.spacioam.findbyalma con el nombre «Find by ALMA»."; exit 1; }
-          USOS="$(/usr/libexec/PlistBuddy -c 'Print' "$FIND/Info.plist" | grep -oE 'NS[A-Za-z]+UsageDescription|UIBackgroundModes|CFBundleURLTypes' | LC_ALL=C sort -u | paste -sd' ' -)"
+          USOS="$(/usr/libexec/PlistBuddy -c 'Print' "$FIND/Info.plist" | { grep -oE 'NS[A-Za-z]+UsageDescription|UIBackgroundModes|CFBundleURLTypes' || true; } | LC_ALL=C sort -u | paste -sd' ' -)"
           [ -z "$USOS" ] || { echo "::error::Find by ALMA no pide permisos de iOS, ni modos de fondo, ni esquemas en el proyecto (los http/https los pone su robot). Trae: $USOS."; exit 1; }
           PESADO="$( { otool -L "$FIND/FindByAlma"; ls -R "$FIND"; } | grep -iE 'sherpa|onnxruntime|OneSignal|GoogleMaps|Spotify|HealthKit|CoreBluetooth' | head -3 || true)"
           [ -z "$PESADO" ] || { echo "::error::Find by ALMA trae algo pesado de Alma o que Apple rechaza en un navegador: $PESADO."; exit 1; }
