@@ -573,6 +573,18 @@ final class ClaudioLocal: NSObject {
         }
         if modo == .respaldo, MaricarmenReglas.pideIr(t) { emitir(["type": "maricarmen", "hacer": "ir"]); return }
         if contestoGuardados(t) { return }
+        // «Abre Mapas», «corre mi atajo X»: lo hace el teléfono también con señal (AbrirApp); sin señal, lo mismo en AccionesLocales.
+        let conRed = Senal.shared.hayRed
+        if let e = AbrirApp.shared.entiende(t, sinSenal: !conRed) {
+            olvidarEspec()
+            cuandoTermine { [weak self] in
+                guard let self else { return }
+                if !conRed { self.sinRed(t, id: PedidosGuardadosReglas.idNuevo(), intentado: false); return }
+                self.paso?("Voz de respaldo: abrir una app o un atajo, lo hace el teléfono")
+                self.enElTelefono { AbrirApp.shared.hacer(e, $0) }
+            }
+            return
+        }
         let id = PedidosGuardadosReglas.idNuevo()   // el mismo si se guarda y sale después: el Hub no lo hace dos veces
         let sinNotas = notas.isEmpty
         let conNotas = sinNotas ? t : t + "\n(Nota de la app: " + notas.joined(separator: " · ") + ")"
@@ -806,11 +818,32 @@ final class ClaudioLocal: NSObject {
     /// intentado: ya había salido hacia el Hub y la respuesta no volvió.
     private func sinRed(_ t: String, id: String, intentado: Bool) {
         paso?("Voz de respaldo: sin internet, lo atiende el teléfono")
+        enElTelefono { AccionesLocales.shared.atender(t, id: id, intentado: intentado, $0) }
+    }
+
+    /// «Abre WhatsApp… y escríbele a Flor»: antes de abrir se espera a que de verdad haya terminado (AbrirAppReglas.yaTermino).
+    /// Si sigue hablando, `retomar` lo junta (cambia turnosJuan) y esto ya no corre: la frase completa va por su camino.
+    private func cuandoTermine(_ seguir: @escaping () -> Void) {
+        pensando = true   // con turnoJuan puesto, el micrófono sigue oyendo (revisarPensando)
+        turnosJuan += 1; let este = turnosJuan, desde = Date()
+        empezarEspera()
+        func mirar() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                guard let self, self.vivo, self.pensando, self.turnosJuan == este else { return }
+                let sinVoz = self.ultimaVoz.map { Date().timeIntervalSince($0) }
+                if AbrirAppReglas.yaTermino(lleva: Date().timeIntervalSince(desde), sinVoz: sinVoz, palabras: !self.texto.isEmpty) { seguir() } else { mirar() }
+            }
+        }
+        mirar()
+    }
+
+    /// Lo hace el teléfono, sin el Hub, y se dice la frase con la que quedó.
+    private func enElTelefono(_ hacer: (@escaping (String) -> Void) -> Void) {
         pensando = true; turnoJuan = nil   // lo que ya se está haciendo no se junta con lo que diga después
         turnosJuan += 1; let este = turnosJuan
         empezarEspera()
         emitir(["type": "agent_tool_request", "agent_tool_request": ["tool_name": "respaldo"]])   // trabaja: no se cuelga por silencio
-        AccionesLocales.shared.atender(t, id: id, intentado: intentado) { [weak self] f in
+        hacer { [weak self] f in
             guard let self, self.vivo, self.pensando, self.turnosJuan == este else { return }
             self.dejarDePensar()
             self.decir(f)

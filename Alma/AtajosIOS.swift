@@ -45,20 +45,18 @@ enum AtajosPermitidos {
                                 "instruccion": "No lo corrí: no está en sus atajos permitidos. Dile a Juan que lo agregue en Ajustes → Atajos permitidos (con el nombre exacto que tiene en la app Atajos). Si se parece a uno de la lista, pregúntale si era ese."]), false)
             return
         }
-        guard UIApplication.shared.applicationState == .active else {
-            fin(ManosAlma.json(["permitido": true, "abierto": false, "motivo": "El teléfono está bloqueado: iOS no deja abrir Atajos así. Dile a Juan que desbloquee y te lo vuelva a pedir."]), false)
-            return
-        }
-        // Solo letras y números sin codificar: los espacios, tildes, «&» y «+» del nombre van codificados.
-        let seguros = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
-        guard let q = exacto.addingPercentEncoding(withAllowedCharacters: seguros), let u = URL(string: "shortcuts://run-shortcut?name=" + q) else {
-            fin(ManosAlma.json(["error": "No pude armar el enlace del atajo."]), true); return
-        }
-        UIApplication.shared.open(u, options: [:]) { ok in
-            let o: [String: Any] = ok
-                ? ["permitido": true, "abierto": true, "que": "Abrí el atajo «" + exacto + "» en la app Atajos. Si no existe con ese nombre, Atajos lo dice en pantalla."]
-                : ["permitido": true, "abierto": false, "motivo": "iOS no abrió la app Atajos."]
-            fin(ManosAlma.json(o), !ok)
+        guard let u = AbrirAppReglas.enlaceAtajo(exacto) else { fin(ManosAlma.json(["error": "No pude armar el enlace del atajo."]), true); return }
+        AbrirApp.abrir(u) { s in
+            let motivo: String
+            switch s {
+            case .abrio:
+                fin(ManosAlma.json(["permitido": true, "abierto": true, "que": "Abrí el atajo «" + exacto + "» en la app Atajos. Si no existe con ese nombre, Atajos lo dice en pantalla."]), false)
+                return
+            case .noAbrio: motivo = "iOS no abrió la app Atajos."
+            case .fuera: motivo = "El teléfono está bloqueado: iOS no deja abrir Atajos así. Dile a Juan que desbloquee y te lo vuelva a pedir."
+            case .sinRespuesta: motivo = "iOS todavía no contesta. No digas que se abrió."
+            }
+            fin(ManosAlma.json(["permitido": true, "abierto": false, "motivo": motivo]), s == .noAbrio)
         }
     }
 }

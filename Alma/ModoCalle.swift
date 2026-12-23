@@ -1025,6 +1025,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         if let r = PedidosGuardados.shared.atiende(pide, hablado: false) { avisarInstruccion(r.frase); return }   // lo guardado sin internet: aquí no se pregunta por voz
         let id = PedidosGuardadosReglas.idNuevo()
         if !Senal.shared.hayRed { AccionesLocales.shared.atender(pide, id: id, intentado: false) { [weak self] f in self?.avisarInstruccion(f) }; return }
+        if let e = AbrirApp.shared.entiende(pide, sinSenal: false) { AbrirApp.shared.hacer(e) { [weak self] f in self?.avisarInstruccion(f) }; return }
         llamarHub(ModoVozReglas.cuerpo(["texto": pide, "canal": "calle", "pedido_id": id], modo: .instruccion), accion: "calle", timeout: EsperaCalle.plazo + EsperaCalle.tardeMax) { [weak self] j in
             guard let self else { return }
             if let j, (j["ok"] as? Bool) == true {
@@ -1200,6 +1201,12 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         // puede ser otra plática: no se guarda (el aviso vuelve en la rotación).
         let id = PedidosGuardadosReglas.idNuevo()
         if aviso == nil, !Senal.shared.hayRed { sinInternet(pide, id: id, intentado: false, turno: turnoPedido); return }
+        // «Abre Mapas», «corre mi atajo X»: también con señal lo hace el teléfono (AbrirApp).
+        if aviso == nil, let e = AbrirApp.shared.entiende(pide, sinSenal: false) {
+            anotar("Abrir una app o un atajo: lo hace el teléfono")
+            AbrirApp.shared.hacer(e, contestarDelTelefono(pide, turno: turnoPedido))
+            return
+        }
         // «Quiero hablar con Claudio» (Hub #550): directo a la llamada con Claudio, no como pedido de texto.
         if aviso == nil, AgenteVoz.pideClaudio(pide) { pasarAClaudio(pide, turno: turnoPedido); return }
         preguntar(pide, aviso: aviso, turno: turnoPedido, id: id)
@@ -1209,7 +1216,11 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
 
     private func sinInternet(_ pide: String, id: String, intentado: Bool, turno: Int) {
         anotar("Sin internet: lo atiende el teléfono")
-        AccionesLocales.shared.atender(pide, id: id, intentado: intentado) { [weak self] f in
+        AccionesLocales.shared.atender(pide, id: id, intentado: intentado, contestarDelTelefono(pide, turno: turno))
+    }
+
+    private func contestarDelTelefono(_ pide: String, turno: Int) -> (String) -> Void {
+        { [weak self] f in
             guard let self, self.ocupaMicrofono, self.vigente(turno) else { return }
             self.responder(hablar: f, conversar: false, audio: nil, pedido: pide, pedirVoz: false)
         }

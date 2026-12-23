@@ -888,6 +888,21 @@ jobs:
           fi
           xcrun swiftc Alma/AccionesLocalesReglas.swift Pruebas/AccionesLocales/main.swift -o /tmp/acciones-locales
           /tmp/acciones-locales
+      # «Abre Mapas», «corre mi atajo X» (Juan, 23-dic-2026), con señal y sin ella: solo abre. La lista de apps es cerrada y sus
+      # enlaces van pelados; el atajo sale de Atajos permitidos y nunca de lo que se oyó; y no dice que abrió si iOS no lo dice.
+      - name: Probar abrir apps por voz
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'URLSession|llamarHub|URL\(string|"[a-z.+-]+://' Alma/AbrirApp.swift; then echo "::error file=Alma/AbrirApp.swift::Aquí no se arman enlaces: salen de AbrirAppReglas (enlaceBueno, enlaceAtajo)."; exit 1; fi
+          if grep -n 'run-shortcut' -r Alma --include='*.swift' | grep -v '^Alma/AbrirAppReglas.swift' | grep -v '///'; then echo "::error::Un atajo se corre solo con AbrirAppReglas.enlaceAtajo, después de ver que está en Atajos permitidos."; exit 1; fi
+          for f in Alma/ClaudioLocal.swift Alma/ModoCalle.swift Alma/AccionesLocales.swift; do
+            grep -q 'AbrirApp.shared.entiende(' "$f" || { echo "::error file=$f::«Abre Mapas» se entiende con AbrirApp.entiende, con señal y sin ella."; exit 1; }
+          done
+          grep -q 'permitidos: AtajosPermitidos.lista' Alma/AbrirApp.swift || { echo "::error file=Alma/AbrirApp.swift::Solo corren los Atajos permitidos."; exit 1; }
+          grep -q 'applicationState == .active else { fin(.fuera)' Alma/AbrirApp.swift && grep -q 'una(ok ? .abrio : .noAbrio)' Alma/AbrirApp.swift || { echo "::error file=Alma/AbrirApp.swift::Solo dice que abrió si Alma está en pantalla e iOS lo confirma."; exit 1; }
+          if grep -n 'AtajosPermitidos.correr(' Alma/VozNativa.swift || [ "$(grep -c 'turno: turnoPersona' Alma/VozNativa.swift)" != "2" ] || [ "$(grep -c '!reglas.loPidio(' Alma/AbrirApp.swift)" != "2" ]; then echo "::error file=Alma/VozNativa.swift::En la llamada, abrir_app y correr_atajo pasan por AbrirApp con turnoPersona: solo corren si la persona lo pidió, nunca por lo que diga una página o un correo."; exit 1; fi
+          xcrun swiftc Alma/AbrirAppReglas.swift Alma/AccionesLocalesReglas.swift Pruebas/AbrirApp/main.swift -o /tmp/abrir-app
+          /tmp/abrir-app
       # Cerebro local, rebanada 1 (Juan, 23-dic-2026): solo mide el modelo de Apple, apagado de fábrica. Ni las llamadas ni el chat
       # lo usan, no sale a la red y va enlazado débil (la app pide iOS 17). Las reglas y las 60 frases, lógica pura.
       - name: Probar el cerebro local

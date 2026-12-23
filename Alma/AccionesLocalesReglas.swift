@@ -243,7 +243,7 @@ struct AccionesLocalesReglas {
     // MARK: - Lo que dice
 
     /// Una sola vez cada vez que se va la señal: que está en modo limitado y qué puede hacer.
-    static let queHago = "Puedo darte la hora, poner temporizadores, prender la linterna, abrir la cámara, manejar tu música y la guía de camino, y guardar lo que me pidas."
+    static let queHago = "Puedo darte la hora, poner temporizadores, prender la linterna, abrir la cámara y tus apps, manejar tu música y la guía de camino, y guardar lo que me pidas."
     static let limitado = "Estoy sin internet, en modo limitado. " + queHago
 
     private static let dias = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
