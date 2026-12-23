@@ -3835,7 +3835,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             guard let self, let l = self.local, l.modo == .respaldo, self.estado == .hablando else { t.invalidate(); return }
             let s = Senal.shared
             guard RespaldoReglas.volver(hayRed: s.hayRed, buenaDesde: s.buenaDesde, quieto: l.quieto && !self.cambiando, ultimoIntento: self.intentoVolver, ahora: Date()) else { return }
-            guard !PedidosGuardados.shared.porPreguntar, !l.esperaSiONo else { return }   // primero «¿Los mando?», y su respuesta
+            guard !PedidosGuardados.shared.porPreguntar, !PedidosGuardados.shared.esperaSiONo else { return }   // primero «¿Los mando?», y su respuesta
             t.invalidate(); self.relojRespaldo = nil
             self.intentoVolver = Date()
             if self.causaLocal == .otra { self.volvioOtra = true }   // Respaldo de voz local: una sola vuelta por llamada

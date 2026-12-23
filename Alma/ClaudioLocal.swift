@@ -179,23 +179,17 @@ final class ClaudioLocal: NSObject {
     /// Una frase que llega de fuera (cómo salió lo guardado sin internet): se dice solo si está callado. false: no se dijo.
     func avisar(_ t: String) -> Bool { guard quieto else { return false }; decir(t); return true }
 
-    /// Volvió la señal: «Guardé N. ¿Los mando?» (PedidosGuardados). Lo próximo que diga es la respuesta; si habla de otra cosa,
-    /// siguen guardados y se atiende como siempre. false: ahora no se puede (piensa, habla o le están hablando).
-    private var preguntaGuardados: (segunda: Bool, hasta: Date)?
+    /// Volvió la señal: «Guardé N. ¿Los mando?» (PedidosGuardados, que lleva la pregunta). false: ahora no se puede (piensa,
+    /// habla o le están hablando).
     func preguntarGuardados(_ f: String) -> Bool {
         guard quieto else { return false }
-        preguntaGuardados = (false, Date().addingTimeInterval(60))
-        decir(f) { [weak self] in self?.preguntaGuardados?.hasta = Date().addingTimeInterval(20) }
+        decir(f) { PedidosGuardados.shared.oida() }
         return true
     }
-    /// Espera el «sí» o el «no»: todavía no se cambia de voz (VozNativa.vigilarRespaldo).
-    var esperaSiONo: Bool { (preguntaGuardados?.hasta ?? .distantPast) > Date() }
     private func contestoGuardados(_ t: String) -> Bool {
-        guard esperaSiONo, let p = preguntaGuardados else { preguntaGuardados = nil; return false }
-        preguntaGuardados = nil
-        guard let r = PedidosGuardados.shared.contesto(t, segunda: p.segunda) else { return false }
-        if r.sigue { preguntaGuardados = (true, Date().addingTimeInterval(60)) }
-        decir(r.frase) { [weak self] in if r.sigue { self?.preguntaGuardados?.hasta = Date().addingTimeInterval(20) } }
+        guard let r = PedidosGuardados.shared.atiende(t) else { return false }
+        olvidarEspec()
+        decir(r.frase) { if r.sigue { PedidosGuardados.shared.oida() } }
         return true
     }
 
@@ -414,7 +408,8 @@ final class ClaudioLocal: NSObject {
         // El dictado de Apple escucha como un minuto por pedido: callado, se renueva antes.
         if texto.isEmpty && Date().timeIntervalSince(desdePedido) > 50 { nuevoPedido(); return }
         // Duplex A · pensar antes: con el texto parcial quieto, la respuesta rápida en especulativo (solo Alma; solo lee).
-        if modo == .respaldo, VozFluidaReglas.especular(texto: texto, ultimoCambio: ultimoCambio, ahora: Date(), yaPedido: especTexto) { especular(texto) }
+        // Con «¿Los mando?» en el aire no: un sí o un no de esos nunca va al Hub (PedidosGuardados.atiende).
+        if modo == .respaldo, !PedidosGuardados.shared.esperaSiONo, VozFluidaReglas.especular(texto: texto, ultimoCambio: ultimoCambio, ahora: Date(), yaPedido: especTexto) { especular(texto) }
     }
 
     /// Paciente: Alma piensa lo que Juan dijo y el micrófono sigue. Si es Juan de verdad (VozFluidaReglas.retoma: la misma

@@ -872,6 +872,7 @@ jobs:
           grep -q 'guard let p = R.proximo(lista, yo: yo, ahora: Date()) else' Alma/PedidosGuardados.swift \
             || { echo "::error file=Alma/PedidosGuardados.swift::Solo sale lo que tiene el sí de la persona (PedidosGuardadosReglas.proximo)."; exit 1; }
           for f in Alma/ClaudioLocal.swift Alma/ModoCalle.swift; do
+            grep -q 'PedidosGuardados.shared.atiende(' "$f" || { echo "::error file=$f::Lo que se contesta a «¿Los mando?» pasa por PedidosGuardados.atiende antes de ir al Hub: un «sí» suelto allá confirmaría otro borrador."; exit 1; }
             grep -q 'AccionesLocales.shared.atender(' "$f" && grep -q 'pedido' "$f" || { echo "::error file=$f::Sin internet, lo que se pide pasa por AccionesLocales.atender (lo hace o lo guarda)."; exit 1; }
           done
           xcrun swiftc Alma/PedidosGuardadosReglas.swift Pruebas/PedidosGuardados/main.swift -o /tmp/pedidos-guardados

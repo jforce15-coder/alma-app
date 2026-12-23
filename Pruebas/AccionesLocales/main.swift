@@ -16,13 +16,15 @@ guard let json = FileManager.default.contents(atPath: "Alma/acciones-locales.jso
 func clave(_ e: R.Entendido) -> String {
     switch e {
     case .guardar: return "guardar"
-    case .decir(let t): return t == R.faltaTiempo ? "falta tiempo" : "charla"
+    case .decir(let t): return [R.faltaTiempo: "falta tiempo", R.suelta: "suelta", R.noEntendi: "corto"][t] ?? "charla"
     case .hacer(let a):
         switch a {
         case .hora: return "hora"
         case .fecha: return "fecha"
         case .queHago: return "que hago"
         case .queGuarde: return "que guarde"
+        case .mandarGuardados: return "mandar guardados"
+        case .borrarGuardados: return "borrar guardados"
         case .temporizadorPoner(let s, let n): return "poner \(s)" + (n.isEmpty ? "" : " " + n)
         case .temporizadorVer: return "ver"
         case .temporizadorQuitar(let c): return "quitar" + (c.isEmpty ? "" : " " + c)
@@ -57,6 +59,13 @@ let si: [(String, String)] = [
     ("Léeme mis pedidos guardados", "que guarde"),
     ("What did you save?", "que guarde"),
     ("O que você guardou?", "que guarde"),
+    ("Manda lo guardado", "mandar guardados"), ("Mándame los pedidos guardados", "mandar guardados"), ("Send the saved requests", "mandar guardados"), ("Manda os pedidos guardados", "mandar guardados"),
+    ("Borra lo guardado", "borrar guardados"), ("Borra lo que guardaste", "borrar guardados"), ("Delete my saved requests", "borrar guardados"),
+    // Una respuesta suelta contesta a algo de antes: no se guarda (mandada después, confirmaría lo que hubiera pendiente)
+    ("Sí", "suelta"), ("Sí, mándalo", "suelta"), ("Mándalo", "suelta"), ("Dale", "suelta"), ("Hazlo", "suelta"), ("La B", "suelta"), ("La segunda", "suelta"), ("Opción 2", "suelta"), ("Ajá", "suelta"),
+    ("Cancela", "suelta"), ("No", "suelta"), ("Sí, claro", "suelta"), ("La que recomiendas", "suelta"), ("Yes, send it", "suelta"), ("Pode mandar", "suelta"), ("Está bien", "suelta"),
+    // Ni el ruido ni una palabra sola: no llenan los 20 lugares
+    ("Mmm", "corto"), ("Eh, este", "corto"), ("Para", "corto"), ("Sigue", "corto"), ("Stop", "corto"), ("Y la", "corto"),
     ("Pon un temporizador de 10 minutos", "poner 600"),
     ("Oye Alma, ¿me puedes poner un temporizador de diez minutos para la pasta?", "poner 600 pasta"),
     ("Pon un temporizador para la pasta de 10 minutos", "poner 600 pasta"),
@@ -150,7 +159,7 @@ let no: [String] = [
     "Pon un temporizador a las 5", "Pon un temporizador de 1.500 segundos", "Pon un temporizador de 5 minutos 5 minutos", "Pon un temporizador de diez",
     "Prende la luz", "Prende la luz de la sala", "Compra una linterna", "Se rompió la cámara", "La cámara de la entrada no funciona", "Abre la puerta",
     "Pon una canción de cumpleaños para Flor", "Para mañana compra música", "¿Cómo pongo un temporizador?", "Guíame a casa", "Cuál es el siguiente paso del proyecto",
-    "Para", "Sigue", "Stop",
+    "Sí le digo a Flor que venga", "No hay jabón en el 201",
     // Pedidos de siempre
     "Escríbele a Flor que ya voy", "Llama a Recepción", "Anota que falta jabón en el 201", "Borra la reserva", "Send a message to Flor", "Manda un WhatsApp al equipo",
 ]
@@ -160,10 +169,14 @@ revisa(r.entender("   ") == .guardar && r.entender("") == .guardar, "vacío: no 
 // MARK: - «¿Los mando?»
 
 let sobre: [(String, String)] = [
-    ("Sí", "mandar"), ("Sí, por favor", "mandar"), ("Claro que sí", "mandar"), ("Sí, mándalos", "mandar"), ("Yes, send them", "mandar"), ("Sim", "mandar"), ("Pode mandar", "mandar"),
+    ("Sí", "mandar"), ("Sí, claro", "mandar"), ("Sí, dale", "mandar"), ("Claro, mándalos", "mandar"), ("Sí, por favor, mándalos", "mandar"), ("Bueno, sí", "mandar"), ("Ok, sí", "mandar"), ("Hazlo", "mandar"),
+    ("Sí, por favor", "mandar"), ("Claro que sí", "mandar"), ("Sí, mándalos todos ya", "mandar"), ("Eh, sí", "mandar"), ("Por supuesto que sí", "mandar"), ("Yes, send them", "mandar"), ("Sim", "mandar"), ("Pode mandar", "mandar"),
     ("No", "dejar"), ("No, gracias", "dejar"), ("Todavía no", "dejar"), ("Ahora no", "dejar"), ("No los mandes", "dejar"), ("No los borres", "dejar"), ("Déjalos guardados", "dejar"), ("Not yet", "dejar"), ("Ainda não", "dejar"),
     ("Bórralos", "borrar"), ("No, bórralos", "borrar"), ("Delete them", "borrar"), ("Apaga tudo", "borrar"),
-    ("Manda solo el primero", "otra"), ("Sí, pero cambia la hora", "otra"), ("¿Qué hora es?", "otra"), ("No sé", "otra"), ("Gracias", "otra"), ("Borra la reserva", "otra"),
+    // Suena a sí o a no, pero no está claro: se pregunta otra vez, nunca va al Hub
+    ("Sí, pero cambia la hora", "dudosa"), ("Sí, menos el primero", "dudosa"), ("Mándalos todos menos el último", "dudosa"), ("Manda solo el primero", "dudosa"), ("No, sí", "dudosa"), ("No sé", "dudosa"), ("Ajá", "dudosa"),
+    ("Gracias", "dudosa"), ("Cancela", "dudosa"), ("La B", "dudosa"), ("El primero", "dudosa"), ("Creo que sí", "dudosa"), ("Pero no todos", "dudosa"),
+    ("¿Qué hora es?", "otra"), ("Borra la reserva", "otra"), ("Escríbele a Flor que ya voy", "otra"), ("Anota que falta jabón en el 201", "otra"),
 ]
 for (f, k) in sobre { let c = r.sobreGuardados(f).rawValue; revisa(c == k, "a «¿Los mando?», «\(f)» → \(k)" + (c == k ? "" : " (dio: \(c))")) }
 
@@ -178,10 +191,16 @@ for (i, g) in r.datos.reglas.enumerated() {
     revisa(mal(R(d)), "sin la regla «\(g.accion)» algo cae")
 }
 for i in r.datos.charla.indices { var d = r.datos; d.charla.remove(at: i); revisa(mal(R(d)), "sin la cortesía \(i + 1) algo cae") }
-for q in ["mandar", "dejar", "borrar"] { var d = r.datos; d.guardados[q] = []; revisa(mal(R(d)), "sin «\(q)» algo cae") }
+for q in ["dejar", "borrar"] { var d = r.datos; d.guardados[q] = []; revisa(mal(R(d)), "sin «\(q)» algo cae") }
 do {
     var d = r.datos; d.prohibido_en_nombre = []; d.max_palabras_nombre = 50
     revisa(mal(R(d)), "sin cuidar el nombre del temporizador, dos cosas a la vez pasarían")
+    d = r.datos; d.respuestas.si = []; revisa(mal(R(d)), "sin las palabras de sí algo cae")
+    d = r.datos; d.respuestas.no = []; revisa(mal(R(d)), "sin las palabras de no algo cae")
+    d = r.datos; d.respuestas.quizas = []; revisa(mal(R(d)), "sin los quizás algo cae")
+    d = r.datos; d.respuestas.relleno = []; revisa(mal(R(d)), "sin el relleno algo cae")
+    d = r.datos; d.respuestas.opciones = []; revisa(mal(R(d)), "sin «la B» algo cae")
+    d = r.datos; d.respuestas.ruido = []; revisa(mal(R(d)), "sin el ruido algo cae")
     d = r.datos; d.y_media = []; revisa(mal(R(d)), "sin «y media» algo cae")
     d = r.datos; d.duraciones_fijas = [:]; revisa(mal(R(d)), "sin «media hora» algo cae")
     d = r.datos; d.unir_duracion = []; revisa(mal(R(d)), "sin unir «2 minutos y 30 segundos» algo cae")
@@ -189,7 +208,7 @@ do {
     d = r.datos; d.quitar_despues = []; revisa(mal(R(d)), "sin quitar «por favor» algo cae")
 }
 // Una regla mal escrita no coincide con nada en silencio: se ve aquí.
-for f in r.datos.reglas.flatMap({ $0.frases }) + r.datos.charla.flatMap({ $0.frases }) + r.datos.guardados.values.flatMap({ $0 }) where (try? NSRegularExpression(pattern: f)) == nil {
+for f in r.datos.reglas.flatMap({ $0.frases }) + r.datos.charla.flatMap({ $0.frases }) + r.datos.guardados.values.flatMap({ $0 }) + r.datos.respuestas.opciones where (try? NSRegularExpression(pattern: f)) == nil {
     revisa(false, "la regla «\(f)» no es una expresión válida")
 }
 revisa(R(json: Data("{}".utf8)) == nil, "un archivo de reglas roto no se usa (todo se guarda)")

@@ -26,6 +26,12 @@ final class AccionesLocales {
         }
     }
 
+    /// Ya había salido y se fue la señal, y Alma ya habló: se guarda sin decir nada. nil: no era un pedido (un «sí» suelto, ruido).
+    func guardarCallado(_ t: String, id: String) -> String? {
+        guard reglas.map({ $0.entender(t) == .guardar }) ?? true else { return nil }
+        return PedidosGuardados.shared.guardar(t, id: id, intentado: true)
+    }
+
     private func hacer(_ a: R.Accion, _ dado: @escaping (String) -> Void) {
         // Nunca en silencio: si algo no contesta (Spotify dormido), lo dice; y una sola respuesta.
         var contesto = false
@@ -36,6 +42,8 @@ final class AccionesLocales {
         case .fecha: listo(R.fraseFecha(Date(), .current))
         case .queHago: listo(R.queHago)
         case .queGuarde: listo(PedidosGuardados.shared.queGuarde)
+        // Con algo guardado los atiende antes PedidosGuardados.atiende: aquí solo llega si no hay nada.
+        case .mandarGuardados, .borrarGuardados: listo(PedidosGuardadosReglas.queGuarde([], ahora: Date(), .current))
         case .temporizadorPoner(let s, let n): temporizador(["accion": "poner", "segundos": s, "nombre": n], puesto: true, listo)
         case .temporizadorVer: temporizador(["accion": "ver"], puesto: false, listo)
         case .temporizadorQuitar(let c): temporizador(["accion": "cancelar", "cual": c], puesto: false, listo)

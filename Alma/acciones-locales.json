@@ -22,6 +22,18 @@
   "unir_duracion": ["y", "e", "and", "con", "com"],
   "y_media": ["y media", "y medio", "e meia", "e meio", "and a half"],
   "reglas": [
+    { "accion": "mandar_guardados", "frases": [
+      "(?:manda|mandame|envia|enviame) (?:todo )?(?:lo|los|los pedidos|mis pedidos|los que estan|lo que esta|lo que quedo|lo que tienes) guardad(?:o|os)",
+      "(?:manda|envia) lo que guardaste",
+      "send (?:the |my |all )?saved (?:requests|orders|ones)", "send what you saved",
+      "(?:manda|envia) (?:o que (?:voce )?guardou|os pedidos guardados)"
+    ] },
+    { "accion": "borrar_guardados", "frases": [
+      "(?:borra|borrame|elimina|quita) (?:todo )?(?:lo|los|los pedidos|mis pedidos|los que estan|lo que esta|lo que quedo|lo que tienes) guardad(?:o|os)",
+      "(?:borra|elimina) lo que guardaste",
+      "delete (?:the |my |all )?saved (?:requests|orders|ones)", "delete what you saved",
+      "(?:apaga|apague) (?:o que (?:voce )?guardou|os pedidos guardados)"
+    ] },
     { "accion": "hora", "frases": [
       "(?:dime )?que horas? (?:es|son)", "dime la hora", "(?:tell me )?what time is it", "tell me the time", "whats the time", "(?:me diz )?que horas sao", "(?:me )?diz a hora"
     ] },
@@ -84,6 +96,14 @@
       "(?:resume|continue|keep) (?:the )?(?:navigation|directions|route|guide)", "whats the next (?:turn|step of the route)", "(?:continua|continue|continuar) a (?:navegacao|rota|guia)", "quanto falta para chegar"
     ] }
   ],
+  "respuestas": {
+    "si": ["si", "sip", "claro", "dale", "mandalos", "mandalo", "mandalas", "envialos", "envialo", "envialas", "hazlo", "ok", "okay", "vale", "adelante", "confirmo", "procede", "manda", "mandar", "yes", "yeah", "yep", "sure", "send", "ahead", "sim", "mande", "mandem", "envia", "envie"],
+    "relleno": ["bueno", "pues", "por", "favor", "porfa", "porfavor", "please", "ya", "ahora", "ahorita", "todos", "todo", "todas", "all", "them", "it", "the", "los", "lo", "las", "guardados", "guardado", "pedidos", "alma", "oye", "gracias", "que", "supuesto", "of", "course", "go", "eh", "este", "a", "ver", "now", "eles", "tudo", "os", "agora", "obrigado", "obrigada", "entonces", "de", "una", "vez", "thanks", "pode"],
+    "quizas": ["aja", "uhum", "listo", "perfecto", "correcto", "exacto", "gracias", "bien"],
+    "no": ["no", "nao", "not", "dont", "nope", "pero", "menos", "but", "except", "cancela", "cancelalo", "cancelar", "cancel", "espera", "todavia", "aun", "ainda", "nunca", "tampoco", "mejor"],
+    "opciones": ["(?:la |el |lo )?(?:opcion |numero |letra |option |number )?(?:[a-e]|[1-9]|uno|dos|tres|primer[ao]?|segund[ao]|tercer[ao]?|ultim[ao]|first|second|third|last)(?: one| opcion)?", "(?:la |lo )?que (?:tu )?recomiend(?:as|es)", "es[ae]|ese mismo|esa misma|asi esta bien|esta bien|(?:un )?(?:momento|momentito|segundo)"],
+    "ruido": ["mmm", "mm", "ah", "uh", "um", "oh", "ay", "y", "e", "o", "hmm", "hm", "ja", "jaja"]
+  },
   "charla": [
     { "frases": ["hola", "alo", "me (?:oyes|escuchas)", "estas ahi", "sigues ahi", "hello", "hi", "are you there", "can you hear me", "oi", "ola", "voce esta ai", "esta me ouvindo"], "respuesta": "Aquí estoy." },
     { "frases": ["ok", "okay", "vale", "listo", "bien", "muy bien", "perfecto", "de acuerdo", "great", "got it", "esta bem", "beleza"], "respuesta": "Aquí sigo." },
@@ -91,7 +111,6 @@
   ],
   "guardados": {
     "borrar": ["(?:no |si )?(?:borralos|borralo|borra todo|borra todos|borralos todos|eliminalos|eliminalo)", "(?:no |yes )?delete (?:them|it|all)(?: all)?", "(?:nao |sim )?(?:apaga|apague) (?:tudo|todos|eles)"],
-    "dejar": ["no", "ahora no", "not now", "agora nao", "no no", "todavia no", "aun no", "no los mandes", "no lo mandes", "no los borres", "no lo borres", "(?:no )?(?:dejalos|dejalo)(?: (?:guardados|guardado|ahi|asi))?", "(?:no )?(?:guardalos|guardalo)", "despues", "luego", "mas tarde", "not yet", "later", "no keep them", "keep them", "dont send them", "nao", "ainda nao", "deixa guardado", "depois"],
-    "mandar": ["si", "si si", "claro", "claro que si", "dale", "(?:si )?(?:mandalos|mandalo|envialos|envialo|manda todo|mandalos todos)", "ok mandalos", "ok", "yes", "yeah", "sure", "(?:yes )?send (?:them|it)(?: all)?", "go ahead", "sim", "(?:sim )?(?:mandar|manda|mande|envia|envie)"]
+    "dejar": ["no", "ahora no", "not now", "agora nao", "no no", "todavia no", "aun no", "no los mandes", "no lo mandes", "no los borres", "no lo borres", "(?:no )?(?:dejalos|dejalo)(?: (?:guardados|guardado|ahi|asi))?", "(?:no )?(?:guardalos|guardalo)", "despues", "luego", "mas tarde", "not yet", "later", "no keep them", "keep them", "dont send them", "nao", "ainda nao", "deixa guardado", "depois"]
   }
 }

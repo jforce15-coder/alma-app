@@ -11,7 +11,7 @@ import Foundation
 struct AccionesLocalesReglas {
 
     enum Accion: Equatable {
-        case hora, fecha, queHago, queGuarde
+        case hora, fecha, queHago, queGuarde, mandarGuardados, borrarGuardados
         case temporizadorPoner(segundos: Int, nombre: String), temporizadorVer, temporizadorQuitar(cual: String)
         case linterna(Bool), camara
         case musicaParar, musicaSeguir, musicaSiguiente
@@ -26,13 +26,15 @@ struct AccionesLocalesReglas {
         case guardar
     }
 
-    /// Lo que contestó a «¿Los mando?».
-    enum SobreGuardados: String { case mandar, dejar, borrar, otra }
+    /// Lo que contestó a «¿Los mando?». dudosa: suena a sí o a no, pero no está claro; se le pregunta otra vez y nunca va al
+    /// Hub (un «sí» suelto ahí confirmaría el borrador que haya pendiente, a un huésped).
+    enum SobreGuardados: String { case mandar, dejar, borrar, dudosa, otra }
 
     // MARK: - Los datos (acciones-locales.json)
 
     struct Datos: Codable {
         struct Regla: Codable { var accion: String; var frases: [String] }
+        struct Respuestas: Codable { var si, relleno, quizas, no, opciones, ruido: [String] }
         struct Charla: Codable { var frases: [String]; var respuesta: String }
         var version: Int
         var quitar_antes: [String]
@@ -45,6 +47,7 @@ struct AccionesLocalesReglas {
         var unir_duracion: [String]
         var y_media: [String]
         var reglas: [Regla]
+        var respuestas: Respuestas
         var charla: [Charla]
         var guardados: [String: [String]]
     }
@@ -73,13 +76,35 @@ struct AccionesLocalesReglas {
             }
         }
         for c in datos.charla where c.frases.contains(where: { Self.entera($0, t) != nil }) { return .decir(c.respuesta) }
+        if esSuelta(dicho) { return .decir(Self.suelta) }
+        // Una palabra o puro ruido no es un pedido: no llena los lugares.
+        let q = datos.respuestas, vacias = q.relleno + q.ruido
+        if t.split(separator: " ").filter({ !vacias.contains(String($0)) }).count < 2 { return .decir(Self.noEntendi) }
         return .guardar
     }
 
+    static let suelta = "Eso contestaba a algo de antes; dímelo cuando vuelva la señal."
+    static let noEntendi = "No te entendí. Dímelo completo y lo guardo."
+
+    /// ¿Es solo una respuesta («sí», «mándalo», «la B», «ajá», «cancela», «no»)? Contesta a algo que ya no se sabe qué es.
+    func esSuelta(_ dicho: String) -> Bool {
+        let crudo = Self.normalizar(dicho), w = crudo.split(separator: " ").map(String.init), q = datos.respuestas
+        let suenan = q.si + q.no + q.quizas
+        if !w.isEmpty, w.allSatisfy({ suenan.contains($0) || q.relleno.contains($0) || q.ruido.contains($0) }), w.contains(where: { suenan.contains($0) }) { return true }
+        let t = pelar(crudo)
+        return q.opciones.contains { Self.entera($0, t) != nil }
+    }
+
     func sobreGuardados(_ dicho: String) -> SobreGuardados {
-        let t = pelar(Self.normalizar(dicho))
-        for q in [SobreGuardados.borrar, .dejar, .mandar] where (datos.guardados[q.rawValue] ?? []).contains(where: { Self.entera($0, t) != nil }) { return q }
-        return .otra
+        let crudo = Self.normalizar(dicho), t = pelar(crudo), r = datos.respuestas
+        for q in [SobreGuardados.borrar, .dejar] where (datos.guardados[q.rawValue] ?? []).contains(where: { Self.entera($0, t) != nil }) { return q }
+        // Un sí en cualquier combinación («sí, por favor, mándalos»): todas sus palabras son de sí o de relleno. Con un «no»,
+        // un «pero», un «menos» o cualquier otra cosa, ya no.
+        let w = crudo.split(separator: " ").map(String.init).filter { !r.ruido.contains($0) }
+        if w.contains(where: { r.si.contains($0) }), w.allSatisfy({ r.si.contains($0) || r.relleno.contains($0) }) { return .mandar }
+        let suena = { (x: String) in r.si.contains(x) || r.no.contains(x) || r.quizas.contains(x) }
+        let primera = w.first { !r.relleno.contains($0) } ?? ""
+        return esSuelta(dicho) || suena(primera) || (w.count <= 4 && w.contains(where: suena)) ? .dudosa : .otra
     }
 
     /// nil: la frase coincidió pero no es segura (el tiempo no se entiende, el nombre trae otra cosa): se sigue buscando.
@@ -89,6 +114,8 @@ struct AccionesLocalesReglas {
         case "fecha": return .hacer(.fecha)
         case "que_hago": return .hacer(.queHago)
         case "que_guarde": return .hacer(.queGuarde)
+        case "mandar_guardados": return .hacer(.mandarGuardados)
+        case "borrar_guardados": return .hacer(.borrarGuardados)
         case "temporizador_poner":
             guard let s = segundos(m["dur"] ?? ""), let n = nombre(m["nombre"]) else { return nil }
             return .hacer(.temporizadorPoner(segundos: s, nombre: n))
