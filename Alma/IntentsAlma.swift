@@ -8,6 +8,7 @@ import UIKit
 ///   en corto lo que contestó.
 /// · «Nuevo centro»: el centro del estabilizador donde mira ahora la pantalla (EstabilizadorServicio, CentroReglas.swift).
 /// · «Abrir la Cámara de Alma»: abre la app en su Cámara (AccionRapida.swift), como alma://camara.
+/// · «Grabar un Moment»: abre la Cámara en Moments y graba al instante, como un toque: 5 s solos (AccionRapida.swift).
 /// · «Modo Alice»: abre la app y enciende el Modo Alice (AccionRapida.swift), como alma://alice. Para el botón de Acción.
 /// Con el Modo calle encendido Siri no lee nada en voz alta (su voz es otra, de hombre en el teléfono de Juan): el diálogo
 /// queda vacío y, si hay respuesta, la dice el Modo calle con la voz de Alma.
@@ -123,6 +124,21 @@ struct AbrirCamaraAlma: AppIntent {
     }
 }
 
+/// Grabar un Moment al instante (Camino › Capture a moment, Juan 22-dic-2026): Siri («Graba un Moment con Alma»), la app
+/// Atajos y el Botón de Acción. Abre la Cámara en Moments y graba sola como un toque: 5 s en cámara lenta; luego se escoge el
+/// tramo como siempre. Lo mismo que alma://camara?tipo=moments&grabar=1 (AccionRapida.swift).
+struct GrabarMomentAlma: AppIntent {
+    static var title: LocalizedStringResource = "Grabar un Moment"
+    static var description = IntentDescription("Abre la Cámara de Alma y graba un Moment al instante: 5 segundos en cámara lenta.")
+    static var openAppWhenRun: Bool = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AccionRapida.pedir(.moment)
+        return .result()
+    }
+}
+
 /// El Modo Alice desde el botón de Acción del iPhone (Juan, 14-dic-2026: «cuando lo apachemos se activa el modo Alice»):
 /// se elige en Ajustes › Botón de Acción › Atajo › Alma › «Modo Alice»; también Siri («Traduce con Alma») y la app Atajos.
 /// Abre lo mismo que alma://alice (AccionRapida.swift): la pantalla del Modo Alice, que lo enciende al aparecer
@@ -157,6 +173,9 @@ struct AtajosDeAlma: AppShortcutsProvider {
         AppShortcut(intent: AbrirCamaraAlma(),
                     phrases: ["Cámara de \(.applicationName)", "Abre la cámara de \(.applicationName)", "Abrir la cámara de \(.applicationName)"],
                     shortTitle: "Cámara de Alma", systemImageName: "camera")
+        AppShortcut(intent: GrabarMomentAlma(),
+                    phrases: ["Graba un Moment con \(.applicationName)", "Moment de \(.applicationName)", "\(.applicationName) graba un Moment"],
+                    shortTitle: "Grabar un Moment", systemImageName: "camera.aperture")
         AppShortcut(intent: ModoAliceAlma(),
                     phrases: ["Traduce con \(.applicationName)", "Modo Alice de \(.applicationName)", "Activa el modo Alice de \(.applicationName)", "\(.applicationName) traduce"],
                     shortTitle: "Modo Alice", systemImageName: "translate")

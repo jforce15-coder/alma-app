@@ -171,6 +171,11 @@ targets:
             UIApplicationShortcutItemTitle: Cámara
             UIApplicationShortcutItemSubtitle: Fotos, videos y Moments
             UIApplicationShortcutItemIconSymbolName: camera
+          # Grabar un Moment al instante (Camino › Capture a moment, Juan 22-dic-2026): AccionRapidaReglas.tipoMoment.
+          - UIApplicationShortcutItemType: com.spacioam.alma.moment
+            UIApplicationShortcutItemTitle: Grabar un Moment
+            UIApplicationShortcutItemSubtitle: 5 s en cámara lenta
+            UIApplicationShortcutItemIconSymbolName: camera.aperture
         # Archivos para Alma (Hub, Juan 18-nov-2026): la app sale en «Compartir» y «Abrir en…» de un PDF, Word, Excel, CSV,
         # texto, foto o audio; el archivo queda cargado en el chat del inicio (ArchivosEntrada.swift). iOS pasa una copia.
         CFBundleDocumentTypes:

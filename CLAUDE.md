@@ -9,6 +9,9 @@ docs/PIRAMIDE.md de Hub-Spacioam (si no está en la sesión, en GitHub: jforce15
 
 - Cada PR se compila y prueba en una Mac de GitHub (`.github/workflows/testflight.yml`); al unir sube a TestFlight. La lógica
   va en `Alma/<Algo>Reglas.swift` con su prueba `Pruebas/<Algo>/main.swift` y su paso «Probar …» en `testflight.yml`.
+- **Piezas compartidas del Hub** (`PiezasTokens.swift`, `RocaTokens.swift`; Decisión 136 del Hub): la compilación las genera sola
+  desde el main del Hub (`.github/piezas-del-hub.sh`, paso «Traer las piezas del Hub»); la copia del repo es el respaldo. Nunca
+  las edites a mano: para dejar la copia al día, corre `bash .github/piezas-del-hub.sh` y súbela en tu PR.
 - **Herramientas de la sesión** (`.claude/`): `/checkpoint` al empezar, antes de un cambio grande y al terminar (estado al
   registro de proyectos del Hub); el agente `planificador` antes de construir algo con niebla o grande; `revisor-seguridad`
   si tocas llaves, la sesión, permisos o lo que se manda al Hub; `actualizador-docs` si cambia una función o un concepto;

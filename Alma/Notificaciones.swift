@@ -24,10 +24,11 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
     /// Registra la categoría con el botón «Abrir» (sale al expandir la notificación): lleva al mismo lugar que tocarla.
     func registrarCategorias() {
         let abrir = UNNotificationAction(identifier: "alma.abrir", title: "Abrir", options: [.foreground])
-        UNUserNotificationCenter.current().setNotificationCategories([
-            UNNotificationCategory(identifier: "alma.aviso", actions: [abrir], intentIdentifiers: [],
-                                   hiddenPreviewsBodyPlaceholder: AjustesNotif.generico, options: []),
-            OrdenarRitmo.categoria()])   // los avisos del Ritmo de Ordenar: Ordenar · Mañana (OrdenarRitmo.swift)
+        // Una por tipo: si iOS tapa el texto con el teléfono bloqueado, al menos dice de qué es (Juan, 22-dic-2026; Hub Decisión 150).
+        let tipos: [TipoNotif?] = [nil, .urgentes, .huespedes, .equipo, .socios, .pendientes]
+        let avisos = tipos.map { UNNotificationCategory(identifier: AjustesNotif.categoria($0), actions: [abrir], intentIdentifiers: [],
+                                                        hiddenPreviewsBodyPlaceholder: AjustesNotif.generico($0), options: []) }
+        UNUserNotificationCenter.current().setNotificationCategories(Set(avisos + [OrdenarRitmo.categoria()]))   // los avisos del Ritmo de Ordenar: Ordenar · Mañana (OrdenarRitmo.swift)
     }
 
     /// `titulo` y `lineas` (del Hub, vozAvisos): lo que terminó en segundo plano llega con la respuesta, no solo el aviso
@@ -39,7 +40,7 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
     /// Sin tipo (los avisos propios de la app, como la pausa del Modo calle), como antes.
     /// `siNoEsta` (avisos del Hub, Ticket #28): si una con el mismo id ya está en el centro (la trajo el push), no se arma otra.
     /// `orbita` (Hub #583 T1.3): el id del anillo o del tema del que habla; al tocarla se abre el chat con ese id.
-    /// `abrir` (Juan, 27-nov-2026; Hub avisoAbrir_): a dónde lleva al tocarla (la conversación, la tarjeta o su renglón).
+    /// `abrir` (Juan, 27-nov-2026; Hub avisoAbrir_): a dónde lleva al tocarla (la conversación, la tarjeta o el aviso en su ventanita).
     func mostrar(id: String, texto: String, titulo: String = "", lineas: [String] = [], seDice: Bool = false, tipo: String? = nil, siNoEsta: Bool = false, orbita: String? = nil,
                  abrir: [String: Any]? = nil) {
         guard !texto.isEmpty else { return }
@@ -59,7 +60,18 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
             n.categoryIdentifier = "alma.aviso"; n.userInfo = ["id": id, "seDice": seDice]
             if let o = NotifPush.idOrbita(orbita) { n.userInfo["orbita"] = o; n.userInfo["titulo"] = titulo }
             if let ab = abrir, let t = ab["t"] as? String, let i = ab["id"] as? String { n.userInfo["abrir"] = ["t": t, "id": i]; n.userInfo["titulo"] = titulo }
-            if let clase, let plan { self.publicar(n, id: id, plan: plan, tipo: clase); return }
+            n.userInfo["previo"] = NotifPush.paraVer(titulo: titulo, texto: texto, lineas: lineas)
+            if let clase, let plan {
+                guard AjustesNotif.leer()[clase]?.vista == .desbloqueado else { self.publicar(n, id: id, plan: plan, tipo: clase); return }
+                UNUserNotificationCenter.current().getNotificationSettings { s in
+                    DispatchQueue.main.async {
+                        var final = plan
+                        if AjustesNotif.tapar(soloDesbloqueado: true, muestraSiempre: s.showPreviewsSetting == .always) { final.contenido = .generico }
+                        self.publicar(n, id: id, plan: final, tipo: clase)
+                    }
+                }
+                return
+            }
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: n, trigger: nil))
         }
         conPermiso {
@@ -74,9 +86,10 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
 
     /// Tocar la notificación (Juan, 27-nov-2026: «nos debe llevar directamente a la conversación o al ítem que se está
     /// notificando para tomar acción»; Hub #583 T1.3): a donde dice el aviso (NotifPush.destino): la conversación del huésped,
-    /// la tarjeta en Pendientes, el chat del pedido o su renglón en Notificaciones. Push o local, igual (ContentView la toma).
+    /// la tarjeta en Pendientes o el aviso mismo en su ventanita. Push o local, igual (ContentView la toma).
     /// Con la app cerrada iOS la entrega al abrir: por eso queda guardada en `porAbrir` hasta que la pantalla la tome.
-    static var porAbrir: (destino: NotifPush.Destino, texto: String)?
+    /// `previo`: lo que decía la notificación, para verlo en el mismo toque (Hub Decisión 150).
+    static var porAbrir: (destino: NotifPush.Destino, texto: String, previo: NotifPush.Previo?)?
     func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse, withCompletionHandler fin: @escaping () -> Void) {
         let u = r.notification.request.content.userInfo
         // Tocaron la alarma de la cocción: ya se enteró; al abrir la app no vuelve a sonar (CoccionJoule.swift).
@@ -97,8 +110,11 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
         if r.actionIdentifier != UNNotificationDismissActionIdentifier, let d = NotifPush.destino(u) {
             let titulo = NotifPush.datos(u)?.titulo ?? (u["titulo"] as? String ?? "")
             let texto = NotifPush.pregunta(titulo: titulo)
+            let previo = NotifPush.previo(u)
+            let id = NotifPush.idAviso(u)
             DispatchQueue.main.async {
-                Notificaciones.porAbrir = (d, texto)
+                ModoCalle.shared.revisarAviso(id)   // mientras lo revisa, los avisos hablados esperan
+                Notificaciones.porAbrir = (d, texto, previo)
                 NotificationCenter.default.post(name: .abrirChatOrbita, object: nil)
             }
         }
