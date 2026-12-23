@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "quitar_antes": ["oye alma", "hey alma", "ok alma", "hola alma", "alma", "oye", "por favor", "porfa", "porfavor", "please", "me puedes", "puedes", "podrias", "me podrias", "can you", "could you", "voce pode", "pode"],
+  "quitar_despues": ["por favor", "porfa", "porfavor", "please", "muchas gracias", "gracias", "thank you", "thanks", "obrigado", "obrigada", "alma", "ahora", "ahorita", "ya", "now", "agora"],
+  "prohibido_en_nombre": ["y", "e", "and", "o", "or", "ou", "luego", "despues", "then", "depois", "tambien", "also", "tambem", "no", "not", "dont", "nao", "sin", "sem", "without", "ni", "nem", "nunca", "never", "que", "that", "si", "if", "se", "pero", "but", "mas", "a", "en", "at", "em"],
+  "max_palabras_nombre": 4,
+  "numeros": {
+    "un": 1, "una": 1, "uno": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12, "trece": 13, "catorce": 14, "quince": 15, "dieciseis": 16, "diecisiete": 17, "dieciocho": 18, "diecinueve": 19, "veinte": 20, "veintiun": 21, "veintiuno": 21, "veintidos": 22, "veintitres": 23, "veinticuatro": 24, "veinticinco": 25, "veintiseis": 26, "veintisiete": 27, "veintiocho": 28, "veintinueve": 29, "treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60, "noventa": 90,
+    "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "ninety": 90,
+    "um": 1, "uma": 1, "dois": 2, "duas": 2, "quatro": 4, "sete": 7, "oito": 8, "nove": 9, "dez": 10, "onze": 11, "doze": 12, "treze": 13, "quatorze": 14, "quinze": 15, "dezesseis": 16, "dezessete": 17, "dezoito": 18, "dezenove": 19, "vinte": 20, "trinta": 30, "quarenta": 40, "cinquenta": 50, "sessenta": 60
+  },
+  "unidades": {
+    "s": 1, "seg": 1, "segs": 1, "segundo": 1, "segundos": 1, "sec": 1, "secs": 1, "second": 1, "seconds": 1,
+    "min": 60, "mins": 60, "minuto": 60, "minutos": 60, "minute": 60, "minutes": 60,
+    "h": 3600, "hora": 3600, "horas": 3600, "hour": 3600, "hours": 3600
+  },
+  "duraciones_fijas": {
+    "media hora": 1800, "medio minuto": 30, "un cuarto de hora": 900, "cuarto de hora": 900, "tres cuartos de hora": 2700, "hora y media": 5400,
+    "half an hour": 1800, "half hour": 1800, "a quarter of an hour": 900, "half a minute": 30,
+    "meia hora": 1800, "meio minuto": 30, "hora e meia": 5400
+  },
+  "unir_duracion": ["y", "e", "and", "con", "com"],
+  "y_media": ["y media", "y medio", "e meia", "e meio", "and a half"],
+  "reglas": [
+    { "accion": "mandar_guardados", "frases": [
+      "(?:manda|mandame|envia|enviame) (?:todo )?(?:lo|los|los pedidos|mis pedidos|los que estan|lo que esta|lo que quedo|lo que tienes) guardad(?:o|os)",
+      "(?:manda|envia) lo que guardaste",
+      "send (?:the |my |all )?saved (?:requests|orders|ones)", "send what you saved",
+      "(?:manda|envia) (?:o que (?:voce )?guardou|os pedidos guardados)"
+    ] },
+    { "accion": "borrar_guardados", "frases": [
+      "(?:borra|borrame|elimina|quita) (?:todo )?(?:lo|los|los pedidos|mis pedidos|los que estan|lo que esta|lo que quedo|lo que tienes) guardad(?:o|os)",
+      "(?:borra|elimina) lo que guardaste",
+      "delete (?:the |my |all )?saved (?:requests|orders|ones)", "delete what you saved",
+      "(?:apaga|apague) (?:o que (?:voce )?guardou|os pedidos guardados)"
+    ] },
+    { "accion": "hora", "frases": [
+      "(?:dime )?que horas? (?:es|son)", "dime la hora", "(?:tell me )?what time is it", "tell me the time", "whats the time", "(?:me diz )?que horas sao", "(?:me )?diz a hora"
+    ] },
+    { "accion": "fecha", "frases": [
+      "(?:dime )?(?:que|cual) (?:dia|fecha) (?:es|estamos)(?: hoy)?", "que dia es hoy", "a que (?:dia|fecha) estamos", "cual es la fecha(?: de hoy)?", "dime la fecha(?: de hoy)?", "que fecha tenemos(?: hoy)?",
+      "what day is (?:it|today)(?: today)?", "whats (?:the|todays) date(?: today)?", "what is (?:the|todays) date(?: today)?", "que dia e hoje", "qual e a data(?: de hoje)?"
+    ] },
+    { "accion": "que_hago", "frases": [
+      "que (?:puedes|sabes) hacer(?: (?:sin (?:internet|senal|conexion|red)|asi))?", "que (?:funciona|sirve) sin (?:internet|senal|conexion|red)", "en que me puedes ayudar(?: sin (?:internet|senal|conexion|red))?",
+      "what can (?:you|i) do(?: (?:offline|without (?:internet|signal|a connection)))?", "what works offline", "o que (?:voce )?(?:pode|consegue) fazer(?: sem (?:internet|sinal|conexao))?", "o que funciona sem (?:internet|sinal)"
+    ] },
+    { "accion": "que_guarde", "frases": [
+      "que (?:me )?(?:guardaste|has guardado|tienes guardado|hay guardado|quedo guardado)", "que pedidos (?:guardaste|has guardado|tienes guardados|hay guardados)", "cuales? son (?:mis|los) pedidos guardados", "(?:dime|lee|leeme) (?:mis|los) pedidos guardados",
+      "what (?:did you save|have you saved|is saved)", "whats saved", "read (?:me )?(?:my|the) saved (?:requests|orders)", "o que (?:voce )?(?:guardou|salvou|tem guardado)", "quais sao (?:os )?(?:meus )?pedidos guardados"
+    ] },
+    { "accion": "temporizador_poner", "frases": [
+      "(?:pon|ponme|poner|ponerme|pones|inicia|iniciar|activa|crea|programa|empieza|quiero|necesito) (?:un |el )?(?:temporizador|timer) (?:de|por|para|a) (?<dur>.+?)(?: (?:para|de) (?:el |la |los |las |mi )?(?<nombre>.+))?",
+      "(?:pon|ponme|poner|ponerme|inicia|quiero|necesito) (?:un |el )?(?:temporizador|timer) (?:de|para) (?:el |la |los |las |mi )?(?<nombre>.+) (?:de|por) (?<dur>.+)",
+      "(?:un )?(?:temporizador|timer) (?:de|por|para) (?<dur>.+?)(?: (?:para|de) (?:el |la |los |las |mi )?(?<nombre>.+))?",
+      "(?:set|start|put|create)(?: me)? (?:a |the )?timer (?:for|of) (?<dur>.+?)(?: for (?:the |my )?(?<nombre>.+))?",
+      "(?:set|start|put|create)(?: me)? (?:a |an )?(?<dur>.+?) timer(?: for (?:the |my )?(?<nombre>.+))?",
+      "timer (?:for|of) (?<dur>.+?)(?: for (?:the |my )?(?<nombre>.+))?",
+      "(?:coloca|coloque|bota|poe|ponha|inicia|inicie|cria|crie|programa|quero) (?:um |o )?(?:temporizador|timer|cronometro) (?:de|por|para) (?<dur>.+?)(?: (?:para|de|pra) (?:o |a |os |as |meu |minha )?(?<nombre>.+))?"
+    ] },
+    { "accion": "temporizador_sin_tiempo", "frases": [
+      "(?:pon|ponme|poner|ponerme|pones|inicia|iniciar|activa|crea|programa|quiero|necesito) (?:un |el )?(?:temporizador|timer)", "(?:set|start|put|create)(?: me)? (?:a |the )?timer", "(?:coloca|coloque|bota|poe|ponha|inicia|inicie|cria|crie|quero) (?:um |o )?(?:temporizador|timer)"
+    ] },
+    { "accion": "temporizador_ver", "frases": [
+      "(?:cuanto|que) (?:le )?(?:falta|queda|faltan|quedan) (?:al|del|en el|a los|a mis|de los) (?:temporizador|temporizadores|timer)", "(?:que|cuantos|cuales) temporizadores (?:hay|tengo|tienes|estan)(?: (?:puestos|corriendo|activos))?", "como va(?:n)? (?:el|los) (?:temporizador|temporizadores|timer)",
+      "how (?:much time is|long is) left on (?:the|my) timer", "hows (?:the|my) timer", "what timers (?:are (?:on|running)|do i have)", "quanto (?:tempo )?falta (?:no|para o|do) (?:temporizador|timer)", "quais temporizadores (?:tem|tenho)"
+    ] },
+    { "accion": "temporizador_quitar", "frases": [
+      "(?:quita|quitar|quitame|cancela|cancelar|para|deten|borra|apaga) (?:el|mi|ese|este) (?:temporizador|timer)(?: (?:de|del|para) (?:el |la |los |las |mi )?(?<cual>.+))?", "(?:quita|quitar|quitame|cancela|cancelar|para|deten|borra|apaga) (?<todos>todos los) (?:temporizadores|timers)",
+      "(?:cancel|stop|remove|delete|turn off) (?:the|my) (?:(?<cual>.+) )?timer", "(?:cancel|stop|remove|delete|turn off) (?<todos>all(?: the| my)?) timers",
+      "(?:cancela|cancele|tira|tire|para|pare|desliga|desligue) (?:o|meu) (?:temporizador|timer)(?: (?:do|da|de) (?<cual>.+))?", "(?:cancela|cancele|tira|tire|para|pare|desliga|desligue) (?<todos>todos os) (?:temporizadores|timers)"
+    ] },
+    { "accion": "linterna_prender", "frases": [
+      "(?:prende|prender|prendeme|enciende|encender|enciendeme|pon|activa) (?:la )?(?:linterna|luz del (?:telefono|celular|movil))", "turn on (?:the |my )?(?:flashlight|torch)", "turn (?:the |my )?(?:flashlight|torch) on", "(?:flashlight|torch) on", "(?:liga|ligar|ligue|acende|acender|acenda) a lanterna"
+    ] },
+    { "accion": "linterna_apagar", "frases": [
+      "(?:apaga|apagar|apagame|quita|desactiva) (?:la )?(?:linterna|luz del (?:telefono|celular|movil))", "turn off (?:the |my )?(?:flashlight|torch)", "turn (?:the |my )?(?:flashlight|torch) off", "(?:flashlight|torch) off", "(?:desliga|desligar|desligue|apaga|apagar|apague) a lanterna"
+    ] },
+    { "accion": "camara", "frases": [
+      "(?:abre|abrir|abreme) (?:la |tu )?camara", "open (?:the |my )?camera", "(?:abre|abra|abrir) a camera"
+    ] },
+    { "accion": "musica_parar", "frases": [
+      "(?:para|parar|pausa|pausar|deten|detener|quita|quitar|apaga|apagar) (?:la )?(?:musica|cancion)", "pon (?:la )?(?:musica|cancion) en pausa", "(?:stop|pause|turn off) (?:the )?(?:music|song)", "turn (?:the )?music off", "(?:para|pare|parar|pausa|pause|pausar|desliga|desligue) a (?:musica|cancao)"
+    ] },
+    { "accion": "musica_seguir", "frases": [
+      "(?:sigue|seguir|continua|continuar|reanuda|reanudar|pon|poner) (?:con )?(?:la )?musica", "(?:que )?sigue la musica", "(?:resume|continue|unpause|play) (?:the |some )?music", "(?:continua|continue|continuar|retoma|retome|toca|toque) a musica"
+    ] },
+    { "accion": "musica_siguiente", "frases": [
+      "(?:pon |ponme |pasa a )?(?:la )?(?:siguiente|proxima|otra) (?:cancion|pista)", "(?:salta|saltar|saltate|pasa|pasar|cambia|cambiar) (?:de |la |esta |esa )?(?:cancion|pista)", "(?:play )?(?:the )?next (?:song|track)", "skip (?:the |this )?(?:song|track)", "(?:toca )?(?:a )?proxima musica", "(?:pula|pular|pule) (?:a |essa |esta )?musica"
+    ] },
+    { "accion": "guia_parar", "frases": [
+      "(?:para|parar|deten|detener|termina|terminar|cancela|cancelar|quita|quitar|apaga|apagar) (?:la )?(?:guia|navegacion|ruta)(?: (?:de camino|del camino))?", "(?:stop|end|cancel) (?:the )?(?:navigation|directions|route|guide)", "(?:para|pare|parar|cancela|cancele|encerra|encerre) a (?:navegacao|rota|guia)"
+    ] },
+    { "accion": "guia_seguir", "frases": [
+      "(?:sigue|seguir|continua|continuar) (?:con )?(?:la )?(?:guia|navegacion|ruta)(?: (?:de camino|del camino))?", "(?:que|como) sigue (?:en )?(?:el camino|la ruta)", "cual es el (?:siguiente|proximo) paso (?:del camino|de la ruta)", "cuanto falta para llegar",
+      "(?:resume|continue|keep) (?:the )?(?:navigation|directions|route|guide)", "whats the next (?:turn|step of the route)", "(?:continua|continue|continuar) a (?:navegacao|rota|guia)", "quanto falta para chegar"
+    ] }
+  ],
+  "respuestas": {
+    "si": ["si", "sip", "claro", "dale", "mandalos", "mandalo", "mandalas", "envialos", "envialo", "envialas", "hazlo", "ok", "okay", "vale", "adelante", "confirmo", "procede", "manda", "mandar", "yes", "yeah", "yep", "sure", "send", "ahead", "sim", "mande", "mandem", "envia", "envie"],
+    "relleno": ["bueno", "pues", "por", "favor", "porfa", "porfavor", "please", "ya", "ahora", "ahorita", "todos", "todo", "todas", "all", "them", "it", "the", "los", "lo", "las", "guardados", "guardado", "pedidos", "alma", "oye", "gracias", "que", "supuesto", "of", "course", "go", "eh", "este", "a", "ver", "now", "eles", "tudo", "os", "agora", "obrigado", "obrigada", "entonces", "de", "una", "vez", "thanks", "pode"],
+    "quizas": ["aja", "uhum", "listo", "perfecto", "correcto", "exacto", "gracias", "bien"],
+    "no": ["no", "nao", "not", "dont", "nope", "pero", "menos", "but", "except", "cancela", "cancelalo", "cancelar", "cancel", "espera", "todavia", "aun", "ainda", "nunca", "tampoco", "mejor"],
+    "parar": ["(?:no )?(?:para|paralo|paralos|parala|paralas|detente|detenlo|detenlos|deten eso|alto|stop|stop it|stop them|pare|para eso|para todo|ya no los mandes|ya no lo mandes)", "(?:no )?(?:espera|esperate|espera espera|espera un momento|cancela|cancelalo|cancelalos|cancelar|cancela todo|cancel|cancel it|cancel them|wait|espere|cancele)"],
+    "opciones": ["(?:la |el |lo )?(?:opcion |numero |letra |option |number )?(?:[a-e]|[1-9]|uno|dos|tres|primer[ao]?|segund[ao]|tercer[ao]?|ultim[ao]|first|second|third|last)(?: one| opcion)?", "(?:la |lo )?que (?:tu )?recomiend(?:as|es)", "es[ae]|ese mismo|esa misma|asi esta bien|esta bien|(?:un )?(?:momento|momentito|segundo)"],
+    "ruido": ["mmm", "mm", "ah", "uh", "um", "oh", "ay", "y", "e", "o", "hmm", "hm", "ja", "jaja"]
+  },
+  "charla": [
+    { "frases": ["hola", "alo", "me (?:oyes|escuchas)", "estas ahi", "sigues ahi", "hello", "hi", "are you there", "can you hear me", "oi", "ola", "voce esta ai", "esta me ouvindo"], "respuesta": "Aquí estoy." },
+    { "frases": ["ok", "okay", "vale", "listo", "bien", "muy bien", "perfecto", "de acuerdo", "great", "got it", "esta bem", "beleza"], "respuesta": "Aquí sigo." },
+    { "frases": ["adios", "chao", "hasta luego", "nos vemos", "bye", "goodbye", "bye bye", "tchau", "ate logo"], "respuesta": "Hasta luego, que te vaya bien." }
+  ],
+  "guardados": {
+    "borrar": ["(?:no |si )?(?:borralos|borralo|borra todo|borra todos|borralos todos|eliminalos|eliminalo)", "(?:no |yes )?delete (?:them|it|all)(?: all)?", "(?:nao |sim )?(?:apaga|apague) (?:tudo|todos|eles)"],
+    "dejar": ["no", "ahora no", "not now", "agora nao", "no no", "todavia no", "aun no", "no los mandes", "no lo mandes", "no los borres", "no lo borres", "(?:no )?(?:dejalos|dejalo)(?: (?:guardados|guardado|ahi|asi))?", "(?:no )?(?:guardalos|guardalo)", "despues", "luego", "mas tarde", "not yet", "later", "no keep them", "keep them", "dont send them", "nao", "ainda nao", "deixa guardado", "depois"]
+  }
+}

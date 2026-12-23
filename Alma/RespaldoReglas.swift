@@ -9,7 +9,8 @@ import Foundation
 ///   voz se corta sin internet o por segunda vez en 3 minutos (la primera se vuelve a abrir como siempre).
 /// · Sale sola: con la señal estable 20 s y en un silencio, Alma vuelve a su voz de ElevenLabs. Si no se pudo, espera 2 min
 ///   para intentarlo otra vez.
-/// · Sin internet, lo que Juan pide se guarda y se manda al volver la señal (máximo 5 pedidos, de los últimos 30 min).
+/// · Sin internet, Alma hace lo básico (AccionesLocalesReglas) y lo demás lo guarda; al volver la señal pregunta si lo manda
+///   (PedidosGuardadosReglas).
 enum RespaldoReglas {
 
     // MARK: - Cuándo entra
@@ -84,10 +85,7 @@ enum RespaldoReglas {
     /// El saludo normal y lo que dice si se cortó a media plática (sin explicar por qué).
     static let saludo = "Hola, aquí estoy. ¿En qué te ayudo?"
     static let fraseCorte = "Perdón, se me fue el audio un momento. ¿Qué me decías?"
-    static let fraseGuardado = "Estoy sin internet. Lo guardo y lo mando en cuanto vuelva la señal."
-    static let fraseLleno = "Estoy sin internet y ya guardé varios pedidos. Mejor dímelo cuando vuelva la señal."
     static let fraseSinRespuesta = "Perdón, no me llegó la respuesta. ¿Me lo repites?"
-    static let fraseMandado = "Ya volvió la señal y mandé lo que me pediste."
 
     // MARK: - Lo que se manda al Hub
 
@@ -95,11 +93,14 @@ enum RespaldoReglas {
     /// `alter`: «maricarmen» cuando contesta Maricarmen, el alter ego de Alma (MaricarmenReglas.swift: el Hub le pone el Weebo en 3).
     /// `vozMaricarmen`: Maricarmen con su voz de ElevenLabs, a prueba (MaricarmenReglas.vozElevenLabs): el Hub manda la frase
     /// ya dicha en PCM a 24 kHz (audio + hz). Solo con el interruptor encendido a propósito (de fábrica, apagado).
+    /// pedidoId: el id único del pedido. Si la respuesta no vuelve y se guarda, sale otra vez con el mismo id y el Hub no lo hace
+    /// dos veces (apps-script/pedidounavez.js).
     /// yaRapida: el Hub chico ya probó el modelo rápido con este pedido (Hub vozchico.js): la secretaria no lo repite.
-    static func pedido(token: String, sesion: String, texto: String, alter: String? = nil, vozMaricarmen: Bool = false, yaRapida: String = "") -> [String: Any] {
+    static func pedido(token: String, sesion: String, texto: String, alter: String? = nil, vozMaricarmen: Bool = false, yaRapida: String = "", pedidoId: String = "") -> [String: Any] {
         var b: [String: Any] = ["hub": 1, "action": "calle", "app": "alma", "token": token, "session": sesion, "canal": "calle", "sin_audio": true,
                                 "texto": String(texto.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1500))]
         if let a = alter, !a.isEmpty { b["alter"] = a; if vozMaricarmen { b["voz_maricarmen"] = "a_proposito" } }   // = MaricarmenReglas.pedirVozElevenLabs (RespaldoReglas se prueba sola)
+        if !pedidoId.isEmpty { b["pedido_id"] = pedidoId }
         if !yaRapida.isEmpty { b["ya_rapida"] = String(yaRapida.prefix(60)) }
         return b
     }
@@ -211,23 +212,6 @@ enum RespaldoReglas {
         return "Modo conferencia: Juan está en una reunión; contesta solo lo que te piden, corto." + (t.isEmpty ? "" : " Lo último que se dijo: " + String(t.suffix(300)))
     }
 
-    // MARK: - Lo guardado sin internet
-
-    struct Pendiente: Codable, Equatable { let texto: String; let cuando: Date }
-    static let maxPendientes = 5, vigencia: TimeInterval = 30 * 60
-
-    /// Los que todavía se mandan (los de los últimos 30 min), en orden.
-    static func vigentes(_ l: [Pendiente], ahora: Date) -> [Pendiente] {
-        l.filter { ahora.timeIntervalSince($0.cuando) < vigencia && !$0.texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    }
-    /// Suma uno si cabe. nil: ya no cabe (se dice fraseLleno).
-    static func guardar(_ l: [Pendiente], texto: String, ahora: Date) -> [Pendiente]? {
-        let v = vigentes(l, ahora: ahora), t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return v }
-        guard v.count < maxPendientes else { return nil }
-        return v + [Pendiente(texto: String(t.prefix(1500)), cuando: ahora)]
-    }
-
     // MARK: - Lo dicho al conectar (Juan, 3-dic-2026)
 
     /* «Alma, a pesar de que está conectando, ya está escuchando… si por alguna razón no logra conectarse, entonces guardamos
@@ -235,7 +219,7 @@ enum RespaldoReglas {
        ejecutarse cuando vuelva a tener señal.» Lo que Juan dice mientras conecta queda en la cola del micrófono (PCM de 16
        bits a 16 kHz). Antes, al pasar a la voz de respaldo o al reabrir, esa cola se borraba y el pedido se perdía. Ahora:
        · si en la cola hay voz de verdad (`hayDicho`), la voz de respaldo no saluda encima: la oye primero con el dictado y la
-         atiende como el primer turno (sin internet, se guarda con los pedidos sin red y se manda al volver la señal);
+         atiende como el primer turno (sin internet, Alma hace lo básico o lo guarda y pregunta al volver la señal);
        · al reabrir la conexión, la cola con voz se queda y Alma no abre con su frase: escucha lo que ya se dijo. */
 
     /// Lo que cuenta como voz en un pedazo de la cola (el mismo umbral que «Juan ya habla» al conectar) y cuánta hace falta.

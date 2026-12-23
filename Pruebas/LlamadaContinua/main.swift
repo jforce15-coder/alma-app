@@ -433,5 +433,25 @@ let trabada = SuenoCalle.Momentos(conectada: t0, finVozAlma: t0.addingTimeInterv
                                   sonido: .distantPast, herramientaDesde: t0.addingTimeInterval(10), finHerramienta: t0.addingTimeInterval(10))
 revisa(decideEncargo(trabada, a: 110, encargo: true) == .tope, "una herramienta trabada sigue cerrando")
 
+// Guardia 16-dic-2026 (Hub #1526, parte 4): se cortó a media frase de Juan y su voz se perdía.
+revisa(C.turnoAlCorte(vozJuanSeg: 3, desdeVozJuan: 1, desdeVozAlma: nil) == .juan, "3 s de voz de Juan, la última hace 1 s: se cortó mientras Juan hablaba")
+revisa(C.turnoAlCorte(vozJuanSeg: 3, desdeVozJuan: 1, desdeVozAlma: 8) == .juan, "Alma habló antes que él: sigue siendo el turno de Juan")
+revisa(C.turnoAlCorte(vozJuanSeg: 0.1, desdeVozJuan: 1, desdeVozAlma: nil) == .nadie, "0,1 s de voz no es un turno")
+revisa(C.turnoAlCorte(vozJuanSeg: 3, desdeVozJuan: 1, desdeVozAlma: 0) == .alma, "Alma sonaba: el turno era de ella")
+revisa(C.turnoAlCorte(vozJuanSeg: 3, desdeVozJuan: 10, desdeVozAlma: nil) == .nadie, "la última voz de Juan fue hace 10 s: ya no hablaba")
+revisa(C.minVozTurno == 0.25 && C.maxReenvio == 30, "umbral de 0,25 s (como RespaldoReglas.minDicho) y hasta 30 s de reenvío")
+let fichaHablaba = C.ficha("Q", frase: "", charla: ["Juan: hola"], porClaudio: false, juanHablaba: true)
+revisa(fichaHablaba.contains("SE CORTÓ MIENTRAS JUAN TE HABLABA"), "la ficha avisa que se cortó mientras Juan hablaba")
+revisa(fichaHablaba.range(of: "sigue exactamente donde iban")!.lowerBound < fichaHablaba.range(of: "SE CORTÓ MIENTRAS JUAN")!.lowerBound
+       && fichaHablaba.range(of: "SE CORTÓ MIENTRAS JUAN")!.lowerBound < fichaHablaba.range(of: "LO ÚLTIMO QUE SE DIJO")!.lowerBound, "la nota va entre «sigue exactamente donde iban» y lo último que se dijo")
+revisa(!C.ficha("Q", frase: "", charla: [], porClaudio: false).contains("SE CORTÓ MIENTRAS JUAN TE HABLABA"), "sin juanHablaba la ficha no lo dice")
+revisa(C.causaCambio(desdeRuta: nil, desdeRed: 5) == "red", "el corte vino de un cambio de red")
+revisa(C.causaCambio(desdeRuta: 20, desdeRed: nil) == "salida", "el corte vino de un cambio de salida de audio")
+revisa(C.causaCambio(desdeRuta: 20, desdeRed: 5) == "red" && C.causaCambio(desdeRuta: 2, desdeRed: 5) == "salida", "si fueron los dos, el más reciente")
+revisa(C.causaCambio(desdeRuta: nil, desdeRed: nil) == nil && C.causaCambio(desdeRuta: 200, desdeRed: 60) == nil, "sin cambio reciente no nombra ninguno")
+revisa(C.notaRed(cambio: nil, de: "wifi → datos", ahora: t0) == "", "sin cambio de red, sin nota")
+revisa(C.notaRed(cambio: t0.addingTimeInterval(-4), de: "wifi → datos", ahora: t0) == " · la red cambió hace 4 s (wifi → datos)", "el cierre dice de qué a qué cambió la red")
+revisa(C.notaRed(cambio: t0.addingTimeInterval(-120), de: "wifi → datos", ahora: t0) == "", "un cambio viejo no va en la nota")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

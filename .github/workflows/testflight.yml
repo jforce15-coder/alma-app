@@ -42,7 +42,7 @@ jobs:
     # En un PR, la Mac con chip Intel (macOS 26, Xcode 26): a GitHub le faltan las de chip Apple, la común incluida (22-dic-2026).
     # Lo que se sube a TestFlight siempre se compila con Xcode 27.
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'xcode-27' }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       SUBIR: ${{ github.event_name != 'pull_request' }}
     steps:
@@ -854,13 +854,40 @@ jobs:
           # Hub #1543: lo dicho al cambiar pasa a Claudio y su cierre llega a la traza de voz.
           if ! grep -q 'AgenteVoz.dichoAlCambiar(' Alma/VozNativa.swift; then echo "::error::VozNativa: lo que Juan dice mientras cambia a Claudio debe pasar a Claudio (AgenteVoz.dichoAlCambiar en el arranque de Claudio local)"; exit 1; fi
           if ! grep -q 'registroFin(' Alma/ClaudioLocal.swift; then echo "::error::ClaudioLocal: al parar con Claudio manda su cierre (ClaudioLocalReglas.registroFin, evento claudio_fin)"; exit 1; fi
-      # Voz de respaldo de Alma (Hub #657): cuándo entra (solo con problemas de conexión), cuándo vuelve a su voz, qué va al
-      # Hub y lo que se guarda sin internet. Lógica pura.
+      # Voz de respaldo de Alma (Hub #657): cuándo entra (solo con problemas de conexión), cuándo vuelve a su voz y qué va al
+      # Hub. Lógica pura.
       - name: Probar la voz de respaldo
         if: env.SUBIR != 'true'
         run: |
           xcrun swiftc Alma/RespaldoReglas.swift Pruebas/Respaldo/main.swift -o /tmp/respaldo
           /tmp/respaldo
+      # Alma sin internet (Juan, 23-dic-2026: «varias funciones que se puedan hacer sin necesidad de internet»). Los pedidos no se
+      # pierden ni se duplican (id único, nada vence callado, solo se quitan con la confirmación de ESE pedido) y nada sale sin
+      # el sí. Aquí además: el archivo va cifrado y sin copia a iCloud, y los dos caminos (la llamada y el Modo calle) guardan.
+      - name: Probar los pedidos guardados sin internet
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'completeFileProtectionUntilFirstUserAuthentication' Alma/PedidosGuardados.swift && grep -q 'isExcludedFromBackup = true' Alma/PedidosGuardados.swift \
+            || { echo "::error file=Alma/PedidosGuardados.swift::Los pedidos guardados van en un archivo protegido por iOS y sin copia a iCloud."; exit 1; }
+          grep -q 'guard let p = R.proximo(lista, yo: yo, ahora: Date()) else' Alma/PedidosGuardados.swift \
+            || { echo "::error file=Alma/PedidosGuardados.swift::Solo sale lo que tiene el sí de la persona (PedidosGuardadosReglas.proximo)."; exit 1; }
+          for f in Alma/ClaudioLocal.swift Alma/ModoCalle.swift; do
+            grep -q 'PedidosGuardados.shared.atiende(' "$f" || { echo "::error file=$f::Lo que se contesta a «¿Los mando?» pasa por PedidosGuardados.atiende antes de ir al Hub: un «sí» suelto allá confirmaría otro borrador."; exit 1; }
+            grep -q 'AccionesLocales.shared.atender(' "$f" && grep -q 'pedido' "$f" || { echo "::error file=$f::Sin internet, lo que se pide pasa por AccionesLocales.atender (lo hace o lo guarda)."; exit 1; }
+          done
+          xcrun swiftc Alma/PedidosGuardadosReglas.swift Pruebas/PedidosGuardados/main.swift -o /tmp/pedidos-guardados
+          /tmp/pedidos-guardados
+      # Lo que Alma hace sin internet, por reglas (sin modelo): frases que sí y que no en español, inglés y portugués; una
+      # negación, dos cosas a la vez o una duda no se ejecutan; y al quitar cada regla, algo cae. Las reglas de texto viven solo
+      # en Alma/acciones-locales.json. Nada de ahí manda mensajes, llama ni habla con el Hub.
+      - name: Probar lo que Alma hace sin internet
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'URLSession|llamarHub|sms:|tel:|mailto:|whatsapp|CerebroLocal' Alma/AccionesLocales.swift; then
+            echo "::error file=Alma/AccionesLocales.swift::Lo que Alma hace sin internet no manda mensajes, no llama y no habla con el Hub."; exit 1
+          fi
+          xcrun swiftc Alma/AccionesLocalesReglas.swift Pruebas/AccionesLocales/main.swift -o /tmp/acciones-locales
+          /tmp/acciones-locales
       # Cerebro local, rebanada 1 (Juan, 23-dic-2026): solo mide el modelo de Apple, apagado de fábrica. Ni las llamadas ni el chat
       # lo usan, no sale a la red y va enlazado débil (la app pide iOS 17). Las reglas y las 60 frases, lógica pura.
       - name: Probar el cerebro local
@@ -937,16 +964,13 @@ jobs:
           xcrun swiftc Alma/FonemasES.swift Alma/VozKokoroReglas.swift Pruebas/VozKokoro/main.swift -o /tmp/voz-kokoro
           /tmp/voz-kokoro
       # La voz gratis (Pocket TTS, temporal; Juan, 18-nov-2026): el tokenizador (los mismos números que sentencepiece), los
-      # estados del modelo (bundle.json), el texto y las voces que trae la app. Baja los dos archivos chicos con su suma.
+      # estados del modelo (bundle.json), el texto y las voces que trae la app. Los dos archivos chicos van en el repo, con su suma.
       - name: Probar la voz gratis
         if: env.SUBIR != 'true'
         run: |
-          mkdir -p /tmp/pocket
-          B=https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/spanish
-          curl -sSfL --retry 3 -o /tmp/pocket/tokenizer.model "$B/tokenizer.model"
-          curl -sSfL --retry 3 -o /tmp/pocket/bundle.json "$B/bundle.json"
-          echo "aac2b96478e3e3068712bd5c45dc196f84b7341ea72587c33a2094957f0c1b0c  /tmp/pocket/tokenizer.model" | shasum -a 256 -c -
-          echo "c9f18b5fc326c2a99f645588b79ef27ef3c9c6c3066f8df73bccb7f7c1f855b3  /tmp/pocket/bundle.json" | shasum -a 256 -c -
+          P=Pruebas/VozPocket/datos
+          echo "aac2b96478e3e3068712bd5c45dc196f84b7341ea72587c33a2094957f0c1b0c  $P/tokenizer.model" | shasum -a 256 -c -
+          echo "c9f18b5fc326c2a99f645588b79ef27ef3c9c6c3066f8df73bccb7f7c1f855b3  $P/bundle.json" | shasum -a 256 -c -
           # Una oración, un solo tono (Juan, 25-nov-2026): dentro de una oración el modelo no vuelve al estado de la voz ni a
           # un decodificador nuevo. PocketOnnx.decir arma un Hilo por oración (otro solo si la memoria ya no alcanza),
           # el decodificador se crea solo si el hilo no tiene y cada trozo se prepara con prepararTrozo.
@@ -975,7 +999,7 @@ jobs:
             echo "::error::Ninguna unión sin fundido: lo que suena de la voz gratis pasa por VozPocketReglas.pulir (cada corte de silencio con fundido, cada oración entra y sale con fundido) y cada oración termina con VozPocketReglas.cerrar. Ver VozPocketReglas, «Pulir cada oración»."; exit 1
           fi
           xcrun swiftc Alma/FonemasES.swift Alma/VozKokoroReglas.swift Alma/VozPocketReglas.swift Pruebas/VozPocket/main.swift -o /tmp/voz-pocket
-          /tmp/voz-pocket /tmp/pocket
+          /tmp/voz-pocket $P
       # Voz local conversacional (Juan, 24-nov-2026: «se escucha completamente robótica»): la voz neural siempre que esté
       # lista (la del iPhone solo si fallan todas, por frase y anotada), lenta no es falla, pausas, frases cortas juntas y el
       # texto como se habla (horas, números). Lógica pura.

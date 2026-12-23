@@ -31,5 +31,13 @@ revisa(EncargoEsperaReglas.sostiene < EncargoEsperaReglas.dura, "se sostiene men
 // Guardia 18-dic-2026 (Hub #1951): la nota no deja ofrecer «¿quieres que te avise?» y dice qué hacer si Juan asiente.
 revisa(EncargoEsperaReglas.nota.contains("«¿quieres que te avise?»") && EncargoEsperaReglas.nota.contains("solo asiente"), "la nota del encargo en espera dice qué hacer si Juan asiente y prohíbe ofrecer el aviso")
 
+// Guardia 16-dic-2026 (Hub #1526, parte 4): con el encargo en espera, Alma no dice que el resultado ya llegó.
+let adelanto = "Perfecto, ya lo tienes en tu WhatsApp. ¿Necesitas algo más?"
+revisa(EncargoEsperaReglas.callarAdelanto(adelanto, enEspera: true), "en espera, «ya lo tienes en tu WhatsApp» no suena")
+revisa(!EncargoEsperaReglas.callarAdelanto(adelanto, enEspera: false), "sin encargo en espera, sí suena")
+revisa(!EncargoEsperaReglas.callarAdelanto("Lo estoy preparando y te llega al terminar", enEspera: true), "«lo estoy preparando» sí suena")
+revisa(EncargoEsperaReglas.callarAdelanto("Ya quedó, Juan.", enEspera: true), "«ya quedó» tampoco suena en espera")
+revisa(EncargoEsperaReglas.notaAdelanto.contains("aunque él diga"), "la nota avisa que no está aunque Juan diga que ya lo tiene")
+
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallaron.")
 exit(fallos == 0 ? 0 : 1)

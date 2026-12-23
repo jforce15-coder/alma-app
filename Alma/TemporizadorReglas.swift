@@ -151,6 +151,11 @@ enum TemporizadorReglas {
         return v.filter { !n($0.nombre).isEmpty && (n($0.nombre).contains(q) || q.contains(n($0.nombre))) }
     }
 
+    /// Los que se quitaron sin internet y el Hub todavía tiene: no vuelven a la lista y se le pide quitarlos.
+    static func sinQuitados(_ hub: [Temporizador], quitados: [String]) -> (quedan: [Temporizador], avisar: [String]) {
+        (hub.filter { !quitados.contains($0.id) }, hub.map { $0.id }.filter { quitados.contains($0) })
+    }
+
     /// Lo que se le cuenta al Hub de los míos: dónde suenan.
     static func marcas(_ mios: [Temporizador]) -> [[String: String]] {
         mios.filter { !$0.suena.isEmpty && !$0.id.hasPrefix("l") }.map { ["id": $0.id, "suena": $0.suena] }
