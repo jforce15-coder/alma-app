@@ -319,13 +319,10 @@ struct TelefonoReglas {
         switch e {
         case .uno: return nil
         case .ninguno: return "No encontré a «\(dicho)» en tus contactos."
-        case .sinNumero(let n): return "\(n) no tiene número en tus contactos."
-        case .varios(let ns): return "Tengo a " + lista(ns) + ". Dime el nombre con apellido."
+        case .sinNumero: return "«\(dicho)» no tiene número en tus contactos."
+        // Sin los nombres de la agenda: la frase puede salir al Hub (tarjeta del turno) o en una notificación.
+        case .varios(let ns): return "Tengo \(ns.count == 3 ? "varios" : "\(ns.count)") con ese nombre. Dime el nombre con apellido."
         }
-    }
-
-    private static func lista(_ ns: [String]) -> String {
-        ns.count <= 1 ? (ns.first ?? "") : ns.dropLast().joined(separator: ", ") + " y " + ns.last!
     }
 
     static func fraseLlamar(_ nombre: String, video: Bool, _ s: Salio) -> String {

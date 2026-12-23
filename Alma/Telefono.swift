@@ -4,7 +4,8 @@ import UIKit
 /// Hace lo que se entendió en TelefonoReglas.swift (maneja el teléfono con la voz) y devuelve la frase, que siempre sale de cómo
 /// quedó. Igual con señal y sin señal. Lo usan la voz local (ClaudioLocal), el Modo calle y AccionesLocales.
 /// · Nunca llama ni manda sola: abre la llamada (iOS pregunta) o deja el mensaje escrito (la persona toca Enviar).
-/// · Contactos se lee aquí, en el teléfono, solo para el nombre que dijo: no se guarda, no sale al Hub ni a las trazas.
+/// · Contactos se lee aquí, en el teléfono, solo para el nombre que dijo: no se guarda, no sale al Hub ni a las trazas. Las
+///   frases solo repiten el nombre que dijo la persona, nunca uno de la agenda (pueden ir al Hub o a una notificación).
 /// · Los enlaces salen solo de TelefonoReglas; se abren con AbrirApp.abrir (dice que abrió solo si iOS lo confirma).
 final class Telefono {
     static let shared = Telefono()
@@ -34,16 +35,16 @@ final class Telefono {
             guard let u = R.enlaceIr(d, m) else { decir(R.noArme); return }
             DispatchQueue.main.async { AbrirApp.abrir(u) { listo(R.fraseIr(d, m, Self.salio($0))) } }
         case .hacer(.llamar(let n, let video)):
-            contacto(n, decir) { nombre, numero in
+            contacto(n, decir) { _, numero in
                 guard let u = R.enlaceLlamar(numero, video: video) else { listo(R.noArme); return }
-                AbrirApp.abrir(u) { listo(R.fraseLlamar(nombre, video: video, Self.salio($0))) }
+                AbrirApp.abrir(u) { listo(R.fraseLlamar(n, video: video, Self.salio($0))) }
             }
         case .hacer(.mensaje(let n, let texto, let whatsapp)):
-            contacto(n, decir) { nombre, numero in
+            contacto(n, decir) { _, numero in
                 let pais = Locale.current.region?.identifier
                 guard let u = R.enlaceMensaje(numero, texto: texto, whatsapp: whatsapp, pais: pais) else { listo(R.noArme); return }
                 let conNumero = !whatsapp || R.numeroInternacional(numero, pais: pais) != nil
-                AbrirApp.abrir(u) { listo(R.fraseMensaje(nombre, whatsapp: whatsapp, conNumero: conNumero, Self.salio($0))) }
+                AbrirApp.abrir(u) { listo(R.fraseMensaje(n, whatsapp: whatsapp, conNumero: conNumero, Self.salio($0))) }
             }
         }
     }

@@ -73,31 +73,33 @@ for f in no { let es = clave(f); revisa(es == "-", "«\(f)» no es de aquí" + (
 // MARK: - Contactos
 
 let agenda = [
-    R.Contacto(nombre: "Gabriel López", pila: "Gabriel", apodo: "", telefonos: [("_$!<Home>!$_", "2222 3333"), ("_$!<Mobile>!$_", "+502 5555 1234")]),
-    R.Contacto(nombre: "Gabriel Ruiz", pila: "Gabriel", apodo: "Gabo", telefonos: [("iPhone", "5555 9999")]),
-    R.Contacto(nombre: "Flor Pérez", pila: "Flor", apodo: "", telefonos: [("_$!<Work>!$_", "(502) 4444-1111")]),
-    R.Contacto(nombre: "Mamá", pila: "Mamá", apodo: "", telefonos: [("_$!<Mobile>!$_", "+34 612 345 678")]),
+    R.Contacto(nombre: "Gabriel López", pila: "Gabriel", apodo: "", telefonos: [("_$!<Home>!$_", "5555 0102"), ("_$!<Mobile>!$_", "+502 5555 0101")]),
+    R.Contacto(nombre: "Gabriel Ruiz", pila: "Gabriel", apodo: "Gabo", telefonos: [("iPhone", "5555 0103")]),
+    R.Contacto(nombre: "Flor Pérez", pila: "Flor", apodo: "", telefonos: [("_$!<Work>!$_", "(502) 5555-0104")]),
+    R.Contacto(nombre: "Mamá", pila: "Mamá", apodo: "", telefonos: [("_$!<Mobile>!$_", "+34 555 010 105")]),
     R.Contacto(nombre: "Sin Teléfono", pila: "Sin", apodo: "", telefonos: []),
 ]
-revisa(R.elegir("gabriel lopez", en: agenda) == .uno(nombre: "Gabriel López", numero: "+50255551234"), "el nombre completo gana y se usa el celular")
+revisa(R.elegir("gabriel lopez", en: agenda) == .uno(nombre: "Gabriel López", numero: "+50255550101"), "el nombre completo gana y se usa el celular")
 revisa(R.elegir("gabriel", en: agenda) == .varios(["Gabriel López", "Gabriel Ruiz"]), "dos Gabriel: pregunta el apellido")
-revisa(R.elegir("gabo", en: agenda) == .uno(nombre: "Gabriel Ruiz", numero: "55559999"), "el apodo")
-revisa(R.elegir("flor", en: agenda) == .uno(nombre: "Flor Pérez", numero: "50244441111"), "el nombre de pila, sin el celular usa el que hay")
-revisa(R.elegir("mama", en: agenda) == .uno(nombre: "Mamá", numero: "+34612345678"), "sin acentos")
+revisa(R.elegir("gabo", en: agenda) == .uno(nombre: "Gabriel Ruiz", numero: "55550103"), "el apodo")
+revisa(R.elegir("flor", en: agenda) == .uno(nombre: "Flor Pérez", numero: "50255550104"), "el nombre de pila, sin el celular usa el que hay")
+revisa(R.elegir("mama", en: agenda) == .uno(nombre: "Mamá", numero: "+34555010105"), "sin acentos")
 revisa(R.elegir("sin telefono", en: agenda) == .sinNumero("Sin Teléfono"), "sin número")
 revisa(R.elegir("pedro", en: agenda) == .ninguno, "no está")
-revisa(R.fraseEleccion(.varios(["A", "B", "C"]), dicho: "x") == "Tengo a A, B y C. Dime el nombre con apellido.", "la frase de varios")
+revisa(R.fraseEleccion(.varios(["Gabriel López", "Gabriel Ruiz"]), dicho: "gabriel") == "Tengo 2 con ese nombre. Dime el nombre con apellido.", "la frase de varios")
+let frases = [R.fraseEleccion(.varios(["Gabriel López", "Gabriel Ruiz"]), dicho: "gabriel"), R.fraseEleccion(.sinNumero("Sin Teléfono"), dicho: "sin"), R.fraseEleccion(.ninguno, dicho: "pedro")].compactMap { $0 }
+revisa(!frases.contains { $0.contains("López") || $0.contains("Ruiz") || $0.contains("Teléfono") }, "ninguna frase lleva un nombre de la agenda que la persona no dijo")
 
 // MARK: - Enlaces: solo de aquí, y codificados
 
-revisa(R.enlaceLlamar("+502 5555-1234", video: false)?.absoluteString == "tel:+50255551234", "tel: solo con dígitos")
-revisa(R.enlaceLlamar("5555 1234;999#", video: false)?.absoluteString == "tel:55551234999", "nada de ; ni # (marcaría más)")
-revisa(R.enlaceLlamar("+34 612 345 678", video: true)?.absoluteString == "facetime:+34612345678", "FaceTime")
+revisa(R.enlaceLlamar("+502 5555-0101", video: false)?.absoluteString == "tel:+50255550101", "tel: solo con dígitos")
+revisa(R.enlaceLlamar("5555 0101;999#", video: false)?.absoluteString == "tel:55550101999", "nada de ; ni # (marcaría más)")
+revisa(R.enlaceLlamar("+34 555 010 105", video: true)?.absoluteString == "facetime:+34555010105", "FaceTime")
 revisa(R.enlaceLlamar("12", video: false) == nil, "un número muy corto no se llama")
-revisa(R.enlaceMensaje("55551234", texto: "Voy tarde & ya", whatsapp: false, pais: "GT")?.absoluteString == "sms:55551234&body=Voy%20tarde%20%26%20ya", "sms con el texto codificado")
-revisa(R.enlaceMensaje("5555 1234", texto: "Hola", whatsapp: true, pais: "GT")?.absoluteString == "whatsapp://send?phone=50255551234&text=Hola", "WhatsApp suma el país del teléfono")
-revisa(R.enlaceMensaje("+34 612 345 678", texto: "Hola", whatsapp: true, pais: "GT")?.absoluteString == "whatsapp://send?phone=34612345678&text=Hola", "WhatsApp con +")
-revisa(R.enlaceMensaje("612 345", texto: "Hola", whatsapp: true, pais: "GT")?.absoluteString == "whatsapp://send?text=Hola", "sin saber el país: la persona elige el chat")
+revisa(R.enlaceMensaje("55550101", texto: "Voy tarde & ya", whatsapp: false, pais: "GT")?.absoluteString == "sms:55550101&body=Voy%20tarde%20%26%20ya", "sms con el texto codificado")
+revisa(R.enlaceMensaje("5555 0101", texto: "Hola", whatsapp: true, pais: "GT")?.absoluteString == "whatsapp://send?phone=50255550101&text=Hola", "WhatsApp suma el país del teléfono")
+revisa(R.enlaceMensaje("+34 555 010 105", texto: "Hola", whatsapp: true, pais: "GT")?.absoluteString == "whatsapp://send?phone=34555010105&text=Hola", "WhatsApp con +")
+revisa(R.enlaceMensaje("555 010", texto: "Hola", whatsapp: true, pais: "GT")?.absoluteString == "whatsapp://send?text=Hola", "sin saber el país: la persona elige el chat")
 revisa(R.enlaceIr("zona 10", .waze)?.absoluteString == "waze://?q=zona%2010&navigate=yes", "Waze")
 revisa(R.enlaceIr("a&b=c", .apple)?.absoluteString == "maps://?daddr=a%26b%3Dc&dirflg=d", "un & del destino no agrega nada")
 revisa(R.enlaceIr("cayala", .google)?.absoluteString == "comgooglemaps://?daddr=cayala&directionsmode=driving", "Google Maps")
