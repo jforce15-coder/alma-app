@@ -468,7 +468,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         }
     }
 
-    /// Alma con el teléfono bloqueado (VozNativa.swift): { accion: "voz", que: "configurar" | "anillo" | "alternar" | "hablar" | "colgar" | "texto" | "mudo" | "solotexto" | "silencio" | "personalidad" | "tarjeta" | "claudioPanel" | "estado", … }
+    /// Alma con el teléfono bloqueado (VozNativa.swift): { accion: "voz", que: "configurar" | "anillo" | "alternar" | "hablar" | "colgar" | "texto" | "mudo" | "solotexto" | "silencio" | "personalidad" | "tarjeta" | "claudioPanel" | "estado" | "salir", … }
     /// Lo que pasa (estado, lo que dices, lo que responde Alma) va a la página como AlmaVoz.evento({ tipo, … }).
     private func voz(_ d: [String: Any]) {
         let v = VozNativa.shared
@@ -476,6 +476,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         switch d["que"] as? String ?? "" {
         case "configurar":
             if let u = d["url"] as? String, let t = d["token"] as? String, let s = d["sesion"] as? String { v.configurar(url: u, token: t, sesion: s) }
+        case "salir": LoDeHoy.shared.salir()   // cerrar sesión (Hub alma/inicio.html): lo de hoy guardado se borra (Decisión 173)
         case "anillo": v.ponerModoAnillo((d["on"] as? Bool) ?? false)
         case "alternar": v.alternar()
         case "hablar":   // la roca del inicio abre la conversación; la de la Cocina también, con lo que se ve (Hub js/alma-cocina.js)

@@ -60,6 +60,12 @@ final class AccionesLocales {
         case .guiaSeguir:
             let g = GuiaCamino.shared
             listo(R.fraseGuiaSeguir(activa: g.activa, llego: g.llego, destino: g.destino, proximo: g.proximo, faltan: g.faltan, minutos: g.minutosFaltan))
+        // Lo de hoy guardado (LoDeHoy.swift, Hub Decisión 173): solo lee la copia cifrada; nada sale del teléfono.
+        case .agenda(let m): listo(LoDeHoy.shared.contestar(.agenda(manana: m)))
+        case .llegadas(let m): listo(LoDeHoy.shared.contestar(.llegadas(manana: m)))
+        case .salidas(let m): listo(LoDeHoy.shared.contestar(.salidas(manana: m)))
+        case .hospedados: listo(LoDeHoy.shared.contestar(.hospedados))
+        case .decisiones: listo(LoDeHoy.shared.contestar(.decisiones))
         }
     }
 

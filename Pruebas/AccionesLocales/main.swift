@@ -35,6 +35,11 @@ func clave(_ e: R.Entendido) -> String {
         case .musicaSiguiente: return "musica siguiente"
         case .guiaParar: return "guia parar"
         case .guiaSeguir: return "guia seguir"
+        case .agenda(let m): return m ? "agenda manana" : "agenda hoy"
+        case .llegadas(let m): return m ? "llegadas manana" : "llegadas hoy"
+        case .salidas(let m): return m ? "salidas manana" : "salidas hoy"
+        case .hospedados: return "hospedados"
+        case .decisiones: return "decisiones"
         }
     }
 }
@@ -136,6 +141,49 @@ let si: [(String, String)] = [
     ("What's the next turn?", "guia seguir"),
     ("Continua a navegação", "guia seguir"),
     ("Quanto falta para chegar?", "guia seguir"),
+    // Lo de hoy guardado (Hub Decisión 173): solo se lee
+    ("¿Qué tengo hoy?", "agenda hoy"),
+    ("Alma, ¿qué hay en mi agenda?", "agenda hoy"),
+    ("Dime mi agenda de hoy", "agenda hoy"),
+    ("La agenda", "agenda hoy"),
+    ("¿Cómo está mi día?", "agenda hoy"),
+    ("What's on my calendar today?", "agenda hoy"),
+    ("What do I have today?", "agenda hoy"),
+    ("O que eu tenho hoje?", "agenda hoy"),
+    ("Minha agenda de hoje", "agenda hoy"),
+    ("¿Qué tengo mañana?", "agenda manana"),
+    ("¿Qué hay en mi agenda para mañana?", "agenda manana"),
+    ("Mi agenda de mañana", "agenda manana"),
+    ("What's on my schedule tomorrow?", "agenda manana"),
+    ("O que tenho amanhã?", "agenda manana"),
+    ("¿Quién llega hoy?", "llegadas hoy"),
+    ("¿Qué llegadas hay hoy?", "llegadas hoy"),
+    ("Las llegadas de hoy", "llegadas hoy"),
+    ("Who's arriving today?", "llegadas hoy"),
+    ("Quem chega hoje?", "llegadas hoy"),
+    ("¿Quiénes llegan mañana?", "llegadas manana"),
+    ("¿Cuántas llegadas tenemos mañana?", "llegadas manana"),
+    ("Dime las llegadas de mañana", "llegadas manana"),
+    ("Who is checking in tomorrow?", "llegadas manana"),
+    ("Quem chega amanhã?", "llegadas manana"),
+    ("¿Quién sale hoy?", "salidas hoy"),
+    ("¿Qué salidas hay hoy?", "salidas hoy"),
+    ("Dime las salidas de hoy", "salidas hoy"),
+    ("Who is checking out today?", "salidas hoy"),
+    ("Quem sai hoje?", "salidas hoy"),
+    ("¿Quién se va mañana?", "salidas manana"),
+    ("¿Cuántas salidas hay mañana?", "salidas manana"),
+    ("Las salidas de mañana", "salidas manana"),
+    ("Who's leaving tomorrow?", "salidas manana"),
+    ("Quem sai amanhã?", "salidas manana"),
+    ("¿Quién está hospedado?", "hospedados"),
+    ("¿Qué casas están ocupadas hoy?", "hospedados"),
+    ("Who is staying tonight?", "hospedados"),
+    ("Quem está hospedado?", "hospedados"),
+    ("¿Qué decisiones tengo pendientes?", "decisiones"),
+    ("¿Cuántas decisiones me faltan?", "decisiones"),
+    ("What decisions are pending?", "decisiones"),
+    ("Quais decisões eu tenho?", "decisiones"),
     ("Hola", "charla"),
     ("Gracias, Alma", "charla"),
     ("Ok", "charla"),
@@ -160,6 +208,9 @@ let no: [String] = [
     "Prende la luz", "Prende la luz de la sala", "Compra una linterna", "Se rompió la cámara", "La cámara de la entrada no funciona", "Abre la puerta",
     "Pon una canción de cumpleaños para Flor", "Para mañana compra música", "¿Cómo pongo un temporizador?", "Guíame a casa", "Cuál es el siguiente paso del proyecto",
     "Sí le digo a Flor que venga", "No hay jabón en el 201",
+    // Lo de hoy: preguntar sí, cambiar o mandar no
+    "Escríbele al que llega hoy", "Cancela la llegada de hoy", "Agrega a mi agenda una reunión", "¿Quién llega hoy a la 1104?", "Avísale al equipo quién sale hoy",
+    "Borra mi agenda de mañana", "Who is arriving today at 1104", "Toma la decisión de los colores", "Mueve la salida de hoy", "Dile a Ana quién llega mañana",
     // Pedidos de siempre
     "Escríbele a Flor que ya voy", "Llama a Recepción", "Anota que falta jabón en el 201", "Borra la reserva", "Send a message to Flor", "Manda un WhatsApp al equipo",
 ]

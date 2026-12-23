@@ -94,6 +94,38 @@
     { "accion": "guia_seguir", "frases": [
       "(?:sigue|seguir|continua|continuar) (?:con )?(?:la )?(?:guia|navegacion|ruta)(?: (?:de camino|del camino))?", "(?:que|como) sigue (?:en )?(?:el camino|la ruta)", "cual es el (?:siguiente|proximo) paso (?:del camino|de la ruta)", "cuanto falta para llegar",
       "(?:resume|continue|keep) (?:the )?(?:navigation|directions|route|guide)", "whats the next (?:turn|step of the route)", "(?:continua|continue|continuar) a (?:navegacao|rota|guia)", "quanto falta para chegar"
+    ] },
+    { "accion": "agenda_hoy", "frases": [
+      "(?:que|cual) (?:tengo|hay) (?:hoy|para hoy)(?: en (?:mi|la) agenda)?", "(?:que|cual) (?:tengo|hay) en (?:mi|la) agenda(?: (?:hoy|para hoy))?", "(?:dime|leeme|como esta|como va|cual es) (?:mi|la) agenda(?: (?:de hoy|para hoy|hoy))?", "(?:mi|la) agenda(?: de hoy)?", "(?:como (?:esta|viene|se ve) mi dia|que tengo que hacer)(?: hoy)?",
+      "what(?:s| is) on (?:my|the) (?:agenda|calendar|schedule)(?: today)?", "what do i have(?: on)? today", "o que (?:eu )?tenho (?:hoje|pra hoje|para hoje)", "(?:minha|a) agenda(?: de hoje)?"
+    ] },
+    { "accion": "agenda_manana", "frases": [
+      "(?:que|cual) (?:tengo|hay) (?:manana|para manana)(?: en (?:mi|la) agenda)?", "(?:que|cual) (?:tengo|hay) en (?:mi|la) agenda (?:manana|para manana)", "(?:dime|leeme|como esta|como viene|cual es) (?:mi|la) agenda (?:de manana|para manana|manana)", "(?:mi|la) agenda de manana",
+      "what(?:s| is) on (?:my|the) (?:agenda|calendar|schedule) tomorrow", "what do i have(?: on)? tomorrow", "o que (?:eu )?tenho (?:amanha|pra amanha|para amanha)"
+    ] },
+    { "accion": "llegadas_hoy", "frases": [
+      "quien(?:es)? (?:llega|llegan|entra|entran)(?: hoy)?", "(?:que|cuales|cuantas) llegadas (?:hay|tengo|tenemos)(?: hoy)?", "(?:dime |cuales son )?(?:las )?llegadas de hoy",
+      "(?:who|whos|who is|who are) (?:arriving|checking in)(?: today)?", "quem (?:chega|entra)(?: hoje)?"
+    ] },
+    { "accion": "llegadas_manana", "frases": [
+      "quien(?:es)? (?:llega|llegan|entra|entran) manana", "(?:que|cuales|cuantas) llegadas (?:hay|tengo|tenemos) manana", "(?:dime |cuales son )?(?:las )?llegadas de manana",
+      "(?:who|whos|who is|who are) (?:arriving|checking in) tomorrow", "quem (?:chega|entra) amanha"
+    ] },
+    { "accion": "salidas_hoy", "frases": [
+      "quien(?:es)? (?:sale|salen|se va|se van|hace check out|hacen check out)(?: hoy)?", "(?:que|cuales|cuantas) salidas (?:hay|tengo|tenemos)(?: hoy)?", "(?:dime |cuales son )?(?:las )?salidas de hoy",
+      "(?:who|whos|who is|who are) (?:leaving|checking out)(?: today)?", "quem sai(?: hoje)?"
+    ] },
+    { "accion": "salidas_manana", "frases": [
+      "quien(?:es)? (?:sale|salen|se va|se van|hace check out|hacen check out) manana", "(?:que|cuales|cuantas) salidas (?:hay|tengo|tenemos) manana", "(?:dime |cuales son )?(?:las )?salidas de manana",
+      "(?:who|whos|who is|who are) (?:leaving|checking out) tomorrow", "quem sai amanha"
+    ] },
+    { "accion": "hospedados", "frases": [
+      "quien(?:es)? (?:esta|estan|hay) hospedad(?:o|a|os|as)(?: hoy)?", "(?:que|cuales) casas (?:estan|tengo|tenemos) ocupadas(?: hoy)?",
+      "(?:who|whos|who is) staying(?: (?:today|now|tonight))?", "quem (?:esta|tem) hospedad(?:o|a|os|as)(?: hoje)?"
+    ] },
+    { "accion": "decisiones", "frases": [
+      "(?:que|cuales|cuantas) decisiones (?:tengo|hay|me faltan|me quedan|me esperan|estan)(?: pendientes| esperando)?",
+      "(?:what|which) decisions (?:do i have|are pending|are waiting)", "(?:que|quais|quantas) decisoes (?:eu )?tenho(?: pendentes)?"
     ] }
   ],
   "respuestas": {

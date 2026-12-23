@@ -7,6 +7,9 @@ Navegador con Alma integrada: abre cualquier página (las apps de Spacio AM, Git
 - **«Abrir en Alma»**: `alma://abrir?u=<enlace>` (atajo de Compartir de iOS).
 - **Guardar en Notas desde Compartir** (`CompartirAlma/`): en cualquier app (Notas del iPhone, Safari), Compartir («Enviar copia») → Alma guarda el
   texto o el enlace, sin internet y sin abrir la app; al volver a Alma aparece en Notas, por temas (Hub, Decisión 148).
+- **Lo de hoy en el teléfono** (Hub, Decisión 173): al volver al frente, como mucho cada 30 min, la app pide al Hub la agenda, las reservas, las
+  decisiones y lo demás de `hojita`, y lo guarda cifrado en el equipo (`Alma/LoDeHoy.swift`, reglas en `Alma/LoDeHoyReglas.swift`). Sin señal, Alma
+  contesta «¿qué tengo hoy?», «¿quién llega o sale?», «¿quién está hospedado?» y «¿qué decisiones tengo?». Se borra al cerrar sesión y a las 72 h.
 - **Controles de Alma** en el Centro de control (iOS 18): Alma, Moment, Jam Studio, Navegador, Mensajes, Modo calle, Traducir, Sala, Ordenar y Nota rápida. Qué abre cada uno: `Alma/ControlesReglas.swift`; los botones: `IslaAlma/ControlesAlma.swift`.
 - En la pantalla de inicio se llama **Alma**; la ficha de App Store Connect es «Alma by Spacio AM».
 
