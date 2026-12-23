@@ -44,9 +44,13 @@ enum LoDeHoyReglas {
         }
         /// Desde lo que dio JSONSerialization. nil: un objeto u otra cosa que no se guarda.
         static func de(_ x: Any) -> Campo? {
-            if let n = x as? NSNumber {
-                return CFGetTypeID(n) == CFBooleanGetTypeID() ? .si(n.boolValue) : .numero(n.doubleValue)
+            // De JSONSerialization llega NSNumber: un sí/no es el de tipo «c» (así también en Linux, donde corren las pruebas).
+            if let n = x as? NSNumber, x is NSNumber {
+                return String(cString: n.objCType) == "c" ? .si(n.boolValue) : .numero(n.doubleValue)
             }
+            if let b = x as? Bool { return .si(b) }
+            if let i = x as? Int { return .numero(Double(i)) }
+            if let d = x as? Double { return .numero(d) }
             if let t = x as? String { return .texto(t) }
             if let l = x as? [Any] { let s = l.compactMap { $0 as? String }; return s.count == l.count ? .lista(s) : nil }
             return nil
@@ -108,6 +112,13 @@ enum LoDeHoyReglas {
         case apagado
     }
 
+    /// Un número de la respuesta (NSNumber en iOS; Int o Double en las pruebas de Linux).
+    static func num(_ x: Any?) -> Double? {
+        if let i = x as? Int { return Double(i) }
+        if let d = x as? Double { return d }
+        return (x as? NSNumber)?.doubleValue
+    }
+
     static func fecha(_ x: Any?) -> Date? {
         guard let s = x as? String else { return nil }
         let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -123,7 +134,7 @@ enum LoDeHoyReglas {
         guard (j["ok"] as? Bool) == true else {
             switch j["error"] as? String ?? "" {
             case "session", "rol": return .borrar
-            case "tope": return .conservar(esperaMin: max(1, (j["espera_min"] as? NSNumber)?.doubleValue ?? 60))
+            case "tope": return .conservar(esperaMin: max(1, num(j["espera_min"]) ?? 60))
             case "reintenta": return .conservar(esperaMin: 0.5)
             default: return .conservar(esperaMin: nil)
             }
@@ -137,15 +148,15 @@ enum LoDeHoyReglas {
             c.hash = hash; c.refrescada = ahora
             return .guardar(c, solo: [])
         }
-        guard bytes <= maxBytes, (j["v"] as? NSNumber)?.intValue == 1, let ps = j["partes"] as? [String: Any] else { return .conservar(esperaMin: nil) }
+        guard bytes <= maxBytes, num(j["v"]) == 1, let ps = j["partes"] as? [String: Any] else { return .conservar(esperaMin: nil) }
         var c = antes ?? Copia(v: 1, hash: "", refrescada: ahora, zonaReservas: "America/Guatemala", zona: "Europe/Madrid", borrarH: borrarHDeFabrica, quien: quien, partes: [:])
         var fallaron: [String] = []
         for k in partes {
             guard let p = ps[k] as? [String: Any] else { continue }
             if p["error"] != nil { fallaron.append(k); continue }   // se queda la de antes, con su hora vieja
             let items = (p["items"] as? [[String: Any]] ?? []).map { r in r.compactMapValues { Campo.de($0) } }
-            var nueva = Parte(hechoA: fecha(p["hecho_a"]) ?? fecha(j["hecho_a"]) ?? ahora, valeH: (p["vale_h"] as? NSNumber)?.doubleValue ?? 24,
-                              total: max((p["total"] as? NSNumber)?.intValue ?? items.count, items.count), items: items)
+            var nueva = Parte(hechoA: fecha(p["hecho_a"]) ?? fecha(j["hecho_a"]) ?? ahora, valeH: num(p["vale_h"]) ?? 24,
+                              total: max(num(p["total"]).map { Int($0) } ?? items.count, items.count), items: items)
             if k == "conversaciones" { nueva.items = conResumen(nueva.items, antes: c.partes[k]?.items ?? []) }
             c.partes[k] = nueva
         }
@@ -153,7 +164,7 @@ enum LoDeHoyReglas {
         c.hash = fallaron.isEmpty ? hash : ""
         if let z = j["zona_reservas"] as? String, TimeZone(identifier: z) != nil { c.zonaReservas = z }
         if let z = j["zona"] as? String, TimeZone(identifier: z) != nil { c.zona = z }
-        if let b = (j["borrar_h"] as? NSNumber)?.intValue, b > 0 { c.borrarH = min(b, 24 * 30) }
+        if let b = num(j["borrar_h"]).map({ Int($0) }), b > 0 { c.borrarH = min(b, 24 * 30) }
         return .guardar(c, solo: fallaron)
     }
 
