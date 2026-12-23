@@ -19,6 +19,7 @@ final class AccionesLocales {
             guard Senal.shared.avisarLimite() else { listo(f); return }
             listo(f == R.queHago ? R.limitado : R.limitado + " " + f)
         }
+        if let e = Telefono.shared.entiende(t) { Telefono.shared.hacer(e, decir); return }   // «quiero llamar a Gabriel», «sube el brillo»
         if let e = AbrirApp.shared.entiende(t, sinSenal: true) { AbrirApp.shared.hacer(e, decir); return }   // «abre Mapas», «corre mi atajo X»
         switch reglas?.entender(t) ?? .guardar {
         case .guardar: decir(PedidosGuardados.shared.guardar(t, id: id, intentado: intentado))

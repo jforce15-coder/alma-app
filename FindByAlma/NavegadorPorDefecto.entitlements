@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- El permiso de navegador por defecto de Find by ALMA (permiso administrado de Apple: se pide en un formulario y Apple lo da
+     al identificador com.spacioam.findbyalma). NO está en project.yml: lo pone solo su robot (find-by-alma.yml) al firmar,
+     cuando la variable FIND_NAVEGADOR_POR_DEFECTO = si. Sin el sí de Apple, firmar con él falla. -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.developer.web-browser</key>
+	<true/>
+</dict>
+</plist>

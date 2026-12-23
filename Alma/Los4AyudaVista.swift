@@ -51,8 +51,11 @@ struct TarjetaLos4: View {
     @State private var texto = ""
     @State private var enviando = false
     @State private var respuesta: (ok: Bool, frase: String)?
+    /// La situación que Juan eligió en la fila de arriba (nil = la que la tarjeta leyó en la página).
+    @State private var cambiada: Los4AyudaReglas.Situacion?
 
-    private var opciones: [Los4AyudaReglas.Opcion] { Los4AyudaReglas.opciones(senales) }
+    private var situacion: Los4AyudaReglas.Situacion { cambiada ?? Los4AyudaReglas.situacion(senales) }
+    private var opciones: [Los4AyudaReglas.Opcion] { Los4AyudaReglas.opciones(senales, situacion: situacion) }
     private var opcion: Los4AyudaReglas.Opcion? { opciones.first { $0.modo == (elegida ?? opciones.first?.modo) } }
     private var sitio: String { URL(string: url)?.host?.replacingOccurrences(of: "www.", with: "") ?? "" }
 
@@ -62,13 +65,14 @@ struct TarjetaLos4: View {
                 HStack(spacing: 10) {
                     ChispaCuatro(rol: .coordinador, lado: 30)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Los 4 te ayudan aquí").font(.system(size: 19, weight: .semibold))
+                        Text(situacion.frase).font(.system(size: 19, weight: .semibold))
                         Text(sitio).font(.system(size: 13)).foregroundStyle(Color.almaTinta.opacity(0.7)).lineLimit(1)
                     }
                 }
+                filaSituacion
                 ForEach(opciones) { o in fila(o) }
                 if let o = opcion, respuesta?.ok != true {
-                    if o.pideTexto || o.modo == "rellenar" {
+                    if o.pideTexto || !o.pista.isEmpty {
                         TextField(o.pista, text: $texto, axis: .vertical)
                             .lineLimit(1...4)
                             .padding(10)
@@ -98,6 +102,26 @@ struct TarjetaLos4: View {
         .foregroundStyle(Color.almaTinta)
         .background(Color.almaFondo.ignoresSafeArea())
         .environment(\.colorScheme, .light)
+    }
+
+    /// «¿No es eso?»: Juan cambia la situación si la tarjeta no la leyó bien y las opciones cambian con ella.
+    private var filaSituacion: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(Los4AyudaReglas.Situacion.allCases) { x in
+                    let si = x == situacion
+                    Button { cambiada = x; elegida = nil; respuesta = nil } label: {
+                        Text(x.nombre).font(.system(size: 13, weight: si ? .semibold : .regular))
+                            .padding(.horizontal, 11).frame(minHeight: 32)
+                            .background(Capsule().fill(si ? Color.almaCoral.opacity(0.18) : Color.white.opacity(0.7)))
+                            .overlay(Capsule().stroke(si ? Color.almaCoral.opacity(0.6) : Color.almaBorde, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Situación: " + x.nombre)
+                    .accessibilityAddTraits(si ? .isSelected : [])
+                }
+            }
+        }
     }
 
     private func fila(_ o: Los4AyudaReglas.Opcion) -> some View {

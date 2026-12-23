@@ -8,7 +8,12 @@
     "Alma/AudioCalle.swift",
     "Alma/SesionAudioReglas.swift",
     "Alma/PaginaCompleta.swift",
-    "Alma/Avisos.swift"
+    "Alma/Avisos.swift",
+    "Alma/NavegadorReglas.swift",
+    "Alma/PestanasReglas.swift",
+    "Alma/SitioSeguroReglas.swift",
+    "Alma/RocaAlma.swift",
+    "Alma/PaginaNoSeguraVista.swift"
   ],
   "modulos": [
     {
@@ -39,6 +44,26 @@
       "nucleo": [
         "Alma/PaginaCompleta.swift",
         "Alma/Avisos.swift"
+      ],
+      "ventanilla_de_prueba": null,
+      "compila_en": null
+    },
+    {
+      "nombre": "Find by ALMA",
+      "carpeta": "FindByAlma",
+      "prefijo": "Find",
+      "dentro_de_alma": false,
+      "_dentro_de_alma": "Dentro de Alma, Find by ALMA es el Navegador de Alma (Alma/Navegador.swift): el mismo motor WebKit y las mismas reglas del Núcleo común. Esta carpeta es solo la app aparte, la que puede ser navegador por defecto (Hub specs/2026-12-17-alma-navegador).",
+      "app_aparte": "FindByAlma",
+      "robot": ".github/workflows/find-by-alma.yml",
+      "nucleo": [
+        "Alma/NavegadorReglas.swift",
+        "Alma/PestanasReglas.swift",
+        "Alma/SitioSeguroReglas.swift",
+        "Alma/RocaTokens.swift",
+        "Alma/RocaPulso.swift",
+        "Alma/RocaAlma.swift",
+        "Alma/PaginaNoSeguraVista.swift"
       ],
       "ventanilla_de_prueba": null,
       "compila_en": null

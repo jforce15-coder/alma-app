@@ -1,0 +1,143 @@
+# Find by ALMA, la app aparte del navegador (Hub: Decisión 065 y specs/2026-12-17-alma-navegador): archiva, firma y sube SU
+# versión a TestFlight.
+#   · APAGADO hasta que exista su ficha en App Store Connect. La ficha la crea Juan a mano (el robot no puede): una app nueva
+#     de iOS con el identificador com.spacioam.findbyalma y el nombre «Find by ALMA». Sin la ficha, Apple rechaza la subida.
+#     Se enciende con la variable del repo FIND_BY_ALMA_TESTFLIGHT = si (Settings → Secrets and variables → Actions →
+#     Variables). Mientras no esté, este robot no hace nada y no cuesta nada.
+#   · Navegador por defecto: con la variable FIND_NAVEGADOR_POR_DEFECTO = si, firma con el permiso de Apple
+#     (FindByAlma/NavegadorPorDefecto.entitlements, com.apple.developer.web-browser) y declara los enlaces http y https.
+#     Es un permiso administrado: Juan lo pide en el formulario de Apple para com.spacioam.findbyalma y, hasta que Apple
+#     diga que sí, la variable queda apagada (con ella prendida y sin el sí, la firma falla).
+#   · Solo corre si cambió lo suyo: su carpeta, lo que usa del Núcleo común, project.yml o este archivo (o a mano).
+#   · Va aparte de «TestFlight» (testflight.yml): Alma nunca espera ni falla por Find by ALMA. Compilar la app sin firmar en
+#     cada PR sí es de testflight.yml («Probar Find by ALMA» y «Compilar Find by ALMA sin firmar»).
+#   · Solo TestFlight. Nunca envía a revisión de Apple, ni invita probadores de fuera, ni contesta lo legal: eso es de Juan.
+# Secretos: los mismos de testflight.yml (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8). La firma y el identificador los crea Apple
+# sola con esa llave (-allowProvisioningUpdates). El número de versión es el de las corridas de este robot.
+
+name: Find by ALMA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'FindByAlma/**'
+      - 'Alma/NavegadorReglas.swift'
+      - 'Alma/PestanasReglas.swift'
+      - 'Alma/SitioSeguroReglas.swift'
+      - 'Alma/RocaTokens.swift'
+      - 'Alma/RocaPulso.swift'
+      - 'Alma/RocaAlma.swift'
+      - 'Alma/PaginaNoSeguraVista.swift'
+      - 'project.yml'
+      - 'ExportOptions.plist'
+      - '.github/workflows/find-by-alma.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: find-by-alma-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  subir:
+    if: vars.FIND_BY_ALMA_TESTFLIGHT == 'si'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode más reciente de la Mac
+        run: |
+          X="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+          xcodebuild -version | grep -q '^Xcode 2[7-9]' || { echo "::error::Hace falta Xcode 27 o más nuevo (ITMS-90725)"; exit 1; }
+
+      - name: Generar el proyecto (XcodeGen)
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Llave de App Store Connect
+        env:
+          P8: ${{ secrets.ASC_KEY_P8 }}
+          KID: ${{ secrets.ASC_KEY_ID }}
+        run: |
+          if [ -z "$P8" ] || [ -z "$KID" ]; then echo "::error::Faltan los secretos ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_P8."; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s\n' "$P8" > "$RUNNER_TEMP/asc/AuthKey_$KID.p8"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/asc/AuthKey_$KID.p8" >> "$GITHUB_ENV"
+
+      - name: Archivar y subir Find by ALMA a TestFlight
+        env:
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER_ID }}
+          POR_DEFECTO: ${{ vars.FIND_NAVEGADOR_POR_DEFECTO }}
+        run: |
+          set -o pipefail
+          AUTH="-allowProvisioningUpdates -authenticationKeyPath $ASC_KEY_PATH -authenticationKeyID $KID -authenticationKeyIssuerID $ISS"
+          # Como Alma: se archiva sin firmar y la exportación firma para distribución con el certificado que Apple guarda en la nube.
+          xcodebuild -project Alma.xcodeproj -scheme FindByAlma -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/FindByAlma.xcarchive archive \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO | tail -40
+          APP=build/FindByAlma.xcarchive/Products/Applications/FindByAlma.app
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")" = "com.spacioam.findbyalma" ] \
+            || { echo "::error::El archivo no es Find by ALMA (com.spacioam.findbyalma)."; exit 1; }
+          if [ "$POR_DEFECTO" = "si" ]; then
+            # Navegador por defecto (Apple: «Preparing your app to be the default web browser»): los enlaces http y https, y
+            # el permiso administrado. Solo con el sí de Apple a com.spacioam.findbyalma.
+            P="$APP/Info.plist"
+            /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes array' "$P"
+            /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0 dict' "$P"
+            /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLName string com.spacioam.findbyalma.web' "$P"
+            /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' "$P"
+            /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string http' "$P"
+            /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:1 string https' "$P"
+            codesign --force --sign - --entitlements FindByAlma/NavegadorPorDefecto.entitlements "$APP"
+            echo "Find by ALMA: firmada como navegador por defecto (FIND_NAVEGADOR_POR_DEFECTO = si)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            # Sin permisos de Apple: una firma provisional y la exportación la firma para distribución.
+            codesign --force --sign - "$APP"
+          fi
+          if ! xcodebuild -exportArchive -archivePath build/FindByAlma.xcarchive -exportOptionsPlist ExportOptions.plist \
+              -exportPath build/export-find $AUTH > export-find.log 2>&1; then
+            tail -60 export-find.log
+            MOTIVO="$(grep -E 'error:|Error Domain|No profiles|rovisioning|App ID|No suitable application records|bundle identifier|web-browser' export-find.log | sort -u | head -6 | tr '\n' ' ')"
+            echo "::error::Find by ALMA no se pudo subir a TestFlight. Motivo de Apple: $MOTIVO Si dice que no hay una app con ese identificador, falta su ficha en App Store Connect (com.spacioam.findbyalma). Si habla de web-browser, Apple todavía no da el permiso de navegador por defecto: apaga FIND_NAVEGADOR_POR_DEFECTO."
+            echo "Find by ALMA: NO subió. Motivo de Apple: $MOTIVO" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          tail -60 export-find.log
+          echo "Find by ALMA 1.0 (${{ github.run_number }}) enviada a TestFlight. Apple la procesa en 5–15 min (el paso «Apple la procesa» espera el resultado)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar los símbolos (dSYM)
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsym-find-${{ github.run_number }}
+          path: build/FindByAlma.xcarchive/dSYMs
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Borrar la llave
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"
+
+  # Apple revisa la versión DESPUÉS de subirla: aquí se espera su resultado (en Linux, que una Mac esperando sale cara).
+  procesado:
+    needs: subir
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apple la procesa (VALID o INVALID)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_BUNDLE: com.spacioam.findbyalma
+        run: |
+          pip install --quiet pyjwt cryptography
+          python3 .github/estado-testflight.py --esperar ${{ github.run_number }}
