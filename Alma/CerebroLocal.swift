@@ -6,7 +6,7 @@ import FoundationModels
 #endif
 
 /// La medición del cerebro local (Juan, 23-dic-2026; CerebroLocalReglas): le pasa al modelo de Apple que vive en el teléfono las
-/// 60 frases inventadas y cuenta qué elige. Solo la usa la sección «Cerebro local · prueba» de Voces locales: ni las llamadas ni
+/// 60 frases inventadas y cuenta qué elige. Solo la usa la sección «Qué puede este equipo» de Voces locales: ni las llamadas ni
 /// el chat pasan por aquí (hay un check). Sin red: nada se baja y nada sale del teléfono.
 @MainActor
 final class CerebroLocal: ObservableObject {

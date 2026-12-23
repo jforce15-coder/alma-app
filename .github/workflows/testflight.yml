@@ -946,6 +946,13 @@ jobs:
           [ "$D" = "Alma/CerebroLocal.swift Alma/Conferencia.swift Alma/GuiaCamino.swift Alma/Macro.swift Alma/SesionAgente.swift Alma/TarjetasClub.swift " ] || { echo "::error file=Alma/CerebroLocal.swift::Cambió quién deja la pantalla despierta ($D). Súmalo o quítalo en CerebroLocal.otraParteDespierta y en esta lista: si no, al terminar la medición se le apaga la pantalla."; exit 1; }
           xcrun swiftc Alma/CerebroLocalReglas.swift Pruebas/CerebroLocal/main.swift -o /tmp/cerebro-local
           /tmp/cerebro-local
+      # «Qué puede este equipo» (Juan, 23-dic-2026): la voz, el dictado, el modelo de Apple y lo de hoy, en palabras simples. Lógica pura.
+      - name: Probar qué puede este equipo
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'EsteEquipoReglas.renglones(' Alma/VocesLocalesVista.swift || { echo "::error file=Alma/VocesLocalesVista.swift::Lo que puede este equipo sale de EsteEquipoReglas.renglones, no de textos sueltos."; exit 1; }
+          xcrun swiftc Alma/EsteEquipoReglas.swift Pruebas/EsteEquipo/main.swift -o /tmp/este-equipo
+          /tmp/este-equipo
       # Voz local fluida y Duplex A (Juan, 24-nov-2026): el tecleo y la frase de espera, la respuesta rápida del Hub,
       # pensar antes, interrumpir (eco vs voz real) y el tiempo de cada tramo. Lógica pura.
       # Paciente (Juan, 4-dic-2026: «empieza el tapping o la voz mientras yo estoy a media instrucción»): si Juan sigue
