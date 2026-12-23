@@ -1,4 +1,5 @@
 import AVFoundation
+import Speech
 import SwiftUI
 
 extension Notification.Name {
@@ -10,6 +11,7 @@ extension Notification.Name {
 /// Kokoro (en el teléfono, más natural) o la voz del iPhone; la voz de Kokoro, el acento y la velocidad. El modelo se baja
 /// una vez (~92 MB) y queda guardado. Una voz nueva (de grabaciones propias) se agrega por enlace o llega por el catálogo,
 /// sin otra versión de la app. «Escuchar las voces» (Hub #780): cada voz del catálogo se oye aquí mismo, sin llamada.
+/// Arriba, «Qué puede este equipo»: lo que funciona aquí sin internet (EsteEquipoReglas) y la medición del modelo de Apple.
 struct VocesLocalesVista: View {
     @ObservedObject private var v = VocesLocales.shared
     @ObservedObject private var llamada = VozNativa.shared
@@ -20,6 +22,8 @@ struct VocesLocalesVista: View {
     @State private var enlace = ""
     @State private var nombre = ""
     @State private var avisoEnlace: String?
+    @State private var dictado: EsteEquipoReglas.Dictado = .conInternet
+    @State private var loDeHoy: EsteEquipoReglas.LoGuardado?
 
     var body: some View {
         NavigationStack {
@@ -43,7 +47,12 @@ struct VocesLocalesVista: View {
                     }
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 4))
                 }
-                estadoNeural
+                Group {
+                    EsteEquipoSeccion(renglones: EsteEquipoReglas.renglones(voz: vozSinInternet, dictado: dictado, modeloListo: cerebro.equipo == .puede,
+                                                                            modelo: cerebro.equipo.frase, loDeHoy: loDeHoy),
+                                      cerebro: cerebro, enLlamada: llamada.estado == .hablando || llamada.estado == .conectando)
+                    estadoNeural
+                }
                 gratisSeccion
                 Section {
                     Toggle(isOn: $v.tecleo) {
@@ -88,21 +97,34 @@ struct VocesLocalesVista: View {
                     Text("Para las voces hechas con tus grabaciones: el archivo de estilo de Kokoro (510 × 256). Después aparece en la lista de cada personaje.")
                         .font(Tipo.sans(11))
                 }
-                Group {
-                    if let e = v.errorVoz { Section { Text(e).font(Tipo.sans(12)).foregroundStyle(.red) } }
-                    CerebroLocalSeccion(cerebro: cerebro, enLlamada: llamada.estado == .hablando || llamada.estado == .conectando)
-                }
+                if let e = v.errorVoz { Section { Text(e).font(Tipo.sans(12)).foregroundStyle(.red) } }
             }
             .scrollContentBackground(.hidden)
             .background(FondoAtardecer())
             .foregroundStyle(Tinta.tinta)
             .toolbar(.hidden, for: .navigationBar)
-            .onAppear { v.actualizarCatalogo() }
+            .onAppear { v.actualizarCatalogo(); revisarEquipo() }
             .onDisappear { prueba.parar(); muestra.parar(); cerebro.parar("cerraste la pantalla") }
         }
         .tint(Tinta.peach)
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in cerebro.parar("saliste de la app") }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in cerebro.revisar() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in revisarEquipo() }
+    }
+
+    /// Mira el equipo otra vez: al abrir y al volver de Ajustes. Solo lee; no pide permisos ni baja nada.
+    private func revisarEquipo() {
+        cerebro.revisar()
+        let permiso = SFSpeechRecognizer.authorizationStatus()
+        dictado = .ver(permiso: permiso == .notDetermined ? nil : permiso == .authorized,
+                       enElEquipo: SFSpeechRecognizer(locale: Locale(identifier: "es-MX"))?.supportsOnDeviceRecognition == true)
+        loDeHoy = LoDeHoy.shared.guardado(de: EsteEquipoReglas.contesta.map { $0.parte }).map { .init(partes: $0.partes, cuando: LoDeHoyReglas.cuando($0.desde, ahora: Date(), cal: .current)) }
+    }
+
+    /// Con qué hablaría Alma ahora mismo sin internet (la misma cadena que VocesLocales.cadena, sin abrir ningún modelo).
+    private var vozSinInternet: EsteEquipoReglas.Voz {
+        if v.gratis == .listo || (v.modelo == .listo && v.vozLista(v.ajustes(.alma).voz)) { return .neural }
+        if case .bajando(let f) = v.gratis { return .bajando(f) }
+        return .iphone
     }
 
     /// Voz local conversacional: si la voz neural está lista para la próxima llamada y la última vez que habló la del iPhone.
@@ -266,17 +288,29 @@ struct VocesLocalesVista: View {
     }
 }
 
-/// «Cerebro local · prueba» (Juan, 23-dic-2026): mide el modelo de Apple en este equipo. Cerrada y apagada de fábrica; Alma no lo usa.
-private struct CerebroLocalSeccion: View {
+/// «Qué puede este equipo» (Juan, 23-dic-2026): qué funciona aquí sin internet y, si el modelo de Apple está, su medición
+/// (CerebroLocal), apagada de fábrica. Alma no usa ese modelo para contestar.
+private struct EsteEquipoSeccion: View {
+    let renglones: [EsteEquipoReglas.Renglon]
     @ObservedObject var cerebro: CerebroLocal
     let enLlamada: Bool
     @AppStorage("cerebro_local_prueba") private var encendido = false
-    @State private var abierta = false
     @State private var copiado = false
 
     var body: some View {
         Section {
-            DisclosureGroup(isExpanded: $abierta) {
+            ForEach(renglones) { r in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: r.listo ? "checkmark.circle.fill" : "exclamationmark.circle")
+                        .foregroundStyle(r.listo ? Tinta.peach : Tinta.suave).accessibilityLabel(r.listo ? "Listo" : "Falta")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(r.titulo).font(Tipo.sans(15, .medium))
+                        Text(r.frase).font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if cerebro.equipo == .puede || cerebro.midiendo || cerebro.informe != nil {
                 Toggle(isOn: $encendido) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Probar el modelo de Apple").font(Tipo.sans(15, .medium))
@@ -286,15 +320,11 @@ private struct CerebroLocalSeccion: View {
                 }
                 .onChange(of: encendido) { _, si in if si { cerebro.revisar() } else { cerebro.parar("la apagaste") } }
                 if encendido { medicion }
-            } label: {
-                Text("Cerebro local · prueba").font(Tipo.sans(15, .medium))
             }
-            .onChange(of: abierta) { _, si in if si { cerebro.revisar() } }
-        }
+        } header: { Text("Qué puede este equipo sin internet").font(Tipo.sans(12, .medium)) }
     }
 
     @ViewBuilder private var medicion: some View {
-        Text(cerebro.equipo.frase).font(Tipo.sans(14))
         if cerebro.midiendo {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Midiendo… \(cerebro.hechas) de \(cerebro.total)").font(Tipo.sans(14))

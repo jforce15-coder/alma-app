@@ -7,6 +7,8 @@ import Foundation
 ///     nunca se manda a un servidor para escribirla.
 ///   · En español de México, como el resto de la app (la Cámara de Alma, Claudio).
 ///   · Al soltar, espera un momento el texto final; si no llega, se queda con lo último que entendió.
+///   · Cada palabra va con su tiempo, el que da iOS. Mientras hablas iOS no los da de verdad (vienen en cero): sin tiempos buenos,
+///     la nota va sin ellos; nunca se inventan.
 enum ClubsTranscribirReglas {
     /// El idioma de la transcripción.
     static let idioma = "es-MX"
@@ -26,9 +28,24 @@ enum ClubsTranscribirReglas {
         return String(r.prefix(largo))
     }
 
-    /// Entre el texto final y el último parcial, el que vale: el final si llegó y dice algo; si no, el parcial.
-    static func elegir(definitivo: String?, parcial: String) -> String {
-        if let f = definitivo, !limpiar(f).isEmpty { return limpiar(f) }
-        return limpiar(parcial)
+    /// Lo que entendió el teléfono: el texto y sus palabras con tiempo (del mismo resultado, para que nunca se crucen).
+    struct Dicho: Equatable {
+        var texto = ""
+        var palabras: [ClubsPalabra] = []
+    }
+
+    /// Entre lo final y lo último parcial, lo que vale: lo final si llegó y dice algo; si no, lo parcial.
+    static func elegir(definitivo: Dicho?, parcial: Dicho) -> Dicho {
+        let d = definitivo.flatMap { limpiar($0.texto).isEmpty ? nil : $0 } ?? parcial
+        return Dicho(texto: limpiar(d.texto), palabras: conTiempo(d.palabras))
+    }
+
+    /// Las palabras si todos sus tiempos sirven (van en orden y no todos en cero); si no, ninguna.
+    static func conTiempo(_ ps: [ClubsPalabra]) -> [ClubsPalabra] {
+        let l = ps.filter { !$0.texto.allSatisfy(\.isWhitespace) }
+        guard l.allSatisfy({ $0.inicio.isFinite && $0.duracion.isFinite && $0.inicio >= 0 && $0.duracion >= 0 }),
+              zip(l, l.dropFirst()).allSatisfy({ $0.inicio <= $1.inicio }),
+              l.contains(where: { $0.inicio + $0.duracion > 0 }) else { return [] }
+        return l
     }
 }

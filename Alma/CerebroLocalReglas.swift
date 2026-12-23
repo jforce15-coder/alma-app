@@ -2,7 +2,7 @@ import Foundation
 
 /// Cerebro local de Alma, rebanada 1 (Juan, 23-dic-2026): medir en un iPhone de verdad si el modelo de Apple que ya vive en el
 /// teléfono sabe elegir de qué trata una frase. Lógica pura, con sus pruebas en Pruebas/CerebroLocal. Lo que toca iOS:
-/// CerebroLocal.swift (el modelo) y la sección «Cerebro local · prueba» de VocesLocalesVista.swift.
+/// CerebroLocal.swift (el modelo) y la sección «Qué puede este equipo» de VocesLocalesVista.swift.
 /// · El modelo solo elige un tema de una lista cerrada; nunca escribe lo que Alma dice.
 /// · En la duda, «guardar»: una acción, dos pedidos, algo que no está en la lista, un error, el filtro o una demora.
 /// · Es una prueba apagada de fábrica: ni las llamadas ni el chat la usan.

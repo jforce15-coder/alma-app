@@ -58,6 +58,15 @@ final class LoDeHoy {
         return R.contestar(p, copia: copia, ahora: Date(), cal: .current)
     }
 
+    /// Cuáles de estas partes hay guardadas de este usuario y de cuándo es la más vieja de ellas (Ajustes › «Qué puede este equipo»).
+    /// Solo mira; nil: nada que se pueda leer ahora.
+    func guardado(de cuales: [String]) -> (partes: [String], desde: Date)? {
+        guard UIApplication.shared.isProtectedDataAvailable else { return nil }
+        cargar()
+        guard let c = copia, c.quien == Self.yo(), !R.vencida(c, ahora: Date()), let desde = cuales.compactMap({ c.partes[$0]?.hechoA }).min() else { return nil }
+        return (cuales.filter { c.partes[$0] != nil }, desde)
+    }
+
     // MARK: - Pedir
 
     /// Pide lo de hoy si toca (cada 30 min al volver al frente; `aMano`, ya). Nunca con la app en segundo plano.

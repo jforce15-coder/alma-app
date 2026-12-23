@@ -66,6 +66,13 @@ enum ClubsTipoNota: String, Codable, CaseIterable {
     var suena: Bool { self == .video || self == .voz }
 }
 
+/// Una palabra de una nota y cuándo se dice (segundos desde que empieza la nota).
+struct ClubsPalabra: Codable, Hashable {
+    var texto: String
+    var inicio: Double
+    var duracion: Double
+}
+
 /// Una Nota del grupo.
 struct ClubsNota: Codable, Hashable, Identifiable {
     var id: String
@@ -85,6 +92,9 @@ struct ClubsNota: Codable, Hashable, Identifiable {
     var dibujo: String?
     /// ¿Ya la oíste (o la viste)?
     var vista: Bool
+    /// Las palabras de `texto` con su tiempo, como las dio el teléfono de quien la mandó. nil: no hay tiempos (foto, texto, una
+    /// nota de antes, o el texto final no llegó a tiempo).
+    var palabras: [ClubsPalabra]? = nil
 }
 
 /// Una línea de sistema en las historias del grupo (T12, supuesto S13): alguien intentó tomar una captura (salió en negro).

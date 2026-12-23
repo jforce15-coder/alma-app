@@ -359,12 +359,15 @@ enum ClubsGrabarReglas {
     // MARK: - La nota que queda
 
     /// La nota que se manda al grupo (el servidor le pone su id, quién la mandó y la hora).
-    static func nota(_ modo: Modo, segundos: Double, envolvente: [Float], texto: String, archivo: String?, ahora: Date) -> ClubsNota {
+    static func nota(_ modo: Modo, segundos: Double, envolvente: [Float], texto: String, palabras: [ClubsPalabra] = [],
+                     archivo: String?, ahora: Date) -> ClubsNota {
         let suena = modo.tipo.suena
         let d = suena && segundos.isFinite ? min(tope, max(0, segundos)) : 0
         let maximo = Int((d * Double(ClubsModelo.envolventePorSegundo)).rounded(.up))
+        // Las palabras caben en lo que dura la nota; sin ninguna, nil.
+        let dichas = palabras.filter { $0.inicio < d }.map { ClubsPalabra(texto: $0.texto, inicio: $0.inicio, duracion: min($0.duracion, d - $0.inicio)) }
         return ClubsNota(id: "", de: "", tipo: modo.tipo, creada: ahora, duracion: d,
                          envolvente: suena ? Array(envolvente.prefix(maximo)) : [], texto: texto, archivo: archivo,
-                         dibujo: nil, vista: true)
+                         dibujo: nil, vista: true, palabras: dichas.isEmpty ? nil : dichas)
     }
 }
