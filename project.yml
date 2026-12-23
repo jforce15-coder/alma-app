@@ -87,7 +87,8 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         # Modo Alice (Hub #988): la traducción de Apple (Translation) existe desde iOS 17.4 y se usa desde iOS 18; la app sigue
         # pidiendo iOS 17.0, así que se enlaza débil (en un iPhone sin ella no se cae: traduce el Hub).
-        OTHER_LDFLAGS: $(inherited) -lc++ -weak_framework Translation
+        # El cerebro local (Alma/CerebroLocal.swift): FoundationModels existe desde iOS 26, también débil.
+        OTHER_LDFLAGS: $(inherited) -lc++ -weak_framework Translation -weak_framework FoundationModels
         # Lo poco de Objective-C (TapSeguroObjC.m: atrapar la excepción de la escucha del micrófono que Swift no atrapa).
         SWIFT_OBJC_BRIDGING_HEADER: Alma/Alma-Bridging-Header.h
         CLANG_ENABLE_OBJC_ARC: YES
