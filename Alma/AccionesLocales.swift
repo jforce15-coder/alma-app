@@ -27,6 +27,12 @@ final class AccionesLocales {
         }
     }
 
+    /// ¿Esto se contestaría con lo de hoy? Quien muestra la respuesta como notificación no la muestra (Modo instrucción).
+    func esDeLoDeHoy(_ t: String) -> Bool {
+        if case .hacer(let a)? = reglas?.entender(t) { return a.esDeLoDeHoy }
+        return false
+    }
+
     /// Ya había salido y se fue la señal, y Alma ya habló: se guarda sin decir nada. nil: no era un pedido (un «sí» suelto, ruido).
     func guardarCallado(_ t: String, id: String) -> String? {
         guard reglas.map({ $0.entender(t) == .guardar }) ?? true else { return nil }
@@ -60,6 +66,12 @@ final class AccionesLocales {
         case .guiaSeguir:
             let g = GuiaCamino.shared
             listo(R.fraseGuiaSeguir(activa: g.activa, llego: g.llego, destino: g.destino, proximo: g.proximo, faltan: g.faltan, minutos: g.minutosFaltan))
+        // Lo de hoy guardado (LoDeHoy.swift, Hub Decisión 173): solo lee la copia cifrada; nada sale del teléfono.
+        case .agenda(let m): listo(LoDeHoy.shared.contestar(.agenda(manana: m)))
+        case .llegadas(let m): listo(LoDeHoy.shared.contestar(.llegadas(manana: m)))
+        case .salidas(let m): listo(LoDeHoy.shared.contestar(.salidas(manana: m)))
+        case .hospedados: listo(LoDeHoy.shared.contestar(.hospedados))
+        case .decisiones: listo(LoDeHoy.shared.contestar(.decisiones))
         }
     }
 

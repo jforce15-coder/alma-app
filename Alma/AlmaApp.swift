@@ -26,6 +26,8 @@ struct AlmaApp: App {
         FalloApp.shared.empezar()
         // Voz de respaldo (Hub #657, Senal.swift): la señal de internet se vigila desde el inicio; lo guardado sin internet se manda.
         Senal.shared.empezar()
+        // Lo de hoy en el teléfono (Hub Decisión 173, LoDeHoy.swift): al volver al frente pide al Hub la copia cifrada para usar sin internet.
+        LoDeHoy.shared.empezar()
         // Modo compañero con sonido (Hub #727, Retransmision.swift): si está encendido en este dispositivo, busca la llamada del otro.
         Retransmision.shared.arrancar()
         // Una voz a la vez (Hub vivo.js, Companero.swift): el iPhone avisa al Hub que está activo; el iPad no abre otra por voz.

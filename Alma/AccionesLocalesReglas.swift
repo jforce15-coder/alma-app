@@ -16,7 +16,20 @@ struct AccionesLocalesReglas {
         case linterna(Bool), camara
         case musicaParar, musicaSeguir, musicaSiguiente
         case guiaParar, guiaSeguir
+        /// Lo de hoy guardado en el teléfono (Hub Decisión 173; LoDeHoyReglas): solo se lee.
+        case agenda(manana: Bool), llegadas(manana: Bool), salidas(manana: Bool), hospedados, decisiones
+
+        /// Lo de hoy trae nombres de huéspedes y decisiones: se dice, nunca va a una notificación ni a la pantalla bloqueada.
+        var esDeLoDeHoy: Bool {
+            switch self {
+            case .agenda, .llegadas, .salidas, .hospedados, .decisiones: return true
+            default: return false
+            }
+        }
     }
+
+    /// Lo que se contesta en vez de lo de hoy cuando la respuesta saldría como notificación (Modo instrucción).
+    static let loDeHoySoloEnVoz = "Eso lo digo solo en voz: pregúntamelo en la llamada o en el Modo calle."
 
     enum Entendido: Equatable {
         case hacer(Accion)
@@ -148,6 +161,14 @@ struct AccionesLocalesReglas {
         case "musica_siguiente": return .hacer(.musicaSiguiente)
         case "guia_parar": return .hacer(.guiaParar)
         case "guia_seguir": return .hacer(.guiaSeguir)
+        case "agenda_hoy": return .hacer(.agenda(manana: false))
+        case "agenda_manana": return .hacer(.agenda(manana: true))
+        case "llegadas_hoy": return .hacer(.llegadas(manana: false))
+        case "llegadas_manana": return .hacer(.llegadas(manana: true))
+        case "salidas_hoy": return .hacer(.salidas(manana: false))
+        case "salidas_manana": return .hacer(.salidas(manana: true))
+        case "hospedados": return .hacer(.hospedados)
+        case "decisiones": return .hacer(.decisiones)
         default: return nil   // una acción que esta versión de la app no conoce: se guarda
         }
     }
@@ -243,7 +264,7 @@ struct AccionesLocalesReglas {
     // MARK: - Lo que dice
 
     /// Una sola vez cada vez que se va la señal: que está en modo limitado y qué puede hacer.
-    static let queHago = "Puedo darte la hora, poner temporizadores, prender la linterna, abrir la cámara y tus apps, manejar tu música y la guía de camino, y guardar lo que me pidas."
+    static let queHago = "Puedo darte la hora, decirte tu agenda y quién llega o sale, poner temporizadores, prender la linterna, abrir la cámara y tus apps, manejar tu música y la guía de camino, y guardar lo que me pidas."
     static let limitado = "Estoy sin internet, en modo limitado. " + queHago
 
     private static let dias = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]

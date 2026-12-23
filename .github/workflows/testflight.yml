@@ -899,6 +899,24 @@ jobs:
           fi
           xcrun swiftc Alma/AccionesLocalesReglas.swift Pruebas/AccionesLocales/main.swift -o /tmp/acciones-locales
           /tmp/acciones-locales
+      # Lo de hoy en el teléfono (Hub Decisión 173; contrato en Hub docs/specs/hojita-sin-internet.md): qué se guarda, qué se
+      # borra, qué se conserva con cada error y qué dice Alma sin señal. Lo obligatorio del contrato no se puede quitar: red
+      # efímera y sin caché, archivo cifrado con protección completa y fuera de la copia, llave solo en este equipo, y nada
+      # del pedido ni de la respuesta en un registro.
+      - name: Probar lo de hoy en el teléfono
+        if: env.SUBIR != 'true'
+        run: |
+          f=Alma/LoDeHoy.swift
+          for x in 'URLSessionConfiguration.ephemeral' 'urlCache = nil' 'reloadIgnoringLocalCacheData' 'completeFileProtection]' 'isExcludedFromBackup = true' \
+                   'kSecAttrAccessibleWhenUnlockedThisDeviceOnly' 'AES.GCM.seal' 'R.recibir(' 'R.vencida(' 'forKey: Self.claveSalio' 'c.quien != Self.yo()'; do
+            grep -qF "$x" "$f" || { echo "::error file=$f::Falta «$x»: el contrato de lo de hoy lo pide (Hub docs/specs/hojita-sin-internet.md)."; exit 1; }
+          done
+          if grep -nE 'print\(|NSLog|Logger|os_log|paso\?|URLSession\.shared' "$f"; then
+            echo "::error file=$f::Lo de hoy no se registra ni se guarda fuera del archivo cifrado, y va por su sesión efímera."; exit 1
+          fi
+          grep -q 'LoDeHoy.shared.salir()' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::Cerrar sesión borra lo de hoy (voz, que: salir)."; exit 1; }
+          xcrun swiftc Alma/LoDeHoyReglas.swift Pruebas/LoDeHoy/main.swift -o /tmp/lo-de-hoy
+          /tmp/lo-de-hoy
       # «Abre Mapas», «corre mi atajo X» (Juan, 23-dic-2026), con señal y sin ella: solo abre. La lista de apps es cerrada y sus
       # enlaces van pelados; el atajo sale de Atajos permitidos y nunca de lo que se oyó; y no dice que abrió si iOS no lo dice.
       - name: Probar abrir apps por voz

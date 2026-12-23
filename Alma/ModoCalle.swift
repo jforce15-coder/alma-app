@@ -1136,6 +1136,8 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         instrPedido = true
         if let r = PedidosGuardados.shared.atiende(pide, hablado: false) { avisarInstruccion(r.frase); return }   // lo guardado sin internet: aquí no se pregunta por voz
         let id = PedidosGuardadosReglas.idNuevo()
+        // Lo de hoy (nombres de huéspedes, decisiones) no sale en una notificación: queda en el Centro de notificaciones y en la pantalla bloqueada.
+        if !Senal.shared.hayRed, AccionesLocales.shared.esDeLoDeHoy(pide) { avisarInstruccion(AccionesLocalesReglas.loDeHoySoloEnVoz); return }
         if !Senal.shared.hayRed { AccionesLocales.shared.atender(pide, id: id, intentado: false) { [weak self] f in self?.avisarInstruccion(f) }; return }
         if let e = AbrirApp.shared.entiende(pide, sinSenal: false) { AbrirApp.shared.hacer(e) { [weak self] f in self?.avisarInstruccion(f) }; return }
         llamarHub(ModoVozReglas.cuerpo(["texto": pide, "canal": "calle", "pedido_id": id], modo: .instruccion), accion: "calle", timeout: EsperaCalle.plazo + EsperaCalle.tardeMax) { [weak self] j in
