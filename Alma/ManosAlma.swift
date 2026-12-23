@@ -350,6 +350,7 @@ final class ManosAlma {
     var ac = (e.getAttribute('autocomplete') || '').toLowerCase();
     if (/cc-|current-password|new-password/.test(ac)) return 'es un dato de tarjeta o una contraseña';
     if (/one-time-code/.test(ac)) return 'es un código de verificación';
+    if (window.__almaCampoTarjeta && window.__almaCampoTarjeta(e)) return 'es un dato de tarjeta o una contraseña';
     var pista = [e.name, e.id, e.placeholder, e.getAttribute('aria-label'), e.labels && e.labels[0] && sinControl(e.labels[0], e)].join(' ');
     if (SENSIBLE.test(pista)) return 'parece un dato de tarjeta o una contraseña';
     return '';

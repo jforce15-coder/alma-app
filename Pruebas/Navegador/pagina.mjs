@@ -21,7 +21,8 @@ const crudo = (archivo, nombre) => {
   const a = s.indexOf('\n', i) + 1, b = s.indexOf('\n"""#', a);
   return s.slice(a, b);
 };
-const PRIVADA = crudo('Navegador.swift', 'static let jsPrivada'), MANOS = crudo('ManosAlma.swift', 'static let script');
+const CAMPOS = '(function(){ if (window.__almaCampoTarjeta) return; var N = ' + crudo('TarjetaCampos.swift', 'static let lista') + ';\n' + crudo('TarjetaCampos.swift', 'static let jsCampo') + '\n';
+const PRIVADA = CAMPOS + crudo('Navegador.swift', 'static let jsPrivadaPagina'), MANOS = crudo('ManosAlma.swift', 'static let script');
 const VIGIA = crudo('LecturaPagina.swift', 'static let jsVigia');
 const capturas = process.argv[2];
 if (capturas) mkdirSync(capturas, { recursive: true });

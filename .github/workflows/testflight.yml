@@ -1382,11 +1382,44 @@ jobs:
       - name: Probar la Tarjeta de Alma
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/TarjetaReglas.swift Alma/SesionesReglas.swift Alma/TeTocaReglas.swift Alma/EnfoqueReglas.swift Pruebas/Tarjeta/main.swift -o /tmp/tarjeta
+          xcrun swiftc Alma/TarjetaReglas.swift Alma/TarjetaCampos.swift Alma/SesionesReglas.swift Alma/TeTocaReglas.swift Alma/EnfoqueReglas.swift Pruebas/Tarjeta/main.swift -o /tmp/tarjeta
           /tmp/tarjeta
+          node Pruebas/Tarjeta/pagina.mjs
+          f=Alma/SesionAgente.swift
+          [ "$(grep -c 'escribirTarjeta(t, permiso, datos, pagar: TarjetaReglas.tocaPagar(datos)' $f)" = "1" ] && [ "$(grep -c 'escribirTarjeta(t, permiso, datos, pagar: false' $f)" = "1" ] || { echo "::error file=$f::con la tarjeta del aparato Alma solo llena: Juan toca Pagar (Hub Decisión 071)"; exit 1; }
+          grep -q 'if conTarjeta, cmd != "medir", cmd != "tarjeta_llenar" { fin(PestanaAgente.puesta); return }' $f && grep -q 'TarjetaReglas.permite(accion, conTarjeta: conTarjeta)' $f && grep -q 'guard !conTarjeta else { return }' $f && grep -q 'guard !tab.conTarjeta else { miniatura = nil; return }' Alma/TeToca.swift || { echo "::error file=$f::con la tarjeta puesta los agentes no leen, no tocan y no fotografían la pestaña hasta que cambie el documento"; exit 1; }
+          python3 - <<'PY'
+          import re, sys
+          s = open('Alma/SesionAgente.swift', encoding='utf-8').read()
+          i, j, k, l = (s.find(x) for x in ('Usadas().apartar(permiso.aut)', 'self.liberada = nil\n            self.conTarjeta = true', 'self.js("tarjeta_llenar"', 'willResignActiveNotification'))
+          if not (0 < i < j < k) or l < 0 or '} else {   // pudo quedar escrita' not in s[k:k + 900] or 'TarjetaReglas.trasLlenar(r2, local: ' not in s[k:k + 1300] or s.count('js("tarjeta_llenar"') != 1:
+              print('::error file=Alma/SesionAgente.swift::antes de escribir la tarjeta se aparta su autorización y se marca la pestaña, y la página se tapa al salir de la app'); sys.exit(1)
+          PY
           grep -q 'TarjetaReglas.salida(r)' Alma/SesionAgente.swift && grep -q 'llenarTarjeta(' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::el paso tarjeta lo llena llenarTarjeta y solo devuelve TarjetaReglas.salida (nunca la tarjeta)"; exit 1; }
           grep -q 'CompraBotones' Alma/TeToca.swift || { echo "::error file=Alma/TeToca.swift::Aprobar compra necesita sus botones Sí · No (CompraBotones)"; exit 1; }
           if grep -nE 'print\(|NSLog|os_log|Logger' Alma/TarjetaReglas.swift; then echo "::error file=Alma/TarjetaReglas.swift::la Tarjeta de Alma no escribe en el registro"; exit 1; fi
+
+      # Tu tarjeta en este iPhone (Hub Decisión 071, enmienda; Juan, 22-dic-2026: «una sección en settings en donde tengamos una
+      # tarjeta y podamos subirla tomándole fotos»). Vive solo en el llavero de este aparato, cada lectura pide Face ID, la lee
+      # solo la pestaña con la compra que autorizó el Hub, y ni la tarjeta ni su foto salen del teléfono ni quedan en un registro.
+      - name: Probar tu tarjeta en este iPhone
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/TarjetaTelefonoReglas.swift Alma/TarjetaReglas.swift Alma/TarjetaCampos.swift Alma/SesionesReglas.swift Pruebas/TarjetaTelefono/main.swift -o /tmp/tarjeta-telefono
+          /tmp/tarjeta-telefono
+          v=Alma/TarjetaTelefonoVista.swift
+          # Con .phonePad (y en SecureField) iOS no deja usar un teclado de otra app: nadie más ve el número ni el código.
+          [ "$(grep -c 'keyboardType(.phonePad)' $v)" = "3" ] && ! grep -nE 'numberPad|asciiCapable|decimalPad' $v || { echo "::error file=$v::el número, el vencimiento y el código se escriben con el teclado del sistema (.phonePad)"; exit 1; }
+          grep -q 'fuera && paso != .vacia' $v || { echo "::error file=$v::la hoja se tapa cuando la app no está activa"; exit 1; }
+          grep -q 'case "tarjetaAlma"' Alma/Puente.swift && grep -q '== "abrir", !TarjetaTelefono.shared.ajena' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::la hoja no se abre con la tarjeta de otra cuenta"; exit 1; }
+          f=Alma/TarjetaTelefono.swift
+          grep -q 'kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, .biometryCurrentSet' $f && grep -q 'kSecAttrSynchronizable as String: false' $f || { echo "::error file=$f::la tarjeta va en el llavero de este aparato, con Face ID en cada lectura y sin iCloud"; exit 1; }
+          if grep -nE 'touchIDAuthenticationAllowableReuseDuration|devicePasscode|userPresence' $f; then echo "::error file=$f::cada pago pide Face ID: sin reutilizar el anterior y sin aceptar solo el código"; exit 1; fi
+          if grep -nE 'print\(|NSLog|os_log|Logger|anotar\(|URLSession|URLRequest|write\(to|FileManager|UIPasteboard|jpegData|pngData|UIImageWriteToSavedPhotosAlbum|PHPhotoLibrary|capturePhoto' Alma/TarjetaTelefono.swift Alma/TarjetaTelefonoReglas.swift Alma/TarjetaTelefonoVista.swift Alma/TarjetaMontos.swift; then echo "::error file=$f::la tarjeta y su foto no salen del teléfono, no se guardan en archivos ni en Fotos y no van al registro"; exit 1; fi
+          otros=$(grep -rlE 'TarjetaTelefono\.shared\.leer\(' Alma Clubs | grep -v '^Alma/SesionAgente.swift$' || true)
+          [ -z "$otros" ] || { echo "::error::solo PestanaAgente.llenarTarjeta lee la tarjeta del aparato (y siempre con la compra autorizada): $otros"; exit 1; }
+          [ "$(grep -c 'TarjetaReglas.noPuede(permiso, url:' Alma/SesionAgente.swift)" = "2" ] || { echo "::error file=Alma/SesionAgente.swift::el sitio, https y el tiempo se miran antes de empezar y otra vez justo antes de escribir (TarjetaReglas.noPuede)"; exit 1; }
+          grep -q 'b\["tarjeta_local"\] = true' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::el latido solo dice que hay una tarjeta (true), nunca cuál"; exit 1; }
 
       # Actividades en vivo (Juan, 14-dic-2026; Hub «Isla › Avisos del día» T2): Alma en la isla del iPhone y en la pantalla
       # bloqueada con la app cerrada (Los 4 con «Te toca» y su alerta, la llamada, el Moment, la música, Jam Studio y la

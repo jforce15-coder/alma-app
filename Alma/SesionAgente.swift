@@ -40,6 +40,12 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     private var enfocadaPara: String?
     /// «Listo» de Juan en esta página: ya se puede leer aunque el campo siga ahí (salvo con el cursor en él o un captcha).
     private var liberada: String?
+    /// Hay una tarjeta puesta en este documento (se marca justo antes de escribirla): los agentes no leen, no tocan y no toman
+    /// fotos aquí hasta que cambie el documento. «Listo» no la quita (Hub Decisión 071).
+    private(set) var conTarjeta = false
+    private var marcada: String?   // en qué dirección quedó: «atrás» puede devolver la misma página con lo escrito
+    private var atras = false
+    private weak var tapa: UIView?
     private var tope = NavegadorReglas.Tope()
     private var observadores: [NSKeyValueObservation] = []
     /// Lo que se está bajando: a qué paso le contesta y dónde queda.
@@ -209,7 +215,14 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             var r = r0
             if self.mudo, (r["error"] as? String) == (PestanaAgente.sinRespuesta["error"] as? String) { r["error"] = SesionesReglas.fraseJSMudo }
             // La tarjeta vuelve solo con sí o no (TarjetaReglas.salida): con la tarjeta a la vista no es un «Te toca a ti».
-            if accion == "tarjeta", r["te_toca"] == nil { fin0(TarjetaReglas.salida(r)); return }
+            if accion == "tarjeta" {
+                if r["te_toca"] == nil { fin0(TarjetaReglas.salida(r)); return }
+                // Le toca a Juan: escribir lo suyo (no se tocó nada) o, con la del aparato ya puesta, tocar Pagar («pago»).
+                var o = SesionesReglas.salida(r, pausa: r["motivo"] == nil ? self.privada?.rawValue : nil, sitio: SesionesReglas.sitio(self.direccion))
+                if (r["no_escrito"] as? Bool) == true { o["no_escrito"] = true }
+                fin0(o); return
+            }
+            if (r["con_tarjeta"] as? Bool) == true { fin0(PestanaAgente.puesta); return }
             r = SesionesReglas.conPedidos(r, self.pedidos, actua: actua)
             fin0(SesionesReglas.salida(r, pausa: self.privada?.rawValue, sitio: SesionesReglas.sitio(self.direccion)))
         }
@@ -228,10 +241,12 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         // La Tarjeta de Alma (Hub Decisión 071): la escribe la pestaña con la tarjeta del Hub; con una contraseña, un
         // código o un captcha a la vista, no (es de Juan).
         if accion == "tarjeta" {
-            guard TarjetaReglas.puede(privada: privada?.rawValue) else { fin(["te_toca": true]); return }
-            llenarTarjeta(datos, pagar: (datos["pagar"] as? Bool) == true, vivo, fin)
+            guard !conTarjeta else { fin(TarjetaReglas.sinEscribir(TarjetaReglas.puesta, datos)); return }
+            guard TarjetaReglas.puede(privada: privada?.rawValue) else { fin(TarjetaReglas.tocaAJuan(datos)); return }
+            llenarTarjeta(datos, vivo, fin)
             return
         }
+        guard TarjetaReglas.permite(accion, conTarjeta: conTarjeta) else { fin(PestanaAgente.puesta); return }
         // Antes de mirar o actuar: si la página muestra algo privado, no se lee ni se toca nada.
         if privada != nil, accion != "abrir", accion != "atras", accion != "bandeja" { fin(["te_toca": true]); return }
         switch accion {
@@ -279,19 +294,60 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         }
     }
 
+    /// Lo que contesta cualquier lectura o toque con la tarjeta puesta (sin nada de la página).
+    static let puesta: [String: Any] = ["ok": false, "error": TarjetaReglas.puesta, "con_tarjeta": true]
+
     static let sinRespuesta: [String: Any] = ["ok": false, "error": "La página no contestó (quizá está cargando). No pude confirmar el resultado."]
 
-    /// La Tarjeta de Alma: cuenta los campos (sin leer valores), arma el plan (TarjetaReglas.plan) y los llena; o entera o
-    /// nada. La tarjeta solo vive en esta llamada: no se guarda ni se anota.
-    private func llenarTarjeta(_ datos: [String: Any], pagar: Bool, _ vivo: @escaping () -> Bool, _ fin: @escaping ([String: Any]) -> Void) {
-        let (t, no) = TarjetaReglas.tarjeta(datos)
-        guard let t else { fin(["ok": false, "error": no ?? TarjetaReglas.sinTarjeta]); return }
+    /// La Tarjeta de Alma: solo con la compra que autorizó el Hub, en su sitio y a tiempo (TarjetaReglas.noPuede, antes de
+    /// empezar y otra vez justo antes de escribir). Si es la de este aparato, primero mira que estén los campos y después pide
+    /// Face ID. La tarjeta solo vive en esta llamada: no se guarda ni se anota. Con la del aparato solo llena: nunca toca Pagar
+    /// (TarjetaReglas.tocaPagar) y termina en «te toca a ti»: Juan ve el total y lo toca él.
+    private func llenarTarjeta(_ datos: [String: Any], _ vivo: @escaping () -> Bool, _ fin: @escaping ([String: Any]) -> Void) {
+        let no = { (motivo: String) in fin(TarjetaReglas.sinEscribir(motivo, datos)) }   // todavía no se escribió nada
+        let origen = TarjetaReglas.origen(datos)
+        if case .ninguna(let motivo) = origen { no(motivo); return }
+        guard let permiso = TarjetaReglas.permiso(datos, url: web.url) else { no(TarjetaReglas.sinPermiso); return }
+        if let motivo = TarjetaReglas.noPuede(permiso, url: web.url) { no(motivo); return }
+        switch origen {
+        case .ninguna: return
+        case .hub(let t): escribirTarjeta(t, permiso, datos, pagar: TarjetaReglas.tocaPagar(datos), vivo, fin)
+        case .telefono:
+            js("tarjeta_campos", [:]) { [weak self] r in
+                guard self != nil, vivo() else { return }
+                guard TarjetaReglas.hayCampos(PestanaAgente.pistas(r)) else { no(TarjetaReglas.sinCampos); return }
+                TarjetaTelefono.shared.leer(permiso) { [weak self] t, motivo in
+                    guard let self, vivo() else { return }
+                    guard let t else { no(motivo ?? TarjetaTelefonoReglas.noConfirmo); return }
+                    self.escribirTarjeta(t, permiso, datos, pagar: false, vivo, fin)
+                }
+            }
+        }
+    }
+
+    private static func pistas(_ r: [String: Any]?) -> [TarjetaReglas.Pista] {
+        ((r?["campos"] as? [[String: Any]]) ?? []).map(TarjetaReglas.pista)
+    }
+
+    /// Cuenta los campos (sin leer valores), arma el plan (TarjetaReglas.plan) y los llena; o entera o nada.
+    private func escribirTarjeta(_ t: TarjetaReglas.Tarjeta, _ permiso: TarjetaReglas.Permiso, _ datos: [String: Any], pagar: Bool, _ vivo: @escaping () -> Bool, _ fin: @escaping ([String: Any]) -> Void) {
         js("tarjeta_campos", [:]) { [weak self] r in
             guard let self, vivo() else { return }
-            let pistas = ((r?["campos"] as? [[String: Any]]) ?? []).map(TarjetaReglas.pista)
-            guard let plan = TarjetaReglas.plan(pistas, t) else { fin(["ok": false, "error": TarjetaReglas.sinCampos]); return }
-            self.js("tarjeta_llenar", ["valores": plan.map { ["i": $0.i, "v": $0.v] as [String: Any] }, "pagar": pagar]) { r2 in
-                fin(r2 ?? ["ok": false, "error": "La página no contestó al llenar la tarjeta."])
+            guard TarjetaReglas.puede(privada: self.privada?.rawValue) else { fin(TarjetaReglas.tocaAJuan(datos)); return }
+            if let motivo = TarjetaReglas.noPuede(permiso, url: self.web.url) { fin(TarjetaReglas.sinEscribir(motivo, datos)); return }
+            guard let plan = TarjetaReglas.plan(PestanaAgente.pistas(r), t) else { fin(TarjetaReglas.sinEscribir(TarjetaReglas.sinCampos, datos)); return }
+            // Una autorización se escribe una vez, aunque la app se cierre; y desde aquí la pestaña queda cerrada a los agentes.
+            guard TarjetaReglas.Usadas().apartar(permiso.aut) else { fin(["ok": false, "error": TarjetaReglas.yaUsada]); return }
+            self.liberada = nil
+            self.conTarjeta = true; self.marcada = self.web.url?.absoluteString
+            self.js("tarjeta_llenar", ["valores": plan.map { ["i": $0.i, "v": $0.v] as [String: Any] }, "pagar": pagar, "host": permiso.host, "ficha": (r?["ficha"] as? String) ?? ""]) { [weak self] r2 in
+                if (r2?["no_escrito"] as? Bool) == true {   // la página misma dice que no se escribió nada
+                    TarjetaReglas.Usadas().devolver(permiso.aut)
+                    self?.conTarjeta = false; self?.marcada = nil
+                } else {   // pudo quedar escrita: la marca vuelve aunque el documento cambiara mientras contestaba
+                    self?.conTarjeta = true; self?.marcada = self?.web.url?.absoluteString
+                }
+                fin(TarjetaReglas.trasLlenar(r2, local: TarjetaReglas.origen(datos) == .telefono))
             }
         }
     }
@@ -461,11 +517,13 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// proceso de la página está trabado (un bucle, algo que espera), WKWebView no contesta nunca y, sin el tope, el paso
     /// se quedaba esperando para siempre. Contesta una sola vez: la respuesta o nil.
     func js(_ cmd: String, _ args: [String: Any], _ fin: @escaping ([String: Any]?) -> Void) {
+        // Con la tarjeta puesta, de esta página solo se sabe si ya cargó (medir no lee nada de ella).
+        if conTarjeta, cmd != "medir", cmd != "tarjeta_llenar" { fin(PestanaAgente.puesta); return }
         var a = args; a["libre"] = liberada != nil && liberada == direccion
         a["agente"] = true   // la pestaña de un agente: nada nativo del aparato (el selector de archivos no se abre)
         guard let d = try? JSONSerialization.data(withJSONObject: a), let s = String(data: d, encoding: .utf8) else { fin(nil); return }
         let codigo: String
-        if cmd.hasPrefix("tarjeta_") { codigo = TarjetaReglas.script + "\n;window.__almaTarjeta('" + cmd + "', " + s + ");" }   // la Tarjeta de Alma, aparte de las manos
+        if cmd.hasPrefix("tarjeta_") { codigo = TarjetaCampos.js + "\n" + TarjetaReglas.script + "\n;window.__almaTarjeta('" + cmd + "', " + s + ");" }   // la Tarjeta de Alma, aparte de las manos
         else { codigo = ManosAlma.prologo + ManosAlma.script + "\n;window.__almaManos('" + cmd + "', " + s + ");" }
         var listo = false
         let una: ([String: Any]?) -> Void = { o in
@@ -507,6 +565,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     // MARK: - Navegación
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if navigationAction.targetFrame?.isMainFrame ?? true { atras = navigationAction.navigationType == .backForward }
         // Solo páginas web: una app de otro sitio (intent://, itms://…) no se abre desde la pestaña de un agente.
         if let s = navigationAction.request.url?.scheme?.lowercased(), !NavegadorReglas.esWeb(s) { pidio(.app(s)); decisionHandler(.cancel); return }
         // Y una página web nunca salta a la app de su sitio (enlace universal): se sigue aquí, sin probar la app, con la
@@ -550,6 +609,20 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         if !deJuan { pidio(.camara) }
         decisionHandler(deJuan ? .prompt : .deny)
     }
+    /// Documento nuevo: la tarjeta se fue con el anterior (salvo «atrás» a la misma página, que vuelve con lo escrito).
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        conTarjeta = TarjetaReglas.sigueMarcada(en: marcada, nueva: web.url?.absoluteString ?? "", atras: atras)
+    }
+    /// El selector de apps le toma una foto a la pantalla: con una tarjeta a la vista, la página se tapa al dejar de estar activa.
+    func cubrir(_ si: Bool) {
+        tapa?.removeFromSuperview()
+        guard si, conTarjeta || privada == .tarjeta else { return }
+        let v = UIView(frame: web.bounds)
+        v.backgroundColor = .systemBackground
+        v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        web.addSubview(v)
+        tapa = v
+    }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         enfocadaPara = nil   // documento nuevo: lo preparado se fue con el anterior
         revisarPrivada()
@@ -568,6 +641,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// Toma la foto de la página de ahora si se puede: nunca de una pantalla privada ni de la del pago o dar acceso
     /// (Los4PantallaReglas.puedeFotografiar). Chica (160 puntos de ancho) y solo el principio de la página.
     func fotografiar() {
+        guard !conTarjeta else { return }
         guard web.window != nil, Los4PantallaReglas.puedeFotografiar(direccion: direccion, privada: privada != nil, deJuan: deJuan != nil, cargando: cargando) else { return }
         let sitio = Los4PantallaReglas.sitio(direccion), b = web.bounds
         guard b.width > 10, b.height > 10 else { return }
@@ -575,7 +649,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         c.rect = CGRect(x: 0, y: 0, width: b.width, height: min(b.height, b.width * 1.1))
         c.snapshotWidth = 160
         web.takeSnapshot(with: c) { [weak self] img, _ in
-            guard let self, let img, Los4PantallaReglas.sitio(self.direccion) == sitio, self.privada == nil, self.deJuan == nil else { return }
+            guard let self, let img, Los4PantallaReglas.sitio(self.direccion) == sitio, self.privada == nil, !self.conTarjeta, self.deJuan == nil else { return }
             let orden = Los4PantallaReglas.sumarFoto(self.fotos.map(\.sitio), nueva: sitio)
             let todas = [FotoPagina(sitio: sitio, imagen: img)] + self.fotos.filter { $0.sitio != sitio }
             self.fotos = orden.compactMap { s in todas.first { $0.sitio == s } }
@@ -802,6 +876,8 @@ final class SesionesAgentes: ObservableObject {
     func arrancar() {
         DispatchQueue.main.async {
             let nc = NotificationCenter.default
+            nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.pestanas.values.forEach { $0.cubrir(true) } }
+            nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.pestanas.values.forEach { $0.cubrir(false) } }
             nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.vigia.enPantalla(true); self?.programar(0.5) }
             nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
                 self?.reloj?.invalidate(); self?.reloj = nil
@@ -839,7 +915,8 @@ final class SesionesAgentes: ObservableObject {
 
     private func latir() {
         guard SesionesReglas.late(vida), !latiendo else { programar(cada); return }
-        let b: [String: Any] = ["op": "latido", "aparato": aparato.rawValue, "version": SesionesAgentes.version, "seguro": seguro, "bandeja": Bandeja.shared.archivos.count]
+        var b: [String: Any] = ["op": "latido", "aparato": aparato.rawValue, "version": SesionesAgentes.version, "seguro": seguro, "bandeja": Bandeja.shared.archivos.count]
+        if TarjetaTelefono.shared.sirve { b["tarjeta_local"] = true }   // solo que hay una aquí: nunca cuál (Hub Decisión 071)
         latiendo = true
         hub(b) { [weak self] j in
             guard let self else { return }
@@ -877,11 +954,13 @@ final class SesionesAgentes: ObservableObject {
         guard let id = p["id"] as? String, let rol = SesionesReglas.Rol(rawValue: p["rol"] as? String ?? ""), let tab = pestana(rol) else { return }
         let accion = p["accion"] as? String ?? "", datos = p["datos"] as? [String: Any] ?? [:]
         // La app al fondo no lo intenta: vuelve al Hub con no_disponible (SesionesReglas.alFrente).
-        if !tab.corriendo, !SesionesReglas.alFrente(vida) { resultado(SesionesReglas.noDisponible, id: id); return }
+        // Una tarjeta que no se intentó lo dice (no_escrito): el Hub devuelve la autorización que gastó al entregarla.
+        let sinTocar: [String: Any] = accion == "tarjeta" ? TarjetaReglas.seguro(datos) : [:]
+        if !tab.corriendo, !SesionesReglas.alFrente(vida) { resultado(SesionesReglas.noDisponible.merging(sinTocar) { a, _ in a }, id: id); return }
         switch SesionesReglas.entrega(id: id, enCurso: tab.corriendo ? (enCurso[rol] ?? "") : nil) {
         case .repetida: return
         case .ocupada:
-            resultado(["ok": false, "error": "La pestaña todavía corre el paso anterior. Espera unos segundos y vuelve a intentar."], id: id)
+            resultado((["ok": false, "error": "La pestaña todavía corre el paso anterior. Espera unos segundos y vuelve a intentar."] as [String: Any]).merging(sinTocar) { a, _ in a }, id: id)
             return
         case .correr: break
         }
@@ -1050,6 +1129,17 @@ final class SesionesAgentes: ObservableObject {
             let ok = (h["ok"] as? Bool) == true
             fin(ok, ok ? "Los 4 pararon. Puedes seguir desde la Base." : ((h["error"] as? String) ?? "No se pudo."))
             self?.refrescar()
+        }
+    }
+
+    /// Los montos de la Tarjeta de Alma (TarjetaMontos.swift): los lee o, con `guardar`, los cambia; el Hub los valida (tjaAjustes_).
+    func tarjetaMontos(guardar: TarjetaTelefonoReglas.Montos? = nil, _ fin: @escaping (_ m: TarjetaTelefonoReglas.Montos?, _ error: String?) -> Void) {
+        var t: [String: Any] = ["ver": 1]
+        if let g = guardar { t["guardar"] = ["dia": g.dia, "mes": g.mes] }
+        hub(["action": "cuatro", "tarjeta": t]) { j in
+            let r = j?["tarjeta"] as? [String: Any]
+            let e = ((r?["error"] ?? j?["error"]) as? String) ?? ""
+            fin(TarjetaTelefonoReglas.montos(r), e.isEmpty ? nil : e)
         }
     }
 

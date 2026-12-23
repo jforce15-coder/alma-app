@@ -1,8 +1,9 @@
 // Pruebas de la Tarjeta de Alma en la app (Alma/TarjetaReglas.swift; Hub Decisión 071): qué tarjeta sirve, qué campo es
 // cuál, qué va en cada uno, que se llena entera o nada, que solo vuelve sí o no al Hub y el aviso «Aprobar compra».
 // Corren solas, sin iOS, desde la raíz del repo:
-//   swiftc Alma/TarjetaReglas.swift Alma/SesionesReglas.swift Alma/TeTocaReglas.swift Alma/EnfoqueReglas.swift \
+//   swiftc Alma/TarjetaReglas.swift Alma/TarjetaCampos.swift Alma/SesionesReglas.swift Alma/TeTocaReglas.swift Alma/EnfoqueReglas.swift \
 //     Pruebas/Tarjeta/main.swift -o /tmp/tarjeta && /tmp/tarjeta
+// El JavaScript que escribe en la página se prueba corriéndolo en Pruebas/Tarjeta/pagina.mjs, con la misma nombres.json.
 // Las corre el robot en cada PR (testflight.yml, «Probar la Tarjeta de Alma»).
 import Foundation
 
@@ -39,6 +40,12 @@ do {
     revisa(R.campo(P(i: 0, etiqueta: "MM / AA")) == .vence && R.campo(P(i: 0, etiqueta: "Fecha de vencimiento")) == .vence, "el vencimiento en un campo")
     revisa(R.campo(P(i: 0, nombre: "exp_month")) == .mes && R.campo(P(i: 0, nombre: "exp_year")) == .anio, "mes y año por nombre")
     revisa(R.campo(P(i: 0, nombre: "email", etiqueta: "Correo")) == nil && R.campo(P(i: 0, etiqueta: "Nombre en la tarjeta")) == nil, "lo que no es de tarjeta no se toca")
+    // Los mismos nombres que se detectan en la página (pagina.mjs): lo que se llena y lo que se tapa no pueden ser distintos.
+    let l = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: "Pruebas/Tarjeta/nombres.json")))) as? [String: [String]] ?? [:]
+    revisa(l.count == 5, "se leyó nombres.json")
+    let espera: [String: R.Campo] = ["numero": .numero, "cvc": .cvc, "vence": .vence]
+    for (g, c) in espera { for n in l[g] ?? [] { revisa(R.campo(P(i: 0, nombre: n)) == c && R.campo(P(i: 0, etiqueta: n)) == c, "sin autocomplete también se reconoce: " + n) } }
+    for n in l["ninguno"] ?? [] { revisa(R.campo(P(i: 0, nombre: n)) == nil, "no es de tarjeta: " + n) }
 }
 
 // Qué va en cada campo
@@ -64,9 +71,10 @@ do {
 
 // Lo que vuelve al Hub y la privacidad
 do {
-    let s = R.salida(["ok": true, "llenados": 3, "pago_tocado": true, "texto": "Total US$ 14", "elementos": ["Pagar"], "valor": "4111111111111111"])
-    revisa(Set(s.keys) == ["ok", "llenados", "pago_tocado"], "al Hub vuelve solo sí, cuántos y si tocó pagar: nada de la página ni valores")
-    revisa((R.salida(["error": "4111 1111 1111 1111"])["error"] as? String) == "No se pudo llenar la tarjeta.", "un número de tarjeta nunca vuelve, ni dentro de un error")
+    let s = R.salida(["ok": true, "no_escrito": true, "llenados": 3, "pago_tocado": true, "texto": "Total US$ 14", "elementos": ["Pagar"], "valor": "4111111111111111"])
+    revisa(Set(s.keys) == ["ok", "llenados", "pago_tocado"], "al Hub vuelve solo sí, cuántos y si tocó pagar: nada de la página ni valores, y un sí nunca dice que no escribió")
+    revisa((R.salida(["ok": false, "no_escrito": true])["no_escrito"] as? Bool) == true && R.salida(["ok": false])["no_escrito"] == nil, "«no se escribió nada» solo vuelve si la app lo sabe")
+    revisa((R.salida(["error": "no aceptó 4111 1111 1111 1111"])["error"] as? String) == "no aceptó [tarjeta]", "un número de tarjeta nunca vuelve, ni dentro de un error")
     revisa((R.salida([:])["ok"] as? Bool) == false, "sin respuesta es un no")
     revisa(R.puede(privada: nil) && R.puede(privada: "tarjeta") && !R.puede(privada: "clave") && !R.puede(privada: "captcha"), "con la tarjeta a la vista sí; con contraseña, código o captcha, no (es de Juan)")
     revisa(SesionesReglas.validar(rol: .navegador, accion: "tarjeta", datos: [:]) == nil, "el Navegador puede el paso tarjeta")
@@ -74,6 +82,87 @@ do {
     revisa(SesionesReglas.validar(rol: .navegador, accion: "escribir", datos: ["numero": "3", "texto": "4111 1111 1111 1111"]) != nil, "escribir una tarjeta sigue prohibido (solo el paso tarjeta)")
     revisa(SesionesReglas.pasoCorto("tarjeta", datos: ["tarjeta": buena, "pagar": true]) == "tarjeta", "el nombre corto del paso no lleva la tarjeta")
     revisa(R.script.contains("__almaTarjeta") && R.script.contains("password") && !R.script.contains("console."), "el JavaScript salta las contraseñas y no escribe en la consola")
+}
+
+// La compra autorizada: de dónde sale la tarjeta, el sitio, https y el tiempo
+do {
+    let ok: [String: Any] = ["local": true, "aut": "tjaprueba1", "sitio": "campero.com", "usd": 14, "monto": 14, "moneda": "USD", "segundos": 600]
+    let en = URL(string: "https://www.campero.com/pago")
+    revisa(R.origen(ok, ahora: hoy) == .telefono && R.origen(["local": true, "no": "No hay compra."], ahora: hoy) == .ninguna("No hay compra."), "la del aparato solo si el Hub no dijo que no")
+    revisa(R.origen(["tarjeta": buena], ahora: hoy) == .hub(R.Tarjeta(numero: "4111111111111111", mes: 7, anio: 2029, cvc: "123")) && R.origen([:], ahora: hoy) == .ninguna(R.sinTarjeta), "la del Hub, o ninguna")
+    let p = R.permiso(ok, url: en, ahora: hoy)
+    revisa(p == R.Permiso(aut: "tjaprueba1", sitio: "campero.com", monto: 14, moneda: "USD", hasta: hoy.addingTimeInterval(600), host: "www.campero.com"), "la compra: su id, sitio, monto y moneda, hasta cuándo y la dirección real")
+    for (k, v) in [("aut", ""), ("aut", "a b"), ("monto", 0), ("moneda", ""), ("moneda", "dólares"), ("sitio", "myshopify.com"), ("sitio", "web.app"), ("sitio", "github.io"), ("sitio", ""), ("sitio", "com.gt"), ("sitio", "co.uk"), ("sitio", "campero"), ("segundos", 0), ("segundos", 99999)] as [(String, Any)] {
+        var malo = ok; malo[k] = v
+        revisa(R.permiso(malo, url: en, ahora: hoy) == nil, "sin compra completa no se llena (\(k): «\(v)»)")
+    }
+    if let p {
+        let u = { (s: String) in URL(string: s) }
+        revisa(R.noPuede(p, url: u("https://www.campero.com/pago"), ahora: hoy) == nil, "en la dirección que se vio, sí")
+        for s in ["https://campero.com", "https://otra.campero.com/pago", "http://www.campero.com/pago", "https://campero.com.evil.test/", "https://micampero.com/", "https://evil.test/?campero.com", "https://campero.com@evil.test/", "about:blank"] {
+            revisa(R.noPuede(p, url: u(s), ahora: hoy) == R.otroSitio, "fuera de su sitio o sin https, no: " + s)
+        }
+        revisa(R.noPuede(p, url: nil, ahora: hoy) == R.otroSitio && R.noPuede(p, url: u("https://www.campero.com/pago"), ahora: hoy.addingTimeInterval(601)) == R.venceCompra, "sin dirección o vencida, no")
+    }
+    var tienda = ok; tienda["sitio"] = "mitienda.myshopify.com"
+    revisa(R.permiso(tienda, url: en, ahora: hoy) != nil, "la tienda completa dentro de un alojamiento, sí")
+    revisa(R.permiso(ok, url: URL(string: "https://evil.test/"), ahora: hoy).map { R.noPuede($0, url: URL(string: "https://evil.test/"), ahora: hoy) == R.otroSitio } == true, "una pestaña en otro sitio no se vuelve buena por ser la real")
+
+    // Pagar: nunca con la del aparato, mande lo que mande el paso
+    var pide = ok; pide["pagar"] = true
+    revisa(!R.tocaPagar(pide), "con la del aparato, «pagar» no se obedece")
+    revisa(R.tocaPagar(["tarjeta": buena, "pagar": true]) && !R.tocaPagar(["tarjeta": buena]) && !R.tocaPagar(["tarjeta": buena, "local": true, "pagar": true]), "con la de Mercury, solo si el Hub lo pide")
+
+    // Una autorización se usa una vez, también después de cerrar la app
+    let caja = "alma.pruebas.tarjeta"
+    UserDefaults(suiteName: caja)?.removePersistentDomain(forName: caja)
+    let a1 = R.Usadas(guardado: UserDefaults(suiteName: caja)!)
+    revisa((R.seguro(ok, a1)["no_escrito"] as? Bool) == true && (R.sinEscribir("x", ok, a1)["ok"] as? Bool) == false, "sin usar: un «no» devuelve la compra")
+    revisa(a1.apartar("tjaprueba1") && !a1.apartar("tjaprueba1"), "la segunda vez no se escribe")
+    let a2 = R.Usadas(guardado: UserDefaults(suiteName: caja)!)
+    revisa(!a2.apartar("tjaprueba1"), "tampoco después de abrir la app otra vez")
+    revisa(R.seguro(ok, a2).isEmpty && R.sinEscribir("x", ok, a2)["no_escrito"] == nil, "ya usada: un «no» no la devuelve")
+    revisa(R.seguro(["no": "Esa compra ya se entregó."], a2).isEmpty, "un paso entregado otra vez llega sin su compra y tampoco la devuelve")
+    a2.devolver("tjaprueba1")
+    revisa(a2.apartar("tjaprueba1"), "si la página dijo que no escribió nada, se puede otra vez")
+    for i in 0..<250 { _ = a2.apartar("relleno\(i)") }
+    revisa(!a2.apartar("relleno249") && (UserDefaults(suiteName: caja)?.stringArray(forKey: R.Usadas.llave)?.count ?? 0) == 200, "se recuerdan las últimas 200")
+    UserDefaults(suiteName: caja)?.removePersistentDomain(forName: caja)
+
+    revisa(R.hayCampos([P(i: 1, ac: "cc-number"), P(i: 2, ac: "cc-exp"), P(i: 3, ac: "cc-csc")]) && !R.hayCampos([P(i: 1, ac: "cc-number"), P(i: 2, ac: "cc-exp")]), "sin todos los campos no se pide Face ID")
+}
+
+// Con la tarjeta puesta: ni leer ni tocar hasta que cambie el documento
+do {
+    for a in ["leer", "tocar", "escribir", "enlaces", "bajar", "esperar", "adjuntar", "tarjeta"] { revisa(!R.permite(a, conTarjeta: true) && R.permite(a, conTarjeta: false), "con la tarjeta puesta no se puede: " + a) }
+    revisa(R.permite("abrir", conTarjeta: true), "irse a otra página, sí")
+    let u = "https://campero.com/pago"
+    revisa(!R.sigueMarcada(en: u, nueva: "https://campero.com/gracias", atras: false) && !R.sigueMarcada(en: u, nueva: u, atras: false), "un documento nuevo quita la marca")
+    revisa(R.sigueMarcada(en: u, nueva: u, atras: true) && !R.sigueMarcada(en: nil, nueva: u, atras: true), "«atrás» a la página con la tarjeta la conserva")
+    revisa(R.sigueMarcada(en: u, nueva: "https://CAMPERO.com/pago?paso=2", atras: true) && !R.sigueMarcada(en: u, nueva: "https://otro.com/pago", atras: true) && !R.sigueMarcada(en: "about:blank", nueva: "about:blank", atras: true), "con «atrás», basta que sea el mismo sitio")
+    // Después de escribir: con la del teléfono siempre sigue Juan
+    let bien = R.trasLlenar(["ok": true, "llenados": 3], local: true)
+    revisa((bien["te_toca"] as? Bool) == true && (bien["motivo"] as? String) == "pago" && bien["a_medias"] == nil, "puesta entera: le toca a Juan")
+    for r in [nil, ["ok": false, "llenados": 2, "error": "x"], ["ok": false]] as [[String: Any]?] {
+        let o = R.trasLlenar(r, local: true), q = SesionesReglas.salida(o, pausa: nil, sitio: "campero.com")["te_toca"] as? [String: Any]
+        revisa((q?["motivo"] as? String) == "pago" && (q?["medias"] as? Bool) == true && o["no_escrito"] == nil && o["error"] == nil, "a medias o sin respuesta: también le toca a Juan, sin devolver la compra")
+        revisa(R.trasLlenar(r, local: false)["te_toca"] == nil && (R.trasLlenar(r, local: false)["ok"] as? Bool) == false, "con la de Mercury, el agente recibe el «no»")
+    }
+    revisa((R.trasLlenar(["ok": false, "no_escrito": true], local: true)["no_escrito"] as? Bool) == true && R.trasLlenar(["ok": false, "no_escrito": true], local: true)["te_toca"] == nil, "si no se escribió nada, vuelve al agente")
+}
+
+// Lo que sale de cualquier paso: ningún número de tarjeta
+do {
+    let t = SesionesReglas.tapar
+    for s in ["4242424242424242", "4242 4242 4242 4242", "4242-4242-4242-4242", "3782 822463 10005", "4242  4242\n4242 4242", "4242\u{00A0}4242\u{00A0}4242\u{00A0}4242"] {
+        revisa(t("Tarjeta " + s + " vence") == "Tarjeta [tarjeta] vence", "se tapa: " + s.replacingOccurrences(of: "\n", with: "⏎"))
+    }
+    revisa(t("4242 4242 4242 4242 07 29 123") == "[tarjeta] 07 29 123" && t("12 4242 4242 4242 4242") == "12 [tarjeta]", "aunque tenga otras cifras pegadas")
+    for s in ["4242 4242 4242 4243", "Tel. 2222 3333", "Pedido 123456789012", "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18", "US$ 1,250.00", "2026-12-22 10:30"] { revisa(t(s) == s, "se queda igual: " + s) }
+    let o = SesionesReglas.salida(["ok": true, "texto": "Pagaste con 4242 4242 4242 4242", "titulo": "4242-4242-4242-4242", "url": "https://a.com/rooms/4242424242424242?card=4242424242424242", "elementos": [["n": 1, "texto": "4242424242424242"]]], pausa: nil, sitio: "a.com")
+    let d = String(describing: o["texto"] ?? "") + String(describing: o["titulo"] ?? "") + String(describing: o["elementos"] ?? "")
+    revisa(!d.contains("4242") && d.contains("[tarjeta]"), "texto, título y elementos salen tapados")
+    revisa((o["url"] as? String) == "https://a.com/rooms/4242424242424242?card=[tarjeta]", "de la dirección se tapa lo que va después de «?», no el número de un anuncio")
 }
 
 // «Aprobar compra»
@@ -84,9 +173,16 @@ do {
     a.compra = c.linea; a.conTarjeta = true
     let av = TeTocaReglas.aviso(a)
     revisa(av?.que == .pago && av?.tarjeta == true && av?.accion == "Aprobar compra: Comida de Pollo Campero · US$ 14 · en campero.com", "el aviso dice «Aprobar compra» con qué, cuánto y dónde")
-    revisa(av?.ayuda.contains("Tarjeta de Alma") == true, "la ayuda dice que con el sí la paga la Tarjeta de Alma")
+    revisa(av?.ayuda.contains("Tarjeta de Alma") == true, "la ayuda dice que con el sí se usa la Tarjeta de Alma")
     a.conTarjeta = false
     revisa(TeTocaReglas.aviso(a)?.tarjeta == false && TeTocaReglas.aviso(a)?.ayuda.contains("págalo tú") == true, "sin la tarjeta sigue «Aprobar pago»: paga Juan")
+    // La del teléfono ya puesta: le toca a Juan mirar el total y tocar Pagar; el aviso no dice que está pagada
+    let puesta = TeTocaReglas.aviso(TeTocaReglas.Agente(rol: "navegador", nombre: "Navegador", estado: "te_toca", sitio: "campero.com", pausa: "pago"))
+    revisa(puesta?.que == .pago && puesta?.puesta == true && puesta?.accion == "Tu tarjeta ya está puesta: mira el total y toca Pagar en campero.com", "con la tarjeta puesta, el aviso pide mirar el total y tocar Pagar")
+    var mitad = TeTocaReglas.Agente(rol: "navegador", nombre: "Navegador", estado: "te_toca", sitio: "campero.com", pausa: "pago")
+    mitad.medias = true
+    revisa(TeTocaReglas.aviso(mitad)?.accion == "Revisa tu tarjeta en campero.com: faltó algún dato", "a medias, el aviso pide revisarla")
+    revisa(puesta?.ayuda.contains("Listo, sigue") == true && puesta?.ayuda.lowercased().contains("pagada") == false, "y seguir con «Listo, sigue», sin darla por pagada")
 }
 
 print(fallos == 0 ? "Tarjeta de Alma: todo bien" : "Tarjeta de Alma: \(fallos) fallos")
