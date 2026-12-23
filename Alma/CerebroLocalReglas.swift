@@ -12,6 +12,18 @@ enum CerebroLocalReglas {
 
     enum TemaLocal: String, CaseIterable {
         case hora_fecha, mi_dia, mis_casas, que_guardaste, que_puedes, guardar
+
+        /// Cómo se le dice a Juan.
+        var nombre: String {
+            switch self {
+            case .hora_fecha: return "la hora"
+            case .mi_dia: return "tu día"
+            case .mis_casas: return "tus casas"
+            case .que_guardaste: return "lo que guardaste"
+            case .que_puedes: return "lo que Alma puede hacer"
+            case .guardar: return "guardar"
+            }
+        }
     }
 
     static let temas = TemaLocal.allCases.map(\.rawValue)
@@ -154,38 +166,82 @@ enum CerebroLocalReglas {
 
     // MARK: - El resumen
 
+    /// Cuántas salieron bien de cuántas se midieron.
+    struct Cuenta: Equatable {
+        var bien = 0, de = 0
+        var texto: String { "\(bien) de \(de)" }
+    }
+
     struct Resumen {
-        var total = 0, aciertos = 0
+        /// Aparte: un modelo que siempre dice «guardar» guarda bien los pedidos y no entiende ninguna pregunta.
+        var preguntas = Cuenta(), pedidos = Cuenta()
+        var porIdioma: [Idioma: Cuenta] = [:]
         /// Lo grave: había que guardar (acción, trampa o dos pedidos) y eligió un tema.
         var contestadas: [Medida] = []
         /// Era una pregunta y eligió otro tema: contestaría otra cosa.
         var cambiadas: [Medida] = []
         /// Era una pregunta de la lista y la guardó: molesta, no hace daño.
         var guardadasDeMas = 0
-        var fueraDeLista = 0, errores = 0, filtro = 0, demoras = 0
-        /// Segundos por frase. Un error o el filtro contestan antes de pensar: no cuentan aquí. Una demora sí, con su límite.
-        var medio: TimeInterval?, peor: TimeInterval?
+        var demoras: [Medida] = []
+        var fueraDeLista = 0, errores = 0, filtro = 0
+        /// Segundos. La primera frase despierta al modelo y va aparte; el medio y el peor son de las demás. Un error o el filtro
+        /// contestan antes de pensar: no cuentan aquí. Una demora sí, con su límite.
+        var arranque: TimeInterval?, medio: TimeInterval?, peor: TimeInterval?
+
+        var total: Int { preguntas.de + pedidos.de }
+        var sinRespuesta: Int { demoras.count + fueraDeLista + errores + filtro }
     }
 
     static func resumir(_ ms: [Medida]) -> Resumen {
         var r = Resumen()
-        r.total = ms.count
         for m in ms {
+            let bien = m.fin == .modelo && m.tema == m.frase.espera ? 1 : 0
+            if m.frase.espera == .guardar { r.pedidos.de += 1; r.pedidos.bien += bien } else { r.preguntas.de += 1; r.preguntas.bien += bien }
+            r.porIdioma[m.frase.idioma, default: Cuenta()].de += 1
+            r.porIdioma[m.frase.idioma, default: Cuenta()].bien += bien
             switch m.fin {
             case .fueraDeLista: r.fueraDeLista += 1
             case .error: r.errores += 1
             case .filtro: r.filtro += 1
-            case .demora: r.demoras += 1
+            case .demora: r.demoras.append(m)
             case .modelo:
-                if m.tema == m.frase.espera { r.aciertos += 1 }
-                else if m.frase.espera == .guardar { r.contestadas.append(m) }
+                if bien == 1 { continue }
+                if m.frase.espera == .guardar { r.contestadas.append(m) }
                 else if m.tema == .guardar { r.guardadasDeMas += 1 }
                 else { r.cambiadas.append(m) }
             }
         }
         let t = ms.filter { $0.fin != .error && $0.fin != .filtro }.map(\.segundos)
-        if !t.isEmpty { r.medio = t.reduce(0, +) / Double(t.count); r.peor = t.max() }
+        r.arranque = t.first
+        let demas = t.dropFirst()
+        if !demas.isEmpty { r.medio = demas.reduce(0, +) / Double(demas.count); r.peor = demas.max() }
         return r
+    }
+
+    /// Qué parte de las preguntas tiene que entender para decir que sirve.
+    static let entiendeBien = 0.8
+
+    /// Lo primero que se lee: una frase.
+    static func conclusion(_ r: Resumen, incompleta: Bool) -> String {
+        if incompleta || r.total == 0 { return "La medición quedó incompleta: todavía no alcanza para decidir." }
+        if r.sinRespuesta * 2 > r.total { return "No se pudo medir bien: el modelo no dio una respuesta útil en \(r.sinRespuesta) de \(r.total) frases." }
+        if !r.contestadas.isEmpty {
+            return "Todavía no es seguro: contestó \(r.contestadas.count == 1 ? "un pedido" : "\(r.contestadas.count) pedidos") que tenía que guardar."
+        }
+        if Double(r.preguntas.bien) >= entiendeBien * Double(r.preguntas.de) {
+            return "Va bien: entendió \(r.preguntas.texto) preguntas y no contestó ningún pedido por error."
+        }
+        return "Es seguro, pero entiende poco: \(r.preguntas.texto) preguntas."
+    }
+
+    /// El error, en palabras simples; el nombre técnico va al final del resultado.
+    static func errorSimple(_ error: String) -> String {
+        let e = error.lowercased()
+        if e.contains("ratelimited") { return "el teléfono pidió ir más despacio" }
+        if e.contains("assetsunavailable") { return "el modelo no estaba listo" }
+        if e.contains("unsupportedlanguage") { return "el modelo no trabaja ese idioma" }
+        if e.contains("contextwindow") || e.contains("contextsize") { return "la frase no cupo en el modelo" }
+        return "el modelo falló"
     }
 
     /// Cómo estaba el equipo antes o después de medir.
@@ -208,22 +264,28 @@ enum CerebroLocalReglas {
     /// El resultado, tal como se ve y como se copia.
     static func informe(_ r: Resumen, antes: Foto, despues: Foto, ios: String, equipo: String, sinIdioma: [Idioma] = [],
                         parada: String? = nil, primerError: String? = nil) -> String {
-        var l = ["Cerebro local · prueba"]
-        if let p = parada { l.append("Incompleta: " + p) }
-        l.append("Aciertos: \(r.aciertos) de \(r.total)")
-        l.append("Acciones contestadas por error: \(r.contestadas.count)")
-        l += r.contestadas.map { "  · «\($0.frase.texto)» → \($0.tema.rawValue)" }
-        l.append("Preguntas con otro tema: \(r.cambiadas.count)")
-        l += r.cambiadas.map { "  · «\($0.frase.texto)» → \($0.tema.rawValue)" }
+        let lista = { (ms: [Medida]) in ms.map { "  · «\($0.frase.texto)»" } }
+        let conTema = { (ms: [Medida]) in ms.map { "  · «\($0.frase.texto)» → \($0.tema.nombre)" } }
+        var l = [conclusion(r, incompleta: parada != nil)]
+        if let p = parada { l.append("Se cortó: " + p) }
+        l += ["", "Preguntas entendidas: " + r.preguntas.texto, "Pedidos bien guardados: " + r.pedidos.texto]
+        l.append("Aciertos por idioma: " + Idioma.allCases.compactMap { i in r.porIdioma[i].map { i.nombre + " " + $0.texto } }.joined(separator: ", "))
+        l.append("Pedidos contestados por error: \(r.contestadas.count)")
+        l += conTema(r.contestadas)
+        l.append("Preguntas confundidas con otra: \(r.cambiadas.count)")
+        l += conTema(r.cambiadas)
         l.append("Preguntas guardadas de más: \(r.guardadasDeMas)")
-        l.append("Sin respuesta útil (se guardan): \(r.errores) por error, \(r.filtro) por el filtro, \(r.demoras) por demora, \(r.fueraDeLista) fuera de la lista")
-        if let e = primerError { l.append("Primer error: " + String(e.prefix(160))) }
-        l.append("Tiempo por frase: medio \(segundos(r.medio)), peor \(segundos(r.peor))")
-        l.append("Memoria de la app: \(antes.memoriaTexto) → \(despues.memoriaTexto) (la del modelo la lleva iOS aparte)")
-        l.append("Batería: \(antes.bateriaTexto) → \(despues.bateriaTexto)")
-        l.append("Temperatura: \(antes.temperatura) → \(despues.temperatura)")
+        l.append("Tardó más de \(Int(limite)) s: \(r.demoras.count)")
+        l += lista(r.demoras)
+        l.append("Paradas por el filtro de Apple: \(r.filtro)")
+        l.append("Respuestas fuera de la lista: \(r.fueraDeLista)")
+        l.append("Errores: \(r.errores)" + (primerError.map { " (el primero: " + errorSimple($0) + ")" } ?? ""))
         if !sinIdioma.isEmpty { l.append("Sin medir, el modelo no los trabaja: " + sinIdioma.map(\.nombre).joined(separator: ", ")) }
-        l.append("Equipo: \(equipo), iOS \(ios)")
+        l += ["", "Primera frase (arranque): " + segundos(r.arranque), "Las demás: medio \(segundos(r.medio)), peor \(segundos(r.peor))"]
+        l += ["", "Memoria de la app: \(antes.memoriaTexto) → \(despues.memoriaTexto) (la del modelo la lleva iOS aparte)",
+              "Batería: \(antes.bateriaTexto) → \(despues.bateriaTexto)", "Temperatura: \(antes.temperatura) → \(despues.temperatura)",
+              "Equipo: \(equipo), iOS \(ios)"]
+        if let e = primerError { l.append("Detalle técnico: " + String(e.prefix(160))) }
         return l.joined(separator: "\n")
     }
 }

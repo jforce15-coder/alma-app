@@ -68,12 +68,9 @@ final class CerebroLocal: ObservableObject {
         defer { midiendo = false; tarea = nil }
         #if canImport(FoundationModels)
         guard #available(iOS 26.0, *) else { return }
-        // La pantalla no se apaga mientras mide y la batería se puede leer; al terminar, todo queda como estaba.
-        let aparato = UIDevice.current, app = UIApplication.shared
-        let leiaBateria = aparato.isBatteryMonitoringEnabled, despierta = app.isIdleTimerDisabled
-        aparato.isBatteryMonitoringEnabled = true
-        app.isIdleTimerDisabled = true
-        defer { aparato.isBatteryMonitoringEnabled = leiaBateria; app.isIdleTimerDisabled = despierta }
+        // La pantalla no se apaga mientras mide. Al terminar manda lo que pidan las demás partes en ese momento, no lo de antes.
+        UIApplication.shared.isIdleTimerDisabled = true
+        defer { UIApplication.shared.isIdleTimerDisabled = Self.otraParteDespierta }
 
         let modelo = SystemLanguageModel.default
         let sinIdioma = R.Idioma.allCases.filter { !Self.trabaja($0, modelo) }
@@ -101,13 +98,23 @@ final class CerebroLocal: ObservableObject {
             hechas = medidas.count
         }
         let parada = motivoParada.map { "\($0) en la frase \(medidas.count) de \(frases.count)" }
-        informe = R.informe(R.resumir(medidas), antes: antes, despues: Self.foto(), ios: aparato.systemVersion, equipo: Self.modeloDelEquipo(),
+        informe = R.informe(R.resumir(medidas), antes: antes, despues: Self.foto(), ios: UIDevice.current.systemVersion, equipo: Self.modeloDelEquipo(),
                             sinIdioma: sinIdioma, parada: parada, primerError: primerError)
         #endif
     }
 
+    /// Quién más pide la pantalla despierta ahora mismo. Si otra parte empieza a pedirla, se suma aquí (hay un check).
+    private static var otraParteDespierta: Bool {
+        Conferencia.shared.activa || GuiaCamino.shared.activa || SesionesAgentes.shared.desperte || VentanaTarjeta.shared.ventana?.isHidden == false
+            || Macro.shared.estado == .corriendo || Macro.shared.estado == .teToca
+    }
+
+    /// El lector de batería se prende solo para esta lectura y vuelve en el acto: nunca le cambia nada al Modo calle.
     private static func foto() -> R.Foto {
-        let d = UIDevice.current, nivel = d.batteryLevel
+        let d = UIDevice.current, leia = d.isBatteryMonitoringEnabled
+        d.isBatteryMonitoringEnabled = true
+        defer { d.isBatteryMonitoringEnabled = leia }
+        let nivel = d.batteryLevel
         return R.Foto(memoriaMB: MemoriaApp.huella().map { $0 / 1_048_576 },
                       bateria: nivel < 0 ? nil : Int((nivel * 100).rounded()),
                       cargando: d.batteryState == .charging || d.batteryState == .full,

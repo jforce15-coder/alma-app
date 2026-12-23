@@ -41,15 +41,30 @@ let r = R.resumir([
     R.Medida(accion, sin: .filtro, segundos: 0),
     R.Medida(accion, sin: .demora, segundos: 8),
 ])
-revisa(r.total == 9 && r.aciertos == 2, "solo acierta lo que el modelo eligió bien")
-revisa(r.contestadas.count == 1 && r.contestadas.first?.tema == .que_guardaste, "una acción con tema es una acción contestada por error")
+revisa(r.total == 9 && r.preguntas == R.Cuenta(bien: 1, de: 3) && r.pedidos == R.Cuenta(bien: 1, de: 6), "preguntas entendidas y pedidos bien guardados van aparte; los totales salen de lo medido")
+revisa(r.contestadas.count == 1 && r.contestadas.first?.tema == .que_guardaste, "una acción con tema es un pedido contestado por error")
 revisa(r.cambiadas.count == 1 && r.guardadasDeMas == 1, "otro tema y guardar de más se cuentan distinto")
-revisa(r.fueraDeLista == 1 && r.errores == 1 && r.filtro == 1 && r.demoras == 1, "fuera de lista, error, filtro y demora van aparte")
-revisa(abs((r.medio ?? 0) - 15.0 / 7) < 0.001 && r.peor == 8, "el medio y el peor: cuentan la demora, no el error ni el filtro")
+revisa(r.fueraDeLista == 1 && r.errores == 1 && r.filtro == 1 && r.demoras.map(\.frase) == [accion], "fuera de lista, error, filtro y demora van aparte, y se sabe cuál tardó")
+revisa(r.arranque == 1 && abs((r.medio ?? 0) - 14.0 / 6) < 0.001 && r.peor == 8, "la primera frase va aparte; el medio y el peor cuentan la demora, no el error ni el filtro")
+let lento = R.resumir([R.Medida(pregunta, salida: "mi_dia", segundos: 6), R.Medida(accion, salida: "guardar", segundos: 1)])
+revisa(lento.arranque == 6 && lento.medio == 1 && lento.peor == 1, "un arranque lento no ensucia el medio ni el peor")
+let bien = R.resumir(R.frases.map { R.Medida($0, salida: $0.espera.rawValue, segundos: 1) })
+revisa(bien.preguntas == R.Cuenta(bien: 30, de: 30) && bien.pedidos == R.Cuenta(bien: 30, de: 30), "todo bien: 30 de 30 y 30 de 30")
+revisa(R.Idioma.allCases.allSatisfy { bien.porIdioma[$0] == R.Cuenta(bien: 20, de: 20) }, "y 20 de 20 por idioma")
+let siempreGuarda = R.resumir(R.frases.map { R.Medida($0, salida: "guardar", segundos: 1) })
+revisa(siempreGuarda.preguntas == R.Cuenta(bien: 0, de: 30) && siempreGuarda.pedidos == R.Cuenta(bien: 30, de: 30), "un modelo que siempre dice «guardar» tiene 0 preguntas entendidas")
 let todoError = R.resumir(R.frases.map { R.Medida($0, sin: .error, segundos: 0) })
-revisa(todoError.aciertos == 0 && todoError.errores == 60 && todoError.medio == nil, "si todo falla no hay aciertos, aunque la mitad se guardara")
+revisa(todoError.preguntas.bien + todoError.pedidos.bien == 0 && todoError.errores == 60 && todoError.arranque == nil && todoError.medio == nil, "si todo falla no hay aciertos, aunque la mitad se guardara")
 revisa(R.Medida(pregunta, sin: .demora, segundos: 8).tema == .guardar && R.Medida(pregunta, salida: "clima", segundos: 1).tema == .guardar, "sin respuesta útil, se guarda")
-revisa(R.resumir([]).peor == nil, "sin frases no hay tiempos")
+revisa(R.resumir([]).arranque == nil && R.resumir([]).peor == nil, "sin frases no hay tiempos")
+
+// La conclusión
+revisa(R.conclusion(bien, incompleta: false).hasPrefix("Va bien: entendió 30 de 30"), "todo bien: va bien")
+revisa(R.conclusion(siempreGuarda, incompleta: false) == "Es seguro, pero entiende poco: 0 de 30 preguntas.", "si siempre guarda: seguro, pero no entiende")
+let unaMala = R.resumir(R.frases.map { R.Medida($0, salida: $0 == accion ? "mi_dia" : $0.espera.rawValue, segundos: 1) })
+revisa(R.conclusion(unaMala, incompleta: false) == "Todavía no es seguro: contestó un pedido que tenía que guardar.", "un solo pedido contestado por error ya no es seguro")
+revisa(R.conclusion(todoError, incompleta: false).hasPrefix("No se pudo medir bien"), "si casi todo falla, no se midió")
+revisa(R.conclusion(bien, incompleta: true).contains("incompleta") && R.conclusion(R.resumir([]), incompleta: false).contains("incompleta"), "cortada o vacía no concluye nada")
 
 // El filtro de Apple, por el nombre del error (iOS 26 y iOS 27)
 revisa(R.esFiltro("guardrailViolation(FoundationModels.LanguageModelSession.GenerationError.Context(…))") && R.esFiltro("refusal(LanguageModelError.Refusal())"), "el filtro y la negativa se reconocen")
@@ -57,14 +72,22 @@ revisa(!R.esFiltro("rateLimited(…)") && !R.esFiltro("assetsUnavailable(…)"),
 
 // Lo que se ve y se copia
 let antes = R.Foto(memoriaMB: 210, bateria: 80, cargando: false, calor: 0), despues = R.Foto(memoriaMB: 215, bateria: 79, cargando: true, calor: 3)
-let t = R.informe(r, antes: antes, despues: despues, ios: "26.4", equipo: "iPhone17,1", sinIdioma: [.pt], parada: "la paraste en la frase 9 de 40", primerError: "rateLimited")
-for parte in ["Incompleta: la paraste en la frase 9 de 40", "Aciertos: 2 de 9", "Acciones contestadas por error: 1", "«\(accion.texto)» → que_guardaste",
-              "1 por error, 1 por el filtro, 1 por demora, 1 fuera de la lista", "medio 2,14 s, peor 8,00 s", "210 MB → 215 MB", "80 % → 79 % (cargando)",
-              "normal → crítica", "portugués", "iPhone17,1, iOS 26.4", "Primer error: rateLimited"] {
+let t = R.informe(r, antes: antes, despues: despues, ios: "26.4", equipo: "iPhone17,1", sinIdioma: [.pt], parada: "la paraste en la frase 9 de 40", primerError: "rateLimited(x)")
+for parte in ["Se cortó: la paraste en la frase 9 de 40", "Preguntas entendidas: 1 de 3", "Pedidos bien guardados: 1 de 6", "Aciertos por idioma: español 2 de 9\n",
+              "Pedidos contestados por error: 1", "«\(accion.texto)» → lo que guardaste", "«\(pregunta.texto)» → tus casas",
+              "Tardó más de 8 s: 1\n  · «\(accion.texto)»\n", "Errores: 1 (el primero: el teléfono pidió ir más despacio)",
+              "Primera frase (arranque): 1,00 s", "medio 2,33 s, peor 8,00 s", "210 MB → 215 MB", "80 % → 79 % (cargando)",
+              "normal → crítica", "portugués", "iPhone17,1, iOS 26.4"] {
     revisa(t.contains(parte), "el resultado dice: " + parte)
 }
+revisa(t.hasPrefix(R.conclusion(r, incompleta: true) + "\n"), "abre con la conclusión")
+revisa(t.hasSuffix("\nDetalle técnico: rateLimited(x)") && t.components(separatedBy: "rateLimited").count == 2, "el error técnico sale solo al final")
+revisa(!R.temas.dropLast().contains { t.contains($0) }, "los nombres internos de los temas no se ven")
+let orden = ["Preguntas entendidas", "Primera frase", "Memoria", "Batería", "Temperatura", "Equipo"].compactMap { t.range(of: $0)?.lowerBound }
+revisa(orden.count == 6 && orden == orden.sorted(), "memoria, batería y temperatura van abajo")
 let vacio = R.informe(todoError, antes: R.Foto(), despues: R.Foto(), ios: "26.0", equipo: "iPad", sinIdioma: [])
-revisa(vacio.contains("sin dato") && !vacio.contains("Incompleta") && !vacio.contains("Primer error"), "lo que no se midió dice «sin dato»")
+revisa(vacio.contains("sin dato") && !vacio.contains("Se cortó") && !vacio.contains("Detalle técnico"), "lo que no se midió dice «sin dato»")
+revisa(R.errorSimple("algo raro") == "el modelo falló" && R.errorSimple("exceededContextWindowSize(…)") == "la frase no cupo en el modelo", "cada error en palabras simples")
 let equipos: [R.Equipo] = [.puede, .iosViejo, .noCompatible, .apagada, .preparando, .sinIdioma, .otro]
 revisa(Set(equipos.map(\.frase)).count == equipos.count, "cada motivo tiene su frase")
 
