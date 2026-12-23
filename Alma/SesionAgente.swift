@@ -354,6 +354,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
                 var cambio = (r["que"] as? String).map { [$0 + "."] } ?? []
                 if let u0 = antes["url"] as? String, u0 != url { cambio.append("La página cambió a «" + titulo + "».") }
                 if let x = r["luego"] as? String { cambio.append("El elemento " + x + ".") }
+                if let x = r["nota"] as? String { cambio.append(x) }   // por qué no se dio Enter: el agente sabe qué hacer ahora
                 // El toque sí se hizo; si después la página ya no contesta, se dice (no es un «todo bien» a secas).
                 if l == nil { o["ok"] = true; cambio.append(self.mudo ? SesionesReglas.fraseJSMudo : "No pude leer la página después.") }
                 o["cambio"] = cambio.joined(separator: " ")

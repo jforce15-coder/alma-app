@@ -302,6 +302,20 @@ enum NavegadorVozReglas {
 
     static let fraseLogin = "Aquí está el inicio de sesión. Te toca a ti."
     static func fraseRiesgo(_ nombre: String) -> String { "Lo encontré: «" + corto(nombre, 40) + "». Eso paga, envía o borra: si quieres, tócalo tú." }
+    /// Lo que cambia la cuenta (no lo que paga, envía o borra) sí se puede hacer con la voz: se pregunta y se espera el sí.
+    static func frasePregunta(_ nombre: String) -> String { "«" + corto(nombre, 40) + "» puede cambiar tu cuenta. ¿Lo toco? Toca el micrófono y di «sí»." }
+    static let fraseNoLoToco = "Está bien, no lo toco."
+    /// Una pregunta sin contestar: vale poco rato, una sola vez y solo en la misma página.
+    struct Pregunta: Equatable { var elemento: Elemento; var que: String; var direccion: String; var hasta: Date }
+    static let preguntaVale: TimeInterval = 30
+    /// Lo que se contestó: sí, no, o nil (dijo otra cosa: la pregunta se olvida y se hace lo nuevo).
+    static func contesta(_ dicho: String) -> Bool? {
+        let t = llano(dicho)
+        if ["si", "si por favor", "si tocalo", "si hazlo", "si dale", "claro", "claro que si", "tocalo", "hazlo", "dale", "yes"].contains(t) { return true }
+        if ["no", "no gracias", "no lo toques", "cancela", "cancelar", "mejor no"].contains(t) { return false }
+        return nil
+    }
+    static func sigueValiendo(_ p: Pregunta, direccion: String, ahora: Date) -> Bool { !p.direccion.isEmpty && p.direccion == direccion && ahora <= p.hasta }
     static func fraseLlegada(nombre: String, titulo: String) -> String {
         let t = titulo.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? "Listo: abrí «" + corto(nombre) + "»." : "Listo: estás en «" + corto(t) + "»."

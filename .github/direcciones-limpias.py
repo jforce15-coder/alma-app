@@ -19,7 +19,7 @@ LOCALES = {
     'Alma/Macro.swift': 9,
     'Alma/ManosAlma.swift': 17,
     'Alma/Navegador.swift': 11,
-    'Alma/NavegadorVoz.swift': 8,
+    'Alma/NavegadorVoz.swift': 10,
     'Alma/NotifPush.swift': 2,
     'Alma/PaginaCompleta.swift': 2,
     'Alma/PanelAlma.swift': 1,

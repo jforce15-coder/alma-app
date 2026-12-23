@@ -145,6 +145,16 @@ do {
     revisa(!R.pideLogin("precios"), "pedir precios no")
 }
 
+// El «sí» con la voz: a esa pregunta, en esa página y por poco rato
+do {
+    revisa(["Sí", "sí, por favor", "Tócalo", "dale"].allSatisfy { R.contesta($0) == true }, "un sí claro es un sí")
+    revisa(["No", "cancelar", "mejor no"].allSatisfy { R.contesta($0) == false }, "un no es un no")
+    revisa(["sí pero espera", "sitios de playa", "no sé", "abre reservas", ""].allSatisfy { R.contesta($0) == nil }, "lo demás no contesta")
+    let ya = Date(), p = R.Pregunta(elemento: E(id: "1", rol: "botón", nombre: "Actualizar número"), que: "Tocar", direccion: "https://a.test/x", hasta: ya.addingTimeInterval(R.preguntaVale))
+    revisa(R.sigueValiendo(p, direccion: "https://a.test/x", ahora: ya), "en la misma página vale")
+    revisa(!R.sigueValiendo(p, direccion: "https://a.test/y", ahora: ya) && !R.sigueValiendo(p, direccion: "https://a.test/x", ahora: ya.addingTimeInterval(31)), "en otra página o pasados 30 segundos, no")
+}
+
 // Lo que dice y cómo se entra
 do {
     revisa(R.fraseLogin == "Aquí está el inicio de sesión. Te toca a ti.", "la frase del inicio de sesión")
@@ -153,7 +163,7 @@ do {
     revisa(R.fraseYaAqui("Seguridad Social") == "Ya estás en «Seguridad Social».", "ya estás ahí")
     // Toda frase se dice en voz alta: corta (cabe en la burbuja de 3 líneas) y termina en punto o en «…»
     let largo = String(repeating: "Nombre muy largo de una opción ", count: 4)
-    let frases = [R.fraseLogin, R.fraseRiesgo(largo), R.fraseLlegada(nombre: largo, titulo: largo), R.fraseIgual(largo),
+    let frases = [R.fraseLogin, R.fraseRiesgo(largo), R.frasePregunta(largo), R.fraseNoLoToco, R.fraseLlegada(nombre: largo, titulo: largo), R.fraseIgual(largo),
                   R.fraseNinguna(largo), R.fraseBuscador, R.fraseNoOi, R.fraseTapado, R.fraseYaAqui(largo), R.fraseBuscandoWeb,
                   R.fraseSinResultados, R.fraseSinSitio(largo), R.fraseSitioSinResto(sitio: largo, resto: largo), R.fraseMicOcupado,
                   R.fraseSinDictado, R.frasePermisos, R.fraseMicNo, R.fraseSinRespuesta, R.fraseCambio, R.fraseSinAtras,

@@ -67,7 +67,7 @@ const numero = async (p, nombre) => (await linea(p, nombre)).split(' · ')[0];
 }
 { // Otras formas del mismo botón
   const p = await abrir('<div role="button" tabindex="0">Guardar</div><a href="#">Actualizar</a><a href="#s" aria-label="Save phone">✓</a><button title="Guardar cambios"><i>✓</i></button><input type="button" value="Confirmar">' +
-    '<div role="dialog" aria-label="Filtros"><input type="tel" value="+34 600 111 222"><button id="f">Guardar</button></div><form method="get" aria-label="Buscar"><input name="q"><input name="telefono"><button type="button">Actualizar resultados</button></form>');
+    '<div role="dialog" aria-label="Filtros"><input type="tel" value="+34 600 111 222"><button id="f">Guardar</button></div><form method="get" aria-label="Buscar"><input name="q"><input name="telefono" value="600111222"><button type="button">Actualizar resultados</button></form>');
   const l = (await manos(p, 'leer')).elementos.filter(x => !/campo/.test(x)); revisa(l.length === 7 && l.every(x => x.endsWith('⚠')), 'un div, un enlace vacío, un ícono y un filtro con un teléfono adentro también piden ' + JSON.stringify(l.filter(x => !x.endsWith('⚠'))));
 }
 { // No molesta
@@ -80,13 +80,13 @@ const numero = async (p, nombre) => (await linea(p, nombre)).split(' · ')[0];
 { // Al revés de una lista: cerca de un campo editado o personal, todo botón pide
   const cajas = {
     'personal, solo un ícono': '<div><input type="tel" value="+34 600 111 222"><button>✓</button></div>',
-    'personal, con un nombre raro': '<div><input type="email"><button>¡Vamos!</button></div>',
+    'personal, con un nombre raro': '<div><input type="email" value="nadie@ejemplo.test"><button>¡Vamos!</button></div>',
     'en su ventana, lejos del campo': '<div role="dialog"><input type="tel" value="600111222"><div style="height:900px"></div><button>Hecho así</button></div>',
-    'un div con clic': '<div><input autocomplete="tel"><div onclick="1" style="cursor:pointer">Perfecto</div></div>',
-    'un interruptor': '<div><input autocomplete="tel"><button role="switch" aria-checked="false">Avisos</button></div>',
-    'dice buscar y guardar': '<div><input autocomplete="tel"><button aria-label="Guardar teléfono">Buscar</button></div>',
-    'dice buscar pero se llama de otra forma': '<div><input autocomplete="tel"><button aria-label="Perfil nuevo">Buscar</button></div>',
-    'cerrar una cuenta': '<div><input autocomplete="tel"><button>Cerrar cuenta</button></div>',
+    'un div con clic': '<div><input autocomplete="tel" value="600111222"><div onclick="1" style="cursor:pointer">Perfecto</div></div>',
+    'un interruptor': '<div><input autocomplete="tel" value="600111222"><button role="switch" aria-checked="false">Avisos</button></div>',
+    'dice buscar y guardar': '<div><input autocomplete="tel" value="600111222"><button aria-label="Guardar teléfono">Buscar</button></div>',
+    'dice buscar pero se llama de otra forma': '<div><input autocomplete="tel" value="600111222"><button aria-label="Perfil nuevo">Buscar</button></div>',
+    'cerrar una cuenta': '<div><input autocomplete="tel" value="600111222"><button>Cerrar cuenta</button></div>',
     'un número sin pista': '<div><input value="600-111-222"><button>Perfecto</button></div>' };
   for (const [que, c] of Object.entries(cajas)) {
     const p = await abrir(c), l = (await manos(p, 'leer')).elementos.filter(x => !/ · campo · /.test(x));
@@ -95,16 +95,16 @@ const numero = async (p, nombre) => (await linea(p, nombre)).split(' · ')[0];
     revisa(r.necesita_permiso === true && !(await p.evaluate(() => window.toco)), 'pide: ' + que);
     await p.close();
   }
-  const p = await abrir('<div id="d"><input aria-label="Apodo" value="Luz"><button>Perfecto</button></div><div style="position:fixed;bottom:0"><button>✓ Va</button></div><div style="margin-top:1500px"><button>Lejos</button></div>');
+  const p = await abrir('<div id="d"><input aria-label="Apodo" value="Luz"><button>Perfecto</button></div><div style="position:fixed;bottom:0"><button aria-label="✓"><i>✓</i></button><button>Chat</button></div><div style="margin-top:1500px"><button>Lejos</button></div>');
   const con = async () => (await manos(p, 'leer')).elementos.filter(x => x.includes('⚠')).length;
   revisa(await con() === 0, 'un campo cualquiera sin tocar no pide');
-  await p.fill('input', 'Sol'); revisa(await con() === 2, 'editado, pide el de al lado y el de la barra fija, no el que está lejos');
+  await p.fill('input', 'Sol'); revisa(await con() === 2, 'editado, pide el de al lado y el ✓ de la barra fija; ni «Chat» ni el que está lejos');
   await p.evaluate(() => { const i = document.querySelector('input'); i.defaultValue = i.value; }); revisa(await con() === 2, 'aunque el sitio copie lo escrito a su valor de fábrica');
   const q = await abrir('<div><input aria-label="Apodo" value="Luz"><button>Perfecto</button></div>');
   await manos(q, 'escribir', { id: await numero(q, 'Apodo'), texto: 'Sol' }); revisa(/⚠$/.test(await linea(q, 'Perfecto')), 'lo que escribe Alma también cuenta');
 }
 { // Cerca de un dato, lo reconocido no molesta
-  const p = await abrir('<div><input type="tel" value="600111222">' + ['Buscar', 'Search', 'Filtrar', 'Cerrar', 'Close', 'Fermer', 'Volver', 'Back', 'Voltar', '×'].map(t => '<button>' + t + '</button>').join('') +
+  const p = await abrir('<div role="dialog"><input type="tel" value="600111222">' + ['Buscar', 'Search', 'Filtrar', 'Cerrar', 'Close', 'Fermer', 'Volver', 'Back', 'Voltar', '×'].map(t => '<button>' + t + '</button>').join('') +
     '<button aria-haspopup="menu">Más</button><button role="tab">Perfil</button><button aria-expanded="false">País</button><a href="/ayuda">Ayuda</a></div>');
   const l = (await manos(p, 'leer')).elementos, mal = l.filter(x => x.includes('⚠')); revisa(l.length === 15 && !mal.length, 'buscar, filtrar, cerrar, volver, menús, pestañas y enlaces ' + JSON.stringify([l.length, mal]));
 }
@@ -167,6 +167,60 @@ const numero = async (p, nombre) => (await linea(p, nombre)).split(' · ')[0];
   revisa(b.confirmado === false && b.valor === '(teléfono tapado, termina en 88)', 'si quedó otro, dice que no y va tapado');
   const c = await manos(p, 'escribir', { id: await numero(p, 'Correo'), texto: 'nadie@ejemplo.test', enter: true });
   revisa(c.confirmado === true && /pide permiso/.test(c.nota || '') && !/ejemplo/.test(JSON.stringify(c)), 'sin formulario, Enter en un dato personal no se da');
+}
+const pide = async (p, sel) => { const l = (await manos(p, 'leer')).elementos; await p.evaluate(s => { document.querySelectorAll('[data-x]').forEach(e => e.removeAttribute('data-x')); const e = document.querySelector(s); window.toco = 0; e.addEventListener('click', v => { window.toco = 1; v.preventDefault(); }, { once: true }); }, sel);
+  const i = await p.evaluate(s => { const e = document.querySelector(s); return [e.getAttribute('aria-label') || e.innerText || e.value, e.disabled]; }, sel);
+  const f = l.filter(x => !/ · campo · /.test(x)).find(x => x.split(' · ').slice(2).join(' · ').replace(/ (⚠|→.*|\(.*)$/, '').replace(/ ⚠$/, '') === i[0].replace(/\s+/g, ' ').trim()); if (!f) throw new Error('no se lee ' + sel);
+  const r = await manos(p, 'tocar', { id: f.split(' · ')[0] }); const toco = await p.evaluate(() => window.toco); return { si: r.necesita_permiso === true, toco: toco === 1, que: i[0] }; };
+{ // 1 y 2: lo que no se ve y lo vacío no cuentan; sin formulario, solo el bloque chico
+  const ver = async (html, antes) => { const p = await abrir(html); if (antes) await antes(p); const n = (await manos(p, 'leer')).elementos.filter(x => x.includes('⚠')).map(x => x.split(' · ')[2]); await p.close(); return n.join('|'); };
+  revisa(await ver('<div><input type="tel" value="600111222" style="display:none"><input type="email" value="nadie@ejemplo.test" style="visibility:hidden"><button>Perfecto</button></div>') === '', 'un campo que no se ve no cuenta');
+  revisa(await ver('<div><input type="email" placeholder="Tu correo"><button>Me apunto</button></div>') === '', 'un boletín vacío no cuenta');
+  revisa(await ver('<div><div><input type="tel" value="600111222"><button>Perfecto</button></div><button>De al lado</button></div>') === 'Perfecto ⚠', 'fuera de su bloque, aunque esté a 100 px, no');
+  const grande = await ver('<main><div><input aria-label="Apodo" value="Luz"></div>' + '<p><button>Tema</button></p>'.repeat(14) + '<button>✓</button></main>', p => p.fill('input', 'Sol')); revisa(/^✓ ⚠[^|]*$/.test(grande), 'en un bloque enorme, solo el botón sin nombre ' + grande);
+}
+{ // 3: un destino con su «Buscar» es un buscador
+  const enter = async html => { const p = await abrir(html); await p.evaluate(() => document.querySelector('input').addEventListener('keydown', e => { if (e.key === 'Enter') { window.dio = 1; e.preventDefault(); } }));
+    const l = (await manos(p, 'leer')).elementos.find(x => / · campo · /.test(x)), r = await manos(p, 'escribir', { id: l.split(' · ')[0], texto: 'Antigua', enter: true }), d = await p.evaluate(() => window.dio === 1); await p.close(); return d && !r.nota; };
+  for (const n of ['Destino', '¿Adónde vas?', 'Where to?', 'Ciudad']) revisa(await enter('<main><div><input aria-label="' + n + '"><button>Buscar</button></div></main>') && await enter('<form><input placeholder="' + n + '"><input aria-label="Llegada"><button>Buscar vuelos</button></form>'), 'Enter en «' + n + '» junto a Buscar');
+  revisa(!(await enter('<form><input aria-label="Ciudad"><button type="button">Buscar</button><button>Guardar</button></form>')) && !(await enter('<form><input aria-label="Ciudad"><input type="tel"><button>Buscar</button></form>')) &&
+    !(await enter('<form method="post"><input aria-label="Ciudad"><button>Buscar</button></form>')) && !(await enter('<div><input aria-label="Ciudad de nacimiento"><button>Buscar</button></div>')), 'con algo que guarda, con un teléfono, si envía datos o si es de una persona, no');
+}
+{ // 4: solo se busca en la página lo que de verdad es un teléfono o un correo
+  const p = await abrir('<h1>Pedido 155555</h1><p>Reserva 91234567890 y otra Reserva</p><p>Guía 1234567000</p><p>Llama al +34600111222 o al 600 111 222</p><input type="tel" aria-label="Uno" value="155555"><input type="email" aria-label="Dos" value="Reserva"><input type="tel" aria-label="Tres" value="1234567"><input type="tel" aria-label="Cuatro" value="600111222">');
+  const t = JSON.stringify(await manos(p, 'texto')); revisa(/Pedido 155555/.test(t) && /Guía 1234567000/.test(t) && /Reserva 91234567890 y otra Reserva/.test(t), '«Pedido 155555» y «Reserva» quedan legibles');
+  revisa(!/600.?111/.test(t) && (t.match(/termina en 22/g) || []).length === 2, 'el teléfono de verdad, con prefijo y sin él, sigue tapado');
+}
+{ // 5: leer y cookies
+  const p = await abrir('<main>' + ['Continuar leyendo', 'Read more', 'Aceptar cookies', 'Aceptar todas las cookies', 'Accept all cookies'].map(t => '<p><button>' + t + '</button></p>').join('') + '<form method="post"><button>Aceptar cookies</button></form><form method="post"><input aria-label="Apodo"><button>Aceptar cookies </button></form><button>Read more and accept</button><button>Ver más y guardar</button><button>Continuar</button><button aria-label="Guardar perfil">Read more</button></main>');
+  const l = (await manos(p, 'leer')).elementos.filter(x => x.includes(' · botón · ')), mal = l.slice(0, 6).filter(x => x.includes('⚠')); revisa(!mal.length && l.slice(6).length === 5 && l.slice(6).every(x => x.includes('⚠')), 'seguir leyendo y las cookies pasan; con algo más en el nombre, no ' + mal);
+}
+{ // 6: el sí con la voz, solo a esa pregunta y solo para la cuenta
+  const p = await abrir('<main><button onclick="window.vio=1">Ver algo</button><button onclick="window.toco=(window.toco||0)+1">Actualizar número</button><button onclick="window.pago=1">Pagar ahora</button><form method="post" onsubmit="window.envio=1;return false"><input aria-label="Apodo"><button>Guardar</button></form></main>');
+  const t = await manos(p, 'tabla'), f = fila(t, 'Actualizar número'), g = fila(t, 'Pagar ahora'), h = fila(t, 'Guardar'), con = (x, c) => manos(p, 'ir', { id: x.id, rol: x.rol, nombre: x.nombre, y: x.y, ...(c ? { confirmado: c } : {}) });
+  const r = await con(f); revisa(r.necesita_permiso && r.con_voz === true && (await con(f, 'otra cosa')).necesita_permiso && (await con(f, true)).necesita_permiso && !(await p.evaluate(() => window.toco)), 'sin el sí a esa pregunta, no');
+  await manos(p, 'ir', { id: f.id, rol: f.rol, nombre: f.nombre, y: f.y, preguntar: true }); const lib = fila(t, 'Ver algo'), so = await manos(p, 'ir', { id: lib.id, rol: lib.rol, nombre: lib.nombre, y: lib.y, preguntar: true });
+  revisa(so.stale_target === true && !(await p.evaluate(() => window.toco || window.vio)), 'preguntar nunca toca');
+  revisa((await con(f, r.que)).ok === true && await p.evaluate(() => window.toco) === 1, 'con el sí, toca una vez');
+  const q = await con(g); revisa(q.necesita_permiso && !q.con_voz && (await con(g, q.que)).necesita_permiso && !(await p.evaluate(() => window.pago)), 'pagar sigue siendo con el dedo');
+  const s = await con(h); revisa(s.con_voz === true && (await con(h, s.que)).ok === true && await p.evaluate(() => window.envio) === 1, 'el «Guardar» de un formulario también se puede con la voz');
+}
+{ // 20 toques normales y 10 que cambian algo
+  const boletin = '<footer><form method="post" action="/boletin"><input type="email" placeholder="Tu correo"><button>Apuntarme</button></form></footer>';
+  const viajes = '<header><a href="/">Inicio</a><button id="menu" aria-expanded="false">Menú</button><button id="cook">Aceptar cookies</button></header><main><div id="b"><input aria-label="¿Adónde vas?"><input aria-label="Llegada"><button id="hues">2 huéspedes</button><button id="busca">Buscar</button></div>' +
+    '<button id="orden" aria-haspopup="listbox">Ordenar</button><button id="precio">Precio</button><button id="porprecio">Ordenar por precio</button><section aria-label="Filtros"><input aria-label="Precio máximo"><button id="aplica">Aplicar</button></section><a id="res" href="/hotel/1">Casa del Sol, Antigua, desde 80</a><button id="mapa">Mostrar mapa</button><button id="p2">2</button><button id="sig">Página siguiente</button></main>' + boletin;
+  const tienda = '<header><form action="/s"><input name="q" aria-label="Buscar productos"><button id="busca">Buscar</button></form><button id="cat" aria-haspopup="menu">Categorías</button></header><main><button id="orden">Sort by price</button><a id="prod" href="/producto/9">Lámpara de barro</a><button id="talla">Talla M</button><button id="mas">Ver más resultados</button><a id="op" href="#opiniones">Opiniones</a><h2 id="opiniones">Opiniones</h2></main>' + boletin;
+  const panel = '<nav><a href="/reservas">Reservas</a><button id="cuenta" aria-expanded="false">Cuenta</button></nav><main><button role="tab" id="tab">Próximas</button><button id="mes">Mes siguiente</button><button id="lee">Continuar leyendo</button><section><h2>Contacto</h2><div><input type="tel" aria-label="Teléfono" value="600111222"><button id="listo">✓</button></div></section><section><button id="anuncio">Casa del Sol</button></section></main>';
+  const v = await abrir(viajes), t = await abrir(tienda), h = await abrir(panel);
+  await manos(v, 'escribir', { id: await numero(v, 'Adónde'), texto: 'Antigua' }); await manos(v, 'escribir', { id: await numero(v, 'Llegada'), texto: '3 de enero' }); await manos(v, 'escribir', { id: await numero(v, 'Precio máximo'), texto: '90' }); await manos(t, 'escribir', { id: await numero(t, 'Buscar productos'), texto: 'lámpara' });
+  const normales = [[v, '#menu'], [v, '#cook'], [v, '#hues'], [v, '#busca'], [v, '#orden'], [v, '#porprecio'], [v, '#aplica'], [v, '#res'], [v, '#p2'], [v, '#sig'], [t, '#busca'], [t, '#cat'], [t, '#orden'], [t, '#prod'], [t, '#mas'], [t, '#op'], [h, '#cuenta'], [h, '#tab'], [h, '#mes'], [h, '#anuncio']];
+  const de = async l => { const r = []; for (const [p, s] of l) r.push(await pide(p, s)); return r; };
+  const n = await de(normales), pidieron = n.filter(x => x.si);
+  revisa(normales.length === 20 && !pidieron.length && n.every(x => x.toco), 'toques normales que preguntan: ' + pidieron.length + ' de ' + n.length + ' ' + pidieron.map(x => x.que) + ' · sin tocar: ' + n.filter(x => !x.toco).map(x => x.que));
+  const c = await abrir('<main><section><div><input type="tel" aria-label="Teléfono" value="600111222"><button id="a">✓</button></div></section><section><div><input id="ap" aria-label="Apodo" value="Luz"><button id="b">Perfecto</button></div></section><p><button id="c">Actualizar número</button></p><p><button id="d">Guardar cambios</button></p><p><button id="e">Desactivar anuncio</button></p>' +
+    '<p><button id="f">Agregar teléfono</button></p><form method="post"><input type="email" aria-label="Correo" value="nadie@ejemplo.test"><button id="g">Siguiente</button></form><p><button id="h">Eliminar cuenta</button></p><p><button id="i">Reservar</button></p><p><button id="j">Verify</button></p></main>');
+  await c.fill('#ap', 'Sol');
+  const m = await de([...'abcdefghij'].map(x => [c, '#' + x])), callan = m.filter(x => !x.si || x.toco); revisa(m.length === 10 && !callan.length, 'toques que cambian algo y preguntan: ' + (10 - callan.length) + ' de 10 ' + callan.map(x => x.que));
 }
 { // Cuánto tarda en una página grande
   const p = await abrir('<main>' + '<div><p>Nota con palabras varias y un botón</p><button>Ver nota</button></div>'.repeat(1500) + '<div><input type="tel" value="600111222"><input aria-label="Apodo"></div>'.repeat(40) + '</main>');
