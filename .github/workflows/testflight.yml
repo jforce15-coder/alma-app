@@ -932,6 +932,20 @@ jobs:
           if grep -n 'AtajosPermitidos.correr(' Alma/VozNativa.swift || [ "$(grep -c 'turno: turnoPersona' Alma/VozNativa.swift)" != "2" ] || [ "$(grep -c '!reglas.loPidio(' Alma/AbrirApp.swift)" != "2" ]; then echo "::error file=Alma/VozNativa.swift::En la llamada, abrir_app y correr_atajo pasan por AbrirApp con turnoPersona: solo corren si la persona lo pidió, nunca por lo que diga una página o un correo."; exit 1; fi
           xcrun swiftc Alma/AbrirAppReglas.swift Alma/AccionesLocalesReglas.swift Pruebas/AbrirApp/main.swift -o /tmp/abrir-app
           /tmp/abrir-app
+      # Maneja el teléfono con la voz, parte 1 (Juan, 23-dic-2026): llamar o FaceTime, un mensaje LISTO, ir a un lugar en la app de
+      # mapas que dijo y el brillo. Nunca llama ni manda sola (iOS pregunta; la persona toca Enviar); solo frases «desde mi
+      # teléfono» (lo demás sigue al Hub); los enlaces salen de TelefonoReglas y van codificados; Contactos no sale del teléfono.
+      - name: Probar maneja el teléfono
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'URLSession|llamarHub|Puente\.|anotar\(|paso\?|URL\(string|"[a-z.+-]+:' Alma/Telefono.swift; then echo "::error file=Alma/Telefono.swift::Aquí no se arman enlaces ni sale nada al Hub o a las trazas: los enlaces salen de TelefonoReglas y Contactos se queda en el teléfono."; exit 1; fi
+          if grep -nE 'MFMessageCompose|MFMailCompose|CXCallController|CXStartCallAction' Alma/Telefono.swift Alma/TelefonoReglas.swift; then echo "::error::Alma no llama ni manda sola: abre la llamada (iOS pregunta) o deja el mensaje escrito para que la persona toque Enviar."; exit 1; fi
+          grep -q 'AbrirApp.abrir(u)' Alma/Telefono.swift || { echo "::error file=Alma/Telefono.swift::Se abre con AbrirApp.abrir: dice que abrió solo si iOS lo confirma."; exit 1; }
+          for f in Alma/ClaudioLocal.swift Alma/ModoCalle.swift Alma/AccionesLocales.swift; do
+            grep -q 'Telefono.shared.entiende(' "$f" || { echo "::error file=$f::«Quiero llamar a Gabriel» se entiende con Telefono.entiende, con señal y sin ella."; exit 1; }
+          done
+          xcrun swiftc Alma/TelefonoReglas.swift Alma/AccionesLocalesReglas.swift Pruebas/Telefono/main.swift -o /tmp/telefono
+          /tmp/telefono
       # Cerebro local, rebanada 1 (Juan, 23-dic-2026): solo mide el modelo de Apple, apagado de fábrica. Ni las llamadas ni el chat
       # lo usan, no sale a la red y va enlazado débil (la app pide iOS 17). Las reglas y las 60 frases, lógica pura.
       - name: Probar el cerebro local

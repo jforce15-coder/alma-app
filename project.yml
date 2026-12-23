@@ -247,7 +247,8 @@ targets:
         # el selector de fotos del sistema, que no pide permiso).
         NSPhotoLibraryAddUsageDescription: Para guardar en tus Fotos el video que armas en la Cámara de Alma. Solo lo agrega; no lee tu carrete.
         # La foto del contacto en la bandeja del Hub (#567 T4, FotosContactosIOS.swift): solo los números sin foto que pide el Hub.
-        NSContactsUsageDescription: Alma busca en tus contactos solo los números de las conversaciones de tu bandeja que no tienen foto, para mostrar su foto ahí. No sube tu agenda ni los nombres.
+        # Maneja el teléfono (Telefono.swift): el contacto que nombras para llamarle o dejarle un mensaje listo; no sale del teléfono.
+        NSContactsUsageDescription: Alma busca en tus contactos los números de las conversaciones de tu bandeja que no tienen foto, para mostrar su foto ahí, y el contacto que nombras cuando le pides llamarle o dejarle un mensaje listo desde tu teléfono. Todo pasa en tu teléfono; no sube tu agenda ni los nombres.
         NSLocationWhenInUseUsageDescription: Alma usa tu ubicación para guiarte paso a paso cuando le pides cómo llegar a un lugar, y algunas páginas la usan, por ejemplo para las rutas del equipo.
         NSMotionUsageDescription: Alma mira si vas caminando, en bici o en carro para sugerirte música o un Moment arriba de ella. No sale de tu iPhone.
         NSLocationAlwaysAndWhenInUseUsageDescription: Con «Siempre», Alma puede empezar a guiarte aunque tengas el teléfono bloqueado (en el Modo calle). Solo mide tu ubicación mientras te guía.

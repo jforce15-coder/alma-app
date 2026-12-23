@@ -677,6 +677,16 @@ final class ClaudioLocal: NSObject {
         if contestoGuardados(t) { return }
         // «Abre Mapas», «corre mi atajo X»: lo hace el teléfono también con señal (AbrirApp); sin señal, lo mismo en AccionesLocales.
         let conRed = Senal.shared.hayRed
+        // «Quiero llamar a Gabriel», «sube el brillo» (Telefono): igual, con señal y sin ella; nunca llama ni manda solo.
+        if let e = Telefono.shared.entiende(t) {
+            olvidarEspec()
+            cuandoTermine(t) { [weak self] in
+                guard let self else { return }
+                self.paso?("Voz de respaldo: maneja el teléfono, lo hace el teléfono")
+                self.enElTelefono { Telefono.shared.hacer(e, $0) }
+            }
+            return
+        }
         if let e = AbrirApp.shared.entiende(t, sinSenal: !conRed) {
             olvidarEspec()
             cuandoTermine(t) { [weak self] in

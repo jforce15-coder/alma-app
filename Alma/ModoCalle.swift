@@ -1139,6 +1139,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         // Lo de hoy (nombres de huéspedes, decisiones) no sale en una notificación: queda en el Centro de notificaciones y en la pantalla bloqueada.
         if !Senal.shared.hayRed, AccionesLocales.shared.esDeLoDeHoy(pide) { avisarInstruccion(AccionesLocalesReglas.loDeHoySoloEnVoz); return }
         if !Senal.shared.hayRed { AccionesLocales.shared.atender(pide, id: id, intentado: false) { [weak self] f in self?.avisarInstruccion(f) }; return }
+        if let e = Telefono.shared.entiende(pide) { Telefono.shared.hacer(e) { [weak self] f in self?.avisarInstruccion(f) }; return }   // maneja el teléfono
         if let e = AbrirApp.shared.entiende(pide, sinSenal: false) { AbrirApp.shared.hacer(e) { [weak self] f in self?.avisarInstruccion(f) }; return }
         llamarHub(ModoVozReglas.cuerpo(["texto": pide, "canal": "calle", "pedido_id": id], modo: .instruccion), accion: "calle", timeout: EsperaCalle.plazo + EsperaCalle.tardeMax) { [weak self] j in
             guard let self else { return }
@@ -1319,6 +1320,13 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         // puede ser otra plática: no se guarda (el aviso vuelve en la rotación).
         let id = PedidosGuardadosReglas.idNuevo()
         if aviso == nil, !Senal.shared.hayRed { sinInternet(pide, id: id, intentado: false, turno: turnoPedido); return }
+        // «Quiero llamar a Gabriel», «llévame a la oficina en Waze», «sube el brillo»: lo hace el teléfono (Telefono), con
+        // señal y sin ella; nunca llama ni manda solo.
+        if aviso == nil, let e = Telefono.shared.entiende(pide) {
+            anotar("Maneja el teléfono: lo hace el teléfono")
+            Telefono.shared.hacer(e, contestarDelTelefono(pide, turno: turnoPedido))
+            return
+        }
         // «Abre Mapas», «corre mi atajo X»: también con señal lo hace el teléfono (AbrirApp).
         if aviso == nil, let e = AbrirApp.shared.entiende(pide, sinSenal: false) {
             anotar("Abrir una app o un atajo: lo hace el teléfono")
