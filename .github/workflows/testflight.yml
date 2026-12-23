@@ -42,7 +42,7 @@ jobs:
     # En un PR, la Mac con chip Intel (macOS 26, Xcode 26): a GitHub le faltan las de chip Apple, la común incluida (22-dic-2026).
     # Lo que se sube a TestFlight siempre se compila con Xcode 27.
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'xcode-27' }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       SUBIR: ${{ github.event_name != 'pull_request' }}
     steps:
