@@ -95,11 +95,17 @@ struct AccionesLocalesReglas {
         return q.opciones.contains { Self.entera($0, t) != nil }
     }
 
+    /// «Para», «espera», «cancela»: frena todo lo que está saliendo. Un «no» solo, no: contesta a la pregunta que esté en el aire.
+    func frena(_ dicho: String) -> Bool {
+        let crudo = Self.normalizar(dicho), t = pelar(crudo)
+        return datos.respuestas.parar.contains { Self.entera($0, crudo) != nil || Self.entera($0, t) != nil }
+    }
+
     /// Ya dijo que sí y van saliendo: ¿esto los para? clara: «no», «espera», «cancela», «para»; dudosa: un no dentro de otra cosa.
     enum Negativa: Equatable { case ninguna, dudosa, clara }
     func negativa(_ dicho: String) -> Negativa {
-        let crudo = Self.normalizar(dicho), t = pelar(crudo), q = datos.respuestas, s = sobreGuardados(dicho)
-        if s == .dejar || s == .borrar || q.parar.contains(where: { Self.entera($0, crudo) != nil || Self.entera($0, t) != nil }) { return .clara }
+        let crudo = Self.normalizar(dicho), q = datos.respuestas, s = sobreGuardados(dicho)
+        if s == .dejar || s == .borrar || frena(dicho) { return .clara }
         guard s == .dudosa, crudo.split(separator: " ").contains(where: { q.no.contains(String($0)) }) else { return .ninguna }
         return esSuelta(dicho) ? .clara : .dudosa
     }

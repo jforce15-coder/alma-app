@@ -196,6 +196,11 @@ final class PedidosGuardados {
     func atiende(_ t: String, hablado: Bool = true) -> (frase: String, sigue: Bool)? {
         guard let r = AccionesLocales.shared.reglas else { return nil }
         let dijo = r.sobreGuardados(t).rawValue, l = mios
+        let saliendo = mandando || l.contains { R.vigente($0, ahora: Date()) }
+        if R.frenaElGrupo(frena: r.frena(t), preguntando: pregunta != nil, saliendo: saliendo) {
+            pregunta = nil
+            return (parar() + " Los demás siguen guardados.", false)
+        }
         if var p = pregunta {
             pregunta = nil
             let suyos = l.filter { p.ids.contains($0.id) }
@@ -224,7 +229,7 @@ final class PedidosGuardados {
             case .rendirse: return (R.siguenYa, false)
             }
         }
-        let no = r.negativa(t), saliendo = mandando || l.contains { R.vigente($0, ahora: Date()) }
+        let no = r.negativa(t)
         switch R.trasElSi(dijo: dijo, claro: no == .clara, dudoso: no == .dudosa, saliendo: saliendo, lleva: Date().timeIntervalSince(siDicho)) {
         case .parar: return (parar(), false)
         case .deAcuerdo: return (R.deAcuerdo, false)

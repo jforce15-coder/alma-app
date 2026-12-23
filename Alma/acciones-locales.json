@@ -101,7 +101,7 @@
     "relleno": ["bueno", "pues", "por", "favor", "porfa", "porfavor", "please", "ya", "ahora", "ahorita", "todos", "todo", "todas", "all", "them", "it", "the", "los", "lo", "las", "guardados", "guardado", "pedidos", "alma", "oye", "gracias", "que", "supuesto", "of", "course", "go", "eh", "este", "a", "ver", "now", "eles", "tudo", "os", "agora", "obrigado", "obrigada", "entonces", "de", "una", "vez", "thanks", "pode"],
     "quizas": ["aja", "uhum", "listo", "perfecto", "correcto", "exacto", "gracias", "bien"],
     "no": ["no", "nao", "not", "dont", "nope", "pero", "menos", "but", "except", "cancela", "cancelalo", "cancelar", "cancel", "espera", "todavia", "aun", "ainda", "nunca", "tampoco", "mejor"],
-    "parar": ["(?:no )?(?:para|paralo|paralos|parala|paralas|detente|detenlo|detenlos|deten eso|alto|stop|stop it|stop them|pare|para eso|para todo|ya no|no no|ya no los mandes|ya no lo mandes)"],
+    "parar": ["(?:no )?(?:para|paralo|paralos|parala|paralas|detente|detenlo|detenlos|deten eso|alto|stop|stop it|stop them|pare|para eso|para todo|ya no los mandes|ya no lo mandes)", "(?:no )?(?:espera|esperate|espera espera|espera un momento|cancela|cancelalo|cancelalos|cancelar|cancela todo|cancel|cancel it|cancel them|wait|espere|cancele)"],
     "opciones": ["(?:la |el |lo )?(?:opcion |numero |letra |option |number )?(?:[a-e]|[1-9]|uno|dos|tres|primer[ao]?|segund[ao]|tercer[ao]?|ultim[ao]|first|second|third|last)(?: one| opcion)?", "(?:la |lo )?que (?:tu )?recomiend(?:as|es)", "es[ae]|ese mismo|esa misma|asi esta bien|esta bien|(?:un )?(?:momento|momentito|segundo)"],
     "ruido": ["mmm", "mm", "ah", "uh", "um", "oh", "ay", "y", "e", "o", "hmm", "hm", "ja", "jaja"]
   },

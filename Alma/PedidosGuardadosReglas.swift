@@ -170,6 +170,8 @@ enum PedidosGuardadosReglas {
         guard lleva <= mismoSi, dijo != "otra" else { return .nada }
         return dudoso ? .parar : dijo == "mandar" ? .deAcuerdo : .van
     }
+    /// Pregunta por el grupo que sigue y el primero todavía sale: ¿esto para el primero, o contesta a la pregunta?
+    static func frenaElGrupo(frena: Bool, preguntando: Bool, saliendo: Bool) -> Bool { frena && preguntando && saliendo }
     /// Les quita el sí a todos los de `yo`: lo que falta ya no sale, y lo que va en camino no se repite. `faltaban`: sin él.
     static func parar(_ l: [Pedido], yo: String, enCamino: String?) -> (lista: [Pedido], faltaban: Int) {
         let suyos = Set(mios(l, yo: yo).filter { $0.aprobado != nil }.map { $0.id })

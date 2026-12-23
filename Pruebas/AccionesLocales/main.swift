@@ -168,6 +168,10 @@ revisa(r.entender("   ") == .guardar && r.entender("") == .guardar, "vacío: no 
 
 // MARK: - «¿Los mando?»
 
+// Frena todo, aunque ya pregunte por el grupo siguiente; un «no» solo, no
+for f in ["Espera", "No, espera", "Espérate", "Cancela", "Cancélalos", "Para", "Páralos", "Stop"] { revisa(r.frena(f), "«\(f)» frena todo") }
+for f in ["No", "No, gracias", "Ahora no", "Mejor no", "No no", "Sí", "Bórralos", "Gracias", "Para la música", "Cancela el temporizador"] { revisa(!r.frena(f), "«\(f)» no frena todo") }
+
 // Ya van saliendo: qué los para
 let paran: [(String, R.Negativa)] = [
     ("No", .clara), ("Espera", .clara), ("Cancela", .clara), ("No, espera", .clara), ("Para", .clara), ("Páralos", .clara), ("Stop", .clara), ("Mejor no", .clara), ("Ya no los mandes", .clara), ("Bórralos", .clara),
