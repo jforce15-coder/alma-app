@@ -13,10 +13,10 @@ typealias R = ControlesReglas
 // MARK: - Los controles que pidió Juan
 
 let todos = R.Control.allCases
-revisa(todos.count == 10, "diez controles: Alma, Moment, Jam Studio, Navegador, Mensajes, Modo calle, Traducir, Sala, Ordenar y Nota rápida")
+revisa(todos.count == 10, "diez controles: Alma, Moment, Jam Studio, Find by ALMA, Mensajes, Modo calle, Traducir, Sala, Ordenar y Nota rápida")
 revisa(todos.first == .alma, "Alma va primero en la galería (es el principal)")
 let titulos = todos.map { R.ficha($0).titulo }
-revisa(titulos == ["Alma", "Moment", "Jam Studio", "Navegador", "Mensajes", "Modo calle", "Traducir", "Sala", "Ordenar", "Nota rápida"],
+revisa(titulos == ["Alma", "Moment", "Jam Studio", "Find by ALMA", "Mensajes", "Modo calle", "Traducir", "Sala", "Ordenar", "Nota rápida"],
        "los nombres, en español simple y en orden")
 revisa(Set(titulos).count == titulos.count, "ningún nombre repetido")
 for c in todos {
@@ -62,7 +62,7 @@ revisa(R.ficha(.traducir).accion == .enlace("alma://alice"), "Traducir: lo mismo
 revisa(R.ficha(.ordenar).accion == .enlace("alma://ordenar"), "Ordenar: lo mismo que alma://ordenar")
 revisa(R.ficha(.jam).accion == .pagina("https://hub.spacioam.com/alma/musica-estudio.html"), "Jam Studio: el Music Studio del Hub")
 revisa(R.ficha(.sala).accion == .pagina("https://hub.spacioam.com/sala/"), "Sala: la Sala de Alma sin código (arma una nueva para compartir)")
-revisa(R.ficha(.navegador).accion == .navegador, "Navegador: el botón Navegador del inicio")
+revisa(R.ficha(.navegador).accion == .navegador, "Find by ALMA: el botón Navegador del inicio")
 revisa(R.ficha(.mensajes).accion == .chat, "Mensajes: el chat con Alma")
 
 for c in todos {

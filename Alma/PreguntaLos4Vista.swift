@@ -94,6 +94,8 @@ struct PreguntaLos4Vista: View {
             }
         } else {
             VStack(spacing: 6) {
+                // Su nombre arriba (Hub Decisión 180: Find by ALMA, el único nombre del navegador de Alma).
+                Text("Find by ALMA").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
                 Text("¿Qué quieres buscar o ver?").font(.system(size: estilo == .centro ? 30 : 24, weight: .semibold)).multilineTextAlignment(.center)
                 Text("Escribe, toca una idea o usa «Navega con la voz». Si es un trámite, Los 4 lo hacen por pasos.")
                     .font(.system(size: 15)).foregroundStyle(.secondary).multilineTextAlignment(.center)

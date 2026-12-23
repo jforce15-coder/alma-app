@@ -52,16 +52,16 @@ final class ManosAlma {
         // Hub #908: Alma decía «ahora lo veo» sin ninguna lectura de la pantalla (con Juan pagando en su banco).
         // La Macro (Macro.swift; Juan, 7-dic-2026): el recorrido repetido sigue sin llamada.
         + " MACRO si Juan te pide repetir lo mismo en muchas páginas (todos los pedidos de un mes): pídele que baje la lista hasta ver todo lo que hay que "
-        + "recorrer y toque el botón Macro del navegador; él te enseña haciéndolo una vez y tú miras («JUAN TOCÓ…»; macro con accion: leccion te lo repite). "
+        + "recorrer y toque el botón Macro de Find by ALMA; él te enseña haciéndolo una vez y tú miras («JUAN TOCÓ…»; macro con accion: leccion te lo repite). "
         + "Al terminar llamas macro con accion: empezar; la app sigue sola aunque cuelgue y guarda cada página."
         + " Solo VES la página con lo que devuelve leer_pagina o con «LO QUE SE VE EN LA PANTALLA»: sin una de las dos, nunca digas que la ves ni lo que hay en ella."
 
     /// Corre una herramienta y siempre contesta (texto JSON, ¿es error?): Alma nunca se queda esperando.
     func correr(_ nombre: String, _ p: [String: Any], _ fin: @escaping (String, Bool) -> Void) {
         guard UIApplication.shared.applicationState == .active else {
-            fin(ManosAlma.json(["error": "Juan no tiene la pantalla a la vista (teléfono bloqueado): no puedo usar el navegador. Díselo por voz."]), true); return
+            fin(ManosAlma.json(["error": "Juan no tiene la pantalla a la vista (teléfono bloqueado): no puedo usar Find by ALMA. Díselo por voz."]), true); return
         }
-        guard let nav else { fin(ManosAlma.json(["error": "El navegador de Alma no está listo."]), true); return }
+        guard let nav else { fin(ManosAlma.json(["error": "Find by ALMA no está listo."]), true); return }
         NotificationCenter.default.post(name: .manosAlma, object: nil)
         if nombre == "mostrar_dato" { mostrarDato(p, fin); return }
         // La Macro (Macro.swift): Alma la empieza en la llamada y la app sigue sola, aunque Juan cuelgue.
@@ -70,13 +70,13 @@ final class ManosAlma {
             fin(ManosAlma.json(["espera": true, "instruccion": "Juan te está enseñando la macro: no toques la página, él la maneja. Mira y escucha; puedes usar leer_pagina."]), false); return
         }
         if Macro.shared.estado == .corriendo, nombre != "leer_pagina" {
-            fin(ManosAlma.json(["espera": true, "instruccion": "Hay un recorrido (macro) en marcha en el navegador: no toco la página mientras tanto. Dile a Juan cómo va (macro con accion: estado) o páralo (accion: parar)."]), false); return
+            fin(ManosAlma.json(["espera": true, "instruccion": "Hay un recorrido (macro) en marcha en Find by ALMA: no toco la página mientras tanto. Dile a Juan cómo va (macro con accion: estado) o páralo (accion: parar)."]), false); return
         }
         // Pausa de privacidad: con una contraseña, un código, una tarjeta o un captcha a la vista, nada lee ni actúa.
         if let m = nav.privada { fin(ManosAlma.teToca(m), false); return }
         if nombre == "abrir" { abrir(ManosAlma.texto(p["url"]), fin); return }
         guard !nav.enInicio else {
-            fin(ManosAlma.json(["sin_pagina": true, "motivo": "El navegador de Alma está en el inicio, sin página abierta. Usa abrir con la dirección o con lo que hay que buscar."]), false); return
+            fin(ManosAlma.json(["sin_pagina": true, "motivo": "Find by ALMA está en el inicio, sin página abierta. Usa abrir con la dirección o con lo que hay que buscar."]), false); return
         }
         if NavegadorReglas.actuan.contains(nombre) { conRitmo(nombre, p, fin); return }
         hacer(nombre, p, fin)
@@ -232,7 +232,7 @@ final class ManosAlma {
         esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 0.6) { [weak self] lista in
             guard let self else { return }
             let web = self.nav?.web
-            var o: [String: Any] = ["ok": true, "que": "Abrí la página en el navegador de Alma.",
+            var o: [String: Any] = ["ok": true, "que": "Abrí la página en Find by ALMA.",
                                     "ahora": ["titulo": web?.title ?? "", "url": web?.url?.absoluteString ?? ""]]
             if case .tope(let porque) = lista { o["nota"] = "No terminó de cargar (" + porque + "); espera un momento antes de leer_pagina." }
             if let m = self.nav?.privada { o["te_toca"] = true; o["motivo"] = m.rawValue; o["instruccion"] = m.paraAlma; fin(ManosAlma.json(o), false); return }
