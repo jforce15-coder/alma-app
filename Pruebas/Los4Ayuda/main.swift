@@ -20,6 +20,21 @@ revisa(tramite.map { $0.modo } == ["navegar", "falta", "explicar", "trabajar"], 
 revisa(tramite.filter { $0.recomendada }.count == 1, "una sola recomendada")
 revisa(A.opciones(A.Senales()).last?.modo == "trabajar", "«Déjalos trabajando» siempre está")
 
+// 1b · la situación de la página (Juan, 20-dic-2026: «una tarjeta inteligente que se adapte a la búsqueda y al objetivo»)
+let tienda = A.Senales(campos: 1, precios: 12, carrito: true)
+revisa(A.situacion(tienda) == .compra && A.opciones(tienda).map { $0.modo } == ["comparar", "barato", "navegar", "trabajar"], "una tienda: compara y búscalo más barato")
+revisa(A.situacion(A.Senales(precios: 8, resultados: true)) == .compra, "una búsqueda de productos (con precios) es compra")
+revisa(A.opciones(A.Senales(campos: 3, precios: 2, carrito: true)).first?.modo == "rellenar", "pagar en la tienda (con campos): rellenar primero, comparar después")
+revisa(A.situacion(A.Senales(campos: 5)) == .tramite && A.opciones(A.Senales(campos: 5)).map { $0.modo } == ["rellenar", "falta", "explicar", "trabajar"], "un formulario largo es trámite")
+let busca = A.Senales(campos: 1, resultados: true)
+revisa(A.situacion(busca) == .busqueda && A.opciones(busca).map { $0.modo } == ["mejores", "navegar", "trabajar"], "resultados de búsqueda: dame las 3 mejores")
+let datos = A.Senales(palabras: 400, tablas: 2)
+revisa(A.situacion(datos) == .analisis && A.opciones(datos).first?.modo == "resumir", "tablas o gráficas: resúmelo primero")
+revisa(A.situacion(A.Senales(palabras: 100)) == .general, "nada claro: general, como antes")
+revisa(A.opciones(A.Senales(), situacion: .compra).first?.modo == "comparar", "Juan cambia la situación y las opciones cambian con ella")
+revisa(A.Situacion.allCases.allSatisfy { x in let o = A.opciones(A.Senales(campos: 3, palabras: 500), situacion: x); return o.count <= 4 && o.last?.modo == "trabajar" && o.filter { $0.recomendada }.count == 1 && o[0].recomendada && (x == .tramite || x == .general || x == .compra ? o.contains { $0.modo == "rellenar" } : true) }, "en toda situación: como mucho 4, una recomendada primero y «Déjalos trabajando» al final")
+revisa(A.Situacion.allCases.allSatisfy { x in A.opciones(A.Senales(), situacion: x).allSatisfy { $0.pideTexto || A.pedido($0, url: "https://a.com", titulo: "A", texto: "") != nil } }, "los usos sin texto se pueden dar sin escribir nada")
+
 // 2 · dónde sale el botón
 revisa(A.disponible(url: "https://www.sat.gob.mx/tramites"), "una página https de afuera: sí")
 revisa(!A.disponible(url: "http://ejemplo.com"), "sin https: no")
@@ -38,6 +53,7 @@ revisa((A.pedido(A.rellenar, url: "https://a.com", titulo: String(repeating: "t"
 // 4 · el sondeo solo cuenta
 revisa(!A.sondeo.contains(".value") && !A.sondeo.contains("innerHTML"), "el sondeo nunca lee lo escrito en los campos")
 revisa(A.senales("{\"campos\":2,\"secretos\":1,\"pasos\":true,\"palabras\":40}") == A.Senales(campos: 2, secretos: 1, pasos: true, palabras: 40), "lee las señales")
+revisa(A.senales("{\"precios\":7,\"carrito\":true,\"resultados\":true,\"tablas\":1}") == A.Senales(precios: 7, carrito: true, resultados: true, tablas: 1), "lee las señales de la situación")
 revisa(A.senales(nil) == A.Senales() && A.senales("x") == A.Senales(), "sin respuesta: señales vacías")
 
 print(fallos == 0 ? "OK: Tarjeta de ayuda de Los 4" : "FALLAN \(fallos)")
