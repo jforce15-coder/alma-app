@@ -18,6 +18,13 @@ final class Senal {
     /// Cuándo cambió la red por última vez (se fue, volvió o pasó de Wi-Fi a datos): un corte de la voz pegado a esto es
     /// del cambio, no de la señal (LlamadaContinua.corteDeCambio, guardia 5-dic-2026).
     private(set) var cambioRed: Date?
+    /// De qué a qué cambió la red esa vez (solo el tipo: wifi, datos, otra o «sin red»). Guardia 16-dic-2026 (Hub #1526,
+    /// parte 4; conv_3601ma03fdqve5ws10qy6pzjntra): el corte (error 57) vino de un cambio de red que no quedaba en los pasos.
+    private(set) var cambioRedDe: (antes: String, despues: String)?
+    /// Se avisa cada vez que cambia el tipo de red (VozNativa lo anota en los pasos de la llamada).
+    static let cambioTipo = Notification.Name("alma.senal.tipo")
+    /// «wifi → datos» del último cambio ("" si no hubo).
+    var textoCambioRed: String { cambioRedDe.map { $0.antes + " → " + $0.despues } ?? "" }
     private var interfaz: String?   // nil: todavía no llega la primera lectura (abrir la app no es un cambio)
 
     private let monitor = NWPathMonitor()
@@ -30,7 +37,10 @@ final class Senal {
             let i = !hay ? "" : p.usesInterfaceType(.wifi) ? "wifi" : p.usesInterfaceType(.cellular) ? "datos" : "otra"
             DispatchQueue.main.async {
                 guard let self else { return }
-                if let antes = self.interfaz, antes != i { self.cambioRed = Date() }
+                if let antes = self.interfaz, antes != i {
+                    self.cambioRed = Date(); self.cambioRedDe = (antes.isEmpty ? "sin red" : antes, i.isEmpty ? "sin red" : i)
+                    NotificationCenter.default.post(name: Senal.cambioTipo, object: nil)
+                }
                 self.interfaz = i
                 guard hay != self.hayRed else { return }
                 self.hayRed = hay; self.buenaDesde = hay ? Date() : nil

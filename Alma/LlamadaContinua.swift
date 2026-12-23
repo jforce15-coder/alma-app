@@ -253,6 +253,54 @@ enum LlamadaContinua {
     /// último no era para ella (conferencia), se queda callada.
     static let pedidoTrasCorteEsperando = "(Se cortó la llamada justo después de lo último que dije y no alcanzaste a responder. Si era un pedido o una pregunta para ti, dime en una frase corta que se cortó y atiéndelo ahora, sin preguntarme de nuevo: lo último que se dijo está en tu ficha. Si no era para ti, no digas nada y sigue escuchando.)"
 
+    // MARK: - Se cortó mientras Juan hablaba (guardia 16-dic-2026, Hub #1526, parte 4)
+
+    /// conv_3601ma03fdqve5ws10qy6pzjntra: el socket se cayó con Juan a media frase. Su turno todavía no llegaba escrito
+    /// (no había user_transcript), así que `juanEspera` daba false; la app reabrió (conv_1501ma03g9tre7jbpgvfysb6pgc1) con
+    /// `fraseTrasCorte` y lo que Juan llevaba dicho se perdió. Ahora la app guarda la voz del turno abierto de Juan y, si se
+    /// corta mientras él hablaba, se la manda otra vez a la conversación nueva como su turno, sin frase de entrada.
+    enum TurnoAlCorte { case juan, alma, nadie }
+    /// Segundos de voz de Juan para contar como un turno abierto: el mismo umbral que RespaldoReglas.minDicho.
+    static let minVozTurno: Double = 0.25
+    /// Juan «hablaba» si su última voz fue hace esto o menos.
+    static let hablabaHasta: TimeInterval = 3
+    /// ¿De quién era el turno al cortarse? `vozJuanSeg`: voz de Juan en su turno abierto (sin respuesta todavía).
+    /// `desdeVozJuan` / `desdeVozAlma`: hace cuánto sonó cada uno (nil: no sonó; 0: suena ahora).
+    static func turnoAlCorte(vozJuanSeg: Double, desdeVozJuan: TimeInterval?, desdeVozAlma: TimeInterval?) -> TurnoAlCorte {
+        if vozJuanSeg >= minVozTurno, let j = desdeVozJuan, j >= 0, j <= hablabaHasta, desdeVozAlma.map({ $0 > j }) ?? true { return .juan }
+        if let a = desdeVozAlma, a <= 1 { return .alma }
+        return .nadie
+    }
+    /// Lo más que se guarda (y se reenvía) del turno abierto de Juan, en segundos; lo más viejo sale primero.
+    static let maxReenvio: TimeInterval = 30
+    /// Una cola larga no sale de golpe al socket nuevo: va en tandas de `tandaReenvio` pedazos cada `pausaTanda` s.
+    static let tandaReenvio = 8
+    static let pausaTanda: TimeInterval = 0.25
+    /// Lo que la ficha de la conversación reabierta suma cuando se cortó mientras Juan hablaba.
+    static let fichaJuanHablaba = "SE CORTÓ MIENTRAS JUAN TE HABLABA: lo que llevaba dicho te llega otra vez como su turno, y puede venir a medias. Sigue desde ahí: si ya se entiende el pedido, atiéndelo; si falta algo, pregunta solo lo que falta. Nunca le pidas que repita todo ni digas «dime qué necesitas»."
+
+    /// Guardia 16-dic-2026 (Hub #1526, parte 4; conv_3601ma03fdqve5ws10qy6pzjntra): el corte (error 57) vino de un cambio de
+    /// red que no quedaba en los pasos. ¿Qué cambió justo antes del corte? «red» o «salida» (la más reciente si fueron las
+    /// dos), con las mismas ventanas que `corteDeCambio`; nil si ninguna.
+    static func causaCambio(desdeRuta: TimeInterval?, desdeRed: TimeInterval?) -> String? {
+        let ruta = desdeRuta.flatMap { $0 >= 0 && $0 <= rutaCorte ? $0 : nil }
+        let red = desdeRed.flatMap { $0 >= 0 && $0 <= redCorte ? $0 : nil }
+        switch (ruta, red) {
+        case let (r?, n?): return n <= r ? "red" : "salida"
+        case (_?, nil): return "salida"
+        case (nil, _?): return "red"
+        default: return nil
+        }
+    }
+    /// La red cambió poco antes del corte (hasta `redCorte` s, la ventana de `corteDeCambio`): va en el paso del cierre.
+    /// `de`: solo el tipo, como «wifi → datos».
+    static func notaRed(cambio: Date?, de: String, ahora: Date) -> String {
+        guard let c = cambio else { return "" }
+        let hace = ahora.timeIntervalSince(c)
+        guard hace >= 0, hace <= redCorte else { return "" }
+        return String(format: " · la red cambió hace %.0f s", hace) + (de.isEmpty ? "" : " (" + de + ")")
+    }
+
     // MARK: - Juan le contestó a Alma y ella no responde (guardia 20-nov-2026)
 
     /// conv_1601…: Alma preguntó «¿qué le digo?», Juan contestó a los 8 s y ElevenLabs nunca respondió a ese turno; a los
@@ -371,10 +419,12 @@ enum LlamadaContinua {
     }
 
     /// La ficha de la conversación reabierta: lo último que se dijo va al final de quien_llama, para seguir donde iban.
-    static func ficha(_ quienLlama: String, frase: String, charla: [String], porClaudio: Bool) -> String {
+    /// `juanHablaba` (guardia 16-dic-2026, Hub #1526, parte 4): se cortó a media frase de Juan y su voz se reenvía.
+    static func ficha(_ quienLlama: String, frase: String, charla: [String], porClaudio: Bool, juanHablaba: Bool = false) -> String {
         let que = porClaudio ? "NO SE PUDO SEGUIR CON CLAUDIO y volviste tú" : "SE CORTÓ LA CONEXIÓN un momento y la app la volvió a abrir"
         let dijo = frase.isEmpty ? ". Lo que sigue te llega como un turno de Juan." : ": ya le dijiste «" + frase + "»."
         var t = quienLlama + "\n\n" + que + dijo + " No saludes ni te presentes otra vez; sigue exactamente donde iban."
+        if juanHablaba { t += " " + fichaJuanHablaba }
         if !charla.isEmpty { t += " LO ÚLTIMO QUE SE DIJO:\n" + charla.suffix(6).joined(separator: "\n") }
         return t
     }

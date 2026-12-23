@@ -249,6 +249,20 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private var pidiendoFicha = false
     private var precarga: Timer?
     private var colaVoz: [String] = []      // lo que dices mientras conecta
+    /* Se cortó mientras Juan hablaba (guardia 16-dic-2026, Hub #1526, parte 4; conv_3601ma03fdqve5ws10qy6pzjntra y
+       conv_1501ma03g9tre7jbpgvfysb6pgc1): el socket se cayó con Juan a media frase y lo que llevaba dicho se perdía. La voz
+       ya mandada del turno abierto de Juan (desde su primera voz, sin los pedazos de silencio) se guarda aquí, hasta
+       LlamadaContinua.maxReenvio s; si se corta mientras él habla, va a la conversación nueva como su turno. */
+    private var vozTurnoAbierto: [(chunk: String, seg: Double)] = []
+    private var vozTurnoLargo: Double = 0   // segundos guardados en vozTurnoAbierto
+    private var vozTurnoSeg: Double = 0     // de esos, cuánto fue voz de Juan (LlamadaContinua.turnoAlCorte)
+    /// La última vez que el micrófono oyó a Juan sin que sonara Alma (propia: no cambia ultimaActividad).
+    private var ultimaVozJuanMic: Date?
+    /// Cuántos pedazos caben en colaVoz: 80 (~10 s); al reabrir con la voz de Juan, más (LlamadaContinua.maxReenvio).
+    private static let topeColaBase = 80
+    private var topeCola = VozNativa.topeColaBase
+    /// La cola larga sale en tandas (LlamadaContinua.tandaReenvio): mientras, lo nuevo del micrófono va detrás, en orden.
+    private var reenviando = false
     /// El saludo se oye entero (LlamadaContinua.saludoSigue): desde cuándo se protege (nil: no hay saludo que proteger).
     private var saludoDesde: Date?
     /// ¿Ya se mandó conversation_initiation_client_data? Antes de eso no va ningún audio al socket (ElevenLabs espera la
@@ -391,7 +405,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// El último fallo al volver a abrir el micrófono (AnilloVuelve.revivirAlReacomodar: sin bucle fuera de una llamada).
     private var falloMicrofono = Date.distantPast
     /// La conversación que conecta es una reapertura: la frase con la que Alma abre y lo último que se dijo.
-    private var reabierta: (frase: String, charla: [String], porClaudio: Bool)?
+    private var reabierta: (frase: String, charla: [String], porClaudio: Bool, juanHablaba: Bool)?
     /// Por qué termina la llamada (queda en el paso «Llamada terminada»).
     private var motivoFin: String?
     private var vozJuanCalle = Date.distantPast
@@ -546,6 +560,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         LlamadaContinua.notaCierre(juan: turnoJuan, voz: respuestaVoz, ahora: Date(), palabras: palabrasTurnoJuan) + corteNota()
             + LlamadaContinua.notaSilencioRed(ultimo: ultimoDeEleven, ahora: Date())
             + LatidoSocketReglas.nota(ultimoEnvio: ultimoEnvioAudio, ahora: Date())
+            + LlamadaContinua.notaRed(cambio: Senal.shared.cambioRed, de: Senal.shared.textoCambioRed, ahora: Date())   // Hub #1526, parte 4
     }
     /// Lo que se suma a un corte para saber la causa (guardia 19-nov-2026): herramienta en curso, salida del audio (el tipo,
     /// no el nombre), si la app estaba en segundo plano y si había una llamada de teléfono.
@@ -1258,6 +1273,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             self.paso("iOS reacomodó el audio" + (self.engine.isRunning ? "" : " y apagó el micrófono") + (porSonar > 0.3 ? String(format: " con %.1f s de la voz de Alma por sonar", porSonar) : ""))
             self.revivirMicrofono()
         }
+        // Guardia 16-dic-2026 (Hub #1526, parte 4): el cambio de red (wifi → datos) queda en los pasos de la llamada.
+        NotificationCenter.default.addObserver(forName: Senal.cambioTipo, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.estado == .hablando else { return }
+            self.paso("Cambió la red (" + Senal.shared.textoCambioRed + ")")
+        }
         NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] n in
             guard let self, let r = n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt else { return }
             if self.estado == .lista {   // lista para el anillo: un momento después se mira si el micrófono o el silencio se cayeron
@@ -1319,7 +1339,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         intentoConexion += 1   // Guardia (Hub #907): el reloj de «no contestó» de la llamada anterior ya no es de esta
         // Un solo micrófono: el Modo Inicio se calla ya (con la ficha pedida de antemano, la llamada abre el suyo enseguida).
         EscuchaInicio.shared.detener()
-        estado = .conectando; colaVoz = []; saludoDesde = nil; pausada = false; pausaRemotaEn = nil; cerrarTrasRespuesta = false; vozAlConectar = 0; inicioEnviado = false; antesDeFicha = []
+        estado = .conectando; colaVoz = []; vaciarTurnoAbierto(); ultimaVozJuanMic = nil; topeCola = VozNativa.topeColaBase; reenviando = false; saludoDesde = nil; pausada = false; pausaRemotaEn = nil; cerrarTrasRespuesta = false; vozAlConectar = 0; inicioEnviado = false; antesDeFicha = []
         mudo = false; enChat = false; player.volume = LlamadaContinua.volumenVoz; cortesVoz = 0   // cada llamada empieza oyéndose
         modoTexto = SoloTextoReglas.empezar(enSilencio: silencioAlEmpezar); nivelLlamada = NivelLlamadaReglas.Estado()   // con voz (o en silencio, si se pidió así) y con el nivel de nuevo
         if modoTexto != SoloTextoReglas.alEmpezar { emitir(SoloTextoReglas.evento(modoTexto)) }
@@ -1531,7 +1551,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // Reapertura (LlamadaContinua.swift): tras un corte, o con Alma porque Claudio no conectó. Lo último que se dijo va en
         // la ficha y Alma abre con una frase que dice qué pasó.
         let reab = reabierta; reabierta = nil
-        if esAlma, let r = reab { dv["quien_llama"] = LlamadaContinua.ficha((dv["quien_llama"] as? String) ?? "", frase: r.frase, charla: r.charla, porClaudio: r.porClaudio) }
+        if esAlma, let r = reab { dv["quien_llama"] = LlamadaContinua.ficha((dv["quien_llama"] as? String) ?? "", frase: r.frase, charla: r.charla, porClaudio: r.porClaudio, juanHablaba: r.juanHablaba) }
         if esAlma, let pt = pantalla {
             dv["quien_llama"] = ((dv["quien_llama"] as? String) ?? "") + "\n\n" + PantallaVista.ficha(pt)   // sin lectura no ve nada (#908)
         }
@@ -1583,7 +1603,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             // Lo que esperaba a la ficha (lo que dijo con «Alma» en la conferencia, la captura): sale ahora, detrás de ella.
             let pendiente = self.antesDeFicha; self.antesDeFicha = []; pendiente.forEach { self.mandar($0) }
             // Si ElevenLabs ya contestó (no debería antes de la ficha), lo dicho mientras tanto se manda ahora, detrás de la ficha.
-            if self.estado == .hablando { for c in self.colaVoz { self.mandar(["user_audio_chunk": c]) }; if !self.colaVoz.isEmpty { self.ultimoEnvioAudio = Date() }; self.colaVoz = [] }
+            if self.estado == .hablando { self.mandarCola() }
         }
     }
 
@@ -1785,14 +1805,22 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         guard out.frameLength > 0, let p = out.int16ChannelData else { return }
         let datos = Data(bytes: p[0], count: Int(out.frameLength) * 2)
         let seg = Double(out.frameLength) / 16000
+        let vozJuan = rmsTu > umbralVoz && !suenaAlma
         DispatchQueue.main.async {
             if self.estado == .conectando || !self.inicioEnviado {   // sin la ficha mandada, nada de audio al socket: se guarda
-                if self.colaVoz.count < 80 { self.colaVoz.append(datos.base64EncodedString()) }
+                if self.colaVoz.count < self.topeCola { self.colaVoz.append(datos.base64EncodedString()) }
                 // ¿Juan ya habla? (para no saludarlo encima). Durante la señal solo cuenta una voz claramente más fuerte.
                 if self.estado == .conectando && !saludando && rmsTu > (suenaSenal ? 0.15 : 0.04) { self.vozAlConectar += seg }
                 return
             }
-            self.vozEnviada += seg; self.ultimaVoz = Date(); self.ultimoEnvioAudio = Date(); self.mandar(["user_audio_chunk": datos.base64EncodedString()])
+            let b64 = datos.base64EncodedString()
+            if self.reenviando {   // la voz de Juan de antes del corte sigue saliendo en tandas: esto va detrás, en orden
+                if self.colaVoz.count < self.topeCola { self.colaVoz.append(b64) }
+            } else {
+                self.vozEnviada += seg; self.ultimaVoz = Date(); self.ultimoEnvioAudio = Date(); self.mandar(["user_audio_chunk": b64])
+                if !comoSilencio { self.guardarTurno(b64, seg: seg, voz: vozJuan) }   // Hub #1526, parte 4
+            }
+            if vozJuan { self.ultimaVozJuanMic = Date() }
             if comoSilencio { self.micCallado += seg } else { self.micAbierto += seg }; self.micPico = max(self.micPico, rmsTu)
             if !self.almaHabla { self.nivel = min(1, CGFloat(rmsTu) * 9) }
             // Juan hablando (también bajito, con el micrófono de unos audífonos): cuenta como voz para no cortarlo a media frase.
@@ -1877,7 +1905,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 if let c = causaLocal { causaLocal = nil; reportarLocal("sale", c, detalle: "volvió ElevenLabs") }
             }
             paso("Alma conectada · te escucha" + (colaVoz.isEmpty ? "" : String(format: " (%.1f s dichos mientras conectaba)", Double(colaVoz.count) * 0.128)))
-            if inicioEnviado { for c in colaVoz { mandar(["user_audio_chunk": c]) }; if !colaVoz.isEmpty { ultimoEnvioAudio = Date() }; colaVoz = [] }   // si no, se mandan tras la ficha
+            if inicioEnviado { mandarCola() }   // si no, se mandan tras la ficha
             // Hub #679: «Alma, pásame con Maricarmen» dicho al Modo calle o al inicio con escucha llega aquí como el primer
             // mensaje (no como lo que oyó ElevenLabs): se pasa con ella ya, sin mandárselo a Alma.
             if let t = textoInicial, local?.modo != .maricarmen, puedeMaricarmen, !cambiando, MaricarmenReglas.pideIr(t) { textoInicial = nil; pasarAMaricarmen(); return }
@@ -1981,10 +2009,18 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         case "agent_response":
             let ev = j["agent_response_event"] as? [String: Any] ?? [:]
             let eid = (ev["event_id"] as? NSNumber)?.intValue
+            vaciarTurnoAbierto()   // Alma respondió: el turno de Juan ya no está abierto (Hub #1526, parte 4)
             if let t = ev["agent_response"] as? String, sinSiguesAhi, LlamadaContinua.esPreguntaDeSilencio(t) { callarPregunta(evento: eid); vigiaRespuesta.respuesta(ahora: Date()); break }   // callada, pero Alma sí respondió
             // Encargo en espera (guardia 13-dic-2026): tras un silencio, el «Sigo en eso, ya casi» no suena desde la primera vez.
             if let t = ev["agent_response"] as? String, EncargoEsperaReglas.callar(t, enEspera: encargoEnEspera, trasSilencio: filtro.trasSilencio) {
                 callarRespuesta(eid); paso("Encargo en espera: Alma iba a rellenar el silencio («ya casi»): no suena"); avisarRepetida()
+                vigiaRespuesta.respuesta(ahora: Date()); break
+            }
+            // Guardia 16-dic-2026 (Hub #1526, parte 4; conv_1501ma03g9tre7jbpgvfysb6pgc1): con el encargo en espera Alma dijo
+            // que el resultado ya estaba en el WhatsApp de Juan. Eso no suena y la app le recuerda que todavía no está.
+            if let t = ev["agent_response"] as? String, EncargoEsperaReglas.callarAdelanto(t, enEspera: encargoEnEspera) {
+                callarRespuesta(eid); mandar(["type": "contextual_update", "text": EncargoEsperaReglas.notaAdelanto])
+                paso("Encargo en espera: Alma iba a decir que ya quedó: no suena")
                 vigiaRespuesta.respuesta(ahora: Date()); break
             }
             if let t = ev["agent_response"] as? String, let m = filtro.respuesta(t, evento: eid) {
@@ -2025,7 +2061,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 if FiltroVoz.normalizar(t).isEmpty {
                     filtro.silencio()
                     paso(String(format: "Turno vacío de Juan: %.0f s de micrófono a Alma, %.0f s como silencio (Alma sonando o eco), pico %.3f%@", micAbierto, micCallado, micPico, manosLibres ? " · manos libres" : ""))
-                } else { filtro.juanHablo(t) }
+                } else { filtro.juanHablo(t); vaciarTurnoAbierto() }   // su turno llegó escrito: ya no se reenvía (Hub #1526, parte 4)
                 micAbierto = 0; micCallado = 0; micPico = 0
                 if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { sinVozPregunta = false; respuestaDeAviso = false }
                 ultimaActividad = Date(); emitir(["tipo": "yo", "texto": t]); linea(false, t); Companero.shared.sub(alma: false, t); turnoTarjeta.juan(t)
@@ -2578,7 +2614,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         relojLargo?.invalidate(); relojLargo = nil; vigiaLargo?.invalidate(); vigiaLargo = nil
         let pasarAConferencia = aConferencia && (estado == .hablando || estado == .conectando); aConferencia = false
         let charla = pasarAConferencia ? charlaReciente : []   // de qué se hablaba: el modo conferencia lo lleva de contexto
-        pausaT?.cancel(); pausaT = nil; pausada = false; pausaRemotaEn = nil; cerrarTrasRespuesta = false; colaVoz = []; saludoDesde = nil; inicioEnviado = false; antesDeFicha = []; mudo = false; enChat = false; player.volume = LlamadaContinua.volumenVoz
+        pausaT?.cancel(); pausaT = nil; pausada = false; pausaRemotaEn = nil; cerrarTrasRespuesta = false; colaVoz = []; vaciarTurnoAbierto(); ultimaVozJuanMic = nil; topeCola = VozNativa.topeColaBase; reenviando = false; saludoDesde = nil; inicioEnviado = false; antesDeFicha = []; mudo = false; enChat = false; player.volume = LlamadaContinua.volumenVoz
         silencioAlEmpezar = false
         if modoTexto != SoloTextoReglas.alEmpezar { modoTexto = SoloTextoReglas.alEmpezar; emitir(SoloTextoReglas.evento(modoTexto)) }
         let habia = estado == .hablando || estado == .conectando
@@ -2761,7 +2797,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         viejo?.cancel(with: .normalClosure, reason: nil); viejaSesion?.finishTasksAndInvalidate()
         local?.parar(); local = nil   // Claudio local se va: vuelve Alma
         player.stop(); if engine.isRunning { player.play() }; finVozAlma = Date(); ventanasAlma = []; Retransmision.shared.corte(); BocinasGoogle.shared.corte()
-        inicioEnviado = false; antesDeFicha = []; colaVoz = []; sono = false; sinVozPregunta = false; filtro = FiltroVoz(); encargoDesde = nil; eventoSonando = nil; karaokeVaciar(true)
+        inicioEnviado = false; antesDeFicha = []; colaVoz = []; vaciarTurnoAbierto(); topeCola = VozNativa.topeColaBase; reenviando = false; sono = false; sinVozPregunta = false; filtro = FiltroVoz(); encargoDesde = nil; eventoSonando = nil; karaokeVaciar(true)
         habloYoDesde = nil; habloYoCallo = false
         idLlamada = nil; idClaudio = nil; reglasTarjeta.terminar(); publicarTarjeta()   // vuelve Alma: el Panel de Claudio se quita
         volviendo = nuevo == .alma
@@ -3520,6 +3556,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // Juan pidió algo y Alma aún no le respondía (Juan, 19-nov-2026): se reabre y lo atiende, también en conferencia y calle.
         let esperando = !buscando && agente == .alma && conectada != nil
             && LlamadaContinua.juanEspera(juan: turnoJuan, voz: respuestaVoz, palabras: palabrasTurnoJuan, ahora: Date())
+        // Guardia 16-dic-2026 (Hub #1526, parte 4; conv_3601ma03fdqve5ws10qy6pzjntra): se cortó a media frase de Juan, sin
+        // su turno escrito todavía (juanEspera daba false). Su voz se pasa a la conversación nueva, sin frase de entrada.
+        let desdeAlma: TimeInterval? = almaHabla || ahoraCorte < finVozAlma ? 0 : finVozAlma == .distantPast ? nil : ahoraCorte.timeIntervalSince(finVozAlma)
+        let turno = LlamadaContinua.turnoAlCorte(vozJuanSeg: vozTurnoSeg, desdeVozJuan: ultimaVozJuanMic.map { ahoraCorte.timeIntervalSince($0) }, desdeVozAlma: desdeAlma)
+        let juanHablaba = turno == .juan && !buscando && !esperando && agente == .alma && conectada != nil && !trasInterrupcion
         switch LlamadaContinua.trasCorte(claudio: agente == .claudio, calle: desdeCalle, conferencia: conferencia != nil, conectada: conectada,
                                          reabiertas: reabiertas, sinCreditos: sinCreditos, buscando: buscando, esperando: esperando,
                                          interrumpida: trasInterrupcion, cambio: cambio) {
@@ -3532,15 +3573,56 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if esperando { textoInicial = LlamadaContinua.pedidoTrasCorteEsperando; paso("Se cortó con Juan esperando respuesta: la reabro y Alma lo atiende") }
             let porInterrupcion = trasInterrupcion && !buscando && !esperando
             if porInterrupcion { textoInicial = LlamadaContinua.pedidoTrasInterrupcion; paso("Se cortó mientras otra app tenía el audio: la reabro") }
-            if cambio && !buscando && !esperando && !porInterrupcion { paso("Se cortó justo después de cambiar la salida de audio o la red (el carro, el Wi-Fi): la reabro sin colgar") }
-            reabrir(por: m, frase: buscando || esperando || porInterrupcion ? "" : LlamadaContinua.fraseTrasCorte, porClaudio: false)
+            if juanHablaba { paso(String(format: "Se cortó mientras Juan hablaba (%.1f s de voz sin turno): se la paso a la conversación nueva", vozTurnoSeg)) }
+            if cambio && !buscando && !esperando && !porInterrupcion {   // cuál fue (Hub #1526, parte 4): la red o la salida de audio
+                let causa = LlamadaContinua.causaCambio(desdeRuta: cambioRuta.map { ahoraCorte.timeIntervalSince($0.cuando) },
+                                                        desdeRed: Senal.shared.cambioRed.map { ahoraCorte.timeIntervalSince($0) })
+                let que = causa == "red" ? "la red" + (Senal.shared.textoCambioRed.isEmpty ? "" : " (" + Senal.shared.textoCambioRed + ")")
+                        : causa == "salida" ? "la salida de audio (el carro, los audífonos)" : "la salida de audio o la red (el carro, el Wi-Fi)"
+                paso("Se cortó justo después de cambiar " + que + ": la reabro sin colgar")
+            }
+            reabrir(por: m, frase: buscando || esperando || porInterrupcion || juanHablaba ? "" : LlamadaContinua.fraseTrasCorte, porClaudio: false, juanHablaba: juanHablaba)
         }
+    }
+
+    // MARK: - La voz del turno abierto de Juan (guardia 16-dic-2026, Hub #1526, parte 4)
+
+    /// Guarda un pedazo ya mandado del turno abierto de Juan (desde su primera voz), hasta LlamadaContinua.maxReenvio s.
+    private func guardarTurno(_ chunk: String, seg: Double, voz: Bool) {
+        guard voz || !vozTurnoAbierto.isEmpty else { return }
+        vozTurnoAbierto.append((chunk, seg)); vozTurnoLargo += seg
+        if voz { vozTurnoSeg += seg }
+        while vozTurnoLargo > LlamadaContinua.maxReenvio, !vozTurnoAbierto.isEmpty { vozTurnoLargo -= vozTurnoAbierto.removeFirst().seg }
+    }
+    private func vaciarTurnoAbierto() { vozTurnoAbierto = []; vozTurnoLargo = 0; vozTurnoSeg = 0 }
+
+    /// Manda al socket lo guardado en colaVoz. Hasta 80 pedazos salen de una vez (como siempre); una cola más larga (la voz
+    /// de Juan de antes de un corte) sale en tandas de LlamadaContinua.tandaReenvio cada LlamadaContinua.pausaTanda s.
+    private func mandarCola() {
+        guard !reenviando else { return }
+        guard !colaVoz.isEmpty else { topeCola = VozNativa.topeColaBase; return }
+        ultimoEnvioAudio = Date()
+        if colaVoz.count <= VozNativa.topeColaBase {
+            for c in colaVoz { mandar(["user_audio_chunk": c]) }
+            colaVoz = []; topeCola = VozNativa.topeColaBase; return
+        }
+        reenviando = true
+        seguirReenvio(llamada: inicioLlamada, intento: intentoConexion)
+    }
+    private func seguirReenvio(llamada: Date, intento: Int) {
+        guard reenviando, inicioLlamada == llamada, intentoConexion == intento else { return }   // otra llamada u otro intento: no es de este
+        guard estado == .hablando, ws != nil else { reenviando = false; return }
+        let n = min(LlamadaContinua.tandaReenvio, colaVoz.count)
+        for c in colaVoz.prefix(n) { mandar(["user_audio_chunk": c]) }
+        colaVoz.removeFirst(n); ultimoEnvioAudio = Date()
+        if colaVoz.isEmpty { reenviando = false; topeCola = VozNativa.topeColaBase; return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + LlamadaContinua.pausaTanda) { [weak self] in self?.seguirReenvio(llamada: llamada, intento: intento) }
     }
 
     /// Vuelve a abrir la conversación con Alma sin colgar la llamada: el micrófono y el audio siguen, lo último que se dijo
     /// va en la ficha y Alma abre con una frase que dice qué pasó. Si el Hub no da la conversación nueva, entonces sí es un
     /// error y se dice el de antes.
-    private func reabrir(por m: String, frase: String, porClaudio: Bool) {
+    private func reabrir(por m: String, frase: String, porClaudio: Bool, juanHablaba: Bool = false) {
         guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else { fallo(m); return }
         reabiertas += 1
         let llamada = inicioLlamada, charla = charlaReciente
@@ -3555,6 +3637,10 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // Lo dicho al conectar (Juan, 3-dic-2026): lo que Juan dijo y no llegó a mandarse se queda para la conexión nueva.
         let dicho = RespaldoReglas.hayDicho(colaVoz.compactMap { Data(base64Encoded: $0) })
         inicioEnviado = false; antesDeFicha = []; if !dicho { colaVoz = [] }
+        // Se cortó mientras Juan hablaba (Hub #1526, parte 4): su voz va primero en la cola, y la cola tiene sitio para ella.
+        reenviando = false
+        if juanHablaba { colaVoz = vozTurnoAbierto.map { $0.chunk } + colaVoz; topeCola = VozNativa.topeColaBase + Int(LlamadaContinua.maxReenvio / 0.128) }
+        vaciarTurnoAbierto()
         cambiando = true   // mientras llega la conversación nueva no se cambia de agente
         estado = .conectando
         intentoConexion += 1   // el reloj de 12 s del intento que se cayó ya no cuenta
@@ -3571,7 +3657,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                     if self.puedeRespaldo, self.arrancarRespaldo(frase: RespaldoReglas.fraseSigue) { return }   // Hub #657: sigue la voz de respaldo
                     self.fallo(m, conexion: true); return
                 }
-                self.reabierta = (frase, charla, porClaudio)
+                self.reabierta = (frase, charla, porClaudio, juanHablaba)
                 self.reconectar(.alma, ficha: j)
             }
         }.resume()
