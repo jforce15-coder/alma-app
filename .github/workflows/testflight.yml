@@ -1329,6 +1329,17 @@ jobs:
           grep -q 'Los4MapaReglas.arrancar(vista, ultimo: arranco' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::el arranque rápido lo decide Los4MapaReglas.arrancar (una vez por minuto)"; exit 1; }
           grep -q 'BotonLos4(web: nav.web)' Alma/ContentView.swift && grep -q 'Los4AyudaReglas.disponible(url:' Alma/ContentView.swift && grep -q 'Los4AyudaReglas.pedido(o, url: url' Alma/Los4AyudaVista.swift && grep -q 'evaluateJavaScript(Los4AyudaReglas.sondeo)' Alma/Los4AyudaVista.swift || { echo "::error file=Alma/Los4AyudaVista.swift::el botón Los 4 del navegador mira la página solo con Los4AyudaReglas.sondeo y manda solo Los4AyudaReglas.pedido (sin claves ni tarjetas)"; exit 1; }
           ! grep -n 'evaluateJavaScript(' Alma/Los4AyudaVista.swift | grep -v 'evaluateJavaScript(Los4AyudaReglas.sondeo)' || { echo "::error file=Alma/Los4AyudaVista.swift::la Tarjeta de ayuda no corre otro JavaScript en la página que el sondeo"; exit 1; }
+      # El turno al momento (Hub Decisión 079) y las esperas de las pestañas de Los 4: uno a la vez, máximo 3 repeticiones,
+      # cortado sin sesión o en segundo plano; la pausa cuenta desde la acción anterior y el tope por sitio no cambia.
+      - name: Probar el turno al momento y las esperas
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/TurnoYaReglas.swift Pruebas/TurnoYa/main.swift -o /tmp/turnoya
+          /tmp/turnoya
+          xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/EsperasReglas.swift Pruebas/Esperas/main.swift -o /tmp/esperas
+          /tmp/esperas
+          [ "$(grep -c '"arrancar": 1' Alma/SesionAgente.swift)" = "1" ] && [ "$(grep -c 'turnoYa(j)' Alma/SesionAgente.swift)" = "4" ] && grep -q 'turno.cortar()' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::el turno se pide en un solo lugar (pedirTurno) y lo decide TurnoYa: tras resultado, listo, permiso y compra, y se corta en alFondo"; exit 1; }
+          grep -q 'tope.pedir(host, ahora: Date())' Alma/SesionAgente.swift && grep -q 'EsperasReglas.falta(pausa, desde: ultimaAccion' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::antes de actuar van el tope por sitio (tope.pedir) y la pausa que falta (EsperasReglas.falta)"; exit 1; }
       # La pantalla de Los 4 (Juan, 17-dic-2026): el aviso de pago dice su trámite y lleva a una pestaña que existe (compra:
       # null no es un pago), las miniaturas son fotos de verdad (nunca de una pantalla privada ni del pago), el diseño de Lo
       # que pienso (burbujas sobre el inicio velado), la barra de direcciones (Navegar a mano) y la voz (Corrección de Juan).
