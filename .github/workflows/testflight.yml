@@ -888,6 +888,20 @@ jobs:
           fi
           xcrun swiftc Alma/AccionesLocalesReglas.swift Pruebas/AccionesLocales/main.swift -o /tmp/acciones-locales
           /tmp/acciones-locales
+      # Cerebro local, rebanada 1 (Juan, 23-dic-2026): solo mide el modelo de Apple, apagado de fábrica. Ni las llamadas ni el chat
+      # lo usan, no sale a la red y va enlazado débil (la app pide iOS 17). Las reglas y las 60 frases, lógica pura.
+      - name: Probar el cerebro local
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -rl 'CerebroLocal' Alma | grep -vE '^Alma/(CerebroLocal|CerebroLocalReglas|VocesLocalesVista)\.swift$'; then echo "::error::El cerebro local es solo una medición: ClaudioLocal, VozNativa, Senal, Puente y lo demás no lo usan. Quita CerebroLocal del archivo de arriba; si Juan ya aprobó usarlo, cambia este paso en el mismo PR."; exit 1; fi
+          if grep -nE 'URLSession|URLRequest|https?://|PrivateCloudCompute|Senal\.|Puente\.' Alma/CerebroLocal.swift Alma/CerebroLocalReglas.swift; then echo "::error::El cerebro local trabaja sin red: nada se manda al Hub, se baja ni va a la nube de Apple."; exit 1; fi
+          grep -q '@AppStorage("cerebro_local_prueba") private var encendido = false' Alma/VocesLocalesVista.swift || { echo "::error file=Alma/VocesLocalesVista.swift::La prueba del cerebro local va apagada de fábrica (cerebro_local_prueba = false)."; exit 1; }
+          grep -q -- '-weak_framework FoundationModels' project.yml || { echo "::error file=project.yml::FoundationModels va enlazada débil (-weak_framework): sin eso la app se cae al abrir en iOS 17 a 25."; exit 1; }
+          # Al terminar de medir, la pantalla despierta queda como la pidan las demás partes: CerebroLocal.otraParteDespierta las nombra.
+          D="$(grep -rl 'isIdleTimerDisabled' --include='*.swift' Alma Clubs | LC_ALL=C sort | tr '\n' ' ')"
+          [ "$D" = "Alma/CerebroLocal.swift Alma/Conferencia.swift Alma/GuiaCamino.swift Alma/Macro.swift Alma/SesionAgente.swift Alma/TarjetasClub.swift " ] || { echo "::error file=Alma/CerebroLocal.swift::Cambió quién deja la pantalla despierta ($D). Súmalo o quítalo en CerebroLocal.otraParteDespierta y en esta lista: si no, al terminar la medición se le apaga la pantalla."; exit 1; }
+          xcrun swiftc Alma/CerebroLocalReglas.swift Pruebas/CerebroLocal/main.swift -o /tmp/cerebro-local
+          /tmp/cerebro-local
       # Voz local fluida y Duplex A (Juan, 24-nov-2026): el tecleo y la frase de espera, la respuesta rápida del Hub,
       # pensar antes, interrumpir (eco vs voz real) y el tiempo de cada tramo. Lógica pura.
       # Paciente (Juan, 4-dic-2026: «empieza el tapping o la voz mientras yo estoy a media instrucción»): si Juan sigue
@@ -2392,10 +2406,14 @@ jobs:
         run: |
           # La Guía de la toma (Juan, 18-dic-2026: eligió B · Guía con flecha): Alma busca simetría, reflejo o capas en la luz
           # del cuadro, en el teléfono, y dibuja la línea, la meta y la flecha encima del visor de Moments. Lógica pura en GuiaTomaReglas.
+          # Referencias de composición (las del reel de Juan del 18-dic): suma marco y líneas guía (de la luz) y tercios y primer
+          # plano (de las cajas que MomentsMarcas ya sigue: T.deSujeto, sin Vision nuevo). Siete composiciones, una guía a la vez.
           grep -q 'GuiaTomaVista(' Alma/CamaraEnVivo.swift && grep -q 'GuiaTomaReglas.analizar(' Alma/CamaraEnVivo.swift \
             && grep -q '.allowsHitTesting(false)' Alma/GuiaToma.swift && [ "$(grep -c '^struct GuiaTomaVista' Alma/GuiaToma.swift)" = 1 ] \
-            || { echo "::error file=Alma/GuiaToma.swift::Una sola GuiaTomaVista. La Guía de la toma se busca en MedidorCuadros (GuiaTomaReglas.analizar en MedidorCuadros, Alma/CamaraEnVivo.swift), se dibuja encima del visor con GuiaTomaVista y no recibe toques (.allowsHitTesting(false))."; exit 1; }
-          xcrun swiftc Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/GuiasCamaraReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma
+            && grep -q 'T.deSujeto(' Alma/GuiaToma.swift \
+            || { echo "::error file=Alma/GuiaToma.swift::Una sola GuiaTomaVista. La Guía de la toma se busca en MedidorCuadros (GuiaTomaReglas.analizar en MedidorCuadros, Alma/CamaraEnVivo.swift), suma el sujeto con T.deSujeto (las cajas de MomentsMarcas) en GuiaTomaVivo, se dibuja encima del visor con GuiaTomaVista y no recibe toques (.allowsHitTesting(false))."; exit 1; }
+          # Con -O, como la app: la prueba también mide el tiempo de una lectura (4 por segundo, en colaToma).
+          xcrun swiftc -O Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/GuiasCamaraReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma
           /tmp/toma
 
       - name: Probar la imagen del Moment

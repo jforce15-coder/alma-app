@@ -862,7 +862,7 @@ final class SesionesAgentes: ObservableObject {
 
     /// La pantalla despierta mientras los 4 trabajan aquí (SesionesReglas.despierta). Solo suelta lo que ella misma tomó:
     /// la Conferencia, la Macro y la Guía de camino llevan la suya.
-    private var desperte = false
+    private(set) var desperte = false
     private func pantalla(_ on: Bool) {
         DispatchQueue.main.async {
             guard on != self.desperte else { return }

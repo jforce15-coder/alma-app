@@ -16,6 +16,7 @@ struct VocesLocalesVista: View {
     @Environment(\.dismiss) private var cerrar
     @StateObject private var prueba = PruebaVoz()
     @StateObject private var muestra = MuestraVoces()
+    @StateObject private var cerebro = CerebroLocal()
     @State private var enlace = ""
     @State private var nombre = ""
     @State private var avisoEnlace: String?
@@ -87,16 +88,21 @@ struct VocesLocalesVista: View {
                     Text("Para las voces hechas con tus grabaciones: el archivo de estilo de Kokoro (510 × 256). Después aparece en la lista de cada personaje.")
                         .font(Tipo.sans(11))
                 }
-                if let e = v.errorVoz { Section { Text(e).font(Tipo.sans(12)).foregroundStyle(.red) } }
+                Group {
+                    if let e = v.errorVoz { Section { Text(e).font(Tipo.sans(12)).foregroundStyle(.red) } }
+                    CerebroLocalSeccion(cerebro: cerebro, enLlamada: llamada.estado == .hablando || llamada.estado == .conectando)
+                }
             }
             .scrollContentBackground(.hidden)
             .background(FondoAtardecer())
             .foregroundStyle(Tinta.tinta)
             .toolbar(.hidden, for: .navigationBar)
             .onAppear { v.actualizarCatalogo() }
-            .onDisappear { prueba.parar(); muestra.parar() }
+            .onDisappear { prueba.parar(); muestra.parar(); cerebro.parar("cerraste la pantalla") }
         }
         .tint(Tinta.peach)
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in cerebro.parar("saliste de la app") }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in cerebro.revisar() }
     }
 
     /// Voz local conversacional: si la voz neural está lista para la próxima llamada y la última vez que habló la del iPhone.
@@ -256,6 +262,57 @@ struct VocesLocalesVista: View {
         } header: { Text(VozKokoroReglas.nombre(p)).font(Tipo.sans(12, .medium)) } footer: {
             if p == .claudio && a.motor == .kokoro { Text("Provisional: Alex. Las voces definitivas se harán con grabaciones propias.").font(Tipo.sans(11)) }
             if p == .alma { Text("La voz con la que Alma sigue cuando falla la señal o se acaban los créditos de ElevenLabs (Respaldo de voz local): su propia voz gratis, distinta de la de Maricarmen. La del iPhone, solo si la neural falla. Con créditos y señal, su voz de siempre no cambia.").font(Tipo.sans(11)) }
+        }
+    }
+}
+
+/// «Cerebro local · prueba» (Juan, 23-dic-2026): mide el modelo de Apple en este equipo. Cerrada y apagada de fábrica; Alma no lo usa.
+private struct CerebroLocalSeccion: View {
+    @ObservedObject var cerebro: CerebroLocal
+    let enLlamada: Bool
+    @AppStorage("cerebro_local_prueba") private var encendido = false
+    @State private var abierta = false
+    @State private var copiado = false
+
+    var body: some View {
+        Section {
+            DisclosureGroup(isExpanded: $abierta) {
+                Toggle(isOn: $encendido) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Probar el modelo de Apple").font(Tipo.sans(15, .medium))
+                        Text("Le pasa 60 frases inventadas y cuenta cuántas entiende. Alma no lo usa todavía y nada sale de este equipo.")
+                            .font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
+                    }
+                }
+                .onChange(of: encendido) { _, si in if si { cerebro.revisar() } else { cerebro.parar("la apagaste") } }
+                if encendido { medicion }
+            } label: {
+                Text("Cerebro local · prueba").font(Tipo.sans(15, .medium))
+            }
+            .onChange(of: abierta) { _, si in if si { cerebro.revisar() } }
+        }
+    }
+
+    @ViewBuilder private var medicion: some View {
+        Text(cerebro.equipo.frase).font(Tipo.sans(14))
+        if cerebro.midiendo {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Midiendo… \(cerebro.hechas) de \(cerebro.total)").font(Tipo.sans(14))
+                ProgressView(value: Double(cerebro.hechas), total: Double(max(cerebro.total, 1))).tint(Tinta.peach)
+                Text("Deja esta pantalla abierta hasta que termine.").font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
+            }
+            Button("Parar", role: .destructive) { cerebro.parar() }.font(Tipo.sans(15, .medium))
+        } else if cerebro.equipo == .puede {
+            Button { copiado = false; cerebro.medir() } label: {
+                Label("Medir", systemImage: "gauge.with.needle").font(Tipo.sans(15, .medium))
+            }.foregroundStyle(Tinta.peach).disabled(enLlamada)
+            if enLlamada { Text("Cuelga la llamada para medir.").font(Tipo.sans(12)).foregroundStyle(Tinta.suave) }
+        }
+        if let i = cerebro.informe {
+            Text(i).font(Tipo.sans(13)).textSelection(.enabled)
+            Button { UIPasteboard.general.string = i; copiado = true } label: {
+                Label(copiado ? "Copiado" : "Copiar resultado", systemImage: copiado ? "checkmark" : "doc.on.doc").font(Tipo.sans(15, .medium))
+            }.foregroundStyle(Tinta.peach)
         }
     }
 }

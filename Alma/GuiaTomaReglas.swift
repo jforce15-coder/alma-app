@@ -6,13 +6,18 @@ import Foundation
 /// horizontal en espejo: agua, vidrio) o **capas** (bandas de luz a lo ancho: el horizonte, un primer plano). Dibuja la línea
 /// que encontró, la meta punteada (centro o tercio) y una flecha que dice hacia dónde mover el teléfono; alineada, la línea se
 /// pone ámbar, «LISTA» y un toquecito. Una sola guía a la vez: la más fuerte. No llega al archivo y nada sale del teléfono.
+/// **Referencias de composición** (Juan, 18-dic-2026, las del reel que mandó: encuadre dentro de encuadre, primer plano, regla
+/// de tercios, simetría y líneas guía): la misma guía suma **marco** (un rectángulo de luz adentro del cuadro: una puerta, una
+/// ventana) y **líneas guía** (rectas que se juntan en un punto: un pasillo, una calle), también de la luz, y **tercios** y
+/// **primer plano** con las cajas de lo que Alma ya marca (MomentsMarcasReglas: personas, animales, lo que resalta; sin Vision
+/// nuevo). Estas cuatro llevan un PUNTO a una meta (centro o esquina de tercios) con la flecha de siempre.
 /// Lógica pura, sin iOS: se prueba sola en Pruebas/GuiaToma (testflight.yml, «Probar la guía de la toma»). La usan
 /// GuiaToma.swift (la vista) y CamaraEnVivo.swift (MedidorCuadros: la rejilla de luz del plano Y que ya se lee).
 enum GuiaTomaReglas {
 
     /// La composición que Alma encontró.
     enum Tipo: String, CaseIterable, Equatable {
-        case simetria, reflejo, capas
+        case simetria, reflejo, capas, marco, lineas, tercios, primerPlano
 
         /// Cómo se lee en el visor.
         var nombre: String {
@@ -20,8 +25,48 @@ enum GuiaTomaReglas {
             case .simetria: return "SIMETRÍA"
             case .reflejo: return "REFLEJO"
             case .capas: return "CAPAS"
+            case .marco: return "MARCO"
+            case .lineas: return "LÍNEAS"
+            case .tercios: return "TERCIOS"
+            case .primerPlano: return "PRIMER PLANO"
             }
         }
+
+        /// Cómo lo oye VoiceOver.
+        var dicho: String {
+            switch self {
+            case .lineas: return "líneas guía"
+            case .primerPlano: return "primer plano"
+            default: return nombre.lowercased()
+            }
+        }
+
+        /// Las que llevan un punto a una meta (en 2D); las otras llevan una línea.
+        var dePunto: Bool { self == .marco || self == .lineas || self == .tercios || self == .primerPlano }
+
+        /// El desempate fijo, de más a menos: lo que Juan encuadra (la persona) antes que la luz.
+        var orden: Int {
+            switch self {
+            case .primerPlano: return 0
+            case .tercios: return 1
+            case .marco: return 2
+            case .lineas: return 3
+            case .simetria: return 4
+            case .reflejo: return 5
+            case .capas: return 6
+            }
+        }
+    }
+
+    /// Un punto en la imagen o en la pantalla (0…1, origen arriba a la izquierda).
+    struct Punto: Equatable {
+        var x: Double, y: Double
+        func distancia(_ o: Punto) -> Double { ((x - o.x) * (x - o.x) + (y - o.y) * (y - o.y)).squareRoot() }
+    }
+
+    /// Un rectángulo (0…1, origen arriba a la izquierda).
+    struct Rect: Equatable {
+        var x: Double, y: Double, ancho: Double, alto: Double
     }
 
     /// Hacia dónde mover el teléfono (o `lista`: ya está).
@@ -83,6 +128,13 @@ enum GuiaTomaReglas {
         var fuerza: Double
         /// En capas: las y de las orillas más fuertes (hasta 3, la primera es `eje`).
         var capas: [Double] = []
+        /// En marco, líneas, tercios y primer plano: el punto que se lleva a la meta (el centro del marco, el punto de fuga, los
+        /// ojos o el centro del sujeto). Ahí `eje` es su x.
+        var punto: Punto? = nil
+        /// En marco: el marco de adentro; en primer plano: el sujeto.
+        var caja: Rect? = nil
+        /// En líneas: hacia dónde salen las rectas desde el punto de fuga (ángulos en radianes, en la imagen 0…1).
+        var rayos: [Double] = []
     }
 
     /// Desde aquí se guía (fuerza de 0 a 1). Por debajo, nada que guiar.
@@ -101,14 +153,23 @@ enum GuiaTomaReglas {
         guard c > 1, r.count >= 2 * c, r.count % c == 0 else { return nil }
         let f = r.count / c
         guard desvio(r) >= plana else { return nil }
+        // Desempate fijo (Tipo.orden): gana solo el que es más fuerte de verdad.
+        return mejorDe([marco(r, c, f), lineas(r, c, f), simetria(r, c, f), reflejo(r, c, f), capas(r, c, f)])
+    }
+
+    /// La más fuerte desde el umbral; a igual fuerza, la de `Tipo.orden`.
+    private static func mejorDe(_ ls: [Lectura?]) -> Lectura? {
         var mejor: Lectura?
-        // Desempate fijo: simetría > reflejo > capas (gana solo el que es más fuerte de verdad).
-        for l in [simetria(r, c, f), reflejo(r, c, f), capas(r, c, f)] {
+        for l in ls {
             guard let l, l.fuerza >= umbral else { continue }
-            if mejor == nil || l.fuerza > mejor!.fuerza { mejor = l }
+            if let m = mejor, l.fuerza < m.fuerza || (l.fuerza == m.fuerza && l.tipo.orden >= m.tipo.orden) { continue }
+            mejor = l
         }
         return mejor
     }
+
+    /// La guía de la luz (`analizar`) o la del sujeto (`deSujeto`): la más fuerte. A igual fuerza, la del sujeto.
+    static func elegir(_ luz: Lectura?, _ sujeto: Lectura?) -> Lectura? { mejorDe([luz, sujeto]) }
 
     private static func desvio(_ v: [Double]) -> Double {
         guard !v.isEmpty else { return 0 }
@@ -214,6 +275,234 @@ enum GuiaTomaReglas {
         return Lectura(tipo: .capas, eje: o.y, fuerza: o.fuerza, capas: orillas.prefix(3).map(\.y))
     }
 
+    /// El salto de luz medio entre celdas vecinas de toda la imagen: la textura. Una orilla de marco tiene que saltar bastante
+    /// más que esto (en una pared con grano o en el ruido, todo salta igual y no hay marco).
+    private static func textura(_ r: [Double], _ c: Int, _ f: Int) -> Double {
+        var t = 0.0, n = 0
+        for j in 0 ..< f { for i in 1 ..< c { t += abs(r[j * c + i] - r[j * c + i - 1]); n += 1 } }
+        for j in 1 ..< f { for i in 0 ..< c { t += abs(r[j * c + i] - r[(j - 1) * c + i]); n += 1 } }
+        return n > 0 ? t / Double(n) : 0
+    }
+
+    /// Un marco tiene que saltar esto por encima de la textura para contar, y el doble ya vale fuerza 1.
+    static let sobreTextura = 2.5
+    /// El marco de adentro mide del 30 % al 85 % del lado, a una celda o más del borde, con lados de 6 celdas o más.
+    static let marcoMin = 0.3
+    static let marcoMax = 0.85
+    static let ladoMin = 6
+
+    /// **Marco** (encuadre dentro de encuadre): un rectángulo cuya orilla salta de luz en los cuatro lados, hacia el mismo lado
+    /// (adentro más claro, como una puerta abierta a la calle, o más oscuro). Unas capas solas nunca dan marco: sin los cuatro
+    /// lados no hay. Con sumas acumuladas cada rectángulo se mide de una vez (todos los de la rejilla, en ~1 ms).
+    private static func marco(_ r: [Double], _ c: Int, _ f: Int) -> Lectura? {
+        guard c >= ladoMin + 2, f >= ladoMin + 2 else { return nil }
+        let tx = textura(r, c, f)
+        // Los saltos de las orillas verticales: v(i, j) = luz(i, j) − luz(i − 1, j), acumulados de arriba abajo por columna i
+        // (la suma, cuántos suben y cuántos bajan). Los de las orillas horizontales: h(i, j) = luz(i, j) − luz(i, j − 1),
+        // acumulados de izquierda a derecha por fila j.
+        let fv = f + 1, ch = c + 1
+        var vS = [Double](repeating: 0, count: c * fv), vSube = vS, vBaja = vS
+        for i in 1 ..< c {
+            for j in 0 ..< f {
+                let d = r[j * c + i] - r[j * c + i - 1], k = i * fv + j
+                vS[k + 1] = vS[k] + d
+                vSube[k + 1] = vSube[k] + (d > 0.01 ? 1 : 0)
+                vBaja[k + 1] = vBaja[k] + (d < -0.01 ? 1 : 0)
+            }
+        }
+        var hS = [Double](repeating: 0, count: f * ch), hSube = hS, hBaja = hS
+        for j in 1 ..< f {
+            for i in 0 ..< c {
+                let d = r[j * c + i] - r[(j - 1) * c + i], k = j * ch + i
+                hS[k + 1] = hS[k] + d
+                hSube[k + 1] = hSube[k] + (d > 0.01 ? 1 : 0)
+                hBaja[k + 1] = hBaja[k] + (d < -0.01 ? 1 : 0)
+            }
+        }
+        let minSalto = max(saltoCapa, sobreTextura * tx)
+        // La fuerza de un lado: el salto medio (de afuera hacia adentro, con `signo` = +1 si adentro es más claro), la parte de
+        // celdas que salta hacia ese lado y qué tanto sobresale de la textura. nil: ese lado no es orilla.
+        func lado(_ suma: Double, _ sube: Double, _ baja: Double, _ n: Int, signo: Double) -> Double? {
+            let m = suma / Double(n) * signo
+            guard m >= minSalto else { return nil }
+            let partes = (signo > 0 ? sube : baja) / Double(n)
+            guard partes >= anchoCapa else { return nil }
+            return min(1, m / saltoLleno) * (2 * partes - 1) * min(1, m / (2 * sobreTextura * max(tx, 0.001)))
+        }
+        let aMin = max(ladoMin, Int((marcoMin * Double(c)).rounded(.up))), aMax = Int((marcoMax * Double(c)).rounded(.down))
+        let bMin = max(ladoMin, Int((marcoMin * Double(f)).rounded(.up))), bMax = Int((marcoMax * Double(f)).rounded(.down))
+        guard aMin <= aMax, bMin <= bMax else { return nil }
+        var mejor: (fuerza: Double, nota: Double, i0: Int, i1: Int, j0: Int, j1: Int)?
+        // Adentro: columnas i0..<i1 y filas j0..<j1. Las orillas: la columna i0 (izquierda), la i1 (derecha), la fila j0
+        // (arriba) y la j1 (abajo); todas a una celda o más del borde.
+        for i0 in 1 ..< c {
+            for i1 in stride(from: i0 + aMin, through: min(c - 1, i0 + aMax), by: 1) {
+                for j0 in 1 ..< f {
+                    for j1 in stride(from: j0 + bMin, through: min(f - 1, j0 + bMax), by: 1) {
+                        let nv = j1 - j0, nh = i1 - i0
+                        // Izquierda: luz(i0) − luz(i0 − 1) = adentro − afuera. Derecha: luz(i1) − luz(i1 − 1) = afuera − adentro.
+                        let iz = (vS[i0 * fv + j1] - vS[i0 * fv + j0], vSube[i0 * fv + j1] - vSube[i0 * fv + j0], vBaja[i0 * fv + j1] - vBaja[i0 * fv + j0])
+                        let signo: Double = iz.0 >= 0 ? 1 : -1
+                        guard let fi = lado(iz.0, iz.1, iz.2, nv, signo: signo) else { continue }
+                        let de = (vS[i1 * fv + j1] - vS[i1 * fv + j0], vSube[i1 * fv + j1] - vSube[i1 * fv + j0], vBaja[i1 * fv + j1] - vBaja[i1 * fv + j0])
+                        guard let fd = lado(-de.0, de.2, de.1, nv, signo: signo) else { continue }
+                        let ar = (hS[j0 * ch + i1] - hS[j0 * ch + i0], hSube[j0 * ch + i1] - hSube[j0 * ch + i0], hBaja[j0 * ch + i1] - hBaja[j0 * ch + i0])
+                        guard let fa = lado(ar.0, ar.1, ar.2, nh, signo: signo) else { continue }
+                        let ab = (hS[j1 * ch + i1] - hS[j1 * ch + i0], hSube[j1 * ch + i1] - hSube[j1 * ch + i0], hBaja[j1 * ch + i1] - hBaja[j1 * ch + i0])
+                        guard let fb = lado(-ab.0, ab.2, ab.1, nh, signo: signo) else { continue }
+                        let fz = min(fi, fd, fa, fb)
+                        // A igual fuerza, el de orillas más marcadas (el marco justo, no uno corrido una celda).
+                        let nota = abs(iz.0) / Double(nv) + abs(de.0) / Double(nv) + abs(ar.0) / Double(nh) + abs(ab.0) / Double(nh)
+                        if let m = mejor, fz < m.fuerza || (fz == m.fuerza && nota <= m.nota) { continue }
+                        mejor = (fz, nota, i0, i1, j0, j1)
+                    }
+                }
+            }
+        }
+        guard let m = mejor else { return nil }
+        let caja = Rect(x: Double(m.i0) / Double(c), y: Double(m.j0) / Double(f),
+                        ancho: Double(m.i1 - m.i0) / Double(c), alto: Double(m.j1 - m.j0) / Double(f))
+        let p = Punto(x: caja.x + caja.ancho / 2, y: caja.y + caja.alto / 2)
+        return Lectura(tipo: .marco, eje: p.x, fuerza: m.fuerza, punto: p, caja: caja)
+    }
+
+    /// Líneas guía: las rectas casi horizontales (menos de 15°) o casi verticales (a menos de 10°) no cuentan (esas son capas
+    /// y simetría). Cada trocito vota por los puntos a `cercaRecta` celdas o menos de su recta; el punto de fuga necesita
+    /// rectas inclinadas a un lado y al otro (`ladoMin` de los votos cada uno) y que muchas pasen por él (`juntas`).
+    static let anguloHorizontal = 15.0
+    static let anguloVertical = 10.0
+    static let cercaRecta = 1.0
+    /// Lejos del punto, la recta puede desviarse este ángulo (su tangente) y sigue pasando por él: la orilla de la rejilla es
+    /// una escalera y su dirección tiembla unos grados.
+    static let desvioRecta = 0.18
+    /// Los trocitos a menos de esta distancia (en celdas, al cuadrado) del punto no cuentan: ahí se juntan todas las orillas.
+    static let pegado = 6.0
+
+    /// ¿Pasa la recta del trocito por el punto (x, y)? Cerca, a `cercaRecta` celdas; lejos, con `desvioRecta` de margen.
+    private static func pasa(_ t: (px: Double, py: Double, dx: Double, dy: Double, peso: Double), _ x: Double, _ y: Double, cerca: Double = cercaRecta) -> Bool {
+        let ax = x - t.px, ay = y - t.py, d2 = ax * ax + ay * ay
+        guard d2 > pegado else { return false }
+        let fuera = abs(ax * t.dy - ay * t.dx)
+        return fuera <= max(cerca, desvioRecta * d2.squareRoot())
+    }
+    /// La parte de los trocitos que pasa por el punto: desde `juntasMin` empieza a contar y en `juntasLlenas` vale 1. En el
+    /// ruido, cualquier punto junta como mucho un 15 %.
+    static let juntasMin = 0.2
+    static let juntasLlenas = 0.6
+    static let ladoLineas = 0.25
+    /// Menos trocitos que esto no son líneas: son unas esquinas sueltas.
+    static let trocitosMin = 20
+    /// Las inclinadas tienen que ser esta parte de todas las orillas (con las rectas y las de pie): en una puerta o una columna
+    /// manda lo vertical, y unas pocas inclinadas del grano no son líneas guía. Desde el doble ya no restan.
+    static let parteInclinadas = 0.25
+
+    private static func lineas(_ r: [Double], _ c: Int, _ f: Int) -> Lectura? {
+        guard c >= 6, f >= 6 else { return nil }
+        // Sobel 3×3 en las celdas de adentro. Cada trocito: dónde está (centro de la celda, en celdas), su dirección (la
+        // perpendicular al cambio de luz) y su peso.
+        var orillas = 0.0
+        var tr: [(px: Double, py: Double, dx: Double, dy: Double, peso: Double)] = []
+        let sinH = sin(anguloHorizontal * .pi / 180), cosV = sin(anguloVertical * .pi / 180)
+        for j in 1 ..< f - 1 {
+            for i in 1 ..< c - 1 {
+                func v(_ a: Int, _ b: Int) -> Double { r[(j + b) * c + i + a] }
+                let gx = (v(1, -1) + 2 * v(1, 0) + v(1, 1) - v(-1, -1) - 2 * v(-1, 0) - v(-1, 1)) / 4
+                let gy = (v(-1, 1) + 2 * v(0, 1) + v(1, 1) - v(-1, -1) - 2 * v(0, -1) - v(1, -1)) / 4
+                let mag = (gx * gx + gy * gy).squareRoot()
+                guard mag >= saltoCapa else { continue }
+                orillas += mag
+                let dx = -gy / mag, dy = gx / mag
+                guard abs(dy) >= sinH, abs(dx) >= cosV else { continue }
+                tr.append((Double(i) + 0.5, Double(j) + 0.5, dx, dy, mag))
+            }
+        }
+        let total = tr.reduce(0) { $0 + $1.peso }
+        guard tr.count >= trocitosMin, total >= parteInclinadas * orillas else { return nil }
+        // Los puntos que se prueban: uno cada 2 celdas, dentro de la imagen.
+        var mejor: (votos: Double, x: Double, y: Double)?
+        var y = 1.0
+        while y < Double(f) {
+            var x = 1.0
+            while x < Double(c) {
+                var votos = 0.0
+                for t in tr where pasa(t, x, y) { votos += t.peso }
+                if mejor == nil || votos > mejor!.votos { mejor = (votos, x, y) }
+                x += 2
+            }
+            y += 2
+        }
+        guard let m = mejor else { return nil }
+        // Afina, dos veces: el punto más cerca de las rectas que pasan por él (mínimos cuadrados), sin salir de la imagen. Los
+        // trocitos pegados al punto no cuentan: ahí se juntan todas las orillas y su dirección no dice nada.
+        var px = m.x, py = m.y
+        var votantes = tr
+        for ronda in 0 ..< 2 {
+            var sxx = 0.0, sxy = 0.0, syy = 0.0, bx = 0.0, by = 0.0
+            let cerca = ronda == 0 ? 2 * cercaRecta : cercaRecta
+            votantes = tr.filter { pasa($0, px, py, cerca: cerca) }
+            for t in votantes {
+                // La normal de la recta (−dy, dx): (n·q) = (n·p) para todo q de la recta.
+                // Lo lejano pesa menos: su dirección tiembla y, lejos, un grado es mucha distancia.
+                let nx = -t.dy, ny = t.dx, d = nx * t.px + ny * t.py
+                let lejos = ((t.px - px) * (t.px - px) + (t.py - py) * (t.py - py)).squareRoot(), w = t.peso / max(1, lejos / 2.5)
+                sxx += w * nx * nx; sxy += w * nx * ny; syy += w * ny * ny; bx += w * nx * d; by += w * ny * d
+            }
+            let det = sxx * syy - sxy * sxy
+            guard det > 1e-9 else { break }
+            px = max(0, min(Double(c), (syy * bx - sxy * by) / det))
+            py = max(0, min(Double(f), (sxx * by - sxy * bx) / det))
+        }
+        // Las inclinadas a un lado (bajan hacia la derecha) y al otro, entre las que pasan por el punto.
+        var unLado = 0.0, otro = 0.0
+        var cercaDelPunto = 0.0
+        for t in tr {
+            let ax = px - t.px, ay = py - t.py
+            if ax * ax + ay * ay <= pegado { cercaDelPunto += t.peso; continue }
+            guard pasa(t, px, py) else { continue }
+            if t.dx * t.dy > 0 { unLado += t.peso } else { otro += t.peso }
+        }
+        let votos = unLado + otro
+        guard votos > 0, total - cercaDelPunto > 0, min(unLado, otro) >= ladoLineas * votos else { return nil }
+        let juntas = votos / (total - cercaDelPunto)
+        let balance = min(1, min(unLado, otro) / (0.4 * votos))
+        let fz = max(0, min(1, (juntas - juntasMin) / (juntasLlenas - juntasMin))) * balance * min(1, total / (2 * parteInclinadas * orillas))
+        guard fz > 0 else { return nil }
+        // Los rayos: hacia dónde quedan los trocitos vistos desde el punto, en 16 rumbos; los 2 a 4 más pesados.
+        var rumbos = [(x: Double, y: Double, peso: Double)](repeating: (0, 0, 0), count: 16)
+        for t in tr where pasa(t, px, py) {
+            let ux = (t.px - px) / Double(c), uy = (t.py - py) / Double(f)
+            let largo = (ux * ux + uy * uy).squareRoot()
+            guard largo > 0.02 else { continue }
+            let a = atan2(uy, ux)
+            let k = (Int(((a + .pi) / (2 * .pi) * 16).rounded(.down)) % 16 + 16) % 16
+            rumbos[k].x += t.peso * ux / largo; rumbos[k].y += t.peso * uy / largo; rumbos[k].peso += t.peso
+        }
+        let rayos = rumbos.filter { $0.peso >= 0.15 * votos }.sorted { $0.peso > $1.peso }.prefix(4).map { atan2($0.y, $0.x) }
+        let p = Punto(x: px / Double(c), y: py / Double(f))
+        return Lectura(tipo: .lineas, eje: p.x, fuerza: fz, punto: p, rayos: Array(rayos))
+    }
+
+    // MARK: - Lo que Alma ya marca (tercios y primer plano)
+
+    /// Un sujeto más chico que esto (parte de la imagen) no se encuadra.
+    static let sujetoMin = 0.015
+    /// Desde esta área (o este alto) el sujeto llena el cuadro: primer plano.
+    static let primerPlanoArea = 0.3
+    static let primerPlanoAlto = 0.6
+
+    /// Tercios y primer plano, de las cajas que MomentsMarcas ya sigue (sin Vision nuevo). El sujeto: la persona primero,
+    /// si no el animal, si no lo que resalta; entre los del mismo tipo, el más grande. Con una persona o un animal, el punto
+    /// son los ojos (un quinto del alto desde arriba); con un objeto, su centro.
+    static func deSujeto(_ cajas: [MomentsMarcasReglas.Caja]) -> Lectura? {
+        guard let s = cajas.min(by: { $0.tipo != $1.tipo ? $0.tipo < $1.tipo : $0.area > $1.area }), s.area >= sujetoMin else { return nil }
+        let vivo = s.tipo != .objeto
+        let p = Punto(x: s.centroX, y: vivo ? s.y + 0.2 * s.alto : s.centroY)
+        if s.area >= primerPlanoArea || s.alto >= primerPlanoAlto {
+            return Lectura(tipo: .primerPlano, eje: p.x, fuerza: 0.85, punto: p, caja: Rect(x: s.x, y: s.y, ancho: s.ancho, alto: s.alto))
+        }
+        return Lectura(tipo: .tercios, eje: p.x, fuerza: vivo ? 0.8 : 0.7, punto: p)
+    }
+
     // MARK: - En la pantalla
 
     /// La meta de la línea: simetría y reflejo al centro; capas al tercio más cercano (en 0,5 justo, el de arriba: más suelo).
@@ -224,7 +513,29 @@ enum GuiaTomaReglas {
         case .capas:
             if let a = antes, abs(eje - 0.5) < 0.08 { return a }
             return eje <= 0.5 ? 1.0 / 3 : 2.0 / 3
+        case .marco, .lineas, .tercios, .primerPlano:
+            return metaPunto(t, Punto(x: eje, y: 0.5)).x   // los de punto usan metaPunto; esto es solo por si acaso
         }
+    }
+
+    /// Las cuatro esquinas de los tercios.
+    static let esquinasTercios = [Punto(x: 1.0 / 3, y: 1.0 / 3), Punto(x: 2.0 / 3, y: 1.0 / 3), Punto(x: 1.0 / 3, y: 2.0 / 3), Punto(x: 2.0 / 3, y: 2.0 / 3)]
+    /// Una meta nueva tiene que quedar al menos esto más cerca que la de antes para cambiar (la flecha no salta entre esquinas).
+    static let cambioMeta = 0.08
+
+    /// La meta de un punto, en la pantalla: marco al centro; líneas al centro o a la esquina de tercios más cercana; tercios a
+    /// la esquina más cercana; primer plano con los ojos en el tercio de arriba (la x, entre los dos tercios).
+    static func metaPunto(_ t: Tipo, _ p: Punto, antes: Punto? = nil) -> Punto {
+        let opciones: [Punto]
+        switch t {
+        case .marco: return Punto(x: 0.5, y: 0.5)
+        case .primerPlano: return Punto(x: max(1.0 / 3, min(2.0 / 3, p.x)), y: 1.0 / 3)
+        case .lineas: opciones = [Punto(x: 0.5, y: 0.5)] + esquinasTercios
+        default: opciones = esquinasTercios
+        }
+        let nueva = opciones.min { p.distancia($0) < p.distancia($1) }!
+        if let a = antes, opciones.contains(a), a != nueva, p.distancia(nueva) + cambioMeta > p.distancia(a) { return a }
+        return nueva
     }
 
     /// Qué parte de la imagen se ve en la vista, que la llena recortando lo que sobra (aspect-fill; la misma cuenta que
@@ -251,18 +562,36 @@ enum GuiaTomaReglas {
     static func flecha(_ t: Tipo, ejePantalla e: Double, meta m: Double, estaba: Flecha? = nil) -> Flecha {
         if abs(e - m) <= (estaba == .lista ? toleranciaSalir : tolerancia) { return .lista }
         switch t {
-        case .simetria: return e < m ? .izquierda : .derecha
+        case .simetria, .marco, .lineas, .tercios, .primerPlano: return e < m ? .izquierda : .derecha
         case .reflejo, .capas: return e > m ? .abajo : .arriba
         }
+    }
+
+    /// La flecha de un punto: lista si está a `tolerancia` de la meta en los dos ejes (ya lista, sale pasado
+    /// `toleranciaSalir`). Si no, por el eje que más falta; para no saltar de un eje al otro, sigue el de antes mientras el
+    /// otro no falte 1,5 veces más. Punto a la izquierda de la meta: a la izquierda; punto debajo: inclina abajo.
+    static func flecha(_ p: Punto, meta m: Punto, estaba: Flecha? = nil) -> Flecha {
+        let tol = estaba == .lista ? toleranciaSalir : tolerancia
+        let ex = abs(p.x - m.x), ey = abs(p.y - m.y)
+        if ex <= tol, ey <= tol { return .lista }
+        let horizontal: Bool
+        if ex <= tol { horizontal = false }
+        else if ey <= tol { horizontal = true }
+        else if estaba == .izquierda || estaba == .derecha { horizontal = ey <= 1.5 * ex }
+        else if estaba == .arriba || estaba == .abajo { horizontal = ex > 1.5 * ey }
+        else { horizontal = ex >= ey }
+        if horizontal { return p.x < m.x ? .izquierda : .derecha }
+        return p.y > m.y ? .abajo : .arriba
     }
 
     /// Lo que dice el visor (≤ `maxLetras`, con la flecha al lado): «SIMETRÍA · A LA IZQUIERDA», «CAPAS · LISTA».
     static func etiqueta(_ t: Tipo, _ f: Flecha) -> String { t.nombre + " · " + accion(f, corta: true).uppercased() }
 
     /// Para VoiceOver: «Guía de la toma: simetría, gira a la izquierda».
-    static func voz(_ t: Tipo, _ f: Flecha) -> String { "Guía de la toma: " + t.nombre.lowercased() + ", " + accion(f) }
+    static func voz(_ t: Tipo, _ f: Flecha) -> String { "Guía de la toma: " + t.dicho + ", " + accion(f) }
 
-    static let maxLetras = 28
+    /// «PRIMER PLANO · A LA IZQUIERDA» = 29; la vista achica hasta 0,8 si hace falta.
+    static let maxLetras = 30
 
     private static func accion(_ f: Flecha, corta: Bool = false) -> String {
         switch f {
@@ -298,7 +627,20 @@ enum GuiaTomaReglas {
         var candidato: Tipo?
         var candidatoEje = 0.5
         var candidatoDesde = 0.0
+        /// En los tipos de punto: el punto (con su calma), la caja y los rayos.
+        var punto: Punto? = nil
+        var caja: Rect? = nil
+        var rayos: [Double] = []
+        var candidatoPunto: Punto? = nil
     }
+
+    /// Qué tan lejos está una lectura de lo de antes: en los de punto, la distancia entre puntos; en los otros, entre ejes.
+    private static func lejos(_ l: Lectura, eje: Double, punto: Punto?) -> Double {
+        if l.tipo.dePunto, let a = l.punto, let b = punto { return a.distancia(b) }
+        return abs(l.eje - eje)
+    }
+
+    private static func acercar(_ a: Double, _ b: Double) -> Double { a + suavizado * (b - a) }
 
     /// La lectura nueva (o nil: nada claro) sobre el estado de antes.
     static func seguir(_ e: Estado, _ l: Lectura?, ahora: Double) -> Estado {
@@ -308,19 +650,30 @@ enum GuiaTomaReglas {
             if n.tipo != nil, ahora - n.visto > vida { n = Estado() }
             return n
         }
-        if l.tipo == e.tipo, abs(l.eje - e.eje) <= brinco {
+        if l.tipo == e.tipo, lejos(l, eje: e.eje, punto: e.punto) <= brinco {
             n.eje += suavizado * (l.eje - e.eje)
             n.capas = l.capas
+            if let p = l.punto {
+                let a = e.punto ?? p
+                n.punto = Punto(x: acercar(a.x, p.x), y: acercar(a.y, p.y))
+                n.eje = n.punto!.x
+            }
+            if let c = l.caja {
+                let a = e.caja ?? c
+                n.caja = Rect(x: acercar(a.x, c.x), y: acercar(a.y, c.y), ancho: acercar(a.ancho, c.ancho), alto: acercar(a.alto, c.alto))
+            } else { n.caja = nil }
+            n.rayos = l.rayos
             n.visto = ahora
             n.candidato = nil
             return n
         }
-        if n.candidato != l.tipo || abs(l.eje - n.candidatoEje) > brinco { n.candidato = l.tipo; n.candidatoDesde = ahora }
+        if n.candidato != l.tipo || lejos(l, eje: n.candidatoEje, punto: n.candidatoPunto) > brinco { n.candidato = l.tipo; n.candidatoDesde = ahora }
         n.candidatoEje = l.eje
+        n.candidatoPunto = l.punto
         if ahora - n.candidatoDesde >= (e.tipo == nil ? entrada : cambio) {
-            return Estado(tipo: l.tipo, eje: l.eje, capas: l.capas, visto: ahora)
+            return Estado(tipo: l.tipo, eje: l.eje, capas: l.capas, visto: ahora, punto: l.punto, caja: l.caja, rayos: l.rayos)
         }
-        if n.tipo != nil, ahora - n.visto > vida { n.tipo = nil; n.capas = [] }
+        if n.tipo != nil, ahora - n.visto > vida { n.tipo = nil; n.capas = []; n.punto = nil; n.caja = nil; n.rayos = [] }
         return n
     }
 }

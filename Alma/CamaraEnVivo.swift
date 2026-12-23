@@ -157,7 +157,12 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         medidor.alHistograma = { [weak self] h in DispatchQueue.main.async { self?.histogramaVivo = h } }
         medidor.alToma = { [weak self] l, imagen in
             let ahora = ProcessInfo.processInfo.systemUptime
-            DispatchQueue.main.async { self?.guiaToma.recibir(l, imagen: imagen, ahora: ahora) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                // Tercios y primer plano usan las cajas de MomentsMarcas (personas, animales, lo que resalta): sin Vision nuevo.
+                // Viven en la misma imagen girada que la rejilla de luz; sin marcas, la lista llega vacía y solo guía la luz.
+                self.guiaToma.recibir(l, sujeto: self.consejo.marcas.pintura.marcas.map(\.caja), imagen: imagen, ahora: ahora)
+            }
         }
         let nc = NotificationCenter.default
         avisos.append(nc.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: sesion, queue: .main) { [weak self] _ in
