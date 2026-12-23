@@ -2368,10 +2368,14 @@ jobs:
         run: |
           # La Guía de la toma (Juan, 18-dic-2026: eligió B · Guía con flecha): Alma busca simetría, reflejo o capas en la luz
           # del cuadro, en el teléfono, y dibuja la línea, la meta y la flecha encima del visor de Moments. Lógica pura en GuiaTomaReglas.
+          # Referencias de composición (las del reel de Juan del 18-dic): suma marco y líneas guía (de la luz) y tercios y primer
+          # plano (de las cajas que MomentsMarcas ya sigue: T.deSujeto, sin Vision nuevo). Siete composiciones, una guía a la vez.
           grep -q 'GuiaTomaVista(' Alma/CamaraEnVivo.swift && grep -q 'GuiaTomaReglas.analizar(' Alma/CamaraEnVivo.swift \
             && grep -q '.allowsHitTesting(false)' Alma/GuiaToma.swift && [ "$(grep -c '^struct GuiaTomaVista' Alma/GuiaToma.swift)" = 1 ] \
-            || { echo "::error file=Alma/GuiaToma.swift::Una sola GuiaTomaVista. La Guía de la toma se busca en MedidorCuadros (GuiaTomaReglas.analizar en MedidorCuadros, Alma/CamaraEnVivo.swift), se dibuja encima del visor con GuiaTomaVista y no recibe toques (.allowsHitTesting(false))."; exit 1; }
-          xcrun swiftc Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/GuiasCamaraReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma
+            && grep -q 'T.deSujeto(' Alma/GuiaToma.swift \
+            || { echo "::error file=Alma/GuiaToma.swift::Una sola GuiaTomaVista. La Guía de la toma se busca en MedidorCuadros (GuiaTomaReglas.analizar en MedidorCuadros, Alma/CamaraEnVivo.swift), suma el sujeto con T.deSujeto (las cajas de MomentsMarcas) en GuiaTomaVivo, se dibuja encima del visor con GuiaTomaVista y no recibe toques (.allowsHitTesting(false))."; exit 1; }
+          # Con -O, como la app: la prueba también mide el tiempo de una lectura (4 por segundo, en colaToma).
+          xcrun swiftc -O Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/GuiasCamaraReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma
           /tmp/toma
 
       - name: Probar la imagen del Moment
