@@ -143,8 +143,9 @@ enum JuntaVozReglas {
 
     // MARK: - Lo de antes ya había salido
 
-    /// Cómo quedó lo que ya salió. noHecho: el Hub dijo que no lo hizo (omitido). perdido: no se sabe.
-    enum Suerte: Equatable { case esperando, noHecho, contesto(String), perdido }
+    /// Cómo quedó lo que ya salió. noHecho: el Hub dijo que no lo hizo (omitido). perdido: no se sabe. espera: el Hub dice que falta
+    /// que la persona conteste (conversar: hay algo que elegir o hablar; borrador: falta su sí, solo lo manda con guardado).
+    enum Suerte: Equatable { case esperando, noHecho, contesto(String, espera: Bool = false), perdido }
     /// Lo que contestó el Hub, en una de esas. Pasar con Claudio no hizo nada: puede ir otra vez con todo junto. Un error solo es
     /// noHecho si el Hub dice que no alcanzó a hacer nada (hizo: false) o no conoce la acción.
     static func suerte(_ j: [String: Any]?) -> Suerte {
@@ -152,9 +153,10 @@ enum JuntaVozReglas {
         if (j["omitido"] as? Bool) == true || (j["claudio"] as? Bool) == true { return .noHecho }
         if (j["ok"] as? Bool) == false { return (j["hizo"] as? Bool) == false || (j["error"] as? String) == "accion" ? .noHecho : .perdido }
         let h = (j["hablar"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return .contesto(h.isEmpty ? "Listo." : h)
+        return .contesto(h.isEmpty ? "Listo." : h, espera: (j["conversar"] as? Bool) == true || (j["borrador"] as? Bool) == true)
     }
-    struct Envio: Equatable { let id: String, texto: String; var suerte: Suerte = .esperando }
+    /// `guardado`: ya iba con la marca (abajo).
+    struct Envio: Equatable { let id: String, texto: String; var suerte: Suerte = .esperando, guardado = false }
 
     /// Qué se hace con el pedazo nuevo:
     ///   · espera: todavía no se sabe cómo quedó lo de antes; mandar algo ahora podría hacerlo dos veces.
@@ -164,22 +166,27 @@ enum JuntaVozReglas {
     ///   · soloAntes: no había nada nuevo, era una respuesta suelta («sí, claro», «la B»), o lo de antes trae una pregunta que la
     ///     persona todavía no oyó. Con esa pregunta pendiente nada de lo nuevo se manda, diga lo que diga («mándaselo», «y anota
     ///     pan»): el Hub podría tomarlo por el sí. Solo pasa un freno. Se dice lo de antes, con `repite` delante.
-    /// `suelta`: AccionesLocalesReglas.esSuelta(nuevo).
-    enum Paso: Equatable { case espera, junto(String), cancelado, sigue(nota: String, antes: String), soloAntes(String) }
+    /// `guardado` (en sigue): no se sabe cómo quedó lo de antes, y pudo ser un borrador esperando el sí. Lo nuevo va con la marca que
+    /// el Hub frena (Decisión 175 del Hub): no confirma ni le envía nada a nadie, solo deja el borrador. Un freno va en vivo.
+    /// `suelta`: AccionesLocalesReglas.esSuelta(nuevo). `conMarca`: ¿ese camino del Hub conoce la marca? Si no, lo nuevo no se manda.
+    enum Paso: Equatable { case espera, junto(String), cancelado, sigue(nota: String, antes: String, guardado: Bool), soloAntes(String) }
 
     static let cancele = "Listo, no lo hago."
     static let noSe = "No me llegó cómo quedó lo primero; no lo repetí."
-    static func armar(_ e: Envio, nuevo: String, suelta: Bool) -> Paso {
+    static let noSeRepite = "No me llegó cómo quedó lo primero, y lo nuevo no lo mandé. ¿Me lo repites?"
+    static func armar(_ e: Envio, nuevo: String, suelta: Bool, conMarca: Bool) -> Paso {
         let hay = agrega(nuevo, suelta: suelta)
-        switch e.suerte {
+        // Lo que iba con la marca nunca se rearma en un pedido en vivo: sigue como lo que no se sabe.
+        switch e.guardado && e.suerte == .noHecho ? .perdido : e.suerte {
         case .esperando: return .espera
         case .noHecho: return frena(nuevo) ? .cancelado : .junto(hay ? unir(e.texto, nuevo) : e.texto)
-        case .contesto(let h):
-            guard hay, frena(nuevo) || !sinOir(h) else { return .soloAntes(h) }
-            return .sigue(nota: nota(e.texto, seSabe: true), antes: "Lo primero ya iba en camino. " + punto(h))
+        case .contesto(let h, let espera):
+            guard hay, frena(nuevo) || !(espera || sinOir(h)) else { return .soloAntes(h) }
+            return .sigue(nota: nota(e.texto, seSabe: true), antes: "Lo primero ya iba en camino. " + punto(h), guardado: false)
         case .perdido:
             guard hay else { return .soloAntes(noSe) }
-            return .sigue(nota: nota(e.texto, seSabe: false), antes: noSe)
+            guard conMarca || frena(nuevo) else { return .soloAntes(noSeRepite) }
+            return .sigue(nota: nota(e.texto, seSabe: false), antes: noSe, guardado: !frena(nuevo))
         }
     }
     /// ¿El pedazo trae algo? No, si es puro relleno o una respuesta suelta.
@@ -193,8 +200,15 @@ enum JuntaVozReglas {
     /// mandarlo solo después, porque quedaría como un segundo sí. "" si no hay nada que repetir.
     static let repite = "Te contesto primero esto; lo nuevo me lo repites después."
     static func repetir(_ e: Envio, nuevo: String, suelta: Bool) -> String {
-        guard case .contesto(let h) = e.suerte, sinOir(h), !frena(nuevo), agrega(nuevo, suelta: suelta) else { return "" }
+        guard case .contesto(let h, let espera) = e.suerte, espera || sinOir(h), !frena(nuevo), agrega(nuevo, suelta: suelta) else { return "" }
         return repite
+    }
+
+    /// Lo que se mandó con la marca y el Hub no hizo: su frase dice «Sigue guardado», y aquí no se guardó nada.
+    static let noSalio = "Lo que agregaste no salió. ¿Me lo repites?"
+    static func sinGuardar(_ j: [String: Any]?) -> [String: Any]? {
+        guard var x = j, (x["ok"] as? Bool) != true else { return j }
+        x["hablar"] = noSalio; return x
     }
 
     /// La nota para Alma: solo lleva lo que dijo la persona, sin paréntesis que la corten. La respuesta de antes ya está en el chat.

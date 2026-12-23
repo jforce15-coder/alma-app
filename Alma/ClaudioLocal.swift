@@ -89,7 +89,8 @@ final class ClaudioLocal: NSObject {
     /// Lo que contestó el pedido de antes, entero: se dice tal cual si al final no había nada nuevo.
     private var respuestaAntes: (() -> Void)?
     /// Va directo a la secretaria (la rápida no sabe lo de antes), lo último que Alma dijo es una pregunta, y el último guardado.
-    private var directo = false, pregunto = false, guardadoUltimo: String?
+    /// `conMarca`: ese pedido va con guardado (JuntaVozReglas.armar): el Hub no confirma ni envía nada con él.
+    private var directo = false, conMarca = false, pregunto = false, guardadoUltimo: String?
     /// El dictado que vuelve a empezar tras una pausa (ClaudioLocalReglas.acumular): lo confirmado de este pedido, el último
     /// texto crudo que escribió y si iOS marcó el fin de su tramo.
     private var confirmado = "", crudo = "", tramoCerrado = false
@@ -487,7 +488,7 @@ final class ClaudioLocal: NSObject {
         let ver = { [weak self] in
             guard let self, self.vivo, self.pensando, self.turnosJuan == este, let e = self.sigueA else { return }
             let suelta = AccionesLocales.shared.reglas?.esSuelta(t) ?? false
-            let que = JuntaVozReglas.armar(e, nuevo: t, suelta: suelta)
+            let que = JuntaVozReglas.armar(e, nuevo: t, suelta: suelta, conMarca: self.modo != .claudio)   // Claudio (claudioLocal) no la conoce
             if que == .espera { return }
             let entera = self.respuestaAntes
             self.sigueA = nil; self.alSaber = nil; self.respuestaAntes = nil
@@ -506,14 +507,14 @@ final class ClaudioLocal: NSObject {
                 let repite = JuntaVozReglas.repetir(e, nuevo: t, suelta: suelta)
                 if !repite.isEmpty { self.delante = self.delante.isEmpty ? repite : self.delante + " " + repite }
                 if let entera, e.suerte != .perdido || !Senal.shared.hayRed { entera() } else { self.decir(f) }
-            case .sigue(let nota, let antes):
+            case .sigue(let nota, let antes, let guardado):
                 self.paso?("Lo de antes ya había salido: lo nuevo va como continuación, sin repetirlo")
                 if e.suerte == .perdido, !Senal.shared.hayRed, self.modo != .claudio { _ = AccionesLocales.shared.guardarCallado(e.texto, id: e.id) }
                 self.delante = self.delante.isEmpty ? antes : self.delante + " " + antes
-                if self.modo == .claudio, case .contesto(let h) = e.suerte { self.historial = ClaudioLocalReglas.sumar(self.historial, .init(deClaudio: true, texto: h)) }
-                self.notas.append(nota); self.directo = true
+                if self.modo == .claudio, case .contesto(let h, _) = e.suerte { self.historial = ClaudioLocalReglas.sumar(self.historial, .init(deClaudio: true, texto: h)) }
+                self.notas.append(nota); self.directo = true; self.conMarca = guardado
                 self.turnoJuan = t; self.turno(t, escrito: true)
-                self.directo = false
+                self.directo = false; self.conMarca = false
                 if self.notas.last == nota { self.notas.removeLast() }   // lo atendió el teléfono: esa nota no es del próximo turno
                 if self.pensando, self.pedido == nil { self.nuevoPedido() }
             }
@@ -705,8 +706,8 @@ final class ClaudioLocal: NSObject {
         turnosJuan += 1; let esteTurno = turnosJuan
         empezarEspera()
         emitir(["type": "agent_tool_request", "agent_tool_request": ["tool_name": "respaldo"]])   // trabaja: no se cuelga por silencio
-        let t0 = Date()
-        guard modo == .respaldo, !directo else { trasCalma(t, desde: t0) { [weak self] in self?.pedirCompleto(t, id: id, conNotas: conNotas, h) }; return }
+        let t0 = Date(), guardado = conMarca
+        guard modo == .respaldo, !directo else { trasCalma(t, desde: t0) { [weak self] in self?.pedirCompleto(t, id: id, conNotas: conNotas, h, guardado: guardado) }; return }
         // La secretaria en paralelo (guardia 26-nov-2026): si el Hub lo dijo, se pide ya, junto con la rápida; espera su veredicto en el Hub.
         let yaPensada = sinNotas && VozFluidaReglas.coincide(especTexto, t) && especRes != nil
         let par = VozFluidaReglas.usaParalelo(hubDijo: UserDefaults.standard.object(forKey: VozFluidaReglas.claveParalelo) as? Bool, yaPensada: yaPensada)
@@ -760,13 +761,14 @@ final class ClaudioLocal: NSObject {
 
     /// La acción calle de siempre (la secretaria completa, con su plazo de 15 s). enParalelo: el turno de la secretaria en
     /// paralelo (sale junto con la rápida; su respuesta se usa solo si la rápida pasa).
-    private func pedirCompleto(_ t: String, id: String, conNotas: String, _ h: (URL, String, String), yaRapida: String = "", enParalelo: String = "") {
+    private func pedirCompleto(_ t: String, id: String, conNotas: String, _ h: (URL, String, String), yaRapida: String = "", enParalelo: String = "", guardado: Bool = false) {
         if enParalelo.isEmpty { trabajando = true }   // la secretaria de siempre (Maricarmen, o la rápida ya pasó); en paralelo todavía no se sabe
         llamadas += 1; let mia = llamadas, t0 = Date()
-        envio = .init(id: id, texto: t)
-        let pc = VozFluidaReglas.enParalelo(RespaldoReglas.pedido(token: h.1, sesion: h.2, texto: conNotas, alter: modo == .maricarmen ? MaricarmenReglas.alter : nil, vozMaricarmen: vozES, yaRapida: yaRapida, pedidoId: id), turno: enParalelo)
+        envio = .init(id: id, texto: t, guardado: guardado)
+        let pc = VozFluidaReglas.enParalelo(RespaldoReglas.pedido(token: h.1, sesion: h.2, texto: conNotas, alter: modo == .maricarmen ? MaricarmenReglas.alter : nil, vozMaricarmen: vozES, yaRapida: yaRapida, pedidoId: id, guardado: guardado), turno: enParalelo)
         post(hibrida && hibridaSigue ? VozHibridaReglas.conVoz(pc) : pc, a: h.0, timeout: VozFluidaReglas.esperaCompleto) { [weak self] j, err in   // la respuesta llega aunque tarde (con el tecleo y «Sigo en eso, te aviso.»)
             guard let self, self.vivo else { return }
+            let j = guardado ? JuntaVozReglas.sinGuardar(j) : j
             self.supe(id, JuntaVozReglas.suerte(j)) { [weak self] in self?.completoListo(t, id: id, j, err, t0: t0) }
             guard self.llamadas == mia else { return }
             if !enParalelo.isEmpty {

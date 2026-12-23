@@ -321,7 +321,7 @@ struct OidoMas {
     func vence(_ e: JuntaVozReglas.Envio, llego: Bool, suelta: Bool) -> Vence {
         if llego { return .decirla }
         var x = e; x.suerte = .perdido
-        if let p = pedazo, case .sigue = JuntaVozReglas.armar(x, nuevo: p, suelta: suelta) { return .sumar }
+        if let p = pedazo, case .sigue = JuntaVozReglas.armar(x, nuevo: p, suelta: suelta, conMarca: true) { return .sumar }
         return .noMeLlego
     }
 }

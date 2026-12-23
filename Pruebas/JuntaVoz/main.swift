@@ -10,7 +10,7 @@ typealias J = JuntaVozReglas
 guard let json = FileManager.default.contents(atPath: "Alma/acciones-locales.json"), let locales = AccionesLocalesReglas(json: json) else {
     print("✗ falta Alma/acciones-locales.json (corre desde la raíz del repo)"); exit(1)
 }
-func armar(_ e: J.Envio, _ t: String) -> J.Paso { J.armar(e, nuevo: t, suelta: locales.esSuelta(t)) }   // como la app
+func armar(_ e: J.Envio, _ t: String) -> J.Paso { J.armar(e, nuevo: t, suelta: locales.esSuelta(t), conMarca: true) }   // como la app
 
 // Un oído de mentira: pedazos con su pausa antes. Devuelve los pedidos que salen (cada uno, sus pedazos). El Hub tarda `hub` s.
 struct Sale: Equatable { let texto: String, sigue: Bool }
@@ -122,12 +122,12 @@ e.suerte = .noHecho
 revisa(armar(e, "y que me espere") == .junto("Mándale a Marta que ya voy y que me espere") && armar(e, "cancela") == .cancelado, "no se hizo: va todo junto, o nada si lo frenó")
 revisa(armar(e, "") == .junto("Mándale a Marta que ya voy"), "no se hizo y no agregó nada: va lo de antes")
 e.suerte = .contesto("Ya le escribí")
-if case .sigue(let n, let a) = armar(e, "cancela") {
-    revisa(n.contains("«Mándale a Marta que ya voy»") && n.contains("no lo repitas") && a == "Lo primero ya iba en camino. Ya le escribí.", "ya se hizo: lo nuevo va con su contexto y Alma lo dice; nunca «no lo hago»")
+if case .sigue(let n, let a, let g) = armar(e, "cancela") {
+    revisa(n.contains("«Mándale a Marta que ya voy»") && n.contains("no lo repitas") && !g && a == "Lo primero ya iba en camino. Ya le escribí.", "ya se hizo: lo nuevo va con su contexto y Alma lo dice; nunca «no lo hago»")
 } else { revisa(false, "ya se hizo: lo nuevo va como continuación") }
 revisa(armar(e, "") == .soloAntes("Ya le escribí"), "al final no dijo nada: se cuenta lo de antes")
 e.suerte = .perdido
-if case .sigue(let n, let a) = armar(e, "y que me espere") { revisa(n.contains("No se sabe") && a == J.noSe, "no se sabe cómo quedó: no se repite y se dice") } else { revisa(false, "perdido: continuación") }
+if case .sigue(let n, let a, let g) = armar(e, "y que me espere") { revisa(n.contains("No se sabe") && g && a == J.noSe, "no se sabe cómo quedó: no se repite y se dice") } else { revisa(false, "perdido: continuación") }
 revisa(armar(e, "") == .soloAntes(J.noSe), "perdido y sin nada nuevo: se dice")
 let sucia = J.nota("Dile (ya) que «no»\n" + String(repeating: "a", count: 400), seSabe: true)
 revisa(!sucia.contains("(") && !sucia.contains(")") && !sucia.contains("\n") && sucia.count < 400, "la nota no se corta con paréntesis ni crece")
@@ -142,16 +142,16 @@ for r in ["Tengo el mensaje para Marta. ¿Lo envío?", "Ya le escribí."] {
     for t in ["cancela", "no", "no, mejor no", "espera"] { if case .sigue = armar(e, t) {} else { revisa(false, "un freno («\(t)») sí va: lo de antes ya salió") } }
 }
 e.suerte = .contesto("Ya le escribí.")
-revisa(J.armar(e, nuevo: "sí, claro", suelta: false) == .soloAntes("Ya le escribí."), "sin las reglas de texto, un sí suelto tampoco se manda")
+revisa(J.armar(e, nuevo: "sí, claro", suelta: false, conMarca: true) == .soloAntes("Ya le escribí."), "sin las reglas de texto, un sí suelto tampoco se manda")
 if case .sigue = armar(e, "sí, y que me espere abajo") {} else { revisa(false, "si Alma no iba a preguntar nada, «sí, y que me espere» sí va") }
 e.suerte = .contesto("¿Lo envío?")
-revisa(armar(e, "sí, y que me espere abajo") == .soloAntes("¿Lo envío?") && J.armar(e, nuevo: "sí, claro", suelta: false) == .soloAntes("¿Lo envío?"), "un sí con algo más, o sin las reglas de texto, tampoco la confirma")
+revisa(armar(e, "sí, y que me espere abajo") == .soloAntes("¿Lo envío?") && J.armar(e, nuevo: "sí, claro", suelta: false, conMarca: true) == .soloAntes("¿Lo envío?"), "un sí con algo más, o sin las reglas de texto, tampoco la confirma")
 // Con una pregunta que Juan no oyó, nada de lo nuevo sale en vivo, diga lo que diga; solo un freno.
 for r in ["¿Lo envío?", "Tengo el mensaje para Marta. ¿Lo envío?", "¿Lo envío? Dime sí o no.", "Le digo que ya vas, ¿lo mando? 😊", "Lo mando?"] {
     e.suerte = .contesto(r)
     for t in ["mándaselo", "envíaselo ya", "órale, mándalo", "mándaselos de una vez", "que sí, que se lo mandes", "y mándaselo ya", "va, que salga", "perfecto, envíaselo a Marta",
               "hágale", "ándale pues, mándalo", "así está bien, mándaselo", "tú dale nomás", "pero ya envíalo", "eso mismo", "y que me espere abajo", "anota pan", "no, a las cuatro", "¿qué hora es?"] {
-        for s in [true, false] { revisa(J.armar(e, nuevo: t, suelta: s) == .soloAntes(r), "«\(t)» con «\(r)» sin decir: no se manda") }
+        for s in [true, false] { revisa(J.armar(e, nuevo: t, suelta: s, conMarca: true) == .soloAntes(r), "«\(t)» con «\(r)» sin decir: no se manda") }
         revisa(J.repetir(e, nuevo: t, suelta: false) == J.repite, "«\(t)»: Alma avisa que se lo repita")
     }
     for t in ["cancela", "no", "espera"] { if case .sigue = armar(e, t) {} else { revisa(false, "el freno «\(t)» sí va") }; revisa(J.repetir(e, nuevo: t, suelta: false) == "", "un freno no se repite") }
@@ -162,6 +162,22 @@ e.suerte = .contesto("Ya le escribí.")
 if case .sigue = armar(e, "y que me espere abajo") {} else { revisa(false, "sin pregunta pendiente, lo que agrega sí va") }
 e.suerte = .perdido
 revisa(armar(e, "sí, claro") == .soloAntes(J.noSe), "sin saber cómo quedó, un sí suelto tampoco se manda")
+// No llegó la respuesta: pudo ser «¿Lo envío?». Lo nuevo va, pero con la marca que en el Hub no confirma ni envía; un freno, en vivo.
+for t in ["mándaselo", "envíaselo ya", "órale, mándalo", "que sí, mándaselo", "y mándaselo ya", "y que me espere abajo", "anota pan", "no, a las cuatro"] {
+    if case .sigue(_, _, let g) = armar(e, t) { revisa(g, "«\(t)» sin saber cómo quedó: va con la marca") } else { revisa(false, "«\(t)» no se pierde") }
+    revisa(J.armar(e, nuevo: t, suelta: false, conMarca: false) == .soloAntes(J.noSeRepite), "«\(t)» donde el Hub no conoce la marca: no se manda y se dice")
+}
+for t in ["cancela", "no", "espera"] { for c in [true, false] { if case .sigue(_, _, let g) = J.armar(e, nuevo: t, suelta: false, conMarca: c) { revisa(!g, "el freno «\(t)» va en vivo") } else { revisa(false, "el freno «\(t)» siempre va") } } }
+let marcado = J.Envio(id: "p2", texto: "mándaselo", suerte: .noHecho, guardado: true)
+if case .sigue(_, _, let g) = armar(marcado, "y que me espere") { revisa(g, "lo marcado que no se hizo no se vuelve a mandar en vivo") } else { revisa(false, "lo marcado no se junta en un pedido en vivo") }
+revisa(armar(marcado, "") == .soloAntes(J.noSe), "… ni solo")
+revisa((J.sinGuardar(["ok": false, "hablar": "Sigue guardado."])?["hablar"] as? String) == J.noSalio && (J.sinGuardar(["ok": true, "hablar": "Listo"])?["hablar"] as? String) == "Listo" && J.sinGuardar(nil) == nil, "si no salió, no dice que sigue guardado")
+// El Hub avisa que espera una respuesta, aunque la frase no lleve signos.
+for k in ["conversar", "borrador"] {
+    e.suerte = J.suerte(["ok": true, "hablar": "Dime si lo mando", k: true])
+    revisa(armar(e, "mándaselo") == .soloAntes("Dime si lo mando") && J.repetir(e, nuevo: "anota pan", suelta: false) == J.repite, "\(k): espera una respuesta, no se manda")
+    if case .sigue = armar(e, "cancela") {} else { revisa(false, "\(k): el freno sí va") }
+}
 e.suerte = .noHecho
 revisa(armar(e, "sí, claro") == .junto(e.texto), "si no se hizo, va lo de antes sin el sí")
 
