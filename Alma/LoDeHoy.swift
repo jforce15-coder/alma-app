@@ -53,7 +53,8 @@ final class LoDeHoy {
     func contestar(_ p: R.Pregunta) -> String {
         guard UIApplication.shared.isProtectedDataAvailable else { return "Para eso, desbloquea el teléfono." }
         cargar()
-        if let c = copia, R.vencida(c, ahora: Date()) { borrar(); return R.sinCopia }
+        // De otro usuario, sin sesión o vencida: no se lee nunca.
+        if let c = copia, c.quien != Self.yo() || R.vencida(c, ahora: Date()) { borrar(); return R.sinCopia }
         return R.contestar(p, copia: copia, ahora: Date(), cal: .current)
     }
 
@@ -61,11 +62,13 @@ final class LoDeHoy {
 
     /// Pide lo de hoy si toca (cada 30 min al volver al frente; `aMano`, ya). Nunca con la app en segundo plano.
     func actualizar(aMano: Bool = false) {
-        guard !enVuelo, UIApplication.shared.applicationState == .active, UIApplication.shared.isProtectedDataAvailable else { return }
-        guard let url = Llave.leer("voz_url").flatMap { URL(string: $0) }, let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"),
-              let quien = ModoCalle.correoDeSesion()?.lowercased(), !quien.isEmpty else { return }
+        guard UIApplication.shared.isProtectedDataAvailable else { return }
         cargar()
-        if let c = copia, c.quien != quien || R.vencida(c, ahora: Date()) { borrar() }   // otro usuario, o pasó su tiempo
+        let quien = Self.yo()
+        // Antes de todo lo demás: otro usuario, sin sesión, o pasó su tiempo.
+        if let c = copia, c.quien != quien || R.vencida(c, ahora: Date()) { borrar() }
+        guard !enVuelo, UIApplication.shared.applicationState == .active, let quien,
+              let url = Llave.leer("voz_url").flatMap({ URL(string: $0) }), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion") else { return }
         guard R.tocaPedir(ultimo: ultimo, ahora: Date(), aMano: aMano, esperarHasta: esperarHasta, apagado: apagado) else { return }
         guard let cuerpo = try? JSONSerialization.data(withJSONObject: R.pedido(token: token, sesion: sesion, copia: copia, solo: solo)) else { return }
         var r = URLRequest(url: url); r.httpMethod = "POST"; r.httpBody = cuerpo
@@ -80,8 +83,8 @@ final class LoDeHoy {
 
     private func recibir(_ j: [String: Any]?, bytes: Int, quien: String) {
         enVuelo = false
-        // La sesión cambió mientras tanto: esta respuesta es de otro.
-        guard ModoCalle.correoDeSesion()?.lowercased() == quien else { return }
+        // La sesión cambió mientras tanto: esta respuesta es de otro, y lo guardado tampoco es de quien está ahora.
+        guard Self.yo() == quien else { if copia.map({ $0.quien != Self.yo() }) ?? true { borrar() }; return }
         switch R.recibir(j, bytes: bytes, vieja: copia, quien: quien, ahora: Date()) {
         case .guardar(let c, let falta):
             esperarHasta = nil; solo = falta
@@ -139,8 +142,22 @@ final class LoDeHoy {
         Self.borrarLlave()
     }
 
-    /// Cerrar sesión desde la página: borra y deja pedir otra vez cuando entre alguien.
-    func salir() { borrar(); ultimo = nil; esperarHasta = nil }
+    /// Cerrar sesión desde la página: borra, y con esa misma sesión (sigue en el Llavero y el Hub no la anula) no se vuelve a pedir.
+    /// Se recuerda solo su huella; una sesión nueva (`configurar`) vuelve a pedir.
+    func salir() {
+        if let s = Llave.leer("voz_sesion") { UserDefaults.standard.set(Self.huella(s), forKey: Self.claveSalio) }
+        borrar(); ultimo = nil; esperarHasta = nil
+    }
+
+    private static let claveSalio = "lodehoy_salio"
+    private static func huella(_ s: String) -> String { SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined() }
+
+    /// El usuario de ahora (correo en minúsculas), o nil sin sesión o con la sesión con la que cerró.
+    private static func yo() -> String? {
+        guard let s = Llave.leer("voz_sesion"), UserDefaults.standard.string(forKey: claveSalio) != huella(s),
+              let e = ModoCalle.correoDeSesion()?.lowercased(), !e.isEmpty else { return nil }
+        return e
+    }
 
     private static let codificador: JSONEncoder = { let e = JSONEncoder(); e.dateEncodingStrategy = .secondsSince1970; return e }()
     private static let decodificador: JSONDecoder = { let d = JSONDecoder(); d.dateDecodingStrategy = .secondsSince1970; return d }()

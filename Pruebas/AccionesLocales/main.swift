@@ -190,6 +190,12 @@ let si: [(String, String)] = [
     ("Adiós", "charla"),
 ]
 for (f, k) in si { let c = clave(r.entender(f)); revisa(c == k, "«\(f)» → \(k)" + (c == k ? "" : " (dio: \(c))")) }
+// Lo de hoy nunca va a una notificación: se sabe cuáles son
+for (f, k) in si {
+    guard case .hacer(let a) = r.entender(f) else { continue }
+    let deHoy = ["agenda", "llegadas", "salidas", "hospedados", "decisiones"].contains { k.hasPrefix($0) }
+    revisa(a.esDeLoDeHoy == deHoy, "«\(f)» " + (deHoy ? "es" : "no es") + " de lo de hoy")
+}
 
 // MARK: - Las que no: se guardan, no se hacen
 

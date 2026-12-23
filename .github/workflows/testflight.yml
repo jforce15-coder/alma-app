@@ -908,7 +908,7 @@ jobs:
         run: |
           f=Alma/LoDeHoy.swift
           for x in 'URLSessionConfiguration.ephemeral' 'urlCache = nil' 'reloadIgnoringLocalCacheData' 'completeFileProtection]' 'isExcludedFromBackup = true' \
-                   'kSecAttrAccessibleWhenUnlockedThisDeviceOnly' 'AES.GCM.seal' 'R.recibir(' 'R.vencida('; do
+                   'kSecAttrAccessibleWhenUnlockedThisDeviceOnly' 'AES.GCM.seal' 'R.recibir(' 'R.vencida(' 'forKey: Self.claveSalio' 'c.quien != Self.yo()'; do
             grep -qF "$x" "$f" || { echo "::error file=$f::Falta «$x»: el contrato de lo de hoy lo pide (Hub docs/specs/hojita-sin-internet.md)."; exit 1; }
           done
           if grep -nE 'print\(|NSLog|Logger|os_log|paso\?|URLSession\.shared' "$f"; then

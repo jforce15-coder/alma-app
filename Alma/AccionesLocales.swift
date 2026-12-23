@@ -27,6 +27,12 @@ final class AccionesLocales {
         }
     }
 
+    /// ¿Esto se contestaría con lo de hoy? Quien muestra la respuesta como notificación no la muestra (Modo instrucción).
+    func esDeLoDeHoy(_ t: String) -> Bool {
+        if case .hacer(let a)? = reglas?.entender(t) { return a.esDeLoDeHoy }
+        return false
+    }
+
     /// Ya había salido y se fue la señal, y Alma ya habló: se guarda sin decir nada. nil: no era un pedido (un «sí» suelto, ruido).
     func guardarCallado(_ t: String, id: String) -> String? {
         guard reglas.map({ $0.entender(t) == .guardar }) ?? true else { return nil }

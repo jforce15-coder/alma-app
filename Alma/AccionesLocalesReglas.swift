@@ -18,7 +18,18 @@ struct AccionesLocalesReglas {
         case guiaParar, guiaSeguir
         /// Lo de hoy guardado en el teléfono (Hub Decisión 173; LoDeHoyReglas): solo se lee.
         case agenda(manana: Bool), llegadas(manana: Bool), salidas(manana: Bool), hospedados, decisiones
+
+        /// Lo de hoy trae nombres de huéspedes y decisiones: se dice, nunca va a una notificación ni a la pantalla bloqueada.
+        var esDeLoDeHoy: Bool {
+            switch self {
+            case .agenda, .llegadas, .salidas, .hospedados, .decisiones: return true
+            default: return false
+            }
+        }
     }
+
+    /// Lo que se contesta en vez de lo de hoy cuando la respuesta saldría como notificación (Modo instrucción).
+    static let loDeHoySoloEnVoz = "Eso lo digo solo en voz: pregúntamelo en la llamada o en el Modo calle."
 
     enum Entendido: Equatable {
         case hacer(Accion)
