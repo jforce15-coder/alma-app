@@ -120,6 +120,8 @@ enum NavegadorVozReglas {
         var zona: String = ""
         /// La ruta del enlace (sin el dominio), si es enlace.
         var ruta: String = ""
+        /// La misma, entera y sin abrir: solo para limpiarla antes de mandarla (paraHub).
+        var camino: String = ""
         /// Compra, paga, envía, borra o confirma (el mismo `riesgo` de las manos): nunca se toca por voz.
         var riesgo: Bool = false
         var sensible: Bool = false
@@ -178,8 +180,12 @@ enum NavegadorVozReglas {
     }
 
     /// Las opciones numeradas para el Hub: solo el rol, el nombre y la ruta (nada de lo que se escribe en la página).
-    static func paraHub(_ ops: [Elemento]) -> [[String: Any]] {
-        ops.enumerated().map { i, e in ["n": i + 1, "rol": e.rol, "nombre": String(e.nombre.prefix(70)), "ruta": String(e.ruta.prefix(80)), "zona": e.zona] }
+    /// `direccion` y `texto` son las de Direcciones: se limpia primero y se corta después.
+    static func paraHub(_ ops: [Elemento], direccion: (String) -> String, texto: (String) -> String) -> [[String: Any]] {
+        ops.enumerated().map { i, e in
+            let r = direccion(e.camino.isEmpty ? e.ruta : e.camino)
+            return ["n": i + 1, "rol": e.rol, "nombre": String(texto(e.nombre).prefix(70)), "ruta": String((r.removingPercentEncoding ?? r).prefix(80)), "zona": e.zona]
+        }
     }
 
     /// El buscador del sitio, si hay: un campo que se llama buscar o search (nunca un campo sensible).

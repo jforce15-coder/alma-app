@@ -38,6 +38,7 @@ enum LecturaPagina {
     /// Lo que Alma recibe de la pantalla en vez de la captura (máximo ~3 500 letras).
     static func textoParaAlma(_ r: [String: Any]) -> String {
         var t = ""
+        let r = Direcciones.salida(r)   // antes de cortar
         let titulo = r["titulo"] as? String ?? "", url = r["url"] as? String ?? ""
         t += "Página: «" + titulo + "» (" + url + ")."
         if let b = r["bajado"] as? String { t += " Bajada al " + b + "." }

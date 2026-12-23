@@ -105,7 +105,8 @@ final class Macro: ObservableObject {
     /// Un toque de Juan en la página mientras enseña (el JS de jsEnsenar): se anota y Alma lo sabe, con lo que quedó a la vista.
     func vioToque(_ d: [String: Any]) {
         guard ensenando, ManosAlma.shared.nav?.privada == nil else { return }
-        let paso = MacroReglas.paso(texto: d["texto"] as? String ?? "", enlace: d["enlace"] as? String ?? "")
+        // Limpios antes de cortarlos.
+        let paso = MacroReglas.paso(texto: Direcciones.texto(d["texto"] as? String ?? ""), enlace: Direcciones.limpia(d["enlace"] as? String ?? ""))
         if leccion.count < 40 { leccion.append(paso) }
         let donde = d["url"] as? String ?? "", enlace = d["enlace"] as? String ?? ""
         func sinBarra(_ u: String) -> String { var t = u; while t.hasSuffix("/") { t.removeLast() }; return t }
@@ -118,7 +119,7 @@ final class Macro: ObservableObject {
                 if r?["te_toca"] != nil { t += " Ahora hay una pantalla privada: no la ves." }
                 else if let r {
                     if let u = r["url"] as? String, !u.isEmpty, self.abiertas.count < 40 { self.abiertas.append(u) }
-                    let x = (r["texto"] as? String ?? "").replacingOccurrences(of: "\n", with: " · ")
+                    let x = Direcciones.texto(r["texto"] as? String ?? "").replacingOccurrences(of: "\n", with: " · ")
                     t += " AHORA SE VE «" + (r["titulo"] as? String ?? "") + "» (" + (r["url"] as? String ?? "") + "): " + String(x.prefix(900))
                 }
                 VozNativa.shared.avisarMacro(Direcciones.texto(t))
@@ -139,7 +140,7 @@ final class Macro: ObservableObject {
       var c = e.closest('a[href],button,summary,[role=button],[role=link],[role=tab],[role=menuitem],[aria-expanded],[onclick]') || e;
       var t = String(c.getAttribute('aria-label') || c.innerText || c.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80);
       var h = '', a = c.closest('a[href]'); if (a) { try { h = new URL(a.getAttribute('href'), location.href).href; } catch (x) {} }
-      webkit.messageHandlers.almaToque.postMessage({ texto: t, enlace: h.slice(0, 300), url: location.href });
+      webkit.messageHandlers.almaToque.postMessage({ texto: t, enlace: h.length > 4000 ? '' : h, url: location.href });
     } catch (x) {}
   }, true);
 })();

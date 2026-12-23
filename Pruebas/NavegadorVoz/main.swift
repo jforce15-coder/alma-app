@@ -121,9 +121,15 @@ do {
     let ops = [menu[1], menu[2]]
     revisa(R.elegido(2, de: ops)?.id == "3", "el Hub dice 2: la segunda")
     revisa(R.elegido(0, de: ops) == nil && R.elegido(9, de: ops) == nil && R.elegido(-1, de: ops) == nil, "0 o un número raro: ninguna")
-    let h = R.paraHub([E(id: "x", rol: "enlace", nombre: String(repeating: "n", count: 200), ruta: "/r")])
+    let h = R.paraHub([E(id: "x", rol: "enlace", nombre: String(repeating: "n", count: 200), ruta: "/r")], direccion: { $0 }, texto: { $0 })
     revisa(h.count == 1 && h[0]["id"] == nil && (h[0]["n"] as? Int) == 1, "al Hub va el número, nunca el id de la página")
     revisa((h[0]["nombre"] as? String)?.count == 70, "el nombre va recortado")
+    // Se limpia antes de cortar: lo de después de la letra 80 también cuenta, y nunca va la ruta abierta de la pantalla.
+    let larga = "/" + String(repeating: "a", count: 90) + "?token=ab%31234"
+    var vio: [String] = []
+    let k = R.paraHub([E(id: "x", rol: "enlace", nombre: String(repeating: "n", count: 60) + " https://x.example/?token=ab1234", ruta: "/a?token=ab1234", camino: larga)],
+                      direccion: { vio.append($0); return $0.replacingOccurrences(of: "ab%31234", with: "X") }, texto: { vio.append($0); return $0.replacingOccurrences(of: "ab1234", with: "X") })
+    revisa(vio.contains(larga) && vio.contains { $0.hasSuffix("ab1234") } && !"\(k)".contains("ab1"), "la ruta y el nombre se limpian enteros, antes de cortarlos")
     revisa(R.buscador(menu)?.id == "5", "el buscador del sitio")
     revisa(R.buscador([menu[5]]) == nil, "un campo sensible no es buscador")
 }

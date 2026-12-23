@@ -261,10 +261,12 @@ jobs:
       - name: Probar que pide el sí antes de cambiar una cuenta y tapa los campos personales
         if: env.SUBIR != 'true'
         run: |
-          grep -q "if (cambiaCuenta(e, false)" Alma/ManosAlma.swift && grep -q "cambiaCuenta(e, !/" Alma/ManosAlma.swift \
-            || { echo "::error file=Alma/ManosAlma.swift::riesgo() pide el sí para guardar, actualizar, cambiar o confirmar (cambiaCuenta), también fuera de un formulario."; exit 1; }
-          grep -q "personal(e) ? ' = (' + tapada(e)" Alma/ManosAlma.swift && grep -q "out.valor = personal(e) ? tapada(e)" Alma/ManosAlma.swift && grep -q "l = personal(e) ? tapada(e) : l" Alma/ManosAlma.swift \
-            || { echo "::error file=Alma/ManosAlma.swift::Un teléfono o un correo escrito en un campo sale tapado (tapada), al leer y al escribir."; exit 1; }
+          grep -q "if (cambiaCuenta(e, false)" Alma/ManosAlma.swift && grep -q "cambiaCuenta(e, otra)" Alma/ManosAlma.swift && grep -q "if (!nombrado) return cerca && " Alma/ManosAlma.swift \
+            || { echo "::error file=Alma/ManosAlma.swift::riesgo() pide el sí en todo botón cerca de un campo editado o personal, y en lo que guarda o cambia una cuenta (cambiaCuenta)."; exit 1; }
+          grep -q "if (!esBuscador(e) || (f && !busqueda(f)) || otros)" Alma/ManosAlma.swift \
+            || { echo "::error file=Alma/ManosAlma.swift::Enter solo se da en un buscador reconocido (esBuscador)."; exit 1; }
+          grep -q "return JSON.stringify(tapar(o))" Alma/ManosAlma.swift && grep -q "out.valor = verValor(e, 60)" Alma/ManosAlma.swift \
+            || { echo "::error file=Alma/ManosAlma.swift::Todo lo que contestan las manos pasa por tapar: un teléfono o un correo escrito en un campo sale tapado."; exit 1; }
 
       # Navegación por voz (Juan, 17-dic-2026; Decisión 084 del Hub): el botón «Navega con la voz» en el lugar del obturador
       # de la Cámara y Alma lleva a donde se pidió (sin página, busca el sitio en la web y gana el oficial). Atajos sin modelo,

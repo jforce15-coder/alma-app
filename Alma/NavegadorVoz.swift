@@ -228,7 +228,7 @@ final class NavegadorVoz: NSObject, ObservableObject {
                 let filas = r["elementos"] as? [[String: Any]] ?? []
                 let els = filas.map { f in
                     R.Elemento(id: ManosAlma.texto(f["id"]), rol: f["rol"] as? String ?? "", nombre: f["nombre"] as? String ?? "",
-                               zona: f["zona"] as? String ?? "", ruta: f["ruta"] as? String ?? "",
+                               zona: f["zona"] as? String ?? "", ruta: f["ruta"] as? String ?? "", camino: f["camino"] as? String ?? "",
                                riesgo: f["riesgo"] as? Bool ?? false, sensible: f["sensible"] as? Bool ?? false,
                                y: (f["y"] as? NSNumber)?.doubleValue ?? -1, dominio: f["dominio"] as? String ?? "")
                 }
@@ -268,7 +268,8 @@ final class NavegadorVoz: NSObject, ObservableObject {
             if let e = ops.first { self.ir(e, dicho, reintento: reintento, enSitio: enSitio) } else { self.decir(R.fraseNinguna(dicho), .nada) }
         }
         let q = R.consulta(dicho)
-        let cuerpo: [String: Any] = ["pedido": q.isEmpty ? dicho : q, "titulo": String(titulo.prefix(120)), "opciones": R.paraHub(ops)]
+        let cuerpo: [String: Any] = ["pedido": q.isEmpty ? dicho : q, "titulo": String(Direcciones.texto(titulo).prefix(120)),
+                                     "opciones": R.paraHub(ops, direccion: Direcciones.limpia, texto: Direcciones.texto)]
         ModoCalle.shared.llamarHub(cuerpo, accion: "navVozElegir", timeout: R.esperaHub) { [weak self] j in
             guard let self, !hecho else { return }
             guard let j, j["error"] == nil, let n = (j["n"] as? NSNumber)?.intValue else { porPuntaje(); return }

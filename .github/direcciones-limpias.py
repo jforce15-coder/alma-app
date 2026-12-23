@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
 """Toda dirección que sale del aparato (al Hub o al modelo) pasa por Direcciones (Alma/DireccionReglas.swift).
 
-Cuenta, por archivo, las líneas que toman la dirección completa de una página (location.href, absoluteString o la de la
-pestaña) sin pasar por Direcciones. Una nueva falla aquí: si va al Hub o al modelo, pásala por Direcciones.limpia, .texto o
+Cuenta, por archivo, las líneas que toman la dirección completa de una página (location.href, absoluteString, la de la
+pestaña) o un pedazo (search, pathname, hash) sin pasar por Direcciones. Una nueva falla aquí: si va al Hub o al modelo, pásala por Direcciones.limpia, .texto o
 .salida; si de verdad se queda en el aparato, sube el número de ese archivo en LOCALES.  python3 -I .github/direcciones-limpias.py"""
 import glob, os, re, sys
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CRUDA = re.compile(r'\babsoluteString\b|\blocation\.href\b|\bdocument\.URL\b|\b(?:nav|tab|navegador|self|padre)\??\.direccion\b(?!\()')
+CRUDA = re.compile(r'\babsoluteString\b|\blocation\.href\b|\bdocument\.URL\b|\b(?:location|u|url|a|e|enlace)\.(?:search|pathname|hash)\b(?!\()|\b(?:nav|tab|navegador|self|padre)\??\.direccion\b(?!\()')
 # Las que se quedan en el aparato, o que salen por una puerta que ya limpia (PUERTAS).
 LOCALES = {
     'Alma/AlmaApp.swift': 1,
     'Alma/ContentView.swift': 13,
     'Alma/DormirReglas.swift': 1,
-    'Alma/EnfoqueReglas.swift': 5,
+    'Alma/EnfoqueReglas.swift': 8,
     'Alma/GiroVista.swift': 2,
     'Alma/InicioVivoReglas.swift': 1,
     'Alma/Macro.swift': 9,
-    'Alma/ManosAlma.swift': 13,
+    'Alma/ManosAlma.swift': 17,
     'Alma/Navegador.swift': 11,
     'Alma/NavegadorVoz.swift': 8,
     'Alma/NotifPush.swift': 2,
@@ -47,6 +47,11 @@ PUERTAS = [
     ('Alma/PanelAlma.swift', 'Direcciones.limpia(desde)'),
     ('Alma/Mejora.swift', '"url": Direcciones.limpia(url)'),
     ('Alma/Los4AyudaVista.swift', 'TarjetaLos4(url: Direcciones.limpia('),
+    ('Alma/NavegadorVoz.swift', 'R.paraHub(ops, direccion: Direcciones.limpia, texto: Direcciones.texto)'),
+    ('Alma/NavegadorVoz.swift', 'Direcciones.texto(titulo)'),
+    ('Alma/NavegadorVozReglas.swift', 'let r = direccion('),
+    ('Alma/LecturaPagina.swift', 'let r = Direcciones.salida(r)'),
+    ('Alma/Macro.swift', 'enlace: Direcciones.limpia('),
     ('Alma/Navegador.swift', 'jsVolvio(desde: Direcciones.limpia(desde)'),
 ]
 
