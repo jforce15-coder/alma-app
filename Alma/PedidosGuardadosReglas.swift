@@ -150,6 +150,47 @@ enum PedidosGuardadosReglas {
         default: return p.repetida ? .rendirse : .repetir
         }
     }
+    /// Terminó de decirla: desde ahora corre la espera (la primera vez que se avisa).
+    static func oida(_ p: Pregunta?, ahora: Date) -> Pregunta? {
+        guard var x = p, x.oida == nil else { return p }
+        x.oida = ahora
+        return x
+    }
+
+    // MARK: - Después del sí
+
+    enum TrasElSi: Equatable { case parar, deAcuerdo, van, nada }
+    /// El mismo sí dicho otra vez, en este rato.
+    static let mismoSi: TimeInterval = 12
+    /// Ya dijo que sí. `saliendo`: queda alguno con el sí o en camino. Un no claro para los que faltan mientras salen; uno dudoso,
+    /// solo recién dicho el sí. Solo un sí repetido es «De acuerdo».
+    static func trasElSi(dijo: String, claro: Bool, dudoso: Bool, saliendo: Bool, lleva: TimeInterval) -> TrasElSi {
+        guard saliendo else { return .nada }
+        if claro { return .parar }
+        guard lleva <= mismoSi, dijo != "otra" else { return .nada }
+        return dudoso ? .parar : dijo == "mandar" ? .deAcuerdo : .van
+    }
+    /// Les quita el sí a todos los de `yo`: lo que falta ya no sale, y lo que va en camino no se repite. `faltaban`: sin él.
+    static func parar(_ l: [Pedido], yo: String, enCamino: String?) -> (lista: [Pedido], faltaban: Int) {
+        let suyos = Set(mios(l, yo: yo).filter { $0.aprobado != nil }.map { $0.id })
+        return (l.map { suyos.contains($0.id) ? soltado($0) : $0 }, suyos.filter { $0 != enCamino }.count)
+    }
+    private static func soltado(_ p: Pedido) -> Pedido { var x = p; x.aprobado = nil; return x }
+    static func pare(faltaban: Int, salieron: Int) -> String {
+        let ya = salieron == 1 ? "uno ya había salido." : "\(salieron) ya habían salido."
+        if faltaban == 0 { return salieron == 0 ? siguenYa : salieron == 1 ? "Ya había salido; no quedaba nada por parar." : "Ya habían salido los \(salieron); no quedaba nada por parar." }
+        if salieron == 0 { return faltaban == 1 ? "Lo paré. No salió y sigue guardado." : "Los paré. No salió ninguno y siguen guardados." }
+        return (faltaban == 1 ? "Paré el que faltaba" : "Paré los que faltaban") + "; " + ya
+    }
+
+    /// El Hub no contestó (o sigue en eso): ¿se pregunta otra vez con el mismo id, y en cuántos segundos? nil: se suelta el sí y se
+    /// dice que pudo hacerse. Solo si el Hub conoce los ids (uno viejo lo haría dos veces) y el sí todavía va a valer entonces.
+    static func reintento(conoceIds: Bool, sigueEnEso: Bool, aprobado: Date?, intentos: Int, ahora: Date) -> TimeInterval? {
+        let espera: TimeInterval = sigueEnEso ? 30 : 10
+        guard conoceIds, intentos < 4, let a = aprobado, ahora.timeIntervalSince(a) + espera < vigenciaDelSi else { return nil }
+        return espera
+    }
+
     static func esperando(_ p: Pregunta?, ahora: Date) -> Bool {
         guard let p else { return false }
         return p.oida.map { ahora.timeIntervalSince($0) <= esperaRespuesta } ?? (ahora.timeIntervalSince(p.dicha) <= 60)
@@ -180,6 +221,7 @@ enum PedidosGuardadosReglas {
     static let repite = "¿Mando los guardados, sí o no?"
     static let sinSenal = "Todavía no hay señal. Siguen guardados."
     static let deAcuerdo = "De acuerdo."
+    static let van = "Van en camino. Si quieres que los pare, di: para."
     static let siguen = "Siguen guardados. Si quieres que los borre, di: bórralos."
     static let siguenYa = "Siguen guardados."
     static let paraBorrar = "Siguen guardados. Para borrarlos tienes que decir: bórralos."
@@ -220,8 +262,6 @@ enum PedidosGuardadosReglas {
         let h = (j["hablar"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), si = { (k: String) in (j[k] as? Bool) == true }
         return .hecho(h, si("incierto") ? .duda : si("borrador") || si("conversar") || h.hasSuffix("?") ? .espera : si("seguira") ? .sigue : .hecho)
     }
-    /// ¿Se repite solo? Únicamente con un Hub que ya demostró que conoce los ids: uno viejo lo haría dos veces.
-    static func reintentar(conoceIds: Bool, intentos: Int) -> Bool { conoceIds && intentos < 4 }
 
     struct Respuesta: Equatable { var texto: String; var hablar: String; var clase: Clase }
     /// Lo que se cuenta al terminar. "" si no hubo nada que contar. Alma los recibió: decir «mandé» sonaría a que ya salió un mensaje.

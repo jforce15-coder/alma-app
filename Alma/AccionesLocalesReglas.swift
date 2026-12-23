@@ -34,7 +34,7 @@ struct AccionesLocalesReglas {
 
     struct Datos: Codable {
         struct Regla: Codable { var accion: String; var frases: [String] }
-        struct Respuestas: Codable { var si, relleno, quizas, no, opciones, ruido: [String] }
+        struct Respuestas: Codable { var si, relleno, quizas, no, parar, opciones, ruido: [String] }
         struct Charla: Codable { var frases: [String]; var respuesta: String }
         var version: Int
         var quitar_antes: [String]
@@ -93,6 +93,15 @@ struct AccionesLocalesReglas {
         if !w.isEmpty, w.allSatisfy({ suenan.contains($0) || q.relleno.contains($0) || q.ruido.contains($0) }), w.contains(where: { suenan.contains($0) }) { return true }
         let t = pelar(crudo)
         return q.opciones.contains { Self.entera($0, t) != nil }
+    }
+
+    /// Ya dijo que sí y van saliendo: ¿esto los para? clara: «no», «espera», «cancela», «para»; dudosa: un no dentro de otra cosa.
+    enum Negativa: Equatable { case ninguna, dudosa, clara }
+    func negativa(_ dicho: String) -> Negativa {
+        let crudo = Self.normalizar(dicho), t = pelar(crudo), q = datos.respuestas, s = sobreGuardados(dicho)
+        if s == .dejar || s == .borrar || q.parar.contains(where: { Self.entera($0, crudo) != nil || Self.entera($0, t) != nil }) { return .clara }
+        guard s == .dudosa, crudo.split(separator: " ").contains(where: { q.no.contains(String($0)) }) else { return .ninguna }
+        return esSuelta(dicho) ? .clara : .dudosa
     }
 
     func sobreGuardados(_ dicho: String) -> SobreGuardados {

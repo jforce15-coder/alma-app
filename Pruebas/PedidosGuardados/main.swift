@@ -113,7 +113,35 @@ let casos: [([String: Any], P.Veredicto)] = [
     (["hablar": "¿Lo envío?"], .hecho("¿Lo envío?", .espera)), (["seguira": true], .hecho("x", .sigue)),
 ]
 revisa(casos.allSatisfy { clase($0.0) == $0.1 }, "hecho, en duda, esperando respuesta o en camino")
-revisa(!P.reintentar(conoceIds: false, intentos: 1) && P.reintentar(conoceIds: true, intentos: 1) && !P.reintentar(conoceIds: true, intentos: 4), "con un Hub que no conoce los ids no se repite solo")
+
+// Después del sí
+func tras(_ dijo: String, claro: Bool = false, dudoso: Bool = false, saliendo: Bool = true, lleva: TimeInterval = 5) -> P.TrasElSi {
+    P.trasElSi(dijo: dijo, claro: claro, dudoso: dudoso, saliendo: saliendo, lleva: lleva)
+}
+revisa(tras("mandar") == .deAcuerdo, "solo un sí repetido es «De acuerdo»")
+revisa(tras("dejar", claro: true) == .parar && tras("dudosa", claro: true, lleva: 60) == .parar && tras("otra", claro: true) == .parar, "un no, un espera o un para los para, mientras sigan saliendo")
+revisa(tras("dudosa", dudoso: true) == .parar && tras("dudosa", dudoso: true, lleva: 13) == .nada, "un no dudoso, solo recién dicho el sí")
+revisa(tras("dudosa") == .van && tras("otra") == .nada && tras("mandar", lleva: 13) == .nada, "un gracias no los para, y otra cosa se atiende normal")
+revisa(tras("dejar", claro: true, saliendo: false) == .nada, "si ya no sale ninguno, el no es para otra cosa")
+let vanTres = P.aprobar(sueltos, ids: ["a", "b", "c"], ahora: t0), quieto = P.parar(vanTres, yo: "", enCamino: "a")
+revisa(quieto.faltaban == 2 && quieto.lista.count == 3 && P.proximo(quieto.lista, yo: "", ahora: t0) == nil, "parar les quita el sí a todos y no borra ninguno")
+revisa(P.parar(P.aprobar(dos, ids: ["a", "b"], ahora: t0), yo: "ana@ejemplo.com", enCamino: nil).lista[1].aprobado == t0, "y no toca los de otra cuenta")
+revisa(P.pare(faltaban: 2, salieron: 1) == "Paré los que faltaban; uno ya había salido." && P.pare(faltaban: 1, salieron: 2) == "Paré el que faltaba; 2 ya habían salido.", "dice cuántos ya habían salido")
+revisa(P.pare(faltaban: 0, salieron: 1).hasPrefix("Ya había salido") && P.pare(faltaban: 2, salieron: 0) == "Los paré. No salió ninguno y siguen guardados.", "y si no quedaba nada, o no salió ninguno, también")
+
+// El Hub no contestó
+func otra(_ lleva: TimeInterval?, ids: Bool = true, enEso: Bool = false, n: Int = 1) -> TimeInterval? {
+    P.reintento(conoceIds: ids, sigueEnEso: enEso, aprobado: lleva.map { hace($0) }, intentos: n, ahora: t0)
+}
+revisa(otra(90) == 10, "tras 90 s sin respuesta reintenta a los 10 s, con el sí todavía vigente")
+revisa(P.vigente(P.aprobar([ped("a")], ids: ["a"], ahora: hace(100))[0], ahora: t0), "a los 100 s el sí todavía vale: ese reintento sale")
+revisa(otra(110) == nil && otra(nil) == nil, "si el sí no alcanza, o dijo que no, no se repite: se dice")
+revisa(otra(5, ids: false) == nil && otra(5, n: 4) == nil, "ni con un Hub que no conoce los ids, ni más de 3 veces")
+revisa(otra(0, enEso: true) == 30, "si el Hub sigue en eso, espera 30 s")
+
+// Cuándo terminó de decir la pregunta
+let sinOir = P.Pregunta(ids: ["a"], dicha: hace(30)), yaOida = P.oida(sinOir, ahora: hace(5))
+revisa(yaOida?.oida == hace(5) && P.oida(yaOida, ahora: t0)?.oida == hace(5) && P.oida(nil, ahora: t0) == nil, "la espera corre desde que la terminó de decir, una sola vez")
 
 // Lo que cuenta al terminar
 func rs(_ t: String, _ c: P.Clase, _ h: String = "x") -> P.Respuesta { P.Respuesta(texto: t, hablar: h, clase: c) }

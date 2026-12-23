@@ -23,9 +23,10 @@ final class PedidosGuardados {
     private var preguntado = false, mandando = false
     private var preguntadoEn = Date.distantPast, noAntes = Date.distantPast
     private weak var enAviso: UIAlertController?
-    /// La pregunta hablada que espera respuesta, y hasta cuándo un «sí» repetido es el mismo («Se los paso a Alma» · «sí, sí»).
+    /// La pregunta hablada que espera respuesta, cuándo dijo que sí hablando, y el pedido que salió y todavía no tiene respuesta.
     private var pregunta: R.Pregunta?
-    private var mismoSi = Date.distantPast
+    private var siDicho = Date.distantPast
+    private var enCamino: String?
     private var leidos: Set<String> = []          // ya se preguntaron en esta vuelta (de a 3)
     private var trasFallo: Set<String> = []       // ya se volvió a preguntar por ellos después de un fallo
     private var noEsMio = false                   // dijo que lo guardado sin sesión no es suyo
@@ -187,7 +188,7 @@ final class PedidosGuardados {
     }
 
     /// Terminó de decir la pregunta: desde ahora se espera el sí o el no.
-    func oida() { pregunta?.oida = Date() }
+    func oida() { pregunta = R.oida(pregunta, ahora: Date()) }
 
     /// Lo que contesta el teléfono, con o sin señal: el sí o el no a «¿Los mando?», y «¿qué guardaste?», «manda lo guardado» y
     /// «borra lo guardado» si hay algo. `sigue`: al terminar de decirlo se escucha la respuesta (y se llama `oida`).
@@ -202,9 +203,9 @@ final class PedidosGuardados {
             case .nada: break
             case .mandar:
                 guard Senal.shared.hayRed else { return (R.sinSenal, false) }
-                siMandar(p.ids)
+                siMandar(p.ids); siDicho = Date()
                 let faltan = l.filter { !leidos.contains($0.id) && !p.ids.contains($0.id) }
-                if faltan.isEmpty { mismoSi = Date().addingTimeInterval(12); return (R.voy, false) }
+                if faltan.isEmpty { return (R.voy, false) }
                 return (R.voy + " " + preguntar(R.proximaTanda(faltan), quedan: faltan.count, mas: true), true)
             case .dejar:
                 if p.borrar { return (R.siguenYa, false) }
@@ -223,7 +224,13 @@ final class PedidosGuardados {
             case .rendirse: return (R.siguenYa, false)
             }
         }
-        if Date() < mismoSi, dijo != "otra" { return (R.deAcuerdo, false) }
+        let no = r.negativa(t), saliendo = mandando || l.contains { R.vigente($0, ahora: Date()) }
+        switch R.trasElSi(dijo: dijo, claro: no == .clara, dudoso: no == .dudosa, saliendo: saliendo, lleva: Date().timeIntervalSince(siDicho)) {
+        case .parar: return (parar(), false)
+        case .deAcuerdo: return (R.deAcuerdo, false)
+        case .van: return (R.van, false)
+        case .nada: break
+        }
         guard !l.isEmpty, case .hacer(let a) = r.entender(t) else { return nil }
         switch a {
         case .queGuarde: return (R.queGuarde(l, ahora: Date(), .current), false)
@@ -255,6 +262,17 @@ final class PedidosGuardados {
         mandar()
     }
 
+    /// «No», «espera», «para» cuando ya van saliendo: lo que falta no sale y sigue guardado; se dice cuántos ya habían salido.
+    private func parar() -> String {
+        let salieron = respuestas.count + sinRespuesta + (enCamino == nil ? 0 : 1)
+        let x = R.parar(lista, yo: yo, enCamino: enCamino)
+        trasFallo.formUnion(mios.map { $0.id })   // acaba de decir que no: no se le vuelve a preguntar enseguida
+        yaPregunte(); siDicho = .distantPast
+        if !escribir(x.lista) { lista = x.lista }
+        if !mandando { enCamino = nil }
+        return R.pare(faltaban: x.faltaban, salieron: salieron)
+    }
+
     /// Uno por uno, solo los que tienen el sí. Lo que conteste Alma queda también en el Chat con Alma (lo guarda el Hub).
     private func mandar() {
         guard !mandando, Senal.shared.hayRed, cargar() else { return }
@@ -263,7 +281,7 @@ final class PedidosGuardados {
         guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else {
             sinSesion = true; fallo(p); mandar(); return
         }
-        mandando = true
+        mandando = true; enCamino = p.id
         let tanda = Set(lista.filter { R.vigente($0, ahora: Date()) }.map { $0.id })
         var b = RespaldoReglas.pedido(token: token, sesion: sesion, texto: p.texto, pedidoId: p.id)
         for (k, v) in R.campos(p, ahora: Date(), .current) { b[k] = v }
@@ -281,6 +299,7 @@ final class PedidosGuardados {
         guard !v.isEmpty else { return }
         let l = v.reduce(lista) { R.soltar($0, id: $1) }
         if !escribir(l) { lista = l }
+        if let c = enCamino, v.contains(c) { enCamino = nil }
         otraVez()
     }
 
@@ -292,21 +311,30 @@ final class PedidosGuardados {
         if v != .nada { let l = R.renovar(lista, ids: tanda, ahora: Date()); if !escribir(l) { lista = l } }
         switch v {
         case .hecho(let h, let c):
+            enCamino = nil
             if borrar([p.id]) == 0 { lista = R.quitar(lista, ids: [p.id]) }   // no se pudo escribir: aquí ya no sale otra vez, y el Hub conoce su id
             respuestas.append(R.Respuesta(texto: p.texto, hablar: h, clase: c)); mandar()
         case .falla(let e): if e == "session" { sinSesion = true }; fallo(p); mandar()
         case .enCurso, .nada:   // el mismo id otra vez en un rato: si ya se hizo, el Hub contesta lo mismo
             intentos[p.id, default: 0] += 1
-            // Un Hub que no conoce los ids lo haría dos veces: no se repite solo. Pierde el sí, y se dice que pudo hacerse.
-            guard R.reintentar(conoceIds: conoceIds, intentos: intentos[p.id, default: 0]) else { fallo(p, perdido: true); mandar(); return }
+            guard let en = R.reintento(conoceIds: conoceIds, sigueEnEso: v == .enCurso, aprobado: siDe(p), intentos: intentos[p.id, default: 0], ahora: Date()) else { fallo(p, perdido: true); mandar(); return }
             guard Senal.shared.hayRed else { return }   // al volver la señal sigue (hayRed), si el sí todavía vale
             mandando = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.mandando = false; self?.mandar() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + en) { [weak self] in
+                guard let self else { return }
+                self.mandando = false
+                if self.siDe(p) == nil { self.fallo(p, perdido: true) }   // dijo que no mientras tanto: ya había salido, no se repite
+                self.mandar()
+            }
         }
     }
 
+    /// El sí que tiene ahora (la copia que salió pudo quedar vieja).
+    private func siDe(_ p: R.Pedido) -> Date? { lista.first { $0.id == p.id }?.aprobado }
+
     /// Pierde el sí, nunca el pedido.
     private func fallo(_ p: R.Pedido, perdido: Bool = false) {
+        enCamino = nil
         if perdido { sinRespuesta += 1 } else { fallaron += 1 }
         let l = R.soltar(lista, id: p.id).map { x -> R.Pedido in var y = x; if perdido, y.id == p.id, y.intentado == nil { y.intentado = Date() }; return y }
         if !escribir(l) { lista = l }   // en memoria igual: si no, se repetiría sin fin
@@ -317,9 +345,9 @@ final class PedidosGuardados {
     private func terminar() {
         let f = R.resumen(respuestas, fallaron: fallaron, sinRespuesta: sinRespuesta, sesion: sinSesion)
         respuestas = []; fallaron = 0; sinRespuesta = 0; sinSesion = false
+        siDicho = .distantPast   // si lo que cuenta es una pregunta de Alma, el próximo «sí» es para ella
         guard !f.isEmpty else { return }
         VozNativa.shared.anotar("Pedidos guardados: terminé de mandarlos; quedan \(lista.count)")
-        mismoSi = .distantPast   // si lo que cuenta es una pregunta de Alma, el próximo «sí» es para ella
         if !esperaSiONo, contar?(f) == true { return }   // con otra tanda en el aire, no se mezcla: va como notificación
         Notificaciones.shared.mostrar(id: "alma.guardados.\(Int(Date().timeIntervalSince1970))", texto: f, titulo: "Alma")
     }

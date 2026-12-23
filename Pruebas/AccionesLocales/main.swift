@@ -168,6 +168,13 @@ revisa(r.entender("   ") == .guardar && r.entender("") == .guardar, "vacío: no 
 
 // MARK: - «¿Los mando?»
 
+// Ya van saliendo: qué los para
+let paran: [(String, R.Negativa)] = [
+    ("No", .clara), ("Espera", .clara), ("Cancela", .clara), ("No, espera", .clara), ("Para", .clara), ("Páralos", .clara), ("Stop", .clara), ("Mejor no", .clara), ("Ya no los mandes", .clara), ("Bórralos", .clara),
+    ("No, dile que mejor mañana", .dudosa), ("Sí, sí", .ninguna), ("Sí", .ninguna), ("Gracias", .ninguna), ("¿Qué hora es?", .ninguna), ("Para la música", .ninguna), ("Pon un temporizador para la pasta", .ninguna),
+]
+for (f, q) in paran { let g = r.negativa(f); revisa(g == q, "«\(f)» → \(q)" + (g == q ? "" : ", salió \(g)")) }
+
 let sobre: [(String, String)] = [
     ("Sí", "mandar"), ("Sí, claro", "mandar"), ("Sí, dale", "mandar"), ("Claro, mándalos", "mandar"), ("Sí, por favor, mándalos", "mandar"), ("Bueno, sí", "mandar"), ("Ok, sí", "mandar"), ("Hazlo", "mandar"),
     ("Sí, por favor", "mandar"), ("Claro que sí", "mandar"), ("Sí, mándalos todos ya", "mandar"), ("Eh, sí", "mandar"), ("Por supuesto que sí", "mandar"), ("Yes, send them", "mandar"), ("Sim", "mandar"), ("Pode mandar", "mandar"),
