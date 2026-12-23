@@ -471,4 +471,17 @@ enum LlamadaContinua {
         let resto = palabras.filter { !["hola", "juan", "oye", "alma", "aqui", "estoy", "eh", "mm", "este"].contains($0) }
         return resto.isEmpty && (palabras.contains("hola") || palabras.contains("juan")) && texto.contains("?")
     }
+
+    // MARK: - Los pasos salen a media llamada (guardia 16-dic-2026, Hub #1526 parte 4)
+
+    /// Cada cuánto salen los pasos al Hub con la llamada abierta (cada vuelta es una llamada al Apps Script).
+    static let pasosEnLlamadaCada: TimeInterval = 20
+    /// ¿Mandar ya los pasos nuevos al Hub? Una llamada se cortó a los 36 s y el Hub no supo nada: los pasos solo salían con
+    /// vozAvisos, que no pregunta a media llamada, y la app se cerró antes de colgar. Ahora salen al conectar y con cada aviso
+    /// de la guía (`forzar`, con 3 s de respiro para no repetir) y cada 20 s. Solo con la llamada abierta.
+    static func mandarPasosEnLlamada(hablando: Bool, ultimoEnvio: Date, ahora: Date, forzar: Bool) -> Bool {
+        guard hablando else { return false }
+        let pasado = ahora.timeIntervalSince(ultimoEnvio)
+        return forzar ? pasado > 3 : pasado >= pasosEnLlamadaCada
+    }
 }

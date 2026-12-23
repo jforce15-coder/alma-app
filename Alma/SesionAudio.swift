@@ -70,7 +70,12 @@ enum SesionAudio {
     }
 
     /// Suelta el audio SIEMPRE avisando a las otras apps: es lo que hace que Spotify siga y que iOS les devuelva el volumen.
+    /// Con una llamada de Alma andando solo la llamada suelta (guardia 16-dic-2026, Hub #1526 parte 4): SesionAudioReglas.puedeSoltar.
     static func soltar(_ quien: Quien) {
+        let e = VozNativa.shared.estado
+        guard SesionAudioReglas.puedeSoltar(quien, llamadaAlma: e == .hablando || e == .conectando) else {
+            anotar(quien.texto + " quiso soltar el audio a media llamada: no lo suelto"); return
+        }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         activa = false
     }

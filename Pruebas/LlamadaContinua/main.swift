@@ -433,5 +433,14 @@ let trabada = SuenoCalle.Momentos(conectada: t0, finVozAlma: t0.addingTimeInterv
                                   sonido: .distantPast, herramientaDesde: t0.addingTimeInterval(10), finHerramienta: t0.addingTimeInterval(10))
 revisa(decideEncargo(trabada, a: 110, encargo: true) == .tope, "una herramienta trabada sigue cerrando")
 
+// Los pasos salen a media llamada (guardia 16-dic-2026, Hub #1526 parte 4): si la app se cierra, el Hub ya tiene el rastro.
+let p0 = Date(timeIntervalSince1970: 1_000_000)
+revisa(!C.mandarPasosEnLlamada(hablando: false, ultimoEnvio: .distantPast, ahora: p0, forzar: true), "sin llamada no salen pasos a media llamada")
+revisa(C.mandarPasosEnLlamada(hablando: true, ultimoEnvio: .distantPast, ahora: p0, forzar: true), "al conectar salen los pasos")
+revisa(!C.mandarPasosEnLlamada(hablando: true, ultimoEnvio: p0, ahora: p0.addingTimeInterval(19), forzar: false), "a los 19 s todavía no")
+revisa(C.mandarPasosEnLlamada(hablando: true, ultimoEnvio: p0, ahora: p0.addingTimeInterval(20), forzar: false), "a los 20 s salen")
+revisa(!C.mandarPasosEnLlamada(hablando: true, ultimoEnvio: p0, ahora: p0.addingTimeInterval(2), forzar: true), "un aviso de la guía a los 2 s del último envío espera")
+revisa(C.mandarPasosEnLlamada(hablando: true, ultimoEnvio: p0, ahora: p0.addingTimeInterval(4), forzar: true), "un aviso de la guía a los 4 s sale ya")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

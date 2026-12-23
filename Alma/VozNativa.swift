@@ -708,6 +708,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         guard estado == .hablando else { return }
         paso("La guía le avisa a Alma un paso del GPS")
         mandar(["type": "contextual_update", "text": t])
+        mandarPasosEnLlamada(forzar: true)
     }
     /// La Macro (Macro.swift): lo que Juan toca mientras le enseña el recorrido a Alma, como contexto (solo con la llamada abierta).
     func avisarMacro(_ t: String) {
@@ -1844,9 +1845,23 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             let ev = j["conversation_initiation_metadata_event"] as? [String: Any] ?? [:]
             if let f = ev["agent_output_audio_format"] as? String, f.hasPrefix("pcm_"), let hz = Double(f.dropFirst(4)), hz != formatoSalida.sampleRate,
                let nuevo = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: hz, channels: 1, interleaved: false) {
-                formatoSalida = nuevo; player.stop(); engine.disconnectNodeOutput(player); engine.connect(player, to: engine.mainMixerNode, format: nuevo); if engine.isRunning { player.play() }
+                // Guardia 16-dic-2026 (Hub #1526 parte 4): reconectar con la salida en 0 Hz, o un connect que falla, es una
+                // excepción ObjC que cierra la app. Se intenta solo con la salida viva y atrapando la excepción; formatoSalida
+                // cambia SOLO si conectó, así el reproductor y los trozos de voz siempre coinciden (scheduleBuffer con otro
+                // formato también cierra la app). Si no se pudo, la voz suena a otra velocidad, pero la llamada sigue.
+                let fOut = engine.outputNode.outputFormat(forBus: 0)
+                var m: NSString?
+                if AudioLlamadaReglas.cambiarFormatoSalida(salidaHz: fOut.sampleRate, canales: fOut.channelCount),
+                   AlmaIntentar({ self.player.stop(); self.engine.disconnectNodeOutput(self.player); self.engine.connect(self.player, to: self.engine.mainMixerNode, format: nuevo) }, &m) {
+                    formatoSalida = nuevo
+                } else {
+                    paso("No pude cambiar la voz a \(Int(hz)) Hz (" + ((m as String?) ?? "la salida está en 0 Hz") + "): sigue a \(Int(formatoSalida.sampleRate)) Hz")
+                    _ = AlmaIntentar({ self.engine.connect(self.player, to: self.engine.mainMixerNode, format: self.formatoSalida) }, &m)
+                }
+                if engine.isRunning { player.play() }
             }
             estado = .hablando; conectadaDesde = Date(); vozEnPausa = 0
+            mandarPasosEnLlamada(forzar: true)   // el inicio de la llamada ya queda en el Hub (Hub #1526 parte 4)
             asegurarSalida("Al conectar")
             vigilar()
             if minimizada { mandar(["type": "contextual_update", "text": MinimizadaReglas.notaEntra]) }   // se reabrió minimizada: Alma lo sabe otra vez
@@ -2530,6 +2545,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 // La última señal de vida: si la app se cierra a media llamada, al volver a abrir se sabe dónde iba.
                 let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
                 UserDefaults.standard.set(f.string(from: Date()) + MemoriaApp.texto + String(format: " · %.0f s conectada", Date().timeIntervalSince(self.conectadaDesde)) + self.corteNota(), forKey: "voz_latido")
+                self.mandarPasosEnLlamada()   // y la misma señal llega al Hub cada 20 s (Hub #1526 parte 4)
             }
         }
     }
@@ -3332,6 +3348,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         pasosYa = Date()
         buscarAvisos { if tarea != .invalid { UIApplication.shared.endBackgroundTask(tarea); tarea = .invalid } }
     }
+    private var pasosEnLlamada = Date.distantPast   // el último envío de pasos a media llamada
     func mandarPasosYa() {
         guard Date().timeIntervalSince(pasosYa) > 5 else { return }
         pasosYa = Date(); buscarAvisos()
@@ -3359,8 +3376,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                                      "abre": !enLlamadaAlma && ModoCalle.shared.puedeAbrir(hablado: hablado)]
         // Diagnóstico del anillo (Juan, 16-nov-2026): los pasos nuevos de la voz van al Hub (ALMA_ANILLO, origen «app»), sin
         // datos personales (PasosAnillo). Se marcan enviados solo si el Hub contestó.
-        let ud = UserDefaults.standard
-        let nuevos = PasosAnillo.nuevos(ud.stringArray(forKey: "voz_pasos_hub") ?? ud.stringArray(forKey: "voz_pasos") ?? [], ultimoEnviado: ud.string(forKey: "voz_pasos_enviado"))
+        let nuevos = pasosNuevos()
         if !nuevos.isEmpty { cuerpo["pasos"] = PasosAnillo.limpiar(nuevos); cuerpo["anillo"] = modoAnillo }
         // Notificaciones push (Ticket #28): si su push está listo y si se va a dormir (el Hub manda por push solo así).
         // En segundo plano sin nada que la mantenga despierta, cada pregunta dice «duerme»: iOS la suspende enseguida.
@@ -3371,8 +3387,38 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         r.httpBody = try? JSONSerialization.data(withJSONObject: cuerpo)
         URLSession.shared.dataTask(with: r) { [weak self] data, _, _ in
             guard let d = data, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], (j["ok"] as? Bool) == true else { DispatchQueue.main.async { listo?() }; return }
-            if let u = nuevos.last { ud.set(u, forKey: "voz_pasos_enviado") }
+            VozNativa.marcarPasosEnviados(nuevos)
             DispatchQueue.main.async { self?.novedades(j); listo?() }
+        }.resume()
+    }
+
+    /// Los pasos de la voz que el Hub todavía no tiene (una sola forma de leerlos y marcarlos: vozAvisos y a media llamada).
+    private func pasosNuevos() -> [String] {
+        let ud = UserDefaults.standard
+        return PasosAnillo.nuevos(ud.stringArray(forKey: "voz_pasos_hub") ?? ud.stringArray(forKey: "voz_pasos") ?? [], ultimoEnviado: ud.string(forKey: "voz_pasos_enviado"))
+    }
+    /// Se marcan enviados solo si el Hub contestó.
+    private static func marcarPasosEnviados(_ nuevos: [String]) {
+        if let u = nuevos.last { UserDefaults.standard.set(u, forKey: "voz_pasos_enviado") }
+    }
+
+    /// Los pasos salen a media llamada (guardia 16-dic-2026, Hub #1526 parte 4): la llamada se cortó a los 36 s, la app se
+    /// cerró y el Hub no supo nada, porque los pasos solo salían con vozAvisos, que a media llamada no pregunta. Ahora salen
+    /// al conectar, con cada aviso de la guía y cada 20 s (LlamadaContinua.mandarPasosEnLlamada), con «solo_pasos»: el Hub
+    /// guarda los pasos y no se lleva la cola de avisos (esos se siguen entregando al colgar). Sin datos personales (PasosAnillo).
+    func mandarPasosEnLlamada(forzar: Bool = false) {
+        guard LlamadaContinua.mandarPasosEnLlamada(hablando: estado == .hablando, ultimoEnvio: pasosEnLlamada, ahora: Date(), forzar: forzar),
+              let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else { return }
+        let nuevos = pasosNuevos()
+        guard !nuevos.isEmpty else { return }
+        pasosEnLlamada = Date()
+        var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 15
+        let cuerpo: [String: Any] = ["hub": 1, "action": "vozAvisos", "token": token, "session": sesion,
+                                     "solo_pasos": true, "pasos": PasosAnillo.limpiar(nuevos), "anillo": modoAnillo]
+        r.httpBody = try? JSONSerialization.data(withJSONObject: cuerpo)
+        URLSession.shared.dataTask(with: r) { data, _, _ in
+            guard let d = data, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], (j["ok"] as? Bool) == true else { return }
+            VozNativa.marcarPasosEnviados(nuevos)
         }.resume()
     }
 
