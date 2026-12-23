@@ -42,6 +42,14 @@ enum PedidosGuardadosReglas {
         return .si(l + [n])
     }
 
+    /// Siguió hablando mientras Alma decía «Lo guardé»: el mismo pedido, con el texto completo (JuntaVozReglas.unir). nil: ya no
+    /// está, ya tiene el sí, ya había salido o no cabe; entonces lo nuevo se guarda aparte.
+    static func completar(_ l: [Pedido], id: String, texto: String) -> [Pedido]? {
+        guard texto.count <= maxTexto, let i = l.firstIndex(where: { $0.id == id }), l[i].aprobado == nil, l[i].intentado == nil else { return nil }
+        var r = l; r[i].texto = texto
+        return r
+    }
+
     /// Lo que guardaba la app de antes ({ texto, cuando } en las preferencias). El id sale de su contenido: si la mudanza se
     /// corta a la mitad y se repite, no quedan dos.
     struct Viejo: Codable { let texto: String; let cuando: Date }

@@ -826,8 +826,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// Lo que escribes en el chat de la roca, durante la conversación.
     func escribir(_ t: String) {
         guard estado == .hablando, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        turnoPersona.dijoPersona(t, ahora: Date())
         mandar(["type": "user_message", "text": t])
     }
+    /// Lo último que dijo la persona en la llamada: abrir_app y correr_atajo solo corren si ella lo pidió (AbrirAppReglas.loPidio).
+    private var turnoPersona = AbrirAppReglas.Turno()
     private var enChat = false
     /// Micrófono en pausa (el botón o un toque del anillo): solo deja de mandar tu voz. La de Alma sigue sonando, como en la
     /// web (Juan, 16-nov-2026: «todo el audio previo estaba en mute»; antes el mudo también la dejaba en volumen 0).
@@ -1909,7 +1912,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             // Hub #679: «Alma, pásame con Maricarmen» dicho al Modo calle o al inicio con escucha llega aquí como el primer
             // mensaje (no como lo que oyó ElevenLabs): se pasa con ella ya, sin mandárselo a Alma.
             if let t = textoInicial, local?.modo != .maricarmen, puedeMaricarmen, !cambiando, MaricarmenReglas.pideIr(t) { textoInicial = nil; pasarAMaricarmen(); return }
-            if let t = textoInicial, !t.isEmpty { mandar(["type": "user_message", "text": t]) }; textoInicial = nil
+            if let t = textoInicial, !t.isEmpty { turnoPersona.dijoPersona(t, ahora: Date()); mandar(["type": "user_message", "text": t]) }; textoInicial = nil
             if let v = vistaPendiente { vistaPendiente = nil; mandar(["type": "contextual_update", "text": v]) }   // la captura llegó mientras conectaba
             infoBloqueo("Te escucho · dos toques para pausar")
             if modoTexto != .conVoz { mandar(["type": "contextual_update", "text": SoloTextoReglas.aviso(modoTexto)]) }   // en solo texto o en silencio (empezó así o se reabrió): Alma lo sabe
@@ -2039,7 +2042,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             sinVozPregunta = false; textoAlmaCoro = Date()
             if minimizada { _ = ajustarOtras() }   // Alma va a hablar: el video baja antes de su voz (MinimizadaReglas)
             if let t = ev["agent_response"] as? String {
-                emitir(["tipo": "alma", "texto": t]); linea(true, t); Companero.shared.sub(alma: true, t)   // modo compañero (Hub #607)
+                turnoPersona.dijoAlma(t); emitir(["tipo": "alma", "texto": t]); linea(true, t); Companero.shared.sub(alma: true, t)   // modo compañero (Hub #607)
                 if respuestaDeAviso { respuestaDeAviso = false } else { pedirTarjetaTurno(t) }   // la tarjeta del turno (Hub tarjetaturno.js); no la de un aviso de la app
             }
             // Despedida única (Juan, 19-nov-2026): si Alma se despidió en una llamada normal y nadie habla en unos segundos, la app cuelga.
@@ -2051,6 +2054,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             let ev = j["user_transcription_event"] as? [String: Any] ?? [:]
             // El aviso que la app le pasó a Alma (decirEnLlamada) no es un turno de Juan: ni chat, ni tarjeta, ni «Juan espera».
             if let t = ev["user_transcript"] as? String, MomentoAviso.esAvisoDeLaApp(t) { break }
+            if let t = ev["user_transcript"] as? String { turnoPersona.dijoPersona(t, ahora: Date()) }
             if cambiando, agente == .alma, let t = ev["user_transcript"] as? String, AgenteVoz.dichoAlCambiar([t]) != nil {   // Hub #1543
                 dichoEnCambio.append(t); callarEnCambio = true
                 paso("Hablaste mientras cambiaba a Claudio: se lo paso a él")
@@ -2091,6 +2095,13 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if v >= 0.6 { sonidoCalle = Date() }
         default: break
         }
+    }
+
+    /// Corre `hacer` cuando el micrófono deja de oír a la persona (callada: ya), con lo último que dijo. Si la llamada cambió, no corre.
+    private func cuandoCalle(_ llamada: Date, desde: Date = Date(), _ hacer: @escaping (AbrirAppReglas.Turno) -> Void) {
+        guard inicioLlamada == llamada else { return }
+        guard JuntaVozReglas.sigueHablando(sinVoz: ultimaVozJuanMic.map { Date().timeIntervalSince($0) }, lleva: Date().timeIntervalSince(desde)) else { hacer(turnoPersona); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.cuandoCalle(llamada, desde: desde, hacer) }
     }
 
     /// Herramientas del lado de la app (client tools de ElevenLabs). mostrar_en_chat: abre el chat con lo que Alma
@@ -2163,7 +2174,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             }
             return
         }
-        if ManosAlma.herramientas.contains(nombre) || nombre == "correr_atajo" || nombre == "abrir_apple_pay" {
+        if ManosAlma.herramientas.contains(nombre) || nombre == "correr_atajo" || nombre == "abrir_app" || nombre == "abrir_apple_pay" {
             herramienta = true; paso("Alma usa " + nombre)
             let llamada = inicioLlamada
             let contestar: (String, Bool) -> Void = { [weak self] res, error in
@@ -2171,7 +2182,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 self.herramienta = false; self.ultimaActividad = Date()
                 self.mandar(["type": "client_tool_result", "tool_call_id": id, "result": res, "is_error": error])
             }
-            if nombre == "correr_atajo" { AtajosPermitidos.correr(ManosAlma.texto(p["nombre"]), contestar) }
+            // Las dos sacan de Alma: si la persona todavía habla, esperan a que calle (JuntaVozReglas.sigueHablando, 2 s como mucho).
+            if nombre == "correr_atajo" { cuandoCalle(llamada) { turnoPersona in AbrirApp.shared.herramientaAtajo(ManosAlma.texto(p["nombre"]), turno: turnoPersona, contestar) } }
+            else if nombre == "abrir_app" { cuandoCalle(llamada) { turnoPersona in AbrirApp.shared.herramienta(ManosAlma.texto(p["app"]), turno: turnoPersona, contestar) } }   // la misma lista que la voz local
             else if nombre == "abrir_apple_pay" { ApplePay.abrir(contestar) }   // Hub #662: Wallet o su atajo de Apple Pay
             else { ManosAlma.shared.correr(nombre, p, contestar) }
             return
@@ -3317,6 +3330,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let f = frase.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !f.isEmpty, llamadaConAlma, silencioParaAviso else { return false }
         mandar(["type": "contextual_update", "text": MomentoAviso.contextoEnLlamada(texto)])
+        turnoPersona.olvidar()   // el turno que sigue es del aviso, no de la persona
         mandar(["type": "user_message", "text": MomentoAviso.mensajeEnLlamada(f)])
         respuestaDeAviso = true; ultimaActividad = Date(); avisoEnLlamadaEn = Date()
         if minimizada { ajustarOtras() }   // Alma va a decir el aviso: el video baja antes (MinimizadaReglas)

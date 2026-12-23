@@ -96,11 +96,12 @@ enum RespaldoReglas {
     /// pedidoId: el id único del pedido. Si la respuesta no vuelve y se guarda, sale otra vez con el mismo id y el Hub no lo hace
     /// dos veces (apps-script/pedidounavez.js).
     /// yaRapida: el Hub chico ya probó el modelo rápido con este pedido (Hub vozchico.js): la secretaria no lo repite.
-    static func pedido(token: String, sesion: String, texto: String, alter: String? = nil, vozMaricarmen: Bool = false, yaRapida: String = "", pedidoId: String = "") -> [String: Any] {
+    static func pedido(token: String, sesion: String, texto: String, alter: String? = nil, vozMaricarmen: Bool = false, yaRapida: String = "", pedidoId: String = "", guardado: Bool = false) -> [String: Any] {
         var b: [String: Any] = ["hub": 1, "action": "calle", "app": "alma", "token": token, "session": sesion, "canal": "calle", "sin_audio": true,
                                 "texto": String(texto.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1500))]
         if let a = alter, !a.isEmpty { b["alter"] = a; if vozMaricarmen { b["voz_maricarmen"] = "a_proposito" } }   // = MaricarmenReglas.pedirVozElevenLabs (RespaldoReglas se prueba sola)
         if !pedidoId.isEmpty { b["pedido_id"] = pedidoId }
+        if guardado { b["guardado"] = true }   // el Hub no confirma ni le envía nada a nadie (Decisión 175 del Hub)
         if !yaRapida.isEmpty { b["ya_rapida"] = String(yaRapida.prefix(60)) }
         return b
     }
