@@ -1378,7 +1378,7 @@ jobs:
           import re, sys
           s = open('Alma/SesionAgente.swift', encoding='utf-8').read()
           i, j, k, l = (s.find(x) for x in ('Usadas().apartar(permiso.aut)', 'self.liberada = nil\n            self.conTarjeta = true', 'self.js("tarjeta_llenar"', 'willResignActiveNotification'))
-          if not (0 < i < j < k) or l < 0 or s.count('js("tarjeta_llenar"') != 1:
+          if not (0 < i < j < k) or l < 0 or '} else {   // pudo quedar escrita' not in s[k:k + 900] or 'TarjetaReglas.trasLlenar(r2, local: ' not in s[k:k + 1300] or s.count('js("tarjeta_llenar"') != 1:
               print('::error file=Alma/SesionAgente.swift::antes de escribir la tarjeta se aparta su autorización y se marca la pestaña, y la página se tapa al salir de la app'); sys.exit(1)
           PY
           grep -q 'TarjetaReglas.salida(r)' Alma/SesionAgente.swift && grep -q 'llenarTarjeta(' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::el paso tarjeta lo llena llenarTarjeta y solo devuelve TarjetaReglas.salida (nunca la tarjeta)"; exit 1; }

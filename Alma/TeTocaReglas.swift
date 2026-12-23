@@ -39,6 +39,8 @@ enum TeTocaReglas {
         /// pagarla con el sí de Juan («Aprobar compra», Hub Decisión 071).
         var compra: String? = nil
         var conTarjeta = false
+        /// Con la pausa «pago»: la tarjeta del teléfono quedó a medias (Hub sesVista_ pausa.medias).
+        var medias = false
     }
 
     struct Aviso: Equatable {
@@ -51,6 +53,8 @@ enum TeTocaReglas {
         var tarjeta = false
         /// La tarjeta del teléfono ya quedó puesta (Hub Decisión 071): Juan ve el total, toca Pagar y después «Listo, sigue».
         var puesta = false
+        /// Quedó a medias: la página no tomó algún dato o no contestó.
+        var medias = false
         /// El mismo aviso (para no repetirlo): el agente, qué necesita y dónde.
         var clave: String { rol + "|" + que.rawValue + "|" + sitio }
         private var donde: String { sitio.isEmpty ? "la página" : sitio }
@@ -61,6 +65,7 @@ enum TeTocaReglas {
             switch que {
             case .permiso: return detalle.isEmpty ? "¿Le das permiso?" : "¿Le das permiso? " + detalle
             case .safari: return "Espera el Safari"
+            case .pago where puesta && medias: return "Revisa tu tarjeta en " + donde + ": faltó algún dato"
             case .pago where puesta: return "Tu tarjeta ya está puesta: mira el total y toca Pagar en " + donde
             case .pago where tarjeta: return "Aprobar compra" + (detalle.isEmpty ? "" : ": " + detalle)
             default: return EnfoqueReglas.frase(EnfoqueReglas.Motivo(rawValue: que.rawValue) ?? .clave, sitio: sitio)
@@ -94,7 +99,7 @@ enum TeTocaReglas {
         let base = Aviso(rol: a.rol, nombre: a.nombre, que: .clave, sitio: a.sitio)
         if a.estado == "durmiendo", a.espera == "pago" { var x = base; x.que = .pago; x.tarjeta = a.conTarjeta; x.detalle = a.compra ?? ""; return x }
         if let p = a.pide, activos.contains(a.estado) { var x = base; x.que = .permiso; x.detalle = p; return x }
-        if let q = motivo(a.pausa) { var x = base; x.que = q; x.puesta = q == .pago; return x }
+        if let q = motivo(a.pausa) { var x = base; x.que = q; x.puesta = q == .pago; x.medias = x.puesta && a.medias; return x }
         if let q = motivo(a.privadaLocal), activos.contains(a.estado) { var x = base; x.que = q; return x }
         if a.esperaSafari, a.estado == "durmiendo" { var x = base; x.que = .safari; return x }
         return nil

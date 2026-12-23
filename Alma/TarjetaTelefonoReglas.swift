@@ -192,10 +192,11 @@ enum TarjetaTelefonoReglas {
             enCamino = true
             return m
         }
-        /// La respuesta. true: mientras tanto cambió y hay que mandar otra vez. Si falló, lo elegido se queda a la vista.
+        /// La respuesta. true: mientras tanto cambió y hay que mandar otra vez. Si falló, lo elegido se queda a la vista y no se
+        /// sabe qué tiene el Hub (pudo guardarlo sin que llegara la respuesta): el siguiente guardado sale siempre.
         mutating func contesto(_ m: Montos?, mandado: Montos) -> Bool {
             enCamino = false
-            guard let m else { fallo = true; return false }
+            guard let m else { fallo = true; delHub = nil; return false }
             delHub = m
             if montos == mandado { montos = m }   // el Hub pudo ajustarlo
             return montos != delHub
@@ -205,7 +206,7 @@ enum TarjetaTelefonoReglas {
     /// Qué hace Alma con esos montos, en una frase. Con la tarjeta del teléfono, Alma la llena y Juan toca Pagar.
     static func regla(_ m: Montos, cara: Bool = true) -> String {
         if m.mes <= 0 { return "Alma todavía no la usa: pon hasta cuánto puede preparar al mes." }
-        let fin = " Nunca pasa de " + dolares(m.mes) + " al mes. Alma llena la tarjeta con " + (cara ? "tu cara" : "tu huella") + " y tú tocas Pagar."
+        let fin = " Nunca pasa de " + dolares(m.mes) + " al mes. Alma llena la tarjeta con " + (cara ? "tu cara" : "tu huella") + " y tú tocas Pagar. Por ahora, solo compras en dólares."
         if m.dia <= 0 { return "Alma te pregunta antes de preparar cada compra." + fin }
         return "Hasta " + dolares(m.dia) + " al día, Alma prepara las compras que le pidas. Si es más, te pregunta." + fin
     }

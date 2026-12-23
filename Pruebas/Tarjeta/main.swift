@@ -139,6 +139,16 @@ do {
     let u = "https://campero.com/pago"
     revisa(!R.sigueMarcada(en: u, nueva: "https://campero.com/gracias", atras: false) && !R.sigueMarcada(en: u, nueva: u, atras: false), "un documento nuevo quita la marca")
     revisa(R.sigueMarcada(en: u, nueva: u, atras: true) && !R.sigueMarcada(en: nil, nueva: u, atras: true), "«atrás» a la página con la tarjeta la conserva")
+    revisa(R.sigueMarcada(en: u, nueva: "https://CAMPERO.com/pago?paso=2", atras: true) && !R.sigueMarcada(en: u, nueva: "https://otro.com/pago", atras: true) && !R.sigueMarcada(en: "about:blank", nueva: "about:blank", atras: true), "con «atrás», basta que sea el mismo sitio")
+    // Después de escribir: con la del teléfono siempre sigue Juan
+    let bien = R.trasLlenar(["ok": true, "llenados": 3], local: true)
+    revisa((bien["te_toca"] as? Bool) == true && (bien["motivo"] as? String) == "pago" && bien["a_medias"] == nil, "puesta entera: le toca a Juan")
+    for r in [nil, ["ok": false, "llenados": 2, "error": "x"], ["ok": false]] as [[String: Any]?] {
+        let o = R.trasLlenar(r, local: true), q = SesionesReglas.salida(o, pausa: nil, sitio: "campero.com")["te_toca"] as? [String: Any]
+        revisa((q?["motivo"] as? String) == "pago" && (q?["medias"] as? Bool) == true && o["no_escrito"] == nil && o["error"] == nil, "a medias o sin respuesta: también le toca a Juan, sin devolver la compra")
+        revisa(R.trasLlenar(r, local: false)["te_toca"] == nil && (R.trasLlenar(r, local: false)["ok"] as? Bool) == false, "con la de Mercury, el agente recibe el «no»")
+    }
+    revisa((R.trasLlenar(["ok": false, "no_escrito": true], local: true)["no_escrito"] as? Bool) == true && R.trasLlenar(["ok": false, "no_escrito": true], local: true)["te_toca"] == nil, "si no se escribió nada, vuelve al agente")
 }
 
 // Lo que sale de cualquier paso: ningún número de tarjeta
@@ -169,6 +179,9 @@ do {
     // La del teléfono ya puesta: le toca a Juan mirar el total y tocar Pagar; el aviso no dice que está pagada
     let puesta = TeTocaReglas.aviso(TeTocaReglas.Agente(rol: "navegador", nombre: "Navegador", estado: "te_toca", sitio: "campero.com", pausa: "pago"))
     revisa(puesta?.que == .pago && puesta?.puesta == true && puesta?.accion == "Tu tarjeta ya está puesta: mira el total y toca Pagar en campero.com", "con la tarjeta puesta, el aviso pide mirar el total y tocar Pagar")
+    var mitad = TeTocaReglas.Agente(rol: "navegador", nombre: "Navegador", estado: "te_toca", sitio: "campero.com", pausa: "pago")
+    mitad.medias = true
+    revisa(TeTocaReglas.aviso(mitad)?.accion == "Revisa tu tarjeta en campero.com: faltó algún dato", "a medias, el aviso pide revisarla")
     revisa(puesta?.ayuda.contains("Listo, sigue") == true && puesta?.ayuda.lowercased().contains("pagada") == false, "y seguir con «Listo, sigue», sin darla por pagada")
 }
 

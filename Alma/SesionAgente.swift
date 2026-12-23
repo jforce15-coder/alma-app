@@ -319,9 +319,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
                 TarjetaTelefono.shared.leer(permiso) { [weak self] t, motivo in
                     guard let self, vivo() else { return }
                     guard let t else { no(motivo ?? TarjetaTelefonoReglas.noConfirmo); return }
-                    self.escribirTarjeta(t, permiso, datos, pagar: false, vivo) { r in
-                        fin((r["ok"] as? Bool) == true ? (["te_toca": true, "motivo": "pago"] as [String: Any]) : r)
-                    }
+                    self.escribirTarjeta(t, permiso, datos, pagar: false, vivo, fin)
                 }
             }
         }
@@ -342,12 +340,14 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             guard TarjetaReglas.Usadas().apartar(permiso.aut) else { fin(["ok": false, "error": TarjetaReglas.yaUsada]); return }
             self.liberada = nil
             self.conTarjeta = true; self.marcada = self.web.url?.absoluteString
-            self.js("tarjeta_llenar", ["valores": plan.map { ["i": $0.i, "v": $0.v] as [String: Any] }, "pagar": pagar, "host": permiso.host]) { [weak self] r2 in
+            self.js("tarjeta_llenar", ["valores": plan.map { ["i": $0.i, "v": $0.v] as [String: Any] }, "pagar": pagar, "host": permiso.host, "ficha": (r?["ficha"] as? String) ?? ""]) { [weak self] r2 in
                 if (r2?["no_escrito"] as? Bool) == true {   // la página misma dice que no se escribió nada
                     TarjetaReglas.Usadas().devolver(permiso.aut)
                     self?.conTarjeta = false; self?.marcada = nil
+                } else {   // pudo quedar escrita: la marca vuelve aunque el documento cambiara mientras contestaba
+                    self?.conTarjeta = true; self?.marcada = self?.web.url?.absoluteString
                 }
-                fin(r2 ?? ["ok": false, "error": "La página no contestó al llenar la tarjeta."])
+                fin(TarjetaReglas.trasLlenar(r2, local: TarjetaReglas.origen(datos) == .telefono))
             }
         }
     }
@@ -523,7 +523,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         a["agente"] = true   // la pestaña de un agente: nada nativo del aparato (el selector de archivos no se abre)
         guard let d = try? JSONSerialization.data(withJSONObject: a), let s = String(data: d, encoding: .utf8) else { fin(nil); return }
         let codigo: String
-        if cmd.hasPrefix("tarjeta_") { codigo = TarjetaReglas.script + "\n;window.__almaTarjeta('" + cmd + "', " + s + ");" }   // la Tarjeta de Alma, aparte de las manos
+        if cmd.hasPrefix("tarjeta_") { codigo = TarjetaCampos.js + "\n" + TarjetaReglas.script + "\n;window.__almaTarjeta('" + cmd + "', " + s + ");" }   // la Tarjeta de Alma, aparte de las manos
         else { codigo = ManosAlma.prologo + ManosAlma.script + "\n;window.__almaManos('" + cmd + "', " + s + ");" }
         var listo = false
         let una: ([String: Any]?) -> Void = { o in

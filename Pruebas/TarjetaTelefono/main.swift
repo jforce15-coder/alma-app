@@ -90,7 +90,10 @@ do {
     revisa(g.mandar() == nil, "si volvió a lo que tiene el Hub, no se manda")
     g.mover(.dia, mas: true)
     let tres = g.mandar()
-    revisa(!g.contesto(nil, mandado: tres!) && g.fallo && g.montos == M(dia: 10, mes: 100) && g.delHub == M(dia: 0, mes: 100), "si falló, se ve lo elegido y se sabe que el Hub tiene lo de antes")
+    revisa(!g.contesto(nil, mandado: tres!) && g.fallo && g.montos == M(dia: 10, mes: 100) && g.delHub == nil, "si falló, se ve lo elegido y no se sabe qué tiene el Hub")
+    g.mover(.dia, mas: false)
+    revisa(g.montos == M(dia: 0, mes: 100) && g.mandar() == M(dia: 0, mes: 100), "tras un fallo, volver a lo de antes también se manda")
+    _ = g.contesto(nil, mandado: M(dia: 0, mes: 100)); g.mover(.dia, mas: true)
     revisa(g.mandar() == M(dia: 10, mes: 100) && !g.fallo, "«Probar otra vez» lo manda")
     _ = g.contesto(M(dia: 5, mes: 100), mandado: M(dia: 10, mes: 100))
     revisa(g.montos == M(dia: 5, mes: 100), "si el Hub lo ajustó, se ve lo del Hub")
@@ -113,7 +116,7 @@ do {
     revisa(R.mover(M(dia: 60, mes: 100), .mes, mas: false) == M(dia: 50, mes: 50) && R.mover(M(dia: 0, mes: 0), .mes, mas: false) == M(dia: 0, mes: 0), "el día nunca pasa del mes ni baja de nada")
     revisa(R.mover(M(dia: 25, mes: 200), .dia, mas: true).dia == 30 && R.mover(M(dia: 25, mes: 200), .dia, mas: false).dia == 20 && R.mover(M(dia: 0, mes: 5000), .mes, mas: true).mes == 5000, "desde un monto que no es redondo y hasta el tope")
     revisa(R.dolares(0) == "Nada" && R.dolares(50) == "US$50" && R.dolares(1000) == "US$1,000" && R.dolares(12.5) == "US$12.50", "cómo se escribe un monto")
-    revisa(R.regla(M(dia: 0, mes: 0)).contains("todavía no la usa") && R.regla(M(dia: 0, mes: 200)).hasPrefix("Alma te pregunta antes de preparar cada compra.") && R.regla(M(dia: 60, mes: 200)).hasPrefix("Hasta US$60 al día") && R.regla(M(dia: 60, mes: 200), cara: false).hasSuffix("con tu huella y tú tocas Pagar.") && !R.regla(M(dia: 60, mes: 200)).contains("Alma paga"), "la frase dice hasta cuánto prepara, cuándo pregunta y que paga Juan")
+    revisa(R.regla(M(dia: 0, mes: 0)).contains("todavía no la usa") && R.regla(M(dia: 0, mes: 200)).hasPrefix("Alma te pregunta antes de preparar cada compra.") && R.regla(M(dia: 60, mes: 200)).hasPrefix("Hasta US$60 al día") && R.regla(M(dia: 60, mes: 200), cara: false).hasSuffix("con tu huella y tú tocas Pagar. Por ahora, solo compras en dólares.") && !R.regla(M(dia: 60, mes: 200)).contains("Alma paga"), "la frase dice hasta cuánto prepara, cuándo pregunta y que paga Juan")
     revisa(R.montos(["dia": 60, "mes": 200.5]) == M(dia: 60, mes: 200.5) && R.montos(["dia": 60]) == nil && R.montos(nil) == nil, "los montos solo salen del Hub: sin ellos, ninguno inventado")
 }
 

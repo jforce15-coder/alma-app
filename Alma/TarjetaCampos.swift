@@ -37,7 +37,7 @@ enum TarjetaCampos {
   function normal(s) { return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[\s_\-.]+/g, ' '); }
   function pista(e) {
     var l = ''; try { if (e.labels && e.labels[0]) l = e.labels[0].textContent; } catch (x) {}
-    return normal([e.name, e.id, e.placeholder, e.getAttribute('aria-label'), l].join(' '));
+    return normal([e.name, e.id, e.placeholder, e.getAttribute('aria-label'), e.getAttribute('data-placeholder'), l].join(' '));
   }
   function ac(e) { return (e.getAttribute('autocomplete') || '').toLowerCase(); }
   function pideNumero() {

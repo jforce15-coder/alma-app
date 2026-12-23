@@ -229,7 +229,9 @@ enum SesionesReglas {
     /// Nunca valores de campos, cookies ni contraseñas, aunque vinieran en la respuesta.
     static func salida(_ r: [String: Any], pausa: String?, sitio: String) -> [String: Any] {
         if let m = pausa ?? (r["te_toca"] != nil ? (r["motivo"] as? String ?? "clave") : nil) {
-            return ["te_toca": ["motivo": ["clave", "codigo", "tarjeta", "captcha", "pago", "acceso", "llave"].contains(m) ? m : "clave", "sitio": sitio]]
+            var q: [String: Any] = ["motivo": ["clave", "codigo", "tarjeta", "captcha", "pago", "acceso", "llave"].contains(m) ? m : "clave", "sitio": sitio]
+            if (r["a_medias"] as? Bool) == true { q["medias"] = true }   // la tarjeta del teléfono quedó a medias (TarjetaReglas.trasLlenar)
+            return ["te_toca": q]
         }
         var o: [String: Any] = [:]
         let permitidas: Set<String> = ["ok", "titulo", "url", "texto", "elementos", "cambio", "error", "necesita_permiso", "que", "archivo", "archivos", "enlaces"]

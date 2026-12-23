@@ -110,8 +110,21 @@ enum TarjetaReglas {
     /// Lo único que un agente puede hacer en una pestaña con la tarjeta puesta: irse a otra página o ver la bandeja.
     static func permite(_ accion: String, conTarjeta: Bool) -> Bool { !conTarjeta || accion == "abrir" || accion == "bandeja" }
     static let puesta = "La tarjeta está puesta en esta página: no la leo ni la toco hasta que cambie. Para seguir, abre otra página del sitio (sus pedidos). La compra NO está pagada hasta que Juan toque Pagar y el sitio lo confirme."
-    /// Cambió el documento: la marca se va, salvo si «atrás» devuelve la misma página (vuelve con lo escrito).
-    static func sigueMarcada(en marcada: String?, nueva: String, atras: Bool) -> Bool { atras && marcada != nil && marcada == nueva }
+    /// Cambió el documento: la marca se va, salvo si «atrás» vuelve al mismo sitio (la página puede volver con lo escrito, aunque
+    /// su dirección haya cambiado sin recargar).
+    static func sigueMarcada(en marcada: String?, nueva: String, atras: Bool) -> Bool {
+        guard atras, let m = marcada, let h = URL(string: m)?.host?.lowercased() else { return false }
+        return h == URL(string: nueva)?.host?.lowercased()
+    }
+    /// Qué contesta el paso después de mandar a escribir (nil: la página no contestó). Con la del teléfono siempre sigue Juan:
+    /// toca Pagar o, si quedó a medias, la revisa; el agente no reintenta. Solo un «no escribí nada» vuelve al agente.
+    static func trasLlenar(_ r: [String: Any]?, local: Bool) -> [String: Any] {
+        let r: [String: Any] = r ?? ["ok": false, "error": "La página no contestó al llenar la tarjeta."]
+        guard local, (r["no_escrito"] as? Bool) != true else { return r }
+        var o: [String: Any] = ["te_toca": true, "motivo": "pago"]
+        if (r["ok"] as? Bool) != true { o["a_medias"] = true }
+        return o
+    }
 
     /// Las autorizaciones que este aparato ya usó (solo su id), también después de cerrar la app: ninguna se escribe dos veces.
     struct Usadas {
@@ -246,16 +259,20 @@ enum TarjetaReglas {
     var p = e.closest && e.closest('label'); if (p) t.push(p.textContent);
     return txt(t.filter(Boolean).join(' '));
   }
+  /* Lo contado: los elementos mismos, con la ficha de este documento. Se escribe en ellos, nunca «en el campo número 3». */
+  var contados = null;
+  function tipo(e) { return [e.tagName, e.type, e.getAttribute('autocomplete'), e.name, e.id].join('|'); }
   function campos() {
-    var l = todos(), out = [];
+    var l = todos(), out = [], ficha = String(Math.random()).slice(2);
+    contados = { ficha: ficha, l: [], t: [] };
     for (var i = 0; i < l.length; i++) {
-      var e = l[i];
+      var e = l[i]; contados.l.push(e); contados.t.push(tipo(e));
       if (e.disabled || !vis(e) || (e.tagName === 'INPUT' && /^(hidden|checkbox|radio|submit|button|password|email|file|image|reset)$/i.test(e.type || ''))) continue;
       var o = { i: i, ac: txt(e.getAttribute('autocomplete')), nombre: txt((e.name || '') + ' ' + (e.id || '')), etiqueta: etiqueta(e), max: e.maxLength > 0 ? e.maxLength : 0 };
       if (e.tagName === 'SELECT') { o.lista = []; for (var k = 0; k < e.options.length && k < 40; k++) o.lista.push(txt(e.options[k].text).slice(0, 20)); }
       out.push(o);
     }
-    return { ok: true, campos: out };
+    return { ok: true, ficha: ficha, campos: out };
   }
   function poner(e, v) {
     if (e.tagName === 'SELECT') {
@@ -286,12 +303,19 @@ enum TarjetaReglas {
     var h = String(location.hostname || '').toLowerCase(); host = String(host || '');
     return location.protocol === 'https:' && host.length > 3 && h === host;
   }
-  function llenar(valores, pagar, host) {
+  function llenar(valores, pagar, host, ficha) {
     if (!enSitio(host)) return { ok: false, no_escrito: true, error: 'La pestaña cambió de sitio: no se llenó nada.' };
-    var l = todos(), n = 0, i;
+    var n = 0, i;
     if (!valores.length) return { ok: false, no_escrito: true, error: 'No llegó qué llenar.' };
-    for (i = 0; i < valores.length; i++) if (!l[valores[i].i]) return { ok: false, no_escrito: true, error: 'La página cambió antes de llenar la tarjeta.' };
-    var campos = valores.map(function (v) { return l[v.i]; }), primero = campos[0];
+    var cambio = { ok: false, no_escrito: true, error: 'La página cambió antes de llenar la tarjeta: no se escribió nada.' };
+    if (!contados || !ficha || contados.ficha !== ficha) return cambio;
+    var campos = [];
+    for (i = 0; i < valores.length; i++) {
+      var k = valores[i].i, x = contados.l[k];
+      if (!x || !document.contains(x) || tipo(x) !== contados.t[k] || !window.__almaCampoTarjeta(x)) return cambio;
+      campos.push(x);
+    }
+    var primero = campos[0];
     for (i = 0; i < valores.length; i++) {
       var e = campos[i];
       if (poner(e, String(valores[i].v))) n++;
@@ -307,7 +331,7 @@ enum TarjetaReglas {
     a = a || {};
     try {
       if (cmd === 'tarjeta_campos') return JSON.stringify(campos());
-      if (cmd === 'tarjeta_llenar') return JSON.stringify(llenar(a.valores || [], a.pagar === true, a.host));
+      if (cmd === 'tarjeta_llenar') return JSON.stringify(llenar(a.valores || [], a.pagar === true, a.host, a.ficha));
       return JSON.stringify({ ok: false, error: 'No sé hacer eso.' });
     } catch (x) { return JSON.stringify({ ok: false, error: 'La página no dejó llenar la tarjeta.' }); }
   };

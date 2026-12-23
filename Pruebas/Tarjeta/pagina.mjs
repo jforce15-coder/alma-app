@@ -30,9 +30,10 @@ function pagina(url, campos, rechaza) {
   const pagar = { toques: 0, disabled: false, tagName: 'BUTTON', textContent: 'Pagar', getBoundingClientRect: () => ({ width: 100, height: 30 }), click() { this.toques++; } };
   const form = { querySelector: () => pagar, querySelectorAll: () => [pagar] };
   const l = campos.map(c => { const e = new HTMLInputElement(c); e.form = form; return e; });
-  const w = { location: new URL(url), document: { querySelectorAll: () => l, querySelector: () => null }, HTMLInputElement, Event: class {}, getComputedStyle: () => ({}), CSS: { escape: s => s } };
+  const w = { location: new URL(url), document: { querySelectorAll: () => l, querySelector: () => null, contains: e => l.includes(e) }, HTMLInputElement, Event: class {}, getComputedStyle: () => ({}), CSS: { escape: s => s } };
   w.window = w; vm.createContext(w); vm.runInContext(CAMPOS + '\n' + LLENAR, w);
-  return { l, pagar, es: i => w.__almaCampoTarjeta(l[i]), llenar: a => JSON.parse(w.__almaTarjeta('tarjeta_llenar', a)), campos: () => JSON.parse(w.__almaTarjeta('tarjeta_campos', {})).campos };
+  return { l, pagar, es: i => w.__almaCampoTarjeta(l[i]), nuevo: c => { const e = new HTMLInputElement(c); e.form = form; return e; }, contar: () => JSON.parse(w.__almaTarjeta('tarjeta_campos', {})).ficha, pedir: a => JSON.parse(w.__almaTarjeta('tarjeta_llenar', a)),
+    llenar(a) { return this.pedir(Object.assign({ ficha: this.contar() }, a)); }, campos: () => JSON.parse(w.__almaTarjeta('tarjeta_campos', {})).campos };
 }
 
 // Detectar: con el nombre técnico o con la etiqueta, sin autocomplete
@@ -65,6 +66,25 @@ for (const [url, host] of [['http://www.tienda.com/', 'www.tienda.com'], ['https
   revisa(r.ok === false && r.no_escrito === true && vacia(p), 'si falta un campo no se escribe ninguno');
   const q = pagina('https://tienda.com/', tres, 'cc_cvv'), r2 = q.llenar({ valores, pagar: true, host: 'tienda.com' });
   revisa(r2.ok === false && r2.no_escrito === undefined && q.pagar.toques === 0, 'si la página rechaza un campo, no dice que no escribió ni toca Pagar');
+}
+// La página cambia entre contar y escribir
+{
+  const pide = (p, ficha) => p.pedir({ valores, pagar: true, host: 'tienda.com', ficha });
+  const nada = (r, p, otro) => r.ok === false && r.no_escrito === true && vacia(p) && (!otro || otro.value === '');
+  let p = pagina('https://tienda.com/', tres), f = p.contar();
+  const promo = p.nuevo({ nombre: 'promo' }); p.l.unshift(promo); let r = pide(p, f);
+  revisa(r.ok && promo.value === '' && p.l[1].value === '4242424242424242' && p.l[3].value === '123', 'un campo agregado en medio: cada dato va en su campo y el nuevo queda vacío');
+  p = pagina('https://tienda.com/', tres); f = p.contar(); const viejo = p.l[2]; p.l[2] = p.nuevo({ nombre: 'cc_cvv' });
+  revisa(nada(pide(p, f), p, viejo), 'un elemento reemplazado: no se escribe ninguno');
+  p = pagina('https://tienda.com/', tres); f = p.contar(); p.l[2].name = 'comentario';
+  revisa(nada(pide(p, f), p), 'el mismo elemento que ya es otra cosa: no se escribe ninguno');
+  p = pagina('https://tienda.com/', tres); f = p.contar(); p.l[0].name = 'cc_cvv'; p.l[2].name = 'cc_number';
+  revisa(nada(pide(p, f), p), 'dos campos de tarjeta que cambiaron de papel: no se escribe ninguno');
+  p = pagina('https://tienda.com/', [...tres.slice(0, 2), { nombre: 'comentario' }]);
+  revisa(nada(p.llenar({ valores, pagar: true, host: 'tienda.com' }), p), 'un campo que no es de tarjeta: no se escribe ninguno');
+  p = pagina('https://tienda.com/', tres); f = p.contar(); p = pagina('https://tienda.com/', tres);
+  revisa(nada(pide(p, f), p), 'documento nuevo sin contar: no se escribe nada');
+  p.contar(); revisa(nada(pide(p, f), p) && nada(pide(p, undefined), p), 'con la ficha de otro documento o sin ficha: tampoco');
 }
 console.log(fallos ? 'La página de la Tarjeta de Alma: ' + fallos + ' fallos' : 'La página de la Tarjeta de Alma: todo bien');
 process.exit(fallos ? 1 : 0);
