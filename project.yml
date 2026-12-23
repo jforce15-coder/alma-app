@@ -554,3 +554,54 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSMicrophoneUsageDescription: Jam Studio usa el micrófono para escuchar la música que suena a tu alrededor y ponerse en su tono, su tempo y su ritmo, y para la flauta, que suena cuando soplas. Nada se graba ni sale de tu teléfono.
+  # Find by ALMA, la app aparte del navegador (Juan, 17-dic-2026: «Find by ALMA»; 20-dic-2026: «A · Funcionalidad primero»;
+  # Hub: Decisión 065 y specs/2026-12-17-alma-navegador; FindByAlma/FindReglas.swift). Es el mismo motor que el Navegador de
+  # Alma: WebKit y, del Núcleo común, sus reglas (NavegadorReglas, PestanasReglas, SitioSeguroReglas), la roca y el aviso de
+  # sitio no seguro, nombrados archivo por archivo. NO va dentro de Alma: es otra app, con su identificador, su ícono y su
+  # robot (.github/workflows/find-by-alma.yml). Sin paquetes ni SDK, sin permisos de iOS, sin modos de fondo y sin lo que
+  # Apple rechaza en un navegador por defecto (Apple Salud, Bluetooth siempre, ubicación siempre, la galería completa). El
+  # permiso de navegador por defecto y los enlaces http/https entrantes los pone su robot al firmar, cuando Apple lo dé
+  # (variable FIND_NAVEGADOR_POR_DEFECTO): aquí no hay entitlements.
+  FindByAlma:
+    type: application
+    platform: iOS
+    sources:
+      - FindByAlma
+      - Alma/NavegadorReglas.swift
+      - Alma/PestanasReglas.swift
+      - Alma/SitioSeguroReglas.swift
+      - Alma/RocaTokens.swift
+      - Alma/RocaPulso.swift
+      - Alma/RocaAlma.swift
+      - Alma/PaginaNoSeguraVista.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.findbyalma
+        PRODUCT_NAME: FindByAlma
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: FindByAlma/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: es
+        CFBundleDisplayName: Find by ALMA
+        CFBundleName: FindByAlma
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundlePackageType: APPL
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen:
+          UIColorName: Fondo
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight

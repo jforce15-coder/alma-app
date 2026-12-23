@@ -2042,6 +2042,59 @@ jobs:
           xcrun swiftc JamStudio/JamReglas.swift Pruebas/Jam/main.swift -o /tmp/jam
           /tmp/jam
 
+      # Find by ALMA (app aparte del navegador; Juan, 20-dic-2026: «A · Funcionalidad primero»; Hub specs/2026-12-17-alma-navegador):
+      # que sea su propia app (com.spacioam.findbyalma, «Find by ALMA»), que no vaya dentro de Alma, que no lleve nada de lo
+      # que Apple rechaza en un navegador por defecto (Apple Salud, Bluetooth, ubicación, la galería, modos de fondo) ni
+      # permisos de iOS, que no le meta código a las páginas (Apple: abre la dirección pedida tal cual), que el permiso de
+      # navegador por defecto lo ponga solo su robot detrás de su variable, y las reglas (FindReglas) con su prueba.
+      - name: Probar Find by ALMA
+        if: env.SUBIR != 'true'
+        run: |
+          FYML="$(awk '/^  FindByAlma:/{f=1;print;next} f&&/^  [A-Za-z]/{f=0} f' project.yml)"
+          [ -n "$FYML" ] || { echo "::error file=project.yml::Falta el target FindByAlma (Find by ALMA, la app aparte del navegador)."; exit 1; }
+          if printf '%s\n' "$FYML" | grep -nE '^[[:space:]]+(dependencies|entitlements):|^[[:space:]]+- (package|framework|sdk|target):|UIBackgroundModes|CFBundleURLTypes|CFBundleDocumentTypes|associated-domains|NSAppClip|HealthKit|NS[A-Za-z]+UsageDescription'; then
+            echo "::error file=project.yml::Find by ALMA no lleva dependencias, permisos de Apple (el de navegador por defecto lo pone su robot), esquemas propios, modos de fondo ni permisos de iOS: Apple rechaza en un navegador por defecto Apple Salud, Bluetooth siempre, ubicación siempre y la galería completa."; exit 1
+          fi
+          if grep -nE '^[[:space:]]+- target: FindByAlma[[:space:]]*$' project.yml; then
+            echo "::error file=project.yml::Find by ALMA no va dentro de Alma ni de otro target: es una app aparte, con su propio robot."; exit 1
+          fi
+          printf '%s\n' "$FYML" | grep -qE '^    type: application[[:space:]]*$' \
+            && printf '%s\n' "$FYML" | grep -q 'PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.findbyalma$' \
+            && printf '%s\n' "$FYML" | grep -q 'CFBundleDisplayName: Find by ALMA$' \
+            && grep -q 'static let bundle = "com.spacioam.findbyalma"' FindByAlma/FindReglas.swift \
+            || { echo "::error file=project.yml::FindByAlma: una app (type: application) con su identificador com.spacioam.findbyalma (FindReglas.bundle) y el nombre «Find by ALMA» bajo el ícono."; exit 1; }
+          if grep -rnE 'WKUserScript|addUserScript|evaluateJavaScript|callAsyncJavaScript|WKScriptMessageHandler|messageHandlers' FindByAlma --include='*.swift'; then
+            echo "::error::Find by ALMA no le mete código a las páginas (Apple, navegador por defecto: abre la dirección pedida sin cambiarla ni agregarle nada)."; exit 1
+          fi
+          if grep -rnE 'Keychain|SecItem|script\.google|sa_auth|Authorization|[Aa]pi[_-]?[Kk]ey|OneSignal|GoogleMaps|Spotify|SherpaOnnx|HealthKit|CoreBluetooth|CoreLocation|PhotoKit|import Photos' FindByAlma --include='*.swift'; then
+            echo "::error::Find by ALMA no lleva llaves, sesión con el Hub, Apple Salud, Bluetooth, ubicación, la galería ni los paquetes pesados de Alma (Decisión 065 del Hub)."; exit 1
+          fi
+          grep -q 'SitioSeguroReglas.preguntar(u.absoluteString, permitidos: permitidos)' FindByAlma/FindNavegador.swift \
+            && grep -q 'PaginaNoSeguraVista(juicio: a.juicio' FindByAlma/FindVista.swift \
+            || { echo "::error file=FindByAlma/FindNavegador.swift::Un sitio no seguro no se abre sin el sí de la persona: SitioSeguroReglas.preguntar y el mismo aviso del Navegador de Alma (PaginaNoSeguraVista; Hub Decisión 097)."; exit 1; }
+          grep -q '\.onOpenURL { nav.abrirEntrante($0) }' FindByAlma/FindApp.swift && grep -q 'FindReglas.entrante(u)' FindByAlma/FindNavegador.swift \
+            || { echo "::error file=FindByAlma/FindApp.swift::Un enlace que llega (navegador por defecto) va por FindReglas.entrante: directo a su dirección, en una pestaña nueva."; exit 1; }
+          if grep -nE 'fotos.*(write|UserDefaults|jpegData|pngData)' FindByAlma/FindNavegador.swift; then
+            echo "::error file=FindByAlma/FindNavegador.swift::Las miniaturas de las pestañas solo en memoria."; exit 1
+          fi
+          for I in icon-1024.png icon-1024-tintado.png; do
+            test -s "FindByAlma/Assets.xcassets/AppIcon.appiconset/$I" || { echo "::error file=FindByAlma/Assets.xcassets::Falta el ícono $I de Find by ALMA."; exit 1; }
+          done
+          plutil -lint FindByAlma/PrivacyInfo.xcprivacy 2>/dev/null || python3 -c "import plistlib;plistlib.load(open('FindByAlma/PrivacyInfo.xcprivacy','rb'))" \
+            || { echo "::error file=FindByAlma/PrivacyInfo.xcprivacy::Manifiesto de privacidad de Find by ALMA mal formado (ITMS-91053)."; exit 1; }
+          grep -q 'NSPrivacyAccessedAPICategoryUserDefaults' FindByAlma/PrivacyInfo.xcprivacy \
+            || { echo "::error file=FindByAlma/PrivacyInfo.xcprivacy::Find by ALMA usa UserDefaults: decláralo (CA92.1)."; exit 1; }
+          # Su robot: apagado detrás de su variable; el permiso de navegador por defecto, solo detrás de la suya.
+          R=.github/workflows/find-by-alma.yml
+          grep -qE "^    if: vars\.FIND_BY_ALMA_TESTFLIGHT == 'si'[[:space:]]*$" "$R" \
+            && grep -q 'if \[ "$POR_DEFECTO" = "si" \]; then' "$R" \
+            && grep -q 'POR_DEFECTO: ${{ vars.FIND_NAVEGADOR_POR_DEFECTO }}' "$R" \
+            && grep -q 'com.apple.developer.web-browser' FindByAlma/NavegadorPorDefecto.entitlements \
+            && grep -q 'ASC_BUNDLE: com.spacioam.findbyalma' "$R" \
+            || { echo "::error file=$R::El robot de Find by ALMA sube solo con FIND_BY_ALMA_TESTFLIGHT = si, y el permiso de navegador por defecto solo con FIND_NAVEGADOR_POR_DEFECTO = si (cuando Apple lo dé)."; exit 1; }
+          xcrun swiftc Alma/NavegadorReglas.swift Alma/PestanasReglas.swift Alma/SitioSeguroReglas.swift FindByAlma/FindReglas.swift Pruebas/Find/main.swift -o /tmp/find
+          /tmp/find
+
       # La Cámara desde la pantalla de inicio (Juan, 14-dic-2026): dejar apretado el ícono → «Cámara» (acción rápida de
       # project.yml) y el atajo de la app «Abrir la Cámara de Alma» (Siri, Atajos, Botón de Acción). Aquí: que el tipo de
       # project.yml sea el de la regla, que la escena de Alma reciba la acción, que el atajo esté en AtajosDeAlma y la regla.
@@ -2590,8 +2643,8 @@ jobs:
           assert all(x.endswith(',1.00000') for x in g), 'el degradado del modo normal es opaco (alfa 1): iOS no deja íconos transparentes ahí'
           assert any(x.get('appearance') == 'dark' for x in d.get('fill-specializations', [])), 'falta el relleno del modo oscuro'
           " || { echo "::error file=Alma/AlmaRoca.icon/icon.json::El ícono de Alma no está completo (mira el mensaje de arriba)."; exit 1; }
-          [ "$(grep -c 'ASSETCATALOG_COMPILER_APPICON_NAME: AlmaRoca' project.yml)" = "1" ] && [ "$(grep -c 'ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon' project.yml)" = "2" ] \
-            || { echo "::error file=project.yml::Solo la app Alma usa AlmaRoca; el App Clip y Jam Studio siguen con su AppIcon."; exit 1; }
+          [ "$(grep -c 'ASSETCATALOG_COMPILER_APPICON_NAME: AlmaRoca' project.yml)" = "1" ] && [ "$(grep -c 'ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon' project.yml)" = "3" ] \
+            || { echo "::error file=project.yml::Solo la app Alma usa AlmaRoca; el App Clip, Jam Studio y Find by ALMA siguen con su AppIcon."; exit 1; }
           if awk '/^  AlmaClip:/,/^  JamStudio:/' project.yml | grep -q 'AlmaRoca'; then echo "::error file=project.yml::El App Clip no lleva el ícono nuevo (se decide aparte)."; exit 1; fi
 
       # CLUBS › GRUPO PRIVADO (Juan, 16-dic-2026: «Ahorita desarrollemos»; Hub Decisiones 065 y 067). Clubs es el primer Módulo
@@ -2960,6 +3013,33 @@ jobs:
           plutil -lint "$JAM/PrivacyInfo.xcprivacy" || { echo "::error::Falta o está mal el manifiesto de privacidad de Jam Studio."; exit 1; }
           KB=$(du -sk "$JAM" | cut -f1)
           echo "Jam Studio (app aparte): $KB KB sin comprimir, sin firmar." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Find by ALMA (app aparte): cada PR la compila también, sin firmar, y mira lo que quedó adentro. Subirla a TestFlight es
+      # de su propio robot (find-by-alma.yml), no de este.
+      - name: Compilar Find by ALMA sin firmar (PR)
+        if: env.SUBIR != 'true'
+        run: |
+          set -o pipefail
+          xcodebuild -project Alma.xcodeproj -scheme FindByAlma -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build > build-find.log 2>&1 \
+            || { grep -E "error:" -A3 build-find.log | head -80; tail -20 build-find.log; exit 1; }
+          tail -5 build-find.log
+          FIND=build/dd/Build/Products/Release-iphoneos/FindByAlma.app
+          test -x "$FIND/FindByAlma" || { echo "::error::No salió FindByAlma.app (Find by ALMA)."; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$FIND/Info.plist")" = "com.spacioam.findbyalma" ] \
+            && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$FIND/Info.plist")" = "Find by ALMA" ] \
+            && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundlePackageType' "$FIND/Info.plist")" = "APPL" ] \
+            || { echo "::error::FindByAlma.app no es la app com.spacioam.findbyalma con el nombre «Find by ALMA»."; exit 1; }
+          USOS="$(/usr/libexec/PlistBuddy -c 'Print' "$FIND/Info.plist" | grep -oE 'NS[A-Za-z]+UsageDescription|UIBackgroundModes|CFBundleURLTypes' | LC_ALL=C sort -u | paste -sd' ' -)"
+          [ -z "$USOS" ] || { echo "::error::Find by ALMA no pide permisos de iOS, ni modos de fondo, ni esquemas en el proyecto (los http/https los pone su robot). Trae: $USOS."; exit 1; }
+          PESADO="$( { otool -L "$FIND/FindByAlma"; ls -R "$FIND"; } | grep -iE 'sherpa|onnxruntime|OneSignal|GoogleMaps|Spotify|HealthKit|CoreBluetooth' | head -3 || true)"
+          [ -z "$PESADO" ] || { echo "::error::Find by ALMA trae algo pesado de Alma o que Apple rechaza en un navegador: $PESADO."; exit 1; }
+          DEMAS="$(find "$FIND" \( -name '*.appex' -o -name '*.framework' -o -name '*.dylib' -o -name 'AppClips' -o -name '*.onnx' -o -name '*.bin' \) | head -5)"
+          [ -z "$DEMAS" ] || { echo "::error::Find by ALMA trae algo que no es suyo: $DEMAS."; exit 1; }
+          test -s "$FIND/Assets.car" || { echo "::error::FindByAlma.app no trae su catálogo (Assets.car) con su ícono."; exit 1; }
+          plutil -lint "$FIND/PrivacyInfo.xcprivacy" || { echo "::error::Falta o está mal el manifiesto de privacidad de Find by ALMA."; exit 1; }
+          KB=$(du -sk "$FIND" | cut -f1)
+          echo "Find by ALMA (app aparte): $KB KB sin comprimir, sin firmar." | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Llave de App Store Connect
         if: env.SUBIR == 'true'
