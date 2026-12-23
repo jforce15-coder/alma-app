@@ -255,5 +255,14 @@ do {
     revisa(S.puedeReiniciar(.buscador, estado: "durmiendo") && S.puedeReiniciar(.revisor, estado: "trabado") && !S.puedeReiniciar(.buscador, estado: "libre") && !S.puedeReiniciar(.coordinador, estado: "trabajando"), "«Reiniciar» solo para un agente con pestaña y algo a medias")
 }
 
+// Mejora de navegación, 20-dic-2026: el estado en el latido y el sitio con riesgo de salida (Hub sesiones.js y cuatro.js)
+do {
+    revisa(S.estado(.activa) == "activa" && S.estado(.inactiva) == "activa" && S.estado(.fondo) == "al_fondo", "el latido dice «activa» en la pantalla (aunque tenga algo encima) y «al_fondo» al irse")
+    revisa(S.riesgoSalida("sitio_riesgo_salida") && !S.riesgoSalida(nil) && !S.riesgoSalida("otra"), "solo la nota sitio_riesgo_salida protege el paso")
+    revisa(S.topePaso("abrir", riesgoSalida: true) == 60 && S.topePaso("abrir", riesgoSalida: false) == S.topePaso("abrir"), "un «abrir» con riesgo de salida tiene 60 s de tope; sin la nota, el de siempre")
+    revisa(S.topePaso("leer", riesgoSalida: true) == S.topePaso("leer") && S.topePaso("descargar", riesgoSalida: true) == 190, "la nota solo cambia el «abrir»")
+    revisa(S.topePaso("abrir", riesgoSalida: true) < S.entregaHub, "y contesta antes de que el Hub lo vuelva a entregar (90 s)")
+}
+
 print(fallos == 0 ? "OK: Sesiones de los 4" : "FALLARON \(fallos)")
 exit(fallos == 0 ? 0 : 1)
