@@ -249,6 +249,23 @@ jobs:
           xcrun swiftc Alma/DormirReglas.swift Pruebas/Dormir/main.swift -o /tmp/dormir
           /tmp/dormir
 
+      - name: Probar las direcciones más limpias para los agentes
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'enum Direcciones' Alma/DireccionReglas.swift
+          python3 -I .github/direcciones-limpias.py
+          xcrun swiftc Alma/DireccionReglas.swift Pruebas/Direcciones/main.swift -o /tmp/direcciones
+          /tmp/direcciones
+
+      # La página se prueba con node Pruebas/Manos/pagina.mjs (Chromium; no está en la Mac del PR).
+      - name: Probar que pide el sí antes de cambiar una cuenta y tapa los campos personales
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q "if (cambiaCuenta(e, false)" Alma/ManosAlma.swift && grep -q "cambiaCuenta(e, !/" Alma/ManosAlma.swift \
+            || { echo "::error file=Alma/ManosAlma.swift::riesgo() pide el sí para guardar, actualizar, cambiar o confirmar (cambiaCuenta), también fuera de un formulario."; exit 1; }
+          grep -q "personal(e) ? ' = (' + tapada(e)" Alma/ManosAlma.swift && grep -q "out.valor = personal(e) ? tapada(e)" Alma/ManosAlma.swift && grep -q "l = personal(e) ? tapada(e) : l" Alma/ManosAlma.swift \
+            || { echo "::error file=Alma/ManosAlma.swift::Un teléfono o un correo escrito en un campo sale tapado (tapada), al leer y al escribir."; exit 1; }
+
       # Navegación por voz (Juan, 17-dic-2026; Decisión 084 del Hub): el botón «Navega con la voz» en el lugar del obturador
       # de la Cámara y Alma lleva a donde se pidió (sin página, busca el sitio en la web y gana el oficial). Atajos sin modelo,
       # puntaje local y, solo en la duda, una pregunta corta al Hub. Nunca toca pagar, enviar ni borrar, y en un inicio de

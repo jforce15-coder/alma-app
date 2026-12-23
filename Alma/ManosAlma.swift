@@ -38,8 +38,9 @@ final class ManosAlma {
         guard let nav, UIApplication.shared.applicationState == .active else { return "" }
         if nav.enInicio { return "NAVEGADOR DE ALMA: está en el inicio, sin página abierta. Si Juan te pide abrir o buscar algo en una página, usa abrir." }
         let donde = nav.titulo.isEmpty ? nav.direccion : "«" + nav.titulo + "» (" + nav.direccion + ")"
+        let limpia = Direcciones.texto(donde)
         let ahora: String = nav.privada.map { " AHORA: " + $0.paraAlma } ?? ""
-        let manos = "NAVEGADOR DE ALMA: Juan tiene abierta " + donde + ". Tus manos (leer_pagina, senalar, tocar, escribir, bajar, abrir, mostrar_dato) trabajan ahí. "
+        let manos = "NAVEGADOR DE ALMA: Juan tiene abierta " + limpia + ". Tus manos (leer_pagina, senalar, tocar, escribir, bajar, abrir, mostrar_dato) trabajan ahí. "
         return manos + ManosAlma.modos + ahora + (Macro.shared.ensenando ? " " + MacroReglas.fichaEnsenar : "")
     }
 
@@ -219,7 +220,7 @@ final class ManosAlma {
 
     /// Abre una dirección (o busca en Google) en el navegador de Alma. Solo páginas web: nada de javascript:, file: ni data:.
     private func abrir(_ t0: String, _ fin: @escaping (String, Bool) -> Void) {
-        let t = t0.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let t = Direcciones.completa(t0.trimmingCharacters(in: .whitespacesAndNewlines)) else { fin(ManosAlma.json(["error": Direcciones.noLaTengo]), true); return }
         guard !t.isEmpty else { fin(ManosAlma.json(["error": "Falta la dirección o lo que hay que buscar."]), true); return }
         if let s = URL(string: t)?.scheme?.lowercased(), t.contains("://") || ["javascript", "data", "file", "blob", "about"].contains(s), !["http", "https"].contains(s) {
             fin(ManosAlma.json(["error": "Solo abro páginas web (http o https)."]), true); return
@@ -263,8 +264,9 @@ final class ManosAlma {
     }
 
     static let sinRespuesta = json(["error": "La página no contestó (quizá está cargando). No pude confirmar el resultado."])
+    /// Todo lo que contestan las manos y la Macro sale por aquí, con las direcciones ya limpias (DireccionReglas).
     static func json(_ o: [String: Any]) -> String {
-        guard let d = try? JSONSerialization.data(withJSONObject: o), let s = String(data: d, encoding: .utf8) else { return "{}" }
+        guard let d = try? JSONSerialization.data(withJSONObject: Direcciones.salida(o)), let s = String(data: d, encoding: .utf8) else { return "{}" }
         return s
     }
     /// ElevenLabs puede mandar un número como número o como texto.
@@ -295,6 +297,13 @@ final class ManosAlma {
   /* Ver un pedido, una factura o un recibo solo lee (Juan, 7-dic-2026: PedidosYa «order-details» salía con ⚠ y Alma no tocaba los pedidos). */
   var LEER_URL = /(order-?details?|orders?-?history|my-?orders|mis-?pedidos|\/orders?\/?(\?|#|$)|\/orders?\/\d+\/?(\?|#|$)|invoice|factura|receipt|recibo)/i;
   var SENSIBLE = /(card|tarjeta|cvv|cvc|csc|cc-?num|cc-?exp|security.?code|c[oó]digo de seguridad|contraseña|password|passwd|\bclave\b|\bpin\b|iban|routing|one.?time|\botp\b|2fa|verification.?code|c[oó]digo de verificaci[oó]n|passcode)/i;
+  /* Guardar, actualizar, cambiar o confirmar (es, en, pt, fr; sin acentos): pide el sí antes de cambiar una cuenta. */
+  var GUARDA = /\b(guardar|guarda|guarde|save|salvar|salve|salva|gravar|enregistrer|enregistrez|sauvegarder|confirmar|confirma|confirme|confirm|confirmer|confirmez|valider|validez)\b/;
+  var CAMBIA = /\b(actualizar|actualiza|actualice|update|atualizar|atualize|atualiza|actualiser|mettre a jour|mettez a jour|cambiar|cambia|cambie|change|alterar|altere|altera|mudar|mude|trocar|troque|changer|changez|modificar|modifica|modifique|modify|modifier|modifiez)\b/;
+  /* Lo que solo cambia lo que se ve: un filtro, una búsqueda, los resultados. */
+  var DE_VER = /\b(filtros?|filters?|filtres?|busquedas?|search|searches|pesquisas?|buscas?|recherches?|resultados?|results?|resultats?|vista|view|mapa|map)\b/;
+  var SOLO_FILTRO = /^((mas|todos los|all|more|mais|todos os|tous les|plus de) )?(filtros?|filters?|filtres?|busqueda|search|pesquisa|buscar|recherche)([-_ ]?(form|panel|modal|dialog))?$/;
+  var TELEFONO = /(telefono|telefone|telephone|phone|celular|\bmovil\b|\bmobile\b|whatsapp|\btel\b)/, CORREO = /(correo|e-?mail|courriel)/;
   var n = 0;
   var reducido = function () { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
   var limpio = function (s, max) { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return max && s.length > max ? s.slice(0, max - 1) + '…' : s; };
@@ -341,6 +350,7 @@ final class ManosAlma {
       if (!l) l = e.placeholder || e.title || e.name || e.id || '';
     }
     if (!l) l = e.innerText || e.textContent || '';
+    if (l && e.isContentEditable && l === (e.innerText || e.textContent)) l = personal(e) ? tapada(e) : l;
     if (!l) { var im = e.querySelector && e.querySelector('img[alt]'); if (im) l = im.alt; }
     if (!l) l = e.title || '';
     return limpio(l, 70);
@@ -354,11 +364,65 @@ final class ManosAlma {
     if (SENSIBLE.test(pista)) return 'parece un dato de tarjeta o una contraseña';
     return '';
   }
+  /* Campos personales tapados: de un teléfono o un correo ya escrito sale que hay uno (y las 2 últimas cifras del teléfono).
+     El valor completo se queda en el aparato, y aquí mismo se comprueba si quedó bien escrito. */
+  function valorDe(e) { return String((e.isContentEditable ? e.innerText : e.value) || '').trim(); }
+  function cifras(v) { return String(v).replace(/\D/g, ''); }
+  function personal(e) {
+    var v = valorDe(e), ty = (e.getAttribute('type') || '').toLowerCase(), c = cifras(v);
+    if (/[^\s@]+@[^\s@]+\.[^\s@]+/.test(v)) return 'correo';
+    if (/^(date|time|datetime-local|month|week|range|color)$/.test(ty)) return '';
+    var ac = (e.getAttribute('autocomplete') || '').toLowerCase();
+    if (ty === 'tel' || /\btel\b/.test(ac) || (e.getAttribute('inputmode') || '') === 'tel') return 'teléfono';
+    if (ty === 'email' || /\bemail\b/.test(ac)) return 'correo';
+    var pista = llano([e.name, e.id, e.placeholder, e.getAttribute('aria-label'), e.labels && e.labels[0] && sinControl(e.labels[0], e), (document.getElementById(e.getAttribute('aria-labelledby') || '') || {}).innerText].join(' '));
+    /* «Correo o teléfono»: por lo que tiene escrito. Un texto con letras en un campo con esa palabra también va tapado. */
+    if (TELEFONO.test(pista)) return CORREO.test(pista) && !c ? 'correo' : 'teléfono';
+    if (CORREO.test(pista)) return 'correo';
+    /* Sin pista: un número con forma de teléfono (no una fecha). */
+    if (/^\+?[\d\s().-]+$/.test(v) && c.length >= 8 && c.length <= 15 && !/^\d{1,4}[-.\/ ]\d{1,2}[-.\/ ]\d{1,4}$/.test(v)) return 'teléfono';
+    return '';
+  }
+  function tapada(e) {
+    var que = personal(e), c = cifras(valorDe(e));
+    return que + ' tapado' + (que === 'teléfono' && c.length >= 7 ? ', termina en ' + c.slice(-2) : '');
+  }
+  function quedo(e, texto) {
+    var v = valorDe(e), t = String(texto).trim();
+    if (v === t) return true;
+    var que = personal(e);
+    if (que === 'correo') return v.toLowerCase() === t.toLowerCase();
+    /* El sitio le pone espacios o guiones al teléfono: cuentan las cifras. */
+    return que === 'teléfono' && !/[a-z@]/i.test(v + t) && cifras(v) !== '' && cifras(v) === cifras(t);
+  }
   function busqueda(f) {
     if (!f) return false;
     if ((f.getAttribute('role') || '') === 'search') return true;
     if ((f.method || 'get').toLowerCase() !== 'get') return false;
     return !!f.querySelector('input[type=search],input[name=q],input[name=query],input[name=search],input[name=s],input[name=k],input[name=buscar]');
+  }
+  /* ¿Está en el panel de un filtro o en una búsqueda? Solo si se llama así y no tiene datos de nadie: en la duda, no. */
+  function deFiltro(e) {
+    var c = e.closest('form,dialog,[role=dialog],[role=search]') || e.form; if (!c) return false;
+    var campos = Array.prototype.slice.call(c.querySelectorAll('input:not([type=hidden]),textarea,select,[contenteditable=true]'));
+    if (campos.some(function (x) { return (x.type || '') === 'password' || sensible(x) || personal(x); })) return false;
+    if ((c.getAttribute('role') || '') === 'search' || (c.tagName === 'FORM' && busqueda(c))) return true;
+    var h = c.querySelector('legend,h1,h2,h3,h4,[role=heading]'), porId = document.getElementById(c.getAttribute('aria-labelledby') || '');
+    return [c.getAttribute('aria-label'), porId && porId.innerText, h && h.innerText, c.id].some(function (x) { return SOLO_FILTRO.test(llano(limpio(x || ''))); });
+  }
+  /* ¿Guarda o cambia algo de una cuenta, sea o no el envío de un formulario? No hay forma segura de saber si hay una cuenta
+     abierta: se pide siempre, menos en un filtro, una búsqueda o algo que solo abre (un menú, una pestaña, otra página). */
+  function cambiaCuenta(e, aOtraPagina) {
+    var R = rol(e); if (R === 'campo' || R === 'contraseña' || R === 'lista' || R === 'pestaña') return false;
+    var textos = [e.getAttribute('aria-label'), e.innerText, e.tagName === 'INPUT' ? e.value : '', e.title, etiqueta(e)].map(function (x) { return llano(limpio(x || '', 200)); }).filter(function (x) { return x && x.length <= 80; });
+    var guarda = textos.some(function (x) { return GUARDA.test(x) && !/\d ?%/.test(x); });
+    var abre = aOtraPagina || e.hasAttribute('aria-expanded') || /^(true|menu|listbox|dialog|tree|grid)$/.test(e.getAttribute('aria-haspopup') || '');
+    if (!guarda && (abre || !textos.some(function (x) { return CAMBIA.test(x); }))) return false;
+    if (deFiltro(e)) return false;
+    /* «Guardar búsqueda», «Actualizar mapa»: solo si no hay datos de una persona junto al botón. */
+    var c = e.closest('form,dialog,[role=dialog]') || e.form;
+    var datos = c && Array.prototype.slice.call(c.querySelectorAll('input:not([type=hidden]),textarea')).some(function (x) { return personal(x) || sensible(x); });
+    return !!datos || !textos.some(function (x) { return DE_VER.test(x); });
   }
   /* ¿Este toque compra, paga, envía, borra o confirma? Devuelve qué haría, o "" si es seguro. */
   function riesgo(e) {
@@ -370,6 +434,7 @@ final class ManosAlma {
       if (RIESGO_URL.test(href0)) return 'Abrir «' + texto + '» (' + limpio(href0, 60) + ')';
       var corto = limpio(e.getAttribute('aria-label') || e.innerText || '', 200);
       if (corto.length <= 30 && RIESGO.test(corto)) return 'Tocar «' + texto + '»';
+      if (corto.length <= 60 && cambiaCuenta(e, !/^\s*#/.test(href0))) return 'Tocar «' + texto + '» (puede cambiar algo de la cuenta)';
       return '';
     }
     /* Una tarjeta sin enlace (un pedido entero): su texto largo no cuenta; solo su nombre y sus botones de adentro. */
@@ -388,8 +453,11 @@ final class ManosAlma {
       if (envia && clave) return 'Enviar el formulario con contraseña («' + texto + '»)';
       if (envia && RIESGO_URL.test(f.getAttribute('action') || '')) return 'Enviar el formulario a ' + limpio(f.getAttribute('action'), 60);
       if (envia && RIESGO.test(f.getAttribute('action') || '')) return 'Enviar el formulario a ' + limpio(f.getAttribute('action'), 60);
-      if (envia && !busqueda(f)) return 'Enviar el formulario («' + texto + '»)';
+      var ver = (f.method || 'get').toLowerCase() === 'get' && deFiltro(e) && GUARDA.test(llano(texto));   // «Guardar» de un filtro
+      if (envia && !busqueda(f) && !ver) return 'Enviar el formulario («' + texto + '»)';
     }
+    var hijosQue = largo && t !== 'A' && t !== 'BUTTON' && t !== 'INPUT' ? hijos : [];
+    if (cambiaCuenta(e, false) || hijosQue.some(function (h) { return cambiaCuenta(h, false); })) return 'Tocar «' + texto + '» (puede cambiar algo de la cuenta)';
     return '';
   }
   /* Una lista nativa (<select>) se lee como lo que es, con sus opciones (13-dic-2026): tocarla abriría el selector del
@@ -601,7 +669,7 @@ final class ManosAlma {
         if (e.selectedIndex >= 0) l += ' = «' + limpio(e.options[e.selectedIndex].text, 30) + '»';
         var cabe = 108 - l.length - 13, op = cabe >= 12 ? opciones(e, cabe) : ''; if (op) l += ' (opciones: ' + op + ')';
       }
-      else if (R === 'campo' && e.tagName !== 'A' && !sensible(e)) { var v = limpio(e.isContentEditable ? e.innerText : e.value, 40); if (v) l += ' = «' + v + '»'; }
+      else if (R === 'campo' && e.tagName !== 'A' && !sensible(e)) { var v = limpio(e.isContentEditable ? e.innerText : e.value, 40); if (v) l += personal(e) ? ' = (' + tapada(e) + ')' : ' = «' + v + '»'; }
       else if (R === 'campo' && sensible(e)) l += ' (dato sensible: lo escribe Juan)';
       if (riesgo(e)) l += ' ⚠';
       var clave = R + '|' + txt; if (vistos[clave] > 2) return; vistos[clave] = (vistos[clave] || 0) + 1;   // «Ver más» ×40: solo 3
@@ -623,7 +691,7 @@ final class ManosAlma {
     var sc = document.scrollingElement || document.documentElement;
     var pos = sc.scrollHeight > innerHeight ? Math.round(100 * sc.scrollTop / Math.max(1, sc.scrollHeight - innerHeight)) : 100;
     var out = { titulo: document.title, url: location.href, elementos: lista, total: dentro.length + fuera.length,
-      texto: texto.length > max ? texto.slice(0, max - 1) + '…' : texto, bajado: pos + '%', nota: '⚠ = compra, paga, envía, borra o confirma: pide permiso antes de tocarlo. «tarjeta» = un bloque que se toca entero (un pedido, una reserva).' };
+      texto: texto.length > max ? texto.slice(0, max - 1) + '…' : texto, bajado: pos + '%', nota: '⚠ = compra, paga, envía, borra, confirma o cambia algo de una cuenta: pide permiso antes de tocarlo. «tarjeta» = un bloque que se toca entero (un pedido, una reserva).' };
     var fs = formularios(); if (fs.length) out.formularios = fs;
     if (conMedida) { var md = medios(); out.medida = { caracteres: texto.length, elementos: dentro.length, medios: md.medios, pantalla: md.pantalla }; }
     if (agente && avisoNativo) { out.aviso_nativo = avisoNativo; avisoNativo = ''; }   /* la página quiso abrir el selector después del toque */
@@ -727,15 +795,17 @@ final class ManosAlma {
     if (e.isContentEditable) {
       var sel = getSelection(), rg = document.createRange(); rg.selectNodeContents(e); sel.removeAllRanges(); sel.addRange(rg);
       document.execCommand('insertText', false, texto); window.__almaEscribi && __almaEscribi(e);   // para no dormir la pestaña (DormirReglas)
-      return { ok: true, que: 'Escribí en «' + nombre + '»', confirmado: limpio(e.innerText) === limpio(texto) };
+      return { ok: true, que: 'Escribí en «' + nombre + '»', confirmado: limpio(e.innerText) === limpio(texto) || quedo(e, texto) };
     }
     if (t !== 'INPUT' && t !== 'TEXTAREA') return { error: 'Ahí no se escribe (es un ' + rol(e) + '). Usa tocar.' };
     var p = t === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(p, 'value').set.call(e, texto); window.__almaEscribi && __almaEscribi(e);
     e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true }));
-    var out = { ok: true, que: 'Escribí en «' + nombre + '»', confirmado: e.value === texto, valor: e.value === texto ? undefined : limpio(e.value, 60) };
+    var out = { ok: true, que: 'Escribí en «' + nombre + '»', confirmado: quedo(e, texto) };
+    if (!out.confirmado) out.valor = personal(e) ? tapada(e) : limpio(e.value, 60);
     if (enter) {   // «búscame…»: Enter solo en una búsqueda; un formulario de verdad se envía con su botón (y pide permiso)
       var f = e.form || e.closest('form');
+      if (!f && personal(e)) { out.nota = 'No di Enter: puede guardar un dato de la cuenta. Toca su botón (pide permiso).'; return out; }
       if (f && !busqueda(f)) { out.nota = 'No di Enter: este formulario envía algo. Toca su botón (pide permiso).'; return out; }
       out.antes = estado();   // para decir después qué cambió
       var k = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };

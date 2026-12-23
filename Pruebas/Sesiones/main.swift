@@ -42,6 +42,9 @@ do {
     revisa(s2["texto"] == nil && s2["te_toca"] != nil, "con la pausa puesta no sale el texto aunque la página contestara")
     let s3 = S.salida(["ok": true, "texto": String(repeating: "a", count: 3000), "cookie": "sid", "valor": "x", "password": "y"], pausa: nil, sitio: "")
     revisa(s3["cookie"] == nil && s3["valor"] == nil && s3["password"] == nil && (s3["texto"] as? String)?.count == 1800, "nunca cookies, valores ni contraseñas; el texto con tope")
+    let mal = S.salida(["ok": true, "que": "Escribí en «Teléfono»", "confirmado": false, "valor": "teléfono tapado, termina en 88"], pausa: nil, sitio: "")
+    let bien = S.salida(["ok": true, "que": "Escribí en «Teléfono»", "confirmado": true], pausa: nil, sitio: "")
+    revisa((mal["que"] as? String)?.contains("no quedó igual") == true && mal["valor"] == nil && bien["que"] as? String == "Escribí en «Teléfono»", "si no quedó bien escrito, lo dice sin el valor")
     revisa(S.sitio("https://www.Example.com/a?b=c") == "example.com", "el sitio, sin la ruta")
 }
 

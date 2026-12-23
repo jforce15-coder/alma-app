@@ -121,7 +121,7 @@ final class Macro: ObservableObject {
                     let x = (r["texto"] as? String ?? "").replacingOccurrences(of: "\n", with: " · ")
                     t += " AHORA SE VE «" + (r["titulo"] as? String ?? "") + "» (" + (r["url"] as? String ?? "") + "): " + String(x.prefix(900))
                 }
-                VozNativa.shared.avisarMacro(t)
+                VozNativa.shared.avisarMacro(Direcciones.texto(t))
             }
         }
     }
@@ -560,6 +560,9 @@ final class Macro: ObservableObject {
     /// La forma de una Macro recién guardada va al Hub una vez, solo si es nueva o cambió (repetirla no la vuelve a mandar).
     private func mandarForma(_ r: MacroReglas.Receta, antes: MacroReglas.Receta?) {
         guard antes.map(MacroReglas.sinCandidata) != MacroReglas.sinCandidata(r), recetas.contains(where: { $0.id == r.id }) else { return }
+        let leccion = leccion.map(Direcciones.texto)
+        var r = r
+        r.lista = Direcciones.limpia(r.lista); r.pasos = r.pasos?.map(Direcciones.texto)
         alHub("macroGuardada", "forma", MacroReglas.paraHub(r, leccion: leccion))
     }
     /// El recibo de la corrida que acaba de terminar, parar o fallar: solo conteos (nunca enlaces, montos ni textos).
@@ -625,7 +628,7 @@ final class Macro: ObservableObject {
         }
         enviandoHoja = true; hoja = "Escribiendo \(pedidos.count) en la hoja…"
         var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 60
-        r.httpBody = try? JSONSerialization.data(withJSONObject: ["hub": 1, "action": "recorridoHoja", "app": "alma", "token": token, "session": sesion, "pedidos": pedidos])
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["hub": 1, "action": "recorridoHoja", "app": "alma", "token": token, "session": sesion, "pedidos": pedidos.map { Direcciones.salida($0) }])
         URLSession.shared.dataTask(with: r) { [weak self] data, _, err in
             let j = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             DispatchQueue.main.async {

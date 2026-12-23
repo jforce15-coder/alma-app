@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Toda dirección que sale del aparato (al Hub o al modelo) pasa por Direcciones (Alma/DireccionReglas.swift).
+
+Cuenta, por archivo, las líneas que toman la dirección completa de una página (location.href, absoluteString o la de la
+pestaña) sin pasar por Direcciones. Una nueva falla aquí: si va al Hub o al modelo, pásala por Direcciones.limpia, .texto o
+.salida; si de verdad se queda en el aparato, sube el número de ese archivo en LOCALES.  python3 -I .github/direcciones-limpias.py"""
+import glob, os, re, sys
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CRUDA = re.compile(r'\babsoluteString\b|\blocation\.href\b|\bdocument\.URL\b|\b(?:nav|tab|navegador|self|padre)\??\.direccion\b(?!\()')
+# Las que se quedan en el aparato, o que salen por una puerta que ya limpia (PUERTAS).
+LOCALES = {
+    'Alma/AlmaApp.swift': 1,
+    'Alma/ContentView.swift': 13,
+    'Alma/DormirReglas.swift': 1,
+    'Alma/EnfoqueReglas.swift': 5,
+    'Alma/GiroVista.swift': 2,
+    'Alma/InicioVivoReglas.swift': 1,
+    'Alma/Macro.swift': 9,
+    'Alma/ManosAlma.swift': 13,
+    'Alma/Navegador.swift': 11,
+    'Alma/NavegadorVoz.swift': 8,
+    'Alma/NotifPush.swift': 2,
+    'Alma/PaginaCompleta.swift': 2,
+    'Alma/PanelAlma.swift': 1,
+    'Alma/ProcesoMuertoReglas.swift': 2,
+    'Alma/SesionAgente.swift': 5,
+    'Alma/SesionesVista.swift': 5,
+    'Alma/TeToca.swift': 1,
+    'Alma/TecladoFicha.swift': 1,
+    'Alma/TransicionReglas.swift': 1,
+    'Alma/VozChicoReglas.swift': 1,
+    'Alma/XboxReglas.swift': 2,
+}
+# Las puertas: cada salida que ya existe, con su limpieza.
+PUERTAS = [
+    ('Alma/ManosAlma.swift', 'JSONSerialization.data(withJSONObject: Direcciones.salida(o))'),
+    ('Alma/ManosAlma.swift', 'let limpia = Direcciones.texto(donde)'),
+    ('Alma/ManosAlma.swift', 'Direcciones.completa(t0.'),
+    ('Alma/SesionAgente.swift', 'r = Direcciones.salida(SesionesReglas.conPedidos('),
+    ('Alma/SesionAgente.swift', 'Direcciones.completa(t("url"))'),
+    ('Alma/SesionAgente.swift', 'Direcciones.limpia(url)])'),
+    ('Alma/Macro.swift', 'avisarMacro(Direcciones.texto(t))'),
+    ('Alma/Macro.swift', 'pedidos.map { Direcciones.salida($0) }'),
+    ('Alma/Macro.swift', 'leccion.map(Direcciones.texto)'),
+    ('Alma/VozNativa.swift', 'lectura.map(Direcciones.texto), direccion = Direcciones.limpia(direccion)'),
+    ('Alma/PanelAlma.swift', 'Direcciones.limpia(desde)'),
+    ('Alma/Mejora.swift', '"url": Direcciones.limpia(url)'),
+    ('Alma/Los4AyudaVista.swift', 'TarjetaLos4(url: Direcciones.limpia('),
+    ('Alma/Navegador.swift', 'jsVolvio(desde: Direcciones.limpia(desde)'),
+]
+
+
+def main():
+    malas, cuenta = [], {}
+    for ruta in sorted(glob.glob(os.path.join(RAIZ, 'Alma', '**', '*.swift'), recursive=True)):
+        rel = os.path.relpath(ruta, RAIZ).replace(os.sep, '/')
+        if rel == 'Alma/DireccionReglas.swift':
+            continue
+        lineas = [(i, l.strip()) for i, l in enumerate(open(ruta, encoding='utf-8'), 1)
+                  if CRUDA.search(l) and 'Direcciones.' not in l and not l.strip().startswith(('//', '/*'))]
+        if lineas:
+            cuenta[rel] = len(lineas)
+        if len(lineas) > LOCALES.get(rel, 0):
+            malas.append('::error file=%s::Toma la dirección completa en %d líneas y solo %d están revisadas (.github/direcciones-limpias.py). Si va al Hub o al modelo, pásala por Direcciones (DireccionReglas.swift).' % (rel, len(lineas), LOCALES.get(rel, 0)))
+            malas += ['    %d: %s' % (i, l[:140]) for i, l in lineas]
+    if '--contar' in sys.argv:
+        print('\n'.join("    '%s': %d," % x for x in sorted(cuenta.items()))); return 0
+    for rel, trozo in PUERTAS:
+        if trozo not in open(os.path.join(RAIZ, rel), encoding='utf-8').read():
+            malas.append('::error file=%s::Falta «%s»: esa salida limpia sus direcciones (DireccionReglas.swift).' % (rel, trozo))
+    print('\n'.join(malas) or 'OK: las direcciones salen limpias')
+    return 1 if malas else 0
+
+
+sys.exit(main())

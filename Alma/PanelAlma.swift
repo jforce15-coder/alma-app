@@ -20,10 +20,10 @@ struct PanelAlma: View {
     /// ?t=<título>&desde=<url> (desde va al final; alma/index.html lee todo lo que sigue a «desde=»).
     static func direccion(titulo: String, desde: String) -> URL {
         var c = URLComponents(string: "https://hub.spacioam.com/alma/")!
-        if !titulo.isEmpty { c.queryItems = [URLQueryItem(name: "t", value: String(titulo.prefix(200)))] }
+        if !titulo.isEmpty { c.queryItems = [URLQueryItem(name: "t", value: String(Direcciones.texto(titulo).prefix(200)))] }
         var s = c.url?.absoluteString ?? "https://hub.spacioam.com/alma/"
         if !desde.isEmpty {
-            let codificada = desde.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+            let codificada = Direcciones.limpia(desde).addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
             s += (s.contains("?") ? "&" : "?") + "desde=" + codificada
         }
         return URL(string: s) ?? URL(string: "https://hub.spacioam.com/alma/")!

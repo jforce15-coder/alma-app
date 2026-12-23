@@ -125,7 +125,7 @@ enum OcultarReglas {
   /* Lo privado lo dice el detector de la pausa (Navegador.jsPrivada), con su misma lista. Sin él, todo se trata como privado. */
   function priv(e) { try { return !window.__almaPrivadaEn || __almaPrivadaEn(e); } catch (x) { return true; } }
   var sitio = location.hostname.toLowerCase().replace(/^www\./, '');
-  var cosas = [], sal = '', hoja = null, firma = null, pausa = false, aLaVista = false, ojo = null, reloj = 0, cada = 0;
+  var cosas = [], sal = '', hoja = null, firma = null, pausa = false, aLaVista = false, ojo = null, reloj = 0, cada = 0, vacia = 0;
 
   /* ── La huella: hasta 24 palabras revueltas con la sal del aparato (nunca el texto) ── */
   function revuelta(p) { p = sal + p + sal; var h = 2166136261; for (var i = 0; i < p.length; i++) { h ^= p.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
@@ -171,7 +171,10 @@ enum OcultarReglas {
         es.push(e); return true;
       } catch (x) { return false; }
     });
-    if (l.length && document.readyState === 'complete' && !queda(es)) return [];
+    /* Sin nada más a la vista por 1,5 s seguidos, se enseña. Antes no: el contenido puede venir en camino. */
+    if (!l.length || document.readyState !== 'complete' || queda(es)) vacia = 0;
+    else if (!vacia) { vacia = performance.now(); setTimeout(pintar, 1550); }
+    else if (performance.now() - vacia >= 1500) return [];
     return l.map(function (c) { return c.s; });
   }
   function regla(s) { return ':is(' + s + '):not(html):not(body):not(:has(' + SENS + ')):not(' + SENS + '):not(#a_l):not(#a_l):not(#a_l){display:none!important}'; }
@@ -196,6 +199,7 @@ enum OcultarReglas {
   }
   /* Con algo oculto se vigila siempre: cuando la página cambia (al cargar, en el acto; después, como mucho 5 veces por segundo)
      y cada 2 s, porque un sitio puede cambiar sus hojas de estilo sin que se note en la página. */
+  function alVerse() { if (!document.hidden) pintar(); }
   function mirar() {
     var hace = cosas.length > 0;
     if (hace && !ojo) {
@@ -204,8 +208,9 @@ enum OcultarReglas {
         if (!reloj) reloj = setTimeout(function () { reloj = 0; pintar(); }, 200);
       });
       ojo.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['id', 'type', 'name', 'autocomplete', 'maxlength', 'placeholder', 'aria-label', 'src', 'title', 'data-sitekey'] });
-      cada = setInterval(pintar, 2000);
-    } else if (!hace && ojo) { ojo.disconnect(); ojo = null; clearInterval(cada); }
+      cada = setInterval(alVerse, 2000);   // con la página escondida no gasta: se repasa al volver
+      document.addEventListener('visibilitychange', alVerse);
+    } else if (!hace && ojo) { ojo.disconnect(); ojo = null; clearInterval(cada); document.removeEventListener('visibilitychange', alVerse); }
     pintar();
   }
 

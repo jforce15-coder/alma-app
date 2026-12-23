@@ -283,7 +283,7 @@ final class Navegador: NSObject, ObservableObject {
     /// Una pestaña nueva con esa página (Google, si no se dice otra). Con el tope lleno, la página se abre en la última.
     func nuevaPestana(_ u: URL = Navegador.google) {
         if deNavegar >= NavegadorReglas.pestanasTope {
-            irA(pestanas.count - 1); web.load(URLRequest(url: u)); return
+            irA(pestanas.count - 1); cargarAqui(u); return
         }
         pestanas.append(Pestana(pendiente: u))
         irA(pestanas.count - 1)
@@ -313,7 +313,7 @@ final class Navegador: NSObject, ObservableObject {
         guard let e = d.estado else { w.load(URLRequest(url: d.url)); return }
         w.interactionState = e
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak p, weak w] in
-            guard let p, let w, p.web === w, p.dormida != nil, !p.fallo, !w.isLoading else { return }
+            guard let p, let w, p.web === w, let d = p.dormida, !p.fallo, !w.isLoading else { return }
             w.load(URLRequest(url: d.url))
         }
     }
@@ -525,7 +525,18 @@ final class Navegador: NSObject, ObservableObject {
 
     /// Dónde se carga una dirección: desde la pestaña de Alma, lo que no es de Spacio AM se abre en una pestaña nueva.
     private func cargar(_ u: URL) {
-        if actual == 0, !NavegadorReglas.esDeSpacio(u.host) { nuevaPestana(u) } else { web.load(URLRequest(url: u)) }
+        if actual == 0, !NavegadorReglas.esDeSpacio(u.host) { nuevaPestana(u) } else { cargarAqui(u) }
+    }
+    /// Otra dirección en la pestaña que se ve. Si todavía no había podido despertar, ahora espera por esta: lo guardado de la
+    /// anterior (su historial y su sesión) ya no vale, y «otra vez» abre la nueva.
+    private func cargarAqui(_ u: URL) {
+        if let p = pestanas.first(where: { $0.web === web }), p.dormida != nil {
+            p.dormida = Pestana.Dormida(url: u, titulo: "", estado: nil, agente: nil, sesion: nil)
+            p.fallo = false
+            if p.sesionPorDevolver != nil { p.sesionPorDevolver = nil; ponerScripts(web, navegar: true) }
+            direccion = u.absoluteString
+        }
+        web.load(URLRequest(url: u))
     }
 
     /// Las pestañas de navegar se guardan (solo su dirección) para la próxima vez que se abra la app.
@@ -808,7 +819,7 @@ final class Navegador: NSObject, ObservableObject {
             UIView.animate(withDuration: InicioVivoReglas.fundido, delay: 0, options: [.curveEaseOut, .allowUserInteraction],
                            animations: { foto.alpha = 0 }, completion: { _ in foto.removeFromSuperview() })
         }
-        avisarVolvio(vivo, InicioVivoReglas.jsVolvio(desde: desde, roca: roca, cae: cae))
+        avisarVolvio(vivo, InicioVivoReglas.jsVolvio(desde: Direcciones.limpia(desde), roca: roca, cae: cae))
         soltar(capa)
     }
 

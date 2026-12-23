@@ -110,7 +110,20 @@ const aviso = '<div id="aviso-cookies" style="position:fixed;top:40px;left:0;rig
   const q = await abrir(dos); await q.evaluate(() => __almaOcultos.elegir()); await tocar(q, '#uno'); await boton(q, 'Ocultar'); await tocar(q, '#dos');
   revisa((await dice(q)).includes('casi toda') && await seVe(q, '#dos'), 'lo ya oculto cuenta: el último pedazo se queda');
   const g = await q.evaluate(() => __guardadas), r = await abrir(dos.replace(/<div id="dos".*/, ''), g);
-  revisa(await seVe(r, '#uno'), 'si el sitio cambia y solo queda eso, vuelve a verse');
+  revisa(!(await seVe(r, '#uno')), 'recién cargada espera: el contenido puede venir en camino');
+  await r.waitForTimeout(1900); revisa(await seVe(r, '#uno'), 'si el sitio cambia y solo queda eso, vuelve a verse');
+  // El contenido llega 0,9 s después de cargar: lo oculto no se asoma ni un momento
+  const t = await abrir(dos.replace(/<div id="dos".*/, '') + `<script>window.__asomo = 0; (function f(){ if (getComputedStyle(document.querySelector('#uno')).display !== 'none') __asomo++; requestAnimationFrame(f); })();
+    setInterval(() => document.body.append(document.createElement('i')), 100);   // la página se mueve mientras tanto
+    addEventListener('load', () => setTimeout(() => { const d = document.createElement('main'); d.textContent = 'El contenido de verdad, que llegó tarde. '.repeat(9); document.body.append(d); }, 900));</script>`, g);
+  await t.waitForTimeout(3200); revisa(await t.evaluate(() => __asomo) === 0 && !(await seVe(t, '#uno')), 'si el contenido llega tarde, lo oculto no se asoma');
+}
+{ // Con la página escondida no se repasa; al volver, sí
+  const cuerpo = '<div id="promo" style="height:60px">Promo de temporada</div>' + relleno, p = await abrir(cuerpo, await guardar(cuerpo, '#promo'));
+  const esconder = si => p.evaluate(si => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => si }); if (!si) document.dispatchEvent(new Event('visibilitychange')); }, si);
+  await esconder(true); await p.evaluate(() => { document.adoptedStyleSheets = [new CSSStyleSheet()]; }); await p.waitForTimeout(2400);
+  revisa(await seVe(p, '#promo'), 'escondida, no gasta en repasar');
+  await esconder(false); revisa(!(await seVe(p, '#promo')), 'al volver, se repasa en el acto');
 }
 { // Sin nombre propio: lugar y huella
   const lista = (a, b) => '<main id="lista"><div class="t">' + a + '</div><div class="t">' + b + '</div></main>' + relleno;

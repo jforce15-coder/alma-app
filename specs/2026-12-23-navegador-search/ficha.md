@@ -11,7 +11,7 @@ escrito desde esta ficha: no hay ningún trozo copiado**, así que no viaja ning
 | 1 | Bloqueo de anuncios | Lista propia corta, `Shield.swift:183` [O]; se apaga por sitio [O] | **Ya estaba**, más completo: EasyList y EasyPrivacy, `BloqueoReglas.swift` [O]. Faltaba apagarlo en un solo sitio | **Construida** la parte que faltaba |
 | 2 | Ocultar algo para siempre | Se señala, se guarda por sitio y se reconoce por su lugar y su parecido, `Curtain.swift:296,348` [O] | No había | **Construida** |
 | 3 | Pestañas dormidas | A los 30 min sueltan la página, `Sleep.swift:75`; vuelven con su historial, `Tab.swift:2993,3255` [O] | Las de la vez pasada ya se abrían sin cargar; las de hoy quedaban vivas, `Navegador.swift` [O] | **Construida** |
-| 4 | Direcciones más limpias para los agentes | Acorta la dirección antes de pasarla | Por revisar | **Después, la primera** |
+| 4 | Direcciones más limpias para los agentes | Acorta la dirección antes de pasarla | `DireccionReglas.swift` | **Construida** |
 | 5 | Modo lectura | Prosa por párrafos menos enlaces, `Reader.swift` [O] | Alma ya saca el texto principal, `LecturaPagina.swift` [O]; falta la vista | Después: hay que elegir cómo se ve |
 | 6 | Un solo campo para dirección, búsqueda y pestañas | `Omnibox.swift`, `Address.swift` [O] | Dirección y búsqueda sí; no ofrece las pestañas abiertas [O] | Después |
 | 7 | Vista rápida de un enlace | `Peek.swift` [O] | iOS trae una al dejar apretado un enlace [I] | Después, si la de iOS no alcanza |
@@ -20,7 +20,7 @@ escrito desde esta ficha: no hay ningún trozo copiado**, así que no viaja ning
 | 10 | Extensiones | `WKWebExtension`, `Extensions.swift:8` [O] | iOS 18.4 o más nuevo trae la misma pieza [I]; la app llega hasta iOS 17 [O] | No: varias semanas, permisos, y cada extensión puede leer lo que se ve [I] |
 
 **Sus agentes contra Los 4** [O]: los dos usan una lista cerrada de pasos y pestañas propias. Los 4 ya tienen almacén aparte, pausa
-de privacidad y confirmaciones. Vale tomar la 4 y, más adelante, que lo señalado en una lectura vieja ya no sirva.
+de privacidad y confirmaciones. Se tomó la 4; más adelante, que lo señalado en una lectura vieja ya no sirva.
 
 ## Lo construido
 
@@ -33,6 +33,9 @@ de privacidad y confirmaciones. Vale tomar la 4 y, más adelante, que lo señala
 - **Dormidas.** Media hora sin verse (10 min con bajo consumo o poca memoria; en el acto si iOS pide memoria). Nunca: la de Alma, la
   que se ve, una llamada, algo sonando, algo escrito sin enviar (por Juan o por Alma), una pausa de privacidad, un formulario enviado,
   ni durante una Macro. En la duda, despierta. Al volver: su historial, su punto y su sesión. Sin internet no se pierde: sigue dormida.
+- **Direcciones más limpias para los agentes.**
+- **Pide el sí antes de cambiar una cuenta.**
+- **Campos personales tapados.**
 
 **Lo que nunca se toca:** las páginas de Spacio AM (`OcultarReglas.sitio`). Con la pausa de privacidad, todo lo oculto vuelve a verse
 y no se puede señalar; una caja con contraseña, código, tarjeta o captcha no se oculta. Lo dice la misma lista del detector de la pausa (`__almaPrivadaEn`).

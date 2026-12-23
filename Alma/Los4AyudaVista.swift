@@ -19,7 +19,7 @@ struct BotonLos4: View {
         .disabled(mirando)
         .accessibilityLabel("Pedirle ayuda a Los 4 en esta página")
         .sheet(item: Binding(get: { senales.map { Hoja(s: $0) } }, set: { if $0 == nil { senales = nil } })) { h in
-            TarjetaLos4(url: web.url?.absoluteString ?? "", titulo: web.title ?? "", senales: h.s)
+            TarjetaLos4(url: Direcciones.limpia(web.url?.absoluteString ?? ""), titulo: Direcciones.texto(web.title ?? ""), senales: h.s)
                 .presentationDetents([.medium, .large])
         }
     }

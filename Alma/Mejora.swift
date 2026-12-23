@@ -184,7 +184,7 @@ final class MejoraCampo: ObservableObject {
     /// Va con la dirección de la página y, si hay, la captura de la pantalla: Alma ayuda con ese contexto.
     func escribir(texto: String, pedido: String, pagina: String, url: String, etiqueta: String, captura: String?,
                   _ listo: @escaping (_ campo: String?, _ decir: String?, _ audio: Data?) -> Void) {
-        var b: [String: Any] = ["texto": texto, "pedido": pedido, "pagina": pagina, "url": url, "etiqueta": etiqueta]
+        var b: [String: Any] = ["texto": texto, "pedido": pedido, "pagina": Direcciones.texto(pagina), "url": Direcciones.limpia(url), "etiqueta": etiqueta]
         if let captura { b["captura"] = captura }
         llamar(b, timeout: 60) { j in
             guard (j?["ok"] as? Bool) == true else { listo(nil, nil, nil); return }
