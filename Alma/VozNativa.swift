@@ -3238,7 +3238,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// Lo dice en la conversación de la voz local si está en silencio (y queda en el chat como lo que dice Alma). false: no pudo.
     func decirEnConversacion(_ t: String) -> Bool {
         guard let l = local, estado == .hablando, l.quieto, !t.isEmpty else { return false }
-        l.avisar(t); return true
+        return l.avisar(t)
     }
 
     // MARK: - Avisos dentro de la llamada de Alma (Juan, 3-dic-2026; MomentoAviso.dentroDeLaLlamada)
@@ -3678,9 +3678,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private func arrancarRespaldo(frase: String, nota: String? = nil, vigilar: Bool = true, hibrida: Bool = false) -> Bool {
         // Lo dicho al conectar (Juan, 3-dic-2026): si Juan ya pidió algo mientras conectaba, la voz nueva no saluda encima: lo oye.
         let cola = colaVoz.compactMap { Data(base64Encoded: $0) }, dicho = RespaldoReglas.hayDicho(cola)
+        // Sin internet, al entrar dice una vez que está en modo limitado y qué puede hacer (si no saluda, lo dice en el primer turno).
+        let frase = !dicho && !yaSaludo && !frase.isEmpty && Senal.shared.avisarLimite() ? AccionesLocalesReglas.limitado + " Te escucho." : frase
         let abre = RespaldoReglas.fraseConDicho(SaludosGrabadosReglas.fraseAlEntrar(frase, yaSaludo: yaSaludo, retomar: retomarLlamada), dicho: dicho)
         guard let l = ClaudioLocal(respaldo: abre, hibrida: hibrida) else { paso("La voz de respaldo no está lista (falta el permiso del dictado o no está disponible)"); return false }
-        if dicho { l.oirAntes(cola); paso("Lo que dijiste mientras conectaba no se pierde: la voz " + (hibrida ? "híbrida" : "local") + " lo atiende" + (Senal.shared.hayRed ? "" : " (sin señal, queda guardado)")) }
+        if dicho { l.oirAntes(cola); paso("Lo que dijiste mientras conectaba no se pierde: la voz " + (hibrida ? "híbrida" : "local") + " lo atiende" + (Senal.shared.hayRed ? "" : " (sin señal: en el teléfono)")) }
         else if abre != frase { paso("Ya saludó el saludo grabado: la voz " + (hibrida ? "híbrida" : "local") + " no saluda otra vez" + (abre.isEmpty ? " y te escucha" : "; dice el tema por retomar")) }
         local = l
         l.paso = { [weak self] t in self?.paso(t) }
@@ -3689,15 +3691,26 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             guard let self, let l, self.local === l else { return }
             self.mensaje(ev)
         }
-        Senal.shared.alMandar = { [weak self, weak l] h in
-            guard let self, let l, self.local === l else { return }
-            l.avisar(RespaldoReglas.fraseMandado + " " + h)
-        }
+        conectarGuardados(l)
         inicioEnviado = true; saludoDesde = nil; colaVoz = []; antesDeFicha = []; cambiando = false
         if let n = nota, !n.isEmpty { l.recibir(["type": "contextual_update", "text": n]) }
         l.empezar()
         if vigilar { vigilarRespaldo() }
         return true
+    }
+
+    /// Lo guardado sin internet (PedidosGuardados): con la voz local, la pregunta y el resultado van hablados.
+    private func conectarGuardados(_ l: ClaudioLocal) {
+        let g = PedidosGuardados.shared
+        g.enVozLocal = { [weak self, weak l] in l != nil && self?.local === l && self?.estado == .hablando }
+        g.preguntarPorVoz = { [weak self, weak l] f in
+            guard let self, let l, self.local === l, !self.cambiando else { return false }
+            return l.preguntarGuardados(f)
+        }
+        g.contar = { [weak self, weak l] f in
+            guard let self, let l, self.local === l else { return false }
+            return l.avisar(f)
+        }
     }
 
     // MARK: - Voz híbrida (Hub #1012, VozHibridaReglas)
@@ -3809,10 +3822,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             guard let self, let l, self.local === l else { return }
             self.mensaje(ev)
         }
-        Senal.shared.alMandar = { [weak self, weak l] h in
-            guard let self, let l, self.local === l else { return }
-            l.avisar(RespaldoReglas.fraseMandado + " " + h)
-        }
+        conectarGuardados(l)
         inicioEnviado = true; saludoDesde = nil; colaVoz = []; antesDeFicha = []; cambiando = false
         l.empezar()
     }
@@ -3825,6 +3835,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             guard let self, let l = self.local, l.modo == .respaldo, self.estado == .hablando else { t.invalidate(); return }
             let s = Senal.shared
             guard RespaldoReglas.volver(hayRed: s.hayRed, buenaDesde: s.buenaDesde, quieto: l.quieto && !self.cambiando, ultimoIntento: self.intentoVolver, ahora: Date()) else { return }
+            guard !PedidosGuardados.shared.porPreguntar, !l.esperaSiONo else { return }   // primero «¿Los mando?», y su respuesta
             t.invalidate(); self.relojRespaldo = nil
             self.intentoVolver = Date()
             if self.causaLocal == .otra { self.volvioOtra = true }   // Respaldo de voz local: una sola vuelta por llamada

@@ -54,14 +54,8 @@ revisa(R.respuesta(["ok": true, "hablar": "Llegan dos."]) == R.Respuesta(hablar:
 revisa(R.respuesta(["ok": false, "hablar": " "])?.hablar == R.fraseSinRespuesta, "sin frase, pide repetir (nunca en silencio)")
 revisa(R.respuesta(["ok": true, "hablar": "Te paso.", "claudio": true])?.claudio == true, "«quiero hablar con Claudio» lo pasa con Claudio")
 
-// Lo guardado sin internet
-var l: [R.Pendiente] = []
-for i in 0..<R.maxPendientes { l = R.guardar(l, texto: "pedido \(i)", ahora: t0) ?? [] }
-revisa(l.count == R.maxPendientes, "se guardan hasta 5 pedidos")
-revisa(R.guardar(l, texto: "uno más", ahora: t0) == nil, "el sexto ya no cabe (Alma lo dice)")
-revisa(R.guardar(l, texto: "uno más", ahora: t0.addingTimeInterval(31 * 60))?.count == 1, "los de hace más de 30 min ya no se mandan y dejan lugar")
-revisa(R.guardar([], texto: "   ", ahora: t0)?.isEmpty == true, "lo vacío no se guarda")
-revisa(R.vigentes([.init(texto: "a", cuando: t0.addingTimeInterval(-60)), .init(texto: "b", cuando: t0.addingTimeInterval(-3600))], ahora: t0).map { $0.texto } == ["a"], "solo se mandan los vigentes")
+// El id del pedido (lo guardado sin internet: Pruebas/PedidosGuardados)
+revisa(R.pedido(token: "t", sesion: "s", texto: "a", pedidoId: "p1")["pedido_id"] as? String == "p1" && p["pedido_id"] == nil, "el pedido lleva su id: si sale dos veces, el Hub lo hace una")
 
 // Respaldo de voz local (sin créditos de ElevenLabs; Juan, 23-nov-2026)
 revisa(R.esDeCreditos(codigo: 3000, motivo: "") && R.esDeCreditos(codigo: 1008, motivo: "The AI agent you are trying to reach is not available"),

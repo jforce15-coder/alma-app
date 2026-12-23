@@ -22,6 +22,9 @@ final class VigiaMusica {
         else { DispatchQueue.main.async { shared.reglas.tomo(motivo, ahora: Date()) } }
     }
 
+    /// «Para la música» sin internet (AccionesLocales): queda en pausa al terminar Alma.
+    static func laPidieronParar() { shared.reglas.laPidieronParar(ahora: Date()) }
+
     private func mirar() {
         let v = VozNativa.shared
         let ocupada = v.estado == .hablando || v.estado == .conectando || ModoCalle.shared.atendiendo
