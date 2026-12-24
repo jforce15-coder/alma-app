@@ -2643,6 +2643,25 @@ jobs:
           xcrun swiftc Alma/GuiaMovimientoReglas.swift Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/GuiaMovimiento/main.swift -o /tmp/movimiento
           /tmp/movimiento
 
+      # Elegir qué se graba (Juan, 24-dic-2026: «¿qué es lo que quiero grabar? Esto… y entonces ahí sí empezamos a guiarlo con las
+      # tomas»): la escena, quién mira a la cámara, el toque contra el zoom, el rastro y las tomas. Lógica pura en ElegirSujetoReglas.
+      - name: Probar elegir qué se graba
+        if: env.SUBIR != 'true'
+        run: |
+          # Nadie se reconoce por su cara, nada se guarda ni sale del teléfono: solo cajas y giros en memoria.
+          if grep -nE 'URLSession|URLRequest|https?://|FileManager|write\(to|jpegData|pngData|UIImage|CGImage[^P]|CIImage|CIContext|AVAssetWriter|AVCapture|UserDefaults|AppStorage|CVPixelBufferCreate|print\(|os_log|Logger|FeaturePrint|Landmarks' Alma/ElegirSujeto.swift Alma/ElegirSujetoReglas.swift; then echo "::error file=Alma/ElegirSujeto.swift::Elegir qué se graba usa solo cajas y giros en memoria: nada de reconocer caras, red, archivos, imágenes ni registros."; exit 1; fi
+          # Mientras se graba no se mira ningún cuadro: el rastro pregunta a MomentsConsejo, que sabe si se graba.
+          grep -q 'if consejo.tocaSeguir(ahora), let pb = CMSampleBufferGetImageBuffer(sb) { consejo.marcas.sujeto.seguir(pb, ahora: ahora) }' Alma/CamaraEnVivo.swift \
+            && grep -q 'marcas.sujeto.toca(ahora, activo: si, grabando: g)' Alma/MomentsConsejo.swift \
+            && grep -q 'R.tocaSeguir(ahora: ahora, ultimo: d.ultimo' Alma/ElegirSujeto.swift && [ "$(grep -c 'sujeto.seguir(' Alma/CamaraEnVivo.swift)" = "1" ] \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::Lo elegido se sigue solo por MomentsConsejo.tocaSeguir (ElegirSujetoReglas.tocaSeguir): 6 por segundo y nunca mientras se graba."; exit 1; }
+          # Elegir nunca es obligatorio, y al soltar, el enfoque vuelve a automático.
+          grep -q '.modifier(TocarParaElegir(sujeto: camara.consejo.marcas.sujeto, puesto: almaMira))' Alma/CamaraEnVivo.swift && grep -q 'enfocar?(nil)' Alma/ElegirSujeto.swift \
+            && grep -q 'camara.consejo.marcas.sujeto.soltar()' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/ElegirSujeto.swift::Un toque en la imagen elige qué se graba solo en Moments y sin grabar (TocarParaElegir), y al soltarlo o irse el enfoque vuelve a automático."; exit 1; }
+          xcrun swiftc Alma/ElegirSujetoReglas.swift Alma/GuiaMovimientoReglas.swift Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/ElegirSujeto/main.swift -o /tmp/sujeto
+          /tmp/sujeto
+
       - name: Probar la imagen del Moment
         if: env.SUBIR != 'true'
         run: |

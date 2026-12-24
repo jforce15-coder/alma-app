@@ -161,9 +161,14 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
                 guard let self else { return }
                 // Tercios y primer plano usan las cajas de MomentsMarcas (personas, animales, lo que resalta): sin Vision nuevo.
                 // Viven en la misma imagen girada que la rejilla de luz; sin marcas, la lista llega vacía y solo guía la luz.
-                self.guiaToma.recibir(l, sujeto: self.consejo.marcas.pintura.marcas.map(\.caja), imagen: imagen, ahora: ahora)
+                // Con algo elegido (ElegirSujeto), solo eso.
+                let sujeto = self.consejo.marcas.sujeto.pintura.elegido.flatMap { $0.que == .uno ? [$0.caja] : nil } ?? self.consejo.marcas.pintura.marcas.map(\.caja)
+                self.guiaToma.recibir(l, sujeto: sujeto, imagen: imagen, ahora: ahora)
             }
         }
+        // Lo que la persona elige grabar (ElegirSujeto): el enfoque y la luz van ahí, y sus tomas las lleva la Guía de movimiento.
+        consejo.marcas.sujeto.enfocar = { [weak self] p in self?.enfocar(p) }
+        consejo.marcas.sujeto.lleva = { [weak self] m, alGrabar in self?.guiaToma.movimiento.elegir(m, alGrabar: alGrabar) }
         let nc = NotificationCenter.default
         avisos.append(nc.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: sesion, queue: .main) { [weak self] _ in
             self?.aviso = "La cámara se pausó: otra parte del teléfono la está usando."
@@ -525,6 +530,26 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         con.videoRotationAngle = CGFloat(x)
     }
 
+    /// El enfoque y la exposición van a un punto de la vista previa y lo siguen en automático (nil: al centro, como de fábrica).
+    /// Solo lo que el lente permite; con la obturación fija del antiparpadeo la exposición conserva su modo y mide ahí.
+    private func enfocar(_ p: CGPoint?) {
+        let centro = CGPoint(x: 0.5, y: 0.5)
+        let en = p.flatMap { vistaPrevia?.capa.captureDevicePointConverted(fromLayerPoint: $0) } ?? centro
+        let q = CGPoint(x: min(max(0, en.x), 1), y: min(max(0, en.y), 1))
+        cola.async {
+            guard !self.grabandoEnCola, let dev = self.entrada?.device, (try? dev.lockForConfiguration()) != nil else { return }
+            if dev.isFocusPointOfInterestSupported, dev.isFocusModeSupported(.continuousAutoFocus) {
+                dev.focusPointOfInterest = q
+                dev.focusMode = .continuousAutoFocus
+            }
+            if dev.isExposurePointOfInterestSupported {
+                dev.exposurePointOfInterest = q
+                if !self.obturacionFija, dev.exposureMode == .continuousAutoExposure { dev.exposureMode = .continuousAutoExposure }
+            }
+            dev.unlockForConfiguration()
+        }
+    }
+
     // MARK: - En la cola de la cámara
 
     private func configurar() -> Bool {
@@ -774,6 +799,8 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         if let pb = CMSampleBufferGetImageBuffer(sb) { medidor.medir(pb, ahora: ahora) }
         // La ola de partículas del Moment (MomentoEfectos): un cuadro cada 1/20 s, solo mientras hay efecto.
         if cuadroOla.toca(ahora), let pb = CMSampleBufferGetImageBuffer(sb) { cuadroOla.tomar(pb) }
+        // Lo que la persona eligió grabar se sigue 6 veces por segundo, nunca mientras se graba (MomentsConsejo.tocaSeguir).
+        if consejo.tocaSeguir(ahora), let pb = CMSampleBufferGetImageBuffer(sb) { consejo.marcas.sujeto.seguir(pb, ahora: ahora) }
         guard consejo.toca(ahora), let pb = CMSampleBufferGetImageBuffer(sb) else { return }
         consejo.mirar(pb, ahora: ahora)
     }
@@ -1048,6 +1075,7 @@ struct CamaraEnVivoVista: View {
             terminarEfectos(corto: true)
             camara.cuadroOla.encender(false)
             camara.guiaToma.movimiento.poner(false, grabando: false, zoom: 1)   // y su giroscopio
+            camara.consejo.marcas.sujeto.soltar()   // el enfoque vuelve a automático
             camara.cerrar()
         }
         // La app se va al fondo con el dedo encima: también corta.
@@ -1399,6 +1427,8 @@ struct CamaraEnVivoVista: View {
                                 camara.revisarFormatoPorZoom()
                             }
                     )
+                    // Un toque elige qué se graba (Juan, 24-dic-2026); deslizar sigue siendo el zoom.
+                    .modifier(TocarParaElegir(sujeto: camara.consejo.marcas.sujeto, puesto: almaMira))
                     .accessibilityElement()
                     .accessibilityLabel("La imagen de la cámara. Desliza hacia arriba para acercar y hacia abajo para alejar.")
                     .accessibilityValue(valorVisor)
@@ -1409,6 +1439,8 @@ struct CamaraEnVivoVista: View {
                         default: break
                         }
                     }
+                // Lo elegido, su × y sus tomas: encima de la imagen, y solo sus botones reciben toques.
+                if almaMira { ElegirSujetoVista(sujeto: camara.consejo.marcas.sujeto, marcas: camara.consejo.marcas, conTomas: guias.toma) }
                 VStack {
                     if enPantallaGrabando { reloj } else { chipRollo }
                     Spacer()
@@ -1454,6 +1486,7 @@ struct CamaraEnVivoVista: View {
     /// El histograma y la Guía de la toma se calculan solo con su guía encendida y sin grabar (en Moments: la salida de
     /// cuadros vive ahí).
     private func ponerHistograma() {
+        if camara.tipo != .moments { camara.consejo.marcas.sujeto.soltar() }   // elegir qué se graba es de Moments
         camara.medidor.histograma = guias.histograma && !camara.grabando
         camara.medidor.toma = guiaTomaPuesta
         camara.guiaToma.encender(guiaTomaPuesta)

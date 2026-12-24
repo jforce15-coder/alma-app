@@ -39,7 +39,7 @@ final class GuiaTomaVivo: ObservableObject {
     /// `sujeto`: las cajas que Alma ya marca (MomentsMarcas), en la misma imagen girada; vacío si no marca nada.
     func recibir(_ l: T.Lectura?, sujeto: [MomentsMarcasReglas.Caja] = [], imagen i: CGSize, ahora: Double) {
         guard activo else { return }   // una lectura que llegó tarde, ya apagada, no revive la guía
-        estado = T.seguir(estado, T.elegir(l, T.deSujeto(sujeto)), ahora: ahora)
+        estado = T.seguir(estado, T.elegir(movimiento.soloSujeto ? nil : l, T.deSujeto(sujeto)), ahora: ahora)
         if i.width > 0, i.height > 0 { imagen = i }
         pintar()
         movimiento.compuesta(dibujo.map { .init(tipo: $0.tipo, lista: $0.flecha == .lista, punto: $0.punto) }, vista: vista, ahora: ahora)
