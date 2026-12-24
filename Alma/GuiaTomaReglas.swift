@@ -92,6 +92,13 @@ enum GuiaTomaReglas {
     /// La rejilla de luz de un cuadro (un byte por punto, `fila` bytes por línea), fila por fila. Vacía si no cabe.
     static func rejilla(_ bytes: UnsafeRawBufferPointer, ancho: Int, alto: Int, fila: Int) -> [Double] {
         guard ancho >= columnas, alto >= filas, fila >= ancho, bytes.count >= fila * (alto - 1) + ancho else { return [] }
+        if fila / ancho >= 2, bytes.count >= fila * (alto - 1) + 2 * ancho {
+            // Un cuadro de 10 bits (dos bytes por punto): se mira solo el byte alto, el segundo. Con el paso impar, la cuenta de
+            // lucesZonas (empieza en medio paso y avanza de a uno) cae siempre en él.
+            let p = paso(ancho: ancho, alto: alto)
+            return MomentoImagenReglas.lucesZonas(bytes, ancho: 2 * ancho, alto: alto, fila: fila, filas: filas, columnas: columnas,
+                                                  paso: 2 * (p % 2 == 0 ? p - 1 : p))
+        }
         return MomentoImagenReglas.lucesZonas(bytes, ancho: ancho, alto: alto, fila: fila, filas: filas, columnas: columnas,
                                               paso: paso(ancho: ancho, alto: alto))
     }
@@ -139,6 +146,17 @@ enum GuiaTomaReglas {
 
     /// Desde aquí se guía (fuerza de 0 a 1). Por debajo, nada que guiar.
     static let umbral = 0.65   // con ruido suavizado (una foto sin forma) la fuerza no pasa de ~0,63
+    /// Marco y líneas se miden más estricto que las demás: en el ruido no pasan de 0,2 (900 rejillas), así que desde
+    /// `ciertaDesde` ya son de verdad y valen lo mismo que una simetría en su umbral. Sin esto, en 756 fotos de lugares salían 3
+    /// veces entre las dos (Juan, 24-dic-2026: «ya no lo veo»).
+    static let ciertaDesde = 0.25
+    /// Lo más que valen las líneas: un pasillo justo al centro también es simetría, y esa sabe el centro con más precisión.
+    static let lineasMax = 0.85
+    static func calibrada(_ f: Double, max tope: Double = 1) -> Double {
+        f < ciertaDesde ? f / ciertaDesde * umbral : umbral + (f - ciertaDesde) / (1 - ciertaDesde) * (tope - umbral)
+    }
+    /// La que ya se ve sigue hasta esta parte de su umbral: una lectura un poco más floja no la apaga.
+    static let sigue = 0.75
     /// Una imagen con menos contraste que esto (desvío de la luz) está plana: nada que guiar.
     static let plana = 0.04
     /// El salto de luz mínimo entre filas para contar como orilla de una capa, y el que ya vale fuerza 1.
@@ -148,28 +166,29 @@ enum GuiaTomaReglas {
     /// la mitad (en el ruido, la mitad sube y la mitad baja): toda la fila igual vale 1.
     static let anchoCapa = 0.7
 
-    /// Busca la composición más fuerte. nil: imagen plana o nada claro.
-    static func analizar(_ r: [Double], columnas c: Int) -> Lectura? {
+    /// Busca la composición más fuerte. nil: imagen plana o nada claro. `siguiendo`: si ninguna llega a su umbral, también vale
+    /// una un poco más floja (`sigue`); `seguir` la usa solo si es la que ya se ve.
+    static func analizar(_ r: [Double], columnas c: Int, siguiendo: Bool = false) -> Lectura? {
         guard c > 1, r.count >= 2 * c, r.count % c == 0 else { return nil }
         let f = r.count / c
         guard desvio(r) >= plana else { return nil }
         // Desempate fijo (Tipo.orden): gana solo el que es más fuerte de verdad.
-        return mejorDe([marco(r, c, f), lineas(r, c, f), simetria(r, c, f), reflejo(r, c, f), capas(r, c, f)])
+        return mejorDe([marco(r, c, f), lineas(r, c, f), simetria(r, c, f), reflejo(r, c, f), capas(r, c, f)], siguiendo: siguiendo)
     }
 
-    /// La más fuerte desde el umbral; a igual fuerza, la de `Tipo.orden`.
-    private static func mejorDe(_ ls: [Lectura?]) -> Lectura? {
+    /// La más fuerte desde su umbral (por `parte`); a igual fuerza, la de `Tipo.orden`.
+    private static func mejorDe(_ ls: [Lectura?], siguiendo: Bool, parte: Double = 1) -> Lectura? {
         var mejor: Lectura?
         for l in ls {
-            guard let l, l.fuerza >= umbral else { continue }
+            guard let l, l.fuerza >= umbral * parte else { continue }
             if let m = mejor, l.fuerza < m.fuerza || (l.fuerza == m.fuerza && l.tipo.orden >= m.tipo.orden) { continue }
             mejor = l
         }
-        return mejor
+        return mejor ?? (siguiendo && parte == 1 ? mejorDe(ls, siguiendo: false, parte: sigue) : nil)
     }
 
     /// La guía de la luz (`analizar`) o la del sujeto (`deSujeto`): la más fuerte. A igual fuerza, la del sujeto.
-    static func elegir(_ luz: Lectura?, _ sujeto: Lectura?) -> Lectura? { mejorDe([luz, sujeto]) }
+    static func elegir(_ luz: Lectura?, _ sujeto: Lectura?) -> Lectura? { mejorDe([luz, sujeto], siguiendo: true) }
 
     private static func desvio(_ v: [Double]) -> Double {
         guard !v.isEmpty else { return 0 }
@@ -363,7 +382,7 @@ enum GuiaTomaReglas {
         let caja = Rect(x: Double(m.i0) / Double(c), y: Double(m.j0) / Double(f),
                         ancho: Double(m.i1 - m.i0) / Double(c), alto: Double(m.j1 - m.j0) / Double(f))
         let p = Punto(x: caja.x + caja.ancho / 2, y: caja.y + caja.alto / 2)
-        return Lectura(tipo: .marco, eje: p.x, fuerza: m.fuerza, punto: p, caja: caja)
+        return Lectura(tipo: .marco, eje: p.x, fuerza: calibrada(m.fuerza), punto: p, caja: caja)
     }
 
     /// Líneas guía: las rectas casi horizontales (menos de 15°) o casi verticales (a menos de 10°) no cuentan (esas son capas
@@ -479,7 +498,7 @@ enum GuiaTomaReglas {
         }
         let rayos = rumbos.filter { $0.peso >= 0.15 * votos }.sorted { $0.peso > $1.peso }.prefix(4).map { atan2($0.y, $0.x) }
         let p = Punto(x: px / Double(c), y: py / Double(f))
-        return Lectura(tipo: .lineas, eje: p.x, fuerza: fz, punto: p, rayos: Array(rayos))
+        return Lectura(tipo: .lineas, eje: p.x, fuerza: calibrada(fz, max: lineasMax), punto: p, rayos: Array(rayos))
     }
 
     // MARK: - Lo que Alma ya marca (tercios y primer plano)
@@ -606,7 +625,7 @@ enum GuiaTomaReglas {
     // MARK: - La calma (que no tiemble ni salte)
 
     /// Lo que vive un tipo sin volver a verse (s).
-    static let vida = 1.0
+    static let vida = 1.5
     /// Lo que otro tipo tiene que ganar seguido para tomar su lugar (s).
     static let cambio = 0.75
     /// Lo que un tipo tiene que verse antes de aparecer la primera vez (s): sin parpadeo de entrada.
@@ -645,7 +664,9 @@ enum GuiaTomaReglas {
     /// La lectura nueva (o nil: nada claro) sobre el estado de antes.
     static func seguir(_ e: Estado, _ l: Lectura?, ahora: Double) -> Estado {
         var n = e
-        guard let l else {
+        // Una lectura floja (bajo su umbral) solo vale para la que ya se ve, en el mismo lugar.
+        let vale = l.map { $0.fuerza >= umbral || ($0.tipo == e.tipo && lejos($0, eje: e.eje, punto: e.punto) <= brinco) } ?? false
+        guard let l, vale else {
             n.candidato = nil
             if n.tipo != nil, ahora - n.visto > vida { n = Estado() }
             return n
