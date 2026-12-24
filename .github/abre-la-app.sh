@@ -4,7 +4,7 @@
 # menos que al iPhone, para que falle aquí antes de llegar al teléfono.  Uso: bash .github/abre-la-app.sh [PILA en hexadecimal]
 set -euo pipefail
 PILA="${1:-0xC0000}"
-X="$(ls -d /Applications/Xcode_27.2*.app 2>/dev/null | tail -1)"; [ -n "$X" ] || X="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+X="$(ls -d /Applications/Xcode_27.2*.app 2>/dev/null | tail -1 || true)"; [ -n "$X" ] || X="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
 sudo xcode-select -s "$X"; xcodebuild -version
 xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
 M=sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20
