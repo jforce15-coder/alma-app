@@ -290,6 +290,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             fin(SesionesReglas.salida(tapado || sinDetector ? Direcciones.salida(r ?? [:]) : self.privada == nil ? self.leToca(Direcciones.texto(r?["que"] as? String ?? que)) : [:], pausa: self.privada?.rawValue, sitio: SesionesReglas.sitio(self.direccion)))
         }
     }
+    /// Algo que nunca se fotografía: contraseña, código, tarjeta, captcha, pago o dar acceso, también después del «Listo» de Juan.
+    var delicada: Bool { privada != nil || deJuan != nil || visto.entrar || NavegadorReglas.pausar(senales, liberada: false) != nil }
     /// ¿Hay un campo con el cursor? (para el paso seguro del turno de trabajo)
     var enfocado: Bool { senales.enfocado }
 
@@ -950,7 +952,7 @@ final class Bandeja {
 final class SesionesAgentes: ObservableObject {
     static let shared = SesionesAgentes()
     /// Lo que el Hub cuenta de los cuatro (sesVista_): estado, historial de 5, pausa, permiso pedido, turno.
-    @Published private(set) var vista: [String: Any] = [:]
+    @Published private(set) var vista: [String: Any] = [:] { didSet { PasosPedido.shared.vista(vista) } }
     @Published private(set) var tuyo = false
     @Published private(set) var conectado = false
     /// Cómo va la conexión con el Hub (SesionesReglas.conexion): un latido lento no es «Sin conexión».
@@ -1028,7 +1030,7 @@ final class SesionesAgentes: ObservableObject {
             self.errorHub = negado ? (j?["error"] as? String ?? "El Hub dijo que no.") : nil
             self.conectado = (j?["ok"] as? Bool) == true
             self.cada = SesionesReglas.cada((j?["cada"] as? NSNumber)?.doubleValue)
-            if let v = j?["vista"] as? [String: Any] { self.vista = v; self.cuidarPrestamo(); self.arrancarSiToca() }
+            if let v = j?["vista"] as? [String: Any] { self.vista = v; self.cuidarPrestamo(); self.cuidarDetenidos(); self.arrancarSiToca() }
             self.tuyo = (j?["tuyo"] as? Bool) == true
             for p in (j?["pasos"] as? [[String: Any]]) ?? [] { self.correr(p) }
             self.pantalla(SesionesReglas.despierta(tuyo: self.tuyo, activos: (j?["activos"] as? Bool) == true,
@@ -1063,6 +1065,8 @@ final class SesionesAgentes: ObservableObject {
             return
         case .correr: break
         }
+        // Juan volvió a una página de antes (Pasos del pedido): el paso vuelve al Hub sin correr y espera a «Seguir».
+        if rol == .navegador, PasosPedido.shared.enPausa { resultado(SesionesReglas.noDisponible, id: id); return }
         datos["permiso"] = p["permiso"]; datos["permiso_de"] = p["permiso_de"]; datos["paso"] = id   // cuál sí de Juan es y a qué pregunta (PermisoReglas)
         if rol == .navegador, let x = prestamo {
             if PrestamoReglas.autoriza(vista, pedido: p["pedido"] as? String, x, ahora: Date()) {
@@ -1072,7 +1076,11 @@ final class SesionesAgentes: ObservableObject {
                 case .yaEstas: accion = "leer"; datos = [:]
                 case .toca(let u, let que):   // una dirección que hace algo con solo abrirla: la abre Juan
                     miraAntes[rol] = PrestamoReglas.fraseMira
-                    tab.dejar(u, que) { [weak self] r in self?.resultado(r, id: id) }; return
+                    PasosPedido.shared.corre(pedido: x.pedido, dice: Los4MapaReglas.agente(vista, rol.rawValue)?["paso"] as? String ?? "", accion: accion)
+                    tab.dejar(u, que) { [weak self] r in
+                        PasosPedido.shared.corrio(pedido: x.pedido, ok: false, tocaPrivada: r["te_toca"] != nil, tab: tab)
+                        self?.resultado(r, id: id)
+                    }; return
                 case .no(let porque): resultado(["ok": false, "error": porque], id: id); return
                 }
             } else { terminarPrestamo() }   // el paso no dice que es de este pedido: va en la pestaña del agente
@@ -1084,7 +1092,8 @@ final class SesionesAgentes: ObservableObject {
             mira = t.mira
         }
         enCurso[rol] = id
-        let miraEn = tab.web
+        let miraEn = tab.web, pedido = p["pedido"] as? String
+        PasosPedido.shared.corre(pedido: pedido, dice: Los4MapaReglas.agente(vista, rol.rawValue)?["paso"] as? String ?? "", accion: accion)
         vigia.abrir(id: id, paso: SesionesReglas.pasoCorto(accion, datos: datos))
         let riesgo = SesionesReglas.riesgoSalida(p["nota"] as? String)
         if riesgo { proteger(id) }
@@ -1093,6 +1102,7 @@ final class SesionesAgentes: ObservableObject {
             if self.enCurso[rol] == id { self.enCurso[rol] = nil }
             if mira, tab.web === miraEn, PrestamoReglas.yaMiro(r) { self.miraAntes[rol] = nil }
             if tab.toca != nil { self.miraAntes[rol] = PrestamoReglas.fraseMira }
+            if rol == .navegador { PasosPedido.shared.corrio(pedido: pedido, ok: (r["ok"] as? Bool) == true, tocaPrivada: r["te_toca"] != nil, tab: tab) }
             var enviado = false
             defer { if !enviado { self.soltar(id) } }   // el tiempo pedido a iOS (sitio con riesgo de salida) nunca queda tomado
             guard self.vigia.cerrar(id) else { return }   // ya lo contestó el vigía (la pantalla se trabó o la app salió)
@@ -1173,6 +1183,7 @@ final class SesionesAgentes: ObservableObject {
     /// «Listo» en «Te toca a ti»: la pestaña vuelve a leer y el agente despierta.
     func listo(_ rol: SesionesReglas.Rol) {
         pestanas[rol]?.listo()
+        if rol == .navegador { PasosPedido.shared.listo() }
         hub(["op": "listo", "rol": rol.rawValue]) { [weak self] j in
             if let v = j?["vista"] as? [String: Any] { self?.vista = v }
             self?.turnoYa(j)
@@ -1224,6 +1235,23 @@ final class SesionesAgentes: ObservableObject {
             if let v = j?["vista"] as? [String: Any] { self?.vista = v }
             self?.refrescar()
         }
+    }
+    /// Detener a Los 4 para volver a una página de antes, y soltarlos (Pasos del pedido): la misma puerta de navegar a mano. Al
+    /// seguir, el agente primero lee la página que Juan dejó.
+    private var detenidos: Date?
+    var navegadorCorre: Bool { pestanas[.navegador]?.corriendo ?? false }
+    func detener(_ si: Bool) {
+        miraAntes[.navegador] = PrestamoReglas.fraseMira
+        detenidos = si ? Date() : nil
+        mano(.navegador, si, url: pestanas[.navegador]?.web.url?.absoluteString ?? "")
+    }
+    /// El Hub suelta la pestaña a los 8 min: mientras Juan siga en esa página, se le vuelve a decir antes.
+    private func cuidarDetenidos() {
+        guard let d = detenidos else { return }
+        guard aMano.contains(.navegador) else { detenidos = nil; PasosPedido.shared.soltaron(); return }
+        guard Date().timeIntervalSince(d) > 240 else { return }
+        detenidos = Date()
+        hub(["op": "mano", "rol": SesionesReglas.Rol.navegador.rawValue, "si": true, "url": ""]) { _ in }
     }
     /// La Corrección de Juan (Hub glosario): lo que le dice a un agente llega como instrucción suya al contexto del pedido.
     /// fin: si llegó y la frase para Juan (o el motivo del no).
@@ -1277,13 +1305,16 @@ final class SesionesAgentes: ObservableObject {
     /// La Tarjeta de ayuda de Los 4 en el navegador (Los4AyudaReglas.pedido): el toque de Juan en su app es su canal.
     /// Devuelve la frase para Juan o el error.
     /// `en`: la pestaña de Juan desde donde lo pidió; si se puede, el Navegador trabaja ahí mismo (PrestamoReglas).
-    func pedirDesdePagina(_ pagina: [String: Any], en web: WKWebView? = nil, _ fin: @escaping (_ ok: Bool, _ frase: String) -> Void) {
+    func pedirDesdePagina(_ pagina: [String: Any], en web: WKWebView? = nil, destino: String = "", _ fin: @escaping (_ ok: Bool, _ frase: String) -> Void) {
         let quietos = puedePrestar, sitio = SesionesReglas.sitio(web?.url?.absoluteString ?? "")
         hub(["action": "cuatro", "pagina": pagina]) { [weak self] j in
             let h = j?["hecho"] as? [String: Any]
             guard let h else { fin(false, "Sin conexión con el Hub: prueba otra vez."); return }
             let ok = (h["ok"] as? Bool) == true
-            if let web, let x = PrestamoReglas.presta(hecho: h, quietos: quietos, sitio: sitio, ahora: Date()) { self?.prestar(web, x) }
+            if let web, let x = PrestamoReglas.presta(hecho: h, quietos: quietos, sitio: sitio, ahora: Date()) {
+                self?.prestar(web, x)
+                if self?.prestamo == x { PasosPedido.shared.empieza(x, en: web, pagina: pagina, destino: destino.isEmpty ? pagina["que"] as? String ?? "Tu pedido" : destino) }
+            }
             fin(ok, ok ? ((h["que"] as? String) ?? "Los 4 ya lo tienen.") : ((h["error"] as? String) ?? "No se pudo."))
             if ok { self?.refrescar() }
         }

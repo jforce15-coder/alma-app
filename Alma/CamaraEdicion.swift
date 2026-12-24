@@ -181,7 +181,9 @@ struct EdicionCamaraVista: View {
                     BotonCamara(titulo: l.nombre, elegido: r.look == l) { rollos.cambiar(id) { $0.look = l } }
                 }
             }
-            nota("De película clásica, con grano suave.")
+            nota(r.look == .cine ? "Color de cine que se adapta solo a la luz de cada toma." : "De película clásica, con grano suave.")
+            RetoqueCamara(retoque: r.retoque ?? R.Retoque()) { q in rollos.cambiar(id) { $0.retoque = q.nada ? nil : q } }
+                .id(r.id)
         }
     }
 
@@ -479,5 +481,35 @@ struct VideoListoVista: View {
         .preferredColorScheme(.dark)
         .onAppear { rep.poner(AVPlayerItem(url: video.url), mudo: false); rep.play() }
         .onDisappear { rep.pause() }
+    }
+}
+
+/// El retoque a mano del look (Juan, 24-dic-2026: «después ya el usuario puede decidir si le cambia el color, el detalle, las
+/// luces»): tres perillas deslizantes; en el centro, lo automático. El video se vuelve a armar al soltar.
+private struct RetoqueCamara: View {
+    typealias R = CamaraReglas
+    @State var retoque: R.Retoque
+    let cambio: (R.Retoque) -> Void
+
+    var body: some View {
+        VStack(spacing: 6) {
+            fila("Color", $retoque.color)
+            fila("Detalle", $retoque.detalle)
+            fila("Luces", $retoque.luces)
+            if !retoque.nada {
+                Button("Volver a lo automático") { retoque = R.Retoque(); cambio(retoque) }
+                    .font(EstiloCamara.texto(14, .semibold)).foregroundStyle(EstiloCamara.ambar).frame(minHeight: 44)
+            }
+        }
+    }
+
+    private func fila(_ nombre: String, _ v: Binding<Double>) -> some View {
+        HStack(spacing: 12) {
+            Text(nombre).font(EstiloCamara.texto(14, .semibold)).foregroundStyle(EstiloCamara.tinta).frame(width: 64, alignment: .leading)
+            Slider(value: v, in: -1 ... 1, step: 0.05, onEditingChanged: { tocando in if !tocando { cambio(retoque) } })
+                .tint(EstiloCamara.ambar)
+                .accessibilityLabel(nombre)
+        }
+        .frame(minHeight: 44)
     }
 }
