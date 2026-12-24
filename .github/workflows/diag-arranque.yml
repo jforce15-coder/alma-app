@@ -1,0 +1,57 @@
+name: Diagnóstico del arranque
+on:
+  push:
+    branches: [diag/arranque]
+jobs:
+  fallos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          pip install --quiet pyjwt cryptography
+          python3 .github/fallos-testflight.py
+  simulador:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -o pipefail
+          X="$(ls -d /Applications/Xcode_27.2*.app 2>/dev/null | tail -1)"; [ -n "$X" ] || X="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"; sudo xcode-select -s "$X"; xcodebuild -version
+          xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+          mkdir -p Modelos/Calle; M=sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20
+          curl -fsSL --retry 3 -o /tmp/kws.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/$M.tar.bz2"; tar xjf /tmp/kws.tar.bz2 -C /tmp
+          for f in encoder-epoch-13-avg-2-chunk-16-left-64.int8.onnx decoder-epoch-13-avg-2-chunk-16-left-64.onnx joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx tokens.txt; do cp /tmp/$M/$f Modelos/Calle/; done
+          brew install xcodegen >/dev/null; xcodegen generate
+          # El hilo principal del iPhone tiene 1 MB de pila; el del simulador, 8. Se iguala.
+          xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO DEBUG_INFORMATION_FORMAT=dwarf STRIP_INSTALLED_PRODUCT=NO OTHER_LDFLAGS='$(inherited) -Wl,-stack_size,0x100000' build > build.log 2>&1 || { grep -E "error:" -A3 build.log | head -60; tail -15 build.log; exit 1; }
+      - name: Abrir la app
+        run: |
+          xcrun simctl list devices available | grep iPhone | head -12
+          U=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) for x in d[k] if 'iPhone' in x['name'] and 'Pro' in x['name']][-1])")
+          xcrun simctl boot $U; xcrun simctl bootstatus $U -b >/dev/null
+          APP=build/dd/Build/Products/Release-iphonesimulator/Alma.app
+          xcrun simctl install $U "$APP"; ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          for i in 1 2 3; do
+            P=$(xcrun simctl launch $U $ID | awk '{print $2}'); sleep 25
+            if kill -0 $P 2>/dev/null; then echo "VUELTA $i: VIVA"; else echo "VUELTA $i: SE CERRÓ"; fi
+            xcrun simctl terminate $U $ID 2>/dev/null || true; sleep 2
+          done
+          sleep 8
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -3); do echo "== $f"; python3 - "$f" <<'P'
+          import json,sys
+          t=open(sys.argv[1]).read().split("\n",1); d=json.loads(t[1])
+          print(d.get("procName"),d.get("exception"),d.get("termination"),d.get("asi"),d.get("vmRegionInfo"))
+          im=d.get("usedImages",[])
+          for th in d.get("threads",[]):
+              if th.get("triggered"):
+                  fr=th["frames"]; print("marcos",len(fr))
+                  for x in fr[:60]+fr[-25:]: print(" ",im[x["imageIndex"]].get("name"),x.get("symbol"),x.get("sourceFile",""),x.get("sourceLine",""))
+          P
+          done
