@@ -46,7 +46,7 @@ revisa(T.esDireccion("sat.gob.mx/tramites") && !T.esDireccion("hola mundo.com") 
 // 3 · lo que va al Hub
 revisa(T.pedido("quiero hacer el trámite de la nacionalidad", pareceSecreto: secreto) == ["modo": "tarea", "que": "quiero hacer el trámite de la nacionalidad"], "la tarea va con modo tarea y el texto")
 revisa(T.pedido("  ", pareceSecreto: secreto) == nil && T.pedido("el cvv es 123", pareceSecreto: secreto) == nil, "vacío o con secreto: nada")
-revisa((T.pedido(String(repeating: "a", count: 400), pareceSecreto: secreto)?["que"]?.count ?? 0) == 280, "como mucho 280 letras")
+revisa((T.pedido(String(repeating: "a", count: 2000), pareceSecreto: secreto)?["que"]?.count ?? 0) == T.queMax, "como mucho \(T.queMax) letras")
 
 // 4 · las sugerencias
 let su = T.sugerencias(recientes: ["www.netflix.com", "netflix.com", "www.google.com", "hub.spacioam.com", "sat.gob.mx", "a.com", "b.com"])

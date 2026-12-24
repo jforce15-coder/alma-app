@@ -18,6 +18,25 @@ revisa(N.que("   ") == .nada && N.lecturas("").isEmpty, "vacío: nada")
 revisa(N.que("mi contraseña es 1234") == .secreto && N.lecturas("mi contraseña es 1234").isEmpty, "una clave no va a ningún lado")
 revisa(N.lecturas("hoteles en Madrid") == [.buscar, .alma] && N.lecturas("cambia mi foto") == [.alma, .buscar] && N.lecturas("airbnb.com") == [.ir, .buscar], "siempre queda a la vista la otra lectura")
 
+// 1b · un encargo largo, pegado con sus renglones: es un pedido, entero, y no se toma por secreto
+let largo = """
+En esta reserva escríbele a la persona que viene el viernes y dile que la esperamos desde las tres.
+Que cuando llegue pida en recepción el código del estacionamiento y que si tiene dudas llame al +34 600 000 000, a cualquier hora.
+Antes de mandarlo enséñame el mensaje completo, revisa que el nombre esté bien escrito y dime si falta algún dato en la reserva.
+"""
+revisa(largo.split(whereSeparator: \.isWhitespace).count >= 60 && largo.count > 280, "el ejemplo tiene 60 palabras o más y pasa de 280 letras")
+revisa(!Los4AyudaReglas.pareceSecreto(largo) && N.lecturas(largo) == [.alma, .buscar], "un encargo largo con teléfono y «código» va a Alma, no a buscar ni a secreto")
+let limpioLargo = largo.trimmingCharacters(in: .whitespacesAndNewlines)
+revisa(Los4AyudaReglas.pedido(N.opcion("trabajar"), url: "https://x.ejemplo/", titulo: "", texto: largo)?["que"] as? String == limpioLargo, "llega entero, sin cortar")
+revisa(Los4ToqueReglas.queMax == Los4AyudaReglas.queMax && N.cabe(largo) && !N.cabe(String(repeating: "a", count: N.fraseLargo.count + Los4ToqueReglas.queMax)), "un solo tope, y pasarse se dice")
+revisa(N.que("https://a.es/x mira esta página y dime si la reserva sigue en pie") != .ir && N.que("hoteles\nMadrid") == .buscar, "una dirección con texto detrás no se abre; dos renglones cortos se buscan")
+revisa(N.que("mi contraseña es 1234 " + largo) == .secreto, "un encargo largo con una clave sigue sin mandarse")
+// «Ir» del teclado
+revisa(N.esIr(antes: "hola", ahora: "hola\n") && N.esIr(antes: "hola", ahora: "ho\nla") && N.esIr(antes: "https://a.es/", ahora: "\n") && N.esIr(antes: "a\nb", ahora: "a\nb\n"), "un salto de renglón escrito es «Ir»")
+revisa(!N.esIr(antes: "", ahora: "\n") && !N.esIr(antes: "", ahora: largo) && !N.esIr(antes: "hola", ahora: "holas") && !N.esIr(antes: "hola\n", ahora: "hola") && !N.esIr(antes: "ab", ahora: "a\nc"), "un texto pegado no se manda solo")
+// el cuadro de abajo pone la dirección para reemplazarla
+revisa(N.escrito("https://a.es/x", puesto: "https://a.es/x").isEmpty && N.escrito("roma", puesto: "https://a.es/x") == "roma" && N.escrito("roma", puesto: "") == "roma", "la dirección que ya estaba no cuenta como escrita")
+
 // 2 · las sugerencias, por tipo de página
 typealias S = Los4AyudaReglas.Senales
 revisa(N.pagina(url: "", titulo: "", S()) == .nueva && N.pagina(url: "about:blank", titulo: "", S()) == .nueva && N.pagina(url: "https://www.google.com/", titulo: "Google", S()) == .nueva, "pestaña nueva")
@@ -60,17 +79,24 @@ do {
     e.mueve(y: .nan, alcance: 3000, dedo: true); revisa(!e.encogida, "una medida rota, entera")
     var f = N.Encoge(); f.mueve(y: 100, alcance: 120, dedo: true); revisa(!f.encogida, "página corta: siempre entera")
     // al encogerse, la página gana 28 puntos y su final sube: no se abre y se cierra sola
+    // (con el cuadro son 80; con todo en un renglón, 28)
+    for r in [false, true] {
     var g = N.Encoge(), cambios = 0
-    let crece = N.alto - N.linea
+    let crece = N.alto(renglon: r) - N.linea
     for i in 0..<60 { let antes = g.encogida, tope = 170 - (g.encogida ? crece : 0); g.mueve(y: min(Double(i) * 8, tope), alcance: tope, dedo: true); if g.encogida != antes { cambios += 1 } }
     revisa(cambios == 1 && g.encogida, "al final de la página no parpadea")
-    revisa(N.Encoge.volver > crece, "volver pide más de lo que la página crece")
+    g.mueve(y: 170 - crece - 50, alcance: 170 - crece, dedo: true); revisa(!g.encogida, "y desde el final, subir la trae")
+    // se encoge justo al final: la página crece y su final sube de golpe
+    var h = N.Encoge(); h.reinicia(y: 500); h.mueve(y: 560, alcance: 560, dedo: true); h.mueve(y: 560 - crece, alcance: 560 - crece, dedo: true); h.mueve(y: 560 - crece, alcance: 560 - crece, dedo: true)
+    revisa(h.encogida, "encogerse justo al final no la vuelve a abrir")
+    }
 }
 
 // 5 · las medidas: 320, 375, 390, de lado y iPad
 for w in [320.0, 375, 390, 430, 844, 820, 1180] {
-    let v = N.anchoVoz(ancho: w)
-    revisa(v >= 150 && v <= 230 && v + 2 * 44 + 2 * 10 + 2 * 14 <= w, "\(Int(w)): los tres botones caben")
+    let v = N.anchoVoz(ancho: w), c = N.anchoCuadro(ancho: w), r = N.enRenglon(ancho: w)
+    revisa(v >= 150 && v <= 230 && v + (r ? c + 10 : 0) + 2 * 44 + 2 * 10 + 2 * 14 <= w, "\(Int(w)): los botones caben" + (r ? " con el cuadro en su renglón" : ""))
+    revisa(c >= 240 && r == (w > 500) && N.alto(renglon: r) == (r ? 56 : 108), "\(Int(w)): el cuadro se lee y va " + (r ? "en el mismo renglón" : "encima de los botones"))
     revisa(N.anchoPanel(ancho: w, alto: w > 500 && w < 850 ? 390 : 1000) <= w - 16, "\(Int(w)): el panel cabe")
 }
 revisa(N.deLado(ancho: 844, alto: 390) && !N.deLado(ancho: 1180, alto: 820) && !N.deLado(ancho: 390, alto: 844), "de lado es el teléfono acostado")

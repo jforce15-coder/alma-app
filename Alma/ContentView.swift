@@ -59,6 +59,8 @@ struct ContentView: View {
     @ObservedObject private var isla = NavegadorIsla.shared
     /// El ancho a la vista: al girar o cambiar la ventana del iPad, la isla y la barra del navegador se miden otra vez.
     @State private var anchoVisto: CGFloat = 0
+    /// Lo que mide la barra de abajo del navegador: su lugar debajo de la página.
+    @State private var altoAbajo = CGFloat(NavegadorIslaReglas.alto(renglon: false))
     @State private var llamadaOculta = false
     /// El modo conferencia está encendido (Conferencia.emitir): en el navegador, Alma escucha desde la isla.
     @State private var conferencia = Conferencia.shared.activa
@@ -489,8 +491,9 @@ struct ContentView: View {
     private var barraVisible: Bool { !limpio && !navega && !nav.barraOculta }
     /// El navegador con Alma en la isla (NavegadorIsla): nada flota encima de la página.
     private var navega: Bool { PantallaPropiaReglas.navega(direccion: nav.direccion, enInicio: nav.enInicio) }
-    /// Los controles de abajo; con el teclado abierto no estorban.
-    private var conAbajo: Bool { navega && !textoActivo }
+    /// Los controles de abajo; con el teclado de la página o de la isla abierto no estorban. Con el de su propio cuadro, suben
+    /// encima de él y la página se queda como estaba, detrás.
+    private var conAbajo: Bool { navega && (isla.abajo || !textoActivo) }
     /// Alma ya está en otra cosa: la isla no dice su frase.
     private var ocupado: Bool {
         nav.privada != nil || textoActivo || nav.encogida || nav.verPestanas || macro.aLaVista || pregunta.abierta || !tarjeta.datos.isEmpty
@@ -525,15 +528,25 @@ struct ContentView: View {
         let v = ventana, enLlamada = voz.estado == .hablando || voz.estado == .conectando
         let volver: (() -> Void)? = enLlamada ? { llamadaOculta = false } : nil
         let ap = AlmaEnIslaReglas.siempre(islaAparato, ancho: v.width, arriba: arribaVentana)
+        if AlmaEnIslaReglas.puertaArriba(ap) {   // un toque que iOS entrega como «subir al inicio», con la página ya arriba
+            PuertaDeArriba(pagina: nav.web.scrollView, enTope: nav.enTope) {
+                if AlmaEnIslaReglas.abreArriba(enTope: nav.enTope, hace: Date().timeIntervalSince(nav.topeDesde), ocupado: isla.abierta || isla.abajo || textoActivo || nav.verPestanas) { tocaronIsla(1) }
+            }
+            .frame(height: ap.arriba)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .ignoresSafeArea()
+        }
         if !(isla.abierta && AlmaEnIslaReglas.enTira(ap)) {   // la tira queda debajo del panel
             AlmaEnIslaVista(modo: .navega, ap: ap, titulo: nav.sitio,
                             navegando: .init(frase: mejora.estado == .apagada ? isla.frase : mejora.textoAviso, segura: nav.segura, escucha: islaEscucha)) { n in tocaronIsla(n) }
         }
-        if isla.abierta {
+        if isla.abierta || isla.abajo {
             Color(red: 30 / 255, green: 28 / 255, blue: 28 / 255).opacity(0.28).ignoresSafeArea()
                 .onTapGesture { cerrarIsla() }
                 .accessibilityHidden(true)
                 .transition(.opacity)
+        }
+        if isla.abierta {
             PanelIslaNavegador(ancho: CGFloat(NavegadorIslaReglas.anchoPanel(ancho: Double(v.width), alto: Double(v.height))),
                                deLado: NavegadorIslaReglas.deLado(ancho: Double(v.width), alto: Double(v.height)),
                                volverALaLlamada: volver,
@@ -694,13 +707,15 @@ struct ContentView: View {
             .animation(.spring(response: 0.38, dampingFraction: 0.86), value: nav.privada)
             .animation(.spring(response: 0.38, dampingFraction: 0.86), value: nav.tocaTuya)
             // La barra del navegador va debajo de la página, en su propio espacio.
-            if conAbajo { BarraNavegador(ancho: ventana.width, abajo: abajoVentana) }
+            if conAbajo && !isla.abajo { Color.clear.frame(height: altoAbajo) }
         }
         .background(GeometryReader { g in Color.clear.onChange(of: g.size.width, initial: true) { _, w in anchoVisto = w } })
         .overlay(alignment: .bottom) {
             if barraVisible { BarraDireccion().transition(.move(edge: .bottom).combined(with: .opacity)) }
             // Una pantalla de Spacio AM no lleva barra: su línea de progreso va sola, en el mismo borde de abajo.
             else if nav.pantallaPropia && !nav.enInicio { LineaCarga().allowsHitTesting(false).accessibilityHidden(true) }
+            if conAbajo { BarraNavegador(ancho: ventana.width, abajo: abajoVentana, deLado: NavegadorIslaReglas.deLado(ancho: Double(ventana.width), alto: Double(ventana.height)), alTrabajar: { sesiones = true })
+                .background(GeometryReader { g in Color.clear.onChange(of: g.size.height, initial: true) { _, h in if !isla.abajo { altoAbajo = h } } }) }
         }
         // La cuadrícula de pestañas cuelga de la pantalla (no de la barra, que se esconde sola), a pantalla completa como Safari.
         .fullScreenCover(isPresented: $nav.verPestanas) {

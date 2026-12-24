@@ -97,6 +97,10 @@ final class Navegador: NSObject, ObservableObject {
     /// En el navegador, los controles de abajo encogidos a una línea (NavegadorIslaReglas.Encoge).
     @Published private(set) var encogida = false
     private var encoge = NavegadorIslaReglas.Encoge() { didSet { if encoge.encogida != encogida { encogida = encoge.encogida } } }
+    /// La página está hasta arriba, y desde cuándo (AlmaEnIslaReglas.abreArriba).
+    @Published private(set) var enTope = true { didSet { if enTope != oldValue { topeDesde = Date() } } }
+    private(set) var topeDesde = Date.distantPast
+    private func mirarTope(_ sv: UIScrollView) { let t = sv.contentOffset.y + sv.adjustedContentInset.top <= 1; if t != enTope { enTope = t } }
     func desencoger() { encoge.reinicia(y: Double(web.scrollView.contentOffset.y)) }
     private var relojBarra: DispatchWorkItem?
     private var ultimoY: CGFloat = 0
@@ -242,7 +246,7 @@ final class Navegador: NSObject, ObservableObject {
         campo = nil; webSinRoca = false; bordeCompleto = false; liberada = nil; senales = NavegadorReglas.Senales(); ultimoY = web.scrollView.contentOffset.y
         direccion = direccionDe(web)
         titulo = web.title ?? ""; puedeAtras = atrasPosible(web); puedeAdelante = web.canGoForward
-        progreso = web.estimatedProgress; cargando = web.isLoading; desencoger()
+        progreso = web.estimatedProgress; cargando = web.isLoading; desencoger(); mirarTope(web.scrollView)
         revisarPrivada(); revisarBorde()
         let w = web
         w.evaluateJavaScript("window.__almaPrivada ? __almaPrivada() : null", in: nil, in: .defaultClient) { [weak self] r in
@@ -266,7 +270,7 @@ final class Navegador: NSObject, ObservableObject {
             web.scrollView.observe(\.contentOffset, options: [.new]) { [weak self] sv, _ in
                 let y = sv.contentOffset.y, dedo = sv.isDragging || sv.isDecelerating
                 let alcance = sv.contentSize.height + sv.adjustedContentInset.bottom - sv.bounds.height
-                DispatchQueue.main.async { self?.desplazo(y: y, alcance: alcance, dedo: dedo) }
+                DispatchQueue.main.async { guard let self else { return }; self.desplazo(y: y, alcance: alcance, dedo: dedo); if self.web.scrollView === sv { self.mirarTope(sv) } }
             }
         ]
     }
