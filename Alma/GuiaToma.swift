@@ -21,6 +21,9 @@ final class GuiaTomaVivo: ObservableObject {
     private var vista = CGSize.zero
     private var activo = false
 
+    /// La Guía de movimiento: sigue desde la composición y vive también mientras graba (GuiaMovimiento.swift).
+    let movimiento = GuiaMovimientoVivo()
+
     /// Encendida solo en Moments, con la guía puesta, sin grabar y sin nada encima. Al apagar, la línea se va.
     func encender(_ si: Bool) {
         activo = si
@@ -39,6 +42,7 @@ final class GuiaTomaVivo: ObservableObject {
         estado = T.seguir(estado, T.elegir(l, T.deSujeto(sujeto)), ahora: ahora)
         if i.width > 0, i.height > 0 { imagen = i }
         pintar()
+        movimiento.compuesta(dibujo.map { .init(tipo: $0.tipo, lista: $0.flecha == .lista, punto: $0.punto) }, vista: vista, ahora: ahora)
     }
 
     /// Para el valor del visor en VoiceOver: «Guía de la toma: simetría, gira a la izquierda» (nil sin guía).
@@ -64,6 +68,7 @@ final class GuiaTomaVivo: ObservableObject {
 struct GuiaTomaVista: View {
     typealias T = GuiaTomaReglas
     @ObservedObject var vivo: GuiaTomaVivo
+    @ObservedObject var movimiento: GuiaMovimientoVivo
     /// Lo que bajan los avisos del visor (el área segura y la franja del encabezado): la etiqueta va bajo el chip del rollo.
     let bajan: CGFloat
     /// Con el nivel puesto, el centro es suyo: la guía le deja el hueco.
@@ -125,18 +130,18 @@ struct GuiaTomaVista: View {
 
     var body: some View {
         GeometryReader { g in
-            let d = vivo.dibujo
-            let lista = d?.flecha == .lista
+            let lista = vivo.dibujo?.flecha == .lista
+            // Una cosa a la vez: con el camino a la vista, la composición solo queda si ya está lista (ámbar), y sin letra.
+            let camino = movimiento.seVe
+            let d = camino && !lista ? nil : vivo.dibujo
             ZStack(alignment: .top) {
                 if let d {
                     Canvas { ctx, s in pintar(ctx, s, d) }
-                    Text(T.etiqueta(d.tipo, d.flecha))
-                        .font(EstiloCamara.mono(11))
-                        .foregroundStyle(lista ? EstiloCamara.ambar : EstiloCamara.crema)
-                        .shadow(color: .black.opacity(0.6), radius: 2)
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                        // Bajo el chip del rollo (12 de margen + unos 30 del chip + 10); los datos y el histograma van abajo.
-                        .padding(.top, bajan + 52)
+                    if !camino {
+                        TrazoGuia.etiqueta(T.etiqueta(d.tipo, d.flecha), lista ? EstiloCamara.ambar : EstiloCamara.crema)
+                            // Bajo el chip del rollo (12 de margen + unos 30 del chip + 10); los datos y el histograma van abajo.
+                            .padding(.top, bajan + 48)
+                    }
                 }
             }
             .frame(width: g.size.width, height: g.size.height)
@@ -165,16 +170,16 @@ struct GuiaTomaVista: View {
             } else { p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y)) }
             return p
         }
-        let color = lista ? EstiloCamara.ambar : EstiloCamara.crema.opacity(0.85)
-        let trazo = StrokeStyle(lineWidth: lista ? 2 : 1.2, lineCap: .round)
+        let color = lista ? EstiloCamara.ambar : EstiloCamara.crema
+        let ancho: CGFloat = lista ? 3 : 2
 
         // Las otras orillas de las capas, tenues.
-        for c in d.capas { ctx.stroke(linea(c), with: .color(EstiloCamara.crema.opacity(0.35)), lineWidth: 1) }
+        for c in d.capas { TrazoGuia.pintar(ctx, linea(c), EstiloCamara.crema.opacity(0.55), ancho: 1, sombra: 0.25) }
 
         // La meta punteada (se va al quedar lista).
         if !lista {
             // Crema: el ámbar es solo de «quedó bien» (como el nivel).
-            ctx.stroke(linea(d.meta), with: .color(EstiloCamara.crema.opacity(0.5)), style: StrokeStyle(lineWidth: 1, dash: [4, 6]))
+            TrazoGuia.pintar(ctx, linea(d.meta), EstiloCamara.crema.opacity(0.85), ancho: 1.5, raya: [5, 8])
         }
 
         // La línea hallada y sus marquitas de espejo. Las marquitas y la flecha de simetría van más abajo que el nivel
@@ -193,7 +198,7 @@ struct GuiaTomaVista: View {
                 }
             }
         }
-        ctx.stroke(l, with: .color(color), style: trazo)
+        TrazoGuia.pintar(ctx, l, color, ancho: ancho)
 
         // La flecha, entre la línea y la meta (o al lado de la línea si están muy cerca).
         guard !lista else { return }
@@ -201,7 +206,7 @@ struct GuiaTomaVista: View {
         let hacia: CGFloat = m > e ? 1 : -1
         let entre = abs(m - e) >= 24 ? (e + m) / 2 : e + hacia * 14
         let centro = vertical ? CGPoint(x: entre, y: alto) : CGPoint(x: w * 0.25, y: entre)
-        chevron(ctx, centro, d.flecha)
+        TrazoGuia.flecha(ctx, centro, d.flecha)
     }
 
     /// Marco, líneas guía, tercios y primer plano: lo hallado (esquinas, rayos, anillo o rayita), la meta punteada y la flecha
@@ -211,10 +216,8 @@ struct GuiaTomaVista: View {
         let lista = d.flecha == .lista
         let w = s.width, h = s.height
         let p = CGPoint(x: p0.x * w, y: p0.y * h), m = CGPoint(x: m0.x * w, y: m0.y * h)
-        let color = lista ? EstiloCamara.ambar : EstiloCamara.crema.opacity(0.85)
-        let trazo = StrokeStyle(lineWidth: lista ? 2 : 1.2, lineCap: .round, lineJoin: .round)
-        let punteada = StrokeStyle(lineWidth: 1, dash: [4, 6])
-        let tenue = EstiloCamara.crema.opacity(0.5)
+        let color = lista ? EstiloCamara.ambar : EstiloCamara.crema
+        let ancho: CGFloat = lista ? 3 : 2
 
         // La meta: una cruz punteada chica (±8 pt); en primer plano, la línea del tercio de arriba a lo ancho.
         if !lista {
@@ -225,7 +228,7 @@ struct GuiaTomaVista: View {
                 meta.move(to: CGPoint(x: m.x - 8, y: m.y)); meta.addLine(to: CGPoint(x: m.x + 8, y: m.y))
                 meta.move(to: CGPoint(x: m.x, y: m.y - 8)); meta.addLine(to: CGPoint(x: m.x, y: m.y + 8))
             }
-            ctx.stroke(meta, with: .color(tenue), style: punteada)
+            TrazoGuia.pintar(ctx, meta, EstiloCamara.crema.opacity(0.85), ancho: 1.5, raya: [5, 8])
         }
 
         // Lo hallado.
@@ -249,17 +252,17 @@ struct GuiaTomaVista: View {
                 let n = max(0.001, (dx * dx + dy * dy).squareRoot())
                 rayos.move(to: p); rayos.addLine(to: CGPoint(x: p.x + dx / n * largo, y: p.y + dy / n * largo))
             }
-            ctx.stroke(rayos, with: .color(lista ? EstiloCamara.ambar.opacity(0.6) : EstiloCamara.crema.opacity(0.35)), lineWidth: 1)
+            TrazoGuia.pintar(ctx, rayos, (lista ? EstiloCamara.ambar : EstiloCamara.crema).opacity(0.65), ancho: 1.2, sombra: 0.3)
             l.addEllipse(in: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10))
         case .tercios:
             l.addEllipse(in: CGRect(x: p.x - 10, y: p.y - 10, width: 20, height: 20))
         case .primerPlano:
             // Una rayita a la altura de los ojos, del ancho del sujeto (como mucho el 40 % de la pantalla).
-            let ancho = min(0.4 * w, CGFloat(d.caja?.ancho ?? 0.3) * w) / 2
-            l.move(to: CGPoint(x: p.x - ancho, y: p.y)); l.addLine(to: CGPoint(x: p.x + ancho, y: p.y))
+            let medio = min(0.4 * w, CGFloat(d.caja?.ancho ?? 0.3) * w) / 2
+            l.move(to: CGPoint(x: p.x - medio, y: p.y)); l.addLine(to: CGPoint(x: p.x + medio, y: p.y))
         default: break
         }
-        ctx.stroke(l, with: .color(color), style: trazo)
+        TrazoGuia.pintar(ctx, l, color, ancho: ancho)
 
         // La flecha, en el medio entre el punto y la meta (o a 14 pt del punto si están muy cerca).
         guard !lista else { return }
@@ -268,24 +271,6 @@ struct GuiaTomaVista: View {
                                 : CGPoint(x: p.x + (dist > 0 ? dx / dist : 1) * 14, y: p.y + (dist > 0 ? dy / dist : 0) * 14)
         // El centro es del nivel: si la flecha cae encima, baja 44 pt.
         if nivel, abs(centro.x - w / 2) < 44, abs(centro.y - h / 2) < 44 { centro.y = h / 2 + 44 }
-        chevron(ctx, centro, d.flecha)
-    }
-
-    /// Un chevron de 14 pt que apunta hacia donde mover el teléfono.
-    private func chevron(_ ctx: GraphicsContext, _ centro: CGPoint, _ flecha: T.Flecha) {
-        let giro: Double
-        switch flecha {
-        case .derecha: giro = 0
-        case .abajo: giro = 90
-        case .izquierda: giro = 180
-        case .arriba: giro = 270
-        case .lista: return
-        }
-        var c = ctx
-        c.translateBy(x: centro.x, y: centro.y)
-        c.rotate(by: .degrees(giro))
-        var f = Path()   // apunta a la derecha antes de girar
-        f.move(to: CGPoint(x: -3.5, y: -7)); f.addLine(to: CGPoint(x: 3.5, y: 0)); f.addLine(to: CGPoint(x: -3.5, y: 7))
-        c.stroke(f, with: .color(EstiloCamara.crema.opacity(0.85)), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+        TrazoGuia.flecha(ctx, centro, d.flecha)
     }
 }

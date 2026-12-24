@@ -58,7 +58,8 @@ struct GuiasCamaraVista: View {
             p.move(to: CGPoint(x: x, y: dentro.minY)); p.addLine(to: CGPoint(x: x, y: dentro.maxY))
             p.move(to: CGPoint(x: dentro.minX, y: y)); p.addLine(to: CGPoint(x: dentro.maxX, y: y))
         }
-        ctx.stroke(p, with: .color(.white.opacity(0.28)), lineWidth: 0.5)
+        // Con su sombra se lee sobre blanco y sobre negro (Juan, 24-dic-2026: «ya no lo veo»).
+        TrazoGuia.pintar(ctx, p, .white.opacity(0.6), ancho: 1, sombra: 0.28)
     }
 
     /// Una línea corta al centro que muestra el horizonte; ámbar cuando está derecha.
@@ -71,8 +72,7 @@ struct GuiasCamaraVista: View {
         var p = Path()
         p.move(to: CGPoint(x: -36, y: 0)); p.addLine(to: CGPoint(x: -8, y: 0))
         p.move(to: CGPoint(x: 8, y: 0)); p.addLine(to: CGPoint(x: 36, y: 0))
-        c.stroke(p, with: .color(n.nivelado ? EstiloCamara.ambar : EstiloCamara.crema.opacity(0.85)),
-                 style: StrokeStyle(lineWidth: n.nivelado ? 2 : 1.2, lineCap: .round))
+        TrazoGuia.pintar(c, p, n.nivelado ? EstiloCamara.ambar : EstiloCamara.crema, ancho: n.nivelado ? 2.5 : 1.8)
     }
 
     private var barras: some View {
@@ -86,6 +86,41 @@ struct GuiasCamaraVista: View {
         .frame(width: 72, height: 28, alignment: .bottom)
         .background(RoundedRectangle(cornerRadius: 4).fill(.black.opacity(0.35)))
         .clipShape(RoundedRectangle(cornerRadius: 4))
+    }
+}
+
+/// El trazo de todas las guías del visor: el color encima de una sombra un poco más ancha, para que se lea igual sobre una pared
+/// blanca que de noche.
+enum TrazoGuia {
+    static func pintar(_ ctx: GraphicsContext, _ p: Path, _ color: Color, ancho: CGFloat, raya: [CGFloat] = [], sombra: Double = 0.45) {
+        ctx.stroke(p, with: .color(.black.opacity(sombra)), style: StrokeStyle(lineWidth: ancho + 2, lineCap: .round, lineJoin: .round, dash: raya))
+        ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: ancho, lineCap: .round, lineJoin: .round, dash: raya))
+    }
+
+    /// Una punta de flecha de 14 pt hacia donde mover el teléfono.
+    static func flecha(_ ctx: GraphicsContext, _ centro: CGPoint, _ hacia: GuiaTomaReglas.Flecha, _ color: Color = EstiloCamara.crema) {
+        let giro: Double
+        switch hacia {
+        case .derecha: giro = 0
+        case .abajo: giro = 90
+        case .izquierda: giro = 180
+        case .arriba: giro = 270
+        case .lista: return
+        }
+        var c = ctx
+        c.translateBy(x: centro.x, y: centro.y)
+        c.rotate(by: .degrees(giro))
+        var f = Path()   // apunta a la derecha antes de girar
+        f.move(to: CGPoint(x: -3.5, y: -7)); f.addLine(to: CGPoint(x: 3.5, y: 0)); f.addLine(to: CGPoint(x: -3.5, y: 7))
+        pintar(c, f, color, ancho: 2.5)
+    }
+
+    /// La letra de las guías del visor, con su fondo para leerse sobre claro.
+    static func etiqueta(_ t: String, _ color: Color) -> some View {
+        Text(t).font(EstiloCamara.mono(12)).foregroundStyle(color)
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(Capsule().fill(.black.opacity(0.45)))
     }
 }
 

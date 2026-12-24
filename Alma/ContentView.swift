@@ -348,7 +348,7 @@ struct ContentView: View {
     /// La Isla simulada libre fuera del inicio: la página baja lo que ella ocupa arriba (AlmaEnIslaReglas.banda), nunca la tapa.
     private var bandaIsla: CGFloat {
         if navega { return AlmaEnIslaReglas.bandaNavega(AlmaEnIslaReglas.siempre(islaAparato, ancho: ventana.width, arriba: arribaVentana)) }
-        return barritaNativa ? AlmaEnIslaReglas.banda(islaAparato) : 0
+        return barritaNativa ? AlmaEnIslaReglas.banda(islaAparato, islaModo) : 0
     }
     /// Fuera del inicio y de las páginas que pintan su propia isla (la Sala, Pagar), la Isla simulada la pone la app.
     /// Tocar Los 4 (Juan, 17-dic-2026): quietos → una pestaña nueva con la Pregunta de Los 4; si no, sus pestañas.
@@ -369,7 +369,7 @@ struct ContentView: View {
         guard islaAparato != nil else { return nil }
         let enLlamada = voz.estado == .hablando || voz.estado == .conectando
         return AlmaEnIslaReglas.modo(enInicio: nav.enInicio, propia: nav.esSpacio, conferencia: conferencia, llamada: enLlamada,
-                                     pantallaLlamada: llamada.wrappedValue, chat: AlmaEnIslaReglas.paginaChat(nav.direccion), navega: navega)
+                                     pantallaLlamada: llamada.wrappedValue, chat: AlmaEnIslaReglas.paginaChat(nav.direccion), navega: navega, conLinea: AlmaEnIslaReglas.conLinea(islaAparato))
     }
 
     /// La página del Hub esconde su botón roca mientras Alma vive en la isla de la app (SANav.enIsla).
@@ -611,7 +611,7 @@ struct ContentView: View {
             return AlmaEnIslaReglas.rocaNavega(AlmaEnIslaReglas.formaNavega(ap, frase: false), ap).centro
         }
         if let ap = islaAparato, let m = islaModo {   // Alma en la isla: ahí está la roca
-            return AlmaEnIslaReglas.rocaEn(AlmaEnIslaReglas.forma(m, ap, texto: 0), ap).centro
+            return AlmaEnIslaReglas.rocaEn(AlmaEnIslaReglas.forma(m, ap, texto: 0), ap, m).centro
         }
         if !nav.esSpacio, roca.zona.width > 0 { return CGPoint(x: roca.zona.midX, y: roca.zona.midY + arriba) }
         if nav.enInicio, let r = Portal.rocaInicio(tam) { return CGPoint(x: r.x, y: r.y) }
