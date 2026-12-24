@@ -105,6 +105,13 @@ enum MomentsReglas {
         var ancho: Int
         var alto: Int
         var fps: Double
+        /// Lo que desempata entre formatos del mismo tamaño y velocidad (iOS da varios iguales por fuera): si el teléfono lo
+        /// estabiliza y si junta puntos del sensor.
+        var estabiliza = false
+        var binado = false
+
+        /// Más es mejor: primero la mano quieta y luego el detalle de verdad (sin juntar puntos).
+        var desempate: Int { (estabiliza ? 2 : 0) + (binado ? 0 : 1) }
     }
 
     /// Un Moment graba 5 s.
@@ -136,7 +143,9 @@ enum MomentsReglas {
                 let pa = calidad(fs[a]), pb = calidad(fs[b])
                 if pa.0 != pb.0 { return pa.0 < pb.0 }
                 if pa.1 != pb.1 { return pa.1 < pb.1 }
-                return fs[a].ancho * fs[a].alto > fs[b].ancho * fs[b].alto   // entre iguales, el más chico (menos trabajo)
+                let xa = fs[a].ancho * fs[a].alto, xb = fs[b].ancho * fs[b].alto
+                if xa != xb { return xa > xb }   // entre iguales, el más chico (menos trabajo)
+                return fs[a].desempate < fs[b].desempate
             }
         }
         func puntos(_ f: Formato) -> (Double, Int) {
@@ -145,7 +154,8 @@ enum MomentsReglas {
         }
         return fs.indices.max { a, b in
             let pa = puntos(fs[a]), pb = puntos(fs[b])
-            return pa.0 != pb.0 ? pa.0 < pb.0 : pa.1 < pb.1
+            if pa.0 != pb.0 { return pa.0 < pb.0 }
+            return pa.1 != pb.1 ? pa.1 < pb.1 : fs[a].desempate < fs[b].desempate
         }
     }
 
@@ -170,6 +180,86 @@ enum MomentsReglas {
     /// un pelo de holgura sigue siendo 8 (con 7 saldrían cuadros de más y el lento no iría parejo a 30).
     static func factorLento(fps: Double) -> Double {
         max(1, min(lentoMaximo, (fps / cuadrosSalida + 0.05).rounded(.down)))
+    }
+
+    // MARK: - La cadencia: un cuadro grabado por cuadro del Moment (Juan, 24-dic-2026: «el slow motion nativo funciona casi
+    // perfecto; el de Moments no, a pesar de que es el mismo celular»)
+    //
+    // Tres cosas rompían el paso parejo de los cuadros:
+    //   · Los cuadros por segundo salían del promedio del archivo: si la cámara soltaba unos pocos (232 en vez de 240), el
+    //     lento pasaba de ×8 a ×7 y 1 de cada 7 cuadros grabados no se veía (`fpsParejo`).
+    //   · El tramo empezaba justo en el borde entre dos cuadros y los tiempos se redondeaban a 1/600 s (1/240 s son 2,5
+    //     marcas): cada cuadro del Moment podía caer en el de antes o en el de después (`alinear`: ahora cae en medio).
+    //   · Con poca luz (120 o 60 cuadros) una toma de 1 s no alcanza para 5 s y se repetían cuadros (`minimoGrabado`).
+
+    /// Las marcas de tiempo por segundo al armar: 24 000 da exacto 1/240, 1/120, 1/60, 1/30 y sus mitades.
+    static let escalaTiempo: Int32 = 24_000
+
+    /// Los cuadros por segundo de verdad: los que pidió la cámara, aunque el promedio del archivo diga algo menos porque se
+    /// soltó alguno. Si el archivo dice otra cosa muy distinta (o no se sabe la cámara), manda el archivo, redondeado a la
+    /// velocidad conocida más cercana.
+    static func fpsParejo(archivo: Double, camara: Double) -> Double {
+        let a = archivo.isFinite ? archivo : 0, c = camara.isFinite ? camara : 0
+        guard a > 1 else { return c > 1 ? c : cuadrosSalida }
+        if c > 1, abs(a - c) / c <= 0.2 { return c }
+        for k in [240.0, 120, 60, 30] where abs(a - k) / k <= 0.05 { return k }
+        return a
+    }
+
+    /// Lo menos que hay que grabar para que 5 s de lento no repitan cuadros, con una décima de margen: 0,73 s a 240, 1,35 s
+    /// a 120 y 2,6 s a 60. Nunca más de los 5 s de un Moment.
+    static func minimoGrabado(fps: Double) -> Double {
+        guard fps > 1 else { return 0 }
+        return min(segundos, duracionMoment / factorLento(fps: fps) + 0.1)
+    }
+
+    /// Hasta dónde sirve la toma: donde se soltó o, si eso no alcanza para el lento, lo que la cámara siguió grabando por
+    /// debajo (`minimoGrabado`). nil (llegó a los 5 s) se queda igual.
+    static func corteUtil(_ corte: Double?, fps: Double) -> Double? { corte.map { max($0, minimoGrabado(fps: fps)) } }
+
+    /// El cuadro que se ve en el segundo `t`: el último que ya empezó (así lo elige iOS). `tiempos` va en orden.
+    static func cuadroEn(_ t: Double, tiempos: [Double]) -> Int {
+        var lo = 0, hi = tiempos.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if tiempos[mid] <= t { lo = mid + 1 } else { hi = mid }
+        }
+        return max(0, lo - 1)
+    }
+
+    /// Cuántos cuadros del Moment repiten el de antes y cuántos cuadros grabados se saltan, si empieza en `inicio` y va a
+    /// `factor` veces más lento.
+    static func cadencia(inicio: Double, factor: Double, tiempos: [Double]) -> (repetidos: Int, saltados: Int) {
+        guard tiempos.count > 1, factor > 0 else { return (0, 0) }
+        let n = Int((duracionMoment * cuadrosSalida).rounded()), paso = 1 / (cuadrosSalida * factor)
+        var antes = cuadroEn(inicio, tiempos: tiempos), rep = 0, sal = 0
+        for j in 1 ..< n {
+            let k = cuadroEn(inicio + Double(j) * paso, tiempos: tiempos)
+            if k == antes { rep += 1 } else { sal += k - antes - 1 }
+            antes = k
+        }
+        return (rep, sal)
+    }
+
+    /// Lo más que se corre el tramo para esquivar un cuadro que la cámara soltó (0,05 s de la toma: no se nota al elegir).
+    static let holguraTramo = 0.05
+
+    /// El principio del tramo, puesto **en medio** de un cuadro grabado (así ningún redondeo cambia de cuadro) y, si la cámara
+    /// soltó alguno por ahí, corrido hasta `holguraTramo` a donde haya menos repetidos. Sin medidas, se queda como está.
+    static func alinear(inicio: Double, largo: Double, factor: Double, fps: Double, duracion: Double, tiempos: [Double]) -> Double {
+        guard tiempos.count > 1, fps > 1 else { return inicio }
+        let medio = 0.5 / fps
+        let base = cuadroEn(max(tiempos[0], inicio), tiempos: tiempos)
+        let alcance = max(1, Int((holguraTramo * fps).rounded()))
+        var mejor: (inicio: Double, malos: Int, lejos: Double)?
+        for k in max(0, base - alcance) ... min(tiempos.count - 1, base + alcance) {
+            let i = tiempos[k] + medio
+            guard i + largo <= duracion + 1e-9 else { break }
+            let c = cadencia(inicio: i, factor: factor, tiempos: tiempos)
+            let malos = c.repetidos + c.saltados, lejos = abs(i - medio - inicio)
+            if mejor == nil || malos < mejor!.malos || (malos == mejor!.malos && lejos < mejor!.lejos - 1e-9) { mejor = (i, malos, lejos) }
+        }
+        return mejor?.inicio ?? inicio
     }
 
     struct Tramo: Equatable {
@@ -255,13 +345,16 @@ enum MomentsReglas {
     }
 
     /// El tramo toma el largo que da 5 s en lento (largoTramo), con el mismo centro que traía y dentro de la toma; el factor
-    /// es lo que falta para llegar a los 5 s (×8 a 240; más si la toma es corta).
-    static func plan(duracion: Double, tramo: Tramo, fps: Double) -> Plan {
+    /// es lo que falta para llegar a los 5 s (×8 a 240; más si la toma es corta). Con `tiempos` (el segundo de cada cuadro
+    /// grabado) empieza en medio de un cuadro (`alinear`): cada cuadro del Moment es un cuadro grabado, sin repetir.
+    static func plan(duracion: Double, tramo: Tramo, fps: Double, tiempos: [Double] = []) -> Plan {
         let d = max(0, duracion)
         let l = largoTramo(duracion: d, fps: fps)
         let centro = (tramo.inicio + tramo.fin) / 2
-        let t = moverTramo(inicio: centro - l / 2, largo: l, duracion: d)
+        var t = moverTramo(inicio: centro - l / 2, largo: l, duracion: d)
         let factor = t.largo > 0 ? max(1, duracionMoment / t.largo) : 1
+        let i = alinear(inicio: t.inicio, largo: t.largo, factor: factor, fps: fps, duracion: d, tiempos: tiempos)
+        t = Tramo(inicio: i, fin: i + t.largo)
         return Plan(duracion: d, tramo: t, factor: factor)
     }
 

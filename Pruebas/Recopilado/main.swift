@@ -96,5 +96,15 @@ let json = #"{"id":"6F1C2B8E-0D7A-4B1E-9C3D-2A5E8F7B1C00","numero":7}"#
 let antes = try! JSONDecoder().decode(C.Rollo.self, from: Data(json.utf8))
 revisa(antes.recopilado == nil && C.nombre(antes) == "Rollo 07", "un rollo de una versión vieja abre como rollo de siempre")
 
+// Un Moment sin color encima lo sigue diciendo en el Recopilado, con su luz; su grabación base se queda en su rollo.
+var neutra = C.tomaMoment(archivo: "moment-n.mov", duracion: 5)
+neutra.neutro = true
+neutra.medida = C.MedidaLuz(luz: 0.3, tinte: -0.2)
+neutra.base = C.Base(archivo: "base-n.mov", inicio: 0.7, fps: 240, zoom: 1, isoRelativo: 0, escala: 1)
+var rolloN = C.Rollo(numero: 50, creado: Date(timeIntervalSince1970: 0))
+rolloN.tomas = [neutra]
+let recN = RecopiladoReglas.armar([RecopiladoReglas.Elegible(rollo: rolloN, toma: neutra, creado: rolloN.creado)], id: UUID(), numero: 51, creado: Date(timeIntervalSince1970: 0))
+revisa(recN.tomas.first?.neutro == true && recN.tomas.first?.medida == neutra.medida && recN.tomas.first?.base == nil, "un Moment neutro conserva su receta en el Recopilado")
+
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallos.")
 exit(fallos == 0 ? 0 : 1)

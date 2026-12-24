@@ -11,8 +11,8 @@ import Foundation
 /// Imagen propia (Moments v3, T7; Juan, 16-dic-2026: «En el máximo zoom… necesitamos nuestro propio picture enhancement para
 /// zoom… Adaptarse a la luz: buscar momentos cálidos, soft shadow, luz Fuji; y de noche con poca luz adaptarse
 /// inmediatamente»). Todo en el teléfono, al armar (a 240 cuadros en vivo no alcanza):
-///   · Nitidez en zoom: los 240 cuadros son la ventaja. Cada cuadro del Moment se junta con 1 o 2 de los grabados justo antes
-///     (menos ruido) salvo donde algo se mueve (la máscara de movimiento), y después se afila según el zoom con que se grabó.
+///   · Nitidez en zoom: los 240 cuadros son la ventaja. Cada cuadro del Moment es un cuadro grabado; solo de noche cerrada
+///     se junta con el de justo antes (menos ruido) salvo donde algo se mueve. Después se afila según el zoom con que se grabó.
 ///   · Luz cálida y suave: una curva propia (sombras levantadas, altas luces tibias, contraste suave) debajo del Look del rollo.
 ///   · Noche al instante: si la cámara llega a su ISO máximo con la exposición al tope (1/240), Moments baja a 120 cuadros
 ///     (el doble de luz por cuadro) y, si sigue oscuro, a 60; el lento queda ×4 o ×2 (MomentsReglas.factorLento). Con luz, vuelve.
@@ -207,6 +207,45 @@ enum MomentoImagenReglas {
         return (hi - lo) / media > umbralParpadeo
     }
 
+    /// Lo mínimo que late una luz para corregirla al armar (1 % de su brillo) y qué parte de lo que cambia la zona tiene que
+    /// ser ese latido.
+    static let latidoMinimo = 0.01
+    static let latidoParte = 0.35
+
+    /// ¿Esta luz late **con la red** (100 o 120 veces por segundo)? Antes la ganancia se ponía siempre: alguien que cruzaba una
+    /// zona a pleno sol también cambiaba su luz, y el Moment le ponía un halo que subía y bajaba (Juan, 24-dic-2026: el lento
+    /// del iPhone sale casi perfecto y el de Moments no). Se busca el latido en su frecuencia, tal como lo ve la cámara (a 120
+    /// cuadros, el de 100 se ve como 20), después de quitar lo lento.
+    static func lateConLaRed(_ luces: [Double], fps: Double) -> Bool {
+        let n = luces.count
+        guard fps >= fpsMinimo, Double(n) >= 0.2 * fps else { return false }
+        let media = luces.reduce(0, +) / Double(n)
+        guard media >= luzMinima else { return false }
+        let w = min(n, cuadrosVentana(fps: fps))
+        var suma = [Double](repeating: 0, count: n + 1)
+        for k in 0 ..< n { suma[k + 1] = suma[k] + luces[k] }
+        let r = (0 ..< n).map { k -> Double in
+            let a = max(0, min(k - w / 2, n - w))
+            return luces[k] - (suma[a + w] - suma[a]) / Double(w)
+        }
+        let total = r.reduce(0) { $0 + $1 * $1 } / Double(n)
+        guard total > 0 else { return false }
+        for red in [100.0, 120.0] {
+            let vista = abs(red - (red / fps).rounded() * fps)
+            guard vista > 1 else { continue }   // cada cuadro junta el mismo latido entero: no se ve
+            var c = 0.0, s = 0.0, cc = 0.0, ss = 0.0
+            for k in 0 ..< n {
+                let x = 2 * Double.pi * vista * Double(k) / fps
+                c += r[k] * cos(x); s += r[k] * sin(x)
+                cc += cos(x) * cos(x); ss += sin(x) * sin(x)
+            }
+            // La fuerza media de ese latido (en su mitad de frecuencia, 120 a 240 cuadros, solo hay coseno).
+            let fuerza = ((cc > 1e-6 ? c * c / cc : 0) + (ss > 1e-6 * Double(n) ? s * s / ss : 0)) / Double(n)
+            if (2 * fuerza).squareRoot() / media >= latidoMinimo, fuerza / total >= latidoParte { return true }
+        }
+        return false
+    }
+
     /// El ISO que corrige la exposición con la obturación fija: `desfaseEV` es lo que la cámara dice que falta (negativo =
     /// oscuro). Sube o baja como mucho 1/3 de paso por llamada y nunca sale de [minimo, maximo].
     static func isoCorregido(iso: Double, desfaseEV: Double, minimo: Double, maximo: Double) -> Double {
@@ -286,7 +325,9 @@ enum MomentoImagenReglas {
         guard n > 0, nz > 0, series.allSatisfy({ $0.count == nz }) else { return series.map { $0.map { _ in 1 } } }
         var g = [[Double]](repeating: [Double](repeating: 1, count: nz), count: n)
         for z in 0 ..< nz {
-            let gz = ganancias(luces: series.map { $0[z] }, fps: fps)
+            let serie = series.map { $0[z] }
+            guard lateConLaRed(serie, fps: fps) else { continue }   // nada late en esta zona: no se toca
+            let gz = ganancias(luces: serie, fps: fps)
             for k in 0 ..< n { g[k][z] = gz[k] }
         }
         guard filas > 2 else { return g }
@@ -341,18 +382,20 @@ enum MomentoImagenReglas {
     // MARK: - Menos ruido con los cuadros vecinos (T7)
 
     /// Desde aquí la toma tiene ruido que vale la pena quitar: zoom digital o ISO alto.
-    static let zoomConRuido = 1.5
-    static let isoConRuido = 0.25
+    /// Solo con el ISO muy alto (noche cerrada). Antes también con zoom o con la luz normal de una casa, y con la mano que se
+    /// mueve el cuadro de antes no calza con este: salía blando y con estela en lo que se mueve (Juan, 24-dic-2026). El
+    /// iPhone ya quita ruido al grabar; el zoom lo cuidan el formato (MomentsReglas.mejorFormato) y la nitidez.
+    static let isoConRuido = 0.6
 
     /// Los pesos para juntar el cuadro con los grabados justo antes: el primero es el cuadro mismo (siempre el que más pesa).
-    /// [1] = no se junta. A 100 cuadros o más, 3 cuadros (1/120 s de toma); más lento, 2 (a 60 tres ya se verían corridos).
+    /// [1] = no se junta, lo normal. De noche cerrada y a 100 cuadros o más, solo el de justo antes (a 1/120 s o menos).
     static func pesos(zoom: Double, fps: Double, isoRelativo: Double) -> [Double] {
-        guard fps >= fpsMinimo, zoom >= zoomConRuido || isoRelativo >= isoConRuido else { return [1] }
-        return fps >= 100 ? [0.5, 0.3, 0.2] : [0.6, 0.4]
+        guard fps >= 100, isoRelativo >= isoConRuido else { return [1] }
+        return [0.7, 0.3]
     }
 
     /// La diferencia de color (de 0 a 1, en el brillo que se ve) desde la que ese punto «se movió» y no se junta.
-    static let umbralMovimiento = 0.08
+    static let umbralMovimiento = 0.04
     /// Cuánto del vecino entra en un punto según cuánto cambió: entero hasta la mitad del umbral, nada desde 1,5 umbrales.
     static func mascara(diferencia d: Double, umbral: Double = umbralMovimiento) -> Double {
         let p = coeficientesMascara(umbral: umbral)

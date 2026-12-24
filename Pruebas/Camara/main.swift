@@ -36,7 +36,7 @@ revisa(C.ventana(duracion: 20, mood: .fiesta).fin - C.ventana(duracion: 20, mood
 revisa(C.ventana(duracion: 20, mood: .calma).fin - C.ventana(duracion: 20, mood: .calma).inicio == 7, "Calma: cortes de 7 s")
 revisa(C.Mood.calma.look == .suave && C.Mood.nostalgia.look == .calida && C.Mood.fiesta.look == .viva, "cada Mood pone su look")
 revisa(C.Mood.allCases.map(\.nombre) == ["Calma", "Nostalgia", "Fiesta"], "tres moods de un toque: Calma · Nostalgia · Fiesta")
-revisa(C.Look.allCases.map(\.nombre) == ["Cálida", "Suave", "Viva", "Blanco y negro"], "cuatro looks: Cálida · Suave · Viva · Blanco y negro")
+revisa(C.Look.allCases.map(\.nombre) == ["Cine", "Cálida", "Suave", "Viva", "Blanco y negro"], "cinco looks: Cine · Cálida · Suave · Viva · Blanco y negro")
 revisa(C.Look.allCases.allSatisfy { $0.ajuste.grano > 0 && $0.ajuste.grano <= 0.1 }, "todos los looks llevan grano suave")
 revisa(C.Look.byn.ajuste.byn && C.Look.byn.ajuste.saturacion == 0 && !C.Look.calida.ajuste.byn, "Blanco y negro sin color; los demás con color")
 revisa(C.Look.calida.ajuste.calidez > C.Look.viva.ajuste.calidez && C.Look.byn.ajuste.calidez == 0, "Cálida calienta; Blanco y negro no")
@@ -198,7 +198,7 @@ if let v = try? dec.decode(C.Rollo.self, from: Data(viejo.utf8)) {
            "un rollo guardado sin los campos nuevos abre con lo de fábrica")
 } else { revisa(false, "un rollo guardado sin los campos nuevos abre con lo de fábrica") }
 let nuevo = C.Rollo(numero: 1, creado: dia)
-revisa(nuevo.mood == .nostalgia && nuevo.look == C.Mood.nostalgia.look && nuevo.titulo.plantilla == .postal, "un rollo nuevo empieza en Nostalgia, Cálida y Postal")
+revisa(nuevo.mood == .nostalgia && nuevo.look == .cine && nuevo.retoque == nil && nuevo.titulo.plantilla == .postal, "un rollo nuevo empieza en Nostalgia, Cine y Postal")
 
 // MARK: - Abrir la Cámara: directo a la cámara con un rollo nuevo (Juan, 14-dic-2026)
 
@@ -218,4 +218,23 @@ revisa(C.chip(nuevo, nuevo: true) == "Rollo nuevo" && C.chip(nil, nuevo: true) =
 revisa(C.chip(conToma, nuevo: false) == "Rollo 02" && C.chip(anterior, nuevo: false) == "Rollo 01", "con tomas, o al seguir uno anterior, su nombre")
 
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
+// MARK: - La base que se puede seguir editando (Juan, 24-dic-2026)
+
+var conBase = C.tomaMoment(archivo: "moment-a.mov", duracion: 5)
+revisa(conBase.neutro == nil && conBase.base == nil && conBase.medida == nil, "un Moment de antes no dice que es neutro (ya lleva su luz cálida)")
+conBase.neutro = true
+conBase.medida = C.MedidaLuz(luz: 0.4, tinte: 0.2)
+conBase.base = C.Base(archivo: "base-a.mov", inicio: 0.75, fps: 240, zoom: 2, isoRelativo: 0.1, escala: 1)
+var rolloBase = C.Rollo(numero: 9, creado: Date(timeIntervalSince1970: 0))
+rolloBase.tomas = [conBase]
+rolloBase.retoque = C.Retoque(color: 0.2, detalle: -0.1, luces: 0.3)
+let vuelta = try! JSONDecoder().decode(C.Rollo.self, from: JSONEncoder().encode(rolloBase))
+revisa(vuelta == rolloBase, "la receta (look, luz medida y retoque) y la base se guardan y se leen igual")
+let t0 = C.tramoBase(inicio: 2, fin: 2.625, duracion: 5), t1 = C.tramoBase(inicio: 0.2, fin: 0.825, duracion: 1)
+revisa(t0.inicio == 1.25 && t0.fin == 3.375, "de la base se guarda el tramo y 0,75 s a cada lado")
+revisa(t1.inicio == 0 && t1.fin == 1, "sin salirse de la toma")
+revisa(C.cabeBase(usado: 0, nueva: 17_000_000, libre: 50_000_000_000), "con espacio, la base se guarda")
+revisa(!C.cabeBase(usado: 1_990_000_000, nueva: 17_000_000, libre: 50_000_000_000), "al llegar a 2 GB entre todas, no (y nunca se borra una de antes)")
+revisa(!C.cabeBase(usado: 0, nueva: 17_000_000, libre: 3_000_000_000) && !C.cabeBase(usado: 0, nueva: 0, libre: 9_000_000_000), "con el teléfono casi lleno, tampoco")
+
 print("Todo bien")

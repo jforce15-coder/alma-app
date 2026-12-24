@@ -1,5 +1,6 @@
 import AVFoundation
 import AVKit
+import ImageIO
 import SwiftUI
 import UIKit
 
@@ -98,6 +99,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     private let salidaCuadros = AVCaptureVideoDataOutput()
     private let colaCuadros = DispatchQueue(label: "alma.camara.consejo", qos: .utility)
     private var cuadrosNegados = false   // en la cola
+    private var tirando = false          // en la cola: la toma que se cierra no se guarda, o la Cámara se va: se corta ya
 
     // En la cola.
     private var configurada = false
@@ -339,8 +341,13 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         cola.async { [weak self] in
             guard let self, self.sesion.outputs.contains(self.salidaFoto) else { return }
             if let c = self.salidaFoto.connection(with: .video), c.isVideoRotationAngleSupported(a) { c.videoRotationAngle = a }   // en la cola
-            let ajustes = self.salidaFoto.availablePhotoCodecTypes.contains(.jpeg)
-                ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg]) : AVCapturePhotoSettings()
+            // Como la app del iPhone (Juan, 24-dic-2026): HEIF, todo el procesado de Apple (varias tomas juntas, poca luz) y
+            // el tamaño que mejor sale con esta luz (CapturaReglas.medidaFoto).
+            let ajustes = self.salidaFoto.availablePhotoCodecTypes.contains(.hevc)
+                ? AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc]) : AVCapturePhotoSettings()
+            ajustes.photoQualityPrioritization = self.salidaFoto.maxPhotoQualityPrioritization
+            if let dev = self.entrada?.device,
+               let m = Self.medidaFoto(dev, iso: Double(dev.iso), hasta: self.salidaFoto.maxPhotoDimensions) { ajustes.maxPhotoDimensions = m }
             self.salidaFoto.capturePhoto(with: ajustes, delegate: self)
         }
     }
@@ -365,7 +372,6 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
             }
             if let c = self.salidaVideo.connection(with: .video) {
                 if c.isVideoRotationAngleSupported(a) { c.videoRotationAngle = a }
-                if c.isVideoStabilizationSupported { c.preferredVideoStabilizationMode = .auto }
             }
             self.tipoGrabando = t
             // En Moments, los cuadros de verdad (los de la luz de ahora) y lo que la imagen propia necesita saber al armar.
@@ -377,6 +383,8 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
             self.tomaGrabando = MomentoImagenReglas.Toma(zoom: zoom, isoRelativo: isoMax > 0 ? Double(dev?.iso ?? 0) / isoMax : 0,
                                                          escala: anchoFormato / 1920)
             self.grabandoEnCola = true
+            self.tirando = false
+            self.medidor.pausa = true
             self.salidaVideo.maxRecordedDuration = t == .moments ? CMTime(seconds: M.segundos, preferredTimescale: 600) : .invalid
             let u = FileManager.default.temporaryDirectory.appendingPathComponent("camara-\(UUID().uuidString).mov")
             self.parada.grabar()
@@ -386,11 +394,26 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
 
     /// Para la grabación. `tirar`: un Moment más corto que la presión mínima (ObturadorReglas.alSoltar) no deja toma. Si la
     /// cámara todavía no empezó de verdad (soltaron mientras arrancaba), para apenas avise que empezó (ObturadorReglas.Parada).
-    func parar(tirar: Bool = false) {
+    /// Un Moment que con la luz de ahora necesita más toma para no repetir cuadros sigue grabando ese resto por debajo
+    /// (`cerrarToma`); con `ya` (la Cámara o la app se van) corta al instante.
+    func parar(tirar: Bool = false, ya: Bool = false) {
         if tirar { tirarToma = true }
         cola.async { [weak self] in
             guard let self else { return }
-            if self.parada.parar(), self.salidaVideo.isRecording { self.salidaVideo.stopRecording() }
+            self.tirando = tirar || ya
+            if self.parada.parar(), self.salidaVideo.isRecording { self.cerrarToma() }
+        }
+    }
+
+    /// Cierra la toma, en la cola. Un Moment dura 5 s en lento sin repetir cuadros solo si se grabó lo suficiente
+    /// (MomentsReglas.minimoGrabado: 0,73 s a 240, 1,35 s a 120, 2,6 s a 60): si se soltó antes, la cámara completa lo que falta.
+    private func cerrarToma() {
+        let falta = tipoGrabando == .moments && !tirando ? M.minimoGrabado(fps: fpsGrabando) - salidaVideo.recordedDuration.seconds : 0
+        guard falta.isFinite, falta > 0.005 else { salidaVideo.stopRecording(); return }
+        let u = salidaVideo.outputFileURL
+        cola.asyncAfter(deadline: .now() + falta) { [weak self] in
+            guard let self, self.salidaVideo.isRecording, self.salidaVideo.outputFileURL == u else { return }
+            self.salidaVideo.stopRecording()
         }
     }
 
@@ -432,15 +455,15 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     func salir(_ m: O.Mano?, por s: O.Salida) -> O.Sostener.Accion {
         pendiente.salir(m, por: s)
         let a = sostener.salir(m, por: s, t: Self.ahora())
-        cumplir(a, vuelta: vueltaMoment)
+        cumplir(a, vuelta: vueltaMoment, ya: s.deCualquiera)
         return a
     }
 
     /// Lo que pide la puerta de salida: parar (y vigilar que la cámara cierre) o esperar a que se cumpla el segundo mínimo.
-    private func cumplir(_ a: O.Sostener.Accion, vuelta: Int) {
+    private func cumplir(_ a: O.Sostener.Accion, vuelta: Int, ya: Bool = false) {
         switch a {
         case .parar(let tira):
-            parar(tirar: tira)
+            parar(tirar: tira, ya: ya)
             vigilarParada(vuelta, intento: 1)
         case .esperar(let falta):
             DispatchQueue.main.asyncAfter(deadline: .now() + max(0.01, falta)) { [weak self] in
@@ -453,7 +476,9 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     }
 
     private func vigilarParada(_ vuelta: Int, intento: Int) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + O.esperaParada) { [weak self] in
+        // La primera vez se le da también el resto que la cámara completa por debajo (cerrarToma).
+        let espera = O.esperaParada + (intento == 1 ? M.minimoGrabado(fps: fpsMoment) : 0)
+        DispatchQueue.main.asyncAfter(deadline: .now() + espera) { [weak self] in
             guard let self, self.vueltaMoment == vuelta, case .parando = self.sostener.estado else { return }
             if intento <= O.reintentosParada {
                 self.cola.async {
@@ -465,6 +490,8 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
                 self.cola.async {
                     guard !self.salidaVideo.isRecording else { return }
                     self.parada.termino()
+                    self.grabandoEnCola = false
+                    self.medidor.pausa = false
                     DispatchQueue.main.async {
                         guard self.vueltaMoment == vuelta, case .parando = self.sostener.estado else { return }
                         self.ultimoFin = self.sostener.termino(empezoEn: nil)
@@ -563,6 +590,8 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         guard sesion.canAddInput(e) else { return false }
         sesion.addInput(e)
         entrada = e
+        // La mejor calidad de Apple en la foto; se fija antes de arrancar (cambiarla andando vuelve a armar la sesión).
+        salidaFoto.maxPhotoQualityPrioritization = .quality
         if sesion.canSetSessionPreset(.photo) { sesion.sessionPreset = .photo }
         return true
     }
@@ -574,7 +603,9 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         guard t == .moments, let trasera else { return nil }
         var elegido: (dev: AVCaptureDevice, formato: AVCaptureDevice.Format, fps: Double)?
         for dev in [trasera, granAngular].compactMap({ $0 }) where elegido == nil || dev.uniqueID != elegido!.dev.uniqueID {
-            let fs = dev.formats
+            // Color normal de 8 bits: es el que la Cámara mide (el parpadeo, la guía) y en el que se hace el look.
+            let ocho = dev.formats.filter { let l = Self.tipoDe($0); return CapturaReglas.tiposComunes.contains(l) && !CapturaReglas.esDiezBits(l) }
+            let fs = ocho.isEmpty ? dev.formats : ocho
             let infos = fs.map(Self.info)
             guard let k = M.mejorFormato(infos, zoom: visible) else { continue }
             let fps = M.fpsMoment(infos[k])
@@ -599,7 +630,12 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         // Moments te dice qué grabar (T6): la salida de cuadros vive solo en Moments, después de la de video (que manda). Si la
         // sesión no la deja convivir con ella, Alma no aconseja y la Cámara queda como antes.
         if t == .moments && !cuadrosNegados {
-            if !sesion.outputs.contains(salidaCuadros), sesion.canAddOutput(salidaCuadros) { sesion.addOutput(salidaCuadros) }
+            if !sesion.outputs.contains(salidaCuadros), sesion.canAddOutput(salidaCuadros) {
+                sesion.addOutput(salidaCuadros)
+                // Para mirar basta la imagen chica (la de la vista previa): la grande a 240 le quitaba aire a la grabación.
+                salidaCuadros.automaticallyConfiguresOutputBufferDimensions = false
+                salidaCuadros.deliversPreviewSizedOutputBuffers = true
+            }
         } else if sesion.outputs.contains(salidaCuadros) {
             sesion.removeOutput(salidaCuadros)
         }
@@ -608,14 +644,20 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
             if sesion.canAddInput(nueva) { sesion.addInput(nueva); entrada = nueva }
             else if let vieja = entrada, sesion.canAddInput(vieja) { sesion.addInput(vieja) }
         }
+        let deVideo = t == .video ? (entrada?.device).flatMap(Self.formatoVideo) : nil
         switch t {
         case .foto: if sesion.canSetSessionPreset(.photo) { sesion.sessionPreset = .photo }
-        case .video: if sesion.canSetSessionPreset(.high) { sesion.sessionPreset = .high }
-        case .moments: break
+        case .video, .moments:
+            // Con un formato elegido manda el formato; sin él, el de fábrica del teléfono.
+            let p: AVCaptureSession.Preset = t == .moments || deVideo != nil ? .inputPriority : .high
+            if sesion.canSetSessionPreset(p) { sesion.sessionPreset = p }
         }
-        sesion.commitConfiguration()
+        // El color: en la foto lo lleva Apple (colores amplios); en video, el normal, que es donde se hace el look y el que se ve
+        // igual en cualquier pantalla. Nunca HDR ni Log.
+        sesion.automaticallyConfiguresCaptureDeviceForWideColor = t == .foto
 
-        guard let dev = entrada?.device else { return }
+        guard let dev = entrada?.device else { sesion.commitConfiguration(); return }
+        // El formato y su velocidad van dentro de la misma configuración de la sesión: la cámara se arma una sola vez.
         if (try? dev.lockForConfiguration()) != nil {
             if let e = elegido, e.dev.uniqueID == dev.uniqueID {
                 dev.activeFormat = e.formato
@@ -630,6 +672,15 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
                 luzDuracionMax = rango?.maxFrameDuration ?? d
                 luzDivisor = 1
                 luzCambio = Date()
+            } else if let f = deVideo {
+                dev.activeFormat = f
+                let d = CMTime(value: 1, timescale: CMTimeScale(CapturaReglas.fpsVideo))
+                if f.videoSupportedFrameRateRanges.contains(where: { CMTimeCompare(d, $0.minFrameDuration) >= 0 && CMTimeCompare(d, $0.maxFrameDuration) <= 0 }) {
+                    dev.activeVideoMinFrameDuration = d
+                    dev.activeVideoMaxFrameDuration = d
+                }
+                luzTope = 0
+                luzDivisor = 1
             } else {
                 dev.activeVideoMinFrameDuration = .invalid
                 dev.activeVideoMaxFrameDuration = .invalid
@@ -643,8 +694,15 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
             obturacionFija = false
             if dev.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { dev.whiteBalanceMode = .continuousAutoWhiteBalance }
             if dev.isLowLightBoostSupported { dev.automaticallyEnablesLowLightBoostWhenAvailable = true }
+            // El foco, siempre solo; en video se mueve suave, sin tirones a la vista.
+            if dev.isFocusModeSupported(.continuousAutoFocus) { dev.focusMode = .continuousAutoFocus }
+            if dev.isSmoothAutoFocusSupported { dev.isSmoothAutoFocusEnabled = t != .foto }
+            if t != .foto, dev.activeFormat.supportedColorSpaces.contains(.sRGB) { dev.activeColorSpace = .sRGB }
             dev.unlockForConfiguration()
         }
+        if t != .foto { prepararVideo(t, formato: dev.activeFormat) }
+        sesion.commitConfiguration()
+        if t == .foto { prepararFoto(dev) }
         // Noche al instante (T7): en Moments se mira el ISO y la exposición; en Foto y Video no.
         tipoAplicado = t
         medidor.fps = t == .moments ? luzTope : 0
@@ -772,7 +830,58 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     private static func info(_ f: AVCaptureDevice.Format) -> M.Formato {
         let d = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
         let fps = f.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0
-        return M.Formato(ancho: Int(d.width), alto: Int(d.height), fps: fps)
+        return M.Formato(ancho: Int(d.width), alto: Int(d.height), fps: fps,
+                         estabiliza: f.isVideoStabilizationModeSupported(.standard) || f.isVideoStabilizationModeSupported(.cinematic),
+                         binado: f.isVideoBinned)
+    }
+
+    /// Las cuatro letras del tipo de imagen de un formato («420v», «x420»).
+    private static func tipoDe(_ f: AVCaptureDevice.Format) -> String { CapturaReglas.letras(CMFormatDescriptionGetMediaSubType(f.formatDescription)) }
+
+    /// El mejor formato para Video en este lente (CapturaReglas.mejorVideo), solo entre los que graban en color normal. nil:
+    /// el de fábrica del teléfono (sessionPreset .high).
+    private static func formatoVideo(_ dev: AVCaptureDevice) -> AVCaptureDevice.Format? {
+        let fs = dev.formats.filter { CapturaReglas.tiposComunes.contains(tipoDe($0)) && $0.supportedColorSpaces.contains(.sRGB) }
+        let k = CapturaReglas.mejorVideo(fs.map { f in
+            let d = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+            let r = f.videoSupportedFrameRateRanges.first { $0.minFrameRate <= CapturaReglas.fpsVideo && $0.maxFrameRate >= CapturaReglas.fpsVideo }
+            return CapturaReglas.Formato(ancho: Int(d.width), alto: Int(d.height), fpsMin: r?.minFrameRate ?? 0, fpsMax: r?.maxFrameRate ?? 0,
+                                         diezBits: CapturaReglas.esDiezBits(tipoDe(f)),
+                                         estabiliza: f.isVideoStabilizationModeSupported(.cinematic) || f.isVideoStabilizationModeSupported(.standard),
+                                         binado: f.isVideoBinned)
+        })
+        return k.map { fs[$0] }
+    }
+
+    /// El tamaño de la foto con esta luz, entre los que da el formato de ahora y sin pasar de `hasta` (lo que la salida deja).
+    private static func medidaFoto(_ dev: AVCaptureDevice, iso: Double, hasta: CMVideoDimensions? = nil) -> CMVideoDimensions? {
+        let ms = dev.activeFormat.supportedMaxPhotoDimensions.filter { m in
+            hasta.map { m.width <= $0.width && m.height <= $0.height } ?? true
+        }
+        guard let m = CapturaReglas.medidaFoto(ms.map { .init(ancho: Int($0.width), alto: Int($0.height)) }, iso: iso) else { return nil }
+        return ms.first { Int($0.width) == m.ancho && Int($0.height) == m.alto }
+    }
+
+    /// La mano quieta y HEVC en la salida de video (en la cola, con el formato ya puesto): solo lo que el teléfono dice que da.
+    /// Antes la estabilización se pedía al apretar y la cámara se reacomodaba justo en los primeros cuadros de la toma.
+    private func prepararVideo(_ t: M.Tipo, formato f: AVCaptureDevice.Format) {
+        guard let c = salidaVideo.connection(with: .video) else { return }
+        if c.isVideoStabilizationSupported {
+            let modo: [CapturaReglas.Estabiliza: AVCaptureVideoStabilizationMode] = [.normal: .standard, .cine: .cinematic, .optica: .off]
+            let elegido = CapturaReglas.estabilizacion(moment: t == .moments) { f.isVideoStabilizationModeSupported(modo[$0] ?? .off) }
+            c.preferredVideoStabilizationMode = modo[elegido] ?? .off
+        }
+        if salidaVideo.availableVideoCodecTypes.contains(.hevc), salidaVideo.supportedOutputSettingsKeys(for: c).contains(AVVideoCodecKey) {
+            salidaVideo.setOutputSettings([AVVideoCodecKey: AVVideoCodecType.hevc], for: c)
+        }
+    }
+
+    /// La salida de foto con lo mejor que da este teléfono (en la cola, con el formato de foto ya puesto).
+    private func prepararFoto(_ dev: AVCaptureDevice) {
+        guard sesion.outputs.contains(salidaFoto), salidaFoto.connection(with: .video) != nil else { return }
+        if let m = Self.medidaFoto(dev, iso: 0), m.width != salidaFoto.maxPhotoDimensions.width { salidaFoto.maxPhotoDimensions = m }
+        if salidaFoto.isZeroShutterLagSupported { salidaFoto.isZeroShutterLagEnabled = true }
+        if salidaFoto.isResponsiveCaptureSupported { salidaFoto.isResponsiveCaptureEnabled = true }
     }
 
     // MARK: - Lo que entrega la cámara
@@ -782,7 +891,8 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
             DispatchQueue.main.async { self.aviso = "No salió la foto. Prueba otra vez." }
             return
         }
-        let u = FileManager.default.temporaryDirectory.appendingPathComponent("camara-\(UUID().uuidString).jpg")
+        let tipo = CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceGetType($0) as String? } ?? ""
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("camara-\(UUID().uuidString)." + (tipo.contains("hei") ? "heic" : "jpg"))
         do { try data.write(to: u, options: .atomic) } catch {
             DispatchQueue.main.async { self.aviso = "No se pudo guardar la foto." }
             return
@@ -796,6 +906,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     func captureOutput(_ output: AVCaptureOutput, didOutput sb: CMSampleBuffer, from connection: AVCaptureConnection) {
         let ahora = ProcessInfo.processInfo.systemUptime
         // Cada cuadro: el parpadeo de las luces y, si está encendido, el histograma de las Guías (MedidorCuadros, barato).
+        // Grabando no se mide nada: el teléfono entero es para la grabación.
         if let pb = CMSampleBufferGetImageBuffer(sb) { medidor.medir(pb, ahora: ahora) }
         // La ola de partículas del Moment (MomentoEfectos): un cuadro cada 1/20 s, solo mientras hay efecto.
         if cuadroOla.toca(ahora), let pb = CMSampleBufferGetImageBuffer(sb) { cuadroOla.tomar(pb) }
@@ -812,7 +923,7 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         // Si soltaron mientras la cámara arrancaba, se para ahora que de verdad graba (ObturadorReglas.Parada).
         cola.async { [weak self] in
             guard let self, self.parada.empezoDeVerdad(), self.salidaVideo.isRecording else { return }
-            self.salidaVideo.stopRecording()
+            self.cerrarToma()
         }
     }
 
@@ -822,13 +933,15 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         let t = tipoGrabando, fps = fpsGrabando, toma = tomaGrabando
         cola.async { [weak self] in
             self?.grabandoEnCola = false
+            self?.medidor.pausa = false
             self?.parada.termino()
         }
         DispatchQueue.main.async {
             // El Moment sostenido termina aquí: si se tira y hasta dónde sirve (donde se soltó).
-            let fin = self.sostener.termino(empezoEn: self.empezoEn?.timeIntervalSinceReferenceDate)
+            var fin = self.sostener.termino(empezoEn: self.empezoEn?.timeIntervalSinceReferenceDate)
             self.ultimoFin = fin
             if t == .moments && fin.tirar { self.tirarToma = true }
+            if t == .moments { fin.corte = M.corteUtil(fin.corte, fps: fps) }
             self.grabando = false
             self.desde = nil
             let marca = self.marcaEn.map { O.marcaEnToma($0.timeIntervalSince(self.empezoEn ?? $0)) }
@@ -864,6 +977,7 @@ final class MedidorCuadros: @unchecked Sendable {
     private var parpadeo = false
     private var luz = 0.0
     private var _fps = 0.0
+    private var _pausa = false
     private var _histograma = false
     private var _toma = false
     private var _angulo = 90.0
@@ -879,6 +993,12 @@ final class MedidorCuadros: @unchecked Sendable {
     var fps: Double {
         get { candado.lock(); defer { candado.unlock() }; return _fps }
         set { candado.lock(); _fps = newValue; luces.removeAll(); parpadeo = false; candado.unlock() }
+    }
+
+    /// Mientras se graba no se mide (la luz y el parpadeo ya se decidieron antes de grabar).
+    var pausa: Bool {
+        get { candado.lock(); defer { candado.unlock() }; return _pausa }
+        set { candado.lock(); _pausa = newValue; candado.unlock() }
     }
 
     /// Si se calcula el histograma (Guías encendidas, en Moments y sin grabar).
@@ -907,6 +1027,7 @@ final class MedidorCuadros: @unchecked Sendable {
 
     func medir(_ pb: CVPixelBuffer, ahora: Double) {
         candado.lock()
+        if _pausa { candado.unlock(); return }
         let fps = _fps, conHisto = _histograma && ahora - histoEn >= 0.25
         if conHisto { histoEn = ahora }
         // Nunca en el mismo cuadro que el histograma (los dos costos no se suman) ni con un análisis todavía en curso.
@@ -1027,7 +1148,7 @@ struct CamaraEnVivoVista: View {
     /// Alma aconseja desde la isla (T6) solo con la Cámara en Moments, lista, sin grabar y sin nada encima (ni la revisión de
     /// un Moment ni el Modo creador).
     private var almaMira: Bool { camara.tipo == .moments && camara.lista && !camara.grabando && moment == nil && !creador }
-    private var look: R.Look { rollo?.look ?? .calida }
+    private var look: R.Look { rollo?.look ?? .cine }
 
     var body: some View {
         GeometryReader { g in
@@ -1378,6 +1499,7 @@ struct CamaraEnVivoVista: View {
                     .contrast(a.contraste)
                     .brightness(a.brillo)
                     .overlay(Color(red: 1, green: 0.6, blue: 0.25).opacity(a.calidez * 0.14).allowsHitTesting(false))
+                    .overlay(Color(red: 0.10, green: 0.55, blue: 0.60).opacity(a.teal).allowsHitTesting(false))
                     .overlay(Color.white.opacity(a.desvanecido * 0.08).allowsHitTesting(false))
                     // La viñeta del look, a lo ancho y alto del visor (no es una esfera: la roca solo la dibuja RocaAlma).
                     .overlay(EllipticalGradient(colors: [.clear, .black.opacity(a.vineta * 0.5)], center: .center, startRadiusFraction: 0.45, endRadiusFraction: 0.8)
@@ -1633,6 +1755,11 @@ struct CamaraEnVivoVista: View {
                 }
                 .padding(.horizontal, 12).padding(.vertical, 6).background(Capsule().fill(.black.opacity(0.65)))
             }
+        } else if camara.tipo == .moments && camara.grabando {
+            // Ya soltaste y la cámara completa lo que el lento necesita con esta luz (cerrarToma).
+            Text("TERMINANDO · NO TE MUEVAS")
+                .font(EstiloCamara.mono(13)).foregroundStyle(EstiloCamara.tinta)
+                .padding(.horizontal, 12).padding(.vertical, 6).background(Capsule().fill(.black.opacity(0.65)))
         }
     }
 

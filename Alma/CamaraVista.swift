@@ -384,7 +384,7 @@ struct MiniaturaToma: View {
             if let img { Image(uiImage: img).resizable().scaledToFill() }
         }
         .clipped()
-        .task(id: toma.id.uuidString + "\(Int(toma.inicio * 10))") { img = await RollosCamara.shared.miniatura(rollo, toma) }
+        .task(id: toma.id.uuidString + "\(Int(toma.inicio * 10))" + (toma.neutro == true ? "\(rollo.look)\(String(describing: rollo.retoque))" : "")) { img = await RollosCamara.shared.miniatura(rollo, toma) }
     }
 }
 
@@ -649,10 +649,14 @@ struct VisorToma: View {
                 Image(uiImage: foto).resizable().scaledToFit()
             }
         }
-        .task(id: "\(toma.id)-\(toma.inicio)-\(toma.fin)") {
+        .task(id: "\(toma.id)-\(toma.inicio)-\(toma.fin)-\(toma.neutro == true ? "\(rollo.look)-\(String(describing: rollo.retoque))" : "")") {
             let u = RollosCamara.archivo(rollo, toma.archivo)
             if toma.tipo == .video {
-                rep.poner(AVPlayerItem(url: u), desde: toma.inicio, hasta: toma.fin, mudo: true)
+                let item = AVPlayerItem(url: u)
+                // Un Moment guardado sin color encima se ve con el look del rollo, como saldrá en el video.
+                if let p = ReveladoCamara.plan(rollo, toma) { item.videoComposition = await ReveladoCamara.video(item.asset, p) }
+                if Task.isCancelled { return }
+                rep.poner(item, desde: toma.inicio, hasta: toma.fin, mudo: true)
                 rep.play()
             } else {
                 rep.pause()

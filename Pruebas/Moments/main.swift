@@ -199,4 +199,66 @@ revisa(pegados <= 12.0001 && rota == 0, "dos avisos pegados no dan una velocidad
 revisa(M.miraDura > 1 && M.miraDura < 4 && M.brilloCalma < 0.3, "«Mira…» se queda un momento y el brillo se calma pronto")
 
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
+// MARK: - La cadencia: un cuadro grabado por cuadro del Moment (Juan, 24-dic-2026: «el slow motion nativo funciona casi perfecto»)
+
+/// Los tiempos de una toma, redondeados a las marcas del archivo (600 por segundo, como los escribe el iPhone) o exactos.
+func toma(_ fps: Double, _ segundos: Double, sueltos: Set<Int> = [], marcas: Double? = nil) -> [Double] {
+    (0 ..< Int((segundos * fps).rounded())).filter { !sueltos.contains($0) }.map { k in
+        let t = Double(k) / fps
+        return marcas.map { (t * $0).rounded() / $0 } ?? t
+    }
+}
+/// Los cuadros grabados que se ven en los 150 del Moment, con los tiempos en marcas de `escala` (como los guarda iOS).
+func vistos(_ p: M.Plan, _ ts: [Double], escala: Double) -> [Int] {
+    let ini = (p.tramo.inicio * escala).rounded() / escala, largo = (p.tramo.largo * escala).rounded() / escala
+    return (0 ..< 150).map { M.cuadroEn(ini + Double($0) / 30 * largo / 5, tiempos: ts) }
+}
+func malos(_ v: [Int]) -> Int { zip(v, v.dropFirst()).filter { $1 - $0 != 1 }.count }
+
+for (fps, seg) in [(240.0, 5.0), (240, 0.8), (120, 5), (120, 1.4), (60, 5), (60, 2.7)] {
+    for marcas in [nil, 600.0, 2400] {
+        let ts = toma(fps, seg, marcas: marcas)
+        var peor = 0
+        for k in 0 ..< 40 {
+            let largo = M.largoTramo(duracion: seg, fps: fps)
+            let t = M.moverTramo(inicio: Double(k) * 0.0137, largo: largo, duracion: seg)
+            peor = max(peor, malos(vistos(M.plan(duracion: seg, tramo: t, fps: fps, tiempos: ts), ts, escala: Double(M.escalaTiempo))))
+        }
+        revisa(peor == 0, "\(Int(fps)) cuadros, toma de \(seg) s, marcas \(marcas.map { "1/\(Int($0))" } ?? "exactas"): 150 cuadros seguidos, ninguno repetido ni saltado, empiece donde empiece")
+    }
+}
+// Antes: el promedio del archivo (232 por unos pocos sueltos) daba ×7 y el tramo caía en el borde.
+let sueltos: Set<Int> = Set((0 ..< 1200).filter { $0 % 30 == 7 && $0 > 600 })
+let ts232 = toma(240, 5, sueltos: sueltos)
+let promedio = Double(ts232.count) / 5
+revisa(promedio < 238 && M.factorLento(fps: promedio) == 7, "con unos cuadros sueltos el archivo dice \(Int(promedio)) y el lento pasaba a ×7")
+let largo7 = M.largoTramo(duracion: 5, fps: promedio)
+let pViejo = M.plan(duracion: 5, tramo: M.Tramo(inicio: 0.5, fin: 0.5 + largo7), fps: promedio)
+let malosAntes = malos(vistos(pViejo, ts232, escala: 600))
+let fpsBien = M.fpsParejo(archivo: promedio, camara: 240)
+let pNuevo = M.plan(duracion: 5, tramo: M.Tramo(inicio: 0.5, fin: 1.125), fps: fpsBien, tiempos: ts232)
+let malosAhora = malos(vistos(pNuevo, ts232, escala: Double(M.escalaTiempo)))
+print("  saltos en los 150 cuadros: antes \(malosAntes), ahora \(malosAhora)")
+revisa(malosAntes >= 15 && malosAhora == 0, "la misma toma: antes 15 saltos o más en 5 s, ahora ninguno")
+revisa(fpsBien == 240 && M.fpsParejo(archivo: 239.76, camara: 0) == 240 && M.fpsParejo(archivo: 119.2, camara: 240) == 120 && M.fpsParejo(archivo: 0, camara: 120) == 120,
+       "manda la cámara; si el archivo es de otra velocidad, manda el archivo")
+// Un cuadro suelto cerca del tramo: se corre un poco para esquivarlo.
+let ts1 = toma(240, 5, sueltos: [482])
+let p1 = M.plan(duracion: 5, tramo: M.Tramo(inicio: 2, fin: 2.625), fps: 240, tiempos: ts1)
+revisa(malos(vistos(p1, ts1, escala: Double(M.escalaTiempo))) == 0 && abs(p1.tramo.inicio - 2) <= M.holguraTramo + 0.01, "un cuadro que la cámara soltó al principio del tramo: se corre menos de 0,06 s y no se nota")
+revisa(abs(p1.duracionFinal - 5) < 1e-9 && M.cadencia(inicio: p1.tramo.inicio, factor: p1.factor, tiempos: ts1) == (0, 0), "y sigue durando 5 s")
+// Lo mínimo que se graba.
+revisa(abs(M.minimoGrabado(fps: 240) - 0.725) < 1e-9 && abs(M.minimoGrabado(fps: 120) - 1.35) < 1e-9 && abs(M.minimoGrabado(fps: 60) - 2.6) < 1e-9, "por debajo se graba al menos 0,73 s a 240, 1,35 s a 120 y 2,6 s a 60")
+revisa(M.minimoGrabado(fps: 30) == 5 && M.minimoGrabado(fps: 0) == 0, "nunca más de 5 s")
+revisa(M.corteUtil(1, fps: 120) == 1.35 && M.corteUtil(3, fps: 120) == 3 && M.corteUtil(nil, fps: 120) == nil, "soltar antes: sirve lo que la cámara siguió grabando; soltar después, donde se soltó")
+let repite = M.cadencia(inicio: 0, factor: 5, tiempos: toma(120, 1)), larga = toma(120, 1.35)
+let pLarga = M.plan(duracion: 1.35, tramo: M.Tramo(inicio: 0, fin: 1.25), fps: 120, tiempos: larga)
+print("  una presión de 1 s a 120: antes \(repite.repetidos) cuadros repetidos, ahora \(malos(vistos(pLarga, larga, escala: 24000)))")
+revisa(repite.repetidos >= 25 && malos(vistos(pLarga, larga, escala: 24000)) == 0, "una presión de 1 s con poca luz ya no repite cuadros")
+
+// Los formatos: entre iguales, el que estabiliza y no junta puntos.
+let iguales = [M.Formato(ancho: 1920, alto: 1080, fps: 240, estabiliza: false, binado: true), M.Formato(ancho: 1920, alto: 1080, fps: 240, estabiliza: true, binado: true),
+               M.Formato(ancho: 1920, alto: 1080, fps: 240, estabiliza: true), M.Formato(ancho: 1280, alto: 720, fps: 240, estabiliza: true)]
+revisa(M.mejorFormato(iguales) == 2 && M.mejorFormato(iguales, zoom: 2) == 2, "entre formatos iguales: el estabilizado y con todos sus puntos")
+
 print("Todo bien")

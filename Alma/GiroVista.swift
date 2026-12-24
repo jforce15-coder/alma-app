@@ -56,8 +56,10 @@ final class GiroPagina: ObservableObject {
 /// queda y solo se cambia lo que lleva dentro (las páginas de las otras pestañas siguen vivas, fuera de la pantalla).
 struct WebVista: UIViewControllerRepresentable {
     let web: WKWebView
-    func makeUIViewController(context: Context) -> GiroControlador { GiroControlador(web: web) }
-    func updateUIViewController(_ c: GiroControlador, context: Context) { c.poner(web) }
+    /// El ancho que la página le deja a la línea de los Pasos del pedido (0: ninguna).
+    var cede: CGFloat = 0
+    func makeUIViewController(context: Context) -> GiroControlador { let c = GiroControlador(web: web); c.ceder(cede); return c }
+    func updateUIViewController(_ c: GiroControlador, context: Context) { c.poner(web); c.ceder(cede) }
 }
 
 final class GiroControlador: UIViewController {
@@ -102,7 +104,34 @@ final class GiroControlador: UIViewController {
         w.frame = view.bounds
         w.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.insertSubview(w, at: 0)
+        acomodar()
         pintarFondo()
+    }
+
+    /// La página le cede el ancho a los Pasos del pedido (PasosPedidoReglas.pagina): cambia su marco, nunca se recarga.
+    private var cedido: CGFloat = 0
+    func ceder(_ x: CGFloat) {
+        guard x != cedido else { return }
+        cedido = x
+        guard isViewLoaded else { return }
+        if UIAccessibility.isReduceMotionEnabled || view.window == nil { acomodar(); return }
+        UIViewPropertyAnimator(duration: 0.34, controlPoint1: CGPoint(x: 0.32, y: 0.72), controlPoint2: CGPoint(x: 0, y: 1)) { self.acomodar() }.startAnimation()
+    }
+    override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); if cedido > 0 { acomodar() } }
+    private func acomodar() {
+        guard web.superview === view else { return }
+        let b = view.bounds, orilla = view.safeAreaInsets.right
+        guard cedido > 0, b.width > 0 else {
+            if web.transform != .identity { web.transform = .identity }
+            if web.frame != b { web.frame = b }
+            web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            return
+        }
+        let m = PasosPedidoReglas.pagina(ancho: Double(b.width - orilla), alto: Double(b.height), linea: Double(cedido))
+        web.autoresizingMask = []
+        web.transform = CGAffineTransform(scaleX: CGFloat(m.escala), y: CGFloat(m.escala))
+        web.bounds.size = CGSize(width: CGFloat(m.ancho), height: CGFloat(m.alto))
+        web.center = CGPoint(x: b.minX + CGFloat(m.ancho * m.escala / 2), y: b.minY + CGFloat(m.alto * m.escala / 2))
     }
 
     private func pintarFondo() {

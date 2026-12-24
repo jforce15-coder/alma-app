@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import SwiftUI
 import UIKit
 
@@ -9,8 +10,9 @@ import UIKit
 ///   · El Moment es **solo el tramo**, estirado en lento (×8 a 240) hasta durar siempre 5 s y a 30 cuadros fijos: se ve en
 ///     bucle al revisarlo y es lo único que se guarda. Si lo grabado es poco, se estira más lento; nunca se acelera. Llega
 ///     hasta donde se soltó el obturador (MomentPorRevisar.corte).
-///   · Imagen propia (T7): el mismo videoComposition junta cada cuadro con los de justo antes (menos ruido), lo afila según el
-///     zoom con que se grabó (MomentPorRevisar.toma) y le pone la luz cálida y suave de Moments.
+///   · Imagen propia (T7): el mismo videoComposition lo afila según el zoom con que se grabó (MomentPorRevisar.toma), quita ruido
+///     en noche cerrada y le pone el look del rollo (ReveladoCamara) en la revisión. Al rollo va sin ese color, con la receta
+///     al lado, y la grabación original recortada (Juan, 24-dic-2026: «para que todavía se pueda seguir editando»).
 ///   · Sin parpadeo: la luz de cada cuadro se empareja (MomentoImagen.composicion, en la revisión y al guardar); un solo
 ///     AVPlayerItem por armado; mientras el dedo tiene el tiempo, el cuadro quieto sale de una tira de cuadros chicos (nunca
 ///     se busca en el archivo de 240), y al soltar ese cuadro queda encima hasta que el Moment nuevo tiene su primer cuadro
@@ -36,7 +38,12 @@ enum MomentArmado {
     struct Armado {
         let comp: AVMutableComposition
         let imagen: AVVideoComposition
+        /// La misma imagen sin el look encima: es la que se guarda en el rollo (el look queda como receta).
+        let neutra: AVVideoComposition
         let plan: M.Plan
+
+        /// El mismo Moment, sin color encima.
+        var sinColor: Armado { Armado(comp: comp, imagen: neutra, neutra: neutra, plan: plan) }
 
         /// El AVPlayerItem de este armado (uno por armado: al tocar el tramo no se cambia de video).
         func item() -> AVPlayerItem {
@@ -81,23 +88,26 @@ enum MomentArmado {
     }
 
     /// Solo el tramo, `factor` veces más lento, con la luz pareja, la imagen propia y a 30 cuadros. Los cuadros por segundo
-    /// salen de la toma (si no, los que dijo la cámara). `luces` es la luz de cada cuadro de la toma (MomentoImagen.luces);
+    /// son los que pidió la cámara (MomentsReglas.fpsParejo) y el tramo empieza en medio de un cuadro grabado: cada cuadro del
+    /// Moment es un cuadro grabado, sin repetir ni saltar (MomentsReglas.alinear). `revelado` es el look del rollo.
+    /// `luces` es la luz de cada cuadro de la toma (MomentoImagen.luces);
     /// sin ella el Moment sale igual, sin corregir la luz. `toma` es el zoom y la luz con que se grabó (T7: nitidez y menos
     /// ruido).
     /// `hasta`: donde se soltó el obturador (ObturadorReglas.Sostener.Fin.corte): lo de después no entra aunque la cámara
     /// haya parado tarde.
     @MainActor
-    static func armar(_ u: URL, tramo: M.Tramo, fps: Double, luces: MomentoImagen.Luces?, toma: MomentoImagenReglas.Toma,
-                      hasta: Double? = nil) async throws -> Armado {
+    static func armar(_ u: URL, tramo: M.Tramo, fps: Double, luces: MomentoImagen.Luces?, revelado: ReveladoCamara.Plan,
+                      toma: MomentoImagenReglas.Toma, hasta: Double? = nil) async throws -> Armado {
         let a = AVURLAsset(url: u)
         guard let fuente = try await a.loadTracks(withMediaType: .video).first else { throw Falla.sinVideo }
         let (tf, rango, cuadros, tamano) = try await fuente.load(.preferredTransform, .timeRange, .nominalFrameRate, .naturalSize)
         let util = ObturadorReglas.largoUtil(archivo: rango.duration.seconds, corte: hasta)
-        let p = M.plan(duracion: util, tramo: tramo, fps: cuadros > 1 ? Double(cuadros) : fps)
+        let p = M.plan(duracion: util, tramo: tramo, fps: M.fpsParejo(archivo: Double(cuadros), camara: fps), tiempos: luces?.tiempos ?? [])
         guard p.tramo.largo > 0.05 else { throw Falla.sinVideo }
         let comp = AVMutableComposition()
         guard let pista = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw Falla.sinVideo }
-        let escala: CMTimeScale = 600
+        let escala = CMTimeScale(M.escalaTiempo)
+        pista.naturalTimeScale = escala
         // Solo el tramo (Juan, 16-dic-2026: «Solo se reproduce y se guarda lo que se guarde como moment»): lo de antes y lo
         // de después del tramo no entra al Moment.
         let soloElTramo = CMTimeRange(start: rango.start + CMTime(seconds: p.tramo.inicio, preferredTimescale: escala),
@@ -110,15 +120,20 @@ enum MomentArmado {
         }
         let giro = MomentoImagenReglas.Giro(a: Double(tf.a), b: Double(tf.b), c: Double(tf.c), d: Double(tf.d),
                                              ancho: Double(tamano.width), alto: Double(tamano.height))
-        let imagen = MomentoImagen.composicion(comp, luces: luces, toma: toma, giro: giro) { M.tiempoGrabado(enFinal: $0, p) }
-        return Armado(comp: comp, imagen: imagen, plan: p)
+        func composicion(_ acabado: @escaping @Sendable (CIImage, Int) -> CIImage) -> AVVideoComposition {
+            MomentoImagen.composicion(comp, luces: luces, toma: toma, giro: giro) { M.tiempoGrabado(enFinal: $0, p) } acabado: { acabado($0, $1) }
+        }
+        return Armado(comp: comp, imagen: composicion { ReveladoCamara.aplicar($0, revelado, marco: $0.extent, cuadro: $1) },
+                      neutra: composicion { i, _ in i }, plan: p)
     }
 
     /// El Moment armado en un archivo (.mov) de la carpeta temporal, con la misma imagen que se vio al revisarlo (la luz pareja,
-    /// 30 cuadros); RollosCamara.agregar lo mueve al rollo.
+    /// 30 cuadros); RollosCamara.agregar lo mueve al rollo. En HEVC, la mejor calidad del teléfono; `paraMandar` va en H.264, que
+    /// se ve en cualquier aparato.
     @MainActor
-    static func exportar(_ armado: Armado) async throws -> URL {
-        guard let s = AVAssetExportSession(asset: armado.comp, presetName: AVAssetExportPresetHighestQuality) else { throw Falla.exportar("el teléfono no deja exportar") }
+    static func exportar(_ armado: Armado, paraMandar: Bool = false) async throws -> URL {
+        let mejor = paraMandar ? nil : AVAssetExportSession(asset: armado.comp, presetName: AVAssetExportPresetHEVCHighestQuality)
+        guard let s = mejor ?? AVAssetExportSession(asset: armado.comp, presetName: AVAssetExportPresetHighestQuality) else { throw Falla.exportar("el teléfono no deja exportar") }
         s.videoComposition = armado.imagen
         let salida = FileManager.default.temporaryDirectory.appendingPathComponent("camara-moment-\(UUID().uuidString).mov")
         if #available(iOS 18.0, *) {
@@ -130,6 +145,30 @@ enum MomentArmado {
             if s.status != .completed { throw Falla.exportar(s.error?.localizedDescription ?? "se detuvo") }
         }
         return salida
+    }
+
+    /// La grabación base: la parte de la toma alrededor del Moment, tal como salió de la cámara (sin volver a comprimir), con
+    /// todos sus cuadros. nil si no se pudo o si ya no cabe (CamaraReglas.cabeBase): el Moment se guarda igual.
+    @MainActor
+    static func base(_ u: URL, plan p: M.Plan, duracion: Double, fps: Double, toma: MomentoImagenReglas.Toma) async -> (url: URL, base: CamaraReglas.Base)? {
+        let t = CamaraReglas.tramoBase(inicio: p.tramo.inicio, fin: p.tramo.fin, duracion: duracion)
+        let pesa = (try? FileManager.default.attributesOfItem(atPath: u.path))?[.size] as? Int64 ?? 0
+        guard duracion > 0, RollosCamara.cabeBase(Int64(Double(pesa) * min(1, (t.fin - t.inicio) / duracion))) else { return nil }
+        let a = AVURLAsset(url: u)
+        guard let s = AVAssetExportSession(asset: a, presetName: AVAssetExportPresetPassthrough) else { return nil }
+        s.timeRange = CMTimeRange(start: CMTime(seconds: t.inicio, preferredTimescale: CMTimeScale(M.escalaTiempo)),
+                                  end: CMTime(seconds: t.fin, preferredTimescale: CMTimeScale(M.escalaTiempo)))
+        let salida = FileManager.default.temporaryDirectory.appendingPathComponent("camara-base-\(UUID().uuidString).mov")
+        if #available(iOS 18.0, *) {
+            guard (try? await s.export(to: salida, as: .mov)) != nil else { try? FileManager.default.removeItem(at: salida); return nil }
+        } else {
+            s.outputURL = salida
+            s.outputFileType = .mov
+            await s.export()
+            guard s.status == .completed else { try? FileManager.default.removeItem(at: salida); return nil }
+        }
+        return (salida, CamaraReglas.Base(archivo: "", inicio: p.tramo.inicio - t.inicio, fps: fps, zoom: toma.zoom,
+                                          isoRelativo: toma.isoRelativo, escala: toma.escala))
     }
 }
 
@@ -149,6 +188,8 @@ struct RevisarMomentVista: View {
     @State private var armado: MomentArmado.Armado?
     /// La luz de cada cuadro de la toma (para el Moment sin parpadeo) y la tira de cuadros chicos (para el tiempo detenido).
     @State private var luces: MomentoImagen.Luces?
+    /// La luz de la toma (CineReglas): con ella el Look Cine se adapta solo, y va con el Moment al rollo.
+    @State private var medida: CamaraReglas.MedidaLuz?
     @State private var tira: [CGImage] = []
     /// Entre soltar el tramo y que el Moment nuevo esté puesto: el cuadro quieto se queda encima.
     @State private var armando = false
@@ -261,6 +302,7 @@ struct RevisarMomentVista: View {
             async let luz = MomentoImagen.luces(moment.url)
             let (m, l) = await (mov, luz)
             luces = l
+            medida = await ReveladoCamara.medir(moment.url, tipo: .video, desde: 0, hasta: m.duracion)
             // Lo que sirve de la toma: hasta donde se soltó el obturador (aunque la cámara haya parado tarde).
             let util = ObturadorReglas.largoUtil(archivo: m.duracion, corte: moment.corte)
             if util > 0 { duracion = util }
@@ -465,6 +507,12 @@ struct RevisarMomentVista: View {
         }
     }
 
+    /// El look del rollo con la luz de esta toma: lo mismo que se verá en el rollo.
+    private var revelado: ReveladoCamara.Plan {
+        let r = RollosCamara.shared.rollo(rolloId)
+        return ReveladoCamara.plan(look: r?.look ?? .cine, retoque: r?.retoque, medida: medida, neutro: true)
+    }
+
     /// Arma el Moment con el tramo de ahora y lo pone en bucle (solo el lento). El cuadro quieto queda encima hasta que el
     /// Moment nuevo tiene su primer cuadro listo.
     @MainActor
@@ -472,7 +520,7 @@ struct RevisarMomentVista: View {
         vuelta += 1
         let mia = vuelta
         do {
-            let a = try await MomentArmado.armar(moment.url, tramo: tramo, fps: moment.fps, luces: luces, toma: moment.toma, hasta: moment.corte)
+            let a = try await MomentArmado.armar(moment.url, tramo: tramo, fps: moment.fps, luces: luces, revelado: revelado, toma: moment.toma, hasta: moment.corte)
             // El dedo volvió a tomar el tramo mientras se armaba (al soltar se arma otra vez con el nuevo), o ya hay otro
             // armado en camino: este no se pone.
             guard mia == vuelta, !detenido else { return }
@@ -497,9 +545,15 @@ struct RevisarMomentVista: View {
         rep.pause()
         Task { @MainActor in
             do {
-                let u = try await MomentArmado.exportar(a)
+                // Al rollo va sin color encima: el look es una receta que se puede cambiar después.
+                let u = try await MomentArmado.exportar(a.sinColor)
                 if let puerta {
-                    do { _ = try puerta.compartir(moment: u, titulo: nil) } catch {
+                    // Al grupo va como se ve, con su look puesto.
+                    do {
+                        let uConLook = try await MomentArmado.exportar(a, paraMandar: true)
+                        defer { try? FileManager.default.removeItem(at: uConLook) }
+                        _ = try puerta.compartir(moment: uConLook, titulo: nil)
+                    } catch {
                         try? FileManager.default.removeItem(at: u)
                         guardando = false
                         falla = "No se pudo compartir en el grupo. Prueba otra vez."
@@ -507,7 +561,12 @@ struct RevisarMomentVista: View {
                     }
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                 }
-                if await RollosCamara.shared.agregar(u, tipo: .video, momento: true, a: rolloId) == nil { throw MomentArmado.Falla.exportar("rollo") }
+                let base = await MomentArmado.base(moment.url, plan: a.plan, duracion: duracion, fps: moment.fps, toma: moment.toma)
+                guard let t = await RollosCamara.shared.agregar(u, tipo: .video, momento: true, a: rolloId) else {
+                    if let base { try? FileManager.default.removeItem(at: base.url) }
+                    throw MomentArmado.Falla.exportar("rollo")
+                }
+                RollosCamara.shared.neutro(rolloId, t.id, medida: medida, base: base)
                 try? FileManager.default.removeItem(at: moment.url)
                 listo()
             } catch {

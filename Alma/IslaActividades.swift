@@ -84,7 +84,7 @@ final class IslaActividades {
     private func adoptar() {
         let ahora = Date()
         for a in Activity<ActividadAlma>.activities {
-            let vencida = a.content.staleDate.map { $0 < ahora } ?? false
+            let vencida = a.content.state.aviso == nil && (a.content.staleDate.map { $0 < ahora } ?? false)
             if let t = R.Tipo(rawValue: a.attributes.tipo), vivas[t] == nil, IslaActividades.vive(a), !(t.dePagina && vencida) {
                 vivas[t] = a; estados[t] = a.content.state
             } else {
@@ -278,10 +278,12 @@ final class IslaActividades {
     /// El aviso que está en la isla y en cuál Actividad va.
     private var avisoActual: R.Aviso?
     private var avisoEn: R.Tipo?
+    private var pendientes = AvisoFormaReglas.Pendientes()
+    private var salida: Timer?
 
     /// Un push de Alma con la app fuera de la vista (AlmaDelegado: el Hub lo manda con content_available y iOS despierta a
-    /// la app). Fuera de la app, la notificación de Alma va en la isla del iPhone con la forma B: el mensaje a un lado y Alma
-    /// viva del otro, y Los 4 si es de un trámite suyo (en no molestar, solo el número). Va en la Actividad de Alma que esté
+    /// la app). Fuera de la app, la notificación de Alma entra en la isla del iPhone unos segundos y se vuelve un número
+    /// junto a Los 4 (AvisoFormaReglas.llega; en no molestar, solo el número). Va en la Actividad de Alma que esté
     /// viva (AvisoFormaReglas.donde), sin alerta propia: la notificación ya avisó y nunca suenan dos. Sin Actividad viva, iOS
     /// no deja empezar una desde el fondo: queda la notificación de siempre. → true si la puso.
     @discardableResult
@@ -296,18 +298,42 @@ final class IslaActividades {
         let aps = userInfo["aps"] as? [String: Any]
         let cuerpo = ((aps?["alert"] as? [String: Any])?["body"] as? String) ?? (aps?["alert"] as? String) ?? ""
         let rol = SesionesReglas.Rol.allCases.firstIndex { $0.rawValue == d.rol }
-        let antes = AvisoFormaReglas.vigente(avisoActual, ahora: ahora) ? (avisoActual?.cuantos ?? 0) : 0
-        let av = AvisoFormaReglas.aviso(id: d.id, titulo: d.titulo.isEmpty ? cuerpo : d.titulo, linea: d.titulo.isEmpty ? "" : (d.lineas.first ?? cuerpo),
-                         decide: d.decide, los4: d.los4, rol: rol, momento: momento, cuantos: antes + 1, ahora: ahora)
+        if !AvisoFormaReglas.vigente(avisoActual, ahora: ahora) { pendientes = .init() }
+        let l = AvisoFormaReglas.llega(pendientes, id: d.id, texto: d.titulo + " " + cuerpo,
+                                       urgente: AvisoFormaReglas.urgente(nivel: aps?["interruption-level"] as? String ?? ""), momento: momento, ahora: ahora)
+        pendientes = l.pendientes
+        var av = AvisoFormaReglas.aviso(id: d.id, titulo: d.titulo.isEmpty ? cuerpo : d.titulo, linea: d.titulo.isEmpty ? "" : (d.lineas.first ?? cuerpo),
+                         decide: d.decide, los4: d.los4, rol: rol, momento: momento, cuantos: l.pendientes.lista.count, entra: l.entra, ahora: ahora)
+        av.reservado = d.soloDesbloqueado
         // Si estaba en otra Actividad, se le quita de ahí: un solo aviso en la isla.
         if let viejo = avisoEn, viejo != t, let ev = estados[viejo] { avisoActual = nil; avisoEn = nil; poner(viejo, ev) }
         avisoActual = av; avisoEn = t
         poner(t, e)
+        if l.entra { saleEn(av) }
         return true
+    }
+
+    /// El aviso ya entró: vuelven Los 4 y él queda como un número. iOS deja correr la app unos segundos más; si la duerme
+    /// antes, la isla lo quita sola a la misma hora (staleDate, AvisoFormaReglas.enLaIsla).
+    private func saleEn(_ av: R.Aviso) {
+        salida?.invalidate()
+        var tarea = UIBackgroundTaskIdentifier.invalid
+        let fin = { if tarea != .invalid { UIApplication.shared.endBackgroundTask(tarea); tarea = .invalid } }
+        tarea = UIApplication.shared.beginBackgroundTask(withName: "aviso-isla") { fin() }
+        let t = Timer(fire: av.entraHasta, interval: 0, repeats: false) { [weak self] _ in
+            if let self, self.avisoActual == av, let donde = self.avisoEn, let e = self.estados[donde] {
+                self.avisoActual = AvisoFormaReglas.yaEntro(av)
+                self.poner(donde, e)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: fin)   // Activity.update va en otra tarea
+        }
+        RunLoop.main.add(t, forMode: .common)
+        salida = t
     }
 
     /// Al volver a la app (o al vencer): la Actividad vuelve a lo suyo.
     private func quitarAviso() {
+        pendientes = .init()
         guard let t = avisoEn else { return }
         avisoActual = nil; avisoEn = nil
         if let e = estados[t] { poner(t, e) }
@@ -341,7 +367,7 @@ final class IslaActividades {
     }
 
     private func contenido(_ t: R.Tipo, _ e: R.Estado) -> ActivityContent<R.Estado> {
-        ActivityContent(state: e, staleDate: R.vence(t, ahora: Date(), fin: e.fin), relevanceScore: R.relevancia(t, teToca: e.teToca))
+        ActivityContent(state: e, staleDate: e.aviso.map(AvisoFormaReglas.seVeHasta) ?? R.vence(t, ahora: Date(), fin: e.fin), relevanceScore: R.relevancia(t, teToca: e.teToca))
     }
 
     private func empezar(_ t: R.Tipo, _ e: R.Estado, aunInactiva: Bool = false) {

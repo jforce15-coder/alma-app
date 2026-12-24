@@ -33,17 +33,18 @@ struct IslaAlmaPaquete: WidgetBundle {
 struct IslaAlmaActividad: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ActividadAlma.self) { ctx in
+            let e = AvisoFormaReglas.enLaIsla(ctx.state, vieja: ctx.isStale, ahora: Date())
             Group {
                 // Un mensaje de Alma con la app fuera de la vista (Hub Decisión 103): el banner B en la pantalla bloqueada.
-                if let av = ctx.state.aviso { AvisoBloqueada(av: av, e: ctx.state) } else { Bloqueada(tipo: ctx.attributes.clase, e: ctx.state) }
+                if let av = e.aviso { AvisoBloqueada(av: AvisoFormaReglas.bloqueado(av), e: e) } else { Bloqueada(tipo: ctx.attributes.clase, e: e) }
             }
             .activityBackgroundTint(Tema.color(TemaReglas.isla, TemaReglas.islaVelo))
             .activitySystemActionForegroundColor(.white)
-            .widgetURL(URL(string: ctx.state.aviso.map(AvisoFormaReglas.enlace) ?? ctx.state.enlace))
+            .widgetURL(URL(string: e.aviso.map(AvisoFormaReglas.enlace) ?? e.enlace))
         } dynamicIsland: { ctx in
-            let t = ctx.attributes.clase, e = ctx.state
-            // Un mensaje de Alma con la app fuera de la vista: la isla es el banner B (AvisoIsla, Hub Decisión 103).
-            if let av = e.aviso { return AvisoIsla.isla(av, e) }
+            let t = ctx.attributes.clase, e = AvisoFormaReglas.enLaIsla(ctx.state, vieja: ctx.isStale, ahora: Date())
+            // Un mensaje de Alma con la app fuera de la vista: su texto va en la forma media (AvisoIsla, Hub Decisión 103).
+            if let av = e.aviso { return AvisoIsla.isla(av, t, e) }
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     Icono(tipo: t, e: e, lado: 36).padding(.leading, 4)
@@ -58,14 +59,82 @@ struct IslaAlmaActividad: Widget {
                     Abajo(tipo: t, e: e).padding(.horizontal, 4)
                 }
             } compactLeading: {
-                Icono(tipo: t, e: e, lado: 22)
+                ChicaIzquierda(tipo: t, e: e)
             } compactTrailing: {
-                Dato(tipo: t, e: e, grande: false)
+                ChicaDerecha(tipo: t, e: e)
             } minimal: {
                 Minima(tipo: t, e: e)
             }
             .widgetURL(URL(string: e.enlace))
             .keylineTint(Isla.color(e.color))
+        }
+    }
+}
+
+// MARK: - La forma chica (AvisoFormaReglas.chica): un ícono y una palabra que cabe entera, o Los 4
+
+/// A la izquierda: el ícono del aviso que entra o lo de siempre (Alma, el paso del pedido, el ícono del tema).
+struct ChicaIzquierda: View {
+    let tipo: ActividadReglas.Tipo
+    let e: ActividadReglas.Estado
+    var body: some View {
+        switch AvisoFormaReglas.chica(e) {
+        case .aviso(let p):
+            Image(systemName: AvisoFormaReglas.simbolo(p)).font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Isla.acento(ActividadReglas.coral)).frame(width: 22, height: 22)
+                .accessibilityHidden(true)
+        case .reposo(let n):
+            if tipo == .progreso {
+                Dato(tipo: tipo, e: e, grande: false)
+            } else if AvisoFormaReglas.conLos4(tipo) {
+                Icono(tipo: tipo, e: quieto, lado: 22)
+            } else {
+                Icono(tipo: tipo, e: e, lado: 22).overlay(alignment: .topTrailing) { Contador(n: n).offset(x: 6, y: -4) }
+            }
+        }
+    }
+    /// El punto de «Te toca» va con Los 4 (Contador), no también en la roca.
+    private var quieto: ActividadReglas.Estado { var x = e; x.teToca = false; return x }
+}
+
+/// A la derecha: la palabra del aviso que entra, o Los 4 (nunca los dos: Hub Decisión 142) con el número de pendientes.
+struct ChicaDerecha: View {
+    let tipo: ActividadReglas.Tipo
+    let e: ActividadReglas.Estado
+    var body: some View {
+        switch AvisoFormaReglas.chica(e) {
+        case .aviso(let p):
+            Text(p.rawValue).font(.system(size: CGFloat(AvisoFormaReglas.letraPalabra), weight: .semibold)).foregroundStyle(Isla.tinta.principal)
+                .lineLimit(1).fixedSize()
+                .accessibilityLabel(e.aviso?.titulo ?? p.rawValue)
+        case .reposo(let n):
+            if AvisoFormaReglas.conLos4(tipo) {
+                let k = CGFloat(AvisoFormaReglas.escalaLos4(pendientes: n))
+                HStack(spacing: CGFloat(AvisoFormaReglas.aireNumero)) {
+                    Los4Isla(tipo: tipo, e: e, p: .compacta)
+                        .scaleEffect(k).frame(width: CGFloat(IslaFondoReglas.ancho(.compacta)) * k)
+                    Contador(n: n)
+                }
+            } else {
+                Dato(tipo: tipo, e: e, grande: false)
+            }
+        }
+    }
+}
+
+/// Cuántas cosas esperan a Juan: un círculo coral con su número. Sin nada, no hay círculo.
+struct Contador: View {
+    let n: Int
+    var body: some View {
+        if n > 0 {
+            let lado = CGFloat(AvisoFormaReglas.circuloNumero)
+            Text(AvisoFormaReglas.numero(n)).font(.system(size: CGFloat(AvisoFormaReglas.letraNumero), weight: .bold).monospacedDigit())
+                .foregroundStyle(Tema.tintas(sobre: ActividadReglas.coral).principal)
+                .lineLimit(1).fixedSize()
+                .frame(width: lado, height: lado)
+                .background(Circle().fill(Isla.color(ActividadReglas.coral)))
+                .contentTransition(.numericText())
+                .accessibilityLabel(n == 1 ? "1 pendiente" : "\(n) pendientes")
         }
     }
 }
@@ -156,7 +225,7 @@ struct Dato: View {
                 .multilineTextAlignment(.trailing)
                 .frame(width: grande ? 56 : 42)
         case .los4:
-            Los4Isla(f: e.fondo, giro: e.giro, p: grande ? .expandida : .compacta)
+            Los4Isla(tipo: tipo, e: e, p: grande ? .expandida : .compacta)
         case .etapas:
             if e.listo {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: grande ? 22 : 16)).foregroundStyle(Isla.acento(e.color))
@@ -200,7 +269,7 @@ struct Minima: View {
         case .los4:
             // Un solo círculo: Los 4 girando si trabajan; si descansan, Alma viva (IslaFondoReglas.piezas).
             if IslaFondoReglas.piezas(.minima, e.fondo?.modo ?? .reposo).derecha == .los4 {
-                Los4Isla(f: e.fondo, giro: e.giro, p: .minima)
+                Los4Isla(tipo: tipo, e: e, p: .minima)
             } else {
                 AlmaViva(f: e.fondo, lado: CGFloat(IslaFondoReglas.ladoAlma(.minima)))
             }
@@ -438,13 +507,15 @@ struct AlmaViva: View {
 /// lugar (la caja entera gira con rotationEffect, así la isla los lleva por el arco; cada uno se contragira para que su
 /// estrella quede derecha). La estela (ProgressView(timerInterval:) en el color del Coordinador) da la vuelta sola delante
 /// de él, al mismo ritmo de los pasos. Dónde va cada uno y cuánto mide: IslaFondoReglas.
+/// En un encargo y en el avance de un pedido, la app no manda pasos de giro: se mueven con cada avance (AvisoFormaReglas.los4).
 struct Los4Isla: View {
-    let f: IslaFondoReglas.Fondo?
-    let giro: Double
+    let tipo: ActividadReglas.Tipo
+    let e: ActividadReglas.Estado
     let p: IslaFondoReglas.Presentacion
     var body: some View {
         let F = IslaFondoReglas.self
-        let m = f?.modo ?? .reposo
+        let f = e.fondo, los4 = AvisoFormaReglas.los4(tipo, e)
+        let m = los4.modo, giro = los4.giro
         let forma = F.forma(m)
         let d = CGFloat(F.diametroRoca(p))
         ZStack {
@@ -458,7 +529,8 @@ struct Los4Isla: View {
             ZStack {
                 ForEach(0 ..< 4, id: \.self) { i in
                     let pos = F.posicion(i, forma, p)
-                    ChispaIsla(i: i, radio: F.radio(forma, p), trabaja: m == .trabajando)
+                    let on = los4.encendidos[i]
+                    ChispaIsla(i: i, radio: F.radio(forma, p) * (on && m == .reposo ? 1.25 : 1), trabaja: on || m == .trabajando)
                         .rotationEffect(.degrees(-giro))
                         .offset(x: CGFloat(pos.x), y: CGFloat(pos.y))
                 }
@@ -566,46 +638,56 @@ extension Color {
 
 /// Fuera de la app, la notificación de Alma en la isla con la forma B que eligió Juan (17-dic-2026: «en la isla,
 /// notificaciones así, arriba, y Alma va a aparecer del otro lado de la isla animada, moviéndose. Y si es posible, poner a
-/// Los 4 presentes»): el mensaje a un lado y Alma viva del otro (la roca de siempre con su aro, que da la vuelta sola con el
-/// reloj del sistema: lo único que se mueve solo en una Actividad), y Los 4 debajo cuando es de un trámite suyo. En no
-/// molestar (reunión, llamada, conferencia), la pastilla solo dice el número. Tocar abre la app en ESE mensaje (la forma A).
+/// Los 4 presentes»). La chica nunca lleva la frase (24-dic-2026: «el texto no sale completo, se mira cortado»): su ícono y su
+/// palabra unos segundos, y luego Los 4 con el número (ChicaIzquierda y ChicaDerecha). La media (mantenerla apretada, o la
+/// pantalla bloqueada) lleva el texto a todo el ancho, con Alma viva y Los 4 arriba. Tocar abre la app en ESE mensaje.
 enum AvisoIsla {
-    static func isla(_ av: ActividadReglas.Aviso, _ e: ActividadReglas.Estado) -> DynamicIsland {
+    static func isla(_ av: ActividadReglas.Aviso, _ t: ActividadReglas.Tipo, _ e: ActividadReglas.Estado) -> DynamicIsland {
         DynamicIsland {
-            DynamicIslandExpandedRegion(.leading, priority: 1) {
-                AvisoTexto(av: av, lineas: 2).padding(.leading, 6)
+            DynamicIslandExpandedRegion(.leading) {
+                AlmaViva(f: e.fondo, lado: 30).padding(.leading, 4)
             }
             DynamicIslandExpandedRegion(.trailing) {
-                AlmaViva(f: e.fondo, lado: 46).padding(.trailing, 4)
+                AvisoLos4(rol: av.rol).frame(height: 30).padding(.trailing, 4)
             }
             DynamicIslandExpandedRegion(.bottom) {
-                AvisoAbajo(av: av).padding(.horizontal, 4)
+                VStack(spacing: 6) {
+                    AvisoTexto(av: av)
+                    AvisoAbajo(av: av, conLos4: false)
+                }
+                .padding(.horizontal, 4)
             }
         } compactLeading: {
-            AvisoCorto(av: av)
+            ChicaIzquierda(tipo: t, e: e)
         } compactTrailing: {
-            AlmaViva(f: e.fondo, lado: 22)
+            ChicaDerecha(tipo: t, e: e)
         } minimal: {
-            AlmaViva(f: e.fondo, lado: CGFloat(IslaFondoReglas.ladoAlma(.minima)))
+            if case .aviso(let p) = AvisoFormaReglas.chica(e) {
+                Image(systemName: AvisoFormaReglas.simbolo(p)).font(.system(size: 17, weight: .semibold)).foregroundStyle(Isla.acento(ActividadReglas.coral))
+                    .accessibilityLabel(av.titulo)
+            } else {
+                Minima(tipo: t, e: e)
+            }
         }
         .widgetURL(URL(string: AvisoFormaReglas.enlace(av)))
         .keylineTint(Isla.color(ActividadReglas.coral))
     }
 }
 
-/// De qué es, el título y la línea: el mensaje (a la izquierda).
+/// El título y la línea enteros, hasta dos renglones cada uno (AvisoFormaReglas.tituloMax y lineaMax están medidos para eso).
 struct AvisoTexto: View {
     let av: ActividadReglas.Aviso
-    let lineas: Int
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(av.pildora ? "\(av.cuantos) por leer" : av.de).font(Tema.letra(TemaReglas.nota, .seminegrita))
-                .foregroundStyle(Isla.acento(ActividadReglas.coral)).lineLimit(1)
+            if av.pildora || av.cuantos > 1 {
+                Text("\(av.cuantos) por leer").font(Tema.letra(TemaReglas.nota, .seminegrita))
+                    .foregroundStyle(Isla.acento(ActividadReglas.coral)).lineLimit(1)
+            }
             Text(av.titulo).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(Isla.tinta.principal)
-                .lineLimit(1).minimumScaleFactor(0.85)
+                .lineLimit(2).minimumScaleFactor(0.85)
                 .id(av.titulo).transition(.push(from: .bottom))
             if !av.linea.isEmpty {
-                Text(av.linea).font(Tema.letra(TemaReglas.nota, .medio)).foregroundStyle(Isla.tenue).lineLimit(lineas)
+                Text(av.linea).font(Tema.letra(TemaReglas.nota, .medio)).foregroundStyle(Isla.tenue).lineLimit(2).minimumScaleFactor(0.9)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -613,26 +695,13 @@ struct AvisoTexto: View {
     }
 }
 
-/// La pastilla compacta: el punto coral y «Decide», «Alma» o el número (el mensaje a un lado; Alma viva al otro).
-struct AvisoCorto: View {
-    let av: ActividadReglas.Aviso
-    var body: some View {
-        HStack(spacing: 4) {
-            Circle().fill(Isla.color(ActividadReglas.coral)).frame(width: 7, height: 7)
-            Text(AvisoFormaReglas.corto(av)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Isla.tinta.principal)
-                .lineLimit(1).minimumScaleFactor(0.8)
-                .contentTransition(.numericText())
-        }
-        .accessibilityLabel(av.titulo)
-    }
-}
-
 /// Abajo de la expandida: Los 4 si es de un trámite suyo (con el que lo lleva resaltado) y el botón que abre ese mensaje.
 struct AvisoAbajo: View {
     let av: ActividadReglas.Aviso
+    var conLos4 = true
     var body: some View {
         VStack(spacing: 8) {
-            if av.los4 { AvisoLos4(rol: av.rol) }
+            if av.los4 && conLos4 { AvisoLos4(rol: av.rol) }
             if let u = URL(string: AvisoFormaReglas.enlace(av)) {
                 Link(destination: u) {
                     PildoraTitulo(texto: av.decide ? "Decidir" : "Ver el mensaje", fondo: ActividadReglas.coral, ancha: true, alto: 31)
@@ -666,7 +735,7 @@ struct AvisoBloqueada: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                AvisoTexto(av: av, lineas: 2)
+                AvisoTexto(av: av)
                 AlmaViva(f: e.fondo, lado: 44)
             }
             AvisoAbajo(av: av)

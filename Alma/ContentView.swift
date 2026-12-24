@@ -57,6 +57,7 @@ struct ContentView: View {
     /// La roca de Alma del navegador: la misma de las web apps, en una capa encima de la página.
     @StateObject private var roca = RocaNavegador()
     @ObservedObject private var isla = NavegadorIsla.shared
+    @ObservedObject private var pasos = PasosPedido.shared   // los Pasos del pedido, a la derecha (PasosPedido.swift)
     /// El ancho a la vista: al girar o cambiar la ventana del iPad, la isla y la barra del navegador se miden otra vez.
     @State private var anchoVisto: CGFloat = 0
     /// Lo que mide la barra de abajo del navegador: su lugar debajo de la página.
@@ -347,7 +348,7 @@ struct ContentView: View {
     /// La Isla simulada libre fuera del inicio: la página baja lo que ella ocupa arriba (AlmaEnIslaReglas.banda), nunca la tapa.
     private var bandaIsla: CGFloat {
         if navega { return AlmaEnIslaReglas.bandaNavega(AlmaEnIslaReglas.siempre(islaAparato, ancho: ventana.width, arriba: arribaVentana)) }
-        return barritaNativa ? AlmaEnIslaReglas.banda(islaAparato) : 0
+        return barritaNativa ? AlmaEnIslaReglas.banda(islaAparato, islaModo) : 0
     }
     /// Fuera del inicio y de las páginas que pintan su propia isla (la Sala, Pagar), la Isla simulada la pone la app.
     /// Tocar Los 4 (Juan, 17-dic-2026): quietos → una pestaña nueva con la Pregunta de Los 4; si no, sus pestañas.
@@ -368,7 +369,7 @@ struct ContentView: View {
         guard islaAparato != nil else { return nil }
         let enLlamada = voz.estado == .hablando || voz.estado == .conectando
         return AlmaEnIslaReglas.modo(enInicio: nav.enInicio, propia: nav.esSpacio, conferencia: conferencia, llamada: enLlamada,
-                                     pantallaLlamada: llamada.wrappedValue, chat: AlmaEnIslaReglas.paginaChat(nav.direccion), navega: navega)
+                                     pantallaLlamada: llamada.wrappedValue, chat: AlmaEnIslaReglas.paginaChat(nav.direccion), navega: navega, conLinea: AlmaEnIslaReglas.conLinea(islaAparato))
     }
 
     /// La página del Hub esconde su botón roca mientras Alma vive en la isla de la app (SANav.enIsla).
@@ -500,6 +501,23 @@ struct ContentView: View {
             || NavegadorVoz.shared.fase != .quieta || islaEscucha || mejora.estado != .apagada || SesionesAgentes.shared.prestamo != nil
     }
     private var islaEscucha: Bool { conferencia || voz.estado == .hablando || voz.estado == .conectando }
+    /// Lo que la página le deja a la línea de los Pasos del pedido; sin pedido en esta pestaña, nada.
+    private var anchoPasos: CGFloat {
+        guard navega, pasos.en(nav.web) else { return 0 }
+        return CGFloat(PasosPedidoReglas.ancho(pasos.estilo, pantalla: Double(ventana.width), alto: Double(ventana.height)))
+    }
+    /// A la derecha y en su propio espacio: la página le cede el ancho.
+    @ViewBuilder private var capaPasos: some View {
+        if anchoPasos > 0 {
+            HStack(spacing: 0) {
+                ZStack { PasoAbierto().transition(.opacity) }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                LineaPasos(ancho: anchoPasos)
+            }
+            .padding(.top, arribaPagina)
+            .animation(sinMovimiento ? nil : .easeOut(duration: 0.2), value: pasos.abierto)
+            .transition(sinMovimiento ? .opacity : .move(edge: .trailing))
+        }
+    }
     /// Lo que va arriba de la página: la isla que no cabe junto a la hora y las pestañas del iPad.
     private var arribaPagina: CGFloat { bandaIsla + (filaPestanas ? 46 : 0) }
 
@@ -593,7 +611,7 @@ struct ContentView: View {
             return AlmaEnIslaReglas.rocaNavega(AlmaEnIslaReglas.formaNavega(ap, frase: false), ap).centro
         }
         if let ap = islaAparato, let m = islaModo {   // Alma en la isla: ahí está la roca
-            return AlmaEnIslaReglas.rocaEn(AlmaEnIslaReglas.forma(m, ap, texto: 0), ap).centro
+            return AlmaEnIslaReglas.rocaEn(AlmaEnIslaReglas.forma(m, ap, texto: 0), ap, m).centro
         }
         if !nav.esSpacio, roca.zona.width > 0 { return CGPoint(x: roca.zona.midX, y: roca.zona.midY + arriba) }
         if nav.enInicio, let r = Portal.rocaInicio(tam) { return CGPoint(x: r.x, y: r.y) }
@@ -616,12 +634,13 @@ struct ContentView: View {
             ZStack {
                 // Deslizar la barra cambia de pestaña: la página sigue al dedo y la vecina entra por el lado (PestanasVista.swift).
                 DeslizaPestanas {
-                    WebVista(web: nav.web)
+                    WebVista(web: nav.web, cede: anchoPasos)
                         .padding(.top, arribaPagina)
                         // la página llega hasta abajo (la barra va encima) y, si lo declara, hasta los costados en horizontal
                         .ignoresSafeArea(.container, edges: hastaArriba ? .all : (nav.bordeCompleto ? Edge.Set([.bottom, .horizontal]) : .bottom))
                         .ignoresSafeArea(.keyboard, edges: nav.escribiendo && !nav.enInicio ? .bottom : [])
                 }
+                capaPasos
                 // iPad: la fila de pestañas arriba, como Safari de iPad, en su propio lugar.
                 if filaPestanas {
                     FilaPestanas()
@@ -678,7 +697,7 @@ struct ContentView: View {
                     AvisoTeToca(motivo: m) { nav.listoPrivada() }
                         .padding(.top, navega ? arribaPagina + 8 : 52)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                } else if !nav.enInicio, let q = nav.tocaTuya, SesionesAgentes.shared.esPrestada(nav.web) {
+                } else if !nav.enInicio, let q = nav.tocaTuya, SesionesAgentes.shared.esPrestada(nav.web), anchoPasos == 0 {   // con los pasos, lo dice su renglón de abajo
                     AvisoTeToca(boton: q) { SesionesAgentes.shared.listo(.navegador) }
                         .padding(.top, navega ? arribaPagina + 8 : 52)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -702,6 +721,7 @@ struct ContentView: View {
                 // destello de la captura
                 Color.white.opacity(destello ? 0.55 : 0).allowsHitTesting(false).ignoresSafeArea()
             }
+            .animation(sinMovimiento ? nil : .timingCurve(0.32, 0.72, 0, 1, duration: 0.34), value: anchoPasos)
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: nav.esSpacio)
             .animation(sinMovimiento ? .easeOut(duration: 0.2) : (islaAparato?.simulada == true ? IslaSimuladaVista.muelle : Animation.spring(response: 0.42, dampingFraction: 0.84)), value: islaModo)
             .animation(.spring(response: 0.38, dampingFraction: 0.86), value: nav.privada)

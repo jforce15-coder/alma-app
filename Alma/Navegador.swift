@@ -27,6 +27,8 @@ final class Navegador: NSObject, ObservableObject {
         /// Cuándo se dejó de ver, si su página salió de un formulario enviado y si se escribió en un marco de adentro.
         fileprivate var vista = Date()
         fileprivate var envio = DormirReglas.Envio()
+        /// Si salió de un formulario, también por GET (para «Volver aquí»; no decide si se duerme).
+        fileprivate var formulario = PasosPedidoReglas.Formulario()
         /// Despertar no se pudo: espera a que Juan la abra otra vez.
         fileprivate var fallo = false
         /// Para medir cuánto tarda en abrir o en despertar (solo en el registro del aparato).
@@ -173,10 +175,10 @@ final class Navegador: NSObject, ObservableObject {
         reloj.tolerance = 20
         RunLoop.main.add(reloj, forMode: .common)
         // Las pestañas de la vez pasada: quedan en la lista y cada una se carga al abrirla.
-        let guardadas = UserDefaults.standard.stringArray(forKey: Navegador.clavePestanas) ?? []
-        pestanas += guardadas.prefix(NavegadorReglas.pestanasTope).compactMap { URL(string: $0) }.map { Pestana(pendiente: $0) }
-        let ultima = UserDefaults.standard.object(forKey: Navegador.claveUltima) as? Int
-        if let i = PestanasReglas.retomar(guardada: ultima, deNavegar: deNavegar) { ultimaDeNavegar = pestanas[i].id }
+        let antes = PestanasReglas.restaurar(UserDefaults.standard.stringArray(forKey: Navegador.clavePestanas) ?? [],
+                                             ultima: UserDefaults.standard.object(forKey: Navegador.claveUltima) as? Int)
+        pestanas += antes.urls.prefix(NavegadorReglas.pestanasTope).compactMap { URL(string: $0) }.map { Pestana(pendiente: $0) }
+        if let i = PestanasReglas.retomar(guardada: antes.ultima, deNavegar: deNavegar) { ultimaDeNavegar = pestanas[i].id }
     }
 
     /// Lo que lleva cada página nueva (la de Alma y cada pestaña): los puentes, los detectores y el bloqueo.
@@ -229,6 +231,11 @@ final class Navegador: NSObject, ObservableObject {
     func rehacerScripts(_ w: WKWebView) {
         guard let p = pestanas.dropFirst().first(where: { $0.web === w }) else { return }
         ponerScripts(w, navegar: true, sesion: p.sesionPorDevolver)
+    }
+    /// ¿A la página de esta pestaña se llegó enviando un formulario? Sin saberlo, sí (DormirReglas.Envio).
+    func llegoConEnvio(_ w: WKWebView) -> Bool {
+        guard let p = pestanas.first(where: { $0.web === w }) else { return true }
+        return p.envio.pagina || p.envio.pendiente == true || p.formulario.enviado
     }
     /// ¿Esta pestaña se puede prestar a Los 4? La que se ve, de navegar, en una página segura de fuera que no es un buscador y sin pausa de privacidad.
     func sePresta(_ w: WKWebView) -> Bool {
@@ -301,7 +308,7 @@ final class Navegador: NSObject, ObservableObject {
             preparar(w, navegar: i > 0, sesion: p.dormida?.sesion); p.web = w; p.sesionPorDevolver = p.dormida?.sesion
         }
         ponerPrevia(en: w, TransicionReglas.previa(yaPinto: p.pendiente == nil && p.dormida == nil, deslizando: ArrastrePestanas.shared.activo,
-                                                   conMiniatura: fotos[p.id] != nil, laAbrioLaPagina: laAbrioLaPagina), miniatura: fotos[p.id])
+                                                   conMiniatura: fotos[p.id] != nil, laAbrioLaPagina: laAbrioLaPagina, desdeInicio: actual == 0), miniatura: fotos[p.id])
         web = w; actual = i
         if i > 0 { ultimaDeNavegar = p.id; UserDefaults.standard.set(i, forKey: Navegador.claveUltima) }
         if let deja, deja.dormida != nil, let v = deja.web, !v.isLoading { deja.web = nil; soltar(v) }   // no llegó a abrir: vuelve a quedar dormida
@@ -320,6 +327,7 @@ final class Navegador: NSObject, ObservableObject {
 
     /// Una pestaña nueva con esa página (Google, si no se dice otra). Con el tope lleno, la página se abre en la última.
     func nuevaPestana(_ u: URL = Navegador.google, laAbrioLaPagina: Bool = false) {
+        if Navegador.esInicio(u) { inicioEnAlma(u); return }
         if deNavegar >= NavegadorReglas.pestanasTope {
             irA(pestanas.count - 1, laAbrioLaPagina: laAbrioLaPagina); cargarAqui(u); return
         }
@@ -337,6 +345,7 @@ final class Navegador: NSObject, ObservableObject {
         if ultimaDeNavegar == p.id { ultimaDeNavegar = nil }
         fotos[p.id] = nil
         if let w = p.web, SesionesAgentes.shared.esPrestada(w) { SesionesAgentes.shared.terminarPrestamo() }
+        if let w = p.web, PasosPedido.shared.en(w) { PasosPedido.shared.quitar() }
         p.web?.stopLoading()
         p.web?.configuration.userContentController.removeAllScriptMessageHandlers()
         p.web = nil
@@ -365,7 +374,7 @@ final class Navegador: NSObject, ObservableObject {
     /// La página entró: ya no hace falta lo guardado y se sabe si salió de un envío.
     private func entro(_ p: Pestana, _ w: WKWebView) {
         guard let u = w.url, u.absoluteString != "about:blank" else { return }
-        p.envio.entra(); p.escribioEnMarco = false; p.fallo = false
+        p.envio.entra(); p.formulario.entra(); p.escribioEnMarco = false; p.fallo = false
         if p.dormida != nil { objectWillChange.send(); p.dormida = nil; if w === web { direccion = direccionDe(w) } }
         if p.sesionPorDevolver != nil { p.sesionPorDevolver = nil; ponerScripts(w, navegar: true) }
         if let a = p.arranque { p.arranque?.entro = Date().timeIntervalSince(a.t) }
@@ -377,7 +386,7 @@ final class Navegador: NSObject, ObservableObject {
         let e = error as NSError
         DispatchQueue.main.async { [weak self, weak w] in
             guard let self, let w, !w.isLoading, let p = self.pestanas.first(where: { $0.web === w }) else { return }
-            p.envio.descarta(); p.arranque = nil
+            p.envio.descarta(); p.formulario.descarta(); p.arranque = nil
             guard p.dormida != nil else { Bloqueo.shared.aplicar(en: w, hacia: w.url?.host); return }
             p.fallo = true
             guard w === self.web else { p.web = nil; self.soltar(w); return }
@@ -551,9 +560,8 @@ final class Navegador: NSObject, ObservableObject {
 
     /// El botón Navegador del inicio: vuelve a la pestaña donde quedaste; sin ninguna, abre una con Google.
     func abrirNavegador() {
-        if let id = ultimaDeNavegar, let i = pestanas.firstIndex(where: { $0.id == id }) { irA(i) }
-        else if deNavegar > 0 { irA(pestanas.count - 1) }
-        else { nuevaPestana() }
+        let ultima = ultimaDeNavegar.flatMap { id in pestanas.firstIndex { $0.id == id } }
+        if let i = PestanasReglas.paraNavegar(pestanas.dropFirst().map { $0.url }, ultima: ultima) { irA(i) } else { nuevaPestana() }
     }
 
     /// Una página de Spacio AM que abre la app (una conversación del Hub): va en la pestaña de Alma.
@@ -562,8 +570,14 @@ final class Navegador: NSObject, ObservableObject {
         web.load(URLRequest(url: u))
     }
 
+    /// El inicio pedido desde una pestaña de navegar: a la de Alma, tal como estaba; con encargo (?conv=…, #ajustes), se carga.
+    private func inicioEnAlma(_ u: URL) {
+        if (u.query ?? "").isEmpty, !InicioVivoReglas.fragmentoConEncargo(u) { irAlInicio() } else { cargarEnAlma(u) }
+    }
+
     /// Dónde se carga una dirección: desde la pestaña de Alma, lo que no es de Spacio AM se abre en una pestaña nueva.
     private func cargar(_ u: URL) {
+        if actual > 0, Navegador.esInicio(u) { inicioEnAlma(u); return }
         if actual == 0, !NavegadorReglas.esDeSpacio(u.host) { nuevaPestana(u) } else { cargarAqui(u) }
     }
     /// Otra dirección en la pestaña que se ve. Si todavía no había podido despertar, ahora espera por esta: lo guardado de la
@@ -1181,6 +1195,13 @@ extension Navegador: WKNavigationDelegate {
             }
             if telefono, NavegadorReglas.escritorio(u.host ?? "") { preferences.preferredContentMode = .desktop }
         }
+        // El inicio nunca se carga en una pestaña de navegar (PestanasReglas.esInicio): un enlace o un salto hacia él va a la de Alma.
+        if navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url, Navegador.esInicio(u),
+           pestanas.dropFirst().contains(where: { $0.web === webView }) {
+            decisionHandler(.cancel, preferences)
+            if webView === web { inicioEnAlma(u) }
+            return
+        }
         // Sitio seguro (Find by ALMA; Hub Decisión 097): en una pestaña de navegar, un sitio no seguro no se abre sin el sí de
         // Juan. Se detiene, se le dicen los riesgos y él decide (Volver · Entrar de todos modos). Una sola regla: SitioSeguroReglas.
         if navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url,
@@ -1224,6 +1245,7 @@ extension Navegador: WKNavigationDelegate {
     private func alSalirHacia(_ a: WKNavigationAction, _ w: WKWebView) {
         guard let u = a.request.url, let s = u.scheme?.lowercased(), s == "http" || s == "https" else { return }
         Bloqueo.shared.aplicar(en: w, hacia: u.host)
+        pestanas.first { $0.web === w }?.formulario.sale(enviado: [.formSubmitted, .formResubmitted, .backForward].contains(a.navigationType), recarga: a.navigationType == .reload, desde: w.url, hacia: u)
         pestanas.first { $0.web === w }?.envio.sale(metodo: a.request.httpMethod, reenvio: a.navigationType == .formResubmitted, desde: w.url, hacia: u)
     }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
