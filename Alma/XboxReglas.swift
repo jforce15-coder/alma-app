@@ -8,8 +8,10 @@ import Foundation
 ///   · La nueva URL: Xbox estrenó su sitio nuevo en play.xbox.com y Better xCloud solo funciona en el de siempre,
 ///     www.xbox.com/<idioma>/play (con su @match). El iPad de Juan estaba en play.xbox.com y por eso «Better Cloud» no cargaba
 ///     (Hub, 15-dic-2026). La corrección: la pantalla entra siempre por www.xbox.com/es-ES/play y, si Xbox la manda a
-///     play.xbox.com, la regresa a la misma página del sitio de siempre (corregida). Si Xbox insiste (más de
-///     vueltasTope vueltas en ventanaVueltas s), deja de pelear y la pantalla dice cómo salir de la vista previa.
+///     play.xbox.com, primero le pide salir de la vista previa por la puerta del mismo Xbox (salida); si vuelve, la regresa a la
+///     misma página del sitio de siempre (corregida). Si Xbox insiste (vueltasTope vueltas en ventanaVueltas s), deja de pelear
+///     y la pantalla dice cómo salir a mano. Las páginas con que Xbox sale de la vista previa y entra a la cuenta (depaso)
+///     nunca se tocan: regresarlas era lo que no dejaba salir (Juan, 24-dic-2026: «no me deja salir de esa versión»).
 ///   · El user script: Better xCloud (de redphx, licencia MIT) se baja de su fuente oficial (la última versión publicada en
 ///     GitHub) y se guarda en el aparato tal cual, con su aviso de licencia: esa versión queda fija hasta que Juan toca
 ///     «Buscar versión nueva». No se copia al repo ni se cambia. Antes de usarlo se revisa su cabecera (cabecera, valida) y
@@ -26,11 +28,15 @@ enum XboxReglas {
     static let pesoTope = 4_000_000
     /// El sitio nuevo de Xbox (la nueva URL).
     static let sitioNuevo = "play.xbox.com"
+    /// La puerta de Xbox para dejar la vista previa y volver al sitio de siempre (la que usa el «opt-out» de Better xCloud).
+    static var salida: URL { URL(string: "https://\(sitioNuevo)/migration/clear?returnUrl=https%3A%2F%2Fwww.xbox.com%2Fplay")! }
+    /// Las páginas del sitio nuevo que solo van de paso: salir de la vista previa y entrar a la cuenta.
+    static let depaso = ["migration", "auth"]
     /// Cuántas veces se regresa a Xbox al sitio de siempre en ventanaVueltas segundos antes de dejarlo en el nuevo.
     static let vueltasTope = 2
     static let ventanaVueltas: TimeInterval = 20
     /// Lo que dice la pantalla cuando Xbox insiste en el sitio nuevo.
-    static let insiste = "Xbox te dejó en su sitio nuevo y ahí Better xCloud no funciona. Toca tu perfil en Xbox y elige «Salir de la vista previa»."
+    static let insiste = "Xbox insiste en su sitio nuevo y ahí Better xCloud no funciona. Entra a tu cuenta, toca tu perfil y elige «Salir de la vista previa»."
     /// Los dominios que se quedan en la pantalla (Xbox y el inicio de sesión de Microsoft); lo demás se abre en Safari.
     static let dominios = ["xbox.com", "xboxlive.com", "live.com", "microsoft.com", "microsoftonline.com", "msauth.net", "msftauth.net", "live.net", "gamepass.com"]
 
@@ -107,11 +113,17 @@ enum XboxReglas {
     static func corregida(_ url: URL) -> URL? {
         guard url.host?.lowercased() == sitioNuevo else { return nil }
         let p = url.path.split(separator: "/").map(String.init)
+        if let primera = p.first?.lowercased(), depaso.contains(primera) { return nil }
         if p.count >= 3, p[0] == "products" {
             let id = p[1].filter { $0.isLetter || $0.isNumber }, nombre = p[2].filter { $0.isLetter || $0.isNumber || $0 == "-" }
             if !id.isEmpty, !nombre.isEmpty { return URL(string: "https://www.xbox.com/\(idioma)/play/games/\(nombre)/\(id)") }
         }
         return inicio
+    }
+
+    /// ¿Está en el sitio de siempre? (donde Better xCloud funciona)
+    static func enCasa(_ url: URL) -> Bool {
+        url.host?.lowercased() == "www.xbox.com" && url.path.split(separator: "/").contains("play")
     }
 
     /// Qué hacer con una navegación de la pantalla.
@@ -133,7 +145,7 @@ enum XboxReglas {
         guard principal else { return .sigue }   // los marcos de adentro (el inicio de sesión, el juego) son de Xbox
         if let otra = corregida(url) {
             let recientes = vueltas.filter { ahora.timeIntervalSince($0) < ventanaVueltas }.count
-            return recientes < vueltasTope ? .ir(otra) : .sigue
+            return recientes == 0 ? .ir(salida) : recientes < vueltasTope ? .ir(otra) : .sigue
         }
         let host = url.host?.lowercased() ?? ""
         return dominios.contains { host == $0 || host.hasSuffix("." + $0) } ? .sigue : .fuera

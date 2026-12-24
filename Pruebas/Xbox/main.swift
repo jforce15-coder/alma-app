@@ -58,12 +58,19 @@ revisa(X.corregida(URL(string: "https://www.xbox.com/es-ES/play")!) == nil, "el 
 
 let t0 = Date(timeIntervalSince1970: 1_797_000_000)
 let nuevo = URL(string: "https://play.xbox.com/")!
-revisa(X.paso(nuevo, principal: true, vueltas: [], ahora: t0) == .ir(X.inicio), "la primera vez lo regresa")
+revisa(X.paso(nuevo, principal: true, vueltas: [], ahora: t0) == .ir(X.salida), "la primera vez le pide a Xbox salir de la vista previa")
+revisa(X.salida.absoluteString == "https://play.xbox.com/migration/clear?returnUrl=https%3A%2F%2Fwww.xbox.com%2Fplay", "por la puerta del mismo Xbox, de vuelta al sitio de siempre")
+for v in [[], [t0.addingTimeInterval(-2)], [t0.addingTimeInterval(-60)]] {
+    revisa(X.paso(X.salida, principal: true, vueltas: v, ahora: t0) == .sigue, "la salida de Xbox nunca se corta (la que toca Alma o la que toca Juan)")
+    revisa(X.paso(URL(string: "https://play.xbox.com/auth/msa?code=x")!, principal: true, vueltas: v, ahora: t0) == .sigue, "entrar a la cuenta en el sitio nuevo tampoco")
+}
+revisa(X.paso(URL(string: "https://play.xbox.com/migrationes")!, principal: true, vueltas: [], ahora: t0) == .ir(X.salida), "una que solo se parece sí se regresa")
+revisa(X.enCasa(X.inicio) && X.enCasa(URL(string: "https://www.xbox.com/play")!) && !X.enCasa(nuevo), "sabe cuándo ya está en el sitio de siempre")
 revisa(X.paso(nuevo, principal: true, vueltas: [t0.addingTimeInterval(-5)], ahora: t0) == .ir(X.inicio), "la segunda también")
 let dos = [t0.addingTimeInterval(-8), t0.addingTimeInterval(-3)]
 revisa(X.paso(nuevo, principal: true, vueltas: dos, ahora: t0) == .sigue, "si Xbox insiste, deja de pelear")
 revisa(X.insistio(nuevo, vueltas: dos, ahora: t0) && !X.insistio(X.inicio, vueltas: dos, ahora: t0), "y avisa solo en el sitio nuevo")
-revisa(X.paso(nuevo, principal: true, vueltas: [t0.addingTimeInterval(-60), t0.addingTimeInterval(-50)], ahora: t0) == .ir(X.inicio), "las vueltas viejas no cuentan")
+revisa(X.paso(nuevo, principal: true, vueltas: [t0.addingTimeInterval(-60), t0.addingTimeInterval(-50)], ahora: t0) == .ir(X.salida), "las vueltas viejas no cuentan")
 
 // Qué se queda en la pantalla
 revisa(X.paso(X.inicio, principal: true, vueltas: [], ahora: t0) == .sigue, "Xbox se queda")

@@ -28,18 +28,33 @@ struct XboxCubierta: ViewModifier {
 ///     cual llega de su fuente oficial, con su aviso de licencia; esa versión queda fija hasta «Buscar versión nueva».
 ///   · La página no tiene puente con la app (sin mensajes), no recibe cámara ni micrófono y lo que no es de Xbox o de
 ///     Microsoft se abre en Safari. Juan entra él mismo a su cuenta: la app no ve ni guarda contraseñas.
-///   · «‹ Alma» cierra; «⋯» abre Xbox en Safari (si el mando no responde aquí) o busca la versión nueva del script.
+///   · De pie, la página empieza debajo de la casita y de «⋯» (franja): su encabezado no queda tapado. Acostado, el juego usa
+///     toda la pantalla. Lo que hay que decir sale de la isla y se va solo (AvisoDeIsla; Juan, 24-dic-2026).
+///   · La casita cierra; «⋯» abre Xbox en Safari (si el mando no responde aquí) o busca la versión nueva del script.
 struct XboxVista: View {
     @Environment(\.dismiss) private var cerrar
     @StateObject private var x = XboxEstado()
 
+    /// El renglón de la casita y «⋯», de pie.
+    private static let franja: CGFloat = 48
+
     var body: some View {
+        GeometryReader { g in pantalla(dePie: g.size.height > g.size.width) }
+        .animation(.easeOut(duration: 0.2), value: x.script == nil)
+        .task { await x.preparar(otraVez: false) }
+        .statusBarHidden(true)
+        .persistentSystemOverlays(.hidden)
+        .preferredColorScheme(.dark)
+    }
+
+    private func pantalla(dePie: Bool) -> some View {
         ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
             if let js = x.script {
                 PaginaCompleta(direccion: XboxReglas.inicio, reglas: x.reglas(js), alEstado: { x.cargando = $0 == .cargando; if $0 == .fallo { x.aviso = "Xbox no abrió. Revisa la conexión y vuelve a entrar." } })
                     .id(x.version)
-                    .ignoresSafeArea()
+                    .ignoresSafeArea(edges: dePie ? [.horizontal, .bottom] : .all)
+                    .padding(.top, dePie ? Self.franja : 0)
             } else {
                 VStack(spacing: 12) {
                     ProgressView().tint(.white)
@@ -47,46 +62,25 @@ struct XboxVista: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Button { cerrar() } label: {
-                        Label("Alma", systemImage: "chevron.left")
-                            .font(.system(size: 13, weight: .semibold))
-                            .padding(.horizontal, 12).frame(height: 32)
-                            .background(Capsule().fill(Color.white.opacity(0.14)))
-                    }
-                    .accessibilityLabel("Volver con Alma")
-                    Menu {
-                        Button { UIApplication.shared.open(XboxReglas.inicio) } label: { Label("Abrir en Safari", systemImage: "safari") }
-                        Button { Task { await x.preparar(otraVez: true) } } label: { Label("Buscar versión nueva de Better xCloud", systemImage: "arrow.down.circle") }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 14, weight: .bold))
-                            .frame(width: 32, height: 32)
-                            .background(Circle().fill(Color.white.opacity(0.14)))
-                    }
-                    .accessibilityLabel("Más")
+            HStack(spacing: 4) {
+                BotonInicio(flota: true) { cerrar() }
+                Menu {
+                    Button { UIApplication.shared.open(XboxReglas.inicio) } label: { Label("Abrir en Safari", systemImage: "safari") }
+                    Button { Task { await x.preparar(otraVez: true) } } label: { Label("Buscar versión nueva de Better xCloud", systemImage: "arrow.down.circle") }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 14, weight: .bold))
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(Color.white.opacity(0.14)))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .foregroundStyle(.white.opacity(0.9))
-                if let a = x.aviso {
-                    Text(a)
-                        .font(.footnote)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.75)))
-                        .frame(maxWidth: 420, alignment: .leading)
-                        .onTapGesture { x.aviso = nil }
-                        .transition(.opacity)
-                }
+                .accessibilityLabel("Más")
             }
-            .padding(.leading, 14)
-            .padding(.top, 8)
+            .foregroundStyle(.white.opacity(0.9))
+            .padding(.leading, 10)
+            AvisoDeIsla(texto: $x.aviso)
         }
-        .animation(.easeOut(duration: 0.2), value: x.aviso)
-        .task { await x.preparar(otraVez: false) }
-        .statusBarHidden(true)
-        .persistentSystemOverlays(.hidden)
-        .preferredColorScheme(.dark)
     }
 }
 
@@ -147,7 +141,10 @@ struct XboxVista: View {
         let ahora = Date()
         if principal, XboxReglas.insistio(url, vueltas: vueltas, ahora: ahora) { aviso = XboxReglas.insiste }
         switch XboxReglas.paso(url, principal: principal, vueltas: vueltas, ahora: ahora) {
-        case .sigue: return .sigue
+        case .sigue:
+            // ya está en el sitio de siempre: el aviso de que insistía sobra
+            if principal, aviso == XboxReglas.insiste, let url, XboxReglas.enCasa(url) { aviso = nil }
+            return .sigue
         case .fuera: return .fuera
         case .nada: return .nada
         case .ir(let otra): vueltas.append(ahora); return .ir(otra)

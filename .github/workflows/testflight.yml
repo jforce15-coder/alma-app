@@ -1473,6 +1473,11 @@ jobs:
             || { echo "::error file=Alma/SesionAgente.swift::Durante un préstamo, la página que espera no avisa por la prestada ni cambia la última página del agente."; exit 1; }
           grep -q 'pestanas\[.navegador\]?.userContentController(uc, didReceive: m)' Alma/Navegador.swift && grep -q 'source: PestanaAgente.jsEnfoque' Alma/Navegador.swift && grep -q 'SesionesAgentes.shared.esPrestada(w) { SesionesAgentes.shared.terminarPrestamo() }' Alma/Navegador.swift \
             || { echo "::error file=Alma/Navegador.swift::La pestaña prestada lleva los mismos detectores de privacidad que la de un agente, y cerrarla termina el préstamo."; exit 1; }
+      - name: Probar el aviso de la isla
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/AlmaEnIslaReglas.swift Alma/AvisoDeIslaReglas.swift Pruebas/AvisoDeIsla/main.swift -o /tmp/avisoisla
+          /tmp/avisoisla
       - name: Probar Alma en la isla
         if: env.SUBIR != 'true'
         run: |
