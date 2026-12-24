@@ -87,7 +87,7 @@ enum MomentoImagen {
     /// `acabado` es el color del final (el look del rollo, ReveladoCamara): en la revisión se ve y en lo que va al rollo no se
     /// quema (se puede seguir editando).
     static func composicion(_ comp: AVAsset, luces: Luces?, toma: I.Toma, giro: I.Giro?, fuente: @escaping (Double) -> Double,
-                            acabado: @escaping (CIImage, Int) -> CIImage) -> AVMutableVideoComposition {
+                            acabado: @escaping @Sendable (CIImage, Int) -> CIImage) -> AVMutableVideoComposition {
         let tiempos = luces?.tiempos ?? [], fps = luces?.fps ?? 0
         let ganancias = I.ganancias(luces: luces?.valores ?? [], fps: fps)
         // La ganancia por zonas (de noche, las franjas que suben y cada lámpara con su latido). Sin zonas, la de todo el cuadro.

@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import SwiftUI
 import UIKit
 
@@ -88,14 +89,15 @@ enum MomentArmado {
 
     /// Solo el tramo, `factor` veces más lento, con la luz pareja, la imagen propia y a 30 cuadros. Los cuadros por segundo
     /// son los que pidió la cámara (MomentsReglas.fpsParejo) y el tramo empieza en medio de un cuadro grabado: cada cuadro del
-    /// Moment es un cuadro grabado, sin repetir ni saltar (MomentsReglas.alinear). `revelado` es el look del rollo. `luces` es la luz de cada cuadro de la toma (MomentoImagen.luces);
+    /// Moment es un cuadro grabado, sin repetir ni saltar (MomentsReglas.alinear). `revelado` es el look del rollo.
+    /// `luces` es la luz de cada cuadro de la toma (MomentoImagen.luces);
     /// sin ella el Moment sale igual, sin corregir la luz. `toma` es el zoom y la luz con que se grabó (T7: nitidez y menos
     /// ruido).
     /// `hasta`: donde se soltó el obturador (ObturadorReglas.Sostener.Fin.corte): lo de después no entra aunque la cámara
     /// haya parado tarde.
     @MainActor
     static func armar(_ u: URL, tramo: M.Tramo, fps: Double, luces: MomentoImagen.Luces?, revelado: ReveladoCamara.Plan,
-                      toma: MomentoImagenReglas.Toma,                      hasta: Double? = nil) async throws -> Armado {
+                      toma: MomentoImagenReglas.Toma, hasta: Double? = nil) async throws -> Armado {
         let a = AVURLAsset(url: u)
         guard let fuente = try await a.loadTracks(withMediaType: .video).first else { throw Falla.sinVideo }
         let (tf, rango, cuadros, tamano) = try await fuente.load(.preferredTransform, .timeRange, .nominalFrameRate, .naturalSize)
@@ -118,7 +120,7 @@ enum MomentArmado {
         }
         let giro = MomentoImagenReglas.Giro(a: Double(tf.a), b: Double(tf.b), c: Double(tf.c), d: Double(tf.d),
                                              ancho: Double(tamano.width), alto: Double(tamano.height))
-        func composicion(_ acabado: @escaping (CIImage, Int) -> CIImage) -> AVVideoComposition {
+        func composicion(_ acabado: @escaping @Sendable (CIImage, Int) -> CIImage) -> AVVideoComposition {
             MomentoImagen.composicion(comp, luces: luces, toma: toma, giro: giro) { M.tiempoGrabado(enFinal: $0, p) } acabado: { acabado($0, $1) }
         }
         return Armado(comp: comp, imagen: composicion { ReveladoCamara.aplicar($0, revelado, marco: $0.extent, cuadro: $1) },
