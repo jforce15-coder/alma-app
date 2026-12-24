@@ -15,9 +15,14 @@ if [ ! -f Modelos/Calle/tokens.txt ]; then
 fi
 command -v xcodegen >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen >/dev/null
 xcodegen generate
+# Los permisos de la app (Siri, llavero, Salud) van en el programa, como los pone Xcode al firmar para el simulador. Sin ellos iOS
+# la cierra al preguntar por Siri, y eso no le pasa al iPhone.
+E="$PWD/build/permisos"; mkdir -p build; cp Alma/Alma.entitlements "$E.xml"
+/usr/libexec/PlistBuddy -c 'Add :application-identifier string P873UDT96V.com.spacioam.alma' "$E.xml"
+plutil -convert xml1 "$E.xml"; derq query -f xml -i "$E.xml" -o "$E.der" --raw
 xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
   -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO DEBUG_INFORMATION_FORMAT=dwarf STRIP_INSTALLED_PRODUCT=NO \
-  OTHER_LDFLAGS="\$(inherited) -Wl,-stack_size,$PILA" build > build.log 2>&1 || { grep -E "error:" -A3 build.log | head -60; tail -15 build.log; exit 1; }
+  OTHER_LDFLAGS="\$(inherited) -Wl,-stack_size,$PILA -Wl,-sectcreate,__TEXT,__entitlements,$E.xml -Wl,-sectcreate,__TEXT,__ents_der,$E.der" build > build.log 2>&1 || { grep -E "error:" -A3 build.log | head -60; tail -15 build.log; exit 1; }
 U=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) for x in d[k] if 'iPhone' in x['name'] and 'Pro' in x['name']][-1])")
 xcrun simctl boot "$U"; xcrun simctl bootstatus "$U" -b >/dev/null
 APP=build/dd/Build/Products/Release-iphonesimulator/Alma.app
@@ -35,10 +40,10 @@ f=$(ls -t ~/Library/Logs/DiagnosticReports/Alma*.ips 2>/dev/null | head -1 || tr
 [ -z "$f" ] || python3 - "$f" <<'P'
 import json, sys
 d = json.loads(open(sys.argv[1]).read().split("\n", 1)[1]); im = d.get("usedImages", [])
-print(d.get("exception"), d.get("asi"))
+print(d.get("exception"), d.get("asi"), d.get("exceptionReason"))
 for th in d.get("threads", []):
     if th.get("triggered"):
         for x in th["frames"][:60]: print(" ", im[x["imageIndex"]].get("name"), x.get("symbol"), x.get("sourceFile", ""), x.get("sourceLine", ""))
 P
-echo "::error::Alma se cierra al abrir. Si arriba se repiten vistas de SwiftUI, el tipo de una pantalla creció de más: pártela y que cada parte devuelva AnyView (ver body en Alma/ContentView.swift)."
+echo "::error::Alma se cierra al abrir. Si arriba dice EXC_BAD_ACCESS y se repiten vistas de SwiftUI, el tipo de una pantalla creció de más: pártela y que cada parte devuelva AnyView (ver body en Alma/ContentView.swift)."
 exit 1

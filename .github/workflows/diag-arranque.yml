@@ -8,8 +8,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ref: ffa638fe21d2af6e76ebe30323958a1e709d830e, pila: '0x100000' }
-          - { ref: 83af3e8e805c6fd93a0edef3ee61c985d2eb92c1, pila: '0x80000' }
+          - { ref: 83af3e8e805c6fd93a0edef3ee61c985d2eb92c1, pila: '0xC0000' }
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
