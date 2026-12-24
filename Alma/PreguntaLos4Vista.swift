@@ -11,6 +11,9 @@ final class PreguntaLos4: ObservableObject {
     @Published var abierta = false
     /// Un trámite dicho en «Navega con la voz»: la pregunta se abre y calcula su plan.
     @Published var tramite: String?
+    /// El ejemplo del banner de Los 4: queda escrito en el campo; lo manda la persona.
+    @Published var ejemplo: String?
+    func abrir(ejemplo e: String) { ejemplo = e; abrir() }
     func abrir() { withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) { abierta = true } }
     func planear(_ que: String) { tramite = que; abrir() }
     func cerrar() { withAnimation(.easeOut(duration: 0.2)) { abierta = false } }
@@ -73,7 +76,8 @@ struct PreguntaLos4Vista: View {
             .scrollDismissesKeyboard(.interactively)
             if R.tareasEstilo == .boton && verTareas { listaArriba }
         }
-        .onAppear { cargarTareas(); tomarTramite() }
+        .onAppear { cargarTareas(); tomarTramite(); tomarEjemplo() }
+        .onChange(of: pregunta.ejemplo) { _, _ in tomarEjemplo() }
         .onChange(of: pregunta.tramite) { _, _ in tomarTramite() }
         .confirmationDialog(R.cancelarTitulo, isPresented: Binding(get: { cancelar != nil }, set: { if !$0 { cancelar = nil } }), titleVisibility: .visible) {
             Button("Cancelar la tarea", role: .destructive) { if let t = cancelar { cancelarTarea(t) }; cancelar = nil }
@@ -323,6 +327,12 @@ struct PreguntaLos4Vista: View {
     }
 
     // MARK: Find by ALMA: el Plan del trámite (TramitePlanReglas; Hub tramiteplan.js)
+
+    private func tomarEjemplo() {
+        guard let e = pregunta.ejemplo else { return }
+        pregunta.ejemplo = nil
+        texto = e; respuesta = nil; plan = nil; sinPlan = nil
+    }
 
     private func tomarTramite() {
         guard let q = pregunta.tramite else { return }
