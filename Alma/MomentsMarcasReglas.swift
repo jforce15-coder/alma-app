@@ -103,11 +103,11 @@ enum MomentsMarcasReglas {
             .flatMap { nombre($0.key) }
     }
 
-    /// El nombre en la pantalla de cada tipo: la persona siempre «Persona»; el animal, el suyo o «Animal»; lo que resalta, el
+    /// El nombre en la pantalla de cada tipo: la persona, si mira a la cámara o no (ElegirSujetoReglas) o «Persona»; el animal, el suyo o «Animal»; lo que resalta, el
     /// que dio Vision o ninguno.
     static func nombre(de c: Caja) -> String? {
         switch c.tipo {
-        case .persona: return "Persona"
+        case .persona: return c.nombre ?? "Persona"
         case .animal: return c.nombre ?? "Animal"
         case .objeto: return c.nombre
         }

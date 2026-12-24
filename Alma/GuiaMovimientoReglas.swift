@@ -43,6 +43,14 @@ enum GuiaMovimientoReglas {
     struct Movimiento: Equatable {
         var rumbo: Rumbo
         var parte: Double
+        /// Lo que dice el visor en vez del rumbo (una toma elegida: «ACÉRCATE DESPACIO»; ElegirSujetoReglas).
+        var dice: String? = nil
+        /// La persona camina (se acerca, se aleja o da la vuelta): el teléfono se mueve más y el margen es más ancho.
+        var camina = false
+        /// Los grados de punta a punta, si no dependen del cuadro.
+        var grados: Double? = nil
+        /// 1: hay que acercarse; -1: alejarse (el aro crece o se achica con el ritmo). Los pasos no se miden.
+        var acerca = 0.0
     }
 
     /// Lo que la Guía de la toma ve ahora, ya en la pantalla (0…1).
@@ -173,12 +181,15 @@ enum GuiaMovimientoReglas {
     static let parteMargen = 0.1
     static let temblor = 1.2
 
+    /// Caminando, el margen se ensancha esta vez.
+    static let margenCamina = 2.5
+
     static func recorrido(_ m: Movimiento, vista: (ancho: Double, alto: Double), zoom: Double) -> Recorrido {
         let dePie = vista.alto >= vista.ancho
         let v = T.visible(imagen: dePie ? (9, 16) : (16, 9), vista: vista)
-        let g = m.rumbo == .quieto ? 0 : m.rumbo.aLoAncho ? grados(m.parte, largo: !dePie, visible: v.ancho, zoom: zoom)
+        let g = m.rumbo == .quieto ? 0 : m.grados != nil ? m.grados! : m.rumbo.aLoAncho ? grados(m.parte, largo: !dePie, visible: v.ancho, zoom: zoom)
                                                           : grados(m.parte, largo: dePie, visible: v.alto, zoom: zoom)
-        return Recorrido(movimiento: m, grados: g, margen: max(temblor, grados(parteMargen, largo: false, visible: dePie ? v.ancho : v.alto, zoom: zoom)))
+        return Recorrido(movimiento: m, grados: g, margen: (m.camina ? margenCamina : 1) * max(temblor, grados(parteMargen, largo: false, visible: dePie ? v.ancho : v.alto, zoom: zoom)))
     }
 
     // MARK: - El giroscopio
@@ -289,6 +300,7 @@ enum GuiaMovimientoReglas {
     /// Lo que dice el visor: corto, junto al dibujo.
     static func etiqueta(_ m: Movimiento, _ a: Aviso?) -> String {
         let quieto = m.rumbo == .quieto
+        if let d = m.dice, a == nil || (a == .bien && m.camina) { return d }
         switch a {
         case nil:
             switch m.rumbo {
@@ -309,6 +321,7 @@ enum GuiaMovimientoReglas {
     /// Para VoiceOver (vacío: no dice nada).
     static func voz(_ m: Movimiento, _ a: Aviso?) -> String {
         let quieto = m.rumbo == .quieto
+        if let d = m.dice, a == nil { return "Guía de movimiento: al grabar, " + d.lowercased() }
         switch a {
         case nil:
             switch m.rumbo {

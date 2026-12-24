@@ -176,11 +176,16 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
                 guard let self else { return }
                 // Tercios y primer plano usan las cajas de MomentsMarcas (personas, animales, lo que resalta): sin Vision nuevo.
                 // Viven en la misma imagen girada que la rejilla de luz; sin marcas, la lista llega vacía y solo guía la luz.
-                self.guiaToma.recibir(l, sujeto: self.consejo.marcas.pintura.marcas.map(\.caja), imagen: imagen, ahora: ahora)
+                // Con algo elegido (ElegirSujeto), solo eso.
+                let sujeto = self.consejo.marcas.sujeto.pintura.elegido.flatMap { $0.que == .uno ? [$0.caja] : nil } ?? self.consejo.marcas.pintura.marcas.map(\.caja)
+                self.guiaToma.recibir(l, sujeto: sujeto, imagen: imagen, ahora: ahora)
             }
         }
         pro.leer = { [weak self] in self?.dispositivo.map(LenteManual.leer) ?? MandosCamara.Lecturas() }
         pro.alCambiar = { [weak self] in self?.ponerPro() }
+        // Lo que la persona elige grabar (ElegirSujeto): el enfoque y la luz van ahí, y sus tomas las lleva la Guía de movimiento.
+        consejo.marcas.sujeto.enfocar = { [weak self] p in self?.enfocarEn(p, sigue: true) }
+        consejo.marcas.sujeto.lleva = { [weak self] m, alGrabar in self?.guiaToma.movimiento.elegir(m, alGrabar: alGrabar) }
         let nc = NotificationCenter.default
         // Cambió la escena después de tocar para enfocar: el enfoque vuelve a seguir solo.
         avisos.append(nc.addObserver(forName: AVCaptureDevice.subjectAreaDidChangeNotification, object: nil, queue: .main) { [weak self] n in
@@ -308,11 +313,13 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     }
 
     /// Tocar la imagen: el enfoque y la luz van ahí (nil: vuelven al centro). `p`, en puntos de la vista previa.
-    func enfocarEn(_ p: CGPoint?) {
+    /// `sigue`: es lo elegido para grabar en Moments (ElegirSujeto), que mueve el punto con el sujeto y no lo toca grabando.
+    /// Una sola puerta para los dos: lo que está a mano se respeta siempre.
+    func enfocarEn(_ p: CGPoint?, sigue: Bool = false) {
         let q = p.flatMap { vistaPrevia?.capa.captureDevicePointConverted(fromLayerPoint: $0) }
         cola.async { [weak self] in
-            guard let self, let dev = self.entrada?.device else { return }
-            LenteManual.enfocar(q, self.mano, en: dev)
+            guard let self, !(sigue && self.grabandoEnCola), let dev = self.entrada?.device else { return }
+            LenteManual.enfocar(q, self.mano, en: dev, sigue: sigue, exposicionFija: self.obturacionFija)
         }
     }
 
@@ -1060,6 +1067,8 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         if let pb = CMSampleBufferGetImageBuffer(sb) { medidor.medir(pb, ahora: ahora) }
         // La ola de partículas del Moment (MomentoEfectos): un cuadro cada 1/20 s, solo mientras hay efecto.
         if cuadroOla.toca(ahora), let pb = CMSampleBufferGetImageBuffer(sb) { cuadroOla.tomar(pb) }
+        // Lo que la persona eligió grabar se sigue 6 veces por segundo, nunca mientras se graba (MomentsConsejo.tocaSeguir).
+        if consejo.tocaSeguir(ahora), let pb = CMSampleBufferGetImageBuffer(sb) { consejo.marcas.sujeto.seguir(pb, ahora: ahora) }
         guard consejo.toca(ahora), let pb = CMSampleBufferGetImageBuffer(sb) else { return }
         consejo.mirar(pb, ahora: ahora)
     }
@@ -1300,7 +1309,11 @@ struct CamaraEnVivoVista: View {
     private var look: R.Look { rollo?.look ?? .cine }
     /// La tira de controles en Moments, donde van las marcas del zoom: sale con su botón.
     @State private var controlesEnMoments = false
-    @State private var anchoVisor = 390.0
+    @State private var medidaVisor = CGSize(width: 390, height: 660)
+    /// Dónde van la regla y las tomas de lo elegido para que nada se tape (ControlesProReglas.sitio).
+    private var sitioMoments: MandosCamara.R.Sitio {
+        MandosCamara.R.sitio(abierta: controlesEnMoments, tomas: almaMira, acostado: medidaVisor.width > medidaVisor.height)
+    }
 
     var body: some View {
         GeometryReader { g in
@@ -1350,6 +1363,7 @@ struct CamaraEnVivoVista: View {
             terminarEfectos(corto: true)
             camara.cuadroOla.encender(false)
             camara.guiaToma.movimiento.poner(false, grabando: false, zoom: 1)   // y su giroscopio
+            camara.consejo.marcas.sujeto.soltar()   // el enfoque vuelve a automático
             camara.cerrar()
         }
         // La app se va al fondo con el dedo encima: también corta.
@@ -1760,7 +1774,7 @@ struct CamaraEnVivoVista: View {
                         DragGesture(minimumDistance: 6)
                             .onChanged { v in
                                 // Con la tira de controles abierta, a los lados cambia el elegido; arriba y abajo, el zoom.
-                                if controlesEnMoments, camara.pro.deslizar(dx: Double(v.translation.width), dy: Double(v.translation.height), ancho: anchoVisor) { return }
+                                if controlesEnMoments, camara.pro.deslizar(dx: Double(v.translation.width), dy: Double(v.translation.height), ancho: Double(medidaVisor.width) - 2 * sitioMoments.reglaLado) { return }
                                 let ini = zoomAlTocar ?? camara.zoomDispositivo
                                 if zoomAlTocar == nil { zoomAlTocar = ini }
                                 camara.zoomArrastre(desde: ini, dy: v.translation.height)
@@ -1772,6 +1786,8 @@ struct CamaraEnVivoVista: View {
                                 camara.revisarFormatoPorZoom()
                             }
                     )
+                    // Un toque elige qué se graba (Juan, 24-dic-2026); deslizar sigue siendo el zoom.
+                    .modifier(TocarParaElegir(sujeto: camara.consejo.marcas.sujeto, puesto: almaMira))
                     .accessibilityElement()
                     .accessibilityLabel(enMoments ? "La imagen de la cámara. Desliza hacia arriba para acercar y hacia abajo para alejar." : "La imagen de la cámara. Los controles están en la tira de abajo.")
                     .accessibilityValue(valorVisor)
@@ -1789,6 +1805,8 @@ struct CamaraEnVivoVista: View {
                               zoomTermina: { zoomAlTocar = nil; camara.revisarFormatoPorZoom() })
                     FocoPro(pro: camara.pro)
                 }
+                // Lo elegido, su × y sus tomas: encima de la imagen, y solo sus botones reciben toques.
+                if almaMira { ElegirSujetoVista(sujeto: camara.consejo.marcas.sujeto, marcas: camara.consejo.marcas, conTomas: guias.toma, abajo: CGFloat(sitioMoments.tomasAbajo)) }
                 VStack {
                     if enPantallaGrabando { reloj } else { chipRollo }
                     Spacer()
@@ -1796,7 +1814,11 @@ struct CamaraEnVivoVista: View {
                         Text(t).font(EstiloCamara.texto(13, .semibold)).foregroundStyle(EstiloCamara.tinta)
                             .padding(.horizontal, 14).padding(.vertical, 8).background(Capsule().fill(.black.opacity(0.7)))
                     }
-                    if enMoments && controlesEnMoments { ReglaPro(pro: camara.pro) }
+                    if enMoments && controlesEnMoments {
+                        ReglaPro(pro: camara.pro)
+                            .padding(.horizontal, CGFloat(sitioMoments.reglaLado))
+                            .padding(.bottom, CGFloat(sitioMoments.reglaSube))
+                    }
                     if enMoments && controlesEnMoments {
                         HStack(spacing: 0) { botonGuias; TiraPro(pro: camara.pro, conAuto: true); botonControles }
                     } else {
@@ -1818,7 +1840,7 @@ struct CamaraEnVivoVista: View {
         }
         // El polvo dorado de los efectos se centra en la imagen (MomentoEfectos).
         .anchorPreference(key: PuntosEfectos.self, value: .bounds) { PuntosEfectos.Valor(imagen: $0) }
-        .background(GeometryReader { g in Color.clear.onAppear { anchoVisor = Double(g.size.width) }.onChange(of: g.size.width) { _, w in anchoVisor = Double(w) } })
+        .background(GeometryReader { g in Color.clear.onAppear { medidaVisor = g.size }.onChange(of: g.size) { _, m in medidaVisor = m } })
         .onAppear { ponerHistograma() }
         .onChange(of: guiasDatos) { _, _ in ponerHistograma() }
         .onChange(of: camara.grabando) { _, _ in ponerHistograma() }
@@ -1844,6 +1866,7 @@ struct CamaraEnVivoVista: View {
     /// El histograma y la Guía de la toma se calculan solo con su guía encendida y sin grabar (en Moments: la salida de
     /// cuadros vive ahí).
     private func ponerHistograma() {
+        if camara.tipo != .moments { camara.consejo.marcas.sujeto.soltar() }   // elegir qué se graba es de Moments
         camara.medidor.histograma = guias.histograma && !camara.grabando
         camara.medidor.toma = guiaTomaPuesta
         camara.guiaToma.encender(guiaTomaPuesta)

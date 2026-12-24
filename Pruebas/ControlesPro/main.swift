@@ -124,5 +124,26 @@ for (w, h) in [(393.0, 852.0), (375, 667), (440, 956), (852, 393), (820, 1180), 
     }
 }
 
+// MARK: - En Moments, la tira y la regla no tapan los botones de tomas («Acercarte», «Medio giro»…)
+
+/// x, y desde abajo a la izquierda de la imagen.
+func chocan(_ a: (x: Double, y: Double, w: Double, h: Double), _ b: (x: Double, y: Double, w: Double, h: Double)) -> Bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+for (w, h) in [(375.0, 480.0), (393, 640), (440, 740), (680, 1080), (520, 350), (640, 365), (780, 410), (1040, 790)] {
+    let acostado = w > h, s = R.sitio(abierta: true, tomas: true, acostado: acostado)
+    let tira = (x: 0.0, y: R.orilla, w: w, h: R.altoTira)
+    let regla = (x: s.reglaLado, y: s.reglaAbajo, w: w - 2 * s.reglaLado, h: R.altoRegla)
+    // Acostado: la línea y hasta 3 botones de 44, al medio de lo que queda libre.
+    let columna = 34 + 3 * 46.0
+    let tomas = acostado ? (x: 12.0, y: s.tomasAbajo + (h - s.tomasAbajo - columna) / 2, w: R.anchoTomas - 12, h: columna)
+        : (x: 0.0, y: s.tomasAbajo, w: w, h: R.altoTomas)
+    let que = "\(Int(w))×\(Int(h)) \(acostado ? "acostado" : "de pie")"
+    revisa(!chocan(tira, tomas) && !chocan(regla, tomas) && !chocan(tira, regla), que + ": tira, regla y tomas, cada una en su lugar")
+    revisa(tomas.y >= s.tomasAbajo && tomas.y + tomas.h <= h && regla.y + regla.h <= h && regla.w >= 170, que + ": y todas caben")
+}
+revisa(R.sitio(abierta: false, tomas: true, acostado: false).tomasAbajo == 64 && R.sitio(abierta: false, tomas: true, acostado: true).tomasAbajo == 0, "con la tira cerrada, las tomas donde siempre")
+revisa(R.sitio(abierta: true, tomas: false, acostado: false).reglaSube == 8, "sin tomas, la regla junto a la tira")
+
 print(fallos == 0 ? "OK" : "\(fallos) fallos")
 exit(fallos == 0 ? 0 : 1)

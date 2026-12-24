@@ -335,6 +335,30 @@ enum ControlesProReglas {
         return n
     }
 
+    // MARK: - La tira en Moments y las tomas de lo elegido
+
+    /// La tira de controles y lo que la separa de la orilla de la imagen.
+    static let altoTira = 54.0, orilla = 12.0
+    /// Lo más que ocupan la regla con su aviso; una fila de tomas con su línea («¿Qué quieres grabar?»); y la columna de tomas.
+    static let altoRegla = 150.0, altoTomas = 80.0, anchoTomas = 170.0
+
+    /// Desde el borde de abajo de la imagen: dónde empiezan las tomas y la regla; y cuánto se mete la regla de cada lado.
+    struct Sitio: Equatable {
+        var tomasAbajo, reglaAbajo, reglaLado: Double
+        /// Lo que sube la regla sobre la tira.
+        var reglaSube: Double { reglaAbajo - orilla - altoTira }
+    }
+
+    /// Los botones de tomas de lo elegido (ElegirSujetoVista) nunca quedan debajo de la tira ni de la regla: con la tira abierta
+    /// suben. De pie van en fila y la regla sale encima; acostado van en columna a la izquierda y la regla se angosta al centro.
+    static func sitio(abierta: Bool, tomas: Bool, acostado: Bool) -> Sitio {
+        let libre = orilla + altoTira + 8
+        // Cerrada, como siempre: de pie, encima de las marcas del zoom; acostado, a media altura.
+        guard abierta else { return Sitio(tomasAbajo: acostado ? 0 : 64, reglaAbajo: libre, reglaLado: 0) }
+        guard tomas else { return Sitio(tomasAbajo: libre, reglaAbajo: libre, reglaLado: 0) }
+        return Sitio(tomasAbajo: libre, reglaAbajo: acostado ? libre : libre + altoTomas, reglaLado: acostado ? anchoTomas : 0)
+    }
+
     struct Marco: Equatable { var x, y, ancho, alto: Double }
 
     /// Dónde va la imagen en Foto y Video, en una pantalla de `ancho` × `alto` (entera, con la isla): lo más grande que cabe

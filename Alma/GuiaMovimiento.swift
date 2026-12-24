@@ -31,6 +31,10 @@ final class GuiaMovimientoVivo: ObservableObject {
     private var vista = CGSize(width: 9, height: 16)
     private var propuesta = R.Propuesta()
     private var ultima: R.Compuesta?
+    /// La toma que la persona escogió para lo que eligió grabar (ElegirSujeto): manda sobre la propuesta.
+    private var escogida: (movimiento: R.Movimiento, alGrabar: Bool)?
+    /// Un retrato: antes de grabar, la Guía de la toma encuadra solo a lo elegido.
+    var soloSujeto: Bool { escogida?.alGrabar == true }
 
     // El giroscopio: lo girado desde que empezó a grabar (grados).
     private let movimiento = CMMotionManager()
@@ -44,10 +48,19 @@ final class GuiaMovimientoVivo: ObservableObject {
         if si != puesta {
             puesta = si
             si ? encender() : apagar()
+            if si { soltar() }
         }
         guard si, g != grabando else { return }
         grabando = g
         if g { empezar() } else { soltar() }
+    }
+
+    /// La toma escogida (nil: vuelve a proponer la suya). `alGrabar`: antes de grabar no se dibuja (el retrato se encuadra).
+    func elegir(_ m: R.Movimiento?, alGrabar: Bool) {
+        escogida = m.map { ($0, alGrabar) }
+        guard puesta, !grabando else { return }
+        soltar()
+        if recorrido != nil { avisar() }
     }
 
     func medir(_ v: CGSize) { if v.width > 0, v.height > 0 { vista = v } }
@@ -56,6 +69,7 @@ final class GuiaMovimientoVivo: ObservableObject {
     func compuesta(_ c: R.Compuesta?, vista v: CGSize, ahora: Double) {
         guard puesta, !grabando, movimiento.isDeviceMotionAvailable else { return }
         medir(v)
+        guard escogida == nil else { return }
         ultima = c
         propuesta = R.proponer(propuesta, c, dePie: vista.height >= vista.width, elevacion: elevacion, ahora: ahora)
         guard propuesta.movimiento != recorrido?.movimiento else { return }
@@ -71,14 +85,18 @@ final class GuiaMovimientoVivo: ObservableObject {
     private func empezar() {
         guard movimiento.isDeviceMotionAvailable else { return }
         // Lo propuesto o, si aún no había nada a la vista, lo que toca con lo que se ve. Desde aquí el rumbo no cambia.
-        let m = propuesta.movimiento ?? R.elegir(ultima, dePie: vista.height >= vista.width, elevacion: elevacion)
+        let m = escogida?.movimiento ?? propuesta.movimiento ?? R.elegir(ultima, dePie: vista.height >= vista.width, elevacion: elevacion)
         derecha = 0; velocidad = 0; empezo = nil
         recorrido = recorrer(m)
         marcha = R.Marcha()
     }
 
+    /// Sin grabar: la toma escogida sigue a la vista para repetirla; si no hay, se vuelve a proponer.
     private func soltar() {
-        recorrido = nil; marcha = nil
+        marcha = nil
+        desde = Date()
+        let e = puesta && movimiento.isDeviceMotionAvailable ? escogida : nil
+        recorrido = e.flatMap { $0.alGrabar ? nil : recorrer($0.movimiento) }
         propuesta = R.Propuesta()
         ultima = nil
     }
@@ -174,7 +192,7 @@ struct GuiaMovimientoVista: View {
     private func pintar(_ ctx: GraphicsContext, _ s: CGSize, _ mov: R.Movimiento, _ m: R.Marcha, propone: Bool) {
         let c = R.camino(mov.rumbo)
         let de = CGPoint(x: c.de.x * s.width, y: c.de.y * s.height), a = CGPoint(x: c.a.x * s.width, y: c.a.y * s.height)
-        if mov.rumbo == .quieto { pintarQuieto(ctx, a, m) } else { pintarCamino(ctx, de, a, mov.rumbo, m, propone: propone) }
+        if mov.rumbo == .quieto { pintarQuieto(ctx, a, m, acerca: mov.acerca) } else { pintarCamino(ctx, de, a, mov.rumbo, m, propone: propone) }
     }
 
     private func aro(_ p: CGPoint, _ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)) }
@@ -227,10 +245,11 @@ struct GuiaMovimientoVista: View {
     }
 
     /// Quieto: la meta es un aro punteado que se llena con el tiempo; el teléfono, el punto que no debe salirse.
-    private func pintarQuieto(_ ctx: GraphicsContext, _ c: CGPoint, _ m: R.Marcha) {
+    /// Al acercarse o alejarse, el aro crece o se achica al ritmo justo (los pasos no se miden).
+    private func pintarQuieto(_ ctx: GraphicsContext, _ c: CGPoint, _ m: R.Marcha, acerca: Double) {
         let llego = m.aviso == .llego, torcido = m.aviso == .torcido
         let color = llego ? EstiloCamara.ambar : EstiloCamara.crema
-        let radio: CGFloat = 26
+        let radio: CGFloat = 26 + CGFloat(acerca == 0 ? 0 : acerca > 0 ? 16 * m.punto : 16 * (1 - m.punto))
         TrazoGuia.pintar(ctx, aro(c, radio), color.opacity(llego ? 1 : 0.85), ancho: torcido ? 3 : 2, raya: llego ? [] : [5, 6])
         if !llego, m.punto > 0 {
             var arco = Path()

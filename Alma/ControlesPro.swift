@@ -410,21 +410,22 @@ enum LenteManual {
     }
 
     /// El enfoque y la luz van a un punto (coordenadas del lente); nil: vuelven al centro, siguiendo solos. Lo que está a mano
-    /// no se toca.
-    static func enfocar(_ p: CGPoint?, _ m: R.Mano, en dev: AVCaptureDevice) {
+    /// no se toca. `sigue`: el punto se mueve con lo elegido (Moments), así que enfoca sin parar y no vuelve solo al centro.
+    /// `exposicionFija`: la obturación es del antiparpadeo; la luz se mide ahí, pero su modo no cambia.
+    static func enfocar(_ p: CGPoint?, _ m: R.Mano, en dev: AVCaptureDevice, sigue: Bool = false, exposicionFija: Bool = false) {
         guard (try? dev.lockForConfiguration()) != nil else { return }
         let q = p.map { CGPoint(x: max(0, min(1, $0.x)), y: max(0, min(1, $0.y))) } ?? CGPoint(x: 0.5, y: 0.5)
         if m[.foco] == nil {
             if dev.isFocusPointOfInterestSupported { dev.focusPointOfInterest = q }
-            let modo: AVCaptureDevice.FocusMode = p == nil ? .continuousAutoFocus : .autoFocus
+            let modo: AVCaptureDevice.FocusMode = p == nil || sigue ? .continuousAutoFocus : .autoFocus
             if dev.isFocusModeSupported(modo) { dev.focusMode = modo }
         }
         if dev.isExposurePointOfInterestSupported {
             dev.exposurePointOfInterest = q
-            if m[.obt] == nil, m[.iso] == nil, dev.isExposureModeSupported(.continuousAutoExposure) { dev.exposureMode = .continuousAutoExposure }
+            if !exposicionFija, m[.obt] == nil, m[.iso] == nil, dev.isExposureModeSupported(.continuousAutoExposure) { dev.exposureMode = .continuousAutoExposure }
         }
         // Al cambiar la escena vuelve al centro solo, como la cámara del iPhone.
-        dev.isSubjectAreaChangeMonitoringEnabled = p != nil
+        dev.isSubjectAreaChangeMonitoringEnabled = p != nil && !sigue
         dev.unlockForConfiguration()
     }
 }
@@ -623,7 +624,7 @@ struct TiraPro: View {
     var conAuto = false
     @Environment(\.accessibilityReduceMotion) private var sinMovimiento
 
-    static let alto: CGFloat = 54
+    static let alto = CGFloat(R.altoTira)
 
     var body: some View {
         GeometryReader { g in
