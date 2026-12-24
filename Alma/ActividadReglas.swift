@@ -97,6 +97,9 @@ enum ActividadReglas {
         var rol: Int?
         /// En no molestar (reunión, llamada, conferencia): solo el número.
         var pildora: Bool
+        /// Está entrando: la forma chica dice su palabra. Después (entraHasta) vuelven Los 4 con el número de pendientes.
+        var entra: Bool
+        var entraHasta: Date
         var cuantos: Int
         /// Hasta cuándo se queda.
         var hasta: Date

@@ -5,7 +5,8 @@ import UIKit
 /// roca chiquita, como en el banco «Sala de Alma» (B · Isla). Toda la forma sale de AlmaEnIslaReglas (los mismos números
 /// que la isla del Hub); aquí solo se pinta y se cuentan los toques.
 ///   · escucha: la roca junto a la cámara y un punto coral que late (con la voz, un poco más); del tamaño de la isla.
-///   · acompaña: la roca y una línea (el título de la página o «Leyendo contigo»); crece poco hacia los lados.
+///   · presente: solo la roca, igual de chica (un chat en el iPhone de pie).
+///   · acompaña: la roca y una línea que cabe entera (el título de la página o «Leyendo contigo»); crece poco hacia los lados.
 ///   · navega: en el navegador, la roca y la flecha de abrir; dice una frase y se va (NavegadorIsla). Tocarla abre el campo.
 /// Tocarla hace lo mismo que tocar la roca del navegador (1: la llamada o el inicio, Alma grande · 2: el chat · 3: captura).
 /// Solo la píldora recibe toques: la página de abajo sigue igual. Con «reducir movimiento», sin viaje ni latido.
@@ -27,12 +28,13 @@ struct AlmaEnIslaVista: View {
     @State private var espera: DispatchWorkItem?
     @State private var late = false
 
-    private var linea: String { AlmaEnIslaReglas.linea(titulo: titulo) }
-    /// Lo que mide la línea con la letra de la isla (11 pt, seminegrita); escuchando no cuenta.
-    private var mide: CGFloat {
-        guard modo == .acompana else { return 0 }
+    /// Nunca cortada: si el título no cabe entero en esta isla, dice algo que sí.
+    private var linea: String { soloDice ? AlmaEnIslaReglas.linea(titulo: titulo) : AlmaEnIslaReglas.lineaQueCabe(titulo: titulo, ap, mide: ancho) }
+    /// Lo que mide la línea con la letra de la isla (11 pt, seminegrita); sin línea no cuenta.
+    private var mide: CGFloat { modo == .acompana ? ancho(linea) : 0 }
+    private func ancho(_ t: String) -> CGFloat {
         let letra = UIFont.systemFont(ofSize: AlmaEnIslaReglas.Tam.letra, weight: .semibold)
-        return (linea as NSString).size(withAttributes: [.font: letra]).width
+        return (t as NSString).size(withAttributes: [.font: letra]).width
     }
 
     @ViewBuilder var body: some View { if modo == .navega { navega } else { deSiempre } }
@@ -93,8 +95,8 @@ struct AlmaEnIslaVista: View {
 
     private var deSiempre: some View {
         let f = AlmaEnIslaReglas.forma(modo, ap, texto: mide)
-        let r = AlmaEnIslaReglas.rocaEn(f, ap)
-        let d = AlmaEnIslaReglas.derecha(f, ap)
+        let r = AlmaEnIslaReglas.rocaEn(f, ap, modo)
+        let d = AlmaEnIslaReglas.derecha(f, ap, modo)
         let enLlamada = voz.estado == .hablando || voz.estado == .conectando
         return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: f.radio, style: .continuous)
@@ -115,7 +117,7 @@ struct AlmaEnIslaVista: View {
                 .accessibilityHidden(true)
             derecha
                 .frame(width: d.ancho, height: f.rect.height, alignment: modo == .escucha ? .trailing : .leading)
-                .position(x: d.x + d.ancho / 2, y: f.rect.midY)
+                .position(x: d.x + d.ancho / 2, y: r.centro.y)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -133,7 +135,7 @@ struct AlmaEnIslaVista: View {
                 .scaleEffect(quieto ? 1 : (late ? 1 : 0.72) + voz.nivel * 0.35)
                 .opacity(quieto ? 1 : (late ? 1 : 0.55))
                 .animation(quieto ? nil : .easeInOut(duration: 0.7).repeatForever(autoreverses: true), value: late)
-        } else {
+        } else if modo == .acompana {
             Text(linea)
                 .font(.system(size: AlmaEnIslaReglas.Tam.letra, weight: .semibold))
                 .foregroundStyle(Color.white.opacity(0.86))

@@ -92,14 +92,19 @@ revisa(!A.paginaChat("https://otro.com/alma/bandeja.html"), "solo el Hub")
 for ap in [tel!, pro!] {
     let e = A.forma(.escucha, ap, texto: 900), a0 = A.forma(.acompana, ap, texto: 0), a1 = A.forma(.acompana, ap, texto: 90), a2 = A.forma(.acompana, ap, texto: 5000)
     revisa([e, a0, a1, a2].allSatisfy { $0.rect.height == ap.isla.height && $0.rect.minY == ap.isla.minY }, "iPhone \(Int(ap.ancho)): siempre del alto de la isla, por largo que sea el texto")
-    revisa(cerca(e.rect.width, 126 + 2 * 40) && cerca(e.rect.midX, ap.ancho / 2), "iPhone \(Int(ap.ancho)): escucha mide la isla más la roca (206), centrada")
-    revisa(cerca(a0.rect.width, e.rect.width) && a1.rect.width > e.rect.width && cerca(a2.rect.width, 126 + 2 * 108), "iPhone \(Int(ap.ancho)): acompaña crece poco hacia los lados, hasta 342")
+    revisa(e.rect.minX >= ap.isla.minX - A.Navega.horaLibre && e.rect.maxX <= ap.isla.maxX + A.Navega.senalLibre, "iPhone \(Int(ap.ancho)): escuchando no llega a la hora ni a la señal")
+    revisa(A.forma(.presente, ap, texto: 900) == e, "iPhone \(Int(ap.ancho)): presente mide lo mismo que escucha, sin línea")
+    revisa(cerca(a0.rect.width, 126 + 2 * 40) && a1.rect.width > e.rect.width && cerca(a2.rect.width, 126 + 2 * 108), "iPhone \(Int(ap.ancho)): acompaña crece poco hacia los lados, hasta 342")
     revisa([e, a2].allSatisfy { $0.rect.minX >= A.margen - 0.01 && $0.rect.maxX <= ap.ancho - A.margen + 0.01 }, "iPhone \(Int(ap.ancho)): nunca se sale de la pantalla")
-    let r = A.rocaEn(e, ap)
-    revisa(r.diametro == 24 && r.centro.x + 12 <= ap.isla.minX - A.pegado + 0.01 && r.centro.x - 12 >= e.rect.minX && cerca(r.centro.y, ap.isla.midY), "iPhone: la roca va a la izquierda de la cámara, dentro de la forma, nunca encima")
+    for m in [A.Modo.escucha, .presente, .acompana] {
+        let f = A.forma(m, ap, texto: 40), r = A.rocaEn(f, ap, m), d = r.diametro / 2
+        revisa(r.centro.x + d <= ap.isla.minX && r.centro.x - d >= f.rect.minX && cerca(r.centro.y, ap.isla.midY), "iPhone, \(m): la roca va a la izquierda de la cámara, dentro de la forma, nunca encima")
+    }
+    let pulso = A.derecha(e, ap, .escucha)
+    revisa(pulso.x >= ap.isla.maxX && pulso.x + pulso.ancho <= e.rect.maxX, "iPhone: el punto de escucha va a la derecha de la cámara, adentro")
     let dd = A.derecha(a1, ap)
     revisa(dd.x >= ap.isla.maxX && dd.x + dd.ancho <= a1.rect.maxX, "iPhone: la línea va a la derecha de la cámara, nunca encima")
-    revisa(!A.ocultaHora(.escucha, ap) && A.ocultaHora(.acompana, ap), "iPhone: escuchando la hora se queda; acompañando se esconde")
+    revisa(!A.ocultaHora(.escucha, ap) && !A.ocultaHora(.presente, ap) && A.ocultaHora(.acompana, ap), "iPhone: escuchando o en un chat la hora se queda; acompañando se esconde")
 }
 for ap in [padH!, padV!] {
     let e = A.forma(.escucha, ap, texto: 0), a = A.forma(.acompana, ap, texto: 5000), r = A.rocaEn(e, ap)
@@ -111,6 +116,31 @@ for ap in [padH!, padV!] {
 // 4 · los mismos números que el Hub (js/alma-isla-reglas.js: ALMA y su forma con 84 pt de línea)
 revisa(A.Tam.escucha == 40 && A.Tam.acompana == 108 && A.Tam.ipadAcompana == 240 && A.Tam.rocaIphone == 24 && A.Tam.rocaIpad == 14, "los tamaños son los del Hub")
 revisa(cerca(A.forma(.acompana, padH!, texto: 90.4).rect.width, 128), "iPad: acompaña con «Leyendo contigo» (90,4) mide 128, como en el Hub")
+
+// 4b · nada tapado ni cortado (Juan, 24-dic-2026: «tapan la señal… el texto no sale completo, se mira cortado»)
+do {
+    let muesca = A.isla(ancho: 390, alto: 844, arriba: 47, pantalla: CGSize(width: 390, height: 844))!, lado = A.isla(ancho: 844, alto: 390, arriba: 0, pantalla: CGSize(width: 390, height: 844))!
+    let conIsla = A.pantallasConIsla.map { A.isla(ancho: $0.width, alto: $0.height, arriba: $0.height == 852 || $0.height == 932 ? 59 : 62, pantalla: $0)! }
+    revisa((conIsla + [muesca]).allSatisfy { !A.conLinea($0) } && A.conLinea(lado) && A.conLinea(padV) && A.conLinea(nil), "de pie en el iPhone no hay lugar para una línea; acostado y en iPad, sí")
+    for ap in conIsla + [muesca] {
+        let m = A.modo(enInicio: false, propia: true, conferencia: false, llamada: false, pantallaLlamada: false, chat: true, conLinea: A.conLinea(ap))!
+        let f = A.forma(m, ap, texto: 500)
+        revisa(m == .presente && !A.ocultaHora(m, ap) && f.rect.minX >= 80 && f.rect.maxX <= ap.ancho - 80, "iPhone \(Int(ap.ancho)) en un chat: solo la roca, con la hora, la señal y la batería a la vista")
+    }
+    for m in [A.Modo.escucha, .presente] {
+        let f = A.forma(m, muesca, texto: 0), r = A.rocaEn(f, muesca, m)
+        revisa(r.centro.y - r.diametro / 2 >= 47 && f.rect.maxY <= 47 + A.banda(muesca, m), "muesca, \(m): la roca debajo de la cámara y la página le deja su lugar")
+    }
+    revisa(A.banda(muesca) == 0 && A.banda(lado, .escucha) == A.banda(lado), "la barrita sola no baja la página")
+    let mide: (String) -> CGFloat = { CGFloat($0.count) * 6.2 }
+    for ap in [padV!, padH!, lado] {
+        for t in ["Inicio", "Bandeja", "Conversación con el equipo de limpieza de la tarde", "", String(repeating: "larga ", count: 40)] {
+            let l = A.lineaQueCabe(titulo: t, ap, mide: mide)
+            revisa(l.isEmpty || (A.cabe(texto: mide(l), ap) && !l.hasSuffix("…")), "\(Int(ap.ancho)): «\(l)» cabe entera")
+        }
+        revisa(A.lineaQueCabe(titulo: "Bandeja", ap, mide: mide) == "Bandeja" && A.lineaQueCabe(titulo: String(repeating: "larga ", count: 40), ap, mide: mide) == "Leyendo contigo", "el título si cabe; si no, «Leyendo contigo»")
+    }
+}
 
 // 5 · la línea y los toques
 revisa(A.linea(titulo: "  El País \n Noticias  ") == "El País Noticias" && A.linea(titulo: " ") == "Leyendo contigo", "la línea: el título en una línea, o «Leyendo contigo»")
@@ -131,7 +161,7 @@ revisa(A.isla(ancho: 393, alto: 793, arriba: 0, pantalla: P.tel) == nil, "nunca 
 revisa(A.banda(iAco) == A.barraEstado + A.Simulada.y && A.banda(iMue) == 0 && A.banda(padH) == 0 && A.banda(nil) == 0, "la banda: dentro de la barra de estado no empuja nada; sin barra, su alto y su aire (Hub Decisión 087)")
 for ap in [iMue!, iAco!] {
     let e = A.forma(.escucha, ap, texto: 0), a = A.forma(.acompana, ap, texto: 5000), r = A.rocaEn(a, ap), dd = A.derecha(a, ap)
-    revisa(e.rect.height == ap.isla.height && a.rect.height == ap.isla.height && cerca(e.rect.midX, ap.ancho / 2) && a.rect.width > e.rect.width, "simulada libre \(Int(ap.ancho)): una línea, centrada; acompaña crece poco")
+    revisa((ap.muesca ? e == A.formaNavega(ap, frase: false) : e.rect.height == ap.isla.height) && a.rect.height == ap.isla.height && cerca(e.rect.midX, ap.ancho / 2) && a.rect.width > e.rect.width, "simulada libre \(Int(ap.ancho)): una línea, centrada; acompaña crece poco")
     revisa(r.centro.x - r.diametro / 2 >= a.rect.minX && dd.x >= r.centro.x + r.diametro / 2 && A.ocultaHora(.acompana, ap) == ap.muesca && !A.ocultaHora(.escucha, ap), "simulada libre: la roca adentro a la izquierda, la línea a su derecha; la hora se esconde solo colgada de la muesca y acompañando")
 }
 revisa(A.barrita(iMue!).rect == iMue!.isla && A.barrita(padH!).radio == 12, "la barrita es la isla misma")
