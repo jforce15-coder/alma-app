@@ -315,7 +315,7 @@ enum AlmaEnIslaReglas {
     static func toqueNavega(_ f: Forma, _ ap: Aparato, frase: Bool = false) -> CGRect {
         let abajo = ap.arriba + bandaNavega(ap)
         if frase, let g = globoNavega(ap) { return f.rect.union(g.rect).union(CGRect(x: f.rect.minX, y: 0, width: f.rect.width, height: abajo)) }
-        let y = max(0, min(f.rect.minY, abajo - Navega.tocar))
+        let y = fraseAdentro(ap) ? max(0, min(f.rect.minY, abajo - Navega.tocar)) : 0   // con isla de verdad, desde el borde
         return CGRect(x: f.rect.minX, y: y, width: f.rect.width, height: abajo - y)
     }
     /// iOS convierte un toque arriba en «subir al inicio». Si la página ya estaba arriba (y no acaba de llegar: el segundo toque
