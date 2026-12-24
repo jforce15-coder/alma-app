@@ -85,8 +85,10 @@ enum Los4AyudaReglas {
         let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         if o.pideTexto && t.count < 4 { return nil }
         if pareceSecreto(t) { return nil }
-        return ["modo": o.modo, "url": url.components(separatedBy: "#")[0], "titulo": String(titulo.prefix(120)), "que": String(t.prefix(280))]
+        return ["modo": o.modo, "url": url.components(separatedBy: "#")[0], "titulo": String(titulo.prefix(120)), "que": String(t.prefix(queMax))]
     }
+    /// El mismo tope que Los4ToqueReglas.queMax (cada uno se prueba solo; Pruebas/NavegadorIsla revisa que sean iguales).
+    static let queMax = 1500
     static func pareceSecreto(_ t: String) -> Bool {
         let n = t.lowercased().folding(options: .diacriticInsensitive, locale: nil)
         let digitos = n.filter { $0.isNumber }.count

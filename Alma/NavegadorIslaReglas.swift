@@ -2,13 +2,15 @@ import Foundation
 
 /// El navegador con Alma en la isla (Juan, 23-dic-2026: los botones de encima de la página «obstruyen lo que estamos viendo»
 /// y «¿cómo hacemos ese pedido estando en el navegador?»; eligió «A · Una frase y se va» mirando el banco).
-///   · Abajo, en su propio espacio: regresar, «Navega con la voz» y pestañas. Al bajar la página se encoge a una línea.
+///   · Abajo, en su propio espacio (Juan, 24-dic-2026): un cuadro de texto siempre a la vista y, debajo, regresar, «Navega con
+///     la voz» y pestañas (acostado y en iPad, un renglón). Al bajar la página se encoge a una línea.
 ///   · Arriba, la isla dice una frase y una sugerencia y se va sola. Al tocarla: el campo, tres sugerencias y cinco acciones.
 /// Aquí están las decisiones, sin pantalla (la pinta NavegadorIsla.swift). Las sugerencias salen de la dirección, el título y
 /// lo que cuenta Los4AyudaReglas.sondeo, todo en el aparato: no se manda nada ni se llama a la IA.
 /// Se prueba sola: Pruebas/NavegadorIsla.
 enum NavegadorIslaReglas {
     static let invitacion = "Pide, busca o navega"
+    static let invitacionAbajo = "Busca, escribe una dirección o pide algo"
 
     // MARK: - Lo que se escribe
 
@@ -34,12 +36,37 @@ enum NavegadorIslaReglas {
         case .tarea: return .alma
         case .navegar: break
         }
-        if Los4ToqueReglas.esDireccion(t) { return .ir }
+        if t.rangeOfCharacter(from: .whitespacesAndNewlines) == nil, Los4ToqueReglas.esDireccion(t) { return .ir }
+        if esLargo(t) { return .alma }
         let w = Los4ToqueReglas.sinAcentos(t).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
         guard let primera = w.first else { return .buscar }
         if w.count >= 2, empiezaHaciendo(primera) { return .alma }
         return IntencionReglas.esTramite(t, voz: true) ? .alma : .buscar
     }
+
+    /// Un texto pegado de varios renglones o de muchas palabras es un encargo, no una búsqueda.
+    static let palabrasDeEncargo = 16, palabrasConRenglones = 6
+    static func esLargo(_ t: String) -> Bool {
+        let n = t.split(whereSeparator: \.isWhitespace).count
+        let renglones = t.split(whereSeparator: \.isNewline).filter { !$0.allSatisfy(\.isWhitespace) }.count
+        return n >= palabrasDeEncargo || (renglones >= 2 && n >= palabrasConRenglones)
+    }
+    /// Más largo no se corta en silencio: se dice.
+    static func cabe(_ t: String) -> Bool { t.count <= Los4ToqueReglas.queMax }
+    static let fraseLargo = "Es muy largo para un solo pedido. Déjalo en \(Los4ToqueReglas.queMax) letras o menos."
+
+    /// El cuadro crece en renglones, así que «Ir» del teclado llega como un salto de renglón: un solo salto escrito es «Ir»; los
+    /// que vienen dentro de un texto pegado se quedan.
+    static func esIr(antes: String, ahora: String) -> Bool {
+        if ahora == "\n" { return !antes.isEmpty }   // con todo seleccionado
+        guard ahora.count == antes.count + 1 else { return false }
+        let igual = zip(antes, ahora).prefix { $0 == $1 }.count
+        let i = ahora.index(ahora.startIndex, offsetBy: igual)
+        return ahora[i] == "\n" && ahora[ahora.index(after: i)...] == antes[antes.index(antes.startIndex, offsetBy: igual)...]
+    }
+    /// Lo que Juan escribió. Al tocar el cuadro de abajo sale la dirección de la página, seleccionada para reemplazarla: sin
+    /// cambiarla, todavía no ha escrito nada.
+    static func escrito(_ texto: String, puesto: String) -> String { !puesto.isEmpty && texto == puesto ? "" : texto }
 
     /// Lo que se ofrece al escribir: primero lo que la app entendió (es lo que hace «Ir») y al lado la otra lectura.
     static func lecturas(_ texto: String) -> [Que] {
@@ -137,18 +164,21 @@ enum NavegadorIslaReglas {
 
     // MARK: - Los controles de abajo
 
-    /// Encogerse al bajar y volver al subir. El umbral de volver pasa de lo que crece la página al encogerse la barra: así,
-    /// al final de una página, no se abre y se cierra sola.
+    /// Encogerse al bajar y volver al subir. Al encogerse la barra la página crece y su final sube: eso no es subir con el
+    /// dedo, así que al final de una página no se abre y se cierra sola.
     struct Encoge: Equatable {
         static let bajar = 24.0, volver = 44.0, arriba = 40.0, corta = 160.0
         private(set) var encogida = false
         private var ancla = 0.0
+        private var tope = 0.0
 
-        mutating func reinicia(y: Double = 0) { encogida = false; ancla = max(0, y) }
+        mutating func reinicia(y: Double = 0) { encogida = false; ancla = max(0, y); tope = 0 }
         /// y: lo que bajó la página; alcance: hasta dónde puede bajar; dedo: la mueve Juan (no un salto de la página).
         mutating func mueve(y y0: Double, alcance: Double, dedo: Bool) {
             guard y0.isFinite, alcance.isFinite, encogida || alcance > Encoge.corta else { reinicia(); return }
-            let y = min(max(0, y0), max(0, alcance))
+            let y = min(max(0, y0), max(0, alcance)), crecio = alcance < tope
+            tope = alcance
+            if crecio, encogida, y >= alcance - 0.5 { ancla = y; return }
             guard dedo else { ancla = y; return }
             if y <= Encoge.arriba { encogida = false; ancla = y; return }
             if encogida {
@@ -159,21 +189,32 @@ enum NavegadorIslaReglas {
         }
     }
 
-    /// El alto de la barra de abajo: entera, o la línea encogida, que con la zona segura de abajo suma siempre 44 o más.
-    static let alto = 56.0, linea = 28.0
+    /// El alto de la barra de abajo: entera (el cuadro y los botones, o todo en un renglón), o la línea encogida, que con la zona segura de abajo suma siempre 44 o más.
+    static let alto = 56.0, linea = 28.0, altoCuadro = 52.0
+    static func alto(renglon: Bool) -> Double { renglon ? alto : alto + altoCuadro }
     static func altoLinea(abajo: Double) -> Double { max(linea, Medida.tocar - max(0, abajo)) }
 
     /// Los tamaños: todo se toca en 44 o más.
     enum Medida {
         static let tocar = 44.0, voz = 46.0, vozAncho = 230.0, abajoAncho = 560.0, lados = 14.0, hueco = 10.0
+        /// En un renglón: la barra puede ser más ancha y la voz deja lugar al cuadro.
+        static let renglonDesde = 560.0, renglonAncho = 860.0, vozRenglon = 180.0
         static let panel = 460.0, panelDeLado = 640.0, margen = 8.0
     }
     static func deLado(ancho: Double, alto: Double) -> Bool { ancho > alto && alto < 500 }
     static func anchoPanel(ancho: Double, alto: Double) -> Double {
         max(0, min(ancho - 2 * Medida.margen, deLado(ancho: ancho, alto: alto) ? Medida.panelDeLado : Medida.panel))
     }
+    /// Acostado y en iPad, el cuadro va en el mismo renglón que los botones.
+    static func enRenglon(ancho: Double) -> Bool { ancho >= Medida.renglonDesde }
+    static func anchoBarra(ancho: Double) -> Double { min(ancho, enRenglon(ancho: ancho) ? Medida.renglonAncho : Medida.abajoAncho) }
+    static func anchoCuadro(ancho: Double) -> Double {
+        let fila = anchoBarra(ancho: ancho) - 2 * Medida.lados
+        return enRenglon(ancho: ancho) ? max(0, fila - 2 * Medida.tocar - anchoVoz(ancho: ancho) - 3 * Medida.hueco) : fila
+    }
     /// La píldora de la voz: lo que queda entre los dos botones, sin pasar de su ancho.
     static func anchoVoz(ancho: Double) -> Double {
+        if enRenglon(ancho: ancho) { return Medida.vozRenglon }
         let fila = min(ancho, Medida.abajoAncho) - 2 * Medida.lados
         return max(0, min(Medida.vozAncho, fila - 2 * Medida.tocar - 2 * Medida.hueco))
     }

@@ -6,7 +6,7 @@ import UIKit
 /// que la isla del Hub); aquí solo se pinta y se cuentan los toques.
 ///   · escucha: la roca junto a la cámara y un punto coral que late (con la voz, un poco más); del tamaño de la isla.
 ///   · acompaña: la roca y una línea (el título de la página o «Leyendo contigo»); crece poco hacia los lados.
-///   · navega: en el navegador, la roca y el candado; dice una frase y se va (NavegadorIsla). Tocarla abre el campo.
+///   · navega: en el navegador, la roca y la flecha de abrir; dice una frase y se va (NavegadorIsla). Tocarla abre el campo.
 /// Tocarla hace lo mismo que tocar la roca del navegador (1: la llamada o el inicio, Alma grande · 2: el chat · 3: captura).
 /// Solo la píldora recibe toques: la página de abajo sigue igual. Con «reducir movimiento», sin viaje ni latido.
 struct AlmaEnIslaVista: View {
@@ -37,13 +37,19 @@ struct AlmaEnIslaVista: View {
 
     @ViewBuilder var body: some View { if modo == .navega { navega } else { deSiempre } }
 
-    /// La isla del navegador: la misma píldora y la misma roca, con el candado al otro lado.
+    /// La isla del navegador: la misma píldora y la misma roca, con la flecha de abrir al otro lado.
     private var navega: some View {
         let dice = !navegando.frase.isEmpty
         let f = AlmaEnIslaReglas.formaNavega(ap, frase: dice), r = AlmaEnIslaReglas.rocaNavega(f, ap)
-        let c = AlmaEnIslaReglas.candadoNavega(f, ap), t = AlmaEnIslaReglas.textoNavega(f, ap), adentro = AlmaEnIslaReglas.fraseAdentro(ap)
-        let z = AlmaEnIslaReglas.toqueNavega(f, ap)
+        let c = AlmaEnIslaReglas.derechaNavega(f, ap), t = AlmaEnIslaReglas.textoNavega(f, ap), adentro = AlmaEnIslaReglas.fraseAdentro(ap)
+        let z = AlmaEnIslaReglas.toqueNavega(f, ap, frase: dice), globo = AlmaEnIslaReglas.globoNavega(ap)
         return ZStack(alignment: .topLeading) {
+            if let g = globo {   // la frase sale de la cámara y vuelve a ella
+                let r = dice ? g.rect : ap.isla.insetBy(dx: 10, dy: 10)
+                RoundedRectangle(cornerRadius: dice ? g.radio : r.height / 2, style: .continuous).fill(Color.black)
+                    .frame(width: r.width, height: r.height)
+                    .position(x: r.midX, y: r.midY)
+            }
             RoundedRectangle(cornerRadius: f.radio, style: .continuous).fill(Color.black)
                 .frame(width: f.rect.width, height: f.rect.height)
                 .position(x: f.rect.midX, y: f.rect.midY)
@@ -52,9 +58,12 @@ struct AlmaEnIslaVista: View {
                 .position(x: r.centro.x, y: r.centro.y)
             Group {
                 if navegando.escucha { Circle().fill(Color.almaCoral).frame(width: AlmaEnIslaReglas.Tam.pulso, height: AlmaEnIslaReglas.Tam.pulso) }
-                else { Image(systemName: navegando.segura ? "lock.fill" : "lock.open").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.white.opacity(0.86)) }
+                else {
+                    Image(systemName: AlmaEnIslaReglas.senalNavega(segura: navegando.segura)).font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(navegando.segura ? Color.white.opacity(0.86) : Color.yellow)
+                }
             }
-            .frame(width: AlmaEnIslaReglas.Navega.candado, height: AlmaEnIslaReglas.Navega.candado)
+            .frame(width: AlmaEnIslaReglas.Navega.senal, height: AlmaEnIslaReglas.Navega.senal)
             .position(x: c.x, y: c.y)
             if dice || adentro {
                 Text(dice ? navegando.frase : titulo)
@@ -71,7 +80,7 @@ struct AlmaEnIslaVista: View {
                 .onTapGesture { alToques(1) }
                 .onLongPressGesture { alToques(3) }   // hablar con Alma de esta página
                 .accessibilityElement()
-                .accessibilityLabel(AlmaEnIslaReglas.etiqueta(.navega, linea: titulo))
+                .accessibilityLabel(AlmaEnIslaReglas.etiqueta(.navega, linea: titulo, segura: navegando.segura))
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { alToques(1) }
                 .accessibilityAction(named: "Hablar con Alma de esta página") { alToques(3) }
@@ -180,5 +189,48 @@ struct IslaSimuladaVista: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onAppear { withAnimation(quieto ? IslaSimuladaVista.suave : IslaSimuladaVista.muelle) { nacio = true } }
+    }
+}
+
+/// Un toque arriba con la página ya arriba abre el campo (AlmaEnIslaReglas.puertaArriba). En la barra de estado, iOS puede no
+/// entregar el toque y avisar solo «subir al inicio», a la única lista que lo acepta: mientras la página está arriba es esta
+/// (no se ve ni se mueve); en cuanto baja, vuelve a ser la página y sube como siempre.
+struct PuertaDeArriba: UIViewRepresentable {
+    let pagina: UIScrollView
+    let enTope: Bool
+    let alTocar: () -> Void
+
+    func makeCoordinator() -> Guia { Guia() }
+    func makeUIView(context: Context) -> Lista {
+        let v = Lista()
+        v.delegate = context.coordinator
+        v.backgroundColor = .clear
+        v.showsVerticalScrollIndicator = false; v.showsHorizontalScrollIndicator = false
+        v.contentInsetAdjustmentBehavior = .never
+        v.isAccessibilityElement = false; v.accessibilityElementsHidden = true
+        return v
+    }
+    func updateUIView(_ v: Lista, context: Context) {
+        let g = context.coordinator
+        if g.pagina !== pagina { g.pagina?.scrollsToTop = true; g.pagina = pagina }
+        g.alTocar = alTocar
+        pagina.scrollsToTop = !enTope
+        v.scrollsToTop = enTope
+    }
+    static func dismantleUIView(_ v: Lista, coordinator g: Guia) { g.pagina?.scrollsToTop = true }
+
+    /// Siempre un punto abajo: iOS solo le pide subir a una lista que puede subir.
+    final class Lista: UIScrollView {
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let alto = CGSize(width: bounds.width, height: bounds.height + 1)
+            if contentSize != alto { contentSize = alto }
+            if contentOffset.y != 1 { contentOffset = CGPoint(x: 0, y: 1) }
+        }
+    }
+    final class Guia: NSObject, UIScrollViewDelegate {
+        weak var pagina: UIScrollView?
+        var alTocar: () -> Void = {}
+        func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool { alTocar(); return false }
     }
 }

@@ -20,7 +20,7 @@ LOCALES = {
     'Alma/Macro.swift': 9,
     'Alma/ManosAlma.swift': 21,
     'Alma/Navegador.swift': 12,
-    'Alma/NavegadorIsla.swift': 4,
+    'Alma/NavegadorIsla.swift': 5,   # la 5.ª: el cuadro de abajo enseña la dirección para reemplazarla
     'Alma/NavegadorVoz.swift': 10,
     'Alma/NotifPush.swift': 2,
     'Alma/PaginaCompleta.swift': 2,
