@@ -62,6 +62,9 @@ const numero = async (p, nombre) => (await linea(p, nombre)).split(' · ')[0];
   revisa(!sin.length, 'los ' + si.length + ' botones sueltos llevan ⚠' + (sin.length ? ': faltan ' + sin : ''));
   const id = await numero(p, 'Save changes'), r = await manos(p, 'tocar', { id });
   revisa(r.necesita_permiso === true && !(await p.evaluate(() => window.toco)), 'sin el sí no se toca y lo dice: ' + r.que);
+  const otro = await manos(p, 'tocar', { id, confirmado: true, que: 'Tocar «Otro»' });
+  revisa(otro.necesita_permiso === true && !(await p.evaluate(() => window.toco)), 'con el sí a un botón que decía otra cosa, no se toca');
+  const mismo = await manos(p, 'tocar', { id, confirmado: true, que: r.que }); revisa(mismo.ok && await p.evaluate(() => window.toco === 1), 'con el sí a ese mismo texto, se toca'); await p.evaluate(() => { window.toco = 0; });
   const s = await manos(p, 'tocar', { id, confirmado: true }); revisa(s.ok && await p.evaluate(() => window.toco === 1), 'con el sí, se toca');
   revisa((await manos(p, 'tocar_texto', { texto: 'actualizar teléfono' })).riesgo === true, 'la Macro tampoco lo toca');
 }

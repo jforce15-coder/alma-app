@@ -115,13 +115,44 @@ if CommandLine.arguments.contains("--guardia") { print("GUARDIA " + P.conGuardia
 // buscadores
 for s in ["google.com", "google.es", "bing.com", "duckduckgo.com", "mail.google.com"] { revisa(!P.prestable(s) && P.presta(hecho: si, quietos: true, sitio: s, ahora: hoy) == nil, s + ": no se presta") }
 revisa(P.prestable("airbnb.com") && !P.prestable(""), "un sitio cualquiera, sí")
-// un sí, un toque
-var g1 = x
-revisa(!g1.gastar(nil) && !g1.gastar("") && g1.gastar("pm1") && !g1.gastar("pm1") && g1.gastar("pm2"), "un sí de Juan vale para un toque; el siguiente pide otro")
-revisa(P.sigue(vista("p1"), g1, ahora: hoy).map { var q = $0; return q.gastar("pm1") } == false, "el latido no lo devuelve")
+// un sí es para su botón y un toque, en cualquier pestaña
+let pag = URL(string: en), pag2 = URL(string: "https://www.airbnb.com/otra")
+var bt = PermisoReglas()
+bt.pidio(numero: "7", pagina: pag, texto: "Tocar «Guardar»")
+revisa(bt.gastar(nil, numero: "7", pagina: pag) == nil && bt.gastar("", numero: "7", pagina: pag) == nil, "sin saber qué sí es, no")
+revisa(bt.gastar("pm1", numero: "8", pagina: pag) == nil, "otro botón: no")
+revisa(bt.gastar("pm1", numero: "7", pagina: pag2) == nil && bt.gastar("pm1", numero: "7", pagina: nil) == nil, "otra página: no")
+bt.pidio(numero: "8", pagina: pag, texto: "Tocar «Borrar»")
+revisa(bt.gastar("pm1", numero: "8", pagina: pag) == nil, "lo que se pide después no hereda el sí de antes")
+revisa(bt.gastar("pm1", numero: "7", pagina: pag) == "Tocar «Guardar»", "su botón: sí, con el texto que debe tener todavía")
+revisa(bt.gastar("pm1", numero: "7", pagina: pag) == nil, "un segundo toque: no")
+bt.noToco("pm1"); revisa(bt.gastar("pm1", numero: "7", pagina: pag) != nil, "si algo tapaba y no se tocó, el sí sigue")
+revisa(bt.gastar("pm2", numero: "8", pagina: pag) == "Tocar «Borrar»", "otro sí, para el otro botón")
+var b2 = PermisoReglas(); b2.pidio(numero: "7", pagina: pag, texto: "Tocar «Guardar»"); b2.olvidar()
+revisa(b2.gastar("pm3", numero: "7", pagina: pag) == nil, "al cambiar de pestaña se olvida")
+var b3 = PermisoReglas(); revisa(b3.gastar("pm4", numero: "7", pagina: pag) == nil, "un sí sin botón que lo pidiera: no")
+b3.pidio(numero: "7", pagina: pag, texto: "Tocar «Borrar»"); revisa(b3.gastar("pm4", numero: "7", pagina: pag) == nil, "ni vale para el que lo pide después")
+// abrir una dirección que hace algo con solo abrirla
+let raiz = "https://www.airbnb.com"
+for u in ["/logout", "/log-out", "/users/sign_out", "/signOut", "/salir", "/cerrar-sesion", "/fotos/9/borrar", "/%62orrar", "/%2562orrar", "/x/eliminar?id=2", "/deleteAccount", "/remove/3", "/reserva/cancelar", "/cancel", "/confirmar", "/confirm?t=1", "/pagar", "/pay", "/checkout", "/enviar", "/send", "/publicar", "/publish", "/a?accion=borrar", "/a?action=DELETE", "/a#/logout"] {
+    revisa(P.delicada(raiz + u) != nil, "pide el sí: " + u)
+    if case .pide = P.paso("abrir", destino: raiz + u, actual: en, x) {} else { revisa(false, "abrir " + u + " no pidió el sí") }
+}
+for u in ["", "/", "/cuenta", "/hosting/listings/12", "/paypal-ayuda", "/salon", "/sender", "/reservas?mes=3", "/cancha", "/payouts"] { revisa(P.delicada(raiz + u) == nil && P.paso("abrir", destino: raiz + u, actual: en, x) == .hacer, "se abre: " + (u.isEmpty ? "la portada" : u)) }
+revisa(P.delicada("https://pagar.es/inicio") == nil, "el nombre del sitio no cuenta")
+let sale = raiz + "/logout"
+var pl = x; pl.pide(sale); let espera1 = pl.pideAbrir
+revisa(P.paso("abrir", destino: sale, actual: en, ahora: hoy, pl) != .hacer, "pedido y sin contestar: no se abre")
+var no1 = pl; no1.juanDijo(false, para: espera1, ahora: hoy); revisa(P.paso("abrir", destino: sale, actual: en, ahora: hoy, no1) != .hacer, "Juan dijo que no: no se abre")
+var tarde = pl; tarde.pide(raiz + "/pagar"); tarde.juanDijo(true, para: espera1, ahora: hoy); revisa(P.paso("abrir", destino: raiz + "/pagar", actual: en, ahora: hoy, tarde) != .hacer, "el sí a una dirección no vale para la que se pidió después")
+pl.juanDijo(true, para: espera1, ahora: hoy)
+revisa(P.paso("abrir", destino: sale, actual: en, ahora: hoy, pl) == .hacer && P.paso("abrir", destino: raiz + "/pagar", actual: en, ahora: hoy, pl) != .hacer, "con el sí, esa y no otra")
+revisa(P.paso("abrir", destino: sale, actual: en, ahora: hoy.addingTimeInterval(P.duraSi), pl) != .hacer, "el sí vence")
+pl.abrio(); revisa(P.paso("abrir", destino: sale, actual: en, ahora: hoy, pl) != .hacer, "y vale una vez")
 // después de un préstamo, el agente mira su pestaña antes de tocar
 for p in ["tocar", "escribir", "bajar", "atras", "adjuntar", "tarjeta"] { revisa(P.trasPrestamo(p) == (false, false), p + " tras un préstamo: primero mira") }
 revisa(P.trasPrestamo("leer") == (true, true) && P.trasPrestamo("abrir") == (true, true) && P.trasPrestamo("enlaces") == (true, false), "mirar o abrir, sí")
+revisa(P.yaMiro(["ok": true]) && !P.yaMiro(["ok": false, "error": "x"]) && !P.yaMiro([:]) && !P.yaMiro(["ok": true, "te_toca": ["motivo": "clave"]]), "si la lectura no salió bien, todavía no ha mirado")
 for p in ["tarjeta", "adjuntar", "descargar", "bandeja", "otra"] { revisa(P.paso(p, destino: nil, actual: en, x) == .no(P.fraseNoAqui), p + ": en la pestaña de Juan, no") }
 
 if fallos > 0 { print("\n\(fallos) fallo(s)"); exit(1) }

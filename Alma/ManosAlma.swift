@@ -947,13 +947,14 @@ final class ManosAlma {
     return { ok: true, que: 'Marqué «' + etiqueta(e) + '» en la pantalla de Juan.', riesgo: riesgo(e) || undefined };
   }
 
-  function tocar(id, confirmado) {
+  /* que: lo que el botón decía cuando pidió el sí; si ya dice otra cosa, se vuelve a pedir. */
+  function tocar(id, confirmado, que) {
     var pv = privada(); if (pv) return pv;
     var e = buscar(id); if (!e) return { error: 'No encuentro ese elemento. Vuelve a leer la página (leer_pagina).' };
     /* Una lista nativa no se toca (abriría el selector del aparato): se elige con escribir, por el texto de la opción. */
     if (e.tagName === 'SELECT') return { ok: false, lista: true, error: 'Es una lista: no se toca. Elige con escribir, con este número y el texto de la opción. Opciones: ' + opciones(e, 220) };
     var r = riesgo(e);
-    if (r && !confirmado) return { necesita_permiso: true, que: r };
+    if (r && (!confirmado || (typeof que === 'string' && tapar(r) !== que))) return { necesita_permiso: true, que: r };
     if (sensible(e) && (e.tagName === 'INPUT')) { /* tocar un campo sensible solo lo enfoca */ }
     if (agente && esArchivos(e)) return { ok: false, error: ARCHIVOS };
     limpiarSenal();
@@ -1333,7 +1334,7 @@ final class ManosAlma {
       if (cmd === 'leer') return res(leer(a.para, a.medir === true));
       if (cmd === 'medir') return res(medir());
       if (cmd === 'senalar') return res(senalar(a.id, a.texto));
-      if (cmd === 'tocar') return res(tocar(a.id, a.confirmado === true));
+      if (cmd === 'tocar') return res(tocar(a.id, a.confirmado === true, a.que));
       if (cmd === 'escribir') return res(escribir(a.id, a.texto, a.enter === true));
       if (cmd === 'bajar') return res(bajar(a.cuanto));
       if (cmd === 'estado') return res(estado());
