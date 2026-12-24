@@ -181,6 +181,10 @@ struct MomentsConsejoIsla: View {
     @ObservedObject var consejo: MomentsConsejo
     /// La Cámara está en Moments, lista, sin grabar y sin nada encima (ni la revisión ni el Modo creador).
     let enMoments: Bool
+    /// La guía dibujada en la imagen: con ella a la vista, Alma calla en la isla (una sola voz a la vez) y sigue mirando.
+    @ObservedObject var guia: GuiaTomaVivo
+    @ObservedObject var movimiento: GuiaMovimientoVivo
+    private var frase: String? { guia.dibujo == nil && !movimiento.seVe ? consejo.frase : nil }
     @Environment(\.accessibilityReduceMotion) private var quieto
 
     var body: some View {
@@ -190,13 +194,13 @@ struct MomentsConsejoIsla: View {
             let ap = AlmaEnIslaReglas.aparato(ancho: g.size.width + m.leading + m.trailing, alto: g.size.height + m.top + m.bottom, arriba: m.top)
             let mira = enMoments && ap != nil
             ZStack {
-                if mira, let ap, let f = consejo.frase {
+                if mira, let ap, let f = frase {
                     AlmaEnIslaVista(modo: .acompana, ap: ap, titulo: f, soloDice: true) { _ in }
                         .transition(quieto ? .opacity : .opacity.combined(with: .scale(scale: 0.86, anchor: .top)))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .animation(quieto ? nil : .spring(response: 0.42, dampingFraction: 0.84), value: consejo.frase)
+            .animation(quieto ? nil : .spring(response: 0.42, dampingFraction: 0.84), value: frase)
             .onChange(of: mira, initial: true) { _, si in consejo.activar(si) }
         }
         .allowsHitTesting(false)

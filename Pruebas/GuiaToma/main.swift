@@ -134,7 +134,7 @@ e = T.seguir(e, lR, ahora: 1.0); revisa(e.tipo == .simetria, "una lectura suelta
 e = T.seguir(e, lR, ahora: 1.5); revisa(e.tipo == .simetria, "ni medio segundo de otro tipo")
 e = T.seguir(e, lR, ahora: 1.75); revisa(e.tipo == .reflejo && cerca(e.eje, 0.6), "el otro gana seguido 0,75 s: cambia")
 e = T.seguir(e, nil, ahora: 2.5); revisa(e.tipo == .reflejo, "sin lectura sigue un rato")
-e = T.seguir(e, nil, ahora: 2.8); revisa(e.tipo == nil && e == T.Estado(), "sin lectura más de 1 s: se va")
+e = T.seguir(e, nil, ahora: 3.3); revisa(e.tipo == nil && e == T.Estado(), "sin lectura más de 1,5 s: se va")
 // Dos orillas que se turnan: la línea no queda en medio de la nada.
 var ec = T.Estado(tipo: .capas, eje: 0.3, capas: [0.3], visto: 10)
 for (k, y) in [0.7, 0.3, 0.7, 0.3].enumerated() { ec = T.seguir(ec, T.Lectura(tipo: .capas, eje: y, fuerza: 0.9, capas: [y]), ahora: 10.25 + 0.25 * Double(k)) }
@@ -285,7 +285,7 @@ revisa(T.deSujeto([MR.Caja(x: 0.4, y: 0.1, ancho: 0.2, alto: 0.7, tipo: .persona
 let luzFuerte = T.Lectura(tipo: .simetria, eje: 0.5, fuerza: 0.95)
 revisa(T.elegir(luzFuerte, tc)?.tipo == .simetria && T.elegir(T.Lectura(tipo: .capas, eje: 0.4, fuerza: 0.7), tc)?.tipo == .tercios, "gana la más fuerte")
 revisa(T.elegir(T.Lectura(tipo: .marco, eje: 0.5, fuerza: 0.8), tc)?.tipo == .tercios, "a igual fuerza, el sujeto (tercios antes que marco)")
-revisa(T.elegir(T.Lectura(tipo: .capas, eje: 0.4, fuerza: 0.5), nil) == nil && T.elegir(nil, nil) == nil, "bajo el umbral, nada")
+revisa(T.elegir(T.Lectura(tipo: .capas, eje: 0.4, fuerza: 0.3), nil) == nil && T.elegir(nil, nil) == nil, "bajo el umbral, nada")
 revisa(T.Tipo.allCases.map(\.orden).sorted() == Array(0 ..< T.Tipo.allCases.count), "cada tipo con su lugar en el desempate")
 
 // 17) La meta no salta entre esquinas, y la flecha 2D.
@@ -313,10 +313,29 @@ let lPP = T.Lectura(tipo: .primerPlano, eje: 0.5, fuerza: 0.85, punto: T.Punto(x
 var eq = T.Estado(tipo: .primerPlano, eje: 0.5, visto: 5, punto: T.Punto(x: 0.5, y: 0.3), caja: T.Rect(x: 0.2, y: 0.1, ancho: 0.6, alto: 0.6))
 eq = T.seguir(eq, T.Lectura(tipo: .primerPlano, eje: 0.5, fuerza: 0.85, punto: T.Punto(x: 0.5, y: 0.3), caja: T.Rect(x: 0.2, y: 0.1, ancho: 0.8, alto: 0.6)), ahora: 5.25)
 revisa(cerca(eq.caja?.ancho ?? 0, 0.7), "la caja del sujeto también se suaviza")
-eq = T.seguir(eq, nil, ahora: 6.5); revisa(eq == T.Estado(), "sin lectura más de 1 s: se va, sin punto ni caja")
+eq = T.seguir(eq, nil, ahora: 6.8); revisa(eq == T.Estado(), "sin lectura más de 1,5 s: se va, sin punto ni caja")
 _ = lPP
 
-// 19) VoiceOver y el tiempo.
+// 19) Que se vea (Juan, 24-dic-2026: «ya no lo veo»): cada composición con su umbral, y la que ya se ve aguanta una floja.
+let pasilloSuave = pasillo(0.33, 0.4).enumerated().map { k, v in 0.5 * v + 0.2 * ruido(k % cp / 4, k / cp / 4, 51) }
+let ls = T.analizar(pasilloSuave, columnas: cp)
+revisa(ls?.tipo == .lineas && (ls?.fuerza ?? 1) < 0.95 && cerca(T.calibrada(0.25), T.umbral) && cerca(T.calibrada(1), 1) && T.calibrada(0.2) < T.umbral, "un pasillo con muebles, más flojo, ahora también guía (\(String(describing: ls)))")
+let floja = T.Lectura(tipo: .simetria, eje: 0.41, fuerza: 0.52)
+revisa(T.elegir(floja, nil) == floja && T.elegir(T.Lectura(tipo: .simetria, eje: 0.41, fuerza: 0.4), nil) == nil, "la floja llega a la calma; la muy floja, no")
+var es = T.Estado()
+for k in 0 ..< 6 { es = T.seguir(es, floja, ahora: 0.25 * Double(k)) }
+revisa(es.tipo == nil, "una floja sola nunca enciende la guía")
+es = T.Estado(tipo: .simetria, eje: 0.4, visto: 0)
+for k in 1 ... 12 { es = T.seguir(es, floja, ahora: 0.25 * Double(k)) }
+revisa(es.tipo == .simetria && cerca(es.eje, 0.41, 0.005), "la que ya se ve aguanta lecturas flojas en su lugar")
+revisa(T.seguir(T.Estado(tipo: .simetria, eje: 0.7, visto: 0), floja, ahora: 2).tipo == nil, "una floja en otro lugar no la sostiene")
+// Un cuadro de 10 bits (dos bytes por punto, el alto segundo) da la misma rejilla que el de 8.
+var diez = [UInt8](repeating: 0, count: 2 * sw * sh)
+for k in 0 ..< sw * sh { diez[2 * k] = UInt8(k % 4 * 64); diez[2 * k + 1] = puerta[k] }
+let r10 = diez.withUnsafeBytes { T.rejilla($0, ancho: sw, alto: sh, fila: 2 * sw) }
+revisa(r10.count == rPuerta.count && zip(r10, rPuerta).reduce(0) { $0 + abs($1.0 - $1.1) } / Double(r10.count) < 0.02, "10 bits: la misma rejilla")
+
+// 20) VoiceOver y el tiempo.
 revisa(T.voz(.lineas, .lista) == "Guía de la toma: líneas guía, lista" && T.voz(.primerPlano, .arriba) == "Guía de la toma: primer plano, inclina arriba", "VoiceOver dice líneas guía y primer plano")
 let conMarco = conPuerta(7, 6)
 let t0 = Date()
