@@ -135,7 +135,10 @@ final class PedidosGuardados {
         if Senal.shared.hayRed { hayRed() }
     }
 
-    private func otraVez(en s: TimeInterval = 0) { preguntado = false; leidos = []; noAntes = Date().addingTimeInterval(s); vigilar() }
+    /// `olvidar` false: hay una pregunta en el aire y lo ya leído en esta vuelta no se vuelve a leer en ella.
+    private func otraVez(en s: TimeInterval = 0, olvidar: Bool = true) {
+        preguntado = false; if olvidar { leidos = [] }; noAntes = Date().addingTimeInterval(s); vigilar()
+    }
 
     private var sinDueno: [R.Pedido] { cargar(); return noEsMio ? [] : R.sinDueno(lista, yo: yo) }
 
@@ -150,17 +153,19 @@ final class PedidosGuardados {
         guard enAviso == nil, !esperaSiONo else { return }
         let ahora = Date()
         if !ajenos.isEmpty, UIApplication.shared.applicationState == .active, !ModoCalle.shared.atendiendo, !enVozLocal() { avisoDeQuien(ajenos); return }
-        guard R.tocaPreguntar(hay: l.count, hayRed: s.hayRed, buenaDesde: s.buenaDesde, preguntado: preguntado, mandando: mandando, noAntes: noAntes, ahora: ahora) else { return }
+        // Los que van saliendo con su sí no se preguntan otra vez (tras la falla de otro, se repetirían).
+        let q = R.porPreguntar(l, ahora: ahora)
+        guard R.tocaPreguntar(hay: q.count, hayRed: s.hayRed, buenaDesde: s.buenaDesde, preguntado: preguntado, mandando: mandando, noAntes: noAntes, ahora: ahora) else { return }
         if enVozLocal() {   // en la llamada: en cuanto haya un silencio
-            let f = preguntar(R.proximaTanda(l), quedan: l.count)
+            let f = preguntar(R.proximaTanda(q), quedan: q.count)
             if preguntarPorVoz?(f) == true { yaPregunte() } else { pregunta = nil; leidos = [] }
             return
         }
-        let f = preguntar(R.proximaTanda(l), quedan: l.count)
+        let f = preguntar(R.proximaTanda(q), quedan: q.count)
         if ModoCalle.shared.preguntarGuardados(f) { yaPregunte(); return }
         pregunta = nil; leidos = []
         guard UIApplication.shared.applicationState == .active, !ModoCalle.shared.atendiendo else { return }
-        aviso(l)
+        aviso(q)
     }
 
     private func yaPregunte() { preguntado = true; preguntadoEn = Date() }
@@ -216,7 +221,7 @@ final class PedidosGuardados {
             case .mandar:
                 guard Senal.shared.hayRed else { return (R.sinSenal, false) }
                 siMandar(p.ids); siDicho = Date()
-                let faltan = l.filter { !leidos.contains($0.id) && !p.ids.contains($0.id) }
+                let faltan = R.porPreguntar(l, leidos: leidos, fuera: p.ids, ahora: Date())
                 if faltan.isEmpty { return (R.voy, false) }
                 return (R.voy + " " + preguntar(R.proximaTanda(faltan), quedan: faltan.count, mas: true), true)
             case .dejar:
@@ -250,8 +255,10 @@ final class PedidosGuardados {
             let borra = a == .borrarGuardados
             if !borra, !Senal.shared.hayRed { return (R.sinSenal, false) }
             guard hablado else { otraVez(); return (R.enLaApp, false) }
+            let q = borra ? l : R.porPreguntar(l, ahora: Date())
+            guard !q.isEmpty else { return (R.van, false) }   // todos ya tienen su sí y van saliendo
             leidos = []; yaPregunte()
-            let tanda = R.proximaTanda(l), f = preguntar(tanda, quedan: l.count)
+            let tanda = R.proximaTanda(q), f = preguntar(tanda, quedan: q.count)
             guard borra else { return (f, true) }
             pregunta?.borrar = true
             return (R.preguntaBorrar(tanda, ahora: Date(), .current), true)
@@ -348,10 +355,13 @@ final class PedidosGuardados {
     private func fallo(_ p: R.Pedido, perdido: Bool = false) {
         enCamino = nil
         if perdido { sinRespuesta += 1 } else { fallaron += 1 }
-        let l = R.soltar(lista, id: p.id).map { x -> R.Pedido in var y = x; if perdido, y.id == p.id, y.intentado == nil { y.intentado = Date() }; return y }
+        let l = R.fallo(lista, id: p.id, perdido: perdido, ahora: Date())
         if !escribir(l) { lista = l }   // en memoria igual: si no, se repetiría sin fin
-        // Se vuelve a preguntar una vez por él, con calma; si falla de nuevo, espera a que se abra la app o vuelva la señal.
-        if trasFallo.insert(p.id).inserted { otraVez(en: 60) }
+        // Se vuelve a preguntar una vez por él, con calma, diciendo que no salió; si falla de nuevo, o falta la sesión, espera a
+        // que se abra la app o vuelva la señal. Con otra pregunta en el aire no se olvida lo ya leído en ella.
+        if let en = R.preguntarTrasFallo(sinSesion: sinSesion, primera: !trasFallo.contains(p.id)) {
+            trasFallo.insert(p.id); otraVez(en: en, olvidar: pregunta == nil)
+        }
     }
 
     private func terminar() {

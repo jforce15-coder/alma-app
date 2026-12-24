@@ -17,6 +17,8 @@ enum PedidosGuardadosReglas {
         var intentado: Date?
         /// La persona dijo que sí a mandarlo.
         var aprobado: Date?
+        /// Salió y el Hub contestó que no quedó (error, sin sesión): se vuelve a preguntar diciendo que no salió.
+        var fallo: Date?
     }
 
     static let maximo = 20, maxTexto = 1500
@@ -45,7 +47,7 @@ enum PedidosGuardadosReglas {
     /// Siguió hablando mientras Alma decía «Lo guardé»: el mismo pedido, con el texto completo (JuntaVozReglas.unir). nil: ya no
     /// está, ya tiene el sí, ya había salido o no cabe; entonces lo nuevo se guarda aparte.
     static func completar(_ l: [Pedido], id: String, texto: String) -> [Pedido]? {
-        guard texto.count <= maxTexto, let i = l.firstIndex(where: { $0.id == id }), l[i].aprobado == nil, l[i].intentado == nil else { return nil }
+        guard texto.count <= maxTexto, let i = l.firstIndex(where: { $0.id == id }), l[i].aprobado == nil, l[i].intentado == nil, l[i].fallo == nil else { return nil }
         var r = l; r[i].texto = texto
         return r
     }
@@ -120,15 +122,50 @@ enum PedidosGuardadosReglas {
     static func proximaTanda(_ l: [Pedido], leidos: Set<String> = []) -> [Pedido] {
         Array(l.filter { !leidos.contains($0.id) }.sorted { $0.cuando < $1.cuando }.prefix(tanda))
     }
+
+    // MARK: - Tras una falla (bordes al confirmar por voz)
+
+    /// Lo que todavía hay que preguntar: sin los que ya tienen un sí vigente (van saliendo; preguntarlos otra vez los
+    /// repetiría), sin los que ya se leyeron en esta vuelta y sin los de la pregunta que se acaba de contestar.
+    static func porPreguntar(_ l: [Pedido], leidos: Set<String> = [], fuera: Set<String> = [], ahora: Date) -> [Pedido] {
+        l.filter { !vigente($0, ahora: ahora) && !leidos.contains($0.id) && !fuera.contains($0.id) }
+    }
+    /// Salió y no quedó: pierde el sí, nunca el pedido. `perdido`: no llegó la respuesta (puede que ya se haya hecho);
+    /// si no, el Hub dijo que no quedó.
+    static func fallo(_ l: [Pedido], id: String, perdido: Bool, ahora: Date) -> [Pedido] {
+        l.map { (x: Pedido) -> Pedido in
+            guard x.id == id else { return x }
+            var y = x; y.aprobado = nil
+            if perdido { if y.intentado == nil { y.intentado = ahora } } else { y.fallo = ahora }
+            return y
+        }
+    }
+    /// En cuántos segundos se vuelve a preguntar tras una falla. nil: no se pregunta por voz. Sin sesión, un sí volvería a
+    /// fallar: se espera a que se abra Alma con la cuenta (`alFrente`). Y una sola vez por pedido (`primera`).
+    static func preguntarTrasFallo(sinSesion: Bool, primera: Bool) -> TimeInterval? {
+        sinSesion || !primera ? nil : 60
+    }
+    /// Lo que se le pega a cada pedido al leerlo: si ya se intentó, que puede estar hecho; si falló, que no salió.
+    private static func estado(_ p: Pedido) -> String {
+        p.intentado != nil ? ", que puede que ya se haya hecho" : p.fallo != nil ? ", que no salió" : ""
+    }
+    private static func otraVez(_ l: [Pedido]) -> Bool { !l.isEmpty && l.allSatisfy { $0.intentado != nil || $0.fallo != nil } }
+
     private static func leer(_ l: [Pedido], ahora: Date, _ cal: Calendar) -> String {
-        l.map { "«" + corto($0.texto) + "»" + (esViejo($0, ahora: ahora) ? ", de " + cuando($0.cuando, ahora: ahora, cal) : "") }.joined(separator: "; ")
+        l.map { "«" + corto($0.texto) + "»" + (esViejo($0, ahora: ahora) ? ", de " + cuando($0.cuando, ahora: ahora, cal) : "") + estado($0) }.joined(separator: "; ")
     }
     /// La pregunta lee cada pedido: el sí vale solo para estos. `quedan`: cuántos hay en total sin preguntar todavía.
-    /// `mas`: es la tanda que sigue a un sí.
+    /// `mas`: es la tanda que sigue a un sí. Tras una falla lo dice: «otra vez», y si no llegó la respuesta, que puede estar hecho.
     static func pregunta(_ l: [Pedido], quedan: Int, mas: Bool = false, ahora: Date, _ cal: Calendar) -> String {
         guard let p = l.first else { return "" }
-        if l.count == 1, quedan <= 1, !mas { return "Guardé un pedido" + (esViejo(p, ahora: ahora) ? " de " + cuando(p.cuando, ahora: ahora, cal) : "") + ": «" + corto(p.texto) + "». ¿Lo mando?" }
-        return (mas ? (quedan == 1 ? "Queda uno." : "Quedan \(quedan).") : "Guardé \(quedan).") + (quedan > l.count ? " Los primeros \(l.count): " : " ") + leer(l, ahora: ahora, cal) + (l.count == 1 ? ". ¿Lo mando?" : ". ¿Los mando?")
+        let de = esViejo(p, ahora: ahora) ? " de " + cuando(p.cuando, ahora: ahora, cal) : ""
+        if l.count == 1, quedan <= 1, !mas {
+            if p.intentado != nil { return "No me llegó la respuesta de tu pedido" + de + ": «" + corto(p.texto) + "». Puede que ya se haya hecho; míralo en el chat. ¿Lo mando otra vez?" }
+            if p.fallo != nil { return "No salió tu pedido" + de + ": «" + corto(p.texto) + "». ¿Lo mando otra vez?" }
+            return "Guardé un pedido" + de + ": «" + corto(p.texto) + "». ¿Lo mando?"
+        }
+        let fin = (l.count == 1 ? ". ¿Lo mando" : ". ¿Los mando") + (otraVez(l) ? " otra vez?" : "?")
+        return (mas ? (quedan == 1 ? "Queda uno." : "Quedan \(quedan).") : "Guardé \(quedan).") + (quedan > l.count ? " Los primeros \(l.count): " : " ") + leer(l, ahora: ahora, cal) + fin
     }
     static func preguntaBorrar(_ l: [Pedido], ahora: Date, _ cal: Calendar) -> String {
         (l.count == 1 ? "Este es el pedido: " : "Son estos \(l.count): ") + leer(l, ahora: ahora, cal) + ". Para borrarlos di: bórralos."
