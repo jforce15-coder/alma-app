@@ -153,6 +153,34 @@ revisa(P.resumen([rs("Uno", .hecho), rs("Dos", .hecho)], fallaron: 0, sesion: fa
 revisa(P.resumen([rs("Uno", .hecho), rs("Escríbele a Rosa", .espera), rs("Tres", .duda)], fallaron: 1, sesion: true) == "Le pasé tus 3 pedidos a Alma. Uno quedó hecho. Esperan tu respuesta en el chat: «Escríbele a Rosa». No sé si quedaron: «Tres». Uno no salió y sigue guardado. Abre Alma con tu cuenta para mandarlos.", "separa los hechos, los que esperan y los que están en duda, y los nombra")
 revisa(P.resumen([], fallaron: 0, sinRespuesta: 1, sesion: false).contains("puede que ya se haya hecho"), "y si no llegó la respuesta, lo dice")
 
+// Bordes al confirmar por voz tras una falla
+let tres = P.aprobar(sueltos, ids: ["a", "b", "c"], ahora: t0)
+let perdido = P.fallo(tres, id: "a", perdido: true, ahora: t0), negado = P.fallo(tres, id: "b", perdido: false, ahora: t0)
+revisa(perdido[0].aprobado == nil && perdido[0].intentado == t0 && perdido[0].fallo == nil && perdido[1].aprobado == t0, "sin respuesta: pierde el sí, queda como intentado, y los demás siguen con el suyo")
+revisa(negado[1].aprobado == nil && negado[1].fallo == t0 && negado[1].intentado == nil && negado.count == 3, "el Hub dijo que no: pierde el sí, queda como que no salió, y no se borra")
+var antes = ped("a"); antes.intentado = hace(600)
+revisa(P.fallo([antes], id: "a", perdido: true, ahora: t0)[0].intentado == hace(600), "un intentado guarda la primera vez que salió")
+revisa(P.porPreguntar(perdido, ahora: t0).map { $0.id } == ["a"], "tras la falla de uno, no se pregunta otra vez por los que van saliendo con su sí")
+revisa(P.porPreguntar(perdido, ahora: t0.addingTimeInterval(121)).map { $0.id } == ["a", "b", "c"], "si su sí ya venció, sí se preguntan")
+revisa(P.porPreguntar(cinco, leidos: ["p1", "p2", "p3"], fuera: ["p4"], ahora: t0).map { $0.id } == ["p5"], "ni lo ya leído en esta vuelta ni lo que se acaba de contestar")
+revisa(P.porPreguntar([], ahora: t0).isEmpty, "sin nada, nada")
+var fa = ped("a"); fa.fallo = t0
+var pe = ped("b", "Recuérdame llamar", hace(86400)); pe.intentado = t0
+revisa(P.pregunta([fa], quedan: 1, ahora: t0, cal) == "No salió tu pedido: «Anota jabón». ¿Lo mando otra vez?", "si no salió, lo dice y pregunta si otra vez")
+revisa(P.pregunta([pe], quedan: 1, ahora: t0, cal) == "No me llegó la respuesta de tu pedido de ayer a las 14:05: «Recuérdame llamar». Puede que ya se haya hecho; míralo en el chat. ¿Lo mando otra vez?", "si no llegó la respuesta, avisa que puede estar hecho antes del sí")
+revisa(P.pregunta([fa, pe], quedan: 2, ahora: t0, cal) == "Guardé 2. «Anota jabón», que no salió; «Recuérdame llamar», de ayer a las 14:05, que puede que ya se haya hecho. ¿Los mando otra vez?", "con varios, cada uno dice cómo quedó")
+revisa(P.pregunta([fa, ped("c", "Nuevo")], quedan: 2, ahora: t0, cal).hasSuffix("«Nuevo». ¿Los mando?"), "si se mezclan con uno nuevo, no dice «otra vez»")
+revisa(P.pregunta([fa], quedan: 1, mas: true, ahora: t0, cal) == "Queda uno. «Anota jabón», que no salió. ¿Lo mando otra vez?", "en la tanda que sigue, también")
+revisa(P.preguntaBorrar([pe], ahora: t0, cal).contains("que puede que ya se haya hecho"), "antes de borrar, también")
+revisa(P.preguntarTrasFallo(sinSesion: false, primera: true) == 60, "tras una falla se vuelve a preguntar una vez, con calma")
+revisa(P.preguntarTrasFallo(sinSesion: true, primera: true) == nil, "sin sesión no se pregunta por voz: un sí volvería a fallar; se espera a abrir Alma")
+revisa(P.preguntarTrasFallo(sinSesion: false, primera: false) == nil, "si ya se volvió a preguntar por ese, no otra vez")
+revisa(P.completar([fa], id: "a", texto: "Anota jabón y sal") == nil && P.completar([ped("a")], id: "a", texto: "Anota jabón y sal")?[0].texto == "Anota jabón y sal", "lo que ya falló no se completa con lo nuevo")
+let copiaFallo = try? JSONDecoder().decode([P.Pedido].self, from: JSONEncoder().encode([fa]))
+revisa(copiaFallo == [fa], "que no salió se guarda y se lee igual")
+let deAntes = try? JSONDecoder().decode([P.Pedido].self, from: Data(#"[{"id":"a","texto":"x","cuando":0,"de":""}]"#.utf8))
+revisa(deAntes?.first?.fallo == nil && deAntes?.count == 1, "lo guardado por la app de antes se sigue leyendo")
+
 // Se guarda y se lee igual
 let copia = try? JSONDecoder().decode([P.Pedido].self, from: JSONEncoder().encode([ya]))
 revisa(copia == [ya], "guardar y leer da lo mismo")
