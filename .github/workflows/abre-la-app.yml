@@ -1,0 +1,23 @@
+# Alma abre: la compila como la que va a TestFlight y la abre en un iPhone simulado (.github/abre-la-app.sh). Va aparte de
+# TestFlight para correr a la vez y no alargarlo.
+name: Abre la app
+on:
+  pull_request:
+    paths: ['Alma/**', 'Clubs/**', 'IslaAlma/**', 'project.yml', '.github/abre-la-app.sh', '.github/workflows/abre-la-app.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: abre-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  abre:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compilar y abrir
+        run: bash .github/abre-la-app.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: abre, path: abre.png, if-no-files-found: ignore, retention-days: 3 }
