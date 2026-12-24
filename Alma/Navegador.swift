@@ -27,6 +27,8 @@ final class Navegador: NSObject, ObservableObject {
         /// Cuándo se dejó de ver, si su página salió de un formulario enviado y si se escribió en un marco de adentro.
         fileprivate var vista = Date()
         fileprivate var envio = DormirReglas.Envio()
+        /// Si salió de un formulario, también por GET (para «Volver aquí»; no decide si se duerme).
+        fileprivate var formulario = PasosPedidoReglas.Formulario()
         /// Despertar no se pudo: espera a que Juan la abra otra vez.
         fileprivate var fallo = false
         /// Para medir cuánto tarda en abrir o en despertar (solo en el registro del aparato).
@@ -230,6 +232,11 @@ final class Navegador: NSObject, ObservableObject {
         guard let p = pestanas.dropFirst().first(where: { $0.web === w }) else { return }
         ponerScripts(w, navegar: true, sesion: p.sesionPorDevolver)
     }
+    /// ¿A la página de esta pestaña se llegó enviando un formulario? Sin saberlo, sí (DormirReglas.Envio).
+    func llegoConEnvio(_ w: WKWebView) -> Bool {
+        guard let p = pestanas.first(where: { $0.web === w }) else { return true }
+        return p.envio.pagina || p.envio.pendiente == true || p.formulario.enviado
+    }
     /// ¿Esta pestaña se puede prestar a Los 4? La que se ve, de navegar, en una página segura de fuera que no es un buscador y sin pausa de privacidad.
     func sePresta(_ w: WKWebView) -> Bool {
         w === web && privada == nil && Los4AyudaReglas.disponible(url: w.url?.absoluteString ?? "")
@@ -338,6 +345,7 @@ final class Navegador: NSObject, ObservableObject {
         if ultimaDeNavegar == p.id { ultimaDeNavegar = nil }
         fotos[p.id] = nil
         if let w = p.web, SesionesAgentes.shared.esPrestada(w) { SesionesAgentes.shared.terminarPrestamo() }
+        if let w = p.web, PasosPedido.shared.en(w) { PasosPedido.shared.quitar() }
         p.web?.stopLoading()
         p.web?.configuration.userContentController.removeAllScriptMessageHandlers()
         p.web = nil
@@ -366,7 +374,7 @@ final class Navegador: NSObject, ObservableObject {
     /// La página entró: ya no hace falta lo guardado y se sabe si salió de un envío.
     private func entro(_ p: Pestana, _ w: WKWebView) {
         guard let u = w.url, u.absoluteString != "about:blank" else { return }
-        p.envio.entra(); p.escribioEnMarco = false; p.fallo = false
+        p.envio.entra(); p.formulario.entra(); p.escribioEnMarco = false; p.fallo = false
         if p.dormida != nil { objectWillChange.send(); p.dormida = nil; if w === web { direccion = direccionDe(w) } }
         if p.sesionPorDevolver != nil { p.sesionPorDevolver = nil; ponerScripts(w, navegar: true) }
         if let a = p.arranque { p.arranque?.entro = Date().timeIntervalSince(a.t) }
@@ -378,7 +386,7 @@ final class Navegador: NSObject, ObservableObject {
         let e = error as NSError
         DispatchQueue.main.async { [weak self, weak w] in
             guard let self, let w, !w.isLoading, let p = self.pestanas.first(where: { $0.web === w }) else { return }
-            p.envio.descarta(); p.arranque = nil
+            p.envio.descarta(); p.formulario.descarta(); p.arranque = nil
             guard p.dormida != nil else { Bloqueo.shared.aplicar(en: w, hacia: w.url?.host); return }
             p.fallo = true
             guard w === self.web else { p.web = nil; self.soltar(w); return }
@@ -1237,6 +1245,7 @@ extension Navegador: WKNavigationDelegate {
     private func alSalirHacia(_ a: WKNavigationAction, _ w: WKWebView) {
         guard let u = a.request.url, let s = u.scheme?.lowercased(), s == "http" || s == "https" else { return }
         Bloqueo.shared.aplicar(en: w, hacia: u.host)
+        pestanas.first { $0.web === w }?.formulario.sale(enviado: [.formSubmitted, .formResubmitted, .backForward].contains(a.navigationType), recarga: a.navigationType == .reload, desde: w.url, hacia: u)
         pestanas.first { $0.web === w }?.envio.sale(metodo: a.request.httpMethod, reenvio: a.navigationType == .formResubmitted, desde: w.url, hacia: u)
     }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
