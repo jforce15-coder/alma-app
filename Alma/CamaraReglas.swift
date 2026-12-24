@@ -59,6 +59,8 @@ enum CamaraReglas {
         var medida: MedidaLuz? = nil
         /// La grabación original, recortada alrededor del Moment, con todos sus cuadros. nil si no cupo o en las de antes.
         var base: Base? = nil
+        /// El RAW de la foto (mismo rollo), si se tomó en ese formato: para compartirlo y editarlo a fondo.
+        var raw: String? = nil
     }
 
     /// La grabación base de un Moment: su archivo dentro del rollo, tal como salió de la cámara, y con qué se grabó.

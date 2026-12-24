@@ -116,6 +116,7 @@ final class RollosCamara: ObservableObject {
         r.tomas.removeAll { $0.id == tomaId }
         try? FileManager.default.removeItem(at: Self.archivo(r, t.archivo))
         if let b = t.base { try? FileManager.default.removeItem(at: Self.archivo(r, b.archivo)) }
+        if let raw = t.raw { try? FileManager.default.removeItem(at: Self.archivo(r, raw)) }
         guardar(r)
     }
 
@@ -188,6 +189,19 @@ final class RollosCamara: ObservableObject {
         guard rollo(rolloId) != nil else { try? FileManager.default.removeItem(at: destino); return nil }
         cambiar(rolloId) { $0.tomas.append(toma) }
         return toma
+    }
+
+    /// El RAW de una foto recién agregada queda a su lado, en el rollo.
+    func guardarRaw(_ origen: URL, _ rolloId: UUID, _ tomaId: UUID) {
+        let nombre = "raw-" + tomaId.uuidString + ".dng"
+        guard let r = rollo(rolloId), r.tomas.contains(where: { $0.id == tomaId }),
+              (try? FileManager.default.moveItem(at: origen, to: Self.archivo(r, nombre))) != nil else {
+            try? FileManager.default.removeItem(at: origen)
+            return
+        }
+        cambiar(rolloId) { r in
+            if let i = r.tomas.firstIndex(where: { $0.id == tomaId }) { r.tomas[i].raw = nombre }
+        }
     }
 
     /// El Moment recién agregado se guardó sin color encima: queda su luz medida y, si cupo, su grabación base al lado.

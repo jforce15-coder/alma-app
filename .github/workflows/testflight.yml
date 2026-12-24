@@ -2372,6 +2372,20 @@ jobs:
           xcrun swiftc Alma/CapturaReglas.swift Alma/MomentsReglas.swift Pruebas/Captura/main.swift -o /tmp/captura
           /tmp/captura
 
+      # Controles profesionales de la Cámara (Juan, 24-dic-2026, registro pjmy1fj8ge494: eligió C · Imagen): en Foto y Video la
+      # imagen es el control; todo abre en automático y en Moments la exposición sigue siendo del motor del lento.
+      - name: Probar los controles profesionales de la Cámara
+        if: env.SUBIR != 'true'
+        run: |
+          # Una sola sesión de cámara (la de CamaraEnVivo), sin red ni micrófono.
+          if grep -nE 'AVCaptureSession\(|URLSession|https?://|AVAudioSession|for: \.audio' Alma/ControlesPro.swift Alma/ControlesProReglas.swift; then echo "::error file=Alma/ControlesPro.swift::Los controles no abren otra cámara, ni la red, ni el micrófono: la sesión vive en Alma/CamaraEnVivo.swift."; exit 1; fi
+          # En Moments no se toca la obturación ni el ISO (los manda MomentoImagenReglas), y AUTO y la tira están en las dos formas.
+          grep -q 'if tipo != .moments { exposicion(' Alma/ControlesPro.swift && grep -q 'guard tipo != .moments, (m\[.obt\] == nil) != (m\[.iso\] == nil)' Alma/ControlesPro.swift \
+            && grep -q 'if camara.tipo != .moments { imagenEsElControl(' Alma/CamaraEnVivo.swift && grep -q 'accessibilityAdjustableAction' Alma/ControlesPro.swift \
+            || { echo "::error file=Alma/ControlesPro.swift::En Moments la exposición es del motor del lento; en Foto y Video la imagen es el control y cada uno se ajusta con VoiceOver (ControlesProReglas)."; exit 1; }
+          xcrun swiftc Alma/CamaraReglas.swift Alma/CapturaReglas.swift Alma/MomentsReglas.swift Alma/ControlesProReglas.swift Pruebas/ControlesPro/main.swift -o /tmp/controlespro
+          /tmp/controlespro
+
       # La Cámara de Alma, rebanada 2 «cámara en vivo con Moments» (Juan, 13-dic-2026, banco «Cámara de Alma»): Foto · Video ·
       # Moments en palabras arriba; en vertical B · Perillas al pulgar y en horizontal A · Placa clásica; zoom deslizando el dedo
       # (×0,5 · ×1 · ×2; en Moments hasta ×3); un Moment graba 5 s a la mayor velocidad de cuadros y se ve y se guarda solo el tramo en
