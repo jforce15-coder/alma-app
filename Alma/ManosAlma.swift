@@ -719,7 +719,7 @@ final class ManosAlma {
   }
   function preguntaAlgo(x) { var t = textoDe(x, null); return /\?/.test(t) && !!delicado(t); }
   /* Lo que solo cierra, con la palabra exacta. En la pestaña de un agente, también lo que vuelve o dice que no. */
-  var CIERRA = /^(?:cerrar|close)$/, VUELVE = /^(?:volver|regresar|atras|(?:go )?back|not now|ahora no)$/, NIEGA = /^(?:no(?: (?:gracias|thanks|thank you|volver|cancelar|cancel))?|cancelar|cancela|cancel)$/;
+  var SOLO_X = /^\s*[x×✕✖✗╳]\s*$/i, CIERRA = /^(?:cerrar|close)$/, VUELVE = /^(?:volver|regresar|atras|(?:go )?back|not now|ahora no)$/, NIEGA = /^(?:no(?: (?:gracias|thanks|thank you|volver|cancelar|cancel))?|cancelar|cancela|cancel)$/;
   var GRAVE = /\b(?:est[ae]s? segur[oa]s?|are you sure|deshacer|undone|undo|permanentemente|permanently|irreversible)\b/, RESPONDE = new RegExp('^(?:' + DELICADO.responde + ')\\b');
   /* Lo que pregunta un texto, si es algo delicado: esa frase (primero la de dinero). */
   function delicado(t) {
@@ -734,19 +734,46 @@ final class ManosAlma {
   var AVISO_COOKIES = /\b(?:usa|usamos|utiliza|utilizamos|uso de|use|uses|using|politica de|aceptar|acepta|acepto|accept|gestionar|manage) (?:\w+ ){0,3}cookies\b|\bcookies (?:policy|settings|preferences|propias|de terceros|necesarias|esenciales|tecnicas)\b/;
   function galletas(e) {
     var n = nombres(e).concat(dibujos(e)); if (!n.length || !n.every(function (x) { return /^(?:rechazar|reject|decline)(?: (?:todo|todas?|todos|all|las|los|the|cookies|opcionales|optional))*$/.test(voces(x)); })) return false;
-    var f = ventana(e) || filaDe(e, [e]), t = f ? textoDe(f, e) : ''; return AVISO_COOKIES.test(voces(t)) && !COSA.test(voces(t)) && !delicado(t);
+    var f = ventana(e) || filaDe(e, [e]), t = f ? textoDe(f, e) : ''; return AVISO_COOKIES.test(voces(t)) && !COSA.test(voces(t)) && !delicado(t) &&
+      (!prestada || n.every(function (x) { return /\bcookies\b/.test(voces(x)); }) || soloCookies(f));
   }
-  /* Un botón de una ventana, o un «Sí, claro» junto a su pregunta. En la pestaña prestada el agente solo cierra la ventana; lo
+  /* Las frases de siempre de un aviso de cookies: hablan de uno de estos temas y no traen ninguna palabra de fuera de la lista. */
+  var TEMA_AVISO = /\b(?:preferencias?|preferences?|consentimiento|consent|experiencia|experience|trafico|traffic|analisis|analiticas?|analytics|publicidad|advertising|socios|partners|privacidad|privacy|al (?:continuar|hacer clic|pulsar|aceptar)|by (?:clicking|continuing|accepting))\b/;
+  var FRASE_AVISO = new RegExp('^(?:(?:(?:nuestros|our) (?:\\d+ )?(?:socios|partners)|' +
+    'privacidad|politica|valoramos|respetamos|importa|privacy|policy|value|respect|preferencias?|consentimiento|experiencia|trafico|analisis|analiticas?|publicidad|anuncios|personalizad[oa]s?|contenidos?|navegacion|sitio|web|pagina|uso|momento|clic|terceros|' +
+    'al|continuar|continuas|navegando|hacer|pulsar|aceptar|aceptas|rechazar|rechazarlas|aceptarlas|cambiar|cambiarlas|modificar|gestionar|configurar|retirar|personalizar|mejorar|analizar|medir|mostrar|mostrarte|ofrecer|ofrecerte|recordar|usar|usamos|utilizamos|ayudan?|puedes|puede|das|nos|' +
+    'tus?|sus?|nuestr[oa]s?|el|la|los|las|lo|un|una|de|del|en|con|para|por|y|o|e|que|a|cualquier|todo|todas?|este|esta|mas|mejor|tambien|cuando|quieras|' +
+    'preferences?|consent|experience|traffic|analytics|advertising|ads|personali[sz]ed?|content|browsing|site|website|use|time|settings|third|party|parties|' +
+    'by|clicking|continuing|accepting|accept|reject|agree|continue|browse|change|manage|update|customi[sz]e|improve|enhance|analy[sz]e|measure|show|provide|offer|remember|help|helps|you|we|us|can|may|' +
+    'your|our|the|this|these|they|them|it|an?|of|in|on|with|for|to|and|or|that|at|any|all|more|better|also|how|is|are)(?: |$))+$');
+  /* Todo lo que dice, título y cada frase, nombra las cookies o es de las de siempre en esos avisos. */
+  function soloCookies(f) {
+    var w = document.createTreeWalker(f, NodeFilter.SHOW_TEXT), b = new Map(), n, x;
+    while ((n = w.nextNode())) {
+      x = n.parentElement; if (!limpio(n.nodeValue) || !visible(x) || (x.closest(CONTROL) && f.contains(x.closest(CONTROL)))) continue;
+      while (x !== f && /^inline/.test(getComputedStyle(x).display)) x = x.parentElement;
+      b.set(x, (b.get(x) || '') + n.nodeValue);
+    }
+    return Array.from(b.values()).concat(f.getAttribute('aria-label') || [], dibujos(f)).every(function (t) { return t.split(/[.?!]+/).every(function (y) { y = voces(y); return !y || /\bcookies\b/.test(y) || (TEMA_AVISO.test(y) && FRASE_AVISO.test(y)); }); });
+  }
+  /* ¿Hay en la ventana otro botón que cierra, vuelve o dice que no? Entonces no se sabe cuál es solo cerrar. */
+  function otroCierra(v, e) {
+    return lista(SEL).concat(tarjetas(true)).some(function (o) {
+      return o !== e && v.contains(o) && !o.contains(e) && !e.contains(o) && nombres(o).concat(dibujos(o)).some(function (x) { var y = voces(x); return SOLO_X.test(x) || CIERRA.test(y) || VUELVE.test(y) || NIEGA.test(y); });
+    });
+  }
+  /* Un botón de una ventana, o un «Sí, claro» junto a su pregunta. En la pestaña prestada el agente solo cierra la ventana, si
+     un solo botón la cierra; lo
      demás es de Juan, diga lo que diga. En la de un agente piden su sí los de una que pregunta algo delicado, y el «No» o el
      «Cancelar» de una que habla de una reserva, un plan o un pedido, si no es el de un formulario. */
   function confirma(e) {
     var campo = e.isContentEditable || (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) && rol(e) !== 'botón'), n = nombres(e).concat(dibujos(e)), v = ventana(e);
     if (campo && !(v && prestada && /^(checkbox|radio)$/.test(e.type))) return '';
-    var son = function (re) { return n.length && n.every(function (x) { return /^\s*[x×✕✖✗╳]\s*$/i.test(x) || re.test(voces(x)); }); };
+    var son = function (re) { return n.length && n.every(function (x) { return SOLO_X.test(x) || re.test(voces(x)); }); };
     var f = v || (n.some(function (x) { return RESPONDE.test(voces(x)); }) ? filaDe(e, [e]) : null); if (!f) return '';
     var t = (f.getAttribute('aria-label') || '') + '. ' + textoDe(f, e), d = delicado(t), y = voces(t);
     if (v) {
-      if (galletas(e) || (son(CIERRA) && !/\b(?:cerrar|close)\b/.test(y))) return '';
+      if (galletas(e) || (son(CIERRA) && !/\b(?:cerrar|close)\b/.test(y) && !(prestada && otroCierra(v, e)))) return '';
       if (prestada) return 'Tocar ' + nombrado(e);
       if (son(VUELVE)) return '';
       if (son(NIEGA)) return COSA.test(y) && !(son(/^cancel/) && deFormulario(v)) ? 'Tocar ' + nombrado(e) + ' (en «' + limpio(t.replace(/^[. ]+/, ''), 90) + '»)' : '';

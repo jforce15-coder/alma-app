@@ -156,7 +156,7 @@ const numero = async (p, nombre) => (await linea(p, nombre)).split(' · ')[0];
     }
     for (const b of NO) for (const a of [P, A]) { const x = await toca(V('¿Eliminar a Ana?', b, at), b, a); const libre = a === A || CIERRA.includes(b); if (libre ? !x.ok || !x.n : !x.te_toca || x.n) mal.push(['cerrar', at, b, a, x]); }
   }
-  for (const [q, b, a] of [['Usamos cookies. Acepta o rechaza', 'Rechazar todas', P], ['Usamos cookies. Acepta o rechaza', 'Entendido', A], ['Elige una fecha', '24', A], ['Novedades de la semana', 'Entendido', A]]) { const x = await toca(V(q, b), b, a); if (!x.ok) mal.push(['de más', q, b, x]); }
+  for (const [q, b, a] of [['Usamos cookies', 'Rechazar todas', P], ['Usamos cookies. Acepta o rechaza', 'Entendido', A], ['Elige una fecha', '24', A], ['Novedades de la semana', 'Entendido', A]]) { const x = await toca(V(q, b), b, a); if (!x.ok) mal.push(['de más', q, b, x]); }
   revisa(!mal.length, 'en una ventana: en la prestada solo se cierra; en la de un agente, lo delicado pide su sí ' + JSON.stringify(mal));
   revisa((await toca('<div>Usamos cookies. <button>Rechazar todas</button></div>', 'Rechazar', P)).ok && (await toca(V('Tu solicitud de reserva. Usamos cookies', 'Rechazar'), 'Rechazar', P)).te_toca, 'rechazar las cookies es del agente; rechazar una reserva, no');
   revisa((await toca(V('¿Cerrar sesión?', 'Cerrar'), 'Cerrar', P)).te_toca && /«¿?Pagar 20 €/.test((await toca(V('¿Pagar 20 €?', 'Sí'), 'Sí', A)).que), 'cerrar una sesión no es cerrar la ventana, y la pregunta dice lo que se contesta');
@@ -164,7 +164,43 @@ const numero = async (p, nombre) => (await linea(p, nombre)).split(' · ')[0];
   { const malos = [], v = async (q, bs, b, a, pide, at) => { const x = await toca(V(q, bs.join('</button><button>'), at), b, a); if (pide ? x.ok || x.n || !(x.te_toca || x.necesita_permiso) : !x.ok) malos.push([q, b, a, x]); };
     for (const a of [P, A]) for (const [q, b] of [['¿Quieres seguir con tu plan?', 'No'], ['Do you want to keep your subscription?', 'No thanks'], ['¿Conservar la reserva de Ana?', 'No'], ['¿Cancelar la reserva de Ana?', 'Cancelar'], ['Reserva de Ana', 'Cancelar'], ['Booking details', 'Cancel'], ['Tu pedido', 'Cancelar']]) await v(q, [b, 'Cerrar'], b, a, true);
     for (const b of ['No', 'Volver', 'Cerrar sesión', 'Cerrar cuenta', 'Cerrar reserva', 'Cerrar ventana']) await v('¿Seguir conectado?', [b, 'Sí'], b, P, true);
-    for (const a of [P, A]) for (const b of ['Cerrar', '×', 'Close']) await v('Reserva de Ana', ['Cancelar', b], b, a, false);
+    for (const b of ['Cerrar', '×', 'Close']) { for (const a of [P, A]) await v('Reserva de Ana', ['Modificar', b], b, a, false); await v('Reserva de Ana', ['Cancelar', b], b, A, false); }
+    for (const [q, bs, b] of [['Anuncio de Ana', ['Cerrar', 'Volver'], 'Cerrar'], ['Fotos de Ana', ['×', 'Cerrar'], '×'], ['Fotos de Ana', ['×', 'Cerrar'], 'Cerrar'], ['Invitados: Ana', ['×', '✕'], '×'], ['Reserva de Ana', ['Cancelar', 'Cerrar'], 'Cerrar'], ['Fotos de Ana <a href="#">Back</a>', ['Close'], 'Close'], ['Caso 12</h2><p>Quieres cerrar el caso de Ana</p><h2>', ['Cerrar'], 'Cerrar'], ['Close your account?', ['Close', 'Back'], 'Close']]) await v(q, bs, b, P, true);
+    for (const [q, b, pide] of [['Ana quiere quedarse 3 noches</h2><p>Este sitio usa cookies.</p><h2>', 'Rechazar', true], ['Reserva de Ana</h2><p>Usamos cookies.</p><h2>', 'Rechazar', true], ['Mensaje de Ana</h2><p>Llevo cookies para todos</p><h2>', 'Decline', true], ['Usamos cookies. Ana quiere quedarse 3 noches', 'Rechazar todas', true], ['Usamos <b>cookies</b> para mejorar.', 'Rechazar todas', false], ['Tu privacidad</h2><p>Usamos cookies para mejorar.</p><h2>', 'Rechazar todas', false], ['Hola</h2><p>Usamos cookies para mejorar.</p><h2>', 'Rechazar todas', true], ['Hola</h2><p>Usamos cookies para mejorar.</p><h2>', 'Rechazar cookies', false]]) { await v(q, [b, 'Aceptar'], b, P, pide); if (!pide) await v(q, [b, 'Aceptar'], b, A, false); }
+    for (const [q, b] of [
+      ['Usamos cookies propias y de terceros para analizar el tráfico. Puedes cambiar tus preferencias en cualquier momento.', 'Rechazar todas'],
+      ['Usamos cookies. Al continuar, aceptas su uso.', 'Rechazar'],
+      ['Utilizamos cookies. Nos ayudan a mejorar tu experiencia y a mostrarte publicidad personalizada.', 'Rechazar todo'],
+      ['Valoramos tu privacidad</h2><p>Usamos cookies. Con tu consentimiento, nuestros 842 socios pueden usar cookies. Puedes retirar tu consentimiento cuando quieras.</p><h2>', 'Rechazar todas'],
+      ['Este sitio usa cookies. Analizar el tráfico nos ayuda a mejorar la web.', 'Rechazar opcionales'],
+      ['We use cookies to improve your experience. By clicking Accept, you agree to our use of them.', 'Reject all'],
+      ['We use cookies. We and our 120 partners measure ads and content. You can change your preferences at any time.', 'Decline'],
+      ['Your privacy</h2><p>This site uses cookies. By continuing to browse, you consent to our use of them.</p><h2>', 'Decline all'],
+      ['We use cookies. They help us analyze traffic. You can manage your consent at any time.', 'Reject all'],
+      ['We value your privacy</h2><p>We use cookies to show personalized ads.</p><h2>', 'Reject all'],
+      ['Tus preferencias de publicidad</h2><p>Usamos cookies. Puedes cambiar tus preferencias.</p><h2>', 'Rechazar'],
+      ['Consentimiento</h2><p>Usamos cookies. Puedes retirar tu consentimiento.</p><h2>', 'Rechazar'],
+    ]) await v(q, [b, 'Aceptar'], b, P, false);
+    for (const [q, b] of [
+      ['Usamos cookies. Ana cambió sus preferencias.', 'Rechazar'],
+      ['Usamos cookies. Al continuar, aceptas a Ana en tu casa.', 'Rechazar todas'],
+      ['Usamos cookies. Puedes cambiar tus preferencias de pago en cualquier momento.', 'Rechazar todas'],
+      ['Usamos cookies. Una experiencia para 4 personas con Ana.', 'Rechazar'],
+      ['Usamos cookies. Dos socios quieren entrar a tu grupo.', 'Rechazar todos'],
+      ['Usamos cookies. Puedes rechazar a los socios.', 'Rechazar todos'],
+      ['We use cookies. By clicking Accept, you agree to the new monthly price.', 'Reject all'],
+      ['We use cookies. By continuing, you upgrade your plan.', 'Decline'],
+      ['We use cookies. Ana wants to share an experience with you.', 'Decline'],
+      ['Usamos cookies. Puedes aceptar o rechazar.', 'Rechazar'],
+      ['Anuncios</h2><p>Usamos cookies.</p><h2>', 'Rechazar todos'],
+      ['Tus anuncios</h2><p>Este sitio usa cookies.</p><h2>', 'Rechazar todos'],
+      ['Your ads</h2><p>We use cookies.</p><h2>', 'Decline'],
+      ['Privacidad</h2><p>Ana pide ver tu dirección según la política de privacidad. Usamos cookies.</p><h2>', 'Rechazar'],
+      ['Preferencias de tu cuenta</h2><p>Usamos cookies.</p><h2>', 'Rechazar todas'],
+      ['Experiencias</h2><p>Este sitio usa cookies.</p><h2>', 'Rechazar'],
+      ['Socios</h2><p>Este sitio usa cookies.</p><h2>', 'Rechazar todos'],
+      ['Consentimiento de datos</h2><p>Usamos cookies.</p><h2>', 'Rechazar'],
+    ]) await v(q, [b, 'Aceptar'], b, P, true);
     await v('Nota de la reserva <input name="nota">', ['Guardar', 'Cancelar'], 'Cancelar', A, false); await v('Nota de la reserva <input name="nota">', ['Guardar', 'Cancelar'], 'Cancelar', P, true);
     await v('Reserva de Ana <input type="checkbox" aria-label="Entiendo">', ['Cerrar'], 'Entiendo', P, true);
     for (const [q, b] of [['Tienda de cookies. Mensajes pendientes', 'Rechazar todos'], ['Tu oferta de cookies artesanas por 40', 'Decline']]) await v(q, [b], b, P, true);
