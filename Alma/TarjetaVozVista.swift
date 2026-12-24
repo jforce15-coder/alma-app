@@ -43,7 +43,8 @@ struct TarjetaVozVista: View {
                     .font(.custom("Montserrat", size: 10).weight(.semibold)).foregroundStyle(gris).lineLimit(1)
             }
             if t.tipo == "apartamento", let u = URL(string: t.foto), !t.foto.isEmpty {
-                AsyncImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { Color.almaFondo }
+                // La foto borrosa (Hub Decisión 195): la copia de la última vez ya, y la de verdad encima con un fundido.
+                FotoFundida(url: t.foto).id(t.foto)
                     .frame(height: 92).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .accessibilityLabel("Foto de " + t.titulo)
             }

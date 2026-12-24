@@ -1627,6 +1627,17 @@ jobs:
             echo "::error::En la isla (IslaAlma) la roca va con RocaAlma(diametro:…, fija: true): las Actividades en vivo no corren bucles propios."; exit 1
           fi
 
+      # La foto borrosa (Juan, 24-dic-2026; Hub Decisión 195): una foto de la app nunca sale de un hueco. La copia diminuta de
+      # la última vez se pinta ya y la de verdad encima con un fundido; una sola puerta (FotoFundida), no un AsyncImage con un
+      # cuadro de color en la foto del apartamento de la Tarjeta de voz (la del huésped no se guarda en el aparato).
+      - name: Probar Foto fundida
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/FotoFundidaReglas.swift Pruebas/FotoFundida/main.swift -o /tmp/foto-fundida
+          /tmp/foto-fundida
+          grep -q 'FotoFundida(url: t.foto)' Alma/TarjetaVozVista.swift && ! grep -q 'placeholder: { Color.almaFondo }' Alma/TarjetaVozVista.swift || { echo "::error file=Alma/TarjetaVozVista.swift::La foto de la tarjeta va con FotoFundida (la borrosa de la última vez y la de verdad encima), no con AsyncImage y un cuadro de color (Hub Decisión 195)."; exit 1; }
+          grep -q 'cachesDirectory' Alma/FotoFundida.swift || { echo "::error file=Alma/FotoFundida.swift::Las copias diminutas van en Caches (no en el respaldo)."; exit 1; }
+
       # Progreso de cada pedido (Juan, 17-dic-2026; Hub Decisión 100): la línea de tiempo con Los 4 como puntos (Coordinador
       # recibe, analiza y te pregunta · Buscador construye · Revisor prueba y repara · Navegador une y lo lleva a tu app) y
       # Fijar en la Isla, con la rotación entre los fijados y el completado que se quita solo a la hora. La etapa la calcula el
@@ -1639,6 +1650,8 @@ jobs:
           /tmp/progreso
           ID=$(sed -n 's/.*static let tareaFondo = "\([^"]*\)".*/\1/p' Alma/ProgresoReglas.swift)
           [ -n "$ID" ] && grep -q -- "- $ID" project.yml && grep -q -- '- fetch' project.yml || { echo "::error file=project.yml::La tarea de fondo del Progreso ($ID) va en BGTaskSchedulerPermittedIdentifiers y UIBackgroundModes lleva fetch; si no, iOS cierra la app al registrarla."; exit 1; }
+          # Al instante (Hub Decisión 195): la copia solo sale de ProgresoReglas.copia (sin textos libres) y «Ya lo hice» pasa por la cola.
+          grep -q 'P.copia(l, de: yo' Alma/ProgresoVista.swift && grep -q 'P.deCopia(' Alma/ProgresoVista.swift && grep -q 'p.yaLoHice(a)' Alma/ProgresoVista.swift && grep -q '.disabled(copia)' Alma/ProgresoVista.swift || { echo "::error file=Alma/ProgresoVista.swift::Progreso al instante: la copia sale solo de ProgresoReglas.copia/deCopia, sus filas no se tocan y «Ya lo hice» va por yaLoHice (Hub Decisión 195)."; exit 1; }
           grep -q 'ProgresoPedidos.registrar()' Alma/RespuestaSiri.swift || { echo "::error file=Alma/RespuestaSiri.swift::ProgresoPedidos.registrar() va en didFinishLaunching (iOS exige registrar la tarea antes de que termine de abrir)."; exit 1; }
           grep -q -- '- Alma/ProgresoReglas.swift' project.yml || { echo "::error file=project.yml::la extensión IslaAlma compila ProgresoReglas (la línea de los fijados)."; exit 1; }
           grep -q 'ProgresoReglas.actividad(' Alma/IslaActividades.swift && grep -q 'ProgresoReglas.esPantalla(u)' Alma/AlmaApp.swift || { echo "::error::Progreso: la Actividad sale de ProgresoReglas.actividad (IslaActividades) y alma://progreso abre la pantalla (AlmaApp)."; exit 1; }
