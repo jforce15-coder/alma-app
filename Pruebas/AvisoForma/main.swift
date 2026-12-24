@@ -86,6 +86,8 @@ do {
     revisa(F.seVeHasta(a) == a.entraHasta && F.seVeHasta(F.yaEntro(a)) == a.hasta, "iOS la repinta cuando el aviso deja de entrar y cuando se va")
     revisa(F.enLaIsla(con(a), vieja: false, ahora: t0).aviso?.entra == true && F.enLaIsla(con(a), vieja: true, ahora: t0.addingTimeInterval(F.entraS)).aviso?.entra == false, "a los \(Int(F.entraS)) s vuelven Los 4 aunque la app no despierte")
     revisa(F.enLaIsla(con(F.yaEntro(a)), vieja: true, ahora: a.hasta).aviso == nil, "a su hora se va solo: ninguno se queda pegado")
+    var r = a; r.reservado = true
+    revisa(F.bloqueado(a) == a && F.bloqueado(r).titulo == F.sinDecir && F.bloqueado(r).linea.isEmpty && F.bloqueado(r).ruta == a.ruta, "«solo desbloqueado»: la pantalla bloqueada no dice de qué es")
     // la forma media: entero o cortado entre palabras
     revisa(a.titulo.count <= F.tituloMax && a.titulo.hasSuffix("largo…") == false && !a.titulo.contains("largu…"), "el título largo se corta entre palabras")
     revisa(F.entero("La reserva de esta noche necesita tu respuesta", max: F.tituloMax) == "La reserva de esta noche necesita tu respuesta", "un título de 46 letras sale entero (antes se cortaba a 28)")

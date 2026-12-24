@@ -166,6 +166,12 @@ enum AvisoFormaReglas {
         x.aviso = vigente(a, ahora: ahora) ? a : nil
         return x
     }
+    static let sinDecir = "Alma te dejó un mensaje"
+    /// Lo que se lee en la pantalla bloqueada, que la ve cualquiera.
+    static func bloqueado(_ a: A.Aviso) -> A.Aviso {
+        guard a.reservado else { return a }
+        var x = a; x.titulo = sinDecir; x.linea = ""; return x
+    }
     static func seVeHasta(_ a: A.Aviso) -> Date { a.entra ? a.entraHasta : a.hasta }
     /// Ya entró: queda pendiente.
     static func yaEntro(_ a: A.Aviso) -> A.Aviso { var x = a; x.entra = false; return x }
@@ -191,7 +197,7 @@ enum AvisoFormaReglas {
         let t = entero(titulo, max: tituloMax), l = entero(linea, max: lineaMax)
         let r = rol.flatMap { (0...3).contains($0) ? $0 : nil }
         let f = forma(hay: true, decide: decide, momento: momento, appAbierta: false, actividadViva: true)
-        return A.Aviso(de: decide ? "Decisión" : "Alma", titulo: t.isEmpty ? "Alma te dejó un mensaje" : t, linea: l, decide: decide,
+        return A.Aviso(de: decide ? "Decisión" : "Alma", titulo: t.isEmpty ? sinDecir : t, linea: l, decide: decide,
                        los4: los4 || r != nil, rol: r, pildora: f == .pildora, entra: entra && f == .banner,
                        entraHasta: ahora.addingTimeInterval(entraS), cuantos: max(1, min(99, cuantos)),
                        hasta: ahora.addingTimeInterval(dura), ruta: ruta(id: id) ?? "")

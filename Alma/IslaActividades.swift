@@ -302,8 +302,9 @@ final class IslaActividades {
         let l = AvisoFormaReglas.llega(pendientes, id: d.id, texto: d.titulo + " " + cuerpo,
                                        urgente: AvisoFormaReglas.urgente(nivel: aps?["interruption-level"] as? String ?? ""), momento: momento, ahora: ahora)
         pendientes = l.pendientes
-        let av = AvisoFormaReglas.aviso(id: d.id, titulo: d.titulo.isEmpty ? cuerpo : d.titulo, linea: d.titulo.isEmpty ? "" : (d.lineas.first ?? cuerpo),
+        var av = AvisoFormaReglas.aviso(id: d.id, titulo: d.titulo.isEmpty ? cuerpo : d.titulo, linea: d.titulo.isEmpty ? "" : (d.lineas.first ?? cuerpo),
                          decide: d.decide, los4: d.los4, rol: rol, momento: momento, cuantos: l.pendientes.lista.count, entra: l.entra, ahora: ahora)
+        av.reservado = d.soloDesbloqueado
         // Si estaba en otra Actividad, se le quita de ahí: un solo aviso en la isla.
         if let viejo = avisoEn, viejo != t, let ev = estados[viejo] { avisoActual = nil; avisoEn = nil; poner(viejo, ev) }
         avisoActual = av; avisoEn = t

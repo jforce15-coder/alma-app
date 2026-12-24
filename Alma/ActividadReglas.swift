@@ -100,6 +100,8 @@ enum ActividadReglas {
         /// Está entrando: la forma chica dice su palabra. Después (entraHasta) vuelven Los 4 con el número de pendientes.
         var entra: Bool
         var entraHasta: Date
+        /// Se lee solo con el iPhone desbloqueado (Hub Decisión 150): la pantalla bloqueada no dice de qué es.
+        var reservado: Bool = false
         var cuantos: Int
         /// Hasta cuándo se queda.
         var hasta: Date

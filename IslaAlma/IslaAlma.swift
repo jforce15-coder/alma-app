@@ -36,7 +36,7 @@ struct IslaAlmaActividad: Widget {
             let e = AvisoFormaReglas.enLaIsla(ctx.state, vieja: ctx.isStale, ahora: Date())
             Group {
                 // Un mensaje de Alma con la app fuera de la vista (Hub Decisión 103): el banner B en la pantalla bloqueada.
-                if let av = e.aviso { AvisoBloqueada(av: av, e: e) } else { Bloqueada(tipo: ctx.attributes.clase, e: e) }
+                if let av = e.aviso { AvisoBloqueada(av: AvisoFormaReglas.bloqueado(av), e: e) } else { Bloqueada(tipo: ctx.attributes.clase, e: e) }
             }
             .activityBackgroundTint(Tema.color(TemaReglas.isla, TemaReglas.islaVelo))
             .activitySystemActionForegroundColor(.white)
