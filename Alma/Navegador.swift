@@ -230,6 +230,8 @@ final class Navegador: NSObject, ObservableObject {
         guard let p = pestanas.dropFirst().first(where: { $0.web === w }) else { return }
         ponerScripts(w, navegar: true, sesion: p.sesionPorDevolver)
     }
+    /// ¿A la página de esta pestaña se llegó enviando un formulario? Sin saberlo, sí (DormirReglas.Envio).
+    func llegoConEnvio(_ w: WKWebView) -> Bool { pestanas.first { $0.web === w }?.envio.pagina ?? true }
     /// ¿Esta pestaña se puede prestar a Los 4? La que se ve, de navegar, en una página segura de fuera que no es un buscador y sin pausa de privacidad.
     func sePresta(_ w: WKWebView) -> Bool {
         w === web && privada == nil && Los4AyudaReglas.disponible(url: w.url?.absoluteString ?? "")
@@ -337,6 +339,7 @@ final class Navegador: NSObject, ObservableObject {
         if ultimaDeNavegar == p.id { ultimaDeNavegar = nil }
         fotos[p.id] = nil
         if let w = p.web, SesionesAgentes.shared.esPrestada(w) { SesionesAgentes.shared.terminarPrestamo() }
+        if let w = p.web, PasosPedido.shared.en(w) { PasosPedido.shared.quitar() }
         p.web?.stopLoading()
         p.web?.configuration.userContentController.removeAllScriptMessageHandlers()
         p.web = nil

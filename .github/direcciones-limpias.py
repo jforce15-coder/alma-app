@@ -27,7 +27,8 @@ LOCALES = {
     'Alma/PanelAlma.swift': 1,
     'Alma/PrestamoReglas.swift': 1,
     'Alma/ProcesoMuertoReglas.swift': 2,
-    'Alma/SesionAgente.swift': 10,
+    'Alma/PasosPedido.swift': 3,   # la página de cada paso, para volver a pedirla: solo en memoria
+    'Alma/SesionAgente.swift': 11,   # la 11.ª (detener) entra a mano(), que la limpia
     'Alma/SesionesVista.swift': 5,
     'Alma/TeToca.swift': 1,
     'Alma/TecladoFicha.swift': 1,

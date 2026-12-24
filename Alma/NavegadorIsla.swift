@@ -127,7 +127,8 @@ final class NavegadorIsla: ObservableObject {
         SesionesAgentes.shared.pedirDesdePagina(pedido, en: conPagina ? nav.web : nil) { [weak self] ok, frase in
             guard let self else { return }
             self.enviando = false
-            if ok { self.cerrar(); alTrabajar() } else { self.error = frase }
+            // En esta pestaña, sus pasos salen a la derecha (PasosPedido); en las de Los 4, se abren sus ventanas.
+            if ok { self.cerrar(); if !(conPagina && PasosPedido.shared.en(nav.web)) { alTrabajar() } } else { self.error = frase }
         }
     }
 }
@@ -392,6 +393,7 @@ struct BarraNavegador: View {
     @ObservedObject private var isla = NavegadorIsla.shared
     @ObservedObject private var voz = NavegadorVoz.shared
     @ObservedObject private var arrastre = ArrastrePestanas.shared
+    @ObservedObject private var pasos = PasosPedido.shared
     @Environment(\.accessibilityReduceMotion) private var sinMovimiento
     let ancho: CGFloat
     /// La zona segura de abajo: parte de ella cuenta para tocar la línea encogida.
@@ -406,6 +408,7 @@ struct BarraNavegador: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if !isla.abajo, pasos.en(nav.web) { AvisoPasos() }
             if isla.abajo { escribiendo }
             else if enLinea { linea }
             else {

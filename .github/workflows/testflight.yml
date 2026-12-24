@@ -1412,6 +1412,17 @@ jobs:
           /tmp/archivar
           grep -q 'case "archivar":' Alma/Puente.swift && grep -q 'Archivar.shared.recibir(d)' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::el puente recibe { accion: \"archivar\" } y se lo pasa a Archivar"; exit 1; }
           grep -q 'ArchivarReglas.toques(' Alma/Archivar.swift || { echo "::error file=Alma/Archivar.swift::los toques salen de ArchivarReglas.toques (como mucho 3 por segundo)"; exit 1; }
+      # Los Pasos del pedido (Juan, 24-dic-2026): a la derecha del navegador, en su propio espacio. Nada inventado, volver solo pidiendo
+      # la página (GET) y las fotos solo en memoria.
+      - name: Probar los Pasos del pedido
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/SitioSeguroReglas.swift Alma/NavegadorVozReglas.swift Alma/Los4AyudaReglas.swift Alma/Los4ToqueReglas.swift Alma/IntencionReglas.swift Alma/PrestamoReglas.swift Alma/DelicadoReglas.swift Alma/PasosPedidoReglas.swift Pruebas/PasosPedido/main.swift -o /tmp/pasospedido
+          /tmp/pasospedido
+          ! grep -nE 'goBack|goForward|\.go\(to|\.reload|httpMethod|UserDefaults|jpegData|pngData|URLSession|write\(' Alma/PasosPedido.swift && [ "$(grep -c '\.load(' Alma/PasosPedido.swift)" = 1 ] && [ "$(grep -c 'takeSnapshot' Alma/PasosPedido.swift)" = 1 ] && [ "$(grep -c 'puede()' Alma/PasosPedido.swift)" = 2 ] \
+            || { echo "::error file=Alma/PasosPedido.swift::«Volver aquí» pide la página de nuevo (abrir), nunca el historial ni un formulario; la foto de un paso pasa por PasosPedidoReglas.foto antes y después de tomarla, y vive solo en memoria."; exit 1; }
+          grep -q 'PasosPedido.shared.enPausa { resultado(SesionesReglas.noDisponible' Alma/SesionAgente.swift && grep -q 'WebVista(web: nav.web, cede: anchoPasos)' Alma/ContentView.swift \
+            || { echo "::error file=Alma/SesionAgente.swift::Con Juan en una página de antes no corre ningún paso, y la página le cede el ancho a la línea (nunca encima)."; exit 1; }
       # El navegador con Alma en la isla (Juan, 23-dic-2026; «A · Una frase y se va»): nada flota encima de la página. Abajo, en
       # su espacio, regresar, la voz y las pestañas; arriba, la isla con el campo. Las sugerencias salen de reglas en el aparato
       # y un pedido se hace en esa misma pestaña (PrestamoReglas), con la misma pausa de privacidad.
