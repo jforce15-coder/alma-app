@@ -287,13 +287,19 @@ jobs:
           xcrun swiftc Alma/NavegadorVozReglas.swift Pruebas/NavegadorVoz/main.swift -o /tmp/navegador-voz
           /tmp/navegador-voz
 
-      # Transiciones (Juan, 12-dic-2026): toda página nueva se tapa con el círculo de Alma, sobre negro si la siguiente es
-      # oscura y sobre blanco si es clara; la carga se esconde con movimiento.
+      # Transiciones (Juan, 24-dic-2026: la intro a pantalla completa entre páginas parecía un glitch): el círculo de Alma solo
+      # tapa la carga del inicio; entre páginas, la anterior sigue a la vista hasta que la nueva pinta (la previa).
       - name: Probar las transiciones entre páginas
         if: env.SUBIR != 'true'
         run: |
           if ! grep -q 'TransicionReglas.tapar(' Alma/Navegador.swift || ! grep -q 'tono: ' Alma/Navegador.swift || ! grep -q 'TransicionReglas.aprender(' Alma/Navegador.swift; then
-            echo "::error file=Alma/Navegador.swift::Las páginas nuevas se tapan con Portal.shared.cubrir(desde:tono:) decidiendo con TransicionReglas.tapar y aprenden su tono al terminar de cargar (TransicionReglas.aprender). No vuelvas a taparCarga con reglas propias."; exit 1
+            echo "::error file=Alma/Navegador.swift::La carga del inicio se tapa con Portal.shared.cubrir(desde:tono:) decidiendo con TransicionReglas.tapar, y las páginas aprenden su tono al terminar de cargar (TransicionReglas.aprender). No vuelvas a taparCarga con reglas propias."; exit 1
+          fi
+          if [ "$(grep -rhoE --include='*.swift' 'Portal\.shared\.cubrir\(' Alma | wc -l)" -ne 1 ] || ! grep -B4 'Portal\.shared\.cubrir(' Alma/Navegador.swift | grep -q 'taparCarga(hacia: u) == true' || ! grep -q 'esInicio: Navegador.esInicio(u), pestanaAlma: actual == 0)' Alma/Navegador.swift; then
+            echo "::error file=Alma/Navegador.swift::Portal.shared.cubrir va en un solo lugar: la carga del inicio (taparCarga, TransicionReglas.tapar). Entre páginas no se tapa la pantalla: la anterior sigue a la vista (ponerPrevia)."; exit 1
+          fi
+          if [ "$(grep -cE '^ +ponerPrevia\(en: ' Alma/Navegador.swift)" -ne 2 ] || ! grep -q '{ esperarPinta(webView) }' Alma/Navegador.swift; then
+            echo "::error file=Alma/Navegador.swift::Una vista nueva (salir del inicio, pestaña nueva o dormida) nace en blanco: ponerPrevia deja lo de antes a la vista y esperarPinta lo quita cuando la página ya dibujó."; exit 1
           fi
           xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/TransicionReglas.swift Pruebas/Transicion/main.swift -o /tmp/transicion
           /tmp/transicion
@@ -1416,6 +1422,10 @@ jobs:
           /tmp/navegadorisla
           grep -q 'if conAbajo { BarraNavegador(' Alma/ContentView.swift && grep -q 'var barraVisible: Bool { !limpio && !navega' Alma/ContentView.swift && grep -q 'var conPestanita: Bool { !limpio && !navega' Alma/ContentView.swift && ! grep -qE 'BotonLos4|BotonMacro\(recetas: macro.recetas, ensenar' Alma/ContentView.swift \
             || { echo "::error file=Alma/ContentView.swift::En el navegador nada flota encima de la página: los controles van en BarraNavegador y en el panel de la isla."; exit 1; }
+          # Dos puertas, una sola lógica (Juan, 24-dic-2026): el cuadro de abajo no depende de tocar la isla, y su lugar se reserva.
+          grep -q 'if conAbajo && !isla.abajo { Color.clear.frame(height: altoAbajo) }' Alma/ContentView.swift && [ "$(grep -c 'CampoNavegador(tono:' Alma/NavegadorIsla.swift)" = 2 ] && [ "$(grep -c 'TextField(' Alma/NavegadorIsla.swift)" = 1 ] && grep -q 'Button { isla.escribirAbajo(nav) }' Alma/NavegadorIsla.swift \
+            || { echo "::error file=Alma/NavegadorIsla.swift::El cuadro de abajo y el panel de la isla usan el mismo CampoNavegador y las mismas OpcionesNavegador, y la barra tiene su propio espacio debajo de la página."; exit 1; }
+          ! grep -n 'lock' Alma/AlmaEnIsla.swift || { echo "::error file=Alma/AlmaEnIsla.swift::Un candado en la isla se lee como «bloqueado»: va AlmaEnIslaReglas.senalNavega."; exit 1; }
           ! grep -nE 'URLSession|URLRequest' Alma/NavegadorIsla.swift Alma/NavegadorIslaReglas.swift || { echo "::error file=Alma/NavegadorIslaReglas.swift::Las sugerencias salen de reglas en el aparato: no se manda nada."; exit 1; }
           grep -q 'if PrestamoReglas.autoriza(vista, pedido: p\["pedido"\] as? String, x, ahora: Date())' Alma/SesionAgente.swift && grep -q 'switch PrestamoReglas.paso(accion, destino: destino' Alma/SesionAgente.swift && grep -q 'guard !corriendo || webDelPaso === web else' Alma/SesionAgente.swift && grep -q 'PrestamoReglas.sigue(vista, x, ahora: Date())' Alma/SesionAgente.swift && grep -q 'nav.sePresta(w), PrestamoReglas.enSitio(' Alma/SesionAgente.swift && grep -q 'w === web && privada == nil && Los4AyudaReglas.disponible(' Alma/Navegador.swift \
             || { echo "::error file=Alma/SesionAgente.swift::La pestaña de Juan solo se presta para su pedido, en su sitio y sin pausa de privacidad (PrestamoReglas)."; exit 1; }

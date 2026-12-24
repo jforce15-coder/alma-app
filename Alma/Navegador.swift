@@ -97,6 +97,10 @@ final class Navegador: NSObject, ObservableObject {
     /// En el navegador, los controles de abajo encogidos a una línea (NavegadorIslaReglas.Encoge).
     @Published private(set) var encogida = false
     private var encoge = NavegadorIslaReglas.Encoge() { didSet { if encoge.encogida != encogida { encogida = encoge.encogida } } }
+    /// La página está hasta arriba, y desde cuándo (AlmaEnIslaReglas.abreArriba).
+    @Published private(set) var enTope = true { didSet { if enTope != oldValue { topeDesde = Date() } } }
+    private(set) var topeDesde = Date.distantPast
+    private func mirarTope(_ sv: UIScrollView) { let t = sv.contentOffset.y + sv.adjustedContentInset.top <= 1; if t != enTope { enTope = t } }
     func desencoger() { encoge.reinicia(y: Double(web.scrollView.contentOffset.y)) }
     private var relojBarra: DispatchWorkItem?
     private var ultimoY: CGFloat = 0
@@ -118,8 +122,11 @@ final class Navegador: NSObject, ObservableObject {
     @Published var escribiendo = false {
         didSet { guard escribiendo != oldValue else { return }; if escribiendo { mostrarBarra(esconder: false) } else { esconderBarraLuego() } }
     }
-    /// La roca tapa una carga en curso (Portal.swift); se destapa al terminar de cargar.
+    /// La roca tapa la carga del inicio (Portal.swift); se destapa al terminar de cargar.
     var cargaTapada = false
+    /// Lo que se ve en una vista nueva hasta que su página pinta (TransicionReglas.previa), y si esa página ya entró.
+    private var previa: UIView?
+    private var previaEntro = false
     /// JavaScript para el inicio en cuanto termine de cargar (Hub #583 T1.3: abrir el chat desde una notificación).
     private var jsInicio: String?
     private var toqueInicio = 0   // cada encargo al inicio corre una sola vez por página (alInicio)
@@ -239,7 +246,7 @@ final class Navegador: NSObject, ObservableObject {
         campo = nil; webSinRoca = false; bordeCompleto = false; liberada = nil; senales = NavegadorReglas.Senales(); ultimoY = web.scrollView.contentOffset.y
         direccion = direccionDe(web)
         titulo = web.title ?? ""; puedeAtras = atrasPosible(web); puedeAdelante = web.canGoForward
-        progreso = web.estimatedProgress; cargando = web.isLoading; desencoger()
+        progreso = web.estimatedProgress; cargando = web.isLoading; desencoger(); mirarTope(web.scrollView)
         revisarPrivada(); revisarBorde()
         let w = web
         w.evaluateJavaScript("window.__almaPrivada ? __almaPrivada() : null", in: nil, in: .defaultClient) { [weak self] r in
@@ -254,12 +261,16 @@ final class Navegador: NSObject, ObservableObject {
             web.observe(\.canGoBack, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { guard let self else { return }; self.puedeAtras = self.atrasPosible(w) } },
             web.observe(\.canGoForward, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.puedeAdelante = w.canGoForward } },
             web.observe(\.estimatedProgress, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.progreso = w.estimatedProgress } },
-            web.observe(\.isLoading, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.cargando = w.isLoading } },
+            web.observe(\.isLoading, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async {
+                guard let self else { return }
+                self.cargando = w.isLoading
+                if !w.isLoading, w === self.web { self.previaDice(.paro(entro: self.previaEntro)) }
+            } },
             // Bajar la página con el dedo esconde la barra (como en Chrome).
             web.scrollView.observe(\.contentOffset, options: [.new]) { [weak self] sv, _ in
                 let y = sv.contentOffset.y, dedo = sv.isDragging || sv.isDecelerating
                 let alcance = sv.contentSize.height + sv.adjustedContentInset.bottom - sv.bounds.height
-                DispatchQueue.main.async { self?.desplazo(y: y, alcance: alcance, dedo: dedo) }
+                DispatchQueue.main.async { guard let self else { return }; self.desplazo(y: y, alcance: alcance, dedo: dedo); if self.web.scrollView === sv { self.mirarTope(sv) } }
             }
         ]
     }
@@ -275,7 +286,7 @@ final class Navegador: NSObject, ObservableObject {
     var deNavegar: Int { pestanas.count - 1 }
 
     /// Pasa a la pestaña i. La página de la anterior sigue viva detrás.
-    func irA(_ i: Int) {
+    func irA(_ i: Int, laAbrioLaPagina: Bool = false) {
         guard pestanas.indices.contains(i), i != actual else { return }
         let deja = pestanas.indices.contains(actual) ? pestanas[actual] : nil
         if let deja { if deja.dormida == nil { fotografiar(deja, web) }; deja.vista = Date() }   // la miniatura de la que se deja
@@ -289,6 +300,8 @@ final class Navegador: NSObject, ObservableObject {
             w.customUserAgent = p.dormida?.agente
             preparar(w, navegar: i > 0, sesion: p.dormida?.sesion); p.web = w; p.sesionPorDevolver = p.dormida?.sesion
         }
+        ponerPrevia(en: w, TransicionReglas.previa(yaPinto: p.pendiente == nil && p.dormida == nil, deslizando: ArrastrePestanas.shared.activo,
+                                                   conMiniatura: fotos[p.id] != nil, laAbrioLaPagina: laAbrioLaPagina), miniatura: fotos[p.id])
         web = w; actual = i
         if i > 0 { ultimaDeNavegar = p.id; UserDefaults.standard.set(i, forKey: Navegador.claveUltima) }
         if let deja, deja.dormida != nil, let v = deja.web, !v.isLoading { deja.web = nil; soltar(v) }   // no llegó a abrir: vuelve a quedar dormida
@@ -306,12 +319,12 @@ final class Navegador: NSObject, ObservableObject {
     }
 
     /// Una pestaña nueva con esa página (Google, si no se dice otra). Con el tope lleno, la página se abre en la última.
-    func nuevaPestana(_ u: URL = Navegador.google) {
+    func nuevaPestana(_ u: URL = Navegador.google, laAbrioLaPagina: Bool = false) {
         if deNavegar >= NavegadorReglas.pestanasTope {
-            irA(pestanas.count - 1); cargarAqui(u); return
+            irA(pestanas.count - 1, laAbrioLaPagina: laAbrioLaPagina); cargarAqui(u); return
         }
         pestanas.append(Pestana(pendiente: u))
-        irA(pestanas.count - 1)
+        irA(pestanas.count - 1, laAbrioLaPagina: laAbrioLaPagina)
         if direccion.isEmpty { direccion = u.absoluteString }
     }
 
@@ -775,10 +788,9 @@ final class Navegador: NSObject, ObservableObject {
     }
 
     /// Sale del inicio: el inicio queda vivo detrás y la página nueva se carga en otra vista, con la sesión de pestaña del
-    /// inicio (sa-nav no la toma por otra app). El círculo del Portal tapa antes del cambio de vista: nunca se ve en blanco.
+    /// inicio (sa-nav no la toma por otra app). El inicio sigue a la vista (la previa) hasta que la nueva pinta: nunca en blanco.
     private func estacionarInicio(_ q: URLRequest, hacia u: URL, sesion: [String: String]) {
         let vivo = web
-        if taparCarga(hacia: u) { cargaTapada = true; Portal.shared.cubrir(desde: rocaPortal?(), tono: tonoHacia(u), inicio: false) }
         let capa = WKWebView(frame: .zero, configuration: Navegador.configuracion()); preparar(capa)
         if let js = InicioVivoReglas.jsSesion(sesion) {   // la sesión de pestaña y la marca de llegada desde el inicio
             capa.configuration.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -788,6 +800,7 @@ final class Navegador: NSObject, ObservableObject {
         let borde = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(bordeAtras(_:))); borde.edges = .left
         borde.cancelsTouchesInView = false
         capa.addGestureRecognizer(borde)
+        ponerPrevia(en: capa, TransicionReglas.previa(yaPinto: false, deslizando: false, conMiniatura: false))
         vivo.evaluateJavaScript(InicioVivoReglas.jsEstacionado)
         objectWillChange.send()
         inicioVivo = vivo; estacionadoEn = Date(); pestanas[0].web = capa; web = capa
@@ -831,6 +844,7 @@ final class Navegador: NSObject, ObservableObject {
         let habiaPortal = cargaTapada
         objectWillChange.send()
         inicioVivo = nil; pestanas[0].web = vivo; web = vivo
+        previaDice(.seFue)
         if cargaTapada { cargaTapada = false; Portal.shared.descubrir(hacia: puntoRoca?()) }
         atar(); revisarRoca()
         let roca = puntoRoca?().map { (x: Double($0.x), y: Double($0.y)) }
@@ -850,6 +864,77 @@ final class Navegador: NSObject, ObservableObject {
         }
         avisarVolvio(vivo, InicioVivoReglas.jsVolvio(desde: Direcciones.limpia(desde), roca: roca, cae: cae))
         soltar(capa)
+    }
+
+    // MARK: - La previa (TransicionReglas): entre páginas, lo de antes sigue a la vista hasta que la nueva pinta
+
+    /// Pone encima de `w` (una vista que todavía no tiene página) una imagen quieta. Se llama antes de cambiar `web`. Se queda
+    /// con los toques (los descarta: la página de abajo todavía no se ve), no la lee VoiceOver y se quita de golpe, sin fundido.
+    private func ponerPrevia(en w: WKWebView, _ que: TransicionReglas.Previa?, miniatura: UIImage? = nil) {
+        var hecha: UIView?, marco: CGRect?
+        switch que {
+        case .suya?:
+            guard let img = miniatura, img.size.width > 0 else { break }
+            let caja = UIView(), v = UIImageView(image: img)
+            caja.backgroundColor = UIColor(Color.almaFondo); caja.clipsToBounds = true
+            v.translatesAutoresizingMaskIntoConstraints = false
+            caja.addSubview(v)
+            NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: caja.topAnchor), v.leadingAnchor.constraint(equalTo: caja.leadingAnchor),
+                                         v.trailingAnchor.constraint(equalTo: caja.trailingAnchor),
+                                         v.heightAnchor.constraint(equalTo: v.widthAnchor, multiplier: img.size.height / img.size.width)])
+            hecha = caja
+        case .anterior?, .tarjeta?:
+            guard let ventana = web.window else { break }
+            var m = web.convert(web.bounds, to: nil)
+            if que == .tarjeta {
+                // La página salió con el dedo: en su lugar está ahora la tarjeta, corrida lo que las separa.
+                let dx = ArrastrePestanas.shared.dx, sep = ArrastrePestanas.separacion
+                m.origin.x -= dx
+                if let t = ventana.resizableSnapshotView(from: m.offsetBy(dx: dx < 0 ? sep : -sep, dy: 0), afterScreenUpdates: false, withCapInsets: .zero) {
+                    let caja = UIView(); caja.backgroundColor = UIColor(Color.almaFondo); caja.addSubview(t)
+                    hecha = caja
+                }
+            } else { hecha = web.snapshotView(afterScreenUpdates: false) }
+            marco = m
+        case nil: break
+        }
+        previaDice(.seFue)   // la de antes, después de tomar la imagen (puede ser justo lo que se veía)
+        guard let foto = hecha else { return }
+        foto.isUserInteractionEnabled = true; foto.accessibilityElementsHidden = true
+        foto.frame = marco ?? w.bounds
+        if marco == nil { foto.autoresizingMask = [.flexibleWidth, .flexibleHeight] }
+        w.addSubview(foto)
+        previa = foto; previaEntro = false
+        soltarPrevia(foto, en: TransicionReglas.previaMaximo)
+        if let marco { aLaVentana(foto, en: w, marco: marco) }
+    }
+
+    private func previaDice(_ s: TransicionReglas.Senal) {
+        guard previa != nil else { return }
+        if s == .entro { previaEntro = true }
+        guard TransicionReglas.previaSeVa(s) else { return }
+        previa?.removeFromSuperview(); previa = nil; previaEntro = false
+    }
+
+    /// El reloj del aparato: pase lo que pase en la página, esa imagen se quita.
+    private func soltarPrevia(_ foto: UIView, en s: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self, weak foto] in
+            guard let self, let foto, foto === self.previa else { return }
+            self.previaDice(.seFue)
+        }
+    }
+
+    /// La página nueva entró: se le pregunta cuándo dibujó.
+    private func esperarPinta(_ w: WKWebView) {
+        guard let foto = previa, foto.superview === w else { return }
+        previaDice(.entro)
+        soltarPrevia(foto, en: TransicionReglas.entroMaximo)
+        w.callAsyncJavaScript(TransicionReglas.jsPinto, arguments: ["tope": TransicionReglas.pintaMaximo * 1000], in: nil, in: .defaultClient) { [weak self, weak w, weak foto] r in
+            guard let self, let w, let foto, foto === self.previa else { return }
+            if case .success = r { self.previaDice(.pinto); return }
+            self.previaEntro = false   // esa página ya no está: vale la que viene en camino, si la hay
+            self.previaDice(.sinRespuesta(cargando: w.isLoading))
+        }
     }
 
     /// El inicio vuelve a la ventana en el siguiente ciclo de SwiftUI: entonces la foto pasa de la ventana al inicio, en el
@@ -1110,9 +1195,9 @@ extension Navegador: WKNavigationDelegate {
             let seguir: () -> Void = { [weak self] in
                 if pol != .cancel, navigationAction.targetFrame?.isMainFrame == true { self?.alSalirHacia(navigationAction, webView) }
                 if pol != .cancel, webView === self?.web, navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url, self?.taparCarga(hacia: u) == true {
-                    // hacia el inicio, el círculo aterriza en su roca con el color del fundido (El arranque, ArranqueReglas)
+                    // solo hacia el inicio: el círculo aterriza en su roca con el color del fundido (El arranque, ArranqueReglas)
                     let t = self?.tonoHacia(u) ?? .claro
-                    self?.cargaTapada = true; Portal.shared.cubrir(desde: self?.rocaPortal?(), tono: t, inicio: Navegador.esInicio(u))
+                    self?.cargaTapada = true; Portal.shared.cubrir(desde: self?.rocaPortal?(), tono: t, inicio: true)
                 }
                 decisionHandler(pol, preferences)
             }
@@ -1159,12 +1244,10 @@ extension Navegador: WKNavigationDelegate {
         Avisos.mostrar(h)
     }
 
-    /// Transición de página (Juan, 12-dic-2026): lo que tarda en cargar una página nueva lo tapa el círculo de Alma: sale de
-    /// la roca, cubre sobre negro si la página siguiente es oscura o sobre blanco si es clara, y se encoge al estar lista.
-    /// También entre páginas de Spacio AM y hacia el inicio (antes ahí se veía el blanco de carga). No si solo cambia el
-    /// #fragmento ni si sa-nav ya hace su portal entre apps («sa_portal=» en la URL). Las reglas: TransicionReglas.
+    /// La carga del inicio en la pestaña de Alma la tapa el círculo que sale de la roca (abrir la app, volver al inicio). Entre
+    /// páginas, nunca (Juan, 24-dic-2026): la anterior sigue a la vista hasta que la nueva pinta. Las reglas: TransicionReglas.
     func taparCarga(hacia u: URL) -> Bool {
-        TransicionReglas.tapar(desde: URL(string: direccion), hacia: u)
+        TransicionReglas.tapar(desde: URL(string: direccion), hacia: u, esInicio: Navegador.esInicio(u), pestanaAlma: actual == 0)
     }
 
     /// Dónde se guarda el tono aprendido de cada página («host/ruta=claro|oscuro»).
@@ -1227,6 +1310,7 @@ extension Navegador: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         ponerAhorro(webView)
         if webView === web, bordeCompleto { bordeCompleto = false }
+        if webView === web { esperarPinta(webView) }
         if let p = pestanas.dropFirst().first(where: { $0.web === webView }) { entro(p, webView) }
         // El encargo (una notificación tocada) entra en cuanto la página existe, sin esperar a que termine de cargar; la
         // página lo corre una vez, y en didFinish solo vuelve a correr si entretanto cambió de documento.
@@ -1332,7 +1416,7 @@ extension Navegador: WKUIDelegate {
     /// target="_blank" y window.open: en una pestaña de navegar, se abre en otra pestaña (como Chrome); en la de Alma, ahí mismo.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard navigationAction.targetFrame == nil, let u = navigationAction.request.url else { return nil }
-        if webView === web, actual > 0, ["http", "https"].contains(u.scheme?.lowercased() ?? "") { nuevaPestana(u) }
+        if webView === web, actual > 0, ["http", "https"].contains(u.scheme?.lowercased() ?? "") { nuevaPestana(u, laAbrioLaPagina: true) }
         else { webView.load(URLRequest(url: u)) }
         return nil
     }

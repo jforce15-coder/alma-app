@@ -89,11 +89,14 @@ enum Los4ToqueReglas {
         return .navegar(t)
     }
 
+    /// Lo más largo que puede ser un pedido. Al Hub le llega entero en el contexto de Los 4 (cuatroPaginaPedir_); él resume el
+    /// objetivo. Con 280 se perdía la mitad de un pedido de unas 60 palabras sin decirlo.
+    static let queMax = 1500
     /// Lo que se le manda al Hub por una tarea (cuatro → pagina, modo tarea). Nada con claves ni tarjetas.
     static func pedido(_ t: String, pareceSecreto: (String) -> Bool) -> [String: String]? {
         let x = t.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !x.isEmpty, !pareceSecreto(x) else { return nil }
-        return ["modo": "tarea", "que": String(x.prefix(280))]
+        return ["modo": "tarea", "que": String(x.prefix(queMax))]
     }
 
     /// Una sugerencia para tocar: `completa` la manda de una vez; si no, la pone en el campo para que Juan la termine.

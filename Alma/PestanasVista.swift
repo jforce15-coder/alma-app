@@ -19,6 +19,8 @@ final class ArrastrePestanas: ObservableObject {
     @Published var activo = false
     /// El ancho de la página (lo mide DeslizaPestanas).
     var ancho: CGFloat = 390
+    /// Lo que separa la página de la vecina.
+    static let separacion: CGFloat = 12
     /// Mientras termina el resorte no se empieza otro arrastre.
     private var terminando = false
 
@@ -87,7 +89,7 @@ struct DeslizaPestanas<Pagina: View>: View {
                     if arrastre.activo && arrastre.vecina != .quedarse {
                         TarjetaVecina(vecina: arrastre.vecina)
                             .frame(width: g.size.width, height: g.size.height)
-                            .offset(x: arrastre.dx + (arrastre.dx < 0 ? g.size.width + 12 : -g.size.width - 12))
+                            .offset(x: arrastre.dx + (arrastre.dx < 0 ? g.size.width + ArrastrePestanas.separacion : -g.size.width - ArrastrePestanas.separacion))
                     }
                 }
                 .allowsHitTesting(false)

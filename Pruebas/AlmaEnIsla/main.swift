@@ -54,19 +54,32 @@ do {
                                         ("de lado", lado), ("iPad acostado", padH!), ("iPad de pie", padV!), ("sin saber", perdida)]
     for (n, ap) in todos {
         for dice in [false, true] {
-            let f = A.formaNavega(ap, frase: dice), r = A.rocaNavega(f, ap), c = A.candadoNavega(f, ap), t = A.textoNavega(f, ap), z = A.toqueNavega(f, ap)
+            let f = A.formaNavega(ap, frase: dice), r = A.rocaNavega(f, ap), c = A.derechaNavega(f, ap), t = A.textoNavega(f, ap), z = A.toqueNavega(f, ap, frase: dice)
+            let g = A.globoNavega(ap)?.rect ?? f.rect
             revisa(f.rect.minX >= 8 && f.rect.maxX <= ap.ancho - 8 && f.rect.minY >= 0, n + ": dentro de la pantalla")
             revisa(f.rect.contains(CGRect(x: r.centro.x - r.diametro / 2, y: r.centro.y - r.diametro / 2, width: r.diametro, height: r.diametro)), n + ": la roca, adentro")
-            revisa(c.x + 9 <= f.rect.maxX && c.x > r.centro.x, n + ": el candado, adentro y al otro lado")
+            revisa(c.x + 9 <= f.rect.maxX && c.x > r.centro.x, n + ": la flecha, adentro y al otro lado")
             revisa(z.height >= 44 && z.minY >= 0 && z.contains(CGPoint(x: f.rect.midX, y: f.rect.midY)), n + ": se toca en 44 o más")
             if !dice { revisa(z.maxY <= ap.arriba + A.bandaNavega(ap) + 0.01, n + ": en reposo no le quita toques a la página") }
-            if dice || A.fraseAdentro(ap) { revisa(t.width >= 140 && t.height >= 18 && t.minX >= f.rect.minX && t.maxX <= f.rect.maxX && t.minY >= f.rect.minY && t.maxY <= f.rect.maxY + 0.01, n + ": cabe la frase") }
+            if dice || A.fraseAdentro(ap) { revisa(t.width >= 140 && t.height >= 18 && t.minX >= g.minX && t.maxX <= g.maxX && t.minY >= g.minY && t.maxY <= g.maxY + 0.01, n + ": cabe la frase") }
             if !ap.ipad, ap.ancho < 500, ap.arriba >= 40 { revisa(f.rect.minX >= 80 && f.rect.maxX <= ap.ancho - 80, n + ": deja libres la hora y la batería (80 a cada lado)") }
+            if let q = A.globoNavega(ap) {
+                revisa(f.rect.minX >= ap.isla.minX - A.Navega.horaLibre && f.rect.maxX <= ap.isla.maxX + A.Navega.senalLibre, n + ": no llega a la hora ni a la señal de dos líneas, también cuando habla")
+                revisa(q.rect.minY >= 40 && q.rect.maxX <= ap.ancho - 8, n + ": la frase empieza debajo de la hora y la señal")
+                if !dice { revisa(z.minY == 0 && z.maxY == ap.arriba, n + ": se toca desde el borde hasta donde empieza la página") }
+            }
         }
     }
     let q = A.formaNavega(tel!, frase: false), d = A.formaNavega(tel!, frase: true)
-    revisa(q.rect.width == d.rect.width && d.rect.height == q.rect.height + 32 && A.bandaNavega(tel!) == 0, "con isla de verdad la frase crece solo hacia abajo y la página no baja")
-    revisa(A.rocaNavega(d, tel!).centro.x + 12 <= tel!.isla.minX && A.candadoNavega(d, tel!).x - 9 >= tel!.isla.maxX, "nada encima de la cámara")
+    revisa(q == d && A.globoNavega(tel!)!.rect.maxY == q.rect.maxY + 32 && A.bandaNavega(tel!) == 0, "con isla de verdad la frase sale solo hacia abajo y la página no baja")
+    // la captura de Juan (24-dic-2026): 430 de ancho, dos líneas; la hora con su dibujito acaba en 110 y la señal empieza en 306
+    let dos = A.aparato(ancho: 430, alto: 932, arriba: 59)!, fd = A.formaNavega(dos, frase: true).rect
+    revisa(fd.minX > 110 && fd.maxX < 306, "en el iPhone de la captura, ni la hora ni la señal quedan tapadas")
+    revisa(![true, false].map { A.senalNavega(segura: $0) }.contains { $0.hasPrefix("lock") } && A.senalNavega(segura: true) != A.senalNavega(segura: false), "ningún candado: una flecha invita y una página sin cifrar avisa")
+    revisa(A.etiqueta(.navega, linea: "a.es", segura: false).contains("no segura") && !A.etiqueta(.navega, linea: "a.es").contains("no segura"), "VoiceOver avisa de una página no segura")
+    revisa(A.abreArriba(enTope: true, hace: 5, ocupado: false) && !A.abreArriba(enTope: false, hace: 5, ocupado: false) && !A.abreArriba(enTope: true, hace: 0.3, ocupado: false) && !A.abreArriba(enTope: true, hace: 5, ocupado: true), "un toque arriba: con la página arriba abre; si no, sube; ni el segundo toque de quien sube ni con el campo ya abierto")
+    revisa(A.puertaArriba(tel!) && !A.puertaArriba(muesca) && !A.puertaArriba(padV!), "la puerta de arriba, solo con isla de verdad")
+    revisa(A.rocaNavega(d, tel!).centro.x + 9 <= tel!.isla.minX && A.derechaNavega(d, tel!).x - 9 >= tel!.isla.maxX, "nada encima de la cámara")
     revisa(A.rocaNavega(A.formaNavega(muesca, frase: false), muesca).centro.y > 47, "con muesca, la roca debajo de ella")
     revisa(A.formaNavega(boton, frase: true).rect.minY >= 20, "con botón de inicio, debajo de la hora del centro")
 }
