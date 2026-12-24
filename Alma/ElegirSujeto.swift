@@ -50,6 +50,8 @@ final class ElegirSujeto: ObservableObject {
         /// De dónde arranca el rastro (al elegir y cuando lo reconocido lo corrige).
         var semilla: K.Caja?
         var ultimo: Double?
+        /// Hay un cuadro en el rastreador: los demás se sueltan (nunca hay más de uno esperando).
+        var ocupado = false
         var linea: String?
         var lineaHasta = 0.0
         var invito = false
@@ -59,7 +61,8 @@ final class ElegirSujeto: ObservableObject {
     private let candado = NSLock()
     private var dentro = Dentro()
 
-    // Solo en la cola de los cuadros.
+    // Solo en su cola: el rastreador no frena la de los cuadros, donde se mide el parpadeo de las luces.
+    private let colaRastro = DispatchQueue(label: "alma.camara.rastro", qos: .utility)
     private var rastreador = VNSequenceRequestHandler()
     private var rastro: VNTrackObjectRequest?
 
@@ -130,14 +133,23 @@ final class ElegirSujeto: ObservableObject {
     /// ¿Toca seguir lo elegido en este cuadro? Lo pregunta MomentsConsejo, que sabe si se graba.
     func toca(_ ahora: Double, activo: Bool, grabando: Bool) -> Bool {
         con { d in
-            guard R.tocaSeguir(ahora: ahora, ultimo: d.ultimo, hay: d.elegido?.que == .uno && !d.buscando, activo: activo, grabando: grabando) else { return false }
+            guard !d.ocupado, R.tocaSeguir(ahora: ahora, ultimo: d.ultimo, hay: d.elegido?.que == .uno && !d.buscando, activo: activo, grabando: grabando) else { return false }
             d.ultimo = ahora
+            d.ocupado = true
             return true
         }
     }
 
-    /// Sigue lo elegido en un cuadro y lo suelta.
+    /// Sigue lo elegido en un cuadro, en su propia cola, y lo suelta.
     func seguir(_ pb: CVPixelBuffer, ahora: Double) {
+        colaRastro.async { [weak self] in
+            guard let self else { return }
+            self.rastrear(pb, ahora: ahora)
+            self.con { $0.ocupado = false }
+        }
+    }
+
+    private func rastrear(_ pb: CVPixelBuffer, ahora: Double) {
         let (semilla, orientacion, mia) = con { d -> (K.Caja?, CGImagePropertyOrientation, Int) in
             defer { d.semilla = nil }
             return (d.semilla, d.orientacion, d.vez)

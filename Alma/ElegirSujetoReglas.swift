@@ -77,7 +77,12 @@ enum ElegirSujetoReglas {
         var r: [Persona] = []
         for c in cajas.sorted(by: { $0.area > $1.area }) {
             // La de antes que más cerca está, a menos de un ancho (alguien que cruza ya no se encima con su caja de antes).
-            let k = libres.filter { abs(antes[$0].caja.centroX - c.centroX) <= 1.2 * max(c.ancho, antes[$0].caja.ancho) && abs(antes[$0].caja.centroY - c.centroY) <= 0.35 * c.alto }
+            // Y de tamaño parecido: quien pasa chico al fondo no se queda con el rastro de quien está cerca.
+            let k = libres.filter { (n: Int) -> Bool in
+                let a = antes[n].caja
+                let lado = abs(a.centroX - c.centroX) <= 1.2 * max(c.ancho, a.ancho), alto = abs(a.centroY - c.centroY) <= 0.35 * c.alto
+                return lado && alto && max(a.alto, c.alto) <= tamanoParecido * min(a.alto, c.alto)
+            }
                 .min { abs(antes[$0].caja.centroX - c.centroX) < abs(antes[$1].caja.centroX - c.centroX) }
             let lee = cara(de: c, caras).map(mirada) ?? .noSeSabe
             guard let k else {

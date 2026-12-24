@@ -63,7 +63,9 @@ revisa(E.paraMarcar(plaza.v, otras: [], ahora: plaza.fin).isEmpty, "y nadie de l
 let conQuieto = mira(6) { t in (gente(t) + [per(0.4, 0.35, 0.16, 0.42)], [], [], ["street": 0.7]) }
 revisa(conQuieto.v.escena == .persona, "la misma plaza con alguien quieto cerca: esa persona")
 let pasaCerca = mira(4) { t in (gente(t) + (t < 1.5 ? [per(0.1 + 0.5 * t, 0.2, 0.25, 0.6)] : []), [], [], ["street": 0.7]) }
-revisa(pasaCerca.v.escena == .lugarConGente && !pasaCerca.cambios.contains(.persona), "alguien grande que cruza de paso no se vuelve el sujeto")
+revisa(pasaCerca.cambios == [.lugarConGente], "alguien grande que cruza de paso no se vuelve el sujeto")
+let cruzaLento = mira(4) { t in (gente(t) + [per(0.05 + 0.16 * t, 0.2, 0.22, 0.6)], [], [], ["street": 0.7]) }
+revisa(cruzaLento.cambios == [.lugarConGente] && cruzaLento.v.personas.filter { $0.caja.alto > 0.5 }.count == 1, "ni si tarda 4 segundos en cruzar todo el cuadro")
 revisa(mira { t in ([per(0.1 + 0.15 * t, 0.2, 0.2, 0.6)], [], [], [:]) }.v.escena == .persona, "sola y moviéndose (baila, corre): es ella")
 
 let plato = K.Caja(x: 0.2, y: 0.4, ancho: 0.6, alto: 0.4, tipo: .objeto)
