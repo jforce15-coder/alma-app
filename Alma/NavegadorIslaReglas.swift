@@ -66,7 +66,17 @@ enum NavegadorIslaReglas {
     }
     /// Lo que Juan escribió. Al tocar el cuadro de abajo sale la dirección de la página, seleccionada para reemplazarla: sin
     /// cambiarla, todavía no ha escrito nada.
-    static func escrito(_ texto: String, puesto: String) -> String { !puesto.isEmpty && texto == puesto ? "" : texto }
+    /// Con la dirección puesta y algo más al lado («https://… resume esto»), lo escrito es lo demás: esa dirección no se busca ni
+    /// se manda entera (puede traer la sesión).
+    static func escrito(_ texto: String, puesto: String) -> String {
+        guard !puesto.isEmpty, texto.contains(puesto) else { return texto }
+        if texto == puesto { return "" }
+        guard texto.contains(where: \.isWhitespace) else { return texto }   // le agregó algo a la dirección
+        return texto.replacingOccurrences(of: puesto, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    /// El pedido es para el sitio que Juan tenía delante al empezar a escribir.
+    static func mismoSitio(alAbrir: String, ahora: String) -> Bool { alAbrir == ahora }
+    static func fraseCambio(_ sitio: String) -> String { "La página cambió" + (sitio.isEmpty ? "" : " a " + sitio) + ". Toca otra vez para pedirlo aquí." }
 
     /// Lo que se ofrece al escribir: primero lo que la app entendió (es lo que hace «Ir») y al lado la otra lectura.
     static func lecturas(_ texto: String) -> [Que] {

@@ -87,8 +87,9 @@ enum TransicionReglas {
         case anterior
     }
     /// nil: la vista ya tiene su página, no hace falta nada encima.
-    static func previa(yaPinto: Bool, deslizando: Bool, conMiniatura: Bool) -> Previa? {
-        if yaPinto { return nil }
+    /// Si la abrió la página (no Juan), tampoco: su imagen quedaría bajo el nombre de otro sitio. Se espera sobre el fondo liso.
+    static func previa(yaPinto: Bool, deslizando: Bool, conMiniatura: Bool, laAbrioLaPagina: Bool = false) -> Previa? {
+        if yaPinto || laAbrioLaPagina { return nil }
         return conMiniatura ? .suya : deslizando ? .tarjeta : .anterior
     }
 
@@ -115,6 +116,9 @@ enum TransicionReglas {
 
     /// Ya entró y no dibuja nada (una página vacía): la previa no espera más que esto (s).
     static let pintaMaximo = 3.0
+    /// Relojes del aparato, por si la página se traba o se recarga sola y nunca contesta (s): desde que se puso la previa, y
+    /// desde que la página entró. Gana el que llegue primero.
+    static let previaMaximo = 8.0, entroMaximo = pintaMaximo + 0.5
     /// Contesta cuando la página ya dibujó algo y ese cuadro salió a la pantalla (callAsyncJavaScript).
     static let jsPinto = """
     await new Promise(function (ok) {

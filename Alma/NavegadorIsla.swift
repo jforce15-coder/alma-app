@@ -16,6 +16,8 @@ final class NavegadorIsla: ObservableObject {
     @Published private(set) var abajo = false
     /// La dirección que puso el cuadro al tocarlo, para reemplazarla (vacía: ninguna).
     @Published private(set) var puesto = ""
+    /// El sitio que Juan tenía delante al abrir el campo.
+    private var sitioAlAbrir = ""
     var escrito: String { R.escrito(texto, puesto: puesto) }
     @Published private(set) var pagina = R.Pagina.nueva
     @Published private(set) var enviando = false
@@ -81,14 +83,14 @@ final class NavegadorIsla: ObservableObject {
     func abrir(_ nav: Navegador, vacia: Bool = false) {
         let s = !vacia && dice == .sugiere ? sugerencias.first?.texto : nil
         calla(); mirar(nav)
-        abajo = false; puesto = ""
+        abajo = false; puesto = ""; sitioAlAbrir = nav.sitio
         texto = s ?? ""; error = nil; retraso = vacia ? 0.4 : 0.1; abierta = true
     }
     /// El cuadro de abajo: sale la dirección de la página, seleccionada.
     func escribirAbajo(_ nav: Navegador) {
         guard !abierta, !abajo else { return }
         calla(); mirar(nav)
-        puesto = nav.recien ? "" : nav.direccion
+        puesto = nav.recien ? "" : nav.direccion; sitioAlAbrir = nav.sitio
         texto = puesto; error = nil; retraso = 0.05; abajo = true
     }
     func cerrar() { abierta = false; abajo = false; texto = ""; puesto = ""; error = nil }
@@ -100,7 +102,8 @@ final class NavegadorIsla: ObservableObject {
 
     /// Hace lo que Juan eligió. `alTrabajar`: el pedido ya está con Los 4 (se abren sus ventanas).
     func hacer(_ que: R.Que, _ t0: String, modo: String = "trabajar", _ nav: Navegador, alTrabajar: @escaping () -> Void) {
-        let t = t0.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Lo que va al buscador o a Alma sale sin la dirección puesta y con las demás limpias (Direcciones).
+        let t = que == .ir ? t0.trimmingCharacters(in: .whitespacesAndNewlines) : Direcciones.texto(R.escrito(t0, puesto: puesto).trimmingCharacters(in: .whitespacesAndNewlines))
         switch que {
         case .nada, .secreto: return
         case .ir: cerrar(); nav.abrir(texto: t)
@@ -113,6 +116,7 @@ final class NavegadorIsla: ObservableObject {
         guard !enviando, nav.privada == nil else { return }
         guard R.cabe(t) else { error = R.fraseLargo; return }
         let url = nav.direccion, conPagina = pagina != .nueva && Los4AyudaReglas.disponible(url: url)
+        if conPagina, !R.mismoSitio(alAbrir: sitioAlAbrir, ahora: nav.sitio) { sitioAlAbrir = nav.sitio; error = R.fraseCambio(nav.sitio); return }
         // Sin una página de por medio, un trámite primero enseña su plan, como dicho con la voz.
         if !conPagina, IntencionReglas.esTramite(t, voz: true) { cerrar(); PreguntaLos4.shared.planear(t); return }
         let pedido: [String: Any]? = conPagina

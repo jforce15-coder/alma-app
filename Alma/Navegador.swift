@@ -286,7 +286,7 @@ final class Navegador: NSObject, ObservableObject {
     var deNavegar: Int { pestanas.count - 1 }
 
     /// Pasa a la pestaña i. La página de la anterior sigue viva detrás.
-    func irA(_ i: Int) {
+    func irA(_ i: Int, laAbrioLaPagina: Bool = false) {
         guard pestanas.indices.contains(i), i != actual else { return }
         let deja = pestanas.indices.contains(actual) ? pestanas[actual] : nil
         if let deja { if deja.dormida == nil { fotografiar(deja, web) }; deja.vista = Date() }   // la miniatura de la que se deja
@@ -301,7 +301,7 @@ final class Navegador: NSObject, ObservableObject {
             preparar(w, navegar: i > 0, sesion: p.dormida?.sesion); p.web = w; p.sesionPorDevolver = p.dormida?.sesion
         }
         ponerPrevia(en: w, TransicionReglas.previa(yaPinto: p.pendiente == nil && p.dormida == nil, deslizando: ArrastrePestanas.shared.activo,
-                                                   conMiniatura: fotos[p.id] != nil), miniatura: fotos[p.id])
+                                                   conMiniatura: fotos[p.id] != nil, laAbrioLaPagina: laAbrioLaPagina), miniatura: fotos[p.id])
         web = w; actual = i
         if i > 0 { ultimaDeNavegar = p.id; UserDefaults.standard.set(i, forKey: Navegador.claveUltima) }
         if let deja, deja.dormida != nil, let v = deja.web, !v.isLoading { deja.web = nil; soltar(v) }   // no llegó a abrir: vuelve a quedar dormida
@@ -319,12 +319,12 @@ final class Navegador: NSObject, ObservableObject {
     }
 
     /// Una pestaña nueva con esa página (Google, si no se dice otra). Con el tope lleno, la página se abre en la última.
-    func nuevaPestana(_ u: URL = Navegador.google) {
+    func nuevaPestana(_ u: URL = Navegador.google, laAbrioLaPagina: Bool = false) {
         if deNavegar >= NavegadorReglas.pestanasTope {
             irA(pestanas.count - 1); cargarAqui(u); return
         }
         pestanas.append(Pestana(pendiente: u))
-        irA(pestanas.count - 1)
+        irA(pestanas.count - 1, laAbrioLaPagina: laAbrioLaPagina)
         if direccion.isEmpty { direccion = u.absoluteString }
     }
 
@@ -868,8 +868,8 @@ final class Navegador: NSObject, ObservableObject {
 
     // MARK: - La previa (TransicionReglas): entre páginas, lo de antes sigue a la vista hasta que la nueva pinta
 
-    /// Pone encima de `w` (una vista que todavía no tiene página) una imagen quieta. Se llama antes de cambiar `web`. No recibe
-    /// toques ni la lee VoiceOver, y se quita de golpe, sin fundido.
+    /// Pone encima de `w` (una vista que todavía no tiene página) una imagen quieta. Se llama antes de cambiar `web`. Se queda
+    /// con los toques (los descarta: la página de abajo todavía no se ve), no la lee VoiceOver y se quita de golpe, sin fundido.
     private func ponerPrevia(en w: WKWebView, _ que: TransicionReglas.Previa?, miniatura: UIImage? = nil) {
         var hecha: UIView?, marco: CGRect?
         switch que {
@@ -900,11 +900,12 @@ final class Navegador: NSObject, ObservableObject {
         }
         previaDice(.seFue)   // la de antes, después de tomar la imagen (puede ser justo lo que se veía)
         guard let foto = hecha else { return }
-        foto.isUserInteractionEnabled = false; foto.accessibilityElementsHidden = true
+        foto.isUserInteractionEnabled = true; foto.accessibilityElementsHidden = true
         foto.frame = marco ?? w.bounds
         if marco == nil { foto.autoresizingMask = [.flexibleWidth, .flexibleHeight] }
         w.addSubview(foto)
         previa = foto; previaEntro = false
+        soltarPrevia(foto, en: TransicionReglas.previaMaximo)
         if let marco { aLaVentana(foto, en: w, marco: marco) }
     }
 
@@ -915,10 +916,19 @@ final class Navegador: NSObject, ObservableObject {
         previa?.removeFromSuperview(); previa = nil; previaEntro = false
     }
 
+    /// El reloj del aparato: pase lo que pase en la página, esa imagen se quita.
+    private func soltarPrevia(_ foto: UIView, en s: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self, weak foto] in
+            guard let self, let foto, foto === self.previa else { return }
+            self.previaDice(.seFue)
+        }
+    }
+
     /// La página nueva entró: se le pregunta cuándo dibujó.
     private func esperarPinta(_ w: WKWebView) {
         guard let foto = previa, foto.superview === w else { return }
         previaDice(.entro)
+        soltarPrevia(foto, en: TransicionReglas.entroMaximo)
         w.callAsyncJavaScript(TransicionReglas.jsPinto, arguments: ["tope": TransicionReglas.pintaMaximo * 1000], in: nil, in: .defaultClient) { [weak self, weak w, weak foto] r in
             guard let self, let w, let foto, foto === self.previa else { return }
             if case .success = r { self.previaDice(.pinto); return }
@@ -1406,7 +1416,7 @@ extension Navegador: WKUIDelegate {
     /// target="_blank" y window.open: en una pestaña de navegar, se abre en otra pestaña (como Chrome); en la de Alma, ahí mismo.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard navigationAction.targetFrame == nil, let u = navigationAction.request.url else { return nil }
-        if webView === web, actual > 0, ["http", "https"].contains(u.scheme?.lowercased() ?? "") { nuevaPestana(u) }
+        if webView === web, actual > 0, ["http", "https"].contains(u.scheme?.lowercased() ?? "") { nuevaPestana(u, laAbrioLaPagina: true) }
         else { webView.load(URLRequest(url: u)) }
         return nil
     }

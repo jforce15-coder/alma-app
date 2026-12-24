@@ -89,10 +89,44 @@ enum Los4AyudaReglas {
     }
     /// El mismo tope que Los4ToqueReglas.queMax (cada uno se prueba solo; Pruebas/NavegadorIsla revisa que sean iguales).
     static let queMax = 1500
+    /// Todo espacio (renglones, tabuladores, los que no se ven) cuenta como uno: un secreto partido en dos renglones es el mismo.
+    private static func unRenglon(_ t: String) -> String {
+        let visibles = t.unicodeScalars.filter { $0.properties.generalCategory != .format }.map(Character.init)
+        return String(visibles).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+    /// Una tarjeta escrita en grupos con otros separadores. Dos teléfonos en dos renglones también suman 16 cifras: aquí tiene
+    /// que cuadrar además su cuenta (Luhn), que casi ninguna otra lista de números cumple.
+    private static func tarjetaPartida(_ n: String) -> Bool {
+        var grupos: [[Int]] = [], ahora: [Int] = [], sueltos = 0, tiras: [[[Int]]] = []
+        for c in n {
+            if let d = c.wholeNumberValue, (0...9).contains(d) {
+                if sueltos > 0, !ahora.isEmpty { grupos.append(ahora); ahora = [] }
+                sueltos = 0; ahora.append(d)
+            } else {
+                sueltos += 1
+                if !" -–—.·/_".contains(c) || sueltos > 3 {
+                    if !ahora.isEmpty { grupos.append(ahora); ahora = [] }
+                    if !grupos.isEmpty { tiras.append(grupos); grupos = [] }
+                }
+            }
+        }
+        if !ahora.isEmpty { grupos.append(ahora) }
+        if !grupos.isEmpty { tiras.append(grupos) }
+        return tiras.contains { g in g.indices.contains { i in
+            var junto: [Int] = []
+            for x in g[i...] { junto += x; if junto.count > 19 { return false }; if junto.count >= 13, luhn(junto) { return true } }
+            return false
+        } }
+    }
+    private static func luhn(_ d: [Int]) -> Bool {
+        var s = 0
+        for (i, x) in d.reversed().enumerated() { let y = i % 2 == 1 ? x * 2 : x; s += y > 9 ? y - 9 : y }
+        return s > 0 && s % 10 == 0
+    }
     static func pareceSecreto(_ t: String) -> Bool {
-        let n = t.lowercased().folding(options: .diacriticInsensitive, locale: nil)
-        let digitos = n.filter { $0.isNumber }.count
-        if digitos >= 13 && n.range(of: "(?:\\d[ -]?){13,19}", options: .regularExpression) != nil { return true }
+        let n = unRenglon(t).lowercased().folding(options: .diacriticInsensitive, locale: nil)
+        let digitos = t.filter { $0.isNumber }.count
+        if digitos >= 13 && (t.range(of: "(?:\\d[ -]?){13,19}", options: .regularExpression) != nil || tarjetaPartida(n)) { return true }
         return ["contrasena", "password", "cvv", "cvc", "codigo de verificacion", "codigo de seguridad", "clave de acceso", "token", "api key"].contains { n.contains($0) }
     }
 

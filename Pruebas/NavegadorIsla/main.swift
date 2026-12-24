@@ -30,6 +30,18 @@ let limpioLargo = largo.trimmingCharacters(in: .whitespacesAndNewlines)
 revisa(Los4AyudaReglas.pedido(N.opcion("trabajar"), url: "https://x.ejemplo/", titulo: "", texto: largo)?["que"] as? String == limpioLargo, "llega entero, sin cortar")
 revisa(Los4ToqueReglas.queMax == Los4AyudaReglas.queMax && N.cabe(largo) && !N.cabe(String(repeating: "a", count: N.fraseLargo.count + Los4ToqueReglas.queMax)), "un solo tope, y pasarse se dice")
 revisa(N.que("https://a.es/x mira esta página y dime si la reserva sigue en pie") != .ir && N.que("hoteles\nMadrid") == .buscar, "una dirección con texto detrás no se abre; dos renglones cortos se buscan")
+for t in ["4111 1111\n1111 1111", "4111\t1111\t1111\t1111", "4111  1111  1111  1111", "paga con\n4111.1111.1111.1111", "4111\u{00A0}1111\u{200B}\n1111 1111 12/28",
+          "el código de\nverificación es 998", "contra\u{200B}seña 12"] {
+    revisa(N.que(t) == .secreto && N.lecturas(t).isEmpty, "un secreto partido o con espacios raros no sale: " + t.debugDescription)
+}
+for t in ["llama a estos dos números\n5555 1234\n5555 4320", "cambia mi teléfono al +502 2490 1700\ny quita el 5555 1234"] {
+    revisa(!Los4AyudaReglas.pareceSecreto(t), "dos teléfonos en dos renglones no son una tarjeta: " + t.debugDescription)
+}
+let conSesion = "https://banco.example/cuenta?sid=9f8a7b6c5d"
+revisa(N.escrito(conSesion, puesto: conSesion).isEmpty, "la dirección puesta sin cambiar no es algo escrito")
+revisa(N.escrito(conSesion + " resume esto", puesto: conSesion) == "resume esto" && N.escrito("resume esto " + conSesion, puesto: conSesion) == "resume esto", "con la dirección puesta al lado, solo vale lo demás")
+revisa(N.escrito(conSesion + "&x=1", puesto: conSesion) == conSesion + "&x=1", "agregarle algo a la dirección la deja entera: se abre")
+revisa(N.mismoSitio(alAbrir: "a.com", ahora: "a.com") && !N.mismoSitio(alAbrir: "a.com", ahora: "b.com"), "si el sitio cambió mientras escribía, se avisa antes de pedir")
 revisa(N.que("mi contraseña es 1234 " + largo) == .secreto, "un encargo largo con una clave sigue sin mandarse")
 // «Ir» del teclado
 revisa(N.esIr(antes: "hola", ahora: "hola\n") && N.esIr(antes: "hola", ahora: "ho\nla") && N.esIr(antes: "https://a.es/", ahora: "\n") && N.esIr(antes: "a\nb", ahora: "a\nb\n"), "un salto de renglón escrito es «Ir»")

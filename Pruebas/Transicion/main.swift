@@ -76,6 +76,8 @@ do {
     revisa(T.previa(yaPinto: false, deslizando: false, conMiniatura: true) == .suya, "la que despierta enseña su miniatura")
     revisa(T.previa(yaPinto: false, deslizando: true, conMiniatura: false) == .tarjeta && T.previa(yaPinto: false, deslizando: true, conMiniatura: true) == .suya,
            "al deslizar se queda la tarjeta que entró: la página anterior no reaparece")
+    revisa(T.previa(yaPinto: false, deslizando: false, conMiniatura: false, laAbrioLaPagina: true) == nil, "la pestaña que abrió una página no enseña a esa página bajo el nombre de otra")
+    revisa(T.entroMaximo > T.pintaMaximo && T.entroMaximo <= 4 && T.previaMaximo <= 8, "el aparato quita la previa aunque la página no conteste")
     revisa(!T.previaSeVa(.entro), "que la página nueva entre no basta: todavía está en blanco")
     revisa(!T.previaSeVa(.paro(entro: true)), "terminó de cargar pero no ha dibujado: espera")
     revisa(T.previaSeVa(.pinto), "ya dibujó: se quita")
