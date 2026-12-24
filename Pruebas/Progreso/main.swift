@@ -242,6 +242,7 @@ do {
     let texto = String(decoding: d, as: UTF8.self)
     revisa(!texto.contains("Progreso de cada pedido") && !texto.contains("pjabc123") && !texto.lowercased().contains("secret") && !texto.contains("Así va") && !texto.contains("Revisor\"") && !texto.contains("github"),
            "la copia no guarda nombres, ids, frases, quién, motivos, preguntas ni enlaces")
+    revisa(!texto.lowercased().contains("bot@x") && texto.contains(P.huella("bot@x")), "la copia guarda la huella del dueño, no su correo")
     revisa(P.copia(fresca, de: "", ahora: ahora) == nil, "sin usuario no se guarda copia")
     let c = P.deCopia(d, de: "bot@x", ahora: ahora.addingTimeInterval(3600))!
     revisa(c.copia && c.pedidos.count == fresca.pedidos.count && c.pedidos[0].etapa.n == 3 && c.pedidos[0].etapa.k == "probando" && c.pedidos[0].grupo == fresca.pedidos[0].grupo,
@@ -264,12 +265,17 @@ do {
     var cola = P.encolar([], h)
     cola = P.encolar(cola, P.hecho(a, cid: "c2", creada: 2, de: "bot@x")!)
     revisa(cola.count == 1 && cola[0].cid == "c1", "doble toque: uno solo, con el primer cid")
-    let muchos = (0 ..< 30).reduce([P.Hecho]()) { c, i in P.encolar(c, P.Hecho(cid: "c\(i)", creada: i, id: "pj:\(i)", de: "bot@x")) }
+    revisa(h.de == P.huella("bot@x") && !h.de.contains("@"), "la cola guarda la huella de quien tocó, no su correo")
+    let muchos = (0 ..< 30).reduce([P.Hecho]()) { c, i in P.encolar(c, P.Hecho(cid: "c\(i)", creada: i, id: "pj:\(i)", de: "x")) }
     revisa(muchos.count == P.hechosMax && muchos.last?.id == "pj:29", "la cola tiene tope y se queda con los más nuevos")
     let cu = P.cuerpo(de: h)
     revisa(cu["action"] as? String == "pendienteResolver" && cu["id"] as? String == "pj:pjf1" && cu["cid"] as? String == "c1" && cu["creada"] as? Int == 1_797_000_000_000,
            "sale por el camino de siempre (pendienteResolver) con su cid y su hora")
-    revisa(P.enCola(cola, id: "pj:pjf1") && !P.enCola(cola, id: "pj:otro") && !P.enCola(cola, id: ""), "la hoja sabe que ya lo anotaste")
+    revisa(P.enCola(cola, id: "pj:pjf1", de: "bot@x") && !P.enCola(cola, id: "pj:otro", de: "bot@x") && !P.enCola(cola, id: "", de: "bot@x"), "la hoja sabe que ya lo anotaste")
+    revisa(!P.enCola(cola, id: "pj:pjf1", de: "otra@x"), "otra persona en el mismo aparato no ve el toque ajeno")
+    let hoyMs = Int(ahora.timeIntervalSince1970 * 1000)
+    let v = P.vencidos([P.Hecho(cid: "n", creada: hoyMs - 1000, id: "a", de: "x"), P.Hecho(cid: "v", creada: hoyMs - 90_000_000, id: "b", de: "x"), P.Hecho(cid: "f", creada: hoyMs + 3_600_000, id: "c", de: "x")], ahora: ahora)
+    revisa(v.siguen.map { $0.cid } == ["n"] && v.vencidos.map { $0.cid } == ["v", "f"], "un toque de hace más de un día (o del futuro) ya no sale: se avisa")
     revisa(P.porMandar(cola, de: "bot@x").count == 1 && P.porMandar(cola, de: "otra@x").isEmpty && P.porMandar(cola, de: "").isEmpty, "solo sale con la sesión de quien lo tocó")
     revisa(P.recibo(["ok": true]) == .llego && P.recibo(["ok": true, "repetido": true]) == .llego, "ok (o repetido) = llegó")
     revisa(P.recibo(nil) == .espera && P.recibo(["ok": false, "error": "El Hub está ocupado con ese mismo toque."]) == .espera, "sin señal u ocupado: espera y sale después")

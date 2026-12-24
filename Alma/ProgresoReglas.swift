@@ -525,10 +525,19 @@ extension ProgresoReglas {
     static let copiaFilas = 80
     private static let tonos: Set<String> = ["curso", "desvio", "decision", "detenido", "listo"]
 
+    /// El dueño de lo guardado, sin el correo en claro (UserDefaults va al respaldo): su huella FNV-1a de 64 bits.
+    static func huella(_ correo: String) -> String {
+        let c = correo.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !c.isEmpty else { return "" }
+        var h: UInt64 = 0xcbf2_9ce4_8422_2325
+        for b in c.utf8 { h ^= UInt64(b); h = h &* 0x0000_0100_0000_01B3 }
+        return String(format: "%016llx", h)
+    }
+
     /// La copia de una lista para el aparato, en la misma forma que manda el Hub (la lee `leer`, una sola puerta), sin
     /// ningún texto libre. `de`: el correo del usuario; sin él no se guarda nada.
     static func copia(_ l: Lista, de: String, ahora: Date) -> Data? {
-        let yo = de.lowercased()
+        let yo = huella(de)
         guard !yo.isEmpty, !l.copia else { return nil }
         let corto: (String) -> String = { String($0.prefix(40)) }
         let peds: [[String: Any]] = l.pedidos.prefix(copiaFilas).enumerated().map { i, p in
@@ -545,7 +554,7 @@ extension ProgresoReglas {
     /// La copia guardada, si es de este usuario y tiene menos de 24 h (o nil).
     static func deCopia(_ d: Data?, de: String, ahora: Date) -> Lista? {
         guard let d, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], j["copia"] as? Bool == true else { return nil }
-        let yo = de.lowercased(), ts = numero(j, "ts"), t = ahora.timeIntervalSince1970 * 1000
+        let yo = huella(de), ts = numero(j, "ts"), t = ahora.timeIntervalSince1970 * 1000
         guard !yo.isEmpty, (j["de"] as? String) == yo, ts > 0, ts <= t + 60_000, t - ts < copiaVida * 1000, var l = leer(j) else { return nil }
         l.pedidos = l.pedidos.map { var p = $0; p.nombre = ""; p.corto = ""; p.log = []; p.prs = []; p.accion = nil; p.tramite = nil; p.motivo = ""; p.fijado = false
                                     p.etapa.frase = ""; p.etapa.quien = ""; return p }
@@ -564,7 +573,7 @@ extension ProgresoReglas {
     }
     static func hecho(_ a: Accion, cid: String, creada: Int, de: String) -> Hecho? {
         guard a.tipo == "hecho", !a.id.isEmpty, !cid.isEmpty, !de.isEmpty else { return nil }
-        return Hecho(cid: cid, creada: creada, id: a.id, de: de.lowercased())
+        return Hecho(cid: cid, creada: creada, id: a.id, de: huella(de))
     }
     /// El mismo camino de siempre (pendienteResolver), con su cid y su hora para el recibo del Hub.
     static func cuerpo(de x: Hecho) -> [String: Any] { ["action": "pendienteResolver", "id": x.id, "cid": x.cid, "creada": x.creada] }
@@ -573,9 +582,17 @@ extension ProgresoReglas {
     static let hechosMax = 20
     static func encolar(_ l: [Hecho], _ x: Hecho) -> [Hecho] { l.contains { $0.id == x.id } ? l : Array((l + [x]).suffix(hechosMax)) }
     /// Los que salen con la sesión de ahora.
-    static func porMandar(_ l: [Hecho], de: String) -> [Hecho] { let yo = de.lowercased(); return yo.isEmpty ? [] : l.filter { $0.de == yo } }
-    /// ¿Hay un «Ya lo hice» de esta acción esperando? (la hoja lo muestra hecho aunque no haya llegado).
-    static func enCola(_ l: [Hecho], id: String) -> Bool { !id.isEmpty && l.contains { $0.id == id } }
+    static func porMandar(_ l: [Hecho], de: String) -> [Hecho] { let yo = huella(de); return yo.isEmpty ? [] : l.filter { $0.de == yo } }
+    /// ¿Hay un «Ya lo hice» de esta acción y de esta persona esperando? (la hoja lo muestra hecho aunque no haya llegado).
+    static func enCola(_ l: [Hecho], id: String, de: String) -> Bool { !id.isEmpty && !porMandar(l, de: de).filter { $0.id == id }.isEmpty }
+    /// Un «Ya lo hice» que lleva un día sin poder salir ya no se manda (sería un toque viejo): sale de la cola y su hoja lo
+    /// dice para que se toque otra vez. Devuelve los que siguen y los vencidos.
+    static let hechoVida: TimeInterval = 24 * 3600
+    static func vencidos(_ l: [Hecho], ahora: Date) -> (siguen: [Hecho], vencidos: [Hecho]) {
+        let t = Int(ahora.timeIntervalSince1970 * 1000), vida = Int(hechoVida * 1000)
+        let viejo: (Hecho) -> Bool = { t - $0.creada >= vida || $0.creada > t + 60_000 }
+        return (l.filter { !viejo($0) }, l.filter(viejo))
+    }
 
     /// Lo que contestó el Hub a un toque: llegó (sale de la cola) · no, con su porqué (sale y el botón vuelve) · espera
     /// (sin señal, ocupado o la sesión: se queda y sale en la próxima carga).

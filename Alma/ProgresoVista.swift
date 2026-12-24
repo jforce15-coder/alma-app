@@ -175,6 +175,11 @@ final class ProgresoPedidos: ObservableObject {
         return true
     }
     private func vaciarHechos() {
+        let v = P.vencidos(hechos, ahora: Date())
+        if !v.vencidos.isEmpty {
+            hechos = v.siguen; guardarHechos()
+            for x in v.vencidos { noLlegaron[x.id] = "Pasó un día sin poder anotarlo: tócalo otra vez." }
+        }
         for x in P.porMandar(hechos, de: Self.yo() ?? "") where !mandandoHechos.contains(x.cid) {
             mandandoHechos.insert(x.cid)
             hub(P.cuerpo(de: x)) { [weak self] j in
@@ -706,7 +711,7 @@ private struct ProgresoDetalle: View {
             if let u = URL(string: a.url), !a.url.isEmpty { Link("Ir a hacerlo", destination: u).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)) }
             // Tocar sin esperar (Hub Decisión 195): se anota en el aparato y responde en el acto; sale solo, también sin señal.
             // Sin sesión para anotarlo, espera al Hub como antes.
-            let enCola = ProgresoReglas.enCola(p.hechos, id: a.id)
+            let enCola = ProgresoReglas.enCola(p.hechos, id: a.id, de: ModoCalle.correoDeSesion() ?? "")
             Button("Ya lo hice") {
                 if p.yaLoHice(a) { fijo = x; elegida = "hecho"; error = nil; listo = "Anotado: lo hiciste. Sigo solo." }
                 else { mandar(x, ProgresoReglas.cuerpo(a, eleccion: ""), marca: "hecho", listo: "Anotado: lo hiciste. Sigo solo.") }
