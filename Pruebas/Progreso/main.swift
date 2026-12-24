@@ -230,5 +230,54 @@ do {
     revisa(bytes < 3500, "la Actividad con 5 fijados × 8 pasos pesa \(bytes) bytes (< 3500)")
 }
 
+// Al instante (Juan, 24-dic-2026; Hub Decisión 195): la última pantalla y «Ya lo hice» sin esperar
+do {
+    // La copia: la forma de la lista, sin un solo texto libre, de un solo usuario y por 24 h
+    var r = respuesta
+    var ps = r["pedidos"] as! [[String: Any]]
+    ps[0]["motivo"] = "Motivo secreto"; ps[0]["accion"] = ["tipo": "hecho", "pregunta": "Pregunta secreta", "id": "pj:secreto"] as [String: Any]
+    r["pedidos"] = ps
+    let fresca = P.leer(r)!
+    let d = P.copia(fresca, de: "Bot@X", ahora: ahora)!
+    let texto = String(decoding: d, as: UTF8.self)
+    revisa(!texto.contains("Progreso de cada pedido") && !texto.contains("pjabc123") && !texto.lowercased().contains("secret") && !texto.contains("Así va") && !texto.contains("Revisor\"") && !texto.contains("github"),
+           "la copia no guarda nombres, ids, frases, quién, motivos, preguntas ni enlaces")
+    revisa(P.copia(fresca, de: "", ahora: ahora) == nil, "sin usuario no se guarda copia")
+    let c = P.deCopia(d, de: "bot@x", ahora: ahora.addingTimeInterval(3600))!
+    revisa(c.copia && c.pedidos.count == fresca.pedidos.count && c.pedidos[0].etapa.n == 3 && c.pedidos[0].etapa.k == "probando" && c.pedidos[0].grupo == fresca.pedidos[0].grupo,
+           "la copia trae las secciones y en qué etapa va cada uno")
+    revisa(c.pedidos.allSatisfy { $0.nombre.isEmpty && $0.corto.isEmpty && $0.accion == nil && $0.log.isEmpty && $0.etapa.frase.isEmpty } && c.fijados.isEmpty,
+           "las filas de la copia no traen nada que tocar")
+    revisa(P.lineaRoles(c) == P.lineaRoles(fresca) && c.lugares == fresca.lugares && c.usados == fresca.usados, "la línea de Los 4 y los lugares salen igual")
+    revisa(P.deCopia(d, de: "otra@x", ahora: ahora) == nil, "la copia de otra persona no se lee")
+    revisa(P.deCopia(d, de: "bot@x", ahora: ahora.addingTimeInterval(P.copiaVida + 1)) == nil, "a las 24 h la copia ya no vale")
+    revisa(P.deCopia(d, de: "bot@x", ahora: ahora.addingTimeInterval(-3600)) == nil, "una copia «del futuro» (reloj cambiado) no vale")
+    revisa(P.deCopia(Data("{\"ok\":true}".utf8), de: "bot@x", ahora: ahora) == nil && P.deCopia(nil, de: "bot@x", ahora: ahora) == nil, "lo que no es una copia no se lee")
+    revisa(P.copia(c, de: "bot@x", ahora: ahora) == nil, "una copia no se vuelve a guardar encima")
+    revisa(!P.leer(r)!.copia, "lo que llega del Hub nunca es copia")
+
+    // «Ya lo hice»: se anota en el aparato, uno solo por acción, sale con su cid y su hora, y el recibo decide
+    let a = P.accion(["tipo": "hecho", "pregunta": "Pon la llave", "id": "pj:pjf1"])!
+    revisa(P.hecho(a, cid: "", creada: 1, de: "bot@x") == nil && P.hecho(a, cid: "c1", creada: 1, de: "") == nil, "sin cid o sin usuario no se anota")
+    revisa(P.hecho(P.accion(["tipo": "texto", "pregunta": "¿?", "id": "pj:x"])!, cid: "c1", creada: 1, de: "bot@x") == nil, "solo «Ya lo hice»: responder espera al Hub")
+    let h = P.hecho(a, cid: "c1", creada: 1_797_000_000_000, de: "Bot@X")!
+    var cola = P.encolar([], h)
+    cola = P.encolar(cola, P.hecho(a, cid: "c2", creada: 2, de: "bot@x")!)
+    revisa(cola.count == 1 && cola[0].cid == "c1", "doble toque: uno solo, con el primer cid")
+    let muchos = (0 ..< 30).reduce([P.Hecho]()) { c, i in P.encolar(c, P.Hecho(cid: "c\(i)", creada: i, id: "pj:\(i)", de: "bot@x")) }
+    revisa(muchos.count == P.hechosMax && muchos.last?.id == "pj:29", "la cola tiene tope y se queda con los más nuevos")
+    let cu = P.cuerpo(de: h)
+    revisa(cu["action"] as? String == "pendienteResolver" && cu["id"] as? String == "pj:pjf1" && cu["cid"] as? String == "c1" && cu["creada"] as? Int == 1_797_000_000_000,
+           "sale por el camino de siempre (pendienteResolver) con su cid y su hora")
+    revisa(P.enCola(cola, id: "pj:pjf1") && !P.enCola(cola, id: "pj:otro") && !P.enCola(cola, id: ""), "la hoja sabe que ya lo anotaste")
+    revisa(P.porMandar(cola, de: "bot@x").count == 1 && P.porMandar(cola, de: "otra@x").isEmpty && P.porMandar(cola, de: "").isEmpty, "solo sale con la sesión de quien lo tocó")
+    revisa(P.recibo(["ok": true]) == .llego && P.recibo(["ok": true, "repetido": true]) == .llego, "ok (o repetido) = llegó")
+    revisa(P.recibo(nil) == .espera && P.recibo(["ok": false, "error": "El Hub está ocupado con ese mismo toque."]) == .espera, "sin señal u ocupado: espera y sale después")
+    revisa(P.recibo(["ok": false, "definitivo": true, "error": "Eso cambió después de tu toque: míralo otra vez."]) == .no("Eso cambió después de tu toque: míralo otra vez.") && P.recibo(["ok": false, "definitivo": true]) == .no("No se pudo anotar."),
+           "un no de verdad vuelve el botón con su porqué")
+    let enc = try? JSONEncoder().encode(cola)
+    revisa(enc.flatMap { try? JSONDecoder().decode([P.Hecho].self, from: $0) } == cola, "la cola se guarda y se lee igual (no se pierde al cerrar la app)")
+}
+
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallo(s).")
 exit(fallos == 0 ? 0 : 1)

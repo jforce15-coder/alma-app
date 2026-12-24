@@ -20,13 +20,21 @@ final class ProgresoPedidos: ObservableObject {
     static let shared = ProgresoPedidos()
     typealias P = ProgresoReglas
 
-    @Published private(set) var lista: P.Lista?
+    /// Al abrir, la copia de la última vez (solo la forma; Hub Decisión 195) mientras llega lo fresco.
+    @Published private(set) var lista: P.Lista? = ProgresoPedidos.copiaLeer()
     @Published private(set) var cargando = false
     @Published var aviso: String?
     /// Lo elegido A · B · C que espera en el aparato hasta el ok del Hub (Hub Decisión 137): nunca se pierde ni se desmarca.
     @Published private(set) var elegidas: [P.Elegida] = ProgresoPedidos.elegidasLeer()
     private static let elegidasClave = "progreso.elegidas"
     private var mandandoElegidas = Set<String>()
+    /// «Ya lo hice» que espera en el aparato hasta el recibo del Hub (Hub Decisión 195): la hoja ya lo muestra hecho.
+    @Published private(set) var hechos: [P.Hecho] = ProgresoPedidos.hechosLeer()
+    /// Los que el Hub dijo que no (acción → por qué): su hoja vuelve el botón y lo dice, una vez.
+    @Published var noLlegaron: [String: String] = [:]
+    private static let hechosClave = "progreso.hechos"
+    private static let copiaClave = "progreso.copia"
+    private var mandandoHechos = Set<String>()
     /// El número de la última carga de la lista: una respuesta vieja (de una carga anterior) se ignora.
     private var nCarga = 0
     /// Los fijados que manda el Hub (también sin la lista entera) y los roles de la línea.
@@ -74,7 +82,7 @@ final class ProgresoPedidos: ObservableObject {
 
     /// La lista (o solo los fijados, para la isla). Al llegar, la Actividad en vivo se pone al día.
     func cargar(soloFijados: Bool = false, _ fin: ((Bool) -> Void)? = nil) {
-        if !soloFijados { cargando = true; vaciarElegidas(); nCarga += 1 }
+        if !soloFijados { cargando = true; vaciarElegidas(); vaciarHechos(); nCarga += 1 }
         let mio = nCarga
         hub(["action": "progreso_lista", "solo_fijados": soloFijados, "build": Self.build]) { [weak self] j in
             guard let self else { return }
@@ -87,10 +95,11 @@ final class ProgresoPedidos: ObservableObject {
             }
             if !soloFijados {
                 self.lista = l; self.aviso = nil
+                self.copiaGuardar(l)
                 let podadas = P.podar(self.elegidas, lista: l)
                 if podadas != self.elegidas { self.elegidas = podadas; self.guardarElegidas() }
             }
-            else if var x = self.lista {
+            else if var x = self.lista, !x.copia {
                 // Solo los fijados: se ponen al día ellos y sus pedidos en la lista que ya estaba.
                 let porId = Dictionary(l.pedidos.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
                 x.pedidos = x.pedidos.map { p in var q = porId[p.id] ?? p; q.fijado = l.fijados.contains { $0.id == p.id }; return q }
@@ -151,6 +160,66 @@ final class ProgresoPedidos: ObservableObject {
     }
     private func guardarElegidas() {
         if let d = try? JSONEncoder().encode(elegidas) { UserDefaults.standard.set(d, forKey: Self.elegidasClave) }
+    }
+
+    // MARK: - Al instante (Hub Decisión 195)
+
+    /// «Ya lo hice» sin esperar: se anota aquí, la hoja lo muestra hecho en el acto y sale solo (sin señal, en la próxima
+    /// carga). false si no se pudo anotar (sin sesión): la hoja espera al Hub como antes.
+    func yaLoHice(_ a: P.Accion) -> Bool {
+        guard let yo = Self.yo(), let x = P.hecho(a, cid: UUID().uuidString, creada: Int(Date().timeIntervalSince1970 * 1000), de: yo) else { return false }
+        noLlegaron[a.id] = nil
+        hechos = P.encolar(hechos, x)
+        guardarHechos()
+        vaciarHechos()
+        return true
+    }
+    private func vaciarHechos() {
+        for x in P.porMandar(hechos, de: Self.yo() ?? "") where !mandandoHechos.contains(x.cid) {
+            mandandoHechos.insert(x.cid)
+            hub(P.cuerpo(de: x)) { [weak self] j in
+                guard let self else { return }
+                self.mandandoHechos.remove(x.cid)
+                switch P.recibo(j) {
+                case .espera: return
+                case .llego:
+                    self.hechos.removeAll { $0.cid == x.cid }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.cargar() }
+                case .no(let e):
+                    self.hechos.removeAll { $0.cid == x.cid }
+                    self.noLlegaron[x.id] = e
+                }
+                self.guardarHechos()
+            }
+        }
+    }
+    private static func hechosLeer() -> [P.Hecho] {
+        guard let d = UserDefaults.standard.data(forKey: hechosClave) else { return [] }
+        return (try? JSONDecoder().decode([P.Hecho].self, from: d)) ?? []
+    }
+    private func guardarHechos() {
+        if let d = try? JSONEncoder().encode(hechos) { UserDefaults.standard.set(d, forKey: Self.hechosClave) }
+    }
+
+    /// La última pantalla: la forma de la lista (ProgresoReglas.copia), de este usuario y de menos de 24 h.
+    private static func copiaLeer() -> P.Lista? {
+        guard let yo = yo() else { return nil }
+        return P.deCopia(UserDefaults.standard.data(forKey: copiaClave), de: yo, ahora: Date())
+    }
+    private func copiaGuardar(_ l: P.Lista) {
+        guard let yo = Self.yo(), let d = P.copia(l, de: yo, ahora: Date()) else { return }
+        UserDefaults.standard.set(d, forKey: Self.copiaClave)
+    }
+    /// Cerrar sesión: la copia de la última vez se borra de verdad. Los «Ya lo hice» en espera se quedan: son de su dueño y
+    /// solo salen con su sesión (ProgresoReglas.porMandar).
+    func salir() {
+        UserDefaults.standard.removeObject(forKey: Self.copiaClave)
+        if lista?.copia == true { lista = nil }
+    }
+    /// El usuario de la sesión (correo), o nil sin sesión.
+    private static func yo() -> String? {
+        let e = ModoCalle.correoDeSesion()?.lowercased() ?? ""
+        return e.isEmpty ? nil : e
     }
 
     /// Un toque en la isla o un enlace con id: si ya está en tu app, cuenta como revisado y se quita de la isla. Con la app
@@ -227,6 +296,9 @@ struct ProgresoVista: View {
                     if let l = p.lista {
                         if let a = p.aviso {
                             Text(a).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.acento)
+                        } else if l.copia {
+                            // La última pantalla (Hub Decisión 195): la forma de la última vez, dicho, hasta que llega lo fresco.
+                            Text("actualizando…").font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave).accessibilityLabel("Lo de la última vez, actualizando")
                         }
                         contenido(l, t)
                     } else if let a = p.aviso, !p.cargando {
@@ -271,7 +343,7 @@ struct ProgresoVista: View {
         }
         .onAppear { abrirPendiente = abrir; p.abrir(abrir); p.cargar() }
         .onReceive(reloj) { _ in p.cargar() }
-        .onChange(of: p.lista?.pedidos.count ?? 0) { _, _ in
+        .onChange(of: "\(p.lista?.copia ?? true)·\(p.lista?.pedidos.count ?? 0)") { _, _ in
             if let id = abrirPendiente, let x = p.lista?.pedidos.first(where: { $0.id == id }) { abrirPendiente = nil; detalle = x }
         }
     }
@@ -334,7 +406,7 @@ struct ProgresoVista: View {
                     vacio(vacioDe(s.grupo), t)
                 }
                 ForEach(s.pedidos) { x in
-                    FilaProgreso(x: x, linea: P.lineaRoles(l), fondo: fondo, tarjeta: tarjeta, color: color(x.grupo, t)) { detalle = x }
+                    FilaProgreso(x: x, linea: P.lineaRoles(l), fondo: fondo, tarjeta: tarjeta, color: color(x.grupo, t), copia: l.copia) { detalle = x }
                 }
                 if s.grupo == "trabajando" {
                     ForEach(0 ..< P.libres(l), id: \.self) { k in
@@ -382,6 +454,8 @@ private struct FilaProgreso: View {
     let fondo: UInt32
     let tarjeta: UInt32
     let color: Color
+    /// Una fila de la copia de la última vez (Hub Decisión 195): el nombre y lo que pasa van como rayas y no se toca.
+    var copia = false
     let tocar: () -> Void
     @Environment(\.colorScheme) private var esquema
     /// Con letra de accesibilidad grande, la fila se acomoda en columna y los textos usan dos renglones.
@@ -422,12 +496,17 @@ private struct FilaProgreso: View {
                     PuntoProgreso(i: quien, lado: circulo, vivo: false, claro: esquema != .dark)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(x.nombre.isEmpty ? x.corto : x.nombre).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(t.principal).lineLimit(grande ? 2 : 1)
-                    Text(sub).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave).lineLimit(grande ? 2 : 1)
+                    if copia {
+                        Capsule().fill(t.principal.opacity(0.14)).frame(width: 150, height: 12).padding(.vertical, 4)
+                        Capsule().fill(t.suave.opacity(0.12)).frame(width: 100, height: 9).padding(.vertical, 3)
+                    } else {
+                        Text(x.nombre.isEmpty ? x.corto : x.nombre).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(t.principal).lineLimit(grande ? 2 : 1)
+                        Text(sub).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave).lineLimit(grande ? 2 : 1)
+                    }
                     if let tr = x.tramite { LineaTramite(t: tr, fondo: tarjeta, claro: esquema != .dark, vivo: x.grupo == "trabajando") } else if x.grupo == "trabajando" { pista }
                 }
                 if !grande { Spacer(minLength: 4) }
-                if !boton.isEmpty {
+                if !boton.isEmpty && !copia {
                     Text(boton).font(Tema.letra(TemaReglas.nota, .negrita))
                         .foregroundStyle(lila ? Color.white : color)
                         .padding(.horizontal, 10).padding(.vertical, 6)
@@ -441,7 +520,9 @@ private struct FilaProgreso: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(x.nombre). \(ProgresoReglas.seccion(x.grupo)). \(sub)")
+        .disabled(copia)
+        .opacity(copia ? 0.6 : 1)
+        .accessibilityLabel(copia ? "\(ProgresoReglas.seccion(x.grupo)), actualizando" : "\(x.nombre). \(ProgresoReglas.seccion(x.grupo)). \(sub)")
     }
 
     /// Los 7 puntos, chicos: los que pasaron, quietos; el de ahora, moviéndose; los que vienen, un aro tenue.
@@ -542,6 +623,12 @@ private struct ProgresoDetalle: View {
             }
         }
         .background(Tema.color(fondo).ignoresSafeArea())
+        // Un «Ya lo hice» que el Hub no aceptó (Hub Decisión 195): el botón vuelve como estaba y la hoja dice por qué.
+        .onChange(of: p.noLlegaron) { _, no in
+            guard let a = x?.accion, let e = no[a.id] else { return }
+            p.noLlegaron[a.id] = nil
+            elegida = nil; listo = nil; error = e
+        }
         // Con varias preguntas, al llegar la siguiente la hoja se limpia para contestarla.
         .onChange(of: p.lista?.pedidos.first(where: { $0.id == id })?.accion?.id ?? "") { _, nuevo in
             guard fijo == nil, !nuevo.isEmpty else { return }
@@ -617,8 +704,17 @@ private struct ProgresoDetalle: View {
                 Text("\(i + 1). \(s)").font(Tema.letra(TemaReglas.cuerpo)).foregroundStyle(t.principal)
             }
             if let u = URL(string: a.url), !a.url.isEmpty { Link("Ir a hacerlo", destination: u).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)) }
-            Button("Ya lo hice") { mandar(x, ProgresoReglas.cuerpo(a, eleccion: ""), marca: "hecho", listo: "Anotado: lo hiciste. Sigo solo.") }
-                .buttonStyle(.borderedProminent).tint(t.principal).clipShape(Capsule()).disabled(enviando || listo != nil)
+            // Tocar sin esperar (Hub Decisión 195): se anota en el aparato y responde en el acto; sale solo, también sin señal.
+            // Sin sesión para anotarlo, espera al Hub como antes.
+            let enCola = ProgresoReglas.enCola(p.hechos, id: a.id)
+            Button("Ya lo hice") {
+                if p.yaLoHice(a) { fijo = x; elegida = "hecho"; error = nil; listo = "Anotado: lo hiciste. Sigo solo." }
+                else { mandar(x, ProgresoReglas.cuerpo(a, eleccion: ""), marca: "hecho", listo: "Anotado: lo hiciste. Sigo solo.") }
+            }
+                .buttonStyle(.borderedProminent).tint(t.principal).clipShape(Capsule()).disabled(enviando || listo != nil || enCola)
+            if enCola && listo == nil {
+                Text("Ya lo anotaste: sale solo en cuanto haya señal.").font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave)
+            }
         case "reintentar":
             Button("Reintentar") { mandar(x, ProgresoReglas.cuerpo(a, eleccion: ""), marca: "reintentar", listo: "Lo volví a pedir: en 5 a 10 minutos está.") }
                 .buttonStyle(.borderedProminent).tint(t.principal).clipShape(Capsule()).disabled(enviando || listo != nil)
