@@ -2336,6 +2336,29 @@ jobs:
           xcrun swiftc Alma/CamaraReglas.swift Pruebas/Camara/main.swift -o /tmp/camara
           /tmp/camara
 
+      # El Look Cine (Juan, 24-dic-2026: «este debería ser el preset por default… la persona no tuviera que hacer ningún
+      # setting»): se adapta solo a la luz de cada toma y se guarda como receta, no quemado. Lógica pura en CineReglas.
+      - name: Probar el Look Cine
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'CineReglas.cubo(' Alma/ReveladoCamara.swift && grep -q 'ReveladoCamara.aplicar(' Alma/CamaraVideo.swift && grep -q 'ReveladoCamara.aplicar(' Alma/MomentoArmado.swift \
+            && ! grep -nE 'CIFilter.colorControls|CIFilter.colorMatrix' Alma/CamaraVideo.swift Alma/MomentoArmado.swift \
+            || { echo "::error file=Alma/ReveladoCamara.swift::El color de la Cámara sale de un solo lugar (ReveladoCamara.aplicar): la revisión del Moment y el video usan el mismo, así lo que se ve es lo que se guarda."; exit 1; }
+          grep -q 'MomentArmado.exportar(a.sinColor)' Alma/MomentoArmado.swift && grep -q 'MomentArmado.base(moment.url' Alma/MomentoArmado.swift && grep -q 'RollosCamara.shared.neutro(' Alma/MomentoArmado.swift \
+            || { echo "::error file=Alma/MomentoArmado.swift::El Moment va al rollo sin color encima (sinColor), con su receta y su grabación base (CamaraReglas.Base): el original no se pierde y se puede seguir editando."; exit 1; }
+          xcrun swiftc -O Alma/CamaraReglas.swift Alma/CineReglas.swift Pruebas/Cine/main.swift -o /tmp/cine
+          /tmp/cine
+
+      # Foto y video como la app del iPhone (Juan, 24-dic-2026: «tiene que salir igual o mejor»). Lógica pura en CapturaReglas.
+      - name: Probar la calidad de captura
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'maxPhotoQualityPrioritization = .quality' Alma/CamaraEnVivo.swift && grep -q 'CapturaReglas.medidaFoto(' Alma/CamaraEnVivo.swift && grep -q 'CapturaReglas.mejorVideo(' Alma/CamaraEnVivo.swift \
+            && ! grep -q 'preferredVideoStabilizationMode = .auto' Alma/CamaraEnVivo.swift && grep -q 'prepararVideo(t, formato: dev.activeFormat)' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/CamaraEnVivo.swift::La foto pide la mejor calidad y el tamaño de CapturaReglas.medidaFoto; el video, el formato de CapturaReglas.mejorVideo; la estabilización se pone al armar la cámara (prepararVideo), nunca al apretar."; exit 1; }
+          xcrun swiftc Alma/CapturaReglas.swift Alma/MomentsReglas.swift Pruebas/Captura/main.swift -o /tmp/captura
+          /tmp/captura
+
       # La Cámara de Alma, rebanada 2 «cámara en vivo con Moments» (Juan, 13-dic-2026, banco «Cámara de Alma»): Foto · Video ·
       # Moments en palabras arriba; en vertical B · Perillas al pulgar y en horizontal A · Placa clásica; zoom deslizando el dedo
       # (×0,5 · ×1 · ×2; en Moments hasta ×3); un Moment graba 5 s a la mayor velocidad de cuadros y se ve y se guarda solo el tramo en
@@ -2651,6 +2674,12 @@ jobs:
           grep -q 'parpadeo: anti)' Alma/CamaraEnVivo.swift && grep -q 'I.hayParpadeo(luces: luces, fps: fps)' Alma/CamaraEnVivo.swift \
             && grep -q 'I.isoCorregido(iso:' Alma/CamaraEnVivo.swift && grep -q 'I.gananciasZonas(' Alma/MomentoImagen.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::Luces que laten de noche: se miden en los cuadros (hayParpadeo), Moments baja a 120 con obturación 1/120 (Antiparpadeo, isoCorregido) y al armar la luz se empareja por zonas (gananciasZonas)."; exit 1; }
+          # Juan, 24-dic-2026: la cámara lenta con el paso parejo del iPhone. Cada cuadro del Moment es un cuadro grabado:
+          # empieza en medio de un cuadro (tiempos de la toma), con marcas de 1/24 000 y a 30 fijos, sin seguir a la pista; y la
+          # cámara completa por debajo lo que falta para no repetir (minimoGrabado).
+          grep -q 'tiempos: luces?.tiempos' Alma/MomentoArmado.swift && grep -q 'M.fpsParejo(archivo:' Alma/MomentoArmado.swift && grep -q 'CMTimeScale(M.escalaTiempo)' Alma/MomentoArmado.swift \
+            && grep -q 'sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid' Alma/MomentoImagen.swift && grep -q 'M.minimoGrabado(fps: fpsGrabando)' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/MomentoArmado.swift::La cámara lenta: el plan usa los tiempos de los cuadros (MomentsReglas.alinear), los cuadros por segundo de la cámara (fpsParejo), marcas de escalaTiempo y 30 cuadros fijos; al soltar, la cámara completa minimoGrabado."; exit 1; }
           xcrun swiftc Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Pruebas/MomentoImagen/main.swift -o /tmp/momentoimagen
           /tmp/momentoimagen
 

@@ -8,8 +8,8 @@ import Foundation
 ///     **Mood del rollo**, **Look** y **Gancho**.
 ///   · Un rollo junta tomas (fotos y videos importados del carrete). Una foto dura 2,5 s con un acercamiento suave; un video se
 ///     recorta con su inicio y su fin.
-///   · Cerrar el rollo: el Mood de un toque (Calma · Nostalgia · Fiesta) pone el look y lo largo de los cortes; el Look (Cálida ·
-///     Suave · Viva · Blanco y negro) lleva grano suave.
+///   · Cerrar el rollo: el Mood de un toque (Calma · Nostalgia · Fiesta) pone el look y lo largo de los cortes; el Look (Cine ·
+///     Cálida · Suave · Viva · Blanco y negro) lleva grano suave. Cine es el de fábrica (CineReglas).
 ///   · El gancho de 6 s (Juan, 13-dic-2026): un texto corto de 0 a 6 s, máximo unas 12 palabras, en tres formas con la
 ///     **inferida** primero (las otras: reflexión y pregunta abierta). Nunca opciones A, B o C ni un llamado a comentar.
 ///   · Voz encima: subtítulos palabra por palabra con el tiempo de cada palabra (dictado en el teléfono), que se corrigen a mano;
@@ -52,6 +52,57 @@ enum CamaraReglas {
         var recorteManual: Bool
         /// Un Moment de la cámara en vivo (rebanada 2, MomentsReglas.swift): ya trae su lento armado. nil en lo de antes.
         var momento: Bool? = nil
+        /// El Moment se guardó sin ningún color encima (Juan, 24-dic-2026: «para que todavía se pueda seguir editando»): el
+        /// look es una receta que se pone al verlo y al armar el video. nil en los de antes, que ya llevan la luz cálida.
+        var neutro: Bool? = nil
+        /// La luz de la toma (con la que el Look Cine se adapta), medida al revisarla. nil: se mide al armar.
+        var medida: MedidaLuz? = nil
+        /// La grabación original, recortada alrededor del Moment, con todos sus cuadros. nil si no cupo o en las de antes.
+        var base: Base? = nil
+    }
+
+    /// La grabación base de un Moment: su archivo dentro del rollo, tal como salió de la cámara, y con qué se grabó.
+    struct Base: Codable, Equatable {
+        var archivo: String
+        /// El segundo de la grabación base donde empieza el Moment.
+        var inicio: Double
+        var fps: Double
+        var zoom: Double
+        var isoRelativo: Double
+        var escala: Double
+    }
+
+    /// Lo que se mide de la luz de una toma, todo de 0 a 1 salvo `tinte`: `luz` es el brillo medio y `tinte` hacia dónde tira
+    /// lo casi gris (más de 0 = azul, sombra o neblina; menos de 0 = cálido, las lámparas de una casa).
+    struct MedidaLuz: Codable, Equatable {
+        var luz: Double
+        var tinte: Double
+        static let neutra = MedidaLuz(luz: 0.45, tinte: 0)
+    }
+
+    /// El retoque del rollo (Juan, 24-dic-2026: «después el usuario puede decidir si le cambia el color, el detalle, las
+    /// luces»): cada uno de −1 a 1; 0 es lo automático.
+    struct Retoque: Codable, Equatable {
+        var color = 0.0
+        var detalle = 0.0
+        var luces = 0.0
+        var nada: Bool { color == 0 && detalle == 0 && luces == 0 }
+    }
+
+    /// El tope de lo que ocupan las grabaciones base entre todos los rollos, y lo que siempre queda libre en el teléfono. Al
+    /// llegar, un Moment nuevo se guarda sin su base (su color se sigue cambiando); nunca se borra una de antes.
+    static let baseTope: Int64 = 2_000_000_000
+    static let baseLibre: Int64 = 3_000_000_000
+    /// Lo que se guarda de más a cada lado del Moment, para poder correrlo después.
+    static let baseMargen = 0.75
+
+    static func cabeBase(usado: Int64, nueva: Int64, libre: Int64) -> Bool {
+        nueva > 0 && usado + nueva <= baseTope && libre - nueva >= baseLibre
+    }
+
+    /// Qué parte de la toma se guarda como base.
+    static func tramoBase(inicio: Double, fin: Double, duracion: Double) -> (inicio: Double, fin: Double) {
+        (max(0, inicio - baseMargen), min(max(0, duracion), fin + baseMargen))
     }
 
     /// El Mood del rollo: un toque al cerrarlo pone el look y lo largo de los cortes; después se afina.
@@ -91,10 +142,12 @@ enum CamaraReglas {
 
     /// El Look: pocos, de película clásica y con grano (Juan: «no tantos efectos, más old school»).
     enum Look: String, Codable, CaseIterable {
-        case calida, suave, viva, byn
+        /// Cine va primero y es el de fábrica en un rollo nuevo (Juan, 24-dic-2026: «este debería ser el preset por default»).
+        case cine, calida, suave, viva, byn
 
         var nombre: String {
             switch self {
+            case .cine: return "Cine"
             case .calida: return "Cálida"
             case .suave: return "Suave"
             case .viva: return "Viva"
@@ -103,6 +156,8 @@ enum CamaraReglas {
         }
         var ajuste: AjusteLook {
             switch self {
+            // El color de Cine es una receta aparte que se adapta a la luz (CineReglas); esto es lo que se ve en vivo, su grano y viñeta.
+            case .cine: return AjusteLook(calidez: 0, desvanecido: 0.2, saturacion: 0.92, contraste: 1.03, brillo: -0.015, grano: 0.03, vineta: 0.3, byn: false, teal: 0.07)
             case .calida: return AjusteLook(calidez: 0.6, desvanecido: 0.35, saturacion: 0.95, contraste: 1.04, brillo: 0.01, grano: 0.05, vineta: 0.6, byn: false)
             case .suave: return AjusteLook(calidez: 0.15, desvanecido: 0.6, saturacion: 0.78, contraste: 0.92, brillo: 0.02, grano: 0.04, vineta: 0.35, byn: false)
             case .viva: return AjusteLook(calidez: 0.05, desvanecido: 0, saturacion: 1.22, contraste: 1.08, brillo: 0, grano: 0.035, vineta: 0.3, byn: false)
@@ -122,6 +177,8 @@ enum CamaraReglas {
         var grano: Double
         var vineta: Double
         var byn: Bool
+        /// Cuánto teal se ve encima de la imagen en vivo (solo la vista previa de Cine).
+        var teal = 0.0
     }
 
     /// Las tres formas del gancho, la inferida primero (Juan, 13-dic-2026).
@@ -212,7 +269,9 @@ enum CamaraReglas {
         var creado: Date
         var tomas: [Toma] = []
         var mood: Mood = .nostalgia
-        var look: Look = .calida
+        var look: Look = .cine
+        /// Lo que Juan cambió a mano. nil: todo automático.
+        var retoque: Retoque? = nil
         var gancho = Gancho()
         var voz: Voz? = nil
         var titulo = Titulo()
@@ -236,6 +295,7 @@ enum CamaraReglas {
             voz = try c.decodeIfPresent(Voz.self, forKey: .voz)
             titulo = try c.decodeIfPresent(Titulo.self, forKey: .titulo) ?? Titulo()
             recopilado = try c.decodeIfPresent(Bool.self, forKey: .recopilado)
+            retoque = try c.decodeIfPresent(Retoque.self, forKey: .retoque)
         }
     }
 

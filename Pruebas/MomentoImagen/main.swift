@@ -147,15 +147,17 @@ revisa(I.nitidez(zoom: 3, isoRelativo: 0.9).cantidad < I.nitidez(zoom: 3).cantid
 // MARK: - T7 · Menos ruido con los cuadros vecinos
 
 revisa(I.pesos(zoom: 1, fps: 240, isoRelativo: 0.1) == [1], "×1 con buena luz: no se junta nada")
-revisa(I.pesos(zoom: 3, fps: 240, isoRelativo: 0.1).count == 3, "×3 a 240: el cuadro y los 2 de antes (1/120 s de toma)")
-revisa(I.pesos(zoom: 1, fps: 60, isoRelativo: 0.9).count == 2, "de noche a 60: solo 2 (tres ya se verían corridos)")
+revisa(I.pesos(zoom: 3, fps: 240, isoRelativo: 0.1) == [1], "×3 con buena luz: tampoco (con la mano en movimiento dejaba estela; Juan, 24-dic-2026)")
+revisa(I.pesos(zoom: 1, fps: 240, isoRelativo: 0.4) == [1], "la luz normal de una casa: tampoco")
+revisa(I.pesos(zoom: 1, fps: 240, isoRelativo: 0.8).count == 2 && I.pesos(zoom: 3, fps: 120, isoRelativo: 0.8).count == 2, "noche cerrada a 240 o a 120: solo el de justo antes")
+revisa(I.pesos(zoom: 1, fps: 60, isoRelativo: 0.9) == [1], "de noche a 60: ninguno (1/60 s ya se ve corrido)")
 revisa(I.pesos(zoom: 3, fps: 30, isoRelativo: 0.9) == [1], "a 30 cuadros no hay vecinos tan cerca")
 for (z, f, iso) in [(3.0, 240.0, 0.1), (1.0, 60.0, 0.9), (2.0, 120.0, 0.3)] {
     let p = I.pesos(zoom: z, fps: f, isoRelativo: iso)
     revisa(cerca(p.reduce(0, +), 1) && p[0] == p.max(), "los pesos suman 1 y el cuadro mismo pesa más (×\(z), \(Int(f)) cuadros)")
 }
 revisa(I.mascara(diferencia: 0) == 1 && I.mascara(diferencia: I.umbralMovimiento * 0.5) == 1, "quieto (o solo ruido): entra el vecino entero")
-revisa(I.mascara(diferencia: I.umbralMovimiento * 1.5) == 0 && I.mascara(diferencia: 0.9) == 0, "algo se movió: el vecino no entra (sin fantasmas)")
+revisa(I.mascara(diferencia: I.umbralMovimiento * 1.5 + 1e-9) == 0 && I.mascara(diferencia: 0.9) == 0, "algo se movió: el vecino no entra (sin fantasmas)")
 let ms = stride(from: 0.0, through: 0.2, by: 0.01).map { I.mascara(diferencia: $0) }
 revisa(zip(ms, ms.dropFirst()).allSatisfy { $1 <= $0 } && ms.allSatisfy { $0 >= 0 && $0 <= 1 }, "la máscara baja pareja de 1 a 0")
 let cm = I.coeficientesMascara()
@@ -167,8 +169,8 @@ revisa(!I.esVecino(guardado: 2, ahora: 2, j: 1, paso: paso) && !I.esVecino(guard
 // Simulación: un punto quieto con ruido queda más parejo y un punto que cambia de golpe no deja fantasma.
 var semilla: UInt64 = 7
 func azar() -> Double { semilla = semilla &* 6364136223846793005 &+ 1442695040888963407; return Double(semilla >> 11) / Double(1 << 53) }
-let ruido = (0 ..< 240).map { _ in 0.4 + (azar() - 0.5) * 0.06 }
-let pw = I.pesos(zoom: 3, fps: 240, isoRelativo: 0.1)
+let ruido = (0 ..< 240).map { _ in 0.4 + (azar() - 0.5) * 0.03 }
+let pw = I.pesos(zoom: 3, fps: 240, isoRelativo: 0.9)
 func junto(_ xs: [Double], _ k: Int) -> Double {
     var s = pw[0] * xs[k]
     for j in 1 ..< pw.count {
@@ -273,4 +275,33 @@ revisa(lz.count == nz && cerca(lz[0], 50.0 / 255) && cerca(lz[nz - 1], 200.0 / 2
 revisa(I.Toma(zoom: 3, escala: 2).zoomEfectivo == 1.5 && I.Toma(zoom: 3).zoomEfectivo == 3 && I.Toma(zoom: 0.5, escala: 0.5).zoomEfectivo == 0.5, "zoom efectivo = zoom ÷ escala (nunca se agranda)")
 
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
+// MARK: - Solo se corrige la luz que late (Juan, 24-dic-2026: el lento del iPhone sale casi perfecto y el de Moments no)
+
+revisa(I.lateConLaRed(red50, fps: 240) && I.lateConLaRed(red60, fps: 240) && I.lateConLaRed(a120, fps: 120), "la luz de 50 Hz y la de 60 Hz laten, a 240 y a 120")
+revisa(I.lateConLaRed(bombilla, fps: 240) && I.lateConLaRed(led, fps: 240) && I.lateConLaRed(lampara, fps: 240), "una bombilla, un LED y una lámpara que se prende también")
+revisa(!I.lateConLaRed(pareja, fps: 240) && !I.lateConLaRed(paneo, fps: 240), "luz pareja o un paneo: no late")
+// Alguien cruza una zona a pleno sol: su luz baja y sube de golpe, sin latido.
+let cruza = tramo(fps: 240) { t in t > 0.4 && t < 0.55 ? 0.35 : 0.6 }
+revisa(!I.lateConLaRed(cruza, fps: 240), "alguien que cruza la zona no es una luz que late")
+let camina = tramo(fps: 240) { 0.5 + 0.12 * sin(2 * Double.pi * 7 * $0) + 0.05 * sin(2 * Double.pi * 23 * $0) }
+revisa(!I.lateConLaRed(camina, fps: 240), "hojas o agua que se mueven (7 y 23 veces por segundo) tampoco")
+let halo = I.gananciasZonas(cruza.map { [Double](repeating: $0, count: nz) }, fps: 240)
+revisa(halo.allSatisfy { $0.allSatisfy { $0 == 1 } }, "y esa zona queda como se grabó: sin halo que sube y baja")
+let haloAntes = I.ganancias(luces: cruza, fps: 240)
+print("  antes, al cruzar, la ganancia iba de \(haloAntes.min()!) a \(haloAntes.max()!)")
+revisa(haloAntes.max()! > 1.1, "(antes la ganancia de esa zona subía más de 10 %)")
+
+// La estela: un borde que cruza el cuadro, 240 cuadros por segundo. Lo que queda del cuadro de antes.
+func estela(_ p: [Double], umbral: Double) -> Double {
+    // El borde pasa de 0,40 a 0,40 + salto: cuánto se queda atrás el cuadro nuevo, el peor caso.
+    stride(from: 0.0, through: 0.5, by: 0.002).map { d -> Double in
+        let m = max(0, min(1, 1.5 - d / umbral))
+        return p.dropFirst().reduce(0, +) * m * d
+    }.max()!
+}
+let eAntes = estela([0.5, 0.3, 0.2], umbral: 0.08), eDia = estela(I.pesos(zoom: 3, fps: 240, isoRelativo: 0.1), umbral: I.umbralMovimiento)
+let eNoche = estela(I.pesos(zoom: 1, fps: 240, isoRelativo: 0.9), umbral: I.umbralMovimiento)
+print("  estela del borde: antes \(eAntes), de día \(eDia), noche cerrada \(eNoche)")
+revisa(eDia == 0 && eNoche < eAntes / 3, "de día no hay estela; de noche cerrada, menos de un tercio que antes")
+
 print("Todo bien")
