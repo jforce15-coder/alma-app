@@ -700,8 +700,8 @@ final class ManosAlma {
     var f = e.form || e.closest('form');
     return f && envio(e) && [e.getAttribute('formaction'), f.getAttribute('action')].filter(function (x) { return x && (vaA(x) || RIESGO.test(x)); })[0] || '';
   }
-  /* La ventana de la página donde está e, también una que no dice que lo es: tapa el centro o tiene un telón detrás, con la
-     página debajo. Una barra fija o una página entera fija no lo son. */
+  /* La ventana de la página donde está e, también una que no dice que lo es: tapa el centro, tiene un telón detrás o es una
+     caja encima de la página que pregunta algo delicado. Una barra fija o una página entera fija no lo son. */
   var VENTANA = 'dialog,[role=dialog],[role=alertdialog],[aria-modal=true]';
   function ventana(e) {
     var v = e.closest(VENTANA), W = innerWidth, H = innerHeight; if (v) return v;
@@ -713,11 +713,13 @@ final class ManosAlma {
     for (var x = e.parentElement; x && x !== document.body; x = x.parentElement) {
       var p = getComputedStyle(x).position; if (p !== 'fixed' && p !== 'absolute') continue;
       var r = x.getBoundingClientRect(), medio = r.left <= W / 2 && r.right >= W / 2 && r.top <= H / 2 && r.bottom >= H / 2;
-      if (((p === 'fixed' && medio) || telon()) && sobre(x)) v = x;
+      if (((p === 'fixed' && medio) || telon() || (r.height <= H * 0.75 && preguntaAlgo(x))) && sobre(x)) v = x;
     }
     return v;
   }
-  var CIERRA = /^(?:(?:cerrar|close|dismiss|fechar|fermer)(?: (?:(?:el|la|este|esta|this|the) )?(?:ventana|dialogo|aviso|mensaje|panel|window|dialog|modal|popup|banner))?|volver|regresar|atras|(?:go )?back|no(?: (?:gracias|thanks|thank you|volver|cancelar|cancel))?|not now|ahora no|cancelar|cancela|cancel)$/;
+  function preguntaAlgo(x) { var t = textoDe(x, null); return /\?/.test(t) && !!delicado(t); }
+  /* Lo que solo cierra, con la palabra exacta. En la pestaña de un agente, también lo que vuelve o dice que no. */
+  var CIERRA = /^(?:cerrar|close)$/, VUELVE = /^(?:volver|regresar|atras|(?:go )?back|not now|ahora no)$/, NIEGA = /^(?:no(?: (?:gracias|thanks|thank you|volver|cancelar|cancel))?|cancelar|cancela|cancel)$/;
   var GRAVE = /\b(?:est[ae]s? segur[oa]s?|are you sure|deshacer|undone|undo|permanentemente|permanently|irreversible)\b/, RESPONDE = new RegExp('^(?:' + DELICADO.responde + ')\\b');
   /* Lo que pregunta un texto, si es algo delicado: esa frase (primero la de dinero). */
   function delicado(t) {
@@ -729,22 +731,30 @@ final class ManosAlma {
     }).sort(function (a, b) { return RIESGO.test(claro(b)) - RIESGO.test(claro(a)); })[0] || '';
   }
   /* «Rechazar todas» de un aviso de cookies: solo lo cierra. */
+  var AVISO_COOKIES = /\b(?:usa|usamos|utiliza|utilizamos|uso de|use|uses|using|politica de|aceptar|acepta|acepto|accept|gestionar|manage) (?:\w+ ){0,3}cookies\b|\bcookies (?:policy|settings|preferences|propias|de terceros|necesarias|esenciales|tecnicas)\b/;
   function galletas(e) {
     var n = nombres(e).concat(dibujos(e)); if (!n.length || !n.every(function (x) { return /^(?:rechazar|reject|decline)(?: (?:todo|todas?|todos|all|las|los|the|cookies|opcionales|optional))*$/.test(voces(x)); })) return false;
-    var f = ventana(e) || filaDe(e, [e]), t = f ? textoDe(f, e) : ''; return /cookies/i.test(t) && !COSA.test(voces(t)) && !delicado(t);
+    var f = ventana(e) || filaDe(e, [e]), t = f ? textoDe(f, e) : ''; return AVISO_COOKIES.test(voces(t)) && !COSA.test(voces(t)) && !delicado(t);
   }
-  /* Un botón que contesta: en una ventana, el que no solo la cierra; afuera, un «Sí, claro» junto a la pregunta. En la pestaña
-     prestada, todos los de una ventana son de Juan; en la de un agente, los de una que pregunta algo delicado piden su sí. */
+  /* Un botón de una ventana, o un «Sí, claro» junto a su pregunta. En la pestaña prestada el agente solo cierra la ventana; lo
+     demás es de Juan, diga lo que diga. En la de un agente piden su sí los de una que pregunta algo delicado, y el «No» o el
+     «Cancelar» de una que habla de una reserva, un plan o un pedido, si no es el de un formulario. */
   function confirma(e) {
-    var n = nombres(e).concat(dibujos(e)); if (e.isContentEditable || (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) && rol(e) !== 'botón')) return '';
-    var v = ventana(e), f = v || (n.some(function (x) { return RESPONDE.test(voces(x)); }) ? filaDe(e, [e]) : null); if (!f) return '';
-    var t = (f.getAttribute('aria-label') || '') + '. ' + textoDe(f, e), d = delicado(t);
+    var campo = e.isContentEditable || (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) && rol(e) !== 'botón'), n = nombres(e).concat(dibujos(e)), v = ventana(e);
+    if (campo && !(v && prestada && /^(checkbox|radio)$/.test(e.type))) return '';
+    var son = function (re) { return n.length && n.every(function (x) { return /^\s*[x×✕✖✗╳]\s*$/i.test(x) || re.test(voces(x)); }); };
+    var f = v || (n.some(function (x) { return RESPONDE.test(voces(x)); }) ? filaDe(e, [e]) : null); if (!f) return '';
+    var t = (f.getAttribute('aria-label') || '') + '. ' + textoDe(f, e), d = delicado(t), y = voces(t);
     if (v) {
-      var cuenta = /\b(?:cerrar|close)\b[\w ]{0,30}\b(?:sesion(?:es)?|cuentas?|sessions?|accounts?)\b/.test(voces(t));
-      if (n.length && n.every(function (x) { var y = voces(x); return (/^\s*[x×✕✖✗╳]\s*$/i.test(x) || CIERRA.test(y)) && !(cuenta && /^(?:cerrar|close)/.test(y)); })) return '';
-      if (galletas(e)) return '';
+      if (galletas(e) || (son(CIERRA) && !/\b(?:cerrar|close)\b/.test(y))) return '';
+      if (prestada) return 'Tocar ' + nombrado(e);
+      if (son(VUELVE)) return '';
+      if (son(NIEGA)) return COSA.test(y) && !(son(/^cancel/) && deFormulario(v)) ? 'Tocar ' + nombrado(e) + ' (en «' + limpio(t.replace(/^[. ]+/, ''), 90) + '»)' : '';
     }
-    return d ? 'Tocar ' + nombrado(e) + ' (contesta «' + limpio(d, 90) + '»)' : v && prestada ? 'Tocar ' + nombrado(e) : '';
+    return d ? 'Tocar ' + nombrado(e) + ' (contesta «' + limpio(d, 90) + '»)' : '';
+  }
+  function deFormulario(v) {
+    return Array.prototype.slice.call(v.querySelectorAll('input:not([type=hidden]),textarea,select')).some(visible) && botones(v).some(function (b) { return nombres(b).some(function (x) { return /^(?:guardar|save|salvar|actualizar|update|aplicar|apply)\b/.test(voces(x)); }); });
   }
   /* ¿Este toque compra, paga, envía, borra, cancela, sale o confirma? Devuelve qué haría, o "" si es seguro. */
   function riesgo(e) {

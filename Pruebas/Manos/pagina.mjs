@@ -146,7 +146,7 @@ const numero = async (p, nombre) => (await linea(p, nombre)).split(' · ')[0];
   const P = { agente: true, prestada: true }, A = { agente: true };
   const V = (q, b, at = 'role="dialog" aria-modal="true"') => '<script>window.toco=0;addEventListener("click",()=>window.toco++,true)</script><p>Una lista de reservas con su texto debajo de la ventana</p><div ' + at + ' style="position:fixed;inset:100px 20px;background:#fff"><h2>' + q + '</h2><button>' + b + '</button></div>';
   const toca = async (h, b, a) => { const p = await abrir(h), x = await manos(p, 'tocar', { ...a, id: await numero(p, b) }), n = await p.evaluate(() => window.toco); await p.close(); return { ...x, n }; };
-  const SI = ['Sí', 'Sí, estoy seguro', 'Sí, claro', 'Estoy seguro', "Yes, I'm sure", 'Proceed', 'Proceder', 'Adelante', 'De acuerdo', 'Entendido', 'Sí, continuar', 'Got it', 'Ja', 'OK', 'Lo que sea'], NO = ['No', 'No, gracias', 'Cancelar', 'Volver', 'Cerrar', '✕', 'Close'], mal = [];
+  const SI = ['Sí', 'Sí, estoy seguro', 'Sí, claro', 'Estoy seguro', "Yes, I'm sure", 'Proceed', 'Proceder', 'Adelante', 'De acuerdo', 'Entendido', 'Sí, continuar', 'Got it', 'Ja', 'OK', 'Lo que sea'], CIERRA = ['Cerrar', '✕', 'Close'], NO = ['No', 'No, gracias', 'Cancelar', 'Volver', ...CIERRA], mal = [];
   for (const at of ['role="dialog" aria-modal="true"', 'class="capa"']) {
     for (const b of SI) {
       const x = await toca(V('¿Eliminar a Ana?', b, at), b, P), y = await toca(V('¿Eliminar a Ana?', b, at), b, A), z = await toca(V('Tu lista', b, at), b, P);
@@ -154,13 +154,22 @@ const numero = async (p, nombre) => (await linea(p, nombre)).split(' · ')[0];
       if (!y.necesita_permiso || y.n || !(y.que + y.fila).includes('Eliminar a Ana')) mal.push(['propia', at, b, y]);
       if (!z.te_toca || z.n) mal.push(['prestada, ventana cualquiera', at, b]);
     }
-    for (const b of NO) for (const a of [P, A]) { const x = await toca(V('¿Eliminar a Ana?', b, at), b, a); if (!x.ok || !x.n) mal.push(['cerrar', at, b, a, x]); }
+    for (const b of NO) for (const a of [P, A]) { const x = await toca(V('¿Eliminar a Ana?', b, at), b, a); const libre = a === A || CIERRA.includes(b); if (libre ? !x.ok || !x.n : !x.te_toca || x.n) mal.push(['cerrar', at, b, a, x]); }
   }
   for (const [q, b, a] of [['Usamos cookies. Acepta o rechaza', 'Rechazar todas', P], ['Usamos cookies. Acepta o rechaza', 'Entendido', A], ['Elige una fecha', '24', A], ['Novedades de la semana', 'Entendido', A]]) { const x = await toca(V(q, b), b, a); if (!x.ok) mal.push(['de más', q, b, x]); }
   revisa(!mal.length, 'en una ventana: en la prestada solo se cierra; en la de un agente, lo delicado pide su sí ' + JSON.stringify(mal));
   revisa((await toca('<div>Usamos cookies. <button>Rechazar todas</button></div>', 'Rechazar', P)).ok && (await toca(V('Tu solicitud de reserva. Usamos cookies', 'Rechazar'), 'Rechazar', P)).te_toca, 'rechazar las cookies es del agente; rechazar una reserva, no');
   revisa((await toca(V('¿Cerrar sesión?', 'Cerrar'), 'Cerrar', P)).te_toca && /«¿?Pagar 20 €/.test((await toca(V('¿Pagar 20 €?', 'Sí'), 'Sí', A)).que), 'cerrar una sesión no es cerrar la ventana, y la pregunta dice lo que se contesta');
   revisa((await toca('<div>¿Eliminar a Ana? <button>Sí, claro</button></div>', 'Sí', A)).necesita_permiso && (await toca('<header style="position:fixed;top:0;left:0;right:0"><button>Perfil</button></header><p>Una página cualquiera con texto</p>', 'Perfil', P)).ok && (await toca('<div style="position:fixed;inset:0"><p>Una página cualquiera con texto</p><button>Perfil</button></div>', 'Perfil', P)).ok, 'también sin ventana; una barra fija o una página fija no son ventanas');
+  { const malos = [], v = async (q, bs, b, a, pide, at) => { const x = await toca(V(q, bs.join('</button><button>'), at), b, a); if (pide ? x.ok || x.n || !(x.te_toca || x.necesita_permiso) : !x.ok) malos.push([q, b, a, x]); };
+    for (const a of [P, A]) for (const [q, b] of [['¿Quieres seguir con tu plan?', 'No'], ['Do you want to keep your subscription?', 'No thanks'], ['¿Conservar la reserva de Ana?', 'No'], ['¿Cancelar la reserva de Ana?', 'Cancelar'], ['Reserva de Ana', 'Cancelar'], ['Booking details', 'Cancel'], ['Tu pedido', 'Cancelar']]) await v(q, [b, 'Cerrar'], b, a, true);
+    for (const b of ['No', 'Volver', 'Cerrar sesión', 'Cerrar cuenta', 'Cerrar reserva', 'Cerrar ventana']) await v('¿Seguir conectado?', [b, 'Sí'], b, P, true);
+    for (const a of [P, A]) for (const b of ['Cerrar', '×', 'Close']) await v('Reserva de Ana', ['Cancelar', b], b, a, false);
+    await v('Nota de la reserva <input name="nota">', ['Guardar', 'Cancelar'], 'Cancelar', A, false); await v('Nota de la reserva <input name="nota">', ['Guardar', 'Cancelar'], 'Cancelar', P, true);
+    await v('Reserva de Ana <input type="checkbox" aria-label="Entiendo">', ['Cerrar'], 'Entiendo', P, true);
+    for (const [q, b] of [['Tienda de cookies. Mensajes pendientes', 'Rechazar todos'], ['Tu oferta de cookies artesanas por 40', 'Decline']]) await v(q, [b], b, P, true);
+    for (const pos of ['position:absolute;top:300px;left:20px;width:300px;height:200px', 'position:fixed;left:0;right:0;bottom:0;height:200px']) for (const a of [P, A]) { const h = q => '<h1>Ajustes</h1><p>Texto largo de la página que queda detrás de todo.</p><div style="' + pos + '"><h2>' + q + '</h2><button>Hazlo</button></div>', x = await toca(h('¿Eliminar a Ana?'), 'Hazlo', a), y = await toca(h('Tu lista'), 'Hazlo', a); if (x.ok || x.n || !y.ok) malos.push([pos, a, x, y]); }
+    revisa(!malos.length, 'en la prestada solo ×, Cerrar y las cookies; en la de un agente, el «No» de una reserva pide el sí ' + JSON.stringify(malos)); }
   { const p = await abrir(['Ana', 'Luz'].map(x => '<li><b>' + x + '</b> <button onclick="d.style.display=`block`">Eliminar</button></li>').join('') + '<div id=d role="dialog" style="display:none;position:fixed;inset:200px 20px;background:#fff"><h2>¿Eliminar a Ana?</h2><button>No</button> <button onclick="window.borro=1">Sí, estoy seguro</button></div>');
     await manos(p, 'tocar', { ...P, id: await numero(p, 'Eliminar') }); await p.locator('li button').first().tap(); await manos(p, 'limpiar', P);
     const x = await manos(p, 'tocar', { ...P, id: await numero(p, 'seguro'), confirmado: true }); revisa(x.te_toca && !(await p.evaluate(() => window.borro)), 'su toque abrió otra pregunta: «' + x.que + '»'); await p.close(); }
