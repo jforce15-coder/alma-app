@@ -298,7 +298,7 @@ final class PedidosGuardados {
         vencer()
         guard let p = R.proximo(lista, yo: yo, ahora: Date()) else { terminar(); return }
         guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else {
-            sinSesion = true; fallo(p); mandar(); return
+            sinSesion = true; fallo(p, sesion: true); mandar(); return
         }
         mandando = true; enCamino = p.id
         let tanda = Set(lista.filter { R.vigente($0, ahora: Date()) }.map { $0.id })
@@ -333,7 +333,7 @@ final class PedidosGuardados {
             enCamino = nil
             if borrar([p.id]) == 0 { lista = R.quitar(lista, ids: [p.id]) }   // no se pudo escribir: aquí ya no sale otra vez, y el Hub conoce su id
             respuestas.append(R.Respuesta(texto: p.texto, hablar: h, clase: c)); mandar()
-        case .falla(let e): if e == "session" { sinSesion = true }; fallo(p); mandar()
+        case .falla(let e): if e == "session" { sinSesion = true }; fallo(p, sesion: e == "session"); mandar()
         case .enCurso, .nada:   // el mismo id otra vez en un rato: si ya se hizo, el Hub contesta lo mismo
             intentos[p.id, default: 0] += 1
             guard let en = R.reintento(conoceIds: conoceIds, sigueEnEso: v == .enCurso, aprobado: siDe(p), intentos: intentos[p.id, default: 0], ahora: Date()) else { fallo(p, perdido: true); mandar(); return }
@@ -352,14 +352,14 @@ final class PedidosGuardados {
     private func siDe(_ p: R.Pedido) -> Date? { lista.first { $0.id == p.id }?.aprobado }
 
     /// Pierde el sí, nunca el pedido.
-    private func fallo(_ p: R.Pedido, perdido: Bool = false) {
+    private func fallo(_ p: R.Pedido, perdido: Bool = false, sesion: Bool = false) {
         enCamino = nil
         if perdido { sinRespuesta += 1 } else { fallaron += 1 }
         let l = R.fallo(lista, id: p.id, perdido: perdido, ahora: Date())
         if !escribir(l) { lista = l }   // en memoria igual: si no, se repetiría sin fin
         // Se vuelve a preguntar una vez por él, con calma, diciendo que no salió; si falla de nuevo, o falta la sesión, espera a
         // que se abra la app o vuelva la señal. Con otra pregunta en el aire no se olvida lo ya leído en ella.
-        if let en = R.preguntarTrasFallo(sinSesion: sinSesion, primera: !trasFallo.contains(p.id)) {
+        if let en = R.preguntarTrasFallo(sinSesion: sesion, primera: !trasFallo.contains(p.id)) {
             trasFallo.insert(p.id); otraVez(en: en, olvidar: pregunta == nil)
         }
     }
