@@ -18,7 +18,7 @@ LOCALES = {
     'Alma/InicioVivoReglas.swift': 1,
     'Alma/Los4AyudaReglas.swift': 1,
     'Alma/Macro.swift': 9,
-    'Alma/ManosAlma.swift': 18,
+    'Alma/ManosAlma.swift': 20,
     'Alma/Navegador.swift': 12,
     'Alma/NavegadorIsla.swift': 4,
     'Alma/NavegadorVoz.swift': 10,

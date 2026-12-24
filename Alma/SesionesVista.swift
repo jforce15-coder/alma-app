@@ -225,7 +225,9 @@ struct SesionesVista: View {
                 let n = { (k: String) in (pide[k] as? NSNumber)?.intValue ?? 0 }
                 aviso(color: color(rol)) {
                     Text("¿Le doy permiso?").font(.system(size: 14, weight: .semibold))
-                    Text((pide["que"] as? String ?? "") + ((pide["anuncio"] as? String).map { " · " + $0 } ?? "")).font(.system(size: 13))
+                    // Lo que vio la app (el botón y su fila, o la ruta), y aparte lo que dice el agente (Hub, Decisión 189).
+                    Text(pide["que"] as? String ?? "").font(.system(size: 13, weight: .medium))
+                    if let dice = pide["anuncio"] as? String, !dice.isEmpty { Text(dice).font(.system(size: 13)).opacity(0.8) }
                     if n("borrar") > 0 { Text("Borra \(n("borrar")) viejas · ya quedaron \(n("nuevas")) nuevas").font(.system(size: 13, weight: .medium)) }
                     PermisoBotones(si: { agentes.permiso(rol, si: true) }, no: { agentes.permiso(rol, si: false) })
                 }

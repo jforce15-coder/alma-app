@@ -31,7 +31,7 @@ final class ManosAlma {
     private var ocupada = false
     private var tope = NavegadorReglas.Tope()
     /// El permiso que Alma pidió (necesita_permiso): vale para ese elemento, en esa página, por 2 minutos.
-    private var permiso: (id: String, url: String, hasta: Date)?
+    private var permiso: (id: String, url: String, sello: String, hasta: Date)?
 
     /// Para la ficha de la llamada: qué tiene abierto el navegador (las reglas de Alma están en el Hub, voz.js).
     var ficha: String {
@@ -161,7 +161,7 @@ final class ManosAlma {
     private func tocar(_ id: String, confirmado: Bool, cerrados: [String] = [], _ fin: @escaping (String, Bool) -> Void) {
         let url = nav?.direccion ?? ""
         let vale = confirmado && permiso.map { $0.id == id && $0.url == url && $0.hasta > Date() } == true
-        js("tocar", ["id": id, "confirmado": vale]) { [weak self] r in
+        js("tocar", ["id": id, "confirmado": vale, "sello": vale ? permiso?.sello ?? "" : ""]) { [weak self] r in
             guard let self else { return }
             guard var r else { fin(ManosAlma.sinRespuesta, true); return }
             // Un aviso tapaba y se saltó solo (AvisosReglas): se espera a que se vaya y se vuelve a tocar.
@@ -174,9 +174,9 @@ final class ManosAlma {
             let ya = AvisosReglas.frase(cerrados)
             if !ya.isEmpty { r["que"] = ya + " " + ((r["que"] as? String) ?? "") }
             if (r["necesita_permiso"] as? Bool) == true {
-                self.permiso = (id, url, Date().addingTimeInterval(120))
+                self.permiso = (id, url, r["sello"] as? String ?? "", Date().addingTimeInterval(120)); r["sello"] = nil
                 r["instruccion"] = (confirmado ? "Ese sí no vale para esto (otro elemento, otra página o pasó mucho tiempo). " : "No lo toqué. ")
-                    + "Pregúntale a Juan por voz, en una frase, si lo haces (di qué es). Solo si dice que sí, llama tocar con el mismo id y confirmado: true."
+                    + "Pregúntale a Juan por voz, en una frase, si lo haces (di qué es y en qué fila). Solo si dice que sí, llama tocar con el mismo id y confirmado: true."
                 fin(ManosAlma.json(r), false); return
             }
             self.permiso = nil
@@ -285,7 +285,7 @@ final class ManosAlma {
     /// Lo que va antes del script de las manos, en el mismo mundo: el detector de privacidad y el que salta avisos (con la
     /// instrucción para el agente, de una sola fuente: AvisosReglas).
     static var prologo: String {
-        Navegador.jsPrivada + "\n" + AvisosReglas.js + "\n;var AVISO_INSTRUCCION = " + ManosAlma.json(["t": AvisosReglas.instruccion]) + ".t;\n"
+        Navegador.jsPrivada + DelicadoReglas.js + AvisosReglas.js + "\n;var AVISO_INSTRUCCION = " + ManosAlma.json(["t": AvisosReglas.instruccion]) + ".t;\n"
     }
     static let script = #"""
 (function(){
@@ -293,7 +293,6 @@ final class ManosAlma {
   var CORAL = '#E9826A';
   /* Lo que compra, paga, envía, borra o confirma: nunca se toca sin el sí de Juan. */
   var RIESGO = /\b(comprar|compra|compralo|cómpralo|pagar|pago|paga|enviar|envíar|envía|envialo|envíalo|mandar|send|submit|checkout|check out|order|ordenar|delete|borrar|eliminar|quitar cuenta|confirmar|confirm|buy|purchase|pay|payment|transferir|transfer|donar|donate|publicar|publish|reservar|book now|suscribirme|subscribe|place order|finalizar compra)\b/i;
-  var RIESGO_URL = /(checkout|\/pay\b|\/pago\b|payment|purchase|\/delete|\/remove|\/borrar|\/eliminar|unsubscribe|place-?order|\/order\/(new|create|confirm|place|pay)\b)/i;
   /* Ver un pedido, una factura o un recibo solo lee (Juan, 7-dic-2026: PedidosYa «order-details» salía con ⚠ y Alma no tocaba los pedidos). */
   var LEER_URL = /(order-?details?|orders?-?history|my-?orders|mis-?pedidos|\/orders?\/?(\?|#|$)|\/orders?\/\d+\/?(\?|#|$)|invoice|factura|receipt|recibo)/i;
   var SENSIBLE = /(card|tarjeta|cvv|cvc|csc|cc-?num|cc-?exp|security.?code|c[oó]digo de seguridad|contraseña|password|passwd|\bclave\b|\bpin\b|iban|routing|one.?time|\botp\b|2fa|verification.?code|c[oó]digo de verificaci[oó]n|passcode)/i;
@@ -430,7 +429,7 @@ final class ManosAlma {
     if (e.tagName !== 'INPUT' || !/^(text|search|)$/.test((e.getAttribute('type') || '').toLowerCase())) return null;
     var l = llano(limpio(e.getAttribute('aria-label') || (e.labels && e.labels[0] && sinControl(e.labels[0], e)) || e.placeholder || e.name || ''));
     if (!DESTINO.test(l) || DESTINO_NO.test(pistaDe(e))) return null;
-    var f = e.form; if (f && ((f.method || 'get').toLowerCase() !== 'get' || RIESGO_URL.test(f.getAttribute('action') || ''))) return null;
+    var f = e.form; if (f && ((f.method || 'get').toLowerCase() !== 'get' || vaA(f.getAttribute('action')))) return null;
     var c = f || e.parentElement;
     for (var i = 0; c && c !== document.body && c !== document.documentElement && i < 5; i++, c = c.parentElement) {
       var b = botones(c);
@@ -502,7 +501,7 @@ final class ManosAlma {
     });
     return l.sort(function (a, b) { return b.n - a.n; });
   }
-  var ENTEROS = { url: 1, enlaces: 1, ruta: 1, camino: 1, dominio: 1, clave: 1, id: 1, id_tapa: 1, firma: 1, motivo: 1 };
+  var ENTEROS = { url: 1, enlaces: 1, ruta: 1, camino: 1, dominio: 1, clave: 1, id: 1, id_tapa: 1, firma: 1, sello: 1, motivo: 1 };
   var tapas = null;
   function tapar(o) {
     if (typeof o === 'string') { (tapas || (tapas = deCampos())).forEach(function (x) { o = o.replace(x.re, x.por); }); return o; }
@@ -627,14 +626,60 @@ final class ManosAlma {
     cerca.forEach(function (x) { if (x) t.push(x.innerText, Array.prototype.slice.call(x.querySelectorAll('button,input[type=submit],input[type=button],[aria-label]')).map(function (b) { return (b.getAttribute('aria-label') || '') + ' ' + (b.tagName === 'INPUT' && /^(submit|button)$/.test(b.type) ? b.value : ''); }).join(' ')); });
     return !SIN_VOZ.test(llano(t.filter(Boolean).join(' \n ')));
   }
-  /* ¿Este toque compra, paga, envía, borra o confirma? Devuelve qué haría, o "" si es seguro. */
+  /* Lo delicado: una sola lista (DelicadoReglas), para el texto del botón y para la dirección de un enlace. */
+  var ACCION = new RegExp('\\b(?:' + DELICADO.accion + ')\\b'), RUTA = new RegExp('\\b(?:' + DELICADO.accion + '|' + DELICADO.ruta + ')\\b'), LECTURA = new RegExp(DELICADO.lectura), BUSCA = new RegExp(DELICADO.busca);
+  function voces(s) { return llano(String(s || '').replace(/([a-z])([A-Z])/g, '$1 $2')).replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function descifra(s) {
+    for (var i = 0; i < 2; i++) { try { s = decodeURIComponent(s); } catch (x) { s = s.replace(/%([2-7][0-9a-f])/gi, function (m, h) { return String.fromCharCode(parseInt(h, 16)); }); } }
+    return s;
+  }
+  function trozos(r) {
+    var i = r.indexOf('?'), v = descifra(i < 0 ? r : r.slice(0, i)).split('/').map(voces).filter(function (x) { return x && !LECTURA.test(x); });
+    return i < 0 ? v : v.concat(r.slice(i + 1).split(/[&;]/).filter(function (x) { return !BUSCA.test(voces(descifra(x.split('=')[0]))); }).map(function (x) { return voces(descifra(x)); }));
+  }
+  function enRuta(u) {
+    var r = String(u).replace(/^[a-z]+:\/\/[^\/?#]*/i, ''), i = r.indexOf('#'), a = i < 0 ? '' : r.slice(i + 1), v = trozos(i < 0 ? r : r.slice(0, i));
+    if (/^[\/!]/.test(a)) v = v.concat(trozos(a));
+    var m = v.join(' ').match(RUTA); return m ? m[0] : '';
+  }
+  function vaA(h) {
+    if (!h) return ''; var u; try { u = new URL(h, location.href).href; } catch (x) { return ''; }
+    return /^\s*#(?![\/!])/.test(h) || !/^https?:/i.test(u) ? '' : enRuta(u);
+  }
+  /* Lo que cancela, acepta o rechaza sin decir qué: cuenta si lo que lo rodea es una reserva, una suscripción o algo así. */
+  var SIN_QUE = /^(cancelar|cancela|cancel|annuler|anular|anula|rechazar|rechaza|reject|decline|aceptar|acepta|accept)$/;
+  var COSA = /\b(reservas?|reservaciones|reservacion|reservations?|bookings?|suscripciones|suscripcion|subscriptions?|membresias?|memberships?|plan|pedidos?|orders?|citas?|appointments?|viajes?|trips?|vuelos?|flights?|estancias?|entregas?|delivery|deliveries|solicitud|solicitudes|requests?|compras?)\b/;
+  /* Lo que solo cierra o cambia lo que se ve. */
+  var DE_PASO = /^ (?:(?:el|la|los|las|the|this|de|del|mi|mis|my|all|todos?|todas?|un|una|a) )*(?:busqueda|search|filtros?|filters?|seleccion|selection|edicion|editar|edit|editing|cambios|changes|carga|upload|descarga|download|respuesta|reply|comentario|comment|pantalla completa|full ?screen|modo|mode|vista|view|mapa|map|galeria|gallery|tour|preview|cookies|anytime|cuando|gratis|free)\b/;
+  var GUARDA_YA = /^(guardar|save|salvar|enviar|send|submit|aplicar|apply|ok|continuar|continue|publicar|buscar|search|listo|done|crear|create|anadir|agregar|add|confirmar|confirm|subir|upload|seleccionar|select|elegir|choose)\b/;
+  function deQue(e) {
+    var v = e.closest('dialog,[role=dialog],[role=alertdialog],[aria-modal=true]');
+    if (v) return new RegExp('\\b(?:cancel|anul|rechaz|reject|declin|acept|accept)\\w* (?:\\w+ ){0,4}' + COSA.source).test(voces(v.innerText));
+    var f = e.closest('li,tr,article,[role=row],[role=listitem]'), en = !!f && COSA.test(voces(f.innerText)), z = e.form || e.parentElement;
+    var guarda = !!z && Array.prototype.slice.call(z.querySelectorAll(BOTONES)).some(function (b) { return b !== e && visible(b) && nombres(b).some(function (x) { return GUARDA_YA.test(voces(x)); }); });
+    if (guarda && (!en || z.querySelector('input:not([type=hidden]),textarea,select'))) return false;   /* el «Cancelar» de un formulario: lo cierra */
+    if (en) return true;
+    return [document.title, location.pathname].concat(Array.prototype.slice.call(document.querySelectorAll('h1,h2')).filter(visible).map(function (h) { return h.innerText; })).some(function (x) { return COSA.test(voces(x)); });
+  }
+  function actuaTexto(e, x) {
+    var v = voces(x).replace(/^(?:si|yes|ok) /, ''), c = v.split(' ').length; if (!v || v.length > 60 || deLeer(llano(x))) return false;
+    if (SIN_QUE.test(voces(x))) return deQue(e);
+    var m = v.match(ACCION); if (!m || DE_PASO.test(v.slice(m.index + m[0].length))) return false;
+    if (!m.index) return true;
+    return c <= 5 && !/^(como|how|what|why|when|cuando|que|por|politica|ver|view|see|ayuda|help|sin|no|not)\b/.test(v) && !/\b(sin|por|para|no|not|never)$/.test(v.slice(0, m.index).trim());
+  }
+  function actua(e) { return !/^(campo|contraseña|lista|pestaña|casilla|opción)$/.test(rol(e)) && nombres(e).some(function (x) { return actuaTexto(e, x); }); }
+  /* ¿Este toque compra, paga, envía, borra, cancela, sale o confirma? Devuelve qué haría, o "" si es seguro. */
   function riesgo(e) {
     var texto = etiqueta(e), t = e.tagName, ty = (e.type || '').toLowerCase();
     var href0 = t === 'A' ? (e.getAttribute('href') || '') : '';
+    /* Un botón dentro de un enlace también va a su dirección. */
+    var enlace = t === 'A' ? e : e.closest('a[href]'), va = enlace ? enlace.getAttribute('href') : '';
+    if (vaA(va)) return 'Abrir «' + texto + '» (' + dir(va) + ')';
+    if (actua(e)) return 'Tocar «' + texto + '»';
     /* Un enlace es ir a otra página: se juzga por su dirección. El texto solo cuenta si es corto (un botón «Pagar ahora»), no una tarjeta entera. */
     if (href0 && !/^\s*javascript:/i.test(href0)) {
-      if (LEER_URL.test(href0) && !RIESGO_URL.test(href0.replace(LEER_URL, ''))) return '';
-      if (RIESGO_URL.test(href0)) return 'Abrir «' + texto + '» (' + dir(href0) + ')';
+      if (LEER_URL.test(href0)) return '';
       var corto = limpio(e.getAttribute('aria-label') || e.innerText || '', 200);
       if (corto.length <= 30 && compra(e, corto)) return 'Tocar «' + texto + '»';
       var otra = !/^\s*#/.test(href0);
@@ -646,17 +691,15 @@ final class ManosAlma {
     if (largo && t !== 'A' && t !== 'BUTTON' && t !== 'INPUT') {
       var hijos = Array.prototype.slice.call(e.children || []).filter(function (h) { return h.tagName === 'BUTTON' || (h.getAttribute('role') || '') === 'button'; });
       var nombres = [e.getAttribute('aria-label') || '', e.title || ''].concat(hijos.map(function (h) { return limpio(h.innerText || h.getAttribute('aria-label') || '', 60); }));
-      if (nombres.some(function (x) { return x && compra(e, x); })) return 'Tocar «' + texto + '»';
+      if (nombres.some(function (x) { return x && compra(e, x); }) || hijos.some(actua)) return 'Tocar «' + texto + '»';
     } else if (compra(e, texto) || compra(e, e.value) || compra(e, e.title)) return 'Tocar «' + texto + '»';
-    var href = href0;
-    if (href && RIESGO_URL.test(href)) return 'Abrir «' + texto + '» (' + dir(href) + ')';
     var f = e.form || (e.closest && e.closest('form'));
     var envia = (t === 'BUTTON' && (ty === 'submit' || !e.getAttribute('type')) && e.form) || (t === 'INPUT' && (ty === 'submit' || ty === 'image'));
     if (f) {
       var clave = f.querySelector('input[type=password]');
       if (envia && clave) return 'Enviar el formulario con contraseña («' + texto + '»)';
-      if (envia && RIESGO_URL.test(f.getAttribute('action') || '')) return 'Enviar el formulario a ' + dir(f.getAttribute('action'));
-      if (envia && RIESGO.test(f.getAttribute('action') || '')) return 'Enviar el formulario a ' + dir(f.getAttribute('action'));
+      var a0 = e.getAttribute('formaction') || f.getAttribute('action') || '';
+      if (envia && (vaA(a0) || RIESGO.test(a0))) return 'Enviar el formulario a ' + dir(a0);
       var ver = (f.method || 'get').toLowerCase() === 'get' && deFiltro(e) && GUARDA.test(llano(texto));   // «Guardar» de un filtro
       var campos = Array.prototype.slice.call(f.querySelectorAll(CAMPOS)), galletas = COOKIES.test(llano(texto)) && !campos.some(function (x) { return !/^(checkbox|radio|submit|button)$/.test(x.type || ''); });
       if (envia && !busqueda(f) && !(soloBuscar(e) && busquedaDestino(f)) && !ver && !galletas) return 'Enviar el formulario («' + texto + '»)' + (GUARDA.test(llano(texto)) && !campos.some(sensible) ? DE_CUENTA : '');
@@ -947,14 +990,47 @@ final class ManosAlma {
     return { ok: true, que: 'Marqué «' + etiqueta(e) + '» en la pantalla de Juan.', riesgo: riesgo(e) || undefined };
   }
 
-  /* que: lo que el botón decía cuando pidió el sí; si ya dice otra cosa, se vuelve a pedir. */
-  function tocar(id, confirmado, que) {
+  /* La fila de un botón: lo más cercano que se repite (una fila, una tarjeta) o su ventana, si dice algo más que el botón. El
+     botón de un menú abierto usa la fila del que lo abrió. */
+  function filaDe(e, yo) {
+    for (var f = e.closest(FILA); f; f = f.parentElement && f.parentElement.closest(FILA)) if (dice(f, yo || e)) return f;
+    if (yo) return null;
+    var m = Array.prototype.slice.call(document.querySelectorAll('[aria-expanded=true]')).filter(function (x) { return x !== e && visible(x); }); if (m.length === 1 && (f = filaDe(m[0], e))) return f;
+    for (f = e.parentElement; f && f !== document.body; f = f.parentElement) if (dice(f, e)) return filaTexto(f).length <= 400 ? f : null;
+    return null;
+  }
+  var FILA = 'li,tr,article,[role=row],[role=listitem],dialog,[role=dialog],[role=alertdialog],[aria-modal=true]';
+  function dice(f, e) { return Array.prototype.slice.call(f.querySelectorAll('img,picture')).some(function (x) { return !e.contains(x); }) || !!limpio(String(f.innerText || '').replace(e.innerText || '', '')); }
+  /* La hora que corre («hace 3 min») no es otra fila. */
+  function filaTexto(f) { return limpio(String(f && f.innerText || '').replace(/\bhace \d+ [a-zñ]+\.?|\b\d+ ?[a-z]+ ago\b|\b(ahora mismo|just now)\b/gi, ' ')); }
+  function filaFirma(f) {
+    if (!f) return '';
+    var v = [filaTexto(f), f.id, f.getAttribute('data-id') || '', f.getAttribute('data-key') || ''];
+    f.querySelectorAll('img,a[href],input[type=hidden],[data-id]').forEach(function (x) { v.push(x.tagName === 'IMG' ? (x.getAttribute('src') || '') + '|' + (x.alt || '') : x.tagName === 'A' ? x.getAttribute('href') : x.value || x.getAttribute('data-id') || ''); });
+    return v.join('\n');
+  }
+  /* Lo que se le preguntó a Juan, por su sello: vive en esta carga de la página, así que en otra ninguno vale. */
+  var preguntas = new Map();
+  function pregunta(e, r) {
+    var f = filaDe(e), sello = 'q' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    if (preguntas.size > 40) preguntas.clear();
+    preguntas.set(sello, { e: e, que: r, fila: f, firma: filaFirma(f) });
+    var dicho = f ? limpio(Array.prototype.slice.call(f.querySelectorAll('img[alt]')).map(function (x) { return x.alt; }).concat(filaTexto(f).replace(limpio(e.innerText || ''), '')).filter(Boolean).join(' · '), 120) : '';
+    return { necesita_permiso: true, que: r, fila: dicho || undefined, sello: sello };
+  }
+  /* ¿Ese sí es para esto? El mismo elemento, con el mismo texto y en la misma fila, en esta carga de la página. */
+  function vale(sello, e, r) {
+    var q = preguntas.get(String(sello || '')), f = q && filaDe(e);
+    return !!q && q.e === e && q.que === r && q.fila === f && q.firma === filaFirma(f);
+  }
+  /* sello: el de la pregunta que Juan contestó con un sí. ya: lo comprobó `ir` en esta misma pasada. */
+  function tocar(id, sello, ya) {
     var pv = privada(); if (pv) return pv;
     var e = buscar(id); if (!e) return { error: 'No encuentro ese elemento. Vuelve a leer la página (leer_pagina).' };
     /* Una lista nativa no se toca (abriría el selector del aparato): se elige con escribir, por el texto de la opción. */
     if (e.tagName === 'SELECT') return { ok: false, lista: true, error: 'Es una lista: no se toca. Elige con escribir, con este número y el texto de la opción. Opciones: ' + opciones(e, 220) };
     var r = riesgo(e);
-    if (r && (!confirmado || (typeof que === 'string' && tapar(r) !== que))) return { necesita_permiso: true, que: r };
+    if (r && !ya && !vale(sello, e, r)) return pregunta(e, r);
     if (sensible(e) && (e.tagName === 'INPUT')) { /* tocar un campo sensible solo lo enfoca */ }
     if (agente && esArchivos(e)) return { ok: false, error: ARCHIVOS };
     limpiarSenal();
@@ -962,6 +1038,7 @@ final class ManosAlma {
     try { e.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (x) {}
     var pto = alcanzar(e); if (pto.tapado) return pto;
     avisoNativo = ''; if (agente) toqueAgente = Date.now();
+    preguntas.delete(String(sello || ''));   // un sí, un toque
     despachar(e, pto);
     if (agente && avisoNativo) { avisoNativo = ''; return { ok: false, error: ARCHIVOS }; }
     var luego = '';
@@ -1323,7 +1400,7 @@ final class ManosAlma {
       location.assign(dir);
       return { ok: true, que: 'Abrí «' + etiqueta(e) + '», que estaba en un menú cerrado', como: 'dirección', antes: antes };
     }
-    return tocar(a.id, si);
+    return tocar(a.id, '', si);
   }
 
   window.__almaManos = function (cmd, a) {
@@ -1334,7 +1411,7 @@ final class ManosAlma {
       if (cmd === 'leer') return res(leer(a.para, a.medir === true));
       if (cmd === 'medir') return res(medir());
       if (cmd === 'senalar') return res(senalar(a.id, a.texto));
-      if (cmd === 'tocar') return res(tocar(a.id, a.confirmado === true, a.que));
+      if (cmd === 'tocar') return res(tocar(a.id, a.confirmado === true ? a.sello : ''));
       if (cmd === 'escribir') return res(escribir(a.id, a.texto, a.enter === true));
       if (cmd === 'bajar') return res(bajar(a.cuanto));
       if (cmd === 'estado') return res(estado());

@@ -34,7 +34,9 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     private var fuera = false
     /// El sí de Juan, atado al botón que lo pidió (PermisoReglas).
     private var permisos = PermisoReglas()
-    func olvidarPermiso() { permisos.olvidar() }
+    /// Abrir una dirección delicada en la pestaña prestada: ¿ya tiene su sí? Si no, queda preguntado con ese paso.
+    func siParaAbrir(_ url: String, si: String?, de: String?) -> Bool { permisos.gastar(si, de: de, numero: PermisoReglas.abrir, pagina: URL(string: url)) != nil }
+    func pidioAbrir(_ url: String, paso: String) { permisos.pidio(paso: paso, numero: PermisoReglas.abrir, pagina: URL(string: url), sello: PermisoReglas.abrir) }
     /// La página con la que empezó el paso en curso: si cambió a medio paso, ese paso ya no toca ninguna.
     private weak var webDelPaso: WKWebView?
     @Published private(set) var titulo = ""
@@ -358,8 +360,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
                 case "tocar":
                     // Un sí es para su botón y un toque: se gasta aquí, justo al tocar. Solo viene del Hub; el agente no lo puede poner.
                     let si = (datos["confirmado"] as? Bool) == true
-                        ? self.permisos.gastar(datos["permiso"] as? String, numero: t("numero"), pagina: self.web.url) : nil
-                    self.tocar(t("numero"), dice: si) { [weak self] r in
+                        ? self.permisos.gastar(datos["permiso"] as? String, de: datos["permiso_de"] as? String, numero: t("numero"), pagina: self.web.url) : nil
+                    self.tocar(t("numero"), sello: si, paso: t("paso")) { [weak self] r in
                         if si != nil, (r["tapado"] as? Bool) == true { self?.permisos.noToco(datos["permiso"] as? String) }
                         terminar(r)
                     }
@@ -418,20 +420,20 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         js("leer", ["para": para]) { r in fin(r ?? PestanaAgente.sinRespuesta) }
     }
 
-    /// `dice`: con el sí de Juan, lo que decía el botón cuando lo pidió (si cambió, la página lo vuelve a pedir); nil, sin sí.
-    private func tocar(_ numero: String, dice: String?, cerrados: [String] = [], _ fin: @escaping ([String: Any]) -> Void) {
-        var args: [String: Any] = ["id": numero, "confirmado": dice != nil]
-        if let dice { args["que"] = dice }
+    /// `sello`: con el sí de Juan, el de la pregunta que contestó (la página comprueba que siga siendo eso); nil, sin sí.
+    private func tocar(_ numero: String, sello: String?, paso: String, cerrados: [String] = [], _ fin: @escaping ([String: Any]) -> Void) {
+        var args: [String: Any] = ["id": numero, "confirmado": sello != nil]
+        if let sello { args["sello"] = sello }
         js("tocar", args) { [weak self] r in
             guard let self, var r else { fin(PestanaAgente.sinRespuesta); return }
             // Un aviso tapaba y se saltó solo (AvisosReglas): se espera a que se vaya y se vuelve a tocar, sin despertar a Juan.
             if let c = r["aviso_cerrado"] as? String, cerrados.count < AvisosReglas.reintentosMax {
                 DispatchQueue.main.asyncAfter(deadline: .now() + AvisosReglas.esperaS) {
-                    self.tocar(numero, dice: dice, cerrados: cerrados + [c], fin)
+                    self.tocar(numero, sello: sello, paso: paso, cerrados: cerrados + [c], fin)
                 }
                 return
             }
-            if (r["necesita_permiso"] as? Bool) == true { self.permisos.pidio(numero: numero, pagina: self.web.url, texto: r["que"] as? String ?? "") }
+            if (r["necesita_permiso"] as? Bool) == true { self.permisos.pidio(paso: paso, numero: numero, pagina: self.web.url, sello: r["sello"] as? String ?? "") }
             let ya = AvisosReglas.frase(cerrados)
             if !ya.isEmpty { r["que"] = ya + " " + ((r["que"] as? String) ?? "") }
             if (r["necesita_permiso"] as? Bool) == true || (r["ok"] as? Bool) != true { fin(r); return }
@@ -1006,15 +1008,18 @@ final class SesionesAgentes: ObservableObject {
             return
         case .correr: break
         }
-        datos["permiso"] = p["permiso"]   // cuál sí de Juan es (PermisoReglas)
+        datos["permiso"] = p["permiso"]; datos["permiso_de"] = p["permiso_de"]; datos["paso"] = id   // cuál sí de Juan es y a qué pregunta (PermisoReglas)
         if rol == .navegador, let x = prestamo {
             if PrestamoReglas.autoriza(vista, pedido: p["pedido"] as? String, x, ahora: Date()) {
                 let destino = accion == "abrir" ? Direcciones.completa(ManosAlma.texto(datos["url"])) : nil
                 switch PrestamoReglas.paso(accion, destino: destino, actual: tab.web.url?.absoluteString ?? "", atras: tab.web.backForwardList.backItem?.url, x) {
-                case .hacer: if accion == "abrir" { prestamo?.abrio() } else if accion == "tocar" { prestamo?.pide(nil) }
+                case .hacer: break
                 case .yaEstas: accion = "leer"; datos = [:]
                 case .pide(let que):   // una dirección que hace algo con solo abrirla: primero su sí
-                    prestamo?.pide(destino); tab.olvidarPermiso()
+                    let u = destino ?? ""
+                    if tab.siParaAbrir(u, si: p["permiso"] as? String, de: p["permiso_de"] as? String) { prestamo?.abrio(u); break }
+                    guard prestamo?.pregunta(u) == true else { resultado(["ok": false, "error": PrestamoReglas.fraseYaPregunte], id: id); return }
+                    tab.pidioAbrir(u, paso: id)
                     resultado(["necesita_permiso": true, "que": que], id: id); return
                 case .no(let porque): resultado(["ok": false, "error": porque], id: id); return
                 }
@@ -1137,9 +1142,9 @@ final class SesionesAgentes: ObservableObject {
     }
     /// El sí o el no de Juan a lo que pidió un agente (un borrado de fotos): el Hub pone el permiso, nunca el agente.
     func permiso(_ rol: SesionesReglas.Rol, si: Bool) {
-        let para = rol == .navegador ? prestamo?.pideAbrir : nil   // una dirección delicada (PrestamoReglas.delicada)
-        hub(["op": "permiso", "rol": rol.rawValue, "si": si]) { [weak self] j in
-            if (j?["ok"] as? Bool) == true { self?.prestamo?.juanDijo(si, para: para, ahora: Date()) }
+        let a = ((vista["agentes"] as? [[String: Any]]) ?? []).first { ($0["rol"] as? String) == rol.rawValue }
+        let de = (a?["pide"] as? [String: Any])?["id"] as? String ?? ""   // la pregunta que Juan tiene delante: si cambió, el Hub no lo toma
+        hub(["op": "permiso", "rol": rol.rawValue, "si": si, "de": de]) { [weak self] j in
             if let v = j?["vista"] as? [String: Any] { self?.vista = v }
             self?.turnoYa(j)
         }

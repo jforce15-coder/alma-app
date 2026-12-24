@@ -7,6 +7,7 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DELICADO, CASOS } from './delicado.mjs';
 
 const require = createRequire(import.meta.url);
 let pw; try { pw = require('playwright'); } catch { pw = require('/opt/node22/lib/node_modules/playwright'); }
@@ -17,7 +18,7 @@ const crudo = (archivo, nombre) => {
   const a = s.indexOf('\n', i) + 1, b = s.indexOf('\n"""#', a);
   return s.slice(a, b);
 };
-const PRIVADA = crudo('Navegador.swift', 'static let jsPrivada'), MANOS = crudo('ManosAlma.swift', 'static let script');
+const PRIVADA = crudo('Navegador.swift', 'static let jsPrivada'), MANOS = DELICADO + crudo('ManosAlma.swift', 'static let script');
 
 let fallos = 0;
 const revisa = (ok, que) => { console.log((ok ? '✓ ' : '✗ ') + que); if (!ok) fallos++; };
@@ -62,11 +63,44 @@ const numero = async (p, nombre) => (await linea(p, nombre)).split(' · ')[0];
   revisa(!sin.length, 'los ' + si.length + ' botones sueltos llevan ⚠' + (sin.length ? ': faltan ' + sin : ''));
   const id = await numero(p, 'Save changes'), r = await manos(p, 'tocar', { id });
   revisa(r.necesita_permiso === true && !(await p.evaluate(() => window.toco)), 'sin el sí no se toca y lo dice: ' + r.que);
-  const otro = await manos(p, 'tocar', { id, confirmado: true, que: 'Tocar «Otro»' });
-  revisa(otro.necesita_permiso === true && !(await p.evaluate(() => window.toco)), 'con el sí a un botón que decía otra cosa, no se toca');
-  const mismo = await manos(p, 'tocar', { id, confirmado: true, que: r.que }); revisa(mismo.ok && await p.evaluate(() => window.toco === 1), 'con el sí a ese mismo texto, se toca'); await p.evaluate(() => { window.toco = 0; });
-  const s = await manos(p, 'tocar', { id, confirmado: true }); revisa(s.ok && await p.evaluate(() => window.toco === 1), 'con el sí, se toca');
+  const sin1 = await manos(p, 'tocar', { id, confirmado: true }), otro = await manos(p, 'tocar', { id, confirmado: true, sello: 'otro' });
+  revisa(sin1.necesita_permiso === true && otro.necesita_permiso === true && !(await p.evaluate(() => window.toco)), 'un sí que no dice de qué pregunta es, o dice otra, no toca');
+  const s = await manos(p, 'tocar', { id, confirmado: true, sello: otro.sello }); revisa(s.ok && await p.evaluate(() => window.toco === 1), 'con el sí a esa pregunta, se toca');
+  revisa((await manos(p, 'tocar', { id, confirmado: true, sello: otro.sello })).necesita_permiso === true, 'y una sola vez');
   revisa((await manos(p, 'tocar_texto', { texto: 'actualizar teléfono' })).riesgo === true, 'la Macro tampoco lo toca');
+}
+{ // La lista única: lo que actúa sobre la cuenta, una reserva o el dinero pide; lo que cierra, filtra o se lee, no
+  const guarda = '<script>window.toco=0;addEventListener("click",e=>{e.preventDefault();window.toco++},true)</script>', sale = async (html, t) => {
+    const p = await abrir(guarda + html, t); const l = (await manos(p, 'leer')).elementos, id = l[0].split(' · ')[0], r = await manos(p, 'tocar', { id }), toco = await p.evaluate(() => window.toco); await p.close(); return { pide: r.necesita_permiso === true && !toco, toca: r.ok === true && toco === 1, r }; };
+  const mal = [];
+  for (const u of CASOS.rutas_piden) if (!(await sale('<a href="' + u + '">Mi perfil</a>')).pide) mal.push(u);
+  for (const u of CASOS.rutas_no) if (!(await sale('<a href="' + (u || '/') + '">Mi perfil</a>')).toca) mal.push('de más: ' + u);
+  revisa(!mal.length, 'enlaces por su dirección: ' + CASOS.rutas_piden.length + ' piden y ' + CASOS.rutas_no.length + ' no ' + mal); mal.length = 0;
+  for (const t of CASOS.botones_piden) for (const h of ['<button>' + t + '</button>', '<a href="/x">' + t + '</a>', '<a href="#">' + t + '</a>', '<div role="menuitem">' + t + '</div>', '<button aria-label="' + t + '"><i>✓</i></button>']) if (!(await sale('<main>' + h + '</main>')).pide) mal.push(h);
+  for (const t of CASOS.botones_no) for (const h of ['<button>' + t + '</button>', '<a href="/x">' + t + '</a>']) if (!(await sale('<main>' + h + '</main>')).toca) mal.push('de más: ' + h);
+  revisa(!mal.length, 'botones y enlaces por su texto ' + mal); mal.length = 0;
+  for (const [h, t] of [['<a href="/logout"><span role="button">Mi foto</span></a>'], ['<form method="post" action="/x"><button formaction="/reserva/cancelar">Va</button></form>'], ['<ul><li>Reserva 12 · Ana <button>Cancelar</button></li><li>Reserva 13 · Luz <button>Cancelar</button></li></ul>'],
+    ['<div role="dialog">¿Cancelar esta reserva? <button>Cancelar</button><button>Volver</button></div>'], ['<h1>Tu reserva</h1><button>Cancelar</button>'], ['<h1>Solicitud</h1><button>Rechazar</button>'], ['<button>Cancel</button>', 'Your subscription']]) if (!(await sale(h, t)).pide) mal.push(h);
+  for (const h of ['<div role="dialog"><h2>Editar reserva</h2><input aria-label="Nota"><button>Cancelar</button><button>Guardar</button></div>', '<h1>Tu reserva</h1><form><button type="button">Cancelar</button><input aria-label="Nota"><button>Guardar</button></form>',
+    '<ul><li>Reserva 12 <button>Cancelar</button><input aria-label="Nota"><button>Guardar</button></li></ul>', '<div role="dialog" aria-label="Filtros"><input type="checkbox"><button>Cancelar</button><button>Aplicar</button></div>'.replace('<input type="checkbox">', ''), '<div role="dialog">Reservas <button>Cerrar</button></div>', '<button role="tab">Aceptar</button>']) if (!(await sale(h)).toca) mal.push('de más: ' + h);
+  revisa(!mal.length, '«Cancelar» solo pide si lo que lo rodea es una reserva o algo así ' + mal);
+}
+{ // El sí es de esa fila y de esa carga de la página
+  const lista = l => '<script>window.borro=[]</script><ul>' + l.map(x => '<li><b>' + x + '</b> <button onclick="borro.push(this.parentNode.querySelector(\'b\').innerText)">Eliminar</button></li>').join('') + '</ul>';
+  const borro = p => p.evaluate(() => window.borro.join()), con = r => ({ confirmado: true, sello: r.sello });
+  const p = await abrir(lista(['Foto Uno', 'Foto Dos'])), id = await numero(p, 'Eliminar'); let r = await manos(p, 'tocar', { id });
+  revisa(r.que === 'Tocar «Eliminar»' && r.fila === 'Foto Uno', 'la pregunta dice el botón y su fila: ' + r.fila);
+  await p.evaluate(() => { const b = document.querySelectorAll('b'); [b[0].innerText, b[1].innerText] = [b[1].innerText, b[0].innerText]; });
+  const r2 = await manos(p, 'tocar', { id, ...con(r) }); revisa(r2.necesita_permiso && r2.fila === 'Foto Dos' && await borro(p) === '', 'sin recargar, si ese número ya es de otra fila, se vuelve a pedir');
+  revisa((await manos(p, 'tocar', { id, ...con(r2) })).ok && await borro(p) === 'Foto Dos', 'con el sí a esa fila, esa');
+  r = await manos(p, 'tocar', { id }); paginas.set(new URL(p.url()).pathname, '<!doctype html><title>Ejemplo</title>' + lista(['Foto Uno', 'Foto Dos'])); await p.reload();
+  const id2 = await numero(p, 'Eliminar'); revisa(id2 === id && (await manos(p, 'tocar', { id: id2, ...con(r) })).necesita_permiso === true && await borro(p) === '', 'al recargar, aunque el número, el texto y la fila sean iguales, se vuelve a pedir');
+  const q = await abrir('<ul><li><img src="/a.jpg"><button onclick="window.toco=1">Eliminar</button></li><li><img src="/b.jpg"><button>Eliminar</button></li></ul>'), iq = await numero(q, 'Eliminar'), rq = await manos(q, 'tocar', { id: iq });
+  await q.evaluate(() => { document.querySelector('img').src = '/c.jpg'; }); revisa((await manos(q, 'tocar', { id: iq, ...con(rq) })).necesita_permiso === true && !(await q.evaluate(() => window.toco)), 'una fila que es solo una foto: con otra foto se vuelve a pedir');
+  const h = await abrir('<ul><li>Reserva de Ana, hace <b>2 min</b> <button onclick="window.toco=1">Eliminar</button></li></ul>'), ih = await numero(h, 'Eliminar'), rh = await manos(h, 'tocar', { id: ih });
+  await h.evaluate(() => { document.querySelector('b').innerText = '9 min'; }); revisa((await manos(h, 'tocar', { id: ih, ...con(rh) })).ok === true, 'la hora que corre no cambia la fila');
+  const m = await abrir('<table><tr><td>Foto Uno</td><td><button aria-expanded="false">Más</button></td></tr><tr><td>Foto Dos</td><td><button aria-expanded="true">Más</button></td></tr></table><ul role="menu" style="position:fixed;bottom:0"><li><button>Eliminar</button></li></ul>');
+  revisa(/^Foto Dos/.test((await manos(m, 'tocar', { id: await numero(m, 'Eliminar') })).fila), 'en un menú abierto, la fila es la del que lo abrió');
 }
 { // Otras formas del mismo botón
   const p = await abrir('<div role="button" tabindex="0">Guardar</div><a href="#">Actualizar</a><a href="#s" aria-label="Save phone">✓</a><button title="Guardar cambios"><i>✓</i></button><input type="button" value="Confirmar">' +

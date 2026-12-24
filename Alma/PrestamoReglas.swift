@@ -19,25 +19,17 @@ enum PrestamoReglas {
         let desde: Date
         /// El Hub ya nombró este pedido: desde entonces, dejar de verlo es que terminó.
         var visto = false
-        /// Un «abrir» delicado que espera el sí de Juan, y el que ya lo tiene: esa dirección, una vez y por `duraSi`.
-        private(set) var pideAbrir: String?
-        private(set) var siAbrir: String?
-        private(set) var siHasta: Date?
-        mutating func pide(_ url: String?) { pideAbrir = url.map(PrestamoReglas.sinAncla) }
-        /// `para`: lo que esperaba cuando Juan tocó el botón; si ya pide otra dirección, ese sí no vale.
-        mutating func juanDijo(_ si: Bool, para: String?, ahora: Date) {
-            guard let para, para == pideAbrir else { return }
-            siAbrir = si ? para : nil; siHasta = ahora.addingTimeInterval(PrestamoReglas.duraSi); pideAbrir = nil
-        }
-        mutating func abrio() { siAbrir = nil; siHasta = nil }
-        func puedeAbrir(_ url: String, ahora: Date) -> Bool { siAbrir == PrestamoReglas.sinAncla(url) && (siHasta.map { ahora < $0 } ?? false) }
+        /// Cuántas veces se preguntó por cada dirección: a la tercera se deja de preguntar.
+        private var preguntas: [String: Int] = [:]
+        mutating func pregunta(_ url: String) -> Bool { preguntas[url, default: 0] += 1; return (preguntas[url] ?? 0) <= PrestamoReglas.preguntasMax }
+        mutating func abrio(_ url: String) { preguntas[url] = nil }
         init(pedido: String, sitio: String, desde: Date) { self.pedido = pedido; self.sitio = sitio; self.desde = desde }
     }
     static let dura: TimeInterval = 2 * 3600
     /// Lo que se espera a que el Hub empiece a nombrar el pedido.
     static let espera: TimeInterval = 180
-    /// Lo que vale el sí a un «abrir».
-    static let duraSi: TimeInterval = 30 * 60
+    static let preguntasMax = 2
+    static let fraseYaPregunte = "Ya se preguntó dos veces por esa dirección y no se abrió: déjalo como «Te toca a ti»."
 
     static let pasos: Set<String> = ["abrir", "leer", "atras", "esperar", "enlaces", "tocar", "escribir", "bajar"]
 
@@ -108,39 +100,22 @@ enum PrestamoReglas {
     static let fraseAtras = "La página anterior no es de este sitio, o no hay: sigue desde aquí o ábrela con abrir."
 
     /// Qué hacer con un paso en la pestaña prestada. `destino`: la dirección completa de un «abrir»; `atras`: la página anterior.
-    static func paso(_ accion: String, destino: String?, actual: String, atras: URL? = nil, ahora: Date = Date(), _ p: Prestamo) -> Paso {
+    static func paso(_ accion: String, destino: String?, actual: String, atras: URL? = nil, _ p: Prestamo) -> Paso {
         guard pasos.contains(accion) else { return .no(fraseNoAqui) }
         if accion == "abrir" {
             guard let d = destino, enSitio(d, p.sitio) else { return .no(fraseSitio(p.sitio)) }
             if sinAncla(d) == sinAncla(actual) { return .yaEstas }   // ya está abierta: recargar perdería lo que Juan tenía
-            if let que = delicada(d), !p.puedeAbrir(d, ahora: ahora) { return .pide("Abrir una página que dice «" + que + "»") }
+            if let que = DelicadoReglas.enRuta(d) { return .pide(fraseAbrir(d, que)) }
             return .hacer
         }
         if accion == "atras" { return enSitio(atras, p.sitio) ? .hacer : .no(fraseAtras) }   // también para volver, si se salió
         return enSitio(actual, p.sitio) ? .hacer : .no(fraseSitio(p.sitio))
     }
-    /// Lo que dice una dirección que hace algo con solo abrirla (salir, borrar, eliminar, cancelar, confirmar, pagar, enviar o
-    /// publicar; también en inglés), o nil. Cuentan las palabras de la ruta y las de lo que va después de «?», no el sitio.
-    static func delicada(_ url: String) -> String? {
-        let resto = url.components(separatedBy: "://").dropFirst().joined(separator: "://")
-        guard let corte = resto.firstIndex(where: { "/?#".contains($0) }) else { return nil }
-        var t = String(resto[corte...])
-        guard t.removingPercentEncoding != nil else { return "algo que no se lee" }
-        for _ in 0..<2 { t = t.removingPercentEncoding ?? t }   // «%62orrar» también se lee
-        t = t.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
-            .lowercased().folding(options: .diacriticInsensitive, locale: Locale(identifier: "es"))
-        let w = t.split { !$0.isLetter && !$0.isNumber }.map(String.init)
-        for (i, x) in w.enumerated() {
-            if verbos.contains(x) || raices.contains(where: x.hasPrefix) { return x }
-            if i + 1 < w.count, ["log", "sign"].contains(x), ["out", "off"].contains(w[i + 1]) { return x + " " + w[i + 1] }
-            if i + 1 < w.count, ["cerrar", "cierra"].contains(x), w[i + 1].hasPrefix("sesion") { return x + " sesion" }
-        }
-        return nil
+    /// La pregunta para Juan: el sitio y la ruta que se van a abrir, y la palabra que la hace delicada. Lo que va después de «?»
+    /// no se copia. Una ruta larga enseña su principio y su final.
+    static func fraseAbrir(_ url: String, _ que: String) -> String {
+        let u = URL(string: url), p = u?.path ?? "", ruta = p.count > 80 ? String(p.prefix(35)) + "…" + String(p.suffix(44)) : p
+        return "Abrir " + (u?.host ?? "") + ruta + " (dice «" + que + "»)"
     }
-    private static let verbos: Set<String> = [
-        "salir", "exit", "borra", "borrado", "elimina", "remove", "erase", "destroy", "cancel", "cancela", "confirm", "confirma",
-        "pagar", "paga", "pago", "pay", "payment", "checkout", "comprar", "buy", "purchase", "enviar", "envia", "send", "submit", "publicar", "publica", "publish",
-    ]
-    private static let raices = ["borrar", "eliminar", "delete", "cancelar", "confirmar", "logout", "logoff", "signout", "signoff", "cerrarsesion"]
-    fileprivate static func sinAncla(_ u: String) -> String { u.components(separatedBy: "#")[0] }
+    private static func sinAncla(_ u: String) -> String { u.components(separatedBy: "#")[0] }
 }
