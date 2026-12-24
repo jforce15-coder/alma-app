@@ -1670,7 +1670,12 @@ jobs:
           /tmp/avisoforma
           grep -q 'AvisoFormaReglas.forma(' Alma/IslaActividades.swift && grep -q 'AvisoFormaReglas.conAviso(' Alma/IslaActividades.swift && grep -q 'AvisoFormaReglas.vaEnIsla(' Alma/IslaActividades.swift || { echo "::error file=Alma/IslaActividades.swift::el aviso de Alma en la isla sale de AvisoFormaReglas.forma, solo si pide algo (AvisoFormaReglas.vaEnIsla, Hub Decisión 117), y va en la Actividad con AvisoFormaReglas.conAviso (una sola regla)."; exit 1; }
           grep -q 'IslaActividades.shared.avisoDePush(' Alma/RespuestaSiri.swift || { echo "::error file=Alma/RespuestaSiri.swift::el push de Alma con la app en segundo plano pone el aviso en la isla (IslaActividades.avisoDePush)."; exit 1; }
-          grep -q 'if let av = e.aviso { return AvisoIsla.isla(av, e) }' IslaAlma/IslaAlma.swift && grep -q 'AlmaViva(f: e.fondo' IslaAlma/IslaAlma.swift && grep -q -- '- Alma/AvisoFormaReglas.swift' project.yml || { echo "::error file=IslaAlma/IslaAlma.swift::con un aviso, la isla es el banner B con Alma viva (AvisoIsla) y la extensión compila AvisoFormaReglas."; exit 1; }
+          grep -q 'if let av = e.aviso { return AvisoIsla.isla(av, t, e) }' IslaAlma/IslaAlma.swift && grep -q 'AlmaViva(f: e.fondo' IslaAlma/IslaAlma.swift && grep -q -- '- Alma/AvisoFormaReglas.swift' project.yml || { echo "::error file=IslaAlma/IslaAlma.swift::con un aviso, la isla es el banner B con Alma viva (AvisoIsla) y la extensión compila AvisoFormaReglas."; exit 1; }
+          # La forma chica (Juan, 24-dic-2026): una palabra que cabe entera o Los 4; todas las Actividades salen de la misma regla,
+          # y la isla se repinta sola cuando el aviso deja de entrar (ninguno se queda pegado con la app dormida).
+          [ "$(grep -c 'ChicaIzquierda(tipo: t, e: e)' IslaAlma/IslaAlma.swift)" = 2 ] && [ "$(grep -c 'ChicaDerecha(tipo: t, e: e)' IslaAlma/IslaAlma.swift)" = 2 ] && [ "$(grep -c 'AvisoFormaReglas.enLaIsla(ctx.state, vieja: ctx.isStale' IslaAlma/IslaAlma.swift)" = 2 ] \
+            && grep -q 'staleDate: e.aviso.map(AvisoFormaReglas.seVeHasta)' Alma/IslaActividades.swift && grep -q 'AvisoFormaReglas.llega(pendientes' Alma/IslaActividades.swift \
+            || { echo "::error file=IslaAlma/IslaAlma.swift::la forma chica de la isla es ChicaIzquierda y ChicaDerecha (AvisoFormaReglas.chica): un ícono y una palabra unos segundos, y luego Los 4 con el número. Nunca una frase."; exit 1; }
           if grep -nE 'alerta: true' Alma/IslaActividades.swift | grep -n 'avisoActual'; then echo "::error file=Alma/IslaActividades.swift::el aviso en la isla no lleva alerta propia: la notificación ya avisó (nunca suenan dos)."; exit 1; fi
 
       # Tema insignia (Juan, 15-dic-2026: avisos de Los 4 negros con letra negra): toda letra sobre un fondo que cambia sale
@@ -2580,7 +2585,7 @@ jobs:
           if awk '/func captureOutput\(/,/^    }/' Alma/CamaraEnVivo.swift | grep -nE 'write|FileManager|UIImage|CIImage|append|alTerminar|CMSampleBufferCreateCopy'; then echo "::error file=Alma/CamaraEnVivo.swift::Los cuadros para Alma se miran y se sueltan: aquí no se guardan, no se copian y no se vuelven imagen."; exit 1; fi
           # Una sola isla y una sola roca (Hub Decisiones 059 y 061): Alma sobre la Cámara es la isla de siempre, en forma
           # acompaña, con el consejo en su línea; nada de otra píldora ni de otra roca.
-          grep -q 'AlmaEnIslaVista(modo: .acompana, ap: ap, titulo: f, soloDice: true)' Alma/MomentsConsejo.swift && [ "$(grep -c 'AlmaEnIslaVista(' Alma/MomentsConsejo.swift)" = "1" ] && grep -q 'MomentsConsejoIsla(consejo: camara.consejo, enMoments: almaMira)' Alma/CamaraEnVivo.swift \
+          grep -q 'AlmaEnIslaVista(modo: .acompana, ap: ap, titulo: f, soloDice: true)' Alma/MomentsConsejo.swift && [ "$(grep -c 'AlmaEnIslaVista(' Alma/MomentsConsejo.swift)" = "1" ] && grep -q 'MomentsConsejoIsla(consejo: camara.consejo, enMoments: almaMira, guia: camara.guiaToma, movimiento: camara.guiaToma.movimiento)' Alma/CamaraEnVivo.swift \
             || { echo "::error file=Alma/MomentsConsejo.swift::El consejo de Alma sale en la isla de siempre (AlmaEnIslaVista, forma acompaña) encima de la Cámara (MomentsConsejoIsla), una sola vez."; exit 1; }
           if grep -nE 'RocaAlma\(|RoundedRectangle|Capsule\(' Alma/MomentsConsejo.swift; then echo "::error file=Alma/MomentsConsejo.swift::Una sola roca y una sola isla: MomentsConsejo no dibuja ni roca ni píldora; usa AlmaEnIslaVista."; exit 1; fi
           grep -q 'camara.tipo == .moments && camara.lista && !camara.grabando && moment == nil && !creador' Alma/CamaraEnVivo.swift || { echo "::error file=Alma/CamaraEnVivo.swift::Alma aconseja solo en Moments, con la cámara lista, sin grabar y sin la revisión ni el Modo creador encima (almaMira)."; exit 1; }
@@ -2675,6 +2680,23 @@ jobs:
           # Con -O, como la app: la prueba también mide el tiempo de una lectura (4 por segundo, en colaToma).
           xcrun swiftc -O Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/GuiasCamaraReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma
           /tmp/toma
+
+      - name: Probar la guía de movimiento
+        if: env.SUBIR != 'true'
+        run: |
+          # La Guía de movimiento (Juan, 24-dic-2026: «donde te iban orientando hacia un camino, hacia un paneo»): un camino
+          # punteado, el punto del ritmo y el aro del teléfono. Mientras graba solo mira el giroscopio: ni un cuadro de video.
+          grep -q 'GuiaMovimientoVista(vivo: camara.guiaToma.movimiento' Alma/CamaraEnVivo.swift \
+            && grep -q 'guiaMovimientoPuesta: Bool { guiaTomaPuesta || (guias.toma && grabandoMoment) }' Alma/CamaraEnVivo.swift \
+            && grep -q '.allowsHitTesting(false)' Alma/GuiaMovimiento.swift && grep -q 'stopDeviceMotionUpdates()' Alma/GuiaMovimiento.swift \
+            && grep -q 'accessibilityReduceMotion' Alma/GuiaMovimiento.swift \
+            && grep -q 'camara.guiaToma.movimiento.poner(false' Alma/CamaraEnVivo.swift \
+            || { echo "::error file=Alma/GuiaMovimiento.swift::La Guía de movimiento se dibuja encima del visor de Moments con la guía puesta (antes de grabar y grabando), sin recibir toques, respeta Reducir movimiento y apaga el giroscopio al irse."; exit 1; }
+          if grep -nE 'CVPixelBuffer|CMSampleBuffer|AVCapture|import (Vision|AVFoundation|CoreImage)|URLSession|FileManager|UserDefaults' Alma/GuiaMovimiento.swift Alma/GuiaMovimientoReglas.swift; then
+            echo "::error file=Alma/GuiaMovimiento.swift::La Guía de movimiento usa solo el giroscopio: nada de cuadros de video (a 240 por segundo se perderían), red ni archivos."; exit 1
+          fi
+          xcrun swiftc Alma/GuiaMovimientoReglas.swift Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/GuiaMovimiento/main.swift -o /tmp/movimiento
+          /tmp/movimiento
 
       - name: Probar la imagen del Moment
         if: env.SUBIR != 'true'

@@ -1225,7 +1225,7 @@ final class MedidorCuadros: @unchecked Sendable {
             colaToma.async { [weak self] in
                 guard let self else { return }
                 let g = GuiaTomaReglas.girar(r, columnas: GuiaTomaReglas.columnas, angulo: angulo)
-                self.alToma?(GuiaTomaReglas.analizar(g.valores, columnas: g.columnas), img)
+                self.alToma?(GuiaTomaReglas.analizar(g.valores, columnas: g.columnas, siguiendo: true), img)
                 self.candado.lock(); self.tomaOcupada = false; self.candado.unlock()
             }
         }
@@ -1324,7 +1324,7 @@ struct CamaraEnVivoVista: View {
         // Los efectos al grabar un Moment: una capa encima de todo (la onda cruza toda la pantalla), nunca en el archivo.
         .overlayPreferenceValue(PuntosEfectos.self) { p in efectos(p) }
         // Moments te dice qué grabar (T6): Alma en la isla con su consejo, encima de la Cámara; calla al grabar.
-        .overlay { MomentsConsejoIsla(consejo: camara.consejo, enMoments: almaMira) }
+        .overlay { MomentsConsejoIsla(consejo: camara.consejo, enMoments: almaMira, guia: camara.guiaToma, movimiento: camara.guiaToma.movimiento) }
         .background(EstiloCamara.negro.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .statusBarHidden(true)
@@ -1349,6 +1349,7 @@ struct CamaraEnVivoVista: View {
             salirMoment(nil, por: .vistaSeFue)
             terminarEfectos(corto: true)
             camara.cuadroOla.encender(false)
+            camara.guiaToma.movimiento.poner(false, grabando: false, zoom: 1)   // y su giroscopio
             camara.cerrar()
         }
         // La app se va al fondo con el dedo encima: también corta.
@@ -1736,7 +1737,11 @@ struct CamaraEnVivoVista: View {
                     // La Guía de la toma (Juan, 18-dic-2026: eligió B · Guía con flecha): solo en Moments y sin grabar; se apaga
                     // en el botón de las Guías. Se redibuja sola con cada lectura (GuiaTomaVivo), no la pantalla entera.
                     .overlay {
-                        if guiaTomaPuesta { GuiaTomaVista(vivo: camara.guiaToma, bajan: bajan, nivel: guias.nivel) }
+                        if guiaTomaPuesta { GuiaTomaVista(vivo: camara.guiaToma, movimiento: camara.guiaToma.movimiento, bajan: bajan, nivel: guias.nivel) }
+                    }
+                    // La Guía de movimiento (Juan, 24-dic-2026): el camino que se propone y que sigue vivo mientras graba.
+                    .overlay {
+                        if guiaMovimientoPuesta { GuiaMovimientoVista(vivo: camara.guiaToma.movimiento, bajan: bajan) }
                     }
                     .contentShape(Rectangle())
                     // Los botones de volumen son el obturador, como la cámara del iPhone (ObturadorReglas.volumen): en Moments,
@@ -1824,7 +1829,7 @@ struct CamaraEnVivoVista: View {
     /// Lo que VoiceOver dice del visor: el zoom y, con la Guía de la toma, qué hacer («Alma guía la toma: capas, lista»).
     private var valorVisor: String {
         let zoom = "Zoom " + M.etiqueta(camara.zoomVisible)
-        guard guiaTomaPuesta, let v = camara.guiaToma.voz else { return zoom }
+        guard guiaMovimientoPuesta, let v = camara.guiaToma.movimiento.voz ?? camara.guiaToma.voz else { return zoom }
         return zoom + " · " + v
     }
 
@@ -1832,12 +1837,17 @@ struct CamaraEnVivoVista: View {
     /// encima): la misma regla que el consejo de la isla.
     private var guiaTomaPuesta: Bool { guias.toma && almaMira }
 
+    /// La Guía de movimiento sigue también mientras se graba un Moment (solo con el giroscopio).
+    private var guiaMovimientoPuesta: Bool { guiaTomaPuesta || (guias.toma && grabandoMoment) }
+    private var grabandoMoment: Bool { camara.tipo == .moments && camara.grabando }
+
     /// El histograma y la Guía de la toma se calculan solo con su guía encendida y sin grabar (en Moments: la salida de
     /// cuadros vive ahí).
     private func ponerHistograma() {
         camara.medidor.histograma = guias.histograma && !camara.grabando
         camara.medidor.toma = guiaTomaPuesta
         camara.guiaToma.encender(guiaTomaPuesta)
+        camara.guiaToma.movimiento.poner(guiaMovimientoPuesta, grabando: grabandoMoment, zoom: camara.zoomVisible)
     }
 
     /// El botón de las Guías de cámara, abajo a la izquierda de la imagen: cuadrícula, nivel, datos, histograma y la Guía de la
@@ -1851,7 +1861,7 @@ struct CamaraEnVivoVista: View {
             Toggle("Datos de la cámara", isOn: guia(\.datos))
             if camara.tipo == .moments {
                 Toggle("Histograma", isOn: guia(\.histograma))
-                Toggle("Guía de la toma", isOn: guia(\.toma))
+                Toggle("Guía de la toma y del movimiento", isOn: guia(\.toma))
             } else {
                 Toggle("Histograma (solo en Moments)", isOn: .constant(false)).disabled(true)
                 Toggle("Guía de la toma (solo en Moments)", isOn: .constant(false)).disabled(true)
