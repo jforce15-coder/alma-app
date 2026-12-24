@@ -280,8 +280,17 @@ enum Direcciones {
     private static let libreta = Libreta()
     static func limpia(_ url: String) -> String { libreta.limpia(url) }
     static func limpia(_ url: URL?) -> URL? { url.flatMap { URL(string: libreta.limpia($0.absoluteString)) } }
-    static func texto(_ t: String) -> String { libreta.texto(t) }
-    static func salida(_ o: [String: Any]) -> [String: Any] { libreta.salida(o) as? [String: Any] ?? [:] }
+    /// El valor de una llave (LlavesReglas) nunca sale: va tapado.
+    static func texto(_ t: String) -> String { LlavesReglas.tapar(libreta.texto(t)) }
+    static func salida(_ o: [String: Any]) -> [String: Any] { tapar(libreta.salida(o)) as? [String: Any] ?? [:] }
+    private static func tapar(_ o: Any) -> Any {
+        switch o {
+        case let s as String: return LlavesReglas.tapar(s)
+        case let l as [Any]: return l.map(tapar)
+        case let d as [String: Any]: return d.mapValues(tapar)
+        default: return o
+        }
+    }
     static func completa(_ t: String) -> String? { libreta.completa(t) }
     static let noLaTengo = "Esa dirección va recortada y este aparato ya no tiene la completa. Vuelve a leer la página y toca el enlace por su número."
 }

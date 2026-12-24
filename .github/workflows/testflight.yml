@@ -254,8 +254,28 @@ jobs:
         run: |
           grep -q 'enum Direcciones' Alma/DireccionReglas.swift
           python3 -I .github/direcciones-limpias.py
-          xcrun swiftc Alma/DireccionReglas.swift Pruebas/Direcciones/main.swift -o /tmp/direcciones
+          xcrun swiftc Alma/DireccionReglas.swift Alma/LlavesReglas.swift Pruebas/Direcciones/main.swift -o /tmp/direcciones
           /tmp/direcciones
+
+      # Una llave a la vista es de Juan (Hub, Decisión 116): una sola lista de formas, una sola puerta para leer y una sola foto,
+      # que preguntan en el momento y, sin respuesta del detector, no siguen. La página se prueba con Pruebas/Navegador/pagina.mjs.
+      - name: Probar la pausa de llaves
+        if: env.SUBIR != 'true'
+        run: |
+          [ "$(grep -rn 'takeSnapshot(' Alma --include=*.swift | wc -l | tr -d ' ')" = "1" ] && grep -q 'w.takeSnapshot(with: c)' Alma/Navegador.swift \
+            || { echo "::error file=Alma/Navegador.swift::Toda foto de una página pasa por Navegador.foto (pregunta por la pausa antes y después); no hay otro takeSnapshot en la app."; exit 1; }
+          grep -q 'if (!SIN_PREGUNTAR.test(cmd)) { var pv = privada(); if (pv) return res(pv); }' Alma/ManosAlma.swift && grep -qF '/^(medir|bajar|limpiar)$/' Alma/ManosAlma.swift \
+            || { echo "::error file=Alma/ManosAlma.swift::Toda orden de las manos pasa por privada() en el despachador; solo medir, bajar y limpiar corren sin preguntar."; exit 1; }
+          grep -q 'NavegadorReglas.corre(accion' Alma/SesionAgente.swift && grep -q 'nav.siDejaSalir' Alma/ManosAlma.swift && grep -q 'nav.siDejaSalir' Alma/Macro.swift \
+            || { echo "::error file=Alma/NavegadorReglas.swift::Un agente cambia de página solo si NavegadorReglas.corre lo deja: con una llave a la vista, no."; exit 1; }
+          grep -q 'static let jsPrivada = LlavesReglas.js + jsDetector' Alma/Navegador.swift && grep -q 'LlavesReglas.tapar(libreta.texto(t))' Alma/DireccionReglas.swift \
+            || { echo "::error file=Alma/LlavesReglas.swift::Qué es una llave lo dice solo LlavesReglas, para el detector y para lo que sale (Direcciones)."; exit 1; }
+          grep -q 'if let no = MejoraCampoReglas.noEnvia(etiqueta: etiqueta, texto: texto, ahora: ahora, deAlma: deAlma) { listo(nil, no, nil); return }' Alma/Mejora.swift && grep -q 'nav.comprobar { ahora in' Alma/ContentView.swift \
+            || { echo "::error file=Alma/Mejora.swift::«Mejorar» pregunta al detector en el momento y solo manda si MejoraCampoReglas.noEnvia lo deja."; exit 1; }
+          [ "$(cat Alma/ManosAlma.swift Alma/SesionAgente.swift | grep -c 'NavegadorReglas.donde(')" -ge 3 ] \
+            || { echo "::error file=Alma/NavegadorReglas.swift::El título y la dirección que cuentan las manos después de un paso salen de NavegadorReglas.donde (vacíos si no se pudo comprobar la página)."; exit 1; }
+          xcrun swiftc Alma/NavegadorReglas.swift Alma/MejoraCampoReglas.swift Alma/LlavesReglas.swift Pruebas/Llaves/main.swift -o /tmp/llaves
+          /tmp/llaves
 
       # La página se prueba con node Pruebas/Manos/pagina.mjs (Chromium; no está en la Mac del PR).
       - name: Probar que pide el sí antes de cambiar una cuenta y tapa los campos personales
@@ -1419,7 +1439,7 @@ jobs:
         run: |
           xcrun swiftc Alma/SitioSeguroReglas.swift Alma/NavegadorVozReglas.swift Alma/Los4AyudaReglas.swift Alma/Los4ToqueReglas.swift Alma/IntencionReglas.swift Alma/PrestamoReglas.swift Alma/DelicadoReglas.swift Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/PasosPedidoReglas.swift Pruebas/PasosPedido/main.swift -o /tmp/pasospedido
           /tmp/pasospedido
-          ! grep -nE 'goBack|goForward|\.go\(to|\.reload|httpMethod|UserDefaults|jpegData|pngData|URLSession|write\(' Alma/PasosPedido.swift && [ "$(grep -c '\.load(' Alma/PasosPedido.swift)" = 1 ] && [ "$(grep -c 'takeSnapshot' Alma/PasosPedido.swift)" = 1 ] && [ "$(grep -c 'puede()' Alma/PasosPedido.swift)" = 2 ] \
+          ! grep -nE 'goBack|goForward|\.go\(to|\.reload|httpMethod|UserDefaults|jpegData|pngData|URLSession|write\(' Alma/PasosPedido.swift && [ "$(grep -c '\.load(' Alma/PasosPedido.swift)" = 1 ] && [ "$(grep -c 'Navegador.foto(w, c)' Alma/PasosPedido.swift)" = 1 ] && ! grep -q 'takeSnapshot' Alma/PasosPedido.swift && [ "$(grep -c 'puede()' Alma/PasosPedido.swift)" = 2 ] \
             || { echo "::error file=Alma/PasosPedido.swift::«Volver aquí» pide la página de nuevo (abrir), nunca el historial ni un formulario; la foto de un paso pasa por PasosPedidoReglas.foto antes y después de tomarla, y vive solo en memoria."; exit 1; }
           grep -q 'p.envio.pagina || p.envio.pendiente == true || p.formulario.enviado' Alma/Navegador.swift && grep -q 'formulario.sale(enviado: \[.formSubmitted, .formResubmitted, .backForward\].contains(a.navigationType), recarga: a.navigationType == .reload' Alma/Navegador.swift && grep -q 'R.noReintenta(url: w.url' Alma/PasosPedido.swift \
             || { echo "::error file=Alma/Navegador.swift::Un formulario enviado (también por GET, o en camino) no se vuelve a abrir, y «Reintentar» solo pide en el sitio del pedido."; exit 1; }

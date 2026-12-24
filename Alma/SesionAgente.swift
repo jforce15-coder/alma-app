@@ -247,11 +247,14 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         vio(d)
     }
     private func vio(_ d: [String: Any]) {
-        let si = { (k: String) in (d[k] as? Bool) ?? false }
-        senales = NavegadorReglas.Senales(clave: si("clave"), codigo: si("codigo"), tarjeta: si("tarjeta"), captcha: si("captcha"), llave: si("llave"), enfocado: si("enfocado"))
-        if senales.enfocado { liberada = nil }
-        revisarPrivada()
+        if let s = NavegadorReglas.senales(d) { vio(s) }
     }
+    private func vio(_ s: NavegadorReglas.Senales) {
+        if !NavegadorReglas.sigueListo(antes: senales, ahora: s) { liberada = nil }
+        senales = s; revisarPrivada()
+    }
+    /// Juan tocó «Listo» en esta página.
+    private var dijoListo: Bool { liberada != nil && liberada == direccion }
     private func revisarPrivada() {
         if let l = liberada, l != direccion { liberada = nil }
         // La página de entrar (todavía sin contraseña a la vista) también es de Juan: cuenta como una contraseña.
@@ -283,7 +286,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         js("dejar", ["url": url]) { [weak self] r in
             guard let self, self.prestada else { fin(["ok": false, "error": PrestamoReglas.fraseTermino]); return }
             let tapado = (r?["tapado"] as? Bool) == true
-            fin(SesionesReglas.salida(tapado ? r ?? [:] : self.privada == nil ? self.leToca(r?["que"] as? String ?? que) : [:], pausa: self.privada?.rawValue, sitio: SesionesReglas.sitio(self.direccion)))
+            let sinDetector = r?["sin_detector"] != nil   // no se pudo comprobar la página: se cuenta el porqué, no un botón
+            fin(SesionesReglas.salida(tapado || sinDetector ? Direcciones.salida(r ?? [:]) : self.privada == nil ? self.leToca(Direcciones.texto(r?["que"] as? String ?? que)) : [:], pausa: self.privada?.rawValue, sitio: SesionesReglas.sitio(self.direccion)))
         }
     }
     /// Algo que nunca se fotografía: contraseña, código, tarjeta, captcha, pago o dar acceso, también después del «Listo» de Juan.
@@ -342,8 +346,21 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             llenarTarjeta(datos, pagar: (datos["pagar"] as? Bool) == true, vivo, fin)
             return
         }
-        // Antes de mirar o actuar: si la página muestra algo privado, no se lee ni se toca nada.
-        if privada != nil, accion != "abrir", accion != "atras", accion != "bandeja" { fin(["te_toca": true]); return }
+        // Antes de mirar o actuar: si la página muestra algo privado, no se lee ni se toca nada. Para salir de ella se le
+        // pregunta en el momento: con una llave a la vista ningún agente la cambia por otra (NavegadorReglas.corre).
+        let pasa = { NavegadorReglas.corre(accion, self.senales, pausa: self.privada, listo: self.dijoListo) }
+        guard accion == "abrir" || accion == "atras" else {
+            if pasa() { hacer() } else { fin(["te_toca": true]) }
+            return
+        }
+        guard !enBlanco else { hacer(); return }
+        let donde = web
+        Navegador.preguntar(donde) { [weak self] s in
+            guard let self, vivo(), self.web === donde else { fin(["ok": false, "error": SesionesReglas.fraseCambioPestana]); return }
+            if let s { self.vio(s) }
+            if pasa() { hacer() } else { fin(["te_toca": true, "motivo": NavegadorReglas.Motivo.llave.rawValue]) }
+        }
+        func hacer() {
         switch accion {
         case "abrir":
             // Puede venir limpia: aquí se abre la completa (DireccionReglas), con la misma regla de siempre.
@@ -399,6 +416,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             }
         default:
             fin(["ok": false, "error": "La pestaña no conoce «\(accion)»."])
+        }
         }
     }
 
@@ -470,15 +488,16 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         esperarLista(tope: NavegadorReglas.topeDespues, minimo: 1, antesSiReacciono: true) { [weak self] _ in
             guard let self else { return }
             self.js("leer", ["para": ""]) { l in
-                var o = l ?? [:]
+                let si = NavegadorReglas.comprobada(l)
+                var o = si ? l ?? [:] : [:]
                 if l?["aviso_nativo"] != nil { self.pidio(.archivos) }   // la página quiso abrir el selector después del toque
-                let url = self.web.url?.absoluteString ?? "", titulo = (self.prestada ? l?["titulo"] as? String : self.web.title) ?? ""
+                let (titulo, url) = NavegadorReglas.donde(l, titulo: self.prestada ? l?["titulo"] as? String : self.web.title, url: self.web.url?.absoluteString)
                 var cambio = (r["que"] as? String).map { [$0 + "."] } ?? []
-                if let u0 = antes["url"] as? String, u0 != url { cambio.append("La página cambió a «" + titulo + "».") }
+                if si, let u0 = antes["url"] as? String, u0 != url { cambio.append("La página cambió a «" + titulo + "».") }
                 if let x = r["luego"] as? String { cambio.append("El elemento " + x + ".") }
                 if let x = r["nota"] as? String { cambio.append(x) }   // por qué no se dio Enter: el agente sabe qué hacer ahora
                 // El toque sí se hizo; si después la página ya no contesta, se dice (no es un «todo bien» a secas).
-                if l == nil { o["ok"] = true; cambio.append(self.mudo ? SesionesReglas.fraseJSMudo : "No pude leer la página después.") }
+                if !si { o["ok"] = true; cambio.append(self.mudo ? SesionesReglas.fraseJSMudo : NavegadorReglas.fraseSinComprobar) }
                 o["cambio"] = cambio.joined(separator: " ")
                 fin(o)
             }
@@ -589,8 +608,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// lugar que espera una respuesta del JavaScript de la página, y la espera con tope (SesionesReglas.topeJS): si el
     /// proceso de la página está trabado (un bucle, algo que espera), WKWebView no contesta nunca y, sin el tope, el paso
     /// se quedaba esperando para siempre. Contesta una sola vez: la respuesta o nil.
-    func js(_ cmd: String, _ args: [String: Any], _ fin: @escaping ([String: Any]?) -> Void) {
-        var a = args; a["libre"] = liberada != nil && liberada == direccion
+    func js(_ cmd: String, _ args: [String: Any], intento: Int = 0, _ fin: @escaping ([String: Any]?) -> Void) {
+        var a = args; a["libre"] = dijoListo
         a["prestada"] = sitioPrestado != nil   // en la pestaña de Juan, lo delicado lo toca él
         a["agente"] = true   // la pestaña de un agente: nada nativo del aparato (el selector de archivos no se abre)
         guard !corriendo || webDelPaso === web else { fin(nil); return }   // la página cambió a medio paso: no se toca otra
@@ -621,6 +640,13 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             limite.cancel()
             var o: [String: Any]?
             if case .success(let v) = r, let x = v as? String, let dd = x.data(using: .utf8) { o = (try? JSONSerialization.jsonObject(with: dd)) as? [String: Any] }
+            if !listo, NavegadorReglas.reintentaDetector(o, intento: intento) {
+                listo = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + NavegadorReglas.esperaDetector) { [weak self] in
+                    if let self, self.turno == mio { self.js(cmd, args, intento: intento + 1, fin) } else { fin(nil) }
+                }
+                return
+            }
             una(o)
         }
     }
@@ -710,16 +736,24 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     struct FotoPagina: Identifiable { let sitio: String; let imagen: UIImage; var id: String { sitio } }
     /// Sus últimas páginas, de la más nueva a la más vieja, una por sitio (Los4PantallaReglas.sumarFoto).
     @Published private(set) var fotos: [FotoPagina] = []
-    /// Toma la foto de la página de ahora si se puede: nunca de una pantalla privada ni de la del pago o dar acceso
-    /// (Los4PantallaReglas.puedeFotografiar). Chica (160 puntos de ancho) y solo el principio de la página.
+    /// ¿Se le puede tomar foto ahora? Nunca a una pantalla privada ni a la del pago o dar acceso (Los4PantallaReglas).
+    var fotografiable: Bool {
+        web.window != nil && Los4PantallaReglas.puedeFotografiar(direccion: direccion, privada: privada != nil, deJuan: deJuan != nil, cargando: cargando)
+    }
+    /// Para «Te toca a ti»: la foto de ahora, o nil si es una pantalla de Juan.
+    func fotoDeAhora(_ c: WKSnapshotConfiguration, _ fin: @escaping (UIImage?) -> Void) {
+        guard fotografiable else { fin(nil); return }
+        Navegador.foto(web, c, liberada: dijoListo) { [weak self] img in fin(self?.fotografiable == true ? img : nil) }
+    }
+    /// Toma la foto de la página de ahora si se puede (fotografiable). Chica (160 puntos de ancho) y solo el principio de la página.
     func fotografiar() {
-        guard !prestada, web.window != nil, Los4PantallaReglas.puedeFotografiar(direccion: direccion, privada: privada != nil, deJuan: deJuan != nil, cargando: cargando) else { return }
+        guard !prestada, fotografiable else { return }
         let sitio = Los4PantallaReglas.sitio(direccion), b = web.bounds
         guard b.width > 10, b.height > 10 else { return }
         let c = WKSnapshotConfiguration()
         c.rect = CGRect(x: 0, y: 0, width: b.width, height: min(b.height, b.width * 1.1))
         c.snapshotWidth = 160
-        web.takeSnapshot(with: c) { [weak self] img, _ in
+        Navegador.foto(web, c, liberada: dijoListo) { [weak self] img in
             guard let self, let img, Los4PantallaReglas.sitio(self.direccion) == sitio, self.privada == nil, self.deJuan == nil else { return }
             let orden = Los4PantallaReglas.sumarFoto(self.fotos.map(\.sitio), nueva: sitio)
             let todas = [FotoPagina(sitio: sitio, imagen: img)] + self.fotos.filter { $0.sitio != sitio }

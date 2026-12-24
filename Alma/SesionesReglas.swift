@@ -324,6 +324,7 @@ enum SesionesReglas {
     static func fraseTope(_ paso: String, segundos: TimeInterval) -> String {
         "La pestaña no terminó «\(paso)» en \(Int(segundos)) s y lo soltó. Puede que sí se haya hecho: lee la página antes de repetirlo."
     }
+    static let fraseCambioPestana = "La pestaña cambió mientras empezaba el paso. No hice nada: lee la página y vuelve a intentar."
     static let fraseJSMudo = "La página no contestó en 10 s: su JavaScript está trabado o espera algo. No pude confirmar el resultado. Lee la página; si sigue igual, ábrela de nuevo con abrir."
     static func fraseTrabada(_ paso: String, segundos: TimeInterval) -> String {
         "La app dejó de responder \(Int(segundos)) s mientras hacía «\(paso)» (la pantalla se trabó). Puede que sí se haya hecho. No repitas ese paso en este aparato hasta que Juan cierre y abra la app."

@@ -105,7 +105,7 @@ final class PasosPedido: ObservableObject {
         let c = WKSnapshotConfiguration()
         c.rect = CGRect(x: 0, y: 0, width: b.width, height: min(b.height, b.width * R.fotoAlto))
         c.snapshotWidth = NSNumber(value: R.fotoAncho)
-        w.takeSnapshot(with: c) { [weak self] img, _ in
+        Navegador.foto(w, c) { [weak self] img in
             // Mientras se tomaba pudo cambiar de página o salir una contraseña.
             guard let self, let img, pedido != nil, self.linea?.pedido == pedido, w.url?.absoluteString == u, puede(),
                   self.acabo.map({ !R.olvidaFotos(terminoHace: Date().timeIntervalSince($0)) }) ?? true else { return }

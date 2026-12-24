@@ -147,7 +147,7 @@ struct ContentView: View {
     /// Juan, 2-dic-2026: «en llamada y entramos al chat deberíamos de poder silenciar la voz y continuar solo con texto, o
     /// viceversa»). Dónde va el botón es provisional: arriba a la derecha del chat, hasta que Juan elija mirando.
     private var chatConLlamada: some View {
-        PanelAlma(titulo: chatDeVoz == nil ? nav.titulo : "", desde: chatDeVoz == nil ? nav.direccion : "", captura: captura, mostrar: chatDeVoz)
+        PanelAlma(titulo: chatDeVoz == nil ? nav.dondeVe.titulo : "", desde: chatDeVoz == nil ? nav.dondeVe.direccion : "", captura: captura, mostrar: chatDeVoz)
             .overlay(alignment: .topTrailing) { botonSoloTexto }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
@@ -753,17 +753,24 @@ extension ContentView {
     /// (y la conversación queda con las demás, en su área de vida).
     func mejorar() {
         guard let c = nav.campo else { return }
+        guard nav.privada != .llave else {   // con una llave a la vista, nada de la página sale
+            if mejora.estado == .apagada { mejora.listo(decir: MejoraCampoReglas.fraseLlave) }
+            return
+        }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         var foto: String?
         let vacio = c.texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if vacio { nav.captura { foto = $0 } }   // se toma ya, mientras escucha
         mejora.empezar(textoCampo: c.texto) { pedido in
             guard let pedido else { return }
-            let texto = nav.campo?.texto ?? c.texto
-            mejora.escribir(texto: texto, pedido: pedido, pagina: nav.titulo, url: nav.direccion, etiqueta: c.etiqueta, captura: foto) { campo, decir, audio in
-                if let campo { nav.ponerEnCampo(campo) }
-                mejora.listo(decir: decir, audio: audio)
-                UINotificationFeedbackGenerator().notificationOccurred(campo != nil || decir != nil ? .success : .error)
+            nav.comprobar { ahora in
+                let texto = nav.campo?.texto ?? c.texto, ve = nav.dondeVe
+                mejora.escribir(texto: texto, pedido: pedido, pagina: ve.titulo, url: ve.direccion, etiqueta: nav.campo?.etiqueta ?? c.etiqueta, captura: foto,
+                                ahora: ahora, deAlma: nav.enInicio) { campo, decir, audio in
+                    if let campo { nav.ponerEnCampo(campo) }
+                    mejora.listo(decir: decir, audio: audio)
+                    UINotificationFeedbackGenerator().notificationOccurred(campo != nil || decir != nil ? .success : .error)
+                }
             }
         }
     }
@@ -773,7 +780,7 @@ extension ContentView {
     /// tiene cómo llamar (nunca se abrió el inicio con sesión), se abre el chat con la captura, como antes.
     func capturar() {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        let titulo = nav.titulo, direccion = nav.direccion, privada = nav.privada != nil
+        let (titulo, direccion) = nav.dondeVe, privada = nav.privada != nil
         // Leer en vez de capturar (idea de Obscura, LecturaPagina.swift): si el texto de la página basta, Alma lo tiene al
         // momento y no se manda una foto a la IA. Con fotos, mapas o videos llenando la pantalla, la captura como antes.
         guard voz.puedeHablar, !privada else { capturarFoto(titulo: titulo, direccion: direccion, privada: privada); return }
@@ -791,6 +798,9 @@ extension ContentView {
     /// La captura de lo que se ve (cuando el texto no basta o todavía no hay cómo llamar).
     private func capturarFoto(titulo: String, direccion: String, privada: Bool) {
         nav.captura { du in   // con la pausa de privacidad no hay captura (du = nil) y Alma lo sabe por la ficha
+            // La página pudo mostrar algo privado entre el toque y la foto.
+            let ahora = nav.privada != nil, privada = privada || ahora, soloSitio = ahora || du == nil
+            let titulo = soloSitio ? "" : titulo, direccion = soloSitio ? nav.sitio : direccion
             DispatchQueue.main.async {
                 withAnimation(.easeOut(duration: 0.08)) { destello = true }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { withAnimation(.easeOut(duration: 0.35)) { destello = false } }

@@ -134,7 +134,7 @@ final class Macro: ObservableObject {
   if (window.__almaToque) return; window.__almaToque = 1;
   document.addEventListener('click', function (ev) {
     try {
-      var p = window.__almaPrivada && window.__almaPrivada(); if (p && p.motivo) return;
+      var p = window.__almaPrivada && window.__almaPrivada(); if (!p || p.motivo !== '') return;
       var e = ev.target; if (!e || !e.closest) return;
       if (e.closest('input,textarea,select,[contenteditable],#__alma_senal')) return;
       var c = e.closest('a[href],button,summary,[role=button],[role=link],[role=tab],[role=menuitem],[aria-expanded],[onclick]') || e;
@@ -280,6 +280,7 @@ final class Macro: ObservableObject {
         let responde = { fin(ManosAlma.json(["ok": true, "guia": r.nombre, "pasos": pasos,
                                              "que": "Es una guía de pasos, no corre sola. Guía a Juan con senalar, UN paso a la vez, y espera su «listo». "
                                                 + "Contraseñas, códigos y tarjetas los escribe él. Antes de enviar o confirmar, pregúntale."]), false) }
+        if ManosAlma.shared.nav?.llaveALaVista == true { fin(ManosAlma.teToca(.llave), false); return }
         if let nav = ManosAlma.shared.nav, !r.lista.isEmpty, (nav.enInicio ? "" : NavegadorReglasSitio.base(nav.web.url?.host ?? "")) != r.sitio {
             nav.abrir(texto: r.lista)
             ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 1.5) { _ in responde() }
@@ -423,13 +424,14 @@ final class Macro: ObservableObject {
             var h = h
             if h.nota.isEmpty, hallazgos.contains(where: { $0.url == h.url }) { h.nota = "Salió repetida: revisa el enlace." }
             hallazgos.append(h); guardar()
-            if volver { nav.web.goBack() }
+            if volver { nav.siDejaSalir { if $0 { nav.web.goBack() } } }   // si no deja, «correr» espera a Juan
             DispatchQueue.main.asyncAfter(deadline: .now() + MacroReglas.pausaEntre(azar: Double.random(in: 0...1))) { [weak self] in
                 guard let self, self.vuelta == v else { return }
                 self.correr()
             }
         }
         if !lista.isEmpty, !MacroReglas.mismaPagina(nav.web.url?.absoluteString ?? "", lista) {   // quedó dentro de un pedido: a la lista
+            guard !nav.llaveALaVista else { esperarAJuan(); return }
             guard intento < 3 else { plan.cuantas = hechas; finCorrida = .fallo; poner(.terminada); return }
             nav.abrir(texto: lista)
             ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 1) { [weak self] _ in
@@ -512,7 +514,7 @@ final class Macro: ObservableObject {
             let deLista = MacroReglas.elegir(self.enlacesLista, filtro: filtro, sitio: sitio, tope: tope)
             if deLista.count > urls.count { urls = deLista }
             let aqui = ManosAlma.shared.nav?.web.url?.absoluteString ?? ""
-            if urls.count <= 1, volver, !self.lista.isEmpty, aqui != self.lista, let nav = ManosAlma.shared.nav {
+            if urls.count <= 1, volver, !self.lista.isEmpty, aqui != self.lista, let nav = ManosAlma.shared.nav, !nav.llaveALaVista {
                 nav.abrir(texto: self.lista)
                 ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 1) { [weak self] _ in
                     guard let self else { return }
@@ -652,6 +654,13 @@ final class Macro: ObservableObject {
         guard let nav = ManosAlma.shared.nav, UIApplication.shared.applicationState == .active else { pausaSola = true; poner(.pausada); return }
         // Juan volvió al inicio de Alma: el recorrido espera en pausa (no abre pestañas por su cuenta).
         guard nav.actual != 0 else { pausaSola = false; poner(.pausada); return }
+        // La página que se deja no puede tener una llave a la vista (NavegadorReglas.corre): esa la guarda Juan primero.
+        nav.siDejaSalir { [weak self] sale in
+            guard let self, self.vuelta == v, self.estado == .corriendo else { return }
+            if sale { self.seguirCon(nav, v) } else { self.esperarAJuan() }
+        }
+    }
+    private func seguirCon(_ nav: Navegador, _ v: Int) {
         if plan.tarjeta != nil { correrTarjeta(); return }
         let url = plan.urls[hechas]
         nav.abrir(texto: url)
