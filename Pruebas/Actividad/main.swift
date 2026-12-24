@@ -199,5 +199,27 @@ do {
     revisa(R.bytes(o, tipo: .limpieza) < R.bytesMax / 2, "cabe en los 4 KB de Apple")
 }
 
+// Lo que dejó otra versión (24-dic-2026: Alma se cerraba al abrir después de actualizar). iOS le da a la versión nueva el
+// estado guardado por la anterior: se lee aunque falte cualquier campo o haya cambiado de forma.
+do {
+    let av = R.Aviso(de: "Alma", titulo: "t", linea: "l", decide: true, los4: true, rol: 2, pildora: true, entra: true, entraHasta: ahora,
+                     reservado: false, cuantos: 3, hasta: ahora, ruta: "/alma/inicio.html")
+    var e = R.Estado(titulo: "Navegador", linea: "Busca", color: 0x3D8BFF, hechos: 3, total: 5, fin: ahora, desde: ahora, niveles: [0.5], giro: 90,
+                     teToca: true, puntos: [R.Punto(color: 1, on: true)], gente: 2, listo: true, enlace: "alma://isla")
+    e.aviso = av
+    func ida(_ x: Any) -> R.Estado? { (try? JSONSerialization.data(withJSONObject: x)).flatMap { try? JSONDecoder().decode(R.Estado.self, from: $0) } }
+    let todo = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(e))) as? [String: Any] ?? [:]
+    let suyo = todo["aviso"] as? [String: Any] ?? [:]
+    revisa(todo.count >= 15 && suyo.count == 13 && ida(todo) == e, "de ida y vuelta no se pierde ningún campo (uno nuevo se agrega también a su init(from:))")
+    revisa(todo.keys.allSatisfy { k in var x = todo; x[k] = nil; return ida(x) != nil }, "a la Actividad le puede faltar cualquier campo")
+    revisa(todo.keys.allSatisfy { k in var x = todo; x[k] = ["otra": "forma"]; return ida(x) != nil }, "o traerlo con otra forma")
+    revisa(suyo.keys.allSatisfy { k in var a = suyo; a[k] = nil; var x = todo; x["aviso"] = a; return ida(x)?.aviso != nil }, "al aviso también")
+    var viejo = suyo; viejo["entra"] = nil; viejo["entraHasta"] = nil; viejo["reservado"] = nil
+    var x = todo; x["aviso"] = viejo
+    let l = ida(x)?.aviso
+    revisa(l?.titulo == "t" && l?.entra == false && l?.reservado == true, "el aviso de la versión anterior se lee: ya entró y la pantalla bloqueada no dice de qué es")
+    revisa(ida(["nada": 1]) != nil, "y de un estado que no se entiende queda uno vacío, nunca un cierre")
+}
+
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallo(s).")
 exit(fallos == 0 ? 0 : 1)

@@ -506,3 +506,55 @@ enum ActividadReglas {
         ((try? JSONEncoder().encode(e))?.count ?? bytesMax) + tipo.rawValue.utf8.count + 16
     }
 }
+
+// MARK: - Leer lo que dejó otra versión (24-dic-2026)
+
+/// iOS guarda el estado de una Actividad viva y, al abrir la app ya actualizada, se lo da a la versión nueva. Con el lector que
+/// arma Swift, un campo nuevo que falta hace fallar la lectura al arrancar. Aquí ningún campo es obligatorio: lo que falta o
+/// cambió de forma toma su valor de siempre. Un campo nuevo se agrega también aquí (lo revisa Pruebas/Actividad).
+extension ActividadReglas.Estado {
+    init(from decoder: Decoder) throws {
+        self.init(titulo: "Alma", linea: "", color: ActividadReglas.coral)
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        titulo = (try? c.decode(String.self, forKey: .titulo)) ?? titulo
+        linea = (try? c.decode(String.self, forKey: .linea)) ?? linea
+        color = (try? c.decode(UInt32.self, forKey: .color)) ?? color
+        hechos = (try? c.decode(Int.self, forKey: .hechos)) ?? hechos
+        total = (try? c.decode(Int.self, forKey: .total)) ?? total
+        fin = try? c.decode(Date.self, forKey: .fin)
+        desde = try? c.decode(Date.self, forKey: .desde)
+        niveles = (try? c.decode([Double].self, forKey: .niveles)) ?? niveles
+        giro = (try? c.decode(Double.self, forKey: .giro)) ?? giro
+        teToca = (try? c.decode(Bool.self, forKey: .teToca)) ?? teToca
+        puntos = (try? c.decode([ActividadReglas.Punto].self, forKey: .puntos)) ?? puntos
+        gente = (try? c.decode(Int.self, forKey: .gente)) ?? gente
+        listo = (try? c.decode(Bool.self, forKey: .listo)) ?? listo
+        enlace = (try? c.decode(String.self, forKey: .enlace)) ?? enlace
+        fondo = try? c.decode(IslaFondoReglas.Fondo.self, forKey: .fondo)
+        progreso = try? c.decode(ProgresoReglas.Isla.self, forKey: .progreso)
+        aviso = try? c.decode(ActividadReglas.Aviso.self, forKey: .aviso)
+    }
+}
+
+extension ActividadReglas.Aviso {
+    /// Un aviso de otra versión: ya entró (no vuelve a salir con su palabra) y, sin su hora de irse, se va ya. Si no se sabe si
+    /// es reservado, la pantalla bloqueada no dice de qué es.
+    init(from decoder: Decoder) throws {
+        self.init(de: "Alma", titulo: "", linea: "", decide: false, los4: false, rol: nil, pildora: false, entra: false,
+                  entraHasta: .distantPast, reservado: true, cuantos: 1, hasta: .distantPast, ruta: "")
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        de = (try? c.decode(String.self, forKey: .de)) ?? de
+        titulo = (try? c.decode(String.self, forKey: .titulo)) ?? titulo
+        linea = (try? c.decode(String.self, forKey: .linea)) ?? linea
+        decide = (try? c.decode(Bool.self, forKey: .decide)) ?? decide
+        los4 = (try? c.decode(Bool.self, forKey: .los4)) ?? los4
+        rol = try? c.decode(Int.self, forKey: .rol)
+        pildora = (try? c.decode(Bool.self, forKey: .pildora)) ?? pildora
+        entra = (try? c.decode(Bool.self, forKey: .entra)) ?? entra
+        entraHasta = (try? c.decode(Date.self, forKey: .entraHasta)) ?? entraHasta
+        reservado = (try? c.decode(Bool.self, forKey: .reservado)) ?? reservado
+        cuantos = (try? c.decode(Int.self, forKey: .cuantos)) ?? cuantos
+        hasta = (try? c.decode(Date.self, forKey: .hasta)) ?? hasta
+        ruta = (try? c.decode(String.self, forKey: .ruta)) ?? ruta
+    }
+}
