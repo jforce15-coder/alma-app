@@ -3,9 +3,11 @@ import Foundation
 /// Transición de página (Juan, 12-dic-2026: «mejorar las transiciones entre páginas para que sean fluidas; si hay tiempos de
 /// carga, ocultarlos con animación de motion (como el círculo que cubre la pantalla antes de mostrar la siguiente); si la
 /// pantalla siguiente es oscura, hacer la transición sobre negro, y si es clara, sobre blanco»).
-/// Un solo mecanismo: el Portal nativo (Portal.swift) tapa toda página nueva de la app con el círculo que sale de la roca,
-/// relleno de negro o de blanco según la pantalla que viene; se destapa al terminar de cargar. El tono de cada página se
-/// aprende de su theme-color (o del fondo del body) la primera vez que carga; una página nunca vista va sobre blanco.
+/// Entre páginas ya no hay círculo (Juan, 24-dic-2026: «aparece y se pone toda la pantalla con la intro de la pantalla de
+/// inicio… da la impresión que hay algún glitch»). El Portal (Portal.swift) solo tapa la carga del inicio en la pestaña de
+/// Alma: abrir la app y volver al inicio. En todo lo demás la página anterior sigue a la vista hasta que la nueva pinta: en la
+/// misma vista lo hace WebKit; en una vista nueva (salir del inicio, pestaña nueva o dormida), una imagen quieta (la previa).
+/// El tono de cada página se aprende de su theme-color (o del fondo del body) al cargar.
 /// Entre apps de Spacio AM, sa-nav (Hub) hace su propio portal y marca la URL con «sa_portal=»: ahí no se tapa dos veces.
 /// Lógica pura (sin UIKit): la prueba es Pruebas/Transicion/main.swift.
 enum TransicionReglas {
@@ -64,13 +66,66 @@ enum TransicionReglas {
         return .claro
     }
 
-    /// ¿Se tapa esta navegación? No si no es web, si solo cambia el #fragmento o si sa-nav ya anima (sa_portal=).
-    static func tapar(desde: URL?, hacia: URL) -> Bool {
+    /// ¿Se tapa esta navegación con el círculo a pantalla completa? Solo hacia el inicio y en la pestaña de Alma. No si no es
+    /// web, si solo cambia el #fragmento o si sa-nav ya anima (sa_portal=).
+    static func tapar(desde: URL?, hacia: URL, esInicio: Bool, pestanaAlma: Bool) -> Bool {
+        guard esInicio, pestanaAlma else { return false }
         guard let s = hacia.scheme?.lowercased(), s == "http" || s == "https", hacia.host != nil else { return false }
         if (hacia.fragment ?? "").contains("sa_portal=") { return false }
         if let d = desde, sinFragmento(d) == sinFragmento(hacia), hacia.fragment != nil { return false }
         return true
     }
+
+    // MARK: - La previa: lo que se ve en una vista nueva mientras su página no pinta
+
+    enum Previa: Equatable {
+        /// La miniatura de la pestaña que despierta (la misma que entra al deslizar la barra).
+        case suya
+        /// Deslizando la barra, sin miniatura: la tarjeta con su nombre, que ya llegó a su lugar, se queda.
+        case tarjeta
+        /// La página de donde se viene.
+        case anterior
+    }
+    /// nil: la vista ya tiene su página, no hace falta nada encima.
+    static func previa(yaPinto: Bool, deslizando: Bool, conMiniatura: Bool) -> Previa? {
+        if yaPinto { return nil }
+        return conMiniatura ? .suya : deslizando ? .tarjeta : .anterior
+    }
+
+    enum Senal: Equatable {
+        /// La página nueva empezó a llegar, pero todavía no dibuja.
+        case entro
+        /// Ya dibujó (o pasó pintaMaximo desde que entró).
+        case pinto
+        /// Dejó de cargar: falló, se canceló o era una descarga. Si ya había entrado, manda pinto.
+        case paro(entro: Bool)
+        /// No se pudo preguntar si dibujó (otra dirección en camino vuelve a preguntar).
+        case sinRespuesta(cargando: Bool)
+        /// Se pasó a otra pestaña o a otra vista.
+        case seFue
+    }
+    static func previaSeVa(_ s: Senal) -> Bool {
+        switch s {
+        case .entro: return false
+        case .pinto, .seFue: return true
+        case .paro(let entro): return !entro
+        case .sinRespuesta(let cargando): return !cargando
+        }
+    }
+
+    /// Ya entró y no dibuja nada (una página vacía): la previa no espera más que esto (s).
+    static let pintaMaximo = 3.0
+    /// Contesta cuando la página ya dibujó algo y ese cuadro salió a la pantalla (callAsyncJavaScript).
+    static let jsPinto = """
+    await new Promise(function (ok) {
+      setTimeout(ok, tope);
+      function ya() { requestAnimationFrame(function () { requestAnimationFrame(ok); }); }
+      function dibujo(l) { return l.some(function (e) { return e.name === 'first-contentful-paint'; }); }
+      if (dibujo(performance.getEntriesByType('paint'))) { ya(); return; }
+      new PerformanceObserver(function (l, o) { if (dibujo(l.getEntries())) { o.disconnect(); ya(); } }).observe({ type: 'paint', buffered: true });
+    });
+    return true;
+    """
 
     private static func sinFragmento(_ u: URL) -> String {
         let s = u.absoluteString

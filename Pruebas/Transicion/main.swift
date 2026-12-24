@@ -1,5 +1,5 @@
-// Pruebas de la Transición de página (Alma/TransicionReglas.swift): sobre negro si la pantalla siguiente es oscura, sobre
-// blanco si es clara, y qué navegaciones se tapan. Corren solas, sin iOS, desde la raíz del repo:
+// Pruebas de la Transición de página (Alma/TransicionReglas.swift): el círculo a pantalla completa solo hacia el inicio, qué se
+// ve en una vista nueva mientras su página no pinta y cuándo se quita, y el tono de cada página. Corren solas, sin iOS, desde la raíz del repo:
 //   swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/TransicionReglas.swift Pruebas/Transicion/main.swift -o /tmp/transicion && /tmp/transicion
 // Las corre el robot en cada PR (testflight.yml, «Probar las transiciones entre páginas»).
 import Foundation
@@ -49,15 +49,41 @@ do {
 }
 
 do {
-    let lista = u("https://hub.spacioam.com/alma/lista.html")
-    revisa(T.tapar(desde: lista, hacia: u("https://hub.spacioam.com/alma/cocina.html")), "Spacio → Spacio se tapa")
-    revisa(!T.tapar(desde: lista, hacia: u("https://hub.spacioam.com/alma/lista.html#arriba")), "solo cambia el fragmento: no se tapa")
-    revisa(!T.tapar(desde: lista, hacia: u("https://epi.spacioam.com/#sa_portal=bc")), "sa-nav ya anima (sa_portal): no se tapa dos veces")
-    revisa(!T.tapar(desde: lista, hacia: u("tel:123")), "un teléfono no se tapa")
-    revisa(T.tapar(desde: u("https://google.com/"), hacia: lista), "de afuera hacia el Hub se tapa")
-    revisa(T.tapar(desde: u("https://hub.spacioam.com/alma/lista?x=1"), hacia: u("https://hub.spacioam.com/alma/lista?x=2")), "otra búsqueda se tapa")
-    revisa(T.tapar(desde: nil, hacia: lista), "la primera página se tapa")
-    revisa(T.tapar(desde: lista, hacia: lista), "recargar la misma página se tapa")
+    // Entre páginas, nunca a pantalla completa (Juan, 24-dic-2026)
+    let inicio = u("https://hub.spacioam.com/alma/inicio.html"), lista = u("https://hub.spacioam.com/alma/lista.html")
+    let fuera = u("https://www.airbnb.com/users/profile"), otra = u("https://www.airbnb.com/hosting")
+    func tapa(_ d: URL?, _ h: URL, alma: Bool = true) -> Bool { T.tapar(desde: d, hacia: h, esInicio: h.path == inicio.path, pestanaAlma: alma) }
+    for alma in [true, false] {
+        let donde = alma ? "la de Alma" : "una de navegar"
+        revisa(!tapa(fuera, otra, alma: alma), "de una página de fuera a otra no se tapa (pestaña: \(donde))")
+        revisa(!tapa(fuera, fuera, alma: alma), "recargar una página no se tapa (pestaña: \(donde))")
+        revisa(!tapa(nil, fuera, alma: alma), "una pestaña nueva o que despierta no se tapa (pestaña: \(donde))")
+    }
+    revisa(!tapa(inicio, fuera) && !tapa(inicio, lista), "salir del inicio no se tapa")
+    revisa(!tapa(lista, u("https://hub.spacioam.com/alma/cocina.html")), "entre páginas de Spacio AM no se tapa")
+    revisa(!tapa(fuera, inicio, alma: false), "el inicio abierto en una pestaña de navegar no se tapa")
+    // La apertura y volver al inicio siguen como estaban
+    revisa(tapa(nil, inicio), "abrir la app en el inicio se tapa")
+    revisa(tapa(lista, inicio) && tapa(fuera, inicio), "volver al inicio (cuando hay que cargarlo) se tapa")
+    revisa(!tapa(inicio, u("https://hub.spacioam.com/alma/inicio.html#ajustes")), "solo cambia el fragmento: no se tapa")
+    revisa(!tapa(lista, u("https://hub.spacioam.com/alma/inicio.html#sa_portal=bc")), "sa-nav ya anima (sa_portal): no se tapa dos veces")
+    revisa(!T.tapar(desde: lista, hacia: u("tel:123"), esInicio: true, pestanaAlma: true), "un teléfono no se tapa")
+}
+
+do {
+    revisa(T.previa(yaPinto: true, deslizando: true, conMiniatura: true) == nil, "una pestaña que ya tiene su página no lleva nada encima")
+    revisa(T.previa(yaPinto: false, deslizando: false, conMiniatura: false) == .anterior, "vista nueva: sigue la página anterior, nunca en blanco")
+    revisa(T.previa(yaPinto: false, deslizando: false, conMiniatura: true) == .suya, "la que despierta enseña su miniatura")
+    revisa(T.previa(yaPinto: false, deslizando: true, conMiniatura: false) == .tarjeta && T.previa(yaPinto: false, deslizando: true, conMiniatura: true) == .suya,
+           "al deslizar se queda la tarjeta que entró: la página anterior no reaparece")
+    revisa(!T.previaSeVa(.entro), "que la página nueva entre no basta: todavía está en blanco")
+    revisa(!T.previaSeVa(.paro(entro: true)), "terminó de cargar pero no ha dibujado: espera")
+    revisa(T.previaSeVa(.pinto), "ya dibujó: se quita")
+    revisa(T.previaSeVa(.paro(entro: false)), "falló, se canceló o era una descarga: se quita")
+    revisa(T.previaSeVa(.seFue), "otra pestaña u otra vista: se quita")
+    revisa(!T.previaSeVa(.sinRespuesta(cargando: true)) && T.previaSeVa(.sinRespuesta(cargando: false)), "sin respuesta: espera solo si otra dirección va en camino")
+    revisa(T.pintaMaximo > 0 && T.pintaMaximo <= 3, "una página vacía no deja la previa puesta más de 3 s")
+    revisa(T.jsPinto.contains("first-contentful-paint") && T.jsPinto.contains("tope"), "se pregunta por el primer dibujo, con tope")
 }
 
 if fallos > 0 { print("\(fallos) fallo(s)"); exit(1) }

@@ -699,6 +699,8 @@ struct ContentView: View {
         .background(GeometryReader { g in Color.clear.onChange(of: g.size.width, initial: true) { _, w in anchoVisto = w } })
         .overlay(alignment: .bottom) {
             if barraVisible { BarraDireccion().transition(.move(edge: .bottom).combined(with: .opacity)) }
+            // Una pantalla de Spacio AM no lleva barra: su línea de progreso va sola, en el mismo borde de abajo.
+            else if nav.pantallaPropia && !nav.enInicio { LineaCarga().allowsHitTesting(false).accessibilityHidden(true) }
         }
         // La cuadrícula de pestañas cuelga de la pantalla (no de la barra, que se esconde sola), a pantalla completa como Safari.
         .fullScreenCover(isPresented: $nav.verPestanas) {
@@ -772,6 +774,20 @@ extension ContentView {
     }
 }
 
+/// La línea coral de progreso, mientras carga.
+struct LineaCarga: View {
+    @EnvironmentObject var nav: Navegador
+    var body: some View {
+        GeometryReader { g in
+            Rectangle().fill(Color.almaCoral)
+                .frame(width: g.size.width * CGFloat(nav.progreso), height: 2)
+                .opacity(nav.cargando ? 1 : 0)
+                .animation(.easeOut(duration: 0.2), value: nav.progreso)
+        }
+        .frame(height: 2)
+    }
+}
+
 /// ‹ › · dirección o búsqueda · compartir · (× para detener mientras carga). Línea coral de progreso debajo mientras carga.
 /// Para actualizar se desliza la página hacia abajo (Navegador.alTirar); ya no hay botón de recargar.
 struct BarraDireccion: View {
@@ -782,13 +798,7 @@ struct BarraDireccion: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            GeometryReader { g in
-                Rectangle().fill(Color.almaCoral)
-                    .frame(width: g.size.width * CGFloat(nav.progreso), height: 2)
-                    .opacity(nav.cargando ? 1 : 0)
-                    .animation(.easeOut(duration: 0.2), value: nav.progreso)
-            }
-            .frame(height: 2)
+            LineaCarga()
             // Al tocar la barra: acceso directo al home de Spacio AM (arriba del campo, que está abajo).
             if enfocado { atajoHome }
             HStack(spacing: 6) {
