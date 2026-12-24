@@ -701,7 +701,7 @@ struct ContentView: View {
                 }
                 // El ✕ también es cromo: no en las páginas de Spacio AM que traen su roca (PantallaPropiaReglas.conCerrar).
                 if PantallaPropiaReglas.conCerrar(enInicio: nav.enInicio, propia: nav.pantallaPropia, sinRoca: nav.webSinRoca) {
-                    BotonCerrar { cerrarNavegador() }
+                    BotonInicio(flota: true) { cerrarNavegador() }
                         .padding(.leading, cerrarCorrido ? 76 : 6).padding(.top, 4)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .transition(.opacity)
@@ -759,7 +759,7 @@ struct ContentView: View {
             if barraVisible { BarraDireccion().transition(.move(edge: .bottom).combined(with: .opacity)) }
             // Una pantalla de Spacio AM no lleva barra: su línea de progreso va sola, en el mismo borde de abajo.
             else if nav.pantallaPropia && !nav.enInicio { LineaCarga().allowsHitTesting(false).accessibilityHidden(true) }
-            if conAbajo { BarraNavegador(ancho: ventana.width, abajo: abajoVentana, deLado: NavegadorIslaReglas.deLado(ancho: Double(ventana.width), alto: Double(ventana.height)), alTrabajar: { sesiones = true })
+            if conAbajo { BarraNavegador(ancho: ventana.width, abajo: abajoVentana, deLado: NavegadorIslaReglas.deLado(ancho: Double(ventana.width), alto: Double(ventana.height)), alInicio: { cerrarNavegador() }, alTrabajar: { sesiones = true })
                 .background(GeometryReader { g in Color.clear.onChange(of: g.size.height, initial: true) { _, h in if !isla.abajo { altoAbajo = h } } }) }
         }
         // La cuadrícula de pestañas cuelga de la pantalla (no de la barra, que se esconde sola), a pantalla completa como Safari.
@@ -1064,25 +1064,6 @@ struct BotonMacro: View {
         } message: {
             Text("Alma abre una por una las tarjetas de esta lista (pedidos, reservas), guarda fecha, monto y dirección, y vuelve. Solo lee. Deja el texto vacío para recorrerlas todas.")
         }
-    }
-}
-
-/// ✕ arriba a la izquierda, en una página de Spacio AM que no trajo su roca: vuelve al inicio de Alma. Se toca en 44.
-struct BotonCerrar: View {
-    let accion: () -> Void
-    var body: some View {
-        Button(action: accion) {
-            Image(systemName: "xmark")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .frame(width: 34, height: 34)
-                .background(Circle().fill(Color.black.opacity(0.45)))
-                .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Cerrar y volver al inicio")
     }
 }
 

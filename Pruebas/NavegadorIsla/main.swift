@@ -107,7 +107,7 @@ do {
 // 5 · las medidas: 320, 375, 390, de lado y iPad
 for w in [320.0, 375, 390, 430, 844, 820, 1180] {
     let v = N.anchoVoz(ancho: w), c = N.anchoCuadro(ancho: w), r = N.enRenglon(ancho: w)
-    revisa(v >= 150 && v <= 230 && v + (r ? c + 10 : 0) + 2 * 44 + 2 * 10 + 2 * 14 <= w, "\(Int(w)): los botones caben" + (r ? " con el cuadro en su renglón" : ""))
+    revisa(v >= 130 && v <= 230 && v + (r ? c + 10 : 0) + 3 * 44 + 2 * 10 + 2 * 14 <= w, "\(Int(w)): los botones caben, con la casita de Inicio" + (r ? " con el cuadro en su renglón" : ""))
     revisa(c >= 240 && r == (w > 500) && N.alto(renglon: r) == (r ? 56 : 108), "\(Int(w)): el cuadro se lee y va " + (r ? "en el mismo renglón" : "encima de los botones"))
     revisa(N.anchoPanel(ancho: w, alto: w > 500 && w < 850 ? 390 : 1000) <= w - 16, "\(Int(w)): el panel cabe")
 }
