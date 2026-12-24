@@ -88,9 +88,11 @@ enum TransicionReglas {
     }
     /// nil: la vista ya tiene su página, no hace falta nada encima.
     /// Si la abrió la página (no Juan), tampoco: su imagen quedaría bajo el nombre de otro sitio. Se espera sobre el fondo liso.
-    static func previa(yaPinto: Bool, deslizando: Bool, conMiniatura: Bool, laAbrioLaPagina: Bool = false) -> Previa? {
+    /// Del inicio al navegador, nunca la foto del inicio: el botón «Navegación» parecía no hacer nada mientras la página cargaba
+    /// (Juan, 24-dic-2026). Se abre en el acto: su miniatura, o el fondo liso con la isla, la barra y la línea de carga.
+    static func previa(yaPinto: Bool, deslizando: Bool, conMiniatura: Bool, laAbrioLaPagina: Bool = false, desdeInicio: Bool = false) -> Previa? {
         if yaPinto || laAbrioLaPagina { return nil }
-        return conMiniatura ? .suya : deslizando ? .tarjeta : .anterior
+        return conMiniatura ? .suya : deslizando ? .tarjeta : desdeInicio ? nil : .anterior
     }
 
     enum Senal: Equatable {
