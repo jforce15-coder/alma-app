@@ -57,20 +57,24 @@ revisa(X.corregida(URL(string: "https://play.xbox.com/?xr=shellnav")!) == X.inic
 revisa(X.corregida(URL(string: "https://www.xbox.com/es-ES/play")!) == nil, "el sitio de siempre no se toca")
 
 let t0 = Date(timeIntervalSince1970: 1_797_000_000)
-let nuevo = URL(string: "https://play.xbox.com/")!
-revisa(X.paso(nuevo, principal: true, vueltas: [], ahora: t0) == .ir(X.salida), "la primera vez le pide a Xbox salir de la vista previa")
-revisa(X.salida.absoluteString == "https://play.xbox.com/migration/clear?returnUrl=https%3A%2F%2Fwww.xbox.com%2Fplay", "por la puerta del mismo Xbox, de vuelta al sitio de siempre")
-for v in [[], [t0.addingTimeInterval(-2)], [t0.addingTimeInterval(-60)]] {
-    revisa(X.paso(X.salida, principal: true, vueltas: v, ahora: t0) == .sigue, "la salida de Xbox nunca se corta (la que toca Alma o la que toca Juan)")
+let nuevo = URL(string: "https://play.xbox.com/es-ES/play")!
+func hace(_ s: [TimeInterval]) -> [Date] { s.map { t0.addingTimeInterval(-$0) } }
+let salida = X.salida(a: X.inicio)
+revisa(salida.absoluteString == "https://play.xbox.com/migration/clear?returnUrl=https%3A%2F%2Fwww.xbox.com%2Fes-ES%2Fplay", "la salida es la puerta del mismo Xbox, de vuelta al sitio de siempre")
+revisa(X.paso(nuevo, principal: true, vueltas: [], ahora: t0) == .ir(salida), "si cae en el sitio nuevo, sale por esa puerta")
+let juegoNuevo = URL(string: "https://play.xbox.com/es-ES/play/games/overcooked-2/BVJLKDG2TX8H")!, juegoCasa = URL(string: "https://www.xbox.com/es-ES/play/games/overcooked-2/BVJLKDG2TX8H")!
+revisa(X.corregida(juegoNuevo) == juegoCasa && X.paso(juegoNuevo, principal: true, vueltas: [], ahora: t0) == .ir(X.salida(a: juegoCasa)), "y vuelve al mismo juego")
+revisa(X.vueltasTope == 8 && X.paso(nuevo, principal: true, vueltas: hace([1, 2, 3, 4, 5, 6, 7]), ahora: t0) == .ir(salida), "insiste: Xbox sortea en cada entrada")
+let ocho = hace([1, 2, 3, 4, 5, 6, 7, 8])
+revisa(X.paso(nuevo, principal: true, vueltas: ocho, ahora: t0) == .sigue, "pero no pelea sin fin")
+revisa(X.insistio(nuevo, vueltas: ocho, ahora: t0) && !X.insistio(X.inicio, vueltas: ocho, ahora: t0), "y avisa solo en el sitio nuevo")
+revisa(X.paso(nuevo, principal: true, vueltas: hace([60, 61, 62, 63, 64, 65, 66, 67]), ahora: t0) == .ir(salida), "las vueltas viejas no cuentan")
+for v in [[], hace([2]), ocho] {
+    revisa(X.paso(salida, principal: true, vueltas: v, ahora: t0) == .sigue && !X.insistio(salida, vueltas: v, ahora: t0), "la salida nunca se corta, la toque Alma o la toque Juan")
     revisa(X.paso(URL(string: "https://play.xbox.com/auth/msa?code=x")!, principal: true, vueltas: v, ahora: t0) == .sigue, "entrar a la cuenta en el sitio nuevo tampoco")
 }
-revisa(X.paso(URL(string: "https://play.xbox.com/migrationes")!, principal: true, vueltas: [], ahora: t0) == .ir(X.salida), "una que solo se parece sí se regresa")
-revisa(X.enCasa(X.inicio) && X.enCasa(URL(string: "https://www.xbox.com/play")!) && !X.enCasa(nuevo), "sabe cuándo ya está en el sitio de siempre")
-revisa(X.paso(nuevo, principal: true, vueltas: [t0.addingTimeInterval(-5)], ahora: t0) == .ir(X.inicio), "la segunda también")
-let dos = [t0.addingTimeInterval(-8), t0.addingTimeInterval(-3)]
-revisa(X.paso(nuevo, principal: true, vueltas: dos, ahora: t0) == .sigue, "si Xbox insiste, deja de pelear")
-revisa(X.insistio(nuevo, vueltas: dos, ahora: t0) && !X.insistio(X.inicio, vueltas: dos, ahora: t0), "y avisa solo en el sitio nuevo")
-revisa(X.paso(nuevo, principal: true, vueltas: [t0.addingTimeInterval(-60), t0.addingTimeInterval(-50)], ahora: t0) == .ir(X.salida), "las vueltas viejas no cuentan")
+revisa(X.paso(URL(string: "https://play.xbox.com/migrationes")!, principal: true, vueltas: [], ahora: t0) == .ir(salida), "una que solo se parece sí se regresa")
+revisa(X.enCasa(X.inicio) && X.enCasa(juegoCasa) && !X.enCasa(nuevo), "sabe cuándo ya está en el sitio de siempre")
 
 // Qué se queda en la pantalla
 revisa(X.paso(X.inicio, principal: true, vueltas: [], ahora: t0) == .sigue, "Xbox se queda")
