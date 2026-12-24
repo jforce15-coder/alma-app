@@ -184,6 +184,14 @@ enum NavegadorReglas {
         return m
     }
 
+    /// ¿Las manos contestaron y pudieron preguntarle al detector? Si no, de la página no se cuenta nada: ni título ni dirección.
+    static func comprobada(_ r: [String: Any]?) -> Bool { r != nil && r?["sin_detector"] == nil }
+    static let fraseSinComprobar = "No pude comprobar la página después."
+    /// Dónde quedó la página, para contarlo: vacío si no se pudo comprobar.
+    static func donde(_ r: [String: Any]?, titulo: String?, url: String?) -> (titulo: String, url: String) {
+        comprobada(r) ? (titulo ?? "", url ?? "") : ("", "")
+    }
+
     /// El motivo, si las manos contestaron que la página es de Juan.
     static func motivo(de r: [String: Any]?) -> Motivo? {
         r?["te_toca"] == nil ? nil : Motivo(rawValue: r?["motivo"] as? String ?? "") ?? .clave

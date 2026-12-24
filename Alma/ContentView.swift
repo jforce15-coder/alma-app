@@ -752,19 +752,25 @@ extension ContentView {
     /// Va con la dirección de la página y, con el cuadro vacío, una captura de la pantalla: Alma ayuda con ese contexto
     /// (y la conversación queda con las demás, en su área de vida).
     func mejorar() {
-        guard let c = nav.campo, nav.privada != .llave else { return }   // con una llave a la vista, nada de la página sale
+        guard let c = nav.campo else { return }
+        guard nav.privada != .llave else {   // con una llave a la vista, nada de la página sale
+            if mejora.estado == .apagada { mejora.listo(decir: MejoraCampoReglas.fraseLlave) }
+            return
+        }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         var foto: String?
         let vacio = c.texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if vacio { nav.captura { foto = $0 } }   // se toma ya, mientras escucha
         mejora.empezar(textoCampo: c.texto) { pedido in
             guard let pedido else { return }
-            let texto = nav.campo?.texto ?? c.texto, ve = nav.dondeVe
-            guard nav.privada != .llave else { mejora.listo(); return }
-            mejora.escribir(texto: texto, pedido: pedido, pagina: ve.titulo, url: ve.direccion, etiqueta: c.etiqueta, captura: foto) { campo, decir, audio in
-                if let campo { nav.ponerEnCampo(campo) }
-                mejora.listo(decir: decir, audio: audio)
-                UINotificationFeedbackGenerator().notificationOccurred(campo != nil || decir != nil ? .success : .error)
+            nav.comprobar { ahora in
+                let texto = nav.campo?.texto ?? c.texto, ve = nav.dondeVe
+                mejora.escribir(texto: texto, pedido: pedido, pagina: ve.titulo, url: ve.direccion, etiqueta: nav.campo?.etiqueta ?? c.etiqueta, captura: foto,
+                                ahora: ahora, deAlma: nav.enInicio) { campo, decir, audio in
+                    if let campo { nav.ponerEnCampo(campo) }
+                    mejora.listo(decir: decir, audio: audio)
+                    UINotificationFeedbackGenerator().notificationOccurred(campo != nil || decir != nil ? .success : .error)
+                }
             }
         }
     }
@@ -793,7 +799,8 @@ extension ContentView {
     private func capturarFoto(titulo: String, direccion: String, privada: Bool) {
         nav.captura { du in   // con la pausa de privacidad no hay captura (du = nil) y Alma lo sabe por la ficha
             // La página pudo mostrar algo privado entre el toque y la foto.
-            let ahora = nav.privada != nil, privada = privada || ahora, titulo = ahora ? "" : titulo, direccion = ahora ? nav.dondeVe.direccion : direccion
+            let ahora = nav.privada != nil, privada = privada || ahora, soloSitio = ahora || du == nil
+            let titulo = soloSitio ? "" : titulo, direccion = soloSitio ? nav.sitio : direccion
             DispatchQueue.main.async {
                 withAnimation(.easeOut(duration: 0.08)) { destello = true }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { withAnimation(.easeOut(duration: 0.35)) { destello = false } }

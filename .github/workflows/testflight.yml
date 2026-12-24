@@ -270,7 +270,11 @@ jobs:
             || { echo "::error file=Alma/NavegadorReglas.swift::Un agente cambia de página solo si NavegadorReglas.corre lo deja: con una llave a la vista, no."; exit 1; }
           grep -q 'static let jsPrivada = LlavesReglas.js + jsDetector' Alma/Navegador.swift && grep -q 'LlavesReglas.tapar(libreta.texto(t))' Alma/DireccionReglas.swift \
             || { echo "::error file=Alma/LlavesReglas.swift::Qué es una llave lo dice solo LlavesReglas, para el detector y para lo que sale (Direcciones)."; exit 1; }
-          xcrun swiftc Alma/LlavesReglas.swift Pruebas/Llaves/main.swift -o /tmp/llaves
+          grep -q 'if let no = MejoraCampoReglas.noEnvia(etiqueta: etiqueta, texto: texto, ahora: ahora, deAlma: deAlma) { listo(nil, no, nil); return }' Alma/Mejora.swift && grep -q 'nav.comprobar { ahora in' Alma/ContentView.swift \
+            || { echo "::error file=Alma/Mejora.swift::«Mejorar» pregunta al detector en el momento y solo manda si MejoraCampoReglas.noEnvia lo deja."; exit 1; }
+          [ "$(cat Alma/ManosAlma.swift Alma/SesionAgente.swift | grep -c 'NavegadorReglas.donde(')" -ge 3 ] \
+            || { echo "::error file=Alma/NavegadorReglas.swift::El título y la dirección que cuentan las manos después de un paso salen de NavegadorReglas.donde (vacíos si no se pudo comprobar la página)."; exit 1; }
+          xcrun swiftc Alma/NavegadorReglas.swift Alma/MejoraCampoReglas.swift Alma/LlavesReglas.swift Pruebas/Llaves/main.swift -o /tmp/llaves
           /tmp/llaves
 
       # La página se prueba con node Pruebas/Manos/pagina.mjs (Chromium; no está en la Mac del PR).

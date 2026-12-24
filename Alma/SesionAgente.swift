@@ -488,15 +488,16 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         esperarLista(tope: NavegadorReglas.topeDespues, minimo: 1, antesSiReacciono: true) { [weak self] _ in
             guard let self else { return }
             self.js("leer", ["para": ""]) { l in
-                var o = l ?? [:]
+                let si = NavegadorReglas.comprobada(l)
+                var o = si ? l ?? [:] : [:]
                 if l?["aviso_nativo"] != nil { self.pidio(.archivos) }   // la página quiso abrir el selector después del toque
-                let url = self.web.url?.absoluteString ?? "", titulo = (self.prestada ? l?["titulo"] as? String : self.web.title) ?? ""
+                let (titulo, url) = NavegadorReglas.donde(l, titulo: self.prestada ? l?["titulo"] as? String : self.web.title, url: self.web.url?.absoluteString)
                 var cambio = (r["que"] as? String).map { [$0 + "."] } ?? []
-                if let u0 = antes["url"] as? String, u0 != url { cambio.append("La página cambió a «" + titulo + "».") }
+                if si, let u0 = antes["url"] as? String, u0 != url { cambio.append("La página cambió a «" + titulo + "».") }
                 if let x = r["luego"] as? String { cambio.append("El elemento " + x + ".") }
                 if let x = r["nota"] as? String { cambio.append(x) }   // por qué no se dio Enter: el agente sabe qué hacer ahora
                 // El toque sí se hizo; si después la página ya no contesta, se dice (no es un «todo bien» a secas).
-                if l == nil { o["ok"] = true; cambio.append(self.mudo ? SesionesReglas.fraseJSMudo : "No pude leer la página después.") }
+                if !si { o["ok"] = true; cambio.append(self.mudo ? SesionesReglas.fraseJSMudo : NavegadorReglas.fraseSinComprobar) }
                 o["cambio"] = cambio.joined(separator: " ")
                 fin(o)
             }

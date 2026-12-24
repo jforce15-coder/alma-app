@@ -53,6 +53,12 @@ do {
     revisa(!R.seVe(nil, liberada: true) && !R.seVe(llave, liberada: true) && !R.seVe(clave, liberada: false) && R.seVe(clave, liberada: true) && R.seVe(R.Senales(), liberada: false), "sin respuesta no hay foto; con una llave, nunca")
     revisa(R.reintentaDetector(["sin_detector": "falta"], intento: 0) && !R.reintentaDetector(["sin_detector": "falta"], intento: R.reintentosDetector)
         && !R.reintentaDetector(["sin_detector": "fallo"], intento: 0) && !R.reintentaDetector(["ok": true], intento: 0) && !R.reintentaDetector(nil, intento: 0), "todavía no cargó: reintenta un momento; falló: lo dice")
+    for (que, r) in [("no contestó", nil), ("falló", ["ok": false, "sin_detector": "fallo", "error": "x"]), ("no cargó", ["sin_detector": "falta"])] as [(String, [String: Any]?)] {
+        let d = R.donde(r, titulo: "Mi cuenta", url: "https://sitio.example/cuenta")
+        revisa(!R.comprobada(r) && d.titulo.isEmpty && d.url.isEmpty, "el detector \(que): el título y la dirección salen vacíos")
+    }
+    let bien = R.donde(["ok": true], titulo: "Mi cuenta", url: "https://sitio.example/cuenta")
+    revisa(bien.titulo == "Mi cuenta" && bien.url == "https://sitio.example/cuenta", "con el detector, el título y la dirección salen como siempre")
     revisa(R.motivo(de: ["te_toca": true, "motivo": "llave"]) == .llave && R.motivo(de: ["te_toca": true]) == .clave && R.motivo(de: ["ok": true]) == nil, "el motivo que cuentan las manos")
     for m in [R.Motivo.clave, .codigo, .tarjeta, .captcha, .llave] {
         revisa(m.aviso.hasPrefix("Te toca a ti"), "el aviso de \(m.rawValue) dice «Te toca a ti»")

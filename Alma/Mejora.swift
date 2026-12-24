@@ -182,8 +182,11 @@ final class MejoraCampo: ObservableObject {
 
     /// Le pide al Hub qué hacer: el texto para el cuadro y/o lo que Alma te contesta en voz (con su audio).
     /// Va con la dirección de la página y, si hay, la captura de la pantalla: Alma ayuda con ese contexto.
+    /// `ahora` y `deAlma`: con una llave o sin poder revisar la página no se manda nada, y se dice (MejoraCampoReglas).
     func escribir(texto: String, pedido: String, pagina: String, url: String, etiqueta: String, captura: String?,
+                  ahora: NavegadorReglas.Senales?, deAlma: Bool,
                   _ listo: @escaping (_ campo: String?, _ decir: String?, _ audio: Data?) -> Void) {
+        if let no = MejoraCampoReglas.noEnvia(etiqueta: etiqueta, texto: texto, ahora: ahora, deAlma: deAlma) { listo(nil, no, nil); return }
         var b: [String: Any] = ["texto": texto, "pedido": pedido, "pagina": Direcciones.texto(pagina), "url": Direcciones.limpia(url), "etiqueta": etiqueta]
         if let captura { b["captura"] = captura }
         llamar(b, timeout: 60) { j in

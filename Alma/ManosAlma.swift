@@ -209,8 +209,12 @@ final class ManosAlma {
                 if let m = self.nav?.privada ?? NavegadorReglas.motivo(de: e) {
                     fin(ManosAlma.teToca(m), false); return
                 }
-                let url = (e?["url"] as? String) ?? self.nav?.web.url?.absoluteString ?? ""
-                let titulo = e?["titulo"] as? String ?? ""
+                let (titulo, url) = NavegadorReglas.donde(e, titulo: e?["titulo"] as? String, url: e?["url"] as? String ?? self.nav?.web.url?.absoluteString)
+                guard NavegadorReglas.comprobada(e) else {
+                    o["resultado"] = NavegadorReglas.fraseSinComprobar + " Díselo a Juan así."
+                    o["ahora"] = ["titulo": titulo, "url": url]
+                    fin(ManosAlma.json(o), false); return
+                }
                 let aviso = e?["aviso"] as? String ?? ""
                 var cambio: [String] = []
                 if let u0 = antes["url"] as? String, u0 != url { cambio.append("La página cambió a «" + titulo + "» (" + url + ").") }
@@ -247,7 +251,7 @@ final class ManosAlma {
             guard let self else { return }
             let web = self.nav?.web
             var o: [String: Any] = ["ok": true, "que": "Abrí la página en el navegador de Alma.",
-                                    "ahora": ["titulo": web?.title ?? "", "url": web?.url?.absoluteString ?? ""]]
+                                    "ahora": ["titulo": "", "url": ""]]
             if case .tope(let porque) = lista { o["nota"] = "No terminó de cargar (" + porque + "); espera un momento antes de leer_pagina." }
             let teToca: (NavegadorReglas.Motivo) -> Void = { m in
                 o["ahora"] = ["url": self.nav?.sitio ?? ""]; o["te_toca"] = true; o["motivo"] = m.rawValue; o["instruccion"] = m.paraAlma
@@ -256,7 +260,9 @@ final class ManosAlma {
             if let m = self.nav?.privada { teToca(m); return }
             self.js("leer", ["para": ""]) { r in
                 if let m = NavegadorReglas.motivo(de: r) { teToca(m); return }
-                if r?["sin_detector"] != nil { o["ahora"] = ["url": self.nav?.sitio ?? ""]; o["nota_lectura"] = r?["error"] }
+                let ve = NavegadorReglas.donde(r, titulo: web?.title, url: web?.url?.absoluteString)
+                o["ahora"] = ["titulo": ve.titulo, "url": ve.url]
+                if !NavegadorReglas.comprobada(r) { o["nota_lectura"] = NavegadorReglas.fraseSinComprobar }
                 if let r, r["te_toca"] == nil, r["error"] == nil {
                     let x = (r["texto"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                     if !x.isEmpty { o["resumen"] = String(x.prefix(700)) + (x.count > 700 ? "…" : "") }

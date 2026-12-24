@@ -1079,6 +1079,15 @@ extension Navegador {
         }
     }
 
+    /// Lo que dice el detector de la página de ahora. nil: no contestó, falló o la página cambió mientras tanto.
+    func comprobar(_ fin: @escaping (NavegadorReglas.Senales?) -> Void) {
+        let w = web
+        Navegador.preguntar(w) { [weak self] s in
+            guard let self, self.web === w, let s else { fin(nil); return }
+            self.vio(s); fin(s)
+        }
+    }
+
     /// Le pregunta al detector en este momento (lo pone si la página todavía no lo tiene). nil: no contestó o falló.
     static func preguntar(_ w: WKWebView, _ fin: @escaping (NavegadorReglas.Senales?) -> Void) {
         var listo = false
