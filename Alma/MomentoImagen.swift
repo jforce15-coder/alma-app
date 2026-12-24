@@ -84,7 +84,10 @@ enum MomentoImagen {
     /// y 30 cuadros fijos por segundo. `fuente` dice, para cada segundo del Moment, de qué segundo de la toma viene
     /// (MomentsReglas.tiempoGrabado). `toma` es el zoom y la luz con que se grabó y `giro` el giro de la toma. Sin medida de
     /// luz no se empareja la luz; lo demás va igual.
-    static func composicion(_ comp: AVAsset, luces: Luces?, toma: I.Toma, giro: I.Giro?, fuente: @escaping (Double) -> Double) -> AVMutableVideoComposition {
+    /// `acabado` es el color del final (el look del rollo, ReveladoCamara): en la revisión se ve y en lo que va al rollo no se
+    /// quema (se puede seguir editando).
+    static func composicion(_ comp: AVAsset, luces: Luces?, toma: I.Toma, giro: I.Giro?, fuente: @escaping (Double) -> Double,
+                            acabado: @escaping @Sendable (CIImage, Int) -> CIImage) -> AVMutableVideoComposition {
         let tiempos = luces?.tiempos ?? [], fps = luces?.fps ?? 0
         let ganancias = I.ganancias(luces: luces?.valores ?? [], fps: fps)
         // La ganancia por zonas (de noche, las franjas que suben y cada lámpara con su latido). Sin zonas, la de todo el cuadro.
@@ -130,11 +133,15 @@ enum MomentoImagen {
                     "inputRadius": afilar.radio,
                 ])
             }
-            // 4. La luz cálida y suave de Moments, en el brillo que se ve.
-            img = MomentoImagen.calida(img)
+            // 4. El look del rollo (nada en el Moment que se guarda neutro).
+            img = acabado(img.cropped(to: marco), Int((ahora * M.cuadrosSalida).rounded()))
             pedido.finish(with: img.cropped(to: marco), context: nil)
         }
+        // 30 cuadros fijos y nada más: sin esto el teléfono puede tomar el paso de la pista grabada (los cuadros de 240) y el
+        // Moment pierde su paso parejo.
+        vc.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
         vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale(M.cuadrosSalida))
+        ReveladoCamara.color709(vc)
         return vc
     }
 
@@ -214,7 +221,7 @@ enum MomentoImagen {
 
     /// La curva cálida (MomentoImagenReglas.curvaRojo/Verde/Azul) en el brillo que se ve: Core Image filtra en luz lineal,
     /// así que se pasa a la curva del video, se aplica y se vuelve.
-    private static func calida(_ img: CIImage) -> CIImage {
+    static func calida(_ img: CIImage) -> CIImage {
         func v(_ k: [Double]) -> CIVector { CIVector(x: CGFloat(k[0]), y: CGFloat(k[1]), z: CGFloat(k[2]), w: CGFloat(k[3])) }
         return img.applyingFilter("CILinearToSRGBToneCurve")
             .applyingFilter("CIColorPolynomial", parameters: [

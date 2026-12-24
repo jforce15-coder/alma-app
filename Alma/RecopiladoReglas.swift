@@ -79,7 +79,13 @@ enum RecopiladoReglas {
     static func armar(_ elegidos: [Elegible], id: UUID = UUID(), numero: Int, creado: Date) -> C.Rollo {
         var r = C.Rollo(id: id, numero: numero, creado: creado)
         r.recopilado = true
-        r.tomas = elegidos.map { C.tomaMoment(id: $0.toma.id, archivo: $0.toma.archivo, duracion: $0.toma.duracion) }
+        r.tomas = elegidos.map {
+            var t = C.tomaMoment(id: $0.toma.id, archivo: $0.toma.archivo, duracion: $0.toma.duracion)
+            // Un Moment sin color encima lo sigue diciendo (y su luz); la grabación base se queda en su rollo.
+            t.neutro = $0.toma.neutro
+            t.medida = $0.toma.medida
+            return t
+        }
         return r
     }
 }
