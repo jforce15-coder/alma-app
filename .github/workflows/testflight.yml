@@ -1417,10 +1417,12 @@ jobs:
       - name: Probar los Pasos del pedido
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/SitioSeguroReglas.swift Alma/NavegadorVozReglas.swift Alma/Los4AyudaReglas.swift Alma/Los4ToqueReglas.swift Alma/IntencionReglas.swift Alma/PrestamoReglas.swift Alma/DelicadoReglas.swift Alma/PasosPedidoReglas.swift Pruebas/PasosPedido/main.swift -o /tmp/pasospedido
+          xcrun swiftc Alma/SitioSeguroReglas.swift Alma/NavegadorVozReglas.swift Alma/Los4AyudaReglas.swift Alma/Los4ToqueReglas.swift Alma/IntencionReglas.swift Alma/PrestamoReglas.swift Alma/DelicadoReglas.swift Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/PasosPedidoReglas.swift Pruebas/PasosPedido/main.swift -o /tmp/pasospedido
           /tmp/pasospedido
           ! grep -nE 'goBack|goForward|\.go\(to|\.reload|httpMethod|UserDefaults|jpegData|pngData|URLSession|write\(' Alma/PasosPedido.swift && [ "$(grep -c '\.load(' Alma/PasosPedido.swift)" = 1 ] && [ "$(grep -c 'takeSnapshot' Alma/PasosPedido.swift)" = 1 ] && [ "$(grep -c 'puede()' Alma/PasosPedido.swift)" = 2 ] \
             || { echo "::error file=Alma/PasosPedido.swift::«Volver aquí» pide la página de nuevo (abrir), nunca el historial ni un formulario; la foto de un paso pasa por PasosPedidoReglas.foto antes y después de tomarla, y vive solo en memoria."; exit 1; }
+          grep -q 'p.envio.pagina || p.envio.pendiente == true || p.formulario.enviado' Alma/Navegador.swift && grep -q 'formulario.sale(enviado: a.navigationType == .formSubmitted' Alma/Navegador.swift && grep -q 'R.noReintenta(url: w.url' Alma/PasosPedido.swift \
+            || { echo "::error file=Alma/Navegador.swift::Un formulario enviado (también por GET, o en camino) no se vuelve a abrir, y «Reintentar» solo pide en el sitio del pedido."; exit 1; }
           grep -q 'PasosPedido.shared.enPausa { resultado(SesionesReglas.noDisponible' Alma/SesionAgente.swift && grep -q 'WebVista(web: nav.web, cede: anchoPasos)' Alma/ContentView.swift \
             || { echo "::error file=Alma/SesionAgente.swift::Con Juan en una página de antes no corre ningún paso, y la página le cede el ancho a la línea (nunca encima)."; exit 1; }
       # El navegador con Alma en la isla (Juan, 23-dic-2026; «A · Una frase y se va»): nada flota encima de la página. Abajo, en

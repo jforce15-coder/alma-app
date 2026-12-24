@@ -69,10 +69,27 @@ revisa(P.volver(w, 99) == .no("") && P.volver(w, -1) == .no(""), "un paso que no
 revisa(!P.avisa(w, 6) && P.avisa(w, 0) && P.detalle(w, 0, aqui: false) == P.noDeshace, "si después se envió algo, lo avisa")
 
 // 5 · las fotos
-revisa(P.foto(url: U + "/cuenta", delicada: false, guardaSesion: true, cargando: false), "una página cualquiera, sí")
-revisa(!P.foto(url: U, delicada: true, guardaSesion: true, cargando: false) && !P.foto(url: U, delicada: false, guardaSesion: false, cargando: false) && !P.foto(url: U, delicada: false, guardaSesion: true, cargando: true)
-    && !P.foto(url: U + "/checkout", delicada: false, guardaSesion: true, cargando: false) && !P.foto(url: U + "/pagar/3", delicada: false, guardaSesion: true, cargando: false) && !P.foto(url: "http://x.ejemplo", delicada: false, guardaSesion: true, cargando: false),
+revisa(P.foto(url: U + "/cuenta", titulo: "Casa", delicada: false, guardaSesion: true, cargando: false), "una página cualquiera, sí")
+revisa(!P.foto(url: U, titulo: "Casa", delicada: true, guardaSesion: true, cargando: false) && !P.foto(url: U, titulo: "Casa", delicada: false, guardaSesion: false, cargando: false) && !P.foto(url: U, titulo: "Casa", delicada: false, guardaSesion: true, cargando: true)
+    && !P.foto(url: U + "/checkout", titulo: "Casa", delicada: false, guardaSesion: true, cargando: false) && !P.foto(url: U + "/pagar/3", titulo: "Casa", delicada: false, guardaSesion: true, cargando: false) && !P.foto(url: "http://x.ejemplo", titulo: "Casa", delicada: false, guardaSesion: true, cargando: false),
     "contraseña o pago a la vista, pestaña privada, a medio cargar, dirección de pago o sin cifrar: un dibujo")
+
+for (u, ti) in [("https://www.bbva.es/", ""), ("https://online.bi.com.gt/x", ""), ("https://www.mibanco.ejemplo/", ""), (U + "/account/payouts", ""), (U + "/a", "Tu saldo · Casa Clara"), (U + "/a", "Estado de cuenta"),
+                (U + "/a?tab=transacciones", ""), (U + "/#/BillingHistory", ""), (U + "/a", "Facturación")] { revisa(P.deDinero(url: u, titulo: ti) && !P.foto(url: u, titulo: ti, delicada: false, guardaSesion: true, cargando: false), "de dinero, un dibujo: " + u + " " + ti) }
+for (u, ti) in [(U + "/datos", "Datos personales"), ("https://www.airbnb.com/hosting", "Tus anuncios"), (U + "/bancales", "Huerto")] { revisa(!P.deDinero(url: u, titulo: ti), "con foto: " + u) }
+revisa(BloqueoReglas.esDeTrabajo("www.bbva.es") && BloqueoReglas.esDeTrabajo("icloud.com") && !BloqueoReglas.bancos.contains("airbnb.com"), "los bancos siguen siendo sitios de trabajo")
+revisa(!P.olvidaFotos(terminoHace: 60) && P.olvidaFotos(terminoHace: 180) && P.olvidaFotos(terminoHace: -1), "a los 3 min de terminar, las fotos se borran aunque la línea siga")
+
+// 5b · formularios, reintentar y secretos
+let u0 = URL(string: U + "/a")!, uB = URL(string: U + "/b?q=1")!
+var fo = P.Formulario(); revisa(!fo.enviado, "sin formulario")
+fo.sale(enviado: true, desde: u0, hacia: uB); revisa(fo.enviado && !fo.pagina, "uno en camino ya cuenta"); fo.entra(); revisa(fo.enviado, "y la página a la que llegó, también por GET")
+fo.sale(enviado: false, desde: uB, hacia: URL(string: U + "/b?q=1#x")!); fo.descarta(); revisa(fo.enviado, "un ancla no la limpia")
+fo.sale(enviado: false, desde: uB, hacia: u0); fo.entra(); revisa(!fo.enviado, "un enlace a otra página, sí")
+fo.sale(enviado: true, desde: u0, hacia: uB); fo.descarta(); revisa(!fo.enviado, "si no entró, sigue la de antes"); fo.entra(); revisa(fo.enviado, "sin saber de dónde salió, cuenta como enviada")
+revisa(P.noReintenta(url: u0, sitio: "casaclara.ejemplo") == nil && P.noReintenta(url: URL(string: "https://otro.ejemplo/"), sitio: "casaclara.ejemplo")?.contains("casaclara.ejemplo") == true && P.noReintenta(url: nil, sitio: "casaclara.ejemplo") != nil, "Reintentar, solo en el sitio del pedido")
+var sec = nueva(); sec.pon(vista(["Escribir la contraseña Perro1234", "Guardar"], partes: [["que": "Usar el token abc", "estado": "libre"], ["que": "Pagar con 4111 1111 1111 1111", "estado": "libre"], ["que": "Comprobar", "estado": "libre"]]))
+revisa(sec.faltan == ["Guardar", "Comprobar"], "lo que falta y las partes del plan, sin nada que parezca un secreto")
 
 // 6 · C, luego B, y quién manda
 typealias R = P.Reloj

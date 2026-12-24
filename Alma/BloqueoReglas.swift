@@ -31,12 +31,15 @@ enum BloqueoReglas {
         "googleusercontent.com", "withgoogle.com",
         // Meta
         "facebook.com", "fb.com", "messenger.com", "instagram.com", "whatsapp.com", "whatsapp.net", "meta.com", "fbcdn.net",
-        // Bancos y pagos de Guatemala y España
+        "apple.com", "icloud.com",
+    ] + bancos
+    /// Bancos y pagos de Guatemala y España. También: de sus páginas no se toma foto en los Pasos del pedido.
+    static let bancos: [String] = [
         "bi.com.gt", "corporacionbi.com", "banrural.com.gt", "bam.com.gt", "gyt.com.gt", "baccredomatic.com", "bac.net",
         "promerica.com.gt", "bantrab.com.gt", "bancoazteca.com.gt", "visanet.com.gt", "neonet.com.gt",
         "bbva.es", "bbva.com", "santander.es", "bancosantander.es", "caixabank.es", "caixabank.com", "bancsabadell.com",
         "ing.es", "bankinter.com", "unicajabanco.es", "kutxabank.es", "abanca.com", "openbank.es", "revolut.com", "wise.com",
-        "n26.com", "paypal.com", "stripe.com", "apple.com", "icloud.com",
+        "n26.com", "paypal.com", "stripe.com",
     ]
 
     /// Lo que nunca se bloquea, lo pida quien lo pida: entrar con Google o Apple, los «no soy un robot» y los pagos.

@@ -25,6 +25,8 @@ final class PasosPedido: ObservableObject {
     private var hora: Timer?
     private var antes = Date()
     private var nacio = Date()
+    /// Cuándo terminó el pedido (como sea).
+    private var acabo: Date?
     /// Volver espera a que termine el paso que está corriendo.
     private var porVolver: String?
 
@@ -37,7 +39,7 @@ final class PasosPedido: ObservableObject {
 
     func empieza(_ x: PrestamoReglas.Prestamo, en w: WKWebView, pagina p: [String: Any], destino: String) {
         quitar()
-        web = w; pagina = p; nacio = Date(); antes = Date(); reloj = R.Reloj()
+        web = w; pagina = p; nacio = Date(); acabo = nil; antes = Date(); reloj = R.Reloj()
         linea = R.Linea(pedido: x.pedido, sitio: x.sitio, destino: destino)
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tic() }
         RunLoop.main.add(t, forMode: .common)
@@ -50,7 +52,8 @@ final class PasosPedido: ObservableObject {
         var r = reloj
         let seVa = r.pasa(s, fase: l.fase, abierto: abierto != nil, volvio: volvio != nil)
         reloj = r
-        if seVa { quitar() }
+        if seVa { quitar(); return }
+        if let a = acabo, !fotos.isEmpty, R.olvidaFotos(terminoHace: Date().timeIntervalSince(a)) { fotos = [:] }
     }
     func quitar() {
         if enPausa { SesionesAgentes.shared.detener(false) }
@@ -84,6 +87,7 @@ final class PasosPedido: ObservableObject {
         let f = linea?.fase
         linea = l
         guard f != l.fase else { return }
+        acabo = l.viva ? nil : Date()
         if case .toca = l.fase { abierto = nil }
         switch l.fase {
         case .llego: decir("Listo: " + l.destino)
@@ -96,14 +100,15 @@ final class PasosPedido: ObservableObject {
 
     private func fotografiar(_ i: Int, _ tab: PestanaAgente) {
         let w = tab.web, u = w.url?.absoluteString ?? "", b = w.bounds, pedido = linea?.pedido
-        let puede: () -> Bool = { R.foto(url: u, delicada: tab.delicada, guardaSesion: w.configuration.websiteDataStore.isPersistent, cargando: w.isLoading) }
+        let puede: () -> Bool = { R.foto(url: u, titulo: w.title ?? "", delicada: tab.delicada, guardaSesion: w.configuration.websiteDataStore.isPersistent, cargando: w.isLoading) }
         guard w.window != nil, b.width > 10, b.height > 10, puede() else { return }
         let c = WKSnapshotConfiguration()
         c.rect = CGRect(x: 0, y: 0, width: b.width, height: min(b.height, b.width * R.fotoAlto))
         c.snapshotWidth = NSNumber(value: R.fotoAncho)
         w.takeSnapshot(with: c) { [weak self] img, _ in
             // Mientras se tomaba pudo cambiar de página o salir una contraseña.
-            guard let self, let img, pedido != nil, self.linea?.pedido == pedido, w.url?.absoluteString == u, puede() else { return }
+            guard let self, let img, pedido != nil, self.linea?.pedido == pedido, w.url?.absoluteString == u, puede(),
+                  self.acabo.map({ !R.olvidaFotos(terminoHace: Date().timeIntervalSince($0)) }) ?? true else { return }
             self.fotos[i] = img
             if self.fotos.count > R.fotosTope, let v = self.fotos.keys.min() { self.fotos[v] = nil }
         }
@@ -136,11 +141,13 @@ final class PasosPedido: ObservableObject {
     var ultima: Int? { linea.flatMap { l in l.pasos.indices.last { if case .si = R.volver(l, $0) { return true }; return false } } }
     func alFinal() { let f = ultima; volvio = nil; if let f, let l = linea, case .si(let u) = R.volver(l, f) { abrir(u) } }
     /// Pedir lo mismo otra vez es un pedido nuevo, con sus mismas reglas.
-    func reintentar(_ fin: @escaping (Bool) -> Void) {
-        guard let w = web, let l = linea, !l.viva else { return }
+    /// `fin`: por qué no se pidió, o nil. Fuera del sitio del pedido no se pide nada.
+    func reintentar(_ fin: @escaping (String?) -> Void) {
+        guard let w = web, let l = linea, !l.viva else { fin(nil); return }
+        if let no = R.noReintenta(url: w.url, sitio: l.sitio) { fin(no); return }
         SesionesAgentes.shared.pedirDesdePagina(pagina, en: w, destino: l.destino) { [weak self] ok, _ in
             if ok, self?.linea?.pedido == l.pedido { self?.quitar() }   // lo tomaron en su propia pestaña
-            fin(ok)
+            fin(ok ? nil : "No se pudo pedir. Prueba en un momento.")
         }
     }
 }
@@ -410,7 +417,7 @@ struct PasoAbierto: View {
 struct AvisoPasos: View {
     @ObservedObject private var p = PasosPedido.shared
     @State private var pidiendo = false
-    @State private var noPudo = false
+    @State private var noPudo: String?
     private typealias R = PasosPedidoReglas
 
     var body: some View {
@@ -455,9 +462,9 @@ struct AvisoPasos: View {
         case .llego: return Dice(estado: .hecho, titulo: "Listo", nota: "Los pasos se quitan en \(p.quedan) s", boton: "Quitar") { p.quitar() }
         case .termino(let t): return Dice(estado: .hecho, titulo: t, nota: "Los pasos se quitan en \(p.quedan) s", boton: "Quitar") { p.quitar() }
         case .falla(let t):
-            return Dice(estado: .falla, titulo: t, nota: noPudo ? "No se pudo pedir. Prueba en un momento." : "Reintentar lo pide otra vez en esta página.", boton: pidiendo ? "Pidiendo…" : "Reintentar", cierra: true) {
-                pidiendo = true; noPudo = false
-                p.reintentar { ok in pidiendo = false; noPudo = !ok }
+            return Dice(estado: .falla, titulo: t, nota: noPudo ?? "Reintentar lo pide otra vez en esta página.", boton: pidiendo ? "Pidiendo…" : "Reintentar", cierra: true) {
+                pidiendo = true; noPudo = nil
+                p.reintentar { no in pidiendo = false; noPudo = no }
             }
         }
     }

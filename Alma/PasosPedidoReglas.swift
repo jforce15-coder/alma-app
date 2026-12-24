@@ -100,7 +100,7 @@ enum PasosPedidoReglas {
             var l: [String] = []
             for x in suyos + partes {
                 let t = PasosPedidoReglas.corto(x, 60)
-                if t.isEmpty || l.count >= PasosPedidoReglas.faltanTope || l.contains(where: { PasosPedidoReglas.igual($0, t) }) { continue }
+                if t.isEmpty || Los4AyudaReglas.pareceSecreto(x) || l.count >= PasosPedidoReglas.faltanTope || l.contains(where: { PasosPedidoReglas.igual($0, t) }) { continue }
                 if enPaso, PasosPedidoReglas.igual(pasos[pasos.count - 1].nombre, t) { continue }
                 l.append(t)
             }
@@ -141,7 +141,7 @@ enum PasosPedidoReglas {
     /// Cómo se llama un paso: lo que dijo el agente; sin eso (o con algo que parece un secreto), la acción.
     static func nombre(dice: String, accion: String) -> String {
         let t = corto(dice, 90)
-        if t.count >= 3, !Los4AyudaReglas.pareceSecreto(t) { return t }
+        if t.count >= 3, !Los4AyudaReglas.pareceSecreto(dice) { return t }
         return ["abrir": "Abrir la página", "atras": "Regresar", "tocar": "Tocar un botón", "escribir": "Escribir"][accion] ?? "Mirar la página"
     }
     static func corto(_ t: String, _ n: Int) -> String {
@@ -165,6 +165,25 @@ enum PasosPedidoReglas {
         if DelicadoReglas.enRuta(u) != nil { return .no("Abrir esa página hace algo con tu cuenta: no se repite.") }
         return .si(u)
     }
+    /// Un formulario enviado por GET deja sus datos en la dirección: abrirla lo envía otra vez. Va aparte de DormirReglas.Envio, que
+    /// solo cuenta los que no se pueden volver a pedir. Una página que entra sin saberse de dónde, cuenta como enviada.
+    struct Formulario: Equatable {
+        private(set) var pagina = false
+        private var pendiente: Bool?
+        /// La página de ahora, o la que ya viene.
+        var enviado: Bool { pagina || pendiente == true }
+        mutating func sale(enviado: Bool, desde: URL?, hacia: URL) {
+            let sin = { (u: URL) in u.absoluteString.components(separatedBy: "#")[0] }
+            if !enviado, hacia.fragment != nil, let d = desde, sin(d) == sin(hacia) { return }   // un ancla no trae página nueva
+            pendiente = enviado
+        }
+        mutating func entra() { pagina = pendiente ?? true; pendiente = nil }
+        mutating func descarta() { pendiente = nil }
+    }
+    /// ¿Se puede pedir otra vez desde esta página? nil, sí; si no, qué hacer.
+    static func noReintenta(url: URL?, sitio: String) -> String? {
+        PrestamoReglas.enSitio(url, sitio) ? nil : "Esta página ya no es de " + sitio + ". Vuelve ahí y toca «Reintentar»."
+    }
     static let noDeshace = "Volver no deshace lo que ya se envió, guardó, pagó o borró."
     /// ¿Ya cambió algo desde ese paso?
     static func avisa(_ l: Linea, _ i: Int) -> Bool { l.pasos.indices.contains(i) && l.pasos[i...].contains { $0.cambio || $0.envio } }
@@ -172,10 +191,31 @@ enum PasosPedidoReglas {
     // MARK: - Las fotos
 
     /// ¿Se toma la foto de la página de este paso? Nunca de una con contraseña, código, tarjeta, captcha, pago o acceso (también
-    /// después del «Listo» de Juan), ni de una pestaña privada, ni a medio cargar. Sin foto, un dibujo.
-    static func foto(url: String, delicada: Bool, guardaSesion: Bool, cargando: Bool) -> Bool {
-        !delicada && guardaSesion && !cargando && url.hasPrefix("https://") && DelicadoReglas.enRuta(url) == nil
+    /// después del «Listo» de Juan), ni de un banco o una cuenta con dinero, ni de una pestaña privada, ni a medio cargar. Sin
+    /// foto, un dibujo.
+    static func foto(url: String, titulo: String, delicada: Bool, guardaSesion: Bool, cargando: Bool) -> Bool {
+        !delicada && guardaSesion && !cargando && url.hasPrefix("https://") && DelicadoReglas.enRuta(url) == nil && !deDinero(url: url, titulo: titulo)
     }
+    private static let dinero: Set<String> = [
+        "banco", "bancos", "banca", "bancaria", "bancario", "bancarias", "bancarios", "bank", "banks", "banking", "saldo", "saldos", "balance", "balances",
+        "pago", "pagos", "payment", "payments", "payout", "payouts", "cobro", "cobros", "billing", "facturacion", "factura", "facturas", "invoice", "invoices",
+        "ganancias", "ingresos", "earnings", "income", "nomina", "nominas", "payroll", "salary", "salario", "transaccion", "transacciones", "transaction",
+        "transactions", "transferencia", "transferencias", "transfer", "transfers", "movimientos", "statement", "statements", "wallet", "cartera", "billetera",
+        "tarjeta", "tarjetas", "iban", "inversion", "inversiones", "investments", "prestamo", "prestamos", "loan", "loans", "credito", "creditos", "credit",
+        "hipoteca", "mortgage", "finanzas", "finance", "finances", "impuestos", "taxes"]
+    /// Un banco (BloqueoReglas.bancos) o una página que por su dirección o su título habla de dinero. En la duda, sí: solo cuesta un dibujo.
+    static func deDinero(url: String, titulo: String) -> Bool {
+        guard let u = URL(string: url), let h = u.host?.lowercased() else { return true }
+        if BloqueoReglas.bancos.contains(where: { BloqueoReglas.dentro(h, $0) }) { return true }
+        if h.split(separator: ".").contains(where: { l in ["bank", "banco", "banca"].contains { l.hasPrefix($0) || l.hasSuffix($0) } }) { return true }
+        let junto = (h + " " + u.path + " " + (u.query ?? "") + " " + (u.fragment ?? "") + " " + titulo)
+            .replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
+        let palabras = Los4ToqueReglas.sinAcentos(junto).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+        return palabras.contains { dinero.contains($0) } || (" " + palabras.joined(separator: " ") + " ").contains(" estado de cuenta ")
+    }
+    /// Terminado el pedido, las fotos no esperan a que Juan quite la línea (con una falla se queda).
+    static let fotosTrasFin: TimeInterval = 180
+    static func olvidaFotos(terminoHace s: TimeInterval) -> Bool { s >= fotosTrasFin || s < 0 }
     static let fotosTope = 12, fotoAncho = 120.0, fotoAlto = 0.56
 
     // MARK: - C y B, y cuándo se va
