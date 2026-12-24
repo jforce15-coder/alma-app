@@ -44,6 +44,8 @@ final class Navegador: NSObject, ObservableObject {
     /// 097). Solo en memoria: al cerrar la app se vuelve a preguntar.
     private var sitiosPermitidos = Set<String>()
     /// La lista de pestañas está abierta (el botón de la barra).
+    /// En la pestaña prestada a Los 4, el botón que toca Juan con su dedo (PestanaAgente.toca).
+    @Published var tocaTuya: String?
     @Published var verPestanas = false
     /// La última pestaña de navegar que se usó: ahí vuelve el botón Navegador del inicio.
     private var ultimaDeNavegar: UUID?

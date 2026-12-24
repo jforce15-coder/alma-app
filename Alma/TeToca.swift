@@ -57,6 +57,7 @@ final class TeToca: ObservableObject {
             return TeTocaReglas.Agente(rol: rol.rawValue, nombre: rol.nombre, estado: d["estado"] as? String ?? "", espera: d["espera"] as? String ?? "",
                                        sitio: sitio, pausa: (d["pausa"] as? [String: Any])?["motivo"] as? String,
                                        privadaLocal: SesionesAgentes.shared.pestanas[rol].flatMap { $0.privada?.rawValue ?? $0.deJuan },
+                                       boton: TeToca.boton(SesionesAgentes.shared.pestanas[rol]?.toca, d["pausa"] as? [String: Any]),
                                        pide: TeToca.pide(d["pide"] as? [String: Any]),
                                        esperaSafari: (d["espera_safari"] as? Bool) == true,
                                        compra: TeTocaReglas.compra(d["compra"] as? [String: Any]).linea,
@@ -64,6 +65,10 @@ final class TeToca: ObservableObject {
         }
     }
 
+    /// El botón que toca Juan: el de la pestaña de este aparato o el que cuenta el Hub.
+    static func boton(_ t: TocaJuan?, _ pausa: [String: Any]?) -> String? {
+        t?.que ?? ((pausa?["motivo"] as? String) == "boton" ? pausa?["que"] as? String ?? "" : nil)
+    }
     /// Lo que pidió permiso, en una línea: «Borrar las fotos viejas · Apartamento …».
     private static func pide(_ p: [String: Any]?) -> String? {
         guard let p else { return nil }
@@ -77,7 +82,8 @@ final class TeToca: ObservableObject {
         cerrado = TeTocaReglas.olvidar(cerrado, vigente: a?.clave)
         if a != aviso { aviso = a }
         let activa = UIApplication.shared.applicationState == .active
-        let ver = activa && abierta == nil && TeTocaReglas.mostrar(a, cerrado: cerrado, ahora: Date(), panelAbierto: panelAbierto)
+        let delante = a?.que == .boton && SesionesAgentes.shared.tocaDelante   // ya lo mira en su pestaña, con su aviso (AvisoTeToca)
+        let ver = activa && abierta == nil && !delante && TeTocaReglas.mostrar(a, cerrado: cerrado, ahora: Date(), panelAbierto: panelAbierto)
         if ver != visible { visible = ver }
         if ver, let a, visto != a.clave {
             visto = a.clave

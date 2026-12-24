@@ -1,12 +1,11 @@
 import Foundation
 
-/// El sí de Juan va atado a lo que él leyó, en la pestaña de cualquier agente: el botón que lo pidió (su número, su página y el
-/// `sello` que le puso esa carga de la página) o la dirección que se quería abrir, y vale una vez. El sello lo compara la
+/// El sí de Juan va atado a lo que él leyó, en la pestaña de un agente (en la prestada no hay sí: TocaJuan): el botón que lo pidió,
+/// con su número, su página y el `sello` que le puso esa carga de la página, y vale una vez. El sello lo compara la
 /// página en el mismo instante del toque, con el elemento, su texto y su fila (ManosAlma.script, `tocar`): otra carga u otra
 /// fila lo vuelven a pedir. Lógica pura: Pruebas/NavegadorIsla.
 struct PermisoReglas {
     struct Pregunta: Equatable { let numero: String; let pagina: URL; let sello: String }
-    static let abrir = "abrir"
     /// Las preguntas, por el paso que las hizo, y la última.
     private var preguntas: [String: Pregunta] = [:]
     private var ultima: Pregunta?
@@ -32,5 +31,25 @@ struct PermisoReglas {
         guard !gastados.contains(si), let p = atados[si], p.numero == numero, p.pagina == pagina else { return nil }
         gastados.insert(si)
         return p.sello
+    }
+}
+
+/// Un botón que solo toca Juan, con su dedo: todo lo delicado de la pestaña prestada y, en la de un agente, el que no se puede
+/// distinguir de otro igual. La página avisa de cada toque del dedo (ManosAlma.script, `vigila`: los del agente no cuentan). El
+/// pedido sigue solo cuando Juan ya tocó ese botón y la página lleva un momento quieta, o cuando él dice «Listo».
+struct TocaJuan: Equatable {
+    let que: String
+    private(set) var toco = false
+    private var ultimo = Date.distantPast
+    init(que: String) { self.que = que }
+    /// Lo que se espera sin otro toque: un «¿Seguro?» también es suyo.
+    static let calma: TimeInterval = 4
+    /// `enElBoton`: el toque cayó en el botón marcado. Otro toque de antes (bajar la página, mirar) no cuenta.
+    mutating func movio(enElBoton: Bool, ahora: Date) {
+        if enElBoton { toco = true }
+        if toco { ultimo = ahora }
+    }
+    func termino(cargando: Bool, privada: Bool, ahora: Date) -> Bool {
+        toco && !cargando && !privada && ahora.timeIntervalSince(ultimo) >= TocaJuan.calma
     }
 }

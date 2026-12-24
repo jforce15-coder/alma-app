@@ -141,19 +141,28 @@ let raiz = "https://www.airbnb.com"
 let casos = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: "Pruebas/Manos/delicado.json")))) as? [String: [String]] ?? [:]
 let piden = casos["rutas_piden"] ?? [], noPiden = casos["rutas_no"] ?? []
 revisa(piden.count > 40 && noPiden.count > 15, "se leen los casos de Pruebas/Manos/delicado.json")
-for u in piden { if case .pide = P.paso("abrir", destino: raiz + u, actual: en, x) {} else { revisa(false, "abrir " + u + " no pidió el sí") } }
+for u in piden {
+    if case .toca = P.paso("abrir", destino: raiz + u, actual: en, x) {} else { revisa(false, "abrir " + u + ": le toca a Juan") }
+    if let a = URL(string: raiz + u), a.absoluteString == raiz + u, case .hacer = P.paso("atras", destino: nil, actual: en, atras: a, x) { revisa(false, "volver a " + u + ": le toca a Juan") }
+}
+let antes = casos["antes_pedia"] ?? [], listaAntes = casos["lista_de_antes"]?.first ?? "nada"
+revisa(antes.count > 25 && antes.allSatisfy { $0.range(of: listaAntes, options: [.regularExpression, .caseInsensitive]) != nil }, "los casos de la lista de antes salen de esa lista")
+for u in antes { revisa(DelicadoReglas.enRuta(u.contains(":") ? u : raiz + (u.hasPrefix("#") ? "/a" : "") + u) != nil, "lo que ya pedía sigue pidiendo: " + u) }
 for u in noPiden { revisa(P.paso("abrir", destino: raiz + u, actual: en, x) == .hacer, "se abre: " + (u.isEmpty ? "la portada" : u)) }
 revisa(DelicadoReglas.enRuta("https://pagar.es/inicio") == nil, "el nombre del sitio no cuenta")
-let frase = P.fraseAbrir(raiz + "/users/" + String(repeating: "a", count: 90) + "/logout?token=abc", "logout")
-revisa(P.fraseAbrir(raiz + "/users/logout?token=abc", "logout") == "Abrir www.airbnb.com/users/logout (dice «logout»)" && frase.contains("/logout (dice") && frase.count < 130 && !frase.contains("token"), "la pregunta dice el sitio y la ruta, con su final, sin lo que va después de «?»")
-var ab = PermisoReglas(); let sale = URL(string: raiz + "/logout")
-ab.pidio(paso: "ps5", numero: PermisoReglas.abrir, pagina: sale, sello: PermisoReglas.abrir)
-revisa(ab.gastar("pm7", de: "ps5", numero: PermisoReglas.abrir, pagina: URL(string: raiz + "/pagar")) == nil, "el sí a una dirección no abre otra")
-revisa(ab.gastar("pm7", de: "ps5", numero: "7", pagina: sale) == nil, "ni toca un botón")
-revisa(ab.gastar("pm7", de: "ps5", numero: PermisoReglas.abrir, pagina: sale) != nil && ab.gastar("pm7", de: "ps5", numero: PermisoReglas.abrir, pagina: sale) == nil, "con su sí, esa y una vez")
-var pl = x; revisa(pl.pregunta("u") && pl.pregunta("u") && !pl.pregunta("u") && pl.pregunta("v"), "a la tercera deja de preguntar por la misma dirección")
-pl.abrio("u"); revisa(pl.pregunta("u"), "al abrirse, la cuenta empieza otra vez")
-// después de un préstamo, el agente mira su pestaña antes de tocar
+revisa(DelicadoReglas.voces("Cance\u{200B}lar") == "cancelar" && DelicadoReglas.voces("Elimin\u{0430}r") == "eliminar" && DelicadoReglas.voces("ＰＡＧＡＲ") == "pagar" && DelicadoReglas.voces("Año nuevo") == "ano nuevo", "letras que no se ven o de otro alfabeto: se lee lo que se ve")
+let frase = P.fraseAbrir(raiz + "/users/" + String(repeating: "a", count: 90) + "/logout?token=abc")
+revisa(P.fraseAbrir(raiz + "/users/logout?token=abc") == "Abrir www.airbnb.com/users/logout" && frase.hasSuffix("/logout") && frase.count < 120 && !frase.contains("token"), "le dice el sitio y la ruta, con su final, sin lo que va después de «?»")
+// un botón que solo toca Juan
+let tt = { (s: TimeInterval) in hoy.addingTimeInterval(s) }, calma = TocaJuan.calma
+var tj = TocaJuan(que: "Eliminar · Ana")
+revisa(!tj.termino(cargando: false, privada: false, ahora: tt(9999)), "sin su toque no sigue solo, pase lo que pase")
+tj.movio(enElBoton: false, ahora: tt(1)); revisa(!tj.toco && !tj.termino(cargando: false, privada: false, ahora: tt(100)), "bajar la página o tocar otra cosa no es ese toque")
+tj.movio(enElBoton: true, ahora: tt(10))
+revisa(!tj.termino(cargando: false, privada: false, ahora: tt(10 + calma - 0.1)) && tj.termino(cargando: false, privada: false, ahora: tt(10 + calma)), "tocó el botón: sigue cuando la página lleva un momento quieta")
+revisa(!tj.termino(cargando: true, privada: false, ahora: tt(100)) && !tj.termino(cargando: false, privada: true, ahora: tt(100)), "cargando o con algo privado a la vista, espera")
+tj.movio(enElBoton: false, ahora: tt(13)); revisa(!tj.termino(cargando: false, privada: false, ahora: tt(15)) && tj.termino(cargando: false, privada: false, ahora: tt(13 + calma)), "si después contesta un «¿Seguro?», espera también eso")
+// después de un préstamo, o de un toque de Juan, el agente mira antes de tocar
 for p in ["tocar", "escribir", "bajar", "atras", "adjuntar", "tarjeta"] { revisa(P.trasPrestamo(p) == (false, false), p + " tras un préstamo: primero mira") }
 revisa(P.trasPrestamo("leer") == (true, true) && P.trasPrestamo("abrir") == (true, true) && P.trasPrestamo("enlaces") == (true, false), "mirar o abrir, sí")
 revisa(P.yaMiro(["ok": true]) && !P.yaMiro(["ok": false, "error": "x"]) && !P.yaMiro([:]) && !P.yaMiro(["ok": true, "te_toca": ["motivo": "clave"]]), "si la lectura no salió bien, todavía no ha mirado")

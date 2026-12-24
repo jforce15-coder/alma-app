@@ -38,6 +38,12 @@ do {
     let s = S.salida(r, pausa: nil, sitio: "example.com")
     let t = s["te_toca"] as? [String: Any]
     revisa(s.count == 1 && t?["motivo"] as? String == "codigo" && t?["sitio"] as? String == "example.com", "con te_toca solo sale el motivo y el sitio")
+    let b: [String: Any] = ["te_toca": true, "motivo": "boton", "que": String(repeating: "a", count: 300), "texto": "Hola"]
+    let sb = S.salida(b, pausa: nil, sitio: "example.com"), tb = sb["te_toca"] as? [String: Any]
+    revisa(sb.count == 1 && tb?["motivo"] as? String == "boton" && (tb?["que"] as? String)?.count == 120, "un botón que toca Juan: sale cuál es, corto, y nada más")
+    let sc = S.salida(b, pausa: "clave", sitio: "example.com")["te_toca"] as? [String: Any]
+    revisa(sc?["motivo"] as? String == "clave" && sc?["que"] == nil, "con algo privado a la vista, ni eso")
+    revisa((S.salida(["te_toca": true, "motivo": "codigo", "que": "x"], pausa: nil, sitio: "")["te_toca"] as? [String: Any])?["que"] == nil, "los demás motivos no llevan texto de la página")
     let s2 = S.salida(["ok": true, "texto": "Hola"], pausa: "clave", sitio: "example.com")
     revisa(s2["texto"] == nil && s2["te_toca"] != nil, "con la pausa puesta no sale el texto aunque la página contestara")
     let s3 = S.salida(["ok": true, "texto": String(repeating: "a", count: 3000), "cookie": "sid", "valor": "x", "password": "y"], pausa: nil, sitio: "")

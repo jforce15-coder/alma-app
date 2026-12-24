@@ -192,6 +192,7 @@ struct SesionesVista: View {
     /// (EnfoqueReglas.frase: la misma del Hub y de Safari).
     private func pausaTexto(_ rol: SesionesReglas.Rol, _ d: [String: Any]) -> String? {
         let tab = agentes.pestanas[rol]
+        if let b = TeToca.boton(tab?.toca, d["pausa"] as? [String: Any]) { return (b.isEmpty ? "El botón marcado en la página" : b) + ". Tócalo tú; al terminar sigue solo." }
         let local = (tab?.privada?.rawValue ?? tab?.deJuan).flatMap(EnfoqueReglas.Motivo.init(rawValue:))
             .map { EnfoqueReglas.frase($0, sitio: SesionesReglas.sitio(tab?.direccion ?? "")) + "." }
         return (d["pausa"] as? [String: Any])?["aviso"] as? String ?? local
@@ -218,7 +219,7 @@ struct SesionesVista: View {
             } else if let pausa {
                 aviso(color: .almaCoral) {
                     Text("Te toca a ti").font(.system(size: 14, weight: .semibold))
-                    Text(pausa + " Los agentes no miran.").font(.system(size: 13))
+                    Text(pausa + (TeToca.boton(agentes.pestanas[rol]?.toca, d["pausa"] as? [String: Any]) == nil ? " Los agentes no miran." : "")).font(.system(size: 13))
                     Button("Listo, sigue") { agentes.listo(rol) }.buttonStyle(.borderedProminent).tint(Tema.color(TemaReglas.rellenoConLetra(TemaReglas.coral)))
                 }
             } else if let pide {

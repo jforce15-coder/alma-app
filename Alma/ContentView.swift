@@ -665,6 +665,10 @@ struct ContentView: View {
                     AvisoTeToca(motivo: m) { nav.listoPrivada() }
                         .padding(.top, navega ? arribaPagina + 8 : 52)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                } else if !nav.enInicio, let q = nav.tocaTuya, SesionesAgentes.shared.esPrestada(nav.web) {
+                    AvisoTeToca(boton: q) { SesionesAgentes.shared.listo(.navegador) }
+                        .padding(.top, navega ? arribaPagina + 8 : 52)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 if !nav.enInicio && macro.aLaVista {
                     MacroFranja()
@@ -688,6 +692,7 @@ struct ContentView: View {
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: nav.esSpacio)
             .animation(sinMovimiento ? .easeOut(duration: 0.2) : (islaAparato?.simulada == true ? IslaSimuladaVista.muelle : Animation.spring(response: 0.42, dampingFraction: 0.84)), value: islaModo)
             .animation(.spring(response: 0.38, dampingFraction: 0.86), value: nav.privada)
+            .animation(.spring(response: 0.38, dampingFraction: 0.86), value: nav.tocaTuya)
             // La barra del navegador va debajo de la página, en su propio espacio.
             if conAbajo { BarraNavegador(ancho: ventana.width, abajo: abajoVentana) }
         }

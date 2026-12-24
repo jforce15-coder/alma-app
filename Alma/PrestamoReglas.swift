@@ -7,8 +7,9 @@ import Foundation
 ///   · cada paso dice de qué pedido es (lo pone el Hub, Decisión 189); sin decirlo, va en la pestaña del agente;
 ///   · solo en ese sitio, el mismo con o sin «www», y nunca en un buscador: se mira al correr y otra vez antes de contestar;
 ///   · mirar, tocar, escribir y bajar, nunca la tarjeta ni los archivos;
-///   · con la misma pausa de privacidad; cada «sí» de Juan vale para su botón y un solo toque (PermisoReglas);
-///   · abrir una dirección que dice salir, borrar, pagar o algo así también pide su «sí»;
+///   · con la misma pausa de privacidad;
+///   · lo delicado (borrar, pagar, salir, enviar…) no lo toca ni lo abre nunca, tampoco con un «sí»: queda a la vista y
+///     resaltado, y lo toca Juan con su dedo (TocaJuan). Después el agente mira la página y sigue;
 ///   · termina con el pedido, con «Parar», al cerrar la pestaña o al vencer. Ante la duda, no hay préstamo.
 /// Lógica pura: Pruebas/NavegadorIsla.
 enum PrestamoReglas {
@@ -19,17 +20,10 @@ enum PrestamoReglas {
         let desde: Date
         /// El Hub ya nombró este pedido: desde entonces, dejar de verlo es que terminó.
         var visto = false
-        /// Cuántas veces se preguntó por cada dirección: a la tercera se deja de preguntar.
-        private var preguntas: [String: Int] = [:]
-        mutating func pregunta(_ url: String) -> Bool { preguntas[url, default: 0] += 1; return (preguntas[url] ?? 0) <= PrestamoReglas.preguntasMax }
-        mutating func abrio(_ url: String) { preguntas[url] = nil }
-        init(pedido: String, sitio: String, desde: Date) { self.pedido = pedido; self.sitio = sitio; self.desde = desde }
     }
     static let dura: TimeInterval = 2 * 3600
     /// Lo que se espera a que el Hub empiece a nombrar el pedido.
     static let espera: TimeInterval = 180
-    static let preguntasMax = 2
-    static let fraseYaPregunte = "Ya se preguntó dos veces por esa dirección y no se abrió: déjalo como «Te toca a ti»."
 
     static let pasos: Set<String> = ["abrir", "leer", "atras", "esperar", "enlaces", "tocar", "escribir", "bajar"]
 
@@ -93,9 +87,10 @@ enum PrestamoReglas {
     /// ¿Esa mirada salió bien? Si no, los números siguen siendo los de antes.
     static func yaMiro(_ r: [String: Any]) -> Bool { (r["ok"] as? Bool) == true && r["te_toca"] == nil }
 
-    enum Paso: Equatable { case hacer, yaEstas, no(String), pide(String) }
+    enum Paso: Equatable { case hacer, yaEstas, no(String), toca(url: String, que: String) }
     static let fraseNoAqui = "Eso no se hace en la pestaña de Juan: déjalo como «Te toca a ti»."
     static func fraseSitio(_ s: String) -> String { "Estás en la pestaña de Juan, prestada solo para " + s + ". Sigue en ese sitio." }
+    static let fraseMira = "Esta página es de Juan y pudo cambiar: léela antes de tocar algo."
     static let fraseTermino = "La pestaña de Juan ya no está prestada: sigue en la tuya. Abre la página o léela antes de tocar algo."
     static let fraseAtras = "La página anterior no es de este sitio, o no hay: sigue desde aquí o ábrela con abrir."
 
@@ -105,17 +100,16 @@ enum PrestamoReglas {
         if accion == "abrir" {
             guard let d = destino, enSitio(d, p.sitio) else { return .no(fraseSitio(p.sitio)) }
             if sinAncla(d) == sinAncla(actual) { return .yaEstas }   // ya está abierta: recargar perdería lo que Juan tenía
-            if let que = DelicadoReglas.enRuta(d) { return .pide(fraseAbrir(d, que)) }
-            return .hacer
+            return abre(d)
         }
-        if accion == "atras" { return enSitio(atras, p.sitio) ? .hacer : .no(fraseAtras) }   // también para volver, si se salió
+        if accion == "atras" { return enSitio(atras, p.sitio) ? abre(atras?.absoluteString ?? "") : .no(fraseAtras) }   // también para volver, si se salió
         return enSitio(actual, p.sitio) ? .hacer : .no(fraseSitio(p.sitio))
     }
-    /// La pregunta para Juan: el sitio y la ruta que se van a abrir, y la palabra que la hace delicada. Lo que va después de «?»
-    /// no se copia. Una ruta larga enseña su principio y su final.
-    static func fraseAbrir(_ url: String, _ que: String) -> String {
+    private static func abre(_ url: String) -> Paso { DelicadoReglas.enRuta(url) == nil ? .hacer : .toca(url: url, que: fraseAbrir(url)) }
+    /// Lo que le toca a Juan: el sitio y la ruta. Lo que va después de «?» no se copia. Una ruta larga enseña su principio y su final.
+    static func fraseAbrir(_ url: String) -> String {
         let u = URL(string: url), p = u?.path ?? "", ruta = p.count > 80 ? String(p.prefix(35)) + "…" + String(p.suffix(44)) : p
-        return "Abrir " + (u?.host ?? "") + ruta + " (dice «" + que + "»)"
+        return "Abrir " + (u?.host ?? "") + ruta
     }
     private static func sinAncla(_ u: String) -> String { u.components(separatedBy: "#")[0] }
 }

@@ -9,7 +9,7 @@ enum DelicadoReglas {
     /// En un botón, en un enlace y en una dirección.
     static let accion = #"""
 salir|sair|exit|log ?out|log ?off|sign ?out|sign ?off|se deconnecter|deconnexion|desconectar(?:me|se)?
-(?:cerrar|cierra|encerrar|close) ?(?:la |mi |tu |su |my |your |the |a )?(?:sesion|sesiones|sessao|cuenta|account|session)|(?:cuenta|account) (?:cerrar|close)
+(?:cerrar|cierra|encerrar|close|terminar|terminate|end) ?(?:(?:las?|los|mis?|tus?|sus?|my|your|the|a|all|tod[ao]s?|other|otras?|demas|every|activas?|active|abiertas?|open) ){0,5}(?:sesion|sesiones|sessao|sessoes|cuentas?|accounts?|sessions?)|(?:cuenta|account) (?:cerrar|close)
 borrar\w*|borra|eliminar\w*|elimina|delete|remove|erase|destroy|supprimer|excluir
 cancelar\w*|cancela|cancel|annuler|anular|anula|revocar|revoke
 confirmar\w*|confirma|confirm
@@ -24,6 +24,11 @@ aceptar|acepta|accept|approve|aprobar|aprueba|autorizar|authorize|rechazar|recha
     static let ruta = #"""
 delete\w*|remove\w*|logout\w*|checkout\w*|purchase\w*|payments?|pago|borrado|unsubscribe\w*|deactivate\w*|cerrarsesion
 """#
+    /// Esto pide tal cual, en cualquier parte de una dirección: también el sitio («checkout.…»), un ancla o un guion de la página.
+    static let siempre = #"""
+checkout|/pay\b|/pago\b|payment|purchase|/delete|/remove|/borrar|/eliminar|unsubscribe|place-?order
+/order/(?:new|create|confirm|place|pay)\b
+"""#
     /// Un tramo de una dirección que es para leer: un artículo de ayuda o una política.
     static let lectura = #"""
 ^(?:como|how|what|why|when|cuando|que|por que|guia|guide)(?: \w+){2,}$
@@ -34,17 +39,22 @@ delete\w*|remove\w*|logout\w*|checkout\w*|purchase\w*|payments?|pago|borrado|uns
 ^(?:q|query|search|buscar|busqueda|s|k|keyword|keywords|term)$
 """#
 
+    /// Letras de otros alfabetos que se ven como las nuestras, cada una con la suya, y las que no se ven.
+    static let letras = "аaвbеeкkмmнhоoрpсcтtуyхxіiјjѕsԁdһhӏlɡgɑaıiαaβbεeζzνvιiκkμmοoρpτtυuχx"
+    static let ocultas = "[\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180e\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0]"
+
     static func patron(_ s: String) -> String { s.split(separator: "\n").joined(separator: "|") }
     /// Lo que va antes de las manos, en el mismo mundo: la lista, sin copiarla.
     static var js: String {
-        let d = ["accion": patron(accion), "ruta": patron(ruta), "lectura": patron(lectura), "busca": patron(busca)]
+        let d = ["accion": patron(accion), "ruta": patron(ruta), "lectura": patron(lectura), "busca": patron(busca), "siempre": patron(siempre), "letras": letras, "ocultas": ocultas]
         let j = (try? JSONSerialization.data(withJSONObject: d)).flatMap { String(data: $0, encoding: .utf8) } ?? "null"
         return "\n;var DELICADO = " + j + ";\n"
     }
 
     /// Lo que dice una dirección que hace algo con solo abrirla, o nil. Cuentan la ruta, lo que va después de «?» y una ruta
-    /// después de «#»; no el sitio ni un ancla. La misma cuenta que `enRuta` en ManosAlma.script.
+    /// después de «#»; el sitio y un ancla, solo con lo de `siempre`. La misma cuenta que `enRuta` en ManosAlma.script.
     static func enRuta(_ url: String) -> String? {
+        if let x = primero("(?i)" + patron(siempre), url) { return voces(x) }
         guard let i = url.range(of: "://") else { return nil }
         let resto = url[i.upperBound...]
         guard let corte = resto.firstIndex(where: { "/?#".contains($0) }) else { return nil }
@@ -72,9 +82,19 @@ delete\w*|remove\w*|logout\w*|checkout\w*|purchase\w*|payments?|pago|borrado|uns
     }
     /// «cerrarSesión» → «cerrar sesion».
     static func voces(_ s: String) -> String {
-        s.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
+        claro(s).replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
             .lowercased().folding(options: .diacriticInsensitive, locale: Locale(identifier: "es"))
             .replacingOccurrences(of: "[^a-z0-9]+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+    }
+    /// Como se ve: sin letras ocultas y con las de otro alfabeto cambiadas por las nuestras.
+    static func claro(_ s: String) -> String {
+        let l = Array(letras), par = Dictionary(stride(from: 0, to: l.count, by: 2).map { (l[$0], l[$0 + 1]) }, uniquingKeysWith: { a, _ in a })
+        let t = s.replacingOccurrences(of: ocultas, with: "", options: .regularExpression).precomposedStringWithCompatibilityMapping
+        return String(t.flatMap { c -> [Character] in
+            if let x = par[c] { return [x] }
+            if let m = String(c).lowercased().first, let x = par[m] { return Array(String(x).uppercased()) }
+            return [c]
+        })
     }
     private static func primero(_ patron: String, _ t: String) -> String? { t.range(of: patron, options: .regularExpression).map { String(t[$0]) } }
 }
