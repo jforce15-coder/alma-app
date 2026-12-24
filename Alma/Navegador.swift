@@ -321,7 +321,7 @@ final class Navegador: NSObject, ObservableObject {
     /// Una pestaña nueva con esa página (Google, si no se dice otra). Con el tope lleno, la página se abre en la última.
     func nuevaPestana(_ u: URL = Navegador.google, laAbrioLaPagina: Bool = false) {
         if deNavegar >= NavegadorReglas.pestanasTope {
-            irA(pestanas.count - 1); cargarAqui(u); return
+            irA(pestanas.count - 1, laAbrioLaPagina: laAbrioLaPagina); cargarAqui(u); return
         }
         pestanas.append(Pestana(pendiente: u))
         irA(pestanas.count - 1, laAbrioLaPagina: laAbrioLaPagina)
