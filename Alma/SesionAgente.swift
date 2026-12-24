@@ -28,6 +28,10 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     private(set) var web: WKWebView
     private let propia: WKWebView
     var prestada: Bool { web !== propia }
+    /// El sitio del préstamo: fuera de él no se corre nada ni se cuenta lo leído (PrestamoReglas).
+    private var sitioPrestado: String?
+    /// Lo último que contestó la página prestada: que ya no es de ese sitio.
+    private var fuera = false
     /// La página con la que empezó el paso en curso: si cambió a medio paso, ese paso ya no toca ninguna.
     private weak var webDelPaso: WKWebView?
     @Published private(set) var titulo = ""
@@ -116,8 +120,9 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
 
     /// Trabaja en la pestaña de Juan hasta `devolver`. La página sigue siendo del Navegador (sus avisos, su historial): aquí
     /// solo se corren los pasos, con la misma pausa de privacidad.
-    func prestar(_ w: WKWebView) {
+    func prestar(_ w: WKWebView, sitio: String) {
         guard !prestada, !corriendo else { return }
+        sitioPrestado = sitio
         let uc = w.configuration.userContentController
         uc.removeScriptMessageHandler(forName: "almaEnfoque", contentWorld: .defaultClient)
         uc.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaEnfoque")
@@ -133,6 +138,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         w.configuration.userContentController.removeScriptMessageHandler(forName: "almaEnfoque", contentWorld: .defaultClient)
         if !(w.superview?.next is GiroControlador) { w.removeFromSuperview() }   // de la ventana de Los 4, de vuelta al navegador
         cambiar(a: propia)
+        sitioPrestado = nil
         ManosAlma.shared.nav?.rehacerScripts(w)
         GiroControlador.devolver(w)
     }
@@ -269,13 +275,17 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         webDelPaso = web
         if prestada { acomodar() }   // Juan pudo cambiar de pestaña: fuera de la ventana la página se duerme
         turno += 1
-        pedidos = []; mudo = false
-        let mio = turno, actua = SesionesReglas.actuan.contains(accion)
+        pedidos = []; mudo = false; fuera = false
+        let mio = turno, prestado = sitioPrestado, actua = SesionesReglas.actuan.contains(accion)
         var contestado = false
         let fin: ([String: Any]) -> Void = { [weak self] r0 in
             guard let self, !contestado else { return }
             contestado = true
             self.corriendo = false
+            // En la pestaña de Juan, lo que no es de ese sitio no sale: ni lo leído ni qué página es.
+            if let s = prestado, let no = PrestamoReglas.noSale(sitio: s, misma: self.webDelPaso === self.web, fuera: self.fuera, actual: self.web.url) {
+                fin0(["ok": false, "error": no]); return
+            }
             var r = r0
             if self.mudo, (r["error"] as? String) == (PestanaAgente.sinRespuesta["error"] as? String) { r["error"] = SesionesReglas.fraseJSMudo }
             // La tarjeta vuelve solo con sí o no (TarjetaReglas.salida): con la tarjeta a la vista no es un «Te toca a ti».
@@ -316,7 +326,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         case "leer":
             esperarLista(tope: 3) { [weak self] _ in self?.leer(t("para"), fin) }
         case "atras":
-            guard web.canGoBack else { fin(["ok": false, "error": "No hay página anterior en esta pestaña."]); return }
+            guard web.canGoBack, prestado.map({ PrestamoReglas.enSitio(web.backForwardList.backItem?.url, $0) }) ?? true else { fin(["ok": false, "error": "No hay página anterior en esta pestaña."]); return }
             ultimaAccion = Date()
             web.goBack()
             esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 0.6) { [weak self] _ in self?.leer("", fin) }
@@ -340,7 +350,10 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             conRitmo(accion, fin, vivo) { [weak self] in
                 guard let self else { return }
                 switch accion {
-                case "tocar": self.tocar(t("numero"), confirmado: (datos["confirmado"] as? Bool) == true, terminar)
+                case "tocar":
+                    // En la pestaña de Juan, un sí es un toque: se gasta aquí, justo al tocar.
+                    let si = (datos["confirmado"] as? Bool) == true && (prestado == nil || SesionesAgentes.shared.gastarSi(datos["permiso"] as? String))
+                    self.tocar(t("numero"), confirmado: si, terminar)
                 case "escribir":
                     self.js("escribir", ["id": t("numero"), "texto": t("texto"), "enter": (datos["enter"] as? Bool) == true]) { [weak self] r in
                         guard let r else { fin(PestanaAgente.sinRespuesta); return }
@@ -422,7 +435,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             self.js("leer", ["para": ""]) { l in
                 var o = l ?? [:]
                 if l?["aviso_nativo"] != nil { self.pidio(.archivos) }   // la página quiso abrir el selector después del toque
-                let url = self.web.url?.absoluteString ?? "", titulo = self.web.title ?? ""
+                let url = self.web.url?.absoluteString ?? "", titulo = (self.prestada ? l?["titulo"] as? String : self.web.title) ?? ""
                 var cambio = (r["que"] as? String).map { [$0 + "."] } ?? []
                 if let u0 = antes["url"] as? String, u0 != url { cambio.append("La página cambió a «" + titulo + "».") }
                 if let x = r["luego"] as? String { cambio.append("El elemento " + x + ".") }
@@ -543,15 +556,22 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         var a = args; a["libre"] = liberada != nil && liberada == direccion
         a["agente"] = true   // la pestaña de un agente: nada nativo del aparato (el selector de archivos no se abre)
         guard !corriendo || webDelPaso === web else { fin(nil); return }   // la página cambió a medio paso: no se toca otra
+        if let s = sitioPrestado, !PrestamoReglas.enSitio(web.url, s) { fuera = true; fin(nil); return }
         guard let d = try? JSONSerialization.data(withJSONObject: a), let s = String(data: d, encoding: .utf8) else { fin(nil); return }
         let codigo: String
         if cmd.hasPrefix("tarjeta_") { codigo = TarjetaReglas.script + "\n;window.__almaTarjeta('" + cmd + "', " + s + ");" }   // la Tarjeta de Alma, aparte de las manos
-        else { codigo = ManosAlma.prologo + ManosAlma.script + "\n;window.__almaManos('" + cmd + "', " + s + ");" }
+        else {
+            let llamada = "window.__almaManos('" + cmd + "', " + s + ")"
+            codigo = ManosAlma.prologo + ManosAlma.script + "\n;" + (sitioPrestado.map { PrestamoReglas.conGuardia(llamada, $0) } ?? llamada + ";")
+        }
         var listo = false
-        let una: ([String: Any]?) -> Void = { o in
+        let mio = turno
+        let una: ([String: Any]?) -> Void = { [weak self] o in
             guard !listo else { return }
             listo = true
-            fin(o)
+            let salio = PrestamoReglas.fuera(o)
+            if let self, o != nil, self.turno == mio { self.fuera = salio }
+            fin(salio ? nil : o)
         }
         let limite = DispatchWorkItem { [weak self] in
             guard !listo else { return }
@@ -974,14 +994,19 @@ final class SesionesAgentes: ObservableObject {
         case .correr: break
         }
         if rol == .navegador, let x = prestamo {
-            if PrestamoReglas.autoriza(vista, x, ahora: Date()) {
+            if PrestamoReglas.autoriza(vista, pedido: p["pedido"] as? String, x, ahora: Date()) {
                 let destino = accion == "abrir" ? Direcciones.completa(ManosAlma.texto(datos["url"])) : nil
-                switch PrestamoReglas.paso(accion, destino: destino, actual: tab.web.url?.absoluteString ?? "", x) {
-                case .hacer: break
+                switch PrestamoReglas.paso(accion, destino: destino, actual: tab.web.url?.absoluteString ?? "", atras: tab.web.backForwardList.backItem?.url, x) {
+                case .hacer: datos["permiso"] = p["permiso"]
                 case .yaEstas: accion = "leer"; datos = [:]
                 case .no(let porque): resultado(["ok": false, "error": porque], id: id); return
                 }
-            } else { terminarPrestamo() }   // el paso no es de este pedido: va en la pestaña del agente
+            } else { terminarPrestamo() }   // el paso no dice que es de este pedido: va en la pestaña del agente
+        }
+        if rol == .navegador, prestamo == nil, tocaMirar {
+            let t = PrestamoReglas.trasPrestamo(accion)
+            guard t.corre else { resultado(["ok": false, "error": PrestamoReglas.fraseTermino], id: id); return }
+            if t.mira { tocaMirar = false }
         }
         enCurso[rol] = id
         vigia.abrir(id: id, paso: SesionesReglas.pasoCorto(accion, datos: datos))
@@ -1196,10 +1221,14 @@ final class SesionesAgentes: ObservableObject {
         // Mientras el Hub contestaba pudo cerrarse, cambiar de sitio o pedir una contraseña.
         guard prestamo == nil, let nav = ManosAlma.shared.nav, nav.sePresta(w), PrestamoReglas.enSitio(w.url?.absoluteString ?? "", x.sitio),
               let tab = pestana(.navegador), !tab.corriendo else { return }
-        tab.prestar(w)
+        tab.prestar(w, sitio: x.sitio)
         prestamo = tab.prestada ? x : nil
     }
-    func terminarPrestamo() { prestamo = nil; pestanas[.navegador]?.devolver() }
+    /// Hubo un préstamo y el agente todavía no ha mirado su propia pestaña (PrestamoReglas.trasPrestamo).
+    private var tocaMirar = false
+    /// El sí de Juan para el toque de ahora: vale una vez.
+    func gastarSi(_ permiso: String?) -> Bool { prestamo?.gastar(permiso) ?? false }
+    func terminarPrestamo() { if prestamo != nil { tocaMirar = true }; prestamo = nil; pestanas[.navegador]?.devolver() }
     private func cuidarPrestamo() {
         guard let x = prestamo else { return }
         if let y = PrestamoReglas.sigue(vista, x, ahora: Date()) { prestamo = y } else { terminarPrestamo() }

@@ -85,18 +85,43 @@ revisa(P.presta(hecho: si, quietos: false, sitio: "airbnb.com", ahora: hoy) == n
 for (k, v) in [("ya", true), ("en_cola", true), ("ok", false)] { revisa(P.presta(hecho: si.merging([k: v]) { $1 }, quietos: true, sitio: "airbnb.com", ahora: hoy) == nil, "no se presta: " + k) }
 revisa(P.presta(hecho: ["ok": true], quietos: true, sitio: "airbnb.com", ahora: hoy) == nil && P.presta(hecho: si, quietos: true, sitio: "", ahora: hoy) == nil, "sin pedido o sin sitio, no")
 func vista(_ p: String, _ rol: String = "navegador", _ e: String = "tomada") -> [String: Any] { ["mapa": ["pedido": p, "partes": [["id": "a", "rol": rol, "estado": e]]] as [String: Any]] }
-revisa(P.autoriza(vista("p1"), x, ahora: hoy), "su pedido, con su parte tomada: sí")
-revisa(!P.autoriza(vista("p2"), x, ahora: hoy) && !P.autoriza(vista("p1", "buscador"), x, ahora: hoy) && !P.autoriza(vista("p1", "navegador", "libre"), x, ahora: hoy) && !P.autoriza([:], x, ahora: hoy), "otro pedido, otro rol, sin tomar o sin saber: no")
-revisa(!P.autoriza(vista("p1"), x, ahora: hoy.addingTimeInterval(P.dura)), "vencido: no")
+revisa(P.autoriza(vista("p1"), pedido: "p1", x, ahora: hoy), "su pedido, con su parte tomada: sí")
+revisa(!P.autoriza(vista("p2"), pedido: "p1", x, ahora: hoy) && !P.autoriza(vista("p1", "buscador"), pedido: "p1", x, ahora: hoy) && !P.autoriza(vista("p1", "navegador", "libre"), pedido: "p1", x, ahora: hoy) && !P.autoriza([:], pedido: "p1", x, ahora: hoy), "otro pedido, otro rol, sin tomar o sin saber: no")
+revisa(!P.autoriza(vista("p1"), pedido: "p1", x, ahora: hoy.addingTimeInterval(P.dura)), "vencido: no")
 revisa(P.sigue([:], x, ahora: hoy.addingTimeInterval(60)) == x && P.sigue([:], x, ahora: hoy.addingTimeInterval(P.espera + 1)) == nil, "espera un momento a que el Hub lo nombre")
 let visto = P.sigue(vista("p1"), x, ahora: hoy)!
 revisa(visto.visto && P.sigue([:], visto, ahora: hoy) == nil && P.sigue(vista("p2"), visto, ahora: hoy) == nil && P.sigue(vista("p1"), visto, ahora: hoy.addingTimeInterval(P.dura)) == nil, "al terminar, con otro pedido o al vencer, se devuelve")
 let en = "https://www.airbnb.com/account"
-revisa(P.enSitio(en, "airbnb.com") && P.enSitio("https://es.airbnb.com/", "airbnb.com") && !P.enSitio("https://airbnb.com.malo.es/", "airbnb.com") && !P.enSitio("https://malairbnb.com/", "airbnb.com") && !P.enSitio("http://airbnb.com/", "airbnb.com") && !P.enSitio("https://airbnb.com/", ""), "solo ese sitio, y cifrado")
+revisa(P.enSitio(en, "airbnb.com") && P.enSitio("https://airbnb.com/", "airbnb.com") && !P.enSitio("https://es.airbnb.com/", "airbnb.com") && !P.enSitio("https://airbnb.com/", "es.airbnb.com") && !P.enSitio("https://airbnb.com.malo.es/", "airbnb.com") && !P.enSitio("https://malairbnb.com/", "airbnb.com") && !P.enSitio("http://airbnb.com/", "airbnb.com") && !P.enSitio("https://airbnb.com/", ""), "solo ese sitio, y cifrado")
 revisa(P.paso("abrir", destino: en + "#datos", actual: en, x) == .yaEstas && P.paso("abrir", destino: "https://www.airbnb.com/otra", actual: en, x) == .hacer, "la misma página no se recarga")
 revisa(P.paso("abrir", destino: "https://otro.es/", actual: en, x) == .no(P.fraseSitio("airbnb.com")) && P.paso("abrir", destino: nil, actual: en, x) == .no(P.fraseSitio("airbnb.com")), "no sale del sitio")
 for p in ["leer", "tocar", "escribir", "bajar", "enlaces", "esperar"] { revisa(P.paso(p, destino: nil, actual: en, x) == .hacer && P.paso(p, destino: nil, actual: "https://otro.es/", x) != .hacer, p + ": solo en su sitio") }
-revisa(P.paso("atras", destino: nil, actual: "https://otro.es/", x) == .hacer, "si se salió, puede volver")
+// cada paso dice de qué pedido es
+for v in [nil, "", "p2", "prueba-1"] as [String?] { revisa(!P.autoriza(vista("p1"), pedido: v, x, ahora: hoy), "un paso de " + (v ?? "nadie") + " no va en la pestaña de Juan aunque su pedido siga en marcha") }
+// atrás: solo a una página del sitio
+let previa = URL(string: "https://www.airbnb.com/hosting")
+revisa(P.paso("atras", destino: nil, actual: "https://otro.es/", atras: previa, x) == .hacer && P.paso("atras", destino: nil, actual: en, atras: previa, x) == .hacer, "atrás, a una página del sitio: sí, también si se salió")
+for u in ["https://otro.es/", "https://es.airbnb.com/", "http://airbnb.com/"] { revisa(P.paso("atras", destino: nil, actual: en, atras: URL(string: u), x) == .no(P.fraseAtras), "atrás a " + u + ": no") }
+revisa(P.paso("atras", destino: nil, actual: en, atras: nil, x) == .no(P.fraseAtras), "sin página anterior: no")
+// al contestar: lo leído fuera del sitio no sale
+let dentro = URL(string: en), otra = URL(string: "https://otro.es/")
+revisa(P.noSale(sitio: "airbnb.com", misma: true, fuera: false, actual: dentro) == nil, "en su sitio, contesta lo que pasó")
+revisa(P.noSale(sitio: "airbnb.com", misma: true, fuera: false, actual: otra) == P.fraseSitio("airbnb.com") && P.noSale(sitio: "airbnb.com", misma: true, fuera: false, actual: nil) == P.fraseSitio("airbnb.com"), "la página salió a medio paso: solo la frase")
+revisa(P.noSale(sitio: "airbnb.com", misma: true, fuera: true, actual: dentro) == P.fraseSitio("airbnb.com"), "la dirección ya dice el sitio pero la página abierta era otra: solo la frase")
+revisa(P.noSale(sitio: "airbnb.com", misma: false, fuera: false, actual: dentro) == P.fraseTermino, "el préstamo terminó a medio paso: no sale nada")
+revisa(P.fuera(["fuera": true]) && !P.fuera(["ok": true]) && !P.fuera(nil), "«fuera» lo dice la página")
+revisa(P.conGuardia("f()", "a.es'+x+'") .contains("=== 'a.esx')"), "el sitio entra limpio en la pregunta a la página")
+if CommandLine.arguments.contains("--guardia") { print("GUARDIA " + P.conGuardia("leer()", "airbnb.com")) }
+// buscadores
+for s in ["google.com", "google.es", "bing.com", "duckduckgo.com", "mail.google.com"] { revisa(!P.prestable(s) && P.presta(hecho: si, quietos: true, sitio: s, ahora: hoy) == nil, s + ": no se presta") }
+revisa(P.prestable("airbnb.com") && !P.prestable(""), "un sitio cualquiera, sí")
+// un sí, un toque
+var g1 = x
+revisa(!g1.gastar(nil) && !g1.gastar("") && g1.gastar("pm1") && !g1.gastar("pm1") && g1.gastar("pm2"), "un sí de Juan vale para un toque; el siguiente pide otro")
+revisa(P.sigue(vista("p1"), g1, ahora: hoy).map { var q = $0; return q.gastar("pm1") } == false, "el latido no lo devuelve")
+// después de un préstamo, el agente mira su pestaña antes de tocar
+for p in ["tocar", "escribir", "bajar", "atras", "adjuntar", "tarjeta"] { revisa(P.trasPrestamo(p) == (false, false), p + " tras un préstamo: primero mira") }
+revisa(P.trasPrestamo("leer") == (true, true) && P.trasPrestamo("abrir") == (true, true) && P.trasPrestamo("enlaces") == (true, false), "mirar o abrir, sí")
 for p in ["tarjeta", "adjuntar", "descargar", "bandeja", "otra"] { revisa(P.paso(p, destino: nil, actual: en, x) == .no(P.fraseNoAqui), p + ": en la pestaña de Juan, no") }
 
 if fallos > 0 { print("\n\(fallos) fallo(s)"); exit(1) }

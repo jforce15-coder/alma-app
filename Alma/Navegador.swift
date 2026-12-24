@@ -221,10 +221,10 @@ final class Navegador: NSObject, ObservableObject {
         guard let p = pestanas.dropFirst().first(where: { $0.web === w }) else { return }
         ponerScripts(w, navegar: true, sesion: p.sesionPorDevolver)
     }
-    /// ¿Esta pestaña se puede prestar a Los 4? La que se ve, de navegar, en una página segura de fuera y sin pausa de privacidad.
+    /// ¿Esta pestaña se puede prestar a Los 4? La que se ve, de navegar, en una página segura de fuera que no es un buscador y sin pausa de privacidad.
     func sePresta(_ w: WKWebView) -> Bool {
         w === web && privada == nil && Los4AyudaReglas.disponible(url: w.url?.absoluteString ?? "")
-            && pestanas.dropFirst().contains { $0.web === w && $0.dormida == nil }
+            && PrestamoReglas.prestable(w.url?.host ?? "") && pestanas.dropFirst().contains { $0.web === w && $0.dormida == nil }
     }
 
     /// La página a la vista cambió (al abrir la app o al cambiar de pestaña): el puente, el bloqueo y lo que se ve en la
