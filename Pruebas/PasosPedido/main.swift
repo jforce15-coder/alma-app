@@ -87,6 +87,7 @@ fo.sale(enviado: true, desde: u0, hacia: uB); revisa(fo.enviado && !fo.pagina, "
 fo.sale(enviado: false, desde: uB, hacia: URL(string: U + "/b?q=1#x")!); fo.descarta(); revisa(fo.enviado, "un ancla no la limpia")
 fo.sale(enviado: false, desde: uB, hacia: u0); fo.entra(); revisa(!fo.enviado, "un enlace a otra página, sí")
 fo.sale(enviado: true, desde: u0, hacia: uB); fo.descarta(); revisa(!fo.enviado, "si no entró, sigue la de antes"); fo.entra(); revisa(fo.enviado, "sin saber de dónde salió, cuenta como enviada")
+fo.sale(enviado: false, recarga: true, desde: uB, hacia: uB); fo.entra(); revisa(fo.enviado, "recargar no borra la marca"); fo.sale(enviado: false, desde: uB, hacia: u0); fo.entra(); fo.sale(enviado: false, recarga: true, desde: u0, hacia: u0); fo.entra(); revisa(!fo.enviado, "recargar una página normal no la marca")
 revisa(P.noReintenta(url: u0, sitio: "casaclara.ejemplo") == nil && P.noReintenta(url: URL(string: "https://otro.ejemplo/"), sitio: "casaclara.ejemplo")?.contains("casaclara.ejemplo") == true && P.noReintenta(url: nil, sitio: "casaclara.ejemplo") != nil, "Reintentar, solo en el sitio del pedido")
 var sec = nueva(); sec.pon(vista(["Escribir la contraseña Perro1234", "Guardar"], partes: [["que": "Usar el token abc", "estado": "libre"], ["que": "Pagar con 4111 1111 1111 1111", "estado": "libre"], ["que": "Comprobar", "estado": "libre"]]))
 revisa(sec.faltan == ["Guardar", "Comprobar"], "lo que falta y las partes del plan, sin nada que parezca un secreto")

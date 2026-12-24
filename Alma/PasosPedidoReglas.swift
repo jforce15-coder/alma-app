@@ -172,10 +172,11 @@ enum PasosPedidoReglas {
         private var pendiente: Bool?
         /// La página de ahora, o la que ya viene.
         var enviado: Bool { pagina || pendiente == true }
-        mutating func sale(enviado: Bool, desde: URL?, hacia: URL) {
+        /// Recargar deja la marca como estaba.
+        mutating func sale(enviado: Bool, recarga: Bool = false, desde: URL?, hacia: URL) {
             let sin = { (u: URL) in u.absoluteString.components(separatedBy: "#")[0] }
             if !enviado, hacia.fragment != nil, let d = desde, sin(d) == sin(hacia) { return }   // un ancla no trae página nueva
-            pendiente = enviado
+            pendiente = enviado || (recarga && pagina)
         }
         mutating func entra() { pagina = pendiente ?? true; pendiente = nil }
         mutating func descarta() { pendiente = nil }

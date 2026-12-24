@@ -1232,7 +1232,7 @@ extension Navegador: WKNavigationDelegate {
     private func alSalirHacia(_ a: WKNavigationAction, _ w: WKWebView) {
         guard let u = a.request.url, let s = u.scheme?.lowercased(), s == "http" || s == "https" else { return }
         Bloqueo.shared.aplicar(en: w, hacia: u.host)
-        pestanas.first { $0.web === w }?.formulario.sale(enviado: a.navigationType == .formSubmitted || a.navigationType == .formResubmitted, desde: w.url, hacia: u)
+        pestanas.first { $0.web === w }?.formulario.sale(enviado: [.formSubmitted, .formResubmitted, .backForward].contains(a.navigationType), recarga: a.navigationType == .reload, desde: w.url, hacia: u)
         pestanas.first { $0.web === w }?.envio.sale(metodo: a.request.httpMethod, reenvio: a.navigationType == .formResubmitted, desde: w.url, hacia: u)
     }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
