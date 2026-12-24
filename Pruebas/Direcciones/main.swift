@@ -87,4 +87,11 @@ revisa(!j.contains("=uno") && !j.contains("=dos") && j.contains("\"ok\":true") &
 for i in 0..<(Libreta.tope + 5) { _ = lib.limpia("https://sitio.example/a?token=t\(i)") }
 revisa(lib.completa(c1) == nil && lib.completa(lib.limpia("https://sitio.example/a?token=t9")) == "https://sitio.example/a?token=t9", "solo recuerda las últimas")
 
+// Una llave en lo que sale (LlavesReglas): tapada, esté donde esté. Inventada y por partes.
+let inventada = "sk-" + "proj-Q7rT2mXz9LpW4vNc8KdY1sHb"
+let sale = Direcciones.salida(["texto": "Tu llave: \(inventada)", "elementos": ["1 · \(inventada)", "2 · Copiar"], "fila": ["nota": inventada], "n": 3])
+let js = String(data: try! JSONSerialization.data(withJSONObject: sale), encoding: .utf8)!
+revisa(!js.contains("Q7rT2mXz") && js.contains("llave tapada") && js.contains("2 · Copiar") && (sale["n"] as? Int) == 3, "una llave en lo que sale va tapada; lo demás, igual")
+revisa(!Direcciones.texto("Aviso: \(inventada)").contains("Q7rT2mXz") && Direcciones.texto("Pedido 112-4839201-5537264") == "Pedido 112-4839201-5537264", "en un texto suelto también")
+
 print(fallos == 0 ? "OK: direcciones" : "FALLARON \(fallos)"); exit(fallos == 0 ? 0 : 1)

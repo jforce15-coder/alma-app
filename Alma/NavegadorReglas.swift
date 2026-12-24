@@ -116,8 +116,20 @@ enum NavegadorReglas {
         var codigo = false     // autocomplete one-time-code o un campo de código de verificación (OTP, 2FA, SMS)
         var tarjeta = false    // autocomplete cc-* o un campo de tarjeta / CVV
         var captcha = false    // reCAPTCHA, hCaptcha, Turnstile, Arkose o «verifica que eres humano»
-        var llave = false      // una llave o token nuevo a la vista (sk-…, AIza…): la copia Juan (Hub, Decisión 104)
+        var llave = false      // el valor de una llave a la vista (LlavesReglas): la copia Juan (Hub, Decisión 116)
         var enfocado = false   // el campo sensible tiene el cursor (Juan está escribiendo ahí)
+    }
+    /// Lo que contestó el detector. nil si no contestó o si falló: nunca se toma por «no hay nada privado».
+    static func senales(_ v: Any?) -> Senales? {
+        guard let d = v as? [String: Any] else { return nil }
+        var falta = false
+        let si = { (k: String) -> Bool in
+            if let b = d[k] as? Bool { return b }
+            if let n = d[k] as? NSNumber { return n.boolValue }
+            falta = true; return false
+        }
+        let s = Senales(clave: si("clave"), codigo: si("codigo"), tarjeta: si("tarjeta"), captcha: si("captcha"), llave: si("llave"), enfocado: si("enfocado"))
+        return falta ? nil : s
     }
 
     enum Motivo: String, Equatable {
@@ -164,13 +176,40 @@ enum NavegadorReglas {
 
     /// «Listo» en el aviso: Alma vuelve a ver esa página, aunque el campo siga ahí (ya lleno), hasta que Juan vuelva a poner
     /// el cursor en un campo sensible o la página cambie. Un captcha o una llave a la vista no se liberan con «Listo»: con la
-    /// llave, sigue cuando Juan cierra su cuadro o cambia de página (Hub, Decisión 104).
+    /// llave, sigue cuando Juan cierra su cuadro o cambia de página (Hub, Decisión 116).
     static func pausar(_ s: Senales, liberada: Bool) -> Motivo? {
         guard let m = motivo(s) else { return nil }
         if m == .captcha || m == .llave { return m }
         if liberada && !s.enfocado { return nil }
         return m
     }
+
+    /// El motivo, si las manos contestaron que la página es de Juan.
+    static func motivo(de r: [String: Any]?) -> Motivo? {
+        r?["te_toca"] == nil ? nil : Motivo(rawValue: r?["motivo"] as? String ?? "") ?? .clave
+    }
+
+    /// ¿Se queda el «Listo» de Juan con lo que se ve ahora? Se va si volvió al campo o si apareció una llave que no estaba.
+    static func sigueListo(antes: Senales, ahora: Senales) -> Bool { !ahora.enfocado && (antes.llave || !ahora.llave) }
+
+    /// ¿Se puede fotografiar o leer? Lo dice la página en ese momento; sin respuesta clara del detector, no.
+    static func seVe(_ s: Senales?, liberada: Bool) -> Bool { s.map { pausar($0, liberada: liberada) == nil } ?? false }
+
+    /// En pausa, ¿corre esta orden de un agente? Ninguna, menos dos: la bandeja (es del aparato, no de la página) y salir de la
+    /// página (abrir, atrás), que deja a Los 4 seguir con otra cosa mientras Juan entra. Con una llave a la vista tampoco se
+    /// sale: muchas se enseñan una sola vez. Sale cuando ya no se ve o cuando Juan dijo «Listo» (ya la copió).
+    static func corre(_ accion: String, _ s: Senales, pausa: Motivo?, listo: Bool) -> Bool {
+        switch accion {
+        case "bandeja": return true
+        case "abrir", "atras": return !s.llave || listo
+        default: return pausa == nil
+        }
+    }
+
+    /// Las manos no pudieron preguntarle al detector: «falta» es que todavía no carga (se vuelve a intentar un momento);
+    /// si falló, se dice de una vez. En los dos casos, de la página no sale nada.
+    static let reintentosDetector = 3, esperaDetector: TimeInterval = 0.3
+    static func reintentaDetector(_ r: [String: Any]?, intento: Int) -> Bool { (r?["sin_detector"] as? String) == "falta" && intento < reintentosDetector }
 
     // MARK: - Tarjeta de datos (modo guiado)
 

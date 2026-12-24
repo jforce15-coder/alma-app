@@ -20,7 +20,7 @@ final class TeToca: ObservableObject {
     @Published private(set) var visible = false
     /// La pestaña abierta a pantalla completa desde la ventanita (o desde la notificación).
     @Published private(set) var abierta: SesionesReglas.Rol?
-    /// La foto viva de la pestaña para la ventanita (se renueva cada 2 s mientras se ve).
+    /// La foto viva de la pestaña para la ventanita (se renueva cada 2 s mientras se ve). nil en una pantalla de Juan: sale un dibujo.
     @Published private(set) var miniatura: UIImage?
 
     /// La pantalla de Los 4 abierta: ahí ya sale «Te toca a ti» en la tarjeta (SesionesVista lo pone).
@@ -150,10 +150,10 @@ final class TeToca: ObservableObject {
     // MARK: - La foto de la ventanita
 
     private func fotografiar() {
-        guard visible, let a = aviso, let rol = SesionesReglas.Rol(rawValue: a.rol), let tab = SesionesAgentes.shared.pestanas[rol],
-              tab.web.window != nil, !tab.enBlanco else { return }
+        guard visible, let a = aviso, let rol = SesionesReglas.Rol(rawValue: a.rol), let tab = SesionesAgentes.shared.pestanas[rol] else { return }
+        // Una pantalla de Juan (una llave, una contraseña, un pago) no se fotografía: sale el dibujo.
         let c = WKSnapshotConfiguration(); c.snapshotWidth = 480
-        tab.web.takeSnapshot(with: c) { [weak self] img, _ in if let img { self?.miniatura = img } }
+        tab.fotoDeAhora(c) { [weak self] img in if self?.aviso?.rol == a.rol { self?.miniatura = img } }
     }
 
     // MARK: - En segundo plano
@@ -356,7 +356,7 @@ struct CapaTeToca: View {
                 if let img = t.miniatura {
                     Image(uiImage: img).resizable().aspectRatio(contentMode: .fill)
                 } else {
-                    Image(systemName: "safari").font(.system(size: 28, weight: .light)).foregroundStyle(rol.color)
+                    Image(systemName: a.que.privada ? "hand.raised" : "safari").font(.system(size: 28, weight: .light)).foregroundStyle(rol.color)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

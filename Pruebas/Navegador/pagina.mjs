@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DELICADO } from '../Manos/delicado.mjs';
+import { LLAVES, CASOS } from '../Llaves/llaves.mjs';
 
 const require = createRequire(import.meta.url);
 let pw; try { pw = require('playwright'); } catch { pw = require('/opt/node22/lib/node_modules/playwright'); }
@@ -22,7 +23,7 @@ const crudo = (archivo, nombre) => {
   const a = s.indexOf('\n', i) + 1, b = s.indexOf('\n"""#', a);
   return s.slice(a, b);
 };
-const PRIVADA = crudo('Navegador.swift', 'static let jsPrivada'), MANOS = DELICADO + crudo('ManosAlma.swift', 'static let script');
+const PRIVADA = LLAVES + crudo('Navegador.swift', 'static let jsDetector'), MANOS = DELICADO + crudo('ManosAlma.swift', 'static let script');
 const VIGIA = crudo('LecturaPagina.swift', 'static let jsVigia');
 const capturas = process.argv[2];
 if (capturas) mkdirSync(capturas, { recursive: true });
@@ -281,6 +282,93 @@ const motivo = p => p.evaluate(() => window.__almaPrivada().motivo);
   const sinAnio = await manos(anios, 'tarjetas', { filtro: 'de nov' });
   revisa(sinAnio.cuantas === 5, 'sin año pedido, contar sigue viendo todas las «de nov» (5)');
   await anios.close();
+}
+
+// ── La pausa de llaves: los mismos casos de Pruebas/Llaves, en la página ──
+const h = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+const hexa = '9f8e7d6c5b4a3921' + '0f1e2d3c4b5a6978', forma = CASOS.si[0].texto.split(': ')[1];
+const oculta = async (p, cmds = ['leer', 'texto', 'estado', 'enlaces', 'formularios', 'tocar', 'escribir']) => {
+  for (const c of cmds) { const r = await manos(p, c, { id: '1', texto: 'x', para: '' }); if (r.te_toca !== true || r.motivo !== 'llave' || Object.keys(r).length > 2) return c; }
+  return '';
+};
+{
+  const p = await abrir('<pre id="t"></pre>');
+  const mira = t => p.evaluate(t => { document.getElementById('t').textContent = t; return window.__almaPrivada().llave; }, t);
+  for (const c of CASOS.si) revisa(await mira(c.texto) === true, 'llave a la vista, pausa: ' + c.que);
+  for (const c of CASOS.no) revisa(await mira(c.texto) === false, 'no pausa: ' + c.que);
+  await p.close();
+}
+for (const [que, cuerpo] of [
+  ['en un campo, con su etiqueta', '<label>API key <input readonly value="' + hexa + '"></label>'],
+  ['en un campo, con la palabra al lado', '<div><span>Client secret</span><div><input readonly value="' + hexa + '"></div></div>'],
+  ['en un campo, por su forma y sin etiqueta', '<input readonly value="' + forma + '">'],
+  ['en un cuadro de texto', '<p>Token de acceso</p><textarea readonly>' + hexa + '</textarea>'],
+  ['en un código', '<p>Tu llave</p><code>' + hexa + '</code>'],
+  ['en un código partido en pedazos', '<p>Tu llave</p><code>' + forma.match(/.{1,9}/g).map(x => '<span>' + x + '</span>').join('') + '</code>'],
+  ['detrás de un botón de copiar', '<div>API key<button data-clipboard-text="' + hexa + '">Copiar</button></div>'],
+  ['detrás de un botón de copiar, por su forma', '<button data-copy="' + forma + '">Copiar</button>'],
+  ['en un clipboard-copy', '<div>Token <clipboard-copy value="' + hexa + '">Copiar</clipboard-copy></div>'],
+  ['más abajo en la página', '<h1>Ajustes</h1><div style="height:4000px"></div><label>API key <input readonly value="' + hexa + '"></label>'],
+  ['después de mucho texto', '<p>' + 'Una frase larga de ayuda. '.repeat(2000) + '</p><p>API key ' + hexa + '</p>'],
+  ['en un marco del mismo sitio', '<iframe style="width:300px;height:120px" srcdoc="<p>API key</p><code>' + hexa + '</code>"></iframe>'],
+]) {
+  const p = await abrir('<h1>Panel</h1>' + cuerpo); await p.waitForTimeout(60);
+  const falla = await oculta(p);
+  revisa(await motivo(p) === 'llave' && falla === '', 'una llave ' + que + ': pausa y ninguna orden la lee' + (falla ? ' (' + falla + ')' : ''));
+  await p.close();
+}
+{ // Un componente (shadow DOM), una llave que aparece después y una que se escribe
+  const p = await abrir('<h1>Panel</h1><div id="c"></div><p id="n">nada</p><label>API key <input id="i"></label>');
+  revisa(await motivo(p) === '', 'el panel sin llave no pausa');
+  await p.evaluate(t => { document.getElementById('c').attachShadow({ mode: 'open' }).innerHTML = '<p>API key</p><code>' + t + '</code>'; }, hexa);
+  revisa(await motivo(p) === 'llave', 'dentro de un componente: pausa');
+  await p.evaluate(() => { document.getElementById('c').shadowRoot.innerHTML = ''; window.__avisos.length = 0; document.getElementById('n').firstChild.data = 'cambia'; });
+  await p.waitForTimeout(500);
+  await p.evaluate(t => { document.getElementById('n').firstChild.data = 'Token: ' + t; }, hexa);
+  await p.waitForTimeout(600);
+  revisa(await p.evaluate(() => window.__avisos.some(a => a.llave === true)), 'el texto cambia y aparece una llave: avisa solo');
+  revisa(!JSON.stringify(await p.evaluate(() => window.__avisos)).includes(hexa.slice(0, 8)), 'el aviso solo dice sí o no, nunca el valor');
+  await p.close();
+}
+{ // «Listo» no deja leer una llave; sin detector o con él fallando, nada se lee y se dice por qué
+  const p = await abrir('<h1>Panel</h1><p>API key ' + hexa + '</p>');
+  revisa((await manos(p, 'leer', { libre: true })).te_toca === true, 'con «Listo», una llave a la vista sigue sin leerse');
+  await p.close();
+  const q = await abrir('<h1>Mi cuenta</h1><p>Saldo 1234</p><a href="#">Ver</a>');
+  const sola = (cmd, a = {}) => q.evaluate(([codigo, cmd, a]) => JSON.parse((0, eval)(codigo + '\n;window.__almaManos(' + JSON.stringify(cmd) + ', ' + JSON.stringify(a) + ');')), [MANOS, cmd, a]);
+  revisa((await sola('leer')).ok !== false, 'con el detector, una página normal se lee');
+  for (const [que, pon, dice] of [
+    ['todavía sin detector', () => { window.__d = window.__almaPrivada; delete window.__almaPrivada; }, 'falta'],
+    ['con el detector fallando', () => { window.__almaPrivada = () => { throw new Error('x'); }; }, 'fallo'],
+    ['con el detector contestando nada', () => { window.__almaPrivada = () => null; }, 'fallo'],
+    ['con el detector contestando raro', () => { window.__almaPrivada = () => ({}); }, 'fallo'],
+  ]) {
+    await q.evaluate(pon);
+    let ok = true;
+    for (const c of ['leer', 'texto', 'estado', 'tocar', 'escribir', 'enlaces']) { const r = await sola(c, { id: '1', texto: 'x' }); if (r.sin_detector !== dice || r.ok !== false || !r.error || JSON.stringify(r).includes('1234') || r.te_toca) { ok = false; console.log(c, r); } }
+    revisa(ok, que + ': ninguna orden lee ni toca, y dice por qué');
+  }
+  await q.evaluate(() => { window.__almaPrivada = window.__d; });
+  revisa((await sola('leer')).sin_detector === undefined, 'el detector vuelve: la página se lee otra vez');
+  await q.close();
+}
+for (const [que, cuerpo] of [
+  ['tienda', '<h1>Cafetera</h1><p>SKU B0CX23V2ZK-GT-2026-NEGRO-1L</p><p>Q 499.00</p><button data-key="' + hexa + '">Agregar</button><a href="https://tienda.example/p/' + hexa + '?token=' + hexa + '">Ver más</a>'],
+  ['factura', '<h1>Factura</h1><p>Folio fiscal 3F2B8C1E-7A4D-4E9B-9C1F-5D6E7F8A9B0C</p><p>Clave de unidad H87</p><p>Sello digital</p><p>' + 'Zt5Wq8+Rn2Lx7/Vb4Mc9'.repeat(4) + '==</p><p>Total Q 1,240.00</p>'],
+  ['artículo sobre API', '<h1>Cómo crear una API key</h1><p>Un token es un secreto. Guarda tu clave.</p><pre>export API_KEY=sk-' + 'your-api-key-goes-here</pre><pre>Authorization: Bearer YOUR_API_KEY_GOES_HERE_2026</pre>'],
+  ['resultados de búsqueda', '<input name="q" value="cómo crear una api key de prueba en 2026"><h3><a href="https://docs.example/api-keys/' + hexa + '">API keys: guía</a></h3><p>docs.example › api-keys › crear-una-api-key-paso-a-paso-2026</p>'],
+  ['pedidos', '<h1>Mis pedidos</h1><p>Pedido 112-4839201-5537264</p><p>Pedido ' + hexa + '</p><button data-value="' + hexa + '">Rastrear</button>'],
+]) {
+  const p = await abrir(cuerpo);
+  const r = await manos(p, 'leer');
+  revisa(await motivo(p) === '' && !r.te_toca && Array.isArray(r.elementos), 'página normal, no pausa y se lee: ' + que);
+  await p.close();
+}
+{ // Rápido también en una página muy larga
+  const p = await abrir('<main>' + Array.from({ length: 6000 }, (_, i) => '<div><a href="#">Token ' + i + '</a> <span>Texto del renglón número ' + i + ' con clave y algo más</span></div>').join('') + '</main>');
+  const ms = await p.evaluate(() => { window.__almaPrivada(); const t = performance.now(); for (let i = 0; i < 5; i++) window.__almaPrivada(); return (performance.now() - t) / 5; });
+  revisa(ms < 60, 'una página de 18,000 piezas se revisa en ' + ms.toFixed(0) + ' ms');
+  await p.close();
 }
 
 await navegador.close(); servidor.close();

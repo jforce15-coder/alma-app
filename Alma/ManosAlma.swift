@@ -37,7 +37,8 @@ final class ManosAlma {
     var ficha: String {
         guard let nav, UIApplication.shared.applicationState == .active else { return "" }
         if nav.enInicio { return "NAVEGADOR DE ALMA: está en el inicio, sin página abierta. Si Juan te pide abrir o buscar algo en una página, usa abrir." }
-        let donde = nav.titulo.isEmpty ? nav.direccion : "«" + nav.titulo + "» (" + nav.direccion + ")"
+        let ve = nav.dondeVe
+        let donde = ve.titulo.isEmpty ? ve.direccion : "«" + ve.titulo + "» (" + ve.direccion + ")"
         let limpia = Direcciones.texto(donde)
         let ahora: String = nav.privada.map { " AHORA: " + $0.paraAlma } ?? ""
         let manos = "NAVEGADOR DE ALMA: Juan tiene abierta " + limpia + ". Tus manos (leer_pagina, senalar, tocar, escribir, bajar, abrir, mostrar_dato) trabajan ahí. "
@@ -75,7 +76,13 @@ final class ManosAlma {
         }
         // Pausa de privacidad: con una contraseña, un código, una tarjeta o un captcha a la vista, nada lee ni actúa.
         if let m = nav.privada { fin(ManosAlma.teToca(m), false); return }
-        if nombre == "abrir" { abrir(ManosAlma.texto(p["url"]), fin); return }
+        if nombre == "abrir" {
+            // Cambiar de página puede perder una llave que se enseña una sola vez: se le pregunta a la página en el momento.
+            nav.siDejaSalir { sale in
+                if sale { self.abrir(ManosAlma.texto(p["url"]), fin) } else { fin(ManosAlma.teToca(.llave), false) }
+            }
+            return
+        }
         guard !nav.enInicio else {
             fin(ManosAlma.json(["sin_pagina": true, "motivo": "El navegador de Alma está en el inicio, sin página abierta. Usa abrir con la dirección o con lo que hay que buscar."]), false); return
         }
@@ -152,6 +159,9 @@ final class ManosAlma {
     private func mostrarDato(_ p: [String: Any], _ fin: @escaping (String, Bool) -> Void) {
         let etiqueta = ManosAlma.texto(p["etiqueta"]).trimmingCharacters(in: .whitespacesAndNewlines)
         let valor = ManosAlma.texto(p["valor"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        if LlavesReglas.hay(etiqueta + ": " + valor) {
+            fin(ManosAlma.json(["rechazado": true, "motivo": "Parece una llave: no va en la tarjeta. Que Juan la copie de la página."]), false); return
+        }
         if let no = TarjetaDatos.shared.mostrar(etiqueta: etiqueta.isEmpty ? "Dato" : etiqueta, valor: valor) {
             fin(ManosAlma.json(["rechazado": true, "motivo": no]), false); return
         }
@@ -195,9 +205,12 @@ final class ManosAlma {
             if case .tope(let porque) = lista { o["nota_pagina"] = "La página no terminó de estar lista (" + porque + ")." }
             guard let self else { return }
             self.js("estado", [:]) { e in
-                let web = self.nav?.web
-                let url = (e?["url"] as? String) ?? web?.url?.absoluteString ?? ""
-                let titulo = (e?["titulo"] as? String) ?? web?.title ?? ""
+                // Lo que siguió es de Juan: de esa pantalla no sale ni el título.
+                if let m = self.nav?.privada ?? NavegadorReglas.motivo(de: e) {
+                    fin(ManosAlma.teToca(m), false); return
+                }
+                let url = (e?["url"] as? String) ?? self.nav?.web.url?.absoluteString ?? ""
+                let titulo = e?["titulo"] as? String ?? ""
                 let aviso = e?["aviso"] as? String ?? ""
                 var cambio: [String] = []
                 if let u0 = antes["url"] as? String, u0 != url { cambio.append("La página cambió a «" + titulo + "» (" + url + ").") }
@@ -236,8 +249,14 @@ final class ManosAlma {
             var o: [String: Any] = ["ok": true, "que": "Abrí la página en el navegador de Alma.",
                                     "ahora": ["titulo": web?.title ?? "", "url": web?.url?.absoluteString ?? ""]]
             if case .tope(let porque) = lista { o["nota"] = "No terminó de cargar (" + porque + "); espera un momento antes de leer_pagina." }
-            if let m = self.nav?.privada { o["te_toca"] = true; o["motivo"] = m.rawValue; o["instruccion"] = m.paraAlma; fin(ManosAlma.json(o), false); return }
+            let teToca: (NavegadorReglas.Motivo) -> Void = { m in
+                o["ahora"] = ["url": self.nav?.sitio ?? ""]; o["te_toca"] = true; o["motivo"] = m.rawValue; o["instruccion"] = m.paraAlma
+                fin(ManosAlma.json(o), false)
+            }
+            if let m = self.nav?.privada { teToca(m); return }
             self.js("leer", ["para": ""]) { r in
+                if let m = NavegadorReglas.motivo(de: r) { teToca(m); return }
+                if r?["sin_detector"] != nil { o["ahora"] = ["url": self.nav?.sitio ?? ""]; o["nota_lectura"] = r?["error"] }
                 if let r, r["te_toca"] == nil, r["error"] == nil {
                     let x = (r["texto"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                     if !x.isEmpty { o["resumen"] = String(x.prefix(700)) + (x.count > 700 ? "…" : "") }
@@ -250,7 +269,7 @@ final class ManosAlma {
     }
 
     /// Corre el JS de las manos en la página (su propio mundo) y devuelve lo que contestó.
-    func js(_ cmd: String, _ args: [String: Any], _ fin: @escaping ([String: Any]?) -> Void) {
+    func js(_ cmd: String, _ args: [String: Any], intento: Int = 0, _ fin: @escaping ([String: Any]?) -> Void) {
         var args = args; args["libre"] = nav?.privadaLiberada ?? false   // «Listo» en «Te toca a ti» (solo esa página)
         guard let web = nav?.web, let d = try? JSONSerialization.data(withJSONObject: args), let a = String(data: d, encoding: .utf8) else { fin(nil); return }
         let codigo = ManosAlma.prologo + ManosAlma.script + "\n;window.__almaManos('" + cmd + "', " + a + ");"
@@ -258,6 +277,10 @@ final class ManosAlma {
             var o: [String: Any]?
             if case .success(let v) = r, let s = v as? String, let d = s.data(using: .utf8) {
                 o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
+            }
+            if NavegadorReglas.reintentaDetector(o, intento: intento) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + NavegadorReglas.esperaDetector) { self.js(cmd, args, intento: intento + 1, fin) }
+                return
             }
             fin(o)
         }
@@ -852,16 +875,19 @@ final class ManosAlma {
   function buscar(id) { var e = ids.get(String(id).replace(/[^0-9]/g, '')); return e && e.isConnected ? e : null; }
   function olvidar() { ids.forEach(function (e, id) { if (!e.isConnected) ids.delete(id); }); }
   /* Pausa de privacidad: el detector (Navegador.jsPrivada) corre en este mismo mundo. */
-  /* Con «Listo» (libre) la página se puede leer aunque el campo siga ahí, salvo que tenga el cursor o sea un captcha. */
+  /* Con «Listo» (libre) la página se puede leer aunque el campo siga ahí, salvo que tenga el cursor o sea un captcha o una llave. */
+  /* Sin la respuesta del detector no se lee ni se toca nada: «falta», todavía no cargó (la app vuelve a intentar); «fallo», se dice. */
   var libre = false;
   function privada() {
-    try {
-      var p = window.__almaPrivada && window.__almaPrivada();
-      if (!p || !p.motivo) return null;
-      if (libre && p.motivo !== 'captcha' && !p.enfocado) return null;
-      return { te_toca: true, motivo: p.motivo };
-    } catch (x) { return null; }
+    var hay = typeof window.__almaPrivada === 'function', p = null;
+    try { p = hay ? window.__almaPrivada() : null; } catch (x) {}
+    if (!p || typeof p.motivo !== 'string') return { ok: false, sin_detector: hay ? 'fallo' : 'falta',
+      error: 'No pude comprobar si esta página muestra algo privado, así que no la leí ni la toqué. Prueba otra vez en un momento o sigue con otra página.' };
+    if (!p.motivo || (libre && p.motivo !== 'captcha' && p.motivo !== 'llave' && !p.enfocado)) return null;
+    return { te_toca: true, motivo: p.motivo };
   }
+  /* Lo único que corre sin preguntarle al detector: no saca nada de la página ni la cambia. */
+  var SIN_PREGUNTAR = /^(medir|bajar|limpiar)$/;
   /* Tarjetas que se tocan enteras sin ser enlace ni botón (un div con el clic de React): se ven por su cursor de mano. */
   var clicPorEstilo = new WeakSet();
   function tarjetas(todas) {
@@ -1020,7 +1046,6 @@ final class ManosAlma {
   }
 
   function leer(para, conMedida) {
-    var pv = privada(); if (pv) return pv;
     limpiarSenal(); olvidar();
     var palabras = llano(para).split(/[^a-z0-9ñ]+/).filter(function (w) { return w.length > 2; });
     var importa = function (l) { var x = llano(l); for (var i = 0; i < palabras.length; i++) if (x.indexOf(palabras[i]) >= 0) return true; return false; };
@@ -1073,7 +1098,6 @@ final class ManosAlma {
   document.addEventListener('pointerdown', function (ev) { if (senal && (!suyo || ev.composedPath().indexOf(suyo) >= 0)) limpiarSenal(); }, true);
   /* ya: teToca la dejó a la vista. */
   function senalar(id, texto, ya) {
-    var pv = privada(); if (pv) return pv;
     limpiarSenal();
     var e = buscar(id); if (!e) return { error: 'No encuentro ese elemento. Vuelve a leer la página (leer_pagina).' };
     var quieto = reducido();
@@ -1185,7 +1209,6 @@ final class ManosAlma {
   function sinSi(e) { return agente ? teToca(e) : { ok: false, error: 'Hay más de un botón así y no se sabe cuál es el que Juan quiere: señálaselo (senalar) y que lo toque él.' }; }
   /* Una dirección delicada en la pestaña prestada: si la página tiene su enlace, ese es el que toca Juan. */
   function dejar(u) {
-    var pv = privada(); if (pv) return pv;
     var a = lista('a[href]').filter(function (x) { return x.href === u; })[0];
     return a ? teToca(a) : { te_toca: true, motivo: 'boton' };
   }
@@ -1219,7 +1242,6 @@ final class ManosAlma {
   }
   /* sello: el de la pregunta que Juan contestó con un sí. ya: lo comprobó `ir` en esta misma pasada. */
   function tocar(id, sello, ya) {
-    var pv = privada(); if (pv) return pv;
     var e = buscar(id); if (!e) return { error: 'No encuentro ese elemento. Vuelve a leer la página (leer_pagina).' };
     /* Una lista nativa no se toca (abriría el selector del aparato): se elige con escribir, por el texto de la opción. */
     if (e.tagName === 'SELECT') return { ok: false, lista: true, error: 'Es una lista: no se toca. Elige con escribir, con este número y el texto de la opción. Opciones: ' + opciones(e, 220) };
@@ -1246,7 +1268,6 @@ final class ManosAlma {
   }
 
   function escribir(id, texto, enter) {
-    var pv = privada(); if (pv) return pv;
     var e = buscar(id); if (!e) return { error: 'No encuentro ese elemento. Vuelve a leer la página (leer_pagina).' };
     texto = String(texto == null ? '' : texto);
     editados.add(e);
@@ -1326,7 +1347,6 @@ final class ManosAlma {
 
   /* ── Macro (Macro.swift): los enlaces de la página, tocar por su texto y leer el texto. Solo lee: nada que compre o envíe. ── */
   function enlaces(filtro) {
-    var pv = privada(); if (pv) return pv;
     var f = llano(filtro), out = [], v = {};
     function suma(h) { try { h = new URL(h, location.href).href; } catch (x) { return; } if (/^https?:/.test(h) && !v[h] && (!f || llano(h).indexOf(f) >= 0)) { v[h] = 1; out.push(h); } }
     document.querySelectorAll('a[href]').forEach(function (a) { suma(a.getAttribute('href')); });
@@ -1337,7 +1357,6 @@ final class ManosAlma {
     return { ok: true, enlaces: out.slice(0, 400), url: location.href };
   }
   function tocarTexto(texto) {
-    var pv = privada(); if (pv) return pv;
     var q = llano(texto).trim(); if (!q) return { error: 'Falta el texto de lo que hay que tocar.' };
     var mejor = null, largo = 1e9;
     Array.prototype.slice.call(document.querySelectorAll(SEL + ',[aria-expanded]')).concat(tarjetas()).forEach(function (e) {
@@ -1386,12 +1405,10 @@ final class ManosAlma {
     return ultima >= 0 && todas.length - 1 - ultima >= 2;
   }
   function contarTarjetas(filtro) {
-    var pv = privada(); if (pv) return pv;
     var l = tarjetasDe(filtro);
     return { ok: true, cuantas: l.length, muestra: l.slice(0, 3).map(function (e) { return limpio(e.innerText || '', 90); }), url: location.href };
   }
   function tocarTarjeta(filtro, n) {
-    var pv = privada(); if (pv) return pv;
     var l = tarjetasDe(filtro); n = Number(n) || 0;
     if (n >= l.length) { try { var tt = tarjetas(true), u = tt[tt.length - 1]; if (u) u.scrollIntoView({ block: 'end' }); window.scrollTo(0, document.documentElement.scrollHeight); } catch (x) {} return { ok: false, falta: true, hay: l.length }; }
     var e = l[n];
@@ -1436,7 +1453,6 @@ final class ManosAlma {
     try { sc.scrollTop = 0; } catch (x) {} try { window.scrollTo(0, 0); } catch (x) {}
   }
   function tocarNueva(filtro, hechas, desdeArriba, anio) {
-    var pv = privada(); if (pv) return pv;
     if (desdeArriba) { arribaDelTodo(); return { ok: false, falta: true, movio: true, arriba: true }; }
     var ya = {}; (Array.isArray(hechas) ? hechas : []).forEach(function (k) { k = String(k); ya[k] = (ya[k] || 0) + 1; });
     var todas = tarjetas(true), l = tarjetasDe(filtro, anio, todas), cuenta = {}, nuevas = [];
@@ -1454,7 +1470,6 @@ final class ManosAlma {
     return { ok: true, texto: t, clave: nuevas[0].k, quedan: nuevas.length - 1, hay: l.length };
   }
   function textoPagina() {
-    var pv = privada(); if (pv) return pv;
     var t = String(document.body ? document.body.innerText || '' : '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
     return { ok: true, url: location.href, titulo: document.title, texto: t.slice(0, 6000) };
   }
@@ -1463,7 +1478,6 @@ final class ManosAlma {
      o los suelta en una zona de soltar. Los File los arma la app antes en este mismo mundo (window.__almaAdjuntos); nunca se
      abre el selector de archivos ni se lee nada del aparato desde la página. */
   function adjuntar(id) {
-    var pv = privada(); if (pv) return pv;
     var fs = Array.isArray(window.__almaAdjuntos) ? window.__almaAdjuntos : [];
     window.__almaAdjuntos = [];
     if (!fs.length) return { error: 'No llegaron los archivos de la bandeja.' };
@@ -1553,7 +1567,6 @@ final class ManosAlma {
     return hay;
   }
   function tabla(a) {
-    var pv = privada(); if (pv) return pv;
     if (!(a && a.conservar)) limpiarSenal();   /* conservar: el círculo que ya marcó lo dicho a medias */
     olvidar();
     var filas = [], vistos = new Set();
@@ -1583,7 +1596,6 @@ final class ManosAlma {
      mismo lugar. Si no, stale_target y la voz vuelve a leer la tabla. Lo que compra, paga, envía o borra nunca se toca;
      lo que cambia la cuenta, solo con el sí a esa misma pregunta (a.confirmado es lo que se preguntó, entero). */
   function ir(a) {
-    var pv = privada(); if (pv) return pv;
     var e = buscar(a.id);
     if (!e) return { stale_target: true, motivo: 'ya no está en la página' };
     if (rol(e) !== a.rol || tapar(etiqueta(e)) !== a.nombre) return { stale_target: true, motivo: 'cambió' };
@@ -1607,6 +1619,7 @@ final class ManosAlma {
     libre = a.libre === true;
     agente = a.agente === true; prestada = a.prestada === true;
     try {
+      if (!SIN_PREGUNTAR.test(cmd)) { var pv = privada(); if (pv) return res(pv); }   /* la única puerta: ninguna orden la salta */
       if (cmd === 'leer') return res(leer(a.para, a.medir === true));
       if (cmd === 'medir') return res(medir());
       if (cmd === 'senalar') return res(senalar(a.id, a.texto));

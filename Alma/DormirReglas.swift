@@ -119,7 +119,7 @@ enum DormirReglas {
   }
   window.__almaDormir = function (tope) {
     tocados = tocados.filter(function (r) { var e = r.deref(); if (e && e.isConnected) return true; seguro = true; return false; });
-    var o = { escrito: seguro || tocados.some(function (r) { return lleno(r.deref()); }), privada: !!(window.__almaPrivada && __almaPrivada().motivo), grande: false, sesion: '' };
+    var o = { escrito: seguro || tocados.some(function (r) { return lleno(r.deref()); }), privada: !window.__almaPrivada || __almaPrivada().motivo !== '', grande: false, sesion: '' };
     try {
       var l = []; for (var i = 0; i < sessionStorage.length; i++) { var k = sessionStorage.key(i); l.push([k, sessionStorage.getItem(k)]); }
       if (l.length) { var s = JSON.stringify([location.origin, l]); if (s.length > tope) o.grande = true; else o.sesion = s; }

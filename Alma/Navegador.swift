@@ -249,11 +249,9 @@ final class Navegador: NSObject, ObservableObject {
         progreso = web.estimatedProgress; cargando = web.isLoading; desencoger(); mirarTope(web.scrollView)
         revisarPrivada(); revisarBorde()
         let w = web
-        w.evaluateJavaScript("window.__almaPrivada ? __almaPrivada() : null", in: nil, in: .defaultClient) { [weak self] r in
-            guard let self, self.web === w, case .success(let v) = r, let d = v as? [String: Any] else { return }
-            let si = { (k: String) in (d[k] as? Bool) ?? ((d[k] as? NSNumber)?.boolValue ?? false) }
-            self.senales = NavegadorReglas.Senales(clave: si("clave"), codigo: si("codigo"), tarjeta: si("tarjeta"), captcha: si("captcha"), llave: si("llave"), enfocado: si("enfocado"))
-            self.revisarPrivada()
+        Navegador.preguntar(w) { [weak self] s in
+            guard let self, self.web === w, let s else { return }
+            self.vio(s)
         }
         observaciones = [
             web.observe(\.url, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.direccion = self?.direccionDe(w) ?? ""; self?.campo = nil; self?.revisarPrivada() } },
@@ -531,11 +529,12 @@ final class Navegador: NSObject, ObservableObject {
     /// La miniatura de una pestaña (chica, solo en memoria). Con la pausa de privacidad a la vista no hay foto.
     private func fotografiar(_ p: Pestana, _ w: WKWebView) {
         guard privada == nil, w.bounds.width > 0, w.url != nil else { if privada != nil { fotos[p.id] = nil }; return }
+        let libre = privadaLiberada
         let c = WKSnapshotConfiguration()
         c.snapshotWidth = NSNumber(value: Double(min(w.bounds.width, 360)))
         let id = p.id
-        w.takeSnapshot(with: c) { [weak self] img, _ in
-            guard let self, let img, self.pestanas.contains(where: { $0.id == id }) else { return }
+        Navegador.foto(w, c, liberada: libre) { [weak self] img in
+            guard let self, self.pestanas.contains(where: { $0.id == id }) else { return }
             self.fotos[id] = img
         }
     }
@@ -658,7 +657,7 @@ final class Navegador: NSObject, ObservableObject {
         guard privada == nil else { fin(nil); return }
         let c = WKSnapshotConfiguration()
         c.snapshotWidth = NSNumber(value: Double(min(web.bounds.width, 430)))
-        web.takeSnapshot(with: c) { img, _ in
+        Navegador.foto(web, c, liberada: privadaLiberada) { img in
             guard let img, let d = img.jpegData(compressionQuality: 0.7) else { fin(nil); return }
             fin("data:image/jpeg;base64," + d.base64EncodedString())
         }
@@ -1027,10 +1026,8 @@ extension Navegador: WKScriptMessageHandler {
         guard m.webView === web else { return }   // solo la pestaña a la vista
         if m.name == "almaOcultar", m.frameInfo.isMainFrame, let d = m.body as? [String: Any] { alOcultar(d); return }
         if m.name == "almaPrivada", let d = m.body as? [String: Any] {
-            let si = { (k: String) in (d[k] as? Bool) ?? ((d[k] as? NSNumber)?.boolValue ?? false) }
-            senales = NavegadorReglas.Senales(clave: si("clave"), codigo: si("codigo"), tarjeta: si("tarjeta"), captcha: si("captcha"), llave: si("llave"), enfocado: si("enfocado"))
-            if senales.enfocado { liberada = nil }   // volvió al campo: otra vez es solo de Juan
-            revisarPrivada(); return
+            if let s = NavegadorReglas.senales(d) { vio(s) }
+            return
         }
         if m.name == "almaToque", let d = m.body as? [String: Any] { Macro.shared.vioToque(d); return }
         guard m.name == "almaCampo", let d = m.body as? [String: Any] else { return }
@@ -1053,6 +1050,49 @@ extension Navegador {
     /// Juan tocó «Listo» en esta página (las manos pueden leerla aunque el campo, ya lleno, siga a la vista).
     var privadaLiberada: Bool { liberada != nil && liberada == direccion }
 
+    /// Lo que dice el detector de esta página. Si Juan volvió al campo o apareció una llave nueva, su «Listo» ya no vale.
+    private func vio(_ s: NavegadorReglas.Senales) {
+        if !NavegadorReglas.sigueListo(antes: senales, ahora: s) { liberada = nil }
+        senales = s; revisarPrivada()
+    }
+    /// Dónde está Juan, para contárselo a Alma: con la pausa, solo el sitio.
+    var dondeVe: (titulo: String, direccion: String) { privada == nil ? (titulo, direccion) : ("", sitio) }
+
+    /// Una llave que Juan todavía no dijo que copió.
+    var llaveALaVista: Bool { senales.llave && !privadaLiberada }
+    /// ¿Puede un agente cambiar esta página por otra? Con una llave a la vista, no (NavegadorReglas.corre).
+    func siDejaSalir(_ fin: @escaping (Bool) -> Void) {
+        guard !enInicio else { fin(true); return }
+        let w = web
+        Navegador.preguntar(w) { [weak self] s in
+            guard let self, self.web === w else { fin(false); return }
+            if let s { self.vio(s) }
+            fin(NavegadorReglas.corre("abrir", self.senales, pausa: self.privada, listo: self.privadaLiberada))
+        }
+    }
+
+    /// Le pregunta al detector en este momento (lo pone si la página todavía no lo tiene). nil: no contestó o falló.
+    static func preguntar(_ w: WKWebView, _ fin: @escaping (NavegadorReglas.Senales?) -> Void) {
+        var listo = false
+        let una: (NavegadorReglas.Senales?) -> Void = { s in if !listo { listo = true; fin(s) } }
+        w.evaluateJavaScript(jsPrivada + "\n;(function(){try{return window.__almaPrivada()}catch(x){return null}})()", in: nil, in: .defaultClient) { r in
+            if case .success(let v) = r { una(NavegadorReglas.senales(v)) } else { una(nil) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { una(nil) }   // una página trabada no contesta nunca
+    }
+    /// La única foto de una página en la app: la que va a Alma y las miniaturas. La página dice justo antes y justo después si
+    /// tiene algo privado; si lo tiene, si no contesta o si tarda, no hay foto (NavegadorReglas.seVe).
+    static func foto(_ w: WKWebView, _ c: WKSnapshotConfiguration, liberada: Bool = false, _ fin: @escaping (UIImage?) -> Void) {
+        var antes: NavegadorReglas.Senales?, img: UIImage?, listo = false
+        let una: (UIImage?) -> Void = { i in if !listo { listo = true; fin(i) } }
+        preguntar(w) { antes = $0 }
+        w.takeSnapshot(with: c) { i, _ in
+            img = i
+            preguntar(w) { s in una(NavegadorReglas.seVe(antes, liberada: liberada) && NavegadorReglas.seVe(s, liberada: liberada) ? img : nil) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { una(nil) }
+    }
+
     /// Se recalcula con cada aviso del detector y al cambiar de página (el «Listo» vale solo para la página donde se tocó).
     func revisarPrivada() {
         if let l = liberada, l != direccion { liberada = nil }
@@ -1062,18 +1102,18 @@ extension Navegador {
 
     /// El detector de privacidad (mundo de la app, WKContentWorld.defaultClient). Mira solo lo que está en pantalla o tiene
     /// el cursor: un campo de contraseña, de código (one-time-code, OTP, 2FA), de tarjeta o un captcha («no soy un robot»,
-    /// reCAPTCHA, hCaptcha, Turnstile, Arkose, PerimeterX, DataDome). Nunca lee un valor. __almaPrivada() lo dice al momento
+    /// reCAPTCHA, hCaptcha, Turnstile, Arkose, PerimeterX, DataDome), y una llave en cualquier parte de la página (LlavesReglas:
+    /// texto, campos, botones de copiar, marcos del mismo sitio). Solo dice sí o no, nunca un valor. __almaPrivada() lo dice al momento
     /// (lo usan las manos antes de leer o actuar) y __almaPrivadaVigilar() avisa a la app cada vez que cambia.
     /// Probado en un navegador de verdad: Pruebas/Navegador/pagina.mjs.
-    static let jsPrivada = #"""
+    static let jsPrivada = LlavesReglas.js + jsDetector
+    static let jsDetector = #"""
 (function(){
   if (window.__almaPrivada) return;
   var CODIGO = /(one.?time|\botp\b|2fa|mfa|verification.?code|verify.?code|c[oó]digo de verificaci[oó]n|c[oó]digo de acceso|c[oó]digo enviado|c[oó]digo sms|sms.?code|security.?code|totp|passcode|authenticator)/i;
   var TARJETA = /(card.?number|cardnumber|cc-?num|cc-?csc|cc-?exp|\bcvv\b|\bcvc\b|\bcsc\b|n[uú]mero de (la )?tarjeta|c[oó]digo de seguridad|fecha de vencimiento)/i;
   var CAPTCHA_SRC = /(recaptcha|hcaptcha|challenges\.cloudflare\.com|turnstile|arkoselabs|funcaptcha|captcha-delivery|px-cloud|px-captcha|geo\.captcha)/i;
   var PAGO_SRC = /(js\.stripe\.com|stripe\.network|braintreegateway|adyen|checkoutshopper|secure\.checkout|paypal\.com\/.*(card|checkout)|mercadopago|recurly|chargify)/i;
-  /* El VALOR de una llave o token (la misma de CUATRO_LLAVE_RE_ del Hub, sin el JWT; Decisión 104): solo dice sí o no. */
-  var LLAVE = /\b(sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|xox[abprs]-[A-Za-z0-9-]{20,})/;
   var HUMANO = /(verify (that )?you are (a )?human|are you a robot|i'?m not a robot|not a robot|no soy un robot|verifica(r)? que (eres|sos) (un )?humano|confirma que (eres|sos) (un )?humano|demuestra que eres humano|press (and|&) hold|mant[eé]n presionado)/i;
   function vis(e) {
     var r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false;
@@ -1105,16 +1145,52 @@ extension Navegador {
   var CAJAS = '.g-recaptcha,.h-captcha,.cf-turnstile,#px-captcha,#challenge-form,#challenge-stage,[data-sitekey]';
   function caja(c) { return c.getAttribute('data-size') !== 'invisible' && !c.closest('.grecaptcha-badge'); }
   function cajita(e) { return e.tagName === 'INPUT' && e.maxLength === 1 && e.type !== 'hidden'; }
+  /* Una llave no siempre es texto suelto: va en un campo, detrás de un botón de copiar, en un marco o en un componente. */
+  var COPIAR = '[data-clipboard-text],[data-clipboard],[data-copy],[data-copy-text],[data-copy-value],[data-value],[data-secret],[data-token],[data-key],[data-api-key],clipboard-copy,button,[role=button],a[title],a[aria-label]';
+  var DE_COPIAR = ['data-clipboard-text', 'data-clipboard', 'data-copy', 'data-copy-text', 'data-copy-value', 'data-value', 'data-secret', 'data-token', 'data-key', 'data-api-key', 'value', 'title', 'aria-label'];
+  /* Se dibuja, aunque haya que bajar para verlo. */
+  function pintado(e) { var r = e.getBoundingClientRect(); return r.width >= 2 && r.height >= 2 && getComputedStyle(e).visibility !== 'hidden'; }
+  function cerca(e) {
+    var s = '';
+    for (var p = e.parentElement, i = 0; p && i < 4; p = p.parentElement, i++) { var x = p.innerText || p.textContent || ''; if (x.length > 200) break; s = x; }
+    return s;
+  }
+  function llaveEn(e, v) {
+    if (!__almaLlaves.quiza(v)) return false;
+    return __almaLlaves.hay(v) || __almaLlaves.hay((cerca(e) + ' ' + pista(e)).slice(-100) + ' ' + v);
+  }
+  /* «data-key» y «data-value» también son números de la propia página: ahí solo cuenta una llave con su forma. */
+  function llaveEnBoton(e) { return DE_COPIAR.some(function (a) { var v = e.getAttribute(a); return !!v && (a === 'data-key' || a === 'data-value' ? __almaLlaves.hay(v) : llaveEn(e, v)); }); }
+  function llaveEnRaiz(d) {
+    var es = function (e) { return pintado(e) && llaveEn(e, e.value); };
+    if (d !== document) {
+      var t = d.body ? d.body.innerText : Array.prototype.map.call(d.children || [], function (x) { return x.innerText || ''; }).join('\n');
+      if (__almaLlaves.hay(String(t || '').slice(0, 200000))) return true;
+    }
+    return Array.prototype.some.call(d.querySelectorAll('input,textarea'), es)
+      || Array.prototype.some.call(d.querySelectorAll(COPIAR), function (e) { return llaveEnBoton(e) && pintado(e); });
+  }
+  /* La página, sus marcos del mismo sitio a la vista y sus componentes abiertos (shadow DOM). */
+  function raices() {
+    var l = [document];
+    for (var i = 0; i < l.length && l.length < 40; i++) {
+      Array.prototype.forEach.call(l[i].querySelectorAll('*'), function (e) {
+        if (e.shadowRoot) l.push(e.shadowRoot);
+        else if (e.tagName === 'IFRAME' || e.tagName === 'FRAME') { var d = null; try { d = e.contentDocument; } catch (x) {} if (d && d.body && pintado(e)) l.push(d); }
+      });
+    }
+    return l;
+  }
   /* ¿Hay algo privado dentro de `raiz`, se vea o no? La misma lista del detector, para lo que se quiere ocultar (OcultarReglas). */
   window.__almaPrivadaEn = function (raiz) {
     function todos(s) { var l = Array.prototype.slice.call(raiz.querySelectorAll(s)); if (raiz.matches(s)) l.push(raiz); return l; }
     var campos = todos('input,textarea');
-    if (campos.some(function (e) { return tipo(e) || LLAVE.test(e.value || ''); })) return true;
+    if (campos.some(function (e) { return tipo(e) || llaveEn(e, e.value); }) || todos(COPIAR).some(llaveEnBoton)) return true;
     if (campos.some(cajita) && Array.prototype.filter.call(document.querySelectorAll('input'), cajita).length >= 4) return true;
     if (todos('iframe').some(marco) || todos(CAJAS).some(caja)) return true;
-    var t = '', n, w = document.createTreeWalker(raiz, 5, { acceptNode: function (x) { return x.nodeType === 1 && /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(x.tagName) ? 2 : 1; } });
-    while (t.length < 20000 && (n = w.nextNode())) if (n.nodeType === 3 && n.data.trim()) t += n.data + ' ';
-    return LLAVE.test(t) || HUMANO.test(t.slice(0, 3000));
+    var t = '', junto = '', n, w = document.createTreeWalker(raiz, 5, { acceptNode: function (x) { return x.nodeType === 1 && /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(x.tagName) ? 2 : 1; } });
+    while (t.length < 20000 && (n = w.nextNode())) if (n.nodeType === 3 && n.data.trim()) { t += n.data + ' '; junto += n.data; }
+    return __almaLlaves.hay(t) || __almaLlaves.hay(junto) || HUMANO.test(t.slice(0, 3000));
   };
   function estado() {
     var o = { clave: false, codigo: false, tarjeta: false, captcha: false, llave: false, enfocado: false };
@@ -1122,7 +1198,6 @@ extension Navegador {
     var campos = document.querySelectorAll('input,textarea');
     for (var i = 0; i < campos.length; i++) {
       var e = campos[i], t = tipo(e), foco = e === act;
-      if (!o.llave && vis(e) && LLAVE.test(e.value || '')) o.llave = true;   // una llave nueva en un campo (solo el sí/no)
       if (!t && e.tagName === 'INPUT' && e.maxLength === 1 && vis(e)) cajitas++;   // el código en cajitas de una cifra
       if (!t || !(foco || vis(e))) continue;
       o[t] = true; if (foco) o.enfocado = true;
@@ -1132,11 +1207,9 @@ extension Navegador {
     for (var j = 0; j < marcos.length; j++) { var m = marco(marcos[j]); if (m && vis(marcos[j])) o[m] = true; }
     var cajas = document.querySelectorAll(CAJAS);
     for (var k = 0; k < cajas.length; k++) if (caja(cajas[k]) && vis(cajas[k])) o.captcha = true;
-    if (!o.llave && document.body && LLAVE.test(String(document.body.innerText || '').slice(0, 20000))) o.llave = true;
-    if (!o.captcha) {
-      var b = document.body ? String(document.body.innerText || '').slice(0, 3000) : '';
-      if (HUMANO.test(document.title + ' ' + b)) o.captcha = true;
-    }
+    var b = document.body ? String(document.body.innerText || '') : '';
+    o.llave = __almaLlaves.hay(b.slice(0, 400000)) || __almaLlaves.hay(document.title) || raices().some(llaveEnRaiz);
+    if (!o.captcha && HUMANO.test(document.title + ' ' + b.slice(0, 3000))) o.captcha = true;
     return o;
   }
   window.__almaPrivada = function () {
@@ -1157,9 +1230,10 @@ extension Navegador {
     function luego() { if (!reloj) reloj = setTimeout(avisar, 250); }
     document.addEventListener('focusin', luego, true);
     document.addEventListener('focusout', luego, true);
+    document.addEventListener('input', luego, true);
     addEventListener('scroll', luego, true);
     addEventListener('resize', luego);
-    try { new MutationObserver(luego).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['type', 'style', 'class', 'hidden', 'src'] }); } catch (x) {}
+    try { new MutationObserver(luego).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['type', 'style', 'class', 'hidden', 'src'] }); } catch (x) {}
     setInterval(avisar, 2000);
     avisar();
   };
