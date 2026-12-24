@@ -12,7 +12,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   abre:
-    runs-on: xcode-27
+    # Las Mac con chip Intel: las de chip Apple casi nunca están libres (24-dic-2026: cuatro turnos seguidos sin ninguna).
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
