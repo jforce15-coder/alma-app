@@ -301,7 +301,7 @@ final class Navegador: NSObject, ObservableObject {
             preparar(w, navegar: i > 0, sesion: p.dormida?.sesion); p.web = w; p.sesionPorDevolver = p.dormida?.sesion
         }
         ponerPrevia(en: w, TransicionReglas.previa(yaPinto: p.pendiente == nil && p.dormida == nil, deslizando: ArrastrePestanas.shared.activo,
-                                                   conMiniatura: fotos[p.id] != nil, laAbrioLaPagina: laAbrioLaPagina), miniatura: fotos[p.id])
+                                                   conMiniatura: fotos[p.id] != nil, laAbrioLaPagina: laAbrioLaPagina, desdeInicio: actual == 0), miniatura: fotos[p.id])
         web = w; actual = i
         if i > 0 { ultimaDeNavegar = p.id; UserDefaults.standard.set(i, forKey: Navegador.claveUltima) }
         if let deja, deja.dormida != nil, let v = deja.web, !v.isLoading { deja.web = nil; soltar(v) }   // no llegó a abrir: vuelve a quedar dormida

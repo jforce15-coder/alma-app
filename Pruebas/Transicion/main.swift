@@ -73,6 +73,8 @@ do {
 do {
     revisa(T.previa(yaPinto: true, deslizando: true, conMiniatura: true) == nil, "una pestaña que ya tiene su página no lleva nada encima")
     revisa(T.previa(yaPinto: false, deslizando: false, conMiniatura: false) == .anterior, "vista nueva: sigue la página anterior, nunca en blanco")
+    revisa(T.previa(yaPinto: false, deslizando: false, conMiniatura: false, desdeInicio: true) == nil, "«Navegación» abre en el acto: la foto del inicio no se queda encima")
+    revisa(T.previa(yaPinto: false, deslizando: false, conMiniatura: true, desdeInicio: true) == .suya, "y con miniatura, la suya")
     revisa(T.previa(yaPinto: false, deslizando: false, conMiniatura: true) == .suya, "la que despierta enseña su miniatura")
     revisa(T.previa(yaPinto: false, deslizando: true, conMiniatura: false) == .tarjeta && T.previa(yaPinto: false, deslizando: true, conMiniatura: true) == .suya,
            "al deslizar se queda la tarjeta que entró: la página anterior no reaparece")
