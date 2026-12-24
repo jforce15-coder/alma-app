@@ -1455,6 +1455,9 @@ jobs:
           /tmp/navegadorisla
           grep -q 'if conAbajo { BarraNavegador(' Alma/ContentView.swift && grep -q 'var barraVisible: Bool { !limpio && !navega' Alma/ContentView.swift && grep -q 'var conPestanita: Bool { !limpio && !navega' Alma/ContentView.swift && ! grep -qE 'BotonLos4|BotonMacro\(recetas: macro.recetas, ensenar' Alma/ContentView.swift \
             || { echo "::error file=Alma/ContentView.swift::En el navegador nada flota encima de la página: los controles van en BarraNavegador y en el panel de la isla."; exit 1; }
+          # El botón Inicio (Juan, 24-dic-2026: «siempre un botón para regresar a la pantalla de inicio»): uno solo, a la izquierda.
+          grep -A2 'private var botones: some View {' Alma/NavegadorIsla.swift | grep -q 'BotonInicio(accion: alInicio)' && [ "$(grep -c 'Button(action: alInicio)' Alma/NavegadorIsla.swift)" = 1 ] && grep -q 'alInicio: { cerrarNavegador() }' Alma/ContentView.swift && grep -q 'BotonInicio(flota: true) { cerrarNavegador() }' Alma/ContentView.swift && ! grep -rq 'BotonCerrar' Alma \
+            || { echo "::error file=Alma/BotonInicio.swift::La casita (BotonInicio) es la única forma de volver al inicio: la primera de la barra del navegador (también encogida) y arriba a la izquierda en una página propia. No la quites ni la cambies por una ✕."; exit 1; }
           # Dos puertas, una sola lógica (Juan, 24-dic-2026): el cuadro de abajo no depende de tocar la isla, y su lugar se reserva.
           grep -q 'if conAbajo && !isla.abajo { Color.clear.frame(height: altoAbajo) }' Alma/ContentView.swift && [ "$(grep -c 'CampoNavegador(tono:' Alma/NavegadorIsla.swift)" = 2 ] && [ "$(grep -c 'TextField(' Alma/NavegadorIsla.swift)" = 1 ] && grep -q 'Button { isla.escribirAbajo(nav) }' Alma/NavegadorIsla.swift \
             || { echo "::error file=Alma/NavegadorIsla.swift::El cuadro de abajo y el panel de la isla usan el mismo CampoNavegador y las mismas OpcionesNavegador, y la barra tiene su propio espacio debajo de la página."; exit 1; }
@@ -3182,6 +3185,9 @@ jobs:
           # Responderle a Alma por Siri (Juan, 10-dic-2026): el intent de mensaje en el Info.plist y el permiso de Siri con el que se firma.
           [ "$(/usr/libexec/PlistBuddy -c 'Print :INIntentsSupported:0' "$APP/Info.plist")" = "INSendMessageIntent" ] \
             || { echo "::error::El Info.plist de Alma no trae INIntentsSupported INSendMessageIntent (la respuesta por Siri)."; exit 1; }
+          # Las frases de ejemplo de Siri en español: sin ellas Apple escribe «ITMS-90626: Invalid Siri Support» en cada subida.
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :IntentPhrases:0:IntentName' "$APP/es.lproj/AppIntentVocabulary.plist")" = "INSendMessageIntent" ] \
+            || { echo "::error::Alma.app no trae es.lproj/AppIntentVocabulary.plist con las frases de INSendMessageIntent (aviso ITMS-90626 de Apple)."; exit 1; }
           [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.siri' Alma/Alma.entitlements)" = "true" ] \
             || { echo "::error::Alma/Alma.entitlements no trae com.apple.developer.siri (la respuesta por Siri)."; exit 1; }
           # El mismo arreglo de la subida (ver abajo), para probarlo en cada PR.

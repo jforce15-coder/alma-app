@@ -208,7 +208,7 @@ struct PanelIslaNavegador<Macros: View>: View {
                 ShareLink(item: u) { RotuloAccion(texto: "Compartir", simbolo: "square.and.arrow.up", bajo: deLado) }.buttonStyle(.plain)
             } else { accion("Compartir", "square.and.arrow.up", activa: false) {} }
             macros()
-            accion("Salir", "rectangle.portrait.and.arrow.right") { isla.cerrar(); salir() }
+            accion("Inicio", BotonInicio.simbolo) { isla.cerrar(); salir() }
                 .accessibilityHint("Vuelve al inicio. Tus pestañas quedan abiertas.")
         }
         .overlay(alignment: .top) { Rectangle().fill(ColorPanel.borde.opacity(0.6)).frame(height: 0.5) }
@@ -399,6 +399,8 @@ struct BarraNavegador: View {
     /// La zona segura de abajo: parte de ella cuenta para tocar la línea encogida.
     let abajo: CGFloat
     let deLado: Bool
+    /// La casita: siempre a la izquierda, con la barra entera o encogida.
+    let alInicio: () -> Void
     let alTrabajar: () -> Void
 
     private typealias R = NavegadorIslaReglas
@@ -482,6 +484,7 @@ struct BarraNavegador: View {
 
     private var botones: some View {
         HStack(spacing: 0) {
+            BotonInicio(accion: alInicio)
             Button { nav.atras() } label: { Image(systemName: "chevron.left").font(.system(size: 19, weight: .medium)).frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .buttonStyle(.plain).disabled(!nav.puedeAtras).opacity(nav.puedeAtras ? 1 : 0.35)
                 .accessibilityLabel("Regresar")
@@ -511,11 +514,20 @@ struct BarraNavegador: View {
                 Text(nav.sitio).lineLimit(1).truncationMode(.middle)
             }
             .font(.system(size: 12, weight: .semibold))
-            .frame(maxWidth: ancho * 0.78)
+            .frame(maxWidth: ancho * 0.66)
             .frame(maxWidth: .infinity).frame(height: CGFloat(R.altoLinea(abajo: Double(abajo))))
             .padding(.bottom, abajo).contentShape(Rectangle()).padding(.bottom, -abajo)   // se toca también en la franja de abajo
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Mostrar los botones de abajo. Estás en " + nav.sitio + (nav.segura ? "" : ". Página no segura"))
+        // La casita no se va con la barra encogida: el mismo lado, en el alto de la línea.
+        .overlay(alignment: .leading) {
+            Button(action: alInicio) {
+                Image(systemName: BotonInicio.simbolo).font(.system(size: 14, weight: .semibold))
+                    .frame(width: 58, height: CGFloat(R.altoLinea(abajo: Double(abajo))))
+                    .padding(.bottom, abajo).contentShape(Rectangle()).padding(.bottom, -abajo)
+            }
+            .buttonStyle(.plain).accessibilityLabel(BotonInicio.nombre)
+        }
     }
 }

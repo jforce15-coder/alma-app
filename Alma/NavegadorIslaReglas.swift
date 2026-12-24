@@ -220,12 +220,12 @@ enum NavegadorIslaReglas {
     static func anchoBarra(ancho: Double) -> Double { min(ancho, enRenglon(ancho: ancho) ? Medida.renglonAncho : Medida.abajoAncho) }
     static func anchoCuadro(ancho: Double) -> Double {
         let fila = anchoBarra(ancho: ancho) - 2 * Medida.lados
-        return enRenglon(ancho: ancho) ? max(0, fila - 2 * Medida.tocar - anchoVoz(ancho: ancho) - 3 * Medida.hueco) : fila
+        return enRenglon(ancho: ancho) ? max(0, fila - 3 * Medida.tocar - anchoVoz(ancho: ancho) - 3 * Medida.hueco) : fila
     }
-    /// La píldora de la voz: lo que queda entre los dos botones, sin pasar de su ancho.
+    /// La píldora de la voz: lo que queda entre los tres botones (Inicio y regresar van juntos), sin pasar de su ancho.
     static func anchoVoz(ancho: Double) -> Double {
         if enRenglon(ancho: ancho) { return Medida.vozRenglon }
         let fila = min(ancho, Medida.abajoAncho) - 2 * Medida.lados
-        return max(0, min(Medida.vozAncho, fila - 2 * Medida.tocar - 2 * Medida.hueco))
+        return max(0, min(Medida.vozAncho, fila - 3 * Medida.tocar - 2 * Medida.hueco))
     }
 }
