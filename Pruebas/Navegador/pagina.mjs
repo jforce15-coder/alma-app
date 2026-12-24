@@ -11,6 +11,7 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DELICADO } from '../Manos/delicado.mjs';
 
 const require = createRequire(import.meta.url);
 let pw; try { pw = require('playwright'); } catch { pw = require('/opt/node22/lib/node_modules/playwright'); }
@@ -21,7 +22,7 @@ const crudo = (archivo, nombre) => {
   const a = s.indexOf('\n', i) + 1, b = s.indexOf('\n"""#', a);
   return s.slice(a, b);
 };
-const PRIVADA = crudo('Navegador.swift', 'static let jsPrivada'), MANOS = crudo('ManosAlma.swift', 'static let script');
+const PRIVADA = crudo('Navegador.swift', 'static let jsPrivada'), MANOS = DELICADO + crudo('ManosAlma.swift', 'static let script');
 const VIGIA = crudo('LecturaPagina.swift', 'static let jsVigia');
 const capturas = process.argv[2];
 if (capturas) mkdirSync(capturas, { recursive: true });

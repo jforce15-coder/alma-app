@@ -41,6 +41,17 @@ do {
     revisa(T.Que.clave.conListo && T.Que.captcha.conListo && T.Que.safari.conListo && !T.Que.permiso.conListo && !T.Que.pago.conListo, "«Listo, sigue» en las pantallas privadas y en la espera del Safari")
 }
 
+// Un botón que toca Juan con su dedo
+do {
+    var b = nav("trabajando"); b.boton = "Eliminar · Ana"
+    let a = T.aviso(b)
+    revisa(a?.que == .boton && a?.frase == "Navegador · Eliminar · Ana" && a?.ayuda.contains("Eliminar · Ana") == true && a?.ayuda.contains("Los agentes no lo tocan") == true, "dice cuál es el botón y que lo toca él")
+    revisa(T.Que.boton.conListo, "sigue solo o con «Listo, sigue»")
+    var c = b; c.boton = "Eliminar · Luz"; revisa(T.aviso(c)?.clave != a?.clave, "otro botón es otro aviso")
+    b.boton = ""; revisa(T.aviso(b)?.frase == "Navegador · Toca tú el botón en airbnb.com", "sin saber cuál, dice el sitio")
+    b.estado = "libre"; revisa(T.aviso(b) == nil, "con el agente descansando no avisa")
+}
+
 // Uno a la vez: lo más urgente primero
 do {
     let busc = T.Agente(rol: "buscador", nombre: "Buscador", estado: "trabajando", sitio: "google.com", pausa: "clave")

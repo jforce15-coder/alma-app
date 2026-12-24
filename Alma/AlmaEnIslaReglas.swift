@@ -12,11 +12,13 @@ import Foundation
 /// · escucha: la llamada con su pantalla abajo (minimizada) o el modo conferencia. La roca chiquita junto a la isla de la
 ///   cámara (iPhone) o dentro de la isla propia (iPad), con un pulso leve. Del tamaño de la isla.
 /// · acompaña: leyendo una página. Crece poco hacia los lados, con la roca y una línea (el título de la página).
+/// · navega: en el navegador (toda página de fuera). La roca y el candado a los lados de la cámara, sin llegar a la hora ni a
+///   la batería; la frase crece hacia abajo (iPhone) o va adentro (iPad y acostado). Tocarla abre el campo (NavegadorIsla).
 /// Siempre de una línea (el alto de la isla). La roca nunca encima de la isla de la cámara. Sin isla de verdad (iPhone con
 /// muesca o acostado, iPad en ventana), la Isla simulada (Hub Decisión 069: isla(), libre, arriba al centro; la barrita en
 /// reposo la pinta IslaSimuladaVista). Lógica pura: la prueba Pruebas/AlmaEnIsla.
 enum AlmaEnIslaReglas {
-    enum Modo: String { case escucha, acompana }
+    enum Modo: String { case escucha, acompana, navega }
 
     /// Dónde vive la isla: el iPhone con isla (la de la cámara) o el iPad (una isla propia al centro de la barra de estado).
     /// simulada: la pinta Alma (no es la Dynamic Island de verdad: Hub Decisión 069); libre: la simulada arriba al centro,
@@ -63,6 +65,16 @@ enum AlmaEnIslaReglas {
         static let ipadAcompana: CGFloat = 240
         /// La letra de la línea (11 pt, seminegrita), la misma de la página.
         static let letra: CGFloat = 11
+    }
+    /// El navegador (navega). Con isla de verdad mide lo mismo que escuchando: a sus lados quedan la hora y la batería.
+    enum Navega {
+        /// Lo que baja la frase debajo de la cámara, y su esquina.
+        static let frase: CGFloat = 32, radio: CGFloat = 26
+        /// De una línea (iPad, acostado): en reposo y con la frase; el candado.
+        static let ancha: CGFloat = 250, conFrase: CGFloat = 300, candado: CGFloat = 18
+        /// Sin lugar junto a la hora (muesca, botón de inicio): una tira debajo, que la página respeta (bandaNavega).
+        static let tira: CGFloat = 28, tiraAncho: CGFloat = 210, rocaTira: CGFloat = 18, aire: CGFloat = 4
+        static let tocar: CGFloat = 44
     }
 
     /// La misma regla que AlmaIslaReglas.aparato: iPhone con isla (vertical, zona segura de arriba de 51 a 70 pt) o iPad
@@ -174,8 +186,9 @@ enum AlmaEnIslaReglas {
     /// de Spacio AM (la Cocina, Los 4…) son la app, no el navegador: sin llamada, su roca de siempre (propia).
     /// chat: una pantalla de chat de Spacio AM (paginaChat): Alma vive en la isla y no tapa el encabezado (Juan, 17-dic-2026:
     /// «en pantallas como esta, me gustaría que Alma viviera en el Island Bar para que no interrumpiera con la pantalla»).
-    static func modo(enInicio: Bool, propia: Bool, conferencia: Bool, llamada: Bool, pantallaLlamada: Bool, chat: Bool = false) -> Modo? {
+    static func modo(enInicio: Bool, propia: Bool, conferencia: Bool, llamada: Bool, pantallaLlamada: Bool, chat: Bool = false, navega: Bool = false) -> Modo? {
         if enInicio { return nil }
+        if navega { return .navega }   // también con la llamada abajo: el campo, las pestañas y salir siguen a la mano
         if conferencia || (llamada && !pantallaLlamada) { return .escucha }
         return propia && !chat ? nil : .acompana
     }
@@ -194,6 +207,7 @@ enum AlmaEnIslaReglas {
     /// texto: lo que mide la línea (pt); con escucha no cuenta.
     static func forma(_ m: Modo, _ ap: Aparato, texto: CGFloat) -> Forma {
         let I = ap.isla
+        if m == .navega { return formaNavega(ap, frase: false) }
         if ap.libre {
             // sin cámara en medio (la simulada libre: AlmaIslaReglas.forma, rama virtual): la roca a la izquierda y lo de Alma
             // a su derecha; escucha, del tamaño de la isla; acompaña crece poco
@@ -234,6 +248,71 @@ enum AlmaEnIslaReglas {
         return (x, max(0, f.rect.maxX - Tam.aire - x))
     }
 
+    // ── navega: la isla del navegador
+
+    /// ¿Va en una tira debajo de la hora? Con muesca la cámara tapa el centro; con botón de inicio, ahí está la hora.
+    static func enTira(_ ap: Aparato) -> Bool { ap.libre && ap.arriba >= 18 }
+    /// ¿La frase va adentro, en la misma línea? Solo con isla de verdad sale hacia abajo.
+    static func fraseAdentro(_ ap: Aparato) -> Bool { ap.ipad || ap.libre }
+
+    static func formaNavega(_ ap: Aparato, frase: Bool) -> Forma {
+        let I = ap.isla, tope = ap.ancho - 2 * margen
+        if enTira(ap) {
+            let w = min(tope, Navega.tiraAncho)
+            // con muesca sale de ella (una sola forma negra); sin muesca, suelta debajo de la hora
+            let y = ap.muesca ? 0 : ap.arriba, h = (ap.muesca ? ap.arriba : 0) + Navega.tira
+            return Forma(rect: CGRect(x: (ap.ancho - w) / 2, y: y, width: w, height: h), radio: Navega.tira / 2)
+        }
+        if fraseAdentro(ap) {
+            let lugar = ap.libre ? tope : max(Ipad.min, min(tope, 2 * (ap.ancho / 2 - Ipad.izq) - 10))
+            let w = min(lugar, frase ? Navega.conFrase : Navega.ancha)
+            return Forma(rect: CGRect(x: (ap.ancho - w) / 2, y: I.minY, width: w, height: I.height), radio: I.height / 2)
+        }
+        let w = I.width + 2 * min((tope - I.width) / 2, Tam.escucha)
+        return Forma(rect: CGRect(x: (ap.ancho - w) / 2, y: I.minY, width: w, height: I.height + (frase ? Navega.frase : 0)),
+                     radio: frase ? Navega.radio : I.height / 2)
+    }
+
+    /// La línea de la roca y del candado: la de la cámara, o la tira.
+    private static func lineaNavega(_ f: Forma, _ ap: Aparato) -> CGFloat { enTira(ap) ? f.rect.maxY - Navega.tira / 2 : ap.isla.midY }
+    static func rocaNavega(_ f: Forma, _ ap: Aparato) -> Roca {
+        let d = enTira(ap) ? Navega.rocaTira : ap.ipad || ap.libre ? Tam.rocaIpad : Tam.rocaIphone
+        let cx = fraseAdentro(ap) ? f.rect.minX + Tam.aire + d / 2 : ap.isla.minX - pegado - d / 2
+        return Roca(centro: CGPoint(x: cx, y: lineaNavega(f, ap)), diametro: d)
+    }
+    /// El candado, a la derecha y en la misma línea.
+    static func candadoNavega(_ f: Forma, _ ap: Aparato) -> CGPoint {
+        CGPoint(x: fraseAdentro(ap) ? f.rect.maxX - Tam.aire - Navega.candado / 2 : ap.isla.maxX + pegado + Navega.candado / 2, y: lineaNavega(f, ap))
+    }
+    /// Dónde va lo que dice: entre la roca y el candado o, con isla de verdad, debajo de la cámara.
+    static func textoNavega(_ f: Forma, _ ap: Aparato) -> CGRect {
+        guard fraseAdentro(ap) else {
+            return CGRect(x: f.rect.minX + aire, y: ap.isla.maxY, width: max(0, f.rect.width - 2 * aire), height: max(0, f.rect.maxY - ap.isla.maxY))
+        }
+        let r = rocaNavega(f, ap), x0 = r.centro.x + r.diametro / 2 + 6, x1 = candadoNavega(f, ap).x - Navega.candado / 2 - 4
+        let alto = enTira(ap) ? Navega.tira : f.rect.height
+        return CGRect(x: x0, y: f.rect.maxY - alto, width: max(0, x1 - x0), height: alto)
+    }
+    /// Lo que la página baja para no quedar debajo de la isla del navegador en reposo, ni de donde se toca.
+    static func bandaNavega(_ ap: Aparato) -> CGFloat {
+        guard fraseAdentro(ap) else { return 0 }
+        let ocupa = enTira(ap) ? formaNavega(ap, frase: false).rect.maxY - ap.arriba + Navega.aire : 0
+        return max(ocupa, Navega.tocar - ap.arriba)
+    }
+    /// Donde se toca: 44 de alto o más, sin quitarle toques a la página en reposo.
+    static func toqueNavega(_ f: Forma, _ ap: Aparato) -> CGRect {
+        let abajo = fraseAdentro(ap) ? ap.arriba + bandaNavega(ap) : f.rect.maxY
+        let y = max(0, min(f.rect.minY, abajo - Navega.tocar))
+        return CGRect(x: f.rect.minX, y: y, width: f.rect.width, height: abajo - y)
+    }
+    /// El navegador siempre tiene su isla, también si no se sabe cuál es la del aparato: una tira debajo de la hora.
+    static func siempre(_ ap: Aparato?, ancho: CGFloat, arriba: CGFloat) -> Aparato {
+        if let ap { return ap }
+        let a = max(18, arriba)
+        return Aparato(ipad: false, ancho: ancho, arriba: a, isla: CGRect(x: (ancho - Simulada.iphone.width) / 2, y: 0, width: Simulada.iphone.width, height: a),
+                       simulada: true, libre: true)
+    }
+
     /// ¿Cabe entera, en la forma de acompaña de este aparato, una línea que mide `texto` puntos con la letra de la isla? Lo
     /// que Alma dice por su cuenta (no el título de una página) se escribe para que quepa: nunca cortado con «…».
     static func cabe(texto: CGFloat, _ ap: Aparato) -> Bool {
@@ -257,7 +336,8 @@ enum AlmaEnIslaReglas {
 
     /// Para VoiceOver: qué es y qué hace tocarla.
     static func etiqueta(_ m: Modo, linea: String) -> String {
-        (m == .escucha ? "Alma te escucha" : "Alma está contigo: " + linea) + ". Toca para traerla"
+        if m == .navega { return "Alma. Pide, busca o navega." + (linea.isEmpty ? "" : " Estás en " + linea) }
+        return (m == .escucha ? "Alma te escucha" : "Alma está contigo: " + linea) + ". Toca para traerla"
     }
 
     /// Lo que hacen los toques en la isla: los mismos de la roca del navegador (1: el inicio o la llamada · 2: el chat ·

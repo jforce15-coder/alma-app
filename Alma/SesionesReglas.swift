@@ -188,10 +188,12 @@ enum SesionesReglas {
     /// Nunca valores de campos, cookies ni contraseñas, aunque vinieran en la respuesta.
     static func salida(_ r: [String: Any], pausa: String?, sitio: String) -> [String: Any] {
         if let m = pausa ?? (r["te_toca"] != nil ? (r["motivo"] as? String ?? "clave") : nil) {
-            return ["te_toca": ["motivo": ["clave", "codigo", "tarjeta", "captcha", "pago", "acceso", "llave"].contains(m) ? m : "clave", "sitio": sitio]]
+            var t = ["motivo": ["clave", "codigo", "tarjeta", "captcha", "pago", "acceso", "llave", "boton"].contains(m) ? m : "clave", "sitio": sitio]
+            if m == "boton", let q = r["que"] as? String, !q.isEmpty { t["que"] = String(q.prefix(120)) }   // un botón que toca Juan: cuál es
+            return ["te_toca": t]
         }
         var o: [String: Any] = [:]
-        let permitidas: Set<String> = ["ok", "titulo", "url", "texto", "elementos", "cambio", "error", "necesita_permiso", "que", "archivo", "archivos", "enlaces"]
+        let permitidas: Set<String> = ["ok", "titulo", "url", "texto", "elementos", "cambio", "error", "necesita_permiso", "que", "fila", "archivo", "archivos", "enlaces"]
         for (k, v) in r where permitidas.contains(k) { o[k] = v }
         // Un «no» sin motivo no sirve a nadie (Juan, 13-dic-2026: «hay una pestaña abierta y no está haciendo nada»): si algo
         // tapa el elemento, sale qué lo tapa y su número; cualquier otro «no» mudo dice al menos que no hubo motivo.

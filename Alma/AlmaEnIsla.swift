@@ -6,6 +6,7 @@ import UIKit
 /// que la isla del Hub); aquí solo se pinta y se cuentan los toques.
 ///   · escucha: la roca junto a la cámara y un punto coral que late (con la voz, un poco más); del tamaño de la isla.
 ///   · acompaña: la roca y una línea (el título de la página o «Leyendo contigo»); crece poco hacia los lados.
+///   · navega: en el navegador, la roca y el candado; dice una frase y se va (NavegadorIsla). Tocarla abre el campo.
 /// Tocarla hace lo mismo que tocar la roca del navegador (1: la llamada o el inicio, Alma grande · 2: el chat · 3: captura).
 /// Solo la píldora recibe toques: la página de abajo sigue igual. Con «reducir movimiento», sin viaje ni latido.
 struct AlmaEnIslaVista: View {
@@ -16,6 +17,9 @@ struct AlmaEnIslaVista: View {
     var nivel: CGFloat? = nil
     /// Sobre la Cámara (Moments v3, T6; MomentsConsejo.swift) Alma solo dice su línea: la isla no recibe toques.
     var soloDice = false
+    /// navega: lo que dice ahora (vacío: nada), si la página es segura y si Alma escucha (la llamada abajo o la conferencia).
+    struct Navegando: Equatable { var frase = ""; var segura = true; var escucha = false }
+    var navegando = Navegando()
     let alToques: (Int) -> Void
     @ObservedObject private var voz = VozNativa.shared
     @Environment(\.accessibilityReduceMotion) private var quieto
@@ -31,12 +35,59 @@ struct AlmaEnIslaVista: View {
         return (linea as NSString).size(withAttributes: [.font: letra]).width
     }
 
-    var body: some View {
+    @ViewBuilder var body: some View { if modo == .navega { navega } else { deSiempre } }
+
+    /// La isla del navegador: la misma píldora y la misma roca, con el candado al otro lado.
+    private var navega: some View {
+        let dice = !navegando.frase.isEmpty
+        let f = AlmaEnIslaReglas.formaNavega(ap, frase: dice), r = AlmaEnIslaReglas.rocaNavega(f, ap)
+        let c = AlmaEnIslaReglas.candadoNavega(f, ap), t = AlmaEnIslaReglas.textoNavega(f, ap), adentro = AlmaEnIslaReglas.fraseAdentro(ap)
+        let z = AlmaEnIslaReglas.toqueNavega(f, ap)
+        return ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: f.radio, style: .continuous).fill(Color.black)
+                .frame(width: f.rect.width, height: f.rect.height)
+                .position(x: f.rect.midX, y: f.rect.midY)
+            RocaAlma(diametro: r.diametro, nivel: nivel ?? voz.nivel, enLlamada: navegando.escucha, claudio: voz.agente == .claudio)
+                .frame(width: r.diametro, height: r.diametro)
+                .position(x: r.centro.x, y: r.centro.y)
+            Group {
+                if navegando.escucha { Circle().fill(Color.almaCoral).frame(width: AlmaEnIslaReglas.Tam.pulso, height: AlmaEnIslaReglas.Tam.pulso) }
+                else { Image(systemName: navegando.segura ? "lock.fill" : "lock.open").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.white.opacity(0.86)) }
+            }
+            .frame(width: AlmaEnIslaReglas.Navega.candado, height: AlmaEnIslaReglas.Navega.candado)
+            .position(x: c.x, y: c.y)
+            if dice || adentro {
+                Text(dice ? navegando.frase : titulo)
+                    .font(.system(size: adentro ? 12 : 13, weight: .semibold))
+                    .foregroundStyle(Color.white).lineLimit(1).minimumScaleFactor(0.8).truncationMode(.tail)
+                    .frame(width: t.width, height: t.height)
+                    .position(x: t.midX, y: t.midY)
+                    .id(navegando.frase)
+                    .transition(.opacity)
+            }
+            // Se toca en 44 o más, aunque la píldora sea más baja.
+            Color.clear.contentShape(Rectangle())
+                .frame(width: z.width, height: z.height)
+                .onTapGesture { alToques(1) }
+                .onLongPressGesture { alToques(3) }   // hablar con Alma de esta página
+                .accessibilityElement()
+                .accessibilityLabel(AlmaEnIslaReglas.etiqueta(.navega, linea: titulo))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { alToques(1) }
+                .accessibilityAction(named: "Hablar con Alma de esta página") { alToques(3) }
+                .position(x: z.midX, y: z.midY)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
+        .animation(quieto ? .easeOut(duration: 0.15) : .timingCurve(0.32, 0.72, 0, 1, duration: 0.34), value: navegando)
+    }
+
+    private var deSiempre: some View {
         let f = AlmaEnIslaReglas.forma(modo, ap, texto: mide)
         let r = AlmaEnIslaReglas.rocaEn(f, ap)
         let d = AlmaEnIslaReglas.derecha(f, ap)
         let enLlamada = voz.estado == .hablando || voz.estado == .conectando
-        ZStack(alignment: .topLeading) {
+        return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: f.radio, style: .continuous)
                 .fill(Color.black)
                 .frame(width: f.rect.width, height: f.rect.height)

@@ -98,7 +98,9 @@ struct TarjetaDatosVista: View {
 
 /// Pausa de privacidad: arriba del navegador, «Te toca a ti» con un candado y «Listo». Mientras se ve, Alma no ve la página.
 struct AvisoTeToca: View {
-    let motivo: NavegadorReglas.Motivo
+    var motivo: NavegadorReglas.Motivo?
+    /// Un botón que toca Juan con su dedo en la pestaña prestada: «Eliminar · Ana».
+    var boton = ""
     let listo: () -> Void
     /// El coral lleno no lleva letra: el aviso va en su coral de letra (Hub --color-attention-text) y la letra sale de
     /// tintaSobre. Antes, letra blanca sobre coral (2,7:1).
@@ -106,10 +108,10 @@ struct AvisoTeToca: View {
     var body: some View {
         AvisoTema(fondo: fondo) { t in
             HStack(spacing: 10) {
-                Image(systemName: motivo == .captcha ? "hand.raised.fill" : "lock.fill")
+                Image(systemName: motivo == nil ? "hand.tap.fill" : motivo == .captcha ? "hand.raised.fill" : "lock.fill")
                     .font(.system(size: 14, weight: .semibold)).foregroundStyle(t.principal)
                     .frame(width: 30, height: 30).background(Circle().fill(t.principal.opacity(0.22)))
-                Text(motivo.aviso).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(t.principal)
+                Text(motivo?.aviso ?? "Te toca a ti: " + boton).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(t.principal)
                     .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 if motivo != .captcha && motivo != .llave {   // la llave sigue al cerrar su cuadro (Hub, Decisión 104)
@@ -117,7 +119,7 @@ struct AvisoTeToca: View {
                         Text("Listo").font(Tema.letra(TemaReglas.nota, .negrita)).foregroundStyle(Tema.acento(TemaReglas.coral, sobre: TemaReglas.blanco))
                             .padding(.horizontal, 12).padding(.vertical, 7).background(Capsule().fill(Color.white))
                     }
-                    .buttonStyle(.plain).accessibilityLabel("Listo: Alma puede volver a ver la página")
+                    .buttonStyle(.plain).accessibilityLabel(motivo == nil ? "Listo: Los 4 siguen" : "Listo: Alma puede volver a ver la página")
                 }
             }
             .padding(.leading, 10).padding(.trailing, 10).padding(.vertical, 8)

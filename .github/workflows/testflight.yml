@@ -201,8 +201,8 @@ jobs:
       - name: Probar el Navegador de Alma
         if: env.SUBIR != 'true'
         run: |
-          if grep -qF '|\/order)/i' Alma/ManosAlma.swift || ! grep -q "var LEER_URL" Alma/ManosAlma.swift; then
-            echo "::error file=Alma/ManosAlma.swift::Ver un pedido o una factura solo lee: RIESGO_URL no lleva «/order» suelto (atrapa order-details de PedidosYa) y LEER_URL tiene que existir."; exit 1
+          if grep -qE '(^|\|)orders?(\||$)' Alma/DelicadoReglas.swift || ! grep -q "var LEER_URL" Alma/ManosAlma.swift; then
+            echo "::error file=Alma/ManosAlma.swift::Ver un pedido o una factura solo lee: DelicadoReglas no lleva «order» suelto (atrapa order-details de PedidosYa) y LEER_URL tiene que existir."; exit 1
           fi
           xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Pruebas/Navegador/main.swift -o /tmp/navegador
           /tmp/navegador
@@ -268,15 +268,15 @@ jobs:
           grep -q "return JSON.stringify(tapar(o))" Alma/ManosAlma.swift && grep -q "out.valor = verValor(e, 60)" Alma/ManosAlma.swift \
             || { echo "::error file=Alma/ManosAlma.swift::Todo lo que contestan las manos pasa por tapar: un teléfono o un correo escrito en un campo sale tapado."; exit 1; }
 
-      # Navegación por voz (Juan, 17-dic-2026; Decisión 084 del Hub): el botón «Navega con la voz» en el lugar del obturador
-      # de la Cámara y Alma lleva a donde se pidió (sin página, busca el sitio en la web y gana el oficial). Atajos sin modelo,
+      # Navegación por voz (Juan, 17-dic-2026; Decisión 084 del Hub): el botón «Navega con la voz» en la barra de abajo
+      # y Alma lleva a donde se pidió (sin página, busca el sitio en la web y gana el oficial). Atajos sin modelo,
       # puntaje local y, solo en la duda, una pregunta corta al Hub. Nunca toca pagar, enviar ni borrar, y en un inicio de
       # sesión se detiene. El dictado es en el teléfono cuando se puede.
       - name: Probar la navegación por voz
         if: env.SUBIR != 'true'
         run: |
-          if ! grep -q "BotonNavegaVoz()" Alma/ContentView.swift || ! grep -q "ObturadorReglas.lugar(" Alma/NavegadorVoz.swift || ! grep -q "ObturadorReglas.lado" Alma/NavegadorVoz.swift || ! grep -q "requiresOnDeviceRecognition" Alma/NavegadorVoz.swift; then
-            echo "::error file=Alma/NavegadorVoz.swift::«Navega con la voz» va en el lugar y del tamaño del obturador (ObturadorReglas.lugar y .lado, nunca números copiados), lo dibuja ContentView, y el dictado pide hacerse en el teléfono (requiresOnDeviceRecognition)."; exit 1
+          if ! grep -q "BotonNavegaVoz(ancho: CGFloat(R.anchoVoz(" Alma/NavegadorIsla.swift || grep -q "BotonNavegaVoz(" Alma/ContentView.swift || ! grep -q "NavegadorIslaReglas.Medida.voz" Alma/NavegadorVoz.swift || ! grep -q "requiresOnDeviceRecognition" Alma/NavegadorVoz.swift; then
+            echo "::error file=Alma/NavegadorVoz.swift::«Navega con la voz» vive en la barra de abajo (BarraNavegador), nunca encima de la página, con el tamaño de NavegadorIslaReglas.Medida, y el dictado pide hacerse en el teléfono (requiresOnDeviceRecognition)."; exit 1
           fi
           if ! grep -q "if (cmd === 'tabla')" Alma/ManosAlma.swift || ! grep -q "stale_target" Alma/ManosAlma.swift; then
             echo "::error file=Alma/ManosAlma.swift::Las manos tienen «tabla» y, antes de tocar, comprueban que el elemento sigue ahí (stale_target)."; exit 1
@@ -1327,8 +1327,8 @@ jobs:
           grep -q 'Los4MapaVista(vista: agentes.vista' Alma/SesionesVista.swift && ! grep -qE 'private var (mosaico|tarjetas):' Alma/SesionesVista.swift || { echo "::error file=Alma/SesionesVista.swift::Los 4 se ven en el Mapa del Coordinador (Los4MapaVista), no en el mosaico ni en las tarjetas (Hub Decisión 079: donde chocan, gana el carril)"; exit 1; }
           grep -q 'M.envios(antes: antes, ahora: vista)' Alma/Los4MapaVista.swift && grep -q 'ChispaCuatro(rol: .coordinador' Alma/Los4MapaVista.swift && grep -q 'ChispaCuatro(rol: rol' Alma/Los4MapaVista.swift || { echo "::error file=Alma/Los4MapaVista.swift::los destellos salen de Los4MapaReglas.envios (los datos reales) y Los 4 se pintan con ChispaCuatro"; exit 1; }
           grep -q 'Los4MapaReglas.arrancar(vista, ultimo: arranco' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::el arranque rápido lo decide Los4MapaReglas.arrancar (una vez por minuto)"; exit 1; }
-          grep -q 'BotonLos4(web: nav.web)' Alma/ContentView.swift && grep -q 'Los4AyudaReglas.disponible(url:' Alma/ContentView.swift && grep -q 'Los4AyudaReglas.pedido(o, url: url' Alma/Los4AyudaVista.swift && grep -q 'evaluateJavaScript(Los4AyudaReglas.sondeo)' Alma/Los4AyudaVista.swift || { echo "::error file=Alma/Los4AyudaVista.swift::el botón Los 4 del navegador mira la página solo con Los4AyudaReglas.sondeo y manda solo Los4AyudaReglas.pedido (sin claves ni tarjetas)"; exit 1; }
-          ! grep -n 'evaluateJavaScript(' Alma/Los4AyudaVista.swift | grep -v 'evaluateJavaScript(Los4AyudaReglas.sondeo)' || { echo "::error file=Alma/Los4AyudaVista.swift::la Tarjeta de ayuda no corre otro JavaScript en la página que el sondeo"; exit 1; }
+          grep -q 'Los4AyudaReglas.disponible(url: url)' Alma/NavegadorIsla.swift && grep -q 'Los4AyudaReglas.pedido(R.opcion(modo), url: Direcciones.limpia(url)' Alma/NavegadorIsla.swift && grep -q 'evaluateJavaScript(Los4AyudaReglas.sondeo)' Alma/NavegadorIsla.swift || { echo "::error file=Alma/NavegadorIsla.swift::pedir desde la isla del navegador mira la página solo con Los4AyudaReglas.sondeo y manda solo Los4AyudaReglas.pedido (sin claves ni tarjetas)"; exit 1; }
+          ! grep -n 'evaluateJavaScript(' Alma/NavegadorIsla.swift | grep -v 'evaluateJavaScript(Los4AyudaReglas.sondeo)' || { echo "::error file=Alma/NavegadorIsla.swift::la isla del navegador no corre otro JavaScript en la página que el sondeo"; exit 1; }
       # El turno al momento (Hub Decisión 079) y las esperas de las pestañas de Los 4: uno a la vez, máximo 3 repeticiones,
       # cortado sin sesión o en segundo plano; la pausa cuenta desde la acción anterior y el tope por sitio no cambia.
       - name: Probar el turno al momento y las esperas
@@ -1406,6 +1406,27 @@ jobs:
           /tmp/archivar
           grep -q 'case "archivar":' Alma/Puente.swift && grep -q 'Archivar.shared.recibir(d)' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::el puente recibe { accion: \"archivar\" } y se lo pasa a Archivar"; exit 1; }
           grep -q 'ArchivarReglas.toques(' Alma/Archivar.swift || { echo "::error file=Alma/Archivar.swift::los toques salen de ArchivarReglas.toques (como mucho 3 por segundo)"; exit 1; }
+      # El navegador con Alma en la isla (Juan, 23-dic-2026; «A · Una frase y se va»): nada flota encima de la página. Abajo, en
+      # su espacio, regresar, la voz y las pestañas; arriba, la isla con el campo. Las sugerencias salen de reglas en el aparato
+      # y un pedido se hace en esa misma pestaña (PrestamoReglas), con la misma pausa de privacidad.
+      - name: Probar el navegador con Alma en la isla
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/SitioSeguroReglas.swift Alma/NavegadorVozReglas.swift Alma/Los4AyudaReglas.swift Alma/Los4ToqueReglas.swift Alma/IntencionReglas.swift Alma/NavegadorIslaReglas.swift Alma/PrestamoReglas.swift Alma/PermisoReglas.swift Alma/DelicadoReglas.swift Pruebas/NavegadorIsla/main.swift -o /tmp/navegadorisla
+          /tmp/navegadorisla
+          grep -q 'if conAbajo { BarraNavegador(' Alma/ContentView.swift && grep -q 'var barraVisible: Bool { !limpio && !navega' Alma/ContentView.swift && grep -q 'var conPestanita: Bool { !limpio && !navega' Alma/ContentView.swift && ! grep -qE 'BotonLos4|BotonMacro\(recetas: macro.recetas, ensenar' Alma/ContentView.swift \
+            || { echo "::error file=Alma/ContentView.swift::En el navegador nada flota encima de la página: los controles van en BarraNavegador y en el panel de la isla."; exit 1; }
+          ! grep -nE 'URLSession|URLRequest' Alma/NavegadorIsla.swift Alma/NavegadorIslaReglas.swift || { echo "::error file=Alma/NavegadorIslaReglas.swift::Las sugerencias salen de reglas en el aparato: no se manda nada."; exit 1; }
+          grep -q 'if PrestamoReglas.autoriza(vista, pedido: p\["pedido"\] as? String, x, ahora: Date())' Alma/SesionAgente.swift && grep -q 'switch PrestamoReglas.paso(accion, destino: destino' Alma/SesionAgente.swift && grep -q 'guard !corriendo || webDelPaso === web else' Alma/SesionAgente.swift && grep -q 'PrestamoReglas.sigue(vista, x, ahora: Date())' Alma/SesionAgente.swift && grep -q 'nav.sePresta(w), PrestamoReglas.enSitio(' Alma/SesionAgente.swift && grep -q 'w === web && privada == nil && Los4AyudaReglas.disponible(' Alma/Navegador.swift \
+            || { echo "::error file=Alma/SesionAgente.swift::La pestaña de Juan solo se presta para su pedido, en su sitio y sin pausa de privacidad (PrestamoReglas)."; exit 1; }
+          grep -q 'if let s = sitioPrestado, !PrestamoReglas.enSitio(web.url, s) { fuera = true; fin(nil); return }' Alma/SesionAgente.swift && grep -q 'PrestamoReglas.conGuardia(llamada, $0)' Alma/SesionAgente.swift && grep -q 'if let s = prestado, let no = PrestamoReglas.noSale(' Alma/SesionAgente.swift && grep -q 'atras: tab.web.backForwardList.backItem?.url' Alma/SesionAgente.swift && grep -q 'if mira, tab.web === miraEn, PrestamoReglas.yaMiro(r) { self.miraAntes\[rol\] = nil }' Alma/SesionAgente.swift && grep -q 'if tab.toca != nil { self.miraAntes\[rol\] = PrestamoReglas.fraseMira }' Alma/SesionAgente.swift && grep -q 'case .toca(let u, let que):' Alma/SesionAgente.swift && grep -q 'tab.dejar(u, que) {' Alma/SesionAgente.swift && grep -q 'a\["prestada"\] = sitioPrestado != nil' Alma/SesionAgente.swift && grep -q 'if (prestada) return teToca(e);' Alma/ManosAlma.swift && grep -q 'if (agente) { var c = confirma(e); if (c) return c; }' Alma/ManosAlma.swift && grep -q 'var pto = alcanzar(e); if (pto.tapado) return pto;   // no se marca' Alma/ManosAlma.swift && [ "$(grep -c 'SesionesAgentes.shared.listo(' Alma/SesionAgente.swift)" = 0 ] && grep -q 'if toca != nil { soltarToca(); return }' Alma/SesionAgente.swift && grep -q 'PrestamoReglas.trasPrestamo(accion)' Alma/SesionAgente.swift && grep -q 'PrestamoReglas.prestable(' Alma/Navegador.swift \
+            || { echo "::error file=Alma/SesionAgente.swift::En la pestaña de Juan, fuera de su sitio no se corre ni se cuenta nada, lo delicado solo lo toca o lo abre Juan con su dedo, el pedido sigue solo con su «Listo», el agente mira antes de seguir y un buscador no se presta (PrestamoReglas; Hub Decisión 189)."; exit 1; }
+          grep -q 'self.permisos.gastar(datos\["permiso"\] as? String, de: datos\["permiso_de"\] as? String, numero: t("numero"), pagina: self.web.url)' Alma/SesionAgente.swift && grep -q 'self.permisos.pidio(paso: paso, numero: numero, pagina: self.web.url' Alma/SesionAgente.swift && grep -q 'if let sello { args\["sello"\] = sello }' Alma/SesionAgente.swift && grep -q 'no = ya ? null : frena(e, r, sello); if (no) return no;' Alma/ManosAlma.swift && grep -q 'var q = deQuien(e); if (!q.clara) return sinSi(e);' Alma/ManosAlma.swift && grep -q 'return vale(sello, e, r, q) ? null : pregunta(e, r, q);' Alma/ManosAlma.swift && grep -q 'var b = debajo(e, pto);' Alma/ManosAlma.swift && grep -q "tocar(a.id, a.confirmado === true ? a.sello : '')" Alma/ManosAlma.swift && grep -q 'Navegador.jsPrivada + DelicadoReglas.js' Alma/ManosAlma.swift && ! grep -q 'RIESGO_URL' Alma/ManosAlma.swift \
+            || { echo "::error file=Alma/SesionAgente.swift::En la pestaña de un agente, el sí de Juan vale para el botón que lo pidió, en su fila y en esa carga de la página, y para un solo toque; si no se sabe cuál es, lo toca Juan (PermisoReglas, frena() y vale() en las manos); lo delicado sale de una sola lista (DelicadoReglas)."; exit 1; }
+          [ "$(grep -A1 'didReceive m: WKScriptMessage) {' Alma/SesionAgente.swift | grep -c 'guard m.webView === web else { return }')" = 1 ] && grep -A3 'didFinish navigation: WKNavigation!) {' Alma/SesionAgente.swift | grep -q 'guard webView === web else { return }' \
+            || { echo "::error file=Alma/SesionAgente.swift::Durante un préstamo, la página que espera no avisa por la prestada ni cambia la última página del agente."; exit 1; }
+          grep -q 'pestanas\[.navegador\]?.userContentController(uc, didReceive: m)' Alma/Navegador.swift && grep -q 'source: PestanaAgente.jsEnfoque' Alma/Navegador.swift && grep -q 'SesionesAgentes.shared.esPrestada(w) { SesionesAgentes.shared.terminarPrestamo() }' Alma/Navegador.swift \
+            || { echo "::error file=Alma/Navegador.swift::La pestaña prestada lleva los mismos detectores de privacidad que la de un agente, y cerrarla termina el préstamo."; exit 1; }
       - name: Probar Alma en la isla
         if: env.SUBIR != 'true'
         run: |
@@ -1659,7 +1680,7 @@ jobs:
           /tmp/enfoque
           grep -q 'EnfoqueReglas.modo(' Alma/SesionAgente.swift && grep -q 'EnfoqueReglas.js(modo)' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::cuándo hace zoom la pestaña (a la vista, en la tarjeta del mosaico o suelta) lo decide EnfoqueReglas.modo"; exit 1; }
           test "$(grep -l '__almaEnfoque = ' Alma/*.swift)" = "Alma/EnfoqueReglas.swift" || { echo "::error::el JS del modo enfoque vive solo en Alma/EnfoqueReglas.swift (static let script): no lo copies, úsalo"; exit 1; }
-          grep -q 'WKUserScript(source: EnfoqueReglas.script' Alma/SesionAgente.swift && grep -q 'name: "almaEnfoque"' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::la pestaña de agente carga EnfoqueReglas.script y escucha almaEnfoque"; exit 1; }
+          grep -q 'static let jsEnfoque = EnfoqueReglas.script' Alma/SesionAgente.swift && grep -q 'WKUserScript(source: PestanaAgente.jsEnfoque' Alma/SesionAgente.swift && grep -q 'name: "almaEnfoque"' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::la pestaña de agente carga EnfoqueReglas.script y escucha almaEnfoque"; exit 1; }
           grep -q 'static let script = #"""' Alma/EnfoqueReglas.swift || { echo "::error file=Alma/EnfoqueReglas.swift::el JS va como cadena cruda (static let script): safari/armar-los4.js del repo navegador lo copia de ahí"; exit 1; }
           grep -q 'EnfoqueReglas.frase' Alma/TeTocaReglas.swift || { echo "::error file=Alma/TeTocaReglas.swift::«Te toca a ti» dice la frase del modo enfoque (EnfoqueReglas.frase)"; exit 1; }
 

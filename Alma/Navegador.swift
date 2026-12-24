@@ -44,6 +44,8 @@ final class Navegador: NSObject, ObservableObject {
     /// 097). Solo en memoria: al cerrar la app se vuelve a preguntar.
     private var sitiosPermitidos = Set<String>()
     /// La lista de pestañas está abierta (el botón de la barra).
+    /// En la pestaña prestada a Los 4, el botón que toca Juan con su dedo (PestanaAgente.toca).
+    @Published var tocaTuya: String?
     @Published var verPestanas = false
     /// La última pestaña de navegar que se usó: ahí vuelve el botón Navegador del inicio.
     private var ultimaDeNavegar: UUID?
@@ -64,6 +66,10 @@ final class Navegador: NSObject, ObservableObject {
             if barraPedida, PantallaPropiaReglas.otraPagina(oldValue, direccion) { barraPedida = false }
         }
     }
+    /// Para enseñar dónde está Juan: solo el sitio, y si va cifrado.
+    var sitio: String { SesionesReglas.sitio(direccion) }
+    var recien: Bool { NavegadorIslaReglas.recien(direccion) }
+    var segura: Bool { direccion.hasPrefix("https:") }
     /// Juan pidió la barra en una pantalla propia (deslizando desde arriba, o al llevar a Alma hacia un lado en el inicio).
     @Published var barraPedida = false
     /// ¿La página es una pantalla propia de la app (toda página de Spacio AM)? Va sin barra, sin pestañita y sin ✕
@@ -82,12 +88,16 @@ final class Navegador: NSObject, ObservableObject {
     @Published var progreso: Double = 0
     @Published var cargando = false {
         // Al empezar a cargar la barra se ve (con su línea de progreso); al terminar, se esconde sola en unos segundos.
-        didSet { guard cargando != oldValue else { return }; if cargando { mostrarBarra(esconder: false) } else { esconderBarraLuego() } }
+        didSet { guard cargando != oldValue else { return }; if cargando { mostrarBarra(esconder: false); desencoger() } else { esconderBarraLuego() } }
     }
     /// La barra de dirección se esconde sola al leer (al bajar la página, o unos segundos quieta después de cargar) y abajo
     /// queda la pestañita (ContentView), que la trae con un toque o deslizando hacia arriba. Nunca en las pantallas propias
     /// (el inicio y toda página de Spacio AM, PantallaPropiaReglas): ahí la barra pedida se queda hasta cambiar de página.
     @Published var barraOculta = false
+    /// En el navegador, los controles de abajo encogidos a una línea (NavegadorIslaReglas.Encoge).
+    @Published private(set) var encogida = false
+    private var encoge = NavegadorIslaReglas.Encoge() { didSet { if encoge.encogida != encogida { encogida = encoge.encogida } } }
+    func desencoger() { encoge.reinicia(y: Double(web.scrollView.contentOffset.y)) }
     private var relojBarra: DispatchWorkItem?
     private var ultimoY: CGFloat = 0
     /// Dónde vive Alma en el navegador: una de las 8 posiciones del Hub (tl tc tr ml mr bl bc br).
@@ -102,7 +112,7 @@ final class Navegador: NSObject, ObservableObject {
     /// dure, Alma no ve esta página (ni texto ni captura) y arriba sale «Te toca a ti» con «Listo».
     @Published private(set) var privada: NavegadorReglas.Motivo?
     /// Lo último que vio el detector (sin valores) y la página donde Juan tocó «Listo».
-    private var senales = NavegadorReglas.Senales()
+    private(set) var senales = NavegadorReglas.Senales()
     private var liberada: String?
     /// La barra de dirección tiene el teclado (se escribe una dirección o una búsqueda).
     @Published var escribiendo = false {
@@ -203,6 +213,20 @@ final class Navegador: NSObject, ObservableObject {
         // Ideas de Obscura (LecturaPagina.swift, Bloqueo.swift): el vigía de «página lista» desde que empieza cada página (en
         // el mundo de la app) y el bloqueo de rastreadores y anuncios (Ajustes; fuera de los sitios de trabajo).
         web.configuration.userContentController.addUserScript(WKUserScript(source: LecturaPagina.jsVigia, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
+        // Prestada a Los 4 (PrestamoReglas): también dice cuándo una página es de Juan (entrar, pagar, dar acceso).
+        if SesionesAgentes.shared.esPrestada(web) {
+            web.configuration.userContentController.addUserScript(WKUserScript(source: PestanaAgente.jsEnfoque, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
+        }
+    }
+    /// Al prestar una pestaña y al recibirla de vuelta.
+    func rehacerScripts(_ w: WKWebView) {
+        guard let p = pestanas.dropFirst().first(where: { $0.web === w }) else { return }
+        ponerScripts(w, navegar: true, sesion: p.sesionPorDevolver)
+    }
+    /// ¿Esta pestaña se puede prestar a Los 4? La que se ve, de navegar, en una página segura de fuera que no es un buscador y sin pausa de privacidad.
+    func sePresta(_ w: WKWebView) -> Bool {
+        w === web && privada == nil && Los4AyudaReglas.disponible(url: w.url?.absoluteString ?? "")
+            && PrestamoReglas.prestable(w.url?.host ?? "") && pestanas.dropFirst().contains { $0.web === w && $0.dormida == nil }
     }
 
     /// La página a la vista cambió (al abrir la app o al cambiar de pestaña): el puente, el bloqueo y lo que se ve en la
@@ -215,7 +239,7 @@ final class Navegador: NSObject, ObservableObject {
         campo = nil; webSinRoca = false; bordeCompleto = false; liberada = nil; senales = NavegadorReglas.Senales(); ultimoY = web.scrollView.contentOffset.y
         direccion = direccionDe(web)
         titulo = web.title ?? ""; puedeAtras = atrasPosible(web); puedeAdelante = web.canGoForward
-        progreso = web.estimatedProgress; cargando = web.isLoading
+        progreso = web.estimatedProgress; cargando = web.isLoading; desencoger()
         revisarPrivada(); revisarBorde()
         let w = web
         w.evaluateJavaScript("window.__almaPrivada ? __almaPrivada() : null", in: nil, in: .defaultClient) { [weak self] r in
@@ -234,7 +258,8 @@ final class Navegador: NSObject, ObservableObject {
             // Bajar la página con el dedo esconde la barra (como en Chrome).
             web.scrollView.observe(\.contentOffset, options: [.new]) { [weak self] sv, _ in
                 let y = sv.contentOffset.y, dedo = sv.isDragging || sv.isDecelerating
-                DispatchQueue.main.async { self?.desplazo(y: y, dedo: dedo) }
+                let alcance = sv.contentSize.height + sv.adjustedContentInset.bottom - sv.bounds.height
+                DispatchQueue.main.async { self?.desplazo(y: y, alcance: alcance, dedo: dedo) }
             }
         ]
     }
@@ -298,6 +323,7 @@ final class Navegador: NSObject, ObservableObject {
         if actual > i { actual -= 1 }
         if ultimaDeNavegar == p.id { ultimaDeNavegar = nil }
         fotos[p.id] = nil
+        if let w = p.web, SesionesAgentes.shared.esPrestada(w) { SesionesAgentes.shared.terminarPrestamo() }
         p.web?.stopLoading()
         p.web?.configuration.userContentController.removeAllScriptMessageHandlers()
         p.web = nil
@@ -356,7 +382,7 @@ final class Navegador: NSObject, ObservableObject {
         let p = pestanas[i]
         return DormirReglas.Afuera(deAlma: i == 0, aLaVista: i == actual || w === web, cargando: w.isLoading,
                                    enLlamada: w.cameraCaptureState != .none || w.microphoneCaptureState != .none,
-                                   macro: Macro.shared.aLaVista, envio: p.envio.pagina || p.envio.pendiente == true, escribioEnMarco: p.escribioEnMarco,
+                                   macro: Macro.shared.aLaVista || SesionesAgentes.shared.esPrestada(w), envio: p.envio.pagina || p.envio.pendiente == true, escribioEnMarco: p.escribioEnMarco,
                                    hace: Date().timeIntervalSince(p.vista))
     }
 
@@ -689,6 +715,9 @@ final class Navegador: NSObject, ObservableObject {
         if !t.contains(" "), t.contains("."), let u = URL(string: "https://" + t) {
             cargar(u); return
         }
+        buscar(t)
+    }
+    func buscar(_ t: String) {
         var c = URLComponents(string: "https://www.google.com/search")!
         c.queryItems = [URLQueryItem(name: "q", value: t)]
         if let u = c.url { cargar(u) }
@@ -887,8 +916,10 @@ final class Navegador: NSObject, ObservableObject {
     }
 
     /// Bajar la página con el dedo (más de unos puntos, ya lejos de arriba) esconde la barra. Subir no la trae: eso es la pestañita.
-    private func desplazo(y: CGFloat, dedo: Bool) {
+    /// En el navegador, además, encoge los controles de abajo; ahí subir sí los trae.
+    private func desplazo(y: CGFloat, alcance: CGFloat, dedo: Bool) {
         defer { ultimoY = y }
+        if !pantallaPropia { encoge.mueve(y: Double(y), alcance: Double(alcance), dedo: dedo) }
         guard dedo, !barraOculta, !escribiendo, !pedirBusqueda, !pantallaPropia else { return }
         if y - ultimoY > 8 && y > 40 { relojBarra?.cancel(); relojBarra = nil; barraOculta = true }
     }
@@ -899,6 +930,9 @@ final class Navegador: NSObject, ObservableObject {
 extension Navegador: WKScriptMessageHandler {
     func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) {
         if m.name == "almaEscribio" { pestanas.first { $0.web != nil && $0.web === m.webView }?.escribioEnMarco = true; return }
+        if m.name == "almaPrivada", let w = m.webView, SesionesAgentes.shared.esPrestada(w) {
+            SesionesAgentes.shared.pestanas[.navegador]?.userContentController(uc, didReceive: m)   // la pausa vale igual para Los 4
+        }
         guard m.webView === web else { return }   // solo la pestaña a la vista
         if m.name == "almaOcultar", m.frameInfo.isMainFrame, let d = m.body as? [String: Any] { alOcultar(d); return }
         if m.name == "almaPrivada", let d = m.body as? [String: Any] {
@@ -919,8 +953,10 @@ extension Navegador: WKScriptMessageHandler {
 extension Navegador {
     /// «Listo» en el aviso «Te toca a ti»: Alma vuelve a ver esta página (un captcha a la vista no se salta).
     /// Se suelta el campo (sin cursor ahí, el «Listo» vale aunque el campo siga a la vista).
-    func listoPrivada() {
+    /// `avisar`: en la pestaña prestada, Los 4 también lo saben (no, si vienen de decirlo ellos).
+    func listoPrivada(avisar: Bool = true) {
         liberada = direccion; senales.enfocado = false; revisarPrivada()
+        if avisar, SesionesAgentes.shared.esPrestada(web) { SesionesAgentes.shared.listo(.navegador) }
         web.evaluateJavaScript("(function(){var e=document.activeElement;if(e&&e.blur)e.blur()})()", in: nil, in: .defaultClient) { _ in }
     }
     /// Juan tocó «Listo» en esta página (las manos pueden leerla aunque el campo, ya lleno, siga a la vista).

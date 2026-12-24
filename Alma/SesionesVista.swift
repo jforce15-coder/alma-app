@@ -192,6 +192,7 @@ struct SesionesVista: View {
     /// (EnfoqueReglas.frase: la misma del Hub y de Safari).
     private func pausaTexto(_ rol: SesionesReglas.Rol, _ d: [String: Any]) -> String? {
         let tab = agentes.pestanas[rol]
+        if let b = TeToca.boton(tab?.toca, d["pausa"] as? [String: Any]) { return (b.isEmpty ? "El botón marcado en la página" : b) + ". Tócalo tú y, al terminar, toca «Listo»." }
         let local = (tab?.privada?.rawValue ?? tab?.deJuan).flatMap(EnfoqueReglas.Motivo.init(rawValue:))
             .map { EnfoqueReglas.frase($0, sitio: SesionesReglas.sitio(tab?.direccion ?? "")) + "." }
         return (d["pausa"] as? [String: Any])?["aviso"] as? String ?? local
@@ -218,14 +219,16 @@ struct SesionesVista: View {
             } else if let pausa {
                 aviso(color: .almaCoral) {
                     Text("Te toca a ti").font(.system(size: 14, weight: .semibold))
-                    Text(pausa + " Los agentes no miran.").font(.system(size: 13))
+                    Text(pausa + (TeToca.boton(agentes.pestanas[rol]?.toca, d["pausa"] as? [String: Any]) == nil ? " Los agentes no miran." : "")).font(.system(size: 13))
                     Button("Listo, sigue") { agentes.listo(rol) }.buttonStyle(.borderedProminent).tint(Tema.color(TemaReglas.rellenoConLetra(TemaReglas.coral)))
                 }
             } else if let pide {
                 let n = { (k: String) in (pide[k] as? NSNumber)?.intValue ?? 0 }
                 aviso(color: color(rol)) {
                     Text("¿Le doy permiso?").font(.system(size: 14, weight: .semibold))
-                    Text((pide["que"] as? String ?? "") + ((pide["anuncio"] as? String).map { " · " + $0 } ?? "")).font(.system(size: 13))
+                    // Lo que vio la app (el botón y su fila, o la ruta), y aparte lo que dice el agente (Hub, Decisión 189).
+                    Text(pide["que"] as? String ?? "").font(.system(size: 13, weight: .medium))
+                    if let dice = pide["anuncio"] as? String, !dice.isEmpty { Text(dice).font(.system(size: 13)).opacity(0.8) }
                     if n("borrar") > 0 { Text("Borra \(n("borrar")) viejas · ya quedaron \(n("nuevas")) nuevas").font(.system(size: 13, weight: .medium)) }
                     PermisoBotones(si: { agentes.permiso(rol, si: true) }, no: { agentes.permiso(rol, si: false) })
                 }

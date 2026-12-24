@@ -7,6 +7,7 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DELICADO } from '../Manos/delicado.mjs';
 const require = createRequire(import.meta.url);
 let pw; try { pw = require('playwright'); } catch { pw = require('/opt/node22/lib/node_modules/playwright'); }
 const raiz = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -15,7 +16,7 @@ const crudo = (archivo, nombre) => {
   if (i < 0) throw new Error('No encuentro ' + nombre);
   const a = s.indexOf('\n', i) + 1; return s.slice(a, s.indexOf('\n"""#', a));
 };
-const OCULTAR = crudo('OcultarReglas.swift', 'static let js'), DORMIR = crudo('DormirReglas.swift', 'static let js'), PRIVADA = crudo('Navegador.swift', 'static let jsPrivada'), MANOS = crudo('ManosAlma.swift', 'static let script');
+const OCULTAR = crudo('OcultarReglas.swift', 'static let js'), DORMIR = crudo('DormirReglas.swift', 'static let js'), PRIVADA = crudo('Navegador.swift', 'static let jsPrivada'), MANOS = DELICADO + crudo('ManosAlma.swift', 'static let script');
 const capturas = process.argv[2]; if (capturas) mkdirSync(capturas, { recursive: true });
 let fallos = 0; const revisa = (ok, que) => { console.log((ok ? '✓ ' : '✗ ') + que); if (!ok) fallos++; };
 
