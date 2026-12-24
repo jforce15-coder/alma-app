@@ -119,7 +119,7 @@ for rb in R.Rumbo.allCases {
     let centro = T.Punto(x: 0.5, y: 0.5)
     var cabe = true
     for p in [c.de, c.a] {
-        let adentro: Bool = p.x >= 0.15 && p.x <= 0.85 && p.y >= 0.3 && p.y <= 0.72
+        let adentro: Bool = p.x >= 0.15 && p.x <= 0.85 && p.y >= 0.3 && p.y <= 0.75
         if !adentro || p.distancia(centro) <= 0.15 { cabe = false }
     }
     revisa(cabe, "\(rb): el camino se ve entero y no tapa el centro")

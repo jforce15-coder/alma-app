@@ -270,16 +270,16 @@ enum GuiaMovimientoReglas {
 
     // MARK: - En la pantalla
 
-    /// El camino en la pantalla (0…1): a lo ancho, debajo del centro (ahí van el nivel y el conteo); de arriba abajo, a la
-    /// derecha. En quieto, los dos extremos son el mismo punto.
+    /// El camino en la pantalla (0…1): a lo ancho, debajo del centro (ahí van el nivel y el conteo) y de la línea del tercio, que
+    /// si no se le confunde; de arriba abajo, a la derecha. En quieto, los dos extremos son el mismo punto.
     static func camino(_ r: Rumbo) -> (de: T.Punto, a: T.Punto) {
-        let y = 0.68, x = 0.84
+        let y = 0.74, x = 0.84
         switch r {
         case .derecha: return (T.Punto(x: 0.2, y: y), T.Punto(x: 0.8, y: y))
         case .izquierda: return (T.Punto(x: 0.8, y: y), T.Punto(x: 0.2, y: y))
         case .arriba: return (T.Punto(x: x, y: 0.7), T.Punto(x: x, y: 0.32))
         case .abajo: return (T.Punto(x: x, y: 0.32), T.Punto(x: x, y: 0.7))
-        case .quieto: return (T.Punto(x: 0.5, y: y), T.Punto(x: 0.5, y: y))
+        case .quieto: return (T.Punto(x: 0.5, y: 0.7), T.Punto(x: 0.5, y: 0.7))
         }
     }
 
