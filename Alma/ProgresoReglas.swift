@@ -220,6 +220,8 @@ enum ProgresoReglas {
         var lugares: Int = 3
         /// Cuántos lugares están ocupados: lo cuenta el Hub (usados; Decisión 143) y aquí solo se lee.
         var usados: Int = 0
+        /// La copia de la última vez (ProgresoReglas.deCopia; Hub Decisión 195): solo la forma, sin nombres; no se toca.
+        var copia: Bool = false
     }
 
     /// Las secciones, por si un Hub viejo no las manda (el orden de PROGRESO_GRUPOS_).
@@ -505,4 +507,100 @@ enum ProgresoReglas {
     /// Tocar un fijado: si ya está en tu app, se quita («visto»); si no, se abre su línea.
     enum Toque: Equatable { case visto(String), abrir(String) }
     static func toque(_ f: Fijado) -> Toque { f.etapa.hecho ? .visto(f.id) : .abrir(f.id) }
+}
+
+// MARK: - Al instante (Juan, 24-dic-2026: «Implementemos esto», los trucos de Instagram; Hub Decisión 195)
+
+/// Dos de los 4 trucos, en el Progreso de la app (los mismos del Hub, una sola regla cada uno):
+///   · LA ÚLTIMA PANTALLA: al abrir, se pinta primero la copia de la última vez, la misma lista cerrada de SACopia.progreso
+///     (js/sa-copia.js): secciones, lugares, turnos y en qué etapa va cada uno. Ni un nombre, ni una frase, ni una pregunta,
+///     ni un id: esas filas son rayas que no se tocan hasta que llega lo fresco. Vence en 24 h y es de un solo usuario.
+///   · TOCAR SIN ESPERAR: «Ya lo hice» se anota en el aparato con su cid y su hora y sale solo; sin señal espera y sale en la
+///     próxima carga; el Hub no lo hace dos veces (toqueUnaVez_, apps-script/toque.js) y un no de verdad (definitivo) vuelve
+///     el botón con su porqué. Solo «Ya lo hice» (pendienteResolver): nada que no se pueda deshacer entra aquí.
+extension ProgresoReglas {
+
+    /// Cuánto vale la copia (las 24 h de SACopia en el Hub) y cuántas filas guarda (las 80 de SACopia.progreso).
+    static let copiaVida: TimeInterval = 24 * 3600
+    static let copiaFilas = 80
+    private static let tonos: Set<String> = ["curso", "desvio", "decision", "detenido", "listo"]
+
+    /// El dueño de lo guardado, sin el correo en claro (UserDefaults va al respaldo): su huella FNV-1a de 64 bits.
+    static func huella(_ correo: String) -> String {
+        let c = correo.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !c.isEmpty else { return "" }
+        var h: UInt64 = 0xcbf2_9ce4_8422_2325
+        for b in c.utf8 { h ^= UInt64(b); h = h &* 0x0000_0100_0000_01B3 }
+        return String(format: "%016llx", h)
+    }
+
+    /// La copia de una lista para el aparato, en la misma forma que manda el Hub (la lee `leer`, una sola puerta), sin
+    /// ningún texto libre. `de`: el correo del usuario; sin él no se guarda nada.
+    static func copia(_ l: Lista, de: String, ahora: Date) -> Data? {
+        let yo = huella(de)
+        guard !yo.isEmpty, !l.copia else { return nil }
+        let corto: (String) -> String = { String($0.prefix(40)) }
+        let peds: [[String: Any]] = l.pedidos.prefix(copiaFilas).enumerated().map { i, p in
+            let e = p.etapa
+            let et: [String: Any] = ["k": e.k, "t": corto(e.t), "rol": e.rol, "n": e.n, "tono": tonos.contains(e.tono) ? e.tono : "curso", "hecho": e.hecho, "desvio": e.desvio]
+            return ["id": "copia\(i)", "nombre": "", "corto": "", "grupo": p.grupo, "lugar": p.lugar, "turno": p.turno, "etapa": et]
+        }
+        let etapas: [[String: Any]] = l.linea.map { ["k": $0, "t": corto(l.nombreDe[$0] ?? ""), "rol": l.rolDe[$0] ?? "coordinador"] }
+        let j: [String: Any] = ["ok": true, "copia": true, "de": yo, "ts": ahora.timeIntervalSince1970 * 1000, "max": l.max,
+                                "lugares": l.lugares, "usados": l.usados, "grupos": l.grupos, "linea": l.linea, "etapas": etapas, "pedidos": peds]
+        return try? JSONSerialization.data(withJSONObject: j)
+    }
+
+    /// La copia guardada, si es de este usuario y tiene menos de 24 h (o nil).
+    static func deCopia(_ d: Data?, de: String, ahora: Date) -> Lista? {
+        guard let d, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], j["copia"] as? Bool == true else { return nil }
+        let yo = huella(de), ts = numero(j, "ts"), t = ahora.timeIntervalSince1970 * 1000
+        guard !yo.isEmpty, (j["de"] as? String) == yo, ts > 0, ts <= t + 60_000, t - ts < copiaVida * 1000, var l = leer(j) else { return nil }
+        l.pedidos = l.pedidos.map { var p = $0; p.nombre = ""; p.corto = ""; p.log = []; p.prs = []; p.accion = nil; p.tramite = nil; p.motivo = ""; p.fijado = false
+                                    p.etapa.frase = ""; p.etapa.quien = ""; return p }
+        l.fijados = []
+        l.copia = true
+        return l
+    }
+
+    /// Un «Ya lo hice» que espera en el aparato hasta que el Hub contesta. `de`: el correo de quien lo tocó (solo sale con su
+    /// sesión: el de otra persona en el mismo aparato no se manda).
+    struct Hecho: Codable, Equatable {
+        var cid: String
+        var creada: Int
+        var id: String
+        var de: String
+    }
+    static func hecho(_ a: Accion, cid: String, creada: Int, de: String) -> Hecho? {
+        guard a.tipo == "hecho", !a.id.isEmpty, !cid.isEmpty, !de.isEmpty else { return nil }
+        return Hecho(cid: cid, creada: creada, id: a.id, de: huella(de))
+    }
+    /// El mismo camino de siempre (pendienteResolver), con su cid y su hora para el recibo del Hub.
+    static func cuerpo(de x: Hecho) -> [String: Any] { ["action": "pendienteResolver", "id": x.id, "cid": x.cid, "creada": x.creada] }
+    /// Doble toque: uno solo.
+    /// Tope de la cola: los 20 más nuevos (nadie toca 20 «Ya lo hice» sin señal; el tope evita que crezca sin fin).
+    static let hechosMax = 20
+    static func encolar(_ l: [Hecho], _ x: Hecho) -> [Hecho] { l.contains { $0.id == x.id } ? l : Array((l + [x]).suffix(hechosMax)) }
+    /// Los que salen con la sesión de ahora.
+    static func porMandar(_ l: [Hecho], de: String) -> [Hecho] { let yo = huella(de); return yo.isEmpty ? [] : l.filter { $0.de == yo } }
+    /// ¿Hay un «Ya lo hice» de esta acción y de esta persona esperando? (la hoja lo muestra hecho aunque no haya llegado).
+    static func enCola(_ l: [Hecho], id: String, de: String) -> Bool { !id.isEmpty && !porMandar(l, de: de).filter { $0.id == id }.isEmpty }
+    /// Un «Ya lo hice» que lleva un día sin poder salir ya no se manda (sería un toque viejo): sale de la cola y su hoja lo
+    /// dice para que se toque otra vez. Devuelve los que siguen y los vencidos.
+    static let hechoVida: TimeInterval = 24 * 3600
+    static func vencidos(_ l: [Hecho], ahora: Date) -> (siguen: [Hecho], vencidos: [Hecho]) {
+        let t = Int(ahora.timeIntervalSince1970 * 1000), vida = Int(hechoVida * 1000)
+        let viejo: (Hecho) -> Bool = { t - $0.creada >= vida || $0.creada > t + 60_000 }
+        return (l.filter { !viejo($0) }, l.filter(viejo))
+    }
+
+    /// Lo que contestó el Hub a un toque: llegó (sale de la cola) · no, con su porqué (sale y el botón vuelve) · espera
+    /// (sin señal, ocupado o la sesión: se queda y sale en la próxima carga).
+    enum Recibo: Equatable { case llego, no(String), espera }
+    static func recibo(_ j: [String: Any]?) -> Recibo {
+        guard let j else { return .espera }
+        if j["ok"] as? Bool == true { return .llego }
+        if j["definitivo"] as? Bool == true { let e = (j["error"] as? String) ?? ""; return .no(e.isEmpty ? "No se pudo anotar." : e) }
+        return .espera
+    }
 }
