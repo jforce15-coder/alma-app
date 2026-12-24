@@ -31,7 +31,7 @@ enum TeTocaReglas {
         /// Lo que ve la pestaña de este aparato: la pantalla privada (NavegadorReglas.Motivo) o, si no hay, el pago o dar
         /// acceso del modo enfoque (EnfoqueReglas.Visto.deJuan).
         var privadaLocal: String? = nil
-        /// Un botón que toca Juan con su dedo (TocaJuan): «Eliminar · Ana».
+        /// Un botón que toca Juan con su dedo : «Eliminar · Ana».
         var boton: String? = nil
         /// Lo que pidió permiso (un borrado), si lo pidió.
         var pide: String? = nil
@@ -74,7 +74,7 @@ enum TeTocaReglas {
             case .permiso: return accion + ". Mira la pestaña y dile sí o no."
             case .pago where tarjeta: return accion + ". Si dices sí, la paga la Tarjeta de Alma; si no, no se compra."
             case .pago: return accion + ". Los agentes nunca pagan: si quieres, págalo tú en la pestaña."
-            case .boton: return "Tócalo tú en la página: " + accion + ". Los agentes no lo tocan. Al terminar sigue solo, o toca «Listo, sigue»."
+            case .boton: return "Tócalo tú en la página: " + accion + ". Los agentes no lo tocan. Al terminar, toca «Listo, sigue»."
             case .safari: return "Se quedó esperando el Safari. Si hace falta, entra en su pestaña aquí y toca «Listo, sigue»: sigue desde la app."
             }
         }

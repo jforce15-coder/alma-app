@@ -66,8 +66,8 @@ final class TeToca: ObservableObject {
     }
 
     /// El botón que toca Juan: el de la pestaña de este aparato o el que cuenta el Hub.
-    static func boton(_ t: TocaJuan?, _ pausa: [String: Any]?) -> String? {
-        t?.que ?? ((pausa?["motivo"] as? String) == "boton" ? pausa?["que"] as? String ?? "" : nil)
+    static func boton(_ t: String?, _ pausa: [String: Any]?) -> String? {
+        t ?? ((pausa?["motivo"] as? String) == "boton" ? pausa?["que"] as? String ?? "" : nil)
     }
     /// Lo que pidió permiso, en una línea: «Borrar las fotos viejas · Apartamento …».
     private static func pide(_ p: [String: Any]?) -> String? {

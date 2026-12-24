@@ -151,17 +151,9 @@ for u in antes { revisa(DelicadoReglas.enRuta(u.contains(":") ? u : raiz + (u.ha
 for u in noPiden { revisa(P.paso("abrir", destino: raiz + u, actual: en, x) == .hacer, "se abre: " + (u.isEmpty ? "la portada" : u)) }
 revisa(DelicadoReglas.enRuta("https://pagar.es/inicio") == nil, "el nombre del sitio no cuenta")
 revisa(DelicadoReglas.voces("Cance\u{200B}lar") == "cancelar" && DelicadoReglas.voces("Elimin\u{0430}r") == "eliminar" && DelicadoReglas.voces("ＰＡＧＡＲ") == "pagar" && DelicadoReglas.voces("Año nuevo") == "ano nuevo", "letras que no se ven o de otro alfabeto: se lee lo que se ve")
-let frase = P.fraseAbrir(raiz + "/users/" + String(repeating: "a", count: 90) + "/logout?token=abc")
-revisa(P.fraseAbrir(raiz + "/users/logout?token=abc") == "Abrir www.airbnb.com/users/logout" && frase.hasSuffix("/logout") && frase.count < 120 && !frase.contains("token"), "le dice el sitio y la ruta, con su final, sin lo que va después de «?»")
-// un botón que solo toca Juan
-let tt = { (s: TimeInterval) in hoy.addingTimeInterval(s) }, calma = TocaJuan.calma
-var tj = TocaJuan(que: "Eliminar · Ana")
-revisa(!tj.termino(cargando: false, privada: false, ahora: tt(9999)), "sin su toque no sigue solo, pase lo que pase")
-tj.movio(enElBoton: false, ahora: tt(1)); revisa(!tj.toco && !tj.termino(cargando: false, privada: false, ahora: tt(100)), "bajar la página o tocar otra cosa no es ese toque")
-tj.movio(enElBoton: true, ahora: tt(10))
-revisa(!tj.termino(cargando: false, privada: false, ahora: tt(10 + calma - 0.1)) && tj.termino(cargando: false, privada: false, ahora: tt(10 + calma)), "tocó el botón: sigue cuando la página lleva un momento quieta")
-revisa(!tj.termino(cargando: true, privada: false, ahora: tt(100)) && !tj.termino(cargando: false, privada: true, ahora: tt(100)), "cargando o con algo privado a la vista, espera")
-tj.movio(enElBoton: false, ahora: tt(13)); revisa(!tj.termino(cargando: false, privada: false, ahora: tt(15)) && tj.termino(cargando: false, privada: false, ahora: tt(13 + calma)), "si después contesta un «¿Seguro?», espera también eso")
+let frase = P.fraseAbrir(raiz + "/users/" + String(repeating: "a", count: 90) + "/logout?token=abc", "logout")
+revisa(P.fraseAbrir(raiz + "/users/logout?token=abc", "logout") == "Abrir www.airbnb.com/users/logout" && frase.hasSuffix("/logout") && frase.count < 120 && !frase.contains("token"), "le dice el sitio y la ruta, con su final, sin lo que va después de «?»")
+revisa(P.paso("abrir", destino: raiz + "/cuenta?accion=borrar&t=abc", actual: en, x) == .toca(url: raiz + "/cuenta?accion=borrar&t=abc", que: "Abrir www.airbnb.com/cuenta («borrar»)"), "si lo delicado va después, dice solo esa palabra")
 // después de un préstamo, o de un toque de Juan, el agente mira antes de tocar
 for p in ["tocar", "escribir", "bajar", "atras", "adjuntar", "tarjeta"] { revisa(P.trasPrestamo(p) == (false, false), p + " tras un préstamo: primero mira") }
 revisa(P.trasPrestamo("leer") == (true, true) && P.trasPrestamo("abrir") == (true, true) && P.trasPrestamo("enlaces") == (true, false), "mirar o abrir, sí")

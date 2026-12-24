@@ -189,7 +189,7 @@ enum SesionesReglas {
     static func salida(_ r: [String: Any], pausa: String?, sitio: String) -> [String: Any] {
         if let m = pausa ?? (r["te_toca"] != nil ? (r["motivo"] as? String ?? "clave") : nil) {
             var t = ["motivo": ["clave", "codigo", "tarjeta", "captcha", "pago", "acceso", "llave", "boton"].contains(m) ? m : "clave", "sitio": sitio]
-            if m == "boton", let q = r["que"] as? String, !q.isEmpty { t["que"] = String(q.prefix(120)) }   // un botón que toca Juan: cuál es (TocaJuan)
+            if m == "boton", let q = r["que"] as? String, !q.isEmpty { t["que"] = String(q.prefix(120)) }   // un botón que toca Juan: cuál es
             return ["te_toca": t]
         }
         var o: [String: Any] = [:]

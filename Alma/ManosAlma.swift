@@ -681,6 +681,7 @@ final class ManosAlma {
   function actua(e) {
     var R = rol(e); if (/^(campo|contraseña|lista)$/.test(R) && (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) || e.isContentEditable)) return false;
     if (/^(casilla|opción|pestaña)$/.test(R) && deFiltro(e)) return false;
+    if (galletas(e)) return false;
     return nombres(e).concat(dibujos(e), limpio(e.innerText, 200).length < 200 ? textoDe(e) : '').some(function (x) { return actuaTexto(e, x); });
   }
   /* Lo que dicen sus íconos y fotos. */
@@ -693,6 +694,58 @@ final class ManosAlma {
     o.sort(function (a, b) { return compra(e, b) + ACCION.test(voces(b)) - compra(e, a) - ACCION.test(voces(a)); });
     return '«' + n + '»' + (o.length ? ' (también dice «' + limpio(o.join(' · '), 60) + '»)' : '');
   }
+  function envio(e) { var t = e.tagName, ty = (e.type || '').toLowerCase(); return (t === 'BUTTON' && (ty === 'submit' || !e.getAttribute('type')) && e.form) || (t === 'INPUT' && (ty === 'submit' || ty === 'image')); }
+  /* La dirección delicada a la que envía ese botón. */
+  function aDonde(e) {
+    var f = e.form || e.closest('form');
+    return f && envio(e) && [e.getAttribute('formaction'), f.getAttribute('action')].filter(function (x) { return x && (vaA(x) || RIESGO.test(x)); })[0] || '';
+  }
+  /* La ventana de la página donde está e, también una que no dice que lo es: tapa el centro o tiene un telón detrás, con la
+     página debajo. Una barra fija o una página entera fija no lo son. */
+  var VENTANA = 'dialog,[role=dialog],[role=alertdialog],[aria-modal=true]';
+  function ventana(e) {
+    var v = e.closest(VENTANA), W = innerWidth, H = innerHeight; if (v) return v;
+    var sobre = function (x) { return limpio(document.body.innerText).length > limpio(x.innerText).length + 10; };
+    var telon = function () {
+      for (var b = document.elementFromPoint(W / 2, 4); b && b !== document.body; b = b.parentElement) { var r = b.getBoundingClientRect(); if (getComputedStyle(b).position === 'fixed' && r.width >= W * 0.9 && r.height >= H * 0.9) return sobre(b); }
+      return false;
+    };
+    for (var x = e.parentElement; x && x !== document.body; x = x.parentElement) {
+      var p = getComputedStyle(x).position; if (p !== 'fixed' && p !== 'absolute') continue;
+      var r = x.getBoundingClientRect(), medio = r.left <= W / 2 && r.right >= W / 2 && r.top <= H / 2 && r.bottom >= H / 2;
+      if (((p === 'fixed' && medio) || telon()) && sobre(x)) v = x;
+    }
+    return v;
+  }
+  var CIERRA = /^(?:(?:cerrar|close|dismiss|fechar|fermer)(?: (?:(?:el|la|este|esta|this|the) )?(?:ventana|dialogo|aviso|mensaje|panel|window|dialog|modal|popup|banner))?|volver|regresar|atras|(?:go )?back|no(?: (?:gracias|thanks|thank you|volver|cancelar|cancel))?|not now|ahora no|cancelar|cancela|cancel)$/;
+  var GRAVE = /\b(?:est[ae]s? segur[oa]s?|are you sure|deshacer|undone|undo|permanentemente|permanently|irreversible)\b/, RESPONDE = new RegExp('^(?:' + DELICADO.responde + ')\\b');
+  /* Lo que pregunta un texto, si es algo delicado: esa frase (primero la de dinero). */
+  function delicado(t) {
+    var galletas = /cookies/i.test(t);
+    return t.split(/[.?!\n]+/).map(function (x) { return limpio(x); }).filter(function (x) {
+      var v = voces(x), re = new RegExp(ACCION.source, 'g'), m; if (GRAVE.test(v) || (!galletas && RIESGO.test(claro(x)))) return true;
+      while ((m = re.exec(v))) if (!DE_PASO.test(v.slice(re.lastIndex)) && !(galletas && /^(?:acep|accept|recha|reject|decl)/.test(m[0]))) return true;
+      return false;
+    }).sort(function (a, b) { return RIESGO.test(claro(b)) - RIESGO.test(claro(a)); })[0] || '';
+  }
+  /* «Rechazar todas» de un aviso de cookies: solo lo cierra. */
+  function galletas(e) {
+    var n = nombres(e).concat(dibujos(e)); if (!n.length || !n.every(function (x) { return /^(?:rechazar|reject|decline)(?: (?:todo|todas?|todos|all|las|los|the|cookies|opcionales|optional))*$/.test(voces(x)); })) return false;
+    var f = ventana(e) || filaDe(e, [e]), t = f ? textoDe(f, e) : ''; return /cookies/i.test(t) && !COSA.test(voces(t)) && !delicado(t);
+  }
+  /* Un botón que contesta: en una ventana, el que no solo la cierra; afuera, un «Sí, claro» junto a la pregunta. En la pestaña
+     prestada, todos los de una ventana son de Juan; en la de un agente, los de una que pregunta algo delicado piden su sí. */
+  function confirma(e) {
+    var n = nombres(e).concat(dibujos(e)); if (e.isContentEditable || (/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName) && rol(e) !== 'botón')) return '';
+    var v = ventana(e), f = v || (n.some(function (x) { return RESPONDE.test(voces(x)); }) ? filaDe(e, [e]) : null); if (!f) return '';
+    var t = (f.getAttribute('aria-label') || '') + '. ' + textoDe(f, e), d = delicado(t);
+    if (v) {
+      var cuenta = /\b(?:cerrar|close)\b[\w ]{0,30}\b(?:sesion(?:es)?|cuentas?|sessions?|accounts?)\b/.test(voces(t));
+      if (n.length && n.every(function (x) { var y = voces(x); return (/^\s*[x×✕✖✗╳]\s*$/i.test(x) || CIERRA.test(y)) && !(cuenta && /^(?:cerrar|close)/.test(y)); })) return '';
+      if (galletas(e)) return '';
+    }
+    return d ? 'Tocar ' + nombrado(e) + ' (contesta «' + limpio(d, 90) + '»)' : v && prestada ? 'Tocar ' + nombrado(e) : '';
+  }
   /* ¿Este toque compra, paga, envía, borra, cancela, sale o confirma? Devuelve qué haría, o "" si es seguro. */
   function riesgo(e) {
     var texto = etiqueta(e), dicho = nombrado(e), t = e.tagName, ty = (e.type || '').toLowerCase();
@@ -701,6 +754,7 @@ final class ManosAlma {
     var enlace = t === 'A' ? e : e.closest('a[href]'), va = enlace ? enlace.getAttribute('href') : '';
     if (vaA(va)) return 'Abrir ' + dicho + ' (' + dir(va) + ')';
     if (actua(e)) return 'Tocar ' + dicho + '';
+    if (agente) { var c = confirma(e); if (c) return c; }
     /* Un enlace es ir a otra página: se juzga por su dirección. El texto solo cuenta si es corto (un botón «Pagar ahora»), no una tarjeta entera. */
     if (href0 && !/^\s*javascript:/i.test(href0)) {
       if (LEER_URL.test(href0)) return '';
@@ -718,12 +772,12 @@ final class ManosAlma {
       if (nombres.some(function (x) { return x && compra(e, x); }) || hijos.some(actua)) return 'Tocar ' + dicho + '';
     } else if (compra(e, texto) || compra(e, e.value) || compra(e, e.title) || (/^(botón|menú)$/.test(rol(e)) && [e.innerText].concat(dibujos(e)).some(function (x) { return compra(e, x); }))) return 'Tocar ' + dicho + '';
     var f = e.form || (e.closest && e.closest('form'));
-    var envia = (t === 'BUTTON' && (ty === 'submit' || !e.getAttribute('type')) && e.form) || (t === 'INPUT' && (ty === 'submit' || ty === 'image'));
+    var envia = envio(e);
     if (f) {
       var clave = f.querySelector('input[type=password]');
       if (envia && clave) return 'Enviar el formulario con contraseña (' + dicho + ')';
-      var a0 = [e.getAttribute('formaction'), f.getAttribute('action')].filter(function (x) { return x && (vaA(x) || RIESGO.test(x)); })[0];
-      if (envia && a0) return 'Enviar el formulario a ' + dir(a0);
+      var a0 = aDonde(e);
+      if (a0) return 'Enviar el formulario a ' + dir(a0);
       var ver = (f.method || 'get').toLowerCase() === 'get' && deFiltro(e) && GUARDA.test(llano(texto));   // «Guardar» de un filtro
       var campos = Array.prototype.slice.call(f.querySelectorAll(CAMPOS)), galletas = COOKIES.test(llano(texto)) && !campos.some(function (x) { return !/^(checkbox|radio|submit|button)$/.test(x.type || ''); });
       if (envia && !busqueda(f) && !(soloBuscar(e) && busquedaDestino(f)) && !ver && !galletas) return 'Enviar el formulario (' + dicho + ')' + (GUARDA.test(llano(texto)) && !campos.some(sensible) ? DE_CUENTA : '');
@@ -790,10 +844,13 @@ final class ManosAlma {
     return out;
   }
   /* El toque como el de un dedo: en el centro del elemento, con coordenadas. Antes, ¿algo lo tapa (un aviso, un banner)? */
+  function bajoElDedo(e) {
+    var b = e.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + Math.min(b.height / 2, 40), arriba = document.elementFromPoint(x, y);
+    return { x: x, y: y, arriba: arriba, tapa: !!arriba && arriba !== e && !e.contains(arriba) && !arriba.contains(e) && arriba.control !== e };
+  }
   function tapado(e) {
-    var b = e.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + Math.min(b.height / 2, 40);
-    var arriba = document.elementFromPoint(x, y);
-    if (arriba && arriba !== e && !e.contains(arriba) && !arriba.contains(e) && arriba.control !== e) {
+    var p = bajoElDedo(e), arriba = p.arriba;
+    if (p.tapa) {
       var cosa = arriba.closest(SEL) || arriba;
       /* Un aviso o un anuncio que tapa (Juan, 13-dic-2026: «que no frene el progreso»): se salta solo (AvisosReglas.js) y
          quien llama vuelve a tocar. Nunca pagos, cuentas ni borrar; nunca se acepta lo que ofrece. */
@@ -802,7 +859,7 @@ final class ManosAlma {
       return { ok: false, tapado: true, tapado_por: rol(cosa) + ' · ' + (etiqueta(arriba.closest('div,section,aside,dialog') || arriba) || arriba.tagName.toLowerCase()) + ' (pantalla de ' + innerWidth + ' × ' + innerHeight + ')', id_tapa: marcar(cosa),
         instruccion: typeof AVISO_INSTRUCCION === 'string' ? AVISO_INSTRUCCION : 'Algo tapa ese elemento (un aviso o un banner). Ciérralo (el id_tapa si es una X o «ahora no») y vuelve a leer_pagina.' };
     }
-    return { x: x, y: y, arriba: arriba };
+    return p;
   }
   /* Antes de rendirse: una barra fija (la de abajo del sitio, un encabezado) puede tapar el centro de la pantalla. Se
      acomoda el elemento arriba, abajo o lo más cerca y se vuelve a mirar. Si igual queda tapado, lo dice. */
@@ -973,22 +1030,17 @@ final class ManosAlma {
 
   /* ── El señalador: un círculo durazno con su etiqueta y una flechita, encima de todo, sin tapar los toques ── */
   var senal = null, reloj = 0;
-  /* Un botón que solo toca Juan (teToca): el suyo, y desde entonces se avisa de cada toque de su dedo. Los toques del agente y
-     los de la página no son de confianza (isTrusted) y no cuentan. */
-  var suyo = null, vigila = false;
-  ['pointerdown', 'keydown', 'click'].forEach(function (t) { document.addEventListener(t, function (ev) {
-    if (!vigila || !ev.isTrusted) return;
-    var toco = t === 'click' && !!suyo && ev.composedPath().indexOf(suyo) >= 0; if (toco) limpiarSenal();
-    try { window.webkit.messageHandlers.almaEnfoque.postMessage({ toco: toco }); } catch (x) {}
-  }, true); });
+  /* El botón que solo toca Juan (teToca). Su marca no se va con otro toque y se esconde mientras algo lo tape. */
+  var suyo = null;
   function limpiarSenal() { suyo = null; cancelAnimationFrame(reloj); if (senal) { senal.host.remove(); senal = null; } }
-  document.addEventListener('pointerdown', function () { if (senal && !suyo) limpiarSenal(); }, true);
-  function senalar(id, texto) {
+  document.addEventListener('pointerdown', function (ev) { if (senal && (!suyo || ev.composedPath().indexOf(suyo) >= 0)) limpiarSenal(); }, true);
+  /* ya: teToca la dejó a la vista. */
+  function senalar(id, texto, ya) {
     var pv = privada(); if (pv) return pv;
     limpiarSenal();
     var e = buscar(id); if (!e) return { error: 'No encuentro ese elemento. Vuelve a leer la página (leer_pagina).' };
     var quieto = reducido();
-    try { e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: quieto ? 'auto' : 'smooth' }); } catch (x) { e.scrollIntoView(); }
+    if (!ya) try { e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: quieto ? 'auto' : 'smooth' }); } catch (x) { e.scrollIntoView(); }
     var host = document.createElement('div'); host.id = '__alma_senal';
     host.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647';
     var sh = host.attachShadow ? host.attachShadow({ mode: 'closed' }) : host;
@@ -1005,6 +1057,7 @@ final class ManosAlma {
     senal = { host: host };
     function pintar() {
       if (!senal || !e.isConnected) { limpiarSenal(); return; }
+      if (suyo) host.style.visibility = bajoElDedo(e).tapa ? 'hidden' : '';
       var r = e.getBoundingClientRect(), m = 6;
       var x = Math.max(2, r.left - m), y = r.top - m, w = Math.min(innerWidth - 4, r.width + 2 * m), h = r.height + 2 * m;
       if (r.width < 40 && r.height < 40) { var c = Math.max(r.width, r.height) + 2 * m + 8; x = r.left + r.width / 2 - c / 2; y = r.top + r.height / 2 - c / 2; w = h = c; aro.style.borderRadius = '50%'; }
@@ -1079,9 +1132,18 @@ final class ManosAlma {
   }
   /* Un botón que solo toca Juan: queda a la vista y resaltado, y lo que sale de aquí es cuál es. */
   function teToca(e, que) {
-    var q = deQuien(e), d = limpio((que || nombrado(e)).replace(/^«([^«»]*)»$/, '$1') + (q.dice ? ' · ' + q.dice : ''), 120);
-    senalar(marcar(e), 'Te toca a ti: ' + d); suyo = e; vigila = true;
+    try { e.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (x) {}
+    var pto = alcanzar(e); if (pto.tapado) return pto;   // no se marca lo que su dedo no alcanza
+    var q = deQuien(e), d = limpio((que || nombrado(e)).replace(/^«([^«»]*)»$/, '$1') + porDonde(e) + (q.dice ? ' · ' + q.dice : ''), 120);
+    senalar(marcar(e), 'Te toca a ti: ' + d, true); suyo = e;
     return { te_toca: true, motivo: 'boton', que: d };
+  }
+  /* Si lo delicado es a dónde va, se dice, sin lo que sigue a «?». */
+  function porDonde(e) {
+    var a = e.closest('a[href]'), va = a ? a.getAttribute('href') : '', f = vaA(va) ? '' : aDonde(e), h = f || va, w = vaA(h), p = '';
+    if (!w && !f) return '';
+    if (/^\s*javascript:/i.test(h)) p = dir(h); else try { var u = new URL(h, location.href); p = (u.host !== location.host ? u.host : '') + u.pathname; } catch (x) {}
+    return ' · ' + (f ? 'envía a ' : 'abre ') + (p.length > 44 ? '…' + p.slice(-43) : p) + (w && voces(p).indexOf(voces(w)) < 0 ? ' («' + voces(w) + '»)' : '');
   }
   function sinSi(e) { return agente ? teToca(e) : { ok: false, error: 'Hay más de un botón así y no se sabe cuál es el que Juan quiere: señálaselo (senalar) y que lo toque él.' }; }
   /* Una dirección delicada en la pestaña prestada: si la página tiene su enlace, ese es el que toca Juan. */
@@ -1524,7 +1586,7 @@ final class ManosAlma {
       if (cmd === 'adjuntar') return res(adjuntar(a.id));
       if (cmd === 'tabla') return res(tabla(a));
       if (cmd === 'ir') return res(ir(a));
-      if (cmd === 'limpiar') { limpiarSenal(); vigila = false; return res({ ok: true }); }
+      if (cmd === 'limpiar') { limpiarSenal(); return res({ ok: true }); }
       if (cmd === 'dejar') return res(dejar(a.url));
       return res({ error: 'No sé hacer «' + cmd + '».' });
     } catch (x) { return res({ error: 'La página no me dejó: ' + String(x && x.message || x).slice(0, 160) }); }

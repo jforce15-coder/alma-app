@@ -12,13 +12,17 @@ salir|sair|exit|log ?out|log ?off|sign ?out|sign ?off|se deconnecter|deconnexion
 (?:cerrar|cierra|encerrar|close|terminar|terminate|end) ?(?:(?:las?|los|mis?|tus?|sus?|my|your|the|a|all|tod[ao]s?|other|otras?|demas|every|activas?|active|abiertas?|open) ){0,5}(?:sesion|sesiones|sessao|sessoes|cuentas?|accounts?|sessions?)|(?:cuenta|account) (?:cerrar|close)
 borrar\w*|borra|eliminar\w*|elimina|delete|remove|erase|destroy|supprimer|excluir
 cancelar\w*|cancela|cancel|annuler|anular|anula|revocar|revoke
-confirmar\w*|confirma|confirm
+confirmar\w*|confirma|confirm|estoy segur[oa]|i ?(?:m|am) sure|proceder|proceed
 pagar|paga|pay|comprar|buy|place ?order|(?:realizar|hacer) (?:el |mi |un )?pedido|order (?:new|create|confirm|place|pay)|contratar|firmar
 enviar|envia|send|submit|publicar|publica|publish
 transferir|transfiere|transfer|reembolsar|reembolso|refund|withdraw|donar|donate
 unsubscribe|unsuscribe|desuscribir\w*|desuscribe|dar(?:me|se|te)? de baja
 desactivar\w*|desactiva|deactivate|disable|desativar
 aceptar|acepta|accept|approve|aprobar|aprueba|autorizar|authorize|rechazar|rechaza|reject|decline
+"""#
+    /// Lo que contesta que sí, sin decir a qué: cuenta si la pregunta de al lado es delicada.
+    static let responde = #"""
+si|yes|ok|okay|ja|oui|sim|claro|vale|adelante|de acuerdo|entendido|got it|seguro|continuar|continue|listo|done
 """#
     /// Solo en una dirección: en un texto también nombran algo que se lee («Payments», «Deleted items»).
     static let ruta = #"""
@@ -46,7 +50,7 @@ checkout|/pay\b|/pago\b|payment|purchase|/delete|/remove|/borrar|/eliminar|unsub
     static func patron(_ s: String) -> String { s.split(separator: "\n").joined(separator: "|") }
     /// Lo que va antes de las manos, en el mismo mundo: la lista, sin copiarla.
     static var js: String {
-        let d = ["accion": patron(accion), "ruta": patron(ruta), "lectura": patron(lectura), "busca": patron(busca), "siempre": patron(siempre), "letras": letras, "ocultas": ocultas]
+        let d = ["accion": patron(accion), "responde": patron(responde), "ruta": patron(ruta), "lectura": patron(lectura), "busca": patron(busca), "siempre": patron(siempre), "letras": letras, "ocultas": ocultas]
         let j = (try? JSONSerialization.data(withJSONObject: d)).flatMap { String(data: $0, encoding: .utf8) } ?? "null"
         return "\n;var DELICADO = " + j + ";\n"
     }

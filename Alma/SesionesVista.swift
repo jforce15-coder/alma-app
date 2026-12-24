@@ -192,7 +192,7 @@ struct SesionesVista: View {
     /// (EnfoqueReglas.frase: la misma del Hub y de Safari).
     private func pausaTexto(_ rol: SesionesReglas.Rol, _ d: [String: Any]) -> String? {
         let tab = agentes.pestanas[rol]
-        if let b = TeToca.boton(tab?.toca, d["pausa"] as? [String: Any]) { return (b.isEmpty ? "El botón marcado en la página" : b) + ". Tócalo tú; al terminar sigue solo." }
+        if let b = TeToca.boton(tab?.toca, d["pausa"] as? [String: Any]) { return (b.isEmpty ? "El botón marcado en la página" : b) + ". Tócalo tú y, al terminar, toca «Listo»." }
         let local = (tab?.privada?.rawValue ?? tab?.deJuan).flatMap(EnfoqueReglas.Motivo.init(rawValue:))
             .map { EnfoqueReglas.frase($0, sitio: SesionesReglas.sitio(tab?.direccion ?? "")) + "." }
         return (d["pausa"] as? [String: Any])?["aviso"] as? String ?? local

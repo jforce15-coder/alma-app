@@ -9,7 +9,7 @@ import Foundation
 ///   · mirar, tocar, escribir y bajar, nunca la tarjeta ni los archivos;
 ///   · con la misma pausa de privacidad;
 ///   · lo delicado (borrar, pagar, salir, enviar…) no lo toca ni lo abre nunca, tampoco con un «sí»: queda a la vista y
-///     resaltado, y lo toca Juan con su dedo (TocaJuan). Después el agente mira la página y sigue;
+///     resaltado, y lo toca Juan con su dedo. El pedido sigue cuando él dice «Listo», y el agente primero mira la página;
 ///   · termina con el pedido, con «Parar», al cerrar la pestaña o al vencer. Ante la duda, no hay préstamo.
 /// Lógica pura: Pruebas/NavegadorIsla.
 enum PrestamoReglas {
@@ -105,11 +105,12 @@ enum PrestamoReglas {
         if accion == "atras" { return enSitio(atras, p.sitio) ? abre(atras?.absoluteString ?? "") : .no(fraseAtras) }   // también para volver, si se salió
         return enSitio(actual, p.sitio) ? .hacer : .no(fraseSitio(p.sitio))
     }
-    private static func abre(_ url: String) -> Paso { DelicadoReglas.enRuta(url) == nil ? .hacer : .toca(url: url, que: fraseAbrir(url)) }
-    /// Lo que le toca a Juan: el sitio y la ruta. Lo que va después de «?» no se copia. Una ruta larga enseña su principio y su final.
-    static func fraseAbrir(_ url: String) -> String {
+    private static func abre(_ url: String) -> Paso { DelicadoReglas.enRuta(url).map { .toca(url: url, que: fraseAbrir(url, $0)) } ?? .hacer }
+    /// Lo que le toca a Juan: el sitio y la ruta. Lo que va después de «?» no se copia: si ahí está lo delicado, solo esa
+    /// palabra de la lista. Una ruta larga enseña su principio y su final.
+    static func fraseAbrir(_ url: String, _ dice: String) -> String {
         let u = URL(string: url), p = u?.path ?? "", ruta = p.count > 80 ? String(p.prefix(35)) + "…" + String(p.suffix(44)) : p
-        return "Abrir " + (u?.host ?? "") + ruta
+        return "Abrir " + (u?.host ?? "") + ruta + (DelicadoReglas.voces((u?.host ?? "") + p).contains(dice) ? "" : " («" + dice + "»)")
     }
     private static func sinAncla(_ u: String) -> String { u.components(separatedBy: "#")[0] }
 }

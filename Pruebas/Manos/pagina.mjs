@@ -34,7 +34,7 @@ const servidor = http.createServer((q, s) => {
 await new Promise(f => servidor.listen(0, '127.0.0.1', f));
 const base = 'http://127.0.0.1:' + servidor.address().port;
 await ctx.route('**/*', r => r.request().url().startsWith(base + '/') ? r.continue() : r.fulfill({ status: 200, contentType: 'text/html', body: '' }));
-await ctx.addInitScript(() => { window.avisos = []; window.webkit = { messageHandlers: { almaPrivada: { postMessage: () => {} }, almaEnfoque: { postMessage: d => { window.avisos.push(d); } } } }; });
+await ctx.addInitScript(() => { window.webkit = { messageHandlers: { almaPrivada: { postMessage: () => {} }, almaEnfoque: { postMessage: () => {} } } }; });
 
 const estilo = '<meta name="viewport" content="width=device-width"><style>body{font:16px -apple-system,system-ui,sans-serif;margin:0;color:#3E3F3F}' +
   'header{display:flex;gap:14px;padding:14px 18px;border-bottom:1px solid #eee;align-items:center}header a{color:#3E3F3F;text-decoration:none}' +
@@ -131,21 +131,46 @@ const numero = async (p, nombre) => (await linea(p, nombre)).split(' · ')[0];
 }
 { // En la pestaña prestada lo delicado no se toca, con sí o sin sí: lo toca el dedo de Juan
   const p = await abrir('<script>window.borro=[]</script><ul>' + ['Ana', 'Luz'].map(x => '<li><b>' + x + '</b> <button onclick="borro.push(`' + x + '`)">Eliminar</button></li>').join('') + '</ul><button onclick="window.lista=1">Ver lista</button><a href="/cuenta/salir">Mi foto</a><label><input type="checkbox" onclick="borro.push(1)">Cancelar reserva</label><select aria-label="Acción"><option>Elige</option><option>Eliminar todo</option></select><p style="margin-top:2000px">fin</p>');
-  const id = await numero(p, 'Eliminar'), P = { agente: true, prestada: true }, borro = () => p.evaluate(() => borro.join()), avisos = () => p.evaluate(() => window.avisos.splice(0).filter(x => 'toco' in x).map(x => x.toco));
+  const id = await numero(p, 'Eliminar'), P = { agente: true, prestada: true }, borro = () => p.evaluate(() => borro.join()), marca = () => p.evaluate(() => { const m = document.getElementById('__alma_senal'); return !!m && m.style.visibility !== 'hidden'; });
   const suSi = await manos(p, 'tocar', { id, agente: true });   // un sí de verdad, de su pestaña
   const r = await manos(p, 'tocar', { id, ...P, confirmado: true, sello: suSi.sello });
   revisa(r.te_toca === true && r.que === 'Eliminar · Ana' && await borro() === '' && await p.evaluate(() => { const b = document.querySelector('li button').getBoundingClientRect(); return !!document.getElementById('__alma_senal') && b.top >= 0 && b.bottom <= innerHeight; }), 'ni con un sí bueno: queda a la vista y resaltado («' + r.que + '»)');
   revisa((await manos(p, 'tocar', { id: await numero(p, 'Ver lista'), ...P })).ok && await p.evaluate(() => window.lista === 1), 'lo demás lo sigue tocando el agente');
   for (const [cmd, a, n] of [['escribir', { texto: 'sí' }, 'Cancelar reserva'], ['escribir', { texto: 'Eliminar todo' }, 'Acción'], ['tocar', { confirmado: true }, 'Cancelar reserva'], ['tocar', { confirmado: true }, 'Mi foto']]) { const x = await manos(p, cmd, { id: await numero(p, n), ...P, ...a }); revisa(!x.ok && !x.necesita_permiso && await borro() === '' && /\/p\d+$/.test(p.url()), cmd + ' «' + n + '»: no se hace'); }
   const d = await manos(p, 'dejar', { url: base + '/cuenta/salir', ...P }), d2 = await manos(p, 'dejar', { url: base + '/otra', ...P });
-  revisa(d.te_toca && d.que === 'Mi foto' && d2.te_toca && !d2.que && /\/p\d+$/.test(p.url()), 'una dirección delicada no se abre: se marca su enlace, si está');
-  await manos(p, 'tocar', { id, ...P }); await avisos();
-  await p.evaluate(() => { const b = document.querySelector('li button'); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); b.dispatchEvent(new MouseEvent('click', { bubbles: true })); }); revisa((await avisos()).length === 0, 'un toque que no es de un dedo no cuenta como el de Juan');
-  await p.locator('p').last().tap(); revisa((await avisos()).every(x => x === false), 'el dedo en otra parte no es ese botón');
-  await p.evaluate(() => { borro.length = 0; }); await p.locator('li button').nth(1).tap(); revisa((await avisos()).every(x => x === false) && await borro() === 'Luz', 'el botón de otra fila tampoco');
-  await p.locator('li button').first().tap(); const v = await avisos();
-  revisa(v.includes(true) && await borro() === 'Luz,Ana' && await p.evaluate(() => !document.getElementById('__alma_senal')), 'el dedo de Juan en el suyo: se avisa y se quita la marca');
-  await p.locator('p').last().tap(); revisa((await avisos()).length > 0, 'después, cada toque suyo cuenta para esperar'); await manos(p, 'limpiar'); await p.locator('p').last().tap(); revisa((await avisos()).length === 0, 'al seguir, ya no se avisa nada');
+  revisa(d.te_toca && d.que === 'Mi foto · abre /cuenta/salir' && d2.te_toca && !d2.que && /\/p\d+$/.test(p.url()), 'una dirección delicada no se abre: se marca su enlace, si está');
+  await manos(p, 'tocar', { id, ...P }); await p.locator('li button').nth(1).tap(); revisa(await marca() && await borro() === 'Luz', 'otro toque de Juan no quita la marca');
+  await p.locator('li button').first().tap(); revisa(!(await marca()) && await borro() === 'Luz,Ana', 'el suyo, sí');
+}
+{ // Lo que pregunta la página después del toque de Juan también lo contesta él
+  const P = { agente: true, prestada: true }, A = { agente: true };
+  const V = (q, b, at = 'role="dialog" aria-modal="true"') => '<script>window.toco=0;addEventListener("click",()=>window.toco++,true)</script><p>Una lista de reservas con su texto debajo de la ventana</p><div ' + at + ' style="position:fixed;inset:100px 20px;background:#fff"><h2>' + q + '</h2><button>' + b + '</button></div>';
+  const toca = async (h, b, a) => { const p = await abrir(h), x = await manos(p, 'tocar', { ...a, id: await numero(p, b) }), n = await p.evaluate(() => window.toco); await p.close(); return { ...x, n }; };
+  const SI = ['Sí', 'Sí, estoy seguro', 'Sí, claro', 'Estoy seguro', "Yes, I'm sure", 'Proceed', 'Proceder', 'Adelante', 'De acuerdo', 'Entendido', 'Sí, continuar', 'Got it', 'Ja', 'OK', 'Lo que sea'], NO = ['No', 'No, gracias', 'Cancelar', 'Volver', 'Cerrar', '✕', 'Close'], mal = [];
+  for (const at of ['role="dialog" aria-modal="true"', 'class="capa"']) {
+    for (const b of SI) {
+      const x = await toca(V('¿Eliminar a Ana?', b, at), b, P), y = await toca(V('¿Eliminar a Ana?', b, at), b, A), z = await toca(V('Tu lista', b, at), b, P);
+      if (!x.te_toca || x.n || !x.que.includes('¿Eliminar a Ana')) mal.push(['prestada', at, b, x.que]);
+      if (!y.necesita_permiso || y.n || !(y.que + y.fila).includes('Eliminar a Ana')) mal.push(['propia', at, b, y]);
+      if (!z.te_toca || z.n) mal.push(['prestada, ventana cualquiera', at, b]);
+    }
+    for (const b of NO) for (const a of [P, A]) { const x = await toca(V('¿Eliminar a Ana?', b, at), b, a); if (!x.ok || !x.n) mal.push(['cerrar', at, b, a, x]); }
+  }
+  for (const [q, b, a] of [['Usamos cookies. Acepta o rechaza', 'Rechazar todas', P], ['Usamos cookies. Acepta o rechaza', 'Entendido', A], ['Elige una fecha', '24', A], ['Novedades de la semana', 'Entendido', A]]) { const x = await toca(V(q, b), b, a); if (!x.ok) mal.push(['de más', q, b, x]); }
+  revisa(!mal.length, 'en una ventana: en la prestada solo se cierra; en la de un agente, lo delicado pide su sí ' + JSON.stringify(mal));
+  revisa((await toca('<div>Usamos cookies. <button>Rechazar todas</button></div>', 'Rechazar', P)).ok && (await toca(V('Tu solicitud de reserva. Usamos cookies', 'Rechazar'), 'Rechazar', P)).te_toca, 'rechazar las cookies es del agente; rechazar una reserva, no');
+  revisa((await toca(V('¿Cerrar sesión?', 'Cerrar'), 'Cerrar', P)).te_toca && /«¿?Pagar 20 €/.test((await toca(V('¿Pagar 20 €?', 'Sí'), 'Sí', A)).que), 'cerrar una sesión no es cerrar la ventana, y la pregunta dice lo que se contesta');
+  revisa((await toca('<div>¿Eliminar a Ana? <button>Sí, claro</button></div>', 'Sí', A)).necesita_permiso && (await toca('<header style="position:fixed;top:0;left:0;right:0"><button>Perfil</button></header><p>Una página cualquiera con texto</p>', 'Perfil', P)).ok && (await toca('<div style="position:fixed;inset:0"><p>Una página cualquiera con texto</p><button>Perfil</button></div>', 'Perfil', P)).ok, 'también sin ventana; una barra fija o una página fija no son ventanas');
+  { const p = await abrir(['Ana', 'Luz'].map(x => '<li><b>' + x + '</b> <button onclick="d.style.display=`block`">Eliminar</button></li>').join('') + '<div id=d role="dialog" style="display:none;position:fixed;inset:200px 20px;background:#fff"><h2>¿Eliminar a Ana?</h2><button>No</button> <button onclick="window.borro=1">Sí, estoy seguro</button></div>');
+    await manos(p, 'tocar', { ...P, id: await numero(p, 'Eliminar') }); await p.locator('li button').first().tap(); await manos(p, 'limpiar', P);
+    const x = await manos(p, 'tocar', { ...P, id: await numero(p, 'seguro'), confirmado: true }); revisa(x.te_toca && !(await p.evaluate(() => window.borro)), 'su toque abrió otra pregunta: «' + x.que + '»'); await p.close(); }
+  // A dónde va, si eso es lo delicado
+  for (const [h, b, que] of [['<a href="/logout?token=abc">Ver fotos</a>', 'Ver fotos', 'Ver fotos · abre /logout'], ['<form method="post" action="/reserva/cancelar?t=abc"><button>Ver detalles</button></form>', 'Ver detalles', 'Ver detalles · envía a /reserva/cancelar'], ['<a href="/cuenta?accion=borrar&t=abc">Ver</a>', 'Ver', 'Ver · abre /cuenta («borrar»)']]) { const x = await toca(h, b, P); revisa(x.te_toca && x.que === que, 'dice a dónde va, sin lo que sigue a «?»: ' + x.que); }
+  // Tapado: ni marca ni «Te toca a ti»; si algo lo tapa después, la marca se esconde
+  { const p = await abrir('<div style="height:300px"></div><p>Ana <button id="b">Eliminar</button></p><div style="height:900px"></div><div id="t" role="dialog" style="position:fixed;inset:0;background:#fff"><button style="width:100%;height:100%">Pagar ahora</button></div>');
+    const id = await numero(p, 'Eliminar'), marca = () => p.evaluate(() => new Promise(f => requestAnimationFrame(() => requestAnimationFrame(() => { const m = document.getElementById('__alma_senal'); f(!!m && m.style.visibility !== 'hidden'); })))), ver = si => p.evaluate(d => { document.getElementById('t').style.display = d; }, si ? 'block' : 'none');
+    const x = await manos(p, 'tocar', { ...P, id }), m0 = await marca(); await ver(false); const y = await manos(p, 'tocar', { ...P, id }), m1 = await marca(); await ver(true); const m2 = await marca(); await ver(false);
+    revisa(x.tapado === true && !x.te_toca && !m0 && y.te_toca && m1 && !m2 && await marca(), 'la marca solo está donde su dedo alcanza'); await p.close(); }
 }
 { // Lo que de verdad queda bajo el dedo, los dos nombres y las casillas
   const p = await abrir('<script>window.toco=0;addEventListener("click",e=>{e.preventDefault();window.toco++},true)</script><div role="button" style="position:relative;width:300px;height:60px">Ver reserva<span onclick="1" style="position:absolute;inset:0" aria-label="Eliminar"></span></div><div role="button" style="position:relative;width:300px;height:60px">Ver casa<span style="position:absolute;inset:0"></span></div>');

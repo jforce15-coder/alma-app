@@ -34,9 +34,9 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     private var fuera = false
     /// El sí de Juan, atado al botón que lo pidió (PermisoReglas).
     private var permisos = PermisoReglas()
-    /// El botón que quedó para el dedo de Juan (TocaJuan). El Navegador lo dice encima de la pestaña prestada.
-    @Published private(set) var toca: TocaJuan? { didSet { if prestada, toca?.que != oldValue?.que { ManosAlma.shared.nav?.tocaTuya = toca?.que } } }
-    private var otraMirada: DispatchWorkItem?
+    /// El botón que quedó para el dedo de Juan: «Eliminar · Ana». Es todo lo delicado de la pestaña prestada y, en la de un agente,
+    /// el que no se distingue de otro igual. Sigue solo cuando Juan dice «Listo»: un toque suyo puede abrir otra pregunta.
+    @Published private(set) var toca: String? { didSet { if prestada, toca != oldValue { ManosAlma.shared.nav?.tocaTuya = toca } } }
     /// La página con la que empezó el paso en curso: si cambió a medio paso, ese paso ya no toca ninguna.
     private weak var webDelPaso: WKWebView?
     @Published private(set) var titulo = ""
@@ -239,7 +239,6 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             return
         }
         if m.name == "almaEnfoque", m.frameInfo.isMainFrame, let d = m.body as? [String: Any] {
-            if let enElBoton = d["toco"] as? Bool { toca?.movio(enElBoton: enElBoton, ahora: Date()); mirarToca(); return }
             visto = EnfoqueReglas.Visto(motivo: d["motivo"] as? String ?? "", paso: d["paso"] as? String ?? "")
             revisarPrivada()
             return
@@ -272,40 +271,21 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     }
     /// Queda para el dedo de Juan: a la vista y resaltado en la página; lo que sale al Hub es cuál es.
     private func leToca(_ que: String) -> [String: Any] {
-        toca = TocaJuan(que: String(que.prefix(120)))
+        toca = String(que.prefix(120))
         return ["te_toca": true, "motivo": "boton", "que": que]
     }
     private func soltarToca() {
         guard toca != nil else { return }
-        toca = nil; otraMirada?.cancel(); js("limpiar", [:]) { _ in }
+        toca = nil; js("limpiar", [:]) { _ in }
     }
     /// Una dirección delicada en la pestaña prestada: no se abre; se marca su enlace, si la página lo tiene.
     func dejar(_ url: String, _ que: String, _ fin: @escaping ([String: Any]) -> Void) {
         js("dejar", ["url": url]) { [weak self] r in
             guard let self, self.prestada else { fin(["ok": false, "error": PrestamoReglas.fraseTermino]); return }
-            fin(SesionesReglas.salida(self.privada == nil ? self.leToca(r?["que"] as? String ?? que) : [:], pausa: self.privada?.rawValue, sitio: SesionesReglas.sitio(self.direccion)))
+            let tapado = (r?["tapado"] as? Bool) == true
+            fin(SesionesReglas.salida(tapado ? r ?? [:] : self.privada == nil ? self.leToca(r?["que"] as? String ?? que) : [:], pausa: self.privada?.rawValue, sitio: SesionesReglas.sitio(self.direccion)))
         }
     }
-    /// Juan ya tocó: cuando la página lleva un momento quieta, el pedido sigue solo.
-    private func mirarToca() {
-        otraMirada?.cancel()
-        guard toca?.toco == true else { return }
-        let w = DispatchWorkItem { [weak self] in
-            guard let self, let t = self.toca else { return }
-            guard t.termino(cargando: self.web.isLoading, privada: self.privada != nil, ahora: Date()) else { self.mirarToca(); return }
-            if let s = self.sitioPrestado, !PrestamoReglas.enSitio(self.web.url, s) { self.sigueSolo(); return }
-            // Una página detenida en su «¿Seguro?» no contesta, o contesta tarde: todavía no terminó.
-            let desde = Date()
-            self.js("medir", [:]) { [weak self] r in
-                guard let self, self.toca == t else { return }
-                if r != nil, Date().timeIntervalSince(desde) < 1 { self.sigueSolo(); return }
-                self.toca?.movio(enElBoton: false, ahora: Date()); self.mirarToca()
-            }
-        }
-        otraMirada = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + TocaJuan.calma, execute: w)
-    }
-    private func sigueSolo() { if TeToca.shared.abierta == rol { TeToca.shared.listoSigue() } else { SesionesAgentes.shared.listo(rol) } }
     /// ¿Hay un campo con el cursor? (para el paso seguro del turno de trabajo)
     var enfocado: Bool { senales.enfocado }
 
