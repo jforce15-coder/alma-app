@@ -370,6 +370,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// La pausa vino de un toque remoto (anillo, audífonos o el Bluetooth del carro), no del botón de la pantalla.
     private var pausaRemotaEn: Date?
     private var ultimoSonido: [String: Date] = [:]
+    /// Sonidos de Alma: cuándo sonó cada momento (SonidosReglas) y los sonidos del sistema ya creados.
+    private var ultimoMomento: [SonidosReglas.Momento: Date] = [:]
+    private var idsSistema: [String: SystemSoundID] = [:]
     /// La llamada la abre el Modo calle (ModoCalle.swift) con el teléfono bloqueado: el micrófono del Modo calle acaba de
     /// soltarse y la sesión sigue activa, así que se intenta abrir el de la llamada aunque la app esté en segundo plano.
     var desdeCalle = false
@@ -2456,7 +2459,12 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     /// La señal de Alma suena siempre que empieza a escuchar: el anillo, la roca, «Alma» en el inicio, el modo conferencia,
     /// el dictado y la voz de las páginas (que la piden por el puente: suena igual aunque la página esté tomando el micrófono).
-    func sonar(_ n: String) { if n == "alma-inicio" || n == "alma-fin" { sonido(n) } }
+    /// Sonidos de Alma (Hub specs/2026-12-18-sonidos-de-alma, familia Madera tibia): esta es su única puerta. Inicio y fin
+    /// suenan como siempre; los de la isla, las barras y el botón clave pasan por SonidosReglas y suenan como sonido del sistema.
+    func sonar(_ n: String) {
+        if n == "alma-inicio" || n == "alma-fin" { sonido(n); return }
+        if let m = SonidosReglas.momento(n), m.esBarra { sonidoBarra(m) }
+    }
     func senal() { sonido("alma-inicio") }
     /// ¿Está sonando una señal (inicio o despedida)? El modo conferencia espera a que termine antes de volver a escuchar.
     var senalSonando: Bool { campanas.values.contains { $0.isPlaying } }
@@ -2466,8 +2474,27 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // nunca el mismo sonido dos veces seguidas (dos avisos de un mismo gesto), salvo el beep de la llamada tras el del inicio
         if !llamada, let t = ultimoSonido[n], Date().timeIntervalSince(t) < 2.5 { return }
         ultimoSonido[n] = Date()
+        if let m = SonidosReglas.momento(n), !m.esBarra { ultimoMomento[m] = Date() }   // la campana: los de barra callan 0,8 s tras ella
         if campanas[n] == nil, let u = Bundle.main.url(forResource: n, withExtension: "wav") { campanas[n] = try? AVAudioPlayer(contentsOf: u) }
         campanas[n]?.volume = 0.9; campanas[n]?.currentTime = 0; campanas[n]?.play()
+    }
+
+    /// Los de barra (isla, arriba, abajo, botón clave): sonido del sistema, que respeta el modo silencio y no toca la sesión de
+    /// audio de la llamada; su volumen va horneado en el WAV (tools/sonidos-de-alma.py del Hub).
+    /// Decisión 158 (Sonidos de Alma: una puerta, sistema en la app, callan en llamada): en llamada viva, Modo conferencia y
+    /// Solo texto callan, y también si otro de barra sonó hace menos de 0,25 s o la campana hace menos de 0,8 s.
+    private func sonidoBarra(_ m: SonidosReglas.Momento) {
+        let ahora = Date()
+        let e = SonidosReglas.Estado(enLlamada: estado == .hablando || estado == .conectando,
+                                     conferencia: Conferencia.shared.activa || conferencia != nil,
+                                     soloTexto: modoTexto == .soloTexto)
+        guard SonidosReglas.decidir(m, ahora: ahora, ultimo: ultimoMomento, estado: e) == .suena else { return }
+        ultimoMomento[m] = ahora
+        if idsSistema[m.rawValue] == nil, let u = Bundle.main.url(forResource: m.rawValue, withExtension: "wav") {
+            var id: SystemSoundID = 0
+            if AudioServicesCreateSystemSoundID(u as CFURL, &id) == kAudioServicesNoError { idsSistema[m.rawValue] = id }
+        }
+        if let id = idsSistema[m.rawValue] { AudioServicesPlaySystemSound(id) }
     }
 
     private func mandar(_ o: [String: Any]) {
