@@ -163,6 +163,36 @@ enum FotoHablaReglas {
         case sutil, vivo, cuerpo
     }
 
+    /// El estilo de la app: B · Vivo (Juan lo eligió en el banco «Foto viva», 18-dic-2026: boca y parpadeo, más respiración
+    /// y la cabeza que gira un poco). Uno solo para todos: la Hoja «Tu foto» y el círculo de Clubs lo usan, nunca otro.
+    static let estiloElegido: Estilo = .vivo
+
+    /// ¿Se mueve la foto? Solo si la persona no apagó «Mi foto habla» (H8, R-08: encendida de fábrica) y la foto tiene algo
+    /// que mover. Apagada o en el por defecto, la foto se ve quieta.
+    static func seMueve(_ m: Mapa, encendida: Bool) -> Bool {
+        encendida && clasificar(m) != .porDefecto
+    }
+
+    /// La cara que toca la persona para decir «soy yo» (H4): la caja que contiene el punto (0 a 1); si hay varias, la más
+    /// chica (la de adelante). Nil = tocó fuera de las caras.
+    static func caraTocada(_ m: Mapa, en p: Punto) -> Int? {
+        let dentro = m.caras.indices.filter { i in
+            let c = m.caras[i].caja
+            return p.x >= c.x && p.x <= c.x + c.ancho && p.y >= c.y && p.y <= c.y + c.alto
+        }
+        return dentro.min { m.caras[$0].caja.ancho * m.caras[$0].caja.alto < m.caras[$1].caja.ancho * m.caras[$1].caja.alto }
+    }
+
+    /// Marca la cara «soy yo» (H4). Un índice que no existe la desmarca (nunca la elige Alma sola).
+    static func marcarSoyYo(_ m: Mapa, _ i: Int?) -> Mapa {
+        var r = m
+        r.soyYo = i.flatMap { m.caras.indices.contains($0) ? $0 : nil }
+        return r
+    }
+
+    /// ¿Hay que preguntarle «¿cuál eres tú?»? Con varias caras y ninguna marcada.
+    static func faltaSoyYo(_ m: Mapa) -> Bool { m.caras.count > 1 && m.soyYo == nil }
+
     /// Los números del movimiento, en un solo lugar (nada suelto en la vista).
     enum Ritmo {
         /// Parpadeo: cada 2,8 a 5,2 s (como una persona en calma), dura 0,16 s.

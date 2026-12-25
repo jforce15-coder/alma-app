@@ -10,16 +10,22 @@ import UIKit
 ///     poco sobre el cuello. Hombros (estilo Cuerpo, con esqueleto): suben con la respiración.
 ///   · «Reducir movimiento»: quieta. Modo calma: solo boca y parpadeo. Por defecto (sin cara que mover): quieta; los ojos de
 ///     Alma en el círculo son la T4.
+///   · Con `reloj`, dibuja el instante que le da quien la muestra (el bucle único de Clubs) y no corre el suyo.
 ///   · `mostrarMapa`: dibuja encima los puntos de ojos y labios, la silueta y los palitos (para revisar la Lectura).
 struct FotoHablaVista: View {
     let imagen: UIImage
     let mapa: FotoHablaReglas.Mapa
-    var estilo: FotoHablaReglas.Estilo = .vivo
+    var estilo: FotoHablaReglas.Estilo = FotoHablaReglas.estiloElegido
     var calma = false
     var mostrarMapa = false
     var hablando = false
     /// El nivel de la voz en este instante (0 a 1); lo da quien reproduce la nota.
     var nivel: (Date) -> Double = { _ in 0 }
+    /// El reloj de quien la muestra (R-06: un solo bucle por pantalla). Con él, la vista no corre su propio reloj: dibuja el
+    /// instante que le dan (en Clubs, el del bucle único de la escena). Sin él, su TimelineView.
+    var reloj: Date? = nil
+    /// «Mi foto habla» apagada (H8): se ve quieta.
+    var encendida = true
 
     @Environment(\.accessibilityReduceMotion) private var reducir
     @State private var memoria = Memoria()
@@ -33,10 +39,16 @@ struct FotoHablaVista: View {
     private var resultado: FotoHablaReglas.Resultado { FotoHablaReglas.clasificar(mapa) }
 
     var body: some View {
-        let quieta = reducir || resultado == .porDefecto
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: quieta)) { linea in
-            Canvas { ctx, tam in
-                dibujar(&ctx, tam: tam, ahora: linea.date, quieta: quieta)
+        let quieta = reducir || !FotoHablaReglas.seMueve(mapa, encendida: encendida)
+        Group {
+            if let reloj {
+                Canvas { ctx, tam in dibujar(&ctx, tam: tam, ahora: reloj, quieta: quieta) }
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: quieta)) { linea in
+                    Canvas { ctx, tam in
+                        dibujar(&ctx, tam: tam, ahora: linea.date, quieta: quieta)
+                    }
+                }
             }
         }
         .accessibilityElement()

@@ -4,7 +4,7 @@ import UIKit
 
 /// El centro del Grupo privado (banco v2): el círculo grande con el halo, el anillo y la luz de adentro de la roca. En silencio
 /// dice cuántas notas nuevas hay; tocarlo suena lo nuevo y, mientras suena, muestra a quien habla (T4): su video recortado en
-/// el círculo, o su cara quieta si mandó solo voz, o la foto, o el texto en grande (que no se puede seleccionar), con su
+/// el círculo, o su cara si mandó solo voz (si la nota es tuya, tu Foto que habla, que sigue tu voz), o la foto, o el texto en grande (que no se puede seleccionar), con su
 /// nombre debajo, que entra con el resorte del botón (cubic-bezier 0,3 · 1,25 · 0,55 · 1 · 0,55 s), y la rayita del avance.
 /// Tocarlo mientras suena, para (ClubsReproductor). Se mueve con ClubsCentroReglas (la cuenta de RocaPulso y RocaBrillo del
 /// Núcleo común; nunca otra roca):
@@ -68,9 +68,13 @@ struct ClubsCentroVista: View {
     /// Lo que va adentro del círculo mientras suena (se mueve con él, como la roca).
     private func contenido(disco: UInt32, tintas: Tema.Tintas) -> AnyView? {
         guard let n = rep.actual else { return nil }
-        return AnyView(ClubsCentroNota(nota: n, persona: estado.grupo.persona(n.de), player: rep.player,
+        let persona = estado.grupo.persona(n.de)
+        // Tu Foto que habla (T3 de foto-que-habla): solo tu nota de solo voz, con el instante de este cuadro del bucle único.
+        let habla = ClubsCentroReglas.hablaMiFoto(soloVoz: n.tipo == .voz, esMia: persona?.soyYo == true)
+            ? estado.ventanilla.miFotoQueHabla(ahora: Date(), nivel: rep.nivel) : nil
+        return AnyView(ClubsCentroNota(nota: n, persona: persona, player: rep.player,
                                        video: rep.conArchivo && n.tipo == .video, imagen: rep.imagen, diametro: diametro,
-                                       disco: disco, tintas: tintas)
+                                       disco: disco, tintas: tintas, habla: habla)
             .id(n.id))
     }
 
@@ -97,6 +101,8 @@ struct ClubsCentroNota: View {
     let diametro: CGFloat
     let disco: UInt32
     let tintas: Tema.Tintas
+    /// Tu Foto que habla (la da la Ventanilla); nil = la cara de siempre.
+    var habla: AnyView? = nil
 
     var body: some View {
         let d = diametro
@@ -106,7 +112,7 @@ struct ClubsCentroNota: View {
             case .video:
                 if video { ClubsVideoCirculo(player: player) } else { cara(d) }
             case .voz:
-                cara(d)
+                if let habla { habla.frame(width: d, height: d) } else { cara(d) }
             case .foto, .moment:
                 if let i = imagen {
                     Image(uiImage: i).resizable().scaledToFill().frame(width: d, height: d).clipped()
