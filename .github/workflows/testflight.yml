@@ -254,8 +254,28 @@ jobs:
         run: |
           grep -q 'enum Direcciones' Alma/DireccionReglas.swift
           python3 -I .github/direcciones-limpias.py
-          xcrun swiftc Alma/DireccionReglas.swift Pruebas/Direcciones/main.swift -o /tmp/direcciones
+          xcrun swiftc Alma/DireccionReglas.swift Alma/LlavesReglas.swift Pruebas/Direcciones/main.swift -o /tmp/direcciones
           /tmp/direcciones
+
+      # Una llave a la vista es de Juan (Hub, Decisión 116): una sola lista de formas, una sola puerta para leer y una sola foto,
+      # que preguntan en el momento y, sin respuesta del detector, no siguen. La página se prueba con Pruebas/Navegador/pagina.mjs.
+      - name: Probar la pausa de llaves
+        if: env.SUBIR != 'true'
+        run: |
+          [ "$(grep -rn 'takeSnapshot(' Alma --include=*.swift | wc -l | tr -d ' ')" = "1" ] && grep -q 'w.takeSnapshot(with: c)' Alma/Navegador.swift \
+            || { echo "::error file=Alma/Navegador.swift::Toda foto de una página pasa por Navegador.foto (pregunta por la pausa antes y después); no hay otro takeSnapshot en la app."; exit 1; }
+          grep -q 'if (!SIN_PREGUNTAR.test(cmd)) { var pv = privada(); if (pv) return res(pv); }' Alma/ManosAlma.swift && grep -qF '/^(medir|bajar|limpiar)$/' Alma/ManosAlma.swift \
+            || { echo "::error file=Alma/ManosAlma.swift::Toda orden de las manos pasa por privada() en el despachador; solo medir, bajar y limpiar corren sin preguntar."; exit 1; }
+          grep -q 'NavegadorReglas.corre(accion' Alma/SesionAgente.swift && grep -q 'nav.siDejaSalir' Alma/ManosAlma.swift && grep -q 'nav.siDejaSalir' Alma/Macro.swift \
+            || { echo "::error file=Alma/NavegadorReglas.swift::Un agente cambia de página solo si NavegadorReglas.corre lo deja: con una llave a la vista, no."; exit 1; }
+          grep -q 'static let jsPrivada = LlavesReglas.js + jsDetector' Alma/Navegador.swift && grep -q 'LlavesReglas.tapar(libreta.texto(t))' Alma/DireccionReglas.swift \
+            || { echo "::error file=Alma/LlavesReglas.swift::Qué es una llave lo dice solo LlavesReglas, para el detector y para lo que sale (Direcciones)."; exit 1; }
+          grep -q 'if let no = MejoraCampoReglas.noEnvia(etiqueta: etiqueta, texto: texto, ahora: ahora, deAlma: deAlma) { listo(nil, no, nil); return }' Alma/Mejora.swift && grep -q 'nav.comprobar { ahora in' Alma/ContentView.swift \
+            || { echo "::error file=Alma/Mejora.swift::«Mejorar» pregunta al detector en el momento y solo manda si MejoraCampoReglas.noEnvia lo deja."; exit 1; }
+          [ "$(cat Alma/ManosAlma.swift Alma/SesionAgente.swift | grep -c 'NavegadorReglas.donde(')" -ge 3 ] \
+            || { echo "::error file=Alma/NavegadorReglas.swift::El título y la dirección que cuentan las manos después de un paso salen de NavegadorReglas.donde (vacíos si no se pudo comprobar la página)."; exit 1; }
+          xcrun swiftc Alma/NavegadorReglas.swift Alma/MejoraCampoReglas.swift Alma/LlavesReglas.swift Pruebas/Llaves/main.swift -o /tmp/llaves
+          /tmp/llaves
 
       # La página se prueba con node Pruebas/Manos/pagina.mjs (Chromium; no está en la Mac del PR).
       - name: Probar que pide el sí antes de cambiar una cuenta y tapa los campos personales
@@ -1369,6 +1389,7 @@ jobs:
           xcrun swiftc Alma/Los4AyudaReglas.swift Alma/Los4ToqueReglas.swift Pruebas/Los4Toque/main.swift -o /tmp/los4toque
           /tmp/los4toque
           grep -q 'Los4ToqueReglas.destino(SesionesAgentes.shared.vista' Alma/ContentView.swift && grep -q 'PreguntaLos4Vista {' Alma/ContentView.swift && grep -q '"toque": true' Alma/Puente.swift || { echo "::error file=Alma/ContentView.swift::el toque de Los 4 decide con Los4ToqueReglas.destino (una sola regla) y abre la Pregunta de Los 4 (PreguntaLos4Vista)"; exit 1; }
+          grep -q 'Los4ToqueReglas.ejemplo(d\["texto"\]' Alma/Puente.swift && grep -q 'pregunta.abrir(ejemplo: e)' Alma/ContentView.swift && ! grep -A5 'private func tomarEjemplo' Alma/PreguntaLos4Vista.swift | grep -qE 'mandar|calcular' || { echo "::error file=Alma/PreguntaLos4Vista.swift::el ejemplo del banner de Los 4 llega escrito y nunca se manda solo (Hub Decisión 201)"; exit 1; }
           grep -q 'R.clasificar(t, pareceSecreto: Los4AyudaReglas.pareceSecreto)' Alma/PreguntaLos4Vista.swift && grep -q 'R.pedido(x, pareceSecreto: Los4AyudaReglas.pareceSecreto)' Alma/PreguntaLos4Vista.swift || { echo "::error file=Alma/PreguntaLos4Vista.swift::la Pregunta de Los 4 manda solo Los4ToqueReglas.pedido (sin claves ni tarjetas)"; exit 1; }
           grep -q 'SesionesAgentes.shared.tareasAnteriores' Alma/PreguntaLos4Vista.swift && grep -q 'Los4ToqueReglas.tareas(j\["tareas"\]' Alma/SesionAgente.swift && grep -q 'tareasVista' Alma/PreguntaLos4Vista.swift || { echo "::error file=Alma/PreguntaLos4Vista.swift::las Tareas anteriores salen del Hub (cuatro con tareas: 1, cuatrotareas.js) y se leen solo con Los4ToqueReglas.tareas: nada de otro almacén"; exit 1; }
           grep -q 'static func mostrarEnReposo(trabajando: Bool, teToca: Bool) -> Bool { true }' Alma/LosCuatroIslaReglas.swift || { echo "::error file=Alma/LosCuatroIslaReglas.swift::Los 4 siempre a la vista, también en reposo (Juan, 17-dic-2026; Hub Decisión 087)"; exit 1; }
@@ -1419,7 +1440,7 @@ jobs:
         run: |
           xcrun swiftc Alma/SitioSeguroReglas.swift Alma/NavegadorVozReglas.swift Alma/Los4AyudaReglas.swift Alma/Los4ToqueReglas.swift Alma/IntencionReglas.swift Alma/PrestamoReglas.swift Alma/DelicadoReglas.swift Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/PasosPedidoReglas.swift Pruebas/PasosPedido/main.swift -o /tmp/pasospedido
           /tmp/pasospedido
-          ! grep -nE 'goBack|goForward|\.go\(to|\.reload|httpMethod|UserDefaults|jpegData|pngData|URLSession|write\(' Alma/PasosPedido.swift && [ "$(grep -c '\.load(' Alma/PasosPedido.swift)" = 1 ] && [ "$(grep -c 'takeSnapshot' Alma/PasosPedido.swift)" = 1 ] && [ "$(grep -c 'puede()' Alma/PasosPedido.swift)" = 2 ] \
+          ! grep -nE 'goBack|goForward|\.go\(to|\.reload|httpMethod|UserDefaults|jpegData|pngData|URLSession|write\(' Alma/PasosPedido.swift && [ "$(grep -c '\.load(' Alma/PasosPedido.swift)" = 1 ] && [ "$(grep -c 'Navegador.foto(w, c)' Alma/PasosPedido.swift)" = 1 ] && ! grep -q 'takeSnapshot' Alma/PasosPedido.swift && [ "$(grep -c 'puede()' Alma/PasosPedido.swift)" = 2 ] \
             || { echo "::error file=Alma/PasosPedido.swift::«Volver aquí» pide la página de nuevo (abrir), nunca el historial ni un formulario; la foto de un paso pasa por PasosPedidoReglas.foto antes y después de tomarla, y vive solo en memoria."; exit 1; }
           grep -q 'p.envio.pagina || p.envio.pendiente == true || p.formulario.enviado' Alma/Navegador.swift && grep -q 'formulario.sale(enviado: \[.formSubmitted, .formResubmitted, .backForward\].contains(a.navigationType), recarga: a.navigationType == .reload' Alma/Navegador.swift && grep -q 'R.noReintenta(url: w.url' Alma/PasosPedido.swift \
             || { echo "::error file=Alma/Navegador.swift::Un formulario enviado (también por GET, o en camino) no se vuelve a abrir, y «Reintentar» solo pide en el sitio del pedido."; exit 1; }
@@ -1435,6 +1456,9 @@ jobs:
           /tmp/navegadorisla
           grep -q 'if conAbajo { BarraNavegador(' Alma/ContentView.swift && grep -q 'var barraVisible: Bool { !limpio && !navega' Alma/ContentView.swift && grep -q 'var conPestanita: Bool { !limpio && !navega' Alma/ContentView.swift && ! grep -qE 'BotonLos4|BotonMacro\(recetas: macro.recetas, ensenar' Alma/ContentView.swift \
             || { echo "::error file=Alma/ContentView.swift::En el navegador nada flota encima de la página: los controles van en BarraNavegador y en el panel de la isla."; exit 1; }
+          # El botón Inicio (Juan, 24-dic-2026: «siempre un botón para regresar a la pantalla de inicio»): uno solo, a la izquierda.
+          grep -A2 'private var botones: some View {' Alma/NavegadorIsla.swift | grep -q 'BotonInicio(accion: alInicio)' && [ "$(grep -c 'Button(action: alInicio)' Alma/NavegadorIsla.swift)" = 1 ] && grep -q 'alInicio: { cerrarNavegador() }' Alma/ContentView.swift && grep -q 'BotonInicio(flota: true) { cerrarNavegador() }' Alma/ContentView.swift && ! grep -rq 'BotonCerrar' Alma \
+            || { echo "::error file=Alma/BotonInicio.swift::La casita (BotonInicio) es la única forma de volver al inicio: la primera de la barra del navegador (también encogida) y arriba a la izquierda en una página propia. No la quites ni la cambies por una ✕."; exit 1; }
           # Dos puertas, una sola lógica (Juan, 24-dic-2026): el cuadro de abajo no depende de tocar la isla, y su lugar se reserva.
           grep -q 'if conAbajo && !isla.abajo { Color.clear.frame(height: altoAbajo) }' Alma/ContentView.swift && [ "$(grep -c 'CampoNavegador(tono:' Alma/NavegadorIsla.swift)" = 2 ] && [ "$(grep -c 'TextField(' Alma/NavegadorIsla.swift)" = 1 ] && grep -q 'Button { isla.escribirAbajo(nav) }' Alma/NavegadorIsla.swift \
             || { echo "::error file=Alma/NavegadorIsla.swift::El cuadro de abajo y el panel de la isla usan el mismo CampoNavegador y las mismas OpcionesNavegador, y la barra tiene su propio espacio debajo de la página."; exit 1; }
@@ -1450,6 +1474,11 @@ jobs:
             || { echo "::error file=Alma/SesionAgente.swift::Durante un préstamo, la página que espera no avisa por la prestada ni cambia la última página del agente."; exit 1; }
           grep -q 'pestanas\[.navegador\]?.userContentController(uc, didReceive: m)' Alma/Navegador.swift && grep -q 'source: PestanaAgente.jsEnfoque' Alma/Navegador.swift && grep -q 'SesionesAgentes.shared.esPrestada(w) { SesionesAgentes.shared.terminarPrestamo() }' Alma/Navegador.swift \
             || { echo "::error file=Alma/Navegador.swift::La pestaña prestada lleva los mismos detectores de privacidad que la de un agente, y cerrarla termina el préstamo."; exit 1; }
+      - name: Probar el aviso de la isla
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/AlmaEnIslaReglas.swift Alma/AvisoDeIslaReglas.swift Pruebas/AvisoDeIsla/main.swift -o /tmp/avisoisla
+          /tmp/avisoisla
       - name: Probar Alma en la isla
         if: env.SUBIR != 'true'
         run: |
@@ -1604,6 +1633,17 @@ jobs:
             echo "::error::En la isla (IslaAlma) la roca va con RocaAlma(diametro:…, fija: true): las Actividades en vivo no corren bucles propios."; exit 1
           fi
 
+      # La foto borrosa (Juan, 24-dic-2026; Hub Decisión 195): una foto de la app nunca sale de un hueco. La copia diminuta de
+      # la última vez se pinta ya y la de verdad encima con un fundido; una sola puerta (FotoFundida), no un AsyncImage con un
+      # cuadro de color en la foto del apartamento de la Tarjeta de voz (la del huésped no se guarda en el aparato).
+      - name: Probar Foto fundida
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/FotoFundidaReglas.swift Pruebas/FotoFundida/main.swift -o /tmp/foto-fundida
+          /tmp/foto-fundida
+          grep -q 'FotoFundida(url: t.foto)' Alma/TarjetaVozVista.swift && ! grep -q 'placeholder: { Color.almaFondo }' Alma/TarjetaVozVista.swift || { echo "::error file=Alma/TarjetaVozVista.swift::La foto de la tarjeta va con FotoFundida (la borrosa de la última vez y la de verdad encima), no con AsyncImage y un cuadro de color (Hub Decisión 195)."; exit 1; }
+          grep -q 'cachesDirectory' Alma/FotoFundida.swift || { echo "::error file=Alma/FotoFundida.swift::Las copias diminutas van en Caches (no en el respaldo)."; exit 1; }
+
       # Progreso de cada pedido (Juan, 17-dic-2026; Hub Decisión 100): la línea de tiempo con Los 4 como puntos (Coordinador
       # recibe, analiza y te pregunta · Buscador construye · Revisor prueba y repara · Navegador une y lo lleva a tu app) y
       # Fijar en la Isla, con la rotación entre los fijados y el completado que se quita solo a la hora. La etapa la calcula el
@@ -1616,6 +1656,8 @@ jobs:
           /tmp/progreso
           ID=$(sed -n 's/.*static let tareaFondo = "\([^"]*\)".*/\1/p' Alma/ProgresoReglas.swift)
           [ -n "$ID" ] && grep -q -- "- $ID" project.yml && grep -q -- '- fetch' project.yml || { echo "::error file=project.yml::La tarea de fondo del Progreso ($ID) va en BGTaskSchedulerPermittedIdentifiers y UIBackgroundModes lleva fetch; si no, iOS cierra la app al registrarla."; exit 1; }
+          # Al instante (Hub Decisión 195): la copia solo sale de ProgresoReglas.copia (sin textos libres) y «Ya lo hice» pasa por la cola.
+          grep -q 'P.copia(l, de: yo' Alma/ProgresoVista.swift && grep -q 'P.deCopia(' Alma/ProgresoVista.swift && grep -q 'p.yaLoHice(a)' Alma/ProgresoVista.swift && grep -q '.disabled(copia)' Alma/ProgresoVista.swift || { echo "::error file=Alma/ProgresoVista.swift::Progreso al instante: la copia sale solo de ProgresoReglas.copia/deCopia, sus filas no se tocan y «Ya lo hice» va por yaLoHice (Hub Decisión 195)."; exit 1; }
           grep -q 'ProgresoPedidos.registrar()' Alma/RespuestaSiri.swift || { echo "::error file=Alma/RespuestaSiri.swift::ProgresoPedidos.registrar() va en didFinishLaunching (iOS exige registrar la tarea antes de que termine de abrir)."; exit 1; }
           grep -q -- '- Alma/ProgresoReglas.swift' project.yml || { echo "::error file=project.yml::la extensión IslaAlma compila ProgresoReglas (la línea de los fijados)."; exit 1; }
           grep -q 'ProgresoReglas.actividad(' Alma/IslaActividades.swift && grep -q 'ProgresoReglas.esPantalla(u)' Alma/AlmaApp.swift || { echo "::error::Progreso: la Actividad sale de ProgresoReglas.actividad (IslaActividades) y alma://progreso abre la pantalla (AlmaApp)."; exit 1; }
@@ -3180,6 +3222,9 @@ jobs:
           # Responderle a Alma por Siri (Juan, 10-dic-2026): el intent de mensaje en el Info.plist y el permiso de Siri con el que se firma.
           [ "$(/usr/libexec/PlistBuddy -c 'Print :INIntentsSupported:0' "$APP/Info.plist")" = "INSendMessageIntent" ] \
             || { echo "::error::El Info.plist de Alma no trae INIntentsSupported INSendMessageIntent (la respuesta por Siri)."; exit 1; }
+          # Las frases de ejemplo de Siri en español: sin ellas Apple escribe «ITMS-90626: Invalid Siri Support» en cada subida.
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :IntentPhrases:0:IntentName' "$APP/es.lproj/AppIntentVocabulary.plist")" = "INSendMessageIntent" ] \
+            || { echo "::error::Alma.app no trae es.lproj/AppIntentVocabulary.plist con las frases de INSendMessageIntent (aviso ITMS-90626 de Apple)."; exit 1; }
           [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.siri' Alma/Alma.entitlements)" = "true" ] \
             || { echo "::error::Alma/Alma.entitlements no trae com.apple.developer.siri (la respuesta por Siri)."; exit 1; }
           # El mismo arreglo de la subida (ver abajo), para probarlo en cada PR.

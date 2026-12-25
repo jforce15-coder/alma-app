@@ -246,7 +246,10 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             // toque = 1: los tocaron en la barra o en la isla; ContentView decide con Los4ToqueReglas.destino (quietos → la
             // Pregunta de Los 4). Sin toque (un botón «Sesiones» explícito), siempre sus pestañas.
             let toque = (d["toque"] as? NSNumber)?.intValue == 1
-            NotificationCenter.default.post(name: .abrirSesiones, object: nil, userInfo: toque ? ["toque": true] : nil)
+            // texto: el ejemplo del banner de Los 4 (solo desde la página): llega escrito a la Pregunta, sin mandarse.
+            var info: [String: Any]? = toque ? ["toque": true] : nil
+            if toque, m.frameInfo.isMainFrame, let e = Los4ToqueReglas.ejemplo(d["texto"], pareceSecreto: Los4AyudaReglas.pareceSecreto) { info?["ejemplo"] = e }
+            NotificationCenter.default.post(name: .abrirSesiones, object: nil, userInfo: info)
         case "spotify":   // Ajustes → Música → «Spotify en la app» (SpotifyVista.swift): qué suena, los mandos y cómo conectarlo
             NotificationCenter.default.post(name: .abrirSpotify, object: nil)
         case "ordenar":   // Ajustes → «Ordenar el teléfono» (OrdenarVista.swift): fotos y archivos; nada sale del teléfono.
@@ -476,7 +479,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         switch d["que"] as? String ?? "" {
         case "configurar":
             if let u = d["url"] as? String, let t = d["token"] as? String, let s = d["sesion"] as? String { v.configurar(url: u, token: t, sesion: s) }
-        case "salir": LoDeHoy.shared.salir()   // cerrar sesión (Hub alma/inicio.html): lo de hoy guardado se borra (Decisión 173)
+        case "salir": LoDeHoy.shared.salir(); Task { @MainActor in ProgresoPedidos.shared.salir() }   // cerrar sesión (Hub alma/inicio.html): lo de hoy guardado se borra (Decisión 173) y la copia del Progreso también (Decisión 195)
         case "anillo": v.ponerModoAnillo((d["on"] as? Bool) ?? false)
         case "alternar": v.alternar()
         case "hablar":   // la roca del inicio abre la conversación; la de la Cocina también, con lo que se ve (Hub js/alma-cocina.js)

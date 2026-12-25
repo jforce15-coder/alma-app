@@ -34,6 +34,32 @@ do {
     revisa(R.motivo(R.Senales(llave: true)) == .llave, "una llave nueva a la vista pausa")
     revisa(R.pausar(R.Senales(llave: true), liberada: true) == .llave, "«Listo» no libera una llave a la vista")
     revisa(R.motivo(R.Senales(clave: true, captcha: true, llave: true)) == .captcha && R.motivo(R.Senales(clave: true, llave: true)) == .llave, "el captcha va antes que la llave, y la llave antes que la contraseña")
+    // La pausa de llaves: quién puede cambiar de página, cuándo se ve y qué pasa si el detector no contesta.
+    let llave = R.Senales(llave: true), clave = R.Senales(clave: true)
+    for a in ["abrir", "atras"] {
+        revisa(!R.corre(a, llave, pausa: .llave, listo: false), "con una llave a la vista, «\(a)» no corre")
+        revisa(!R.corre(a, R.Senales(captcha: true, llave: true), pausa: .captcha, listo: false), "ni aunque el motivo de la pausa sea otro")
+        revisa(R.corre(a, llave, pausa: .llave, listo: true), "Juan ya la copió («Listo»): «\(a)» corre")
+        revisa(R.corre(a, clave, pausa: .clave, listo: false) && R.corre(a, R.Senales(), pausa: nil, listo: false), "con una contraseña o sin pausa, «\(a)» corre como siempre")
+    }
+    for a in ["leer", "tocar", "escribir", "esperar", "bajar"] {
+        revisa(!R.corre(a, llave, pausa: .llave, listo: true) && !R.corre(a, clave, pausa: .clave, listo: false) && R.corre(a, R.Senales(), pausa: nil, listo: false), "«\(a)» corre solo sin pausa")
+    }
+    revisa(R.corre("bandeja", llave, pausa: .llave, listo: false), "la bandeja es del aparato: corre")
+    revisa(!R.sigueListo(antes: R.Senales(), ahora: llave) && R.sigueListo(antes: llave, ahora: llave) && R.sigueListo(antes: llave, ahora: R.Senales())
+        && !R.sigueListo(antes: clave, ahora: R.Senales(clave: true, enfocado: true)), "una llave nueva o volver al campo quita el «Listo»")
+    let todo: [String: Any] = ["clave": false, "codigo": false, "tarjeta": false, "captcha": false, "llave": true, "enfocado": false, "motivo": "llave"]
+    revisa(R.senales(todo) == llave && R.senales(nil) == nil && R.senales([String: Any]()) == nil && R.senales("llave") == nil, "una respuesta rota del detector no es «nada privado»")
+    revisa(!R.seVe(nil, liberada: true) && !R.seVe(llave, liberada: true) && !R.seVe(clave, liberada: false) && R.seVe(clave, liberada: true) && R.seVe(R.Senales(), liberada: false), "sin respuesta no hay foto; con una llave, nunca")
+    revisa(R.reintentaDetector(["sin_detector": "falta"], intento: 0) && !R.reintentaDetector(["sin_detector": "falta"], intento: R.reintentosDetector)
+        && !R.reintentaDetector(["sin_detector": "fallo"], intento: 0) && !R.reintentaDetector(["ok": true], intento: 0) && !R.reintentaDetector(nil, intento: 0), "todavía no cargó: reintenta un momento; falló: lo dice")
+    for (que, r) in [("no contestó", nil), ("falló", ["ok": false, "sin_detector": "fallo", "error": "x"]), ("no cargó", ["sin_detector": "falta"])] as [(String, [String: Any]?)] {
+        let d = R.donde(r, titulo: "Mi cuenta", url: "https://sitio.example/cuenta")
+        revisa(!R.comprobada(r) && d.titulo.isEmpty && d.url.isEmpty, "el detector \(que): el título y la dirección salen vacíos")
+    }
+    let bien = R.donde(["ok": true], titulo: "Mi cuenta", url: "https://sitio.example/cuenta")
+    revisa(bien.titulo == "Mi cuenta" && bien.url == "https://sitio.example/cuenta", "con el detector, el título y la dirección salen como siempre")
+    revisa(R.motivo(de: ["te_toca": true, "motivo": "llave"]) == .llave && R.motivo(de: ["te_toca": true]) == .clave && R.motivo(de: ["ok": true]) == nil, "el motivo que cuentan las manos")
     for m in [R.Motivo.clave, .codigo, .tarjeta, .captcha, .llave] {
         revisa(m.aviso.hasPrefix("Te toca a ti"), "el aviso de \(m.rawValue) dice «Te toca a ti»")
         revisa(m.paraAlma.contains("No la ves") && m.paraAlma.contains("nunca le pidas"), "a Alma: no ve y no pide que se lo digan (\(m.rawValue))")

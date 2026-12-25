@@ -35,7 +35,7 @@ LOCALES = {
     'Alma/TecladoFicha.swift': 1,
     'Alma/TransicionReglas.swift': 1,
     'Alma/VozChicoReglas.swift': 1,
-    'Alma/XboxReglas.swift': 2,
+    'Alma/XboxReglas.swift': 3,   # la 3.ª: la página de Xbox a la que se vuelve, dentro de la salida del mismo Xbox
 }
 # Las puertas: cada salida que ya existe, con su limpieza.
 PUERTAS = [
