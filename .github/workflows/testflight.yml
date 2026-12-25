@@ -46,7 +46,8 @@ jobs:
     env:
       SUBIR: ${{ github.event_name != 'pull_request' }}
       # Las 3 compilaciones sin firmar del PR (la app, Jam Studio y Find by ALMA); ver «Compilar sin firmar (PR)».
-      PR_RAPIDO: SWIFT_OPTIMIZATION_LEVEL=-Onone SWIFT_COMPILATION_MODE=singlefile
+      # Sin optimizar, Xcode agrega un «.debug.dylib» (para las vistas previas): ENABLE_DEBUG_DYLIB=NO deja la app como la de siempre.
+      PR_RAPIDO: SWIFT_OPTIMIZATION_LEVEL=-Onone SWIFT_COMPILATION_MODE=singlefile ENABLE_DEBUG_DYLIB=NO
     steps:
       - uses: actions/checkout@v4
 
