@@ -9,7 +9,8 @@ extension Notification.Name {
 /// Voice ID (Hub #2011; Decisión 151 del Hub). Juan: «Solo para lo que actúa: enviar, pagar, abrir puertas».
 ///   · La huella: Juan lee 3 frases en Ajustes → Voice ID; se guarda solo en el llavero de este aparato (nunca sale).
 ///   · En la llamada, cada vez que Juan termina de hablar, se compara lo que dijo con su huella (VozIDReglas) y el veredicto
-///     (tuya · dudosa · otra · poca) se le manda al Hub (acción vozId). Lo que Alma oye mientras ella habla no cuenta.
+///     (tuya · dudosa · otra · cortada) se le manda al Hub (acción vozId). Lo que se dice encima de Alma se oye cortado: no
+///     se juzga y, si pedía actuar, Alma pide que se lo repitan (solo la última parte si fue largo).
 ///   · El Hub (vozid.js) frena enviar, pagar o dar el código de una puerta si el último veredicto es «otra»: ahí Alma pide
 ///     que se confirme tocando o escribiendo. Sin huella, todo sigue como antes.
 final class VozID: ObservableObject {
@@ -27,8 +28,10 @@ final class VozID: ObservableObject {
     private var silencio: Double = 0
     private var conVoz: Double = 0
     private var mandado: (v: R.Veredicto, cuando: Date)?
+    private var mandadoLargo = false
     private var perfilCola: R.Perfil?
     private var juzgadoHasta = 0   // cuántas muestras del turno ya se juzgaron
+    private var encima = R.Encima()   // lo dicho encima de Alma en la frase de ahora
     /// ¿Hay huella? La lee el hilo del micrófono: protegida con un candado (el perfil vive en la cola y en el hilo principal).
     private let candado = NSLock()
     private var hayHuellaAudio = false
@@ -47,37 +50,39 @@ final class VozID: ObservableObject {
         guard let d = try? JSONEncoder().encode(p), let t = String(data: d, encoding: .utf8) else { return }
         Llave.guardar(clave, t)
         perfil = p; ultimo = nil; ponerHayHuella(true)
-        cola.async { self.perfilCola = p; self.frase = []; self.juzgadoHasta = 0; self.mandado = nil }
+        cola.async { self.perfilCola = p; self.frase = []; self.juzgadoHasta = 0; self.mandado = nil; self.encima = R.Encima() }
         VozNativa.shared.anotar("Voice ID: huella de voz guardada (\(p.frases) frases)")
     }
 
     func borrar() {
         Llave.borrar(clave)
         perfil = nil; ultimo = nil; ponerHayHuella(false)
-        cola.async { self.perfilCola = nil; self.frase = []; self.juzgadoHasta = 0 }
+        cola.async { self.perfilCola = nil; self.frase = []; self.juzgadoHasta = 0; self.encima = R.Encima() }
         mandarAlHub(["estado": "borrada"])   // el Hub deja de frenar por la voz en cuanto la borras
         VozNativa.shared.anotar("Voice ID: huella de voz borrada")
     }
 
     // MARK: - En la llamada (VozNativa.microfono, PCM de 16 bits a 16 kHz)
 
-    /// Un trozo de lo que dijo Juan (`cuenta` = false mientras suena Alma, la señal o el coro: eso no es su voz).
+    /// Un trozo de lo que dijo Juan (`s`: con Alma callada, encima de ella, la cola de su eco o nada).
     /// Se juzga el TURNO completo (todo lo que dice desde que Alma calla hasta que vuelve a hablar): en cada pausa de 0,6 s
     /// se juzga lo que va del turno (así el veredicto llega rápido) y el turno se cierra cuando Alma habla o tras 3 s callado.
-    func oir(_ p: UnsafePointer<Int16>, _ n: Int, cuenta: Bool) {
+    func oir(_ p: UnsafePointer<Int16>, _ n: Int, _ s: R.Sonido) {
         candado.lock(); let hay = hayHuellaAudio; candado.unlock()
         guard hay, n > 0 else { return }
-        let trozo: [Float] = cuenta ? (0..<n).map { Float(p[$0]) / 32768 } : []
+        let trozo: [Float] = s != .nada ? (0..<n).map { Float(p[$0]) / 32768 } : []
         let dur = Double(n) / R.hz
-        cola.async { self.sumar(trozo, dur, almaHabla: !cuenta) }
+        cola.async { self.sumar(trozo, dur, s) }
     }
 
-    private func sumar(_ trozo: [Float], _ dur: Double, almaHabla: Bool) {
+    private func sumar(_ trozo: [Float], _ dur: Double, _ s: R.Sonido) {
         guard perfilCola != nil else { return }
-        if almaHabla { cerrarTurno(); return }
         var e: Float = 0
-        for s in trozo { e += s * s }
+        for m in trozo { e += m * m }
         let rms = trozo.isEmpty ? 0 : sqrt(e / Float(trozo.count))
+        if s != .limpia { cerrarTurno() }   // antes de sumar: lo que ya se dijo con Alma callada se juzga por lo suyo
+        if encima.sumar(s, voz: rms > 0.01, dur) { avisar(.cortada, nil) }
+        guard s == .limpia else { return }
         if rms > 0.01 {
             frase.append(contentsOf: trozo); silencio = 0; conVoz += dur
             let tope = Int(R.maxVoz * 2 * R.hz)
@@ -112,14 +117,21 @@ final class VozID: ObservableObject {
             let vn = R.veredicto(hn, perfilCola), p = R.peor(v, vn)
             if p != v { v = p; h = hn }
         }
+        avisar(R.conEncima(v, encima.segundos, clara: encima.clara), h)
+    }
+
+    private func avisar(_ v: R.Veredicto, _ h: R.Huella?) {
         let ahora = Date()
         DispatchQueue.main.async { self.ultimo = v; self.ultimoCuando = ahora }
-        guard R.mandar(v, ultimo: mandado?.v, hace: mandado.map { ahora.timeIntervalSince($0.cuando) } ?? .infinity) else { return }
+        // Una frase cortada que resultó larga se vuelve a mandar: Alma pide solo la última parte.
+        let crecio = v == .cortada && mandado?.v == .cortada && encima.largo && !mandadoLargo
+        guard crecio || R.mandar(v, ultimo: mandado?.v, hace: mandado.map { ahora.timeIntervalSince($0.cuando) } ?? .infinity) else { return }
         // «poca» no frena nada ni cambia lo de antes: no se manda (el Hub sigue con el último veredicto que vale).
         guard v != .poca else { return }
-        mandado = (v, ahora)
+        mandado = (v, ahora); mandadoLargo = v == .cortada && encima.largo
         let orden = Int64(ahora.timeIntervalSince1970 * 1000)
         var cuerpo = R.paraHub(v, h, perfilCola)
+        if v == .cortada { cuerpo["dicho"] = encima.dicho.rounded() }   // cuánto duró, para pedir todo o solo la última parte
         cuerpo["orden"] = orden   // si uno viejo llega tarde, no pisa al nuevo en el Hub
         DispatchQueue.main.async {
             if v == .otra { VozNativa.shared.anotar("Voice ID: " + R.texto(v)) }   // sin números de la voz en el registro

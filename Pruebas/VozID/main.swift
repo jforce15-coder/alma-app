@@ -127,6 +127,36 @@ ok(!R.mandar(.sinHuella, ultimo: nil, hace: 100), "sin huella no se manda nada")
 ok(R.frases.count == R.frasesHuella && R.frases.allSatisfy { $0.count > 60 }, "3 frases largas para leer")
 ok(R.texto(.otra) == "No es tu voz", "los textos")
 
+// Frases que se oyeron cortadas (dichas encima de Alma): cuándo se avisa y cuándo vale lo que sigue.
+func frase(_ trozos: [(R.Sonido, Bool, Double)]) -> (avisos: Int, e: R.Encima) {
+    var e = R.Encima(), n = 0
+    for (s, voz, seg) in trozos { for _ in 0..<Int((seg / 0.05).rounded()) where e.sumar(s, voz: voz, 0.05) { n += 1 } }
+    return (n, e)
+}
+ok(frase([(.limpia, true, 8)]).avisos == 0, "con Alma callada nunca se avisa")
+ok(frase([(.encima, true, 0.2)]).avisos == 0, "un ruido corto encima de Alma no cuenta")
+ok(frase([(.cola, true, 1)]).avisos == 0, "contestar enseguida (la cola del eco) no cuenta como encima")
+ok(frase([(.encima, true, 0.6)]).avisos == 1 && frase([(.encima, true, 5)]).avisos == 1, "lo dicho encima de Alma se avisa una vez")
+ok(frase([(.encima, true, 0.2), (.cola, true, 0.3)]).avisos == 1, "lo que empezó encima y siguió en la cola también es cortado")
+let larga = frase([(.limpia, true, 11), (.encima, true, 3)])
+ok(larga.avisos == 2 && larga.e.largo, "una frase larga se avisa y se dice que fue larga")
+ok(!frase([(.encima, true, 3)]).e.largo, "3 segundos no es largo")
+let otraFrase = frase([(.encima, true, 3), (.nada, false, 3.1), (.limpia, true, 2)]).e
+ok(otraFrase.segundos == 0 && otraFrase.dicho < 2.2, "tras la pausa en que Alma pide repetir, es otra frase")
+ok(frase([(.encima, true, 3), (.limpia, false, 1), (.limpia, true, 2)]).e.segundos > 2.9, "una pausa corta no borra lo cortado")
+ok(R.conEncima(.tuya, 0, clara: 5) == .tuya && R.conEncima(.poca, 0, clara: 5) == .poca && R.conEncima(.dudosa, 0.2, clara: 5) == .dudosa, "sin nada encima, el veredicto de siempre")
+ok(R.conEncima(.tuya, 0.6, clara: 2) == .tuya, "interrumpir un momento y seguir con tu voz clara vale")
+ok(R.conEncima(.tuya, 0.6, clara: 0.9) == .cortada && R.conEncima(.tuya, 1.4, clara: 5) == .cortada, "poca voz clara después, o una frase entera encima: cortada")
+let clarita = frase([(.encima, true, 0.6), (.limpia, true, 2)]).e
+ok(abs(clarita.clara - 2) < 0.06 && R.conEncima(.tuya, clarita.segundos, clara: clarita.clara) == .tuya, "se cuenta lo dicho con Alma callada")
+ok(frase([(.limpia, true, 5), (.encima, true, 0.6)]).e.clara == 0, "lo claro de antes no cuenta: tiene que venir después")
+ok(R.conEncima(.tuya, 2.5, clara: 5) == .cortada && R.conEncima(.dudosa, 1, clara: 5) == .cortada && R.conEncima(.poca, 0.5, clara: 5) == .cortada, "con mucho encima, o sin voz clara después: cortada")
+ok(R.conEncima(.otra, 3, clara: 5) == .otra && R.conEncima(.sinHuella, 3, clara: 5) == .sinHuella, "«otra» sigue siendo «otra» y sin huella no cambia nada")
+ok(R.peor(.cortada, .tuya) == .cortada && R.peor(.cortada, .otra) == .otra, "cortada cuida más que tuya y menos que otra")
+ok(R.mandar(.cortada, ultimo: .tuya, hace: 1) && R.mandar(.tuya, ultimo: .cortada, hace: 1), "cortada se manda enseguida y tu voz clara la quita enseguida")
+ok(!R.mandar(.cortada, ultimo: .otra, hace: 5) && R.mandar(.cortada, ultimo: .otra, hace: 61), "una frase cortada no tapa un «otra» reciente")
+ok(R.paraHub(.cortada, nil, perfil).count == 1, "de una frase cortada va solo el estado")
+
 // La huella se guarda y se lee igual (JSON en el llavero del aparato).
 let datos = try! JSONEncoder().encode(perfil)
 ok((try? JSONDecoder().decode(R.Perfil.self, from: datos)) == perfil, "el perfil se guarda y se lee igual")
