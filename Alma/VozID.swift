@@ -91,44 +91,70 @@ final class VozID: ObservableObject {
         }
         // Una pausa de 0,6 s: se juzga lo que va del turno (si hay algo nuevo).
         if silencio >= 0.6, frase.count > juzgadoHasta + Int(0.3 * R.hz) {
+            let nuevo = Array(frase[juzgadoHasta...])
             juzgadoHasta = frase.count
-            juzgar(frase)
+            juzgar(frase, nuevo)
         }
         if silencio >= 3 { cerrarTurno() }
     }
 
     private func cerrarTurno() {
-        if !frase.isEmpty, frase.count > juzgadoHasta + Int(0.3 * R.hz) { juzgar(frase) }
+        if !frase.isEmpty, frase.count > juzgadoHasta + Int(0.3 * R.hz) { juzgar(frase, Array(frase[juzgadoHasta...])) }
         frase = []; conVoz = 0; juzgadoHasta = 0
     }
 
-    private func juzgar(_ x: [Float]) {
-        let h = R.huella(x)
-        let v = R.veredicto(h, perfilCola)
+    /// `x`: el turno hasta ahora. `nuevo`: lo que se dijo desde la última pausa, que se juzga también solo (otra persona pudo
+    /// terminar la frase). Queda el veredicto que más cuida.
+    private func juzgar(_ x: [Float], _ nuevo: [Float]) {
+        var h = R.huella(x)
+        var v = R.veredicto(h, perfilCola)
+        if nuevo.count < x.count, let hn = R.huella(nuevo) {
+            let vn = R.veredicto(hn, perfilCola), p = R.peor(v, vn)
+            if p != v { v = p; h = hn }
+        }
         let ahora = Date()
         DispatchQueue.main.async { self.ultimo = v; self.ultimoCuando = ahora }
         guard R.mandar(v, ultimo: mandado?.v, hace: mandado.map { ahora.timeIntervalSince($0.cuando) } ?? .infinity) else { return }
         // «poca» no frena nada ni cambia lo de antes: no se manda (el Hub sigue con el último veredicto que vale).
         guard v != .poca else { return }
         mandado = (v, ahora)
+        let orden = Int64(ahora.timeIntervalSince1970 * 1000)
         var cuerpo = R.paraHub(v, h, perfilCola)
-        cuerpo["orden"] = Int64(ahora.timeIntervalSince1970 * 1000)   // un reintento viejo no pisa uno nuevo en el Hub
+        cuerpo["orden"] = orden   // si uno viejo llega tarde, no pisa al nuevo en el Hub
         DispatchQueue.main.async {
             if v == .otra { VozNativa.shared.anotar("Voice ID: " + R.texto(v)) }   // sin números de la voz en el registro
-            self.mandarAlHub(cuerpo)
+            self.mandarSeguro(cuerpo, cuando: ahora)
+        }
+    }
+
+    /// Manda el veredicto hasta que el Hub conteste que lo guardó (3 veces como mucho). Si mientras tanto salió uno más nuevo,
+    /// deja de insistir; si no llegó nunca, lo olvida para que la próxima frase lo vuelva a mandar.
+    private func mandarSeguro(_ cuerpo: [String: Any], cuando: Date, intento: Int = 1) {
+        mandarAlHub(cuerpo) { llego in
+            self.cola.async {
+                guard !llego, self.mandado?.cuando == cuando else { return }
+                guard intento < 3 else { self.mandado = nil; return }
+                self.cola.asyncAfter(deadline: .now() + 0.7) {
+                    guard self.mandado?.cuando == cuando else { return }
+                    self.mandarSeguro(cuerpo, cuando: cuando, intento: intento + 1)
+                }
+            }
         }
     }
 
     // MARK: - El Hub (con la sesión que la app guardó en su llavero)
 
-    private func mandarAlHub(_ voz: [String: Any]) {
+    private func mandarAlHub(_ voz: [String: Any], _ fin: ((Bool) -> Void)? = nil) {
         guard let url = Llave.leer("voz_url"), VozChicoReglas.valida(url), let u = URL(string: url),
-              let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion") else { return }
+              let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion") else { fin?(false); return }
         let cuerpo: [String: Any] = ["hub": 1, "action": "vozId", "token": token, "session": sesion, "voz": voz]
-        guard JSONSerialization.isValidJSONObject(cuerpo), let datos = try? JSONSerialization.data(withJSONObject: cuerpo) else { return }
+        guard JSONSerialization.isValidJSONObject(cuerpo), let datos = try? JSONSerialization.data(withJSONObject: cuerpo) else { fin?(false); return }
         var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 15
         r.httpBody = datos
-        HubReintento.pedir(r) { _, _, _ in }
+        HubReintento.pedir(r) { d, _, _ in
+            let j = d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+            fin?(j["ok"] as? Bool == true)
+        }
     }
 }
 
@@ -323,7 +349,7 @@ struct VozIDVista: View {
                     huellas.append(h)
                     if huellas.count >= VozIDReglas.frasesHuella {
                         if let p = VozIDReglas.perfil(huellas) { VozID.shared.guardar(p); regrabar = false; aviso = "Listo: ya reconozco tu voz." }
-                        else { huellas = []; aviso = "No alcancé a oír bien tu tono. Probemos otra vez las 3 frases." }
+                        else { huellas = []; aviso = "Las 3 frases no se parecen lo suficiente. Léelas otra vez, tú, en un lugar tranquilo." }
                     } else { aviso = "Bien. Ahora la frase \(huellas.count + 1)." }
                 }
             } label: {

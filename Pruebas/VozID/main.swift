@@ -69,6 +69,9 @@ guard let perfil = R.perfil(juan) else { print("::error::no salió el perfil"); 
 ok(perfil.frases == 3 && perfil.version == R.version && perfil.radio >= R.radioMin, "el perfil con sus 3 frases")
 ok(R.perfil(Array(juan.prefix(2))) == nil, "con 2 frases no hay perfil")
 
+let mezcla = [voz(115, 1.0, semilla: 1), voz(115, 1.0, semilla: 2), voz(210, 1.17, semilla: 3)].compactMap { R.huella($0) }
+ok(R.perfil(mezcla) == nil, "2 frases de Juan y 1 de otra persona: no hay huella, se leen otra vez")
+
 // Los veredictos.
 for s: UInt32 in [11, 12] {
     let h = R.huella(voz(115, 1.0, semilla: s))
@@ -105,6 +108,15 @@ ok(R.veredicto(juan[0], nil) == .sinHuella, "sin perfil: «sin_huella» (no fren
 var vieja = perfil; vieja.version = 0
 ok(R.veredicto(juan[0], vieja) == .sinHuella, "un perfil de otra versión no se usa")
 ok(R.huella([Float](repeating: 0.001, count: 16000)) == nil, "un segundo de silencio no es voz")
+
+// Dos personas en el mismo turno: lo último que se dijo se juzga también solo.
+for s: UInt32 in 21...26 {
+    let corta = R.veredicto(R.huella(voz(115, 1.0, semilla: s, segundos: 1.6)), perfil)
+    ok(corta != .otra, "un pedazo corto de Juan (semilla \(s)) no sale «otra»: \(corta.rawValue)")
+    let ajena = voz(210, 1.17, semilla: s, segundos: 1.8), todo = R.veredicto(R.huella(voz(115, 1.0, semilla: s, segundos: 5) + ajena), perfil)
+    ok(R.peor(todo, R.veredicto(R.huella(ajena), perfil)) == .otra, "Juan 5 s y otra persona al final (semilla \(s)): «otra» (el promedio solo decía \(todo.rawValue))")
+}
+ok(R.peor(.tuya, .poca) == .tuya && R.peor(.tuya, .otra) == .otra && R.peor(.dudosa, .tuya) == .dudosa, "de dos veredictos queda el que más cuida")
 
 // Lo que va al Hub: solo el veredicto y números redondeados, nunca la huella.
 let hub = R.paraHub(.tuya, juan[0], perfil)

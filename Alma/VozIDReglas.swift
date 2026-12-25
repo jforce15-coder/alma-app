@@ -143,11 +143,15 @@ enum VozIDReglas {
         let tono = mediana(buenas.map(\.tono))
         let radio = buenas.map { distanciaTimbre(comparable($0.timbre), comparable(centro)) }.max() ?? 0
         let tonoRadio = buenas.map { semitonos($0.tono, tono) }.max() ?? 0
+        guard radio <= radioMax, tonoRadio <= tonoRadioMax else { return nil }   // las frases no se parecen: se leen otra vez
         return Perfil(centro: centro, tono: tono, radio: max(radio, radioMin), tonoRadio: tonoRadio, frases: buenas.count, version: version)
     }
 
     /// Lo mínimo del radio: con 3 frases muy parecidas el radio sale chico y cualquier día con gripa sería «otra».
     static let radioMin: Float = 1.5
+    /// Lo máximo que pueden separarse las 3 frases entre sí. Más que eso, una salió con ruido o la leyó otra persona.
+    static let radioMax: Float = 6
+    static let tonoRadioMax: Float = 4
 
     /// Qué tan lejos queda una frase de tu huella, en «radios» (1 = tan lejos como tu frase más distinta).
     static func distancia(_ h: Huella, _ p: Perfil) -> Float {
@@ -177,6 +181,12 @@ enum VozIDReglas {
         if tonoLejos || d > 2.6 { return .otra }
         if tonoCerca && d <= 1.6 { return .tuya }
         return .dudosa
+    }
+
+    /// De dos veredictos del mismo turno (todo lo que va y solo lo último que se dijo), el que más cuida.
+    static func peor(_ a: Veredicto, _ b: Veredicto) -> Veredicto {
+        let orden: [Veredicto] = [.sinHuella, .poca, .tuya, .dudosa, .otra]
+        return (orden.firstIndex(of: a) ?? 0) >= (orden.firstIndex(of: b) ?? 0) ? a : b
     }
 
     /// Lo que se le manda al Hub (sin la huella: solo el veredicto y dos números redondeados).
