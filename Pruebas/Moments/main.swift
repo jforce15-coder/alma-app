@@ -1,7 +1,7 @@
-// Pruebas de la Cámara de Alma, rebanada 2 «cámara en vivo con Moments» (Alma/MomentsReglas.swift; Juan, 13-dic-2026): el
+// Pruebas de la Cámara de Alma, rebanada 2 «cámara en vivo con Moments» (Moments/MomentsReglas.swift; Juan, 13-dic-2026): el
 // acomodo que eligió en el banco, el zoom con el dedo y sus marcas, el mejor formato para un Moment, el tramo lento (el de más
 // movimiento o el del centro) y el plan del Moment armado: solo el tramo en lento (Moments v3, T1; Juan, 16-dic-2026).
-//   swiftc Alma/MomentsReglas.swift Pruebas/Moments/main.swift -o /tmp/moments && /tmp/moments
+//   swiftc Moments/MomentsReglas.swift Pruebas/Moments/main.swift -o /tmp/moments && /tmp/moments
 // Las corre el robot en cada PR (testflight.yml, «Probar la cámara en vivo y Moments»).
 import Foundation
 

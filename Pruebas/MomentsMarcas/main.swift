@@ -1,8 +1,8 @@
-// Pruebas de «Alma marca lo que ve en Moments» (Alma/MomentsMarcasReglas.swift; Moments te dice qué grabar, rebanada 2, Juan
+// Pruebas de «Alma marca lo que ve en Moments» (Moments/MomentsMarcasReglas.swift; Moments te dice qué grabar, rebanada 2, Juan
 // 17-dic-2026: «también debería reconocer objetos visualmente y marcarlos en pantalla»): de lo que encuentra Vision se marcan
 // hasta 3 cosas (personas, animales, lo que resalta), con su nombre en español; las marcas siguen a sus cajas sin temblar y caen
 // en la pantalla donde está la cosa, con el mismo acomodo de la vista previa.
-//   swiftc Alma/MomentsConsejoReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/MomentsMarcas/main.swift -o /tmp/momentsmarcas && /tmp/momentsmarcas
+//   swiftc Moments/MomentsConsejoReglas.swift Moments/MomentsMarcasReglas.swift Pruebas/MomentsMarcas/main.swift -o /tmp/momentsmarcas && /tmp/momentsmarcas
 // Las corre el robot en cada PR (testflight.yml, «Probar Alma marca lo que ve en Moments»).
 import Foundation
 

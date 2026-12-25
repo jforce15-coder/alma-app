@@ -1,7 +1,7 @@
-// Pruebas del giro de la Cámara en vivo (Alma/CamaraGiroReglas.swift; Juan, 14-dic-2026: la app se cerraba al girar el
+// Pruebas del giro de la Cámara en vivo (Moments/CamaraGiroReglas.swift; Juan, 14-dic-2026: la app se cerraba al girar el
 // teléfono de horizontal a vertical con la cámara abierta): el coordinador de giro solo se rehace si cambia el lente, los
 // ángulos que se ponen a la conexión, y el acomodo y las medidas cuando SwiftUI da un tamaño de paso durante el giro.
-//   swiftc Alma/CamaraGiroReglas.swift Pruebas/CamaraGiro/main.swift -o /tmp/camaragiro && /tmp/camaragiro
+//   swiftc Moments/CamaraGiroReglas.swift Pruebas/CamaraGiro/main.swift -o /tmp/camaragiro && /tmp/camaragiro
 // Las corre el robot en cada PR (testflight.yml, «Probar el giro de la Cámara»).
 import Foundation
 

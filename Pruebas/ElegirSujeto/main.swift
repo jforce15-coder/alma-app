@@ -1,6 +1,6 @@
 // Pruebas de elegir qué se graba (Alma/ElegirSujetoReglas.swift; Juan, 24-dic-2026): la escena, quién mira a la cámara, el toque
 // contra el zoom, el rastro de lo elegido y las tomas que le sirven.
-//   swiftc Alma/ElegirSujetoReglas.swift Alma/GuiaMovimientoReglas.swift Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/ElegirSujeto/main.swift -o /tmp/sujeto && /tmp/sujeto
+//   swiftc Alma/ElegirSujetoReglas.swift Alma/GuiaMovimientoReglas.swift Alma/GuiaTomaReglas.swift Moments/MomentsConsejoReglas.swift Moments/MomentoImagenReglas.swift Moments/MomentsReglas.swift Moments/MomentsMarcasReglas.swift Pruebas/ElegirSujeto/main.swift -o /tmp/sujeto && /tmp/sujeto
 // Las corre el robot en cada PR (testflight.yml, «Probar elegir qué se graba»).
 import Foundation
 

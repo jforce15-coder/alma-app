@@ -1,7 +1,7 @@
-// Pruebas de la Cámara de Alma, rebanada 1 «del carrete al video» (Alma/CamaraReglas.swift; Juan, 13-dic-2026): orden de la
+// Pruebas de la Cámara de Alma, rebanada 1 «del carrete al video» (Moments/CamaraReglas.swift; Juan, 13-dic-2026): orden de la
 // tira, recortes, duración total, lo que pone cada Mood, el gancho de 6 s (rechaza A/B/C y «comenta»), los subtítulos palabra
 // por palabra, el título por plantilla y el encuadre vertical.
-//   swiftc Alma/CamaraReglas.swift Pruebas/Camara/main.swift -o /tmp/camara && /tmp/camara
+//   swiftc Moments/CamaraReglas.swift Pruebas/Camara/main.swift -o /tmp/camara && /tmp/camara
 // Las corre el robot en cada PR (testflight.yml, «Probar la Cámara de Alma»).
 import Foundation
 

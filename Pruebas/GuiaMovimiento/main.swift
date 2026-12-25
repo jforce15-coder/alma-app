@@ -1,6 +1,6 @@
 // Pruebas de la Guía de movimiento (Alma/GuiaMovimientoReglas.swift; Juan, 24-dic-2026: «las líneas de guía… donde te iban
 // orientando hacia un camino, hacia un paneo»): qué movimiento toca, cuándo se propone, los grados, el giroscopio y la marcha.
-//   swiftc Alma/GuiaMovimientoReglas.swift Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/GuiaMovimiento/main.swift -o /tmp/movimiento && /tmp/movimiento
+//   swiftc Alma/GuiaMovimientoReglas.swift Alma/GuiaTomaReglas.swift Moments/MomentsConsejoReglas.swift Moments/MomentoImagenReglas.swift Moments/MomentsReglas.swift Moments/MomentsMarcasReglas.swift Pruebas/GuiaMovimiento/main.swift -o /tmp/movimiento && /tmp/movimiento
 // Las corre el robot en cada PR (testflight.yml, «Probar la guía de movimiento»).
 import Foundation
 

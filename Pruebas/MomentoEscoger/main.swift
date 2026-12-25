@@ -1,7 +1,7 @@
 // Pruebas de escoger el Moment, mágico (Moments v3, T4; Juan, 16-dic-2026: «tiene que verse mágico… Tiene que intervenir Alma
 // y los cuatro fantásticos»): lo que Alma dice desde la isla cabe entero en una línea de su isla (Alma/AlmaEnIslaReglas.swift,
-// Hub Decisión 059: crece poco hacia los lados) y un recorrido completo del dedo (Alma/MomentsReglas.swift: tics, línea y brillo).
-//   swiftc Alma/AlmaEnIslaReglas.swift Alma/MomentsReglas.swift Pruebas/MomentoEscoger/main.swift -o /tmp/momento-escoger && /tmp/momento-escoger
+// Hub Decisión 059: crece poco hacia los lados) y un recorrido completo del dedo (Moments/MomentsReglas.swift: tics, línea y brillo).
+//   swiftc Alma/AlmaEnIslaReglas.swift Moments/MomentsReglas.swift Pruebas/MomentoEscoger/main.swift -o /tmp/momento-escoger && /tmp/momento-escoger
 // Las corre el robot en cada PR (testflight.yml, «Probar escoger el Moment»).
 import CoreGraphics
 import Foundation

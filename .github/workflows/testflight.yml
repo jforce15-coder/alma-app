@@ -286,7 +286,7 @@ jobs:
       - name: Probar la pausa de llaves
         if: env.SUBIR != 'true'
         run: |
-          [ "$(grep -rn 'takeSnapshot(' Alma --include=*.swift | wc -l | tr -d ' ')" = "1" ] && grep -q 'w.takeSnapshot(with: c)' Alma/Navegador.swift \
+          [ "$(grep -rn 'takeSnapshot(' Alma Moments --include=*.swift | wc -l | tr -d ' ')" = "1" ] && grep -q 'w.takeSnapshot(with: c)' Alma/Navegador.swift \
             || { echo "::error file=Alma/Navegador.swift::Toda foto de una página pasa por Navegador.foto (pregunta por la pausa antes y después); no hay otro takeSnapshot en la app."; exit 1; }
           grep -q 'if (!SIN_PREGUNTAR.test(cmd)) { var pv = privada(); if (pv) return res(pv); }' Alma/ManosAlma.swift && grep -qF '/^(medir|bajar|limpiar)$/' Alma/ManosAlma.swift \
             || { echo "::error file=Alma/ManosAlma.swift::Toda orden de las manos pasa por privada() en el despachador; solo medir, bajar y limpiar corren sin preguntar."; exit 1; }
@@ -339,7 +339,7 @@ jobs:
           if ! grep -q 'TransicionReglas.tapar(' Alma/Navegador.swift || ! grep -q 'tono: ' Alma/Navegador.swift || ! grep -q 'TransicionReglas.aprender(' Alma/Navegador.swift; then
             echo "::error file=Alma/Navegador.swift::La carga del inicio se tapa con Portal.shared.cubrir(desde:tono:) decidiendo con TransicionReglas.tapar, y las páginas aprenden su tono al terminar de cargar (TransicionReglas.aprender). No vuelvas a taparCarga con reglas propias."; exit 1
           fi
-          if [ "$(grep -rhoE --include='*.swift' 'Portal\.shared\.cubrir\(' Alma | wc -l)" -ne 1 ] || ! grep -B4 'Portal\.shared\.cubrir(' Alma/Navegador.swift | grep -q 'taparCarga(hacia: u) == true' || ! grep -q 'esInicio: Navegador.esInicio(u), pestanaAlma: actual == 0)' Alma/Navegador.swift; then
+          if [ "$(grep -rhoE --include='*.swift' 'Portal\.shared\.cubrir\(' Alma Moments | wc -l)" -ne 1 ] || ! grep -B4 'Portal\.shared\.cubrir(' Alma/Navegador.swift | grep -q 'taparCarga(hacia: u) == true' || ! grep -q 'esInicio: Navegador.esInicio(u), pestanaAlma: actual == 0)' Alma/Navegador.swift; then
             echo "::error file=Alma/Navegador.swift::Portal.shared.cubrir va en un solo lugar: la carga del inicio (taparCarga, TransicionReglas.tapar). Entre páginas no se tapa la pantalla: la anterior sigue a la vista (ponerPrevia)."; exit 1
           fi
           if [ "$(grep -cE '^ +ponerPrevia\(en: ' Alma/Navegador.swift)" -ne 2 ] || ! grep -q '{ esperarPinta(webView) }' Alma/Navegador.swift; then
@@ -515,7 +515,7 @@ jobs:
         env:
           HUB_LECTURA: ${{ secrets.HUB_LECTURA }}
         run: |
-          if grep -rln "RadialGradient" Alma IslaAlma TecladoAlma | grep -v -e '^Alma/RocaAlma.swift$'; then
+          if grep -rln "RadialGradient" Alma Moments IslaAlma TecladoAlma | grep -v -e '^Alma/RocaAlma.swift$'; then
             echo "::error::Solo Alma/RocaAlma.swift dibuja la roca. Usa RocaAlma(diametro:) en vez de pintar otra esfera."; exit 1
           fi
           if grep -rlniE "0x(F7F5F2|EFECE8|E3DFDA|D3CEC8|8FA5C8|B8B6C8|A98C93|FFB25E|FF9A3C|CBC4BC|AAA198)\b" Alma | grep -v -e '^Alma/RocaAlma.swift$' -e '^Alma/RocaTokens.swift$'; then
@@ -554,7 +554,7 @@ jobs:
           if grep -rlE 'RocaTokens\.luz|RocaBrillo\.' Alma | grep -v -e '^Alma/RocaAlma.swift$' -e '^Alma/RocaPulso.swift$' -e '^Alma/RocaTokens.swift$'; then
             echo "::error::Solo RocaAlma pinta el brillo interno de la roca: desde otra pantalla, tíñelo con RocaAlma(luzColor:)."; exit 1
           fi
-          if grep -rn -A3 'RocaAlma(diametro' Alma IslaAlma TecladoAlma | grep -E '\.(overlay|shadow|blur|brightness|blendMode)\('; then
+          if grep -rn -A3 'RocaAlma(diametro' Alma Moments IslaAlma TecladoAlma | grep -E '\.(overlay|shadow|blur|brightness|blendMode)\('; then
             echo "::error::Nada de luz extra sobre la roca (overlay, sombra, blur, brillo): tiñe su brillo interno con RocaAlma(luzColor:)."; exit 1
           fi
           # UNA SOLA CARA (Juan, 17-dic-2026: «no estás usando Alma Roca, el oficial, el que está en la pantalla de inicio.
@@ -593,11 +593,11 @@ jobs:
       - name: Probar Ordenar el teléfono
         if: env.SUBIR != 'true'
         run: |
-          N=$(grep -rn 'deleteAssets(' Alma/ | wc -l | tr -d ' ')
+          N=$(grep -rn 'deleteAssets(' Alma/ Moments | wc -l | tr -d ' ')
           if [ "$N" != "1" ] || ! grep -q 'PHAssetChangeRequest.deleteAssets(' Alma/OrdenarFotos.swift; then
             echo "::error::Borrar fotos va en un solo lugar: OrdenarFotos.moverAEliminados (PHAssetChangeRequest.deleteAssets, que iOS confirma). Hay $N. Usa esa función, no otra."; exit 1
           fi
-          if grep -rn 'moverAEliminados(' Alma/ | grep -v '^Alma/OrdenarFotos.swift:' | grep -v '^Alma/OrdenarVista.swift:' | grep -q .; then
+          if grep -rn 'moverAEliminados(' Alma/ Moments | grep -v '^Alma/OrdenarFotos.swift:' | grep -v '^Alma/OrdenarVista.swift:' | grep -q .; then
             echo "::error::moverAEliminados(grupo:) solo la llama el botón de confirmación de OrdenarVista: Alma nunca borra sola."; exit 1
           fi
           if [ "$(grep -c 'fotos.moverAEliminados(grupo: g)' Alma/OrdenarVista.swift)" != "1" ] || ! grep -q 'confirmationDialog(grupoAEliminar.map(LiberarEspacioReglas.pregunta)' Alma/OrdenarVista.swift; then
@@ -624,7 +624,7 @@ jobs:
           # Álbumes de verdad (Juan, 18-dic-2026: «no estamos creando nuevas carpetas ni nuevos álbumes»): crear pregunta antes
           # (crearAlbumes solo desde la confirmación de FotosOrdenVista) y deshacer va en UN solo lugar,
           # OrdenarFotos.quitarAlbumesDeAlma (solo lo que Alma armó; iOS confirma), que solo llama la confirmación de la pantalla.
-          [ "$(grep -rn 'deleteAssetCollections(' Alma/ | wc -l | tr -d ' ')" = "1" ] && [ "$(grep -rn 'deleteCollectionLists(' Alma/ | wc -l | tr -d ' ')" = "1" ] \
+          [ "$(grep -rn 'deleteAssetCollections(' Alma/ Moments | wc -l | tr -d ' ')" = "1" ] && [ "$(grep -rn 'deleteCollectionLists(' Alma/ Moments | wc -l | tr -d ' ')" = "1" ] \
             && grep -q 'PHAssetCollectionChangeRequest.deleteAssetCollections(' Alma/OrdenarFotos.swift && grep -q 'PHCollectionListChangeRequest.deleteCollectionLists(' Alma/OrdenarFotos.swift \
             || { echo "::error file=Alma/OrdenarFotos.swift::Quitar álbumes va en un solo lugar: OrdenarFotos.quitarAlbumesDeAlma (solo lo que Alma armó). Usa esa función, no otra."; exit 1; }
           if grep -rn 'quitarAlbumesDeAlma()\|crearAlbumes()' Alma/ | grep -v '^Alma/OrdenarFotos.swift:' | grep -v '^Alma/OrdenFotosVista.swift:' | grep -q .; then
@@ -637,7 +637,7 @@ jobs:
           [ "$(grep -c 'PHAssetResource.assetResources' Alma/OrdenarFotos.swift)" = "1" ] && [ "$(grep -c 'pesoReal(' Alma/OrdenarFotos.swift)" = "2" ] || { echo "::error file=Alma/OrdenarFotos.swift::El peso de verdad (PHAssetResource) va solo en pesoReal y solo lo llama pesar: leer usa el peso guardado o OrdenarReglas.pesoEstimado."; exit 1; }
           # Limpieza segura (Juan, 15-dic-2026: «NUNCA se borran arte, fotos bonitas, paisajes, fotografías ni fotos de
           # personas»): sugerir eliminar una foto va por UNA sola puerta, OrdenarReglas.sugerencia, que pregunta protegida(.
-          N=$(grep -rn 'Sugerencia(id:' Alma/ | wc -l | tr -d ' ')
+          N=$(grep -rn 'Sugerencia(id:' Alma/ Moments | wc -l | tr -d ' ')
           if [ "$N" != "1" ] || ! grep -n 'Sugerencia(id:' Alma/OrdenarReglas.swift | grep -q 'protegida(f, m)'; then
             echo "::error file=Alma/OrdenarReglas.swift::Sugerir eliminar una foto va por una sola puerta: OrdenarReglas.sugerencia(f, motivo), que pregunta protegida(f, m) en la misma línea. Hay $N «Sugerencia(id:» en Alma/. Usa sugerencia(f, motivo) en lugar de armar otra Sugerencia."; exit 1
           fi
@@ -668,7 +668,7 @@ jobs:
           fi
           ID=$(sed -n 's/.*static let tareaNoche = "\([^"]*\)".*/\1/p' Alma/CarpetaReglas.swift)
           [ -n "$ID" ] && grep -q -- "- $ID" project.yml && grep -q -- '- processing' project.yml || { echo "::error file=project.yml::La tarea de noche ($ID) va en BGTaskSchedulerPermittedIdentifiers y UIBackgroundModes lleva processing; si no, iOS cierra la app al registrarla."; exit 1; }
-          [ "$(grep -rn 'BGTaskScheduler.shared.register(' Alma/ | wc -l | tr -d ' ')" = "2" ] && grep -q 'register(forTaskWithIdentifier: CarpetaReglas.tareaNoche' Alma/OrdenarRitmo.swift && grep -q 'register(forTaskWithIdentifier: ProgresoReglas.tareaFondo' Alma/ProgresoVista.swift || { echo "::error::Cada tarea de fondo se registra una sola vez y con su identificador: CarpetaReglas.tareaNoche (OrdenarRitmo.registrar) y ProgresoReglas.tareaFondo (ProgresoPedidos.registrar)."; exit 1; }
+          [ "$(grep -rn 'BGTaskScheduler.shared.register(' Alma/ Moments | wc -l | tr -d ' ')" = "2" ] && grep -q 'register(forTaskWithIdentifier: CarpetaReglas.tareaNoche' Alma/OrdenarRitmo.swift && grep -q 'register(forTaskWithIdentifier: ProgresoReglas.tareaFondo' Alma/ProgresoVista.swift || { echo "::error::Cada tarea de fondo se registra una sola vez y con su identificador: CarpetaReglas.tareaNoche (OrdenarRitmo.registrar) y ProgresoReglas.tareaFondo (ProgresoPedidos.registrar)."; exit 1; }
           grep -q 'OrdenarRitmo.registrar()' Alma/RespuestaSiri.swift || { echo "::error file=Alma/RespuestaSiri.swift::OrdenarRitmo.registrar() va en didFinishLaunching (iOS exige registrar la tarea antes de que termine de abrir)."; exit 1; }
           grep -q 'requiresExternalPower = true' Alma/OrdenarRitmo.swift && grep -q 'UNCalendarNotificationTrigger' Alma/OrdenarRitmo.swift || { echo "::error file=Alma/OrdenarRitmo.swift::De noche solo con el iPhone cargando (requiresExternalPower) y el aviso de respaldo con hora fija (UNCalendarNotificationTrigger)."; exit 1; }
           grep -q 'OrdenarFotos.shared.ordenarSola()' Alma/OrdenarRitmo.swift && grep -q 'OrdenarArchivos.shared.ordenarSolo()' Alma/OrdenarRitmo.swift || { echo "::error file=Alma/OrdenarRitmo.swift::De noche se ordena con el motor de siempre (OrdenarFotos.ordenarSola, OrdenarArchivos.ordenarSolo), no con otro."; exit 1; }
@@ -725,7 +725,7 @@ jobs:
           # categorias.json, fuera del respaldo de iCloud; la vista nunca toca el archivo y nada borra fotos ni álbumes.
           grep -q 'static let vistaDeFabrica: Vista = .lista' Alma/CategoriasReglas.swift || { echo "::error file=Alma/CategoriasReglas.swift::La vista de fábrica de Categorías es Lista (Juan eligió C)."; exit 1; }
           [ "$(grep -c 'isExcludedFromBackup = true' Alma/CategoriasGuardadas.swift)" -ge 2 ] && grep -q 'applicationSupportDirectory' Alma/CategoriasGuardadas.swift || { echo "::error file=Alma/CategoriasGuardadas.swift::categorias.json vive en Application Support y se marca fuera del respaldo (isExcludedFromBackup = true en la carpeta y en cada escritura)."; exit 1; }
-          if grep -rln 'categorias.json' Alma/ | grep -v '^Alma/CategoriasGuardadas.swift$'; then echo "::error::Solo CategoriasGuardadas lee y escribe categorias.json: pide el cambio por CategoriasGuardadas."; exit 1; fi
+          if grep -rln 'categorias.json' Alma/ Moments | grep -v '^Alma/CategoriasGuardadas.swift$'; then echo "::error::Solo CategoriasGuardadas lee y escribe categorias.json: pide el cambio por CategoriasGuardadas."; exit 1; fi
           if grep -nE 'write\(to|FileManager|JSONEncoder' Alma/CategoriasVista.swift; then echo "::error file=Alma/CategoriasVista.swift::La vista de Categorías no escribe nada: pide el cambio a CategoriasGuardadas."; exit 1; fi
           if grep -nE 'deleteAssets|deleteAssetCollections|deleteCollectionLists|removeItem|trashItem' Alma/Categorias*.swift; then echo "::error::Categorías nunca borra fotos, álbumes ni archivos: solo agrega o quita de una categoría y de su álbum."; exit 1; fi
           # Cambiar a mano (T3): una sola puerta, CategoriasReglas.aplicar, y solo la llama CategoriasGuardadas.cambiar.
@@ -769,7 +769,7 @@ jobs:
       - name: Probar Coincidencias
         if: env.SUBIR != 'true'
         run: |
-          if grep -rln 'VNGenerateImageFeaturePrintRequest' Alma/ | grep -v '^Alma/CoincidenciasFotos.swift$'; then echo "::error::Las huellas de imagen se calculan solo en CoincidenciasFotos (R-04): pídelas ahí."; exit 1; fi
+          if grep -rln 'VNGenerateImageFeaturePrintRequest' Alma/ Moments | grep -v '^Alma/CoincidenciasFotos.swift$'; then echo "::error::Las huellas de imagen se calculan solo en CoincidenciasFotos (R-04): pídelas ahí."; exit 1; fi
           if grep -nE 'deleteAssets|deleteAssetCollections|deleteCollectionLists|removeItem|trashItem' Alma/Coincidencias*.swift; then echo "::error::Importar y quitar nunca borran fotos ni álbumes: solo agregan o quitan de una categoría y de su álbum."; exit 1; fi
           grep -q 'CategoriasGuardadas.shared.cambiar(.importar(' Alma/CoincidenciasFotos.swift || { echo "::error file=Alma/CoincidenciasFotos.swift::Lo encontrado entra por la única puerta de cambios: CategoriasGuardadas.cambiar(.importar(…))."; exit 1; }
           grep -q 'isNetworkAccessAllowed = false' Alma/CoincidenciasFotos.swift || { echo "::error file=Alma/CoincidenciasFotos.swift::Las huellas se calculan con la miniatura que ya está en el teléfono (isNetworkAccessAllowed = false)."; exit 1; }
@@ -1067,12 +1067,12 @@ jobs:
       - name: Probar el cerebro local
         if: env.SUBIR != 'true'
         run: |
-          if grep -rl 'CerebroLocal' Alma | grep -vE '^Alma/(CerebroLocal|CerebroLocalReglas|VocesLocalesVista)\.swift$'; then echo "::error::El cerebro local es solo una medición: ClaudioLocal, VozNativa, Senal, Puente y lo demás no lo usan. Quita CerebroLocal del archivo de arriba; si Juan ya aprobó usarlo, cambia este paso en el mismo PR."; exit 1; fi
+          if grep -rl 'CerebroLocal' Alma Moments | grep -vE '^Alma/(CerebroLocal|CerebroLocalReglas|VocesLocalesVista)\.swift$'; then echo "::error::El cerebro local es solo una medición: ClaudioLocal, VozNativa, Senal, Puente y lo demás no lo usan. Quita CerebroLocal del archivo de arriba; si Juan ya aprobó usarlo, cambia este paso en el mismo PR."; exit 1; fi
           if grep -nE 'URLSession|URLRequest|https?://|PrivateCloudCompute|Senal\.|Puente\.' Alma/CerebroLocal.swift Alma/CerebroLocalReglas.swift; then echo "::error::El cerebro local trabaja sin red: nada se manda al Hub, se baja ni va a la nube de Apple."; exit 1; fi
           grep -q '@AppStorage("cerebro_local_prueba") private var encendido = false' Alma/VocesLocalesVista.swift || { echo "::error file=Alma/VocesLocalesVista.swift::La prueba del cerebro local va apagada de fábrica (cerebro_local_prueba = false)."; exit 1; }
           grep -q -- '-weak_framework FoundationModels' project.yml || { echo "::error file=project.yml::FoundationModels va enlazada débil (-weak_framework): sin eso la app se cae al abrir en iOS 17 a 25."; exit 1; }
           # Al terminar de medir, la pantalla despierta queda como la pidan las demás partes: CerebroLocal.otraParteDespierta las nombra.
-          D="$(grep -rl 'isIdleTimerDisabled' --include='*.swift' Alma Clubs | LC_ALL=C sort | tr '\n' ' ')"
+          D="$(grep -rl 'isIdleTimerDisabled' --include='*.swift' Alma Moments Clubs | LC_ALL=C sort | tr '\n' ' ')"
           [ "$D" = "Alma/CerebroLocal.swift Alma/Conferencia.swift Alma/GuiaCamino.swift Alma/Macro.swift Alma/SesionAgente.swift Alma/TarjetasClub.swift " ] || { echo "::error file=Alma/CerebroLocal.swift::Cambió quién deja la pantalla despierta ($D). Súmalo o quítalo en CerebroLocal.otraParteDespierta y en esta lista: si no, al terminar la medición se le apaga la pantalla."; exit 1; }
           xcrun swiftc Alma/CerebroLocalReglas.swift Pruebas/CerebroLocal/main.swift -o /tmp/cerebro-local
           /tmp/cerebro-local
@@ -1097,7 +1097,7 @@ jobs:
           /tmp/voz-fluida
           if [ "$(grep -c 'juanVoz: self.ultimaVoz' Alma/ClaudioLocal.swift)" -lt 2 ]; then echo "::error::ClaudioLocal: el tecleo y la frase de espera deben recibir juanVoz (nada suena encima de Juan)"; exit 1; fi
           if ! grep -q 'VozFluidaReglas.retoma(' Alma/ClaudioLocal.swift; then echo "::error::ClaudioLocal: mientras piensa debe oír a Juan (revisarPensando con VozFluidaReglas.retoma)"; exit 1; fi
-          if grep -qiE 'tocaAja|sonarAja|ajaAudio' Alma/*.swift; then echo "::error::El «ajá» en las pausas de Juan no vuelve (Juan, 4-dic-2026): usa retoma/interrumpe, nunca una voz encima"; exit 1; fi
+          if grep -qiE 'tocaAja|sonarAja|ajaAudio' Alma/*.swift Moments/*.swift; then echo "::error::El «ajá» en las pausas de Juan no vuelve (Juan, 4-dic-2026): usa retoma/interrumpe, nunca una voz encima"; exit 1; fi
           if [ "$(grep -c 'self.responder(\|        responder(' Alma/ClaudioLocal.swift)" -lt 3 ] || ! grep -q 'VozFluidaReglas.esperaNatural(' Alma/ClaudioLocal.swift || ! grep -q 'VozFluidaReglas.abreCon(' Alma/ClaudioLocal.swift; then echo "::error::ClaudioLocal: la respuesta rápida, la secretaria y Claudio contestan con responder (pausa natural: piso humano y reacción corta, VozFluidaReglas)"; exit 1; fi
           if ! grep -q 'ClaudioLocalReglas.acumular(' Alma/ClaudioLocal.swift; then echo "::error::ClaudioLocal: el dictado que vuelve a empezar tras una pausa no debe borrar lo de antes (ClaudioLocalReglas.acumular)"; exit 1; fi
       # Hub chico de la voz (Juan eligió «Hub voz A», 24-nov-2026): la respuesta rápida primero al Apps Script chico (< 1 s);
@@ -1351,7 +1351,7 @@ jobs:
           # El Mapa del Coordinador (Hub Decisión 079) solo los usa para el color de sus caminos y destellos; a Los 4 los pinta
           # con ChispaCuatro. La escena de Ordenar ya los pinta con
           # LosCuatroIsla.punto (salió de esta lista).
-          FUERA=$(grep -rln 'colorHex' Alma | grep -v -e '^Alma/SesionesReglas.swift$' -e '^Alma/LosCuatroIsla.swift$' -e '^Alma/Piezas/PiezaLos4.swift$' -e '^Alma/SesionesVista.swift$' -e '^Alma/IslaActividades.swift$' -e '^Alma/TeToca.swift$' -e '^Alma/Los4MapaVista.swift$' || true)
+          FUERA=$(grep -rln 'colorHex' Alma Moments | grep -v -e '^Alma/SesionesReglas.swift$' -e '^Alma/LosCuatroIsla.swift$' -e '^Alma/Piezas/PiezaLos4.swift$' -e '^Alma/SesionesVista.swift$' -e '^Alma/IslaActividades.swift$' -e '^Alma/TeToca.swift$' -e '^Alma/Los4MapaVista.swift$' || true)
           if [ -n "$FUERA" ]; then
             echo "::error::Los 4 salen de la isla y vuelven a ella (Hub Decisión 061): en $FUERA ponlos con LosCuatroIslaReglas.salir / volver y píntalos con LosCuatroIsla.punto, no con sus colores sueltos."; exit 1
           fi
@@ -1377,7 +1377,7 @@ jobs:
           grep -q 'LosCuatroIslaReglas.espera(' Alma/OrdenarVista.swift && grep -q 'espera4(of, g, suave: true)' Alma/OrdenarVista.swift && grep -q 'espera4(of, g, suave: false)' Alma/OrdenarVista.swift || { echo "::error file=Alma/OrdenarVista.swift::en su casa, Los 4 esperan con LosCuatroIslaReglas.espera (la Espera viva; con Reducir movimiento, suave)"; exit 1; }
           # Adentro y afuera, híbrido, nunca 2 y 2 (Hub Decisión 062; Juan, 16-dic-2026: «no me gusta que estén 2 de un lado y
           # 2 del otro. Eso lo quiero eliminar»): ningún par de dos y dos, y Ordenar decide su reposo con LosCuatroIslaReglas.
-          ! grep -rq '\[\[0, 1\], \[2, 3\]\]' Alma && grep -q 'escena.conReposo(g0' Alma/OrdenarVista.swift && grep -q 'I.ladoAfuera(semilla: semilla4' Alma/OrdenarVista.swift && grep -q 'I.estado(desde: desde)' Alma/OrdenarVista.swift && grep -q 'LosCuatroIslaReglas.casaAdentro(o.indice, lugar, lado: ladoIsla)' Alma/OrdenarEscenaReglas.swift && ! grep -q 'case 2: return .init(x0, y1)' Alma/MomentoArmado.swift || { echo "::error file=Alma/OrdenarVista.swift::Los 4 siempre juntos (Hub Decisión 062): nada de pares [[0, 1], [2, 3]] ni de esquinas 2 y 2; en Ordenar, adentro de la isla grande al terminar y afuera del lado de LosCuatroIslaReglas.ladoAfuera (EscenaOrdenar.conReposo)"; exit 1; }
+          ! grep -rq '\[\[0, 1\], \[2, 3\]\]' Alma Moments && grep -q 'escena.conReposo(g0' Alma/OrdenarVista.swift && grep -q 'I.ladoAfuera(semilla: semilla4' Alma/OrdenarVista.swift && grep -q 'I.estado(desde: desde)' Alma/OrdenarVista.swift && grep -q 'LosCuatroIslaReglas.casaAdentro(o.indice, lugar, lado: ladoIsla)' Alma/OrdenarEscenaReglas.swift && ! grep -q 'case 2: return .init(x0, y1)' Alma/MomentoArmado.swift || { echo "::error file=Alma/OrdenarVista.swift::Los 4 siempre juntos (Hub Decisión 062): nada de pares [[0, 1], [2, 3]] ni de esquinas 2 y 2; en Ordenar, adentro de la isla grande al terminar y afuera del lado de LosCuatroIslaReglas.ladoAfuera (EscenaOrdenar.conReposo)"; exit 1; }
           # Nunca por encima de la isla y la hora de iOS en Ordenar (16-dic-2026): el vuelo lleva el techo de su lugar
           # (LosCuatroIslaReglas.techo) y, mientras Los 4 están adentro de la isla grande, la hora se esconde (escondeHora) y
           # vuelve con animación al pasar a afuera.
@@ -1416,7 +1416,7 @@ jobs:
         run: |
           xcrun swiftc Alma/Los4AyudaReglas.swift Alma/Los4PantallaReglas.swift Pruebas/Los4Pantalla/main.swift -o /tmp/los4pantalla
           /tmp/los4pantalla
-          ! grep -rnE '\["compra"\] != nil' Alma || { echo "::error::compra: null llega como NSNull, que no es nil: una compra es solo un diccionario (a[\"compra\"] is [String: Any])"; exit 1; }
+          ! grep -rnE '\["compra"\] != nil' Alma Moments || { echo "::error::compra: null llega como NSNull, que no es nil: una compra es solo un diccionario (a[\"compra\"] is [String: Any])"; exit 1; }
           grep -q 'P.primero(vista)' Alma/Los4MapaVista.swift && grep -q 'abrir(destino)' Alma/Los4MapaVista.swift || { echo "::error file=Alma/Los4MapaVista.swift::el aviso de arriba sale de Los4PantallaReglas.primero y su botón abre su destino (una pestaña que existe)"; exit 1; }
           grep -q 'Los4PantallaReglas.puedeFotografiar(direccion: direccion, privada: privada != nil, deJuan: deJuan != nil' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::las miniaturas nunca se toman de una pantalla privada ni del pago (Los4PantallaReglas.puedeFotografiar)"; exit 1; }
           grep -q 'P.direccion(texto, pareceSecreto: Los4AyudaReglas.pareceSecreto)' Alma/SesionesVista.swift && grep -q 'P.voz(dicho, conPestana:' Alma/SesionesVista.swift && grep -q 'agentes.mano(rol, true)' Alma/SesionesVista.swift || { echo "::error file=Alma/SesionesVista.swift::la barra y la voz pasan por Los4PantallaReglas.direccion y .voz (sin claves ni tarjetas) y Navegar a mano avisa al Hub (op mano)"; exit 1; }
@@ -1485,7 +1485,7 @@ jobs:
             || { echo "::error file=Alma/Puente.swift::La isla con batería y señal (Hub Decisión 157): el Puente responde a { aparato: \"?\" } con IslaAparato y manda los cambios con AlmaIsla.aparato."; exit 1; }
           grep -q 'static let estable: TimeInterval = 20' Alma/RespaldoReglas.swift && grep -q 'let lim = hay && p.isConstrained$' Alma/Senal.swift \
             || { echo "::error file=Alma/IslaAparatoReglas.swift::La señal estable de la isla (estableSeg) y la de la voz de respaldo (RespaldoReglas.estable) son la misma: 20 s; y solo el modo de datos bajos es «limitada»."; exit 1; }
-          ! grep -n 'isBatteryMonitoringEnabled = false' Alma/*.swift || { echo "::error::La batería la vigila la isla (IslaAparato, Hub Decisión 157): no la apagues."; exit 1; }
+          ! grep -n 'isBatteryMonitoringEnabled = false' Alma/*.swift Moments/*.swift || { echo "::error::La batería la vigila la isla (IslaAparato, Hub Decisión 157): no la apagues."; exit 1; }
       # Los Pasos del pedido (Juan, 24-dic-2026): a la derecha del navegador, en su propio espacio. Nada inventado, volver solo pidiendo
       # la página (GET) y las fotos solo en memoria.
       - name: Probar los Pasos del pedido
@@ -1510,7 +1510,7 @@ jobs:
           grep -q 'if conAbajo { BarraNavegador(' Alma/ContentView.swift && grep -q 'var barraVisible: Bool { !limpio && !navega' Alma/ContentView.swift && grep -q 'var conPestanita: Bool { !limpio && !navega' Alma/ContentView.swift && ! grep -qE 'BotonLos4|BotonMacro\(recetas: macro.recetas, ensenar' Alma/ContentView.swift \
             || { echo "::error file=Alma/ContentView.swift::En el navegador nada flota encima de la página: los controles van en BarraNavegador y en el panel de la isla."; exit 1; }
           # El botón Inicio (Juan, 24-dic-2026: «siempre un botón para regresar a la pantalla de inicio»): uno solo, a la izquierda.
-          grep -A2 'private var botones: some View {' Alma/NavegadorIsla.swift | grep -q 'BotonInicio(accion: alInicio)' && [ "$(grep -c 'Button(action: alInicio)' Alma/NavegadorIsla.swift)" = 1 ] && grep -q 'alInicio: { cerrarNavegador() }' Alma/ContentView.swift && grep -q 'BotonInicio(flota: true) { cerrarNavegador() }' Alma/ContentView.swift && ! grep -rq 'BotonCerrar' Alma \
+          grep -A2 'private var botones: some View {' Alma/NavegadorIsla.swift | grep -q 'BotonInicio(accion: alInicio)' && [ "$(grep -c 'Button(action: alInicio)' Alma/NavegadorIsla.swift)" = 1 ] && grep -q 'alInicio: { cerrarNavegador() }' Alma/ContentView.swift && grep -q 'BotonInicio(flota: true) { cerrarNavegador() }' Alma/ContentView.swift && ! grep -rq 'BotonCerrar' Alma Moments \
             || { echo "::error file=Alma/BotonInicio.swift::La casita (BotonInicio) es la única forma de volver al inicio: la primera de la barra del navegador (también encogida) y arriba a la izquierda en una página propia. No la quites ni la cambies por una ✕."; exit 1; }
           # Dos puertas, una sola lógica (Juan, 24-dic-2026): el cuadro de abajo no depende de tocar la isla, y su lugar se reserva.
           grep -q 'if conAbajo && !isla.abajo { Color.clear.frame(height: altoAbajo) }' Alma/ContentView.swift && [ "$(grep -c 'CampoNavegador(tono:' Alma/NavegadorIsla.swift)" = 2 ] && [ "$(grep -c 'TextField(' Alma/NavegadorIsla.swift)" = 1 ] && grep -q 'Button { isla.escribirAbajo(nav) }' Alma/NavegadorIsla.swift \
@@ -1572,7 +1572,7 @@ jobs:
           ! grep -rnE 'voz_sesion|voz_token|Llave\.leer|UIPasteboard|pressesBegan|UIKeyCommand' TecladoAlma Alma/TecladoLlavero.swift Alma/TecladoAlmaReglas.swift \
             || { echo "::error::El Teclado de Alma no lee la sesión del Hub ni el portapapeles, ni usa teclas físicas: solo la Ficha del teclado (TecladoLlavero) y botones."; exit 1; }
           # No guarda el texto: en el llavero compartido solo url, ficha, vence y medida.
-          [ -z "$(grep -rhoE 'TecladoLlavero\.guardar\("[a-z]+"' TecladoAlma Alma | grep -vE '"(url|ficha|vence|medida)"')" ] \
+          [ -z "$(grep -rhoE 'TecladoLlavero\.guardar\("[a-z]+"' TecladoAlma Alma Moments | grep -vE '"(url|ficha|vence|medida)"')" ] \
             || { echo "::error::En el llavero compartido solo van url, ficha, vence y medida (nunca un texto escrito)."; exit 1; }
           grep -q 'TecladoAlmaReglas.campoPermitido(' $V && grep -q 'TecladoAlmaReglas.sigueIgual(' $V && grep -q 'needsInputModeSwitchKey' $V \
             || { echo "::error file=$V::La barrita revisa el campo (claves y códigos no), que el texto siga igual antes de cambiarlo, y muestra el globo."; exit 1; }
@@ -1617,7 +1617,7 @@ jobs:
           grep -q 'case "sesiones":' Alma/Puente.swift && grep -q 'SesionesVista(inicioDetras: nav.enInicio)' Alma/ContentView.swift && grep -q 'SesionesAgentes.shared.arrancar()' Alma/AlmaApp.swift || { echo "::error::Sesiones de los 4: falta el Puente (accion sesiones), la pantalla en ContentView o el latido desde AlmaApp"; exit 1; }
           # Juan, 13-dic-2026 («la abro y sale en blanco»): la pestaña viva vive en un solo lugar y lo decide la pestaña
           # (PestanaAgente.ir, SesionesReglas.dondeVive); ningún contenedor se la quita a otro.
-          ! grep -nE 'WebDeAgente\(web:|web\.superview !== v' Alma/*.swift || { echo "::error file=Alma/SesionesVista.swift::el contenedor no se lleva el WKWebView: usa WebDeAgente(tab:lugar:) y PestanaAgente.ir(_:) (SesionesReglas.dondeVive)"; exit 1; }
+          ! grep -nE 'WebDeAgente\(web:|web\.superview !== v' Alma/*.swift Moments/*.swift || { echo "::error file=Alma/SesionesVista.swift::el contenedor no se lleva el WKWebView: usa WebDeAgente(tab:lugar:) y PestanaAgente.ir(_:) (SesionesReglas.dondeVive)"; exit 1; }
           grep -q 'SesionesReglas.dondeVive(pedido: lugar' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::PestanaAgente.acomodar decide el lugar con SesionesReglas.dondeVive"; exit 1; }
           # La pantalla de trabajo (13-dic-2026: en la tarjeta chica del mosaico la barra de abajo del sitio tapaba los botones):
           # el tamaño de la web lo pone un solo lugar, PestanaAgente.ajustar, con SesionesReglas.marco. Nada de web.frame a mano.
@@ -1682,7 +1682,7 @@ jobs:
             echo "::error file=Alma/ActividadReglas.swift::Las sugerencias no van en Actividades en vivo (Apple: solo lo que está pasando). Van en la isla dentro de la app o como notificación pasiva."; exit 1
           fi
           # En la isla no hay reloj de animación: la roca va quieta (RocaAlma fija) y nada se le pone encima.
-          if grep -n 'RocaAlma(' IslaAlma/*.swift | grep -v 'fija: true'; then
+          if grep -n 'RocaAlma(' IslaAlma/*.swift Moments/*.swift | grep -v 'fija: true'; then
             echo "::error::En la isla (IslaAlma) la roca va con RocaAlma(diametro:…, fija: true): las Actividades en vivo no corren bucles propios."; exit 1
           fi
 
@@ -1749,7 +1749,7 @@ jobs:
         run: |
           xcrun swiftc Alma/ActividadReglas.swift Alma/IslaFondoReglas.swift Alma/ProgresoReglas.swift Pruebas/IslaFondo/main.swift -o /tmp/islafondo
           /tmp/islafondo
-          grep -q 'LosCuatroIsla.punto(' IslaAlma/IslaAlma.swift && ! grep -nE 'colorHex|nucleoHex|haloHex|0xFF9A62|0x22DD77|0x3D8BFF|0xFFC800' IslaAlma/*.swift || { echo "::error file=IslaAlma/IslaAlma.swift::en la isla, Los 4 se pintan con LosCuatroIsla.punto (la única pieza, Hub Decisión 061), sin sus colores sueltos."; exit 1; }
+          grep -q 'LosCuatroIsla.punto(' IslaAlma/IslaAlma.swift && ! grep -nE 'colorHex|nucleoHex|haloHex|0xFF9A62|0x22DD77|0x3D8BFF|0xFFC800' IslaAlma/*.swift Moments/*.swift || { echo "::error file=IslaAlma/IslaAlma.swift::en la isla, Los 4 se pintan con LosCuatroIsla.punto (la única pieza, Hub Decisión 061), sin sus colores sueltos."; exit 1; }
           grep -q -- '- Alma/IslaFondoReglas.swift' project.yml && grep -q -- '- Alma/LosCuatroIsla.swift' project.yml && grep -q -- '- Alma/LosCuatroIslaReglas.swift' project.yml || { echo "::error file=project.yml::la extensión IslaAlma compila IslaFondoReglas y la pieza de Los 4 (LosCuatroIsla con sus reglas)."; exit 1; }
           grep -q 'IslaFondoReglas.estado(' Alma/IslaActividades.swift && grep -q 'willResignActiveNotification' Alma/IslaActividades.swift && grep -q 'SesionAudio.activa' Alma/IslaActividades.swift || { echo "::error file=Alma/IslaActividades.swift::Alma en segundo plano sale de IslaFondoReglas.estado, se empieza al irse de la vista (willResignActive) y vive mientras SesionAudio.activa."; exit 1; }
           grep -q 'ProgressView(timerInterval: ActividadReglas.rango(desde: f.aroDesde' IslaAlma/IslaAlma.swift || { echo "::error file=IslaAlma/IslaAlma.swift::Alma viva: su aro es un reloj del sistema (ProgressView(timerInterval:)), lo único que avanza solo en una Actividad en vivo."; exit 1; }
@@ -1802,7 +1802,7 @@ jobs:
           xcrun swiftc Alma/EnfoqueReglas.swift Alma/TeTocaReglas.swift Alma/RocaTokens.swift Pruebas/Enfoque/main.swift -o /tmp/enfoque
           /tmp/enfoque
           grep -q 'EnfoqueReglas.modo(' Alma/SesionAgente.swift && grep -q 'EnfoqueReglas.js(modo)' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::cuándo hace zoom la pestaña (a la vista, en la tarjeta del mosaico o suelta) lo decide EnfoqueReglas.modo"; exit 1; }
-          test "$(grep -l '__almaEnfoque = ' Alma/*.swift)" = "Alma/EnfoqueReglas.swift" || { echo "::error::el JS del modo enfoque vive solo en Alma/EnfoqueReglas.swift (static let script): no lo copies, úsalo"; exit 1; }
+          test "$(grep -l '__almaEnfoque = ' Alma/*.swift Moments/*.swift)" = "Alma/EnfoqueReglas.swift" || { echo "::error::el JS del modo enfoque vive solo en Alma/EnfoqueReglas.swift (static let script): no lo copies, úsalo"; exit 1; }
           grep -q 'static let jsEnfoque = EnfoqueReglas.script' Alma/SesionAgente.swift && grep -q 'WKUserScript(source: PestanaAgente.jsEnfoque' Alma/SesionAgente.swift && grep -q 'name: "almaEnfoque"' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::la pestaña de agente carga EnfoqueReglas.script y escucha almaEnfoque"; exit 1; }
           grep -q 'static let script = #"""' Alma/EnfoqueReglas.swift || { echo "::error file=Alma/EnfoqueReglas.swift::el JS va como cadena cruda (static let script): safari/armar-los4.js del repo navegador lo copia de ahí"; exit 1; }
           grep -q 'EnfoqueReglas.frase' Alma/TeTocaReglas.swift || { echo "::error file=Alma/TeTocaReglas.swift::«Te toca a ti» dice la frase del modo enfoque (EnfoqueReglas.frase)"; exit 1; }
@@ -1827,7 +1827,7 @@ jobs:
           grep -q 'AvisosReglas.js' Alma/ManosAlma.swift || { echo "::error file=Alma/ManosAlma.swift::las manos cargan AvisosReglas.js (ManosAlma.prologo)"; exit 1; }
           test "$(grep -c 'ManosAlma.prologo + ManosAlma.script' Alma/ManosAlma.swift Alma/SesionAgente.swift | awk -F: '{s+=$2} END {print s}')" = "2" || { echo "::error file=Alma/SesionAgente.swift::el JS de las manos va siempre con ManosAlma.prologo (privacidad + avisos), en ManosAlma.js y en PestanaAgente.js"; exit 1; }
           grep -q 'AvisosReglas.reintentosMax' Alma/SesionAgente.swift && grep -q 'AvisosReglas.reintentosMax' Alma/ManosAlma.swift || { echo "::error file=Alma/SesionAgente.swift::después de saltar un aviso se vuelve a tocar (AvisosReglas.reintentosMax)"; exit 1; }
-          ! grep -n 'window.__almaAvisos = ' Alma/*.swift | grep -v '^Alma/AvisosReglas.swift' || { echo "::error::el JS de los avisos vive solo en Alma/AvisosReglas.swift"; exit 1; }
+          ! grep -n 'window.__almaAvisos = ' Alma/*.swift Moments/*.swift | grep -v '^Alma/AvisosReglas.swift' || { echo "::error::el JS de los avisos vive solo en Alma/AvisosReglas.swift"; exit 1; }
 
       # Login una vez (Juan, 13-dic-2026: «Que solo se tenga que hacer login una vez»): un solo almacén para las pestañas de
       # agente (ningún almacén por rol) y las cookies de sesión se vuelven a guardar con fecha (sobreviven a cerrar la app),
@@ -1837,7 +1837,7 @@ jobs:
         run: |
           xcrun swiftc Alma/SesionGuardadaReglas.swift Pruebas/SesionGuardada/main.swift -o /tmp/sesionguardada
           /tmp/sesionguardada
-          test "$(grep -l 'WKWebsiteDataStore(forIdentifier:' Alma/*.swift)" = "Alma/SesionAgente.swift" && test "$(grep -o 'WKWebsiteDataStore(forIdentifier: [A-Za-z.]*)' Alma/SesionAgente.swift | tr '\n' ' ')" = "WKWebsiteDataStore(forIdentifier: SesionesReglas.almacen) WKWebsiteDataStore(forIdentifier: id) " && grep -q 'for id in SesionesReglas.almacenesViejos' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::un solo almacén para las pestañas de agente: AlmacenAgentes.shared.datos (SesionesReglas.almacen). No crees uno por rol: Juan tendría que entrar una vez por agente"; exit 1; }
+          test "$(grep -l 'WKWebsiteDataStore(forIdentifier:' Alma/*.swift Moments/*.swift)" = "Alma/SesionAgente.swift" && test "$(grep -o 'WKWebsiteDataStore(forIdentifier: [A-Za-z.]*)' Alma/SesionAgente.swift | tr '\n' ' ')" = "WKWebsiteDataStore(forIdentifier: SesionesReglas.almacen) WKWebsiteDataStore(forIdentifier: id) " && grep -q 'for id in SesionesReglas.almacenesViejos' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::un solo almacén para las pestañas de agente: AlmacenAgentes.shared.datos (SesionesReglas.almacen). No crees uno por rol: Juan tendría que entrar una vez por agente"; exit 1; }
           ! grep -n 'var almacen' Alma/SesionesReglas.swift || { echo "::error file=Alma/SesionesReglas.swift::no hay almacén por rol (Rol.almacen): usa SesionesReglas.almacen"; exit 1; }
           grep -q 'SesionGuardadaReglas.durable(' Alma/SesionAgente.swift && grep -q 'httpCookieStore.add(self)' Alma/SesionAgente.swift && grep -q 'AlmacenAgentes.shared.guardar()' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::las cookies de sesión se vuelven a guardar con fecha (AlmacenAgentes con SesionGuardadaReglas.durable, al cambiar y al terminar cada carga)"; exit 1; }
           grep -q 'c.applicationNameForUserAgent = Navegador.firmaSafari' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::la pestaña de agente se presenta como Safari (Navegador.firmaSafari): si la firma cambia, el sitio pide entrar otra vez"; exit 1; }
@@ -1850,7 +1850,7 @@ jobs:
         run: |
           # Un solo saludo (Juan, 25-nov-2026): la voz local o híbrida de Alma solo se abre en VozNativa.arrancarRespaldo,
           # con la frase que ya pasó por SaludosGrabadosReglas.fraseAlEntrar (si sonó el grabado, no saluda otra vez).
-          N="$(grep -rn "ClaudioLocal(respaldo:" Alma | wc -l | tr -d ' ')"
+          N="$(grep -rn "ClaudioLocal(respaldo:" Alma Moments | wc -l | tr -d ' ')"
           if [ "$N" != "1" ] || ! grep -q "ClaudioLocal(respaldo: abre," Alma/VozNativa.swift || ! grep -q "let abre = RespaldoReglas.fraseConDicho(SaludosGrabadosReglas.fraseAlEntrar(" Alma/VozNativa.swift; then
             echo "::error::Un solo saludo: la voz local o híbrida de Alma se abre solo con arrancarRespaldo(frase:) de VozNativa, que pasa la frase por SaludosGrabadosReglas.fraseAlEntrar y RespaldoReglas.fraseConDicho (si Juan ya dijo algo al conectar, no saluda encima). Llama a arrancarRespaldo en vez de crear ClaudioLocal(respaldo:) aparte."; exit 1
           fi
@@ -1876,7 +1876,7 @@ jobs:
       - name: Probar la escucha segura del micrófono
         if: env.SUBIR != 'true'
         run: |
-          if grep -rn "installTap" Alma --include=*.swift | grep -v '^Alma/TapSeguro.swift:'; then
+          if grep -rn "installTap" Alma Moments --include=*.swift | grep -v '^Alma/TapSeguro.swift:'; then
             echo "::error::No llames installTap directo: cierra la app si iOS está cambiando la ruta del audio. Usa TapSeguro.instalar(en:buffer:formato:bloque:) y, si devuelve false, reintenta en TapSeguro.espera segundos."; exit 1
           fi
           xcrun swiftc Alma/TapSeguroReglas.swift Pruebas/TapSeguro/main.swift -o /tmp/tap-seguro
@@ -1952,7 +1952,7 @@ jobs:
           fi
           [ "$(grep -c 'TimelineView(' Alma/FotoHablaVista.swift)" = "1" ] && grep -q 'accessibilityReduceMotion' Alma/FotoHablaVista.swift \
             || { echo "::error file=Alma/FotoHablaVista.swift::Un solo reloj (un TimelineView) y quieta con «Reducir movimiento»."; exit 1; }
-          if grep -rn '"mapa.json"' Alma Clubs | grep -v '^Alma/FotoHablaAlmacen[.]swift:' | grep .; then
+          if grep -rn '"mapa.json"' Alma Moments Clubs | grep -v '^Alma/FotoHablaAlmacen[.]swift:' | grep .; then
             echo "::error::El mapa vive solo junto a su foto, en FotoHablaAlmacen (se borra con ella)."; exit 1
           fi
           grep -q 'isExcludedFromBackup = true' Alma/FotoHablaAlmacen.swift \
@@ -1989,7 +1989,7 @@ jobs:
           grep -q 'struct WebVista: UIViewControllerRepresentable' Alma/GiroVista.swift || { echo "::error file=Alma/GiroVista.swift::La página va en GiroControlador (WebVista como UIViewControllerRepresentable): así la app sabe antes de que iOS gire."; exit 1; }
           ! grep -q 'struct WebVista: UIViewRepresentable' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::No vuelvas a la caja sin controlador: iOS giraba una foto de la pantalla (el corte y el flash). WebVista vive en Alma/GiroVista.swift."; exit 1; }
           grep -q 'GiroReglas.quien(paginaSabe: sabe, vuelta: vuelta) == .pagina' Alma/GiroVista.swift && grep -q 'UIView.setAnimationsEnabled(false)' Alma/GiroVista.swift && grep -q 'UIView.setAnimationsEnabled(true)' Alma/GiroVista.swift || { echo "::error file=Alma/GiroVista.swift::En las páginas que giran solas iOS no anima el giro (setAnimationsEnabled(false) en viewWillTransition y true al terminar)."; exit 1; }
-          [ "$(grep -l 'setAnimationsEnabled(false)' Alma/*.swift | wc -l)" -eq 1 ] || { echo "::error::Solo GiroControlador apaga las animaciones de iOS (y solo durante el giro)."; exit 1; }
+          [ "$(grep -l 'setAnimationsEnabled(false)' Alma/*.swift Moments/*.swift | wc -l)" -eq 1 ] || { echo "::error::Solo GiroControlador apaga las animaciones de iOS (y solo durante el giro)."; exit 1; }
           grep -q 'GiroReglas.jsAviso(' Alma/GiroVista.swift && grep -q 'GiroReglas.esperaPagina' Alma/GiroVista.swift || { echo "::error file=Alma/GiroVista.swift::Antes del giro se avisa a la página (jsAviso) y la cubierta siempre se va (esperaPagina)."; exit 1; }
           grep -q 'web.underPageBackgroundColor = c' Alma/GiroVista.swift && grep -q 'view.backgroundColor = c ?? ' Alma/GiroVista.swift || { echo "::error file=Alma/GiroVista.swift::El fondo de la vista web es el cielo de la fase (underPageBackgroundColor), nunca lila ni blanco."; exit 1; }
           grep -q 'case "giro":' Alma/Puente.swift && grep -q 'GiroPagina.shared.recibir(d, de: m.webView)' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::El puente recibe { accion: giro } (sabe, cielo, listo)."; exit 1; }
@@ -2102,7 +2102,7 @@ jobs:
       - name: Probar el micrófono de las páginas
         if: env.SUBIR != 'true'
         run: |
-          if grep -nE 'Avisos\.permiso\(origin\)' Alma/*.swift; then
+          if grep -nE 'Avisos\.permiso\(origin\)' Alma/*.swift Moments/*.swift; then
             echo "::error::El permiso del micrófono se decide con el origen y el marco: usa Avisos.permiso(origin, frame) (MicrofonoReglas.decidir)."; exit 1
           fi
           grep -q 'MicrofonoReglas.decidir(arriba: origin.host, marco: frame.securityOrigin.host)' Alma/Navegador.swift \
@@ -2425,12 +2425,12 @@ jobs:
         if: env.SUBIR != 'true'
         run: |
           # La cámara en vivo (rebanada 2) vive solo en Alma/CamaraEnVivo.swift: los demás archivos de la Cámara no abren la cámara.
-          if grep -nE 'AVCaptureSession|AVCaptureDevice|AVCaptureMovieFileOutput' Alma/CamaraReglas.swift Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/ObturadorMoment.swift Alma/MomentoEfectos.swift Alma/MomentoOlaCuadro.swift Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift Alma/GuiasCamara.swift Alma/GuiasCamaraReglas.swift Alma/GuiaToma.swift Alma/GuiaTomaReglas.swift; then
+          if grep -nE 'AVCaptureSession|AVCaptureDevice|AVCaptureMovieFileOutput' Moments/CamaraReglas.swift Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/ObturadorMoment.swift Alma/MomentoEfectos.swift Alma/MomentoOlaCuadro.swift Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift Alma/GuiasCamara.swift Moments/GuiasCamaraReglas.swift Alma/GuiaToma.swift Alma/GuiaTomaReglas.swift; then
             echo "::error::La grabación con cámara de la Cámara de Alma va solo en Alma/CamaraEnVivo.swift (nunca en Alma/CamaraSeguimiento.swift ni en los archivos de la rebanada 1)."; exit 1
           fi
           # Las tomas son privadas: carpeta de la app fuera del respaldo de iCloud y nada por la red.
           grep -q 'isExcludedFromBackup = true' Alma/CamaraRollos.swift || { echo "::error file=Alma/CamaraRollos.swift::Las tomas del rollo no van a la nube: marca la carpeta con isExcludedFromBackup = true."; exit 1; }
-          if grep -nE 'URLSession|URLRequest|https?://' Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/CamaraEnVivo.swift Alma/MomentsReglas.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/MomentoImagenReglas.swift Alma/ObturadorMoment.swift Alma/ObturadorReglas.swift Alma/MomentoEfectos.swift Alma/MomentoEfectosReglas.swift Alma/MomentoOlaCuadro.swift Alma/MomentoOla.metal Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift Alma/GuiasCamara.swift Alma/GuiasCamaraReglas.swift Alma/GuiaToma.swift Alma/GuiaTomaReglas.swift; then
+          if grep -nE 'URLSession|URLRequest|https?://' Alma/CamaraRollos.swift Alma/CamaraVista.swift Alma/CamaraEdicion.swift Alma/CamaraVideo.swift Alma/CamaraVoz.swift Alma/CamaraEnVivo.swift Moments/MomentsReglas.swift Alma/MomentoArmado.swift Alma/MomentoImagen.swift Moments/MomentoImagenReglas.swift Alma/ObturadorMoment.swift Alma/ObturadorReglas.swift Alma/MomentoEfectos.swift Moments/MomentoEfectosReglas.swift Alma/MomentoOlaCuadro.swift Alma/MomentoOla.metal Alma/MomentoSonido.swift Alma/RecopiladoReglas.swift Alma/RecopiladoVista.swift Alma/GuiasCamara.swift Moments/GuiasCamaraReglas.swift Alma/GuiaToma.swift Alma/GuiaTomaReglas.swift; then
             echo "::error::La Cámara de Alma trabaja sin red: nada de sus tomas, su voz ni su video sale del teléfono (solo el video final, cuando Juan lo guarda o lo comparte)."; exit 1
           fi
           # La voz se transcribe en el teléfono; sin eso, no se manda a ningún servidor (subtítulos a mano).
@@ -2446,7 +2446,7 @@ jobs:
           # El audio pasa por SesionAudio y el enlace propio abre la Cámara.
           grep -q 'SesionAudio.tomar(.camara' Alma/CamaraVoz.swift && grep -q 'SesionAudio.soltar(.camara)' Alma/CamaraVoz.swift || { echo "::error file=Alma/CamaraVoz.swift::La voz de la Cámara pide y suelta el audio con SesionAudio (.camara)."; exit 1; }
           grep -q '"camara"' Alma/AlmaApp.swift && grep -q 'CamaraVista()' Alma/ContentView.swift || { echo "::error::alma://camara abre la Cámara (Alma/AlmaApp.swift → Alma/ContentView.swift)."; exit 1; }
-          xcrun swiftc Alma/CamaraReglas.swift Pruebas/Camara/main.swift -o /tmp/camara
+          xcrun swiftc Moments/CamaraReglas.swift Pruebas/Camara/main.swift -o /tmp/camara
           /tmp/camara
 
       # El Look Cine (Juan, 24-dic-2026: «este debería ser el preset por default… la persona no tuviera que hacer ningún
@@ -2459,7 +2459,7 @@ jobs:
             || { echo "::error file=Alma/ReveladoCamara.swift::El color de la Cámara sale de un solo lugar (ReveladoCamara.aplicar): la revisión del Moment y el video usan el mismo, así lo que se ve es lo que se guarda."; exit 1; }
           grep -q 'MomentArmado.exportar(a.sinColor)' Alma/MomentoArmado.swift && grep -q 'MomentArmado.base(moment.url' Alma/MomentoArmado.swift && grep -q 'RollosCamara.shared.neutro(' Alma/MomentoArmado.swift \
             || { echo "::error file=Alma/MomentoArmado.swift::El Moment va al rollo sin color encima (sinColor), con su receta y su grabación base (CamaraReglas.Base): el original no se pierde y se puede seguir editando."; exit 1; }
-          xcrun swiftc -O Alma/CamaraReglas.swift Alma/CineReglas.swift Pruebas/Cine/main.swift -o /tmp/cine
+          xcrun swiftc -O Moments/CamaraReglas.swift Alma/CineReglas.swift Pruebas/Cine/main.swift -o /tmp/cine
           /tmp/cine
 
       # Foto y video como la app del iPhone (Juan, 24-dic-2026: «tiene que salir igual o mejor»). Lógica pura en CapturaReglas.
@@ -2469,7 +2469,7 @@ jobs:
           grep -q 'maxPhotoQualityPrioritization = .quality' Alma/CamaraEnVivo.swift && grep -q 'CapturaReglas.medidaFoto(' Alma/CamaraEnVivo.swift && grep -q 'CapturaReglas.mejorVideo(' Alma/CamaraEnVivo.swift \
             && ! grep -q 'preferredVideoStabilizationMode = .auto' Alma/CamaraEnVivo.swift && grep -q 'prepararVideo(t, formato: dev.activeFormat)' Alma/CamaraEnVivo.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::La foto pide la mejor calidad y el tamaño de CapturaReglas.medidaFoto; el video, el formato de CapturaReglas.mejorVideo; la estabilización se pone al armar la cámara (prepararVideo), nunca al apretar."; exit 1; }
-          xcrun swiftc Alma/CapturaReglas.swift Alma/MomentsReglas.swift Pruebas/Captura/main.swift -o /tmp/captura
+          xcrun swiftc Alma/CapturaReglas.swift Moments/MomentsReglas.swift Pruebas/Captura/main.swift -o /tmp/captura
           /tmp/captura
 
       # Controles profesionales de la Cámara (Juan, 24-dic-2026, registro pjmy1fj8ge494: eligió C · Imagen): en Foto y Video la
@@ -2487,7 +2487,7 @@ jobs:
           grep -q 'abajo: CGFloat(sitioMoments.tomasAbajo)' Alma/CamaraEnVivo.swift && grep -q '.padding(.bottom, abajo)' Alma/ElegirSujeto.swift && grep -q 'CGFloat(sitioMoments.reglaSube)' Alma/CamaraEnVivo.swift \
             && grep -q 'enfocarEn(p, sigue: true)' Alma/CamaraEnVivo.swift && ! grep -q 'focusPointOfInterest = ' Alma/CamaraEnVivo.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::Las tomas y la regla van donde dice ControlesProReglas.sitio, y el enfoque se pide con enfocarEn (LenteManual.enfocar), que respeta lo que está a mano."; exit 1; }
-          xcrun swiftc Alma/CamaraReglas.swift Alma/CapturaReglas.swift Alma/MomentsReglas.swift Alma/ControlesProReglas.swift Pruebas/ControlesPro/main.swift -o /tmp/controlespro
+          xcrun swiftc Moments/CamaraReglas.swift Alma/CapturaReglas.swift Moments/MomentsReglas.swift Alma/ControlesProReglas.swift Pruebas/ControlesPro/main.swift -o /tmp/controlespro
           /tmp/controlespro
 
       # La Cámara de Alma, rebanada 2 «cámara en vivo con Moments» (Juan, 13-dic-2026, banco «Cámara de Alma»): Foto · Video ·
@@ -2505,7 +2505,7 @@ jobs:
           grep -q 'C.json(lista)' Alma/CreadorCamara.swift && grep -q 'CreadorMaterialApp' Alma/PanelAlma.swift \
             || { echo "::error file=Alma/CreadorCamara.swift::Tu material pasa a la página como cuadros JPEG con su segundo (CreadorCamaraReglas.json → CreadorMaterialApp)."; exit 1; }
           if grep -nE 'URLSession|upload|PHPhotoLibrary' Alma/CreadorCamara.swift; then echo "::error file=Alma/CreadorCamara.swift::El Modo creador no sube videos: solo pasa cuadros chicos a la página."; exit 1; fi
-          xcrun swiftc Alma/CreadorCamaraReglas.swift Pruebas/CreadorCamara/main.swift -o /tmp/creador
+          xcrun swiftc Moments/CreadorCamaraReglas.swift Pruebas/CreadorCamara/main.swift -o /tmp/creador
           /tmp/creador
       - name: Probar la cámara en vivo y Moments
         if: env.SUBIR != 'true'
@@ -2555,7 +2555,7 @@ jobs:
           grep -q 'ElegirRolloCamara(abierto: rolloId)' Alma/CamaraEnVivo.swift || { echo "::error file=Alma/CamaraEnVivo.swift::El chip «Rollo nuevo ▾» de la cámara abre Tus rollos para seguir uno anterior."; exit 1; }
           # El permiso de cámara dice que la Cámara de Alma sí graba (y que se queda en el teléfono).
           grep -q 'NSCameraUsageDescription:.*Cámara de Alma.*solo en tu teléfono' project.yml || { echo "::error file=project.yml::NSCameraUsageDescription dice que la Cámara de Alma graba fotos, videos y Moments que se quedan en el teléfono."; exit 1; }
-          xcrun swiftc Alma/MomentsReglas.swift Pruebas/Moments/main.swift -o /tmp/moments
+          xcrun swiftc Moments/MomentsReglas.swift Pruebas/Moments/main.swift -o /tmp/moments
           /tmp/moments
 
       # Moments v3, T4 (Juan, 16-dic-2026: «El momento en que se selecciona el Moment en la línea del tiempo tiene que verse
@@ -2589,7 +2589,7 @@ jobs:
             || { echo "::error file=Alma/MomentoEscoger.swift::El polvo de escoger el Moment es MomentoEfectos en modo quieto (MomentoEfectosReglas.polvoQuieto): quieto bajo el dedo, sin reloj, y gira al soltar."; exit 1; }
           # Solo en la pantalla: lo mágico no toca el video, el armado ni el rollo.
           if grep -nE 'AVAsset|AVPlayer|AVMutable|AVFoundation|VideoComposition|videoComposition|RollosCamara|FileManager|write\(to|URLSession' Alma/MomentoEscoger.swift; then echo "::error file=Alma/MomentoEscoger.swift::Lo mágico de escoger el Moment es solo de la pantalla: este archivo no toca el video, el armado ni el rollo."; exit 1; fi
-          xcrun swiftc Alma/AlmaEnIslaReglas.swift Alma/MomentsReglas.swift Pruebas/MomentoEscoger/main.swift -o /tmp/momento-escoger
+          xcrun swiftc Alma/AlmaEnIslaReglas.swift Moments/MomentsReglas.swift Pruebas/MomentoEscoger/main.swift -o /tmp/momento-escoger
           /tmp/momento-escoger
 
       # Moments v3, T2 (Juan, 16-dic-2026: «El botón de Moments / obturador debe mejorar: sentirse analógico, casi de goma… Si el
@@ -2642,7 +2642,7 @@ jobs:
           # Juan, 18-dic-2026: el Obturador de goma es rojo con textura de látex (ObturadorReglas.Latex), nunca la cara negra.
           grep -q 'ObturadorReglas.Latex' Alma/ObturadorMoment.swift && ! grep -q 'private static let cara = \[Color(red: 0x3B' Alma/ObturadorMoment.swift \
             || { echo "::error file=Alma/ObturadorMoment.swift::El Obturador de goma es rojo látex (ObturadorReglas.Latex; Juan, 18-dic-2026), nunca la cara negra."; exit 1; }
-          xcrun swiftc Alma/MomentsReglas.swift Alma/ObturadorReglas.swift Pruebas/Obturador/main.swift -o /tmp/obturador
+          xcrun swiftc Moments/MomentsReglas.swift Alma/ObturadorReglas.swift Pruebas/Obturador/main.swift -o /tmp/obturador
           /tmp/obturador
 
       # Juan, 16-dic-2026: «el encabezado debe de minimizarse para que se pueda ocultar… como un navigation bar invisible, para que…
@@ -2657,7 +2657,7 @@ jobs:
             && grep -q 'if E.trae(dx: Double(v.translation.width), dy: Double(v.translation.height)) { traerEncabezado() }' Alma/CamaraEnVivo.swift \
             && grep -q 'encabezado.vencio(v)' Alma/CamaraEnVivo.swift && grep -q 'encabezado.esconder()' Alma/CamaraEnVivo.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::En Moments el encabezado flota (encabezadoFlotante), la imagen sube hasta el borde (EncabezadoMomentsReglas.imagenSube), se trae con un toque o deslizando (E.trae) y se esconde solo o al grabar."; exit 1; }
-          xcrun swiftc Alma/MomentsReglas.swift Alma/EncabezadoMomentsReglas.swift Pruebas/EncabezadoMoments/main.swift -o /tmp/encabezado-moments
+          xcrun swiftc Moments/MomentsReglas.swift Moments/EncabezadoMomentsReglas.swift Pruebas/EncabezadoMoments/main.swift -o /tmp/encabezado-moments
           /tmp/encabezado-moments
 
       # Moments v3, T6 (Juan, 16-dic-2026: «qué deberíamos ir a grabar… Alma se va a la Island bar y desde ahí da sus
@@ -2669,7 +2669,7 @@ jobs:
         run: |
           # Nada sale del teléfono y ningún cuadro se guarda: de lo que mira Alma solo quedan números en memoria (como en el
           # seguimiento). Ni red, ni archivos, ni imágenes, ni registros de lo que ve.
-          if grep -nE 'URLSession|URLRequest|https?://|FileManager|write\(to|jpegData|pngData|UIImage|CGImage[^P]|CIImage|CIContext|AVAssetWriter|AVCapture|UserDefaults|CVPixelBufferCreate|print\(|os_log|Logger' Alma/MomentsConsejo.swift Alma/MomentsConsejoReglas.swift; then echo "::error file=Alma/MomentsConsejo.swift::Lo que Alma mira en Moments no sale del teléfono ni se guarda: nada de red, archivos, imágenes ni registros; solo los números de MomentsConsejoReglas.Visto (y la cámara, solo en Alma/CamaraEnVivo.swift)."; exit 1; fi
+          if grep -nE 'URLSession|URLRequest|https?://|FileManager|write\(to|jpegData|pngData|UIImage|CGImage[^P]|CIImage|CIContext|AVAssetWriter|AVCapture|UserDefaults|CVPixelBufferCreate|print\(|os_log|Logger' Alma/MomentsConsejo.swift Moments/MomentsConsejoReglas.swift; then echo "::error file=Alma/MomentsConsejo.swift::Lo que Alma mira en Moments no sale del teléfono ni se guarda: nada de red, archivos, imágenes ni registros; solo los números de MomentsConsejoReglas.Visto (y la cámara, solo en Alma/CamaraEnVivo.swift)."; exit 1; fi
           # Vision corre en el teléfono (qué hay y cuántas personas) y solo cuando toca un consejo, no en cada cuadro (las marcas
           # de la rebanada 2 miran en cada cuadro mirado: «Probar Alma marca lo que ve en Moments»).
           grep -q 'VNClassifyImageRequest()' Alma/MomentsConsejo.swift && grep -q 'VNDetectHumanRectanglesRequest()' Alma/MomentsConsejo.swift && grep -q 'guard R.tocaConsejo(estado, ahora: ahora) else { return }' Alma/MomentsConsejo.swift \
@@ -2688,7 +2688,7 @@ jobs:
             || { echo "::error file=Alma/MomentsConsejo.swift::El consejo de Alma sale en la isla de siempre (AlmaEnIslaVista, forma acompaña) encima de la Cámara (MomentsConsejoIsla), una sola vez."; exit 1; }
           if grep -nE 'RocaAlma\(|RoundedRectangle|Capsule\(' Alma/MomentsConsejo.swift; then echo "::error file=Alma/MomentsConsejo.swift::Una sola roca y una sola isla: MomentsConsejo no dibuja ni roca ni píldora; usa AlmaEnIslaVista."; exit 1; fi
           grep -q 'camara.tipo == .moments && camara.lista && !camara.grabando && moment == nil && !creador' Alma/CamaraEnVivo.swift || { echo "::error file=Alma/CamaraEnVivo.swift::Alma aconseja solo en Moments, con la cámara lista, sin grabar y sin la revisión ni el Modo creador encima (almaMira)."; exit 1; }
-          xcrun swiftc Alma/MomentsConsejoReglas.swift Alma/AlmaEnIslaReglas.swift Pruebas/MomentsConsejo/main.swift -o /tmp/momentsconsejo
+          xcrun swiftc Moments/MomentsConsejoReglas.swift Alma/AlmaEnIslaReglas.swift Pruebas/MomentsConsejo/main.swift -o /tmp/momentsconsejo
           /tmp/momentsconsejo
 
       # Moments te dice qué grabar, rebanada 2 (Juan, 17-dic-2026, «otra versión» en Pruebas: «Solo texto en island bar, pero
@@ -2699,7 +2699,7 @@ jobs:
         if: env.SUBIR != 'true'
         run: |
           # Como el consejo: nada sale del teléfono ni se guarda; de cada cuadro solo quedan cajas (números) en memoria.
-          if grep -nE 'URLSession|URLRequest|https?://|FileManager|write\(to|jpegData|pngData|UIImage|CGImage[^P]|CIImage|CIContext|AVAssetWriter|AVCapture|UserDefaults|CVPixelBufferCreate|print\(|os_log|Logger' Alma/MomentsMarcas.swift Alma/MomentsMarcasReglas.swift; then echo "::error file=Alma/MomentsMarcas.swift::Lo que Alma marca en Moments no sale del teléfono ni se guarda: nada de red, archivos, imágenes ni registros; solo las cajas de MomentsMarcasReglas."; exit 1; fi
+          if grep -nE 'URLSession|URLRequest|https?://|FileManager|write\(to|jpegData|pngData|UIImage|CGImage[^P]|CIImage|CIContext|AVAssetWriter|AVCapture|UserDefaults|CVPixelBufferCreate|print\(|os_log|Logger' Alma/MomentsMarcas.swift Moments/MomentsMarcasReglas.swift; then echo "::error file=Alma/MomentsMarcas.swift::Lo que Alma marca en Moments no sale del teléfono ni se guarda: nada de red, archivos, imágenes ni registros; solo las cajas de MomentsMarcasReglas."; exit 1; fi
           # Las marcas miran los cuadros que ya mira el consejo (nunca una salida de cuadros propia ni mientras se graba) y se
           # borran cuando Alma calla.
           grep -q 'let pintura = marcas.mirar(pb, orientacion: orientacion, angulo: giro, ahora: ahora, etiquetas: ultimas)' Alma/MomentsConsejo.swift \
@@ -2709,7 +2709,7 @@ jobs:
             || { echo "::error file=Alma/MomentsConsejo.swift::Las marcas salen de los cuadros del consejo (MomentsConsejo.mirar → marcas.mirar), se borran cuando Alma calla y se pintan una sola vez encima de la imagen en vivo (MomentsMarcasVista)."; exit 1; }
           # La isla sigue solo con texto (la opción A de Juan): las marcas no dibujan otra roca ni otra isla.
           if grep -nE 'RocaAlma\(|AlmaEnIslaVista\(' Alma/MomentsMarcas.swift; then echo "::error file=Alma/MomentsMarcas.swift::Las marcas no dibujan roca ni isla: el consejo sigue en la isla de siempre, solo texto."; exit 1; fi
-          xcrun swiftc Alma/MomentsConsejoReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/MomentsMarcas/main.swift -o /tmp/momentsmarcas
+          xcrun swiftc Moments/MomentsConsejoReglas.swift Moments/MomentsMarcasReglas.swift Pruebas/MomentsMarcas/main.swift -o /tmp/momentsmarcas
           /tmp/momentsmarcas
 
       # Moments v3, T3 (Juan, 16-dic-2026: un sonido «que simule ese momento que se está quedando parado en el tiempo», «una onda
@@ -2720,14 +2720,14 @@ jobs:
         run: |
           # Nunca en el archivo: son una capa de la vista. MomentoEfectos no toca la cámara, el videoComposition ni archivos, y el
           # armado del Moment (MomentoArmado, MomentoImagen) no los nombra.
-          if grep -nE 'AVCapture|AVAsset|VideoComposition|videoComposition|FileManager|write\(to' Alma/MomentoEfectos.swift Alma/MomentoEfectosReglas.swift Alma/MomentoSonido.swift Alma/MomentoOlaCuadro.swift Alma/MomentoOla.metal; then echo "::error file=Alma/MomentoEfectos.swift::Los efectos al grabar son solo de la pantalla: no tocan la cámara, el videoComposition ni archivos (nunca quedan en el Moment)."; exit 1; fi
-          if grep -nE 'MomentoEfectos|PuntosEfectos|MomentoSonido' Alma/MomentoArmado.swift Alma/MomentoImagen.swift Alma/MomentoImagenReglas.swift; then echo "::error file=Alma/MomentoArmado.swift::El Moment se arma sin los efectos al grabar (la onda, el polvo y el sonido son solo de la pantalla)."; exit 1; fi
+          if grep -nE 'AVCapture|AVAsset|VideoComposition|videoComposition|FileManager|write\(to' Alma/MomentoEfectos.swift Moments/MomentoEfectosReglas.swift Alma/MomentoSonido.swift Alma/MomentoOlaCuadro.swift Alma/MomentoOla.metal; then echo "::error file=Alma/MomentoEfectos.swift::Los efectos al grabar son solo de la pantalla: no tocan la cámara, el videoComposition ni archivos (nunca quedan en el Moment)."; exit 1; fi
+          if grep -nE 'MomentoEfectos|PuntosEfectos|MomentoSonido' Alma/MomentoArmado.swift Alma/MomentoImagen.swift Moments/MomentoImagenReglas.swift; then echo "::error file=Alma/MomentoArmado.swift::El Moment se arma sin los efectos al grabar (la onda, el polvo y el sonido son solo de la pantalla)."; exit 1; fi
           # La capa va encima de toda la Cámara, con el centro del obturador y la imagen; el sonido va solo por MomentoSonido.
           grep -q '.overlayPreferenceValue(PuntosEfectos.self)' Alma/CamaraEnVivo.swift && grep -q 'MomentoEfectos(desde: d, soltado: efectosSoltado' Alma/CamaraEnVivo.swift \
             && grep -q 'PuntosEfectos.Valor(obturador: $0)' Alma/CamaraEnVivo.swift && grep -q 'PuntosEfectos.Valor(imagen: $0)' Alma/CamaraEnVivo.swift \
             && grep -q 'MomentoSonido.shared.empezar()' Alma/CamaraEnVivo.swift && grep -q 'MomentoSonido.shared.terminar(corto: corto)' Alma/CamaraEnVivo.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::Mientras se graba un Moment la capa MomentoEfectos va encima de la Cámara (la onda sale del obturador y el polvo se centra en la imagen: PuntosEfectos) y suena MomentoSonido."; exit 1; }
-          if grep -nE 'AVAudioEngine|AVAudioPlayerNode|AVAudioSession' Alma/CamaraEnVivo.swift Alma/MomentoEfectos.swift Alma/MomentoEfectosReglas.swift; then echo "::error::El sonido del Moment va solo en Alma/MomentoSonido.swift (la cámara en vivo no toca el audio)."; exit 1; fi
+          if grep -nE 'AVAudioEngine|AVAudioPlayerNode|AVAudioSession' Alma/CamaraEnVivo.swift Alma/MomentoEfectos.swift Moments/MomentoEfectosReglas.swift; then echo "::error::El sonido del Moment va solo en Alma/MomentoSonido.swift (la cámara en vivo no toca el audio)."; exit 1; fi
           # La música nunca se corta: se mezcla por SesionAudio (.moment), sin bajar ni pausar a nadie, y suelta avisando a las otras apps.
           grep -q 'SesionAudio.poner(.moment, .ambient, opciones: \[.mixWithOthers\])' Alma/MomentoSonido.swift && grep -q 'categoryOptions.contains(.mixWithOthers)' Alma/MomentoSonido.swift && grep -q 'SesionAudio.soltar(.moment)' Alma/MomentoSonido.swift \
             || { echo "::error file=Alma/MomentoSonido.swift::El sonido del Moment pide la sesión que se mezcla (SesionAudio.poner(.moment, .ambient, [.mixWithOthers])), no suena si no quedó mezclándose y suelta con SesionAudio.soltar(.moment)."; exit 1; }
@@ -2748,7 +2748,7 @@ jobs:
           if grep -nE 'golpe = 0|cruza = |periodo = |caida = ' Alma/MomentoOla.metal; then echo "::error file=Alma/MomentoOla.metal::Los números de la ola llegan de MomentoEfectosReglas.Ola.tokens (una sola fuente)."; exit 1; fi
           # El golpe en la mano cae con el golpe grave del sonido y la onda.
           grep -q 'relativeTime: MomentoEfectosReglas.golpe' Alma/ObturadorMoment.swift || { echo "::error file=Alma/ObturadorMoment.swift::El golpe en la mano cae con el golpe grave del sonido (MomentoEfectosReglas.golpe)."; exit 1; }
-          xcrun swiftc Alma/MomentoEfectosReglas.swift Pruebas/MomentoEfectos/main.swift -o /tmp/momento-efectos
+          xcrun swiftc Moments/MomentoEfectosReglas.swift Pruebas/MomentoEfectos/main.swift -o /tmp/momento-efectos
           /tmp/momento-efectos
 
       # Moments v3, T1 (Juan, 16-dic-2026: «Debemos corregir el flickering del slomotion»): a 240 cuadros las bombillas laten
@@ -2762,7 +2762,7 @@ jobs:
           grep -q 'GuiasCamaraVista(guias: guias' Alma/CamaraEnVivo.swift && grep -q '@AppStorage(GuiasCamaraReglas.clave)' Alma/CamaraEnVivo.swift \
             && grep -q '.allowsHitTesting(false)' Alma/GuiasCamara.swift && grep -q 'stopDeviceMotionUpdates()' Alma/GuiasCamara.swift \
             || { echo "::error file=Alma/GuiasCamara.swift::Las Guías de cámara se dibujan encima del visor sin recibir toques, se guardan con GuiasCamaraReglas.clave y el nivel apaga el giroscopio al irse."; exit 1; }
-          xcrun swiftc Alma/GuiasCamaraReglas.swift Pruebas/GuiasCamara/main.swift -o /tmp/guias
+          xcrun swiftc Moments/GuiasCamaraReglas.swift Pruebas/GuiasCamara/main.swift -o /tmp/guias
           /tmp/guias
 
       - name: Probar la guía de la toma
@@ -2777,7 +2777,7 @@ jobs:
             && grep -q 'T.deSujeto(' Alma/GuiaToma.swift \
             || { echo "::error file=Alma/GuiaToma.swift::Una sola GuiaTomaVista. La Guía de la toma se busca en MedidorCuadros (GuiaTomaReglas.analizar en MedidorCuadros, Alma/CamaraEnVivo.swift), suma el sujeto con T.deSujeto (las cajas de MomentsMarcas) en GuiaTomaVivo, se dibuja encima del visor con GuiaTomaVista y no recibe toques (.allowsHitTesting(false))."; exit 1; }
           # Con -O, como la app: la prueba también mide el tiempo de una lectura (4 por segundo, en colaToma).
-          xcrun swiftc -O Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/GuiasCamaraReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma
+          xcrun swiftc -O Alma/GuiaTomaReglas.swift Moments/MomentsConsejoReglas.swift Moments/MomentoImagenReglas.swift Moments/MomentsReglas.swift Moments/GuiasCamaraReglas.swift Moments/MomentsMarcasReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma
           /tmp/toma
 
       - name: Probar la guía de movimiento
@@ -2794,7 +2794,7 @@ jobs:
           if grep -nE 'CVPixelBuffer|CMSampleBuffer|AVCapture|import (Vision|AVFoundation|CoreImage)|URLSession|FileManager|UserDefaults' Alma/GuiaMovimiento.swift Alma/GuiaMovimientoReglas.swift; then
             echo "::error file=Alma/GuiaMovimiento.swift::La Guía de movimiento usa solo el giroscopio: nada de cuadros de video (a 240 por segundo se perderían), red ni archivos."; exit 1
           fi
-          xcrun swiftc Alma/GuiaMovimientoReglas.swift Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/GuiaMovimiento/main.swift -o /tmp/movimiento
+          xcrun swiftc Alma/GuiaMovimientoReglas.swift Alma/GuiaTomaReglas.swift Moments/MomentsConsejoReglas.swift Moments/MomentoImagenReglas.swift Moments/MomentsReglas.swift Moments/MomentsMarcasReglas.swift Pruebas/GuiaMovimiento/main.swift -o /tmp/movimiento
           /tmp/movimiento
 
       # Elegir qué se graba (Juan, 24-dic-2026: «¿qué es lo que quiero grabar? Esto… y entonces ahí sí empezamos a guiarlo con las
@@ -2813,7 +2813,7 @@ jobs:
           grep -q '.modifier(TocarParaElegir(sujeto: camara.consejo.marcas.sujeto, puesto: almaMira))' Alma/CamaraEnVivo.swift && grep -q 'enfocar?(nil)' Alma/ElegirSujeto.swift \
             && grep -q 'camara.consejo.marcas.sujeto.soltar()' Alma/CamaraEnVivo.swift \
             || { echo "::error file=Alma/ElegirSujeto.swift::Un toque en la imagen elige qué se graba solo en Moments y sin grabar (TocarParaElegir), y al soltarlo o irse el enfoque vuelve a automático."; exit 1; }
-          xcrun swiftc Alma/ElegirSujetoReglas.swift Alma/GuiaMovimientoReglas.swift Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/ElegirSujeto/main.swift -o /tmp/sujeto
+          xcrun swiftc Alma/ElegirSujetoReglas.swift Alma/GuiaMovimientoReglas.swift Alma/GuiaTomaReglas.swift Moments/MomentsConsejoReglas.swift Moments/MomentoImagenReglas.swift Moments/MomentsReglas.swift Moments/MomentsMarcasReglas.swift Pruebas/ElegirSujeto/main.swift -o /tmp/sujeto
           /tmp/sujeto
 
       - name: Probar la imagen del Moment
@@ -2847,7 +2847,7 @@ jobs:
           grep -q 'tiempos: luces?.tiempos' Alma/MomentoArmado.swift && grep -q 'M.fpsParejo(archivo:' Alma/MomentoArmado.swift && grep -q 'CMTimeScale(M.escalaTiempo)' Alma/MomentoArmado.swift \
             && grep -q 'sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid' Alma/MomentoImagen.swift && grep -q 'M.minimoGrabado(fps: fpsGrabando)' Alma/CamaraEnVivo.swift \
             || { echo "::error file=Alma/MomentoArmado.swift::La cámara lenta: el plan usa los tiempos de los cuadros (MomentsReglas.alinear), los cuadros por segundo de la cámara (fpsParejo), marcas de escalaTiempo y 30 cuadros fijos; al soltar, la cámara completa minimoGrabado."; exit 1; }
-          xcrun swiftc Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Pruebas/MomentoImagen/main.swift -o /tmp/momentoimagen
+          xcrun swiftc Moments/MomentoImagenReglas.swift Moments/MomentsReglas.swift Pruebas/MomentoImagen/main.swift -o /tmp/momentoimagen
           /tmp/momentoimagen
 
       # La Cámara se cerraba al girar el teléfono con la cámara abierta (Juan, 14-dic-2026): cada cambio de acomodo hacía otra
@@ -2862,7 +2862,7 @@ jobs:
           # El coordinador de giro solo se rehace si falta o cambia el lente; los ángulos pasan por CamaraGiroReglas.angulo.
           [ "$(grep -c 'RotationCoordinator(device:' Alma/CamaraEnVivo.swift)" = "1" ] && grep -q 'G.rehacerGiro(lenteAntes:' Alma/CamaraEnVivo.swift && grep -q 'G.angulo(a)' Alma/CamaraEnVivo.swift \
             || { echo "::error file=Alma/CamaraEnVivo.swift::El coordinador de giro se arma en un solo lugar y solo si falta o cambió el lente (CamaraGiroReglas.rehacerGiro)."; exit 1; }
-          xcrun swiftc Alma/CamaraGiroReglas.swift Pruebas/CamaraGiro/main.swift -o /tmp/camaragiro
+          xcrun swiftc Moments/CamaraGiroReglas.swift Pruebas/CamaraGiro/main.swift -o /tmp/camaragiro
           /tmp/camaragiro
 
       # Moments v3, T8 (Juan, 16-dic-2026: «Presión fuerte en ese botón abre Moments; swipe para arriba presionando el botón
@@ -2895,7 +2895,7 @@ jobs:
             && grep -q '!grabando && !morph.sordo' Alma/ObturadorMoment.swift \
             || { echo "::error file=Alma/ObturadorMoment.swift::Durante el Morph el obturador de verdad avisa dónde está (morph.avisa) y espera escondido y sordo (morph.oculto, morph.sordo): no graba solo."; exit 1; }
           if awk '/^private struct MorphCamaraCapa/,/^}/' Alma/CamaraVista.swift | grep -nE 'apretar: \{[^}]*[A-Za-z]'; then echo "::error file=Alma/CamaraVista.swift::El círculo del Morph no graba: su copia del obturador no hace nada al apretar."; exit 1; fi
-          xcrun swiftc Alma/MorphCamaraReglas.swift Pruebas/MorphCamara/main.swift -o /tmp/morph-camara
+          xcrun swiftc Moments/MorphCamaraReglas.swift Pruebas/MorphCamara/main.swift -o /tmp/morph-camara
           /tmp/morph-camara
 
       # Moments, R1 (Juan, 16-dic-2026: «la persona puede hacer un recopilado y hacer una edición escogiendo varios moments»):
@@ -2919,9 +2919,9 @@ jobs:
           if grep -nE 'removeItem|borrarToma|borrar\(' Alma/RecopiladoVista.swift Alma/RecopiladoReglas.swift; then
             echo "::error file=Alma/RecopiladoVista.swift::El Recopilado no borra nada."; exit 1
           fi
-          grep -q 'recopilado = try c.decodeIfPresent(Bool.self, forKey: .recopilado)' Alma/CamaraReglas.swift \
-            || { echo "::error file=Alma/CamaraReglas.swift::Rollo.recopilado se lee con decodeIfPresent: un rollo de antes abre igual."; exit 1; }
-          xcrun swiftc Alma/CamaraReglas.swift Alma/RecopiladoReglas.swift Pruebas/Recopilado/main.swift -o /tmp/recopilado
+          grep -q 'recopilado = try c.decodeIfPresent(Bool.self, forKey: .recopilado)' Moments/CamaraReglas.swift \
+            || { echo "::error file=Moments/CamaraReglas.swift::Rollo.recopilado se lee con decodeIfPresent: un rollo de antes abre igual."; exit 1; }
+          xcrun swiftc Moments/CamaraReglas.swift Alma/RecopiladoReglas.swift Pruebas/Recopilado/main.swift -o /tmp/recopilado
           /tmp/recopilado
 
       # El ícono de Alma (Juan, 16-dic-2026: «el botón roca, el oficial… y su destello a las 2 p.m.»; 17-dic-2026, en la
@@ -2977,7 +2977,7 @@ jobs:
             || { echo "::error file=Alma/XboxVista.swift::El user script se baja solo de XboxReglas.fuente (su fuente oficial), una sola vez."; exit 1; }
           grep -q 'script = XboxReglas.envolver(' Alma/XboxVista.swift \
             || { echo "::error file=Alma/XboxVista.swift::El script entra a la página envuelto en sus @match (XboxReglas.envolver): nunca corre en otra página."; exit 1; }
-          if grep -rn 'better-xcloud' Alma/ Pruebas/ | grep -v '^Alma/XboxReglas.swift:' | grep -v '^Alma/XboxVista.swift:' | grep -q .; then
+          if grep -rn 'better-xcloud' Alma/ Moments Pruebas/ | grep -v '^Alma/XboxReglas.swift:' | grep -v '^Alma/XboxVista.swift:' | grep -q .; then
             echo "::error::El script de Better xCloud no se copia al repo: se baja de su fuente oficial (XboxReglas.fuente)."; exit 1
           fi
           xcrun swiftc Alma/XboxReglas.swift Pruebas/Xbox/main.swift -o /tmp/xbox && /tmp/xbox

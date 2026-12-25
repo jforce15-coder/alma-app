@@ -3,7 +3,7 @@
 name: Abre la app
 on:
   pull_request:
-    paths: ['Alma/**', 'Clubs/**', 'IslaAlma/**', 'project.yml', '.github/abre-la-app.sh', '.github/workflows/abre-la-app.yml']
+    paths: ['Alma/**', 'Clubs/**', 'Moments/**', 'IslaAlma/**', 'project.yml', '.github/abre-la-app.sh', '.github/workflows/abre-la-app.yml']
   workflow_dispatch:
 permissions:
   contents: read
