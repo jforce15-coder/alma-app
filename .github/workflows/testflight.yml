@@ -45,6 +45,9 @@ jobs:
     timeout-minutes: 60
     env:
       SUBIR: ${{ github.event_name != 'pull_request' }}
+      # Las 3 compilaciones sin firmar del PR (la app, Jam Studio y Find by ALMA); ver «Compilar sin firmar (PR)».
+      # Sin optimizar, Xcode agrega un «.debug.dylib» (para las vistas previas): ENABLE_DEBUG_DYLIB=NO deja la app como la de siempre.
+      PR_RAPIDO: SWIFT_OPTIMIZATION_LEVEL=-Onone SWIFT_COMPILATION_MODE=singlefile ENABLE_DEBUG_DYLIB=NO
     steps:
       - uses: actions/checkout@v4
 
@@ -96,6 +99,23 @@ jobs:
           2d3f32311f9b692b964da3c90e830258d3e78e013cb0c992dbfb15cd5a1a71b0 tokens.txt
           SUMAS
           ls -l Modelos/Calle
+
+      # Compilaciones más rápidas (25-dic-2026): los pasos «Probar …» compilaban uno tras otro (17 de 53 minutos). Aquí se
+      # compilan todas a la vez con los núcleos de la Mac (.github/pruebas-linux.py --mac) y el atajo de xcrun le da a cada
+      # paso su binario si sus fuentes no cambiaron; si no, el paso compila como siempre. Cada paso corre su prueba igual.
+      # El atajo solo toma «xcrun swiftc <fuentes> -o /tmp/…»: todo lo demás pasa al xcrun de siempre.
+      - name: Compilar las pruebas a la vez
+        if: env.SUBIR != 'true'
+        run: |
+          set -euo pipefail
+          A="$RUNNER_TEMP/atajo-xcrun"
+          mkdir -p "$A"
+          printf '%s\n' '#!/bin/bash' \
+            "[ \"\$1\" = swiftc ] && python3 -I '$GITHUB_WORKSPACE/.github/pruebas-linux.py' --ya \"\${@:2}\" && exit 0" \
+            'exec /usr/bin/xcrun "$@"' > "$A/xcrun"
+          chmod +x "$A/xcrun"
+          time python3 -I .github/pruebas-linux.py --mac
+          echo "$A" >> "$GITHUB_PATH"
 
       # El vínculo de la llamada con el Hub: 3 intentos solo si el Hub no contestó (Hub #1485).
       - name: Probar el vínculo de la llamada
@@ -3134,8 +3154,7 @@ jobs:
 
       - name: Generar el proyecto (XcodeGen)
         run: |
-          brew install xcodegen
-          xcodegen generate
+          bash .github/xcodegen.sh
           # El ícono de Alma es un archivo de Icon Composer: XcodeGen lo reconoce desde la 2.45.1 (wrapper.icon, a Recursos).
           grep -q 'AlmaRoca.icon in Resources' Alma.xcodeproj/project.pbxproj || { echo "::error file=project.yml::XcodeGen no puso Alma/AlmaRoca.icon en los recursos de Alma (hace falta XcodeGen 2.45.1 o más nuevo)."; exit 1; }
 
@@ -3159,13 +3178,16 @@ jobs:
           done
           echo "Alma va como navegador por defecto (http y https y el permiso com.apple.developer.web-browser)." | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # En un PR solo se revisa que todo compile (25-dic-2026, «Compilaciones más rápidas»): sin optimizar y archivo por
+      # archivo en los núcleos de la Mac, la mitad del tiempo o menos. Lo que sube a TestFlight (al unir) se compila
+      # optimizado como siempre, con Xcode 27. Si alguna vez una falla solo aparece optimizada, quita PR_RAPIDO.
       - name: Compilar sin firmar (PR)
         if: env.SUBIR != 'true'
         run: |
           set -o pipefail
           # Si falla, se muestran primero los errores del compilador (con tail solo se veía el final del registro).
           xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO $PR_RAPIDO build > build.log 2>&1 \
             || { grep -E "error:" -A3 build.log | head -80; tail -20 build.log; exit 1; }
           tail -20 build.log
           # El modelo del Modo calle tiene que ir dentro de la app (carpeta «Calle»): sin él, el detector de «Alma» no carga.
@@ -3272,7 +3294,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project Alma.xcodeproj -scheme JamStudio -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build > build-jam.log 2>&1 \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO $PR_RAPIDO build > build-jam.log 2>&1 \
             || { grep -E "error:" -A3 build-jam.log | head -80; tail -20 build-jam.log; exit 1; }
           tail -5 build-jam.log
           JAM=build/dd/Build/Products/Release-iphoneos/JamStudio.app
@@ -3302,7 +3324,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project Alma.xcodeproj -scheme FindByAlma -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build > build-find.log 2>&1 \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO $PR_RAPIDO build > build-find.log 2>&1 \
             || { grep -E "error:" -A3 build-find.log | head -80; tail -20 build-find.log; exit 1; }
           tail -5 build-find.log
           FIND=build/dd/Build/Products/Release-iphoneos/FindByAlma.app

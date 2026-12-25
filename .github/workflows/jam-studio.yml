@@ -45,8 +45,7 @@ jobs:
 
       - name: Generar el proyecto (XcodeGen)
         run: |
-          brew install xcodegen
-          xcodegen generate
+          bash .github/xcodegen.sh
 
       - name: Llave de App Store Connect
         env:

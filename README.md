@@ -28,4 +28,4 @@ Cada módulo vive dentro de Alma y también es una app aparte (Hub: Decisión 06
 - Cada PR la compila sin firmar (`testflight.yml`: «Probar Jam Studio» y «Compilar Jam Studio sin firmar»).
 - Sube a TestFlight con su propio robot (`.github/workflows/jam-studio.yml`), **apagado** hasta que exista su ficha en App Store Connect: se enciende con la variable del repo `JAM_STUDIO_TESTFLIGHT` = `si`. Alma nunca espera ni falla por Jam Studio.
 
-El proyecto de Xcode se genera con [XcodeGen](https://github.com/yonaskolb/XcodeGen) desde `project.yml`.
+El proyecto de Xcode se genera con [XcodeGen](https://github.com/yonaskolb/XcodeGen) desde `project.yml`. Los robots lo bajan ya compilado y con su suma de comprobación (`.github/xcodegen.sh`).
