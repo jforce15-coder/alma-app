@@ -1,7 +1,7 @@
 // Pruebas del Look Cine (Alma/CineReglas.swift; Juan, 24-dic-2026: «este debería ser el preset por default… adaptarnos a la
 // luz… la persona no tuviera que hacer ningún setting»): el color antes y después contra lo medido en el video que mandó, la
 // piel casi intacta, la adaptación a la noche y a la luz de casa, sin saltos ni colores fuera de rango, y el retoque a mano.
-//   swiftc Alma/CamaraReglas.swift Alma/CineReglas.swift Pruebas/Cine/main.swift -o /tmp/cine && /tmp/cine
+//   swiftc Moments/CamaraReglas.swift Alma/CineReglas.swift Pruebas/Cine/main.swift -o /tmp/cine && /tmp/cine
 import Foundation
 
 var fallos = 0

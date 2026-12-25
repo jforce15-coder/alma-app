@@ -1,7 +1,7 @@
-// Pruebas del Morph de la Cámara (Alma/MorphCamaraReglas.swift; Moments v3, T8, Juan 16-dic-2026): lo que manda la página al
+// Pruebas del Morph de la Cámara (Moments/MorphCamaraReglas.swift; Moments v3, T8, Juan 16-dic-2026): lo que manda la página al
 // mantener la Cámara de la Barra del inicio (y lo que no se le cree), el viaje A · «Crece y sube» que Juan eligió en el banco
 // (el botón del menú se convierte en el Obturador de goma), que se puede interrumpir, y el fundido con «Reducir movimiento».
-//   swiftc Alma/MorphCamaraReglas.swift Pruebas/MorphCamara/main.swift -o /tmp/morph-camara && /tmp/morph-camara
+//   swiftc Moments/MorphCamaraReglas.swift Pruebas/MorphCamara/main.swift -o /tmp/morph-camara && /tmp/morph-camara
 // Las corre el robot en cada PR (testflight.yml, «Probar el Morph de la Cámara»).
 import Foundation
 

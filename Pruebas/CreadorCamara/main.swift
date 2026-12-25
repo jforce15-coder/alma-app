@@ -1,6 +1,6 @@
-// Pruebas del Modo creador de la Cámara (Alma/CreadorCamaraReglas.swift; Juan, 14-dic-2026): el cuarto tipo «Creador», la
+// Pruebas del Modo creador de la Cámara (Moments/CreadorCamaraReglas.swift; Juan, 14-dic-2026): el cuarto tipo «Creador», la
 // página que abre, los segundos de los cuadros clave (los mismos que la página) y lo que la app le pasa (solo JPEG, con tope).
-//   swiftc Alma/CreadorCamaraReglas.swift Pruebas/CreadorCamara/main.swift -o /tmp/creador && /tmp/creador
+//   swiftc Moments/CreadorCamaraReglas.swift Pruebas/CreadorCamara/main.swift -o /tmp/creador && /tmp/creador
 // Las corre el robot en cada PR (testflight.yml, «Probar el Modo creador de la Cámara»).
 import Foundation
 

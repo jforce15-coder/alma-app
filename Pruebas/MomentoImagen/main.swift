@@ -1,10 +1,10 @@
-// Pruebas de la imagen del Moment sin parpadeo (Alma/MomentoImagenReglas.swift; Moments v3, T1; Juan, 16-dic-2026: «Debemos
+// Pruebas de la imagen del Moment sin parpadeo (Moments/MomentoImagenReglas.swift; Moments v3, T1; Juan, 16-dic-2026: «Debemos
 // corregir el flickering del slomotion»): la luz que late con la red eléctrica (100 y 120 veces por segundo) grabada a 240
 // cuadros queda pareja, la luz pareja no se toca y un cambio de luz de verdad no se aplana. Y la imagen propia (T7; Juan,
 // 16-dic-2026: «nuestro propio picture enhancement para zoom… luz Fuji… de noche adaptarse inmediatamente»): con poca luz
 // baja a 120 y a 60 cuadros (y vuelve), la nitidez sube con el zoom, los vecinos quitan ruido sin fantasmas, la curva es
 // cálida y suave, y el giro de la toma se respeta.
-//   swiftc Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Pruebas/MomentoImagen/main.swift -o /tmp/momentoimagen && /tmp/momentoimagen
+//   swiftc Moments/MomentoImagenReglas.swift Moments/MomentsReglas.swift Pruebas/MomentoImagen/main.swift -o /tmp/momentoimagen && /tmp/momentoimagen
 // Las corre el robot en cada PR (testflight.yml, «Probar la imagen del Moment»).
 import Foundation
 

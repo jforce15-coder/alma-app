@@ -1,7 +1,7 @@
 // Pruebas de la Guía de la toma (Alma/GuiaTomaReglas.swift; Juan, 18-dic-2026: eligió B · Guía con flecha): lo que Alma
 // encuentra (simetría, reflejo, capas y, de las referencias de composición, marco, líneas guía, tercios y primer plano), la
 // meta, la flecha, el giro de la rejilla, lo visible, la calma y lo que se guarda.
-//   swiftc -O Alma/GuiaTomaReglas.swift Alma/MomentsConsejoReglas.swift Alma/MomentoImagenReglas.swift Alma/MomentsReglas.swift Alma/GuiasCamaraReglas.swift Alma/MomentsMarcasReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma && /tmp/toma
+//   swiftc -O Alma/GuiaTomaReglas.swift Moments/MomentsConsejoReglas.swift Moments/MomentoImagenReglas.swift Moments/MomentsReglas.swift Moments/GuiasCamaraReglas.swift Moments/MomentsMarcasReglas.swift Pruebas/GuiaToma/main.swift -o /tmp/toma && /tmp/toma
 // Las corre el robot en cada PR (testflight.yml, «Probar la guía de la toma»).
 import Foundation
 

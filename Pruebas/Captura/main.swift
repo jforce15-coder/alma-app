@@ -1,7 +1,7 @@
 // Pruebas de lo que se le pide a la cámara (Alma/CapturaReglas.swift; Juan, 24-dic-2026: «igual o mejor que las fotos tomadas
 // con un iPhone normal»): el tamaño de la foto, el formato de video y la estabilización, en iPhones de distintos años.
 // Las listas son de ejemplo, con la forma de las que da iOS; la de verdad la da cada teléfono.
-//   swiftc Alma/CapturaReglas.swift Alma/MomentsReglas.swift Pruebas/Captura/main.swift -o /tmp/captura && /tmp/captura
+//   swiftc Alma/CapturaReglas.swift Moments/MomentsReglas.swift Pruebas/Captura/main.swift -o /tmp/captura && /tmp/captura
 import Foundation
 
 var fallos = 0

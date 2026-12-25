@@ -1,6 +1,6 @@
 // Pruebas del Recopilado (Moments, R1; Alma/RecopiladoReglas.swift; Juan, 16-dic-2026): solo Moments, el más nuevo primero, el
 // orden en que se tocan, quitar renumera, mínimo y máximo, el nombre y el rollo que se arma (sin tocar los de origen).
-//   swiftc Alma/CamaraReglas.swift Alma/RecopiladoReglas.swift Pruebas/Recopilado/main.swift -o /tmp/recopilado && /tmp/recopilado
+//   swiftc Moments/CamaraReglas.swift Alma/RecopiladoReglas.swift Pruebas/Recopilado/main.swift -o /tmp/recopilado && /tmp/recopilado
 // Las corre el robot en cada PR (testflight.yml, «Probar el Recopilado»). Datos inventados.
 import Foundation
 

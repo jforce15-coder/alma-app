@@ -34,6 +34,17 @@
       "compila_en": "Probar Clubs"
     },
     {
+      "nombre": "Moments",
+      "carpeta": "Moments",
+      "prefijo": "Moments",
+      "dentro_de_alma": true,
+      "app_aparte": null,
+      "_rebanadas": "Rebanada 1 (25-dic-2026): la lógica pura de la Cámara y Moments (las 11 reglas, solo Foundation). Siguen las vistas (CamaraVista, CamaraEnVivo, los rollos, el obturador y los efectos), que piden lo de Alma por una Ventanilla, como Clubs; al final, su app aparte. Plan: specs/2026-12-25-moments-modulo/.",
+      "nucleo": [],
+      "ventanilla_de_prueba": null,
+      "compila_en": null
+    },
+    {
       "nombre": "Jam Studio",
       "carpeta": "JamStudio",
       "prefijo": "Jam",
@@ -69,7 +80,14 @@
       "compila_en": null
     }
   ],
-  "_sin_carpeta_todavia": "Módulos de la Decisión 065 que todavía no tienen carpeta ni app aparte: Moments vive hoy dentro de Alma/ (la Cámara) y se muda cuando se toque; Body Skills aún no existe; Cocina y Finanzas son páginas del Hub y serían Cáscaras.",
-  "sin_carpeta_todavia": ["Moments", "Body Skills", "Finanzas", "Cocina"],
-  "apps_de_alma": ["Alma", "AlmaClip"]
+  "_sin_carpeta_todavia": "Módulos de la Decisión 065 que todavía no tienen carpeta ni app aparte: Body Skills aún no existe; Cocina y Finanzas son páginas del Hub y serían Cáscaras. Moments ya tiene su carpeta (rebanada 1); sus vistas siguen dentro de Alma/ hasta su rebanada.",
+  "sin_carpeta_todavia": [
+    "Body Skills",
+    "Finanzas",
+    "Cocina"
+  ],
+  "apps_de_alma": [
+    "Alma",
+    "AlmaClip"
+  ]
 }

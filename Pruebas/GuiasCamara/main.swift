@@ -1,6 +1,6 @@
-// Pruebas de las Guías de cámara (Alma/GuiasCamaraReglas.swift; Juan, 18-dic-2026: «Permite poner grid en pantalla y algunos
+// Pruebas de las Guías de cámara (Moments/GuiasCamaraReglas.swift; Juan, 18-dic-2026: «Permite poner grid en pantalla y algunos
 // indicadores de cámaras profesionales»): la cuadrícula, el nivel, los datos, el histograma y lo que se guarda.
-//   swiftc Alma/GuiasCamaraReglas.swift Pruebas/GuiasCamara/main.swift -o /tmp/guias && /tmp/guias
+//   swiftc Moments/GuiasCamaraReglas.swift Pruebas/GuiasCamara/main.swift -o /tmp/guias && /tmp/guias
 // Las corre el robot en cada PR (testflight.yml, «Probar las guías de la cámara»).
 import Foundation
 

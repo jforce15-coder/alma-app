@@ -1,5 +1,5 @@
 // Pruebas de los controles profesionales de la Cámara (Alma/ControlesProReglas.swift; Juan, 24-dic-2026, opción C · Imagen).
-//   swiftc Alma/CamaraReglas.swift Alma/CapturaReglas.swift Alma/MomentsReglas.swift Alma/ControlesProReglas.swift Pruebas/ControlesPro/main.swift -o /tmp/controlespro && /tmp/controlespro
+//   swiftc Moments/CamaraReglas.swift Alma/CapturaReglas.swift Moments/MomentsReglas.swift Alma/ControlesProReglas.swift Pruebas/ControlesPro/main.swift -o /tmp/controlespro && /tmp/controlespro
 import Foundation
 
 var fallos = 0
