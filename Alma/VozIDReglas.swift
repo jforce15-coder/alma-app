@@ -42,7 +42,54 @@ enum VozIDReglas {
         var version: Int
     }
 
-    enum Veredicto: String { case tuya, dudosa, otra, poca, sinHuella = "sin_huella" }
+    enum Veredicto: String { case tuya, dudosa, otra, poca, cortada, sinHuella = "sin_huella" }
+
+    // MARK: - Frases que se oyeron cortadas (Juan, 24-dic-2026)
+
+    /// Qué es un trozo del micrófono: tu voz con Alma callada (`limpia`), alguien hablando mientras suena Alma (`encima`), el
+    /// ratito del eco justo después (`cola`) o nada que cuente (silencio, el saludo).
+    enum Sonido { case limpia, encima, cola, nada }
+
+    /// Desde cuántos segundos encima de Alma la frase se da por cortada (menos es un ruido o un «ajá»).
+    static let encimaMin: Double = 0.35
+    /// Hasta cuántos segundos encima vale lo que sigue: interrumpir a Alma y seguir hablando es normal. Con más, se repite.
+    static let encimaMax: Double = 1.5
+    /// Desde cuántos segundos lo dicho es largo: Alma no pide todo otra vez, solo la última parte.
+    static let largoMin: Double = 12
+    /// Callado este rato, lo que venga es otra frase.
+    static let cierre: Double = 3
+
+    /// Lleva la cuenta de lo que se dijo encima de Alma en la frase de ahora.
+    struct Encima {
+        private(set) var segundos: Double = 0   // con voz, encima de Alma
+        private(set) var dicho: Double = 0      // con voz, toda la frase
+        private var callado: Double = 0
+        private var avisos = 0
+        var largo: Bool { dicho >= VozIDReglas.largoMin }
+
+        /// Suma un trozo. true: hay que avisarle al Hub que se oyó cortado (al notarlo y otra vez si resulta largo).
+        mutating func sumar(_ s: Sonido, voz: Bool, _ dt: Double) -> Bool {
+            guard voz, s != .nada else {
+                callado += dt
+                if callado >= VozIDReglas.cierre { self = Encima() }
+                return false
+            }
+            callado = 0; dicho += dt
+            if s == .encima || (s == .cola && segundos > 0) { segundos += dt }   // la cola sola es una respuesta rápida: no cuenta
+            guard segundos >= VozIDReglas.encimaMin else { return false }
+            let nivel = largo ? 2 : 1
+            guard nivel > avisos else { return false }
+            avisos = nivel
+            return true
+        }
+    }
+
+    /// El veredicto de una frase que empezó encima de Alma. «otra» sigue siendo «otra»; tu voz clara justo después de una
+    /// interrupción corta vale; lo demás se oyó cortado y se repite.
+    static func conEncima(_ v: Veredicto, _ segundos: Double) -> Veredicto {
+        guard segundos >= encimaMin, v != .otra, v != .sinHuella else { return v }
+        return v == .tuya && segundos <= encimaMax ? .tuya : .cortada
+    }
 
     // MARK: - La huella de una frase
 
@@ -185,7 +232,7 @@ enum VozIDReglas {
 
     /// De dos veredictos del mismo turno (todo lo que va y solo lo último que se dijo), el que más cuida.
     static func peor(_ a: Veredicto, _ b: Veredicto) -> Veredicto {
-        let orden: [Veredicto] = [.sinHuella, .poca, .tuya, .dudosa, .otra]
+        let orden: [Veredicto] = [.sinHuella, .poca, .tuya, .dudosa, .cortada, .otra]
         return (orden.firstIndex(of: a) ?? 0) >= (orden.firstIndex(of: b) ?? 0) ? a : b
     }
 
@@ -204,6 +251,7 @@ enum VozIDReglas {
     static let refresco: TimeInterval = 20
     static func mandar(_ v: Veredicto, ultimo: Veredicto?, hace: TimeInterval) -> Bool {
         guard v != .sinHuella else { return false }   // sin huella el Hub no frena nada: no hace falta avisar
+        if v == .cortada, ultimo == .otra, hace < 60 { return false }   // «otra» manda: no se cambia por una frase cortada
         return v != ultimo || hace >= refresco
     }
 
@@ -214,6 +262,7 @@ enum VozIDReglas {
         case .dudosa: return "No estoy segura de que sea tu voz"
         case .otra: return "No es tu voz"
         case .poca: return "Muy poca voz para saber"
+        case .cortada: return "Se oyó cortado"
         case .sinHuella: return "Todavía no tengo tu huella de voz"
         }
     }
