@@ -149,6 +149,7 @@ ok(R.conEncima(.tuya, 0.6, clara: 2) == .tuya, "interrumpir un momento y seguir 
 ok(R.conEncima(.tuya, 0.6, clara: 0.9) == .cortada && R.conEncima(.tuya, 1.4, clara: 5) == .cortada, "poca voz clara después, o una frase entera encima: cortada")
 let clarita = frase([(.encima, true, 0.6), (.limpia, true, 2)]).e
 ok(abs(clarita.clara - 2) < 0.06 && R.conEncima(.tuya, clarita.segundos, clara: clarita.clara) == .tuya, "se cuenta lo dicho con Alma callada")
+ok(frase([(.limpia, true, 5), (.encima, true, 0.6)]).e.clara == 0, "lo claro de antes no cuenta: tiene que venir después")
 ok(R.conEncima(.tuya, 2.5, clara: 5) == .cortada && R.conEncima(.dudosa, 1, clara: 5) == .cortada && R.conEncima(.poca, 0.5, clara: 5) == .cortada, "con mucho encima, o sin voz clara después: cortada")
 ok(R.conEncima(.otra, 3, clara: 5) == .otra && R.conEncima(.sinHuella, 3, clara: 5) == .sinHuella, "«otra» sigue siendo «otra» y sin huella no cambia nada")
 ok(R.peor(.cortada, .tuya) == .cortada && R.peor(.cortada, .otra) == .otra, "cortada cuida más que tuya y menos que otra")

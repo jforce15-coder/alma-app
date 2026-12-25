@@ -65,7 +65,7 @@ enum VozIDReglas {
         private(set) var dicho: Double = 0      // con voz, toda la frase
         private var callado: Double = 0
         private var avisos = 0
-        var clara: Double { dicho - segundos }  // con voz y Alma callada
+        private(set) var clara: Double = 0      // con voz y Alma callada, desde lo último que se dijo encima
         var largo: Bool { dicho >= VozIDReglas.largoMin }
 
         /// Suma un trozo. true: hay que avisarle al Hub que se oyó cortado (al notarlo y otra vez si resulta largo).
@@ -76,7 +76,8 @@ enum VozIDReglas {
                 return false
             }
             callado = 0; dicho += dt
-            if s == .encima || (s == .cola && segundos > 0) { segundos += dt }   // la cola sola es una respuesta rápida: no cuenta
+            if s == .limpia { clara += dt }
+            if s == .encima || (s == .cola && segundos > 0) { segundos += dt; clara = 0 }   // la cola sola es una respuesta rápida: no cuenta
             guard segundos >= VozIDReglas.encimaMin else { return false }
             let nivel = largo ? 2 : 1
             guard nivel > avisos else { return false }
