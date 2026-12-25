@@ -83,4 +83,11 @@ enum SesionAudioReglas {
         guard let antes, antes != ahora else { return nil }
         return "Audio · " + q.texto + (ahora ? ": el audio se mezcla (la música de otras apps sigue)" : ": el audio ya no se mezcla")
     }
+
+    // MARK: - Nadie suelta el audio a media llamada (guardia 16-dic-2026, Hub #1526 parte 4)
+
+    /// ¿Puede `quien` soltar el audio ahora? Con una llamada de Alma andando (o conectando), solo la llamada. Soltar es
+    /// setActive(false): a media llamada apaga el motor y deja la salida en 0 Hz, el camino que ya cerró la app el 21-nov.
+    /// Antes cualquiera (la guía, la cámara, la navegación por voz, el Moment, Clubs) lo hacía sin mirar.
+    static func puedeSoltar(_ quien: Quien, llamadaAlma: Bool) -> Bool { !llamadaAlma || quien == .llamada }
 }
