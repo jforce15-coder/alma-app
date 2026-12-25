@@ -1,0 +1,135 @@
+import Foundation
+
+// Pruebas de VozIDReglas (Voice ID, Hub #2011; Decisión 151 del Hub): la huella de voz con voces sintéticas (un tren de pulsos
+// a cierto tono pasado por las resonancias de las vocales), sin micrófono ni iOS.
+var fallos = 0
+func ok(_ c: Bool, _ m: String) { if c { print("✓ " + m) } else { print("::error::" + m); fallos += 1 } }
+typealias R = VozIDReglas
+
+/// Números al azar que se repiten (la misma semilla da la misma voz en cada corrida).
+struct Azar {
+    var s: UInt32
+    mutating func u() -> Double { s = 1664525 &* s &+ 1013904223; return Double(s) / 4294967296.0 }
+}
+
+let vocales: [(Double, Double, Double)] = [(730, 1100, 2450), (530, 1850, 2500), (300, 2250, 3000), (570, 850, 2400), (330, 900, 2300)]
+
+/// Una voz: tono `f0` (Hz) y tamaño de garganta `escala` (las resonancias suben con una garganta más chica).
+func voz(_ f0: Double, _ escala: Double, semilla: UInt32, segundos: Double = 3, ruido: Float = 0.003) -> [Float] {
+    var r = Azar(s: semilla)
+    let n = Int(segundos * R.hz)
+    var x = [Float](repeating: 0, count: n)
+    var fase = 0.0, i = 0
+    while i < n {
+        let v = vocales[Int(r.u() * 5) % 5]
+        let dur = Int((0.18 + 0.12 * r.u()) * R.hz), pausa = Int((0.03 + 0.07 * r.u()) * R.hz)
+        let fs = [v.0 * escala, v.1 * escala, v.2 * escala]
+        let coefs = fs.enumerated().map { (k, f) -> (Double, Double) in
+            let bw = 60 + 40 * Double(k), rr = exp(-Double.pi * bw / R.hz), th = 2 * Double.pi * f / R.hz
+            return (2 * rr * cos(th), -rr * rr)
+        }
+        var st = [[Double]](repeating: [0, 0], count: coefs.count)
+        for j in 0..<dur {
+            if i >= n { break }
+            let f = f0 * (1 + 0.03 * sin(2 * Double.pi * 5 * Double(i) / R.hz)) * (1 + 0.01 * (r.u() - 0.5))
+            fase += f / R.hz
+            var y = 0.0
+            if fase >= 1 { fase -= 1; y = 1 }
+            let env = sin(Double.pi * Double(j) / Double(dur))
+            for k in 0..<coefs.count {
+                let y2 = y + coefs[k].0 * st[k][0] + coefs[k].1 * st[k][1]
+                st[k][1] = st[k][0]; st[k][0] = y2; y = y2
+            }
+            x[i] = Float(y * env); i += 1
+        }
+        i += pausa
+    }
+    let m = x.map { abs($0) }.max() ?? 1
+    var nr = Azar(s: semilla &+ 77)
+    return x.map { $0 / max(m, 1e-9) * 0.4 + ruido * Float(nr.u() * 2 - 1) }
+}
+
+// Las piezas: FFT, tono y banco de filtros.
+var re = (0..<512).map { Float(sin(2 * Double.pi * 32 * Double($0) / 512)) }, im = [Float](repeating: 0, count: 512)
+R.fft(&re, &im)
+let mags = (0..<256).map { re[$0] * re[$0] + im[$0] * im[$0] }
+ok(mags.firstIndex(of: mags.max()!) == 32, "la FFT encuentra un seno en su lugar (bin 32)")
+let seno200 = (0..<2000).map { Float(0.3 * sin(2 * Double.pi * 200 * Double($0) / R.hz)) }
+ok(abs((R.tonoMarco(seno200, desde: 0) ?? 0) - 200) < 6, "el tono de un seno de 200 Hz")
+ok(R.tonoMarco([Float](repeating: 0, count: 2000), desde: 0) == nil, "en silencio no hay tono")
+ok(R.bancoMel().count == R.bandas && R.bancoMel().allSatisfy { !$0.isEmpty }, "las 26 bandas tienen sus filtros")
+ok(abs(R.semitonos(220, 110) - 12) < 0.01 && R.semitonos(0, 110) == 0, "una octava son 12 semitonos; sin tono, 0")
+ok(R.mediana([3, 1, 2]) == 2 && R.mediana([]) == 0, "la mediana")
+
+// La huella de Juan (voz grave) con 3 frases.
+let juan = [1, 2, 3].compactMap { R.huella(voz(115, 1.0, semilla: UInt32($0))) }
+ok(juan.count == 3, "3 frases de 3 s dan 3 huellas")
+ok(juan.allSatisfy { abs($0.tono - 115) < 6 }, "el tono de cada frase es el de la voz (115 Hz): \(juan.map { Int($0.tono) })")
+guard let perfil = R.perfil(juan) else { print("::error::no salió el perfil"); exit(1) }
+ok(perfil.frases == 3 && perfil.version == R.version && perfil.radio >= R.radioMin, "el perfil con sus 3 frases")
+ok(R.perfil(Array(juan.prefix(2))) == nil, "con 2 frases no hay perfil")
+
+let mezcla = [voz(115, 1.0, semilla: 1), voz(115, 1.0, semilla: 2), voz(210, 1.17, semilla: 3)].compactMap { R.huella($0) }
+ok(R.perfil(mezcla) == nil, "2 frases de Juan y 1 de otra persona: no hay huella, se leen otra vez")
+
+// Los veredictos.
+for s: UInt32 in [11, 12] {
+    let h = R.huella(voz(115, 1.0, semilla: s))
+    ok(R.veredicto(h, perfil) == .tuya, "Juan otra vez (semilla \(s)): «tuya» (distancia \(h.map { R.distancia($0, perfil) } ?? -1))")
+    let h2 = R.huella(voz(118, 1.0, semilla: s))
+    ok(R.veredicto(h2, perfil) == .tuya, "Juan con la voz un poco más alta: «tuya»")
+    let otra = R.huella(voz(210, 1.17, semilla: s))
+    ok(R.veredicto(otra, perfil) == .otra, "una voz aguda y otra garganta (semilla \(s)): «otra»")
+    let media = R.huella(voz(160, 1.05, semilla: s))
+    ok(R.veredicto(media, perfil) == .otra, "una voz 5 semitonos más alta: «otra»")
+    let parecida = R.huella(voz(130, 1.1, semilla: s))
+    ok(R.veredicto(parecida, perfil) != .tuya, "una voz parecida pero no igual no pasa como «tuya»")
+}
+// La voz de Juan por otro micrófono (más agudos, o como teléfono): sigue siendo Juan, nunca «otra».
+func inclinar(_ x: [Float], _ a: Float) -> [Float] {
+    var y = x; for i in 1..<x.count { y[i] = x[i] - a * x[i - 1] }
+    let m = y.map { abs($0) }.max() ?? 1; return y.map { $0 / max(m, 1e-9) * 0.4 }
+}
+func pasoBajo(_ x: [Float], _ a: Float) -> [Float] {
+    var y = x, p: Float = 0; for i in 0..<x.count { p = (1 - a) * x[i] + a * p; y[i] = p }
+    let m = y.map { abs($0) }.max() ?? 1; return y.map { $0 / max(m, 1e-9) * 0.4 }
+}
+for s: UInt32 in [11, 12] {
+    let agudos = R.huella(inclinar(voz(115, 1.0, semilla: s), 0.7))
+    ok(R.veredicto(agudos, perfil) != .otra, "Juan con un micrófono de más agudos no es «otra» (\(agudos.map { R.distancia($0, perfil) } ?? -1))")
+    let tel = R.huella(pasoBajo(inclinar(voz(115, 1.0, semilla: s), 0.9), 0.5))
+    ok(R.veredicto(tel, perfil) != .otra, "Juan como por teléfono no es «otra»")
+    ok(R.veredicto(R.huella(inclinar(voz(210, 1.17, semilla: s), 0.7)), perfil) == .otra, "otra voz por el mismo micrófono sigue siendo «otra»")
+}
+ok(R.comparable([Float](repeating: 1, count: 24)).count == 22, "se comparan 22 de 24 (sin c1 ni c2 del promedio)")
+ok(R.huella(voz(115, 1.0, semilla: 5, segundos: 0.5)) == nil, "medio segundo no alcanza para una huella")
+ok(R.veredicto(nil, perfil) == .poca, "sin huella de la frase: «poca» (no frena)")
+ok(R.veredicto(juan[0], nil) == .sinHuella, "sin perfil: «sin_huella» (no frena)")
+var vieja = perfil; vieja.version = 0
+ok(R.veredicto(juan[0], vieja) == .sinHuella, "un perfil de otra versión no se usa")
+ok(R.huella([Float](repeating: 0.001, count: 16000)) == nil, "un segundo de silencio no es voz")
+
+// Dos personas en el mismo turno: lo último que se dijo se juzga también solo.
+for s: UInt32 in 21...26 {
+    let corta = R.veredicto(R.huella(voz(115, 1.0, semilla: s, segundos: 1.6)), perfil)
+    ok(corta != .otra, "un pedazo corto de Juan (semilla \(s)) no sale «otra»: \(corta.rawValue)")
+    let ajena = voz(210, 1.17, semilla: s, segundos: 1.8), todo = R.veredicto(R.huella(voz(115, 1.0, semilla: s, segundos: 5) + ajena), perfil)
+    ok(R.peor(todo, R.veredicto(R.huella(ajena), perfil)) == .otra, "Juan 5 s y otra persona al final (semilla \(s)): «otra» (el promedio solo decía \(todo.rawValue))")
+}
+ok(R.peor(.tuya, .poca) == .tuya && R.peor(.tuya, .otra) == .otra && R.peor(.dudosa, .tuya) == .dudosa, "de dos veredictos queda el que más cuida")
+
+// Lo que va al Hub: solo el veredicto y números redondeados, nunca la huella.
+let hub = R.paraHub(.tuya, juan[0], perfil)
+ok(hub["estado"] as? String == "tuya" && hub["timbre"] == nil && hub["centro"] == nil, "al Hub va el veredicto, sin la huella")
+ok(R.paraHub(.sinHuella, nil, nil).count == 1, "sin huella, solo el estado")
+ok(R.mandar(.otra, ultimo: .tuya, hace: 1) && !R.mandar(.tuya, ultimo: .tuya, hace: 3) && R.mandar(.tuya, ultimo: .tuya, hace: 25), "se manda si cambia o cada 20 s")
+ok(!R.mandar(.sinHuella, ultimo: nil, hace: 100), "sin huella no se manda nada")
+ok(R.frases.count == R.frasesHuella && R.frases.allSatisfy { $0.count > 60 }, "3 frases largas para leer")
+ok(R.texto(.otra) == "No es tu voz", "los textos")
+
+// La huella se guarda y se lee igual (JSON en el llavero del aparato).
+let datos = try! JSONEncoder().encode(perfil)
+ok((try? JSONDecoder().decode(R.Perfil.self, from: datos)) == perfil, "el perfil se guarda y se lee igual")
+
+if fallos > 0 { exit(1) }
+print("Todo bien: Voice ID reconoce la voz de la huella y frena solo una voz claramente distinta.")
