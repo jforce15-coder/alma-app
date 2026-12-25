@@ -157,12 +157,12 @@ final class Macro: ObservableObject {
         case "seguir": seguir(); fin(responde(), false)
         case "leccion":
             fin(ManosAlma.json(["ok": true, "ensenando": ensenando, "lista": lista, "pasos": leccion,
-                                "que": ensenando ? "Esto es lo que Juan ha tocado mientras te enseña." : "Juan no está enseñando ahora (el botón Macro del navegador)."]), false)
+                                "que": ensenando ? "Esto es lo que Juan ha tocado mientras te enseña." : "Juan no está enseñando ahora (el botón Macro de Find by ALMA)."]), false)
         case "guardar": guardarGuia(p, fin)
         case "guardadas":
             fin(ManosAlma.json(["ok": true, "guardadas": recetas.map { ["nombre": $0.nombre, "sitio": $0.sitio, "tipo": $0.esGuia ? "guía de pasos" : "recorrido",
                                                                          "saca": $0.datos.map { $0.nombre }.joined(separator: ", ")] },
-                                "que": recetas.isEmpty ? "Todavía no hay macros guardadas. Juan enseña una con el botón Macro del navegador."
+                                "que": recetas.isEmpty ? "Todavía no hay macros guardadas. Juan enseña una con el botón Macro de Find by ALMA."
                                     : "Estas son las macros que Juan ya enseñó. Para repetir una: accion empezar con su nombre, sin volver a explicarla."]), false)
         case "olvidar":
             guard let r = MacroReglas.buscar(ManosAlma.texto(p["nombre"]), en: recetas) else {
@@ -247,7 +247,7 @@ final class Macro: ObservableObject {
                                 "que": "Empecé el recorrido: \(urls.count) páginas, \(MacroReglas.falta(urls.count, toques: plan.toques.count)). "
                                     + "Quedó guardada como «\(receta.nombre)» para repetirla sin volver a explicarla. "
                                     + "Dile a Juan cuántas son y que ya puede colgar: sigo sola mientras la app esté abierta y a la vista, "
-                                    + "y si la página pide «soy humano» lo espero. El avance se ve arriba del navegador."]), false)
+                                    + "y si la página pide «soy humano» lo espero. El avance se ve arriba de Find by ALMA."]), false)
         }
     }
 
@@ -260,7 +260,7 @@ final class Macro: ObservableObject {
         guard !nombre.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { falla("Falta nombre: cómo se llama la guía (por ejemplo «Transferencia del banco»).", fin); return }
         guard !leccion.isEmpty else {
             falla(ensenando ? "Juan todavía no ha tocado nada en la página: no hay pasos que guardar."
-                  : "No hay una lección: Juan enseña con el botón Macro del navegador y hace el formulario una vez.", fin); return
+                  : "No hay una lección: Juan enseña con el botón Macro de Find by ALMA y hace el formulario una vez.", fin); return
         }
         let sitio = URL(string: lista)?.host ?? ManosAlma.shared.nav?.web.url?.host ?? ""
         guard let r = MacroReglas.guia(nombre: nombre, pasos: leccion, lista: lista, sitio: sitio) else { falla("No pude armar la guía con lo que Juan tocó.", fin); return }
@@ -332,7 +332,7 @@ final class Macro: ObservableObject {
         let version = directa ? "directa" : "original"
         if r.esGuia { falla("«\(r.nombre)» es una guía de pasos (un formulario): no corre sola. Llama a Alma y pídele que te guíe con ella."); return }
         guard estado != .corriendo && estado != .teToca else { falla("Ya hay un recorrido en marcha."); return }
-        guard let nav = ManosAlma.shared.nav else { falla("El navegador no está abierto."); return }
+        guard let nav = ManosAlma.shared.nav else { falla("Find by ALMA no está abierto."); return }
         if nav.privada != nil { falla("La página pide algo tuyo. Termina eso y vuelve a tocar la macro."); return }
         if let t = r.tarjeta {
             let va: () -> Void = { [weak self] in

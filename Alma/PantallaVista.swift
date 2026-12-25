@@ -14,7 +14,7 @@ enum PantallaVista {
 
     /// Para la ficha de la llamada: dónde está Juan (`donde`: título y dirección, y si es una pantalla privada).
     static func ficha(_ donde: String) -> String {
-        "MODO PANTALLA: Juan está en el navegador de la app de Alma viendo " + donde + " y tocó tres veces la roca para hablar contigo de lo que ve. "
+        "MODO PANTALLA: Juan está en Find by ALMA, el navegador de la app de Alma, viendo " + donde + " y tocó tres veces la roca para hablar contigo de lo que ve. "
             + "Ya le dijiste «" + saludo + "»: no saludes otra vez; escucha. "
             + "Todavía NO ves su pantalla. Si no es una pantalla privada, en unos segundos te llega «LO QUE SE VE EN LA PANTALLA» (la lectura de su captura) "
             + "o «NO VES LA PANTALLA» si no se pudo leer. Hasta que llegue esa lectura no digas que la ves ni adivines nada de ella (secciones, montos, datos, botones); "
