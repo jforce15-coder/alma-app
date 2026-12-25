@@ -29,6 +29,12 @@ revisa(T.destino(["agentes": [ag("libre")]], teToca: true) == .sesiones, "«Te t
 revisa(T.destino(["mapa": ["partes": [["estado": "libre"]]]], teToca: false) == .sesiones, "un plan a medias: sus pestañas")
 revisa(T.destino(["mapa": ["partes": [["estado": "hecha"], ["estado": "cerrada"]]]], teToca: false) == .pregunta, "el plan terminado: la Pregunta")
 
+// 1b · el ejemplo del banner llega escrito
+revisa(T.ejemplo("  Mesa para dos\nmañana ", pareceSecreto: secreto) == "Mesa para dos mañana", "el ejemplo del banner: una línea")
+revisa(T.ejemplo(nil, pareceSecreto: secreto) == nil && T.ejemplo("  ", pareceSecreto: secreto) == nil && T.ejemplo(7, pareceSecreto: secreto) == nil, "sin ejemplo: el toque de siempre")
+revisa(T.ejemplo("mi contraseña es hola123", pareceSecreto: secreto) == nil, "un ejemplo con una clave no entra")
+revisa(T.ejemplo(String(repeating: "a", count: 400), pareceSecreto: secreto)?.count == 280, "el ejemplo: como mucho 280 letras")
+
 // 2 · navegar o tarea
 revisa(T.clasificar("quiero hacer el trámite de la nacionalidad", pareceSecreto: secreto) == .tarea("quiero hacer el trámite de la nacionalidad"), "el trámite de la nacionalidad: tarea")
 revisa(T.clasificar("Renovar el pasaporte", pareceSecreto: secreto) == .tarea("Renovar el pasaporte"), "renovar: tarea")

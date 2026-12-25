@@ -373,6 +373,8 @@ struct ContentView: View {
     private func abrirLos4(_ n: Notification) {
         llamadaOculta = true
         let toque = (n.userInfo?["toque"] as? Bool) == true
+        // El ejemplo del banner va siempre a la Pregunta, también si Los 4 trabajan: se tocó para ver ese ejemplo escrito.
+        if toque, let e = n.userInfo?["ejemplo"] as? String { nav.nuevaPestana(); pregunta.abrir(ejemplo: e); return }
         if toque && Los4ToqueReglas.destino(SesionesAgentes.shared.vista, teToca: TeToca.shared.aviso != nil) == .pregunta {
             nav.nuevaPestana(); pregunta.abrir()
         } else { sesiones = true }
