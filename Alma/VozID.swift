@@ -117,7 +117,7 @@ final class VozID: ObservableObject {
             let vn = R.veredicto(hn, perfilCola), p = R.peor(v, vn)
             if p != v { v = p; h = hn }
         }
-        avisar(R.conEncima(v, encima.segundos), h)
+        avisar(R.conEncima(v, encima.segundos, clara: encima.clara), h)
     }
 
     private func avisar(_ v: R.Veredicto, _ h: R.Huella?) {

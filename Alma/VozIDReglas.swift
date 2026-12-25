@@ -53,7 +53,7 @@ enum VozIDReglas {
     /// Desde cuántos segundos encima de Alma la frase se da por cortada (menos es un ruido o un «ajá»).
     static let encimaMin: Double = 0.35
     /// Hasta cuántos segundos encima vale lo que sigue: interrumpir a Alma y seguir hablando es normal. Con más, se repite.
-    static let encimaMax: Double = 1.5
+    static let encimaMax: Double = 0.7
     /// Desde cuántos segundos lo dicho es largo: Alma no pide todo otra vez, solo la última parte.
     static let largoMin: Double = 12
     /// Callado este rato, lo que venga es otra frase.
@@ -65,6 +65,7 @@ enum VozIDReglas {
         private(set) var dicho: Double = 0      // con voz, toda la frase
         private var callado: Double = 0
         private var avisos = 0
+        var clara: Double { dicho - segundos }  // con voz y Alma callada
         var largo: Bool { dicho >= VozIDReglas.largoMin }
 
         /// Suma un trozo. true: hay que avisarle al Hub que se oyó cortado (al notarlo y otra vez si resulta largo).
@@ -85,10 +86,10 @@ enum VozIDReglas {
     }
 
     /// El veredicto de una frase que empezó encima de Alma. «otra» sigue siendo «otra»; tu voz clara justo después de una
-    /// interrupción corta vale; lo demás se oyó cortado y se repite.
-    static func conEncima(_ v: Veredicto, _ segundos: Double) -> Veredicto {
+    /// interrupción corta vale si dura al menos el doble (`clara`, en segundos); lo demás se oyó cortado y se repite.
+    static func conEncima(_ v: Veredicto, _ segundos: Double, clara: Double) -> Veredicto {
         guard segundos >= encimaMin, v != .otra, v != .sinHuella else { return v }
-        return v == .tuya && segundos <= encimaMax ? .tuya : .cortada
+        return v == .tuya && segundos <= encimaMax && clara >= 2 * segundos ? .tuya : .cortada
     }
 
     // MARK: - La huella de una frase
