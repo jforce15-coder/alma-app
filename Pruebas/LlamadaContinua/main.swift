@@ -453,5 +453,14 @@ revisa(C.notaRed(cambio: nil, de: "wifi → datos", ahora: t0) == "", "sin cambi
 revisa(C.notaRed(cambio: t0.addingTimeInterval(-4), de: "wifi → datos", ahora: t0) == " · la red cambió hace 4 s (wifi → datos)", "el cierre dice de qué a qué cambió la red")
 revisa(C.notaRed(cambio: t0.addingTimeInterval(-120), de: "wifi → datos", ahora: t0) == "", "un cambio viejo no va en la nota")
 
+// Los pasos salen a media llamada (guardia 16-dic-2026, Hub #1526 parte 4): si la app se cierra, el Hub ya tiene el rastro.
+let p0 = Date(timeIntervalSince1970: 1_000_000)
+revisa(!C.mandarPasosEnLlamada(hablando: false, ultimoEnvio: .distantPast, ahora: p0, forzar: true), "sin llamada no salen pasos a media llamada")
+revisa(C.mandarPasosEnLlamada(hablando: true, ultimoEnvio: .distantPast, ahora: p0, forzar: true), "al conectar salen los pasos")
+revisa(!C.mandarPasosEnLlamada(hablando: true, ultimoEnvio: p0, ahora: p0.addingTimeInterval(19), forzar: false), "a los 19 s todavía no")
+revisa(C.mandarPasosEnLlamada(hablando: true, ultimoEnvio: p0, ahora: p0.addingTimeInterval(20), forzar: false), "a los 20 s salen")
+revisa(!C.mandarPasosEnLlamada(hablando: true, ultimoEnvio: p0, ahora: p0.addingTimeInterval(2), forzar: true), "un aviso de la guía a los 2 s del último envío espera")
+revisa(C.mandarPasosEnLlamada(hablando: true, ultimoEnvio: p0, ahora: p0.addingTimeInterval(4), forzar: true), "un aviso de la guía a los 4 s sale ya")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")
