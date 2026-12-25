@@ -41,9 +41,10 @@ enum CapturaReglas {
     }
 
     /// El mejor para Video: 4K a 30 si lo hay (si no, lo más grande hasta 4K), de 16:9. Entre iguales: que estabilice, sin
-    /// juntar puntos, 10 bits y el que menos corre (no es de cámara lenta). nil si ninguno graba a 30.
-    static func mejorVideo(_ fs: [Formato]) -> Int? {
-        func sirve(_ f: Formato) -> Bool { f.fpsMin <= fpsVideo + 0.01 && f.fpsMax >= fpsVideo - 0.01 && f.ancho <= 3840 && f.alto <= 2160 }
+    /// juntar puntos, 10 bits y el que menos corre (no es de cámara lenta). nil si ninguno graba a 30
+    /// (o a los `fps` que se eligieron a mano, ControlesProReglas).
+    static func mejorVideo(_ fs: [Formato], fps: Double = fpsVideo) -> Int? {
+        func sirve(_ f: Formato) -> Bool { f.fpsMin <= fps + 0.01 && f.fpsMax >= fps - 0.01 && f.ancho <= 3840 && f.alto <= 2160 }
         func ancho169(_ f: Formato) -> Bool { f.alto > 0 && abs(Double(f.ancho) / Double(f.alto) - 16.0 / 9) < 0.02 }
         let todos = fs.indices.filter { sirve(fs[$0]) }
         let anchos = todos.filter { ancho169(fs[$0]) }
@@ -68,6 +69,8 @@ enum CapturaReglas {
     /// Los tipos de imagen que se guardan en HEVC: 8 bits (420v, 420f) y 10 bits (x420, xf20). Los de ProRes (4:2:2) y los
     /// crudos quedan fuera: pesan 10 veces más y el look no gana nada.
     static let tiposComunes: Set<String> = ["420v", "420f", "x420", "xf20"]
+    /// Los de ProRes (4:2:2 de 10 bits): solo cuando se elige ese formato a mano.
+    static let tiposProRes: Set<String> = ["x422"]
     static func esDiezBits(_ tipo: String) -> Bool { tipo.hasPrefix("x") }
 
     /// Cuatro letras de un tipo de imagen («420f»).

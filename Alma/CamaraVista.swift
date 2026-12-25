@@ -495,6 +495,15 @@ struct RolloCamaraVista: View {
                         .font(EstiloCamara.mono(12)).foregroundStyle(EstiloCamara.gris)
                         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                 }
+                // El original tal como salió de la cámara (el RAW o el ProRes, si se tomó así). Un Moment sale con su video.
+                if let r = rollo, t.momento != true {
+                    ShareLink(item: RollosCamara.archivo(r, t.raw ?? t.archivo)) {
+                        Image(systemName: "square.and.arrow.up").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48)
+                            .background(RoundedRectangle(cornerRadius: 14).fill(EstiloCamara.boton))
+                    }
+                    .buttonStyle(.plain).foregroundStyle(EstiloCamara.tinta)
+                    .accessibilityLabel(t.raw == nil ? "Compartir el original" : "Compartir el RAW")
+                }
                 Button { borrarToma = true } label: {
                     Image(systemName: "trash").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48)
                         .background(RoundedRectangle(cornerRadius: 14).fill(EstiloCamara.boton))

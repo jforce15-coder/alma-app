@@ -302,6 +302,8 @@ struct ElegirSujetoVista: View {
     @ObservedObject var marcas: MomentsMarcas
     /// Con la Guía de la toma apagada se elige y se enfoca, pero no se ofrecen tomas.
     let conTomas: Bool
+    /// Lo que ocupa lo de abajo (las marcas del zoom, o la tira de controles abierta): ControlesProReglas.sitio.
+    let abajo: CGFloat
     @Environment(\.accessibilityReduceMotion) private var quieto
     @Environment(\.accessibilityVoiceOverEnabled) private var conVoz
 
@@ -320,7 +322,8 @@ struct ElegirSujetoVista: View {
                         }
                     }
                 }
-                .padding(acostado ? .leading : .bottom, acostado ? 12 : 64)
+                .padding(.leading, acostado ? 12 : 0)
+                .padding(.bottom, abajo)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: acostado ? .leading : .bottom)
             }
             .frame(width: g.size.width, height: g.size.height)
@@ -377,7 +380,7 @@ struct ElegirSujetoVista: View {
     /// La marca de lo elegido: esquinas ámbar, su nombre y la × que lo suelta, siempre dentro de la pantalla.
     private func marca(_ e: R.Elegido, _ p: ElegirSujeto.Pintura, _ s: CGSize) -> some View {
         let r = K.aPantalla(e.caja, imagen: p.imagen, vista: (Double(s.width), Double(s.height)))
-        let x = min(max(26, CGFloat(r.x + r.ancho)), s.width - 26), y = min(max(26, CGFloat(r.y)), s.height - 130)
+        let x = min(max(26, CGFloat(r.x + r.ancho)), s.width - 26), y = min(max(26, CGFloat(r.y)), s.height - abajo - 66)
         return ZStack {
             MarcaEsquinas(nombre: R.nombre(e), ancho: r.ancho, alto: r.alto, color: EstiloCamara.ambar, grueso: 3)
                 .frame(width: CGFloat(r.ancho), height: CGFloat(r.alto))
