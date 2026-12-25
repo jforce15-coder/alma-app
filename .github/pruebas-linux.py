@@ -6,8 +6,15 @@ Lee los pasos «xcrun swiftc … -o /tmp/x» de .github/workflows/testflight.yml
 uno con el Swift de Linux, varios a la vez. Las pruebas siguen corriendo también en la Mac: esto avisa antes, no la reemplaza.
 Lo que usa algo que solo existe en Apple (SwiftUI, WebKit, CoreGraphics…) se salta y se dice.
 
-Uso: python3 -I .github/pruebas-linux.py [--solo Nombre]"""
-import concurrent.futures as cf, os, re, shlex, subprocess, sys, tempfile
+En la Mac del PR (25-dic-2026, «Compilaciones más rápidas»: los 177 pasos «Probar …» compilaban uno tras otro, 17 de
+53 minutos): con --mac compila a la vez, con xcrun swiftc, todas las pruebas que lee (también las que solo son de Apple) y
+guarda cada binario según sus fuentes. Después, el atajo de xcrun (--ya) le da a cada paso su binario ya compilado si
+nada cambió; si no está, el paso compila como siempre. Cada paso sigue corriendo su prueba y diciendo si pasó.
+
+Uso: python3 -I .github/pruebas-linux.py [--solo Nombre]
+     python3 -I .github/pruebas-linux.py --mac          (Mac: compilar todas a la vez, sin correrlas)
+     python3 -I .github/pruebas-linux.py --ya <args>    (lo llama el atajo de xcrun: 0 = binario listo)"""
+import concurrent.futures as cf, hashlib, json, os, re, shlex, shutil, subprocess, sys, tempfile
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 YML = os.path.join(RAIZ, '.github', 'workflows', 'testflight.yml')
@@ -59,7 +66,59 @@ def uno(paso, dir_):
     return nombre, 'ok', ''
 
 
+# Donde --mac deja los binarios: uno por cada juego de fuentes (dos pasos con el mismo -o no chocan).
+YA = os.path.join(os.environ.get('RUNNER_TEMP') or tempfile.gettempdir(), 'pruebas-ya')
+
+
+def llave(fuentes):
+    """La huella de un paso: sus argumentos y el contenido de cada archivo que compila."""
+    h = hashlib.sha256(json.dumps(fuentes).encode())
+    for f in fuentes:
+        ruta = os.path.join(RAIZ, f)
+        if os.path.isfile(ruta):
+            h.update(open(ruta, 'rb').read())
+    return h.hexdigest()
+
+
+def compilar_mac(paso):
+    fuentes, binario, _ = paso
+    destino = os.path.join(YA, llave(fuentes))
+    if os.path.exists(destino):
+        return 'ok'
+    c = subprocess.run(['xcrun', 'swiftc', *fuentes, '-o', destino + '.tmp'], cwd=RAIZ, capture_output=True, text=True)
+    if c.returncode:
+        return 'mal'
+    os.replace(destino + '.tmp', destino)
+    return 'ok'
+
+
+def mac():
+    todos = pasos()
+    os.makedirs(YA, exist_ok=True)
+    with cf.ThreadPoolExecutor(os.cpu_count() or 2) as ex:
+        hechos = list(ex.map(compilar_mac, todos))
+    # Lo que no compiló aquí lo compila su paso, que muestra el error en su lugar: este paso no se cae.
+    print('Compiladas a la vez: %d de %d (las demás las compila su paso).' % (hechos.count('ok'), len(todos)))
+    return 0
+
+
+def ya(args):
+    """El atajo de xcrun: «swiftc <fuentes> -o /tmp/x». Copia el binario si --mac lo dejó con estas mismas fuentes."""
+    if len(args) < 3 or args[-2] != '-o' or not args[-1].startswith('/tmp/'):
+        return 1
+    hecho = os.path.join(YA, llave(args[:-2]))
+    if not os.path.isfile(hecho):
+        return 1
+    shutil.copy2(hecho, args[-1])
+    print('(ya compilado a la vez en «Compilar las pruebas a la vez»)')
+    return 0
+
+
 def main():
+    if '--mac' in sys.argv:
+        return mac()
+    if '--ya' in sys.argv:
+        return ya(sys.argv[sys.argv.index('--ya') + 1:])
     todos = pasos()
     if len(todos) < 100:
         print('::error::Solo encontré %d pasos de prueba en testflight.yml: ¿cambió su forma?' % len(todos))
