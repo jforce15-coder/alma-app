@@ -100,8 +100,8 @@ enum ControlesReglas {
             return Ficha(titulo: "Jam Studio", simbolo: "music.mic", propio: false,
                          descripcion: "Abre Jam Studio, el estudio de música de Alma.", accion: .pagina(jamStudio))
         case .navegador:
-            return Ficha(titulo: "Navegador", simbolo: "globe", propio: false,
-                         descripcion: "Abre el Navegador de Alma donde lo dejaste.", accion: .navegador)
+            return Ficha(titulo: "Find by ALMA", simbolo: "globe", propio: false,   // Hub Decisión 180: su único nombre
+                         descripcion: "Abre Find by ALMA donde lo dejaste.", accion: .navegador)
         case .mensajes:
             return Ficha(titulo: "Mensajes", simbolo: "message", propio: false,
                          descripcion: "Abre tu chat con Alma.", accion: .chat)
