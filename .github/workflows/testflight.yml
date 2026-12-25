@@ -1447,6 +1447,17 @@ jobs:
           /tmp/archivar
           grep -q 'case "archivar":' Alma/Puente.swift && grep -q 'Archivar.shared.recibir(d)' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::el puente recibe { accion: \"archivar\" } y se lo pasa a Archivar"; exit 1; }
           grep -q 'ArchivarReglas.toques(' Alma/Archivar.swift || { echo "::error file=Alma/Archivar.swift::los toques salen de ArchivarReglas.toques (como mucho 3 por segundo)"; exit 1; }
+      - name: Probar la isla con batería y señal
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/IslaAparatoReglas.swift Pruebas/IslaAparato/main.swift -o /tmp/islaaparato
+          /tmp/islaaparato
+          # Hub Decisión 157: la página pide el paquete al cargar y el Puente se lo manda con AlmaIsla.aparato; nadie apaga la batería
+          grep -q 'IslaAparato.shared.avisar(forzar: true)' Alma/Puente.swift && grep -q 'responder(IslaAparatoReglas.funcion' Alma/Puente.swift \
+            || { echo "::error file=Alma/Puente.swift::La isla con batería y señal (Hub Decisión 157): el Puente responde a { aparato: \"?\" } con IslaAparato y manda los cambios con AlmaIsla.aparato."; exit 1; }
+          grep -q 'static let estable: TimeInterval = 20' Alma/RespaldoReglas.swift && grep -q 'let lim = hay && p.isConstrained$' Alma/Senal.swift \
+            || { echo "::error file=Alma/IslaAparatoReglas.swift::La señal estable de la isla (estableSeg) y la de la voz de respaldo (RespaldoReglas.estable) son la misma: 20 s; y solo el modo de datos bajos es «limitada»."; exit 1; }
+          ! grep -n 'isBatteryMonitoringEnabled = false' Alma/*.swift || { echo "::error::La batería la vigila la isla (IslaAparato, Hub Decisión 157): no la apagues."; exit 1; }
       # Los Pasos del pedido (Juan, 24-dic-2026): a la derecha del navegador, en su propio espacio. Nada inventado, volver solo pidiendo
       # la página (GET) y las fotos solo en memoria.
       - name: Probar los Pasos del pedido
