@@ -27,6 +27,7 @@ struct ContentView: View {
     @State private var tarjetasClub = false
     /// Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift).
     @State private var vocesLocales = false
+    @State private var vozID = false
     /// Ajustes → Música → «Spotify en la app» (SpotifyVista.swift).
     @State private var spotify = false
     /// Modo Alice (ModoAliceVista.swift, Hub #988): la traducción en vivo al oído, a pantalla completa.
@@ -80,7 +81,7 @@ struct ContentView: View {
     /// Las pantallas de ContentView que tapan el inicio (Hub Decisión 142, IslaTapada): hojas y pantallas completas. Una nueva
     /// se agrega aquí; las de otro archivo se anotan en PantallasEncima (Progreso, el Xbox).
     private var pantallasPropias: [Bool] {
-        [almaAbierta, salud, diagAnillo, estabilizador, wearables, mapaCamino, tarjetasClub, vocesLocales, spotify, alice, listaAlice,
+        [almaAbierta, salud, diagAnillo, estabilizador, wearables, mapaCamino, tarjetasClub, vocesLocales, vozID, spotify, alice, listaAlice,
          ajustesAlice, creator, sesiones, camara, clubs, sala, ordenar, llamada.wrappedValue, nav.verPestanas]
     }
 
@@ -175,7 +176,7 @@ struct ContentView: View {
     /// para que el compilador no se tarde de más.
     private var conHojas: AnyView {
         AnyView(
-        conDiagnostico
+        conVozID
             // Wearables (el anillo, los lentes y los audífonos): desde Ajustes o cuando Alma la abre (anillo_estado con mostrar);
             // a pantalla completa en iPhone y iPad (nada de hojas chicas); la llamada se baja.
             .background { Color.clear.fullScreenCover(isPresented: $wearables) { WearablesVista(inicial: wearableInicial) } }
@@ -197,6 +198,15 @@ struct ContentView: View {
             // Sesiones de los 4 (SesionesVista.swift): Los 4 en burbujas sobre el inicio, que queda detrás velado (Lo que pienso).
             .background { Color.clear.fullScreenCover(isPresented: $sesiones) { SesionesVista(inicioDetras: nav.enInicio) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirSesiones)) { n in abrirLos4(n) }
+        )
+    }
+
+    /// Voice ID (VozID.swift, Hub #2011): aparte, para que el compilador no se tarde de más con conHojas.
+    private var conVozID: AnyView {
+        AnyView(
+        conDiagnostico
+            .background { Color.clear.sheet(isPresented: $vozID) { VozIDVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirVozID)) { _ in vozID = true }
         )
     }
 
