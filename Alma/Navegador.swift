@@ -1,5 +1,6 @@
 import os
 import SwiftUI
+import UIKit.UIGestureRecognizerSubclass
 import WebKit
 
 /// El visor principal: un WKWebView con la misma sesión que Safari guardaría (data store por defecto),
@@ -34,6 +35,9 @@ final class Navegador: NSObject, ObservableObject {
         /// Para medir cuánto tarda en abrir o en despertar (solo en el registro del aparato).
         fileprivate var arranque: (t: Date, desperto: Bool, entro: TimeInterval?)?
         fileprivate var escribioEnMarco = false
+        /// Quién movió esta pestaña, y el sello de la página que está entrando si la abrió la persona (MundoReglas, Un solo orden).
+        fileprivate var rastro = MundoReglas.Rastro()
+        fileprivate var sello: MundoReglas.DeLaPersona?
         /// La sesión de pestaña que se le devuelve a la página que despierta (una sola vez).
         fileprivate var sesionPorDevolver: String?
         fileprivate init(web: WKWebView? = nil, pendiente: URL? = nil) { self.web = web; self.pendiente = pendiente }
@@ -198,6 +202,10 @@ final class Navegador: NSObject, ObservableObject {
         if navegar {
             web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaOcultar")
             web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaEscribio")
+            web.addGestureRecognizer(DedoEnPagina { [weak self, weak web] in
+                guard let web else { return }
+                self?.pestanas.first { $0.web === web }?.rastro.toco(Date())
+            })
         }
         ponerScripts(web, navegar: navegar, sesion: sesion)
         web.scrollView.alwaysBounceVertical = true   // páginas más cortas que la pantalla también se pueden tirar
@@ -230,6 +238,7 @@ final class Navegador: NSObject, ObservableObject {
     /// Al prestar una pestaña y al recibirla de vuelta.
     func rehacerScripts(_ w: WKWebView) {
         guard let p = pestanas.dropFirst().first(where: { $0.web === w }) else { return }
+        p.rastro.actuoAgente(Date())   // prestada, o recién devuelta: lo que se abra ahora puede ser de Los 4
         ponerScripts(w, navegar: true, sesion: p.sesionPorDevolver)
     }
     /// ¿A la página de esta pestaña se llegó enviando un formulario? Sin saberlo, sí (DormirReglas.Envio).
@@ -553,14 +562,34 @@ final class Navegador: NSObject, ObservableObject {
         verPestanas = false
         switch e {
         case .enAlma(let u): cargarEnAlma(u)
-        case .nueva(let u): Macro.shared.pausar(); nuevaPestana(u)
+        case .nueva(let u):
+            Macro.shared.pausar()
+            var r = pestanas[actual].rastro   // si un agente acababa de actuar, el enlace pudo abrirlo él
+            r.llego(Date())
+            nuevaPestana(u)
+            pestanas[actual].rastro = r
         }
     }
+
+    /// Un agente (las manos, la Macro, la voz) va a cambiar la página que se ve: lo que se abra no es de la persona.
+    func actuoAgente() { pestanas[actual].rastro.actuoAgente(Date()) }
+    /// En la pestaña prestada, aunque no sea la que se ve.
+    func actuoAgente(en w: WKWebView) { pestanas.first { $0.web === w }?.rastro.actuoAgente(Date()) }
 
     /// El botón Navegador del inicio: vuelve a la pestaña donde quedaste; sin ninguna, abre una con Google.
     func abrirNavegador() {
         let ultima = ultimaDeNavegar.flatMap { id in pestanas.firstIndex { $0.id == id } }
         if let i = PestanasReglas.paraNavegar(pestanas.dropFirst().map { $0.url }, ultima: ultima) { irA(i) } else { nuevaPestana() }
+    }
+
+    /// Una página guardada que la persona tocó en Tus mundos: en su pestaña si sigue abierta, o en una nueva.
+    func abrirDeMundos(_ direccion: String) {
+        guard let u = URL(string: direccion) else { return }
+        verPestanas = false
+        if let i = pestanas.indices.first(where: { $0 > 0 && pestanas[$0].url == direccion }) { elegir(i); return }
+        Macro.shared.pausar()
+        nuevaPestana(u)
+        pestanas[actual].rastro.escribio(Date())
     }
 
     /// Una página de Spacio AM que abre la app (una conversación del Hub): va en la pestaña de Alma.
@@ -731,8 +760,14 @@ final class Navegador: NSObject, ObservableObject {
         return u.host?.lowercased() == Navegador.inicio.host && Navegador.pantallasCompletas.contains { NavegadorReglas.mismaRuta($0, u.path) }
     }
 
-    /// Lo que se escribe en la barra: una dirección o una búsqueda en Google.
-    func abrir(texto: String) {
+    /// Lo que se escribe en la barra: una dirección o una búsqueda en Google. `persona`: lo escribió ella y le dio a ir. Todo lo
+    /// demás (las manos, la Macro, la voz, un enlace alma://) no lo dice, y entonces la página no entra en sus mundos (MundoReglas).
+    func abrir(texto: String, persona: Bool = false) {
+        abrirTexto(texto)
+        // La página se pide en seguida, pero iOS pregunta por ella después: aquí ya se sabe en qué pestaña quedó.
+        if persona { pestanas[actual].rastro.escribio(Date()) } else { actuoAgente() }
+    }
+    private func abrirTexto(_ texto: String) {
         let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         if let u = URL(string: t), let s = u.scheme, ["http", "https"].contains(s.lowercased()) {
@@ -1062,6 +1097,8 @@ extension Navegador {
     private func vio(_ s: NavegadorReglas.Senales) {
         if !NavegadorReglas.sigueListo(antes: senales, ahora: s) { liberada = nil }
         senales = s; revisarPrivada()
+        // Lo privado apareció después de cargar: sale de sus mundos (MundoReglas.aparecioPrivado).
+        if MundoReglas.hayPrivado(s), actual > 0, let u = web.url?.absoluteString { MundosGuardados.shared.aparecioPrivado(s, en: u, titulo: titulo) }
     }
     /// Dónde está Juan, para contárselo a Alma: con la pausa, solo el sitio.
     var dondeVe: (titulo: String, direccion: String) { privada == nil ? (titulo, direccion) : ("", sitio) }
@@ -1258,6 +1295,23 @@ extension Navegador {
 """#
 }
 
+// MARK: - El dedo de la persona
+
+/// Avisa que un dedo de verdad tocó la página y se aparta en seguida: no toma el toque ni le quita nada a la página. Es la prueba
+/// de que lo que se abre es de la persona (MundoReglas.Rastro): un clic hecho con JavaScript nunca pasa por aquí.
+private final class DedoEnPagina: UIGestureRecognizer {
+    private let alTocar: () -> Void
+    init(_ alTocar: @escaping () -> Void) {
+        self.alTocar = alTocar
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false; delaysTouchesBegan = false; delaysTouchesEnded = false
+    }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        alTocar()
+        state = .failed
+    }
+}
+
 // MARK: - Navegación
 
 extension Navegador: WKNavigationDelegate {
@@ -1330,6 +1384,32 @@ extension Navegador: WKNavigationDelegate {
         Bloqueo.shared.aplicar(en: w, hacia: u.host)
         pestanas.first { $0.web === w }?.formulario.sale(enviado: [.formSubmitted, .formResubmitted, .backForward].contains(a.navigationType), recarga: a.navigationType == .reload, desde: w.url, hacia: u)
         pestanas.first { $0.web === w }?.envio.sale(metodo: a.request.httpMethod, reenvio: a.navigationType == .formResubmitted, desde: w.url, hacia: u)
+        if let p = pestanas.dropFirst().first(where: { $0.web === w }) {
+            let paso: MundoReglas.Rastro.Paso
+            switch a.navigationType {
+            case .linkActivated: paso = .enlace
+            case .formSubmitted: paso = .formulario
+            case .backForward, .reload, .formResubmitted: paso = .vuelta
+            default: paso = .otra
+            }
+            p.sello = p.rastro.sello(paso, prestada: SesionesAgentes.shared.esPrestada(w), ahora: Date())
+        }
+    }
+    /// La página que abrió la persona ya cargó: entra en su mundo (MundosGuardados), si el detector dice que no hay nada privado a
+    /// la vista. Sin respuesta del detector, o en una sesión que no se guarda, no entra.
+    private func ordenar(_ p: Pestana, _ w: WKWebView) {
+        guard let sello = p.sello else { return }
+        p.sello = nil
+        guard w.configuration.websiteDataStore.isPersistent, let u = w.url else { return }
+        Navegador.preguntar(w) { [weak w] s in
+            guard let w, w.url == u, let s else { return }
+            let d = u.absoluteString
+            guard NavegadorReglas.seVe(s, liberada: false) else {
+                if MundoReglas.hayPrivado(s) { MundosGuardados.shared.aparecioPrivado(s, en: d, titulo: w.title ?? "") }
+                return
+            }
+            MundosGuardados.shared.visito(d, titulo: w.title ?? "", buscador: NavegadorVozReglas.esBuscador(u.host ?? ""), sello: sello)
+        }
     }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         if let p = pestanas.dropFirst().first(where: { $0.web === webView }) { p.arranque = (Date(), p.dormida?.estado != nil, nil) }
@@ -1431,6 +1511,7 @@ extension Navegador: WKNavigationDelegate {
                                         vivas: pestanas.filter { $0.web != nil }.count, dormidas: pestanas.filter { $0.web == nil }.count)
             Navegador.registro.info("\(m, privacy: .public)")
         }
+        if let p = pestanas.dropFirst().first(where: { $0.web === webView }) { ordenar(p, webView) }
         guard webView === web else { return }   // una pestaña de atrás terminó de cargar: nada que mover en pantalla
         terminarTirar(); destapar(); revisarRoca(); revisarBorde(); aprenderTono(webView)
         Bloqueo.shared.visitada(webView.url)   // para «Medir» en Ajustes (solo el inicio del sitio, fuera de los de trabajo)
@@ -1521,7 +1602,12 @@ extension Navegador: WKUIDelegate {
     /// target="_blank" y window.open: en una pestaña de navegar, se abre en otra pestaña (como Chrome); en la de Alma, ahí mismo.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard navigationAction.targetFrame == nil, let u = navigationAction.request.url else { return nil }
-        if webView === web, actual > 0, ["http", "https"].contains(u.scheme?.lowercased() ?? "") { nuevaPestana(u, laAbrioLaPagina: true) }
+        if webView === web, actual > 0, ["http", "https"].contains(u.scheme?.lowercased() ?? "") {
+            // La abre quien tocó el enlace en esta; si la tienen Los 4, nace marcada.
+            let r = pestanas[actual].rastro.heredado(prestada: SesionesAgentes.shared.esPrestada(webView), ahora: Date())
+            nuevaPestana(u, laAbrioLaPagina: true)
+            pestanas[actual].rastro = r
+        }
         else { webView.load(URLRequest(url: u)) }
         return nil
     }

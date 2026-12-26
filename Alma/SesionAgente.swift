@@ -368,6 +368,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             guard SesionesReglas.urlSegura(d), let u = URL(string: d) else { fin(["ok": false, "error": "Dirección inválida."]); return }
             liberada = nil
             ultimaAccion = Date()
+            avisarQueActuo()
             web.load(URLRequest(url: u))
             esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 0.6) { [weak self] _ in self?.leer("", fin) }
         case "leer":
@@ -375,6 +376,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         case "atras":
             guard web.canGoBack, prestado.map({ PrestamoReglas.enSitio(web.backForwardList.backItem?.url, $0) }) ?? true else { fin(["ok": false, "error": "No hay página anterior en esta pestaña."]); return }
             ultimaAccion = Date()
+            avisarQueActuo()
             web.goBack()
             esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 0.6) { [weak self] _ in self?.leer("", fin) }
         case "esperar":
@@ -604,6 +606,9 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
 
     // MARK: - El JS de las manos en esta pestaña
 
+    /// En la pestaña de la persona, cada cosa que hace un agente queda marcada: lo que se abra por eso no es de ella (MundoReglas.Rastro).
+    private func avisarQueActuo() { if prestada { ManosAlma.shared.nav?.actuoAgente(en: web) } }
+
     /// Las mismas funciones de las Manos de Alma (ManosAlma.script), en el mundo de la app de esta pestaña. Es el ÚNICO
     /// lugar que espera una respuesta del JavaScript de la página, y la espera con tope (SesionesReglas.topeJS): si el
     /// proceso de la página está trabado (un bucle, algo que espera), WKWebView no contesta nunca y, sin el tope, el paso
@@ -614,6 +619,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         a["agente"] = true   // la pestaña de un agente: nada nativo del aparato (el selector de archivos no se abre)
         guard !corriendo || webDelPaso === web else { fin(nil); return }   // la página cambió a medio paso: no se toca otra
         if let s = sitioPrestado, !PrestamoReglas.enSitio(web.url, s) { fuera = true; fin(nil); return }
+        if !MundoReglas.soloMiran.contains(cmd) { avisarQueActuo() }
         guard let d = try? JSONSerialization.data(withJSONObject: a), let s = String(data: d, encoding: .utf8) else { fin(nil); return }
         let codigo: String
         if cmd.hasPrefix("tarjeta_") { codigo = TarjetaReglas.script + "\n;window.__almaTarjeta('" + cmd + "', " + s + ");" }   // la Tarjeta de Alma, aparte de las manos

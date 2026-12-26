@@ -106,7 +106,7 @@ final class NavegadorIsla: ObservableObject {
         let t = que == .ir ? t0.trimmingCharacters(in: .whitespacesAndNewlines) : Direcciones.texto(R.escrito(t0, puesto: puesto).trimmingCharacters(in: .whitespacesAndNewlines))
         switch que {
         case .nada, .secreto: return
-        case .ir: cerrar(); nav.abrir(texto: t)
+        case .ir: cerrar(); nav.abrir(texto: t, persona: true)
         case .buscar: cerrar(); nav.buscar(t)
         case .alma: pedir(t, modo, nav, alTrabajar)
         }

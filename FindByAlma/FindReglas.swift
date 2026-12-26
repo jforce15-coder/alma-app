@@ -82,12 +82,7 @@ enum FindReglas {
         Array(urls.filter(NavegadorReglas.seGuarda).compactMap(sinParametros).prefix(tope))
     }
 
-    static func sinParametros(_ url: String) -> String? {
-        guard var c = URLComponents(string: url) else { return nil }
-        c.query = nil
-        c.fragment = nil
-        return c.string
-    }
+    static func sinParametros(_ url: String) -> String? { NavegadorReglas.sinParametros(url) }
 
     // MARK: - Lo que la página lanza
 
