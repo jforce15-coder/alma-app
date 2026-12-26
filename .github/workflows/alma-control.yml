@@ -69,7 +69,7 @@ jobs:
         run: |
           # Hasta 27.2: con 27.3 no se resuelve sherpa-onnx (testflight.yml, XCODE_TOPE).
           ls -d /Applications/Xcode_*.app
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_27{,.0,.1,.2}{,.[0-9]}.app 2>/dev/null | sort -V | tail -1)"
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_27{,.0,.0.*,.1,.1.*,.2,.2.*}.app 2>/dev/null | sort -V | tail -1)"
           xcodebuild -version
           echo "SDK del iPhone: $(xcrun --sdk iphoneos --show-sdk-version)"
           command -v rg >/dev/null || brew install ripgrep
