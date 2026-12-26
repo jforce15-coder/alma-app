@@ -86,6 +86,33 @@ do {
     revisa(E.contestaIgual("abrir") && E.contestaIgual("tocar") && !E.contestaIgual("leer"), "un paso ya hecho que el Hub repite no se hace dos veces")
 }
 
+// El tope, lo que sale de un paso a medias y los avisos al Hub
+do {
+    var t = E.Turno(); t.aLaVista = true; t.toque = t0; t.teclado = true; t.escribio = true
+    revisa(E.porque(t, ahora: a(E.tope * 3), alFrente: true) == .escribe, "con el teclado abierto y la app en la pantalla no hay tope")
+    revisa(E.porque(t, ahora: a(E.tope * 3), alFrente: false) == nil, "con la app al fondo, sí")
+    let o = E.sinLoSuyo(["ok": true, "cambio": "Se abrió el menú", "texto": "x", "elementos": ["x"], "titulo": "x", "enlaces": ["x"], "fila": "x"])
+    revisa(o["ok"] as? Bool == true && o["cambio"] as? String == "Se abrió el menú" && ["texto", "elementos", "titulo", "enlaces", "fila"].allSatisfy { o[$0] == nil } && o["que"] != nil, "con Juan en la página sale si se hizo, no lo que hay en ella")
+    revisa(E.sinLoSuyo(["ok": true, "que": "Listo"])["que"] as? String == "Listo", "lo que no trae nada de la página sale igual")
+}
+do {
+    var m = E.Mano()
+    revisa(m.sigue(quiere: false, renueva: false, ahora: t0) == nil, "sin nada de Juan no se manda nada")
+    revisa(m.sigue(quiere: true, renueva: true, ahora: t0) == true, "la toma: se avisa")
+    revisa(m.sigue(quiere: false, renueva: false, ahora: a(1)) == nil, "hasta que el Hub conteste no sale otro: siempre en orden")
+    m.contesto(true)
+    revisa(m.sigue(quiere: true, renueva: true, ahora: a(20)) == nil && m.sigue(quiere: true, renueva: false, ahora: a(300)) == nil, "ya lo sabe: no se repite antes de tiempo")
+    revisa(m.sigue(quiere: true, renueva: true, ahora: a(E.recordar)) == true, "se le recuerda")
+    m.contesto(false)
+    revisa(m.sigue(quiere: false, renueva: false, ahora: a(50)) == false, "la suelta: se avisa, aunque el último aviso no tuviera respuesta")
+    m.contesto(false)
+    revisa(m.sigue(quiere: false, renueva: false, ahora: a(60)) == false, "sin respuesta, se repite")
+    m.contesto(true)
+    revisa(m.sigue(quiere: false, renueva: false, ahora: a(70)) == nil, "contestó: ya no")
+    m.suelta()
+    revisa(m.sigue(quiere: false, renueva: false, ahora: a(80)) == false, "«Que siga» siempre se manda")
+}
+
 // El cursor y el zoom
 do {
     var t = E.Turno()

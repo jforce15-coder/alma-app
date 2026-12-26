@@ -100,7 +100,7 @@ final class PasosPedido: ObservableObject {
 
     private func fotografiar(_ i: Int, _ tab: PestanaAgente) {
         let w = tab.web, u = w.url?.absoluteString ?? "", b = w.bounds, pedido = linea?.pedido
-        let puede: () -> Bool = { R.foto(url: u, titulo: w.title ?? "", delicada: tab.delicada, guardaSesion: w.configuration.websiteDataStore.isPersistent, cargando: w.isLoading) }
+        let puede: () -> Bool = { R.foto(url: u, titulo: w.title ?? "", delicada: tab.delicada || tab.deJuanAhora != nil, guardaSesion: w.configuration.websiteDataStore.isPersistent, cargando: w.isLoading) }
         guard w.window != nil, b.width > 10, b.height > 10, puede() else { return }
         let c = WKSnapshotConfiguration()
         c.rect = CGRect(x: 0, y: 0, width: b.width, height: min(b.height, b.width * R.fotoAlto))

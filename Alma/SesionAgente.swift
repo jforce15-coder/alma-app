@@ -133,7 +133,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             w0.observe(\.isLoading, options: [.new]) { w, _ in
                 mio(w) {
                     $0.cargando = w.isLoading
-                    if $0.prestada, !w.isLoading { $0.enfocadaPara = nil; $0.juan.tocoEsta = false; $0.revisarPrivada() }   // la suya lo sabe por didFinish
+                    if $0.prestada, !w.isLoading { $0.enfocadaPara = nil; $0.revisarPrivada() }   // la suya lo sabe por didFinish
                 }
             },
         ]
@@ -290,7 +290,13 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     }
     /// ¿Por qué es de Juan ahora? nil: no lo es.
     /// En blanco tampoco: no hay nada suyo que perder y el agente le trae la página donde le toca entrar.
-    var deJuanAhora: EntrarReglas.Porque? { enBlanco && privada == nil ? nil : EntrarReglas.porque(juan, ahora: Date()) }
+    var deJuanAhora: EntrarReglas.Porque? {
+        guard !enBlanco || privada != nil else { return nil }
+        var t = juan
+        // La prestada está delante de él mientras sea la que se ve en su navegador.
+        if prestada, let nav = ManosAlma.shared.nav, nav.web === web, !nav.enInicio { t.aLaVista = true }
+        return EntrarReglas.porque(t, ahora: Date(), alFrente: UIApplication.shared.applicationState != .background)
+    }
     /// Juan la está usando: tocó algo o tiene el teclado abierto en ella.
     var enSusManos: Bool { EntrarReglas.quieta(juan) }
     var avisaHub: Bool { EntrarReglas.avisa(deJuanAhora, aLaVista: juan.aLaVista, prestada: prestada) }
@@ -331,8 +337,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         SesionesAgentes.shared.cuidarJuan()
     }
     private var hayMarco: Bool { EntrarReglas.hayMarco(marcos, ahora: Date()) }
-    /// Al soltarla va dónde quedó, limpia. Vacía si sigue en una página privada: así el Hub sabe que todavía no terminó de entrar.
-    var paraSoltar: String { enBlanco || privada != nil ? "" : Direcciones.limpia(direccion) }
+    /// Al soltarla va dónde quedó. Vacía si sigue en una página privada: así el Hub sabe que todavía no terminó de entrar. La limpia quien la manda (cuidarJuan).
+    var paraSoltar: String { enBlanco || privada != nil ? "" : direccion }
     /// Un marco que se fue deja de repetir: se vuelve a mirar en cada latido.
     func cuidarMarcos() {
         guard !marcos.isEmpty else { return }
@@ -464,6 +470,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             // La tarjeta vuelve solo con sí o no (TarjetaReglas.salida): con la tarjeta a la vista no es un «Te toca a ti».
             if accion == "tarjeta", r["te_toca"] == nil { fin0(TarjetaReglas.salida(r)); return }
             r = Direcciones.salida(SesionesReglas.conPedidos(r, self.pedidos, actua: actua))
+            if let p = self.deJuanAhora, p != .entra { r = EntrarReglas.sinLoSuyo(r) }   // Juan la tomó con el paso a medias
             fin0(SesionesReglas.salida(r, pausa: self.privada?.rawValue, sitio: SesionesReglas.sitio(self.direccion)))
         }
         let limite = SesionesReglas.topePaso(accion, riesgoSalida: riesgoSalida)
@@ -886,11 +893,13 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         if !deJuan { pidio(.camara) }
         decisionHandler(deJuan ? .prompt : .deny)
     }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { if webView === web { empezoPagina() } }
+    /// Entró otra página: lo que dijeron los marcos y los toques era de la anterior. La prestada lo sabe por el Navegador.
+    func empezoPagina() { juan.tocoEsta = false; marcos = [:] }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         AlmacenAgentes.shared.guardar()   // el login que se acaba de hacer queda guardado (SesionGuardadaReglas)
         guard webView === web else { return }   // su página cargó mientras trabajaba en la de Juan: esa no se recuerda
         enfocadaPara = nil   // documento nuevo: lo preparado se fue con el anterior
-        juan.tocoEsta = false; marcos = [:]
         repetida = preparadaEn != nil && preparadaEn == SesionesReglas.paraRecordar(direccion)
         revisarPrivada()
         if privada == nil, let r = SesionesReglas.paraRecordar(direccion) { UserDefaults.standard.set(r, forKey: recuerdo) }
@@ -913,7 +922,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     @Published private(set) var fotos: [FotoPagina] = []
     /// ¿Se le puede tomar foto ahora? Nunca a una pantalla privada ni a la del pago o dar acceso (Los4PantallaReglas).
     var fotografiable: Bool {
-        web.window != nil && Los4PantallaReglas.puedeFotografiar(direccion: direccion, privada: privada != nil, deJuan: deJuan != nil, cargando: cargando)
+        web.window != nil && Los4PantallaReglas.puedeFotografiar(direccion: direccion, privada: privada != nil, deJuan: deJuan != nil, cargando: cargando, enUso: delicada || deJuanAhora != nil)
     }
     /// Para «Te toca a ti»: la foto de ahora, o nil si es una pantalla de Juan.
     func fotoDeAhora(_ c: WKSnapshotConfiguration, _ fin: @escaping (UIImage?) -> Void) {
@@ -929,7 +938,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         c.rect = CGRect(x: 0, y: 0, width: b.width, height: min(b.height, b.width * 1.1))
         c.snapshotWidth = 160
         Navegador.foto(web, c, liberada: dijoListo) { [weak self] img in
-            guard let self, let img, Los4PantallaReglas.sitio(self.direccion) == sitio, self.privada == nil, self.deJuan == nil else { return }
+            guard let self, let img, Los4PantallaReglas.sitio(self.direccion) == sitio, self.fotografiable else { return }
             let orden = Los4PantallaReglas.sumarFoto(self.fotos.map(\.sitio), nueva: sitio)
             let todas = [FotoPagina(sitio: sitio, imagen: img)] + self.fotos.filter { $0.sitio != sitio }
             self.fotos = orden.compactMap { s in todas.first { $0.sitio == s } }
@@ -1374,7 +1383,9 @@ final class SesionesAgentes: ObservableObject {
 
     /// «Listo» en «Te toca a ti»: la pestaña vuelve a leer y el agente despierta.
     func listo(_ rol: SesionesReglas.Rol) {
+        aMano.remove(rol)   // su «Listo» también suelta la que navegaba a mano
         pestanas[rol]?.listo()
+        cuidarJuan()
         if rol == .navegador { PasosPedido.shared.listo() }
         hub(["op": "listo", "rol": rol.rawValue]) { [weak self] j in
             if let v = j?["vista"] as? [String: Any] { self?.vista = v }
@@ -1422,26 +1433,35 @@ final class SesionesAgentes: ObservableObject {
     /// estado del Hub: el Hub se queda solo con el sitio).
     @Published private(set) var aMano: Set<SesionesReglas.Rol> = []
     func mano(_ rol: SesionesReglas.Rol, _ si: Bool, url: String = "") {
-        if !si { pestanas[rol]?.soltarDeJuan() }
-        guard !rol.pasos.isEmpty, si != aMano.contains(rol) else { return }
-        if si { aMano.insert(rol) } else { aMano.remove(rol) }
-        hub(["op": "mano", "rol": rol.rawValue, "si": si, "url": si ? "" : Direcciones.limpia(url)]) { [weak self] j in
-            if let v = j?["vista"] as? [String: Any] { self?.vista = v }
-            self?.refrescar()
+        guard !rol.pasos.isEmpty else { return }
+        if si { aMano.insert(rol) } else {
+            aMano.remove(rol)
+            dondeSolto[rol] = url.isEmpty ? nil : url
+            avisos[rol, default: EntrarReglas.Mano()].suelta()
+            pestanas[rol]?.soltarDeJuan()
         }
+        cuidarJuan()
     }
     /// Juan entra en la página de una pestaña (EntrarReglas.avisa): se le dice al Hub por la misma vía de navegar a mano, para que
     /// no le entregue pasos ni venza la tarea; se le recuerda antes de cada minuto y se le avisa al soltarla.
-    private var entrando: [SesionesReglas.Rol: Date] = [:]
+    /// Es el único que manda «mano», también al navegar a mano: en orden, y al soltar se repite hasta que el Hub conteste.
+    private var avisos: [SesionesReglas.Rol: EntrarReglas.Mano] = [:]
+    private var dondeSolto: [SesionesReglas.Rol: String] = [:]
     var juanEntra: Bool { pestanas.values.contains { $0.avisaHub } }
     func cuidarJuan() {
         for (rol, tab) in pestanas where !rol.pasos.isEmpty {
-            if tab.avisaHub {
-                if let d = entrando[rol], Date().timeIntervalSince(d) < EntrarReglas.recordar { continue }
-                entrando[rol] = Date()
-                hub(["op": "mano", "rol": rol.rawValue, "si": true, "url": ""]) { _ in }
-            } else if entrando.removeValue(forKey: rol) != nil, !aMano.contains(rol) {
-                hub(["op": "mano", "rol": rol.rawValue, "si": false, "url": tab.paraSoltar]) { [weak self] _ in self?.refrescar() }
+            let entra = tab.avisaHub
+            let renueva = entra || (rol == .navegador && detenidos != nil)
+            guard let si = avisos[rol, default: EntrarReglas.Mano()].sigue(quiere: entra || aMano.contains(rol), renueva: renueva, ahora: Date()) else { continue }
+            if si { dondeSolto[rol] = nil }
+            let url = dondeSolto[rol] ?? tab.paraSoltar
+            hub(["op": "mano", "rol": rol.rawValue, "si": si, "url": si ? "" : Direcciones.limpia(url)]) { [weak self] j in
+                guard let self else { return }
+                self.avisos[rol]?.contesto(j != nil)
+                guard let j else { return }   // sin red: se manda otra vez en el próximo latido
+                if let v = j["vista"] as? [String: Any] { self.vista = v }
+                if !si { self.dondeSolto[rol] = nil; self.refrescar() }
+                self.cuidarJuan()   // lo que cambió mientras el Hub contestaba
             }
         }
     }
@@ -1454,13 +1474,9 @@ final class SesionesAgentes: ObservableObject {
         detenidos = si ? Date() : nil
         mano(.navegador, si, url: pestanas[.navegador]?.web.url?.absoluteString ?? "")
     }
-    /// El Hub suelta la pestaña a los 8 min: mientras Juan siga en esa página, se le vuelve a decir antes.
+    /// Mientras Juan siga en esa página, cuidarJuan se lo recuerda al Hub.
     private func cuidarDetenidos() {
-        guard let d = detenidos else { return }
-        guard aMano.contains(.navegador) else { detenidos = nil; PasosPedido.shared.soltaron(); return }
-        guard Date().timeIntervalSince(d) > 240 else { return }
-        detenidos = Date()
-        hub(["op": "mano", "rol": SesionesReglas.Rol.navegador.rawValue, "si": true, "url": ""]) { _ in }
+        if detenidos != nil, !aMano.contains(.navegador) { detenidos = nil; PasosPedido.shared.soltaron() }
     }
     /// La Corrección de Juan (Hub glosario): lo que le dice a un agente llega como instrucción suya al contexto del pedido.
     /// fin: si llegó y la frase para Juan (o el motivo del no).

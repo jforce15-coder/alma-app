@@ -47,7 +47,8 @@ enum EntrarReglas {
     enum Porque: Equatable { case escribe, entra, toca }
 
     /// ¿Es de Juan ahora? nil: no.
-    static func porque(_ t: Turno, ahora: Date) -> Porque? {
+    static func porque(_ t: Turno, ahora: Date, alFrente: Bool = false) -> Porque? {
+        if t.teclado, alFrente { return .escribe }   // con el teclado abierto y la app en la pantalla no hay tope
         let hace = { (d: Date?) -> TimeInterval in d.map { ahora.timeIntervalSince($0) } ?? .infinity }
         let ultimo = min(hace(t.toque), hace(t.abierta))
         if t.teclado || t.suya || (t.escribio && t.aLaVista), ultimo < tope { return .escribe }
@@ -118,6 +119,45 @@ enum EntrarReglas {
     /// El Hub vuelve a entregar un paso a los 90 s si la respuesta no le llegó. Si ese paso ya se hizo, se le manda la misma
     /// respuesta: hacerlo otra vez recargaba la página o repetía un toque. Lo que solo mira se hace de nuevo.
     static func contestaIgual(_ accion: String) -> Bool { !["leer", "esperar", "enlaces", "bandeja"].contains(accion) }
+
+    /// Lo que sale de un paso ya empezado cuando Juan tomó la página: si se hizo y qué cambió, sin lo que hay en ella.
+    static func sinLoSuyo(_ r: [String: Any]) -> [String: Any] {
+        var o = r, quito = false
+        for k in ["texto", "elementos", "titulo", "enlaces", "fila"] where o.removeValue(forKey: k) != nil { quito = true }
+        if quito, o["que"] == nil { o["que"] = "Juan está usando esta página: léela otra vez cuando la suelte." }
+        return o
+    }
+
+    // MARK: - Avisarle al Hub, en orden
+
+    /// Los avisos «mano» de una pestaña: uno a la vez, y el de soltar se repite hasta que el Hub conteste.
+    struct Mano: Equatable {
+        private var enVuelo: Bool?
+        private var salio = Date.distantPast
+        /// Cuándo salió el último «la tiene Juan» que el Hub contestó.
+        private var dicho: Date?
+        /// Se le dijo que Juan la tiene (o Juan pidió soltarla) y todavía no contestó que quedó libre.
+        private var porSoltar = false
+
+        /// Qué se manda ahora: true, la tiene Juan; false, la soltó; nil, nada. `renueva`: se le recuerda antes de cada minuto.
+        mutating func sigue(quiere: Bool, renueva: Bool, ahora: Date) -> Bool? {
+            guard enVuelo == nil else { return nil }
+            if quiere {
+                if let d = dicho, !renueva || ahora.timeIntervalSince(d) < EntrarReglas.recordar { return nil }
+                porSoltar = true
+            } else if !porSoltar { return nil }
+            enVuelo = quiere; salio = ahora
+            return quiere
+        }
+        mutating func contesto(_ llego: Bool) {
+            guard let si = enVuelo else { return }
+            enVuelo = nil
+            dicho = si && llego ? salio : nil
+            if !si, llego { porSoltar = false }
+        }
+        /// «Que siga», con su dedo: se manda aunque esta app no recuerde haberla tomado.
+        mutating func suelta() { porSoltar = true }
+    }
 
     /// ¿Se deja quieta (sin zoom ni cursor)? Desde que Juan la toca hasta que carga otra página.
     static func quieta(_ t: Turno) -> Bool { t.teclado || t.tocoEsta }
