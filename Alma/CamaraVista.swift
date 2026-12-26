@@ -27,6 +27,8 @@ struct CamaraVista: View {
     @State private var ruta: [PasoCamara] = []
     /// El rollo abierto en la cámara: uno nuevo al abrir (en silencio), o el anterior que se eligió en el chip.
     @State private var rolloId: UUID?
+    /// El Turno de la cámara es de toda esta pantalla, no solo de la imagen en vivo (TurnoCamara).
+    @State private var turno = TurnoCamara.Sena()
 
     var body: some View {
         NavigationStack(path: $ruta) {
@@ -50,8 +52,14 @@ struct CamaraVista: View {
         .preferredColorScheme(.dark)
         // El Morph (Moments v3, T8): con el botón del menú de dónde salir, la Cámara aparece detrás del círculo que viaja.
         .modifier(MorphCamaraCapa())
-        .onAppear { if rolloId == nil { rolloId = rollos.nuevo().id } }
-        .onDisappear { if let id = rolloId { rollos.soltarSiVacio(id) } }
+        .onAppear {
+            TurnoCamara.shared.tomar(turno.id) {}
+            if rolloId == nil { rolloId = rollos.nuevo().id }
+        }
+        .onDisappear {
+            TurnoCamara.shared.soltar(turno.id)
+            if let id = rolloId { rollos.soltarSiVacio(id) }
+        }
     }
 
     /// Cambiar de rollo sin cerrar la cámara: nil es «Rollo nuevo». El que se deja, si quedó vacío, no se queda.

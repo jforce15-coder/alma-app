@@ -151,6 +151,7 @@ struct PaginaCompleta: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+            if type != .microphone, !Avisos.pideCamara(webView) { decisionHandler(.deny); return }   // la Cámara de Alma tiene el turno
             decisionHandler(padre.reglas.concedeMedios(origin.protocol, origin.host, frame.isMainFrame, type) ? .grant : .deny)
         }
 
