@@ -45,6 +45,16 @@ if [ "$(cat $C/.piezas/lista 2>/dev/null || true)" != "$SENAL" ]; then
   echo "$SENAL" > $C/.piezas/lista
 fi
 
+# El modelo del Modo calle va en toda Alma: el mismo y con las mismas sumas que en testflight.yml.
+if [ ! -f Modelos/Calle/tokens.txt ]; then
+  M=sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20; T="$(mktemp -d)"; mkdir -p "$T/listo"
+  curl -fsSL --retry 3 -o "$T/kws.tar.bz2" "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/$M.tar.bz2"
+  tar xjf "$T/kws.tar.bz2" -C "$T"
+  sed -n "/<<'SUMAS'/,/^ *SUMAS$/p" .github/workflows/testflight.yml | sed '1d;$d' | while read -r SUMA N; do
+    echo "$SUMA  $T/$M/$N" | shasum -a 256 -c - && cp "$T/$M/$N" "$T/listo/"
+  done
+  test -f "$T/listo/tokens.txt" && mkdir -p Modelos && rm -rf Modelos/Calle && mv "$T/listo" Modelos/Calle
+fi
 bash .github/xcodegen.sh --spec project-mando.yml
 [ "$MODO" != --proyecto ] || { echo "Listo: Alma.xcodeproj lleva «Alma usa tu iPhone»."; exit 0; }
 xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain

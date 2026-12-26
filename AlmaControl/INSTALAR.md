@@ -1,6 +1,6 @@
 # «Alma usa tu iPhone»: cómo se instala sin computadora
 
-Es una función dentro de Alma, apagada de fábrica. Para que exista hacen falta un iPhone con **iOS 27** y una compilación especial de
+Es una función dentro de Alma, apagada de fábrica. Para que exista hacen falta un iPhone con **iOS 27** (27.0.1 sirve según el código) y una compilación especial de
 Alma (`project-mando.yml`). La Alma de TestFlight no la trae y no cambia.
 
 > **Nadie la ha probado en un iPhone de verdad.** Esta guía sale del código, de la documentación de Apple y de lo que cuentan otros
