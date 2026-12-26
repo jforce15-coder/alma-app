@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Los únicos cambios que Alma Control le hace a las piezas de skydive-ios (Apache 2.0, sección 4b: los cambios se dicen).
+
+  1. Patches/quick-launch.rs: la lista de apps que se pueden abrir sale de MandoApps.swift (allá eran tres).
+  2. CellUseConnection.swift: la sesión se puede leer (para el botón de inicio) y se puede usar un túnel de otra app.
+Cada cambio busca su texto exacto y, si no está una sola vez, se detiene: nunca adivina.
+    python3 -I adaptar-piezas.py <carpeta de skydive-ios>
+"""
+import os, re, sys
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+MARCA = '// Modificado por Spacio AM para Alma Control (AlmaControl/Herramientas/adaptar-piezas.py).\n'
+
+
+def cambiar(ruta, cambios):
+    with open(ruta, encoding='utf-8') as f:
+        s = f.read()
+    if s.startswith(MARCA):
+        sys.exit(f'{ruta} ya estaba cambiado: borra la carpeta .piezas y empieza de nuevo.')
+    for antes, despues in cambios:
+        if s.count(antes) != 1:
+            sys.exit(f'{ruta}: esperaba una sola vez este texto y está {s.count(antes)}:\n{antes}')
+        s = s.replace(antes, despues)
+    with open(ruta, 'w', encoding='utf-8') as f:
+        f.write(MARCA + s)
+
+
+def apps():
+    with open(os.path.join(AQUI, '..', 'MandoApps.swift'), encoding='utf-8') as f:
+        s = f.read()
+    lista = re.findall(r'^\s+MandoApp\(numero: (\d+), paquete: "([A-Za-z0-9.-]+)", nombres: \[', s, re.M)
+    if not lista or len(lista) != s.count('MandoApp(numero:'):
+        sys.exit('MandoApps.swift: un renglón por app, con la forma de los demás.')
+    if len({n for n, _ in lista}) != len(lista) or len({p for _, p in lista}) != len(lista):
+        sys.exit('MandoApps.swift: hay una app repetida.')
+    return lista
+
+
+def main():
+    if len(sys.argv) != 2 or not os.path.isdir(sys.argv[1]):
+        sys.exit(__doc__)
+    raiz, lista = sys.argv[1], apps()
+    cambiar(os.path.join(raiz, 'Patches/quick-launch.rs'), [
+        ('            1 => "com.apple.mobiletimer",\n            2 => "com.spotify.client",\n            3 => "com.apple.Maps",\n',
+         ''.join(f'            {n} => "{p}",\n' for n, p in lista)),
+        ('assert_eq!(skydive_launch_begin(4), 0);', 'assert_eq!(skydive_launch_begin(9999), 0);'),
+    ])
+    cambiar(os.path.join(raiz, 'Runtime/Sources/CellUseRuntime/CellUseConnection.swift'), [
+        ('    public var state: PhoneConnectionState { setup.state }\n',
+         '    public var state: PhoneConnectionState { setup.state }\n'
+         '    /// La sesión viva, solo con la pantalla y los toques listos.\n'
+         '    public var almaSession: DeviceSession? { setup.state.isReady ? driver.session : nil }\n'
+         '    /// Con otra app que ya abrió el túnel (LocalDevVPN), no se abre el nuestro. La ruta se revisa igual.\n'
+         '    public static var almaTunelAparte = false\n'),
+        ('        do { try await tunnel.connect(configuration: configuration, displayName: displayName) }\n',
+         '        do {\n'
+         '            if !CellUseConnection.almaTunelAparte {\n'
+         '                try await tunnel.connect(configuration: configuration, displayName: displayName)\n'
+         '            }\n'
+         '        }\n'),
+    ])
+    print(f'Piezas adaptadas: {len(lista)} apps.')
+
+
+if __name__ == '__main__':
+    main()

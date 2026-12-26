@@ -15,3 +15,9 @@ CompartirAlma/Info.plist
 # La caché de Python no va al repo
 __pycache__/
 FindByAlma/Info.plist
+
+# Alma Control: las piezas de afuera se bajan (Herramientas/compilar.sh) y el equipo de Apple es de cada quien
+AlmaControl/.piezas/
+AlmaControl/AlmaControl.xcodeproj/
+AlmaControl/Local.xcconfig
+*.ipa
