@@ -1,5 +1,5 @@
 // Pruebas de Un solo orden (Alma/MundoReglas.swift; Juan, 26-dic-2026): Mundo › Carpeta para todo lo de la persona.
-//   swiftc Alma/NavegadorReglas.swift Alma/MundoReglas.swift Pruebas/Mundo/main.swift -o /tmp/mundo && /tmp/mundo
+//   swiftc Alma/NavegadorReglas.swift Alma/MundoReglas.swift Alma/TemaReglas.swift Pruebas/Mundo/main.swift -o /tmp/mundo && /tmp/mundo
 // Las corre el robot en cada PR (testflight.yml, «Probar un solo orden»). Nombres y sitios inventados.
 import Foundation
 
@@ -54,6 +54,8 @@ func pagina(_ url: String, _ titulo: String = "Una página", buscador: Bool = fa
     M.pagina(url, titulo: titulo, buscador: buscador, fecha: fecha, sello: sello)
 }
 revisa(pagina("https://ejemplo.com/a?codigo=123#clave")?.ref == "https://ejemplo.com/a", "la dirección va sin ? ni #")
+revisa(pagina("https://ejemplo.com/watch?v=abc") == nil, "si lo del ? es la página misma (un video), no entra: guardada no abriría")
+revisa(pagina("https://ejemplo.com/a?utm_source=x") != nil, "un ? de publicidad no estorba")
 revisa(pagina("https://ana:secreta@ejemplo.com/a")?.ref == "https://ejemplo.com/a", "y sin usuario ni contraseña")
 for u in ["https://www.bancoejemplo.com/", "https://mibanca.ejemplo.com/", "https://www.paypal.com/myaccount", "https://ejemplo.bank/",
           "https://login.ejemplo.com/", "https://ejemplo.com/login", "https://ejemplo.com/reset/abc123", "https://tienda.ejemplo.com/checkout/2",
@@ -166,6 +168,28 @@ let datos = try JSONEncoder().encode(c)
 revisa(try JSONDecoder().decode(M.Estado.self, from: datos) == c, "se guarda y se lee igual")
 let ajeno = String(data: try JSONEncoder().encode(foto), encoding: .utf8)!.replacingOccurrences(of: "\"persona\"", with: "\"agente\"")
 revisa((try? JSONDecoder().decode(M.Pieza.self, from: Data(ajeno.utf8))) == nil, "ni leyéndola de un archivo entra una pieza de un agente")
+
+// MARK: - Cómo se ve (Juan, 26-dic-2026: carpetas de fábrica, y ella escoge)
+
+revisa(M.Vista.guardada(nil) == .carpetas && M.Vista.guardada("otra cosa") == .carpetas, "de fábrica, carpetas")
+revisa(M.Vista.allCases.map { $0.rawValue } == ["carpetas", "barra", "estantes"], "los valores guardados no se renombran")
+revisa(M.Vista.allCases.allSatisfy { M.Vista.guardada($0.rawValue) == $0 }, "se recuerda la que eligió")
+let tablero = M.Tablero(c)
+revisa(tablero.mundos.map { $0.id } == M.visibles(c).map { $0.id } && tablero.todo("u1").map { $0.pieza.id } == [foto.id], "cada cosa en su mundo")
+let suCarpeta = tablero.carpetas("u1").first { $0.id == album.idCarpeta }!
+revisa(tablero.dentro(suCarpeta).count == 1 && tablero.sueltas("u1").isEmpty, "lo de una carpeta no sale también suelto")
+revisa(M.visibles(c).reduce(0) { $0 + tablero.todo($1.id).count } == c.piezas.count, "ninguna cosa se queda sin enseñar")
+revisa(tablero.buscar("COCIN").count == 1 && tablero.buscar("cocina avion").isEmpty && tablero.buscar(" ").isEmpty, "busca por el principio de cada palabra")
+revisa((M.colores + [M.colorPorOrdenar]).allSatisfy { TemaReglas.contraste(0xFFFFFF, $0) >= TemaReglas.minimoTexto }, "la letra blanca se lee en todos los mundos")
+
+// MARK: - Apagar y borrar
+
+var apagada = g
+apagada.apagado = true
+revisa(M.meter(pagina("https://ejemplo.com/otra")!, en: apagada) == apagada, "apagado, no entra ninguna página nueva")
+revisa(!g.piezas.isEmpty && M.olvidarPaginas(g).piezas.isEmpty, "borrar mis páginas las quita todas")
+revisa(M.olvidarPaginas(corregida).correcciones.isEmpty && M.olvidarPaginas(corregida).aprendido.isEmpty, "y no deja rastro de sus sitios")
+revisa(M.olvidarPaginas(c).piezas[foto.id] != nil && M.olvidarPaginas(c).carpetas == c.carpetas, "las fotos, las carpetas y los mundos se quedan")
 
 print(fallos == 0 ? "Un solo orden: todo bien" : "Un solo orden: \(fallos) fallo(s)")
 exit(fallos == 0 ? 0 : 1)

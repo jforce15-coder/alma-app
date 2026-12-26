@@ -3,7 +3,7 @@ import Foundation
 /// Un solo orden (MundoReglas), guardado en este teléfono. La ÚNICA que lee y escribe mundos.json: Application Support/Mundos,
 /// fuera del respaldo de iCloud y cifrado mientras el teléfono está bloqueado (protección completa: son las páginas que la
 /// persona visitó). Nada sale del teléfono: ni al Hub ni a la conversación con Alma.
-/// Todo corre en su propia cola, fuera del hilo de la pantalla. Todavía no hay pantalla que lo enseñe (ticket 6 del spec).
+/// Todo corre en su propia cola, fuera del hilo de la pantalla. Lo enseña MundosVista.
 final class MundosGuardados {
     static let shared = MundosGuardados()
     typealias M = MundoReglas
@@ -24,6 +24,56 @@ final class MundosGuardados {
     /// En esta página apareció algo privado (contraseña, código, tarjeta o llave): deja de estar guardada.
     func olvidar(_ url: String) {
         cambiar { M.olvidarPagina(url, en: $0) }
+    }
+
+    // MARK: - Lo que pide la pantalla (MundosVista)
+
+    /// Lo guardado, ya repartido. nil: no se pudo leer (teléfono bloqueado). Contesta en el hilo de la pantalla.
+    func mirar(_ listo: @escaping (M.Tablero?) -> Void) {
+        cola.async(qos: .userInitiated) { [self] in
+            if estado == nil { estado = leer() }
+            contestar(nil, listo: { t, _ in listo(t) })
+        }
+    }
+
+    /// Un cambio hecho a mano. Con un Rechazo, nada cambió.
+    func aplicar(_ c: M.Cambio, listo: @escaping (M.Tablero?, M.Rechazo?) -> Void) {
+        aMano({ try M.aplicar(c, a: $0) }, listo: listo)
+    }
+
+    func quitarPagina(_ url: String, listo: @escaping (M.Tablero?, M.Rechazo?) -> Void) {
+        aMano({ M.olvidarPagina(url, en: $0) }, listo: listo)
+    }
+
+    func borrarPaginas(listo: @escaping (M.Tablero?, M.Rechazo?) -> Void) {
+        // También la copia que se apartó por ilegible: borrar es borrar.
+        cola.async(qos: .userInitiated) { [self] in if let u = ilegible { try? FileManager.default.removeItem(at: u) } }
+        aMano({ M.olvidarPaginas($0) }, listo: listo)
+    }
+
+    func apagar(_ si: Bool, listo: @escaping (M.Tablero?, M.Rechazo?) -> Void) {
+        aMano({ var e = $0; e.apagado = si; return e }, listo: listo)
+    }
+
+    /// Lo que ella toca se escribe en seguida: no espera a juntarse con otros cambios.
+    private func aMano(_ cambio: @escaping (M.Estado) throws -> M.Estado, listo: @escaping (M.Tablero?, M.Rechazo?) -> Void) {
+        cola.async(qos: .userInitiated) { [self] in
+            guard let antes = estado ?? leer() else { contestar(nil, listo: listo); return }
+            do {
+                let e = try cambio(antes)
+                estado = e
+                if e != antes { escribir() }
+                contestar(nil, listo: listo)
+            } catch {
+                estado = antes
+                contestar(error as? M.Rechazo ?? .noExiste, listo: listo)
+            }
+        }
+    }
+
+    private func contestar(_ r: M.Rechazo?, listo: @escaping (M.Tablero?, M.Rechazo?) -> Void) {
+        let t = estado.map { M.Tablero($0) }
+        DispatchQueue.main.async { listo(t, r) }
     }
 
     private func cambiar(_ cambio: @escaping (M.Estado) -> M.Estado) {
@@ -47,13 +97,15 @@ final class MundosGuardados {
         return dir.appendingPathComponent("mundos.json")
     }()
 
+    private var ilegible: URL? { archivo?.deletingLastPathComponent().appendingPathComponent("mundos-ilegible.json") }
+
     private func leer() -> M.Estado? {
         guard let u = archivo else { return nil }
         guard FileManager.default.fileExists(atPath: u.path) else { return M.Estado() }
         guard let d = try? Data(contentsOf: u) else { return nil }   // bloqueado: se intenta en la próxima página
         if let e = try? JSONDecoder().decode(M.Estado.self, from: d) { return e }
         // No se entiende: se aparta, no se borra, y se empieza de nuevo.
-        let aparte = u.deletingLastPathComponent().appendingPathComponent("mundos-ilegible.json")
+        guard let aparte = ilegible else { return nil }
         try? FileManager.default.removeItem(at: aparte)
         guard (try? FileManager.default.moveItem(at: u, to: aparte)) != nil else { return nil }
         return M.Estado()
@@ -65,12 +117,16 @@ final class MundosGuardados {
         porEscribir = true
         cola.asyncAfter(deadline: .now() + 2) { [self] in
             porEscribir = false
-            guard let e = estado, var u = archivo, let d = try? JSONEncoder().encode(e) else { return }
-            try? d.write(to: u, options: [.atomic, .completeFileProtection])
-            // Escribir de una vez reemplaza el archivo: se vuelve a marcar fuera del respaldo.
-            var rv = URLResourceValues()
-            rv.isExcludedFromBackup = true
-            try? u.setResourceValues(rv)
+            escribir()
         }
+    }
+
+    private func escribir() {
+        guard let e = estado, var u = archivo, let d = try? JSONEncoder().encode(e) else { return }
+        try? d.write(to: u, options: [.atomic, .completeFileProtection])
+        // Escribir de una vez reemplaza el archivo: se vuelve a marcar fuera del respaldo.
+        var rv = URLResourceValues()
+        rv.isExcludedFromBackup = true
+        try? u.setResourceValues(rv)
     }
 }

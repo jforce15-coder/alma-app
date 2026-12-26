@@ -580,6 +580,16 @@ final class Navegador: NSObject, ObservableObject {
         if let i = PestanasReglas.paraNavegar(pestanas.dropFirst().map { $0.url }, ultima: ultima) { irA(i) } else { nuevaPestana() }
     }
 
+    /// Una página guardada que la persona tocó en Tus mundos: en su pestaña si sigue abierta, o en una nueva.
+    func abrirDeMundos(_ direccion: String) {
+        guard let u = URL(string: direccion) else { return }
+        verPestanas = false
+        if let i = pestanas.indices.first(where: { $0 > 0 && pestanas[$0].url == direccion }) { elegir(i); return }
+        Macro.shared.pausar()
+        nuevaPestana(u)
+        pestanas[actual].rastro.escribio(Date())
+    }
+
     /// Una página de Spacio AM que abre la app (una conversación del Hub): va en la pestaña de Alma.
     func cargarEnAlma(_ u: URL) {
         irA(0)

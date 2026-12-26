@@ -2211,8 +2211,8 @@ jobs:
           if grep -rln 'persona: true' Alma --include='*.swift' | grep -vE '^Alma/(ContentView|NavegadorIsla|PreguntaLos4Vista)\.swift$'; then
             echo "::error::Solo lo que la persona escribe (la barra, la isla, la pregunta de Los 4) abre con «persona: true»: lo de un agente nunca entra en sus mundos (MundoReglas)."; exit 1
           fi
-          if grep -rln 'MundosGuardados\.shared' Alma --include='*.swift' | grep -vE '^Alma/Navegador\.swift$'; then
-            echo "::error::Por ahora solo Alma/Navegador.swift le habla a MundosGuardados. Si es la pantalla o una fuente nueva (specs/2026-12-26-un-solo-orden), agrégala aquí; Los 4, las manos, la Macro y la voz, nunca."; exit 1
+          if grep -rln 'MundosGuardados\.shared' Alma --include='*.swift' | grep -vE '^Alma/(Navegador|MundosVista)\.swift$'; then
+            echo "::error::Por ahora solo Alma/Navegador.swift y su pantalla, Alma/MundosVista.swift, le hablan a MundosGuardados. Si es una fuente nueva (specs/2026-12-26-un-solo-orden), agrégala aquí; Los 4, las manos, la Macro y la voz, nunca."; exit 1
           fi
           grep -q 'if !MundoReglas.soloMiran.contains(cmd) { nav?.actuoAgente() }' Alma/ManosAlma.swift \
             && grep -q 'p.sello = p.rastro.sello(paso, prestada: SesionesAgentes.shared.esPrestada(w)' Alma/Navegador.swift \
@@ -2221,7 +2221,7 @@ jobs:
           grep -q 'completeFileProtection\]' Alma/MundosGuardados.swift && grep -q 'isExcludedFromBackup = true' Alma/MundosGuardados.swift \
             && ! grep -nE 'URLSession|URLRequest|UserDefaults|HubReintento|Logger|print\(' Alma/MundosGuardados.swift Alma/MundoReglas.swift \
             || { echo "::error file=Alma/MundosGuardados.swift::mundos.json va cifrado, fuera del respaldo, y nada sale del teléfono ni al registro."; exit 1; }
-          xcrun swiftc Alma/NavegadorReglas.swift Alma/MundoReglas.swift Pruebas/Mundo/main.swift -o /tmp/mundo
+          xcrun swiftc Alma/NavegadorReglas.swift Alma/MundoReglas.swift Alma/TemaReglas.swift Pruebas/Mundo/main.swift -o /tmp/mundo
           /tmp/mundo
           # El error que no se puede escribir: hacer un sello a mano no compila.
           EXT=swift; mkdir -p /tmp/mundo-no && echo 'let sello = MundoReglas.DeLaPersona()' > "/tmp/mundo-no/main.$EXT"

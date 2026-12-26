@@ -135,8 +135,14 @@ enum MundoReglas {
     static func pagina(_ url: String, titulo: String, buscador: Bool, fecha: Date, sello: DeLaPersona) -> Pieza? {
         guard NavegadorReglas.seGuarda(url), let limpia = NavegadorReglas.sinParametros(url), let u = URL(string: limpia),
               let host = u.host?.lowercased(), !NavegadorReglas.esDeSpacio(host), !esPrivada(host: host, ruta: u.path, titulo: titulo),
-              !(buscador && esResultados(u.path)) else { return nil }
+              !(buscador && esResultados(u.path)), !seAbrePorSuConsulta(url) else { return nil }
         return Pieza(.pagina, fuente: .navegador, ref: limpia, titulo: tituloLimpio(titulo, url: limpia), fecha: fecha, sello: sello)
+    }
+
+    /// Hay páginas que son su «?»: un video es watch?v=…, un artículo es ?id=… Como lo del ? no se guarda, su dirección ya no
+    /// llevaría a ella: no entran, para que tocar una página guardada siempre la abra.
+    private static func seAbrePorSuConsulta(_ url: String) -> Bool {
+        (URLComponents(string: url)?.queryItems ?? []).contains { ["v", "id", "p", "q", "s", "list", "item", "pid", "sku", "story_fbid", "page_id"].contains($0.name.lowercased()) }
     }
 
     /// Los resultados de un buscador: sin el ? no dicen nada, y el título lleva lo que se buscó.
@@ -241,6 +247,8 @@ enum MundoReglas {
         var correcciones: [String: Lugar] = [:]
         /// Lo que esas correcciones enseñan: por sitio, cuántas veces a cada lugar.
         var aprendido: [String: [Lugar: Int]] = [:]
+        /// La persona apagó que se guarden sus páginas: lo de antes sigue, lo nuevo no entra.
+        var apagado = false
         init() {}
     }
 
@@ -270,6 +278,70 @@ enum MundoReglas {
     }
     static func porConfirmar(_ e: Estado) -> [Ficha] {
         e.piezas.values.filter { $0.confianza < umbral }.sorted { ($0.pieza.fecha, $0.pieza.id) > ($1.pieza.fecha, $1.pieza.id) }
+    }
+
+    // MARK: - Cómo se ve
+
+    /// Las tres formas de ver lo mismo (Juan, 26-dic-2026: «que tal vez el default sea carpetas, pero que también haya un toggle… en
+    /// la parte de arriba»). Solo cambia cómo se dibuja: el orden de abajo es uno. El valor guardado no se renombra.
+    enum Vista: String, CaseIterable, Identifiable {
+        case carpetas, barra, estantes
+        var id: String { rawValue }
+        var nombre: String {
+            switch self { case .carpetas: return "Carpetas"; case .barra: return "Barra"; case .estantes: return "Estantes" }
+        }
+        static let deFabrica = Vista.carpetas
+        /// La que eligió la última vez; si no eligió, o no se entiende, la de fábrica.
+        static func guardada(_ s: String?) -> Vista { s.flatMap { Vista(rawValue: $0) } ?? deFabrica }
+    }
+
+    /// Todo ya repartido, para dibujar cualquiera de las tres vistas sin volver a contar.
+    struct Tablero: Equatable {
+        var estado: Estado
+        var mundos: [Mundo]
+        var porConfirmar: [Ficha]
+        /// Lo de cada mundo, lo más nuevo primero.
+        var deMundo: [String: [Ficha]]
+
+        init(_ e: Estado) {
+            estado = e
+            mundos = MundoReglas.visibles(e)
+            porConfirmar = MundoReglas.porConfirmar(e)
+            let casa = Dictionary(e.carpetas.map { ($0.id, $0.mundo) }, uniquingKeysWith: { a, _ in a })
+            deMundo = Dictionary(grouping: e.piezas.values.sorted { ($0.pieza.fecha, $0.pieza.id) > ($1.pieza.fecha, $1.pieza.id) }) { f in
+                switch f.lugar { case .mundo(let m): return m; case .carpeta(let c): return casa[c] ?? porOrdenar.id }
+            }
+        }
+
+        func todo(_ mundo: String) -> [Ficha] { deMundo[mundo] ?? [] }
+        func carpetas(_ mundo: String) -> [Carpeta] { estado.carpetas.filter { $0.mundo == mundo } }
+        func dentro(_ carpeta: Carpeta) -> [Ficha] { todo(carpeta.mundo).filter { $0.lugar == .carpeta(carpeta.id) } }
+        /// Las que están en el mundo sin carpeta.
+        func sueltas(_ mundo: String) -> [Ficha] { todo(mundo).filter { $0.lugar == .mundo(mundo) } }
+
+        /// Buscar en todo: cada palabra tiene que estar en el título, el sitio o el lugar.
+        func buscar(_ q: String) -> [Ficha] {
+            let ps = palabras(q)
+            guard !ps.isEmpty else { return [] }
+            return mundos.flatMap { todo($0.id) }.filter { f in
+                let t = palabras([f.pieza.titulo, f.pieza.ref, ruta(f.lugar, estado)].joined(separator: " "))
+                return ps.allSatisfy { p in t.contains { $0.hasPrefix(p) } }
+            }
+        }
+    }
+
+    /// El color de cada mundo, siempre el mismo. Todos aguantan letra blanca (la prueba lo mide).
+    static let colores: [UInt32] = [0x7F4334, 0x3F4A5E, 0x7A3F4C, 0x2F5B63, 0x5A5638, 0x3D5943, 0x5E4A6B, 0x6B4A2F, 0x35566E]
+    static let colorPorOrdenar: UInt32 = 0x5F5957
+    static func color(_ mundo: String) -> UInt32 {
+        if mundo == porOrdenar.id { return colorPorOrdenar }
+        if let i = fabrica.firstIndex(where: { $0.mundo.id == mundo }) { return colores[i % colores.count] }
+        return colores[mundo.unicodeScalars.reduce(0) { ($0 + Int($1.value)) % 9973 } % colores.count]
+    }
+    /// Su símbolo del sistema.
+    static func simbolo(_ mundo: String) -> String {
+        ["familia": "heart", "trabajo": "briefcase", "casa": "house", "salud": "cross.case", "dinero": "banknote", "viajes": "airplane",
+         "compras": "bag", "aprender": "book", "tiempo-libre": "music.note", porOrdenar.id: "tray"][mundo] ?? "circle.hexagongrid"
     }
 
     // MARK: - A dónde va
@@ -363,6 +435,7 @@ enum MundoReglas {
 
     /// Pone la pieza en su lugar (o la actualiza si ya estaba).
     static func meter(_ p: Pieza, en e: Estado) -> Estado {
+        guard !(e.apagado && p.tipo == .pagina) else { return e }
         let v = clasificar(p, en: e)
         var r = e
         r.piezas[p.id] = Ficha(pieza: p, lugar: v.lugar, sugerido: v.sugerido, confianza: v.confianza, motivo: v.motivo)
@@ -388,6 +461,16 @@ enum MundoReglas {
         let i = id(.pagina, limpia)
         r.piezas[i] = nil
         r.correcciones[i] = nil
+        return r
+    }
+
+    /// La persona borró sus páginas: salen todas, con lo que ella corrigió de cada una y lo aprendido de sus sitios. Sus mundos,
+    /// sus carpetas y todo lo que no es una página se quedan.
+    static func olvidarPaginas(_ e: Estado) -> Estado {
+        var r = e
+        r.piezas = e.piezas.filter { $0.value.pieza.tipo != .pagina }
+        r.correcciones = e.correcciones.filter { !$0.key.hasPrefix(id(.pagina, "")) }
+        r.aprendido = [:]
         return r
     }
 
