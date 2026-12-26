@@ -58,6 +58,7 @@ final class AbrirApp {
         var contesto = false
         let una: (R.Salio) -> Void = { s in if !contesto { contesto = true; fin(s) } }
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { una(.sinRespuesta) }
+        ManosAlma.shared.nav?.actuoAgente()   // si el enlace vuelve a Alma como navegador, no lo abrió la persona (MundoReglas)
         UIApplication.shared.open(u, options: [:]) { ok in DispatchQueue.main.async { una(ok ? .abrio : .noAbrio) } }
     }
 }

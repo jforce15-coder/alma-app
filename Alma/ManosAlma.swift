@@ -278,6 +278,7 @@ final class ManosAlma {
     func js(_ cmd: String, _ args: [String: Any], intento: Int = 0, _ fin: @escaping ([String: Any]?) -> Void) {
         var args = args; args["libre"] = nav?.privadaLiberada ?? false   // «Listo» en «Te toca a ti» (solo esa página)
         guard let web = nav?.web, let d = try? JSONSerialization.data(withJSONObject: args), let a = String(data: d, encoding: .utf8) else { fin(nil); return }
+        if !MundoReglas.soloMiran.contains(cmd) { nav?.actuoAgente() }   // lo que abra esta orden no es de la persona
         let codigo = ManosAlma.prologo + ManosAlma.script + "\n;window.__almaManos('" + cmd + "', " + a + ");"
         web.evaluateJavaScript(codigo, in: nil, in: .defaultClient) { r in
             var o: [String: Any]?

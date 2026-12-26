@@ -66,6 +66,16 @@ enum NavegadorReglas {
         guard let u = URL(string: url), let s = u.scheme?.lowercased(), s == "http" || s == "https", u.host != nil else { return false }
         return true
     }
+    /// La dirección sin usuario, sin lo que va después del ? y sin el # (ahí viajan códigos de un solo uso y de inicio de sesión).
+    /// La usan Find by ALMA (sus pestañas guardadas) y Un solo orden (MundoReglas).
+    static func sinParametros(_ url: String) -> String? {
+        guard var c = URLComponents(string: url) else { return nil }
+        c.user = nil
+        c.password = nil
+        c.query = nil
+        c.fragment = nil
+        return c.string
+    }
     /// ¿Es una página de Spacio AM? Esas viven en la pestaña de Alma.
     static func esDeSpacio(_ host: String?) -> Bool {
         guard let h = host?.lowercased() else { return false }

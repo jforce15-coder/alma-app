@@ -2201,6 +2201,39 @@ jobs:
           xcrun swiftc Alma/SalaReglas.swift Pruebas/Sala/main.swift -o /tmp/sala
           /tmp/sala
 
+      # Un solo orden (Juan, 26-dic-2026; specs/2026-12-26-un-solo-orden): Mundo › Carpeta para todo lo de la persona. Aquí: que lo
+      # que abren Los 4, las manos, la Macro o la voz no se pueda clasificar (la Pieza pide un sello que fuera de MundoReglas no
+      # compila, y solo la barra dice «persona: true»), que mundos.json quede cifrado, fuera del respaldo y sin salir del teléfono,
+      # y las reglas.
+      - name: Probar un solo orden
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -rln 'persona: true' Alma --include='*.swift' | grep -vE '^Alma/(ContentView|NavegadorIsla|PreguntaLos4Vista)\.swift$'; then
+            echo "::error::Solo lo que la persona escribe (la barra, la isla, la pregunta de Los 4) abre con «persona: true»: lo de un agente nunca entra en sus mundos (MundoReglas)."; exit 1
+          fi
+          if grep -rln 'MundosGuardados\.shared' Alma --include='*.swift' | grep -vE '^Alma/(Navegador|MundosVista|PestanasVista)\.swift$'; then
+            echo "::error::Por ahora solo Alma/Navegador.swift y las pantallas, Alma/MundosVista.swift y Alma/PestanasVista.swift, le hablan a MundosGuardados. Si es una fuente nueva (specs/2026-12-26-un-solo-orden), agrégala aquí; Los 4, las manos, la Macro y la voz, nunca."; exit 1
+          fi
+          grep -q 'if !MundoReglas.soloMiran.contains(cmd) { nav?.actuoAgente() }' Alma/ManosAlma.swift \
+            && grep -q 'p.sello = p.rastro.sello(paso, prestada: SesionesAgentes.shared.esPrestada(w)' Alma/Navegador.swift \
+            && grep -q 'NavegadorReglas.seVe(s, liberada: false)' Alma/Navegador.swift \
+            || { echo "::error file=Alma/Navegador.swift::Las manos avisan antes de actuar, la pestaña prestada no da sello y una página con algo privado a la vista no se guarda (MundoReglas)."; exit 1; }
+          grep -q 'rastro.heredado(prestada: SesionesAgentes.shared.esPrestada(webView)' Alma/Navegador.swift \
+            && [ "$(grep -c 'avisarQueActuo()' Alma/SesionAgente.swift)" -ge 4 ] && grep -q 'nav?.actuoAgente()   // lo abre Alma' Alma/TransporteEnCurso.swift \
+            || { echo "::error file=Alma/SesionAgente.swift::Lo que un agente hace en la pestaña de la persona, y la pestaña que nace de ahí, quedan marcados (MundoReglas.Rastro)."; exit 1; }
+          grep -q 'LoDeHoy.yo()' Alma/MundosGuardados.swift && grep -q 'MundosGuardados.cambioLaCuenta()' Alma/Puente.swift && grep -q 'MundosGuardados.cambioLaCuenta()' Alma/VozNativa.swift \
+            || { echo "::error file=Alma/MundosGuardados.swift::Cada cuenta tiene sus mundos: nunca se enseñan los de otra."; exit 1; }
+          grep -q 'completeFileProtection\]' Alma/MundosGuardados.swift && grep -q 'isExcludedFromBackup = true' Alma/MundosGuardados.swift \
+            && ! grep -nE 'URLSession|URLRequest|UserDefaults|HubReintento|Logger|print\(' Alma/MundosGuardados.swift Alma/MundoReglas.swift Alma/MundosVista.swift \
+            || { echo "::error file=Alma/MundosGuardados.swift::Lo de Tus mundos va protegido con el código del iPhone, fuera del respaldo, y nada sale del teléfono ni al registro."; exit 1; }
+          xcrun swiftc Alma/NavegadorReglas.swift Alma/DireccionReglas.swift Alma/LlavesReglas.swift Alma/MundoReglas.swift Alma/TemaReglas.swift Pruebas/Mundo/main.swift -o /tmp/mundo
+          /tmp/mundo
+          # El error que no se puede escribir: hacer un sello a mano no compila.
+          EXT=swift; mkdir -p /tmp/mundo-no && echo 'let sello = MundoReglas.DeLaPersona()' > "/tmp/mundo-no/main.$EXT"
+          if xcrun swiftc -typecheck Alma/NavegadorReglas.swift Alma/DireccionReglas.swift Alma/LlavesReglas.swift Alma/MundoReglas.swift "/tmp/mundo-no/main.$EXT" 2>/dev/null; then
+            echo "::error file=Alma/MundoReglas.swift::El sello DeLaPersona se pudo crear fuera de MundoReglas: su init es fileprivate, para que lo de un agente no se pueda clasificar."; exit 1
+          fi
+
       # El Ecosistema de Alma (Hub: Decisión 065, «Cómo se cuida»): cada Módulo vive en su carpeta y solo usa el Núcleo común,
       # que ahora tiene nombre en un solo lugar (Ecosistema.json). Aquí, para todos los módulos a la vez: que toda app de
       # project.yml sea de Alma o la app aparte declarada de un módulo; que una app aparte nombre solo su carpeta y lo suyo del
