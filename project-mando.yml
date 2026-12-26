@@ -108,6 +108,7 @@ targets:
     dependencies:
       - target: DeviceHubLive
         embed: false
+        link: true   # XcodeGen no enlaza solo una biblioteca estática en un marco
       - framework: AlmaControl/.piezas/skydive-ios/.build/devicehub/Rust/Artifacts/DeviceHubFFI.xcframework
         embed: false
       - package: CellUse
