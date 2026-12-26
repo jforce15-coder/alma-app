@@ -90,6 +90,13 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     /// Los controles profesionales (ControlesPro.swift): lo que está a mano. Vacío, la cámara de siempre.
     let pro = MandosCamara()
     @Published var aviso: String?
+    /// El aviso se puede tocar para volver a pedir la cámara.
+    @Published private(set) var tocaReintentar = false
+    /// El Turno de la cámara: la seña de esta Cámara, si está abierta y cómo va la recuperación (en el hilo principal).
+    private let sena = UUID()
+    private var abierta = false, volverAlFrente = false, recuperando = false
+    private var motivoPausa = TurnoCamaraReglas.Motivo.otro
+    private var intento = 0, ronda = 0
     var alTerminar: ((Hecho) -> Void)?
 
     let sesion = AVCaptureSession()
@@ -192,16 +199,16 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
             guard let self, let d = n.object as? AVCaptureDevice, d.uniqueID == self.dispositivo?.uniqueID else { return }
             self.enfocarEn(nil)
         })
-        avisos.append(nc.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: sesion, queue: .main) { [weak self] _ in
-            self?.aviso = "La cámara se pausó: otra parte del teléfono la está usando."
+        avisos.append(nc.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: sesion, queue: .main) { [weak self] n in
+            self?.pausada(TurnoCamaraReglas.Motivo(n.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int))
             self?.guiaToma.reiniciar()   // sin cuadros no llegan lecturas: la guía no se queda quieta sobre la imagen pausada
             self?.salir(nil, por: .appSeFue)
         })
         avisos.append(nc.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: sesion, queue: .main) { [weak self] _ in
-            self?.aviso = nil
+            self?.volvio()
         })
         avisos.append(nc.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: sesion, queue: .main) { [weak self] _ in
-            guard let self else { return }
+            guard let self, self.abierta else { return }   // ya cerrada, un error no la vuelve a prender
             self.cola.async {
                 self.quitarCuadros()
                 if !self.sesion.isRunning { self.sesion.startRunning() }
@@ -215,8 +222,9 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
         if s.isRunning { DispatchQueue.global(qos: .userInitiated).async { s.stopRunning() } }
         // La cámara puede irse desde su cola (el último que la sostenía era un bloque de la cola): la vista previa, el
         // coordinador de giro y su observación son de UIKit y se sueltan en el hilo principal.
-        let o = observaGiro, g = giro, v = vistaPrevia
+        let o = observaGiro, g = giro, v = vistaPrevia, mia = sena
         DispatchQueue.main.async {
+            TurnoCamara.shared.soltar(mia)
             o?.invalidate()
             v?.capa.session = nil
             withExtendedLifetime(g) {}
@@ -234,17 +242,27 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     // MARK: - Abrir y cerrar (hilo principal)
 
     func abrir() {
+        abierta = true
+        volverAlFrente = false
         permiso = Self.leerPermiso()
         if permiso == nil {
             AVCaptureDevice.requestAccess(for: .video) { ok in
                 DispatchQueue.main.async {
                     self.permiso = ok
-                    if ok { self.abrir() }
+                    if ok, self.abierta { self.abrir() }   // si ya se cerró, no se prende
                 }
             }
             return
         }
         guard permiso == true else { return }
+        // Primero la sueltan las demás funciones de Alma (TurnoCamara); si mientras tanto se cerró, no se prende.
+        TurnoCamara.shared.tomar(sena) { [weak self] in
+            guard let self, self.abierta else { return }
+            self.prender()
+        }
+    }
+
+    private func prender() {
         let t = tipo, z = zoomVisible, m = pro.mano
         cola.async { [weak self] in
             guard let self else { return }
@@ -263,11 +281,86 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
     func cerrar() {
         // Cerrar la Cámara corta el Moment sostenido por la misma puerta que soltar.
         salir(nil, por: .vistaSeFue)
+        abierta = false
+        volverAlFrente = false
+        volvio()
         cola.async { [weak self] in
             guard let self else { return }
             if self.salidaVideo.isRecording { self.salidaVideo.stopRecording() }
             if self.sesion.isRunning { self.sesion.stopRunning() }
+            // Con la cámara ya apagada, el turno queda libre (si no se volvió a abrir).
+            DispatchQueue.main.async { if !self.abierta { TurnoCamara.shared.soltar(self.sena) } }
         }
+    }
+
+    // MARK: - El Turno de la cámara (hilo principal; TurnoCamaraReglas)
+
+    /// Alma se va al fondo: la cámara se apaga de verdad, para que otra app (la del iPhone) la use sin tener que cerrar Alma.
+    func alFondo() {
+        guard abierta else { return }
+        cerrar()
+        volverAlFrente = true
+    }
+
+    /// Alma vuelve: se prende solo si estaba abierta al irse.
+    func alFrente() { if volverAlFrente { abrir() } }
+
+    /// iOS pausó la cámara: se dice por qué y, si sirve insistir, se recupera sola.
+    private func pausada(_ m: TurnoCamaraReglas.Motivo) {
+        motivoPausa = m
+        guard abierta, !recuperando else { return }
+        recuperar()
+    }
+
+    /// La persona tocó el aviso: otra ronda de intentos.
+    func reintentar() {
+        intento = 0
+        ronda += 1
+        recuperar()
+    }
+
+    private func recuperar() {
+        aviso = TurnoCamaraReglas.aviso(motivoPausa, intento: intento)
+        guard let espera = TurnoCamaraReglas.reintentar(motivoPausa, intento: intento) else {
+            recuperando = false
+            tocaReintentar = TurnoCamaraReglas.sePuedeTocar(motivoPausa)
+            return
+        }
+        recuperando = true
+        tocaReintentar = false
+        let r = ronda
+        DispatchQueue.main.asyncAfter(deadline: .now() + espera) { [weak self] in
+            guard let self, self.abierta, r == self.ronda else { return }
+            self.intento += 1
+            TurnoCamara.shared.tomar(self.sena) { [weak self] in
+                guard let self, self.abierta, r == self.ronda else { return }
+                self.cola.async { [weak self] in
+                    guard let self else { return }
+                    if self.sesion.isRunning { self.sesion.stopRunning() }
+                    self.sesion.startRunning()
+                    let ok = self.sesion.isRunning && !self.sesion.isInterrupted
+                    DispatchQueue.main.async {
+                        guard self.abierta, r == self.ronda else { return }   // si se cerró, cerrar ya encoló el apagado
+                        guard ok, !self.sesion.isInterrupted else { self.recuperar(); return }   // otra pausa mientras tanto cuenta
+                        self.recuperando = false
+                        self.aviso = nil
+                        // La cuenta vuelve a cero solo si aguanta: una pausa enseguida gasta el siguiente intento.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                            if let self, r == self.ronda, !self.recuperando { self.intento = 0 }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// iOS devolvió la cámara (o se cerró): se olvida la pausa y lo que estaba por intentarse.
+    private func volvio() {
+        ronda += 1
+        intento = 0
+        recuperando = false
+        tocaReintentar = false
+        aviso = nil
     }
 
     /// Foto · Video · Moments (no mientras graba).
@@ -1367,7 +1460,10 @@ struct CamaraEnVivoVista: View {
             camara.cerrar()
         }
         // La app se va al fondo con el dedo encima: también corta.
-        .onChange(of: escena) { _, f in if f == .background { salirMoment(nil, por: .appSeFue) } }
+        .onChange(of: escena) { _, f in
+            if f == .background { salirMoment(nil, por: .appSeFue); camara.alFondo() }
+            if f == .active { camara.alFrente() }
+        }
         .onChange(of: camara.grabando) { _, g in if !g { paroLaGrabacion() } }
         // El encabezado de Moments: al grabar se esconde ya; al volver a Moments se ve un momento y se esconde solo.
         .onChange(of: enPantallaGrabando) { _, g in if g { withAnimation(.easeIn(duration: E.anima)) { encabezado.esconder() } } }
@@ -1744,7 +1840,7 @@ struct CamaraEnVivoVista: View {
                     .overlay {
                         TimelineView(.periodic(from: .now, by: 0.25)) { _ in
                             // Los datos ya están en la tira de controles en Foto y Video.
-                            GuiasCamaraVista(guias: guias, datos: guias.datos && enMoments ? camara.datosGuias() : nil,
+                            GuiasCamaraVista(guias: guias, datos: guias.datos && enMoments && camara.aviso == nil && guardando == nil ? camara.datosGuias() : nil,
                                              histograma: camara.tipo == .moments ? camara.histogramaVivo : [])
                         }
                     }
@@ -1812,7 +1908,13 @@ struct CamaraEnVivoVista: View {
                     Spacer()
                     if let t = guardando ?? camara.aviso {
                         Text(t).font(EstiloCamara.texto(13, .semibold)).foregroundStyle(EstiloCamara.tinta)
-                            .padding(.horizontal, 14).padding(.vertical, 8).background(Capsule().fill(.black.opacity(0.7)))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 14).padding(.vertical, 8).background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.black.opacity(0.7)))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                            .onTapGesture { if camara.tocaReintentar { camara.reintentar() } }
+                            .allowsHitTesting(camara.tocaReintentar)
+                            .accessibilityAddTraits(camara.tocaReintentar ? .isButton : [])
                     }
                     if enMoments && controlesEnMoments {
                         ReglaPro(pro: camara.pro)
