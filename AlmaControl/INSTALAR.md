@@ -9,11 +9,18 @@ Alma (`project-mando.yml`). La Alma de TestFlight no la trae y no cambia.
 ## De dónde sale la versión
 
 La Mac de GitHub hace de computadora: `.github/workflows/version-especial.yml`, solo a mano. Registra el iPhone en la cuenta de Apple,
-firma «ad hoc» (la que se instala desde un enlace) y la deja en la puerta de entrega, que da un enlace privado que caduca. No sube nada a
+firma de desarrollo solo para ese iPhone y la deja en la puerta de entrega, que da un enlace privado que caduca. No sube nada a
 TestFlight. Juan dio su sí para su iPhone el 26-dic-2026; otro aparato pide otro sí.
 
-- **Reemplaza a la Alma de TestFlight**: mismo identificador, equipo, llavero y número que la última de TestFlight. iOS debería tratarla como
-  una actualización y conservar la sesión y los datos **(sin comprobar en un iPhone)**.
+- **Quiere reemplazar a la Alma de TestFlight**: mismo identificador, equipo y llavero, y el número de la última de TestFlight con «.1»
+  (1281 → 1281.1), igual en la app y en el enlace. La primera (ad hoc, 1.0 · 1267) no entró: iOS dijo que Alma ya estaba instalada.
+  **Subir el número puede no bastar**: desde iOS 8.4 hay reportes de que iOS no pone una app de enlace encima de la que vino de Apple, con
+  cualquier número (foros de Apple 7790 y 15691; Apple no lo documenta). Entonces hay que quitar antes la de TestFlight, y se pierde lo
+  guardado solo en el iPhone.
+- **Avisos.** Con firma de desarrollo van por el entorno de pruebas de Apple. OneSignal lo detecta solo; llegan si su llave de Apple es
+  una `.p8` de los dos entornos **(sin comprobar)**.
+- **Firma de desarrollo, no ad hoc**: la documentación de Apple habla de apps «con firma de desarrollo» para el Modo de desarrollador; con ad hoc los
+  reportes se contradicen.
 - **Antes de instalar**, en TestFlight › Alma, apaga las actualizaciones automáticas. Para volver, instala Alma otra vez desde TestFlight,
   sin borrarla: borrarla sí borra lo guardado en el iPhone.
 - **Sin camino propio.** Va sin `MandoTunel` para no pedirle a Apple un identificador y un permiso nuevos: se usa **LocalDevVPN**, una app de la
@@ -22,6 +29,7 @@ TestFlight. Juan dio su sí para su iPhone el 26-dic-2026; otro aparato pide otr
 ## En el iPhone
 
 1. Abre el enlace de instalación en Safari y toca **Instalar**.
+   Para saber si quedó: `alma://control` en Safari abre «Alma usa tu iPhone» y dice **Versión especial** con su número.
 2. Abre Alma. Si iOS dice que hace falta el Modo de desarrollador, ve a Ajustes › Privacidad y seguridad › **Modo de
    desarrollador**, préndelo y deja que se reinicie. **(Sin comprobar en iOS 27: es el paso del que depende todo.)**
 3. Instala **LocalDevVPN** de la App Store y préndela.

@@ -28,20 +28,32 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'jforce15-coder/alma-app'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     outputs:
       numero: ${{ steps.mira.outputs.numero }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # El número de TestFlight es el de la corrida: la última de main puede ir subiendo todavía.
+      - id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          N="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/testflight.yml/runs?branch=main&event=push&per_page=1" -q '.workflow_runs[0].run_number')"
+          [[ "$N" =~ ^[0-9]+$ ]] && echo "subida=$N" >> "$GITHUB_OUTPUT"
       - id: mira
         env:
+          SUBIDA: ${{ steps.main.outputs.subida }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           python3 -I .github/version-especial.py revisar
-          N="$(python3 -I .github/version-especial.py numero)"
+          N="$(python3 -I .github/version-especial.py numero "$SUBIDA")"
+          echo "Número de la versión especial: $N"
           echo "numero=$N" >> "$GITHUB_OUTPUT"
 
   compilar:

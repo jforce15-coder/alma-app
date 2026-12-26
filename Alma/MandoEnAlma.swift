@@ -29,6 +29,9 @@ import UIKit
         return FileManager.default.fileExists(atPath: p.path)
     }
 
+    /// El número a la vista: así se sabe que quedó la versión especial y no la de TestFlight, que no tiene esta pantalla.
+    nonisolated static var version: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "" }
+
     func encender(_ si: Bool) {
         if !si { funcion?.parar() }
         encendida = si
@@ -92,6 +95,7 @@ private struct MandoHoja: View {
     private var apagada: some View {
         NavigationStack {
             Form {
+                Section { LabeledContent("Versión especial", value: MandoEnAlma.version) }
                 Section {
                     Text("Le escribes qué quieres y Alma abre la app, toca, desliza y escribe por ti. En la isla ves cada paso y el botón Parar.")
                 }

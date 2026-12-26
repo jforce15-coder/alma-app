@@ -42,7 +42,7 @@ final class ProgresoPedidos: ObservableObject {
     private var lineaRoles: [Int] = []
 
     /// El número de esta compilación (TestFlight): el Hub sabe así si el cambio ya está «En tu app».
-    static var build: Int { Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0 }
+    static var build: Int { Int((Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "").prefix { $0 != "." }) ?? 0 }   // la versión especial es 1281.1
 
     // MARK: - La tarea de fondo
 

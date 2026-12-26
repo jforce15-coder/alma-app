@@ -72,9 +72,9 @@ if [ "$MODO" = --simulador ]; then
   exit 0
 fi
 if [ "$MODO" = --archivo ]; then
-  [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "Falta el número de la versión." >&2; exit 1; }
+  [[ "${2:-}" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "Falta el número de la versión." >&2; exit 1; }
   xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Release -destination 'generic/platform=iOS' -archivePath build/Alma.xcarchive \
-    -skipMacroValidation -derivedDataPath build/mando CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$2" archive
+    -skipMacroValidation -derivedDataPath build/mando CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$2" MARKETING_VERSION="$2" archive
   exit 0
 fi
 xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \

@@ -56,7 +56,10 @@ struct MandoVista: View {
                     Text("Enviar, llamar, comprar o borrar sin tu sí.")
                     Text("Mandar tu pantalla a otro lado: la leo aquí, en tu iPhone.")
                 }
-                Section { NavigationLink("Avisos de terceros") { Avisos() } }
+                Section {
+                    LabeledContent("Versión especial", value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")
+                    NavigationLink("Avisos de terceros") { Avisos() }
+                }
             }
             .navigationTitle("Alma usa tu iPhone")
             .navigationBarTitleDisplayMode(.inline)

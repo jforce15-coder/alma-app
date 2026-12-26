@@ -1,6 +1,7 @@
 #!/bin/bash
-# Firma «ad hoc» la Alma especial ya compilada (build/Alma.xcarchive) para los aparatos registrados. No sube nada a Apple.
-# Usa el certificado que Apple guarda en la nube, el mismo de TestFlight; Xcode crea solo los perfiles ad hoc que falten.
+# Firma de desarrollo la Alma especial ya compilada (build/Alma.xcarchive), para el iPhone registrado. No sube nada a Apple.
+# De desarrollo y no «ad hoc»: es la que la documentación de Apple nombra para el «Modo de desarrollador» (con ad hoc los reportes se contradicen).
+# Si esta máquina no tiene el certificado de desarrollo, Xcode crea uno nuevo; nunca revoca ni borra los que hay.
 # El registro es público: lo que dice Xcode va a un archivo y solo se muestran sus errores, sin identificadores.
 set -euo pipefail
 A=build/Alma.xcarchive/Products/Applications/Alma.app
@@ -32,6 +33,8 @@ for o in ('Alma', 'NotifAlma', 'TecladoAlma', 'CompartirAlma'):
     d = leer(de(o))
     if o == 'Alma':
         assert d['keychain-access-groups'][0] == 'P873UDT96V.com.spacioam.alma' and 'com.apple.developer.networking.networkextension' not in d
+    if 'aps-environment' in d: d['aps-environment'] = 'development'
+    d['get-task-allow'] = True
     plistlib.dump(d, open(f'build/{o}.entitlements', 'wb'))
 P
 for f in "$A"/Frameworks/*.framework; do codesign --force --sign - "$f"; done
@@ -42,7 +45,7 @@ done
 codesign --force --sign - --entitlements build/Alma.entitlements "$A"
 
 plutil -create xml1 build/opciones.plist
-for k in 'method release-testing' 'destination export' 'teamID P873UDT96V' 'signingStyle automatic'; do plutil -insert "${k% *}" -string "${k#* }" build/opciones.plist; done
+for k in 'method debugging' 'destination export' 'teamID P873UDT96V' 'signingStyle automatic'; do plutil -insert "${k% *}" -string "${k#* }" build/opciones.plist; done
 plutil -insert manageAppVersionAndBuildNumber -bool NO build/opciones.plist
 if ! xcodebuild -exportArchive -archivePath build/Alma.xcarchive -exportOptionsPlist build/opciones.plist -exportPath build/especial \
   -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" > "$RUNNER_TEMP/firma.log" 2>&1; then
@@ -61,10 +64,11 @@ e, p = (plistlib.load(open(x, 'rb')) for x in sys.argv[1:])
 bien = {
     'mismo identificador y equipo': e['application-identifier'] == 'P873UDT96V.com.spacioam.alma',
     'mismo llavero': e['keychain-access-groups'] == ['P873UDT96V.com.spacioam.alma', 'P873UDT96V.com.spacioam.alma.compartido'],
-    'avisos de producción, como TestFlight': e.get('aps-environment') == 'production',
-    'es ad hoc': bool(p.get('ProvisionedDevices')) and not e.get('get-task-allow'),
+    'avisos por el camino de desarrollo': e.get('aps-environment') == 'development',
+    'firma de desarrollo': e.get('get-task-allow') is True and p['Entitlements'].get('get-task-allow') is True,
+    'solo para un aparato': len(p.get('ProvisionedDevices', [])) == 1 and not p.get('ProvisionsAllDevices'),
 }
 for k, v in bien.items(): print(('OK    ' if v else 'FALLA ') + k)
-print(f"Vale para {len(p.get('ProvisionedDevices', []))} aparatos registrados, hasta {p['ExpirationDate']:%Y-%m-%d}")
+print(f"Vale hasta {p['ExpirationDate']:%Y-%m-%d}")
 sys.exit(not all(bien.values()))
 P

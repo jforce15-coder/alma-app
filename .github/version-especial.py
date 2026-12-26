@@ -4,7 +4,8 @@ Lo corre .github/workflows/version-especial.yml. El registro de Actions es PÚBL
 un nombre, un enlace ni la respuesta de Apple; solo cuentas y códigos.
 
   revisar            solo mira la cuenta: cuántos iPhone hay registrados, certificados de distribución e identificadores de Alma
-  numero             el número de la última versión que Apple dejó lista en TestFlight (la especial usa el mismo)
+  numero <subida>    el de la especial: el de la última de main con «.1» (1281 → 1281.1), sea la lista en TestFlight o la que va
+                     subiendo. Queda por encima de la instalada y por debajo de la próxima
   registrar          pide a la puerta el identificador que mandó el iPhone y lo registra, si no estaba
   sacar <tgz> <dir>  saca Alma.xcarchive de lo que dejó la máquina que compila, en una carpeta vacía y sin salirse de ella
   entregar <ipa>     sube la app firmada a la puerta, en partes
@@ -96,11 +97,11 @@ def revisar():
     print('Identificadores de Alma: ' + ', '.join(sorted(i for i in ids if i == APP or i.startswith(APP + '.'))))
 
 
-def numero():
+def numero(subida):
     app = apple('/apps', **{'filter[bundleId]': APP})['data'][0]['id']
     for b in apple('/builds', **{'filter[app]': app, 'sort': '-uploadedDate', 'limit': 20})['data']:
         if b['attributes'].get('processingState') == 'VALID' and re.fullmatch(r'\d+', b['attributes'].get('version') or ''):
-            print(b['attributes']['version'])
+            print(f"{max(int(b['attributes']['version']), int(subida))}.1")
             return
     fuera('No encontré una versión lista en TestFlight.')
 
@@ -141,6 +142,9 @@ def entregar(ruta):
         info = plistlib.loads(z.read(n))
     if info['CFBundleIdentifier'] != APP:
         fuera('Esa app no es Alma.')
+    # iOS compara el número del manifiesto con el de la app instalada: los dos números de la app son el mismo y ese va en la hoja.
+    if info['CFBundleShortVersionString'] != info['CFBundleVersion']:
+        fuera('La versión y el número de la app no coinciden.')
     with open(ruta, 'rb') as f:
         datos = f.read()
     partes = [datos[i:i + PARTE] for i in range(0, len(datos), PARTE)]
@@ -158,8 +162,7 @@ def entregar(ruta):
         time.sleep(15)
     else:
         fuera('La puerta no vio todas las partes.')
-    print("Huella de la app: " + subida)
-    print(f'Entregada en {len(partes)} partes ({len(datos) // 1048576} MB). El enlace no sale en este registro.')
+    print(f"Entregada la {info['CFBundleVersion']} en {len(partes)} partes ({len(datos) // 1048576} MB). El enlace no sale en este registro.")
 
 
 HACE = {'revisar': revisar, 'numero': numero, 'registrar': registrar, 'sacar': sacar, 'entregar': entregar}
