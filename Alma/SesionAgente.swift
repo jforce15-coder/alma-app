@@ -716,6 +716,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// La cámara y el micrófono: solo se preguntan (como antes) con la pestaña a pantalla completa delante de Juan y sin
     /// un paso corriendo; un agente trabajando nunca los enciende ni deja una pregunta abierta que nadie ve.
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        if type != .microphone, !Avisos.pideCamara(webView) { decisionHandler(.deny); return }   // la Cámara de Alma tiene el turno
         let deJuan = SesionesReglas.preguntaCamara(aLaVista: web.superview != nil && web.superview === casas[lugar]?.vista && lugar != .tarjeta, corriendo: corriendo)
         if !deJuan { pidio(.camara) }
         decisionHandler(deJuan ? .prompt : .deny)

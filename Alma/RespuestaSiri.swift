@@ -8,6 +8,7 @@ import UserNotifications
 /// con una sola ventana (RespuestaSiriReglas.ventanaDeMas).
 final class AlmaDelegado: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        TurnoCamara.shared.empezar()   // la Cámara de Alma manda sobre las páginas que piden la cámara
         // Una sola ventana (en el iPad, «Nueva ventana» abriría otra Alma encima de la misma voz y el mismo anillo).
         NotificationCenter.default.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: .main) { n in
             guard let s = n.object as? UIScene, s.session.role == .windowApplication else { return }

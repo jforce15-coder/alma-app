@@ -2049,6 +2049,23 @@ jobs:
           grep -q 'teSigue.ponerSeguirme' Alma/Wearables.swift || { echo "::error file=Alma/Wearables.swift::«Seguirme» también en Wearables → Estabilizador."; exit 1; }
           grep -q 'NSCameraUsageDescription:.*estabilizador' project.yml || { echo "::error file=project.yml::El permiso de cámara dice para qué la usa el seguimiento."; exit 1; }
 
+      # El Turno de la cámara (Juan, 26-dic-2026: «Al abrir Moments debería cerrarse automáticamente cualquier otra aplicación o
+      # función que esté utilizándola»): la Cámara de Alma lo toma al abrir; el seguimiento, los gestos y las páginas la ceden.
+      - name: Probar el turno de la cámara
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/TurnoCamaraReglas.swift Pruebas/TurnoCamara/main.swift -o /tmp/turno-camara
+          /tmp/turno-camara
+          grep -q 'TurnoCamara.shared.tomar(sena)' Alma/CamaraEnVivo.swift && grep -q 'TurnoCamara.shared.soltar(' Alma/CamaraEnVivo.swift || { echo "::error file=Alma/CamaraEnVivo.swift::La Cámara toma el Turno al abrir y lo suelta al cerrar (TurnoCamara)."; exit 1; }
+          grep -q 'guard !activa, !cedida else' Alma/CamaraSeguimiento.swift || { echo "::error file=Alma/CamaraSeguimiento.swift::El seguimiento y los gestos no prenden la cámara mientras la Cámara de Alma tiene el turno (cedida)."; exit 1; }
+          grep -q 'TurnoCamara.shared.empezar()' Alma/RespuestaSiri.swift || { echo "::error file=Alma/RespuestaSiri.swift::El Turno de la cámara empieza al arrancar la app."; exit 1; }
+          for f in $(grep -rl --include=*.swift 'requestMediaCapturePermissionFor' Alma); do
+            grep -q 'Avisos.pideCamara(webView)' "$f" || { echo "::error file=$f::Una página que pide la cámara pasa por Avisos.pideCamara: con Moments abierto no la recibe."; exit 1; }
+          done
+          for f in $(grep -rl --include=*.swift 'AVCaptureSession()' Alma Clubs); do
+            case "$f" in Alma/CamaraEnVivo.swift|Alma/CamaraSeguimiento.swift|Clubs/ClubsGrabador.swift) ;; *) echo "::error file=$f::Otra función que prende la cámara: que ceda el turno a la Cámara de Alma (TurnoCamara) y agrégala aquí."; exit 1 ;; esac
+          done
+
       # Gestos con la mano (Juan, 12-dic-2026): con el estabilizador conectado, Alma a la vista y el ajuste encendido, el pellizco
       # sostenido es hablarle (al soltar se manda; en la conversación, «hablo yo») y la mano abierta la calla. Una sola mano entera
       # y clara, con histéresis en palmas y tiempos (0,25 s para empezar, 0,3 s para soltar, 0,6 s la mano abierta). La misma

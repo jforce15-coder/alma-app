@@ -4,6 +4,10 @@ import UIKit
 /// (SalaVista, también en el App Clip de la Sala: por eso va aparte de Navegador.swift, solo con UIKit). El permiso de micrófono
 /// y cámara de las páginas (Avisos.permiso) se queda en Navegador.swift.
 enum Avisos {
+    /// Una página pide la cámara: ¿se puede ahora? En Alma lo contesta el Turno de la cámara (TurnoCamara.swift); en las apps
+    /// aparte y en el App Clip, siempre sí.
+    static var pideCamara: (UIView) -> Bool = { _ in true }
+
     static func alerta(_ texto: String, _ listo: @escaping () -> Void) {
         let a = UIAlertController(title: nil, message: texto, preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "OK", style: .default) { _ in listo() })

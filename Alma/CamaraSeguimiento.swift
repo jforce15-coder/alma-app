@@ -112,8 +112,17 @@ final class CamaraSeguimiento: NSObject, ObservableObject, AVCaptureVideoDataOut
         cola.async { [weak self] in self?.cadaManos = max(1, n) }
     }
 
+    /// El Turno de la cámara (TurnoCamara): con la Cámara de Alma abierta, el seguimiento y los gestos la ceden aunque la
+    /// sigan pidiendo; al cerrarla vuelven solos. `listo` llega cuando la sesión de aquí ya paró.
+    private var cedida = false
+    func ceder(_ on: Bool, listo: (() -> Void)? = nil) {
+        cedida = on
+        if on { apagar() } else if !usos.isEmpty { encender() }
+        if let listo { cola.async { DispatchQueue.main.async(execute: listo) } }
+    }
+
     private func encender() {
-        guard !activa else { return }
+        guard !activa, !cedida else { return }
         permiso = Self.leerPermiso()
         if permiso == nil {
             AVCaptureDevice.requestAccess(for: .video) { ok in
