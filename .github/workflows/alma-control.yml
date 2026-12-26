@@ -21,9 +21,13 @@ on:
         description: Solo abrirla en el simulador, sin compilar otra vez para el iPhone
         type: boolean
         default: false
+      capturas_de:
+        description: Solo leer las capturas de otra corrida (su número), sin compilar
+        default: ''
 
 permissions:
   contents: read
+  actions: read   # las capturas de otra corrida
 
 concurrency:
   group: alma-control-${{ github.ref }}
@@ -64,6 +68,7 @@ jobs:
 
   compilar:
     needs: [reglas, rust]
+    if: ${{ !inputs.capturas_de }}
     runs-on: xcode-27
     timeout-minutes: 90
     steps:
@@ -101,22 +106,23 @@ jobs:
       - if: failure()
         run: tail -60 /tmp/compilar.log || true
       # El simulador no tiene servicios de desarrollador: aquí se ve que Alma abre, carga la función y cómo son sus pantallas; no que toca.
-      - name: Abrir Alma en el simulador, tomar capturas y leerlas con sus ojos
+      - name: Compilar Alma para el simulador
+        run: |
+          bash AlmaControl/Herramientas/compilar.sh --simulador > /tmp/simulador.log 2>&1 || { grep -E 'error:' /tmp/simulador.log | sort -u | head -30; tail -15 /tmp/simulador.log; exit 1; }
+      - name: Abrir Alma en el simulador, tomar capturas
+        timeout-minutes: 20
         run: |
           set -euo pipefail
-          bash AlmaControl/Herramientas/compilar.sh --simulador > /tmp/simulador.log 2>&1 || { grep -E 'error:' /tmp/simulador.log | sort -u | head -30; tail -15 /tmp/simulador.log; exit 1; }
           SIM="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for k,v in sorted(d.items()) if "iOS-27" in k for x in v if x["name"].startswith("iPhone") and "Pro" in x["name"]][-1])')"
-          xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" >/dev/null
-          xcrun simctl install "$SIM" build/mando-sim/Build/Products/Release-iphonesimulator/Alma.app
+          xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" >/dev/null; echo "$(date -u +%T) simulador listo"
+          xcrun simctl install "$SIM" build/mando-sim/Build/Products/Release-iphonesimulator/Alma.app; echo "$(date -u +%T) Alma instalada"
           mkdir -p /tmp/capturas
           for e in apagada inicio preparar lista codigo trabaja si; do
             P="$(SIMCTL_CHILD_ALMA_CONTROL_ESCENA=$e xcrun simctl launch --terminate-running-process "$SIM" com.spacioam.alma | awk '{print $2}')"
             sleep 12
             kill -0 "$P" || { echo "::error::Alma se cerró al abrir «$e»."; exit 1; }
-            xcrun simctl io "$SIM" screenshot "/tmp/capturas/$e.png"
+            xcrun simctl io "$SIM" screenshot "/tmp/capturas/$e.png" >/dev/null 2>&1; echo "$(date -u +%T) $e: abierta"
           done
-          xcrun swiftc AlmaControl/MandoApps.swift AlmaControl/MandoReglas.swift AlmaControl/MandoCerebro.swift AlmaControl/MandoOjos.swift Pruebas/MandoOjos/main.swift -o /tmp/ojos
-          /tmp/ojos /tmp/capturas
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -124,3 +130,23 @@ jobs:
           path: /tmp/capturas
           retention-days: 30
           if-no-files-found: ignore
+
+  # Los ojos de la función sobre esas capturas: qué se ve en cada una. En otra máquina, para no volver a compilar si algo falla aquí.
+  leer:
+    needs: [reglas, compilar]
+    if: ${{ !cancelled() && needs.reglas.result == 'success' && (needs.compilar.result == 'success' || inputs.capturas_de) }}
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: alma-control-capturas
+          path: /tmp/capturas
+          run-id: ${{ inputs.capturas_de || github.run_id }}
+          github-token: ${{ github.token }}
+      - run: |
+          xcrun swiftc AlmaControl/MandoApps.swift AlmaControl/MandoReglas.swift AlmaControl/MandoCerebro.swift AlmaControl/MandoOjos.swift Pruebas/MandoOjos/main.swift -o /tmp/ojos
+          /tmp/ojos /tmp/capturas

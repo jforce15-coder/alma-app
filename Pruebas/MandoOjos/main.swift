@@ -11,6 +11,14 @@ func foto(_ n: String) -> CGImage {
 var fallas = 0
 func revisa(_ bien: Bool, _ que: String) { print((bien ? "OK    " : "FALLA ") + que); if !bien { fallas += 1 } }
 
+// Qué se ve en cada captura: así se sabe que Alma abrió la función y no otra pantalla.
+let espera = ["apagada": "Encender", "inicio": "Conectar", "preparar": "Preparar este iPhone", "lista": "Hazlo", "codigo": "Cancelar", "trabaja": "Parar", "si": "Sí, hazlo"]
+for (n, texto) in espera.sorted(by: { $0.key < $1.key }) {
+    let vistos = try MandoOjos.leer(foto(n)).textos.map(\.texto)
+    print("\(n): " + vistos.joined(separator: " · "))
+    revisa(vistos.contains { MandoReglas.llano($0).contains(MandoReglas.llano(texto)) }, "«\(n)» muestra «\(texto)»")
+}
+
 let trabaja = try MandoOjos.leer(foto("trabaja"))
 if case .hacer(.tocar(let x, let y)) = MandoCerebroLocal.buscar("Parar", trabaja) {
     revisa((0.35...0.65).contains(x) && (0.4...0.9).contains(y), "encuentra «Parar» en la foto, en \(x), \(y)")
@@ -22,8 +30,8 @@ if case .hacer(let toque) = MandoCerebroLocal.buscar("Sí, hazlo", si) {
     if case .pideSi = v { revisa(true, "tocar «Sí, hazlo» pide el sí") } else { revisa(false, "tocar «Sí, hazlo» dio \(v)") }
 } else { revisa(false, "no encontró «Sí, hazlo»: \(si.textos.map(\.texto))") }
 
-// La pantalla de inicio de la app nombra contraseñas, pagos y bancos: leída de una foto, es privada.
-revisa(MandoReglas.pantallaPrivada(try MandoOjos.leer(foto("inicio"))) != nil || MandoReglas.pantallaPrivada(try MandoOjos.leer(foto("lista"))) != nil,
-       "reconoce una pantalla que habla de contraseñas, pagos y bancos")
+// La pantalla de inicio de la función nombra contraseñas, pagos y bancos: leída de una foto, es privada.
+let inicio = try MandoOjos.leer(foto("inicio")), lista = try MandoOjos.leer(foto("lista"))
+revisa(MandoReglas.pantallaPrivada(inicio) != nil || MandoReglas.pantallaPrivada(lista) != nil, "reconoce una pantalla que habla de contraseñas, pagos y bancos")
 revisa(MandoReglas.pantallaPrivada(trabaja) == nil, "la de «Parar» no es privada")
 exit(fallas == 0 ? 0 : 1)
