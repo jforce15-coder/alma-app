@@ -108,6 +108,15 @@ enum NotifPush {
         if let o = orbita(userInfo) { return Destino.orbita(o) }
         return nil
     }
+    /// «Te toca a ti» de Los 4: { t: "tetoca", id: "navegador" } en `abrir` (push o local). Al tocarla, la pestaña de ese agente a
+    /// pantalla completa (TeToca.desdeNotificacion), sin pasar por el inicio. Solo los cuatro; cualquier otra cosa, nil.
+    static func teToca(_ userInfo: [AnyHashable: Any]) -> String? {
+        let a = (userInfo["custom"] as? [String: Any])?["a"] as? [String: Any]
+        let d = (a?["alma"] ?? userInfo["alma"]) as? [String: Any]
+        guard let ab = (userInfo["abrir"] ?? d?["abrir"]) as? [String: Any], ab["t"] as? String == "tetoca", let id = ab["id"] as? String,
+              ["coordinador", "buscador", "navegador", "revisor"].contains(id) else { return nil }
+        return id
+    }
     /// La conversación de un huésped en el Hub (la misma que abren las filas «›» del chat: ?conv=<reserva o conversación>).
     static func urlConversacion(_ id: String) -> URL? {
         guard let i = idSeguro(id) else { return nil }

@@ -29,6 +29,8 @@ final class TeToca: ObservableObject {
     private var cerrado: [String: Date] = [:]
     private var notificado: [String: Date] = [:]
     private var visto: String?
+    /// La dirección del Hub que ya se intentó en la página abierta.
+    private var recuperada: String?
     private var subs: Set<AnyCancellable> = []
     private var reloj: Timer?
     private let ventana = VentanaTeToca()
@@ -81,6 +83,10 @@ final class TeToca: ObservableObject {
         let a = TeTocaReglas.primero(agentes())
         cerrado = TeTocaReglas.olvidar(cerrado, vigente: a?.clave)
         if a != aviso { aviso = a }
+        // Abierta desde la notificación con la app recién encendida: la página llega con el primer latido.
+        if let r = abierta, let tab = SesionesAgentes.shared.pestanas[r], tab.enBlanco, let u = datos(r)["url"] as? String, u != recuperada {
+            recuperada = u; tab.recuperar(hub: u)
+        }
         let activa = UIApplication.shared.applicationState == .active
         let delante = a?.que == .boton && SesionesAgentes.shared.tocaDelante   // ya lo mira en su pestaña, con su aviso (AvisoTeToca)
         let ver = activa && abierta == nil && !delante && TeTocaReglas.mostrar(a, cerrado: cerrado, ahora: Date(), panelAbierto: panelAbierto)
@@ -103,7 +109,8 @@ final class TeToca: ObservableObject {
         if let r = abierta, r != rol { SesionesAgentes.shared.pestanas[r]?.ir(.tarjeta) }
         abierta = rol
         tab.ir(.aviso)
-        tab.recuperar(hub: datos(rol)["url"] as? String)
+        recuperada = datos(rol)["url"] as? String
+        tab.recuperar(hub: recuperada)
         revisar()
     }
     /// La X de la ventanita: vuelve a avisar como mucho cada 10 min mientras siga trabado.

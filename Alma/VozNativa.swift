@@ -2013,7 +2013,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             coro.termina(rt["tool_call_id"] as? String ?? "")
             if (rt["tool_name"] as? String) == "skip_turn" { saltoTurno = Date() }   // Alma calló a propósito: la conversación está viva
             if (rt["tool_name"] as? String) == "end_call", agente == .alma, local == nil { cerrarTrasDespedida(porEndCall: true) }   // Alma cuelga: la app corta al terminar su voz
-            if (rt["tool_name"] as? String ?? "") == "secretaria" { pedirTarjeta(intento: 0); revisarSigue() }   // revisarSigue: encargo en espera (Decisión 054)
+            if (rt["tool_name"] as? String ?? "") == "secretaria" { pedirTarjeta(intento: 0); revisarSigue(); SesionesAgentes.shared.refrescar() }   // revisarSigue: encargo en espera (Decisión 054)
             if agente == .claudio, (rt["tool_name"] as? String ?? "").hasPrefix("claudio_") { pedirPanelClaudio(intento: 0) }   // lo que dejó la herramienta de Claudio
             // Modo Creator (Hub #770): Claudio cambió el diseño; el Modo Creator sube a pantalla completa y la llamada sigue abajo.
             if CreatorReglas.abre(herramienta: rt["tool_name"] as? String ?? "", conClaudio: agente == .claudio, error: rt["is_error"] as? Bool ?? false) {

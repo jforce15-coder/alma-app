@@ -21,6 +21,8 @@ enum EntrarReglas {
         var suya = false
         /// Cuándo la abrió.
         var abierta: Date? = nil
+        /// Escribió en ella: es suya hasta «Listo, sigue», cerrar o el tope, aunque el teclado se cierre un momento.
+        var escribio = false
         /// Su último toque en la página (o el momento en que salió el teclado).
         var toque: Date? = nil
         var teclado = false
@@ -39,8 +41,8 @@ enum EntrarReglas {
     static let tope: TimeInterval = 600
     /// Pide algo privado y nadie la abrió: el agente espera esto antes de poder irse a otra página.
     static let topeSinAbrir: TimeInterval = 120
-    /// Cada cuánto se le recuerda al Hub que Juan la tiene (él la suelta solo a los 8 min).
-    static let recordar: TimeInterval = 240
+    /// Cada cuánto se le recuerda al Hub que Juan la tiene. Se mira en cada latido (20 s como mucho): sale siempre antes de 60 s.
+    static let recordar: TimeInterval = 38
 
     enum Porque: Equatable { case escribe, entra, toca }
 
@@ -48,7 +50,7 @@ enum EntrarReglas {
     static func porque(_ t: Turno, ahora: Date) -> Porque? {
         let hace = { (d: Date?) -> TimeInterval in d.map { ahora.timeIntervalSince($0) } ?? .infinity }
         let ultimo = min(hace(t.toque), hace(t.abierta))
-        if t.teclado || t.suya, ultimo < tope { return .escribe }
+        if t.teclado || t.suya || (t.escribio && t.aLaVista), ultimo < tope { return .escribe }
         if t.privadaDesde != nil {
             let limite = t.aLaVista ? tope : topeSinAbrir
             if min(ultimo, hace(t.privadaDesde)) < limite { return .entra }
@@ -80,10 +82,42 @@ enum EntrarReglas {
     /// El motivo cuando Juan la tomó con un paso ya empezado.
     static let fraseUsa = "Juan está usando esta página y no la moví. Espera unos segundos y léela otra vez antes de seguir."
 
-    /// ¿Se le dice al Hub que Juan la tiene (op mano)? Un toque suelto no: solo cuando está entrando.
+    /// ¿Se le dice al Hub que Juan la tiene (op mano)? Si la toca, escribe o la tiene abierta para entrar. Al soltarla el Hub puede
+    /// tomarlo como su «Listo» (Hub Decisión 217): por eso cerrar el teclado nunca la suelta (`escribio`).
     static func avisa(_ p: Porque?, aLaVista: Bool, prestada: Bool) -> Bool {
-        !prestada && (p == .escribe || (p == .entra && aLaVista))
+        guard let p, !prestada else { return false }
+        return p != .entra || aLaVista
     }
+
+    // MARK: - No recargar lo que ya está
+
+    /// Cómo quedó el último «abrir» de un agente en esta pestaña.
+    struct Abierta: Equatable {
+        /// La dirección que pidió y la página donde quedó (un sitio sin sesión manda a su página de entrar).
+        var pedida = "", quedo = ""
+        /// Ya se le dijo una vez que esa página está abierta.
+        var dicho = false
+    }
+    static func mismaPagina(_ a: String, _ b: String) -> Bool {
+        let l = { (u: String) -> String in
+            var s = u
+            if s.hasSuffix("#") { s.removeLast() }
+            while s.hasSuffix("/") { s.removeLast() }
+            return s
+        }
+        return !l(a).isEmpty && l(a) == l(b)
+    }
+    /// ¿El «abrir» es de la página que ya está abierta? Entonces se lee y no se recarga. Si el agente lo pide otra vez porque de
+    /// verdad la quiere recargar, sí, salvo en una página privada. Una que no cargó se abre siempre.
+    static func yaEsta(_ pide: String, actual: String, _ x: Abierta, fallo: Bool, privada: Bool) -> Bool {
+        guard !fallo, mismaPagina(pide, actual) || (mismaPagina(pide, x.pedida) && mismaPagina(actual, x.quedo)) else { return false }
+        return privada || !x.dicho
+    }
+    static let fraseYaEsta = "Esa página ya estaba abierta: no la recargué. Si de verdad hay que recargarla, pide abrirla otra vez."
+
+    /// El Hub vuelve a entregar un paso a los 90 s si la respuesta no le llegó. Si ese paso ya se hizo, se le manda la misma
+    /// respuesta: hacerlo otra vez recargaba la página o repetía un toque. Lo que solo mira se hace de nuevo.
+    static func contestaIgual(_ accion: String) -> Bool { !["leer", "esperar", "enlaces", "bandeja"].contains(accion) }
 
     /// ¿Se deja quieta (sin zoom ni cursor)? Desde que Juan la toca hasta que carga otra página.
     static func quieta(_ t: Turno) -> Bool { t.teclado || t.tocoEsta }

@@ -63,9 +63,27 @@ do {
 // Avisarle al Hub, y a tiempo
 do {
     revisa(E.avisa(.escribe, aLaVista: true, prestada: false) && E.avisa(.entra, aLaVista: true, prestada: false), "entrando: el Hub lo sabe")
-    revisa(!E.avisa(.toca, aLaVista: true, prestada: false) && !E.avisa(.entra, aLaVista: false, prestada: false) && !E.avisa(nil, aLaVista: true, prestada: false), "un toque suelto o una página sin abrir no le avisan")
+    revisa(E.avisa(.toca, aLaVista: true, prestada: false), "si la toca, también")
+    revisa(!E.avisa(.entra, aLaVista: false, prestada: false) && !E.avisa(nil, aLaVista: true, prestada: false), "una página sin abrir o sin nadie, no")
     revisa(!E.avisa(.escribe, aLaVista: true, prestada: true), "la pestaña de Juan no se le cuenta")
-    revisa(E.recordar < 480 && E.recordar + 20 < 480, "se le recuerda antes de los 8 min en que la suelta solo")
+    revisa(E.recordar + 20 < 60, "se le recuerda antes de cada minuto, aun con el latido más lento")
+    var t = E.Turno(); t.aLaVista = true; t.toque = t0; t.escribio = true
+    revisa(E.porque(t, ahora: a(120)) == .escribe, "cerró el teclado para mirar un código: no la suelta (el Hub lo tomaría como «Listo»)")
+}
+
+// No recargar lo que ya está
+do {
+    let u = "https://ejemplo.com/apps", login = "https://ejemplo.com/login?a=1"
+    var x = E.Abierta()
+    revisa(E.yaEsta(u + "/", actual: u, x, fallo: false, privada: false), "la misma página: se lee, no se recarga")
+    revisa(!E.yaEsta(u, actual: "https://ejemplo.com/otra", x, fallo: false, privada: false) && !E.yaEsta(u + "?p=2", actual: u, x, fallo: false, privada: false), "otra página sí se abre")
+    x.pedida = u; x.quedo = login
+    revisa(E.yaEsta(u, actual: login, x, fallo: false, privada: true), "el sitio lo mandó a entrar: pedir la misma otra vez no la recarga")
+    revisa(!E.yaEsta(u, actual: "https://ejemplo.com/inicio", x, fallo: false, privada: false), "Juan ya entró y quedó en otra: sí se abre")
+    x.dicho = true
+    revisa(!E.yaEsta(u, actual: u, x, fallo: false, privada: false) && E.yaEsta(u, actual: login, x, fallo: false, privada: true), "la segunda vez sí recarga, nunca una página privada")
+    revisa(!E.yaEsta(u, actual: u, E.Abierta(), fallo: true, privada: true) && !E.mismaPagina("", ""), "la que no cargó se abre otra vez")
+    revisa(E.contestaIgual("abrir") && E.contestaIgual("tocar") && !E.contestaIgual("leer"), "un paso ya hecho que el Hub repite no se hace dos veces")
 }
 
 // El cursor y el zoom
