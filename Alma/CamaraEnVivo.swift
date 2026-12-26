@@ -333,14 +333,14 @@ final class CamaraEnVivo: NSObject, ObservableObject, AVCapturePhotoCaptureDeleg
             guard let self, self.abierta, r == self.ronda else { return }
             self.intento += 1
             TurnoCamara.shared.tomar(self.sena) { [weak self] in
-                self?.cola.async {
+                guard let self, self.abierta, r == self.ronda else { return }
+                self.cola.async { [weak self] in
                     guard let self else { return }
                     if self.sesion.isRunning { self.sesion.stopRunning() }
                     self.sesion.startRunning()
                     let ok = self.sesion.isRunning && !self.sesion.isInterrupted
                     DispatchQueue.main.async {
-                        guard self.abierta else { self.cerrar(); return }   // se cerró mientras prendía: se apaga
-                        guard r == self.ronda else { return }
+                        guard self.abierta, r == self.ronda else { return }   // si se cerró, cerrar ya encoló el apagado
                         guard ok, !self.sesion.isInterrupted else { self.recuperar(); return }   // otra pausa mientras tanto cuenta
                         self.recuperando = false
                         self.aviso = nil

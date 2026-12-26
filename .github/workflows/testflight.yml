@@ -2057,6 +2057,7 @@ jobs:
           xcrun swiftc Alma/TurnoCamaraReglas.swift Pruebas/TurnoCamara/main.swift -o /tmp/turno-camara
           /tmp/turno-camara
           grep -q 'TurnoCamara.shared.tomar(sena)' Alma/CamaraEnVivo.swift && grep -q 'TurnoCamara.shared.soltar(' Alma/CamaraEnVivo.swift || { echo "::error file=Alma/CamaraEnVivo.swift::La Cámara toma el Turno al abrir y lo suelta al cerrar (TurnoCamara)."; exit 1; }
+          grep -q 'TurnoCamara.shared.tomar(turno.id)' Alma/CamaraVista.swift && grep -q 'TurnoCamara.shared.soltar(turno.id)' Alma/CamaraVista.swift || { echo "::error file=Alma/CamaraVista.swift::El Turno es de toda la pantalla de la Cámara: al revisar un Moment o irse al fondo no se suelta."; exit 1; }
           grep -q 'guard !activa, !cedida else' Alma/CamaraSeguimiento.swift || { echo "::error file=Alma/CamaraSeguimiento.swift::El seguimiento y los gestos no prenden la cámara mientras la Cámara de Alma tiene el turno (cedida)."; exit 1; }
           grep -q 'TurnoCamara.shared.empezar()' Alma/RespuestaSiri.swift || { echo "::error file=Alma/RespuestaSiri.swift::El Turno de la cámara empieza al arrancar la app."; exit 1; }
           for f in $(grep -rl --include=*.swift 'requestMediaCapturePermissionFor' Alma); do
