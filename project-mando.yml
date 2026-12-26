@@ -16,6 +16,11 @@ packages:
     path: AlmaControl/.piezas/skydive-ios/.build/devicehub/Packages/DeviceHubKit
 targets:
   Alma:
+    settings:
+      base:
+        # Lo mismo de project.yml más ALMA_PERMISOS_SIM: en el simulador los permisos van en el programa (compilar.sh --simulador
+        # los pasa); para el iPhone queda vacío.
+        OTHER_LDFLAGS: $(inherited) -lc++ -weak_framework Translation -weak_framework FoundationModels $(ALMA_PERMISOS_SIM)
     dependencies:
       - target: AlmaMando
         embed: true

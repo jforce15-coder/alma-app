@@ -158,6 +158,7 @@ def entregar(ruta):
         time.sleep(15)
     else:
         fuera('La puerta no vio todas las partes.')
+    print("Huella de la app: " + subida)
     print(f'Entregada en {len(partes)} partes ({len(datos) // 1048576} MB). El enlace no sale en este registro.')
 
 

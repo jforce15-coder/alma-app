@@ -27,11 +27,11 @@ orden → cerebro propone → MandoReglas decide → manos → foto nueva → oj
 ## Sin computadora: qué eslabones hay
 | Paso | Quién lo hace | Estado |
 |---|---|---|
-| Compilar y firmar | La Mac de GitHub | Compilar: lo dice el robot. Firmar: falta el sí de Juan |
+| Compilar y firmar | La Mac de GitHub | Hecho con Xcode 27.2: firmada ad hoc para un iPhone (sí de Juan, 26-dic-2026) |
 | Que aparezca «Modo de desarrollador» | Instalar una Alma ad hoc desde un enlace | **Sin comprobar.** Apple solo documenta el camino con Mac; Expo y otros dicen que basta ad hoc |
 | Vincular con seis números | El mismo iPhone (iOS 27) | Lo hacen skydive-ios y PhonePair; sin probar con Alma |
 | Instalar las piezas de Apple para desarrolladores | `alma_preparar.rs`, con `cryptexd` de idevice | Escrito; sin probar en un iPhone |
-| El camino dentro del teléfono | `MandoTunel` o la app LocalDevVPN | Escrito; sin probar en un iPhone |
+| El camino dentro del teléfono | La app LocalDevVPN; `MandoTunel` después | Sin probar en un iPhone |
 
 Si ad hoc no hace aparecer el Modo de desarrollador, se prueba con firma de desarrollo; si tampoco, hace falta una Mac prestada una vez.
 
@@ -52,4 +52,5 @@ Si ad hoc no hace aparecer el Modo de desarrollador, se prueba con firma de desa
 - Un botón con solo un dibujo no se puede pedir por su nombre todavía. Escribe sin tildes ni ñ.
 - Las piezas de Apple se bajan de un repositorio de la comunidad, con su suma fija. Una versión nueva de iOS puede pedir otras.
 - Si iOS o los proyectos de afuera cambian, puede dejar de conectar.
-- App Store Connect podría no aceptar esta compilación (servicios de desarrollador, un marco que pide más iOS que la app): sin comprobar.
+- App Store Connect probablemente no acepte esta compilación: el marco pide más iOS que la app (ITMS-90208, `.github/revisar-frameworks.sh`). Sin
+  comprobar; ad hoc no pasa por ahí.

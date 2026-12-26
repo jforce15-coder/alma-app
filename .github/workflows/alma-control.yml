@@ -16,6 +16,11 @@ on:
       - 'project-mando.yml'
       - '.github/workflows/alma-control.yml'
   workflow_dispatch:
+    inputs:
+      solo_simulador:
+        description: Solo abrirla en el simulador, sin compilar otra vez para el iPhone
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -89,6 +94,7 @@ jobs:
           path: AlmaControl/.piezas
           key: ${{ steps.piezas.outputs.cache-primary-key }}
       - name: Compilar Alma con la función dentro, sin firmar, y mirar el binario
+        if: ${{ !inputs.solo_simulador }}
         run: |
           set -o pipefail
           bash AlmaControl/Herramientas/compilar.sh 2>&1 | tee /tmp/compilar.log | grep -E 'error:|warning: .*(AlmaControl/|Mando)|BUILD|^(OK|FALLA|==|Enlaza|Carga|Servicios)|::error' | awk '!v[$0]++' | head -120

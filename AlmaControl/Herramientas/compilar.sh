@@ -67,7 +67,7 @@ if [ "$MODO" = --simulador ]; then
   plutil -convert xml1 "$E.xml"; derq query -f xml -i "$E.xml" -o "$E.der" --raw
   xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
     ARCHS=arm64 ONLY_ACTIVE_ARCH=NO -skipMacroValidation -IDEPackageEnablePrebuilts=NO -derivedDataPath build/mando-sim CODE_SIGNING_ALLOWED=NO DEBUG_INFORMATION_FORMAT=dwarf \
-    "OTHER_LDFLAGS=\$(inherited) -Wl,-sectcreate,__TEXT,__entitlements,$E.xml -Wl,-sectcreate,__TEXT,__ents_der,$E.der" build
+    "ALMA_PERMISOS_SIM=-Wl,-sectcreate,__TEXT,__entitlements,$E.xml -Wl,-sectcreate,__TEXT,__ents_der,$E.der" build
   exit 0
 fi
 if [ "$MODO" = --archivo ]; then
