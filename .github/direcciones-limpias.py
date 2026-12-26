@@ -19,7 +19,7 @@ LOCALES = {
     'Alma/Los4AyudaReglas.swift': 1,
     'Alma/Macro.swift': 9,
     'Alma/ManosAlma.swift': 21,
-    'Alma/Navegador.swift': 12,
+    'Alma/Navegador.swift': 14,   # la 13.ª y la 14.ª van a MundosGuardados: solo en el teléfono, cifradas
     'Alma/NavegadorIsla.swift': 5,   # la 5.ª: el cuadro de abajo enseña la dirección para reemplazarla
     'Alma/NavegadorVoz.swift': 10,
     'Alma/NotifPush.swift': 2,

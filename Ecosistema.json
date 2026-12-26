@@ -11,6 +11,7 @@
     "Alma/Avisos.swift",
     "Alma/NavegadorReglas.swift",
     "Alma/PestanasReglas.swift",
+    "Alma/MundoReglas.swift",
     "Alma/SitioSeguroReglas.swift",
     "Alma/RocaAlma.swift",
     "Alma/PaginaNoSeguraVista.swift"

@@ -894,7 +894,7 @@ struct BarraDireccion: View {
                     .autocorrectionDisabled()
                     .keyboardType(.webSearch)
                     .submitLabel(.go)
-                    .onSubmit { nav.abrir(texto: texto); enfocado = false }
+                    .onSubmit { nav.abrir(texto: texto, persona: true); enfocado = false }
                     .font(.system(size: 15))
                     .foregroundStyle(Color.almaTinta)
                     .padding(.horizontal, 14)

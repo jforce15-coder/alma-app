@@ -307,9 +307,9 @@ struct PreguntaLos4Vista: View {
         case .secreto:
             respuesta = (false, IntencionReglas.fraseSecreto)
         case .pagina(let x), .seccion(let x):
-            enCampo = false; pregunta.cerrar(); nav.abrir(texto: x)
+            enCampo = false; pregunta.cerrar(); nav.abrir(texto: x, persona: true)
         case .mejores(let q, _):
-            enCampo = false; pregunta.cerrar(); nav.abrir(texto: q.isEmpty ? t : q)
+            enCampo = false; pregunta.cerrar(); nav.abrir(texto: q.isEmpty ? t : q, persona: true)
         case .tramite(let x):
             enCampo = false; calcular(x)
         case .tarea(let x):
