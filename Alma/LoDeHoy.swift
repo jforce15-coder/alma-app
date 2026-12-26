@@ -162,7 +162,7 @@ final class LoDeHoy {
     private static func huella(_ s: String) -> String { SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined() }
 
     /// El usuario de ahora (correo en minúsculas), o nil sin sesión o con la sesión con la que cerró.
-    private static func yo() -> String? {
+    static func yo() -> String? {
         guard let s = Llave.leer("voz_sesion"), UserDefaults.standard.string(forKey: claveSalio) != huella(s),
               let e = ModoCalle.correoDeSesion()?.lowercased(), !e.isEmpty else { return nil }
         return e

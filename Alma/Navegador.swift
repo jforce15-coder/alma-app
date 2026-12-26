@@ -573,6 +573,8 @@ final class Navegador: NSObject, ObservableObject {
 
     /// Un agente (las manos, la Macro, la voz) va a cambiar la página que se ve: lo que se abra no es de la persona.
     func actuoAgente() { pestanas[actual].rastro.actuoAgente(Date()) }
+    /// En la pestaña prestada, aunque no sea la que se ve.
+    func actuoAgente(en w: WKWebView) { pestanas.first { $0.web === w }?.rastro.actuoAgente(Date()) }
 
     /// El botón Navegador del inicio: vuelve a la pestaña donde quedaste; sin ninguna, abre una con Google.
     func abrirNavegador() {
@@ -1095,8 +1097,8 @@ extension Navegador {
     private func vio(_ s: NavegadorReglas.Senales) {
         if !NavegadorReglas.sigueListo(antes: senales, ahora: s) { liberada = nil }
         senales = s; revisarPrivada()
-        // Lo privado apareció después de cargar: esa página sale de sus mundos (un captcha no es nada privado).
-        if s.clave || s.codigo || s.tarjeta || s.llave, actual > 0, let u = web.url?.absoluteString { MundosGuardados.shared.olvidar(u) }
+        // Lo privado apareció después de cargar: sale de sus mundos (MundoReglas.aparecioPrivado).
+        if MundoReglas.hayPrivado(s), actual > 0, let u = web.url?.absoluteString { MundosGuardados.shared.aparecioPrivado(s, en: u, titulo: titulo) }
     }
     /// Dónde está Juan, para contárselo a Alma: con la pausa, solo el sitio.
     var dondeVe: (titulo: String, direccion: String) { privada == nil ? (titulo, direccion) : ("", sitio) }
@@ -1400,8 +1402,13 @@ extension Navegador: WKNavigationDelegate {
         p.sello = nil
         guard w.configuration.websiteDataStore.isPersistent, let u = w.url else { return }
         Navegador.preguntar(w) { [weak w] s in
-            guard let w, w.url == u, NavegadorReglas.seVe(s, liberada: false) else { return }
-            MundosGuardados.shared.visito(u.absoluteString, titulo: w.title ?? "", buscador: NavegadorVozReglas.esBuscador(u.host ?? ""), sello: sello)
+            guard let w, w.url == u, let s else { return }
+            let d = u.absoluteString
+            guard NavegadorReglas.seVe(s, liberada: false) else {
+                if MundoReglas.hayPrivado(s) { MundosGuardados.shared.aparecioPrivado(s, en: d, titulo: w.title ?? "") }
+                return
+            }
+            MundosGuardados.shared.visito(d, titulo: w.title ?? "", buscador: NavegadorVozReglas.esBuscador(u.host ?? ""), sello: sello)
         }
     }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -1596,7 +1603,8 @@ extension Navegador: WKUIDelegate {
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard navigationAction.targetFrame == nil, let u = navigationAction.request.url else { return nil }
         if webView === web, actual > 0, ["http", "https"].contains(u.scheme?.lowercased() ?? "") {
-            let r = pestanas[actual].rastro   // la abre quien tocó el enlace en esta
+            // La abre quien tocó el enlace en esta; si la tienen Los 4, nace marcada.
+            let r = pestanas[actual].rastro.heredado(prestada: SesionesAgentes.shared.esPrestada(webView), ahora: Date())
             nuevaPestana(u, laAbrioLaPagina: true)
             pestanas[actual].rastro = r
         }

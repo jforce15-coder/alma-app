@@ -1,5 +1,5 @@
 // Pruebas de Un solo orden (Alma/MundoReglas.swift; Juan, 26-dic-2026): Mundo › Carpeta para todo lo de la persona.
-//   swiftc Alma/NavegadorReglas.swift Alma/MundoReglas.swift Alma/TemaReglas.swift Pruebas/Mundo/main.swift -o /tmp/mundo && /tmp/mundo
+//   swiftc Alma/NavegadorReglas.swift Alma/DireccionReglas.swift Alma/LlavesReglas.swift Alma/MundoReglas.swift Alma/TemaReglas.swift Pruebas/Mundo/main.swift -o /tmp/mundo && /tmp/mundo
 // Las corre el robot en cada PR (testflight.yml, «Probar un solo orden»). Nombres y sitios inventados.
 import Foundation
 
@@ -45,6 +45,15 @@ for o in ["tocar", "tocar_nueva", "tocar_texto", "tocar_tarjeta", "escribir", "i
     revisa(!M.soloMiran.contains(o), "la orden «\(o)» cuenta como del agente")
 }
 
+var prestada = M.Rastro()
+prestada.toco(t0)
+revisa(prestada.heredado(prestada: false, ahora: en(0.2)).sello(.otra, prestada: false, ahora: en(0.4)) != nil, "la pestaña que nace de un toque suyo es suya")
+let nacida = prestada.heredado(prestada: true, ahora: en(0.2))
+revisa(nacida.sello(.otra, prestada: false, ahora: en(0.4)) == nil && nacida.sello(.enlace, prestada: false, ahora: en(4)) == nil, "la que nace de la pestaña que tienen Los 4, no")
+var despues = nacida
+despues.toco(en(30))
+revisa(despues.sello(.enlace, prestada: false, ahora: en(30.5)) != nil, "y cuando ella la usa después, lo que abre ya es suyo")
+
 // MARK: - Qué páginas entran
 
 var mio = M.Rastro()
@@ -74,9 +83,35 @@ revisa(pagina("https://docs.google.com/document/d/abc", "Plan", buscador: true) 
 revisa(pagina("https://ejemplo.com/a", "Hola ana@prueba.test · +502 5555 0100")?.titulo == "Hola", "el título va sin correos ni teléfonos")
 revisa(pagina("https://www.ejemplo.com/a", "")?.titulo == "ejemplo.com", "sin título, el sitio")
 
+for u in ["https://www.gytcontinental.com.gt/", "https://www.bam.com.gt/personas", "https://www.ficohsa.com/gt", "https://www.promerica.com.gt/", "https://www.bi.com.gt/",
+          "https://www.barclays.co.uk/", "https://www.schwab.com/", "https://www.fidelity.com/", "https://www.discover.com/", "https://www.td.com/us", "https://www.usaa.com/",
+          "https://www.scotiabank.com/", "https://www.micoopegt.com/", "https://www.chn.com.gt/", "https://nu.com.mx/",
+          "https://ejemplo.com/checkouts/cn/1", "https://ejemplo.com/restablecer", "https://ejemplo.com/acceso", "https://ejemplo.com/session/nueva",
+          "https://ejemplo.com/magiclink", "https://ejemplo.com/callback", "https://ejemplo.com/sesion"] {
+    revisa(pagina(u) == nil, "nunca entra \(u)")
+}
+for t in ["Pago · Ejemplo", "Mis pagos", "Pagar", "Payment", "Payments", "Billing"] { revisa(pagina("https://ejemplo.com/x", t) == nil, "nunca entra «\(t)»") }
+for u in ["https://ejemplo.com/d/1aB2cD3eF4gH5iJ6kL7mN8oP9qR0sT", "https://ejemplo.com/perfil/ana@prueba.test", "https://ejemplo.com/ir/eyJhbGciOiJIUzI1NiJ9"] {
+    revisa(pagina(u) == nil, "con algo en la ruta que parece una llave o un dato de alguien, no entra: \(u)")
+}
+for u in ["https://ejemplo.com/buscar/zapatos", "https://ejemplo.com/s?k=zapatos", "https://www.youtube.com/results?search_query=algo"] {
+    revisa(pagina(u) == nil, "buscar dentro de un sitio no entra: \(u)")
+}
+for (u, t) in [("https://ejemplo.com/recetas/pan-de-banano", "Pan de banano"), ("https://es.wikipedia.org/wiki/Antigua_Guatemala", "Antigua Guatemala"),
+               ("https://noticias.ejemplo.com.gt/2026/12/26/el-clima-de-hoy", "El clima de hoy"), ("https://www.ejemplo.co.uk/garden/roses", "Garden roses"),
+               ("https://novascotia.ejemplo.ca/parques", "Parques"), ("https://github.com/apple/swift", "swift"), ("https://youtu.be/dQw4w9WgXcQ", "Un video"),
+               ("https://ejemplo.com/producto/lampara-de-lino-123456", "Lámpara de lino")] {
+    revisa(pagina(u, t)?.ref == u, "sí entra \(u)")
+}
+revisa(pagina("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1&t=30s")?.ref == "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "de un video de YouTube, solo su número")
+revisa(pagina("https://www.youtube.com/watch?v=otra-cosa-que-no-es") == nil, "y si no parece su número, no entra")
+revisa(M.raiz("www.tienda.com.gt") == "tienda.com.gt" && M.raiz("a.b.tienda.com") == "tienda.com" && M.raiz("ana.github.io") == "ana.github.io", "de qué sitio es una dirección")
+
 // MARK: - A dónde va
 
-let nuevo = M.Estado()
+revisa(M.Estado().permiso == .sinPreguntar && M.meter(pagina("https://ejemplo.com/a")!, en: M.Estado()) == M.Estado(), "empieza sin guardar nada: primero pregunta")
+var nuevo = M.Estado()
+nuevo.permiso = .si
 revisa(M.visibles(nuevo).isEmpty, "de fábrica no se enseña ningún mundo vacío")
 let vuelo = pagina("https://ejemplo.com/vuelos", "Hotel y vuelo a la playa")!
 var e = M.meter(vuelo, en: nuevo)
@@ -185,11 +220,38 @@ revisa((M.colores + [M.colorPorOrdenar]).allSatisfy { TemaReglas.contraste(0xFFF
 // MARK: - Apagar y borrar
 
 var apagada = g
-apagada.apagado = true
+apagada.permiso = .no
 revisa(M.meter(pagina("https://ejemplo.com/otra")!, en: apagada) == apagada, "apagado, no entra ninguna página nueva")
 revisa(!g.piezas.isEmpty && M.olvidarPaginas(g).piezas.isEmpty, "borrar mis páginas las quita todas")
 revisa(M.olvidarPaginas(corregida).correcciones.isEmpty && M.olvidarPaginas(corregida).aprendido.isEmpty, "y no deja rastro de sus sitios")
 revisa(M.olvidarPaginas(c).piezas[foto.id] != nil && M.olvidarPaginas(c).carpetas == c.carpetas, "las fotos, las carpetas y los mundos se quedan")
+
+// MARK: - Algo privado a la vista: la segunda barrera
+
+func senales(_ f: (inout NavegadorReglas.Senales) -> Void) -> NavegadorReglas.Senales { var s = NavegadorReglas.Senales(); f(&s); return s }
+let t1 = pagina("https://tienda.ejemplo.com/uno", "Zzz")!, t2 = pagina("https://www.ejemplo.com/dos", "Zzz")!, ajena = pagina("https://otro.test/", "Zzz")!
+var con = M.meter(ajena, en: M.meter(t2, en: M.meter(t1, en: nuevo)))
+con = try M.aplicar(.mover(pieza: t2.id, a: .mundo("casa")), a: con)
+let vista = M.aparecioPrivado(senales { $0.tarjeta = true }, url: "https://caja.ejemplo.com/x", titulo: "Caja", en: con)
+revisa(vista.piezas[t1.id] == nil && vista.piezas[t2.id] != nil && vista.piezas[ajena.id] != nil, "con una tarjeta sale lo de ese sitio que ella no acomodó, y nada más")
+revisa(M.meter(pagina("https://ejemplo.com/tres", "Zzz")!, en: vista) == vista, "y de ese sitio no vuelve a entrar nada")
+revisa(M.aparecioPrivado(senales { $0.codigo = true }, url: "https://ejemplo.com/x", titulo: "", en: con).vetados == ["ejemplo.com"], "con un código, igual")
+revisa(M.aparecioPrivado(senales { $0.clave = true }, url: "https://ejemplo.com/x", titulo: "Transferencias y saldo", en: con).vetados == ["ejemplo.com"], "con la clave de un banco, igual")
+let comun = M.aparecioPrivado(senales { $0.clave = true }, url: t1.ref, titulo: "Entra a tu cuenta", en: con)
+revisa(comun.vetados.isEmpty && comun.piezas[t1.id] == nil && comun.piezas[t2.id] != nil, "la clave de un sitio cualquiera solo quita esa página")
+revisa(M.aparecioPrivado(senales { $0.captcha = true }, url: t1.ref, titulo: "", en: con) == con, "un captcha no es nada privado")
+var sinPermiso = con
+sinPermiso.permiso = .no
+let quitada = M.aparecioPrivado(senales { $0.tarjeta = true }, url: t1.ref, titulo: "", en: sinPermiso)
+revisa(quitada.vetados.isEmpty && quitada.piezas[t1.id] == nil, "apagado, quita lo que haya y no anota nada")
+
+// MARK: - Olvidar también lo aprendido
+
+revisa(!con.aprendido.isEmpty && M.olvidarPagina(t2.ref, en: con).aprendido.isEmpty, "al quitar una página se va lo que enseñó de su sitio")
+let t3 = pagina("https://www.ejemplo.com/cuatro", "Zzz")!
+let dosVeces = try M.aplicar(.mover(pieza: t3.id, a: .mundo("casa")), a: M.meter(t3, en: con))
+revisa(M.olvidarPagina(t3.ref, en: dosVeces).aprendido == con.aprendido, "si otra página enseñó lo mismo, solo se descuenta")
+revisa(M.olvidarPaginas(vista).vetados.isEmpty, "borrar mis páginas borra también esa lista de sitios")
 
 print(fallos == 0 ? "Un solo orden: todo bien" : "Un solo orden: \(fallos) fallo(s)")
 exit(fallos == 0 ? 0 : 1)

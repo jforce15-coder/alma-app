@@ -6,24 +6,55 @@ import SwiftUI
 final class MundosPantalla: ObservableObject {
     typealias M = MundoReglas
     @Published private(set) var tablero: M.Tablero?
-    @Published private(set) var noSeLeyo = false
+    /// Por qué no hay nada que enseñar: nadie entró con su cuenta, o el teléfono no dejó leer.
+    @Published private(set) var falta: String?
     @Published var aviso: String?
 
-    func cargar() { MundosGuardados.shared.mirar { [weak self] t in self?.poner(t, nil) } }
+    func cargar() { MundosGuardados.shared.mirar { [weak self] t, r in self?.poner(t, r) } }
     func aplicar(_ c: M.Cambio) { MundosGuardados.shared.aplicar(c) { [weak self] t, r in self?.poner(t, r) } }
     func quitar(_ f: M.Ficha) { MundosGuardados.shared.quitarPagina(f.pieza.ref) { [weak self] t, r in self?.poner(t, r) } }
     func borrar() { MundosGuardados.shared.borrarPaginas { [weak self] t, r in self?.poner(t, r) } }
-    func apagar(_ si: Bool) { MundosGuardados.shared.apagar(si) { [weak self] t, r in self?.poner(t, r) } }
+    func permitir(_ si: Bool) { MundosGuardados.shared.permitir(si) { [weak self] t, r in self?.poner(t, r) } }
+    /// Cambió la cuenta: lo que había en la pantalla se quita antes de volver a preguntar.
+    func otraCuenta() { tablero = nil; falta = nil; aviso = nil; cargar() }
 
     private func poner(_ t: M.Tablero?, _ r: M.Rechazo?) {
-        if let t { tablero = t }
-        noSeLeyo = t == nil
+        tablero = t
+        falta = nil
         switch r {
+        case .sinCuenta?: falta = "Entra a Alma con tu cuenta para ver tus mundos."
+        case .noSeLeyo?: falta = "No pude abrir tus mundos. Desbloquea el teléfono y vuelve a entrar."
+        case .noSeGuardo?: aviso = "No se pudo guardar el cambio en tu teléfono. Lo intento otra vez en un momento."
         case .sinNombre?: aviso = "Escribe un nombre."
         case .repetido?: aviso = "Ya hay uno con ese nombre."
         case .noExiste?: aviso = "Eso ya no está aquí."
         case nil: break
         }
+    }
+}
+
+/// «¿Guardo las páginas que abres?»: empieza sin guardar nada. Sale la primera vez en Tus mundos y una sola vez en la cuadrícula.
+struct PreguntaMundos: View {
+    let contestar: (Bool) -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("¿Guardo las páginas que abres para ordenártelas? Se quedan en tu teléfono.")
+                .font(Tema.letra(TemaReglas.cuerpo, .medio)).foregroundStyle(Tema.color(TemaReglas.tinta)).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button { contestar(true) } label: {
+                    Text("Sí").font(Tema.letra(TemaReglas.cuerpo, .medio)).foregroundStyle(.white)
+                        .padding(.horizontal, 24).frame(minHeight: 44).background(Capsule().fill(Tema.color(TemaReglas.tinta)))
+                }
+                Button { contestar(false) } label: {
+                    Text("Ahora no").font(Tema.letra(TemaReglas.cuerpo, .medio)).foregroundStyle(Tema.color(TemaReglas.tinta))
+                        .padding(.horizontal, 18).frame(minHeight: 44).overlay(Capsule().stroke(Color.almaBorde, lineWidth: 1)).contentShape(Capsule())
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.almaBorde, lineWidth: 0.5))
     }
 }
 
@@ -45,6 +76,8 @@ struct MundosVista: View {
     @State private var pide: Pide?
     @State private var nombre = ""
     @State private var preguntaBorrar = false
+    /// Acaba de apagarlo y hay páginas guardadas: ¿se borran también?
+    @State private var ofreceBorrar = false
 
     init(volver: @escaping () -> Void) { self.volver = volver }
 
@@ -64,8 +97,8 @@ struct MundosVista: View {
                 .background(fondo(t).ignoresSafeArea(edges: .bottom))
             } else {
                 Spacer()
-                if p.noSeLeyo {
-                    Text("No pude abrir tus mundos. Desbloquea el teléfono y vuelve a entrar.")
+                if let f = p.falta {
+                    Text(f)
                         .font(Tema.letra(TemaReglas.cuerpo)).multilineTextAlignment(.center).padding(32)
                 }
                 Spacer()
@@ -75,6 +108,7 @@ struct MundosVista: View {
         .background(Color.almaFondo.ignoresSafeArea())
         .environment(\.colorScheme, .light)   // como la cuadrícula de pestañas, que es siempre clara
         .onAppear { p.cargar() }
+        .onReceive(NotificationCenter.default.publisher(for: MundosGuardados.cuentaNueva)) { _ in donde = .inicio; consulta = ""; p.otraCuenta() }
         .alert(tituloPide, isPresented: Binding(get: { pide != nil }, set: { if !$0 { pide = nil } })) {
             TextField("Nombre", text: $nombre)
             Button("Guardar") { guardarNombre() }
@@ -87,6 +121,10 @@ struct MundosVista: View {
             Button("Borrar mis páginas", role: .destructive) { p.borrar(); donde = .inicio }
             Button("Cancelar", role: .cancel) {}
         } message: { Text("Tus mundos y carpetas se quedan. Las pestañas abiertas también. No se puede deshacer.") }
+        .alert("Ya no guardo las páginas que abres", isPresented: $ofreceBorrar) {
+            Button("Borrar lo guardado", role: .destructive) { p.borrar(); donde = .inicio }
+            Button("Dejarlo", role: .cancel) {}
+        } message: { Text("¿Borro también las que ya estaban guardadas? No se puede deshacer.") }
     }
 
     // MARK: - Arriba
@@ -152,7 +190,7 @@ struct MundosVista: View {
                 Button { pedir(.renombrar(m.id), m.nombre) } label: { Label("Cambiar el nombre de \(m.nombre)", systemImage: "pencil") }
             }
             Divider()
-            Toggle("Guardar las páginas que abro", isOn: Binding(get: { !(p.tablero?.estado.apagado ?? false) }, set: { p.apagar(!$0) }))
+            Toggle("Guardar las páginas que abro", isOn: Binding(get: { guarda }, set: { si in p.permitir(si); if !si && hayPaginas { ofreceBorrar = true } }))
             if hayPaginas {
                 Button(role: .destructive) { preguntaBorrar = true } label: { Label("Borrar mis páginas…", systemImage: "trash") }
             }
@@ -163,6 +201,7 @@ struct MundosVista: View {
         .accessibilityLabel("Más")
     }
 
+    private var guarda: Bool { p.tablero?.estado.permiso == .si }
     private var hayPaginas: Bool { p.tablero?.estado.piezas.isEmpty == false }
 
     private func pedir(_ q: Pide, _ como: String = "") { nombre = como; pide = q }
@@ -201,6 +240,7 @@ struct MundosVista: View {
         case .mundo(let m): dentroDeMundo(t, m)
         case .carpeta(let c): dentroDeCarpeta(t, c)
         case .inicio:
+            if t.estado.permiso == .sinPreguntar { PreguntaMundos { p.permitir($0) }.padding(.vertical, 8) }
             if t.mundos.isEmpty {
                 vacio(t)
             } else {
@@ -216,8 +256,8 @@ struct MundosVista: View {
     private func vacio(_ t: M.Tablero) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             titulo("Tus mundos")
-            Text(t.estado.apagado ? "Está apagado: no se guarda ninguna página. Lo enciendes en el menú de arriba."
-                 : "Aquí van a quedar las páginas que abras tú, ya ordenadas. Lo que abren Los 4 no entra, ni tus bancos, contraseñas o pagos. Todo se queda en este teléfono.")
+            Text(t.estado.permiso == .no ? "No se guarda ninguna página. Si cambias de idea, enciéndelo en el menú de arriba."
+                 : "Aquí quedan las páginas que abras tú, ya ordenadas. Lo que abren Los 4 no entra, y Alma deja fuera bancos, contraseñas y pagos. Todo se queda en este teléfono, protegido con el código de tu iPhone.")
                 .font(Tema.letra(TemaReglas.cuerpo)).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.top, 12)

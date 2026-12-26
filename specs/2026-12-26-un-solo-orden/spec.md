@@ -24,7 +24,8 @@ páginas, fotos, archivos, correos y conversaciones, sin importar de dónde vien
 - **Si no está claro, pregunta.** Queda en «Por ordenar» con una sugerencia, por confirmar. No se inventa un lugar.
 - **La persona manda.** Lo que corrige gana siempre, se recuerda y enseña para lo parecido.
 - **Solo lo de la persona.** Lo que abren Los 4, las manos, la Macro o la voz no entra: el código no lo deja escribir.
-- **Se queda en el teléfono**, cifrado y fuera del respaldo.
+- **Se queda en el teléfono**, protegido con el código del iPhone y fuera del respaldo. Cada cuenta tiene lo suyo.
+- **Empieza apagado.** Alma pregunta una vez y solo guarda si la persona dice que sí.
 
 Los tres órdenes de hoy no se borran: la Categoría sigue diciendo **qué es** una foto o un archivo, y Proyecto › Subproyecto sigue
 nombrando **el trabajo**. El mundo dice **de qué parte de su vida** es.
@@ -46,7 +47,7 @@ nombrando **el trabajo**. El mundo dice **de qué parte de su vida** es.
 | 1 | La base y las páginas: `MundoReglas` (Núcleo común), `MundosGuardados` y las páginas que abre la persona en el navegador de Alma. | este PR |
 | 2 | Fotos y álbumes: cada álbum de la persona es una carpeta (los «Alma · …» no cuentan: los armó Alma); las fotos sueltas, por su Categoría y lo que Vision vio. Primeros mundos propuestos. | sigue |
 | 3 | Archivos e iCloud Drive: la carpeta que la persona eligió, con sus carpetas tal cual. | sigue |
-| 4 | Google Drive y correos: por el Hub, que ya tiene la conexión. Pide antes la respuesta a P4. | sigue |
+| 4 | Google Drive y correos: por el Hub, que ya tiene la conexión; el orden queda solo en el teléfono (P4). | sigue |
 | 5 | Conversaciones: las de Alma con su tema y proyecto; las de otros asistentes, con el archivo que la persona exporta. | sigue |
 | 6 | La pantalla **Tus mundos** en Alma, con las páginas: carpetas, barra o estantes, «por confirmar», apagar y borrar. | este PR |
 | 7 | Lo mismo en la app aparte del navegador (P5). | sigue |
@@ -56,9 +57,12 @@ nombrando **el trabajo**. El mundo dice **de qué parte de su vida** es.
   compila, y hay una prueba de eso. El sello lo da `Rastro` con una prueba: un dedo de verdad en la página (un clic de JavaScript no
   pasa por ahí), lo escrito en la barra, o un enlace tocado en otra app. Sin prueba, o con un agente cerca, no hay sello.
 - **Qué no entra nunca:** bancos, entrar, contraseñas, códigos, pagos, correo web, páginas de Spacio AM, aparatos de la casa, resultados
-  del buscador y toda página donde el detector de la pausa de privacidad vea algo. Si aparece después, la página sale.
+  del buscador y toda página donde el detector de la pausa de privacidad vea algo. Si aparece después, la página sale. De un
+  sitio donde se vio una tarjeta, un código o la clave de un banco ya no entra nada.
 - **Qué se guarda:** la dirección sin usuario, sin `?` y sin `#`, el título sin correos ni números largos, la fecha y su lugar.
-  Tope de 1000 páginas y 180 días; las que la persona acomodó no vencen.
+  Una dirección que trae adentro algo que parece una llave o un dato de alguien no entra (`DireccionReglas`); por eso, por ahora, tampoco
+  los documentos de Google. Tope de 1000 páginas y 180 días; las que la persona acomodó no vencen.
+- **De quién es:** un archivo por cuenta, con la huella del correo en el nombre. Lo de otra cuenta nunca se enseña y salir no lo borra.
 - **Pestañas privadas:** el navegador hoy no tiene. Si nacen, no entran: una sesión que no se guarda no da páginas.
 
 ## La pantalla (ticket 6)
@@ -70,21 +74,17 @@ pueda cambiar de vista.»
   forma de ver: el orden de abajo es el mismo en las tres.
 - **Dónde:** en la cuadrícula de pestañas del navegador, arriba. La cuadrícula sigue igual.
 - **Por confirmar:** cada página con el lugar que Alma sugiere: «Está bien» u otro lugar.
-- **Apagar y borrar** las páginas guardadas, desde el menú.
+- **Apagar y borrar** las páginas guardadas, desde el menú. Al apagar, ofrece borrar lo guardado.
 - Lo que aún no se conecta (fotos, archivos, correos, conversaciones, lo que abrieron Los 4) no se enseña.
 
-## Lo que falta decidir (niebla)
-- **P1 · Lo que se busca.** Juan pidió clasificar «las búsquedas». Hoy entran las páginas que se abren desde una búsqueda, pero no las
-  palabras buscadas, porque van después del `?`. Recomendado: dejarlo así; las palabras dicen más de alguien que las páginas.
-- **P2 · Lo que la persona pide por voz.** «Abre tal página» lo hace Alma con sus manos, así que hoy no entra. Recomendado: que
-  entre solo la página que la persona nombró, no los pasos de en medio.
-- **P3 · Los nombres de los álbumes.** Juan dijo que se respeten, y también que «a veces las modificaciones van a ser necesarias».
-  Recomendado: Alma nunca renombra sola; lo sugiere y la persona dice que sí.
-- **P4 · Google Drive y correos.** Vienen por el Hub. ¿El orden sigue viviendo solo en el teléfono (el Hub manda nombres y olvida), o se
-  guarda también en el Hub para verlo en la computadora? Recomendado: solo en el teléfono, por ahora.
-- **P5 · La app aparte del navegador** no comparte lo guardado con Alma. Recomendado: que cada una tenga el suyo hasta el ticket 7.
-- **P6 · Las páginas que son su «?»** (un video de YouTube). Sin lo de después del `?` ya no abren, así que hoy no entran.
-  Recomendado: aceptar solo el número del video en una lista corta de sitios conocidos.
+## Lo que se decidió
+- **P1 · Lo que se busca** no se guarda, tampoco lo que se busca dentro de una tienda o de YouTube. Solo las páginas que se abren.
+- **P2 · Lo que la persona pide por voz** no entra por ahora.
+- **P3 · Los nombres de los álbumes:** Alma nunca renombra; solo lo sugiere.
+- **P4 · Google Drive y correos:** el orden vive solo en el teléfono.
+- **P5 · La app aparte del navegador** tiene su propio orden (ticket 7).
+- **P6 · Las páginas que son su «?»** no entran, menos los videos de YouTube: de ellos se guarda solo su número.
+- **Empieza apagado.** Pregunta la primera vez en Tus mundos y una sola vez en la cuadrícula de pestañas.
 
 ## Borrador para el Hub (no está escrito allá)
 **Decisión 215 · Un solo orden: Mundo › Carpeta para todo lo de la persona.** Dos niveles como máximo. Los mundos salen de lo que la

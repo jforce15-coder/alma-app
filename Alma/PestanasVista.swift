@@ -168,13 +168,28 @@ struct PestanasVista: View {
     @State private var arrastres: [UUID: CGFloat] = [:]
     /// Tus mundos (MundosVista): todas las páginas que abrió la persona, ordenadas. Se entra desde aquí y se vuelve aquí.
     @State private var enMundos = false
+    @StateObject private var mundos = MundosPantalla()
+    /// La pregunta de Tus mundos, una sola vez aquí.
+    @State private var pregunta = false
 
     var body: some View {
-        if enMundos { MundosVista { enMundos = false } } else { cuadricula }
+        if enMundos { MundosVista { enMundos = false } } else {
+            cuadricula
+                .onAppear { mundos.cargar() }
+                .alert(mundos.aviso ?? "", isPresented: Binding(get: { mundos.aviso != nil }, set: { if !$0 { mundos.aviso = nil } })) {
+                    Button("Bien", role: .cancel) {}
+                }
+                .onReceive(NotificationCenter.default.publisher(for: MundosGuardados.cuentaNueva)) { _ in pregunta = false; mundos.otraCuenta() }
+                .onChange(of: mundos.tablero) { _, t in
+                    guard let e = t?.estado, e.permiso == .sinPreguntar, !e.invitada, !pregunta else { return }
+                    pregunta = true
+                    MundosGuardados.shared.invitada()
+                }
+        }
     }
 
     private var aMundos: some View {
-        Button { enMundos = true } label: {
+        Button { pregunta = false; enMundos = true } label: {
             HStack(spacing: 12) {
                 Image(systemName: "folder").font(.system(size: 20, weight: .medium)).foregroundStyle(Color.almaCoral)
                 VStack(alignment: .leading, spacing: 2) {
@@ -200,6 +215,7 @@ struct PestanasVista: View {
             let alto = min(g.size.height * 0.36, 300)
             VStack(spacing: 0) {
                 aMundos
+                if pregunta { PreguntaMundos { si in mundos.permitir(si); pregunta = false }.padding(.horizontal, 16).padding(.top, 8) }
                 ScrollViewReader { sv in
                     ScrollView {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: cols), spacing: 18) {

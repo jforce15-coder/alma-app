@@ -113,6 +113,12 @@ enum MundoReglas {
         /// Escribió en la barra y le dio a ir: es suya, aunque un agente acabara de actuar.
         mutating func escribio(_ ahora: Date) { pedida = ahora; agente = nil }
         /// Un enlace que llegó de otra app: si un agente acababa de actuar, pudo abrirlo él.
+        /// Lo que hereda la pestaña que se abre desde esta. Si esta la tienen Los 4, la nueva nace marcada: pudo abrirla uno de ellos.
+        func heredado(prestada: Bool, ahora: Date) -> Rastro {
+            var r = self
+            if prestada { r.actuoAgente(ahora) }
+            return r
+        }
         mutating func llego(_ ahora: Date) { if !cercaDeAgente(ahora) { pedida = ahora } }
 
         private func cercaDeAgente(_ t: Date) -> Bool { agente.map { $0 > t.addingTimeInterval(-Rastro.sombra) } ?? false }
@@ -133,16 +139,32 @@ enum MundoReglas {
     /// La página lista para guardar, o nil si no entra nunca: bancos, entrar, contraseñas, pagos, correo web, páginas de Spacio AM,
     /// aparatos de la casa y resultados del buscador. La dirección va sin usuario, sin lo de después del ? y sin el #.
     static func pagina(_ url: String, titulo: String, buscador: Bool, fecha: Date, sello: DeLaPersona) -> Pieza? {
-        guard NavegadorReglas.seGuarda(url), let limpia = NavegadorReglas.sinParametros(url), let u = URL(string: limpia),
+        guard NavegadorReglas.seGuarda(url), let limpia = direccion(url), let u = URL(string: limpia),
               let host = u.host?.lowercased(), !NavegadorReglas.esDeSpacio(host), !esPrivada(host: host, ruta: u.path, titulo: titulo),
-              !(buscador && esResultados(u.path)), !seAbrePorSuConsulta(url) else { return nil }
+              !(buscador && esResultados(u.path)), !seAbrePorSuConsulta(url),
+              DireccionReglas.limpia(limpia, marca: "x") == limpia else { return nil }   // algo en la ruta parece una llave o un dato de alguien
         return Pieza(.pagina, fuente: .navegador, ref: limpia, titulo: tituloLimpio(titulo, url: limpia), fecha: fecha, sello: sello)
     }
 
     /// Hay páginas que son su «?»: un video es watch?v=…, un artículo es ?id=… Como lo del ? no se guarda, su dirección ya no
     /// llevaría a ella: no entran, para que tocar una página guardada siempre la abra.
     private static func seAbrePorSuConsulta(_ url: String) -> Bool {
-        (URLComponents(string: url)?.queryItems ?? []).contains { ["v", "id", "p", "q", "s", "list", "item", "pid", "sku", "story_fbid", "page_id"].contains($0.name.lowercased()) }
+        if videoDeYouTube(url) != nil { return false }
+        // Buscar dentro de un sitio (una tienda, YouTube): el título lleva lo que se buscó, y eso no se guarda.
+        if let p = URL(string: url)?.path.split(separator: "/").first?.lowercased(), ["search", "buscar", "busqueda", "results"].contains(p) { return true }
+        return (URLComponents(string: url)?.queryItems ?? []).contains { ["v", "id", "p", "q", "s", "list", "item", "pid", "sku", "story_fbid", "page_id", "search_query", "query",
+                                                                     "keyword", "keywords", "buscar", "busqueda", "k", "term"].contains($0.name.lowercased()) }
+    }
+
+    /// La dirección que se guarda: sin usuario, sin ? y sin #. En un video de YouTube, además, su número: es la página misma.
+    static func direccion(_ url: String) -> String? {
+        guard let limpia = NavegadorReglas.sinParametros(url) else { return nil }
+        return videoDeYouTube(url).map { limpia + "?v=" + $0 } ?? limpia
+    }
+    private static func videoDeYouTube(_ url: String) -> String? {
+        guard let c = URLComponents(string: url), let h = c.host?.lowercased(), ["youtube.com", "www.youtube.com", "m.youtube.com"].contains(h), c.path == "/watch",
+              let v = c.queryItems?.first(where: { $0.name == "v" })?.value, v.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil else { return nil }
+        return v
     }
 
     /// Los resultados de un buscador: sin el ? no dicen nada, y el título lleva lo que se buscó.
@@ -156,6 +178,7 @@ enum MundoReglas {
         let partes = host.lowercased().split(separator: ".").map(String.init)
         // Una dirección sin dominio es un aparato de la casa (el router, una cámara).
         guard partes.count >= 2, !host.contains(":"), partes.last?.contains(where: { $0.isLetter }) == true else { return true }
+        if !Set([raiz(host), partes.joined(separator: ".")]).isDisjoint(with: dominiosPrivados) { return true }
         if partes.dropLast().contains(where: { sitiosPrivados.contains($0) }) { return true }   // sin la terminación: .id es un país
         if partes.contains(where: { p in trozosPrivados.contains { p.contains($0) } }) { return true }
         let r = palabras(ruta), t = palabras(titulo)
@@ -164,20 +187,44 @@ enum MundoReglas {
         return frasesPrivadas.contains { rs.contains(" " + $0 + " ") || ts.contains(" " + $0 + " ") }
     }
 
-    private static let trozosPrivados = ["bank", "banco", "banca", "banrural", "bantrab", "credomatic", "paypal", "wallet", "creditunion"]
+    private static let trozosPrivados = ["bank", "banco", "banca", "banrural", "bantrab", "credomatic", "paypal", "wallet", "creditunion",
+                                         "gytcontinental", "ficohsa", "promerica", "davivienda", "micoope", "caixa", "credicorp", "westernunion"]
     private static let sitiosPrivados: Set<String> = [
         "bbva", "santander", "hsbc", "citi", "chase", "wellsfargo", "capitalone", "americanexpress", "amex", "visa", "mastercard", "bac", "bi",
         "gyt", "ing", "revolut", "wise", "n26", "venmo", "zellepay", "bizum", "nequi", "daviplata", "mercadopago", "klarna", "stripe",
-        "coinbase", "binance", "kraken",
+        "coinbase", "binance", "kraken", "metamask", "bitso",
+        "bam", "corporacionbi", "bienlinea", "cuscatlan", "zigi", "akisi", "tigomoney", "chn", "interbanco", "vivibanco",
+        "barclays", "barclaycard", "schwab", "fidelity", "vanguard", "etrade", "robinhood", "interactivebrokers", "ibkr", "merrilledge", "morganstanley",
+        "goldmansachs", "marcus", "jpmorgan", "edwardjones", "usaa", "pnc", "truist", "navyfederal", "sofi", "chime", "synchrony", "discovercard",
+        "lloyds", "natwest", "monzo", "starling", "tsb", "bnpparibas", "societegenerale", "creditagricole", "labanquepostale", "ubs", "commerzbank",
+        "sparkasse", "dkb", "abnamro", "sabadell", "bankinter", "abanca", "ibercaja", "banorte", "banamex", "inbursa", "itau", "bradesco", "nubank",
+        "interbank", "etoro", "trading212", "payoneer", "remitly", "moneygram", "xoom", "skrill", "neteller", "alipay", "cashapp", "affirm", "afterpay",
         "login", "signin", "accounts", "account", "auth", "sso", "oauth", "id", "secure", "checkout", "pay", "pago", "pagos", "payments", "billing",
         "mail", "webmail", "outlook", "correo", "1password", "bitwarden", "lastpass", "dashlane"]
+    /// Los que se llaman como una palabra cualquiera: van con su dominio entero.
+    private static let dominiosPrivados: Set<String> = [
+        "discover.com", "td.com", "ally.com", "nu.com.mx", "nu.com.co", "nu.com.br", "key.com", "regions.com", "53.com", "nationwide.co.uk", "rbc.com",
+        "bmo.com", "cash.app", "mint.com", "fri.com.gt", "nexa.com.gt"]
+
+    /// El dominio del que es un sitio: «www.tienda.com.gt» y «pagos.tienda.com.gt» son «tienda.com.gt». En una casa compartida
+    /// (github.io), cada inquilino es un sitio.
+    static func raiz(_ host: String) -> String {
+        let p = host.lowercased().split(separator: ".").map(String.init)
+        guard p.count > 2 else { return p.joined(separator: ".") }
+        let dos = p.suffix(2).joined(separator: ".")
+        let pais = p[p.count - 1].count == 2 && ["com", "co", "org", "net", "gob", "gov", "edu", "ac", "ind", "mil", "or", "ne", "gub"].contains(p[p.count - 2])
+        let compartida = ["github.io", "blogspot.com", "wordpress.com", "vercel.app", "netlify.app", "web.app", "herokuapp.com", "myshopify.com", "pages.dev"].contains(dos)
+        return p.suffix(pais || compartida ? 3 : 2).joined(separator: ".")
+    }
     private static let rutasPrivadas: Set<String> = [
         "login", "signin", "signup", "logout", "auth", "oauth", "oauth2", "authorize", "sso", "saml", "otp", "2fa", "mfa", "password", "passwords",
         "passwd", "contrasena", "reset", "recover", "recuperar", "token", "magic", "verify", "verificar", "confirm", "confirmar", "activate",
         "activar", "invite", "invitacion", "unsubscribe", "checkout", "payment", "payments", "pay", "pago", "pagos", "pagar", "billing",
-        "tarjeta", "tarjetas", "wallet", "banco", "bank", "banking"]
+        "tarjeta", "tarjetas", "wallet", "banco", "bank", "banking",
+        "checkouts", "restablecer", "acceso", "ingresar", "session", "sessions", "sesion", "magiclink", "callback", "signout", "verification", "activation"]
     private static let titulosPrivados: Set<String> = [
-        "login", "signin", "password", "passwords", "contrasena", "contrasenas", "checkout", "otp", "banco", "bank", "banking", "banca"]
+        "login", "signin", "password", "passwords", "contrasena", "contrasenas", "checkout", "otp", "banco", "bank", "banking", "banca",
+        "pago", "pagos", "pagar", "payment", "payments", "billing"]
     private static let frasesPrivadas = ["sign in", "log in", "iniciar sesion", "inicia sesion", "inicio de sesion", "codigo de verificacion",
                                          "verification code", "finalizar compra", "metodo de pago", "payment method", "datos de pago"]
 
@@ -239,6 +286,8 @@ enum MundoReglas {
     /// Por qué quedó ahí (la pantalla lo dirá con palabras).
     enum Motivo: String, Codable { case persona, original, aprendido, nombre, palabras, nada }
 
+    enum Permiso: String, Codable { case sinPreguntar, si, no }
+
     struct Estado: Codable, Equatable {
         var mundos: [Mundo] = [porOrdenar] + fabrica.map { $0.mundo }
         var carpetas: [Carpeta] = []
@@ -247,8 +296,12 @@ enum MundoReglas {
         var correcciones: [String: Lugar] = [:]
         /// Lo que esas correcciones enseñan: por sitio, cuántas veces a cada lugar.
         var aprendido: [String: [Lugar: Int]] = [:]
-        /// La persona apagó que se guarden sus páginas: lo de antes sigue, lo nuevo no entra.
-        var apagado = false
+        /// ¿Guarda las páginas que abre? Empieza sin guardar nada, hasta que ella diga que sí.
+        var permiso = Permiso.sinPreguntar
+        /// Ya se le enseñó la pregunta en la cuadrícula de pestañas (una sola vez).
+        var invitada = false
+        /// Sitios donde ya se vio una tarjeta, un código o la clave de un banco: de ellos no entra ninguna página.
+        var vetados: Set<String> = []
         init() {}
     }
 
@@ -429,13 +482,18 @@ enum MundoReglas {
 
     /// Con qué se recuerda una corrección para otras piezas parecidas: en una página, su sitio.
     private static func sitio(_ p: Pieza) -> String? {
-        guard p.tipo == .pagina, let h = URL(string: p.ref)?.host else { return nil }
-        return NavegadorReglas.Tope.base(h)
+        p.tipo == .pagina ? sitio(url: p.ref) : nil
+    }
+    private static func sitio(url: String) -> String? { URL(string: url)?.host.map { NavegadorReglas.Tope.base($0) } }
+
+    /// ¿Entra una página de este sitio? Solo con su sí, y nunca de un sitio vetado.
+    private static func entra(_ url: String, en e: Estado) -> Bool {
+        e.permiso == .si && URL(string: url)?.host.map { !e.vetados.contains(raiz($0)) } == true
     }
 
     /// Pone la pieza en su lugar (o la actualiza si ya estaba).
     static func meter(_ p: Pieza, en e: Estado) -> Estado {
-        guard !(e.apagado && p.tipo == .pagina) else { return e }
+        guard p.tipo != .pagina || entra(p.ref, en: e) else { return e }
         let v = clasificar(p, en: e)
         var r = e
         r.piezas[p.id] = Ficha(pieza: p, lugar: v.lugar, sugerido: v.sugerido, confianza: v.confianza, motivo: v.motivo)
@@ -454,14 +512,45 @@ enum MundoReglas {
         return r
     }
 
-    /// La página resultó privada después de abrirse (apareció una contraseña o una tarjeta): sale, y también su corrección.
+    /// Quita una página, su corrección y lo que esa corrección había enseñado de su sitio.
     static func olvidarPagina(_ url: String, en e: Estado) -> Estado {
-        guard let limpia = NavegadorReglas.sinParametros(url) else { return e }
+        guard let limpia = direccion(url) else { return e }
         var r = e
         let i = id(.pagina, limpia)
+        if let l = r.correcciones[i], let s = sitio(url: limpia) { desaprender(s, l, &r) }
         r.piezas[i] = nil
         r.correcciones[i] = nil
         return r
+    }
+
+    private static func desaprender(_ sitio: String, _ l: Lugar, _ r: inout Estado) {
+        guard let n = r.aprendido[sitio]?[l] else { return }
+        r.aprendido[sitio]?[l] = n > 1 ? n - 1 : nil
+        if r.aprendido[sitio]?.isEmpty == true { r.aprendido[sitio] = nil }
+    }
+
+    /// ¿Hay algo suyo a la vista? Un captcha no lo es.
+    static func hayPrivado(_ s: NavegadorReglas.Senales) -> Bool { s.clave || s.codigo || s.tarjeta || s.llave }
+
+    /// El detector vio algo privado en esta página: sale. Con una tarjeta, un código o la clave de un banco, sale también lo de
+    /// ese sitio que ella no acomodó, y de ahí no vuelve a entrar nada. La clave de un sitio cualquiera solo quita esa página.
+    static func aparecioPrivado(_ s: NavegadorReglas.Senales, url: String, titulo: String, en e: Estado) -> Estado {
+        guard hayPrivado(s) else { return e }
+        var r = olvidarPagina(url, en: e)
+        guard let u = URL(string: url), let h = u.host, s.tarjeta || s.codigo || (s.clave && deDinero(host: h, ruta: u.path, titulo: titulo)) else { return r }
+        let d = raiz(h)
+        let suyas = r.piezas.values.filter { $0.pieza.tipo == .pagina && URL(string: $0.pieza.ref)?.host.map { raiz($0) } == d }
+        for f in suyas where f.motivo != .persona { r.piezas[f.pieza.id] = nil }
+        if !suyas.contains(where: { $0.motivo == .persona }) { r.aprendido = r.aprendido.filter { raiz($0.key) != d } }
+        // Con el permiso apagado no se anota nada nuevo, tampoco esto.
+        if r.permiso == .si { r.vetados.insert(d) }
+        return r
+    }
+    private static func deDinero(host: String, ruta: String, titulo: String) -> Bool {
+        // «Cuenta» no: lo dice toda página de entrar, y se iría entero un sitio cualquiera.
+        !Set(palabras(host) + palabras(ruta) + palabras(titulo)).isDisjoint(with: [
+            "banco", "banca", "bank", "banking", "credito", "creditos", "credit", "cooperativa", "financiera", "finanzas", "finance",
+            "inversion", "inversiones", "investing", "broker", "wallet", "billetera", "saldo", "transferencia", "transferencias", "tarjeta", "tarjetas"])
     }
 
     /// La persona borró sus páginas: salen todas, con lo que ella corrigió de cada una y lo aprendido de sus sitios. Sus mundos,
@@ -471,6 +560,7 @@ enum MundoReglas {
         r.piezas = e.piezas.filter { $0.value.pieza.tipo != .pagina }
         r.correcciones = e.correcciones.filter { !$0.key.hasPrefix(id(.pagina, "")) }
         r.aprendido = [:]
+        r.vetados = []
         return r
     }
 
@@ -539,7 +629,8 @@ enum MundoReglas {
         case nuevaCarpeta(id: String, nombre: String, mundo: String)
         case renombrarMundo(String, nombre: String)
     }
-    enum Rechazo: Error, Equatable { case sinNombre, repetido, noExiste }
+    /// Los tres últimos los dice MundosGuardados: no se pudo leer, no se pudo guardar, no hay nadie con su cuenta.
+    enum Rechazo: Error, Equatable { case sinNombre, repetido, noExiste, noSeLeyo, noSeGuardo, sinCuenta }
 
     /// La única puerta de los cambios a mano. Nada de esto toca los originales.
     static func aplicar(_ c: Cambio, a e: Estado) throws -> Estado {
@@ -549,7 +640,7 @@ enum MundoReglas {
             guard var f = r.piezas[pieza], existe(l, r) else { throw Rechazo.noExiste }
             if let s = sitio(f.pieza) {
                 // Si cambia de idea, la corrección de antes ya no cuenta.
-                if let antes = r.correcciones[pieza], let n = r.aprendido[s]?[antes] { r.aprendido[s]?[antes] = n > 1 ? n - 1 : nil }
+                if let antes = r.correcciones[pieza] { desaprender(s, antes, &r) }
                 r.aprendido[s, default: [:]][l, default: 0] += 1
             }
             r.correcciones[pieza] = l
