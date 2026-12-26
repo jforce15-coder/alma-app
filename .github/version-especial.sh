@@ -44,7 +44,6 @@ codesign --force --sign - --entitlements build/Alma.entitlements "$A"
 plutil -create xml1 build/opciones.plist
 for k in 'method release-testing' 'destination export' 'teamID P873UDT96V' 'signingStyle automatic'; do plutil -insert "${k% *}" -string "${k#* }" build/opciones.plist; done
 plutil -insert manageAppVersionAndBuildNumber -bool NO build/opciones.plist
-plutil -insert compileBitcode -bool NO build/opciones.plist 2>/dev/null || true
 if ! xcodebuild -exportArchive -archivePath build/Alma.xcarchive -exportOptionsPlist build/opciones.plist -exportPath build/especial \
   -allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" > "$RUNNER_TEMP/firma.log" 2>&1; then
   grep -E 'error:' "$RUNNER_TEMP/firma.log" | sed -E 's/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}|[0-9a-fA-F]{40}/(identificador)/g; s/[[:alnum:]._%+-]+@[[:alnum:].-]+/(correo)/g' | sort -u | head -10

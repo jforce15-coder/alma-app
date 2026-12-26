@@ -66,7 +66,7 @@ if [ "$MODO" = --simulador ]; then
   /usr/libexec/PlistBuddy -c 'Add :application-identifier string P873UDT96V.com.spacioam.alma' "$E.xml"
   plutil -convert xml1 "$E.xml"; derq query -f xml -i "$E.xml" -o "$E.der" --raw
   xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-    ARCHS=arm64 ONLY_ACTIVE_ARCH=NO -skipMacroValidation -derivedDataPath build/mando CODE_SIGNING_ALLOWED=NO DEBUG_INFORMATION_FORMAT=dwarf \
+    ARCHS=arm64 ONLY_ACTIVE_ARCH=NO -skipMacroValidation -IDEPackageEnablePrebuilts=NO -derivedDataPath build/mando-sim CODE_SIGNING_ALLOWED=NO DEBUG_INFORMATION_FORMAT=dwarf \
     "OTHER_LDFLAGS=\$(inherited) -Wl,-sectcreate,__TEXT,__entitlements,$E.xml -Wl,-sectcreate,__TEXT,__ents_der,$E.der" build
   exit 0
 fi

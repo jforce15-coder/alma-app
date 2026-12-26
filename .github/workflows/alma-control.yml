@@ -101,7 +101,7 @@ jobs:
           bash AlmaControl/Herramientas/compilar.sh --simulador > /tmp/simulador.log 2>&1 || { grep -E 'error:' /tmp/simulador.log | sort -u | head -30; tail -15 /tmp/simulador.log; exit 1; }
           SIM="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for k,v in sorted(d.items()) if "iOS-27" in k for x in v if x["name"].startswith("iPhone") and "Pro" in x["name"]][-1])')"
           xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" >/dev/null
-          xcrun simctl install "$SIM" build/mando/Build/Products/Release-iphonesimulator/Alma.app
+          xcrun simctl install "$SIM" build/mando-sim/Build/Products/Release-iphonesimulator/Alma.app
           mkdir -p /tmp/capturas
           for e in apagada inicio preparar lista codigo trabaja si; do
             P="$(SIMCTL_CHILD_ALMA_CONTROL_ESCENA=$e xcrun simctl launch --terminate-running-process "$SIM" com.spacioam.alma | awk '{print $2}')"
