@@ -65,7 +65,8 @@ if [ "$MODO" = --simulador ]; then
   E="$PWD/build/permisos"; cp Alma/Alma.entitlements "$E.xml"
   /usr/libexec/PlistBuddy -c 'Add :application-identifier string P873UDT96V.com.spacioam.alma' "$E.xml"
   plutil -convert xml1 "$E.xml"; derq query -f xml -i "$E.xml" -o "$E.der" --raw
-  xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+  # Sin -sdk: con él, Xcode compila para el simulador los complementos de Swift que tienen que correr en la Mac.
+  xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Release -destination 'generic/platform=iOS Simulator' \
     ARCHS=arm64 ONLY_ACTIVE_ARCH=NO -skipMacroValidation -IDEPackageEnablePrebuilts=NO -derivedDataPath build/mando-sim CODE_SIGNING_ALLOWED=NO DEBUG_INFORMATION_FORMAT=dwarf \
     "ALMA_PERMISOS_SIM=-Wl,-sectcreate,__TEXT,__entitlements,$E.xml -Wl,-sectcreate,__TEXT,__ents_der,$E.der" build
   exit 0
