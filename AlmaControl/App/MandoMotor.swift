@@ -171,7 +171,8 @@ import UserNotifications
                     }
                     hechas.append(accion)
                     hecho.append(Self.decir(accion))
-                    desde = Date().addingTimeInterval(0.8)
+                    // Una app recién abierta tarda más en pintarse que un botón en responder.
+                    if case .abrir = accion { desde = Date().addingTimeInterval(1.5) } else { desde = Date().addingTimeInterval(0.8) }
                 }
             }
         }

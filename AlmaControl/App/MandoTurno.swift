@@ -74,7 +74,7 @@ import UIKit
             if !Task.isCancelled { self?.contestar(false) }
         }
         defer { tope.cancel() }
-        let dio = await withCheckedContinuation { c in
+        let dio = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
             if tarea != nil { c.resume(returning: true) } else { respuesta = c }
         }
         if !dio { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: id); pedido = nil }
