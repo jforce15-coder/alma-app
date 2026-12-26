@@ -1298,8 +1298,8 @@ extension Navegador {
 // MARK: - El dedo de la persona
 
 /// Avisa que un dedo de verdad tocó la página y se aparta en seguida: no toma el toque ni le quita nada a la página. Es la prueba
-/// de que lo que se abre es de la persona (MundoReglas.Rastro): un clic hecho con JavaScript nunca pasa por aquí.
-private final class DedoEnPagina: UIGestureRecognizer {
+/// de que lo que se abre es de la persona (MundoReglas.Rastro): un clic hecho con JavaScript nunca pasa por aquí. También dice que Juan tiene la pestaña de un agente (EntrarReglas).
+final class DedoEnPagina: UIGestureRecognizer {
     private let alTocar: () -> Void
     init(_ alTocar: @escaping () -> Void) {
         self.alTocar = alTocar

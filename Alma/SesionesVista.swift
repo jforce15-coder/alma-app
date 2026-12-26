@@ -45,6 +45,8 @@ struct SesionesVista: View {
                 }
             }
         }
+        // El teclado sube encima: la página no se encoge y WebKit deja el campo a la vista él solo (EntrarReglas).
+        .ignoresSafeArea(.keyboard)
         .presentationBackground(.clear)
         .onAppear { agentes.refrescar(); TeToca.shared.panelAbierto = true; fotografiar() }
         .onDisappear {
@@ -108,9 +110,17 @@ struct SesionesVista: View {
     }
 
     private func abrir(_ rol: SesionesReglas.Rol) {
+        if leToca(rol) { TeToca.shared.abrir(rol); return }   // le toca a Juan: directo a la página grande, sin paso intermedio
         agentes.pestana(rol)?.ir(.completa)   // la pestaña viva pasa a la pantalla completa (y solo ahí se toca)
         nota = nil
         withAnimation(quieto ? nil : .spring(response: 0.38, dampingFraction: 0.86)) { arrastre = 0; abierta = rol }
+    }
+    private func leToca(_ rol: SesionesReglas.Rol) -> Bool { !rol.pasos.isEmpty && pausaTexto(rol, datos(rol)) != nil }
+    /// Le tocó mientras miraba esta pestaña: pasa sola a la página grande, salvo que ya la esté usando.
+    private func aLaGrande(_ rol: SesionesReglas.Rol) {
+        guard abierta == rol, leToca(rol), !agentes.aMano.contains(rol), agentes.pestanas[rol]?.enSusManos != true else { return }
+        abierta = nil; arrastre = 0
+        TeToca.shared.abrir(rol)
     }
     private func minimizar() {
         if let r = abierta {
@@ -140,7 +150,7 @@ struct SesionesVista: View {
         }
         nota = nil
         agentes.mano(rol, true)
-        tab.web.load(URLRequest(url: u))
+        tab.navegar(u, por: .juan)
     }
 
     /// El micrófono: lo dicho llega a ese agente como Corrección de Juan; si nombra un sitio, la pestaña va ahí ya.
@@ -148,7 +158,7 @@ struct SesionesVista: View {
         dictado.alternar(rol, listo: { dicho in
             let z = P.voz(dicho, conPestana: !rol.pasos.isEmpty, pareceSecreto: Los4AyudaReglas.pareceSecreto)
             if z.secreto { nota = P.fraseSecreto; return }
-            if let u = z.ir, let tab = agentes.pestanas[rol] { tab.web.load(URLRequest(url: u)) }
+            if let u = z.ir, let tab = agentes.pestanas[rol] { tab.navegar(u, por: .juan) }
             guard let c = z.corregir else { return }
             nota = "«" + c + "»"
             agentes.corregir(rol, c) { _, frase in nota = "«" + c + "» · " + frase }
@@ -220,7 +230,12 @@ struct SesionesVista: View {
                 aviso(color: .almaCoral) {
                     Text("Te toca a ti").font(.system(size: 14, weight: .semibold))
                     Text(pausa + (TeToca.boton(agentes.pestanas[rol]?.toca, d["pausa"] as? [String: Any]) == nil ? " Los agentes no miran." : "")).font(.system(size: 13))
-                    Button("Listo, sigue") { agentes.listo(rol) }.buttonStyle(.borderedProminent).tint(Tema.color(TemaReglas.rellenoConLetra(TemaReglas.coral)))
+                    HStack(spacing: 10) {
+                        Button("Listo, sigue") { agentes.listo(rol) }.buttonStyle(.borderedProminent).tint(Tema.color(TemaReglas.rellenoConLetra(TemaReglas.coral)))
+                        if agentes.pestanas[rol] != nil {
+                            Button("Pantalla completa") { abierta = nil; arrastre = 0; TeToca.shared.abrir(rol) }.buttonStyle(.bordered).tint(.almaTinta)
+                        }
+                    }
                 }
             } else if let pide {
                 let n = { (k: String) in (pide[k] as? NSNumber)?.intValue ?? 0 }
@@ -351,6 +366,7 @@ struct SesionesVista: View {
         .scaleEffect(1 + max(-0.12, arrastre / 1500), anchor: .bottom)
         .offset(y: arrastre / 3)
         .transition(.scale(scale: 0.86).combined(with: .opacity))
+        .onChange(of: leToca(rol)) { _, si in if si { aLaGrande(rol) } }
     }
 
     /// Lo que se oye mientras escucha; si no, lo último que pasó.
@@ -586,7 +602,14 @@ struct PestanaViva: View {
     var body: some View {
         ZStack {
             WebDeAgente(tab: tab, lugar: lugar)
-            if tab.enBlanco {
+            if tab.cayo != nil {
+                VStack(spacing: 14) {
+                    Text(EntrarReglas.fraseMuerte).font(.system(size: 16)).foregroundStyle(Color.almaTinta).multilineTextAlignment(.center)
+                    Button("Abrirla otra vez") { tab.reabrir() }.buttonStyle(.borderedProminent).tint(.almaTinta).controlSize(.large)
+                }
+                .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.white)
+                .environment(\.colorScheme, .light)
+            } else if tab.enBlanco {
                 VStack(spacing: 6) {
                     if tab.cargando { ProgressView() }
                     Text(tab.cargando ? "Abriendo la pestaña…" : "Pestaña en blanco: el agente todavía no abrió nada aquí.")

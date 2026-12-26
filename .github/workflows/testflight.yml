@@ -1650,6 +1650,26 @@ jobs:
           grep -q 'TeTocaReglas.primero(agentes())' Alma/TeToca.swift && grep -q 'TeTocaReglas.mostrar(' Alma/TeToca.swift || { echo "::error file=Alma/TeToca.swift::cuándo sale la ventanita lo deciden TeTocaReglas.primero y TeTocaReglas.mostrar (10 min entre avisos)"; exit 1; }
           grep -q 'TeToca.shared.arrancar()' Alma/SesionAgente.swift && grep -q 'TeToca.shared.desdeNotificacion' Alma/Notificaciones.swift && grep -q 'TeToca.shared.panelAbierto' Alma/SesionesVista.swift || { echo "::error::Te toca a ti: falta el arranque (SesionAgente), la notificación (Notificaciones) o la pantalla de Los 4"; exit 1; }
 
+      # Entrar sin interrupciones (Juan, 26-dic-2026: la página se reinició dos veces con la contraseña a medio escribir). Mientras
+      # le toca a Juan nadie más mueve esa pestaña. Una sola puerta la navega: un load, goBack o reload suelto no pasa de aquí.
+      - name: Probar entrar sin interrupciones
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/EntrarReglas.swift Pruebas/Entrar/main.swift -o /tmp/entrar
+          /tmp/entrar
+          [ "$(grep -cE '\.load\(|loadHTMLString|\.loadFileURL|loadSimulatedRequest' Alma/SesionAgente.swift)" = 1 ] && grep -A8 'func navegar(_ u: URL, por q: EntrarReglas.Quien' Alma/SesionAgente.swift | grep -q 'donde.load(URLRequest(url: u))' && grep -A3 'if donde === web {' Alma/SesionAgente.swift | grep -q 'guard EntrarReglas.navega(q, deJuanAhora) else { return false }' \
+            || { echo "::error file=Alma/SesionAgente.swift::La pestaña de un agente cambia de página solo por PestanaAgente.navegar(_:por:), que se niega si es de Juan (EntrarReglas): un load suelto le borra lo que está escribiendo."; exit 1; }
+          [ "$(grep -cE '\.(goBack|goForward|go\(to:|reload|reloadFromOrigin)\b' Alma/SesionAgente.swift)" = 1 ] && grep -A4 'private func volver() -> Bool {' Alma/SesionAgente.swift | grep -q 'guard EntrarReglas.navega(.agente, deJuanAhora) else { return false }' \
+            || { echo "::error file=Alma/SesionAgente.swift::La pestaña de un agente vuelve atrás solo por PestanaAgente.volver() y nunca se recarga (EntrarReglas)."; exit 1; }
+          ! grep -nE '(tab|pestanas\[[^]]*\]\??|pestana\([^)]*\)\??)\.web\.(load|reload|goBack|goForward|go|evaluateJavaScript)' Alma/*.swift \
+            || { echo "::error::Nadie mueve por fuera la página de una pestaña de Los 4: usa tab.navegar(_:por:) (EntrarReglas)."; exit 1; }
+          grep -q 'if let no = tab.noCorre(accion) { resultado(no, id: id); return }' Alma/SesionAgente.swift && grep -q 'if let p = deJuanAhora, p != .entra { fin(ocupadaPorJuan); return }' Alma/SesionAgente.swift && grep -q 'if self.deJuanAhora == nil { hacer() } else { fin(self.ocupadaPorJuan) }' Alma/SesionAgente.swift && grep -q 'if EntrarReglas.quieta(juan) {' Alma/SesionAgente.swift \
+            || { echo "::error file=Alma/SesionAgente.swift::Con Juan en la página no corre, no toca ni enfoca nada de un agente: al llegar el paso, antes de salir y en cada orden de las manos (EntrarReglas)."; exit 1; }
+          grep -q 'func webViewWebContentProcessDidTerminate' Alma/SesionAgente.swift && grep -q 'EntrarReglas.alMorir(' Alma/SesionAgente.swift \
+            || { echo "::error file=Alma/SesionAgente.swift::Si iOS cierra la página, lo decide EntrarReglas.alMorir: sin esa función WebKit la recarga solo y se pierde lo escrito."; exit 1; }
+          [ "$(awk '/private func completa\(_ rol/,/^}/' Alma/TeToca.swift | grep -c 'ignoresSafeArea(.keyboard)')" = 1 ] && grep -q 'ignoresSafeArea(.keyboard)' Alma/SesionesVista.swift && grep -q 'arrastre.isEnabled = m == .ventanita' Alma/TeToca.swift \
+            || { echo "::error file=Alma/TeToca.swift::El teclado no encoge la página de Juan (ignoresSafeArea(.keyboard)) y el arrastre de la ventanita se apaga con la página grande."; exit 1; }
+
       # Tarjeta de Alma (Hub Decisión 071, 16-dic-2026): el Hub pone la tarjeta en la entrega del paso «tarjeta» y la pestaña
       # del Navegador la escribe en los campos del pago sin que el agente la vea; nada de la tarjeta vuelve al Hub ni al
       # registro (TarjetaReglas.salida). «Aprobar compra» en Te toca a ti: Sí con la tarjeta · No.

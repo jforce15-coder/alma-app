@@ -66,6 +66,17 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     private var turno = 0
     private var pedidos: [SesionesReglas.Pide] = []
     private var mudo = false
+    /// Lo que se sabe de Juan en esta página (EntrarReglas): mientras sea suya, ninguna orden de un agente la mueve.
+    private var juan = EntrarReglas.Turno()
+    /// Los marcos de otro dominio con un formulario de entrar a la vista (EntrarReglas.jsMarco).
+    private var marcos: [String: Date] = [:]
+    /// iOS cerró el proceso de la página con Juan en ella: la dirección, para que él la abra otra vez. Nunca se recarga sola.
+    @Published private(set) var cayo: String?
+    private var murio: Date?
+    /// Dónde se preparó la pantalla (zoom y cursor) y si la página volvió a cargar ahí mismo: no se prepara dos veces.
+    private var preparadaEn: String?
+    private var repetida = false
+    private lazy var testigo = DedoEnPagina { [weak self] in self?.tocoJuan() }
 
     init(rol: SesionesReglas.Rol) {
         self.rol = rol
@@ -93,13 +104,17 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         // Avisos de cookies (Juan, 13-dic-2026): la pestaña los acepta o cierra sola, sin despertar a Juan; nunca pagos,
         // cuentas, términos ni permisos (CookiesReglas.tocar). También en los marcos: muchos avisos viven en un iframe.
         uc.addUserScript(WKUserScript(source: CookiesReglas.js, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient))
+        // El formulario de entrar puede vivir en un marco de otro dominio: la página principal no lo ve, el marco sí.
+        uc.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaMarco")
+        uc.addUserScript(WKUserScript(source: EntrarReglas.jsMarco, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient))
+        web.addGestureRecognizer(testigo)
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
         observar()
         // Si la app se cerró (una actualización de TestFlight), la pestaña vuelve a la última página: la sesión (cookies)
         // sigue en su almacén, pero sin esto quedaba en blanco y Juan no tenía nada que tocar.
-        if let u = UserDefaults.standard.string(forKey: recuerdo).flatMap(URL.init(string:)) { web.load(URLRequest(url: u)) }
+        if let u = UserDefaults.standard.string(forKey: recuerdo).flatMap(URL.init(string:)) { navegar(u, por: .agente) }
     }
 
     private func observar() {
@@ -115,7 +130,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             w0.observe(\.isLoading, options: [.new]) { w, _ in
                 mio(w) {
                     $0.cargando = w.isLoading
-                    if $0.prestada, !w.isLoading { $0.enfocadaPara = nil; $0.revisarPrivada() }   // la suya lo sabe por didFinish
+                    if $0.prestada, !w.isLoading { $0.enfocadaPara = nil; $0.juan.tocoEsta = false; $0.revisarPrivada() }   // la suya lo sabe por didFinish
                 }
             },
         ]
@@ -151,7 +166,10 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         soltarToca()
         if !prestada, let g = Garaje.vista() { PestanaAgente.ajustar(propia, a: g); g.addSubview(propia) }   // la suya espera viva
         objectWillChange.send()
+        web.removeGestureRecognizer(testigo)
+        juan.soltar(); juan.aLaVista = lugar != .tarjeta; marcos = [:]; cayo = nil; preparadaEn = nil; repetida = false
         web = w
+        web.addGestureRecognizer(testigo)
         senales = NavegadorReglas.Senales(); visto = EnfoqueReglas.Visto(); liberada = nil; enfocadaPara = nil; ultimaAccion = nil
         titulo = w.title ?? ""; direccion = w.url?.absoluteString ?? ""; cargando = w.isLoading
         permisos.olvidar()
@@ -166,7 +184,15 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     private var casas: [SesionesReglas.Lugar: Casa] = [:]
 
     /// Pide que la pestaña viva se vea en ese lugar (al abrir la tarjeta, al minimizar).
-    func ir(_ l: SesionesReglas.Lugar) { lugar = l; acomodar() }
+    func ir(_ l: SesionesReglas.Lugar) {
+        lugar = l
+        if l == .tarjeta { juan.soltar() } else {
+            juan.aLaVista = true; juan.suya = l == .aviso; juan.abierta = Date(); juan.tocoEsta = false
+            if privada != nil { juan.privadaDesde = juan.privadaDesde ?? Date() }
+            preparadaEn = nil; repetida = false
+        }
+        acomodar(); enfocar(); SesionesAgentes.shared.cuidarJuan()
+    }
     /// Un contenedor de ese lugar está listo (WebDeAgente). Solo lo recibe si es el lugar pedido: nunca se la quita a otro.
     func casa(_ v: UIView, en l: SesionesReglas.Lugar) { casas[l] = Casa(vista: v); acomodar() }
     /// Un contenedor se fue: si tenía la pestaña, pasa a otro lugar o al garaje.
@@ -207,9 +233,20 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     static let jsEnfoque = EnfoqueReglas.script + "\n;window.__almaEnfoque && window.__almaEnfoque.vigilar();"
     private func enfocar() {
         let enSuLugar = web.superview != nil && web.superview === casas[lugar]?.vista
-        let modo = EnfoqueReglas.modo(aLaVista: enSuLugar && lugar != .tarjeta, enTarjeta: enSuLugar && lugar == .tarjeta,
+        var modo = EnfoqueReglas.modo(aLaVista: enSuLugar && lugar != .tarjeta, enTarjeta: enSuLugar && lugar == .tarjeta,
                                       privada: privada != nil, visto: visto)
+        // Con el formulario en un marco de otro dominio no hay área que agrandar (esconder lo de alrededor podría taparlo); y si
+        // la página volvió a cargar en el mismo lugar, no se vuelve a tocar su botón «Iniciar sesión».
+        if hayMarco { modo = .soltar } else if modo == .preparar, repetida { modo = .verDeLejos }
+        if modo == .preparar, !EntrarReglas.quieta(juan) { preparadaEn = SesionesReglas.paraRecordar(direccion) }
         let para = modo == .soltar ? nil : [modo.rawValue, visto.motivo, visto.paso, privada?.rawValue ?? "", direccion].joined(separator: "|")
+        // Juan ya la tocó: ni zoom ni cursor hasta que cargue otra página o la suelte (EntrarReglas.quieta).
+        if EntrarReglas.quieta(juan) {
+            guard EntrarReglas.devuelveCompleta(puesto: enfocadaPara, ahora: para) else { return }
+            enfocadaPara = nil
+            web.evaluateJavaScript(EnfoqueReglas.js(.soltar), in: nil, in: .defaultClient, completionHandler: nil)
+            return
+        }
         guard para != enfocadaPara else { return }
         enfocadaPara = para
         web.evaluateJavaScript(EnfoqueReglas.js(modo), in: nil, in: .defaultClient, completionHandler: nil)
@@ -220,11 +257,94 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     private static func recuerdo(_ r: SesionesReglas.Rol) -> String { "alma.pestana.ultima." + r.rawValue }
     /// Al abrirla a pantalla completa en blanco: vuelve a la última página (la suya o la que sabe el Hub).
     func recuperar(hub: String?) {
-        guard enBlanco, !corriendo, !cargando else { return }
+        guard enBlanco, cayo == nil, !corriendo, !cargando else { return }
         // La del Hub puede venir limpia: se vuelve a la completa, y si ya no se conoce, no se abre una a medias.
         let deHub = SesionesReglas.paraRecordar(hub.map { Direcciones.completa($0) ?? $0 }).flatMap(Direcciones.completa)
         let r = SesionesReglas.paraRecordar(UserDefaults.standard.string(forKey: recuerdo)) ?? deHub
-        if let r, let u = URL(string: r) { web.load(URLRequest(url: u)) }
+        if let r, let u = URL(string: r) { navegar(u, por: .juan) }   // la abrió él y está en blanco: nada que perder
+    }
+
+    // MARK: - La página mientras es de Juan (EntrarReglas)
+
+    /// La ÚNICA puerta para cambiar la página de esta pestaña. Un agente (o el Hub) solo pasa si no es de Juan.
+    @discardableResult
+    func navegar(_ u: URL, por q: EntrarReglas.Quien, en w: WKWebView? = nil) -> Bool {
+        let donde = w ?? web
+        if donde === web {
+            guard EntrarReglas.navega(q, deJuanAhora) else { return false }
+            if cayo != nil { cayo = nil }
+        }
+        donde.load(URLRequest(url: u))
+        return true
+    }
+    /// «atras» de un agente, por la misma regla.
+    private func volver() -> Bool {
+        guard EntrarReglas.navega(.agente, deJuanAhora) else { return false }
+        web.goBack()
+        return true
+    }
+    /// ¿Por qué es de Juan ahora? nil: no lo es.
+    var deJuanAhora: EntrarReglas.Porque? { EntrarReglas.porque(juan, ahora: Date()) }
+    /// Juan la está usando: tocó algo o tiene el teclado abierto en ella.
+    var enSusManos: Bool { EntrarReglas.quieta(juan) }
+    var avisaHub: Bool { EntrarReglas.avisa(deJuanAhora, aLaVista: juan.aLaVista, prestada: prestada) }
+    /// Lo que se le contesta a un paso que llega mientras es de Juan; nil, el paso corre.
+    func noCorre(_ accion: String) -> [String: Any]? {
+        switch EntrarReglas.respuesta(accion, deJuanAhora, aLaVista: juan.aLaVista, prestada: prestada, privada: privada != nil) {
+        case .corre: return nil
+        case .espera: return SesionesReglas.noDisponible
+        case .leToca: return SesionesReglas.salida(["te_toca": true, "motivo": NavegadorReglas.Motivo.clave.rawValue], pausa: privada?.rawValue, sitio: SesionesReglas.sitio(direccion))
+        }
+    }
+    /// Un paso ya empezado se encontró con Juan en la página.
+    private var ocupadaPorJuan: [String: Any] {
+        deJuanAhora == .toca || prestada || privada == nil ? ["ok": false, "error": EntrarReglas.fraseUsa] : ["te_toca": true, "motivo": NavegadorReglas.Motivo.clave.rawValue]
+    }
+    /// Un toque de su dedo en la página (DedoEnPagina): solo cuándo, nunca dónde ni qué.
+    private func tocoJuan() {
+        guard lugar != .tarjeta || prestada else { return }
+        juan.toque = Date(); juan.tocoEsta = true
+        SesionesAgentes.shared.cuidarJuan()
+    }
+    /// El teclado salió o se fue (SesionesAgentes.arrancar). Cuenta si el cursor está en esta página, también en un marco.
+    func teclado(_ abierto: Bool) {
+        let si = abierto && web.scrollView.subviews.contains { $0.isFirstResponder }
+        guard si != juan.teclado else { return }
+        juan.teclado = si; juan.toque = Date(); juan.tocoEsta = true
+        SesionesAgentes.shared.cuidarJuan()
+    }
+    /// «Listo, sigue», «Que siga» o su Sí o No: la página vuelve a ser del agente.
+    func soltarDeJuan() {
+        let vista = juan.aLaVista
+        juan.soltar()
+        juan.aLaVista = vista
+        SesionesAgentes.shared.cuidarJuan()
+    }
+    private var hayMarco: Bool { EntrarReglas.hayMarco(marcos, ahora: Date()) }
+    /// Al soltarla, al Hub solo va el sitio, y nada si la página sigue siendo privada.
+    var sitioParaHub: String { let s = SesionesReglas.sitio(direccion); return s.isEmpty || privada != nil ? "" : "https://" + s }
+    /// Un marco que se fue deja de repetir: se vuelve a mirar en cada latido.
+    func cuidarMarcos() {
+        guard !marcos.isEmpty else { return }
+        marcos = marcos.filter { EntrarReglas.hayMarco([$0.key: $0.value], ahora: Date()) }
+        if marcos.isEmpty { revisarPrivada() }
+    }
+    /// iOS cerró el proceso de la página. Sin esto, WebKit la vuelve a cargar solo y lo escrito se pierde sin decir nada.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === web else { if let u = webView.url { navegar(u, por: .agente, en: webView) }; return }
+        let ahora = Date(), donde = direccion, antes = murio
+        guard let u = URL(string: donde), NavegadorReglas.seGuarda(donde) else { return }
+        murio = ahora
+        switch EntrarReglas.alMorir(deJuan: deJuanAhora != nil || privada != nil, aLaVista: juan.aLaVista, antes: antes, ahora: ahora) {
+        case .recargar: navegar(u, por: .agente)
+        case .avisar: cayo = donde
+        }
+    }
+    /// «Abrirla otra vez», con su dedo.
+    func reabrir() {
+        guard let c = cayo, let u = URL(string: c) else { return }
+        juan.tocoEsta = false
+        navegar(u, por: .juan)
     }
 
     var enBlanco: Bool { web.url == nil || direccion == "about:blank" }
@@ -243,6 +363,13 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             revisarPrivada()
             return
         }
+        if m.name == "almaMarco" {
+            guard !m.frameInfo.isMainFrame, let f = EntrarReglas.deMarco(m.body) else { return }
+            let antes = hayMarco
+            if marcos.count < 20 || marcos[f.id] != nil { marcos[f.id] = f.entrar ? Date() : nil }
+            if antes != hayMarco { revisarPrivada() }
+            return
+        }
         guard m.name == "almaPrivada", m.frameInfo.isMainFrame, let d = m.body as? [String: Any] else { return }
         vio(d)
     }
@@ -259,15 +386,17 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         if let l = liberada, l != direccion { liberada = nil }
         // La página de entrar (todavía sin contraseña a la vista) también es de Juan: cuenta como una contraseña.
         var s = senales
-        if visto.entrar { s.clave = true }
+        if visto.entrar || hayMarco { s.clave = true }
         let m = enBlanco ? nil : NavegadorReglas.pausar(s, liberada: liberada != nil)
-        if m != privada { privada = m }
+        if m == nil { juan.privadaDesde = nil } else if privada == nil { juan.privadaDesde = Date() }
+        if m != privada { privada = m; SesionesAgentes.shared.cuidarJuan() }
         let j = enBlanco ? nil : visto.deJuan
         if j != deJuan { deJuan = j }
         enfocar()
     }
     /// Juan terminó la pantalla privada (escribió la contraseña, el código o resolvió el captcha) y tocó «Listo».
     func listo() {
+        soltarDeJuan()
         if toca != nil { soltarToca(); return }   // hizo su toque: no era una pantalla privada y no se libera ninguna
         liberada = direccion; senales.enfocado = false; revisarPrivada()
         if prestada, let nav = ManosAlma.shared.nav, nav.web === web { nav.listoPrivada(avisar: false) }
@@ -291,9 +420,9 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         }
     }
     /// Algo que nunca se fotografía: contraseña, código, tarjeta, captcha, pago o dar acceso, también después del «Listo» de Juan.
-    var delicada: Bool { privada != nil || deJuan != nil || visto.entrar || NavegadorReglas.pausar(senales, liberada: false) != nil }
+    var delicada: Bool { privada != nil || deJuan != nil || visto.entrar || hayMarco || NavegadorReglas.pausar(senales, liberada: false) != nil }
     /// ¿Hay un campo con el cursor? (para el paso seguro del turno de trabajo)
-    var enfocado: Bool { senales.enfocado }
+    var enfocado: Bool { senales.enfocado || juan.teclado }
 
     // MARK: - Los pasos
 
@@ -358,7 +487,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         Navegador.preguntar(donde) { [weak self] s in
             guard let self, vivo(), self.web === donde else { fin(["ok": false, "error": SesionesReglas.fraseCambioPestana]); return }
             if let s { self.vio(s) }
-            if pasa() { hacer() } else { fin(["te_toca": true, "motivo": NavegadorReglas.Motivo.llave.rawValue]) }
+            guard pasa() else { fin(["te_toca": true, "motivo": NavegadorReglas.Motivo.llave.rawValue]); return }
+            if self.deJuanAhora == nil { hacer() } else { fin(self.ocupadaPorJuan) }
         }
         func hacer() {
         switch accion {
@@ -366,18 +496,18 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             // Puede venir limpia: aquí se abre la completa (DireccionReglas), con la misma regla de siempre.
             guard let d = Direcciones.completa(t("url")) else { fin(["ok": false, "error": Direcciones.noLaTengo]); return }
             guard SesionesReglas.urlSegura(d), let u = URL(string: d) else { fin(["ok": false, "error": "Dirección inválida."]); return }
+            guard navegar(u, por: .agente) else { fin(ocupadaPorJuan); return }
             liberada = nil
             ultimaAccion = Date()
             avisarQueActuo()
-            web.load(URLRequest(url: u))
             esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 0.6) { [weak self] _ in self?.leer("", fin) }
         case "leer":
             esperarLista(tope: 3) { [weak self] _ in self?.leer(t("para"), fin) }
         case "atras":
             guard web.canGoBack, prestado.map({ PrestamoReglas.enSitio(web.backForwardList.backItem?.url, $0) }) ?? true else { fin(["ok": false, "error": "No hay página anterior en esta pestaña."]); return }
+            guard volver() else { fin(ocupadaPorJuan); return }
             ultimaAccion = Date()
             avisarQueActuo()
-            web.goBack()
             esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 0.6) { [weak self] _ in self?.leer("", fin) }
         case "esperar":
             esperarTexto(t("texto"), desde: Date(), terminar)
@@ -453,6 +583,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             self?.esperarLista(tope: NavegadorReglas.topeActuar) { [weak self] _ in
                 guard let self, vivo() else { return }
                 if self.privada != nil { fin(["te_toca": true]); return }   // durante la espera apareció algo privado
+                if self.deJuanAhora != nil { fin(self.ocupadaPorJuan); return }   // o Juan la tomó
                 self.ultimaAccion = Date()
                 hacer()
             }
@@ -619,7 +750,11 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         a["agente"] = true   // la pestaña de un agente: nada nativo del aparato (el selector de archivos no se abre)
         guard !corriendo || webDelPaso === web else { fin(nil); return }   // la página cambió a medio paso: no se toca otra
         if let s = sitioPrestado, !PrestamoReglas.enSitio(web.url, s) { fuera = true; fin(nil); return }
-        if !MundoReglas.soloMiran.contains(cmd) { avisarQueActuo() }
+        if !MundoReglas.soloMiran.contains(cmd) {
+            // Lo que toca, escribe o desplaza no corre con Juan en la página, tampoco un segundo toque del mismo paso.
+            if let p = deJuanAhora, p != .entra { fin(ocupadaPorJuan); return }
+            avisarQueActuo()
+        }
         guard let d = try? JSONSerialization.data(withJSONObject: a), let s = String(data: d, encoding: .utf8) else { fin(nil); return }
         let codigo: String
         if cmd.hasPrefix("tarjeta_") { codigo = TarjetaReglas.script + "\n;window.__almaTarjeta('" + cmd + "', " + s + ");" }   // la Tarjeta de Alma, aparte de las manos
@@ -695,7 +830,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if navigationAction.targetFrame == nil, let u = navigationAction.request.url, ["http", "https"].contains(u.scheme?.lowercased() ?? "") {
             pidio(.ventana(SesionesReglas.sitio(u.absoluteString)))
-            webView.load(URLRequest(url: u))
+            navegar(u, por: corriendo ? .agente : .juan, en: webView)
         }
         return nil
     }
@@ -731,6 +866,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         AlmacenAgentes.shared.guardar()   // el login que se acaba de hacer queda guardado (SesionGuardadaReglas)
         guard webView === web else { return }   // su página cargó mientras trabajaba en la de Juan: esa no se recuerda
         enfocadaPara = nil   // documento nuevo: lo preparado se fue con el anterior
+        juan.tocoEsta = false; marcos = [:]
+        repetida = preparadaEn != nil && preparadaEn == SesionesReglas.paraRecordar(direccion)
         revisarPrivada()
         if privada == nil, let r = SesionesReglas.paraRecordar(direccion) { UserDefaults.standard.set(r, forKey: recuerdo) }
         // La miniatura de la página (la pantalla de Los 4), cuando ya se dibujó.
@@ -772,8 +909,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// todas. Cada pestaña queda en blanco y sin página que recordar.
     func borrarSesion(_ fin: @escaping () -> Void) {
         SesionesAgentes.shared.terminarPrestamo()   // la pestaña de Juan no es de este almacén
-        for t in SesionesAgentes.shared.pestanas.values where t !== self { t.web.load(URLRequest(url: URL(string: "about:blank")!)) }
-        web.load(URLRequest(url: URL(string: "about:blank")!))
+        for t in SesionesAgentes.shared.pestanas.values where t !== self { t.navegar(URL(string: "about:blank")!, por: .juan) }
+        navegar(URL(string: "about:blank")!, por: .juan)
         for r in SesionesReglas.Rol.allCases { UserDefaults.standard.removeObject(forKey: PestanaAgente.recuerdo(r)) }
         for t in SesionesAgentes.shared.pestanas.values { t.fotos = [] }   // las miniaturas se van con la sesión
         AlmacenAgentes.shared.borrar(fin)
@@ -827,15 +964,18 @@ final class AlmacenAgentes: NSObject, WKHTTPCookieStoreObserver {
     func cookiesDidChange(in cookieStore: WKHTTPCookieStore) { pronto() }
 
     /// Junta los cambios de un segundo (un login pone varias cookies seguidas) y guarda una vez.
-    private func pronto() {
+    private func pronto(_ s: TimeInterval = 1) {
         espera?.cancel()
         let w = DispatchWorkItem { [weak self] in self?.guardar() }
         espera = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w)
     }
 
     /// Vuelve a guardar con fecha las cookies de sesión y renueva las que ya alargó (SesionGuardadaReglas.durable).
     func guardar() {
+        // Con Juan entrando no se vuelve a guardar ninguna: el sitio las cambia a cada paso y ponerle de vuelta una de hace un
+        // instante podría tirarle la entrada. Se guardan al soltar la página.
+        if SesionesAgentes.shared.juanEntra { pronto(5); return }
         let cs = datos.httpCookieStore
         cs.getAllCookies { [weak self] cookies in
             guard let self else { return }
@@ -995,6 +1135,9 @@ final class SesionesAgentes: ObservableObject {
                 self?.avisarFondo()
                 self?.alFondo()
             }
+            // El teclado de Juan en la página de una pestaña (EntrarReglas): solo si está abierto, nunca qué teclas.
+            nc.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { [weak self] _ in self?.pestanas.values.forEach { $0.teclado(true) } }
+            nc.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in self?.pestanas.values.forEach { $0.teclado(false) } }
             self.vigia.arrancar(aparato: self.aparato.rawValue, enPantalla: UIApplication.shared.applicationState != .background)
             self.programar(2)
             // Un momento después (el registro de la voz ya está listo): lo que quedó a medias si la app se cerró.
@@ -1026,6 +1169,8 @@ final class SesionesAgentes: ObservableObject {
     }
 
     private func latir() {
+        pestanas.values.forEach { $0.cuidarMarcos() }
+        cuidarJuan()
         guard SesionesReglas.late(vida), !latiendo else { programar(cada); return }
         let b: [String: Any] = ["op": "latido", "aparato": aparato.rawValue, "version": SesionesAgentes.version, "seguro": seguro, "bandeja": Bandeja.shared.archivos.count, "estado": SesionesReglas.estado(vida)]
         latiendo = true
@@ -1075,6 +1220,8 @@ final class SesionesAgentes: ObservableObject {
         }
         // Juan volvió a una página de antes (Pasos del pedido): el paso vuelve al Hub sin correr y espera a «Seguir».
         if rol == .navegador, PasosPedido.shared.enPausa { resultado(SesionesReglas.noDisponible, id: id); return }
+        // La página es de Juan ahora (escribe, entra o la acaba de tocar): el paso no la mueve (EntrarReglas.respuesta).
+        if let no = tab.noCorre(accion) { resultado(no, id: id); return }
         datos["permiso"] = p["permiso"]; datos["permiso_de"] = p["permiso_de"]; datos["paso"] = id   // cuál sí de Juan es y a qué pregunta (PermisoReglas)
         if rol == .navegador, let x = prestamo {
             if PrestamoReglas.autoriza(vista, pedido: p["pedido"] as? String, x, ahora: Date()) {
@@ -1215,6 +1362,7 @@ final class SesionesAgentes: ObservableObject {
     }
     /// El sí o el no de Juan a lo que pidió un agente (un borrado de fotos): el Hub pone el permiso, nunca el agente.
     func permiso(_ rol: SesionesReglas.Rol, si: Bool) {
+        pestanas[rol]?.soltarDeJuan()
         let a = ((vista["agentes"] as? [[String: Any]]) ?? []).first { ($0["rol"] as? String) == rol.rawValue }
         let de = (a?["pide"] as? [String: Any])?["id"] as? String ?? ""   // la pregunta que Juan tiene delante: si cambió, el Hub no lo toma
         hub(["op": "permiso", "rol": rol.rawValue, "si": si, "de": de]) { [weak self] j in
@@ -1227,7 +1375,7 @@ final class SesionesAgentes: ObservableObject {
     func compra(_ rol: SesionesReglas.Rol, si: Bool, _ fin: @escaping (String?) -> Void) {
         hub(["op": "compra", "rol": rol.rawValue, "si": si]) { [weak self] j in
             self?.turnoYa(j)
-            if (j?["ok"] as? Bool) == true { self?.refrescar(); fin(nil) } else { fin((j?["error"] as? String) ?? "Sin conexión con el Hub: prueba otra vez.") }
+            if (j?["ok"] as? Bool) == true { self?.pestanas[rol]?.soltarDeJuan(); self?.refrescar(); fin(nil) } else { fin((j?["error"] as? String) ?? "Sin conexión con el Hub: prueba otra vez.") }
         }
     }
     func refrescar() { programar(0.1) }
@@ -1237,11 +1385,27 @@ final class SesionesAgentes: ObservableObject {
     /// estado del Hub: el Hub se queda solo con el sitio).
     @Published private(set) var aMano: Set<SesionesReglas.Rol> = []
     func mano(_ rol: SesionesReglas.Rol, _ si: Bool, url: String = "") {
+        if !si { pestanas[rol]?.soltarDeJuan() }
         guard !rol.pasos.isEmpty, si != aMano.contains(rol) else { return }
         if si { aMano.insert(rol) } else { aMano.remove(rol) }
         hub(["op": "mano", "rol": rol.rawValue, "si": si, "url": si ? "" : Direcciones.limpia(url)]) { [weak self] j in
             if let v = j?["vista"] as? [String: Any] { self?.vista = v }
             self?.refrescar()
+        }
+    }
+    /// Juan entra en la página de una pestaña (EntrarReglas.avisa): se le dice al Hub por la misma vía de navegar a mano, para que
+    /// no le entregue pasos ni venza la tarea; se le recuerda antes de los 8 min y se le avisa al soltarla.
+    private var entrando: [SesionesReglas.Rol: Date] = [:]
+    var juanEntra: Bool { pestanas.values.contains { $0.avisaHub } }
+    func cuidarJuan() {
+        for (rol, tab) in pestanas where !rol.pasos.isEmpty {
+            if tab.avisaHub {
+                if let d = entrando[rol], Date().timeIntervalSince(d) < EntrarReglas.recordar { continue }
+                entrando[rol] = Date()
+                hub(["op": "mano", "rol": rol.rawValue, "si": true, "url": ""]) { _ in }
+            } else if entrando.removeValue(forKey: rol) != nil, !aMano.contains(rol) {
+                hub(["op": "mano", "rol": rol.rawValue, "si": false, "url": tab.sitioParaHub]) { [weak self] _ in self?.refrescar() }
+            }
         }
     }
     /// Detener a Los 4 para volver a una página de antes, y soltarlos (Pasos del pedido): la misma puerta de navegar a mano. Al

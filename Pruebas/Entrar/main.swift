@@ -1,0 +1,118 @@
+// Pruebas de la pestaña de Los 4 mientras Juan entra (Alma/EntrarReglas.swift; Juan, 26-dic-2026: la página se le reinició dos
+// veces con la contraseña a medio escribir). Corren solas, sin iOS, desde la raíz del repo (en una Mac):
+//   swiftc Alma/EntrarReglas.swift Pruebas/Entrar/main.swift -o /tmp/entrar && /tmp/entrar
+// Las corre el robot en cada PR (testflight.yml, «Probar entrar sin interrupciones»).
+import Foundation
+import JavaScriptCore
+
+var fallos = 0
+func revisa(_ ok: Bool, _ que: String, linea: Int = #line) {
+    if ok { print("✓ " + que) } else { fallos += 1; print("✗ " + que + " (línea \(linea))") }
+}
+typealias E = EntrarReglas
+let t0 = Date(timeIntervalSince1970: 1_000_000)
+func a(_ s: TimeInterval) -> Date { t0.addingTimeInterval(s) }
+
+// El caso de Juan: la página grande abierta, el formulario en un marco (la página no se ve privada) y él escribiendo
+do {
+    var t = E.Turno(); t.aLaVista = true; t.suya = true; t.abierta = t0
+    revisa(E.porque(t, ahora: a(1)) == .escribe, "la página grande es suya desde que se abre, aunque no se vea privada")
+    t.toque = a(30); t.teclado = true
+    for s in [31.0, 90, 300, 600] { revisa(!E.navega(.agente, E.porque(t, ahora: a(s))), "a los \(Int(s)) s, un «abrir» del agente no la cambia") }
+    revisa(E.navega(.juan, E.porque(t, ahora: a(60))), "Juan sí puede ir a otra página")
+    t.teclado = false
+    revisa(E.porque(t, ahora: a(200)) == .escribe, "el teclado se fue un momento (Contraseñas, símbolos): sigue siendo suya")
+    revisa(E.porque(t, ahora: a(30 + E.tope + 1)) == nil, "10 min sin un toque: se suelta sola")
+    t.soltar()
+    revisa(E.porque(t, ahora: a(61)) == nil && E.navega(.agente, nil), "«Listo, sigue» o cerrar: el agente sigue en el acto")
+}
+
+// Una página de entrar que nadie ha abierto todavía
+do {
+    var t = E.Turno(); t.privadaDesde = t0
+    revisa(E.porque(t, ahora: a(60)) == .entra, "recién apareció: el agente no se la lleva antes de que Juan llegue")
+    revisa(E.porque(t, ahora: a(E.topeSinAbrir + 1)) == nil, "nadie llegó: el agente puede seguir con otra página")
+    t.aLaVista = true; t.abierta = a(500)
+    revisa(E.porque(t, ahora: a(510)) == .entra, "Juan la abrió después: cuenta desde que la abrió")
+    revisa(E.porque(t, ahora: a(500 + E.tope + 1)) == nil, "también tiene tope")
+}
+
+// Mirar no es quedarse con ella
+do {
+    var t = E.Turno()
+    revisa(E.porque(t, ahora: t0) == nil, "sin nada de Juan, trabaja el agente")
+    t.aLaVista = true; t.abierta = t0
+    revisa(E.porque(t, ahora: a(1)) == nil, "abrir la pestaña para mirar no detiene al agente")
+    t.toque = a(5)
+    revisa(E.porque(t, ahora: a(10)) == .toca && E.porque(t, ahora: a(5 + E.trasToque)) == nil, "un toque la guarda 20 s")
+}
+
+// Qué se le contesta al Hub
+do {
+    let r = { (x: String, p: E.Porque?, v: Bool, pr: Bool) in E.respuesta(x, p, aLaVista: v, prestada: pr, privada: true) }
+    let todos = ["abrir", "atras", "leer", "tocar", "escribir", "bajar", "esperar", "enlaces", "descargar", "adjuntar"]
+    revisa((todos + ["tarjeta", "bandeja"]).allSatisfy { r($0, nil, true, false) == .corre }, "sin Juan en la página, todo corre")
+    revisa(todos.allSatisfy { r($0, .escribe, true, false) == .leToca }, "mientras escribe, ningún paso corre: «Te toca a ti»")
+    revisa(todos.allSatisfy { E.respuesta($0, .escribe, aLaVista: true, prestada: false, privada: false) == .espera }, "en la página grande sin nada privado: espera, y al cerrarla sigue solo")
+    revisa(todos.allSatisfy { r($0, .escribe, true, true) == .espera && r($0, .toca, true, false) == .espera }, "en su propia pestaña o tras un toque: el paso espera y vuelve")
+    revisa(["abrir", "atras"].allSatisfy { r($0, .entra, true, false) == .leToca && r($0, .entra, false, false) == .espera }, "en una página de entrar no se navega")
+    revisa(r("leer", .entra, true, false) == .corre && r("tarjeta", .entra, true, false) == .corre, "lo demás lo decide la pausa de privacidad, y la tarjeta su regla")
+    revisa(E.Porque.escribe != .toca && r("bandeja", .escribe, true, false) == .corre, "la bandeja es del aparato, no de la página")
+}
+
+// Avisarle al Hub, y a tiempo
+do {
+    revisa(E.avisa(.escribe, aLaVista: true, prestada: false) && E.avisa(.entra, aLaVista: true, prestada: false), "entrando: el Hub lo sabe")
+    revisa(!E.avisa(.toca, aLaVista: true, prestada: false) && !E.avisa(.entra, aLaVista: false, prestada: false) && !E.avisa(nil, aLaVista: true, prestada: false), "un toque suelto o una página sin abrir no le avisan")
+    revisa(!E.avisa(.escribe, aLaVista: true, prestada: true), "la pestaña de Juan no se le cuenta")
+    revisa(E.recordar < 480 && E.recordar + 20 < 480, "se le recuerda antes de los 8 min en que la suelta solo")
+}
+
+// El cursor y el zoom
+do {
+    var t = E.Turno()
+    revisa(!E.quieta(t), "recién abierta: se prepara")
+    t.tocoEsta = true; revisa(E.quieta(t), "ya la tocó: no se le mueve nada")
+    t.tocoEsta = false; t.teclado = true; revisa(E.quieta(t), "con el teclado abierto, tampoco")
+}
+
+revisa(E.devuelveCompleta(puesto: "usuario", ahora: "clave") && !E.devuelveCompleta(puesto: "clave", ahora: "clave") && !E.devuelveCompleta(puesto: nil, ahora: "clave"), "si el sitio pasa al paso siguiente, la página vuelve completa; con el mismo paso, nada se mueve")
+
+// iOS cerró la página
+do {
+    revisa(E.alMorir(deJuan: true, aLaVista: false, antes: nil, ahora: t0) == .avisar && E.alMorir(deJuan: false, aLaVista: true, antes: nil, ahora: t0) == .avisar, "con Juan en ella: se le dice, nunca se recarga en silencio")
+    revisa(E.alMorir(deJuan: false, aLaVista: false, antes: nil, ahora: t0) == .recargar, "si solo trabaja el agente, se abre otra vez")
+    revisa(E.alMorir(deJuan: false, aLaVista: false, antes: a(-30), ahora: t0) == .avisar && E.alMorir(deJuan: false, aLaVista: false, antes: a(-200), ahora: t0) == .recargar, "dos veces seguidas: no se insiste")
+}
+
+// El formulario en un marco de otro dominio
+do {
+    revisa(E.deMarco(["id": "123", "entrar": true])?.entrar == true && E.deMarco(["id": "", "entrar": true]) == nil && E.deMarco(["entrar": true]) == nil && E.deMarco("x") == nil, "el aviso de un marco: su número y un sí o no")
+    revisa(E.hayMarco(["1": t0], ahora: a(5)) && !E.hayMarco(["1": t0], ahora: a(E.venceMarco)) && !E.hayMarco([:], ahora: t0), "un marco que se fue deja de contar")
+    revisa(!E.jsMarco.contains(".value") && !E.jsMarco.contains("keydown") && !E.jsMarco.contains("addEventListener('input"), "nunca lee un valor ni escucha las teclas")
+
+    /// Corre el script en una página de mentira y devuelve lo que avisó: "" si nada.
+    func avisa(marco: Bool = true, host: String = "ejemplo.com", ruta: String = "/", ancho: Int = 400, campo: String) -> String {
+        let js = JSContext()!
+        js.evaluateScript("""
+        var dichos = [], window = this; window.top = \(marco ? "{}" : "window");
+        var innerWidth = \(ancho), innerHeight = 400, location = { hostname: '\(host)', pathname: '\(ruta)' };
+        var webkit = { messageHandlers: { almaMarco: { postMessage: function (m) { dichos.push(m); } } } };
+        function setInterval() {} function setTimeout() {} function addEventListener() {}
+        function getComputedStyle(e) { return { visibility: e.oculto ? 'hidden' : 'visible', display: 'block', opacity: '1' }; }
+        function C(o) { o.getBoundingClientRect = function () { return { width: 200, height: 40 }; }; o.getAttribute = function () { return o.ac || ''; };
+          Object.defineProperty(o, 'value', { get: function () { dichos.push('LEYO'); return ''; } }); return o; }
+        var campos = [\(campo)], document = { querySelectorAll: function () { return campos; } };
+        """)
+        js.evaluateScript(E.jsMarco)
+        return js.evaluateScript("dichos.map(function (m) { return m === 'LEYO' ? m : String(m.entrar); }).join(',')")?.toString() ?? "?"
+    }
+    revisa(avisa(campo: "C({ type: 'password' })") == "true", "una contraseña a la vista en un marco: avisa")
+    revisa(avisa(host: "cuentas.ejemplo.com", ruta: "/auth/signin", campo: "C({ type: 'text' })") == "true", "el paso del usuario en una página de entrar: avisa")
+    revisa(avisa(campo: "C({ type: 'email' })") == "", "un boletín en un marco cualquiera no es entrar")
+    revisa(avisa(ancho: 1, campo: "C({ type: 'password' })") == "" && avisa(campo: "C({ type: 'password', oculto: true })") == "", "un marco o un campo escondido no cuenta")
+    revisa(avisa(marco: false, campo: "C({ type: 'password' })") == "", "en la página principal no corre: ahí está el detector")
+}
+
+print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallos.")
+exit(fallos == 0 ? 0 : 1)
