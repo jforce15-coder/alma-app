@@ -30,19 +30,19 @@ jobs:
     timeout-minutes: 10
     outputs:
       numero: ${{ steps.mira.outputs.numero }}
-    env:
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - id: mira
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
-          pip install --quiet pyjwt cryptography
-          python3 .github/version-especial.py revisar
-          echo "numero=$(python3 .github/version-especial.py numero)" >> "$GITHUB_OUTPUT"
+          python3 -I .github/version-especial.py revisar
+          N="$(python3 -I .github/version-especial.py numero)"
+          echo "numero=$N" >> "$GITHUB_OUTPUT"
 
   compilar:
     needs: revisar
@@ -70,7 +70,7 @@ jobs:
         run: |
           bash AlmaControl/Herramientas/compilar.sh --archivo "$NUMERO" > compilar.log 2>&1 || { grep -E 'error:' compilar.log | sort -u | head -40; tail -20 compilar.log; exit 1; }
           rm -rf build/Alma.xcarchive/dSYMs
-          tar czf alma-sin-firmar.tgz -C build Alma.xcarchive
+          COPYFILE_DISABLE=1 tar czf alma-sin-firmar.tgz -C build Alma.xcarchive
       # Sin firmar y sin llaves: no se puede instalar. La firmada nunca va en un artefacto.
       - uses: actions/upload-artifact@v4
         with:
@@ -87,8 +87,6 @@ jobs:
       contents: read
       id-token: write
     env:
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ENTREGA_URL: https://alma-entrega.jforce15.workers.dev
     steps:
       - uses: actions/checkout@v4
@@ -97,24 +95,34 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: alma-sin-firmar
+          path: ${{ runner.temp }}/llego
+      # Lo que hizo la otra máquina entra aparte y sin llaves: solo pasa Alma.xcarchive.
+      - name: Sacar Alma sin firmar
+        run: |
+          mkdir "$RUNNER_TEMP/sacado" build
+          python3 -I .github/version-especial.py sacar "$RUNNER_TEMP/llego/alma-sin-firmar.tgz" "$RUNNER_TEMP/sacado"
+          mv "$RUNNER_TEMP/sacado/Alma.xcarchive" build/
+          git diff --exit-code --stat
       - name: Registrar el iPhone
         env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-        run: |
-          python3 -m venv "$RUNNER_TEMP/py"
-          "$RUNNER_TEMP/py/bin/pip" install --quiet pyjwt cryptography
-          "$RUNNER_TEMP/py/bin/python" .github/version-especial.py registrar
+        run: python3 -I .github/version-especial.py registrar
       - name: Firmar para ese iPhone
         env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           GMAPS: ${{ secrets.GOOGLE_MAPS_IOS_KEY }}
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_27{,.0,.0.*,.1,.1.*,.2,.2.*}.app 2>/dev/null | sort -V | tail -1)"
-          mkdir -p build "$RUNNER_TEMP/asc"; tar xzf alma-sin-firmar.tgz -C build
+          mkdir -p "$RUNNER_TEMP/asc"
           (umask 077; printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8")
           export ASC_KEY_PATH="$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
+          unset ASC_KEY_P8
           bash .github/version-especial.sh
       - name: Dejarla en el enlace privado
-        run: python3 .github/version-especial.py entregar build/especial/*.ipa
+        run: python3 -I .github/version-especial.py entregar build/especial/*.ipa
       - if: always()
         run: rm -rf "$RUNNER_TEMP/asc" build/especial

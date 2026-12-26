@@ -6,11 +6,14 @@ un nombre, un enlace ni la respuesta de Apple; solo cuentas y códigos.
   revisar            solo mira la cuenta: cuántos iPhone hay registrados, certificados de distribución e identificadores de Alma
   numero             el número de la última versión que Apple dejó lista en TestFlight (la especial usa el mismo)
   registrar          pide a la puerta el identificador que mandó el iPhone y lo registra, si no estaba
+  sacar <tgz> <dir>  saca Alma.xcarchive de lo que dejó la máquina que compila, en una carpeta vacía y sin salirse de ella
   entregar <ipa>     sube la app firmada a la puerta, en partes
 
+Sin bibliotecas de afuera: donde está la llave de Apple no se instala nada; el pase se firma con el openssl de la máquina.
 La puerta se abre con el token de identidad que GitHub le da a este workflow (sin llaves nuevas).
 """
-import hashlib, json, os, plistlib, re, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
+import base64, hashlib, json, os, plistlib, re, subprocess, sys, tarfile, tempfile, time, urllib.error, urllib.parse, urllib.request, zipfile
+from pathlib import Path
 
 APPLE = 'https://api.appstoreconnect.apple.com/v1'
 APP = 'com.spacioam.alma'
@@ -22,12 +25,15 @@ def fuera(texto):
     sys.exit(1)
 
 
-def pedir(url, metodo='GET', cuerpo=None, cabeceras=None, que=''):
+def pedir(url, metodo='GET', cuerpo=None, cabeceras=None, que='', otra=()):
+    """→ el JSON. Con un código de `otra`, None: vale reintentar."""
     r = urllib.request.Request(url, data=cuerpo, method=metodo, headers=cabeceras or {})
     try:
         with urllib.request.urlopen(r, timeout=120) as x:
             return json.loads(x.read() or b'{}')
     except urllib.error.HTTPError as e:
+        if e.code in otra:
+            return None
         try:
             codigos = ', '.join(re.sub(r'[^A-Z_.0-9]', '', str(i.get('code', ''))) for i in json.loads(e.read()).get('errors', []))
         except Exception:
@@ -37,11 +43,29 @@ def pedir(url, metodo='GET', cuerpo=None, cabeceras=None, que=''):
         fuera(f'{que}: no contestó.')
 
 
+def firmado(cabeza, cuerpo, llave):
+    """Un JWT ES256. openssl da la firma en DER; el JWT la quiere como r y s de 32 bytes."""
+    b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b'=')
+    texto = b'.'.join(b64(json.dumps(x, separators=(',', ':')).encode()) for x in (cabeza, cuerpo))
+    with tempfile.NamedTemporaryFile() as f:   # 0600 y se borra solo
+        f.write(llave.strip().encode() + b'\n')
+        f.flush()
+        r = subprocess.run(['openssl', 'dgst', '-sha256', '-sign', f.name], input=texto, capture_output=True)
+    d = r.stdout
+    if r.returncode or d[:1] != b'\x30':
+        fuera('No pude firmar el pase de Apple.')
+    partes, i = [], 2
+    for _ in range(2):
+        largo = d[i + 1]
+        partes.append(int.from_bytes(d[i + 2:i + 2 + largo], 'big').to_bytes(32, 'big'))
+        i += 2 + largo
+    return (texto + b'.' + b64(b''.join(partes))).decode()
+
+
 def apple(ruta, metodo='GET', cuerpo=None, **filtros):
-    import jwt
     ahora = int(time.time())
-    t = jwt.encode({'iss': os.environ['ASC_ISSUER_ID'], 'iat': ahora, 'exp': ahora + 600, 'aud': 'appstoreconnect-v1'},
-                   os.environ['ASC_KEY_P8'], algorithm='ES256', headers={'kid': os.environ['ASC_KEY_ID'], 'typ': 'JWT'})
+    t = firmado({'alg': 'ES256', 'kid': os.environ['ASC_KEY_ID'], 'typ': 'JWT'},
+                {'iss': os.environ['ASC_ISSUER_ID'], 'iat': ahora, 'exp': ahora + 600, 'aud': 'appstoreconnect-v1'}, os.environ['ASC_KEY_P8'])
     url = APPLE + ruta + ('?' + urllib.parse.urlencode(filtros) if filtros else '')
     return pedir(url, metodo, json.dumps(cuerpo).encode() if cuerpo else None,
                  {'Authorization': 'Bearer ' + t, 'Content-Type': 'application/json'}, 'Apple, ' + ruta)
@@ -51,14 +75,14 @@ def aparatos():
     return [d['attributes'] for d in apple('/devices', limit=200)['data']]
 
 
-def puerta(ruta, metodo='GET', cuerpo=None, tipo='application/json'):
+def puerta(ruta, metodo='GET', cuerpo=None, tipo='application/json', otra=()):
     base = os.environ['ENTREGA_URL'].rstrip('/')
     if not base.startswith('https://'):
         fuera('La puerta de entrega tiene que ser https.')
     pase = pedir(os.environ['ACTIONS_ID_TOKEN_REQUEST_URL'] + '&audience=alma-entrega',
                  cabeceras={'Authorization': 'bearer ' + os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}, que='GitHub')['value']
     return pedir(base + ruta, metodo, cuerpo, {'Authorization': 'Bearer ' + pase, 'Content-Type': tipo,
-                                              'User-Agent': 'alma-version-especial'}, 'La puerta')
+                                              'User-Agent': 'alma-version-especial'}, 'La puerta', otra)
 
 
 def revisar():
@@ -94,6 +118,23 @@ def registrar():
     print('El iPhone ' + ('ya estaba registrado.' if ya else 'quedó registrado.'))
 
 
+def sacar(tgz, destino):
+    destino = Path(destino)
+    if [x.name for x in Path(tgz).parent.iterdir()] != ['alma-sin-firmar.tgz'] or any(destino.iterdir()):
+        fuera('Lo que llegó de la otra máquina no es solo alma-sin-firmar.tgz.')
+    if not hasattr(tarfile, 'data_filter'):
+        fuera('Este Python no sabe sacar archivos de forma segura.')
+    try:
+        with tarfile.open(tgz) as t:
+            for m in t.getmembers():
+                p = m.name.split('/')
+                if p[0] != 'Alma.xcarchive' or '..' in p or not (m.isfile() or m.isdir() or m.issym()):
+                    fuera('Trae algo que no es Alma.xcarchive.')
+            t.extractall(destino, filter='data')   # rechaza rutas absolutas, «..» y enlaces que salen de la carpeta
+    except tarfile.TarError:
+        fuera('Lo que llegó de la otra máquina no se puede sacar.')
+
+
 def entregar(ruta):
     with zipfile.ZipFile(ruta) as z:
         n = next(x for x in z.namelist() if re.fullmatch(r'Payload/[^/]+\.app/Info\.plist', x))
@@ -103,15 +144,24 @@ def entregar(ruta):
     with open(ruta, 'rb') as f:
         datos = f.read()
     partes = [datos[i:i + PARTE] for i in range(0, len(datos), PARTE)]
+    if len(partes) > 40:
+        fuera('La app pasa de 800 MB: la puerta no la recibe.')
     subida = hashlib.sha256(datos).hexdigest()
     for i, p in enumerate(partes):
         puerta(f'/robot/app/{subida}/{i}', 'PUT', p, 'application/octet-stream')
-    puerta('/robot/app', 'POST', json.dumps({'subida': subida, 'partes': len(partes), 'parte': PARTE, 'bytes': len(datos), 'bundle': APP,
-                                             'version': info['CFBundleShortVersionString'], 'numero': info['CFBundleVersion'], 'titulo': 'Alma'}).encode())
-    print(f'Entregada en {len(partes)} partes ({len(datos) // 1048576} MB). El enlace lo da el Hub, no este registro.')
+    hoja = json.dumps({'subida': subida, 'partes': len(partes), 'parte': PARTE, 'bytes': len(datos), 'bundle': APP,
+                       'version': info['CFBundleShortVersionString'], 'numero': info['CFBundleVersion'], 'titulo': 'Alma'}).encode()
+    # Cloudflare tarda hasta un minuto en ver todas las partes: mientras falte una responde 409.
+    for _ in range(12):
+        if puerta('/robot/app', 'POST', hoja, otra=(409,)):
+            break
+        time.sleep(15)
+    else:
+        fuera('La puerta no vio todas las partes.')
+    print(f'Entregada en {len(partes)} partes ({len(datos) // 1048576} MB). El enlace no sale en este registro.')
 
 
-HACE = {'revisar': revisar, 'numero': numero, 'registrar': registrar, 'entregar': entregar}
+HACE = {'revisar': revisar, 'numero': numero, 'registrar': registrar, 'sacar': sacar, 'entregar': entregar}
 if __name__ == '__main__':
     if len(sys.argv) < 2 or sys.argv[1] not in HACE:
         sys.exit(__doc__)
