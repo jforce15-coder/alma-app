@@ -6,9 +6,14 @@ import UserNotifications
 struct MandoVista: View {
     @Bindable var motor: MandoMotor
     @AppStorage("mando.minutos") private var minutos = 3
-    @AppStorage("mando.tunelAparte") private var tunelAparte = false
+    /// Sin el camino propio dentro de Alma (MandoTunel), la única forma es la app LocalDevVPN.
+    @AppStorage("mando.tunelAparte") private var tunelAparte = !MandoVista.tieneCamino
     @State private var orden = ""
     @FocusState private var escribiendo: Bool
+
+    static let tieneCamino = Bundle.main.builtInPlugInsURL.map {
+        FileManager.default.fileExists(atPath: $0.appending(path: "MandoTunel.appex").path(percentEncoded: false))
+    } ?? false
 
     var body: some View {
         Group {
@@ -44,7 +49,7 @@ struct MandoVista: View {
                 Section {
                     Stepper("Paro sola a los \(minutos) min", value: $minutos, in: 1...5)
                 } footer: {
-                    Text("Para detenerme antes: vuelve a esta app o para el aviso de la isla.")
+                    Text("Para detenerme antes: toca Parar en la isla o vuelve a Alma.")
                 }
                 Section("Lo que nunca hago") {
                     Text("Tocar pantallas de contraseñas, pagos, bancos o llaves.")
@@ -53,7 +58,11 @@ struct MandoVista: View {
                 }
                 Section { NavigationLink("Avisos de terceros") { Avisos() } }
             }
-            .navigationTitle("Alma Control")
+            .navigationTitle("Alma usa tu iPhone")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { motor.ventanilla?.mandoCierra() } }
+            }
             .scrollDismissesKeyboard(.interactively)
         }
     }
@@ -127,38 +136,43 @@ private struct ConexionVista: View {
     var body: some View {
         switch motor.conexion {
         case .idle:
-            Text("Alma Control se conecta a este mismo teléfono. iOS te va a pedir permiso para la red local y para una VPN: es un camino dentro del teléfono, no sale a internet. Mientras está conectada apaga otra VPN que uses.")
+            Text("Alma se conecta a este mismo teléfono. iOS te va a pedir permiso para la red local y para una VPN: es un camino dentro del teléfono, no sale a internet. Mientras está conectada apaga otra VPN que uses.")
                 .font(.subheadline).foregroundStyle(.secondary)
             boton("Conectar") {
                 _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
                 motor.conectar(tunelAparte: tunelAparte)
             }
-            Toggle("La instalé con Windows y uso LocalDevVPN", isOn: $tunelAparte)
+            Toggle("Uso la app LocalDevVPN", isOn: $tunelAparte)
         case .startingTunnel: espera("Abriendo el camino")
         case .pairingRequired:
-            Text("Falta vincular este iPhone una sola vez. Te voy a dar un código de seis números: apréndetelo y escríbelo en Ajustes › Privacidad y seguridad › Modo de desarrollador › Alma Control.")
+            Text("Falta vincular este iPhone una sola vez. Te voy a dar un código de seis números: apréndetelo y escríbelo en Ajustes › Privacidad y seguridad › Modo de desarrollador › Alma.")
             boton("Vincular") { motor.vincular(tunelAparte: tunelAparte) }
         case .pairing(let codigo):
             if let codigo {
                 Text(codigo).font(.system(size: 40, weight: .bold, design: .monospaced)).privacySensitive().frame(maxWidth: .infinity)
                     .accessibilityLabel("Código \(codigo.map(String.init).joined(separator: " "))")
-                Text("Escríbelo en Ajustes › Privacidad y seguridad › Modo de desarrollador › Alma Control, y vuelve. No se lo des a nadie.")
+                Text("Escríbelo en Ajustes › Privacidad y seguridad › Modo de desarrollador › Alma, y vuelve. No se lo des a nadie.")
             } else { espera("Preparando el código") }
             boton("Cancelar") { motor.desconectar() }
         case .chooseDevice(let aparatos):
             Text("¿Cuál es este iPhone?")
             ForEach(aparatos) { a in boton(a.name) { motor.conectar(tunelAparte: tunelAparte, aparato: a.id) } }
-        case .connecting: espera("Buscando este iPhone")
+        case .connecting: espera("Buscando este iPhone (la primera vez tarda más)")
         case .checkingReadiness: espera("Revisando la pantalla y los toques")
         case .ready:
             Label("Conectado", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             boton("Desconectar") { motor.desconectar() }
         case .needsAction(let cual):
-            Text(Self.explica(cual))
-            boton(cual == .pairing ? "Vincular" : "Reintentar") {
-                if cual == .pairing { motor.vincular(tunelAparte: tunelAparte) } else { motor.conectar(tunelAparte: tunelAparte) }
+            if cual == .prepareServices {
+                Text(motor.falloAlPreparar ?? MandoPreparar.fallo ?? Self.explica(cual))
+                if motor.preparando { espera("Bajando las piezas de apoyo") } else { boton("Preparar este iPhone") { motor.preparar(tunelAparte: tunelAparte) } }
+            } else {
+                Text(Self.explica(cual))
+                boton(cual == .pairing ? "Vincular" : "Reintentar") {
+                    if cual == .pairing { motor.vincular(tunelAparte: tunelAparte) } else { motor.conectar(tunelAparte: tunelAparte) }
+                }
             }
-            Toggle("La instalé con Windows y uso LocalDevVPN", isOn: $tunelAparte)
+            Toggle("Uso la app LocalDevVPN", isOn: $tunelAparte)
         case .stopping: espera("Desconectando")
         }
     }
@@ -170,15 +184,15 @@ private struct ConexionVista: View {
 
     static func explica(_ i: PhoneSetupIssue) -> String {
         switch i {
-        case .tunnel: "No se abrió el camino. Acepta la VPN de Alma Control y reintenta. Si la instalaste con Windows, prende LocalDevVPN y la opción de abajo."
+        case .tunnel: "No se abrió el camino. Acepta la VPN de Alma y reintenta. Si usas LocalDevVPN, préndela y activa la opción de abajo."
         case .pairing: "El vínculo no quedó. Vincula otra vez y escribe el código en Ajustes."
-        case .developerMode: "Prende el Modo de desarrollador en Ajustes › Privacidad y seguridad, y reinicia el iPhone."
+        case .developerMode: "Prende el Modo de desarrollador en Ajustes › Privacidad y seguridad. El iPhone se reinicia; al volver, confirma."
         case .unlockPhone: "Desbloquea el iPhone y reintenta."
-        case .prepareServices: "Falta preparar el iPhone una vez desde la computadora (paso «Preparar» de la guía)."
-        case .localNetwork: "Da permiso de Red local en Ajustes › Apps › Alma Control."
+        case .prepareServices: "Falta preparar este iPhone. Bajo unas piezas de Apple para desarrolladores (20 MB) y las instalo aquí mismo. Hazlo con Wi-Fi."
+        case .localNetwork: "Da permiso de Red local en Ajustes › Apps › Alma."
         case .unreachable: "No encontré este iPhone. Déjalo prendido, con Wi-Fi, y reintenta."
-        case .anotherSession: "Otro programa está controlando este iPhone. Desconecta el cable, cierra Xcode y reintenta."
-        case .incompatibleRuntime: "Esta versión de Alma Control no es para la versión de iOS que tienes."
+        case .anotherSession: "Otro programa está controlando este iPhone. Ciérralo y reintenta."
+        case .incompatibleRuntime: "Esta versión de Alma no es para la versión de iOS que tienes."
         case .screenUnavailable: "No llegó la foto de la pantalla. Deja el iPhone prendido y reintenta."
         case .inputUnavailable: "Veo la pantalla, pero los toques no están listos. Reintenta."
         case .portraitRequired: "Pon el iPhone derecho y bloquea el giro."
@@ -196,7 +210,7 @@ private struct Avisos: View {
     }
     private static var texto: String {
         ["AVISOS-DE-TERCEROS.md", "cell-use-NOTICE.txt", "cell-use-Apache-2.0.txt", "DeviceHub-MIT.txt", "Licenses/idevice-MIT.txt", "Licenses/Swift.md"]
-            .compactMap { Bundle.main.url(forResource: $0, withExtension: nil).flatMap { try? String(contentsOf: $0, encoding: .utf8) } }
+            .compactMap { Bundle(for: MandoPuerta.self).url(forResource: $0, withExtension: nil).flatMap { try? String(contentsOf: $0, encoding: .utf8) } }
             .joined(separator: "\n\n———\n\n")
     }
 }

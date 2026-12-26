@@ -1,0 +1,141 @@
+# Alma con «Alma usa tu iPhone» (módulo Alma Control, AlmaControl/): el project.yml de siempre más la pieza y su permiso de red.
+# Va aparte para que TestFlight y las demás compilaciones de Alma no cambien en nada: ellas usan project.yml solo.
+# Lo genera AlmaControl/Herramientas/compilar.sh, que antes baja las piezas de afuera a AlmaControl/.piezas.
+#   · AlmaMando: lo que mira y toca. Pide iOS 27 y Alma sigue en iOS 17, así que va dentro de la app SIN enlazar (link: false):
+#     Alma lo carga al abrir la función (Alma/MandoEnAlma.swift).
+#   · MandoTunel: el camino que da la vuelta dentro del mismo teléfono. Pide el permiso Network Extensions en la cuenta de Apple
+#     para com.spacioam.alma y com.spacioam.alma.tunel. Sin él se puede usar la app LocalDevVPN de la App Store.
+include:
+  - project.yml
+packages:
+  CellUse:
+    path: AlmaControl/.piezas/skydive-ios
+  CellUseNative:
+    path: AlmaControl/.piezas/skydive-ios/Runtime
+  DeviceHubKit:
+    path: AlmaControl/.piezas/skydive-ios/.build/devicehub/Packages/DeviceHubKit
+targets:
+  Alma:
+    dependencies:
+      - target: AlmaMando
+        embed: true
+        link: false
+      - target: MandoTunel
+    entitlements:
+      properties:
+        com.apple.developer.networking.networkextension:
+          - packet-tunnel-provider
+    info:
+      properties:
+        NSLocalNetworkUsageDescription: Alma usa tu red para que la voz de la llamada suene en tus bocinas o grupos de Google Home cuando estás en casa, en el Modo compañero, para pasar el sonido de la llamada de tu iPhone a tu iPad (o al revés) y, en «Alma usa tu iPhone», para conectarse a este mismo teléfono, ver la pantalla y tocar por ti.
+        NSBonjourServices:
+          - _remotepairing-pairable-host._tcp
+          - _remotepairing._tcp
+          - _remotepairing-manual-pairing._tcp
+        # El turno largo de iOS (MandoTurno): seguir trabajando mientras se ve otra app.
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.spacioam.alma.turno.*
+  DeviceHubLive:
+    type: library.static
+    platform: iOS
+    deploymentTarget: "27.0"
+    sources:
+      - path: AlmaControl/.piezas/skydive-ios/.build/devicehub/Sources/DeviceHubLive
+    dependencies:
+      - framework: AlmaControl/.piezas/skydive-ios/.build/devicehub/Rust/Artifacts/DeviceHubFFI.xcframework
+        embed: false
+        link: false
+      - package: DeviceHubKit
+        product: DeviceHubCore
+        link: false
+      - package: DeviceHubKit
+        product: DeviceHubClient
+        link: false
+      - package: DeviceHubKit
+        product: DeviceHubDiagnostics
+        link: false
+      - package: DeviceHubKit
+        product: DeviceHubPersistence
+        link: false
+      - package: DeviceHubKit
+        product: DeviceHubTransport
+        link: false
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete
+        DEFINES_MODULE: YES
+        PRODUCT_MODULE_NAME: DeviceHubLive
+        SKIP_INSTALL: YES
+        SWIFT_INSTALL_OBJC_HEADER: NO
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+  MandoTunel:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "27.0"
+    sources:
+      - path: AlmaControl/Tunel/PacketTunnelProvider.swift
+    dependencies:
+      - package: CellUse
+        product: CellUseTunnel
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_FILE: AlmaControl/Tunel/Info.plist
+        CODE_SIGN_ENTITLEMENTS: AlmaControl/Tunel/Tunel.entitlements
+        PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.alma.tunel
+        SKIP_INSTALL: YES
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+  AlmaMando:
+    type: framework
+    platform: iOS
+    deploymentTarget: "27.0"
+    sources:
+      - path: AlmaControl/MandoApps.swift
+      - path: AlmaControl/MandoReglas.swift
+      - path: AlmaControl/MandoCerebro.swift
+      - path: AlmaControl/MandoOjos.swift
+      - path: AlmaControl/MandoVentanilla.swift
+      - path: AlmaControl/Modulo
+      - path: AlmaControl/AVISOS-DE-TERCEROS.md
+        buildPhase: resources
+      - path: AlmaControl/Licencias
+        buildPhase: resources
+      - path: AlmaControl/.piezas/skydive-ios/.build/devicehub/Licenses
+        buildPhase: resources
+        type: folder
+    dependencies:
+      - target: DeviceHubLive
+        embed: false
+      - framework: AlmaControl/.piezas/skydive-ios/.build/devicehub/Rust/Artifacts/DeviceHubFFI.xcframework
+        embed: false
+      - package: CellUse
+        product: CellUse
+      - package: CellUse
+        product: CellUseTunnel
+      - package: CellUseNative
+        product: CellUseRuntime
+      - package: DeviceHubKit
+        product: DeviceHubMedia
+      - package: DeviceHubKit
+        product: DeviceHubCore
+      - package: DeviceHubKit
+        product: DeviceHubClient
+      - package: DeviceHubKit
+        product: DeviceHubDiagnostics
+      - package: DeviceHubKit
+        product: DeviceHubPersistence
+      - package: DeviceHubKit
+        product: DeviceHubTransport
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.alma.mando
+        PRODUCT_NAME: AlmaMando
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/AlmaControl/PuertaC
+        SWIFT_INSTALL_OBJC_HEADER: NO
+        SKIP_INSTALL: YES
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64

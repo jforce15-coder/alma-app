@@ -137,7 +137,7 @@ enum AvisoFormaReglas {
 
     /// Las Actividades que llevan a Los 4 a la derecha de la forma chica. Las demás (música, llamada, Moment…) llevan su dato y
     /// el número va sobre su ícono.
-    static func conLos4(_ t: A.Tipo) -> Bool { [.fondo, .encargo, .progreso].contains(t) }
+    static func conLos4(_ t: A.Tipo) -> Bool { [.fondo, .encargo, .progreso, .mando].contains(t) }
 
     /// Cómo están Los 4: el avance se cuenta con su animación, no con un aviso. En un encargo giran un cuarto de vuelta por cada
     /// paso hecho; si uno te necesita, o en el avance de un pedido, van en fila con ese encendido.
@@ -146,7 +146,7 @@ enum AvisoFormaReglas {
         let nadie = [false, false, false, false]
         switch t {
         case .fondo: return Los4(modo: e.fondo?.modo ?? .reposo, encendidos: nadie, giro: e.giro)
-        case .encargo:
+        case .encargo, .mando:
             let on = (0 ..< 4).map { $0 < e.puntos.count && e.puntos[$0].on }
             if e.listo { return Los4(modo: .reposo, encendidos: nadie, giro: 0) }
             return e.teToca ? Los4(modo: .reposo, encendidos: on, giro: 0) : Los4(modo: .trabajando, encendidos: on, giro: Double(max(0, e.hechos)) * IslaFondoReglas.pasoGiro)

@@ -290,6 +290,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             NotificationCenter.default.post(name: .abrirCamara, object: morph)
         case "clubs":   // menú de Alma → «Clubs» (Hub Decisión 067): el módulo Clubs a pantalla completa (Alma/ClubsEnAlma.swift)
             NotificationCenter.default.post(name: .abrirClubs, object: nil)
+        case "control":   // Alma usa el iPhone por ti (Alma/MandoEnAlma.swift). El Hub lo ofrece solo al principal; sin la pieza, no pasa nada
+            NotificationCenter.default.post(name: .abrirMando, object: nil)
         case "entretenimiento":   // menú de Alma → «Entretenimiento» (Hub js/alma-tablero.js): un cuadro del bento (EntretenimientoReglas)
             // un título del buscador: ese enlace del servicio, en su app y, si no está, en Safari (EntretenimientoReglas.busqueda)
             if let u = EntretenimientoReglas.busqueda(d["servicio"] as? String ?? "", d["url"] as? String ?? "") {

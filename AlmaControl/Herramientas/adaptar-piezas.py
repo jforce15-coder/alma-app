@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """Los únicos cambios que Alma Control le hace a las piezas de skydive-ios (Apache 2.0, sección 4b: los cambios se dicen).
 
+Antes de armarlas:
   1. Patches/quick-launch.rs: la lista de apps que se pueden abrir sale de MandoApps.swift (allá eran tres).
   2. CellUseConnection.swift: la sesión se puede leer (para el botón de inicio) y se puede usar un túnel de otra app.
+  3. Scripts/build-glide-pairing.sh: corre preparar-rust.py (preparar el iPhone sin computadora) antes de compilar el Rust.
+Después (--despues), en la copia de Device Hub:
+  4. DeviceHubCurrentDeviceName.swift: fuera las dos consultas privadas del nombre del iPhone (UIKit y MobileGestalt), que
+     App Store Connect rechaza. Queda el nombre público.
 Cada cambio busca su texto exacto y, si no está una sola vez, se detiene: nunca adivina.
-    python3 -I adaptar-piezas.py <carpeta de skydive-ios>
+    python3 -I adaptar-piezas.py <carpeta de skydive-ios> [--despues]
 """
 import os, re, sys
 
@@ -36,10 +41,34 @@ def apps():
     return lista
 
 
+def sin_privadas(ruta):
+    with open(ruta, encoding='utf-8') as f:
+        s = f.read()
+    desde, hasta = '    @MainActor\n    private static func privateUIKitName()', '    private static func normalized('
+    alias = re.findall(r'    private typealias MobileGestaltCopyAnswer =\n.*\n', s)
+    if s.count(desde) != 1 or s.count(hasta) != 1 or len(alias) != 1:
+        sys.exit(f'{ruta}: cambió; no sé cómo quitarle las consultas privadas.')
+    quitar = s[s.index(desde):s.index(hasta)]
+    cambiar(ruta, [(quitar, ''), (alias[0], ''),
+                   ('privateName: privateUIKitName() ?? mobileGestaltName(),', 'privateName: nil,')])
+    print('Device Hub sin consultas privadas del nombre.')
+
+
 def main():
-    if len(sys.argv) != 2 or not os.path.isdir(sys.argv[1]):
+    if len(sys.argv) not in (2, 3) or not os.path.isdir(sys.argv[1]) or sys.argv[2:] not in ([], ['--despues']):
         sys.exit(__doc__)
+    if sys.argv[2:]:
+        return sin_privadas(os.path.join(sys.argv[1], '.build/devicehub/Sources/DeviceHubLive/DeviceHubCurrentDeviceName.swift'))
     raiz, lista = sys.argv[1], apps()
+    armar = os.path.join(raiz, 'Scripts/build-glide-pairing.sh')
+    antes = 'python3 ../../Scripts/enable-quick-launch.py\n'
+    with open(armar, encoding='utf-8') as f:
+        guion = f.read()
+    if guion.count(antes) != 1:
+        sys.exit(f'{armar}: cambió; no sé dónde sumar lo nuestro.')
+    with open(armar, 'w', encoding='utf-8') as f:
+        f.write(guion.replace(antes, antes + '# Modificado por Spacio AM para Alma Control.\n'
+                              'python3 -I "$ALMA_PREPARAR_RUST"\n[ -z "${ALMA_SOLO_RUST:-}" ] || exit 0\n'))
     cambiar(os.path.join(raiz, 'Patches/quick-launch.rs'), [
         ('            1 => "com.apple.mobiletimer",\n            2 => "com.spotify.client",\n            3 => "com.apple.Maps",\n',
          ''.join(f'            {n} => "{p}",\n' for n, p in lista)),

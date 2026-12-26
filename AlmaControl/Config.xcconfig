@@ -1,4 +1,0 @@
-// El equipo de Apple va en Local.xcconfig (no se sube al repo): EQUIPO = XXXXXXXXXX
-IDENTIFICADOR = com.spacioam.almacontrol
-EQUIPO =
-#include? "Local.xcconfig"

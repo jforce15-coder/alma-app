@@ -76,6 +76,7 @@ extension AlmaApp {
             NotificationCenter.default.post(name: .abrirCamara, object: nil)
         }
         else if u.host?.lowercased() == "clubs" { NotificationCenter.default.post(name: .abrirClubs, object: nil) }   // Clubs (Alma/ClubsEnAlma.swift, Hub Decisión 067)
+        else if u.host?.lowercased() == "control" { NotificationCenter.default.post(name: .abrirMando, object: nil) }   // Alma usa el iPhone por ti (Alma/MandoEnAlma.swift)
         else if ActividadReglas.esIsla(u) { IslaActividades.abrir(u, navegador) }   // un toque en la isla (Actividades en vivo, IslaAlma)
         else if OrdenarReglas.esPantalla(u) { NotificationCenter.default.post(name: .abrirOrdenar, object: nil) }   // Ordenar el teléfono (OrdenarVista.swift)
         else if ProgresoReglas.esPantalla(u) {   // Progreso de cada pedido (ProgresoVista.swift): el toque en un fijado de la isla

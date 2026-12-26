@@ -1,0 +1,4 @@
+module MandoC {
+    header "mando-c.h"
+    export *
+}

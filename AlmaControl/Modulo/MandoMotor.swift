@@ -16,13 +16,20 @@ import UserNotifications
         var activa: Bool { switch self { case .trabaja, .pideSi: true; default: false } }
     }
 
-    private(set) var estado: Estado = .quieta
+    private(set) var estado: Estado = .quieta { didSet { avisar() } }
     private(set) var conexion: PhoneConnectionState = .idle
     /// Lo que se hizo en esta orden. Solo en memoria: se borra con la siguiente.
-    private(set) var hecho: [String] = []
+    private(set) var hecho: [String] = [] { didSet { if estado.activa { avisar() } } }
     /// La pantalla sobre la que se pide el sí, para que la persona vea exactamente a qué le dice que sí.
     private(set) var fotoDelSi: UIImage?
     var falloAlArmar: String?
+    /// Bajando las piezas de apoyo de Apple (MandoPreparar).
+    private(set) var preparando = false
+    private(set) var falloAlPreparar: String?
+    /// La Ventanilla de Alma: la isla y cerrar la pantalla.
+    @ObservationIgnored weak var ventanilla: (any MandoVentanilla)?
+    @ObservationIgnored private var islaDice = false
+    @ObservationIgnored private var alVolver: (any NSObjectProtocol)?
 
     @ObservationIgnored private var manos: MandoManos?
     @ObservationIgnored private let turno = MandoTurno()
@@ -38,10 +45,40 @@ import UserNotifications
             m.alCambiar = { [weak self] e in self?.conexion = e }
             manos = m
         } catch { falloAlArmar = "No pude preparar la conexión en este iPhone." }
+        alVolver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.volvioAlFrente() }
+        }
+    }
+
+    /// La isla dice cada paso y quién lo hace; al terminar, se quita.
+    private func avisar() {
+        switch estado {
+        case .trabaja(let que): islaDice = ventanilla?.mandoDice(que, hechos: hecho.count, espera: false) ?? false
+        case .pideSi(let que): islaDice = ventanilla?.mandoDice(que, hechos: hecho.count, espera: true) ?? false
+        case .quieta, .termino, .paro: ventanilla?.mandoTermina(); islaDice = false
+        }
     }
 
     // MARK: Conexión
-    func conectar(tunelAparte: Bool, aparato: String? = nil) { manos?.conectar(tunelAparte: tunelAparte, aparato: aparato) }
+    func conectar(tunelAparte: Bool, aparato: String? = nil) {
+        falloAlPreparar = nil
+        Task {
+            await MandoPreparar.usarSiEstan()  // Después de reiniciar el iPhone se instalan solas otra vez.
+            manos?.conectar(tunelAparte: tunelAparte, aparato: aparato)
+        }
+    }
+    /// El botón «Preparar este iPhone»: baja las piezas de apoyo y conecta otra vez, que es cuando se instalan.
+    func preparar(tunelAparte: Bool) {
+        guard !preparando else { return }
+        preparando = true; falloAlPreparar = nil
+        Task {
+            defer { preparando = false }
+            do { try await MandoPreparar.bajar() }
+            catch let f as MandoPreparar.Fallo { falloAlPreparar = f.texto; return }
+            catch { falloAlPreparar = "No pude bajar las piezas de apoyo. Revisa tu internet y reintenta."; return }
+            manos?.conectar(tunelAparte: tunelAparte)
+        }
+    }
     func vincular(tunelAparte: Bool) { manos?.vincular(tunelAparte: tunelAparte) }
     func desconectar() { parar("Desconectaste."); Task { await manos?.desconectar() } }
 
@@ -93,7 +130,7 @@ import UserNotifications
         trabajo?.cancel(); reloj?.cancel()
         contestar(false)
         fotoDelSi = nil
-        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.avisoDelSi])
         if case .termino = final { turno.terminar(bien: true) } else { turno.terminar(bien: false) }
     }
 
@@ -117,11 +154,11 @@ import UserNotifications
     private func trabajar(_ cerebro: any MandoCerebro, _ manos: MandoManos, _ mia: UUID) async throws {
         func sigue() -> Bool { corrida == mia && estado.activa }
         var hechas: [MandoAccion] = [], app: MandoApp?, aprobada: String?, desde = Date.distantPast
-        var pantallaDelSi: MandoPantalla?, preguntas = 0, intentos = 0
+        var pantallaDelSi: (MandoPantalla, y: Double)?, preguntas = 0, intentos = 0
         while cerebro.falta(hechas) {
             guard sigue() else { throw CancellationError() }
             guard hechas.count < MandoReglas.maximoAcciones else { throw MandoManos.Fallo(texto: "Paré: ya eran demasiados pasos.") }
-            // Solo «background» es estar afuera: con el Centro de control encima, Alma Control sigue ahí debajo.
+            // Solo «background» es estar afuera: con el Centro de control encima, Alma sigue ahí debajo.
             let afuera = UIApplication.shared.applicationState == .background
             var foto: MandoManos.Foto?, pantalla = MandoPantalla(textos: [])
             if afuera { (foto, pantalla) = try await mirar(manos, desde: desde) }
@@ -131,7 +168,7 @@ import UserNotifications
                 throw MandoManos.Fallo(texto: "Paré: apareció una pantalla de \(de) y ahí no toco nada.")
             }
             if let antes = pantallaDelSi {
-                guard MandoReglas.mismaPantalla(antes, pantalla) else { throw MandoManos.Fallo(texto: "Paré: la pantalla cambió después de tu sí.") }
+                guard MandoReglas.mismaPantalla(antes.0, pantalla, y: antes.y) else { throw MandoManos.Fallo(texto: "Paré: la pantalla cambió después de tu sí.") }
                 pantallaDelSi = nil
             }
             switch try await cerebro.siguiente(MandoMirada(pantalla: pantalla, app: app, hechas: hechas)) {
@@ -150,7 +187,8 @@ import UserNotifications
                     guard await preguntar(pregunta, foto) else { throw MandoManos.Fallo(texto: "Sin tu sí no lo hago. Paré ahí.") }
                     guard sigue() else { throw CancellationError() }
                     estado = .trabaja("Vuelvo a \(app.nombre)")
-                    aprobada = llave; pantallaDelSi = pantalla
+                    aprobada = llave
+                    if case .tocar(_, let y) = accion { pantallaDelSi = (pantalla, y) } else { pantallaDelSi = (pantalla, 0.5) }
                     try await volver(a: app, manos, sigue: sigue)
                     desde = Date().addingTimeInterval(0.8)
                 case .permitida:
@@ -158,7 +196,7 @@ import UserNotifications
                     aprobada = nil; intentos = 0
                     try await manos.hacer(accion, sobre: foto, sigue: {
                         guard sigue() else { return false }
-                        // Un toque nunca cae en Alma Control: no puede darse el sí a sí misma.
+                        // Un toque nunca cae en Alma: no puede darse el sí a sí misma.
                         switch accion {
                         case .abrir, .inicio, .esperar: return true
                         case .tocar, .deslizar, .escribir: return UIApplication.shared.applicationState == .background
@@ -206,16 +244,20 @@ import UserNotifications
     }
 
     // MARK: El sí
+    private static let avisoDelSi = "alma.mando.si"
     private func preguntar(_ pregunta: String, _ foto: MandoManos.Foto?) async -> Bool {
         fotoDelSi = foto.map { UIImage(cgImage: $0.imagen) }
-        salio = false  // Volver a Alma Control para contestar no es parar.
+        salio = false  // Volver a Alma para contestar no es parar.
         estado = .pideSi(pregunta)
-        let aviso = UNMutableNotificationContent()
-        // Sin el texto de la pantalla: el aviso se puede ver con el teléfono bloqueado.
-        aviso.title = "Alma Control espera tu sí"
-        aviso.body = "Toca para ver qué va a hacer."
-        aviso.sound = .default
-        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "si", content: aviso, trigger: nil))
+        // La isla ya alertó («Te toca a ti»). Si las Actividades en vivo están apagadas, una notificación; nunca las dos.
+        if !islaDice {
+            let aviso = UNMutableNotificationContent()
+            // Sin el texto de la pantalla: el aviso se puede ver con el teléfono bloqueado.
+            aviso.title = "Alma espera tu sí"
+            aviso.body = "Vuelve a Alma para ver qué va a hacer."
+            aviso.sound = .default
+            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.avisoDelSi, content: aviso, trigger: nil))
+        }
         let tope = Task { [weak self] in
             try? await Task.sleep(for: .seconds(MandoReglas.segundosParaElSi))
             if !Task.isCancelled { self?.contestar(false) }
@@ -227,9 +269,9 @@ import UserNotifications
 
     func contestar(_ si: Bool) { respuesta?.resume(returning: si); respuesta = nil }
 
-    /// Volver a Alma Control mientras trabaja la detiene: es la forma más rápida de quitarle el teléfono de las manos.
+    /// Volver a Alma mientras trabaja la detiene: es la forma más rápida de quitarle el teléfono de las manos.
     func volvioAlFrente() {
-        if salio, case .trabaja = estado { parar("Paré porque volviste a Alma Control.") }
+        if salio, case .trabaja = estado { parar("Paré porque volviste a Alma.") }
     }
 
     private static func decir(_ a: MandoAccion) -> String {
@@ -250,6 +292,7 @@ import UserNotifications
         case "lista": conexion = .ready
         case "trabaja": conexion = .ready; hecho = ["Abro Reloj", "Toco la pantalla"]; estado = .trabaja("Deslizo")
         case "si": conexion = .ready; estado = .pideSi("¿Toco «Enviar» en WhatsApp?")
+        case "preparar": conexion = .needsAction(.prepareServices)
         case "codigo": conexion = .pairing(code: "000000")
         default: break
         }

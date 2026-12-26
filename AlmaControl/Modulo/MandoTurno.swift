@@ -16,7 +16,7 @@ import UIKit
     func empezar(titulo: String, segundos: Double, alVencer: @escaping () -> Void) async -> Double {
         self.alVencer = alVencer
         if await largo(titulo: titulo, segundos: segundos) { return segundos }
-        corto = UIApplication.shared.beginBackgroundTask(withName: "Alma Control") { [weak self] in
+        corto = UIApplication.shared.beginBackgroundTask(withName: "Alma usa el iPhone") { [weak self] in
             MainActor.assumeIsolated { self?.vencer() }
         }
         return min(segundos, 25)
@@ -25,7 +25,7 @@ import UIKit
     func avance(_ hechos: Double, texto: String) {
         guard let tarea else { return }
         tarea.progress.completedUnitCount = min(tarea.progress.totalUnitCount, Int64(hechos))
-        tarea.updateTitle("Alma Control", subtitle: texto)
+        tarea.updateTitle("Alma", subtitle: texto)
     }
 
     func terminar(bien: Bool) {
@@ -65,7 +65,7 @@ import UIKit
             }
         }
         guard anotado else { pedido = nil; return false }
-        let solicitud = BGContinuedProcessingTaskRequest(identifier: id, title: "Alma Control", subtitle: titulo)
+        let solicitud = BGContinuedProcessingTaskRequest(identifier: id, title: "Alma", subtitle: titulo)
         solicitud.strategy = .fail
         do { try await BGTaskScheduler.shared.submitTaskRequest(solicitud) } catch { pedido = nil; return false }
         if tarea != nil { return true }

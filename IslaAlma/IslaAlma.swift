@@ -329,10 +329,16 @@ struct Abajo: View {
                     PildoraTitulo(texto: b, fondo: e.teToca ? ActividadReglas.coral : e.color, ancha: true, alto: 31)
                 }
             }
+            // Alma usa el iPhone por ti: Parar siempre a la vista, también con la pantalla bloqueada. La para la app (MandoPararIntent).
+            if tipo == .mando {
+                Button(intent: MandoPararIntent()) { PildoraTitulo(texto: "Parar", fondo: e.color, ancha: true, alto: 40) }
+                    .buttonStyle(.plain)
+            }
         }
     }
 
     private var boton: String? {
+        if tipo == .mando { return e.teToca ? "Ver y contestar" : nil }
         if e.teToca { return "Abrir su pestaña" }
         if e.listo { return "Ver lo que hicieron" }
         switch tipo {
@@ -342,7 +348,7 @@ struct Abajo: View {
         case .musica: return "Abrir la música"
         case .llamada: return "Volver a la llamada"
         case .fondo: return e.fondo?.modo == .trabajando ? "Ver Los 4" : "Volver a Alma"
-        case .limpieza: return nil
+        case .limpieza, .mando: return nil
         case .progreso:
             // Un trámite (Hub Decisión 124): tocar abre la hoja con todos sus pasos.
             if ProgresoReglas.atorado(e) { return "Ver qué se atoró" }

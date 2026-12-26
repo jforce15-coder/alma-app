@@ -1,7 +1,7 @@
-# Alma Control (AlmaControl/, prueba para tu propio iPhone): prueba sus reglas y compila la app SIN firmar en una Mac de GitHub.
+# Alma Control («Alma usa tu iPhone», módulo AlmaControl/): prueba sus reglas, compila lo suyo en Rust y compila Alma ENTERA con la
+# función dentro (project-mando.yml), SIN firmar, en una Mac de GitHub.
 #   · Va aparte de «TestFlight» (testflight.yml): no lee secretos, no firma, no sube nada a Apple y Alma no espera por ella.
 #   · Corre solo si cambió lo suyo, o a mano (Actions › Alma Control › Run workflow).
-#   · Deja «alma-control-sin-firmar» (.ipa): no se instala tal cual, hay que firmarla (AlmaControl/INSTALAR.md).
 #   · Baja y compila código de terceros en su versión fija: por eso esta máquina no tiene ninguna llave.
 name: Alma Control
 
@@ -10,13 +10,12 @@ on:
     branches: [main]
     paths:
       - 'AlmaControl/**'
+      - 'Alma/MandoEnAlma.swift'
       - 'Pruebas/Mando/**'
       - 'Pruebas/MandoOjos/**'
-      - '.github/xcodegen.sh'
+      - 'project-mando.yml'
       - '.github/workflows/alma-control.yml'
   workflow_dispatch:
-  push:
-    branches: [claude/alma-control]
 
 permissions:
   contents: read
@@ -35,18 +34,33 @@ jobs:
           persist-credentials: false
       - name: Sin secretos ni subidas
         run: |
-          if grep -nE '[s]ecrets\.|[a]llowProvisioningUpdates|[e]xportArchive|[a]ltool' .github/workflows/alma-control.yml AlmaControl/Herramientas/*; then
-            echo "::error::Alma Control se compila sin llaves y sin subir nada. La firma la hace la persona en su computadora."; exit 1
+          if grep -nE '[s]ecrets\.|[a]llowProvisioningUpdates|[e]xportArchive|[a]ltool' .github/workflows/alma-control.yml AlmaControl/Herramientas/* project-mando.yml; then
+            echo "::error::Alma Control se compila sin llaves y sin subir nada."; exit 1
           fi
       - name: Probar las reglas de Alma Control
         run: |
           swiftc AlmaControl/MandoApps.swift AlmaControl/MandoReglas.swift AlmaControl/MandoCerebro.swift Pruebas/Mando/main.swift -o /tmp/mando
           /tmp/mando
 
+  # Lo que prepara el iPhone sin computadora (Herramientas/preparar-rust.py), con las pruebas de sus autores. No toca un iPhone.
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Armar el Rust adaptado
+        run: bash AlmaControl/Herramientas/compilar.sh --rust
+      - name: Compilarlo y correr sus pruebas
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          cargo +1.95.0 test --locked --manifest-path AlmaControl/.piezas/skydive-ios/.build/glide-pairing/Rust/Cargo.toml --package device-hub-ffi
+
   compilar:
-    needs: reglas
+    needs: [reglas, rust]
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,6 +69,7 @@ jobs:
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_27*.app | sort -V | tail -1)"
           xcodebuild -version
+          echo "SDK del iPhone: $(xcrun --sdk iphoneos --show-sdk-version)"
           command -v rg >/dev/null || brew install ripgrep
           command -v rustup >/dev/null || brew install rustup
           for d in "$HOME/.cargo/bin" "$(brew --prefix rustup 2>/dev/null)/bin"; do [ -d "$d" ] && echo "$d" >> "$GITHUB_PATH"; done
@@ -63,7 +78,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: AlmaControl/.piezas
-          key: alma-control-piezas-${{ hashFiles('AlmaControl/MandoApps.swift', 'AlmaControl/Herramientas/adaptar-piezas.py', 'AlmaControl/Herramientas/compilar.sh') }}
+          key: alma-control-piezas-${{ hashFiles('AlmaControl/MandoApps.swift', 'AlmaControl/Herramientas/*') }}
       - name: Traer las piezas en su versión fija y armar el proyecto
         run: bash AlmaControl/Herramientas/compilar.sh --proyecto
       - if: steps.piezas.outputs.cache-hit != 'true'
@@ -71,34 +86,28 @@ jobs:
         with:
           path: AlmaControl/.piezas
           key: ${{ steps.piezas.outputs.cache-primary-key }}
-      - name: Compilar Alma Control sin firmar
+      - name: Compilar Alma con la función dentro, sin firmar, y mirar el binario
         run: |
           set -o pipefail
-          bash AlmaControl/Herramientas/compilar.sh 2>&1 | tee /tmp/compilar.log | grep -E 'error:|warning: .*AlmaControl/|BUILD|^OK|::error' | sort -u | head -80
+          bash AlmaControl/Herramientas/compilar.sh 2>&1 | tee /tmp/compilar.log | grep -E 'error:|warning: .*(AlmaControl/|Mando)|BUILD|^(OK|FALLA|==|Enlaza|Carga|Servicios)|::error' | awk '!v[$0]++' | head -120
       - if: failure()
         run: tail -60 /tmp/compilar.log || true
-      - uses: actions/upload-artifact@v4
-        with:
-          name: alma-control-sin-firmar
-          path: AlmaControl/build/*.ipa
-          retention-days: 30
-          if-no-files-found: error
-      # El simulador no tiene servicios de desarrollador: aquí se ve que la app abre y cómo son sus pantallas, no que toca.
-      - name: Abrirla en el simulador, tomar capturas y leerlas con sus ojos
+      # El simulador no tiene servicios de desarrollador: aquí se ve que Alma abre, carga la función y cómo son sus pantallas; no que toca.
+      - name: Abrir Alma en el simulador, tomar capturas y leerlas con sus ojos
         run: |
           set -euo pipefail
-          SIM="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for k,v in sorted(d.items()) if "iOS-27" in k for x in v if x["name"].startswith("iPhone")][0])')"
+          bash AlmaControl/Herramientas/compilar.sh --simulador > /tmp/simulador.log 2>&1 || { grep -E 'error:' /tmp/simulador.log | sort -u | head -30; tail -15 /tmp/simulador.log; exit 1; }
+          SIM="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print([x["udid"] for k,v in sorted(d.items()) if "iOS-27" in k for x in v if x["name"].startswith("iPhone") and "Pro" in x["name"]][-1])')"
           xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" >/dev/null
-          (cd AlmaControl && xcodebuild -project AlmaControl.xcodeproj -scheme AlmaControl -configuration Debug -skipMacroValidation \
-            -destination "id=$SIM" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build > /tmp/simulador.log 2>&1) || { grep -E 'error:' /tmp/simulador.log | sort -u | head -30; exit 1; }
-          xcrun simctl install "$SIM" AlmaControl/build/dd/Build/Products/Debug-iphonesimulator/AlmaControl.app
+          xcrun simctl install "$SIM" build/mando/Build/Products/Release-iphonesimulator/Alma.app
           mkdir -p /tmp/capturas
-          for e in inicio lista codigo trabaja si; do
-            SIMCTL_CHILD_ALMA_CONTROL_ESCENA=$e xcrun simctl launch --terminate-running-process "$SIM" com.spacioam.almacontrol
-            sleep 6
+          for e in apagada inicio preparar lista codigo trabaja si; do
+            P="$(SIMCTL_CHILD_ALMA_CONTROL_ESCENA=$e xcrun simctl launch --terminate-running-process "$SIM" com.spacioam.alma | awk '{print $2}')"
+            sleep 12
+            kill -0 "$P" || { echo "::error::Alma se cerró al abrir «$e»."; exit 1; }
             xcrun simctl io "$SIM" screenshot "/tmp/capturas/$e.png"
           done
-          xcrun swiftc AlmaControl/Mando*.swift Pruebas/MandoOjos/main.swift -o /tmp/ojos
+          xcrun swiftc AlmaControl/MandoApps.swift AlmaControl/MandoReglas.swift AlmaControl/MandoCerebro.swift AlmaControl/MandoOjos.swift Pruebas/MandoOjos/main.swift -o /tmp/ojos
           /tmp/ojos /tmp/capturas
       - if: always()
         uses: actions/upload-artifact@v4

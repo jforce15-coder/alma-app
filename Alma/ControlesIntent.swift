@@ -1,3 +1,4 @@
+import ActivityKit
 import AppIntents
 import Foundation
 
@@ -22,6 +23,23 @@ struct ControlAlmaIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         #if !ISLA_ALMA
         ControlesAbre.pedir(id: id)
+        #endif
+        return .result()
+    }
+}
+
+/// «Parar» en la isla y en la pantalla bloqueada mientras Alma usa el iPhone por ti (Alma/MandoEnAlma.swift). iOS lo corre en
+/// la app sin abrirla (LiveActivityIntent), aunque el teléfono esté bloqueado: parar nunca pide permiso.
+struct MandoPararIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "Parar a Alma"
+    static var isDiscoverable: Bool = false
+
+    init() {}
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        #if !ISLA_ALMA
+        MandoEnAlma.shared.parar()
         #endif
         return .result()
     }

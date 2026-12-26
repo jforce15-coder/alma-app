@@ -73,10 +73,16 @@ revisa([-3, 0, 1, 3, 5, 99].map(MandoReglas.minutos) == [1, 1, 1, 3, 5, 5], "de 
 
 // 6. El sí se da mirando una pantalla: al volver tiene que ser esa.
 let chat = pantalla("Ana", "Hola", "Nos vemos a las 5", "Mensaje", "Enviar")
-revisa(MandoReglas.mismaPantalla(chat, chat), "la misma es la misma")
-revisa(!MandoReglas.mismaPantalla(chat, pantalla("Beto", "Hola", "Otra cosa", "Mensaje", "Enviar")), "otro chat no es la misma")
-revisa(!MandoReglas.mismaPantalla(MandoPantalla(textos: []), MandoPantalla(textos: [])), "dos pantallas sin leer no son la misma")
-revisa(MandoReglas.mismaPantalla(MandoPantalla(textos: chat.textos + [t("9:41", 0.02)]), MandoPantalla(textos: chat.textos + [t("9:42", 0.02)])), "la hora no cuenta")
+let enChat = chat.textos.last!.medioY
+func misma(_ a: MandoPantalla, _ b: MandoPantalla) -> Bool { MandoReglas.mismaPantalla(a, b, y: enChat) }
+revisa(misma(chat, chat), "la misma es la misma")
+revisa(!misma(chat, pantalla("Beto", "Hola", "Otra cosa", "Mensaje", "Enviar")), "otro chat no es la misma")
+revisa(!misma(MandoPantalla(textos: []), MandoPantalla(textos: [])), "dos pantallas sin leer no son la misma")
+revisa(misma(MandoPantalla(textos: chat.textos + [t("9:41", 0.02)]), MandoPantalla(textos: chat.textos + [t("9:42", 0.02)])), "la hora no cuenta")
+let largo = (0..<20).map { t("Mensaje viejo \($0)", 0.1 + Double($0) * 0.02) }
+func conTexto(_ s: String, viejo: String = "Ana") -> MandoPantalla { MandoPantalla(textos: [t(viejo, 0.07)] + largo + [t(s, 0.86), t("Enviar", 0.9)]) }
+revisa(!MandoReglas.mismaPantalla(conTexto("Llego a las 5"), conTexto("No voy a llegar"), y: 0.91), "si cambió el texto que se va a enviar, el sí ya no vale")
+revisa(MandoReglas.mismaPantalla(conTexto("Llego a las 5"), conTexto("Llego a las 5", viejo: "Ana en linea"), y: 0.91), "un cambio lejos del dedo no lo tumba")
 
 // 7. Las órdenes: lo que entiende…
 func plan(_ s: String) -> [MandoPaso]? { if case .plan(let p) = MandoOrdenes.leer(s) { p } else { nil } }

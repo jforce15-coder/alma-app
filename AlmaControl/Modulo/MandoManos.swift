@@ -6,6 +6,7 @@ import DeviceHubClient
 import DeviceHubCore
 import DeviceHubLive
 import Foundation
+import MandoC
 
 /// Las manos: la única parte que conoce las piezas de afuera (CellUse, CellUseRuntime y CellUseTunnel). Conecta con el
 /// propio teléfono, entrega la última foto de la pantalla y hace una acción a la vez.
@@ -23,10 +24,10 @@ import Foundation
     var lista: Bool { conexion.state.isReady }
 
     init() throws {
-        let paquete = Bundle.main.bundleIdentifier ?? "com.spacioam.almacontrol"
+        let paquete = Bundle.main.bundleIdentifier ?? "com.spacioam.alma"
         conexion = try CellUseConnection(
-            configuration: .init(appName: "Alma Control", providerBundleIdentifier: paquete + ".tunel",
-                                 pairingService: "com.spacioam.almacontrol.vinculo"),
+            configuration: .init(appName: "Alma", providerBundleIdentifier: paquete + ".tunel",
+                                 pairingService: paquete + ".mando.vinculo"),
             nativeSessions: try .deviceHubLive(probeScreenshots: true))
         conexion.onFrame = { [weak self] f in
             guard f.metadata.orientation == .portrait else { return }
@@ -47,7 +48,7 @@ import Foundation
     /// `sigue` se pregunta antes de cada parte del gesto: si alguien tocó «Parar», el dedo se levanta a la mitad.
     func hacer(_ accion: MandoAccion, sobre foto: Foto?, sigue: @MainActor () -> Bool) async throws {
         guard sigue() else { throw CancellationError() }
-        guard lista, let sesion = conexion.almaSesion else { throw Fallo(texto: "Se cortó la conexión con la pantalla.") }
+        guard lista, let sesion = conexion.almaSession else { throw Fallo(texto: "Se cortó la conexión con la pantalla.") }
         switch accion {
         case .esperar(let s): try await Task.sleep(for: .seconds(s))
         case .inicio: try await sesion.command(.buttonTap(.home))

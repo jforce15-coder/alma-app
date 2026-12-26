@@ -1,39 +1,64 @@
 #!/bin/bash
-# Baja las piezas de afuera en su versión fija, las adapta y compila Alma Control SIN firmar. Lo usan igual el robot
-# (.github/workflows/alma-control.yml) y una Mac propia. No usa secretos, no firma y no sube nada.
-#   bash AlmaControl/Herramientas/compilar.sh             piezas + proyecto + app para iPhone sin firmar (.ipa)
-#   bash AlmaControl/Herramientas/compilar.sh --proyecto  piezas + proyecto, para abrirlo en Xcode y firmarlo ahí
+# Baja las piezas de afuera en su versión fija, las adapta y compila Alma con «Alma usa tu iPhone» dentro, SIN firmar. Lo usan
+# igual el robot (.github/workflows/alma-control.yml) y una Mac propia. No usa secretos, no firma y no sube nada.
+#   bash AlmaControl/Herramientas/compilar.sh              piezas + proyecto + Alma para iPhone sin firmar + revisión del binario
+#   bash AlmaControl/Herramientas/compilar.sh --proyecto   piezas + proyecto (Alma.xcodeproj con project-mando.yml)
+#   bash AlmaControl/Herramientas/compilar.sh --simulador  lo mismo para el simulador (arm64)
+#   bash AlmaControl/Herramientas/compilar.sh --rust       solo el Rust ya adaptado, sin compilar (también en Linux)
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
+MODO="${1:-}"
 PIEZAS_URL=https://github.com/JuanQuenga/skydive-ios.git
 PIEZAS_VERSION=10456012c84261a648005dc594c07bde4c5a5370   # v0.30.0. El commit dice también qué versión de DeviceHub e idevice.
-P=.piezas/skydive-ios
+C=AlmaControl; P=$C/.piezas/skydive-ios
 
-[ "$(uname -s)" = Darwin ] || { echo "Hace falta una Mac con Xcode 27." >&2; exit 1; }
-for h in git python3 rustup cargo rg xcodebuild; do
-  command -v "$h" >/dev/null || { echo "Falta $h en esta Mac (está en INSTALAR.md, paso 1)." >&2; exit 1; }
+[ "$MODO" = --rust ] || [ "$(uname -s)" = Darwin ] || { echo "Hace falta una Mac con Xcode 27." >&2; exit 1; }
+for h in git python3 rsync patch $([ "$MODO" = --rust ] || echo rustup cargo rg xcodebuild); do
+  command -v "$h" >/dev/null || { echo "Falta $h en esta máquina." >&2; exit 1; }
 done
-XC="$(xcodebuild -version)"
-grep -qE '^Xcode 27(\.|$)' <<<"$XC" || { echo "Hace falta Xcode 27; aquí hay: $XC" >&2; exit 1; }
+if [ "$MODO" != --rust ]; then
+  XC="$(xcodebuild -version)"
+  grep -qE '^Xcode 27(\.|$)' <<<"$XC" || { echo "Hace falta Xcode 27; aquí hay: $XC" >&2; exit 1; }
+fi
 
 # La señal lleva la versión y nuestros cambios: si algo cambió, las piezas se hacen de nuevo.
-SENAL="$(cat MandoApps.swift Herramientas/adaptar-piezas.py | shasum -a 256 | cut -d' ' -f1)-$PIEZAS_VERSION"
-if [ "$(cat .piezas/lista 2>/dev/null || true)" != "$SENAL" ]; then
-  rm -rf .piezas && mkdir -p .piezas
+SENAL="$(cat $C/MandoApps.swift $C/Herramientas/{adaptar-piezas.py,preparar-rust.py,alma_preparar.rs} | shasum -a 256 | cut -d' ' -f1)-$PIEZAS_VERSION"
+if [ "$(cat $C/.piezas/lista 2>/dev/null || true)" != "$SENAL" ]; then
+  rm -rf $C/.piezas && mkdir -p $C/.piezas
   git clone -q --filter=blob:none --no-checkout "$PIEZAS_URL" "$P"
   git -C "$P" checkout -q --detach "$PIEZAS_VERSION"
   [ "$(git -C "$P" rev-parse HEAD)" = "$PIEZAS_VERSION" ] || { echo "Las piezas no son la versión fijada." >&2; exit 1; }
-  python3 -I Herramientas/adaptar-piezas.py "$P"
-  export RUSTUP_TOOLCHAIN=1.95.0
-  rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-  rustup target add --toolchain "$RUSTUP_TOOLCHAIN" aarch64-apple-ios aarch64-apple-ios-sim
+  # De aquí sale, en versiones fijas, lo que prepara el iPhone (preparar-rust.py).
+  git clone -q --filter=blob:none --no-checkout https://github.com/jkcoxson/idevice.git $C/.piezas/idevice
+  export ALMA_IDEVICE="$PWD/$C/.piezas/idevice" ALMA_PREPARAR_RUST="$PWD/$C/Herramientas/preparar-rust.py"
+  python3 -I $C/Herramientas/adaptar-piezas.py "$P"
+  if [ "$MODO" = --rust ]; then
+    export ALMA_SOLO_RUST=1
+  else
+    export RUSTUP_TOOLCHAIN=1.95.0
+    rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+    rustup target add --toolchain "$RUSTUP_TOOLCHAIN" aarch64-apple-ios aarch64-apple-ios-sim
+  fi
   (cd "$P" && python3 Scripts/bootstrap.py && bash Scripts/build-glide-pairing.sh)
-  echo "$SENAL" > .piezas/lista
+  [ "$MODO" != --rust ] || exit 0
+  python3 -I $C/Herramientas/adaptar-piezas.py "$P" --despues
+  echo "$SENAL" > $C/.piezas/lista
 fi
 
-bash ../.github/xcodegen.sh
-[ "${1:-}" != --proyecto ] || { echo "Listo: abre AlmaControl/AlmaControl.xcodeproj en Xcode."; exit 0; }
-
-xcodebuild -project AlmaControl.xcodeproj -scheme AlmaControl -configuration Release -skipMacroValidation \
-  -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build
-python3 -I Herramientas/empacar.py build/dd/Build/Products/Release-iphoneos/AlmaControl.app build/AlmaControl.ipa
+bash .github/xcodegen.sh --spec project-mando.yml
+[ "$MODO" != --proyecto ] || { echo "Listo: Alma.xcodeproj lleva «Alma usa tu iPhone»."; exit 0; }
+xcrun metal --version >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+mkdir -p build
+if [ "$MODO" = --simulador ]; then
+  # Los permisos van en el programa, como en .github/abre-la-app.sh: sin ellos iOS cierra Alma al preguntar por Siri.
+  E="$PWD/build/permisos"; cp Alma/Alma.entitlements "$E.xml"
+  /usr/libexec/PlistBuddy -c 'Add :application-identifier string P873UDT96V.com.spacioam.alma' "$E.xml"
+  plutil -convert xml1 "$E.xml"; derq query -f xml -i "$E.xml" -o "$E.der" --raw
+  xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+    ARCHS=arm64 ONLY_ACTIVE_ARCH=NO -skipMacroValidation -derivedDataPath build/mando CODE_SIGNING_ALLOWED=NO DEBUG_INFORMATION_FORMAT=dwarf \
+    "OTHER_LDFLAGS=\$(inherited) -Wl,-sectcreate,__TEXT,__entitlements,$E.xml -Wl,-sectcreate,__TEXT,__ents_der,$E.der" build
+  exit 0
+fi
+xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+  -skipMacroValidation -derivedDataPath build/mando CODE_SIGNING_ALLOWED=NO DEBUG_INFORMATION_FORMAT=dwarf build
+python3 -I $C/Herramientas/revisar-binario.py build/mando/Build/Products/Release-iphoneos/Alma.app

@@ -16,8 +16,5 @@ CompartirAlma/Info.plist
 __pycache__/
 FindByAlma/Info.plist
 
-# Alma Control: las piezas de afuera se bajan (Herramientas/compilar.sh) y el equipo de Apple es de cada quien
+# Alma Control: las piezas de afuera se bajan (AlmaControl/Herramientas/compilar.sh)
 AlmaControl/.piezas/
-AlmaControl/AlmaControl.xcodeproj/
-AlmaControl/Local.xcconfig
-*.ipa

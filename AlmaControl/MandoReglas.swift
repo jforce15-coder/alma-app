@@ -121,7 +121,7 @@ enum MandoReglas {
         }
     }
 
-    /// La última palabra sobre cada acción. `afuera`: Alma Control ya no es la app que se ve. `app`: la última que abrió ella.
+    /// La última palabra sobre cada acción. `afuera`: Alma ya no es la app que se ve. `app`: la última que abrió ella.
     static func revisar(_ a: MandoAccion, pantalla p: MandoPantalla, app: MandoApp?, afuera: Bool, aprobada: String?) -> MandoVeredicto {
         if afuera, let de = pantallaPrivada(p) { return .prohibida("Es una pantalla de \(de). Ahí no toco nada.") }
         switch a {
@@ -164,7 +164,7 @@ enum MandoReglas {
         }
     }
 
-    private static let adentro = "Todavía estoy dentro de Alma Control. Empieza con «abre…»."
+    private static let adentro = "Todavía estoy dentro de Alma. Empieza con «abre…»."
     private static let ciega = "No pude leer la pantalla, así que no toco nada."
     static let letras = "Por ahora escribo letras sin tilde, números, espacios, puntos y comas. La ñ y las tildes todavía no."
 
@@ -179,13 +179,14 @@ enum MandoReglas {
         }
     }
 
-    /// El sí se dio mirando una pantalla: al volver tiene que ser la misma. Sin contar la franja de la hora.
-    static func mismaPantalla(_ a: MandoPantalla, _ b: MandoPantalla) -> Bool {
-        func textos(_ p: MandoPantalla) -> Set<String> {
-            Set(p.textos.filter { $0.medioY > franja.lowerBound }.map { llano($0.texto) }.filter { !$0.isEmpty })
+    /// El sí se dio mirando una pantalla: al volver tiene que ser la misma. Alrededor del dedo (`y`), donde está lo que se envía
+    /// o se borra, tiene que decir exactamente lo mismo; en el resto puede haber cambiado algo. La hora no cuenta.
+    static func mismaPantalla(_ a: MandoPantalla, _ b: MandoPantalla, y: Double) -> Bool {
+        func textos(_ p: MandoPantalla, cerca: Double) -> Set<String> {
+            Set(p.textos.filter { $0.medioY > franja.lowerBound && abs($0.medioY - y) <= cerca }.map { llano($0.texto) }.filter { !$0.isEmpty })
         }
-        let uno = textos(a), dos = textos(b)
-        guard !uno.isEmpty, !dos.isEmpty else { return false }
+        let uno = textos(a, cerca: 1), dos = textos(b, cerca: 1)
+        guard !uno.isEmpty, !dos.isEmpty, textos(a, cerca: 0.12) == textos(b, cerca: 0.12) else { return false }
         return Double(uno.intersection(dos).count) / Double(uno.union(dos).count) >= 0.8
     }
 
