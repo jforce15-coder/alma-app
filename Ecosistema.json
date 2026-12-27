@@ -81,6 +81,24 @@
       ],
       "ventanilla_de_prueba": null,
       "compila_en": null
+    },
+    {
+      "nombre": "Pedazos",
+      "carpeta": "Pedazos",
+      "prefijo": "Pedazos",
+      "dentro_de_alma": false,
+      "_dentro_de_alma": "Es solo una herramienta para medir el modelo grande por pedazos en cada equipo (Juan, 27-dic-2026: «Sí, constrúyela»); no tiene pantalla dentro de Alma. Del Núcleo común, el tema y la roca.",
+      "app_aparte": "Pedazos",
+      "robot": ".github/workflows/pedazos.yml",
+      "nucleo": [
+        "Alma/TemaReglas.swift",
+        "Alma/Tema.swift",
+        "Alma/RocaTokens.swift",
+        "Alma/RocaPulso.swift",
+        "Alma/RocaAlma.swift"
+      ],
+      "ventanilla_de_prueba": null,
+      "compila_en": null
     }
   ],
   "_sin_carpeta_todavia": "Módulos de la Decisión 065 que todavía no tienen carpeta ni app aparte: Body Skills aún no existe; Cocina y Finanzas son páginas del Hub y serían Cáscaras. Moments ya tiene su carpeta (rebanada 1); sus vistas siguen dentro de Alma/ hasta su rebanada.",

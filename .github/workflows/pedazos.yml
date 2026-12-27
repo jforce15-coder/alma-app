@@ -1,0 +1,122 @@
+# Pedazos, la app aparte que mide el modelo grande por pedazos (Juan, 27-dic-2026: «Sí, constrúyela»; Pedazos/PedazosReglas.swift):
+# archiva, firma y sube SU versión a TestFlight. En TestFlight sirve para el iPhone, el iPad y la Mac con chip de Apple.
+#   · APAGADO hasta que exista su ficha en App Store Connect. La ficha la crea Juan a mano (el robot no puede): una app nueva
+#     de iOS con el identificador com.spacioam.pedazos y el nombre «Pedazos by Alma» (Hub, glosario: App aparte); bajo el
+#     ícono dice «Pedazos». Sin la ficha, Apple rechaza la subida.
+#     Se enciende con la variable del repo PEDAZOS_TESTFLIGHT = si (Settings → Secrets and variables → Actions → Variables).
+#     Mientras no esté, este robot no hace nada y no cuesta nada.
+#   · Solo corre si cambió lo suyo: su carpeta, lo que usa del Núcleo común, project.yml o este archivo (o a mano).
+#   · Va aparte de «TestFlight» (testflight.yml): Alma nunca espera ni falla por Pedazos. Compilarla sin firmar en cada PR sí
+#     es de testflight.yml («Probar Pedazos» y «Compilar Pedazos sin firmar»).
+#   · Solo TestFlight. Nunca envía a revisión de Apple, ni invita probadores de fuera, ni contesta lo legal: eso es de Juan.
+# Secretos: los mismos de testflight.yml (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8). La firma y el identificador los crea Apple
+# sola con esa llave (-allowProvisioningUpdates). El número de versión es el de las corridas de este robot.
+
+name: Pedazos
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Pedazos/**'
+      - 'Alma/TemaReglas.swift'
+      - 'Alma/Tema.swift'
+      - 'Alma/RocaTokens.swift'
+      - 'Alma/RocaPulso.swift'
+      - 'Alma/RocaAlma.swift'
+      - 'project.yml'
+      - 'ExportOptions.plist'
+      - '.github/workflows/pedazos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pedazos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  subir:
+    if: vars.PEDAZOS_TESTFLIGHT == 'si'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode más reciente de la Mac
+        run: |
+          X="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+          xcodebuild -version | grep -q '^Xcode 2[7-9]' || { echo "::error::Hace falta Xcode 27 o más nuevo (ITMS-90725)"; exit 1; }
+
+      - name: Generar el proyecto (XcodeGen)
+        run: |
+          bash .github/xcodegen.sh
+
+      - name: Llave de App Store Connect
+        env:
+          P8: ${{ secrets.ASC_KEY_P8 }}
+          KID: ${{ secrets.ASC_KEY_ID }}
+        run: |
+          if [ -z "$P8" ] || [ -z "$KID" ]; then echo "::error::Faltan los secretos ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_P8."; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s\n' "$P8" > "$RUNNER_TEMP/asc/AuthKey_$KID.p8"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/asc/AuthKey_$KID.p8" >> "$GITHUB_ENV"
+
+      - name: Archivar y subir Pedazos a TestFlight
+        env:
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          AUTH="-allowProvisioningUpdates -authenticationKeyPath $ASC_KEY_PATH -authenticationKeyID $KID -authenticationKeyIssuerID $ISS"
+          # Como Alma: se archiva sin firmar y la exportación firma para distribución con el certificado que Apple guarda en la nube.
+          xcodebuild -project Alma.xcodeproj -scheme Pedazos -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/Pedazos.xcarchive archive \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO | tail -40
+          APP=build/Pedazos.xcarchive/Products/Applications/Pedazos.app
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")" = "com.spacioam.pedazos" ] \
+            || { echo "::error::El archivo no es Pedazos (com.spacioam.pedazos)."; exit 1; }
+          # Sin permisos de Apple: una firma provisional y la exportación la firma para distribución.
+          codesign --force --sign - "$APP"
+          if ! xcodebuild -exportArchive -archivePath build/Pedazos.xcarchive -exportOptionsPlist ExportOptions.plist \
+              -exportPath build/export-pedazos $AUTH > export-pedazos.log 2>&1; then
+            tail -60 export-pedazos.log
+            MOTIVO="$(grep -E 'error:|Error Domain|No profiles|rovisioning|App ID|No suitable application records|bundle identifier' export-pedazos.log | sort -u | head -6 | tr '\n' ' ')"
+            echo "::error::Pedazos no se pudo subir a TestFlight. Motivo de Apple: $MOTIVO Si dice que no hay una app con ese identificador, falta su ficha en App Store Connect (com.spacioam.pedazos)."
+            echo "Pedazos: NO subió. Motivo de Apple: $MOTIVO" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          tail -60 export-pedazos.log
+          echo "Pedazos 1.0 (${{ github.run_number }}) enviada a TestFlight. Apple la procesa en 5–15 min (el paso «Apple la procesa» espera el resultado)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar los símbolos (dSYM)
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsym-pedazos-${{ github.run_number }}
+          path: build/Pedazos.xcarchive/dSYMs
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Borrar la llave
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"
+
+  # Apple revisa la versión DESPUÉS de subirla: aquí se espera su resultado (en Linux, que una Mac esperando sale cara).
+  procesado:
+    needs: subir
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apple la procesa (VALID o INVALID)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_BUNDLE: com.spacioam.pedazos
+        run: |
+          pip install --quiet pyjwt cryptography
+          python3 .github/estado-testflight.py --esperar ${{ github.run_number }}

@@ -28,4 +28,8 @@ Cada módulo vive dentro de Alma y también es una app aparte (Hub: Decisión 06
 - Cada PR la compila sin firmar (`testflight.yml`: «Probar Jam Studio» y «Compilar Jam Studio sin firmar»).
 - Sube a TestFlight con su propio robot (`.github/workflows/jam-studio.yml`), **apagado** hasta que exista su ficha en App Store Connect: se enciende con la variable del repo `JAM_STUDIO_TESTFLIGHT` = `si`. Alma nunca espera ni falla por Jam Studio.
 
+**Pedazos** mide el **modelo por pedazos**: un modelo grande que no cabe en la memoria se parte en capas; las que caben se quedan en la memoria y las demás se leen del disco cada vez que escribe una palabra. La app mide en el iPhone, el iPad y la computadora (app de iPad en una Mac con chip de Apple) qué tan rápido lee el disco, cuánta memoria deja y cuánto aguanta antes de calentarse, con un modelo de prueba de números inventados que se borra al terminar, y dice cuántas palabras por segundo daría un modelo de verdad.
+- Target `Pedazos`, identificador `com.spacioam.pedazos`; en la App Store, «Pedazos by Alma». Reglas: `Pedazos/PedazosReglas.swift`, con su prueba en `Pruebas/Pedazos`; el que mide: `Pedazos/PedazosMotor.swift`. Sin red, sin llaves y sin permisos de iOS.
+- Cada PR la compila sin firmar («Probar Pedazos» y «Compilar Pedazos sin firmar»). Su robot (`.github/workflows/pedazos.yml`) está **apagado** hasta que exista su ficha en App Store Connect: se enciende con la variable `PEDAZOS_TESTFLIGHT` = `si`.
+
 El proyecto de Xcode se genera con [XcodeGen](https://github.com/yonaskolb/XcodeGen) desde `project.yml`. Los robots lo bajan ya compilado y con su suma de comprobación (`.github/xcodegen.sh`).
