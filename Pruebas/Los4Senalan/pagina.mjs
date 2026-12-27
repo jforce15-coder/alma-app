@@ -60,6 +60,19 @@ await pag.setContent('<input type=password value="secreto-1"><input required ari
 const crudo = await pag.evaluate(SONDEO), o = JSON.parse(crudo);
 revisa(!/secreto|etiqueta|texto/.test(crudo) && Object.keys(o).sort().join() === 'a,t' && o.a.every(x => Object.keys(x).sort().join() === 'h,k,s,w,x,y'), 'solo tipo, detalle y recuadro');
 
+// el Revisor solo (con la pausa de privacidad): únicamente dónde está el campo, sin leer ni tocar nada de él
+const CLAVE = SONDEO.replace('SOLO=false', 'SOLO=true');
+await pag.setContent('<input type=search><input required name=n><input type=password id=p value="secreto-1"><input autocomplete=one-time-code><button id=b>Continuar</button>');
+const antes = await pag.evaluate(() => { document.getElementById('p').focus(); window.leyo = 0;
+  for (const c of [HTMLInputElement, HTMLButtonElement]) { const d = Object.getOwnPropertyDescriptor(c.prototype, 'value'); Object.defineProperty(c.prototype, 'value', { ...d, get() { window.leyo++; return d.get.call(this); } }); }
+  window.eventos = 0; for (const t of ['focus', 'blur', 'input', 'change', 'click']) document.addEventListener(t, () => window.eventos++, true);
+  return document.activeElement.id; });
+const solo = await pag.evaluate(CLAVE), q = JSON.parse(solo);
+const luego = await pag.evaluate(() => ({ leyo: window.leyo, eventos: window.eventos, foco: document.activeElement.id }));
+revisa(CLAVE !== SONDEO && q.a.map(x => x.k + ':' + x.s).join(' ') === 'clave:clave clave:codigo', 'el Revisor solo: ni la búsqueda, ni lo que falta, ni el botón');
+revisa(!solo.includes('secreto') && luego.leyo === 0, 'no lee lo escrito en ningún campo');
+revisa(luego.eventos === 0 && luego.foco === antes && antes === 'p', 'no toca el campo ni mueve el cursor');
+
 await nav.close();
 console.log(fallos ? `\n${fallos} fallo(s).` : '\nTodo bien.');
 process.exit(fallos ? 1 : 0);

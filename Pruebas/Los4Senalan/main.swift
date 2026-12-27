@@ -131,13 +131,36 @@ revisa(!S.filaVisible(navega: true, enInicio: false, propia: false, frase: false
 
 revisa(!S.filaVisible(navega: true, enInicio: false, propia: false, frase: false, panel: false, video: false, pasos: false, pregunta: false, privada: true), "con la pausa de privacidad, no (habla «Te toca a ti»)")
 
+// 8b · con la pausa de privacidad: la fila se esconde y solo el Revisor sale, a marcar ese campo
+func quien(_ privada: String?, frase: Bool = false, panel: Bool = false, video: Bool = false, pasos: Bool = false, pregunta: Bool = false, inicio: Bool = false, propia: Bool = false, navega: Bool = true) -> S.Presencia {
+    S.presencia(navega: navega, enInicio: inicio, propia: propia, frase: frase, panel: panel, video: video, pasos: pasos, pregunta: pregunta, privada: privada)
+}
+revisa(quien(nil) == .fila, "sin pausa: los 4 en su fila")
+for k in ["clave", "codigo", "tarjeta"] { revisa(quien(k) == .solo(k), "con «\(k)»: solo el Revisor, sin esperar el «Listo»") }
+revisa(["captcha", "llave", "otra", ""].allSatisfy { quien($0) == .nadie }, "con un captcha, una llave u otra cosa: nadie")
+for p in [nil, "clave", "codigo", "tarjeta"] as [String?] {
+    revisa([quien(p, frase: true), quien(p, panel: true), quien(p, video: true), quien(p, pasos: true), quien(p, pregunta: true), quien(p, inicio: true), quien(p, propia: true), quien(p, navega: false)].allSatisfy { $0 == .nadie }, "escondida por la frase, el panel, un video, los Pasos, la Pregunta o la pantalla: nadie (\(p ?? "sin pausa"))")
+}
+revisa(S.delMotivo(m, "clave", ya: []) == [m[1]] && S.delMotivo(m, "codigo", ya: []) == [m[3]], "marca el campo de ese motivo y ninguno más")
+revisa(S.delMotivo(m, "tarjeta", ya: []).isEmpty && S.delMotivo([m[0], m[2]], "clave", ya: []).isEmpty, "si ese campo no está, no sale")
+revisa(S.delMotivo(m, "clave", ya: ["clave"]).isEmpty && S.delMotivo(m, "codigo", ya: ["clave"]) == [m[3]], "una sola vez por motivo en la página")
+revisa(S.Ayuda.allCases.allSatisfy { a in [true, false].allSatisfy { !S.seDice(S.Marca(ayuda: a, detalle: "clave", x: 0, y: 0, w: 9, h: 9), .solo("clave"), pedido: $0) } }, "con «Te toca a ti» no se dice nada por VoiceOver")
+revisa(S.seDice(m[0], .fila, pedido: false) && S.seDice(m[1], .fila, pedido: true) && !S.seDice(m[1], .fila, pedido: false), "sin el aviso, la frase se dice; la de la contraseña, si tocaron la fila")
+let bajo = S.bajoAviso(visible, abajo: 140)!
+revisa(bajo.minY == 156 && bajo.maxY == visible.maxY && bajo.width == visible.width, "lo que marca queda debajo del aviso")
+revisa(!S.seVe(CGRect(x: 10, y: 110, width: 250, height: 40), en: bajo), "un campo tapado por el aviso no se marca")
+let pegado = CGRect(x: 10, y: 150, width: 250, height: 40), suRec = S.recuadro(pegado, en: bajo)
+revisa(suRec.minY >= 156 && S.frasePunto(suRec, ancho: 300, alto: 43, en: bajo).y - 21.5 >= 156, "ni el recuadro ni la frase tocan el aviso")
+revisa(S.bajoAviso(visible, abajo: 0) == nil && S.bajoAviso(visible, abajo: .nan) == nil && S.bajoAviso(visible, abajo: 5000) == nil, "sin saber dónde termina el aviso, o sin lugar debajo, nada")
+revisa(S.sondeoClave != S.sondeo && S.sondeoClave.contains("SOLO=true") && !S.sondeoClave.contains("SOLO=false"), "el Revisor solo mira la página con su propio sondeo")
+
 // 9 · el sondeo no saca nada de lo escrito: solo tipo, detalle y recuadro
 let sale = S.sondeo.components(separatedBy: "out.push(").dropFirst().map { $0.prefix(while: { $0 != ")" }) }
 revisa(sale.count == 1 && sale[0].contains("{k:k,s:sub||'',x:r.left+scrollX,y:r.top+scrollY,w:r.width,h:r.height}"), "lo único que devuelve es tipo, detalle y recuadro")
 revisa(!S.sondeo.contains("postMessage") && !S.sondeo.contains("fetch(") && !S.sondeo.contains("XMLHttpRequest"), "el sondeo no manda nada a ningún lado")
 revisa(!S.sondeo.contains(".value,") && !S.sondeo.contains("value:"), "nunca devuelve lo escrito en un campo")
 
-revisa(S.sondeo.contains("return JSON.stringify({a:out.slice(0,16),t:conTarjeta});"), "y si hay un campo de tarjeta (sí o no)")
+revisa(S.sondeo.components(separatedBy: "return ").filter { $0.hasPrefix("JSON.stringify(") }.allSatisfy { $0.hasPrefix("JSON.stringify({a:out.slice(0,16),t:conTarjeta});") }, "y si hay un campo de tarjeta (sí o no)")
 revisa(!["enviar", "confirmar", "aceptar", "confirm", "submit"].contains { S.sondeo.contains("|" + $0 + "|") || S.sondeo.contains("|" + $0 + ")") }, "enviar, confirmar y aceptar no son «seguir»")
 
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallo(s).")

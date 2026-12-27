@@ -70,6 +70,8 @@ enum Los4SenalanReglas {
         /// Lo más lejos y lo más grande que puede estar una cosa (puntos CSS): lo demás no es de una página de verdad.
         static let lejos = 1_000_000.0
         static let grande = 20_000.0
+        /// El aire entre el aviso «Te toca a ti» y lo que marca el Revisor (cabe su círculo).
+        static let bajoAviso = 16.0
     }
 
     /// El sitio de verdad, puesto por la app («ejemplo.com»; MundoReglas.raiz). Vacío si no hay un dominio claro (un aparato de
@@ -187,10 +189,46 @@ enum Los4SenalanReglas {
     /// ¿Se ve la fila de Los 4 en el navegador? Nunca encima del texto de la isla (o Los 4 o el texto, Decisión 142 del Hub),
     /// del panel o del cuadro de abajo, de un video a pantalla completa, de los Pasos del pedido (ahí ya están trabajando),
     /// de una pantalla propia de Spacio AM o el inicio (esas pintan su propia isla) ni con la pausa de privacidad (ahí habla
-    /// el aviso «Te toca a ti»; al tocar «Listo» vuelven). Con la fila escondida nadie sale ni se dice nada.
+    /// el aviso «Te toca a ti»; al tocar «Listo» vuelven). Quién sale con la fila escondida: `presencia`.
     static func filaVisible(navega: Bool, enInicio: Bool, propia: Bool, frase: Bool, panel: Bool, video: Bool, pasos: Bool, pregunta: Bool, privada: Bool) -> Bool {
         navega && !enInicio && !propia && !frase && !panel && !video && !pasos && !pregunta && !privada
     }
+
+    /// Quién puede salir ahora: `fila`, los 4 en su fila; `solo`, la fila escondida y únicamente el Revisor, a marcar el campo de
+    /// ese motivo; `nadie`, ninguno.
+    enum Presencia: Equatable { case nadie, fila, solo(String) }
+
+    /// Con la pausa de privacidad por una contraseña, un código o una tarjeta, el Revisor sale a marcar ese campo sin esperar el
+    /// «Listo» (Juan, 24-dic-2026: «Deben marcar el recuadro… de cuando se desea una contraseña»). Con un captcha o una llave,
+    /// nadie. Si la fila se esconde por otra cosa (la frase, el panel, un video, los Pasos, la Pregunta), tampoco sale nadie.
+    static func presencia(navega: Bool, enInicio: Bool, propia: Bool, frase: Bool, panel: Bool, video: Bool, pasos: Bool, pregunta: Bool,
+                          privada: String?) -> Presencia {
+        let ve = { (p: Bool) in filaVisible(navega: navega, enInicio: enInicio, propia: propia, frase: frase, panel: panel, video: video,
+                                            pasos: pasos, pregunta: pregunta, privada: p) }
+        guard let motivo = privada else { return ve(false) ? .fila : .nadie }
+        return ve(false) && ["clave", "codigo", "tarjeta"].contains(motivo) ? .solo(motivo) : .nadie
+    }
+
+    /// Lo que marca el Revisor solo: el primer campo de ese motivo, una vez en la página (`ya`: los motivos que ya marcó).
+    static func delMotivo(_ m: [Marca], _ motivo: String, ya: Set<String>) -> [Marca] {
+        guard !ya.contains(motivo), let x = m.first(where: { $0.ayuda == .clave && $0.detalle == motivo }) else { return [] }
+        return [x]
+    }
+
+    /// ¿Se dice la frase por VoiceOver? Nunca con el aviso «Te toca a ti» (ya habla él); una contraseña, solo si tocaron la fila.
+    static func seDice(_ m: Marca, _ p: Presencia, pedido: Bool) -> Bool { p == .fila && (pedido || m.ayuda != .clave) }
+
+    /// Lo visible debajo del aviso «Te toca a ti» (`abajo`: su orilla de abajo): nada se marca ni se escribe encima de él.
+    /// Sin saber dónde termina el aviso, nada (nil).
+    static func bajoAviso(_ visible: CGRect, abajo: Double) -> CGRect? {
+        guard abajo.isFinite, abajo > 0 else { return nil }
+        let y = max(Double(visible.minY), abajo + Num.bajoAviso)
+        guard Double(visible.maxY) - y >= Num.minimo else { return nil }
+        return CGRect(x: Double(visible.minX), y: y, width: Double(visible.width), height: Double(visible.maxY) - y)
+    }
+
+    /// El sondeo para el Revisor solo: únicamente dónde está el campo; ni los otros campos ni los botones se miran.
+    static let sondeoClave = sondeo.replacingOccurrences(of: "SOLO=false", with: "SOLO=true")
 
     /// El sondeo: corre en la página y devuelve solo tipo y recuadro de lo que de verdad se ve (nunca valores ni textos), y si
     /// hay un campo de tarjeta. Qué es una contraseña, un código o una tarjeta lo dicen las mismas reglas del detector de
@@ -198,7 +236,7 @@ enum Los4SenalanReglas {
     /// Probado en un navegador de verdad: Pruebas/Los4Senalan/pagina.mjs.
     static let sondeo = #"""
     (function(){try{
-      var vw=innerWidth,vh=innerHeight,out=[],conTarjeta=false;
+      var vw=innerWidth,vh=innerHeight,out=[],conTarjeta=false,SOLO=false;
       var CODIGO = /(one.?time|\botp\b|2fa|mfa|verification.?code|verify.?code|c[oó]digo de verificaci[oó]n|c[oó]digo de acceso|c[oó]digo enviado|c[oó]digo sms|sms.?code|security.?code|totp|passcode|authenticator)/i;
       var TARJETA = /(card.?number|cardnumber|cc-?num|cc-?csc|cc-?exp|\bcvv\b|\bcvc\b|\bcsc\b|n[uú]mero de (la )?tarjeta|c[oó]digo de seguridad|fecha de vencimiento)/i;
       var PAGO_SRC = /(js\.stripe\.com|stripe\.network|braintreegateway|adyen|checkoutshopper|secure\.checkout|paypal\.com\/.*(card|checkout)|mercadopago|recurly|chargify)/i;
@@ -229,10 +267,11 @@ enum Los4SenalanReglas {
       var ins=[].slice.call(document.querySelectorAll('input,textarea,select')).slice(0,300);
       ins.forEach(function(e){var t=(e.type||'text').toLowerCase(),c=tipo(e);if(c==='tarjeta')conTarjeta=true;
         if(t==='hidden'||e.disabled||e.readOnly)return;
-        if(c)add('clave',e,c);
+        if(c)add('clave',e,c);else if(SOLO)return;
         else if((e.required||e.getAttribute('aria-required')==='true')&&!e.value&&['checkbox','radio','submit','button'].indexOf(t)<0)add('falta',e);
         else if(t==='search'||e.closest('[role=search]')||/(^|\s)(q|query|search|buscar)(\s|$)/.test(attr(e)))add('busca',e);});
       [].forEach.call(document.querySelectorAll('iframe'),function(f){if(PAGO_SRC.test(f.getAttribute('src')||'')&&f.getBoundingClientRect().width>=6)conTarjeta=true;});
+      if(SOLO)return JSON.stringify({a:out.slice(0,16),t:conTarjeta});
       var B=/^(continuar|siguiente|seguir|entrar|iniciar sesi[oó]n|acceder|ingresar|next|continue|sign in|log ?in)\b/i;
       var bs=[].slice.call(document.querySelectorAll('button,input[type=submit],[role=button],a.button,a.btn')).slice(0,200);
       for(var i=0;i<bs.length;i++){var b=bs[i];if(b.disabled)continue;var tx=(b.innerText||b.value||b.getAttribute('aria-label')||'').trim();

@@ -23,27 +23,31 @@ final class Los4Senalan: ObservableObject {
     /// Lo ya señalado en esta página, y cuántos salieron solos (como mucho R.Num.tope).
     private var vistas = Set<String>()
     private var solos = 0
-    /// La fila se ve (Los4SenalanReglas.filaVisible). Escondida, nadie sale y no se dice nada.
-    private var visible = false
+    /// Los motivos de privacidad que el Revisor ya marcó solo en esta página (uno, una vez).
+    private var marcados = Set<String>()
+    /// Quién puede salir ahora (Los4SenalanReglas.presencia).
+    private var presencia = R.Presencia.nadie
+    /// Dónde termina el aviso «Te toca a ti» en la pantalla (0: no está): el Revisor marca siempre debajo de él.
+    @Published var avisoAbajo: CGFloat = 0
     private var reloj: DispatchWorkItem?
 
     var activo: Bool { turno != nil || vuelta != nil }
 
     /// La página terminó de cargar: después de un respiro, salen los que tienen algo que señalar (como mucho R.Num.tope).
     func llego(_ nav: Navegador) {
-        vistas = []; solos = 0
+        vistas = []; marcados = []; solos = 0
         empieza(nav)
     }
 
-    /// La fila apareció o se escondió (ContentView.filaLos4): escondida, todos callan; al volver, siguen con lo que falta.
-    func fila(_ seVe: Bool, _ nav: Navegador) {
-        visible = seVe
-        if seVe && !nav.cargando { empieza(nav) } else { calla() }
+    /// Cambió quién puede salir (ContentView.presenciaLos4): todos callan y empieza lo que toca ahora.
+    func cambia(_ p: R.Presencia, _ nav: Navegador) {
+        presencia = p
+        if p != .nadie && !nav.cargando { empieza(nav) } else { calla() }
     }
 
     private func empieza(_ nav: Navegador) {
         calla()
-        guard visible, !nav.enInicio, !nav.esSpacio, !nav.pantallaPropia else { return }
+        guard presencia != .nadie, !nav.enInicio, !nav.esSpacio, !nav.pantallaPropia else { return }
         web = nav.web
         luego(R.Num.respiro) { [weak self] in self?.mirar(pedido: false) }
     }
@@ -51,7 +55,7 @@ final class Los4Senalan: ObservableObject {
     /// Tocaron la fila: vuelven a señalar todo lo de esta página, aunque ya lo hayan señalado.
     func pedir(_ nav: Navegador) {
         calla()
-        guard visible, !nav.enInicio, !nav.esSpacio, !nav.pantallaPropia else { return }
+        guard presencia == .fila, !nav.enInicio, !nav.esSpacio, !nav.pantallaPropia else { return }
         web = nav.web
         mirar(pedido: true)
     }
@@ -68,11 +72,11 @@ final class Los4Senalan: ObservableObject {
     /// Mira la página ahora y entrega lo que se puede señalar en ella, con su sitio de verdad. Si algo cambió mientras
     /// contestaba (la página, la fila, la dirección), no entrega nada.
     private func leer(_ fin: @escaping (_ marcas: [R.Marca], _ sitio: String) -> Void) {
-        guard visible, let w = web, !w.isLoading, let u = w.url else { return }
-        let esta = visita
-        w.evaluateJavaScript(R.sondeo, in: nil, in: .defaultClient) { [weak self, weak w] r in
+        guard presencia != .nadie, let w = web, !w.isLoading, let u = w.url else { return }
+        let esta = visita, js = presencia == .fila ? R.sondeo : R.sondeoClave
+        w.evaluateJavaScript(js, in: nil, in: .defaultClient) { [weak self, weak w] r in
             DispatchQueue.main.async {
-                guard let self, let w, self.visible, self.web === w, self.visita == esta, !w.isLoading, w.url == u,
+                guard let self, let w, self.presencia != .nadie, self.web === w, self.visita == esta, !w.isLoading, w.url == u,
                       case .success(let v) = r else { return }
                 let j = v as? String, sitio = R.sitio(u.host)
                 fin(R.seguras(R.marcas(j), segura: u.scheme?.lowercased() == "https", sitio: sitio,
@@ -84,23 +88,25 @@ final class Los4Senalan: ObservableObject {
     private func mirar(pedido: Bool) {
         leer { [weak self] m, _ in
             guard let self else { return }
-            self.cola = R.turno(m, vistas: self.vistas, pedido: pedido, ya: self.solos)
+            if case .solo(let motivo) = self.presencia { self.cola = R.delMotivo(m, motivo, ya: self.marcados) }
+            else { self.cola = R.turno(m, vistas: self.vistas, pedido: pedido, ya: self.solos) }
             self.siguiente(pedido: pedido)
         }
     }
 
     /// Sale el que sigue. Justo antes se vuelve a mirar la página: si la cosa ya no está, se omite.
     private func siguiente(pedido: Bool) {
-        guard visible, !cola.isEmpty else { return }
+        guard presencia != .nadie, !cola.isEmpty else { return }
         let espera = cola.removeFirst()
         leer { [weak self] ahora, sitio in
             guard let self else { return }
             guard let m = R.sigueAhi(espera, en: ahora) else { self.siguiente(pedido: pedido); return }
             self.vistas.insert(m.llave)
+            if case .solo(let motivo) = self.presencia { self.marcados.insert(motivo) }
             if !pedido { self.solos += 1 }
             self.turno = Turno(marca: m, desde: Date(), sitio: sitio)
-            // Con VoiceOver, la frase se dice (el dibujo no se lee).
-            if UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification: .announcement, argument: R.frase(m, sitio: sitio)) }
+            // Con VoiceOver, la frase se dice (el dibujo no se lee), menos encima del aviso «Te toca a ti».
+            if R.seDice(m, self.presencia, pedido: pedido), UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification: .announcement, argument: R.frase(m, sitio: sitio)) }
             self.luego(LosCuatroIslaReglas.total(LosCuatroIslaReglas.Num.sale) + R.Num.queda) { [weak self] in self?.volver(pedido: pedido) }
         }
     }
@@ -123,7 +129,21 @@ final class Los4Senalan: ObservableObject {
     }
 }
 
-/// La capa encima de la página: la fila de Los 4 debajo de la isla, el que sale, su recuadro y su frase.
+/// Dónde termina el aviso «Te toca a ti»: lo mide el aviso mismo, para que el Revisor nunca marque encima de él.
+struct MideAvisoTeToca: ViewModifier {
+    func body(content: Content) -> some View {
+        content.background(GeometryReader { g in
+            let y = g.frame(in: .global).maxY
+            Color.clear
+                .onAppear { Los4Senalan.shared.avisoAbajo = y }
+                .onChange(of: y) { _, n in Los4Senalan.shared.avisoAbajo = n }
+                .onDisappear { Los4Senalan.shared.avisoAbajo = 0 }
+        })
+    }
+}
+
+/// La capa encima de la página: la fila de Los 4 debajo de la isla, el que sale, su recuadro y su frase. Con `solo` (la pausa
+/// de privacidad) no hay fila ni zona de toque: únicamente el Revisor, su recuadro y su frase, y ningún toque se queda aquí.
 struct Los4SenalanCapa: View {
     @ObservedObject private var los4 = Los4Senalan.shared
     @Environment(\.accessibilityReduceMotion) private var sinMovimiento
@@ -131,6 +151,7 @@ struct Los4SenalanCapa: View {
     let ap: AlmaEnIslaReglas.Aparato
     /// Lo que ocupa abajo la barra del navegador (la cosa debajo de ella no se señala).
     let abajo: CGFloat
+    let solo: Bool
     let alTocar: () -> Void
 
     private typealias R = Los4SenalanReglas
@@ -148,18 +169,22 @@ struct Los4SenalanCapa: View {
                 }
                 .allowsHitTesting(false)
                 // Tocar la fila: vuelven a señalar lo de esta página.
-                let c = filaCentro
-                Color.clear.contentShape(Rectangle())
-                    .frame(width: 72, height: 44)
-                    .position(x: c.x, y: c.y)
-                    .onTapGesture { alTocar() }
-                    .accessibilityElement()
-                    .accessibilityLabel("Los 4 te ayudan")
-                    .accessibilityHint("Te señalan lo importante de esta página")
-                    .accessibilityAddTraits(.isButton)
+                if !solo {
+                    let c = filaCentro
+                    Color.clear.contentShape(Rectangle())
+                        .frame(width: 72, height: 44)
+                        .position(x: c.x, y: c.y)
+                        .onTapGesture { alTocar() }
+                        .accessibilityElement()
+                        .accessibilityLabel("Los 4 te ayudan")
+                        .accessibilityHint("Te señalan lo importante de esta página")
+                        .accessibilityAddTraits(.isButton)
+                }
             }
         }
         .ignoresSafeArea()
+        .allowsHitTesting(!solo)
+        .accessibilityHidden(solo)
     }
 
     private var lugar: I.Lugar { .isla(ap) }
@@ -175,7 +200,11 @@ struct Los4SenalanCapa: View {
         let enVista = R.enVista(m, zoom: Double(sv.zoomScale), corrido: sv.contentOffset)
         let enVentana = w.convert(enVista, to: nil).offsetBy(dx: -origen.x, dy: -origen.y)
         let pagina = w.convert(w.bounds, to: nil).offsetBy(dx: -origen.x, dy: -origen.y)
-        let visible = pagina.intersection(CGRect(x: 0, y: ap.arriba, width: tam.width, height: max(0, tam.height - ap.arriba - abajo)))
+        var visible = pagina.intersection(CGRect(x: 0, y: ap.arriba, width: tam.width, height: max(0, tam.height - ap.arriba - abajo)))
+        if solo, !visible.isNull {
+            guard let v = R.bajoAviso(visible, abajo: Double(los4.avisoAbajo - origen.y)) else { return nil }
+            visible = v
+        }
         guard !visible.isNull, R.seVe(enVentana, en: visible) else { return nil }
         return (m, R.recuadro(enVentana, en: visible), visible)
     }
@@ -190,11 +219,12 @@ struct Los4SenalanCapa: View {
         let t = ahora.timeIntervalSinceReferenceDate
         let afuera = los4.turno?.marca.ayuda.quien ?? los4.vuelta?.marca.ayuda.quien
         // la fila: los que no salieron, juntos y en reposo
-        for i in 0 ..< I.cuantos where i != afuera {
+        if !solo { for i in 0 ..< I.cuantos where i != afuera {
             let p = I.casa(i, lugar, lado: .debajo)
             LosCuatroIsla.punto(&gc, i, en: CGPoint(x: p.x, y: p.y), escala: I.Num.reposo, t: t, quieto: sinMovimiento)
-        }
-        guard let i = afuera else { return }
+        } }
+        // el Revisor solo: si el campo no se ve, o ya volvió, no se pinta nada
+        guard let i = afuera, !solo || marcado != nil else { return }
         if let ta = tAfuera(ahora) {
             guard let mk = marcado else {   // la cosa salió de la pantalla: espera en la fila
                 let p = I.casa(i, lugar, lado: .debajo)
@@ -207,6 +237,7 @@ struct Los4SenalanCapa: View {
             LosCuatroIsla.punto(&gc, i, pose, t: t, quieto: sinMovimiento)
         } else if let v = los4.vuelta {
             let tv = sinMovimiento ? 99 : ahora.timeIntervalSince(v.desde)
+            if solo && tv >= I.total(I.Num.vuelve) { return }
             let desde = marcado.map { R.puesto($0.r) } ?? I.casa(i, lugar, lado: .debajo)
             if let mk = marcado { recuadro(&gc, mk.r, i, max(0, 1 - tv / 0.25)) }
             LosCuatroIsla.punto(&gc, i, I.volver(i, lugar, desde: desde, t: tv, suave: sinMovimiento, lado: .debajo), t: t, quieto: sinMovimiento)
