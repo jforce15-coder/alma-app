@@ -67,6 +67,8 @@ enum EntrarReglas {
         let falta = trasCargar - ahora.timeIntervalSince(desde)
         return falta > 0 ? min(falta, trasCargar) : nil
     }
+    /// Tras la espera el paso corre solo si la pestaña sigue prestada y el préstamo es el de su mismo pedido.
+    static func siguePrestada(_ prestada: Bool, prestamo: String?, pedido: String?) -> Bool { prestada && pedido != nil && prestamo == pedido }
     /// Pide algo privado y nadie la abrió: el agente espera esto antes de poder irse a otra página.
     static let topeSinAbrir: TimeInterval = 120
     /// Cada cuánto se le recuerda al Hub que Juan la tiene. Se mira en cada latido (20 s como mucho): sale siempre antes de 60 s.
