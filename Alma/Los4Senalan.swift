@@ -1,0 +1,216 @@
+import SwiftUI
+import WebKit
+
+/// Los 4 te ayudan mientras navegas: la fila de Los 4 debajo de la isla y el que sale a señalar (A · Salen a señalar).
+/// Las decisiones están en Los4SenalanReglas; dónde viven y cómo vuelan, en LosCuatroIslaReglas (casa .debajo, salir,
+/// volver); se pintan con LosCuatroIsla.punto (Hub Decisión 061 y 062). Un solo reloj (el TimelineView de la capa), que se
+/// apaga cuando nadie está afuera.
+final class Los4Senalan: ObservableObject {
+    static let shared = Los4Senalan()
+    typealias R = Los4SenalanReglas
+
+    /// El que está afuera: qué señala y desde cuándo salió.
+    struct Turno: Equatable { var marca: R.Marca; var desde: Date }
+    /// El que vuelve a la fila: de qué cosa y desde cuándo.
+    struct Vuelta: Equatable { var marca: R.Marca; var desde: Date }
+
+    @Published private(set) var turno: Turno?
+    @Published private(set) var vuelta: Vuelta?
+    private(set) weak var web: WKWebView?
+    private var cola: [R.Marca] = []
+    /// Cuenta las páginas: lo que llega de una página anterior no sale (no se guarda la dirección: nada que limpiar).
+    private var visita = 0
+    /// Lo ya señalado en esta página.
+    private var vistas = Set<String>()
+    private var reloj: DispatchWorkItem?
+
+    var activo: Bool { turno != nil || vuelta != nil }
+
+    /// La página terminó de cargar: después de un respiro, salen los que tienen algo que señalar (como mucho R.Num.tope).
+    func llego(_ nav: Navegador) {
+        calla()
+        guard !nav.enInicio, !nav.esSpacio, !nav.pantallaPropia else { return }
+        web = nav.web; visita += 1; vistas = []
+        luego(R.Num.respiro) { [weak self] in self?.mirar(pedido: false) }
+    }
+
+    /// Tocaron la fila: vuelven a señalar todo lo de esta página, aunque ya lo hayan señalado.
+    func pedir(_ nav: Navegador) {
+        calla()
+        guard !nav.enInicio, !nav.esSpacio, !nav.pantallaPropia else { return }
+        if web !== nav.web { web = nav.web; visita += 1; vistas = [] }
+        mirar(pedido: true)
+    }
+
+    /// Se cambió de página o de pestaña: todos a la fila, sin vuelo.
+    func calla() {
+        reloj?.cancel(); reloj = nil; cola = []
+        if turno != nil { turno = nil }
+        if vuelta != nil { vuelta = nil }
+    }
+
+    private func mirar(pedido: Bool) {
+        guard let w = web else { return }
+        let esta = visita
+        w.evaluateJavaScript(R.sondeo, in: nil, in: .defaultClient) { [weak self, weak w] r in
+            DispatchQueue.main.async {
+                guard let self, let w, self.web === w, self.visita == esta, case .success(let v) = r else { return }
+                self.cola = R.turno(R.marcas(v as? String), vistas: self.vistas, pedido: pedido)
+                self.siguiente()
+            }
+        }
+    }
+
+    private func siguiente() {
+        guard !cola.isEmpty else { return }
+        let m = cola.removeFirst()
+        vistas.insert(m.llave)
+        vuelta = nil
+        turno = Turno(marca: m, desde: Date())
+        // Con VoiceOver, la frase se dice (el dibujo no se lee).
+        if UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification: .announcement, argument: R.frase(m)) }
+        luego(LosCuatroIslaReglas.total(LosCuatroIslaReglas.Num.sale) + R.Num.queda) { [weak self] in self?.volver() }
+    }
+
+    private func volver() {
+        guard let t = turno else { return }
+        turno = nil
+        vuelta = Vuelta(marca: t.marca, desde: Date())
+        luego(LosCuatroIslaReglas.total(LosCuatroIslaReglas.Num.vuelve) + R.Num.entre) { [weak self] in
+            guard let self else { return }
+            self.vuelta = nil
+            self.siguiente()
+        }
+    }
+
+    private func luego(_ s: TimeInterval, _ hacer: @escaping () -> Void) {
+        let w = DispatchWorkItem(block: hacer)
+        reloj = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w)
+    }
+}
+
+/// La capa encima de la página: la fila de Los 4 debajo de la isla, el que sale, su recuadro y su frase.
+struct Los4SenalanCapa: View {
+    @ObservedObject private var los4 = Los4Senalan.shared
+    @Environment(\.accessibilityReduceMotion) private var sinMovimiento
+    /// Dónde viven (la isla del navegador: AlmaEnIslaReglas.siempre).
+    let ap: AlmaEnIslaReglas.Aparato
+    /// Lo que ocupa abajo la barra del navegador (la cosa debajo de ella no se señala).
+    let abajo: CGFloat
+    let alTocar: () -> Void
+
+    private typealias R = Los4SenalanReglas
+    private typealias I = LosCuatroIslaReglas
+
+    var body: some View {
+        GeometryReader { g in
+            let origen = g.frame(in: .global).origin
+            ZStack(alignment: .topLeading) {
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !los4.activo)) { ctx in
+                    let ahora = ctx.date
+                    let marcado = marco(origen, g.size)
+                    Canvas { gc, _ in dibujar(&gc, ahora, marcado) }
+                        .overlay(alignment: .topLeading) { etiqueta(ahora, marcado) }
+                }
+                .allowsHitTesting(false)
+                // Tocar la fila: vuelven a señalar lo de esta página.
+                let c = filaCentro
+                Color.clear.contentShape(Rectangle())
+                    .frame(width: 72, height: 44)
+                    .position(x: c.x, y: c.y)
+                    .onTapGesture { alTocar() }
+                    .accessibilityElement()
+                    .accessibilityLabel("Los 4 te ayudan")
+                    .accessibilityHint("Te señalan lo importante de esta página")
+                    .accessibilityAddTraits(.isButton)
+            }
+        }
+        .ignoresSafeArea()
+    }
+
+    private var lugar: I.Lugar { .isla(ap) }
+    private var filaCentro: CGPoint {
+        let a = I.casa(0, lugar, lado: .debajo), b = I.casa(3, lugar, lado: .debajo)
+        return CGPoint(x: (a.x + b.x) / 2, y: a.y)
+    }
+
+    /// Lo que se señala ahora, en puntos de esta capa: su recuadro y lo visible (nil: no hay o ya no se ve).
+    private func marco(_ origen: CGPoint, _ tam: CGSize) -> (m: R.Marca, r: CGRect, visible: CGRect)? {
+        guard let m = los4.turno?.marca ?? los4.vuelta?.marca, let w = los4.web, w.window != nil else { return nil }
+        let sv = w.scrollView
+        let enVista = R.enVista(m, zoom: Double(sv.zoomScale), corrido: sv.contentOffset)
+        let enVentana = w.convert(enVista, to: nil).offsetBy(dx: -origen.x, dy: -origen.y)
+        let pagina = w.convert(w.bounds, to: nil).offsetBy(dx: -origen.x, dy: -origen.y)
+        let visible = pagina.intersection(CGRect(x: 0, y: ap.arriba, width: tam.width, height: max(0, tam.height - ap.arriba - abajo)))
+        guard !visible.isNull, R.seVe(enVentana, en: visible) else { return nil }
+        return (m, R.recuadro(enVentana, en: visible), visible)
+    }
+
+    /// Cuánto lleva afuera el que salió (con «Reducir movimiento», ya llegó: no viaja).
+    private func tAfuera(_ ahora: Date) -> Double? {
+        guard let t = los4.turno else { return nil }
+        return sinMovimiento ? 99 : ahora.timeIntervalSince(t.desde)
+    }
+
+    private func dibujar(_ gc: inout GraphicsContext, _ ahora: Date, _ marcado: (m: R.Marca, r: CGRect, visible: CGRect)?) {
+        let t = ahora.timeIntervalSinceReferenceDate
+        let afuera = los4.turno?.marca.ayuda.quien ?? los4.vuelta?.marca.ayuda.quien
+        // la fila: los que no salieron, juntos y en reposo
+        for i in 0 ..< I.cuantos where i != afuera {
+            let p = I.casa(i, lugar, lado: .debajo)
+            LosCuatroIsla.punto(&gc, i, en: CGPoint(x: p.x, y: p.y), escala: I.Num.reposo, t: t, quieto: sinMovimiento)
+        }
+        guard let i = afuera else { return }
+        if let ta = tAfuera(ahora) {
+            guard let mk = marcado else {   // la cosa salió de la pantalla: espera en la fila
+                let p = I.casa(i, lugar, lado: .debajo)
+                LosCuatroIsla.punto(&gc, i, en: CGPoint(x: p.x, y: p.y), escala: I.Num.reposo, t: t, quieto: sinMovimiento)
+                return
+            }
+            let pose = I.salir(i, lugar, a: R.puesto(mk.r), t: ta, suave: sinMovimiento, lado: .debajo)
+            let llega = max(0, min(1, (pose.u - 0.75) / 0.25))
+            if llega > 0 { recuadro(&gc, mk.r, i, llega) }
+            LosCuatroIsla.punto(&gc, i, pose, t: t, quieto: sinMovimiento)
+        } else if let v = los4.vuelta {
+            let tv = sinMovimiento ? 99 : ahora.timeIntervalSince(v.desde)
+            let desde = marcado.map { R.puesto($0.r) } ?? I.casa(i, lugar, lado: .debajo)
+            if let mk = marcado { recuadro(&gc, mk.r, i, max(0, 1 - tv / 0.25)) }
+            LosCuatroIsla.punto(&gc, i, I.volver(i, lugar, desde: desde, t: tv, suave: sinMovimiento, lado: .debajo), t: t, quieto: sinMovimiento)
+        }
+    }
+
+    /// El recuadro con su color: un borde y un resplandor suave, sin tapar la cosa.
+    private func recuadro(_ gc: inout GraphicsContext, _ r: CGRect, _ i: Int, _ a: Double) {
+        let color = Color(hex: LosCuatroIsla.colores[max(0, min(3, i))])
+        let forma = Path(roundedRect: r, cornerRadius: R.Num.radio, style: .continuous)
+        var g = gc
+        g.opacity = a
+        g.addFilter(.shadow(color: color.opacity(0.8), radius: 8))
+        g.stroke(forma, with: .color(color), lineWidth: 2.5)
+        g.fill(forma, with: .color(color.opacity(0.08)))
+    }
+
+    /// La frase del que señala, en una cápsula oscura, encima o debajo del recuadro.
+    @ViewBuilder private func etiqueta(_ ahora: Date, _ marcado: (m: R.Marca, r: CGRect, visible: CGRect)?) -> some View {
+        if let mk = marcado, let ta = tAfuera(ahora) {
+            let llego = sinMovimiento || I.salir(mk.m.ayuda.quien, lugar, a: R.puesto(mk.r), t: ta, lado: .debajo).u >= 1
+            let texto = R.frase(mk.m)
+            let ancho = Double(min(260, CGFloat(texto.count) * 7.4 + 28))
+            let p = R.frasePunto(mk.r, ancho: ancho, en: mk.visible)
+            Text(texto)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.almaFondo)
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.horizontal, 12)
+                .frame(height: R.Num.frase)
+                .background(Capsule().fill(Color.almaTinta.opacity(0.92)))
+                .overlay(Capsule().stroke(Color(hex: LosCuatroIsla.colores[mk.m.ayuda.quien]).opacity(0.9), lineWidth: 1))
+                .fixedSize()
+                .position(x: p.x, y: p.y)
+                .opacity(llego ? 1 : 0)
+                .animation(.easeOut(duration: 0.2), value: llego)
+                .accessibilityHidden(true)
+        }
+    }
+}

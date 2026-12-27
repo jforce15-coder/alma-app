@@ -1436,6 +1436,18 @@ jobs:
           grep -q 'Los4MapaReglas.arrancar(vista, ultimo: arranco' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::el arranque rápido lo decide Los4MapaReglas.arrancar (una vez por minuto)"; exit 1; }
           grep -q 'Los4AyudaReglas.disponible(url: url)' Alma/NavegadorIsla.swift && grep -q 'Los4AyudaReglas.pedido(R.opcion(modo), url: Direcciones.limpia(url)' Alma/NavegadorIsla.swift && grep -q 'evaluateJavaScript(Los4AyudaReglas.sondeo)' Alma/NavegadorIsla.swift || { echo "::error file=Alma/NavegadorIsla.swift::pedir desde la isla del navegador mira la página solo con Los4AyudaReglas.sondeo y manda solo Los4AyudaReglas.pedido (sin claves ni tarjetas)"; exit 1; }
           ! grep -n 'evaluateJavaScript(' Alma/NavegadorIsla.swift | grep -v 'evaluateJavaScript(Los4AyudaReglas.sondeo)' || { echo "::error file=Alma/NavegadorIsla.swift::la isla del navegador no corre otro JavaScript en la página que el sondeo"; exit 1; }
+      # Los 4 te ayudan mientras navegas (proyecto «Alma App › Navegador: Los 4 presentes mientras navegas»; Juan eligió
+      # «A · Salen a señalar», 27-dic-2026): juntos en fila debajo de la isla y el que sabe sale a marcar la contraseña, lo
+      # que falta, dónde seguir o dónde buscar. Lógica pura (Los4SenalanReglas; su prueba revisa también que el sondeo solo
+      # devuelve tipo y recuadro, nunca lo escrito, y que no manda nada) y el cableado: salen y vuelven con LosCuatroIslaReglas
+      # (casa .debajo, salir, volver) y se pintan con LosCuatroIsla.punto.
+      - name: Probar Los 4 te ayudan al navegar
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Alma/Los4SenalanReglas.swift Pruebas/Los4Senalan/main.swift -o /tmp/los4senalan
+          /tmp/los4senalan
+          grep -q 'Los4SenalanCapa(ap: AlmaEnIslaReglas.siempre(' Alma/ContentView.swift && grep -q 'Los4SenalanReglas.filaVisible(' Alma/ContentView.swift && grep -q 'Los4Senalan.shared.llego(nav)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::Los 4 te ayudan van en el navegador: la capa Los4SenalanCapa (solo si Los4SenalanReglas.filaVisible) y Los4Senalan.shared.llego(nav) al terminar de cargar"; exit 1; }
+          grep -q 'I.salir(i, lugar' Alma/Los4Senalan.swift && grep -q 'I.volver(i, lugar' Alma/Los4Senalan.swift && grep -q 'LosCuatroIsla.punto(&gc, i, pose' Alma/Los4Senalan.swift && grep -q 'TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !los4.activo))' Alma/Los4Senalan.swift || { echo "::error file=Alma/Los4Senalan.swift::el que señala sale y vuelve con LosCuatroIslaReglas (salir, volver), se pinta con LosCuatroIsla.punto y hay un solo reloj, apagado cuando nadie está afuera"; exit 1; }
       # El turno al momento (Hub Decisión 079) y las esperas de las pestañas de Los 4: uno a la vez, máximo 3 repeticiones,
       # cortado sin sesión o en segundo plano; la pausa cuenta desde la acción anterior y el tope por sitio no cambia.
       - name: Probar el turno al momento y las esperas
