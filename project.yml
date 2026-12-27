@@ -612,3 +612,53 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+  # Pedazos, la app aparte que mide el modelo grande por pedazos (Juan, 23-dic-2026: la idea; 27-dic-2026: «Sí, constrúyela»;
+  # Pedazos/PedazosReglas.swift). Mide en el iPhone, el iPad y la computadora (app de iPad en una Mac con chip de Apple) qué tan
+  # rápido lee el disco, cuánta memoria deja y cuánto aguanta antes de calentarse, con un modelo de prueba de números inventados.
+  # NO va dentro de Alma: es otra app, con su identificador, su ícono y su robot (.github/workflows/pedazos.yml). Del Núcleo
+  # común solo el tema y la roca, nombrados archivo por archivo. Sin paquetes ni SDK, sin permisos de iOS, sin modos de fondo,
+  # sin red y sin entitlements.
+  Pedazos:
+    type: application
+    platform: iOS
+    sources:
+      - Pedazos
+      - Alma/TemaReglas.swift
+      - Alma/Tema.swift
+      - Alma/RocaTokens.swift
+      - Alma/RocaPulso.swift
+      - Alma/RocaAlma.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.pedazos
+        PRODUCT_NAME: Pedazos
+        # Su ícono se llama PedazosIcon (no AppIcon): la revisión del ícono de Alma cuenta los AppIcon de las otras apps.
+        ASSETCATALOG_COMPILER_APPICON_NAME: PedazosIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # La computadora: la misma app de iPad en una Mac con chip de Apple («Designed for iPad»).
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: YES
+    info:
+      path: Pedazos/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: es
+        CFBundleDisplayName: Pedazos
+        CFBundleName: Pedazos
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundlePackageType: APPL
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen:
+          UIColorName: Fondo
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight

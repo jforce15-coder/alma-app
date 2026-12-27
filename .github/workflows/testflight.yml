@@ -2423,6 +2423,46 @@ jobs:
           xcrun swiftc Alma/NavegadorReglas.swift Alma/PestanasReglas.swift Alma/SitioSeguroReglas.swift FindByAlma/FindReglas.swift Pruebas/Find/main.swift -o /tmp/find
           /tmp/find
 
+      # Pedazos (app aparte que mide el modelo grande por pedazos; Juan, 27-dic-2026: «Sí, constrúyela»): que sea su propia app
+      # (com.spacioam.pedazos, «Pedazos»), que no vaya dentro de Alma, que no lleve red, llaves, sesión, paquetes ni permisos
+      # de iOS (solo mide el equipo), que el modelo de prueba se lea sin la caché del sistema (si no, la medida mentiría) y se
+      # borre siempre, que suba a TestFlight solo detrás de su variable, y las reglas (PedazosReglas) con su prueba.
+      - name: Probar Pedazos
+        if: env.SUBIR != 'true'
+        run: |
+          PYML="$(awk '/^  Pedazos:/{f=1;print;next} f&&/^  [A-Za-z]/{f=0} f' project.yml)"
+          [ -n "$PYML" ] || { echo "::error file=project.yml::Falta el target Pedazos (la app aparte que mide el modelo por pedazos)."; exit 1; }
+          if printf '%s\n' "$PYML" | grep -nE '^[[:space:]]+(dependencies|entitlements):|^[[:space:]]+- (package|framework|sdk|target):|UIBackgroundModes|CFBundleURLTypes|CFBundleDocumentTypes|associated-domains|NSAppClip|NS[A-Za-z]+UsageDescription'; then
+            echo "::error file=project.yml::Pedazos no lleva dependencias, permisos de Apple, esquemas, modos de fondo ni permisos de iOS: solo mide el equipo."; exit 1
+          fi
+          if grep -nE '^[[:space:]]+- target: Pedazos[[:space:]]*$' project.yml; then
+            echo "::error file=project.yml::Pedazos no va dentro de Alma ni de otro target: es una app aparte, con su propio robot."; exit 1
+          fi
+          printf '%s\n' "$PYML" | grep -q 'PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.pedazos$' \
+            && printf '%s\n' "$PYML" | grep -q 'CFBundleDisplayName: Pedazos$' \
+            && grep -q 'static let bundle = "com.spacioam.pedazos"' Pedazos/PedazosReglas.swift \
+            || { echo "::error file=project.yml::Pedazos: una app con su identificador com.spacioam.pedazos (PedazosReglas.bundle) y el nombre «Pedazos» bajo el ícono."; exit 1; }
+          if grep -rnE 'URLSession|URLRequest|WKWebView|Keychain|SecItem|script\.google|sa_auth|Authorization|[Aa]pi[_-]?[Kk]ey|OneSignal|GoogleMaps|Spotify|SherpaOnnx|UserDefaults' Pedazos --include='*.swift'; then
+            echo "::error::Pedazos no usa la red, llaves, la sesión con el Hub, los paquetes de Alma ni guarda nada: todo se queda en el equipo y el modelo de prueba se borra."; exit 1
+          fi
+          grep -q 'fcntl(fd, F_NOCACHE, 1)' Pedazos/PedazosMotor.swift \
+            && grep -q 'defer { Self.borrarArchivo() }' Pedazos/PedazosMotor.swift \
+            && grep -q 'PedazosMotor.borrarArchivo()' Pedazos/PedazosEstado.swift \
+            || { echo "::error file=Pedazos/PedazosMotor.swift::El modelo de prueba se lee sin la caché del sistema (F_NOCACHE: si no, la segunda vuelta sale de la memoria y la medida miente) y se borra al terminar y al abrir la app."; exit 1; }
+          for I in icon-1024.png icon-1024-tintado.png; do
+            test -s "Pedazos/Assets.xcassets/PedazosIcon.appiconset/$I" || { echo "::error file=Pedazos/Assets.xcassets::Falta el ícono $I de Pedazos."; exit 1; }
+          done
+          plutil -lint Pedazos/PrivacyInfo.xcprivacy 2>/dev/null || python3 -c "import plistlib;plistlib.load(open('Pedazos/PrivacyInfo.xcprivacy','rb'))" \
+            || { echo "::error file=Pedazos/PrivacyInfo.xcprivacy::Manifiesto de privacidad de Pedazos mal formado (ITMS-91053)."; exit 1; }
+          grep -q 'NSPrivacyAccessedAPICategoryDiskSpace' Pedazos/PrivacyInfo.xcprivacy \
+            || { echo "::error file=Pedazos/PrivacyInfo.xcprivacy::Pedazos mira el disco libre: decláralo (E174.1)."; exit 1; }
+          R=.github/workflows/pedazos.yml
+          grep -qE "^    if: vars\.PEDAZOS_TESTFLIGHT == 'si'[[:space:]]*$" "$R" \
+            && grep -q 'ASC_BUNDLE: com.spacioam.pedazos' "$R" \
+            || { echo "::error file=$R::El robot de Pedazos sube solo con PEDAZOS_TESTFLIGHT = si (cuando exista su ficha en App Store Connect)."; exit 1; }
+          xcrun swiftc Pedazos/PedazosReglas.swift Pruebas/Pedazos/main.swift -o /tmp/pedazos
+          /tmp/pedazos
+
       # La Cámara desde la pantalla de inicio (Juan, 14-dic-2026): dejar apretado el ícono → «Cámara» (acción rápida de
       # project.yml) y el atajo de la app «Abrir la Cámara de Alma» (Siri, Atajos, Botón de Acción). Aquí: que el tipo de
       # project.yml sea el de la regla, que la escena de Alma reciba la acción, que el atajo esté en AtajosDeAlma y la regla.
@@ -3456,6 +3496,30 @@ jobs:
           plutil -lint "$FIND/PrivacyInfo.xcprivacy" || { echo "::error::Falta o está mal el manifiesto de privacidad de Find by ALMA."; exit 1; }
           KB=$(du -sk "$FIND" | cut -f1)
           echo "Find by ALMA (app aparte): $KB KB sin comprimir, sin firmar." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Pedazos (app aparte): cada PR la compila también, sin firmar, y mira lo que quedó adentro. Subirla a TestFlight es de su
+      # propio robot (pedazos.yml), no de este.
+      - name: Compilar Pedazos sin firmar (PR)
+        if: env.SUBIR != 'true'
+        run: |
+          set -o pipefail
+          xcodebuild -project Alma.xcodeproj -scheme Pedazos -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO $PR_RAPIDO build > build-pedazos.log 2>&1 \
+            || { grep -E "error:" -A3 build-pedazos.log | head -80; tail -20 build-pedazos.log; exit 1; }
+          tail -5 build-pedazos.log
+          PZ=build/dd/Build/Products/Release-iphoneos/Pedazos.app
+          test -x "$PZ/Pedazos" || { echo "::error::No salió Pedazos.app."; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PZ/Info.plist")" = "com.spacioam.pedazos" ] \
+            && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$PZ/Info.plist")" = "Pedazos" ] \
+            || { echo "::error::Pedazos.app no es la app com.spacioam.pedazos con el nombre «Pedazos»."; exit 1; }
+          USOS="$(/usr/libexec/PlistBuddy -c 'Print' "$PZ/Info.plist" | { grep -oE 'NS[A-Za-z]+UsageDescription|UIBackgroundModes|CFBundleURLTypes' || true; } | LC_ALL=C sort -u | paste -sd' ' -)"
+          [ -z "$USOS" ] || { echo "::error::Pedazos no pide permisos de iOS, ni modos de fondo, ni esquemas. Trae: $USOS."; exit 1; }
+          DEMAS="$(find "$PZ" \( -name '*.appex' -o -name '*.framework' -o -name '*.dylib' -o -name 'AppClips' -o -name '*.onnx' -o -name '*.bin' \) | head -5)"
+          [ -z "$DEMAS" ] || { echo "::error::Pedazos trae algo que no es suyo: $DEMAS."; exit 1; }
+          test -s "$PZ/Assets.car" || { echo "::error::Pedazos.app no trae su catálogo (Assets.car) con su ícono."; exit 1; }
+          plutil -lint "$PZ/PrivacyInfo.xcprivacy" || { echo "::error::Falta o está mal el manifiesto de privacidad de Pedazos."; exit 1; }
+          KB=$(du -sk "$PZ" | cut -f1)
+          echo "Pedazos (app aparte): $KB KB sin comprimir, sin firmar." | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Llave de App Store Connect
         if: env.SUBIR == 'true'
