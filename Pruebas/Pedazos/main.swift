@@ -13,8 +13,10 @@ let GB = P.gb, MB = P.mb
 
 // MARK: - El plan
 
-let p8en16 = P.plan(tamano: 8 * GB, memoriaLibre: 16 * GB)
-revisa(p8en16.cabeEntero && p8en16.delDisco == 0 && p8en16.bytesPorPalabra == 0, "8 GB con 16 GB libres caben enteros: nada se lee del disco")
+// 17 GB libres: la mitad (8,5 GB) alcanza para las 32 capas y el búfer.
+let p8en16 = P.plan(tamano: 8 * GB, memoriaLibre: 17 * GB)
+revisa(p8en16.cabeEntero && p8en16.delDisco == 0 && p8en16.bytesPorPalabra == 0, "8 GB con 17 GB libres caben enteros: nada se lee del disco")
+revisa(!P.plan(tamano: 8 * GB, memoriaLibre: 16 * GB).cabeEntero, "con 16 GB libres justos ya no: el búfer de lectura también ocupa")
 revisa(p8en16.capaBytes == 256 * MB && p8en16.tamano == 8 * GB, "8 GB en 32 capas son capas de 256 MB")
 
 let p8en4 = P.plan(tamano: 8 * GB, memoriaLibre: 4 * GB)
