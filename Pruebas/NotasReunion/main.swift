@@ -139,7 +139,7 @@ revisa(N.idNuevo(ahora: T0, antes: "") == "cf1800000000" && N.idNuevo(ahora: T0,
 // Cada reunión con lo suyo
 let u = { (s: String) in URL(fileURLWithPath: "/tmp/" + s) }
 do {   // un trozo de A falla con B ya encendida
-    let a = HojaNotas(id: "cf1", inicio: T0), b = HojaNotas(id: "cf2", inicio: turno)
+    let a = HojaNotas(id: "cf1", inicio: T0), b = HojaNotas(id: "cf2", inicio: T0.addingTimeInterval(60))
     a.anotar("a1"); revisa(a.trozo() == "a1" && a.trozo() == nil, "un trozo a la vez")
     a.anotar("a2"); a.cerrar(); b.anotar("b1")
     revisa(a.fin() == nil, "el cierre espera el trozo en camino")
