@@ -113,6 +113,34 @@ do {
     revisa(m.sigue(quiere: false, renueva: false, ahora: a(80)) == false, "«Que siga» siempre se manda")
 }
 
+// La pestaña prestada, la página que cambia y la lectura vaciada
+do {
+    var t = E.Turno(); t.aLaVista = true; t.corto = true
+    t.yaEscribia(teclado: true, ahora: t0)
+    revisa(E.porque(t, ahora: a(900), alFrente: true) == .escribe && E.quieta(t), "prestada con Juan escribiendo: sigue siendo suya")
+    t.teclado(false, ahora: a(900))
+    revisa(E.porque(t, ahora: a(950), alFrente: true) == .escribe, "cerró el teclado: un minuto más")
+    revisa(E.porque(t, ahora: a(900 + E.topePrestada), alFrente: true) == nil, "sin nada privado, se suelta al minuto")
+    t.corto = false
+    revisa(E.porque(t, ahora: a(900 + E.topePrestada), alFrente: true) == .escribe && E.porque(t, ahora: a(900 + E.tope), alFrente: true) == nil, "con algo privado a la vista, 10 min")
+    var f = E.Turno(); f.aLaVista = true; f.corto = true; f.yaEscribia(teclado: false, ahora: t0)
+    revisa(E.porque(f, ahora: a(30), alFrente: true) == .escribe && E.porque(f, ahora: a(61), alFrente: true) == nil, "el cursor sin teclado en pantalla no la guarda para siempre")
+    revisa(E.recienPrestada(t0, ahora: a(3.9)) && !E.recienPrestada(t0, ahora: a(4)) && !E.recienPrestada(nil, ahora: t0), "los primeros 4 s no corre nada")
+}
+do {
+    var t = E.Turno(); t.aLaVista = true
+    t.teclado(true, ahora: t0); t.otraPagina(); t.teclado(false, ahora: a(1))
+    revisa(!t.tocoEsta && E.porque(t, ahora: a(2)) == .escribe, "la página nueva se puede preparar, y sigue siendo suya hasta saber qué es")
+    var privada = t; privada.yaSeVio(privada: true)
+    revisa(E.porque(privada, ahora: a(300)) == .escribe, "la nueva también es privada (el código tras la clave): sigue siendo suya")
+    t.yaSeVio(privada: false)
+    revisa(E.porque(t, ahora: a(10)) == .toca && E.porque(t, ahora: a(30)) == nil, "la nueva no es privada: se suelta")
+    var u = E.Turno(); u.aLaVista = true
+    u.teclado(true, ahora: t0); u.otraPagina(); u.teclado(false, ahora: a(1)); u.teclado(true, ahora: a(2)); u.teclado(false, ahora: a(3)); u.yaSeVio(privada: false)
+    revisa(E.porque(u, ahora: a(300)) == .escribe, "si ya escribió en la nueva, es suya")
+}
+revisa(E.sinLoSuyo(["ok": true, "texto": "x"])[E.quitado] as? Bool == true && E.sinLoSuyo(["ok": true, "cambio": "x"])[E.quitado] == nil, "la lectura vaciada queda marcada; la que no perdió nada, no")
+
 // El cursor y el zoom
 do {
     var t = E.Turno()

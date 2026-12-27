@@ -51,7 +51,7 @@ struct SesionesVista: View {
         .onAppear { agentes.refrescar(); TeToca.shared.panelAbierto = true; fotografiar() }
         .onDisappear {
             for t in agentes.pestanas.values where t.lugar == .completa { t.ir(.tarjeta) }
-            for r in agentes.aMano { agentes.mano(r, false, url: sitioURL(r)) }   // Juan se fue: su agente sigue
+            for r in agentes.aMano { agentes.mano(r, false) }   // Juan se fue: su agente sigue
             dictado.cancelar()
             TeToca.shared.panelAbierto = false   // «Te toca a ti» vuelve a salir como ventanita fuera de esta pantalla
         }
@@ -70,11 +70,6 @@ struct SesionesVista: View {
 
     private func fotografiar() { for t in agentes.pestanas.values { t.fotografiar() } }
     /// Al soltar la pestaña al Hub solo va el sitio, nunca la dirección completa.
-    private func sitioURL(_ r: SesionesReglas.Rol) -> String {
-        let s = P.sitio(agentes.pestanas[r]?.direccion ?? "")
-        return s.isEmpty ? "" : "https://" + s
-    }
-
     // MARK: - Arriba: el título de Lo que pienso, Parar y la bandeja
 
     private var arriba: some View {
@@ -125,7 +120,7 @@ struct SesionesVista: View {
     private func minimizar() {
         if let r = abierta {
             agentes.pestanas[r]?.ir(.tarjeta)
-            if agentes.aMano.contains(r) { agentes.mano(r, false, url: sitioURL(r)) }
+            if agentes.aMano.contains(r) { agentes.mano(r, false) }
         }
         dictado.cancelar()
         nota = nil
@@ -274,7 +269,7 @@ struct SesionesVista: View {
                 Text("El \(rol.nombre) espera hasta que se la sueltes.").font(Los4Estilo.letra(12, .medium)).foregroundStyle(Los4Estilo.suave)
             }
             Spacer(minLength: 4)
-            Button { agentes.mano(rol, false, url: sitioURL(rol)) } label: {
+            Button { agentes.mano(rol, false) } label: {
                 Text("Que siga").font(Los4Estilo.letra(13, .semibold)).foregroundStyle(.white).fixedSize()
                     .padding(.horizontal, 14).frame(height: 36).background(Capsule().fill(Color.almaTinta))
             }

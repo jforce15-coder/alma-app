@@ -145,6 +145,7 @@ do {
     revisa(abs(t.ancho * t.escala - 500) < 1 && abs(t.alto * t.escala - 160) < 1, "la miniatura llena justo su tarjeta")
     revisa(S.marco(ancho: 1000, alto: 700, lugar: .tarjeta) == S.Marco(ancho: 1000, alto: 700, escala: 1), "una tarjeta grande: su tamaño, sin escala")
     revisa(S.marco(ancho: 844, alto: 180, lugar: .aviso) == S.Marco(ancho: 844, alto: 180, escala: 1), "en «Te toca a ti» Juan escribe: nunca en miniatura, tampoco acostado")
+    revisa(S.salida(["ok": true, "sin_lo_suyo": true], pausa: nil, sitio: "")["sin_lo_suyo"] == nil, "la marca de una lectura vaciada no sale al Hub")
     let f = S.marco(ancho: 300, alto: 700, lugar: .tarjeta)
     revisa(f.ancho == 390 && f.escala < 1 && f.alto > 700, "una miniatura angosta: el ancho de un teléfono")
     revisa(S.marco(ancho: 350, alto: 200, lugar: .completa) == S.Marco(ancho: 350, alto: 200, escala: 1), "a pantalla completa la toca Juan: nunca en miniatura")

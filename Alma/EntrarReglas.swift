@@ -23,6 +23,10 @@ enum EntrarReglas {
         var abierta: Date? = nil
         /// Escribió en ella: es suya hasta «Listo, sigue», cerrar o el tope, aunque el teclado se cierre un momento.
         var escribio = false
+        /// Eso fue en la página anterior: si la nueva no es privada, deja de contar (`yaSeVio`).
+        var deAntes = false
+        /// En su pestaña prestada, sin nada privado a la vista: ahí no hay «Listo, sigue» y se suelta pronto (`topePrestada`).
+        var corto = false
         /// Su último toque en la página (o el momento en que salió el teclado).
         var toque: Date? = nil
         var teclado = false
@@ -33,12 +37,31 @@ enum EntrarReglas {
 
         /// «Listo, sigue», cerrar la pantalla o contestar Sí o No: la página vuelve a ser del agente.
         mutating func soltar() { self = Turno() }
+        /// El teclado salió o se fue. Al irse no cuenta como que escribió: puede cerrarse solo porque la página cambió.
+        mutating func teclado(_ abierto: Bool, ahora: Date) {
+            teclado = abierto; toque = ahora
+            if abierto { tocoEsta = true; escribio = true; deAntes = false }
+        }
+        /// El cursor ya estaba en la página al prestarla.
+        mutating func yaEscribia(teclado t: Bool, ahora: Date) { teclado(true, ahora: ahora); teclado = t }
+        /// Entró otra página.
+        mutating func otraPagina() { tocoEsta = false; deAntes = escribio }
+        /// La página nueva ya cargó y sus marcos ya hablaron.
+        mutating func yaSeVio(privada: Bool) {
+            if deAntes, !privada, !teclado { escribio = false }
+            deAntes = false
+        }
     }
 
     /// Un toque suelto (mirar, bajar) guarda la página estos segundos.
     static let trasToque: TimeInterval = 20
     /// Abierta para él: lo más que se guarda sin un toque nuevo.
     static let tope: TimeInterval = 600
+    /// Lo mismo en su pestaña prestada, sin nada privado a la vista.
+    static let topePrestada: TimeInterval = 60
+    /// Lo que se espera tras cargar una página, o al recibir la prestada, para saber si un marco pide entrar (repite cada 3 s).
+    static let trasCargar: TimeInterval = 4
+    static func recienPrestada(_ desde: Date?, ahora: Date) -> Bool { desde.map { ahora.timeIntervalSince($0) < trasCargar } ?? false }
     /// Pide algo privado y nadie la abrió: el agente espera esto antes de poder irse a otra página.
     static let topeSinAbrir: TimeInterval = 120
     /// Cada cuánto se le recuerda al Hub que Juan la tiene. Se mira en cada latido (20 s como mucho): sale siempre antes de 60 s.
@@ -51,7 +74,7 @@ enum EntrarReglas {
         if t.teclado, alFrente { return .escribe }   // con el teclado abierto y la app en la pantalla no hay tope
         let hace = { (d: Date?) -> TimeInterval in d.map { ahora.timeIntervalSince($0) } ?? .infinity }
         let ultimo = min(hace(t.toque), hace(t.abierta))
-        if t.teclado || t.suya || (t.escribio && t.aLaVista), ultimo < tope { return .escribe }
+        if t.teclado || t.suya || (t.escribio && t.aLaVista), ultimo < (t.corto ? topePrestada : tope) { return .escribe }
         if t.privadaDesde != nil {
             let limite = t.aLaVista ? tope : topeSinAbrir
             if min(ultimo, hace(t.privadaDesde)) < limite { return .entra }
@@ -121,9 +144,12 @@ enum EntrarReglas {
     static func contestaIgual(_ accion: String) -> Bool { !["leer", "esperar", "enlaces", "bandeja"].contains(accion) }
 
     /// Lo que sale de un paso ya empezado cuando Juan tomó la página: si se hizo y qué cambió, sin lo que hay en ella.
+    /// Si quitó algo, deja la marca `quitado`: esa lectura no vale como haber mirado la página. La marca no sale al Hub (SesionesReglas.salida).
+    static let quitado = "sin_lo_suyo"
     static func sinLoSuyo(_ r: [String: Any]) -> [String: Any] {
         var o = r, quito = false
         for k in ["texto", "elementos", "titulo", "enlaces", "fila"] where o.removeValue(forKey: k) != nil { quito = true }
+        if quito { o[quitado] = true }
         if quito, o["que"] == nil { o["que"] = "Juan está usando esta página: léela otra vez cuando la suelte." }
         return o
     }
