@@ -57,9 +57,28 @@ enum VideoCompletoReglas {
         /// Se escribe o hay algo privado: las barras vuelven ya, sin esperar.
         case volver
     }
-    static func pide(_ marcos: [Marco], escala: Double, ancho: Double, alto: Double, ya: Bool) -> Pide {
+    /// `tocada`: la persona ya puso el dedo en esta página. Sin eso nada se esconde: una página que arranca sola un video no decide.
+    static func pide(_ marcos: [Marco], tocada: Bool, escala: Double, ancho: Double, alto: Double, ya: Bool) -> Pide {
         if marcos.contains(where: { $0.campo || $0.clave }) { return .volver }
-        return marcos.contains { $0.video.map { principal($0, escala: escala, ancho: ancho, alto: alto, ya: ya) } ?? false } ? .video : .nada
+        return tocada && marcos.contains { $0.video.map { principal($0, escala: escala, ancho: ancho, alto: alto, ya: ya) } ?? false } ? .video : .nada
+    }
+
+    /// Lo último que dijo cada marco. Con el cupo lleno, un campo de escribir o algo privado entra siempre: sale uno que no los tenga.
+    struct Marcos {
+        static let cupo = 40
+        private var todos: [String: (marco: Marco, t: Double)] = [:]
+        var lista: [Marco] { todos.values.map { $0.marco } }
+        var clave: Bool { todos.values.contains { $0.marco.clave } }
+        mutating func dice(_ id: String, _ m: Marco, _ ahora: Double) {
+            vencen(ahora)
+            if todos[id] == nil, todos.count >= Marcos.cupo {
+                guard m.campo || m.clave, let sale = todos.first(where: { !$0.value.marco.campo && !$0.value.marco.clave })?.key else { return }
+                todos[sale] = nil
+            }
+            todos[id] = (m, ahora)
+        }
+        /// Un marco que ya no habla se fue.
+        mutating func vencen(_ ahora: Double) { todos = todos.filter { ahora - $0.value.t < vence } }
     }
 
     // MARK: - Dónde se puede
@@ -69,6 +88,10 @@ enum VideoCompletoReglas {
     static func admite(navegar: Bool, mirada: Bool, privada: Bool, delicada: Bool, prestada: Bool) -> Bool {
         navegar && mirada && !privada && !delicada && !prestada
     }
+    /// ¿Ahora? `lugar`: la pantalla está libre (sin llamada, hojas ni otra cosa de Alma). `clave`: un marco de adentro pide algo privado.
+    static func permiso(lugar: Bool, admite: Bool, clave: Bool, voz: Bool, teclado: Bool) -> Bool { lugar && admite && !clave && !voz && !teclado }
+    /// La pantalla completa que pidió una página se cierra si no hay permiso, si su pestaña no es la que se ve o si la tienen Los 4.
+    static func cierra(permiso: Bool, aLaVista: Bool, prestada: Bool) -> Bool { !permiso || !aLaVista || prestada }
 
     // MARK: - Los tiempos (segundos)
 
@@ -80,6 +103,18 @@ enum VideoCompletoReglas {
     static let seVan = 4.0
     static let avisoDura = 4.0
     static func aviso(_ sitio: String) -> String { (sitio.isEmpty ? "" : sitio + " · ") + "Toca la orilla de arriba o la de abajo para ver las barras" }
+
+    /// El aviso de cómo volver, una vez por página: cuenta cuando se quedó su tiempo entero o la persona ya trajo una barra. Si se
+    /// corta antes, la próxima vez sale entero.
+    struct Aviso: Equatable {
+        private(set) var cumplido = false
+        private var desde: Double?
+        /// Las barras se esconden: ¿sale?
+        mutating func empieza(_ ahora: Double) -> Bool { desde = cumplido ? nil : ahora; return !cumplido }
+        /// Se quita, por su tiempo o porque las barras volvieron.
+        mutating func termina(_ ahora: Double) { if let d = desde, ahora - d >= avisoDura { cumplido = true }; desde = nil }
+        mutating func trajoBarra() { cumplido = true; desde = nil }
+    }
 
     // MARK: - Las orillas
 
@@ -109,8 +144,14 @@ enum VideoCompletoReglas {
   function escuchar(r) { EVENTOS.forEach(function (n) { r.addEventListener(n, pronto, true); }); }
   function videos() { var l = []; raices.forEach(function (r) { l = l.concat(Array.prototype.slice.call(r.querySelectorAll('video'))); }); return l; }
   function area(v) { var r = v.getBoundingClientRect(); return r.width * r.height; }
+  /* Transparente u oculto, él o lo que lo contiene: no se ve. */
+  function pintado(v) {
+    var o = 1;
+    for (var e = v; e; e = e.parentElement || (e.getRootNode() instanceof ShadowRoot ? e.getRootNode().host : null)) o *= +getComputedStyle(e).opacity;
+    return o >= 0.2 && getComputedStyle(v).visibility === 'visible';
+  }
   function corre(v) {
-    if (v.paused || v.ended || !v.videoWidth || document.pictureInPictureElement === v) return false;
+    if (v.paused || v.ended || !v.videoWidth || !pintado(v) || document.pictureInPictureElement === v) return false;
     var m = v.webkitPresentationMode; return !m || m === 'inline';
   }
   function actual() { return videos().filter(corre).sort(function (a, b) { return area(b) - area(a); })[0] || null; }

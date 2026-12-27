@@ -145,6 +145,7 @@ final class Navegador: NSObject, ObservableObject {
     var rocaPortal: (() -> ArranqueReglas.Roca?)?
 
     private var observaciones: [NSKeyValueObservation] = []
+    private let pantallas = NSMapTable<WKWebView, NSKeyValueObservation>.weakToStrongObjects()
     /// El inicio estacionado (InicioVivoReglas; Hub Decisión 138): al salir del inicio a otra página en la pestaña de Alma, el
     /// inicio se queda vivo aquí y la página nueva va en otra vista encima; volver lo destapa tal como estaba, sin cargar.
     private var inicioVivo: WKWebView?
@@ -208,7 +209,10 @@ final class Navegador: NSObject, ObservableObject {
             web.addGestureRecognizer(DedoEnPagina { [weak self, weak web] in
                 guard let web else { return }
                 self?.pestanas.first { $0.web === web }?.rastro.toco(Date())
+                VideoCompleto.shared.toco(web)
             })
+            // En cada pestaña, no solo en la que se ve: una de atrás o la de Los 4 no se queda con la pantalla.
+            pantallas.setObject(web.observe(\.fullscreenState, options: [.new]) { w, _ in DispatchQueue.main.async { VideoCompleto.shared.revisar(w) } }, forKey: web)
         }
         ponerScripts(web, navegar: navegar, sesion: sesion)
         web.scrollView.alwaysBounceVertical = true   // páginas más cortas que la pantalla también se pueden tirar
@@ -246,6 +250,7 @@ final class Navegador: NSObject, ObservableObject {
         guard let p = pestanas.dropFirst().first(where: { $0.web === w }) else { return }
         p.rastro.actuoAgente(Date())   // prestada, o recién devuelta: lo que se abra ahora puede ser de Los 4
         ponerScripts(w, navegar: true, sesion: p.sesionPorDevolver)
+        VideoCompleto.shared.revisar(w)
         if w === web { revisarVideo() }
     }
     /// ¿A la página de esta pestaña se llegó enviando un formulario? Sin saberlo, sí (DormirReglas.Envio).
@@ -264,7 +269,7 @@ final class Navegador: NSObject, ObservableObject {
     /// vuelve a preguntar a esta.
     private func atar() {
         observaciones.forEach { $0.invalidate() }
-        VideoCompleto.shared.olvidar(nueva: true)
+        VideoCompleto.shared.pagina(web)
         puente.web = web
         Bloqueo.shared.preparar(web)
         campo = nil; webSinRoca = false; bordeCompleto = false; liberada = nil; senales = NavegadorReglas.Senales(); ultimoY = web.scrollView.contentOffset.y
@@ -278,9 +283,8 @@ final class Navegador: NSObject, ObservableObject {
             self.vio(s)
         }
         observaciones = [
-            web.observe(\.url, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.direccion = self?.direccionDe(w) ?? ""; self?.campo = nil; self?.revisarPrivada() } },
-            web.observe(\.fullscreenState, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { if w === self?.web { VideoCompleto.shared.revisar(w) } } },
-            web.observe(\.title, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.titulo = w.title ?? "" } },
+            web.observe(\.url, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.direccion = self?.direccionDe(w) ?? ""; self?.campo = nil; self?.revisarPrivada(); self?.revisarVideo() } },
+            web.observe(\.title, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.titulo = w.title ?? ""; self?.revisarVideo() } },
             web.observe(\.canGoBack, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { guard let self else { return }; self.puedeAtras = self.atrasPosible(w) } },
             web.observe(\.canGoForward, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.puedeAdelante = w.canGoForward } },
             web.observe(\.estimatedProgress, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.progreso = w.estimatedProgress } },
@@ -1127,7 +1131,7 @@ extension Navegador {
         let u = web.url, host = u?.host ?? ""
         VideoCompleto.shared.admitir(VideoCompletoReglas.admite(
             navegar: actual > 0, mirada: VideoCompleto.shared.mirada, privada: !NavegadorReglas.seVe(senales, liberada: false),
-            delicada: MundoReglas.esPrivada(host: host, ruta: u?.path ?? "", titulo: ""), prestada: SesionesAgentes.shared.esPrestada(web)))
+            delicada: MundoReglas.esPrivada(host: host, ruta: u?.path ?? "", titulo: web.title ?? ""), prestada: SesionesAgentes.shared.esPrestada(web)))
     }
     /// Dónde está Juan, para contárselo a Alma: con la pausa, solo el sitio.
     var dondeVe: (titulo: String, direccion: String) { privada == nil ? (titulo, direccion) : ("", sitio) }
@@ -1526,7 +1530,7 @@ extension Navegador: WKNavigationDelegate {
         if SesionesAgentes.shared.esPrestada(webView) { SesionesAgentes.shared.pestanas[.navegador]?.empezoPagina() }
         if webView === web, bordeCompleto { bordeCompleto = false }
         if webView === web { esperarPinta(webView) }
-        if webView === web { VideoCompleto.shared.olvidar(nueva: true) }
+        if webView === web { VideoCompleto.shared.pagina(webView) }
         if let p = pestanas.dropFirst().first(where: { $0.web === webView }) { entro(p, webView) }
         // El encargo (una notificación tocada) entra en cuanto la página existe, sin esperar a que termine de cargar; la
         // página lo corre una vez, y en didFinish solo vuelve a correr si entretanto cambió de documento.

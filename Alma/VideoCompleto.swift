@@ -19,29 +19,57 @@ final class VideoCompleto: ObservableObject {
     @Published private(set) var arriba = false
     @Published private(set) var abajo = false
     @Published private(set) var aviso = false
+    /// Un marco de adentro pide una contraseña, un código o una tarjeta.
+    @Published private(set) var clave = false
+    /// El teclado está abierto en la página: también cuando el campo vive en un componente cerrado, que el script no ve.
+    @Published private(set) var teclado = false
     /// El detector de privacidad ya habló de esta página (Navegador.vio).
     private(set) var mirada = false
 
-    private var marcos: [String: (marco: R.Marco, t: Date)] = [:]
+    private var marcos = R.Marcos()
+    private var letrero = R.Aviso()
+    /// La página que se ve (Navegador.atar).
     private weak var web: WKWebView?
-    private var permiso = false, puesto = false, avisado = false
+    private var lugar = false, puesto = false, tocada = false
     private var vigia: DispatchWorkItem?, pausa: DispatchWorkItem?, seVaArriba: DispatchWorkItem?, seVaAbajo: DispatchWorkItem?, seVaAviso: DispatchWorkItem?
+
+    /// ¿Puede un video quedarse con la pantalla ahora? `lugar` lo dice ContentView.
+    func permiso(_ lugar: Bool) -> Bool { R.permiso(lugar: lugar, admite: admite, clave: clave, voz: voz, teclado: teclado) }
+
+    private init() {
+        let nc = NotificationCenter.default
+        for n in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardDidShowNotification] {
+            nc.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in self?.abrioTeclado() }
+        }
+        nc.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
+            if let self, self.teclado { self.teclado = false }
+        }
+        nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in self?.olvidar() }
+    }
+    private func abrioTeclado() {
+        guard !teclado, let web, web.scrollView.subviews.contains(where: { $0.isFirstResponder }) else { return }
+        teclado = true; parar(); revisar(web)
+    }
 
     // MARK: Lo que dice la página
 
     func dijo(_ cuerpo: Any, _ w: WKWebView) {
-        guard let (id, m) = R.leer(cuerpo) else { return }
-        if web !== w { olvidar(); web = w }
-        if marcos[id] != nil || marcos.count < 40 { marcos[id] = (m, Date()) }
+        guard w === web, let (id, m) = R.leer(cuerpo) else { return }
+        marcos.dice(id, m, ya)
         decidir()
+    }
+    /// La persona puso el dedo en la página (DedoEnPagina; un clic de JavaScript no pasa por ahí).
+    func toco(_ w: WKWebView) {
+        guard w === web, !tocada else { return }
+        tocada = true; decidir()
     }
 
     private func decidir() {
         vigia?.cancel(); vigia = nil
-        let ahora = Date()
-        marcos = marcos.filter { ahora.timeIntervalSince($0.value.t) < R.vence }
+        marcos.vencen(ya)
+        if clave != marcos.clave { clave = marcos.clave; if let web { revisar(web) } }
         guard let web, web.bounds.width > 0 else { parar(); return }
-        switch R.pide(marcos.values.map { $0.marco }, escala: Double(web.scrollView.zoomScale), ancho: Double(web.bounds.width), alto: Double(web.bounds.height), ya: corre) {
+        switch R.pide(marcos.lista, tocada: tocada, escala: Double(web.scrollView.zoomScale), ancho: Double(web.bounds.width), alto: Double(web.bounds.height), ya: corre) {
         case .video:
             pausa?.cancel(); pausa = nil
             if !corre { corre = true }
@@ -50,17 +78,26 @@ final class VideoCompleto: ObservableObject {
             if corre, pausa == nil { pausa = luego(R.gracia) { [weak self] in self?.parar() } }
         }
         // La página se quedó callada (se trabó, o se fue el marco del video): las barras vuelven solas.
-        if !marcos.isEmpty { vigia = luego(R.vence + 0.1) { [weak self] in self?.decidir() } }
+        if !marcos.lista.isEmpty { vigia = luego(R.vence + 0.1) { [weak self] in self?.decidir() } }
     }
     private func parar() { pausa?.cancel(); pausa = nil; if corre { corre = false } }
+    private var ya: Double { ProcessInfo.processInfo.systemUptime }
 
-    /// Otra página u otra pestaña. `nueva`: además, el detector todavía no la ha visto (y el aviso sale otra vez).
-    func olvidar(nueva: Bool = false) {
-        marcos = [:]; vigia?.cancel(); vigia = nil; parar()
-        if nueva { mirada = false; avisado = false; if admite { admite = false } }
+    /// Otra dirección en la misma página, o la app se fue al fondo: se vuelve a mirar.
+    func olvidar() {
+        marcos = R.Marcos(); vigia?.cancel(); vigia = nil; parar()
+        if clave { clave = false }
+    }
+    /// Otra página u otra pestaña: falta que el detector la vea y que la persona la toque, y el aviso sale otra vez.
+    func pagina(_ w: WKWebView) {
+        olvidar(); web = w
+        mirada = false; tocada = false; letrero = R.Aviso(); admitir(false)
     }
     func miro() { mirada = true }
-    func admitir(_ si: Bool) { if admite != si { admite = si } }
+    func admitir(_ si: Bool) {
+        if admite != si { admite = si }
+        if !si, let web { revisar(web) }
+    }
     func usaVoz(_ si: Bool) { if voz != si { voz = si } }
 
     // MARK: Las barras
@@ -71,14 +108,18 @@ final class VideoCompleto: ObservableObject {
         puesto = si
         esconder(.arriba); esconder(.abajo)
         seVaAviso?.cancel(); if aviso { aviso = false }
-        guard si, !avisado else { return }
-        avisado = true; aviso = true
-        seVaAviso = luego(R.avisoDura) { [weak self] in self?.aviso = false }
+        guard si else { letrero.termina(ya); return }
+        guard letrero.empieza(ya) else { return }
+        aviso = true
+        seVaAviso = luego(R.avisoDura) { [weak self] in
+            guard let self else { return }
+            self.letrero.termina(self.ya); self.aviso = false
+        }
     }
     /// Un toque, un deslizar o el puntero en una orilla: su barra sale y empieza a contar otra vez.
     func traer(_ b: R.Borde) {
         guard puesto else { return }
-        if aviso { aviso = false }
+        letrero.trajoBarra(); seVaAviso?.cancel(); if aviso { aviso = false }
         switch b {
         case .arriba:
             if !arriba { arriba = true }
@@ -98,9 +139,11 @@ final class VideoCompleto: ObservableObject {
     // MARK: La pantalla completa que pide la página (el botón de su reproductor)
 
     /// ContentView dice si ahora se puede. Si deja de poderse (una llamada de Alma, Los 4, algo privado), la página sale de ahí.
-    func permitir(_ si: Bool, _ w: WKWebView) { permiso = si; revisar(w) }
+    func permitir(_ si: Bool) { lugar = si; if let web { revisar(web) } }
+    /// Cualquier pestaña, también una de atrás (Navegador.preparar).
     func revisar(_ w: WKWebView) {
-        guard !permiso, w.fullscreenState == .enteringFullscreen || w.fullscreenState == .inFullscreen else { return }
+        guard w.fullscreenState == .enteringFullscreen || w.fullscreenState == .inFullscreen,
+              R.cierra(permiso: permiso(lugar), aLaVista: w === web, prestada: SesionesAgentes.shared.esPrestada(w)) else { return }
         w.closeAllMediaPresentations(completionHandler: nil)
     }
 
@@ -132,9 +175,8 @@ struct BarraDelVideo: ViewModifier {
 struct PantallaDelVideo: ViewModifier {
     @ObservedObject private var video = VideoCompleto.shared
     let activo: Bool
-    /// ¿Se puede ahora? (también para la pantalla completa que pide la página)
-    let permiso: Bool
-    let web: WKWebView
+    /// La pantalla está libre (también para la pantalla completa que pide la página).
+    let lugar: Bool
     let sitio: String
     let quieto: Bool
     let seguraArriba: CGFloat, seguraAbajo: CGFloat
@@ -160,7 +202,7 @@ struct PantallaDelVideo: ViewModifier {
             .animation(curva, value: video.abajo)
             .animation(.easeOut(duration: 0.2), value: video.aviso)
             .onChange(of: activo) { _, si in video.cambio(si) }
-            .onChange(of: permiso, initial: true) { _, si in video.permitir(si, web) }
+            .onChange(of: lugar, initial: true) { _, si in video.permitir(si) }
             .onReceive(NavegadorVoz.shared.$fase) { video.usaVoz($0 != .quieta) }
     }
 

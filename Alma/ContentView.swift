@@ -539,16 +539,16 @@ struct ContentView: View {
     private var enOtraCosa: Bool {
         nav.privada != nil || textoActivo || macro.aLaVista || pregunta.abierta || !tarjeta.datos.isEmpty || islaEscucha || mejora.estado != .apagada
     }
-    /// ¿Puede un video quedarse con la pantalla?
-    private var videoPuede: Bool {
-        navega && video.admite && !video.voz && !enOtraCosa && !isla.abierta && !isla.abajo && anchoPasos == 0 && nav.tocaTuya == nil && !pantallasPropias.contains(true)
+    /// La pantalla está libre para un video; lo de la página lo sabe VideoCompleto.permiso.
+    private var videoCabe: Bool {
+        navega && !enOtraCosa && !isla.abierta && !isla.abajo && anchoPasos == 0 && nav.tocaTuya == nil && !pantallasPropias.contains(true)
     }
     /// Corre un video y las barras se quitan: la página ocupa toda la pantalla. Cada barra vuelve con su orilla. Con VoiceOver o los
     /// controles por botón se quedan: ahí no hay cómo tocar una orilla.
-    private var aTodaPantalla: Bool { video.corre && videoPuede && !conVoiceOver && !conInterruptores }
+    private var aTodaPantalla: Bool { video.corre && video.permiso(videoCabe) && !conVoiceOver && !conInterruptores }
     private var sinArriba: Bool { aTodaPantalla && !video.arriba }
     private var pantallaDelVideo: PantallaDelVideo {
-        PantallaDelVideo(activo: aTodaPantalla, permiso: videoPuede, web: nav.web, sitio: nav.sitio, quieto: sinMovimiento,
+        PantallaDelVideo(activo: aTodaPantalla, lugar: videoCabe, sitio: nav.sitio, quieto: sinMovimiento,
                          seguraArriba: arribaVentana, seguraAbajo: abajoVentana, barraArriba: arribaVentana + arribaPagina, barraAbajo: abajoVentana + altoAbajo)
     }
     private var barraDeArriba: BarraDelVideo { BarraDelVideo(escondida: sinArriba, borde: .arriba, alto: arribaVentana + arribaPagina + 60, quieto: sinMovimiento) }

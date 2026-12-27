@@ -72,6 +72,17 @@ await p.touchscreen.tap(300, 300); await espera(p);
 revisa(ultimo().video.tocado === true, 'el dedo de la persona, sí');
 await p.close();
 
+p = await abre('/solo');
+await p.evaluate(() => { v.style.opacity = 0; v.play(); }); await espera(p);
+revisa(!ultimo()?.video, 'un video transparente no cuenta');
+await p.evaluate(() => { v.style.opacity = 1; document.body.style.opacity = 0.05; }); await espera(p, 2200);
+revisa(!ultimo()?.video, 'ni dentro de algo transparente');
+await p.evaluate(() => { document.body.style.opacity = 1; v.style.visibility = 'hidden'; }); await espera(p, 2200);
+revisa(!ultimo()?.video, 'ni uno oculto');
+await p.evaluate(() => { v.style.visibility = ''; }); await espera(p, 2200);
+revisa(!!ultimo()?.video, 'al verse, sí');
+await p.close();
+
 p = await abre('/con-marco');
 const m = p.frames().find((f) => f.url().includes('localhost'));
 await m.evaluate(() => v.play()); await espera(p);

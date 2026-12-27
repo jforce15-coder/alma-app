@@ -32,9 +32,44 @@ revisa(!es(v(500, 281), 1194, 834, ya: true), "si se achica de verdad, sale")
 
 // Lo que piden los marcos juntos
 let cine = R.Marco(video: v(1194, 672)), nada = R.Marco(), campo = R.Marco(campo: true), clave = R.Marco(clave: true)
-func pide(_ m: [R.Marco]) -> R.Pide { R.pide(m, escala: 1, ancho: 1194, alto: 740, ya: false) }
+func pide(_ m: [R.Marco], tocada: Bool = true) -> R.Pide { R.pide(m, tocada: tocada, escala: 1, ancho: 1194, alto: 740, ya: false) }
 revisa(pide([nada, cine]) == .video && pide([]) == .nada && pide([nada]) == .nada, "basta un marco con el video, también de otro sitio")
 revisa(pide([cine, campo]) == .volver && pide([cine, clave]) == .volver, "un campo de escribir o una contraseña en otro marco devuelve las barras")
+
+revisa(pide([cine], tocada: false) == .nada && pide([campo], tocada: false) == .volver, "sin un toque de la persona en la página, nada se esconde")
+
+// El cupo de marcos
+var t = R.Marcos()
+for i in 0..<R.Marcos.cupo { t.dice("v\(i)", cine, 0) }
+t.dice("otro", cine, 0)
+revisa(t.lista.count == R.Marcos.cupo && pide(t.lista) == .video, "con el cupo lleno, otro video no entra")
+t.dice("campo", campo, 1)
+revisa(t.lista.count == R.Marcos.cupo && pide(t.lista) == .volver && !t.clave, "un campo de escribir entra aunque esté lleno")
+t.dice("clave", clave, 1)
+revisa(t.lista.count == R.Marcos.cupo && t.clave && t.lista.contains(campo), "algo privado también, y no saca al campo")
+t.dice("clave", nada, 2)
+revisa(!t.clave, "al quitarse, deja de contar")
+t.vencen(5.5)
+revisa(t.lista == [nada], "el que ya no habla se va")
+
+// El aviso de cómo volver
+var av = R.Aviso()
+revisa(av.empieza(10), "sale la primera vez")
+av.termina(12)
+revisa(!av.cumplido && av.empieza(20), "si el aviso se corta, vuelve a salir")
+av.termina(20 + R.avisoDura)
+revisa(av.cumplido && !av.empieza(40), "después de su tiempo entero, ya no")
+var otro = R.Aviso(); _ = otro.empieza(0); otro.trajoBarra(); otro.termina(1)
+revisa(otro.cumplido, "si la persona trajo una barra, ya sabe cómo")
+var seguido = R.Aviso(); _ = seguido.empieza(0); seguido.termina(2); _ = seguido.empieza(2); seguido.termina(4)
+revisa(!seguido.cumplido, "dos pedazos no suman uno entero")
+
+// Ahora, y la pantalla completa que pide una página
+func per(_ l: Bool = true, _ a: Bool = true, _ c: Bool = false, _ v: Bool = false, _ t: Bool = false) -> Bool { R.permiso(lugar: l, admite: a, clave: c, voz: v, teclado: t) }
+revisa(per() && !per(false) && !per(true, false) && !per(true, true, true) && !per(true, true, false, true) && !per(true, true, false, false, true),
+       "una llamada, algo privado en un marco, la voz o el teclado quitan el permiso")
+revisa(!R.cierra(permiso: true, aLaVista: true, prestada: false) && R.cierra(permiso: false, aLaVista: true, prestada: false)
+       && R.cierra(permiso: true, aLaVista: false, prestada: false) && R.cierra(permiso: true, aLaVista: true, prestada: true), "se cierra sin permiso, en una pestaña de atrás o con Los 4")
 
 // Dónde se puede: con una sola cosa en contra, no
 func ad(_ n: Bool = true, _ m: Bool = true, _ p: Bool = false, _ d: Bool = false, _ l: Bool = false) -> Bool { R.admite(navegar: n, mirada: m, privada: p, delicada: d, prestada: l) }

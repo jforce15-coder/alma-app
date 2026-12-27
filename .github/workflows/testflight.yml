@@ -281,10 +281,12 @@ jobs:
           xcrun swiftc Alma/VideoCompletoReglas.swift Pruebas/VideoCompleto/main.swift -o /tmp/videocompleto
           /tmp/videocompleto
           grep -q 'privada: !NavegadorReglas.seVe(senales, liberada: false)' Alma/Navegador.swift && grep -q 'delicada: MundoReglas.esPrivada(host: host' Alma/Navegador.swift && grep -q 'prestada: SesionesAgentes.shared.esPrestada(web)))' Alma/Navegador.swift \
-            && grep -q 'private var aTodaPantalla: Bool { video.corre && videoPuede &&' Alma/ContentView.swift && grep -q 'navega && video.admite && !video.voz && !enOtraCosa' Alma/ContentView.swift \
-            || { echo "::error file=Alma/ContentView.swift::Las barras nunca se esconden en una página de contraseña, pago o banco, ni donde trabajan Los 4, ni con una llamada o un campo de escribir (VideoCompletoReglas.admite, videoPuede)."; exit 1; }
+            && grep -q 'private var aTodaPantalla: Bool { video.corre && video.permiso(videoCabe) &&' Alma/ContentView.swift && grep -q 'navega && !enOtraCosa && ' Alma/ContentView.swift \
+            || { echo "::error file=Alma/ContentView.swift::Las barras nunca se esconden en una página de contraseña, pago o banco, ni donde trabajan Los 4, ni con una llamada o un campo de escribir (VideoCompletoReglas.admite y permiso, videoCabe)."; exit 1; }
           grep -q 'override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { false }' Alma/VideoCompleto.swift && grep -q 'g.cancelsTouchesInView = false' Alma/VideoCompleto.swift \
             || { echo "::error file=Alma/VideoCompleto.swift::Las orillas miran los toques sin quedárselos: el reproductor los recibe igual."; exit 1; }
+          grep -q 'VideoCompleto.shared.toco(web)' Alma/Navegador.swift && grep -q 'pantallas.setObject(web.observe(' Alma/Navegador.swift && grep -q 'R.cierra(permiso: permiso(lugar), aLaVista: w === web' Alma/VideoCompleto.swift \
+            || { echo "::error file=Alma/Navegador.swift::Nada se esconde sin un toque de la persona en esa página, y la pantalla completa se vigila en cada pestaña (VideoCompleto)."; exit 1; }
           grep -q 'if w === web, w.fullscreenState != .notInFullscreen { return }' Alma/GiroVista.swift \
             || { echo "::error file=Alma/GiroVista.swift::Mientras la página está en la pantalla completa de iOS no se vuelve a poner en su lugar: la sacaría de ahí."; exit 1; }
 
