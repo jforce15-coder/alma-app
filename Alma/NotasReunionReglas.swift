@@ -131,12 +131,12 @@ enum NotasReunionReglas {
     static let sinDecirlo = "No pude decir en voz alta que iba a tomar notas, así que no las encendí. Tócalo en el inicio o escríbemelo."
     static let otraVoz = "No reconocí tu voz, así que no encendí las notas. Tócalo en el inicio o escríbemelo."
 
-    /// En la llamada, con Voice ID guardada: solo si lo que se acaba de decir es la voz de Juan. `cuando`: a qué hora llegó el
-    /// veredicto; tiene que ser de este turno (después de `turnoAnterior`). Sin huella, como siempre.
-    static func vozVale(huella: Bool, veredicto: String?, cuando: Date?, turnoAnterior: Date?) -> Bool {
+    /// En la llamada, con Voice ID guardada: solo si la voz de ESTE turno es la de Juan (VozIDReglas.Tramos). `nuevos`: el
+    /// veredicto de cada tramo del turno; `previos`: los que venían de antes sin veredicto. nil: todavía no llega. Un tramo muy
+    /// corto («poca») no decide; sin ninguno que sea su voz, no vale. Sin huella, como siempre.
+    static func vozVale(huella: Bool, nuevos: [String?], previos: [String?]) -> Bool {
         guard huella else { return true }
-        guard veredicto == "tuya", let c = cuando else { return false }
-        return turnoAnterior.map { c > $0 } ?? true
+        return (nuevos + previos).allSatisfy { $0 == "tuya" || $0 == "poca" } && nuevos.contains("tuya")
     }
 
     /// Por qué no se puede encender ahora; nil si se puede. `telefono`: una llamada en este iPhone. `alma`: una con Alma.
@@ -156,6 +156,27 @@ enum NotasReunionReglas {
         if mudo { return .nada }
         return seVe && !ipad ? .nada : .notifica
     }
+    /// Con la app ya fuera de la vista, la Actividad puede faltar después (la quitaron de la pantalla bloqueada): entonces va la
+    /// notificación, una vez (`dada`) mientras no se vuelva a la app.
+    static func notificaFuera(_ o: Origen, mudo: Bool, seVe: Bool, ipad: Bool, fuera: Bool, dada: Bool) -> Bool {
+        fuera && !dada && alSalir(o, mudo: mudo, seVe: seVe, ipad: ipad) == .notifica
+    }
+    /// Ni Actividad en vivo (en el iPad no cuenta) ni notificaciones: fuera de la app no hay dónde decir que escucha.
+    static func sinDondeVerse(isla: Bool, ipad: Bool, permiso: Bool) -> Bool { !permiso && (ipad || !isla) }
+    /// También se dice en voz alta: sin la palabra «Alma», que la despertaría.
+    static let sinDonde = "Con el teléfono bloqueado no verás que sigo escuchando. Para verlo, activa mis notificaciones en Ajustes."
+    /// Fuera de la vista, sin la Actividad: la notificación y, si no hay permiso, nunca escuchar sin que se sepa. `dicho`: ya se le
+    /// dijo, en esta reunión, que no lo vería. Lo que nadie pidió como notas se apaga; las notas se dicen en voz alta.
+    enum SinActividad: Equatable { case notifica, sigue, dice, apaga }
+    static func sinActividad(_ o: Origen, puedeAvisar: Bool, dicho: Bool) -> SinActividad {
+        if puedeAvisar { return .notifica }
+        guard esNota(o) else { return .apaga }
+        return dicho ? .sigue : .dice
+    }
+    /// Se apagó sola por eso: una línea, al volver a la app.
+    static func apagadaSinVerse(oyo: Bool) -> String { "Dejé de escuchar al salir de la app: no tenía cómo mostrarte que seguía." + (oyo ? " Guardé lo que oí." : "") }
+    /// Lo que Alma dice en voz alta, completo.
+    static func frase(yaConToque: Bool, sinDonde falta: Bool) -> String { (yaConToque ? avisales : alDecir) + (falta ? " " + sinDonde : "") }
     /// Lo que dicen la Actividad en vivo y la notificación. Nada de lo que se habla: la pantalla bloqueada la ve cualquiera.
     static func rotulo(_ o: Origen, mudo: Bool, oye: Oye) -> (titulo: String, linea: String) {
         let nota = esNota(o)
