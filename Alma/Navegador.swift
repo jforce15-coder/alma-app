@@ -70,7 +70,7 @@ final class Navegador: NSObject, ObservableObject {
             if direccion != oldValue { DispatchQueue.main.async { [weak self] in self?.revisarRoca() } }
             // La barra que Juan pidió deslizando desde arriba se va al cambiar de página (no con un #ancla o un ?parámetro).
             if barraPedida, PantallaPropiaReglas.otraPagina(oldValue, direccion) { barraPedida = false }
-            if PantallaPropiaReglas.otraPagina(oldValue, direccion) { VideoCompleto.shared.olvidar() }
+            if PantallaPropiaReglas.otraPagina(oldValue, direccion) { VideoCompleto.shared.olvidar(); Los4Senalan.shared.calla() }
         }
     }
     /// Para enseñar dónde está Juan: solo el sitio, y si va cifrado.

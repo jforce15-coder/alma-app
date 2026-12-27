@@ -582,16 +582,25 @@ struct ContentView: View {
 
     private var capaIsla: some View {
         ZStack { islaDelNavegador }
-            .onChange(of: nav.cargando) { _, c in if c { isla.calla() } else { isla.llego(nav) { ocupado } } }
+            .onChange(of: nav.cargando) { _, c in if c { isla.calla(); Los4Senalan.shared.calla() } else { isla.llego(nav) { ocupado }; Los4Senalan.shared.llego(nav) } }
             .onChange(of: ocupado) { _, o in if o { isla.calla() } }
-            .onChange(of: nav.actual) { _, _ in isla.calla(); isla.cerrar() }
+            .onChange(of: presenciaLos4, initial: true) { _, p in Los4Senalan.shared.cambia(p, nav) }
+            .onChange(of: nav.actual) { _, _ in isla.calla(); isla.cerrar(); Los4Senalan.shared.calla() }
             // Una pestaña nueva pide escribir: el campo de la isla (en el inicio, la barra de siempre).
             .onChange(of: nav.pedirBusqueda) { _, b in if b { DispatchQueue.main.async { nav.pedirBusqueda = false; isla.abrir(nav, vacia: true) } } }
             .onAppear {   // desde el inicio: solo si la pestaña es nueva (una búsqueda ya hecha en la barra no lo abre)
                 guard nav.pedirBusqueda else { return }
                 DispatchQueue.main.async { nav.pedirBusqueda = false; if nav.recien { isla.abrir(nav, vacia: true) } }
             }
-            .onDisappear { isla.cerrar(); isla.calla() }
+            .onDisappear { isla.cerrar(); isla.calla(); Los4Senalan.shared.cambia(.nadie, nav) }
+    }
+    /// Lo que dice la isla del navegador ahora (vacío: nada): con texto, la fila de Los 4 se esconde (Decisión 142 del Hub).
+    private var fraseIsla: String { mejora.estado == .apagada ? isla.frase : mejora.textoAviso }
+    /// Quién de Los 4 puede salir a señalar: los 4 en su fila, solo el Revisor (con «Te toca a ti») o nadie.
+    private var presenciaLos4: Los4SenalanReglas.Presencia {
+        Los4SenalanReglas.presencia(navega: navega, enInicio: nav.enInicio, propia: nav.pantallaPropia || nav.esSpacio,
+                                    frase: !fraseIsla.isEmpty, panel: isla.abierta || isla.abajo, video: aTodaPantalla,
+                                    pasos: anchoPasos > 0, pregunta: pregunta.abierta, privada: nav.privada?.rawValue)
     }
 
     @ViewBuilder private var islaDelNavegador: some View {
@@ -608,7 +617,7 @@ struct ContentView: View {
         }
         if !(isla.abierta && AlmaEnIslaReglas.enTira(ap)) {   // la tira queda debajo del panel
             AlmaEnIslaVista(modo: .navega, ap: ap, titulo: nav.sitio,
-                            navegando: .init(frase: mejora.estado == .apagada ? isla.frase : mejora.textoAviso, segura: nav.segura, escucha: islaEscucha)) { n in tocaronIsla(n) }
+                            navegando: .init(frase: fraseIsla, segura: nav.segura, escucha: islaEscucha)) { n in tocaronIsla(n) }
         }
         if isla.abierta || isla.abajo {
             Color(red: 30 / 255, green: 28 / 255, blue: 28 / 255).opacity(0.28).ignoresSafeArea()
@@ -691,6 +700,12 @@ struct ContentView: View {
                         .ignoresSafeArea(.keyboard, edges: nav.escribiendo && !nav.enInicio ? .bottom : [])
                 }
                 capaPasos
+                // Los 4 te ayudan (Los4SenalanReglas): juntos debajo de la isla; el que sabe sale a señalar lo importante.
+                if presenciaLos4 != .nadie {
+                    Los4SenalanCapa(ap: AlmaEnIslaReglas.siempre(islaAparato, ancho: ventana.width, arriba: arribaVentana),
+                                    abajo: altoAbajo + abajoVentana, solo: presenciaLos4 != .fila) { Los4Senalan.shared.pedir(nav) }
+                        .transition(.opacity)
+                }
                 // Sobre un video, las barras de arriba llevan su fondo: la hora y las pestañas se leen.
                 if aTodaPantalla {
                     Color.almaFondo.frame(height: max(1, arribaPagina))
@@ -753,6 +768,7 @@ struct ContentView: View {
                 // la roca (senalar deja lo que se marca al centro, así no lo tapa).
                 if !nav.enInicio, let m = nav.privada {
                     AvisoTeToca(motivo: m) { nav.listoPrivada() }
+                        .modifier(MideAvisoTeToca())
                         .padding(.top, navega ? arribaPagina + 8 : 52)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 } else if !nav.enInicio, let q = nav.tocaTuya, SesionesAgentes.shared.esPrestada(nav.web), anchoPasos == 0 {   // con los pasos, lo dice su renglón de abajo
