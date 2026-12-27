@@ -58,9 +58,14 @@ struct ContentView: View {
     /// La roca de Alma del navegador: la misma de las web apps, en una capa encima de la página.
     @StateObject private var roca = RocaNavegador()
     @ObservedObject private var isla = NavegadorIsla.shared
+    @ObservedObject private var video = VideoCompleto.shared   // un video a pantalla completa (VideoCompletoReglas)
+    @Environment(\.accessibilityVoiceOverEnabled) private var conVoiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var conInterruptores
     @ObservedObject private var pasos = PasosPedido.shared   // los Pasos del pedido, a la derecha (PasosPedido.swift)
     /// El ancho a la vista: al girar o cambiar la ventana del iPad, la isla y la barra del navegador se miden otra vez.
     @State private var anchoVisto: CGFloat = 0
+    /// Y lo que mide la zona de la hora: cambia al esconderla con un video y al traerla de vuelta.
+    @State private var horaVista: CGFloat = 0
     /// Lo que mide la barra de abajo del navegador: su lugar debajo de la página.
     @State private var altoAbajo = CGFloat(NavegadorIslaReglas.alto(renglon: false))
     @State private var llamadaOculta = false
@@ -94,7 +99,8 @@ struct ContentView: View {
 
     /// Alto de la zona de la hora (barra de estado) de la ventana: ahí vive la franja de deslizar del inicio.
     private var arribaVentana: CGFloat {
-        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.top ?? 0
+        _ = horaVista
+        return UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.top ?? 0
     }
 
     // (dividido en partes: todo junto era demasiado para el compilador)
@@ -106,7 +112,7 @@ struct ContentView: View {
             // Los 4 en la isla (Hub Decisión 058): en el iPhone, mientras la isla crece con un aviso, la hora de iOS se esconde.
             // Alma en la isla (Hub Decisión 059): en el iPhone, acompañando una página, la línea llega a la hora y se esconde.
             .statusBarHidden(FranjaReglas.ocultaHora(pedida: horaIsla, enInicio: nav.enInicio, esIpad: UIDevice.current.userInterfaceIdiom == .pad)
-                             || AlmaEnIslaReglas.ocultaHora(islaModo, islaAparato) || horaOrdenar)   // Ordenar: Los 4 adentro (escondeHora)
+                             || AlmaEnIslaReglas.ocultaHora(islaModo, islaAparato) || sinArriba || horaOrdenar)   // Ordenar: Los 4 adentro (escondeHora)
             .onReceive(NotificationCenter.default.publisher(for: .islaHora)) { n in horaIsla = !((n.object as? Bool) ?? true) }
             // Una pantalla de la app encima del inicio apaga la isla de la página (Hub Decisión 142; Puente.swift, IslaTapada)
             .modifier(IslaTapada(web: nav.webDelInicio, enInicio: nav.enInicio, propias: pantallasPropias))
@@ -528,9 +534,24 @@ struct ContentView: View {
     private var conAbajo: Bool { navega && (isla.abajo || !textoActivo) }
     /// Alma ya está en otra cosa: la isla no dice su frase.
     private var ocupado: Bool {
-        nav.privada != nil || textoActivo || nav.encogida || nav.verPestanas || macro.aLaVista || pregunta.abierta || !tarjeta.datos.isEmpty
-            || NavegadorVoz.shared.fase != .quieta || islaEscucha || mejora.estado != .apagada || SesionesAgentes.shared.prestamo != nil
+        enOtraCosa || nav.encogida || nav.verPestanas || NavegadorVoz.shared.fase != .quieta || SesionesAgentes.shared.prestamo != nil
     }
+    private var enOtraCosa: Bool {
+        nav.privada != nil || textoActivo || macro.aLaVista || pregunta.abierta || !tarjeta.datos.isEmpty || islaEscucha || mejora.estado != .apagada
+    }
+    /// La pantalla está libre para un video; lo de la página lo sabe VideoCompleto.permiso.
+    private var videoCabe: Bool {
+        navega && !enOtraCosa && !isla.abierta && !isla.abajo && anchoPasos == 0 && nav.tocaTuya == nil && !pantallasPropias.contains(true)
+    }
+    /// Corre un video y las barras se quitan: la página ocupa toda la pantalla. Cada barra vuelve con su orilla. Con VoiceOver o los
+    /// controles por botón se quedan: ahí no hay cómo tocar una orilla.
+    private var aTodaPantalla: Bool { video.corre && video.permiso(videoCabe) && !conVoiceOver && !conInterruptores }
+    private var sinArriba: Bool { aTodaPantalla && !video.arriba }
+    private var pantallaDelVideo: PantallaDelVideo {
+        PantallaDelVideo(activo: aTodaPantalla, lugar: videoCabe, sitio: nav.sitio, quieto: sinMovimiento,
+                         seguraArriba: arribaVentana, seguraAbajo: abajoVentana, barraArriba: arribaVentana + arribaPagina, barraAbajo: abajoVentana + altoAbajo)
+    }
+    private var barraDeArriba: BarraDelVideo { BarraDelVideo(escondida: sinArriba, borde: .arriba, alto: arribaVentana + arribaPagina + 60, quieto: sinMovimiento) }
     private var islaEscucha: Bool { conferencia || voz.estado == .hablando || voz.estado == .conectando }
     /// Lo que la página le deja a la línea de los Pasos del pedido; sin pedido en esta pestaña, nada.
     private var anchoPasos: CGFloat {
@@ -664,17 +685,25 @@ struct ContentView: View {
                 // Deslizar la barra cambia de pestaña: la página sigue al dedo y la vecina entra por el lado (PestanasVista.swift).
                 DeslizaPestanas {
                     WebVista(web: nav.web, cede: anchoPasos)
-                        .padding(.top, arribaPagina)
+                        .padding(.top, aTodaPantalla ? 0 : arribaPagina)
                         // la página llega hasta abajo (la barra va encima) y, si lo declara, hasta los costados en horizontal
-                        .ignoresSafeArea(.container, edges: hastaArriba ? .all : (nav.bordeCompleto ? Edge.Set([.bottom, .horizontal]) : .bottom))
+                        .ignoresSafeArea(.container, edges: hastaArriba || aTodaPantalla ? .all : (nav.bordeCompleto ? Edge.Set([.bottom, .horizontal]) : .bottom))
                         .ignoresSafeArea(.keyboard, edges: nav.escribiendo && !nav.enInicio ? .bottom : [])
                 }
                 capaPasos
+                // Sobre un video, las barras de arriba llevan su fondo: la hora y las pestañas se leen.
+                if aTodaPantalla {
+                    Color.almaFondo.frame(height: max(1, arribaPagina))
+                        .background(Color.almaFondo.ignoresSafeArea(edges: [.top, .horizontal]))
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .modifier(barraDeArriba)
+                }
                 // iPad: la fila de pestañas arriba, como Safari de iPad, en su propio lugar.
                 if filaPestanas {
                     FilaPestanas()
                         .padding(.horizontal, 12).padding(.top, bandaIsla + 4)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .modifier(barraDeArriba)
                         .transition(.opacity)
                 }
                 if limpio {
@@ -701,7 +730,7 @@ struct ContentView: View {
                 }
                 // Alma en la isla (Hub Decisión 059): arriba, encima de la franja; tocarla es tocar la roca.
                 if navega {
-                    capaIsla.zIndex(3)
+                    capaIsla.modifier(barraDeArriba).zIndex(3)
                 } else if let ap = islaAparato, let m = islaModo {
                     AlmaEnIslaVista(modo: m, ap: ap, titulo: nav.titulo) { n in tocaron(n) }
                         .transition(sinMovimiento ? .opacity : .opacity.combined(with: .scale(scale: 0.86, anchor: .top)))
@@ -766,16 +795,21 @@ struct ContentView: View {
         VStack(spacing: 0) {
             capas
             // La barra del navegador va debajo de la página, en su propio espacio.
-            if conAbajo && !isla.abajo { Color.clear.frame(height: altoAbajo) }
+            if !aTodaPantalla {   // con un video a pantalla completa, la página también usa ese espacio
+                if conAbajo && !isla.abajo { Color.clear.frame(height: altoAbajo) }
+            }
         }
-        .background(GeometryReader { g in Color.clear.onChange(of: g.size.width, initial: true) { _, w in anchoVisto = w } })
+        .background(GeometryReader { g in Color.clear.onChange(of: g.size.width, initial: true) { _, w in anchoVisto = w }
+            .onChange(of: g.safeAreaInsets.top, initial: true) { _, t in horaVista = t } })
         .overlay(alignment: .bottom) {
             if barraVisible { BarraDireccion().transition(.move(edge: .bottom).combined(with: .opacity)) }
             // Una pantalla de Spacio AM no lleva barra: su línea de progreso va sola, en el mismo borde de abajo.
             else if nav.pantallaPropia && !nav.enInicio { LineaCarga().allowsHitTesting(false).accessibilityHidden(true) }
             if conAbajo { BarraNavegador(ancho: ventana.width, abajo: abajoVentana, deLado: NavegadorIslaReglas.deLado(ancho: Double(ventana.width), alto: Double(ventana.height)), alInicio: { cerrarNavegador() }, alTrabajar: { sesiones = true })
-                .background(GeometryReader { g in Color.clear.onChange(of: g.size.height, initial: true) { _, h in if !isla.abajo { altoAbajo = h } } }) }
+                .background(GeometryReader { g in Color.clear.onChange(of: g.size.height, initial: true) { _, h in if !isla.abajo { altoAbajo = h } } })
+                .modifier(BarraDelVideo(escondida: aTodaPantalla && !video.abajo, borde: .abajo, alto: altoAbajo + abajoVentana + 20, quieto: sinMovimiento)) }
         }
+        .modifier(pantallaDelVideo)
         // La cuadrícula de pestañas cuelga de la pantalla (no de la barra, que se esconde sola), a pantalla completa como Safari.
         .fullScreenCover(isPresented: $nav.verPestanas) {
             PestanasVista().environmentObject(nav)
