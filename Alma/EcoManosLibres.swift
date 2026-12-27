@@ -100,8 +100,9 @@ enum EcoManosLibres {
         let d = ahora.timeIntervalSince(r)
         return d >= 0 && d < toqueTrasRuta
     }
-    /// iOS también avisa «cambio de salida» cuando la propia app cambia el modo del audio (motivo 3): ese no es un aparato.
-    static func rutaDeAparato(motivo: UInt) -> Bool { motivo != 3 }
+    /// Un aparato que llega (motivo 1) o se va (2). iOS también avisa «cambio de salida» por lo que hace la propia app: el modo del
+    /// audio (3), la bocina a mano (4) o el micrófono y la salida reacomodados (8).
+    static func rutaDeAparato(motivo: UInt) -> Bool { motivo == 1 || motivo == 2 }
     enum ToqueNotas: Equatable { case vale, repetido, deRuta }
     /// El toque del anillo que enciende o apaga las notas sin llamada: ni dos seguidos ni el que manda el carro al conectarse.
     static func toqueNotas(ultimoCambio: Date, ultimaRuta: Date?, ahora: Date) -> ToqueNotas {

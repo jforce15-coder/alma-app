@@ -1384,6 +1384,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         intentoConexion += 1   // Guardia (Hub #907): el reloj de «no contestó» de la llamada anterior ya no es de esta
         // Un solo micrófono: el Modo Inicio se calla ya (con la ficha pedida de antemano, la llamada abre el suyo enseguida).
         EscuchaInicio.shared.detener()
+        VozID.shared.nuevaLlamada()   // antes de abrir el micrófono: lo que digas mientras conecta ya es de esta llamada
         estado = .conectando; colaVoz = []; vaciarTurnoAbierto(); ultimaVozJuanMic = nil; topeCola = VozNativa.topeColaBase; reenviando = false; saludoDesde = nil; pausada = false; pausaRemotaEn = nil; cerrarTrasRespuesta = false; vozAlConectar = 0; inicioEnviado = false; antesDeFicha = []
         mudo = false; enChat = false; player.volume = LlamadaContinua.volumenVoz; cortesVoz = 0   // cada llamada empieza oyéndose
         modoTexto = SoloTextoReglas.empezar(enSilencio: silencioAlEmpezar); nivelLlamada = NivelLlamadaReglas.Estado()   // con voz (o en silencio, si se pidió así) y con el nivel de nuevo
@@ -1463,7 +1464,6 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private func conectar(agente: String, ficha: [String: Any]) {
         fichaLlego = true
         guard estado == .conectando else { return }
-        VozID.shared.nuevaLlamada()
         retomarLlamada = (ficha["retomar"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         coro.permitido = false   // llegó la conversación nueva: termina la espera (también la del cambio de agente)
         do {
@@ -2908,6 +2908,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         idLlamada = nil; idClaudio = nil; reglasTarjeta.terminar(); publicarTarjeta()   // vuelve Alma: el Panel de Claudio se quita
         volviendo = nuevo == .alma
         agente = nuevo
+        VozID.shared.nuevaLlamada()
         estado = .conectando
         cambiando = false; callarEnCambio = false
         if nuevo != .claudio { dichoEnCambio = [] }

@@ -182,7 +182,8 @@ final class Conferencia {
         let de = activa ? id : nil
         if let m = impide() { noPudo(m); if de == nil { alFallar?() }; return }
         let mio = intento.nuevo()
-        faltaDonde { [weak self] falta in
+        // Aquí solo se mira: el permiso se pide ya encendidas (anunciar), que su cartel no espere ni tape la frase.
+        faltaDonde(pedir: false) { [weak self] falta in
             guard let self, self.intento.vale(mio) else { alFallar?(); return }
             ModoCalle.shared.decirNotas(NotasReunionReglas.frase(yaConToque: self.origen == .toque && self.activa, sinDonde: falta)) { [weak self] dicho in
                 guard let self, self.intento.vale(mio) else { alFallar?(); return }
@@ -193,10 +194,10 @@ final class Conferencia {
     }
     private static var esIPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     /// ¿Fuera de la app no habría dónde ver que escucha? Con la Actividad en vivo no hace falta preguntar por el permiso.
-    private func faltaDonde(_ fin: @escaping (Bool) -> Void) {
+    private func faltaDonde(pedir: Bool, _ fin: @escaping (Bool) -> Void) {
         let isla = IslaActividades.shared.habilitadas, ipad = Conferencia.esIPad
         guard NotasReunionReglas.sinDondeVerse(isla: isla, ipad: ipad, permiso: false) else { fin(false); return }
-        Notificaciones.shared.puedeAvisar(pedir: UIApplication.shared.applicationState == .active) { puede in
+        Notificaciones.shared.puedeAvisar(pedir: pedir && UIApplication.shared.applicationState == .active) { puede in
             fin(NotasReunionReglas.sinDondeVerse(isla: isla, ipad: ipad, permiso: puede))
         }
     }
@@ -204,7 +205,7 @@ final class Conferencia {
     private func decirSinDonde() {
         guard activa, origen == .toque, dichoSinDonde != id, UIApplication.shared.applicationState == .active else { return }
         let mia = id; dichoSinDonde = mia
-        faltaDonde { [weak self] falta in
+        faltaDonde(pedir: true) { [weak self] falta in
             guard falta, let self, self.sigue(mia) else { return }
             Avisos.alerta(NotasReunionReglas.sinDonde) {}
         }
@@ -235,7 +236,10 @@ final class Conferencia {
         anunciada = true
         llamar(["que": "empieza", "id": id], accion: "conferencia", timeout: 20) { _ in }
         if UIApplication.shared.applicationState != .active { avisarFuera() }
-        else if origen == .voz { preguntarSeguir(NotasReunionReglas.avisales + " " + NotasReunionReglas.preguntaSeguir) }
+        else if origen == .voz {
+            preguntarSeguir(NotasReunionReglas.avisales + " " + NotasReunionReglas.preguntaSeguir)
+            faltaDonde(pedir: true) { _ in }   // Alma ya lo dijo; si dan el permiso, la notificación sale al salir de la app
+        }
         else { decirSinDonde() }
     }
     /// La Actividad en vivo: nace y muere con la escucha. La de unos minutos de «Alma» no sigue fuera de la app: no la lleva.

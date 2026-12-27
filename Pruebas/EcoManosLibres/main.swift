@@ -74,7 +74,8 @@ revisa(!E.pausaSinRespuesta(desdeCierre: t0.addingTimeInterval(-12), ultimoAudio
 revisa(E.toqueNotas(ultimoCambio: .distantPast, ultimaRuta: t0.addingTimeInterval(-1), ahora: t0) == .deRuta, "reproducir 1 s después de conectarse el carro: no enciende las notas")
 revisa(E.toqueNotas(ultimoCambio: .distantPast, ultimaRuta: nil, ahora: t0) == .vale && E.toqueNotas(ultimoCambio: .distantPast, ultimaRuta: t0.addingTimeInterval(-4), ahora: t0) == .vale, "el toque de Juan sí")
 revisa(E.toqueNotas(ultimoCambio: t0.addingTimeInterval(-1), ultimaRuta: nil, ahora: t0) == .repetido, "dos toques seguidos cuentan como uno")
-revisa(!E.rutaDeAparato(motivo: 3) && E.rutaDeAparato(motivo: 1) && E.rutaDeAparato(motivo: 2), "cambiar el modo del audio no es un aparato que se conecta")
+revisa(E.rutaDeAparato(motivo: 1) && E.rutaDeAparato(motivo: 2), "un aparato que llega o se va sí es un cambio de aparato")
+revisa(![3, 4, 8].contains { E.rutaDeAparato(motivo: $0) }, "lo que cambia la propia app (el modo, la bocina, el micrófono) no es un aparato")
 
 print(fallos == 0 ? "Todo bien" : "\(fallos) fallos")
 exit(fallos == 0 ? 0 : 1)
