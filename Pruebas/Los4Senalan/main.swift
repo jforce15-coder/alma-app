@@ -1,7 +1,8 @@
 // Pruebas de Los 4 te ayudan mientras navegas (Alma/Los4SenalanReglas.swift): cada uno con su función, uno a la vez, cada
 // cosa una sola vez por página, el recuadro sigue a la página y nada de lo escrito sale del sondeo.
-//   swiftc Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Alma/Los4SenalanReglas.swift Pruebas/Los4Senalan/main.swift -o /tmp/los4senalan && /tmp/los4senalan
-// Las corre el robot en cada PR (testflight.yml, «Probar Los 4 te ayudan al navegar»).
+//   swiftc Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Alma/NavegadorReglas.swift Alma/DireccionReglas.swift Alma/LlavesReglas.swift Alma/MundoReglas.swift Alma/Los4SenalanReglas.swift Pruebas/Los4Senalan/main.swift -o /tmp/los4senalan && /tmp/los4senalan
+// Las corre el robot en cada PR (testflight.yml, «Probar Los 4 te ayudan al navegar»). El sondeo, en un navegador de verdad:
+//   node Pruebas/Los4Senalan/pagina.mjs
 import CoreGraphics
 import Foundation
 
@@ -25,6 +26,18 @@ let m = S.marcas(json)
 revisa(m.count == 4, "lo que no se entiende (tipo raro, números malos, muy chico) se ignora")
 revisa(S.marcas(nil).isEmpty && S.marcas("hola").isEmpty && S.marcas("{\"a\":5}").isEmpty, "sin sondeo, nadie sale")
 
+// 2b · números que no son de una página de verdad: se descartan y nada se cae
+func una(_ x: String, _ y: String, _ w: String = "50", _ h: String = "50") -> [S.Marca] {
+    S.marcas("{\"a\":[{\"k\":\"busca\",\"x\":\(x),\"y\":\(y),\"w\":\(w),\"h\":\(h)}]}")
+}
+for n in ["1e27", "-1e27", "1e308", "1000001", "-1000001"] {
+    revisa(una(n, "1").isEmpty && una("1", n).isEmpty, "x o y de \(n): se descarta")
+}
+revisa(una("1", "1", "1e27").isEmpty && una("1", "1", "50", "1e27").isEmpty && una("1", "1", "20001").isEmpty && una("1", "1", "50", "20001").isEmpty, "ancho o alto de más de 20.000: se descarta")
+revisa(una("1000000", "-1000000", "20000", "20000").count == 1, "en el límite, todavía cuenta")
+let enormes = [1e27, -1e27, .infinity, .nan].map { S.Marca(ayuda: .busca, detalle: "", x: $0, y: $0, w: 9, h: 9).llave }
+revisa(enormes.count == 4 && S.turno([S.Marca(ayuda: .busca, detalle: "", x: 1e27, y: -1e27, w: 9, h: 9)], vistas: [], pedido: false).count == 1, "la llave de una cosa nunca se cae, aunque el número sea enorme")
+
 // 3 · el turno: lo delicado primero, uno por función, como mucho 2 solos, sin la búsqueda si hay algo más
 let t = S.turno(m, vistas: [], pedido: false)
 revisa(t.map { $0.ayuda } == [.clave, .sigue], "salen solos: la contraseña y luego dónde seguir (tope 2, sin búsqueda)")
@@ -38,14 +51,44 @@ revisa(S.turno(soloBusca, vistas: [], pedido: false).map { $0.ayuda } == [.busca
 var corrida = m[0]; corrida.x += 1; corrida.y -= 2
 revisa(corrida.llave == m[0].llave, "un reacomodo de unos puntos es la misma cosa")
 
-// 3b · sin candado, ni la contraseña ni el botón de seguir (una página falsa no recibe el respaldo de Alma)
-revisa(S.seguras(m, segura: false).allSatisfy { $0.ayuda != .clave && $0.ayuda != .sigue } && S.seguras(m, segura: false).count == 1, "sin https: solo la búsqueda")
-revisa(S.seguras(m, segura: true) == m, "con https: todo")
+revisa(S.turno(m, vistas: [], pedido: false, ya: 1).count == 1 && S.turno(m, vistas: [], pedido: false, ya: 2).isEmpty && S.turno(m, vistas: [], pedido: false, ya: 9).isEmpty, "el tope de 2 es por página, aunque la fila se esconda y vuelva")
+revisa(S.turno(m, vistas: [], pedido: true, ya: 9).count == 3, "tocar la fila no tiene tope")
+// antes de salir se vuelve a mirar: lo que ya no está (o se fue a otro lado) se omite
+var movida = m[1]; movida.y += 20
+var lejos = m[1]; lejos.y += 200
+revisa(S.sigueAhi(m[1], en: [m[0], movida]) == movida, "sigue ahí: sale, con su recuadro de ahora")
+revisa(S.sigueAhi(m[1], en: []) == nil && S.sigueAhi(m[1], en: [lejos]) == nil && S.sigueAhi(m[1], en: [m[0], m[2], m[3]]) == nil, "ya no está, o ahora es otra cosa: se omite")
+
+// 3b · qué se puede señalar en cada página
+func seguras(_ segura: Bool, _ sitio: String = "ejemplo.com", privada: Bool = false, tarjeta: Bool = false) -> [S.Ayuda] {
+    S.seguras(m, segura: segura, sitio: sitio, privada: privada, tarjeta: tarjeta).map { $0.ayuda }
+}
+revisa(seguras(false) == [.busca], "sin https: solo la búsqueda")
+revisa(seguras(true, "") == [.busca], "sin un sitio claro: solo la búsqueda")
+revisa(seguras(true) == m.map { $0.ayuda }, "con https: todo")
+revisa(seguras(true, privada: true) == [.busca, .clave, .clave], "en una página de banco, pago o cuenta: el botón de seguir no")
+revisa(seguras(true, tarjeta: true) == [.busca, .clave, .clave], "con un campo de tarjeta: el botón de seguir no")
+revisa(MundoReglas.esPrivada(host: "www.banrural.com.gt", ruta: "/", titulo: "") && MundoReglas.esPrivada(host: "tienda.com", ruta: "/checkout", titulo: "") && !MundoReglas.esPrivada(host: "ejemplo.com", ruta: "/registro", titulo: "Registro"), "banco y pago son páginas privadas; un registro cualquiera no")
+revisa(S.hayTarjeta("{\"a\":[],\"t\":true}") && !S.hayTarjeta("{\"a\":[],\"t\":false}"), "la página dice si pide una tarjeta")
+revisa(S.hayTarjeta(nil) && S.hayTarjeta("hola") && S.hayTarjeta("{\"a\":[]}") && S.hayTarjeta("{\"t\":false,\"a\":[{\"k\":\"clave\",\"s\":\"tarjeta\",\"x\":1,\"y\":1,\"w\":50,\"h\":50}]}"), "si no se entiende, cuenta como que sí")
 
 // 4 · las frases: cortas, de tú, y lo delicado lo escribe Juan
-revisa(S.frase(m[1]) == "Aquí va tu contraseña. La escribes tú.", "la contraseña la escribes tú")
-revisa(S.frase(m[3]).contains("código") && S.frase(m[3]).contains("tú"), "el código también")
-revisa(S.Ayuda.allCases.allSatisfy { a in S.frase(S.Marca(ayuda: a, detalle: "", x: 0, y: 0, w: 9, h: 9)).count <= 40 }, "todas caben en una línea")
+revisa(S.frase(m[1], sitio: "ejemplo.com") == "Contraseña para ejemplo.com. La escribes tú.", "la contraseña: para qué sitio, y la escribes tú")
+revisa(S.frase(m[3], sitio: "ejemplo.com") == "Código para ejemplo.com. Lo escribes tú.", "el código también")
+revisa(S.frase(S.Marca(ayuda: .clave, detalle: "tarjeta", x: 0, y: 0, w: 9, h: 9), sitio: "ejemplo.com") == "Tarjeta para ejemplo.com. La escribes tú.", "la tarjeta también")
+revisa(S.Ayuda.allCases.filter { $0 != .clave }.allSatisfy { a in S.frase(S.Marca(ayuda: a, detalle: "", x: 0, y: 0, w: 9, h: 9), sitio: "ejemplo.com").count <= 40 }, "las demás caben en una línea")
+revisa(S.sitio("entrar.Ejemplo.com") == "ejemplo.com" && S.sitio("www.tienda.com.gt") == "tienda.com.gt" && S.sitio("otro.github.io") == "otro.github.io", "el sitio de verdad: su dominio")
+revisa(S.sitio("ejemplo.com.entrar.sitio-raro.net") == "sitio-raro.net", "lo que cuenta es el final, no como empieza")
+revisa([nil, "", "localhost", "192.168.1.1", "[::1]", "ejеmplo.com"].allSatisfy { S.sitio($0).isEmpty }, "sin un dominio claro, vacío")
+let pantalla = CGRect(x: 0, y: 59, width: 390, height: 650)
+let largo = S.frase(m[1], sitio: String(repeating: "a", count: 60) + ".sitio-raro.net")
+revisa(largo.contains(".sitio-raro.net. La escribes") && !largo.contains("…"), "un sitio largo va completo")
+let una1 = S.fraseMedida("Aquí sigues.", en: pantalla), varias = S.fraseMedida(largo, en: pantalla)
+revisa(una1.height == 26 && una1.width < 150, "una frase corta, en un renglón")
+revisa(varias.width <= 300 && varias.height >= 26 + 17 * 3, "una larga, en los renglones que haga falta")
+revisa(S.fraseMedida(largo, en: CGRect(x: 0, y: 0, width: 200, height: 600)).width <= 184, "y nunca más ancha que la pantalla")
+let altaArriba = S.frasePunto(CGRect(x: 100, y: 110, width: 100, height: 40), ancho: 300, alto: 77, en: pantalla)
+revisa(altaArriba.y - 38.5 >= 150, "una frase alta que no cabe encima va debajo, sin tapar la cosa")
 
 // 5 · el recuadro sigue a la página: documento × zoom − lo que se movió
 let r = S.enVista(m[1], zoom: 2, corrido: CGPoint(x: 0, y: 100))
@@ -79,18 +122,23 @@ let volvio = LosCuatroIslaReglas.volver(3, .isla(ap), desde: destino, t: 99, lad
 revisa(abs(volvio.pos.x - casas[3].x) < 0.01 && abs(volvio.pos.y - casas[3].y) < 0.01, "y vuelve a su lugar en la fila")
 
 // 8 · cuándo se ve la fila: o Los 4 o el texto, ni en el inicio ni en las pantallas de Spacio AM
-revisa(S.filaVisible(navega: true, enInicio: false, propia: false, frase: false, panel: false, video: false, pasos: false, pregunta: false), "navegando, se ven")
-revisa(!S.filaVisible(navega: true, enInicio: false, propia: false, frase: true, panel: false, video: false, pasos: false, pregunta: false), "con la frase de la isla, no")
-revisa(!S.filaVisible(navega: true, enInicio: true, propia: false, frase: false, panel: false, video: false, pasos: false, pregunta: false), "en el inicio, no")
-revisa(!S.filaVisible(navega: true, enInicio: false, propia: true, frase: false, panel: false, video: false, pasos: false, pregunta: false), "en una pantalla de Spacio AM, no")
-revisa(!S.filaVisible(navega: true, enInicio: false, propia: false, frase: false, panel: false, video: true, pasos: false, pregunta: false), "con un video a pantalla completa, no")
-revisa(!S.filaVisible(navega: true, enInicio: false, propia: false, frase: false, panel: false, video: false, pasos: true, pregunta: false), "con los Pasos del pedido, no (ya trabajan)")
+revisa(S.filaVisible(navega: true, enInicio: false, propia: false, frase: false, panel: false, video: false, pasos: false, pregunta: false, privada: false), "navegando, se ven")
+revisa(!S.filaVisible(navega: true, enInicio: false, propia: false, frase: true, panel: false, video: false, pasos: false, pregunta: false, privada: false), "con la frase de la isla, no")
+revisa(!S.filaVisible(navega: true, enInicio: true, propia: false, frase: false, panel: false, video: false, pasos: false, pregunta: false, privada: false), "en el inicio, no")
+revisa(!S.filaVisible(navega: true, enInicio: false, propia: true, frase: false, panel: false, video: false, pasos: false, pregunta: false, privada: false), "en una pantalla de Spacio AM, no")
+revisa(!S.filaVisible(navega: true, enInicio: false, propia: false, frase: false, panel: false, video: true, pasos: false, pregunta: false, privada: false), "con un video a pantalla completa, no")
+revisa(!S.filaVisible(navega: true, enInicio: false, propia: false, frase: false, panel: false, video: false, pasos: true, pregunta: false, privada: false), "con los Pasos del pedido, no (ya trabajan)")
+
+revisa(!S.filaVisible(navega: true, enInicio: false, propia: false, frase: false, panel: false, video: false, pasos: false, pregunta: false, privada: true), "con la pausa de privacidad, no (habla «Te toca a ti»)")
 
 // 9 · el sondeo no saca nada de lo escrito: solo tipo, detalle y recuadro
 let sale = S.sondeo.components(separatedBy: "out.push(").dropFirst().map { $0.prefix(while: { $0 != ")" }) }
 revisa(sale.count == 1 && sale[0].contains("{k:k,s:sub||'',x:r.left+scrollX,y:r.top+scrollY,w:r.width,h:r.height}"), "lo único que devuelve es tipo, detalle y recuadro")
 revisa(!S.sondeo.contains("postMessage") && !S.sondeo.contains("fetch(") && !S.sondeo.contains("XMLHttpRequest"), "el sondeo no manda nada a ningún lado")
 revisa(!S.sondeo.contains(".value,") && !S.sondeo.contains("value:"), "nunca devuelve lo escrito en un campo")
+
+revisa(S.sondeo.contains("return JSON.stringify({a:out.slice(0,16),t:conTarjeta});"), "y si hay un campo de tarjeta (sí o no)")
+revisa(!["enviar", "confirmar", "aceptar", "confirm", "submit"].contains { S.sondeo.contains("|" + $0 + "|") || S.sondeo.contains("|" + $0 + ")") }, "enviar, confirmar y aceptar no son «seguir»")
 
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallo(s).")
 exit(fallos == 0 ? 0 : 1)

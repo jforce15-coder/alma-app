@@ -12,8 +12,8 @@ import Foundation
 /// (LosCuatroIslaReglas.salir), marca el recuadro con su color y una frase corta, se queda un momento y vuelve
 /// (LosCuatroIslaReglas.volver). Uno a la vez; cada cosa una sola vez por página; tocar la fila los hace señalar otra vez.
 ///
-/// Lo que se lee de la página es solo DÓNDE está cada cosa y de qué tipo es (sondeo): nunca lo escrito, ni las etiquetas,
-/// ni nada que salga del teléfono. Lógica pura: Pruebas/Los4Senalan. La vista: Alma/Los4Senalan.swift.
+/// Lo que la página entrega es solo DÓNDE está cada cosa y de qué tipo es (sondeo): nunca lo escrito ni las etiquetas, y
+/// nada sale del teléfono. El sitio que dice la frase lo pone la app, no la página. Lógica pura: Pruebas/Los4Senalan. La vista: Alma/Los4Senalan.swift.
 enum Los4SenalanReglas {
     /// La función de cada uno (0 Coordinador · 1 Buscador · 2 Navegador · 3 Revisor). Hub docs/GLOSARIO.md («Los 4 te ayudan»).
     enum Ayuda: String, CaseIterable {
@@ -21,7 +21,7 @@ enum Los4SenalanReglas {
         case clave
         /// Coordinador: lo que falta llenar (un campo obligatorio vacío).
         case falta
-        /// Navegador: dónde enfocar para seguir (el botón principal: Continuar, Siguiente, Entrar, Enviar).
+        /// Navegador: dónde enfocar para seguir (el botón principal: Continuar, Siguiente, Entrar).
         case sigue
         /// Buscador: el cuadro para buscar en el sitio.
         case busca
@@ -38,7 +38,12 @@ enum Los4SenalanReglas {
         var detalle: String
         var x: Double, y: Double, w: Double, h: Double
         /// La misma cosa en la misma página (redondeada: un reacomodo de un punto no la vuelve nueva).
-        var llave: String { "\(ayuda.rawValue):\(Int((x / 24).rounded())):\(Int((y / 24).rounded()))" }
+        var llave: String { "\(ayuda.rawValue):\(Marca.casilla(x)):\(Marca.casilla(y))" }
+        private static func casilla(_ v: Double) -> Int {
+            v.isFinite ? Int((min(max(v, -Num.lejos), Num.lejos) / 24).rounded()) : 0
+        }
+        /// ¿Es la misma cosa, un momento después? (mismo tipo y casi en el mismo lugar)
+        func es(_ o: Marca) -> Bool { ayuda == o.ayuda && detalle == o.detalle && abs(x - o.x) <= 24 && abs(y - o.y) <= 24 }
     }
 
     /// Los tiempos y medidas (segundos y puntos).
@@ -57,18 +62,33 @@ enum Los4SenalanReglas {
         /// La frase: su alto y la separación del recuadro.
         static let frase = 26.0
         static let fraseAire = 6.0
+        /// Lo más ancha que es la frase y lo que suma cada renglón de más.
+        static let fraseAncho = 300.0
+        static let renglon = 17.0
         /// Lo mínimo que se ve de la cosa en pantalla para señalarla.
         static let minimo = 12.0
+        /// Lo más lejos y lo más grande que puede estar una cosa (puntos CSS): lo demás no es de una página de verdad.
+        static let lejos = 1_000_000.0
+        static let grande = 20_000.0
     }
 
-    /// Lo que dice el que señala. Corto, en simple y de tú.
-    static func frase(_ m: Marca) -> String {
+    /// El sitio de verdad, puesto por la app («ejemplo.com»; MundoReglas.raiz). Vacío si no hay un dominio claro (un aparato de
+    /// la casa, letras de otro alfabeto sin convertir): entonces no se señala nada delicado.
+    static func sitio(_ host: String?) -> String {
+        guard let h = host, h.allSatisfy({ $0.isASCII }), !h.contains(":") else { return "" }
+        let p = h.split(separator: ".")
+        guard p.count >= 2, p.last?.contains(where: { $0.isLetter }) == true else { return "" }
+        return MundoReglas.raiz(h)
+    }
+
+    /// Lo que dice el que señala. Corto, en simple y de tú; en lo delicado, para qué sitio es (completo: nunca se recorta).
+    static func frase(_ m: Marca, sitio: String) -> String {
         switch m.ayuda {
         case .clave:
             switch m.detalle {
-            case "codigo": return "Aquí va el código. Lo escribes tú."
-            case "tarjeta": return "Aquí va tu tarjeta. La escribes tú."
-            default: return "Aquí va tu contraseña. La escribes tú."
+            case "codigo": return "Código para \(sitio). Lo escribes tú."
+            case "tarjeta": return "Tarjeta para \(sitio). La escribes tú."
+            default: return "Contraseña para \(sitio). La escribes tú."
             }
         case .falta: return "Aquí falta llenar."
         case .sigue: return "Aquí sigues."
@@ -76,7 +96,16 @@ enum Los4SenalanReglas {
         }
     }
 
-    /// Lee lo que devolvió el sondeo ({"a":[{k,s,x,y,w,h}]}); lo que no se entiende se ignora.
+    /// Lo que ocupa la frase: en un renglón si cabe; si no, en los que hagan falta (nunca se corta).
+    static func fraseMedida(_ texto: String, en visible: CGRect) -> CGSize {
+        let n = Double(texto.count), tope = max(80, min(Num.fraseAncho, Double(visible.width) - 16))
+        guard n * 7.4 + 28 > tope else { return CGSize(width: n * 7.4 + 28, height: Num.frase) }
+        let renglones = max(2, (n * 8.2 / (tope - 28)).rounded(.up))
+        return CGSize(width: tope, height: Num.frase + (renglones - 1) * Num.renglon)
+    }
+
+    /// Lee lo que devolvió el sondeo ({"a":[{k,s,x,y,w,h}],"t":…}); lo que no se entiende o no cabe en una
+    /// página de verdad se ignora.
     static func marcas(_ json: String?) -> [Marca] {
         guard let d = json?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
               let a = o["a"] as? [[String: Any]] else { return [] }
@@ -84,26 +113,45 @@ enum Los4SenalanReglas {
             guard let k = x["k"] as? String, let ay = Ayuda(rawValue: k) else { return nil }
             let n = { (c: String) in (x[c] as? NSNumber)?.doubleValue ?? .nan }
             let m = Marca(ayuda: ay, detalle: x["s"] as? String ?? "", x: n("x"), y: n("y"), w: n("w"), h: n("h"))
-            guard [m.x, m.y, m.w, m.h].allSatisfy({ $0.isFinite }), m.w >= 4, m.h >= 4 else { return nil }
+            guard [m.x, m.y, m.w, m.h].allSatisfy({ $0.isFinite }), m.w >= 4, m.h >= 4,
+                  abs(m.x) <= Num.lejos, abs(m.y) <= Num.lejos, m.w <= Num.grande, m.h <= Num.grande else { return nil }
             return m
         }
     }
 
+    /// ¿La página tiene un campo de tarjeta, se vea o no ahora? Si no se entiende lo que dijo, cuenta como que sí.
+    static func hayTarjeta(_ json: String?) -> Bool {
+        guard let d = json?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let t = o["t"] as? Bool else { return true }
+        return t || marcas(json).contains { $0.ayuda == .clave && $0.detalle == "tarjeta" }
+    }
+
     /// A quiénes les toca, en orden: una cosa por función (la primera que la página dio), sin las ya señaladas en esta
-    /// página y, si salen solos, como mucho `tope`. Una búsqueda no se señala si hay algo más importante en la página.
-    static func turno(_ m: [Marca], vistas: Set<String>, pedido: Bool) -> [Marca] {
+    /// página y, si salen solos, como mucho `tope` por página (`ya`: los que ya salieron solos). Una búsqueda no se señala si hay algo más importante en la página.
+    static func turno(_ m: [Marca], vistas: Set<String>, pedido: Bool, ya: Int = 0) -> [Marca] {
         var una: [Ayuda: Marca] = [:]
         for x in m where una[x.ayuda] == nil && (pedido || !vistas.contains(x.llave)) { una[x.ayuda] = x }
         var L = una.values.sorted { $0.ayuda.orden < $1.ayuda.orden }
         if !pedido && L.count > 1 { L.removeAll { $0.ayuda == .busca } }
-        return pedido ? L : Array(L.prefix(Num.tope))
+        return pedido ? L : Array(L.prefix(max(0, Num.tope - ya)))
     }
 
-    /// En una página sin candado (sin https) no se señala la contraseña ni el botón de seguir: parecería que Alma respalda
-    /// una página que podría ser falsa (revisor-seguridad, BAJO). Lo demás sí.
-    static func seguras(_ m: [Marca], segura: Bool) -> [Marca] {
-        segura ? m : m.filter { $0.ayuda != .clave && $0.ayuda != .sigue }
+    /// Lo que se puede señalar aquí. Sin candado (https) o sin un sitio claro, ni la contraseña ni el botón de seguir. El botón
+    /// de seguir tampoco en una página privada (MundoReglas.esPrivada: banco, pago, cuenta) ni donde se pide una tarjeta: ahí
+    /// el paso lo decide Juan solo.
+    static func seguras(_ m: [Marca], segura: Bool, sitio: String, privada: Bool, tarjeta: Bool) -> [Marca] {
+        let clara = segura && !sitio.isEmpty
+        return m.filter { x in
+            switch x.ayuda {
+            case .clave: return clara
+            case .sigue: return clara && !privada && !tarjeta
+            case .falta, .busca: return true
+            }
+        }
     }
+
+    /// La cosa que iba a señalar, como está ahora en la página (nil: ya no está o ya no se puede señalar).
+    static func sigueAhi(_ m: Marca, en ahora: [Marca]) -> Marca? { ahora.first { $0.es(m) } }
 
     /// El recuadro de la cosa en la vista de la página (puntos): el documento por el zoom, menos lo que se movió.
     static func enVista(_ m: Marca, zoom: Double, corrido: CGPoint) -> CGRect {
@@ -124,8 +172,8 @@ enum Los4SenalanReglas {
     }
 
     /// Dónde va la frase: encima del recuadro si cabe; si no, debajo. Centrada en la cosa y dentro de la pantalla.
-    static func frasePunto(_ r: CGRect, ancho: Double, en visible: CGRect) -> CGPoint {
-        let h = Num.frase, a = Num.fraseAire
+    static func frasePunto(_ r: CGRect, ancho: Double, alto: Double = Num.frase, en visible: CGRect) -> CGPoint {
+        let h = alto, a = Num.fraseAire
         let arriba = Double(r.minY) - a - h / 2, abajo = Double(r.maxY) + a + h / 2
         let y = arriba - h / 2 >= Double(visible.minY) ? arriba : abajo
         let medio = ancho / 2 + 8
@@ -137,34 +185,59 @@ enum Los4SenalanReglas {
     static func puesto(_ r: CGRect) -> LosCuatroIslaReglas.P { .init(Double(r.minX), Double(r.minY)) }
 
     /// ¿Se ve la fila de Los 4 en el navegador? Nunca encima del texto de la isla (o Los 4 o el texto, Decisión 142 del Hub),
-    /// del panel o del cuadro de abajo, de un video a pantalla completa, de los Pasos del pedido (ahí ya están trabajando) ni
-    /// de una pantalla propia de Spacio AM o el inicio (esas pintan su propia isla).
-    static func filaVisible(navega: Bool, enInicio: Bool, propia: Bool, frase: Bool, panel: Bool, video: Bool, pasos: Bool, pregunta: Bool) -> Bool {
-        navega && !enInicio && !propia && !frase && !panel && !video && !pasos && !pregunta
+    /// del panel o del cuadro de abajo, de un video a pantalla completa, de los Pasos del pedido (ahí ya están trabajando),
+    /// de una pantalla propia de Spacio AM o el inicio (esas pintan su propia isla) ni con la pausa de privacidad (ahí habla
+    /// el aviso «Te toca a ti»; al tocar «Listo» vuelven). Con la fila escondida nadie sale ni se dice nada.
+    static func filaVisible(navega: Bool, enInicio: Bool, propia: Bool, frase: Bool, panel: Bool, video: Bool, pasos: Bool, pregunta: Bool, privada: Bool) -> Bool {
+        navega && !enInicio && !propia && !frase && !panel && !video && !pasos && !pregunta && !privada
     }
 
-    /// El sondeo: corre en la página y devuelve solo tipo y recuadro de lo que se ve (nunca valores ni textos).
-    static let sondeo = """
+    /// El sondeo: corre en la página y devuelve solo tipo y recuadro de lo que de verdad se ve (nunca valores ni textos), y si
+    /// hay un campo de tarjeta. Qué es una contraseña, un código o una tarjeta lo dicen las mismas reglas del detector de
+    /// privacidad (Navegador.jsDetector: CODIGO, TARJETA, PAGO_SRC, pista y tipo, iguales; lo revisa testflight.yml).
+    /// Probado en un navegador de verdad: Pruebas/Los4Senalan/pagina.mjs.
+    static let sondeo = #"""
     (function(){try{
-      var vw=innerWidth,vh=innerHeight,out=[];
+      var vw=innerWidth,vh=innerHeight,out=[],conTarjeta=false;
+      var CODIGO = /(one.?time|\botp\b|2fa|mfa|verification.?code|verify.?code|c[oó]digo de verificaci[oó]n|c[oó]digo de acceso|c[oó]digo enviado|c[oó]digo sms|sms.?code|security.?code|totp|passcode|authenticator)/i;
+      var TARJETA = /(card.?number|cardnumber|cc-?num|cc-?csc|cc-?exp|\bcvv\b|\bcvc\b|\bcsc\b|n[uú]mero de (la )?tarjeta|c[oó]digo de seguridad|fecha de vencimiento)/i;
+      var PAGO_SRC = /(js\.stripe\.com|stripe\.network|braintreegateway|adyen|checkoutshopper|secure\.checkout|paypal\.com\/.*(card|checkout)|mercadopago|recurly|chargify)/i;
+      function pista(e) {
+        var l = ''; try { if (e.labels && e.labels[0]) l = e.labels[0].textContent; } catch (x) {}
+        return [e.name, e.id, e.placeholder, e.getAttribute('aria-label'), l].join(' ');
+      }
+      function tipo(e) {
+        var ty = (e.type || '').toLowerCase(), ac = (e.getAttribute('autocomplete') || '').toLowerCase();
+        if (ty === 'password' || /current-password|new-password/.test(ac)) return 'clave';
+        if (/one-time-code/.test(ac)) return 'codigo';
+        if (/cc-(number|csc|exp)/.test(ac)) return 'tarjeta';
+        if (ty === 'hidden' || ty === 'checkbox' || ty === 'radio' || ty === 'submit' || ty === 'button') return '';
+        var p = pista(e);
+        if (TARJETA.test(p)) return 'tarjeta';
+        if (CODIGO.test(p)) return 'codigo';
+        return '';
+      }
+      /* Se ve: en la pantalla, con su opacidad y la de sus padres, y sin nada encima en su centro. */
       function vis(e){var r=e.getBoundingClientRect();if(r.width<6||r.height<6)return null;
         if(r.bottom<0||r.top>vh||r.right<0||r.left>vw)return null;var s=getComputedStyle(e);
-        if(s.visibility==='hidden'||s.display==='none'||+s.opacity===0)return null;return r;}
-      function add(k,e,sub){var r=vis(e);if(!r)return;out.push({k:k,s:sub||'',x:r.left+scrollX,y:r.top+scrollY,w:r.width,h:r.height});}
+        if(s.visibility!=='visible'||s.display==='none')return null;
+        var o=1;for(var p=e;p&&p.nodeType===1;p=p.parentElement){o*=+getComputedStyle(p).opacity;if(o<0.2)return null;}
+        var q=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+        return q&&(q===e||e.contains(q))?r:null;}
+      function add(k,e,sub){var r=vis(e);if(!r)return false;out.push({k:k,s:sub||'',x:r.left+scrollX,y:r.top+scrollY,w:r.width,h:r.height});return true;}
       function attr(e){return [e.name,e.id,e.getAttribute('autocomplete'),e.getAttribute('placeholder'),e.getAttribute('aria-label')].join(' ').toLowerCase();}
-      var CODIGO=/(one.?time|otp|2fa|mfa|verification|c[oó]digo|passcode|\\bpin\\b)/, TARJETA=/(cc-|card|tarjeta|cvv|cvc|csc)/;
       var ins=[].slice.call(document.querySelectorAll('input,textarea,select')).slice(0,300);
-      ins.forEach(function(e){var t=(e.type||'text').toLowerCase();if(t==='hidden'||e.disabled||e.readOnly)return;var a=attr(e);
-        if(t==='password'||/current-password|new-password/.test(a))add('clave',e,'clave');
-        else if(/one-time-code/.test(a)||CODIGO.test(a))add('clave',e,'codigo');
-        else if(TARJETA.test(a))add('clave',e,'tarjeta');
+      ins.forEach(function(e){var t=(e.type||'text').toLowerCase(),c=tipo(e);if(c==='tarjeta')conTarjeta=true;
+        if(t==='hidden'||e.disabled||e.readOnly)return;
+        if(c)add('clave',e,c);
         else if((e.required||e.getAttribute('aria-required')==='true')&&!e.value&&['checkbox','radio','submit','button'].indexOf(t)<0)add('falta',e);
-        else if(t==='search'||e.closest('[role=search]')||/(^|\\s)(q|query|search|buscar)(\\s|$)/.test(a))add('busca',e);});
-      var B=/^(continuar|siguiente|seguir|entrar|iniciar sesi[oó]n|acceder|ingresar|enviar|confirmar|aceptar|next|continue|sign in|log ?in|submit|confirm)\\b/i;
+        else if(t==='search'||e.closest('[role=search]')||/(^|\s)(q|query|search|buscar)(\s|$)/.test(attr(e)))add('busca',e);});
+      [].forEach.call(document.querySelectorAll('iframe'),function(f){if(PAGO_SRC.test(f.getAttribute('src')||'')&&f.getBoundingClientRect().width>=6)conTarjeta=true;});
+      var B=/^(continuar|siguiente|seguir|entrar|iniciar sesi[oó]n|acceder|ingresar|next|continue|sign in|log ?in)\b/i;
       var bs=[].slice.call(document.querySelectorAll('button,input[type=submit],[role=button],a.button,a.btn')).slice(0,200);
       for(var i=0;i<bs.length;i++){var b=bs[i];if(b.disabled)continue;var tx=(b.innerText||b.value||b.getAttribute('aria-label')||'').trim();
-        if(tx.length<40&&B.test(tx)){add('sigue',b);if(out.length&&out[out.length-1].k==='sigue')break;}}
-      return JSON.stringify({a:out.slice(0,16)});
-    }catch(x){return '{"a":[]}';}})()
-    """
+        if(tx.length<40&&B.test(tx)&&add('sigue',b))break;}
+      return JSON.stringify({a:out.slice(0,16),t:conTarjeta});
+    }catch(x){return '{"a":[],"t":true}';}})()
+    """#
 }

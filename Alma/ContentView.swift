@@ -584,6 +584,7 @@ struct ContentView: View {
         ZStack { islaDelNavegador }
             .onChange(of: nav.cargando) { _, c in if c { isla.calla(); Los4Senalan.shared.calla() } else { isla.llego(nav) { ocupado }; Los4Senalan.shared.llego(nav) } }
             .onChange(of: ocupado) { _, o in if o { isla.calla() } }
+            .onChange(of: filaLos4, initial: true) { _, v in Los4Senalan.shared.fila(v, nav) }
             .onChange(of: nav.actual) { _, _ in isla.calla(); isla.cerrar(); Los4Senalan.shared.calla() }
             // Una pestaña nueva pide escribir: el campo de la isla (en el inicio, la barra de siempre).
             .onChange(of: nav.pedirBusqueda) { _, b in if b { DispatchQueue.main.async { nav.pedirBusqueda = false; isla.abrir(nav, vacia: true) } } }
@@ -591,10 +592,16 @@ struct ContentView: View {
                 guard nav.pedirBusqueda else { return }
                 DispatchQueue.main.async { nav.pedirBusqueda = false; if nav.recien { isla.abrir(nav, vacia: true) } }
             }
-            .onDisappear { isla.cerrar(); isla.calla(); Los4Senalan.shared.calla() }
+            .onDisappear { isla.cerrar(); isla.calla(); Los4Senalan.shared.fila(false, nav) }
     }
     /// Lo que dice la isla del navegador ahora (vacío: nada): con texto, la fila de Los 4 se esconde (Decisión 142 del Hub).
     private var fraseIsla: String { mejora.estado == .apagada ? isla.frase : mejora.textoAviso }
+    /// ¿Se ve la fila de Los 4? (Los4SenalanReglas.filaVisible). Escondida, tampoco salen ni hablan (Los4Senalan.fila).
+    private var filaLos4: Bool {
+        Los4SenalanReglas.filaVisible(navega: navega, enInicio: nav.enInicio, propia: nav.pantallaPropia || nav.esSpacio,
+                                      frase: !fraseIsla.isEmpty, panel: isla.abierta || isla.abajo, video: aTodaPantalla,
+                                      pasos: anchoPasos > 0, pregunta: pregunta.abierta, privada: nav.privada != nil)
+    }
 
     @ViewBuilder private var islaDelNavegador: some View {
         let v = ventana, enLlamada = voz.estado == .hablando || voz.estado == .conectando
@@ -694,9 +701,7 @@ struct ContentView: View {
                 }
                 capaPasos
                 // Los 4 te ayudan (Los4SenalanReglas): juntos debajo de la isla; el que sabe sale a señalar lo importante.
-                if Los4SenalanReglas.filaVisible(navega: navega, enInicio: nav.enInicio, propia: nav.pantallaPropia || nav.esSpacio,
-                                                 frase: !fraseIsla.isEmpty, panel: isla.abierta || isla.abajo, video: aTodaPantalla,
-                                                 pasos: anchoPasos > 0, pregunta: pregunta.abierta) {
+                if filaLos4 {
                     Los4SenalanCapa(ap: AlmaEnIslaReglas.siempre(islaAparato, ancho: ventana.width, arriba: arribaVentana),
                                     abajo: altoAbajo + abajoVentana) { Los4Senalan.shared.pedir(nav) }
                         .transition(.opacity)

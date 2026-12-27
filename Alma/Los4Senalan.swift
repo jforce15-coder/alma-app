@@ -9,8 +9,8 @@ final class Los4Senalan: ObservableObject {
     static let shared = Los4Senalan()
     typealias R = Los4SenalanReglas
 
-    /// El que está afuera: qué señala y desde cuándo salió.
-    struct Turno: Equatable { var marca: R.Marca; var desde: Date }
+    /// El que está afuera: qué señala, desde cuándo salió y el sitio de verdad de la página (para la frase).
+    struct Turno: Equatable { var marca: R.Marca; var desde: Date; var sitio: String }
     /// El que vuelve a la fila: de qué cosa y desde cuándo.
     struct Vuelta: Equatable { var marca: R.Marca; var desde: Date }
 
@@ -18,71 +18,101 @@ final class Los4Senalan: ObservableObject {
     @Published private(set) var vuelta: Vuelta?
     private(set) weak var web: WKWebView?
     private var cola: [R.Marca] = []
-    /// Cuenta las páginas: lo que llega de una página anterior no sale (no se guarda la dirección: nada que limpiar).
+    /// Cuenta las veces que se calló: lo que llega de antes no sale (no se guarda la dirección: nada que limpiar).
     private var visita = 0
-    /// Lo ya señalado en esta página.
+    /// Lo ya señalado en esta página, y cuántos salieron solos (como mucho R.Num.tope).
     private var vistas = Set<String>()
-    /// La página tiene candado (https): sin él, ni la contraseña ni el botón de seguir (Los4SenalanReglas.seguras).
-    private var segura = false
+    private var solos = 0
+    /// La fila se ve (Los4SenalanReglas.filaVisible). Escondida, nadie sale y no se dice nada.
+    private var visible = false
     private var reloj: DispatchWorkItem?
 
     var activo: Bool { turno != nil || vuelta != nil }
 
     /// La página terminó de cargar: después de un respiro, salen los que tienen algo que señalar (como mucho R.Num.tope).
     func llego(_ nav: Navegador) {
+        vistas = []; solos = 0
+        empieza(nav)
+    }
+
+    /// La fila apareció o se escondió (ContentView.filaLos4): escondida, todos callan; al volver, siguen con lo que falta.
+    func fila(_ seVe: Bool, _ nav: Navegador) {
+        visible = seVe
+        if seVe && !nav.cargando { empieza(nav) } else { calla() }
+    }
+
+    private func empieza(_ nav: Navegador) {
         calla()
-        guard !nav.enInicio, !nav.esSpacio, !nav.pantallaPropia else { return }
-        web = nav.web; visita += 1; vistas = []; segura = nav.segura
+        guard visible, !nav.enInicio, !nav.esSpacio, !nav.pantallaPropia else { return }
+        web = nav.web
         luego(R.Num.respiro) { [weak self] in self?.mirar(pedido: false) }
     }
 
     /// Tocaron la fila: vuelven a señalar todo lo de esta página, aunque ya lo hayan señalado.
     func pedir(_ nav: Navegador) {
         calla()
-        guard !nav.enInicio, !nav.esSpacio, !nav.pantallaPropia else { return }
-        if web !== nav.web { web = nav.web; visita += 1; vistas = [] }
-        segura = nav.segura
+        guard visible, !nav.enInicio, !nav.esSpacio, !nav.pantallaPropia else { return }
+        web = nav.web
         mirar(pedido: true)
     }
 
-    /// Se cambió de página o de pestaña: todos a la fila, sin vuelo.
+    /// Se cambió de página, de dirección o de pestaña, o se escondió la fila: todos a la fila, sin vuelo, y lo que venía en
+    /// camino ya no cuenta.
     func calla() {
+        visita += 1
         reloj?.cancel(); reloj = nil; cola = []
         if turno != nil { turno = nil }
         if vuelta != nil { vuelta = nil }
     }
 
-    private func mirar(pedido: Bool) {
-        guard let w = web else { return }
+    /// Mira la página ahora y entrega lo que se puede señalar en ella, con su sitio de verdad. Si algo cambió mientras
+    /// contestaba (la página, la fila, la dirección), no entrega nada.
+    private func leer(_ fin: @escaping (_ marcas: [R.Marca], _ sitio: String) -> Void) {
+        guard visible, let w = web, !w.isLoading, let u = w.url else { return }
         let esta = visita
         w.evaluateJavaScript(R.sondeo, in: nil, in: .defaultClient) { [weak self, weak w] r in
             DispatchQueue.main.async {
-                guard let self, let w, self.web === w, self.visita == esta, case .success(let v) = r else { return }
-                self.cola = R.turno(R.seguras(R.marcas(v as? String), segura: self.segura), vistas: self.vistas, pedido: pedido)
-                self.siguiente()
+                guard let self, let w, self.visible, self.web === w, self.visita == esta, !w.isLoading, w.url == u,
+                      case .success(let v) = r else { return }
+                let j = v as? String, sitio = R.sitio(u.host)
+                fin(R.seguras(R.marcas(j), segura: u.scheme?.lowercased() == "https", sitio: sitio,
+                              privada: MundoReglas.esPrivada(host: u.host ?? "", ruta: u.path, titulo: w.title ?? ""), tarjeta: R.hayTarjeta(j)), sitio)
             }
         }
     }
 
-    private func siguiente() {
-        guard !cola.isEmpty else { return }
-        let m = cola.removeFirst()
-        vistas.insert(m.llave)
-        vuelta = nil
-        turno = Turno(marca: m, desde: Date())
-        // Con VoiceOver, la frase se dice (el dibujo no se lee).
-        if UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification: .announcement, argument: R.frase(m)) }
-        luego(LosCuatroIslaReglas.total(LosCuatroIslaReglas.Num.sale) + R.Num.queda) { [weak self] in self?.volver() }
+    private func mirar(pedido: Bool) {
+        leer { [weak self] m, _ in
+            guard let self else { return }
+            self.cola = R.turno(m, vistas: self.vistas, pedido: pedido, ya: self.solos)
+            self.siguiente(pedido: pedido)
+        }
     }
 
-    private func volver() {
+    /// Sale el que sigue. Justo antes se vuelve a mirar la página: si la cosa ya no está, se omite.
+    private func siguiente(pedido: Bool) {
+        guard visible, !cola.isEmpty else { return }
+        let espera = cola.removeFirst()
+        leer { [weak self] ahora, sitio in
+            guard let self else { return }
+            guard let m = R.sigueAhi(espera, en: ahora) else { self.siguiente(pedido: pedido); return }
+            self.vistas.insert(m.llave)
+            if !pedido { self.solos += 1 }
+            self.turno = Turno(marca: m, desde: Date(), sitio: sitio)
+            // Con VoiceOver, la frase se dice (el dibujo no se lee).
+            if UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification: .announcement, argument: R.frase(m, sitio: sitio)) }
+            self.luego(LosCuatroIslaReglas.total(LosCuatroIslaReglas.Num.sale) + R.Num.queda) { [weak self] in self?.volver(pedido: pedido) }
+        }
+    }
+
+    private func volver(pedido: Bool) {
         guard let t = turno else { return }
         turno = nil
         vuelta = Vuelta(marca: t.marca, desde: Date())
         luego(LosCuatroIslaReglas.total(LosCuatroIslaReglas.Num.vuelve) + R.Num.entre) { [weak self] in
             guard let self else { return }
             self.vuelta = nil
-            self.siguiente()
+            self.siguiente(pedido: pedido)
         }
     }
 
@@ -196,20 +226,21 @@ struct Los4SenalanCapa: View {
 
     /// La frase del que señala, en una cápsula oscura, encima o debajo del recuadro.
     @ViewBuilder private func etiqueta(_ ahora: Date, _ marcado: (m: R.Marca, r: CGRect, visible: CGRect)?) -> some View {
-        if let mk = marcado, let ta = tAfuera(ahora) {
+        if let mk = marcado, let ta = tAfuera(ahora), let sitio = los4.turno?.sitio {
             let llego = sinMovimiento || I.salir(mk.m.ayuda.quien, lugar, a: R.puesto(mk.r), t: ta, lado: .debajo).u >= 1
-            let texto = R.frase(mk.m)
-            let ancho = Double(min(260, CGFloat(texto.count) * 7.4 + 28))
-            let p = R.frasePunto(mk.r, ancho: ancho, en: mk.visible)
+            let texto = R.frase(mk.m, sitio: sitio)
+            let mide = R.fraseMedida(texto, en: mk.visible)
+            let p = R.frasePunto(mk.r, ancho: Double(mide.width), alto: Double(mide.height), en: mk.visible)
             Text(texto)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Color.almaFondo)
-                .lineLimit(1).minimumScaleFactor(0.8)
-                .padding(.horizontal, 12)
-                .frame(height: R.Num.frase)
-                .background(Capsule().fill(Color.almaTinta.opacity(0.92)))
-                .overlay(Capsule().stroke(Color(hex: LosCuatroIsla.colores[mk.m.ayuda.quien]).opacity(0.9), lineWidth: 1))
-                .fixedSize()
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)   // el sitio se lee completo: más renglones, nunca «…»
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                .frame(width: mide.width)
+                .frame(minHeight: R.Num.frase)
+                .background(RoundedRectangle(cornerRadius: R.Num.frase / 2, style: .continuous).fill(Color.almaTinta.opacity(0.92)))
+                .overlay(RoundedRectangle(cornerRadius: R.Num.frase / 2, style: .continuous).stroke(Color(hex: LosCuatroIsla.colores[mk.m.ayuda.quien]).opacity(0.9), lineWidth: 1))
                 .position(x: p.x, y: p.y)
                 .opacity(llego ? 1 : 0)
                 .animation(.easeOut(duration: 0.2), value: llego)
