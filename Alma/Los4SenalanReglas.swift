@@ -80,8 +80,13 @@ enum Los4SenalanReglas {
         guard let h = host, h.allSatisfy({ $0.isASCII }), !h.contains(":") else { return "" }
         let p = h.split(separator: ".")
         guard p.count >= 2, p.last?.contains(where: { $0.isLetter }) == true else { return "" }
-        return MundoReglas.raiz(h)
+        let raiz = MundoReglas.raiz(h)
+        return deVarios.contains(raiz) || raiz == "google.com" && h.lowercased() == "sites.google.com" ? "" : raiz
     }
+    /// Servicios donde cada quien publica lo suyo: su nombre no dice de quién es la página, así que cuentan como sin sitio claro.
+    static let deVarios: Set<String> = ["windows.net", "azurewebsites.net", "amazonaws.com", "cloudfront.net", "sharepoint.com", "firebaseapp.com",
+                                        "googleusercontent.com", "googleapis.com", "appspot.com", "run.app", "r2.dev", "workers.dev", "weebly.com",
+                                        "wixsite.com", "webflow.io", "framer.app", "onrender.com", "glitch.me", "replit.app"]
 
     /// Lo que dice el que señala. Corto, en simple y de tú; en lo delicado, para qué sitio es (completo: nunca se recorta).
     static func frase(_ m: Marca, sitio: String) -> String {

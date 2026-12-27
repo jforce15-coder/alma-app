@@ -79,6 +79,8 @@ revisa(S.frase(S.Marca(ayuda: .clave, detalle: "tarjeta", x: 0, y: 0, w: 9, h: 9
 revisa(S.Ayuda.allCases.filter { $0 != .clave }.allSatisfy { a in S.frase(S.Marca(ayuda: a, detalle: "", x: 0, y: 0, w: 9, h: 9), sitio: "ejemplo.com").count <= 40 }, "las demás caben en una línea")
 revisa(S.sitio("entrar.Ejemplo.com") == "ejemplo.com" && S.sitio("www.tienda.com.gt") == "tienda.com.gt" && S.sitio("otro.github.io") == "otro.github.io", "el sitio de verdad: su dominio")
 revisa(S.sitio("ejemplo.com.entrar.sitio-raro.net") == "sitio-raro.net", "lo que cuenta es el final, no como empieza")
+revisa(["algo.web.core.windows.net", "x.s3.amazonaws.com", "Sites.google.com", "x.firebaseapp.com"].allSatisfy { S.sitio($0).isEmpty }
+    && S.sitio("accounts.google.com") == "google.com" && S.sitio("aws.amazon.com") == "amazon.com", "donde cada quien publica lo suyo: sin sitio claro")
 revisa([nil, "", "localhost", "192.168.1.1", "[::1]", "ejеmplo.com"].allSatisfy { S.sitio($0).isEmpty }, "sin un dominio claro, vacío")
 let pantalla = CGRect(x: 0, y: 59, width: 390, height: 650)
 let largo = S.frase(m[1], sitio: String(repeating: "a", count: 60) + ".sitio-raro.net")
