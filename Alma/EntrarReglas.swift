@@ -67,6 +67,8 @@ enum EntrarReglas {
         let falta = trasCargar - ahora.timeIntervalSince(desde)
         return falta > 0 ? min(falta, trasCargar) : nil
     }
+    /// Tras la espera el paso corre solo si la pestaña sigue prestada y el préstamo es el de su mismo pedido.
+    static func siguePrestada(_ prestada: Bool, prestamo: String?, pedido: String?) -> Bool { prestada && pedido != nil && prestamo == pedido }
     /// Pide algo privado y nadie la abrió: el agente espera esto antes de poder irse a otra página.
     static let topeSinAbrir: TimeInterval = 120
     /// Cada cuánto se le recuerda al Hub que Juan la tiene. Se mira en cada latido (20 s como mucho): sale siempre antes de 60 s.
@@ -93,7 +95,7 @@ enum EntrarReglas {
     /// Lo que se hace con un paso que llega del Hub.
     enum Respuesta: Equatable {
         case corre
-        /// Vuelve al Hub sin correr y se entrega otra vez (SesionesReglas.noDisponible).
+        /// Vuelve al Hub sin correr y se entrega otra vez (usaJuan).
         case espera
         /// Vuelve como «Te toca a ti»: el agente duerme hasta «Listo, sigue».
         case leToca
@@ -108,6 +110,9 @@ enum EntrarReglas {
         case .entra: return ["abrir", "atras"].contains(accion) ? (aLaVista && !prestada ? .leToca : .espera) : .corre
         }
     }
+    /// Lo que se contesta en `.espera`: no_disponible porque la usa Juan, prestada incluida. Con `juan` el Hub no pasa el «abrir» al otro
+    /// aparato. Solo ese sí: ni la dirección ni nada de la página.
+    static let usaJuan: [String: Any] = ["ok": false, "no_disponible": true, "juan": true]
     /// El motivo cuando Juan la tomó con un paso ya empezado.
     static let fraseUsa = "Juan está usando esta página y no la moví. Espera unos segundos y léela otra vez antes de seguir."
 

@@ -319,7 +319,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
            EntrarReglas.yaEsta(d, actual: direccion, abierta, fallo: fallo || cayo != nil, privada: true) { return toca }
         switch EntrarReglas.respuesta(accion, deJuanAhora, aLaVista: juan.aLaVista, prestada: prestada, privada: privada != nil) {
         case .corre: return nil
-        case .espera: return SesionesReglas.noDisponible
+        case .espera: return EntrarReglas.usaJuan
         case .leToca: return toca
         }
     }
@@ -1242,7 +1242,8 @@ final class SesionesAgentes: ObservableObject {
     }
 
     private func latir() {
-        pestanas.values.forEach { $0.cuidarMarcos() }
+        // Solo con la app activa: si no, los marcos no pueden repetir y su silencio no dice que se fueron (volvioLaApp los renueva).
+        if vida == .activa { pestanas.values.forEach { $0.cuidarMarcos() } }
         cuidarJuan()
         guard SesionesReglas.late(vida), !latiendo else { programar(cada); return }
         let b: [String: Any] = ["op": "latido", "aparato": aparato.rawValue, "version": SesionesAgentes.version, "seguro": seguro, "bandeja": Bandeja.shared.archivos.count, "estado": SesionesReglas.estado(vida)]
@@ -1294,7 +1295,7 @@ final class SesionesAgentes: ObservableObject {
         case .correr: break
         }
         // Juan volvió a una página de antes (Pasos del pedido): el paso vuelve al Hub sin correr y espera a «Seguir».
-        if rol == .navegador, PasosPedido.shared.enPausa { resultado(SesionesReglas.noDisponible, id: id); return }
+        if rol == .navegador, PasosPedido.shared.enPausa { resultado(EntrarReglas.usaJuan, id: id); return }
         // El Hub lo entregó otra vez porque la respuesta se perdió: ya está hecho, va la misma (EntrarReglas.contestaIgual).
         let clave = id + "|" + (p["permiso"] as? String ?? "")
         if let h = hecho[rol], h.clave == clave { resultado(h.r, id: id); return }
@@ -1303,6 +1304,7 @@ final class SesionesAgentes: ObservableObject {
             guard esperando.insert(id).inserted else { return }   // el Hub lo repitió: ya está esperando
             DispatchQueue.main.asyncAfter(deadline: .now() + falta) { [weak self] in
                 guard let self, self.esperando.remove(id) != nil else { return }   // la app salió: ya se contestó (alFondo)
+                guard EntrarReglas.siguePrestada(tab.prestada, prestamo: self.prestamo?.pedido, pedido: p["pedido"] as? String) else { self.resultado(SesionesReglas.noDisponible, id: id); return }
                 self.correr(p)
             }
             return
