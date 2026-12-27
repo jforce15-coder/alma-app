@@ -177,6 +177,7 @@ revisa(fuera(seVe: true, ipad: true) && !fuera(seVe: true, ipad: true, dada: tru
 revisa(N.sinDondeVerse(isla: false, ipad: false, permiso: false) && N.sinDondeVerse(isla: true, ipad: true, permiso: false), "sin isla ni permiso no hay dónde verlo")
 revisa(!N.sinDondeVerse(isla: true, ipad: false, permiso: false) && !N.sinDondeVerse(isla: false, ipad: false, permiso: true) && !N.sinDondeVerse(isla: false, ipad: true, permiso: true), "con una de las dos basta")
 revisa(N.frase(yaConToque: false, sinDonde: false) == N.alDecir && N.frase(yaConToque: false, sinDonde: true).hasPrefix(N.alDecir) && N.frase(yaConToque: false, sinDonde: true).contains("notificaciones"), "y Alma lo dice al encender")
+for con in [true, false] { for falta in [true, false] { revisa(!N.llano(N.frase(yaConToque: con, sinDonde: falta)).contains("alma"), "lo que dice en voz alta no lleva «Alma»: la despertaría") } }
 // Fuera de la vista, sin la Actividad y sin permiso de notificaciones: nunca escucha sin que se sepa
 for o in [N.Origen.toque, .voz, .alma, .llamada] { revisa(N.sinActividad(o, puedeAvisar: true, dicho: false) == .notifica, "con permiso, la notificación: " + o.rawValue) }
 revisa(N.sinActividad(.llamada, puedeAvisar: false, dicho: false) == .apaga && N.sinActividad(.alma, puedeAvisar: false, dicho: true) == .apaga, "lo que nadie pidió como notas se apaga")

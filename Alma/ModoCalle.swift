@@ -1847,7 +1847,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
     /// `listo(true)` solo si terminó de decirlo; si no se pudo o la callaron, `listo(false)` y las notas no se encienden.
     func decirNotas(_ t: String, _ listo: @escaping (Bool) -> Void) {
         if fase == .llamada { revisarLlamada() }   // la llamada acaba de colgar
-        guard fase != .llamada else { listo(false); return }
+        guard fase != .llamada, !LlamadaContinua.volumenBajo(AVAudioSession.sharedInstance().outputVolume) else { listo(false); return }   // casi en cero nadie la oye: no cuenta como dicho
         if let at = avisoTurno, at.turno == turnoVoz { avisoTurno = nil; ritmo.devolver(at.id) }   // el aviso que sonaba espera
         callar(); avisoEnCurso = false
         if !encendido, !temporal, !Conferencia.shared.activa { VozNativa.sesionEscucha() }
@@ -1859,6 +1859,7 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
             una(true)
         }
         let mio = turnoVoz
+        notasTurno = mio
         // La callaron con un gesto, otra frase le ganó o la voz no llegó: se mira cada medio segundo, 25 s como mucho.
         func mirar(_ van: Int) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -1872,6 +1873,15 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
             }
         }
         mirar(0)
+    }
+
+    private var notasTurno: Int?
+    /// Calla lo que está diciendo `decirNotas` (nada más): su `listo(false)` llega enseguida.
+    func callarNotas() {
+        guard let t = notasTurno, t == turnoVoz else { return }
+        notasTurno = nil
+        callar()
+        if encendido || temporal { volverAEsperar() } else { fase = .quieta }
     }
 
     private func callar() {

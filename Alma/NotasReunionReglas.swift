@@ -163,7 +163,8 @@ enum NotasReunionReglas {
     }
     /// Ni Actividad en vivo (en el iPad no cuenta) ni notificaciones: fuera de la app no hay dónde decir que escucha.
     static func sinDondeVerse(isla: Bool, ipad: Bool, permiso: Bool) -> Bool { !permiso && (ipad || !isla) }
-    static let sinDonde = "Con el teléfono bloqueado no verás que sigo escuchando. Para verlo, activa las notificaciones de Alma en Ajustes."
+    /// También se dice en voz alta: sin la palabra «Alma», que la despertaría.
+    static let sinDonde = "Con el teléfono bloqueado no verás que sigo escuchando. Para verlo, activa mis notificaciones en Ajustes."
     /// Fuera de la vista, sin la Actividad: la notificación y, si no hay permiso, nunca escuchar sin que se sepa. `dicho`: ya se le
     /// dijo, en esta reunión, que no lo vería. Lo que nadie pidió como notas se apaga; las notas se dicen en voz alta.
     enum SinActividad: Equatable { case notifica, sigue, dice, apaga }

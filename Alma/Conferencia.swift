@@ -264,6 +264,8 @@ final class Conferencia {
         let mia = id
         Notificaciones.shared.puedeAvisar(pedir: false) { [weak self] puede in
             guard let self, self.sigue(mia), !self.mudo else { return }
+            // Con una llamada o el micrófono en otra app no escucha: se mira otra vez al colgar (vigilar).
+            guard !self.interrumpida, self.impide() == nil else { self.avisadaFuera = false; return }
             let fuera = UIApplication.shared.applicationState == .background
             let que = NotasReunionReglas.sinActividad(self.origen, puedeAvisar: puede, dicho: self.dichoSinDonde == mia)
             guard que == .notifica || (fuera && !self.enLlamada) else { self.avisadaFuera = false; return }   // todavía no salió: se mira otra vez
@@ -275,7 +277,7 @@ final class Conferencia {
                 ModoCalle.shared.decirNotas(NotasReunionReglas.frase(yaConToque: true, sinDonde: true)) { [weak self] dicho in
                     guard let self, self.sigue(mia) else { return }
                     if dicho { self.dichoSinDonde = mia }
-                    else if UIApplication.shared.applicationState == .background, !self.enLlamada, !self.mudo { self.apagarSinVerse() }
+                    else if UIApplication.shared.applicationState == .background, !self.enLlamada, !self.mudo, !self.interrumpida, self.impide() == nil { self.apagarSinVerse() }
                     else { self.avisadaFuera = false }
                 }
             }
@@ -309,6 +311,7 @@ final class Conferencia {
     /// El doble toque del anillo. Con la app fuera de la vista y sin permiso de notificaciones no se vería: primero lo dice en voz
     /// alta y solo entonces enciende; si no pudo decirlo, no enciende y lo cuenta al volver.
     func anillo(_ on: Bool) {
+        if !on, porEncender { ModoCalle.shared.callarNotas() }   // el segundo toque también calla la frase
         guard on, !activa, UIApplication.shared.applicationState == .background else { poner(on); return }
         if let m = impide() { noPudo(m); return }
         let mio = intento.nuevo(); intentoAnillo = mio
