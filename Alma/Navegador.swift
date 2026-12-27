@@ -70,6 +70,7 @@ final class Navegador: NSObject, ObservableObject {
             if direccion != oldValue { DispatchQueue.main.async { [weak self] in self?.revisarRoca() } }
             // La barra que Juan pidió deslizando desde arriba se va al cambiar de página (no con un #ancla o un ?parámetro).
             if barraPedida, PantallaPropiaReglas.otraPagina(oldValue, direccion) { barraPedida = false }
+            if PantallaPropiaReglas.otraPagina(oldValue, direccion) { VideoCompleto.shared.olvidar() }
         }
     }
     /// Para enseñar dónde está Juan: solo el sitio, y si va cifrado.
@@ -203,6 +204,7 @@ final class Navegador: NSObject, ObservableObject {
             web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaOcultar")
             web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaEscribio")
             web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaMarco")   // solo cuenta prestada a Los 4
+            web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaVideo")   // VideoCompletoReglas
             web.addGestureRecognizer(DedoEnPagina { [weak self, weak web] in
                 guard let web else { return }
                 self?.pestanas.first { $0.web === web }?.rastro.toco(Date())
@@ -224,6 +226,7 @@ final class Navegador: NSObject, ObservableObject {
             web.configuration.userContentController.addUserScript(WKUserScript(source: Navegador.jsPrivada, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
             web.configuration.userContentController.addUserScript(WKUserScript(source: OcultarReglas.script(Ocultos.shared.sitios, sal: Ocultos.shared.sal), injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .defaultClient))
             web.configuration.userContentController.addUserScript(WKUserScript(source: DormirReglas.js, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient))
+            web.configuration.userContentController.addUserScript(WKUserScript(source: VideoCompletoReglas.js, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient))
         }
         web.configuration.userContentController.addUserScript(WKUserScript(source: Macro.jsEnsenar, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         web.configuration.userContentController.addUserScript(WKUserScript(source: Navegador.jsPrivada + "\n;window.__almaPrivadaVigilar && __almaPrivadaVigilar();",
@@ -243,6 +246,7 @@ final class Navegador: NSObject, ObservableObject {
         guard let p = pestanas.dropFirst().first(where: { $0.web === w }) else { return }
         p.rastro.actuoAgente(Date())   // prestada, o recién devuelta: lo que se abra ahora puede ser de Los 4
         ponerScripts(w, navegar: true, sesion: p.sesionPorDevolver)
+        if w === web { revisarVideo() }
     }
     /// ¿A la página de esta pestaña se llegó enviando un formulario? Sin saberlo, sí (DormirReglas.Envio).
     func llegoConEnvio(_ w: WKWebView) -> Bool {
@@ -260,6 +264,7 @@ final class Navegador: NSObject, ObservableObject {
     /// vuelve a preguntar a esta.
     private func atar() {
         observaciones.forEach { $0.invalidate() }
+        VideoCompleto.shared.olvidar(nueva: true)
         puente.web = web
         Bloqueo.shared.preparar(web)
         campo = nil; webSinRoca = false; bordeCompleto = false; liberada = nil; senales = NavegadorReglas.Senales(); ultimoY = web.scrollView.contentOffset.y
@@ -274,6 +279,7 @@ final class Navegador: NSObject, ObservableObject {
         }
         observaciones = [
             web.observe(\.url, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.direccion = self?.direccionDe(w) ?? ""; self?.campo = nil; self?.revisarPrivada() } },
+            web.observe(\.fullscreenState, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { if w === self?.web { VideoCompleto.shared.revisar(w) } } },
             web.observe(\.title, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.titulo = w.title ?? "" } },
             web.observe(\.canGoBack, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { guard let self else { return }; self.puedeAtras = self.atrasPosible(w) } },
             web.observe(\.canGoForward, options: [.new]) { [weak self] w, _ in DispatchQueue.main.async { self?.puedeAdelante = w.canGoForward } },
@@ -305,6 +311,7 @@ final class Navegador: NSObject, ObservableObject {
     /// Pasa a la pestaña i. La página de la anterior sigue viva detrás.
     func irA(_ i: Int, laAbrioLaPagina: Bool = false) {
         guard pestanas.indices.contains(i), i != actual else { return }
+        if web.fullscreenState != .notInFullscreen { web.closeAllMediaPresentations(completionHandler: nil) }
         let deja = pestanas.indices.contains(actual) ? pestanas[actual] : nil
         if let deja { if deja.dormida == nil { fotografiar(deja, web) }; deja.vista = Date() }   // la miniatura de la que se deja
         if actual > 0 { web.evaluateJavaScript(OcultarReglas.jsTerminar, in: nil, in: .defaultClient) { _ in } }
@@ -313,7 +320,9 @@ final class Navegador: NSObject, ObservableObject {
         let p = pestanas[i]
         let w: WKWebView
         if let ya = p.web { w = ya } else {
-            w = WKWebView(frame: .zero, configuration: Navegador.configuracion())
+            let c = Navegador.configuracion()
+            if i > 0 { c.preferences.isElementFullscreenEnabled = true }   // el botón de pantalla completa del reproductor
+            w = WKWebView(frame: .zero, configuration: c)
             w.customUserAgent = p.dormida?.agente
             preparar(w, navegar: i > 0, sesion: p.dormida?.sesion); p.web = w; p.sesionPorDevolver = p.dormida?.sesion
         }
@@ -1074,6 +1083,11 @@ extension Navegador: WKScriptMessageHandler {
             SesionesAgentes.shared.pestanas[.navegador]?.userContentController(uc, didReceive: m)   // la pausa vale igual para Los 4
         }
         guard m.webView === web else { return }   // solo la pestaña a la vista
+        if m.name == "almaVideo" {
+            if VideoCompleto.shared.mirada { revisarVideo() } else { comprobar { _ in } }   // volvió del historial: el detector no avisa solo
+            VideoCompleto.shared.dijo(m.body, web)
+            return
+        }
         if m.name == "almaOcultar", m.frameInfo.isMainFrame, let d = m.body as? [String: Any] { alOcultar(d); return }
         if m.name == "almaPrivada", let d = m.body as? [String: Any] {
             if let s = NavegadorReglas.senales(d) { vio(s) }
@@ -1104,8 +1118,16 @@ extension Navegador {
     private func vio(_ s: NavegadorReglas.Senales) {
         if !NavegadorReglas.sigueListo(antes: senales, ahora: s) { liberada = nil }
         senales = s; revisarPrivada()
+        VideoCompleto.shared.miro(); revisarVideo()
         // Lo privado apareció después de cargar: sale de sus mundos (MundoReglas.aparecioPrivado).
         if MundoReglas.hayPrivado(s), actual > 0, let u = web.url?.absoluteString { MundosGuardados.shared.aparecioPrivado(s, en: u, titulo: titulo) }
+    }
+    /// ¿Un video puede quedarse con toda la pantalla en esta página? (VideoCompletoReglas.admite)
+    private func revisarVideo() {
+        let u = web.url, host = u?.host ?? ""
+        VideoCompleto.shared.admitir(VideoCompletoReglas.admite(
+            navegar: actual > 0, mirada: VideoCompleto.shared.mirada, privada: !NavegadorReglas.seVe(senales, liberada: false),
+            delicada: MundoReglas.esPrivada(host: host, ruta: u?.path ?? "", titulo: ""), prestada: SesionesAgentes.shared.esPrestada(web)))
     }
     /// Dónde está Juan, para contárselo a Alma: con la pausa, solo el sitio.
     var dondeVe: (titulo: String, direccion: String) { privada == nil ? (titulo, direccion) : ("", sitio) }
@@ -1504,6 +1526,7 @@ extension Navegador: WKNavigationDelegate {
         if SesionesAgentes.shared.esPrestada(webView) { SesionesAgentes.shared.pestanas[.navegador]?.empezoPagina() }
         if webView === web, bordeCompleto { bordeCompleto = false }
         if webView === web { esperarPinta(webView) }
+        if webView === web { VideoCompleto.shared.olvidar(nueva: true) }
         if let p = pestanas.dropFirst().first(where: { $0.web === webView }) { entro(p, webView) }
         // El encargo (una notificación tocada) entra en cuanto la página existe, sin esperar a que termine de cargar; la
         // página lo corre una vez, y en didFinish solo vuelve a correr si entretanto cambió de documento.
@@ -1522,6 +1545,7 @@ extension Navegador: WKNavigationDelegate {
         if let p = pestanas.dropFirst().first(where: { $0.web === webView }) { ordenar(p, webView) }
         guard webView === web else { return }   // una pestaña de atrás terminó de cargar: nada que mover en pantalla
         terminarTirar(); destapar(); revisarRoca(); revisarBorde(); aprenderTono(webView)
+        if actual > 0, !VideoCompleto.shared.mirada { comprobar { _ in } }
         Bloqueo.shared.visitada(webView.url)   // para «Medir» en Ajustes (solo el inicio del sitio, fuera de los de trabajo)
         if let js = jsInicio, enInicio { jsInicio = nil; correrEnInicio(js) }
     }

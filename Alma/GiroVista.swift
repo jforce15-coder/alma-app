@@ -98,6 +98,8 @@ final class GiroControlador: UIViewController {
         guard isViewLoaded else { web = w; return }
         if w.superview is CasaDeWeb, w.window != nil { web = w; return }   // se ve en la ventana de Los 4: ella la devuelve
         if view.subviews.first(where: { $0 is WKWebView }) === w { pintarFondo(); return }
+        // El reproductor de la página la tiene a pantalla completa (VideoCompleto): iOS la saca de aquí y la devuelve al salir.
+        if w === web, w.fullscreenState != .notInFullscreen { return }
         view.subviews.filter { $0 is WKWebView }.forEach { $0.removeFromSuperview() }
         web = w
         w.transform = .identity
