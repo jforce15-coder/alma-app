@@ -85,7 +85,8 @@ final class IslaActividades {
         let ahora = Date()
         for a in Activity<ActividadAlma>.activities {
             let vencida = a.content.state.aviso == nil && (a.content.staleDate.map { $0 < ahora } ?? false)
-            if let t = R.Tipo(rawValue: a.attributes.tipo), vivas[t] == nil, IslaActividades.vive(a), !(t.dePagina && vencida) {
+            // «Tomando notas» nunca se retoma: si la app se cerró, ya no escucha.
+            if let t = R.Tipo(rawValue: a.attributes.tipo), t != .notas, vivas[t] == nil, IslaActividades.vive(a), !(t.dePagina && vencida) {
                 vivas[t] = a; estados[t] = a.content.state
             } else {
                 Task { await a.end(nil, dismissalPolicy: .immediate) }
@@ -233,6 +234,20 @@ final class IslaActividades {
     func ordenarTermina() {
         terminar(.limpieza, con: nil, ya: true)
         quitadas.remove(.limpieza)
+    }
+
+    // MARK: - Alma escuchando (Conferencia: el modo conferencia y las notas de una reunión)
+
+    /// La Actividad «Tomando notas» está a la vista (si no, Conferencia avisa con la notificación).
+    var notasVivas: Bool { habilitadas && (vivas[.notas].map(IslaActividades.vive) ?? false) }
+    /// Mientras escucha, su estado (se vuelve a mandar cada minuto: R.notasLate); nil al terminar, y no queda ninguna.
+    func notas(_ e: R.Estado?) {
+        if let e { poner(.notas, e); return }
+        terminar(.notas, con: nil, ya: true)
+        quitadas.remove(.notas)
+        for a in Activity<ActividadAlma>.activities where a.attributes.tipo == R.Tipo.notas.rawValue {
+            Task { await a.end(nil, dismissalPolicy: .immediate) }
+        }
     }
 
     // MARK: - Lo que manda una página del Hub (Puente, { accion: "actividad" })

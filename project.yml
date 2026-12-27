@@ -419,6 +419,9 @@ targets:
       - Alma/RocaPulso.swift
       - Alma/ControlesReglas.swift
       - Alma/ControlesIntent.swift
+      # Notas de una reunión: «Terminar» y «Seguir tomando notas» en la Actividad en vivo (NotasIntent.swift).
+      - Alma/NotasReunionReglas.swift
+      - Alma/NotasIntent.swift
       # El tema insignia (la letra legible sobre la isla y la píldora de título): TemaReglas + Tema.
       - Alma/TemaReglas.swift
       - Alma/Tema.swift

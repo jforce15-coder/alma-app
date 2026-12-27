@@ -920,6 +920,24 @@ jobs:
           xcrun swiftc Alma/ModoVozReglas.swift Pruebas/ModoVoz/main.swift -o /tmp/modo-voz
           /tmp/modo-voz
 
+      # Notas de una reunión (Juan, 27-dic-2026; Hub specs/2026-12-27-notas-de-reunion): qué frase las enciende y cuál no (nunca un micrófono que se
+      # enciende solo), y que se diga cuando el iPhone no deja oír en vez de guardar una nota vacía. Lógica pura.
+      - name: Probar las notas de una reunión
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'NotasReunionReglas.entender(' Alma/Conferencia.swift && grep -q 'NotasReunionReglas.entender(' Alma/EscuchaInicio.swift && grep -q 'NotasReunionReglas.entender(' Alma/VozNativa.swift && grep -q 'NotasReunionReglas.entender(' Alma/ModoCalle.swift \
+            || { echo "::error::Una de las cuatro puertas (conferencia, inicio, llamada, Modo calle) no entiende «toma notas de esta reunión»."; exit 1; }
+          grep -q 'NotasReunionReglas.sinNota(' Alma/Conferencia.swift && grep -q 'NotasReunionReglas.aviso(' Alma/Conferencia.swift \
+            || { echo "::error::La conferencia no dice cuando no oye (guardaría una nota vacía)."; exit 1; }
+          grep -q 'Conferencia.shared.pedirPorVoz(' Alma/EscuchaInicio.swift && grep -q 'Conferencia.shared.pedirPorVoz(' Alma/ModoCalle.swift && grep -q 'Conferencia.shared.pedirPorVoz(' Alma/VozNativa.swift && grep -q 'NotasReunionReglas.toca(' Alma/Conferencia.swift \
+            || { echo "::error::Las notas pedidas por voz van por Conferencia.pedirPorVoz (Alma lo dice y duran 7 minutos) y la conferencia mira su límite (NotasReunionReglas.toca)."; exit 1; }
+          if grep -rn 'Conferencia\.shared\.poner(true' Alma | grep -v '^Alma/Puente.swift:.*isMainFrame'; then echo "::error::Solo el toque en la página principal enciende la conferencia con poner(true); por voz, Conferencia.pedirPorVoz."; exit 1; fi
+          grep -q 'case "on": if m.frameInfo.isMainFrame' Alma/Puente.swift && grep -q 'case "vivo": if m.frameInfo.isMainFrame' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::Encender la conferencia y ver lo que se dice es solo de la página principal."; exit 1; }
+          grep -q 'IslaActividades.shared.notas(' Alma/Conferencia.swift && grep -q 'NotasReunionReglas.alSalir(' Alma/Conferencia.swift && grep -q -- '- Alma/NotasIntent.swift' project.yml || { echo "::error file=Alma/Conferencia.swift::Mientras Alma escucha se ve: la Actividad en vivo «Tomando notas» o su notificación."; exit 1; }
+          grep -q 'completeUnlessOpen' Alma/Conferencia.swift && grep -q 'Conferencia.borrarAudioViejo()' Alma/AlmaApp.swift || { echo "::error file=Alma/Conferencia.swift::El audio de la reunión va protegido y se borra al abrir la app."; exit 1; }
+          xcrun swiftc Alma/NotasReunionReglas.swift Pruebas/NotasReunion/main.swift -o /tmp/notas-reunion
+          /tmp/notas-reunion
+
       # Hablar con Claudio (Hub #550): quién cambia a quién, qué se pide al Hub, cuándo se corta la frase de antes y el halo
       # naranja de Claudio. Lógica pura.
       - name: Probar Hablar con Claudio

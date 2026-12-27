@@ -927,6 +927,34 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     /// «Terminar» en la pantalla: cierra la conversación (el doble toque, en cambio, pausa).
     func colgar() { if estado == .hablando || estado == .conectando { motivoFin = "tocaste Terminar"; terminar() } }
+    /// Alma no puede tomar notas y hablar a la vez: cuelga y, con el micrófono ya libre, la app toma (o termina) las notas.
+    private func colgarParaNotas(_ p: NotasReunionReglas.Pide, van: Int = 0) {
+        if van == 0 { aConferencia = false; motivoFin = "pediste " + (p == .empezar ? "notas de la reunión" : "terminar las notas"); terminar() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard let self else { return }
+            if self.estado != .lista, self.estado != .apagada, van < 10 { self.colgarParaNotas(p, van: van + 1); return }
+            // Si la llamada no terminó de colgar, o entró otra, pedirPorVoz no enciende y lo dice.
+            if p == .empezar { Conferencia.shared.pedirPorVoz() } else { Conferencia.shared.poner(false) }
+        }
+    }
+    /// «Toma notas de esta reunión» en la llamada, con Voice ID guardada: solo si fue la voz de Juan. El veredicto puede llegar un
+    /// momento después del texto: se espera poco más de un segundo. Si no es su voz, la llamada sigue y Alma dice cómo pedirlo.
+    private var turnoNotas: Date?
+    private func notasEnLlamada(turnoAnterior: Date?, van: Int = 0) {
+        let v = VozID.shared
+        if NotasReunionReglas.vozVale(huella: v.tieneHuella, veredicto: v.ultimo?.rawValue, cuando: v.ultimoCuando, turnoAnterior: turnoAnterior) {
+            colgarParaNotas(.empezar); return
+        }
+        guard van < 3 else {
+            paso("Pidieron notas de la reunión, pero Voice ID no reconoció la voz")
+            mandar(["type": "contextual_update", "text": "Las notas de la reunión no se encendieron. Díselo así: " + NotasReunionReglas.otraVoz])
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self, self.estado == .hablando else { return }
+            self.notasEnLlamada(turnoAnterior: turnoAnterior, van: van + 1)
+        }
+    }
     /// «Terminar» en el otro dispositivo (Modo compañero, Hub vivoColgar): la misma salida que tocar Terminar aquí.
     func colgarDesdeCompanero() { if estado == .hablando || estado == .conectando { motivoFin = "la terminaste desde el Modo compañero"; terminar() } }
     /// Una sola voz (Juan, 19-nov-2026: «solo debería haber un agente por voz activo; si está activado el teléfono,
@@ -2103,6 +2131,12 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 }
                 // Maricarmen (Hub #666): «pásame con Maricarmen» con la voz de ElevenLabs. La app lo oye y cambia ya, sin esperar a Alma.
                 if local == nil, puedeMaricarmen, !cambiando, MaricarmenReglas.pideIr(t) { pasarAMaricarmen(); return }
+                // «Toma notas de esta reunión» o «termina las notas» en la llamada (NotasReunionReglas.swift): Alma cuelga y lo hace la app.
+                let turnoAnterior = turnoNotas; turnoNotas = Date()
+                if !cambiando, let p = NotasReunionReglas.entender(t, enLlamada: true), p == .empezar || Conferencia.shared.activa {
+                    if p == .empezar { notasEnLlamada(turnoAnterior: turnoAnterior) } else { colgarParaNotas(p) }
+                    return
+                }
                 if tiemposCierre != nil, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     vozJuanCalle = Date()
                     if SuenoCalle.esCierre(t) { colgarCalle(.cierre) }
@@ -2729,7 +2763,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         // la llamada larga terminó: queda el modo conferencia, escuchando hasta que digan «Alma»
         if pasarAConferencia && !Conferencia.shared.activa {
             paso("La llamada larga pasó al modo conferencia")
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { Conferencia.shared.encender(contexto: charla, apagarTras: 7 * 60) }   // si en 7 min nadie dice «Alma», se apaga
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { Conferencia.shared.encender(contexto: charla, por: .llamada) }   // si en 7 min nadie dice «Alma», se apaga
         }
     }
 

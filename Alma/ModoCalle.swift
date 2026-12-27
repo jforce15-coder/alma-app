@@ -1315,6 +1315,15 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         // «Pásame con Maricarmen» (Hub #679): se abre la llamada y sigue con ella (VozNativa), no como pedido de texto al Hub
         // (ahí Alma buscaba a una persona llamada Maricarmen).
         if aviso == nil, MaricarmenReglas.pideIr(pide) { soltarEspera(); anotar("Pide a Maricarmen: abro la llamada con ella"); abrirLlamada(pide); return }
+        // «Toma notas de esta reunión» / «termina las notas» (NotasReunionReglas.swift): lo hace el teléfono, con señal o sin ella.
+        // Alma lo dice primero en voz alta, también en Modo instrucción, y enciende la conferencia al terminar de hablar
+        // (Conferencia.pedirPorVoz; los dos modos no van juntos).
+        if aviso == nil, let p = NotasReunionReglas.entender(pide), p == .empezar || Conferencia.shared.activa {
+            soltarEspera()
+            if p == .empezar { Conferencia.shared.pedirPorVoz(alFallar: { [weak self] in self?.volverAEsperar() }) }
+            else { volverAEsperar(); Conferencia.shared.poner(false) }
+            return
+        }
         // Sin internet (AccionesLocales): lo básico lo hace el teléfono; lo demás queda guardado. Lo que se oyó tras un aviso
         // puede ser otra plática: no se guarda (el aviso vuelve en la rotación).
         let id = PedidosGuardadosReglas.idNuevo()
@@ -1832,6 +1841,37 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         callar(); avisoEnCurso = false
         if encendido || temporal { volverAEsperar() } else { fase = .quieta }
         return true
+    }
+
+    /// Lo que Alma dice en voz alta antes de tomar notas de una reunión (Conferencia.pedirPorVoz), esté como esté el Modo calle.
+    /// `listo(true)` solo si terminó de decirlo; si no se pudo o la callaron, `listo(false)` y las notas no se encienden.
+    func decirNotas(_ t: String, _ listo: @escaping (Bool) -> Void) {
+        if fase == .llamada { revisarLlamada() }   // la llamada acaba de colgar
+        guard fase != .llamada else { listo(false); return }
+        if let at = avisoTurno, at.turno == turnoVoz { avisoTurno = nil; ritmo.devolver(at.id) }   // el aviso que sonaba espera
+        callar(); avisoEnCurso = false
+        if !encendido, !temporal, !Conferencia.shared.activa { VozNativa.sesionEscucha() }
+        var hecho = false
+        let una: (Bool) -> Void = { ok in if !hecho { hecho = true; listo(ok) } }
+        decir(t, audio: nil) { [weak self] in
+            guard let self else { una(false); return }
+            if self.encendido || self.temporal { self.volverAEsperar() } else { self.fase = .quieta }
+            una(true)
+        }
+        let mio = turnoVoz
+        // La callaron con un gesto, otra frase le ganó o la voz no llegó: se mira cada medio segundo, 25 s como mucho.
+        func mirar(_ van: Int) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard !hecho else { return }
+                if let self, self.turnoVoz == mio {
+                    if van < 50 { mirar(van + 1); return }
+                    self.callar()
+                    if self.encendido || self.temporal { self.volverAEsperar() } else { self.fase = .quieta }
+                }
+                una(false)
+            }
+        }
+        mirar(0)
     }
 
     private func callar() {

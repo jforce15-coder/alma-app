@@ -28,7 +28,7 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
         let tipos: [TipoNotif?] = [nil, .urgentes, .huespedes, .equipo, .socios, .pendientes]
         let avisos = tipos.map { UNNotificationCategory(identifier: AjustesNotif.categoria($0), actions: [abrir], intentIdentifiers: [],
                                                         hiddenPreviewsBodyPlaceholder: AjustesNotif.generico($0), options: []) }
-        UNUserNotificationCenter.current().setNotificationCategories(Set(avisos + [OrdenarRitmo.categoria()]))   // los avisos del Ritmo de Ordenar: Ordenar · Mañana (OrdenarRitmo.swift)
+        UNUserNotificationCenter.current().setNotificationCategories(Set(avisos + [OrdenarRitmo.categoria()] + Notificaciones.categoriasNotas()))   // los avisos del Ritmo de Ordenar: Ordenar · Mañana (OrdenarRitmo.swift)
     }
 
     /// `titulo` y `lineas` (del Hub, vozAvisos): lo que terminó en segundo plano llega con la respuesta, no solo el aviso
@@ -102,6 +102,16 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
             Task { @MainActor in OrdenarRitmo.shared.respuesta(id: o, accion: accion); fin() }   // «Mañana» corre sin abrir la app: fin al terminar
             return
         }
+        // «Tomando notas» (Conferencia.swift): «Seguir tomando notas» o «Terminar», solo de esa reunión; tocarla abre la app.
+        if let id = u["notas"] as? String {
+            let accion = r.actionIdentifier
+            DispatchQueue.main.async {
+                if accion == Notificaciones.notasSeguir { Conferencia.shared.seguir(id: id) }
+                if accion == Notificaciones.notasTerminar { Conferencia.shared.terminar(id: id) }
+                fin()
+            }
+            return
+        }
         // «Te toca a ti» (TeToca.swift): abre la pestaña del agente que necesita a Juan.
         if let rol = u["tetoca"] as? String ?? NotifPush.teToca(u) {
             if r.actionIdentifier != UNNotificationDismissActionIdentifier { DispatchQueue.main.async { TeToca.shared.desdeNotificacion(rol) } }
@@ -119,6 +129,37 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
             }
         }
         fin()
+    }
+
+    // MARK: - Alma escuchando (Conferencia: notas de una reunión)
+
+    static let notasSeguir = "alma.notas.seguir", notasTerminar = "alma.notas.terminar"
+    /// Con «Terminar»; si las pidieron hablando, también con «Seguir tomando notas» (con el iPhone desbloqueado).
+    static func categoriasNotas() -> [UNNotificationCategory] {
+        let terminar = UNNotificationAction(identifier: notasTerminar, title: NotasReunionReglas.botonTerminar, options: [])
+        let seguir = UNNotificationAction(identifier: notasSeguir, title: NotasReunionReglas.botonSeguir, options: [.authenticationRequired])
+        return [UNNotificationCategory(identifier: "alma.notas", actions: [terminar], intentIdentifiers: [], options: []),
+                UNNotificationCategory(identifier: "alma.notas.voz", actions: [seguir, terminar], intentIdentifiers: [], options: [])]
+    }
+    /// Que Alma escucha se avisa en el aparato que escucha: también en el iPad con el Modo compañero. Sin sonido (hay gente
+    /// hablando), salvo `suena`. Si mientras tanto terminó, no sale.
+    func notas(_ que: String, id: String, titulo: String, texto: String, seguir: Bool, suena: Bool = false) {
+        conPermiso {
+            DispatchQueue.main.async {
+                guard Conferencia.shared.sigue(id) else { return }
+                let n = UNMutableNotificationContent()
+                n.title = titulo; n.body = texto
+                n.sound = suena && !VozNativa.enLlamadaAhora ? .default : nil
+                n.threadIdentifier = "alma.notas"; n.categoryIdentifier = seguir ? "alma.notas.voz" : "alma.notas"
+                n.userInfo = ["notas": id]
+                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "notas-" + que + "-" + id, content: n, trigger: nil))
+            }
+        }
+    }
+    /// Terminó (o ya se ve en la app): se quitan.
+    func quitarNotas(_ id: String, solo: [String] = ["tomando", "avisa", "no-oigo"]) {
+        let ids = solo.map { "notas-" + $0 + "-" + id }, c = UNUserNotificationCenter.current()
+        c.removePendingNotificationRequests(withIdentifiers: ids); c.removeDeliveredNotifications(withIdentifiers: ids)
     }
 
     /// El número del ícono: temas por retomar.
