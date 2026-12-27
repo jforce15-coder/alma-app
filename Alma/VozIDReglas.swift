@@ -238,6 +238,39 @@ enum VozIDReglas {
         return (orden.firstIndex(of: a) ?? 0) >= (orden.firstIndex(of: b) ?? 0) ? a : b
     }
 
+    // MARK: - De qué turno es cada veredicto
+
+    /// Cada tramo de voz (hasta una pausa) lleva su número y su veredicto. Cuando llega escrito un turno, se sabe qué tramos son
+    /// suyos: así lo que pidió una voz nunca vale por el veredicto de otra (las notas de una reunión pedidas en una llamada).
+    struct Tramos {
+        /// `nuevos`: los tramos que empezaron desde el turno anterior. `previos`: los que ya habían empezado y seguían sin veredicto.
+        struct Turno: Equatable { var nuevos: [Int]; var previos: [Int] }
+        private(set) var ultimo = 0
+        private var visto = 0
+        private var veredictos: [Int: Veredicto] = [:]
+        init() {}
+
+        mutating func abrir(_ n: Int) { ultimo = max(ultimo, n) }
+        /// Un tramo puede juzgarse dos veces (empezó encima de Alma y siguió claro): vale el último.
+        mutating func juzgar(_ n: Int, _ v: Veredicto) {
+            veredictos[n] = v
+            veredictos = veredictos.filter { $0.key > ultimo - 200 }
+        }
+        /// Llegó escrito un turno: sus tramos. El siguiente empieza donde termina este.
+        mutating func turno() -> Turno {
+            let nuevos = visto < ultimo ? Array((visto + 1)...ultimo) : []
+            let t = Turno(nuevos: nuevos, previos: sinJuzgar)
+            sinJuzgar = (sinJuzgar + nuevos).filter { veredictos[$0] == nil }
+            visto = ultimo
+            return t
+        }
+        private var sinJuzgar: [Int] = []
+        /// nil: ese tramo todavía no tiene veredicto.
+        func de(_ l: [Int]) -> [Veredicto?] { l.map { veredictos[$0] } }
+        /// Otra llamada u otra huella: lo de antes no cuenta.
+        mutating func limpiar() { veredictos = [:]; sinJuzgar = []; visto = ultimo }
+    }
+
     /// Lo que se le manda al Hub (sin la huella: solo el veredicto y dos números redondeados).
     static func paraHub(_ v: Veredicto, _ h: Huella?, _ p: Perfil?) -> [String: Any] {
         var r: [String: Any] = ["estado": v.rawValue]

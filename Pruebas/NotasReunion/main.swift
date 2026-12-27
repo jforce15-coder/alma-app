@@ -108,12 +108,12 @@ revisa(!N.renueva(.voz) && !N.renueva(.toque) && N.renueva(.alma) && N.renueva(.
 revisa(N.alDecir.contains("Avísales") && N.alDecir.contains("siete minutos"), "Alma dice que toma notas y por cuánto")
 
 // En la llamada, con Voice ID guardada
-let antes = T0, turno = T0.addingTimeInterval(5)
-revisa(N.vozVale(huella: false, veredicto: nil, cuando: nil, turnoAnterior: antes), "sin huella, como siempre")
-revisa(N.vozVale(huella: true, veredicto: "tuya", cuando: turno, turnoAnterior: antes) && N.vozVale(huella: true, veredicto: "tuya", cuando: turno, turnoAnterior: nil), "la voz de Juan en este turno vale")
-for v in ["otra", "dudosa", "poca", "cortada", "sin_huella"] { revisa(!N.vozVale(huella: true, veredicto: v, cuando: turno, turnoAnterior: antes), "con huella no vale: " + v) }
-revisa(!N.vozVale(huella: true, veredicto: nil, cuando: nil, turnoAnterior: antes), "sin veredicto no vale")
-revisa(!N.vozVale(huella: true, veredicto: "tuya", cuando: antes.addingTimeInterval(-1), turnoAnterior: antes), "el veredicto de un turno anterior no vale")
+revisa(N.vozVale(huella: false, nuevos: [], previos: []), "sin huella, como siempre")
+revisa(N.vozVale(huella: true, nuevos: ["tuya"], previos: []) && N.vozVale(huella: true, nuevos: ["poca", "tuya"], previos: ["tuya"]), "la voz de Juan en este turno vale")
+for v in ["otra", "dudosa", "poca", "cortada", "sin_huella"] { revisa(!N.vozVale(huella: true, nuevos: [v], previos: []), "con huella no vale: " + v) }
+revisa(!N.vozVale(huella: true, nuevos: [nil], previos: []) && !N.vozVale(huella: true, nuevos: ["tuya", nil], previos: []), "sin el veredicto de todo el turno no vale")
+revisa(!N.vozVale(huella: true, nuevos: [], previos: ["tuya"]) && !N.vozVale(huella: true, nuevos: ["poca"], previos: ["tuya"]), "el veredicto de un turno anterior no vale")
+revisa(!N.vozVale(huella: true, nuevos: ["otra", "tuya"], previos: []) && !N.vozVale(huella: true, nuevos: ["tuya"], previos: ["otra"]), "si en el turno habló otra persona, tampoco")
 
 // Con una llamada viva no se enciende
 revisa(N.impide(telefono: false, alma: false) == nil, "sin llamadas se puede")
@@ -168,6 +168,15 @@ do {   // el audio
     for v in 1...HojaNotas.subidasMax { _ = r.porSubir(); let q = r.parteLlego(1, ok: false); revisa((q != nil) == (v == HojaNotas.subidasMax), "agotados los intentos, se borra") }
     revisa(r.partes.isEmpty && r.fin()?.partes == 1, "y cierra con las partes que sí llegaron")
 }
+
+// La Actividad falta con la app fuera de la vista: la notificación, una vez
+func fuera(_ o: N.Origen = .toque, mudo: Bool = false, seVe: Bool = false, ipad: Bool = false, fuera: Bool = true, dada: Bool = false) -> Bool { N.notificaFuera(o, mudo: mudo, seVe: seVe, ipad: ipad, fuera: fuera, dada: dada) }
+revisa(fuera() && fuera(.voz) && fuera(.llamada), "quitaron la Actividad: sale la notificación")
+revisa(!fuera(dada: true) && !fuera(seVe: true) && !fuera(fuera: false) && !fuera(mudo: true) && !fuera(.alma), "una sola vez, y no si se ve, con la app a la vista, en silencio o la de «Alma»")
+revisa(fuera(seVe: true, ipad: true) && !fuera(seVe: true, ipad: true, dada: true), "en el iPad también una vez")
+revisa(N.sinDondeVerse(isla: false, ipad: false, permiso: false) && N.sinDondeVerse(isla: true, ipad: true, permiso: false), "sin isla ni permiso no hay dónde verlo")
+revisa(!N.sinDondeVerse(isla: true, ipad: false, permiso: false) && !N.sinDondeVerse(isla: false, ipad: false, permiso: true) && !N.sinDondeVerse(isla: false, ipad: true, permiso: true), "con una de las dos basta")
+revisa(N.frase(yaConToque: false, sinDonde: false) == N.alDecir && N.frase(yaConToque: false, sinDonde: true).hasPrefix(N.alDecir) && N.frase(yaConToque: false, sinDonde: true).contains("notificaciones"), "y Alma lo dice al encender")
 
 if fallos > 0 { print("\(fallos) fallos"); exit(1) }
 print("OK")

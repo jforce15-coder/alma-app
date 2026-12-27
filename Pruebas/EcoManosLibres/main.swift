@@ -70,5 +70,11 @@ revisa(E.pausaSinRespuesta(desdeCierre: t0.addingTimeInterval(-10), ultimoAudioA
 revisa(!E.pausaSinRespuesta(desdeCierre: t0.addingTimeInterval(-5), ultimoAudioAlma: t0.addingTimeInterval(-30), ahora: t0), "a los 5 s: todavía espera")
 revisa(!E.pausaSinRespuesta(desdeCierre: t0.addingTimeInterval(-12), ultimoAudioAlma: t0.addingTimeInterval(-8), ahora: t0), "Alma sí respondió: cierra como siempre")
 
+// Las notas de una reunión con el anillo: el carro que se conecta no las enciende
+revisa(E.toqueNotas(ultimoCambio: .distantPast, ultimaRuta: t0.addingTimeInterval(-1), ahora: t0) == .deRuta, "reproducir 1 s después de conectarse el carro: no enciende las notas")
+revisa(E.toqueNotas(ultimoCambio: .distantPast, ultimaRuta: nil, ahora: t0) == .vale && E.toqueNotas(ultimoCambio: .distantPast, ultimaRuta: t0.addingTimeInterval(-4), ahora: t0) == .vale, "el toque de Juan sí")
+revisa(E.toqueNotas(ultimoCambio: t0.addingTimeInterval(-1), ultimaRuta: nil, ahora: t0) == .repetido, "dos toques seguidos cuentan como uno")
+revisa(!E.rutaDeAparato(motivo: 3) && E.rutaDeAparato(motivo: 1) && E.rutaDeAparato(motivo: 2), "cambiar el modo del audio no es un aparato que se conecta")
+
 print(fallos == 0 ? "Todo bien" : "\(fallos) fallos")
 exit(fallos == 0 ? 0 : 1)

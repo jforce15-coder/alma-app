@@ -79,6 +79,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private var turnoJuan: Date? { vigiaRespuesta.turnoJuan }
     private var palabrasTurnoJuan: Int { vigiaRespuesta.palabras }
     private var respuestaVoz: Date? { vigiaRespuesta.respondio }
+    /// El último aparato que se conectó o se fue, también sin llamada (cambioRuta es solo de la llamada).
+    private var rutaAparato: Date?
     // Juan, 19-nov-2026: el último cambio de ruta del audio en la llamada (cuándo, motivo y el tipo de salida), para el paso del corte.
     private var cambioRuta: (cuando: Date, motivo: UInt, salida: String)?
     struct Linea: Identifiable { let id: Int; let alma: Bool; let texto: String }
@@ -604,7 +606,12 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             alternar(porToque: true); return
         }
         // Un mismo gesto puede llegar dos veces (o iOS manda «reproducir» al tomar el audio): no se prende y apaga de golpe.
-        if Date().timeIntervalSince(ultimoCambioConf) < 3 { paso("Toque repetido ignorado: el modo conferencia acaba de cambiar"); return }
+        // Y el Bluetooth del carro manda reproducir al conectarse: eso no enciende ni apaga las notas.
+        switch EcoManosLibres.toqueNotas(ultimoCambio: ultimoCambioConf, ultimaRuta: rutaAparato, ahora: Date()) {
+        case .vale: break
+        case .repetido: paso("Toque repetido ignorado: el modo conferencia acaba de cambiar"); return
+        case .deRuta: paso("Toque ignorado: llegó pegado a un cambio de salida (el aparato que se conecta)"); return
+        }
         ultimoCambioConf = Date()
         let c = Conferencia.shared, enciende = !c.activa
         paso(enciende ? "El anillo encendió el modo conferencia" : "El anillo apagó el modo conferencia")
@@ -939,10 +946,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     }
     /// «Toma notas de esta reunión» en la llamada, con Voice ID guardada: solo si fue la voz de Juan. El veredicto puede llegar un
     /// momento después del texto: se espera poco más de un segundo. Si no es su voz, la llamada sigue y Alma dice cómo pedirlo.
-    private var turnoNotas: Date?
-    private func notasEnLlamada(turnoAnterior: Date?, van: Int = 0) {
+    private func notasEnLlamada(_ turno: VozIDReglas.Tramos.Turno, van: Int = 0) {
         let v = VozID.shared
-        if NotasReunionReglas.vozVale(huella: v.tieneHuella, veredicto: v.ultimo?.rawValue, cuando: v.ultimoCuando, turnoAnterior: turnoAnterior) {
+        if NotasReunionReglas.vozVale(huella: v.tieneHuella, nuevos: v.veredictos(turno.nuevos), previos: v.veredictos(turno.previos)) {
             colgarParaNotas(.empezar); return
         }
         guard van < 3 else {
@@ -952,7 +958,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             guard let self, self.estado == .hablando else { return }
-            self.notasEnLlamada(turnoAnterior: turnoAnterior, van: van + 1)
+            self.notasEnLlamada(turno, van: van + 1)
         }
     }
     /// «Terminar» en el otro dispositivo (Modo compañero, Hub vivoColgar): la misma salida que tocar Terminar aquí.
@@ -1318,6 +1324,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         }
         NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] n in
             guard let self, let r = n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt else { return }
+            if EcoManosLibres.rutaDeAparato(motivo: r) { self.rutaAparato = Date() }
             if self.estado == .lista {   // lista para el anillo: un momento después se mira si el micrófono o el silencio se cayeron
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.anilloVuelve(.ruta(motivo: r)) }
                 return
@@ -1456,6 +1463,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private func conectar(agente: String, ficha: [String: Any]) {
         fichaLlego = true
         guard estado == .conectando else { return }
+        VozID.shared.nuevaLlamada()
         retomarLlamada = (ficha["retomar"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         coro.permitido = false   // llegó la conversación nueva: termina la espera (también la del cambio de agente)
         do {
@@ -2132,9 +2140,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                 // Maricarmen (Hub #666): «pásame con Maricarmen» con la voz de ElevenLabs. La app lo oye y cambia ya, sin esperar a Alma.
                 if local == nil, puedeMaricarmen, !cambiando, MaricarmenReglas.pideIr(t) { pasarAMaricarmen(); return }
                 // «Toma notas de esta reunión» o «termina las notas» en la llamada (NotasReunionReglas.swift): Alma cuelga y lo hace la app.
-                let turnoAnterior = turnoNotas; turnoNotas = Date()
+                let turnoVoz = VozID.shared.turno()   // en cada turno: así se sabe de cuál es cada veredicto
                 if !cambiando, let p = NotasReunionReglas.entender(t, enLlamada: true), p == .empezar || Conferencia.shared.activa {
-                    if p == .empezar { notasEnLlamada(turnoAnterior: turnoAnterior) } else { colgarParaNotas(p) }
+                    if p == .empezar { notasEnLlamada(turnoVoz) } else { colgarParaNotas(p) }
                     return
                 }
                 if tiemposCierre != nil, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

@@ -21,6 +21,21 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// ¿Saldría una notificación? Si nunca se pidió el permiso y la app está a la vista, se pide ahora. Contesta en el hilo principal.
+    func puedeAvisar(pedir: Bool, _ fin: @escaping (Bool) -> Void) {
+        let c = UNUserNotificationCenter.current()
+        let listo: (Bool) -> Void = { ok in DispatchQueue.main.async { fin(ok) } }
+        c.getNotificationSettings { s in
+            switch s.authorizationStatus {
+            case .authorized, .provisional, .ephemeral: listo(true)
+            case .notDetermined:
+                guard pedir else { listo(false); return }
+                c.requestAuthorization(options: [.alert, .sound, .badge]) { ok, _ in listo(ok) }
+            default: listo(false)
+            }
+        }
+    }
+
     /// Registra la categoría con el botón «Abrir» (sale al expandir la notificación): lleva al mismo lugar que tocarla.
     func registrarCategorias() {
         let abrir = UNNotificationAction(identifier: "alma.abrir", title: "Abrir", options: [.foreground])

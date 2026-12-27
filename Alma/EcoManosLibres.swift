@@ -100,6 +100,14 @@ enum EcoManosLibres {
         let d = ahora.timeIntervalSince(r)
         return d >= 0 && d < toqueTrasRuta
     }
+    /// iOS también avisa «cambio de salida» cuando la propia app cambia el modo del audio (motivo 3): ese no es un aparato.
+    static func rutaDeAparato(motivo: UInt) -> Bool { motivo != 3 }
+    enum ToqueNotas: Equatable { case vale, repetido, deRuta }
+    /// El toque del anillo que enciende o apaga las notas sin llamada: ni dos seguidos ni el que manda el carro al conectarse.
+    static func toqueNotas(ultimoCambio: Date, ultimaRuta: Date?, ahora: Date) -> ToqueNotas {
+        if ahora.timeIntervalSince(ultimoCambio) < 3 { return .repetido }
+        return toqueDeRuta(ultimaRuta: ultimaRuta, ahora: ahora) ? .deRuta : .vale
+    }
     /// La pausa vino de un toque remoto y hasta 20 s después la salida pasó a un manos libres: fue el carro conectándose; se deshace.
     static func pausaDelCarro(pausaRemotaEn: Date?, ahora: Date, manosLibres: Bool) -> Bool {
         guard manosLibres, let p = pausaRemotaEn else { return false }
