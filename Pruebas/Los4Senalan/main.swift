@@ -38,6 +38,10 @@ revisa(S.turno(soloBusca, vistas: [], pedido: false).map { $0.ayuda } == [.busca
 var corrida = m[0]; corrida.x += 1; corrida.y -= 2
 revisa(corrida.llave == m[0].llave, "un reacomodo de unos puntos es la misma cosa")
 
+// 3b · sin candado, ni la contraseña ni el botón de seguir (una página falsa no recibe el respaldo de Alma)
+revisa(S.seguras(m, segura: false).allSatisfy { $0.ayuda != .clave && $0.ayuda != .sigue } && S.seguras(m, segura: false).count == 1, "sin https: solo la búsqueda")
+revisa(S.seguras(m, segura: true) == m, "con https: todo")
+
 // 4 · las frases: cortas, de tú, y lo delicado lo escribe Juan
 revisa(S.frase(m[1]) == "Aquí va tu contraseña. La escribes tú.", "la contraseña la escribes tú")
 revisa(S.frase(m[3]).contains("código") && S.frase(m[3]).contains("tú"), "el código también")

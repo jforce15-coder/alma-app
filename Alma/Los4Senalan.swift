@@ -22,6 +22,8 @@ final class Los4Senalan: ObservableObject {
     private var visita = 0
     /// Lo ya señalado en esta página.
     private var vistas = Set<String>()
+    /// La página tiene candado (https): sin él, ni la contraseña ni el botón de seguir (Los4SenalanReglas.seguras).
+    private var segura = false
     private var reloj: DispatchWorkItem?
 
     var activo: Bool { turno != nil || vuelta != nil }
@@ -30,7 +32,7 @@ final class Los4Senalan: ObservableObject {
     func llego(_ nav: Navegador) {
         calla()
         guard !nav.enInicio, !nav.esSpacio, !nav.pantallaPropia else { return }
-        web = nav.web; visita += 1; vistas = []
+        web = nav.web; visita += 1; vistas = []; segura = nav.segura
         luego(R.Num.respiro) { [weak self] in self?.mirar(pedido: false) }
     }
 
@@ -39,6 +41,7 @@ final class Los4Senalan: ObservableObject {
         calla()
         guard !nav.enInicio, !nav.esSpacio, !nav.pantallaPropia else { return }
         if web !== nav.web { web = nav.web; visita += 1; vistas = [] }
+        segura = nav.segura
         mirar(pedido: true)
     }
 
@@ -55,7 +58,7 @@ final class Los4Senalan: ObservableObject {
         w.evaluateJavaScript(R.sondeo, in: nil, in: .defaultClient) { [weak self, weak w] r in
             DispatchQueue.main.async {
                 guard let self, let w, self.web === w, self.visita == esta, case .success(let v) = r else { return }
-                self.cola = R.turno(R.marcas(v as? String), vistas: self.vistas, pedido: pedido)
+                self.cola = R.turno(R.seguras(R.marcas(v as? String), segura: self.segura), vistas: self.vistas, pedido: pedido)
                 self.siguiente()
             }
         }

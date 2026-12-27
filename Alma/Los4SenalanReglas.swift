@@ -99,6 +99,12 @@ enum Los4SenalanReglas {
         return pedido ? L : Array(L.prefix(Num.tope))
     }
 
+    /// En una página sin candado (sin https) no se señala la contraseña ni el botón de seguir: parecería que Alma respalda
+    /// una página que podría ser falsa (revisor-seguridad, BAJO). Lo demás sí.
+    static func seguras(_ m: [Marca], segura: Bool) -> [Marca] {
+        segura ? m : m.filter { $0.ayuda != .clave && $0.ayuda != .sigue }
+    }
+
     /// El recuadro de la cosa en la vista de la página (puntos): el documento por el zoom, menos lo que se movió.
     static func enVista(_ m: Marca, zoom: Double, corrido: CGPoint) -> CGRect {
         let z = zoom.isFinite && zoom > 0 ? zoom : 1
