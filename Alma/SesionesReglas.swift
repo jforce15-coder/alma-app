@@ -559,14 +559,14 @@ enum SesionesReglas {
     }
     /// La pantalla de trabajo de la pestaña (13-dic-2026: en la tarjeta del mosaico la página medía muy poco de alto y la
     /// barra fija de abajo del sitio quedaba encima de los botones de arriba: el toque salía «tapado»). La página siempre
-    /// se dibuja en una pantalla de tamaño real, como mínimo la de un teléfono; en la tarjeta y en la miniatura del aviso
-    /// se ve en miniatura (misma proporción), nunca recortada ni apretada. A pantalla completa la usa Juan con el dedo y
+    /// se dibuja en una pantalla de tamaño real, como mínimo la de un teléfono; en la tarjeta
+    /// se ve en miniatura (misma proporción), nunca recortada ni apretada. A pantalla completa y en «Te toca a ti» la usa Juan y
     /// en el garaje ocupa la ventana: ahí va a su tamaño, sin escala. Un contenedor sin tamaño todavía: el mínimo.
     static let trabajoAncho = 390.0, trabajoAlto = 640.0
     struct Marco: Equatable { let ancho: Double; let alto: Double; let escala: Double }
     static func marco(ancho: Double, alto: Double, lugar: Lugar?) -> Marco {
         guard ancho >= 1, alto >= 1 else { return Marco(ancho: trabajoAncho, alto: trabajoAlto, escala: 1) }
-        guard lugar == .tarjeta || lugar == .aviso else { return Marco(ancho: ancho, alto: alto, escala: 1) }
+        guard lugar == .tarjeta else { return Marco(ancho: ancho, alto: alto, escala: 1) }
         let e = min(1, ancho / trabajoAncho, alto / trabajoAlto)
         return Marco(ancho: (ancho / e).rounded(), alto: (alto / e).rounded(), escala: e)
     }

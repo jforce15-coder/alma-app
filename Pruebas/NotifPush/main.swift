@@ -122,6 +122,8 @@ revisa(NotifPush.destino(["alma": ["id": "a", "tipo": "pendientes", "abrir": ["t
        "lo que necesita su sí abre su tarjeta (manda «abrir», no el anillo)")
 revisa(NotifPush.destino(["id": "a", "abrir": ["t": "noti", "id": "av:av7:123"]]) == .notificacion("av:av7:123"), "la local lleva lo mismo en userInfo: su renglón en Notificaciones")
 revisa(NotifPush.destino(["id": "a", "abrir": ["t": "orbita", "id": "mpmpcupos1"]]) == .orbita("mpmpcupos1"), "el resultado de un pedido: el chat de ese pedido")
+revisa(NotifPush.teToca(["custom": ["a": ["alma": ["id": "a", "tipo": "pendientes", "abrir": ["t": "tetoca", "id": "navegador"]]]]]) == "navegador" && NotifPush.teToca(["abrir": ["t": "tetoca", "id": "revisor"]]) == "revisor", "«Te toca a ti»: la pestaña de ese agente, por push o local")
+revisa(NotifPush.teToca(["abrir": ["t": "tetoca", "id": "otro"]]) == nil && NotifPush.teToca(["abrir": ["t": "pend", "id": "navegador"]]) == nil && NotifPush.teToca(pushConv) == nil, "solo los cuatro, y solo con ese destino")
 revisa(NotifPush.destino(pushViejo) == .orbita("mpmpcupos1"), "un Hub viejo (sin «abrir»): el anillo, como antes")
 revisa(NotifPush.destino(viejo) == nil && NotifPush.destino(["abrir": ["t": "conv", "id": "a\"><script>"]]) == nil && NotifPush.destino(["abrir": ["t": "otra", "id": "x"]]) == nil,
        "sin destino o con un id raro, nada: se abre la app como siempre")

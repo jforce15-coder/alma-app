@@ -385,6 +385,8 @@ struct ContentView: View {
         let toque = (n.userInfo?["toque"] as? Bool) == true
         // El ejemplo del banner va siempre a la Pregunta, también si Los 4 trabajan: se tocó para ver ese ejemplo escrito.
         if toque, let e = n.userInfo?["ejemplo"] as? String { nav.nuevaPestana(); pregunta.abrir(ejemplo: e); return }
+        // Le toca entrar en una página: el toque la abre grande, sin pasar por las pestañas (EntrarReglas).
+        if toque, let a = TeToca.shared.aviso, a.que.abreGrande, let rol = SesionesReglas.Rol(rawValue: a.rol) { TeToca.shared.abrir(rol); return }
         if toque && Los4ToqueReglas.destino(SesionesAgentes.shared.vista, teToca: TeToca.shared.aviso != nil) == .pregunta {
             nav.nuevaPestana(); pregunta.abrir()
         } else { sesiones = true }

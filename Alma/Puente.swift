@@ -254,6 +254,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "sesiones":   // Los 4 → «Sesiones de los 4» (SesionesVista.swift): las cuatro pestañas de agente, pantalla nativa
             // toque = 1: los tocaron en la barra o en la isla; ContentView decide con Los4ToqueReglas.destino (quietos → la
             // Pregunta de Los 4). Sin toque (un botón «Sesiones» explícito), siempre sus pestañas.
+            // que = "latir": la página acaba de mandarles un pedido; la app late ya y no abre nada.
+            if d["que"] as? String == "latir" { SesionesAgentes.shared.refrescar(); return }
             let toque = (d["toque"] as? NSNumber)?.intValue == 1
             // texto: el ejemplo del banner de Los 4 (solo desde la página): llega escrito a la Pregunta, sin mandarse.
             var info: [String: Any]? = toque ? ["toque": true] : nil

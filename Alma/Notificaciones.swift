@@ -103,7 +103,7 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
             return
         }
         // «Te toca a ti» (TeToca.swift): abre la pestaña del agente que necesita a Juan.
-        if let rol = u["tetoca"] as? String {
+        if let rol = u["tetoca"] as? String ?? NotifPush.teToca(u) {
             if r.actionIdentifier != UNNotificationDismissActionIdentifier { DispatchQueue.main.async { TeToca.shared.desdeNotificacion(rol) } }
             fin(); return
         }

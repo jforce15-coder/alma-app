@@ -202,6 +202,7 @@ final class Navegador: NSObject, ObservableObject {
         if navegar {
             web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaOcultar")
             web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaEscribio")
+            web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaMarco")   // solo cuenta prestada a Los 4
             web.addGestureRecognizer(DedoEnPagina { [weak self, weak web] in
                 guard let web else { return }
                 self?.pestanas.first { $0.web === web }?.rastro.toco(Date())
@@ -234,6 +235,8 @@ final class Navegador: NSObject, ObservableObject {
         if SesionesAgentes.shared.esPrestada(web) {
             web.configuration.userContentController.addUserScript(WKUserScript(source: PestanaAgente.jsEnfoque, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
         }
+        // El formulario de entrar en un marco (EntrarReglas.jsMarco): va desde antes, por si se presta con la página ya abierta.
+        if navegar { web.configuration.userContentController.addUserScript(WKUserScript(source: EntrarReglas.jsMarco, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: .defaultClient)) }
     }
     /// Al prestar una pestaña y al recibirla de vuelta.
     func rehacerScripts(_ w: WKWebView) {
@@ -1063,6 +1066,10 @@ final class Navegador: NSObject, ObservableObject {
 extension Navegador: WKScriptMessageHandler {
     func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) {
         if m.name == "almaEscribio" { pestanas.first { $0.web != nil && $0.web === m.webView }?.escribioEnMarco = true; return }
+        if m.name == "almaMarco" {
+            if let w = m.webView, SesionesAgentes.shared.esPrestada(w) { SesionesAgentes.shared.pestanas[.navegador]?.userContentController(uc, didReceive: m) }
+            return
+        }
         if m.name == "almaPrivada", let w = m.webView, SesionesAgentes.shared.esPrestada(w) {
             SesionesAgentes.shared.pestanas[.navegador]?.userContentController(uc, didReceive: m)   // la pausa vale igual para Los 4
         }
@@ -1298,8 +1305,8 @@ extension Navegador {
 // MARK: - El dedo de la persona
 
 /// Avisa que un dedo de verdad tocó la página y se aparta en seguida: no toma el toque ni le quita nada a la página. Es la prueba
-/// de que lo que se abre es de la persona (MundoReglas.Rastro): un clic hecho con JavaScript nunca pasa por aquí.
-private final class DedoEnPagina: UIGestureRecognizer {
+/// de que lo que se abre es de la persona (MundoReglas.Rastro): un clic hecho con JavaScript nunca pasa por aquí. También dice que Juan tiene la pestaña de un agente (EntrarReglas).
+final class DedoEnPagina: UIGestureRecognizer {
     private let alTocar: () -> Void
     init(_ alTocar: @escaping () -> Void) {
         self.alTocar = alTocar
@@ -1494,6 +1501,7 @@ extension Navegador: WKNavigationDelegate {
     /// La página nueva empieza sin borde completo hasta que, ya cargada, diga que lo maneja (didFinish).
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         ponerAhorro(webView)
+        if SesionesAgentes.shared.esPrestada(webView) { SesionesAgentes.shared.pestanas[.navegador]?.empezoPagina() }
         if webView === web, bordeCompleto { bordeCompleto = false }
         if webView === web { esperarPinta(webView) }
         if let p = pestanas.dropFirst().first(where: { $0.web === webView }) { entro(p, webView) }

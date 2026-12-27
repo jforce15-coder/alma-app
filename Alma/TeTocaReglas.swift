@@ -15,6 +15,8 @@ enum TeTocaReglas {
         var conListo: Bool { [.clave, .codigo, .tarjeta, .captcha, .llave, .acceso, .safari, .boton].contains(self) }
         /// Las pantallas privadas (las que puede ver la pestaña o contar el Hub como pausa).
         var privada: Bool { [.clave, .codigo, .tarjeta, .captcha, .llave].contains(self) }
+        /// Lo que Juan hace dentro de la página: tocar Los 4 en la isla o en la barra la abre grande de una vez.
+        var abreGrande: Bool { privada || self == .acceso }
         /// Lo que ve la página (la pestaña o el Hub): las privadas, el pago y dar acceso (EnfoqueReglas.Motivo).
         var dePagina: Bool { EnfoqueReglas.Motivo(rawValue: rawValue) != nil }
     }
