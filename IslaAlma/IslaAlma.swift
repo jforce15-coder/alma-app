@@ -1,4 +1,5 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -33,7 +34,7 @@ struct IslaAlmaPaquete: WidgetBundle {
 struct IslaAlmaActividad: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ActividadAlma.self) { ctx in
-            let e = AvisoFormaReglas.enLaIsla(ctx.state, vieja: ctx.isStale, ahora: Date())
+            let e = ActividadReglas.alVer(ctx.attributes.clase, AvisoFormaReglas.enLaIsla(ctx.state, vieja: ctx.isStale, ahora: Date()), vieja: ctx.isStale)
             Group {
                 // Un mensaje de Alma con la app fuera de la vista (Hub Decisión 103): el banner B en la pantalla bloqueada.
                 if let av = e.aviso { AvisoBloqueada(av: AvisoFormaReglas.bloqueado(av), e: e) } else { Bloqueada(tipo: ctx.attributes.clase, e: e) }
@@ -42,7 +43,7 @@ struct IslaAlmaActividad: Widget {
             .activitySystemActionForegroundColor(.white)
             .widgetURL(URL(string: e.aviso.map(AvisoFormaReglas.enlace) ?? e.enlace))
         } dynamicIsland: { ctx in
-            let t = ctx.attributes.clase, e = AvisoFormaReglas.enLaIsla(ctx.state, vieja: ctx.isStale, ahora: Date())
+            let t = ctx.attributes.clase, e = ActividadReglas.alVer(ctx.attributes.clase, AvisoFormaReglas.enLaIsla(ctx.state, vieja: ctx.isStale, ahora: Date()), vieja: ctx.isStale)
             // Un mensaje de Alma con la app fuera de la vista: su texto va en la forma media (AvisoIsla, Hub Decisión 103).
             if let av = e.aviso { return AvisoIsla.isla(av, t, e) }
             return DynamicIsland {
@@ -217,6 +218,8 @@ struct Dato: View {
                 .foregroundStyle(Isla.acento(e.color))
                 .multilineTextAlignment(.trailing)
                 .frame(width: grande ? 56 : 42)
+        case .reloj where e.listo:
+            Image(systemName: "mic.slash.fill").font(.system(size: grande ? 17 : 14, weight: .semibold)).foregroundStyle(Isla.tenue)
         case .reloj:
             let desde = e.desde ?? Date()
             Text(timerInterval: desde...Date.distantFuture, countsDown: false)
@@ -262,6 +265,8 @@ struct Minima: View {
                 AnilloAvance(avance: ActividadReglas.avance(hechos: e.hechos, total: e.total, listo: e.listo), color: Isla.color(e.color))
                     .frame(width: 18, height: 18)
             }
+        case .reloj where tipo == .notas:
+            Icono(tipo: tipo, e: e, lado: 20)
         case .reloj:
             RocaAlma(diametro: 16, fija: true).frame(width: 22, height: 22)
         case .etapas:
@@ -323,6 +328,7 @@ struct Abajo: View {
             case .etapas:
                 if let p = e.progreso { EtapasIsla(p: p) }
             }
+            if tipo == .notas, !e.listo { BotonesNotas(e: e) }
             if let u = URL(string: e.enlace), let b = boton {
                 Link(destination: u) {
                     // La píldora de título única: al centro, en una línea, y la letra de tintaSobre(su color), no negro fijo.
@@ -342,11 +348,30 @@ struct Abajo: View {
         case .musica: return "Abrir la música"
         case .llamada: return "Volver a la llamada"
         case .fondo: return e.fondo?.modo == .trabajando ? "Ver Los 4" : "Volver a Alma"
-        case .limpieza: return nil
+        case .limpieza, .notas: return nil
         case .progreso:
             // Un trámite (Hub Decisión 124): tocar abre la hoja con todos sus pasos.
             if ProgresoReglas.atorado(e) { return "Ver qué se atoró" }
             return ProgresoReglas.actividadDeTramite(e) ? "Ver sus pasos" : "Ver su línea de tiempo"
+        }
+    }
+}
+
+/// Alma escuchando: «Terminar» siempre y, si las notas las pidieron hablando, «Seguir tomando notas» (NotasIntent).
+struct BotonesNotas: View {
+    let e: ActividadReglas.Estado
+    var body: some View {
+        HStack(spacing: 8) {
+            if e.seguir {
+                Button(intent: SeguirNotasIntent()) {
+                    PildoraTitulo(texto: NotasReunionReglas.botonSeguir, fondo: e.color, estilo: TemaReglas.nota, ancha: true, alto: 34)
+                }
+                .buttonStyle(.plain)
+            }
+            Button(intent: TerminarNotasIntent()) {
+                PildoraTitulo(texto: NotasReunionReglas.botonTerminar, fondo: e.seguir ? TemaReglas.blanco : e.color, estilo: TemaReglas.nota, ancha: true, alto: 34)
+            }
+            .buttonStyle(.plain)
         }
     }
 }
@@ -369,7 +394,7 @@ struct Bloqueada: View {
                 Spacer(minLength: 6)
                 Dato(tipo: tipo, e: e, grande: true)
             }
-            if ActividadReglas.dato(tipo) != .reloj { Abajo(tipo: tipo, e: e) }
+            if ActividadReglas.dato(tipo) != .reloj || tipo == .notas { Abajo(tipo: tipo, e: e) }
         }
         .padding(16)
         // La tarjeta es negra en modo claro y oscuro: lo que el sistema pinta solo (la barra de la cuenta) también va oscuro.

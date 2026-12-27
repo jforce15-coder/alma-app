@@ -16,7 +16,9 @@ import UIKit
 ///   · Escuchar no le quita el sonido a las otras apps (la sesión se mezcla); solo la llamada real lo toma. El micrófono queda
 ///     encendido entre tramos: solo se cambia el reconocimiento.
 ///   · Encendida por «Alma» en el Modo Inicio: se apaga sola a los 7 min sin «Alma» y al salir de la app. Encendida con el
-///     botón (o el anillo) sigue como siempre, también en segundo plano.
+///     botón (o el anillo) sigue también en segundo plano, 3 h como mucho. Notas pedidas por voz: Alma lo dice en voz alta y
+///     duran 7 min; para seguir, el toque de Juan (NotasReunionReglas).
+///   · Mientras escucha se ve siempre: la Actividad en vivo «Tomando notas» con «Terminar» o, si no se puede, una notificación.
 ///   · Al apagarlo, el Hub lo clasifica (reunión, conferencia, llamada o memo · esfera · proyecto), resume los acuerdos y
 ///     lo deja en Pendientes. No se guarda audio: solo el texto.
 ///   · Mientras está encendida, la pantalla no se bloquea sola (para ver las animaciones de la roca). Si la bloqueas con el
@@ -35,37 +37,42 @@ final class Conferencia {
     private var pedido: SFSpeechAudioBufferRecognitionRequest?   // con `candado`: también lo usa el hilo del micrófono
     /// El texto (de cualquiera de las versiones que propone el reconocedor) donde alguien dijo «Alma»; nil si nadie.
     private var conAlma: String?
-    /// Encendida por «Alma» en el Modo Inicio (no con el botón): se apaga al salir de la app.
-    private var porVoz = false
+    /// Quién la encendió (NotasReunionReglas.Origen): de eso depende cuánto dura y si sigue al salir de la app.
+    private var origen = NotasReunionReglas.Origen.toque
+    /// Encender tarda: si se apaga o se pide otra vez mientras tanto, el intento de antes ya no vale.
+    private var intento = NotasReunionReglas.Intento()
     /// Otra app (o una llamada de teléfono) tomó el audio: se espera a que lo devuelva.
     private var interrumpida = false
     private var tarea: SFSpeechRecognitionTask?
     private var vuelta = 0                      // cada reconocimiento nuevo; los avisos de uno viejo se ignoran
-    private var id = ""
+    /// Lo de esta reunión: su id, su inicio, su texto y su audio (HojaNotas). La anterior sigue con la suya hasta cerrar.
+    private var hoja = HojaNotas(id: "", inicio: Date())
+    private var id: String { hoja.id }
+    private var inicio: Date { hoja.inicio }
+    private var reunion: Bool { hoja.voces }
     private var actual = ""                     // lo que va del tramo, reconocido en vivo
     /// «Alma, …» a medias: el dictado cerró la frase en una pausa corta y Juan no había terminado (PedidoCalle.seguir).
     /// El tramo siguiente empieza con esto y le suma lo nuevo (Juan, 4-dic-2026: «me corta a media explicación»).
     private var arrastre: String?
-    private var ultimoCambio = Date(), inicioTramo = Date(), inicio = Date()
+    private var ultimoCambio = Date(), inicioTramo = Date()
     /// La última vez que cambió lo que se oye (alguien hablando): el aviso hablado espera el silencio (MomentoAviso).
     var ultimaVoz: Date { ultimoCambio }
     /// Cuándo terminó la última llamada con Alma desde la conferencia: el aviso puede salir justo después (MomentoAviso).
     private(set) var finLlamada: Date?
-    private var pendiente: [String] = []        // tramos por mandar al Hub
     private var reciente: [String] = []         // los últimos tramos: el contexto si llaman a Alma
     private var reloj: Timer?, envio: Timer?
     private var enLlamada = false
     /// El audio en el teléfono, por partes. Solo sale del teléfono si el Hub dice que es una reunión.
-    private var archivo: AVAudioFile?, archivoDesde = Date(), parte = 0, archivoFormato: AVAudioFormat?
+    private var archivo: AVAudioFile?, archivoDesde = Date(), archivoFormato: AVAudioFormat?
     /// Escucha por el micrófono de la voz (VozNativa, ya abierto con «Alma con el anillo») en vez de abrir otro.
     private var compartido = false
-    private var partes: [Int: URL] = [:]        // partes cerradas que todavía no se suben
-    private var reunion = false
-    private var subidas = 0                     // partes que ya llegaron al Hub (se las espera antes de cerrar)
+    /// Cada parte se abre para leerla al crearla: con el teléfono bloqueado, una ya cerrada no se podría abrir para subirla.
+    private var lectores: [URL: FileHandle] = [:]
     private let candado = NSLock()
-    /// Encendida por una llamada larga: si en `apagarTras` segundos nadie dice «Alma», se apaga sola. (Encendida a mano o con
-    /// el anillo queda prendida hasta que la apaguen.) El reloj vuelve a empezar después de cada vez que la llaman.
-    private var apagarTras: TimeInterval?, relojApagar: Timer?
+    /// Desde cuándo cuentan los minutos de las que se apagan solas; `vigia` mira cada 5 s qué toca (NotasReunionReglas.toca).
+    private var desde = Date(), vigia: Timer?
+    private var avisoVozDado = false, avisoTopeDado = false, preguntada = false, anunciada = false
+    private weak var preguntaSeguir: UIAlertController?
     /// Alma acaba de decir un aviso (lo que terminó en segundo plano: «Listo: …», la respuesta lista): lo que
     /// contesten en estos segundos abre la llamada con el aviso de contexto, sin tener que decir «Alma». «No» o «luego»: nada.
     private var respuestaHasta: Date?, respuestaAviso = "", respuestaId: String?
@@ -73,20 +80,43 @@ final class Conferencia {
     private var juzgando = false
     /// Modo instrucción: tras un «Alma» solo, hasta cuándo la frase que sigue va como instrucción (ModoVozReglas.esperaFrase).
     private var instrHasta: Date?
-    private func armarApagado() {
-        relojApagar?.invalidate(); relojApagar = nil
-        guard let t = apagarTras else { return }
-        relojApagar = Timer.scheduledTimer(withTimeInterval: t, repeats: false) { [weak self] _ in
-            guard let self, self.activa, !self.enLlamada else { return }
-            self.apagar()
+    /// Terminó de hablar con Alma: los minutos vuelven a empezar (menos los de las notas pedidas por voz).
+    private func renovar() { if NotasReunionReglas.renueva(origen) { desde = Date() } }
+
+    /// Cada 5 s: que se vea que escucha, y si toca avisar o apagarse.
+    private func vigilar() {
+        guard activa else { return }
+        verActividad()
+        guard !enLlamada else { return }   // hablando con Alma no se corta: se mira al colgar
+        let alFrente = UIApplication.shared.applicationState == .active
+        switch NotasReunionReglas.toca(origen, inicio: inicio, desde: desde, ahora: Date(), avisoVozDado: avisoVozDado, avisoTopeDado: avisoTopeDado) {
+        case .sigue: break
+        case .avisaVoz:
+            avisoVozDado = true
+            if alFrente { preguntarSeguir(NotasReunionReglas.porApagarVoz) }
+            else { Notificaciones.shared.notas("avisa", id: id, titulo: "Tomando notas", texto: NotasReunionReglas.porApagarVoz, seguir: true, suena: true) }
+        case .avisaTope:
+            avisoTopeDado = true
+            if alFrente { Avisos.alerta(NotasReunionReglas.porApagarTope) {} }
+            else { Notificaciones.shared.notas("avisa", id: id, titulo: "Tomando notas", texto: NotasReunionReglas.porApagarTope, seguir: false, suena: true) }
+        case .apagaVoz:
+            let eran = origen == .voz
+            apagar(); if eran { contar(NotasReunionReglas.apagadaVoz) }
+        case .apagaTope: apagar(); contar(NotasReunionReglas.apagadaTope)
         }
+    }
+    /// Se apagó sola: se dice (si no oyó a nadie, ya lo dijo sinNota).
+    private func contar(_ t: String) {
+        guard hoja.oyo else { return }
+        if UIApplication.shared.applicationState == .active {   // la pregunta, si estaba, termina de cerrarse antes
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { Avisos.alerta(t) {} }
+        } else { Notificaciones.shared.mostrar(id: "notas-fin-" + id, texto: t, titulo: "Guardé las notas") }
     }
 
     // MARK: - Notas de una reunión (NotasReunionReglas.swift; Hub specs/2026-12-27-notas-de-reunion)
 
     private let llamadas = CXCallObserver()
     private var ultimoSonido = Date()           // con `candado`: la última vez que el micrófono trajo algo que no son ceros
-    private var oyoAlgo = false                 // ¿se guardó algún tramo?
     private var ultimoOye = NotasReunionReglas.Oye.si, avisoDado = false
     /// La transcripción a la vista: la última frase siempre; las líneas, solo si la página abrió el panel. Nada se escribe en disco.
     private var transcripcion: [String] = []
@@ -113,35 +143,105 @@ final class Conferencia {
     }
     /// Una sola notificación por reunión, y solo si la app no está a la vista (ahí ya lo dice la pantalla).
     private func avisarQueNoOigo() {
-        guard !porVoz, !avisoDado, UIApplication.shared.applicationState != .active else { return }
+        guard NotasReunionReglas.esNota(origen), !avisoDado, UIApplication.shared.applicationState != .active else { return }
         let mia = id
         // Un cambio de ruta dura un momento: solo si a los 8 s sigue sin oír.
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
             guard let self, self.activa, self.id == mia, !self.avisoDado else { return }
             let sigue = self.oyeAhora(); guard sigue != .si else { return }
             self.avisoDado = true
-            Notificaciones.shared.mostrar(id: "notas-no-oigo-" + mia, texto: NotasReunionReglas.aviso(sigue), titulo: "No oigo la reunión")
+            Notificaciones.shared.notas("no-oigo", id: mia, titulo: "No oigo la reunión", texto: NotasReunionReglas.aviso(sigue), seguir: false, suena: true)
         }
     }
-    /// «Toma notas» con la escucha ya encendida por «Alma» (se apagaba sola): ahora se queda hasta que la terminen.
-    private func quedarse() {
-        porVoz = false; apagarTras = nil; relojApagar?.invalidate(); relojApagar = nil
+    /// Piden notas y ya escuchaba. Solo el toque de Juan las deja hasta que las terminen; por voz, 7 minutos.
+    private func quedarse(_ pide: NotasReunionReglas.Origen) {
+        let antes = origen
+        origen = NotasReunionReglas.cambiar(antes, pide: pide)
+        if origen == .voz, antes != .voz { desde = Date(); avisoVozDado = false }
+        if pide == .toque {
+            preguntaSeguir?.dismiss(animated: true); preguntaSeguir = nil
+            Notificaciones.shared.quitarNotas(id, solo: ["avisa"])
+        }
         anunciar(); emitir()
     }
-    /// El Hub sabe que hay notas abiertas (no ofrece tomarlas ni avisa que faltaron) y Juan recuerda decirlo a los demás.
+    /// El toque de Juan en «Seguir tomando notas» (la pregunta en la app, la Actividad en vivo o la notificación).
+    func seguir(id de: String? = nil) {
+        guard activa, origen == .voz, de == nil || de == id else { return }
+        quedarse(.toque)
+    }
+    func terminar(id de: String) { if sigue(de) { poner(false) } }
+    func sigue(_ de: String) -> Bool { activa && id == de }
+
+    /// Las pidieron hablando («Alma, toma notas de esta reunión»): Alma lo dice en voz alta y solo entonces se encienden, por 7
+    /// minutos. Si no se puede (una llamada viva) o no lo pudo decir, no se encienden y se dice por qué.
+    func pedirPorVoz(alFallar: (() -> Void)? = nil) {
+        let de = activa ? id : nil
+        if let m = impide() { noPudo(m); if de == nil { alFallar?() }; return }
+        let mio = intento.nuevo()
+        ModoCalle.shared.decirNotas(origen == .toque && activa ? NotasReunionReglas.avisales : NotasReunionReglas.alDecir) { [weak self] dicho in
+            guard let self, self.intento.vale(mio) else { alFallar?(); return }
+            guard dicho else { self.noPudo(NotasReunionReglas.sinDecirlo); if de == nil { alFallar?() }; return }
+            if let de { if self.sigue(de) { self.quedarse(.voz) } } else { self.encender(alFallar: alFallar, por: .voz) }
+        }
+    }
+    private func impide() -> String? {
+        let e = VozNativa.shared.estado
+        return NotasReunionReglas.impide(telefono: llamadas.calls.contains { !$0.hasEnded }, alma: e == .hablando || e == .conectando)
+    }
+    /// No se encendieron: lo dice la página (o la notificación, si la app no está a la vista).
+    private func noPudo(_ m: String) {
+        if UIApplication.shared.applicationState == .active { var e = resumen; e["error"] = m; alEvento?(e) }
+        else { Notificaciones.shared.mostrar(id: "notas-no", texto: m, titulo: "No encendí las notas") }
+    }
+    /// Pedidas por voz y con la app a la vista: el toque para que sigan.
+    private func preguntarSeguir(_ texto: String) {
+        guard activa, origen == .voz, preguntaSeguir == nil, UIApplication.shared.applicationState == .active else { return }
+        let mia = id, a = UIAlertController(title: "Tomando notas", message: texto, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: NotasReunionReglas.botonSeguir, style: .default) { [weak self] _ in self?.seguir(id: mia) })
+        a.addAction(UIAlertAction(title: NotasReunionReglas.botonTerminar, style: .destructive) { [weak self] _ in self?.terminar(id: mia) })
+        a.addAction(UIAlertAction(title: NotasReunionReglas.botonSoloVoz, style: .cancel))
+        if Avisos.mostrar(a) { preguntaSeguir = a; preguntada = true }
+    }
+
+    /// El Hub sabe que hay notas abiertas (no ofrece tomarlas ni avisa que faltaron) y Juan recuerda decirlo a los demás. En
+    /// silencio no escucha: no se anuncian.
     private func anunciar() {
+        guard !mudo else { return }
+        anunciada = true
         llamar(["que": "empieza", "id": id], accion: "conferencia", timeout: 20) { _ in }
-        if UIApplication.shared.applicationState != .active {
-            Notificaciones.shared.mostrar(id: "notas-" + id, texto: NotasReunionReglas.avisales, titulo: "Tomando notas")
+        if UIApplication.shared.applicationState != .active { avisarFuera() }
+        else if origen == .voz { preguntarSeguir(NotasReunionReglas.avisales + " " + NotasReunionReglas.preguntaSeguir) }
+    }
+    /// La Actividad en vivo: nace y muere con la escucha. La de unos minutos de «Alma» no sigue fuera de la app: no la lleva.
+    private func verActividad() {
+        guard activa, origen != .alma else { return }
+        let q = NotasReunionReglas.rotulo(origen, mudo: mudo, oye: oyeAhora())
+        IslaActividades.shared.notas(ActividadReglas.notas(titulo: q.titulo, linea: q.linea, desde: inicio, seguir: origen == .voz))
+    }
+    /// La app no está a la vista: se apaga, avisa que escucha o nada (ya se ve en la Actividad en vivo).
+    private func avisarFuera() {
+        verActividad()
+        switch NotasReunionReglas.alSalir(origen, mudo: mudo, seVe: IslaActividades.shared.notasVivas, ipad: UIDevice.current.userInterfaceIdiom == .pad) {
+        case .apaga: apagar()
+        case .nada: break
+        case .notifica:
+            let q = NotasReunionReglas.rotulo(origen, mudo: mudo, oye: .si)
+            Notificaciones.shared.notas("tomando", id: id, titulo: q.titulo, texto: q.linea + ".", seguir: origen == .voz)
         }
     }
 
     private init() {
         let nc = NotificationCenter.default
-        // Encendida por «Alma» (no con el botón): no sigue escuchando con la app en segundo plano.
+        // Encendida por «Alma»: no sigue escuchando con la app en segundo plano. Las demás siguen, siempre a la vista.
         nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-            guard let self, self.activa, self.porVoz, !self.enLlamada else { return }
-            self.apagar()
+            guard let self, self.activa, !self.enLlamada else { return }
+            self.avisarFuera()
+        }
+        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.activa else { return }
+            self.verActividad()   // encendida con el teléfono bloqueado: iOS solo deja ponerla ahora
+            Notificaciones.shared.quitarNotas(self.id, solo: ["tomando"])
+            if !self.preguntada { self.preguntarSeguir(NotasReunionReglas.avisales + " " + NotasReunionReglas.preguntaSeguir) }
         }
         nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             guard let self, self.activa, let t = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
@@ -177,13 +277,17 @@ final class Conferencia {
                                 "musica": AudioCalle.bajaConferenciaAhora]
         guard activa else { return e }
         let o = oyeAhora()
-        e["notas"] = !porVoz; e["oye"] = o.rawValue; e["aviso"] = NotasReunionReglas.aviso(o)
+        e["notas"] = NotasReunionReglas.esNota(origen); e["oye"] = o.rawValue; e["aviso"] = NotasReunionReglas.aviso(o)
         e["vivo"] = String((actual.isEmpty ? (transcripcion.last ?? "") : actual).suffix(200))
         if verVivo { e["lineas"] = Array(transcripcion.suffix(200)); e["ahora"] = actual }
         return e
     }
 
-    func poner(_ on: Bool) { if !on { apagar() } else if activa { quedarse() } else { encender() } }
+    /// El botón, o Juan lo escribió en el chat. Apagar también cancela lo que todavía se estaba encendiendo.
+    func poner(_ on: Bool) {
+        if on { if activa { quedarse(.toque) } else { encender() }; return }
+        intento.cancelar(); apagar()
+    }
 
     /// Silenciar o volver a escuchar sin apagar el modo. Con `on`: cierra el tramo (no se pierde), deja de oír (el
     /// reconocedor y el motor o el oyente de VozNativa, como al apagar) y conserva todo lo demás. Con `off`: escucha otra vez.
@@ -192,41 +296,48 @@ final class Conferencia {
         guard on != mudo else { emitir(); return }
         mudo = on
         if on {
+            Notificaciones.shared.quitarNotas(id, solo: ["tomando"])
             vuelta += 1   // los avisos del reconocimiento que se corta se ignoran (que no reintente ni pase al siguiente tramo)
             if !enLlamada { reloj?.invalidate(); reloj = nil }   // en llamada, ese reloj es el que espera que cuelguen: se queda
             guardarTramo(); detener()
         } else {
             escuchar()   // si Alma está en una llamada, volverá a escuchar sola al colgar
+            if NotasReunionReglas.esNota(origen), !anunciada { anunciar() }   // las pidieron en silencio: se anuncian ahora que escucha
         }
         emitir()
     }
 
     /// `pedido`: viene del Modo Inicio (EscuchaInicio.swift); «Alma, …» (o "" si solo la llamaron) se atiende de una vez.
     /// `contexto`: lo que se venía hablando (el Modo Inicio o la llamada larga): si llaman a Alma, lo lleva de contexto.
-    /// `porVoz`: la encendió «Alma» en el Modo Inicio (no el botón): se apaga al salir de la app.
-    func encender(pedido: String? = nil, contexto: [String] = [], alFallar: (() -> Void)? = nil, apagarTras: TimeInterval? = nil, porVoz: Bool = false) {
+    /// `por`: quién la enciende (NotasReunionReglas.Origen); por voz, solo desde pedirPorVoz, que antes lo dice.
+    func encender(pedido: String? = nil, contexto: [String] = [], alFallar: (() -> Void)? = nil, por: NotasReunionReglas.Origen = .toque) {
         guard !activa else { emitir(); return }
-        self.apagarTras = apagarTras; self.porVoz = porVoz; interrumpida = false
+        let mio = intento.nuevo()
         SFSpeechRecognizer.requestAuthorization { st in
             AVAudioSession.sharedInstance().requestRecordPermission { mic in
                 DispatchQueue.main.async {
+                    guard self.intento.vale(mio), !self.activa else { alFallar?(); return }   // lo apagaron mientras encendía
+                    // Con una llamada viva (de teléfono o con Alma) no se enciende.
+                    if let m = self.impide() { if NotasReunionReglas.esNota(por) { self.noPudo(m) }; alFallar?(); return }
                     guard st == .authorized, mic, self.reconocedor?.isAvailable == true else {
                         self.alEvento?(["tipo": "conferencia", "activa": false, "error": "Activa el micrófono y el reconocimiento de voz para Alma en Ajustes del iPhone."]); alFallar?(); return
                     }
                     EscuchaInicio.shared.detener()   // el modo conferencia tiene su propio despertar
                     if ModoAlice.shared.activo { ModoAlice.shared.apagar() }   // un modo a la vez (Modo Alice, Hub #988)
                     if ModoCalle.shared.encendido { ModoCalle.shared.poner(false, por: .conferencia) }   // uno u otro: no van juntos
-                    self.activa = true; self.mudo = false; self.id = "cf" + String(Int(Date().timeIntervalSince1970)); self.inicio = Date()
-                    self.pendiente = []; self.reciente = Array(contexto.suffix(8)); self.enLlamada = false
-                    self.transcripcion = []; self.oyoAlgo = false; self.avisoDado = false; self.ultimoOye = .si; self.vivoIba = ""
+                    let ahora = Date()
+                    self.hoja = HojaNotas(id: NotasReunionReglas.idNuevo(ahora: ahora, antes: self.id), inicio: ahora)
+                    self.origen = por; self.desde = ahora; self.avisoVozDado = false; self.avisoTopeDado = false; self.preguntada = false; self.anunciada = false; self.interrumpida = false
+                    self.activa = true; self.mudo = false
+                    self.reciente = Array(contexto.suffix(8)); self.enLlamada = false
+                    self.transcripcion = []; self.avisoDado = false; self.ultimoOye = .si; self.vivoIba = ""
                     self.candado.lock(); self.ultimoSonido = Date(); self.candado.unlock()
-                    self.reunion = false; self.parte = 0; self.subidas = 0; self.partes = [:]; self.cerrarArchivo(); self.borrarViejos()
                     // Sin señal al encender (tampoco al abrir la app): la única señal es la de la llamada a Alma.
                     if let pedido { self.despertar(pedido, texto: "") } else { self.escuchar() }
-                    self.envio = Timer.scheduledTimer(withTimeInterval: 90, repeats: true) { [weak self] _ in self?.mandar(fin: false) }
-                    self.armarApagado()
+                    self.envio = Timer.scheduledTimer(withTimeInterval: 90, repeats: true) { [weak self] _ in guard let self else { return }; self.mandar(self.hoja) }
+                    self.vigia = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.vigilar() }
                     Conferencia.pantallaDespierta(true)
-                    if !porVoz { self.anunciar() }
+                    if NotasReunionReglas.esNota(por) { self.anunciar() } else if UIApplication.shared.applicationState == .background { self.avisarFuera() }
                     self.emitir()
                 }
             }
@@ -234,17 +345,19 @@ final class Conferencia {
     }
 
     private func apagar() {
-        guard activa else { emitir(); return }
-        let pedidas = !porVoz, minuto = Date().timeIntervalSince(inicio) > 60, comoOia = oyeAhora()
+        guard activa else { IslaActividades.shared.notas(nil); emitir(); return }
+        let h = hoja, pedidas = NotasReunionReglas.esNota(origen), minuto = Date().timeIntervalSince(inicio) > 60, comoOia = oyeAhora()
         mudo = false
         reloj?.invalidate(); reloj = nil; envio?.invalidate(); envio = nil
-        relojApagar?.invalidate(); relojApagar = nil; apagarTras = nil; porVoz = false; interrumpida = false; respuestaHasta = nil
+        vigia?.invalidate(); vigia = nil; interrumpida = false; respuestaHasta = nil
         arrastre = nil; guardarTramo(); detener()
         cerrarArchivo()
-        if reunion { subirPartes { [weak self] in self?.mandar(fin: true) } } else { mandar(fin: true); borrarPartes() }
         activa = false; enLlamada = false
+        cerrar(h)
+        IslaActividades.shared.notas(nil); Notificaciones.shared.quitarNotas(h.id)
+        preguntaSeguir?.dismiss(animated: true); preguntaSeguir = nil
         transcripcion = []; verVivo = false
-        if pedidas, minuto, let m = NotasReunionReglas.sinNota(oyo: oyoAlgo, ultimo: comoOia == .si ? ultimoOye : comoOia) {
+        if pedidas, minuto, let m = NotasReunionReglas.sinNota(oyo: h.oyo, ultimo: comoOia == .si ? ultimoOye : comoOia) {
             if UIApplication.shared.applicationState == .active { alEvento?(["tipo": "conferencia", "activa": false, "sinNota": m]) }
             else { Notificaciones.shared.mostrar(id: "notas-vacia-" + id, texto: m, titulo: "No hay nota") }
         }
@@ -461,8 +574,8 @@ final class Conferencia {
         guard !t.isEmpty else { return }
         let h = DateFormatter(); h.dateFormat = "HH:mm"
         let l = "[\(h.string(from: inicioTramo))] \(t)"
-        transcripcion.append(l); oyoAlgo = true
-        pendiente.append(l); reciente.append(l); if reciente.count > 8 { reciente.removeFirst(reciente.count - 8) }
+        transcripcion.append(l); hoja.anotar(l)
+        reciente.append(l); if reciente.count > 8 { reciente.removeFirst(reciente.count - 8) }
     }
 
     private func detener() {
@@ -482,7 +595,7 @@ final class Conferencia {
         if let p = NotasReunionReglas.entender(pide) {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             actual = Conferencia.antesDeAlma(texto)
-            if p == .terminar { apagar() } else { quedarse(); siguienteTramo() }
+            if p == .terminar { poner(false) } else { siguienteTramo(); pedirPorVoz() }
             return
         }
         if !texto.isEmpty { actual = texto }   // el tramo queda con la versión donde se oyó «Alma»
@@ -500,7 +613,7 @@ final class Conferencia {
             guardarTramo(); instrHasta = Date().addingTimeInterval(ModoVozReglas.esperaFrase)
             escuchar(); return
         }
-        guardarTramo(); detener(); reloj?.invalidate(); relojApagar?.invalidate()
+        guardarTramo(); detener(); reloj?.invalidate()
         respuestaHasta = nil
         enLlamada = true; emitir()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -529,10 +642,10 @@ final class Conferencia {
     /// una llamada) y va la notificación hablada de siempre.
     func abrirPorAviso(_ d: AlmaAbre.Datos, id: String) -> Bool {
         guard activa, !enLlamada, !mudo, !interrumpida else { return false }
-        guardarTramo(); detener(); reloj?.invalidate(); relojApagar?.invalidate()
+        guardarTramo(); detener(); reloj?.invalidate()
         respuestaHasta = nil
         let ctx = reciente.suffix(6).joined(separator: "\n")
-        guard VozNativa.shared.hablarPorAviso(d, id: id, conferencia: ctx) else { escuchar(); armarApagado(); return false }
+        guard VozNativa.shared.hablarPorAviso(d, id: id, conferencia: ctx) else { escuchar(); renovar(); return false }
         enLlamada = true; emitir()
         volverAlColgar()
         ultimoCambio = Date()
@@ -547,12 +660,12 @@ final class Conferencia {
             // espera también a que termine la señal de salida: si no, al tomar el micrófono se cortaría a la mitad
             if (e == .lista || e == .apagada) && !VozNativa.shared.senalSonando && Date().timeIntervalSince(self.ultimoCambio) > 4 {
                 self.enLlamada = false; self.reloj?.invalidate(); self.finLlamada = Date()
-                // Encendida por «Alma» y la app quedó en segundo plano durante la llamada: no sigue escuchando.
-                if self.porVoz && UIApplication.shared.applicationState == .background { self.apagar(); return }
+                // La app quedó en segundo plano durante la llamada: la encendida por «Alma» no sigue; las demás, a la vista.
+                if UIApplication.shared.applicationState == .background { self.avisarFuera(); if !self.activa { return } }
                 // Conversación continua (LlamadaContinua.swift): lo que se habló con Alma queda en lo último que se dijo; si la
                 // vuelven a nombrar, sabe de qué iban.
                 self.reciente = LlamadaContinua.contexto(self.reciente, charla: VozNativa.shared.charlaReciente)
-                self.escuchar(); self.armarApagado(); self.emitir()
+                self.escuchar(); self.renovar(); self.emitir()
             }
         }
         ultimoCambio = Date()
@@ -560,47 +673,77 @@ final class Conferencia {
 
     // MARK: - El audio (en el teléfono)
 
-    private var carpeta: URL { FileManager.default.temporaryDirectory.appendingPathComponent("conferencia", isDirectory: true) }
+    /// Protegido por iOS (completeUnlessOpen): con el teléfono bloqueado, una parte cerrada no se puede abrir.
+    private static var carpeta: URL { FileManager.default.temporaryDirectory.appendingPathComponent("conferencia", isDirectory: true) }
+    private static let proteccion: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUnlessOpen]
+    /// Al abrir la app (AlmaApp): lo que quedó de una reunión que se cortó.
+    static func borrarAudioViejo() { try? FileManager.default.removeItem(at: carpeta) }
 
     private func abrirArchivo(_ f: AVAudioFormat) {
-        try? FileManager.default.createDirectory(at: carpeta, withIntermediateDirectories: true)
-        let u = carpeta.appendingPathComponent("\(id)-\(parte).m4a")
+        try? FileManager.default.createDirectory(at: Conferencia.carpeta, withIntermediateDirectories: true, attributes: Conferencia.proteccion)
+        let u = Conferencia.carpeta.appendingPathComponent("\(id)-\(hoja.siguiente).m4a")
         let ajustes: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: f.sampleRate, AVNumberOfChannelsKey: f.channelCount, AVEncoderBitRateKey: 48000]
-        candado.lock(); archivo = try? AVAudioFile(forWriting: u, settings: ajustes, commonFormat: f.commonFormat, interleaved: f.isInterleaved); candado.unlock()
+        let a = try? AVAudioFile(forWriting: u, settings: ajustes, commonFormat: f.commonFormat, interleaved: f.isInterleaved)
+        try? FileManager.default.setAttributes(Conferencia.proteccion, ofItemAtPath: u.path)
+        lectores[u] = try? FileHandle(forReadingFrom: u)
+        candado.lock(); archivo = a; candado.unlock()
         archivoDesde = Date(); archivoFormato = f
     }
 
     /// Cierra la parte actual; si ya es reunión, se sube enseguida.
     private func cerrarArchivo() {
-        candado.lock(); let a = archivo; archivo = nil; candado.unlock()
-        guard let a else { return }
-        partes[parte] = a.url; parte += 1
-        if reunion { subirPartes(nil) }
+        // El archivo se suelta aquí mismo: hasta entonces no está completo para leerlo.
+        candado.lock(); let u = archivo?.url; archivo = nil; candado.unlock()
+        guard let u else { return }
+        hoja.nuevaParte(u)
+        subirPartes(hoja)
     }
 
-    private func subirPartes(_ listo: (() -> Void)?) {
-        let lista = partes.sorted { $0.key < $1.key }
-        guard !lista.isEmpty else { listo?(); return }
-        let grupo = DispatchGroup()
-        for (n, u) in lista {
-            guard let d = try? Data(contentsOf: u), d.count > 2000 else { partes[n] = nil; try? FileManager.default.removeItem(at: u); continue }
-            partes[n] = nil; grupo.enter()
-            llamar(["id": id, "n": n, "audio": d.base64EncodedString(), "mime": "audio/mp4"], accion: "conferenciaAudio", timeout: 120) { [weak self] j in
-                if j?["ok"] as? Bool == true { try? FileManager.default.removeItem(at: u); self?.subidas += 1 } else { self?.partes[n] = u }   // se reintenta
-                grupo.leave()
+    /// Sube las partes de esa reunión que falten (solo si va con voces). Ya cerrada, se intenta unas veces más y se borran.
+    private func subirPartes(_ h: HojaNotas) {
+        for p in h.porSubir() {
+            guard let d = leer(p.url) else { parteLlego(h, p.n, ok: false); continue }
+            guard d.count > 2000 else { parteLlego(h, p.n, ok: false, sirve: false); continue }
+            llamar(["id": h.id, "n": p.n, "audio": d.base64EncodedString(), "mime": "audio/mp4"], accion: "conferenciaAudio", timeout: 120) { [weak self] j in
+                self?.parteLlego(h, p.n, ok: j?["ok"] as? Bool == true)
             }
         }
-        grupo.notify(queue: .main) { listo?() }
     }
-
-    private func borrarPartes() { for (_, u) in partes { try? FileManager.default.removeItem(at: u) }; partes = [:] }
-    private func borrarViejos() { try? FileManager.default.removeItem(at: carpeta) }
+    private func parteLlego(_ h: HojaNotas, _ n: Int, ok: Bool, sirve: Bool = true) {
+        if let u = h.parteLlego(n, ok: ok, sirve: sirve) { borrar([u]) }
+        else if h.cerrada { DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.subirPartes(h) } }
+        mandarFin(h)
+    }
+    private func leer(_ u: URL) -> Data? {
+        if let l = lectores[u] { try? l.seek(toOffset: 0); if let d = try? l.readToEnd() { return d } }
+        return try? Data(contentsOf: u)
+    }
+    private func borrar(_ l: [URL]) {
+        for u in l { try? lectores.removeValue(forKey: u)?.close(); try? FileManager.default.removeItem(at: u) }
+    }
 
     // MARK: - El Hub
 
+    /// Tiempo de iOS para terminar de mandar una reunión que se cerró, por id.
+    private var tiempos: [String: UIBackgroundTaskIdentifier] = [:]
+    private func soltarTiempo(_ id: String) { if let t = tiempos.removeValue(forKey: id) { UIApplication.shared.endBackgroundTask(t) } }
+
+    /// Terminó: esa hoja se cierra. Su cierre sale cuando ya no hay nada suyo en camino.
+    private func cerrar(_ h: HojaNotas) {
+        tiempos[h.id] = UIApplication.shared.beginBackgroundTask { [weak self] in self?.soltarTiempo(h.id) }
+        h.cerrar()
+        if h.voces { subirPartes(h) } else { borrar(h.soltarAudio()) }
+        mandarFin(h)
+    }
+
+    private func mandarFin(_ h: HojaNotas) {
+        guard let f = h.fin() else { return }
+        mandarFin(["que": "fin", "id": h.id, "texto": f.texto, "inicio": ISO8601DateFormatter().string(from: h.inicio), "partes": f.partes], van: 1)
+        soltarTiempo(h.id)
+    }
     /// El cierre no se pierde: lleva lo último que se dijo, así que si el Hub no contesta se vuelve a mandar igual (el Hub no
     /// suma dos veces lo mismo ni cierra dos veces), aunque ya se haya encendido otra reunión.
-    private func mandarFin(_ b: [String: Any], van: Int = 1) {
+    private func mandarFin(_ b: [String: Any], van: Int) {
         var tiempo = UIBackgroundTaskIdentifier.invalid
         tiempo = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(tiempo); tiempo = .invalid }
         llamar(b, accion: "conferencia", timeout: 40) { [weak self] j in
@@ -610,17 +753,16 @@ final class Conferencia {
         }
     }
 
-    private func mandar(fin: Bool) {
-        if pendiente.isEmpty && !fin { return }
-        let texto = pendiente.joined(separator: "\n"); let enviados = pendiente; pendiente = []
-        let iso = ISO8601DateFormatter()
-        var b: [String: Any] = ["que": fin ? "fin" : "trozo", "id": id, "texto": texto, "inicio": iso.string(from: inicio)]
-        if fin { b["partes"] = reunion ? subidas : 0; mandarFin(b); return }
-        llamar(b, accion: "conferencia", timeout: 40) { [weak self] j in
+    /// Cada 90 s, lo que se dijo. Si falla, vuelve a su hoja y va en la próxima vuelta (o en su cierre).
+    private func mandar(_ h: HojaNotas) {
+        guard let texto = h.trozo() else { return }
+        llamar(["que": "trozo", "id": h.id, "texto": texto, "inicio": ISO8601DateFormatter().string(from: h.inicio)], accion: "conferencia", timeout: 40) { [weak self] j in
+            let ok = (j?["ok"] as? Bool) == true
+            h.trozoLlego(ok)
             guard let self else { return }
-            if (j?["ok"] as? Bool) != true { self.pendiente.insert(contentsOf: enviados, at: 0); return }   // se reintenta en la próxima vuelta
             // El Hub decidió que son varias personas: desde ya, la reunión va con voces (también las partes de antes).
-            if (j?["modo"] as? String) == "reunion", !self.reunion { self.reunion = true; self.subirPartes(nil); self.emitir() }
+            if ok, (j?["modo"] as? String) == "reunion", h.conVoces() { self.subirPartes(h); self.emitir() }
+            self.mandarFin(h)
         }
     }
 
@@ -637,6 +779,7 @@ final class Conferencia {
     }
 
     private func emitir() {
+        verActividad()
         var e = resumen; e["enLlamada"] = enLlamada; alEvento?(e)
         // Alma en la isla (Hub Decisión 059): con la conferencia encendida, en el navegador Alma escucha desde la isla.
         let on = activa

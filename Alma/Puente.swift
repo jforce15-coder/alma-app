@@ -318,9 +318,9 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             let c = Conferencia.shared
             c.alEvento = { [weak self] e in self?.responder("AlmaConf.evento", [e]) }
             switch d["que"] as? String ?? "" {
-            case "on": c.poner(true)
+            case "on": if m.frameInfo.isMainFrame { c.poner(true) }   // el micrófono y lo que se dijo, solo la página principal
             case "off": c.poner(false)
-            case "vivo": c.verVivo = (d["on"] as? Bool) ?? false   // el panel de las notas: manda la transcripción mientras está abierto
+            case "vivo": if m.frameInfo.isMainFrame { c.verVivo = (d["on"] as? Bool) ?? false }   // el panel de las notas: manda la transcripción mientras está abierto
             case "mudo": c.silenciar((d["on"] as? Bool) ?? false)   // el botón del micrófono: deja de oír sin apagar el modo
             case "musica": UserDefaults.standard.set((d["on"] as? Bool) ?? false, forKey: AudioCalle.claveConferencia)   // «Bajar la música cuando Alma hable»
             default: break

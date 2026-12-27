@@ -83,6 +83,106 @@ enum NotasReunionReglas {
         }
     }
     static let avisales = "Estoy tomando notas. Avísales a los demás."
+
+    // MARK: - Quién las encendió y cuánto duran
+
+    /// `toque`: el botón, o Juan lo escribió en el chat. `voz`: alguien lo pidió hablando. `alma`: el Modo Inicio oyó «Alma»
+    /// (escucha unos minutos). `llamada`: lo que queda escuchando después de una llamada larga.
+    enum Origen: String { case toque, voz, alma, llamada }
+    /// Pedidas por voz (o encendida por «Alma»): 7 minutos. Para seguir, el toque de Juan («Seguir tomando notas»).
+    static let limiteVoz: TimeInterval = 7 * 60
+    static let avisoVoz: TimeInterval = 60
+    /// Para todas, también con el botón: 3 horas, con aviso 10 minutos antes.
+    static let tope: TimeInterval = 3 * 3600
+    static let avisoTope: TimeInterval = 10 * 60
+
+    /// Son notas que alguien pidió (no la escucha de unos minutos de «Alma»).
+    static func esNota(_ o: Origen) -> Bool { o == .toque || o == .voz }
+    /// Ya escuchaba y piden notas: solo el toque quita el límite; la voz nunca lo quita ni lo alarga.
+    static func cambiar(_ hoy: Origen, pide: Origen) -> Origen {
+        if pide == .toque || hoy == .toque { return .toque }
+        return hoy == .voz ? .voz : pide
+    }
+    /// ¿El reloj de los 7 minutos vuelve a empezar al terminar de hablar con Alma? El de las notas pedidas por voz, no.
+    static func renueva(_ o: Origen) -> Bool { o == .alma || o == .llamada }
+    /// Cuándo se apaga sola. `inicio`: cuando empezó a escuchar; `desde`: cuando la pidieron (o la última vez que la llamaron).
+    static func hasta(_ o: Origen, inicio: Date, desde: Date) -> Date {
+        let t = inicio.addingTimeInterval(tope)
+        return o == .toque ? t : min(t, desde.addingTimeInterval(limiteVoz))
+    }
+
+    enum Toca: Equatable { case sigue, avisaVoz, avisaTope, apagaVoz, apagaTope }
+    /// Lo que toca ahora (la app pregunta cada pocos segundos). Cada aviso, una vez.
+    static func toca(_ o: Origen, inicio: Date, desde: Date, ahora: Date, avisoVozDado: Bool, avisoTopeDado: Bool) -> Toca {
+        if ahora >= hasta(o, inicio: inicio, desde: desde) { return ahora.timeIntervalSince(inicio) >= tope ? .apagaTope : .apagaVoz }
+        if !avisoTopeDado, ahora.timeIntervalSince(inicio) >= tope - avisoTope { return .avisaTope }
+        if o == .voz, !avisoVozDado, ahora.timeIntervalSince(desde) >= limiteVoz - avisoVoz { return .avisaVoz }
+        return .sigue
+    }
+
+    /// Lo que Alma dice en voz alta antes de tomar notas que le pidieron hablando.
+    static let alDecir = "Estoy tomando notas por siete minutos. Avísales a los demás."
+    static let botonSeguir = "Seguir tomando notas", botonTerminar = "Terminar", botonSoloVoz = "Solo 7 minutos"
+    static let preguntaSeguir = "Me apago sola a los 7 minutos. ¿Sigo hasta que me digas?"
+    static let porApagarVoz = "En un minuto dejo de tomar notas. Si quieres que siga, toca «Seguir tomando notas»."
+    static let porApagarTope = "Llevo casi 3 horas. En 10 minutos dejo de tomar notas y guardo todo; si la reunión sigue, enciéndelas otra vez."
+    static let apagadaVoz = "Dejé de tomar notas a los 7 minutos y guardé lo que oí."
+    static let apagadaTope = "Dejé de tomar notas a las 3 horas y guardé todo."
+    static let sinDecirlo = "No pude decir en voz alta que iba a tomar notas, así que no las encendí. Tócalo en el inicio o escríbemelo."
+    static let otraVoz = "No reconocí tu voz, así que no encendí las notas. Tócalo en el inicio o escríbemelo."
+
+    /// En la llamada, con Voice ID guardada: solo si lo que se acaba de decir es la voz de Juan. `cuando`: a qué hora llegó el
+    /// veredicto; tiene que ser de este turno (después de `turnoAnterior`). Sin huella, como siempre.
+    static func vozVale(huella: Bool, veredicto: String?, cuando: Date?, turnoAnterior: Date?) -> Bool {
+        guard huella else { return true }
+        guard veredicto == "tuya", let c = cuando else { return false }
+        return turnoAnterior.map { c > $0 } ?? true
+    }
+
+    /// Por qué no se puede encender ahora; nil si se puede. `telefono`: una llamada en este iPhone. `alma`: una con Alma.
+    static func impide(telefono: Bool, alma: Bool) -> String? {
+        if alma { return "No puedo tomar notas mientras hablamos. Termina la llamada conmigo y pídemelo otra vez." }
+        if telefono { return "No encendí las notas: hay una llamada en este teléfono y el iPhone no me deja escucharla. " + comoSi }
+        return nil
+    }
+
+    // MARK: - Que siempre se vea
+
+    enum AlSalir: Equatable { case apaga, notifica, nada }
+    /// La app se va de la vista. `seVe`: la Actividad en vivo «Tomando notas» está puesta. En el iPad no hay isla: siempre va
+    /// también la notificación. En silencio no escucha: no se anuncia.
+    static func alSalir(_ o: Origen, mudo: Bool, seVe: Bool, ipad: Bool) -> AlSalir {
+        if o == .alma { return .apaga }
+        if mudo { return .nada }
+        return seVe && !ipad ? .nada : .notifica
+    }
+    /// Lo que dicen la Actividad en vivo y la notificación. Nada de lo que se habla: la pantalla bloqueada la ve cualquiera.
+    static func rotulo(_ o: Origen, mudo: Bool, oye: Oye) -> (titulo: String, linea: String) {
+        let nota = esNota(o)
+        if mudo { return (nota ? "Notas en pausa" : "Alma en pausa", "No estoy escuchando") }
+        if oye != .si { return (nota ? "Tomando notas" : "Alma escucha", "No oigo la reunión. Toca para ver qué pasa") }
+        switch o {
+        case .toque: return ("Tomando notas", "Avísales a los demás")
+        case .voz: return ("Tomando notas", "Por 7 minutos. Avísales a los demás")
+        case .alma, .llamada: return ("Alma escucha", "Di «Alma» para hablarle")
+        }
+    }
+
+    // MARK: - Encender y arrepentirse
+
+    /// Encender tarda (permisos, decirlo en voz alta). Si mientras tanto se apaga o se pide otra vez, el intento de antes ya no vale.
+    struct Intento {
+        private var n = 0
+        init() {}
+        mutating func nuevo() -> Int { n += 1; return n }
+        mutating func cancelar() { n += 1 }
+        func vale(_ i: Int) -> Bool { i == n }
+    }
+    /// El id de una reunión: «cf» y sus segundos, nunca el de la anterior.
+    static func idNuevo(ahora: Date, antes: String) -> String {
+        let n = Int(ahora.timeIntervalSince1970), a = Int(antes.dropFirst(2)) ?? 0
+        return "cf" + String(max(n, a + 1))
+    }
     /// Terminó sin haber oído a nadie: no se guarda una nota vacía y se dice por qué. nil si hubo algo que guardar.
     static func sinNota(oyo: Bool, ultimo: Oye) -> String? {
         guard !oyo else { return nil }
@@ -93,4 +193,74 @@ enum NotasReunionReglas {
 
     /// Cuánto esperar antes de volver a mandar el cierre si el Hub no contestó (`van`: intentos hechos); nil: ya no más.
     static func esperaReintento(van: Int) -> TimeInterval? { [3, 10, 30, 90, 240].indices.contains(van - 1) ? [3, 10, 30, 90, 240][van - 1] : nil }
+}
+
+/// Lo de UNA reunión: su id, su texto, su inicio y sus partes de audio. Cada una guarda lo suyo: lo que falla vuelve a su hoja
+/// aunque ya se haya encendido otra, y el cierre sale una sola vez, cuando ya no hay nada suyo en camino.
+final class HojaNotas {
+    let id: String
+    let inicio: Date
+    private(set) var pendiente: [String] = []
+    private var enCamino: [String]?
+    /// Se guardó algún tramo.
+    private(set) var oyo = false
+    private(set) var cerrada = false
+    private var finTomado = false
+    /// El Hub dijo que son varias personas: el audio se sube para distinguir las voces.
+    private(set) var voces = false
+
+    struct Parte { var url: URL; var subiendo = false; var intentos = 0 }
+    private(set) var partes: [Int: Parte] = [:]
+    private(set) var siguiente = 0
+    private(set) var subidas = 0
+    /// Cuántas veces se intenta subir una parte después de cerrar; luego se borra.
+    static let subidasMax = 3
+
+    init(id: String, inicio: Date) { self.id = id; self.inicio = inicio }
+
+    func anotar(_ l: String) { oyo = true; pendiente.append(l) }
+
+    /// El texto que toca mandar; nil si no hay, si uno va en camino o si ya se cerró (lo lleva el cierre).
+    func trozo() -> String? {
+        guard !cerrada, enCamino == nil, !pendiente.isEmpty else { return nil }
+        let t = pendiente.joined(separator: "\n")
+        enCamino = pendiente; pendiente = []
+        return t
+    }
+    /// Contestó el Hub (o no): si falló, su texto vuelve a esta hoja, antes de lo que se dijo después.
+    func trozoLlego(_ ok: Bool) {
+        if !ok, let e = enCamino { pendiente.insert(contentsOf: e, at: 0) }
+        enCamino = nil
+    }
+    /// true: desde ahora va con voces (y se suben también las partes de antes).
+    func conVoces() -> Bool { guard !cerrada, !voces else { return false }; voces = true; return true }
+    func cerrar() { cerrada = true }
+    /// El cierre, una sola vez: cuando el trozo en camino ya contestó y no queda audio por subir. nil: todavía no.
+    func fin() -> (texto: String, partes: Int)? {
+        guard cerrada, !finTomado, enCamino == nil, !voces || partes.isEmpty else { return nil }
+        finTomado = true
+        let t = pendiente.joined(separator: "\n"); pendiente = []
+        return (t, voces ? subidas : 0)
+    }
+
+    func nuevaParte(_ u: URL) { partes[siguiente] = Parte(url: u); siguiente += 1 }
+    /// Las que toca subir ahora: quedan marcadas para no subirlas dos veces.
+    func porSubir() -> [(n: Int, url: URL)] {
+        guard voces else { return [] }
+        let l = partes.filter { !$0.value.subiendo }.sorted { $0.key < $1.key }.map { (n: $0.key, url: $0.value.url) }
+        for p in l { partes[p.n]?.subiendo = true }
+        return l
+    }
+    /// Contestó el Hub: devuelve el archivo que ya se puede borrar (subió, no sirve o se agotaron los intentos).
+    func parteLlego(_ n: Int, ok: Bool, sirve: Bool = true) -> URL? {
+        guard var p = partes[n] else { return nil }
+        p.subiendo = false
+        if cerrada { p.intentos += 1 }
+        if ok { subidas += 1 }
+        if ok || !sirve || p.intentos >= HojaNotas.subidasMax { partes[n] = nil; return p.url }
+        partes[n] = p
+        return nil
+    }
+    /// Cerró sin voces: el audio no sale del teléfono y se borra.
+    func soltarAudio() -> [URL] { let l = partes.values.map { $0.url }; partes = [:]; return l }
 }
