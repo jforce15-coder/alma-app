@@ -1,4 +1,4 @@
-// Pruebas de las notas de una reunión (Alma/NotasReunionReglas.swift; Juan, 27-dic-2026; Hub Decisión 221).
+// Pruebas de las notas de una reunión (Alma/NotasReunionReglas.swift; Juan, 27-dic-2026; Hub specs/2026-12-27-notas-de-reunion).
 //   swiftc Alma/NotasReunionReglas.swift Pruebas/NotasReunion/main.swift -o /tmp/notas-reunion && /tmp/notas-reunion
 // Las corre el robot en cada PR (testflight.yml, «Probar las notas de una reunión»). Las frases son las mismas del Hub
 // (.github/guardia.js, bloque de las notas): si agregas una aquí, agrégala allá.

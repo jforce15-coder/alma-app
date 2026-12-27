@@ -1,6 +1,6 @@
 import Foundation
 
-/// Notas de una reunión (Juan, 27-dic-2026; Hub Decisión 221): «toma notas de esta reunión» y «termina las notas», dichas en el
+/// Notas de una reunión (Juan, 27-dic-2026; Hub specs/2026-12-27-notas-de-reunion): «toma notas de esta reunión» y «termina las notas», dichas en el
 /// inicio, en el Modo calle, en la conferencia o en una llamada con Alma, encienden o apagan el modo conferencia. Y cuando el
 /// iPhone no deja oír (una llamada en este mismo teléfono, otra app con el micrófono), se dice, en vez de guardar una nota vacía.
 ///   · La frase ENTERA tiene que ser el pedido: lo que sobra («…y mándaselas a Ana»), una negación, una pregunta o una reunión

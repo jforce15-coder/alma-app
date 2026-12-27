@@ -82,7 +82,7 @@ final class Conferencia {
         }
     }
 
-    // MARK: - Notas de una reunión (NotasReunionReglas.swift; Hub Decisión 221)
+    // MARK: - Notas de una reunión (NotasReunionReglas.swift; Hub specs/2026-12-27-notas-de-reunion)
 
     private let llamadas = CXCallObserver()
     private var ultimoSonido = Date()           // con `candado`: la última vez que el micrófono trajo algo que no son ceros
