@@ -613,11 +613,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         case .deRuta: paso("Toque ignorado: llegó pegado a un cambio de salida (el aparato que se conecta)"); return
         }
         ultimoCambioConf = Date()
-        let c = Conferencia.shared, enciende = !c.activa
+        let c = Conferencia.shared, enciende = !c.activa && !c.porEncender
         paso(enciende ? "El anillo encendió el modo conferencia" : "El anillo apagó el modo conferencia")
         // Un pitido corto (Juan, 16-nov-2026): con el teléfono en la bolsa no había cómo saber si se encendió o se apagó.
         sonido(enciende ? "alma-inicio" : "alma-fin")
-        c.poner(enciende)
+        c.anillo(enciende)
     }
     /// ¿El micrófono queda listo para el anillo? Al apagar el modo conferencia no se suelta el audio (con el teléfono
     /// bloqueado iOS no deja volver a tomarlo) y Alma queda lista otra vez.

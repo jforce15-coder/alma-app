@@ -177,6 +177,12 @@ revisa(fuera(seVe: true, ipad: true) && !fuera(seVe: true, ipad: true, dada: tru
 revisa(N.sinDondeVerse(isla: false, ipad: false, permiso: false) && N.sinDondeVerse(isla: true, ipad: true, permiso: false), "sin isla ni permiso no hay dónde verlo")
 revisa(!N.sinDondeVerse(isla: true, ipad: false, permiso: false) && !N.sinDondeVerse(isla: false, ipad: false, permiso: true) && !N.sinDondeVerse(isla: false, ipad: true, permiso: true), "con una de las dos basta")
 revisa(N.frase(yaConToque: false, sinDonde: false) == N.alDecir && N.frase(yaConToque: false, sinDonde: true).hasPrefix(N.alDecir) && N.frase(yaConToque: false, sinDonde: true).contains("notificaciones"), "y Alma lo dice al encender")
+// Fuera de la vista, sin la Actividad y sin permiso de notificaciones: nunca escucha sin que se sepa
+for o in [N.Origen.toque, .voz, .alma, .llamada] { revisa(N.sinActividad(o, puedeAvisar: true, dicho: false) == .notifica, "con permiso, la notificación: " + o.rawValue) }
+revisa(N.sinActividad(.llamada, puedeAvisar: false, dicho: false) == .apaga && N.sinActividad(.alma, puedeAvisar: false, dicho: true) == .apaga, "lo que nadie pidió como notas se apaga")
+revisa(N.sinActividad(.toque, puedeAvisar: false, dicho: false) == .dice && N.sinActividad(.voz, puedeAvisar: false, dicho: false) == .dice, "las notas se dicen en voz alta")
+revisa(N.sinActividad(.toque, puedeAvisar: false, dicho: true) == .sigue && N.sinActividad(.voz, puedeAvisar: false, dicho: true) == .sigue, "ya lo sabe: siguen, sin repetirlo")
+revisa(N.apagadaSinVerse(oyo: true).contains("Guardé") && !N.apagadaSinVerse(oyo: false).contains("Guardé"), "al volver dice que guardó solo si oyó algo")
 
 if fallos > 0 { print("\(fallos) fallos"); exit(1) }
 print("OK")

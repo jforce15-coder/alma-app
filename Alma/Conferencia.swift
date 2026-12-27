@@ -72,7 +72,7 @@ final class Conferencia {
     /// Desde cuándo cuentan los minutos de las que se apagan solas; `vigia` mira cada 5 s qué toca (NotasReunionReglas.toca).
     private var desde = Date(), vigia: Timer?
     private var avisoVozDado = false, avisoTopeDado = false, preguntada = false, anunciada = false
-    /// Ya salió la notificación «Tomando notas» desde que la app se fue de la vista · la reunión en la que ya se dijo que no hay dónde verla.
+    /// Ya salió la notificación «Tomando notas» desde que la app se fue de la vista · la reunión en la que ya se le dijo que no hay dónde verla.
     private var avisadaFuera = false, dichoSinDonde = ""
     private weak var preguntaSeguir: UIAlertController?
     /// Alma acaba de decir un aviso (lo que terminó en segundo plano: «Listo: …», la respuesta lista): lo que
@@ -92,7 +92,7 @@ final class Conferencia {
         guard !enLlamada else { return }   // hablando con Alma no se corta: se mira al colgar
         let alFrente = UIApplication.shared.applicationState == .active
         if NotasReunionReglas.notificaFuera(origen, mudo: mudo, seVe: IslaActividades.shared.notasVivas, ipad: Conferencia.esIPad,
-                                            fuera: UIApplication.shared.applicationState == .background, dada: avisadaFuera) { notificarFuera() }
+                                            fuera: UIApplication.shared.applicationState == .background, dada: avisadaFuera) { sinActividad() }
         switch NotasReunionReglas.toca(origen, inicio: inicio, desde: desde, ahora: Date(), avisoVozDado: avisoVozDado, avisoTopeDado: avisoTopeDado) {
         case .sigue: break
         case .avisaVoz:
@@ -114,7 +114,7 @@ final class Conferencia {
         guard hoja.oyo else { return }
         if UIApplication.shared.applicationState == .active {   // la pregunta, si estaba, termina de cerrarse antes
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { Avisos.alerta(t) {} }
-        } else { Notificaciones.shared.mostrar(id: "notas-fin-" + id, texto: t, titulo: "Guardé las notas") }
+        } else { avisarOAlVolver(id: "notas-fin-" + id, t, titulo: "Guardé las notas") }
     }
 
     // MARK: - Notas de una reunión (NotasReunionReglas.swift; Hub specs/2026-12-27-notas-de-reunion)
@@ -188,7 +188,7 @@ final class Conferencia {
             ModoCalle.shared.decirNotas(NotasReunionReglas.frase(yaConToque: self.origen == .toque && self.activa, sinDonde: falta)) { [weak self] dicho in
                 guard let self, self.intento.vale(mio) else { alFallar?(); return }
                 guard dicho else { self.noPudo(NotasReunionReglas.sinDecirlo); if de == nil { alFallar?() }; return }
-                if let de { if self.sigue(de) { self.quedarse(.voz) } } else { self.encender(alFallar: alFallar, por: .voz) }
+                if let de { if self.sigue(de) { if falta { self.dichoSinDonde = de }; self.quedarse(.voz) } } else { self.encender(alFallar: alFallar, por: .voz, sinDondeDicho: falta) }
             }
         }
     }
@@ -204,9 +204,10 @@ final class Conferencia {
     /// Encendidas con el toque: lo dice la pantalla, una vez por reunión (con el anillo y el teléfono bloqueado, al volver a la app).
     private func decirSinDonde() {
         guard activa, origen == .toque, dichoSinDonde != id, UIApplication.shared.applicationState == .active else { return }
-        let mia = id; dichoSinDonde = mia
+        let mia = id
         faltaDonde(pedir: true) { [weak self] falta in
-            guard falta, let self, self.sigue(mia) else { return }
+            guard falta, let self, self.sigue(mia), self.dichoSinDonde != mia, UIApplication.shared.applicationState == .active else { return }
+            self.dichoSinDonde = mia
             Avisos.alerta(NotasReunionReglas.sinDonde) {}
         }
     }
@@ -217,7 +218,7 @@ final class Conferencia {
     /// No se encendieron: lo dice la página (o la notificación, si la app no está a la vista).
     private func noPudo(_ m: String) {
         if UIApplication.shared.applicationState == .active { var e = resumen; e["error"] = m; alEvento?(e) }
-        else { Notificaciones.shared.mostrar(id: "notas-no", texto: m, titulo: "No encendí las notas") }
+        else { avisarOAlVolver(id: "notas-no", m, titulo: "No encendí las notas") }
     }
     /// Pedidas por voz y con la app a la vista: el toque para que sigan.
     private func preguntarSeguir(_ texto: String) {
@@ -254,11 +255,76 @@ final class Conferencia {
         switch NotasReunionReglas.alSalir(origen, mudo: mudo, seVe: IslaActividades.shared.notasVivas, ipad: Conferencia.esIPad) {
         case .apaga: apagar()
         case .nada: break
-        case .notifica: notificarFuera()
+        case .notifica: sinActividad()
+        }
+    }
+    /// Sin la Actividad: la notificación. Sin permiso, y ya fuera de la vista, se dice en voz alta o se apaga (NotasReunionReglas.sinActividad).
+    private func sinActividad() {
+        avisadaFuera = true
+        let mia = id
+        Notificaciones.shared.puedeAvisar(pedir: false) { [weak self] puede in
+            guard let self, self.sigue(mia), !self.mudo else { return }
+            let fuera = UIApplication.shared.applicationState == .background
+            let que = NotasReunionReglas.sinActividad(self.origen, puedeAvisar: puede, dicho: self.dichoSinDonde == mia)
+            guard que == .notifica || (fuera && !self.enLlamada) else { self.avisadaFuera = false; return }   // todavía no salió: se mira otra vez
+            switch que {
+            case .notifica: self.notificarFuera()
+            case .sigue: break
+            case .apaga: self.apagarSinVerse()
+            case .dice:
+                ModoCalle.shared.decirNotas(NotasReunionReglas.frase(yaConToque: true, sinDonde: true)) { [weak self] dicho in
+                    guard let self, self.sigue(mia) else { return }
+                    if dicho { self.dichoSinDonde = mia }
+                    else if UIApplication.shared.applicationState == .background, !self.enLlamada, !self.mudo { self.apagarSinVerse() }
+                    else { self.avisadaFuera = false }
+                }
+            }
+        }
+    }
+    private func apagarSinVerse() {
+        apagar()   // guarda lo que oyó
+        alVolver = NotasReunionReglas.apagadaSinVerse(oyo: hoja.oyo)
+    }
+    /// Lo que no se pudo avisar fuera de la app: una línea al volver (queda aunque iOS la cierre; nada de lo que se habló).
+    private var alVolver: String? {
+        get { UserDefaults.standard.string(forKey: "notas_al_volver") }
+        set { UserDefaults.standard.set(newValue, forKey: "notas_al_volver") }
+    }
+    private func decirAlVolver() {
+        guard let t = alVolver else { return }
+        alVolver = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { Avisos.alerta(t) {} }
+    }
+    /// Con la app fuera de la vista: la notificación, o al volver si no hay permiso.
+    private func avisarOAlVolver(id: String, _ t: String, titulo: String) {
+        Notificaciones.shared.puedeAvisar(pedir: false) { [weak self] puede in
+            if puede { Notificaciones.shared.mostrar(id: id, texto: t, titulo: titulo) }
+            else { self?.alVolver = t; if UIApplication.shared.applicationState == .active { self?.decirAlVolver() } }
+        }
+    }
+
+    /// El anillo está encendiéndolas: Alma lo está diciendo. Otro toque lo cancela.
+    private var intentoAnillo: Int?
+    var porEncender: Bool { intentoAnillo.map(intento.vale) ?? false }
+    /// El doble toque del anillo. Con la app fuera de la vista y sin permiso de notificaciones no se vería: primero lo dice en voz
+    /// alta y solo entonces enciende; si no pudo decirlo, no enciende y lo cuenta al volver.
+    func anillo(_ on: Bool) {
+        guard on, !activa, UIApplication.shared.applicationState == .background else { poner(on); return }
+        if let m = impide() { noPudo(m); return }
+        let mio = intento.nuevo(); intentoAnillo = mio
+        Notificaciones.shared.puedeAvisar(pedir: false) { [weak self] puede in
+            guard let self, self.intento.vale(mio) else { return }
+            guard NotasReunionReglas.sinActividad(.toque, puedeAvisar: puede, dicho: false) == .dice else { self.intentoAnillo = nil; self.encender(); return }
+            ModoCalle.shared.decirNotas(NotasReunionReglas.frase(yaConToque: true, sinDonde: true)) { [weak self] dicho in
+                guard let self else { return }
+                guard self.intento.vale(mio) else { if !self.activa { VozNativa.shared.listaTrasConferencia() }; return }
+                self.intentoAnillo = nil
+                guard dicho else { VozNativa.shared.listaTrasConferencia(); self.noPudo(NotasReunionReglas.sinDecirlo); return }
+                self.encender(sinDondeDicho: true)
+            }
         }
     }
     private func notificarFuera() {
-        avisadaFuera = true
         let q = NotasReunionReglas.rotulo(origen, mudo: mudo, oye: .si)
         Notificaciones.shared.notas("tomando", id: id, titulo: q.titulo, texto: q.linea + ".", seguir: origen == .voz)
     }
@@ -284,6 +350,8 @@ final class Conferencia {
                 self.interrumpida = true; self.vuelta += 1; self.guardarTramo(); self.detener(); self.emitirVivo(ya: true)
             } else { self.volverAEscuchar(tras: 0.5) }
         }
+        // Lo que se apagó o no se encendió fuera de la app y no se pudo avisar.
+        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.decirAlVolver() }
         // Si iOS no avisa que terminó la interrupción, al volver a la app se escucha otra vez.
         nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self, self.interrumpida else { return }
@@ -343,8 +411,10 @@ final class Conferencia {
 
     /// `pedido`: viene del Modo Inicio (EscuchaInicio.swift); «Alma, …» (o "" si solo la llamaron) se atiende de una vez.
     /// `contexto`: lo que se venía hablando (el Modo Inicio o la llamada larga): si llaman a Alma, lo lleva de contexto.
+    /// `sinDondeDicho`: Alma ya dijo en voz alta que con el teléfono bloqueado no se verá.
     /// `por`: quién la enciende (NotasReunionReglas.Origen); por voz, solo desde pedirPorVoz, que antes lo dice.
-    func encender(pedido: String? = nil, contexto: [String] = [], alFallar: (() -> Void)? = nil, por: NotasReunionReglas.Origen = .toque) {
+    func encender(pedido: String? = nil, contexto: [String] = [], alFallar: (() -> Void)? = nil, por: NotasReunionReglas.Origen = .toque,
+                  sinDondeDicho: Bool = false) {
         guard !activa else { emitir(); return }
         let mio = intento.nuevo()
         SFSpeechRecognizer.requestAuthorization { st in
@@ -361,6 +431,7 @@ final class Conferencia {
                     if ModoCalle.shared.encendido { ModoCalle.shared.poner(false, por: .conferencia) }   // uno u otro: no van juntos
                     let ahora = Date()
                     self.hoja = HojaNotas(id: NotasReunionReglas.idNuevo(ahora: ahora, antes: self.id), inicio: ahora)
+                    self.dichoSinDonde = sinDondeDicho ? self.id : ""
                     self.origen = por; self.desde = ahora; self.avisoVozDado = false; self.avisoTopeDado = false; self.preguntada = false; self.anunciada = false; self.avisadaFuera = false; self.interrumpida = false
                     self.activa = true; self.mudo = false
                     self.reciente = Array(contexto.suffix(8)); self.enLlamada = false
