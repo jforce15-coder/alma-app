@@ -190,6 +190,13 @@ final class EscuchaInicio {
 
     /// Dijiste «Alma…»: pasa al modo conferencia, que atiende lo que pediste y sigue escuchando (hasta 7 min sin «Alma»).
     private func despertar(_ pide: String, texto: String) {
+        // «Alma, toma notas de esta reunión» (NotasReunionReglas.swift): el modo conferencia como con el botón, sin llamada, hasta
+        // que lo terminen. Lo dicho antes de pedirlo no entra: nadie sabía que se tomaban notas.
+        if NotasReunionReglas.entender(pide) == .empezar {
+            parar(); limite = nil; previo = []; arrastre = nil; enLlamada = true
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            Conferencia.shared.encender(alFallar: { [weak self] in self?.liberar() }); return
+        }
         // Modo instrucción (ModoVozReglas.swift): sin conferencia ni llamada. «Alma, <pedido>» va directo y el minuto sigue;
         // solo «Alma» pasa al botón del caminante (suena el inicio, la roca muestra el micrófono y escucha una vez).
         switch ModoVozReglas.despertar(modo: ModoCalle.modoVoz, pide: pide) {

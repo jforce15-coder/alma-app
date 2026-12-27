@@ -320,6 +320,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             switch d["que"] as? String ?? "" {
             case "on": c.poner(true)
             case "off": c.poner(false)
+            case "vivo": c.verVivo = (d["on"] as? Bool) ?? false   // el panel de las notas: manda la transcripción mientras está abierto
             case "mudo": c.silenciar((d["on"] as? Bool) ?? false)   // el botón del micrófono: deja de oír sin apagar el modo
             case "musica": UserDefaults.standard.set((d["on"] as? Bool) ?? false, forKey: AudioCalle.claveConferencia)   // «Bajar la música cuando Alma hable»
             default: break

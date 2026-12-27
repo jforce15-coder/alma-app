@@ -1,4 +1,5 @@
 import AVFoundation
+import CallKit
 import Speech
 import UIKit
 
@@ -81,6 +82,60 @@ final class Conferencia {
         }
     }
 
+    // MARK: - Notas de una reunión (NotasReunionReglas.swift; Hub Decisión 221)
+
+    private let llamadas = CXCallObserver()
+    private var ultimoSonido = Date()           // con `candado`: la última vez que el micrófono trajo algo que no son ceros
+    private var oyoAlgo = false                 // ¿se guardó algún tramo?
+    private var ultimoOye = NotasReunionReglas.Oye.si, avisoDado = false
+    /// La transcripción a la vista: la última frase siempre; las líneas, solo si la página abrió el panel. Nada se escribe en disco.
+    private var transcripcion: [String] = []
+    var verVivo = false { didSet { if activa { emitirVivo(ya: true) } } }
+    private var vivoT = Date.distantPast, vivoIba = ""
+
+    private func oyeAhora() -> NotasReunionReglas.Oye {
+        guard activa, !enLlamada, !mudo else { return .si }
+        candado.lock(); let quieto = Date().timeIntervalSince(ultimoSonido); candado.unlock()
+        return NotasReunionReglas.oye(llamadaActiva: llamadas.calls.contains { !$0.hasEnded }, interrumpida: interrumpida,
+                                      microfono: compartido || motor.isRunning, sinSonido: quieto)
+    }
+    /// Lo que va cambiando (lo dicho, si oye o no) a la página: como mucho una vez por segundo y solo con la app a la vista.
+    private func emitirVivo(ya: Bool = false) {
+        guard ya || Date().timeIntervalSince(vivoT) >= 1 else { return }
+        vivoT = Date()
+        let o = oyeAhora()
+        if o != ultimoOye { ultimoOye = o; if o != .si { avisarQueNoOigo() } }
+        guard UIApplication.shared.applicationState == .active else { return }
+        let va = o.rawValue + "|" + String(transcripcion.count) + "|" + actual
+        guard ya || va != vivoIba else { return }
+        vivoIba = va
+        var e = resumen; e["enLlamada"] = enLlamada; alEvento?(e)
+    }
+    /// Una sola notificación por reunión, y solo si la app no está a la vista (ahí ya lo dice la pantalla).
+    private func avisarQueNoOigo() {
+        guard !porVoz, !avisoDado, UIApplication.shared.applicationState != .active else { return }
+        let mia = id
+        // Un cambio de ruta dura un momento: solo si a los 8 s sigue sin oír.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            guard let self, self.activa, self.id == mia, !self.avisoDado else { return }
+            let sigue = self.oyeAhora(); guard sigue != .si else { return }
+            self.avisoDado = true
+            Notificaciones.shared.mostrar(id: "notas-no-oigo-" + mia, texto: NotasReunionReglas.aviso(sigue), titulo: "No oigo la reunión")
+        }
+    }
+    /// «Toma notas» con la escucha ya encendida por «Alma» (se apagaba sola): ahora se queda hasta que la terminen.
+    private func quedarse() {
+        porVoz = false; apagarTras = nil; relojApagar?.invalidate(); relojApagar = nil
+        anunciar(); emitir()
+    }
+    /// El Hub sabe que hay notas abiertas (no ofrece tomarlas ni avisa que faltaron) y Juan recuerda decirlo a los demás.
+    private func anunciar() {
+        llamar(["que": "empieza", "id": id], accion: "conferencia", timeout: 20) { _ in }
+        if UIApplication.shared.applicationState != .active {
+            Notificaciones.shared.mostrar(id: "notas-" + id, texto: NotasReunionReglas.avisales, titulo: "Tomando notas")
+        }
+    }
+
     private init() {
         let nc = NotificationCenter.default
         // Encendida por «Alma» (no con el botón): no sigue escuchando con la app en segundo plano.
@@ -92,7 +147,7 @@ final class Conferencia {
             guard let self, self.activa, let t = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt else { return }
             if t == AVAudioSession.InterruptionType.began.rawValue {
                 guard !self.enLlamada, !self.mudo else { return }
-                self.interrumpida = true; self.vuelta += 1; self.guardarTramo(); self.detener()
+                self.interrumpida = true; self.vuelta += 1; self.guardarTramo(); self.detener(); self.emitirVivo(ya: true)
             } else { self.volverAEscuchar(tras: 0.5) }
         }
         // Si iOS no avisa que terminó la interrupción, al volver a la app se escucha otra vez.
@@ -116,10 +171,19 @@ final class Conferencia {
     }
 
     /// `musica`: «Bajar la música cuando Alma hable» (AudioCalle; apagado de fábrica en conferencia), para pintar Ajustes.
-    var resumen: [String: Any] { ["tipo": "conferencia", "activa": activa, "voces": reunion, "minutos": activa ? Int(Date().timeIntervalSince(inicio) / 60) : 0, "mudo": mudo,
-                                  "musica": AudioCalle.bajaConferenciaAhora] }
+    /// `notas`: la pidieron (el botón o «toma notas»), no la encendió «Alma» por unos minutos. `vivo`: lo último que se dijo.
+    var resumen: [String: Any] {
+        var e: [String: Any] = ["tipo": "conferencia", "activa": activa, "voces": reunion, "minutos": activa ? Int(Date().timeIntervalSince(inicio) / 60) : 0, "mudo": mudo,
+                                "musica": AudioCalle.bajaConferenciaAhora]
+        guard activa else { return e }
+        let o = oyeAhora()
+        e["notas"] = !porVoz; e["oye"] = o.rawValue; e["aviso"] = NotasReunionReglas.aviso(o)
+        e["vivo"] = String((actual.isEmpty ? (transcripcion.last ?? "") : actual).suffix(200))
+        if verVivo { e["lineas"] = Array(transcripcion.suffix(200)); e["ahora"] = actual }
+        return e
+    }
 
-    func poner(_ on: Bool) { if on { encender() } else { apagar() } }
+    func poner(_ on: Bool) { if !on { apagar() } else if activa { quedarse() } else { encender() } }
 
     /// Silenciar o volver a escuchar sin apagar el modo. Con `on`: cierra el tramo (no se pierde), deja de oír (el
     /// reconocedor y el motor o el oyente de VozNativa, como al apagar) y conserva todo lo demás. Con `off`: escucha otra vez.
@@ -154,12 +218,15 @@ final class Conferencia {
                     if ModoCalle.shared.encendido { ModoCalle.shared.poner(false, por: .conferencia) }   // uno u otro: no van juntos
                     self.activa = true; self.mudo = false; self.id = "cf" + String(Int(Date().timeIntervalSince1970)); self.inicio = Date()
                     self.pendiente = []; self.reciente = Array(contexto.suffix(8)); self.enLlamada = false
+                    self.transcripcion = []; self.oyoAlgo = false; self.avisoDado = false; self.ultimoOye = .si; self.vivoIba = ""
+                    self.candado.lock(); self.ultimoSonido = Date(); self.candado.unlock()
                     self.reunion = false; self.parte = 0; self.subidas = 0; self.partes = [:]; self.cerrarArchivo(); self.borrarViejos()
                     // Sin señal al encender (tampoco al abrir la app): la única señal es la de la llamada a Alma.
                     if let pedido { self.despertar(pedido, texto: "") } else { self.escuchar() }
                     self.envio = Timer.scheduledTimer(withTimeInterval: 90, repeats: true) { [weak self] _ in self?.mandar(fin: false) }
                     self.armarApagado()
                     Conferencia.pantallaDespierta(true)
+                    if !porVoz { self.anunciar() }
                     self.emitir()
                 }
             }
@@ -168,6 +235,7 @@ final class Conferencia {
 
     private func apagar() {
         guard activa else { emitir(); return }
+        let pedidas = !porVoz, minuto = Date().timeIntervalSince(inicio) > 60, comoOia = oyeAhora()
         mudo = false
         reloj?.invalidate(); reloj = nil; envio?.invalidate(); envio = nil
         relojApagar?.invalidate(); relojApagar = nil; apagarTras = nil; porVoz = false; interrumpida = false; respuestaHasta = nil
@@ -175,6 +243,11 @@ final class Conferencia {
         cerrarArchivo()
         if reunion { subirPartes { [weak self] in self?.mandar(fin: true) } } else { mandar(fin: true); borrarPartes() }
         activa = false; enLlamada = false
+        transcripcion = []; verVivo = false
+        if pedidas, minuto, let m = NotasReunionReglas.sinNota(oyo: oyoAlgo, ultimo: comoOia == .si ? ultimoOye : comoOia) {
+            if UIApplication.shared.applicationState == .active { alEvento?(["tipo": "conferencia", "activa": false, "sinNota": m]) }
+            else { Notificaciones.shared.mostrar(id: "notas-vacia-" + id, texto: m, titulo: "No hay nota") }
+        }
         Conferencia.pantallaDespierta(false)
         // Con «Alma con el anillo» el audio no se suelta: así el próximo doble toque llega aunque el teléfono esté bloqueado.
         if VozNativa.shared.anilloListo { VozNativa.shared.listaTrasConferencia() }
@@ -194,6 +267,7 @@ final class Conferencia {
     private func escuchar() {
         guard activa, !enLlamada, !mudo, !interrumpida else { return }
         let voz = VozNativa.shared
+        if !compartido, !motor.isRunning { candado.lock(); ultimoSonido = Date(); candado.unlock() }   // micrófono recién abierto: el silencio se cuenta desde aquí
         if voz.microfonoListo, let formato = voz.formatoOyente {
             // El micrófono de la voz ya está abierto: se escucha por él (dos micrófonos a la vez dejan mudo a uno).
             if !compartido {
@@ -224,7 +298,11 @@ final class Conferencia {
 
     /// Lo que oye el micrófono (hilo del micrófono): va al reconocimiento del tramo y a la parte de audio en el teléfono.
     private func oir(_ b: AVAudioPCMBuffer) {
-        candado.lock(); pedido?.append(b); try? archivo?.write(from: b); candado.unlock()
+        var pico: Float = 0
+        if let c = b.floatChannelData?[0] { for i in stride(from: 0, to: Int(b.frameLength), by: 8) { pico = max(pico, abs(c[i])) } } else { pico = 1 }
+        candado.lock(); pedido?.append(b); try? archivo?.write(from: b)
+        if pico > NotasReunionReglas.pisoSonido { ultimoSonido = Date() }
+        candado.unlock()
     }
 
     /// Parte de audio nueva cada 5 min (o si cambió el formato del micrófono).
@@ -261,13 +339,14 @@ final class Conferencia {
 
     private func reintentar(tras t: TimeInterval = 2) {
         reloj?.invalidate(); reloj = nil   // que revisar() no lo vuelva a intentar mientras tanto
-        detener()
+        detener(); emitirVivo(ya: true)
         DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in self?.escuchar() }
     }
 
     /// Cada cuarto de segundo: ¿llamaron a Alma?, ¿terminó una frase (pausa)?, ¿el tramo ya es largo?
     private func revisar() {
         guard activa, !enLlamada, !mudo, !interrumpida, !juzgando else { return }
+        emitirVivo()
         let quieto = Date().timeIntervalSince(ultimoCambio)
         if instruccionSiguiente(quieto: PedidoCalle.pausa(para: actual)) { return }
         // Solo «Alma» (sin pedido): despierta rápido (0,7 s quieto). Con pedido, espera su pausa (PedidoCalle.pausa(para:):
@@ -382,6 +461,7 @@ final class Conferencia {
         guard !t.isEmpty else { return }
         let h = DateFormatter(); h.dateFormat = "HH:mm"
         let l = "[\(h.string(from: inicioTramo))] \(t)"
+        transcripcion.append(l); oyoAlgo = true
         pendiente.append(l); reciente.append(l); if reciente.count > 8 { reciente.removeFirst(reciente.count - 8) }
     }
 
@@ -398,6 +478,13 @@ final class Conferencia {
     /// «Alma», no se manda texto: Alma contesta con el saludo variado (VozNativa.saludoVariado) y escucha. `texto`: la versión donde se oyó.
     private func despertar(_ pide: String, texto: String) {
         arrastre = nil
+        // «Alma, toma notas de esta reunión» / «Alma, termina las notas»: sin llamada. La orden no queda en la transcripción.
+        if let p = NotasReunionReglas.entender(pide) {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            actual = Conferencia.antesDeAlma(texto)
+            if p == .terminar { apagar() } else { quedarse(); siguienteTramo() }
+            return
+        }
         if !texto.isEmpty { actual = texto }   // el tramo queda con la versión donde se oyó «Alma»
         // Modo instrucción (ModoVozReglas.swift): sin llamada. «Alma, <pedido>» va directo y se sigue escuchando; solo
         // «Alma» suena el inicio y la frase que sigue va como instrucción.
@@ -511,17 +598,29 @@ final class Conferencia {
 
     // MARK: - El Hub
 
+    /// El cierre no se pierde: lleva lo último que se dijo, así que si el Hub no contesta se vuelve a mandar igual (el Hub no
+    /// suma dos veces lo mismo ni cierra dos veces), aunque ya se haya encendido otra reunión.
+    private func mandarFin(_ b: [String: Any], van: Int = 1) {
+        var tiempo = UIBackgroundTaskIdentifier.invalid
+        tiempo = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(tiempo); tiempo = .invalid }
+        llamar(b, accion: "conferencia", timeout: 40) { [weak self] j in
+            if tiempo != .invalid { UIApplication.shared.endBackgroundTask(tiempo); tiempo = .invalid }
+            guard (j?["ok"] as? Bool) != true, let t = NotasReunionReglas.esperaReintento(van: van) else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) { self?.mandarFin(b, van: van + 1) }
+        }
+    }
+
     private func mandar(fin: Bool) {
         if pendiente.isEmpty && !fin { return }
         let texto = pendiente.joined(separator: "\n"); let enviados = pendiente; pendiente = []
         let iso = ISO8601DateFormatter()
         var b: [String: Any] = ["que": fin ? "fin" : "trozo", "id": id, "texto": texto, "inicio": iso.string(from: inicio)]
-        if fin { b["partes"] = reunion ? subidas : 0 }
+        if fin { b["partes"] = reunion ? subidas : 0; mandarFin(b); return }
         llamar(b, accion: "conferencia", timeout: 40) { [weak self] j in
             guard let self else { return }
-            if (j?["ok"] as? Bool) != true { if !fin { self.pendiente.insert(contentsOf: enviados, at: 0) }; return }   // se reintenta en la próxima vuelta
+            if (j?["ok"] as? Bool) != true { self.pendiente.insert(contentsOf: enviados, at: 0); return }   // se reintenta en la próxima vuelta
             // El Hub decidió que son varias personas: desde ya, la reunión va con voces (también las partes de antes).
-            if !fin, (j?["modo"] as? String) == "reunion", !self.reunion { self.reunion = true; self.subirPartes(nil); self.emitir() }
+            if (j?["modo"] as? String) == "reunion", !self.reunion { self.reunion = true; self.subirPartes(nil); self.emitir() }
         }
     }
 

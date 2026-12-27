@@ -1315,6 +1315,14 @@ final class ModoCalle: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDeleg
         // «Pásame con Maricarmen» (Hub #679): se abre la llamada y sigue con ella (VozNativa), no como pedido de texto al Hub
         // (ahí Alma buscaba a una persona llamada Maricarmen).
         if aviso == nil, MaricarmenReglas.pideIr(pide) { soltarEspera(); anotar("Pide a Maricarmen: abro la llamada con ella"); abrirLlamada(pide); return }
+        // «Toma notas de esta reunión» / «termina las notas» (NotasReunionReglas.swift): lo hace el teléfono, con señal o sin ella.
+        // Alma lo dice primero y enciende la conferencia al terminar de hablar (los dos modos no van juntos).
+        if aviso == nil, let p = NotasReunionReglas.entender(pide), p == .empezar || Conferencia.shared.activa {
+            soltarEspera()
+            let pasar: () -> Void = { [weak self] in self?.volverAEsperar(); Conferencia.shared.poner(p == .empezar) }
+            if instrPedido || p == .terminar { pasar() } else { decir(NotasReunionReglas.avisales, audio: nil, luego: pasar) }
+            return
+        }
         // Sin internet (AccionesLocales): lo básico lo hace el teléfono; lo demás queda guardado. Lo que se oyó tras un aviso
         // puede ser otra plática: no se guarda (el aviso vuelve en la rotación).
         let id = PedidosGuardadosReglas.idNuevo()

@@ -920,6 +920,18 @@ jobs:
           xcrun swiftc Alma/ModoVozReglas.swift Pruebas/ModoVoz/main.swift -o /tmp/modo-voz
           /tmp/modo-voz
 
+      # Notas de una reunión (Juan, 27-dic-2026; Hub Decisión 221): qué frase las enciende y cuál no (nunca un micrófono que se
+      # enciende solo), y que se diga cuando el iPhone no deja oír en vez de guardar una nota vacía. Lógica pura.
+      - name: Probar las notas de una reunión
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'NotasReunionReglas.entender(' Alma/Conferencia.swift && grep -q 'NotasReunionReglas.entender(' Alma/EscuchaInicio.swift && grep -q 'NotasReunionReglas.entender(' Alma/VozNativa.swift && grep -q 'NotasReunionReglas.entender(' Alma/ModoCalle.swift \
+            || { echo "::error::Una de las cuatro puertas (conferencia, inicio, llamada, Modo calle) no entiende «toma notas de esta reunión»."; exit 1; }
+          grep -q 'NotasReunionReglas.sinNota(' Alma/Conferencia.swift && grep -q 'NotasReunionReglas.aviso(' Alma/Conferencia.swift \
+            || { echo "::error::La conferencia no dice cuando no oye (guardaría una nota vacía)."; exit 1; }
+          xcrun swiftc Alma/NotasReunionReglas.swift Pruebas/NotasReunion/main.swift -o /tmp/notas-reunion
+          /tmp/notas-reunion
+
       # Hablar con Claudio (Hub #550): quién cambia a quién, qué se pide al Hub, cuándo se corta la frase de antes y el halo
       # naranja de Claudio. Lógica pura.
       - name: Probar Hablar con Claudio
