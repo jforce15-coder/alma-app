@@ -132,6 +132,8 @@ do {
     revisa(E.siguePrestada(true, prestamo: "p1", pedido: "p1"), "tras la espera, el paso del mismo pedido corre")
     revisa(!E.siguePrestada(false, prestamo: "p1", pedido: "p1") && !E.siguePrestada(true, prestamo: nil, pedido: "p1"), "si el préstamo terminó mientras esperaba, no corre")
     revisa(!E.siguePrestada(true, prestamo: "p2", pedido: "p1") && !E.siguePrestada(true, prestamo: nil, pedido: nil) && !E.siguePrestada(true, prestamo: "p1", pedido: nil), "si es de otro pedido, o no dice de cuál, tampoco")
+    revisa(E.respuesta("abrir", .toca, aLaVista: true, prestada: true, privada: false) == .espera && E.respuesta("abrir", .escribe, aLaVista: true, prestada: false, privada: false) == .espera, "si Juan la usa, prestada o no, el paso espera")
+    revisa(E.usaJuan["juan"] as? Bool == true && E.usaJuan["no_disponible"] as? Bool == true && E.usaJuan["ok"] as? Bool == false && E.usaJuan.count == 3, "y al Hub solo le llega que la usa Juan: nada de la página")
 }
 do {
     var t = E.Turno(); t.aLaVista = true

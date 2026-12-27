@@ -95,7 +95,7 @@ enum EntrarReglas {
     /// Lo que se hace con un paso que llega del Hub.
     enum Respuesta: Equatable {
         case corre
-        /// Vuelve al Hub sin correr y se entrega otra vez (SesionesReglas.noDisponible).
+        /// Vuelve al Hub sin correr y se entrega otra vez (usaJuan).
         case espera
         /// Vuelve como «Te toca a ti»: el agente duerme hasta «Listo, sigue».
         case leToca
@@ -110,6 +110,9 @@ enum EntrarReglas {
         case .entra: return ["abrir", "atras"].contains(accion) ? (aLaVista && !prestada ? .leToca : .espera) : .corre
         }
     }
+    /// Lo que se contesta en `.espera`: no_disponible porque la usa Juan, prestada incluida. Con `juan` el Hub no pasa el «abrir» al otro
+    /// aparato. Solo ese sí: ni la dirección ni nada de la página.
+    static let usaJuan: [String: Any] = ["ok": false, "no_disponible": true, "juan": true]
     /// El motivo cuando Juan la tomó con un paso ya empezado.
     static let fraseUsa = "Juan está usando esta página y no la moví. Espera unos segundos y léela otra vez antes de seguir."
 

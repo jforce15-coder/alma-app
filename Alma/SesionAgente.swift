@@ -319,7 +319,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
            EntrarReglas.yaEsta(d, actual: direccion, abierta, fallo: fallo || cayo != nil, privada: true) { return toca }
         switch EntrarReglas.respuesta(accion, deJuanAhora, aLaVista: juan.aLaVista, prestada: prestada, privada: privada != nil) {
         case .corre: return nil
-        case .espera: return SesionesReglas.noDisponible
+        case .espera: return EntrarReglas.usaJuan
         case .leToca: return toca
         }
     }
@@ -1295,7 +1295,7 @@ final class SesionesAgentes: ObservableObject {
         case .correr: break
         }
         // Juan volvió a una página de antes (Pasos del pedido): el paso vuelve al Hub sin correr y espera a «Seguir».
-        if rol == .navegador, PasosPedido.shared.enPausa { resultado(SesionesReglas.noDisponible, id: id); return }
+        if rol == .navegador, PasosPedido.shared.enPausa { resultado(EntrarReglas.usaJuan, id: id); return }
         // El Hub lo entregó otra vez porque la respuesta se perdió: ya está hecho, va la misma (EntrarReglas.contestaIgual).
         let clave = id + "|" + (p["permiso"] as? String ?? "")
         if let h = hecho[rol], h.clave == clave { resultado(h.r, id: id); return }
