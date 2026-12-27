@@ -125,7 +125,10 @@ do {
     revisa(E.porque(t, ahora: a(900 + E.topePrestada), alFrente: true) == .escribe && E.porque(t, ahora: a(900 + E.tope), alFrente: true) == nil, "con algo privado a la vista, 10 min")
     var f = E.Turno(); f.aLaVista = true; f.corto = true; f.yaEscribia(teclado: false, ahora: t0)
     revisa(E.porque(f, ahora: a(30), alFrente: true) == .escribe && E.porque(f, ahora: a(61), alFrente: true) == nil, "el cursor sin teclado en pantalla no la guarda para siempre")
-    revisa(E.recienPrestada(t0, ahora: a(3.9)) && !E.recienPrestada(t0, ahora: a(4)) && !E.recienPrestada(nil, ahora: t0), "los primeros 4 s no corre nada")
+    revisa(E.faltaPrestada("abrir", t0, ahora: t0) == 4 && E.faltaPrestada("leer", t0, ahora: a(3)) == 1, "recién prestada, el paso espera lo que falta de los 4 s")
+    revisa(E.faltaPrestada("abrir", t0, ahora: a(4)) == nil && E.faltaPrestada("abrir", nil, ahora: t0) == nil, "cumplidos los 4 s, o en su propia pestaña, no espera")
+    revisa(E.faltaPrestada("bandeja", t0, ahora: t0) == nil, "la bandeja no espera")
+    revisa(E.faltaPrestada("abrir", t0, ahora: a(-60)) == 4, "si cambia la hora del teléfono, nunca espera más de 4 s")
 }
 do {
     var t = E.Turno(); t.aLaVista = true
@@ -162,6 +165,9 @@ do {
 do {
     revisa(E.deMarco(["id": "123", "entrar": true])?.entrar == true && E.deMarco(["id": "", "entrar": true]) == nil && E.deMarco(["entrar": true]) == nil && E.deMarco("x") == nil, "el aviso de un marco: su número y un sí o no")
     revisa(E.hayMarco(["1": t0], ahora: a(5)) && !E.hayMarco(["1": t0], ahora: a(E.venceMarco)) && !E.hayMarco([:], ahora: t0), "un marco que se fue deja de contar")
+    let vuelta = E.renovar(["1": t0], ahora: a(300))
+    revisa(E.hayMarco(vuelta, ahora: a(300)) && E.hayMarco(vuelta, ahora: a(304)), "al volver a la app, el marco que ya avisó sigue contando hasta que repita")
+    revisa(!E.hayMarco(vuelta, ahora: a(300 + E.venceMarco)) && E.renovar([:], ahora: t0).isEmpty, "si ya no está, vence solo; sin marcos no inventa ninguno")
     revisa(!E.jsMarco.contains(".value") && !E.jsMarco.contains("keydown") && !E.jsMarco.contains("addEventListener('input"), "nunca lee un valor ni escucha las teclas")
 
     /// Corre el script en una página de mentira y devuelve lo que avisó: "" si nada.

@@ -61,7 +61,12 @@ enum EntrarReglas {
     static let topePrestada: TimeInterval = 60
     /// Lo que se espera tras cargar una página, o al recibir la prestada, para saber si un marco pide entrar (repite cada 3 s).
     static let trasCargar: TimeInterval = 4
-    static func recienPrestada(_ desde: Date?, ahora: Date) -> Bool { desde.map { ahora.timeIntervalSince($0) < trasCargar } ?? false }
+    /// Recién prestada: lo que falta para que un paso pueda correr; nil si ya puede. La bandeja no toca la página y no espera.
+    static func faltaPrestada(_ accion: String, _ desde: Date?, ahora: Date) -> TimeInterval? {
+        guard accion != "bandeja", let desde else { return nil }
+        let falta = trasCargar - ahora.timeIntervalSince(desde)
+        return falta > 0 ? min(falta, trasCargar) : nil
+    }
     /// Pide algo privado y nadie la abrió: el agente espera esto antes de poder irse a otra página.
     static let topeSinAbrir: TimeInterval = 120
     /// Cada cuánto se le recuerda al Hub que Juan la tiene. Se mira en cada latido (20 s como mucho): sale siempre antes de 60 s.
@@ -208,6 +213,8 @@ enum EntrarReglas {
     /// Lo que dijo cada marco y cuándo. Un marco que se fue ya no repite, y su aviso vence.
     static let venceMarco: TimeInterval = 15
     static func hayMarco(_ marcos: [String: Date], ahora: Date) -> Bool { marcos.values.contains { ahora.timeIntervalSince($0) < venceMarco } }
+    /// De vuelta en la app: ningún marco pudo repetir mientras tanto, así que lo que dijeron cuenta desde ahora. El que ya no esté, vence solo.
+    static func renovar(_ marcos: [String: Date], ahora: Date) -> [String: Date] { marcos.mapValues { _ in ahora } }
     /// El aviso de un marco: quién es (un número al azar) y si tiene a la vista un campo para entrar. Lo demás no se mira.
     static func deMarco(_ v: Any?) -> (id: String, entrar: Bool)? {
         guard let d = v as? [String: Any], let id = d["id"] as? String, !id.isEmpty, id.count <= 20, let e = d["entrar"] as? Bool else { return nil }

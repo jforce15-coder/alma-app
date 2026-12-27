@@ -309,9 +309,10 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// Juan la está usando: tocó algo o tiene el teclado abierto en ella.
     var enSusManos: Bool { EntrarReglas.quieta(juan) }
     var avisaHub: Bool { EntrarReglas.avisa(deJuanAhora, aLaVista: juan.aLaVista, prestada: prestada) }
+    /// Lo que un paso espera en la app antes de correr en la recién prestada; nil, ya puede.
+    func faltaPrestada(_ accion: String) -> TimeInterval? { EntrarReglas.faltaPrestada(accion, prestadaDesde, ahora: Date()) }
     /// Lo que se le contesta a un paso que llega mientras es de Juan; nil, el paso corre.
     func noCorre(_ accion: String, url: String = "") -> [String: Any]? {
-        if accion != "bandeja", EntrarReglas.recienPrestada(prestadaDesde, ahora: Date()) { return SesionesReglas.noDisponible }
         let toca = SesionesReglas.salida(["te_toca": true, "motivo": NavegadorReglas.Motivo.clave.rawValue], pausa: privada?.rawValue, sitio: SesionesReglas.sitio(direccion))
         // Piden abrir la página de entrar que ya está abierta: no espera, le toca a Juan ya.
         if accion == "abrir", privada != nil, deJuanAhora == .entra, let d = Direcciones.completa(url),
@@ -349,6 +350,12 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     private var hayMarco: Bool { EntrarReglas.hayMarco(marcos, ahora: Date()) }
     /// Al soltarla va dónde quedó. Vacía si sigue en una página privada: así el Hub sabe que todavía no terminó de entrar. La limpia quien la manda (cuidarJuan).
     var paraSoltar: String { enBlanco || privada != nil ? "" : direccion }
+    /// Juan volvió a la app: lo que dijeron los marcos sigue contando hasta que repitan (EntrarReglas.renovar).
+    func volvioLaApp() {
+        guard !marcos.isEmpty else { return }
+        marcos = EntrarReglas.renovar(marcos, ahora: Date())
+        revisarPrivada()
+    }
     /// Un marco que se fue deja de repetir: se vuelve a mirar en cada latido.
     func cuidarMarcos() {
         guard !marcos.isEmpty else { return }
@@ -1176,6 +1183,8 @@ final class SesionesAgentes: ObservableObject {
     private let aparato = SesionesReglas.aparato(esPad: UIDevice.current.userInterfaceIdiom == .pad)
     /// El paso que corre cada pestaña (su id del Hub) y el vigía que los cuida desde otro hilo.
     private var enCurso: [SesionesReglas.Rol: String] = [:]
+    /// Pasos que esperan en la app a que se sepa qué es la recién prestada (su id del Hub).
+    private var esperando: Set<String> = []
     private let vigia = VigiaPasos()
 
     /// La pestaña de un rol (se crea al primer uso; el Coordinador no tiene).
@@ -1190,7 +1199,10 @@ final class SesionesAgentes: ObservableObject {
     func arrancar() {
         DispatchQueue.main.async {
             let nc = NotificationCenter.default
-            nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.vigia.enPantalla(true); self?.programar(0.5) }
+            nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.pestanas.values.forEach { $0.volvioLaApp() }
+                self?.vigia.enPantalla(true); self?.programar(0.5)
+            }
             nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
                 self?.reloj?.invalidate(); self?.reloj = nil
                 self?.avisarFondo()
@@ -1286,6 +1298,15 @@ final class SesionesAgentes: ObservableObject {
         // El Hub lo entregó otra vez porque la respuesta se perdió: ya está hecho, va la misma (EntrarReglas.contestaIgual).
         let clave = id + "|" + (p["permiso"] as? String ?? "")
         if let h = hecho[rol], h.clave == clave { resultado(h.r, id: id); return }
+        // Recién prestada: el paso espera aquí y después pasa otra vez por todo lo de arriba y por noCorre.
+        if let falta = tab.faltaPrestada(accion) {
+            guard esperando.insert(id).inserted else { return }   // el Hub lo repitió: ya está esperando
+            DispatchQueue.main.asyncAfter(deadline: .now() + falta) { [weak self] in
+                guard let self, self.esperando.remove(id) != nil else { return }   // la app salió: ya se contestó (alFondo)
+                self.correr(p)
+            }
+            return
+        }
         // La página es de Juan ahora (escribe, entra o la acaba de tocar): el paso no la mueve (EntrarReglas.respuesta).
         if let no = tab.noCorre(accion, url: ManosAlma.texto(datos["url"])) { resultado(no, id: id); return }
         datos["permiso"] = p["permiso"]; datos["permiso_de"] = p["permiso_de"]; datos["paso"] = id   // cuál sí de Juan es y a qué pregunta (PermisoReglas)
@@ -1382,6 +1403,9 @@ final class SesionesAgentes: ObservableObject {
     private func alFondo() {
         vigia.enPantalla(false)
         turno.cortar()
+        // Lo que esperaba en la app vuelve al Hub ya: al volver sería un paso viejo.
+        for id in esperando { resultado(SesionesReglas.noDisponible, id: id) }
+        esperando = []
         let app = UIApplication.shared
         var tarea = UIBackgroundTaskIdentifier.invalid
         tarea = app.beginBackgroundTask(withName: "alma.sesiones.paso") { app.endBackgroundTask(tarea); tarea = .invalid }

@@ -69,7 +69,7 @@ struct SesionesVista: View {
     }
 
     private func fotografiar() { for t in agentes.pestanas.values { t.fotografiar() } }
-    /// Al soltar la pestaña al Hub solo va el sitio, nunca la dirección completa.
+
     // MARK: - Arriba: el título de Lo que pienso, Parar y la bandeja
 
     private var arriba: some View {
