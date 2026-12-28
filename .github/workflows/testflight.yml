@@ -1131,7 +1131,7 @@ jobs:
           grep -q -- '-weak_framework FoundationModels' project.yml || { echo "::error file=project.yml::FoundationModels va enlazada débil (-weak_framework): sin eso la app se cae al abrir en iOS 17 a 25."; exit 1; }
           # Al terminar de medir, la pantalla despierta queda como la pidan las demás partes: CerebroLocal.otraParteDespierta las nombra.
           D="$(grep -rl 'isIdleTimerDisabled' --include='*.swift' Alma Moments Clubs | LC_ALL=C sort | tr '\n' ' ')"
-          [ "$D" = "Alma/AlmaExpandida.swift Alma/Aprender.swift Alma/CerebroLocal.swift Alma/Conferencia.swift Alma/GuiaCamino.swift Alma/Macro.swift Alma/SesionAgente.swift Alma/TarjetasClub.swift " ] || { echo "::error file=Alma/CerebroLocal.swift::Cambió quién deja la pantalla despierta ($D). Súmalo o quítalo en CerebroLocal.otraParteDespierta y en esta lista: si no, al terminar la medición se le apaga la pantalla."; exit 1; }
+          [ "$D" = "Alma/AlmaExpandida.swift Alma/Aprender.swift Alma/CerebroLocal.swift Alma/Conferencia.swift Alma/GuiaCamino.swift Alma/Health/EscaneoVista.swift Alma/Macro.swift Alma/SesionAgente.swift Alma/TarjetasClub.swift " ] || { echo "::error file=Alma/CerebroLocal.swift::Cambió quién deja la pantalla despierta ($D). Súmalo o quítalo en CerebroLocal.otraParteDespierta y en esta lista: si no, al terminar la medición se le apaga la pantalla."; exit 1; }
           xcrun swiftc Alma/CerebroLocalReglas.swift Pruebas/CerebroLocal/main.swift -o /tmp/cerebro-local
           /tmp/cerebro-local
       # «Qué puede este equipo» (Juan, 23-dic-2026): la voz, el dictado, el modelo de Apple y lo de hoy, en palabras simples. Lógica pura.
@@ -3182,6 +3182,20 @@ jobs:
           fi
           xcrun swiftc Alma/XboxReglas.swift Pruebas/Xbox/main.swift -o /tmp/xbox && /tmp/xbox
           xcrun swiftc Alma/EntretenimientoReglas.swift Pruebas/Entretenimiento/main.swift -o /tmp/entretenimiento && /tmp/entretenimiento
+
+      - name: Probar el escaneo
+        if: env.SUBIR != 'true'
+        run: |
+          V=Alma/Health/EscaneoVista.swift
+          if grep -nE 'URLSession|URLRequest|https?://|WKWebView|Puente|NWConnection|UIPasteboard|UIActivityViewController|ShareLink|PHPhotoLibrary|print\(|NSLog|Logger' "$V" Alma/Health/EscaneoReglas.swift | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep .; then
+            echo "::error file=$V::El escaneo del cuerpo se queda en el teléfono: esta pantalla no usa la red, el puente, Fotos, el portapapeles, compartir ni registros."; exit 1
+          fi
+          grep -q 'FileProtectionType.completeUnlessOpen' "$V" && grep -q 'isExcludedFromBackup = true' "$V" \
+            || { echo "::error file=$V::El escaneo se guarda cifrado con el bloqueo del iPhone y fuera de la copia de iCloud."; exit 1; }
+          if grep -rnE 'EscaneoGuardado|Modelo3D\(' Alma Clubs Moments --include='*.swift' | grep -v "^$V:" | grep .; then
+            echo "::error::Solo la pantalla del escaneo lee lo guardado (EscaneoGuardado). Para usarlo en otro lado hace falta una decisión y revisar la privacidad."; exit 1
+          fi
+          xcrun swiftc Alma/Health/EscaneoReglas.swift Pruebas/Escaneo/main.swift -o /tmp/escaneo && /tmp/escaneo
 
       - name: Probar Clubs
         if: env.SUBIR != 'true'
