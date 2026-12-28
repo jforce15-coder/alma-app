@@ -107,6 +107,7 @@ final class CerebroLocal: ObservableObject {
     private static var otraParteDespierta: Bool {
         Conferencia.shared.activa || GuiaCamino.shared.activa || SesionesAgentes.shared.desperte || VentanaTarjeta.shared.ventana?.isHidden == false
             || Macro.shared.estado == .corriendo || Macro.shared.estado == .teToca
+            || AlmaExpandida.shared.despierta || Aprender.shared.despierta
     }
 
     /// El lector de batería se prende solo para esta lectura y vuelve en el acto: nunca le cambia nada al Modo calle.

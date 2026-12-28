@@ -117,6 +117,11 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             guard let e = n.object as? [String: Any] else { return }
             self?.responder(TemporizadorReglas.funcionPagina, [e], seguro: true)
         }
+        // El giro que Alma acaba de decir, para el Cuadrito de Alma expandida en el inicio (AlmaExpandida.swift; Hub Decisión 227).
+        NotificationCenter.default.addObserver(forName: AlmaExpandida.paraPagina, object: nil, queue: .main) { [weak self] n in
+            guard let e = n.object as? [String: Any] else { return }
+            self?.responder(AlmaExpandidaReglas.funcionCuadrito, [e], seguro: true)
+        }
         _ = Temporizadores.shared   // despierta: revisa los que terminaron y retoma el reloj
         // La isla con señal y batería (Hub Decisión 157): lo que cambia se manda a la página a la vista (AlmaIsla.aparato).
         NotificationCenter.default.addObserver(forName: IslaAparato.cambio, object: nil, queue: .main) { [weak self] n in
@@ -208,6 +213,9 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             default: break
             }
             responder(TransporteReglas.funcionPagina, [t.estado], seguro: true)
+        case AlmaExpandidaReglas.accionPuente:   // Alma expandida en el inicio (Hub js/alma-expandida.js): el toquecito, la pantalla despierta y el brillo
+            guard m.frameInfo.isMainFrame else { return }
+            AlmaExpandida.shared.pagina(d)
         case "contexto":   // Alma guía en el inicio (Hub js/alma-guia.js): el Contexto del momento, calculado aquí y solo para la página
             guard m.frameInfo.isMainFrame else { return }
             let c = ContextoMomento.shared
@@ -290,6 +298,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
                 UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.8)   // el golpecito lo da la app al recibirlo
             }
             NotificationCenter.default.post(name: .abrirCamara, object: morph)
+        case AprenderReglas.accion:   // Aprender piano (Hub js/aprender.js, Decisión 229): { que: "hola" | "adios" | "midi" | "despierta" | "pared" }
+            if m.frameInfo.isMainFrame { Aprender.shared.recibir(d, de: m.webView) }
         case "clubs":   // menú de Alma → «Clubs» (Hub Decisión 067): el módulo Clubs a pantalla completa (Alma/ClubsEnAlma.swift)
             NotificationCenter.default.post(name: .abrirClubs, object: nil)
         case "entretenimiento":   // menú de Alma → «Entretenimiento» (Hub js/alma-tablero.js): un cuadro del bento (EntretenimientoReglas)

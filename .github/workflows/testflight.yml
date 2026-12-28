@@ -155,6 +155,25 @@ jobs:
         if: env.SUBIR != 'true'
         run: xcrun swiftc Alma/FaseDiaReglas.swift Pruebas/FaseDia/main.swift -o /tmp/fase-dia && /tmp/fase-dia
 
+      # Aprender piano (Juan, 28-dic-2026; Decisión 229 del Hub): la segunda pantalla con solo la clase y el piano por cable o
+      # Bluetooth. Aquí: que nada de esto toque el micrófono ni el audio de las llamadas, que la pared no lleve puente con la
+      # app, que el pedido venga de la página principal, y las reglas (qué página, qué pide, las teclas del piano).
+      - name: Probar Aprender
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'AVAudioSession|AVAudioEngine|AVCapture|SesionAudio|requestRecordPermission|makeKeyAndVisible' Alma/Aprender.swift Alma/AprenderReglas.swift; then
+            echo "::error file=Alma/Aprender.swift::Aprender no toca el micrófono, la sesión de audio de las llamadas ni la ventana principal: el micrófono es de la página (Decisión 229 del Hub)."; exit 1
+          fi
+          if grep -nE 'userContentController|addUserScript' Alma/Aprender.swift; then
+            echo "::error file=Alma/Aprender.swift::La pared solo muestra: su página no lleva puente ni código de la app."; exit 1
+          fi
+          grep -A1 'case AprenderReglas.accion:' Alma/Puente.swift | grep -q 'if m.frameInfo.isMainFrame { Aprender.shared.recibir(d, de: m.webView) }' \
+            || { echo "::error file=Alma/Puente.swift::Aprender solo le hace caso a la página principal, nunca a un marco de adentro."; exit 1; }
+          grep -q 'windowExternalDisplayNonInteractive { c.delegateClass = EscenaPared.self }' Alma/RespuestaSiri.swift \
+            || { echo "::error file=Alma/RespuestaSiri.swift::Sin EscenaPared, antes de iOS 27 la pared no muestra la clase (Alma/Aprender.swift)."; exit 1; }
+          xcrun swiftc Alma/AprenderReglas.swift Pruebas/Aprender/main.swift -o /tmp/aprender
+          /tmp/aprender
+
       # El estilo del mapa (Juan, 7-dic-2026, banco «Calle clay»: la ciudad de un solo color, negro mate con brillo suave, como
       # plastilina). EstiloMapaReglas es la única fuente de colores y brillo de la Guía 3D, el minimapa y los mapas de Google y
       # Apple: ningún Guia*.swift ni Mapa*.swift lleva un color suelto. Lógica pura (valores del banco, contraste de la ruta
@@ -1112,7 +1131,7 @@ jobs:
           grep -q -- '-weak_framework FoundationModels' project.yml || { echo "::error file=project.yml::FoundationModels va enlazada débil (-weak_framework): sin eso la app se cae al abrir en iOS 17 a 25."; exit 1; }
           # Al terminar de medir, la pantalla despierta queda como la pidan las demás partes: CerebroLocal.otraParteDespierta las nombra.
           D="$(grep -rl 'isIdleTimerDisabled' --include='*.swift' Alma Moments Clubs | LC_ALL=C sort | tr '\n' ' ')"
-          [ "$D" = "Alma/CerebroLocal.swift Alma/Conferencia.swift Alma/GuiaCamino.swift Alma/Macro.swift Alma/SesionAgente.swift Alma/TarjetasClub.swift " ] || { echo "::error file=Alma/CerebroLocal.swift::Cambió quién deja la pantalla despierta ($D). Súmalo o quítalo en CerebroLocal.otraParteDespierta y en esta lista: si no, al terminar la medición se le apaga la pantalla."; exit 1; }
+          [ "$D" = "Alma/AlmaExpandida.swift Alma/Aprender.swift Alma/CerebroLocal.swift Alma/Conferencia.swift Alma/GuiaCamino.swift Alma/Macro.swift Alma/SesionAgente.swift Alma/TarjetasClub.swift " ] || { echo "::error file=Alma/CerebroLocal.swift::Cambió quién deja la pantalla despierta ($D). Súmalo o quítalo en CerebroLocal.otraParteDespierta y en esta lista: si no, al terminar la medición se le apaga la pantalla."; exit 1; }
           xcrun swiftc Alma/CerebroLocalReglas.swift Pruebas/CerebroLocal/main.swift -o /tmp/cerebro-local
           /tmp/cerebro-local
       # «Qué puede este equipo» (Juan, 23-dic-2026): la voz, el dictado, el modelo de Apple y lo de hoy, en palabras simples. Lógica pura.
@@ -1976,6 +1995,13 @@ jobs:
         run: |
           xcrun swiftc Alma/AudioCalle.swift Alma/SesionAudioReglas.swift Alma/SpotifyReglas.swift Pruebas/Spotify/main.swift -o /tmp/spotify
           /tmp/spotify
+      # Alma expandida (Juan, 28-dic-2026: «que Alma absorbiera la pantalla y solo se vieran los ojos»; Hub Decisión 227).
+      - name: Probar Alma expandida (dos dedos, lanzarla con uno, los ojos y el Cuadrito)
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/RocaTokens.swift Alma/AlmaExpandidaReglas.swift Pruebas/AlmaExpandida/main.swift -o /tmp/alma-expandida
+          /tmp/alma-expandida
+
       - name: Probar el contexto del momento
         if: env.SUBIR != 'true'
         run: |
