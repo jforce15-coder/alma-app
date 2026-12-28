@@ -155,6 +155,25 @@ jobs:
         if: env.SUBIR != 'true'
         run: xcrun swiftc Alma/FaseDiaReglas.swift Pruebas/FaseDia/main.swift -o /tmp/fase-dia && /tmp/fase-dia
 
+      # Aprender piano (Juan, 28-dic-2026; Decisión 229 del Hub): la segunda pantalla con solo la clase y el piano por cable o
+      # Bluetooth. Aquí: que nada de esto toque el micrófono ni el audio de las llamadas, que la pared no lleve puente con la
+      # app, que el pedido venga de la página principal, y las reglas (qué página, qué pide, las teclas del piano).
+      - name: Probar Aprender
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'AVAudioSession|AVAudioEngine|AVCapture|SesionAudio|requestRecordPermission|makeKeyAndVisible' Alma/Aprender.swift Alma/AprenderReglas.swift; then
+            echo "::error file=Alma/Aprender.swift::Aprender no toca el micrófono, la sesión de audio de las llamadas ni la ventana principal: el micrófono es de la página (Decisión 229 del Hub)."; exit 1
+          fi
+          if grep -nE 'userContentController|addUserScript' Alma/Aprender.swift; then
+            echo "::error file=Alma/Aprender.swift::La pared solo muestra: su página no lleva puente ni código de la app."; exit 1
+          fi
+          grep -A1 'case AprenderReglas.accion:' Alma/Puente.swift | grep -q 'if m.frameInfo.isMainFrame { Aprender.shared.recibir(d, de: m.webView) }' \
+            || { echo "::error file=Alma/Puente.swift::Aprender solo le hace caso a la página principal, nunca a un marco de adentro."; exit 1; }
+          grep -q 'windowExternalDisplayNonInteractive { c.delegateClass = EscenaPared.self }' Alma/RespuestaSiri.swift \
+            || { echo "::error file=Alma/RespuestaSiri.swift::Sin EscenaPared, antes de iOS 27 la pared no muestra la clase (Aprender.swift)."; exit 1; }
+          xcrun swiftc Alma/AprenderReglas.swift Pruebas/Aprender/main.swift -o /tmp/aprender
+          /tmp/aprender
+
       # El estilo del mapa (Juan, 7-dic-2026, banco «Calle clay»: la ciudad de un solo color, negro mate con brillo suave, como
       # plastilina). EstiloMapaReglas es la única fuente de colores y brillo de la Guía 3D, el minimapa y los mapas de Google y
       # Apple: ningún Guia*.swift ni Mapa*.swift lleva un color suelto. Lógica pura (valores del banco, contraste de la ruta
