@@ -16,7 +16,7 @@ import WebKit
     private var mira: NSKeyValueObservation?
     private var reloj: Timer?
     private var enLlamada = false
-    private(set) var despierta = false   // la mira CerebroLocal.otraParteDespierta
+    private(set) var despierta = false   // se suma en la lista de quién pide la pantalla despierta (testflight.yml)
 
     /// Lo que manda la página (Puente.swift: solo la página principal del Hub).
     func recibir(_ d: [String: Any], de w: WKWebView?) {
