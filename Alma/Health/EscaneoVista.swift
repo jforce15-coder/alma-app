@@ -55,15 +55,32 @@ private enum EscaneoGuardado {
     @Published var avisos: Set<EscaneoAviso> = []
     private var tareas: [Task<Void, Never>] = []
 
-    /// Fotos a medias de un escaneo que se cortó (la app se cerró a la fuerza). Corre al arrancar Alma y al abrir esta pantalla,
-    /// nunca mientras otra ventana escanea.
+    /// Fotos a medias de un escaneo que se cortó (la app se cerró a la fuerza). Corre al arrancar Alma, cuando Alma vuelve al
+    /// frente, al abrir esta pantalla y unos segundos después de soltar un escaneo; nunca mientras hay uno en curso.
     static func limpiaRestos() {
         guard !despierta else { return }
         EscaneoParte.allCases.forEach { EscaneoGuardado.borra($0, soloEnCurso: true) }
     }
-    func borrar() { paso = EscaneoGuardado.borra(parte) ? .inicio : .falla("No se pudo borrar todo. Reinicia el teléfono y vuelve a borrarlo.") }
+    /// La cámara de Apple puede seguir escribiendo un momento después de cancelar: la limpieza se repite sola un poco más tarde.
+    private static func repasa() {
+        for s in EscaneoReglas.repasos {
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(s * 1_000_000_000))
+                EscaneoModelo.limpiaRestos()
+            }
+        }
+    }
+    func borrar() { paso = EscaneoGuardado.borra(parte) ? .inicio : .falla(EscaneoReglas.noSeBorro) }
 
     func elegir(_ p: EscaneoParte) { parte = p; paso = EscaneoGuardado.modelo(p) == nil ? .preparar : .listo }
+    /// Desde el avatar de Health se entra directo a repetir una parte. Solo vale al abrir: después manda la persona.
+    func entra(_ e: EscaneoEntrada) {
+        guard !entro else { return }
+        entro = true
+        guard paso == .inicio, let p = e.parte else { return }
+        parte = p; paso = .preparar
+    }
+    private var entro = false
     /// Mientras escanea o arma, la pantalla no se apaga. Al soltarla queda como estaba (una llamada o la guía pueden pedirla).
     static private(set) var despierta = false
     private var antes = false, mia = false
@@ -73,6 +90,7 @@ private enum EscaneoGuardado {
         if v { antes = UIApplication.shared.isIdleTimerDisabled }
         Self.despierta = v
         UIApplication.shared.isIdleTimerDisabled = v || antes
+        if !v { Self.repasa() }
     }
     private func suelta() { tareas.forEach { $0.cancel() }; tareas = [] }
     private func falla(_ t: String) { suelta(); if mia { EscaneoGuardado.borra(parte, soloEnCurso: true) }; despierto(false); paso = .falla(t) }
@@ -193,10 +211,13 @@ private enum EscaneoGuardado {
 
 /// Tu cuerpo en 3D: elegir la parte, prepararse, escanear, armar y girarlo con el dedo.
 struct EscaneoVista: View {
+    let entrada: EscaneoEntrada
     @StateObject private var m = EscaneoModelo()
     @Environment(\.dismiss) private var cerrar
     @State private var borrar = false
     @State private var tapada = UIScreen.main.isCaptured
+
+    init(entrada: EscaneoEntrada = .inicio) { self.entrada = entrada }
 
     var body: some View {
         ZStack {
@@ -209,6 +230,14 @@ struct EscaneoVista: View {
             case .listo: listo
             case .falla(let t): falla(t)
             }
+            // La tapa cubre el escaneo y no quita la cámara: así el cuerpo no queda en la vista previa de apps ni en una grabación.
+            if tapada {
+                VStack(spacing: 22) {
+                    RocaAlma(diametro: RocaTokens.Tam.salud)
+                    Text("Tu escaneo se oculta si sales de Alma o se graba la pantalla.").font(Tipo.sans(16)).multilineTextAlignment(.center)
+                }.padding(32).frame(maxWidth: .infinity, maxHeight: .infinity).background(Tinta.papel.ignoresSafeArea())
+            }
+            // La X va después de la tapa, o sea encima: con la pantalla grabándose también se puede salir.
             VStack {
                 HStack {
                     Button { m.salir(); Portal.shared.pasar(tono: .claro) { cerrar() } } label: {
@@ -218,19 +247,10 @@ struct EscaneoVista: View {
                 }
                 Spacer()
             }.padding(18)
-            // La tapa va encima de todo y no quita la cámara: así el cuerpo no queda en la vista previa de apps ni en una grabación.
-            if tapada {
-                VStack(spacing: 22) {
-                    RocaAlma(diametro: RocaTokens.Tam.salud)
-                    Text("Tu escaneo se oculta si sales de Alma o se graba la pantalla.").font(Tipo.sans(16)).multilineTextAlignment(.center)
-                }.padding(32).frame(maxWidth: .infinity, maxHeight: .infinity).background(Tinta.papel.ignoresSafeArea())
-            }
         }
-        .onAppear { EscaneoModelo.limpiaRestos() }
+        .onAppear { EscaneoModelo.limpiaRestos(); m.entra(entrada) }
         .onDisappear { m.salir() }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in tapada = true }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in tapada = UIScreen.main.isCaptured }
-        .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in tapada = UIScreen.main.isCaptured || UIApplication.shared.applicationState != .active }
+        .modifier(EscaneoVigia(tapada: $tapada))
         .foregroundStyle(Tinta.tinta)
         .preferredColorScheme(.light)
         .confirmationDialog("¿Borrar este escaneo?", isPresented: $borrar, titleVisibility: .visible) {
@@ -331,6 +351,18 @@ struct EscaneoVista: View {
     }
 }
 
+/// Cuándo se tapa el cuerpo, en la pantalla del escaneo y en el avatar de Health: Alma no está al frente, o la pantalla se
+/// graba o se duplica.
+private struct EscaneoVigia: ViewModifier {
+    @Binding var tapada: Bool
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in tapada = true }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in tapada = UIScreen.main.isCaptured }
+            .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in tapada = UIScreen.main.isCaptured || UIApplication.shared.applicationState != .active }
+    }
+}
+
 /// El modelo guardado, para girarlo y acercarlo con los dedos.
 private struct Modelo3D: UIViewRepresentable {
     let archivo: URL
@@ -344,4 +376,339 @@ private struct Modelo3D: UIViewRepresentable {
         return v
     }
     func updateUIView(_ v: SCNView, context: Context) {}
+}
+
+/// Tu avatar en la portada de Health (Juan, 28-dic-2026: «la persona debería poder verse a ellos mismos», «Siempre como
+/// neblina»): si ya hay un escaneo guardado, se ve dentro de su cubo, sobre fondo claro, saliendo de la neblina y respirando
+/// con el ritmo de Alma; si no, la portada invita a escanear como antes. Vive en este archivo a propósito: es el único que
+/// puede leer el modelo, y de aquí no sale a ningún lado. Las cuentas: AvatarReglas (prueba: Pruebas/Escaneo).
+struct EscaneoAvatar: View {
+    @State private var parte = EscaneoAvatar.guardada
+    @State private var entrada: EscaneoEntrada?
+    @State private var tapada = UIScreen.main.isCaptured
+    @State private var aLaVista = false
+    @State private var listo = false
+    @State private var roto = false
+    @State private var borrar = false
+    @State private var aviso: String?
+    @Environment(\.accessibilityReduceMotion) private var quieto
+
+    /// Solo mira si el archivo está: no lo abre.
+    nonisolated private static var guardada: EscaneoParte? {
+        AvatarReglas.parte(hayCuerpo: EscaneoGuardado.modelo(.cuerpo) != nil, hayCara: EscaneoGuardado.modelo(.cara) != nil)
+    }
+
+    var body: some View {
+        // Un contenedor fijo: la pantalla del escaneo y la pregunta de borrar no se caen cuando el cubo aparece o se va.
+        VStack(spacing: 0) {
+            if let p = parte { cubo(p) } else { invita }
+        }
+        .onAppear { busca() }
+        .modifier(EscaneoVigia(tapada: $tapada))
+        .fullScreenCover(item: $entrada, onDismiss: { busca() }) { e in EscaneoVista(entrada: e) }
+        .confirmationDialog("¿Borrar este escaneo?", isPresented: $borrar, titleVisibility: .visible) {
+            Button("Borrar", role: .destructive) { borra() }
+            Button("Cancelar", role: .cancel) {}
+        }
+    }
+
+    /// Lo que hay guardado ahora: al entrar y al volver de la pantalla del escaneo.
+    private func busca() { parte = EscaneoAvatar.guardada; roto = false; aviso = nil }
+
+    /// La misma regla de borrar de la pantalla del escaneo; nunca mientras otra ventana escanea.
+    private func borra() {
+        guard let p = parte else { return }
+        guard !EscaneoModelo.despierta else { aviso = "Hay un escaneo abierto en otra ventana. Ciérralo y vuelve a borrar."; return }
+        let bien = EscaneoGuardado.borra(p)
+        busca()
+        if !bien { aviso = EscaneoReglas.noSeBorro }
+    }
+
+    private var invita: some View {
+        Vidrio {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Etiqueta("Tu avatar")
+                    Text("Tu cuerpo en 3D").font(Tipo.serif(24, .medium))
+                    Text("Escanéate con tu iPhone").font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
+                }
+                Spacer()
+                Chip("Abrir", claro: false)
+            }
+        }.boton { Portal.shared.pasar(tono: .claro) { entrada = .inicio } }
+    }
+
+    private func cubo(_ p: EscaneoParte) -> some View {
+        let forma = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return ZStack(alignment: .bottom) {
+            LinearGradient(colors: [Color.white, Tinta.papel], startPoint: .top, endPoint: .bottom)
+            if roto {
+                Text("No se pudo abrir tu escaneo. Sal de Health y vuelve a entrar; si sigue igual, repítelo.").font(Tipo.sans(15)).multilineTextAlignment(.center)
+                    .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if entrada == nil, let u = EscaneoGuardado.modelo(p) {
+                if !listo { Text("Abriendo tu avatar…").font(Tipo.sans(14)).foregroundStyle(Tinta.suave).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                // Mientras la pantalla del escaneo está abierta el modelo se suelta: armar uno nuevo necesita toda la memoria.
+                Avatar3D(archivo: u, parte: p, quieto: quieto, activo: AvatarReglas.corre(tapada: tapada, aLaVista: aLaVista)) { bien in
+                    listo = bien; roto = !bien
+                }
+                .id(p)
+                .onDisappear { listo = false }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Tu avatar en 3D. Arrástralo de lado para girarlo")
+                .accessibilityAddTraits(.isImage)
+            }
+            // Neblina clara abajo: el cuerpo sale de la niebla, no se para sobre un piso.
+            LinearGradient(stops: [.init(color: Tinta.papel.opacity(0), location: 0), .init(color: Tinta.papel.opacity(0.9), location: 0.7), .init(color: Tinta.papel, location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: CGFloat(AvatarReglas.alto * AvatarReglas.neblina)).allowsHitTesting(false).accessibilityHidden(true)
+            // La tapa cubre el cuerpo si Alma no está al frente o la pantalla se graba; los botones quedan encima.
+            if tapada {
+                Text("Tu avatar se oculta si sales de Alma o se graba la pantalla.").font(Tipo.sans(14)).multilineTextAlignment(.center)
+                    .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity).background(Tinta.papel)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                if let aviso { Text(aviso).font(Tipo.sans(13)).fixedSize(horizontal: false, vertical: true) }
+                HStack(spacing: 8) {
+                    chico("Repetir escaneo") { Portal.shared.pasar(tono: .claro) { entrada = .repetir(p) } }
+                    chico("Borrar", rojo: true) { borrar = true }
+                    Spacer(minLength: 0)
+                }
+            }.padding(12)
+        }
+        .frame(maxWidth: .infinity).frame(height: CGFloat(AvatarReglas.alto))
+        .overlay(alignment: .topLeading) { Etiqueta("Tu avatar").padding(14).allowsHitTesting(false) }
+        .foregroundStyle(Tinta.tinta)
+        .clipShape(forma)
+        .overlay(forma.strokeBorder(Color.white.opacity(0.7), lineWidth: 1))
+        .environment(\.colorScheme, .light)
+        .background(GeometryReader { g in
+            let marco = g.frame(in: .global)
+            let seVe = AvatarReglas.aLaVista(arriba: Double(marco.minY), abajo: Double(marco.maxY), pantalla: Double(UIScreen.main.bounds.height))
+            Color.clear.onAppear { aLaVista = seVe }.onChange(of: seVe) { _, v in aLaVista = v }
+        })
+    }
+
+    /// Botón chico del cubo: blanco sobre la neblina, con 44 pt de alto para el dedo.
+    private func chico(_ t: String, rojo: Bool = false, _ accion: @escaping () -> Void) -> some View {
+        Text(t.uppercased()).tracking(1.5).font(Tipo.sans(11, .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+            .padding(.horizontal, 16).frame(height: 44)
+            .background(Capsule().fill(Color.white)).foregroundStyle(rojo ? Color(hex: 0xB5624E) : Tinta.tinta)
+            .boton(accion)
+    }
+}
+
+/// El modelo del avatar en su cubo: a altura 1, gira solo de lado con un dedo (con inercia), se acerca con dos dedos y
+/// respira. Se lee desde su lugar (cifrado, fuera de iCloud), fuera del hilo principal, y se suelta al salir de la pantalla.
+private struct Avatar3D: UIViewRepresentable {
+    let archivo: URL, parte: EscaneoParte, quieto: Bool, activo: Bool
+    /// Avisa cuando el modelo ya se ve (true) o no se pudo abrir (false).
+    let llego: (Bool) -> Void
+
+    func makeCoordinator() -> Motor { Motor(parte) }
+    func makeUIView(context: Context) -> SCNView {
+        let v = SCNView()
+        v.backgroundColor = .clear
+        v.autoenablesDefaultLighting = true
+        v.antialiasingMode = .multisampling4X
+        v.preferredFramesPerSecond = Motor.calmado
+        context.coordinator.monta(v, archivo: archivo, quieto: quieto, activo: activo, llego: llego)
+        return v
+    }
+    func updateUIView(_ v: SCNView, context: Context) { context.coordinator.ajusta(quieto: quieto, activo: activo) }
+    static func dismantleUIView(_ v: SCNView, coordinator: Motor) { coordinator.suelta() }
+
+    /// Lo armado fuera del hilo principal: la escena con el modelo ya centrado y a altura 1, y los nodos que se mueven.
+    struct Armado { let escena: SCNScene, giro: SCNNode, aire: SCNNode, ojo: SCNNode }
+
+    @MainActor final class Motor: NSObject, UIGestureRecognizerDelegate {
+        /// Cuadros por segundo: mientras solo respira, 30; con el dedo encima o en la inercia, 60.
+        static let calmado = 30, conDedo = 60
+        private let parte: EscaneoParte
+        private weak var vista: SCNView?
+        private var giro: SCNNode?, aire: SCNNode?, ojo: SCNNode?
+        private var angulo = 0.0, alArrastrar = 0.0, alPellizcar = 0.0, distancia: Double
+        private var suelto: (angulo: Double, velocidad: Double, cuando: Double)?
+        private var quieto = false, activo = true, vivo = true, ultimoToque = 0.0
+        private var llego: ((Bool) -> Void)?
+
+        init(_ p: EscaneoParte) {
+            parte = p
+            distancia = AvatarReglas.lejos(p)
+            super.init()
+        }
+
+        func monta(_ v: SCNView, archivo: URL, quieto q: Bool, activo a: Bool, llego: @escaping (Bool) -> Void) {
+            vista = v; quieto = q; activo = a; self.llego = llego
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(arrastra(_:)))
+            pan.maximumNumberOfTouches = 1
+            pan.delegate = self
+            v.addGestureRecognizer(pan)
+            v.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pellizca(_:))))
+            Task.detached(priority: .userInitiated) { [weak self] in
+                let armado = Motor.arma(archivo)
+                await self?.llega(armado)
+            }
+        }
+
+        /// Lee el modelo desde su carpeta, sin copiarlo a ningún lado, y lo acomoda: centrado, con los pies en 0 y altura 1.
+        nonisolated private static func arma(_ u: URL) -> Armado? {
+            guard let e = try? SCNScene(url: u, options: nil) else { return nil }
+            let caja = e.rootNode.boundingBox
+            let alto = Double(caja.max.y - caja.min.y)
+            guard alto.isFinite, alto > 0.001 else { return nil }
+            let k = Float(1 / alto), cuerpo = SCNNode(), aire = SCNNode(), giro = SCNNode(), ojo = SCNNode()
+            for n in e.rootNode.childNodes { cuerpo.addChildNode(n) }
+            let x: Float = -(caja.min.x + caja.max.x) / 2 * k, y: Float = -caja.min.y * k, z: Float = -(caja.min.z + caja.max.z) / 2 * k
+            cuerpo.scale = SCNVector3(k, k, k)
+            cuerpo.position = SCNVector3(x, y, z)
+            aire.addChildNode(cuerpo)
+            giro.addChildNode(aire)
+            e.rootNode.addChildNode(giro)
+            let c = SCNCamera()
+            c.fieldOfView = CGFloat(AvatarReglas.lente)
+            c.zNear = 0.05
+            c.zFar = 30
+            ojo.camera = c
+            e.rootNode.addChildNode(ojo)
+            return Armado(escena: e, giro: giro, aire: aire, ojo: ojo)
+        }
+
+        private func llega(_ a: Armado?) {
+            guard vivo, let v = vista else { return }
+            guard let a else { llego?(false); return }
+            giro = a.giro; aire = a.aire; ojo = a.ojo
+            encuadra()
+            v.scene = a.escena
+            v.pointOfView = a.ojo
+            respira()
+            corre()
+            llego?(true)
+        }
+
+        func ajusta(quieto q: Bool, activo a: Bool) {
+            activo = a
+            if q != quieto { quieto = q; respira() }
+            corre()
+        }
+
+        /// Al salir de la pantalla se suelta todo: la escena, el modelo y los gestos.
+        func suelta() {
+            vivo = false
+            giro?.removeAllActions()
+            aire?.removeAllActions()
+            if let v = vista {
+                v.gestureRecognizers?.forEach { v.removeGestureRecognizer($0) }
+                v.isPlaying = false
+                v.pointOfView = nil
+                v.scene = nil
+            }
+            giro = nil; aire = nil; ojo = nil; vista = nil; llego = nil
+        }
+
+        /// Solo corre cuando se ve; con Reducir movimiento no hay nada que animar y se dibuja solo al tocarlo.
+        private func corre() {
+            guard let v = vista else { return }
+            v.scene?.isPaused = !activo
+            v.isPlaying = activo && !quieto
+        }
+
+        private func encuadra() {
+            let y = Float(AvatarReglas.altura(parte, distancia: distancia)), z = Float(distancia)
+            ojo?.position = SCNVector3(Float(0), y, z)
+        }
+
+        private func respira() {
+            guard let aire else { return }
+            aire.removeAction(forKey: "respira")
+            aire.scale = SCNVector3(1, 1, 1)
+            if !quieto { aire.runAction(Motor.respiro(), forKey: "respira") }
+        }
+
+        /// El pulso, con el mismo reloj de la roca: las dos respiran a la vez. Corre en el hilo de SceneKit: solo toca su nodo.
+        nonisolated private static func respiro() -> SCNAction {
+            SCNAction.repeatForever(SCNAction.customAction(duration: AvatarReglas.ciclo) { n, _ in
+                let s = Float(AvatarReglas.respira(Date.timeIntervalSinceReferenceDate, quieto: false))
+                n.scale = SCNVector3(s, s, s)
+            })
+        }
+
+        /// La inercia al soltar: sigue la cuenta de AvatarReglas desde el momento en que se soltó.
+        nonisolated private static func inercia(desde a: Double, velocidad v: Double, cuando t0: Double) -> SCNAction {
+            SCNAction.customAction(duration: AvatarReglas.inercia) { n, _ in
+                n.eulerAngles.y = Float(AvatarReglas.giro(desde: a, velocidad: v, t: CACurrentMediaTime() - t0))
+            }
+        }
+
+        private func anguloAhora() -> Double {
+            guard let s = suelto else { return angulo }
+            return AvatarReglas.giro(desde: s.angulo, velocidad: s.velocidad, t: CACurrentMediaTime() - s.cuando)
+        }
+
+        private func toca() {
+            ultimoToque = CACurrentMediaTime()
+            if let v = vista, v.preferredFramesPerSecond != Motor.conDedo { v.preferredFramesPerSecond = Motor.conDedo }
+        }
+
+        /// Cuando ya nadie lo toca y la inercia terminó, vuelve al ritmo calmado.
+        private func luegoCalma() {
+            ultimoToque = CACurrentMediaTime()
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64((AvatarReglas.inercia + 0.2) * 1_000_000_000))
+                guard let self, CACurrentMediaTime() - self.ultimoToque >= AvatarReglas.inercia else { return }
+                self.vista?.preferredFramesPerSecond = Motor.calmado
+            }
+        }
+
+        @objc private func arrastra(_ g: UIPanGestureRecognizer) {
+            guard let v = g.view, let giro else { return }
+            let ancho = Double(v.bounds.width)
+            switch g.state {
+            case .began:
+                angulo = anguloAhora()
+                alArrastrar = angulo
+                suelto = nil
+                giro.removeAction(forKey: "inercia")
+                toca()
+            case .changed:
+                angulo = AvatarReglas.giro(desde: alArrastrar, arrastre: Double(g.translation(in: v).x), ancho: ancho)
+                giro.eulerAngles.y = Float(angulo)
+                toca()
+            case .ended, .cancelled, .failed:
+                let vel = g.state == .ended ? AvatarReglas.velocidad(Double(g.velocity(in: v).x), ancho: ancho, quieto: quieto) : 0
+                if vel != 0 {
+                    let t0 = CACurrentMediaTime()
+                    suelto = (angulo: angulo, velocidad: vel, cuando: t0)
+                    giro.runAction(Motor.inercia(desde: angulo, velocidad: vel, cuando: t0), forKey: "inercia")
+                }
+                luegoCalma()
+            default: break
+            }
+        }
+
+        @objc private func pellizca(_ g: UIPinchGestureRecognizer) {
+            switch g.state {
+            case .began:
+                alPellizcar = distancia
+                toca()
+            case .changed:
+                distancia = AvatarReglas.distancia(parte, desde: alPellizcar, pellizco: Double(g.scale))
+                encuadra()
+                toca()
+            case .ended, .cancelled, .failed: luegoCalma()
+            default: break
+            }
+        }
+
+        /// Un dedo de lado gira el modelo; de arriba abajo no empieza, y la página sigue bajando.
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let p = g as? UIPanGestureRecognizer else { return true }
+            let v = p.velocity(in: p.view)
+            return AvatarReglas.esGiro(dx: Double(v.x), dy: Double(v.y))
+        }
+
+        /// La página espera a saber si el dedo va de lado antes de moverse: así girar nunca la arrastra.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy otro: UIGestureRecognizer) -> Bool {
+            g is UIPanGestureRecognizer && otro is UIPanGestureRecognizer && otro.view is UIScrollView
+        }
+    }
 }

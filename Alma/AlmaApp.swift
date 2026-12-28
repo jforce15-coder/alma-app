@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Alma · navegador con Alma integrada.
 /// Abre cualquier página (las apps de Spacio AM, GitHub, Google…) y tiene a Alma a un toque, con la página como contexto.
@@ -56,6 +57,8 @@ struct AlmaApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: .controlAlma)) { n in
                     if let a = n.object as? ControlesReglas.Accion { ControlesAbre.hacer(a, navegador) }
                 }
+                // Cuando Alma vuelve al frente se borran las fotos a medias de un escaneo cortado; nunca con uno en curso (EscaneoVista.swift).
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in EscaneoModelo.limpiaRestos() }
         }
     }
 }
