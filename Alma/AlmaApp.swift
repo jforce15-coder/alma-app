@@ -10,6 +10,7 @@ struct AlmaApp: App {
     @UIApplicationDelegateAdaptor(AlmaDelegado.self) private var delegado
 
     init() {
+        EscaneoModelo.limpiaRestos()   // fotos a medias de un escaneo que se cortó
         // Con un anillo ya conectado antes, se retoma la conexión desde el arranque (también si iOS despierta la app por él).
         if Anillo.hayGuardado { _ = Anillo.shared; _ = AnilloAlma.shared }   // AnilloAlma: lo que Alma sabe del anillo (batería, pasos, ritmo)
         // Llave del anillo (LlaveAnillo.swift): encendida, Alma empieza cerrada y se abre con el anillo cerca o con Face ID.
