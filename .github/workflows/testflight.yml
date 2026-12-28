@@ -3212,6 +3212,10 @@ jobs:
           # La X de cerrar va después de la tapa en el ZStack, o sea encima: siempre se puede salir.
           awk '/if tapada \{/&&!t{t=NR} /accessibilityLabel\("Cerrar"\)/&&!c{c=NR} END{exit (t&&c&&c>t)?0:1}' <<< "$LV" \
             || { echo "::error file=$V::La X de cerrar va después de la tapa (if tapada { … }) dentro del ZStack: así queda encima y se puede salir con la tapa puesta."; exit 1; }
+          # En Health solo se ve la silueta: los materiales del modelo se cambian en memoria por una sombra sin textura.
+          for q in 'sombra.diffuse.contents = UIColor\(white: CGFloat\(AvatarReglas.silueta\), alpha: 1\)' 'if let g = n.geometry \{ g.materials = \[sombra\] \}' 'autoenablesDefaultLighting = false' 'AvatarReglas.neblinaParadas' 'AvatarReglas.giroInicial\(' 'AvatarReglas.distanciaInicial\('; do
+            grep -qE "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: en Health el avatar es una silueta (el cuerpo en sombra, sin piel ni textura, con sus valores en AvatarReglas), con la neblina de AvatarReglas, y abre de perfil y hasta el pecho."; exit 1; }
+          done
           # Del cuerpo no se sacan capturas ni se exporta el modelo.
           if printf '%s\n%s\n' "$LV" "$LR" | grep -nE 'snapshot\(|write\(to|drawHierarchy|ImageRenderer|UIGraphics|MDLAsset|SCNSceneSource|QLPreview|ARQuickLook' | grep .; then
             echo "::error file=$V::Del cuerpo no se sacan capturas ni se exporta el modelo: se dibuja en su pantalla y en su cubo de Health, y nada más."; exit 1

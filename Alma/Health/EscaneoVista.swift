@@ -379,9 +379,10 @@ private struct Modelo3D: UIViewRepresentable {
 }
 
 /// Tu avatar en la portada de Health (Juan, 28-dic-2026: «la persona debería poder verse a ellos mismos», «Siempre como
-/// neblina»): si ya hay un escaneo guardado, se ve dentro de su cubo, sobre fondo claro, saliendo de la neblina y respirando
-/// con el ritmo de Alma; si no, la portada invita a escanear como antes. Vive en este archivo a propósito: es el único que
-/// puede leer el modelo, y de aquí no sale a ningún lado. Las cuentas: AvatarReglas (prueba: Pruebas/Escaneo).
+/// neblina»): si ya hay un escaneo guardado, se ve su silueta dentro de su cubo (el cuerpo en sombra, sin piel ni textura,
+/// sobre fondo claro), saliendo de la neblina y respirando con el ritmo de Alma; si no, la portada invita a escanear como
+/// antes. Vive en este archivo a propósito: es el único que puede leer el modelo, y de aquí no sale a ningún lado. Las
+/// cuentas: AvatarReglas (prueba: Pruebas/Escaneo).
 struct EscaneoAvatar: View {
     @State private var parte = EscaneoAvatar.guardada
     @State private var entrada: EscaneoEntrada?
@@ -454,11 +455,11 @@ struct EscaneoAvatar: View {
                 .id(p)
                 .onDisappear { listo = false }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Tu avatar en 3D. Arrástralo de lado para girarlo")
+                .accessibilityLabel("Tu silueta en 3D. Arrástrala de lado para girarla")
                 .accessibilityAddTraits(.isImage)
             }
-            // Neblina clara abajo: el cuerpo sale de la niebla, no se para sobre un piso.
-            LinearGradient(stops: [.init(color: Tinta.papel.opacity(0), location: 0), .init(color: Tinta.papel.opacity(0.9), location: 0.7), .init(color: Tinta.papel, location: 1)],
+            // Neblina clara: la silueta se va aclarando y se pierde hacia abajo, no se para sobre un piso.
+            LinearGradient(stops: AvatarReglas.neblinaParadas.map { Gradient.Stop(color: Tinta.papel.opacity($0.alfa), location: CGFloat($0.en)) },
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: CGFloat(AvatarReglas.alto * AvatarReglas.neblina)).allowsHitTesting(false).accessibilityHidden(true)
             // La tapa cubre el cuerpo si Alma no está al frente o la pantalla se graba; los botones quedan encima.
@@ -497,8 +498,9 @@ struct EscaneoAvatar: View {
     }
 }
 
-/// El modelo del avatar en su cubo: a altura 1, gira solo de lado con un dedo (con inercia), se acerca con dos dedos y
-/// respira. Se lee desde su lugar (cifrado, fuera de iCloud), fuera del hilo principal, y se suelta al salir de la pantalla.
+/// El modelo del avatar en su cubo: a altura 1 y en silueta, gira solo de lado con un dedo (con inercia), se acerca con dos
+/// dedos y respira. Se lee desde su lugar (cifrado, fuera de iCloud), fuera del hilo principal, y se suelta al salir de la
+/// pantalla. La silueta se pone solo en memoria: el archivo guardado no se toca y su textura ni se dibuja.
 private struct Avatar3D: UIViewRepresentable {
     let archivo: URL, parte: EscaneoParte, quieto: Bool, activo: Bool
     /// Avisa cuando el modelo ya se ve (true) o no se pudo abrir (false).
@@ -508,7 +510,7 @@ private struct Avatar3D: UIViewRepresentable {
     func makeUIView(context: Context) -> SCNView {
         let v = SCNView()
         v.backgroundColor = .clear
-        v.autoenablesDefaultLighting = true
+        v.autoenablesDefaultLighting = false   // la escena trae sus luces: una pareja y dos de contra
         v.antialiasingMode = .multisampling4X
         v.preferredFramesPerSecond = Motor.calmado
         context.coordinator.monta(v, archivo: archivo, quieto: quieto, activo: activo, llego: llego)
@@ -517,8 +519,9 @@ private struct Avatar3D: UIViewRepresentable {
     func updateUIView(_ v: SCNView, context: Context) { context.coordinator.ajusta(quieto: quieto, activo: activo) }
     static func dismantleUIView(_ v: SCNView, coordinator: Motor) { coordinator.suelta() }
 
-    /// Lo armado fuera del hilo principal: la escena con el modelo ya centrado y a altura 1, y los nodos que se mueven.
-    struct Armado { let escena: SCNScene, giro: SCNNode, aire: SCNNode, ojo: SCNNode }
+    /// Lo armado fuera del hilo principal: la escena con el modelo ya centrado, a altura 1 y en silueta, los nodos que se
+    /// mueven y el giro con que abre.
+    struct Armado { let escena: SCNScene, giro: SCNNode, aire: SCNNode, ojo: SCNNode, angulo: Double }
 
     @MainActor final class Motor: NSObject, UIGestureRecognizerDelegate {
         /// Cuadros por segundo: mientras solo respira, 30; con el dedo encima o en la inercia, 60.
@@ -533,7 +536,7 @@ private struct Avatar3D: UIViewRepresentable {
 
         init(_ p: EscaneoParte) {
             parte = p
-            distancia = AvatarReglas.lejos(p)
+            distancia = AvatarReglas.distanciaInicial(p)
             super.init()
         }
 
@@ -550,12 +553,21 @@ private struct Avatar3D: UIViewRepresentable {
             }
         }
 
-        /// Lee el modelo desde su carpeta, sin copiarlo a ningún lado, y lo acomoda: centrado, con los pies en 0 y altura 1.
+        /// Lee el modelo desde su carpeta, sin copiarlo a ningún lado, y lo acomoda: en silueta, centrado, con los pies en 0,
+        /// altura 1 y de perfil.
         nonisolated private static func arma(_ u: URL) -> Armado? {
             guard let e = try? SCNScene(url: u, options: nil) else { return nil }
             let caja = e.rootNode.boundingBox
             let alto = Double(caja.max.y - caja.min.y)
             guard alto.isFinite, alto > 0.001 else { return nil }
+            // En Health solo la silueta: el cuerpo en sombra, sin piel ni textura. Se cambia en memoria, nunca en el archivo.
+            let sombra = SCNMaterial()
+            sombra.lightingModel = .lambert
+            sombra.diffuse.contents = UIColor(white: CGFloat(AvatarReglas.silueta), alpha: 1)
+            e.rootNode.enumerateHierarchy { n, _ in
+                if let g = n.geometry { g.materials = [sombra] }
+            }
+            let angulo = AvatarReglas.giroInicial(ancho: Double(caja.max.x - caja.min.x), fondo: Double(caja.max.z - caja.min.z))
             let k = Float(1 / alto), cuerpo = SCNNode(), aire = SCNNode(), giro = SCNNode(), ojo = SCNNode()
             for n in e.rootNode.childNodes { cuerpo.addChildNode(n) }
             let x: Float = -(caja.min.x + caja.max.x) / 2 * k, y: Float = -caja.min.y * k, z: Float = -(caja.min.z + caja.max.z) / 2 * k
@@ -563,20 +575,39 @@ private struct Avatar3D: UIViewRepresentable {
             cuerpo.position = SCNVector3(x, y, z)
             aire.addChildNode(cuerpo)
             giro.addChildNode(aire)
+            giro.eulerAngles.y = Float(angulo)
             e.rootNode.addChildNode(giro)
+            // La luz: una pareja, que deja el cuerpo en su gris, y dos de contra (de atrás y de cada lado, hacia la cámara)
+            // que apenas aclaran el borde. No giran con el modelo.
+            let pareja = SCNLight()
+            pareja.type = .ambient
+            pareja.intensity = 1000
+            let nodoPareja = SCNNode()
+            nodoPareja.light = pareja
+            e.rootNode.addChildNode(nodoPareja)
+            for lado in [Float(-2), Float(2)] {
+                let luz = SCNLight()
+                luz.type = .directional
+                luz.intensity = CGFloat(1000 * AvatarReglas.contra)
+                let nodo = SCNNode()
+                nodo.light = luz
+                nodo.position = SCNVector3(lado, Float(1.2), Float(-2))
+                e.rootNode.addChildNode(nodo)
+                nodo.look(at: SCNVector3(Float(0), Float(0.6), Float(0)))
+            }
             let c = SCNCamera()
             c.fieldOfView = CGFloat(AvatarReglas.lente)
             c.zNear = 0.05
             c.zFar = 30
             ojo.camera = c
             e.rootNode.addChildNode(ojo)
-            return Armado(escena: e, giro: giro, aire: aire, ojo: ojo)
+            return Armado(escena: e, giro: giro, aire: aire, ojo: ojo, angulo: angulo)
         }
 
         private func llega(_ a: Armado?) {
             guard vivo, let v = vista else { return }
             guard let a else { llego?(false); return }
-            giro = a.giro; aire = a.aire; ojo = a.ojo
+            giro = a.giro; aire = a.aire; ojo = a.ojo; angulo = a.angulo
             encuadra()
             v.scene = a.escena
             v.pointOfView = a.ojo

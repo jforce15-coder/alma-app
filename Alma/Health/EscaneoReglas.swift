@@ -83,8 +83,10 @@ enum EscaneoEntrada: Identifiable, Equatable {
 }
 
 /// Tu avatar en Health (Juan, 28-dic-2026: «la persona debería poder verse a ellos mismos»): el modelo guardado, dentro de su
-/// cubo, sobre fondo claro y saliendo de la neblina. Aquí va la cuenta, sin pantalla: cuál se muestra, cuánto gira, cuánto se
-/// acerca y cómo respira. El modelo se lleva a altura 1 (pies en 0, coronilla en 1): los números sirven para cualquier persona.
+/// cubo, sobre fondo claro y saliendo de la neblina. En Health solo se ve la silueta (Juan, 28-dic-2026: «todo el cuerpo como
+/// oscurecido, como que está todo el cuerpo en sombra y todo lo demás iluminado y con el fog»): sin piel ni textura, solo la
+/// forma. Aquí va la cuenta, sin pantalla: cuál se muestra, qué tan oscura, hasta dónde sube la neblina, cómo abre, cuánto gira,
+/// cuánto se acerca y cómo respira. El modelo se lleva a altura 1 (pies en 0, coronilla en 1): sirve para cualquier persona.
 enum AvatarReglas {
     /// El cuerpo manda; si solo hay cara, la cara. Sin ninguno, la portada invita a escanear como antes.
     static func parte(hayCuerpo: Bool, hayCara: Bool) -> EscaneoParte? {
@@ -92,8 +94,43 @@ enum AvatarReglas {
         return hayCara ? .cara : nil
     }
 
-    /// Alto del cubo en la portada (pt) y cuánto de él cubre la neblina de abajo.
-    static let alto = 440.0, neblina = 0.34
+    /// Alto del cubo en la portada (pt) y cuánto de él cubre la neblina, contado desde abajo: de lejos tapa de la cintura
+    /// para abajo; de cerca aclara el pecho y deja la cabeza y los hombros oscuros.
+    static let alto = 440.0, neblina = 0.58
+    /// El degradado de la neblina, de su borde de arriba (0) al piso del cubo (1): nada, media, casi toda, toda.
+    static let neblinaParadas: [(en: Double, alfa: Double)] = [(0, 0), (0.5, 0.55), (0.85, 0.96), (1, 1)]
+    /// Hasta qué altura del modelo (0 pies, 1 coronilla) llega la neblina con la cámara a esa distancia.
+    static func neblinaLlega(_ p: EscaneoParte, distancia d: Double) -> Double {
+        let medio = d * tan(lente / 2 * Double.pi / 180)
+        return altura(p, distancia: d) - medio + neblina * 2 * medio
+    }
+
+    // MARK: La silueta
+
+    /// El gris del cuerpo en sombra (0 negro, 1 blanco) y la fuerza de cada una de las dos luces de contra, que vienen de
+    /// atrás y de los lados y apenas aclaran el borde (1 = igual que la luz pareja que deja el cuerpo en su gris).
+    static let silueta = 0.07, contra = 1.3
+    /// El gris que se ve cuando a ese gris le llega esa cantidad de luz (la cuenta se hace en luz, no en el número del color).
+    static func gris(_ g: Double, luz: Double) -> Double {
+        guard g.isFinite, luz.isFinite else { return 0 }
+        let c = min(1, max(0, g))
+        let lineal = c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        let l = min(1, max(0, lineal * max(0, luz)))
+        return l <= 0.0031308 ? l * 12.92 : 1.055 * pow(l, 1 / 2.4) - 0.055
+    }
+
+    // MARK: Cómo abre
+
+    /// Abre de perfil, un poco de tres cuartos: 75 grados desde el frente.
+    static let perfil = 75 * Double.pi / 180
+    /// El giro con que abre. El escaneo no dice dónde está el frente: se supone que el lado ancho son los hombros. Si el
+    /// modelo es más ancho que hondo está de frente (o de espaldas) y se gira hasta el perfil; si no, ya está casi de perfil.
+    static func giroInicial(ancho: Double, fondo: Double) -> Double {
+        guard ancho.isFinite, fondo.isFinite else { return perfil }
+        return ancho >= fondo ? perfil : perfil - Double.pi / 2
+    }
+    /// Abre acercado, hasta el pecho; con dos dedos se aleja hasta el cuerpo entero.
+    static func distanciaInicial(_ p: EscaneoParte) -> Double { cerca(p) }
 
     /// El cubo está a la vista si algo de él cae dentro de la pantalla.
     static func aLaVista(arriba: Double, abajo: Double, pantalla: Double) -> Bool { abajo > 0 && arriba < pantalla }

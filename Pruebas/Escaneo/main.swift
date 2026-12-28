@@ -75,6 +75,27 @@ let pulsoDentro = stride(from: -10.0, through: 10.0, by: 0.1).allSatisfy { (t: D
 }
 vale(pulsoDentro, "el pulso nunca se sale de 1 a 1,012")
 vale(A.respira(1.8, quieto: true) == 1 && A.respira(.nan, quieto: false) == 1, "con Reducir movimiento, quieto")
-vale(A.neblina > 0.2 && A.neblina < 0.5 && A.alto >= 360, "la neblina cubre la parte de abajo del cubo, no el cuerpo entero")
+
+// En Health solo la silueta: el cuerpo en sombra, la neblina más arriba, y abre de perfil y hasta el pecho
+vale(A.alto >= 360 && A.neblina > 0.5 && A.neblina < 0.7, "la neblina sube más de la mitad del cubo, sin taparlo entero")
+let cintura: Double = A.neblinaLlega(.cuerpo, distancia: A.lejos(.cuerpo)), menton: Double = A.neblinaLlega(.cuerpo, distancia: A.cerca(.cuerpo))
+vale(cintura > 0.5 && cintura < 0.65, "de lejos la neblina tapa de la cintura para abajo")
+vale(menton > 0.75 && menton < 0.9, "de cerca aclara el pecho y deja la cabeza oscura")
+let paradas = A.neblinaParadas
+vale(paradas.count >= 3 && paradas.first?.en == 0 && paradas.first?.alfa == 0 && paradas.last?.en == 1 && paradas.last?.alfa == 1, "la neblina empieza en nada y termina tapando todo")
+let sube = zip(paradas, paradas.dropFirst()).allSatisfy { (a, b) -> Bool in b.en > a.en && b.alfa > a.alfa }
+vale(sube, "la neblina solo se espesa hacia abajo")
+vale(A.silueta > 0 && A.silueta <= 0.1, "el cuerpo va en sombra, casi negro")
+let conUnaLuz: Double = A.gris(A.silueta, luz: 1 + A.contra), conLasDos: Double = A.gris(A.silueta, luz: 1 + 2 * A.contra)
+vale(cerca(A.gris(A.silueta, luz: 1), A.silueta, 1e-6) && A.gris(A.silueta, luz: 0) == 0, "con la luz pareja el cuerpo queda en su gris; sin luz, negro")
+vale(conUnaLuz > A.silueta + 0.02 && conUnaLuz < conLasDos, "la luz de contra aclara apenas el borde")
+vale(conLasDos < 0.2, "ni con las dos luces de contra deja de ser una sombra")
+vale(A.gris(.nan, luz: 1) == 0 && A.gris(0.5, luz: .nan) == 0 && cerca(A.gris(2, luz: 9), 1) && A.gris(-1, luz: 1) == 0, "un gris roto no pinta de más")
+let grados: Double = A.perfil * 180 / Double.pi
+vale(grados >= 70 && grados <= 80, "abre de perfil, entre 70 y 80 grados")
+vale(A.giroInicial(ancho: 0.6, fondo: 0.3) == A.perfil, "un modelo más ancho que hondo está de frente: se gira hasta el perfil")
+vale(cerca(A.giroInicial(ancho: 0.3, fondo: 0.6), A.perfil - Double.pi / 2), "uno más hondo que ancho ya está de lado: apenas se acomoda")
+vale(A.giroInicial(ancho: .nan, fondo: 0.3) == A.perfil && A.giroInicial(ancho: 0.4, fondo: 0.4) == A.perfil, "con medidas rotas o iguales, abre de perfil")
+vale(EscaneoParte.allCases.allSatisfy { A.distanciaInicial($0) == A.cerca($0) }, "abre acercado, hasta el pecho")
 print(fallas == 0 ? "Escaneo: todo bien" : "Escaneo: \(fallas) fallas")
 exit(fallas == 0 ? 0 : 1)
