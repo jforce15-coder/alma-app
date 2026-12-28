@@ -37,9 +37,11 @@ private enum EscaneoGuardado {
         guard try f.attributesOfItem(atPath: m.path)[.protectionKey] as? FileProtectionType == .complete else { throw CocoaError(.fileWriteNoPermission) }
         if f.fileExists(atPath: final.path) { _ = try f.replaceItemAt(final, withItemAt: nuevo) } else { try f.moveItem(at: nuevo, to: final) }
     }
-    /// Borra lo guardado y lo que haya quedado a medias, y dice si de verdad ya no está.
-    @discardableResult static func borra(_ p: EscaneoParte, soloEnCurso: Bool = false) -> Bool {
-        let f = FileManager.default, us = soloEnCurso ? [carpeta(p, enCurso: true)] : [carpeta(p), carpeta(p, enCurso: true)]
+    /// Borra lo guardado y lo que haya quedado a medias (o solo una de las dos cosas: EscaneoReglas.carpetasQueBorra), y dice
+    /// si de verdad ya no está.
+    @discardableResult static func borra(_ p: EscaneoParte, soloEnCurso: Bool = false, soloGuardado: Bool = false) -> Bool {
+        let f = FileManager.default
+        let us = EscaneoReglas.carpetasQueBorra(p, soloEnCurso: soloEnCurso, soloGuardado: soloGuardado).map { raiz.appendingPathComponent($0, isDirectory: true) }
         us.forEach { try? f.removeItem(at: $0) }
         return !us.contains { f.fileExists(atPath: $0.path) }
     }
@@ -351,15 +353,27 @@ struct EscaneoVista: View {
     }
 }
 
-/// Cuándo se tapa el cuerpo, en la pantalla del escaneo y en el avatar de Health: Alma no está al frente, o la pantalla se
-/// graba o se duplica.
+/// Cuándo se tapa el cuerpo, en la pantalla del escaneo y en el avatar de Health: esta ventana no está al frente, o la
+/// pantalla se graba o se duplica. Mira la ventana (scenePhase), no solo la app: en el iPad, una ventana de Alma que quedó
+/// atrás sigue tapada aunque otra esté al frente. Una sola cuenta (EscaneoReglas.tapada) para todos los avisos.
 private struct EscaneoVigia: ViewModifier {
     @Binding var tapada: Bool
+    @Environment(\.scenePhase) private var fase
+
+    init(tapada: Binding<Bool>) { _tapada = tapada }
+
+    private func cuenta(_ f: ScenePhase) -> Bool {
+        EscaneoReglas.tapada(ventanaAlFrente: f == .active, appAlFrente: UIApplication.shared.applicationState == .active,
+                             ventanas: UIApplication.shared.connectedScenes.count, grabando: UIScreen.main.isCaptured)
+    }
+
     func body(content: Content) -> some View {
         content
+            .onAppear { tapada = cuenta(fase) }
+            .onChange(of: fase) { _, f in tapada = cuenta(f) }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in tapada = true }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in tapada = UIScreen.main.isCaptured }
-            .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in tapada = UIScreen.main.isCaptured || UIApplication.shared.applicationState != .active }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in tapada = cuenta(fase) }
+            .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in tapada = cuenta(fase) }
     }
 }
 
@@ -407,20 +421,23 @@ struct EscaneoAvatar: View {
         .onAppear { busca() }
         .modifier(EscaneoVigia(tapada: $tapada))
         .fullScreenCover(item: $entrada, onDismiss: { busca() }) { e in EscaneoVista(entrada: e) }
-        .confirmationDialog("¿Borrar este escaneo?", isPresented: $borrar, titleVisibility: .visible) {
+        .confirmationDialog(parte.map(EscaneoReglas.preguntaBorrar) ?? "¿Borrar este escaneo?", isPresented: $borrar, titleVisibility: .visible) {
             Button("Borrar", role: .destructive) { borra() }
             Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Se borra de este teléfono y no se puede recuperar.")
         }
     }
 
     /// Lo que hay guardado ahora: al entrar y al volver de la pantalla del escaneo.
     private func busca() { parte = EscaneoAvatar.guardada; roto = false; aviso = nil }
 
-    /// La misma regla de borrar de la pantalla del escaneo; nunca mientras otra ventana escanea.
+    /// Borra siempre lo guardado, y solo lo guardado: un escaneo que otra ventana tenga a medias se queda quieto. Lo que
+    /// haya quedado a medias sin nadie escaneando lo recoge la limpieza de siempre.
     private func borra() {
         guard let p = parte else { return }
-        guard !EscaneoModelo.despierta else { aviso = "Hay un escaneo abierto en otra ventana. Ciérralo y vuelve a borrar."; return }
-        let bien = EscaneoGuardado.borra(p)
+        let bien = EscaneoGuardado.borra(p, soloGuardado: true)
+        EscaneoModelo.limpiaRestos()
         busca()
         if !bien { aviso = EscaneoReglas.noSeBorro }
     }

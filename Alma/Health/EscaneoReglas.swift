@@ -64,6 +64,24 @@ enum EscaneoReglas {
     /// se repite sola estos segundos después de soltar un escaneo.
     static let repasos: [Double] = [3, 10]
     static let noSeBorro = "No se pudo borrar todo. Reinicia el teléfono y vuelve a borrarlo."
+
+    /// Qué carpetas se borran. Lo normal: lo guardado y lo que quedó a medias. Solo en curso: lo que quedó a medias (al salir
+    /// o al fallar un escaneo). Solo guardado: el modelo y nada más, sin tocar un escaneo que otra ventana tenga a medias.
+    static func carpetasQueBorra(_ p: EscaneoParte, soloEnCurso: Bool, soloGuardado: Bool) -> [String] {
+        if soloEnCurso { return [carpeta(p, enCurso: true)] }
+        if soloGuardado { return [carpeta(p, enCurso: false)] }
+        return [carpeta(p, enCurso: false), carpeta(p, enCurso: true)]
+    }
+    /// La pregunta antes de borrar dice qué se borra.
+    static func preguntaBorrar(_ p: EscaneoParte) -> String { p == .cara ? "¿Borrar el escaneo de tu cara?" : "¿Borrar el escaneo de tu cuerpo?" }
+
+    /// La tapa de privacidad, una sola cuenta para la pantalla del escaneo y el avatar de Health: el cuerpo se tapa si esta
+    /// ventana no está al frente, o si la pantalla se graba o se duplica. Con una sola ventana abierta, que la app esté al
+    /// frente es lo mismo que la ventana lo esté; con varias, cada ventana responde por la suya.
+    static func tapada(ventanaAlFrente: Bool, appAlFrente: Bool, ventanas: Int, grabando: Bool) -> Bool {
+        let alFrente = ventanaAlFrente || (appAlFrente && ventanas <= 1)
+        return !alFrente || grabando
+    }
 }
 
 /// Por dónde se entra a la pantalla del escaneo: desde el principio, o directo a repetir una parte (desde el avatar de Health).

@@ -22,6 +22,18 @@ vale(EscaneoParte.allCases.allSatisfy { $0.antes.count == 4 && $0.vueltas > 1 },
 vale(EscaneoReglas.repasos.count >= 2 && EscaneoReglas.repasos.allSatisfy { $0 >= 2 && $0 <= 30 } && EscaneoReglas.repasos == EscaneoReglas.repasos.sorted(), "la limpieza se repasa más de una vez, unos segundos después de salir")
 vale(EscaneoEntrada.inicio.parte == nil && EscaneoEntrada.repetir(.cara).parte == .cara, "repetir entra con la parte ya elegida; el inicio deja elegir")
 vale(Set([EscaneoEntrada.inicio.id, EscaneoEntrada.repetir(.cara).id, EscaneoEntrada.repetir(.cuerpo).id]).count == 3, "cada entrada es distinta")
+let R = EscaneoReglas.self
+vale(R.carpetasQueBorra(.cuerpo, soloEnCurso: false, soloGuardado: false) == [R.carpeta(.cuerpo, enCurso: false), R.carpeta(.cuerpo, enCurso: true)], "borrar desde la pantalla del escaneo se lleva lo guardado y lo que quedó a medias")
+vale(R.carpetasQueBorra(.cara, soloEnCurso: true, soloGuardado: false) == [R.carpeta(.cara, enCurso: true)], "al salir o fallar solo se borra lo que quedó a medias: el modelo guardado se queda")
+vale(EscaneoParte.allCases.allSatisfy { R.carpetasQueBorra($0, soloEnCurso: false, soloGuardado: true) == [R.carpeta($0, enCurso: false)] }, "borrar desde el cubo de Health borra el modelo guardado y no toca un escaneo a medias")
+vale(R.carpetasQueBorra(.cuerpo, soloEnCurso: true, soloGuardado: true) == [R.carpeta(.cuerpo, enCurso: true)], "si piden las dos cosas, gana lo más chico: nunca se borra el modelo de más")
+vale(R.preguntaBorrar(.cuerpo).contains("cuerpo") && R.preguntaBorrar(.cara).contains("cara") && !R.preguntaBorrar(.cara).contains("cuerpo"), "la pregunta de borrar dice qué parte se borra")
+vale(!R.tapada(ventanaAlFrente: true, appAlFrente: true, ventanas: 1, grabando: false), "con la ventana al frente y sin grabar, el cuerpo se ve")
+vale(R.tapada(ventanaAlFrente: true, appAlFrente: true, ventanas: 1, grabando: true) && R.tapada(ventanaAlFrente: true, appAlFrente: true, ventanas: 3, grabando: true), "si la pantalla se graba o se duplica, se tapa siempre")
+vale(R.tapada(ventanaAlFrente: false, appAlFrente: true, ventanas: 2, grabando: false), "en el iPad, la ventana que quedó atrás sigue tapada aunque Alma esté al frente en otra")
+vale(!R.tapada(ventanaAlFrente: true, appAlFrente: true, ventanas: 2, grabando: false), "con dos ventanas, la que está al frente se ve")
+vale(R.tapada(ventanaAlFrente: false, appAlFrente: false, ventanas: 1, grabando: false) && R.tapada(ventanaAlFrente: false, appAlFrente: false, ventanas: 2, grabando: false), "con Alma atrás, se tapa")
+vale(!R.tapada(ventanaAlFrente: false, appAlFrente: true, ventanas: 1, grabando: false), "con una sola ventana, Alma al frente es esa ventana al frente")
 
 // Tu avatar en Health
 func cerca(_ a: Double, _ b: Double, _ e: Double = 1e-9) -> Bool { abs(a - b) <= e }

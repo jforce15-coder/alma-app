@@ -3202,9 +3202,21 @@ jobs:
           # La limpieza se repite: al arrancar, cuando Alma vuelve al frente y unos segundos después de soltar un escaneo.
           [ "$(grep -c 'EscaneoModelo.limpiaRestos()' <<< "$LA")" -ge 2 ] && grep -q 'didBecomeActiveNotification)) { _ in EscaneoModelo.limpiaRestos() }' <<< "$LA" \
             || { echo "::error file=Alma/AlmaApp.swift::Las fotos a medias de un escaneo cortado se borran al arrancar y también cuando Alma vuelve al frente (didBecomeActiveNotification → EscaneoModelo.limpiaRestos())."; exit 1; }
-          for q in 'onDisappear \{ m.salir\(\) \}' 'if !v \{ Self.repasa\(\) \}' 'for s in EscaneoReglas.repasos' 'private struct EscaneoVigia' 'private struct Avatar3D' 'static func dismantleUIView\(_ v: SCNView, coordinator: Motor\) \{ coordinator.suelta\(\) \}' 'v.scene = nil' 'guard !EscaneoModelo.despierta else'; do
-            grep -qE "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: al cerrar la pantalla el escaneo se suelta, la limpieza se repasa unos segundos después, la tapa es una sola para el escaneo y el avatar, y el avatar suelta su escena al salir y no borra mientras otra ventana escanea."; exit 1; }
+          for q in 'onDisappear \{ m.salir\(\) \}' 'if !v \{ Self.repasa\(\) \}' 'for s in EscaneoReglas.repasos' 'private struct EscaneoVigia' 'private struct Avatar3D' 'static func dismantleUIView\(_ v: SCNView, coordinator: Motor\) \{ coordinator.suelta\(\) \}' 'v.scene = nil' 'EscaneoGuardado.borra\(p, soloGuardado: true\)'; do
+            grep -qE "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: al cerrar la pantalla el escaneo se suelta, la limpieza se repasa unos segundos después, la tapa es una sola para el escaneo y el avatar, y el avatar suelta su escena al salir y al borrar se lleva solo el modelo guardado (nunca el escaneo a medias de otra ventana)."; exit 1; }
           done
+          # La tapa va en las DOS vistas (la pantalla del escaneo y el avatar de Health), mira la ventana (scenePhase) y no
+          # solo la app, y sale de una sola cuenta (EscaneoReglas.tapada).
+          [ "$(grep -cF '.modifier(EscaneoVigia(tapada: $tapada))' <<< "$LV")" -ge 2 ] && [ "$(grep -cF 'if tapada {' <<< "$LV")" -ge 2 ] \
+            || { echo "::error file=$V::La tapa de privacidad va en las dos vistas: «.modifier(EscaneoVigia(tapada: \$tapada))» y «if tapada {» tienen que estar en la pantalla del escaneo y en el avatar de Health."; exit 1; }
+          for q in '@Environment(\.scenePhase) private var fase' '.onChange(of: fase) { _, f in tapada = cuenta(f) }' 'didBecomeActiveNotification)) { _ in tapada = cuenta(fase) }' 'capturedDidChangeNotification)) { _ in tapada = cuenta(fase) }' 'EscaneoReglas.tapada(ventanaAlFrente: f == .active'; do
+            grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: la tapa mira si ESTA ventana está al frente (scenePhase) y todos sus avisos usan la misma cuenta (EscaneoReglas.tapada), para no destapar una ventana que quedó atrás."; exit 1; }
+          done
+          # El avatar se ve en un solo lugar: la portada de Health.
+          if grep -rnwE 'EscaneoAvatar' Alma Clubs Moments --include='*.swift' | grep -vE "^($V|Alma/Health/SaludVista.swift):" | grep .; then
+            echo "::error::El avatar del escaneo (EscaneoAvatar) solo se usa en la portada de Health (Alma/Health/SaludVista.swift). Para mostrar el cuerpo en otro lado hace falta una decisión y revisar la privacidad."; exit 1
+          fi
+          grep -q 'EscaneoAvatar()' Alma/Health/SaludVista.swift || { echo "::error file=Alma/Health/SaludVista.swift::La portada de Health muestra el avatar con EscaneoAvatar()."; exit 1; }
           # Dentro de acepta: las fotos (y los puntos) se borran antes de que el modelo nuevo quede en su lugar.
           ACEPTA=$(awk '/static func acepta\(/{d=1} d{print} d&&/^    [}]/{exit}' <<< "$LV")
           awk '/for n in \["Fotos", "Puntos"\]/{f=NR} /try f\.removeItem\(at: u\)/{if(f)b=NR} /replaceItemAt|moveItem/{if(!b)m=1} END{exit (f&&b&&!m)?0:1}' <<< "$ACEPTA" \
