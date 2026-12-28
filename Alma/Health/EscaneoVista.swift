@@ -370,7 +370,7 @@ private struct EscaneoVigia: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onAppear { tapada = cuenta(fase) }
-            .onChange(of: fase) { _, f in tapada = cuenta(f) }
+            .onChange(of: fase) { _, f in tapada = f != .active || cuenta(f) }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in tapada = true }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in tapada = cuenta(fase) }
             .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in tapada = cuenta(fase) }

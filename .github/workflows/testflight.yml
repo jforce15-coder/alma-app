@@ -3209,7 +3209,7 @@ jobs:
           # solo la app, y sale de una sola cuenta (EscaneoReglas.tapada).
           [ "$(grep -cF '.modifier(EscaneoVigia(tapada: $tapada))' <<< "$LV")" -ge 2 ] && [ "$(grep -cF 'if tapada {' <<< "$LV")" -ge 2 ] \
             || { echo "::error file=$V::La tapa de privacidad va en las dos vistas: «.modifier(EscaneoVigia(tapada: \$tapada))» y «if tapada {» tienen que estar en la pantalla del escaneo y en el avatar de Health."; exit 1; }
-          for q in '@Environment(\.scenePhase) private var fase' '.onChange(of: fase) { _, f in tapada = cuenta(f) }' 'didBecomeActiveNotification)) { _ in tapada = cuenta(fase) }' 'capturedDidChangeNotification)) { _ in tapada = cuenta(fase) }' 'EscaneoReglas.tapada(ventanaAlFrente: f == .active'; do
+          for q in '@Environment(\.scenePhase) private var fase' '.onChange(of: fase) { _, f in tapada = f != .active || cuenta(f) }' 'didBecomeActiveNotification)) { _ in tapada = cuenta(fase) }' 'capturedDidChangeNotification)) { _ in tapada = cuenta(fase) }' 'EscaneoReglas.tapada(ventanaAlFrente: f == .active'; do
             grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: la tapa mira si ESTA ventana está al frente (scenePhase) y todos sus avisos usan la misma cuenta (EscaneoReglas.tapada), para no destapar una ventana que quedó atrás."; exit 1; }
           done
           # El avatar se ve en un solo lugar: la portada de Health.
