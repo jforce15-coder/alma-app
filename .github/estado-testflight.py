@@ -110,5 +110,19 @@ def main():
         print(f"\n{len(malas)} build(s) rechazadas por Apple: " + ", ".join(f["build"] for f in malas))
 
 
+CONOCIDAS = {"com.spacioam.alma", "com.spacioam.jamstudio", "com.spacioam.navegador", "com.spacioam.findbyalma", "com.spacioam.moments"}
+
+
+def apps():
+    """Qué apps ya existen en App Store Connect. El registro es público: el nombre no se imprime, solo su largo."""
+    for a in pedir("/apps", {"limit": "50", "fields[apps]": "name,bundleId"}).get("data", []):
+        x = a["attributes"]
+        b = x.get("bundleId") or ""
+        print(f"app {b if b in CONOCIDAS else 'con otro identificador'} · nombre de {len(x.get('name') or '')} letras")
+
+
 if __name__ == "__main__":
+    if "--apps" in sys.argv:
+        apps()
+        sys.exit(0)
     main()
