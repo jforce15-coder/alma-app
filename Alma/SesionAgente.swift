@@ -643,7 +643,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     }
 
     /// `sello`: con el sí de Juan, el de la pregunta que contestó (la página comprueba que siga siendo eso); nil, sin sí.
-    private func tocar(_ numero: String, sello: String?, paso: String, cerrados: [String] = [], _ fin: @escaping ([String: Any]) -> Void) {
+    private func tocar(_ numero: String, sello: String?, paso: String, cerrados: [String] = [], vueltas: Int = 0, _ fin: @escaping ([String: Any]) -> Void) {
         var args: [String: Any] = ["id": numero, "confirmado": sello != nil]
         if let sello { args["sello"] = sello }
         js("tocar", args) { [weak self] r in
@@ -651,7 +651,14 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             // Un aviso tapaba y se saltó solo (AvisosReglas): se espera a que se vaya y se vuelve a tocar, sin despertar a Juan.
             if let c = r["aviso_cerrado"] as? String, cerrados.count < AvisosReglas.reintentosMax {
                 DispatchQueue.main.asyncAfter(deadline: .now() + AvisosReglas.esperaS) {
-                    self.tocar(numero, sello: sello, paso: paso, cerrados: cerrados + [c], fin)
+                    self.tocar(numero, sello: sello, paso: paso, cerrados: cerrados + [c], vueltas: vueltas, fin)
+                }
+                return
+            }
+            // Tapado sin aviso que cerrar: la página puede estar acomodándose (un menú que se abre). Una vez más, en el mismo paso.
+            if SesionesReglas.otraVezTapado(r, vueltas: vueltas, conSi: sello != nil) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + SesionesReglas.tapadoEsperaS) {
+                    self.tocar(numero, sello: sello, paso: paso, cerrados: cerrados, vueltas: vueltas + 1, fin)
                 }
                 return
             }

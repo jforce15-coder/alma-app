@@ -157,6 +157,18 @@ enum SesionesReglas {
         return suma % 10 == 0
     }
 
+    // MARK: - El toque tapado, otra vez (Mejora de navegación, 28-dic-2026)
+
+    /// 16 de 17 errores del día fueron un toque tapado en App Store Connect (su menú todavía se acomodaba). Un toque tapado se
+    /// vuelve a intentar UNA vez en el mismo paso, tras `tapadoEsperaS` (la página termina de moverse y se vuelve a centrar): no
+    /// cuenta como otro paso ni como reintento. Nunca con un aviso que ya se cerró solo (eso lo lleva AvisosReglas), con un sí
+    /// de Juan de por medio (ese sí es para un toque) ni con algo que pide permiso.
+    static let tapadoEsperaS: TimeInterval = 0.4
+    static let tapadoOtraVezMax = 1
+    static func otraVezTapado(_ r: [String: Any], vueltas: Int, conSi: Bool) -> Bool {
+        (r["tapado"] as? Bool) == true && r["aviso_cerrado"] == nil && r["necesita_permiso"] == nil && !conSi && vueltas < tapadoOtraVezMax
+    }
+
     // MARK: - Releer en el mismo paso
 
     /// Un «no» que se arregla leyendo otra vez (Mejora de navegación, 13-dic-2026): el número cambió o el texto no salió. La pestaña

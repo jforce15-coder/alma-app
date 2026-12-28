@@ -272,5 +272,14 @@ do {
     revisa(S.topePaso("abrir", riesgoSalida: true) < S.entregaHub, "y contesta antes de que el Hub lo vuelva a entregar (90 s)")
 }
 
+// Mejora de navegación, 28-dic-2026: el toque tapado se intenta otra vez una sola vez, en el mismo paso
+do {
+    let t: [String: Any] = ["ok": false, "tapado": true, "tapado_por": "botón · New App"]
+    revisa(S.otraVezTapado(t, vueltas: 0, conSi: false) && !S.otraVezTapado(t, vueltas: 1, conSi: false), "un toque tapado se intenta otra vez una sola vez")
+    revisa(!S.otraVezTapado(t, vueltas: 0, conSi: true), "con un sí de Juan no: ese sí es para un toque")
+    revisa(!S.otraVezTapado(["tapado": true, "aviso_cerrado": "Skip"], vueltas: 0, conSi: false) && !S.otraVezTapado(["ok": true], vueltas: 0, conSi: false) && !S.otraVezTapado(["tapado": true, "necesita_permiso": true], vueltas: 0, conSi: false), "ni con un aviso ya cerrado, ni si salió bien, ni si pide permiso")
+    revisa(S.tapadoEsperaS == 0.4 && S.tapadoEsperaS < S.topePaso("tocar"), "espera 0,4 s, dentro del tope del toque")
+}
+
 print(fallos == 0 ? "OK: Sesiones de los 4" : "FALLARON \(fallos)")
 exit(fallos == 0 ? 0 : 1)
