@@ -3186,14 +3186,20 @@ jobs:
       - name: Probar el escaneo
         if: env.SUBIR != 'true'
         run: |
-          V=Alma/Health/EscaneoVista.swift
-          if grep -nE 'URLSession|URLRequest|https?://|WKWebView|Puente|NWConnection|UIPasteboard|UIActivityViewController|ShareLink|PHPhotoLibrary|print\(|NSLog|Logger' "$V" Alma/Health/EscaneoReglas.swift | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep .; then
-            echo "::error file=$V::El escaneo del cuerpo se queda en el teléfono: esta pantalla no usa la red, el puente, Fotos, el portapapeles, compartir ni registros."; exit 1
+          V=Alma/Health/EscaneoVista.swift; R=Alma/Health/EscaneoReglas.swift
+          limpio() { sed -E 's#(^|[[:space:]])//.*$##' "$1"; }
+          LV=$(limpio "$V"); LR=$(limpio "$R"); LA=$(limpio Alma/AlmaApp.swift)
+          if printf '%s\n%s\n' "$LV" "$LR" | grep -nE 'URLSession|URLRequest|https?:|WK[A-Z]|Puente|NWConnection|Pasteboard|UIActivity|ShareLink|PHPhoto|PHAsset|SavedPhotos|[^.[:alnum:]]print\(|debugPrint|dump\(|NSLog|os_log|Logger|fileExporter|draggable|onDrag|Transferable|UIDocument|temporaryDirectory|cachesDirectory|documentDirectory|copyItem|Data\(contentsOf|UserDefaults' | grep .; then
+            echo "::error file=$V::El escaneo del cuerpo se queda en el teléfono: esta pantalla no usa la red, el puente, Fotos, el portapapeles, compartir, copiar a otra carpeta ni registros."; exit 1
           fi
-          grep -q 'FileProtectionType.completeUnlessOpen' "$V" && grep -q 'isExcludedFromBackup = true' "$V" \
-            || { echo "::error file=$V::El escaneo se guarda cifrado con el bloqueo del iPhone y fuera de la copia de iCloud."; exit 1; }
-          if grep -rnE 'EscaneoGuardado|Modelo3D\(' Alma Clubs Moments --include='*.swift' | grep -v "^$V:" | grep .; then
-            echo "::error::Solo la pantalla del escaneo lee lo guardado (EscaneoGuardado). Para usarlo en otro lado hace falta una decisión y revisar la privacidad."; exit 1
+          I=$(cat "$V" "$R" | grep -E '^import ' | sort -u | tr '\n' ' ')
+          [ "$I" = "import AVFoundation import Foundation import RealityKit import SceneKit import SwiftUI " ] || { echo "::error file=$V::El escaneo solo importa lo que ya usa ($I)."; exit 1; }
+          for q in 'private enum EscaneoGuardado' 'private struct Modelo3D' 'FileProtectionType.completeUnlessOpen' 'FileProtectionType.complete]' 'as\? FileProtectionType == .complete' 'isExcludedFromBackup = true' 'onAppear \{ EscaneoModelo.limpiaRestos\(\)' 'willResignActiveNotification\)\) \{ _ in tapada = true' 'capturedDidChangeNotification' 'if tapada \{'; do
+            grep -qE "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: el escaneo va cifrado, fuera de iCloud, privado a su archivo, con tapa al salir y sin fotos a medias."; exit 1; }
+          done
+          grep -q 'EscaneoModelo.limpiaRestos()' <<< "$LA" || { echo "::error file=Alma/AlmaApp.swift::Al arrancar se borran las fotos a medias de un escaneo cortado."; exit 1; }
+          if grep -rnE '"Escaneo|modelo\.usdz|EscaneoReglas\.(archivo|carpeta)' Alma Clubs Moments --include='*.swift' | grep -vE "^($V|$R):" | grep .; then
+            echo "::error::Solo la pantalla del escaneo toca su carpeta. Para usarlo en otro lado hace falta una decisión y revisar la privacidad."; exit 1
           fi
           xcrun swiftc Alma/Health/EscaneoReglas.swift Pruebas/Escaneo/main.swift -o /tmp/escaneo && /tmp/escaneo
 

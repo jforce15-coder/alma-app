@@ -6,8 +6,9 @@ import RealityKit
 #endif
 
 /// Dónde vive un escaneo: solo en este teléfono, cifrado con el bloqueo del iPhone y fuera de la copia de iCloud.
-/// Nada de esta pantalla usa la red ni el Hub: lo cuida «Probar el escaneo» (testflight.yml).
-enum EscaneoGuardado {
+/// Nada de esta pantalla usa la red ni el Hub: lo cuida «Probar el escaneo» (testflight.yml). Es privado a este archivo a
+/// propósito: el compilador no deja que otra parte de la app lea el cuerpo de nadie.
+private enum EscaneoGuardado {
     static var raiz: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Escaneo", isDirectory: true) }
     static func carpeta(_ p: EscaneoParte, enCurso: Bool = false) -> URL { raiz.appendingPathComponent(EscaneoReglas.carpeta(p, enCurso: enCurso), isDirectory: true) }
     static func modelo(_ p: EscaneoParte) -> URL? {
@@ -24,13 +25,24 @@ enum EscaneoGuardado {
         for n in ["Fotos", "Puntos"] { try f.createDirectory(at: u.appendingPathComponent(n, isDirectory: true), withIntermediateDirectories: true, attributes: cifrado) }
         return u
     }
-    /// El nuevo reemplaza al anterior solo cuando ya está armado.
+    /// El nuevo reemplaza al anterior solo cuando ya está armado. Las fotos se borran ahí mismo: ya no hacen falta.
     static func acepta(_ p: EscaneoParte) throws {
-        let f = FileManager.default, nuevo = carpeta(p, enCurso: true), final = carpeta(p)
-        try? f.removeItem(at: nuevo.appendingPathComponent("Puntos"))
+        let f = FileManager.default, nuevo = carpeta(p, enCurso: true), final = carpeta(p), m = nuevo.appendingPathComponent(EscaneoReglas.archivo)
+        for n in ["Fotos", "Puntos"] {
+            let u = nuevo.appendingPathComponent(n, isDirectory: true)
+            if f.fileExists(atPath: u.path) { try f.removeItem(at: u) }
+        }
+        // Se pone y se lee de vuelta: si el modelo no queda cifrado, no se guarda.
+        try f.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: m.path)
+        guard try f.attributesOfItem(atPath: m.path)[.protectionKey] as? FileProtectionType == .complete else { throw CocoaError(.fileWriteNoPermission) }
         if f.fileExists(atPath: final.path) { _ = try f.replaceItemAt(final, withItemAt: nuevo) } else { try f.moveItem(at: nuevo, to: final) }
     }
-    static func borra(_ p: EscaneoParte, enCurso: Bool = false) { try? FileManager.default.removeItem(at: carpeta(p, enCurso: enCurso)) }
+    /// Borra lo guardado y lo que haya quedado a medias, y dice si de verdad ya no está.
+    @discardableResult static func borra(_ p: EscaneoParte, soloEnCurso: Bool = false) -> Bool {
+        let f = FileManager.default, us = soloEnCurso ? [carpeta(p, enCurso: true)] : [carpeta(p), carpeta(p, enCurso: true)]
+        us.forEach { try? f.removeItem(at: $0) }
+        return !us.contains { f.fileExists(atPath: $0.path) }
+    }
     static var libre: Int64? { (try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage }
 }
 
@@ -43,18 +55,27 @@ enum EscaneoGuardado {
     @Published var avisos: Set<EscaneoAviso> = []
     private var tareas: [Task<Void, Never>] = []
 
+    /// Fotos a medias de un escaneo que se cortó (la app se cerró a la fuerza). Corre al arrancar Alma y al abrir esta pantalla,
+    /// nunca mientras otra ventana escanea.
+    static func limpiaRestos() {
+        guard !despierta else { return }
+        EscaneoParte.allCases.forEach { EscaneoGuardado.borra($0, soloEnCurso: true) }
+    }
+    func borrar() { paso = EscaneoGuardado.borra(parte) ? .inicio : .falla("No se pudo borrar todo. Reinicia el teléfono y vuelve a borrarlo.") }
+
     func elegir(_ p: EscaneoParte) { parte = p; paso = EscaneoGuardado.modelo(p) == nil ? .preparar : .listo }
     /// Mientras escanea o arma, la pantalla no se apaga. Al soltarla queda como estaba (una llamada o la guía pueden pedirla).
     static private(set) var despierta = false
-    private var antes = false
+    private var antes = false, mia = false
     private func despierto(_ v: Bool) {
-        guard v != Self.despierta else { return }
+        guard v != mia else { return }
+        mia = v
         if v { antes = UIApplication.shared.isIdleTimerDisabled }
         Self.despierta = v
         UIApplication.shared.isIdleTimerDisabled = v || antes
     }
     private func suelta() { tareas.forEach { $0.cancel() }; tareas = [] }
-    private func falla(_ t: String) { suelta(); despierto(false); EscaneoGuardado.borra(parte, enCurso: true); paso = .falla(t) }
+    private func falla(_ t: String) { suelta(); if mia { EscaneoGuardado.borra(parte, soloEnCurso: true) }; despierto(false); paso = .falla(t) }
 
 #if targetEnvironment(simulator)
     static var conLidar: Bool { false }
@@ -67,9 +88,12 @@ enum EscaneoGuardado {
     private var armado: PhotogrammetrySession?
 
     func empezar() {
+        guard !Self.despierta else { paso = .falla("Ya hay un escaneo abierto en otra ventana."); return }
+        despierto(true)
         Task {
             var permiso = AVCaptureDevice.authorizationStatus(for: .video)
             if permiso == .notDetermined { permiso = await AVCaptureDevice.requestAccess(for: .video) ? .authorized : .denied }
+            guard mia else { return }   // cerró la pantalla mientras iOS preguntaba
             if let f = EscaneoReglas.freno(conLidar: Self.conLidar, camaraNegada: permiso != .authorized, libre: EscaneoGuardado.libre) { return falla(f) }
             do {
                 let u = try EscaneoGuardado.nueva(parte), s = ObjectCaptureSession()
@@ -77,7 +101,7 @@ enum EscaneoGuardado {
                 c.checkpointDirectory = u.appendingPathComponent("Puntos", isDirectory: true)
                 fotos = 0; vueltas = 0; avisos = []; estado = .initializing
                 s.start(imagesDirectory: u.appendingPathComponent("Fotos", isDirectory: true), configuration: c)
-                sesion = s; paso = .camara; despierto(true); escucha(s)
+                sesion = s; paso = .camara; escucha(s)
             } catch { falla("No se pudo preparar el escaneo. Prueba otra vez.") }
         }
     }
@@ -160,8 +184,9 @@ enum EscaneoGuardado {
     }
 
     func salir() {
-        suelta(); sesion?.cancel(); sesion = nil; armado?.cancel(); armado = nil; despierto(false)
-        EscaneoGuardado.borra(parte, enCurso: true)
+        suelta(); sesion?.cancel(); sesion = nil; armado?.cancel(); armado = nil
+        if mia { EscaneoGuardado.borra(parte, soloEnCurso: true) }
+        despierto(false)
     }
 #endif
 }
@@ -171,6 +196,7 @@ struct EscaneoVista: View {
     @StateObject private var m = EscaneoModelo()
     @Environment(\.dismiss) private var cerrar
     @State private var borrar = false
+    @State private var tapada = UIScreen.main.isCaptured
 
     var body: some View {
         ZStack {
@@ -192,11 +218,23 @@ struct EscaneoVista: View {
                 }
                 Spacer()
             }.padding(18)
+            // La tapa va encima de todo y no quita la cámara: así el cuerpo no queda en la vista previa de apps ni en una grabación.
+            if tapada {
+                VStack(spacing: 22) {
+                    RocaAlma(diametro: RocaTokens.Tam.salud)
+                    Text("Tu escaneo se oculta si sales de Alma o se graba la pantalla.").font(Tipo.sans(16)).multilineTextAlignment(.center)
+                }.padding(32).frame(maxWidth: .infinity, maxHeight: .infinity).background(Tinta.papel.ignoresSafeArea())
+            }
         }
+        .onAppear { EscaneoModelo.limpiaRestos() }
+        .onDisappear { m.salir() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in tapada = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in tapada = UIScreen.main.isCaptured }
+        .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in tapada = UIScreen.main.isCaptured || UIApplication.shared.applicationState != .active }
         .foregroundStyle(Tinta.tinta)
         .preferredColorScheme(.light)
-        .confirmationDialog("¿Borrar este escaneo y sus fotos?", isPresented: $borrar, titleVisibility: .visible) {
-            Button("Borrar", role: .destructive) { EscaneoGuardado.borra(m.parte); m.paso = .inicio }
+        .confirmationDialog("¿Borrar este escaneo?", isPresented: $borrar, titleVisibility: .visible) {
+            Button("Borrar", role: .destructive) { m.borrar() }
             Button("Cancelar", role: .cancel) {}
         }
     }
@@ -209,7 +247,7 @@ struct EscaneoVista: View {
     private var inicio: some View {
         hoja {
             Text("Tu cuerpo\nen 3D").font(Tipo.serif(48))
-            Text("Escanéate para que tu avatar se parezca más a ti. Se queda solo en este teléfono, y lo borras cuando quieras.").font(Tipo.sans(16))
+            Text("Escanéate para que tu avatar se parezca más a ti. Se queda solo en este teléfono. Al armarlo, las fotos se borran.").font(Tipo.sans(16))
             ForEach(EscaneoParte.allCases) { p in
                 Fila(p.nombre, EscaneoGuardado.modelo(p) == nil ? "Toca para empezar" : "Listo. Toca para verlo") { Image(systemName: "chevron.right").foregroundStyle(Tinta.suave) }
                     .boton { m.elegir(p) }
@@ -294,7 +332,7 @@ struct EscaneoVista: View {
 }
 
 /// El modelo guardado, para girarlo y acercarlo con los dedos.
-struct Modelo3D: UIViewRepresentable {
+private struct Modelo3D: UIViewRepresentable {
     let archivo: URL
     func makeUIView(context: Context) -> SCNView {
         let v = SCNView()
