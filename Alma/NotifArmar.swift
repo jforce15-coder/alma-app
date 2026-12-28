@@ -21,7 +21,7 @@ extension Notificaciones {
 
     func publicar(_ n: UNMutableNotificationContent, id: String, plan p: PlanNotif, tipo: TipoNotif, trigger: UNNotificationTrigger? = nil,
                   listo: ((Error?) -> Void)? = nil) {
-        n.threadIdentifier = p.hilo
+        n.threadIdentifier = NotifPush.hilo(p, orbita: n.userInfo["orbita"] as? String ?? "")
         n.sound = p.sonido ? .default : nil
         n.interruptionLevel = p.nivel == .pasiva ? .passive : (p.nivel == .urgente ? .timeSensitive : .active)
         n.userInfo["tipo"] = tipo.rawValue
