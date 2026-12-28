@@ -106,7 +106,7 @@ final class CerebroLocal: ObservableObject {
     /// Quién más pide la pantalla despierta ahora mismo. Si otra parte empieza a pedirla, se suma aquí (hay un check).
     private static var otraParteDespierta: Bool {
         Conferencia.shared.activa || GuiaCamino.shared.activa || SesionesAgentes.shared.desperte || VentanaTarjeta.shared.ventana?.isHidden == false
-            || Macro.shared.estado == .corriendo || Macro.shared.estado == .teToca
+            || Macro.shared.estado == .corriendo || Macro.shared.estado == .teToca || Aprender.shared.despierta
     }
 
     /// El lector de batería se prende solo para esta lectura y vuelve en el acto: nunca le cambia nada al Modo calle.
