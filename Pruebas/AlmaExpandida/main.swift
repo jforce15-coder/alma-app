@@ -87,6 +87,15 @@ s.pon(0.2); s.ve(a: 0, RocaTokens.Expandida.rebota); var hondo = 0.0
 for _ in 0..<120 { s.paso(1.0 / 60); hondo = min(hondo, s.x) }
 revisa(hondo < -0.005 && hondo > -0.06 && s.quieto, "al volver rebota un poquito y para")
 
+// MARK: - En la llamada se queda llena (los casos de .github/alma-expandida.js del Hub)
+revisa(R.Motivo.allCases.filter { R.sale($0, llamada: true) } == [.persona, .ver], "con la llamada viva solo la sacan la persona o pedir ver más")
+revisa(R.sale(.fin, llamada: false) && !R.sale(.llega, llamada: false) && R.margen >= 2 && R.margen <= 5, "el fin la cierra, pasado el margen; lo que llega solo, nunca")
+for (casos, que) in [(["Muéstrame más información", "enséñamelo", "ver más", "dame más detalles", "Ponlo en la pantalla", "¿Puedo verla?", "muéstrame la tarjeta"], R.Pide.ya),
+                     (["Enséñame las fotos del apartamento", "Alma, muéstrame las llegadas de hoy", "quiero ver los correos", "No, muéstrame otra"], .algo),
+                     (["A ver, dime cómo va el día", "quiero ver si llueve", "quiero ver a mi mamá", "no me muestres nada", "no quiero ver eso", "la muestra de voz", "hola", ""], .no)] {
+    for t in casos { revisa(R.pideVer(t) == que, "pide ver (\(que)): " + t) }
+}
+
 // MARK: - El Cuadrito
 revisa(R.cuadro(clase: .mensaje, grande: "un texto privado", chico: "Ana", calle: true)?.grande == "Te escribió Ana", "en la calle, de un mensaje solo se ve de quién es")
 revisa(R.cuadro(clase: .dato, grande: "  ", calle: false) == nil, "vacío no sale")
