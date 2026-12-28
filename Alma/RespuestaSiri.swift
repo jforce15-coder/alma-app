@@ -49,6 +49,8 @@ final class AlmaDelegado: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let c = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
         if connectingSceneSession.role == .windowApplication { c.delegateClass = EscenaAlma.self }
+        // La segunda pantalla de Aprender antes de iOS 27 (Aprender.swift): sin la clase abierta, iOS sigue duplicando la pantalla.
+        if connectingSceneSession.role == .windowExternalDisplayNonInteractive { c.delegateClass = EscenaPared.self }
         return c
     }
 

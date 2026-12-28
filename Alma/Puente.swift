@@ -298,6 +298,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
                 UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.8)   // el golpecito lo da la app al recibirlo
             }
             NotificationCenter.default.post(name: .abrirCamara, object: morph)
+        case AprenderReglas.accion:   // Aprender piano (Hub js/aprender.js, Decisión 229): { que: "hola" | "adios" | "midi" | "despierta" | "pared" }
+            if m.frameInfo.isMainFrame { Aprender.shared.recibir(d, de: m.webView) }
         case "clubs":   // menú de Alma → «Clubs» (Hub Decisión 067): el módulo Clubs a pantalla completa (Alma/ClubsEnAlma.swift)
             NotificationCenter.default.post(name: .abrirClubs, object: nil)
         case "entretenimiento":   // menú de Alma → «Entretenimiento» (Hub js/alma-tablero.js): un cuadro del bento (EntretenimientoReglas)
