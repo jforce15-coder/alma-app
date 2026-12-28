@@ -117,6 +117,11 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             guard let e = n.object as? [String: Any] else { return }
             self?.responder(TemporizadorReglas.funcionPagina, [e], seguro: true)
         }
+        // El giro que Alma acaba de decir, para el Cuadrito de Alma expandida en el inicio (AlmaExpandida.swift; Hub Decisión 227).
+        NotificationCenter.default.addObserver(forName: AlmaExpandida.paraPagina, object: nil, queue: .main) { [weak self] n in
+            guard let e = n.object as? [String: Any] else { return }
+            self?.responder(AlmaExpandidaReglas.funcionCuadrito, [e], seguro: true)
+        }
         _ = Temporizadores.shared   // despierta: revisa los que terminaron y retoma el reloj
         // La isla con señal y batería (Hub Decisión 157): lo que cambia se manda a la página a la vista (AlmaIsla.aparato).
         NotificationCenter.default.addObserver(forName: IslaAparato.cambio, object: nil, queue: .main) { [weak self] n in
@@ -208,6 +213,9 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             default: break
             }
             responder(TransporteReglas.funcionPagina, [t.estado], seguro: true)
+        case AlmaExpandidaReglas.accionPuente:   // Alma expandida en el inicio (Hub js/alma-expandida.js): el toquecito, la pantalla despierta y el brillo
+            guard m.frameInfo.isMainFrame else { return }
+            AlmaExpandida.shared.pagina(d)
         case "contexto":   // Alma guía en el inicio (Hub js/alma-guia.js): el Contexto del momento, calculado aquí y solo para la página
             guard m.frameInfo.isMainFrame else { return }
             let c = ContextoMomento.shared

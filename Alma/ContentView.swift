@@ -76,6 +76,8 @@ struct ContentView: View {
     /// «Mostrar en el chat»: lo que Alma puso en pantalla en la llamada (mostrar_en_chat). Con esto el chat se abrió desde la
     /// voz: la llamada sigue mientras lo ves y, al cerrarlo, cuelga y la app vuelve al inicio.
     @State private var chatDeVoz: VozNativa.Mostrado?
+    /// El chat se abrió lanzando a Alma hacia abajo: al cerrarlo se vuelve a la llamada, que nunca se cortó.
+    @State private var volverALlamada = false
     /// La conversación del modo anillo sigue en pantalla al abrir la app (y se puede terminar aquí).
     private var llamada: Binding<Bool> {
         // En el inicio la conversación vive en la roca de la página (sa-nav), no en esta pantalla.
@@ -148,6 +150,8 @@ struct ContentView: View {
                 llamadaOculta = true
                 nav.cargarEnAlma(u)
             }
+            // Alma lanzada hacia abajo en la llamada (AlmaExpandida.swift; Hub Decisión 227): el chat escrito, y la llamada sigue.
+            .onReceive(NotificationCenter.default.publisher(for: AlmaExpandida.escribir)) { _ in escribirEnLlamada() }
             // Alma cerrada por la Llave del anillo (LlaveAnillo.swift): una ventana encima de todo, oculta si la llave está apagada.
             .onAppear { Portal.shared.instalar(); LlaveAnillo.shared.instalar() }
             .sheet(isPresented: $almaAbierta, onDismiss: chatCerrado) { chatConLlamada }
@@ -490,6 +494,13 @@ struct ContentView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + (tapada ? 0.5 : 0.05)) { almaAbierta = true }
     }
 
+    /// El chat escrito durante la llamada. No es «chatDeVoz»: al cerrarlo la llamada no cuelga, vuelve a su pantalla.
+    private func escribirEnLlamada() {
+        guard !almaAbierta else { return }
+        llamadaOculta = true; captura = nil; volverALlamada = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { almaAbierta = true }
+    }
+
     /// Tocaron una notificación (Juan, 27-nov-2026: «directamente a la conversación o al ítem que se está notificando para
     /// tomar acción»): la conversación del huésped en el Hub, la tarjeta abierta en Pendientes, el chat del pedido (SANav.chat
     /// con orbita, Hub #583) o su renglón en Notificaciones. La pantalla de la llamada se baja para que se vea.
@@ -502,6 +513,7 @@ struct ContentView: View {
 
     /// Se cerró el chat. Si lo abrió la voz, la llamada cuelga y la app queda en el inicio (escuchando como siempre).
     private func chatCerrado() {
+        if volverALlamada { volverALlamada = false; llamadaOculta = false; return }
         guard chatDeVoz != nil else { return }
         chatDeVoz = nil
         voz.colgar()
