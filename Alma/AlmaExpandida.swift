@@ -4,6 +4,8 @@ import UIKit
 /// ALMA EXPANDIDA en la llamada de la app (Juan, 28-dic-2026; Decisión 227 del Hub): la roca de LlamadaVista crece hasta llenar
 /// la pantalla y quedan solo sus ojos. No hay otra piedra: LlamadaVista le pide aquí su tamaño y su lugar (la misma RocaAlma).
 ///   · Entra con Expandir o abriendo dos dedos sobre Alma; sale con Volver, juntando los dedos o al terminar la llamada.
+///   · En la llamada se queda llena (Juan, 28-dic-2026): lo que llega solo sale en el Cuadrito con el botón Ver; si la persona
+///     pidió ver más, sale. Quién la puede sacar lo decide solo AlmaExpandidaReglas.sale.
 ///   · Lanzarla hacia abajo con un dedo (chica o llena) abre el chat escrito y la llamada sigue. Ningún gesto cuelga.
 ///   · Un toque suelto en la pantalla llena no cuelga: enseña Escribir y Terminar unos segundos.
 ///   · No toca la llamada ni el audio: solo cambia lo que se ve. Los números, en RocaTokens.Expandida; las reglas, en
@@ -16,6 +18,14 @@ final class AlmaExpandida: NSObject, ObservableObject {
     static let paraPagina = Notification.Name("alma.expandida.cuadrito")
     /// Alma lanzada hacia abajo: abrir el chat escrito sin tocar la llamada (ContentView).
     static let escribir = Notification.Name("alma.lanzar.escribir")
+    /// Tocaron Ver en la página del inicio (Hub js/alma-expandida.js): abrir lo que quedó esperando (llega).
+    private var alVer: (() -> Void)?
+    /// El botón Ver, al lado de Volver, mientras hay algo que llegó sin pedirlo.
+    @Published private(set) var conVer = false
+    private var finVer: DispatchWorkItem?
+    /// La pantalla de la llamada se fue estando llena sin que la persona la cerrara (el chat escrito, un corte): al volver, sigue llena.
+    private var sigueLlena = false
+    private var finLlamada: DispatchWorkItem?
 
     /// Prendida: desde que empieza a crecer hasta que vuelve del todo a su tamaño.
     @Published private(set) var on = false
@@ -68,6 +78,7 @@ final class AlmaExpandida: NSObject, ObservableObject {
         case "golpe": Self.golpe()
         case "abre": despierta("pagina", true)
         case "cierra": despierta("pagina", false)
+        case "ver": abrirVer()
         case "brillo": UserDefaults.standard.set((d["brillo"] as? String) == "viva" ? "viva" : "suave", forKey: R.llaveBrillo)
         default: break
         }
@@ -86,16 +97,46 @@ final class AlmaExpandida: NSObject, ObservableObject {
         on = true; rq.pon(0); rc.pon(0); rx.pon(0); ry.pon(0); q = 0; con = 0; paseo = .zero; velo = 1
     }
     func abrir() { empezar(); guard !quiere else { return }; poner(true); va(1, T.abre) }
-    func cerrar() { guard on, quiere else { return }; gesto = nil; poner(false); va(0, T.cierraResorte) }
+    /// El único camino para salir sin los dedos: el motivo lo aprueba AlmaExpandidaReglas.sale.
+    func cerrar(_ m: R.Motivo = .persona) { guard on, quiere, R.sale(m, llamada: true) else { return }; gesto = nil; poner(false); va(0, T.cierraResorte) }
     /// Al irse la pantalla de la llamada: todo a su lugar, sin animar.
     func fuera() {
-        gesto = nil; lanza = nil; if quiere { poner(false) }
+        gesto = nil; lanza = nil; if quiere { sigueLlena = true; poner(false) }   // con Volver o los dedos ya no la quiere: esta vez no fue la persona
         parar(); rq.pon(0); rl.pon(0); q = 0; con = 0; paseo = .zero; lanzada = 0; armada = false; velo = 1; on = false
+    }
+    /// La pantalla de la llamada volvió: si se había ido llena, sigue llena.
+    func aparece() { guard sigueLlena else { return }; sigueLlena = false; abrir() }
+    /// La llamada empezó, siguió o terminó (ContentView). Al terminar se espera el margen por si se cortó y vuelve; pasado, la
+    /// próxima llamada empieza en su tamaño de siempre.
+    func llamada(viva: Bool) {
+        finLlamada?.cancel(); finLlamada = nil; guard !viva else { return }
+        let f = DispatchWorkItem { [weak self] in if R.sale(.fin, llamada: false) { self?.sigueLlena = false } }
+        finLlamada = f; DispatchQueue.main.asyncAfter(deadline: .now() + R.margen, execute: f)
     }
     private func poner(_ si: Bool) {
         quiere = si; despierta("llamada", si)
-        if !si { quitarCuadro(); quitarBotones() }
+        if si { sigueLlena = false } else { quitarCuadro(); quitarBotones(); quitarVer() }
     }
+
+    // MARK: - Lo que llega en la llamada
+
+    /// Llegó algo que taparía a Alma llena. true: se quedó llena, con su título en el Cuadrito y el botón Ver. false: no está
+    /// llena, o la persona lo pidió (sale para enseñarlo). enInicio: ahí la llena la página (Hub js/alma-expandida.js).
+    func llega(_ titulo: String, pidio: Bool, enInicio: Bool = false, ver: @escaping () -> Void) -> Bool {
+        let enPagina = enInicio && despiertan.contains("pagina")
+        guard quiere || enPagina else { return false }
+        if R.sale(pidio ? .ver : .llega, llamada: true) { cerrar(.ver); return false }
+        alVer = ver
+        guard quiere else { NotificationCenter.default.post(name: Self.paraPagina, object: ["clase": "dato", "grande": titulo, "chico": "", "ver": true] as [String: Any]); return true }
+        cuadrito(.dato, grande: titulo); quitarBotones()
+        withAnimation(.easeOut(duration: 0.2)) { conVer = true }
+        finVer?.cancel(); let f = DispatchWorkItem { [weak self] in self?.quitarVer() }
+        finVer = f; DispatchQueue.main.asyncAfter(deadline: .now() + (UIAccessibility.isVoiceOverRunning ? 2 : 1) * R.verDura, execute: f)
+        return true
+    }
+    /// Tocaron Ver: sale y enseña lo que llegó.
+    func abrirVer() { let f = alVer; alVer = nil; cerrar(.ver); f?() }
+    private func quitarVer() { finVer?.cancel(); if conVer { withAnimation(.easeOut(duration: 0.2)) { conVer = false } } }
     private func va(_ a: Double, _ r: [Double]) {
         guard quieto else { rq.ve(a: a, r); andar(); return }
         withAnimation(.linear(duration: T.quieto / 2)) { velo = 0 }
@@ -177,7 +218,7 @@ final class AlmaExpandida: NSObject, ObservableObject {
     }
     func tocada() {
         guard quiere else { return }
-        withAnimation(.easeOut(duration: 0.2)) { conBotones = true }
+        quitarVer(); withAnimation(.easeOut(duration: 0.2)) { conBotones = true }
         finBotones?.cancel(); let f = DispatchWorkItem { [weak self] in self?.quitarBotones() }
         finBotones = f; DispatchQueue.main.asyncAfter(deadline: .now() + (UIAccessibility.isVoiceOverRunning ? 12 : 4), execute: f)
     }
@@ -262,6 +303,7 @@ struct CapaExpandida: View {
             HStack(spacing: 12) {
                 if bajo { Spacer() }
                 Button { x.cerrar() } label: { Label("Volver", systemImage: "arrow.down.right.and.arrow.up.left").boton(claro: true) }
+                if x.conVer { Button { x.abrirVer() } label: { Text("Ver").boton(claro: true) }.transition(.opacity).accessibilityLabel("Ver completo lo que llegó") }
                 if x.conBotones {
                     Button { x.aEscribir() } label: { Image(systemName: "square.and.pencil").boton(claro: true, ancho: 60) }.transition(.opacity).accessibilityLabel("Escribirle a Alma o mandarle una foto")
                     Button(action: terminar) { Text("Terminar").boton(claro: false) }.transition(.opacity).accessibilityLabel("Terminar la llamada")

@@ -120,10 +120,13 @@ struct LlamadaVista: View {
         }
         .overlay { capaExpandida }
         .onReceive(AlmaExpandida.shared.$on) { expandida = $0 }
+        .onAppear { AlmaExpandida.shared.aparece() }   // volvió la misma llamada (del chat escrito, de un corte): sigue llena
         .onDisappear { AlmaExpandida.shared.fuera() }
         // Lo que tapa al crecer sale en el Cuadrito: el volumen en cero y el título de la tarjeta.
         .onChange(of: voz.volumenBajo) { _, b in if b { AlmaExpandida.shared.cuadrito(.dato, grande: LlamadaContinua.textoVolumenBajo) } }
-        .onChange(of: voz.tarjeta?.id) { _, _ in if let t = voz.tarjeta { AlmaExpandida.shared.cuadrito(.dato, grande: t.titulo) } }
+        .onChange(of: voz.tarjeta?.id) { _, _ in if let t = voz.tarjeta { _ = AlmaExpandida.shared.llega(t.titulo, pidio: voz.pideVer != .no, ver: {}) } }
+        // «Muéstrame más»: con una tarjeta en la llamada, sale para que se vea entera.
+        .onChange(of: voz.lineas.last?.id) { _, _ in if voz.lineas.last?.alma == false, voz.pideVer == .ya, voz.tarjeta != nil { AlmaExpandida.shared.cerrar(.ver) } }
         .sheet(isPresented: $verAudio) { AudioLlamadaVista().presentationDetents([.large]).presentationDragIndicator(.visible).presentationCornerRadius(28) }
     }
 
