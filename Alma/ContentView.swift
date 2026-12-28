@@ -140,7 +140,11 @@ struct ContentView: View {
             .animation(.easeInOut(duration: 0.3), value: voz.volumenBajo)
             .fullScreenCover(isPresented: $salud) { SaludVista() }
             .background { Color.clear.fullScreenCover(isPresented: llamada) { LlamadaVista(voz: voz) { llamadaOculta = true } } }
-            .onChange(of: voz.estado) { _, e in if e == .apagada || e == .lista { llamadaOculta = false } }
+            .onChange(of: voz.estado) { _, e in
+                let viva = e == .hablando || e == .conectando
+                if !viva { llamadaOculta = false }
+                AlmaExpandida.shared.llamada(viva: viva)
+            }
             .onReceive(NotificationCenter.default.publisher(for: .abrirSalud)) { _ in Portal.shared.pasar(tono: .claro) { salud = true } }
             // Manos de Alma (navegador): Alma lee o actúa en la página; la pantalla de la llamada se baja para que la veas.
             .onReceive(NotificationCenter.default.publisher(for: .manosAlma)) { _ in llamadaOculta = true }
@@ -486,7 +490,9 @@ struct ContentView: View {
 
     /// Alma puso algo en pantalla (mostrar_en_chat): el chat se abre con eso y la llamada sigue. Si la pantalla de la llamada
     /// está encima, primero se baja (no se pueden mostrar las dos). Con el chat ya abierto, la página recibe lo nuevo.
-    private func ponerEnChat(_ m: VozNativa.Mostrado) {
+    /// Con Alma llena en la llamada el chat no la tapa si nadie lo pidió: su título va al Cuadrito y se abre con Ver.
+    private func ponerEnChat(_ m: VozNativa.Mostrado, pedido: Bool = false) {
+        if !pedido, !almaAbierta, AlmaExpandida.shared.llega(m.titulo, pidio: voz.pideVer != .no, enInicio: nav.enInicio && nav.esSpacio, ver: { ponerEnChat(m, pedido: true) }) { return }
         chatDeVoz = m
         guard !almaAbierta else { return }
         let tapada = llamada.wrappedValue

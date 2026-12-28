@@ -90,6 +90,8 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private var vigiaVolumen: NSKeyValueObservation?
     private var vibroVolumen = false
     @Published private(set) var lineas: [Linea] = []
+    /// ¿Lo último que dijo la persona fue pedir ver algo? (Alma expandida, Hub Decisión 227).
+    var pideVer: AlmaExpandidaReglas.Pide { AlmaExpandidaReglas.pideVer(lineas.last(where: { !$0.alma })?.texto ?? "") }
     private var campanas: [String: AVAudioPlayer] = [:]
     private var finHabla: DispatchWorkItem?
     private var contador = 0

@@ -129,6 +129,28 @@ enum AlmaExpandidaReglas {
         var quieto: Bool { abs(x - a) < 0.004 && abs(v) < 0.04 }
     }
 
+    // MARK: - En la llamada se queda llena (Juan, 28-dic-2026)
+
+    /// Quién quiere sacarla de la pantalla llena. persona: Volver, dos dedos, Terminar · ver: pidió ver más · fin: se acabó la
+    /// llamada y no volvió en `margen` · llega: algo que nadie pidió (una tarjeta, un aviso, el chat que abre Alma).
+    enum Motivo: CaseIterable { case persona, ver, fin, llega }
+    /// La única que lo decide (R.sale de js/alma-expandida.js del Hub).
+    static func sale(_ m: Motivo, llamada: Bool) -> Bool { m == .persona || m == .ver || (m == .fin && !llamada) }
+    /// Lo que se espera a que vuelva una llamada que se cortó, y cuánto se queda el botón Ver (segundos).
+    static let margen = 3.0, verDura = 10.0
+
+    enum Pide { case no, algo, ya }
+    /// ¿Pidió ver algo? ya: más de lo que hay («muéstrame más», «enséñamelo»); algo: lo que Alma todavía trae («enséñame las
+    /// fotos»). Los mismos casos que R.pideVer del Hub.
+    static func pideVer(_ texto: String) -> Pide {
+        let llano = texto.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es"))
+        let t = " " + llano.lowercased().split(whereSeparator: { !($0.isASCII && ($0.isLetter || $0.isNumber)) }).joined(separator: " ") + " "
+        func hay(_ r: String) -> Bool { t.range(of: r, options: .regularExpression) != nil }
+        if hay(" no (me |lo |la |los |las )*(muestres|ensenes|quiero ver|quiero mas)") { return .no }
+        if hay(" (muestra|ensena)(me|nos)?(lo|la|los|las) | (quiero|dejame|puedo|quisiera) ver(lo|la|los|las) | ver mas | mas (informacion|detalles?) | en (la )?pantalla | (muestra|ensena)(me|nos) (mas|todo|eso|esto|la tarjeta|el tablero) ") { return .ya }
+        return hay(" (muestra|ensena)(me|nos) | (quiero|dejame|puedo|quisiera) ver (?!si |que |a )") ? .algo : .no
+    }
+
     // MARK: - El Cuadrito: un dato a la vez, se va solo
 
     enum Clase: String { case giro, traduccion, mensaje, dato }
