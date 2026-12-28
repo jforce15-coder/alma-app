@@ -7,9 +7,11 @@ import UserNotifications
 /// (la esfera de Alma, alma-foto.png dentro de cada una). Requiere la capacidad Communication Notifications (project.yml) y
 /// NSUserActivityTypes con INSendMessageIntent. Sin la capacidad o si iOS no la acepta, devuelve nil y queda la normal.
 enum NotifComunicacion {
-    static func alma() -> INPerson {
-        let foto = Bundle.main.url(forResource: "alma-foto", withExtension: "png").flatMap { try? Data(contentsOf: $0) }.map { INImage(imageData: $0) }
-        return INPerson(personHandle: INPersonHandle(value: "alma", type: .unknown), nameComponents: nil, displayName: "Alma",
+    /// `nombre`: quien escribe el aviso (Hub Decisión 226). El id sigue siendo «alma» también para Claudio y el Consejo: contestar por
+    /// Siri deja la respuesta en el chat de Alma con su tema, y RespuestaSiriReglas solo acepta ese id. Sin la foto de Alma, su inicial.
+    static func alma(_ nombre: String = "Alma") -> INPerson {
+        let foto = nombre != "Alma" ? nil : Bundle.main.url(forResource: "alma-foto", withExtension: "png").flatMap { try? Data(contentsOf: $0) }.map { INImage(imageData: $0) }
+        return INPerson(personHandle: INPersonHandle(value: "alma", type: .unknown), nameComponents: nil, displayName: nombre,
                         image: foto, contactIdentifier: nil, customIdentifier: "alma")
     }
 
@@ -20,7 +22,7 @@ enum NotifComunicacion {
         // rutas ponen antes de llegar aquí; si faltara, el de siempre (nunca vacío).
         let hilo = n.threadIdentifier.isEmpty ? AjustesNotif.hiloDeSiempre : n.threadIdentifier
         let intent = INSendMessageIntent(recipients: nil, outgoingMessageType: .outgoingMessageText, content: texto, speakableGroupName: nil,
-                                         conversationIdentifier: hilo, serviceName: nil, sender: alma(), attachments: nil)
+                                         conversationIdentifier: hilo, serviceName: nil, sender: alma(NotifPush.nombre(NotifPush.previo(n.userInfo)?.quien ?? "")), attachments: nil)
         let i = INInteraction(intent: intent, response: nil)
         i.direction = .incoming
         return (intent, i)

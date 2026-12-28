@@ -57,7 +57,7 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
     /// `orbita` (Hub #583 T1.3): el id del anillo o del tema del que habla; al tocarla se abre el chat con ese id.
     /// `abrir` (Juan, 27-nov-2026; Hub avisoAbrir_): a dónde lleva al tocarla (la conversación, la tarjeta o el aviso en su ventanita).
     func mostrar(id: String, texto: String, titulo: String = "", lineas: [String] = [], seDice: Bool = false, tipo: String? = nil, siNoEsta: Bool = false, orbita: String? = nil,
-                 abrir: [String: Any]? = nil) {
+                 abrir: [String: Any]? = nil, quien: String = "", tema: String = "") {
         guard !texto.isEmpty else { return }
         guard !Companero.shared.callaAvisos else { return }   // iPad con el Modo compañero (Juan, 19-nov-2026): llegan al teléfono
         let enLlamada = VozNativa.enLlamadaAhora   // Juan, 27-nov-2026: nada suena ni la anuncia Siri en una llamada
@@ -68,14 +68,14 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
             let n = UNMutableNotificationContent()
             // Notificación expandible: en el banner se ve el resumen (subtítulo) y al mantenerla presionada se abre el texto completo.
             // Lo mismo que arma la extensión con las push (NotifPush.contenido).
-            let c = NotifPush.contenido(texto: texto, titulo: titulo, lineas: lineas)
+            let c = NotifPush.contenido(texto: texto, titulo: titulo, lineas: lineas, quien: quien, tema: tema)
             n.title = c.titulo; n.subtitle = c.subtitulo; n.body = c.cuerpo
             n.sound = .default; n.threadIdentifier = "alma.retomar"
             if EstadoCalle.notificacionCallada(seDice: seDice, enLlamada: enLlamada) { n.sound = nil; n.interruptionLevel = .passive }   // en una llamada, callada
             n.categoryIdentifier = "alma.aviso"; n.userInfo = ["id": id, "seDice": seDice]
             if let o = NotifPush.idOrbita(orbita) { n.userInfo["orbita"] = o; n.userInfo["titulo"] = titulo }
             if let ab = abrir, let t = ab["t"] as? String, let i = ab["id"] as? String { n.userInfo["abrir"] = ["t": t, "id": i]; n.userInfo["titulo"] = titulo }
-            n.userInfo["previo"] = NotifPush.paraVer(titulo: titulo, texto: texto, lineas: lineas)
+            n.userInfo["previo"] = NotifPush.paraVer(titulo: titulo, texto: texto, lineas: lineas, quien: quien, tema: tema)
             if let clase, let plan {
                 guard AjustesNotif.leer()[clase]?.vista == .desbloqueado else { self.publicar(n, id: id, plan: plan, tipo: clase); return }
                 UNUserNotificationCenter.current().getNotificationSettings { s in

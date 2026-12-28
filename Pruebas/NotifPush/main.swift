@@ -69,6 +69,20 @@ let largo = "Juan, revisé lo que pediste. " + String(repeating: "Hay más detal
 c = NotifPush.contenido(texto: largo)
 revisa(c.subtitulo == "Juan, revisé lo que pediste" && c.cuerpo.hasPrefix("Juan, revisé"), "largo: la primera frase arriba y el texto entero abajo")
 
+// MARK: - Quién escribe y de qué tema (Hub Decisión 226)
+
+let deClaudio = NotifPush.datos(["alma": ["id": "q1", "tipo": "pendientes", "titulo": "Necesito tu respuesta", "quien": "claudio", "tema": "Cámara del iPad", "orbita": "mpcam1"]])
+revisa(deClaudio?.quien == "claudio" && deClaudio?.tema == "Cámara del iPad", "el push dice quién escribe y de qué tema")
+c = NotifPush.contenido(texto: "¿Derecha o abajo?", titulo: "Necesito tu respuesta", lineas: ["Pedido: x"], quien: "claudio", tema: "Cámara del iPad")
+revisa(c.titulo == "Claudio" && c.subtitulo == "Cámara del iPad" && c.cuerpo == "¿Derecha o abajo?", "como un mensaje: quién, de qué tema y qué dijo")
+revisa(NotifPush.datos(["alma": ["id": "q1", "tipo": "pendientes", "quien": "otro"]])?.quien == "" && NotifPush.nombre("otro") == "Alma", "un nombre que no conoce la app nunca firma: escribe Alma")
+var ph = PlanNotif()
+revisa(NotifPush.hilo(ph, orbita: "mpcam1") == "alma.tema.mpcam1" && NotifPush.hilo(ph, orbita: "") == AjustesNotif.hiloDeSiempre, "los avisos de un tema van juntos; sin tema, el hilo de siempre")
+ph.hilo = "alma.equipo"
+revisa(NotifPush.hilo(ph, orbita: "mpcam1") == "alma.equipo", "si Juan eligió agrupar de otra forma, manda su ajuste")
+let pc = NotifPush.previo(["previo": NotifPush.paraVer(titulo: "Necesito tu respuesta", texto: "¿Derecha o abajo?", lineas: [], quien: "claudio", tema: "Cámara del iPad")])
+revisa(pc?.quien == "claudio" && pc?.titulo == "Cámara del iPad" && NotifPush.destinoJS(.pendiente("mp:mpcam1"), texto: "", previo: pc).contains("\"quien\":\"claudio\""), "al tocarla, su chat sale ya con quién y qué decía")
+
 // MARK: - Sin duplicados
 
 revisa(!NotifPush.mostrarLocal(["id": "a1", "push": true], enCentro: []), "lo que ya salió por push no se arma otra vez en la app")
