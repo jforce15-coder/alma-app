@@ -347,6 +347,14 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         revisarParo()   // si sigue conectado y calentando, el «parar» se intenta otra vez
     }
 
+    /// El paro pendiente se quitó porque el Hub sabe de otra cocción más nueva: se le dice a la persona en la misma caja
+    /// del paro forzado («Hay otra cocción en curso: no la paré»), y con una notificación si la app no está a la vista.
+    private func decirParoOtra() {
+        CoccionJoule.shared.avisarParoOtra()
+        emitir(["tipo": "orden", "que": "paro_pendiente", "ok": true, "mensaje": R.textoParoOtra])
+        emitirEstado()
+    }
+
     /// «Esperar» en la pregunta: la persona decidió no cerrar. Para cerrar después hay que tocar «Parar» y que se pregunte otra vez.
     func esperarCierre() { oferta = nil }
 
@@ -387,7 +395,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                 if R.otraCoccionCancela(CoccionJoule.shared.paro, empezo: R.coccionDelHub(j)) {
                     self.anotar("paro", "el Hub sabe de otra cocción en curso: el paro pendiente de la anterior se cancela")
                     CoccionJoule.shared.quitarParo()
-                    self.emitirEstado()
+                    self.decirParoOtra()
                 }
                 self.revisarParo()
             }
@@ -407,7 +415,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             case .avisado: CoccionJoule.shared.paroAvisado()
             case .otra:   // el Hub ya sabe de una cocción más nueva: el paro pendiente de la anterior no la para
                 self?.anotar("paro", "el Hub sabe de una cocción más nueva: el paro pendiente se cancela")
-                CoccionJoule.shared.quitarParo(); self?.emitirEstado()
+                CoccionJoule.shared.quitarParo(); self?.decirParoOtra()
             case .reintentar: break
             }
         }

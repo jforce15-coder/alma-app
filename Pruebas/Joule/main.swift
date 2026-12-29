@@ -375,5 +375,17 @@ revisa(J.avisoCierre(["ok": true, "otra": true]) == .otra, "el Hub ya sabe de un
 revisa(J.avisoCierre(nil) == .reintentar && J.avisoCierre(["ok": false, "error": "ocupado"]) == .reintentar && J.avisoCierre(["otra": true]) == .reintentar,
        "sin respuesta o con error, se reintenta (y un «otra» sin ok no quita nada)")
 
+// El dueño late OTRA cocción: el aparato que no tiene el Joule cambia la suya por esa (con su inicio)
+revisa(J.hubLateOtra(local: t0, hub: e0 + 900) && J.hubLateOtra(local: t0, hub: e0 + 2),
+       "el Hub late una cocción que empezó después de la que aquí se seguía: se cambia por esa, con su inicio")
+revisa(!J.hubLateOtra(local: t0, hub: e0) && !J.hubLateOtra(local: t0, hub: e0 + 1) && !J.hubLateOtra(local: t0.addingTimeInterval(0.4), hub: e0),
+       "la misma cocción (el inicio del Hub viene redondeado al segundo) no se cambia")
+revisa(!J.hubLateOtra(local: t0, hub: e0 - 900), "una cocción anterior (un estado viejo del Hub) no reemplaza a la de aquí")
+revisa(!J.hubLateOtra(local: nil, hub: e0) && !J.hubLateOtra(local: t0, hub: nil), "sin cocción aquí, o sin inicio del Hub, no hay nada que cambiar")
+revisa(J.hubLateOtra(local: t0, hub: yEmpezo) && J.mismaCoccion(yEmpezo, Date(timeIntervalSince1970: yEmpezo).timeIntervalSince1970),
+       "con el inicio ya cambiado, un cierre forzado nombra la cocción nueva (la misma que late el Hub)")
+revisa(J.textoParoOtra == "Hay otra cocción en curso: no la paré." && J.textoParoOtra != J.textoParoHecho,
+       "si el paro pendiente se quita por otra cocción, se dice: «Hay otra cocción en curso: no la paré»")
+
 print(fallos == 0 ? "Joule: todo bien" : "Joule: \(fallos) fallos")
 exit(fallos == 0 ? 0 : 1)

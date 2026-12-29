@@ -137,7 +137,10 @@ final class CoccionJoule {
             return
         }
         let ahora = Date(), antes = coccion
-        if coccion == nil {
+        // El dueño late OTRA cocción, más nueva que la que aquí se seguía: la de aquí se cambia por esa, con su inicio.
+        let otra = R.hubLateOtra(local: coccion?.empezo, hub: empezo)
+        if otra { pararAlarmaSola(); quitarNotificaciones() }   // la alarma y los avisos eran de la anterior
+        if coccion == nil || otra {
             // El otro aparato inició otra cocción después: el paro pendiente de la anterior ya no cuenta (una anterior no lo quita).
             if R.otraCoccionCancela(paro, empezo: empezo) { quitarParo() }
             var c = R.empezarCoccion(receta: e["receta"] as? String, objetivo: (e["objetivo"] as? NSNumber)?.doubleValue ?? 56,
@@ -151,7 +154,7 @@ final class CoccionJoule {
         if let a = (e["agua"] as? NSNumber)?.doubleValue { agua = a }
         conectado = fresco; ultimoDato = nil
         if coccion != antes { guardar() }
-        if R.reprogramar(antes: antes?.fin, despues: coccion?.fin) { programarFin() }
+        if otra || R.reprogramar(antes: antes?.fin, despues: coccion?.fin) { programarFin() }
         revisar()
     }
 
@@ -198,6 +201,11 @@ final class CoccionJoule {
     func avisarParoHecho() {
         quitarParo()
         notificar(id: idParo, titulo: "Joule parado", cuerpo: R.textoParoHecho, en: nil)
+    }
+
+    /// El paro pendiente se quitó porque hay otra cocción más nueva: se dice (si la app no está a la vista, con una notificación).
+    func avisarParoOtra() {
+        notificar(id: idParo, titulo: "Joule", cuerpo: R.textoParoOtra, en: nil)
     }
 
     private func guardarParo() {

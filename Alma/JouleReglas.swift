@@ -895,6 +895,8 @@ enum JouleReglas {
     static let textoCierreNo = "Esperar"
     static let textoCierreHecho = "Cerré la cocción aquí. Si el Joule sigue encendido, apágalo en el aparato."
     static let textoParoHecho = "El Joule seguía encendido: ya lo paré."
+    /// El paro pendiente se quitó porque hay otra cocción más nueva (del otro aparato): se dice, no se quita callado.
+    static let textoParoOtra = "Hay otra cocción en curso: no la paré."
 
     /// ¿Se pregunta «¿Cerrar la cocción aquí?»? Solo si hay una cocción en curso y «Parar» no llegó al Joule. Con el Joule
     /// contestando (aunque diga que no) no se pregunta: ahí manda el Joule.
@@ -996,6 +998,14 @@ enum JouleReglas {
         let late = (est?["activa"] as? Bool) == true ? (est?["empezo"] as? NSNumber)?.doubleValue : nil
         let ultima = ((j?["ultima"] as? [String: Any])?["empezo"] as? NSNumber)?.doubleValue
         return [late, ultima].compactMap { $0 }.max()
+    }
+
+    /// En el aparato que no tiene el Joule: ¿el dueño late OTRA cocción que la que aquí se sigue? Sí si empezó después
+    /// (más de 1,5 s: el inicio del Hub viene redondeado). Entonces la de aquí se cambia por esa, con su inicio; si no, el
+    /// inicio local queda viejo y un cierre forzado nombraría la cocción equivocada. Una anterior (un estado viejo) no.
+    static func hubLateOtra(local: Date?, hub: Double?) -> Bool {
+        guard let l = local, let h = hub else { return false }
+        return h > l.timeIntervalSince1970 + 1.5
     }
 
     enum AvisoCierre: Equatable { case reintentar, avisado, otra }
