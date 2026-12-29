@@ -226,6 +226,9 @@ revisa(NavegadorReglas.nombrePestana(titulo: "", url: "https://www.sitio.example
 revisa(NavegadorReglas.sitioPestana("https://www.sitio.example/a?b=1") == "sitio.example" && NavegadorReglas.sitioPestana("") == "", "el sitio de la pestaña, sin www")
 revisa(NavegadorReglas.seGuarda("https://sitio.example/a") && !NavegadorReglas.seGuarda("about:blank") && !NavegadorReglas.seGuarda(""), "solo se guardan páginas web de verdad")
 revisa(NavegadorReglas.esDeSpacio("hub.spacioam.com") && NavegadorReglas.esDeSpacio("SPACIOAM.com") && !NavegadorReglas.esDeSpacio("spacioam.com.example") && !NavegadorReglas.esDeSpacio(nil), "las páginas de Spacio AM viven en la pestaña de Alma")
+// Un video de Entretenimiento (Miffy en YouTube) va a su pestaña: ahí sí hay pantalla completa. Lo de Spacio AM y lo que no es web, no.
+revisa(["https://www.youtube.com/watch?v=HLnyg2OX31E", "http://pluto.tv/", "https://spacioam.com.example/"].allSatisfy { NavegadorReglas.abreAparte(URL(string: $0)!) }, "lo de fuera que abre la pestaña de Alma va a su propia pestaña")
+revisa(["https://hub.spacioam.com/alma/los4.html", "https://spacioam.com/", "blob:https://hub.spacioam.com/x", "about:blank", "youtube://watch"].allSatisfy { !NavegadorReglas.abreAparte(URL(string: $0)!) }, "lo de Spacio AM y lo que no es web sigue en la pestaña de Alma")
 revisa(NavegadorReglas.pestanasTope == 8, "hasta ocho pestañas de navegar")
 revisa(NavegadorReglas.fraseFrenada(esquema: "PedidosYa").contains("pedidosya://") && NavegadorReglas.fraseFrenada(esquema: "pedidosya").contains("la frené"), "si la página quiso abrir su app, Alma lo dice")
 revisa(NavegadorReglas.fraseFrenada(esquema: " ").contains("otra app"), "sin esquema, dice «otra app»")
