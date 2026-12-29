@@ -2200,7 +2200,7 @@ jobs:
             grep -q 'Avisos.pideCamara(webView)' "$f" || { echo "::error file=$f::Una página que pide la cámara pasa por Avisos.pideCamara: con Moments abierto no la recibe."; exit 1; }
           done
           for f in $(grep -rl --include=*.swift 'AVCaptureSession()' Alma Clubs); do
-            case "$f" in Alma/CamaraEnVivo.swift|Alma/CamaraSeguimiento.swift|Alma/Health/CoachCamara.swift|Clubs/ClubsGrabador.swift) ;; *) echo "::error file=$f::Otra función que prende la cámara: que ceda el turno a la Cámara de Alma (TurnoCamara) y agrégala aquí."; exit 1 ;; esac
+            case "$f" in Alma/CamaraEnVivo.swift|Alma/CamaraSeguimiento.swift|Alma/Health/CoachCamara.swift|Clubs/ClubsGrabador.swift|Alma/Health/EscaneoSoloVista.swift) ;; *) echo "::error file=$f::Otra función que prende la cámara: que ceda el turno a la Cámara de Alma (TurnoCamara) y agrégala aquí."; exit 1 ;; esac
           done
 
       # Gestos con la mano (Juan, 12-dic-2026): con el estabilizador conectado, Alma a la vista y el ajuste encendido, el pellizco
@@ -3263,6 +3263,53 @@ jobs:
             echo "::error::Solo la pantalla del escaneo toca su carpeta. Para usarlo en otro lado hace falta una decisión y revisar la privacidad."; exit 1
           fi
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/Health/EscaneoReglas.swift Pruebas/Escaneo/main.swift -o /tmp/escaneo && /tmp/escaneo
+          # Tercer paso («Lo hago solo», con la cámara de enfrente y guiado por voz): se suman revisiones, ninguna se quita.
+          # La cámara de enfrente tampoco usa la red, Fotos, compartir ni registros, no saca capturas y no conoce la carpeta:
+          # se la presta la pantalla del escaneo, que sigue siendo la única que arma y guarda.
+          S=Alma/Health/EscaneoSoloVista.swift; SR=Alma/Health/EscaneoSoloReglas.swift
+          LS=$(limpio "$S"); LSR=$(limpio "$SR")
+          if printf '%s\n%s\n' "$LS" "$LSR" | grep -nE 'URLSession|URLRequest|https?:|WK[A-Z]|Puente|NWConnection|Pasteboard|UIActivity|ShareLink|PHPhoto|PHAsset|SavedPhotos|[^.[:alnum:]]print\(|debugPrint|dump\(|NSLog|os_log|Logger|fileExporter|draggable|onDrag|Transferable|UIDocument|temporaryDirectory|cachesDirectory|documentDirectory|applicationSupportDirectory|copyItem|[.]moveItem|Data\(contentsOf|UserDefaults|snapshot\(|write\(to|drawHierarchy|ImageRenderer|UIGraphics|AVCaptureMovieFileOutput|AVAssetWriter|for: \.audio' | grep .; then
+            echo "::error file=$S::El modo «Lo hago solo» se queda en el teléfono: no usa la red, el puente, Fotos, el portapapeles, compartir, registros, capturas, video ni micrófono, y no elige carpeta (se la da la pantalla del escaneo)."; exit 1
+          fi
+          IS=$(cat "$S" "$SR" | grep -E '^import ' | sort -u | tr '\n' ' ')
+          [ "$IS" = "import AVFoundation import Foundation import SwiftUI import Vision " ] || { echo "::error file=$S::El modo «Lo hago solo» solo importa lo que ya usa ($IS)."; exit 1; }
+          for q in 'position: .front' 'TurnoCamara.shared.tomar(sena)' 'TurnoCamara.shared.soltar(' 'attributes: cifrado' '[.protectionKey: FileProtectionType.completeUnlessOpen]' 'R.seRindeEncuadre(' 'R.seRindeVuelta(' 'R.topeAbrir' 'R.topePausa' 'grande("Cancelar"' '.onDisappear { c.cerrar() }'; do
+            grep -qF -- "$q" <<< "$LS" || { echo "::error file=$S::Falta «$q»: el modo solo usa la cámara de enfrente, cede el Turno de la cámara, guarda cada foto cifrada, cada fase tiene su límite de tiempo, siempre hay «Cancelar» y la cámara se apaga al salir."; exit 1; }
+          done
+          for q in 'var caminos: some View' 'Fila("Lo hago solo"' 'Fila("Me ayuda alguien"' 'func soloCancela() { salir(); paso = .preparar }'; do
+            grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: al preparar el escaneo hay dos caminos («Lo hago solo» y «Me ayuda alguien») y cancelar el modo solo borra lo que quedó a medias."; exit 1; }
+          done
+          # Lo que pidió la revisión de seguridad: se aprieta, nada se afloja.
+          # La cámara del modo solo es privada a su archivo y su pantalla solo se dibuja dentro de la pantalla del escaneo
+          # (debajo de su tapa de privacidad y de su X), nunca en una hoja ni a pantalla completa aparte.
+          for q in 'private final class EscaneoSoloCamara' 'fileprivate let sesion = AVCaptureSession()'; do
+            grep -qF -- "$q" <<< "$LS" || { echo "::error file=$S::Falta «$q»: la cámara del modo solo y su sesión son privadas a su archivo."; exit 1; }
+          done
+          if grep -rnE 'EscaneoSoloCamara' Alma Clubs Moments --include='*.swift' | grep -vE "^$S:" | grep .; then
+            echo "::error::La cámara del modo solo (EscaneoSoloCamara) solo se nombra en $S."; exit 1
+          fi
+          if grep -rnE 'EscaneoSoloVista\(' Alma Clubs Moments --include='*.swift' | grep -vE "^($S|$V):" | grep .; then
+            echo "::error::La pantalla del modo solo (EscaneoSoloVista) solo se abre desde la pantalla del escaneo ($V). Para usarla en otro lado hace falta una decisión y revisar la privacidad."; exit 1
+          fi
+          [ "$(grep -cF 'EscaneoSoloVista(' <<< "$LV")" = "1" ] && [ "$(grep -cw 'modoSolo' <<< "$LV")" = "2" ] \
+            && awk '/private var preparar: some View \{/{d=1} d&&/if solo \{ modoSolo \} else \{ preparo \}/{ok=1} d&&/^    [}]/{exit} END{exit ok?0:1}' <<< "$LV" \
+            || { echo "::error file=$V::El modo solo se dibuja una sola vez y dentro de preparar («if solo { modoSolo } else { preparo }»), debajo de la tapa de privacidad: nunca en sheet ni fullScreenCover."; exit 1; }
+          if grep -nE '(sheet|fullScreenCover|popover)\(' <<< "$LV" | grep -E 'modoSolo|EscaneoSoloVista' | grep .; then
+            echo "::error file=$V::El modo solo no va en una hoja ni a pantalla completa aparte: ahí la tapa de privacidad no lo cubre."; exit 1
+          fi
+          # Al cortarse la vuelta, sus fotos se borran en el acto (pausa llama a vacia), y al cerrar la cámara se apaga.
+          awk '/private func pausa\(/{d=1} d{print} d&&/^    [}]/{exit}' <<< "$LS" | grep -q 'vacia()' \
+            || { echo "::error file=$S::pausa llama a vacia(): al cortarse la vuelta las fotos se borran en el acto, sin esperar a «Probar otra vez»."; exit 1; }
+          awk '/func cerrar\(\) \{/{d=1} d{print} d&&/^    [}]/{exit}' <<< "$LS" | grep -qF 'sesion.stopRunning()' \
+            || { echo "::error file=$S::cerrar apaga la cámara (sesion.stopRunning())."; exit 1; }
+          awk '/func interrumpe\(\) \{/{d=1} d{print} d&&/^    [}]/{exit}' <<< "$LS" | grep -qF 'pausa(R.seInterrumpio, callada: true)' \
+            || { echo "::error file=$S::Al interrumpirse (puede ser una llamada) el modo solo no habla: pausa(R.seInterrumpio, callada: true)."; exit 1; }
+          for q in 'sesion.automaticallyConfiguresApplicationAudioSession = false' 'voz.usesApplicationAudioSession = false' 'guard !VozNativa.enLlamadaAhora else { return }' '.onChange(of: ventana) { _, f in if f != .active { c.interrumpe() } }' 'v.capa?.session = nil' 'guard bien, self.abierta, self.fase == .girando else { try? FileManager.default.removeItem(at: destino); return }'; do
+            grep -qF -- "$q" <<< "$LS" || { echo "::error file=$S::Falta «$q»: el modo solo no toca la sesión de audio de Alma, calla en una llamada, se detiene si la ventana deja de estar al frente, suelta la vista previa al desmontar y no deja la foto que llega tarde."; exit 1; }
+          done
+          [ "$(grep -c 'createFile' <<< "$LS")" = "1" ] || { echo "::error file=$S::Las fotos del modo solo se escriben en un solo lugar (un createFile, cifrado)."; exit 1; }
+          grep -qF -- 'alCancelar: { solo = false; m.soloCancela() }' <<< "$LV" || { echo "::error file=$V::Cancelar el modo solo pasa por soloCancela (alCancelar: { solo = false; m.soloCancela() }): borra lo que quedó a medias."; exit 1; }
+          xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/Health/EscaneoReglas.swift Alma/Health/EscaneoSoloReglas.swift Pruebas/EscaneoSolo/main.swift -o /tmp/escaneo-solo && /tmp/escaneo-solo
 
       # La portada de Health es el 3D (Juan, 29-dic-2026: «la página principal de Health ya no va a ser la que teníamos antes.
       # Sino que va a ser el 3D», «Lo que tenemos actualmente va a permanecer, pero como opciones secundarias»): el cubo a
