@@ -131,7 +131,23 @@ private enum EscaneoGuardado {
             Task { [weak self] in for await e in s.stateUpdates { self?.cambia(e) } },
             Task { [weak self] in for await n in s.numberOfShotsTakenUpdates { self?.fotos = n } },
             Task { [weak self] in for await v in s.userCompletedScanPassUpdates where v { self?.vueltas += 1 } },
-            Task { [weak self] in for await f in s.feedbackUpdates { self?.avisos = Set(f.compactMap(Self.aviso)) } }
+            Task { [weak self] in for await f in s.feedbackUpdates { self?.avisos = Set(f.compactMap(Self.aviso)) } },
+            // La cámara de Apple no siempre avisa cuando cambia de estado, y la pantalla se quedaba en «Preparando la cámara…»
+            // (Juan, 29-dic-2026). Cada medio segundo se mira el estado de verdad; si la cámara no arranca en
+            // EscaneoReglas.esperaCamara, se dice y se ofrece probar otra vez: nunca una espera sin fin.
+            Task { [weak self] in
+                var t = 0.0
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: UInt64(EscaneoReglas.pasoVigia * 1_000_000_000))
+                    guard let self, !Task.isCancelled, self.sesion === s else { return }
+                    if s.state != self.estado { self.cambia(s.state) }
+                    guard self.sesion === s else { return }
+                    t += EscaneoReglas.pasoVigia
+                    if EscaneoReglas.camaraSePego(lista: self.estado != .initializing, segundos: t) {
+                        s.cancel(); self.sesion = nil; self.falla(EscaneoReglas.camaraPegada); return
+                    }
+                }
+            }
         ]
     }
 
