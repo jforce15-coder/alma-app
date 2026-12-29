@@ -48,6 +48,17 @@
       "compila_en": null
     },
     {
+      "nombre": "Body Skills",
+      "carpeta": "BodySkills",
+      "prefijo": "BodySkills",
+      "dentro_de_alma": true,
+      "app_aparte": null,
+      "_rebanadas": "Rebanada 1 (29-dic-2026): «Mi cuerpo», dentro de Health. Aquí, la lógica pura (qué se guarda, el avance y cómo se lee una captura; solo Foundation). Su pantalla, lo que lee de Apple Salud y lo guardado (MiCuerpoVista, SaludCuerpo, MiCuerpoModelo) siguen en Alma/Health/ porque usan el estilo de Health; pasan aquí, con su Ventanilla, cuando nazca su app aparte.",
+      "nucleo": [],
+      "ventanilla_de_prueba": null,
+      "compila_en": null
+    },
+    {
       "nombre": "Jam Studio",
       "carpeta": "JamStudio",
       "prefijo": "Jam",
@@ -101,9 +112,8 @@
       "compila_en": null
     }
   ],
-  "_sin_carpeta_todavia": "Módulos de la Decisión 065 que todavía no tienen carpeta ni app aparte: Body Skills aún no existe; Cocina y Finanzas son páginas del Hub y serían Cáscaras. Moments ya tiene su carpeta (rebanada 1); sus vistas siguen dentro de Alma/ hasta su rebanada.",
+  "_sin_carpeta_todavia": "Módulos de la Decisión 065 que todavía no tienen carpeta ni app aparte: Cocina y Finanzas son páginas del Hub y serían Cáscaras. Moments y Body Skills ya tienen su carpeta (rebanada 1); sus vistas siguen dentro de Alma/ hasta su rebanada.",
   "sin_carpeta_todavia": [
-    "Body Skills",
     "Finanzas",
     "Cocina"
   ],
