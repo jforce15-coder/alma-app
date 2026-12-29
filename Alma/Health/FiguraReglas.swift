@@ -2,10 +2,24 @@ import Foundation
 
 /// Tu figura en Health (Juan, 29-dic-2026: «Nosotros ya tenemos de mi body una parte», «el escaneo del 3D… como una opción para
 /// mejorarlo aún más, como un polycam»): la portada abre siempre con un cuerpo. Primero la figura que la persona trajo o
-/// mejoró; si no hay, su escaneo de cuerpo; si no hay, una silueta neutra que no es de nadie. Aquí va lo que se decide sin
-/// pantalla ni archivos: el orden, qué archivo se acepta, si es un cuerpo entero y de pie, y la lectura de un OBJ.
+/// mejoró; si no hay, su escaneo de cuerpo; si no hay, el avatar estándar que eligió («una persona cualquiera va a tener un
+/// prototipo de un avatar estándar, ya sea de hombre o de mujer»). Aquí va lo que se decide sin pantalla ni archivos: el orden,
+/// qué archivo se acepta, si es un cuerpo entero y de pie, y la lectura de un OBJ.
 /// Prueba: Pruebas/Figura.
-enum FiguraOrigen: String { case figura, escaneo, neutra }
+enum FiguraOrigen: String { case figura, escaneo, estandar }
+
+/// El avatar estándar: viene con la app y no es el cuerpo de nadie (la malla base de MakeHuman, CC0: lo dice la cabecera de cada
+/// archivo). Lo elige la persona con un toque; nunca se deduce de su nombre, su foto ni sus datos.
+enum FiguraEstandar: String, CaseIterable, Identifiable {
+    case hombre, mujer
+    var id: String { rawValue }
+    var nombre: String { self == .hombre ? "Hombre" : "Mujer" }
+    /// Su malla en la app: Recursos/Salud/<recurso>.malla
+    var recurso: String { "cuerpo-" + rawValue }
+    /// Lo guardado en el aparato. Si falta o está roto, nil: se vuelve a preguntar, nunca se adivina.
+    static func lee(_ d: Data?) -> FiguraEstandar? { d.flatMap { FiguraEstandar(rawValue: String(decoding: $0, as: UTF8.self)) } }
+    var guardado: Data { Data(rawValue.utf8) }
+}
 
 enum FiguraTipo: String, CaseIterable { case usdz, obj }
 
@@ -49,12 +63,16 @@ struct FiguraMalla {
 enum FiguraReglas {
     // MARK: Qué abre la portada
 
-    /// En orden: la primera que abra y sea un cuerpo entero es la que se ve. Una cara sola nunca entra; la neutra siempre está.
-    static func candidatas(hayFigura: Bool, hayEscaneo: Bool) -> [FiguraOrigen] {
-        (hayFigura ? [.figura] : []) + (hayEscaneo ? [.escaneo] : []) + [.neutra]
+    /// En orden: la primera que abra y sea un cuerpo entero es la que se ve. Una cara sola nunca entra; el avatar estándar está
+    /// siempre que la persona ya eligió cuál.
+    static func candidatas(hayFigura: Bool, hayEscaneo: Bool, hayEstandar: Bool) -> [FiguraOrigen] {
+        (hayFigura ? [.figura] : []) + (hayEscaneo ? [.escaneo] : []) + (hayEstandar ? [.estandar] : [])
     }
+    /// Se enseñan los dos avatares para elegir solo si no hay nada más que ver: sin figura ni escaneo, o si no abrieron. Así la
+    /// portada nunca queda vacía, y quien ya tiene su 3D no tiene que elegir nada.
+    static func elige(candidatas c: [FiguraOrigen], ningunaAbre: Bool) -> Bool { !c.contains(.estandar) && (c.isEmpty || ningunaAbre) }
     /// Lo que se avisa en la portada: solo si la figura de la persona está guardada y no se pudo abrir. Nunca se borra sola.
-    static func aviso(hayFigura: Bool, seVe: FiguraOrigen) -> String? {
+    static func aviso(hayFigura: Bool, seVe: FiguraOrigen?) -> String? {
         hayFigura && seVe != .figura ? "Tu figura no se pudo abrir ahora. Sigue guardada: sal de Health y vuelve a entrar." : nil
     }
     /// El renglón para volver atrás, o nil si no hay a dónde. Cambiar y volver a cambiar deja todo como estaba.
@@ -66,6 +84,8 @@ enum FiguraReglas {
     /// mientras las dos se cambian de lugar.
     static let carpeta = "figura", carpetaNueva = "figura-nuevo", carpetaAnterior = "figura-anterior", carpetaCambio = "figura-cambio"
     static func archivo(_ t: FiguraTipo) -> String { "modelo." + t.rawValue }
+    /// El archivito con el avatar estándar elegido, al lado de esas carpetas.
+    static let elegido = "estandar"
 
     // MARK: Qué archivo se acepta
 

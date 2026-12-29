@@ -1,18 +1,20 @@
 import Foundation
 import SceneKit
 
-// Prueba de FiguraEscena (en la Mac, porque usa SceneKit): la silueta neutra que viene con la app se arma y pasa la misma cuenta
-// que la portada, y un USDZ hecho por Apple pasa la revisión del archivo y se lee igual.
+// Prueba de FiguraEscena (en la Mac, porque usa SceneKit): los avatares estándar que vienen con la app se arman y pasan la misma
+// cuenta que la portada, y un USDZ hecho por Apple pasa la revisión del archivo y se lee igual.
 var fallas = 0
 func vale(_ si: Bool, _ que: String) { print(si ? "✓ \(que)" : "✗ \(que)"); if !si { fallas += 1 } }
 
-let neutra = try Data(contentsOf: URL(fileURLWithPath: "Alma/Recursos/Salud/cuerpo-neutro.malla"))
-let malla = try neutra.withUnsafeBytes { try FiguraReglas.malla($0) }
+func abre(_ e: FiguraEstandar) throws -> FiguraMalla { try Data(contentsOf: URL(fileURLWithPath: "Alma/Recursos/Salud/\(e.recurso).malla")).withUnsafeBytes { try FiguraReglas.malla($0) } }
+let deMujer = SCNNode(), malla = try abre(.hombre)
+deMujer.addChildNode(FiguraEscena.nodo(try abre(.mujer)))
+vale(FiguraReglas.cuerpoEntero(FiguraEscena.puntos(deMujer), enMetros: true), "el avatar de mujer es un cuerpo entero y de pie")
 let nodo = FiguraEscena.nodo(malla), raiz = SCNNode()
 raiz.addChildNode(nodo)
 vale(FiguraEscena.triangulos(raiz) == malla.indices.count / 3, "cuenta los triángulos de la escena")
 let puntos = FiguraEscena.puntos(raiz)
-vale(puntos.count == malla.puntos.count && FiguraReglas.cuerpoEntero(puntos, enMetros: true), "la silueta neutra es un cuerpo entero y de pie")
+vale(puntos.count == malla.puntos.count && FiguraReglas.cuerpoEntero(puntos, enMetros: true), "el avatar de hombre es un cuerpo entero y de pie")
 vale(FiguraEscena.puntos(raiz, muestra: 1000).count <= 1200, "de una malla grande toma una muestra")
 nodo.simdScale = SIMD3<Float>(repeating: 2)
 let dobles = FiguraEscena.puntos(raiz)

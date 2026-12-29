@@ -1,5 +1,5 @@
 // Tu figura en Health (Alma/Health/FiguraReglas.swift): qué abre la portada, qué archivo se acepta, la lectura de un OBJ y si es
-// un cuerpo entero y de pie. Las figuras de aquí son inventadas (elipses) o la silueta neutra de la app: nunca una persona.
+// un cuerpo entero y de pie. Las figuras de aquí son inventadas (elipses) o los avatares estándar de la app: nunca una persona.
 // Las corre el robot en cada PR (testflight.yml, «Probar tu figura»), desde la raíz del repo.
 import Foundation
 
@@ -12,11 +12,25 @@ func lee(_ s: String) -> Result<FiguraMalla, FiguraFallo> {
 func falla(_ s: String) -> FiguraFallo? { if case .failure(let f) = lee(s) { return f }; return nil }
 
 // Qué abre la portada
-vale(F.candidatas(hayFigura: true, hayEscaneo: true) == [.figura, .escaneo, .neutra], "primero la figura que trajo o mejoró; después su escaneo; al final, la neutra")
-vale(F.candidatas(hayFigura: false, hayEscaneo: true) == [.escaneo, .neutra] && F.candidatas(hayFigura: false, hayEscaneo: false) == [.neutra], "sin nada guardado también hay un cuerpo: la portada nunca queda vacía")
-vale(F.aviso(hayFigura: true, seVe: .neutra) != nil && F.aviso(hayFigura: true, seVe: .figura) == nil && F.aviso(hayFigura: false, seVe: .neutra) == nil, "solo se avisa si su figura no abrió")
+vale(F.candidatas(hayFigura: true, hayEscaneo: true, hayEstandar: true) == [.figura, .escaneo, .estandar], "primero la figura que trajo o mejoró; después su escaneo; al final, el avatar estándar")
+vale(F.candidatas(hayFigura: false, hayEscaneo: true, hayEstandar: true) == [.escaneo, .estandar] && F.candidatas(hayFigura: false, hayEscaneo: false, hayEstandar: true) == [.estandar], "sin nada suyo se ve el estándar que eligió")
+var vacias = 0, preguntas = 0
+for bits in 0..<16 {
+    let c = F.candidatas(hayFigura: bits & 1 != 0, hayEscaneo: bits & 2 != 0, hayEstandar: bits & 4 != 0), roto = bits & 8 != 0
+    let elige = F.elige(candidatas: c, ningunaAbre: roto)
+    if c.isEmpty && !elige { vacias += 1 }
+    if elige && (bits & 4 != 0 || (!c.isEmpty && !roto)) { preguntas += 1 }
+}
+vale(vacias == 0, "la portada nunca queda vacía: sin nada que abrir, enseña los dos avatares")
+vale(preguntas == 0, "solo pregunta si no eligió y no hay otra cosa que ver: con su figura o su escaneo no pregunta nada")
+vale(F.elige(candidatas: [.figura], ningunaAbre: true), "si su figura no abre y nunca eligió, también puede elegir")
+
+// El avatar estándar
+vale(FiguraEstandar.allCases.map(\.nombre) == ["Hombre", "Mujer"] && FiguraEstandar.allCases.allSatisfy { FiguraEstandar.lee($0.guardado) == $0 }, "hombre o mujer: lo que se elige es lo que se lee después")
+vale(FiguraEstandar.lee(nil) == nil && FiguraEstandar.lee(Data()) == nil && FiguraEstandar.lee(Data([0xFF, 0x00])) == nil && FiguraEstandar.lee(Data("otro".utf8)) == nil, "sin elegir o con el archivo roto no adivina: vuelve a preguntar")
+vale(F.aviso(hayFigura: true, seVe: .estandar) != nil && F.aviso(hayFigura: true, seVe: nil) != nil && F.aviso(hayFigura: true, seVe: .figura) == nil && F.aviso(hayFigura: false, seVe: .estandar) == nil, "solo se avisa si su figura no abrió")
 vale(F.recuperar(hayFigura: false, hayAnterior: false) == nil && F.recuperar(hayFigura: true, hayAnterior: false) != nil && F.recuperar(hayFigura: false, hayAnterior: true) == "Recuperar mi figura", "se puede volver atrás, y volver de vuelta")
-vale(Set([F.carpeta, F.carpetaNueva, F.carpetaAnterior, F.carpetaCambio, "cara", "cuerpo", "cara-nuevo", "cuerpo-nuevo"]).count == 8, "la figura no comparte carpeta con los escaneos")
+vale(Set([F.carpeta, F.carpetaNueva, F.carpetaAnterior, F.carpetaCambio, F.elegido, "cara", "cuerpo", "cara-nuevo", "cuerpo-nuevo"]).count == 9, "la figura no comparte carpeta con los escaneos")
 vale(Set(FiguraFallo.allCases.map(\.texto)).count == FiguraFallo.allCases.count && FiguraFallo.allCases.allSatisfy { $0.texto.count > 30 }, "cada fallo dice qué pasó y qué hacer")
 
 // Qué archivo se acepta
@@ -105,13 +119,17 @@ vale(F.cuerpoEntero(cuerpo(pelo, alto: 1.7), enMetros: true), "con mucho pelo su
 vale(!F.cuerpoEntero([], enMetros: false) && !F.cuerpoEntero([SIMD3<Float>](repeating: SIMD3(1, 1, 1), count: 500), enMetros: false) && !F.cuerpoEntero(entera + [SIMD3(.nan, .infinity, 0)], enMetros: false), "vacío, un solo punto o números rotos: no")
 vale(F.postura(ancho: 0.5, alto: 1.7, fondo: 0.3) == .dePie && F.postura(ancho: 0.5, alto: 0.3, fondo: 1.7) == .zArriba && F.postura(ancho: 1.7, alto: 0.3, fondo: 0.5) == .acostada && F.postura(ancho: 1.75, alto: 1.7, fondo: 0.3) == .dePie && F.postura(ancho: .nan, alto: 1, fondo: 1) == .acostada, "si viene con Z hacia arriba se para; acostada se dice")
 
-// La silueta neutra de la app
-if let d = FileManager.default.contents(atPath: "Alma/Recursos/Salud/cuerpo-neutro.malla"), let m = try? d.withUnsafeBytes({ try F.malla($0) }) {
-    let alto = m.puntos.map(\.y).max() ?? 0
-    vale(F.cuerpoEntero(m.puntos, enMetros: true) && alto > 1.6 && alto < 1.8, "la silueta neutra abre, es un cuerpo entero y mide como una persona cualquiera")
-    vale(m.indices.count / 3 <= 20_000 && d.count < 600_000, "y es liviana")
-    vale(String(decoding: d.prefix(300), as: UTF8.self).contains("CC0"), "dice de dónde sale y su licencia")
-} else { vale(false, "la silueta neutra está en la app y abre") }
+// Los dos avatares estándar de la app
+var altos: [Float] = [], peso = 0
+for e in FiguraEstandar.allCases {
+    guard let d = FileManager.default.contents(atPath: "Alma/Recursos/Salud/\(e.recurso).malla"), let m = try? d.withUnsafeBytes({ try F.malla($0) }) else { vale(false, "\(e.nombre): está en la app y abre"); continue }
+    let ys = m.puntos.map(\.y), alto = (ys.max() ?? 0) - (ys.min() ?? 0)
+    altos.append(alto); peso += d.count
+    vale(F.cuerpoEntero(m.puntos, enMetros: true) && alto > 1.55 && alto < 1.85, "\(e.nombre): abre, es un cuerpo entero y mide como un adulto cualquiera")
+    vale(m.indices.count / 3 <= 20_000, "\(e.nombre): es liviano de dibujar")
+    vale(String(decoding: d.prefix(500), as: UTF8.self).contains("CC0"), "\(e.nombre): dice de dónde sale y su licencia")
+}
+vale(altos.count == 2 && altos[0] != altos[1] && peso < 1_200_000, "son dos figuras distintas y juntas pesan poco")
 
 print(fallas == 0 ? "Figura: todo bien" : "Figura: \(fallas) fallas")
 exit(fallas == 0 ? 0 : 1)

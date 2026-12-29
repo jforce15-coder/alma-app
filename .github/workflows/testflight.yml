@@ -3266,8 +3266,8 @@ jobs:
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/Health/EscaneoReglas.swift Pruebas/Escaneo/main.swift -o /tmp/escaneo && /tmp/escaneo
 
       # La portada abre siempre con un cuerpo (Juan, 29-dic-2026: «Nosotros ya tenemos de mi body una parte… el escaneo del 3D… como
-      # una opción para mejorarlo aún más, como un polycam»): la figura que la persona trajo o mejoró, su escaneo de cuerpo o la
-      # silueta neutra. Lo nuevo se enseña antes de reemplazar nada, y la figura anterior se puede recuperar.
+      # una opción para mejorarlo aún más, como un polycam»): la figura que la persona trajo o mejoró, su escaneo de cuerpo o el
+      # avatar estándar que eligió («ya sea de hombre o de mujer»). Lo nuevo se enseña antes de reemplazar nada, y la figura anterior se puede recuperar.
       - name: Probar tu figura
         if: env.SUBIR != 'true'
         run: |
@@ -3278,13 +3278,16 @@ jobs:
           if grep -nE 'FileHandle|FileManager|URL\(' "$FR" "$FE" | grep .; then
             echo "::error file=$V::Los archivos del cuerpo solo los abre y los guarda EscaneoVista (EscaneoGuardado)."; exit 1
           fi
-          for q in 'FiguraReglas.candidatas(' 'FiguraReglas.usdzSano(' 'FiguraReglas.tope(t)' 'FiguraReglas.cuerpoEntero(' 'startAccessingSecurityScopedResource()' 'forResource: "cuerpo-neutro", withExtension: "malla"' 'self.propone(' 'n.light = nil; n.camera = nil'; do
-            grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: la portada abre figura → escaneo de cuerpo → silueta neutra, y un archivo traído se revisa (tipo, tamaño, que abra y que sea un cuerpo entero) antes de enseñarlo."; exit 1; }
+          for q in 'FiguraReglas.candidatas(' 'FiguraReglas.usdzSano(' 'FiguraReglas.tope(t)' 'FiguraReglas.cuerpoEntero(' 'startAccessingSecurityScopedResource()' 'forResource: e.recurso, withExtension: "malla"' 'FiguraReglas.elige(' 'self.propone(' 'n.light = nil; n.camera = nil'; do
+            grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: la portada abre figura → escaneo de cuerpo → avatar estándar elegido (sin elegir, enseña los dos), y un archivo traído se revisa (tipo, tamaño, que abra y que sea un cuerpo entero) antes de enseñarlo."; exit 1; }
           done
           # Nada reemplaza a la figura sin que la persona la vea y la acepte: acepta solo se llama desde usa(), el botón «Usar esta».
           [ "$(grep -c 'EscaneoGuardado.acepta(' <<< "$LV")" = 1 ] && awk '/func usa\(\) -> Bool/{d=1} d&&/EscaneoGuardado.acepta\(/{ok=1} d&&/^    [}]/{exit} END{exit ok?0:1}' <<< "$LV" && grep -qF 'Pildora("Usar esta") { if m.usa()' <<< "$LV" \
             || { echo "::error file=$V::Un 3D nuevo (escaneado o traído) solo reemplaza al anterior cuando la persona lo vio y tocó «Usar esta» (EscaneoModelo.usa)."; exit 1; }
-          head -c 400 Alma/Recursos/Salud/cuerpo-neutro.malla | grep -q 'CC0' || { echo "::error file=Alma/Recursos/Salud/cuerpo-neutro.malla::La silueta neutra dice de dónde sale y su licencia (CC0). Nunca el cuerpo de una persona."; exit 1; }
+          for m in Alma/Recursos/Salud/*.malla; do
+            case "$m" in */cuerpo-hombre.malla|*/cuerpo-mujer.malla) ;; *) echo "::error file=$m::En la app solo van los dos avatares estándar. El cuerpo de una persona nunca entra al repo."; exit 1;; esac
+            head -c 500 "$m" | grep -q 'CC0' || { echo "::error file=$m::Un avatar estándar dice de dónde sale y su licencia (CC0). Nunca el cuerpo de una persona."; exit 1; }
+          done
           xcrun swiftc Alma/Health/FiguraReglas.swift Pruebas/Figura/main.swift -o /tmp/figura && /tmp/figura
           xcrun swiftc Alma/Health/FiguraReglas.swift Alma/Health/FiguraEscena.swift Pruebas/FiguraEscena/main.swift -o /tmp/figura-escena && /tmp/figura-escena
 
