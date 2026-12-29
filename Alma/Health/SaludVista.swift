@@ -7,11 +7,13 @@ import UIKit
 /// quiere ver más datos… los redirige a esas pantallas»): el cubo a pantalla completa, con fondo claro y neblina, y dentro la
 /// silueta en sombra (EscaneoAvatar; sin escaneo, el mismo cubo invita a hacerlo). Junto a la silueta, como mucho tres datos
 /// (SaludPortadaReglas: cuáles, en qué orden y si van al lado o abajo) y «Ver más datos», que abre la página de antes completa
-/// (SaludMasDatos). Aquí no hay página que baje: un dedo de lado gira la silueta y nada más se mueve.
+/// (SaludMasDatos); a su lado, «Mi cuerpo» (MiCuerpoVista: las medidas del gimnasio). Aquí no hay página que baje: un dedo de
+/// lado gira la silueta y nada más se mueve.
 struct SaludVista: View {
     @StateObject private var m = SaludModelo()
     @Environment(\.dismiss) private var cerrar
     @State private var masDatos = false
+    @State private var miCuerpo = false
     @State private var detalle: Medida?
     @State private var conexion = false
 
@@ -44,6 +46,7 @@ struct SaludVista: View {
                     .aire(EdgeInsets(top: s.top + CGFloat(SaludPortadaReglas.firma), leading: s.leading + lado - 12,
                                      bottom: abajo + 52 + altoFila, trailing: s.trailing + (alLado ? margen + columna : lado - 12)))
                     .pausa(masDatos)
+                    .pausa(miCuerpo)
                     .ignoresSafeArea()
                 VStack(spacing: CGFloat(SaludPortadaReglas.hueco)) {
                     firma.padding(.horizontal, margen)
@@ -52,8 +55,7 @@ struct SaludVista: View {
                         HStack(spacing: CGFloat(SaludPortadaReglas.hueco)) { ForEach(datos) { c in dato(c).frame(maxWidth: 180) } }
                             .frame(width: franja, alignment: .leading)
                     }
-                    BotonClaro("Ver más datos") { Portal.shared.pasar(tono: .claro) { masDatos = true } }
-                        .accessibilityHint("Abre la página de Health con todos tus datos")
+                    botones
                         .frame(width: alLado ? max(180, min(320, g.size.width - (margen + columna + 12) * 2)) : franja)
                 }
                 .padding(.top, 4)
@@ -81,9 +83,22 @@ struct SaludVista: View {
         .sheet(item: $detalle) { k in DetalleVista(m: m, medida: k, conectar: { detalle = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { abrirConexion() } }) }
         .fullScreenCover(isPresented: $conexion) { ConexionVista(m: m) }
         .fullScreenCover(isPresented: $masDatos) { SaludMasDatos(m: m) }
+        .fullScreenCover(isPresented: $miCuerpo) { MiCuerpoVista() }
     }
 
     private func abrirConexion() { m.reiniciarConexion(); Portal.shared.pasar(tono: .claro) { conexion = true } }
+
+    /// Abajo: «Ver más datos» y la entrada a Mi cuerpo, en el mismo renglón para no quitarle alto a la silueta.
+    private var botones: some View {
+        HStack(spacing: CGFloat(SaludPortadaReglas.hueco)) {
+            BotonClaro("Ver más datos") { Portal.shared.pasar(tono: .claro) { masDatos = true } }
+                .accessibilityHint("Abre la página de Health con todos tus datos")
+            BotonClaro("Mi cuerpo") { Portal.shared.pasar(tono: .claro) { miCuerpo = true } }
+                .accessibilityHint("Abre tus medidas y tu flexibilidad")
+                .frame(width: 128)
+        }
+        .lineLimit(1).minimumScaleFactor(0.6)
+    }
 
     /// La firma del deck: «ALMA» cierra Health; a la derecha, dónde estás.
     private var firma: some View {
@@ -327,6 +342,11 @@ struct Chip: View {
 struct Pildora: View {
     let t: String; let accion: () -> Void
     init(_ t: String, _ accion: @escaping () -> Void) { self.t = t; self.accion = accion }
+    var body: some View { PildoraDibujo(t: t).boton(accion) }
+}
+/// Solo su dibujo, para los botones que no son nuestros (el selector de fotos del sistema).
+struct PildoraDibujo: View {
+    let t: String
     var body: some View {
         HStack(spacing: 12) {
             Circle().fill(Tinta.peach).frame(width: 7, height: 7)
@@ -334,7 +354,6 @@ struct Pildora: View {
         }
         .padding(.leading, 22).padding(.trailing, 26).frame(height: 54)
         .background(Capsule().fill(Tinta.tinta)).foregroundStyle(Color(hex: 0xF7F1EA))
-        .boton(accion)
     }
 }
 

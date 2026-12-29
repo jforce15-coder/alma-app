@@ -3311,6 +3311,52 @@ jobs:
           xcrun swiftc Alma/Health/SaludPortadaReglas.swift Pruebas/SaludPortada/main.swift -o /tmp/salud-portada && /tmp/salud-portada
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/Health/EscaneoReglas.swift Alma/Health/SaludPortadaReglas.swift Pruebas/SaludCubo/main.swift -o /tmp/salud-cubo && /tmp/salud-cubo
 
+      # «Mi cuerpo», la primera rebanada de Body Skills (Juan, 29-dic-2026: «que automáticamente esté conectado con mi gimnasio,
+      # esté conectado con mi Health App»): peso, grasa, masa magra, altura, cintura, VO2 máx y ejercicios de Apple Salud (solo
+      # lectura, con su permiso aparte), y lo que Salud no guarda, de una captura leída en el teléfono que la persona revisa. Todo
+      # se queda en el teléfono, cifrado y fuera de iCloud. Lógica pura en BodySkills/.
+      - name: Probar Mi cuerpo
+        if: env.SUBIR != 'true'
+        run: |
+          V=Alma/Health/MiCuerpoVista.swift; O=Alma/Health/MiCuerpoModelo.swift; S=Alma/Health/SaludCuerpo.swift
+          limpio() { sed -E 's#(^|[[:space:]])//.*$##' "$1"; }
+          LV=$(limpio "$V"); LO=$(limpio "$O"); LS=$(limpio "$S"); LB=$(cat BodySkills/*.swift | sed -E 's#(^|[[:space:]])//.*$##')
+          # Nada sale del teléfono: ni red, ni Hub, ni voz, ni portapapeles, ni compartir, ni registros, ni avisos de iOS.
+          if printf '%s\n%s\n%s\n%s\n' "$LV" "$LO" "$LS" "$LB" | grep -nE 'URLSession|URLRequest|https?:|WK[A-Z]|Puente|NWConnection|Pasteboard|UIActivity|ShareLink|PHPhoto|PHAsset|SavedPhotos|[^.[:alnum:]]print\(|debugPrint|dump\(|NSLog|os_log|Logger|fileExporter|draggable|onDrag|UIDocument|temporaryDirectory|cachesDirectory|documentDirectory|copyItem|UserDefaults|AppStorage|SceneStorage|UNUserNotification|VozNativa|AgenteVoz|AVSpeech|NSUserActivity|CSSearchable|ImageRenderer|drawHierarchy' | grep .; then
+            echo "::error file=$V::Las medidas del cuerpo se quedan en el teléfono: Mi cuerpo no usa la red, el puente, la voz, Fotos, el portapapeles, compartir, avisos, preferencias sin cifrar ni registros."; exit 1
+          fi
+          # Cifrado, fuera de iCloud, privado a su archivo; y lo que no se pudo abrir nunca se pisa.
+          for q in 'private enum MiCuerpoGuardado' 'private enum MiCuerpoCaptura' 'isExcludedFromBackup = true' 'options: [.completeFileProtection]' 'as? FileProtectionType == .complete else { throw' 'guard !roto else' 'replaceItemAt(archivo, withItemAt: nuevo)'; do
+            grep -qF -- "$q" <<< "$LO" || { echo "::error file=$O::Falta «$q»: lo guardado va cifrado (se comprueba), fuera de iCloud, privado a su archivo, y no se escribe encima de algo que no se pudo abrir."; exit 1; }
+          done
+          if grep -rnE '"MiCuerpo"|medidas\.json' Alma BodySkills Clubs Moments --include='*.swift' | grep -vE "^$O:" | grep .; then
+            echo "::error::Solo Alma/Health/MiCuerpoModelo.swift toca la carpeta de Mi cuerpo. Para usar estas cifras en otro lado hace falta una decisión y revisar la privacidad."; exit 1
+          fi
+          # Apple Salud: solo lectura, con su permiso aparte (el de la portada no cambia) y sin pasar por las páginas.
+          grep -qF 'requestAuthorization(toShare: nil, read:' <<< "$LS" && grep -qF 'getRequestStatusForAuthorization(toShare: [], read:' <<< "$LS" && ! grep -nE '\.save\(|\.delete\(|HKWorkoutBuilder' <<< "$LS" \
+            || { echo "::error file=$S::Mi cuerpo solo lee de Apple Salud: pide el permiso con toShare vacío y nunca guarda ni borra ahí."; exit 1; }
+          if limpio Alma/Salud.swift | grep -nE 'bodyMass|bodyFat|leanBody|waistCirc|vo2Max|\.height\b' | grep .; then
+            echo "::error file=Alma/Salud.swift::Las medidas del cuerpo van en Alma/Health/SaludCuerpo.swift, con su permiso aparte: en el conjunto de Salud, la portada de Health volvería a decir que no hay permiso, y las páginas podrían pedirlas."; exit 1
+          fi
+          if grep -rnwE 'SaludCuerpo|MiCuerpoModelo' Alma Clubs Moments BodySkills --include='*.swift' | grep -vE '^Alma/Health/(SaludCuerpo|MiCuerpoModelo|MiCuerpoVista)\.swift:' | grep .; then
+            echo "::error::Las medidas del cuerpo solo las usa su pantalla (Mi cuerpo). Para llevarlas a otro lado hace falta una decisión y revisar la privacidad."; exit 1
+          fi
+          # El peso sale oculto y vuelve a ocultarse al salir de Alma; apagado, ni se pide.
+          for q in 'pesoVisible = false' 'if x == .peso, !pesoVisible {' 'if f == .active { m.refresca() } else { pesoVisible = false }'; do
+            grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: el peso sale oculto, se ve al tocar «Mostrar» y se vuelve a ocultar al salir."; exit 1; }
+          done
+          [ "$(grep -cF 'BodySkillsReglas.medidas(usaPeso: usaPeso)' <<< "$LS")" -ge 2 ] || { echo "::error file=$S::Lo que se pide y lo que se lee de Apple Salud sale de BodySkillsReglas.medidas(usaPeso:): si la persona no usa su peso, ni se pide."; exit 1; }
+          # La tapa, en la pantalla y en la revisión; y nada se guarda sin que la persona lo revise.
+          [ "$(grep -cF '.modifier(MiCuerpoVigia(tapada: $tapada))' <<< "$LV")" -ge 2 ] && [ "$(grep -cF 'if tapada { MiCuerpoTapa() }' <<< "$LV")" -ge 2 ] \
+            || { echo "::error file=$V::La tapa de privacidad va en Mi cuerpo y en la revisión de la captura."; exit 1; }
+          grep -qF 'MiCuerpoRevision(r: r) { m.guarda($0, fecha: $1) }' <<< "$LV" && [ "$(cat "$V" "$O" | grep -oE 'm\.guarda\(' | wc -l)" -eq 1 ] \
+            || { echo "::error file=$V::Lo leído de una captura solo se guarda desde la revisión (MiCuerpoRevision), con el toque de la persona."; exit 1; }
+          grep -qF '.fullScreenCover(isPresented: $miCuerpo) { MiCuerpoVista() }' Alma/Health/SaludVista.swift && grep -qF '.pausa(miCuerpo)' Alma/Health/SaludVista.swift \
+            || { echo "::error file=Alma/Health/SaludVista.swift::Mi cuerpo se abre desde la portada de Health, y el 3D se detiene mientras lo tapa."; exit 1; }
+          [ "$(cat BodySkills/*.swift | grep -E '^import ' | sort -u | tr '\n' ' ')" = "import Foundation " ] || { echo "::error file=BodySkills/BodySkillsReglas.swift::Las reglas de Body Skills solo importan Foundation."; exit 1; }
+          xcrun swiftc BodySkills/BodySkillsReglas.swift Pruebas/BodySkills/main.swift -o /tmp/body-skills && /tmp/body-skills
+          xcrun swiftc BodySkills/BodySkillsReglas.swift BodySkills/BodySkillsCapturaReglas.swift Pruebas/BodySkillsCaptura/main.swift -o /tmp/body-skills-captura && /tmp/body-skills-captura
+
       - name: Probar Clubs
         if: env.SUBIR != 'true'
         run: |
