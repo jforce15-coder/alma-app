@@ -39,6 +39,9 @@ enum ActividadReglas {
         /// Alma usa el iPhone por ti (Alma Control, Alma/MandoEnAlma.swift): cada paso, quién lo hace y el botón de parar. La
         /// pone solo la app.
         case mando
+        /// Alma está escuchando en el modo conferencia o tomando notas de una reunión (NotasReunionReglas): nace y muere con la
+        /// escucha, con «Terminar» a la mano. La pone solo la app (Conferencia).
+        case notas
 
         /// Las que puede poner una página del Hub. El encargo y la llamada los pone solo la app (los sabe ella).
         var dePagina: Bool { [.limpieza, .moment, .musica, .jam].contains(self) }
@@ -86,6 +89,8 @@ enum ActividadReglas {
         /// Un mensaje de Alma que llegó con la app fuera de la vista (Hub Decisión 103, AvisoFormaReglas): mientras esté, la
         /// isla lo muestra como el banner B (el mensaje a un lado, Alma viva del otro). nil casi siempre.
         var aviso: Aviso? = nil
+        /// Solo las notas de una reunión que pidieron hablando: lleva «Seguir tomando notas» (sin ese toque se apagan solas).
+        var seguir: Bool = false
     }
 
     /// El aviso en la isla (AvisoFormaReglas.aviso lo arma; IslaActividades lo pone en la Actividad viva).
@@ -143,7 +148,7 @@ enum ActividadReglas {
         case .encargo, .limpieza, .mando: return .progreso
         case .musica, .jam: return .ecualizador
         case .moment: return .cuenta
-        case .llamada: return .reloj
+        case .llamada, .notas: return .reloj
         case .fondo: return .los4
         case .progreso: return .etapas
         }
@@ -160,6 +165,7 @@ enum ActividadReglas {
         case .moment: return "camera.aperture"
         case .limpieza: return "bubbles.and.sparkles"
         case .progreso: return "los4uno"
+        case .notas: return "mic.fill"
         }
     }
 
@@ -328,6 +334,8 @@ enum ActividadReglas {
         case .fondo: return ahora.addingTimeInterval(2 * 60)
         // Trabaja 5 minutos como mucho (MandoReglas.minutos).
         case .mando: return ahora.addingTimeInterval(6 * 60)
+        // La app la vuelve a mandar cada minuto mientras escucha: si la app se cerró, la tarjeta lo dice (alVer).
+        case .notas: return ahora.addingTimeInterval(150)
         }
     }
 
@@ -336,7 +344,7 @@ enum ActividadReglas {
         switch t {
         case .encargo, .limpieza: return 15 * 60
         case .jam: return 5 * 60
-        case .moment, .musica, .llamada, .fondo, .progreso, .mando: return 0
+        case .moment, .musica, .llamada, .fondo, .progreso, .mando, .notas: return 0
         }
     }
 
@@ -346,8 +354,10 @@ enum ActividadReglas {
     static func relevancia(_ t: Tipo, teToca: Bool) -> Double {
         if teToca { return 100 }
         switch t {
-        // Alma tiene el teléfono en las manos: su Parar va primero que todo menos «Te toca».
-        case .mando: return 95
+        // Alma tiene el teléfono en las manos: su Parar solo cede ante «Te toca» y el micrófono abierto.
+        case .mando: return 94
+        // El micrófono abierto se ve siempre: solo «Te toca» le gana.
+        case .notas: return 95
         case .moment: return 90
         case .fondo: return 85
         case .llamada: return 80
@@ -381,11 +391,26 @@ enum ActividadReglas {
 
     static func actualizar(antes: Estado?, ahora: Estado, tipo: Tipo, ultima: Date?, reloj: Date) -> Bool {
         guard let a = antes else { return true }
-        if a == ahora { return false }
+        if a == ahora {   // las notas laten cada minuto para no verse viejas mientras escuchan
+            return tipo == .notas && (ultima.map { reloj.timeIntervalSince($0) >= notasLate } ?? true)
+        }
         var x = ahora; x.niveles = a.niveles; x.giro = a.giro
         if x != a { return true }   // cambió el sentido
         guard let u = ultima else { return true }
         return reloj.timeIntervalSince(u) >= cadaCuanto(tipo)
+    }
+
+    // MARK: - Alma escuchando (el modo conferencia y las notas de una reunión)
+
+    static let notasLate: TimeInterval = 60
+    static func notas(titulo: String, linea: String, desde: Date, seguir: Bool) -> Estado {
+        Estado(titulo: limpio(titulo, max: tituloMax), linea: limpio(linea), color: coral, desde: desde,
+               enlace: enlace(tipo: .notas), seguir: seguir)
+    }
+    /// Lo que se ve: si la app dejó de latir (se cerró), la tarjeta ya no dice que escucha ni ofrece botones.
+    static func alVer(_ t: Tipo, _ e: Estado, vieja: Bool) -> Estado {
+        guard t == .notas, vieja else { return e }
+        return Estado(titulo: "Alma dejó de escuchar", linea: "Abre Alma para tomar notas otra vez", color: e.color, listo: true, enlace: e.enlace)
     }
 
     // MARK: - Movimiento (cambia en cada actualización; la isla lo anima)
@@ -558,6 +583,7 @@ extension ActividadReglas.Estado {
         fondo = try? c.decode(IslaFondoReglas.Fondo.self, forKey: .fondo)
         progreso = try? c.decode(ProgresoReglas.Isla.self, forKey: .progreso)
         aviso = try? c.decode(ActividadReglas.Aviso.self, forKey: .aviso)
+        seguir = (try? c.decode(Bool.self, forKey: .seguir)) ?? seguir
     }
 }
 

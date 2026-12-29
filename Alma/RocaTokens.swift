@@ -110,6 +110,17 @@ enum RocaTokens {
         static let color: UInt32 = 0xAAA198
         static let parpadeo = 5.5, dura = 0.17, cierra = 0.85
     }
+
+    // Alma expandida (Decisión 227 del Hub): el zoom de dos dedos, los ojos, el Cuadrito y el brillo del borde
+    enum Expandida {
+        static let umbral = 0.5, vuelve = 0.12, cojin = 80.0, goma = 0.55, paseo = 64.0, cierra = 0.72
+        static let proyecta = 0.12, quietoDedo = 0.09, minimo = 0.22, lleno = 1.08, quieto = 0.2
+        static let sigue: [Double] = [0.09, 1.0], abre: [Double] = [0.62, 0.82], cierraResorte: [Double] = [0.62, 0.82], rebota: [Double] = [0.46, 0.52]
+        static let ojosAncho = 0.19, ojosAlto = 0.17, ojosMax = 132.0, ojosY = 0.45, ojosYCon = 0.3, ojosYBajo = 0.42, ojosYConBajo = 0.22, bajo = 500.0
+        static let cuadritoAsoma = 0.42, cuadritoMin = 4.5, cuadritoPalabra = 0.42, cuadritoMax = 9.0
+        static let lanzaRecorrido = 0.24, lanzaMin = 140.0, lanzaMax = 240.0, lanzaSitio = 1.4, lanzaPiso = 72.0, lanzaToma = 18.0, lanzaEje = 1.2, lanzaLibre = 60.0, lanzaGoma = 90.0
+        static let suave = (luz: 0.68, voz: 0.45, ancho: 46.0), viva = (luz: 1.0, voz: 0.9, ancho: 96.0)
+    }
 }
 
 /// Un glifo de la roca (logo, monograma o destello) en su caja SVG.

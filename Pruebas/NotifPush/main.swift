@@ -69,6 +69,20 @@ let largo = "Juan, revisé lo que pediste. " + String(repeating: "Hay más detal
 c = NotifPush.contenido(texto: largo)
 revisa(c.subtitulo == "Juan, revisé lo que pediste" && c.cuerpo.hasPrefix("Juan, revisé"), "largo: la primera frase arriba y el texto entero abajo")
 
+// MARK: - Quién escribe y de qué tema (Hub Decisión 226)
+
+let deClaudio = NotifPush.datos(["alma": ["id": "q1", "tipo": "pendientes", "titulo": "Necesito tu respuesta", "quien": "claudio", "tema": "Cámara del iPad", "orbita": "mpcam1"]])
+revisa(deClaudio?.quien == "claudio" && deClaudio?.tema == "Cámara del iPad", "el push dice quién escribe y de qué tema")
+c = NotifPush.contenido(texto: "¿Derecha o abajo?", titulo: "Necesito tu respuesta", lineas: ["Pedido: x"], quien: "claudio", tema: "Cámara del iPad")
+revisa(c.titulo == "Claudio" && c.subtitulo == "Cámara del iPad" && c.cuerpo == "¿Derecha o abajo?", "como un mensaje: quién, de qué tema y qué dijo")
+revisa(NotifPush.datos(["alma": ["id": "q1", "tipo": "pendientes", "quien": "otro"]])?.quien == "" && NotifPush.nombre("otro") == "Alma", "un nombre que no conoce la app nunca firma: escribe Alma")
+var ph = PlanNotif()
+revisa(NotifPush.hilo(ph, orbita: "mpcam1") == "alma.tema.mpcam1" && NotifPush.hilo(ph, orbita: "") == AjustesNotif.hiloDeSiempre, "los avisos de un tema van juntos; sin tema, el hilo de siempre")
+ph.hilo = "alma.equipo"
+revisa(NotifPush.hilo(ph, orbita: "mpcam1") == "alma.equipo", "si Juan eligió agrupar de otra forma, manda su ajuste")
+let pc = NotifPush.previo(["previo": NotifPush.paraVer(titulo: "Necesito tu respuesta", texto: "¿Derecha o abajo?", lineas: [], quien: "claudio", tema: "Cámara del iPad")])
+revisa(pc?.quien == "claudio" && pc?.titulo == "Cámara del iPad" && NotifPush.destinoJS(.pendiente("mp:mpcam1"), texto: "", previo: pc).contains("\"quien\":\"claudio\""), "al tocarla, su chat sale ya con quién y qué decía")
+
 // MARK: - Sin duplicados
 
 revisa(!NotifPush.mostrarLocal(["id": "a1", "push": true], enCentro: []), "lo que ya salió por push no se arma otra vez en la app")
@@ -122,6 +136,8 @@ revisa(NotifPush.destino(["alma": ["id": "a", "tipo": "pendientes", "abrir": ["t
        "lo que necesita su sí abre su tarjeta (manda «abrir», no el anillo)")
 revisa(NotifPush.destino(["id": "a", "abrir": ["t": "noti", "id": "av:av7:123"]]) == .notificacion("av:av7:123"), "la local lleva lo mismo en userInfo: su renglón en Notificaciones")
 revisa(NotifPush.destino(["id": "a", "abrir": ["t": "orbita", "id": "mpmpcupos1"]]) == .orbita("mpmpcupos1"), "el resultado de un pedido: el chat de ese pedido")
+revisa(NotifPush.teToca(["custom": ["a": ["alma": ["id": "a", "tipo": "pendientes", "abrir": ["t": "tetoca", "id": "navegador"]]]]]) == "navegador" && NotifPush.teToca(["abrir": ["t": "tetoca", "id": "revisor"]]) == "revisor", "«Te toca a ti»: la pestaña de ese agente, por push o local")
+revisa(NotifPush.teToca(["abrir": ["t": "tetoca", "id": "otro"]]) == nil && NotifPush.teToca(["abrir": ["t": "pend", "id": "navegador"]]) == nil && NotifPush.teToca(pushConv) == nil, "solo los cuatro, y solo con ese destino")
 revisa(NotifPush.destino(pushViejo) == .orbita("mpmpcupos1"), "un Hub viejo (sin «abrir»): el anillo, como antes")
 revisa(NotifPush.destino(viejo) == nil && NotifPush.destino(["abrir": ["t": "conv", "id": "a\"><script>"]]) == nil && NotifPush.destino(["abrir": ["t": "otra", "id": "x"]]) == nil,
        "sin destino o con un id raro, nada: se abre la app como siempre")

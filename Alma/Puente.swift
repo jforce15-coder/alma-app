@@ -25,7 +25,8 @@ import WebKit
 ///   { accion: "fotosContactos", numeros }   → la foto de los Contactos del iPhone solo de esos números (FotosContactosIOS.swift, Hub #567 T4) → AlmaFotosCt.evento({ permiso, fotos })
 ///   { accion: "joule", que, temp_c, minutos, receta } → el sous vide Joule original por Bluetooth (Joule.swift, alma/cocina.html):
 ///                                              estado · emparejar · iniciar (con la receta, si viene de una) · temperatura · tiempo ·
-///                                              comida · parar · olvidar · soltar (para el otro aparato) · registro ·
+///                                              comida · parar · cerrar («Cerrar de todos modos», el paro forzado: solo tras la
+///                                              pregunta «cierre_pregunta») · olvidar · soltar (para el otro aparato) · registro ·
 ///                                              mandarRegistro (al Hub, para Claude). Con el Joule en el otro aparato, lo que se toca
 ///                                              va como orden al dueño por el Hub (Joule.swift, «Un Joule, dos aparatos»)
 ///                                              → AlmaJoule.evento({ tipo, agua, paso, … }) · AlmaJoule.registro(lista)
@@ -116,6 +117,11 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         NotificationCenter.default.addObserver(forName: Temporizadores.cambio, object: nil, queue: .main) { [weak self] n in
             guard let e = n.object as? [String: Any] else { return }
             self?.responder(TemporizadorReglas.funcionPagina, [e], seguro: true)
+        }
+        // El giro que Alma acaba de decir, para el Cuadrito de Alma expandida en el inicio (AlmaExpandida.swift; Hub Decisión 227).
+        NotificationCenter.default.addObserver(forName: AlmaExpandida.paraPagina, object: nil, queue: .main) { [weak self] n in
+            guard let e = n.object as? [String: Any] else { return }
+            self?.responder(AlmaExpandidaReglas.funcionCuadrito, [e], seguro: true)
         }
         _ = Temporizadores.shared   // despierta: revisa los que terminaron y retoma el reloj
         // La isla con señal y batería (Hub Decisión 157): lo que cambia se manda a la página a la vista (AlmaIsla.aparato).
@@ -208,6 +214,9 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             default: break
             }
             responder(TransporteReglas.funcionPagina, [t.estado], seguro: true)
+        case AlmaExpandidaReglas.accionPuente:   // Alma expandida en el inicio (Hub js/alma-expandida.js): el toquecito, la pantalla despierta y el brillo
+            guard m.frameInfo.isMainFrame else { return }
+            AlmaExpandida.shared.pagina(d)
         case "contexto":   // Alma guía en el inicio (Hub js/alma-guia.js): el Contexto del momento, calculado aquí y solo para la página
             guard m.frameInfo.isMainFrame else { return }
             let c = ContextoMomento.shared
@@ -254,6 +263,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "sesiones":   // Los 4 → «Sesiones de los 4» (SesionesVista.swift): las cuatro pestañas de agente, pantalla nativa
             // toque = 1: los tocaron en la barra o en la isla; ContentView decide con Los4ToqueReglas.destino (quietos → la
             // Pregunta de Los 4). Sin toque (un botón «Sesiones» explícito), siempre sus pestañas.
+            // que = "latir": la página acaba de mandarles un pedido; la app late ya y no abre nada.
+            if d["que"] as? String == "latir" { SesionesAgentes.shared.refrescar(); return }
             let toque = (d["toque"] as? NSNumber)?.intValue == 1
             // texto: el ejemplo del banner de Los 4 (solo desde la página): llega escrito a la Pregunta, sin mandarse.
             var info: [String: Any]? = toque ? ["toque": true] : nil
@@ -288,6 +299,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
                 UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.8)   // el golpecito lo da la app al recibirlo
             }
             NotificationCenter.default.post(name: .abrirCamara, object: morph)
+        case AprenderReglas.accion:   // Aprender piano (Hub js/aprender.js, Decisión 229): { que: "hola" | "adios" | "midi" | "despierta" | "pared" }
+            if m.frameInfo.isMainFrame { Aprender.shared.recibir(d, de: m.webView) }
         case "clubs":   // menú de Alma → «Clubs» (Hub Decisión 067): el módulo Clubs a pantalla completa (Alma/ClubsEnAlma.swift)
             NotificationCenter.default.post(name: .abrirClubs, object: nil)
         case "control":   // Alma usa el iPhone por ti (Alma/MandoEnAlma.swift). El Hub lo ofrece solo al principal; sin la pieza, no pasa nada
@@ -318,8 +331,9 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             let c = Conferencia.shared
             c.alEvento = { [weak self] e in self?.responder("AlmaConf.evento", [e]) }
             switch d["que"] as? String ?? "" {
-            case "on": c.poner(true)
+            case "on": if m.frameInfo.isMainFrame { c.poner(true) }   // el micrófono y lo que se dijo, solo la página principal
             case "off": c.poner(false)
+            case "vivo": if m.frameInfo.isMainFrame { c.verVivo = (d["on"] as? Bool) ?? false }   // el panel de las notas: manda la transcripción mientras está abierto
             case "mudo": c.silenciar((d["on"] as? Bool) ?? false)   // el botón del micrófono: deja de oír sin apagar el modo
             case "musica": UserDefaults.standard.set((d["on"] as? Bool) ?? false, forKey: AudioCalle.claveConferencia)   // «Bajar la música cuando Alma hable»
             default: break
@@ -461,7 +475,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
     }
 
     /// El sous vide Joule (Joule.swift): { accion: "joule", que: "estado" | "emparejar" | "iniciar" | "temperatura" | "tiempo" |
-    /// "comida" | "parar" | "olvidar" | "soltar" | "registro" | "mandarRegistro", temp_c, minutos, receta }. Lo que pasa va a la página como AlmaJoule.evento({ tipo, … }).
+    /// "comida" | "parar" | "cerrar" | "esperar" | "olvidar" | "soltar" | "registro" | "mandarRegistro", temp_c, minutos, receta }. Lo que pasa va a la página como AlmaJoule.evento({ tipo, … }).
     private func joule(_ d: [String: Any]) {
         let j = Joule.shared
         // seguro: tras Iniciar la página pasa al inicio, que no tiene AlmaJoule.evento (los datos del feed siguen llegando).
@@ -476,6 +490,8 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "tiempo": j.tiempo(minutos: minutos ?? 60)
         case "comida": j.comida()
         case "parar": j.parar()
+        case "cerrar": j.cerrarForzado()   // «Cerrar de todos modos» (el paro forzado): solo vale tras la pregunta «cierre_pregunta»; lo decide la persona
+        case "esperar": j.esperarCierre()  // «Esperar» en esa pregunta: «cerrar» deja de valer hasta que se pregunte otra vez
         case "olvidar": j.olvidar()
         case "registro": responder("AlmaJoule.registro", [j.tomarRegistro()])
         case "soltar": j.soltar()   // «Soltar el Joule»: el dueño desconecta para que el otro aparato lo tome

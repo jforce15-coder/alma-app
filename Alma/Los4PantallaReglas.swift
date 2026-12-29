@@ -134,9 +134,10 @@ enum Los4PantallaReglas {
         return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
     }
     /// ¿Se le puede tomar foto a la página? Nunca a una pantalla privada (clave, código, tarjeta, captcha) ni a la del
-    /// pago o dar acceso: esas son de Juan. Tampoco en blanco o mientras carga.
-    static func puedeFotografiar(direccion: String, privada: Bool, deJuan: Bool, cargando: Bool) -> Bool {
-        !privada && !deJuan && !cargando && direccion.hasPrefix("https://") && !sitio(direccion).isEmpty
+    /// pago o dar acceso: esas son de Juan. Tampoco en blanco, mientras carga
+    /// o mientras Juan la usa.
+    static func puedeFotografiar(direccion: String, privada: Bool, deJuan: Bool, cargando: Bool, enUso: Bool = false) -> Bool {
+        !privada && !deJuan && !enUso && !cargando && direccion.hasPrefix("https://") && !sitio(direccion).isEmpty
     }
     /// Las fotos de una pestaña, de la más nueva a la más vieja: una por sitio (la nueva reemplaza a la vieja del mismo
     /// sitio y pasa adelante), como mucho `tope`.

@@ -155,6 +155,25 @@ jobs:
         if: env.SUBIR != 'true'
         run: xcrun swiftc Alma/FaseDiaReglas.swift Pruebas/FaseDia/main.swift -o /tmp/fase-dia && /tmp/fase-dia
 
+      # Aprender piano (Juan, 28-dic-2026; Decisión 229 del Hub): la segunda pantalla con solo la clase y el piano por cable o
+      # Bluetooth. Aquí: que nada de esto toque el micrófono ni el audio de las llamadas, que la pared no lleve puente con la
+      # app, que el pedido venga de la página principal, y las reglas (qué página, qué pide, las teclas del piano).
+      - name: Probar Aprender
+        if: env.SUBIR != 'true'
+        run: |
+          if grep -nE 'AVAudioSession|AVAudioEngine|AVCapture|SesionAudio|requestRecordPermission|makeKeyAndVisible' Alma/Aprender.swift Alma/AprenderReglas.swift; then
+            echo "::error file=Alma/Aprender.swift::Aprender no toca el micrófono, la sesión de audio de las llamadas ni la ventana principal: el micrófono es de la página (Decisión 229 del Hub)."; exit 1
+          fi
+          if grep -nE 'userContentController|addUserScript' Alma/Aprender.swift; then
+            echo "::error file=Alma/Aprender.swift::La pared solo muestra: su página no lleva puente ni código de la app."; exit 1
+          fi
+          grep -A1 'case AprenderReglas.accion:' Alma/Puente.swift | grep -q 'if m.frameInfo.isMainFrame { Aprender.shared.recibir(d, de: m.webView) }' \
+            || { echo "::error file=Alma/Puente.swift::Aprender solo le hace caso a la página principal, nunca a un marco de adentro."; exit 1; }
+          grep -q 'windowExternalDisplayNonInteractive { c.delegateClass = EscenaPared.self }' Alma/RespuestaSiri.swift \
+            || { echo "::error file=Alma/RespuestaSiri.swift::Sin EscenaPared, antes de iOS 27 la pared no muestra la clase (Alma/Aprender.swift)."; exit 1; }
+          xcrun swiftc Alma/AprenderReglas.swift Pruebas/Aprender/main.swift -o /tmp/aprender
+          /tmp/aprender
+
       # El estilo del mapa (Juan, 7-dic-2026, banco «Calle clay»: la ciudad de un solo color, negro mate con brillo suave, como
       # plastilina). EstiloMapaReglas es la única fuente de colores y brillo de la Guía 3D, el minimapa y los mapas de Google y
       # Apple: ningún Guia*.swift ni Mapa*.swift lleva un color suelto. Lógica pura (valores del banco, contraste de la ruta
@@ -272,6 +291,23 @@ jobs:
             || { echo "::error file=Alma/ManosAlma.swift::Todo lo que Alma escribe en una página se anota con __almaEscribi: sin eso, la pestaña se duerme y se pierde."; exit 1; }
           xcrun swiftc Alma/DormirReglas.swift Pruebas/Dormir/main.swift -o /tmp/dormir
           /tmp/dormir
+
+      # Un video a pantalla completa (Juan, 27-dic-2026): mientras corre el video principal, las barras se esconden y cada una
+      # vuelve con su orilla. La página se prueba con node Pruebas/VideoCompleto/pagina.mjs (Chromium; no está en la Mac del PR).
+      - name: Probar un video a pantalla completa
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/VideoCompletoReglas.swift Pruebas/VideoCompleto/main.swift -o /tmp/videocompleto
+          /tmp/videocompleto
+          grep -q 'privada: !NavegadorReglas.seVe(senales, liberada: false)' Alma/Navegador.swift && grep -q 'delicada: MundoReglas.esPrivada(host: host' Alma/Navegador.swift && grep -q 'prestada: SesionesAgentes.shared.esPrestada(web)))' Alma/Navegador.swift \
+            && grep -q 'private var aTodaPantalla: Bool { video.corre && video.permiso(videoCabe) &&' Alma/ContentView.swift && grep -q 'navega && !enOtraCosa && ' Alma/ContentView.swift \
+            || { echo "::error file=Alma/ContentView.swift::Las barras nunca se esconden en una página de contraseña, pago o banco, ni donde trabajan Los 4, ni con una llamada o un campo de escribir (VideoCompletoReglas.admite y permiso, videoCabe)."; exit 1; }
+          grep -q 'override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { false }' Alma/VideoCompleto.swift && grep -q 'g.cancelsTouchesInView = false' Alma/VideoCompleto.swift \
+            || { echo "::error file=Alma/VideoCompleto.swift::Las orillas miran los toques sin quedárselos: el reproductor los recibe igual."; exit 1; }
+          grep -q 'VideoCompleto.shared.toco(web)' Alma/Navegador.swift && grep -q 'pantallas.setObject(web.observe(' Alma/Navegador.swift && grep -q 'R.cierra(permiso: permiso(lugar), aLaVista: w === web' Alma/VideoCompleto.swift \
+            || { echo "::error file=Alma/Navegador.swift::Nada se esconde sin un toque de la persona en esa página, y la pantalla completa se vigila en cada pestaña (VideoCompleto)."; exit 1; }
+          grep -q 'if w === web, w.fullscreenState != .notInFullscreen { return }' Alma/GiroVista.swift \
+            || { echo "::error file=Alma/GiroVista.swift::Mientras la página está en la pantalla completa de iOS no se vuelve a poner en su lugar: la sacaría de ahí."; exit 1; }
 
       - name: Probar las direcciones más limpias para los agentes
         if: env.SUBIR != 'true'
@@ -920,6 +956,28 @@ jobs:
           xcrun swiftc Alma/ModoVozReglas.swift Pruebas/ModoVoz/main.swift -o /tmp/modo-voz
           /tmp/modo-voz
 
+      # Notas de una reunión (Juan, 27-dic-2026; Hub specs/2026-12-27-notas-de-reunion): qué frase las enciende y cuál no (nunca un micrófono que se
+      # enciende solo), y que se diga cuando el iPhone no deja oír en vez de guardar una nota vacía. Lógica pura.
+      - name: Probar las notas de una reunión
+        if: env.SUBIR != 'true'
+        run: |
+          grep -q 'NotasReunionReglas.entender(' Alma/Conferencia.swift && grep -q 'NotasReunionReglas.entender(' Alma/EscuchaInicio.swift && grep -q 'NotasReunionReglas.entender(' Alma/VozNativa.swift && grep -q 'NotasReunionReglas.entender(' Alma/ModoCalle.swift \
+            || { echo "::error::Una de las cuatro puertas (conferencia, inicio, llamada, Modo calle) no entiende «toma notas de esta reunión»."; exit 1; }
+          grep -q 'NotasReunionReglas.sinNota(' Alma/Conferencia.swift && grep -q 'NotasReunionReglas.aviso(' Alma/Conferencia.swift \
+            || { echo "::error::La conferencia no dice cuando no oye (guardaría una nota vacía)."; exit 1; }
+          grep -q 'Conferencia.shared.pedirPorVoz(' Alma/EscuchaInicio.swift && grep -q 'Conferencia.shared.pedirPorVoz(' Alma/ModoCalle.swift && grep -q 'Conferencia.shared.pedirPorVoz(' Alma/VozNativa.swift && grep -q 'NotasReunionReglas.toca(' Alma/Conferencia.swift \
+            || { echo "::error::Las notas pedidas por voz van por Conferencia.pedirPorVoz (Alma lo dice y duran 7 minutos) y la conferencia mira su límite (NotasReunionReglas.toca)."; exit 1; }
+          if grep -rn 'Conferencia\.shared\.poner(true' Alma | grep -v '^Alma/Puente.swift:.*isMainFrame'; then echo "::error::Solo el toque en la página principal enciende la conferencia con poner(true); por voz, Conferencia.pedirPorVoz."; exit 1; fi
+          grep -q 'case "on": if m.frameInfo.isMainFrame' Alma/Puente.swift && grep -q 'case "vivo": if m.frameInfo.isMainFrame' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::Encender la conferencia y ver lo que se dice es solo de la página principal."; exit 1; }
+          grep -q 'IslaActividades.shared.notas(' Alma/Conferencia.swift && grep -q 'NotasReunionReglas.alSalir(' Alma/Conferencia.swift && grep -q -- '- Alma/NotasIntent.swift' project.yml || { echo "::error file=Alma/Conferencia.swift::Mientras Alma escucha se ve: la Actividad en vivo «Tomando notas» o su notificación."; exit 1; }
+          grep -q 'completeUnlessOpen' Alma/Conferencia.swift && grep -q 'Conferencia.borrarAudioViejo()' Alma/AlmaApp.swift || { echo "::error file=Alma/Conferencia.swift::El audio de la reunión va protegido y se borra al abrir la app."; exit 1; }
+          grep -q 'let turnoVoz = VozID.shared.turno()' Alma/VozNativa.swift && grep -q 'nuevos: v.veredictos(turno.nuevos)' Alma/VozNativa.swift && grep -q 'EcoManosLibres.toqueNotas(' Alma/VozNativa.swift || { echo "::error file=Alma/VozNativa.swift::Las notas pedidas en una llamada miran el veredicto de ese turno, y el toque del anillo pasa por EcoManosLibres.toqueNotas."; exit 1; }
+          if awk '/private func conectar\(agente: /{p=1} p{print} p&&/^    }$/{exit}' Alma/VozNativa.swift | grep -q 'VozID.shared.nuevaLlamada()' || [ "$(grep -c 'VozID.shared.nuevaLlamada()' Alma/VozNativa.swift)" -ne 2 ]; then echo "::error file=Alma/VozNativa.swift::VozID.nuevaLlamada va al empezar a conectar (hablar y reconectar), antes de abrir el micrófono; en conectar(agente:) borraría lo que ya se dijo."; exit 1; fi
+          grep -q 'NotasReunionReglas.notificaFuera(' Alma/Conferencia.swift && grep -q 'NotasReunionReglas.sinDondeVerse(' Alma/Conferencia.swift || { echo "::error file=Alma/Conferencia.swift::Si la Actividad en vivo falta fuera de la app sale la notificación; sin ninguna de las dos, se dice al encender."; exit 1; }
+          grep -q 'NotasReunionReglas.sinActividad(self.origen' Alma/Conferencia.swift && grep -q 'c.anillo(enciende)' Alma/VozNativa.swift || { echo "::error file=Alma/Conferencia.swift::Fuera de la vista, sin Actividad ni notificaciones, Alma lo dice en voz alta o se apaga; el anillo enciende por Conferencia.anillo."; exit 1; }
+          xcrun swiftc Alma/NotasReunionReglas.swift Pruebas/NotasReunion/main.swift -o /tmp/notas-reunion
+          /tmp/notas-reunion
+
       # Hablar con Claudio (Hub #550): quién cambia a quién, qué se pide al Hub, cuándo se corta la frase de antes y el halo
       # naranja de Claudio. Lógica pura.
       - name: Probar Hablar con Claudio
@@ -1073,7 +1131,7 @@ jobs:
           grep -q -- '-weak_framework FoundationModels' project.yml || { echo "::error file=project.yml::FoundationModels va enlazada débil (-weak_framework): sin eso la app se cae al abrir en iOS 17 a 25."; exit 1; }
           # Al terminar de medir, la pantalla despierta queda como la pidan las demás partes: CerebroLocal.otraParteDespierta las nombra.
           D="$(grep -rl 'isIdleTimerDisabled' --include='*.swift' Alma Moments Clubs | LC_ALL=C sort | tr '\n' ' ')"
-          [ "$D" = "Alma/CerebroLocal.swift Alma/Conferencia.swift Alma/GuiaCamino.swift Alma/Macro.swift Alma/SesionAgente.swift Alma/TarjetasClub.swift " ] || { echo "::error file=Alma/CerebroLocal.swift::Cambió quién deja la pantalla despierta ($D). Súmalo o quítalo en CerebroLocal.otraParteDespierta y en esta lista: si no, al terminar la medición se le apaga la pantalla."; exit 1; }
+          [ "$D" = "Alma/AlmaExpandida.swift Alma/Aprender.swift Alma/CerebroLocal.swift Alma/Conferencia.swift Alma/GuiaCamino.swift Alma/Health/EscaneoVista.swift Alma/Macro.swift Alma/SesionAgente.swift Alma/TarjetasClub.swift " ] || { echo "::error file=Alma/CerebroLocal.swift::Cambió quién deja la pantalla despierta ($D). Súmalo o quítalo en CerebroLocal.otraParteDespierta y en esta lista: si no, al terminar la medición se le apaga la pantalla."; exit 1; }
           xcrun swiftc Alma/CerebroLocalReglas.swift Pruebas/CerebroLocal/main.swift -o /tmp/cerebro-local
           /tmp/cerebro-local
       # «Qué puede este equipo» (Juan, 23-dic-2026): la voz, el dictado, el modelo de Apple y lo de hoy, en palabras simples. Lógica pura.
@@ -1232,6 +1290,7 @@ jobs:
 
       # El sous vide Joule original por Bluetooth (Juan, 12-dic-2026; Joule.swift, alma/cocina.html del Hub): los bytes de cada
       # mensaje contra los de joule-ble (Apache-2.0), leer el feed, el paso que se muestra y el registro sin la llave. Lógica pura.
+      # Y el paro forzado (Juan, 29-dic-2026): cuándo se pregunta «¿Cerrar la cocción aquí?», el paro pendiente, su cancelación y su vencimiento.
       - name: Probar el Joule
         if: env.SUBIR != 'true'
         run: |
@@ -1250,6 +1309,32 @@ jobs:
           grep -q 'guard let o = R.ordenValida(d) else' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::Una orden remota pasa por JouleReglas.ordenValida (lista cerrada, límites, 30 s) antes de ejecutarse."; exit 1; }
           # El registro al Hub va sin el nombre del Joule (registroParaHub), nunca crudo.
           grep -q 'let limpio = R.registroParaHub(lineas, nombres: nombres)' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::El registro que va al Hub pasa por JouleReglas.registroParaHub."; exit 1; }
+          # El paro forzado (Juan, 29-dic-2026: «un force stop… Eso es algo que el usuario va a decidir»): la cocción nunca se cierra sola.
+          # «Cerrar de todos modos» solo vale tras la pregunta, y cerrarForzada solo se llama al decidirlo la persona (aquí o en el otro aparato).
+          grep -q 'guard cierreOfrecido, CoccionJoule.shared.activa else' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::«Cerrar de todos modos» (cerrarForzado) solo vale después de la pregunta «¿Cerrar la cocción aquí?»: la cocción nunca se cierra sola."; exit 1; }
+          [ "$(grep -rhoE '\.cerrarForzada\(' Alma | wc -l | tr -d ' ')" = "2" ] || { echo "::error file=Alma/Joule.swift::CoccionJoule.cerrarForzada se llama solo en dos lugares de Alma/Joule.swift: cerrarForzado (lo decidió la persona aquí) y cierreDelHub (lo decidió en el otro aparato)."; exit 1; }
+          grep -q 'guard que == .mandar, listo, datosFeed else' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::El paro pendiente solo manda «parar» con el Joule conectado y un dato del feed de esta conexión (JouleReglas.paroAlVolver)."; exit 1; }
+          grep -A1 'func empezar(receta' Alma/CoccionJoule.swift | grep -q 'quitarParo()' || { echo "::error file=Alma/CoccionJoule.swift::Otra cocción cancela el paro pendiente de la anterior (quitarParo al empezar): la nueva no se para."; exit 1; }
+          # La pregunta se apaga (revisión de seguridad, 29-dic-2026): vale 2 min y solo para su cocción (JouleReglas.ofertaVale); la enciende solo
+          # preguntarCierre y la apagan «Esperar», un «Parar» que sí llega (aquí o por el otro aparato), reconectar, otra cocción y cerrar.
+          grep -q 'private var cierreOfrecido: Bool { R.ofertaVale(oferta, coccionEmpezo: CoccionJoule.shared.coccion?.empezo, ahora: Date()) }' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::cierreOfrecido sale de JouleReglas.ofertaVale (la pregunta vale 2 min y solo para su cocción): nunca un interruptor que se queda prendido."; exit 1; }
+          [ "$(grep -c 'oferta = R.OfertaCierre(' Alma/Joule.swift)" = "1" ] && grep -A3 'private func preguntarCierre()' Alma/Joule.swift | grep -q 'oferta = R.OfertaCierre(' || { echo "::error file=Alma/Joule.swift::La pregunta se enciende en un solo lugar: preguntarCierre (cuando «Parar» no llegó al Joule)."; exit 1; }
+          grep -q 'func esperarCierre() { oferta = nil }' Alma/Joule.swift && grep -q 'case "esperar": j.esperarCierre()' Alma/Puente.swift || { echo "::error file=Alma/Joule.swift::«Esperar» apaga la pregunta (Puente «esperar» → Joule.esperarCierre): para cerrar después hay que tocar «Parar» otra vez."; exit 1; }
+          grep -q "if r != nil { self?.oferta = nil }" Alma/Joule.swift && grep -q 'if w.que == "parar", est == "ok" { oferta = nil }' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::Un «Parar» que sí llega al Joule (aquí o por el otro aparato) apaga la pregunta."; exit 1; }
+          grep -A2 'private func paroConexionNueva()' Alma/Joule.swift | grep -q 'oferta = nil' && grep -B1 '^        listo = true$' Alma/Joule.swift | grep -q 'paroConexionNueva()' || { echo "::error file=Alma/Joule.swift::Al reconectar se apaga la pregunta (paroConexionNueva justo antes de listo = true)."; exit 1; }
+          grep -A1 'CoccionJoule.shared.quitarParo()   // la persona inicia otra cocción' Alma/Joule.swift | grep -q 'oferta = nil' || { echo "::error file=Alma/Joule.swift::Otra cocción apaga la pregunta de la anterior (iniciar)."; exit 1; }
+          # El paro pendiente que no nació en esta conexión le pregunta primero al Hub si hay otra cocción (JouleReglas.paroConElHub), antes de parar
+          # y antes del primer latido (que pisa lo que el Hub sabe del dueño). Y «quieto» solo con el paso que dijo el feed de esta conexión.
+          grep -A1 'guard que == .mandar, listo, datosFeed else' Alma/Joule.swift | grep -q 'guard paroConElHub() else { return }' || { echo "::error file=Alma/Joule.swift::Antes de mandar un paro pendiente se pasa por paroConElHub: si el Hub sabe de otra cocción, no se para."; exit 1; }
+          grep -A1 'guard !latiendo || soltar, hayHub else { return }' Alma/Joule.swift | grep -q 'if !soltar, !paroConElHub() { return }' || { echo "::error file=Alma/Joule.swift::Con un paro pendiente de antes, el latido espera a paroConElHub: el primer latido pisa lo que el Hub sabe del dueño."; exit 1; }
+          [ "$(grep -c 'R.otraCoccionCancela(CoccionJoule.shared.paro, empezo: R.coccionDelHub(j))' Alma/Joule.swift)" = "2" ] || { echo "::error file=Alma/Joule.swift::La respuesta del Hub (en paroConElHub y en alHub) aplica otraCoccionCancela con JouleReglas.coccionDelHub: la cocción que late el dueño o la que latía al soltar el Joule (ultima)."; exit 1; }
+          # Si el paro pendiente se quita por otra cocción, se dice («Hay otra cocción en curso: no la paré»): nunca se quita callado. Y el
+          # aparato que no tiene el Joule cambia su cocción por la más nueva que late el Hub, con su inicio (JouleReglas.hubLateOtra).
+          grep -q 'CoccionJoule.shared.quitarParo(); self?.decirParoOtra()' Alma/Joule.swift && grep -A2 'el Hub sabe de otra cocción en curso: el paro pendiente de la anterior se cancela' Alma/Joule.swift | grep -q 'self.decirParoOtra()' || { echo "::error file=Alma/Joule.swift::Cuando el paro pendiente se quita por otra cocción (jouleCierre con otra: true, o la respuesta del Hub al reconectar) se dice con decirParoOtra: nunca se quita callado."; exit 1; }
+          grep -A3 'private func decirParoOtra()' Alma/Joule.swift | grep -q '"mensaje": R.textoParoOtra' || { echo "::error file=Alma/Joule.swift::decirParoOtra le manda a la página el texto de JouleReglas.textoParoOtra («Hay otra cocción en curso: no la paré»)."; exit 1; }
+          grep -q 'let otra = R.hubLateOtra(local: coccion?.empezo, hub: empezo)' Alma/CoccionJoule.swift && grep -q 'if coccion == nil || otra {' Alma/CoccionJoule.swift || { echo "::error file=Alma/CoccionJoule.swift::Si el Hub late otra cocción más nueva, desdeHub cambia la de aquí por esa, con su inicio (JouleReglas.hubLateOtra)."; exit 1; }
+          grep -A5 'switch R.avisoCierre(j) {' Alma/Joule.swift | grep -A2 'case .otra:' | grep -q 'CoccionJoule.shared.quitarParo()' || { echo "::error file=Alma/Joule.swift::Si jouleCierre responde otra: true (el Hub sabe de una cocción más nueva), el paro pendiente se quita (JouleReglas.avisoCierre)."; exit 1; }
+          grep -q 'R.paroAlVolver(p, pasoJoule: pasoVisto ?? .desconocido' Alma/Joule.swift && grep -q 'R.jouleQuieto(pasoVisto: pasoVisto)' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::El paro pendiente decide con el paso que dijo el feed de esta conexión (pasoVisto): sin paso, ni se para ni se quita."; exit 1; }
 
       # Alma se queda en la Cocina (Juan, 12-dic-2026; Hub js/alma-cocina.js): la llamada sin salir de la página, con lo que
       # se ve como contexto, y el cambio de tema (tema_cocina) pasa a la página, que decide si va al inicio o vuelve.
@@ -1397,6 +1482,21 @@ jobs:
           grep -q 'Los4MapaReglas.arrancar(vista, ultimo: arranco' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::el arranque rápido lo decide Los4MapaReglas.arrancar (una vez por minuto)"; exit 1; }
           grep -q 'Los4AyudaReglas.disponible(url: url)' Alma/NavegadorIsla.swift && grep -q 'Los4AyudaReglas.pedido(R.opcion(modo), url: Direcciones.limpia(url)' Alma/NavegadorIsla.swift && grep -q 'evaluateJavaScript(Los4AyudaReglas.sondeo)' Alma/NavegadorIsla.swift || { echo "::error file=Alma/NavegadorIsla.swift::pedir desde la isla del navegador mira la página solo con Los4AyudaReglas.sondeo y manda solo Los4AyudaReglas.pedido (sin claves ni tarjetas)"; exit 1; }
           ! grep -n 'evaluateJavaScript(' Alma/NavegadorIsla.swift | grep -v 'evaluateJavaScript(Los4AyudaReglas.sondeo)' || { echo "::error file=Alma/NavegadorIsla.swift::la isla del navegador no corre otro JavaScript en la página que el sondeo"; exit 1; }
+      # Los 4 te ayudan mientras navegas (proyecto «Alma App › Navegador: Los 4 presentes mientras navegas»; Juan eligió
+      # «A · Salen a señalar», 27-dic-2026): juntos en fila debajo de la isla y el que sabe sale a marcar la contraseña, lo
+      # que falta, dónde seguir o dónde buscar. Lógica pura (Los4SenalanReglas; su prueba revisa también que el sondeo solo
+      # devuelve tipo y recuadro, nunca lo escrito, y que no manda nada) y el cableado: salen y vuelven con LosCuatroIslaReglas
+      # (casa .debajo, salir, volver) y se pintan con LosCuatroIsla.punto.
+      - name: Probar Los 4 te ayudan al navegar
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Alma/NavegadorReglas.swift Alma/DireccionReglas.swift Alma/LlavesReglas.swift Alma/MundoReglas.swift Alma/Los4SenalanReglas.swift Pruebas/Los4Senalan/main.swift -o /tmp/los4senalan
+          /tmp/los4senalan
+          grep -q 'Los4SenalanCapa(ap: AlmaEnIslaReglas.siempre(' Alma/ContentView.swift && grep -q 'Los4SenalanReglas.presencia(' Alma/ContentView.swift && grep -q 'Los4Senalan.shared.llego(nav)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::Los 4 te ayudan van en el navegador: la capa Los4SenalanCapa (solo si Los4SenalanReglas.presencia lo deja) y Los4Senalan.shared.llego(nav) al terminar de cargar"; exit 1; }
+          grep -q 'onChange(of: presenciaLos4, initial: true) { _, p in Los4Senalan.shared.cambia(p, nav) }' Alma/ContentView.swift && grep -q 'if presenciaLos4 != .nadie {' Alma/ContentView.swift && grep -q 'privada: nav.privada?.rawValue)' Alma/ContentView.swift && grep -q 'solo: presenciaLos4 != .fila)' Alma/ContentView.swift && grep -q 'modifier(MideAvisoTeToca())' Alma/ContentView.swift && grep -q 'allowsHitTesting(!solo)' Alma/Los4Senalan.swift && grep -q 'R.seDice(m, self.presencia' Alma/Los4Senalan.swift && grep -q 'presencia == .fila ? R.sondeo : R.sondeoClave' Alma/Los4Senalan.swift && grep -q 'otraPagina(oldValue, direccion) { VideoCompleto.shared.olvidar(); Los4Senalan.shared.calla() }' Alma/Navegador.swift || { echo "::error file=Alma/ContentView.swift::Los 4 te ayudan: con la fila escondida o al cambiar de dirección, callan (Los4Senalan.cambia y calla); con la pausa de privacidad solo sale el Revisor (presencia .solo), debajo del aviso, sin recibir toques ni hablar encima de él"; exit 1; }
+          reglas() { awk '/^ *var (CODIGO|TARJETA|PAGO_SRC) = /{print} /^ *function (pista|tipo)\(e\) \{$/{f=1} f{print} f&&/^ *}$/{f=0}' "$1" | sed 's/^ *//'; }
+          [ "$(reglas Alma/Navegador.swift | wc -l)" -ge 18 ] && [ "$(reglas Alma/Navegador.swift)" = "$(reglas Alma/Los4SenalanReglas.swift)" ] || { echo "::error file=Alma/Los4SenalanReglas.swift::qué es una contraseña, un código o una tarjeta lo dicen las mismas reglas del detector (Navegador.jsDetector: CODIGO, TARJETA, PAGO_SRC, pista y tipo): copia las líneas iguales en el sondeo"; exit 1; }
+          grep -q 'I.salir(i, lugar' Alma/Los4Senalan.swift && grep -q 'I.volver(i, lugar' Alma/Los4Senalan.swift && grep -q 'LosCuatroIsla.punto(&gc, i, pose' Alma/Los4Senalan.swift && grep -q 'TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !los4.activo))' Alma/Los4Senalan.swift || { echo "::error file=Alma/Los4Senalan.swift::el que señala sale y vuelve con LosCuatroIslaReglas (salir, volver), se pinta con LosCuatroIsla.punto y hay un solo reloj, apagado cuando nadie está afuera"; exit 1; }
       # El turno al momento (Hub Decisión 079) y las esperas de las pestañas de Los 4: uno a la vez, máximo 3 repeticiones,
       # cortado sin sesión o en segundo plano; la pausa cuenta desde la acción anterior y el tope por sitio no cambia.
       - name: Probar el turno al momento y las esperas
@@ -1497,7 +1597,7 @@ jobs:
             || { echo "::error file=Alma/PasosPedido.swift::«Volver aquí» pide la página de nuevo (abrir), nunca el historial ni un formulario; la foto de un paso pasa por PasosPedidoReglas.foto antes y después de tomarla, y vive solo en memoria."; exit 1; }
           grep -q 'p.envio.pagina || p.envio.pendiente == true || p.formulario.enviado' Alma/Navegador.swift && grep -q 'formulario.sale(enviado: \[.formSubmitted, .formResubmitted, .backForward\].contains(a.navigationType), recarga: a.navigationType == .reload' Alma/Navegador.swift && grep -q 'R.noReintenta(url: w.url' Alma/PasosPedido.swift \
             || { echo "::error file=Alma/Navegador.swift::Un formulario enviado (también por GET, o en camino) no se vuelve a abrir, y «Reintentar» solo pide en el sitio del pedido."; exit 1; }
-          grep -q 'PasosPedido.shared.enPausa { resultado(SesionesReglas.noDisponible' Alma/SesionAgente.swift && grep -q 'WebVista(web: nav.web, cede: anchoPasos)' Alma/ContentView.swift \
+          grep -q 'PasosPedido.shared.enPausa { resultado(EntrarReglas.usaJuan' Alma/SesionAgente.swift && grep -q 'WebVista(web: nav.web, cede: anchoPasos)' Alma/ContentView.swift \
             || { echo "::error file=Alma/SesionAgente.swift::Con Juan en una página de antes no corre ningún paso, y la página le cede el ancho a la línea (nunca encima)."; exit 1; }
       # El navegador con Alma en la isla (Juan, 23-dic-2026; «A · Una frase y se va»): nada flota encima de la página. Abajo, en
       # su espacio, regresar, la voz y las pestañas; arriba, la isla con el campo. Las sugerencias salen de reglas en el aparato
@@ -1519,7 +1619,7 @@ jobs:
           ! grep -nE 'URLSession|URLRequest' Alma/NavegadorIsla.swift Alma/NavegadorIslaReglas.swift || { echo "::error file=Alma/NavegadorIslaReglas.swift::Las sugerencias salen de reglas en el aparato: no se manda nada."; exit 1; }
           grep -q 'if PrestamoReglas.autoriza(vista, pedido: p\["pedido"\] as? String, x, ahora: Date())' Alma/SesionAgente.swift && grep -q 'switch PrestamoReglas.paso(accion, destino: destino' Alma/SesionAgente.swift && grep -q 'guard !corriendo || webDelPaso === web else' Alma/SesionAgente.swift && grep -q 'PrestamoReglas.sigue(vista, x, ahora: Date())' Alma/SesionAgente.swift && grep -q 'nav.sePresta(w), PrestamoReglas.enSitio(' Alma/SesionAgente.swift && grep -q 'w === web && privada == nil && Los4AyudaReglas.disponible(' Alma/Navegador.swift \
             || { echo "::error file=Alma/SesionAgente.swift::La pestaña de Juan solo se presta para su pedido, en su sitio y sin pausa de privacidad (PrestamoReglas)."; exit 1; }
-          grep -q 'if let s = sitioPrestado, !PrestamoReglas.enSitio(web.url, s) { fuera = true; fin(nil); return }' Alma/SesionAgente.swift && grep -q 'PrestamoReglas.conGuardia(llamada, $0)' Alma/SesionAgente.swift && grep -q 'if let s = prestado, let no = PrestamoReglas.noSale(' Alma/SesionAgente.swift && grep -q 'atras: tab.web.backForwardList.backItem?.url' Alma/SesionAgente.swift && grep -q 'if mira, tab.web === miraEn, PrestamoReglas.yaMiro(r) { self.miraAntes\[rol\] = nil }' Alma/SesionAgente.swift && grep -q 'if tab.toca != nil { self.miraAntes\[rol\] = PrestamoReglas.fraseMira }' Alma/SesionAgente.swift && grep -q 'case .toca(let u, let que):' Alma/SesionAgente.swift && grep -q 'tab.dejar(u, que) {' Alma/SesionAgente.swift && grep -q 'a\["prestada"\] = sitioPrestado != nil' Alma/SesionAgente.swift && grep -q 'if (prestada) return teToca(e);' Alma/ManosAlma.swift && grep -q 'if (agente) { var c = confirma(e); if (c) return c; }' Alma/ManosAlma.swift && grep -q 'var pto = alcanzar(e); if (pto.tapado) return pto;   // no se marca' Alma/ManosAlma.swift && [ "$(grep -c 'SesionesAgentes.shared.listo(' Alma/SesionAgente.swift)" = 0 ] && grep -q 'if toca != nil { soltarToca(); return }' Alma/SesionAgente.swift && grep -q 'PrestamoReglas.trasPrestamo(accion)' Alma/SesionAgente.swift && grep -q 'PrestamoReglas.prestable(' Alma/Navegador.swift \
+          grep -q 'if let s = sitioPrestado, !PrestamoReglas.enSitio(web.url, s) { fuera = true; fin(nil); return }' Alma/SesionAgente.swift && grep -q 'PrestamoReglas.conGuardia(llamada, $0)' Alma/SesionAgente.swift && grep -q 'if let s = prestado, let no = PrestamoReglas.noSale(' Alma/SesionAgente.swift && grep -q 'atras: tab.web.backForwardList.backItem?.url' Alma/SesionAgente.swift && grep -q 'if mira, tab.web === miraEn, PrestamoReglas.yaMiro(r), !tab.sinMirar { self.miraAntes\[rol\] = nil }' Alma/SesionAgente.swift && grep -q 'if tab.toca != nil { self.miraAntes\[rol\] = PrestamoReglas.fraseMira }' Alma/SesionAgente.swift && grep -q 'case .toca(let u, let que):' Alma/SesionAgente.swift && grep -q 'tab.dejar(u, que) {' Alma/SesionAgente.swift && grep -q 'a\["prestada"\] = sitioPrestado != nil' Alma/SesionAgente.swift && grep -q 'if (prestada) return teToca(e);' Alma/ManosAlma.swift && grep -q 'if (agente) { var c = confirma(e); if (c) return c; }' Alma/ManosAlma.swift && grep -q 'var pto = alcanzar(e); if (pto.tapado) return pto;   // no se marca' Alma/ManosAlma.swift && [ "$(grep -c 'SesionesAgentes.shared.listo(' Alma/SesionAgente.swift)" = 0 ] && grep -q 'if toca != nil { soltarToca(); return }' Alma/SesionAgente.swift && grep -q 'PrestamoReglas.trasPrestamo(accion)' Alma/SesionAgente.swift && grep -q 'PrestamoReglas.prestable(' Alma/Navegador.swift \
             || { echo "::error file=Alma/SesionAgente.swift::En la pestaña de Juan, fuera de su sitio no se corre ni se cuenta nada, lo delicado solo lo toca o lo abre Juan con su dedo, el pedido sigue solo con su «Listo», el agente mira antes de seguir y un buscador no se presta (PrestamoReglas; Hub Decisión 189)."; exit 1; }
           grep -q 'self.permisos.gastar(datos\["permiso"\] as? String, de: datos\["permiso_de"\] as? String, numero: t("numero"), pagina: self.web.url)' Alma/SesionAgente.swift && grep -q 'self.permisos.pidio(paso: paso, numero: numero, pagina: self.web.url' Alma/SesionAgente.swift && grep -q 'if let sello { args\["sello"\] = sello }' Alma/SesionAgente.swift && grep -q 'no = ya ? null : frena(e, r, sello); if (no) return no;' Alma/ManosAlma.swift && grep -q 'var q = deQuien(e); if (!q.clara) return sinSi(e);' Alma/ManosAlma.swift && grep -q 'return vale(sello, e, r, q) ? null : pregunta(e, r, q);' Alma/ManosAlma.swift && grep -q 'var b = debajo(e, pto);' Alma/ManosAlma.swift && grep -q "tocar(a.id, a.confirmado === true ? a.sello : '')" Alma/ManosAlma.swift && grep -q 'Navegador.jsPrivada + DelicadoReglas.js' Alma/ManosAlma.swift && ! grep -q 'RIESGO_URL' Alma/ManosAlma.swift \
             || { echo "::error file=Alma/SesionAgente.swift::En la pestaña de un agente, el sí de Juan vale para el botón que lo pidió, en su fila y en esa carga de la página, y para un solo toque; si no se sabe cuál es, lo toca Juan (PermisoReglas, frena() y vale() en las manos); lo delicado sale de una sola lista (DelicadoReglas)."; exit 1; }
@@ -1649,6 +1749,35 @@ jobs:
           /tmp/tetoca
           grep -q 'TeTocaReglas.primero(agentes())' Alma/TeToca.swift && grep -q 'TeTocaReglas.mostrar(' Alma/TeToca.swift || { echo "::error file=Alma/TeToca.swift::cuándo sale la ventanita lo deciden TeTocaReglas.primero y TeTocaReglas.mostrar (10 min entre avisos)"; exit 1; }
           grep -q 'TeToca.shared.arrancar()' Alma/SesionAgente.swift && grep -q 'TeToca.shared.desdeNotificacion' Alma/Notificaciones.swift && grep -q 'TeToca.shared.panelAbierto' Alma/SesionesVista.swift || { echo "::error::Te toca a ti: falta el arranque (SesionAgente), la notificación (Notificaciones) o la pantalla de Los 4"; exit 1; }
+
+      # Entrar sin interrupciones (Juan, 26-dic-2026: la página se reinició dos veces con la contraseña a medio escribir). Mientras
+      # le toca a Juan nadie más mueve esa pestaña. Una sola puerta la navega: un load, goBack o reload suelto no pasa de aquí.
+      - name: Probar entrar sin interrupciones
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/EntrarReglas.swift Pruebas/Entrar/main.swift -o /tmp/entrar
+          /tmp/entrar
+          [ "$(grep -cE '\.load\(|loadHTMLString|\.loadFileURL|loadSimulatedRequest' Alma/SesionAgente.swift)" = 1 ] && grep -A8 'func navegar(_ u: URL, por q: EntrarReglas.Quien' Alma/SesionAgente.swift | grep -q 'donde.load(URLRequest(url: u))' && grep -A3 'if donde === web {' Alma/SesionAgente.swift | grep -q 'guard EntrarReglas.navega(q, deJuanAhora) else { return false }' \
+            || { echo "::error file=Alma/SesionAgente.swift::La pestaña de un agente cambia de página solo por PestanaAgente.navegar(_:por:), que se niega si es de Juan (EntrarReglas): un load suelto le borra lo que está escribiendo."; exit 1; }
+          [ "$(grep -cE '\.(goBack|goForward|go\(to:|reload|reloadFromOrigin)\b' Alma/SesionAgente.swift)" = 1 ] && grep -A4 'private func volver() -> Bool {' Alma/SesionAgente.swift | grep -q 'guard EntrarReglas.navega(.agente, deJuanAhora) else { return false }' \
+            || { echo "::error file=Alma/SesionAgente.swift::La pestaña de un agente vuelve atrás solo por PestanaAgente.volver() y nunca se recarga (EntrarReglas)."; exit 1; }
+          ! grep -nE '(tab|pestanas\[[^]]*\]\??|pestana\([^)]*\)\??)\.web\.(load|reload|goBack|goForward|go|evaluateJavaScript)' Alma/*.swift \
+            || { echo "::error::Nadie mueve por fuera la página de una pestaña de Los 4: usa tab.navegar(_:por:) (EntrarReglas)."; exit 1; }
+          grep -qF 'if let no = tab.noCorre(accion, url: ManosAlma.texto(datos["url"])) { resultado(no, id: id); return }' Alma/SesionAgente.swift && grep -q 'if let p = deJuanAhora, p != .entra { fin(ocupadaPorJuan); return }' Alma/SesionAgente.swift && grep -q 'if self.deJuanAhora == nil { hacer() } else { fin(self.ocupadaPorJuan) }' Alma/SesionAgente.swift && grep -q 'if EntrarReglas.quieta(juan) {' Alma/SesionAgente.swift \
+            || { echo "::error file=Alma/SesionAgente.swift::Con Juan en la página no corre, no toca ni enfoca nada de un agente: al llegar el paso, antes de salir y en cada orden de las manos (EntrarReglas)."; exit 1; }
+          grep -q 'r = EntrarReglas.sinLoSuyo(r)' Alma/SesionAgente.swift && grep -q 'PrestamoReglas.yaMiro(r), !tab.sinMirar' Alma/SesionAgente.swift && grep -q 'let url = tab.paraSoltar' Alma/SesionAgente.swift && grep -q 'enUso: delicada || deJuanAhora != nil' Alma/SesionAgente.swift && grep -q 'tab.delicada || tab.deJuanAhora != nil' Alma/PasosPedido.swift && [ "$(grep -c '"op": "mano"' Alma/SesionAgente.swift)" = 1 ] \
+            || { echo "::error file=Alma/SesionAgente.swift::Con Juan en la página no sale lo que hay en ella ni se le toma foto, y «mano» se le manda al Hub solo desde cuidarJuan (EntrarReglas.Mano)."; exit 1; }
+          grep -q 'if EntrarReglas.yaEsta(d, actual: direccion, abierta' Alma/SesionAgente.swift && grep -q 'if let h = hecho\[rol\], h.clave == clave { resultado(h.r, id: id); return }' Alma/SesionAgente.swift \
+            || { echo "::error file=Alma/SesionAgente.swift::Un «abrir» de la página ya abierta no la recarga y un paso ya hecho que el Hub repite se contesta igual, sin hacerlo dos veces (EntrarReglas)."; exit 1; }
+          grep -q 'case .espera: return EntrarReglas.usaJuan' Alma/SesionAgente.swift \
+            || { echo "::error file=Alma/SesionAgente.swift::Un paso que no corre porque Juan usa la página vuelve con EntrarReglas.usaJuan: así el Hub no lo pasa al otro aparato."; exit 1; }
+          grep -q 'if let falta = tab.faltaPrestada(accion) {' Alma/SesionAgente.swift && grep -q 'self.esperando.remove(id) != nil else { return }' Alma/SesionAgente.swift && grep -q 'for id in esperando { resultado(SesionesReglas.noDisponible, id: id) }' Alma/SesionAgente.swift && grep -A2 'didBecomeActiveNotification' Alma/SesionAgente.swift | grep -q 'volvioLaApp()' \
+            && grep -A1 'guard EntrarReglas.siguePrestada(tab.prestada' Alma/SesionAgente.swift | grep -q 'self.correr(p)' && grep -q 'if vida == .activa { pestanas.values.forEach { $0.cuidarMarcos() } }' Alma/SesionAgente.swift && [ "$(grep -c '\$0.cuidarMarcos()' Alma/SesionAgente.swift)" = 1 ] \
+            || { echo "::error file=Alma/SesionAgente.swift::En la recién prestada el paso espera en la app (faltaPrestada) y corre solo si sigue el mismo préstamo (siguePrestada); al volver a la app se renuevan los marcos (volvioLaApp) y solo se vencen con la app activa."; exit 1; }
+          grep -q 'func webViewWebContentProcessDidTerminate' Alma/SesionAgente.swift && grep -q 'EntrarReglas.alMorir(' Alma/SesionAgente.swift \
+            || { echo "::error file=Alma/SesionAgente.swift::Si iOS cierra la página, lo decide EntrarReglas.alMorir: sin esa función WebKit la recarga solo y se pierde lo escrito."; exit 1; }
+          [ "$(awk '/private func completa\(_ rol/,/^}/' Alma/TeToca.swift | grep -c 'ignoresSafeArea(.keyboard)')" = 1 ] && grep -q 'ignoresSafeArea(.keyboard)' Alma/SesionesVista.swift && grep -q 'arrastre.isEnabled = m == .ventanita' Alma/TeToca.swift \
+            || { echo "::error file=Alma/TeToca.swift::El teclado no encoge la página de Juan (ignoresSafeArea(.keyboard)) y el arrastre de la ventanita se apaga con la página grande."; exit 1; }
 
       # Tarjeta de Alma (Hub Decisión 071, 16-dic-2026): el Hub pone la tarjeta en la entrega del paso «tarjeta» y la pestaña
       # del Navegador la escribe en los campos del pago sin que el agente la vea; nada de la tarjeta vuelve al Hub ni al
@@ -1893,6 +2022,13 @@ jobs:
         run: |
           xcrun swiftc Alma/AudioCalle.swift Alma/SesionAudioReglas.swift Alma/SpotifyReglas.swift Pruebas/Spotify/main.swift -o /tmp/spotify
           /tmp/spotify
+      # Alma expandida (Juan, 28-dic-2026: «que Alma absorbiera la pantalla y solo se vieran los ojos»; Hub Decisión 227).
+      - name: Probar Alma expandida (dos dedos, lanzarla con uno, los ojos y el Cuadrito)
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/RocaTokens.swift Alma/AlmaExpandidaReglas.swift Pruebas/AlmaExpandida/main.swift -o /tmp/alma-expandida
+          /tmp/alma-expandida
+
       - name: Probar el contexto del momento
         if: env.SUBIR != 'true'
         run: |
@@ -2371,6 +2507,46 @@ jobs:
             || { echo "::error file=$R::El robot de Find by ALMA sube solo con FIND_BY_ALMA_TESTFLIGHT = si, y el permiso de navegador por defecto solo con FIND_NAVEGADOR_POR_DEFECTO = si (cuando Apple lo dé)."; exit 1; }
           xcrun swiftc Alma/NavegadorReglas.swift Alma/PestanasReglas.swift Alma/SitioSeguroReglas.swift FindByAlma/FindReglas.swift Pruebas/Find/main.swift -o /tmp/find
           /tmp/find
+
+      # Pedazos (app aparte que mide el modelo grande por pedazos; Juan, 27-dic-2026: «Sí, constrúyela»): que sea su propia app
+      # (com.spacioam.pedazos, «Pedazos»), que no vaya dentro de Alma, que no lleve red, llaves, sesión, paquetes ni permisos
+      # de iOS (solo mide el equipo), que el modelo de prueba se lea sin la caché del sistema (si no, la medida mentiría) y se
+      # borre siempre, que suba a TestFlight solo detrás de su variable, y las reglas (PedazosReglas) con su prueba.
+      - name: Probar Pedazos
+        if: env.SUBIR != 'true'
+        run: |
+          PYML="$(awk '/^  Pedazos:/{f=1;print;next} f&&/^  [A-Za-z]/{f=0} f' project.yml)"
+          [ -n "$PYML" ] || { echo "::error file=project.yml::Falta el target Pedazos (la app aparte que mide el modelo por pedazos)."; exit 1; }
+          if printf '%s\n' "$PYML" | grep -nE '^[[:space:]]+(dependencies|entitlements):|^[[:space:]]+- (package|framework|sdk|target):|UIBackgroundModes|CFBundleURLTypes|CFBundleDocumentTypes|associated-domains|NSAppClip|NS[A-Za-z]+UsageDescription'; then
+            echo "::error file=project.yml::Pedazos no lleva dependencias, permisos de Apple, esquemas, modos de fondo ni permisos de iOS: solo mide el equipo."; exit 1
+          fi
+          if grep -nE '^[[:space:]]+- target: Pedazos[[:space:]]*$' project.yml; then
+            echo "::error file=project.yml::Pedazos no va dentro de Alma ni de otro target: es una app aparte, con su propio robot."; exit 1
+          fi
+          printf '%s\n' "$PYML" | grep -q 'PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.pedazos$' \
+            && printf '%s\n' "$PYML" | grep -q 'CFBundleDisplayName: Pedazos$' \
+            && grep -q 'static let bundle = "com.spacioam.pedazos"' Pedazos/PedazosReglas.swift \
+            || { echo "::error file=project.yml::Pedazos: una app con su identificador com.spacioam.pedazos (PedazosReglas.bundle) y el nombre «Pedazos» bajo el ícono."; exit 1; }
+          if grep -rnE 'URLSession|URLRequest|WKWebView|Keychain|SecItem|script\.google|sa_auth|Authorization|[Aa]pi[_-]?[Kk]ey|OneSignal|GoogleMaps|Spotify|SherpaOnnx|UserDefaults' Pedazos --include='*.swift'; then
+            echo "::error::Pedazos no usa la red, llaves, la sesión con el Hub, los paquetes de Alma ni guarda nada: todo se queda en el equipo y el modelo de prueba se borra."; exit 1
+          fi
+          grep -q 'fcntl(fd, F_NOCACHE, 1)' Pedazos/PedazosMotor.swift \
+            && grep -q 'defer { Self.borrarArchivo() }' Pedazos/PedazosMotor.swift \
+            && grep -q 'PedazosMotor.borrarArchivo()' Pedazos/PedazosEstado.swift \
+            || { echo "::error file=Pedazos/PedazosMotor.swift::El modelo de prueba se lee sin la caché del sistema (F_NOCACHE: si no, la segunda vuelta sale de la memoria y la medida miente) y se borra al terminar y al abrir la app."; exit 1; }
+          for I in icon-1024.png icon-1024-tintado.png; do
+            test -s "Pedazos/Assets.xcassets/PedazosIcon.appiconset/$I" || { echo "::error file=Pedazos/Assets.xcassets::Falta el ícono $I de Pedazos."; exit 1; }
+          done
+          plutil -lint Pedazos/PrivacyInfo.xcprivacy 2>/dev/null || python3 -c "import plistlib;plistlib.load(open('Pedazos/PrivacyInfo.xcprivacy','rb'))" \
+            || { echo "::error file=Pedazos/PrivacyInfo.xcprivacy::Manifiesto de privacidad de Pedazos mal formado (ITMS-91053)."; exit 1; }
+          grep -q 'NSPrivacyAccessedAPICategoryDiskSpace' Pedazos/PrivacyInfo.xcprivacy \
+            || { echo "::error file=Pedazos/PrivacyInfo.xcprivacy::Pedazos mira el disco libre: decláralo (E174.1)."; exit 1; }
+          R=.github/workflows/pedazos.yml
+          grep -qE "^    if: vars\.PEDAZOS_TESTFLIGHT == 'si'[[:space:]]*$" "$R" \
+            && grep -q 'ASC_BUNDLE: com.spacioam.pedazos' "$R" \
+            || { echo "::error file=$R::El robot de Pedazos sube solo con PEDAZOS_TESTFLIGHT = si (cuando exista su ficha en App Store Connect)."; exit 1; }
+          xcrun swiftc Pedazos/PedazosReglas.swift Pruebas/Pedazos/main.swift -o /tmp/pedazos
+          /tmp/pedazos
 
       # La Cámara desde la pantalla de inicio (Juan, 14-dic-2026): dejar apretado el ícono → «Cámara» (acción rápida de
       # project.yml) y el atajo de la app «Abrir la Cámara de Alma» (Siri, Atajos, Botón de Acción). Aquí: que el tipo de
@@ -3034,6 +3210,153 @@ jobs:
           xcrun swiftc Alma/XboxReglas.swift Pruebas/Xbox/main.swift -o /tmp/xbox && /tmp/xbox
           xcrun swiftc Alma/EntretenimientoReglas.swift Pruebas/Entretenimiento/main.swift -o /tmp/entretenimiento && /tmp/entretenimiento
 
+      - name: Probar el escaneo
+        if: env.SUBIR != 'true'
+        run: |
+          V=Alma/Health/EscaneoVista.swift; R=Alma/Health/EscaneoReglas.swift
+          limpio() { sed -E 's#(^|[[:space:]])//.*$##' "$1"; }
+          LV=$(limpio "$V"); LR=$(limpio "$R"); LA=$(limpio Alma/AlmaApp.swift)
+          if printf '%s\n%s\n' "$LV" "$LR" | grep -nE 'URLSession|URLRequest|https?:|WK[A-Z]|Puente|NWConnection|Pasteboard|UIActivity|ShareLink|PHPhoto|PHAsset|SavedPhotos|[^.[:alnum:]]print\(|debugPrint|dump\(|NSLog|os_log|Logger|fileExporter|draggable|onDrag|Transferable|UIDocument|temporaryDirectory|cachesDirectory|documentDirectory|copyItem|Data\(contentsOf|UserDefaults' | grep .; then
+            echo "::error file=$V::El escaneo del cuerpo se queda en el teléfono: esta pantalla no usa la red, el puente, Fotos, el portapapeles, compartir, copiar a otra carpeta ni registros."; exit 1
+          fi
+          I=$(cat "$V" "$R" | grep -E '^import ' | sort -u | tr '\n' ' ')
+          [ "$I" = "import AVFoundation import Foundation import RealityKit import SceneKit import SwiftUI " ] || { echo "::error file=$V::El escaneo solo importa lo que ya usa ($I)."; exit 1; }
+          for q in 'private enum EscaneoGuardado' 'private struct Modelo3D' 'FileProtectionType.completeUnlessOpen' 'FileProtectionType.complete]' 'as\? FileProtectionType == .complete' 'isExcludedFromBackup = true' 'onAppear \{ EscaneoModelo.limpiaRestos\(\)' 'willResignActiveNotification\)\) \{ _ in tapada = true' 'capturedDidChangeNotification' 'if tapada \{'; do
+            grep -qE "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: el escaneo va cifrado, fuera de iCloud, privado a su archivo, con tapa al salir y sin fotos a medias."; exit 1; }
+          done
+          grep -q 'EscaneoModelo.limpiaRestos()' <<< "$LA" || { echo "::error file=Alma/AlmaApp.swift::Al arrancar se borran las fotos a medias de un escaneo cortado."; exit 1; }
+          # Segundo paso (el avatar en Health): se suman revisiones, ninguna se quita.
+          # La limpieza se repite: al arrancar, cuando Alma vuelve al frente y unos segundos después de soltar un escaneo.
+          [ "$(grep -c 'EscaneoModelo.limpiaRestos()' <<< "$LA")" -ge 2 ] && grep -q 'didBecomeActiveNotification)) { _ in EscaneoModelo.limpiaRestos() }' <<< "$LA" \
+            || { echo "::error file=Alma/AlmaApp.swift::Las fotos a medias de un escaneo cortado se borran al arrancar y también cuando Alma vuelve al frente (didBecomeActiveNotification → EscaneoModelo.limpiaRestos())."; exit 1; }
+          for q in 'onDisappear \{ m.salir\(\) \}' 'if !v \{ Self.repasa\(\) \}' 'for s in EscaneoReglas.repasos' 'private struct EscaneoVigia' 'private struct Avatar3D' 'static func dismantleUIView\(_ v: SCNView, coordinator: Motor\) \{ coordinator.suelta\(\) \}' 'v.scene = nil' 'EscaneoGuardado.borra\(p, soloGuardado: true\)'; do
+            grep -qE "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: al cerrar la pantalla el escaneo se suelta, la limpieza se repasa unos segundos después, la tapa es una sola para el escaneo y el avatar, y el avatar suelta su escena al salir y al borrar se lleva solo el modelo guardado (nunca el escaneo a medias de otra ventana)."; exit 1; }
+          done
+          # La tapa va en las DOS vistas (la pantalla del escaneo y el avatar de Health), mira la ventana (scenePhase) y no
+          # solo la app, y sale de una sola cuenta (EscaneoReglas.tapada).
+          [ "$(grep -cF '.modifier(EscaneoVigia(tapada: $tapada))' <<< "$LV")" -ge 2 ] && [ "$(grep -cF 'if tapada {' <<< "$LV")" -ge 2 ] \
+            || { echo "::error file=$V::La tapa de privacidad va en las dos vistas: «.modifier(EscaneoVigia(tapada: \$tapada))» y «if tapada {» tienen que estar en la pantalla del escaneo y en el avatar de Health."; exit 1; }
+          for q in '@Environment(\.scenePhase) private var fase' '.onChange(of: fase) { _, f in tapada = f != .active || cuenta(f) }' 'didBecomeActiveNotification)) { _ in tapada = cuenta(fase) }' 'capturedDidChangeNotification)) { _ in tapada = cuenta(fase) }' 'EscaneoReglas.tapada(ventanaAlFrente: f == .active'; do
+            grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: la tapa mira si ESTA ventana está al frente (scenePhase) y todos sus avisos usan la misma cuenta (EscaneoReglas.tapada), para no destapar una ventana que quedó atrás."; exit 1; }
+          done
+          # El avatar se ve en un solo lugar: la portada de Health.
+          if grep -rnwE 'EscaneoAvatar' Alma Clubs Moments --include='*.swift' | grep -vE "^($V|Alma/Health/SaludVista.swift):" | grep .; then
+            echo "::error::El avatar del escaneo (EscaneoAvatar) solo se usa en la portada de Health (Alma/Health/SaludVista.swift). Para mostrar el cuerpo en otro lado hace falta una decisión y revisar la privacidad."; exit 1
+          fi
+          grep -q 'EscaneoAvatar()' Alma/Health/SaludVista.swift || { echo "::error file=Alma/Health/SaludVista.swift::La portada de Health muestra el avatar con EscaneoAvatar()."; exit 1; }
+          # Dentro de acepta: las fotos (y los puntos) se borran antes de que el modelo nuevo quede en su lugar.
+          ACEPTA=$(awk '/static func acepta\(/{d=1} d{print} d&&/^    [}]/{exit}' <<< "$LV")
+          awk '/for n in \["Fotos", "Puntos"\]/{f=NR} /try f\.removeItem\(at: u\)/{if(f)b=NR} /replaceItemAt|moveItem/{if(!b)m=1} END{exit (f&&b&&!m)?0:1}' <<< "$ACEPTA" \
+            || { echo "::error file=$V::Dentro de acepta se borra la carpeta Fotos (for n in [\"Fotos\", \"Puntos\"] … try f.removeItem(at: u)) antes de mover el modelo a su lugar: las fotos del cuerpo no se quedan guardadas."; exit 1; }
+          # La X de cerrar va después de la tapa en el ZStack, o sea encima: siempre se puede salir.
+          awk '/if tapada \{/&&!t{t=NR} /accessibilityLabel\("Cerrar"\)/&&!c{c=NR} END{exit (t&&c&&c>t)?0:1}' <<< "$LV" \
+            || { echo "::error file=$V::La X de cerrar va después de la tapa (if tapada { … }) dentro del ZStack: así queda encima y se puede salir con la tapa puesta."; exit 1; }
+          # En Health solo se ve la silueta: los materiales del modelo se cambian en memoria por una sombra sin textura.
+          for q in 'sombra.diffuse.contents = UIColor\(white: CGFloat\(AvatarReglas.silueta\), alpha: 1\)' 'if let g = n.geometry \{ g.materials = \[sombra\] \}' 'autoenablesDefaultLighting = false' 'AvatarReglas.neblinaParadas' 'AvatarReglas.giroInicial\(' 'AvatarReglas.distanciaInicial\('; do
+            grep -qE "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: en Health el avatar es una silueta (el cuerpo en sombra, sin piel ni textura, con sus valores en AvatarReglas), con la neblina de AvatarReglas, y abre de perfil y hasta el pecho."; exit 1; }
+          done
+          # Del cuerpo no se sacan capturas ni se exporta el modelo.
+          if printf '%s\n%s\n' "$LV" "$LR" | grep -nE 'snapshot\(|write\(to|drawHierarchy|ImageRenderer|UIGraphics|MDLAsset|SCNSceneSource|QLPreview|ARQuickLook' | grep .; then
+            echo "::error file=$V::Del cuerpo no se sacan capturas ni se exporta el modelo: se dibuja en su pantalla y en su cubo de Health, y nada más."; exit 1
+          fi
+          if grep -rnE '"Escaneo|modelo\.usdz|EscaneoReglas\.(archivo|carpeta)' Alma Clubs Moments --include='*.swift' | grep -vE "^($V|$R):" | grep .; then
+            echo "::error::Solo la pantalla del escaneo toca su carpeta. Para usarlo en otro lado hace falta una decisión y revisar la privacidad."; exit 1
+          fi
+          xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/Health/EscaneoReglas.swift Pruebas/Escaneo/main.swift -o /tmp/escaneo && /tmp/escaneo
+
+      # La portada de Health es el 3D (Juan, 29-dic-2026: «la página principal de Health ya no va a ser la que teníamos antes.
+      # Sino que va a ser el 3D», «Lo que tenemos actualmente va a permanecer, pero como opciones secundarias»): el cubo a
+      # pantalla completa, como mucho tres datos junto a la silueta (los que hay; nunca un cero) y «Ver más datos», que abre la
+      # página de antes, completa. Las cuentas (qué datos, en qué orden, si van al lado o abajo): SaludPortadaReglas.
+      - name: Probar la portada de Health
+        if: env.SUBIR != 'true'
+        run: |
+          P=Alma/Health/SaludVista.swift; M=Alma/Health/SaludMasDatos.swift
+          limpio() { sed -E 's#(^|[[:space:]])//.*$##' "$1"; }
+          PORTADA=$(limpio "$P" | awk '/^struct SaludVista: View/{d=1} d{print} d&&/^[}]/{exit}'); LM=$(limpio "$M")
+          [ -n "$PORTADA" ] || { echo "::error file=$P::La portada de Health es «struct SaludVista: View», en $P."; exit 1; }
+          # La portada es el cubo a pantalla completa, y sus datos y su lugar salen de las reglas (no se arman a mano).
+          for q in 'EscaneoAvatar()' '.ignoresSafeArea()' '.pausa(masDatos)' 'SaludPortadaReglas.datos(' 'SaludPortadaReglas.alLado(' 'accessibilityLabel(c.voz)'; do
+            grep -qF -- "$q" <<< "$PORTADA" || { echo "::error file=$P::Falta «$q»: la portada de Health es el cubo 3D a pantalla completa (EscaneoAvatar), que se detiene mientras Más datos lo tapa, con los datos de SaludPortadaReglas (cuáles, en qué orden, al lado o abajo) y su frase para VoiceOver."; exit 1; }
+          done
+          # La portada no baja: un dedo de lado gira la silueta y no pelea con ninguna página.
+          if grep -nE 'ScrollView|\bList\(' <<< "$PORTADA" | grep .; then
+            echo "::error file=$P::La portada de Health no lleva una página que baje (ScrollView): el dedo gira la silueta. Lo que necesite bajar va en Más datos ($M)."; exit 1
+          fi
+          # «Ver más datos» abre la página de antes, con los mismos datos, y de ahí se vuelve a la portada.
+          for q in 'BotonClaro("Ver más datos")' 'masDatos = true' '.fullScreenCover(isPresented: $masDatos) { SaludMasDatos(m: m) }'; do
+            grep -qF -- "$q" <<< "$PORTADA" || { echo "::error file=$P::Falta «$q»: abajo de la portada, «Ver más datos» abre la página de Health de antes (SaludMasDatos) con el mismo SaludModelo."; exit 1; }
+          done
+          for q in 'struct SaludMasDatos: View' '@ObservedObject var m: SaludModelo' 'accessibilityLabel("Volver a Health")' '{ cerrar() }'; do
+            grep -qF -- "$q" <<< "$LM" || { echo "::error file=$M::Falta «$q»: Más datos usa los datos de la portada y tiene su vuelta a ella."; exit 1; }
+          done
+          # Nada de la página de antes se quita: sus siete capítulos, sus detalles, los ajustes del anillo, conectar y respirar.
+          for q in 'portada(ancho, arriba)' 'descanso(ancho, arriba)' 'pulso(ancho, arriba)' 'movimiento(ancho, arriba)' 'deporte(ancho, arriba)' 'respirar(ancho, arriba)' 'elAnillo(ancho, arriba)' 'DetalleVista(m: m' 'AjustesAnillo(m: m)' 'ConexionVista(m: m)' 'RespiraVista()'; do
+            grep -qF -- "$q" <<< "$LM" || { echo "::error file=$M::Falta «$q»: la página de Health de antes se queda completa en Más datos (Juan: «Lo que tenemos actualmente va a permanecer»)."; exit 1; }
+          done
+          # Cada dato de la portada abre su detalle: se llama igual que su medida.
+          MEDIDAS=$(limpio "$P" | awk '/^enum Medida/{d=1} d{print} d&&/^[}]/{exit}')
+          for d in ritmo oxigeno sueno pasos hrv temperatura; do
+            grep -qE "case .*\b$d\b" <<< "$MEDIDAS" && grep -qE "case .*\b$d\b" Alma/Health/SaludPortadaReglas.swift \
+              || { echo "::error file=$P::El dato «$d» de la portada (SaludPortadaReglas.Dato) tiene que llamarse igual que su medida (enum Medida): así abre su detalle."; exit 1; }
+          done
+          grep -qF 'detalle = Medida(rawValue: c.dato.rawValue)' <<< "$PORTADA" || { echo "::error file=$P::Al tocar un dato de la portada se abre su detalle: detalle = Medida(rawValue: c.dato.rawValue)."; exit 1; }
+          # La tapa de privacidad, ahora que el cuerpo va a pantalla completa: dentro de EscaneoAvatar va después del modelo
+          # (o sea encima), llena todo el cubo y es opaca. Así no puede quedar vacía ni debajo de la silueta.
+          AVATAR=$(limpio Alma/Health/EscaneoVista.swift | awk '/^struct EscaneoAvatar: View/{d=1} d{print} d&&/^[}]/{exit}')
+          awk '/Avatar3D\(/&&!a{a=NR} /if tapada \{/&&a&&!t{t=NR} t&&NR>t&&NR<=t+6&&/maxHeight: \.infinity/&&/\.background\(Tinta\.papel\)/{ok=1} END{exit (a&&t&&ok)?0:1}' <<< "$AVATAR" \
+            || { echo "::error file=Alma/Health/EscaneoVista.swift::Dentro de struct EscaneoAvatar la tapa (if tapada { … }) va después de Avatar3D( en el ZStack, o sea encima del modelo, y su aviso llena el cubo y es opaco: «.frame(maxWidth: .infinity, maxHeight: .infinity).background(Tinta.papel)» en la misma línea. A pantalla completa, la silueta no puede asomarse por debajo ni por un lado de la tapa."; exit 1; }
+          # Las reglas de la portada son solo cuentas: sin pantalla, sin red y sin leer nada del teléfono.
+          [ "$(grep -E '^import ' Alma/Health/SaludPortadaReglas.swift | tr '\n' ' ')" = "import Foundation " ] || { echo "::error file=Alma/Health/SaludPortadaReglas.swift::Las reglas de la portada solo importan Foundation."; exit 1; }
+          xcrun swiftc Alma/Health/SaludPortadaReglas.swift Pruebas/SaludPortada/main.swift -o /tmp/salud-portada && /tmp/salud-portada
+          xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/Health/EscaneoReglas.swift Alma/Health/SaludPortadaReglas.swift Pruebas/SaludCubo/main.swift -o /tmp/salud-cubo && /tmp/salud-cubo
+
+      # «Mi cuerpo», la primera rebanada de Body Skills (Juan, 29-dic-2026: «que automáticamente esté conectado con mi gimnasio,
+      # esté conectado con mi Health App»): peso, grasa, masa magra, altura, cintura, VO2 máx y ejercicios de Apple Salud (solo
+      # lectura, con su permiso aparte), y lo que Salud no guarda, de una captura leída en el teléfono que la persona revisa. Todo
+      # se queda en el teléfono, cifrado y fuera de iCloud. Lógica pura en BodySkills/.
+      - name: Probar Mi cuerpo
+        if: env.SUBIR != 'true'
+        run: |
+          V=Alma/Health/MiCuerpoVista.swift; O=Alma/Health/MiCuerpoModelo.swift; S=Alma/Health/SaludCuerpo.swift
+          limpio() { sed -E 's#(^|[[:space:]])//.*$##' "$1"; }
+          LV=$(limpio "$V"); LO=$(limpio "$O"); LS=$(limpio "$S"); LB=$(cat BodySkills/*.swift | sed -E 's#(^|[[:space:]])//.*$##')
+          # Nada sale del teléfono: ni red, ni Hub, ni voz, ni portapapeles, ni compartir, ni registros, ni avisos de iOS.
+          if printf '%s\n%s\n%s\n%s\n' "$LV" "$LO" "$LS" "$LB" | grep -nE 'URLSession|URLRequest|https?:|WK[A-Z]|Puente|NWConnection|Pasteboard|UIActivity|ShareLink|PHPhoto|PHAsset|SavedPhotos|[^.[:alnum:]]print\(|debugPrint|dump\(|NSLog|os_log|Logger|fileExporter|draggable|onDrag|UIDocument|temporaryDirectory|cachesDirectory|documentDirectory|copyItem|UserDefaults|AppStorage|SceneStorage|UNUserNotification|VozNativa|AgenteVoz|AVSpeech|NSUserActivity|CSSearchable|ImageRenderer|drawHierarchy' | grep .; then
+            echo "::error file=$V::Las medidas del cuerpo se quedan en el teléfono: Mi cuerpo no usa la red, el puente, la voz, Fotos, el portapapeles, compartir, avisos, preferencias sin cifrar ni registros."; exit 1
+          fi
+          # Cifrado, fuera de iCloud, privado a su archivo; y lo que no se pudo abrir nunca se pisa.
+          for q in 'private enum MiCuerpoGuardado' 'private enum MiCuerpoCaptura' 'isExcludedFromBackup = true' 'options: [.completeFileProtection]' 'as? FileProtectionType == .complete else { throw' 'guard !roto else' 'replaceItemAt(archivo, withItemAt: nuevo)'; do
+            grep -qF -- "$q" <<< "$LO" || { echo "::error file=$O::Falta «$q»: lo guardado va cifrado (se comprueba), fuera de iCloud, privado a su archivo, y no se escribe encima de algo que no se pudo abrir."; exit 1; }
+          done
+          if grep -rnE '"MiCuerpo"|medidas\.json' Alma BodySkills Clubs Moments --include='*.swift' | grep -vE "^$O:" | grep .; then
+            echo "::error::Solo Alma/Health/MiCuerpoModelo.swift toca la carpeta de Mi cuerpo. Para usar estas cifras en otro lado hace falta una decisión y revisar la privacidad."; exit 1
+          fi
+          # Apple Salud: solo lectura, con su permiso aparte (el de la portada no cambia) y sin pasar por las páginas.
+          grep -qF 'requestAuthorization(toShare: nil, read:' <<< "$LS" && grep -qF 'getRequestStatusForAuthorization(toShare: [], read:' <<< "$LS" && ! grep -nE '\.save\(|\.delete\(|HKWorkoutBuilder' <<< "$LS" \
+            || { echo "::error file=$S::Mi cuerpo solo lee de Apple Salud: pide el permiso con toShare vacío y nunca guarda ni borra ahí."; exit 1; }
+          if limpio Alma/Salud.swift | grep -nE 'bodyMass|bodyFat|leanBody|waistCirc|vo2Max|\.height\b' | grep .; then
+            echo "::error file=Alma/Salud.swift::Las medidas del cuerpo van en Alma/Health/SaludCuerpo.swift, con su permiso aparte: en el conjunto de Salud, la portada de Health volvería a decir que no hay permiso, y las páginas podrían pedirlas."; exit 1
+          fi
+          if grep -rnwE 'SaludCuerpo|MiCuerpoModelo' Alma Clubs Moments BodySkills --include='*.swift' | grep -vE '^Alma/Health/(SaludCuerpo|MiCuerpoModelo|MiCuerpoVista)\.swift:' | grep .; then
+            echo "::error::Las medidas del cuerpo solo las usa su pantalla (Mi cuerpo). Para llevarlas a otro lado hace falta una decisión y revisar la privacidad."; exit 1
+          fi
+          # El peso sale oculto y vuelve a ocultarse al salir de Alma; apagado, ni se pide.
+          for q in 'pesoVisible = false' 'if x == .peso, !pesoVisible {' 'if f == .active { m.refresca() } else { pesoVisible = false }'; do
+            grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: el peso sale oculto, se ve al tocar «Mostrar» y se vuelve a ocultar al salir."; exit 1; }
+          done
+          [ "$(grep -cF 'BodySkillsReglas.medidas(usaPeso: usaPeso)' <<< "$LS")" -ge 2 ] || { echo "::error file=$S::Lo que se pide y lo que se lee de Apple Salud sale de BodySkillsReglas.medidas(usaPeso:): si la persona no usa su peso, ni se pide."; exit 1; }
+          # La tapa, en la pantalla y en la revisión; y nada se guarda sin que la persona lo revise.
+          [ "$(grep -cF '.modifier(MiCuerpoVigia(tapada: $tapada))' <<< "$LV")" -ge 2 ] && [ "$(grep -cF 'if tapada { MiCuerpoTapa() }' <<< "$LV")" -ge 2 ] \
+            || { echo "::error file=$V::La tapa de privacidad va en Mi cuerpo y en la revisión de la captura."; exit 1; }
+          grep -qF 'MiCuerpoRevision(r: r) { m.guarda($0, fecha: $1) }' <<< "$LV" && [ "$(cat "$V" "$O" | grep -oE 'm\.guarda\(' | wc -l)" -eq 1 ] \
+            || { echo "::error file=$V::Lo leído de una captura solo se guarda desde la revisión (MiCuerpoRevision), con el toque de la persona."; exit 1; }
+          grep -qF '.fullScreenCover(isPresented: $miCuerpo) { MiCuerpoVista() }' Alma/Health/SaludVista.swift && grep -qF '.pausa(miCuerpo)' Alma/Health/SaludVista.swift \
+            || { echo "::error file=Alma/Health/SaludVista.swift::Mi cuerpo se abre desde la portada de Health, y el 3D se detiene mientras lo tapa."; exit 1; }
+          [ "$(cat BodySkills/*.swift | grep -E '^import ' | sort -u | tr '\n' ' ')" = "import Foundation " ] || { echo "::error file=BodySkills/BodySkillsReglas.swift::Las reglas de Body Skills solo importan Foundation."; exit 1; }
+          xcrun swiftc BodySkills/BodySkillsReglas.swift Pruebas/BodySkills/main.swift -o /tmp/body-skills && /tmp/body-skills
+          xcrun swiftc BodySkills/BodySkillsReglas.swift BodySkills/BodySkillsCapturaReglas.swift Pruebas/BodySkillsCaptura/main.swift -o /tmp/body-skills-captura && /tmp/body-skills-captura
+
       - name: Probar Clubs
         if: env.SUBIR != 'true'
         run: |
@@ -3405,6 +3728,30 @@ jobs:
           plutil -lint "$FIND/PrivacyInfo.xcprivacy" || { echo "::error::Falta o está mal el manifiesto de privacidad de Find by ALMA."; exit 1; }
           KB=$(du -sk "$FIND" | cut -f1)
           echo "Find by ALMA (app aparte): $KB KB sin comprimir, sin firmar." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Pedazos (app aparte): cada PR la compila también, sin firmar, y mira lo que quedó adentro. Subirla a TestFlight es de su
+      # propio robot (pedazos.yml), no de este.
+      - name: Compilar Pedazos sin firmar (PR)
+        if: env.SUBIR != 'true'
+        run: |
+          set -o pipefail
+          xcodebuild -project Alma.xcodeproj -scheme Pedazos -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO $PR_RAPIDO build > build-pedazos.log 2>&1 \
+            || { grep -E "error:" -A3 build-pedazos.log | head -80; tail -20 build-pedazos.log; exit 1; }
+          tail -5 build-pedazos.log
+          PZ=build/dd/Build/Products/Release-iphoneos/Pedazos.app
+          test -x "$PZ/Pedazos" || { echo "::error::No salió Pedazos.app."; exit 1; }
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PZ/Info.plist")" = "com.spacioam.pedazos" ] \
+            && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$PZ/Info.plist")" = "Pedazos" ] \
+            || { echo "::error::Pedazos.app no es la app com.spacioam.pedazos con el nombre «Pedazos»."; exit 1; }
+          USOS="$(/usr/libexec/PlistBuddy -c 'Print' "$PZ/Info.plist" | { grep -oE 'NS[A-Za-z]+UsageDescription|UIBackgroundModes|CFBundleURLTypes' || true; } | LC_ALL=C sort -u | paste -sd' ' -)"
+          [ -z "$USOS" ] || { echo "::error::Pedazos no pide permisos de iOS, ni modos de fondo, ni esquemas. Trae: $USOS."; exit 1; }
+          DEMAS="$(find "$PZ" \( -name '*.appex' -o -name '*.framework' -o -name '*.dylib' -o -name 'AppClips' -o -name '*.onnx' -o -name '*.bin' \) | head -5)"
+          [ -z "$DEMAS" ] || { echo "::error::Pedazos trae algo que no es suyo: $DEMAS."; exit 1; }
+          test -s "$PZ/Assets.car" || { echo "::error::Pedazos.app no trae su catálogo (Assets.car) con su ícono."; exit 1; }
+          plutil -lint "$PZ/PrivacyInfo.xcprivacy" || { echo "::error::Falta o está mal el manifiesto de privacidad de Pedazos."; exit 1; }
+          KB=$(du -sk "$PZ" | cut -f1)
+          echo "Pedazos (app aparte): $KB KB sin comprimir, sin firmar." | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Llave de App Store Connect
         if: env.SUBIR == 'true'

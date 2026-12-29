@@ -180,7 +180,9 @@ enum AvisoFormaReglas {
     /// nil si no hay ninguna.
     static func donde(vivas: [A.Tipo]) -> A.Tipo? {
         if vivas.contains(.fondo) { return .fondo }
-        return vivas.max { A.relevancia($0, teToca: false) < A.relevancia($1, teToca: false) }
+        // Nunca encima de «Tomando notas» ni de Alma usando el iPhone: que escucha, o su Parar, no se tapan con un mensaje
+        // (queda la notificación de siempre).
+        return vivas.filter { $0 != .notas && $0 != .mando }.max { A.relevancia($0, teToca: false) < A.relevancia($1, teToca: false) }
     }
 
     /// La ruta que abre ESE mensaje en el inicio (SADestino.abrir("noti", id): la forma A). Solo letras, números y «:_.-».

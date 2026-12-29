@@ -28,6 +28,9 @@ struct DatosPush: Equatable {
     var isla = ""
     /// Juan eligió «solo desbloqueado» (Hub Decisión 150): si el iPhone muestra las previsualizaciones siempre, se tapa aquí.
     var soloDesbloqueado = false
+    /// Quién escribe («claudio», «consejo»; "" = Alma) y de qué tema (Hub Decisión 226, chatsFirma_).
+    var quien = ""
+    var tema = ""
 }
 
 /// Cómo se ve una notificación de Alma: título, subtítulo y cuerpo (lo mismo con push y local).
@@ -50,12 +53,28 @@ enum NotifPush {
         x.orbita = idOrbita(d["orbita"] as? String) ?? ""
         x.decide = (d["decide"] as? Bool) == true
         x.soloDesbloqueado = (d["vista_real"] as? String) == "desbloqueado"
+        x.quien = quien(d["quien"] as? String)
+        x.tema = (d["tema"] as? String) ?? ""
         x.los4 = (d["los4"] as? Bool) == true
         let isla = (d["isla"] as? String) ?? ""
         x.isla = ["accion", "progreso", "resumen"].contains(isla) ? isla : ""
         let rol = (d["rol"] as? String) ?? ""
         x.rol = rol.range(of: "^[a-z]{3,20}$", options: .regularExpression) != nil ? rol : ""
         return x
+    }
+
+    // MARK: - Quién escribe (Juan, 28-dic-2026: «me llega específicamente qué persona o qué grupo me escribió y qué me dijo»)
+    /// Solo los que tienen su chat; cualquier otra cosa es Alma ("").
+    static func quien(_ s: String?) -> String {
+        guard let s, ["claudio", "consejo"].contains(s) else { return "" }
+        return s
+    }
+    static func nombre(_ quien: String) -> String { ["claudio": "Claudio", "consejo": "Consejo de sabios"][quien] ?? "Alma" }
+    /// Agrupar «automático»: los avisos de un mismo tema van juntos, como un chat; sin tema, en el hilo de siempre. Con el hilo
+    /// del tema, lo que se contesta por Siri también llega a ese tema (RespuestaSiriReglas.delAviso).
+    static func hilo(_ p: PlanNotif, orbita: String) -> String {
+        guard p.hilo == AjustesNotif.hiloDeSiempre, p.contenido == .completo, let o = idOrbita(orbita) else { return p.hilo }
+        return "alma.tema." + o
     }
 
     /// Un id de anillo o de tema como los manda el Hub (orbita.js, ORBITA_ID_RE_): «mp», «es», «ob» o «tm» y letras o
@@ -108,6 +127,15 @@ enum NotifPush {
         if let o = orbita(userInfo) { return Destino.orbita(o) }
         return nil
     }
+    /// «Te toca a ti» de Los 4: { t: "tetoca", id: "navegador" } en `abrir` (push o local). Al tocarla, la pestaña de ese agente a
+    /// pantalla completa (TeToca.desdeNotificacion), sin pasar por el inicio. Solo los cuatro; cualquier otra cosa, nil.
+    static func teToca(_ userInfo: [AnyHashable: Any]) -> String? {
+        let a = (userInfo["custom"] as? [String: Any])?["a"] as? [String: Any]
+        let d = (a?["alma"] ?? userInfo["alma"]) as? [String: Any]
+        guard let ab = (userInfo["abrir"] ?? d?["abrir"]) as? [String: Any], ab["t"] as? String == "tetoca", let id = ab["id"] as? String,
+              ["coordinador", "buscador", "navegador", "revisor"].contains(id) else { return nil }
+        return id
+    }
     /// La conversación de un huésped en el Hub (la misma que abren las filas «›» del chat: ?conv=<reserva o conversación>).
     static func urlConversacion(_ id: String) -> URL? {
         guard let i = idSeguro(id) else { return nil }
@@ -143,18 +171,20 @@ enum NotifPush {
     static let inicioJS = "try{if(window.SADestino&&SADestino.inicio){SADestino.inicio();if(SADestino.revisar)SADestino.revisar()}}catch(e){};"
     /// Lo que decía la notificación (Juan, 22-dic-2026: «no carga en automático lo que deberíamos de ver, que es la
     /// notificación»): va con el toque y la ventanita sale ya, sin esperar al Hub (SADestino.abrir, Hub Decisión 150).
-    struct Previo: Equatable { var titulo = "", texto = "", lineas: [String] = [] }
+    struct Previo: Equatable { var titulo = "", texto = "", lineas: [String] = [], quien = "" }
     /// El aviso tal cual (título, texto y líneas) se guarda en la notificación solo cuando va completa; al tocarla se lee de
     /// ahí. No se reconstruye de lo que se ve: el genérico nunca pasa por aviso y nada llega recortado.
-    static func paraVer(titulo: String, texto: String, lineas: [String]) -> [String: Any] { ["titulo": titulo, "texto": texto, "lineas": lineas] }
+    static func paraVer(titulo: String, texto: String, lineas: [String], quien: String = "", tema: String = "") -> [String: Any] {
+        ["titulo": tema.isEmpty ? titulo : tema, "texto": texto, "lineas": lineas, "quien": NotifPush.quien(quien)]
+    }
     static func previo(_ userInfo: [AnyHashable: Any]) -> Previo? {
         guard let p = userInfo["previo"] as? [String: Any],
               let t = (p["texto"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
-        return Previo(titulo: p["titulo"] as? String ?? "", texto: t, lineas: p["lineas"] as? [String] ?? [])
+        return Previo(titulo: p["titulo"] as? String ?? "", texto: t, lineas: p["lineas"] as? [String] ?? [], quien: NotifPush.quien(p["quien"] as? String))
     }
     /// En JSON para la página (comillas, etiquetas y saltos escapados); «null» sin él.
     static func previoJS(_ p: Previo?) -> String {
-        guard let p, let data = try? JSONSerialization.data(withJSONObject: ["titulo": p.titulo, "texto": p.texto, "lineas": p.lineas] as [String: Any], options: [.sortedKeys]),
+        guard let p, let data = try? JSONSerialization.data(withJSONObject: ["titulo": p.titulo, "texto": p.texto, "lineas": p.lineas, "quien": p.quien] as [String: Any], options: [.sortedKeys]),
               let j = String(data: data, encoding: .utf8) else { return "null" }
         return j.replacingOccurrences(of: "\u{2028}", with: "\\u2028").replacingOccurrences(of: "\u{2029}", with: "\\u2029").replacingOccurrences(of: "<", with: "\\u003c")
     }
@@ -176,7 +206,7 @@ enum NotifPush {
         let js: String
         switch d {
         case .conversacion(let id): js = abrirConvJS(id)   // dentro del inicio, sin cargar otra página (Hub #1394)
-        case .pendiente(let id): js = verJS(pendiente: true, id: id)
+        case .pendiente(let id): js = verJS(pendiente: true, id: id, previo: previo)   // su chat sale ya con lo que decía
         case .notificacion(let id): js = verJS(pendiente: false, id: id, previo: previo)   // el aviso mismo, en su ventanita
         case .orbita(let id): js = abrirChatJS(orbita: id, texto: texto)
         }
@@ -227,8 +257,16 @@ enum NotifPush {
 
     /// Título, subtítulo y cuerpo, como siempre (Notificaciones.mostrar): con líneas, «Alma · título», el aviso de subtítulo y
     /// las líneas con viñetas; sin ellas, el texto entero y, si es largo, su primera frase arriba.
-    static func contenido(texto: String, titulo: String = "", lineas: [String] = []) -> ContenidoNotif {
+    /// Con quien escribe o con su tema (Hub Decisión 226), como en cualquier mensajería: quién, de qué tema y qué dijo.
+    static func contenido(texto: String, titulo: String = "", lineas: [String] = [], quien: String = "", tema: String = "") -> ContenidoNotif {
         var c = ContenidoNotif()
+        let de = tema.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !NotifPush.quien(quien).isEmpty || !de.isEmpty {
+            c.titulo = nombre(quien)
+            c.subtitulo = String((de.isEmpty ? titulo.trimmingCharacters(in: .whitespacesAndNewlines) : de).prefix(60))
+            c.cuerpo = String(texto.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1000))
+            return c
+        }
         let t = texto.trimmingCharacters(in: .whitespacesAndNewlines)
         let ls = lineas.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.prefix(3)
         let tit = titulo.trimmingCharacters(in: .whitespacesAndNewlines)

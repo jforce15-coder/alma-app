@@ -32,6 +32,10 @@ do {
     revisa(T.aviso(nav("libre", local: "pago")) == nil, "un pago a la vista con Los 4 descansando no avisa")
 }
 
+// Tocar Los 4 abre la página grande de una vez solo si Juan tiene algo que hacer dentro de ella
+revisa([T.Que.clave, .codigo, .tarjeta, .captcha, .llave, .acceso].allSatisfy { $0.abreGrande }, "entrar, un código, un captcha o dar acceso: directo a la página grande")
+revisa([T.Que.permiso, .pago, .safari, .boton].allSatisfy { !$0.abreGrande }, "un permiso, un pago, el Safari o un botón: como siempre")
+
 // Qué dice (corto, con el nombre del agente)
 do {
     revisa(T.aviso(nav(pausa: "clave"))?.frase == "Navegador · Inicia sesión en airbnb.com", "«Navegador · Inicia sesión en airbnb.com» (la frase del modo enfoque)")

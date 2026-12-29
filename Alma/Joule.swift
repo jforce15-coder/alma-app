@@ -34,6 +34,12 @@ import UIKit
 /// del Hub («Conectado por el iPhone») y manda lo que se toca como orden (jouleOrden) que el dueño ejecuta y responde. Si
 /// el dueño deja de latir 20 s, el otro lo releva; «Soltar el Joule» desconecta a propósito. Las reglas (quién es dueño,
 /// cuándo relevar, cuándo caduca una orden) están en JouleReglas.swift; aquí, la red («Un Joule, dos aparatos», abajo).
+/// El paro forzado (Juan, 29-dic-2026: «ya lo apagué, pero Alma se quedó trabada todavía en cocinando… un force stop… Eso es
+/// algo que el usuario va a decidir»): si «Parar» no llega al Joule (sin conexión, no contesta, o el otro aparato no responde
+/// en 10 s) y hay una cocción en curso, la página pregunta («cierre_pregunta»); nunca se cierra sola. «Cerrar de todos modos»
+/// (cerrarForzado) acaba la cocción aquí, le avisa al Hub (jouleCierre: el otro aparato también la cierra) y deja un paro
+/// pendiente: si el Joule vuelve y sigue calentando, se le manda el «parar» de verdad y se dice (revisarParo). Las reglas
+/// (cuándo se pregunta, cuándo vence o se cancela el paro pendiente) están en JouleReglas.swift («El paro forzado»).
 final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     static let shared = Joule()
     static var hayGuardado: Bool { UserDefaults.standard.string(forKey: "joule_uuid") != nil }
@@ -106,6 +112,26 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     /// La última vez que la página de cocina habló con el Joule (la cocina está abierta si fue hace menos de 30 s).
     private var cocinaVista: Date?
 
+    // El paro forzado («Cerrar de todos modos»; el paro pendiente lo guarda CoccionJoule)
+    /// La pregunta «¿Cerrar la cocción aquí?» que la app hizo: cuándo y para qué cocción. Se apaga con «Esperar», con un
+    /// «Parar» que sí llega, al reconectar, con otra cocción y al cerrar; además vence sola a los 2 min.
+    private var oferta: JouleReglas.OfertaCierre?
+    /// Solo con esa pregunta vigente y para esta misma cocción vale «cerrar» (lo decide la persona).
+    private var cierreOfrecido: Bool { R.ofertaVale(oferta, coccionEmpezo: CoccionJoule.shared.coccion?.empezo, ahora: Date()) }
+    /// El paso que dijo el feed de ESTA conexión (nil hasta que un dato lo traiga): de aquí salen «sigue calentando» y «quieto».
+    private var pasoVisto: JouleReglas.Paso?
+    /// El paro pendiente y el Hub, en esta conexión: nació aquí o el Hub ya contestó si hay otra cocción (paroConElHub).
+    private var paroVerificado = false
+    private var paroPreguntado: Date?
+    private var parandoPendiente = false
+    private var ultimoIntentoParo: Date?
+    /// Desde cuándo el feed de esta conexión dice que el Joule no calienta (para quitar un paro pendiente que ya no hace falta).
+    private var quietoDesde: Date?
+    private var ultimoAvisoCierre: Date?
+    private var intentosAviso = 0
+    /// El último cierre del Hub que ya se aplicó aquí (su id, al azar): no se aplica dos veces.
+    private let claveCierreVisto = "joule_cierre_visto"
+
     // Para elegir destinatario y diagnosticar (H1, H2, H3)
     private var identificado = false
     private var remitenteIdentidad: [UInt8]?
@@ -162,6 +188,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         if let id = identidad { e["firmware"] = id.firmware }
         e["solte"] = solte
         e["coccion"] = CoccionJoule.shared.estado   // qué estamos cocinando, para el encabezado de Ajustes del Joule
+        e["paroPendiente"] = R.paroVigente(CoccionJoule.shared.paro, ahora: Date())   // si el Joule vuelve y sigue encendido, se para
         // El Joule es del otro aparato: lo que se ve es lo que late el dueño, y lo que se toca va como orden.
         if remotoActivo, let d = dueno {
             e["remoto"] = true; e["dueno"] = R.nombreAparato(d.aparato); e["duenoTexto"] = R.textoDueno(d.aparato)
@@ -221,6 +248,8 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func iniciar(tempC: Double, minutos: Int, receta: String? = nil) {
         if remotoActivo { ordenRemota("iniciar", temp: R.acotarTemp(tempC), minutos: R.acotarMinutos(minutos), receta: R.recetaLimpia(receta)); return }
         guard listo else { fallo("iniciar", "Conecta el Joule primero."); return }
+        CoccionJoule.shared.quitarParo()   // la persona inicia otra cocción: el paro pendiente de la anterior se cancela
+        oferta = nil                       // y la pregunta de la anterior ya no vale
         recetaPedida = R.recetaLimpia(receta)
         objetivo = R.acotarTemp(tempC)
         tiempoPedido = R.acotarMinutos(minutos) * 60
@@ -276,8 +305,158 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func parar() {
         if remotoActivo { ordenRemota("parar"); return }
-        guard listo else { fallo("parar", "Conecta el Joule primero."); return }
-        pararJoule { [weak self] r in self?.resultado("parar", r, bien: "Joule parado.") }
+        guard listo else {
+            // Sin conexión, «Parar» no llega al Joule. Con una cocción en curso se pregunta (el paro forzado); nunca se cierra sola.
+            if R.ofrecerCierre(coccionActiva: CoccionJoule.shared.activa, llego: false) { fallo("parar", "El Joule no está conectado."); preguntarCierre() }
+            else { fallo("parar", "Conecta el Joule primero.") }
+            return
+        }
+        let delOtro = ordenEnCurso?.orden.que == "parar"   // la orden vino del otro aparato: la pregunta se hace allá
+        pararJoule { [weak self] r in
+            self?.resultado("parar", r, bien: "Joule parado.")
+            if r != nil { self?.oferta = nil }                  // «Parar» sí llegó al Joule: la pregunta de antes ya no vale
+            if r == nil, !delOtro { self?.preguntarCierre() }   // conectado pero no contestó
+        }
+    }
+
+    // MARK: - El paro forzado
+
+    /// «Parar» no llegó al Joule y hay una cocción en curso: la página pregunta «El Joule no responde. ¿Cerrar la cocción
+    /// aquí?» con «Cerrar de todos modos» y «Esperar». Lo decide la persona; aquí nunca se cierra sola.
+    private func preguntarCierre() {
+        guard R.ofrecerCierre(coccionActiva: CoccionJoule.shared.activa, llego: false), let c = CoccionJoule.shared.coccion else { return }
+        oferta = R.OfertaCierre(desde: Date(), empezo: c.empezo.timeIntervalSince1970)
+        emitir(["tipo": "cierre_pregunta", "mensaje": R.textoCierrePregunta, "si": R.textoCierreSi, "no": R.textoCierreNo])
+    }
+
+    /// «Cerrar de todos modos» (solo tras la pregunta): la cocción se acaba en este aparato (tiempo, alarma, notificaciones y
+    /// la píldora del inicio), el Hub se entera para que el otro aparato también la cierre, y queda el paro pendiente.
+    func cerrarForzado() {
+        guard cierreOfrecido, CoccionJoule.shared.activa else {
+            // La pregunta venció (2 min), se contestó «Esperar», el Joule volvió o es otra cocción: no se cierra nada.
+            if CoccionJoule.shared.activa { fallo("cerrar", "No cerré la cocción. Toca «Parar» otra vez.") }
+            emitirEstado(); return
+        }
+        oferta = nil
+        anotar("cierre", "cocción cerrada de todos modos (el Joule no respondió): queda el paro pendiente")
+        CoccionJoule.shared.cerrarForzada(desde: Date(), empezo: nil, avisado: false)
+        alCerrarForzado()
+        avisarCierre()
+        emitir(["tipo": "orden", "que": "cerrar", "ok": true, "mensaje": R.textoCierreHecho])
+        emitirEstado()
+        revisarParo()   // si sigue conectado y calentando, el «parar» se intenta otra vez
+    }
+
+    /// El paro pendiente se quitó porque el Hub sabe de otra cocción más nueva: se le dice a la persona en la misma caja
+    /// del paro forzado («Hay otra cocción en curso: no la paré»), y con una notificación si la app no está a la vista.
+    private func decirParoOtra() {
+        CoccionJoule.shared.avisarParoOtra()
+        emitir(["tipo": "orden", "que": "paro_pendiente", "ok": true, "mensaje": R.textoParoOtra])
+        emitirEstado()
+    }
+
+    /// «Esperar» en la pregunta: la persona decidió no cerrar. Para cerrar después hay que tocar «Parar» y que se pregunte otra vez.
+    func esperarCierre() { oferta = nil }
+
+    /// Lo de este archivo tras un cierre forzado: sin conexión no se sabe qué hace el Joule (al volver lo dice el feed).
+    private func alCerrarForzado() {
+        if !listo { pasoJoule = .reposo; tiempoPendiente = 0; temporizadorEmpezo = false; restante = nil }
+        ultimoIntentoParo = nil; quietoDesde = nil; intentosAviso = 0
+        // Con el Joule conectado, el paro nace en esta conexión: es de la cocción que este aparato tenía delante.
+        paroVerificado = listo; paroPreguntado = nil
+    }
+
+    /// Al reconectar: la pregunta de antes ya no vale (ahora «Parar» sí puede llegar), el feed todavía no dijo el paso y un
+    /// paro pendiente de antes se revisa con el Hub antes de mandarlo.
+    private func paroConexionNueva() {
+        oferta = nil
+        paroSinConexion()
+    }
+
+    /// Sin conexión, lo que el feed dijo ya no cuenta (la pregunta sí sigue valiendo: «Parar» sigue sin llegar).
+    private func paroSinConexion() {
+        pasoVisto = nil; quietoDesde = nil; paroVerificado = false; paroPreguntado = nil
+    }
+
+    /// ¿Se puede latir y mandar el paro pendiente? Si el paro no nació en esta conexión, primero se le pregunta al Hub una
+    /// vez si hay otra cocción en curso (la inició la persona desde el otro aparato y este no lo sabe): esa cancela el paro.
+    /// Va antes del primer latido, que pisa lo que el Hub sabe del dueño. Sin respuesta en 4 s, se sigue (se para igual).
+    private func paroConElHub() -> Bool {
+        guard listo, CoccionJoule.shared.paro != nil else { return true }
+        switch R.paroConElHub(verificado: paroVerificado, preguntado: paroPreguntado, hayHub: hayHub, ahora: Date()) {
+        case .seguir: return true
+        case .esperar: return false
+        case .preguntar:
+            paroPreguntado = Date()
+            hub("jouleEstado", ["id": miId]) { [weak self] j in
+                guard let self, let j, (j["ok"] as? Bool) == true else { return }   // sin respuesta: a los 4 s se sigue
+                self.paroVerificado = true
+                // La cocción más nueva que el Hub conoce: la que late el dueño o la que latía cuando soltaron el Joule.
+                if R.otraCoccionCancela(CoccionJoule.shared.paro, empezo: R.coccionDelHub(j)) {
+                    self.anotar("paro", "el Hub sabe de otra cocción en curso: el paro pendiente de la anterior se cancela")
+                    CoccionJoule.shared.quitarParo()
+                    self.decirParoOtra()
+                }
+                self.revisarParo()
+            }
+            return false
+        }
+    }
+
+    /// Le avisa al Hub del cierre (jouleCierre { id, aparato, empezo }): solo el inicio de la cocción cerrada y qué aparato
+    /// lo decidió. Sin internet se repite (tic) cada vez más espaciado, de 30 s a 30 min, hasta que el Hub lo sepa o el paro
+    /// pendiente se acabe.
+    private func avisarCierre() {
+        ultimoAvisoCierre = Date()
+        guard let p = CoccionJoule.shared.paro, !p.avisado, let empezo = p.empezo, hayHub else { return }
+        intentosAviso += 1
+        hub("jouleCierre", ["id": miId, "aparato": miAparato, "empezo": empezo]) { [weak self] j in
+            switch R.avisoCierre(j) {
+            case .avisado: CoccionJoule.shared.paroAvisado()
+            case .otra:   // el Hub ya sabe de una cocción más nueva: el paro pendiente de la anterior no la para
+                self?.anotar("paro", "el Hub sabe de una cocción más nueva: el paro pendiente se cancela")
+                CoccionJoule.shared.quitarParo(); self?.decirParoOtra()
+            case .reintentar: break
+            }
+        }
+    }
+
+    /// El Hub cuenta que la persona cerró la cocción de todos modos en el otro aparato: aquí también se cierra (si es la
+    /// misma) y queda el paro pendiente desde que lo decidió; si este aparato tiene el Joule y sigue calentando, lo para.
+    private func cierreDelHub(_ j: [String: Any]?) {
+        let visto = UserDefaults.standard.string(forKey: claveCierreVisto)
+        guard let c = R.cierreDelHub(j?["cierre"] as? [String: Any], miId: miId, visto: visto) else { return }
+        UserDefaults.standard.set(c.id, forKey: claveCierreVisto)
+        guard R.cierreAplica(c, coccionEmpezo: CoccionJoule.shared.coccion?.empezo) else { return }
+        anotar("cierre", "el otro aparato cerró la cocción de todos modos: aquí también")
+        CoccionJoule.shared.cerrarForzada(desde: Date().addingTimeInterval(-c.hace), empezo: c.empezo, avisado: true)
+        alCerrarForzado()
+        revisarParo()
+    }
+
+    /// El paro pendiente: con el Joule conectado otra vez y un dato del feed de esta conexión, si sigue calentando se le
+    /// manda el «parar» de verdad y se dice («El Joule seguía encendido: ya lo paré»). Vencido, con otra cocción o si el
+    /// Joule volvió y lleva 15 s quieto, se quita.
+    private func revisarParo() {
+        guard let p = CoccionJoule.shared.paro, !parandoPendiente else { return }
+        let ahora = Date()
+        // Quieto solo si un dato de esta conexión trajo el paso y dice reposo o error; sin paso o «desconocido», el paro se conserva.
+        if listo, datosFeed, R.jouleQuieto(pasoVisto: pasoVisto) { if quietoDesde == nil { quietoDesde = ahora } } else { quietoDesde = nil }
+        let que = R.paroAlVolver(p, pasoJoule: pasoVisto ?? .desconocido, coccionEmpezo: CoccionJoule.shared.coccion?.empezo, quietoDesde: quietoDesde,
+                                 ultimoIntento: ultimoIntentoParo, ahora: ahora)
+        if que == .quitar { CoccionJoule.shared.quitarParo(); return }
+        guard que == .mandar, listo, datosFeed else { return }
+        guard paroConElHub() else { return }   // un paro que no nació en esta conexión: primero, si el Hub sabe de otra cocción
+        parandoPendiente = true; ultimoIntentoParo = ahora
+        anotar("paro", "paro pendiente: el Joule volvió y sigue encendido, le mando «parar»")
+        pararJoule { [weak self] r in
+            guard let self else { return }
+            self.parandoPendiente = false
+            guard r == R.resultadoBien else { self.anotar("paro", "el paro pendiente no llegó: se intenta otra vez"); return }
+            CoccionJoule.shared.avisarParoHecho()
+            self.emitir(["tipo": "orden", "que": "paro_pendiente", "ok": true, "mensaje": R.textoParoHecho])
+            self.emitirEstado()
+        }
     }
 
     /// Lo que entró y salió desde la última vez (sin la llave ni el número de serie), con el diagnóstico de ahora al final.
@@ -413,7 +592,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             restante = r
             if r > 0 { temporizadorEmpezo = true; tiempoPendiente = 0 }
         }
-        if let n = p.paso { pasoJoule = R.paso(n) }
+        if let n = p.paso { pasoJoule = R.paso(n); pasoVisto = pasoJoule }
         if let e = p.error { conError = e != 0 }
         if esperas[R.Campo.iniciarR] != nil, paso.activo { resolverPorFeed(R.Campo.iniciarR) }
         if esperas[R.Campo.pararR] != nil, !paso.activo { resolverPorFeed(R.Campo.pararR) }
@@ -421,6 +600,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         if esperas[R.Campo.cambiarR] != nil, (p.restante ?? 0) > 0 { resolverPorFeed(R.Campo.cambiarR) }
         // La cocción en curso: el paso, el agua y lo que falta (el fin previsto lo manda el Joule).
         CoccionJoule.shared.dato(paso: pasoJoule, agua: agua, restante: p.restante)
+        revisarParo()   // el paro pendiente: si el Joule volvió y sigue encendido, se para de verdad
         tic()   // en segundo plano el reloj no corre, pero el feed despierta la app: el latido sale igual
         var e = estado; e["tipo"] = "vivo"; emitir(e)
     }
@@ -473,6 +653,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                 self.anotar("keepalive", "\(self.cuentaKeepAlive) enviados (destinatario \(R.nombreDestino(self.destino)))")
             }
         }
+        paroConexionNueva()
         listo = true
         CoccionJoule.shared.conexion(true)
         emitir(["tipo": "listo", "nombre": joule?.name ?? ""])
@@ -615,6 +796,8 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         if conectadoEn != nil { anotar("diagnóstico", R.diagnostico(diagnostico)) }
         leyendo = 0; vueltaFeed += 1; vueltaSondeo += 1
         CoccionJoule.shared.conexion(false)   // sin señal: la cocción sigue contando con el último fin previsto
+        paroSinConexion()
+        if CoccionJoule.shared.paro != nil { pasoJoule = .reposo }   // con un paro pendiente, el paso de antes no cuenta: al volver lo dice el feed
         emitir(["tipo": "desconectado"])
         emitirEstado()
         mandarSiSeCorto(conError: error != nil)
@@ -831,12 +1014,19 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         if let w = esperandoRemota, R.dejarDeEsperar(desde: w.desde, ahora: ahora) {
             esperandoRemota = nil
             fallo(w.que, "El " + R.nombreAparato(dueno?.aparato ?? "iphone") + " no respondió a tiempo. Revisa que tenga la app abierta y vuelve a intentar.")
+            if w.que == "parar" { preguntarCierre() }   // el dueño no respondió en 10 s: «Parar» no llegó al Joule
+        }
+        // El paro pendiente: vencido se quita; si el Hub todavía no sabe del cierre, se le vuelve a avisar (de 30 s a 30 min).
+        if let p = CoccionJoule.shared.paro {
+            if !R.paroVigente(p, ahora: ahora) { CoccionJoule.shared.quitarParo() }
+            else if !p.avisado, ultimoAvisoCierre.map({ ahora.timeIntervalSince($0) >= R.esperaAvisoCierre(intentos: self.intentosAviso) }) ?? true { avisarCierre() }
         }
     }
 
     /// El dueño late al Hub: el estado (la cocción y lo que dice el Joule) y las respuestas; el Hub le devuelve las órdenes.
     private func latir(soltar: Bool = false) {
         guard !latiendo || soltar, hayHub else { return }
+        if !soltar, !paroConElHub() { return }   // con un paro pendiente de antes, primero se le pregunta al Hub (el latido pisa al dueño)
         latiendo = true; ultimoLatido = Date()
         let r = respuestas; respuestas = []
         var j: [String: Any] = ["paso": paso.rawValue, "pasoTexto": paso.texto, "activo": paso.activo, "objetivo": objetivo,
@@ -851,6 +1041,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             if !soltar { self.latiendo = false }
             if res == nil { self.respuestas = r + self.respuestas; return }   // sin internet: van en el próximo
             if (res?["otro_mira"] as? Bool) == true { self.otroMiraHasta = Date().addingTimeInterval(R.otroMiraDura) }
+            self.cierreDelHub(res)   // la persona cerró la cocción de todos modos en el otro aparato
             guard !soltar, self.listo else { return }
             for o in (res?["ordenes"] as? [[String: Any]]) ?? [] { self.ejecutar(o) }
         }
@@ -898,7 +1089,9 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         hub("jouleOrden", ["id": miId, "aparato": miAparato, "orden": o]) { [weak self] j in
             guard let self else { return }
             guard let j, (j["ok"] as? Bool) == true, let id = j["id"] as? String else {
-                self.fallo(que, "No se pudo mandar al \(quien): " + ((j?["error"] as? String) ?? "sin respuesta del Hub")); return
+                self.fallo(que, "No se pudo mandar al \(quien): " + ((j?["error"] as? String) ?? "sin respuesta del Hub"))
+                if que == "parar" { self.preguntarCierre() }   // «Parar» no llegó al Joule
+                return
             }
             self.esperandoRemota = (id, que, Date())
             self.consultar()
@@ -932,6 +1125,9 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private func alHub(_ j: [String: Any], relevar: Bool) {
         let d = j["dueno"] as? [String: Any]
         dueno = R.duenoDelHub(d)
+        cierreDelHub(j)   // la persona cerró la cocción de todos modos en el otro aparato
+        // El Hub sabe de otra cocción en curso (aunque el dueño ya no lata): el paro pendiente de la anterior se cancela.
+        if R.otraCoccionCancela(CoccionJoule.shared.paro, empezo: R.coccionDelHub(j)) { CoccionJoule.shared.quitarParo() }
         if !listo, R.esDeOtro(miId: miId, dueno: dueno) {
             remoto = d?["estado"] as? [String: Any]
             // No se le disputa: una conexión pendiente de antes se cancela.
@@ -944,6 +1140,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         if let o = j["orden"] as? [String: Any], let w = esperandoRemota, (o["id"] as? String) == w.id,
            let est = o["estado"] as? String, est == "ok" || est == "error" {
             esperandoRemota = nil
+            if w.que == "parar", est == "ok" { oferta = nil }   // «Parar» sí llegó al Joule (por el otro aparato): la pregunta ya no vale
             emitir(["tipo": "orden", "que": w.que, "ok": est == "ok", "remoto": true, "mensaje": (o["mensaje"] as? String) ?? (est == "ok" ? "Listo." : "No se pudo.")])
         }
         // Relevo: el dueño dejó de latir 20 s (o no hay): este aparato intenta conectar y queda como dueño.

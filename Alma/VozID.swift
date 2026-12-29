@@ -32,6 +32,8 @@ final class VozID: ObservableObject {
     private var perfilCola: R.Perfil?
     private var juzgadoHasta = 0   // cuántas muestras del turno ya se juzgaron
     private var encima = R.Encima()   // lo dicho encima de Alma en la frase de ahora
+    private var numero = 0, abierto = false   // el tramo de ahora (R.Tramos): uno nuevo después de cada pausa juzgada
+    private var tramos = R.Tramos()   // en el hilo principal: qué veredicto tuvo cada tramo
     /// ¿Hay huella? La lee el hilo del micrófono: protegida con un candado (el perfil vive en la cola y en el hilo principal).
     private let candado = NSLock()
     private var hayHuellaAudio = false
@@ -50,16 +52,38 @@ final class VozID: ObservableObject {
         guard let d = try? JSONEncoder().encode(p), let t = String(data: d, encoding: .utf8) else { return }
         Llave.guardar(clave, t)
         perfil = p; ultimo = nil; ponerHayHuella(true)
-        cola.async { self.perfilCola = p; self.frase = []; self.juzgadoHasta = 0; self.mandado = nil; self.encima = R.Encima() }
+        cola.async { self.perfilCola = p; self.frase = []; self.juzgadoHasta = 0; self.mandado = nil; self.encima = R.Encima(); self.olvidarTramos() }
         VozNativa.shared.anotar("Voice ID: huella de voz guardada (\(p.frases) frases)")
     }
 
     func borrar() {
         Llave.borrar(clave)
         perfil = nil; ultimo = nil; ponerHayHuella(false)
-        cola.async { self.perfilCola = nil; self.frase = []; self.juzgadoHasta = 0; self.encima = R.Encima() }
+        cola.async { self.perfilCola = nil; self.frase = []; self.juzgadoHasta = 0; self.encima = R.Encima(); self.olvidarTramos() }
         mandarAlHub(["estado": "borrada"])   // el Hub deja de frenar por la voz en cuanto la borras
         VozNativa.shared.anotar("Voice ID: huella de voz borrada")
+    }
+
+    // MARK: - De qué turno es cada veredicto (R.Tramos)
+
+    /// Llegó escrito un turno de la llamada: sus tramos de voz. Uno por turno, siempre, en el hilo principal.
+    func turno() -> R.Tramos.Turno { tramos.turno() }
+    func veredictos(_ l: [Int]) -> [String?] { tramos.de(l).map { $0?.rawValue } }
+    /// Empieza una llamada (o cambió la huella): nada de lo que se oyó antes cuenta.
+    func nuevaLlamada() { cola.async { self.frase = []; self.conVoz = 0; self.silencio = 0; self.juzgadoHasta = 0; self.encima = R.Encima(); self.olvidarTramos() } }
+    private func olvidarTramos() { abierto = false; DispatchQueue.main.async { self.tramos.limpiar() } }
+    private func abrirTramo() {
+        guard !abierto else { return }
+        abierto = true; numero += 1
+        let n = numero
+        DispatchQueue.main.async { self.tramos.abrir(n) }
+    }
+    /// `sigue`: se oyó cortado; si lo que sigue es claro, se juzga otra vez el mismo tramo.
+    private func juzgarTramo(_ v: R.Veredicto, sigue: Bool = false) {
+        guard abierto else { return }
+        abierto = sigue
+        let n = numero
+        DispatchQueue.main.async { self.tramos.juzgar(n, v) }
     }
 
     // MARK: - En la llamada (VozNativa.microfono, PCM de 16 bits a 16 kHz)
@@ -81,9 +105,11 @@ final class VozID: ObservableObject {
         for m in trozo { e += m * m }
         let rms = trozo.isEmpty ? 0 : sqrt(e / Float(trozo.count))
         if s != .limpia { cerrarTurno() }   // antes de sumar: lo que ya se dijo con Alma callada se juzga por lo suyo
-        if encima.sumar(s, voz: rms > 0.01, dur) { avisar(.cortada, nil) }
+        if encima.sumar(s, voz: rms > 0.01, dur) { abrirTramo(); juzgarTramo(.cortada, sigue: true); avisar(.cortada, nil) }
+        if abierto, frase.isEmpty, encima.segundos == 0 { abierto = false }   // lo cortado terminó: lo que venga es otro tramo
         guard s == .limpia else { return }
         if rms > 0.01 {
+            abrirTramo()
             frase.append(contentsOf: trozo); silencio = 0; conVoz += dur
             let tope = Int(R.maxVoz * 2 * R.hz)
             if frase.count > tope {   // en bloques: no se mueve todo el arreglo en cada trozo
@@ -105,6 +131,7 @@ final class VozID: ObservableObject {
 
     private func cerrarTurno() {
         if !frase.isEmpty, frase.count > juzgadoHasta + Int(0.3 * R.hz) { juzgar(frase, Array(frase[juzgadoHasta...])) }
+        else if !frase.isEmpty { juzgarTramo(R.conEncima(.poca, encima.segundos, clara: encima.clara)) }   // un ruido corto
         frase = []; conVoz = 0; juzgadoHasta = 0
     }
 
@@ -117,6 +144,9 @@ final class VozID: ObservableObject {
             let vn = R.veredicto(hn, perfilCola), p = R.peor(v, vn)
             if p != v { v = p; h = hn }
         }
+        // El tramo, por lo suyo: si es muy corto para saber quién habló, «poca», aunque lo de antes fuera tu voz.
+        let propio = nuevo.count < x.count ? R.veredicto(R.huella(nuevo), perfilCola) : v
+        juzgarTramo(R.conEncima(propio, encima.segundos, clara: encima.clara))
         avisar(R.conEncima(v, encima.segundos, clara: encima.clara), h)
     }
 

@@ -30,13 +30,13 @@ final class NotificationService: UNNotificationServiceExtension {
 
     private func armar(_ n: UNMutableNotificationContent, _ request: UNNotificationRequest, _ d: DatosPush, _ p: PlanNotif) {
         if p.contenido == .completo {
-            n.userInfo["previo"] = NotifPush.paraVer(titulo: d.titulo, texto: request.content.body, lineas: d.lineas)
-            let c = NotifPush.contenido(texto: request.content.body, titulo: d.titulo, lineas: d.lineas)
+            n.userInfo["previo"] = NotifPush.paraVer(titulo: d.titulo, texto: request.content.body, lineas: d.lineas, quien: d.quien, tema: d.tema)
+            let c = NotifPush.contenido(texto: request.content.body, titulo: d.titulo, lineas: d.lineas, quien: d.quien, tema: d.tema)
             n.title = c.titulo; n.subtitle = c.subtitulo; n.body = c.cuerpo
         } else {
             n.title = "Alma"; n.subtitle = ""; n.body = AjustesNotif.generico(d.tipo)
         }
-        n.threadIdentifier = p.hilo
+        n.threadIdentifier = NotifPush.hilo(p, orbita: d.orbita)
         n.sound = p.sonido ? .default : nil
         n.interruptionLevel = p.nivel == .pasiva ? .passive : (p.nivel == .urgente ? .timeSensitive : .active)
         n.categoryIdentifier = AjustesNotif.categoria(d.tipo)

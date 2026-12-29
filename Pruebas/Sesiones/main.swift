@@ -144,7 +144,9 @@ do {
     revisa(t.escala == 0.25 && t.alto == 640 && t.ancho == 2000, "en la tarjeta chica del mosaico la página conserva el alto de un teléfono y se ve en miniatura")
     revisa(abs(t.ancho * t.escala - 500) < 1 && abs(t.alto * t.escala - 160) < 1, "la miniatura llena justo su tarjeta")
     revisa(S.marco(ancho: 1000, alto: 700, lugar: .tarjeta) == S.Marco(ancho: 1000, alto: 700, escala: 1), "una tarjeta grande: su tamaño, sin escala")
-    let f = S.marco(ancho: 300, alto: 700, lugar: .aviso)
+    revisa(S.marco(ancho: 844, alto: 180, lugar: .aviso) == S.Marco(ancho: 844, alto: 180, escala: 1), "en «Te toca a ti» Juan escribe: nunca en miniatura, tampoco acostado")
+    revisa(S.salida(["ok": true, "sin_lo_suyo": true], pausa: nil, sitio: "")["sin_lo_suyo"] == nil, "la marca de una lectura vaciada no sale al Hub")
+    let f = S.marco(ancho: 300, alto: 700, lugar: .tarjeta)
     revisa(f.ancho == 390 && f.escala < 1 && f.alto > 700, "una miniatura angosta: el ancho de un teléfono")
     revisa(S.marco(ancho: 350, alto: 200, lugar: .completa) == S.Marco(ancho: 350, alto: 200, escala: 1), "a pantalla completa la toca Juan: nunca en miniatura")
     revisa(S.marco(ancho: 800, alto: 300, lugar: nil).escala == 1, "en el garaje ocupa la ventana, sin escala")
@@ -268,6 +270,15 @@ do {
     revisa(S.topePaso("abrir", riesgoSalida: true) == 60 && S.topePaso("abrir", riesgoSalida: false) == S.topePaso("abrir"), "un «abrir» con riesgo de salida tiene 60 s de tope; sin la nota, el de siempre")
     revisa(S.topePaso("leer", riesgoSalida: true) == S.topePaso("leer") && S.topePaso("descargar", riesgoSalida: true) == 190, "la nota solo cambia el «abrir»")
     revisa(S.topePaso("abrir", riesgoSalida: true) < S.entregaHub, "y contesta antes de que el Hub lo vuelva a entregar (90 s)")
+}
+
+// Mejora de navegación, 28-dic-2026: el toque tapado se intenta otra vez una sola vez, en el mismo paso
+do {
+    let t: [String: Any] = ["ok": false, "tapado": true, "tapado_por": "botón · New App"]
+    revisa(S.otraVezTapado(t, vueltas: 0, conSi: false) && !S.otraVezTapado(t, vueltas: 1, conSi: false), "un toque tapado se intenta otra vez una sola vez")
+    revisa(!S.otraVezTapado(t, vueltas: 0, conSi: true), "con un sí de Juan no: ese sí es para un toque")
+    revisa(!S.otraVezTapado(["tapado": true, "aviso_cerrado": "Skip"], vueltas: 0, conSi: false) && !S.otraVezTapado(["ok": true], vueltas: 0, conSi: false) && !S.otraVezTapado(["tapado": true, "necesita_permiso": true], vueltas: 0, conSi: false), "ni con un aviso ya cerrado, ni si salió bien, ni si pide permiso")
+    revisa(S.tapadoEsperaS == 0.4 && S.tapadoEsperaS < S.topePaso("tocar"), "espera 0,4 s, dentro del tope del toque")
 }
 
 print(fallos == 0 ? "OK: Sesiones de los 4" : "FALLARON \(fallos)")

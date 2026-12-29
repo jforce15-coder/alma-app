@@ -79,6 +79,7 @@ revisa(P.sumarFoto(["a"], nueva: "") == ["a"], "sin sitio, nada")
 revisa(P.puedeFotografiar(direccion: "https://www.tienda.test/lampara", privada: false, deJuan: false, cargando: false), "una página normal sí")
 revisa(!P.puedeFotografiar(direccion: "https://banco.test/entrar", privada: true, deJuan: false, cargando: false), "una pantalla privada nunca")
 revisa(!P.puedeFotografiar(direccion: "https://tienda.test/pagar", privada: false, deJuan: true, cargando: false), "la del pago nunca")
+revisa(!P.puedeFotografiar(direccion: "https://www.tienda.test/lampara", privada: false, deJuan: false, cargando: false, enUso: true), "mientras Juan la usa, no")
 revisa(!P.puedeFotografiar(direccion: "about:blank", privada: false, deJuan: false, cargando: false), "en blanco no")
 revisa(P.sitio("https://www.tienda.test/x?y=1") == "tienda.test", "el sitio sin www")
 

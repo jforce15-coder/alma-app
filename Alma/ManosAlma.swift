@@ -942,6 +942,12 @@ final class ManosAlma {
     }
     return pto;
   }
+  /* El botón que tapa a e y se llama igual (la copia visible del mismo botón), o null. Nunca una lista ni algo delicado. */
+  function gemelo(e) {
+    var a = bajoElDedo(e).arriba, g = a && a.closest ? a.closest(SEL) : null, n = voces(nombrado(e));
+    if (!g || g === e || g.tagName === 'SELECT' || !n || !visible(g) || riesgo(g) || esArchivos(g) || sensible(g)) return null;
+    return voces(nombrado(g)) === n ? g : null;
+  }
   function despachar(e, p) {
     var d = p.arriba && e.contains(p.arriba) ? p.arriba : e;
     var o = { bubbles: true, cancelable: true, view: window, clientX: p.x, clientY: p.y, pointerType: 'touch', isPrimary: true, pointerId: 1, button: 0 };
@@ -1258,7 +1264,12 @@ final class ManosAlma {
     limpiarSenal();
     var antes = estado();
     try { e.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (x) {}
-    var pto = alcanzar(e); if (pto.tapado) return pto;
+    var pto = alcanzar(e);
+    /* El gemelo (Mejora de navegación, 28-dic-2026: 16 de 17 errores del día fueron «botón · New App» tapado en App Store
+       Connect): lo que tapa es otro botón con el mismo nombre (la copia visible del menú encima de la escondida). Se toca ese,
+       que es el que tocaría un dedo; nunca si el toque es delicado o si el gemelo lo es. */
+    if (pto.tapado && !pto.aviso_cerrado && !r) { var g = gemelo(e); if (g) { var pg = alcanzar(g); if (!pg.tapado) { e = g; pto = pg; } } }
+    if (pto.tapado) return pto;
     var b = debajo(e, pto);
     if (b && !(r && voces(nombrado(b.e)) === voces(nombrado(e)))) {   // el dedo cae en otra cosa delicada
       no = ya ? { necesita_permiso: true, que: b.r } : r ? sinSi(b.e) : frena(b.e, b.r, sello); if (no) return no;

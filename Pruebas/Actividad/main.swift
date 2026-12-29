@@ -98,6 +98,17 @@ do {
     revisa(R.sobra(activas: [.encargo, .moment, .llamada], nueva: .encargo) == nil, "cambiar una que ya está no cuenta como nueva")
 }
 
+// Alma escuchando: se ve siempre y, si la app se cerró, no sigue diciendo que escucha
+do {
+    let e = R.notas(titulo: "Tomando notas", linea: "Avísales a los demás", desde: ahora, seguir: true)
+    revisa(R.Tipo.allCases.allSatisfy { $0 == .notas || R.relevancia($0, teToca: false) < R.relevancia(.notas, teToca: false) }, "nada la tapa (solo Te toca)")
+    revisa(!R.Tipo.notas.dePagina && R.dePagina(["tipo": "notas"], ahora: ahora) == nil, "ninguna página la pone ni la quita")
+    revisa(!R.actualizar(antes: e, ahora: e, tipo: .notas, ultima: ahora, reloj: ahora.addingTimeInterval(30)) && R.actualizar(antes: e, ahora: e, tipo: .notas, ultima: ahora, reloj: ahora.addingTimeInterval(61)), "late cada minuto")
+    revisa((R.vence(.notas, ahora: ahora, fin: nil) ?? .distantFuture) <= ahora.addingTimeInterval(180) && R.quedaTrasTerminar(.notas) == 0, "sin latir se ve vieja pronto; al terminar se va ya")
+    let v = R.alVer(.notas, e, vieja: true)
+    revisa(v.listo && !v.seguir && v.titulo == "Alma dejó de escuchar" && R.alVer(.notas, e, vieja: false) == e && R.alVer(.llamada, e, vieja: true) == e, "vieja: ya no dice que escucha ni ofrece botones")
+}
+
 // Cada cuánto se actualiza
 do {
     let a = R.Estado(titulo: "Jam Studio", linea: "En vivo", color: 0xFF5A5F, niveles: R.ecualizador(semilla: 1))
@@ -207,7 +218,7 @@ do {
     let s = R.mando(paso: "¿Toco «Enviar» en WhatsApp?", hechos: 3, espera: true, quien: "Navegador", color: 0x3D8BFF, puntos: on)
     revisa(s.teToca && !s.linea.contains("WhatsApp") && !s.linea.contains("Enviar"), "al pedir el sí: «Te toca a ti», sin decir de qué en la pantalla bloqueada")
     revisa(R.alerta(antes: p, ahora: s, appActiva: false) && !R.alerta(antes: s, ahora: p, appActiva: false), "alerta al pedir el sí, no en cada paso")
-    revisa(R.Tipo.allCases.allSatisfy { $0 == .mando || R.relevancia($0, teToca: false) < R.relevancia(.mando, teToca: false) }, "su Parar va primero que las demás")
+    revisa(R.Tipo.allCases.allSatisfy { $0 == .mando || $0 == .notas || R.relevancia($0, teToca: false) < R.relevancia(.mando, teToca: false) }, "su Parar solo cede ante el micrófono abierto")
     revisa(!R.Tipo.mando.dePagina && R.dePagina(["tipo": "mando"], ahora: ahora) == nil, "ninguna página la puede poner")
 }
 

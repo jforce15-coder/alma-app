@@ -157,6 +157,18 @@ enum SesionesReglas {
         return suma % 10 == 0
     }
 
+    // MARK: - El toque tapado, otra vez (Mejora de navegación, 28-dic-2026)
+
+    /// 16 de 17 errores del día fueron un toque tapado en App Store Connect (su menú todavía se acomodaba). Un toque tapado se
+    /// vuelve a intentar UNA vez en el mismo paso, tras `tapadoEsperaS` (la página termina de moverse y se vuelve a centrar): no
+    /// cuenta como otro paso ni como reintento. Nunca con un aviso que ya se cerró solo (eso lo lleva AvisosReglas), con un sí
+    /// de Juan de por medio (ese sí es para un toque) ni con algo que pide permiso.
+    static let tapadoEsperaS: TimeInterval = 0.4
+    static let tapadoOtraVezMax = 1
+    static func otraVezTapado(_ r: [String: Any], vueltas: Int, conSi: Bool) -> Bool {
+        (r["tapado"] as? Bool) == true && r["aviso_cerrado"] == nil && r["necesita_permiso"] == nil && !conSi && vueltas < tapadoOtraVezMax
+    }
+
     // MARK: - Releer en el mismo paso
 
     /// Un «no» que se arregla leyendo otra vez (Mejora de navegación, 13-dic-2026): el número cambió o el texto no salió. La pestaña
@@ -559,14 +571,14 @@ enum SesionesReglas {
     }
     /// La pantalla de trabajo de la pestaña (13-dic-2026: en la tarjeta del mosaico la página medía muy poco de alto y la
     /// barra fija de abajo del sitio quedaba encima de los botones de arriba: el toque salía «tapado»). La página siempre
-    /// se dibuja en una pantalla de tamaño real, como mínimo la de un teléfono; en la tarjeta y en la miniatura del aviso
-    /// se ve en miniatura (misma proporción), nunca recortada ni apretada. A pantalla completa la usa Juan con el dedo y
+    /// se dibuja en una pantalla de tamaño real, como mínimo la de un teléfono; en la tarjeta
+    /// se ve en miniatura (misma proporción), nunca recortada ni apretada. A pantalla completa y en «Te toca a ti» la usa Juan y
     /// en el garaje ocupa la ventana: ahí va a su tamaño, sin escala. Un contenedor sin tamaño todavía: el mínimo.
     static let trabajoAncho = 390.0, trabajoAlto = 640.0
     struct Marco: Equatable { let ancho: Double; let alto: Double; let escala: Double }
     static func marco(ancho: Double, alto: Double, lugar: Lugar?) -> Marco {
         guard ancho >= 1, alto >= 1 else { return Marco(ancho: trabajoAncho, alto: trabajoAlto, escala: 1) }
-        guard lugar == .tarjeta || lugar == .aviso else { return Marco(ancho: ancho, alto: alto, escala: 1) }
+        guard lugar == .tarjeta else { return Marco(ancho: ancho, alto: alto, escala: 1) }
         let e = min(1, ancho / trabajoAncho, alto / trabajoAlto)
         return Marco(ancho: (ancho / e).rounded(), alto: (alto / e).rounded(), escala: e)
     }

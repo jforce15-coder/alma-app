@@ -116,6 +116,8 @@ do {
     let e1 = A.encargo(ag, teToca: nil, hechos: 1)!, e2 = A.encargo(ag, teToca: nil, hechos: 2)!, tt = A.encargo(ag, teToca: (rol: "navegador", frase: "f"), hechos: 2)!
     revisa(F.los4(.encargo, e1).modo == .trabajando && F.los4(.encargo, e2).giro - F.los4(.encargo, e1).giro == IslaFondoReglas.pasoGiro, "cada paso hecho los gira un cuarto de vuelta")
     revisa(F.los4(.encargo, tt).encendidos == [false, false, true, false] && F.los4(.encargo, tt).modo == .reposo, "«Te toca»: en fila, con el que te necesita encendido")
+    revisa(F.donde(vivas: [.notas]) == nil && F.donde(vivas: [.notas, .musica]) == .musica, "un mensaje nunca tapa «Tomando notas»")
+    revisa(F.donde(vivas: [.mando]) == nil && F.donde(vivas: [.mando, .musica]) == .musica, "ni el Parar de Alma usando el iPhone")
     revisa(A.Tipo.allCases.allSatisfy { F.los4($0, e1).encendidos.count == 4 }, "siempre son 4")
     revisa(F.conLos4(.fondo) && F.conLos4(.encargo) && F.conLos4(.progreso) && !F.conLos4(.musica) && !F.conLos4(.llamada), "la música y la llamada llevan su dato")
 }

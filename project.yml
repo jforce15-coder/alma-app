@@ -50,6 +50,9 @@ targets:
       # Alma Control («Alma usa tu iPhone»): aquí solo su Ventanilla (un protocolo). Lo que mira y toca pide iOS 27 y va aparte,
       # en project-mando.yml; sin eso la función no aparece (Alma/MandoEnAlma.swift).
       - AlmaControl/MandoVentanilla.swift
+      # Body Skills (Hub Decisión 065): su carpeta, primera rebanada con la lógica pura de «Mi cuerpo» (Health). Solo Foundation;
+      # lo cuidan «Probar Mi cuerpo» y «Probar que un módulo no importa a otro».
+      - BodySkills
       # El modelo del detector (~5 MB): el robot lo baja con su suma de comprobación (testflight.yml) y va dentro de la
       # app como la carpeta «Calle». No se guarda en el repo; sin él, el Modo calle avisa que falta.
       - path: Modelos/Calle
@@ -218,9 +221,9 @@ targets:
           - _alma-vivo._udp
           - _googlecast._tcp
         NSFaceIDUsageDescription: Para entrar a Alma con Face ID, sin escribir tu contraseña.
-        NSHealthShareUsageDescription: Alma lee tus pasos, ritmo cardíaco, sueño y ejercicios de Apple Salud para mostrártelos en Health.
+        NSHealthShareUsageDescription: Alma lee tus pasos, ritmo cardíaco, sueño y ejercicios de Apple Salud para mostrártelos en Health y, en Mi cuerpo, tu peso, grasa corporal, masa magra, altura, cintura y VO2 máx, que no salen de tu teléfono.
         NSHealthUpdateUsageDescription: Alma no escribe en Apple Salud; solo lee lo que tu reloj, tu anillo o tus apps ya guardaron.
-        NSBluetoothAlwaysUsageDescription: Alma se conecta a tu anillo para leer tu ritmo cardíaco, pasos y sueño, para que lo uses para llamarla y, en el diagnóstico, para ver qué manda cuando lo tocas; a tu estabilizador (DJI Osmo Mobile) para probar si puede girarlo; y a tu sous vide Joule para ponerle la temperatura y el tiempo, iniciarlo, pararlo y ver la temperatura del agua.
+        NSBluetoothAlwaysUsageDescription: Alma se conecta a tu anillo para leer tu ritmo cardíaco, pasos y sueño, para que lo uses para llamarla y, en el diagnóstico, para ver qué manda cuando lo tocas; a tu estabilizador (DJI Osmo Mobile) para probar si puede girarlo; a tu sous vide Joule para ponerle la temperatura y el tiempo, iniciarlo, pararlo y ver la temperatura del agua; y a tu piano, si lo eliges en Aprender, para saber qué tecla tocas.
         # El anillo sigue conectado con el teléfono bloqueado; el Joule sigue hablando durante una cocción (Joule.swift, con la
         # restauración de CoreBluetooth: CoccionJoule.swift).
         UIBackgroundModes:
@@ -246,7 +249,7 @@ targets:
         OneSignal_disable_badge_clearing: true
         # Alma te sigue (CamaraSeguimiento.swift): con el estabilizador conectado, la cámara frontal solo ve dónde estás (números en memoria).
         # La Cámara de Alma (CamaraEnVivo.swift, rebanada 2): sí graba fotos, videos y Moments, que se quedan en el rollo, en el teléfono.
-        NSCameraUsageDescription: Para escanear el código de tus tarjetas de clubes; en algunas páginas (Epi, Hola), para tomar fotos de los reportes y documentos; con tu estabilizador conectado, para que Alma te siga (solo ve dónde estás, sin grabar ni enviar imágenes); en la Cámara de Alma, para tomar fotos, videos y Moments que se guardan en tus rollos, solo en tu teléfono; en la Sala de Alma, para que te vean en la videollamada; en Clubs, para grabar las notas con video y las fotos de tus grupos (por ahora se quedan en tu teléfono); y para tomarte tu foto de perfil, que se queda solo en tu teléfono.
+        NSCameraUsageDescription: Para escanear el código de tus tarjetas de clubes; en algunas páginas (Epi, Hola), para tomar fotos de los reportes y documentos; con tu estabilizador conectado, para que Alma te siga (solo ve dónde estás, sin grabar ni enviar imágenes); en la Cámara de Alma, para tomar fotos, videos y Moments que se guardan en tus rollos, solo en tu teléfono; en la Sala de Alma, para que te vean en la videollamada; en Clubs, para grabar las notas con video y las fotos de tus grupos (por ahora se quedan en tu teléfono); en Health, para escanear tu cara o tu cuerpo en 3D, que se queda solo en tu teléfono; y para tomarte tu foto de perfil, que se queda solo en tu teléfono.
         # Ordenar el teléfono (OrdenarFotos.swift): leer y ordenar la fototeca en álbumes, en el teléfono; borrar solo con el sí de Juan y la pregunta de iOS.
         NSPhotoLibraryUsageDescription: Para subir fotos o documentos a las páginas que lo piden y, en Ordenar el teléfono, para ordenar tus fotos en álbumes por tipo y por año y mostrarte cuáles puedes borrar. Todo pasa en tu teléfono, nada sale de él, y Alma nunca borra sin tu sí.
         # La Cámara de Alma (CamaraVideo.swift): guardar el video terminado en Fotos. Solo agrega: no lee el carrete (importar usa
@@ -422,6 +425,9 @@ targets:
       - Alma/RocaPulso.swift
       - Alma/ControlesReglas.swift
       - Alma/ControlesIntent.swift
+      # Notas de una reunión: «Terminar» y «Seguir tomando notas» en la Actividad en vivo (NotasIntent.swift).
+      - Alma/NotasReunionReglas.swift
+      - Alma/NotasIntent.swift
       # El tema insignia (la letra legible sobre la isla y la píldora de título): TemaReglas + Tema.
       - Alma/TemaReglas.swift
       - Alma/Tema.swift
@@ -593,6 +599,56 @@ targets:
         CFBundleDevelopmentRegion: es
         CFBundleDisplayName: Find by ALMA
         CFBundleName: FindByAlma
+        CFBundleExecutable: $(EXECUTABLE_NAME)
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleInfoDictionaryVersion: "6.0"
+        CFBundlePackageType: APPL
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen:
+          UIColorName: Fondo
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+  # Pedazos, la app aparte que mide el modelo grande por pedazos (Juan, 23-dic-2026: la idea; 27-dic-2026: «Sí, constrúyela»;
+  # Pedazos/PedazosReglas.swift). Mide en el iPhone, el iPad y la computadora (app de iPad en una Mac con chip de Apple) qué tan
+  # rápido lee el disco, cuánta memoria deja y cuánto aguanta antes de calentarse, con un modelo de prueba de números inventados.
+  # NO va dentro de Alma: es otra app, con su identificador, su ícono y su robot (.github/workflows/pedazos.yml). Del Núcleo
+  # común solo el tema y la roca, nombrados archivo por archivo. Sin paquetes ni SDK, sin permisos de iOS, sin modos de fondo,
+  # sin red y sin entitlements.
+  Pedazos:
+    type: application
+    platform: iOS
+    sources:
+      - Pedazos
+      - Alma/TemaReglas.swift
+      - Alma/Tema.swift
+      - Alma/RocaTokens.swift
+      - Alma/RocaPulso.swift
+      - Alma/RocaAlma.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.spacioam.pedazos
+        PRODUCT_NAME: Pedazos
+        # Su ícono se llama PedazosIcon (no AppIcon): la revisión del ícono de Alma cuenta los AppIcon de las otras apps.
+        ASSETCATALOG_COMPILER_APPICON_NAME: PedazosIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # La computadora: la misma app de iPad en una Mac con chip de Apple («Designed for iPad»).
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: YES
+    info:
+      path: Pedazos/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: es
+        CFBundleDisplayName: Pedazos
+        CFBundleName: Pedazos
         CFBundleExecutable: $(EXECUTABLE_NAME)
         CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
         CFBundleInfoDictionaryVersion: "6.0"

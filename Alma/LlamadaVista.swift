@@ -8,6 +8,9 @@ struct LlamadaVista: View {
     @Environment(\.accessibilityReduceMotion) private var sinMovimiento
     @ObservedObject private var audio = AudioLlamada.shared
     @State private var verAudio = false
+    /// Alma expandida (Decisión 227 del Hub; AlmaExpandida.swift): aquí solo si está prendida; lo que cambia en cada cuadro lo
+    /// miran RocaQueCrece y CapaExpandida, no toda la llamada.
+    @State private var expandida = false
     /// Tarjeta de la llamada abierta (#446 T2): la roca se achica a 96 px y la tarjeta sube desde abajo.
     private var conTarjeta: Bool { voz.tarjeta != nil && (voz.tarjetaVista == .abierta || voz.tarjetaVista == .detalle) }
     private var conPestana: Bool { voz.tarjeta != nil && voz.tarjetaVista == .pestana }
@@ -55,7 +58,7 @@ struct LlamadaVista: View {
                 if voz.volumenBajo { AvisoVolumenVista().padding(.top, 10).transition(.opacity) }   // guardia 5-dic-2026
                 if conPestana, let t = voz.tarjeta { pestana(t).padding(.top, 10).transition(.opacity) }
                 Spacer(minLength: conTarjeta ? 4 : 8)
-                roca
+                roca.zIndex(expandida ? 1 : 0)   // al crecer tapa lo demás; en reposo, su lugar de siempre
                 // El karaoke B (Juan, 2-dic-2026): lo que Alma dice sale a tiempo con su voz, en dos renglones, con la palabra
                 // que suena en coral (KaraokeReglas). Sin él (la voz local), lo último como antes.
                 // El estado y la caja del karaoke comparten su lugar (Juan, 4-dic-2026: «te escucho… sigue apareciendo aún
@@ -90,14 +93,21 @@ struct LlamadaVista: View {
                         .padding(.bottom, 14)
                 }
                 // La Adaptación y el Modo Weebo se ven solo en Ajustes → Personalidad de Alma (Juan, 6-nov-2026), no aquí.
-                Button { voz.colgar() } label: {
-                    HStack(spacing: 12) {
-                        Circle().fill(Color.almaCoral).frame(width: 7, height: 7)
-                        Text("TERMINAR").tracking(2.4).font(.custom("Montserrat", size: 12).weight(.semibold))
+                HStack(spacing: 14) {
+                    Button { voz.colgar() } label: {
+                        HStack(spacing: 12) {
+                            Circle().fill(Color.almaCoral).frame(width: 7, height: 7)
+                            Text("TERMINAR").tracking(2.4).font(.custom("Montserrat", size: 12).weight(.semibold))
+                        }
+                        .padding(.leading, 22).padding(.trailing, 26).frame(height: 54)
+                        .background(Capsule().fill(Color(red: 0.18, green: 0.19, blue: 0.19)))
+                        .foregroundStyle(.white)
                     }
-                    .padding(.leading, 22).padding(.trailing, 26).frame(height: 54)
-                    .background(Capsule().fill(Color(red: 0.18, green: 0.19, blue: 0.19)))
-                    .foregroundStyle(.white)
+                    Button { AlmaExpandida.shared.abrir() } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 17, weight: .semibold))
+                            .frame(width: 54, height: 54).background(Circle().fill(.white.opacity(0.2))).foregroundStyle(.white)
+                    }
+                    .accessibilityLabel("Expandir a Alma a pantalla completa")
                 }
                 .buttonStyle(.plain)
                 Text(conTarjeta ? "Toca la tarjeta para ver más · la llamada sigue" : "Dos toques en tu anillo: pausa · otros dos: sigue")
@@ -106,7 +116,17 @@ struct LlamadaVista: View {
             .padding(.horizontal, conTarjeta ? 12 : 24).padding(.vertical, 18)
             .animation(sinMovimiento ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.86), value: voz.tarjetaVista)
             .animation(.easeInOut(duration: 0.3), value: voz.volumenBajo)
+            .accessibilityHidden(expandida)
         }
+        .overlay { capaExpandida }
+        .onReceive(AlmaExpandida.shared.$on) { expandida = $0 }
+        .onAppear { AlmaExpandida.shared.aparece() }   // volvió la misma llamada (del chat escrito, de un corte): sigue llena
+        .onDisappear { AlmaExpandida.shared.fuera() }
+        // Lo que tapa al crecer sale en el Cuadrito: el volumen en cero y el título de la tarjeta.
+        .onChange(of: voz.volumenBajo) { _, b in if b { AlmaExpandida.shared.cuadrito(.dato, grande: LlamadaContinua.textoVolumenBajo) } }
+        .onChange(of: voz.tarjeta?.id) { _, _ in if let t = voz.tarjeta { _ = AlmaExpandida.shared.llega(t.titulo, pidio: voz.pideVer != .no, ver: {}) } }
+        // «Muéstrame más»: con una tarjeta en la llamada, sale para que se vea entera.
+        .onChange(of: voz.lineas.last?.id) { _, _ in if voz.lineas.last?.alma == false, voz.pideVer == .ya, voz.tarjeta != nil { AlmaExpandida.shared.cerrar(.ver) } }
         .sheet(isPresented: $verAudio) { AudioLlamadaVista().presentationDetents([.large]).presentationDragIndicator(.visible).presentationCornerRadius(28) }
     }
 
@@ -147,11 +167,31 @@ struct LlamadaVista: View {
     /// La roca de Alma (UNA ROCA, Alma/RocaAlma.swift): la misma de todas las pantallas. Respira siempre y crece con la voz
     /// (la tuya, la de Alma o la de Claudio, con su halo naranja). Con la tarjeta se achica a 96 px con un resorte (el morph).
     private var roca: some View {
-        RocaAlma(diametro: RocaTokens.Tam.llamada, nivel: voz.nivel, enLlamada: true, claudio: voz.agente == .claudio)
+        RocaQueCrece(nivel: voz.nivel, claudio: voz.agente == .claudio, escala: conTarjeta ? 96.0 / 180.0 : 1)
             .scaleEffect(conTarjeta ? 96.0 / 180.0 : 1)
             .animation(sinMovimiento ? nil : .spring(response: 0.5, dampingFraction: 0.68), value: conTarjeta)
             .frame(height: conTarjeta ? 120 : 260)
             .opacity(voz.estado == .conectando ? 0.7 : 1)
+            .background {   // dónde está la roca chica, para crecer desde ahí y volver ahí
+                GeometryReader { g in
+                    let f = g.frame(in: .global)
+                    Color.clear.onAppear { lugarRoca(f) }.onChange(of: f) { _, n in lugarRoca(n) }
+                }
+            }
+            .overlay { DedosAlma() }
+    }
+    private func lugarRoca(_ f: CGRect) {
+        AlmaExpandida.shared.chica = .init(d: Double(RocaTokens.Tam.llamada) * (conTarjeta ? 96.0 / 180.0 : 1), x: Double(f.midX), y: Double(f.midY))
+    }
+
+    /// Encima de todo y hasta los bordes: el brillo, el Cuadrito, Volver, Escribir y Terminar.
+    private var capaExpandida: some View {
+        GeometryReader { g in
+            CapaExpandida(nivel: voz.nivel, claudio: voz.agente == .claudio) { AlmaExpandida.shared.cerrar(); voz.colgar() }
+                .onAppear { AlmaExpandida.shared.pantalla = g.size }
+                .onChange(of: g.size) { _, n in AlmaExpandida.shared.pantalla = n }
+        }
+        .ignoresSafeArea()
     }
 }
 

@@ -82,6 +82,11 @@ enum NavegadorReglas {
         return h == "spacioam.com" || h.hasSuffix(".spacioam.com")
     }
 
+    /// ¿Lo que una página de la pestaña de Alma abre aparte (target="_blank", window.open) va a su propia pestaña? Sí, si es web y
+    /// de fuera (Juan, 29-dic-2026: Miffy, desde Entretenimiento, «no la puedo poner en pantalla completa»). Encima del inicio, esa
+    /// página no tenía permiso de pantalla completa ni las barras que se esconden con el video (VideoCompleto).
+    static func abreAparte(_ u: URL) -> Bool { ["http", "https"].contains(u.scheme?.lowercased() ?? "") && u.host != nil && !esDeSpacio(u.host) }
+
     /// Borde a borde en horizontal (Juan, 12-dic-2026, en la Cocina): fuera del inicio, la página queda dentro de la zona
     /// segura y deja franjas a los costados. Llega hasta los bordes solo la página de Spacio AM que lo declara con
     /// <meta name="alma-borde" content="completo"> (ya maneja env(safe-area-inset-left/right)). Las demás se quedan como
