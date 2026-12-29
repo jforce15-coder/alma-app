@@ -11,6 +11,10 @@ vale(EscaneoReglas.freno(conLidar: true, camaraNegada: true, libre: nil)?.contai
 vale(EscaneoReglas.freno(conLidar: true, camaraNegada: false, libre: 1_000)?.contains("espacio") == true, "sin espacio no empieza")
 vale(EscaneoReglas.freno(conLidar: true, camaraNegada: false, libre: nil) == nil, "si no se sabe el espacio, no se frena")
 vale(EscaneoReglas.freno(conLidar: true, camaraNegada: false, libre: EscaneoReglas.espacioMinimo) == nil, "con todo listo, adelante")
+vale(!EscaneoReglas.camaraSePego(lista: false, segundos: EscaneoReglas.esperaCamara - EscaneoReglas.pasoVigia), "la camara que tarda todavia se espera")
+vale(EscaneoReglas.camaraSePego(lista: false, segundos: EscaneoReglas.esperaCamara), "la camara que no arranca se dice: nunca una espera sin fin")
+vale(!EscaneoReglas.camaraSePego(lista: true, segundos: 600), "con la camara lista no se corta el escaneo por el reloj")
+vale(EscaneoReglas.esperaCamara >= 8 && EscaneoReglas.esperaCamara <= 20 && EscaneoReglas.camaraPegada.contains("prueba otra vez"), "la espera de la camara es corta y dice que hacer")
 vale(!EscaneoReglas.puedeTerminar(vueltas: 1, fotos: 5), "una vuelta con pocas fotos no alcanza")
 vale(EscaneoReglas.puedeTerminar(vueltas: 1, fotos: 20), "una vuelta completa alcanza")
 vale(!EscaneoReglas.puedeTerminar(vueltas: 0, fotos: 40), "media vuelta no alcanza")
@@ -109,5 +113,40 @@ vale(A.giroInicial(ancho: 0.6, fondo: 0.3) == A.perfil, "un modelo más ancho qu
 vale(cerca(A.giroInicial(ancho: 0.3, fondo: 0.6), A.perfil - Double.pi / 2), "uno más hondo que ancho ya está de lado: apenas se acomoda")
 vale(A.giroInicial(ancho: .nan, fondo: 0.3) == A.perfil && A.giroInicial(ancho: 0.4, fondo: 0.4) == A.perfil, "con medidas rotas o iguales, abre de perfil")
 vale(EscaneoParte.allCases.allSatisfy { A.distanciaInicial($0) == A.cerca($0) }, "abre acercado, hasta el pecho")
+// La portada de Health es el cubo a pantalla completa: la cámara se acomoda a la forma del cubo (ancho entre alto)
+vale(cerca(A.forma(ancho: 393, alto: 852), 393.0 / 852.0) && cerca(A.forma(ancho: 852, alto: 393), 852.0 / 393.0), "la forma del cubo es su ancho entre su alto")
+vale(A.forma(ancho: .nan, alto: 852) == 1 && A.forma(ancho: 393, alto: 0) == 1 && A.forma(ancho: -3, alto: 852) == 1 && A.forma(ancho: 1, alto: 1e9) == 0.25 && A.forma(ancho: 1e9, alto: 1) == 4, "con medidas rotas es cuadrado, y nunca se va a un extremo")
+for p in EscaneoParte.allCases {
+    let base = A.cuadro(p), medio = tan(A.lente / 2 * Double.pi / 180)
+    vale([1.0, 1.44, 2.17, 4].allSatisfy { A.cuadro(p, forma: $0) == base } && A.lejos(p, forma: 2.17) == A.lejos(p) && A.cerca(p, forma: 2.17) == A.cerca(p), "\(p.rawValue): en un cubo cuadrado o más ancho se ve lo mismo que antes")
+    vale([Double.nan, 0, -1, .infinity].allSatisfy { A.cuadro(p, forma: $0) == base }, "\(p.rawValue): con una forma rota, el cuadro de siempre")
+    let enTodas = [0.25, 0.3, 0.46, 0.5, 0.69, 0.75, 1, 1.44, 2.17, 4].allSatisfy { (f: Double) -> Bool in
+        let c = A.cuadro(p, forma: f), l: Double = A.lejos(p, forma: f), k: Double = A.cerca(p, forma: f)
+        // A lo ancho entra lo que tiene que entrar; de cerca queda más cerca que de lejos.
+        guard c.cerca * f >= A.anchoQueEntra(p).cerca - 1e-9, c.lejos * f >= A.anchoQueEntra(p).lejos - 1e-9, k > 0.3, k < l else { return false }
+        guard c.cerca >= base.cerca, c.lejos >= base.lejos else { return false }
+        // De lejos entra completo y el pellizco no se sale.
+        let pies: Double = A.altura(p, distancia: l, forma: f) - l * medio
+        guard pies <= 0, A.distancia(p, desde: l, pellizco: 50, forma: f) == k, A.distancia(p, desde: k, pellizco: 0.01, forma: f) == l else { return false }
+        guard A.distanciaInicial(p, forma: f) == k, cerca(A.altura(p, distancia: k, forma: f), A.miraCerca(p)), cerca(A.altura(p, distancia: l, forma: f), 0.5) else { return false }
+        return stride(from: 0.0, through: 1.0, by: 0.05).allSatisfy { (t: Double) -> Bool in
+            let d: Double = l + (k - l) * t
+            let arriba: Double = A.altura(p, distancia: d, forma: f) + d * medio
+            // En un cuerpo la coronilla nunca se sale; una cara sola, de cerca, mira a su centro (como antes).
+            return arriba.isFinite && (p != .cuerpo || arriba >= 1)
+        }
+    }
+    vale(enTodas, "\(p.rawValue): de pie, acostado o en iPad, nada se corta: entra el ancho de cerca y entero de lejos, y la cabeza del cuerpo queda dentro")
+    let angosto: Double = A.forma(ancho: 393, alto: 852)
+    vale(A.cuadro(p, forma: angosto).cerca > base.cerca && cerca(A.cuadro(p, forma: angosto).cerca * angosto, A.anchoQueEntra(p).cerca), "\(p.rawValue): en un teléfono de pie la cámara se aleja lo justo para que entren los hombros")
+    vale(A.distancia(p, desde: A.lejos(p), movida: false, forma: angosto) == A.distanciaInicial(p, forma: angosto), "\(p.rawValue): al girar el teléfono sin haberlo movido, vuelve a abrir como abre")
+    let media: Double = (A.lejos(p, forma: angosto) + A.cerca(p, forma: angosto)) / 2
+    vale(A.distancia(p, desde: media, movida: true, forma: angosto) == media && A.distancia(p, desde: 0.01, movida: true, forma: angosto) == A.cerca(p, forma: angosto) && A.distancia(p, desde: 99, movida: true, forma: angosto) == A.lejos(p, forma: angosto), "\(p.rawValue): si ya lo movieron, se queda donde estaba, dentro de lo que cabe")
+}
+let dePie: Double = A.forma(ancho: 393, alto: 852), cercaDePie: Double = A.cerca(.cuerpo, forma: dePie)
+let cinturaDePie: Double = A.altura(.cuerpo, distancia: cercaDePie, forma: dePie) - cercaDePie * medioC
+vale(cinturaDePie > 0.4 && cinturaDePie < 0.65, "en un teléfono de pie, de cerca se ve de la coronilla a la cintura")
+let neblinaDePie: Double = A.neblinaLlega(.cuerpo, distancia: cercaDePie, forma: dePie), neblinaLejosDePie: Double = A.neblinaLlega(.cuerpo, distancia: A.lejos(.cuerpo, forma: dePie), forma: dePie)
+vale(neblinaDePie > 0.75 && neblinaDePie < 0.95 && neblinaLejosDePie > 0.5 && neblinaLejosDePie < 0.65, "a pantalla completa la neblina sigue dejando la cabeza oscura de cerca y tapando de la cintura para abajo de lejos")
 print(fallas == 0 ? "Escaneo: todo bien" : "Escaneo: \(fallas) fallas")
 exit(fallas == 0 ? 0 : 1)

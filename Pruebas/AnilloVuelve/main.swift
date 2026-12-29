@@ -124,5 +124,16 @@ let nota = V.notaFallo(codigo: -3, salida: "BluetoothHFP", entrada: "BluetoothHF
 revisa(nota.contains("anillo") && nota.contains("-3") && nota.contains("48000") && nota.contains("16000") && nota.contains("BluetoothHFP"), "la nota del fallo dice la salida y las dos frecuencias")
 revisa(("03:27:09 " + nota).count <= PasosAnillo.largo, "la nota cabe en un paso del Hub (140)")
 
+// MARK: - Manos libres del carro (guardia 29-dic-2026, Hub #2357)
+
+revisa(V.reintentoManosLibres(salida: "BluetoothHFP", entrada: "BluetoothHFP", hechos: 0) == 3, "manos libres del carro: el primer reintento a los 3 s")
+revisa(V.reintentoManosLibres(salida: "BluetoothHFP", entrada: "BluetoothHFP", hechos: 1) == 8, "el segundo a los 8 s")
+revisa(V.reintentoManosLibres(salida: "BluetoothHFP", entrada: "BluetoothHFP", hechos: 2) == 15, "el tercero a los 15 s")
+revisa(V.reintentoManosLibres(salida: "BluetoothHFP", entrada: "BluetoothHFP", hechos: 3) == nil, "después de 3 reintentos se rinde (como antes)")
+revisa(V.reintentoManosLibres(salida: "Speaker", entrada: "BluetoothHFP", hechos: 0) == 3, "solo la entrada por manos libres: también reintenta")
+revisa(V.reintentoManosLibres(salida: "Speaker", entrada: "MicrophoneBuiltIn", hechos: 0) == nil, "sin manos libres: no hay reintento nuevo")
+revisa(V.reintentoManosLibres(salida: "BluetoothA2DPOutput", entrada: "MicrophoneBuiltIn", hechos: 0) == nil, "audífonos solo para escuchar: no hay reintento nuevo")
+revisa(V.esperasManosLibres.reduce(0, +) <= 30, "los reintentos caben en medio minuto")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

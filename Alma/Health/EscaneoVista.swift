@@ -131,7 +131,23 @@ private enum EscaneoGuardado {
             Task { [weak self] in for await e in s.stateUpdates { self?.cambia(e) } },
             Task { [weak self] in for await n in s.numberOfShotsTakenUpdates { self?.fotos = n } },
             Task { [weak self] in for await v in s.userCompletedScanPassUpdates where v { self?.vueltas += 1 } },
-            Task { [weak self] in for await f in s.feedbackUpdates { self?.avisos = Set(f.compactMap(Self.aviso)) } }
+            Task { [weak self] in for await f in s.feedbackUpdates { self?.avisos = Set(f.compactMap(Self.aviso)) } },
+            // La cámara de Apple no siempre avisa cuando cambia de estado, y la pantalla se quedaba en «Preparando la cámara…»
+            // (Juan, 29-dic-2026). Cada medio segundo se mira el estado de verdad; si la cámara no arranca en
+            // EscaneoReglas.esperaCamara, se dice y se ofrece probar otra vez: nunca una espera sin fin.
+            Task { [weak self] in
+                var t = 0.0
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: UInt64(EscaneoReglas.pasoVigia * 1_000_000_000))
+                    guard let self, !Task.isCancelled, self.sesion === s else { return }
+                    if s.state != self.estado { self.cambia(s.state) }
+                    guard self.sesion === s else { return }
+                    t += EscaneoReglas.pasoVigia
+                    if EscaneoReglas.camaraSePego(lista: self.estado != .initializing, segundos: t) {
+                        s.cancel(); self.sesion = nil; self.falla(EscaneoReglas.camaraPegada); return
+                    }
+                }
+            }
         ]
     }
 
@@ -392,11 +408,12 @@ private struct Modelo3D: UIViewRepresentable {
     func updateUIView(_ v: SCNView, context: Context) {}
 }
 
-/// Tu avatar en la portada de Health (Juan, 28-dic-2026: «la persona debería poder verse a ellos mismos», «Siempre como
-/// neblina»): si ya hay un escaneo guardado, se ve su silueta dentro de su cubo (el cuerpo en sombra, sin piel ni textura,
-/// sobre fondo claro), saliendo de la neblina y respirando con el ritmo de Alma; si no, la portada invita a escanear como
-/// antes. Vive en este archivo a propósito: es el único que puede leer el modelo, y de aquí no sale a ningún lado. Las
-/// cuentas: AvatarReglas (prueba: Pruebas/Escaneo).
+/// Tu avatar, la portada de Health (Juan, 28-dic-2026: «la persona debería poder verse a ellos mismos», «Siempre como
+/// neblina»; 29-dic-2026: «la página principal de Health… va a ser el 3D»): el cubo llena lo que le den (en la portada, la
+/// pantalla entera). Si ya hay un escaneo guardado, se ve su silueta dentro del cubo (el cuerpo en sombra, sin piel ni
+/// textura, sobre fondo claro), saliendo de la neblina y respirando con el ritmo de Alma; si no, el mismo cubo con su neblina
+/// invita a escanearse. Vive en este archivo a propósito: es el único que puede leer el modelo, y de aquí no sale a ningún
+/// lado. Las cuentas: AvatarReglas (prueba: Pruebas/Escaneo).
 struct EscaneoAvatar: View {
     @State private var parte = EscaneoAvatar.guardada
     @State private var entrada: EscaneoEntrada?
@@ -407,26 +424,34 @@ struct EscaneoAvatar: View {
     @State private var borrar = false
     @State private var aviso: String?
     @Environment(\.accessibilityReduceMotion) private var quieto
+    /// Lo que la portada ocupa en cada orilla con lo suyo (la firma, los datos, «Ver más datos»): los botones del cubo y la
+    /// invitación se quedan dentro de lo que sobra. La silueta y la neblina sí llenan todo.
+    private var orillas = EdgeInsets()
+    /// La portada quedó tapada por otra pantalla (Más datos): el modelo deja de dibujarse y de respirar hasta que vuelva.
+    private var detenido = false
 
     /// Solo mira si el archivo está: no lo abre.
     nonisolated private static var guardada: EscaneoParte? {
         AvatarReglas.parte(hayCuerpo: EscaneoGuardado.modelo(.cuerpo) != nil, hayCara: EscaneoGuardado.modelo(.cara) != nil)
     }
 
+    /// El mismo cubo, dejando libres esas orillas para lo que la portada pone encima.
+    func aire(_ e: EdgeInsets) -> EscaneoAvatar { var c = self; c.orillas = e; return c }
+    /// El mismo cubo, detenido mientras otra pantalla lo tapa.
+    func pausa(_ si: Bool) -> EscaneoAvatar { var c = self; c.detenido = si; return c }
+
     var body: some View {
-        // Un contenedor fijo: la pantalla del escaneo y la pregunta de borrar no se caen cuando el cubo aparece o se va.
-        VStack(spacing: 0) {
-            if let p = parte { cubo(p) } else { invita }
-        }
-        .onAppear { busca() }
-        .modifier(EscaneoVigia(tapada: $tapada))
-        .fullScreenCover(item: $entrada, onDismiss: { busca() }) { e in EscaneoVista(entrada: e) }
-        .confirmationDialog(parte.map(EscaneoReglas.preguntaBorrar) ?? "¿Borrar este escaneo?", isPresented: $borrar, titleVisibility: .visible) {
-            Button("Borrar", role: .destructive) { borra() }
-            Button("Cancelar", role: .cancel) {}
-        } message: {
-            Text("Se borra de este teléfono y no se puede recuperar.")
-        }
+        // Un contenedor fijo: la pantalla del escaneo y la pregunta de borrar no se caen cuando la silueta aparece o se va.
+        cubo
+            .onAppear { busca() }
+            .modifier(EscaneoVigia(tapada: $tapada))
+            .fullScreenCover(item: $entrada, onDismiss: { busca() }) { e in EscaneoVista(entrada: e) }
+            .confirmationDialog(parte.map(EscaneoReglas.preguntaBorrar) ?? "¿Borrar este escaneo?", isPresented: $borrar, titleVisibility: .visible) {
+                Button("Borrar", role: .destructive) { borra() }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("Se borra de este teléfono y no se puede recuperar.")
+            }
     }
 
     /// Lo que hay guardado ahora: al entrar y al volver de la pantalla del escaneo.
@@ -442,62 +467,73 @@ struct EscaneoAvatar: View {
         if !bien { aviso = EscaneoReglas.noSeBorro }
     }
 
+    /// Sin escaneo: el mismo cubo con su neblina, y la invitación a hacerlo.
     private var invita: some View {
-        Vidrio {
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Etiqueta("Tu avatar")
-                    Text("Tu cuerpo en 3D").font(Tipo.serif(24, .medium))
-                    Text("Escanéate con tu iPhone").font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
-                }
-                Spacer()
-                Chip("Abrir", claro: false)
-            }
-        }.boton { Portal.shared.pasar(tono: .claro) { entrada = .inicio } }
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Tu cuerpo en 3D").font(Tipo.serif(40)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            Text("Escanéate con tu iPhone y aquí verás tu silueta. Se queda solo en este teléfono.").font(Tipo.sans(15)).fixedSize(horizontal: false, vertical: true)
+            Pildora("Hazte tu escaneo") { Portal.shared.pasar(tono: .claro) { entrada = .inicio } }
+                .padding(.top, 4).accessibilityHint("Abre el escaneo de tu cara o tu cuerpo")
+        }
+        .frame(maxWidth: 420, alignment: .leading)
+        .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    private func cubo(_ p: EscaneoParte) -> some View {
-        let forma = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        return ZStack(alignment: .bottom) {
-            LinearGradient(colors: [Color.white, Tinta.papel], startPoint: .top, endPoint: .bottom)
-            if roto {
-                Text("No se pudo abrir tu escaneo. Sal de Health y vuelve a entrar; si sigue igual, repítelo.").font(Tipo.sans(15)).multilineTextAlignment(.center)
-                    .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if entrada == nil, let u = EscaneoGuardado.modelo(p) {
-                if !listo { Text("Abriendo tu avatar…").font(Tipo.sans(14)).foregroundStyle(Tinta.suave).frame(maxWidth: .infinity, maxHeight: .infinity) }
-                // Mientras la pantalla del escaneo está abierta el modelo se suelta: armar uno nuevo necesita toda la memoria.
-                Avatar3D(archivo: u, parte: p, quieto: quieto, activo: AvatarReglas.corre(tapada: tapada, aLaVista: aLaVista)) { bien in
-                    listo = bien; roto = !bien
+    private var cubo: some View {
+        GeometryReader { g in
+            ZStack(alignment: .bottom) {
+                LinearGradient(colors: [Color.white, Tinta.papel], startPoint: .top, endPoint: .bottom)
+                if let p = parte {
+                    if roto {
+                        Text("No se pudo abrir tu escaneo. Sal de Health y vuelve a entrar; si sigue igual, repítelo.").font(Tipo.sans(15)).multilineTextAlignment(.center)
+                            .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if entrada == nil, let u = EscaneoGuardado.modelo(p) {
+                        if !listo { Text("Abriendo tu avatar…").font(Tipo.sans(14)).foregroundStyle(Tinta.suave).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                        // Mientras la pantalla del escaneo está abierta el modelo se suelta: armar uno nuevo necesita toda la memoria.
+                        Avatar3D(archivo: u, parte: p, forma: AvatarReglas.forma(ancho: Double(g.size.width), alto: Double(g.size.height)), quieto: quieto,
+                                 activo: AvatarReglas.corre(tapada: tapada, aLaVista: aLaVista && !detenido)) { bien in
+                            listo = bien; roto = !bien
+                        }
+                        .id(p)
+                        .onDisappear { listo = false }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Tu silueta en 3D. Arrástrala de lado para girarla; con dos dedos se acerca y se aleja")
+                        .accessibilityAddTraits(.isImage)
+                    }
                 }
-                .id(p)
-                .onDisappear { listo = false }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Tu silueta en 3D. Arrástrala de lado para girarla")
-                .accessibilityAddTraits(.isImage)
-            }
-            // Neblina clara: la silueta se va aclarando y se pierde hacia abajo, no se para sobre un piso.
-            LinearGradient(stops: AvatarReglas.neblinaParadas.map { Gradient.Stop(color: Tinta.papel.opacity($0.alfa), location: CGFloat($0.en)) },
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: CGFloat(AvatarReglas.alto * AvatarReglas.neblina)).allowsHitTesting(false).accessibilityHidden(true)
-            // La tapa cubre el cuerpo si Alma no está al frente o la pantalla se graba; los botones quedan encima.
-            if tapada {
-                Text("Tu avatar se oculta si sales de Alma o se graba la pantalla.").font(Tipo.sans(14)).multilineTextAlignment(.center)
-                    .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity).background(Tinta.papel)
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                if let aviso { Text(aviso).font(Tipo.sans(13)).fixedSize(horizontal: false, vertical: true) }
-                HStack(spacing: 8) {
-                    chico("Repetir escaneo") { Portal.shared.pasar(tono: .claro) { entrada = .repetir(p) } }
-                    chico("Borrar", rojo: true) { borrar = true }
-                    Spacer(minLength: 0)
+                // Neblina clara: la silueta se va aclarando y se pierde hacia abajo, no se para sobre un piso.
+                LinearGradient(stops: AvatarReglas.neblinaParadas.map { Gradient.Stop(color: Tinta.papel.opacity($0.alfa), location: CGFloat($0.en)) },
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: g.size.height * CGFloat(AvatarReglas.neblina)).allowsHitTesting(false).accessibilityHidden(true)
+                // La tapa cubre el cuerpo si Alma no está al frente o la pantalla se graba; los botones quedan encima.
+                if tapada {
+                    if parte != nil {
+                        Text("Tu avatar se oculta si sales de Alma o se graba la pantalla.").font(Tipo.sans(14)).multilineTextAlignment(.center)
+                            .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity).background(Tinta.papel)
+                    }
                 }
-            }.padding(12)
+                Group {
+                    if let p = parte {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if let aviso { Text(aviso).font(Tipo.sans(13)).fixedSize(horizontal: false, vertical: true) }
+                            HStack(spacing: 8) {
+                                chico("Repetir escaneo") { Portal.shared.pasar(tono: .claro) { entrada = .repetir(p) } }
+                                chico("Borrar", rojo: true) { borrar = true }
+                                Spacer(minLength: 0)
+                            }
+                        }.padding(12)
+                    } else {
+                        invita
+                    }
+                }
+                .padding(orillas)
+                // El cubo no baja: con letra muy grande, sus botones y su invitación no crecen hasta cortarse.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            }
+            .frame(width: g.size.width, height: g.size.height)
         }
-        .frame(maxWidth: .infinity).frame(height: CGFloat(AvatarReglas.alto))
-        .overlay(alignment: .topLeading) { Etiqueta("Tu avatar").padding(14).allowsHitTesting(false) }
+        .frame(maxWidth: .infinity, idealHeight: CGFloat(AvatarReglas.alto), maxHeight: .infinity)
         .foregroundStyle(Tinta.tinta)
-        .clipShape(forma)
-        .overlay(forma.strokeBorder(Color.white.opacity(0.7), lineWidth: 1))
         .environment(\.colorScheme, .light)
         .background(GeometryReader { g in
             let marco = g.frame(in: .global)
@@ -516,14 +552,14 @@ struct EscaneoAvatar: View {
 }
 
 /// El modelo del avatar en su cubo: a altura 1 y en silueta, gira solo de lado con un dedo (con inercia), se acerca con dos
-/// dedos y respira. Se lee desde su lugar (cifrado, fuera de iCloud), fuera del hilo principal, y se suelta al salir de la
+/// dedos y respira. La cámara se acomoda a la forma del cubo (de pie, acostado, iPad) para que la silueta no se corte. Se lee desde su lugar (cifrado, fuera de iCloud), fuera del hilo principal, y se suelta al salir de la
 /// pantalla. La silueta se pone solo en memoria: el archivo guardado no se toca y su textura ni se dibuja.
 private struct Avatar3D: UIViewRepresentable {
-    let archivo: URL, parte: EscaneoParte, quieto: Bool, activo: Bool
+    let archivo: URL, parte: EscaneoParte, forma: Double, quieto: Bool, activo: Bool
     /// Avisa cuando el modelo ya se ve (true) o no se pudo abrir (false).
     let llego: (Bool) -> Void
 
-    func makeCoordinator() -> Motor { Motor(parte) }
+    func makeCoordinator() -> Motor { Motor(parte, forma: forma) }
     func makeUIView(context: Context) -> SCNView {
         let v = SCNView()
         v.backgroundColor = .clear
@@ -533,7 +569,7 @@ private struct Avatar3D: UIViewRepresentable {
         context.coordinator.monta(v, archivo: archivo, quieto: quieto, activo: activo, llego: llego)
         return v
     }
-    func updateUIView(_ v: SCNView, context: Context) { context.coordinator.ajusta(quieto: quieto, activo: activo) }
+    func updateUIView(_ v: SCNView, context: Context) { context.coordinator.ajusta(forma: forma, quieto: quieto, activo: activo) }
     static func dismantleUIView(_ v: SCNView, coordinator: Motor) { coordinator.suelta() }
 
     /// Lo armado fuera del hilo principal: la escena con el modelo ya centrado, a altura 1 y en silueta, los nodos que se
@@ -549,11 +585,14 @@ private struct Avatar3D: UIViewRepresentable {
         private var angulo = 0.0, alArrastrar = 0.0, alPellizcar = 0.0, distancia: Double
         private var suelto: (angulo: Double, velocidad: Double, cuando: Double)?
         private var quieto = false, activo = true, vivo = true, ultimoToque = 0.0
+        /// La forma del cubo (ancho entre alto) y si la persona ya lo acercó o lo alejó con los dedos.
+        private var forma: Double, movida = false
         private var llego: ((Bool) -> Void)?
 
-        init(_ p: EscaneoParte) {
+        init(_ p: EscaneoParte, forma f: Double) {
             parte = p
-            distancia = AvatarReglas.distanciaInicial(p)
+            forma = f
+            distancia = AvatarReglas.distanciaInicial(p, forma: f)
             super.init()
         }
 
@@ -633,8 +672,13 @@ private struct Avatar3D: UIViewRepresentable {
             llego?(true)
         }
 
-        func ajusta(quieto q: Bool, activo a: Bool) {
+        func ajusta(forma f: Double, quieto q: Bool, activo a: Bool) {
             activo = a
+            if f != forma {
+                forma = f
+                distancia = AvatarReglas.distancia(parte, desde: distancia, movida: movida, forma: f)
+                encuadra()
+            }
             if q != quieto { quieto = q; respira() }
             corre()
         }
@@ -661,7 +705,7 @@ private struct Avatar3D: UIViewRepresentable {
         }
 
         private func encuadra() {
-            let y = Float(AvatarReglas.altura(parte, distancia: distancia)), z = Float(distancia)
+            let y = Float(AvatarReglas.altura(parte, distancia: distancia, forma: forma)), z = Float(distancia)
             ojo?.position = SCNVector3(Float(0), y, z)
         }
 
@@ -739,7 +783,8 @@ private struct Avatar3D: UIViewRepresentable {
                 alPellizcar = distancia
                 toca()
             case .changed:
-                distancia = AvatarReglas.distancia(parte, desde: alPellizcar, pellizco: Double(g.scale))
+                distancia = AvatarReglas.distancia(parte, desde: alPellizcar, pellizco: Double(g.scale), forma: forma)
+                movida = true
                 encuadra()
                 toca()
             case .ended, .cancelled, .failed: luegoCalma()
