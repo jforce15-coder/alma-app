@@ -1,0 +1,302 @@
+// Pruebas del coach de Alma, «Flexibilidad guiada» (Alma/Health/CoachReglas.swift y CoachMovimientoReglas.swift): los ángulos, qué corrige y
+// hacia qué lado, la paciencia de las frases, la marca sostenida, seguir a la misma persona y que el palito caiga donde el video.
+// Corren solas, sin iOS:
+//   swiftc Alma/Health/CoachReglas.swift Alma/Health/CoachMovimientoReglas.swift Pruebas/Coach/main.swift -o /tmp/coach && /tmp/coach
+// Las corre el robot en cada PR (testflight.yml, «Probar el coach»). Las poses y los números son inventados, de nadie.
+import Foundation
+
+var fallas = 0
+func vale(_ c: Bool, _ q: String) { print((c ? "✓ " : "✗ ") + q); if !c { fallas += 1 } }
+func cerca(_ a: Double?, _ b: Double, _ e: Double = 1.5) -> Bool { a.map { abs($0 - b) <= e } ?? false }
+
+typealias R = CoachReglas
+func tanda(_ e: CoachEjercicio, _ l: CoachLado? = nil) -> CoachTanda { .init(ejercicio: e, lado: l) }
+let dePie = CoachPose.muestra(.sentadilla, t: 0), base = CoachBase(dePie)!
+
+/// Cambia una pose: mueve uniones (en 0 a 1).
+func mueve(_ p: CoachPose, _ us: [CoachUnion], _ dx: Double, _ dy: Double = 0) -> CoachPose {
+    var r = p
+    for u in us { if let q = r.puntos[u] { r.puntos[u] = CoachPunto(q.x + dx, q.y + dy, q.confianza) } }
+    return r
+}
+func confia(_ p: CoachPose, _ us: [CoachUnion], _ c: Double) -> CoachPose {
+    var r = p
+    for u in us { r.puntos[u]?.confianza = c }
+    return r
+}
+/// La misma escena vista al revés (imagen volteada, mismas articulaciones).
+func volteada(_ p: CoachPose) -> CoachPose { var r = p; r.puntos = p.puntos.mapValues { CoachPunto(1 - $0.x, $0.y, $0.confianza) }; return r }
+/// Gira el tronco (cabeza, cuello y brazos) alrededor de la cadera: + hacia la derecha de la imagen.
+func inclina(_ p: CoachPose, _ grados: Double) -> CoachPose {
+    let c = p.puntos[.raiz]!, g = grados * .pi / 180
+    var r = p
+    for u in CoachUnion.allCases where ![.raiz, .caderaDerecha, .caderaIzquierda, .rodillaDerecha, .rodillaIzquierda, .tobilloDerecho, .tobilloIzquierdo].contains(u) {
+        let q = p.puntos[u]!, x = q.x - c.x, y = q.y - c.y
+        r.puntos[u] = CoachPunto(c.x + x * cos(g) - y * sin(g), c.y + x * sin(g) + y * cos(g), q.confianza)
+    }
+    return r
+}
+func peores(_ t: CoachTanda, _ p: CoachPose) -> [CoachFalla] { R.fallas(t, p, base).filter { $0.value >= 1 }.keys.sorted { $0.orden < $1.orden } }
+
+// Los ángulos
+vale(cerca(R.angulo(.init(0, 0), .init(1, 0), .init(1, 1)), 90, 0.01), "un ángulo recto mide 90")
+vale(R.angulo(.init(1, 1), .init(1, 1), .init(0, 0)) == nil, "dos puntos en el mismo lugar no dan un ángulo inventado")
+vale(cerca(R.inclinacion(dePie), 0, 0.1) && cerca(R.rodilla(dePie, .derecha), 177, 4), "de pie: tronco derecho y rodillas rectas")
+vale(cerca(R.brazo(dePie, .derecha), 10) && cerca(R.brazo(CoachPose.muestra(.sentadilla, t: 1.1), .izquierda), 172), "el brazo colgando y el brazo arriba")
+vale(cerca(R.codo(dePie, .derecha), 180, 0.1), "el codo estirado mide 180")
+var ancha = dePie; ancha.proporcion = 0.5; ancha.puntos = dePie.puntos.mapValues { CoachPunto(($0.x - 0.5) * 2 + 0.5, $0.y) }
+vale(cerca(R.inclinacion(inclina(dePie, 20)), -20, 0.1), "inclinada 20 grados se mide 20")
+vale(cerca(R.frontal(ancha), R.frontal(dePie)!, 0.01), "la forma de la imagen (de pie, acostada) no deforma las medidas")
+
+// Lo que se enseña es lo que se pide: la demostración llega a Excelente y sin nada que corregir
+for t in CoachTanda.todas {
+    let p = CoachPose.muestra(t.ejercicio, lado: t.lado, t: 4.1), v = R.valor(t, p, base) ?? 0
+    vale(CoachNivel.de(v, t.ejercicio) == .excelente && peores(t, p).isEmpty, "la demostración de «\(t.nombre)» llega a Excelente (\(R.texto(v, t.ejercicio))) y no se corrige \(peores(t, p))")
+    vale(R.colocado(t, CoachPose.muestra(t.ejercicio, lado: t.lado, t: 0)), "y empieza bien colocada")
+}
+vale(CoachPose.muestra(.lateral, lado: .derecha, t: 0).puntos.count == 19 && CoachPose.muestra(.piernas, t: 4.1).puntos.count == 19, "la demostración trae las 19 uniones")
+var salta = 0.0
+for t in CoachTanda.todas {
+    var a = CoachPose.muestra(t.ejercicio, lado: t.lado, t: 0)
+    for i in 1...328 {   // dos vueltas a 20 cuadros por segundo
+        let b = CoachPose.muestra(t.ejercicio, lado: t.lado, t: Double(i) / 20)
+        for u in CoachUnion.allCases { salta = max(salta, hypot(a.puntos[u]!.x - b.puntos[u]!.x, a.puntos[u]!.y - b.puntos[u]!.y)) }
+        a = b
+    }
+}
+vale(salta < 0.06, "la demostración se mueve sin saltos, también al repetir")
+
+// Los movimientos son datos: los pies no resbalan, los huesos no se estiran y todo cabe en el cuadro
+var resbala = 0.0, estira = 0.0, cabe = true
+for t in CoachTanda.todas {
+    let m = CoachMovimiento.de(t.ejercicio, lado: t.lado), e0 = CoachEsqueleto(m.postura(0), giro: m.giro)
+    for i in 0...82 {
+        let e = CoachEsqueleto(m.postura(Double(i) / 10), giro: m.giro), p = e.pose
+        for u in [CoachUnion.tobilloDerecho, .tobilloIzquierdo] { resbala = max(resbala, (e.uniones[u]! - e0.uniones[u]!).largo) }
+        for (a, b) in [(CoachUnion.cuello, CoachUnion.raiz), (.hombroDerecho, .codoDerecho), (.codoIzquierdo, .munecaIzquierda), (.caderaDerecha, .rodillaDerecha), (.rodillaIzquierda, .tobilloIzquierdo)] {
+            estira = max(estira, abs((e.uniones[a]! - e.uniones[b]!).largo - (e0.uniones[a]! - e0.uniones[b]!).largo))
+        }
+        if !p.puntos.values.allSatisfy({ $0.x > 0.05 && $0.x < 0.95 && $0.y > 0.01 && $0.y < 0.97 }) { cabe = false }
+    }
+}
+vale(resbala < 0.035, "los pies se quedan en su lugar (\(Int((resbala * 1000).rounded())) mm)")
+vale(estira < 1e-9 && cabe, "los huesos no se estiran y la figura siempre cabe en su cuadro")
+
+// Alma se adapta: si la persona llega menos, baja un poco menos, y la meta sube de a poco
+for t in CoachTanda.todas {
+    let v = [0.35, 0.5, 0.65, 0.8, 1].map { CoachAdapta.valor(t, alcance: $0) }
+    vale(zip(v, v.dropFirst()).allSatisfy { $0 < $1 }, "con más alcance, «\(t.nombre)» llega más lejos \(v.map { Int($0) })")
+    let medio = (v[1] + v[3]) / 2
+    vale(cerca(CoachAdapta.valor(t, alcance: CoachAdapta.alcance(para: medio, t)), medio, 0.5), "y se puede pedir una marca exacta")
+}
+let porDebajo = CoachPose.muestra(.lateral, lado: .derecha, t: 4.1, alcance: 0.5)
+vale(peores(tanda(.lateral, .derecha), porDebajo).isEmpty, "con menos alcance, la demostración sigue bien hecha")
+var ad = CoachAdapta(tanda(.lateral, .derecha))
+vale(ad.alcance == 1 && ad.ritmo == 1, "la primera vez se enseña completo")
+ad.mide(llega: 16)
+var brusco = 0.0
+for _ in 0..<200 { let a = ad.alcance; ad.avanza(0.05); brusco = max(brusco, abs(ad.alcance - a)) }
+let vaA = CoachAdapta.valor(ad.tanda, alcance: ad.alcance)
+vale(vaA > 16 && vaA < 20 && ad.ritmo < 1 && brusco < 0.01, "si llega a 16, Alma va a \(Int(vaA.rounded())): un poco más, más despacio y sin saltos")
+ad.mide(llega: 24); for _ in 0..<200 { ad.avanza(0.05) }
+vale(CoachAdapta.valor(ad.tanda, alcance: ad.alcance) > 25, "si mejora, la meta sube con ella")
+ad.mide(llega: 0); ad.mide(llega: .nan)
+vale(ad.meta > 0.6, "sin medida no cambia nada")
+vale(CoachAdapta(tanda(.lateral, .derecha), antes: 1).alcance == CoachAdapta.minimo && CoachAdapta(tanda(.lateral, .derecha), antes: 90).alcance == 1, "nunca baja tan poco que no se entienda, ni pasa del movimiento completo")
+
+// La figura 3D: direcciones y la tabla de huesos
+let bajaEsq = CoachEsqueleto(CoachMovimiento.de(.lateral, lado: .derecha).postura(4))
+vale(bajaEsq.direcciones.count == CoachSegmento.allCases.count && bajaEsq.direcciones.values.allSatisfy { abs($0.largo - 1) < 1e-9 }, "cada segmento de la figura 3D sabe hacia dónde apunta")
+vale(bajaEsq.direcciones[.tronco]!.x < -0.5 && bajaEsq.direcciones[.brazoIzquierdo]!.y > 0.5, "inclinada a su derecha: el tronco va hacia su derecha y el brazo izquierdo, arriba")
+let unreal = ["root", "pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05", "neck_01", "neck_02", "head", "ik_foot_root", "ik_foot_l", "ik_foot_r", "ik_hand_gun"]
+    + ["l", "r"].flatMap { l in ["clavicle", "upperarm", "upperarm_twist_01", "lowerarm", "lowerarm_twist_01", "hand", "index_01", "thigh", "thigh_twist_01", "calf", "calf_twist_02", "foot", "ball"].map { $0 + "_" + l } }
+vale(CoachHueso.alcanza(unreal) && unreal.compactMap(CoachHueso.de).count == CoachHueso.estandar.count, "el esqueleto estándar de Unreal Engine 5 entra entero, y lo demás (dedos, giros, ayudas) se queda quieto")
+vale(unreal.map({ "Armature|" + $0.uppercased() }).compactMap(CoachHueso.de).count == CoachHueso.estandar.count, "también con ruta o en mayúsculas")
+let fam1 = ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head"] + ["Left", "Right"].flatMap { l in ["Shoulder", "Arm", "ForeArm", "Hand", "UpLeg", "Leg", "Foot", "ToeBase"].map { l + $0 } }
+let fam3 = ["hips_joint", "spine_1_joint", "spine_7_joint", "neck_1_joint", "neck_2_joint", "head_joint"] + ["left", "right"].flatMap { l in ["shoulder_1", "arm", "forearm", "hand", "upLeg", "leg", "foot"].map { l + "_" + $0 + "_joint" } }
+for (i, f) in [fam1, fam1.map { "mixamorig:" + $0 }, fam1.map { "root/a/" + $0 }, fam3].enumerated() { vale(CoachHueso.alcanza(f), "por nombre parecido, la familia de huesos \(i + 1)") }
+vale(CoachHueso.de("LeftForeArm") == .segmento(.antebrazoIzquierdo) && CoachHueso.de("calf_r") == .segmento(.piernaDerecha) && CoachHueso.de("right_foot_joint") == .pie(.derecha), "cada hueso va a su segmento y a su lado")
+vale(["LeftShoulder", "LeftHandIndex1", "Cube", "", "neck_02", "ik_foot_l", "calf_twist_01_r", "hair_l"].allSatisfy { CoachHueso.de($0) == nil }, "lo que no es un hueso conocido no se mueve")
+vale(!CoachHueso.alcanza(unreal.filter { $0 != "calf_r" }) && !CoachHueso.alcanza([]), "si falta un hueso, la figura no se usa: sale la silueta")
+let dobla = CoachEsqueleto(CoachMovimiento.de(.piernas).postura(4.2)).direcciones
+vale((CoachHueso.columna(2, de: 3, dobla) - dobla[.tronco]!.unidad).largo < 1e-9 && CoachHueso.columna(0, de: 3, dobla).y > CoachHueso.columna(1, de: 3, dobla).y, "la columna se dobla de a poco, de la pelvis al tronco")
+vale(CoachMuestraQue.toca(hayFigura: true, hayVideo: true) == .figura && CoachMuestraQue.toca(hayFigura: false, hayVideo: true) == .video && CoachMuestraQue.toca(hayFigura: false, hayVideo: false) == .silueta, "primero la figura 3D, luego el video, y si no hay, la silueta")
+
+// El coach chiquito nunca tapa a la persona
+var esq = CoachEsquina()
+let marcos: [CoachEsquina.Lugar: R.Marco] = [.derecha: R.Marco(x: 280, y: 100, ancho: 100, alto: 160), .izquierda: R.Marco(x: 10, y: 100, ancho: 100, alto: 160)]
+vale(esq.mira([.init(200, 300)], marcos: marcos, t: 0) == .derecha, "con la esquina libre, se queda a la derecha")
+_ = esq.mira([.init(300, 150)], marcos: marcos, t: 1)
+vale(esq.mira([.init(300, 150)], marcos: marcos, t: 1.5) == .izquierda, "si un brazo llega a esa esquina, se pasa a la otra")
+_ = esq.mira([.init(300, 150), .init(50, 150)], marcos: marcos, t: 2)
+vale(esq.mira([.init(300, 150), .init(50, 150)], marcos: marcos, t: 2.5) == nil, "si las dos están ocupadas, se quita")
+_ = esq.mira([.init(200, 300)], marcos: marcos, t: 3)
+vale(esq.mira([.init(200, 300)], marcos: marcos, t: 3.5) == nil && esq.mira([.init(200, 300)], marcos: marcos, t: 4.6) == .derecha, "y vuelve sin parpadear")
+
+// Izquierda y derecha son las del cuerpo de la persona. De frente a la cámara, su derecha queda a la izquierda de la imagen.
+let s = tanda(.sentadilla), abajo = CoachPose.muestra(.sentadilla, t: 4.1)
+let aSuDerecha = inclina(abajo, -16), aSuIzquierda = inclina(abajo, 16)
+vale(peores(s, aSuDerecha) == [.troncoDerecha], "se va a su derecha: se dice derecha")
+vale(peores(s, aSuIzquierda) == [.troncoIzquierda], "se va a su izquierda: se dice izquierda")
+vale(CoachFalla.troncoDerecha.frase.contains("derecha") && CoachFalla.troncoIzquierda.frase.contains("izquierda"), "y la frase dice el mismo lado")
+vale(peores(s, volteada(aSuDerecha)) == [.troncoDerecha], "si la imagen llega volteada, la frase no cambia de lado")
+let m1 = R.marcas(.troncoDerecha, aSuDerecha)
+vale(m1.count == 1 && m1[0].union == .cuello && m1[0].hacia.x == 1, "la flecha la devuelve al centro (hacia la derecha de la imagen, su izquierda)")
+let marco = R.Marco(x: 0, y: 0, ancho: 100, alto: 200)
+vale(R.aPantalla(.init(0.2, 0.5), marco, espejo: true) == CoachVector(80, 100) && R.aPantalla(.init(0.2, 0.5), marco, espejo: false) == CoachVector(20, 100), "en espejo, su derecha queda a la derecha de la pantalla")
+
+// Rodillas, brazos, cadera y peso
+let adentro = mueve(mueve(abajo, [.rodillaDerecha], 0.07), [.rodillaIzquierda], -0.07)
+vale(peores(s, adentro) == [.rodillasAdentro], "rodillas hacia adentro: se corrige")
+let m2 = R.marcas(.rodillasAdentro, adentro)
+vale(m2.contains(CoachMarca(union: .rodillaDerecha, hacia: .init(-1, 0))) && m2.contains(CoachMarca(union: .rodillaIzquierda, hacia: .init(1, 0))), "y cada rodilla tiene su flecha hacia afuera")
+vale(R.marcas(.rodillasAdentro, volteada(adentro)).contains(CoachMarca(union: .rodillaDerecha, hacia: .init(1, 0))), "con la imagen volteada, las flechas también van hacia afuera")
+var sinBrazos = abajo; let colgando = CoachPose.muestra(.sentadilla, t: 0)
+for u in [CoachUnion.codoDerecho, .codoIzquierdo, .munecaDerecha, .munecaIzquierda] { let d = abajo.puntos[.cuello]!.y - colgando.puntos[.cuello]!.y; sinBrazos.puntos[u] = CoachPunto(colgando.puntos[u]!.x, colgando.puntos[u]!.y + d) }
+vale(peores(s, sinBrazos) == [.brazosAbajo], "brazos abajo en la sentadilla: se corrige")
+let ld = tanda(.lateral, .derecha), li = tanda(.lateral, .izquierda)
+let alaDer = CoachPose.muestra(.lateral, lado: .derecha, t: 4.1), alaIzq = CoachPose.muestra(.lateral, lado: .izquierda, t: 4.1)
+vale(cerca(R.inclinacion(alaDer), 34, 0.5) && cerca(R.inclinacion(alaIzq), -34, 0.5), "hacia su derecha es +34 y hacia su izquierda es -34")
+vale(peores(ld, alaIzq).first == .otroLado && peores(li, alaDer).first == .otroLado, "si se inclina hacia el otro lado, se le dice")
+vale(R.valor(ld, alaIzq, base) == 0, "y hacia el otro lado no suma")
+let cad: [CoachUnion] = CoachUnion.allCases.filter { ![.rodillaDerecha, .rodillaIzquierda, .tobilloDerecho, .tobilloIzquierdo].contains($0) }
+vale(peores(ld, mueve(alaDer, cad, 0.09)) == [.caderaCorrida], "la cadera se corre: «Deja la cadera quieta»")
+vale(R.marcas(.caderaCorrida, mueve(alaDer, cad, 0.09))[0].hacia.x == -1, "y la flecha la devuelve hacia los pies")
+let pl = tanda(.piernas), doblada = CoachPose.muestra(.piernas, t: 4.1)
+vale(peores(pl, mueve(doblada, [.rodillaDerecha, .rodillaIzquierda], 0.09)) == [.rodillasDobladas], "rodillas dobladas al bajar: se corrige")
+vale(peores(pl, dePie).contains(.dePerfil) && peores(s, CoachPose.muestra(.piernas, t: 0)).contains(.deFrente), "de frente cuando va de perfil, y al revés, se le pide girar")
+
+// Poca confianza: ni se dibuja ni se juzga
+let dudosa = confia(adentro, [.rodillaDerecha], 0.15)
+vale(dudosa[.rodillaDerecha] == nil && R.fallas(s, dudosa, base)[.rodillasAdentro] == nil, "una rodilla que casi no se ve no se juzga")
+vale(R.valor(s, confia(abajo, [.tobilloDerecho, .tobilloIzquierdo], 0.1), base) == nil, "sin tobillos no se inventa una medida")
+vale(cerca(R.valor(s, confia(abajo, [.tobilloDerecho], 0.1), base), R.valor(s, abajo, base)!), "con un tobillo tapado se usa el otro")
+vale(R.fallas(s, CoachPose(puntos: [:], proporcion: 1), base).isEmpty && CoachPose(puntos: [:], proporcion: 1).caja == nil, "sin cuerpo no hay nada que corregir")
+
+// El palito cae donde el video: llena la vista, centrado y recortado
+let tel = R.marcoLleno(proporcion: 0.75, ancho: 390, alto: 844)
+vale(cerca(tel.alto, 844, 0.01) && cerca(tel.ancho, 633, 0.01) && cerca(tel.x, -121.5, 0.01), "en un teléfono de pie sobra a los lados y se recorta parejo")
+let ipad = R.marcoLleno(proporcion: 4.0 / 3, ancho: 1180, alto: 820)
+vale(cerca(ipad.ancho, 1180, 0.01) && cerca(ipad.alto, 885, 0.01) && cerca(ipad.y, -32.5, 0.01), "en un iPad acostado sobra arriba y abajo")
+vale(R.aPantalla(.init(0.5, 0.5), tel, espejo: true) == CoachVector(195, 422), "el centro queda en el centro")
+let ve = R.visible(tel, ancho: 390, alto: 844, espejo: true)
+vale(cerca(ve.ancho, 390.0 / 633, 0.001) && cerca(ve.alto, 1, 0.001) && cerca(ve.x, 121.5 / 633, 0.001), "se sabe qué parte de la imagen se ve de verdad")
+let corrida = R.visible(R.Marco(x: 0, y: 0, ancho: 200, alto: 100), ancho: 100, alto: 100, espejo: true)
+vale(corrida.x == 0.5 && corrida.ancho == 0.5, "en espejo, lo que se ve a la izquierda de la pantalla es la derecha de la imagen")
+
+// El encuadre
+let todo = R.Marco(x: 0, y: 0, ancho: 1, alto: 1)
+func escala(_ p: CoachPose, _ k: Double, _ dx: Double = 0) -> CoachPose { var r = p; r.puntos = p.puntos.mapValues { CoachPunto(0.5 + ($0.x - 0.5) * k + dx, 0.55 + ($0.y - 0.55) * k, $0.confianza) }; return r }
+let bien = escala(dePie, 0.9)
+vale(CoachEncuadre.mira(bien, visible: todo, luz: 0.5) == .bien, "completa y al centro: bien")
+vale(CoachEncuadre.mira(nil, visible: todo, luz: 0.5) == .sinPersona && CoachEncuadre.mira(nil, visible: todo, luz: 0.02) == .pocaLuz, "sin nadie, se dice; a oscuras, se pide luz")
+vale(CoachEncuadre.mira(escala(dePie, 1.3), visible: todo, luz: 0.5) == .atras && CoachEncuadre.mira(confia(bien, [.tobilloDerecho, .tobilloIzquierdo], 0.1), visible: todo, luz: 0.5) == .atras, "muy cerca o sin los pies: un paso atrás")
+vale(CoachEncuadre.mira(escala(dePie, 0.4), visible: todo, luz: 0.5) == .cerca, "muy lejos: acércate")
+vale(CoachEncuadre.mira(escala(dePie, 0.9, -0.25), visible: todo, luz: 0.5) == .izquierda, "corrida hacia su derecha: muévete a tu izquierda")
+vale(CoachEncuadre.mira(escala(dePie, 0.9, 0.25), visible: todo, luz: 0.5) == .derecha, "corrida hacia su izquierda: muévete a tu derecha")
+vale(CoachEncuadre.mira(volteada(escala(dePie, 0.9, -0.25)), visible: todo, luz: 0.5) == .izquierda, "con la imagen volteada se dice el mismo lado")
+
+// Los puntos: sin temblor, sin saltos, y la misma persona
+var suave = CoachSuave(), ultimo: CoachPose?, peor = 0.0
+for i in 0..<60 {
+    let ruido = (i % 2 == 0 ? 1.0 : -1.0) * 0.006, q = suave.pasa(mueve(dePie, CoachUnion.allCases, ruido, ruido), t: Double(i) / 15)
+    if i > 20, let a = ultimo, let b = q { peor = max(peor, abs(a.puntos[.cuello]!.x - b.puntos[.cuello]!.x)) }
+    ultimo = q
+}
+vale(peor < 0.006, "quieta, el temblor de la cámara baja a menos de la mitad")
+let brinco = suave.pasa(mueve(dePie, [.munecaDerecha], 0.4), t: 4.0)!
+vale(abs(brinco.puntos[.munecaDerecha]!.x - dePie.puntos[.munecaDerecha]!.x) < 0.02, "un salto imposible de un cuadro no se dibuja")
+var mov = CoachSuave(), atraso = 0.0
+for i in 0..<30 { let x = Double(i) * 0.02; if let q = mov.pasa(mueve(dePie, CoachUnion.allCases, x), t: Double(i) / 15), i > 10 { atraso = max(atraso, dePie.puntos[.cuello]!.x + x - q.puntos[.cuello]!.x) } }
+vale(atraso < 0.03, "en movimiento el palito casi no se queda atrás")
+let sinMuneca = confia(dePie, [.munecaDerecha], 0.05)
+vale(mov.pasa(sinMuneca, t: 2.0)?[.munecaDerecha] != nil && mov.pasa(sinMuneca, t: 2.4)?[.munecaDerecha] == nil, "una unión que falta un instante no parpadea; si sigue faltando, se quita")
+vale(mov.pasa(nil, t: 2.45) == nil, "sin persona no se dibuja nada")
+let regreso = mov.pasa(escala(dePie, 0.9, 0.2), t: 5)!
+vale(regreso.puntos[.cuello]! == escala(dePie, 0.9, 0.2).puntos[.cuello]!, "al volver aparece en su lugar, sin venir volando desde donde estaba")
+
+var sigue = CoachSeguidor()
+let yo = escala(dePie, 0.7, -0.15), otra = escala(dePie, 1.0, 0.25)
+vale(sigue.elige([yo], t: 0) == yo && sigue.elige([otra, yo], t: 0.1) == yo && sigue.elige([yo, otra], t: 0.2) == yo, "si entra otra persona más grande, sigue a la misma")
+vale(sigue.elige([otra], t: 0.5) == nil && sigue.elige([yo, otra], t: 1.0) == yo, "si se tapa un momento, no salta a la otra")
+vale(sigue.elige([otra], t: 4) == otra, "si se fue de verdad, sigue a quien está")
+
+// Corregir sin regañar
+var cor = CoachCorrector()
+vale(cor.lee([.rodillasAdentro: 1.5], t: 0) == nil && cor.lee([.rodillasAdentro: 1.5], t: 0.3) == nil && cor.lee([.rodillasAdentro: 1.5], t: 0.7) == .rodillasAdentro, "un error de un instante no se corrige; si sigue, sí")
+var cambios = 0, previa = cor.actual
+for i in 0..<60 { let r = cor.lee([.rodillasAdentro: i % 2 == 0 ? 0.9 : 1.1], t: 0.8 + Double(i) / 15); if r != previa { cambios += 1; previa = r } }
+vale(cambios == 0, "justo en el límite no parpadea")
+vale((0..<15).allSatisfy { cor.lee([.rodillasAdentro: 0.85], t: 4.8 + Double($0) / 100) == .rodillasAdentro } && cor.lee([.rodillasAdentro: 0.85], t: 5.6) == .rodillasAdentro, "casi corregido todavía no basta: se quita al estar bien de verdad")
+_ = cor.lee([.rodillasAdentro: 0.2], t: 6); vale(cor.lee([.rodillasAdentro: 0.2], t: 6.5) == nil, "al corregirse, se quita")
+var dos = CoachCorrector()
+_ = dos.lee([.brazosAbajo: 2], t: 0); _ = dos.lee([.brazosAbajo: 2, .troncoDerecha: 2], t: 1); let uno = dos.lee([.brazosAbajo: 2, .troncoDerecha: 2], t: 1.7)
+vale(uno == .brazosAbajo && dos.lee([.brazosAbajo: 2, .troncoDerecha: 2], t: 3.2) == .troncoDerecha, "una a la vez: la más importante espera su turno y pasa")
+var pac = CoachPaciencia(), veces = 0
+for i in 0..<900 where pac.toca("Abre las rodillas.", t: Double(i) / 15) { veces += 1 }
+vale(veces == CoachUmbral.vecesIgual, "en un minuto la misma frase se dice como mucho \(CoachUmbral.vecesIgual) veces")
+
+// La marca: lo sostenido, no un pico
+var sos = CoachSostenido()
+for i in 0..<15 { sos.lee(i == 7 ? 90 : 10, t: Double(i) / 15) }
+vale(sos.mejor == 0, "en un segundo todavía no hay marca")
+for i in 15..<60 { sos.lee(30, t: Double(i) / 15) }
+vale(sos.mejor == 30, "un pico de un cuadro no cuenta; lo sostenido sí")
+var hueco = CoachSostenido(); hueco.lee(40, t: 0); hueco.lee(40, t: 3)
+vale(hueco.mejor == 0, "si no se vio en medio, no se da por sostenido")
+
+// Una vuelta entera, con el reloj de la cámara (15 lecturas por segundo)
+func corre(_ t: CoachTanda, desde: Double = 0, hasta: Double = 60, _ pose: (Double) -> CoachPose?) -> (CoachVuelta, [String], [CoachFalla]) {
+    var v = CoachVuelta(t), dichas: [String] = [], corregidas: [CoachFalla] = []
+    var i = 0
+    while Double(i) / 15 < hasta, v.estado != .lista, v.estado != .rendida {
+        let h = Double(i) / 15, r = v.lee(pose(h), t: h)
+        if let d = r.decir { dichas.append(d) }
+        if let f = r.falla, corregidas.last != f { corregidas.append(f) }
+        i += 1
+    }
+    return (v, dichas, corregidas)
+}
+let quieta = CoachPose.muestra(.sentadilla, t: 0)
+for t in CoachTanda.todas {
+    let (v, d, c) = corre(t) { CoachPose.muestra(t.ejercicio, lado: t.lado, t: max(0, $0 - 1)) }
+    vale(v.estado == .lista && v.midio < 9 && CoachNivel.de(v.mejor, t.ejercicio) >= .normal && c.isEmpty && d.first == t.empieza, "bien hecha: «\(t.nombre)» termina sola con marca (\(R.texto(v.mejor, t.ejercicio))) y sin correcciones \(c)")
+}
+let mal = corre(s) { h in h < 3 ? quieta : adentro }
+vale(mal.0.estado == .lista && mal.0.mejor == 0 && mal.1.filter { $0 == CoachFalla.rodillasAdentro.frase }.count <= 3 && mal.2 == [.rodillasAdentro], "mal hecha todo el tiempo: se corrige pocas veces, termina sola y no se inventa una marca")
+let arreglo = corre(s) { h in h < 3 ? quieta : h < 7 ? adentro : abajo }
+vale(arreglo.0.mejor >= CoachUmbral.nivel(.sentadilla).excelente && arreglo.1.contains(CoachFalla.rodillasAdentro.frase), "si se corrige a tiempo, la marca cuenta")
+let ida = corre(s) { h in h < 3 ? quieta : h < 8 ? nil : abajo }
+vale(ida.0.estado == .lista && ida.0.midio < 7 && ida.1.contains(CoachVuelta.tePerdi), "si se pierde la persona, avisa, el reloj espera y al volver sigue")
+let sola = corre(s) { h in h < 3 ? quieta : nil }
+vale(sola.0.estado == .rendida && sola.0.mejor == 0, "si no vuelve, se para sola: nada espera para siempre")
+vale(corre(pl) { _ in quieta }.0.estado == .rendida, "si nunca se pone de lado, se para sola")
+let corta = corre(ld) { h in h < 3 ? CoachPose.muestra(.lateral, lado: .derecha, t: 0) : inclina(CoachPose.muestra(.lateral, lado: .derecha, t: 1.1), -8) }
+vale(corta.1.filter { $0 == CoachFalla.pocoRecorrido.frase }.count == 1 && corta.0.estado == .lista, "si llega poco, una sola frase de ánimo y sin rojo")
+vale(CoachFalla.pocoRecorrido.soloAnima && R.marcas(.pocoRecorrido, abajo).isEmpty, "el ánimo no pone nada en rojo")
+var hablando = CoachVuelta(s), dichoEncima = false
+for i in 0..<90 { if hablando.lee(i < 20 ? quieta : adentro, t: Double(i) / 15, callada: false).decir.map({ $0 != s.empieza }) ?? false { dichoEncima = true } }
+vale(!dichoEncima, "si Alma ya está hablando, no se corrige encima")
+
+// Los niveles, los textos y lo que se guarda
+for e in [CoachEjercicio.sentadilla, .lateral, .piernas] {
+    let u = CoachUmbral.nivel(e)
+    vale(0 < u.normal && u.normal < u.excelente && u.excelente < u.tope && CoachNivel.de(u.normal - 0.1, e) == .bajo && CoachNivel.de(u.normal, e) == .normal && CoachNivel.de(u.excelente, e) == .excelente, "los niveles de «\(e.nombre)» van en orden")
+}
+vale(R.simetria(derecha: 30, izquierda: 27) == "Los dos lados llegan parejo." && R.simetria(derecha: 20, izquierda: 32) == "Tu lado izquierdo llega 12° más.", "izquierda contra derecha, en palabras")
+vale(CoachTexto.todas.allSatisfy { $0.count <= 100 && !$0.isEmpty } && Set(CoachTexto.todas).count == CoachTexto.todas.count, "las frases son cortas y no se repiten")
+vale(CoachFalla.allCases.allSatisfy { CoachTexto.todas.contains($0.frase) } && CoachTanda.todas.allSatisfy { CoachTexto.todas.contains($0.empieza) }, "todo lo que se dice en vivo se arma antes: nada llega tarde")
+let r1 = CoachResultado(ld, 28.44)
+vale(r1.valor == 28.4 && r1.nivel == .excelente && r1.tanda == ld, "la marca se guarda con una décima y su nivel")
+var h = CoachHistoria()
+for i in 0..<80 { h = h.con(CoachSesion(fecha: Date(timeIntervalSince1970: Double(i) * 86400), resultados: [CoachResultado(ld, Double(i) / 4)])) }
+vale(h.sesiones.count == CoachHistoria.tope && h.mejor(ld) == 19.8 && h.mejor(li) == nil, "se guardan las últimas \(CoachHistoria.tope) y se sabe la mejor de cada lado")
+vale(h.con(CoachSesion(fecha: Date(), resultados: [])) == h, "una sesión vacía no se guarda")
+let ida2 = try! JSONDecoder().decode(CoachHistoria.self, from: JSONEncoder().encode(h))
+vale(ida2 == h, "lo guardado se vuelve a leer igual")
+let claves = String(data: try! JSONEncoder().encode(h), encoding: .utf8)!
+vale(!claves.contains("puntos") && !claves.contains("peso") && !claves.contains("foto"), "no se guardan puntos del cuerpo, peso ni fotos")
+vale(CoachTexto.resultado(r1, antes: 20) == "Muy bien. Es tu mejor marca." && CoachTexto.resultado(CoachResultado(s, 0), antes: nil).contains("No pasa nada"), "al terminar se dice cómo fue, sin regañar")
+
+print(fallas == 0 ? "OK" : "\(fallas) fallas")
+exit(fallas == 0 ? 0 : 1)

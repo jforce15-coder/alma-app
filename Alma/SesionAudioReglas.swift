@@ -19,7 +19,7 @@ import Foundation
 ///     guardia actúa y cuando el audio pasa de mezclarse a no mezclarse (o al revés). Así el próximo corte dice quién fue.
 enum SesionAudioReglas {
     enum Quien: String, CaseIterable {
-        case llamada, anillo, calle, aviso, escucha, alice, guia, prueba, companero, camara, moment, clubs, navegador, transporte, huella
+        case llamada, anillo, calle, aviso, escucha, alice, guia, prueba, companero, camara, moment, clubs, navegador, transporte, huella, coach
 
         var texto: String {
             switch self {
@@ -38,6 +38,7 @@ enum SesionAudioReglas {
             case .navegador: return "la navegación por voz"
             case .transporte: return "el lo-fi del transporte"
             case .huella: return "la huella de Voice ID"
+            case .coach: return "el coach de Health"
             }
         }
     }
