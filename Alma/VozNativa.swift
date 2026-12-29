@@ -1137,6 +1137,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     private var ultimoIntentoAnillo = Date.distantPast
     /// Fallos seguidos al dejar listo el micrófono del anillo (AnilloVuelve.intentarPorRuta: sin bucle tras un -3, guardia 8-dic-2026).
     private var fallosAnillo = 0
+    /// Reintentos del micrófono por manos libres del carro (AnilloVuelve.reintentoManosLibres; guardia 29-dic-2026, Hub #2357).
+    private var reintentosManosLibres = 0
+    private var enReintentoManosLibres = false
     /// La última vez que se anotó que el anillo espera en segundo plano (una vez cada 5 min como mucho).
     private var notaEsperaFondo = Date.distantPast
 
@@ -1200,6 +1203,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     /// hasta el doble toque) y sigue listo al bloquear.
     private func encenderMicrofono() {
         if engine.isRunning { infoBloqueo("Dos toques del anillo: modo conferencia"); return }
+        if !enReintentoManosLibres { reintentosManosLibres = 0 }   // un intento nuevo (no un reintento): sus reintentos desde cero
         guard UIApplication.shared.applicationState != .background else {
             paso("Esperando a que abras Alma para dejar el micrófono listo")
             infoBloqueo("Abre Alma una vez para dejarla lista"); return
@@ -1215,16 +1219,30 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
     }
 
     private func microfonoAnilloListo() {
-        fallosAnillo = 0
+        fallosAnillo = 0; reintentosManosLibres = 0
+        if enReintentoManosLibres, anilloAvisado {   // volvió solo tras el reintento por manos libres: el aviso de «Abre Alma» ya no aplica
+            anilloAvisado = false; UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [VozNativa.idAvisoAnillo])
+        }
         paso("Micrófono listo para el anillo"); infoBloqueo("Dos toques del anillo: modo conferencia")
     }
     /// Un fallo al dejar listo el micrófono del anillo: se anota (con la ruta y las frecuencias) y frena los reintentos por ruta.
     private func falloMicrofonoAnillo(_ error: Error) {
-        falloMicrofono = Date(); fallosAnillo += 1
+        falloMicrofono = Date(); if !enReintentoManosLibres { fallosAnillo += 1 }   // los reintentos por manos libres no cuentan como fallos por ruta
         let ruta = AVAudioSession.sharedInstance().currentRoute
         let salida = ruta.outputs.first?.portType.rawValue ?? "?", entrada = ruta.inputs.first?.portType.rawValue ?? "?"
         let escucha = engine.inputNode.outputFormat(forBus: 0).sampleRate, mic = engine.inputNode.inputFormat(forBus: 0).sampleRate
         paso(AnilloVuelve.notaFallo(codigo: (error as NSError).code, salida: salida, entrada: entrada, escucha: escucha, microfono: mic, intentos: fallosAnillo))
+        // Guardia 29-dic-2026 (Hub #2357): con manos libres del carro la ruta tarda en quedar lista: se reintenta a los 3, 8 y 15 s.
+        if let espera = AnilloVuelve.reintentoManosLibres(salida: salida, entrada: entrada, hechos: reintentosManosLibres) {
+            reintentosManosLibres += 1
+            paso("Anillo: manos libres del carro, reintento el micrófono en \(Int(espera)) s (\(reintentosManosLibres) de \(AnilloVuelve.esperasManosLibres.count))")
+            DispatchQueue.main.asyncAfter(deadline: .now() + espera) { [weak self] in
+                guard let self, self.modoAnillo || self.unRato, self.estado == .lista, !self.engine.isRunning else { return }
+                self.enReintentoManosLibres = true; defer { self.enReintentoManosLibres = false }
+                self.encenderMicrofono()
+            }
+            return
+        }
         if AnilloVuelve.anotaRendido(fallosSeguidos: fallosAnillo) { paso("El anillo deja de intentarlo con los cambios de salida hasta que abras Alma") }
         infoBloqueo("Abre Alma para dejarla lista")
     }
@@ -2578,12 +2596,17 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     /// Un intento del vínculo. Si el Hub no contestó (sin red, HTML, sin ok), lo repite a los 2 s y a los 5 s
     /// (VinculoReglas; guardia 8-dic-2026, Hub #1485): sin vínculo, Alma no reconocía a Juan en la llamada.
+    /// Guardia 29-dic-2026 (Hub #2357): el paso del reintento dice por qué no llegó (plazo agotado, sin red, no era JSON…),
+    /// el reintento le lleva al Hub su número y esa causa, y se anota cuándo llegó si fue tras reintentar o lento.
     private func enviarVinculo(_ r: URLRequest, intento: Int, llamada: Date, enConf: Bool) {
-        URLSession.shared.dataTask(with: r) { [weak self] data, response, _ in
+        let t0 = Date()
+        URLSession.shared.dataTask(with: r) { [weak self] data, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode
+            let codigoRed = error.map { ($0 as NSError).code }
             DispatchQueue.main.async {
                 guard let self, self.inicioLlamada == llamada else { return }   // la de una llamada anterior no sirve
                 if VinculoReglas.llego(status: status, data: data) {
+                    if let nota = VinculoReglas.notaLlego(intento: intento, segundos: Date().timeIntervalSince(t0)) { self.paso(nota) }
                     guard enConf, self.conferencia != nil, let d = data,
                           let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return }
                     let hz = self.formatoSalida.sampleRate, e = SaludosGrabadosReglas.esperas(j, hz: hz)
@@ -2591,14 +2614,16 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                     return
                 }
                 guard self.estado == .conectando || self.estado == .hablando else { return }
+                let causa = VinculoReglas.causa(codigoRed: codigoRed, status: status, data: data)
                 if let espera = VinculoReglas.reintentar(status: status, data: data, intento: intento) {
-                    self.paso("El Hub no contestó el vínculo: reintento \(intento + 2)")
+                    self.paso("El Hub no contestó el vínculo (\(causa)): reintento \(intento + 2)")
+                    var r2 = r; if let b = VinculoReglas.cuerpo(r.httpBody, intento: intento, causaAnterior: causa) { r2.httpBody = b }
                     DispatchQueue.main.asyncAfter(deadline: .now() + espera) { [weak self] in
                         guard let self, self.inicioLlamada == llamada, self.estado == .conectando || self.estado == .hablando else { return }
-                        self.enviarVinculo(r, intento: intento + 1, llamada: llamada, enConf: enConf)
+                        self.enviarVinculo(r2, intento: intento + 1, llamada: llamada, enConf: enConf)
                     }
                 } else {
-                    self.paso("El Hub no recibió el vínculo de la llamada")
+                    self.paso("El Hub no recibió el vínculo de la llamada (\(causa))")
                 }
             }
         }.resume()
