@@ -10,13 +10,8 @@ def pieza(s,ini):
         n+= (s[k]=='{')-(s[k]=='}')
         if n==0: return s[i:k+1]
 out='import SwiftUI\n'+pieza(v,'struct TarjetaColores')+'\n'+pieza(v,'struct TarjetaBoton: View')+'\n'
-w=open('Alma/Wearables.swift',encoding='utf8').read()
-out+=pieza(w,'enum Tipo')+'\n'
-for f in glob.glob('Alma/*.swift'):
-    s=open(f,encoding='utf8').read()
-    m=re.search(r'(?m)^extension Color \{',s)
-    if m and 'init(hex' in pieza(s,'extension Color {'):
-        out+=pieza(s,'extension Color {')+'\n'; break
+w=open('Alma/Health/SaludVista.swift',encoding='utf8').read()
+out+=pieza(w,'enum Tipo {')+'\n'+pieza(w,'extension Color {')+'\n'
 open('captura/Piezas.swift','w',encoding='utf8').write(out)
 P
 A=Captura.app; mkdir -p $A; cp Alma/Recursos/Fuentes/CormorantGaramond.ttf Alma/Recursos/Fuentes/Montserrat.ttf $A/
