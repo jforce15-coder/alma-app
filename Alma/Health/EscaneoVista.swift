@@ -437,8 +437,8 @@ struct EscaneoAvatar: View {
 
     /// El mismo cubo, dejando libres esas orillas para lo que la portada pone encima.
     func aire(_ e: EdgeInsets) -> EscaneoAvatar { var c = self; c.orillas = e; return c }
-    /// El mismo cubo, detenido mientras otra pantalla lo tapa.
-    func pausa(_ si: Bool) -> EscaneoAvatar { var c = self; c.detenido = si; return c }
+    /// El mismo cubo, detenido mientras otra pantalla lo tapa. Se puede poner varias veces (Más datos, Mi cuerpo): basta una.
+    func pausa(_ si: Bool) -> EscaneoAvatar { var c = self; c.detenido = c.detenido || si; return c }
 
     var body: some View {
         // Un contenedor fijo: la pantalla del escaneo y la pregunta de borrar no se caen cuando la silueta aparece o se va.

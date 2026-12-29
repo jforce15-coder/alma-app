@@ -47,6 +47,9 @@ targets:
       # Moments (Hub Decisión 065): su carpeta, primera rebanada con la lógica pura de la Cámara y Moments. Solo Foundation:
       # no usa nada de Alma ni de otro módulo; lo cuida «Probar que un módulo no importa a otro» (.github/ecosistema.py).
       - Moments
+      # Body Skills (Hub Decisión 065): su carpeta, primera rebanada con la lógica pura de «Mi cuerpo» (Health). Solo Foundation;
+      # lo cuidan «Probar Mi cuerpo» y «Probar que un módulo no importa a otro».
+      - BodySkills
       # El modelo del detector (~5 MB): el robot lo baja con su suma de comprobación (testflight.yml) y va dentro de la
       # app como la carpeta «Calle». No se guarda en el repo; sin él, el Modo calle avisa que falta.
       - path: Modelos/Calle
@@ -215,7 +218,7 @@ targets:
           - _alma-vivo._udp
           - _googlecast._tcp
         NSFaceIDUsageDescription: Para entrar a Alma con Face ID, sin escribir tu contraseña.
-        NSHealthShareUsageDescription: Alma lee tus pasos, ritmo cardíaco, sueño y ejercicios de Apple Salud para mostrártelos en Health.
+        NSHealthShareUsageDescription: Alma lee tus pasos, ritmo cardíaco, sueño y ejercicios de Apple Salud para mostrártelos en Health y, en Mi cuerpo, tu peso, grasa corporal, masa magra, altura, cintura y VO2 máx, que no salen de tu teléfono.
         NSHealthUpdateUsageDescription: Alma no escribe en Apple Salud; solo lee lo que tu reloj, tu anillo o tus apps ya guardaron.
         NSBluetoothAlwaysUsageDescription: Alma se conecta a tu anillo para leer tu ritmo cardíaco, pasos y sueño, para que lo uses para llamarla y, en el diagnóstico, para ver qué manda cuando lo tocas; a tu estabilizador (DJI Osmo Mobile) para probar si puede girarlo; a tu sous vide Joule para ponerle la temperatura y el tiempo, iniciarlo, pararlo y ver la temperatura del agua; y a tu piano, si lo eliges en Aprender, para saber qué tecla tocas.
         # El anillo sigue conectado con el teléfono bloqueado; el Joule sigue hablando durante una cocción (Joule.swift, con la
