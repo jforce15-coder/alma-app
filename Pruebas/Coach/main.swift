@@ -278,6 +278,14 @@ var hablando = CoachVuelta(s), dichoEncima = false
 for i in 0..<90 { if hablando.lee(i < 20 ? quieta : adentro, t: Double(i) / 15, callada: false).decir.map({ $0 != s.empieza }) ?? false { dichoEncima = true } }
 vale(!dichoEncima, "si Alma ya está hablando, no se corrige encima")
 
+// La ropa según el clima
+vale(R.ropa(paraGrados: 24) == .calor && R.ropa(paraGrados: 38) == .calor, "24 grados o más: shorts y camiseta")
+vale(R.ropa(paraGrados: 23) == .templado && R.ropa(paraGrados: 15) == .templado, "de 15 a 23: leggings y camiseta")
+vale(R.ropa(paraGrados: 14) == .frio && R.ropa(paraGrados: -5) == .frio, "14 o menos: manga larga")
+vale(R.ropa(paraGrados: 23.4) == .templado && R.ropa(paraGrados: 23.5) == .calor && R.ropa(paraGrados: 14.4) == .frio && R.ropa(paraGrados: 14.5) == .templado, "con decimales cuenta el grado redondo")
+vale(R.ropa(paraGrados: nil) == .templado && R.ropa(paraGrados: .nan) == .templado && R.ropa(paraGrados: .infinity) == .templado, "sin dato del clima: leggings y camiseta")
+vale(CoachRopa.allCases.map(\.textura) == ["coach-ropa-calor", "coach-ropa-templado", "coach-ropa-frio"], "cada ropa tiene su textura")
+
 // Los niveles, los textos y lo que se guarda
 for e in [CoachEjercicio.sentadilla, .lateral, .piernas] {
     let u = CoachUmbral.nivel(e)

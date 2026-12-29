@@ -5,6 +5,8 @@ import SwiftUI
 /// con palitos y puntos sobre sus articulaciones y una corrección a la vez, en voz alta y en grande. La forma la decidió Juan:
 /// silueta muy oscura con neblina blanca. Se abre desde Health › Más datos › Movimiento.
 struct CoachVista: View {
+    /// Los grados de afuera, si se saben: con ellos se viste Alma (CoachReglas.ropa). Alma no pide la ubicación para esto.
+    var grados: Double?
     @StateObject private var m = CoachModelo()
     @State private var tapada = false
     @State private var pregunta = false
@@ -42,7 +44,8 @@ struct CoachVista: View {
         .preferredColorScheme(.light)
         .modifier(CoachVigia(tapada: $tapada))
         .onChange(of: tapada) { _, t in if t { m.interrumpe() } }
-        .onAppear { m.llega() }
+        .onAppear { m.grados = grados; m.llega() }
+        .onChange(of: grados) { _, g in m.grados = g }
         .onDisappear { m.seVa() }
         .confirmationDialog("¿Borrar tus resultados?", isPresented: $pregunta, titleVisibility: .visible) {
             Button("Borrar", role: .destructive) { m.borraTodo() }

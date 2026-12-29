@@ -132,8 +132,16 @@ private enum CoachGuardado {
         voz.arma(true)
         Task.detached(priority: .userInitiated) { [weak self] in
             let f = CoachFigura.carga()
-            await MainActor.run { self?.figura = f }
+            await MainActor.run {
+                guard let self else { return }
+                f?.viste(CoachReglas.ropa(paraGrados: self.grados), fundido: false)
+                self.figura = f
+            }
         }
+    }
+    /// El clima de donde está la persona (°C), si quien abre el coach lo sabe. nil: ropa templada.
+    var grados: Double? {
+        didSet { if grados != oldValue { figura?.viste(CoachReglas.ropa(paraGrados: grados), fundido: !UIAccessibility.isReduceMotionEnabled) } }
     }
     func seVa() { cargo = false; apaga(); voz.cierra(); fase = .inicio }
 

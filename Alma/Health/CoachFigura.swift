@@ -6,11 +6,14 @@ import SwiftUI
 /// de CoachMovimiento como direcciones, y cada hueso gira de su pose inicial (brazos en T o en A) hacia la suya.
 ///   · Lo que necesita el modelo: derecho sobre el eje Y, mirando hacia +Z, los pies en el piso y el esqueleto con su piel.
 ///     La escala no importa: se lleva a la misma altura que la silueta.
+///   · La ropa es la textura de color (CoachRopa): coach-ropa-calor, -templado y -frio. Cambia solo en el material «ropa» del
+///     modelo (o, si ninguno se llama así, en el de la malla más grande): la Λ del pecho va en su propio material y no se toca.
 final class CoachFigura {
     let escena = SCNScene()
     private struct Hueso { let nodo: SCNNode, que: CoachHueso, columna: Int, reposo: simd_quatf, hacia: simd_float3 }
     private let cuerpo = SCNNode()
     private var huesos: [Hueso] = []
+    private var telas: [SCNMaterial] = [], puesta: CoachRopa?
     private var pelvis: SCNNode?, pies: [SCNNode] = [], piso = simd_float3(), columnas = 0
 
     /// Se lee fuera del hilo principal. nil: no está en la app, no se puede leer o le faltan huesos.
@@ -28,6 +31,7 @@ final class CoachFigura {
             n.childNodes.forEach(baja)
         }
         baja(raiz)
+        telas = Self.telas(raiz)
         guard CoachHueso.alcanza(nodos.compactMap(\.0.name)) else { return nil }
         for h in raiz.childNodes { cuerpo.addChildNode(h) }
         escena.rootNode.addChildNode(cuerpo)
@@ -72,6 +76,28 @@ final class CoachFigura {
             n.light = l; n.eulerAngles = giro
             escena.rootNode.addChildNode(n)
         }
+    }
+
+    private static func telas(_ raiz: SCNNode) -> [SCNMaterial] {
+        var todas: [SCNMaterial] = [], mayor: (material: SCNMaterial, caras: Int)?
+        raiz.enumerateHierarchy { n, _ in
+            guard let g = n.geometry, !g.materials.isEmpty else { return }
+            todas += g.materials
+            for (i, e) in g.elements.enumerated() where e.primitiveCount > (mayor?.caras ?? 0) { mayor = (g.materials[i % g.materials.count], e.primitiveCount) }
+        }
+        let ropa = todas.filter { $0.name?.lowercased().contains("ropa") ?? false }
+        return ropa.isEmpty ? mayor.map { [$0.material] } ?? [] : ropa
+    }
+
+    /// Le pone la ropa del clima. Si esa textura no está en la app, se queda con la que trae el modelo.
+    func viste(_ r: CoachRopa, fundido: Bool) {
+        guard r != puesta, let u = ["heic", "png", "jpg"].lazy.compactMap({ Bundle.main.url(forResource: r.textura, withExtension: $0) }).first,
+              let t = UIImage(contentsOfFile: u.path) else { return }
+        puesta = r
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = fundido ? 0.35 : 0
+        telas.forEach { $0.diffuse.contents = t }
+        SCNTransaction.commit()
     }
 
     /// Pone a la figura en una postura. Los pies se quedan donde pisan.

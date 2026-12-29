@@ -680,6 +680,25 @@ struct CoachVuelta {
     }
 }
 
+// MARK: - La ropa de Alma
+
+/// Lo que lleva puesto la figura 3D, según el clima y siempre deportiva (Juan, 29-dic-2026: «si hay calor, entonces que sean
+/// shorts. O si hay frío, que use manga larga. Pero siempre athletic»). Es solo la textura de color: la figura es una.
+enum CoachRopa: String, CaseIterable {
+    /// Shorts y camiseta · leggings y camiseta · leggings y manga larga.
+    case calor, templado, frio
+    var textura: String { "coach-ropa-" + rawValue }
+}
+
+extension CoachReglas {
+    /// 24 °C o más, calor; de 15 a 23, templado; 14 o menos, frío. Cuenta el grado redondo, el que se ve en el clima. Sin dato, templado.
+    static func ropa(paraGrados g: Double?) -> CoachRopa {
+        guard let g, g.isFinite else { return .templado }
+        let n = g.rounded()
+        return n >= 24 ? .calor : n >= 15 ? .templado : .frio
+    }
+}
+
 // MARK: - Lo que se guarda
 
 /// Lo único que queda: la marca y su nivel. Ni imágenes, ni puntos del cuerpo, ni peso.
