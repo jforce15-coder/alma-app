@@ -1635,7 +1635,8 @@ extension Navegador: WKNavigationDelegate {
 // MARK: - Ventanas, permisos y avisos de la página
 
 extension Navegador: WKUIDelegate {
-    /// target="_blank" y window.open: en una pestaña de navegar, se abre en otra pestaña (como Chrome); en la de Alma, ahí mismo.
+    /// target="_blank" y window.open: en una pestaña de navegar, se abre en otra pestaña (como Chrome). En la de
+    /// Alma, lo de fuera también (NavegadorReglas.abreAparte) y lo de Spacio AM, ahí mismo.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard navigationAction.targetFrame == nil, let u = navigationAction.request.url else { return nil }
         if webView === web, actual > 0, ["http", "https"].contains(u.scheme?.lowercased() ?? "") {
@@ -1644,6 +1645,7 @@ extension Navegador: WKUIDelegate {
             nuevaPestana(u, laAbrioLaPagina: true)
             pestanas[actual].rastro = r
         }
+        else if webView === web, actual == 0, NavegadorReglas.abreAparte(u) { nuevaPestana(u, laAbrioLaPagina: true) }
         else { webView.load(URLRequest(url: u)) }
         return nil
     }
