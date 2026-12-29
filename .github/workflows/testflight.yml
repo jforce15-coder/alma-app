@@ -3345,8 +3345,8 @@ jobs:
           # «Parar» va después de la tapa en el ZStack, o sea encima: siempre se puede parar.
           awk '/if tapada \{/&&!t{t=NR} /else \{ parar \}/&&!c{c=NR} END{exit (t&&c&&c>t)?0:1}' <<< "$LV" || { echo "::error file=$V::El botón Parar va después de la tapa (if tapada { … }): así queda encima de todo y siempre se puede parar."; exit 1; }
           grep -qF '.fullScreenCover(isPresented: $coach) { CoachVista() }' Alma/Health/SaludMasDatos.swift || { echo "::error file=Alma/Health/SaludMasDatos.swift::El coach se abre desde Health (Más datos › Movimiento)."; exit 1; }
-          # El repo es público: aquí no van fotos de la coach.
-          if find Alma/Recursos -iname 'coach*' \( -iname '*.png' -o -iname '*.jp*g' -o -iname '*.webp' -o -iname '*.heic' \) | grep .; then echo "::error::El repo es público: las fotos de la coach no van aquí."; exit 1; fi
+          # El repo es público: aquí no van ni las fotos ni la figura 3D de la coach (se mira lo que está subido, no lo que baje la compilación).
+          if git ls-files | grep -iE '(^|/)coach[^/]*\.(png|jpe?g|webp|heic|usd[acz]?|glb|fbx)$'; then echo "::error::El repo es público: las fotos y la figura 3D de la coach no van aquí."; exit 1; fi
           xcrun swiftc Alma/Health/CoachReglas.swift Alma/Health/CoachMovimientoReglas.swift Pruebas/Coach/main.swift -o /tmp/coach && /tmp/coach
 
       # «Mi cuerpo», la primera rebanada de Body Skills (Juan, 29-dic-2026: «que automáticamente esté conectado con mi gimnasio,

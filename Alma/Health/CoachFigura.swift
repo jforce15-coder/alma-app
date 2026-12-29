@@ -7,10 +7,10 @@ import SwiftUI
 ///   · Lo que necesita el modelo: derecho sobre el eje Y, mirando hacia +Z, los pies en el piso y el esqueleto con su piel.
 ///     La escala no importa: se lleva a la misma altura que la silueta.
 ///   · La ropa es la textura de color (CoachRopa): coach-ropa-calor, -templado y -frio. Cambia solo en el material «ropa» del
-///     modelo (o, si ninguno se llama así, en el de la malla más grande): la Λ del pecho va en su propio material y no se toca.
+///     modelo (o, si ninguno se llama así, en el de la malla más grande). La Λ del pecho ya va pintada en las tres.
 final class CoachFigura {
     let escena = SCNScene()
-    private struct Hueso { let nodo: SCNNode, que: CoachHueso, columna: Int, reposo: simd_quatf, hacia: simd_float3 }
+    private struct Hueso { let nodo: SCNNode, que: CoachHueso, papa: Int?, columna: Int, reposo: simd_quatf, hacia: simd_float3 }
     private let cuerpo = SCNNode()
     private var huesos: [Hueso] = []
     private var telas: [SCNMaterial] = [], puesta: CoachRopa?
@@ -57,7 +57,10 @@ final class CoachFigura {
                 if s == .pelvis { pelvis = n }
             }
             if case .pie = q { pies.append(n) }
-            huesos.append(Hueso(nodo: n, que: q, columna: columnas, reposo: n.simdWorldOrientation, hacia: hacia))
+            // Su papá: el hueso con movimiento más cercano hacia arriba.
+            var arriba = n.parent, papa: Int?
+            while let a = arriba, papa == nil { papa = huesos.firstIndex { $0.nodo === a }; arriba = a.parent }
+            huesos.append(Hueso(nodo: n, que: q, papa: papa, columna: columnas, reposo: n.simdWorldOrientation, hacia: hacia))
             if q == .columna { columnas += 1 }
         }
         piso = pies.map(\.simdWorldPosition).reduce(.zero, +) / Float(max(1, pies.count))
@@ -106,21 +109,31 @@ final class CoachFigura {
         SCNTransaction.disableActions = true
         let g = simd_quatf(angle: Float(giro * .pi / 180), axis: simd_float3(0, 1, 0))
         cuerpo.simdOrientation = g
+        // Cada hueso parte de como quedó su papá y gira lo mínimo hasta su dirección: así ni el codo ni la rodilla se retuercen.
+        var giros: [simd_quatf] = []
         for h in huesos {
-            let d: CoachEspacio?
+            let papa = h.papa.map { giros[$0] } ?? Self.nada
+            let q: simd_quatf
             switch h.que {
-            case .segmento(let s): d = e.direcciones[s]
-            case .columna: d = CoachHueso.columna(h.columna, de: columnas, e.direcciones)
-            case .pie: d = nil
+            case .segmento(let s): q = e.direcciones[s].map { Self.lleva(h.hacia, a: $0, desde: papa) } ?? papa
+            case .columna: q = Self.lleva(h.hacia, a: CoachHueso.columna(h.columna, de: columnas, e.direcciones), desde: papa)
+            case .clavicula(let l):
+                let grados = Float(CoachHueso.alza(l, e.direcciones)) * (l == .izquierda ? 1 : -1)
+                q = papa * simd_quatf(angle: grados * .pi / 180, axis: simd_float3(0, 0, 1))
+            case .pie: q = Self.nada
             }
-            let arco = d.map { simd_quatf(from: h.hacia, to: Self.v($0.unidad)) } ?? simd_quatf(angle: 0, axis: simd_float3(0, 1, 0))
-            h.nodo.simdWorldOrientation = g * arco * h.reposo
+            giros.append(q)
+            h.nodo.simdWorldOrientation = g * q * h.reposo
         }
         if let pelvis, !pies.isEmpty {
             let ahora = pies.map(\.simdWorldPosition).reduce(.zero, +) / Float(pies.count)
             pelvis.simdWorldPosition += g.act(piso) - ahora
         }
         SCNTransaction.commit()
+    }
+    private static let nada = simd_quatf(angle: 0, axis: simd_float3(0, 1, 0))
+    private static func lleva(_ reposo: simd_float3, a d: CoachEspacio, desde papa: simd_quatf) -> simd_quatf {
+        (simd_quatf(from: simd_normalize(papa.act(reposo)), to: v(d.unidad)) * papa).normalized
     }
     private static func v(_ e: CoachEspacio) -> simd_float3 { simd_float3(Float(e.x), Float(e.y), Float(e.z)) }
 }

@@ -59,7 +59,9 @@ struct CoachMovimiento {
             return CoachMovimiento(claves: [Clave(0), Clave(1.1, arriba), Clave(3.1, abajo, honda: true), Clave(5, abajo, honda: true), Clave(6.4, arriba), Clave(7.8), Clave(8.2)])
         case .lateral:
             let sube: CoachAngulo = lado == .izquierda ? .brazoDerechoAfuera : .brazoIzquierdoAfuera, signo = lado == .izquierda ? -1.0 : 1.0
-            let brazo: CoachPostura = [sube: 170], inclinada: CoachPostura = [sube: 172, .troncoASuDerecha: 34 * signo]
+            // El otro brazo cuelga: se separa del tronco lo que el tronco se inclina, y queda a lo largo de la pierna.
+            let baja: CoachAngulo = lado == .izquierda ? .brazoIzquierdoAfuera : .brazoDerechoAfuera
+            let brazo: CoachPostura = [sube: 170], inclinada: CoachPostura = [sube: 172, baja: 40, .troncoASuDerecha: 34 * signo]
             return CoachMovimiento(claves: [Clave(0), Clave(1.1, brazo), Clave(3.1, inclinada, honda: true), Clave(5, inclinada, honda: true), Clave(6.4, brazo), Clave(7.8), Clave(8.2)])
         case .piernas:
             let abajo: CoachPostura = [.troncoAdelante: 112, .cabezaAdelante: 25, .musloAdelante: 9, .brazoDerechoAdelante: 118, .brazoIzquierdoAdelante: 118,
@@ -112,7 +114,7 @@ struct CoachEsqueleto {
             return x + y + z
         }
         var u: [CoachUnion: E] = [.raiz: E(0, 0, 0)], d: [CoachSegmento: E] = [:]
-        d[.pelvis] = ejes(g(.troncoAdelante) * 0.6, g(.troncoASuDerecha) * 0.2).arriba
+        d[.pelvis] = ejes(g(.troncoAdelante) * 0.6, 0).arriba   // de lado no se ladea: los dos pies siguen en el piso
         d[.tronco] = t.arriba
         d[.cabeza] = c.arriba
 
@@ -224,16 +226,19 @@ enum CoachSegmento: String, CaseIterable {
 
 /// La tabla que traduce el nombre de un hueso del modelo a lo que mueve. La primera es la del esqueleto estándar de Unreal
 /// Engine 5 (pelvis, spine_01…, upperarm_l, thigh_r); con otro esqueleto se busca por nombre parecido («LeftArm»,
-/// «left_arm_joint»). Lo que no se reconoce se queda quieto y sigue a su hueso padre (dedos, clavículas, giros).
+/// «left_arm_joint»). Lo que no se reconoce se queda quieto y sigue a su hueso padre (dedos, giros).
 enum CoachHueso: Equatable, Hashable {
     case segmento(CoachSegmento)
     /// Un hueso de la columna: hay de uno a varios y se reparten el doblez.
     case columna
+    /// La clavícula sube con el brazo: sin eso, el hombro se hunde al levantarlo.
+    case clavicula(CoachLado)
     /// Los pies se quedan planos en el piso, y con ellos se sabe dónde pisa la figura.
     case pie(CoachLado)
 
     static let estandar: [String: CoachHueso] = [
         "pelvis": .segmento(.pelvis), "spine_01": .columna, "spine_02": .columna, "spine_03": .columna, "spine_04": .columna, "spine_05": .columna, "neck_01": .segmento(.cabeza),
+        "clavicle_r": .clavicula(.derecha), "clavicle_l": .clavicula(.izquierda),
         "upperarm_r": .segmento(.brazoDerecho), "lowerarm_r": .segmento(.antebrazoDerecho), "upperarm_l": .segmento(.brazoIzquierdo), "lowerarm_l": .segmento(.antebrazoIzquierdo),
         "thigh_r": .segmento(.musloDerecho), "calf_r": .segmento(.piernaDerecha), "thigh_l": .segmento(.musloIzquierdo), "calf_l": .segmento(.piernaIzquierda),
         "foot_r": .pie(.derecha), "foot_l": .pie(.izquierda)]
@@ -257,6 +262,7 @@ enum CoachHueso: Equatable, Hashable {
             return n == "neck" && (numero ?? 1) <= 1 ? .segmento(.cabeza) : nil
         }
         switch n {
+        case "shoulder", "clavicle", "collar": return .clavicula(der ? .derecha : .izquierda)
         case "arm", "upperarm": return .segmento(der ? .brazoDerecho : .brazoIzquierdo)
         case "forearm", "lowerarm": return .segmento(der ? .antebrazoDerecho : .antebrazoIzquierdo)
         case "upleg", "upperleg", "thigh": return .segmento(der ? .musloDerecho : .musloIzquierdo)
@@ -282,6 +288,12 @@ enum CoachHueso: Equatable, Hashable {
     static func alcanza(_ nombres: [String]) -> Bool {
         let h = Set(nombres.compactMap(de))
         return CoachSegmento.allCases.allSatisfy { $0 == .tronco || h.contains(.segmento($0)) } && h.contains(.columna) && h.contains(.pie(.derecha)) && h.contains(.pie(.izquierda))
+    }
+
+    /// Cuántos grados sube la clavícula con el brazo: nada si cuelga, hasta 28 con el brazo arriba.
+    static func alza(_ l: CoachLado, _ d: [CoachSegmento: CoachEspacio]) -> Double {
+        guard let b = d[l == .derecha ? .brazoDerecho : .brazoIzquierdo]?.unidad, let t = d[.tronco]?.unidad else { return 0 }
+        return max(0, b.x * t.x + b.y * t.y + b.z * t.z + 0.25) * 22.4
     }
 
     /// El hueso `i` de los `n` de la columna: de la pelvis al tronco, cada uno se dobla un poco más.

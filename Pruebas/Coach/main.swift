@@ -4,6 +4,9 @@
 //   swiftc Alma/Health/CoachReglas.swift Alma/Health/CoachMovimientoReglas.swift Pruebas/Coach/main.swift -o /tmp/coach && /tmp/coach
 // Las corre el robot en cada PR (testflight.yml, «Probar el coach»). Las poses y los números son inventados, de nadie.
 import Foundation
+#if canImport(SceneKit)
+import SceneKit
+#endif
 
 var fallas = 0
 func vale(_ c: Bool, _ q: String) { print((c ? "✓ " : "✗ ") + q); if !c { fallas += 1 } }
@@ -116,7 +119,10 @@ let fam1 = ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head"] + ["Left", "Rig
 let fam3 = ["hips_joint", "spine_1_joint", "spine_7_joint", "neck_1_joint", "neck_2_joint", "head_joint"] + ["left", "right"].flatMap { l in ["shoulder_1", "arm", "forearm", "hand", "upLeg", "leg", "foot"].map { l + "_" + $0 + "_joint" } }
 for (i, f) in [fam1, fam1.map { "mixamorig:" + $0 }, fam1.map { "root/a/" + $0 }, fam3].enumerated() { vale(CoachHueso.alcanza(f), "por nombre parecido, la familia de huesos \(i + 1)") }
 vale(CoachHueso.de("LeftForeArm") == .segmento(.antebrazoIzquierdo) && CoachHueso.de("calf_r") == .segmento(.piernaDerecha) && CoachHueso.de("right_foot_joint") == .pie(.derecha), "cada hueso va a su segmento y a su lado")
-vale(["LeftShoulder", "LeftHandIndex1", "Cube", "", "neck_02", "ik_foot_l", "calf_twist_01_r", "hair_l"].allSatisfy { CoachHueso.de($0) == nil }, "lo que no es un hueso conocido no se mueve")
+vale(["LeftHandIndex1", "Cube", "", "neck_02", "ik_foot_l", "calf_twist_01_r", "hair_l"].allSatisfy { CoachHueso.de($0) == nil }, "lo que no es un hueso conocido no se mueve")
+let arribaD = CoachEsqueleto(CoachMovimiento.de(.lateral, lado: .derecha).postura(4)).direcciones
+vale(CoachHueso.de("clavicle_l") == .clavicula(.izquierda) && CoachHueso.de("RightShoulder") == .clavicula(.derecha) && CoachHueso.alza(.izquierda, arribaD) > 25 && CoachHueso.alza(.izquierda, arribaD) <= 28 && CoachHueso.alza(.derecha, arribaD) == 0, "la clavícula sube con el brazo, y solo la de ese lado")
+vale(cerca(arribaD[.pelvis]!.x, 0, 1e-9), "al inclinarse de lado la pelvis no se ladea: los dos pies siguen en el piso")
 vale(!CoachHueso.alcanza(unreal.filter { $0 != "calf_r" }) && !CoachHueso.alcanza([]), "si falta un hueso, la figura no se usa: sale la silueta")
 let dobla = CoachEsqueleto(CoachMovimiento.de(.piernas).postura(4.2)).direcciones
 vale((CoachHueso.columna(2, de: 3, dobla) - dobla[.tronco]!.unidad).largo < 1e-9 && CoachHueso.columna(0, de: 3, dobla).y > CoachHueso.columna(1, de: 3, dobla).y, "la columna se dobla de a poco, de la pelvis al tronco")
@@ -305,6 +311,82 @@ vale(ida2 == h, "lo guardado se vuelve a leer igual")
 let claves = String(data: try! JSONEncoder().encode(h), encoding: .utf8)!
 vale(!claves.contains("puntos") && !claves.contains("peso") && !claves.contains("foto"), "no se guardan puntos del cuerpo, peso ni fotos")
 vale(CoachTexto.resultado(r1, antes: 20) == "Muy bien. Es tu mejor marca." && CoachTexto.resultado(CoachResultado(s, 0), antes: nil).contains("No pasa nada"), "al terminar se dice cómo fue, sin regañar")
+
+#if canImport(SceneKit)
+do {   // en la Mac: un muñeco de triángulos con el esqueleto de Unreal, para ver con qué nombres abre SceneKit los huesos de un USD
+    let tronco: [(String, String, [Double])] = [("pelvis", "", [0, 0.9, 0]), ("spine_01", "pelvis", [0, 1, 0]), ("spine_02", "spine_01", [0, 1.1, 0]),
+                                                ("spine_03", "spine_02", [0, 1.25, 0]), ("neck_01", "spine_03", [0, 1.4, 0]), ("head", "neck_01", [0, 1.5, 0])]
+    let lado: [(String, String, [Double])] = [("clavicle", "spine_03", [0.05, 1.37, 0]), ("upperarm", "clavicle", [0.15, 1.34, 0]), ("lowerarm", "upperarm", [0.25, 1.1, 0]),
+                                              ("hand", "lowerarm", [0.36, 0.93, 0]), ("thigh", "pelvis", [0.08, 0.88, 0]), ("calf", "thigh", [0.1, 0.48, 0]), ("foot", "calf", [0.1, 0.08, 0])]
+    var todos = tronco
+    for (l, x) in [("l", 1.0), ("r", -1.0)] { todos += lado.map { h in ("\(h.0)_\(l)", lado.contains { $0.0 == h.1 } ? "\(h.1)_\(l)" : h.1, [h.2[0] * x, h.2[1], h.2[2]]) } }
+    func ruta(_ n: String) -> String { let papa = todos.first { $0.0 == n }!.1; return papa.isEmpty ? n : ruta(papa) + "/" + n }
+    func donde(_ n: String) -> [Double] { todos.first { $0.0 == n }?.2 ?? [0, 0, 0] }
+    func matriz(_ v: [Double]) -> String { "((1,0,0,0),(0,1,0,0),(0,0,1,0),(\(v[0]),\(v[1]),\(v[2]),1))" }
+    let union = todos.map { "\"\(ruta($0.0))\"" }.joined(separator: ","), n = todos.count
+    let junta = todos.map { matriz($0.2) }.joined(separator: ","), reposo = todos.map { h in matriz(zip(h.2, donde(h.1)).map { $0 - $1 }) }.joined(separator: ",")
+    let puntos = todos.flatMap { h in [[0, 0, 0], [0.03, 0, 0], [0, 0.03, 0]].map { "(\(h.2[0] + $0[0]),\(h.2[1] + $0[1]),\(h.2[2] + $0[2]))" } }.joined(separator: ",")
+    let usda = """
+    #usda 1.0
+    ( defaultPrim = "Alma"
+      metersPerUnit = 1
+      upAxis = "Y" )
+    def SkelRoot "Alma" ( prepend apiSchemas = ["SkelBindingAPI"] )
+    {
+        def Skeleton "Esqueleto"
+        {
+            uniform token[] joints = [\(union)]
+            uniform matrix4d[] bindTransforms = [\(junta)]
+            uniform matrix4d[] restTransforms = [\(reposo)]
+        }
+        def Mesh "Cuerpo" ( prepend apiSchemas = ["SkelBindingAPI", "MaterialBindingAPI"] )
+        {
+            int[] faceVertexCounts = [\(Array(repeating: "3", count: n).joined(separator: ","))]
+            int[] faceVertexIndices = [\((0..<n * 3).map(String.init).joined(separator: ","))]
+            rel material:binding = </Alma/Ropa>
+            point3f[] points = [\(puntos)]
+            matrix4d primvars:skel:geomBindTransform = \(matriz([0, 0, 0]))
+            int[] primvars:skel:jointIndices = [\((0..<n * 3).map { "\($0 / 3),0,0,0" }.joined(separator: ","))] ( elementSize = 4
+                interpolation = "vertex" )
+            float[] primvars:skel:jointWeights = [\((0..<n * 3).map { _ in "1,0,0,0" }.joined(separator: ","))] ( elementSize = 4
+                interpolation = "vertex" )
+            rel skel:skeleton = </Alma/Esqueleto>
+            uniform token subdivisionScheme = "none"
+        }
+        def Material "Ropa"
+        {
+            token outputs:surface.connect = </Alma/Ropa/Luz.outputs:surface>
+            def Shader "Luz"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.5, 0.5, 0.5)
+                token outputs:surface
+            }
+        }
+    }
+    """
+    let u = FileManager.default.temporaryDirectory.appendingPathComponent("muneco-coach.usda")
+    try! usda.write(to: u, atomically: true, encoding: .utf8)
+    var nombres: [String] = [], piel = false, telas: [String] = [], codo: SCNNode?, hombro: SCNNode?
+    if let e = try? SCNScene(url: u, options: nil) {
+        e.rootNode.enumerateHierarchy { x, _ in
+            if let q = x.name { nombres.append(q) }
+            telas += x.geometry?.materials.compactMap(\.name) ?? []
+            if x.name.flatMap(CoachHueso.de) == .segmento(.brazoIzquierdo) { hombro = x }
+            if x.name.flatMap(CoachHueso.de) == .segmento(.antebrazoIzquierdo) { codo = x }
+        }
+        e.rootNode.enumerateHierarchy { x, _ in if let k = x.skinner, let h = hombro { piel = piel || k.bones.contains { $0 === h } } }
+        if let h = hombro, let c = codo {
+            vale(simd_distance(h.simdWorldPosition, simd_float3(0.15, 1.34, 0)) < 0.01, "el hueso está donde dice el modelo")
+            h.simdWorldOrientation = simd_quatf(angle: .pi, axis: simd_float3(0, 0, 1)) * h.simdWorldOrientation
+            vale(simd_distance(c.simdWorldPosition, simd_float3(0.05, 1.58, 0)) < 0.01, "al girar el hombro, el codo lo sigue")
+        }
+    }
+    vale(CoachHueso.alcanza(nombres), "SceneKit abre el esqueleto de Unreal y salen los huesos que hacen falta: \(nombres)")
+    vale(piel, "la piel va pegada a esos mismos huesos")
+    vale(telas.contains { $0.lowercased().contains("ropa") }, "el material de la ropa conserva su nombre: \(telas)")
+}
+#endif
 
 print(fallas == 0 ? "OK" : "\(fallas) fallas")
 exit(fallas == 0 ? 0 : 1)
