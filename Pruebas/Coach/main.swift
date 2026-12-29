@@ -292,6 +292,11 @@ vale(R.ropa(paraGrados: 23.4) == .templado && R.ropa(paraGrados: 23.5) == .calor
 vale(R.ropa(paraGrados: nil) == .templado && R.ropa(paraGrados: .nan) == .templado && R.ropa(paraGrados: .infinity) == .templado, "sin dato del clima: leggings y camiseta")
 vale(CoachRopa.allCases.map(\.textura) == ["coach-ropa-calor", "coach-ropa-templado", "coach-ropa-frio"], "cada ropa tiene su textura")
 
+// La cámara no se abre con la tapa puesta
+vale(CoachPuerta.de(tapada: false, lleva: 0) == .abre && CoachPuerta.de(tapada: false, lleva: 60) == .abre, "sin la tapa, la cámara se abre")
+vale(stride(from: 0.0, through: 120, by: 0.1).allSatisfy { CoachPuerta.de(tapada: true, lleva: $0) != .abre }, "con la tapa puesta, la cámara nunca se abre")
+vale(CoachPuerta.de(tapada: true, lleva: 0.4) == .espera && CoachPuerta.de(tapada: true, lleva: 3) == .seQueda, "la tapa de la pregunta del permiso se espera un momento; si la persona se fue, no")
+
 // Los niveles, los textos y lo que se guarda
 for e in [CoachEjercicio.sentadilla, .lateral, .piernas] {
     let u = CoachUmbral.nivel(e)

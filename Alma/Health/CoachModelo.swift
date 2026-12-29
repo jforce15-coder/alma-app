@@ -156,6 +156,9 @@ private enum CoachGuardado {
         if CoachGuardado.borra() { historia = CoachHistoria(); rota = false; nota = nil } else { nota = "No se pudo borrar. Prueba otra vez." }
     }
 
+    /// La tapa de privacidad está puesta (lo dice la vista). Mientras no diga nada, cuenta como puesta.
+    var tapada = true
+
     func empezar() {
         guard !Self.despierta || mia else { nota = "Ya hay un entrenamiento abierto en otra ventana."; return }
         nota = nil
@@ -164,6 +167,11 @@ private enum CoachGuardado {
             if permiso == .notDetermined { permiso = await AVCaptureDevice.requestAccess(for: .video) ? .authorized : .denied }
             guard cargo, fase == .inicio || fase == .resumen else { return }
             guard permiso == .authorized else { nota = CoachTexto.sinPermiso; fase = .inicio; return }
+            // La pregunta del permiso pone la tapa: se espera a que se quite; si no se quita, no se abre.
+            let desde = Date()
+            while CoachPuerta.de(tapada: tapada, lleva: Date().timeIntervalSince(desde)) == .espera { try? await Task.sleep(nanoseconds: 100_000_000) }
+            guard cargo, fase == .inicio || fase == .resumen else { return }
+            guard !tapada else { nota = CoachTexto.tapada; return }
             if rota { lee() }
             indice = 0; resultados = []
             abre()
@@ -173,6 +181,7 @@ private enum CoachGuardado {
     func seguir() { guard case .pausa = fase else { return }; abre() }
 
     private func abre() {
+        guard CoachPuerta.de(tapada: tapada, lleva: .infinity) == .abre else { return }   // la única puerta a la cámara
         despierto(true)
         vuelta = CoachVuelta(tanda); seguidor = CoachSeguidor(); suave.olvida(); bienDesde = nil; ultima = CACurrentMediaTime()
         pasa(.abriendo)

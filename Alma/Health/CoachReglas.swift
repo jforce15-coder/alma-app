@@ -699,6 +699,17 @@ extension CoachReglas {
     }
 }
 
+// MARK: - La cámara y la tapa
+
+/// Con la tapa puesta (Alma atrás, o la pantalla grabándose) la cámara no se abre. La pregunta del permiso también pone la
+/// tapa: al contestarla se espera un momento a que se quite, y si no se quita, la persona se fue y hay que volver a tocar.
+enum CoachPuerta: Equatable {
+    case abre, espera, seQueda
+    static let paciencia = 3.0
+    /// `lleva`: segundos desde que se contestó el permiso.
+    static func de(tapada: Bool, lleva: Double) -> CoachPuerta { !tapada ? .abre : lleva < paciencia ? .espera : .seQueda }
+}
+
 // MARK: - Lo que se guarda
 
 /// Lo único que queda: la marca y su nivel. Ni imágenes, ni puntos del cuerpo, ni peso.
@@ -754,6 +765,7 @@ enum CoachTexto {
     static let privado = "La cámara se usa solo en este teléfono. No se guarda ni sale ninguna imagen."
     static let interrumpido = "Se detuvo la cámara. Cuando quieras, seguimos."
     static let sinPermiso = "Alma necesita la cámara para verte. Dale permiso en Ajustes › Alma › Cámara."
+    static let tapada = "La cámara no se abrió porque Alma no estaba a la vista. Toca otra vez para empezar."
     static let sinCamara = "No pude abrir la cámara de enfrente. Cierra las otras apps que la usan y prueba otra vez."
     static let noTeVi = "Dejé de verte. Acomoda el teléfono y seguimos."
     static let noSeGuardo = "No se pudo guardar este resultado en el teléfono."

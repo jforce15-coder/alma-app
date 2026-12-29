@@ -43,7 +43,7 @@ struct CoachVista: View {
         }
         .preferredColorScheme(.light)
         .modifier(CoachVigia(tapada: $tapada))
-        .onChange(of: tapada) { _, t in if t { m.interrumpe() } }
+        .onChange(of: tapada, initial: true) { _, t in m.tapada = t; if t { m.interrumpe() } }
         .onAppear { m.grados = grados; m.llega() }
         .onChange(of: grados) { _, g in m.grados = g }
         .onDisappear { m.seVa() }

@@ -3339,14 +3339,16 @@ jobs:
           for q in 'private enum CoachGuardado' '.completeFileProtection' 'as? FileProtectionType == .complete' 'isExcludedFromBackup = true' 'if rota { nota = CoachTexto.noSeAbre }'; do
             grep -qF -- "$q" <<< "$LM" || { echo "::error file=$M::Falta «$q»: lo único que se guarda (marca y nivel) va cifrado, fuera de iCloud, privado a su archivo y sin escribir encima de lo que no se pudo abrir."; exit 1; }
           done
-          for q in '.modifier(CoachVigia(tapada: $tapada))' 'if t { m.interrumpe() }' '.onDisappear { m.seVa() }' 'EscaneoReglas.tapada(' 'CoachTexto.aviso' 'CoachTexto.privado'; do
+          for q in '.modifier(CoachVigia(tapada: $tapada))' 'm.tapada = t; if t { m.interrumpe() }' '.onDisappear { m.seVa() }' 'EscaneoReglas.tapada(' 'CoachTexto.aviso' 'CoachTexto.privado'; do
             grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: al salir de Alma se tapa y se apaga la cámara, y antes de empezar se dice que pares si te duele y que ninguna imagen sale."; exit 1; }
           done
+          # Una sola puerta a la cámara, y no se abre con la tapa puesta (ni si se puso durante la pregunta del permiso).
+          [ "$(grep -cF 'camara.abrir()' <<< "$TODO")" = 1 ] && grep -A1 -F 'private func abre() {' <<< "$LM" | grep -qF 'guard CoachPuerta.de(tapada: tapada, lleva: .infinity) == .abre else { return }' || { echo "::error file=$M::La cámara se abre solo en abre(), y lo primero que hace es mirar la tapa (CoachPuerta)."; exit 1; }
           # «Parar» va después de la tapa en el ZStack, o sea encima: siempre se puede parar.
           awk '/if tapada \{/&&!t{t=NR} /else \{ parar \}/&&!c{c=NR} END{exit (t&&c&&c>t)?0:1}' <<< "$LV" || { echo "::error file=$V::El botón Parar va después de la tapa (if tapada { … }): así queda encima de todo y siempre se puede parar."; exit 1; }
           grep -qF '.fullScreenCover(isPresented: $coach) { CoachVista() }' Alma/Health/SaludMasDatos.swift || { echo "::error file=Alma/Health/SaludMasDatos.swift::El coach se abre desde Health (Más datos › Movimiento)."; exit 1; }
-          # El repo es público: aquí no van ni las fotos ni la figura 3D de la coach (se mira lo que está subido, no lo que baje la compilación).
-          if git ls-files | grep -iE '(^|/)coach[^/]*\.(png|jpe?g|webp|heic|usd[acz]?|glb|fbx)$'; then echo "::error::El repo es público: las fotos y la figura 3D de la coach no van aquí."; exit 1; fi
+          # El repo es público: aquí no van ni las fotos, ni los videos, ni la figura 3D de la coach (se mira lo que está subido, no lo que baje la compilación).
+          if git ls-files | grep -iE '(^|/)coach[^/]*\.(png|jpe?g|webp|hei[cf]|avif|gif|mp4|mov|m4v|usd[acz]?|glb|fbx)$'; then echo "::error::El repo es público: las fotos, los videos y la figura 3D de la coach no van aquí."; exit 1; fi
           xcrun swiftc Alma/Health/CoachReglas.swift Alma/Health/CoachMovimientoReglas.swift Pruebas/Coach/main.swift -o /tmp/coach && /tmp/coach
 
       # «Mi cuerpo», la primera rebanada de Body Skills (Juan, 29-dic-2026: «que automáticamente esté conectado con mi gimnasio,

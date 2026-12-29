@@ -38,7 +38,7 @@ enum SesionAudioReglas {
             case .navegador: return "la navegación por voz"
             case .transporte: return "el lo-fi del transporte"
             case .huella: return "la huella de Voice ID"
-            case .coach: return "el coach de Health"
+            case .coach: return "una voz de Alma"   // neutro a propósito: este nombre va al registro, que puede llegar al Hub
             }
         }
     }
