@@ -114,8 +114,9 @@ private enum MiCuerpoCaptura {
         var g = guardado; g.usaPeso = si
         guard escribe(g) else { return }
         guard case .lista(var d) = salud else { leeSalud(); return }
-        // Al apagarlo, el peso se suelta ya. Al prenderlo con Salud conectada, iOS pregunta solo por el peso (si nunca lo hizo).
-        if si { conecta() } else { d.lecturas[.peso] = nil; salud = .lista(d); leeSalud() }
+        // Al apagarlo, el peso y lo que deja sacarlo (la masa magra) se sueltan ya. Al prenderlo con Salud conectada, iOS
+        // pregunta solo por lo que nunca preguntó.
+        if si { conecta() } else { d.lecturas = BodySkillsReglas.sinPeso(d.lecturas); salud = .lista(d); leeSalud() }
     }
 
     /// nil si quedó guardado; si no, qué pasó.

@@ -3388,10 +3388,17 @@ jobs:
           if grep -rnwE 'SaludCuerpo|MiCuerpoModelo' Alma Clubs Moments BodySkills --include='*.swift' | grep -vE '^Alma/Health/(SaludCuerpo|MiCuerpoModelo|MiCuerpoVista)\.swift:' | grep .; then
             echo "::error::Las medidas del cuerpo solo las usa su pantalla (Mi cuerpo). Para llevarlas a otro lado hace falta una decisión y revisar la privacidad."; exit 1
           fi
-          # El peso sale oculto y vuelve a ocultarse al salir de Alma; apagado, ni se pide.
-          for q in 'pesoVisible = false' 'if x == .peso, !pesoVisible {' 'if f == .active { m.refresca() } else { pesoVisible = false }'; do
-            grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: el peso sale oculto, se ve al tocar «Mostrar» y se vuelve a ocultar al salir."; exit 1; }
+          # El peso sale oculto y vuelve a ocultarse al salir de Alma; apagado, ni se pide. Con él va lo que deja sacarlo (la masa
+          # magra en kilos, con la grasa en por ciento, da el peso con una cuenta): qué medidas van con el peso lo dice solo
+          # BodySkillsReglas.dicePeso, y la pantalla y su modelo nunca nombran una medida para decidirlo.
+          for q in 'pesoVisible = false' 'if BodySkillsReglas.oculta(x, pesoVisible: pesoVisible) {' 'if f == .active { m.refresca() } else { pesoVisible = false }'; do
+            grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: el peso y la masa magra salen ocultos, se ven al tocar «Mostrar» y se vuelven a ocultar al salir."; exit 1; }
           done
+          if printf '%s\n%s\n' "$LV" "$LO" | grep -nE '\.(peso|magra)\b' | grep .; then
+            echo "::error file=$V::Mi cuerpo no decide por su cuenta qué medida se oculta o se suelta: pregúntale a BodySkillsReglas (oculta, dicePeso, sinPeso, notaOculta). Así la masa magra, que deja sacar el peso, nunca queda a la vista con el peso oculto."; exit 1
+          fi
+          grep -qF 'd.lecturas = BodySkillsReglas.sinPeso(d.lecturas)' <<< "$LO" || { echo "::error file=$O::Al apagar «Usar mi peso» se suelta ya todo lo que dice el peso: d.lecturas = BodySkillsReglas.sinPeso(d.lecturas)."; exit 1; }
+          grep -qF 'usaPeso || !dicePeso($0)' <<< "$LB" || { echo "::error file=BodySkills/BodySkillsReglas.swift::Sin usar el peso no se pide ni se lee nada que lo diga: medidas(usaPeso:) filtra con dicePeso."; exit 1; }
           [ "$(grep -cF 'BodySkillsReglas.medidas(usaPeso: usaPeso)' <<< "$LS")" -ge 2 ] || { echo "::error file=$S::Lo que se pide y lo que se lee de Apple Salud sale de BodySkillsReglas.medidas(usaPeso:): si la persona no usa su peso, ni se pide."; exit 1; }
           # La tapa, en la pantalla y en la revisión; y nada se guarda sin que la persona lo revise.
           [ "$(grep -cF '.modifier(MiCuerpoVigia(tapada: $tapada))' <<< "$LV")" -ge 2 ] && [ "$(grep -cF 'if tapada { MiCuerpoTapa() }' <<< "$LV")" -ge 2 ] \

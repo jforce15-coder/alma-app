@@ -229,8 +229,28 @@ enum BodySkillsReglas {
             }
         }
     }
-    /// Lo que se le pide a Apple Salud. Si la persona eligió no usar su peso, ni se pide ni se lee.
-    static func medidas(usaPeso: Bool) -> [Medida] { Medida.allCases.filter { usaPeso || $0 != .peso } }
+    /// Las medidas que dicen el peso o dejan sacarlo. La masa magra va aquí: con ella en kilos y la grasa en por ciento, el peso
+    /// sale con una cuenta (masa magra ÷ (1 − grasa)). Lo que la persona decide para su peso vale para todas: se piden, se leen,
+    /// se ocultan y se muestran juntas. Una medida nueva no compila hasta que alguien diga aquí de qué lado va; si va en kilos o
+    /// sirve para sacar el peso, va con el peso.
+    static func dicePeso(_ m: Medida) -> Bool {
+        switch m {
+        case .peso, .magra: return true
+        case .grasa, .altura, .cintura, .vo2: return false
+        }
+    }
+    /// Lo que se le pide a Apple Salud. Si la persona eligió no usar su peso, ni se pide ni se lee nada que lo diga.
+    static func medidas(usaPeso: Bool) -> [Medida] { Medida.allCases.filter { usaPeso || !dicePeso($0) } }
+    /// Si esa medida sale tapada, con «Mostrar» en vez de su cifra y de su avance.
+    static func oculta(_ m: Medida, pesoVisible: Bool) -> Bool { dicePeso(m) && !pesoVisible }
+    /// Las lecturas sin nada que diga el peso: lo que queda en la pantalla en cuanto la persona lo apaga.
+    static func sinPeso(_ l: [Medida: [Lectura]]) -> [Medida: [Lectura]] { l.filter { !dicePeso($0.key) } }
+    /// Lo que dice la casilla tapada, debajo de «Mostrar».
+    static func notaOculta(_ m: Medida) -> String { m == .peso ? "Oculto" : "Va con tu peso" }
+    /// Lo que dice el interruptor «Usar mi peso».
+    static func notaPeso(usa: Bool) -> String {
+        usa ? "Con tu masa magra, sale oculto hasta que toques «Mostrar»" : "Alma no lee ni muestra tu peso ni tu masa magra"
+    }
 
     /// Una lectura en kilos, centímetros, por ciento o ml/kg·min.
     struct Lectura: Equatable { let valor: Double; let fecha: Date }
