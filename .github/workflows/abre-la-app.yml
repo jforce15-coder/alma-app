@@ -21,4 +21,4 @@ jobs:
         run: bash .github/abre-la-app.sh
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: abre, path: abre.png, if-no-files-found: ignore, retention-days: 3 }
+        with: { name: capturas, path: capturas, if-no-files-found: ignore, retention-days: 3 }
