@@ -14,3 +14,4 @@ CompartirAlma/Info.plist
 
 # La caché de Python no va al repo
 __pycache__/
+FindByAlma/Info.plist

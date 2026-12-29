@@ -80,6 +80,19 @@ do {
     revisa(w.mirar(suena: false, almaOcupada: false, ahora: en(24)) == .pedir(motivo: "y"), "pasados 20 s, sí")
 }
 
+// «Para la música» sin internet: la paró la persona, no Alma
+do {
+    var v = MusicaVuelve()
+    _ = v.mirar(suena: true, almaOcupada: true, ahora: en(0)); v.laPidieronParar(ahora: en(1))
+    revisa(v.mirar(suena: false, almaOcupada: true, ahora: en(2)) == .nada, "la pidió parar: no cuenta como parada por Alma")
+    _ = v.mirar(suena: false, almaOcupada: false, ahora: en(3))
+    revisa(v.mirar(suena: false, almaOcupada: false, ahora: en(9)) == .nada, "y no vuelve sola al terminar")
+    var w = MusicaVuelve()
+    _ = w.mirar(suena: true, almaOcupada: true, ahora: en(0)); _ = w.mirar(suena: false, almaOcupada: true, ahora: en(1)); w.laPidieronParar(ahora: en(5))
+    _ = w.mirar(suena: false, almaOcupada: false, ahora: en(6))
+    revisa(w.mirar(suena: false, almaOcupada: false, ahora: en(12)) == .nada, "si Alma ya la había parado y piden pararla, tampoco vuelve")
+}
+
 // MARK: - Lo que contestó el Hub
 
 revisa(MusicaVuelve.texto(["ok": true, "hecho": true]) == "La música vuelve: Spotify sigue donde iba", "hecho")

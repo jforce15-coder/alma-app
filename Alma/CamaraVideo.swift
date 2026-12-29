@@ -1,6 +1,5 @@
 import AVFoundation
 import CoreImage
-import CoreImage.CIFilterBuiltins
 import ImageIO
 import Photos
 import UIKit
@@ -47,11 +46,15 @@ enum CamaraVideo {
         guard let pista = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { throw Falla.exportar("sin pista de video") }
         let plan = PlanCamara.armar(r, total: total)
         let escala: CMTimeScale = 600
-        var infos: [InstruccionCamara.Fuente] = []
+        var infos: [(InstruccionCamara.Fuente, ReveladoCamara.Plan)] = []
 
         for tr in tramos {
             let toma = r.tomas[tr.indice]
             let u = RollosCamara.archivo(r, toma.archivo)
+            // El look de esta toma, con su propia luz (CineReglas): cada una se adapta sola.
+            var medida: R.MedidaLuz?
+            if r.look == .cine { medida = await medidaDe(toma, u) }
+            let revelado = ReveladoCamara.plan(look: r.look, retoque: r.retoque, medida: medida, neutro: toma.neutro == true)
             let inicio = pista.segments.isEmpty ? CMTime.zero : pista.timeRange.end
             switch tr.tipo {
             case .video:
@@ -64,7 +67,7 @@ enum CamaraVideo {
                 guard cabe.duration.seconds > 0.05 else { continue }
                 try pista.insertTimeRange(cabe, of: fuente, at: inicio)
                 let g = R.giro(a: Double(tf.a), b: Double(tf.b), c: Double(tf.c), d: Double(tf.d))
-                infos.append(.video(g))
+                infos.append((.video(g), revelado))
             case .foto:
                 let lienzo = try await lienzoNegro()
                 let a = AVURLAsset(url: lienzo)
@@ -73,14 +76,14 @@ enum CamaraVideo {
                 try pista.insertTimeRange(rango, of: fuente, at: inicio)
                 pista.scaleTimeRange(CMTimeRange(start: inicio, duration: rango.duration),
                                      toDuration: CMTime(seconds: tr.duracion, preferredTimescale: escala))
-                infos.append(.foto(u))
+                infos.append((.foto(u), revelado))
             }
         }
 
         // Los tiempos de cada instrucción salen de los tramos que de verdad quedaron en la pista (sin huecos ni encimados).
         let tramosPista = pista.segments.filter { !$0.isEmpty }.map(\.timeMapping.target)
         guard !tramosPista.isEmpty, tramosPista.count == infos.count else { throw Falla.exportar("las tomas no se pudieron leer") }
-        let instrucciones: [InstruccionCamara] = zip(tramosPista, infos).map { InstruccionCamara(rango: $0.0, pista: pista.trackID, fuente: $0.1, plan: plan) }
+        let instrucciones: [InstruccionCamara] = zip(tramosPista, infos).map { InstruccionCamara(rango: $0.0, pista: pista.trackID, fuente: $0.1.0, revelado: $0.1.1, plan: plan) }
         let fin = pista.timeRange.end
 
         // La voz encima, cortada donde termina el video. El sonido de las tomas no entra.
@@ -98,7 +101,21 @@ enum CamaraVideo {
         vc.renderSize = CGSize(width: R.ancho, height: R.alto)
         vc.frameDuration = CMTime(value: 1, timescale: CMTimeScale(R.cuadros))
         vc.instructions = instrucciones
+        ReveladoCamara.color709(vc)
         return Armado(composicion: comp, video: vc, duracion: fin.seconds)
+    }
+
+    /// La luz medida de cada toma que no la trae (fotos, videos y Moments de antes), para no medirla en cada armado.
+    @MainActor private static var medidas: [String: R.MedidaLuz] = [:]
+
+    @MainActor
+    private static func medidaDe(_ t: R.Toma, _ u: URL) async -> R.MedidaLuz {
+        if let m = t.medida { return m }
+        let clave = "\(t.id.uuidString)-\(Int(t.inicio * 10))-\(Int(t.fin * 10))"
+        if let m = medidas[clave] { return m }
+        let m = await ReveladoCamara.medir(u, tipo: t.tipo, desde: t.inicio, hasta: t.fin)
+        medidas[clave] = m
+        return m
     }
 
     /// La vista previa: el mismo armado en un AVPlayerItem.
@@ -178,13 +195,12 @@ enum CamaraVideo {
     }
 }
 
-// MARK: - Lo que se pinta encima (look y textos)
+// MARK: - Lo que se pinta encima (textos)
 
-/// El look y los textos de un rollo, ya listos para cada cuadro. Lo comparten todas las instrucciones del video.
+/// Los textos de un rollo, ya listos para cada cuadro. Lo comparten todas las instrucciones del video.
 final class PlanCamara: @unchecked Sendable {
     typealias R = CamaraReglas
 
-    let ajuste: R.AjusteLook
     let gancho: (imagen: CIImage, inicio: Double, fin: Double)?
     let titulo: (imagen: CIImage, inicio: Double, fin: Double)?
     let palabras: [R.Palabra]
@@ -192,8 +208,7 @@ final class PlanCamara: @unchecked Sendable {
     private var subs: [String: CIImage] = [:]
     private let candado = NSLock()
 
-    init(ajuste: R.AjusteLook, gancho: (CIImage, Double, Double)?, titulo: (CIImage, Double, Double)?, palabras: [R.Palabra]) {
-        self.ajuste = ajuste
+    init(gancho: (CIImage, Double, Double)?, titulo: (CIImage, Double, Double)?, palabras: [R.Palabra]) {
         self.gancho = gancho.map { (imagen: $0.0, inicio: $0.1, fin: $0.2) }
         self.titulo = titulo.map { (imagen: $0.0, inicio: $0.1, fin: $0.2) }
         self.palabras = palabras
@@ -212,7 +227,7 @@ final class PlanCamara: @unchecked Sendable {
             titulo = (img, t.inicio, t.fin)
         }
         let ps = R.palabrasEnVideo(r.voz?.palabras ?? [], total: total)
-        return PlanCamara(ajuste: r.look.ajuste, gancho: gancho, titulo: titulo, palabras: ps)
+        return PlanCamara(gancho: gancho, titulo: titulo, palabras: ps)
     }
 
     /// La línea de subtítulos del segundo `t` (las palabras ya dichas a la vista; las que faltan guardan su lugar).
@@ -371,14 +386,16 @@ final class InstruccionCamara: NSObject, AVVideoCompositionInstructionProtocol, 
     let passthroughTrackID: CMPersistentTrackID = kCMPersistentTrackID_Invalid
     let pista: CMPersistentTrackID
     let fuente: Fuente
+    let revelado: ReveladoCamara.Plan
     let plan: PlanCamara
     private var foto: CIImage?
     private let candado = NSLock()
 
-    init(rango: CMTimeRange, pista: CMPersistentTrackID, fuente: Fuente, plan: PlanCamara) {
+    init(rango: CMTimeRange, pista: CMPersistentTrackID, fuente: Fuente, revelado: ReveladoCamara.Plan, plan: PlanCamara) {
         timeRange = rango
         self.pista = pista
         self.fuente = fuente
+        self.revelado = revelado
         self.plan = plan
         if case .video = fuente { requiredSourceTrackIDs = [NSNumber(value: pista)] } else { requiredSourceTrackIDs = [] }
     }
@@ -415,7 +432,10 @@ final class CompositorCamara: NSObject, AVVideoCompositing, @unchecked Sendable 
                 let tam = pedido.renderContext.size
                 let final = tam.width == self.lienzo.width && tam.height == self.lienzo.height ? img
                     : img.transformed(by: CGAffineTransform(scaleX: tam.width / self.lienzo.width, y: tam.height / self.lienzo.height))
-                self.ci.render(final, to: salida, bounds: CGRect(origin: .zero, size: tam), colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+                // El cuadro se escribe en el mismo color en que se va a leer (Rec. 709): sin esto los tonos medios se corrían.
+                ReveladoCamara.color709(salida)
+                let espacio = CIImage(cvPixelBuffer: salida).colorSpace ?? CGColorSpace(name: CGColorSpace.itur_709)
+                self.ci.render(final, to: salida, bounds: CGRect(origin: .zero, size: tam), colorSpace: espacio)
                 pedido.finish(withComposedVideoFrame: salida)
             }
         }
@@ -434,7 +454,7 @@ final class CompositorCamara: NSObject, AVVideoCompositing, @unchecked Sendable 
         case .foto:
             if let f = ins.imagenFoto() { base = encuadrar(f, zoom: R.zoomFoto(t: local, duracion: ins.timeRange.duration.seconds)) }
         }
-        var img = look(base.composited(over: negro), ins.plan.ajuste, cuadro: Int(t * Double(R.cuadros)))
+        var img = ReveladoCamara.aplicar(base.composited(over: negro), ins.revelado, marco: lienzo, cuadro: Int(t * Double(R.cuadros)))
         let plan = ins.plan
         if let g = plan.gancho, t >= g.inicio, t < g.fin { img = g.imagen.composited(over: img) }
         if let s = plan.subtitulo(en: t) { img = s.composited(over: img) }
@@ -460,54 +480,5 @@ final class CompositorCamara: NSObject, AVVideoCompositing, @unchecked Sendable 
         let dx = (Double(R.ancho) - Double(e0.width) * e) / 2
         let dy = (Double(R.alto) - Double(e0.height) * e) / 2
         return img.transformed(by: CGAffineTransform(scaleX: e, y: e).concatenating(CGAffineTransform(translationX: dx, y: dy))).cropped(to: lienzo)
-    }
-
-    /// El look: calidez y negros levantados (matriz de color), saturación y contraste, viñeta y grano que cambia en cada cuadro.
-    private func look(_ i: CIImage, _ a: R.AjusteLook, cuadro: Int) -> CIImage {
-        let c = CGFloat(a.calidez), f = CGFloat(a.desvanecido) * 0.08
-        let m = CIFilter.colorMatrix()
-        m.inputImage = i
-        m.rVector = CIVector(x: (1 + 0.10 * c) * (1 - f), y: 0, z: 0, w: 0)
-        m.gVector = CIVector(x: 0, y: (1 + 0.02 * c) * (1 - f), z: 0, w: 0)
-        m.bVector = CIVector(x: 0, y: 0, z: (1 - 0.14 * c) * (1 - f), w: 0)
-        m.aVector = CIVector(x: 0, y: 0, z: 0, w: 1)
-        m.biasVector = CIVector(x: f, y: f, z: f * 0.9, w: 0)
-        var img = m.outputImage ?? i
-
-        let cc = CIFilter.colorControls()
-        cc.inputImage = img
-        cc.saturation = Float(a.saturacion)
-        cc.contrast = Float(a.contraste)
-        cc.brightness = Float(a.brillo)
-        img = cc.outputImage ?? img
-
-        if a.vineta > 0 {
-            let v = CIFilter.vignetteEffect()
-            v.inputImage = img
-            v.center = CGPoint(x: lienzo.midX, y: lienzo.midY)
-            v.radius = Float(lienzo.height * 0.62)
-            v.intensity = Float(a.vineta * 0.55)
-            v.falloff = 0.6
-            img = v.outputImage ?? img
-        }
-
-        if a.grano > 0, let ruido = CIFilter.randomGenerator().outputImage {
-            let g = CGFloat(a.grano)
-            let dx = CGFloat((cuadro * 137) % 997), dy = CGFloat((cuadro * 71) % 991)
-            let gris = CIFilter.colorMatrix()
-            gris.inputImage = ruido.transformed(by: CGAffineTransform(translationX: dx, y: dy).scaledBy(x: 1.4, y: 1.4)).cropped(to: lienzo)
-            gris.rVector = CIVector(x: 0, y: g, z: 0, w: 0)
-            gris.gVector = CIVector(x: 0, y: g, z: 0, w: 0)
-            gris.bVector = CIVector(x: 0, y: g, z: 0, w: 0)
-            gris.aVector = CIVector(x: 0, y: 0, z: 0, w: 0)
-            gris.biasVector = CIVector(x: -g / 2, y: -g / 2, z: -g / 2, w: 0)
-            if let grano = gris.outputImage {
-                let suma = CIFilter.additionCompositing()
-                suma.inputImage = grano
-                suma.backgroundImage = img
-                img = suma.outputImage ?? img
-            }
-        }
-        return img.cropped(to: lienzo)
     }
 }

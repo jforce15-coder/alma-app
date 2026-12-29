@@ -32,12 +32,17 @@ struct MusicaVuelve {
     /// Alma tomó, cambió o soltó su audio (abrió la llamada, encendió el Modo calle, cambió las opciones…).
     mutating func tomo(_ motivo: String, ahora: Date) { ultimaToma = (ahora, motivo) }
 
+    /// La persona pidió parar la música y Alma la paró en el teléfono (sin internet el Hub no se entera): no vuelve sola.
+    private var pedidaHasta = Date.distantPast
+    mutating func laPidieronParar(ahora: Date) { parada = nil; pedidaHasta = ahora.addingTimeInterval(MusicaVuelve.ventanaToma) }
+
     mutating func mirar(suena: Bool, almaOcupada: Bool, ahora: Date) -> Accion {
         let antes = sonaba
         sonaba = suena
         if suena { parada = nil; libreDesde = nil; return .nada }
         if antes {   // acaba de parar: ¿fue Alma?
             libreDesde = almaOcupada ? nil : ahora
+            if ahora <= pedidaHasta { return .nada }
             if let t = ultimaToma, ahora.timeIntervalSince(t.cuando) <= MusicaVuelve.ventanaToma {
                 parada = (ahora, t.motivo); return .paro(motivo: t.motivo)
             }

@@ -55,10 +55,11 @@ struct CreadorCamaraVista: View {
                 let g = AVAssetImageGenerator(asset: AVURLAsset(url: u))
                 g.appliesPreferredTrackTransform = true
                 g.maximumSize = CGSize(width: C.lado, height: C.lado)
+                let revelado = ReveladoCamara.plan(r, t)   // un Moment sin color encima va con el look del rollo
                 var cs: [C.Cuadro] = []
                 for s in C.segundosClave(dur) {
                     if let cg = try? await g.image(at: CMTime(seconds: t.inicio + s, preferredTimescale: 600)).image,
-                       let d = UIImage(cgImage: cg).jpegData(compressionQuality: C.calidad) { cs.append(C.Cuadro(s: s, jpeg: d)) }
+                       let d = UIImage(cgImage: revelado.map { ReveladoCamara.imagen(cg, $0) } ?? cg).jpegData(compressionQuality: C.calidad) { cs.append(C.Cuadro(s: s, jpeg: d)) }
                 }
                 if !cs.isEmpty { lista.append(C.Material(tipo: "video", nombre: C.nombreToma(nv, video: true), dur: dur, cuadros: cs)) }
             }

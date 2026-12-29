@@ -48,6 +48,25 @@ enum EncargoEsperaReglas {
     /// Callar la respuesta: hay encargo en espera, Juan no habló desde la última respuesta y es relleno.
     static func callar(_ t: String, enEspera: Bool, trasSilencio: Bool) -> Bool { enEspera && trasSilencio && esRelleno(t) }
 
+    /// Guardia 16-dic-2026 (Hub #1526, parte 4; conv_1501ma03g9tre7jbpgvfysb6pgc1): con un encargo de la secretaria todavía
+    /// en espera, Alma dijo que el resultado ya estaba en el WhatsApp de Juan. Mientras el encargo espera, una respuesta
+    /// que da por hecho el resultado («ya lo tienes», «ya quedó») no suena y la app le recuerda que todavía no está.
+    /// Frases que adelantan el resultado (ya normalizadas, como `rellenos`).
+    static let adelantos = ["ya lo tienes", "ya te llego", "ya te lo mande", "ya te lo envie", "ya esta en tu whatsapp",
+                            "ya lo tienes en tu whatsapp", "ya quedo", "ya esta listo", "ya te lo pase", "listo ya lo tienes",
+                            "ya lo recibiste"]
+    /// ¿Da por hecho el resultado? (sin límite de palabras: el adelanto suena igual en una respuesta larga)
+    static func esAdelanto(_ t: String) -> Bool {
+        let n = FiltroVoz.normalizar(t)
+        guard !n.isEmpty else { return false }
+        let conEspacios = " " + n + " "
+        return adelantos.contains { conEspacios.contains(" " + $0 + " ") }
+    }
+    /// Callar la respuesta: hay encargo en espera y Alma dice que ya quedó.
+    static func callarAdelanto(_ t: String, enEspera: Bool) -> Bool { enEspera && esAdelanto(t) }
+    /// Lo que la app le dice a Alma (contextual_update) cuando calla un adelanto.
+    static let notaAdelanto = "TODAVÍA NO ESTÁ: el encargo sigue por detrás y no ha llegado nada a Juan, aunque él diga que ya lo tiene. No digas «ya lo tienes», «ya quedó» ni «ya te llegó». Dile en una frase corta que lo estás preparando y que le llega en cuanto termine."
+
     /// Un aviso entra a la llamada solo por el encargo en espera si es un resultado (los demás siguen la regla de Juan
     /// del 25-nov-2026: solo en calle o conferencia).
     static func puedeDecirResultado(enEspera: Bool, resultado: Bool, llamadaConAlma: Bool) -> Bool { enEspera && resultado && llamadaConAlma }

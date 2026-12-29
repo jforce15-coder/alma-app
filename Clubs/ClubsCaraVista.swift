@@ -1,14 +1,19 @@
 import SwiftUI
+import UIKit
 
 /// La cara de una persona de Clubs: dibujada en el grupo de ejemplo (nunca una foto de una persona real) o, sin cara, sus
-/// iniciales en su color. La foto de perfil propia llega con los grupos de verdad (T8).
+/// iniciales en su color. Tu propia cara («soyYo») es tu foto de perfil de Clubs si pusiste una (la Hoja «Tu foto», por la
+/// Ventanilla: clubsMiFoto); la de los demás llega con los grupos de verdad (T8).
 struct ClubsCaraVista: View {
     let persona: ClubsPersona
     let tam: CGFloat
+    @Environment(\.clubsMiFoto) private var miFoto
 
     var body: some View {
         ZStack {
-            if let c = persona.cara {
+            if persona.soyYo, let f = miFoto {
+                Image(uiImage: f).resizable().scaledToFill().frame(width: tam, height: tam)
+            } else if let c = persona.cara {
                 Circle().fill(Tema.color(c.fondo))
                 Ellipse()
                     .fill(Tema.color(c.ropa))

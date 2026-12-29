@@ -1,7 +1,7 @@
-// Pruebas de «Moments te dice qué grabar» (Alma/MomentsConsejoReglas.swift; Moments v3, T6, Juan 16-dic-2026): Alma mira 2
+// Pruebas de «Moments te dice qué grabar» (Moments/MomentsConsejoReglas.swift; Moments v3, T6, Juan 16-dic-2026): Alma mira 2
 // cuadros por segundo y nunca mientras se graba; de lo visto sale una frase corta de una lista fija, que cabe en la línea de
 // la isla; una cada 6 s o más y nunca la misma seguida; la luz y el movimiento salen de una rejilla de números.
-//   swiftc Alma/MomentsConsejoReglas.swift Alma/AlmaEnIslaReglas.swift Pruebas/MomentsConsejo/main.swift -o /tmp/momentsconsejo && /tmp/momentsconsejo
+//   swiftc Moments/MomentsConsejoReglas.swift Alma/AlmaEnIslaReglas.swift Pruebas/MomentsConsejo/main.swift -o /tmp/momentsconsejo && /tmp/momentsconsejo
 // Las corre el robot en cada PR (testflight.yml, «Probar Moments te dice qué grabar»).
 import CoreGraphics
 import Foundation

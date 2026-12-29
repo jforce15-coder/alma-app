@@ -326,7 +326,9 @@ final class GuiaCamino: NSObject, ObservableObject, CLLocationManagerDelegate, A
         if aviso == "Recalculando…" && !recalculando { aviso = "" }
         decirPendiente()
         switch ev {
-        case .decir(let i, let t)?: ultimoAvance = Date(); avisarLlamada(t, llego: false); decir(t); prepararVoz(i + 1)
+        case .decir(let i, let t)?:
+            ultimoAvance = Date(); avisarLlamada(t, llego: false); decir(t); prepararVoz(i + 1)
+            AlmaExpandida.giro(giro, faltan: faltan, que: proximo)   // con Alma expandida, el giro que dice también se ve
         case .llegaste?: avisarLlamada("", llego: true); decir("Llegaste a " + destino + "."); terminar(llegando: true)
         case .recalcular?: ultimoAvance = Date(); recalcular(desde: l)
         case nil: break

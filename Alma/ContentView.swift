@@ -27,6 +27,7 @@ struct ContentView: View {
     @State private var tarjetasClub = false
     /// Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift).
     @State private var vocesLocales = false
+    @State private var vozID = false
     /// Ajustes → Música → «Spotify en la app» (SpotifyVista.swift).
     @State private var spotify = false
     /// Modo Alice (ModoAliceVista.swift, Hub #988): la traducción en vivo al oído, a pantalla completa.
@@ -56,6 +57,17 @@ struct ContentView: View {
     @ObservedObject private var pregunta = PreguntaLos4.shared   // la Pregunta de Los 4 (PreguntaLos4Vista.swift)
     /// La roca de Alma del navegador: la misma de las web apps, en una capa encima de la página.
     @StateObject private var roca = RocaNavegador()
+    @ObservedObject private var isla = NavegadorIsla.shared
+    @ObservedObject private var video = VideoCompleto.shared   // un video a pantalla completa (VideoCompletoReglas)
+    @Environment(\.accessibilityVoiceOverEnabled) private var conVoiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var conInterruptores
+    @ObservedObject private var pasos = PasosPedido.shared   // los Pasos del pedido, a la derecha (PasosPedido.swift)
+    /// El ancho a la vista: al girar o cambiar la ventana del iPad, la isla y la barra del navegador se miden otra vez.
+    @State private var anchoVisto: CGFloat = 0
+    /// Y lo que mide la zona de la hora: cambia al esconderla con un video y al traerla de vuelta.
+    @State private var horaVista: CGFloat = 0
+    /// Lo que mide la barra de abajo del navegador: su lugar debajo de la página.
+    @State private var altoAbajo = CGFloat(NavegadorIslaReglas.alto(renglon: false))
     @State private var llamadaOculta = false
     /// El modo conferencia está encendido (Conferencia.emitir): en el navegador, Alma escucha desde la isla.
     @State private var conferencia = Conferencia.shared.activa
@@ -64,6 +76,8 @@ struct ContentView: View {
     /// «Mostrar en el chat»: lo que Alma puso en pantalla en la llamada (mostrar_en_chat). Con esto el chat se abrió desde la
     /// voz: la llamada sigue mientras lo ves y, al cerrarlo, cuelga y la app vuelve al inicio.
     @State private var chatDeVoz: VozNativa.Mostrado?
+    /// El chat se abrió lanzando a Alma hacia abajo: al cerrarlo se vuelve a la llamada, que nunca se cortó.
+    @State private var volverALlamada = false
     /// La conversación del modo anillo sigue en pantalla al abrir la app (y se puede terminar aquí).
     private var llamada: Binding<Bool> {
         // En el inicio la conversación vive en la roca de la página (sa-nav), no en esta pantalla.
@@ -74,7 +88,7 @@ struct ContentView: View {
     /// Las pantallas de ContentView que tapan el inicio (Hub Decisión 142, IslaTapada): hojas y pantallas completas. Una nueva
     /// se agrega aquí; las de otro archivo se anotan en PantallasEncima (Progreso, el Xbox).
     private var pantallasPropias: [Bool] {
-        [almaAbierta, salud, diagAnillo, estabilizador, wearables, mapaCamino, tarjetasClub, vocesLocales, spotify, alice, listaAlice,
+        [almaAbierta, salud, diagAnillo, estabilizador, wearables, mapaCamino, tarjetasClub, vocesLocales, vozID, spotify, alice, listaAlice,
          ajustesAlice, creator, sesiones, camara, clubs, sala, ordenar, llamada.wrappedValue, nav.verPestanas]
     }
 
@@ -87,16 +101,20 @@ struct ContentView: View {
 
     /// Alto de la zona de la hora (barra de estado) de la ventana: ahí vive la franja de deslizar del inicio.
     private var arribaVentana: CGFloat {
-        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.top ?? 0
+        _ = horaVista
+        return UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.top ?? 0
     }
 
     // (dividido en partes: todo junto era demasiado para el compilador)
+    // Cada parte devuelve AnyView, no «some View» (24-dic-2026): con «some View» el tipo de una parte lleva adentro el de todas
+    // las de abajo, y armarlo al abrir pasaba de 1 MB, la pila del hilo principal del iPhone: Alma se cerraba al abrir. En el
+    // simulador no se ve, su pila es de 8 MB. Lo cuida «Abre la app» (.github/workflows/abre-la-app.yml).
     var body: some View {
         conHojas
             // Los 4 en la isla (Hub Decisión 058): en el iPhone, mientras la isla crece con un aviso, la hora de iOS se esconde.
             // Alma en la isla (Hub Decisión 059): en el iPhone, acompañando una página, la línea llega a la hora y se esconde.
             .statusBarHidden(FranjaReglas.ocultaHora(pedida: horaIsla, enInicio: nav.enInicio, esIpad: UIDevice.current.userInterfaceIdiom == .pad)
-                             || AlmaEnIslaReglas.ocultaHora(islaModo, islaAparato) || horaOrdenar)   // Ordenar: Los 4 adentro (escondeHora)
+                             || AlmaEnIslaReglas.ocultaHora(islaModo, islaAparato) || sinArriba || horaOrdenar)   // Ordenar: Los 4 adentro (escondeHora)
             .onReceive(NotificationCenter.default.publisher(for: .islaHora)) { n in horaIsla = !((n.object as? Bool) ?? true) }
             // Una pantalla de la app encima del inicio apaga la isla de la página (Hub Decisión 142; Puente.swift, IslaTapada)
             .modifier(IslaTapada(web: nav.webDelInicio, enInicio: nav.enInicio, propias: pantallasPropias))
@@ -122,7 +140,11 @@ struct ContentView: View {
             .animation(.easeInOut(duration: 0.3), value: voz.volumenBajo)
             .fullScreenCover(isPresented: $salud) { SaludVista() }
             .background { Color.clear.fullScreenCover(isPresented: llamada) { LlamadaVista(voz: voz) { llamadaOculta = true } } }
-            .onChange(of: voz.estado) { _, e in if e == .apagada || e == .lista { llamadaOculta = false } }
+            .onChange(of: voz.estado) { _, e in
+                let viva = e == .hablando || e == .conectando
+                if !viva { llamadaOculta = false }
+                AlmaExpandida.shared.llamada(viva: viva)
+            }
             .onReceive(NotificationCenter.default.publisher(for: .abrirSalud)) { _ in Portal.shared.pasar(tono: .claro) { salud = true } }
             // Manos de Alma (navegador): Alma lee o actúa en la página; la pantalla de la llamada se baja para que la veas.
             .onReceive(NotificationCenter.default.publisher(for: .manosAlma)) { _ in llamadaOculta = true }
@@ -132,6 +154,8 @@ struct ContentView: View {
                 llamadaOculta = true
                 nav.cargarEnAlma(u)
             }
+            // Alma lanzada hacia abajo en la llamada (AlmaExpandida.swift; Hub Decisión 227): el chat escrito, y la llamada sigue.
+            .onReceive(NotificationCenter.default.publisher(for: AlmaExpandida.escribir)) { _ in escribirEnLlamada() }
             // Alma cerrada por la Llave del anillo (LlaveAnillo.swift): una ventana encima de todo, oculta si la llave está apagada.
             .onAppear { Portal.shared.instalar(); LlaveAnillo.shared.instalar() }
             .sheet(isPresented: $almaAbierta, onDismiss: chatCerrado) { chatConLlamada }
@@ -141,7 +165,7 @@ struct ContentView: View {
     /// Juan, 2-dic-2026: «en llamada y entramos al chat deberíamos de poder silenciar la voz y continuar solo con texto, o
     /// viceversa»). Dónde va el botón es provisional: arriba a la derecha del chat, hasta que Juan elija mirando.
     private var chatConLlamada: some View {
-        PanelAlma(titulo: chatDeVoz == nil ? nav.titulo : "", desde: chatDeVoz == nil ? nav.direccion : "", captura: captura, mostrar: chatDeVoz)
+        PanelAlma(titulo: chatDeVoz == nil ? nav.dondeVe.titulo : "", desde: chatDeVoz == nil ? nav.dondeVe.direccion : "", captura: captura, mostrar: chatDeVoz)
             .overlay(alignment: .topTrailing) { botonSoloTexto }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
@@ -164,8 +188,9 @@ struct ContentView: View {
 
     /// Las hojas que suben sobre la pantalla (anillo, Wearables, Guía de camino, tarjetas de clubes), aparte del body
     /// para que el compilador no se tarde de más.
-    private var conHojas: some View {
-        conDiagnostico
+    private var conHojas: AnyView {
+        AnyView(
+        conVozID
             // Wearables (el anillo, los lentes y los audífonos): desde Ajustes o cuando Alma la abre (anillo_estado con mostrar);
             // a pantalla completa en iPhone y iPad (nada de hojas chicas); la llamada se baja.
             .background { Color.clear.fullScreenCover(isPresented: $wearables) { WearablesVista(inicial: wearableInicial) } }
@@ -188,10 +213,21 @@ struct ContentView: View {
             // Sesiones de los 4 (SesionesVista.swift): Los 4 en burbujas sobre el inicio, que queda detrás velado (Lo que pienso).
             .background { Color.clear.fullScreenCover(isPresented: $sesiones) { SesionesVista(inicioDetras: nav.enInicio) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirSesiones)) { n in abrirLos4(n) }
+        )
+    }
+
+    /// Voice ID (VozID.swift, Hub #2011): aparte, para que el compilador no se tarde de más con conHojas.
+    private var conVozID: AnyView {
+        AnyView(
+        conDiagnostico
+            .background { Color.clear.sheet(isPresented: $vozID) { VozIDVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirVozID)) { _ in vozID = true }
+        )
     }
 
     /// Diagnóstico: el del anillo y el Explorador del estabilizador (Estabilizador.swift); aparte para que el compilador no se tarde de más.
-    private var conDiagnostico: some View {
+    private var conDiagnostico: AnyView {
+        AnyView(
         conProgreso
             .background { Color.clear.sheet(isPresented: $diagAnillo) { DiagnosticoAnilloVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirDiagnosticoAnillo)) { _ in diagAnillo = true }
@@ -217,6 +253,7 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirOrdenar)) { n in
                 ordenarArranque = n.userInfo?["arranque"] as? CarpetaReglas.Arranque; llamadaOculta = true; ordenar = true
             }
+        )
     }
 
     /// Abre la Cámara. Con el botón del menú de dónde salir (el Morph: Moments v3, T8; Puente.swift), sin la subida de
@@ -252,12 +289,15 @@ struct ContentView: View {
 
     /// Progreso de cada pedido (ProgresoVista.swift): alma://progreso o el toque en un fijado de la isla; la llamada se baja.
     /// Aparte y no en conDiagnostico, que ya llega al tope del compilador.
-    private var conProgreso: some View {
+    private var conProgreso: AnyView {
+        AnyView(
         conAlice.modifier(ProgresoHoja(llamadaOculta: $llamadaOculta))
+        )
     }
 
     /// Modo Alice (ModoAliceVista.swift, Hub #988): a pantalla completa; aparte para que el compilador no se tarde de más.
-    private var conAlice: some View {
+    private var conAlice: AnyView {
+        AnyView(
         conAliceEnLinea
             .background { Color.clear.fullScreenCover(isPresented: $alice) { ModoAliceVista() } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirAlice)) { _ in llamadaOculta = true; listaAlice = false; ajustesAlice = false; alice = true }
@@ -267,10 +307,12 @@ struct ContentView: View {
             // Ajustes → Música → «Spotify en la app» (SpotifyVista.swift)
             .background { Color.clear.sheet(isPresented: $spotify) { SpotifyVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirSpotify)) { _ in spotify = true }
+        )
     }
 
     /// Modo Alice en línea (AliceEnLinea.swift): el inicio del Hub se vuelve Modo Alice; aparte para que el compilador no se tarde de más.
-    private var conAliceEnLinea: some View {
+    private var conAliceEnLinea: AnyView {
+        AnyView(
         conRoca
             // En línea (el inicio se vuelve Modo Alice): los traductores de Apple aquí, salvo con la pantalla nativa abierta (monta los suyos).
             .background { TraductoresAlice(oculto: alice) }
@@ -283,10 +325,12 @@ struct ContentView: View {
                     .presentationDetents([.medium, .large]).presentationDragIndicator(.visible).presentationCornerRadius(28)
             } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirAjustesAlice)) { _ in guard !alice else { return }; listaAlice = false; ajustesAlice = true }
+        )
     }
 
     /// La roca del navegador: se aparta de los cuadros de texto, brilla mientras escucha y cuenta los toques.
-    private var conRoca: some View {
+    private var conRoca: AnyView {
+        AnyView(
         conIsla
             .overlay { karaokeMinimizado }   // la llamada con su pantalla abajo: el karaoke sigue junto a la roca
             .onChange(of: nav.enInicio) { _, en in nav.mostrarBarra(); if !en { nav.barraPedida = false; macro.pedirMejoras() } }   // al abrir el navegador: las directas a prueba (mejora continua T5)   // cada pantalla empieza con la barra a la vista
@@ -315,6 +359,7 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirChatOrbita)) { _ in abrirChatOrbita() }
             // Dentro de la app, los mensajes de Alma llegan solo por la isla (Hub Decisión 099): el inicio los vuelve a pedir.
             .onReceive(NotificationCenter.default.publisher(for: .mensajeALaIsla)) { _ in if nav.esDominioSpacio { nav.web.evaluateJavaScript(AjustesNotif.jsALaIsla) } }
+        )
     }
 
     private var textoActivo: Bool { nav.campo != nil || nav.escribiendo }
@@ -322,7 +367,8 @@ struct ContentView: View {
     /// Alma en la isla (Hub Decisión 059 (docs/decisiones/059-alma-vive-en-la-isla.md)): fuera del inicio, leyendo una página
     /// (acompaña) o con la llamada minimizada o la conferencia (escucha), Alma vive arriba, en la isla, y la roca de la capa
     /// (o la de la página del Hub) se esconde: una sola Alma. Aparte para que el compilador no se tarde de más.
-    private var conIsla: some View {
+    private var conIsla: AnyView {
+        AnyView(
         pantalla
             .onReceive(NotificationCenter.default.publisher(for: .conferenciaCambio)) { n in conferencia = (n.object as? Bool) ?? false }
             .onChange(of: islaModo) { _, m in roca.web.isHidden = nav.esSpacio || m != nil; islaEnPagina(m) }
@@ -332,6 +378,7 @@ struct ContentView: View {
                 islaEnPagina(islaModo)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { islaEnPagina(islaModo) }
             }
+        )
     }
 
     /// Dónde vive la isla: la de verdad (iPhone con Dynamic Island) o la simulada (Hub Decisión 069: iPad, iPhone con muesca,
@@ -341,13 +388,20 @@ struct ContentView: View {
         return AlmaEnIslaReglas.isla(ancho: v.bounds.width, alto: v.bounds.height, arriba: v.safeAreaInsets.top, pantalla: v.screen.bounds.size)
     }
     /// La Isla simulada libre fuera del inicio: la página baja lo que ella ocupa arriba (AlmaEnIslaReglas.banda), nunca la tapa.
-    private var bandaIsla: CGFloat { barritaNativa ? AlmaEnIslaReglas.banda(islaAparato) : 0 }
+    private var bandaIsla: CGFloat {
+        if navega { return AlmaEnIslaReglas.bandaNavega(AlmaEnIslaReglas.siempre(islaAparato, ancho: ventana.width, arriba: arribaVentana)) }
+        return barritaNativa ? AlmaEnIslaReglas.banda(islaAparato, islaModo) : 0
+    }
     /// Fuera del inicio y de las páginas que pintan su propia isla (la Sala, Pagar), la Isla simulada la pone la app.
     /// Tocar Los 4 (Juan, 17-dic-2026): quietos → una pestaña nueva con la Pregunta de Los 4; si no, sus pestañas.
     /// Sin «toque» (un botón «Sesiones» explícito o la isla de iOS), siempre sus pestañas.
     private func abrirLos4(_ n: Notification) {
         llamadaOculta = true
         let toque = (n.userInfo?["toque"] as? Bool) == true
+        // El ejemplo del banner va siempre a la Pregunta, también si Los 4 trabajan: se tocó para ver ese ejemplo escrito.
+        if toque, let e = n.userInfo?["ejemplo"] as? String { nav.nuevaPestana(); pregunta.abrir(ejemplo: e); return }
+        // Le toca entrar en una página: el toque la abre grande, sin pasar por las pestañas (EntrarReglas).
+        if toque, let a = TeToca.shared.aviso, a.abreGrande, let rol = SesionesReglas.Rol(rawValue: a.rol) { TeToca.shared.abrir(rol); return }
         if toque && Los4ToqueReglas.destino(SesionesAgentes.shared.vista, teToca: TeToca.shared.aviso != nil) == .pregunta {
             nav.nuevaPestana(); pregunta.abrir()
         } else { sesiones = true }
@@ -357,10 +411,11 @@ struct ContentView: View {
 
     /// De qué tamaño vive Alma en la isla ahora (nil: no vive ahí).
     private var islaModo: AlmaEnIslaReglas.Modo? {
+        if navega { return .navega }
         guard islaAparato != nil else { return nil }
         let enLlamada = voz.estado == .hablando || voz.estado == .conectando
         return AlmaEnIslaReglas.modo(enInicio: nav.enInicio, propia: nav.esSpacio, conferencia: conferencia, llamada: enLlamada,
-                                     pantallaLlamada: llamada.wrappedValue, chat: AlmaEnIslaReglas.paginaChat(nav.direccion))
+                                     pantallaLlamada: llamada.wrappedValue, chat: AlmaEnIslaReglas.paginaChat(nav.direccion), navega: navega, conLinea: AlmaEnIslaReglas.conLinea(islaAparato))
     }
 
     /// La página del Hub esconde su botón roca mientras Alma vive en la isla de la app (SANav.enIsla).
@@ -436,12 +491,21 @@ struct ContentView: View {
 
     /// Alma puso algo en pantalla (mostrar_en_chat): el chat se abre con eso y la llamada sigue. Si la pantalla de la llamada
     /// está encima, primero se baja (no se pueden mostrar las dos). Con el chat ya abierto, la página recibe lo nuevo.
-    private func ponerEnChat(_ m: VozNativa.Mostrado) {
+    /// Con Alma llena en la llamada el chat no la tapa si nadie lo pidió: su título va al Cuadrito y se abre con Ver.
+    private func ponerEnChat(_ m: VozNativa.Mostrado, pedido: Bool = false) {
+        if !pedido, !almaAbierta, AlmaExpandida.shared.llega(m.titulo, pidio: voz.pideVer != .no, enInicio: nav.enInicio && nav.esSpacio, ver: { ponerEnChat(m, pedido: true) }) { return }
         chatDeVoz = m
         guard !almaAbierta else { return }
         let tapada = llamada.wrappedValue
         llamadaOculta = true; captura = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + (tapada ? 0.5 : 0.05)) { almaAbierta = true }
+    }
+
+    /// El chat escrito durante la llamada. No es «chatDeVoz»: al cerrarlo la llamada no cuelga, vuelve a su pantalla.
+    private func escribirEnLlamada() {
+        guard !almaAbierta else { return }
+        llamadaOculta = true; captura = nil; volverALlamada = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { almaAbierta = true }
     }
 
     /// Tocaron una notificación (Juan, 27-nov-2026: «directamente a la conversación o al ítem que se está notificando para
@@ -456,6 +520,7 @@ struct ContentView: View {
 
     /// Se cerró el chat. Si lo abrió la voz, la llamada cuelga y la app queda en el inicio (escuchando como siempre).
     private func chatCerrado() {
+        if volverALlamada { volverALlamada = false; llamadaOculta = false; return }
         guard chatDeVoz != nil else { return }
         chatDeVoz = nil
         voz.colgar()
@@ -480,11 +545,133 @@ struct ContentView: View {
     }
 
     /// La barra de dirección está a la vista (flota abajo, encima de la página).
-    private var barraVisible: Bool { !limpio && !nav.barraOculta }
+    private var barraVisible: Bool { !limpio && !navega && !nav.barraOculta }
+    /// El navegador con Alma en la isla (NavegadorIsla): nada flota encima de la página.
+    private var navega: Bool { PantallaPropiaReglas.navega(direccion: nav.direccion, enInicio: nav.enInicio) }
+    /// Los controles de abajo; con el teclado de la página o de la isla abierto no estorban. Con el de su propio cuadro, suben
+    /// encima de él y la página se queda como estaba, detrás.
+    private var conAbajo: Bool { navega && (isla.abajo || !textoActivo) }
+    /// Alma ya está en otra cosa: la isla no dice su frase.
+    private var ocupado: Bool {
+        enOtraCosa || nav.encogida || nav.verPestanas || NavegadorVoz.shared.fase != .quieta || SesionesAgentes.shared.prestamo != nil
+    }
+    private var enOtraCosa: Bool {
+        nav.privada != nil || textoActivo || macro.aLaVista || pregunta.abierta || !tarjeta.datos.isEmpty || islaEscucha || mejora.estado != .apagada
+    }
+    /// La pantalla está libre para un video; lo de la página lo sabe VideoCompleto.permiso.
+    private var videoCabe: Bool {
+        navega && !enOtraCosa && !isla.abierta && !isla.abajo && anchoPasos == 0 && nav.tocaTuya == nil && !pantallasPropias.contains(true)
+    }
+    /// Corre un video y las barras se quitan: la página ocupa toda la pantalla. Cada barra vuelve con su orilla. Con VoiceOver o los
+    /// controles por botón se quedan: ahí no hay cómo tocar una orilla.
+    private var aTodaPantalla: Bool { video.corre && video.permiso(videoCabe) && !conVoiceOver && !conInterruptores }
+    private var sinArriba: Bool { aTodaPantalla && !video.arriba }
+    private var pantallaDelVideo: PantallaDelVideo {
+        PantallaDelVideo(activo: aTodaPantalla, lugar: videoCabe, sitio: nav.sitio, quieto: sinMovimiento,
+                         seguraArriba: arribaVentana, seguraAbajo: abajoVentana, barraArriba: arribaVentana + arribaPagina, barraAbajo: abajoVentana + altoAbajo)
+    }
+    private var barraDeArriba: BarraDelVideo { BarraDelVideo(escondida: sinArriba, borde: .arriba, alto: arribaVentana + arribaPagina + 60, quieto: sinMovimiento) }
+    private var islaEscucha: Bool { conferencia || voz.estado == .hablando || voz.estado == .conectando }
+    /// Lo que la página le deja a la línea de los Pasos del pedido; sin pedido en esta pestaña, nada.
+    private var anchoPasos: CGFloat {
+        guard navega, pasos.en(nav.web) else { return 0 }
+        return CGFloat(PasosPedidoReglas.ancho(pasos.estilo, pantalla: Double(ventana.width), alto: Double(ventana.height)))
+    }
+    /// A la derecha y en su propio espacio: la página le cede el ancho.
+    @ViewBuilder private var capaPasos: some View {
+        if anchoPasos > 0 {
+            HStack(spacing: 0) {
+                ZStack { PasoAbierto().transition(.opacity) }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                LineaPasos(ancho: anchoPasos)
+            }
+            .padding(.top, arribaPagina)
+            .animation(sinMovimiento ? nil : .easeOut(duration: 0.2), value: pasos.abierto)
+            .transition(sinMovimiento ? .opacity : .move(edge: .trailing))
+        }
+    }
+    /// Lo que va arriba de la página: la isla que no cabe junto a la hora y las pestañas del iPad.
+    private var arribaPagina: CGFloat { bandaIsla + (filaPestanas ? 46 : 0) }
+
+    /// Tocar la isla del navegador abre el campo; dejarla apretada, lo de los tres toques de la roca (con un cuadro de texto
+    /// de la página activo, lo de dos: Alma escribe en él).
+    private func tocaronIsla(_ n: Int) {
+        if n == 1 { withAnimation(sinMovimiento ? nil : .easeOut(duration: 0.18)) { isla.abrir(nav) } }
+        else { isla.calla(); tocaron(nav.campo.map { !$0.clave } == true ? 2 : 3) }
+    }
+
+    private var capaIsla: some View {
+        ZStack { islaDelNavegador }
+            .onChange(of: nav.cargando) { _, c in if c { isla.calla(); Los4Senalan.shared.calla() } else { isla.llego(nav) { ocupado }; Los4Senalan.shared.llego(nav) } }
+            .onChange(of: ocupado) { _, o in if o { isla.calla() } }
+            .onChange(of: presenciaLos4, initial: true) { _, p in Los4Senalan.shared.cambia(p, nav) }
+            .onChange(of: nav.actual) { _, _ in isla.calla(); isla.cerrar(); Los4Senalan.shared.calla() }
+            // Una pestaña nueva pide escribir: el campo de la isla (en el inicio, la barra de siempre).
+            .onChange(of: nav.pedirBusqueda) { _, b in if b { DispatchQueue.main.async { nav.pedirBusqueda = false; isla.abrir(nav, vacia: true) } } }
+            .onAppear {   // desde el inicio: solo si la pestaña es nueva (una búsqueda ya hecha en la barra no lo abre)
+                guard nav.pedirBusqueda else { return }
+                DispatchQueue.main.async { nav.pedirBusqueda = false; if nav.recien { isla.abrir(nav, vacia: true) } }
+            }
+            .onDisappear { isla.cerrar(); isla.calla(); Los4Senalan.shared.cambia(.nadie, nav) }
+    }
+    /// Lo que dice la isla del navegador ahora (vacío: nada): con texto, la fila de Los 4 se esconde (Decisión 142 del Hub).
+    private var fraseIsla: String { mejora.estado == .apagada ? isla.frase : mejora.textoAviso }
+    /// Quién de Los 4 puede salir a señalar: los 4 en su fila, solo el Revisor (con «Te toca a ti») o nadie.
+    private var presenciaLos4: Los4SenalanReglas.Presencia {
+        Los4SenalanReglas.presencia(navega: navega, enInicio: nav.enInicio, propia: nav.pantallaPropia || nav.esSpacio,
+                                    frase: !fraseIsla.isEmpty, panel: isla.abierta || isla.abajo, video: aTodaPantalla,
+                                    pasos: anchoPasos > 0, pregunta: pregunta.abierta, privada: nav.privada?.rawValue)
+    }
+
+    @ViewBuilder private var islaDelNavegador: some View {
+        let v = ventana, enLlamada = voz.estado == .hablando || voz.estado == .conectando
+        let volver: (() -> Void)? = enLlamada ? { llamadaOculta = false } : nil
+        let ap = AlmaEnIslaReglas.siempre(islaAparato, ancho: v.width, arriba: arribaVentana)
+        if AlmaEnIslaReglas.puertaArriba(ap) {   // un toque que iOS entrega como «subir al inicio», con la página ya arriba
+            PuertaDeArriba(pagina: nav.web.scrollView, enTope: nav.enTope) {
+                if AlmaEnIslaReglas.abreArriba(enTope: nav.enTope, hace: Date().timeIntervalSince(nav.topeDesde), ocupado: isla.abierta || isla.abajo || textoActivo || nav.verPestanas) { tocaronIsla(1) }
+            }
+            .frame(height: ap.arriba)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .ignoresSafeArea()
+        }
+        if !(isla.abierta && AlmaEnIslaReglas.enTira(ap)) {   // la tira queda debajo del panel
+            AlmaEnIslaVista(modo: .navega, ap: ap, titulo: nav.sitio,
+                            navegando: .init(frase: fraseIsla, segura: nav.segura, escucha: islaEscucha)) { n in tocaronIsla(n) }
+        }
+        if isla.abierta || isla.abajo {
+            Color(red: 30 / 255, green: 28 / 255, blue: 28 / 255).opacity(0.28).ignoresSafeArea()
+                .onTapGesture { cerrarIsla() }
+                .accessibilityHidden(true)
+                .transition(.opacity)
+        }
+        if isla.abierta {
+            PanelIslaNavegador(ancho: CGFloat(NavegadorIslaReglas.anchoPanel(ancho: Double(v.width), alto: Double(v.height))),
+                               deLado: NavegadorIslaReglas.deLado(ancho: Double(v.width), alto: Double(v.height)),
+                               volverALaLlamada: volver,
+                               salir: { cerrarNavegador() }, alTrabajar: { sesiones = true }) {
+                BotonMacro(recetas: macro.recetas, alElegir: { cerrarIsla() }, ensenar: { macro.ensenar(); capturar() }, recorrer: { macro.recorrerTarjetas(filtro: $0) },
+                           repetir: { macro.repetir($0) }, olvidar: { macro.olvidar($0) },
+                           originales: macro.originales, probar: { macro.probarDirecta($0) }, deshacer: { macro.deshacer($0) })
+                    .disabled(nav.privada != nil || macro.aLaVista)
+            }
+            .padding(.top, 4).padding(.bottom, 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .transition(sinMovimiento ? .opacity : .opacity.combined(with: .scale(scale: 0.92, anchor: .top)))
+        }
+    }
+    private func cerrarIsla() { withAnimation(sinMovimiento ? nil : .easeOut(duration: 0.18)) { isla.cerrar() } }
+    private var ventana: CGSize {
+        _ = anchoVisto
+        return UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds.size ?? UIScreen.main.bounds.size
+    }
+    private var abajoVentana: CGFloat {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.bottom ?? 0
+    }
+
     /// iPad: la fila de pestañas arriba (como Safari de iPad), fuera de las pantallas propias de Spacio AM.
     private var filaPestanas: Bool { UIDevice.current.userInterfaceIdiom == .pad && !limpio && !nav.pantallaPropia }
     /// Con la barra escondida: la pestañita abajo al centro (no con el teclado arriba).
-    private var conPestanita: Bool { !limpio && nav.barraOculta && !textoActivo }
+    private var conPestanita: Bool { !limpio && !navega && nav.barraOculta && !textoActivo }
     /// Si la roca está abajo al centro en una página de Spacio AM (la de la página no se puede subir), la pestañita se corre.
     private var pestanitaCorrida: Bool { nav.esSpacio && nav.posAlma == "bc" }
     /// La roca arriba a la izquierda: el ✕ se corre a su derecha para no taparla.
@@ -499,8 +686,12 @@ struct ContentView: View {
     private func puntoRoca() -> CGPoint? {
         let v = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
         let arriba = v?.safeAreaInsets.top ?? 0, tam = v?.bounds.size ?? .zero
+        if navega {
+            let ap = AlmaEnIslaReglas.siempre(islaAparato, ancho: tam.width, arriba: arriba)
+            return AlmaEnIslaReglas.rocaNavega(AlmaEnIslaReglas.formaNavega(ap, frase: false), ap).centro
+        }
         if let ap = islaAparato, let m = islaModo {   // Alma en la isla: ahí está la roca
-            return AlmaEnIslaReglas.rocaEn(AlmaEnIslaReglas.forma(m, ap, texto: 0), ap).centro
+            return AlmaEnIslaReglas.rocaEn(AlmaEnIslaReglas.forma(m, ap, texto: 0), ap, m).centro
         }
         if !nav.esSpacio, roca.zona.width > 0 { return CGPoint(x: roca.zona.midX, y: roca.zona.midY + arriba) }
         if nav.enInicio, let r = Portal.rocaInicio(tam) { return CGPoint(x: r.x, y: r.y) }
@@ -515,25 +706,38 @@ struct ContentView: View {
         return puntoRoca().map { ArranqueReglas.Roca(x: Double($0.x), y: Double($0.y), d: 0) }
     }
 
-    private var pantalla: some View {
-        // La barra de dirección va abajo (al alcance del pulgar), flotando encima de la página (Juan, 7-dic-2026: «mueve todo
-        // el contenido hacia arriba. Debe subir desde abajo»). La página ya no se encoge ni se corre: ni al salir la barra ni
-        // con su teclado. En el inicio de Alma sí se acomoda con el teclado, porque ahí la roca baja a hacerle lugar.
-        VStack(spacing: 0) {
+    /// Lo que va encima de la página, en capas (la primera es la página). Aparte de pantalla por la pila del iPhone (ver body).
+    private var capas: AnyView {
+        AnyView(
             ZStack {
                 // Deslizar la barra cambia de pestaña: la página sigue al dedo y la vecina entra por el lado (PestanasVista.swift).
                 DeslizaPestanas {
-                    WebVista(web: nav.web)
-                        .padding(.top, bandaIsla + (filaPestanas ? 46 : 0))
+                    WebVista(web: nav.web, cede: anchoPasos)
+                        .padding(.top, aTodaPantalla ? 0 : arribaPagina)
                         // la página llega hasta abajo (la barra va encima) y, si lo declara, hasta los costados en horizontal
-                        .ignoresSafeArea(.container, edges: hastaArriba ? .all : (nav.bordeCompleto ? Edge.Set([.bottom, .horizontal]) : .bottom))
+                        .ignoresSafeArea(.container, edges: hastaArriba || aTodaPantalla ? .all : (nav.bordeCompleto ? Edge.Set([.bottom, .horizontal]) : .bottom))
                         .ignoresSafeArea(.keyboard, edges: nav.escribiendo && !nav.enInicio ? .bottom : [])
                 }
-                // iPad: la fila de pestañas arriba, como Safari de iPad (entre el ✕ y el botón Macro).
+                capaPasos
+                // Los 4 te ayudan (Los4SenalanReglas): juntos debajo de la isla; el que sabe sale a señalar lo importante.
+                if presenciaLos4 != .nadie {
+                    Los4SenalanCapa(ap: AlmaEnIslaReglas.siempre(islaAparato, ancho: ventana.width, arriba: arribaVentana),
+                                    abajo: altoAbajo + abajoVentana, solo: presenciaLos4 != .fila) { Los4Senalan.shared.pedir(nav) }
+                        .transition(.opacity)
+                }
+                // Sobre un video, las barras de arriba llevan su fondo: la hora y las pestañas se leen.
+                if aTodaPantalla {
+                    Color.almaFondo.frame(height: max(1, arribaPagina))
+                        .background(Color.almaFondo.ignoresSafeArea(edges: [.top, .horizontal]))
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .modifier(barraDeArriba)
+                }
+                // iPad: la fila de pestañas arriba, como Safari de iPad, en su propio lugar.
                 if filaPestanas {
                     FilaPestanas()
-                        .padding(.leading, 58).padding(.trailing, nav.esSpacio ? 12 : 128).padding(.top, bandaIsla + 4)
+                        .padding(.horizontal, 12).padding(.top, bandaIsla + 4)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .modifier(barraDeArriba)
                         .transition(.opacity)
                 }
                 if limpio {
@@ -552,16 +756,16 @@ struct ContentView: View {
                     .padding(.bottom, conPestanita ? 40 : (barraVisible ? 76 : 0))   // la roca de abajo queda encima de la pestañita y de la barra, nunca sobre ellas
                     .opacity(nav.esSpacio || islaModo != nil ? 0 : 1)
                     .allowsHitTesting(!nav.esSpacio && islaModo == nil)
-                // La Pregunta de Los 4 (Los4ToqueReglas): encima de la página nueva y debajo de «Navega con la voz», que sigue a la vista.
+                // La Pregunta de Los 4 (Los4ToqueReglas): encima de la página nueva; la isla y la barra de abajo siguen a la vista.
                 if pregunta.abierta && !nav.enInicio {
                     PreguntaLos4Vista { sesiones = true }
+                        .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: bandaIsla) }
                         .zIndex(1)
                 }
-                // «Navega con la voz» en el lugar del obturador de la Cámara (NavegadorVoz.swift; Hub Decisión 084).
-                BotonNavegaVoz()
-                    .zIndex(2)
                 // Alma en la isla (Hub Decisión 059): arriba, encima de la franja; tocarla es tocar la roca.
-                if let ap = islaAparato, let m = islaModo {
+                if navega {
+                    capaIsla.modifier(barraDeArriba).zIndex(3)
+                } else if let ap = islaAparato, let m = islaModo {
                     AlmaEnIslaVista(modo: m, ap: ap, titulo: nav.titulo) { n in tocaron(n) }
                         .transition(sinMovimiento ? .opacity : .opacity.combined(with: .scale(scale: 0.86, anchor: .top)))
                 } else if let ap = islaAparato, ap.simulada, barritaNativa {
@@ -569,44 +773,36 @@ struct ContentView: View {
                     IslaSimuladaVista(ap: ap)
                         .transition(sinMovimiento ? .opacity : .opacity.combined(with: .scale(scale: 0.6, anchor: .top)))
                 }
-                if !nav.esSpacio && mejora.estado != .apagada {
+                if !nav.esSpacio && !navega && mejora.estado != .apagada {
                     AvisoMejora(zona: roca.zona, texto: mejora.textoAviso)
                 }
                 // El ✕ también es cromo: no en las páginas de Spacio AM que traen su roca (PantallaPropiaReglas.conCerrar).
                 if PantallaPropiaReglas.conCerrar(enInicio: nav.enInicio, propia: nav.pantallaPropia, sinRoca: nav.webSinRoca) {
-                    BotonCerrar { cerrarNavegador() }
+                    BotonInicio(flota: true) { cerrarNavegador() }
                         .padding(.leading, cerrarCorrido ? 76 : 6).padding(.top, 4)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .transition(.opacity)
                 }
-                // El botón Macro (Juan, 7-dic-2026): con la lista abierta, lo toca y le enseña a Alma el recorrido haciéndolo una vez.
-                // A su lado, Los 4 (Juan, 17-dic-2026): la Tarjeta de ayuda de la página (Los4AyudaVista.swift).
-                if !nav.enInicio && !nav.esSpacio && !macro.aLaVista && nav.privada == nil {
-                    HStack(spacing: 8) {
-                        if Los4AyudaReglas.disponible(url: nav.direccion) { BotonLos4(web: nav.web) }
-                        BotonMacro(recetas: macro.recetas, ensenar: { macro.ensenar(); capturar() }, recorrer: { macro.recorrerTarjetas(filtro: $0) },
-                                   repetir: { macro.repetir($0) }, olvidar: { macro.olvidar($0) },
-                                   originales: macro.originales, probar: { macro.probarDirecta($0) }, deshacer: { macro.deshacer($0) })
-                    }
-                        .padding(.trailing, 6).padding(.top, 4)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                        .transition(.opacity)
-                }
-                // Pausa de privacidad («Te toca a ti»): arriba, debajo del ✕. La tarjeta de datos para copiar: abajo, encima de
+                // Pausa de privacidad («Te toca a ti»): arriba. La tarjeta de datos para copiar: abajo, encima de
                 // la roca (senalar deja lo que se marca al centro, así no lo tapa).
                 if !nav.enInicio, let m = nav.privada {
                     AvisoTeToca(motivo: m) { nav.listoPrivada() }
-                        .padding(.top, 52)
+                        .modifier(MideAvisoTeToca())
+                        .padding(.top, navega ? arribaPagina + 8 : 52)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                } else if !nav.enInicio, let q = nav.tocaTuya, SesionesAgentes.shared.esPrestada(nav.web), anchoPasos == 0 {   // con los pasos, lo dice su renglón de abajo
+                    AvisoTeToca(boton: q) { SesionesAgentes.shared.listo(.navegador) }
+                        .padding(.top, navega ? arribaPagina + 8 : 52)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 if !nav.enInicio && macro.aLaVista {
                     MacroFranja()
-                        .padding(.top, nav.privada == nil ? 52 : 112)
+                        .padding(.top, (navega ? arribaPagina + 8 : 52) + (nav.privada == nil ? 0 : 60))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 if !nav.enInicio && !tarjeta.datos.isEmpty {
                     TarjetaDatosVista()
-                        .padding(.bottom, conPestanita ? 150 : 110)
+                        .padding(.bottom, navega ? 10 : conPestanita ? 150 : 110)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 }
                 if conPestanita {
@@ -618,19 +814,44 @@ struct ContentView: View {
                 // destello de la captura
                 Color.white.opacity(destello ? 0.55 : 0).allowsHitTesting(false).ignoresSafeArea()
             }
+            .animation(sinMovimiento ? nil : .timingCurve(0.32, 0.72, 0, 1, duration: 0.34), value: anchoPasos)
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: nav.esSpacio)
             .animation(sinMovimiento ? .easeOut(duration: 0.2) : (islaAparato?.simulada == true ? IslaSimuladaVista.muelle : Animation.spring(response: 0.42, dampingFraction: 0.84)), value: islaModo)
             .animation(.spring(response: 0.38, dampingFraction: 0.86), value: nav.privada)
+            .animation(.spring(response: 0.38, dampingFraction: 0.86), value: nav.tocaTuya)
+        )
+    }
+
+    private var pantalla: AnyView {
+        AnyView(
+        // La barra de dirección va abajo (al alcance del pulgar), flotando encima de la página (Juan, 7-dic-2026: «mueve todo
+        // el contenido hacia arriba. Debe subir desde abajo»). La página ya no se encoge ni se corre: ni al salir la barra ni
+        // con su teclado. En el inicio de Alma sí se acomoda con el teclado, porque ahí la roca baja a hacerle lugar.
+        VStack(spacing: 0) {
+            capas
+            // La barra del navegador va debajo de la página, en su propio espacio.
+            if !aTodaPantalla {   // con un video a pantalla completa, la página también usa ese espacio
+                if conAbajo && !isla.abajo { Color.clear.frame(height: altoAbajo) }
+            }
         }
+        .background(GeometryReader { g in Color.clear.onChange(of: g.size.width, initial: true) { _, w in anchoVisto = w }
+            .onChange(of: g.safeAreaInsets.top, initial: true) { _, t in horaVista = t } })
         .overlay(alignment: .bottom) {
             if barraVisible { BarraDireccion().transition(.move(edge: .bottom).combined(with: .opacity)) }
+            // Una pantalla de Spacio AM no lleva barra: su línea de progreso va sola, en el mismo borde de abajo.
+            else if nav.pantallaPropia && !nav.enInicio { LineaCarga().allowsHitTesting(false).accessibilityHidden(true) }
+            if conAbajo { BarraNavegador(ancho: ventana.width, abajo: abajoVentana, deLado: NavegadorIslaReglas.deLado(ancho: Double(ventana.width), alto: Double(ventana.height)), alInicio: { cerrarNavegador() }, alTrabajar: { sesiones = true })
+                .background(GeometryReader { g in Color.clear.onChange(of: g.size.height, initial: true) { _, h in if !isla.abajo { altoAbajo = h } } })
+                .modifier(BarraDelVideo(escondida: aTodaPantalla && !video.abajo, borde: .abajo, alto: altoAbajo + abajoVentana + 20, quieto: sinMovimiento)) }
         }
+        .modifier(pantallaDelVideo)
         // La cuadrícula de pestañas cuelga de la pantalla (no de la barra, que se esconde sola), a pantalla completa como Safari.
         .fullScreenCover(isPresented: $nav.verPestanas) {
             PestanasVista().environmentObject(nav)
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: limpio)
         .animation(.spring(response: 0.35, dampingFraction: 0.86), value: nav.barraOculta)
+        )
     }
 }
 
@@ -641,17 +862,24 @@ extension ContentView {
     /// (y la conversación queda con las demás, en su área de vida).
     func mejorar() {
         guard let c = nav.campo else { return }
+        guard nav.privada != .llave else {   // con una llave a la vista, nada de la página sale
+            if mejora.estado == .apagada { mejora.listo(decir: MejoraCampoReglas.fraseLlave) }
+            return
+        }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         var foto: String?
         let vacio = c.texto.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if vacio { nav.captura { foto = $0 } }   // se toma ya, mientras escucha
         mejora.empezar(textoCampo: c.texto) { pedido in
             guard let pedido else { return }
-            let texto = nav.campo?.texto ?? c.texto
-            mejora.escribir(texto: texto, pedido: pedido, pagina: nav.titulo, url: nav.direccion, etiqueta: c.etiqueta, captura: foto) { campo, decir, audio in
-                if let campo { nav.ponerEnCampo(campo) }
-                mejora.listo(decir: decir, audio: audio)
-                UINotificationFeedbackGenerator().notificationOccurred(campo != nil || decir != nil ? .success : .error)
+            nav.comprobar { ahora in
+                let texto = nav.campo?.texto ?? c.texto, ve = nav.dondeVe
+                mejora.escribir(texto: texto, pedido: pedido, pagina: ve.titulo, url: ve.direccion, etiqueta: nav.campo?.etiqueta ?? c.etiqueta, captura: foto,
+                                ahora: ahora, deAlma: nav.enInicio) { campo, decir, audio in
+                    if let campo { nav.ponerEnCampo(campo) }
+                    mejora.listo(decir: decir, audio: audio)
+                    UINotificationFeedbackGenerator().notificationOccurred(campo != nil || decir != nil ? .success : .error)
+                }
             }
         }
     }
@@ -661,7 +889,7 @@ extension ContentView {
     /// tiene cómo llamar (nunca se abrió el inicio con sesión), se abre el chat con la captura, como antes.
     func capturar() {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        let titulo = nav.titulo, direccion = nav.direccion, privada = nav.privada != nil
+        let (titulo, direccion) = nav.dondeVe, privada = nav.privada != nil
         // Leer en vez de capturar (idea de Obscura, LecturaPagina.swift): si el texto de la página basta, Alma lo tiene al
         // momento y no se manda una foto a la IA. Con fotos, mapas o videos llenando la pantalla, la captura como antes.
         guard voz.puedeHablar, !privada else { capturarFoto(titulo: titulo, direccion: direccion, privada: privada); return }
@@ -679,6 +907,9 @@ extension ContentView {
     /// La captura de lo que se ve (cuando el texto no basta o todavía no hay cómo llamar).
     private func capturarFoto(titulo: String, direccion: String, privada: Bool) {
         nav.captura { du in   // con la pausa de privacidad no hay captura (du = nil) y Alma lo sabe por la ficha
+            // La página pudo mostrar algo privado entre el toque y la foto.
+            let ahora = nav.privada != nil, privada = privada || ahora, soloSitio = ahora || du == nil
+            let titulo = soloSitio ? "" : titulo, direccion = soloSitio ? nav.sitio : direccion
             DispatchQueue.main.async {
                 withAnimation(.easeOut(duration: 0.08)) { destello = true }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { withAnimation(.easeOut(duration: 0.35)) { destello = false } }
@@ -697,6 +928,20 @@ extension ContentView {
     }
 }
 
+/// La línea coral de progreso, mientras carga.
+struct LineaCarga: View {
+    @EnvironmentObject var nav: Navegador
+    var body: some View {
+        GeometryReader { g in
+            Rectangle().fill(Color.almaCoral)
+                .frame(width: g.size.width * CGFloat(nav.progreso), height: 2)
+                .opacity(nav.cargando ? 1 : 0)
+                .animation(.easeOut(duration: 0.2), value: nav.progreso)
+        }
+        .frame(height: 2)
+    }
+}
+
 /// ‹ › · dirección o búsqueda · compartir · (× para detener mientras carga). Línea coral de progreso debajo mientras carga.
 /// Para actualizar se desliza la página hacia abajo (Navegador.alTirar); ya no hay botón de recargar.
 struct BarraDireccion: View {
@@ -707,26 +952,20 @@ struct BarraDireccion: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            GeometryReader { g in
-                Rectangle().fill(Color.almaCoral)
-                    .frame(width: g.size.width * CGFloat(nav.progreso), height: 2)
-                    .opacity(nav.cargando ? 1 : 0)
-                    .animation(.easeOut(duration: 0.2), value: nav.progreso)
-            }
-            .frame(height: 2)
+            LineaCarga()
             // Al tocar la barra: acceso directo al home de Spacio AM (arriba del campo, que está abajo).
             if enfocado { atajoHome }
             HStack(spacing: 6) {
                 Boton(simbolo: "chevron.left", activo: nav.puedeAtras) { nav.atras() }   // sin historial, el inicio vivo (Hub Decisión 138)
                 Boton(simbolo: "chevron.right", activo: nav.puedeAdelante) { nav.web.goForward() }
-                if !enfocado { botonPestanas }
+                if !enfocado { BotonPestanas() }
                 TextField("Dirección o búsqueda", text: $texto)
                     .focused($enfocado)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.webSearch)
                     .submitLabel(.go)
-                    .onSubmit { nav.abrir(texto: texto); enfocado = false }
+                    .onSubmit { nav.abrir(texto: texto, persona: true); enfocado = false }
                     .font(.system(size: 15))
                     .foregroundStyle(Color.almaTinta)
                     .padding(.horizontal, 14)
@@ -803,34 +1042,59 @@ extension BarraDireccion {
         .transition(.opacity)
     }
 
-    /// Las pestañas: un cuadrito con cuántas hay abiertas (como en Chrome); abre la lista.
-    var botonPestanas: some View {
+}
+
+/// Las pestañas: un cuadrito con cuántas hay abiertas (como en Chrome); abre la lista. En la barra de abajo del navegador y en
+/// la de dirección.
+struct BotonPestanas: View {
+    @EnvironmentObject private var nav: Navegador
+    var body: some View {
         Button { nav.mostrarPestanas() } label: {
             Text("\(max(nav.deNavegar, 1))")
                 .font(.system(size: 12, weight: .bold)).foregroundStyle(Color.almaTinta)
                 .frame(width: 22, height: 22)
                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Color.almaTinta, lineWidth: 1.6))
-                .frame(width: 36, height: 38).contentShape(Rectangle())
+                .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         // Dejarlo apretado, como en Safari: nueva pestaña o cerrar esta.
         .contextMenu {
             Button { nav.nuevaPestana(); nav.pedirBusqueda = true } label: { Label("Nueva pestaña", systemImage: "plus.square.on.square") }
                 .disabled(nav.deNavegar >= NavegadorReglas.pestanasTope)
+            if let sitio = nav.sitioDelMenu { deEsteSitio(sitio) }
             if nav.actual > 0 {
                 Button(role: .destructive) { nav.cerrarPestana(nav.actual) } label: { Label("Cerrar esta pestaña", systemImage: "xmark") }
             }
         }
         .accessibilityLabel("Pestañas: \(nav.deNavegar) abiertas")
     }
+
+    /// Lo de este sitio (specs/2026-12-23-navegador-search): ocultar algo de la página y apagar el bloqueo si algo se rompe.
+    @ViewBuilder private func deEsteSitio(_ sitio: String) -> some View {
+        let ocultas = nav.ocultasAqui
+        Section(sitio) {
+            Button { nav.ocultarAlgo() } label: { Label("Ocultar algo de esta página", systemImage: "eye.slash") }
+            if !ocultas.isEmpty {
+                Menu {
+                    ForEach(ocultas) { c in Button("Mostrar «\(c.nombre)»") { nav.mostrarOculto(c.selector) } }
+                    Button { nav.mostrarTodoLoOculto() } label: { Label("Mostrar todo", systemImage: "eye") }
+                } label: { Label("Lo oculto aquí (\(ocultas.count))", systemImage: "eye") }
+            }
+            if let va = nav.bloqueoAqui {
+                Button { nav.alternarBloqueo() } label: {
+                    Label(va ? "Apagar el bloqueo de anuncios aquí" : "Prender el bloqueo de anuncios aquí", systemImage: va ? "shield.slash" : "shield")
+                }
+            }
+        }
+    }
 }
 
-/// ✕ arriba a la izquierda (debajo del área segura): cierra el navegador y vuelve al inicio de Alma.
-/// Se ve de 34 px, semitransparente oscuro; se toca en 44 px.
-/// El botón Macro del navegador: enseñarle a Alma un recorrido repetido (Macro.swift). Igual que el ✕, a la derecha.
+/// Las Macros, en el panel de la isla del navegador: enseñarle a Alma un recorrido repetido (Macro.swift).
 /// Con macros ya guardadas, el botón abre un menú: repetir una (sin llamada ni explicación), enseñar una nueva o borrar.
 struct BotonMacro: View {
     let recetas: [MacroReglas.Receta]
+    /// Al elegir algo que pasa en la página, el panel se quita.
+    let alElegir: () -> Void
     let ensenar: () -> Void
     /// Recorrer las tarjetas de la lista abierta (sin llamada): el texto que deben traer, o vacío para todas.
     let recorrer: (String) -> Void
@@ -842,20 +1106,6 @@ struct BotonMacro: View {
     let probar: (MacroReglas.Receta) -> Void
     let deshacer: (MacroReglas.Respaldo) -> Void
 
-    /// Con su nombre y en coral (Juan, 7-dic-2026: «debe ser más notorio. Pasa desapercibido»).
-    private var icono: some View {
-        Label("Macro", systemImage: "repeat")
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, 14)
-            .frame(height: 36)
-            .background(Capsule().fill(Color.almaCoral))
-            .overlay(Capsule().stroke(Color.white.opacity(0.4), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-    }
-
     @State private var pedirTarjetas = false
     @State private var textoTarjetas = ""
 
@@ -864,9 +1114,9 @@ struct BotonMacro: View {
             if !recetas.isEmpty {
                 Section("Repetir una macro guardada") {
                     ForEach(recetas) { r in
-                        Button { repetir(r) } label: { Label(r.nombre, systemImage: "play.fill") }
+                        Button { alElegir(); repetir(r) } label: { Label(r.nombre, systemImage: "play.fill") }
                         if r.candidata != nil {
-                            Button { probar(r) } label: { Label(r.nombre + " · directa (a prueba)", systemImage: "bolt.fill") }
+                            Button { alElegir(); probar(r) } label: { Label(r.nombre + " · directa (a prueba)", systemImage: "bolt.fill") }
                         }
                     }
                 }
@@ -879,7 +1129,7 @@ struct BotonMacro: View {
                 }
             }
             Button { textoTarjetas = ""; pedirTarjetas = true } label: { Label("Recorrer las tarjetas de esta lista", systemImage: "rectangle.stack") }
-            Button(action: ensenar) { Label("Enseñarle una a Alma (con llamada)", systemImage: "plus") }
+            Button { alElegir(); ensenar() } label: { Label("Enseñarle una a Alma (con llamada)", systemImage: "plus") }
             if !recetas.isEmpty {
                 Menu {
                     ForEach(recetas) { r in
@@ -887,34 +1137,16 @@ struct BotonMacro: View {
                     }
                 } label: { Label("Borrar una guardada", systemImage: "trash") }
             }
-        } label: { icono }
+        } label: { RotuloAccion(texto: "Macros", simbolo: "repeat") }
         .accessibilityLabel("Macro: recorrer una lista, repetir un recorrido guardado o enseñar uno nuevo")
         .alert("Recorrer las tarjetas", isPresented: $pedirTarjetas) {
             TextField("Texto que deben traer (ej. de nov)", text: $textoTarjetas)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("Empezar") { recorrer(textoTarjetas) }
+            Button("Empezar") { let t = textoTarjetas; alElegir(); recorrer(t) }
             Button("Cancelar", role: .cancel) {}
         } message: {
             Text("Alma abre una por una las tarjetas de esta lista (pedidos, reservas), guarda fecha, monto y dirección, y vuelve. Solo lee. Deja el texto vacío para recorrerlas todas.")
         }
-    }
-}
-
-struct BotonCerrar: View {
-    let accion: () -> Void
-    var body: some View {
-        Button(action: accion) {
-            Image(systemName: "xmark")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .frame(width: 34, height: 34)
-                .background(Circle().fill(Color.black.opacity(0.45)))
-                .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Cerrar y volver al inicio")
     }
 }
 

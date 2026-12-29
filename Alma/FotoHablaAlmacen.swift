@@ -11,6 +11,51 @@ enum FotoHablaAlmacen {
     /// Los escenarios de la Foto por escenario (glosario); «general» es la que sale donde no hay una propia.
     static let escenarios = ["general", "clubs", "musica", "bodyskills", "cocina", "negocio"]
 
+    /// Cómo se nombra cada escenario en la Hoja «Tu foto».
+    static func nombre(_ escenario: String) -> String {
+        switch escenario {
+        case "general": return "General"
+        case "clubs": return "Clubs"
+        case "musica": return "Música"
+        case "bodyskills": return "Body Skills"
+        case "cocina": return "Cocina"
+        case "negocio": return "Negocio"
+        default: return escenario
+        }
+    }
+
+    /// «Mi foto habla» (H8, R-08): encendida de fábrica; se apaga en un toque en la Hoja «Tu foto». Solo en este teléfono.
+    static let claveEncendida = "fotoHablaEncendida"
+    static var encendida: Bool {
+        get { UserDefaults.standard.object(forKey: claveEncendida) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: claveEncendida) }
+    }
+
+    /// La foto ya abierta de cada escenario (en memoria, para dibujarla cuadro a cuadro sin leer el disco). Se vacía al poner o
+    /// borrar una foto. Solo en el hilo principal.
+    private static var abiertas: [String: (imagen: UIImage, mapa: FotoHablaReglas.Mapa?)] = [:]
+    private static var sinFoto: Set<String> = []
+
+    /// La foto de un escenario (o la general) con su mapa, abierta una sola vez.
+    static func abierta(escenario: String) -> (imagen: UIImage, mapa: FotoHablaReglas.Mapa?)? {
+        if let a = abiertas[escenario] { return a }
+        if sinFoto.contains(escenario) { return nil }
+        guard let l = leer(escenario: escenario), let img = UIImage(data: l.jpeg) else { sinFoto.insert(escenario); return nil }
+        abiertas[escenario] = (img, l.mapa)
+        return (img, l.mapa)
+    }
+
+    /// ¿Este escenario tiene su propia foto? (sin contar la general).
+    static func tienePropia(_ escenario: String) -> Bool {
+        guard let dir = carpeta(escenario) else { return false }
+        return FileManager.default.fileExists(atPath: dir.appendingPathComponent("foto.jpg").path)
+    }
+
+    private static func olvidar() {
+        let limpiar = { abiertas = [:]; sinFoto = [] }
+        if Thread.isMainThread { limpiar() } else { DispatchQueue.main.async(execute: limpiar) }
+    }
+
     static func carpeta(_ escenario: String) -> URL? {
         guard escenarios.contains(escenario),
               let base = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
@@ -24,12 +69,15 @@ enum FotoHablaAlmacen {
         guard let dir = carpeta(escenario), let json = FotoHablaReglas.json(mapa) else { return false }
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            // Primero se va el mapa viejo: si la app se cierra a la mitad, nunca queda la foto nueva con el «soy yo» de otra.
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent("mapa.json"))
             try jpeg.write(to: dir.appendingPathComponent("foto.jpg"), options: [.atomic, .completeFileProtection])
             try json.write(to: dir.appendingPathComponent("mapa.json"), options: [.atomic, .completeFileProtection])
             var fuera = URLResourceValues()
             fuera.isExcludedFromBackup = true
             var d = dir
             try d.setResourceValues(fuera)
+            olvidar()
             return true
         } catch {
             borrar(escenario: escenario)
@@ -68,6 +116,18 @@ enum FotoHablaAlmacen {
     static func borrar(escenario: String) {
         guard let dir = carpeta(escenario) else { return }
         try? FileManager.default.removeItem(at: dir)
+        olvidar()
+    }
+
+    /// Marca la cara «soy yo» de la foto de un escenario (H4) y guarda su mapa junto a ella.
+    @discardableResult
+    static func marcarSoyYo(_ i: Int?, escenario: String) -> FotoHablaReglas.Mapa? {
+        guard let dir = carpeta(escenario), let l = leer(escenario: escenario), tienePropia(escenario), let m = l.mapa,
+              let json = FotoHablaReglas.json(FotoHablaReglas.marcarSoyYo(m, i)) else { return nil }
+        guard (try? json.write(to: dir.appendingPathComponent("mapa.json"), options: [.atomic, .completeFileProtection])) != nil
+        else { return nil }
+        olvidar()
+        return FotoHablaReglas.marcarSoyYo(m, i)
     }
 
     /// Borra todas las fotos y todos los mapas (la persona borra su perfil).

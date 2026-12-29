@@ -115,6 +115,8 @@ final class RollosCamara: ObservableObject {
         guard var r = rollo(rolloId), let t = r.tomas.first(where: { $0.id == tomaId }) else { return }
         r.tomas.removeAll { $0.id == tomaId }
         try? FileManager.default.removeItem(at: Self.archivo(r, t.archivo))
+        if let b = t.base { try? FileManager.default.removeItem(at: Self.archivo(r, b.archivo)) }
+        if let raw = t.raw { try? FileManager.default.removeItem(at: Self.archivo(r, raw)) }
         guardar(r)
     }
 
@@ -189,6 +191,54 @@ final class RollosCamara: ObservableObject {
         return toma
     }
 
+    /// El RAW de una foto recién agregada queda a su lado, en el rollo.
+    func guardarRaw(_ origen: URL, _ rolloId: UUID, _ tomaId: UUID) {
+        let nombre = "raw-" + tomaId.uuidString + ".dng"
+        guard let r = rollo(rolloId), r.tomas.contains(where: { $0.id == tomaId }),
+              (try? FileManager.default.moveItem(at: origen, to: Self.archivo(r, nombre))) != nil else {
+            try? FileManager.default.removeItem(at: origen)
+            return
+        }
+        cambiar(rolloId) { r in
+            if let i = r.tomas.firstIndex(where: { $0.id == tomaId }) { r.tomas[i].raw = nombre }
+        }
+    }
+
+    /// El Moment recién agregado se guardó sin color encima: queda su luz medida y, si cupo, su grabación base al lado.
+    func neutro(_ rolloId: UUID, _ tomaId: UUID, medida: R.MedidaLuz?, base: (url: URL, base: R.Base)?) {
+        guard let r = rollo(rolloId), r.tomas.contains(where: { $0.id == tomaId }) else {
+            if let base { try? FileManager.default.removeItem(at: base.url) }
+            return
+        }
+        var b = base?.base
+        if let base {
+            b?.archivo = "base-" + tomaId.uuidString + ".mov"
+            do { try FileManager.default.moveItem(at: base.url, to: Self.archivo(r, b?.archivo ?? "")) } catch {
+                try? FileManager.default.removeItem(at: base.url)
+                b = nil
+            }
+        }
+        cambiar(rolloId) { r in
+            guard let i = r.tomas.firstIndex(where: { $0.id == tomaId }) else { return }
+            r.tomas[i].neutro = true
+            r.tomas[i].medida = medida
+            r.tomas[i].base = b
+        }
+    }
+
+    /// ¿Cabe otra grabación base de `nueva` bytes? Suma las de todos los rollos y mira lo libre del teléfono.
+    static func cabeBase(_ nueva: Int64) -> Bool {
+        let fm = FileManager.default
+        var usado: Int64 = 0
+        if let e = fm.enumerator(at: raiz, includingPropertiesForKeys: [.fileSizeKey]) {
+            for case let u as URL in e where u.lastPathComponent.hasPrefix("base-") {
+                usado += Int64((try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+            }
+        }
+        let libre = (try? raiz.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0
+        return R.cabeBase(usado: usado, nueva: nueva, libre: libre)
+    }
+
     // MARK: - Recopilado (RecopiladoReglas.swift)
 
     /// Arma un Recopilado: un rollo nuevo con los Moments escogidos, en ese orden, que se edita como cualquier rollo. Cada archivo
@@ -233,7 +283,9 @@ final class RollosCamara: ObservableObject {
 
     /// La miniatura de una toma (del cuadro de inicio del recorte, en un video). Se guarda en memoria mientras la app vive.
     func miniatura(_ r: R.Rollo, _ t: R.Toma) async -> UIImage? {
-        let clave = t.id.uuidString + (t.tipo == .video ? "-\(Int(t.inicio * 10))" : "")
+        // Un Moment sin color encima se ve con el look del rollo, como en el video.
+        let revelado = ReveladoCamara.plan(r, t)
+        let clave = t.id.uuidString + (t.tipo == .video ? "-\(Int(t.inicio * 10))" : "") + (revelado == nil ? "" : "-\(r.look.rawValue)-\(r.retoque.map { "\($0)" } ?? "")")
         if let m = miniaturas[clave] { return m }
         let u = Self.archivo(r, t.archivo)
         let img: UIImage?
@@ -244,7 +296,7 @@ final class RollosCamara: ObservableObject {
             g.appliesPreferredTrackTransform = true
             g.maximumSize = CGSize(width: 360, height: 360)
             let cg = try? await g.image(at: CMTime(seconds: t.inicio, preferredTimescale: 600)).image
-            img = cg.map { UIImage(cgImage: $0) }
+            img = cg.map { x in UIImage(cgImage: revelado.map { ReveladoCamara.imagen(x, $0) } ?? x) }
         }
         if let img { miniaturas[clave] = img }
         return img

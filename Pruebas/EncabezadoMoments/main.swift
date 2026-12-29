@@ -1,6 +1,6 @@
-// Pruebas del encabezado de Moments (Alma/EncabezadoMomentsReglas.swift; Juan, 16-dic-2026: «el encabezado debe de minimizarse
+// Pruebas del encabezado de Moments (Moments/EncabezadoMomentsReglas.swift; Juan, 16-dic-2026: «el encabezado debe de minimizarse
 // para que se pueda ocultar… como un navigation bar invisible, para que… la imagen todavía se mire más hasta arriba»).
-//   swiftc Alma/MomentsReglas.swift Alma/EncabezadoMomentsReglas.swift Pruebas/EncabezadoMoments/main.swift -o /tmp/encabezado && /tmp/encabezado
+//   swiftc Moments/MomentsReglas.swift Moments/EncabezadoMomentsReglas.swift Pruebas/EncabezadoMoments/main.swift -o /tmp/encabezado && /tmp/encabezado
 // Las corre el robot en cada PR (testflight.yml, «Probar el encabezado de Moments»).
 import Foundation
 

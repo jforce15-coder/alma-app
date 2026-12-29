@@ -94,7 +94,7 @@ extension Notification.Name {
 /// pantallas de SwiftUI. Mientras se ve: brillo al máximo y la pantalla no se apaga; al cerrar, todo vuelve como estaba.
 final class VentanaTarjeta {
     static let shared = VentanaTarjeta()
-    private var ventana: UIWindow?
+    private(set) var ventana: UIWindow?
     private var brilloAntes: CGFloat?
 
     func mostrar(_ id: String) {

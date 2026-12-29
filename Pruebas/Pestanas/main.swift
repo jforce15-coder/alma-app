@@ -71,5 +71,17 @@ revisa(R.retomar(guardada: 7, deNavegar: 3) == 3, "si ya no existe, la última d
 revisa(R.retomar(guardada: nil, deNavegar: 2) == 2, "sin memoria, la última")
 revisa(R.retomar(guardada: 1, deNavegar: 0) == nil, "sin pestañas de navegar, ninguna")
 
+// MARK: - El inicio nunca vive en una pestaña de navegar (Juan, 24-dic-2026)
+
+let ini = "https://hub.spacioam.com/alma/inicio.html", goo = "https://www.google.com/", air = "https://www.airbnb.com/hosting"
+revisa(R.esInicio(ini) && R.esInicio("https://hub.spacioam.com/alma/inicio?ver=noti:1") && !R.esInicio("https://hub.spacioam.com/alma/progreso.html") && !R.esInicio(goo), "se reconoce el inicio, con o sin encargo")
+revisa(R.restaurar([goo, ini, air], ultima: 3).urls == [goo, air] && R.restaurar([goo, ini, air], ultima: 3).ultima == 2, "al abrir la app, el inicio guardado se quita y la última sigue siendo la misma")
+revisa(R.restaurar([goo, ini], ultima: 2).ultima == nil && R.restaurar([ini], ultima: 1).urls.isEmpty, "si la última era el inicio, ya no se retoma")
+revisa(R.restaurar([goo, air], ultima: 1).ultima == 1 && R.restaurar([goo], ultima: 9).ultima == nil, "lo que estaba bien no cambia; un número que no existe no rompe")
+revisa(R.paraNavegar([goo, air], ultima: 1) == 1, "«Navegación» vuelve a la última que se usó")
+revisa(R.paraNavegar([goo, air, "https://hub.spacioam.com/"], ultima: 3) == 2, "si la última es de Spacio AM, abre la más reciente de afuera")
+revisa(R.paraNavegar([ini], ultima: 1) == nil && R.paraNavegar([], ultima: nil) == nil, "sin ninguna de afuera, una nueva con Google")
+revisa(R.paraNavegar([goo, air], ultima: nil) == 2, "sin memoria, la más reciente")
+
 if fallos > 0 { print("\n\(fallos) fallo(s)"); exit(1) }
 print("\nPestañas: todo bien")

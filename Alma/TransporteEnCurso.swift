@@ -125,8 +125,9 @@ final class TransporteEnCurso: NSObject, CLLocationManagerDelegate {
     /// Primero la app de Uber (uber://); si no está, el enlace https (m.uber.com) en Safari.
     private func abrirUber(app: String?, web: String?) {
         let w = web.flatMap(URL.init(string:))
+        ManosAlma.shared.nav?.actuoAgente()   // lo abre Alma, no la persona (MundoReglas.Rastro)
         guard let a = app.flatMap(URL.init(string:)) else { if let w { UIApplication.shared.open(w) }; return }
-        UIApplication.shared.open(a, options: [:]) { ok in if !ok, let w { UIApplication.shared.open(w) } }
+        UIApplication.shared.open(a, options: [:]) { ok in if !ok, let w { ManosAlma.shared.nav?.actuoAgente(); UIApplication.shared.open(w) } }
     }
 
     private var estadoParaAlma: [String: Any] {

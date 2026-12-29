@@ -136,10 +136,10 @@ do {
 do {
     for a in ["leer", "tocar", "escribir", "enlaces", "bajar", "esperar", "adjuntar", "tarjeta"] { revisa(!R.permite(a, conTarjeta: true) && R.permite(a, conTarjeta: false), "con la tarjeta puesta no se puede: " + a) }
     revisa(R.permite("abrir", conTarjeta: true), "irse a otra página, sí")
-    let u = "https://campero.com/pago"
-    revisa(!R.sigueMarcada(en: u, nueva: "https://campero.com/gracias", atras: false) && !R.sigueMarcada(en: u, nueva: u, atras: false), "un documento nuevo quita la marca")
+    let u = "campero.com"
+    revisa(!R.sigueMarcada(en: u, nueva: u, atras: false), "un documento nuevo quita la marca")
     revisa(R.sigueMarcada(en: u, nueva: u, atras: true) && !R.sigueMarcada(en: nil, nueva: u, atras: true), "«atrás» a la página con la tarjeta la conserva")
-    revisa(R.sigueMarcada(en: u, nueva: "https://CAMPERO.com/pago?paso=2", atras: true) && !R.sigueMarcada(en: u, nueva: "https://otro.com/pago", atras: true) && !R.sigueMarcada(en: "about:blank", nueva: "about:blank", atras: true), "con «atrás», basta que sea el mismo sitio")
+    revisa(R.sigueMarcada(en: u, nueva: "CAMPERO.com", atras: true) && !R.sigueMarcada(en: u, nueva: "otro.com", atras: true) && !R.sigueMarcada(en: u, nueva: nil, atras: true) && !R.sigueMarcada(en: nil, nueva: nil, atras: true) && !R.sigueMarcada(en: "", nueva: "", atras: true), "con «atrás», basta que sea el mismo sitio")
     // Después de escribir: con la del teléfono siempre sigue Juan
     let bien = R.trasLlenar(["ok": true, "llenados": 3], local: true)
     revisa((bien["te_toca"] as? Bool) == true && (bien["motivo"] as? String) == "pago" && bien["a_medias"] == nil, "puesta entera: le toca a Juan")
@@ -183,6 +183,7 @@ do {
     mitad.medias = true
     revisa(TeTocaReglas.aviso(mitad)?.accion == "Revisa tu tarjeta en campero.com: faltó algún dato", "a medias, el aviso pide revisarla")
     revisa(puesta?.ayuda.contains("Listo, sigue") == true && puesta?.ayuda.lowercased().contains("pagada") == false, "y seguir con «Listo, sigue», sin darla por pagada")
+    revisa(puesta?.conListo == true && puesta?.abreGrande == true && av?.conListo == false && av?.abreGrande == false, "puesta: se abre grande y se cierra con «Listo, sigue»; «Aprobar compra» sigue con Sí · No")
 }
 
 print(fallos == 0 ? "Tarjeta de Alma: todo bien" : "Tarjeta de Alma: \(fallos) fallos")

@@ -101,5 +101,10 @@ revisa((ep["lista"] as? [[String: Any]])?.first?["fin"] as? Double == (ahora.tim
 revisa(R.reclamar(pagina: true, aparato: "iPad") == "nuevos" && R.reclamar(pagina: false, aparato: "iPhone") == "viejos" && R.reclamar(pagina: false, aparato: "iPad") == nil,
        "reclama los nuevos quien los pidió; el iPhone, los viejos de la computadora")
 
+// Quitado sin internet (23-dic-2026): al volver la señal no regresa a la lista, y se le pide al Hub que lo quite
+let sq = R.sinQuitados(tres, quitados: ["2", "ya-no-existe"])
+revisa(sq.quedan.map(\.id) == ["1", "3"] && sq.avisar == ["2"], "lo quitado sin internet no vuelve, y el Hub se entera")
+revisa(R.sinQuitados(tres, quitados: []).quedan == tres, "sin nada quitado, la lista del Hub tal cual")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Temporizadores: todo bien")

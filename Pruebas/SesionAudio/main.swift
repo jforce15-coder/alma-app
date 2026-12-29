@@ -77,5 +77,12 @@ revisa(R.texto(.moment, antes: nil, pone: [.mezclar], guardia: .igual, musica: t
 revisa(R.texto(.moment, antes: false, pone: [.mezclar], guardia: .igual, musica: true)?.contains("el sonido del Moment: el audio se mezcla") == true,
        "si antes no se mezclaba, queda anotado que el Moment lo dejó mezclándose")
 
+// Nadie suelta el audio a media llamada (guardia 16-dic-2026, Hub #1526 parte 4)
+for q in [R.Quien.guia, .camara, .navegador, .escucha, .moment, .clubs, .transporte, .prueba] {
+    revisa(!R.puedeSoltar(q, llamadaAlma: true), q.texto + " no suelta el audio a media llamada")
+}
+revisa(R.puedeSoltar(.llamada, llamadaAlma: true), "la llamada sí suelta su audio (al colgar o al reintentar el micrófono)")
+revisa(R.Quien.allCases.allSatisfy { R.puedeSoltar($0, llamadaAlma: false) }, "sin llamada, cualquiera suelta como antes")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

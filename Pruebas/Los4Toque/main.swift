@@ -29,6 +29,12 @@ revisa(T.destino(["agentes": [ag("libre")]], teToca: true) == .sesiones, "«Te t
 revisa(T.destino(["mapa": ["partes": [["estado": "libre"]]]], teToca: false) == .sesiones, "un plan a medias: sus pestañas")
 revisa(T.destino(["mapa": ["partes": [["estado": "hecha"], ["estado": "cerrada"]]]], teToca: false) == .pregunta, "el plan terminado: la Pregunta")
 
+// 1b · el ejemplo del banner llega escrito
+revisa(T.ejemplo("  Mesa para dos\nmañana ", pareceSecreto: secreto) == "Mesa para dos mañana", "el ejemplo del banner: una línea")
+revisa(T.ejemplo(nil, pareceSecreto: secreto) == nil && T.ejemplo("  ", pareceSecreto: secreto) == nil && T.ejemplo(7, pareceSecreto: secreto) == nil, "sin ejemplo: el toque de siempre")
+revisa(T.ejemplo("mi contraseña es hola123", pareceSecreto: secreto) == nil, "un ejemplo con una clave no entra")
+revisa(T.ejemplo(String(repeating: "a", count: 400), pareceSecreto: secreto)?.count == 280, "el ejemplo: como mucho 280 letras")
+
 // 2 · navegar o tarea
 revisa(T.clasificar("quiero hacer el trámite de la nacionalidad", pareceSecreto: secreto) == .tarea("quiero hacer el trámite de la nacionalidad"), "el trámite de la nacionalidad: tarea")
 revisa(T.clasificar("Renovar el pasaporte", pareceSecreto: secreto) == .tarea("Renovar el pasaporte"), "renovar: tarea")
@@ -46,7 +52,7 @@ revisa(T.esDireccion("sat.gob.mx/tramites") && !T.esDireccion("hola mundo.com") 
 // 3 · lo que va al Hub
 revisa(T.pedido("quiero hacer el trámite de la nacionalidad", pareceSecreto: secreto) == ["modo": "tarea", "que": "quiero hacer el trámite de la nacionalidad"], "la tarea va con modo tarea y el texto")
 revisa(T.pedido("  ", pareceSecreto: secreto) == nil && T.pedido("el cvv es 123", pareceSecreto: secreto) == nil, "vacío o con secreto: nada")
-revisa((T.pedido(String(repeating: "a", count: 400), pareceSecreto: secreto)?["que"]?.count ?? 0) == 280, "como mucho 280 letras")
+revisa((T.pedido(String(repeating: "a", count: 2000), pareceSecreto: secreto)?["que"]?.count ?? 0) == T.queMax, "como mucho \(T.queMax) letras")
 
 // 4 · las sugerencias
 let su = T.sugerencias(recientes: ["www.netflix.com", "netflix.com", "www.google.com", "hub.spacioam.com", "sat.gob.mx", "a.com", "b.com"])

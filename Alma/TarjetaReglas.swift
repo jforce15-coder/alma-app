@@ -112,9 +112,9 @@ enum TarjetaReglas {
     static let puesta = "La tarjeta está puesta en esta página: no la leo ni la toco hasta que cambie. Para seguir, abre otra página del sitio (sus pedidos). La compra NO está pagada hasta que Juan toque Pagar y el sitio lo confirme."
     /// Cambió el documento: la marca se va, salvo si «atrás» vuelve al mismo sitio (la página puede volver con lo escrito, aunque
     /// su dirección haya cambiado sin recargar).
-    static func sigueMarcada(en marcada: String?, nueva: String, atras: Bool) -> Bool {
-        guard atras, let m = marcada, let h = URL(string: m)?.host?.lowercased() else { return false }
-        return h == URL(string: nueva)?.host?.lowercased()
+    static func sigueMarcada(en marcada: String?, nueva: String?, atras: Bool) -> Bool {
+        guard atras, let m = marcada?.lowercased(), !m.isEmpty else { return false }
+        return m == nueva?.lowercased()
     }
     /// Qué contesta el paso después de mandar a escribir (nil: la página no contestó). Con la del teléfono siempre sigue Juan:
     /// toca Pagar o, si quedó a medias, la revisa; el agente no reintenta. Solo un «no escribí nada» vuelve al agente.

@@ -87,6 +87,9 @@ enum OrdenarReglas {
         var estetica: Double? = nil
         var utilitaria: Bool? = nil
         var conUbicacion = false
+        /// Dónde se tomó, redondeado a ~100 m (`lugar(lat:lng:)`), solo en memoria: para proponer Viajes
+        /// (CategoriasPropuestasReglas). nil si la foto no lo trae.
+        var lugar: Lugar? = nil
         /// Buscar con palabras (T4 de «Ordenar por categorías»): las palabras leídas de una captura o un documento, ya
         /// normalizadas (palabrasLeidas, como mucho 40). nil = aún no se leyó; vacío = se leyó y no había texto.
         var palabras: [String]? = nil

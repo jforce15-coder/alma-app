@@ -21,6 +21,21 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// ¿Saldría una notificación? Si nunca se pidió el permiso y la app está a la vista, se pide ahora. Contesta en el hilo principal.
+    func puedeAvisar(pedir: Bool, _ fin: @escaping (Bool) -> Void) {
+        let c = UNUserNotificationCenter.current()
+        let listo: (Bool) -> Void = { ok in DispatchQueue.main.async { fin(ok) } }
+        c.getNotificationSettings { s in
+            switch s.authorizationStatus {
+            case .authorized, .provisional, .ephemeral: listo(true)
+            case .notDetermined:
+                guard pedir else { listo(false); return }
+                c.requestAuthorization(options: [.alert, .sound, .badge]) { ok, _ in listo(ok) }
+            default: listo(false)
+            }
+        }
+    }
+
     /// Registra la categoría con el botón «Abrir» (sale al expandir la notificación): lleva al mismo lugar que tocarla.
     func registrarCategorias() {
         let abrir = UNNotificationAction(identifier: "alma.abrir", title: "Abrir", options: [.foreground])
@@ -28,7 +43,7 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
         let tipos: [TipoNotif?] = [nil, .urgentes, .huespedes, .equipo, .socios, .pendientes]
         let avisos = tipos.map { UNNotificationCategory(identifier: AjustesNotif.categoria($0), actions: [abrir], intentIdentifiers: [],
                                                         hiddenPreviewsBodyPlaceholder: AjustesNotif.generico($0), options: []) }
-        UNUserNotificationCenter.current().setNotificationCategories(Set(avisos + [OrdenarRitmo.categoria()]))   // los avisos del Ritmo de Ordenar: Ordenar · Mañana (OrdenarRitmo.swift)
+        UNUserNotificationCenter.current().setNotificationCategories(Set(avisos + [OrdenarRitmo.categoria()] + Notificaciones.categoriasNotas()))   // los avisos del Ritmo de Ordenar: Ordenar · Mañana (OrdenarRitmo.swift)
     }
 
     /// `titulo` y `lineas` (del Hub, vozAvisos): lo que terminó en segundo plano llega con la respuesta, no solo el aviso
@@ -42,7 +57,7 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
     /// `orbita` (Hub #583 T1.3): el id del anillo o del tema del que habla; al tocarla se abre el chat con ese id.
     /// `abrir` (Juan, 27-nov-2026; Hub avisoAbrir_): a dónde lleva al tocarla (la conversación, la tarjeta o el aviso en su ventanita).
     func mostrar(id: String, texto: String, titulo: String = "", lineas: [String] = [], seDice: Bool = false, tipo: String? = nil, siNoEsta: Bool = false, orbita: String? = nil,
-                 abrir: [String: Any]? = nil) {
+                 abrir: [String: Any]? = nil, quien: String = "", tema: String = "") {
         guard !texto.isEmpty else { return }
         guard !Companero.shared.callaAvisos else { return }   // iPad con el Modo compañero (Juan, 19-nov-2026): llegan al teléfono
         let enLlamada = VozNativa.enLlamadaAhora   // Juan, 27-nov-2026: nada suena ni la anuncia Siri en una llamada
@@ -53,14 +68,14 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
             let n = UNMutableNotificationContent()
             // Notificación expandible: en el banner se ve el resumen (subtítulo) y al mantenerla presionada se abre el texto completo.
             // Lo mismo que arma la extensión con las push (NotifPush.contenido).
-            let c = NotifPush.contenido(texto: texto, titulo: titulo, lineas: lineas)
+            let c = NotifPush.contenido(texto: texto, titulo: titulo, lineas: lineas, quien: quien, tema: tema)
             n.title = c.titulo; n.subtitle = c.subtitulo; n.body = c.cuerpo
             n.sound = .default; n.threadIdentifier = "alma.retomar"
             if EstadoCalle.notificacionCallada(seDice: seDice, enLlamada: enLlamada) { n.sound = nil; n.interruptionLevel = .passive }   // en una llamada, callada
             n.categoryIdentifier = "alma.aviso"; n.userInfo = ["id": id, "seDice": seDice]
             if let o = NotifPush.idOrbita(orbita) { n.userInfo["orbita"] = o; n.userInfo["titulo"] = titulo }
             if let ab = abrir, let t = ab["t"] as? String, let i = ab["id"] as? String { n.userInfo["abrir"] = ["t": t, "id": i]; n.userInfo["titulo"] = titulo }
-            n.userInfo["previo"] = NotifPush.paraVer(titulo: titulo, texto: texto, lineas: lineas)
+            n.userInfo["previo"] = NotifPush.paraVer(titulo: titulo, texto: texto, lineas: lineas, quien: quien, tema: tema)
             if let clase, let plan {
                 guard AjustesNotif.leer()[clase]?.vista == .desbloqueado else { self.publicar(n, id: id, plan: plan, tipo: clase); return }
                 UNUserNotificationCenter.current().getNotificationSettings { s in
@@ -102,8 +117,18 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
             Task { @MainActor in OrdenarRitmo.shared.respuesta(id: o, accion: accion); fin() }   // «Mañana» corre sin abrir la app: fin al terminar
             return
         }
+        // «Tomando notas» (Conferencia.swift): «Seguir tomando notas» o «Terminar», solo de esa reunión; tocarla abre la app.
+        if let id = u["notas"] as? String {
+            let accion = r.actionIdentifier
+            DispatchQueue.main.async {
+                if accion == Notificaciones.notasSeguir { Conferencia.shared.seguir(id: id) }
+                if accion == Notificaciones.notasTerminar { Conferencia.shared.terminar(id: id) }
+                fin()
+            }
+            return
+        }
         // «Te toca a ti» (TeToca.swift): abre la pestaña del agente que necesita a Juan.
-        if let rol = u["tetoca"] as? String {
+        if let rol = u["tetoca"] as? String ?? NotifPush.teToca(u) {
             if r.actionIdentifier != UNNotificationDismissActionIdentifier { DispatchQueue.main.async { TeToca.shared.desdeNotificacion(rol) } }
             fin(); return
         }
@@ -119,6 +144,37 @@ final class Notificaciones: NSObject, UNUserNotificationCenterDelegate {
             }
         }
         fin()
+    }
+
+    // MARK: - Alma escuchando (Conferencia: notas de una reunión)
+
+    static let notasSeguir = "alma.notas.seguir", notasTerminar = "alma.notas.terminar"
+    /// Con «Terminar»; si las pidieron hablando, también con «Seguir tomando notas» (con el iPhone desbloqueado).
+    static func categoriasNotas() -> [UNNotificationCategory] {
+        let terminar = UNNotificationAction(identifier: notasTerminar, title: NotasReunionReglas.botonTerminar, options: [])
+        let seguir = UNNotificationAction(identifier: notasSeguir, title: NotasReunionReglas.botonSeguir, options: [.authenticationRequired])
+        return [UNNotificationCategory(identifier: "alma.notas", actions: [terminar], intentIdentifiers: [], options: []),
+                UNNotificationCategory(identifier: "alma.notas.voz", actions: [seguir, terminar], intentIdentifiers: [], options: [])]
+    }
+    /// Que Alma escucha se avisa en el aparato que escucha: también en el iPad con el Modo compañero. Sin sonido (hay gente
+    /// hablando), salvo `suena`. Si mientras tanto terminó, no sale.
+    func notas(_ que: String, id: String, titulo: String, texto: String, seguir: Bool, suena: Bool = false) {
+        conPermiso {
+            DispatchQueue.main.async {
+                guard Conferencia.shared.sigue(id) else { return }
+                let n = UNMutableNotificationContent()
+                n.title = titulo; n.body = texto
+                n.sound = suena && !VozNativa.enLlamadaAhora ? .default : nil
+                n.threadIdentifier = "alma.notas"; n.categoryIdentifier = seguir ? "alma.notas.voz" : "alma.notas"
+                n.userInfo = ["notas": id]
+                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "notas-" + que + "-" + id, content: n, trigger: nil))
+            }
+        }
+    }
+    /// Terminó (o ya se ve en la app): se quitan.
+    func quitarNotas(_ id: String, solo: [String] = ["tomando", "avisa", "no-oigo"]) {
+        let ids = solo.map { "notas-" + $0 + "-" + id }, c = UNUserNotificationCenter.current()
+        c.removePendingNotificationRequests(withIdentifiers: ids); c.removeDeliveredNotifications(withIdentifiers: ids)
     }
 
     /// El número del ícono: temas por retomar.

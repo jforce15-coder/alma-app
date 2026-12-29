@@ -36,6 +36,9 @@ enum ActividadReglas {
         /// Los pedidos fijados en la Isla (Progreso de cada pedido, Hub Decisión 100): la etapa del que toca, con el mini
         /// universo del de Los 4 que la hace; si hay varios, rotan. La pone solo la app (ProgresoReglas.actividad).
         case progreso
+        /// Alma está escuchando en el modo conferencia o tomando notas de una reunión (NotasReunionReglas): nace y muere con la
+        /// escucha, con «Terminar» a la mano. La pone solo la app (Conferencia).
+        case notas
 
         /// Las que puede poner una página del Hub. El encargo y la llamada los pone solo la app (los sabe ella).
         var dePagina: Bool { [.limpieza, .moment, .musica, .jam].contains(self) }
@@ -83,6 +86,8 @@ enum ActividadReglas {
         /// Un mensaje de Alma que llegó con la app fuera de la vista (Hub Decisión 103, AvisoFormaReglas): mientras esté, la
         /// isla lo muestra como el banner B (el mensaje a un lado, Alma viva del otro). nil casi siempre.
         var aviso: Aviso? = nil
+        /// Solo las notas de una reunión que pidieron hablando: lleva «Seguir tomando notas» (sin ese toque se apagan solas).
+        var seguir: Bool = false
     }
 
     /// El aviso en la isla (AvisoFormaReglas.aviso lo arma; IslaActividades lo pone en la Actividad viva).
@@ -97,6 +102,11 @@ enum ActividadReglas {
         var rol: Int?
         /// En no molestar (reunión, llamada, conferencia): solo el número.
         var pildora: Bool
+        /// Está entrando: la forma chica dice su palabra. Después (entraHasta) vuelven Los 4 con el número de pendientes.
+        var entra: Bool
+        var entraHasta: Date
+        /// Se lee solo con el iPhone desbloqueado (Hub Decisión 150): la pantalla bloqueada no dice de qué es.
+        var reservado: Bool = false
         var cuantos: Int
         /// Hasta cuándo se queda.
         var hasta: Date
@@ -135,7 +145,7 @@ enum ActividadReglas {
         case .encargo, .limpieza: return .progreso
         case .musica, .jam: return .ecualizador
         case .moment: return .cuenta
-        case .llamada: return .reloj
+        case .llamada, .notas: return .reloj
         case .fondo: return .los4
         case .progreso: return .etapas
         }
@@ -152,6 +162,7 @@ enum ActividadReglas {
         case .moment: return "camera.aperture"
         case .limpieza: return "bubbles.and.sparkles"
         case .progreso: return "los4uno"
+        case .notas: return "mic.fill"
         }
     }
 
@@ -300,6 +311,8 @@ enum ActividadReglas {
         case .llamada: return nil
         // Sin la app que la cambie se ve vieja enseguida (la app la quita al soltar el audio o al volver).
         case .fondo: return ahora.addingTimeInterval(2 * 60)
+        // La app la vuelve a mandar cada minuto mientras escucha: si la app se cerró, la tarjeta lo dice (alVer).
+        case .notas: return ahora.addingTimeInterval(150)
         }
     }
 
@@ -308,7 +321,7 @@ enum ActividadReglas {
         switch t {
         case .encargo, .limpieza: return 15 * 60
         case .jam: return 5 * 60
-        case .moment, .musica, .llamada, .fondo, .progreso: return 0
+        case .moment, .musica, .llamada, .fondo, .progreso, .notas: return 0
         }
     }
 
@@ -318,6 +331,8 @@ enum ActividadReglas {
     static func relevancia(_ t: Tipo, teToca: Bool) -> Double {
         if teToca { return 100 }
         switch t {
+        // El micrófono abierto se ve siempre: solo «Te toca» le gana.
+        case .notas: return 95
         case .moment: return 90
         case .fondo: return 85
         case .llamada: return 80
@@ -351,11 +366,26 @@ enum ActividadReglas {
 
     static func actualizar(antes: Estado?, ahora: Estado, tipo: Tipo, ultima: Date?, reloj: Date) -> Bool {
         guard let a = antes else { return true }
-        if a == ahora { return false }
+        if a == ahora {   // las notas laten cada minuto para no verse viejas mientras escuchan
+            return tipo == .notas && (ultima.map { reloj.timeIntervalSince($0) >= notasLate } ?? true)
+        }
         var x = ahora; x.niveles = a.niveles; x.giro = a.giro
         if x != a { return true }   // cambió el sentido
         guard let u = ultima else { return true }
         return reloj.timeIntervalSince(u) >= cadaCuanto(tipo)
+    }
+
+    // MARK: - Alma escuchando (el modo conferencia y las notas de una reunión)
+
+    static let notasLate: TimeInterval = 60
+    static func notas(titulo: String, linea: String, desde: Date, seguir: Bool) -> Estado {
+        Estado(titulo: limpio(titulo, max: tituloMax), linea: limpio(linea), color: coral, desde: desde,
+               enlace: enlace(tipo: .notas), seguir: seguir)
+    }
+    /// Lo que se ve: si la app dejó de latir (se cerró), la tarjeta ya no dice que escucha ni ofrece botones.
+    static func alVer(_ t: Tipo, _ e: Estado, vieja: Bool) -> Estado {
+        guard t == .notas, vieja else { return e }
+        return Estado(titulo: "Alma dejó de escuchar", linea: "Abre Alma para tomar notas otra vez", color: e.color, listo: true, enlace: e.enlace)
     }
 
     // MARK: - Movimiento (cambia en cada actualización; la isla lo anima)
@@ -499,5 +529,58 @@ enum ActividadReglas {
     /// El tamaño de lo que va a la isla (Apple: 4 KB como mucho, junto con lo estático).
     static func bytes(_ e: Estado, tipo: Tipo) -> Int {
         ((try? JSONEncoder().encode(e))?.count ?? bytesMax) + tipo.rawValue.utf8.count + 16
+    }
+}
+
+// MARK: - Leer lo que dejó otra versión (24-dic-2026)
+
+/// iOS guarda el estado de una Actividad viva y, al abrir la app ya actualizada, se lo da a la versión nueva. Con el lector que
+/// arma Swift, un campo nuevo que falta hace fallar la lectura al arrancar. Aquí ningún campo es obligatorio: lo que falta o
+/// cambió de forma toma su valor de siempre. Un campo nuevo se agrega también aquí (lo revisa Pruebas/Actividad).
+extension ActividadReglas.Estado {
+    init(from decoder: Decoder) throws {
+        self.init(titulo: "Alma", linea: "", color: ActividadReglas.coral)
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        titulo = (try? c.decode(String.self, forKey: .titulo)) ?? titulo
+        linea = (try? c.decode(String.self, forKey: .linea)) ?? linea
+        color = (try? c.decode(UInt32.self, forKey: .color)) ?? color
+        hechos = (try? c.decode(Int.self, forKey: .hechos)) ?? hechos
+        total = (try? c.decode(Int.self, forKey: .total)) ?? total
+        fin = try? c.decode(Date.self, forKey: .fin)
+        desde = try? c.decode(Date.self, forKey: .desde)
+        niveles = (try? c.decode([Double].self, forKey: .niveles)) ?? niveles
+        giro = (try? c.decode(Double.self, forKey: .giro)) ?? giro
+        teToca = (try? c.decode(Bool.self, forKey: .teToca)) ?? teToca
+        puntos = (try? c.decode([ActividadReglas.Punto].self, forKey: .puntos)) ?? puntos
+        gente = (try? c.decode(Int.self, forKey: .gente)) ?? gente
+        listo = (try? c.decode(Bool.self, forKey: .listo)) ?? listo
+        enlace = (try? c.decode(String.self, forKey: .enlace)) ?? enlace
+        fondo = try? c.decode(IslaFondoReglas.Fondo.self, forKey: .fondo)
+        progreso = try? c.decode(ProgresoReglas.Isla.self, forKey: .progreso)
+        aviso = try? c.decode(ActividadReglas.Aviso.self, forKey: .aviso)
+        seguir = (try? c.decode(Bool.self, forKey: .seguir)) ?? seguir
+    }
+}
+
+extension ActividadReglas.Aviso {
+    /// Un aviso de otra versión: ya entró (no vuelve a salir con su palabra) y, sin su hora de irse, se va ya. Si no se sabe si
+    /// es reservado, la pantalla bloqueada no dice de qué es.
+    init(from decoder: Decoder) throws {
+        self.init(de: "Alma", titulo: "", linea: "", decide: false, los4: false, rol: nil, pildora: false, entra: false,
+                  entraHasta: .distantPast, reservado: true, cuantos: 1, hasta: .distantPast, ruta: "")
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        de = (try? c.decode(String.self, forKey: .de)) ?? de
+        titulo = (try? c.decode(String.self, forKey: .titulo)) ?? titulo
+        linea = (try? c.decode(String.self, forKey: .linea)) ?? linea
+        decide = (try? c.decode(Bool.self, forKey: .decide)) ?? decide
+        los4 = (try? c.decode(Bool.self, forKey: .los4)) ?? los4
+        rol = try? c.decode(Int.self, forKey: .rol)
+        pildora = (try? c.decode(Bool.self, forKey: .pildora)) ?? pildora
+        entra = (try? c.decode(Bool.self, forKey: .entra)) ?? entra
+        entraHasta = (try? c.decode(Date.self, forKey: .entraHasta)) ?? entraHasta
+        reservado = (try? c.decode(Bool.self, forKey: .reservado)) ?? reservado
+        cuantos = (try? c.decode(Int.self, forKey: .cuantos)) ?? cuantos
+        hasta = (try? c.decode(Date.self, forKey: .hasta)) ?? hasta
+        ruta = (try? c.decode(String.self, forKey: .ruta)) ?? ruta
     }
 }

@@ -121,5 +121,21 @@ revisa(todas.allSatisfy { $0.respira <= 1 + R.Ritmo.respiraVivo + 1e-9 && $0.res
 revisa(todas.allSatisfy { abs($0.cabeza) <= R.Ritmo.cabezaGrados * .pi / 180 + 1e-9 }, "la cabeza no pasa de 1,6°")
 revisa(todas.allSatisfy { $0.hombros <= R.Ritmo.hombros + 1e-9 }, "los hombros no pasan de 0,6 %")
 
+// MARK: - Lo que Juan eligió y la Hoja «Tu foto»
+
+revisa(R.estiloElegido == .vivo, "el estilo de la app es B · Vivo (Juan, banco «Foto viva», 18-dic-2026)")
+revisa(R.seMueve(mapa([cara()]), encendida: true), "con «Mi foto habla» encendida, una selfie se mueve")
+revisa(!R.seMueve(mapa([cara()]), encendida: false), "apagada (H8), la foto se queda quieta")
+revisa(!R.seMueve(paisaje, encendida: true), "un paisaje no se mueve aunque esté encendida")
+var dos = mapa([cara(x: 0.05), cara(x: 0.55)])
+revisa(R.faltaSoyYo(dos) && !R.faltaSoyYo(mapa([cara()])), "con dos caras sin marca, pregunta «¿cuál eres tú?»; con una, no")
+revisa(R.caraTocada(dos, en: R.Punto(0.7, 0.4)) == 1 && R.caraTocada(dos, en: R.Punto(0.2, 0.4)) == 0, "tocar una cara la encuentra")
+revisa(R.caraTocada(dos, en: R.Punto(0.5, 0.95)) == nil, "tocar fuera de las caras no marca ninguna")
+let grande = cara(x: 0.1, y: 0.1, lado: 0.8), chica = cara(x: 0.4, y: 0.4, lado: 0.15)
+revisa(R.caraTocada(mapa([grande, chica]), en: R.Punto(0.45, 0.45)) == 1, "con caras encimadas gana la más chica (la de adelante)")
+dos = R.marcarSoyYo(dos, 1)
+revisa(dos.soyYo == 1 && R.clasificar(dos) == .habla && !R.faltaSoyYo(dos), "al marcar «soy yo», habla esa cara")
+revisa(R.marcarSoyYo(dos, 9).soyYo == nil && R.marcarSoyYo(dos, nil).soyYo == nil, "un índice que no existe la desmarca")
+
 print(fallos == 0 ? "Foto que habla: todo bien" : "Foto que habla: \(fallos) fallo(s)")
 exit(fallos == 0 ? 0 : 1)

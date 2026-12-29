@@ -27,6 +27,8 @@ struct CamaraVista: View {
     @State private var ruta: [PasoCamara] = []
     /// El rollo abierto en la cámara: uno nuevo al abrir (en silencio), o el anterior que se eligió en el chip.
     @State private var rolloId: UUID?
+    /// El Turno de la cámara es de toda esta pantalla, no solo de la imagen en vivo (TurnoCamara).
+    @State private var turno = TurnoCamara.Sena()
 
     var body: some View {
         NavigationStack(path: $ruta) {
@@ -50,8 +52,14 @@ struct CamaraVista: View {
         .preferredColorScheme(.dark)
         // El Morph (Moments v3, T8): con el botón del menú de dónde salir, la Cámara aparece detrás del círculo que viaja.
         .modifier(MorphCamaraCapa())
-        .onAppear { if rolloId == nil { rolloId = rollos.nuevo().id } }
-        .onDisappear { if let id = rolloId { rollos.soltarSiVacio(id) } }
+        .onAppear {
+            TurnoCamara.shared.tomar(turno.id) {}
+            if rolloId == nil { rolloId = rollos.nuevo().id }
+        }
+        .onDisappear {
+            TurnoCamara.shared.soltar(turno.id)
+            if let id = rolloId { rollos.soltarSiVacio(id) }
+        }
     }
 
     /// Cambiar de rollo sin cerrar la cámara: nil es «Rollo nuevo». El que se deja, si quedó vacío, no se queda.
@@ -384,7 +392,7 @@ struct MiniaturaToma: View {
             if let img { Image(uiImage: img).resizable().scaledToFill() }
         }
         .clipped()
-        .task(id: toma.id.uuidString + "\(Int(toma.inicio * 10))") { img = await RollosCamara.shared.miniatura(rollo, toma) }
+        .task(id: toma.id.uuidString + "\(Int(toma.inicio * 10))" + (toma.neutro == true ? "\(rollo.look)\(String(describing: rollo.retoque))" : "")) { img = await RollosCamara.shared.miniatura(rollo, toma) }
     }
 }
 
@@ -494,6 +502,15 @@ struct RolloCamaraVista: View {
                     Text("FOTO · " + R.segundos(R.duracionFoto).uppercased() + " · ACERCAMIENTO SUAVE")
                         .font(EstiloCamara.mono(12)).foregroundStyle(EstiloCamara.gris)
                         .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                }
+                // El original tal como salió de la cámara (el RAW o el ProRes, si se tomó así). Un Moment sale con su video.
+                if let r = rollo, t.momento != true {
+                    ShareLink(item: RollosCamara.archivo(r, t.raw ?? t.archivo)) {
+                        Image(systemName: "square.and.arrow.up").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48)
+                            .background(RoundedRectangle(cornerRadius: 14).fill(EstiloCamara.boton))
+                    }
+                    .buttonStyle(.plain).foregroundStyle(EstiloCamara.tinta)
+                    .accessibilityLabel(t.raw == nil ? "Compartir el original" : "Compartir el RAW")
                 }
                 Button { borrarToma = true } label: {
                     Image(systemName: "trash").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48)
@@ -649,10 +666,14 @@ struct VisorToma: View {
                 Image(uiImage: foto).resizable().scaledToFit()
             }
         }
-        .task(id: "\(toma.id)-\(toma.inicio)-\(toma.fin)") {
+        .task(id: "\(toma.id)-\(toma.inicio)-\(toma.fin)-\(toma.neutro == true ? "\(rollo.look)-\(String(describing: rollo.retoque))" : "")") {
             let u = RollosCamara.archivo(rollo, toma.archivo)
             if toma.tipo == .video {
-                rep.poner(AVPlayerItem(url: u), desde: toma.inicio, hasta: toma.fin, mudo: true)
+                let item = AVPlayerItem(url: u)
+                // Un Moment guardado sin color encima se ve con el look del rollo, como saldrá en el video.
+                if let p = ReveladoCamara.plan(rollo, toma) { item.videoComposition = await ReveladoCamara.video(item.asset, p) }
+                if Task.isCancelled { return }
+                rep.poner(item, desde: toma.inicio, hasta: toma.fin, mudo: true)
                 rep.play()
             } else {
                 rep.pause()

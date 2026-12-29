@@ -25,7 +25,8 @@ final class ClubsGrabador: NSObject, ObservableObject, AVCaptureVideoDataOutputS
         let archivo: URL
         let modo: G.Modo
         let envolvente: [Float]
-        let texto: String
+        /// Lo que dijiste, con el tiempo de cada palabra.
+        let dicho: T.Dicho
     }
 
     /// La sesión de cámara y micrófono de Clubs (la única).
@@ -61,8 +62,8 @@ final class ClubsGrabador: NSObject, ObservableObject, AVCaptureVideoDataOutputS
     private var reconocedor: SFSpeechRecognizer?
     private var pedido: SFSpeechAudioBufferRecognitionRequest?
     private var tarea: SFSpeechRecognitionTask?
-    private var parcial = ""
-    private var definitivo: String?
+    private var parcial = T.Dicho()
+    private var definitivo: T.Dicho?
     private var textoListo = false
     private var alTexto: (() -> Void)?
 
@@ -150,9 +151,9 @@ final class ClubsGrabador: NSObject, ObservableObject, AVCaptureVideoDataOutputS
             apagar()
             pedido?.endAudio()
             let entregar: (Bool) -> Void = { [self] ok in
-                esperarTexto { texto in
+                esperarTexto { dicho in
                     var toma: Toma?
-                    if ok, let u = url { toma = Toma(archivo: u, modo: m, envolvente: niveles, texto: texto) }
+                    if ok, let u = url { toma = Toma(archivo: u, modo: m, envolvente: niveles, dicho: dicho) }
                     if toma == nil, let u = url { try? FileManager.default.removeItem(at: u) }
                     DispatchQueue.main.async { listo(toma) }
                 }
@@ -410,7 +411,9 @@ final class ClubsGrabador: NSObject, ObservableObject, AVCaptureVideoDataOutputS
         tarea = rec.recognitionTask(with: p) { [weak self] res, err in
             guard let self, self.ronda == r else { return }
             if let res {
-                self.parcial = res.bestTranscription.formattedString
+                let t = res.bestTranscription
+                self.parcial = T.Dicho(texto: t.formattedString,
+                                       palabras: t.segments.map { ClubsPalabra(texto: $0.substring, inicio: $0.timestamp, duracion: $0.duration) })
                 if res.isFinal {
                     self.definitivo = self.parcial
                     self.cerrarTexto()
@@ -422,7 +425,7 @@ final class ClubsGrabador: NSObject, ObservableObject, AVCaptureVideoDataOutputS
     }
 
     /// Espera el texto final un momento (ClubsTranscribirReglas.esperaFinal) y entrega el que vale.
-    private func esperarTexto(_ listo: @escaping (String) -> Void) {
+    private func esperarTexto(_ listo: @escaping (T.Dicho) -> Void) {
         let entregar: () -> Void = { [self] in
             let t = T.elegir(definitivo: definitivo, parcial: parcial)
             terminarTexto()
@@ -451,7 +454,7 @@ final class ClubsGrabador: NSObject, ObservableObject, AVCaptureVideoDataOutputS
         pedido = nil
         reconocedor = nil
         alTexto = nil
-        parcial = ""
+        parcial = T.Dicho()
         definitivo = nil
         textoListo = false
     }

@@ -229,22 +229,33 @@ enum CategoriasReglas {
     /// Mete lo que Alma acaba de ordenar: cada foto nueva va a su categoría (categoriaDe) con «Alma lo agrupó». Las que ya
     /// agrupó Alma siguen a categoriaDe (si Vision la ve mejor, se acomoda); lo que Tú moviste y lo que Alma trajo nunca
     /// cambia. Con `todas` (acceso completo a Fotos), las fotos que ya no están en el teléfono salen (los archivos no se tocan).
-    static func meter(_ fotos: [O.Foto], en e: Estado, todas: Bool) -> Estado {
+    /// `ademas`: otras categorías que Alma le suma a una foto sin sacarla de la suya (CategoriasPropuestasReglas: Viajes, Fotos
+    /// artísticas, Personas); `propuestas`: las que pueden nacer con eso.
+    static func meter(_ fotos: [O.Foto], en e: Estado, todas: Bool, ademas: [String: Set<String>] = [:],
+                      propuestas: [Categoria] = []) -> Estado {
         var r = e
         asegurarFabrica(&r)
+        asegurarPropuestas(propuestas, usadas: ademas.values.reduce(into: Set<String>()) { $0.formUnion($1) }, &r)
+        let hay = Set(r.categorias.map { $0.id })
         var vistas = Set<String>()
         vistas.reserveCapacity(fotos.count)
         for f in fotos {
             vistas.insert(f.id)
             let cat = categoriaDe(f, en: r)
             asegurarAnio(cat, &r)
+            var suyas: Set<String> = [cat]
+            for x in ademas[f.id] ?? [] where hay.contains(x) {
+                let va = porAnio(destino(x, r), f.fecha, r)
+                asegurarAnio(va, &r)
+                suyas.insert(va)
+            }
             if var p = r.piezas[f.id] {
                 p.fecha = f.fecha
                 p.clase = clase(f)
-                if p.quien == .alma { p.en = [cat] }
+                if p.quien == .alma { p.en = suyas }
                 r.piezas[f.id] = p
             } else {
-                r.piezas[f.id] = Pieza(id: f.id, clase: clase(f), fecha: f.fecha, quien: .alma, en: [cat])
+                r.piezas[f.id] = Pieza(id: f.id, clase: clase(f), fecha: f.fecha, quien: .alma, en: suyas)
             }
         }
         if todas {
@@ -258,6 +269,17 @@ enum CategoriasReglas {
         let ya = Set(e.categorias.map { $0.id })
         let faltan = deFabricaTodas.filter { !ya.contains($0.id) }
         if !faltan.isEmpty { e.categorias = faltan + e.categorias }
+    }
+
+    /// Una categoría propuesta nace la primera vez que hay fotos para ella, antes de Otros. Si el usuario ya tiene una con ese
+    /// nombre en el primer nivel, no nace: manda la suya.
+    static func asegurarPropuestas(_ ps: [Categoria], usadas: Set<String>, _ e: inout Estado) {
+        for c in ps where usadas.contains(c.id) && !e.categorias.contains(where: { $0.id == c.id }) {
+            let clave = O.sinAcentos(c.nombre).lowercased()
+            if visibles(e).contains(where: { $0.padre == nil && O.sinAcentos($0.nombre).lowercased() == clave }) { continue }
+            let otros = deFabrica(O.TipoFoto.otros).id
+            e.categorias.insert(c, at: e.categorias.firstIndex { $0.id == otros } ?? e.categorias.count)
+        }
     }
 
     // MARK: Archivos (la carpeta que el usuario eligió en Ordenar › Archivos)

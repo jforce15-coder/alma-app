@@ -30,6 +30,11 @@ struct RocaAlma: View {
     /// Quieta y sin reloj de animación: la isla del iPhone con la app cerrada (Actividades en vivo, IslaAlma) no corre bucles
     /// propios. Es la misma roca, en reposo.
     var fija: Bool = false
+    /// Alma expandida (Decisión 227 del Hub; AlmaExpandida.swift): cuánto ha crecido (0…1), cuánto miden sus ojos frente a su
+    /// tamaño en la piedra y cuánto se corren (en diámetros). Con 0, 1 y 0 es la roca de siempre.
+    var crece: CGFloat = 0
+    var ojosEscala: CGFloat = 1
+    var ojosSube: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var quieto
     @State private var gelatina = RocaPulso.Gelatina()
     @State private var luz = RocaBrillo.Fundido()
@@ -70,16 +75,21 @@ struct RocaAlma: View {
     private func roca(_ t: Double, G: RocaPulso.Gelatina, colores: [UInt32], quieto: Bool) -> some View {
         let aplasta = RocaTokens.Gelatina.aplasta
         return ZStack {
-            brillo
-                .opacity(min(1.5, RocaPulso.halo(t, nivel: Double(nivel), quieto: quieto) + G.v * RocaTokens.Gelatina.haloVoz))
+            // Al crecer se apaga antes de que nazca el brillo del borde: nunca los dos, ni una máscara del tamaño de la pantalla.
+            if haloCrece > 0.01 {
+                brillo
+                    .opacity(min(1.5, RocaPulso.halo(t, nivel: Double(nivel), quieto: quieto) + G.v * RocaTokens.Gelatina.haloVoz) * haloCrece)
+            }
             piedra(colores, t: t, quieto: quieto)
         }
-        .scaleEffect(RocaPulso.respira(t, enLlamada: enLlamada, quieto: quieto) * (1 + G.v))
+        .scaleEffect(1 + (RocaPulso.respira(t, enLlamada: enLlamada, quieto: quieto) * (1 + G.v) - 1) * (1 - Double(crece) * 0.8))
         // el bamboleo: se estira en un ángulo al azar en cada golpe de voz (como la web)
         .rotationEffect(.radians(G.angulo))
         .scaleEffect(x: 1 + G.w, y: 1 - G.w * aplasta)
         .rotationEffect(.radians(-G.angulo))
     }
+
+    private var haloCrece: Double { crece <= 0 ? 1 : max(0, 1 - Double(crece) * 2) }
 
     /// El halo: un círculo con el degradado que sale RocaTokens.brilloAfuera × d de la piedra, con la misma máscara que la web.
     private var brillo: some View {
@@ -110,12 +120,15 @@ struct RocaAlma: View {
         let banda = max(RocaTokens.anilloBandaMin, diametro * CGFloat(RocaTokens.anilloBanda))
         let S = RocaTokens.sombraLejos, sombra = RocaAlma.rgb(RocaTokens.sombraColor)
         return ZStack {
-            Circle()
-                .strokeBorder(LinearGradient(stops: halo, startPoint: .top, endPoint: .bottom), lineWidth: banda)
-                .frame(width: diametro + 2 * banda, height: diametro + 2 * banda)
+            if haloCrece > 0.01 {
+                Circle()
+                    .strokeBorder(LinearGradient(stops: halo, startPoint: .top, endPoint: .bottom), lineWidth: banda)
+                    .frame(width: diametro + 2 * banda, height: diametro + 2 * banda)
+                    .opacity(haloCrece)
+            }
             Circle()
                 .fill(RadialGradient(stops: RocaAlma.paradas(RocaTokens.alabastro), center: UnitPoint(x: RocaTokens.alabastroCentro.x, y: RocaTokens.alabastroCentro.y), startRadius: 0, endRadius: diametro * 0.62))
-                .shadow(color: sombra.opacity(S.alfa), radius: diametro * CGFloat(S.blur) / 2, y: diametro * CGFloat(S.y))
+                .shadow(color: sombra.opacity(S.alfa * haloCrece), radius: haloCrece > 0.01 ? diametro * CGFloat(S.blur) / 2 : 0, y: diametro * CGFloat(S.y))
             brilloInterno(colores)
             Circle()   // el borde: brillo arriba a la izquierda, sombra suave abajo
                 .fill(RadialGradient(stops: RocaTokens.bordeBrillo.map { .init(color: .white.opacity($0.alfa), location: $0.en) } +
@@ -123,10 +136,35 @@ struct RocaAlma: View {
                                      center: UnitPoint(x: RocaTokens.bordeCentro.x, y: RocaTokens.bordeCentro.y), startRadius: 0, endRadius: diametro * 0.72))
             // La cara sigue (Juan, 4-dic-2026): se queda también al llamar y al hablar; nunca se cambia por el destello. Es la
             // del inicio (Juan, 17-dic-2026: «Tenemos que siempre usar el oficial»): los ojos redondos, nunca las Λ ni el logo.
-            if glifo { OjosAlma(diametro: diametro, t: t, quieto: quieto) }
+            if glifo { OjosAlma(diametro: diametro * ojosEscala, t: t, quieto: quieto).offset(y: diametro * ojosSube) }
         }
         .frame(width: diametro, height: diametro)
     }
+}
+
+/// El brillo del borde de Alma expandida (Decisión 227 del Hub): el halo oficial, pero por dentro de la pantalla. El mismo
+/// degradado, enmascarado; solo cambia su opacidad. Respira y sigue la frase, no cada sílaba (menos de 3 destellos por segundo).
+struct BordeAlma: View {
+    var claudio: Bool, ancho: CGFloat, luz: Double, voz: Double, nivel: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var quieto
+    private static let paradas: [Gradient.Stop] = [.init(color: .black, location: 0), .init(color: .black.opacity(0.42), location: 0.3), .init(color: .black.opacity(0.12), location: 0.65), .init(color: .clear, location: 1)]
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: quieto)) { ctx in
+            let r = quieto ? 0.5 : 0.5 + 0.5 * sin(ctx.date.timeIntervalSinceReferenceDate * 2 * .pi / 4.6)
+            LinearGradient(stops: RocaAlma.paradas(claudio ? RocaTokens.haloClaudio : RocaTokens.haloAlma), startPoint: .top, endPoint: .bottom)
+                .mask {
+                    ZStack {
+                        HStack(spacing: 0) { lado(.leading).frame(width: ancho); Spacer(minLength: 0); lado(.trailing).frame(width: ancho) }
+                        VStack(spacing: 0) { lado(.top).frame(height: ancho); Spacer(minLength: 0); lado(.bottom).frame(height: ancho) }
+                    }
+                }
+                .opacity(min(1, luz * (0.84 + 0.32 * r)))
+        }
+        .opacity(min(1, 0.8 + voz * 0.4 * Double(nivel)))
+        .animation(.easeOut(duration: 0.45), value: nivel)
+        .accessibilityHidden(true)
+    }
+    private func lado(_ p: UnitPoint) -> LinearGradient { LinearGradient(stops: Self.paradas, startPoint: p, endPoint: UnitPoint(x: 1 - p.x, y: 1 - p.y)) }
 }
 
 /// UNA SOLA CARA (Juan, 17-dic-2026: «En las fotos estás usando a Alma dentro de la animación de las carpetas, pero no estás

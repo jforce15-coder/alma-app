@@ -7,6 +7,13 @@ Navegador con Alma integrada: abre cualquier página (las apps de Spacio AM, Git
 - **«Abrir en Alma»**: `alma://abrir?u=<enlace>` (atajo de Compartir de iOS).
 - **Guardar en Notas desde Compartir** (`CompartirAlma/`): en cualquier app (Notas del iPhone, Safari), Compartir («Enviar copia») → Alma guarda el
   texto o el enlace, sin internet y sin abrir la app; al volver a Alma aparece en Notas, por temas (Hub, Decisión 148).
+- **Lo de hoy en el teléfono** (Hub, Decisión 173): al volver al frente, como mucho cada 30 min, la app pide al Hub la agenda, las reservas, las
+  decisiones y lo demás de `hojita`, y lo guarda cifrado en el equipo (`Alma/LoDeHoy.swift`, reglas en `Alma/LoDeHoyReglas.swift`). Sin señal, Alma
+  contesta «¿qué tengo hoy?», «¿quién llega o sale?», «¿quién está hospedado?» y «¿qué decisiones tengo?». Se borra al cerrar sesión y a las 72 h.
+- **Maneja el teléfono con la voz** (parte 1): «quiero llamar a Gabriel», «márcale a Flor desde mi teléfono», «FaceTime a mi mamá», «mándale un
+  mensaje desde mi teléfono a Gabriel que voy tarde», «llévame a la oficina en Waze», «sube el brillo». Con señal y sin ella, en la voz local, el
+  Modo calle y sin internet (`Alma/Telefono.swift`, reglas en `Alma/TelefonoReglas.swift`). Alma nunca llama ni manda sola: iOS pregunta «¿Llamar?» y el
+  mensaje queda escrito para que la persona toque Enviar. «Llama a Gabriel» o «mándale un WhatsApp a Flor» sin «desde mi teléfono» siguen al Hub.
 - **Controles de Alma** en el Centro de control (iOS 18): Alma, Moment, Jam Studio, Navegador, Mensajes, Modo calle, Traducir, Sala, Ordenar y Nota rápida. Qué abre cada uno: `Alma/ControlesReglas.swift`; los botones: `IslaAlma/ControlesAlma.swift`.
 - En la pantalla de inicio se llama **Alma**; la ficha de App Store Connect es «Alma by Spacio AM».
 
@@ -21,4 +28,8 @@ Cada módulo vive dentro de Alma y también es una app aparte (Hub: Decisión 06
 - Cada PR la compila sin firmar (`testflight.yml`: «Probar Jam Studio» y «Compilar Jam Studio sin firmar»).
 - Sube a TestFlight con su propio robot (`.github/workflows/jam-studio.yml`), **apagado** hasta que exista su ficha en App Store Connect: se enciende con la variable del repo `JAM_STUDIO_TESTFLIGHT` = `si`. Alma nunca espera ni falla por Jam Studio.
 
-El proyecto de Xcode se genera con [XcodeGen](https://github.com/yonaskolb/XcodeGen) desde `project.yml`.
+**Pedazos** mide el **modelo por pedazos**: un modelo grande que no cabe en la memoria se parte en capas; las que caben se quedan en la memoria y las demás se leen del disco cada vez que escribe una palabra. La app mide en el iPhone, el iPad y la computadora (app de iPad en una Mac con chip de Apple) qué tan rápido lee el disco, cuánta memoria deja y cuánto aguanta antes de calentarse, con un modelo de prueba de números inventados que se borra al terminar, y dice cuántas palabras por segundo daría un modelo de verdad.
+- Target `Pedazos`, identificador `com.spacioam.pedazos`; en la App Store, «Pedazos by Alma». Reglas: `Pedazos/PedazosReglas.swift`, con su prueba en `Pruebas/Pedazos`; el que mide: `Pedazos/PedazosMotor.swift`. Sin red, sin llaves y sin permisos de iOS.
+- Cada PR la compila sin firmar («Probar Pedazos» y «Compilar Pedazos sin firmar»). Su robot (`.github/workflows/pedazos.yml`) está **apagado** hasta que exista su ficha en App Store Connect: se enciende con la variable `PEDAZOS_TESTFLIGHT` = `si`.
+
+El proyecto de Xcode se genera con [XcodeGen](https://github.com/yonaskolb/XcodeGen) desde `project.yml`. Los robots lo bajan ya compilado y con su suma de comprobación (`.github/xcodegen.sh`).

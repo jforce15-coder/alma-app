@@ -42,6 +42,7 @@ revisa(VozFluidaReglas.rapida(["ok": true, "pasar": true, "puente": "Déjame rev
 let pc = RespaldoReglas.pedido(token: "t", sesion: "s", texto: "¿Cuánto facturamos?", yaRapida: "pidió el completo")
 revisa(pc["action"] as? String == "calle" && pc["ya_rapida"] as? String == "pidió el completo", "la secretaria recibe ya_rapida")
 revisa(RespaldoReglas.pedido(token: "t", sesion: "s", texto: "hola")["ya_rapida"] == nil, "sin ya_rapida, el pedido de siempre")
+revisa(RespaldoReglas.pedido(token: "t", sesion: "s", texto: "hola", guardado: true)["guardado"] as? Bool == true && RespaldoReglas.pedido(token: "t", sesion: "s", texto: "hola")["guardado"] == nil, "guardado: solo si se pide")
 // El pedido al chico es el mismo de la respuesta rápida (calleRapida con la sesión)
 let pr = VozFluidaReglas.pedidoRapido(token: "t", sesion: "s", texto: "¿Cómo va todo?")
 revisa(pr["action"] as? String == "calleRapida" && pr["session"] as? String == "s" && pr["guardar_aparte"] as? Bool == true, "al chico va el mismo pedido calleRapida (guardar aparte: lo guarda el Hub grande)")

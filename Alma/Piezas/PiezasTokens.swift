@@ -57,4 +57,17 @@ enum PiezasTokens {
         static let pequeno: CGFloat = 40.0, mediano: CGFloat = 88.0, grande: CGFloat = 132.0
         static let rojo: UInt32 = 0xFF4D3D, verde: UInt32 = 0x7FD6A2, ambar: UInt32 = 0xF0A64A, gris: UInt32 = 0x8E8983
     }
+
+    /// El Botón Record único (Hub Decisión 159): círculos chico, mediano y grande; la píldora completa con «Record»; su LED.
+    enum Record {
+        static let chico: CGFloat = 40.0, mediano: CGFloat = 48.0, grande: CGFloat = 72.0
+        static let pildoraAlto: CGFloat = 44.0, toque: CGFloat = 44.0, led: CGFloat = 8.0, bajaPx: CGFloat = 1.0
+        static let cuerpoLuz: UInt32 = 0x2A2927
+        static let cuerpo: UInt32 = 0x1C1B1A
+        static let borde: UInt32 = 0x000000
+        static let tinta: UInt32 = 0xEDE8E1
+        static let ledApagado: UInt32 = 0x2A2826
+        static let ledGraba: UInt32 = 0xFF4D3D
+        static let ledPendiente: UInt32 = 0xF0A64A
+    }
 }

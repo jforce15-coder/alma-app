@@ -201,7 +201,7 @@ final class SpotifyAlma: NSObject, ObservableObject {
     func seguir(_ fin: ((Bool) -> Void)? = nil) {
         orden({ api, cb in api.resume(cb) }, fin)
     }
-    func siguiente() { orden({ api, cb in api.skip(toNext: cb) }, nil) }
+    func siguiente(_ fin: ((Bool) -> Void)? = nil) { orden({ api, cb in api.skip(toNext: cb) }, fin) }
     func anterior() { orden({ api, cb in api.skip(toPrevious: cb) }, nil) }
 
     /// Alma va a tomar el audio y Juan eligió que la llamada pause la música: la pausa ella (y lo anota para retomarla).

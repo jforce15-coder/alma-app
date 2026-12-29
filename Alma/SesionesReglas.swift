@@ -198,6 +198,18 @@ enum SesionesReglas {
         return v
     }
 
+    // MARK: - El toque tapado, otra vez (Mejora de navegación, 28-dic-2026)
+
+    /// 16 de 17 errores del día fueron un toque tapado en App Store Connect (su menú todavía se acomodaba). Un toque tapado se
+    /// vuelve a intentar UNA vez en el mismo paso, tras `tapadoEsperaS` (la página termina de moverse y se vuelve a centrar): no
+    /// cuenta como otro paso ni como reintento. Nunca con un aviso que ya se cerró solo (eso lo lleva AvisosReglas), con un sí
+    /// de Juan de por medio (ese sí es para un toque) ni con algo que pide permiso.
+    static let tapadoEsperaS: TimeInterval = 0.4
+    static let tapadoOtraVezMax = 1
+    static func otraVezTapado(_ r: [String: Any], vueltas: Int, conSi: Bool) -> Bool {
+        (r["tapado"] as? Bool) == true && r["aviso_cerrado"] == nil && r["necesita_permiso"] == nil && !conSi && vueltas < tapadoOtraVezMax
+    }
+
     // MARK: - Releer en el mismo paso
 
     /// Un «no» que se arregla leyendo otra vez (Mejora de navegación, 13-dic-2026): el número cambió o el texto no salió. La pestaña
@@ -229,12 +241,13 @@ enum SesionesReglas {
     /// Nunca valores de campos, cookies ni contraseñas, aunque vinieran en la respuesta.
     static func salida(_ r: [String: Any], pausa: String?, sitio: String) -> [String: Any] {
         if let m = pausa ?? (r["te_toca"] != nil ? (r["motivo"] as? String ?? "clave") : nil) {
-            var q: [String: Any] = ["motivo": ["clave", "codigo", "tarjeta", "captcha", "pago", "acceso", "llave"].contains(m) ? m : "clave", "sitio": sitio]
+            var q: [String: Any] = ["motivo": ["clave", "codigo", "tarjeta", "captcha", "pago", "acceso", "llave", "boton"].contains(m) ? m : "clave", "sitio": sitio]
+            if m == "boton", let b = r["que"] as? String, !b.isEmpty { q["que"] = tapar(String(b.prefix(120))) }   // un botón que toca Juan: cuál es
             if (r["a_medias"] as? Bool) == true { q["medias"] = true }   // la tarjeta del teléfono quedó a medias (TarjetaReglas.trasLlenar)
             return ["te_toca": q]
         }
         var o: [String: Any] = [:]
-        let permitidas: Set<String> = ["ok", "titulo", "url", "texto", "elementos", "cambio", "error", "necesita_permiso", "que", "archivo", "archivos", "enlaces"]
+        let permitidas: Set<String> = ["ok", "titulo", "url", "texto", "elementos", "cambio", "error", "necesita_permiso", "que", "fila", "archivo", "archivos", "enlaces"]
         for (k, v) in r where permitidas.contains(k) { o[k] = v }
         // Un «no» sin motivo no sirve a nadie (Juan, 13-dic-2026: «hay una pestaña abierta y no está haciendo nada»): si algo
         // tapa el elemento, sale qué lo tapa y su número; cualquier otro «no» mudo dice al menos que no hubo motivo.
@@ -246,6 +259,8 @@ enum SesionesReglas {
         } else if (o["ok"] as? Bool) == false, o["error"] == nil, o["necesita_permiso"] == nil {
             o["error"] = "La pestaña no pudo hacerlo y no dijo por qué. Vuelve a leer la página."
         }
+        // La página comprueba en el aparato si quedó bien escrito; aquí sale el sí o el no, nunca el valor.
+        if (r["confirmado"] as? Bool) == false { o["que"] = (o["que"] as? String ?? "") + " (ojo: el campo no quedó igual a lo que escribí; revísalo)" }
         o = o.reduce(into: [:]) { $0[$1.key] = taparTodo($1.value, llave: $1.key) }
         if let t = o["texto"] as? String, t.count > 1800 { o["texto"] = String(t.prefix(1800)) }
         if let e = o["elementos"] as? [Any], e.count > 60 { o["elementos"] = Array(e.prefix(60)) }
@@ -343,6 +358,15 @@ enum SesionesReglas {
         default: return 45
         }
     }
+    /// Sitio con riesgo de salida (Mejora de navegación, 20-dic-2026; Hub cuatro.js, cuatroRiesgoSalida_): el Hub manda el
+    /// «abrir» con esta nota interna. La pestaña le da 60 s de tope (sigue antes de los 90 s en que el Hub lo vuelve a dar) y
+    /// SesionAgente pide tiempo a iOS (beginBackgroundTask) mientras corre, para que el paso termine aunque la app salga.
+    static let notaRiesgoSalida = "sitio_riesgo_salida"
+    static let topeRiesgoSalida: TimeInterval = 60
+    static func riesgoSalida(_ nota: String?) -> Bool { nota == notaRiesgoSalida }
+    static func topePaso(_ accion: String, riesgoSalida: Bool) -> TimeInterval {
+        accion == "abrir" && riesgoSalida ? max(topePaso(accion), topeRiesgoSalida) : topePaso(accion)
+    }
     /// Cómo se nombra un paso en un motivo: «tocar 5», «abrir example.com»; nunca el texto escrito ni la dirección entera.
     static func pasoCorto(_ accion: String, datos: [String: Any]) -> String {
         let n = (datos["numero"] as? String) ?? ((datos["numero"] as? NSNumber)?.stringValue ?? "")
@@ -355,6 +379,7 @@ enum SesionesReglas {
     static func fraseTope(_ paso: String, segundos: TimeInterval) -> String {
         "La pestaña no terminó «\(paso)» en \(Int(segundos)) s y lo soltó. Puede que sí se haya hecho: lee la página antes de repetirlo."
     }
+    static let fraseCambioPestana = "La pestaña cambió mientras empezaba el paso. No hice nada: lee la página y vuelve a intentar."
     static let fraseJSMudo = "La página no contestó en 10 s: su JavaScript está trabado o espera algo. No pude confirmar el resultado. Lee la página; si sigue igual, ábrela de nuevo con abrir."
     static func fraseTrabada(_ paso: String, segundos: TimeInterval) -> String {
         "La app dejó de responder \(Int(segundos)) s mientras hacía «\(paso)» (la pantalla se trabó). Puede que sí se haya hecho. No repitas ese paso en este aparato hasta que Juan cierre y abra la app."
@@ -378,6 +403,10 @@ enum SesionesReglas {
     /// las pestañas siguen trabajando. En segundo plano no: iOS las detiene.
     enum Vida: Equatable { case activa, inactiva, fondo }
     static func late(_ v: Vida) -> Bool { v != .fondo }
+    /// El estado que va en cada latido (Hub sesiones.js, sesLatidoApp_): «activa» en la pantalla (aunque tenga algo del
+    /// sistema encima), «al_fondo» en el último latido al irse. Con «al_fondo» más de 20 s el Hub no le da partes nuevas y
+    /// pasa su «abrir» al otro aparato; 30 s sin otro latido, la da por no disponible hasta que vuelva.
+    static func estado(_ v: Vida) -> String { v == .fondo ? "al_fondo" : "activa" }
     /// ¿Se corre el paso que llegó? Solo con la app al frente (Mejora de navegación, 15-dic-2026: «abrir airbnb.com» fallaba
     /// con «la app salió de la pantalla»). Si no, la app no lo intenta: lo devuelve con no_disponible y el Hub lo reencola
     /// (al otro aparato si es un «abrir»; si no, espera a que esta app vuelva), sin contarlo como error.
@@ -585,14 +614,14 @@ enum SesionesReglas {
     }
     /// La pantalla de trabajo de la pestaña (13-dic-2026: en la tarjeta del mosaico la página medía muy poco de alto y la
     /// barra fija de abajo del sitio quedaba encima de los botones de arriba: el toque salía «tapado»). La página siempre
-    /// se dibuja en una pantalla de tamaño real, como mínimo la de un teléfono; en la tarjeta y en la miniatura del aviso
-    /// se ve en miniatura (misma proporción), nunca recortada ni apretada. A pantalla completa la usa Juan con el dedo y
+    /// se dibuja en una pantalla de tamaño real, como mínimo la de un teléfono; en la tarjeta
+    /// se ve en miniatura (misma proporción), nunca recortada ni apretada. A pantalla completa y en «Te toca a ti» la usa Juan y
     /// en el garaje ocupa la ventana: ahí va a su tamaño, sin escala. Un contenedor sin tamaño todavía: el mínimo.
     static let trabajoAncho = 390.0, trabajoAlto = 640.0
     struct Marco: Equatable { let ancho: Double; let alto: Double; let escala: Double }
     static func marco(ancho: Double, alto: Double, lugar: Lugar?) -> Marco {
         guard ancho >= 1, alto >= 1 else { return Marco(ancho: trabajoAncho, alto: trabajoAlto, escala: 1) }
-        guard lugar == .tarjeta || lugar == .aviso else { return Marco(ancho: ancho, alto: alto, escala: 1) }
+        guard lugar == .tarjeta else { return Marco(ancho: ancho, alto: alto, escala: 1) }
         let e = min(1, ancho / trabajoAncho, alto / trabajoAlto)
         return Marco(ancho: (ancho / e).rounded(), alto: (alto / e).rounded(), escala: e)
     }

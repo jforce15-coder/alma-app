@@ -1,9 +1,10 @@
 import SwiftUI
 import UIKit
 
-/// La animación de Alma entre pantallas nativas (Health, Respira, la conexión del anillo) y entre páginas de la app: la roca
-/// crece desde su punto hasta cubrir la pantalla, detrás se cambia o se carga y se encoge para mostrar la nueva.
-/// Transición de página (Juan, 12-dic-2026): con tono, el círculo se rellena de negro si la pantalla siguiente es oscura o de
+/// La animación de Alma entre pantallas nativas (Health, Respira, la conexión del anillo) y al cargar el inicio: la roca
+/// crece desde su punto hasta cubrir la pantalla, detrás se cambia o se carga y se encoge para mostrar la nueva. Entre páginas
+/// nunca sale (Juan, 24-dic-2026; TransicionReglas.tapar).
+/// Con tono (Juan, 12-dic-2026), el círculo se rellena de negro si la pantalla siguiente es oscura o de
 /// blanco si es clara (TransicionReglas); si la carga tarda, la roca oficial (lisa) respira al centro. Sin tono, la roca de
 /// siempre con su logo. Entre apps de Spacio AM, sa-nav (Hub) hace su propio portal: aquí no se duplica.
 /// El arranque (Juan, 17-dic-2026; ArranqueReglas.swift, Hub Decisión 103 (docs/decisiones/103-arranque-aterriza-en-la-roca.md)):

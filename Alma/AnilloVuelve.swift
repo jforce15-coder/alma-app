@@ -116,6 +116,18 @@ enum AnilloVuelve {
         "El anillo no pudo abrir el micrófono (\(codigo)) · salida \(salida) · entrada \(entrada) · escucha \(Int(escucha)) Hz · mic \(Int(microfono)) Hz · fallo \(intentos)"
     }
 
+    /// Guardia 29-dic-2026 (Hub #2357): con el Bluetooth del carro, abrir el micrófono por manos libres (BluetoothHFP) falló con
+    /// 2003329396 («what», error sin detalle) con y sin la cancelación de eco, y el anillo se quedó sin micrófono casi 6 min,
+    /// hasta abrir la app: la ruta del carro tarda unos segundos en quedar lista. Ahora, si la salida o la entrada es manos
+    /// libres, se reintenta a los 3, 8 y 15 s (unos 26 s en total) antes de rendirse. Estos reintentos no cuentan como fallos
+    /// por ruta (fallosSeguidosMax): si no alcanzan, todo sigue como antes. Solo el tipo de puerto, nunca el nombre del aparato.
+    static let puertoManosLibres = "BluetoothHFP"
+    static let esperasManosLibres: [TimeInterval] = [3, 8, 15]
+    static func reintentoManosLibres(salida: String, entrada: String, hechos: Int) -> TimeInterval? {
+        guard salida == puertoManosLibres || entrada == puertoManosLibres else { return nil }
+        return hechos >= 0 && hechos < esperasManosLibres.count ? esperasManosLibres[hechos] : nil
+    }
+
     /// ¿Se puede poner la escucha del micrófono con este formato? (guardia 23-nov-2026: en llamada con el Bluetooth del carro,
     /// iOS cambió la ruta a manos libres y la app se cerró al reabrir el micrófono). Poner la escucha con un formato de 0 Hz,
     /// sin canales, o con una frecuencia distinta a la que da el micrófono de verdad (el viejo, de antes del cambio) lanza una

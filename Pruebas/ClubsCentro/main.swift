@@ -86,5 +86,10 @@ revisa(raro.escala.isFinite && raro.halo.isFinite && raro.luz.isFinite, "una fas
 revisa(Ce.limpia(-1) == 0 && Ce.limpia(2) == 1 && Ce.limpia(.nan) == 0, "limpia deja todo entre 0 y 1")
 revisa(cerca(Ce.luzFuerza, 0.5 * RocaTokens.luzFuerza), "la luz de adentro, con la fuerza de la de la roca")
 
+// La Foto que habla (T3 de foto-que-habla): solo tu nota de solo voz mueve tu foto (R-01).
+revisa(Ce.hablaMiFoto(soloVoz: true, esMia: true), "tu nota de solo voz: habla tu foto")
+revisa(!Ce.hablaMiFoto(soloVoz: true, esMia: false), "la nota de otro nunca mueve una foto (R-01)")
+revisa(!Ce.hablaMiFoto(soloVoz: false, esMia: true), "con video se ve lo grabado, no la foto")
+
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallos.")
 exit(fallos == 0 ? 0 : 1)

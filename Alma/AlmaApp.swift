@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Alma · navegador con Alma integrada.
 /// Abre cualquier página (las apps de Spacio AM, GitHub, Google…) y tiene a Alma a un toque, con la página como contexto.
@@ -10,6 +11,7 @@ struct AlmaApp: App {
     @UIApplicationDelegateAdaptor(AlmaDelegado.self) private var delegado
 
     init() {
+        EscaneoModelo.limpiaRestos()   // fotos a medias de un escaneo que se cortó
         // Con un anillo ya conectado antes, se retoma la conexión desde el arranque (también si iOS despierta la app por él).
         if Anillo.hayGuardado { _ = Anillo.shared; _ = AnilloAlma.shared }   // AnilloAlma: lo que Alma sabe del anillo (batería, pasos, ritmo)
         // Llave del anillo (LlaveAnillo.swift): encendida, Alma empieza cerrada y se abre con el anillo cerca o con Face ID.
@@ -24,8 +26,12 @@ struct AlmaApp: App {
         // El porqué de un cierre (guardia 21-nov-2026, FalloApp.swift): el informe de fallo de iOS y la excepción que tumbó la
         // app llegan al registro de la voz y al Hub apenas se vuelve a abrir.
         FalloApp.shared.empezar()
+        // El audio de una reunión que quedó a medias (la app se cerró) se borra al abrir (Conferencia.swift).
+        Conferencia.borrarAudioViejo()
         // Voz de respaldo (Hub #657, Senal.swift): la señal de internet se vigila desde el inicio; lo guardado sin internet se manda.
         Senal.shared.empezar()
+        // Lo de hoy en el teléfono (Hub Decisión 173, LoDeHoy.swift): al volver al frente pide al Hub la copia cifrada para usar sin internet.
+        LoDeHoy.shared.empezar()
         // Modo compañero con sonido (Hub #727, Retransmision.swift): si está encendido en este dispositivo, busca la llamada del otro.
         Retransmision.shared.arrancar()
         // Una voz a la vez (Hub vivo.js, Companero.swift): el iPhone avisa al Hub que está activo; el iPad no abre otra por voz.
@@ -51,6 +57,8 @@ struct AlmaApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: .controlAlma)) { n in
                     if let a = n.object as? ControlesReglas.Accion { ControlesAbre.hacer(a, navegador) }
                 }
+                // Cuando Alma vuelve al frente se borran las fotos a medias de un escaneo cortado; nunca con uno en curso (EscaneoVista.swift).
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in EscaneoModelo.limpiaRestos() }
         }
     }
 }

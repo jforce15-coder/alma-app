@@ -1,5 +1,5 @@
 // Pruebas de la lógica pura del oído del Modo calle (Alma/OidoCalle.swift). Corren solas, sin iOS:
-//   swiftc Alma/OidoCalle.swift Pruebas/OidoCalle/main.swift -o /tmp/oido && /tmp/oido
+//   swiftc Alma/OidoCalle.swift Alma/JuntaVozReglas.swift Pruebas/OidoCalle/main.swift -o /tmp/oido && /tmp/oido
 // Las corre el robot en cada PR (testflight.yml, «Probar el oído del Modo calle»).
 import Foundation
 
@@ -195,7 +195,7 @@ do {
     revisa(P.paso(pide: "", quieto: 7, lleva: 7, cerro: false, aviso: true) == .sigue, "un aviso espera 8 s")
     revisa(P.paso(pide: "anota pan", quieto: 0.5, lleva: 2, cerro: false, aviso: false) == .sigue, "con pedido y sin pausa: sigue")
     revisa(P.paso(pide: "anota pan", quieto: 1.5, lleva: 2, cerro: false, aviso: false) == .sigue, "con pedido, 1,5 s quieto todavía no corta (3-dic)")
-    revisa(P.paso(pide: "anota pan", quieto: 1.9, lleva: 2, cerro: false, aviso: false) == .mandar, "con pedido y pausa de 1,8 s: se manda")
+    revisa(P.paso(pide: "anota pan", quieto: 2.4, lleva: 3, cerro: false, aviso: false) == .mandar, "con pedido, su pausa de 1,8 s y medio segundo por si sigue (JuntaVozReglas): se manda")
     revisa(P.paso(pide: "anota pan y leche", quieto: 0.1, lleva: 25.1, cerro: false, aviso: false) == .sigue, "a los 25 s ya no corta (4-dic: tope 60 s)")
     revisa(P.paso(pide: "anota pan y leche", quieto: 0.1, lleva: 60.1, cerro: false, aviso: false) == .mandar, "60 s como mucho")
     // Juan, 4-dic-2026 («en modo inicio me corta a media explicación»): la pausa depende de lo que lleva dicho.

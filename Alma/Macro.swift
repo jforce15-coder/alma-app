@@ -105,7 +105,8 @@ final class Macro: ObservableObject {
     /// Un toque de Juan en la página mientras enseña (el JS de jsEnsenar): se anota y Alma lo sabe, con lo que quedó a la vista.
     func vioToque(_ d: [String: Any]) {
         guard ensenando, ManosAlma.shared.nav?.privada == nil else { return }
-        let paso = MacroReglas.paso(texto: d["texto"] as? String ?? "", enlace: d["enlace"] as? String ?? "")
+        // Limpios antes de cortarlos.
+        let paso = MacroReglas.paso(texto: Direcciones.texto(d["texto"] as? String ?? ""), enlace: Direcciones.limpia(d["enlace"] as? String ?? ""))
         if leccion.count < 40 { leccion.append(paso) }
         let donde = d["url"] as? String ?? "", enlace = d["enlace"] as? String ?? ""
         func sinBarra(_ u: String) -> String { var t = u; while t.hasSuffix("/") { t.removeLast() }; return t }
@@ -118,10 +119,10 @@ final class Macro: ObservableObject {
                 if r?["te_toca"] != nil { t += " Ahora hay una pantalla privada: no la ves." }
                 else if let r {
                     if let u = r["url"] as? String, !u.isEmpty, self.abiertas.count < 40 { self.abiertas.append(u) }
-                    let x = (r["texto"] as? String ?? "").replacingOccurrences(of: "\n", with: " · ")
+                    let x = Direcciones.texto(r["texto"] as? String ?? "").replacingOccurrences(of: "\n", with: " · ")
                     t += " AHORA SE VE «" + (r["titulo"] as? String ?? "") + "» (" + (r["url"] as? String ?? "") + "): " + String(x.prefix(900))
                 }
-                VozNativa.shared.avisarMacro(t)
+                VozNativa.shared.avisarMacro(Direcciones.texto(t))
             }
         }
     }
@@ -133,13 +134,13 @@ final class Macro: ObservableObject {
   if (window.__almaToque) return; window.__almaToque = 1;
   document.addEventListener('click', function (ev) {
     try {
-      var p = window.__almaPrivada && window.__almaPrivada(); if (p && p.motivo) return;
+      var p = window.__almaPrivada && window.__almaPrivada(); if (!p || p.motivo !== '') return;
       var e = ev.target; if (!e || !e.closest) return;
       if (e.closest('input,textarea,select,[contenteditable],#__alma_senal')) return;
       var c = e.closest('a[href],button,summary,[role=button],[role=link],[role=tab],[role=menuitem],[aria-expanded],[onclick]') || e;
       var t = String(c.getAttribute('aria-label') || c.innerText || c.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80);
       var h = '', a = c.closest('a[href]'); if (a) { try { h = new URL(a.getAttribute('href'), location.href).href; } catch (x) {} }
-      webkit.messageHandlers.almaToque.postMessage({ texto: t, enlace: h.slice(0, 300), url: location.href });
+      webkit.messageHandlers.almaToque.postMessage({ texto: t, enlace: h.length > 4000 ? '' : h, url: location.href });
     } catch (x) {}
   }, true);
 })();
@@ -156,12 +157,12 @@ final class Macro: ObservableObject {
         case "seguir": seguir(); fin(responde(), false)
         case "leccion":
             fin(ManosAlma.json(["ok": true, "ensenando": ensenando, "lista": lista, "pasos": leccion,
-                                "que": ensenando ? "Esto es lo que Juan ha tocado mientras te enseña." : "Juan no está enseñando ahora (el botón Macro del navegador)."]), false)
+                                "que": ensenando ? "Esto es lo que Juan ha tocado mientras te enseña." : "Juan no está enseñando ahora (el botón Macro de Find by ALMA)."]), false)
         case "guardar": guardarGuia(p, fin)
         case "guardadas":
             fin(ManosAlma.json(["ok": true, "guardadas": recetas.map { ["nombre": $0.nombre, "sitio": $0.sitio, "tipo": $0.esGuia ? "guía de pasos" : "recorrido",
                                                                          "saca": $0.datos.map { $0.nombre }.joined(separator: ", ")] },
-                                "que": recetas.isEmpty ? "Todavía no hay macros guardadas. Juan enseña una con el botón Macro del navegador."
+                                "que": recetas.isEmpty ? "Todavía no hay macros guardadas. Juan enseña una con el botón Macro de Find by ALMA."
                                     : "Estas son las macros que Juan ya enseñó. Para repetir una: accion empezar con su nombre, sin volver a explicarla."]), false)
         case "olvidar":
             guard let r = MacroReglas.buscar(ManosAlma.texto(p["nombre"]), en: recetas) else {
@@ -246,7 +247,7 @@ final class Macro: ObservableObject {
                                 "que": "Empecé el recorrido: \(urls.count) páginas, \(MacroReglas.falta(urls.count, toques: plan.toques.count)). "
                                     + "Quedó guardada como «\(receta.nombre)» para repetirla sin volver a explicarla. "
                                     + "Dile a Juan cuántas son y que ya puede colgar: sigo sola mientras la app esté abierta y a la vista, "
-                                    + "y si la página pide «soy humano» lo espero. El avance se ve arriba del navegador."]), false)
+                                    + "y si la página pide «soy humano» lo espero. El avance se ve arriba de Find by ALMA."]), false)
         }
     }
 
@@ -259,7 +260,7 @@ final class Macro: ObservableObject {
         guard !nombre.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { falla("Falta nombre: cómo se llama la guía (por ejemplo «Transferencia del banco»).", fin); return }
         guard !leccion.isEmpty else {
             falla(ensenando ? "Juan todavía no ha tocado nada en la página: no hay pasos que guardar."
-                  : "No hay una lección: Juan enseña con el botón Macro del navegador y hace el formulario una vez.", fin); return
+                  : "No hay una lección: Juan enseña con el botón Macro de Find by ALMA y hace el formulario una vez.", fin); return
         }
         let sitio = URL(string: lista)?.host ?? ManosAlma.shared.nav?.web.url?.host ?? ""
         guard let r = MacroReglas.guia(nombre: nombre, pasos: leccion, lista: lista, sitio: sitio) else { falla("No pude armar la guía con lo que Juan tocó.", fin); return }
@@ -279,6 +280,7 @@ final class Macro: ObservableObject {
         let responde = { fin(ManosAlma.json(["ok": true, "guia": r.nombre, "pasos": pasos,
                                              "que": "Es una guía de pasos, no corre sola. Guía a Juan con senalar, UN paso a la vez, y espera su «listo». "
                                                 + "Contraseñas, códigos y tarjetas los escribe él. Antes de enviar o confirmar, pregúntale."]), false) }
+        if ManosAlma.shared.nav?.llaveALaVista == true { fin(ManosAlma.teToca(.llave), false); return }
         if let nav = ManosAlma.shared.nav, !r.lista.isEmpty, (nav.enInicio ? "" : NavegadorReglasSitio.base(nav.web.url?.host ?? "")) != r.sitio {
             nav.abrir(texto: r.lista)
             ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 1.5) { _ in responde() }
@@ -330,7 +332,7 @@ final class Macro: ObservableObject {
         let version = directa ? "directa" : "original"
         if r.esGuia { falla("«\(r.nombre)» es una guía de pasos (un formulario): no corre sola. Llama a Alma y pídele que te guíe con ella."); return }
         guard estado != .corriendo && estado != .teToca else { falla("Ya hay un recorrido en marcha."); return }
-        guard let nav = ManosAlma.shared.nav else { falla("El navegador no está abierto."); return }
+        guard let nav = ManosAlma.shared.nav else { falla("Find by ALMA no está abierto."); return }
         if nav.privada != nil { falla("La página pide algo tuyo. Termina eso y vuelve a tocar la macro."); return }
         if let t = r.tarjeta {
             let va: () -> Void = { [weak self] in
@@ -422,13 +424,14 @@ final class Macro: ObservableObject {
             var h = h
             if h.nota.isEmpty, hallazgos.contains(where: { $0.url == h.url }) { h.nota = "Salió repetida: revisa el enlace." }
             hallazgos.append(h); guardar()
-            if volver { nav.web.goBack() }
+            if volver { nav.siDejaSalir { if $0 { nav.web.goBack() } } }   // si no deja, «correr» espera a Juan
             DispatchQueue.main.asyncAfter(deadline: .now() + MacroReglas.pausaEntre(azar: Double.random(in: 0...1))) { [weak self] in
                 guard let self, self.vuelta == v else { return }
                 self.correr()
             }
         }
         if !lista.isEmpty, !MacroReglas.mismaPagina(nav.web.url?.absoluteString ?? "", lista) {   // quedó dentro de un pedido: a la lista
+            guard !nav.llaveALaVista else { esperarAJuan(); return }
             guard intento < 3 else { plan.cuantas = hechas; finCorrida = .fallo; poner(.terminada); return }
             nav.abrir(texto: lista)
             ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 1) { [weak self] _ in
@@ -511,7 +514,7 @@ final class Macro: ObservableObject {
             let deLista = MacroReglas.elegir(self.enlacesLista, filtro: filtro, sitio: sitio, tope: tope)
             if deLista.count > urls.count { urls = deLista }
             let aqui = ManosAlma.shared.nav?.web.url?.absoluteString ?? ""
-            if urls.count <= 1, volver, !self.lista.isEmpty, aqui != self.lista, let nav = ManosAlma.shared.nav {
+            if urls.count <= 1, volver, !self.lista.isEmpty, aqui != self.lista, let nav = ManosAlma.shared.nav, !nav.llaveALaVista {
                 nav.abrir(texto: self.lista)
                 ManosAlma.shared.esperarLista(tope: NavegadorReglas.topeAbrir, minimo: 1) { [weak self] _ in
                     guard let self else { return }
@@ -560,6 +563,9 @@ final class Macro: ObservableObject {
     /// La forma de una Macro recién guardada va al Hub una vez, solo si es nueva o cambió (repetirla no la vuelve a mandar).
     private func mandarForma(_ r: MacroReglas.Receta, antes: MacroReglas.Receta?) {
         guard antes.map(MacroReglas.sinCandidata) != MacroReglas.sinCandidata(r), recetas.contains(where: { $0.id == r.id }) else { return }
+        let leccion = leccion.map(Direcciones.texto)
+        var r = r
+        r.lista = Direcciones.limpia(r.lista); r.pasos = r.pasos?.map(Direcciones.texto)
         alHub("macroGuardada", "forma", MacroReglas.paraHub(r, leccion: leccion))
     }
     /// El recibo de la corrida que acaba de terminar, parar o fallar: solo conteos (nunca enlaces, montos ni textos).
@@ -625,7 +631,7 @@ final class Macro: ObservableObject {
         }
         enviandoHoja = true; hoja = "Escribiendo \(pedidos.count) en la hoja…"
         var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 60
-        r.httpBody = try? JSONSerialization.data(withJSONObject: ["hub": 1, "action": "recorridoHoja", "app": "alma", "token": token, "session": sesion, "pedidos": pedidos])
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["hub": 1, "action": "recorridoHoja", "app": "alma", "token": token, "session": sesion, "pedidos": pedidos.map { Direcciones.salida($0) }])
         URLSession.shared.dataTask(with: r) { [weak self] data, _, err in
             let j = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             DispatchQueue.main.async {
@@ -648,6 +654,13 @@ final class Macro: ObservableObject {
         guard let nav = ManosAlma.shared.nav, UIApplication.shared.applicationState == .active else { pausaSola = true; poner(.pausada); return }
         // Juan volvió al inicio de Alma: el recorrido espera en pausa (no abre pestañas por su cuenta).
         guard nav.actual != 0 else { pausaSola = false; poner(.pausada); return }
+        // La página que se deja no puede tener una llave a la vista (NavegadorReglas.corre): esa la guarda Juan primero.
+        nav.siDejaSalir { [weak self] sale in
+            guard let self, self.vuelta == v, self.estado == .corriendo else { return }
+            if sale { self.seguirCon(nav, v) } else { self.esperarAJuan() }
+        }
+    }
+    private func seguirCon(_ nav: Navegador, _ v: Int) {
         if plan.tarjeta != nil { correrTarjeta(); return }
         let url = plan.urls[hechas]
         nav.abrir(texto: url)

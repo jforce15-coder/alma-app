@@ -24,8 +24,13 @@ enum PantallaPropiaReglas {
     static func conBarra(direccion: String, pedida: Bool) -> Bool { pedida || !propia(direccion) }
 
     /// El ✕ (cerrar y volver al inicio) también es cromo: en el inicio nunca; en una pantalla propia, solo si la página no
-    /// trae su roca (nunca una pantalla sin salida: las que la traen tienen su «‹ Volver» y la roca); fuera, siempre.
-    static func conCerrar(enInicio: Bool, propia: Bool, sinRoca: Bool) -> Bool { !enInicio && (!propia || sinRoca) }
+    /// trae su roca (nunca una pantalla sin salida: las que la traen tienen su «‹ Volver» y la roca); fuera, tampoco (se sale
+    /// desde la isla: navega).
+    static func conCerrar(enInicio: Bool, propia: Bool, sinRoca: Bool) -> Bool { !enInicio && propia && sinRoca }
+
+    /// El navegador con Alma en la isla (NavegadorIsla): toda página de fuera, también en blanco. Sus controles van abajo y
+    /// arriba en la isla; nada flota encima de la página.
+    static func navega(direccion: String, enInicio: Bool) -> Bool { !enInicio && !propia(direccion) }
 
     /// Hasta arriba, con la hora encima (Juan, 16-dic-2026: «Cuando estamos en las pruebas no aparece la pantalla completa...
     /// la batería y señal aparecen de otro fondo»). Fuera del inicio la página queda debajo de la hora y esa franja muestra

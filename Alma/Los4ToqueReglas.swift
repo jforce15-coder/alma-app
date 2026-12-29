@@ -42,6 +42,15 @@ enum Los4ToqueReglas {
         return .pregunta
     }
 
+    /// El ejemplo del banner de Los 4 (Hub alma/progreso.html, Decisión 201 del Hub: { accion: "sesiones", toque: 1, texto }): llega
+    /// escrito a la Pregunta de Los 4 y ahí espera; nunca se manda solo. Una línea, sin claves ni tarjetas y de 280 letras o
+    /// menos. nil: no hay ejemplo y el toque decide como siempre (destino).
+    static func ejemplo(_ x: Any?, pareceSecreto: (String) -> Bool) -> String? {
+        let t = s(x).components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+        guard !t.isEmpty, !pareceSecreto(t) else { return nil }
+        return String(t.prefix(280))
+    }
+
     /// Lo que Juan pide en la pregunta.
     enum Pedido: Equatable {
         case nada
@@ -89,11 +98,14 @@ enum Los4ToqueReglas {
         return .navegar(t)
     }
 
+    /// Lo más largo que puede ser un pedido. Al Hub le llega entero en el contexto de Los 4 (cuatroPaginaPedir_); él resume el
+    /// objetivo. Con 280 se perdía la mitad de un pedido de unas 60 palabras sin decirlo.
+    static let queMax = 1500
     /// Lo que se le manda al Hub por una tarea (cuatro → pagina, modo tarea). Nada con claves ni tarjetas.
     static func pedido(_ t: String, pareceSecreto: (String) -> Bool) -> [String: String]? {
         let x = t.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !x.isEmpty, !pareceSecreto(x) else { return nil }
-        return ["modo": "tarea", "que": String(x.prefix(280))]
+        return ["modo": "tarea", "que": String(x.prefix(queMax))]
     }
 
     /// Una sugerencia para tocar: `completa` la manda de una vez; si no, la pone en el campo para que Juan la termine.

@@ -26,7 +26,9 @@ final class CategoriasGuardadas: ObservableObject {
     func meter(_ fotos: [OrdenarReglas.Foto], todas: Bool) {
         indice = nil   // Vision acaba de mirar: buscar vuelve a leer el índice
         // Juan, 18-dic-2026: por defecto, categoría › año (CategoriasReglas.porDefecto).
-        poner(C.porDefecto(C.meter(fotos, en: estado, todas: todas)))
+        // T2 (Juan, 17-dic-2026): además se suman Viajes, Fotos artísticas y Personas (CategoriasPropuestasReglas).
+        poner(C.porDefecto(C.meter(fotos, en: estado, todas: todas,
+                                   ademas: CategoriasPropuestasReglas.ademas(fotos), propuestas: CategoriasPropuestasReglas.todas)))
     }
 
     // MARK: - Buscar con palabras (T4)

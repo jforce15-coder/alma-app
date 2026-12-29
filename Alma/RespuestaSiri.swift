@@ -8,6 +8,7 @@ import UserNotifications
 /// con una sola ventana (RespuestaSiriReglas.ventanaDeMas).
 final class AlmaDelegado: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        TurnoCamara.shared.empezar()   // la Cámara de Alma manda sobre las páginas que piden la cámara
         // Una sola ventana (en el iPad, «Nueva ventana» abriría otra Alma encima de la misma voz y el mismo anillo).
         NotificationCenter.default.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: .main) { n in
             guard let s = n.object as? UIScene, s.session.role == .windowApplication else { return }
@@ -48,6 +49,8 @@ final class AlmaDelegado: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let c = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
         if connectingSceneSession.role == .windowApplication { c.delegateClass = EscenaAlma.self }
+        // La segunda pantalla de Aprender antes de iOS 27 (Aprender.swift): sin la clase abierta, iOS sigue duplicando la pantalla.
+        if connectingSceneSession.role == .windowExternalDisplayNonInteractive { c.delegateClass = EscenaPared.self }
         return c
     }
 

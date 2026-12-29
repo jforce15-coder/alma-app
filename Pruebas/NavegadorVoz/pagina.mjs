@@ -8,6 +8,8 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DELICADO } from '../Manos/delicado.mjs';
+import { LLAVES } from '../Llaves/llaves.mjs';
 
 const require = createRequire(import.meta.url);
 let pw; try { pw = require('playwright'); } catch { pw = require('/opt/node22/lib/node_modules/playwright'); }
@@ -19,7 +21,7 @@ const crudo = (archivo, nombre) => {
   return s.slice(a, b);
 };
 const CAMPOS = '(function(){ if (window.__almaCampoTarjeta) return; var N = ' + crudo('TarjetaCampos.swift', 'static let lista') + ';\n' + crudo('TarjetaCampos.swift', 'static let jsCampo') + '\n';
-const PRIVADA = CAMPOS + crudo('Navegador.swift', 'static let jsPrivadaPagina'), MANOS = crudo('ManosAlma.swift', 'static let script');
+const PRIVADA = LLAVES + crudo('Navegador.swift', 'static let jsDetector') + '\n' + CAMPOS, MANOS = DELICADO + crudo('ManosAlma.swift', 'static let script');
 const capturas = process.argv[2];
 if (capturas) mkdirSync(capturas, { recursive: true });
 

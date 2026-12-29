@@ -88,6 +88,11 @@ enum ClubsCentroReglas {
                       halo: min(1, max(0, Q.halo + (h - Q.halo) * q)), luz: min(1, max(0, Q.luz + (l - Q.luz) * q)))
     }
 
+    /// ¿Se ve tu Foto que habla en el centro? (Hub specs/2026-12-17-foto-que-habla, T3.) Solo en una nota de solo voz (con
+    /// video se ve lo grabado) y solo si la nota es tuya: tu foto se mueve únicamente con lo que tú grabaste, nunca la de otro
+    /// (R-01). Lo demás muestra la cara de siempre.
+    static func hablaMiFoto(soloVoz: Bool, esMia: Bool) -> Bool { soloVoz && esMia }
+
     /// Un número de 0 a 1 (lo inválido cuenta como 0).
     static func limpia(_ x: Double) -> Double { x.isFinite ? min(1, max(0, x)) : 0 }
 }

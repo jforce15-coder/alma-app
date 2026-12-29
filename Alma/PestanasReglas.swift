@@ -107,4 +107,28 @@ enum PestanasReglas {
         if let g = guardada, g >= 1, g <= deNavegar { return g }
         return deNavegar
     }
+
+    // MARK: - El inicio nunca vive en una pestaña de navegar
+
+    /// Una pestaña de navegar que quedó en el inicio lo cargaba otra vez al tocar «Navegación»: parecía que el botón no hacía
+    /// nada y que la entrada se repetía, y volvía así al abrir la app (Juan, 24-dic-2026). El inicio va siempre en la de Alma.
+    static func esInicio(_ url: String) -> Bool {
+        guard let u = URL(string: url), u.host?.lowercased() == "hub.spacioam.com" else { return false }
+        return NavegadorReglas.mismaRuta("/alma/inicio.html", u.path)
+    }
+
+    /// Lo guardado sin los inicios, y cuál era la última (desde 1) ya con la lista limpia.
+    static func restaurar(_ guardadas: [String], ultima: Int?) -> (urls: [String], ultima: Int?) {
+        let urls = guardadas.filter { !esInicio($0) }
+        guard let u = ultima, u >= 1, u <= guardadas.count, !esInicio(guardadas[u - 1]) else { return (urls, nil) }
+        return (urls, guardadas.prefix(u).filter { !esInicio($0) }.count)
+    }
+
+    /// Qué pestaña abre «Navegación» (desde 1; urls: las de navegar, en orden): la última que se usó y, si es de Spacio AM,
+    /// la más reciente de la lista que sea de afuera. nil: una nueva con Google.
+    static func paraNavegar(_ urls: [String], ultima: Int?) -> Int? {
+        let afuera = { (i: Int) in !NavegadorReglas.esDeSpacio(URL(string: urls[i - 1])?.host) }
+        if let u = ultima, u >= 1, u <= urls.count, afuera(u) { return u }
+        return urls.indices.map { $0 + 1 }.last(where: afuera)
+    }
 }

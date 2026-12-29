@@ -160,6 +160,16 @@ revisa(cero.porPaso == 2_205 && cero.agregar([]) == nil, "sin frecuencia, la de 
 let ahora = Date(timeIntervalSince1970: 1_800_000_000)
 let n = G.nota(.camara, segundos: 42, envolvente: [Float](repeating: 0.3, count: 900), texto: "Voy", archivo: "/tmp/x.mp4", ahora: ahora)
 revisa(n.tipo == .video && n.duracion == 30 && n.envolvente.count == 600 && n.texto == "Voy" && n.archivo == "/tmp/x.mp4" && n.vista, "con cámara: video, nunca más que el tope")
+let conPalabras = G.nota(.audio, segundos: 2, envolvente: [], texto: "Voy el martes",
+                         palabras: [ClubsPalabra(texto: "Voy", inicio: 0.5, duracion: 0.25), ClubsPalabra(texto: "el", inicio: 1.5, duracion: 1), ClubsPalabra(texto: "martes", inicio: 2, duracion: 1)],
+                         archivo: "/tmp/x.m4a", ahora: ahora)
+revisa(conPalabras.palabras == [ClubsPalabra(texto: "Voy", inicio: 0.5, duracion: 0.25), ClubsPalabra(texto: "el", inicio: 1.5, duracion: 0.5)], "las palabras caben en lo que dura la nota")
+revisa(n.palabras == nil, "sin tiempos, la nota lo dice (nil)")
+let ida = try! JSONEncoder().encode(conPalabras)
+revisa(try! JSONDecoder().decode(ClubsNota.self, from: ida) == conPalabras, "los tiempos viajan con la nota")
+var deAntes = try! JSONSerialization.jsonObject(with: ida) as! [String: Any]
+deAntes["palabras"] = nil
+revisa(try! JSONDecoder().decode(ClubsNota.self, from: JSONSerialization.data(withJSONObject: deAntes)).palabras == nil, "una nota de antes, sin tiempos, se sigue leyendo")
 let v = G.nota(.audio, segundos: 2.5, envolvente: [Float](repeating: 0.3, count: 80), texto: "", archivo: "/tmp/x.m4a", ahora: ahora)
 revisa(v.tipo == .voz && v.duracion == 2.5 && v.envolvente.count == 50, "solo audio: su envolvente cortada a lo que dura")
 let f = G.nota(.foto, segundos: 4, envolvente: [0.5], texto: "", archivo: "/tmp/x.jpg", ahora: ahora)

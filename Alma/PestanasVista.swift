@@ -19,6 +19,8 @@ final class ArrastrePestanas: ObservableObject {
     @Published var activo = false
     /// El ancho de la página (lo mide DeslizaPestanas).
     var ancho: CGFloat = 390
+    /// Lo que separa la página de la vecina.
+    static let separacion: CGFloat = 12
     /// Mientras termina el resorte no se empieza otro arrastre.
     private var terminando = false
 
@@ -87,7 +89,7 @@ struct DeslizaPestanas<Pagina: View>: View {
                     if arrastre.activo && arrastre.vecina != .quedarse {
                         TarjetaVecina(vecina: arrastre.vecina)
                             .frame(width: g.size.width, height: g.size.height)
-                            .offset(x: arrastre.dx + (arrastre.dx < 0 ? g.size.width + 12 : -g.size.width - 12))
+                            .offset(x: arrastre.dx + (arrastre.dx < 0 ? g.size.width + ArrastrePestanas.separacion : -g.size.width - ArrastrePestanas.separacion))
                     }
                 }
                 .allowsHitTesting(false)
@@ -164,12 +166,56 @@ struct PestanasVista: View {
     @EnvironmentObject var nav: Navegador
     @Environment(\.dismiss) private var cerrar
     @State private var arrastres: [UUID: CGFloat] = [:]
+    /// Tus mundos (MundosVista): todas las páginas que abrió la persona, ordenadas. Se entra desde aquí y se vuelve aquí.
+    @State private var enMundos = false
+    @StateObject private var mundos = MundosPantalla()
+    /// La pregunta de Tus mundos, una sola vez aquí.
+    @State private var pregunta = false
 
     var body: some View {
+        if enMundos { MundosVista { enMundos = false } } else {
+            cuadricula
+                .onAppear { mundos.cargar() }
+                .alert(mundos.aviso ?? "", isPresented: Binding(get: { mundos.aviso != nil }, set: { if !$0 { mundos.aviso = nil } })) {
+                    Button("Bien", role: .cancel) {}
+                }
+                .onReceive(NotificationCenter.default.publisher(for: MundosGuardados.cuentaNueva)) { _ in pregunta = false; mundos.otraCuenta() }
+                .onChange(of: mundos.tablero) { _, t in
+                    guard let e = t?.estado, e.permiso == .sinPreguntar, !e.invitada, !pregunta else { return }
+                    pregunta = true
+                    MundosGuardados.shared.invitada()
+                }
+        }
+    }
+
+    private var aMundos: some View {
+        Button { pregunta = false; enMundos = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "folder").font(.system(size: 20, weight: .medium)).foregroundStyle(Color.almaCoral)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Tus mundos").font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(Color.almaTinta)
+                    Text("Lo que abriste, ya ordenado").font(Tema.letra(TemaReglas.nota)).foregroundStyle(Tema.color(TemaReglas.tintaSuave))
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(Tema.color(TemaReglas.tintaSuave))
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 56)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.almaBorde, lineWidth: 0.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .padding(.horizontal, 16).padding(.top, 10)
+    }
+
+    private var cuadricula: some View {
         GeometryReader { g in
             let cols = PestanasReglas.columnas(ancho: Double(g.size.width))
             let alto = min(g.size.height * 0.36, 300)
             VStack(spacing: 0) {
+                aMundos
+                if pregunta { PreguntaMundos { si in mundos.permitir(si); pregunta = false }.padding(.horizontal, 16).padding(.top, 8) }
                 ScrollViewReader { sv in
                     ScrollView {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: cols), spacing: 18) {

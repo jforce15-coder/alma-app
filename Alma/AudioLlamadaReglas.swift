@@ -115,4 +115,10 @@ enum AudioLlamadaReglas {
     /// excepción que Swift no atrapa y cierra la app a media llamada. El trozo queda agendado y suena cuando el motor vuelve
     /// (armarMotor enciende el reproductor al terminar).
     static func tocarAhora(motorAndando: Bool, sonando: Bool) -> Bool { motorAndando && !sonando }
+
+    // MARK: - El cambio de formato de la voz (guardia 16-dic-2026, Hub #1526 parte 4)
+
+    /// ¿Se puede reconectar el reproductor al formato que pide ElevenLabs? Solo con la salida viva (Hz y canales > 0): con la
+    /// salida en 0 Hz (la sesión suelta o cambiando de ruta) conectar es una excepción que Swift no atrapa y cierra la app.
+    static func cambiarFormatoSalida(salidaHz: Double, canales: UInt32) -> Bool { salidaHz > 0 && canales > 0 }
 }

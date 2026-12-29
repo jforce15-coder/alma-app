@@ -19,7 +19,7 @@ final class Temporizadores {
     static let cambio = Notification.Name("alma.temporizadores")
 
     typealias R = TemporizadorReglas
-    private let claveLista = "temporizadores_lista", claveAvisos = "temporizadores_avisos", claveSonados = "temporizadores_sonados", claveCola = "temporizadores_bocina"
+    private let claveLista = "temporizadores_lista", claveAvisos = "temporizadores_avisos", claveSonados = "temporizadores_sonados", claveCola = "temporizadores_bocina", claveQuitados = "temporizadores_quitados"
     let aparato = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
     private(set) var lista: [R.Temporizador] = []
     private var avisos: [String: String] = [:]        // id → huella de la notificación programada
@@ -70,7 +70,11 @@ final class Temporizadores {
         guard let s = R.segundos(p) else { listo("Falta de cuánto tiempo: pregúntale.", true); return }
         if let e = R.motivo(segundos: s, corriendo: R.vivos(mios, ahora: Date()).count) { listo(e, true); return }
         let nombre = R.nombre(p["nombre"])
-        BocinaTemporizador.shared.buscar(espera: R.esperaBuscar) { [weak self] b in
+        // Sin internet la bocina no puede bajar su alarma: lo cuida el celular.
+        let buscar: (@escaping (BocinasGoogleReglas.Bocina?) -> Void) -> Void = { fin in
+            if Senal.shared.hayRed { BocinaTemporizador.shared.buscar(espera: R.esperaBuscar, fin) } else { fin(nil) }
+        }
+        buscar { [weak self] b in
             guard let self else { return }
             if let b { self.bocina = b }
             let donde = R.donde(veBocina: b != nil)
@@ -79,7 +83,7 @@ final class Temporizadores {
                 let nuevo: R.Temporizador
                 if let j, (j["ok"] as? Bool) == true, let t = R.desdeHub([j["t"] ?? NSNull()]).first {
                     nuevo = t
-                    self.lista = R.unir(hub: R.desdeHub(j["lista"]), antes: self.lista, aparato: self.aparato, ahora: ahora)
+                    self.lista = R.unir(hub: self.delHub(j["lista"]), antes: self.lista, aparato: self.aparato, ahora: ahora)
                 } else if let j, (j["ok"] as? Bool) == false, let e = j["error"] as? String, e != "session" {
                     listo(e, true); return
                 } else {   // sin internet o sin sesión: vive solo aquí (igual suena)
@@ -95,7 +99,7 @@ final class Temporizadores {
 
     private func ver(_ listo: @escaping (String, Bool) -> Void) {
         hub(["accion": "ver", "aparato": aparato, "marcas": R.marcas(mios)]) { j in
-            if let j, (j["ok"] as? Bool) == true { self.lista = R.unir(hub: R.desdeHub(j["lista"]), antes: self.lista, aparato: self.aparato, ahora: Date()); self.aplicar() }
+            if let j, (j["ok"] as? Bool) == true { self.lista = R.unir(hub: self.delHub(j["lista"]), antes: self.lista, aparato: self.aparato, ahora: Date()); self.aplicar() }
             listo(R.respuestaVer(self.lista, ahora: Date()), false)
         }
     }
@@ -110,11 +114,12 @@ final class Temporizadores {
                 let locales = R.cuales(self.lista.filter { $0.id.hasPrefix("l") }, cual: cual, ahora: ahora)
                 quitados += locales
                 let fuera = Set(locales.map { $0.id })
-                self.lista = R.unir(hub: R.desdeHub(j["lista"]), antes: self.lista.filter { !fuera.contains($0.id) }, aparato: self.aparato, ahora: ahora)
+                self.lista = R.unir(hub: self.delHub(j["lista"]), antes: self.lista.filter { !fuera.contains($0.id) }, aparato: self.aparato, ahora: ahora)
             } else {   // sin internet: se quita aquí
                 quitados = R.cuales(self.lista, cual: cual, ahora: ahora)
                 let fuera = Set(quitados.map { $0.id })
                 self.lista = self.lista.filter { !fuera.contains($0.id) }
+                self.quitadosSinRed = Array((self.quitadosSinRed + fuera.filter { !$0.hasPrefix("l") }).suffix(20))   // el Hub aún los tiene
             }
             listo(R.respuestaCancelar(quitados, quedan: R.vivos(self.lista, ahora: ahora).count), false)
             self.aplicar()
@@ -136,7 +141,7 @@ final class Temporizadores {
                     self.pidiendo = false
                     self.ultimaSync = Date()
                     guard let j, (j["ok"] as? Bool) == true else { self.emitir(); return }
-                    self.lista = R.unir(hub: R.desdeHub(j["lista"]), antes: self.lista, aparato: self.aparato, ahora: Date())
+                    self.lista = R.unir(hub: self.delHub(j["lista"]), antes: self.lista, aparato: self.aparato, ahora: Date())
                     self.aplicar()
                 }
             }
@@ -159,7 +164,23 @@ final class Temporizadores {
         }
     }
 
+    /// Quitados sin internet: el Hub todavía no lo sabe. Sin esto volvían a la lista (y sonaban) al volver la señal.
+    private var quitadosSinRed: [String] {
+        get { UserDefaults.standard.stringArray(forKey: claveQuitados) ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: claveQuitados) }
+    }
+    /// La lista del Hub sin esos, y se le pide que los quite. Cuando ya no vienen, se olvidan.
+    private func delHub(_ x: Any?) -> [R.Temporizador] {
+        let antes = quitadosSinRed, l = R.desdeHub(x)
+        guard !antes.isEmpty else { return l }
+        let r = R.sinQuitados(l, quitados: antes)
+        quitadosSinRed = r.avisar
+        r.avisar.forEach { id in hub(["accion": "cancelar", "cual": id]) { _ in } }
+        return r.quedan
+    }
+
     private func hub(_ cuerpo: [String: Any], _ listo: @escaping ([String: Any]?) -> Void) {
+        guard Senal.shared.hayRed else { DispatchQueue.main.async { listo(nil) }; return }   // sin internet, al momento
         guard let url = Llave.leer("voz_url"), let token = Llave.leer("voz_token"), let sesion = Llave.leer("voz_sesion"), let u = URL(string: url) else {
             DispatchQueue.main.async { listo(nil) }; return
         }

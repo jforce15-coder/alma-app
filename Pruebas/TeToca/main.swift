@@ -32,6 +32,10 @@ do {
     revisa(T.aviso(nav("libre", local: "pago")) == nil, "un pago a la vista con Los 4 descansando no avisa")
 }
 
+// Tocar Los 4 abre la página grande de una vez solo si Juan tiene algo que hacer dentro de ella
+revisa([T.Que.clave, .codigo, .tarjeta, .captcha, .llave, .acceso].allSatisfy { $0.abreGrande }, "entrar, un código, un captcha o dar acceso: directo a la página grande")
+revisa([T.Que.permiso, .pago, .safari, .boton].allSatisfy { !$0.abreGrande }, "un permiso, un pago, el Safari o un botón: como siempre")
+
 // Qué dice (corto, con el nombre del agente)
 do {
     revisa(T.aviso(nav(pausa: "clave"))?.frase == "Navegador · Inicia sesión en airbnb.com", "«Navegador · Inicia sesión en airbnb.com» (la frase del modo enfoque)")
@@ -39,6 +43,17 @@ do {
     revisa(T.aviso(nav(pausa: "clave"))?.ayuda.contains("Listo, sigue") == true, "la pantalla privada dice cómo seguir: «Listo, sigue»")
     revisa(T.aviso(nav(espera: "pago"))?.ayuda.contains("nunca pagan") == true, "el pago lo hace Juan, nunca los agentes")
     revisa(T.Que.clave.conListo && T.Que.captcha.conListo && T.Que.safari.conListo && !T.Que.permiso.conListo && !T.Que.pago.conListo, "«Listo, sigue» en las pantallas privadas y en la espera del Safari")
+}
+
+// Un botón que toca Juan con su dedo
+do {
+    var b = nav("trabajando"); b.boton = "Eliminar · Ana"
+    let a = T.aviso(b)
+    revisa(a?.que == .boton && a?.frase == "Navegador · Eliminar · Ana" && a?.ayuda.contains("Eliminar · Ana") == true && a?.ayuda.contains("Los agentes no lo tocan") == true, "dice cuál es el botón y que lo toca él")
+    revisa(T.Que.boton.conListo, "sigue solo o con «Listo, sigue»")
+    var c = b; c.boton = "Eliminar · Luz"; revisa(T.aviso(c)?.clave != a?.clave, "otro botón es otro aviso")
+    b.boton = ""; revisa(T.aviso(b)?.frase == "Navegador · Toca tú el botón en airbnb.com", "sin saber cuál, dice el sitio")
+    b.estado = "libre"; revisa(T.aviso(b) == nil, "con el agente descansando no avisa")
 }
 
 // Uno a la vez: lo más urgente primero

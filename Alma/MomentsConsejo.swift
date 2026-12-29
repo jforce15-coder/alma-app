@@ -15,7 +15,7 @@ import Vision
 ///     lo que reconoce). Para nombrar lo que resalta usa lo último que Vision reconoció aquí (`ultimas`).
 ///   · `MomentsConsejoIsla` es Alma en la isla sobre la Cámara: la misma isla de siempre (AlmaEnIslaVista, forma acompaña; Hub
 ///     Decisiones 059 y 061: una sola isla, una sola roca) con el consejo en su línea. Sin isla (un iPhone con muesca o
-///     acostado, el iPad con la Cámara abierta), Alma no aconseja y la Cámara queda como antes.
+///     acostado, el iPad con la Cámara abierta), Alma no aconseja; sus marcas sí salen, para elegir qué se graba.
 final class MomentsConsejo: ObservableObject {
     typealias R = MomentsConsejoReglas
 
@@ -43,7 +43,7 @@ final class MomentsConsejo: ObservableObject {
 
     // MARK: - Hilo principal
 
-    /// Alma en la isla está a la vista sobre la Cámara en Moments (o dejó de estarlo).
+    /// La Cámara está en Moments, lista, sin grabar y sin nada encima (o dejó de estarlo).
     func activar(_ si: Bool) {
         candado.lock()
         let cambia = activo != si
@@ -87,6 +87,14 @@ final class MomentsConsejo: ObservableObject {
         guard R.tocaMirar(ahora: ahora, ultimo: ultimoCuadro, activo: activo, grabando: seGraba) else { return false }
         ultimoCuadro = ahora
         return true
+    }
+
+    /// ¿Toca seguir en este cuadro lo que la persona eligió? (ElegirSujeto: 6 por segundo, solo con algo elegido y nunca grabando.)
+    func tocaSeguir(_ ahora: Double) -> Bool {
+        candado.lock()
+        let si = activo, g = seGraba
+        candado.unlock()
+        return marcas.sujeto.toca(ahora, activo: si, grabando: g)
     }
 
     /// Mira un cuadro y lo suelta. Solo quedan números: la rejilla de luz y lo que Vision dice que hay.
@@ -181,6 +189,10 @@ struct MomentsConsejoIsla: View {
     @ObservedObject var consejo: MomentsConsejo
     /// La Cámara está en Moments, lista, sin grabar y sin nada encima (ni la revisión ni el Modo creador).
     let enMoments: Bool
+    /// La guía dibujada en la imagen: con ella a la vista, Alma calla en la isla (una sola voz a la vez) y sigue mirando.
+    @ObservedObject var guia: GuiaTomaVivo
+    @ObservedObject var movimiento: GuiaMovimientoVivo
+    private var frase: String? { guia.dibujo == nil && !movimiento.seVe ? consejo.frase : nil }
     @Environment(\.accessibilityReduceMotion) private var quieto
 
     var body: some View {
@@ -190,14 +202,15 @@ struct MomentsConsejoIsla: View {
             let ap = AlmaEnIslaReglas.aparato(ancho: g.size.width + m.leading + m.trailing, alto: g.size.height + m.top + m.bottom, arriba: m.top)
             let mira = enMoments && ap != nil
             ZStack {
-                if mira, let ap, let f = consejo.frase {
+                if mira, let ap, let f = frase {
                     AlmaEnIslaVista(modo: .acompana, ap: ap, titulo: f, soloDice: true) { _ in }
                         .transition(quieto ? .opacity : .opacity.combined(with: .scale(scale: 0.86, anchor: .top)))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .animation(quieto ? nil : .spring(response: 0.42, dampingFraction: 0.84), value: consejo.frase)
-            .onChange(of: mira, initial: true) { _, si in consejo.activar(si) }
+            .animation(quieto ? nil : .spring(response: 0.42, dampingFraction: 0.84), value: frase)
+            // Mira en Moments en todo aparato: sin isla (o acostado) Alma no habla, pero marca y se puede elegir qué se graba.
+            .onChange(of: enMoments, initial: true) { _, si in consejo.activar(si) }
         }
         .allowsHitTesting(false)
         .onDisappear { consejo.activar(false) }

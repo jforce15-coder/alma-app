@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// La Pregunta de Los 4 (Hub docs/GLOSARIO.md): tocar Los 4 quietos abre una pestaña nueva del Navegador con «¿Qué quieres
-/// buscar o ver?», sugerencias, un campo y, abajo, siempre «Navega con la voz» (BotonNavegaVoz va encima de esta vista en
-/// ContentView). Las reglas (adónde lleva el toque, navegar o tarea, las sugerencias, lo que va al Hub) están en
+/// buscar o ver?», sugerencias, un campo y, abajo, siempre «Navega con la voz» (BotonNavegaVoz, en la barra de abajo
+/// del navegador). Las reglas (adónde lleva el toque, navegar o tarea, las sugerencias, lo que va al Hub) están en
 /// Los4ToqueReglas.swift; aquí solo se dibuja. Una tarea va a Los 4 con SesionesAgentes.pedirDesdePagina (modo tarea).
 /// Find by ALMA (IntencionReglas, TramitePlanReglas): un trámite primero muestra su Plan del trámite (los pasos, que Juan
 /// cambia) con «Empezar» y «Cancelar»; nada corre antes de «Empezar». Cada tarea en curso se puede cancelar sola.
@@ -11,6 +11,9 @@ final class PreguntaLos4: ObservableObject {
     @Published var abierta = false
     /// Un trámite dicho en «Navega con la voz»: la pregunta se abre y calcula su plan.
     @Published var tramite: String?
+    /// El ejemplo del banner de Los 4: queda escrito en el campo; lo manda la persona.
+    @Published var ejemplo: String?
+    func abrir(ejemplo e: String) { ejemplo = e; abrir() }
     func abrir() { withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) { abierta = true } }
     func planear(_ que: String) { tramite = que; abrir() }
     func cerrar() { withAnimation(.easeOut(duration: 0.2)) { abierta = false } }
@@ -65,7 +68,7 @@ struct PreguntaLos4Vista: View {
                 if plan != nil { planVista }
                 if plan == nil && calculando == nil { sugerenciasVista }
                 if R.tareasEstilo == .seccion { tareasVista }
-                Spacer(minLength: 170)   // abajo, libre: ahí vive «Navega con la voz»
+                Spacer(minLength: 24)
             }
             .padding(.horizontal, 20)
             .frame(maxWidth: 560)
@@ -73,7 +76,8 @@ struct PreguntaLos4Vista: View {
             .scrollDismissesKeyboard(.interactively)
             if R.tareasEstilo == .boton && verTareas { listaArriba }
         }
-        .onAppear { cargarTareas(); tomarTramite() }
+        .onAppear { cargarTareas(); tomarTramite(); tomarEjemplo() }
+        .onChange(of: pregunta.ejemplo) { _, _ in tomarEjemplo() }
         .onChange(of: pregunta.tramite) { _, _ in tomarTramite() }
         .confirmationDialog(R.cancelarTitulo, isPresented: Binding(get: { cancelar != nil }, set: { if !$0 { cancelar = nil } }), titleVisibility: .visible) {
             Button("Cancelar la tarea", role: .destructive) { if let t = cancelar { cancelarTarea(t) }; cancelar = nil }
@@ -94,6 +98,8 @@ struct PreguntaLos4Vista: View {
             }
         } else {
             VStack(spacing: 6) {
+                // Su nombre arriba (Hub Decisión 180: Find by ALMA, el único nombre del navegador de Alma).
+                Text("Find by ALMA").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
                 Text("¿Qué quieres buscar o ver?").font(.system(size: estilo == .centro ? 30 : 24, weight: .semibold)).multilineTextAlignment(.center)
                 Text("Escribe, toca una idea o usa «Navega con la voz». Si es un trámite, Los 4 lo hacen por pasos.")
                     .font(.system(size: 15)).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -301,9 +307,9 @@ struct PreguntaLos4Vista: View {
         case .secreto:
             respuesta = (false, IntencionReglas.fraseSecreto)
         case .pagina(let x), .seccion(let x):
-            enCampo = false; pregunta.cerrar(); nav.abrir(texto: x)
+            enCampo = false; pregunta.cerrar(); nav.abrir(texto: x, persona: true)
         case .mejores(let q, _):
-            enCampo = false; pregunta.cerrar(); nav.abrir(texto: q.isEmpty ? t : q)
+            enCampo = false; pregunta.cerrar(); nav.abrir(texto: q.isEmpty ? t : q, persona: true)
         case .tramite(let x):
             enCampo = false; calcular(x)
         case .tarea(let x):
@@ -323,6 +329,12 @@ struct PreguntaLos4Vista: View {
     }
 
     // MARK: Find by ALMA: el Plan del trámite (TramitePlanReglas; Hub tramiteplan.js)
+
+    private func tomarEjemplo() {
+        guard let e = pregunta.ejemplo else { return }
+        pregunta.ejemplo = nil
+        texto = e; respuesta = nil; plan = nil; sinPlan = nil
+    }
 
     private func tomarTramite() {
         guard let q = pregunta.tramite else { return }

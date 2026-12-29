@@ -1,7 +1,7 @@
-// Pruebas de los efectos al grabar un Moment (Alma/MomentoEfectosReglas.swift; Moments v3, T3, Juan 16-dic-2026): la onda que
+// Pruebas de los efectos al grabar un Moment (Moments/MomentoEfectosReglas.swift; Moments v3, T3, Juan 16-dic-2026): la onda que
 // sale del obturador y cruza la pantalla, lo cálido detrás de ella, el polvo dorado que gira hacia el centro sin taparlo,
 // «Reducir movimiento» y el sonido propio de tiempo detenido (encima de la música, sin chasquidos ni saturar).
-//   swiftc Alma/MomentoEfectosReglas.swift Pruebas/MomentoEfectos/main.swift -o /tmp/momento-efectos && /tmp/momento-efectos
+//   swiftc Moments/MomentoEfectosReglas.swift Pruebas/MomentoEfectos/main.swift -o /tmp/momento-efectos && /tmp/momento-efectos
 // Las corre el robot en cada PR (testflight.yml, «Probar los efectos del Moment»).
 import Foundation
 

@@ -171,6 +171,9 @@ final class ClubsReproductor: ObservableObject {
 
     // MARK: - Lo de cada nota
 
+    /// El nivel de la voz de la nota que suena, en este instante (0…1): lo lee la Foto que habla del centro.
+    var nivel: Double { nivelAhora() }
+
     /// El nivel de la voz ahora (0…1): el instante del archivo que suena o, sin archivo, el reloj de la nota.
     private func nivelAhora() -> Double {
         guard let n = actual else { return 0 }

@@ -16,6 +16,9 @@ import UserNotifications
 ///     «Parar»; en una llamada solo vibra, para no pisar la voz de Alma;
 ///   · le avisa a cualquier página cada vez que cambia lo que se ve (Puente.swift → AlmaCoccion.evento → AlmaJoule.estado y el
 ///     evento «alma-coccion» de js/sa-nav.js del Hub, que pone «Cocinando: … · faltan …» en la píldora de la hora).
+/// El paro forzado (Juan, 29-dic-2026): «Cerrar de todos modos» acaba la cocción aquí aunque el Joule no conteste y deja
+/// guardado un paro pendiente (cerrarForzada, abajo), que Joule.swift cumple si el Joule vuelve y sigue calentando. Nunca
+/// se cierra sola: lo decide la persona.
 /// Las cuentas (el fin previsto, la corrección, la fase, cuándo suena) están en JouleReglas.swift, con sus pruebas.
 /// Leer el estado no crea Joule.shared: preguntar desde una página no prende el Bluetooth.
 final class CoccionJoule {
@@ -25,7 +28,8 @@ final class CoccionJoule {
 
     private typealias R = JouleReglas
     private let clave = "joule_coccion"
-    private let idFin = "joule.fin", idAgua = "joule.agua"
+    private let claveParo = "joule_paro"
+    private let idFin = "joule.fin", idAgua = "joule.agua", idParo = "joule.paro"
     private(set) var coccion: JouleReglas.Coccion?
     /// Hay una cocción en curso (o terminada y sin «Parar» todavía).
     var activa: Bool { coccion != nil }
@@ -42,9 +46,15 @@ final class CoccionJoule {
     private var huellaEmitida: String?
     /// La cocción que ya se acabó aquí (su inicio): el latido del otro aparato no la vuelve a traer.
     private var olvidada: Double?
+    /// El paro pendiente (la persona tocó «Cerrar de todos modos» sin que el Joule contestara): si el Joule vuelve y sigue
+    /// calentando, Joule.swift le manda el «parar» de verdad. Se cancela con otra cocción y vence a las 12 h.
+    private(set) var paro: JouleReglas.ParoPendiente?
 
     private init() {
         if let d = UserDefaults.standard.data(forKey: clave), let c = try? JSONDecoder().decode(JouleReglas.Coccion.self, from: d) { coccion = c }
+        if let d = UserDefaults.standard.data(forKey: claveParo), let x = try? JSONDecoder().decode(JouleReglas.ParoPendiente.self, from: d) {
+            if R.paroVigente(x, ahora: Date()) { paro = x } else { UserDefaults.standard.removeObject(forKey: claveParo) }
+        }
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.revisar()
         }
@@ -54,7 +64,8 @@ final class CoccionJoule {
     /// Al abrir la app (AlmaDelegado): con una cocción guardada, o si iOS abrió la app por el Joule (restauración de
     /// CoreBluetooth), se crea el Joule para que se reconecte solo; y se revisa si ya terminó.
     func alAbrir(porBluetooth: Bool) {
-        if coccion != nil || porBluetooth { _ = Joule.shared }
+        // Con un paro pendiente también: el Joule se reconecta solo y, si sigue calentando, se para.
+        if coccion != nil || porBluetooth || R.paroVigente(paro, ahora: Date()) { _ = Joule.shared }
         revisar()
     }
 
@@ -73,6 +84,7 @@ final class CoccionJoule {
 
     /// El Joule aceptó Iniciar: empieza una cocción nueva (calentando, sin fin previsto todavía).
     func empezar(receta: String?, objetivo: Double, minutos: Int) {
+        quitarParo()   // otra cocción: el paro pendiente de la anterior ya no cuenta
         pararAlarmaSola()
         quitarNotificaciones()
         coccion = R.empezarCoccion(receta: receta, objetivo: objetivo, minutos: minutos, ahora: Date())
@@ -118,13 +130,19 @@ final class CoccionJoule {
     /// 20 s; si no, la cocción sigue contando sin señal con el último fin previsto.
     func desdeHub(_ e: [String: Any]?, fresco: Bool) {
         let empezo = (e?["empezo"] as? NSNumber)?.doubleValue
-        guard let e, (e["activa"] as? Bool) == true, empezo == nil || empezo != olvidada else {
+        // La que se cerró aquí (también de todos modos: paro.empezo, que sobrevive a cerrar la app) no vuelve por el latido.
+        guard let e, (e["activa"] as? Bool) == true, empezo == nil || empezo != olvidada, !R.mismaCoccion(paro?.empezo, empezo) else {
             if fresco, coccion != nil, coccion?.termino == nil { terminarPorParar() }   // el dueño la paró
             conectado = fresco && coccion != nil; emitir()
             return
         }
         let ahora = Date(), antes = coccion
-        if coccion == nil {
+        // El dueño late OTRA cocción, más nueva que la que aquí se seguía: la de aquí se cambia por esa, con su inicio.
+        let otra = R.hubLateOtra(local: coccion?.empezo, hub: empezo)
+        if otra { pararAlarmaSola(); quitarNotificaciones() }   // la alarma y los avisos eran de la anterior
+        if coccion == nil || otra {
+            // El otro aparato inició otra cocción después: el paro pendiente de la anterior ya no cuenta (una anterior no lo quita).
+            if R.otraCoccionCancela(paro, empezo: empezo) { quitarParo() }
             var c = R.empezarCoccion(receta: e["receta"] as? String, objetivo: (e["objetivo"] as? NSNumber)?.doubleValue ?? 56,
                                      minutos: (e["minutos"] as? NSNumber)?.intValue ?? 0, ahora: ahora)
             if let em = empezo { c.empezo = Date(timeIntervalSince1970: em) }
@@ -136,7 +154,7 @@ final class CoccionJoule {
         if let a = (e["agua"] as? NSNumber)?.doubleValue { agua = a }
         conectado = fresco; ultimoDato = nil
         if coccion != antes { guardar() }
-        if R.reprogramar(antes: antes?.fin, despues: coccion?.fin) { programarFin() }
+        if otra || R.reprogramar(antes: antes?.fin, despues: coccion?.fin) { programarFin() }
         revisar()
     }
 
@@ -149,6 +167,50 @@ final class CoccionJoule {
         pararAlarmaSola()
         quitarNotificaciones()
         emitir(forzar: true)
+    }
+
+    // MARK: - El paro forzado
+
+    /// «Cerrar de todos modos» (lo decidió la persona, aquí o en el otro aparato; nunca sola): la cocción se acaba en este
+    /// aparato (tiempo, alarma, notificaciones y la píldora del inicio) y queda el paro pendiente desde `desde`. Devuelve el
+    /// inicio de la cocción cerrada (para avisarle al Hub cuál fue).
+    @discardableResult
+    func cerrarForzada(desde: Date, empezo: Double?, avisado: Bool) -> Double? {
+        let e = empezo ?? coccion.map { $0.empezo.timeIntervalSince1970.rounded() }
+        paro = R.ParoPendiente(desde: desde, empezo: e, avisado: avisado)
+        guardarParo()
+        terminarPorParar()
+        return e
+    }
+
+    /// El Hub ya sabe del cierre.
+    func paroAvisado() {
+        guard paro != nil, paro?.avisado == false else { return }
+        paro?.avisado = true
+        guardarParo()
+    }
+
+    /// El paro pendiente se cumplió, venció o se canceló (otra cocción).
+    func quitarParo() {
+        guard paro != nil else { return }
+        paro = nil
+        guardarParo()
+    }
+
+    /// El Joule volvió, seguía encendido y ya se paró: se dice (si la app no está a la vista, con una notificación).
+    func avisarParoHecho() {
+        quitarParo()
+        notificar(id: idParo, titulo: "Joule parado", cuerpo: R.textoParoHecho, en: nil)
+    }
+
+    /// El paro pendiente se quitó porque hay otra cocción más nueva: se dice (si la app no está a la vista, con una notificación).
+    func avisarParoOtra() {
+        notificar(id: idParo, titulo: "Joule", cuerpo: R.textoParoOtra, en: nil)
+    }
+
+    private func guardarParo() {
+        if let p = paro, let d = try? JSONEncoder().encode(p) { UserDefaults.standard.set(d, forKey: claveParo) }
+        else { UserDefaults.standard.removeObject(forKey: claveParo) }
     }
 
     /// «Parar» (el aviso de la app, la notificación tocada o la página): calla la alarma; si la cocción ya terminó, se acaba.

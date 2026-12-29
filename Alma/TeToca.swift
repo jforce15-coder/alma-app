@@ -20,7 +20,7 @@ final class TeToca: ObservableObject {
     @Published private(set) var visible = false
     /// La pestaña abierta a pantalla completa desde la ventanita (o desde la notificación).
     @Published private(set) var abierta: SesionesReglas.Rol?
-    /// La foto viva de la pestaña para la ventanita (se renueva cada 2 s mientras se ve).
+    /// La foto viva de la pestaña para la ventanita (se renueva cada 2 s mientras se ve). nil en una pantalla de Juan: sale un dibujo.
     @Published private(set) var miniatura: UIImage?
 
     /// La pantalla de Los 4 abierta: ahí ya sale «Te toca a ti» en la tarjeta (SesionesVista lo pone).
@@ -29,6 +29,8 @@ final class TeToca: ObservableObject {
     private var cerrado: [String: Date] = [:]
     private var notificado: [String: Date] = [:]
     private var visto: String?
+    /// La dirección del Hub que ya se intentó en la página abierta.
+    private var recuperada: String?
     private var subs: Set<AnyCancellable> = []
     private var reloj: Timer?
     private let ventana = VentanaTeToca()
@@ -57,6 +59,7 @@ final class TeToca: ObservableObject {
             return TeTocaReglas.Agente(rol: rol.rawValue, nombre: rol.nombre, estado: d["estado"] as? String ?? "", espera: d["espera"] as? String ?? "",
                                        sitio: sitio, pausa: (d["pausa"] as? [String: Any])?["motivo"] as? String,
                                        privadaLocal: SesionesAgentes.shared.pestanas[rol].flatMap { $0.privada?.rawValue ?? $0.deJuan },
+                                       boton: TeToca.boton(SesionesAgentes.shared.pestanas[rol]?.toca, d["pausa"] as? [String: Any]),
                                        pide: TeToca.pide(d["pide"] as? [String: Any]),
                                        esperaSafari: (d["espera_safari"] as? Bool) == true,
                                        compra: TeTocaReglas.compra(d["compra"] as? [String: Any]).linea,
@@ -65,6 +68,10 @@ final class TeToca: ObservableObject {
         }
     }
 
+    /// El botón que toca Juan: el de la pestaña de este aparato o el que cuenta el Hub.
+    static func boton(_ t: String?, _ pausa: [String: Any]?) -> String? {
+        t ?? ((pausa?["motivo"] as? String) == "boton" ? pausa?["que"] as? String ?? "" : nil)
+    }
     /// Lo que pidió permiso, en una línea: «Borrar las fotos viejas · Apartamento …».
     private static func pide(_ p: [String: Any]?) -> String? {
         guard let p else { return nil }
@@ -77,8 +84,13 @@ final class TeToca: ObservableObject {
         let a = TeTocaReglas.primero(agentes())
         cerrado = TeTocaReglas.olvidar(cerrado, vigente: a?.clave)
         if a != aviso { aviso = a }
+        // Abierta desde la notificación con la app recién encendida: la página llega con el primer latido.
+        if let r = abierta, let tab = SesionesAgentes.shared.pestanas[r], tab.enBlanco, let u = datos(r)["url"] as? String, u != recuperada {
+            recuperada = u; tab.recuperar(hub: u)
+        }
         let activa = UIApplication.shared.applicationState == .active
-        let ver = activa && abierta == nil && TeTocaReglas.mostrar(a, cerrado: cerrado, ahora: Date(), panelAbierto: panelAbierto)
+        let delante = a?.que == .boton && SesionesAgentes.shared.tocaDelante   // ya lo mira en su pestaña, con su aviso (AvisoTeToca)
+        let ver = activa && abierta == nil && !delante && TeTocaReglas.mostrar(a, cerrado: cerrado, ahora: Date(), panelAbierto: panelAbierto)
         if ver != visible { visible = ver }
         if ver, let a, visto != a.clave {
             visto = a.clave
@@ -95,9 +107,11 @@ final class TeToca: ObservableObject {
     /// Toque en la ventanita (o en la notificación): la pestaña a pantalla completa, lista para tocar y escribir.
     func abrir(_ rol: SesionesReglas.Rol) {
         guard let tab = SesionesAgentes.shared.pestana(rol) else { return }
+        if let r = abierta, r != rol { SesionesAgentes.shared.pestanas[r]?.ir(.tarjeta) }
         abierta = rol
         tab.ir(.aviso)
-        tab.recuperar(hub: datos(rol)["url"] as? String)
+        recuperada = datos(rol)["url"] as? String
+        tab.recuperar(hub: recuperada)
         revisar()
     }
     /// La X de la ventanita: vuelve a avisar como mucho cada 10 min mientras siga trabado.
@@ -145,11 +159,10 @@ final class TeToca: ObservableObject {
     // MARK: - La foto de la ventanita
 
     private func fotografiar() {
-        guard visible, let a = aviso, let rol = SesionesReglas.Rol(rawValue: a.rol), let tab = SesionesAgentes.shared.pestanas[rol],
-              tab.web.window != nil, !tab.enBlanco else { return }
-        guard !tab.conTarjeta else { miniatura = nil; return }   // con la tarjeta puesta no hay foto de la página
+        guard visible, let a = aviso, let rol = SesionesReglas.Rol(rawValue: a.rol), let tab = SesionesAgentes.shared.pestanas[rol] else { return }
+        // Una pantalla de Juan (una llave, una contraseña, un pago) no se fotografía: sale el dibujo.
         let c = WKSnapshotConfiguration(); c.snapshotWidth = 480
-        tab.web.takeSnapshot(with: c) { [weak self] img, _ in if let img, !tab.conTarjeta { self?.miniatura = img } }
+        tab.fotoDeAhora(c) { [weak self] img in if self?.aviso?.rol == a.rol { self?.miniatura = img } }
     }
 
     // MARK: - En segundo plano
@@ -243,6 +256,8 @@ final class RaizTeToca: UIViewController {
     private let host = UIHostingController(rootView: CapaTeToca())
     private var modo: VentanaTeToca.Modo = .nada
     private var punto: CGPoint?
+    /// Mueve la ventanita. Con la página grande se apaga: le quitaba los toques a la página al deslizar.
+    private lazy var arrastre = UIPanGestureRecognizer(target: self, action: #selector(arrastrar(_:)))
 
     override func loadView() {
         let v = UIView(); v.backgroundColor = .clear
@@ -255,7 +270,6 @@ final class RaizTeToca: UIViewController {
         view.addSubview(host.view)
         host.didMove(toParent: self)
         host.view.isHidden = true
-        let arrastre = UIPanGestureRecognizer(target: self, action: #selector(arrastrar(_:)))
         arrastre.cancelsTouchesInView = true
         host.view.addGestureRecognizer(arrastre)
         host.view.layer.shadowColor = UIColor.black.cgColor
@@ -266,6 +280,7 @@ final class RaizTeToca: UIViewController {
 
     func poner(_ m: VentanaTeToca.Modo) {
         modo = m
+        arrastre.isEnabled = m == .ventanita
         host.view.isHidden = m == .nada
         if m == .ventanita { host.view.alpha = 0; host.view.transform = CGAffineTransform(scaleX: 0.86, y: 0.86) }
         acomodar(animado: false)
@@ -352,7 +367,7 @@ struct CapaTeToca: View {
                 if let img = t.miniatura {
                     Image(uiImage: img).resizable().aspectRatio(contentMode: .fill)
                 } else {
-                    Image(systemName: "safari").font(.system(size: 28, weight: .light)).foregroundStyle(rol.color)
+                    Image(systemName: a.que.privada ? "hand.raised" : "safari").font(.system(size: 28, weight: .light)).foregroundStyle(rol.color)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -387,45 +402,50 @@ struct CapaTeToca: View {
         .accessibilityHint("Toca para abrir la pestaña")
     }
 
-    // La pestaña abierta: lista para tocar, escribir e iniciar sesión.
+    // La página de Juan, a pantalla completa (26-dic-2026): una sola barra arriba con cerrar y «Listo, sigue», siempre a la
+    // vista, y la página de borde a borde. El teclado sube encima sin encogerla: WebKit deja el campo elegido a la vista él
+    // solo, también en un marco de otro dominio. Antes la página se encogía a una franja con cada cambio de teclado.
     private func completa(_ rol: SesionesReglas.Rol, _ tab: PestanaAgente) -> some View {
         let a = t.aviso?.rol == rol.rawValue ? t.aviso : nil
-        return VStack(spacing: 10) {
+        return VStack(spacing: 0) {
             HStack(spacing: 10) {
-                ChispaCuatro(rol: rol, lado: 18)
-                Text(rol.nombre).font(Tema.letra(TemaReglas.subtitulo, .seminegrita)).foregroundStyle(tinta.principal)
-                Text(SesionesReglas.sitio(tab.direccion)).font(Tema.letra(TemaReglas.nota)).foregroundStyle(tinta.suave).lineLimit(1)
-                Spacer(minLength: 4)
                 Button { t.salir() } label: {
                     Image(systemName: "chevron.down").font(.system(size: 15, weight: .semibold)).foregroundStyle(tinta.principal)
-                        .frame(width: 36, height: 36).background(Circle().fill(Color.white.opacity(0.8)))
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Cerrar la pestaña")
-            }
-            if let a {
-                Text(a.ayuda).font(Tema.letra(TemaReglas.cuerpo)).foregroundStyle(tinta.principal).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if let n = t.nota {
-                Text(n).font(Tema.letra(TemaReglas.nota)).foregroundStyle(Color.red).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            PestanaViva(tab: tab, lugar: .aviso)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(rol.color.opacity(0.6), lineWidth: 1.5))
-            HStack(spacing: 10) {
-                if a?.que == .permiso {
-                    PermisoBotones(si: { t.permiso(si: true) }, no: { t.permiso(si: false) })
-                } else if a?.que == .pago, a?.tarjeta == true {
-                    CompraBotones(si: { t.compra(si: true) }, no: { t.compra(si: false) })
-                } else if a?.que == .pago, a?.puesta != true {
-                    Button("Cerrar") { t.salir() }.buttonStyle(.bordered).tint(.almaTinta)
-                } else {
-                    Button { t.listoSigue() } label: { Text("Listo, sigue").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent).tint(Tema.color(TemaReglas.rellenoConLetra(TemaReglas.coral))).controlSize(.large)
+                ChispaCuatro(rol: rol, lado: 18)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(a?.que.privada == true ? a?.accion ?? rol.nombre : rol.nombre)
+                        .font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(tinta.principal).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(a?.que.privada == true ? "Los agentes no miran" : SesionesReglas.sitio(tab.direccion))
+                        .font(Tema.letra(TemaReglas.nota)).foregroundStyle(tinta.suave).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                if a?.conListo ?? true {
+                    Button { t.listoSigue() } label: { Text("Listo, sigue").font(.system(size: 15, weight: .semibold)).fixedSize() }
+                        .buttonStyle(.borderedProminent).tint(Tema.color(TemaReglas.rellenoConLetra(TemaReglas.coral))).buttonBorderShape(.capsule)
+                        .frame(minHeight: 44)
                 }
             }
+            .padding(.leading, 6).padding(.trailing, 12).frame(height: 56)
+            if let a, !a.que.privada {
+                Text(a.ayuda).font(Tema.letra(TemaReglas.cuerpo)).foregroundStyle(tinta.principal)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 8)
+            }
+            if let n = t.nota {
+                Text(n).font(Tema.letra(TemaReglas.nota)).foregroundStyle(Color.red)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 8)
+            }
+            PestanaViva(tab: tab, lugar: .aviso).ignoresSafeArea(.container, edges: .bottom)
+            if a?.que == .permiso {
+                PermisoBotones(si: { t.permiso(si: true) }, no: { t.permiso(si: false) }).padding(12)
+            } else if a?.que == .pago, a?.tarjeta == true {
+                CompraBotones(si: { t.compra(si: true) }, no: { t.compra(si: false) }).padding(12)
+            }
         }
-        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
         .background(Color.almaFondo.ignoresSafeArea())
+        .ignoresSafeArea(.keyboard)
     }
 }
 

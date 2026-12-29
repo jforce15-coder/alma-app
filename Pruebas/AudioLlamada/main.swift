@@ -62,5 +62,10 @@ revisa(!R.tocarAhora(motorAndando: false, sonando: false), "motor apagado tras e
 revisa(R.tocarAhora(motorAndando: true, sonando: false), "motor andando y la voz callada: se enciende, como antes")
 revisa(!R.tocarAhora(motorAndando: true, sonando: true), "ya está sonando: no se vuelve a encender")
 
+// MARK: - El cambio de formato de la voz (guardia 16-dic-2026, Hub #1526 parte 4)
+revisa(!R.cambiarFormatoSalida(salidaHz: 0, canales: 2), "salida en 0 Hz: no se reconecta el reproductor (cerraría la app)")
+revisa(!R.cambiarFormatoSalida(salidaHz: 48000, canales: 0), "salida sin canales: tampoco")
+revisa(R.cambiarFormatoSalida(salidaHz: 48000, canales: 2), "salida viva: se cambia al formato que pide ElevenLabs")
+
 print(fallos == 0 ? "Todo bien" : "\(fallos) fallos")
 exit(fallos == 0 ? 0 : 1)

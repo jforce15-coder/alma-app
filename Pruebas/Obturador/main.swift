@@ -1,7 +1,7 @@
 // Pruebas del Obturador de goma de Moments (Alma/ObturadorReglas.swift; Moments v3, T2, Juan 16-dic-2026): los dos modos (un
 // toque graba 5 s solo con su conteo; dejar presionado graba hasta soltar, con 1 s mínimo), el Marcador del Moment al apretar
 // más fuerte (el dedo que se aplasta: Juan eligió A) y los botones de volumen.
-//   swiftc Alma/MomentsReglas.swift Alma/ObturadorReglas.swift Pruebas/Obturador/main.swift -o /tmp/obturador && /tmp/obturador
+//   swiftc Moments/MomentsReglas.swift Alma/ObturadorReglas.swift Pruebas/Obturador/main.swift -o /tmp/obturador && /tmp/obturador
 // Las corre el robot en cada PR (testflight.yml, «Probar el obturador de Moments»).
 import Foundation
 

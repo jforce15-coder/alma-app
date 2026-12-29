@@ -31,12 +31,15 @@ enum BloqueoReglas {
         "googleusercontent.com", "withgoogle.com",
         // Meta
         "facebook.com", "fb.com", "messenger.com", "instagram.com", "whatsapp.com", "whatsapp.net", "meta.com", "fbcdn.net",
-        // Bancos y pagos de Guatemala y España
+        "apple.com", "icloud.com",
+    ] + bancos
+    /// Bancos y pagos de Guatemala y España. También: de sus páginas no se toma foto en los Pasos del pedido.
+    static let bancos: [String] = [
         "bi.com.gt", "corporacionbi.com", "banrural.com.gt", "bam.com.gt", "gyt.com.gt", "baccredomatic.com", "bac.net",
         "promerica.com.gt", "bantrab.com.gt", "bancoazteca.com.gt", "visanet.com.gt", "neonet.com.gt",
         "bbva.es", "bbva.com", "santander.es", "bancosantander.es", "caixabank.es", "caixabank.com", "bancsabadell.com",
         "ing.es", "bankinter.com", "unicajabanco.es", "kutxabank.es", "abanca.com", "openbank.es", "revolut.com", "wise.com",
-        "n26.com", "paypal.com", "stripe.com", "apple.com", "icloud.com",
+        "n26.com", "paypal.com", "stripe.com",
     ]
 
     /// Lo que nunca se bloquea, lo pida quien lo pida: entrar con Google o Apple, los «no soy un robot» y los pagos.
@@ -114,6 +117,27 @@ enum BloqueoReglas {
             desde = r.upperBound
         }
         return true
+    }
+
+    // MARK: - Apagarlo en un sitio (Juan, 23-dic-2026, con el navegador Search)
+
+    /// El sitio que se anota al apagarlo: sin «www.». Vale para él y sus subdominios.
+    static func sitioDe(_ host: String) -> String {
+        let h = host.lowercased()
+        return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
+    }
+    /// ¿Van las listas en esa página? `apagados`: los sitios donde se apagó.
+    static func activo(host: String?, encendido: Bool, apagados: [String]) -> Bool {
+        guard encendido else { return false }
+        guard let h = host, !h.isEmpty else { return true }
+        return !apagados.contains { dentro(h, $0) }
+    }
+    static let apagadosTope = 200
+    /// Apagarlo o volver a prenderlo ahí. Prenderlo quita también el dominio de arriba si fue ahí donde se apagó.
+    static func alternar(_ host: String, apagar: Bool, _ apagados: [String]) -> [String] {
+        let s = sitioDe(host)
+        let resto = apagados.filter { !dentro(s, $0) }
+        return apagar ? Array((resto + [s]).suffix(apagadosTope)) : resto
     }
 
     // MARK: - Las reglas de WebKit (WKContentRuleList, JSON)

@@ -10,6 +10,7 @@ import Foundation
 ///     App Store. RightNow Media: su enlace; sin app, la web en Safari (ahí sí reproduce).
 ///   · IPTV: falta saber qué app usa Juan en el iPad (pregunta abierta, 17-dic-2026); mientras, el cuadro lo dice.
 ///   · Moments: los de tus grupos viven en Clubs (Hub Decisión 067); abre Clubs.
+///   · YouTube y lo demás que abre su página: window.open del Hub, en su propia pestaña (NavegadorReglas.abreAparte), con pantalla completa.
 /// Nunca se guardan ni se piden contraseñas: Juan entra él mismo en cada app. Sin logos de terceros: solo el nombre.
 enum EntretenimientoReglas {
     enum Servicio: String, CaseIterable {
