@@ -1,0 +1,17 @@
+# Temporal: una captura de la hoja «Llenar tu tarjeta» con datos de mentira. La rama se borra al terminar.
+name: Captura de la hoja
+on:
+  push:
+    branches: [claude/captura-hoja-llenar]
+permissions:
+  contents: read
+jobs:
+  captura:
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash captura/arma.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: fotos, path: fotos, if-no-files-found: ignore, retention-days: 1 }
