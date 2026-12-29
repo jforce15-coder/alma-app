@@ -3237,6 +3237,48 @@ jobs:
           fi
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/Health/EscaneoReglas.swift Pruebas/Escaneo/main.swift -o /tmp/escaneo && /tmp/escaneo
 
+      # La portada de Health es el 3D (Juan, 29-dic-2026: «la página principal de Health ya no va a ser la que teníamos antes.
+      # Sino que va a ser el 3D», «Lo que tenemos actualmente va a permanecer, pero como opciones secundarias»): el cubo a
+      # pantalla completa, como mucho tres datos junto a la silueta (los que hay; nunca un cero) y «Ver más datos», que abre la
+      # página de antes, completa. Las cuentas (qué datos, en qué orden, si van al lado o abajo): SaludPortadaReglas.
+      - name: Probar la portada de Health
+        if: env.SUBIR != 'true'
+        run: |
+          P=Alma/Health/SaludVista.swift; M=Alma/Health/SaludMasDatos.swift
+          limpio() { sed -E 's#(^|[[:space:]])//.*$##' "$1"; }
+          PORTADA=$(limpio "$P" | awk '/^struct SaludVista: View/{d=1} d{print} d&&/^[}]/{exit}'); LM=$(limpio "$M")
+          [ -n "$PORTADA" ] || { echo "::error file=$P::La portada de Health es «struct SaludVista: View», en $P."; exit 1; }
+          # La portada es el cubo a pantalla completa, y sus datos y su lugar salen de las reglas (no se arman a mano).
+          for q in 'EscaneoAvatar()' '.ignoresSafeArea()' '.pausa(masDatos)' 'SaludPortadaReglas.datos(' 'SaludPortadaReglas.alLado(' 'accessibilityLabel(c.voz)'; do
+            grep -qF -- "$q" <<< "$PORTADA" || { echo "::error file=$P::Falta «$q»: la portada de Health es el cubo 3D a pantalla completa (EscaneoAvatar), que se detiene mientras Más datos lo tapa, con los datos de SaludPortadaReglas (cuáles, en qué orden, al lado o abajo) y su frase para VoiceOver."; exit 1; }
+          done
+          # La portada no baja: un dedo de lado gira la silueta y no pelea con ninguna página.
+          if grep -nE 'ScrollView|\bList\(' <<< "$PORTADA" | grep .; then
+            echo "::error file=$P::La portada de Health no lleva una página que baje (ScrollView): el dedo gira la silueta. Lo que necesite bajar va en Más datos ($M)."; exit 1
+          fi
+          # «Ver más datos» abre la página de antes, con los mismos datos, y de ahí se vuelve a la portada.
+          for q in 'BotonClaro("Ver más datos")' 'masDatos = true' '.fullScreenCover(isPresented: $masDatos) { SaludMasDatos(m: m) }'; do
+            grep -qF -- "$q" <<< "$PORTADA" || { echo "::error file=$P::Falta «$q»: abajo de la portada, «Ver más datos» abre la página de Health de antes (SaludMasDatos) con el mismo SaludModelo."; exit 1; }
+          done
+          for q in 'struct SaludMasDatos: View' '@ObservedObject var m: SaludModelo' 'accessibilityLabel("Volver a Health")' '{ cerrar() }'; do
+            grep -qF -- "$q" <<< "$LM" || { echo "::error file=$M::Falta «$q»: Más datos usa los datos de la portada y tiene su vuelta a ella."; exit 1; }
+          done
+          # Nada de la página de antes se quita: sus siete capítulos, sus detalles, los ajustes del anillo, conectar y respirar.
+          for q in 'portada(ancho, arriba)' 'descanso(ancho, arriba)' 'pulso(ancho, arriba)' 'movimiento(ancho, arriba)' 'deporte(ancho, arriba)' 'respirar(ancho, arriba)' 'elAnillo(ancho, arriba)' 'DetalleVista(m: m' 'AjustesAnillo(m: m)' 'ConexionVista(m: m)' 'RespiraVista()'; do
+            grep -qF -- "$q" <<< "$LM" || { echo "::error file=$M::Falta «$q»: la página de Health de antes se queda completa en Más datos (Juan: «Lo que tenemos actualmente va a permanecer»)."; exit 1; }
+          done
+          # Cada dato de la portada abre su detalle: se llama igual que su medida.
+          MEDIDAS=$(limpio "$P" | awk '/^enum Medida/{d=1} d{print} d&&/^[}]/{exit}')
+          for d in ritmo oxigeno sueno pasos hrv temperatura; do
+            grep -qE "case .*\b$d\b" <<< "$MEDIDAS" && grep -qE "case .*\b$d\b" Alma/Health/SaludPortadaReglas.swift \
+              || { echo "::error file=$P::El dato «$d» de la portada (SaludPortadaReglas.Dato) tiene que llamarse igual que su medida (enum Medida): así abre su detalle."; exit 1; }
+          done
+          grep -qF 'detalle = Medida(rawValue: c.dato.rawValue)' <<< "$PORTADA" || { echo "::error file=$P::Al tocar un dato de la portada se abre su detalle: detalle = Medida(rawValue: c.dato.rawValue)."; exit 1; }
+          # Las reglas de la portada son solo cuentas: sin pantalla, sin red y sin leer nada del teléfono.
+          [ "$(grep -E '^import ' Alma/Health/SaludPortadaReglas.swift | tr '\n' ' ')" = "import Foundation " ] || { echo "::error file=Alma/Health/SaludPortadaReglas.swift::Las reglas de la portada solo importan Foundation."; exit 1; }
+          xcrun swiftc Alma/Health/SaludPortadaReglas.swift Pruebas/SaludPortada/main.swift -o /tmp/salud-portada && /tmp/salud-portada
+          xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/Health/EscaneoReglas.swift Alma/Health/SaludPortadaReglas.swift Pruebas/SaludCubo/main.swift -o /tmp/salud-cubo && /tmp/salud-cubo
+
       - name: Probar Clubs
         if: env.SUBIR != 'true'
         run: |

@@ -106,21 +106,22 @@ enum EscaneoEntrada: Identifiable, Equatable {
 /// forma. Aquí va la cuenta, sin pantalla: cuál se muestra, qué tan oscura, hasta dónde sube la neblina, cómo abre, cuánto gira,
 /// cuánto se acerca y cómo respira. El modelo se lleva a altura 1 (pies en 0, coronilla en 1): sirve para cualquier persona.
 enum AvatarReglas {
-    /// El cuerpo manda; si solo hay cara, la cara. Sin ninguno, la portada invita a escanear como antes.
+    /// El cuerpo manda; si solo hay cara, la cara. Sin ninguno, el cubo de la portada invita a escanearse.
     static func parte(hayCuerpo: Bool, hayCara: Bool) -> EscaneoParte? {
         if hayCuerpo { return .cuerpo }
         return hayCara ? .cara : nil
     }
 
-    /// Alto del cubo en la portada (pt) y cuánto de él cubre la neblina, contado desde abajo: de lejos tapa de la cintura
-    /// para abajo; de cerca aclara el pecho y deja la cabeza y los hombros oscuros.
+    /// Alto del cubo cuando nadie le da uno (pt): en la portada de Health llena la pantalla (Juan, 29-dic-2026: «la página
+    /// principal de Health… va a ser el 3D»). Y cuánto del cubo cubre la neblina, contado desde abajo: de lejos tapa de la
+    /// cintura para abajo; de cerca aclara el pecho y deja la cabeza y los hombros oscuros.
     static let alto = 440.0, neblina = 0.58
     /// El degradado de la neblina, de su borde de arriba (0) al piso del cubo (1): nada, media, casi toda, toda.
     static let neblinaParadas: [(en: Double, alfa: Double)] = [(0, 0), (0.5, 0.55), (0.85, 0.96), (1, 1)]
     /// Hasta qué altura del modelo (0 pies, 1 coronilla) llega la neblina con la cámara a esa distancia.
-    static func neblinaLlega(_ p: EscaneoParte, distancia d: Double) -> Double {
+    static func neblinaLlega(_ p: EscaneoParte, distancia d: Double, forma f: Double = 1) -> Double {
         let medio = d * tan(lente / 2 * Double.pi / 180)
-        return altura(p, distancia: d) - medio + neblina * 2 * medio
+        return altura(p, distancia: d, forma: f) - medio + neblina * 2 * medio
     }
 
     // MARK: La silueta
@@ -148,7 +149,7 @@ enum AvatarReglas {
         return ancho >= fondo ? perfil : perfil - Double.pi / 2
     }
     /// Abre acercado, hasta el pecho; con dos dedos se aleja hasta el cuerpo entero.
-    static func distanciaInicial(_ p: EscaneoParte) -> Double { cerca(p) }
+    static func distanciaInicial(_ p: EscaneoParte, forma f: Double = 1) -> Double { cerca(p, forma: f) }
 
     /// El cubo está a la vista si algo de él cae dentro de la pantalla.
     static func aLaVista(arriba: Double, abajo: Double, pantalla: Double) -> Bool { abajo > 0 && arriba < pantalla }
@@ -159,25 +160,46 @@ enum AvatarReglas {
 
     /// El lente de la cámara, en grados de alto.
     static let lente = 30.0
-    /// Cuánto de la altura entra en el cuadro: de lejos, el cuerpo entero con aire; de cerca, de la coronilla al pecho.
-    static func cuadro(_ p: EscaneoParte) -> (lejos: Double, cerca: Double) { p == .cuerpo ? (lejos: 1.15, cerca: 0.38) : (lejos: 1.3, cerca: 0.7) }
+    /// La forma del cubo: su ancho entre su alto (1 = cuadrado; un teléfono de pie, cerca de 0,46; acostado, cerca de 2,2).
+    /// Con medidas rotas, cuadrado; y nunca tan angosta ni tan ancha que la cámara se vaya lejísimos.
+    static func forma(ancho: Double, alto: Double) -> Double {
+        guard ancho.isFinite, alto.isFinite, ancho > 0, alto > 0 else { return 1 }
+        return min(4, max(0.25, ancho / alto))
+    }
+    /// Lo que siempre tiene que entrar a lo ancho, en alturas del modelo: de lejos, el cuerpo con los brazos; de cerca, los
+    /// hombros. En un cubo angosto (la portada en un teléfono de pie) la cámara se aleja lo justo para que no se corten.
+    static func anchoQueEntra(_ p: EscaneoParte) -> (lejos: Double, cerca: Double) { p == .cuerpo ? (lejos: 0.5, cerca: 0.3) : (lejos: 1.0, cerca: 0.55) }
+    /// Cuánto de la altura entra en el cuadro: de lejos, el cuerpo entero con aire; de cerca, de la coronilla al pecho. En un
+    /// cubo cuadrado o más ancho es eso mismo; en uno angosto entra más altura, para que a lo ancho quepa `anchoQueEntra`.
+    static func cuadro(_ p: EscaneoParte, forma f: Double = 1) -> (lejos: Double, cerca: Double) {
+        let base = p == .cuerpo ? (lejos: 1.15, cerca: 0.38) : (lejos: 1.3, cerca: 0.7)
+        guard f.isFinite, f > 0 else { return base }
+        let a = anchoQueEntra(p)
+        let lejos = max(base.lejos, a.lejos / f)
+        return (lejos: lejos, cerca: min(lejos, max(base.cerca, a.cerca / f)))
+    }
     /// A qué altura mira la cámara de cerca: en un cuerpo, a la cara; en una cara sola, a su centro.
     static func miraCerca(_ p: EscaneoParte) -> Double { p == .cuerpo ? 0.84 : 0.5 }
     private static func distancia(cuadro c: Double) -> Double { c / 2 / tan(lente / 2 * Double.pi / 180) }
-    static func lejos(_ p: EscaneoParte) -> Double { distancia(cuadro: cuadro(p).lejos) }
-    static func cerca(_ p: EscaneoParte) -> Double { distancia(cuadro: cuadro(p).cerca) }
+    static func lejos(_ p: EscaneoParte, forma f: Double = 1) -> Double { distancia(cuadro: cuadro(p, forma: f).lejos) }
+    static func cerca(_ p: EscaneoParte, forma f: Double = 1) -> Double { distancia(cuadro: cuadro(p, forma: f).cerca) }
 
     /// Abrir los dedos acerca y cerrarlos aleja, lo mismo que crece el pellizco; nunca pasa de cuerpo entero ni del pecho.
-    static func distancia(_ p: EscaneoParte, desde d: Double, pellizco: Double) -> Double {
-        let l = lejos(p), c = cerca(p)
+    static func distancia(_ p: EscaneoParte, desde d: Double, pellizco: Double, forma f: Double = 1) -> Double {
+        let l = lejos(p, forma: f), c = cerca(p, forma: f)
         guard d.isFinite, pellizco.isFinite, pellizco > 0 else { return l }
         return min(l, max(c, d / pellizco))
     }
     /// A qué altura mira la cámara según la distancia: de lejos al centro del cuerpo; al acercarse sube hacia la cara.
-    static func altura(_ p: EscaneoParte, distancia d: Double) -> Double {
-        let l = lejos(p), c = cerca(p)
-        guard d.isFinite else { return 0.5 }
+    static func altura(_ p: EscaneoParte, distancia d: Double, forma f: Double = 1) -> Double {
+        let l = lejos(p, forma: f), c = cerca(p, forma: f)
+        guard d.isFinite, l - c > 1e-9 else { return 0.5 }
         return 0.5 + (miraCerca(p) - 0.5) * min(1, max(0, (l - d) / (l - c)))
+    }
+    /// Cuando cambia la forma del cubo (el teléfono se gira): si nadie lo acercó ni lo alejó, vuelve a abrir como abre; si
+    /// ya lo movieron, se queda donde estaba, dentro de lo que ahora cabe.
+    static func distancia(_ p: EscaneoParte, desde d: Double, movida: Bool, forma f: Double) -> Double {
+        movida ? distancia(p, desde: d, pellizco: 1, forma: f) : distanciaInicial(p, forma: f)
     }
 
     // MARK: Girar (un dedo)
