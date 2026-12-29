@@ -1,5 +1,5 @@
 // Pruebas del Joule (Alma/JouleReglas.swift): los bytes de cada mensaje, leer lo que manda el Joule, su dirección en el
-// anuncio, el paso que se muestra y el registro sin la llave.
+// anuncio, el paso que se muestra, el registro sin la llave y el paro forzado (cuándo se pregunta, el paro pendiente).
 //   swiftc Alma/JouleReglas.swift Pruebas/Joule/main.swift -o /tmp/joule && /tmp/joule
 // Las corre el robot en cada PR (testflight.yml, «Probar el Joule»).
 // Los vectores salen del protobuf de joule-ble (joule.proto, el mismo descriptor que usan tests/test_proto.py y
@@ -244,6 +244,64 @@ revisa(J.ordenValida(["id": "o5", "que": "tiempo", "minutos": 5000, "edad_s": 1]
 revisa(J.ordenValida(["id": "o6", "que": "iniciar", "edad_s": 1]) == nil && J.ordenValida(["que": "parar", "edad_s": 1]) == nil, "iniciar sin temperatura, o sin id: no")
 revisa(J.ordenValida(["id": "o7", "que": "temperatura", "temp_c": 56.3, "edad_s": 1])?.tempC == 56.5, "la temperatura buena va de medio en medio grado")
 revisa(!J.dejarDeEsperar(desde: t0, ahora: t0.addingTimeInterval(9.9)) && J.dejarDeEsperar(desde: t0, ahora: t0.addingTimeInterval(10)), "la pantalla espera la respuesta 10 s")
+
+// MARK: - El paro forzado (Juan, 29-dic-2026: «un force stop… Eso es algo que el usuario va a decidir»)
+
+revisa(J.ofrecerCierre(coccionActiva: true, llego: false), "«Parar» no llegó al Joule y hay una cocción: se pregunta «¿Cerrar la cocción aquí?»")
+revisa(!J.ofrecerCierre(coccionActiva: false, llego: false), "sin cocción en curso no hay nada que cerrar: no se pregunta")
+revisa(!J.ofrecerCierre(coccionActiva: true, llego: true), "si el Joule contestó (aunque diga que no), no se pregunta: manda el Joule")
+revisa(J.textoCierrePregunta == "El Joule no responde. ¿Cerrar la cocción aquí?" && J.textoCierreSi == "Cerrar de todos modos" && J.textoCierreNo == "Esperar",
+       "la pregunta y sus dos respuestas, como las decidió Juan")
+revisa(J.textoCierreHecho.hasSuffix("Si el Joule sigue encendido, apágalo en el aparato.") && J.textoParoHecho == "El Joule seguía encendido: ya lo paré.",
+       "después de cerrar dice que lo apague en el aparato; al pararlo de verdad, lo dice")
+let e0 = t0.timeIntervalSince1970.rounded()
+let pp = J.ParoPendiente(desde: t0.addingTimeInterval(3600), empezo: e0, avisado: false)
+let d1 = t0.addingTimeInterval(3600 + 600)   // 10 min después de decidir
+revisa(J.paroPendienteDura == 12 * 3600, "el paro pendiente vence a las 12 h")
+revisa(J.paroVigente(pp, ahora: d1) && J.paroVigente(pp, ahora: pp.desde.addingTimeInterval(12 * 3600 - 1)), "el paro pendiente sigue vigente hasta las 12 h")
+revisa(!J.paroVigente(pp, ahora: pp.desde.addingTimeInterval(12 * 3600)) && !J.paroVigente(nil, ahora: d1) && !J.paroVigente(pp, ahora: pp.desde.addingTimeInterval(-60)),
+       "a las 12 h vence solo; sin paro, o con la hora del aparato hacia atrás, no hay")
+revisa(J.paroAlVolver(pp, pasoJoule: .cocinando, coccionEmpezo: nil, quietoDesde: nil, ultimoIntento: nil, ahora: d1) == .mandar
+       && J.paroAlVolver(pp, pasoJoule: .precalentando, coccionEmpezo: nil, quietoDesde: nil, ultimoIntento: nil, ahora: d1) == .mandar
+       && J.paroAlVolver(pp, pasoJoule: .listo, coccionEmpezo: nil, quietoDesde: nil, ultimoIntento: nil, ahora: d1) == .mandar,
+       "el Joule volvió y sigue calentando o cocinando: se le manda el «parar» de verdad")
+revisa(J.paroAlVolver(pp, pasoJoule: .reposo, coccionEmpezo: nil, quietoDesde: nil, ultimoIntento: nil, ahora: d1) == .nada
+       && J.paroAlVolver(pp, pasoJoule: .error, coccionEmpezo: nil, quietoDesde: nil, ultimoIntento: nil, ahora: d1) == .nada, "el Joule volvió quieto: no se le manda nada")
+revisa(J.paroAlVolver(pp, pasoJoule: .reposo, coccionEmpezo: nil, quietoDesde: d1.addingTimeInterval(-14), ultimoIntento: nil, ahora: d1) == .nada
+       && J.paroAlVolver(pp, pasoJoule: .reposo, coccionEmpezo: nil, quietoDesde: d1.addingTimeInterval(-15), ultimoIntento: nil, ahora: d1) == .quitar,
+       "el Joule volvió y lleva 15 s quieto: el paro pendiente ya no hace falta y se quita (un solo dato no basta)")
+revisa(J.paroAlVolver(pp, pasoJoule: .cocinando, coccionEmpezo: nil, quietoDesde: d1.addingTimeInterval(-60), ultimoIntento: nil, ahora: d1) == .mandar,
+       "si calienta, se para aunque antes haya estado quieto")
+revisa(J.esperaAvisoCierre(intentos: 0) == 30 && J.esperaAvisoCierre(intentos: 1) == 60 && J.esperaAvisoCierre(intentos: 3) == 240
+       && J.esperaAvisoCierre(intentos: 6) == 1800 && J.esperaAvisoCierre(intentos: 99) == 1800 && J.esperaAvisoCierre(intentos: -1) == 30,
+       "el aviso al Hub que no llegó se repite cada vez más espaciado: 30 s, 1 min… hasta cada 30 min (cuida el cupo)")
+revisa(J.paroAlVolver(nil, pasoJoule: .cocinando, coccionEmpezo: nil, quietoDesde: nil, ultimoIntento: nil, ahora: d1) == .nada, "sin paro pendiente, un Joule cocinando no se toca")
+revisa(J.paroAlVolver(pp, pasoJoule: .cocinando, coccionEmpezo: nil, quietoDesde: nil, ultimoIntento: nil, ahora: pp.desde.addingTimeInterval(12 * 3600)) == .quitar,
+       "vencido: se quita y el Joule no se toca")
+revisa(J.paroAlVolver(pp, pasoJoule: .cocinando, coccionEmpezo: t0.addingTimeInterval(5000), quietoDesde: nil, ultimoIntento: nil, ahora: t0.addingTimeInterval(5400)) == .quitar,
+       "la persona inició otra cocción: el paro pendiente se cancela y la nueva no se para")
+revisa(J.paroAlVolver(pp, pasoJoule: .cocinando, coccionEmpezo: t0.addingTimeInterval(0.4), quietoDesde: nil, ultimoIntento: nil, ahora: d1) == .mandar, "la misma cocción (mismo inicio) no lo cancela")
+revisa(J.paroAlVolver(pp, pasoJoule: .cocinando, coccionEmpezo: nil, quietoDesde: nil, ultimoIntento: d1.addingTimeInterval(-29), ahora: d1) == .nada
+       && J.paroAlVolver(pp, pasoJoule: .cocinando, coccionEmpezo: nil, quietoDesde: nil, ultimoIntento: d1.addingTimeInterval(-30), ahora: d1) == .mandar,
+       "si el «parar» pendiente no llegó, se intenta otra vez como mucho cada 30 s")
+revisa(J.otraCoccionCancela(pp, empezo: e0 + 900) && !J.otraCoccionCancela(pp, empezo: e0) && !J.otraCoccionCancela(pp, empezo: nil) && !J.otraCoccionCancela(nil, empezo: e0),
+       "el Hub sabe de otra cocción: cancela; la misma, sin dato o sin paro: no")
+revisa(J.mismaCoccion(e0, e0 + 1) && !J.mismaCoccion(e0, e0 + 2) && !J.mismaCoccion(nil, e0) && !J.mismaCoccion(nil, nil), "misma cocción = mismo inicio (el del Hub viene redondeado al segundo)")
+if let datosParo = try? JSONEncoder().encode(pp), let vuelta = try? JSONDecoder().decode(J.ParoPendiente.self, from: datosParo) {
+    revisa(vuelta == pp, "el paro pendiente se guarda y se lee igual (sobrevive a cerrar la app)")
+} else { revisa(false, "el paro pendiente se guarda y se lee igual (sobrevive a cerrar la app)") }
+let cie: [String: Any] = ["id": "c-1", "de": "ipad-1", "empezo": e0, "hace_s": 40]
+revisa(J.cierreDelHub(cie, miId: "iphone-1", visto: nil) == J.CierreHub(id: "c-1", empezo: e0, hace: 40), "el cierre que cuenta el Hub (lo decidió la persona en el otro aparato) se lee")
+revisa(J.cierreDelHub(cie, miId: "ipad-1", visto: nil) == nil, "el cierre que decidió este mismo aparato no se aplica otra vez")
+revisa(J.cierreDelHub(cie, miId: "iphone-1", visto: "c-1") == nil, "un cierre ya aplicado no se aplica dos veces")
+revisa(J.cierreDelHub(["id": "c-2", "de": "ipad-1", "empezo": e0, "hace_s": 12 * 3600], miId: "iphone-1", visto: nil) == nil
+       && J.cierreDelHub(["id": "c-2", "de": "ipad-1", "empezo": e0], miId: "iphone-1", visto: nil) == nil
+       && J.cierreDelHub(["de": "ipad-1", "hace_s": 3], miId: "iphone-1", visto: nil) == nil && J.cierreDelHub(nil, miId: "iphone-1", visto: nil) == nil,
+       "un cierre vencido (12 h), sin edad o sin id: no")
+let cieHub = J.CierreHub(id: "c-1", empezo: e0, hace: 40)
+revisa(J.cierreAplica(cieHub, coccionEmpezo: t0) && J.cierreAplica(cieHub, coccionEmpezo: nil), "el cierre del Hub cierra la misma cocción; sin cocción aquí, deja el paro pendiente")
+revisa(!J.cierreAplica(cieHub, coccionEmpezo: t0.addingTimeInterval(900)) && !J.cierreAplica(J.CierreHub(id: "c-3", empezo: nil, hace: 1), coccionEmpezo: t0),
+       "si aquí hay otra cocción (más nueva), el cierre del Hub no la toca")
 
 print(fallos == 0 ? "Joule: todo bien" : "Joule: \(fallos) fallos")
 exit(fallos == 0 ? 0 : 1)

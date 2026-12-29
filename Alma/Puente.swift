@@ -25,7 +25,8 @@ import WebKit
 ///   { accion: "fotosContactos", numeros }   → la foto de los Contactos del iPhone solo de esos números (FotosContactosIOS.swift, Hub #567 T4) → AlmaFotosCt.evento({ permiso, fotos })
 ///   { accion: "joule", que, temp_c, minutos, receta } → el sous vide Joule original por Bluetooth (Joule.swift, alma/cocina.html):
 ///                                              estado · emparejar · iniciar (con la receta, si viene de una) · temperatura · tiempo ·
-///                                              comida · parar · olvidar · soltar (para el otro aparato) · registro ·
+///                                              comida · parar · cerrar («Cerrar de todos modos», el paro forzado: solo tras la
+///                                              pregunta «cierre_pregunta») · olvidar · soltar (para el otro aparato) · registro ·
 ///                                              mandarRegistro (al Hub, para Claude). Con el Joule en el otro aparato, lo que se toca
 ///                                              va como orden al dueño por el Hub (Joule.swift, «Un Joule, dos aparatos»)
 ///                                              → AlmaJoule.evento({ tipo, agua, paso, … }) · AlmaJoule.registro(lista)
@@ -472,7 +473,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
     }
 
     /// El sous vide Joule (Joule.swift): { accion: "joule", que: "estado" | "emparejar" | "iniciar" | "temperatura" | "tiempo" |
-    /// "comida" | "parar" | "olvidar" | "soltar" | "registro" | "mandarRegistro", temp_c, minutos, receta }. Lo que pasa va a la página como AlmaJoule.evento({ tipo, … }).
+    /// "comida" | "parar" | "cerrar" | "olvidar" | "soltar" | "registro" | "mandarRegistro", temp_c, minutos, receta }. Lo que pasa va a la página como AlmaJoule.evento({ tipo, … }).
     private func joule(_ d: [String: Any]) {
         let j = Joule.shared
         // seguro: tras Iniciar la página pasa al inicio, que no tiene AlmaJoule.evento (los datos del feed siguen llegando).
@@ -487,6 +488,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "tiempo": j.tiempo(minutos: minutos ?? 60)
         case "comida": j.comida()
         case "parar": j.parar()
+        case "cerrar": j.cerrarForzado()   // «Cerrar de todos modos» (el paro forzado): solo vale tras la pregunta «cierre_pregunta»; lo decide la persona
         case "olvidar": j.olvidar()
         case "registro": responder("AlmaJoule.registro", [j.tomarRegistro()])
         case "soltar": j.soltar()   // «Soltar el Joule»: el dueño desconecta para que el otro aparato lo tome

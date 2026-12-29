@@ -1290,6 +1290,7 @@ jobs:
 
       # El sous vide Joule original por Bluetooth (Juan, 12-dic-2026; Joule.swift, alma/cocina.html del Hub): los bytes de cada
       # mensaje contra los de joule-ble (Apache-2.0), leer el feed, el paso que se muestra y el registro sin la llave. Lógica pura.
+      # Y el paro forzado (Juan, 29-dic-2026): cuándo se pregunta «¿Cerrar la cocción aquí?», el paro pendiente, su cancelación y su vencimiento.
       - name: Probar el Joule
         if: env.SUBIR != 'true'
         run: |
@@ -1308,6 +1309,12 @@ jobs:
           grep -q 'guard let o = R.ordenValida(d) else' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::Una orden remota pasa por JouleReglas.ordenValida (lista cerrada, límites, 30 s) antes de ejecutarse."; exit 1; }
           # El registro al Hub va sin el nombre del Joule (registroParaHub), nunca crudo.
           grep -q 'let limpio = R.registroParaHub(lineas, nombres: nombres)' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::El registro que va al Hub pasa por JouleReglas.registroParaHub."; exit 1; }
+          # El paro forzado (Juan, 29-dic-2026: «un force stop… Eso es algo que el usuario va a decidir»): la cocción nunca se cierra sola.
+          # «Cerrar de todos modos» solo vale tras la pregunta, y cerrarForzada solo se llama al decidirlo la persona (aquí o en el otro aparato).
+          grep -q 'guard cierreOfrecido, CoccionJoule.shared.activa else' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::«Cerrar de todos modos» (cerrarForzado) solo vale después de la pregunta «¿Cerrar la cocción aquí?»: la cocción nunca se cierra sola."; exit 1; }
+          [ "$(grep -rhoE '\.cerrarForzada\(' Alma | wc -l | tr -d ' ')" = "2" ] || { echo "::error file=Alma/Joule.swift::CoccionJoule.cerrarForzada se llama solo en dos lugares de Alma/Joule.swift: cerrarForzado (lo decidió la persona aquí) y cierreDelHub (lo decidió en el otro aparato)."; exit 1; }
+          grep -q 'guard que == .mandar, listo, datosFeed else' Alma/Joule.swift || { echo "::error file=Alma/Joule.swift::El paro pendiente solo manda «parar» con el Joule conectado y un dato del feed de esta conexión (JouleReglas.paroAlVolver)."; exit 1; }
+          grep -A1 'func empezar(receta' Alma/CoccionJoule.swift | grep -q 'quitarParo()' || { echo "::error file=Alma/CoccionJoule.swift::Otra cocción cancela el paro pendiente de la anterior (quitarParo al empezar): la nueva no se para."; exit 1; }
 
       # Alma se queda en la Cocina (Juan, 12-dic-2026; Hub js/alma-cocina.js): la llamada sin salir de la página, con lo que
       # se ve como contexto, y el cambio de tema (tema_cocina) pasa a la página, que decide si va al inicio o vuelve.

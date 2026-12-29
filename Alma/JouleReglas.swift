@@ -863,6 +863,114 @@ enum JouleReglas {
     /// ¿La pantalla del otro aparato deja de esperar la respuesta del dueño? A los 10 s.
     static func dejarDeEsperar(desde: Date, ahora: Date) -> Bool { ahora.timeIntervalSince(desde) >= ordenEspera }
 
+    // MARK: - El paro forzado (Juan, 29-dic-2026: «ya lo apagué, pero Alma se quedó trabada todavía en cocinando… si en algún
+    // momento la persona lo desconecta, deberíamos de tener la capacidad de pararlo aunque el aparato esté desconectado. O
+    // sea, como que un force stop… Eso es algo que el usuario va a decidir»). Cuando «Parar» no llega al Joule (sin
+    // conexión, no contesta, o el otro aparato no responde) y hay una cocción en curso, Alma pregunta; nunca la cierra sola.
+    // «Cerrar de todos modos» acaba la cocción en este aparato, le avisa al Hub (el otro aparato también la cierra) y deja un
+    // PARO PENDIENTE: si el Joule vuelve a conectarse y sigue calentando, se le manda el «parar» de verdad y se dice. El paro
+    // pendiente se cancela con otra cocción, se quita si el Joule vuelve y ya está quieto, y vence solo a las 12 h. Lo de
+    // iOS vive en Joule.swift y CoccionJoule.swift. Decisión 243 del Hub (docs/decisiones/243-paro-forzado-del-joule.md).
+
+    /// El paro pendiente vence a las 12 h de decidirlo: una cocción larga con el teléfono fuera de casa cabe; más allá, lo
+    /// que el Joule esté haciendo ya es otra cosa y no se toca.
+    static let paroPendienteDura: TimeInterval = 12 * 60 * 60
+    /// Si el «parar» pendiente no llegó, se vuelve a intentar como mucho cada 30 s (el feed llega a cada rato).
+    static let paroReintento: TimeInterval = 30
+    /// El Joule volvió y lleva 15 s seguidos sin calentar (según el feed de esa conexión): el paro pendiente ya no hace
+    /// falta y se quita. Así no para, horas después, algo que la persona prenda con el botón del aparato.
+    static let paroQuieto: TimeInterval = 15
+
+    /// Cada cuánto se le vuelve a avisar al Hub de un cierre que no pudo recibir (sin internet): 30 s, 1 min, 2 min… hasta
+    /// cada 30 min. Cuida el cupo del Hub.
+    static func esperaAvisoCierre(intentos: Int) -> TimeInterval {
+        min(30 * 60, paroReintento * pow(2, Double(max(0, min(intentos, 10)))))
+    }
+
+    /// Los textos del paro forzado (la página los muestra tal cual: una sola copia).
+    static let textoCierrePregunta = "El Joule no responde. ¿Cerrar la cocción aquí?"
+    static let textoCierreSi = "Cerrar de todos modos"
+    static let textoCierreNo = "Esperar"
+    static let textoCierreHecho = "Cerré la cocción aquí. Si el Joule sigue encendido, apágalo en el aparato."
+    static let textoParoHecho = "El Joule seguía encendido: ya lo paré."
+
+    /// ¿Se pregunta «¿Cerrar la cocción aquí?»? Solo si hay una cocción en curso y «Parar» no llegó al Joule. Con el Joule
+    /// contestando (aunque diga que no) no se pregunta: ahí manda el Joule.
+    static func ofrecerCierre(coccionActiva: Bool, llego: Bool) -> Bool { coccionActiva && !llego }
+
+    /// Lo que queda guardado tras «Cerrar de todos modos» (en las preferencias; nada de personas).
+    struct ParoPendiente: Codable, Equatable {
+        /// Cuando la persona decidió cerrar.
+        var desde: Date
+        /// El inicio (en segundos, redondeado) de la cocción que se cerró; nil si no se sabe.
+        var empezo: Double?
+        /// El Hub ya lo sabe (si no, se le vuelve a avisar).
+        var avisado: Bool
+    }
+
+    /// ¿Dos inicios son la misma cocción? El del Hub viene redondeado al segundo.
+    static func mismaCoccion(_ a: Double?, _ b: Double?) -> Bool {
+        guard let a, let b else { return false }
+        return abs(a - b) < 1.5
+    }
+
+    /// ¿El paro pendiente sigue vigente? Hasta 12 h desde que se decidió.
+    static func paroVigente(_ p: ParoPendiente?, ahora: Date) -> Bool {
+        guard let p else { return false }
+        let pasaron = ahora.timeIntervalSince(p.desde)
+        return pasaron >= 0 && pasaron < paroPendienteDura
+    }
+
+    enum ParoQue: Equatable { case nada, mandar, quitar }
+
+    /// ¿Qué se hace con el paro pendiente? `quietoDesde`: desde cuándo el feed de esta conexión dice que el Joule no
+    /// calienta (nil sin conexión, sin datos o si calienta).
+    ///   · quitar: venció, hay otra cocción (la persona inició una nueva: su decisión de antes ya no cuenta) o el Joule
+    ///     volvió y lleva 15 s quieto (ya está parado: no hace falta);
+    ///   · mandar: el Joule sigue calentando o cocinando → el «parar» de verdad (como mucho un intento cada 30 s);
+    ///   · nada: no hay paro pendiente, el Joule acaba de volver quieto (un solo dato puede no traer el paso) o toca esperar.
+    static func paroAlVolver(_ p: ParoPendiente?, pasoJoule: Paso, coccionEmpezo: Date?, quietoDesde: Date?, ultimoIntento: Date?, ahora: Date) -> ParoQue {
+        guard let p else { return .nada }
+        guard paroVigente(p, ahora: ahora) else { return .quitar }
+        if otraCoccionCancela(p, empezo: coccionEmpezo?.timeIntervalSince1970) { return .quitar }
+        guard pasoJoule.activo else {
+            if let q = quietoDesde, ahora.timeIntervalSince(q) >= paroQuieto { return .quitar }
+            return .nada
+        }
+        if let u = ultimoIntento, ahora.timeIntervalSince(u) < paroReintento { return .nada }
+        return .mandar
+    }
+
+    /// ¿Otra cocción cancela el paro pendiente? Sí si se sabe de una cocción en curso con otro inicio (la inició la
+    /// persona después, aquí o en el otro aparato). La misma que se cerró, o sin dato, no lo cancela.
+    static func otraCoccionCancela(_ p: ParoPendiente?, empezo: Double?) -> Bool {
+        guard let p, let e = empezo else { return false }
+        return !mismaCoccion(p.empezo, e)
+    }
+
+    /// El cierre que cuenta el Hub (lo decidió la persona en el otro aparato).
+    struct CierreHub: Equatable {
+        var id: String
+        var empezo: Double?
+        /// Hace cuántos segundos se decidió (lo cuenta el Hub: no importa la hora de cada aparato).
+        var hace: TimeInterval
+    }
+
+    /// Lo que dice el Hub del cierre: nil si no hay, viene mal, lo decidió este mismo aparato, ya se aplicó aquí o venció.
+    static func cierreDelHub(_ d: [String: Any]?, miId: String, visto: String?) -> CierreHub? {
+        guard let d, let id = d["id"] as? String, !id.isEmpty, id.count <= 64, id != visto,
+              let de = d["de"] as? String, !de.isEmpty, de != miId,
+              let hace = (d["hace_s"] as? NSNumber)?.doubleValue, hace >= 0, hace < paroPendienteDura else { return nil }
+        return CierreHub(id: id, empezo: (d["empezo"] as? NSNumber)?.doubleValue, hace: hace)
+    }
+
+    /// ¿El cierre del Hub toca a este aparato? Sí si aquí no hay cocción (queda el paro pendiente) o es la misma; si aquí
+    /// hay otra cocción (una más nueva), no se toca.
+    static func cierreAplica(_ c: CierreHub, coccionEmpezo: Date?) -> Bool {
+        guard let mia = coccionEmpezo else { return true }
+        return mismaCoccion(c.empezo, mia.timeIntervalSince1970)
+    }
+
     /// Bytes desde texto hexadecimal (para las pruebas).
     static func bytes(_ h: String) -> [UInt8] {
         var out: [UInt8] = [], s = Substring(h.filter { $0.isHexDigit })
