@@ -96,7 +96,13 @@ if case .success(let m) = lee(obj(entera)) {
 vale(falla(obj(entera, extra: "f -1 -2 -3\r\n")) == nil && falla(obj(entera).replacingOccurrences(of: "\n", with: "\r\n")) == nil, "acepta contar desde el final y los saltos de línea de Windows")
 vale(falla(obj(entera, extra: "f 1 2 999999\n")) == .roto && falla(obj(entera, extra: "f 0 1 2\n")) == .roto && falla(obj(entera, extra: "f 1 2\n")) == .roto && falla(obj(entera, extra: "f -999999 1 2\n")) == .roto && falla(obj(entera, extra: "f 1 2 99999999999999999999999\n")) == .roto, "una cara que apunta a la nada es un archivo roto, no una caída")
 vale(falla("v 1 2 nan\n") == .roto && falla("v 1 2\n") == .roto && falla("v 1 2 1e999\n") == .roto && falla("v 1 2 3") == .roto && falla("") == .roto && falla("hola\nf\n") == .roto && falla("v ") == .roto && falla("f ") == .roto, "números rotos, cortado o vacío: se dice")
-vale(F.triangulosMaximos >= 500_000 && F.tope(.usdz) <= 250_000_000 && F.tope(.obj) <= 150_000_000, "hay tope de peso y de triángulos")
+vale(F.triangulosMaximos >= 500_000 && F.tope(.usdz) >= 60_000_000 && F.tope(.usdz) <= 80_000_000 && F.tope(.obj) <= 100_000_000, "hay tope de peso y de triángulos: cabe un escaneo de teléfono, no un archivo inflado")
+do {   // una sola cara con miles de puntos se corta leyéndola, no después de guardarla entera
+    let gorda = "f" + String(repeating: " 1 2 3", count: 1_000) + "\n", justa = "f" + String(repeating: " 1", count: 1_000) + "\n"
+    vale(falla(obj(entera, extra: gorda)) == .muyPesado && falla(obj(entera, extra: justa)) == nil, "una cara de más de 1.000 puntos no entra")
+    // El fallo sale antes de llegar al final de la cara: lo roto que viene después ni se lee.
+    vale(falla(obj(entera, extra: "f" + String(repeating: " 1 2 3", count: 1_000) + " x\n")) == .muyPesado, "la cara se corta dentro de la lectura")
+}
 let texto = Array(obj(cuerpo(persona, alto: 1.7, filas: 14)).utf8)
 for i in stride(from: 0, to: texto.count, by: 3) { var t = texto; t[i] = UInt8((i * 37) % 256); _ = try? t.withUnsafeBytes { try F.malla($0) } }
 vale(true, "con cualquier letra cambiada, contesta y no se cae")
@@ -117,6 +123,9 @@ vale(F.cuerpoEntero(entera + brazos, enMetros: true), "con los brazos abiertos s
 var pelo = persona; for i in 5...8 { pelo[i].1 = 0.09; pelo[i].2 = 0.09 }
 vale(F.cuerpoEntero(cuerpo(pelo, alto: 1.7), enMetros: true), "con mucho pelo suelto sí")
 vale(!F.cuerpoEntero([], enMetros: false) && !F.cuerpoEntero([SIMD3<Float>](repeating: SIMD3(1, 1, 1), count: 500), enMetros: false) && !F.cuerpoEntero(entera + [SIMD3(.nan, .infinity, 0)], enMetros: false), "vacío, un solo punto o números rotos: no")
+// Un punto con un solo eje roto (y = NaN) se colaba en las cuentas de altura y cerraba la app.
+vale([SIMD3<Float>(0, .nan, 0), SIMD3(.nan, 0, 0), SIMD3(0, 0, .nan), SIMD3(0, .infinity, 0), SIMD3(0, -.infinity, 0)].allSatisfy { r in
+    !F.cuerpoEntero(entera + [r], enMetros: false) && !F.cuerpoEntero([r] + entera, enMetros: true) }, "un punto con un eje roto: no es un cuerpo, y no se cierra")
 vale(F.postura(ancho: 0.5, alto: 1.7, fondo: 0.3) == .dePie && F.postura(ancho: 0.5, alto: 0.3, fondo: 1.7) == .zArriba && F.postura(ancho: 1.7, alto: 0.3, fondo: 0.5) == .acostada && F.postura(ancho: 1.75, alto: 1.7, fondo: 0.3) == .dePie && F.postura(ancho: .nan, alto: 1, fondo: 1) == .acostada, "si viene con Z hacia arriba se para; acostada se dice")
 
 // Los dos avatares estándar de la app

@@ -681,10 +681,9 @@ private struct Modelo3D: UIViewRepresentable {
 /// neblina»; 29-dic-2026: «la página principal de Health… va a ser el 3D»): el cubo llena lo que le den (en la portada, la
 /// pantalla entera). Siempre hay un cuerpo, en silueta (en sombra, sin piel ni textura, sobre fondo claro), saliendo de la
 /// neblina y respirando con el ritmo de Alma: la figura que la persona trajo o mejoró; si no, su escaneo de cuerpo; si no, el
-/// avatar estándar de hombre o de mujer que eligió la primera vez, con un toque (Juan, 29-dic-2026: «Nosotros ya tenemos de mi
-/// body una parte… el escaneo del 3D… como una opción para mejorarlo aún más», «una persona cualquiera va a tener un prototipo
-/// de un avatar estándar»). Una cara sola o un escaneo incompleto no ocupan su lugar. Vive en este archivo a propósito: es el único
-/// que puede leer el modelo, y de aquí no sale a ningún lado. Las cuentas: AvatarReglas y FiguraReglas.
+/// avatar estándar de hombre o de mujer que eligió la primera vez, con un toque: la portada abre siempre con un cuerpo. Una cara
+/// sola o un escaneo incompleto no ocupan su lugar. Vive en este archivo a propósito: es el único que puede leer el modelo, y de
+/// aquí no sale a ningún lado. Las cuentas: AvatarReglas y FiguraReglas.
 struct EscaneoAvatar: View {
     @State private var estandar = EscaneoGuardado.estandar
     @State private var fuentes = EscaneoGuardado.fuentes(EscaneoGuardado.estandar)

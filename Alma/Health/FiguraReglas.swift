@@ -1,10 +1,9 @@
 import Foundation
 
-/// Tu figura en Health (Juan, 29-dic-2026: «Nosotros ya tenemos de mi body una parte», «el escaneo del 3D… como una opción para
-/// mejorarlo aún más, como un polycam»): la portada abre siempre con un cuerpo. Primero la figura que la persona trajo o
-/// mejoró; si no hay, su escaneo de cuerpo; si no hay, el avatar estándar que eligió («una persona cualquiera va a tener un
-/// prototipo de un avatar estándar, ya sea de hombre o de mujer»). Aquí va lo que se decide sin pantalla ni archivos: el orden,
-/// qué archivo se acepta, si es un cuerpo entero y de pie, y la lectura de un OBJ.
+/// Tu figura en Health: la portada abre siempre con un cuerpo. Primero la figura que la persona trajo o mejoró; si no hay, su
+/// escaneo de cuerpo; si no hay, el avatar estándar de hombre o de mujer que eligió. Escanear o traer un archivo es una opción
+/// para mejorarlo. Aquí va lo que se decide sin pantalla ni archivos: el orden, qué archivo se acepta, si es un cuerpo entero y
+/// de pie, y la lectura de un OBJ.
 /// Prueba: Pruebas/Figura.
 enum FiguraOrigen: String { case figura, escaneo, estandar }
 
@@ -89,8 +88,10 @@ enum FiguraReglas {
 
     // MARK: Qué archivo se acepta
 
-    static func tope(_ t: FiguraTipo) -> Int { t == .usdz ? 200_000_000 : 100_000_000 }
-    static let triangulosMaximos = 2_000_000, puntosMinimos = 300
+    /// USDZ: el escaneo de un cuerpo hecho con un teléfono, con su textura, pesa unas decenas de MB como mucho (estimado); 80 deja
+    /// margen y frena un archivo inflado antes de abrirlo. OBJ: es texto, por eso pesa más con la misma figura.
+    static func tope(_ t: FiguraTipo) -> Int { t == .usdz ? 80_000_000 : 100_000_000 }
+    static let triangulosMaximos = 2_000_000, puntosMinimos = 300, puntosPorCara = 1_000
 
     /// El tipo sale del nombre y del contenido: los dos tienen que decir lo mismo.
     static func tipo(nombre: String, cabeza: [UInt8]) -> FiguraTipo? {
@@ -187,6 +188,7 @@ enum FiguraReglas {
                     guard let k = entero() else { throw FiguraFallo.roto }
                     let p = k > 0 ? k - 1 : m.puntos.count + k
                     guard k != 0, p >= 0, p < m.puntos.count else { throw FiguraFallo.roto }
+                    guard cara.count < puntosPorCara else { throw FiguraFallo.muyPesado }
                     cara.append(UInt32(p))
                     while i < fin, b[i] != 10, !blanco(b[i]) { i += 1 }
                 }
@@ -217,7 +219,10 @@ enum FiguraReglas {
     static func cuerpoEntero(_ puntos: [SIMD3<Float>], enMetros: Bool) -> Bool {
         guard puntos.count >= puntosMinimos, var a = puntos.first else { return false }
         var z = a
-        for p in puntos { a = pointwiseMin(a, p); z = pointwiseMax(z, p) }
+        for p in puntos {   // un solo eje roto se cuela en el mínimo y el máximo, y más abajo cierra la app
+            guard p.x.isFinite, p.y.isFinite, p.z.isFinite else { return false }
+            a = pointwiseMin(a, p); z = pointwiseMax(z, p)
+        }
         let t = z - a
         guard t.y.isFinite, t.y > 0, t.x.isFinite, t.z.isFinite, t.y >= t.x * 0.95, t.y >= t.z * 2.2, !enMetros || (t.y >= 1.2 && t.y <= 2.4) else { return false }
         // Rebanadas de alto: qué tan ancho es el cuerpo en cada una.

@@ -3265,9 +3265,8 @@ jobs:
           fi
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/Health/EscaneoReglas.swift Pruebas/Escaneo/main.swift -o /tmp/escaneo && /tmp/escaneo
 
-      # La portada abre siempre con un cuerpo (Juan, 29-dic-2026: «Nosotros ya tenemos de mi body una parte… el escaneo del 3D… como
-      # una opción para mejorarlo aún más, como un polycam»): la figura que la persona trajo o mejoró, su escaneo de cuerpo o el
-      # avatar estándar que eligió («ya sea de hombre o de mujer»). Lo nuevo se enseña antes de reemplazar nada, y la figura anterior se puede recuperar.
+      # La portada abre siempre con un cuerpo: la figura que la persona trajo o mejoró, su escaneo de cuerpo o el avatar estándar
+      # que eligió. Lo nuevo se enseña antes de reemplazar nada, y la figura anterior se puede recuperar.
       - name: Probar tu figura
         if: env.SUBIR != 'true'
         run: |
