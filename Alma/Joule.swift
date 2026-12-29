@@ -383,9 +383,8 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             hub("jouleEstado", ["id": miId]) { [weak self] j in
                 guard let self, let j, (j["ok"] as? Bool) == true else { return }   // sin respuesta: a los 4 s se sigue
                 self.paroVerificado = true
-                let est = (j["dueno"] as? [String: Any])?["estado"] as? [String: Any]
-                if (est?["activa"] as? Bool) == true,
-                   R.otraCoccionCancela(CoccionJoule.shared.paro, empezo: (est?["empezo"] as? NSNumber)?.doubleValue) {
+                // La cocción más nueva que el Hub conoce: la que late el dueño o la que latía cuando soltaron el Joule.
+                if R.otraCoccionCancela(CoccionJoule.shared.paro, empezo: R.coccionDelHub(j)) {
                     self.anotar("paro", "el Hub sabe de otra cocción en curso: el paro pendiente de la anterior se cancela")
                     CoccionJoule.shared.quitarParo()
                     self.emitirEstado()
@@ -403,8 +402,14 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         ultimoAvisoCierre = Date()
         guard let p = CoccionJoule.shared.paro, !p.avisado, let empezo = p.empezo, hayHub else { return }
         intentosAviso += 1
-        hub("jouleCierre", ["id": miId, "aparato": miAparato, "empezo": empezo]) { j in
-            if (j?["ok"] as? Bool) == true { CoccionJoule.shared.paroAvisado() }
+        hub("jouleCierre", ["id": miId, "aparato": miAparato, "empezo": empezo]) { [weak self] j in
+            switch R.avisoCierre(j) {
+            case .avisado: CoccionJoule.shared.paroAvisado()
+            case .otra:   // el Hub ya sabe de una cocción más nueva: el paro pendiente de la anterior no la para
+                self?.anotar("paro", "el Hub sabe de una cocción más nueva: el paro pendiente se cancela")
+                CoccionJoule.shared.quitarParo(); self?.emitirEstado()
+            case .reintentar: break
+            }
         }
     }
 
@@ -1114,8 +1119,7 @@ final class Joule: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         dueno = R.duenoDelHub(d)
         cierreDelHub(j)   // la persona cerró la cocción de todos modos en el otro aparato
         // El Hub sabe de otra cocción en curso (aunque el dueño ya no lata): el paro pendiente de la anterior se cancela.
-        if let est = d?["estado"] as? [String: Any], (est["activa"] as? Bool) == true,
-           R.otraCoccionCancela(CoccionJoule.shared.paro, empezo: (est["empezo"] as? NSNumber)?.doubleValue) { CoccionJoule.shared.quitarParo() }
+        if R.otraCoccionCancela(CoccionJoule.shared.paro, empezo: R.coccionDelHub(j)) { CoccionJoule.shared.quitarParo() }
         if !listo, R.esDeOtro(miId: miId, dueno: dueno) {
             remoto = d?["estado"] as? [String: Any]
             // No se le disputa: una conexión pendiente de antes se cancela.

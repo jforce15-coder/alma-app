@@ -346,5 +346,34 @@ revisa(J.paroAlVolver(pp, pasoJoule: .cocinando, coccionEmpezo: nil, quietoDesde
 revisa(!J.otraCoccionCancela(pp, empezo: e0) && !J.otraCoccionCancela(pp, empezo: nil),
        "si el Hub solo sabe de la misma cocción cerrada, o de ninguna, el paro sigue y el Joule se para")
 
+// Solo una cocción POSTERIOR cancela el paro pendiente (como el Hub con su cierre); una anterior es un estado viejo
+revisa(J.otraCoccionCancela(pp, empezo: e0 + 2) && !J.otraCoccionCancela(pp, empezo: e0 + 1) && !J.otraCoccionCancela(pp, empezo: e0 - 900),
+       "una cocción que empezó antes que la cerrada (un estado viejo del Hub) no cancela el paro; solo una posterior")
+let ppSin = J.ParoPendiente(desde: pp.desde, empezo: nil, avisado: true)
+revisa(J.otraCoccionCancela(ppSin, empezo: pp.desde.timeIntervalSince1970 + 60) && !J.otraCoccionCancela(ppSin, empezo: pp.desde.timeIntervalSince1970 - 60),
+       "si no se sabe el inicio de la cerrada, cancela solo una cocción que empezó después de decidir el cierre")
+revisa(J.paroAlVolver(pp, pasoJoule: .cocinando, coccionEmpezo: t0.addingTimeInterval(-900), quietoDesde: nil, ultimoIntento: nil, ahora: d1) == .mandar,
+       "con una cocción anterior a la cerrada, el paro sigue y el Joule se para")
+
+// «Soltar el Joule» borra al dueño en el Hub: la cocción que latía queda en «ultima» y también cancela el paro
+let hubLate: [String: Any] = ["ok": true, "dueno": ["id": "ipad", "estado": ["activa": true, "empezo": yEmpezo]]]
+let hubSolto: [String: Any] = ["ok": true, "dueno": NSNull(), "ultima": ["empezo": yEmpezo, "hace_s": 40]]
+revisa(J.coccionDelHub(hubLate) == yEmpezo, "el Hub cuenta la cocción que late el dueño")
+revisa(J.coccionDelHub(hubSolto) == yEmpezo && J.otraCoccionCancela(pp, empezo: J.coccionDelHub(hubSolto)),
+       "soltaron el Joule con la cocción Y en curso: el Hub conserva su inicio (ultima) y el paro pendiente de X no la para")
+revisa(J.coccionDelHub(["ok": true, "dueno": ["id": "ipad", "estado": ["activa": false, "empezo": yEmpezo]]]) == nil
+       && J.coccionDelHub(["ok": true]) == nil && J.coccionDelHub(nil) == nil && J.coccionDelHub(["ultima": ["empezo": "ayer"]]) == nil,
+       "una cocción que ya no está activa, o ningún dato, no cuenta")
+revisa(J.coccionDelHub(["dueno": ["estado": ["activa": true, "empezo": e0]], "ultima": ["empezo": yEmpezo]]) == yEmpezo,
+       "entre la que late y la que latía al soltar, cuenta la más nueva")
+revisa(!J.otraCoccionCancela(pp, empezo: J.coccionDelHub(["dueno": ["estado": ["activa": true, "empezo": e0]]])),
+       "si el Hub solo sabe de la misma cocción cerrada, el paro sigue")
+
+// Lo que contesta el Hub a jouleCierre
+revisa(J.avisoCierre(["ok": true]) == .avisado && J.avisoCierre(["ok": true, "repetido": true]) == .avisado, "el Hub guardó el cierre: no se le avisa más")
+revisa(J.avisoCierre(["ok": true, "otra": true]) == .otra, "el Hub ya sabe de una cocción más nueva (otra: true): el paro pendiente se quita")
+revisa(J.avisoCierre(nil) == .reintentar && J.avisoCierre(["ok": false, "error": "ocupado"]) == .reintentar && J.avisoCierre(["otra": true]) == .reintentar,
+       "sin respuesta o con error, se reintenta (y un «otra» sin ok no quita nada)")
+
 print(fallos == 0 ? "Joule: todo bien" : "Joule: \(fallos) fallos")
 exit(fallos == 0 ? 0 : 1)

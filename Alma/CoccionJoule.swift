@@ -138,7 +138,8 @@ final class CoccionJoule {
         }
         let ahora = Date(), antes = coccion
         if coccion == nil {
-            quitarParo()   // el otro aparato inició otra cocción: el paro pendiente de la anterior ya no cuenta
+            // El otro aparato inició otra cocción después: el paro pendiente de la anterior ya no cuenta (una anterior no lo quita).
+            if R.otraCoccionCancela(paro, empezo: empezo) { quitarParo() }
             var c = R.empezarCoccion(receta: e["receta"] as? String, objetivo: (e["objetivo"] as? NSNumber)?.doubleValue ?? 56,
                                      minutos: (e["minutos"] as? NSNumber)?.intValue ?? 0, ahora: ahora)
             if let em = empezo { c.empezo = Date(timeIntervalSince1970: em) }

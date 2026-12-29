@@ -981,11 +981,29 @@ enum JouleReglas {
         return .mandar
     }
 
-    /// ¿Otra cocción cancela el paro pendiente? Sí si se sabe de una cocción en curso con otro inicio (la inició la
-    /// persona después, aquí o en el otro aparato). La misma que se cerró, o sin dato, no lo cancela.
+    /// ¿Otra cocción cancela el paro pendiente? Solo una que empezó DESPUÉS de la que se cerró (la inició la persona
+    /// después, aquí o en el otro aparato), como hace el Hub con su cierre (e > empezo + 1). La misma, una anterior (un
+    /// estado viejo del Hub) o sin dato no lo cancelan. Si no se sabe el inicio de la cerrada, cuenta cuándo se decidió.
     static func otraCoccionCancela(_ p: ParoPendiente?, empezo: Double?) -> Bool {
         guard let p, let e = empezo else { return false }
-        return !mismaCoccion(p.empezo, e)
+        return e > (p.empezo ?? p.desde.timeIntervalSince1970) + 1
+    }
+
+    /// El inicio de la cocción más nueva que el Hub conoce (respuesta de jouleEstado): la que late el dueño, si está
+    /// activa, o la que latía cuando soltaron el Joule (`ultima`; al soltar se borra al dueño y su estado). nil si ninguna.
+    static func coccionDelHub(_ j: [String: Any]?) -> Double? {
+        let est = (j?["dueno"] as? [String: Any])?["estado"] as? [String: Any]
+        let late = (est?["activa"] as? Bool) == true ? (est?["empezo"] as? NSNumber)?.doubleValue : nil
+        let ultima = ((j?["ultima"] as? [String: Any])?["empezo"] as? NSNumber)?.doubleValue
+        return [late, ultima].compactMap { $0 }.max()
+    }
+
+    enum AvisoCierre: Equatable { case reintentar, avisado, otra }
+    /// Lo que el Hub contestó a jouleCierre: lo guardó (avisado), ya sabe de una cocción más nueva (otra: el paro
+    /// pendiente se quita, no se para nada) o no contestó bien (se reintenta).
+    static func avisoCierre(_ j: [String: Any]?) -> AvisoCierre {
+        guard let j, (j["ok"] as? Bool) == true else { return .reintentar }
+        return (j["otra"] as? Bool) == true ? .otra : .avisado
     }
 
     /// El cierre que cuenta el Hub (lo decidió la persona en el otro aparato).
