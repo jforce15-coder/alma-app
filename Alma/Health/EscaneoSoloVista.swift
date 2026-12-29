@@ -8,14 +8,15 @@ private typealias R = EscaneoSoloReglas
 /// teléfono), se lo dice en voz alta y en grande, cuenta 3 y toma las fotos sola mientras la persona gira. Las fotos van
 /// a la carpeta que le da la pantalla del escaneo (cifrada, fuera de iCloud) y de aquí no salen a ningún lado: ni red,
 /// ni Fotos, ni registros. Las cuentas: EscaneoSoloReglas (prueba: Pruebas/EscaneoSolo). Todo cambio de fase pasa por el
-/// reloj y cada fase tiene su límite: nada espera para siempre.
-final class EscaneoSoloCamara: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCapturePhotoCaptureDelegate {
+/// reloj y cada fase tiene su límite: nada espera para siempre. Es privada a este archivo a propósito: ninguna otra parte
+/// de la app puede abrir esta cámara ni tocar su sesión.
+private final class EscaneoSoloCamara: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCapturePhotoCaptureDelegate {
     enum Fase: Equatable { case abriendo, encuadre, cuenta(Int), girando, listo, pausa(String) }
 
     @Published private(set) var fase: Fase = .abriendo
     @Published private(set) var aviso: EscaneoSoloAviso = .sinPersona
     @Published private(set) var fotos = 0
-    let sesion = AVCaptureSession()
+    fileprivate let sesion = AVCaptureSession()
     /// Ya están todas las fotos (y la cámara apagada).
     var alTerminar: (() -> Void)?
     /// Nadie contestó en la pantalla de reintentar: se cancela sola.
@@ -94,7 +95,7 @@ final class EscaneoSoloCamara: NSObject, ObservableObject, AVCaptureVideoDataOut
         guard abierta else { return }
         switch fase {
         case .pausa, .listo: break
-        default: pausa(R.seInterrumpio)
+        default: pausa(R.seInterrumpio, callada: true)   // puede haber una llamada: solo se escribe
         }
     }
 
@@ -118,6 +119,7 @@ final class EscaneoSoloCamara: NSObject, ObservableObject, AVCaptureVideoDataOut
         sesion.beginConfiguration()
         defer { sesion.commitConfiguration() }
         sesion.sessionPreset = .photo
+        sesion.automaticallyConfiguresApplicationAudioSession = false   // sin micrófono: la sesión de audio de Alma no se toca
         let camara = AVCaptureDevice.default(.builtInTrueDepthCamera, for: .video, position: .front) ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
         guard let camara, let entrada = try? AVCaptureDeviceInput(device: camara), sesion.canAddInput(entrada) else { return false }
         sesion.addInput(entrada)
@@ -147,7 +149,13 @@ final class EscaneoSoloCamara: NSObject, ObservableObject, AVCaptureVideoDataOut
 
     private func pasa(_ f: Fase) { fase = f; entro = Date() }
 
-    private func pausa(_ t: String) { pasa(.pausa(t)); di(t, siempre: true) }
+    /// La vuelta se cortó: sus fotos se borran en el acto, no esperan a «Probar otra vez».
+    private func pausa(_ t: String, callada: Bool = false) {
+        vacia()
+        fotos = 0
+        pasa(.pausa(t))
+        if !callada { di(t, siempre: true) }
+    }
 
     private func encuadra(dice: Bool) {
         bienDesde = nil; incompletoDesde = nil
@@ -218,11 +226,13 @@ final class EscaneoSoloCamara: NSObject, ObservableObject, AVCaptureVideoDataOut
         }
     }
 
-    /// En voz alta, con la voz del teléfono. Frases cortas; la misma no se repite enseguida.
+    /// En voz alta, con la voz del teléfono. Frases cortas; la misma no se repite enseguida. Con una llamada abierta (de
+    /// Alma o de teléfono) calla: lo que hay que hacer queda escrito en grande.
     private func di(_ t: String, siempre: Bool = false) {
         let ahora = Date()
         guard siempre || R.debeDecir(t, ultimo: ultimoDicho, hace: ahora.timeIntervalSince(dichoEn)) else { return }
         ultimoDicho = t; dichoEn = ahora
+        guard !VozNativa.enLlamadaAhora else { return }
         if voz.isSpeaking { voz.stopSpeaking(at: .immediate) }
         let u = AVSpeechUtterance(string: t)
         u.voice = VozIphone.elegida ?? AVSpeechSynthesisVoice(language: "es-MX")
@@ -267,7 +277,8 @@ final class EscaneoSoloCamara: NSObject, ObservableObject, AVCaptureVideoDataOut
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.enVuelo = false
-                guard bien, self.abierta, self.fase == .girando else { return }
+                // Si la vuelta se cortó mientras se guardaba, esa foto tampoco se queda.
+                guard bien, self.abierta, self.fase == .girando else { try? FileManager.default.removeItem(at: destino); return }
                 self.fotos = n
                 UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
                 if R.completa(self.parte, fotos: n) {
