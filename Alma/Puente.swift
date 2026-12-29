@@ -241,7 +241,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "tarjetas":   // Ajustes → «Tarjetas de clubes» (TarjetasClub.swift): pantalla nativa, guardadas solo en este iPhone
             NotificationCenter.default.post(name: .abrirTarjetasClub, object: nil)
         case "tarjetaAlma":   // Ajustes → Tarjeta de Alma → «Tu tarjeta» (TarjetaTelefonoVista.swift, Hub Decisión 071): { que: "abrir" | "estado" }
-            // → AlmaTuTarjeta.evento({ hay, ultimos4, nombre, vence, vencida, dia?, mes? }); solo la página principal, nunca un iframe
+            // → AlmaTuTarjeta.evento({ hay, ultimos4, vencida, ajena?, dia?, mes? }); solo la página principal, nunca un iframe
             guard m.frameInfo.isMainFrame else { return }
             if (d["que"] as? String) == "abrir", !TarjetaTelefono.shared.ajena { NotificationCenter.default.post(name: .abrirTarjetaTelefono, object: nil) }
             responder("AlmaTuTarjeta.evento", [TarjetaTelefonoReglas.paraPagina(TarjetaTelefono.shared.resumen, montos: TarjetaMontos.shared.delHub, ajena: TarjetaTelefono.shared.ajena)], seguro: true)

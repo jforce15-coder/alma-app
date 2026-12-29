@@ -18,6 +18,12 @@ enum TarjetaCampos {
 }
 """#
 
+    /// Números y códigos que no son los de tu tarjeta de pago (de regalo, de socio, de identidad, un cupón): ahí nunca se llena.
+    /// Para detectar y tapar siguen contando como privados: solo cierran la escritura (TarjetaReglas.campo).
+    static let fuera = "regalo|gift|socio|miembro|member|membres|loyalty|lealtad|fidelidad|reward|recompensa|puntos|identi(dad|ty|ficacion)|cupon|coupon|voucher"
+    /// ¿El texto (ya normal) habla de una de esas?
+    static func ajeno(_ t: String) -> Bool { t.range(of: fuera, options: .regularExpression) != nil }
+
     private static let patrones: [String: String] = (try? JSONSerialization.jsonObject(with: Data(lista.utf8)) as? [String: String]) ?? [:]
 
     static func normal(_ s: String) -> String {

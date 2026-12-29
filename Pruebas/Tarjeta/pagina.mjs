@@ -1,5 +1,6 @@
 // El JavaScript de la Tarjeta de Alma, corrido de verdad contra una página de mentira (Hub Decisión 071): qué campos se
-// detectan (los mismos que se llenan), en qué dirección se escribe, que sea entera o nada y que Pagar solo lo toque Juan.
+// detectan (los mismos que se llenan), en qué dirección se escribe, que esté a la vista, que sea entera o nada y que Pagar solo lo
+// toque Juan.
 //   node Pruebas/Tarjeta/pagina.mjs      (también en testflight.yml, «Probar la Tarjeta de Alma»). Solo números de prueba.
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -16,21 +17,29 @@ const nombres = JSON.parse(fs.readFileSync(new URL('nombres.json', import.meta.u
 let fallos = 0;
 const revisa = (ok, que) => { console.log((ok ? '✓ ' : '✗ ') + que); if (!ok) fallos++; };
 
-/* Lo justo de una página: campos con su nombre, un formulario y un botón que cuenta los toques. */
+/* Lo justo de una página: campos con su nombre, su estilo y su lugar, un formulario y un botón que cuenta los toques. La pantalla
+   mide 400 x 800 y la página 2000 de alto; `en` pone el campo dentro de una caja con su propio estilo. `y`, desde arriba de la
+   página; scrollIntoView baja hasta él. */
 function pagina(url, campos, rechaza) {
+  const rect = q => ({ left: q.x, top: q.y - w.scrollY, width: q.w, height: q.h });
+  const cuerpo = { nodeType: 1, estilo: {}, getBoundingClientRect: () => rect({ x: 0, y: 0, w: 400, h: 2000 }), parentElement: null, contains: () => true };
+  const caja = o => ({ nodeType: 1, estilo: o.estilo || {}, getBoundingClientRect: () => rect(o.lugar), parentElement: cuerpo, scrollWidth: 400, scrollHeight: o.alto || 0, contains: () => false });
   class HTMLInputElement {
-    constructor(o) { this.o = o; this._v = ''; this.type = 'text'; this.tagName = 'INPUT'; this.name = o.nombre || ''; this.id = ''; this.maxLength = -1; this.labels = o.etiqueta ? [{ textContent: o.etiqueta }] : []; }
+    constructor(o) { this.o = o; this._v = ''; this.type = 'text'; this.tagName = 'INPUT'; this.name = o.nombre || ''; this.id = ''; this.maxLength = -1; this.labels = o.etiqueta ? [{ textContent: o.etiqueta }] : []; this.nodeType = 1; this.lugar = o.lugar || { x: 20, y: 100, w: 200, h: 30 }; this.estilo = o.estilo || {}; this.parentElement = o.en ? caja(o.en) : cuerpo; this.escribe = o.escribe; }
     get value() { return this._v; }
-    set value(v) { this._v = this.o.nombre === rechaza ? '' : v; }
+    set value(v) { this._v = this.o.nombre === rechaza ? '' : v; if (this.escribe) this.escribe(l); }
     get placeholder() { return this.o.pista || ''; }
     getAttribute(k) { return k === 'autocomplete' ? this.o.ac || null : k === 'placeholder' ? this.o.pista || null : k === 'aria-label' ? this.o.etiqueta || null : null; }
-    getBoundingClientRect() { return { width: 100, height: 30 }; }
+    getBoundingClientRect() { return rect(this.lugar); }
+    scrollIntoView() { const m = this.lugar.y + this.lugar.h / 2; w.scrollY = Math.max(0, Math.min(1200, m - 400)); }
+    contains(x) { return x === this; }
     dispatchEvent() {} focus() {} blur() {} closest() { return null; }
   }
-  const pagar = { toques: 0, disabled: false, tagName: 'BUTTON', textContent: 'Pagar', getBoundingClientRect: () => ({ width: 100, height: 30 }), click() { this.toques++; } };
-  const form = { querySelector: () => pagar, querySelectorAll: () => [pagar] };
-  const l = campos.map(c => { const e = new HTMLInputElement(c); e.form = form; return e; });
-  const w = { location: new URL(url), document: { querySelectorAll: () => l, querySelector: () => null, contains: e => l.includes(e) }, HTMLInputElement, Event: class {}, getComputedStyle: () => ({}), CSS: { escape: s => s } };
+  const pagar = { toques: 0, disabled: false, tagName: 'BUTTON', textContent: 'Pagar', nodeType: 1, estilo: {}, getBoundingClientRect: () => rect({ x: 20, y: 400, w: 100, h: 30 }), click() { this.toques++; } };
+  const nuevoForm = () => ({ querySelector: () => pagar, querySelectorAll: () => [pagar] }), form = nuevoForm(), otroForm = nuevoForm();
+  const w = { scrollX: 0, scrollY: 0, innerWidth: 400, innerHeight: 800, location: new URL(url), document: { body: cuerpo, documentElement: { scrollWidth: 400, scrollHeight: 2000 }, querySelectorAll: () => l, querySelector: () => null, contains: e => l.includes(e),
+    elementFromPoint: (x, y) => { if (x < 0 || y < 0 || x > 400 || y > 800) return null; const dentro = e => { const r = e.getBoundingClientRect(); return x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height; }; return l.find(e => e.tapa && dentro(e.tapa)) ? { contains: () => false, closest: () => null } : l.find(dentro) || cuerpo; } }, HTMLInputElement, Event: class {}, getComputedStyle: e => e.estilo || {}, CSS: { escape: s => s } };
+  const l = campos.map((c, i) => { const e = new HTMLInputElement(Object.assign({ lugar: { x: 20, y: 100 + i * 50, w: 200, h: 30 } }, c)); e.form = c.sinForm ? null : c.otro ? otroForm : form; if (c.tapado) e.tapa = { getBoundingClientRect: () => e.getBoundingClientRect() }; return e; });
   w.window = w; vm.createContext(w); vm.runInContext(CAMPOS + '\n' + LLENAR, w);
   return { l, pagar, es: i => w.__almaCampoTarjeta(l[i]), nuevo: c => { const e = new HTMLInputElement(c); e.form = form; return e; }, contar: () => JSON.parse(w.__almaTarjeta('tarjeta_campos', {})).ficha, pedir: a => JSON.parse(w.__almaTarjeta('tarjeta_llenar', a)),
     llenar(a) { return this.pedir(Object.assign({ ficha: this.contar() }, a)); }, campos: () => JSON.parse(w.__almaTarjeta('tarjeta_campos', {})).campos };
@@ -72,7 +81,7 @@ for (const [url, host] of [['http://www.tienda.com/', 'www.tienda.com'], ['https
   const pide = (p, ficha) => p.pedir({ valores, pagar: true, host: 'tienda.com', ficha });
   const nada = (r, p, otro) => r.ok === false && r.no_escrito === true && vacia(p) && (!otro || otro.value === '');
   let p = pagina('https://tienda.com/', tres), f = p.contar();
-  const promo = p.nuevo({ nombre: 'promo' }); p.l.unshift(promo); let r = pide(p, f);
+  const promo = p.nuevo({ nombre: 'promo', lugar: { x: 20, y: 300, w: 200, h: 30 } }); p.l.unshift(promo); let r = pide(p, f);
   revisa(r.ok && promo.value === '' && p.l[1].value === '4242424242424242' && p.l[3].value === '123', 'un campo agregado en medio: cada dato va en su campo y el nuevo queda vacío');
   p = pagina('https://tienda.com/', tres); f = p.contar(); const viejo = p.l[2]; p.l[2] = p.nuevo({ nombre: 'cc_cvv' });
   revisa(nada(pide(p, f), p, viejo), 'un elemento reemplazado: no se escribe ninguno');
@@ -86,5 +95,44 @@ for (const [url, host] of [['http://www.tienda.com/', 'www.tienda.com'], ['https
   revisa(nada(pide(p, f), p), 'documento nuevo sin contar: no se escribe nada');
   p.contar(); revisa(nada(pide(p, f), p) && nada(pide(p, undefined), p), 'con la ficha de otro documento o sin ficha: tampoco');
 }
+// A la vista: lo que una persona no puede ver ni se cuenta ni se llena
+{
+  const con = (k, o) => tres.map((c, i) => i === k ? Object.assign({}, c, o) : c), H = { valores, pagar: true, host: 'tienda.com' };
+  const casos = {
+    'opacidad 0': { estilo: { opacity: '0' } }, 'casi transparente': { estilo: { opacity: '0.02' } }, 'filtro que lo borra': { estilo: { filter: 'opacity(0%)' } },
+    'dentro de algo transparente': { en: { estilo: { opacity: '0' }, lugar: { x: 0, y: 0, w: 400, h: 600 } } },
+    'fuera a la izquierda': { lugar: { x: -9999, y: 200, w: 200, h: 30 } }, 'arriba de la página': { lugar: { x: 20, y: -500, w: 200, h: 30 } }, 'a la derecha, donde no se llega': { lugar: { x: 900, y: 200, w: 200, h: 30 } },
+    'de 1 x 1': { lugar: { x: 20, y: 200, w: 1, h: 1 } }, 'sin alto': { lugar: { x: 20, y: 200, w: 200, h: 0 } },
+    'recortado por su caja': { en: { estilo: { overflowX: 'hidden', overflowY: 'hidden' }, lugar: { x: 0, y: 0, w: 1, h: 1 } } },
+    'recortado con clip-path': { estilo: { clipPath: 'inset(100%)' } }, 'recortado con clip': { estilo: { position: 'absolute', clip: 'rect(0px, 0px, 0px, 0px)' } },
+    'visibility hidden': { estilo: { visibility: 'hidden' } }, 'display none': { estilo: { display: 'none' } } };
+  for (const [que, o] of Object.entries(casos)) {
+    const p = pagina('https://tienda.com/', con(2, o)), n = p.campos().length, r = p.llenar(H);
+    revisa(n === 2 && r.ok === false && r.no_escrito === true && vacia(p), 'no se cuenta ni se escribe nada: ' + que);
+  }
+  let p = pagina('https://tienda.com/', con(2, { tapado: true })), r = p.llenar(H);
+  revisa(p.campos().length === 3 && r.ok === false && r.no_escrito === true && vacia(p), 'con algo encima al momento de llenar: no se escribe nada');
+  p = pagina('https://tienda.com/', tres.map((c, i) => Object.assign({ lugar: { x: 20, y: 1500 + i * 50, w: 200, h: 30 } }, c))); r = p.llenar(H);
+  revisa(r.ok && r.llenados === 3, 'más abajo en la página: baja hasta el campo y lo llena');
+  p = pagina('https://tienda.com/', con(1, { en: { estilo: { overflowY: 'auto' }, lugar: { x: 0, y: 0, w: 400, h: 600 }, alto: 1500 } })); r = p.llenar(H);
+  revisa(r.ok && r.llenados === 3, 'dentro de una caja que se desliza: sí');
+  // Se esconde entre contar y escribir, y mientras se escribe
+  p = pagina('https://tienda.com/', tres); let f = p.contar(); p.l[0].estilo = { opacity: '0' }; r = p.pedir(Object.assign({ ficha: f }, H));
+  revisa(r.ok === false && r.no_escrito === true && vacia(p), 'se escondió después de contarlo: no se escribe nada');
+  p = pagina('https://tienda.com/', con(0, { escribe: l => { l[2].estilo = { opacity: '0' }; } })); r = p.llenar(H);
+  revisa(r.ok === false && r.no_escrito === undefined && p.l[2].value === '' && p.pagar.toques === 0, 'al escribir el número se escondió el código: ahí no se escribe, y no dice que no escribió nada');
+}
+// En qué formulario está cada campo
+{
+  const p = pagina('https://tienda.com/', [Object.assign({ otro: true }, tres[0]), tres[1], Object.assign({ sinForm: true }, tres[2])]);
+  revisa(p.campos().map(c => c.form).join() === '0,1,-1', 'dice en qué formulario está cada campo');
+  const r = p.llenar({ valores, pagar: true, host: 'tienda.com' });
+  revisa(r.ok === false && r.no_escrito === true && vacia(p), 'en formularios distintos no se escribe, aunque se lo pidan');
+  const q = pagina('https://tienda.com/', tres), f = q.contar(); q.l.forEach(e => { e.form = null; });
+  const r2 = q.pedir({ valores, pagar: true, host: 'tienda.com', ficha: f });
+  revisa(r2.ok === false && r2.no_escrito === true && vacia(q), 'si cambiaron de formulario después de contarlos: no se escribe ninguno');
+}
+// Los de regalo, de socio o de identidad se siguen tapando a los agentes (llenarlos lo niega TarjetaReglas.campo)
+for (const n of ['gift_card_number', 'Número de tarjeta de socio']) revisa(solo(n).every(x => x === true), 'sigue contando como privado: ' + n);
 console.log(fallos ? 'La página de la Tarjeta de Alma: ' + fallos + ' fallos' : 'La página de la Tarjeta de Alma: todo bien');
 process.exit(fallos ? 1 : 0);

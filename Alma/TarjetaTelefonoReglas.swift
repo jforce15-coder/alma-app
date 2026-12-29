@@ -37,12 +37,13 @@ enum TarjetaTelefonoReglas {
         return r
     }
 
-    /// Lo que la página del Hub recibe para pintar su fila: nunca el número ni el código.
+    /// Lo que la página del Hub recibe para pintar su fila: los últimos 4 y si ya venció. Nunca el número, el código, la marca ni
+    /// el vencimiento.
     /// Con los montos del Hub si la app ya los leyó o los acaba de cambiar.
     /// `ajena`: hay una, de otra cuenta; la página esconde la fila.
     static func paraPagina(_ r: Resumen?, montos: Montos? = nil, ajena: Bool = false, ahora: Date = Date()) -> [String: Any] {
         guard let r else { return ajena ? ["tipo": "estado", "hay": false, "ajena": true] : ["tipo": "estado", "hay": false] }
-        var p: [String: Any] = ["tipo": "estado", "hay": true, "ultimos4": r.ultimos4, "nombre": r.nombre, "vence": r.vence]
+        var p: [String: Any] = ["tipo": "estado", "hay": true, "ultimos4": r.ultimos4]
         p["vencida"] = !TarjetaReglas.vigente(mes: r.mes, anio: r.anio, ahora: ahora)
         if let m = montos { p["dia"] = m.dia; p["mes"] = m.mes }
         return p
@@ -260,14 +261,53 @@ enum TarjetaTelefonoReglas {
         }
     }
 
+    // MARK: - La hoja para agregarla
+
+    enum Paso: CaseIterable { case vacia, foto, confirma, mano, codigo, guardada }
+    /// Con la pantalla grabándose o duplicada se tapa todo paso donde se ve o se escribe la tarjeta, también el del código.
+    static func tapaGrabando(_ p: Paso) -> Bool { p == .foto || p == .confirma || p == .mano || p == .codigo }
+
     // MARK: - Llenarla
 
-    /// Lo que dice Face ID en cada compra: el monto y la moneda que autorizó el Hub y la dirección real de la pestaña (nunca con
+    /// La hoja de antes de cada compra (TarjetaLlenarVista.swift): la dirección real de la pestaña y el monto que autorizó el Hub,
+    /// a la vista y con un botón. Face ID se cumple solo con mirar el teléfono: el sí es este toque, no la cara.
+    struct Hoja: Equatable {
+        let titulo = "Llenar tu tarjeta"
+        let sitio: String
+        let monto: String
+        let nota = "Alma solo la llena. Tú miras el total en la página y tocas Pagar."
+        let si = "Llenar"
+        let no = "No"
+    }
+    static func hoja(_ p: TarjetaReglas.Permiso) -> Hoja { Hoja(sitio: p.host, monto: monto(p)) }
+    static func monto(_ p: TarjetaReglas.Permiso) -> String {
+        let f = NumberFormatter()
+        f.locale = Locale(identifier: "en_US"); f.numberStyle = .decimal; f.minimumFractionDigits = 2; f.maximumFractionDigits = 2
+        return (p.moneda == "USD" ? "US$" : p.moneda + " ") + (f.string(from: NSNumber(value: p.monto)) ?? String(format: "%.2f", p.monto))
+    }
+    /// Cómo terminó la hoja.
+    enum Toque: CaseIterable { case llenar, no, sinRespuesta, sinPantalla }
+    /// ¿Se lee la tarjeta? nil: sí, y solo con el toque en «Llenar»; con cualquier otra cosa no se lee nada y este es el motivo.
+    static func noLee(_ t: Toque) -> String? {
+        switch t {
+        case .llenar: return nil
+        case .no: return "Juan dijo que no: no se llenó nada. No lo pidas otra vez si él no lo pide."
+        case .sinRespuesta: return "Juan no tocó «Llenar»: no se llenó nada."
+        case .sinPantalla: return "Alma no estaba en la pantalla para preguntarle a Juan: no se llenó nada."
+        }
+    }
+    /// Un toque que ya iba en camino cuando la hoja salió (Juan estaba tocando otra cosa) no cuenta.
+    static let respiro: TimeInterval = 0.7
+    static func cuenta(tras s: TimeInterval) -> Bool { s >= respiro }
+    /// Lo que se espera el toque. Con Face ID y las esperas de la página cabe en SesionesReglas.topePaso("tarjeta").
+    static let topeHoja: TimeInterval = 25
+
+    /// Lo que dice Face ID, después del toque: el monto y la moneda que autorizó el Hub y la dirección real de la pestaña (nunca con
     /// palabras de la página). «Llenar» y no «Pagar»: el pago lo toca Juan en la página.
     static func motivo(_ p: TarjetaReglas.Permiso) -> String {
         "Llenar tu tarjeta en " + p.host + " para pagar " + p.moneda + " " + String(format: "%.2f", p.monto)
     }
-    /// Lo que se espera a Face ID; con las esperas de la página cabe en SesionesReglas.topePaso("tarjeta").
+    /// Lo que se espera a Face ID; con la hoja y las esperas de la página cabe en SesionesReglas.topePaso("tarjeta").
     static let topeFaceID: TimeInterval = 25
 
     /// Cómo está la cara o la huella para Alma.

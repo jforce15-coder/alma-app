@@ -623,8 +623,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     static let sinRespuesta: [String: Any] = ["ok": false, "error": "La página no contestó (quizá está cargando). No pude confirmar el resultado."]
 
     /// La Tarjeta de Alma: solo con la compra que autorizó el Hub, en su sitio y a tiempo (TarjetaReglas.noPuede, antes de
-    /// empezar y otra vez justo antes de escribir). Si es la de este aparato, primero mira que estén los campos y después pide
-    /// Face ID. La tarjeta solo vive en esta llamada: no se guarda ni se anota. Con la del aparato solo llena: nunca toca Pagar
+    /// empezar y otra vez justo antes de escribir). Si es la de este aparato: que la compra no se haya usado, que estén los campos,
+    /// la hoja con el sitio y el monto (HojaLlenar) y, solo con el toque en «Llenar», Face ID. La tarjeta solo vive en esta llamada: no se guarda ni se anota. Con la del aparato solo llena: nunca toca Pagar
     /// (TarjetaReglas.tocaPagar) y termina en «te toca a ti»: Juan ve el total y lo toca él.
     private func llenarTarjeta(_ datos: [String: Any], _ vivo: @escaping () -> Bool, _ fin: @escaping ([String: Any]) -> Void) {
         let no = { (motivo: String) in fin(TarjetaReglas.sinEscribir(motivo, datos)) }   // todavía no se escribió nada
@@ -632,6 +632,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         if case .ninguna(let motivo) = origen { no(motivo); return }
         guard let permiso = TarjetaReglas.permiso(datos, url: web.url) else { no(TarjetaReglas.sinPermiso); return }
         if let motivo = TarjetaReglas.noPuede(permiso, url: web.url) { no(motivo); return }
+        guard !TarjetaReglas.Usadas().usada(permiso.aut) else { no(TarjetaReglas.yaUsada); return }
         switch origen {
         case .ninguna: return
         case .hub(let t): escribirTarjeta(t, permiso, datos, pagar: TarjetaReglas.tocaPagar(datos), vivo, fin)
@@ -639,11 +640,17 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             js("tarjeta_campos", [:]) { [weak self] r in
                 guard let self, vivo() else { return }
                 guard !self.laUsaJuan else { no(EntrarReglas.fraseUsa); return }
-                guard TarjetaReglas.hayCampos(PestanaAgente.pistas(r)) else { no(TarjetaReglas.sinCampos); return }
-                TarjetaTelefono.shared.leer(permiso) { [weak self] t, motivo in
+                if let motivo = TarjetaReglas.noLlena(PestanaAgente.pistas(r)) { no(motivo); return }
+                HojaLlenar.shared.pedir(permiso) { [weak self] si, motivo in
                     guard let self, vivo() else { return }
-                    guard let t else { no(motivo ?? TarjetaTelefonoReglas.noConfirmo); return }
-                    self.escribirTarjeta(t, permiso, datos, pagar: false, vivo, fin)
+                    guard let si else { no(motivo ?? TarjetaTelefonoReglas.noConfirmo); return }
+                    guard !self.laUsaJuan else { no(EntrarReglas.fraseUsa); return }
+                    if let motivo = TarjetaReglas.noPuede(permiso, url: self.web.url) { no(motivo); return }   // la página siguió viva detrás de la hoja
+                    TarjetaTelefono.shared.leer(si) { [weak self] t, motivo in
+                        guard let self, vivo() else { return }
+                        guard let t else { no(motivo ?? TarjetaTelefonoReglas.noConfirmo); return }
+                        self.escribirTarjeta(t, permiso, datos, pagar: false, vivo, fin)
+                    }
                 }
             }
         }
@@ -663,7 +670,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
             guard TarjetaReglas.puede(privada: self.privada?.rawValue) else { fin(TarjetaReglas.tocaAJuan(datos)); return }
             guard !self.laUsaJuan else { fin(TarjetaReglas.sinEscribir(EntrarReglas.fraseUsa, datos)); return }
             if let motivo = TarjetaReglas.noPuede(permiso, url: self.web.url) { fin(TarjetaReglas.sinEscribir(motivo, datos)); return }
-            guard let plan = TarjetaReglas.plan(PestanaAgente.pistas(r), t) else { fin(TarjetaReglas.sinEscribir(TarjetaReglas.sinCampos, datos)); return }
+            let pistas = PestanaAgente.pistas(r)
+            guard let plan = TarjetaReglas.plan(pistas, t) else { fin(TarjetaReglas.sinEscribir(TarjetaReglas.noLlena(pistas) ?? TarjetaReglas.sinCampos, datos)); return }
             // Una autorización se escribe una vez, aunque la app se cierre; y desde aquí la pestaña queda cerrada a los agentes.
             guard TarjetaReglas.Usadas().apartar(permiso.aut) else { fin(["ok": false, "error": TarjetaReglas.yaUsada]); return }
             self.liberada = nil

@@ -4,7 +4,7 @@ import Security
 import UIKit
 
 /// Tu tarjeta en este iPhone (Hub: Decisión 071, enmienda del 22-dic-2026). Vive SOLO en el llavero de este aparato:
-/// · la tarjeta completa pide Face ID en CADA lectura, no va a iCloud ni a respaldos, se borra si se quita el código de
+/// · la tarjeta completa pide el toque en «Llenar» (SiLlenar) y Face ID en CADA lectura, no va a iCloud ni a respaldos, se borra si se quita el código de
 ///   bloqueo y se invalida si cambia la cara registrada (biometryCurrentSet: quien solo sabe el código no la puede usar);
 /// · aparte, un resumen (marca, últimos 4, vencimiento) para pintar la pantalla sin pedir nada.
 /// Al Hub solo le llega «hay tarjeta en este aparato» (SesionesAgentes.latir). No la escribas en ningún registro, archivo ni
@@ -97,11 +97,11 @@ final class TarjetaTelefono: ObservableObject {
         poner(nil)
     }
 
-    /// La tarjeta, después de Face ID. Contesta una sola vez, en el hilo de la pantalla; pasado el tope, Face ID se cierra solo.
-    func leer(_ permiso: TarjetaReglas.Permiso, _ fin: @escaping (TarjetaReglas.Tarjeta?, String?) -> Void) {
+    /// La tarjeta, después del toque en «Llenar» (`si` solo lo crea la hoja, HojaLlenar) y de Face ID. Contesta una sola vez, en el hilo de la pantalla; pasado el tope, Face ID se cierra solo.
+    func leer(_ si: SiLlenar, _ fin: @escaping (TarjetaReglas.Tarjeta?, String?) -> Void) {
         guard resumen != nil else { fin(nil, R.noHay); return }
         let c = LAContext()
-        c.localizedReason = R.motivo(permiso)
+        c.localizedReason = R.motivo(si.permiso)
         c.localizedFallbackTitle = ""
         c.localizedCancelTitle = "No llenar"
         let tope = DispatchWorkItem { c.invalidate() }

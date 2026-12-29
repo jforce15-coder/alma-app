@@ -64,6 +64,7 @@ final class TeToca: ObservableObject {
                                        esperaSafari: (d["espera_safari"] as? Bool) == true,
                                        compra: TeTocaReglas.compra(d["compra"] as? [String: Any]).linea,
                                        conTarjeta: TeTocaReglas.compra(d["compra"] as? [String: Any]).tarjeta,
+                                       puesta: ((d["pausa"] as? [String: Any])?["puesta"] as? Bool) == true,
                                        medias: ((d["pausa"] as? [String: Any])?["medias"] as? Bool) == true)
         }
     }

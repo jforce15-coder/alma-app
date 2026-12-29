@@ -3,5 +3,6 @@
   "cvc": ["cc_cvv", "cc_csc", "cvv2", "card_cvc", "CVN", "Código de seguridad"],
   "vence": ["cc_expiration", "cc_exp", "ccexp", "card_expiry", "Fecha de vencimiento"],
   "solo_con_numero": ["Security code", "Card code", "expiration", "MM / AA", "mm/yy", "exp_month", "exp_year", "valid thru"],
-  "ninguno": ["email", "Nombre en la tarjeta", "accountnumber", "telefono", "Buscar", "discount_code", "direccion"]
+  "ninguno": ["email", "Nombre en la tarjeta", "accountnumber", "telefono", "Buscar", "discount_code", "direccion"],
+  "fuera": ["gift_card_number", "giftCardNumber", "Número de tarjeta de regalo", "Número de tarjeta de socio", "loyalty_card_number", "Número de tarjeta de identidad", "Card number (rewards member)", "voucher_card_number", "cupon_card_code", "gift card security code"]
 }

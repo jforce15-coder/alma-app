@@ -13,7 +13,7 @@ struct TarjetaTelefonoVista: View {
     @Environment(\.scenePhase) private var fase
     @Environment(\.colorScheme) private var esquema
     @Environment(\.accessibilityReduceMotion) private var quieto
-    private enum Paso { case vacia, foto, confirma, mano, codigo, guardada }
+    private typealias Paso = TarjetaTelefonoReglas.Paso
     private enum Campo { case numero, vence, codigo }
     @State private var paso: Paso = TarjetaTelefono.shared.resumen == nil ? .vacia : .guardada
     @State private var numero = ""
@@ -39,7 +39,7 @@ struct TarjetaTelefonoVista: View {
     /// Mientras Face ID pregunta (mirando) la app está «inactiva» y no se tapa: ahí solo hay puntos.
     private var tapada: Bool {
         let fuera = fase == .background || (fase == .inactive && !mirando)
-        return (fuera && paso != .vacia) || (grabando && (paso == .foto || paso == .confirma || paso == .mano))
+        return (fuera && paso != .vacia) || (grabando && R.tapaGrabando(paso))
     }
     private var esAmex: Bool { cifrasCodigo == 4 }
 

@@ -42,10 +42,13 @@ do {
     revisa(R.campo(P(i: 0, nombre: "email", etiqueta: "Correo")) == nil && R.campo(P(i: 0, etiqueta: "Nombre en la tarjeta")) == nil, "lo que no es de tarjeta no se toca")
     // Los mismos nombres que se detectan en la página (pagina.mjs): lo que se llena y lo que se tapa no pueden ser distintos.
     let l = (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: "Pruebas/Tarjeta/nombres.json")))) as? [String: [String]] ?? [:]
-    revisa(l.count == 5, "se leyó nombres.json")
+    revisa(l.count == 6, "se leyó nombres.json")
     let espera: [String: R.Campo] = ["numero": .numero, "cvc": .cvc, "vence": .vence]
     for (g, c) in espera { for n in l[g] ?? [] { revisa(R.campo(P(i: 0, nombre: n)) == c && R.campo(P(i: 0, etiqueta: n)) == c, "sin autocomplete también se reconoce: " + n) } }
     for n in l["ninguno"] ?? [] { revisa(R.campo(P(i: 0, nombre: n)) == nil, "no es de tarjeta: " + n) }
+    for n in l["fuera"] ?? [] { revisa([P(i: 0, nombre: n), P(i: 0, etiqueta: n), P(i: 0, ac: "cc-number", nombre: n), P(i: 0, ac: "cc-csc", etiqueta: n)].allSatisfy { R.campo($0) == nil }, "de regalo, de socio, de identidad o un cupón: ahí no se llena, aunque diga cc-…: " + n) }
+    revisa(R.campo(P(i: 0, ac: "one-time-code", etiqueta: "Código de seguridad")) == nil && R.campo(P(i: 0, ac: "cc-name", etiqueta: "Número de tarjeta")) == nil, "si autocomplete dice que es otra cosa, no es de la tarjeta")
+    revisa(R.campo(P(i: 0, ac: "section-pago billing cc-number webauthn")) == .numero, "autocomplete con más palabras")
 }
 
 // Qué va en cada campo
@@ -66,6 +69,20 @@ do {
     let separados = R.plan([P(i: 1, ac: "cc-number"), P(i: 2, nombre: "exp_month"), P(i: 3, nombre: "exp_year", max: 2), P(i: 4, nombre: "cvc")], t)
     revisa(separados?.map { $0.v } == ["4111111111111111", "07", "29", "123"], "con mes y año separados")
     revisa(R.plan([P(i: 1, ac: "cc-number"), P(i: 2, ac: "cc-exp")], t) == nil, "sin CVC no se llena nada")
+    // Con dos candidatos no se adivina; si uno se declara con autocomplete, manda; y los tres, en el mismo formulario
+    let claros = [P(i: 5, ac: "cc-number", form: 1), P(i: 6, ac: "cc-exp", form: 1), P(i: 7, ac: "cc-csc", form: 1)]
+    let sueltos = [P(i: 5, nombre: "card_number", form: 1), P(i: 6, nombre: "cc_exp", form: 1), P(i: 7, nombre: "cvv", form: 1)]
+    revisa(R.plan([P(i: 1, nombre: "card_number", form: 0)] + claros, t)?.map { $0.i } == [5, 6, 7], "antes hay otro «número de tarjeta», pero el del pago se declara: va en ese")
+    revisa(R.plan([P(i: 1, nombre: "gift_card_number", form: 0), P(i: 2, nombre: "gift_card_code", form: 0)] + sueltos, t)?.map { $0.i } == [5, 6, 7], "una tarjeta de regalo antes no estorba ni se llena")
+    for otro in [P(i: 1, nombre: "cardnumber", form: 0), P(i: 9, nombre: "cardnumber", form: 1), P(i: 9, nombre: "cvc", form: 1), P(i: 9, etiqueta: "Fecha de vencimiento", form: 1)] {
+        revisa(R.plan([otro] + sueltos, t) == nil && R.noLlena([otro] + sueltos) == R.dosCampos, "dos candidatos: no se llena y lo dice (" + otro.nombre + otro.etiqueta + ")")
+    }
+    revisa(R.noLlena([P(i: 1, ac: "cc-number", form: 0)] + claros) == R.dosCampos, "dos que se declaran número: tampoco")
+    for k in 0..<3 { var l = sueltos; l[k].form = 0; revisa(R.plan(l, t) == nil && R.noLlena(l) == R.otroFormulario, "uno en otro formulario: no se llena (\(k))") }
+    var fuera = sueltos; fuera[0].form = -1
+    revisa(R.noLlena(fuera) == R.otroFormulario && R.noLlena(sueltos.map { var x = $0; x.form = -1; return x }) == nil && R.noLlena(sueltos) == nil, "el número fuera del formulario, no; los tres sin formulario, sí")
+    revisa(R.noLlena([P(i: 1, nombre: "email")]) == R.sinCampos, "sin campos, el motivo de siempre")
+    revisa(R.pista(["i": 3, "form": 2]).form == 2 && R.pista(["i": 3]).form == -1, "la página dice en qué formulario está")
     revisa(R.plan([P(i: 1, nombre: "email")], t) == nil, "sin campos de tarjeta (un marco de otro sitio) no se llena nada")
 }
 
@@ -129,7 +146,7 @@ do {
     revisa(!a2.apartar("relleno249") && (UserDefaults(suiteName: caja)?.stringArray(forKey: R.Usadas.llave)?.count ?? 0) == 200, "se recuerdan las últimas 200")
     UserDefaults(suiteName: caja)?.removePersistentDomain(forName: caja)
 
-    revisa(R.hayCampos([P(i: 1, ac: "cc-number"), P(i: 2, ac: "cc-exp"), P(i: 3, ac: "cc-csc")]) && !R.hayCampos([P(i: 1, ac: "cc-number"), P(i: 2, ac: "cc-exp")]), "sin todos los campos no se pide Face ID")
+    revisa(R.noLlena([P(i: 1, ac: "cc-number"), P(i: 2, ac: "cc-exp"), P(i: 3, ac: "cc-csc")]) == nil && R.noLlena([P(i: 1, ac: "cc-number"), P(i: 2, ac: "cc-exp")]) == R.sinCampos, "sin todos los campos no sale la hoja ni se pide Face ID")
 }
 
 // Con la tarjeta puesta: ni leer ni tocar hasta que cambie el documento
@@ -177,10 +194,14 @@ do {
     a.conTarjeta = false
     revisa(TeTocaReglas.aviso(a)?.tarjeta == false && TeTocaReglas.aviso(a)?.ayuda.contains("págalo tú") == true, "sin la tarjeta sigue «Aprobar pago»: paga Juan")
     // La del teléfono ya puesta: le toca a Juan mirar el total y tocar Pagar; el aviso no dice que está pagada
-    let puesta = TeTocaReglas.aviso(TeTocaReglas.Agente(rol: "navegador", nombre: "Navegador", estado: "te_toca", sitio: "campero.com", pausa: "pago"))
+    let sinMarca = TeTocaReglas.aviso(TeTocaReglas.Agente(rol: "navegador", nombre: "Navegador", estado: "te_toca", sitio: "campero.com", pausa: "pago"))
+    revisa(sinMarca?.que == .pago && sinMarca?.puesta == false && sinMarca?.accion.contains("tarjeta") == false, "un «pago» sin la marca del Hub no dice que tu tarjeta está puesta")
+    var con = TeTocaReglas.Agente(rol: "navegador", nombre: "Navegador", estado: "te_toca", sitio: "campero.com", pausa: "pago")
+    con.puesta = true
+    let puesta = TeTocaReglas.aviso(con)
     revisa(puesta?.que == .pago && puesta?.puesta == true && puesta?.accion == "Tu tarjeta ya está puesta: mira el total y toca Pagar en campero.com", "con la tarjeta puesta, el aviso pide mirar el total y tocar Pagar")
     var mitad = TeTocaReglas.Agente(rol: "navegador", nombre: "Navegador", estado: "te_toca", sitio: "campero.com", pausa: "pago")
-    mitad.medias = true
+    mitad.puesta = true; mitad.medias = true
     revisa(TeTocaReglas.aviso(mitad)?.accion == "Revisa tu tarjeta en campero.com: faltó algún dato", "a medias, el aviso pide revisarla")
     revisa(puesta?.ayuda.contains("Listo, sigue") == true && puesta?.ayuda.lowercased().contains("pagada") == false, "y seguir con «Listo, sigue», sin darla por pagada")
     revisa(puesta?.conListo == true && puesta?.abreGrande == true && av?.conListo == false && av?.abreGrande == false, "puesta: se abre grande y se cierra con «Listo, sigue»; «Aprobar compra» sigue con Sí · No")

@@ -43,7 +43,9 @@ enum TeTocaReglas {
         /// pagarla con el sí de Juan («Aprobar compra», Hub Decisión 071).
         var compra: String? = nil
         var conTarjeta = false
-        /// Con la pausa «pago»: la tarjeta del teléfono quedó a medias (Hub sesVista_ pausa.medias).
+        /// Con la pausa «pago»: la tarjeta del teléfono quedó puesta, o puesta a medias (Hub sesVista_ pausa.puesta y .medias). Un
+        /// «pago» de otro paso no trae la marca y no habla de tu tarjeta.
+        var puesta = false
         var medias = false
     }
 
@@ -109,7 +111,7 @@ enum TeTocaReglas {
         if a.estado == "durmiendo", a.espera == "pago" { var x = base; x.que = .pago; x.tarjeta = a.conTarjeta; x.detalle = a.compra ?? ""; return x }
         if let p = a.pide, activos.contains(a.estado) { var x = base; x.que = .permiso; x.detalle = p; return x }
         if let b = a.boton, a.pausa != nil || activos.contains(a.estado) { var x = base; x.que = .boton; x.detalle = b; return x }
-        if let q = motivo(a.pausa) { var x = base; x.que = q; x.puesta = q == .pago; x.medias = x.puesta && a.medias; return x }
+        if let q = motivo(a.pausa) { var x = base; x.que = q; x.puesta = q == .pago && a.puesta; x.medias = x.puesta && a.medias; return x }
         if let q = motivo(a.privadaLocal), activos.contains(a.estado) { var x = base; x.que = q; return x }
         if a.esperaSafari, a.estado == "durmiendo" { var x = base; x.que = .safari; return x }
         return nil

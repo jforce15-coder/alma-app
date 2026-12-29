@@ -45,12 +45,28 @@ do {
     let r = R.resumen(TarjetaReglas.Tarjeta(numero: visa, mes: 7, anio: 2029, cvc: "987"), dueno: "ana@prueba.test")
     revisa(r.nombre == "Visa •••• 4242" && r.vence == "07/29" && R.marca(master) == "Mastercard" && R.marca("9999") == nil, "marca, últimos 4 y vencimiento")
     let p = R.paraPagina(r, ahora: hoy), texto = String(describing: p)
-    revisa(Set(p.keys) == ["tipo", "hay", "ultimos4", "nombre", "vence", "vencida"] && !texto.contains(visa) && !texto.contains("987") && (p["vencida"] as? Bool) == false, "a la página, nunca el número ni el código")
+    revisa(Set(p.keys) == ["tipo", "hay", "ultimos4", "vencida"] && !texto.contains(visa) && !texto.contains("987") && !texto.contains("Visa") && !texto.contains("07/29") && (p["vencida"] as? Bool) == false, "a la página, solo los últimos 4 y si venció: ni número, ni código, ni marca, ni vencimiento")
     revisa((R.paraPagina(nil)["hay"] as? Bool) == false && R.paraPagina(nil).count == 2, "sin tarjeta: solo que no hay")
     revisa((R.paraPagina(nil, ajena: true)["ajena"] as? Bool) == true && !String(describing: R.paraPagina(nil, ajena: true)).contains("4242") && !texto.contains("ana@"), "de otra cuenta: que es ajena, y nada de ella; el correo tampoco sale")
     let motivo = R.motivo(TarjetaReglas.Permiso(aut: "tja1", sitio: "campero.com", monto: 14, moneda: "USD", hasta: hoy, host: "pagos.campero.com"))
     revisa(motivo == "Llenar tu tarjeta en pagos.campero.com para pagar USD 14.00", "Face ID dice la dirección real, el monto y la moneda, y que solo llena")
-    revisa(R.topeFaceID + SesionesReglas.topeJS * 3 <= SesionesReglas.topePaso("tarjeta"), "Face ID y las tres respuestas de la página caben en el paso")
+    revisa(R.topeHoja + R.topeFaceID + SesionesReglas.topeJS * 3 <= SesionesReglas.topePaso("tarjeta"), "la hoja, Face ID y las tres respuestas de la página caben en el paso")
+}
+
+// La hoja «Llenar»: qué enseña y cuándo se puede leer la tarjeta
+do {
+    let p = { (monto: Double, moneda: String) in TarjetaReglas.Permiso(aut: "tja1", sitio: "campero.com", monto: monto, moneda: moneda, hasta: hoy, host: "pagos.campero.com") }
+    let h = R.hoja(p(1240.5, "USD"))
+    revisa(h.titulo == "Llenar tu tarjeta" && h.si == "Llenar" && h.no == "No", "el título y los dos botones")
+    revisa(h.sitio == "pagos.campero.com" && h.monto == "US$1,240.50", "el sitio es la dirección real de la pestaña y el monto, el que autorizó el Hub")
+    revisa(R.hoja(p(14, "GTQ")).monto == "GTQ 14.00" && h.nota.contains("tocas Pagar"), "otra moneda se nombra; y dice que Pagar lo toca Juan")
+    revisa(R.Toque.allCases.filter { R.noLee($0) == nil } == [.llenar], "solo el toque en «Llenar» deja leer la tarjeta: ni «No», ni el tiempo, ni la app fuera de la pantalla")
+    revisa(!R.cuenta(tras: 0) && !R.cuenta(tras: 0.3) && R.cuenta(tras: 1) && R.respiro < R.topeHoja, "un toque que ya iba en camino cuando la hoja salió no cuenta")
+}
+
+// Grabando o duplicando la pantalla
+do {
+    revisa(R.Paso.allCases.filter { R.tapaGrabando($0) } == [.foto, .confirma, .mano, .codigo], "con la pantalla grabándose se tapa también el paso del código")
 }
 
 // De quién es: solo existe para la cuenta que la agregó
