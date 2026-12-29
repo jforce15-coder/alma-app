@@ -14,7 +14,6 @@ struct SaludVista: View {
     @State private var conexion = false
     @State private var ajustes = false
     @State private var respira = false
-    @State private var escaneo = false
 
     var body: some View {
         GeometryReader { g in
@@ -50,7 +49,6 @@ struct SaludVista: View {
         .sheet(isPresented: $ajustes) { AjustesAnillo(m: m) }
         .fullScreenCover(isPresented: $conexion) { ConexionVista(m: m) }
         .fullScreenCover(isPresented: $respira) { RespiraVista() }
-        .fullScreenCover(isPresented: $escaneo) { EscaneoVista() }
     }
 
     private func abrirConexion() { m.reiniciarConexion(); Portal.shared.pasar(tono: .claro) { conexion = true } }
@@ -90,17 +88,8 @@ struct SaludVista: View {
                 TarjetaCifra("Temp.", Formato.n(m.ultimo("temp"), 1), "°").boton { detalle = .temperatura }.aparece(6)
                 TarjetaCifra("Pasos", Formato.miles(m.pasos)).boton { detalle = .pasos }.aparece(7)
             }
-            Vidrio {
-                HStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Etiqueta("Tu avatar")
-                        Text("Tu cuerpo en 3D").font(Tipo.serif(24, .medium))
-                        Text("Escanéate con tu iPhone").font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
-                    }
-                    Spacer()
-                    Chip("Abrir", claro: false)
-                }
-            }.boton { Portal.shared.pasar(tono: .claro) { escaneo = true } }.aparece(8)
+            // Tu avatar (EscaneoVista.swift): con un escaneo guardado te ves en tu cubo; sin él, la invitación a escanearte.
+            EscaneoAvatar().aparece(8)
         }
     }
 

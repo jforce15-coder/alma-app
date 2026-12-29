@@ -59,4 +59,156 @@ enum EscaneoReglas {
     /// Cada parte tiene su carpeta y un solo escaneo: repetirlo reemplaza el anterior solo cuando el nuevo terminó bien.
     static func carpeta(_ p: EscaneoParte, enCurso: Bool) -> String { p.rawValue + (enCurso ? "-nuevo" : "") }
     static let archivo = "modelo.usdz"
+
+    /// La cámara de Apple puede seguir escribiendo fotos un momento después de cancelar: la limpieza de lo que quedó a medias
+    /// se repite sola estos segundos después de soltar un escaneo.
+    static let repasos: [Double] = [3, 10]
+    static let noSeBorro = "No se pudo borrar todo. Reinicia el teléfono y vuelve a borrarlo."
+
+    /// Qué carpetas se borran. Lo normal: lo guardado y lo que quedó a medias. Solo en curso: lo que quedó a medias (al salir
+    /// o al fallar un escaneo). Solo guardado: el modelo y nada más, sin tocar un escaneo que otra ventana tenga a medias.
+    static func carpetasQueBorra(_ p: EscaneoParte, soloEnCurso: Bool, soloGuardado: Bool) -> [String] {
+        if soloEnCurso { return [carpeta(p, enCurso: true)] }
+        if soloGuardado { return [carpeta(p, enCurso: false)] }
+        return [carpeta(p, enCurso: false), carpeta(p, enCurso: true)]
+    }
+    /// La pregunta antes de borrar dice qué se borra.
+    static func preguntaBorrar(_ p: EscaneoParte) -> String { p == .cara ? "¿Borrar el escaneo de tu cara?" : "¿Borrar el escaneo de tu cuerpo?" }
+
+    /// La tapa de privacidad, una sola cuenta para la pantalla del escaneo y el avatar de Health: el cuerpo se tapa si esta
+    /// ventana no está al frente, o si la pantalla se graba o se duplica. Con una sola ventana abierta, que la app esté al
+    /// frente es lo mismo que la ventana lo esté; con varias, cada ventana responde por la suya.
+    static func tapada(ventanaAlFrente: Bool, appAlFrente: Bool, ventanas: Int, grabando: Bool) -> Bool {
+        let alFrente = ventanaAlFrente || (appAlFrente && ventanas <= 1)
+        return !alFrente || grabando
+    }
+}
+
+/// Por dónde se entra a la pantalla del escaneo: desde el principio, o directo a repetir una parte (desde el avatar de Health).
+enum EscaneoEntrada: Identifiable, Equatable {
+    case inicio, repetir(EscaneoParte)
+    var id: String {
+        switch self {
+        case .inicio: return "inicio"
+        case .repetir(let p): return "repetir-" + p.rawValue
+        }
+    }
+    /// La parte que ya viene elegida. nil = la persona elige.
+    var parte: EscaneoParte? {
+        if case .repetir(let p) = self { return p }
+        return nil
+    }
+}
+
+/// Tu avatar en Health (Juan, 28-dic-2026: «la persona debería poder verse a ellos mismos»): el modelo guardado, dentro de su
+/// cubo, sobre fondo claro y saliendo de la neblina. En Health solo se ve la silueta (Juan, 28-dic-2026: «todo el cuerpo como
+/// oscurecido, como que está todo el cuerpo en sombra y todo lo demás iluminado y con el fog»): sin piel ni textura, solo la
+/// forma. Aquí va la cuenta, sin pantalla: cuál se muestra, qué tan oscura, hasta dónde sube la neblina, cómo abre, cuánto gira,
+/// cuánto se acerca y cómo respira. El modelo se lleva a altura 1 (pies en 0, coronilla en 1): sirve para cualquier persona.
+enum AvatarReglas {
+    /// El cuerpo manda; si solo hay cara, la cara. Sin ninguno, la portada invita a escanear como antes.
+    static func parte(hayCuerpo: Bool, hayCara: Bool) -> EscaneoParte? {
+        if hayCuerpo { return .cuerpo }
+        return hayCara ? .cara : nil
+    }
+
+    /// Alto del cubo en la portada (pt) y cuánto de él cubre la neblina, contado desde abajo: de lejos tapa de la cintura
+    /// para abajo; de cerca aclara el pecho y deja la cabeza y los hombros oscuros.
+    static let alto = 440.0, neblina = 0.58
+    /// El degradado de la neblina, de su borde de arriba (0) al piso del cubo (1): nada, media, casi toda, toda.
+    static let neblinaParadas: [(en: Double, alfa: Double)] = [(0, 0), (0.5, 0.55), (0.85, 0.96), (1, 1)]
+    /// Hasta qué altura del modelo (0 pies, 1 coronilla) llega la neblina con la cámara a esa distancia.
+    static func neblinaLlega(_ p: EscaneoParte, distancia d: Double) -> Double {
+        let medio = d * tan(lente / 2 * Double.pi / 180)
+        return altura(p, distancia: d) - medio + neblina * 2 * medio
+    }
+
+    // MARK: La silueta
+
+    /// El gris del cuerpo en sombra (0 negro, 1 blanco) y la fuerza de cada una de las dos luces de contra, que vienen de
+    /// atrás y de los lados y apenas aclaran el borde (1 = igual que la luz pareja que deja el cuerpo en su gris).
+    static let silueta = 0.07, contra = 1.3
+    /// El gris que se ve cuando a ese gris le llega esa cantidad de luz (la cuenta se hace en luz, no en el número del color).
+    static func gris(_ g: Double, luz: Double) -> Double {
+        guard g.isFinite, luz.isFinite else { return 0 }
+        let c = min(1, max(0, g))
+        let lineal = c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        let l = min(1, max(0, lineal * max(0, luz)))
+        return l <= 0.0031308 ? l * 12.92 : 1.055 * pow(l, 1 / 2.4) - 0.055
+    }
+
+    // MARK: Cómo abre
+
+    /// Abre de perfil, un poco de tres cuartos: 75 grados desde el frente.
+    static let perfil = 75 * Double.pi / 180
+    /// El giro con que abre. El escaneo no dice dónde está el frente: se supone que el lado ancho son los hombros. Si el
+    /// modelo es más ancho que hondo está de frente (o de espaldas) y se gira hasta el perfil; si no, ya está casi de perfil.
+    static func giroInicial(ancho: Double, fondo: Double) -> Double {
+        guard ancho.isFinite, fondo.isFinite else { return perfil }
+        return ancho >= fondo ? perfil : perfil - Double.pi / 2
+    }
+    /// Abre acercado, hasta el pecho; con dos dedos se aleja hasta el cuerpo entero.
+    static func distanciaInicial(_ p: EscaneoParte) -> Double { cerca(p) }
+
+    /// El cubo está a la vista si algo de él cae dentro de la pantalla.
+    static func aLaVista(arriba: Double, abajo: Double, pantalla: Double) -> Bool { abajo > 0 && arriba < pantalla }
+    /// El modelo solo se dibuja y respira cuando de verdad se ve: sin tapa de privacidad y con el cubo a la vista.
+    static func corre(tapada: Bool, aLaVista: Bool) -> Bool { !tapada && aLaVista }
+
+    // MARK: Acercar y alejar (dos dedos)
+
+    /// El lente de la cámara, en grados de alto.
+    static let lente = 30.0
+    /// Cuánto de la altura entra en el cuadro: de lejos, el cuerpo entero con aire; de cerca, de la coronilla al pecho.
+    static func cuadro(_ p: EscaneoParte) -> (lejos: Double, cerca: Double) { p == .cuerpo ? (lejos: 1.15, cerca: 0.38) : (lejos: 1.3, cerca: 0.7) }
+    /// A qué altura mira la cámara de cerca: en un cuerpo, a la cara; en una cara sola, a su centro.
+    static func miraCerca(_ p: EscaneoParte) -> Double { p == .cuerpo ? 0.84 : 0.5 }
+    private static func distancia(cuadro c: Double) -> Double { c / 2 / tan(lente / 2 * Double.pi / 180) }
+    static func lejos(_ p: EscaneoParte) -> Double { distancia(cuadro: cuadro(p).lejos) }
+    static func cerca(_ p: EscaneoParte) -> Double { distancia(cuadro: cuadro(p).cerca) }
+
+    /// Abrir los dedos acerca y cerrarlos aleja, lo mismo que crece el pellizco; nunca pasa de cuerpo entero ni del pecho.
+    static func distancia(_ p: EscaneoParte, desde d: Double, pellizco: Double) -> Double {
+        let l = lejos(p), c = cerca(p)
+        guard d.isFinite, pellizco.isFinite, pellizco > 0 else { return l }
+        return min(l, max(c, d / pellizco))
+    }
+    /// A qué altura mira la cámara según la distancia: de lejos al centro del cuerpo; al acercarse sube hacia la cara.
+    static func altura(_ p: EscaneoParte, distancia d: Double) -> Double {
+        let l = lejos(p), c = cerca(p)
+        guard d.isFinite else { return 0.5 }
+        return 0.5 + (miraCerca(p) - 0.5) * min(1, max(0, (l - d) / (l - c)))
+    }
+
+    // MARK: Girar (un dedo)
+
+    /// El arrastre es un giro si va más de lado que de arriba abajo: lo vertical se le deja a la página, que sigue bajando.
+    static func esGiro(dx: Double, dy: Double) -> Bool { dx.isFinite && dy.isFinite && abs(dx) > abs(dy) }
+    /// Solo gira de lado: arrastrar el ancho del cubo es media vuelta.
+    static func giro(desde a: Double, arrastre dx: Double, ancho: Double) -> Double {
+        guard a.isFinite else { return 0 }
+        guard dx.isFinite, ancho.isFinite, ancho > 0 else { return a }
+        return a + dx / ancho * Double.pi
+    }
+    /// Inercia suave: al soltarlo sigue girando y se frena solo en este tiempo (s). La velocidad tiene tope (rad/s).
+    static let inercia = 1.5, velocidadMaxima = 9.0
+    /// La velocidad del dedo al soltar (pt/s), en giro (rad/s). Con Reducir movimiento se queda donde se soltó.
+    static func velocidad(_ v: Double, ancho: Double, quieto: Bool) -> Double {
+        guard !quieto, v.isFinite, ancho.isFinite, ancho > 0 else { return 0 }
+        return min(velocidadMaxima, max(-velocidadMaxima, v / ancho * Double.pi))
+    }
+    /// Dónde va el giro `t` segundos después de soltarlo: arranca a la velocidad del dedo y llega a cero sin salto.
+    static func giro(desde a: Double, velocidad v: Double, t: Double) -> Double {
+        guard a.isFinite else { return 0 }
+        guard v.isFinite, t.isFinite else { return a }
+        let x = min(1, max(0, t / inercia)), falta = 1 - x
+        return a + v * inercia / 3 * (1 - falta * falta * falta)
+    }
+
+    // MARK: Respirar
+
+    /// Respira «con el mismo ritmo que respira Alma»: el ciclo y la curva (1 − cos) / 2 de la roca (RocaPulso), apenas un
+    /// 1,2 % más grande al inspirar. Con Reducir movimiento, quieto.
+    static let ciclo = RocaPulso.periodo, respiro = 0.012
+    static func respira(_ t: Double, quieto: Bool) -> Double { quieto ? 1 : 1 + respiro * RocaPulso.fase(t) }
 }
