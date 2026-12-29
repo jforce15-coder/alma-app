@@ -50,6 +50,11 @@ enum EscaneoReglas {
 
     /// Cuándo se deja terminar: una vuelta completa, o suficientes fotos.
     static func puedeTerminar(vueltas: Int, fotos: Int) -> Bool { fotos >= fotosMinimas && (vueltas >= 1 || fotos >= fotosMinimas * 3) }
+    /// La cámara que no arranca: cada cuánto se mira su estado, cuánto se espera y qué se dice. Nunca una espera sin fin.
+    static let pasoVigia: Double = 0.5
+    static let esperaCamara: Double = 12
+    static let camaraPegada = "La cámara no arrancó. Cierra las apps que estén usando la cámara y prueba otra vez. Si sigue igual, cierra Alma y vuelve a abrirla."
+    static func camaraSePego(lista: Bool, segundos: Double) -> Bool { !lista && segundos >= esperaCamara }
 
     static func progreso(_ f: Double) -> String {
         guard f.isFinite else { return "0 %" }
