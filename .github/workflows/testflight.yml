@@ -3213,14 +3213,15 @@ jobs:
       - name: Probar el escaneo
         if: env.SUBIR != 'true'
         run: |
-          V=Alma/Health/EscaneoVista.swift; R=Alma/Health/EscaneoReglas.swift
+          V=Alma/Health/EscaneoVista.swift; R=Alma/Health/EscaneoReglas.swift; FR=Alma/Health/FiguraReglas.swift; FE=Alma/Health/FiguraEscena.swift
           limpio() { sed -E 's#(^|[[:space:]])//.*$##' "$1"; }
           LV=$(limpio "$V"); LR=$(limpio "$R"); LA=$(limpio Alma/AlmaApp.swift)
-          if printf '%s\n%s\n' "$LV" "$LR" | grep -nE 'URLSession|URLRequest|https?:|WK[A-Z]|Puente|NWConnection|Pasteboard|UIActivity|ShareLink|PHPhoto|PHAsset|SavedPhotos|[^.[:alnum:]]print\(|debugPrint|dump\(|NSLog|os_log|Logger|fileExporter|draggable|onDrag|Transferable|UIDocument|temporaryDirectory|cachesDirectory|documentDirectory|copyItem|Data\(contentsOf|UserDefaults' | grep .; then
+          LF=$(limpio "$FR"; limpio "$FE")
+          if printf '%s\n%s\n%s\n' "$LV" "$LR" "$LF" | grep -nE 'URLSession|URLRequest|https?:|WK[A-Z]|Puente|NWConnection|Pasteboard|UIActivity|ShareLink|PHPhoto|PHAsset|SavedPhotos|[^.[:alnum:]]print\(|debugPrint|dump\(|NSLog|os_log|Logger|fileExporter|draggable|onDrag|Transferable|UIDocument|temporaryDirectory|cachesDirectory|documentDirectory|copyItem|Data\(contentsOf|UserDefaults' | grep .; then
             echo "::error file=$V::El escaneo del cuerpo se queda en el teléfono: esta pantalla no usa la red, el puente, Fotos, el portapapeles, compartir, copiar a otra carpeta ni registros."; exit 1
           fi
           I=$(cat "$V" "$R" | grep -E '^import ' | sort -u | tr '\n' ' ')
-          [ "$I" = "import AVFoundation import Foundation import RealityKit import SceneKit import SwiftUI " ] || { echo "::error file=$V::El escaneo solo importa lo que ya usa ($I)."; exit 1; }
+          [ "$I" = "import AVFoundation import Foundation import RealityKit import SceneKit import SwiftUI import UniformTypeIdentifiers " ] || { echo "::error file=$V::El escaneo solo importa lo que ya usa ($I)."; exit 1; }
           for q in 'private enum EscaneoGuardado' 'private struct Modelo3D' 'FileProtectionType.completeUnlessOpen' 'FileProtectionType.complete]' 'as\? FileProtectionType == .complete' 'isExcludedFromBackup = true' 'onAppear \{ EscaneoModelo.limpiaRestos\(\)' 'willResignActiveNotification\)\) \{ _ in tapada = true' 'capturedDidChangeNotification' 'if tapada \{'; do
             grep -qE "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: el escaneo va cifrado, fuera de iCloud, privado a su archivo, con tapa al salir y sin fotos a medias."; exit 1; }
           done
@@ -3256,13 +3257,36 @@ jobs:
             grep -qE "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: en Health el avatar es una silueta (el cuerpo en sombra, sin piel ni textura, con sus valores en AvatarReglas), con la neblina de AvatarReglas, y abre de perfil y hasta el pecho."; exit 1; }
           done
           # Del cuerpo no se sacan capturas ni se exporta el modelo.
-          if printf '%s\n%s\n' "$LV" "$LR" | grep -nE 'snapshot\(|write\(to|drawHierarchy|ImageRenderer|UIGraphics|MDLAsset|SCNSceneSource|QLPreview|ARQuickLook' | grep .; then
+          if printf '%s\n%s\n%s\n' "$LV" "$LR" "$LF" | grep -nE 'snapshot\(|write\(to|drawHierarchy|ImageRenderer|UIGraphics|MDLAsset|SCNSceneSource|QLPreview|ARQuickLook' | grep .; then
             echo "::error file=$V::Del cuerpo no se sacan capturas ni se exporta el modelo: se dibuja en su pantalla y en su cubo de Health, y nada más."; exit 1
           fi
           if grep -rnE '"Escaneo|modelo\.usdz|EscaneoReglas\.(archivo|carpeta)' Alma Clubs Moments --include='*.swift' | grep -vE "^($V|$R):" | grep .; then
             echo "::error::Solo la pantalla del escaneo toca su carpeta. Para usarlo en otro lado hace falta una decisión y revisar la privacidad."; exit 1
           fi
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/Health/EscaneoReglas.swift Pruebas/Escaneo/main.swift -o /tmp/escaneo && /tmp/escaneo
+
+      # La portada abre siempre con un cuerpo (Juan, 29-dic-2026: «Nosotros ya tenemos de mi body una parte… el escaneo del 3D… como
+      # una opción para mejorarlo aún más, como un polycam»): la figura que la persona trajo o mejoró, su escaneo de cuerpo o la
+      # silueta neutra. Lo nuevo se enseña antes de reemplazar nada, y la figura anterior se puede recuperar.
+      - name: Probar tu figura
+        if: env.SUBIR != 'true'
+        run: |
+          V=Alma/Health/EscaneoVista.swift; FR=Alma/Health/FiguraReglas.swift; FE=Alma/Health/FiguraEscena.swift
+          LV=$(sed -E 's#(^|[[:space:]])//.*$##' "$V")
+          [ "$(grep -E '^import ' "$FR" | tr '\n' ' ')" = "import Foundation " ] && [ "$(grep -E '^import ' "$FE" | tr '\n' ' ')" = "import SceneKit " ] \
+            || { echo "::error file=$FR::FiguraReglas solo importa Foundation y FiguraEscena solo SceneKit: son cuentas, sin archivos ni red."; exit 1; }
+          if grep -nE 'FileHandle|FileManager|URL\(' "$FR" "$FE" | grep .; then
+            echo "::error file=$V::Los archivos del cuerpo solo los abre y los guarda EscaneoVista (EscaneoGuardado)."; exit 1
+          fi
+          for q in 'FiguraReglas.candidatas(' 'FiguraReglas.usdzSano(' 'FiguraReglas.tope(t)' 'FiguraReglas.cuerpoEntero(' 'startAccessingSecurityScopedResource()' 'forResource: "cuerpo-neutro", withExtension: "malla"' 'self.propone(' 'n.light = nil; n.camera = nil'; do
+            grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: la portada abre figura → escaneo de cuerpo → silueta neutra, y un archivo traído se revisa (tipo, tamaño, que abra y que sea un cuerpo entero) antes de enseñarlo."; exit 1; }
+          done
+          # Nada reemplaza a la figura sin que la persona la vea y la acepte: acepta solo se llama desde usa(), el botón «Usar esta».
+          [ "$(grep -c 'EscaneoGuardado.acepta(' <<< "$LV")" = 1 ] && awk '/func usa\(\) -> Bool/{d=1} d&&/EscaneoGuardado.acepta\(/{ok=1} d&&/^    [}]/{exit} END{exit ok?0:1}' <<< "$LV" && grep -qF 'Pildora("Usar esta") { if m.usa()' <<< "$LV" \
+            || { echo "::error file=$V::Un 3D nuevo (escaneado o traído) solo reemplaza al anterior cuando la persona lo vio y tocó «Usar esta» (EscaneoModelo.usa)."; exit 1; }
+          head -c 400 Alma/Recursos/Salud/cuerpo-neutro.malla | grep -q 'CC0' || { echo "::error file=Alma/Recursos/Salud/cuerpo-neutro.malla::La silueta neutra dice de dónde sale y su licencia (CC0). Nunca el cuerpo de una persona."; exit 1; }
+          xcrun swiftc Alma/Health/FiguraReglas.swift Pruebas/Figura/main.swift -o /tmp/figura && /tmp/figura
+          xcrun swiftc Alma/Health/FiguraReglas.swift Alma/Health/FiguraEscena.swift Pruebas/FiguraEscena/main.swift -o /tmp/figura-escena && /tmp/figura-escena
 
       # La portada de Health es el 3D (Juan, 29-dic-2026: «la página principal de Health ya no va a ser la que teníamos antes.
       # Sino que va a ser el 3D», «Lo que tenemos actualmente va a permanecer, pero como opciones secundarias»): el cubo a

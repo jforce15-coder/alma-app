@@ -5,7 +5,7 @@ import UIKit
 /// Health, nativo. La portada es el 3D (Juan, 29-dic-2026: «la página principal de Health ya no va a ser la que teníamos
 /// antes. Sino que va a ser el 3D», «Lo que tenemos actualmente va a permanecer, pero como opciones secundarias. Si la persona
 /// quiere ver más datos… los redirige a esas pantallas»): el cubo a pantalla completa, con fondo claro y neblina, y dentro la
-/// silueta en sombra (EscaneoAvatar; sin escaneo, el mismo cubo invita a hacerlo). Junto a la silueta, como mucho tres datos
+/// silueta en sombra (EscaneoAvatar: tu figura; si no hay, tu escaneo; si no, una neutra). Junto a la silueta, como mucho tres datos
 /// (SaludPortadaReglas: cuáles, en qué orden y si van al lado o abajo) y «Ver más datos», que abre la página de antes completa
 /// (SaludMasDatos); a su lado, «Mi cuerpo» (MiCuerpoVista: las medidas del gimnasio). Aquí no hay página que baje: un dedo de
 /// lado gira la silueta y nada más se mueve.
