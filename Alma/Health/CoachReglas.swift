@@ -688,6 +688,21 @@ enum CoachRopa: String, CaseIterable {
     /// Shorts y camiseta · leggings y camiseta · leggings y manga larga.
     case calor, templado, frio
     var textura: String { "coach-ropa-" + rawValue }
+    /// La que la figura trae pintada dentro de su archivo (coach-alma.usdz): no necesita textura aparte.
+    static let deLaFigura = CoachRopa.templado
+}
+
+/// Qué se le pone a la figura cuando se pide una ropa. Si la textura de esa ropa no está en la app o no se pudo leer, la figura
+/// se queda con la que trae (leggings y camiseta): nunca sin ropa, a medias ni con la del clima de antes.
+enum CoachVestir: Equatable {
+    /// La textura suelta de esa ropa · la que trae la figura en su archivo.
+    case textura(CoachRopa), deLaFigura
+    /// `hay`: las ropas cuya textura suelta sí se pudo leer.
+    static func toca(_ pedida: CoachRopa, hay: Set<CoachRopa>) -> CoachVestir { hay.contains(pedida) ? .textura(pedida) : .deLaFigura }
+    /// La ropa que queda a la vista.
+    var queda: CoachRopa { if case .textura(let r) = self { return r }; return .deLaFigura }
+    /// Los archivos de la figura que van dentro de la app (Alma/Recursos/Coach): la figura con su ropa y una textura por cada otra.
+    static let archivos = [CoachMuestraQue.archivoFigura + ".usdz"] + CoachRopa.allCases.filter { $0 != .deLaFigura }.map { $0.textura + ".jpg" }
 }
 
 extension CoachReglas {

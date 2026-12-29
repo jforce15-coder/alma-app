@@ -6,6 +6,7 @@
 import Foundation
 #if canImport(SceneKit)
 import SceneKit
+import ImageIO
 #endif
 
 var fallas = 0
@@ -292,6 +293,35 @@ vale(R.ropa(paraGrados: 23.4) == .templado && R.ropa(paraGrados: 23.5) == .calor
 vale(R.ropa(paraGrados: nil) == .templado && R.ropa(paraGrados: .nan) == .templado && R.ropa(paraGrados: .infinity) == .templado, "sin dato del clima: leggings y camiseta")
 vale(CoachRopa.allCases.map(\.textura) == ["coach-ropa-calor", "coach-ropa-templado", "coach-ropa-frio"], "cada ropa tiene su textura")
 
+// La figura de Alma y sus tres ropas: la templada viene pintada en la figura; la de calor y la de frío, sueltas a su lado
+let sueltas: Set<CoachRopa> = [.calor, .frio]
+vale(CoachRopa.deLaFigura == .templado && CoachVestir.archivos == ["coach-alma.usdz", "coach-ropa-calor.jpg", "coach-ropa-frio.jpg"], "van tres archivos: la figura con su ropa templada, la de calor y la de frío")
+vale(CoachVestir.toca(.calor, hay: sueltas) == .textura(.calor) && CoachVestir.toca(.frio, hay: sueltas) == .textura(.frio), "con calor o con frío se le pone su textura")
+vale(CoachVestir.toca(.templado, hay: sueltas) == .deLaFigura && CoachVestir.toca(.templado, hay: sueltas).queda == .templado, "templado es la que trae la figura: vuelve a ella sin archivo aparte")
+vale(CoachRopa.allCases.allSatisfy { CoachVestir.toca($0, hay: []) == .deLaFigura && CoachVestir.toca($0, hay: []).queda == .templado }, "si la textura no está o no se puede leer, se queda con la que trae: nunca sin ropa")
+vale(CoachVestir.toca(.calor, hay: [.frio]) == .deLaFigura && CoachVestir.toca(.frio, hay: [.calor]) == .deLaFigura, "si falta la suya no se pone la de otro clima")
+vale(CoachRopa.allCases.allSatisfy { CoachVestir.toca($0, hay: Set(CoachRopa.allCases)).queda == $0 }, "con todas las texturas queda puesta la que se pidió")
+vale(CoachVestir.toca(R.ropa(paraGrados: 30), hay: sueltas).queda == .calor && CoachVestir.toca(R.ropa(paraGrados: 8), hay: sueltas).queda == .frio && CoachVestir.toca(R.ropa(paraGrados: nil), hay: sueltas).queda == .templado, "del clima a lo que se ve: 30 grados, shorts; 8, manga larga; sin dato, leggings y camiseta")
+
+// La caída: una figura que no sirve no se enseña
+let dedosAlma: [String] = ["middle", "index", "ring", "pinky", "thumb"].flatMap { d in ["01", "02", "03"].map { d + "_" + $0 } }
+let ladoAlma: [String] = ["clavicle", "upperarm", "lowerarm", "hand", "thigh", "calf", "foot", "ball"] + dedosAlma
+let huesosAlma: [String] = ["pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "head"] + ladoAlma.map { $0 + "_l" } + ladoAlma.map { $0 + "_r" }
+vale(huesosAlma.count == 52 && CoachHueso.alcanza(huesosAlma) && huesosAlma.compactMap(CoachHueso.de).count == 17, "los 52 huesos de la figura de Alma alcanzan: 17 se mueven y los dedos, la cabeza y las manos siguen a su papá")
+vale(CoachMuestraQue.sirve(huesos: huesosAlma, caras: 20_000, conPiel: true, alto: 1.31), "la figura con sus huesos, su cuerpo, su piel y su alto se enseña")
+vale(!CoachMuestraQue.sirve(huesos: huesosAlma.filter { $0 != "thigh_l" }, caras: 20_000, conPiel: true, alto: 1.31) && !CoachMuestraQue.sirve(huesos: [], caras: 20_000, conPiel: true, alto: 1.31), "sin un hueso que hace falta, no")
+vale(!CoachMuestraQue.sirve(huesos: huesosAlma, caras: 0, conPiel: true, alto: 1.31) && !CoachMuestraQue.sirve(huesos: huesosAlma, caras: 20_000, conPiel: false, alto: 1.31), "sin cuerpo o con el cuerpo suelto de los huesos, tampoco: sería un esqueleto que no se ve")
+let altosMalos: [Double] = [0, -1.3, .nan, .infinity, 1e-4]
+vale(altosMalos.allSatisfy { !CoachMuestraQue.sirve(huesos: huesosAlma, caras: 20_000, conPiel: true, alto: $0) }, "sin un alto que se pueda medir, tampoco")
+vale(CoachMuestraQue.toca(hayFigura: CoachMuestraQue.sirve(huesos: huesosAlma, caras: 0, conPiel: true, alto: 1.31), hayVideo: false) == .silueta, "y entonces sale lo que había: la silueta, nunca una pantalla vacía")
+
+// Los archivos de la figura están en el repo, cada uno de menos de 3 MB y los tres de menos de 6 MB (la prueba corre desde la raíz)
+let carpetaFigura = "Alma/Recursos/Coach/"
+func pesa(_ archivo: String) -> Int { ((try? FileManager.default.attributesOfItem(atPath: carpetaFigura + archivo))?[.size] as? NSNumber)?.intValue ?? 0 }
+let pesos: [Int] = CoachVestir.archivos.map(pesa), enCarpeta: [String] = (try? FileManager.default.contentsOfDirectory(atPath: carpetaFigura)) ?? []
+vale(pesos.allSatisfy { $0 > 100_000 && $0 <= 3_000_000 } && pesos.reduce(0, +) <= 6_000_000, "la figura y sus ropas están en \(carpetaFigura) y pesan poco: \(pesos.map { $0 / 1000 }) KB")
+vale(enCarpeta.sorted() == CoachVestir.archivos.sorted(), "en esa carpeta solo van los archivos finales: nada de material de trabajo")
+
 // La cámara no se abre con la tapa puesta
 vale(CoachPuerta.de(tapada: false, lleva: 0) == .abre && CoachPuerta.de(tapada: false, lleva: 60) == .abre, "sin la tapa, la cámara se abre")
 vale(stride(from: 0.0, through: 120, by: 0.1).allSatisfy { CoachPuerta.de(tapada: true, lleva: $0) != .abre }, "con la tapa puesta, la cámara nunca se abre")
@@ -390,6 +420,27 @@ do {   // en la Mac: un muñeco de triángulos con el esqueleto de Unreal, para 
     vale(CoachHueso.alcanza(nombres), "SceneKit abre el esqueleto de Unreal y salen los huesos que hacen falta: \(nombres)")
     vale(piel, "la piel va pegada a esos mismos huesos")
     vale(telas.contains { $0.lowercased().contains("ropa") }, "el material de la ropa conserva su nombre: \(telas)")
+}
+do {   // en la Mac: la figura de Alma de verdad, la que va en la app, abierta como la abre CoachFigura
+    let u = URL(fileURLWithPath: carpetaFigura + CoachMuestraQue.archivoFigura + ".usdz")
+    var nombres: [String] = [], caras = 0, conPiel = false, conColor = false, donde: [String: simd_float3] = [:]
+    let e = try? SCNScene(url: u, options: nil)
+    vale(e != nil, "SceneKit abre la figura de Alma (\(u.lastPathComponent))")
+    e?.rootNode.enumerateHierarchy { x, _ in
+        if let q = x.name { nombres.append(q); donde[q.split(separator: "/").last.map(String.init) ?? q] = x.simdWorldPosition }
+        caras += x.geometry?.elements.reduce(0) { $0 + $1.primitiveCount } ?? 0
+        for m in x.geometry?.materials ?? [] where m.name?.lowercased().contains("ropa") ?? false { conColor = conColor || m.diffuse.contents != nil }
+    }
+    e?.rootNode.enumerateHierarchy { x, _ in if let k = x.skinner { conPiel = conPiel || k.bones.contains { $0.name.flatMap(CoachHueso.de) == .segmento(.pelvis) } } }
+    let cuello = donde["neck_01"] ?? simd_float3(), tobillo = donde["foot_r"] ?? simd_float3(), punta = donde["ball_r"] ?? simd_float3(), brazoIzq = donde["upperarm_l"] ?? simd_float3()
+    vale(CoachMuestraQue.sirve(huesos: nombres, caras: caras, conPiel: conPiel, alto: Double(cuello.y - tobillo.y)), "la figura de Alma sirve: sus huesos, \(caras) caras con piel y \(cuello.y - tobillo.y) m del tobillo al cuello")
+    vale(huesosAlma.allSatisfy { donde[$0] != nil }, "trae los 52 huesos que la prueba da por sabidos")
+    vale(abs(cuello.y - 1.395) < 0.01 && abs(tobillo.y - 0.086) < 0.01 && punta.z > tobillo.z + 0.05 && brazoIzq.x > 0.1, "está derecha, con los pies en el piso, mirando al frente y con su izquierda a su izquierda")
+    vale(conColor, "el material de la ropa trae pintada la ropa templada")
+    for r in CoachRopa.allCases where r != .deLaFigura {
+        let f = CGImageSourceCreateWithURL(URL(fileURLWithPath: carpetaFigura + r.textura + ".jpg") as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+        vale(f?.width == 2048 && f?.height == 2048, "la textura de \(r.rawValue) se puede leer y mide lo mismo que la de la figura")
+    }
 }
 #endif
 

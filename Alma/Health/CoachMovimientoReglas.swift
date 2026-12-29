@@ -3,9 +3,9 @@ import Foundation
 /// Cómo se mueve el coach (Juan, 29-dic-2026: que Alma haga el ejercicio, se mueva libremente y se adapte a la persona). Los
 /// movimientos son DATOS: qué ángulo lleva cada unión en cada momento. De esos ángulos sale un esqueleto en metros, y con él
 /// se mueve lo que haya:
-///   · la figura 3D de Alma (coach-alma.usdz), si ya está en la app: cada hueso apunta hacia donde apunta el esqueleto
+///   · la figura 3D de Alma (coach-alma.usdz, dentro de la app): cada hueso apunta hacia donde apunta el esqueleto
 ///     (`CoachHueso` traduce el nombre del hueso; el movimiento no conoce ninguno);
-///   · la silueta de muestra, mientras no esté.
+///   · la silueta de muestra, si la figura no se puede leer o no sirve (CoachMuestraQue.sirve).
 /// Un ejercicio nuevo se agrega con sus claves en `CoachMovimiento.de` y sus medidas en CoachReglas: la pantalla no se toca.
 /// La prueba (Pruebas/Coach) comprueba que lo que se enseña llegue a Excelente en las reglas y no tenga nada que corregir.
 
@@ -304,11 +304,18 @@ enum CoachHueso: Equatable, Hashable {
 }
 
 /// Qué se muestra en la demostración, en este orden: la figura 3D de Alma, el video de ese ejercicio y, si no hay ninguno, la
-/// silueta. Al agregar el archivo a la app (en cualquier carpeta de Alma/Recursos) sale solo: no se toca código.
+/// silueta. La figura va dentro de la app (Alma/Recursos/Coach/coach-alma.usdz; Juan dio el sí a subirla, 29-dic-2026). Si no
+/// está, no se puede leer o no sirve, sale lo que había: nunca una pantalla vacía.
 enum CoachMuestraQue: Equatable {
     case figura, video, silueta
     static let archivoFigura = "coach-alma"
     static func toca(hayFigura: Bool, hayVideo: Bool) -> CoachMuestraQue { hayFigura ? .figura : hayVideo ? .video : .silueta }
+
+    /// ¿La figura que se abrió se puede enseñar? Hacen falta sus huesos (CoachHueso.alcanza), un cuerpo con caras pegado a esos
+    /// huesos y un alto que se pueda medir (`alto`: del tobillo al cuello, en las unidades del archivo). Si no, lo que había.
+    static func sirve(huesos: [String], caras: Int, conPiel: Bool, alto: Double) -> Bool {
+        CoachHueso.alcanza(huesos) && caras > 0 && conPiel && alto.isFinite && alto > 1e-3
+    }
 }
 
 /// La esquina donde el coach, chiquito, hace el movimiento mientras la persona lo hace: nunca encima de su cuerpo ni de los

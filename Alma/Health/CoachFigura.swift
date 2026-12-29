@@ -1,19 +1,21 @@
 import SceneKit
 import SwiftUI
 
-/// La figura 3D de Alma que hace el ejercicio (Juan, 29-dic-2026). Se usa sola en cuanto «coach-alma.usdz» esté en la app y
-/// traiga los huesos que hacen falta (CoachHueso); mientras no, sale el video o la silueta. El movimiento no vive aquí: viene
-/// de CoachMovimiento como direcciones, y cada hueso gira de su pose inicial (brazos en T o en A) hacia la suya.
+/// La figura 3D de Alma que hace el ejercicio (Juan, 29-dic-2026). Va dentro de la app (Alma/Recursos/Coach/coach-alma.usdz)
+/// y se usa si se puede leer y sirve (CoachMuestraQue.sirve: sus huesos, su cuerpo con piel y un alto que se mida); si no,
+/// sale el video o la silueta. El movimiento no vive aquí: viene de CoachMovimiento como direcciones, y cada hueso gira de su
+/// pose inicial (brazos en T o en A) hacia la suya.
 ///   · Lo que necesita el modelo: derecho sobre el eje Y, mirando hacia +Z, los pies en el piso y el esqueleto con su piel.
 ///     La escala no importa: se lleva a la misma altura que la silueta.
-///   · La ropa es la textura de color (CoachRopa): coach-ropa-calor, -templado y -frio. Cambia solo en el material «ropa» del
-///     modelo (o, si ninguno se llama así, en el de la malla más grande). La Λ del pecho ya va pintada en las tres.
+///   · La ropa es la textura de color (CoachRopa). La figura trae pintada la templada; coach-ropa-calor y coach-ropa-frio van
+///     sueltas a su lado. Cambia solo en el material «ropa» del modelo (o, si ninguno se llama así, en el de la malla más
+///     grande); si una textura no se puede leer, se queda con la que trae (CoachVestir). La Λ del pecho va pintada en las tres.
 final class CoachFigura {
     let escena = SCNScene()
     private struct Hueso { let nodo: SCNNode, que: CoachHueso, papa: Int?, columna: Int, reposo: simd_quatf, hacia: simd_float3 }
     private let cuerpo = SCNNode()
     private var huesos: [Hueso] = []
-    private var telas: [SCNMaterial] = [], puesta: CoachRopa?
+    private var telas: [SCNMaterial] = [], deFabrica: [Any?] = [], puesta = CoachVestir.deLaFigura
     private var pelvis: SCNNode?, pies: [SCNNode] = [], piso = simd_float3(), columnas = 0
 
     /// Se lee fuera del hilo principal. nil: no está en la app, no se puede leer o le faltan huesos.
@@ -32,10 +34,18 @@ final class CoachFigura {
         }
         baja(raiz)
         telas = Self.telas(raiz)
-        guard CoachHueso.alcanza(nodos.compactMap(\.0.name)) else { return nil }
+        deFabrica = telas.map { $0.diffuse.contents }
+        func donde(_ q: CoachHueso) -> simd_float3? { nodos.first { $0.1 == q }?.0.simdWorldPosition }
+        // Antes de tocar nada: ¿se puede enseñar? Sin huesos, sin cuerpo, sin piel o sin alto, sale lo que había.
+        var caras = 0, conPiel = false
+        raiz.enumerateHierarchy { n, _ in
+            caras += n.geometry?.elements.reduce(0) { $0 + $1.primitiveCount } ?? 0
+            if let k = n.skinner { conPiel = conPiel || k.bones.contains { h in nodos.contains { $0.0 === h } } }
+        }
+        let alto = Double((donde(.segmento(.cabeza))?.y ?? 0) - (donde(.pie(.derecha))?.y ?? 0))
+        guard CoachMuestraQue.sirve(huesos: nodos.compactMap(\.0.name), caras: caras, conPiel: conPiel, alto: alto) else { return nil }
         for h in raiz.childNodes { cuerpo.addChildNode(h) }
         escena.rootNode.addChildNode(cuerpo)
-        func donde(_ q: CoachHueso) -> simd_float3? { nodos.first { $0.1 == q }?.0.simdWorldPosition }
         // El tamaño sale del propio esqueleto: del tobillo al cuello mide lo mismo que la silueta.
         let dePie = CoachEsqueleto([:]).uniones
         guard let cuello = donde(.segmento(.cabeza)), let tobillo = donde(.pie(.derecha)), let arriba = dePie[.cuello], let abajo = dePie[.tobilloDerecho],
@@ -92,14 +102,17 @@ final class CoachFigura {
         return ropa.isEmpty ? mayor.map { [$0.material] } ?? [] : ropa
     }
 
-    /// Le pone la ropa del clima. Si esa textura no está en la app, se queda con la que trae el modelo.
+    /// Le pone la ropa del clima. Si esa textura no está en la app o no se puede leer, vuelve a la que trae el modelo (CoachVestir).
     func viste(_ r: CoachRopa, fundido: Bool) {
-        guard r != puesta, let u = ["heic", "png", "jpg"].lazy.compactMap({ Bundle.main.url(forResource: r.textura, withExtension: $0) }).first,
-              let t = UIImage(contentsOfFile: u.path) else { return }
-        puesta = r
+        let t = ["heic", "png", "jpg"].lazy.compactMap { Bundle.main.url(forResource: r.textura, withExtension: $0) }.first.flatMap { UIImage(contentsOfFile: $0.path) }
+        let toca = CoachVestir.toca(r, hay: t == nil ? [] : [r])
+        guard toca != puesta else { return }
+        puesta = toca
         SCNTransaction.begin()
         SCNTransaction.animationDuration = fundido ? 0.35 : 0
-        telas.forEach { $0.diffuse.contents = t }
+        for (i, tela) in telas.enumerated() {
+            if let t, toca != .deLaFigura { tela.diffuse.contents = t } else { tela.diffuse.contents = deFabrica[i] }
+        }
         SCNTransaction.commit()
     }
 

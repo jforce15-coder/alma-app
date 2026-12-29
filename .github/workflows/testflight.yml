@@ -3394,8 +3394,16 @@ jobs:
           # «Parar» va después de la tapa en el ZStack, o sea encima: siempre se puede parar.
           awk '/if tapada \{/&&!t{t=NR} /else \{ parar \}/&&!c{c=NR} END{exit (t&&c&&c>t)?0:1}' <<< "$LV" || { echo "::error file=$V::El botón Parar va después de la tapa (if tapada { … }): así queda encima de todo y siempre se puede parar."; exit 1; }
           grep -qF '.fullScreenCover(isPresented: $coach) { CoachVista() }' Alma/Health/SaludMasDatos.swift || { echo "::error file=Alma/Health/SaludMasDatos.swift::El coach se abre desde Health (Más datos › Movimiento)."; exit 1; }
-          # El repo es público: aquí no van ni las fotos, ni los videos, ni la figura 3D de la coach (se mira lo que está subido, no lo que baje la compilación).
-          if git ls-files | grep -iE '(^|/)coach[^/]*\.(png|jpe?g|webp|hei[cf]|avif|gif|mp4|mov|m4v|usd[acz]?|glb|fbx)$'; then echo "::error::El repo es público: las fotos, los videos y la figura 3D de la coach no van aquí."; exit 1; fi
+          # El repo es público. De la coach solo van aquí la figura de Alma y sus tres ropas (Juan dio el sí a subirlas, 29-dic-2026):
+          # la figura trae pintada la ropa templada, y la de calor y la de frío van sueltas a su lado. Son los archivos finales, tal
+          # cual: si cambias uno, cambia aquí su huella (git ls-files -s -- Alma/Recursos/Coach), y así el cambio se ve en el PR.
+          # Cualquier otra foto, video o figura de la coach sigue sin entrar, esté en la carpeta que esté (se mira lo que está subido).
+          FIG="$(git ls-files -s -- Alma/Recursos/Coach | awk '{print $4 "=" $2}' | tr '\n' ' ')"
+          [ "$FIG" = "Alma/Recursos/Coach/coach-alma.usdz=2f049def4b2a4e877643ee9ba8d153042186c2ca Alma/Recursos/Coach/coach-ropa-calor.jpg=4bdbf4ba0ed6b737063c21d052022205845323c5 Alma/Recursos/Coach/coach-ropa-frio.jpg=6b4317877e7e97804c9cf45ba34268008d4938f4 " ] || { echo "::error file=Alma/Recursos/Coach/coach-alma.usdz::En Alma/Recursos/Coach van solo la figura de Alma y sus ropas de calor y de frío, tal como se aprobaron ($FIG). Si Juan aprobó una figura nueva, cambia la huella en «Probar el coach»; lo demás (material de trabajo, fotos, videos) no va en el repo."; exit 1; }
+          if git ls-files | grep -iE '(^|/)coach[^/]*(/.*)?\.(png|jpe?g|webp|hei[cf]|avif|gif|tiff?|bmp|mp4|mov|m4v|usd[acz]?|glb|gltf|fbx|obj|blend|npz|npy)$' | grep -vE '^Alma/Recursos/Coach/(coach-alma\.usdz|coach-ropa-(calor|frio)\.jpg)$' | grep .; then echo "::error::El repo es público: de la coach solo van la figura de Alma y sus ropas (Alma/Recursos/Coach). Otras fotos, videos o figuras no van aquí."; exit 1; fi
+          for f in Alma/Recursos/Coach/*; do
+            [ "$(($(wc -c < "$f")))" -le 3000000 ] || { echo "::error file=$f::Cada archivo de la figura pesa menos de 3 MB: la app la lleva dentro."; exit 1; }
+          done
           xcrun swiftc Alma/Health/CoachReglas.swift Alma/Health/CoachMovimientoReglas.swift Pruebas/Coach/main.swift -o /tmp/coach && /tmp/coach
 
       # «Mi cuerpo», la primera rebanada de Body Skills (Juan, 29-dic-2026: «que automáticamente esté conectado con mi gimnasio,
