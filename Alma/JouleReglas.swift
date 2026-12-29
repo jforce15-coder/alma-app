@@ -871,6 +871,8 @@ enum JouleReglas {
     // PARO PENDIENTE: si el Joule vuelve a conectarse y sigue calentando, se le manda el «parar» de verdad y se dice. El paro
     // pendiente se cancela con otra cocción, se quita si el Joule vuelve y ya está quieto, y vence solo a las 12 h. Lo de
     // iOS vive en Joule.swift y CoccionJoule.swift. Decisión 243 del Hub (docs/decisiones/243-paro-forzado-del-joule.md).
+    // La pregunta vale 2 min y solo para su cocción (ofertaVale); un paro pendiente que no nació en esta conexión le pregunta
+    // antes al Hub si hay otra cocción (paroConElHub); y «quieto» sale solo del paso que dijo el feed (jouleQuieto).
 
     /// El paro pendiente vence a las 12 h de decidirlo: una cocción larga con el teléfono fuera de casa cabe; más allá, lo
     /// que el Joule esté haciendo ya es otra cosa y no se toca.
@@ -898,6 +900,44 @@ enum JouleReglas {
     /// contestando (aunque diga que no) no se pregunta: ahí manda el Joule.
     static func ofrecerCierre(coccionActiva: Bool, llego: Bool) -> Bool { coccionActiva && !llego }
 
+    /// La pregunta «¿Cerrar la cocción aquí?» vale 2 minutos y solo para la cocción por la que se hizo. Pasado eso, o con
+    /// otra cocción, «cerrar» no vale: hay que tocar «Parar» otra vez (lo decide la persona, con la pregunta delante).
+    static let cierreOfertaDura: TimeInterval = 2 * 60
+    /// La pregunta que la app hizo: cuándo y para qué cocción (su inicio). No se guarda en disco.
+    struct OfertaCierre: Equatable {
+        var desde: Date
+        var empezo: Double
+    }
+    /// ¿Vale «Cerrar de todos modos»? Solo con la pregunta hecha hace menos de 2 min y para esta misma cocción. La app la
+    /// apaga antes con «Esperar», con un «Parar» que sí llega al Joule, al reconectar y con otra cocción (Joule.swift).
+    static func ofertaVale(_ o: OfertaCierre?, coccionEmpezo: Date?, ahora: Date) -> Bool {
+        guard let o, let e = coccionEmpezo else { return false }
+        let pasaron = ahora.timeIntervalSince(o.desde)
+        return pasaron >= 0 && pasaron < cierreOfertaDura && mismaCoccion(o.empezo, e.timeIntervalSince1970)
+    }
+
+    /// ¿El Joule está quieto de verdad? Solo si un dato del feed de ESTA conexión trajo el paso y dice reposo o error. Sin
+    /// paso todavía (nil), «desconocido» o «actualizando» no cuentan: el paro pendiente se conserva.
+    static func jouleQuieto(pasoVisto: Paso?) -> Bool { pasoVisto == .reposo || pasoVisto == .error }
+
+    /// El Hub tiene 4 s para contestar antes de mandar un paro pendiente; sin respuesta se para igual (el lado seguro: la
+    /// persona decidió cerrar y el Joule sigue calentando).
+    static let paroHubEspera: TimeInterval = 4
+    enum ParoHub: Equatable { case preguntar, esperar, seguir }
+    /// Un paro pendiente que no nació en esta conexión puede ser viejo: quizá la persona inició otra cocción desde el otro
+    /// aparato y este no lo sabe. Antes de mandarlo, y antes del primer latido (que pisa lo que el Hub sabe del dueño), se
+    /// le pregunta al Hub una vez (jouleEstado) y se aplica otraCoccionCancela.
+    ///   · seguir: nació en esta conexión, el Hub ya contestó, no hay sesión para preguntar o pasaron los 4 s;
+    ///   · preguntar: todavía no se le preguntó;
+    ///   · esperar: se preguntó hace menos de 4 s.
+    /// Una cocción iniciada con el botón del aparato no pasa por el Hub: eso la app no puede saberlo.
+    static func paroConElHub(verificado: Bool, preguntado: Date?, hayHub: Bool, ahora: Date) -> ParoHub {
+        if verificado { return .seguir }
+        guard let d = preguntado else { return hayHub ? .preguntar : .seguir }
+        let pasaron = ahora.timeIntervalSince(d)
+        return pasaron >= 0 && pasaron < paroHubEspera ? .esperar : .seguir
+    }
+
     /// Lo que queda guardado tras «Cerrar de todos modos» (en las preferencias; nada de personas).
     struct ParoPendiente: Codable, Equatable {
         /// Cuando la persona decidió cerrar.
@@ -923,8 +963,8 @@ enum JouleReglas {
 
     enum ParoQue: Equatable { case nada, mandar, quitar }
 
-    /// ¿Qué se hace con el paro pendiente? `quietoDesde`: desde cuándo el feed de esta conexión dice que el Joule no
-    /// calienta (nil sin conexión, sin datos o si calienta).
+    /// ¿Qué se hace con el paro pendiente? `pasoJoule`: el paso que dijo el feed de esta conexión (sin dato, «desconocido»).
+    /// `quietoDesde`: desde cuándo ese feed dice reposo o error (jouleQuieto; nil sin conexión, sin paso o si calienta).
     ///   · quitar: venció, hay otra cocción (la persona inició una nueva: su decisión de antes ya no cuenta) o el Joule
     ///     volvió y lleva 15 s quieto (ya está parado: no hace falta);
     ///   · mandar: el Joule sigue calentando o cocinando → el «parar» de verdad (como mucho un intento cada 30 s);

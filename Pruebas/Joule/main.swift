@@ -303,5 +303,48 @@ revisa(J.cierreAplica(cieHub, coccionEmpezo: t0) && J.cierreAplica(cieHub, cocci
 revisa(!J.cierreAplica(cieHub, coccionEmpezo: t0.addingTimeInterval(900)) && !J.cierreAplica(J.CierreHub(id: "c-3", empezo: nil, hace: 1), coccionEmpezo: t0),
        "si aquí hay otra cocción (más nueva), el cierre del Hub no la toca")
 
+// La pregunta vale 2 min y solo para su cocción (revisión de seguridad, 29-dic-2026): un «cerrar» suelto no cierra nada
+let of0 = J.OfertaCierre(desde: d1, empezo: e0)
+revisa(J.cierreOfertaDura == 120, "la pregunta «¿Cerrar la cocción aquí?» vale 2 minutos")
+revisa(J.ofertaVale(of0, coccionEmpezo: t0, ahora: d1) && J.ofertaVale(of0, coccionEmpezo: t0, ahora: d1.addingTimeInterval(119)),
+       "con la pregunta recién hecha y la misma cocción, «Cerrar de todos modos» vale")
+revisa(!J.ofertaVale(nil, coccionEmpezo: t0, ahora: d1), "sin pregunta (o tras «Esperar», que la apaga), «cerrar» no vale")
+revisa(!J.ofertaVale(of0, coccionEmpezo: t0, ahora: d1.addingTimeInterval(120)) && !J.ofertaVale(of0, coccionEmpezo: t0, ahora: d1.addingTimeInterval(3600)),
+       "a los 2 min la pregunta vence: un «cerrar» que llega después no vale")
+revisa(!J.ofertaVale(of0, coccionEmpezo: t0, ahora: d1.addingTimeInterval(-5)), "una pregunta con hora del futuro (reloj movido) no vale")
+revisa(!J.ofertaVale(of0, coccionEmpezo: t0.addingTimeInterval(900), ahora: d1.addingTimeInterval(10)),
+       "la pregunta de una cocción no sirve para cerrar otra (la que la persona inició después)")
+revisa(!J.ofertaVale(of0, coccionEmpezo: nil, ahora: d1), "sin cocción en curso no hay nada que cerrar")
+
+// Quieto de verdad: solo con el paso que trajo un dato de esta conexión, y solo reposo o error
+revisa(J.jouleQuieto(pasoVisto: .reposo) && J.jouleQuieto(pasoVisto: .error), "reposo o error, dicho por el feed de esta conexión: el Joule está quieto")
+revisa(!J.jouleQuieto(pasoVisto: nil) && !J.jouleQuieto(pasoVisto: .desconocido) && !J.jouleQuieto(pasoVisto: .actualizando),
+       "sin paso todavía, «desconocido» o «actualizando» no cuentan como quieto: el paro pendiente se conserva")
+revisa(!J.jouleQuieto(pasoVisto: .precalentando) && !J.jouleQuieto(pasoVisto: .esperandoComida) && !J.jouleQuieto(pasoVisto: .cocinando) && !J.jouleQuieto(pasoVisto: .listo),
+       "calentando o cocinando no es quieto")
+revisa(J.paroAlVolver(pp, pasoJoule: .desconocido, coccionEmpezo: nil, quietoDesde: nil, ultimoIntento: nil, ahora: d1) == .nada
+       && J.paroAlVolver(pp, pasoJoule: .actualizando, coccionEmpezo: nil, quietoDesde: nil, ultimoIntento: nil, ahora: d1) == .nada,
+       "sin paso de esta conexión («desconocido») o actualizándose: ni se para ni se quita el paro")
+
+// Un paro pendiente que no nació en esta conexión: primero se le pregunta al Hub si hay otra cocción (antes del primer latido)
+revisa(J.paroConElHub(verificado: false, preguntado: nil, hayHub: true, ahora: d1) == .preguntar,
+       "el Joule volvió con un paro pendiente de antes: antes de pararlo se le pregunta al Hub")
+revisa(J.paroConElHub(verificado: false, preguntado: d1, hayHub: true, ahora: d1.addingTimeInterval(1)) == .esperar
+       && J.paroConElHub(verificado: false, preguntado: d1, hayHub: true, ahora: d1.addingTimeInterval(3.9)) == .esperar,
+       "mientras el Hub contesta (hasta 4 s) no se para ni se late")
+revisa(J.paroHubEspera == 4 && J.paroConElHub(verificado: false, preguntado: d1, hayHub: true, ahora: d1.addingTimeInterval(4)) == .seguir,
+       "si el Hub no contesta en 4 s, se para igual (el lado seguro)")
+revisa(J.paroConElHub(verificado: true, preguntado: nil, hayHub: true, ahora: d1) == .seguir && J.paroConElHub(verificado: true, preguntado: d1, hayHub: true, ahora: d1) == .seguir,
+       "si el paro nació en esta conexión, o el Hub ya contestó, no se pregunta")
+revisa(J.paroConElHub(verificado: false, preguntado: nil, hayHub: false, ahora: d1) == .seguir, "sin sesión para preguntarle al Hub, se para igual")
+// El caso de la revisión: cierras X en el iPhone, inicias Y desde el iPad, el iPhone se reconecta solo con el Joule cocinando Y
+let yEmpezo = pp.desde.addingTimeInterval(300).timeIntervalSince1970.rounded()
+revisa(J.paroAlVolver(pp, pasoJoule: .cocinando, coccionEmpezo: nil, quietoDesde: nil, ultimoIntento: nil, ahora: d1) == .mandar
+       && J.paroConElHub(verificado: false, preguntado: nil, hayHub: true, ahora: d1) == .preguntar
+       && J.otraCoccionCancela(pp, empezo: yEmpezo),
+       "cerraste X aquí e iniciaste Y en el otro aparato: este no sabe de Y, le pregunta al Hub y Y cancela el paro (no se para)")
+revisa(!J.otraCoccionCancela(pp, empezo: e0) && !J.otraCoccionCancela(pp, empezo: nil),
+       "si el Hub solo sabe de la misma cocción cerrada, o de ninguna, el paro sigue y el Joule se para")
+
 print(fallos == 0 ? "Joule: todo bien" : "Joule: \(fallos) fallos")
 exit(fallos == 0 ? 0 : 1)

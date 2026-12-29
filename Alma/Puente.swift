@@ -473,7 +473,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
     }
 
     /// El sous vide Joule (Joule.swift): { accion: "joule", que: "estado" | "emparejar" | "iniciar" | "temperatura" | "tiempo" |
-    /// "comida" | "parar" | "cerrar" | "olvidar" | "soltar" | "registro" | "mandarRegistro", temp_c, minutos, receta }. Lo que pasa va a la página como AlmaJoule.evento({ tipo, … }).
+    /// "comida" | "parar" | "cerrar" | "esperar" | "olvidar" | "soltar" | "registro" | "mandarRegistro", temp_c, minutos, receta }. Lo que pasa va a la página como AlmaJoule.evento({ tipo, … }).
     private func joule(_ d: [String: Any]) {
         let j = Joule.shared
         // seguro: tras Iniciar la página pasa al inicio, que no tiene AlmaJoule.evento (los datos del feed siguen llegando).
@@ -489,6 +489,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "comida": j.comida()
         case "parar": j.parar()
         case "cerrar": j.cerrarForzado()   // «Cerrar de todos modos» (el paro forzado): solo vale tras la pregunta «cierre_pregunta»; lo decide la persona
+        case "esperar": j.esperarCierre()  // «Esperar» en esa pregunta: «cerrar» deja de valer hasta que se pregunte otra vez
         case "olvidar": j.olvidar()
         case "registro": responder("AlmaJoule.registro", [j.tomarRegistro()])
         case "soltar": j.soltar()   // «Soltar el Joule»: el dueño desconecta para que el otro aparato lo tome
