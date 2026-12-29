@@ -3274,6 +3274,11 @@ jobs:
               || { echo "::error file=$P::El dato «$d» de la portada (SaludPortadaReglas.Dato) tiene que llamarse igual que su medida (enum Medida): así abre su detalle."; exit 1; }
           done
           grep -qF 'detalle = Medida(rawValue: c.dato.rawValue)' <<< "$PORTADA" || { echo "::error file=$P::Al tocar un dato de la portada se abre su detalle: detalle = Medida(rawValue: c.dato.rawValue)."; exit 1; }
+          # La tapa de privacidad, ahora que el cuerpo va a pantalla completa: dentro de EscaneoAvatar va después del modelo
+          # (o sea encima), llena todo el cubo y es opaca. Así no puede quedar vacía ni debajo de la silueta.
+          AVATAR=$(limpio Alma/Health/EscaneoVista.swift | awk '/^struct EscaneoAvatar: View/{d=1} d{print} d&&/^[}]/{exit}')
+          awk '/Avatar3D\(/&&!a{a=NR} /if tapada \{/&&a&&!t{t=NR} t&&NR>t&&NR<=t+6&&/maxHeight: \.infinity/&&/\.background\(Tinta\.papel\)/{ok=1} END{exit (a&&t&&ok)?0:1}' <<< "$AVATAR" \
+            || { echo "::error file=Alma/Health/EscaneoVista.swift::Dentro de struct EscaneoAvatar la tapa (if tapada { … }) va después de Avatar3D( en el ZStack, o sea encima del modelo, y su aviso llena el cubo y es opaco: «.frame(maxWidth: .infinity, maxHeight: .infinity).background(Tinta.papel)» en la misma línea. A pantalla completa, la silueta no puede asomarse por debajo ni por un lado de la tapa."; exit 1; }
           # Las reglas de la portada son solo cuentas: sin pantalla, sin red y sin leer nada del teléfono.
           [ "$(grep -E '^import ' Alma/Health/SaludPortadaReglas.swift | tr '\n' ' ')" = "import Foundation " ] || { echo "::error file=Alma/Health/SaludPortadaReglas.swift::Las reglas de la portada solo importan Foundation."; exit 1; }
           xcrun swiftc Alma/Health/SaludPortadaReglas.swift Pruebas/SaludPortada/main.swift -o /tmp/salud-portada && /tmp/salud-portada
