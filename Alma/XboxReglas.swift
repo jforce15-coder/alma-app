@@ -111,6 +111,20 @@ enum XboxReglas {
             + script + "\n})();"
     }
 
+    // MARK: - Un nombre por control
+
+    /// El iPad da a todos los controles iguales el mismo nombre (gamepad.id) y Better xCloud guarda sus ajustes por ese nombre:
+    /// cambiar los botones de uno los cambiaba en todos. Con esto cada control se llama «Control N · <su nombre>». Es un script
+    /// aparte que corre antes: el de Better xCloud no se toca. Si la página no deja cambiar el nombre, todo queda como antes.
+    /// OJO: N es el lugar en que se conectó (index + 1), no el aparato: la página no da nada propio de cada uno. Si se
+    /// conectan en otro orden, los ajustes van con el número.
+    static let nombrarControles = """
+    try{var d=Object.getOwnPropertyDescriptor(Gamepad.prototype,"id");
+    if(d&&d.get&&!d.get.deAlma){var suNombre=d.get;
+    d.get=function(){return "Control "+(this.index+1)+" · "+suNombre.call(this)};
+    d.get.deAlma=true;Object.defineProperty(Gamepad.prototype,"id",d)}}catch(e){}
+    """
+
     // MARK: - La nueva URL
 
     /// La misma página en el sitio de siempre, si la dirección es del sitio nuevo (play.xbox.com); si no, nil.
