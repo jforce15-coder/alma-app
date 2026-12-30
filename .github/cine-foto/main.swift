@@ -136,3 +136,9 @@ for (v, cambio) in [("A", { _ in })] as [(String, Cambio)] {
     cambio(&m.receta); m.aplica()
     foto(e, ojo, "coach-1-\(v)", ancho: 800, alto: 800)
 }
+
+do {   // Un cubo chico de Health, sin fondo: tiene que seguir transparente.
+    let x = deHealth(forma: 0.46, lejos: true)
+    _ = ImagenCineMontaje(x.0, lugar: .healthChico, ojo: x.1, medida: ImagenCineMedida(), quieto: true, nivel: .alto)
+    foto(x.0, x.1, "health-chico-alto")
+}
