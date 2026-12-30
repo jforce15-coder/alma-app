@@ -72,6 +72,8 @@ for n in ImagenCineNivel.allCases {
 let ch = deHealth()
 _ = ImagenCineMontaje(ch.escena, lugar: .healthChico, ojo: ch.ojo, medida: ImagenCineMedida(), quieto: false, nivel: .alto)
 vale(ch.escena.background.contents == nil && ch.escena.fogEndDistance == 0, "cubo chico: el fondo sigue transparente y sin neblina")
+func limpia(_ c: SCNCamera?) -> Bool { c.map { !$0.wantsHDR && $0.bloomIntensity == 0 && $0.vignettingIntensity == 0 && $0.screenSpaceAmbientOcclusionIntensity == 0 && $0.motionBlurIntensity == 0 && !$0.wantsDepthOfField } ?? false }
+vale(limpia(ch.ojo.camera), "cubo chico: sin HDR ni nada que pinte el fondo de negro (va sobre la página)")
 vale(foco(ch.escena)?.isHidden == true && nodos(ch.escena) { $0.geometry != nil && $0 !== ch.cuerpo }.count == 1, "cubo chico: solo se suma la sombra de contacto")
 vale(ch.cuerpo.geometry?.firstMaterial === ch.sombra && ch.luces.allSatisfy { $0.categoryBitMask == ImagenCineMontaje.cuerpo }, "cubo chico: el cuerpo sigue en sombra")
 
@@ -82,7 +84,7 @@ figura.geometry?.materials = [SCNMaterial()]   // como llega un modelo cualquier
 k.rootNode.addChildNode(figura); k.rootNode.addChildNode(ojoCoach)
 _ = ImagenCineMontaje(k, lugar: .coach, ojo: ojoCoach, medida: ImagenCineMedida(unidad: 1.7), quieto: false, nivel: .alto)
 vale(figura.geometry?.firstMaterial?.lightingModel == .physicallyBased, "coach: el material de la figura pasa a ser físico")
-vale(k.background.contents == nil && k.fogEndDistance == 0 && ojoCoach.camera?.bloomIntensity == 0, "coach: fondo transparente, sin neblina ni brillo")
+vale(k.background.contents == nil && k.fogEndDistance == 0 && limpia(ojoCoach.camera), "coach: fondo transparente, sin neblina, HDR ni nada que pinte el fondo de negro (va sobre la cámara)")
 vale(nodos(k) { $0.geometry != nil && $0 !== figura }.isEmpty, "coach: no se suma piso ni pared: se mira de frente, sobre la página o la cámara")
 vale(foco(k)?.light?.categoryBitMask == -1 && foco(k)?.light?.gobo?.contents != nil, "coach: la luz principal y su plantilla sí caen en la figura")
 

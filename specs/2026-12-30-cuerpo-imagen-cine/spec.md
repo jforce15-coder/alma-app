@@ -21,10 +21,11 @@ la luz, el relieve de la pared, la sombra de contacto) se dibuja por código.
   calor crítico, al más bajo. Los colores no cambian entre niveles: solo lo caro (sombra, plantilla, brillo, suavizado).
 - **Reducir movimiento:** sin desenfoque por movimiento y la plantilla se queda quieta.
 - **Health (Decisión 247):** el cuerpo sigue en sombra y su material no se toca. La luz principal, con su ventana de cuadros,
-  alumbra solo el piso y la pared. En los cubos chicos, que van sobre la página, solo la sombra de contacto.
+  alumbra solo el piso y la pared. En los cubos chicos, que van sobre la página, solo la sombra de contacto (sin HDR, por lo mismo
+  que el coach).
 - **Body:** el modelo con su piel, en un escenario claro, con luz de persiana suave sobre el cuerpo y su sombra en el piso.
 - **La figura del coach:** va sobre la cámara o sobre la página, sin fondo: lleva el cielo que alumbra, la luz principal con hojas
-  y materiales físicos; no lleva brillo ni neblina, que necesitan fondo.
+  y materiales físicos; no lleva HDR, brillo ni neblina: SceneKit los dibuja sobre negro y taparían la cámara.
 - **Nítido:** no hay desenfoque de fondo; la exposición es fija, para que la imagen no «respire».
 
 ## Historias
