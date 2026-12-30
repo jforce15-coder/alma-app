@@ -14,11 +14,11 @@ jobs:
   abre:
     # Las Mac con chip Intel: las de chip Apple casi nunca están libres (24-dic-2026: cuatro turnos seguidos sin ninguna).
     runs-on: macos-26-intel
-    timeout-minutes: 90   # en la Mac Intel compilar toma de 40 a 50 min
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Compilar y abrir
         run: bash .github/abre-la-app.sh
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: abre, path: abre.png, if-no-files-found: ignore, retention-days: 3 }
+        with: { name: capturas, path: capturas, if-no-files-found: ignore, retention-days: 3 }
