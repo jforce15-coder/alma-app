@@ -66,10 +66,7 @@ func foto(_ e: SCNScene, _ ojo: SCNNode, _ nombre: String, ancho: Int = 660, alt
 }
 typealias Cambio = (inout ImagenCineReceta) -> Void
 func h(_ papel: Double, _ amb: Double, _ pri: Double, _ fuerza: Double) -> Cambio { { $0.papel = papel; $0.ambiente = amb; $0.principal = pri; $0.plantillaFuerza = fuerza } }
-let variantes: [(String, Cambio)] = [
-    ("A", { _ in }),
-    ("H2", h(0.9, 0, 0.09, 0.8)), ("H3", h(0.86, 0.25, 0.09, 0.7)), ("H4", h(0.93, 0.25, 0.05, 0.85)),
-]
+let variantes: [(String, Cambio)] = [("A", { _ in })]
 for (nombre, forma, lejos, w, hh) in [("iphone-lejos", 0.46, true, 660, 1434), ("iphone-cerca", 0.46, false, 660, 1434), ("ipad-cerca", 0.75, false, 1024, 1366), ("ipad-lejos", 0.75, true, 1024, 1366)] {
     let antes = deHealth(forma: forma, lejos: lejos)
     foto(antes.0, antes.1, "health-\(nombre)-0-antes", ancho: w, alto: hh)
@@ -103,7 +100,7 @@ do {
     if let t = i.tiffRepresentation, let rep = NSBitmapImageRep(data: t), let png = rep.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: "\(salida)/body-0-antes.png")) }
 }
 func b(_ amb: Double, _ pri: Double, _ fondo: Double = 0.08, _ piso: Double = 0.8) -> Cambio { { $0.ambiente = amb; $0.principal = pri; $0.fondo = fondo; $0.piso = piso } }
-let deCuerpo: [(String, Cambio)] = [("A", { _ in }), ("B2", b(1.8, 0.042, 0.12)), ("B3", b(2.2, 0.028, 0.08, 0.85)), ("B4", b(1.6, 0.05, 0.15, 0.75))]
+let deCuerpo: [(String, Cambio)] = [("A", { _ in })]
 for (v, cambio) in deCuerpo {
     let e = deBody(), m = ImagenCineMontaje(e, lugar: .body, quieto: true, nivel: .alto)
     if v == "A" { print("medida de Body:", m.medida.unidad, m.medida.piso, m.medida.x, m.medida.z) }
@@ -124,7 +121,7 @@ do {   // El mismo cuerpo, tres veces más grande: si la luz se mide bien, sale 
     foto(e, m.ojo, "body-4-A-grande")
 }
 func c(_ amb: Double, _ pri: Double) -> Cambio { { $0.ambiente = amb; $0.principal = pri } }
-for (v, cambio) in [("A", { _ in }), ("C2", c(1.4, 0.07)), ("C3", c(1.2, 0.105))] as [(String, Cambio)] {
+for (v, cambio) in [("A", { _ in })] as [(String, Cambio)] {
     let e = deBody(), ojo = SCNNode(), cam = SCNCamera()
     cam.usesOrthographicProjection = true; cam.orthographicScale = 1.125; cam.zNear = 0.1; cam.zFar = 20
     ojo.camera = cam; ojo.simdPosition = SIMD3<Float>(0, 0.99, 8); e.rootNode.addChildNode(ojo)

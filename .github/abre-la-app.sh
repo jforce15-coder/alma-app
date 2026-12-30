@@ -11,4 +11,10 @@ echo "== tipos en iOS"; xcrun -sdk iphonesimulator swiftc -typecheck -target "$(
 sed -e 's/private(set) var receta/var receta/' -e 's/private func aplica()/func aplica()/' -e 's/private let escena: SCNScene, medida/let escena: SCNScene, medida/' $E > /tmp/EscenaAbierta.swift
 echo "== fotos"; xcrun swiftc -O Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/Health/EscaneoReglas.swift $F $R /tmp/EscenaAbierta.swift .github/cine-foto/main.swift -o /tmp/foto && /tmp/foto capturas
 ls -la capturas
+echo "== tipos de la app entera (solo se enseñan los errores de lo que toca este cambio)"
+xcrun -sdk iphonesimulator swiftc -typecheck -target "$(uname -m)-apple-ios17.0-simulator" -import-objc-header Alma/Alma-Bridging-Header.h -I Alma $(find Alma Clubs Moments BodySkills -name '*.swift') > /tmp/tipos.log 2>&1
+echo "errores en total: $(grep -c ' error: ' /tmp/tipos.log)  ·  de este cambio: $(grep -cE 'Alma/Health/(EscaneoVista|CoachFigura|CoachVista|ImagenCine[A-Za-z]*)\.swift:[0-9]+:[0-9]+: error' /tmp/tipos.log)"
+grep -E 'Alma/Health/(EscaneoVista|CoachFigura|CoachVista|ImagenCine[A-Za-z]*)\.swift:[0-9]+:[0-9]+: error' -A4 /tmp/tipos.log | cut -c1-300 | head -80
+grep ' error: ' /tmp/tipos.log | sed -E 's/^.*error: //' | sort | uniq -c | sort -rn | head -8
+echo "== fin de tipos"
 exit 0
