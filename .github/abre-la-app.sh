@@ -8,6 +8,7 @@ R="Alma/Health/ImagenCineReglas.swift"; E="Alma/Health/ImagenCineEscena.swift"; 
 echo "== reglas"; xcrun swiftc $R Pruebas/ImagenCine/main.swift -o /tmp/ic && /tmp/ic | tail -2
 echo "== escena (macOS)"; xcrun swiftc $F $R $E Pruebas/ImagenCineEscena/main.swift -o /tmp/ice && /tmp/ice
 echo "== tipos en iOS"; xcrun -sdk iphonesimulator swiftc -typecheck -target "$(uname -m)-apple-ios17.0-simulator" $R $E $F && echo "iOS: compila"
-echo "== fotos"; xcrun swiftc -O Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/Health/EscaneoReglas.swift $F $R $E .github/cine-foto/main.swift -o /tmp/foto && /tmp/foto capturas
+sed -e 's/private(set) var receta/var receta/' -e 's/private func aplica()/func aplica()/' $E > /tmp/EscenaAbierta.swift
+echo "== fotos"; xcrun swiftc -O Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/Health/EscaneoReglas.swift $F $R /tmp/EscenaAbierta.swift .github/cine-foto/main.swift -o /tmp/foto && /tmp/foto capturas
 ls -la capturas
 exit 0
