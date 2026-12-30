@@ -95,11 +95,13 @@ enum ImagenCineReglas {
     // MARK: La receta
 
     /// Lo que lleva ese lugar en ese nivel. La misma receta para todos; cambia lo que el lugar no puede llevar: en Health la luz
-    /// principal no toca el cuerpo, y sin escenario (fondo transparente) no hay brillo ni neblina, que necesitan fondo.
+    /// principal no toca el cuerpo, y sin escenario (fondo transparente) no hay HDR, brillo ni neblina, que necesitan fondo.
     static func receta(_ l: ImagenCineLugar, _ n: ImagenCineNivel, quieto: Bool) -> ImagenCineReceta {
         var r = ImagenCineReceta()
         // Igual en todos los niveles, para que al bajar de nivel no cambien los colores: HDR, exposición fija, cielo y luz principal.
-        r.hdr = true
+        // El HDR y todo lo que SceneKit dibuja después (brillo, viñeta, oclusión, desenfoque, suavizado en el tiempo) pintan el
+        // fondo de negro: solo van donde la escena tiene fondo propio. Sobre la página o la cámara taparían lo de atrás.
+        r.hdr = l.escenario
         r.exposicion = 0
         r.puntoBlanco = 1.0
         switch l {
@@ -144,6 +146,7 @@ enum ImagenCineReglas {
             r.sombra = false; r.plantilla = nil; r.plantillaFuerza = 0
             r.vineta = l.escenario ? 0.15 : 0
         }
+        if !l.escenario { r.temporal = false; r.oclusion = 0; r.movimiento = 0; r.brillo = 0; r.vineta = 0 }
         if r.principal == 0 { r.plantilla = nil; r.plantillaFuerza = 0; r.brisa = false; r.sombra = false }
         if r.plantilla == nil { r.brisa = false }
         return r

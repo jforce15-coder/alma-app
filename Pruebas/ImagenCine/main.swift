@@ -34,9 +34,10 @@ for l in ImagenCineLugar.allCases {
             if l.silueta && r.alCuerpo { vale(false, "\(donde): en Health la luz principal no toca el cuerpo") }
             if l.silueta && r.exposicion > 0 { vale(false, "\(donde): en Health no se aclara la silueta") }
             if quieto && (r.movimiento != 0 || r.brisa) { vale(false, "\(donde): con «Reducir movimiento» no hay desenfoque por movimiento ni brisa") }
-            if !l.escenario && (r.brillo != 0 || r.neblina || r.vineta != 0) { vale(false, "\(donde): sin escenario no hay brillo, neblina ni viñeta") }
+            // Sobre la página o la cámara (cubos chicos y coach) nada de lo que SceneKit dibuja sobre negro: se vio en el simulador.
+            if !l.escenario && (r.hdr || r.brillo != 0 || r.neblina || r.vineta != 0 || r.oclusion != 0 || r.movimiento != 0 || r.temporal) { vale(false, "\(donde): sin escenario no hay HDR, brillo, neblina, viñeta, oclusión, desenfoque ni suavizado en el tiempo") }
             if n == .bajo && (r.sombra || r.plantilla != nil || r.brillo != 0 || r.oclusion != 0 || r.temporal || r.movimiento != 0) { vale(false, "\(donde): el nivel bajo va sin lo caro") }
-            if !(r.hdr && r.ambiente > 0 && r.contacto > 0) { vale(false, "\(donde): HDR, cielo y sombra de contacto van en todos los niveles") }
+            if !(r.hdr == l.escenario && r.ambiente > 0 && r.contacto > 0) { vale(false, "\(donde): cielo y sombra de contacto van en todos los niveles; HDR, donde hay fondo propio") }
             if r.plantilla == nil && (r.brisa || r.plantillaFuerza != 0) { vale(false, "\(donde): sin plantilla no hay brisa") }
             if r.principal == 0 && (r.sombra || r.plantilla != nil) { vale(false, "\(donde): sin luz principal no hay sombra ni plantilla") }
             // Juan: «nada oscuro». El papel del escenario va claro, y sobre un cuerpo la luz principal no quema: llena el cielo.

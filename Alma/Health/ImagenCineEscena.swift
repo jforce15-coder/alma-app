@@ -247,7 +247,10 @@ final class ImagenCineMontaje {
         if let p = r.plantilla, r.plantillaFuerza > 0 {
             let lado = max(2, r.plantillaLado)
             luz.gobo?.contents = Self.guardada("plantilla-\(p)-\(lado)-\(Int(r.plantillaFuerza * 100))") {
-                Self.imagen(ImagenCineReglas.plantilla(p, lado: lado, fuerza: r.plantillaFuerza).flatMap { [$0, $0, $0, 255] }, ancho: lado, alto: lado)
+                let gris = ImagenCineReglas.plantilla(p, lado: lado, fuerza: r.plantillaFuerza)
+                var b = [UInt8](repeating: 255, count: gris.count * 4)
+                for (i, g) in gris.enumerated() { b[i * 4] = g; b[i * 4 + 1] = g; b[i * 4 + 2] = g }
+                return Self.imagen(b, ancho: lado, alto: lado)
             }
             luz.gobo?.intensity = 1
         } else {
