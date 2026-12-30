@@ -3356,9 +3356,11 @@ jobs:
           fi
           # Decisión 247 del Hub: en Health el cuerpo sigue en sombra. Sus luces quedan solo para él, su material no se toca y la
           # luz principal (con su plantilla) alumbra solo el escenario.
-          for q in 'escena.rootNode.enumerateHierarchy { n, _ in n.light?.categoryBitMask = Self.cuerpo }' 'luz.categoryBitMask = lugar.silueta ? Self.escenario : -1' 'relleno.categoryBitMask = lugar.silueta ? Self.escenario : -1' 'c.wantsExposureAdaptation = false' 'c.wantsDepthOfField = false'; do
+          for q in 'escena.rootNode.enumerateHierarchy { n, _ in n.light?.categoryBitMask = Self.cuerpo }' 'luz.categoryBitMask = lugar.silueta ? Self.escenario : -1' 'c.wantsExposureAdaptation = false' 'c.wantsDepthOfField = false'; do
             grep -qF -- "$q" <<< "$LE" || { echo "::error file=$E::Falta «$q»: en Health la luz de la imagen de cine nunca toca el cuerpo (Decisión 247 del Hub), la exposición es fija y no hay desenfoque de fondo (Juan quiere nitidez)."; exit 1; }
           done
+          # SceneKit no deja apartar una luz pareja (ambient) de un nodo: si el montaje pusiera una, aclararía la silueta.
+          if grep -nE '\.ambient([^A-Za-z]|$)' <<< "$LE"; then echo "::error file=$E::El montaje no pone luces parejas (.ambient): SceneKit no las deja apartar del cuerpo y aclararían la silueta de Health (Decisión 247 del Hub). El fondo se llena con el cielo o con la luz propia del piso y la pared."; exit 1; fi
           for q in 'var silueta: Bool { self == .health || self == .healthChico }' 'r.alCuerpo = !l.silueta' 'r.movimiento = quieto ? 0 : 0.2' 'r.brisa = !quieto'; do
             grep -qF -- "$q" <<< "$LR" || { echo "::error file=$R::Falta «$q»: en Health la luz principal no cae en el cuerpo, y con «Reducir movimiento» no hay desenfoque por movimiento ni brisa."; exit 1; }
           done
