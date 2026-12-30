@@ -234,6 +234,7 @@ struct EscaneoVista: View {
     @Environment(\.dismiss) private var cerrar
     @State private var borrar = false
     @State private var tapada = UIScreen.main.isCaptured
+    @State private var solo = false
 
     init(entrada: EscaneoEntrada = .inicio) { self.entrada = entrada }
 
@@ -294,13 +295,16 @@ struct EscaneoVista: View {
         }
     }
 
-    private var preparar: some View {
+    @ViewBuilder private var preparar: some View {
+        if solo { modoSolo } else { preparo }
+    }
+    private var preparo: some View {
         hoja {
             Text(m.parte.nombre).font(Tipo.serif(44))
-            ForEach(m.parte.antes, id: \.self) { t in
+            ForEach(m.parte.antes.dropLast(), id: \.self) { t in
                 HStack(alignment: .firstTextBaseline, spacing: 12) { Circle().fill(Tinta.peach).frame(width: 7, height: 7); Text(t).font(Tipo.sans(16)) }
             }
-            Pildora("Abrir la cámara") { m.empezar() }.padding(.top, 10)
+            caminos
         }
     }
 
@@ -408,6 +412,7 @@ private struct Modelo3D: UIViewRepresentable {
     func updateUIView(_ v: SCNView, context: Context) {}
 }
 
+/// Decisión 247 del Hub (docs/decisiones/247-silueta-de-health.md): en Health el cuerpo se ve solo como silueta, en un solo lugar.
 /// Tu avatar, la portada de Health (Juan, 28-dic-2026: «la persona debería poder verse a ellos mismos», «Siempre como
 /// neblina»; 29-dic-2026: «la página principal de Health… va a ser el 3D»): el cubo llena lo que le den (en la portada, la
 /// pantalla entera). Si ya hay un escaneo guardado, se ve su silueta dentro del cubo (el cuerpo en sombra, sin piel ni
@@ -617,6 +622,7 @@ private struct Avatar3D: UIViewRepresentable {
             let alto = Double(caja.max.y - caja.min.y)
             guard alto.isFinite, alto > 0.001 else { return nil }
             // En Health solo la silueta: el cuerpo en sombra, sin piel ni textura. Se cambia en memoria, nunca en el archivo.
+            // Decisión 247 del Hub (docs/decisiones/247-silueta-de-health.md).
             let sombra = SCNMaterial()
             sombra.lightingModel = .lambert
             sombra.diffuse.contents = UIColor(white: CGFloat(AvatarReglas.silueta), alpha: 1)
@@ -804,4 +810,63 @@ private struct Avatar3D: UIViewRepresentable {
             g is UIPanGestureRecognizer && otro is UIPanGestureRecognizer && otro.view is UIScrollView
         }
     }
+}
+
+// MARK: Lo hago solo (Juan, 29-dic-2026)
+
+/// «Lo hago solo»: el escaneo con la cámara de enfrente, guiado por voz (EscaneoSoloVista, EscaneoSoloReglas). Esta pantalla
+/// sigue siendo la única que conoce la carpeta: le presta a la cámara de enfrente dónde dejar las fotos y, cuando están
+/// todas, las arma con el mismo armado y el mismo guardado de siempre.
+extension EscaneoVista {
+    /// Los dos caminos: solo, con la cámara de enfrente; o con alguien que dé la vuelta con el teléfono (el de siempre).
+    @ViewBuilder var caminos: some View {
+        Fila("Lo hago solo", "Con la cámara de enfrente. Alma te guía con la voz.") { Image(systemName: "chevron.right").foregroundStyle(Tinta.suave) }
+            .boton { solo = true }
+        Fila("Me ayuda alguien", m.parte.antes.last) { Image(systemName: "chevron.right").foregroundStyle(Tinta.suave) }
+            .boton { m.empezar() }
+    }
+
+    var modoSolo: some View {
+        EscaneoSoloVista(parte: m.parte,
+                         carpeta: {
+                             let u = await m.soloEmpieza()
+                             if u == nil { solo = false }
+                             return u
+                         },
+                         alTerminar: { solo = false; m.soloArma() },
+                         alCancelar: { solo = false; m.soloCancela() })
+    }
+}
+
+extension EscaneoModelo {
+    /// Prepara el modo solo: el permiso, el espacio y la carpeta nueva. Devuelve dónde van las fotos; nil = no se pudo, y
+    /// el paso ya dice por qué.
+    func soloEmpieza() async -> URL? {
+        guard !Self.despierta else { paso = .falla("Ya hay un escaneo abierto en otra ventana."); return nil }
+        despierto(true)
+        var permiso = AVCaptureDevice.authorizationStatus(for: .video)
+        if permiso == .notDetermined { permiso = await AVCaptureDevice.requestAccess(for: .video) ? .authorized : .denied }
+        guard mia else { return nil }   // cerró la pantalla mientras iOS preguntaba
+        if let f = EscaneoReglas.freno(conLidar: Self.conLidar, camaraNegada: permiso != .authorized, libre: EscaneoGuardado.libre) { falla(f); return nil }
+        do {
+            let u = try EscaneoGuardado.nueva(parte)
+            fotos = 0; vueltas = 0; avisos = []
+            return u.appendingPathComponent("Fotos", isDirectory: true)
+        } catch {
+            falla("No se pudo preparar el escaneo. Prueba otra vez.")
+            return nil
+        }
+    }
+
+    /// Las fotos del modo solo ya están en su carpeta: se arma igual que siempre (al aceptar, las fotos se borran).
+    func soloArma() {
+#if targetEnvironment(simulator)
+        falla(EscaneoReglas.freno(conLidar: false, camaraNegada: false, libre: nil) ?? "")
+#else
+        arma()
+#endif
+    }
+
+    /// «Cancelar» en el modo solo: se borra lo que quedó a medias y se vuelve a elegir el camino.
+    func soloCancela() { salir(); paso = .preparar }
 }

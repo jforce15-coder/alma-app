@@ -87,9 +87,10 @@ final class SaludCuerpo {
         })
 
         g.enter()
-        let masa = SaludCuerpo.tipo(usaPeso ? .peso : .magra), alto = SaludCuerpo.tipo(.altura)
-        store.preferredUnits(for: [masa, alto]) { u, _ in
-            pon { $0.libras = u[masa] == .pound(); $0.pulgadas = u[alto] == .foot() || u[alto] == .inch() }
+        // Libras o kilos solo importa con el peso prendido: apagado no sale ninguna cifra de masa, y por eso no se pregunta.
+        let masa = SaludCuerpo.tipo(.peso), alto = SaludCuerpo.tipo(.altura)
+        store.preferredUnits(for: usaPeso ? [masa, alto] : [alto]) { u, _ in
+            pon { $0.libras = usaPeso && u[masa] == .pound(); $0.pulgadas = u[alto] == .foot() || u[alto] == .inch() }
             g.leave()
         }
 

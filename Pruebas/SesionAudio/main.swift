@@ -66,6 +66,11 @@ revisa(R.texto(.calle, antes: true, pone: bajando, guardia: .igual, musica: true
        "el Modo calle pasa de escuchar a bajar la música: nada que anotar (sigue mezclando)")
 revisa(R.texto(.escucha, antes: nil, pone: escucha, guardia: .igual, musica: true) == nil, "al arrancar (sin audio antes): nada")
 revisa(R.Quien.allCases.allSatisfy { !$0.texto.isEmpty }, "cada uno tiene su nombre para el registro")
+// El registro puede llegar al Hub: que alguien entrena o cuida su salud no se dice ahí.
+let delSalud = ["health", "salud", "coach", "entren", "ejercicio", "flexib", "cuerpo", "gimnas"]
+let lineasCoach = [R.Quien.coach.texto] + [nil, true, false].flatMap { antes in [Set<OpcionAudio>(), [.mezclar], [.bajarOtras]].flatMap { o in
+    [R.Guardia.igual, .bajar, .pausarSpotify].flatMap { g in [true, false].compactMap { R.texto(.coach, antes: antes, pone: o, guardia: g, musica: $0) } } } }
+revisa(lineasCoach.count > 1 && lineasCoach.allSatisfy { l in !delSalud.contains { l.lowercased().contains($0) } }, "el coach se anota con un nombre neutro: ninguna línea del registro dice nada de salud")
 
 // MARK: - El sonido del Moment (Moments v3, T3): encima de la música, nunca la corta
 
