@@ -666,19 +666,36 @@ private struct EscaneoVigia: ViewModifier {
     }
 }
 
-/// El modelo guardado, para girarlo y acercarlo con los dedos.
+/// El modelo guardado, para girarlo y acercarlo con los dedos. Aquí sí va con su piel, y con la imagen de cine
+/// (ImagenCineReglas, lugar `.body`): escenario claro, luz de ventana con su plantilla, sombra y HDR. La escena no sale de
+/// esta vista: el montaje solo le suma luces, piso y pared.
 private struct Modelo3D: UIViewRepresentable {
     let archivo: URL
+    final class Caja { var cine: ImagenCineMontaje? }
+    func makeCoordinator() -> Caja { Caja() }
     func makeUIView(context: Context) -> SCNView {
         let v = SCNView()
-        v.scene = try? SCNScene(url: archivo)
+        let e = try? SCNScene(url: archivo)
+        v.scene = e
         v.backgroundColor = .clear
         v.allowsCameraControl = true
-        v.autoenablesDefaultLighting = true
         v.antialiasingMode = .multisampling4X
+        if let e {
+            let cine = ImagenCineMontaje(e, lugar: .body, quieto: UIAccessibility.isReduceMotionEnabled)
+            cine.viste(v)
+            context.coordinator.cine = cine
+            v.preferredFramesPerSecond = 30
+        } else {
+            v.autoenablesDefaultLighting = true
+        }
         return v
     }
-    func updateUIView(_ v: SCNView, context: Context) {}
+    func updateUIView(_ v: SCNView, context: Context) { context.coordinator.cine?.pon(quieto: UIAccessibility.isReduceMotionEnabled) }
+    static func dismantleUIView(_ v: SCNView, coordinator: Caja) {
+        coordinator.cine?.suelta()
+        coordinator.cine = nil
+        v.scene = nil
+    }
 }
 
 /// Decisión 247 del Hub (docs/decisiones/247-silueta-de-health.md): en Health el cuerpo se ve solo como silueta, en un solo lugar.
@@ -870,6 +887,8 @@ private struct Avatar3D: UIViewRepresentable {
         private let parte: EscaneoParte, entero: Bool
         private weak var vista: SCNView?
         private var giro: SCNNode?, aire: SCNNode?, ojo: SCNNode?
+        /// La imagen de cine de esta escena (ImagenCineReglas). En Health no toca el cuerpo: Decisión 247 del Hub.
+        private var cine: ImagenCineMontaje?
         private var angulo = 0.0, alArrastrar = 0.0, alPellizcar = 0.0, distancia: Double
         private var suelto: (angulo: Double, velocidad: Double, cuando: Double)?
         private var quieto = false, activo = true, vivo = true, ultimoToque = 0.0
@@ -993,6 +1012,10 @@ private struct Avatar3D: UIViewRepresentable {
                 return
             }
             giro = a.giro; aire = a.aire; ojo = a.ojo; angulo = a.angulo
+            // La portada (acercada, a pantalla completa) lleva su escenario; los cubos chicos van sobre la página.
+            let montaje = ImagenCineMontaje(a.escena, lugar: entero ? .healthChico : .health, ojo: a.ojo, medida: ImagenCineMedida(), quieto: quieto)
+            montaje.viste(v)
+            cine = montaje
             encuadra()
             v.scene = a.escena
             v.pointOfView = a.ojo
@@ -1008,7 +1031,7 @@ private struct Avatar3D: UIViewRepresentable {
                 distancia = entero && !movida ? AvatarReglas.lejos(parte, forma: f) : AvatarReglas.distancia(parte, desde: distancia, movida: movida, forma: f)
                 encuadra()
             }
-            if q != quieto { quieto = q; respira() }
+            if q != quieto { quieto = q; respira(); cine?.pon(quieto: q) }
             corre()
         }
 
@@ -1017,6 +1040,8 @@ private struct Avatar3D: UIViewRepresentable {
             vivo = false
             giro?.removeAllActions()
             aire?.removeAllActions()
+            cine?.suelta()
+            cine = nil
             if let v = vista {
                 v.gestureRecognizers?.forEach { v.removeGestureRecognizer($0) }
                 v.isPlaying = false
@@ -1036,6 +1061,7 @@ private struct Avatar3D: UIViewRepresentable {
         private func encuadra() {
             let y = Float(AvatarReglas.altura(parte, distancia: distancia, forma: forma)), z = Float(distancia)
             ojo?.position = SCNVector3(Float(0), y, z)
+            cine?.neblina(camara: distancia)
         }
 
         private func respira() {

@@ -64,7 +64,7 @@ cine.suelta()
 for n in ImagenCineNivel.allCases {
     let x = deHealth(), m = ImagenCineMontaje(x.escena, lugar: .health, ojo: x.ojo, medida: ImagenCineMedida(), quieto: false, nivel: n), r = m.receta, l = foco(x.escena)?.light
     vale(r == ImagenCineReglas.receta(.health, n, quieto: false), "\(n): lleva la receta de su nivel")
-    vale(l?.castsShadow == r.sombra && (l?.gobo?.contents != nil) == (r.plantilla != nil) && Double(x.ojo.camera?.bloomIntensity ?? -1) == r.brillo, "\(n): sombra, plantilla y brillo como dice la receta")
+    vale(l?.castsShadow == r.sombra && (l?.gobo?.contents != nil) == (r.plantilla != nil) && abs(Double(x.ojo.camera?.bloomIntensity ?? -1) - r.brillo) < 1e-5, "\(n): sombra, plantilla y brillo como dice la receta")
     vale(x.ojo.camera?.wantsHDR == true && x.escena.lightingEnvironment.contents != nil, "\(n): HDR y cielo")
 }
 

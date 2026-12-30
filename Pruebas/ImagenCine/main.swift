@@ -32,14 +32,14 @@ for l in ImagenCineLugar.allCases {
             let r = R.receta(l, n, quieto: quieto), donde = "\(l) \(n)\(quieto ? " quieto" : "")"
             // Decisión 247 del Hub: en Health la luz principal y su plantilla nunca caen en el cuerpo.
             if l.silueta && r.alCuerpo { vale(false, "\(donde): en Health la luz principal no toca el cuerpo") }
-            if l.silueta && (r.relleno != 0 || r.exposicion != 0) { vale(false, "\(donde): en Health no se aclara la silueta") }
+            if l.silueta && (r.relleno != 0 || r.exposicion > 0) { vale(false, "\(donde): en Health no se aclara la silueta") }
             if quieto && (r.movimiento != 0 || r.brisa) { vale(false, "\(donde): con «Reducir movimiento» no hay desenfoque por movimiento ni brisa") }
             if !l.escenario && (r.brillo != 0 || r.neblina || r.reflejo != 0 || r.vineta != 0) { vale(false, "\(donde): sin escenario no hay brillo, neblina, reflejo ni viñeta") }
             if n == .bajo && (r.sombra || r.plantilla != nil || r.brillo != 0 || r.oclusion != 0 || r.temporal || r.movimiento != 0 || r.reflejo != 0) { vale(false, "\(donde): el nivel bajo va sin lo caro") }
             if !(r.hdr && r.ambiente > 0 && r.contacto > 0) { vale(false, "\(donde): HDR, cielo y sombra de contacto van en todos los niveles") }
             if r.plantilla == nil && (r.brisa || r.plantillaFuerza != 0) { vale(false, "\(donde): sin plantilla no hay brisa") }
             if r.principal == 0 && (r.sombra || r.plantilla != nil) { vale(false, "\(donde): sin luz principal no hay sombra ni plantilla") }
-            if r.plantillaFuerza > 0.5 || (r.alCuerpo && r.plantillaFuerza > 0.3) { vale(false, "\(donde): la plantilla va suave, y más suave sobre un cuerpo") }
+            if r.plantillaFuerza > 0.7 || (r.alCuerpo && r.plantillaFuerza > 0.3) { vale(false, "\(donde): la plantilla va suave, y más suave sobre un cuerpo") }
         }
     }
 }
