@@ -3397,10 +3397,11 @@ jobs:
           # El repo es público. De la coach solo van aquí la figura de Alma y sus tres ropas (Juan dio el sí a subirlas, 29-dic-2026):
           # la figura trae pintada la ropa templada, y la de calor y la de frío van sueltas a su lado. Son los archivos finales, tal
           # cual: si cambias uno, cambia aquí su huella (git ls-files -s -- Alma/Recursos/Coach), y así el cambio se ve en el PR.
-          # Cualquier otra foto, video o figura de la coach sigue sin entrar, esté en la carpeta que esté (se mira lo que está subido).
-          FIG="$(git ls-files -s -- Alma/Recursos/Coach | awk '{print $4 "=" $2}' | tr '\n' ' ')"
+          # Cualquier otra foto, video, figura o paquete de la coach sigue sin entrar, esté en la carpeta que esté y aunque sea una copia
+          # (.jpg.bak, .png~); los nombres se leen tal cual, con ñ y acentos (core.quotePath=false). Se mira lo que está subido.
+          FIG="$(git -c core.quotePath=false ls-files -s -- Alma/Recursos/Coach | awk '{print $4 "=" $2}' | tr '\n' ' ')"
           [ "$FIG" = "Alma/Recursos/Coach/coach-alma.usdz=2f049def4b2a4e877643ee9ba8d153042186c2ca Alma/Recursos/Coach/coach-ropa-calor.jpg=4bdbf4ba0ed6b737063c21d052022205845323c5 Alma/Recursos/Coach/coach-ropa-frio.jpg=6b4317877e7e97804c9cf45ba34268008d4938f4 " ] || { echo "::error file=Alma/Recursos/Coach/coach-alma.usdz::En Alma/Recursos/Coach van solo la figura de Alma y sus ropas de calor y de frío, tal como se aprobaron ($FIG). Si Juan aprobó una figura nueva, cambia la huella en «Probar el coach»; lo demás (material de trabajo, fotos, videos) no va en el repo."; exit 1; }
-          if git ls-files | grep -iE '(^|/)coach[^/]*(/.*)?\.(png|jpe?g|webp|hei[cf]|avif|gif|tiff?|bmp|mp4|mov|m4v|usd[acz]?|glb|gltf|fbx|obj|blend|npz|npy)$' | grep -vE '^Alma/Recursos/Coach/(coach-alma\.usdz|coach-ropa-(calor|frio)\.jpg)$' | grep .; then echo "::error::El repo es público: de la coach solo van la figura de Alma y sus ropas (Alma/Recursos/Coach). Otras fotos, videos o figuras no van aquí."; exit 1; fi
+          if git -c core.quotePath=false ls-files | grep -iE '(^|/)coach[^/]*(/.*)?\.(png|jpe?g|webp|hei[cf]|avif|gif|tiff?|bmp|svg|psd|ai|tga|exr|hdr|dng|raw|mp4|mov|m4v|webm|mkv|avi|usd[acz]?|glb|gltf|fbx|obj|dae|scn|ply|stl|abc|blend|reality|npz|npy|zip|7z|rar|tar|tgz|gz)([^/[:alnum:]][^/]*)?$' | grep -vE '^Alma/Recursos/Coach/(coach-alma\.usdz|coach-ropa-(calor|frio)\.jpg)$' | grep .; then echo "::error::El repo es público: de la coach solo van la figura de Alma y sus ropas (Alma/Recursos/Coach). Otras fotos, videos o figuras no van aquí."; exit 1; fi
           for f in Alma/Recursos/Coach/*; do
             [ "$(($(wc -c < "$f")))" -le 3000000 ] || { echo "::error file=$f::Cada archivo de la figura pesa menos de 3 MB: la app la lleva dentro."; exit 1; }
           done
