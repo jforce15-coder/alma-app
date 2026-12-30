@@ -422,6 +422,7 @@ struct EscaneoVista: View {
     @State private var estandar = EscaneoGuardado.estandar
     @State private var tapada = UIScreen.main.isCaptured
     @Environment(\.accessibilityReduceMotion) private var quieto
+    @State private var solo = false
 
     private static let tipos: [UTType] = [.usdz, UTType(filenameExtension: "obj") ?? .threeDContent]
     private func vuelve() { m.salir(); Portal.shared.pasar(tono: .claro) { cerrar() } }
@@ -486,7 +487,7 @@ struct EscaneoVista: View {
             Text(EscaneoModelo.conLidar ? "Escanéate, o trae un 3D hecho en otra app. Lo ves antes de cambiar nada, y se queda solo en este aparato."
                  : "Trae un 3D hecho en otra app. Lo ves antes de cambiar nada, y se queda solo en este aparato. Para escanearte aquí hace falta un iPhone o iPad con LiDAR.").font(Tipo.sans(16))
             ForEach(EscaneoParte.allCases.filter { EscaneoModelo.conLidar || EscaneoGuardado.modelo($0) != nil }) { p in
-                Fila(p == .cara ? "Escanear mi cara" : "Escanear mi cuerpo", EscaneoGuardado.modelo(p) == nil ? p == .cara ? "Se guarda aparte: en la portada va el cuerpo" : "Una vuelta a tu alrededor, con ayuda de alguien" : "Hay uno guardado. Toca para verlo") { flecha }
+                Fila(p == .cara ? "Escanear mi cara" : "Escanear mi cuerpo", EscaneoGuardado.modelo(p) == nil ? p == .cara ? "Se guarda aparte: en la portada va el cuerpo" : "Una vuelta entera, por tu cuenta o con ayuda" : "Hay uno guardado. Toca para verlo") { flecha }
                     .boton { m.elegir(p) }
             }
             Fila("Traer un archivo", "USDZ u OBJ, por ejemplo de Polycam") { flecha }.boton { traer = true }
@@ -563,13 +564,16 @@ struct EscaneoVista: View {
         .onAppear { abierta = false; fallo = nil }
     }
 
-    private var preparar: some View {
+    @ViewBuilder private var preparar: some View {
+        if solo { modoSolo } else { preparo }
+    }
+    private var preparo: some View {
         hoja {
             Text(m.parte.nombre).font(Tipo.serif(44))
-            ForEach(m.parte.antes, id: \.self) { t in
+            ForEach(m.parte.antes.dropLast(), id: \.self) { t in
                 HStack(alignment: .firstTextBaseline, spacing: 12) { Circle().fill(Tinta.peach).frame(width: 7, height: 7); Text(t).font(Tipo.sans(16)) }
             }
-            Pildora("Abrir la cámara") { m.empezar() }.padding(.top, 10)
+            caminos
         }
     }
 
@@ -1127,4 +1131,64 @@ private struct Avatar3D: UIViewRepresentable {
             g is UIPanGestureRecognizer && otro is UIPanGestureRecognizer && otro.view is UIScrollView
         }
     }
+}
+
+// MARK: Lo hago solo (Juan, 29-dic-2026)
+
+/// «Lo hago solo»: el escaneo con la cámara de enfrente, guiado por voz (EscaneoSoloVista, EscaneoSoloReglas). Esta pantalla
+/// sigue siendo la única que conoce la carpeta: le presta a la cámara de enfrente dónde dejar las fotos y, cuando están
+/// todas, las arma con el mismo armado y el mismo guardado de siempre.
+extension EscaneoVista {
+    /// Los dos caminos: solo, con la cámara de enfrente; o con alguien que dé la vuelta con el teléfono (el de siempre).
+    @ViewBuilder var caminos: some View {
+        Fila("Lo hago solo", "Con la cámara de enfrente. Alma te guía con la voz.") { Image(systemName: "chevron.right").foregroundStyle(Tinta.suave) }
+            .boton { solo = true }
+        Fila("Me ayuda alguien", m.parte.antes.last) { Image(systemName: "chevron.right").foregroundStyle(Tinta.suave) }
+            .boton { m.empezar() }
+    }
+
+    var modoSolo: some View {
+        EscaneoSoloVista(parte: m.parte,
+                         carpeta: {
+                             let u = await m.soloEmpieza()
+                             if u == nil { solo = false }
+                             return u
+                         },
+                         alTerminar: { solo = false; m.soloArma() },
+                         alCancelar: { solo = false; m.soloCancela() })
+    }
+}
+
+extension EscaneoModelo {
+    /// Prepara el modo solo: el permiso, el espacio y la carpeta nueva. Devuelve dónde van las fotos; nil = no se pudo, y
+    /// el paso ya dice por qué.
+    func soloEmpieza() async -> URL? {
+        otraVez = .preparar
+        guard !Self.despierta, !Self.porRevisar else { paso = .falla("Ya hay un escaneo abierto en otra ventana."); return nil }
+        despierto(true)
+        var permiso = AVCaptureDevice.authorizationStatus(for: .video)
+        if permiso == .notDetermined { permiso = await AVCaptureDevice.requestAccess(for: .video) ? .authorized : .denied }
+        guard mia else { return nil }   // cerró la pantalla mientras iOS preguntaba
+        if let f = EscaneoReglas.freno(conLidar: Self.conLidar, camaraNegada: permiso != .authorized, libre: EscaneoGuardado.libre) { falla(f); return nil }
+        do {
+            let u = try EscaneoGuardado.nueva(parte)
+            fotos = 0; vueltas = 0; avisos = []
+            return u.appendingPathComponent("Fotos", isDirectory: true)
+        } catch {
+            falla("No se pudo preparar el escaneo. Prueba otra vez.")
+            return nil
+        }
+    }
+
+    /// Las fotos del modo solo ya están en su carpeta: se arma igual que siempre (al aceptar, las fotos se borran).
+    func soloArma() {
+#if targetEnvironment(simulator)
+        falla(EscaneoReglas.freno(conLidar: false, camaraNegada: false, libre: nil) ?? "")
+#else
+        arma()
+#endif
+    }
+
+    /// «Cancelar» en el modo solo: se borra lo que quedó a medias y se vuelve a elegir el camino.
+    func soloCancela() { salir(); paso = .preparar }
 }
