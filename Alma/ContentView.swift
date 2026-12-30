@@ -202,6 +202,7 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirGuiaCamino)) { _ in abrirGuiaCamino() }
             .background { Color.clear.sheet(isPresented: $tarjetasClub) { TarjetasClubVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirTarjetasClub)) { _ in llamadaOculta = true; tarjetasClub = true }
+            .modifier(TarjetaTelefonoHoja { llamadaOculta = true })   // Ajustes → Tarjeta de Alma → «Tu tarjeta» (Hub Decisión 071)
             .background { Color.clear.sheet(isPresented: $vocesLocales) { VocesLocalesVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirVocesLocales)) { _ in vocesLocales = true }
             .background { Color.clear.fullScreenCover(isPresented: $creator) { CreatorVista() } }
@@ -400,7 +401,7 @@ struct ContentView: View {
         // El ejemplo del banner va siempre a la Pregunta, también si Los 4 trabajan: se tocó para ver ese ejemplo escrito.
         if toque, let e = n.userInfo?["ejemplo"] as? String { nav.nuevaPestana(); pregunta.abrir(ejemplo: e); return }
         // Le toca entrar en una página: el toque la abre grande, sin pasar por las pestañas (EntrarReglas).
-        if toque, let a = TeToca.shared.aviso, a.que.abreGrande, let rol = SesionesReglas.Rol(rawValue: a.rol) { TeToca.shared.abrir(rol); return }
+        if toque, let a = TeToca.shared.aviso, a.abreGrande, let rol = SesionesReglas.Rol(rawValue: a.rol) { TeToca.shared.abrir(rol); return }
         if toque && Los4ToqueReglas.destino(SesionesAgentes.shared.vista, teToca: TeToca.shared.aviso != nil) == .pregunta {
             nav.nuevaPestana(); pregunta.abrir()
         } else { sesiones = true }

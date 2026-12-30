@@ -157,6 +157,47 @@ enum SesionesReglas {
         return suma % 10 == 0
     }
 
+    /// Tapa en un texto todo número de tarjeta: 13 a 19 cifras, seguidas o en grupos separados por espacios o guiones, que pasan
+    /// Luhn. También si van pegadas a otras cifras («4242 4242 4242 4242 07 29»). Los grupos son de 3 cifras o más: así los días
+    /// de un calendario (10 11 12…) no se toman por una tarjeta.
+    static func tapar(_ s: String) -> String {
+        guard let re = try? NSRegularExpression(pattern: #"[0-9]+(?:[\s\-]{1,3}[0-9]+)*"#), let grupo = try? NSRegularExpression(pattern: "[0-9]+") else { return s }
+        var o = s
+        for m in re.matches(in: s, range: NSRange(s.startIndex..., in: s)).reversed() {
+            guard m.range.length >= 13, let r = Range(m.range, in: s) else { continue }
+            let tramo = String(s[r])
+            let g = grupo.matches(in: tramo, range: NSRange(tramo.startIndex..., in: tramo)).compactMap { Range($0.range, in: tramo) }
+            var hecho = "", desde = tramo.startIndex, i = 0
+            while i < g.count {
+                var n = "", fin: Int?
+                for j in i..<g.count {
+                    let largo = tramo.distance(from: g[j].lowerBound, to: g[j].upperBound)
+                    if j > i || largo < 13 { guard (3...12).contains(largo) else { break } }
+                    n += String(tramo[g[j]])
+                    if n.count > 19 { break }
+                    if n.count >= 13, pareceTarjeta(n) { fin = j }
+                }
+                guard let f = fin else { i += 1; continue }
+                hecho += String(tramo[desde..<g[i].lowerBound]) + "[tarjeta]"
+                desde = g[f].upperBound
+                i = f + 1
+            }
+            o.replaceSubrange(Range(m.range, in: o)!, with: hecho + String(tramo[desde...]))
+        }
+        return o
+    }
+    /// Lo mismo en todo lo que sale. De una dirección se tapa lo que va después de «?» o «#»: en la ruta, un número largo es
+    /// el de un anuncio o un pedido, y sin él el enlace no abre.
+    static func taparTodo(_ v: Any, llave: String = "") -> Any {
+        if let s = v as? String {
+            guard llave == "url", let c = s.firstIndex(where: { $0 == "?" || $0 == "#" }) else { return llave == "url" ? s : tapar(s) }
+            return String(s[..<c]) + tapar(String(s[c...]))
+        }
+        if let l = v as? [Any] { return l.map { taparTodo($0) } }
+        if let d = v as? [String: Any] { return d.reduce(into: [String: Any]()) { $0[$1.key] = taparTodo($1.value, llave: $1.key) } }
+        return v
+    }
+
     // MARK: - El toque tapado, otra vez (Mejora de navegación, 28-dic-2026)
 
     /// 16 de 17 errores del día fueron un toque tapado en App Store Connect (su menú todavía se acomodaba). Un toque tapado se
@@ -200,9 +241,10 @@ enum SesionesReglas {
     /// Nunca valores de campos, cookies ni contraseñas, aunque vinieran en la respuesta.
     static func salida(_ r: [String: Any], pausa: String?, sitio: String) -> [String: Any] {
         if let m = pausa ?? (r["te_toca"] != nil ? (r["motivo"] as? String ?? "clave") : nil) {
-            var t = ["motivo": ["clave", "codigo", "tarjeta", "captcha", "pago", "acceso", "llave", "boton"].contains(m) ? m : "clave", "sitio": sitio]
-            if m == "boton", let q = r["que"] as? String, !q.isEmpty { t["que"] = String(q.prefix(120)) }   // un botón que toca Juan: cuál es
-            return ["te_toca": t]
+            var q: [String: Any] = ["motivo": ["clave", "codigo", "tarjeta", "captcha", "pago", "acceso", "llave", "boton"].contains(m) ? m : "clave", "sitio": sitio]
+            if m == "boton", let b = r["que"] as? String, !b.isEmpty { q["que"] = tapar(String(b.prefix(120))) }   // un botón que toca Juan: cuál es
+            if (r["a_medias"] as? Bool) == true { q["medias"] = true }   // la tarjeta del teléfono quedó a medias (TarjetaReglas.trasLlenar)
+            return ["te_toca": q]
         }
         var o: [String: Any] = [:]
         let permitidas: Set<String> = ["ok", "titulo", "url", "texto", "elementos", "cambio", "error", "necesita_permiso", "que", "fila", "archivo", "archivos", "enlaces"]
@@ -219,6 +261,7 @@ enum SesionesReglas {
         }
         // La página comprueba en el aparato si quedó bien escrito; aquí sale el sí o el no, nunca el valor.
         if (r["confirmado"] as? Bool) == false { o["que"] = (o["que"] as? String ?? "") + " (ojo: el campo no quedó igual a lo que escribí; revísalo)" }
+        o = o.reduce(into: [:]) { $0[$1.key] = taparTodo($1.value, llave: $1.key) }
         if let t = o["texto"] as? String, t.count > 1800 { o["texto"] = String(t.prefix(1800)) }
         if let e = o["elementos"] as? [Any], e.count > 60 { o["elementos"] = Array(e.prefix(60)) }
         if let e = o["enlaces"] as? [Any], e.count > 60 { o["enlaces"] = Array(e.prefix(60)) }
@@ -311,7 +354,7 @@ enum SesionesReglas {
         case "descargar": return 190
         case "adjuntar": return 75
         case "bandeja": return 5
-        case "tarjeta": return 30
+        case "tarjeta": return 80   // caben la hoja «Llenar» (TarjetaTelefonoReglas.topeHoja), Face ID (topeFaceID) y tres respuestas de la página
         default: return 45
         }
     }
@@ -364,6 +407,12 @@ enum SesionesReglas {
     /// sistema encima), «al_fondo» en el último latido al irse. Con «al_fondo» más de 20 s el Hub no le da partes nuevas y
     /// pasa su «abrir» al otro aparato; 30 s sin otro latido, la da por no disponible hasta que vuelva.
     static func estado(_ v: Vida) -> String { v == .fondo ? "al_fondo" : "activa" }
+    /// Lo que dice cada latido, completo. De la tarjeta de este aparato, solo que hay una que sirve: nunca cuál (Hub Decisión 071).
+    static func latido(aparato: String, version: String, seguro: Bool, bandeja: Int, vida: Vida, tarjeta: Bool) -> [String: Any] {
+        var b: [String: Any] = ["op": "latido", "aparato": aparato, "version": version, "seguro": seguro, "bandeja": bandeja, "estado": estado(vida)]
+        if tarjeta { b["tarjeta_local"] = true }
+        return b
+    }
     /// ¿Se corre el paso que llegó? Solo con la app al frente (Mejora de navegación, 15-dic-2026: «abrir airbnb.com» fallaba
     /// con «la app salió de la pantalla»). Si no, la app no lo intenta: lo devuelve con no_disponible y el Hub lo reencola
     /// (al otro aparato si es un «abrir»; si no, espera a que esta app vuelva), sin contarlo como error.
