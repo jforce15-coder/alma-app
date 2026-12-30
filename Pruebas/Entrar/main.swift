@@ -128,6 +128,7 @@ do {
     revisa(E.faltaPrestada("abrir", t0, ahora: t0) == 4 && E.faltaPrestada("leer", t0, ahora: a(3)) == 1, "recién prestada, el paso espera lo que falta de los 4 s")
     revisa(E.faltaPrestada("abrir", t0, ahora: a(4)) == nil && E.faltaPrestada("abrir", nil, ahora: t0) == nil, "cumplidos los 4 s, o en su propia pestaña, no espera")
     revisa(E.faltaPrestada("bandeja", t0, ahora: t0) == nil, "la bandeja no espera")
+    revisa(E.faltaPrestada("tarjeta", t0, ahora: t0) == nil, "la tarjeta tampoco: nunca va en la prestada")
     revisa(E.faltaPrestada("abrir", t0, ahora: a(-60)) == 4, "si cambia la hora del teléfono, nunca espera más de 4 s")
     revisa(E.siguePrestada(true, prestamo: "p1", pedido: "p1"), "tras la espera, el paso del mismo pedido corre")
     revisa(!E.siguePrestada(false, prestamo: "p1", pedido: "p1") && !E.siguePrestada(true, prestamo: nil, pedido: "p1"), "si el préstamo terminó mientras esperaba, no corre")

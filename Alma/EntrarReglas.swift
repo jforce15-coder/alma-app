@@ -61,9 +61,10 @@ enum EntrarReglas {
     static let topePrestada: TimeInterval = 60
     /// Lo que se espera tras cargar una página, o al recibir la prestada, para saber si un marco pide entrar (repite cada 3 s).
     static let trasCargar: TimeInterval = 4
-    /// Recién prestada: lo que falta para que un paso pueda correr; nil si ya puede. La bandeja no toca la página y no espera.
+    /// Recién prestada: lo que falta para que un paso pueda correr; nil si ya puede. La bandeja no toca la página y no espera;
+    /// la tarjeta nunca va en la prestada (PrestamoReglas.pasos), así que tampoco.
     static func faltaPrestada(_ accion: String, _ desde: Date?, ahora: Date) -> TimeInterval? {
-        guard accion != "bandeja", let desde else { return nil }
+        guard !["bandeja", "tarjeta"].contains(accion), let desde else { return nil }
         let falta = trasCargar - ahora.timeIntervalSince(desde)
         return falta > 0 ? min(falta, trasCargar) : nil
     }

@@ -63,7 +63,9 @@ final class TeToca: ObservableObject {
                                        pide: TeToca.pide(d["pide"] as? [String: Any]),
                                        esperaSafari: (d["espera_safari"] as? Bool) == true,
                                        compra: TeTocaReglas.compra(d["compra"] as? [String: Any]).linea,
-                                       conTarjeta: TeTocaReglas.compra(d["compra"] as? [String: Any]).tarjeta)
+                                       conTarjeta: TeTocaReglas.compra(d["compra"] as? [String: Any]).tarjeta,
+                                       puesta: ((d["pausa"] as? [String: Any])?["puesta"] as? Bool) == true,
+                                       medias: ((d["pausa"] as? [String: Any])?["medias"] as? Bool) == true)
         }
     }
 
@@ -421,7 +423,7 @@ struct CapaTeToca: View {
                         .font(Tema.letra(TemaReglas.nota)).foregroundStyle(tinta.suave).lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                if a?.que.conListo ?? true {
+                if a?.conListo ?? true {
                     Button { t.listoSigue() } label: { Text("Listo, sigue").font(.system(size: 15, weight: .semibold)).fixedSize() }
                         .buttonStyle(.borderedProminent).tint(Tema.color(TemaReglas.rellenoConLetra(TemaReglas.coral))).buttonBorderShape(.capsule)
                         .frame(minHeight: 44)
@@ -458,7 +460,7 @@ struct CompraBotones: View {
                 Text("Sí, con la Tarjeta de Alma").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.white).padding(.horizontal, 8)
             }
             .buttonStyle(.borderedProminent).tint(.almaTinta)
-            .accessibilityLabel("Sí, pagar con la Tarjeta de Alma")
+            .accessibilityLabel("Sí, con la Tarjeta de Alma")
             Button(action: no) {
                 Text("No").font(.system(size: 16, weight: .medium)).foregroundStyle(Color.almaTinta).padding(.horizontal, 8)
             }
