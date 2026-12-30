@@ -20,7 +20,8 @@ const crudo = (archivo, nombre) => {
   const a = s.indexOf('\n', i) + 1, b = s.indexOf('\n"""#', a);
   return s.slice(a, b);
 };
-const PRIVADA = LLAVES + crudo('Navegador.swift', 'static let jsDetector'), MANOS = DELICADO + crudo('ManosAlma.swift', 'static let script');
+const CAMPOS = /static let js = "(.*?var N = )/.exec(readFileSync(path.join(raiz, 'Alma/TarjetaCampos.swift'), 'utf8'))[1] + crudo('TarjetaCampos.swift', 'static let lista') + ';\n' + crudo('TarjetaCampos.swift', 'static let jsCampo') + '\n';
+const PRIVADA = LLAVES + crudo('Navegador.swift', 'static let jsDetector') + '\n' + CAMPOS, MANOS = DELICADO + crudo('ManosAlma.swift', 'static let script');
 const capturas = process.argv[2];
 if (capturas) mkdirSync(capturas, { recursive: true });
 
