@@ -8,8 +8,8 @@ fondo liso, y no se parece a lo que Juan pide para todo lo de Alma: que se vea c
 
 Juan (30-dic-2026): subir todo el dibujo a nivel de cine en tiempo real: luz de ambiente por imagen, materiales físicos con relieve
 y rugosidad, sombras de contacto, profundidad con neblina, reflejos, HDR con curva de cine, brillo suave, suavizado en el tiempo,
-desenfoque por movimiento, «y aplicarlo igual en todo». Después mandó un video de referencia: plantillas delante de la luz (una
-ventana de cuadros, una persiana, hojas) para que las sombras sean interesantes.
+desenfoque por movimiento, «y aplicarlo igual en todo». Y con plantillas delante de la luz (una ventana de cuadros,
+una persiana, hojas) para que las sombras tengan dibujo.
 
 ## Solución
 Una sola **receta de imagen**, con lo que ya trae SceneKit y nada de terceros: cada imagen (el cielo que alumbra, la plantilla de

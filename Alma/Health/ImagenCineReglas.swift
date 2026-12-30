@@ -1,7 +1,7 @@
 import Foundation
 
 /// La imagen de cine del 3D de Body y de Health (Juan, 30-dic-2026: «Todo debe verse cinemático», con el pedido de subir la imagen
-/// a nivel de cine en tiempo real; y el mismo día: «Utiliza gobos en tus renders para crear sombras interesantes»). Una sola
+/// a nivel de cine en tiempo real, y con plantillas delante de la luz para que las sombras tengan dibujo). Una sola
 /// receta para las escenas de cuerpo: luz de ambiente por imagen, materiales físicos, sombra de contacto y oclusión, neblina con
 /// profundidad, reflejos del cielo, HDR con exposición fija, brillo suave, suavizado, desenfoque por movimiento y la luz principal con su
 /// plantilla. Aquí van las cuentas, sin pantalla (Pruebas/ImagenCine): qué nivel le toca al aparato, qué lleva cada nivel en cada

@@ -3384,8 +3384,8 @@ jobs:
           xcrun swiftc Alma/Health/FiguraReglas.swift Pruebas/Figura/main.swift -o /tmp/figura && /tmp/figura
           xcrun swiftc Alma/Health/FiguraReglas.swift Alma/Health/FiguraEscena.swift Pruebas/FiguraEscena/main.swift -o /tmp/figura-escena && /tmp/figura-escena
 
-      # La imagen de cine del 3D de Body y de Health (Juan, 30-dic-2026: «Todo debe verse cinemático» y «Utiliza gobos en tus
-      # renders para crear sombras interesantes»; specs/2026-12-30-cuerpo-imagen-cine): una sola receta para las escenas de cuerpo
+      # La imagen de cine del 3D de Body y de Health (Juan, 30-dic-2026: «Todo debe verse cinemático», y plantillas delante
+      # de la luz para que las sombras tengan dibujo; specs/2026-12-30-cuerpo-imagen-cine): una sola receta para las escenas de cuerpo
       # (cielo que alumbra, materiales físicos, sombra de contacto y oclusión, neblina, reflejos, HDR con exposición fija, brillo,
       # suavizado, desenfoque por movimiento y la luz principal con su plantilla), por niveles según el aparato. Las cuentas:
       # ImagenCineReglas; quien las pone en la escena: ImagenCineMontaje.
@@ -3398,7 +3398,7 @@ jobs:
           [ "$(grep -E '^import ' "$R" | tr '\n' ' ')" = "import Foundation " ] && [ "$(grep -E '^import ' "$E" | tr '\n' ' ')" = "import SceneKit " ] \
             || { echo "::error file=$E::ImagenCineReglas solo importa Foundation e ImagenCineEscena solo SceneKit: son cuentas y luces, sin archivos ni red."; exit 1; }
           # Por sus manos pasa la escena con el cuerpo de la persona: no usa la red ni archivos, no deja registros y no saca imágenes de ella.
-          if printf '%s\n%s\n' "$LR" "$LE" | grep -nE 'URLSession|URLRequest|https?:|WK[A-Z]|Puente|NWConnection|Pasteboard|UIActivity|ShareLink|PHPhoto|PHAsset|SavedPhotos|[^.[:alnum:]]print\(|debugPrint|dump\(|NSLog|os_log|Logger|fileExporter|Transferable|UIDocument|FileManager|FileHandle|temporaryDirectory|cachesDirectory|documentDirectory|Data\(contentsOf|contentsOfFile|Bundle\.|UserDefaults|snapshot\(|write\(to|drawHierarchy|ImageRenderer|UIGraphics|CIContext|MDLAsset|SCNSceneSource|SCNRenderer|QLPreview|ARQuickLook' | grep .; then
+          if printf '%s\n%s\n' "$LR" "$LE" | grep -nE 'URLSession|URLRequest|https?:|WK[A-Z]|Puente|NWConnection|Pasteboard|UIActivity|ShareLink|PHPhoto|PHAsset|SavedPhotos|[^.[:alnum:]]print\(|debugPrint|dump\(|NSLog|os_log|Logger|fileExporter|Transferable|UIDocument|FileManager|FileHandle|temporaryDirectory|cachesDirectory|documentDirectory|Data\(contentsOf|contentsOfFile|Bundle\.|UserDefaults|snapshot\(|write\(to|drawHierarchy|ImageRenderer|UIGraphics|CIContext|MDLAsset|SCNSceneSource|SCNRenderer|QLPreview|ARQuickLook|CGImageDestination|pngData|jpegData|NSKeyedArchiver|OutputStream|createFile' | grep .; then
             echo "::error file=$E::La imagen de cine solo le suma luces, piso y pared a la escena: sin red, sin archivos, sin registros y sin sacar imágenes del cuerpo. Lo que dibuja (cielo, plantillas, relieve) lo hace por código."; exit 1
           fi
           # Decisión 247 del Hub: en Health el cuerpo sigue en sombra. Sus luces quedan solo para él, su material no se toca y la
@@ -3408,6 +3408,8 @@ jobs:
           done
           # SceneKit no deja apartar una luz pareja (ambient) de un nodo: si el montaje pusiera una, aclararía la silueta.
           if grep -nE '\.ambient([^A-Za-z]|$)' <<< "$LE"; then echo "::error file=$E::El montaje no pone luces parejas (.ambient): SceneKit no las deja apartar del cuerpo y aclararían la silueta de Health (Decisión 247 del Hub). El fondo se llena con el cielo o con la luz propia del piso y la pared."; exit 1; fi
+          # El cielo de la receta solo alumbra materiales físicos: la silueta de Health sigue sin brillo y por eso no le da volumen.
+          grep -qF 'sombra.lightingModel = .lambert' Alma/Health/EscaneoVista.swift || { echo "::error file=Alma/Health/EscaneoVista.swift::La silueta de Health se dibuja sin brillo (sombra.lightingModel = .lambert): con un material físico, el cielo de la imagen de cine le daría volumen al cuerpo (Decisión 247 del Hub)."; exit 1; }
           for q in 'var silueta: Bool { self == .health || self == .healthChico }' 'r.alCuerpo = !l.silueta' 'r.movimiento = quieto ? 0 : 0.2' 'r.brisa = !quieto'; do
             grep -qF -- "$q" <<< "$LR" || { echo "::error file=$R::Falta «$q»: en Health la luz principal no cae en el cuerpo, y con «Reducir movimiento» no hay desenfoque por movimiento ni brisa."; exit 1; }
           done
