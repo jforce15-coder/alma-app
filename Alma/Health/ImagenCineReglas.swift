@@ -64,8 +64,9 @@ struct ImagenCineReceta: Equatable {
     var sombra = false, sombraMapa = 1024, sombraMuestras = 8, sombraRadio = 4.0, sombraFuerza = 0.45
     // Su plantilla: cuál, qué tanto oscurece (0 nada, 1 negro) y si se mece como con brisa
     var plantilla: ImagenCinePlantilla?, plantillaFuerza = 0.0, plantillaLado = 256, brisa = false
-    // Materiales físicos del piso y la pared: qué tan claro es su papel (1 = el de la página), rugosidad y relieve
-    var papel = 1.0, rugosidad = 0.9, relieve = 0.0
+    // Materiales físicos del piso y la pared: qué tan claro es su papel (1 = el de la página), cuánto de eso lleva el piso,
+    // cuánta luz propia tienen (para que el fondo nunca quede oscuro), rugosidad y relieve
+    var papel = 1.0, piso = 1.0, fondo = 0.0, rugosidad = 0.9, relieve = 0.0
     // Neblina con profundidad
     var neblina = false
     // Desenfoque por movimiento
@@ -101,13 +102,21 @@ enum ImagenCineReglas {
         r.hdr = true
         r.exposicion = 0
         r.puntoBlanco = 1.0
-        // En Health el cielo deja la pared casi blanca y la luz principal solo dibuja la ventana; sobre un cuerpo, la principal manda.
-        r.ambiente = l.silueta ? 1.0 : 1.1
+        switch l {
+        case .health:
+            // La luz pareja de la silueta ya llena el piso y la pared: el cielo suma poco y la principal solo dibuja la ventana.
+            r.ambiente = 0.25; r.principal = 0.07; r.papel = 0.9; r.calidez = 5600; r.cono = 34
+        case .healthChico:
+            r.ambiente = 0.25; r.principal = 0
+        case .coach:
+            r.ambiente = 1.3; r.principal = 0.087; r.calidez = 6000; r.cono = 40
+        case .body:
+            // El cielo llena, la principal da la forma; el piso un poco más oscuro que la pared, para que no se queme.
+            r.ambiente = 2.0; r.principal = 0.035; r.calidez = 6000; r.cono = 40
+            r.piso = 0.8; r.fondo = 0.08
+        }
         r.contacto = l == .healthChico ? 0.22 : 0.4
-        r.calidez = 5600
-        r.cono = l == .health ? 34 : 40
         r.alCuerpo = !l.silueta
-        r.principal = l == .healthChico ? 0 : (l == .health ? 0.25 : 0.45)
         r.plantilla = plantilla(l)
         r.rugosidad = 0.85
         r.neblina = l.escenario
@@ -119,7 +128,7 @@ enum ImagenCineReglas {
             r.plantillaFuerza = fuerza(l); r.plantillaLado = 512; r.brisa = !quieto
             r.relieve = 0.35
             r.brillo = l.escenario ? 0.15 : 0
-            r.vineta = l.escenario ? 0.25 : 0
+            r.vineta = l.escenario ? 0.15 : 0
             r.movimiento = quieto ? 0 : 0.2
         case .medio:
             r.muestras = 4; r.temporal = false; r.cielo = 128
@@ -128,12 +137,12 @@ enum ImagenCineReglas {
             r.plantillaFuerza = fuerza(l); r.plantillaLado = 256; r.brisa = false
             r.relieve = 0.35
             r.brillo = l.escenario ? 0.12 : 0
-            r.vineta = l.escenario ? 0.25 : 0
+            r.vineta = l.escenario ? 0.15 : 0
         case .bajo:
             // Lo más barato: sin mapa de sombra, sin plantilla, sin brillo. Queda la sombra de contacto, que es un dibujo.
             r.muestras = 2; r.temporal = false; r.cielo = 64
             r.sombra = false; r.plantilla = nil; r.plantillaFuerza = 0
-            r.vineta = l.escenario ? 0.25 : 0
+            r.vineta = l.escenario ? 0.15 : 0
         }
         if r.principal == 0 { r.plantilla = nil; r.plantillaFuerza = 0; r.brisa = false; r.sombra = false }
         if r.plantilla == nil { r.brisa = false }
@@ -150,7 +159,7 @@ enum ImagenCineReglas {
         }
     }
     /// Qué tanto oscurece la plantilla: en la pared de Health se nota; sobre un cuerpo va suave.
-    static func fuerza(_ l: ImagenCineLugar) -> Double { l == .health ? 0.6 : (l == .healthChico ? 0 : 0.22) }
+    static func fuerza(_ l: ImagenCineLugar) -> Double { l == .health ? 0.8 : (l == .healthChico ? 0 : (l == .coach ? 0.18 : 0.22)) }
 
     // MARK: El escenario (en alturas del cuerpo; el cuerpo está de pie en el origen y la cámara lo mira desde +Z)
 
