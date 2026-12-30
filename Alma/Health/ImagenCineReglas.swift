@@ -53,7 +53,7 @@ struct ImagenCineReceta: Equatable {
     // HDR con curva de tono y exposición fija
     var hdr = true, exposicion = 0.0, puntoBlanco = 1.0, contraste = 0.0, saturacion = 1.0
     // Brillo suave y viñeta
-    var brillo = 0.0, brilloUmbral = 0.9, brilloRadio = 10.0, vineta = 0.0
+    var brillo = 0.0, brilloUmbral = 0.95, brilloRadio = 8.0, vineta = 0.0
     // Oclusión de ambiente y sombra de contacto
     var oclusion = 0.0, oclusionRadio = 0.12, contacto = 0.0
     // Luz de ambiente por imagen (el cielo) y relleno parejo
@@ -99,15 +99,16 @@ enum ImagenCineReglas {
         var r = ImagenCineReceta()
         // Igual en todos los niveles, para que al bajar de nivel no cambien los colores: HDR, exposición fija, cielo y relleno.
         r.hdr = true
-        r.exposicion = l.silueta ? 0 : 0.15
+        r.exposicion = 0
         r.puntoBlanco = 1.0
-        r.ambiente = 1.0
-        r.relleno = l.silueta ? 0 : 0.25
+        // En Health el cielo deja la pared casi blanca y la luz principal solo dibuja la ventana; sobre un cuerpo, la principal manda.
+        r.ambiente = l.silueta ? 1.0 : 0.7
+        r.relleno = 0
         r.contacto = l == .healthChico ? 0.22 : 0.4
         r.calidez = 4900
         r.cono = l == .health ? 34 : 40
         r.alCuerpo = !l.silueta
-        r.principal = l == .healthChico ? 0 : 1
+        r.principal = l == .healthChico ? 0 : (l == .health ? 0.25 : 0.5)
         r.plantilla = plantilla(l)
         r.rugosidad = 0.85
         r.neblina = l.escenario
@@ -119,7 +120,7 @@ enum ImagenCineReglas {
             r.plantillaFuerza = fuerza(l); r.plantillaLado = 512; r.brisa = !quieto
             r.relieve = 0.35
             r.reflejo = l.escenario ? 0.08 : 0
-            r.brillo = l.escenario ? 0.35 : 0
+            r.brillo = l.escenario ? 0.15 : 0
             r.vineta = l.escenario ? 0.25 : 0
             r.movimiento = quieto ? 0 : 0.2
         case .medio:
@@ -128,7 +129,7 @@ enum ImagenCineReglas {
             r.sombra = r.principal > 0; r.sombraMapa = 1024; r.sombraMuestras = 8; r.sombraRadio = 4
             r.plantillaFuerza = fuerza(l); r.plantillaLado = 256; r.brisa = false
             r.relieve = 0.35
-            r.brillo = l.escenario ? 0.25 : 0
+            r.brillo = l.escenario ? 0.12 : 0
             r.vineta = l.escenario ? 0.25 : 0
         case .bajo:
             // Lo más barato: sin mapa de sombra, sin plantilla, sin brillo. Queda la sombra de contacto, que es un dibujo.
@@ -151,7 +152,7 @@ enum ImagenCineReglas {
         }
     }
     /// Qué tanto oscurece la plantilla: en la pared de Health se nota; sobre un cuerpo va suave.
-    static func fuerza(_ l: ImagenCineLugar) -> Double { l == .health ? 0.5 : (l == .healthChico ? 0 : 0.3) }
+    static func fuerza(_ l: ImagenCineLugar) -> Double { l == .health ? 0.6 : (l == .healthChico ? 0 : 0.3) }
 
     // MARK: El escenario (en alturas del cuerpo; el cuerpo está de pie en el origen y la cámara lo mira desde +Z)
 

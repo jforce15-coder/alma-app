@@ -3337,6 +3337,38 @@ jobs:
           xcrun swiftc Alma/Health/FiguraReglas.swift Pruebas/Figura/main.swift -o /tmp/figura && /tmp/figura
           xcrun swiftc Alma/Health/FiguraReglas.swift Alma/Health/FiguraEscena.swift Pruebas/FiguraEscena/main.swift -o /tmp/figura-escena && /tmp/figura-escena
 
+      # La imagen de cine del 3D de Body y de Health (Juan, 30-dic-2026: «Todo debe verse cinemático» y «Utiliza gobos en tus
+      # renders para crear sombras interesantes»; specs/2026-12-30-cuerpo-imagen-cine): una sola receta para las escenas de cuerpo
+      # (cielo que alumbra, materiales físicos, sombra de contacto y oclusión, neblina, reflejos, HDR con exposición fija, brillo,
+      # suavizado, desenfoque por movimiento y la luz principal con su plantilla), por niveles según el aparato. Las cuentas:
+      # ImagenCineReglas; quien las pone en la escena: ImagenCineMontaje.
+      - name: Probar la imagen de cine
+        if: env.SUBIR != 'true'
+        run: |
+          R=Alma/Health/ImagenCineReglas.swift; E=Alma/Health/ImagenCineEscena.swift
+          limpio() { sed -E 's#(^|[[:space:]])//.*$##' "$1"; }
+          LR=$(limpio "$R"); LE=$(limpio "$E")
+          [ "$(grep -E '^import ' "$R" | tr '\n' ' ')" = "import Foundation " ] && [ "$(grep -E '^import ' "$E" | tr '\n' ' ')" = "import SceneKit " ] \
+            || { echo "::error file=$E::ImagenCineReglas solo importa Foundation e ImagenCineEscena solo SceneKit: son cuentas y luces, sin archivos ni red."; exit 1; }
+          # Por sus manos pasa la escena con el cuerpo de la persona: no usa la red ni archivos, no deja registros y no saca imágenes de ella.
+          if printf '%s\n%s\n' "$LR" "$LE" | grep -nE 'URLSession|URLRequest|https?:|WK[A-Z]|Puente|NWConnection|Pasteboard|UIActivity|ShareLink|PHPhoto|PHAsset|SavedPhotos|[^.[:alnum:]]print\(|debugPrint|dump\(|NSLog|os_log|Logger|fileExporter|Transferable|UIDocument|FileManager|FileHandle|temporaryDirectory|cachesDirectory|documentDirectory|Data\(contentsOf|contentsOfFile|Bundle\.|UserDefaults|snapshot\(|write\(to|drawHierarchy|ImageRenderer|UIGraphics|CIContext|MDLAsset|SCNSceneSource|SCNRenderer|QLPreview|ARQuickLook' | grep .; then
+            echo "::error file=$E::La imagen de cine solo le suma luces, piso y pared a la escena: sin red, sin archivos, sin registros y sin sacar imágenes del cuerpo. Lo que dibuja (cielo, plantillas, relieve) lo hace por código."; exit 1
+          fi
+          # Decisión 247 del Hub: en Health el cuerpo sigue en sombra. Sus luces quedan solo para él, su material no se toca y la
+          # luz principal (con su plantilla) alumbra solo el escenario.
+          for q in 'escena.rootNode.enumerateHierarchy { n, _ in n.light?.categoryBitMask = Self.cuerpo }' 'luz.categoryBitMask = lugar.silueta ? Self.escenario : -1' 'relleno.categoryBitMask = lugar.silueta ? Self.escenario : -1' 'c.wantsExposureAdaptation = false' 'c.wantsDepthOfField = false'; do
+            grep -qF -- "$q" <<< "$LE" || { echo "::error file=$E::Falta «$q»: en Health la luz de la imagen de cine nunca toca el cuerpo (Decisión 247 del Hub), la exposición es fija y no hay desenfoque de fondo (Juan quiere nitidez)."; exit 1; }
+          done
+          for q in 'var silueta: Bool { self == .health || self == .healthChico }' 'r.alCuerpo = !l.silueta' 'r.movimiento = quieto ? 0 : 0.2' 'r.brisa = !quieto'; do
+            grep -qF -- "$q" <<< "$LR" || { echo "::error file=$R::Falta «$q»: en Health la luz principal no cae en el cuerpo, y con «Reducir movimiento» no hay desenfoque por movimiento ni brisa."; exit 1; }
+          done
+          # Las escenas de cuerpo usan el montaje: la portada y los cubos de Health, el modelo con su piel y la figura del coach.
+          [ "$(grep -cF 'ImagenCineMontaje(' Alma/Health/EscaneoVista.swift)" -ge 2 ] && grep -qF 'lugar: entero ? .healthChico : .health' Alma/Health/EscaneoVista.swift && grep -qF 'lugar: .body' Alma/Health/EscaneoVista.swift \
+            && grep -qF 'ImagenCineMontaje(escena, lugar: .coach' Alma/Health/CoachFigura.swift \
+            || { echo "::error file=Alma/Health/EscaneoVista.swift::Las escenas de cuerpo (la silueta de Health, el modelo con su piel y la figura del coach) llevan la misma receta: ImagenCineMontaje con su lugar."; exit 1; }
+          xcrun swiftc Alma/Health/ImagenCineReglas.swift Pruebas/ImagenCine/main.swift -o /tmp/imagen-cine && /tmp/imagen-cine
+          xcrun swiftc Alma/Health/FiguraReglas.swift Alma/Health/FiguraEscena.swift Alma/Health/ImagenCineReglas.swift Alma/Health/ImagenCineEscena.swift Pruebas/ImagenCineEscena/main.swift -o /tmp/imagen-cine-escena && /tmp/imagen-cine-escena
+
       # La portada de Health es el 3D (Juan, 29-dic-2026: «la página principal de Health ya no va a ser la que teníamos antes.
       # Sino que va a ser el 3D», «Lo que tenemos actualmente va a permanecer, pero como opciones secundarias»): el cubo a
       # pantalla completa, como mucho tres datos junto a la silueta (los que hay; nunca un cero) y «Ver más datos», que abre la
