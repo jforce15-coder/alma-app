@@ -264,6 +264,10 @@ enum TarjetaTelefonoReglas {
     // MARK: - La hoja para agregarla
 
     enum Paso: CaseIterable { case vacia, foto, confirma, mano, codigo, guardada }
+    /// Lo que se ve del número: mientras Face ID pregunta (la app está «inactiva» y no se tapa entera), solo puntos.
+    static func aLaVista(_ s: String, paso: Paso, preguntando: Bool) -> String {
+        paso == .codigo && preguntando ? String(s.map { $0.isNumber ? "•" : $0 }) : s
+    }
     /// Con la pantalla grabándose o duplicada se tapa todo paso donde se ve o se escribe la tarjeta, también el del código.
     static func tapaGrabando(_ p: Paso) -> Bool { p == .foto || p == .confirma || p == .mano || p == .codigo }
 
@@ -273,20 +277,25 @@ enum TarjetaTelefonoReglas {
     /// a la vista y con un botón. Face ID se cumple solo con mirar el teléfono: el sí es este toque, no la cara.
     struct Hoja: Equatable {
         let titulo = "Llenar tu tarjeta"
+        /// La dirección real, en dos: lo que va antes y el sitio que autorizó el Hub, que es lo que se resalta.
+        let antes: String
         let sitio: String
         let monto: String
         let nota = "Alma solo la llena. Tú miras el total en la página y tocas Pagar."
         let si = "Llenar"
         let no = "No"
     }
-    static func hoja(_ p: TarjetaReglas.Permiso) -> Hoja { Hoja(sitio: p.host, monto: monto(p)) }
+    static func hoja(_ p: TarjetaReglas.Permiso) -> Hoja {
+        guard p.host != p.sitio, p.host.hasSuffix("." + p.sitio) else { return Hoja(antes: "", sitio: p.host, monto: monto(p)) }
+        return Hoja(antes: String(p.host.dropLast(p.sitio.count)), sitio: p.sitio, monto: monto(p))
+    }
     static func monto(_ p: TarjetaReglas.Permiso) -> String {
         let f = NumberFormatter()
         f.locale = Locale(identifier: "en_US"); f.numberStyle = .decimal; f.minimumFractionDigits = 2; f.maximumFractionDigits = 2
         return (p.moneda == "USD" ? "US$" : p.moneda + " ") + (f.string(from: NSNumber(value: p.monto)) ?? String(format: "%.2f", p.monto))
     }
     /// Cómo terminó la hoja.
-    enum Toque: CaseIterable { case llenar, no, sinRespuesta, sinPantalla }
+    enum Toque: CaseIterable { case llenar, no, sinRespuesta, sinPantalla, descansa }
     /// ¿Se lee la tarjeta? nil: sí, y solo con el toque en «Llenar»; con cualquier otra cosa no se lee nada y este es el motivo.
     static func noLee(_ t: Toque) -> String? {
         switch t {
@@ -294,11 +303,61 @@ enum TarjetaTelefonoReglas {
         case .no: return "Juan dijo que no: no se llenó nada. No lo pidas otra vez si él no lo pide."
         case .sinRespuesta: return "Juan no tocó «Llenar»: no se llenó nada."
         case .sinPantalla: return "Alma no estaba en la pantalla para preguntarle a Juan: no se llenó nada."
+        case .descansa: return "Juan dijo que no hace unos minutos en ese sitio: no se le pregunta otra vez."
         }
     }
-    /// Un toque que ya iba en camino cuando la hoja salió (Juan estaba tocando otra cosa) no cuenta.
-    static let respiro: TimeInterval = 0.7
-    static func cuenta(tras s: TimeInterval) -> Bool { s >= respiro }
+    /// Lo que el Hub necesita saber de un «no se leyó»: Juan dijo que no (esa compra no se repite) o nadie contestó.
+    static func marca(_ t: Toque) -> [String: Any] {
+        switch t {
+        case .llenar: return [:]
+        case .no: return ["juan_no": true]
+        case .sinRespuesta, .sinPantalla, .descansa: return ["no_contesto": true]
+        }
+    }
+    /// Un toque que ya iba en camino cuando la hoja salió (Juan estaba tocando otra cosa) no cuenta, y empieza el respiro otra vez.
+    static let respiro: TimeInterval = 1.1
+
+    /// El sí de Juan para UNA lectura: lo crea solo la hoja contestada con «Llenar» (Pregunta.toca), sirve una vez y por unos
+    /// segundos. TarjetaTelefono.leer lo gasta: sin él no hay forma de leer la tarjeta.
+    final class SiLlenar {
+        static let dura: TimeInterval = 5
+        private let permiso: TarjetaReglas.Permiso, hasta: Date
+        private var gastado = false
+        fileprivate init(_ p: TarjetaReglas.Permiso, _ ahora: Date) { permiso = p; hasta = ahora.addingTimeInterval(Self.dura) }
+        /// La compra de este sí, la primera vez y a tiempo; después, nil.
+        func gastar(ahora: Date = Date()) -> TarjetaReglas.Permiso? {
+            guard !gastado else { return nil }
+            gastado = true
+            return ahora < hasta ? permiso : nil
+        }
+    }
+    /// Una hoja en la pantalla. Solo se abre con una compra ya mirada (TarjetaReglas.Lista) y en un sitio que no descansa.
+    struct Pregunta {
+        enum Respuesta { case si(SiLlenar), no(Toque) }
+        let hoja: Hoja
+        private let permiso: TarjetaReglas.Permiso
+        private var desde: Date
+        init?(_ l: TarjetaReglas.Lista, _ descanso: Descanso, ahora: Date = Date()) {
+            guard !descanso.descansa(l.permiso.sitio, ahora: ahora) else { return nil }
+            permiso = l.permiso; hoja = TarjetaTelefonoReglas.hoja(l.permiso); desde = ahora
+        }
+        /// Un dedo tocó la hoja, en cualquier parte: antes de tiempo, el respiro empieza otra vez.
+        mutating func dedo(ahora: Date = Date()) { if ahora.timeIntervalSince(desde) < respiro { desde = ahora } }
+        /// Un botón, o cómo terminó sola. nil: el toque no cuenta todavía y la hoja sigue.
+        mutating func toca(_ t: Toque, ahora: Date = Date()) -> Respuesta? {
+            if t == .llenar || t == .no, ahora.timeIntervalSince(desde) < respiro { desde = ahora; return nil }
+            return t == .llenar ? .si(SiLlenar(permiso, ahora)) : .no(t)
+        }
+    }
+    /// Después de un «No», la hoja no vuelve a salir para ese sitio (ni lo que cuelga de él) por unos minutos.
+    struct Descanso {
+        static let dura: TimeInterval = 5 * 60
+        private var hasta: [String: Date] = [:]
+        mutating func dijoNo(_ sitio: String, ahora: Date = Date()) { hasta = hasta.filter { $0.value > ahora }; hasta[sitio] = ahora.addingTimeInterval(Self.dura) }
+        func descansa(_ sitio: String, ahora: Date = Date()) -> Bool {
+            hasta.contains { (s, h) in h > ahora && (s == sitio || s.hasSuffix("." + sitio) || sitio.hasSuffix("." + s)) }
+        }
+    }
     /// Lo que se espera el toque. Con Face ID y las esperas de la página cabe en SesionesReglas.topePaso("tarjeta").
     static let topeHoja: TimeInterval = 25
 
@@ -307,6 +366,9 @@ enum TarjetaTelefonoReglas {
     static func motivo(_ p: TarjetaReglas.Permiso) -> String {
         "Llenar tu tarjeta en " + p.host + " para pagar " + p.moneda + " " + String(format: "%.2f", p.monto)
     }
+    /// Cómo quedó Face ID si no se leyó: «No llenar» (errSecUserCanceled) es un no de Juan; si se cerró sola o no lo reconoció,
+    /// nadie contestó.
+    static func toqueFaceID(status: Int32, seCerro: Bool) -> Toque { status == -128 && !seCerro ? .no : .sinRespuesta }
     /// Lo que se espera a Face ID; con la hoja y las esperas de la página cabe en SesionesReglas.topePaso("tarjeta").
     static let topeFaceID: TimeInterval = 25
 

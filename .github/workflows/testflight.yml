@@ -1789,14 +1789,14 @@ jobs:
           /tmp/tarjeta
           node Pruebas/Tarjeta/pagina.mjs
           f=Alma/SesionAgente.swift
-          [ "$(grep -c 'escribirTarjeta(t, permiso, datos, pagar: TarjetaReglas.tocaPagar(datos)' $f)" = "1" ] && [ "$(grep -c 'escribirTarjeta(t, permiso, datos, pagar: false' $f)" = "1" ] || { echo "::error file=$f::con la tarjeta del aparato Alma solo llena: Juan toca Pagar (Hub Decisión 071)"; exit 1; }
+          # Con la tarjeta del aparato Alma solo llena: si se toca Pagar lo dice solo TarjetaReglas.escribir (con su prueba); nadie más arma lo que se manda.
+          grep -q 'self.js("tarjeta_llenar", TarjetaReglas.escribir(plan, permiso, datos, ' $f && ! grep -nE '"pagar"|pagar:' $f || { echo "::error file=$f::lo que se manda a escribir lo arma solo TarjetaReglas.escribir: con la del aparato, Juan toca Pagar (Hub Decisión 071)"; exit 1; }
+          # Grabando o compartiendo la pantalla: la pestaña se tapa (TarjetaReglas.tapa) al poner la tarjeta y cuando eso cambia.
+          grep -q 'private var tarjetaPuesta = false { didSet { tapar() } }' $f && grep -A1 'UIScreen.capturedDidChangeNotification' $f | grep -q '\$0.tapar()' && [ "$(grep -c 'TarjetaReglas.tapa(fuera: salio, grabando: grabando' $f)" = "2" ] && ! grep -n 'grabando: false' $f || { echo "::error file=$f::con la pantalla grabándose la pestaña con la tarjeta se tapa (TarjetaReglas.tapa)"; exit 1; }
           grep -q 'if conTarjeta, cmd != "medir", cmd != "tarjeta_llenar" { fin(PestanaAgente.puesta); return }' $f && grep -q 'TarjetaReglas.permite(accion, conTarjeta: conTarjeta)' $f && grep -q 'var conTarjeta: Bool { tarjetaPuesta && !prestada }' $f && grep -q 'var delicada: Bool { conTarjeta ||' $f && grep -q 'enUso: delicada || deJuanAhora != nil' $f && grep -q 'delicada: tab.delicada ||' Alma/PasosPedido.swift && ! grep -n 'takeSnapshot' $f Alma/TeToca.swift Alma/PasosPedido.swift || { echo "::error file=$f::con la tarjeta puesta los agentes no leen, no tocan y no fotografían la pestaña hasta que cambie el documento"; exit 1; }
           python3 - <<'PY'
           import re, sys
           s = open('Alma/SesionAgente.swift', encoding='utf-8').read()
-          a = [s.find(x) for x in ('Usadas().usada(permiso.aut)', 'TarjetaReglas.noLlena(PestanaAgente.pistas(r))', 'HojaLlenar.shared.pedir(permiso)', 'TarjetaTelefono.shared.leer(si)')]
-          if a[0] < 0 or a != sorted(a):
-              print('::error file=Alma/SesionAgente.swift::antes de leer la tarjeta: que la compra no se haya usado, que estén los campos y el toque en «Llenar», en ese orden'); sys.exit(1)
           i, j, k, l = (s.find(x) for x in ('Usadas().apartar(permiso.aut)', 'self.liberada = nil\n            self.tarjetaPuesta = true', 'self.js("tarjeta_llenar"', 'willResignActiveNotification'))
           if not (0 < i < j < k) or l < 0 or '} else {   // pudo quedar escrita' not in s[k:k + 900] or 'TarjetaReglas.trasLlenar(r2, local: ' not in s[k:k + 1300] or s.count('js("tarjeta_llenar"') != 1:
               print('::error file=Alma/SesionAgente.swift::antes de escribir la tarjeta se aparta su autorización y se marca la pestaña, y la página se tapa al salir de la app'); sys.exit(1)
@@ -1824,15 +1824,19 @@ jobs:
           if grep -nE 'print\(|NSLog|os_log|Logger|anotar\(|URLSession|URLRequest|write\(to|FileManager|UIPasteboard|jpegData|pngData|UIImageWriteToSavedPhotosAlbum|PHPhotoLibrary|capturePhoto' Alma/TarjetaTelefono.swift Alma/TarjetaTelefonoReglas.swift Alma/TarjetaTelefonoVista.swift Alma/TarjetaMontos.swift; then echo "::error file=$f::la tarjeta y su foto no salen del teléfono, no se guardan en archivos ni en Fotos y no van al registro"; exit 1; fi
           otros=$(grep -rlE 'TarjetaTelefono\.shared\.leer\(' Alma Clubs | grep -v '^Alma/SesionAgente.swift$' || true)
           [ -z "$otros" ] || { echo "::error::solo PestanaAgente.llenarTarjeta lee la tarjeta del aparato (y siempre con la compra autorizada): $otros"; exit 1; }
-          [ "$(grep -c 'TarjetaReglas.noPuede(permiso, url:' Alma/SesionAgente.swift)" = "3" ] || { echo "::error file=Alma/SesionAgente.swift::el sitio, https y el tiempo se miran antes de empezar, después del toque en «Llenar» y otra vez justo antes de escribir (TarjetaReglas.noPuede)"; exit 1; }
-          # El toque en «Llenar» va antes de Face ID, que se cumple con solo mirar el teléfono: leer pide un SiLlenar y solo lo crea la hoja.
+          [ "$(grep -c 'if let motivo = noPuede(permiso) { no(motivo\|if let motivo = TarjetaReglas.noPuede(permiso, url: ' Alma/SesionAgente.swift)" = "3" ] || { echo "::error file=Alma/SesionAgente.swift::el sitio, https, el tiempo y que no se grabe la pantalla se miran antes de empezar, después del toque en «Llenar» y otra vez justo antes de escribir (TarjetaReglas.noPuede)"; exit 1; }
+          # El toque en «Llenar» va antes de Face ID, que se cumple con solo mirar el teléfono. El orden (sin usar, con tarjeta y con campos →
+          # la hoja → «Llenar» → leer) lo cuida el compilador: cada paso pide la ficha que solo crea el anterior, y aquí se prueba que no se puede saltar.
+          bash Pruebas/TarjetaTelefono/no-compila.sh
           h=Alma/TarjetaLlenarVista.swift
-          grep -q 'func leer(_ si: SiLlenar, ' $f && grep -q 'fileprivate init(_ p: TarjetaReglas.Permiso)' $h && [ "$(grep -c 'SiLlenar(p)' $h)" = "1" ] && grep -q 'fin(no == nil ? SiLlenar(p) : nil, no)' $h && grep -q 'let no = R.noLee(t)' $h && grep -q 'R.cuenta(tras: ' $h && grep -q 'Text(hoja.sitio)' $h && grep -q 'Text(hoja.monto)' $h || { echo "::error file=$h::la tarjeta solo se lee después del toque en «Llenar», con el sitio y el monto a la vista (HojaLlenar)"; exit 1; }
+          grep -q 'func leer(_ si: R.SiLlenar, ' $f && grep -q 'guard let permiso = si.gastar() else' $f && grep -q 'self.pregunta?.toca(t)' $h && grep -q 'self?.pregunta?.dedo()' $h && grep -q 'if case .no(.no) = r { self.dijoNo(l.permiso.sitio) }' $h && grep -q 'if como == .no { HojaLlenar.shared.dijoNo(permiso.sitio) }' Alma/SesionAgente.swift && grep -q 'Text(hoja.antes)' $h && grep -q 'Text(hoja.sitio)' $h && grep -q 'Text(hoja.monto)' $h || { echo "::error file=$h::la tarjeta solo se lee después del toque en «Llenar», con el sitio y el monto a la vista (HojaLlenar)"; exit 1; }
           if grep -nE 'lineLimit\(1\)' $h | grep -v 'hoja.monto'; then echo "::error file=$h::el sitio va entero: nunca cortado"; exit 1; fi
           if grep -nE 'print\(|NSLog|os_log|Logger|URLSession|UIPasteboard' $h; then echo "::error file=$h::la hoja solo pregunta: no escribe ni manda nada"; exit 1; fi
+          grep -q 'let n = R.aLaVista(numero, paso: paso, preguntando: mirando)' $v && ! grep -n 'Text(numero)' $v || { echo "::error file=$v::mientras Face ID pregunta, el número va tapado (TarjetaTelefonoReglas.aLaVista)"; exit 1; }
           grep -q 'grabando && R.tapaGrabando(paso)' $v || { echo "::error file=$v::con la pantalla grabándose se tapa la tarjeta en todos los pasos (TarjetaTelefonoReglas.tapaGrabando)"; exit 1; }
           grep -q 'NSFaceIDUsageDescription: .*tarjeta' project.yml || { echo "::error file=project.yml::el permiso de Face ID también nombra la tarjeta"; exit 1; }
-          grep -q 'b\["tarjeta_local"\] = true' Alma/SesionAgente.swift || { echo "::error file=Alma/SesionAgente.swift::el latido solo dice que hay una tarjeta (true), nunca cuál"; exit 1; }
+          # El latido lo arma solo SesionesReglas.latido (Pruebas/TarjetaTelefono revisa todas sus llaves): dice que hay una tarjeta, nunca cuál.
+          grep -q 'hub(SesionesReglas.latido(' Alma/SesionAgente.swift && [ "$(grep -rl 'tarjeta_local' Alma)" = "Alma/SesionesReglas.swift" ] || { echo "::error file=Alma/SesionAgente.swift::el latido lo arma solo SesionesReglas.latido"; exit 1; }
 
       # Actividades en vivo (Juan, 14-dic-2026; Hub «Isla › Avisos del día» T2): Alma en la isla del iPhone y en la pantalla
       # bloqueada con la app cerrada (Los 4 con «Te toca» y su alerta, la llamada, el Moment, la música, Jam Studio y la

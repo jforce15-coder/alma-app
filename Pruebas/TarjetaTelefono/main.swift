@@ -58,15 +58,66 @@ do {
     let p = { (monto: Double, moneda: String) in TarjetaReglas.Permiso(aut: "tja1", sitio: "campero.com", monto: monto, moneda: moneda, hasta: hoy, host: "pagos.campero.com") }
     let h = R.hoja(p(1240.5, "USD"))
     revisa(h.titulo == "Llenar tu tarjeta" && h.si == "Llenar" && h.no == "No", "el título y los dos botones")
-    revisa(h.sitio == "pagos.campero.com" && h.monto == "US$1,240.50", "el sitio es la dirección real de la pestaña y el monto, el que autorizó el Hub")
+    revisa(h.antes + h.sitio == "pagos.campero.com" && h.sitio == "campero.com" && h.monto == "US$1,240.50", "la dirección real entera, con el sitio que autorizó el Hub resaltado, y su monto")
+    let en = { (host: String) in R.hoja(TarjetaReglas.Permiso(aut: "tja1", sitio: "campero.com", monto: 1, moneda: "USD", hasta: hoy, host: host)) }
+    revisa(en("campero.com").antes == "" && en("campero.com").sitio == "campero.com" && en("campero.com.pagos.campero.com").antes == "campero.com.pagos." && en("evil.test").sitio == "evil.test", "se resalta el final, donde está el sitio de verdad, y nunca se inventa uno")
     revisa(R.hoja(p(14, "GTQ")).monto == "GTQ 14.00" && h.nota.contains("tocas Pagar"), "otra moneda se nombra; y dice que Pagar lo toca Juan")
     revisa(R.Toque.allCases.filter { R.noLee($0) == nil } == [.llenar], "solo el toque en «Llenar» deja leer la tarjeta: ni «No», ni el tiempo, ni la app fuera de la pantalla")
-    revisa(!R.cuenta(tras: 0) && !R.cuenta(tras: 0.3) && R.cuenta(tras: 1) && R.respiro < R.topeHoja, "un toque que ya iba en camino cuando la hoja salió no cuenta")
+    revisa(R.marca(.llenar).isEmpty && (R.marca(.no)["juan_no"] as? Bool) == true && R.marca(.no).count == 1, "el «No» se dice como un no de Juan")
+    revisa(R.Toque.allCases.filter { (R.marca($0)["no_contesto"] as? Bool) == true && R.marca($0).count == 1 } == [.sinRespuesta, .sinPantalla, .descansa], "lo que nadie contestó, aparte")
+    revisa(R.toqueFaceID(status: -128, seCerro: false) == .no && R.toqueFaceID(status: -128, seCerro: true) == .sinRespuesta && R.toqueFaceID(status: -25293, seCerro: false) == .sinRespuesta, "«No llenar» en Face ID también es un no; si se cerró sola o no lo reconoció, nadie contestó")
+}
+
+// La hoja en la pantalla: qué toque cuenta, el sí de una sola vez y el descanso después de un «No»
+do {
+    let permiso = { (sitio: String) in TarjetaReglas.Permiso(aut: "tjaprueba9", sitio: sitio, monto: 14, moneda: "USD", hasta: hoy.addingTimeInterval(600), host: sitio) }
+    let campos = [TarjetaReglas.Pista(i: 1, ac: "cc-number"), TarjetaReglas.Pista(i: 2, ac: "cc-exp"), TarjetaReglas.Pista(i: 3, ac: "cc-csc")]
+    let caja = "alma.pruebas.hoja"; UserDefaults(suiteName: caja)?.removePersistentDomain(forName: caja)
+    let usadas = TarjetaReglas.Usadas(guardado: UserDefaults(suiteName: caja)!)
+    let lista = { (sitio: String) in TarjetaReglas.lista(permiso(sitio), campos, usadas: usadas, sirve: true).ficha! }
+    let a = { (s: TimeInterval) in hoy.addingTimeInterval(s) }
+    let esSi = { (r: R.Pregunta.Respuesta?) -> R.SiLlenar? in if case .si(let s)? = r { return s }; return nil }
+    let esNo = { (r: R.Pregunta.Respuesta?) -> R.Toque? in if case .no(let t)? = r { return t }; return nil }
+    revisa(R.respiro >= 1 && R.respiro <= 1.2 && R.respiro < R.topeHoja, "el respiro dura de 1 a 1.2 segundos")
+    var p = R.Pregunta(lista("campero.com"), R.Descanso(), ahora: hoy)!
+    revisa(p.toca(.llenar, ahora: a(0.3)) == nil && p.toca(.llenar, ahora: a(1.3)) == nil && esSi(p.toca(.llenar, ahora: a(2.5))) != nil, "un toque antes de tiempo no cuenta y empieza el respiro otra vez")
+    p = R.Pregunta(lista("campero.com"), R.Descanso(), ahora: hoy)!
+    p.dedo(ahora: a(0.9))
+    revisa(p.toca(.llenar, ahora: a(1.5)) == nil, "también si el dedo cayó en otra parte de la hoja")
+    p = R.Pregunta(lista("campero.com"), R.Descanso(), ahora: hoy)!
+    p.dedo(ahora: a(1.2))
+    revisa(esSi(p.toca(.llenar, ahora: a(1.25))) != nil, "un dedo que baja a tiempo no lo reinicia")
+    p = R.Pregunta(lista("campero.com"), R.Descanso(), ahora: hoy)!
+    revisa(p.toca(.no, ahora: a(0.2)) == nil && esNo(p.toca(.no, ahora: a(1.4))) == .no, "el «No» espera lo mismo: tampoco se dice sin querer")
+    p = R.Pregunta(lista("campero.com"), R.Descanso(), ahora: hoy)!
+    revisa(esNo(p.toca(.sinRespuesta, ahora: a(0.1))) == .sinRespuesta, "si la app sale, termina en el acto")
+
+    let si = { (en: TimeInterval) -> R.SiLlenar in var q = R.Pregunta(lista("campero.com"), R.Descanso(), ahora: hoy)!; return esSi(q.toca(.llenar, ahora: a(en)))! }
+    let uno = si(2)
+    revisa(uno.gastar(ahora: a(2.1)) == permiso("campero.com") && uno.gastar(ahora: a(2.2)) == nil, "un sí es para una lectura")
+    let tarde = si(2)
+    revisa(tarde.gastar(ahora: a(2 + R.SiLlenar.dura)) == nil && tarde.gastar(ahora: a(2.1)) == nil, "y vence en segundos; vencido, no revive")
+
+    var d = R.Descanso()
+    d.dijoNo("campero.com", ahora: hoy)
+    revisa(R.Pregunta(lista("campero.com"), d, ahora: a(60)) == nil && R.Pregunta(lista("pagos.campero.com"), d, ahora: a(60)) == nil, "después de un «No», la hoja no vuelve a salir para ese sitio ni lo que cuelga de él")
+    revisa(R.Pregunta(lista("micampero.com"), d, ahora: a(60)) != nil && R.Pregunta(lista("campero.com"), d, ahora: a(R.Descanso.dura + 1)) != nil, "otro sitio sí; y ese, cuando pasan unos minutos")
+    d = R.Descanso(); d.dijoNo("pagos.campero.com", ahora: hoy)
+    revisa(R.Pregunta(lista("campero.com"), d, ahora: a(60)) == nil && R.Descanso.dura >= 180 && R.Descanso.dura <= 900, "tampoco con el sitio que lo contiene; son minutos, no el día entero")
+}
+
+// El latido: lo único que sale de la tarjeta de este aparato
+do {
+    let l = { (t: Bool) in SesionesReglas.latido(aparato: "iphone", version: "1", seguro: true, bandeja: 0, vida: .activa, tarjeta: t) }
+    let base: Set<String> = ["op", "aparato", "version", "seguro", "bandeja", "estado"]
+    revisa(Set(l(false).keys) == base && Set(l(true).keys) == base.union(["tarjeta_local"]) && (l(true)["tarjeta_local"] as? Bool) == true, "el latido solo dice que hay una tarjeta, nunca cuál")
 }
 
 // Grabando o duplicando la pantalla
 do {
     revisa(R.Paso.allCases.filter { R.tapaGrabando($0) } == [.foto, .confirma, .mano, .codigo], "con la pantalla grabándose se tapa también el paso del código")
+    let n = "4242 4242 4242 4242"
+    revisa(R.aLaVista(n, paso: .codigo, preguntando: true) == "•••• •••• •••• ••••" && R.aLaVista(n, paso: .codigo, preguntando: false) == n && R.aLaVista(n, paso: .confirma, preguntando: false) == n, "mientras Face ID pregunta, del número solo se ven puntos")
 }
 
 // De quién es: solo existe para la cuenta que la agregó

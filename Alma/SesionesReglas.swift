@@ -407,6 +407,12 @@ enum SesionesReglas {
     /// sistema encima), «al_fondo» en el último latido al irse. Con «al_fondo» más de 20 s el Hub no le da partes nuevas y
     /// pasa su «abrir» al otro aparato; 30 s sin otro latido, la da por no disponible hasta que vuelva.
     static func estado(_ v: Vida) -> String { v == .fondo ? "al_fondo" : "activa" }
+    /// Lo que dice cada latido, completo. De la tarjeta de este aparato, solo que hay una que sirve: nunca cuál (Hub Decisión 071).
+    static func latido(aparato: String, version: String, seguro: Bool, bandeja: Int, vida: Vida, tarjeta: Bool) -> [String: Any] {
+        var b: [String: Any] = ["op": "latido", "aparato": aparato, "version": version, "seguro": seguro, "bandeja": bandeja, "estado": estado(vida)]
+        if tarjeta { b["tarjeta_local"] = true }
+        return b
+    }
     /// ¿Se corre el paso que llegó? Solo con la app al frente (Mejora de navegación, 15-dic-2026: «abrir airbnb.com» fallaba
     /// con «la app salió de la pantalla»). Si no, la app no lo intenta: lo devuelve con no_disponible y el Hub lo reencola
     /// (al otro aparato si es un «abrir»; si no, espera a que esta app vuelva), sin contarlo como error.

@@ -1228,7 +1228,7 @@ extension Navegador {
   function campo(e) {
     var t = tipo(e);
     if (t === 'clave' || t === 'tarjeta' || /one-time-code/.test((e.getAttribute('autocomplete') || '').toLowerCase()) || /^(hidden|checkbox|radio|submit|button)$/i.test(e.type || '')) return t;
-    return window.__almaCampoTarjeta && window.__almaCampoTarjeta(e) ? 'tarjeta' : t;
+    return typeof window.__almaCampoTarjeta === 'function' && window.__almaCampoTarjeta(e) ? 'tarjeta' : t;
   }
   /* El sello de reCAPTCHA invisible no es una prueba. */
   function marco(f) {

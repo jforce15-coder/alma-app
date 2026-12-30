@@ -10,7 +10,7 @@ const crudo = (archivo, nombre) => {
   const i = s.indexOf(nombre + ' = #"""\n'); if (i < 0) throw new Error('No encuentro ' + nombre + ' en ' + archivo);
   const a = i + nombre.length + 8; return s.slice(a, s.indexOf('\n"""#', a));
 };
-const CAMPOS = '(function(){ if (window.__almaCampoTarjeta) return; var N = ' + crudo('TarjetaCampos.swift', 'static let lista') + ';\n' + crudo('TarjetaCampos.swift', 'static let jsCampo');
+const CAMPOS = /static let js = "(.*?var N = )/.exec(fs.readFileSync(new URL('../../Alma/TarjetaCampos.swift', import.meta.url), 'utf8'))[1] + crudo('TarjetaCampos.swift', 'static let lista') + ';\n' + crudo('TarjetaCampos.swift', 'static let jsCampo');
 const LLENAR = crudo('TarjetaReglas.swift', 'static let script');
 const nombres = JSON.parse(fs.readFileSync(new URL('nombres.json', import.meta.url), 'utf8'));
 
@@ -20,7 +20,7 @@ const revisa = (ok, que) => { console.log((ok ? '✓ ' : '✗ ') + que); if (!ok
 /* Lo justo de una página: campos con su nombre, su estilo y su lugar, un formulario y un botón que cuenta los toques. La pantalla
    mide 400 x 800 y la página 2000 de alto; `en` pone el campo dentro de una caja con su propio estilo. `y`, desde arriba de la
    página; scrollIntoView baja hasta él. */
-function pagina(url, campos, rechaza) {
+function pagina(url, campos, rechaza, trae) {
   const rect = q => ({ left: q.x, top: q.y - w.scrollY, width: q.w, height: q.h });
   const cuerpo = { nodeType: 1, estilo: {}, getBoundingClientRect: () => rect({ x: 0, y: 0, w: 400, h: 2000 }), parentElement: null, contains: () => true };
   const caja = o => ({ nodeType: 1, estilo: o.estilo || {}, getBoundingClientRect: () => rect(o.lugar), parentElement: cuerpo, scrollWidth: 400, scrollHeight: o.alto || 0, contains: () => false });
@@ -40,7 +40,7 @@ function pagina(url, campos, rechaza) {
   const w = { scrollX: 0, scrollY: 0, innerWidth: 400, innerHeight: 800, location: new URL(url), document: { body: cuerpo, documentElement: { scrollWidth: 400, scrollHeight: 2000 }, querySelectorAll: () => l, querySelector: () => null, contains: e => l.includes(e),
     elementFromPoint: (x, y) => { if (x < 0 || y < 0 || x > 400 || y > 800) return null; const dentro = e => { const r = e.getBoundingClientRect(); return x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height; }; return l.find(e => e.tapa && dentro(e.tapa)) ? { contains: () => false, closest: () => null } : l.find(dentro) || cuerpo; } }, HTMLInputElement, Event: class {}, getComputedStyle: e => e.estilo || {}, CSS: { escape: s => s } };
   const l = campos.map((c, i) => { const e = new HTMLInputElement(Object.assign({ lugar: { x: 20, y: 100 + i * 50, w: 200, h: 30 } }, c)); e.form = c.sinForm ? null : c.otro ? otroForm : form; if (c.tapado) e.tapa = { getBoundingClientRect: () => e.getBoundingClientRect() }; return e; });
-  w.window = w; vm.createContext(w); vm.runInContext(CAMPOS + '\n' + LLENAR, w);
+  Object.assign(w, trae || {}); w.window = w; vm.createContext(w); vm.runInContext(CAMPOS + '\n' + LLENAR, w);
   return { l, pagar, es: i => w.__almaCampoTarjeta(l[i]), nuevo: c => { const e = new HTMLInputElement(c); e.form = form; return e; }, contar: () => JSON.parse(w.__almaTarjeta('tarjeta_campos', {})).ficha, pedir: a => JSON.parse(w.__almaTarjeta('tarjeta_llenar', a)),
     llenar(a) { return this.pedir(Object.assign({ ficha: this.contar() }, a)); }, campos: () => JSON.parse(w.__almaTarjeta('tarjeta_campos', {})).campos };
 }
@@ -121,6 +121,29 @@ for (const [url, host] of [['http://www.tienda.com/', 'www.tienda.com'], ['https
   revisa(r.ok === false && r.no_escrito === true && vacia(p), 'se escondió después de contarlo: no se escribe nada');
   p = pagina('https://tienda.com/', con(0, { escribe: l => { l[2].estilo = { opacity: '0' }; } })); r = p.llenar(H);
   revisa(r.ok === false && r.no_escrito === undefined && p.l[2].value === '' && p.pagar.toques === 0, 'al escribir el número se escondió el código: ahí no se escribe, y no dice que no escribió nada');
+  // Al escribir el número, el código deja de ser el que se contó: ahí no se escribe, y no dice que no escribió nada
+  for (const [que, cambia] of Object.entries({
+    'cambió de nombre': (l) => { l[2].name = 'comentario'; }, 'pasó a ser otro campo de la tarjeta': (l) => { l[2].name = 'cc_number_2'; },
+    'cambió de formulario': (l) => { l[2].form = { querySelector: () => null, querySelectorAll: () => [] }; }, 'se quedó sin formulario': (l) => { l[2].form = null; },
+    'fue reemplazado por otro igual': (l, p) => { l[2] = p.nuevo({ nombre: 'cc_cvv', lugar: { x: 20, y: 200, w: 200, h: 30 } }); } })) {
+    let q, viejo; q = pagina('https://tienda.com/', con(0, { escribe: l => cambia(l, q) })); viejo = q.l[2]; const z = q.llenar(H);
+    revisa(z.ok === false && z.no_escrito === undefined && z.llenados === 2 && viejo.value === '' && q.l[2].value === '' && q.pagar.toques === 0, 'al escribir el número, el código ' + que + ': ahí no se escribe');
+  }
+  // Más de lo que no se ve
+  for (const [que, o] of Object.entries({
+    'opacidad 0.1': { estilo: { opacity: '0.1' } }, 'opacidad 0.4 de lo que lo contiene': { en: { estilo: { opacity: '0.4' }, lugar: { x: 0, y: 0, w: 400, h: 600 } } },
+    'máscara': { estilo: { maskImage: 'linear-gradient(transparent, transparent)' } }, 'máscara de WebKit': { estilo: { webkitMaskImage: 'linear-gradient(transparent, transparent)' } }, 'recortado a un punto': { estilo: { clipPath: 'circle(1px)' } },
+    'detrás de la página': { estilo: { zIndex: '-1' } }, 'letra transparente': { estilo: { color: 'rgba(0, 0, 0, 0)' } }, 'de 16 x 8': { lugar: { x: 20, y: 200, w: 16, h: 8 } } })) {
+    const q = pagina('https://tienda.com/', con(2, o)), n = q.campos().length, z = q.llenar(H);
+    revisa(n === 2 && z.ok === false && z.no_escrito === true && vacia(q), 'no se cuenta ni se escribe nada: ' + que);
+  }
+}
+// Una página que ya trae algo con el mismo nombre no apaga la búsqueda ni la rompe
+{
+  const p = pagina('https://tienda.com/', tres, null, { __almaCampoTarjeta: 'x', __almaTarjeta: { a: 1 } }), r = p.llenar({ valores, pagar: false, host: 'tienda.com' });
+  revisa(p.es(0) === true && r.ok && r.llenados === 3, 'lo que la página deja con ese nombre no cuenta si no es una función');
+  const q = pagina('https://tienda.com:8443/', tres), z = q.llenar({ valores, pagar: false, host: 'tienda.com' });
+  revisa(z.ok === false && z.no_escrito === true && vacia(q), 'en otro puerto no se escribe');
 }
 // En qué formulario está cada campo
 {

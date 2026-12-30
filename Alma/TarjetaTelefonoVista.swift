@@ -36,7 +36,7 @@ struct TarjetaTelefonoVista: View {
     private var cifrasCodigo: Int { R.cifrasCodigo(R.cifras(numero)) }
 
     /// Con la app a medio salir (el selector de apps le toma una foto) o la pantalla grabándose, no se ve el número.
-    /// Mientras Face ID pregunta (mirando) la app está «inactiva» y no se tapa: ahí solo hay puntos.
+    /// Mientras Face ID pregunta (mirando) la app está «inactiva» y no se tapa: ahí solo hay puntos (R.aLaVista).
     private var tapada: Bool {
         let fuera = fase == .background || (fase == .inactive && !mirando)
         return (fuera && paso != .vacia) || (grabando && R.tapaGrabando(paso))
@@ -143,7 +143,8 @@ struct TarjetaTelefonoVista: View {
                     .onChange(of: numero) { antes, n in numeroCambio(antes, n) }
                     .accessibilityLabel("Número de la tarjeta")
             } else {
-                Text(numero).accessibilityLabel("Número " + numero)
+                let n = R.aLaVista(numero, paso: paso, preguntando: mirando)
+                Text(n).accessibilityLabel("Número " + n)
             }
         } vence: {
             if paso == .mano {

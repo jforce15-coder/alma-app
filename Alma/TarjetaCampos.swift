@@ -36,7 +36,7 @@ enum TarjetaCampos {
     }
 
     /// Lo mismo en la página: `__almaCampoTarjeta(campo)` dice sí o no, sin leer su valor. Va antes de quien lo usa.
-    static let js = "(function(){ if (window.__almaCampoTarjeta) return; var N = " + lista + ";\n" + jsCampo
+    static let js = "(function(){ if (typeof window.__almaCampoTarjeta === 'function') return; var N = " + lista + ";\n" + jsCampo
 
     static let jsCampo = #"""
   var R = {}; for (var k in N) R[k] = new RegExp(N[k]);

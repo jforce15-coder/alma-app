@@ -91,6 +91,10 @@ do {
     let s = R.salida(["ok": true, "no_escrito": true, "llenados": 3, "pago_tocado": true, "texto": "Total US$ 14", "elementos": ["Pagar"], "valor": "4111111111111111"])
     revisa(Set(s.keys) == ["ok", "llenados", "pago_tocado"], "al Hub vuelve solo sí, cuántos y si tocó pagar: nada de la página ni valores, y un sí nunca dice que no escribió")
     revisa((R.salida(["ok": false, "no_escrito": true])["no_escrito"] as? Bool) == true && R.salida(["ok": false])["no_escrito"] == nil, "«no se escribió nada» solo vuelve si la app lo sabe")
+    let dijo = R.salida(["ok": false, "no_escrito": true, "juan_no": true]), callo = R.salida(["ok": false, "no_escrito": true, "no_contesto": true])
+    revisa((dijo["juan_no"] as? Bool) == true && dijo["no_contesto"] == nil && (callo["no_contesto"] as? Bool) == true && callo["juan_no"] == nil, "el «no» de Juan y el «nadie contestó» llegan al Hub por separado")
+    let ambos = R.salida(["ok": true, "juan_no": true, "no_contesto": true])
+    revisa(ambos["juan_no"] == nil && ambos["no_contesto"] == nil, "si se llenó, ninguno de los dos")
     revisa((R.salida(["error": "no aceptó 4111 1111 1111 1111"])["error"] as? String) == "no aceptó [tarjeta]", "un número de tarjeta nunca vuelve, ni dentro de un error")
     revisa((R.salida([:])["ok"] as? Bool) == false, "sin respuesta es un no")
     revisa(R.puede(privada: nil) && R.puede(privada: "tarjeta") && !R.puede(privada: "clave") && !R.puede(privada: "captcha"), "con la tarjeta a la vista sí; con contraseña, código o captcha, no (es de Juan)")
@@ -115,26 +119,50 @@ do {
     }
     if let p {
         let u = { (s: String) in URL(string: s) }
-        revisa(R.noPuede(p, url: u("https://www.campero.com/pago"), ahora: hoy) == nil, "en la dirección que se vio, sí")
-        for s in ["https://campero.com", "https://otra.campero.com/pago", "http://www.campero.com/pago", "https://campero.com.evil.test/", "https://micampero.com/", "https://evil.test/?campero.com", "https://campero.com@evil.test/", "about:blank"] {
-            revisa(R.noPuede(p, url: u(s), ahora: hoy) == R.otroSitio, "fuera de su sitio o sin https, no: " + s)
+        revisa(R.noPuede(p, url: u("https://www.campero.com/pago"), grabando: false, ahora: hoy) == nil, "en la dirección que se vio, sí")
+        for s in ["https://campero.com", "https://otra.campero.com/pago", "http://www.campero.com/pago", "https://campero.com.evil.test/", "https://micampero.com/", "https://evil.test/?campero.com", "https://campero.com@evil.test/", "https://www.campero.com:8443/pago", "about:blank"] {
+            revisa(R.noPuede(p, url: u(s), grabando: false, ahora: hoy) == R.otroSitio, "fuera de su sitio o sin https, no: " + s)
         }
-        revisa(R.noPuede(p, url: nil, ahora: hoy) == R.otroSitio && R.noPuede(p, url: u("https://www.campero.com/pago"), ahora: hoy.addingTimeInterval(601)) == R.venceCompra, "sin dirección o vencida, no")
+        revisa(R.noPuede(p, url: nil, grabando: false, ahora: hoy) == R.otroSitio && R.noPuede(p, url: u("https://www.campero.com/pago"), grabando: false, ahora: hoy.addingTimeInterval(601)) == R.venceCompra, "sin dirección o vencida, no")
     }
+    if let p {
+        let aqui = URL(string: "https://www.campero.com:443/pago")
+        revisa(R.noPuede(p, url: aqui, grabando: false, ahora: hoy) == nil && R.noPuede(p, url: aqui, grabando: true, ahora: hoy) == R.grabando, "con la pantalla grabándose o compartida no se llena, y dice por qué")
+    }
+    // Los mismos casos que el Hub (.github/tarjeta-alma.js): si cambia uno, cambian los dos
+    for s in ["or.jp", "ne.jp", "me.uk", "co.com", "in.th", "k12.ca.us", "tienda.ca.us", "com.gt", "co.uk", "uk.com", "us.com", "com.de", "asso.fr", "info.tr", "blogspot.com.gt", "t.co", "jp.net", "com", "gt", ".com", "a..com"] { revisa(!R.sitioSirve(s), "no es el sitio de un solo negocio: «\(s)»") }
+    for s in ["campero.com", "ups.com", "hm.com", "tienda.com.gt", "amazon.co.uk", "ebay.de", "rappi.co", "rakuten.co.jp", "tienda.me.uk", "pagos.hbo.com", "tienda.myshopify.com", "target.us"] { revisa(R.sitioSirve(s), "sí es un sitio: " + s) }
     var tienda = ok; tienda["sitio"] = "mitienda.myshopify.com"
     revisa(R.permiso(tienda, url: en, ahora: hoy) != nil, "la tienda completa dentro de un alojamiento, sí")
-    revisa(R.permiso(ok, url: URL(string: "https://evil.test/"), ahora: hoy).map { R.noPuede($0, url: URL(string: "https://evil.test/"), ahora: hoy) == R.otroSitio } == true, "una pestaña en otro sitio no se vuelve buena por ser la real")
+    revisa(R.permiso(ok, url: URL(string: "https://evil.test/"), ahora: hoy).map { R.noPuede($0, url: URL(string: "https://evil.test/"), grabando: false, ahora: hoy) == R.otroSitio } == true, "una pestaña en otro sitio no se vuelve buena por ser la real")
 
     // Pagar: nunca con la del aparato, mande lo que mande el paso
     var pide = ok; pide["pagar"] = true
     revisa(!R.tocaPagar(pide), "con la del aparato, «pagar» no se obedece")
     revisa(R.tocaPagar(["tarjeta": buena, "pagar": true]) && !R.tocaPagar(["tarjeta": buena]) && !R.tocaPagar(["tarjeta": buena, "local": true, "pagar": true]), "con la de Mercury, solo si el Hub lo pide")
+    if let p {
+        let plan = [(i: 4, v: "x")], pagar = { (d: [String: Any]) in R.escribir(plan, p, d, ficha: "f")["pagar"] as? Bool }
+        let e = R.escribir(plan, p, pide, ficha: "f")
+        revisa(Set(e.keys) == ["valores", "pagar", "host", "ficha"] && (e["host"] as? String) == "www.campero.com" && (e["ficha"] as? String) == "f" && ((e["valores"] as? [[String: Any]])?.first?["i"] as? Int) == 4, "a la página va qué escribir, dónde y la ficha de lo contado")
+        revisa(pagar(pide) == false && pagar(["tarjeta": buena]) == false && pagar(["tarjeta": buena, "pagar": true]) == true, "y si se toca Pagar sale solo de tocaPagar")
+    }
 
     // Una autorización se usa una vez, también después de cerrar la app
     let caja = "alma.pruebas.tarjeta"
     UserDefaults(suiteName: caja)?.removePersistentDomain(forName: caja)
     let a1 = R.Usadas(guardado: UserDefaults(suiteName: caja)!)
     revisa((R.seguro(ok, a1)["no_escrito"] as? Bool) == true && (R.sinEscribir("x", ok, a1)["ok"] as? Bool) == false, "sin usar: un «no» devuelve la compra")
+    // La compra mirada: usada, tarjeta que sirve y campos, en ese orden; solo con las tres sale la hoja
+    let campos = [P(i: 1, ac: "cc-number"), P(i: 2, ac: "cc-exp"), P(i: 3, ac: "cc-csc")]
+    if let p {
+        revisa(R.lista(p, campos, usadas: a1, sirve: true).ficha?.permiso == p && R.lista(p, campos, usadas: a1, sirve: true).no == nil, "sin usar, con tarjeta y con campos: sale la hoja, de esa compra")
+        let v = R.lista(p, campos, usadas: a1, sirve: false), c = R.lista(p, Array(campos.dropLast()), usadas: a1, sirve: true)
+        revisa(v.ficha == nil && v.no == R.sinVigente && c.ficha == nil && c.no == R.sinCampos, "sin tarjeta que sirva o sin todos los campos, no sale")
+        _ = a1.apartar("tjaprueba1")
+        let u = R.lista(p, campos, usadas: a1, sirve: true)
+        revisa(u.ficha == nil && u.no == R.yaUsada, "ya usada, tampoco")
+        a1.devolver("tjaprueba1")
+    }
     revisa(a1.apartar("tjaprueba1") && !a1.apartar("tjaprueba1"), "la segunda vez no se escribe")
     let a2 = R.Usadas(guardado: UserDefaults(suiteName: caja)!)
     revisa(!a2.apartar("tjaprueba1"), "tampoco después de abrir la app otra vez")
@@ -153,6 +181,11 @@ do {
 do {
     for a in ["leer", "tocar", "escribir", "enlaces", "bajar", "esperar", "adjuntar", "tarjeta"] { revisa(!R.permite(a, conTarjeta: true) && R.permite(a, conTarjeta: false), "con la tarjeta puesta no se puede: " + a) }
     revisa(R.permite("abrir", conTarjeta: true), "irse a otra página, sí")
+    // Cuándo se tapa la pestaña
+    let tapa = { (f: Bool, g: Bool, p: Bool, v: Bool) in R.tapa(fuera: f, grabando: g, puesta: p, aLaVista: v) }
+    revisa(tapa(true, false, true, false) && tapa(true, false, false, true) && !tapa(true, false, false, false), "al salir de la app se tapa si hay una tarjeta a la vista")
+    revisa(tapa(false, true, true, false) && tapa(true, true, true, true), "si la pantalla empieza a grabarse con la tarjeta puesta, se tapa, también con la app delante")
+    revisa(!tapa(false, false, true, true) && !tapa(false, true, false, true) && !tapa(false, true, false, false), "sin grabar se ve para tocar Pagar; y la que Juan escribe él no se le tapa")
     let u = "campero.com"
     revisa(!R.sigueMarcada(en: u, nueva: u, atras: false), "un documento nuevo quita la marca")
     revisa(R.sigueMarcada(en: u, nueva: u, atras: true) && !R.sigueMarcada(en: nil, nueva: u, atras: true), "«atrás» a la página con la tarjeta la conserva")

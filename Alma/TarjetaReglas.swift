@@ -40,6 +40,7 @@ enum TarjetaReglas {
     static let sinPermiso = "El Hub no mandó la compra autorizada: esta vez paga Juan."
     static let venceCompra = "La compra autorizada venció: vuelve a llegue_al_pago."
     static let otroSitio = "La pestaña no está en el sitio autorizado con conexión segura: la tarjeta solo se llena ahí."
+    static let grabando = "La pantalla se está grabando o compartiendo: así no se llena una tarjeta. Esta vez paga Juan."
     static let soloNavegador = SesionesReglas.soloNavegadorPaga
 
     /// La tarjeta del paso, o por qué no se llena (el motivo que mandó el Hub, o datos que no sirven).
@@ -96,19 +97,44 @@ enum TarjetaReglas {
     static let compartidos: Set<String> = ["myshopify.com", "shopify.com", "web.app", "firebaseapp.com", "github.io", "gitlab.io", "vercel.app", "netlify.app", "pages.dev", "workers.dev", "herokuapp.com", "onrender.com", "fly.dev", "railway.app", "replit.app", "repl.co", "glitch.me", "surge.sh", "azurewebsites.net", "cloudfront.net", "amazonaws.com", "appspot.com", "run.app", "blogspot.com", "wordpress.com", "wixsite.com", "weebly.com", "webflow.io", "square.site", "squarespace.com", "godaddysites.com", "carrd.co", "bigcartel.com", "mybigcommerce.com", "ngrok.io", "ngrok-free.app", "framer.website", "lovable.app"]
     /// Un sitio de verdad («campero.com»), nunca una terminación que comparten todos («com.gt») ni un alojamiento entero.
     static func sitioSirve(_ s: String) -> Bool {
-        !compartidos.contains(s) && s.range(of: #"^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$"#, options: .regularExpression) != nil
-            && s.range(of: #"^(com|co|org|net|gob|gov|edu|ac)\.[a-z]{2}$"#, options: .regularExpression) == nil
+        let es = { (patron: String) in s.range(of: patron, options: .regularExpression) != nil }
+        return !compartidos.contains(s) && es(#"^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$"#) && !es(termina) && !es(terminaCom)
     }
-    /// ¿Se puede llenar AHORA en esa dirección? Segura (https), del sitio autorizado, la misma que se vio en la hoja «Llenar» y a tiempo.
+    /// Con un país al final (dos letras), dos etiquetas valen solo si la primera tiene 4 letras o más y no es una terminación
+    /// conocida. La misma regla del Hub (TJA_TERMINA_, TJA_TERMINA_COM_) y los mismos casos de prueba.
+    private static let termina = #"^([a-z0-9-]{1,3}|info|name|firm|shop|store|gouv|govt|asso|school|coop|mobi|aero|arts|press|ecom|indie|blogspot)\.[a-z]{2}$|(^|\.)[a-z]{2}\.us$|^blogspot\.com\.[a-z]{2}$"#
+    private static let terminaCom = #"^((ae|br|cn|co|de|eu|gb|gr|hu|jpn|kr|mex|no|qc|ru|sa|se|uk|us|uy|za)\.com|(gb|hu|in|jp|se|uk)\.net|(ae|us)\.org)$"#
+    /// ¿Se puede llenar AHORA en esa dirección? Segura (https, puerto 443), del sitio autorizado, la misma que se vio en la hoja
+    /// «Llenar», a tiempo y sin que la pantalla se esté grabando o compartiendo (`grabando` no tiene valor de fábrica: siempre se mira).
     /// nil: sí; si no, por qué.
-    static func noPuede(_ p: Permiso, url: URL?, ahora: Date = Date()) -> String? {
+    static func noPuede(_ p: Permiso, url: URL?, grabando: Bool, ahora: Date = Date()) -> String? {
+        guard !grabando else { return Self.grabando }
         guard ahora < p.hasta else { return venceCompra }
         let h = (url?.host ?? "").lowercased()
-        guard url?.scheme?.lowercased() == "https", h == p.host, h == p.sitio || h.hasSuffix("." + p.sitio) else { return otroSitio }
+        guard url?.scheme?.lowercased() == "https", (url?.port ?? 443) == 443, h == p.host, h == p.sitio || h.hasSuffix("." + p.sitio) else { return otroSitio }
         return nil
     }
 
+    /// La compra ya mirada: no se usó en este aparato, hay una tarjeta que sirve y la página tiene sus campos. Solo la crea
+    /// `lista`, y sin ella no hay hoja «Llenar» (TarjetaTelefonoReglas.Pregunta): el orden no se puede escribir al revés.
+    struct Lista: Equatable {
+        let permiso: Permiso
+        fileprivate init(_ p: Permiso) { permiso = p }
+    }
+    static func lista(_ p: Permiso, _ pistas: [Pista], usadas: Usadas = Usadas(), sirve: Bool) -> (ficha: Lista?, no: String?) {
+        if usadas.usada(p.aut) { return (nil, yaUsada) }
+        guard sirve else { return (nil, sinVigente) }
+        if let no = elegir(pistas).no { return (nil, no) }
+        return (Lista(p), nil)
+    }
+    static let sinVigente = "En este aparato no hay una tarjeta o ya venció (Ajustes › Tú › Tarjeta): esta vez paga Juan."
+
     // MARK: - Con la tarjeta puesta
+
+    /// ¿Se tapa la pestaña? Al salir de la app, si hay una tarjeta a la vista. Grabando o compartiendo la pantalla, si la puso
+    /// Alma: la que Juan escribe él no se le tapa.
+    static func tapa(fuera: Bool, grabando: Bool, puesta: Bool, aLaVista: Bool) -> Bool { (fuera && (puesta || aLaVista)) || (grabando && puesta) }
+    static let tapada = "Tu tarjeta está puesta aquí. Deja de grabar o compartir la pantalla para verla y tocar Pagar."
 
     /// Lo único que un agente puede hacer en una pestaña con la tarjeta puesta: irse a otra página o ver la bandeja.
     static func permite(_ accion: String, conTarjeta: Bool) -> Bool { !conTarjeta || accion == "abrir" || accion == "bandeja" }
@@ -216,7 +242,7 @@ enum TarjetaReglas {
     static func plan(_ pistas: [Pista], _ t: Tarjeta) -> [(i: Int, v: String)]? {
         elegir(pistas).campos?.map { (i: $0.pista.i, v: valor($0.campo, t, $0.pista)) }
     }
-    /// Por qué no se puede llenar esta página (nil: sí se puede). Se mira antes de la hoja y de Face ID: no se piden para nada.
+    /// Por qué no se puede llenar esta página (nil: sí se puede).
     static func noLlena(_ pistas: [Pista]) -> String? { elegir(pistas).no }
 
     /// Los campos del pago, o por qué no. Si alguno se declara con autocomplete (cc-…), manda ese. Con dos candidatos para lo
@@ -233,6 +259,11 @@ enum TarjetaReglas {
         return (elegidos, nil)
     }
 
+    /// Lo que se manda a escribir en la página. Si se toca Pagar lo dice solo tocaPagar: nadie más lo puede poner.
+    static func escribir(_ plan: [(i: Int, v: String)], _ p: Permiso, _ datos: [String: Any], ficha: String) -> [String: Any] {
+        ["valores": plan.map { ["i": $0.i, "v": $0.v] as [String: Any] }, "pagar": tocaPagar(datos), "host": p.host, "ficha": ficha]
+    }
+
     /// La pista de un campo, de lo que contó la página (nunca trae valores).
     static func pista(_ d: [String: Any]) -> Pista {
         let s = { (k: String) -> String in String(((d[k] as? String) ?? "").prefix(160)) }
@@ -246,15 +277,15 @@ enum TarjetaReglas {
     static func puede(privada: String?) -> Bool { privada == nil || privada == "tarjeta" }
 
     /// Lo único que vuelve al Hub de un paso «tarjeta»: sí o no, cuántos campos, si tocó el botón de pago, el motivo y si es
-    /// seguro que no se escribió nada.
-    static let vuelve: Set<String> = ["ok", "error", "llenados", "pago_tocado", "nota", "no_escrito"]
+    /// seguro que no se escribió nada (y por qué: Juan dijo que no, o nadie contestó).
+    static let vuelve: Set<String> = ["ok", "error", "llenados", "pago_tocado", "nota", "no_escrito", "juan_no", "no_contesto"]
     static func salida(_ r: [String: Any]) -> [String: Any] {
         var o: [String: Any] = [:]
         for (k, v) in r where vuelve.contains(k) {
             if let s = v as? String { o[k] = String(s.prefix(200)) } else if v is Bool || v is NSNumber { o[k] = v }
         }
         for k in ["error", "nota"] { if let e = o[k] as? String { o[k] = SesionesReglas.tapar(e) } }
-        if (o["ok"] as? Bool) == true { o["no_escrito"] = nil }
+        if (o["ok"] as? Bool) == true { for k in ["no_escrito", "juan_no", "no_contesto"] { o[k] = nil } }
         if o["ok"] == nil { o["ok"] = false }
         if (o["ok"] as? Bool) == false, o["error"] == nil { o["error"] = "No se pudo llenar la tarjeta." }
         return o
@@ -264,27 +295,67 @@ enum TarjetaReglas {
     /// que dice el plan. Con pagar, toca el botón de pago del mismo formulario.
     static let script = #"""
 (function () {
-  if (window.__almaTarjeta) return;
+  if (typeof window.__almaTarjeta === 'function') return;
   function todos() { return document.querySelectorAll('input, select'); }
-  /* ¿Una persona puede ver este campo? Con tamaño, sin transparencia (la suya o la de lo que lo contiene), sin recortar y en un
-     lugar de la página al que se llega. Con «ahora», además tiene que estar en la pantalla en este momento y sin nada encima. */
-  var ANCHO = 16, ALTO = 8;
+  /* ¿Una persona puede ver este campo? Con un tamaño razonable, sin transparencia (la suya o la de lo que lo contiene), sin
+     recortes ni máscaras, no detrás de la página, con su letra visible y en un lugar al que se llega. Con «ahora», además tiene que
+     estar en la pantalla en este momento y sin nada encima. Es el mejor esfuerzo, no una garantía: la página manda en lo que pinta. */
+  var ANCHO = 30, ALTO = 14, OPACO = 0.5;
   function cruza(c, r) { return { l: Math.max(c.l, r.l), t: Math.max(c.t, r.t), r: Math.min(c.r, r.r), b: Math.min(c.b, r.b) }; }
   function cabe(c) { return c.r - c.l >= ANCHO && c.b - c.t >= ALTO; }
+  function area(c) { return Math.max(0, c.r - c.l) * Math.max(0, c.b - c.t); }
   function caja(e) { var r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.left + r.width, b: r.top + r.height }; }
   function claro(s) {
     var o = parseFloat(s.opacity), f = /opacity\(\s*([\d.]+)(%?)/.exec(s.filter || ''), v = isNaN(o) ? 1 : o;
     return f ? v * (Number(f[1]) / (f[2] ? 100 : 1)) : v;
   }
-  function recorte(s) { return /inset\(\s*(50|100)%|circle\(\s*0|polygon\(\s*0(px|%)? 0(px|%)?(,\s*0(px|%)? 0(px|%)?)*\s*\)/.test(s.clipPath || '') || /rect\(\s*([01]px[,\s]*){4}\)/.test(s.clip || ''); }
+  function pone(v) { return !!v && !/^(none|auto|normal)$/.test(v); }
+  function recorte(s) {
+    return pone(s.clipPath) || pone(s.webkitClipPath) || pone(s.clip) || /url\(|gradient\(|element\(|image\(/.test([s.maskImage, s.webkitMaskImage, s.webkitMaskBoxImageSource, s.maskBorderSource].join(' '));
+  }
+  /* Qué tan sólido es un color de CSS: «rgba(…, a)», «rgb(… / a)», «transparent» (sin dato, sólido). */
+  function solido(c) {
+    c = String(c || ''); if (c === 'transparent') return 0;
+    var m = /^rgba\([^)]*,\s*([\d.]+)(%?)\s*\)$/.exec(c) || /\/\s*([\d.]+)(%?)\s*\)$/.exec(c);
+    return m ? Number(m[1]) / (m[2] ? 100 : 1) : 1;
+  }
+  /* ¿Esto pinta algo que tape? Un fondo, una imagen o algo que trae su propio dibujo. */
+  function pinta(x, s) {
+    if (x && /^(img|canvas|video|svg|iframe|object|embed|picture|input|textarea|select|button)$/i.test(x.tagName || '')) return true;
+    return (!!s.backgroundColor && solido(s.backgroundColor) > 0.1) || pone(s.backgroundImage) || pone(s.backdropFilter) || pone(s.webkitBackdropFilter);
+  }
+  /* Los clics atraviesan lo que lleva pointer-events: none, así que elementFromPoint no lo ve: se busca aparte, también lo que
+     pinta el ::before y el ::after de lo que contiene al campo. Tapa si cubre el centro o buena parte del campo. */
+  function tapaMuda(e, c) {
+    var cx = (c.l + c.r) / 2, cy = (c.t + c.b) / 2, l = document.querySelectorAll('*'), cubre = function (k) { return (k.l <= cx && k.r >= cx && k.t <= cy && k.b >= cy) || area(cruza(c, k)) >= 0.4 * area(c); };
+    for (var i = 0; i < l.length; i++) {
+      var x = l[i]; if (x === e || !x.getBoundingClientRect || (x.contains && x.contains(e)) || !cubre(caja(x))) continue;
+      var s = getComputedStyle(x);
+      if (s.pointerEvents === 'none' && s.display !== 'none' && s.visibility !== 'hidden' && claro(s) > 0.1 && pinta(x, s)) return true;
+    }
+    for (var p = e.parentElement; p && p.nodeType === 1; p = p.parentElement) for (var k = 0; k < 2; k++) {
+      var q = getComputedStyle(p, k ? '::after' : '::before');
+      if (!q || !pone(q.content) || !/^(absolute|fixed)$/.test(q.position || '') || q.pointerEvents !== 'none' || q.display === 'none' || claro(q) <= 0.1 || !pinta(null, q)) continue;
+      if (parseFloat(q.width) * parseFloat(q.height) >= 0.4 * area(c)) return true;
+    }
+    return false;
+  }
+  /* Lo que está en el centro es el campo mismo, o su etiqueta (la que flota encima) sin nada pintado. */
+  function arriba(e, h) {
+    if (h === e) return true;
+    var l = h.closest && h.closest('label'); if (!l || !(l.control === e || l.contains(e))) return false;
+    for (var x = h; x; x = x.parentElement) { if (pinta(x, getComputedStyle(x))) return false; if (x === l) return true; }
+    return false;
+  }
   function vis(e, ahora) {
     try {
       var c = caja(e), op = 1, sale = '', d = document.documentElement, W = window.innerWidth, H = window.innerHeight;
       if (!cabe(c)) return false;
       for (var x = e; x && x.nodeType === 1; x = x.parentElement) {
         var s = getComputedStyle(x), ov = (s.overflowX || '') + ' ' + (s.overflowY || '');
-        if (s.display === 'none' || (x === e && /^(hidden|collapse)$/.test(s.visibility || '')) || recorte(s)) return false;
-        op *= claro(s); if (op < 0.1) return false;
+        if (s.display === 'none' || (x === e && /^(hidden|collapse)$/.test(s.visibility || '')) || recorte(s) || parseInt(s.zIndex, 10) < 0) return false;
+        if (x === e && solido(s.webkitTextFillColor || s.color) < OPACO) return false;
+        op *= claro(s); if (op < OPACO) return false;
         /* Lo que se sale con position no lo recorta quien no lo contiene. */
         if (sale === 'absolute' && s.position && s.position !== 'static') sale = '';
         if (x !== e && x !== document.body && x !== d && !sale) {
@@ -302,9 +373,8 @@ enum TarjetaReglas {
         return cabe(cruza({ l: c.l + sx, t: c.t + sy, r: c.r + sx, b: c.b + sy }, { l: 0, t: 0, r: Math.max(d.scrollWidth, W), b: Math.max(d.scrollHeight, H) }));
       }
       c = cruza(c, { l: 0, t: 0, r: W, b: H }); if (!cabe(c)) return false;
-      var h = document.elementFromPoint((c.l + c.r) / 2, (c.t + c.b) / 2); if (!h) return false;
-      if (h === e || h.contains(e)) return true;
-      var l = h.closest && h.closest('label'); return !!l && (l.control === e || l.contains(e));
+      var h = document.elementFromPoint((c.l + c.r) / 2, (c.t + c.b) / 2);
+      return !!h && arriba(e, h) && !tapaMuda(e, c);
     } catch (x) { return false; }
   }
   function aLaVista(e) { try { e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); } catch (x) {} return vis(e, true); }
@@ -359,7 +429,7 @@ enum TarjetaReglas {
   /* La página en la que de verdad se escribe: segura y exactamente la que Juan vio en la hoja «Llenar» (pudo cambiar mientras confirmaba). */
   function enSitio(host) {
     var h = String(location.hostname || '').toLowerCase(); host = String(host || '');
-    return location.protocol === 'https:' && host.length > 3 && h === host;
+    return location.protocol === 'https:' && !location.port && host.length > 3 && h === host;
   }
   function llenar(valores, pagar, host, ficha) {
     if (!enSitio(host)) return { ok: false, no_escrito: true, error: 'La pestaña cambió de sitio: no se llenó nada.' };
@@ -367,7 +437,7 @@ enum TarjetaReglas {
     if (!valores.length) return { ok: false, no_escrito: true, error: 'No llegó qué llenar.' };
     var cambio = { ok: false, no_escrito: true, error: 'La página cambió antes de llenar la tarjeta: no se escribió nada.' };
     if (!contados || !ficha || contados.ficha !== ficha) return cambio;
-    var campos = [], igual = function (k) { var x = contados.l[k]; return !!x && document.contains(x) && tipo(x) === contados.t[k] && formDe(x) === contados.f[k] && window.__almaCampoTarjeta(x); };
+    var campos = [], igual = function (k) { var x = contados.l[k]; return !!x && document.contains(x) && tipo(x) === contados.t[k] && formDe(x) === contados.f[k] && typeof window.__almaCampoTarjeta === 'function' && window.__almaCampoTarjeta(x); };
     for (i = 0; i < valores.length; i++) {
       if (!igual(valores[i].i)) return cambio;
       campos.push(contados.l[valores[i].i]);

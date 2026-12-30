@@ -97,14 +97,17 @@ final class TarjetaTelefono: ObservableObject {
         poner(nil)
     }
 
-    /// La tarjeta, después del toque en «Llenar» (`si` solo lo crea la hoja, HojaLlenar) y de Face ID. Contesta una sola vez, en el hilo de la pantalla; pasado el tope, Face ID se cierra solo.
-    func leer(_ si: SiLlenar, _ fin: @escaping (TarjetaReglas.Tarjeta?, String?) -> Void) {
-        guard resumen != nil else { fin(nil, R.noHay); return }
+    /// La tarjeta, después del toque en «Llenar» (`si` solo lo crea la hoja y aquí se gasta: sirve para una lectura) y de Face ID.
+    /// Contesta una sola vez, en el hilo de la pantalla: la tarjeta, o el motivo y cómo quedó Face ID (nil: no se llegó a
+    /// preguntar o la tarjeta ya no vale). Pasado el tope, Face ID se cierra solo.
+    func leer(_ si: R.SiLlenar, _ fin: @escaping (TarjetaReglas.Tarjeta?, String?, R.Toque?) -> Void) {
+        guard let permiso = si.gastar() else { fin(nil, R.noConfirmo, nil); return }
+        guard resumen != nil else { fin(nil, R.noHay, nil); return }
         let c = LAContext()
-        c.localizedReason = R.motivo(si.permiso)
+        c.localizedReason = R.motivo(permiso)
         c.localizedFallbackTitle = ""
         c.localizedCancelTitle = "No llenar"
-        let tope = DispatchWorkItem { c.invalidate() }
+        let salio = Date(), tope = DispatchWorkItem { c.invalidate() }
         DispatchQueue.main.asyncAfter(deadline: .now() + R.topeFaceID, execute: tope)
         DispatchQueue.global(qos: .userInitiated).async {
             var q = Self.base("tarjeta")
@@ -115,9 +118,9 @@ final class TarjetaTelefono: ObservableObject {
             DispatchQueue.main.async {
                 tope.cancel()
                 c.invalidate()
-                if let t { fin(t, nil); return }
-                if s == errSecItemNotFound || s == errSecSuccess { self.borrar(); fin(nil, R.cambioFaceID); return }
-                fin(nil, R.noConfirmo)
+                if let t { fin(t, nil, nil); return }
+                if s == errSecItemNotFound || s == errSecSuccess { self.borrar(); fin(nil, R.cambioFaceID, nil); return }
+                fin(nil, R.noConfirmo, R.toqueFaceID(status: s, seCerro: Date().timeIntervalSince(salio) >= R.topeFaceID))
             }
         }
     }
