@@ -412,6 +412,7 @@ private struct Modelo3D: UIViewRepresentable {
     func updateUIView(_ v: SCNView, context: Context) {}
 }
 
+/// Decisión 247 del Hub (docs/decisiones/247-silueta-de-health.md): en Health el cuerpo se ve solo como silueta, en un solo lugar.
 /// Tu avatar, la portada de Health (Juan, 28-dic-2026: «la persona debería poder verse a ellos mismos», «Siempre como
 /// neblina»; 29-dic-2026: «la página principal de Health… va a ser el 3D»): el cubo llena lo que le den (en la portada, la
 /// pantalla entera). Si ya hay un escaneo guardado, se ve su silueta dentro del cubo (el cuerpo en sombra, sin piel ni
@@ -621,6 +622,7 @@ private struct Avatar3D: UIViewRepresentable {
             let alto = Double(caja.max.y - caja.min.y)
             guard alto.isFinite, alto > 0.001 else { return nil }
             // En Health solo la silueta: el cuerpo en sombra, sin piel ni textura. Se cambia en memoria, nunca en el archivo.
+            // Decisión 247 del Hub (docs/decisiones/247-silueta-de-health.md).
             let sombra = SCNMaterial()
             sombra.lightingModel = .lambert
             sombra.diffuse.contents = UIColor(white: CGFloat(AvatarReglas.silueta), alpha: 1)

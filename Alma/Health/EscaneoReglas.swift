@@ -110,6 +110,7 @@ enum EscaneoEntrada: Identifiable, Equatable {
 /// oscurecido, como que está todo el cuerpo en sombra y todo lo demás iluminado y con el fog»): sin piel ni textura, solo la
 /// forma. Aquí va la cuenta, sin pantalla: cuál se muestra, qué tan oscura, hasta dónde sube la neblina, cómo abre, cuánto gira,
 /// cuánto se acerca y cómo respira. El modelo se lleva a altura 1 (pies en 0, coronilla en 1): sirve para cualquier persona.
+/// Decisión 247 del Hub (docs/decisiones/247-silueta-de-health.md).
 enum AvatarReglas {
     /// El cuerpo manda; si solo hay cara, la cara. Sin ninguno, el cubo de la portada invita a escanearse.
     static func parte(hayCuerpo: Bool, hayCara: Bool) -> EscaneoParte? {
