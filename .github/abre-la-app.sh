@@ -9,7 +9,7 @@ echo "== reglas"; xcrun swiftc $R Pruebas/ImagenCine/main.swift -o /tmp/ic && /t
 echo "== escena (macOS)"; xcrun swiftc $F $R $E Pruebas/ImagenCineEscena/main.swift -o /tmp/ice && /tmp/ice
 echo "== tipos en iOS"; xcrun -sdk iphonesimulator swiftc -typecheck -target "$(uname -m)-apple-ios17.0-simulator" $R $E $F && echo "iOS: compila"
 sed -e 's/private(set) var receta/var receta/' -e 's/private func aplica()/func aplica()/' -e 's/private let escena: SCNScene, medida/let escena: SCNScene, medida/' $E > /tmp/EscenaAbierta.swift
-echo "== fotos (ya vistas: esta vuelta solo mira los tipos)"; false && xcrun swiftc -O Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/Health/EscaneoReglas.swift $F $R /tmp/EscenaAbierta.swift .github/cine-foto/main.swift -o /tmp/foto && /tmp/foto capturas
+echo "== fotos"; xcrun swiftc -O Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/Health/EscaneoReglas.swift $F $R /tmp/EscenaAbierta.swift .github/cine-foto/main.swift -o /tmp/foto && /tmp/foto capturas
 ls -la capturas
 echo "== tipos de la app entera (solo se enseñan los errores de lo que toca este cambio)"
 xcrun -sdk iphonesimulator swiftc -typecheck -target "$(uname -m)-apple-ios17.0-simulator" -import-objc-header Alma/Alma-Bridging-Header.h -I Alma $(find Alma Clubs Moments BodySkills -name '*.swift' | xargs grep -LE '^import (SherpaOnnx|OneSignalFramework|GoogleMaps|SpotifyiOS|onnxruntime)') > /tmp/tipos.log 2>&1
