@@ -3505,7 +3505,7 @@ jobs:
           grep -qF '.fullScreenCover(isPresented: $coach) { CoachVista() }' Alma/Health/SaludMasDatos.swift || { echo "::error file=Alma/Health/SaludMasDatos.swift::El coach se abre desde Health (Más datos › Movimiento)."; exit 1; }
           # El repo es público: aquí no van ni las fotos, ni los videos, ni la figura 3D de la coach (se mira lo que está subido, no lo que baje la compilación).
           if git ls-files | grep -iE '(^|/)coach[^/]*\.(png|jpe?g|webp|hei[cf]|avif|gif|mp4|mov|m4v|usd[acz]?|glb|fbx)$'; then echo "::error::El repo es público: las fotos, los videos y la figura 3D de la coach no van aquí."; exit 1; fi
-          xcrun swiftc Alma/Health/CoachReglas.swift Alma/Health/CoachMovimientoReglas.swift Pruebas/Coach/main.swift -o /tmp/coach && /tmp/coach
+          xcrun swiftc Alma/Health/CoachReglas.swift Alma/Health/CoachMovimientoReglas.swift Pruebas/Cuerpo/RevisaCuerpo.swift Pruebas/Coach/main.swift -o /tmp/coach && /tmp/coach
 
       # «Mi cuerpo», la primera rebanada de Body Skills (Juan, 29-dic-2026: «que automáticamente esté conectado con mi gimnasio,
       # esté conectado con mi Health App»): peso, grasa, masa magra, altura, cintura, VO2 máx y ejercicios de Apple Salud (solo

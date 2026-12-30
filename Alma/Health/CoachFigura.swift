@@ -15,6 +15,8 @@ final class CoachFigura {
     private var huesos: [Hueso] = []
     private var telas: [SCNMaterial] = [], puesta: CoachRopa?
     private var pelvis: SCNNode?, pies: [SCNNode] = [], piso = simd_float3(), columnas = 0
+    /// Lo que miden sus piernas, ya a su tamaño: con ellas el esqueleto sabe cómo plantar sus pies.
+    private(set) var piernas = CoachPiernas()
     /// La imagen de cine de la figura (ImagenCineReglas, lugar `.coach`): la misma receta de luz de las escenas de cuerpo.
     private(set) var cine: ImagenCineMontaje?
 
@@ -43,6 +45,9 @@ final class CoachFigura {
         guard let cuello = donde(.segmento(.cabeza)), let tobillo = donde(.pie(.derecha)), let arriba = dePie[.cuello], let abajo = dePie[.tobilloDerecho],
               cuello.y - tobillo.y > 1e-3 else { return nil }
         cuerpo.simdScale = simd_float3(repeating: Float(arriba.y - abajo.y) / (cuello.y - tobillo.y))
+        if let c = donde(.segmento(.musloDerecho)), let r = donde(.segmento(.piernaDerecha)), let t = donde(.pie(.derecha)), simd_distance(c, r) > 0.1, simd_distance(r, t) > 0.1 {
+            piernas = CoachPiernas(muslo: Double(simd_distance(c, r)), pierna: Double(simd_distance(r, t)))
+        }
         let sigue: [CoachSegmento: CoachHueso] = [.brazoDerecho: .segmento(.antebrazoDerecho), .brazoIzquierdo: .segmento(.antebrazoIzquierdo),
                                                   .musloDerecho: .segmento(.piernaDerecha), .musloIzquierdo: .segmento(.piernaIzquierda),
                                                   .piernaDerecha: .pie(.derecha), .piernaIzquierda: .pie(.izquierda)]
@@ -147,12 +152,12 @@ struct CoachFiguraVista: UIViewRepresentable {
         v.antialiasingMode = .multisampling2X
         v.preferredFramesPerSecond = 30
         figura.cine?.viste(v)
-        figura.pon(CoachEsqueleto(postura), giro: giro)
+        figura.pon(CoachEsqueleto(postura, piernas: figura.piernas), giro: giro)
         return v
     }
     func updateUIView(_ v: SCNView, context: Context) {
         figura.cine?.pon(quieto: UIAccessibility.isReduceMotionEnabled)
-        figura.pon(CoachEsqueleto(postura), giro: giro)
+        figura.pon(CoachEsqueleto(postura, piernas: figura.piernas), giro: giro)
     }
     static func dismantleUIView(_ v: SCNView, coordinator: ()) { v.scene = nil }
 }
