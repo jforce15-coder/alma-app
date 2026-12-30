@@ -112,8 +112,8 @@ enum ImagenCineReglas {
             r.ambiente = 1.3; r.principal = 0.087; r.calidez = 6000; r.cono = 40
         case .body:
             // El cielo llena, la principal da la forma; el piso un poco más oscuro que la pared, para que no se queme.
-            r.ambiente = 2.0; r.principal = 0.035; r.calidez = 6000; r.cono = 40
-            r.piso = 0.8; r.fondo = 0.08
+            r.ambiente = 1.6; r.principal = 0.055; r.calidez = 6000; r.cono = 40
+            r.piso = 0.75; r.fondo = 0.15
         }
         r.contacto = l == .healthChico ? 0.22 : 0.4
         r.alCuerpo = !l.silueta
