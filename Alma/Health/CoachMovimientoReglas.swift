@@ -7,7 +7,9 @@ import Foundation
 ///     (`CoachHueso` traduce el nombre del hueso; el movimiento no conoce ninguno);
 ///   · la silueta de muestra, mientras no esté.
 /// Un ejercicio nuevo se agrega con sus claves en `CoachMovimiento.de` y sus medidas en CoachReglas: la pantalla no se toca.
-/// La prueba (Pruebas/Coach) comprueba que lo que se enseña llegue a Excelente en las reglas y no tenga nada que corregir.
+/// La prueba (Pruebas/Coach) comprueba que lo que se enseña llegue a Excelente en las reglas y no tenga nada que corregir, y que
+/// se mueva como un cuerpo de verdad (Pruebas/Cuerpo: topes de cada articulación, saltos, cierre del ciclo y pies que no
+/// resbalan). Qué se cuida en todo cuerpo que se mueve: «Cuerpos que se mueven», en playbooks/physics-motion.md del Hub.
 
 /// Un punto o una dirección en el espacio: x hacia la derecha de la imagen, y hacia arriba, z hacia quien mira.
 struct CoachEspacio: Equatable {
@@ -24,13 +26,15 @@ struct CoachEspacio: Equatable {
 enum CoachAngulo: CaseIterable {
     case troncoAdelante, troncoASuDerecha, cabezaAdelante
     case brazoDerechoAfuera, brazoDerechoAdelante, codoDerecho, brazoIzquierdoAfuera, brazoIzquierdoAdelante, codoIzquierdo
-    case musloAdelante, musloAfuera, rodilla, pantorrillaAfuera
+    case musloAdelante, musloAfuera, rodilla
+    /// Cuánto se queda atrás el antebrazo cuando el brazo sube o baja de lado. No se escribe en las claves: sale del desfase.
+    case arrastreDerecho, arrastreIzquierdo
 
     /// Parado, con los brazos sueltos.
     var dePie: Double {
         switch self {
         case .brazoDerechoAfuera, .brazoIzquierdoAfuera: return 10
-        case .musloAfuera, .pantorrillaAfuera: return 5
+        case .musloAfuera: return 5
         default: return 0
         }
     }
@@ -45,6 +49,10 @@ struct CoachMovimiento {
     let claves: [Clave]
     /// Hacia dónde mira el cuerpo: 0 a la cámara, 90 de perfil.
     var giro = 0.0
+    /// La cabeza se suelta después del tronco (y al subir llega de última). Si no, va con él: compensa y la mirada no se mueve.
+    var cabezaAlFinal = false
+    /// Lo que tarda el codo en seguir al hombro (s). Propio y orientativo: se nota, pero no parece un brazo flojo.
+    static let desfase = 0.1
     var ciclo: Double { max(0.1, claves.last?.t ?? 1) }
     /// El momento en que está en su punto.
     var punto: Double { let h = claves.filter(\.honda); return ((h.first?.t ?? 0) + (h.last?.t ?? 0)) / 2 }
@@ -55,24 +63,38 @@ struct CoachMovimiento {
         case .encuadre: return CoachMovimiento(claves: [Clave(0), Clave(7)])
         case .sentadilla:
             let arriba: CoachPostura = [.brazoDerechoAfuera: 172, .brazoIzquierdoAfuera: 172]
-            let abajo = arriba.merging([.troncoAdelante: 34, .cabezaAdelante: -18, .musloAdelante: 80, .musloAfuera: 20, .rodilla: 103, .pantorrillaAfuera: -10]) { $1 }
+            // El tobillo (rodilla menos muslo) no pasa de 20 grados, y el cuello compensa casi todo lo que se inclina el tronco.
+            let abajo = arriba.merging([.troncoAdelante: 38, .cabezaAdelante: -28, .musloAdelante: 80, .musloAfuera: 20, .rodilla: 100]) { $1 }
             return CoachMovimiento(claves: [Clave(0), Clave(1.1, arriba), Clave(3.1, abajo, honda: true), Clave(5, abajo, honda: true), Clave(6.4, arriba), Clave(7.8), Clave(8.2)])
         case .lateral:
             let sube: CoachAngulo = lado == .izquierda ? .brazoDerechoAfuera : .brazoIzquierdoAfuera, signo = lado == .izquierda ? -1.0 : 1.0
             // El otro brazo cuelga: se separa del tronco lo que el tronco se inclina, y queda a lo largo de la pierna.
             let baja: CoachAngulo = lado == .izquierda ? .brazoIzquierdoAfuera : .brazoDerechoAfuera
-            let brazo: CoachPostura = [sube: 170], inclinada: CoachPostura = [sube: 172, baja: 40, .troncoASuDerecha: 34 * signo]
+            let brazo: CoachPostura = [sube: 170], inclinada: CoachPostura = [sube: 172, baja: 36, .troncoASuDerecha: 30 * signo]   // 30: lo que da la columna sin mover la cadera
             return CoachMovimiento(claves: [Clave(0), Clave(1.1, brazo), Clave(3.1, inclinada, honda: true), Clave(5, inclinada, honda: true), Clave(6.4, brazo), Clave(7.8), Clave(8.2)])
         case .piernas:
             let abajo: CoachPostura = [.troncoAdelante: 112, .cabezaAdelante: 25, .musloAdelante: 9, .brazoDerechoAdelante: 118, .brazoIzquierdoAdelante: 118,
                                        .brazoDerechoAfuera: 4, .brazoIzquierdoAfuera: 4]
-            return CoachMovimiento(claves: [Clave(0), Clave(0.8), Clave(3.2, abajo, honda: true), Clave(5.2, abajo, honda: true), Clave(7), Clave(7.6)], giro: 86)
+            return CoachMovimiento(claves: [Clave(0), Clave(0.8), Clave(3.2, abajo, honda: true), Clave(5.2, abajo, honda: true), Clave(7), Clave(7.6)], giro: 86, cabezaAlFinal: true)
         }
     }
 
     /// La postura en el segundo `t` (se repite). `alcance`: 1 llega hasta el punto; menos, se queda antes.
+    /// Cada parte sigue a la anterior: el antebrazo va donde estaba el brazo hace un momento. El codo solo se dobla hacia adelante,
+    /// así que al llevar el brazo al frente no se queda atrás (sería doblarlo al revés).
     func postura(_ t: Double, alcance: Double = 1) -> CoachPostura {
-        let s = max(0, t).truncatingRemainder(dividingBy: ciclo)
+        var r = enClaves(t, alcance)
+        let antes = enClaves(max(0, t) - Self.desfase, alcance)
+        func atras(_ a: CoachAngulo) -> Double { (antes[a] ?? a.dePie) - (r[a] ?? a.dePie) }
+        let der = (atras(.brazoDerechoAfuera), max(0, atras(.brazoDerechoAdelante))), izq = (atras(.brazoIzquierdoAfuera), max(0, atras(.brazoIzquierdoAdelante)))
+        r[.arrastreDerecho] = der.0; r[.arrastreIzquierdo] = izq.0
+        r[.codoDerecho] = (antes[.codoDerecho] ?? 0) + der.1; r[.codoIzquierdo] = (antes[.codoIzquierdo] ?? 0) + izq.1
+        if cabezaAlFinal { r[.cabezaAdelante] = antes[.cabezaAdelante] }
+        return r
+    }
+    /// Lo que dicen las claves en ese segundo, sin desfase. Un poco antes de empezar es el final de la vuelta anterior.
+    private func enClaves(_ t: Double, _ alcance: Double) -> CoachPostura {
+        let s = (t < 0 ? t + ciclo : t).truncatingRemainder(dividingBy: ciclo)
         let i = claves.lastIndex { $0.t <= s } ?? 0, j = min(i + 1, claves.count - 1), a = claves[i], b = claves[j]
         let k = b.t > a.t ? CoachMovimiento.suave((s - a.t) / (b.t - a.t)) : 0
         let p = lleva(i, alcance), q = lleva(j, alcance)
@@ -90,15 +112,21 @@ struct CoachMovimiento {
     static func suave(_ x: Double) -> Double { let k = min(1, max(0, x)); return k * k * (3 - 2 * k) }
 }
 
-/// El esqueleto de una postura, en metros y con medidas inventadas (1,75 m), con los pies siempre en su lugar.
+/// Lo que miden las piernas (m). La figura 3D trae las suyas: con ellas, sus pies tampoco resbalan.
+struct CoachPiernas: Equatable { var muslo = 0.44, pierna = 0.42 }
+
+/// El esqueleto de una postura, en metros y con medidas inventadas (1,75 m), con los pies siempre en su lugar: el pie manda y la
+/// pantorrilla sale de dónde pisa y de dónde quedó la rodilla.
 struct CoachEsqueleto {
     let uniones: [CoachUnion: CoachEspacio]
     /// Hacia dónde apunta cada segmento, sin el giro del cuerpo (la figura 3D gira entera).
     let direcciones: [CoachSegmento: CoachEspacio]
 
-    private static let muslo = 0.44, pierna = 0.42, tobillo = 0.08, tronco = 0.5, cabeza = 0.17, hombro = 0.18, cadera = 0.1, brazo = 0.29, antebrazo = 0.25
+    private static let tobillo = 0.08, tronco = 0.5, cabeza = 0.17, hombro = 0.18, cadera = 0.1, brazo = 0.29, antebrazo = 0.25
+    /// La parte de la inclinación hacia adelante que hace la pelvis; el resto lo dobla la columna.
+    static let enPelvis = 0.6
 
-    init(_ p: CoachPostura, giro: Double = 0) {
+    init(_ p: CoachPostura, giro: Double = 0, piernas: CoachPiernas = CoachPiernas()) {
         typealias E = CoachEspacio
         func g(_ a: CoachAngulo) -> Double { (p[a] ?? a.dePie) * .pi / 180 }
         let suDerecha = E(-1, 0, 0)
@@ -114,15 +142,18 @@ struct CoachEsqueleto {
             return x + y + z
         }
         var u: [CoachUnion: E] = [.raiz: E(0, 0, 0)], d: [CoachSegmento: E] = [:]
-        d[.pelvis] = ejes(g(.troncoAdelante) * 0.6, 0).arriba   // de lado no se ladea: los dos pies siguen en el piso
+        d[.pelvis] = ejes(g(.troncoAdelante) * Self.enPelvis, 0).arriba   // de lado no se ladea: los dos pies siguen en el piso
         d[.tronco] = t.arriba
         d[.cabeza] = c.arriba
 
         // Desde la cadera hacia abajo; al final todo se mueve para que los pies queden en su lugar.
         func pierna(_ l: Double, _ cad: CoachUnion, _ rod: CoachUnion, _ tob: CoachUnion, _ m: CoachSegmento, _ q: CoachSegmento) {
-            let a = enPierna(l, g(.musloAfuera), g(.musloAdelante)), b = enPierna(l, g(.pantorrillaAfuera), g(.musloAdelante) - g(.rodilla))
-            let c0 = suDerecha * (l * Self.cadera), r0 = c0 + a * Self.muslo
-            u[cad] = c0; u[rod] = r0; u[tob] = r0 + b * Self.pierna
+            // Cuánto queda cada tobillo hacia afuera de su cadera, de pie. No cambia: ahí pisa.
+            let pisada = (piernas.muslo + piernas.pierna) * sin(CoachAngulo.musloAfuera.dePie * .pi / 180)
+            let vuelve = asin(min(1, max(-1, (pisada - piernas.muslo * sin(g(.musloAfuera))) / piernas.pierna)))
+            let a = enPierna(l, g(.musloAfuera), g(.musloAdelante)), b = enPierna(l, vuelve, g(.musloAdelante) - g(.rodilla))
+            let c0 = suDerecha * (l * Self.cadera), r0 = c0 + a * piernas.muslo
+            u[cad] = c0; u[rod] = r0; u[tob] = r0 + b * piernas.pierna
             d[m] = a; d[q] = b
         }
         pierna(1, .caderaDerecha, .rodillaDerecha, .tobilloDerecho, .musloDerecho, .piernaDerecha)
@@ -135,13 +166,13 @@ struct CoachEsqueleto {
         u[.ojoIzquierdo] = cara - c.der * 0.032 + c.arriba * 0.035
         u[.orejaDerecha] = cab + c.der * 0.075 + c.arriba * 0.015
         u[.orejaIzquierda] = cab - c.der * 0.075 + c.arriba * 0.015
-        func brazo(_ l: Double, _ h: CoachUnion, _ cod: CoachUnion, _ mun: CoachUnion, _ afuera: Double, _ adelante: Double, _ codo: Double, _ s1: CoachSegmento, _ s2: CoachSegmento) {
-            let x = enTronco(l, afuera, adelante), y = enTronco(l, afuera, adelante + codo), h0 = n + t.der * (l * Self.hombro), c0 = h0 + x * Self.brazo
+        func brazo(_ l: Double, _ h: CoachUnion, _ cod: CoachUnion, _ mun: CoachUnion, _ afuera: Double, _ adelante: Double, _ codo: Double, _ arrastre: Double, _ s1: CoachSegmento, _ s2: CoachSegmento) {
+            let x = enTronco(l, afuera, adelante), y = enTronco(l, afuera + arrastre, adelante + codo), h0 = n + t.der * (l * Self.hombro), c0 = h0 + x * Self.brazo
             u[h] = h0; u[cod] = c0; u[mun] = c0 + y * Self.antebrazo
             d[s1] = x; d[s2] = y
         }
-        brazo(1, .hombroDerecho, .codoDerecho, .munecaDerecha, g(.brazoDerechoAfuera), g(.brazoDerechoAdelante), g(.codoDerecho), .brazoDerecho, .antebrazoDerecho)
-        brazo(-1, .hombroIzquierdo, .codoIzquierdo, .munecaIzquierda, g(.brazoIzquierdoAfuera), g(.brazoIzquierdoAdelante), g(.codoIzquierdo), .brazoIzquierdo, .antebrazoIzquierdo)
+        brazo(1, .hombroDerecho, .codoDerecho, .munecaDerecha, g(.brazoDerechoAfuera), g(.brazoDerechoAdelante), g(.codoDerecho), g(.arrastreDerecho), .brazoDerecho, .antebrazoDerecho)
+        brazo(-1, .hombroIzquierdo, .codoIzquierdo, .munecaIzquierda, g(.brazoIzquierdoAfuera), g(.brazoIzquierdoAdelante), g(.codoIzquierdo), g(.arrastreIzquierdo), .brazoIzquierdo, .antebrazoIzquierdo)
 
         let pies = (u[.tobilloDerecho]! + u[.tobilloIzquierdo]!) * 0.5, gira = giro * .pi / 180, alto = Self.tobillo
         uniones = u.mapValues { q in
