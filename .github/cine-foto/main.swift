@@ -51,7 +51,7 @@ func deHealth(forma: Double, lejos: Bool) -> (SCNScene, SCNNode, Double) {
 
 func muestras(_ rep: NSBitmapImageRep) -> String {
     var t = ""
-    for x in [0.06, 0.94] { for y in [0.08, 0.3, 0.5, 0.7, 0.92] {
+    for x in [0.06, 0.5, 0.94] { for y in [0.08, 0.3, 0.5, 0.7, 0.92] {
         if let c = rep.colorAt(x: Int(Double(rep.pixelsWide) * x), y: Int(Double(rep.pixelsHigh) * y)) { t += String(format: " %.2f", (c.redComponent + c.greenComponent + c.blueComponent) / 3) }
     }; t += " |" }
     return t
@@ -65,28 +65,27 @@ func foto(_ e: SCNScene, _ ojo: SCNNode, _ nombre: String, ancho: Int = 660, alt
     print(nombre, muestras(rep))
 }
 typealias Cambio = (inout ImagenCineReceta) -> Void
+func h(_ papel: Double, _ amb: Double, _ pri: Double, _ fuerza: Double) -> Cambio { { $0.papel = papel; $0.ambiente = amb; $0.principal = pri; $0.plantillaFuerza = fuerza } }
 let variantes: [(String, Cambio)] = [
     ("A", { _ in }),
-    ("B", { _ in }),   // sin la luz pareja del cuerpo: para saber si le llega a la pared
-    ("C", { $0.ambiente = 0.15; $0.papel = 0.88; $0.principal = 0.3 }),
-    ("D", { $0.ambiente = 0.15; $0.papel = 0.8; $0.principal = 0.45 }),
+    ("H1", h(0.80, 0, 0.04, 0.6)), ("H2", h(0.80, 0, 0.07, 0.6)), ("H3", h(0.80, 0, 0.12, 0.6)),
+    ("H4", h(0.86, 0, 0.05, 0.6)), ("H5", h(0.75, 0.3, 0.07, 0.6)), ("H6", h(0.80, 0, 0.07, 0.75)),
 ]
-for (nombre, forma, lejos, w, h) in [("iphone-cerca", 0.46, false, 660, 1434), ("iphone-lejos", 0.46, true, 660, 1434), ("ipad-cerca", 0.75, false, 1024, 1366)] {
+for (nombre, forma, lejos, w, hh) in [("iphone-lejos", 0.46, true, 660, 1434), ("iphone-cerca", 0.46, false, 660, 1434), ("ipad-cerca", 0.75, false, 1024, 1366)] {
     let antes = deHealth(forma: forma, lejos: lejos)
-    foto(antes.0, antes.1, "health-\(nombre)-0-antes", ancho: w, alto: h)
-    for (v, cambio) in (nombre == "ipad-cerca" ? Array(variantes.prefix(1)) : variantes) {
+    foto(antes.0, antes.1, "health-\(nombre)-0-antes", ancho: w, alto: hh)
+    for (v, cambio) in (nombre == "iphone-lejos" ? variantes : Array(variantes[1...2])) {
         let x = deHealth(forma: forma, lejos: lejos)
         let m = ImagenCineMontaje(x.0, lugar: .health, ojo: x.1, medida: ImagenCineMedida(), quieto: true, nivel: .alto)
         cambio(&m.receta); m.aplica(); m.neblina(camara: x.2)
-        if v == "B" { x.0.rootNode.enumerateHierarchy { n, _ in if n.light?.type == .ambient { n.light?.intensity = 0 } } }
-        foto(x.0, x.1, "health-\(nombre)-1-\(v)", ancho: w, alto: h)
+        foto(x.0, x.1, "health-\(nombre)-1-\(v)", ancho: w, alto: hh)
     }
 }
 do {
-    let x = deHealth(forma: 0.46, lejos: false)
+    let x = deHealth(forma: 0.46, lejos: true)
     let m = ImagenCineMontaje(x.0, lugar: .health, ojo: x.1, medida: ImagenCineMedida(), quieto: true, nivel: .bajo)
-    m.neblina(camara: x.2)
-    foto(x.0, x.1, "health-iphone-cerca-2-bajo")
+    h(0.80, 0, 0.07, 0)(&m.receta); m.aplica(); m.neblina(camara: x.2)
+    foto(x.0, x.1, "health-iphone-lejos-2-bajo")
 }
 func deBody() -> SCNScene {
     let e = SCNScene(), cuerpo = FiguraEscena.nodo(malla), barro = SCNMaterial()
@@ -103,21 +102,22 @@ do {
     let i = r.snapshot(atTime: 0, with: CGSize(width: 660, height: 1434), antialiasingMode: .multisampling4X)
     if let t = i.tiffRepresentation, let rep = NSBitmapImageRep(data: t), let png = rep.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: "\(salida)/body-0-antes.png")) }
 }
-let deCuerpo: [(String, Cambio)] = [("A", { _ in }), ("B", { $0.papel = 0.9 }), ("C", { $0.ambiente = 1.4; $0.principal = 0.35 })]
+func b(_ papel: Double, _ amb: Double, _ pri: Double, _ calidez: Double = 5600) -> Cambio { { $0.papel = papel; $0.ambiente = amb; $0.principal = pri; $0.calidez = calidez } }
+let deCuerpo: [(String, Cambio)] = [("B1", b(0.9, 1.8, 0.25)), ("B2", b(0.9, 2.2, 0.18)), ("B3", b(1.0, 1.8, 0.2, 6200)), ("B4", b(0.9, 1.5, 0.3, 6200))]
 for (v, cambio) in deCuerpo {
     let e = deBody(), m = ImagenCineMontaje(e, lugar: .body, quieto: true, nivel: .alto)
     cambio(&m.receta); m.aplica()
     foto(e, m.ojo, "body-1-\(v)")
-    if v == "A" {
+    if v == "B1" {
         m.ojo.simdPosition = SIMD3<Float>(0.9, 1.45, 1.6); m.ojo.simdLook(at: SIMD3<Float>(0, 1.35, 0)); m.neblina(camara: 1.1)
-        foto(e, m.ojo, "body-2-A-cerca")
+        foto(e, m.ojo, "body-2-B1-cerca")
     }
 }
-for (v, cambio) in deCuerpo {
+for (v, cambio) in [("C1", b(1, 1.2, 0.2)), ("C2", b(1, 1.5, 0.15, 6200)), ("C3", b(1, 1.0, 0.25, 6200))] as [(String, Cambio)] {
     let e = deBody(), ojo = SCNNode(), c = SCNCamera()
     c.usesOrthographicProjection = true; c.orthographicScale = 1.125; c.zNear = 0.1; c.zFar = 20
     ojo.camera = c; ojo.simdPosition = SIMD3<Float>(0, 0.99, 8); e.rootNode.addChildNode(ojo)
-    if v == "A" {
+    if v == "C1" {
         for (tipo, fuerza, g) in [(SCNLight.LightType.ambient, 550.0, SIMD3<Float>()), (.directional, 900.0, SIMD3<Float>(-0.6, 0.5, 0))] {
             let l = SCNLight(), nn = SCNNode(); l.type = tipo; l.intensity = CGFloat(fuerza); nn.light = l; nn.simdEulerAngles = g; nn.name = "vieja"; e.rootNode.addChildNode(nn)
         }
