@@ -39,6 +39,10 @@ for l in ImagenCineLugar.allCases {
             if !(r.hdr && r.ambiente > 0 && r.contacto > 0) { vale(false, "\(donde): HDR, cielo y sombra de contacto van en todos los niveles") }
             if r.plantilla == nil && (r.brisa || r.plantillaFuerza != 0) { vale(false, "\(donde): sin plantilla no hay brisa") }
             if r.principal == 0 && (r.sombra || r.plantilla != nil) { vale(false, "\(donde): sin luz principal no hay sombra ni plantilla") }
+            // Juan: «nada oscuro». El papel del escenario va claro, y sobre un cuerpo la luz principal no quema: llena el cielo.
+            if r.papel < 0.85 || r.piso < 0.7 || r.papel * r.piso > 1 || r.fondo < 0 || r.fondo > 0.3 { vale(false, "\(donde): el piso y la pared van claros") }
+            if r.alCuerpo && (r.principal > 0.1 || r.ambiente < 1) { vale(false, "\(donde): sobre un cuerpo llena el cielo y la principal solo da la forma") }
+            if r.vineta > 0.2 { vale(false, "\(donde): la viñeta apenas se nota") }
             if r.plantillaFuerza > 0.85 || (r.alCuerpo && r.plantillaFuerza > 0.25) { vale(false, "\(donde): la plantilla va suave, y más suave sobre un cuerpo") }
         }
     }
