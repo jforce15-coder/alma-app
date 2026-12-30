@@ -1131,7 +1131,7 @@ jobs:
           grep -q -- '-weak_framework FoundationModels' project.yml || { echo "::error file=project.yml::FoundationModels va enlazada débil (-weak_framework): sin eso la app se cae al abrir en iOS 17 a 25."; exit 1; }
           # Al terminar de medir, la pantalla despierta queda como la pidan las demás partes: CerebroLocal.otraParteDespierta las nombra.
           D="$(grep -rl 'isIdleTimerDisabled' --include='*.swift' Alma Moments Clubs | LC_ALL=C sort | tr '\n' ' ')"
-          [ "$D" = "Alma/AlmaExpandida.swift Alma/Aprender.swift Alma/CerebroLocal.swift Alma/Conferencia.swift Alma/GuiaCamino.swift Alma/Health/EscaneoVista.swift Alma/Macro.swift Alma/SesionAgente.swift Alma/TarjetasClub.swift " ] || { echo "::error file=Alma/CerebroLocal.swift::Cambió quién deja la pantalla despierta ($D). Súmalo o quítalo en CerebroLocal.otraParteDespierta y en esta lista: si no, al terminar la medición se le apaga la pantalla."; exit 1; }
+          [ "$D" = "Alma/AlmaExpandida.swift Alma/Aprender.swift Alma/CerebroLocal.swift Alma/Conferencia.swift Alma/GuiaCamino.swift Alma/Health/CoachModelo.swift Alma/Health/EscaneoVista.swift Alma/Macro.swift Alma/SesionAgente.swift Alma/TarjetasClub.swift " ] || { echo "::error file=Alma/CerebroLocal.swift::Cambió quién deja la pantalla despierta ($D). Súmalo o quítalo en CerebroLocal.otraParteDespierta y en esta lista: si no, al terminar la medición se le apaga la pantalla."; exit 1; }
           xcrun swiftc Alma/CerebroLocalReglas.swift Pruebas/CerebroLocal/main.swift -o /tmp/cerebro-local
           /tmp/cerebro-local
       # «Qué puede este equipo» (Juan, 23-dic-2026): la voz, el dictado, el modelo de Apple y lo de hoy, en palabras simples. Lógica pura.
@@ -2200,7 +2200,7 @@ jobs:
             grep -q 'Avisos.pideCamara(webView)' "$f" || { echo "::error file=$f::Una página que pide la cámara pasa por Avisos.pideCamara: con Moments abierto no la recibe."; exit 1; }
           done
           for f in $(grep -rl --include=*.swift 'AVCaptureSession()' Alma Clubs); do
-            case "$f" in Alma/CamaraEnVivo.swift|Alma/CamaraSeguimiento.swift|Clubs/ClubsGrabador.swift|Alma/Health/EscaneoSoloVista.swift) ;; *) echo "::error file=$f::Otra función que prende la cámara: que ceda el turno a la Cámara de Alma (TurnoCamara) y agrégala aquí."; exit 1 ;; esac
+            case "$f" in Alma/CamaraEnVivo.swift|Alma/CamaraSeguimiento.swift|Alma/Health/CoachCamara.swift|Clubs/ClubsGrabador.swift|Alma/Health/EscaneoSoloVista.swift) ;; *) echo "::error file=$f::Otra función que prende la cámara: que ceda el turno a la Cámara de Alma (TurnoCamara) y agrégala aquí."; exit 1 ;; esac
           done
 
       # Gestos con la mano (Juan, 12-dic-2026): con el estabilizador conectado, Alma a la vista y el ajuste encendido, el pellizco
@@ -3357,6 +3357,46 @@ jobs:
           [ "$(grep -E '^import ' Alma/Health/SaludPortadaReglas.swift | tr '\n' ' ')" = "import Foundation " ] || { echo "::error file=Alma/Health/SaludPortadaReglas.swift::Las reglas de la portada solo importan Foundation."; exit 1; }
           xcrun swiftc Alma/Health/SaludPortadaReglas.swift Pruebas/SaludPortada/main.swift -o /tmp/salud-portada && /tmp/salud-portada
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/Health/EscaneoReglas.swift Alma/Health/SaludPortadaReglas.swift Pruebas/SaludCubo/main.swift -o /tmp/salud-cubo && /tmp/salud-cubo
+
+      # El coach de Alma, «Flexibilidad guiada» (Juan, 29-dic-2026: «primero te sale un video del coach… luego tú lo haces… viéndote»,
+      # «poner los palitos y los puntitos en las articulaciones e ir guiando a la persona»): la cámara de enfrente se mira solo en el
+      # teléfono (nada se guarda, nada sale, sin reconocer caras); se guardan nada más la marca y el nivel, cifrados. Qué se corrige,
+      # cuándo y hacia qué lado: CoachReglas; cómo se mueve el coach: CoachMovimientoReglas.
+      - name: Probar el coach
+        if: env.SUBIR != 'true'
+        run: |
+          C=Alma/Health/CoachCamara.swift; M=Alma/Health/CoachModelo.swift; V=Alma/Health/CoachVista.swift
+          limpio() { sed -E 's#(^|[[:space:]])//.*$##' "$1"; }
+          TODO=$(for f in Alma/Health/Coach*.swift; do limpio "$f"; done); LC=$(limpio "$C"); LM=$(limpio "$M"); LV=$(limpio "$V")
+          if grep -nE 'URLSession|URLRequest|https?:|WK[A-Z]|Puente|NWConnection|MCSession|Pasteboard|UIActivity|ShareLink|PHPhoto|PHAsset|SavedPhotos|HKHealth|HealthKit|[^.[:alnum:]]print\(|debugPrint|dump\(|NSLog|os_log|Logger|anotar\(|fileExporter|Transferable|temporaryDirectory|cachesDirectory|documentDirectory|UserDefaults|AppStorage' <<< "$TODO" | grep .; then
+            echo "::error file=$C::El coach trabaja solo en el teléfono: sin red, sin Fotos, sin Apple Salud, sin compartir y sin registros."; exit 1
+          fi
+          if grep -nE 'AVCaptureMovieFileOutput|AVCapturePhotoOutput|AVAssetWriter|AVCaptureAudio|SFSpeech|jpegData|pngData|heicRepresentation|CIContext|snapshot\(|drawHierarchy|ImageRenderer|UIGraphics|VNDetectFace|VNFace|CIDetector|FaceObservation' <<< "$TODO" | grep .; then
+            echo "::error file=$C::La cámara del coach no toma fotos, no graba, no usa el micrófono, no saca capturas y no reconoce caras: de cada cuadro salen las uniones del cuerpo y el cuadro se suelta."; exit 1
+          fi
+          I=$(cat Alma/Health/Coach*.swift | grep -E '^import ' | sort -u | tr '\n' ' ')
+          [ "$I" = "import AVFoundation import Foundation import SceneKit import SwiftUI import Vision " ] || { echo "::error file=$V::El coach solo importa lo que ya usa ($I)."; exit 1; }
+          for f in Alma/Health/CoachReglas Alma/Health/CoachMovimientoReglas; do
+            [ "$(grep -E '^import ' "${f}.swift" | tr '\n' ' ')" = "import Foundation " ] || { echo "::error file=${f}.swift::Las reglas del coach solo importan Foundation: así se prueban solas."; exit 1; }
+          done
+          [ "$(grep -l 'import Vision' Alma/Health/Coach*.swift)" = "$C" ] || { echo "::error file=$C::Los cuadros de la cámara se miran en un solo archivo: CoachCamara."; exit 1; }
+          for q in 'TurnoCamara.shared.tomar(sena)' 'TurnoCamara.shared.soltar(' 'automaticallyConfiguresApplicationAudioSession = false' 'alwaysDiscardsLateVideoFrames = true' 'c.isVideoMirrored = false' 'c.isVideoMirrored = true' 'layerRectConverted(fromMetadataOutputRect:' 'wasInterruptedNotification'; do
+            grep -qF -- "$q" <<< "$LC" || { echo "::error file=$C::Falta «$q»: la cámara del coach pide su turno, no toca el audio, mira sin espejo (izquierda y derecha son las de la persona) y dibuja con el marco de la propia vista previa."; exit 1; }
+          done
+          for q in 'private enum CoachGuardado' '.completeFileProtection' 'as? FileProtectionType == .complete' 'isExcludedFromBackup = true' 'if rota { nota = CoachTexto.noSeAbre }'; do
+            grep -qF -- "$q" <<< "$LM" || { echo "::error file=$M::Falta «$q»: lo único que se guarda (marca y nivel) va cifrado, fuera de iCloud, privado a su archivo y sin escribir encima de lo que no se pudo abrir."; exit 1; }
+          done
+          for q in '.modifier(CoachVigia(tapada: $tapada))' 'm.tapada = t; if t { m.interrumpe() }' '.onDisappear { m.seVa() }' 'EscaneoReglas.tapada(' 'CoachTexto.aviso' 'CoachTexto.privado'; do
+            grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: al salir de Alma se tapa y se apaga la cámara, y antes de empezar se dice que pares si te duele y que ninguna imagen sale."; exit 1; }
+          done
+          # Una sola puerta a la cámara, y no se abre con la tapa puesta (ni si se puso durante la pregunta del permiso).
+          [ "$(grep -cF 'camara.abrir()' <<< "$TODO")" = 1 ] && grep -A1 -F 'private func abre() {' <<< "$LM" | grep -qF 'guard CoachPuerta.de(tapada: tapada, lleva: .infinity) == .abre else { return }' || { echo "::error file=$M::La cámara se abre solo en abre(), y lo primero que hace es mirar la tapa (CoachPuerta)."; exit 1; }
+          # «Parar» va después de la tapa en el ZStack, o sea encima: siempre se puede parar.
+          awk '/if tapada \{/&&!t{t=NR} /else \{ parar \}/&&!c{c=NR} END{exit (t&&c&&c>t)?0:1}' <<< "$LV" || { echo "::error file=$V::El botón Parar va después de la tapa (if tapada { … }): así queda encima de todo y siempre se puede parar."; exit 1; }
+          grep -qF '.fullScreenCover(isPresented: $coach) { CoachVista() }' Alma/Health/SaludMasDatos.swift || { echo "::error file=Alma/Health/SaludMasDatos.swift::El coach se abre desde Health (Más datos › Movimiento)."; exit 1; }
+          # El repo es público: aquí no van ni las fotos, ni los videos, ni la figura 3D de la coach (se mira lo que está subido, no lo que baje la compilación).
+          if git ls-files | grep -iE '(^|/)coach[^/]*\.(png|jpe?g|webp|hei[cf]|avif|gif|mp4|mov|m4v|usd[acz]?|glb|fbx)$'; then echo "::error::El repo es público: las fotos, los videos y la figura 3D de la coach no van aquí."; exit 1; fi
+          xcrun swiftc Alma/Health/CoachReglas.swift Alma/Health/CoachMovimientoReglas.swift Pruebas/Coach/main.swift -o /tmp/coach && /tmp/coach
 
       # «Mi cuerpo», la primera rebanada de Body Skills (Juan, 29-dic-2026: «que automáticamente esté conectado con mi gimnasio,
       # esté conectado con mi Health App»): peso, grasa, masa magra, altura, cintura, VO2 máx y ejercicios de Apple Salud (solo

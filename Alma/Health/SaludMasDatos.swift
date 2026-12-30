@@ -16,6 +16,7 @@ struct SaludMasDatos: View {
     @State private var conexion = false
     @State private var ajustes = false
     @State private var respira = false
+    @State private var coach = false
 
     var body: some View {
         GeometryReader { g in
@@ -51,6 +52,7 @@ struct SaludMasDatos: View {
         .sheet(isPresented: $ajustes) { AjustesAnillo(m: m) }
         .fullScreenCover(isPresented: $conexion) { ConexionVista(m: m) }
         .fullScreenCover(isPresented: $respira) { RespiraVista() }
+        .fullScreenCover(isPresented: $coach) { CoachVista() }
     }
 
     private func abrirConexion() { m.reiniciarConexion(); Portal.shared.pasar(tono: .claro) { conexion = true } }
@@ -148,6 +150,7 @@ struct SaludMasDatos: View {
         return Capitulo(nombre: "Movimiento", foto: "cap-movimiento", pie: Color(hex: 0xCDB9A8), ancho: w, arriba: a) {
             Titulo("Muévete.", "Alma lleva\nla cuenta.").aparece(0)
         } tarjetas: {
+            Pildora("Flexibilidad guiada") { Portal.shared.pasar(tono: .claro) { coach = true } }.aparece(1)
             Vidrio {
                 Etiqueta("Pasos")
                 Text(Formato.miles(m.pasos)).font(Tipo.serif(58, .medium)).contentTransition(.numericText())
