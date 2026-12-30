@@ -196,7 +196,7 @@ struct MiCuerpoVista: View {
                 }
             case .lista(let d): medidas(d)
             }
-            Fila("Usar mi peso", m.guardado.usaPeso ? "Sale oculto hasta que toques «Mostrar»" : "Alma no lo lee ni lo muestra") {
+            Fila("Usar mi peso", BodySkillsReglas.notaPeso(usa: m.guardado.usaPeso)) {
                 Toggle("Usar mi peso", isOn: Binding(get: { m.guardado.usaPeso }, set: { pesoVisible = false; m.usaPeso($0) })).labelsHidden().tint(Tinta.tinta).disabled(m.roto)
             }
         }
@@ -212,21 +212,22 @@ struct MiCuerpoVista: View {
     @ViewBuilder private func medida(_ x: BodySkillsReglas.Medida, _ d: SaludCuerpo.Datos) -> some View {
         let l = d.lecturas[x] ?? [], u = l.max { $0.fecha < $1.fecha }
         let c = u.flatMap { BodySkillsReglas.cifra(x, $0.valor, libras: d.libras, pulgadas: d.pulgadas) }
-        if x == .peso, !pesoVisible {
+        // El peso y lo que deja sacarlo (la masa magra) van juntos: qué se tapa lo dice BodySkillsReglas, nunca esta pantalla.
+        if BodySkillsReglas.oculta(x, pesoVisible: pesoVisible) {
             hoja {
                 Etiqueta(x.nombre)
                 Text("Mostrar").font(Tipo.serif(30, .medium)).frame(minHeight: 44)
-                nota("Oculto")
+                nota(BodySkillsReglas.notaOculta(x))
             }
             .boton { pesoVisible = true }
-            .accessibilityElement(children: .ignore).accessibilityLabel("Peso, oculto").accessibilityHint("Toca para mostrarlo").accessibilityAddTraits(.isButton)
+            .accessibilityElement(children: .ignore).accessibilityLabel("\(x.nombre), sin mostrar").accessibilityHint("Toca para ver tu peso y tu masa magra").accessibilityAddTraits(.isButton)
             .accessibilityAction { pesoVisible = true }
         } else {
             hoja {
                 HStack {
                     Etiqueta(x.nombre)
                     Spacer(minLength: 4)
-                    if x == .peso { Button("Ocultar") { pesoVisible = false }.font(Tipo.sans(12, .semibold)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()).padding(.vertical, -14) }
+                    if BodySkillsReglas.dicePeso(x) { Button("Ocultar") { pesoVisible = false }.font(Tipo.sans(12, .semibold)).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()).padding(.vertical, -14) }
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(c?.valor ?? "—").font(Tipo.serif(34, .medium)).lineLimit(1).minimumScaleFactor(0.6)
