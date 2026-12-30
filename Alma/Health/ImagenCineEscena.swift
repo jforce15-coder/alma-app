@@ -53,7 +53,7 @@ final class ImagenCineMontaje {
         self.fijo = fijo
         let m = medida ?? ImagenCineMedida.de(escena.rootNode)
         self.medida = m
-        nivel = fijo ?? ImagenCineReglas.nivel(Self.aparato())
+        nivel = fijo ?? .alto   // solo en la rama de capturas
         receta = ImagenCineReglas.receta(lugar, nivel, quieto: quieto)
         let u = m.unidad, pie = SIMD3<Float>(m.x, m.piso, m.z)
         func lugarDe(_ p: SIMD3<Double>) -> SIMD3<Float> { pie + SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z)) * u }

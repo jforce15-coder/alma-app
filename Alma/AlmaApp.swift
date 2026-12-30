@@ -43,7 +43,7 @@ struct AlmaApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RaizCaptura()
                 .environmentObject(navegador)
                 // alma://abrir?u=<enlace> (atajo de Compartir de iOS) o alma://https://… · alma://calle?on=1|0 (Modo calle) · alma://alice (Modo Alice) · alma://camara (Cámara de Alma) · alma://clubs (Clubs)
                 // Un archivo («Compartir» o «Abrir en Alma» desde Archivos, Mail…): queda cargado en el chat del inicio (ArchivosEntrada.swift)
@@ -119,4 +119,16 @@ extension Color {
     static let almaTinta = Color(red: 0x3E / 255, green: 0x3F / 255, blue: 0x3F / 255)
     static let almaFondo = Color(red: 0xF5 / 255, green: 0xF3 / 255, blue: 0xF0 / 255)
     static let almaBorde = Color(red: 0xD8 / 255, green: 0xD4 / 255, blue: 0xCE / 255)
+}
+
+/// Solo en la rama de capturas (nunca en main): abre directo la pantalla que dice CAPTURA, en el simulador.
+private struct RaizCaptura: View {
+    var body: some View {
+        switch ProcessInfo.processInfo.environment["CAPTURA"] {
+        case "salud": SaludVista()
+        case "mejorar": EscaneoVista()
+        case "body": CapturaBody()
+        default: ContentView()
+        }
+    }
 }

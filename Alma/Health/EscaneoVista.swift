@@ -1220,3 +1220,20 @@ extension EscaneoModelo {
     /// «Cancelar» en el modo solo: se borra lo que quedó a medias y se vuelve a elegir el camino.
     func soloCancela() { salir(); paso = .preparar }
 }
+
+/// Solo en la rama de capturas (nunca en main): el modelo de Body con un avatar estándar de barro, que no es de nadie.
+struct CapturaBody: View {
+    var body: some View {
+        if let u = Self.archivo { Modelo3D(archivo: u).ignoresSafeArea() } else { Text("sin modelo") }
+    }
+    static let archivo: URL? = {
+        guard let f = Bundle.main.url(forResource: "cuerpo-mujer", withExtension: "malla"), let d = try? Data(contentsOf: f),
+              let m = try? d.withUnsafeBytes({ try FiguraReglas.malla($0) }) else { return nil }
+        let e = SCNScene(), n = FiguraEscena.nodo(m), barro = SCNMaterial()
+        barro.diffuse.contents = UIColor(red: 0.62, green: 0.6, blue: 0.58, alpha: 1)
+        n.geometry?.materials = [barro]
+        e.rootNode.addChildNode(n)
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("captura-body.scn")
+        return e.write(to: u, options: nil, delegate: nil, progressHandler: nil) ? u : nil
+    }()
+}

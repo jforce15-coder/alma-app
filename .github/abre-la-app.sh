@@ -1,4 +1,5 @@
 #!/bin/bash
+# RAMA DESECHABLE (no se une): capturas de Health y de Body con la imagen de cine, en iPhone y iPad simulados.
 # Compila Alma como la que va a TestFlight, la abre en un iPhone simulado y mira que siga viva (24-dic-2026: la 1221 se cerraba
 # al abrir y ninguna revisión la abría). El hilo principal del iPhone tiene 1 MB de pila y el del simulador 8: se le da PILA,
 # menos que al iPhone, para que falle aquí antes de llegar al teléfono.  Uso: bash .github/abre-la-app.sh [PILA en hexadecimal]
@@ -23,27 +24,32 @@ plutil -convert xml1 "$E.xml"; derq query -f xml -i "$E.xml" -o "$E.der" --raw
 xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=NO \
   -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO DEBUG_INFORMATION_FORMAT=dwarf STRIP_INSTALLED_PRODUCT=NO \
   OTHER_LDFLAGS="\$(inherited) -Wl,-stack_size,$PILA -Wl,-sectcreate,__TEXT,__entitlements,$E.xml -Wl,-sectcreate,__TEXT,__ents_der,$E.der" build > build.log 2>&1 || { grep -E "error:" -A3 build.log | head -60; tail -15 build.log; exit 1; }
-U=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) for x in d[k] if 'iPhone' in x['name'] and 'Pro' in x['name']][-1])")
-xcrun simctl boot "$U"; xcrun simctl bootstatus "$U" -b >/dev/null
-APP=build/dd/Build/Products/Release-iphonesimulator/Alma.app
-xcrun simctl install "$U" "$APP"; ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
-mal=0
-for i in 1 2 3; do
-  P=$(xcrun simctl launch "$U" "$ID" | awk '{print $2}'); sleep 20
-  if kill -0 "$P" 2>/dev/null; then echo "Vuelta $i (pila $PILA): abierta"; else echo "Vuelta $i (pila $PILA): se cerró"; mal=1; fi
-  if [ "$i" = 1 ]; then xcrun simctl io "$U" screenshot abre.png >/dev/null 2>&1 || true; fi
+APP=build/dd/Build/Products/Release-iphonesimulator/Alma.app; ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+mkdir -p capturas
+elige() { xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) for x in d[k] if sys.argv[1] in x['name'] and 'Pro' in x['name']][-1])" "$1"; }
+saca() {   # aparato, nombre, pantalla, avatar elegido (vacío = primera vez)
+  D="$(xcrun simctl get_app_container "$U" "$ID" data)/Library/Application Support/Escaneo"; mkdir -p "$D"; rm -f "$D/estandar"
+  [ -z "$4" ] || printf %s "$4" > "$D/estandar"
+  P=$(SIMCTL_CHILD_CAPTURA="$3" xcrun simctl launch "$U" "$ID" | awk '{print $2}'); sleep 45
+  # Una Mac lenta tarda en dibujar el primer cuadro: si la captura sale lisa (pesa menos de 150 KB), se espera y se repite.
+  for v in 1 2 3 4 5; do
+    xcrun simctl io "$U" screenshot "capturas/$1-$2.png" >/dev/null 2>&1 || echo "sin captura: $1-$2"
+    [ "$(stat -f %z "capturas/$1-$2.png" 2>/dev/null || echo 0)" -lt 150000 ] || break
+    echo "$1-$2: lisa, vuelta $v"; sleep 30
+  done
+  kill -0 "$P" 2>/dev/null && echo "$1-$2: abierta" || echo "$1-$2: se cerró"
   xcrun simctl terminate "$U" "$ID" 2>/dev/null || true; sleep 1
+}
+for a in iPhone iPad; do
+  U=$(elige "$a"); xcrun simctl boot "$U"; xcrun simctl bootstatus "$U" -b >/dev/null
+  xcrun simctl status_bar "$U" override --time 9:41 --batteryState charged --batteryLevel 100 || true
+  xcrun simctl install "$U" "$APP"
+  saca "$a" 0-calienta salud ""
+  saca "$a" 1-primera-vez salud ""
+  saca "$a" 2-portada-hombre salud hombre
+  saca "$a" 3-portada-mujer salud mujer
+  saca "$a" 4-mejorar-mi-3d mejorar mujer
+  saca "$a" 5-body body mujer
+  xcrun simctl shutdown "$U" || true
 done
-[ "$mal" = 0 ] && { echo "OK: Alma abre y sigue abierta."; exit 0; }
-sleep 8
-f=$(ls -t ~/Library/Logs/DiagnosticReports/Alma*.ips 2>/dev/null | head -1 || true)
-[ -z "$f" ] || python3 - "$f" <<'P'
-import json, sys
-d = json.loads(open(sys.argv[1]).read().split("\n", 1)[1]); im = d.get("usedImages", [])
-print(d.get("exception"), d.get("asi"), d.get("exceptionReason"))
-for th in d.get("threads", []):
-    if th.get("triggered"):
-        for x in th["frames"][:60]: print(" ", im[x["imageIndex"]].get("name"), x.get("symbol"), x.get("sourceFile", ""), x.get("sourceLine", ""))
-P
-echo "::error::Alma se cierra al abrir. Si arriba dice EXC_BAD_ACCESS y se repiten vistas de SwiftUI, el tipo de una pantalla creció de más: pártela y que cada parte devuelva AnyView (ver body en Alma/ContentView.swift)."
-exit 1
+ls -la capturas
