@@ -30,7 +30,12 @@ saca() {   # aparato, nombre, pantalla, avatar elegido (vacío = primera vez)
   D="$(xcrun simctl get_app_container "$U" "$ID" data)/Library/Application Support/Escaneo"; mkdir -p "$D"; rm -f "$D/estandar"
   [ -z "$4" ] || printf %s "$4" > "$D/estandar"
   P=$(SIMCTL_CHILD_CAPTURA="$3" xcrun simctl launch "$U" "$ID" | awk '{print $2}'); sleep 45
-  xcrun simctl io "$U" screenshot "capturas/$1-$2.png" >/dev/null 2>&1 || echo "sin captura: $1-$2"
+  # Una Mac lenta tarda en dibujar el primer cuadro: si la captura sale lisa (pesa menos de 150 KB), se espera y se repite.
+  for v in 1 2 3 4 5; do
+    xcrun simctl io "$U" screenshot "capturas/$1-$2.png" >/dev/null 2>&1 || echo "sin captura: $1-$2"
+    [ "$(stat -f %z "capturas/$1-$2.png" 2>/dev/null || echo 0)" -lt 150000 ] || break
+    echo "$1-$2: lisa, vuelta $v"; sleep 30
+  done
   kill -0 "$P" 2>/dev/null && echo "$1-$2: abierta" || echo "$1-$2: se cerró"
   xcrun simctl terminate "$U" "$ID" 2>/dev/null || true; sleep 1
 }
