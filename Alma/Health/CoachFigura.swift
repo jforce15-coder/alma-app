@@ -75,7 +75,7 @@ final class CoachFigura {
         camara.camera = c
         camara.position = SCNVector3(0, Float(CoachEsqueleto.alto * (CoachEsqueleto.piso - 0.5)), 8)
         escena.rootNode.addChildNode(camara)
-        // La luz ya no se arma aquí: el cielo, la luz principal con su plantilla, la sombra en el piso y el HDR son de la receta.
+        // La luz ya no se arma aquí: el cielo, la luz principal con su plantilla, su sombra y el HDR son de la receta.
         // El piso está en 0 y la figura mide lo que la silueta, del tobillo al cuello.
         cine = ImagenCineMontaje(escena, lugar: .coach, ojo: camara, medida: ImagenCineMedida(unidad: Float(arriba.y - abajo.y) * 1.25), quieto: UIAccessibility.isReduceMotionEnabled)
     }
