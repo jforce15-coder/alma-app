@@ -67,9 +67,9 @@ func foto(_ e: SCNScene, _ ojo: SCNNode, _ nombre: String, ancho: Int = 660, alt
 typealias Cambio = (inout ImagenCineReceta) -> Void
 let variantes: [(String, Cambio)] = [
     ("A", { _ in }),
-    ("B", { $0.ambiente = 0.8; $0.principal = 0.2 }),
-    ("C", { $0.ambiente = 1.2; $0.principal = 0.2 }),
-    ("D", { $0.reflejo = 0; $0.brillo = 0 }),
+    ("B", { _ in }),   // sin la luz pareja del cuerpo: para saber si le llega a la pared
+    ("C", { $0.ambiente = 0.15; $0.papel = 0.88; $0.principal = 0.3 }),
+    ("D", { $0.ambiente = 0.15; $0.papel = 0.8; $0.principal = 0.45 }),
 ]
 for (nombre, forma, lejos, w, h) in [("iphone-cerca", 0.46, false, 660, 1434), ("iphone-lejos", 0.46, true, 660, 1434), ("ipad-cerca", 0.75, false, 1024, 1366)] {
     let antes = deHealth(forma: forma, lejos: lejos)
@@ -78,6 +78,7 @@ for (nombre, forma, lejos, w, h) in [("iphone-cerca", 0.46, false, 660, 1434), (
         let x = deHealth(forma: forma, lejos: lejos)
         let m = ImagenCineMontaje(x.0, lugar: .health, ojo: x.1, medida: ImagenCineMedida(), quieto: true, nivel: .alto)
         cambio(&m.receta); m.aplica(); m.neblina(camara: x.2)
+        if v == "B" { x.0.rootNode.enumerateHierarchy { n, _ in if n.light?.type == .ambient { n.light?.intensity = 0 } } }
         foto(x.0, x.1, "health-\(nombre)-1-\(v)", ancho: w, alto: h)
     }
 }
@@ -102,7 +103,7 @@ do {
     let i = r.snapshot(atTime: 0, with: CGSize(width: 660, height: 1434), antialiasingMode: .multisampling4X)
     if let t = i.tiffRepresentation, let rep = NSBitmapImageRep(data: t), let png = rep.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: "\(salida)/body-0-antes.png")) }
 }
-let deCuerpo: [(String, Cambio)] = [("A", { _ in }), ("B", { $0.ambiente = 0.5; $0.principal = 0.35 }), ("C", { $0.ambiente = 0.9; $0.principal = 0.35; $0.reflejo = 0 })]
+let deCuerpo: [(String, Cambio)] = [("A", { _ in }), ("B", { $0.papel = 0.9 }), ("C", { $0.ambiente = 1.4; $0.principal = 0.35 })]
 for (v, cambio) in deCuerpo {
     let e = deBody(), m = ImagenCineMontaje(e, lugar: .body, quieto: true, nivel: .alto)
     cambio(&m.receta); m.aplica()
