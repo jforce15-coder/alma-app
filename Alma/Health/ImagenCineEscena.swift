@@ -38,8 +38,8 @@ final class ImagenCineMontaje {
     private(set) var nivel: ImagenCineNivel
     private(set) var receta: ImagenCineReceta
     private let escena: SCNScene, medida: ImagenCineMedida
-    private let foco = SCNNode(), luz = SCNLight(), relleno = SCNLight(), mancha = SCNNode()
-    private var piso: SCNFloor?, pared: SCNMaterial?
+    private let foco = SCNNode(), luz = SCNLight(), mancha = SCNNode()
+    private var fisicos: [SCNMaterial] = []
     private var quieto: Bool, distancia = 2.0
     private let fijo: ImagenCineNivel?
     private var avisos: [NSObjectProtocol] = []
@@ -95,65 +95,57 @@ final class ImagenCineMontaje {
         foco.simdPosition = lugarDe(f.desde)
         escena.rootNode.addChildNode(foco)
         foco.simdLook(at: lugarDe(f.hacia))
-        // El relleno parejo, para que nada quede negro (en Health no: ahí el cuerpo va en sombra).
-        relleno.type = .ambient
-        let nodoRelleno = SCNNode()
-        nodoRelleno.light = relleno
-        escena.rootNode.addChildNode(nodoRelleno)
 
         let relieve = Self.guardada("relieve") { Self.imagen(ImagenCineReglas.relieve(lado: 128), ancho: 128, alto: 128) }
         func fisico(_ repite: Float) -> SCNMaterial {
             let mat = SCNMaterial()
             mat.lightingModel = .physicallyBased
-            mat.diffuse.contents = ColorCine(red: CGFloat(Self.papel.r), green: CGFloat(Self.papel.g), blue: CGFloat(Self.papel.b), alpha: 1)
             mat.metalness.contents = 0.0
             mat.normal.contents = relieve
             mat.normal.wrapS = .repeat; mat.normal.wrapT = .repeat
             mat.normal.contentsTransform = SCNMatrix4MakeScale(SCNFloat(repite), SCNFloat(repite), 1)
+            fisicos.append(mat)
             return mat
+        }
+        func delEscenario(_ g: SCNGeometry) -> SCNNode {
+            let n = SCNNode(geometry: g)
+            n.simdPosition = pie
+            n.categoryBitMask = Self.escenario
+            n.castsShadow = false
+            escena.rootNode.addChildNode(n)
+            return n
         }
         if lugar.escenario {
             // El escenario: piso y pared redonda, claros, de material físico con su relieve fino.
-            let suelo = SCNFloor()
-            suelo.reflectionFalloffEnd = CGFloat(1.2 * u)
-            suelo.reflectionResolutionScaleFactor = 0.5
-            suelo.reflectionCategoryBitMask = Self.cuerpo
-            suelo.materials = [fisico(6 / u)]
-            let nodoSuelo = SCNNode(geometry: suelo)
-            nodoSuelo.simdPosition = pie
-            nodoSuelo.categoryBitMask = Self.escenario
-            nodoSuelo.castsShadow = false
-            escena.rootNode.addChildNode(nodoSuelo)
-            piso = suelo
+            let lado = CGFloat(2 * ImagenCineReglas.paredRadio) * CGFloat(u), suelo = SCNPlane(width: lado, height: lado)
+            suelo.materials = [fisico(14)]
+            delEscenario(suelo).simdEulerAngles = SIMD3<Float>(-.pi / 2, 0, 0)
             let p = ImagenCineReglas.pared()
             let muro = SCNGeometry(sources: [Self.fuente(p.puntos, .vertex, 3), Self.fuente(p.normales, .normal, 3), Self.fuente(p.textura, .texcoord, 2)],
                                    elements: [SCNGeometryElement(indices: p.indices, primitiveType: .triangles)])
-            let mat = fisico(1)
-            muro.materials = [mat]
-            pared = mat
-            let nodoMuro = SCNNode(geometry: muro)
-            nodoMuro.simdPosition = pie
-            nodoMuro.simdScale = SIMD3<Float>(repeating: u)
-            nodoMuro.categoryBitMask = Self.escenario
-            nodoMuro.castsShadow = false
-            escena.rootNode.addChildNode(nodoMuro)
+            muro.materials = [fisico(1)]
+            delEscenario(muro).simdScale = SIMD3<Float>(repeating: u)
             let fondo = ColorCine(red: CGFloat(Self.papel.r), green: CGFloat(Self.papel.g), blue: CGFloat(Self.papel.b), alpha: 1)
             escena.background.contents = fondo
             escena.fogColor = fondo
             escena.fogDensityExponent = 1
-        } else if lugar == .coach {
-            // Sobre fondo transparente: un piso que no se ve y solo recibe la sombra.
-            let plano = SCNPlane(width: CGFloat(6 * u), height: CGFloat(6 * u)), mat = SCNMaterial()
-            mat.lightingModel = .shadowOnly
-            plano.materials = [mat]
-            let n = SCNNode(geometry: plano)
-            n.simdPosition = pie
-            n.simdEulerAngles = SIMD3<Float>(-.pi / 2, 0, 0)
-            n.categoryBitMask = Self.escenario
-            n.castsShadow = false
-            escena.rootNode.addChildNode(n)
+            // La sombra de contacto: una mancha suave bajo los pies. Es un dibujo: sale igual en todos los niveles.
+            sombraDeContacto(pie, u)
+        } else if lugar == .healthChico {
+            sombraDeContacto(pie, u)
         }
-        // La sombra de contacto: una mancha suave bajo los pies. Es un dibujo: sale igual en todos los niveles.
+        // (La figura del coach se mira de frente, con el piso de canto: ahí no hay piso ni sombra de contacto que se vean.)
+
+        aplica()
+        neblina(camara: distancia)
+        if fijo == nil {
+            for n in [ProcessInfo.thermalStateDidChangeNotification, Notification.Name.NSProcessInfoPowerStateDidChange] {
+                avisos.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in self?.mide() })
+            }
+        }
+    }
+
+    private func sombraDeContacto(_ pie: SIMD3<Float>, _ u: Float) {
         let plano = SCNPlane(width: CGFloat(0.8 * u), height: CGFloat(0.46 * u)), mat = SCNMaterial()
         mat.lightingModel = .constant
         mat.diffuse.contents = Self.guardada("mancha") { Self.imagen(ImagenCineReglas.mancha(lado: 64), ancho: 64, alto: 64, alfa: true) }
@@ -166,14 +158,6 @@ final class ImagenCineMontaje {
         mancha.castsShadow = false
         mancha.renderingOrder = 10
         escena.rootNode.addChildNode(mancha)
-
-        aplica()
-        neblina(camara: distancia)
-        if fijo == nil {
-            for n in [ProcessInfo.thermalStateDidChangeNotification, Notification.Name.NSProcessInfoPowerStateDidChange] {
-                avisos.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in self?.mide() })
-            }
-        }
     }
 
     deinit { for a in avisos { NotificationCenter.default.removeObserver(a) } }
@@ -245,8 +229,6 @@ final class ImagenCineMontaje {
         // El cielo alumbra por todos lados.
         escena.lightingEnvironment.contents = Self.guardada("cielo-\(r.cielo)") { Self.imagen(ImagenCineReglas.cielo(ancho: r.cielo), ancho: max(8, r.cielo - r.cielo % 2), alto: max(8, r.cielo - r.cielo % 2) / 2) }
         escena.lightingEnvironment.intensity = CGFloat(r.ambiente)
-        relleno.intensity = CGFloat(1000 * r.relleno)
-        relleno.categoryBitMask = lugar.silueta ? Self.escenario : -1
         // La luz principal, su sombra y su plantilla.
         foco.isHidden = r.principal <= 0
         luz.intensity = CGFloat(1000 * r.principal)
@@ -274,11 +256,12 @@ final class ImagenCineMontaje {
             foco.runAction(.repeatForever(.sequence([ida, ida.reversed()])), forKey: "brisa")
         }
         // El piso y la pared.
-        for mat in (piso?.materials ?? []) + (pared.map { [$0] } ?? []) {
+        let tono = CGFloat(r.papel)
+        for mat in fisicos {
+            mat.diffuse.contents = ColorCine(red: CGFloat(Self.papel.r) * tono, green: CGFloat(Self.papel.g) * tono, blue: CGFloat(Self.papel.b) * tono, alpha: 1)
             mat.roughness.contents = r.rugosidad
             mat.normal.intensity = CGFloat(r.relieve)
         }
-        piso?.reflectivity = CGFloat(r.reflejo)
         mancha.opacity = CGFloat(r.contacto)
         // La cámara: HDR con exposición fija, brillo, viñeta, oclusión y desenfoque por movimiento. Sin desenfoque de fondo.
         if let c = ojo.camera {

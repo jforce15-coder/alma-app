@@ -32,24 +32,24 @@ for l in ImagenCineLugar.allCases {
             let r = R.receta(l, n, quieto: quieto), donde = "\(l) \(n)\(quieto ? " quieto" : "")"
             // Decisión 247 del Hub: en Health la luz principal y su plantilla nunca caen en el cuerpo.
             if l.silueta && r.alCuerpo { vale(false, "\(donde): en Health la luz principal no toca el cuerpo") }
-            if l.silueta && (r.relleno != 0 || r.exposicion > 0) { vale(false, "\(donde): en Health no se aclara la silueta") }
+            if l.silueta && r.exposicion > 0 { vale(false, "\(donde): en Health no se aclara la silueta") }
             if quieto && (r.movimiento != 0 || r.brisa) { vale(false, "\(donde): con «Reducir movimiento» no hay desenfoque por movimiento ni brisa") }
-            if !l.escenario && (r.brillo != 0 || r.neblina || r.reflejo != 0 || r.vineta != 0) { vale(false, "\(donde): sin escenario no hay brillo, neblina, reflejo ni viñeta") }
-            if n == .bajo && (r.sombra || r.plantilla != nil || r.brillo != 0 || r.oclusion != 0 || r.temporal || r.movimiento != 0 || r.reflejo != 0) { vale(false, "\(donde): el nivel bajo va sin lo caro") }
+            if !l.escenario && (r.brillo != 0 || r.neblina || r.vineta != 0) { vale(false, "\(donde): sin escenario no hay brillo, neblina ni viñeta") }
+            if n == .bajo && (r.sombra || r.plantilla != nil || r.brillo != 0 || r.oclusion != 0 || r.temporal || r.movimiento != 0) { vale(false, "\(donde): el nivel bajo va sin lo caro") }
             if !(r.hdr && r.ambiente > 0 && r.contacto > 0) { vale(false, "\(donde): HDR, cielo y sombra de contacto van en todos los niveles") }
             if r.plantilla == nil && (r.brisa || r.plantillaFuerza != 0) { vale(false, "\(donde): sin plantilla no hay brisa") }
             if r.principal == 0 && (r.sombra || r.plantilla != nil) { vale(false, "\(donde): sin luz principal no hay sombra ni plantilla") }
-            if r.plantillaFuerza > 0.7 || (r.alCuerpo && r.plantillaFuerza > 0.3) { vale(false, "\(donde): la plantilla va suave, y más suave sobre un cuerpo") }
+            if r.plantillaFuerza > 0.7 || (r.alCuerpo && r.plantillaFuerza > 0.25) { vale(false, "\(donde): la plantilla va suave, y más suave sobre un cuerpo") }
         }
     }
 }
 vale(fallas == 0, "las 24 recetas respetan a Health, a «Reducir movimiento», al fondo transparente y al nivel bajo")
 let alto = R.receta(.health, .alto, quieto: false), medio = R.receta(.health, .medio, quieto: false), bajo = R.receta(.health, .bajo, quieto: false)
-vale(alto.plantilla == .ventana && alto.sombra && alto.brisa && alto.brillo > 0 && alto.neblina && alto.oclusion > 0 && alto.temporal && alto.movimiento > 0 && alto.reflejo > 0 && alto.relieve > 0,
-     "la portada de Health en alto lleva todo: plantilla, sombra, brisa, brillo, neblina, oclusión, suavizado en el tiempo, movimiento, reflejo y relieve")
+vale(alto.plantilla == .ventana && alto.sombra && alto.brisa && alto.brillo > 0 && alto.neblina && alto.oclusion > 0 && alto.temporal && alto.movimiento > 0 && alto.relieve > 0,
+     "la portada de Health en alto lleva todo: plantilla, sombra, brisa, brillo, neblina, oclusión, suavizado en el tiempo, movimiento y relieve")
 vale(medio.plantilla == .ventana && medio.sombra && !medio.brisa && medio.brillo > 0 && medio.oclusion == 0 && !medio.temporal && medio.movimiento == 0, "en medio queda lo que más se nota")
 vale(bajo.plantilla == nil && !bajo.sombra && bajo.neblina && bajo.muestras == 2, "en bajo se apaga la plantilla y queda la neblina")
-vale(alto.exposicion == bajo.exposicion && alto.puntoBlanco == bajo.puntoBlanco && alto.ambiente == bajo.ambiente && alto.relleno == bajo.relleno && alto.principal == bajo.principal && alto.calidez == bajo.calidez,
+vale(alto.exposicion == bajo.exposicion && alto.puntoBlanco == bajo.puntoBlanco && alto.ambiente == bajo.ambiente && alto.papel == bajo.papel && alto.principal == bajo.principal && alto.calidez == bajo.calidez,
      "al bajar de nivel no cambian la exposición ni las luces: los colores quedan iguales")
 vale(alto.sombraMapa > medio.sombraMapa && alto.cielo > medio.cielo && medio.cielo > bajo.cielo, "cada nivel pide menos trabajo que el de arriba")
 vale(R.receta(.healthChico, .alto, quieto: false).principal == 0 && R.receta(.healthChico, .alto, quieto: false).plantilla == nil, "los cubos chicos de Health van sin luz principal")

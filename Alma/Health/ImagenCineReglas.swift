@@ -3,7 +3,7 @@ import Foundation
 /// La imagen de cine del 3D de Body y de Health (Juan, 30-dic-2026: «Todo debe verse cinemático», con el pedido de subir la imagen
 /// a nivel de cine en tiempo real; y el mismo día: «Utiliza gobos en tus renders para crear sombras interesantes»). Una sola
 /// receta para las escenas de cuerpo: luz de ambiente por imagen, materiales físicos, sombra de contacto y oclusión, neblina con
-/// profundidad, reflejos, HDR con exposición fija, brillo suave, suavizado, desenfoque por movimiento y la luz principal con su
+/// profundidad, reflejos del cielo, HDR con exposición fija, brillo suave, suavizado, desenfoque por movimiento y la luz principal con su
 /// plantilla. Aquí van las cuentas, sin pantalla (Pruebas/ImagenCine): qué nivel le toca al aparato, qué lleva cada nivel en cada
 /// lugar y cómo se dibujan, por código, el cielo, las plantillas y el relieve (sin archivos de nadie). Quien las pone en la
 /// escena es ImagenCineEscena.
@@ -56,16 +56,16 @@ struct ImagenCineReceta: Equatable {
     var brillo = 0.0, brilloUmbral = 0.95, brilloRadio = 8.0, vineta = 0.0
     // Oclusión de ambiente y sombra de contacto
     var oclusion = 0.0, oclusionRadio = 0.12, contacto = 0.0
-    // Luz de ambiente por imagen (el cielo) y relleno parejo
-    var ambiente = 1.0, cielo = 128, relleno = 0.0
+    // Luz de ambiente por imagen (el cielo)
+    var ambiente = 1.0, cielo = 128
     // Luz principal: fuerza, calidez (kelvin), apertura del cono y si alumbra al cuerpo
     var principal = 0.0, calidez = 5200.0, cono = 36.0, alCuerpo = false
     // Su sombra
     var sombra = false, sombraMapa = 1024, sombraMuestras = 8, sombraRadio = 4.0, sombraFuerza = 0.45
     // Su plantilla: cuál, qué tanto oscurece (0 nada, 1 negro) y si se mece como con brisa
     var plantilla: ImagenCinePlantilla?, plantillaFuerza = 0.0, plantillaLado = 256, brisa = false
-    // Materiales físicos del piso y la pared: rugosidad, relieve y reflejo del piso
-    var rugosidad = 0.9, relieve = 0.0, reflejo = 0.0
+    // Materiales físicos del piso y la pared: qué tan claro es su papel (1 = el de la página), rugosidad y relieve
+    var papel = 1.0, rugosidad = 0.9, relieve = 0.0
     // Neblina con profundidad
     var neblina = false
     // Desenfoque por movimiento
@@ -94,21 +94,20 @@ enum ImagenCineReglas {
     // MARK: La receta
 
     /// Lo que lleva ese lugar en ese nivel. La misma receta para todos; cambia lo que el lugar no puede llevar: en Health la luz
-    /// principal no toca el cuerpo, y sin escenario (fondo transparente) no hay brillo, neblina ni reflejo, que necesitan fondo.
+    /// principal no toca el cuerpo, y sin escenario (fondo transparente) no hay brillo ni neblina, que necesitan fondo.
     static func receta(_ l: ImagenCineLugar, _ n: ImagenCineNivel, quieto: Bool) -> ImagenCineReceta {
         var r = ImagenCineReceta()
-        // Igual en todos los niveles, para que al bajar de nivel no cambien los colores: HDR, exposición fija, cielo y relleno.
+        // Igual en todos los niveles, para que al bajar de nivel no cambien los colores: HDR, exposición fija, cielo y luz principal.
         r.hdr = true
         r.exposicion = 0
         r.puntoBlanco = 1.0
         // En Health el cielo deja la pared casi blanca y la luz principal solo dibuja la ventana; sobre un cuerpo, la principal manda.
-        r.ambiente = l.silueta ? 1.0 : 0.7
-        r.relleno = 0
+        r.ambiente = l.silueta ? 1.0 : 1.1
         r.contacto = l == .healthChico ? 0.22 : 0.4
-        r.calidez = 4900
+        r.calidez = 5600
         r.cono = l == .health ? 34 : 40
         r.alCuerpo = !l.silueta
-        r.principal = l == .healthChico ? 0 : (l == .health ? 0.25 : 0.5)
+        r.principal = l == .healthChico ? 0 : (l == .health ? 0.25 : 0.45)
         r.plantilla = plantilla(l)
         r.rugosidad = 0.85
         r.neblina = l.escenario
@@ -119,7 +118,6 @@ enum ImagenCineReglas {
             r.sombra = r.principal > 0; r.sombraMapa = 2048; r.sombraMuestras = 16; r.sombraRadio = 6
             r.plantillaFuerza = fuerza(l); r.plantillaLado = 512; r.brisa = !quieto
             r.relieve = 0.35
-            r.reflejo = l.escenario ? 0.08 : 0
             r.brillo = l.escenario ? 0.15 : 0
             r.vineta = l.escenario ? 0.25 : 0
             r.movimiento = quieto ? 0 : 0.2
@@ -152,7 +150,7 @@ enum ImagenCineReglas {
         }
     }
     /// Qué tanto oscurece la plantilla: en la pared de Health se nota; sobre un cuerpo va suave.
-    static func fuerza(_ l: ImagenCineLugar) -> Double { l == .health ? 0.6 : (l == .healthChico ? 0 : 0.3) }
+    static func fuerza(_ l: ImagenCineLugar) -> Double { l == .health ? 0.6 : (l == .healthChico ? 0 : 0.22) }
 
     // MARK: El escenario (en alturas del cuerpo; el cuerpo está de pie en el origen y la cámara lo mira desde +Z)
 
