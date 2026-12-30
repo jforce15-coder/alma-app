@@ -3726,9 +3726,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let desdeAlma: TimeInterval? = almaHabla || ahoraCorte < finVozAlma ? 0 : finVozAlma == .distantPast ? nil : ahoraCorte.timeIntervalSince(finVozAlma)
         let turno = LlamadaContinua.turnoAlCorte(vozJuanSeg: vozTurnoSeg, desdeVozJuan: ultimaVozJuanMic.map { ahoraCorte.timeIntervalSince($0) }, desdeVozAlma: desdeAlma)
         let juanHablaba = turno == .juan && !buscando && !esperando && agente == .alma && conectada != nil && !trasInterrupcion
+        // Guardia 30-dic-2026 (Hub #2402): con un encargo en espera (Decisión 054) Juan espera su resultado: no se cuelga.
+        let encargo = agente == .alma && encargoEnEspera && EncargoEsperaReglas.sostieneLlamada(desde: encargoDesde, ahora: ahoraCorte)
         switch LlamadaContinua.trasCorte(claudio: agente == .claudio, calle: desdeCalle, conferencia: conferencia != nil, conectada: conectada,
                                          reabiertas: reabiertas, sinCreditos: sinCreditos, buscando: buscando, esperando: esperando,
-                                         interrumpida: trasInterrupcion, cambio: cambio) {
+                                         interrumpida: trasInterrupcion, cambio: cambio, encargo: encargo) {
         case .fallar: fallo(m, conexion: true)
         case .colgar: paso("Se cortó la conexión (" + m + ")"); colgarCalle(.corte)
         case .volverConAlma: reabrir(por: m, frase: LlamadaContinua.fraseSinClaudio(conectado: conectada != nil), porClaudio: true)
@@ -3738,6 +3740,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if esperando { textoInicial = LlamadaContinua.pedidoTrasCorteEsperando; paso("Se cortó con Juan esperando respuesta: la reabro y Alma lo atiende") }
             let porInterrupcion = trasInterrupcion && !buscando && !esperando
             if porInterrupcion { textoInicial = LlamadaContinua.pedidoTrasInterrupcion; paso("Se cortó mientras otra app tenía el audio: la reabro") }
+            if encargo && !buscando && !esperando && !porInterrupcion && !cambio { paso("Se cortó con un encargo en espera: la reabro para que su resultado entre a la llamada") }
             if juanHablaba { paso(String(format: "Se cortó mientras Juan hablaba (%.1f s de voz sin turno): se la paso a la conversación nueva", vozTurnoSeg)) }
             if cambio && !buscando && !esperando && !porInterrupcion {   // cuál fue (Hub #1526, parte 4): la red o la salida de audio
                 let causa = LlamadaContinua.causaCambio(desdeRuta: cambioRuta.map { ahoraCorte.timeIntervalSince($0.cuando) },
@@ -3823,7 +3826,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                     self.fallo(m, conexion: true); return
                 }
                 self.reabierta = (frase, charla, porClaudio, juanHablaba)
+                let encargo = self.encargoDesde   // guardia 30-dic-2026 (Hub #2402): el encargo en espera sigue en la conversación reabierta
                 self.reconectar(.alma, ficha: j)
+                if self.encargoDesde == nil { self.encargoDesde = encargo }
             }
         }.resume()
     }
