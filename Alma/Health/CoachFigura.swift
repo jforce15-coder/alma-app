@@ -15,6 +15,8 @@ final class CoachFigura {
     private var huesos: [Hueso] = []
     private var telas: [SCNMaterial] = [], puesta: CoachRopa?
     private var pelvis: SCNNode?, pies: [SCNNode] = [], piso = simd_float3(), columnas = 0
+    /// La imagen de cine de la figura (ImagenCineReglas, lugar `.coach`): la misma receta de luz de las escenas de cuerpo.
+    private(set) var cine: ImagenCineMontaje?
 
     /// Se lee fuera del hilo principal. nil: no está en la app, no se puede leer o le faltan huesos.
     static func carga() -> CoachFigura? {
@@ -73,12 +75,9 @@ final class CoachFigura {
         camara.camera = c
         camara.position = SCNVector3(0, Float(CoachEsqueleto.alto * (CoachEsqueleto.piso - 0.5)), 8)
         escena.rootNode.addChildNode(camara)
-        for (tipo, fuerza, giro) in [(SCNLight.LightType.ambient, 550.0, SCNVector3()), (.directional, 900.0, SCNVector3(-0.6, 0.5, 0))] {
-            let l = SCNLight(), n = SCNNode()
-            l.type = tipo; l.intensity = CGFloat(fuerza)
-            n.light = l; n.eulerAngles = giro
-            escena.rootNode.addChildNode(n)
-        }
+        // La luz ya no se arma aquí: el cielo, la luz principal con su plantilla, su sombra y el HDR son de la receta.
+        // El piso está en 0 y la figura mide lo que la silueta, del tobillo al cuello.
+        cine = ImagenCineMontaje(escena, lugar: .coach, ojo: camara, medida: ImagenCineMedida(unidad: Float(arriba.y - abajo.y) * 1.25), quieto: UIAccessibility.isReduceMotionEnabled)
     }
 
     private static func telas(_ raiz: SCNNode) -> [SCNMaterial] {
@@ -147,9 +146,13 @@ struct CoachFiguraVista: UIViewRepresentable {
         v.isUserInteractionEnabled = false
         v.antialiasingMode = .multisampling2X
         v.preferredFramesPerSecond = 30
+        figura.cine?.viste(v)
         figura.pon(CoachEsqueleto(postura), giro: giro)
         return v
     }
-    func updateUIView(_ v: SCNView, context: Context) { figura.pon(CoachEsqueleto(postura), giro: giro) }
+    func updateUIView(_ v: SCNView, context: Context) {
+        figura.cine?.pon(quieto: UIAccessibility.isReduceMotionEnabled)
+        figura.pon(CoachEsqueleto(postura), giro: giro)
+    }
     static func dismantleUIView(_ v: SCNView, coordinator: ()) { v.scene = nil }
 }
