@@ -39,7 +39,7 @@ final class ImagenCineMontaje {
     private(set) var receta: ImagenCineReceta
     private let escena: SCNScene, medida: ImagenCineMedida
     private let foco = SCNNode(), luz = SCNLight(), mancha = SCNNode()
-    private var fisicos: [SCNMaterial] = []
+    private var fisicos: [SCNMaterial] = [], delPiso: SCNMaterial?
     private var quieto: Bool, distancia = 2.0
     private let fijo: ImagenCineNivel?
     private var avisos: [NSObjectProtocol] = []
@@ -60,7 +60,8 @@ final class ImagenCineMontaje {
 
         // Antes de poner nada: lo que ya traía la escena.
         if lugar.silueta {
-            // Las luces de la silueta quedan solo para el cuerpo; su material no se toca.
+            // Las luces de la silueta quedan solo para el cuerpo; su material no se toca. (SceneKit no deja apartar la luz
+            // pareja: esa también llega al piso y a la pared, y por eso en Health es ella la que los llena.)
             escena.rootNode.enumerateHierarchy { n, _ in n.light?.categoryBitMask = Self.cuerpo }
         } else {
             // Todo material del cuerpo pasa a ser físico; el que ya lo era conserva sus mapas.
@@ -118,7 +119,9 @@ final class ImagenCineMontaje {
         if lugar.escenario {
             // El escenario: piso y pared redonda, claros, de material físico con su relieve fino.
             let lado = CGFloat(2 * ImagenCineReglas.paredRadio) * CGFloat(u), suelo = SCNPlane(width: lado, height: lado)
-            suelo.materials = [fisico(14)]
+            let matPiso = fisico(14)
+            delPiso = matPiso
+            suelo.materials = [matPiso]
             delEscenario(suelo).simdEulerAngles = SIMD3<Float>(-.pi / 2, 0, 0)
             let p = ImagenCineReglas.pared()
             let muro = SCNGeometry(sources: [Self.fuente(p.puntos, .vertex, 3), Self.fuente(p.normales, .normal, 3), Self.fuente(p.textura, .texcoord, 2)],
@@ -231,7 +234,8 @@ final class ImagenCineMontaje {
         escena.lightingEnvironment.intensity = CGFloat(r.ambiente)
         // La luz principal, su sombra y su plantilla.
         foco.isHidden = r.principal <= 0
-        luz.intensity = CGFloat(1000 * r.principal)
+        // Un foco alumbra menos mientras más lejos está: con un cuerpo más grande (y el foco más lejos) se sube lo mismo.
+        luz.intensity = CGFloat(1000 * r.principal) * u * u
         luz.temperature = CGFloat(r.calidez)
         luz.spotOuterAngle = CGFloat(r.cono)
         luz.spotInnerAngle = CGFloat(r.cono * 0.72)
@@ -256,9 +260,10 @@ final class ImagenCineMontaje {
             foco.runAction(.repeatForever(.sequence([ida, ida.reversed()])), forKey: "brisa")
         }
         // El piso y la pared.
-        let tono = CGFloat(r.papel)
+        func papel(_ t: Double) -> ColorCine { ColorCine(red: CGFloat(Self.papel.r * t), green: CGFloat(Self.papel.g * t), blue: CGFloat(Self.papel.b * t), alpha: 1) }
         for mat in fisicos {
-            mat.diffuse.contents = ColorCine(red: CGFloat(Self.papel.r) * tono, green: CGFloat(Self.papel.g) * tono, blue: CGFloat(Self.papel.b) * tono, alpha: 1)
+            mat.diffuse.contents = papel(r.papel * (mat === delPiso ? r.piso : 1))
+            mat.emission.contents = papel(r.fondo)
             mat.roughness.contents = r.rugosidad
             mat.normal.intensity = CGFloat(r.relieve)
         }
