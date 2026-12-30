@@ -32,6 +32,11 @@ enum RocaPulso {
     /// Cuánto puede crecer con la voz como mucho (el tope de la gelatina, 20 %).
     static func voz(_ n: Double) -> Double { 1 + RocaTokens.Gelatina.tope * nivel(n) }
 
+    /// El brillo del borde de Alma expandida (Decisión 227 del Hub), sin la voz: respira con la piedra, en fase con su halo,
+    /// igual que la web (js/alma-expandida.js: .84 + .32 · J.p, con J.p el pulso de sa-nav). Antes respiraba con su propio
+    /// ciclo de 4,6 s y se desfasaba del halo. Con «reducir movimiento», fijo en 1 (la web: RM → 1).
+    static func borde(_ t: Double, quieto: Bool) -> Double { quieto ? 1 : 0.84 + 0.32 * fase(t) }
+
     /// El brillo del halo (0…1): respira con la piedra (en fase) y sube con la voz. Es su propia capa (no comparte transform).
     /// Con «reducir movimiento», fijo (RocaTokens.haloReducir).
     static func halo(_ t: Double, nivel n: Double, quieto: Bool) -> Double {
