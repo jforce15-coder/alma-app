@@ -23,7 +23,9 @@ enum EncargoEsperaReglas {
     }
     /// Lo que la app le dice a Alma (contextual_update) al empezar la espera. Guardia 18-dic-2026 (Hub #1951): tras la nota, a
     /// cada «vale» de Juan Alma ofrecía «¿Quieres que te avise en cuanto llegue…?» (tres veces): el asentir no pide nada.
-    static let nota = "ENCARGO EN ESPERA: lo que pidió Juan sigue por detrás y la app te pasará el resultado en esta llamada. Hasta entonces, a cada silencio («...») usa skip_turn sin hablar. Nunca digas «sigo en eso», «ya casi» ni «casi tengo la respuesta»: no sabes cuánto falta. Si Juan solo asiente («vale», «está bien», «gracias»), contesta una sola vez muy corto («Va») o usa skip_turn. Nunca le preguntes «¿quieres que te avise?»: la app ya le avisa sola. Si Juan habla de otra cosa, atiéndelo normal."
+    /// Guardia 31-dic-2026 (Hub #2452): Juan dijo «ya no me dijiste nada» y Alma contestó un resultado que nunca le llegó (y
+    /// al revés del real). La nota dice qué hacer si Juan reclama el silencio: «todavía no llega», nunca el resultado adivinado.
+    static let nota = "ENCARGO EN ESPERA: lo que pidió Juan sigue por detrás y la app te pasará el resultado en esta llamada. Hasta entonces, a cada silencio («...») usa skip_turn sin hablar. Nunca digas «sigo en eso», «ya casi» ni «casi tengo la respuesta»: no sabes cuánto falta. Si Juan solo asiente («vale», «está bien», «gracias»), contesta una sola vez muy corto («Va») o usa skip_turn. Nunca le preguntes «¿quieres que te avise?»: la app ya le avisa sola. Si Juan pregunta por el resultado o reclama el silencio («ya no me dijiste nada», «¿y?»), dile solo que todavía no llega y que se lo dices apenas entre. Nunca digas el resultado, ni que ya llegó, ni lo adivines, hasta que la app te lo pase con un «AVISO DE LA APP». Si Juan habla de otra cosa, atiéndelo normal."
     /// Frases de relleno (ya normalizadas: sin acentos ni signos, en minúsculas).
     static let rellenos = ["sigo en eso", "ya casi", "casi tengo", "casi lo tengo", "sigo trabajando", "sigo aqui", "sigo revisando",
                            "un momento mas", "ya mero", "todavia lo estoy", "en eso estoy", "dame un momento", "aun no me responde",
@@ -54,7 +56,10 @@ enum EncargoEsperaReglas {
     /// Frases que adelantan el resultado (ya normalizadas, como `rellenos`).
     static let adelantos = ["ya lo tienes", "ya te llego", "ya te lo mande", "ya te lo envie", "ya esta en tu whatsapp",
                             "ya lo tienes en tu whatsapp", "ya quedo", "ya esta listo", "ya te lo pase", "listo ya lo tienes",
-                            "ya lo recibiste"]
+                            "ya lo recibiste",
+                            // Guardia 31-dic-2026 (Hub #2452): «Ya me llegó: el comprobante sí aparece…» con el encargo en espera.
+                            "ya me llego", "ya me llegaron", "ya me llego el resultado", "ya llego el resultado", "ya llego la respuesta",
+                            "ya tengo el resultado", "ya tengo la respuesta", "ya me respondieron", "ya me contestaron", "ya esta hecho"]
     /// ¿Da por hecho el resultado? (sin límite de palabras: el adelanto suena igual en una respuesta larga)
     static func esAdelanto(_ t: String) -> Bool {
         let n = FiltroVoz.normalizar(t)
@@ -65,7 +70,7 @@ enum EncargoEsperaReglas {
     /// Callar la respuesta: hay encargo en espera y Alma dice que ya quedó.
     static func callarAdelanto(_ t: String, enEspera: Bool) -> Bool { enEspera && esAdelanto(t) }
     /// Lo que la app le dice a Alma (contextual_update) cuando calla un adelanto.
-    static let notaAdelanto = "TODAVÍA NO ESTÁ: el encargo sigue por detrás y no ha llegado nada a Juan, aunque él diga que ya lo tiene. No digas «ya lo tienes», «ya quedó» ni «ya te llegó». Dile en una frase corta que lo estás preparando y que le llega en cuanto termine."
+    static let notaAdelanto = "TODAVÍA NO ESTÁ: el encargo sigue por detrás y no ha llegado nada a Juan, aunque él diga que ya lo tiene. No digas «ya lo tienes», «ya quedó» ni «ya te llegó». Tampoco digas qué resultado trae ni lo adivines: no lo tienes. Dile en una frase corta que todavía no llega y que se lo dices apenas entre."
 
     /// Un aviso entra a la llamada solo por el encargo en espera si es un resultado (los demás siguen la regla de Juan
     /// del 25-nov-2026: solo en calle o conferencia).
