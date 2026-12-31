@@ -523,6 +523,118 @@ jobs:
           xcrun swiftc -O Alma/VozIDReglas.swift Pruebas/VozID/main.swift -o /tmp/voz-id
           /tmp/voz-id
 
+      # Mi voz (Juan, 30-dic-2026: «un primer recording para clonar mi voz… un archivo específico de mi voz»): la primera
+      # grabación guiada. El semáforo de cada toma usa los umbrales del Mini estudio del Hub (js/estudio-calidad.js), y solo las
+      # tomas que sirven entran al Archivo de voz. Señales sintéticas, sin micrófono.
+      - name: Probar Mi voz
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc -O Alma/MiVozReglas.swift Pruebas/MiVoz/main.swift -o /tmp/mi-voz
+          /tmp/mi-voz
+
+      # La voz y lo que se dijo nunca salen del aparato: en Mi voz no hay red, ni registro, ni avisos a otras partes de la app,
+      # ni compartir, ni llavero; el Archivo de voz queda fuera de la copia de iCloud y el audio se graba crudo, por la escucha
+      # segura. Lo de Mi voz vive solo en Alma/MiVoz*.swift: fuera de ahí no se nombra, salvo lo que abre la hoja.
+      - name: Probar que Mi voz no sale del aparato
+        if: env.SUBIR != 'true'
+        run: |
+          for f in Alma/MiVoz.swift Alma/MiVozReglas.swift Alma/SesionAudio.swift Alma/SpotifyAlma.swift Alma/MusicaVuelveVigia.swift Alma/VozNativa.swift Alma/ContentView.swift Alma/Puente.swift Pruebas/MiVoz/main.swift; do
+            [ -f "$f" ] || { echo "::error::No está $f, y esta revisión lo mira. Si lo moviste o le cambiaste el nombre, cámbialo aquí también."; exit 1; }
+          done
+          # sincom: quita las líneas que son solo un comentario. codigo: el archivo sin lo que va después de //.
+          sincom() { grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; }
+          codigo() { awk '{ l = $0; sub(/\/\/.*$/, "", l); print l }' "$@"; }
+          if grep -HnF '/*' Alma/MiVoz*.swift; then
+            echo "::error::En Alma/MiVoz*.swift los comentarios van con //: esta revisión no lee los de bloque."; exit 1
+          fi
+          if grep -HnE 'URLSession|URLRequest|NWConnection|https?://|HubReintento|mandarAlHub|WKWebView|evaluateJavaScript|Puente[.]|anotar|print[(]|NSLog|os_log|Logger[(]|SFSpeech|UIPasteboard|UIActivityViewController|ShareLink|fileExporter|UIDocumentPicker|PHPhotoLibrary|Llave[.]|UserDefaults|NSUbiquitous|CKContainer|NotificationCenter[.]default[.]post|[.]post[(](name|Notification)|NotificationQueue|userInfo|MCSession|WCSession' Alma/MiVoz*.swift | sincom | grep .; then
+            echo "::error::En Mi voz la voz y lo que se dijo no salen del aparato: en Alma/MiVoz*.swift nada de red, Hub, registro (anotar), avisos que se mandan (NotificationCenter.default.post, userInfo), otros aparatos (MCSession, WCSession), portapapeles, compartir, Fotos, llavero ni iCloud. El audio vive solo en MiVozAlmacen (Application Support/MiVoz)."; exit 1
+          fi
+          # Mi voz no llama a ninguna otra pieza de la app por su .shared (solo a UIApplication, para saber si Alma está a la
+          # vista y para abrir Ajustes), ni guarda ni escribe por otro camino que MiVozAlmacen.
+          # (De cada línea se quita lo permitido y se mira lo que queda.)
+          OTRAS='[.]shared\b|llamarHub|AppStorage|SceneStorage|AVAudioFile|AVAudioRecorder|AVAssetWriter|AVAssetExport|contentsOf: *URL[(]|URL[(]string:|debugPrint|dump[(]|Logger|OSLog|fatalError|preconditionFailure|NSUserActivity|CSSearchable|containerURL|UbiquityContainer|temporaryDirectory|NSTemporaryDirectory|documentDirectory|cachesDirectory|MFMail|MFMessage'
+          if grep -HnE "$OTRAS" Alma/MiVoz*.swift | sincom \
+              | sed -E -e 's/URL[(]string: UIApplication[.]openSettingsURLString[)] [{] UIApplication[.]shared[.]open[(]u[)] [}]//g' -e 's/UIApplication[.]shared[.]applicationState//g' \
+              | grep -E "$OTRAS"; then
+            echo "::error::En Alma/MiVoz*.swift no se llama a otra pieza de la app por su .shared (solo UIApplication.shared.applicationState y abrir Ajustes), ni al Hub, ni se guarda en AppStorage, ni se graba o escribe con AVAudioFile, AVAudioRecorder o AVAssetWriter, ni se usan otras carpetas (temporal, Documentos, caché, grupo de apps, iCloud), ni debugPrint, dump, Logger, fatalError, NSUserActivity o Spotlight."; exit 1
+          fi
+          if grep -hE '^[[:space:]]*(@[A-Za-z_]+ )?import ' Alma/MiVoz*.swift | grep -vxE 'import (AVFoundation|SwiftUI|Foundation)' | grep .; then
+            echo "::error::Alma/MiVoz*.swift solo importa AVFoundation, SwiftUI y Foundation."; exit 1
+          fi
+          if grep -HnE '^(public |internal |fileprivate |private |final )*(func|var|let|class|struct|enum|actor|protocol|typealias|extension) ' Alma/MiVoz*.swift \
+              | grep -vE ':(final )?(class|struct|enum) MiVoz[A-Za-z]*\b|:extension Notification[.]Name [{]$' | grep .; then
+            echo "::error::Lo que se declara arriba del todo en Alma/MiVoz*.swift es un class, struct o enum que se llama MiVoz… (más extension Notification.Name): nada de funciones, variables ni extensiones sueltas."; exit 1
+          fi
+          if grep -HnE 'VozNativa[.]' Alma/MiVoz*.swift | sincom | sed -E 's/VozNativa[.]soltarAudio[(][)]//g' | grep -E 'VozNativa[.]'; then
+            echo "::error::De VozNativa, Mi voz solo llama soltarAudio(): nada de la llamada ni de su registro."; exit 1
+          fi
+          if grep -HnE 'SesionAudio[.]' Alma/MiVoz*.swift | sincom | sed -E 's/SesionAudio[.](tomar|termino)[(][.]miVoz[,)]//g' | grep -E 'SesionAudio[.]'; then
+            echo "::error::De SesionAudio, Mi voz solo llama tomar(.miVoz, …) y termino(.miVoz): así toma el audio sin anotar nada (SesionAudioReglas.anota)."; exit 1
+          fi
+          # Fuera de Alma/MiVoz*.swift, lo de Mi voz solo se nombra para abrir la hoja (.abrirMiVoz en Puente y ContentView,
+          # MiVozVista() en ContentView), para no soltar el audio a media toma (MiVozGraba.activa en VozNativa) y en su prueba.
+          # Un texto armado por partes ("a" + "b") se lee junto.
+          if grep -rnE --include='*.swift' --exclude-dir=.git --exclude-dir=build --exclude-dir=DerivedData 'MiVoz|"[[:space:]]*[+][[:space:]]*"' . | grep -vE '^[.]/Alma/MiVoz[A-Za-z]*[.]swift:' \
+              | sed -E -e 's/"[[:space:]]*[+][[:space:]]*"//g' -e 's/MiVoz[.]swift//g' \
+                       -e '/^[.]\/Alma\/(Puente|ContentView)[.]swift:/s/[.]abrirMiVoz//g' \
+                       -e '/^[.]\/Alma\/ContentView[.]swift:/s/MiVozVista[(][)]//g' \
+                       -e '/^[.]\/Alma\/VozNativa[.]swift:/s/MiVozGraba[.]activa//g' \
+                       -e '/^[.]\/Pruebas\/MiVoz\/main[.]swift:/s/MiVozReglas//g' | grep -E '^[^:]+:[0-9]+:.*MiVoz'; then
+            echo "::error::Lo de Mi voz (MiVozAlmacen, MiVozGraba, MiVozModelo, la carpeta \"MiVoz\") vive solo en Alma/MiVoz*.swift. Fuera de ahí solo va .abrirMiVoz (Puente y ContentView), MiVozVista() (ContentView), MiVozGraba.activa (VozNativa) y MiVozReglas en su prueba. Si otra parte de la app necesita algo de Mi voz, que Mi voz se lo dé con una función propia, sin audio ni texto."; exit 1
+          fi
+          # Quien toma el audio sin anotar (.miVoz) es solo Mi voz: nadie más lo nombra, salvo la sesión de audio y las pruebas.
+          if grep -rnE --include='*.swift' --exclude-dir=.git --exclude-dir=build --exclude-dir=DerivedData '[.]miVoz\b' . | grep -vE '^[.]/(Alma/MiVoz[A-Za-z]*|Alma/SesionAudioReglas|Pruebas/SesionAudio/main|Pruebas/MiVoz/main)[.]swift:' | grep .; then
+            echo "::error::.miVoz (quien toma el audio sin anotar) solo se nombra en Alma/MiVoz*.swift, Alma/SesionAudioReglas.swift y las pruebas de la sesión de audio y de Mi voz."; exit 1
+          fi
+          # Los archivos que nombran las carpetas de la app (Application Support, Library, la carpeta de inicio). Uno nuevo se
+          # suma aquí, y no lee Application Support entera ni la carpeta de Mi voz.
+          CARPETAS="Alma/CamaraRollos.swift Alma/CategoriasGuardadas.swift Alma/ClaudioLocal.swift Alma/FalloApp.swift Alma/FotoFundida.swift Alma/FotoHablaAlmacen.swift Alma/Guia3D.swift Alma/Health/CoachModelo.swift Alma/Health/EscaneoVista.swift Alma/Health/MiCuerpoModelo.swift Alma/LoDeHoy.swift Alma/Macro.swift Alma/MiVoz.swift Alma/MundosGuardados.swift Alma/Ocultos.swift Alma/OrdenarFotos.swift Alma/PedidosGuardados.swift Alma/SaludosGrabados.swift Alma/SesionAgente.swift Alma/TarjetasClub.swift Alma/VozKokoro.swift Alma/Wearables.swift Alma/XboxVista.swift Clubs/ClubsPuerta.swift Clubs/ClubsServidor.swift Pedazos/PedazosMotor.swift"
+          for f in $(grep -rlE --include='*.swift' --exclude-dir=.git --exclude-dir=build --exclude-dir=DerivedData 'applicationSupportDirectory|libraryDirectory|NSHomeDirectory|homeDirectory|NSSearchPathForDirectoriesInDomains|userDomainMask|expandingTildeInPath' . | sed 's:^[.]/::'); do
+            case " $CARPETAS " in
+              *" $f "*) ;;
+              *) echo "::error file=$f::$f nombra las carpetas de la app y no está en la lista de «Probar que Mi voz no sale del aparato». Si de verdad guarda algo ahí, súmalo a CARPETAS en ese paso, con su propia carpeta: nada de leer Application Support entera ni la carpeta de Mi voz."; exit 1 ;;
+            esac
+          done
+          # El Archivo de voz: cada carpeta y cada archivo que se escribe lleva protección completa y queda fuera de la copia.
+          # Lo que no se permite se busca en la línea entera (también después de //); lo que se exige, solo en el código.
+          ESCRIBE='[.]write[(]|createDirectory[(]|createFile[(]|FileHandle|OutputStream|[.]copyItem|[.]moveItem|[.]replaceItem|isExcludedFromBackup = false'
+          if grep -HnE "$ESCRIBE" Alma/MiVoz*.swift \
+              | sed -E -e 's/[.]write[(]to: u, options: [[][.]atomic, [.]completeFileProtection[]][)]//g' \
+                       -e 's/createDirectory[(]at: dir, withIntermediateDirectories: true, attributes: [[][.]protectionKey: FileProtectionType[.]complete[]][)]//g' \
+              | grep -E "$ESCRIBE"; then
+            echo "::error file=Alma/MiVoz.swift::En Mi voz se escribe solo con write(to: u, options: [.atomic, .completeFileProtection]) y la carpeta se crea con FileProtectionType.complete: nada de copiar, mover ni escribir de otra forma."; exit 1
+          fi
+          # Se escribe en un solo lugar (MiVozAlmacen.escribir) y la carpeta se crea en un solo lugar (MiVozAlmacen.carpeta).
+          N_ESCRIBE=$(cat Alma/MiVoz*.swift | grep -oE '[.]write[(]|createDirectory[(]' | wc -l | tr -d ' ')
+          N_MARCA=$(codigo Alma/MiVoz.swift | grep -cE '^[[:space:]]*[A-Za-z]+[.]isExcludedFromBackup = true[[:space:]]*$' || true)
+          N_PONE=$(codigo Alma/MiVoz.swift | grep -cE '^[[:space:]]*try [A-Za-z]+[.]setResourceValues[(][A-Za-z]+[)][[:space:]]*$' || true)
+          [ "$N_ESCRIBE" -eq 2 ] && [ "$N_MARCA" -ge "$N_ESCRIBE" ] && [ "$N_PONE" -ge "$N_ESCRIBE" ] \
+            || { echo "::error file=Alma/MiVoz.swift::El Archivo de voz queda fuera de la copia de iCloud: se escribe en un solo lugar y la carpeta se crea en un solo lugar (son $N_ESCRIBE y van 2), y cada uno se marca con isExcludedFromBackup = true ($N_MARCA) y try ….setResourceValues(…) ($N_PONE), en código (un comentario no cuenta)."; exit 1; }
+          codigo Alma/MiVoz.swift | grep -E 'SesionAudio[.]tomar[(][.]miVoz, [.]playAndRecord, modo: [.]measurement' > /dev/null \
+            || { echo "::error file=Alma/MiVoz.swift::Mi voz graba crudo: toma el audio con SesionAudio.tomar(.miVoz, .playAndRecord, modo: .measurement, …), sin los arreglos de iOS."; exit 1; }
+          codigo Alma/MiVoz.swift | grep -F 'TapSeguro.instalar(' > /dev/null \
+            || { echo "::error file=Alma/MiVoz.swift::Mi voz pone la escucha del micrófono por TapSeguro.instalar."; exit 1; }
+          codigo Alma/MiVoz.swift | grep -F 'SesionAudio.termino(.miVoz)' > /dev/null \
+            || { echo "::error file=Alma/MiVoz.swift::Al parar, Mi voz avisa con SesionAudio.termino(.miVoz): desde ahí el audio se vuelve a anotar."; exit 1; }
+          codigo Alma/MiVoz.swift | grep -F 'guard UIApplication.shared.applicationState == .active else' > /dev/null \
+            || { echo "::error file=Alma/MiVoz.swift::Una toma solo arranca con Alma a la vista (empezar mira applicationState == .active)."; exit 1; }
+          codigo Alma/VozNativa.swift | grep -F '!MiVozGraba.activa' > /dev/null \
+            || { echo "::error file=Alma/VozNativa.swift::VozNativa.soltarAudio no suelta el audio mientras Mi voz graba (!MiVozGraba.activa): cortaría la toma."; exit 1; }
+          codigo Alma/MiVoz.swift | grep -A2 -F 'nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in' \
+              | tr -s ' \n' ' ' | grep -F '{ [weak self] _ in guard let self, !self.permiso else { return } self.cortar()' > /dev/null \
+            || { echo "::error file=Alma/MiVoz.swift::Salir de Alma corta la toma y lo que estaba abriendo: el aviso willResignActive llama a cortar() (salvo con el cartel del permiso del micrófono)."; exit 1; }
+          codigo Alma/MiVoz.swift | grep -xE '[[:space:]]*if GrabaHuella[.]microfonoOcupado [{] self[.]cortar[(][)]; return [}][[:space:]]*' > /dev/null \
+            || { echo "::error file=Alma/MiVoz.swift::El reloj de la toma la corta si otra escucha abre el micrófono (if GrabaHuella.microfonoOcupado { self.cortar(); return })."; exit 1; }
+          codigo Alma/SesionAudio.swift | grep -xE '[[:space:]]*let sinAntes = callado[.]puso[(]quien[)][[:space:]]*' > /dev/null \
+            || { echo "::error file=Alma/SesionAudio.swift::SesionAudio.poner lleva la cuenta de quien no anota (callado.puso(quien)): así Mi voz toma el audio sin dejar líneas."; exit 1; }
+          codigo Alma/SpotifyAlma.swift | grep -F 'sinRegistro: SesionAudio.sinRegistro' > /dev/null \
+            || { echo "::error file=Alma/SpotifyAlma.swift::El cambio de la música no se anota mientras Mi voz tiene el audio (sinRegistro: SesionAudio.sinRegistro)."; exit 1; }
+          codigo Alma/MusicaVuelveVigia.swift | grep -F 'let callado = SesionAudio.sinRegistro' > /dev/null \
+            || { echo "::error file=Alma/MusicaVuelveVigia.swift::«La música vuelve» ni anota ni pide nada mientras Mi voz tiene el audio (SesionAudio.sinRegistro)."; exit 1; }
+          codigo Alma/Puente.swift | grep -A1 -F 'case "miVoz":' | grep -F 'guard m.frameInfo.isMainFrame else { return }' > /dev/null \
+            || { echo "::error file=Alma/Puente.swift::La acción miVoz del Puente solo se atiende desde la página principal: su primera línea es guard m.frameInfo.isMainFrame else { return }."; exit 1; }
+
       # Pantalla sin lectura (Hub #908, 19-nov-2026): Alma no dice que ve la pantalla sin la lectura de la captura; si no se
       # pudo leer, el aviso es firme y trae el motivo. Lógica pura.
       - name: Probar que Alma no finge ver la pantalla

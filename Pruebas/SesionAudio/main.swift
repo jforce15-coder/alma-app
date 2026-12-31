@@ -89,5 +89,53 @@ for q in [R.Quien.guia, .camara, .navegador, .escucha, .moment, .clubs, .transpo
 revisa(R.puedeSoltar(.llamada, llamadaAlma: true), "la llamada sí suelta su audio (al colgar o al reintentar el micrófono)")
 revisa(R.Quien.allCases.allSatisfy { R.puedeSoltar($0, llamadaAlma: false) }, "sin llamada, cualquiera suelta como antes")
 
+// MARK: - Mi voz toma el audio sin anotar
+
+let opcionesDeTodos: [Set<OpcionAudio>] = [[], [.mezclar], [.bajarOtras], [.pausarHablado], [.parlante], anillo, escucha, bajando]
+let guardias: [R.Guardia] = [.igual, .bajar, .pausarSpotify]
+let antesDeTodos: [Bool?] = [nil, true, false]
+var lineasSinAnotar: [String] = []
+var guardiasSinAnotar: [R.Guardia] = []
+for o in opcionesDeTodos {
+    for musica in [true, false] {
+        for g in guardias {
+            for antes in antesDeTodos {
+                if let t = R.texto(.miVoz, antes: antes, pone: o, guardia: g, musica: musica) { lineasSinAnotar.append(t) }
+            }
+        }
+        for eligio in [true, false] {
+            for conectado in [true, false] {
+                guardiasSinAnotar.append(R.guardia(.miVoz, pide: o, musica: musica, eligioPausar: eligio, spotifyConectado: conectado))
+            }
+        }
+    }
+}
+revisa(lineasSinAnotar.isEmpty, "Mi voz toma el audio: ninguna línea, pida lo que pida y suene o no la música")
+revisa(guardiasSinAnotar.allSatisfy { $0 == .igual }, "Mi voz no pasa por la guardia: Alma no pausa Spotify por ella")
+revisa(R.Quien.allCases.filter { !R.anota($0) } == [.miVoz], "solo Mi voz no anota: los demás siguen anotando")
+revisa(R.textoNoSuelta(.miVoz) == nil, "Mi voz tampoco anota si no puede soltar el audio")
+revisa(R.textoNoSuelta(.guia) == "la Guía de camino quiso soltar el audio a media llamada: no lo suelto", "los demás sí anotan que no pudieron soltar")
+revisa(R.textoUltimo(.miVoz, mezcla: false) == nil && R.textoUltimo(.miVoz, mezcla: true) == nil, "Mi voz no queda como «lo último del audio»")
+revisa(R.textoUltimo(.llamada, mezcla: false) == "la llamada (no se mezcla)" && R.textoUltimo(.escucha, mezcla: true) == "la escucha (inicio, conferencia) (se mezcla)",
+       "los demás sí quedan como «lo último del audio»")
+revisa(!R.Quien.miVoz.texto.lowercased().contains("voz"), "el nombre de Mi voz en la sesión de audio es neutro")
+
+var callado = R.Callado()
+revisa(!callado.ahora && !callado.antes, "al arrancar nadie calla")
+revisa(callado.puso(.llamada) == false && !callado.ahora && !callado.antes, "la llamada pone la sesión: se anota como siempre")
+revisa(callado.puso(.miVoz) == false && callado.ahora && callado.antes, "Mi voz pone la sesión: desde ahí no se anota nada")
+callado.termino(.escucha)
+revisa(callado.ahora, "que termine otro no cambia nada")
+callado.termino(.miVoz)
+revisa(!callado.ahora && callado.antes, "Mi voz terminó: se vuelve a anotar, y el que sigue no tiene «antes»")
+revisa(callado.puso(.escucha) == true && !callado.ahora && !callado.antes, "el que pone la sesión después de Mi voz no anota el cambio de mezcla")
+revisa(callado.puso(.anillo) == false, "y el siguiente ya anota como siempre")
+var aMedias = R.Callado()
+aMedias.puso(.miVoz)
+revisa(aMedias.puso(.llamada) == true && !aMedias.ahora && !aMedias.antes, "la llamada toma el audio a media toma: Mi voz ya no lo tiene y la llamada no cuenta el «antes»")
+var seguidas = R.Callado()
+seguidas.puso(.miVoz); seguidas.termino(.miVoz)
+revisa(seguidas.puso(.miVoz) == true && seguidas.ahora, "dos tomas seguidas: la segunda vuelve a callar")
+
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

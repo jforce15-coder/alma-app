@@ -982,6 +982,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                                 "agente": agente.rawValue, "diagBle": true, "estabilizador": true, "estabWear": true, "dispositivos": true, "tarjetas": true, "vocesLocales": true, "vozId": true, "ordenar": true, "ordenarCarpeta": true, "camara": true, "contexto": true, "clubs": true, "entretenimiento": true, "alice": true, "aliceEnLinea": true, "spotify": true,
                                 "wearables": WearablesReglas.resumenWeb(WearablesModelo.shared.lista),
                                 "karaoke": local == nil, "soloTexto": modoTexto == .soloTexto, "soloTextoDisponible": true]   // Ajustes → Wearables: una tarjeta por wearable con su batería   // la app sabe abrir el Diagnóstico del anillo (Bluetooth) y las Tarjetas de clubes (TarjetasClub.swift)
+        r["miVoz"] = true   // la app sabe abrir Mi voz, la primera grabación guiada (MiVoz.swift)
         // la página que se abre a media llamada (o se recarga) pinta los chips con esto
         if estado == .hablando || estado == .conectando, let p = personalidad { r["personalidad"] = p }
         if estado == .hablando || estado == .conectando, let t = tarjeta, tarjetaVista != .nada { r["tarjeta"] = t.crudo; r["tarjetaVista"] = tarjetaVista.rawValue }
@@ -1072,7 +1073,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             let v = VozNativa.shared
             guard !v.anilloListo, v.estado == .apagada, !Conferencia.shared.activa, !EscuchaInicio.shared.escuchando, !ModoAlice.shared.activo, !GestosMano.shared.dictando,
-                  !ModoCalle.shared.ocupaMicrofono, !GrabaHuella.activa, MejoraCampo.shared.estado == .apagada, !v.campanas.values.contains(where: { $0.isPlaying }) else { return }
+                  !ModoCalle.shared.ocupaMicrofono, !GrabaHuella.activa, !MiVozGraba.activa, MejoraCampo.shared.estado == .apagada, !v.campanas.values.contains(where: { $0.isPlaying }) else { return }
             VigiaMusica.tomo("al soltar el audio")
             SesionAudio.soltar(.escucha)
             // Queda la sesión que se mezcla: un sonido suelto (la señal de la voz de las páginas) ya no pausa a las otras apps.
@@ -1277,7 +1278,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             self.paso("iOS interrumpió el audio de la llamada" + motivo + self.corteNota())
             // Guardia 18-dic-2026: quién tenía el audio, en un paso aparte (el de arriba se corta a 140 caracteres).
             let u = SesionAudio.ultimo
-            self.paso(LlamadaContinua.notaAudio(ultimo: u.map { $0.quien.texto + ($0.mezcla ? " (se mezcla)" : " (no se mezcla)") },
+            self.paso(LlamadaContinua.notaAudio(ultimo: u.flatMap { SesionAudioReglas.textoUltimo($0.quien, mezcla: $0.mezcla) },
                                                 hace: u.map { Date().timeIntervalSince($0.cuando) },
                                                 otraSuena: SesionAudio.otraAppSuena,
                                                 callarOtras: AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint))
