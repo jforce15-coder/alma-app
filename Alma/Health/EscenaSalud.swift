@@ -64,6 +64,7 @@ import UIKit
         }
         avisa?(tramo.paraPagina)
     }
+    func captura(_ s: Double, acostado: Bool) { banda = 110; lado = acostado ? .izquierda : .abajo; montada = true; cuadro.s = s }
     /// Sin viaje: la página se recargó, cambió o empezó algo que ocupa el inicio.
     func corta() {
         reloj?.invalidate(); reloj = nil

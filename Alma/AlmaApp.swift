@@ -43,7 +43,7 @@ struct AlmaApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RaizCaptura()
                 .environmentObject(navegador)
                 // alma://abrir?u=<enlace> (atajo de Compartir de iOS) o alma://https://… · alma://calle?on=1|0 (Modo calle) · alma://alice (Modo Alice) · alma://camara (Cámara de Alma) · alma://clubs (Clubs)
                 // Un archivo («Compartir» o «Abrir en Alma» desde Archivos, Mail…): queda cargado en el chat del inicio (ArchivosEntrada.swift)
@@ -130,4 +130,35 @@ extension Color {
     static let almaTinta = Color(red: 0x3E / 255, green: 0x3F / 255, blue: 0x3F / 255)
     static let almaFondo = Color(red: 0xF5 / 255, green: 0xF3 / 255, blue: 0xF0 / 255)
     static let almaBorde = Color(red: 0xD8 / 255, green: 0xD4 / 255, blue: 0xCE / 255)
+}
+
+/// Solo en la rama de capturas (nunca en main): abre directo la pantalla que dice CAPTURA, en el simulador.
+private struct RaizCaptura: View {
+    var body: some View {
+        switch ProcessInfo.processInfo.environment["CAPTURA"] {
+        case "salud": SaludVista()
+        case "figura": SaludVista().onAppear {
+            let e = ProcessInfo.processInfo.environment
+            CuerpoPropioModelo.shared.trae(URL(fileURLWithPath: e["CAPTURA_FIGURA"] ?? ""))
+            if e["CAPTURA_USA"] == "1" { Task { while CuerpoPropioModelo.shared.nueva == nil { try? await Task.sleep(for: .seconds(1)) }; try? await Task.sleep(for: .seconds(2)); CuerpoPropioModelo.shared.usa() } }
+        }
+        case "hoja": SaludVista().sheet(isPresented: .constant(true)) { CuerpoPropioHoja() }
+        case "acostado": SaludVista().onAppear {
+            for e in UIApplication.shared.connectedScenes { (e as? UIWindowScene)?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { _ in } }
+        }
+        case "escena", "escena-acostado":
+            let e = ProcessInfo.processInfo.environment
+            ZStack {
+                LinearGradient(colors: [Color(red: 0.35, green: 0.44, blue: 0.58), Color(red: 0.66, green: 0.52, blue: 0.47)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+                Circle().fill(.white).frame(width: 250).offset(y: -70 - 844 * CGFloat(Double(e["CAPTURA_USA"] ?? "") ?? 0))
+                VStack { Spacer(); Capsule().fill(.white.opacity(0.5)).frame(height: 58).padding(.horizontal, 16).padding(.bottom, 8) }
+                EscenaSaludCapa(enInicio: true)
+            }.onAppear {
+                if e["CAPTURA"] == "escena-acostado" { for s in UIApplication.shared.connectedScenes { (s as? UIWindowScene)?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { _ in } } }
+                EscenaSalud.shared.captura(Double(e["CAPTURA_USA"] ?? "") ?? 1, acostado: e["CAPTURA"] == "escena-acostado")
+            }
+        case "mejorar": EscaneoVista()
+        default: ContentView()
+        }
+    }
 }
