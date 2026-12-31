@@ -21,8 +21,10 @@ enum LlaveAccesoReglas {
     static let boton = "Ir a la contraseña"
     static let sinCampo = "No veo dónde va la contraseña. Busca en la página «Usar contraseña» o «Probar de otra forma»."
 
-    /// Quién la pide, encima de la frase: el dominio del marco, que dice iOS y no la página.
-    static func pide(_ dominio: String) -> String { "Lo pide " + dominio }
+    /// Quién la pide, encima de la frase: los dominios que dice iOS, no la página. Un renglón por dominio, para que los dos se lean.
+    static func quien(_ dominio: String, dentroDe sitio: String) -> [String] {
+        mismo(dominio, sitio) ? ["Lo pide " + dominio] : ["Lo pide " + dominio + ",", "dentro de " + sitio]
+    }
 
     /// Un toque de Juan vale este rato para un marco de adentro.
     static let valeToque: TimeInterval = 5
@@ -55,6 +57,52 @@ enum LlaveAccesoReglas {
 
     /// Qué queda en el aviso después de «Ir a la contraseña»: nil, se va (`jsIr` encontró por dónde).
     static func despues(_ r: String?) -> String? { ["clave", "camino", "usuario"].contains(r ?? "") ? nil : sinCampo }
+
+    /// El documento que pide la llave, como lo dice iOS (WKFrameInfo).
+    struct Marco { let principal: Bool; let dominio: String }
+    /// Lo que contestó la página principal a `jsMarcos`, y en qué sitio se le preguntó.
+    struct Permiso { let sitio: String; let lista: Any? }
+    /// Qué hace la app con un pedido: nada, preguntarle a la página principal por el permiso de ese marco, o avisar.
+    enum Paso: Equatable { case nada, pregunta(String), avisa }
+    struct Aviso: Equatable {
+        let url: String
+        let sitio: String
+        let dominio: String
+        /// Lo que se lee; nil, Juan ya lo quitó.
+        var texto: String?
+    }
+    /// Todo lo que se sabe de una pestaña y TODA la decisión: LlaveAcceso solo le cuenta lo que pasó y hace lo que contesta.
+    struct Pestana {
+        private(set) var aviso: Aviso?
+        private(set) var vistos: Vistos = [:]
+        private(set) var toque: Date?
+
+        mutating func toco(ahora: Date = Date()) { toque = ahora }
+
+        /// Una página pidió una llave de acceso. `url`: la dirección de la pestaña. Un marco se decide en dos vueltas: primero
+        /// contesta `pregunta` y, con el `permiso`, se vuelve a mirar todo.
+        mutating func pide(_ m: Marco, en url: URL?, permiso: Permiso? = nil, ahora: Date = Date()) -> Paso {
+            guard let url, let sitio = url.host, avisa(principal: m.principal, sitio: sitio, toque: toque, vistos: vistos, ahora: ahora) else { return .nada }
+            if m.principal {
+                guard mismo(sitio, m.dominio) else { return .nada }
+            } else {
+                guard let permiso else { return .pregunta(sitio) }
+                guard permiso.sitio == sitio, conPermiso(permiso.lista, sitio: sitio, dominio: m.dominio) else { return .nada }
+            }
+            aviso = Aviso(url: url.absoluteString, sitio: sitio, dominio: m.dominio, texto: frase)
+            vistos = anotar(sitio, ahora, en: vistos)
+            return .avisa
+        }
+        /// El aviso, mientras la pestaña siga en la página que la pidió.
+        func texto(en direccion: String) -> String? { aviso?.url == direccion ? aviso?.texto : nil }
+        var quien: [String] { aviso.map { LlaveAccesoReglas.quien($0.dominio, dentroDe: $0.sitio) } ?? [] }
+        /// La ✕ (nil) o lo que quedó después del botón: desde aquí, solo se repite con un toque nuevo.
+        mutating func deja(_ texto: String?, ahora: Date = Date()) {
+            guard let a = aviso else { return }
+            aviso?.texto = texto
+            vistos = anotar(a.sitio, ahora, en: vistos)
+        }
+    }
 
     // MARK: - En la página
 
@@ -114,10 +162,16 @@ enum LlaveAccesoReglas {
     /// «Ir a la contraseña», con el dedo de Juan (nunca un agente): deja a la vista y marca el campo de la contraseña; si no
     /// está, toca el «Usar contraseña» de la página; si no, marca el del usuario; si no, toca «Probar de otra forma». No pone
     /// el cursor (sin un toque suyo iOS no abre el teclado ni ofrece la contraseña), no lee ni escribe nada. Dice qué encontró.
-    /// Dentro de un marco solo marca el campo: ahí nunca toca un botón.
+    /// Dentro de un marco solo marca el campo, y solo si sigue siendo el sitio que dice el aviso: ahí nunca toca un botón.
+    /// `dominio`: el de ese marco; nil, la página principal.
+    static func ir(_ dominio: String?) -> String {
+        let d = dominio.flatMap { try? JSONEncoder().encode([$0.lowercased()]) }.flatMap { String(data: $0, encoding: .utf8) }
+        return jsIr + "(" + (d ?? "[]") + ")"
+    }
     static let jsIr = #"""
-    (function () {
+    (function (espera) {
       var marco = window !== window.top;
+      if (marco && location.hostname.toLowerCase() !== espera[0]) return '';
       function vis(e) {
         var r = e.getBoundingClientRect(), s = getComputedStyle(e);
         return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05;
@@ -148,6 +202,6 @@ enum LlaveAccesoReglas {
       })[0];
       if (usuario) return marca(usuario, 'usuario');
       return toca(/^((probar|intentar|usar)( (de|con))? otr[oa] (m[eé]todo|forma|manera|modo|opci[oó]n)|try another way|(use|try) another method)$/i) ? 'camino' : '';
-    })()
+    })
     """#
 }

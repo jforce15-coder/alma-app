@@ -75,15 +75,16 @@ revisa(await p.evaluate(() => habia === false) && await marco.evaluate(() => hab
 await p.goto(base + '/marcos');
 revisa((await p.evaluate(MARCOS)).join() === 'localhost,127.0.0.1', 'solo cuenta el marco al que la página le dio permiso');
 const dentro = p.frames().find((f) => f.url().includes('127.0.0.1'));
-revisa(await dentro.evaluate(IR) === '' && await dentro.evaluate(() => window.tocado === undefined), '«Ir a la contraseña» dentro de un marco no toca nada');
+revisa(await dentro.evaluate(IR + '(["127.0.0.1"])') === '' && await dentro.evaluate(() => window.tocado === undefined), '«Ir a la contraseña» dentro de un marco no toca nada');
 await dentro.goto(dentro.url() + '?campo');
-revisa(await dentro.evaluate(IR) === 'clave' && await dentro.evaluate(() => window.tocado === undefined && document.querySelector('#c').style.outline !== ''), 'ahí solo marca el campo');
+revisa(await dentro.evaluate(IR + '(["localhost"])') === '' && await dentro.evaluate(() => document.querySelector('#c').style.outline === ''), 'si el marco ya es de otro dominio, no hace nada');
+revisa(await dentro.evaluate(IR + '(["127.0.0.1"])') === 'clave' && await dentro.evaluate(() => window.tocado === undefined && document.querySelector('#c').style.outline !== ''), 'ahí solo marca el campo');
 
 await p.goto('https://hub.spacioam.com/entrar');
 revisa(await p.evaluate(() => habia && typeof PublicKeyCredential === 'function' && navigator.credentials.get({ publicKey: {} }).then(() => window.__siempre === 1 && window.__avisos.length === 0)), 'en Spacio AM no cambia nada');
 
 // «Ir a la contraseña»
-const ir = async (html) => { await p.goto(base + '/vacia'); await p.evaluate((h) => { document.body.innerHTML = h; window.tocados = []; document.addEventListener('click', (e) => { tocados.push(e.target.id); e.preventDefault(); }); }, html); return [await p.evaluate(IR), await p.evaluate(() => tocados.join()), await p.evaluate(() => [...document.querySelectorAll('input')].filter((e) => e.style.outline).map((e) => e.id).join()), await p.evaluate(() => document.activeElement === document.body)]; };
+const ir = async (html) => { await p.goto(base + '/vacia'); await p.evaluate((h) => { document.body.innerHTML = h; window.tocados = []; document.addEventListener('click', (e) => { tocados.push(e.target.id); e.preventDefault(); }); }, html); return [await p.evaluate(IR + '([])'), await p.evaluate(() => tocados.join()), await p.evaluate(() => [...document.querySelectorAll('input')].filter((e) => e.style.outline).map((e) => e.id).join()), await p.evaluate(() => document.activeElement === document.body)]; };
 const es = (r, que, toco, marco) => r[0] === que && r[1] === toco && r[2] === marco && r[3];
 revisa(es(await ir('<div style="height:2000px"></div><input id=u type=email><input id=c type=password><a href="#" id=o>¿Olvidaste tu contraseña?</a>'), 'clave', '', 'c'), 'marca la contraseña, sin poner el cursor ni tocar nada');
 revisa(await p.evaluate(() => { const x = document.querySelector('#c').getBoundingClientRect(); return x.top > 0 && x.bottom < innerHeight; }), 'y la deja a la vista');
