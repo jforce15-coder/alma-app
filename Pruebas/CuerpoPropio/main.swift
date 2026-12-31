@@ -99,6 +99,7 @@ di(falla(arma(Array(base().prefix(2)), valores: [:])) == nil, "a quien no usa le
 for v in ["<script>", "a;b", "javascript:x", String(repeating: "a", count: 41), "x\u{0}y", "ñ"] { di(falla(arma(valores: ["corte": v])) == .rota, "el texto «\(v.prefix(12))» no pasa") }
 di(falla(arma(valores: ["x": ["a": 1]])) == .rota && falla(arma(valores: ["x": [[[1]]]])) == .rota && falla(arma(valores: ["x": [Int](repeating: 1, count: 65)])) == .rota, "ni objetos, ni tres niveles, ni listas largas")
 di(falla(arma(valores: ["__proto__": 1])) == .rota && falla(arma(valores: ["Mal Nombre": 1])) == .rota, "ni nombres raros")
+di(falla(arma(valores: ["gesto.cejaF": 0.1, "cejas_": 3])) == nil, "un valor puede llevar mayúscula adentro, como los del motor")
 di(falla(arma(valores: ["mapa": [[0.1, 0.2], [0.3, 0.4]]])) == nil, "una lista de listas sí")
 
 // A dónde va el archivo y qué puede pedir la página.

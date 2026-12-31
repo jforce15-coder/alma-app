@@ -157,7 +157,7 @@ enum CuerpoPropioReglas {
         guard v.count <= maxValores else { throw Fallo.rota }
         var r: [String: Any] = [:]
         for (k, x) in v {
-            guard esNombre(k, 40) else { throw Fallo.rota }
+            guard esNombre(k, 40, mayusculas: true) else { throw Fallo.rota }
             if let n = numero(x) { r[k] = n } else if let t = x as? String {
                 guard t.count <= 40, t.unicodeScalars.allSatisfy({ ("a"..."z").contains($0) || ("A"..."Z").contains($0) || ("0"..."9").contains($0) || " _-#.".unicodeScalars.contains($0) }) else { throw Fallo.rota }
                 r[k] = t
@@ -176,9 +176,9 @@ enum CuerpoPropioReglas {
         return n.doubleValue
     }
     private static func entero(_ x: Any?) -> Int? { numero(x).flatMap { $0 == $0.rounded() ? Int($0) : nil } }
-    private static func esNombre(_ s: String, _ tope: Int) -> Bool {
+    private static func esNombre(_ s: String, _ tope: Int, mayusculas: Bool = false) -> Bool {
         guard let p = s.unicodeScalars.first, ("a"..."z").contains(p), s.count <= tope, !s.hasSuffix("."), !s.contains("..") else { return false }
-        return s.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "." || $0 == "_" }
+        return s.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "." || $0 == "_" || (mayusculas && ("A"..."Z").contains($0)) }
     }
     private static func esFecha(_ s: String) -> Bool {
         let p = s.split(separator: "-").compactMap { Int($0) }
