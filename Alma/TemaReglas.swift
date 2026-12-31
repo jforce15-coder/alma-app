@@ -114,7 +114,7 @@ enum TemaReglas {
 
     // MARK: - Escala de letra (ds/tokens/typography.css)
 
-    enum Familia: Equatable { case titulos, texto }
+    enum Familia: Equatable { case titulos, texto, rotulos }
     enum Peso: Equatable { case regular, medio, seminegrita, negrita }
     struct Estilo: Equatable {
         let nombre: String
@@ -132,6 +132,8 @@ enum TemaReglas {
     static let cuerpo = Estilo(nombre: "cuerpo", tam: 15, familia: .texto, peso: .regular)
     /// --t-small.
     static let nota = Estilo(nombre: "nota", tam: 12, familia: .texto, peso: .regular)
+    /// Un rótulo: palabras en mayúsculas, chicas y separadas («HEALTH», «EN PROCESO»), con la letra del logo.
+    static let rotulo = Estilo(nombre: "rótulo", tam: 11, familia: .rotulos, peso: .medio)
     /// --t-eyebrow.
     static let etiqueta = Estilo(nombre: "etiqueta", tam: 11, familia: .texto, peso: .medio)
     /// De mayor a menor.
@@ -139,15 +141,17 @@ enum TemaReglas {
 
     // MARK: - La letra (Juan, 31-dic-2026: «la misma que utilizamos para el logo de Alma»)
 
-    /// La A de los títulos: normal, sin su puente (Λ, la del logo) en las palabras en mayúsculas como «ALMA», o en toda A
-    /// mayúscula. Las tres letras ya están en la app (UIAppFonts): se cambia SOLO `aDeTitulos`.
-    enum A: String, CaseIterable { case normal = "Montserrat", enMayusculas = "Alma Rotulos", siempre = "Alma Titulos" }
-    static let aDeTitulos = A.normal
+    /// La A del logo, sin su puente (Λ), solo en los rótulos: las palabras todas en mayúsculas («ALMA», «HEALTH»). Un título
+    /// normal lleva su A (Juan, 31-dic-2026: «Deja la Λ solo en los rótulos»). Lo hace el archivo de la letra al dibujar: el
+    /// texto sigue diciendo «ALMA» para VoiceOver, copiar y buscar; nunca se escribe el signo Λ. Se cambia SOLO `aDeTitulos`.
+    enum A: String, CaseIterable { case normal = "Montserrat", enMayusculas = "Alma Rotulos" }
+    static let aDeTitulos = A.enMayusculas
 
-    /// La letra de los títulos y los números grandes, y la del texto. Nadie más nombra una letra (revisar-local.py --letra).
+    /// La letra de los títulos, los números grandes y los rótulos, y la del texto. Nadie más nombra una letra
+    /// (revisar-local.py --letra).
     static var letraTitulos: String { aDeTitulos.rawValue }
     static let letraTexto = "Montserrat"
-    static func fuente(_ f: Familia) -> String { f == .titulos ? letraTitulos : letraTexto }
+    static func fuente(_ f: Familia) -> String { f == .texto ? letraTexto : letraTitulos }
 
     /// Un título va en 500 y un número grande en 400; nunca en cursiva (la letra del logo no tiene).
     static let pesoTitulo = Peso.medio, pesoNumero = Peso.regular

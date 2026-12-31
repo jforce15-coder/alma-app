@@ -73,7 +73,7 @@ struct MiCuerpoVista: View {
             Spacer()
             Text("MI CUERPO").tracking(3.5).accessibilityHidden(true)
         }
-        .font(Tipo.sans(11, .medium)).lineLimit(1).minimumScaleFactor(0.7)
+        .font(Tema.rotulo(11)).lineLimit(1).minimumScaleFactor(0.7)
         .padding(.horizontal, 24).padding(.top, 4)
     }
 

@@ -40,7 +40,7 @@ struct TarjetaVozVista: View {
             HStack(spacing: 7) {
                 Circle().fill(Color.almaCoral).frame(width: 6, height: 6)
                 Text(t.etiqueta.isEmpty ? TarjetaVozVista.nombre(t.tipo) : t.etiqueta).textCase(.uppercase).tracking(2.6)
-                    .font(.custom(TemaReglas.letraTexto, size: 10).weight(.semibold)).foregroundStyle(gris).lineLimit(1)
+                    .font(Tema.rotulo(10)).foregroundStyle(gris).lineLimit(1)
             }
             if t.tipo == "apartamento", let u = URL(string: t.foto), !t.foto.isEmpty {
                 // La foto borrosa (Hub Decisión 195): la copia de la última vez ya, y la de verdad encima con un fundido.
@@ -146,7 +146,7 @@ struct TarjetaVozVista: View {
             ForEach(Array(t.fechas.enumerated()), id: \.offset) { i, f in
                 if i > 0 { Rectangle().fill(borde).frame(width: 1) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(f.t).textCase(.uppercase).tracking(1.4).font(.custom(TemaReglas.letraTexto, size: 10)).foregroundStyle(gris)
+                    Text(f.t).textCase(.uppercase).tracking(1.4).font(Tema.rotulo(10)).foregroundStyle(gris)
                     Text(f.v.isEmpty ? "–" : f.v).font(.custom(TemaReglas.letraTexto, size: 14).weight(.semibold)).foregroundStyle(tinta).lineLimit(1).minimumScaleFactor(0.8)
                     if !f.d.isEmpty { Text(f.d).font(.custom(TemaReglas.letraTexto, size: 11)).foregroundStyle(gris) }
                 }
@@ -174,7 +174,7 @@ struct TarjetaVozVista: View {
     /// La semana con los colores del calendario (glosario): azul reservado, amarillo consulta, rojo bloqueado, verde libre.
     private var semana: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("Esta semana").textCase(.uppercase).tracking(1.4).font(.custom(TemaReglas.letraTexto, size: 9.5)).foregroundStyle(gris)
+            Text("Esta semana").textCase(.uppercase).tracking(1.4).font(Tema.rotulo(9.5)).foregroundStyle(gris)
             HStack(spacing: 4) {
                 ForEach(Array(t.semana.enumerated()), id: \.offset) { _, d in
                     let c = TarjetaVozVista.color(d.estado)

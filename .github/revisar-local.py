@@ -141,12 +141,17 @@ LETRA_SUELTA = [
     (re.compile(r'cormorant', re.I), 'volvió Cormorant'),
     (re.compile(r'\.custom\(\s*"|UIFont\(\s*name:\s*"|\.family:\s*"|CTFontCreateWithName\(\s*"'), 'una letra con su nombre escrito a mano'),
     (re.compile(r'design:\s*\.serif\b|\.fontDesign\(\s*\.serif'), 'una letra con serifa del sistema'),
+    (re.compile(r'"[^"]*Λ'), 'el signo Λ escrito en un texto (VoiceOver, copiar y buscar no leerían «A»): escribe «ALMA» con Tema.rotulo'),
+    (re.compile(r'^(?=.*(?:Text\([^\n]*(?<!prefix\(1\))\.uppercased\(\)|\.textCase\(\.uppercase\)|Text\("[A-ZÁÉÍÓÚÑ]{3,}[A-ZÁÉÍÓÚÑ ·]*"\))).*(?:Tipo\.sans\(|Los4Estilo\.letra\(|TemaReglas\.letraTexto|TemaReglas\.etiqueta)'), 'un rótulo en mayúsculas sin la A del logo: usa Tema.rotulo'),
     (re.compile(r'\.italic\(|\.traitItalic\b|\.italicSystemFont\('), 'una cursiva'),
 ]
 DOBLES_LETRA = [
     ('.font(.custom("Cormorant Garamond", size: 20))', True), ('.custom("Montserrat", size: 12)', True),
     ('UIFont(name: "Georgia", size: t)', True), ('UIFontDescriptor(fontAttributes: [.family: "Montserrat"])', True),
     ('.system(size: 30, design: .serif)', True), ('Text("voz").italic()', True),
+    ('Text("ΛLMΛ")', True), ('Text(t.uppercased()).font(Tipo.sans(11, .semibold))', True),
+    ('Text("HEALTH").font(.custom(TemaReglas.letraTexto, size: 11))', True), ('Text(t.uppercased()).font(Tema.rotulo(11))', False),
+    ('Text("iPad").font(Tipo.sans(11))', False), ('Text(s.prefix(1).uppercased() + s.dropFirst()).font(Tipo.sans(16))', False),
     ('.font(Tema.titular(34))', False), ('.font(Tipo.serif(40))', False), ('.custom(TemaReglas.letraTexto, size: 12)', False),
     ('.system(size: 12, design: .monospaced)', False),
 ]
@@ -181,7 +186,7 @@ def una_letra():
                 continue
             for r, que in LETRA_SUELTA:
                 if r.search(linea):
-                    malos.append('    %s:%d: %s. Usa Tema.titular, Tema.numero o Tema.letra (la letra se elige solo en '
+                    malos.append('    %s:%d: %s. Usa Tema.titular, Tema.numero, Tema.rotulo o Tema.letra (la letra se elige solo en '
                                  'TemaReglas.aDeTitulos).' % (rel, n, que))
     # Lo que TemaReglas nombra tiene que venir en la app: si no, iOS pone la letra del sistema sin avisar.
     carpeta = os.path.join(RAIZ, 'Alma/Recursos/Fuentes')
@@ -198,8 +203,8 @@ def una_letra():
     reglas = open(os.path.join(RAIZ, 'Alma/TemaReglas.swift'), encoding='utf-8').read()
     caso = re.search(r'enum A: String, CaseIterable \{([^}]*)\}', reglas)
     nombradas = re.findall(r'"([^"]+)"', caso.group(1)) if caso else []
-    if len(nombradas) != 3:
-        malos.append('    Alma/TemaReglas.swift: no encuentro las tres letras de «enum A» (si la renombraste, cámbiala en una_letra).')
+    if len(nombradas) != 2:
+        malos.append('    Alma/TemaReglas.swift: no encuentro las dos letras de «enum A» (si la renombraste, cámbiala en una_letra).')
     for f in nombradas:
         if f not in traidas:
             malos.append('    Alma/TemaReglas.swift nombra la letra «%s» y ningún archivo de UIAppFonts la trae.' % f)

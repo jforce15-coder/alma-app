@@ -45,7 +45,7 @@ struct LlamadaVista: View {
                     // Alma te sigue (Juan, 11-dic-2026): el iconito de la cámara, chiquito, solo con el estabilizador conectado.
                     IconitoCamara()
                     Spacer()
-                    Text(voz.agente == .claudio ? "CLAUDIO" : "ALMA").tracking(3.5).font(.custom(TemaReglas.letraTexto, size: 11).weight(.medium))
+                    Text(voz.agente == .claudio ? "CLAUDIO" : "ALMA").tracking(3.5).font(Tema.rotulo(11))
                     Spacer()
                     // Audio de la llamada (Juan, 17-nov-2026): el micrófono y la salida (AudioLlamada.swift).
                     Button { verAudio = true } label: {
@@ -97,7 +97,7 @@ struct LlamadaVista: View {
                     Button { voz.colgar() } label: {
                         HStack(spacing: 12) {
                             Circle().fill(Color.almaCoral).frame(width: 7, height: 7)
-                            Text("TERMINAR").tracking(2.4).font(.custom(TemaReglas.letraTexto, size: 12).weight(.semibold))
+                            Text("TERMINAR").tracking(2.4).font(Tema.rotulo(12))
                         }
                         .padding(.leading, 22).padding(.trailing, 26).frame(height: 54)
                         .background(Capsule().fill(Color(red: 0.18, green: 0.19, blue: 0.19)))

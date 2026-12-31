@@ -702,7 +702,7 @@ struct PiezaVista: View {
 
     private var origen: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("DE DÓNDE SALIÓ").font(Tipo.sans(11, .bold)).tracking(1.6).foregroundStyle(Tinta.suave)
+            Text("DE DÓNDE SALIÓ").font(Tema.rotulo(11)).tracking(1.6).foregroundStyle(Tinta.suave)
             if pieza.clase == .archivo {
                 Text(rutaArchivo).font(Tipo.sans(14, .medium))
                 Text("Alma lo movió a su carpeta y le dio un nombre claro, pero no lo copió ni lo borró.")

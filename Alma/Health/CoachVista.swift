@@ -60,7 +60,7 @@ struct CoachVista: View {
             .frame(width: 44, height: 44).background(Circle().fill(.white)).boton { Portal.shared.pasar(tono: .claro) { cerrar() } }.accessibilityLabel("Cerrar")
     }
     private var parar: some View {
-        Text("PARAR").tracking(2).font(Tipo.sans(14, .semibold)).foregroundStyle(.white)
+        Text("PARAR").tracking(2).font(Tema.rotulo(14)).foregroundStyle(.white)
             .padding(.horizontal, 26).frame(height: 54).background(Capsule().fill(Color(hex: 0xA3402B))).boton { m.parar() }.accessibilityLabel("Parar")
     }
 

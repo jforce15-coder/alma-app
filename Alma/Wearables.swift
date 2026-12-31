@@ -323,7 +323,7 @@ struct WGrupo<C: View>: View {
     @ViewBuilder let contenido: () -> C
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let titulo { Text(titulo.uppercased()).tracking(1.4).font(WTipo.sans(11, .semibold)).foregroundStyle(WColor.suave).padding(.horizontal, 16) }
+            if let titulo { Text(titulo.uppercased()).tracking(1.4).font(Tema.rotulo(11)).foregroundStyle(WColor.suave).padding(.horizontal, 16) }
             VStack(spacing: 0) { contenido() }
                 .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(WColor.tarjeta))
             if let pie { Text(pie).font(WTipo.sans(12)).foregroundStyle(WColor.suave).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16) }

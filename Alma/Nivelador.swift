@@ -282,7 +282,7 @@ struct CabezaPasos: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack {
-                Text(de > 0 ? "PASO \(paso) DE \(de)" : "ESTABILIZADOR").tracking(1.4).font(WTipo.sans(11, .semibold)).foregroundStyle(WColor.suave)
+                Text(de > 0 ? "PASO \(paso) DE \(de)" : "ESTABILIZADOR").tracking(1.4).font(Tema.rotulo(11)).foregroundStyle(WColor.suave)
                 Spacer()
                 Button { cerrar() } label: {
                     Image(systemName: "xmark").font(.system(size: 15, weight: .medium)).frame(width: 40, height: 40)

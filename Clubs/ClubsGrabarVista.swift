@@ -419,7 +419,7 @@ struct ClubsGrabarCentro: View {
                 .animation(.spring(response: 0.18, dampingFraction: 0.6), value: control.nivel)
                 HStack(spacing: 4) {
                     Circle().fill(coral).frame(width: 7, height: 7)
-                    Text("REC").font(Tema.letra(TemaReglas.etiqueta, .negrita)).tracking(1)
+                    Text("REC").font(Tema.rotulo()).tracking(1)
                 }
                 .foregroundStyle(Tema.color(TemaReglas.blanco))
                 .padding(.horizontal, 8)

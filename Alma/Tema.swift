@@ -17,6 +17,11 @@ enum Tema {
         Font.custom(TemaReglas.fuente(e.familia), size: CGFloat(TemaReglas.tam(e))).weight(grosor(peso ?? e.peso))
     }
 
+    /// Un rótulo en mayúsculas, con la A del logo (Λ). La letra trae 400 y 500: va siempre en 500.
+    static func rotulo(_ t: CGFloat = CGFloat(TemaReglas.rotulo.tam)) -> Font {
+        Font.custom(TemaReglas.fuente(.rotulos), size: t).weight(grosor(TemaReglas.rotulo.peso))
+    }
+
     /// Un título, con la letra del logo de Alma. `t` es el tamaño de diseño (TemaReglas.tamTitulo lo ajusta).
     static func titular(_ t: CGFloat, _ peso: Font.Weight? = nil, relativo: Font.TextStyle = .body) -> Font {
         Font.custom(TemaReglas.letraTitulos, size: CGFloat(TemaReglas.tamTitulo(Double(t))), relativeTo: relativo).weight(peso ?? grosor(TemaReglas.pesoTitulo))

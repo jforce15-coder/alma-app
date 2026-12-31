@@ -111,7 +111,7 @@ struct SaludVista: View {
             Spacer()
             Text("HEALTH").tracking(3.5).accessibilityAddTraits(.isHeader)
         }
-        .font(Tipo.sans(11, .medium))
+        .font(Tema.rotulo(11))
         .frame(height: CGFloat(SaludPortadaReglas.firma) - 4)
     }
 
@@ -283,7 +283,7 @@ struct Etiqueta: View {
             if punto { Circle().fill(Tinta.peach).frame(width: 6, height: 6) }
             Text(t.uppercased()).tracking(1.7)
         }
-        .font(Tipo.sans(10.5, .medium))
+        .font(Tema.rotulo(10.5))
         .foregroundStyle(color ?? (esquema == .dark ? Color.white.opacity(0.72) : Tinta.suave))
     }
 }
@@ -336,7 +336,7 @@ struct Chip: View {
     let t: String; let claro: Bool
     init(_ t: String, claro: Bool) { self.t = t; self.claro = claro }
     var body: some View {
-        Text(t.uppercased()).tracking(1.5).font(Tipo.sans(11, .semibold))
+        Text(t.uppercased()).tracking(1.5).font(Tema.rotulo(11))
             .padding(.horizontal, 16).frame(height: 38)
             .background(Capsule().fill(claro ? Tinta.tinta.opacity(0.08) : Tinta.tinta))
             .foregroundStyle(claro ? Tinta.suave : Color(hex: 0xF7F1EA))
@@ -355,7 +355,7 @@ struct PildoraDibujo: View {
     var body: some View {
         HStack(spacing: 12) {
             Circle().fill(Tinta.peach).frame(width: 7, height: 7)
-            Text(t.uppercased()).tracking(2.4).font(Tipo.sans(12, .semibold))
+            Text(t.uppercased()).tracking(2.4).font(Tema.rotulo(12))
         }
         .padding(.leading, 22).padding(.trailing, 26).frame(height: 54)
         .background(Capsule().fill(Tinta.tinta)).foregroundStyle(Color(hex: 0xF7F1EA))
@@ -746,7 +746,7 @@ struct BotonClaro: View {
     let t: String; var rojo = false; let accion: () -> Void
     init(_ t: String, rojo: Bool = false, _ accion: @escaping () -> Void) { self.t = t; self.rojo = rojo; self.accion = accion }
     var body: some View {
-        Text(t.uppercased()).tracking(1.9).font(Tipo.sans(12, .semibold))
+        Text(t.uppercased()).tracking(1.9).font(Tema.rotulo(12))
             .frame(maxWidth: .infinity).frame(height: 52)
             .background(Capsule().fill(.white)).foregroundStyle(rojo ? Color(hex: 0xB5624E) : Tinta.tinta)
             .boton(accion)
@@ -797,7 +797,7 @@ struct ConexionVista: View {
                 }
             }.frame(maxWidth: 380).padding(.top, 10)
             if m.pasoConexion == 0 || m.pasoConexion == 4 {
-                Text(m.pasoConexion == 4 ? "LISTO" : "BUSCAR MI ANILLO").tracking(1.9).font(Tipo.sans(12, .semibold))
+                Text(m.pasoConexion == 4 ? "LISTO" : "BUSCAR MI ANILLO").tracking(1.9).font(Tema.rotulo(12))
                     .frame(maxWidth: 380).frame(height: 54).background(Capsule().fill(Tinta.tinta)).foregroundStyle(Color(hex: 0xF7F1EA))
                     .boton { if m.pasoConexion == 4 { Portal.shared.pasar(tono: .claro) { cerrar() } } else { m.buscar() } }
                     .padding(.top, 14)
@@ -834,7 +834,7 @@ struct RespiraVista: View {
                 RocaAlma(diametro: RocaTokens.Tam.salud)
                     .scaleEffect(escala).padding(.bottom, 36)
                 Text(fase.0).font(Tipo.serif(44)).contentTransition(.opacity)
-                Text(fase.1.uppercased()).tracking(2.6).font(Tipo.sans(13)).opacity(0.85).padding(.top, 10)
+                Text(fase.1.uppercased()).tracking(2.6).font(Tema.rotulo(13)).opacity(0.85).padding(.top, 10)
             }.foregroundStyle(Color(hex: 0xFBF6F0))
             VStack {
                 HStack {

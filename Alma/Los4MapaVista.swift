@@ -335,7 +335,7 @@ struct MiniaturasLos4: View {
 struct ChipLos4: View {
     let chip: Los4PantallaReglas.Chip
     var body: some View {
-        Text(chip.texto).font(Los4Estilo.letra(10, .semibold)).kerning(1.2).foregroundStyle(ChipLos4.letra(chip.tono))
+        Text(chip.texto).font(Tema.rotulo(10)).kerning(1.2).foregroundStyle(ChipLos4.letra(chip.tono))
             .padding(.horizontal, 10).padding(.vertical, 6).background(Capsule().fill(ChipLos4.fondo(chip.tono)))
             .fixedSize()
             .accessibilityLabel(chip.texto.capitalized)
@@ -384,7 +384,7 @@ enum Los4Estilo {
     static func titulo(_ tam: CGFloat) -> Font { Tema.titular(tam) }
     /// «EN PROCESO», «CON RESULTADO»: mayúsculas espaciadas, claras sobre el cielo.
     static func seccion(_ t: String) -> some View {
-        Text(t.uppercased()).font(letra(10.5, .semibold)).kerning(2).foregroundStyle(Color.white.opacity(0.88))
+        Text(t.uppercased()).font(Tema.rotulo(10.5)).kerning(2).foregroundStyle(Color.white.opacity(0.88))
             .padding(.leading, 6).accessibilityAddTraits(.isHeader)
     }
 }

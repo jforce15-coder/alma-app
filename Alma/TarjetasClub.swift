@@ -166,7 +166,7 @@ struct TarjetaEnCaja: View {
     private func conCodigo(_ t: TarjetaClub) -> some View {
         VStack(spacing: 18) {
             Spacer(minLength: 0)
-            if t.tipo.boleto { Text(t.tipo.nombre).font(Tipo.sans(11, .semibold)).tracking(2.4).textCase(.uppercase).foregroundStyle(Tinta.suave) }
+            if t.tipo.boleto { Text(t.tipo.nombre).font(Tema.rotulo(11)).tracking(2.4).textCase(.uppercase).foregroundStyle(Tinta.suave) }
             Text(t.nombre).font(Tipo.serif(40)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
             let sub = [ReglasTarjetas.fechaCorta(t.fecha, hoy: ReglasTarjetas.hoy()), t.detalle].filter { !$0.isEmpty }.joined(separator: " · ")
             if t.tipo.boleto, !sub.isEmpty { Text(sub).font(Tipo.sans(16, .medium)).foregroundStyle(Tinta.suave).multilineTextAlignment(.center) }

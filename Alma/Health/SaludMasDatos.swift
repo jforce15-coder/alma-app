@@ -69,7 +69,7 @@ struct SaludMasDatos: View {
             Spacer()
             Text(capitulo.uppercased()).tracking(3.5).id(capitulo).transition(.opacity)
         }
-        .font(Tipo.sans(11, .medium))
+        .font(Tema.rotulo(11))
         .foregroundStyle(oscuro ? Color(hex: 0xF5EFE8) : Tinta.tinta)
         .padding(.horizontal, 24)
         .padding(.top, max(arriba, 16) + 4)

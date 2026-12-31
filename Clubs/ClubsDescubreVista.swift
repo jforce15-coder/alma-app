@@ -87,7 +87,7 @@ struct ClubsDescubreVista: View {
             withAnimation(.easeOut(duration: 0.2)) { categoria = c }
         } label: {
             Text(texto.uppercased())
-                .font(Tema.letra(TemaReglas.etiqueta, .seminegrita))
+                .font(Tema.rotulo())
                 .tracking(1.2)
                 .foregroundStyle(elegida ? Tema.color(TemaReglas.tintaSobre(relleno)) : t.principal)
                 .padding(.horizontal, 12)
@@ -110,7 +110,7 @@ struct ClubsDescubreVista: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("PORTADA · " + c.categoria.nombre.uppercased())
-                    .font(Tema.letra(TemaReglas.etiqueta, .seminegrita))
+                    .font(Tema.rotulo())
                     .tracking(1.6)
                     .foregroundStyle(tt.acento)
                 if c.esEjemplo { ClubsChip(texto: "Ejemplo", tintas: tt) }
@@ -152,7 +152,7 @@ struct ClubsDescubreVista: View {
                 Rectangle().fill(t.principal).frame(height: 1).padding(.bottom, 8)
                 HStack(alignment: .firstTextBaseline) {
                     Text(s.categoria.nombre.uppercased())
-                        .font(Tema.letra(TemaReglas.etiqueta, .seminegrita))
+                        .font(Tema.rotulo())
                         .tracking(1.6)
                         .foregroundStyle(t.principal)
                     Spacer()

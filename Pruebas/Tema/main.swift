@@ -67,7 +67,9 @@ revisa(T.escala.map { $0.tam } == [22, 18, 15, 12, 11], "la escala: 22 · 18 · 
 revisa(T.titulo.familia == .titulos && T.escala.dropFirst().allSatisfy { $0.familia == .texto }, "el título con la letra de los títulos; el resto con la del texto")
 revisa(zip(T.escala, T.escala.dropFirst()).allSatisfy { $0.0.tam > $0.1.tam }, "de mayor a menor, sin dos iguales")
 revisa(T.fuente(.titulos) == T.aDeTitulos.rawValue && T.fuente(.texto) == "Montserrat", "los títulos con la letra del logo (\(T.fuente(.titulos))) y el texto en Montserrat")
-revisa(T.A.normal.rawValue == T.letraTexto && Set(T.A.allCases.map { $0.rawValue }).count == 3, "la A normal es Montserrat; las dos con Λ son otras dos letras")
+revisa(T.aDeTitulos == .enMayusculas && T.A.allCases == [.normal, .enMayusculas], "la Λ solo en los rótulos: no hay una opción de «toda A»")
+revisa(T.fuente(.rotulos) == "Alma Rotulos" && T.A.normal.rawValue == T.letraTexto, "los rótulos con la letra que trae la Λ; la A normal es la de Montserrat")
+revisa(T.rotulo.familia == .rotulos && T.rotulo.peso == .medio && T.tam(T.rotulo) == T.etiqueta.tam, "un rótulo en 500 y del tamaño de siempre")
 revisa(T.pesoTitulo == .medio && T.pesoNumero == .regular, "títulos en 500 y números en 400")
 
 // 6b · el ajuste de tamaño: Montserrat mide 1,34 veces el ancho de la letra de antes

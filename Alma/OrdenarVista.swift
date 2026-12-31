@@ -381,7 +381,7 @@ struct EscenaOrdenarVista: View {
     private var listoDia: some View {
         let sobra = !f.aEliminar.isEmpty
         return VStack(alignment: .leading, spacing: 6) {
-            Text(sobra ? "LO QUE SOBRA" : "LISTO").font(Tipo.sans(11, .bold)).tracking(1.6).foregroundStyle(Tinta.peach)
+            Text(sobra ? "LO QUE SOBRA" : "LISTO").font(Tema.rotulo(11)).tracking(1.6).foregroundStyle(Tinta.peach)
             Text(sobra ? Rio.libera(bytes: f.liberable) : "Todo en su lugar").font(Tipo.serif(32))
             Text(Rio.detalleSobra(f.sugerencias, sin: f.guardar)).font(Tipo.sans(13)).foregroundStyle(suave)
                 .fixedSize(horizontal: false, vertical: true)
