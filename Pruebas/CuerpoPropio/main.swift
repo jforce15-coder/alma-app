@@ -110,6 +110,12 @@ di(R.capa(pinto: false, fallo: false) == .foto && R.capa(pinto: true, fallo: fal
 di(R.arma(hayMotor: true, tapada: false, aLaVista: true, caidas: 1) && !R.arma(hayMotor: true, tapada: false, aLaVista: true, caidas: 2) && !R.arma(hayMotor: false, tapada: false, aLaVista: true, caidas: 0), "si se cae dos veces, se queda la foto")
 di([R.Fallo.noEsFigura, .muyPesada, .rota, .masNueva, .sinLentes, .sinEspacio, .noSeGuardo].allSatisfy { !$0.texto.isEmpty && !$0.texto.contains("—") }, "cada falla se dice")
 
+// La foto llena cualquier pantalla y la cabeza (del 15 % al 30 % de la foto) nunca se corta.
+for (a, h) in [(390.0, 844.0), (375, 667), (440, 956), (844, 390), (667, 375), (834, 1194), (1194, 834), (1024, 1366), (507, 1210)] {
+    let e = R.encuadre(ancho: a, alto: h)
+    di(e.alto >= 1 && e.alto - e.sube >= 1 - 1e-9 && 0.15 * e.alto >= e.sube && 0.30 * e.alto - e.sube <= 0.62, "en \(Int(a))x\(Int(h)) la foto llena y la cabeza se ve")
+}
+
 // Basura al azar: nunca se cae.
 var g = SystemRandomNumberGenerator()
 for _ in 0..<400 { var d = sana; for _ in 0..<Int.random(in: 1...6, using: &g) { d[Int.random(in: 0..<min(d.count, 1_400), using: &g)] = UInt8.random(in: 0...255, using: &g) }; _ = falla(d) }

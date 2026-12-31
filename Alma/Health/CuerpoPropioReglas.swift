@@ -190,6 +190,17 @@ enum CuerpoPropioReglas {
     /// Qué enseña el cubo: la foto de la figura al instante, y el 3D encima cuando ya pintó su primer cuadro. Tapada, nada.
     enum Capa { case foto, tresD }
     static func capa(pinto: Bool, fallo: Bool) -> Capa { pinto && !fallo ? .tresD : .foto }
+    /// Cómo se acomoda la foto (1170 x 2532, de la cabeza a las rodillas): en un teléfono de pie llena la pantalla; en una pantalla
+    /// más ancha se acerca para que la persona no quede chiquita, y sube para que la cabeza siga dentro. `alto` es cuántas veces
+    /// el alto de la pantalla; `sube`, qué parte de ese alto se va por arriba.
+    static let fotoForma = 1170.0 / 2532, aireArriba = 0.13
+    static func encuadre(ancho: Double, alto: Double) -> (alto: Double, sube: Double) {
+        guard ancho > 0, alto > 0 else { return (1, 0) }
+        let forma = ancho / alto
+        if forma <= fotoForma * 1.3 { return (max(1, forma / fotoForma), 0) }
+        let a = forma > 1 ? 1.7 : 1.2
+        return (a, min(aireArriba * a, a - 1))
+    }
     /// El 3D se arma solo si el motor está, la figura se ve y no viene de cerrarse dos veces por falta de memoria.
     static let caidas = 2
     static func arma(hayMotor: Bool, tapada: Bool, aLaVista: Bool, caidas n: Int) -> Bool { hayMotor && !tapada && aLaVista && n < caidas }

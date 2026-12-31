@@ -42,7 +42,7 @@ struct SaludVista: View {
                 // Quien trajo su figura se ve a sí mismo; quien no, su escaneo o el avatar estándar.
                 if let f = propia.figura {
                     CuerpoPropioCubo(leida: f, latido: vitales.latido(m), detenido: masDatos || miCuerpo || miFigura, aire: aire).id(f.id).ignoresSafeArea()
-                } else if !propia.buscando {
+                } else if !propia.buscando, !propia.trayendo || EscaneoModelo.despierta {   // con un escaneo en curso no se toca
                     EscaneoAvatar()
                         .aire(aire)
                         .pausa(masDatos)
@@ -110,7 +110,7 @@ struct SaludVista: View {
         .fullScreenCover(isPresented: $miCuerpo) { MiCuerpoVista() }
         .modifier(CuerpoPropioEnHealth(abierta: $miFigura))
         // Llegó una figura con otra pantalla encima: se baja para poder verla.
-        .onChange(of: propia.trayendo) { _, t in if t { masDatos = false; miCuerpo = false; conexion = false; detalle = nil } }
+        .onChange(of: propia.trayendo) { _, t in if t { masDatos = false; miCuerpo = false; conexion = false; detalle = nil; miFigura = false } }
     }
 
     private func abrirConexion() { m.reiniciarConexion(); Portal.shared.pasar(tono: .claro) { conexion = true } }

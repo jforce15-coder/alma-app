@@ -23,7 +23,7 @@ struct CuerpoPropioCubo: View {
     var body: some View {
         ZStack {
             LinearGradient(colors: [Color.white, Tinta.papel], startPoint: .top, endPoint: .bottom)
-            Image(uiImage: leida.foto).resizable().scaledToFit().frame(maxHeight: .infinity, alignment: .top)
+            CuerpoPropioFoto(foto: leida.foto)
                 .opacity(CuerpoPropioReglas.capa(pinto: pinto, fallo: fallo) == .foto ? 1 : 0)
             if CuerpoPropioReglas.arma(hayMotor: CuerpoPropioVisor.hayMotor, tapada: false, aLaVista: !suelto, caidas: m.caidas), !fallo {
                 CuerpoPropioVisor(leida: leida, latido: latido, quieto: quieto, pausa: tapada || detenido, aire: aire) { a in
@@ -49,6 +49,25 @@ struct CuerpoPropioCubo: View {
         .modifier(CuerpoPropioTapa(tapada: $tapada))
         // Falta memoria: se suelta el 3D y queda la foto hasta volver a entrar.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in suelto = true; pinto = false }
+    }
+}
+
+/// La foto de la figura llenando la pantalla: en una más ancha, su propio fondo desenfocado sigue a los lados, sin orillas.
+private struct CuerpoPropioFoto: View {
+    let foto: UIImage
+    var body: some View {
+        GeometryReader { g in
+            let e = CuerpoPropioReglas.encuadre(ancho: Double(g.size.width), alto: Double(g.size.height))
+            let alto = g.size.height * CGFloat(e.alto), ancho = alto * CGFloat(CuerpoPropioReglas.fotoForma), sobra = g.size.width > ancho + 1
+            ZStack(alignment: .top) {
+                if sobra { Image(uiImage: foto).resizable().scaledToFill().frame(width: g.size.width, height: g.size.height).blur(radius: 60, opaque: true) }
+                Image(uiImage: foto).resizable().frame(width: ancho, height: alto)
+                    .mask(LinearGradient(stops: [.init(color: sobra ? .clear : .black, location: 0), .init(color: .black, location: 0.16),
+                                                 .init(color: .black, location: 0.84), .init(color: sobra ? .clear : .black, location: 1)], startPoint: .leading, endPoint: .trailing))
+                    .offset(y: -g.size.height * CGFloat(e.sube))
+            }
+            .frame(width: g.size.width, height: g.size.height, alignment: .top).clipped()
+        }
     }
 }
 
@@ -203,7 +222,8 @@ struct CuerpoPropioRevisa: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Image(uiImage: leida.foto).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+            Image(uiImage: leida.foto).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous)).padding(.top, 16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .opacity(tapada ? 0 : 1).accessibilityLabel("La figura que llegó")
             VStack(alignment: .leading, spacing: 12) {
                 Text("¿Usamos esta?").font(Tipo.serif(40)).accessibilityAddTraits(.isHeader)

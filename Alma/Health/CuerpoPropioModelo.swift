@@ -160,6 +160,8 @@ final class CuerpoPropioLeida: Identifiable, Sendable {
                 defer { if u.path.contains("/Inbox/") { try? FileManager.default.removeItem(at: u) } }
                 return Result { try CuerpoPropioGuardado.trae(u) }
             }.value
+            // iOS no enseña una pantalla mientras otra se está bajando: se espera a que Health quede libre.
+            try? await Task.sleep(for: .seconds(0.9))
             trayendo = false
             switch r {
             case .success(let f): nueva = f
