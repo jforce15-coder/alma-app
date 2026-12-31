@@ -19,28 +19,39 @@ vale(D.carpeta(ana) != D.carpeta(beto) && D.carpeta(ana).hasSuffix(ana), "cada c
 vale([nil, "", "ana@prueba.test", "../" + String(ana.dropFirst(3)), ana.uppercased()].allSatisfy { D.carpeta($0) == D.nadie }, "sin cuenta, o con algo que no es una huella, no hay carpeta que leer")
 vale(![D.deAntes, D.nadie].contains(D.carpeta(ana)) && D.deAntes != D.nadie, "lo apartado no es la carpeta de nadie")
 
+// El 3D de antes siempre pregunta de quién es
 let a = raiz("a"); deAntes(a)
-vale(D.reparte(a, huella: ana), "con la cuenta abierta, lo de antes pasa a ella")
-vale(lee(a, D.carpeta(ana) + "/cara/modelo.usdz") == "cara" && lee(a, D.carpeta(ana) + "/cuerpo/modelo.usdz") == "cuerpo" && lee(a, D.carpeta(ana) + "/figura/modelo.obj") == "figura" && lee(a, D.carpeta(ana) + "/figura-anterior/modelo.obj") == "anterior", "llega entero: la cara, el cuerpo, la figura y la anterior")
-vale(lee(a, "estandar") == "mujer" && !f.fileExists(atPath: a.appendingPathComponent(D.carpeta(ana) + "/cuerpo-nuevo").path), "el avatar estándar no es de nadie y se queda; las fotos a medias no se mudan")
-vale(!D.reparte(a, huella: beto) && D.porTomar(a, huella: beto).isEmpty && lee(a, D.carpeta(beto) + "/cara/modelo.usdz") == nil, "otra cuenta que entra después no lo recibe ni se le ofrece")
-vale(!D.reparte(a, huella: nil) && lee(a, D.carpeta(ana) + "/cara/modelo.usdz") == "cara", "salir de la cuenta no mueve ni borra lo suyo")
+vale(D.aparta(a) && D.sueltas(a).isEmpty, "lo de antes se aparta, haya o no una cuenta abierta")
+vale(lee(a, D.deAntes + "/cara/modelo.usdz") == "cara" && lee(a, D.deAntes + "/cuerpo/modelo.usdz") == "cuerpo" && lee(a, D.deAntes + "/figura/modelo.obj") == "figura" && lee(a, D.deAntes + "/figura-anterior/modelo.obj") == "anterior", "llega entero: la cara, el cuerpo, la figura y la anterior")
+vale([ana, beto].allSatisfy { !f.fileExists(atPath: a.appendingPathComponent(D.carpeta($0)).path) }, "ninguna cuenta lo recibe sola")
+vale(lee(a, "estandar") == "mujer" && !f.fileExists(atPath: a.appendingPathComponent(D.deAntes + "/cuerpo-nuevo").path), "el avatar estándar no es de nadie y se queda; las fotos a medias no se mudan")
+vale(!D.aparta(a) && D.porTomar(a, huella: ana).count == 4 && D.porTomar(a, huella: nil).isEmpty && !D.toma(a, huella: nil), "se ofrece a quien tiene cuenta; sin cuenta no se ofrece ni se toma")
+vale(D.toma(a, huella: ana) && lee(a, D.carpeta(ana) + "/cara/modelo.usdz") == "cara" && lee(a, D.carpeta(ana) + "/figura-anterior/modelo.obj") == "anterior", "si dice que es suyo, pasa entero a su cuenta")
+vale(D.porTomar(a, huella: beto).isEmpty && !D.toma(a, huella: beto) && D.porBorrar(a).isEmpty && lee(a, D.carpeta(ana) + "/cara/modelo.usdz") == "cara", "y deja de estar apartado: a nadie más se le ofrece")
 
-let b = raiz("b"); deAntes(b)
-vale(D.reparte(b, huella: nil) && lee(b, D.deAntes + "/cara/modelo.usdz") == "cara" && D.sueltas(b).isEmpty, "sin cuenta abierta, se aparta sin perderse")
-vale(!D.reparte(b, huella: beto) && lee(b, D.carpeta(beto) + "/cara/modelo.usdz") == nil, "la próxima cuenta que entra no lo recibe sola")
-vale(D.porTomar(b, huella: nil).isEmpty && !D.toma(b, huella: nil), "sin cuenta no se ofrece ni se toma")
-pon(b, D.carpeta(ana) + "/cara/modelo.cara", "la nueva")
-vale(D.porTomar(b, huella: ana) == ["cuerpo", "figura", "figura-anterior"] && D.toma(b, huella: ana), "si dice que es suyo, pasa a su cuenta")
-vale(lee(b, D.carpeta(ana) + "/cuerpo/modelo.usdz") == "cuerpo" && lee(b, D.carpeta(ana) + "/cara/modelo.cara") == "la nueva" && lee(b, D.deAntes + "/cara/modelo.usdz") == "cara", "nunca encima de lo que ya tenía: lo que choca sigue guardado")
+// Lo que choca con algo que ya había
+let b = raiz("b"); deAntes(b); pon(b, D.carpeta(ana) + "/cara/modelo.cara", "la nueva")
+vale(D.aparta(b) && D.sueltas(b).isEmpty && lee(b, D.deAntes + "/cara/modelo.usdz") == "cara" && lee(b, D.carpeta(ana) + "/cara/modelo.cara") == "la nueva", "si la cuenta ya tenía una cara, la de antes se aparta igual: nada queda suelto")
+vale(D.porTomar(b, huella: ana) == ["cuerpo", "figura", "figura-anterior"] && D.toma(b, huella: ana) && lee(b, D.carpeta(ana) + "/cara/modelo.cara") == "la nueva" && lee(b, D.deAntes + "/cara/modelo.usdz") == "cara", "al tomarlo nunca se pisa lo suyo: lo que choca sigue apartado")
 vale(D.porTomar(b, huella: ana).isEmpty && !D.toma(b, huella: ana), "y no se ofrece otra vez")
+pon(b, "cara/modelo.usdz", "otra cara")
+vale(D.aparta(b) && D.sueltas(b).isEmpty && lee(b, D.deAntes + "/cara/modelo.usdz") == "cara" && lee(b, D.deAntes + "-2/cara/modelo.usdz") == "otra cara", "si ya había una apartada, la otra va a su lado")
+vale(D.toma(b, huella: beto) && lee(b, D.carpeta(beto) + "/cara/modelo.usdz") == "cara" && lee(b, D.deAntes + "-2/cara/modelo.usdz") == "otra cara", "se toma una y la otra se queda")
 
-// Se cortó a la mitad: la cara ya se había mudado y lo demás no.
+// Borrar también lo de antes
+vale(D.porBorrar(b).map(\.lastPathComponent) == [D.deAntes + "-2"], "al borrar se encuentra todo lo apartado")
+D.porBorrar(b).forEach { try? f.removeItem(at: $0) }
+vale(D.porBorrar(b).isEmpty && lee(b, D.carpeta(ana) + "/cara/modelo.cara") == "la nueva" && lee(b, D.carpeta(beto) + "/cara/modelo.usdz") == "cara" && lee(b, "estandar") == "mujer", "y no toca lo de ninguna cuenta")
+let conTodo = D.alBorrar(hayMio: true, hayDeAntes: true), soloMio = D.alBorrar(hayMio: true, hayDeAntes: false), soloAntes = D.alBorrar(hayMio: false, hayDeAntes: true)
+vale(conTodo.contains(D.hayUno) && conTodo.contains("tu figura") && soloAntes.contains(D.hayUno) && !soloAntes.contains("tu figura") && !soloMio.contains(D.hayUno), "«Borrar mi 3D» dice si hay algo apartado, y solo entonces")
+vale([conTodo, soloAntes, D.sinCodigo].allSatisfy { $0.contains("Face ID") } && D.botonDeAntes(hayMio: true) != D.botonDeAntes(hayMio: false), "y que hace falta Face ID o el código")
+
+// Se cortó a la mitad: la cara ya se había apartado y lo demás no.
 let c = raiz("c"); deAntes(c)
-try? f.createDirectory(at: c.appendingPathComponent(D.carpeta(ana)), withIntermediateDirectories: true)
-try? f.moveItem(at: c.appendingPathComponent("cara"), to: c.appendingPathComponent(D.carpeta(ana) + "/cara"))
-vale(D.reparte(c, huella: ana) && D.sueltas(c).isEmpty && lee(c, D.carpeta(ana) + "/cara/modelo.usdz") == "cara" && lee(c, D.carpeta(ana) + "/figura/modelo.obj") == "figura", "si se cortó a la mitad, la próxima vez termina")
-vale(Set(D.deTodos(b).map(\.lastPathComponent)) == [D.carpeta(ana), D.deAntes] && D.deTodos(raiz("vacia")).isEmpty && !D.reparte(raiz("vacia"), huella: ana), "encuentra las carpetas de todos, y sin nada guardado no hace nada")
+try? f.createDirectory(at: c.appendingPathComponent(D.deAntes), withIntermediateDirectories: true)
+try? f.moveItem(at: c.appendingPathComponent("cara"), to: c.appendingPathComponent(D.deAntes + "/cara"))
+vale(D.aparta(c) && D.sueltas(c).isEmpty && lee(c, D.deAntes + "/cara/modelo.usdz") == "cara" && lee(c, D.deAntes + "/figura/modelo.obj") == "figura", "si se cortó a la mitad, la próxima vez termina")
+vale(Set(D.deTodos(b).map(\.lastPathComponent)).isSuperset(of: [D.carpeta(ana), D.carpeta(beto)]) && D.deTodos(raiz("vacia")).isEmpty && !D.aparta(raiz("vacia")) && D.porBorrar(raiz("vacia")).isEmpty, "encuentra las carpetas de todos, y sin nada guardado no hace nada")
 
 try? f.removeItem(at: base)
 print(fallas == 0 ? "De quién es el escaneo: todo bien" : "De quién es el escaneo: \(fallas) fallas")

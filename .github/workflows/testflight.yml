@@ -3518,11 +3518,18 @@ jobs:
           done
           # Cada cuenta tiene su carpeta (EscaneoDuenoReglas): con otra, o sin cuenta, no se enseña, no se suma y no se borra.
           D=Alma/Health/EscaneoDuenoReglas.swift
-          for q in 'static var dueno: String? { LoDeHoy.quien(para: "escaneo") }' 'static var raiz: URL { base.appendingPathComponent(EscaneoDuenoReglas.carpeta(dueno), isDirectory: true) }' 'guard let d = dueno else { throw FiguraFallo.sinCuenta }' 'guard n.url.path.hasPrefix(raiz.path + "/") else' 'EscaneoDuenoReglas.reparte(base, huella: dueno)' '{ _ in if m.cambioLaCuenta { vuelve() } }' '{ _ in if dueno != EscaneoGuardado.dueno { deNuevo() } }'; do
+          for q in 'static var dueno: String? { LoDeHoy.quien(para: "escaneo") }' 'static var raiz: URL { base.appendingPathComponent(EscaneoDuenoReglas.carpeta(dueno), isDirectory: true) }' 'guard let d = dueno else { throw FiguraFallo.sinCuenta }' 'guard n.url.path.hasPrefix(raiz.path + "/") else' 'EscaneoDuenoReglas.aparta(base)' '{ _ in if m.cambioLaCuenta { vuelve() } }' '{ _ in if dueno != EscaneoGuardado.dueno { deNuevo() } }'; do
             grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: el escaneo es de la cuenta que lo guardó, y al cambiar de cuenta la pantalla se cierra y la portada se arma de nuevo."; exit 1; }
           done
           [ "$(grep -cE '\bbase\b.*FiguraReglas\.elegido' <<< "$LV")" = "2" ] && [ "$(grep -E '^import ' "$D" | tr '\n' ' ')" = "import Foundation " ] && ! grep -nE 'removeItem|contents\(|copyItem|URLSession|UserDefaults' "$D" \
             || { echo "::error file=$D::EscaneoDuenoReglas solo muda carpetas: no borra, no lee ni copia lo que llevan dentro. Fuera de la carpeta de cada cuenta solo se guarda el avatar estándar elegido."; exit 1; }
+          # El 3D de antes siempre pregunta de quién es: tomarlo o borrarlo pasa por Face ID o el código del aparato.
+          for f in 'func toma() async' 'func borraDeAntes(yLoMio'; do
+            grep -A1 -F "$f" <<< "$LV" | grep -q 'guard await confirma(' || { echo "::error file=$V::«$f» empieza con «guard await confirma(…)»: Face ID o el código antes de tocar el 3D de antes."; exit 1; }
+          done
+          [ "$(grep -c 'EscaneoGuardado.toma()' <<< "$LV")" = "1" ] && [ "$(grep -c 'EscaneoGuardado.borraDeAntes()' <<< "$LV")" = "1" ] && grep -qF 'switch await EscaneoEresTu.confirma(motivo)' <<< "$LV" \
+            && grep -qF 'EscaneoDuenoReglas.alBorrar(hayMio: EscaneoGuardado.hayAlgo, hayDeAntes: EscaneoGuardado.hayDeAntes)' <<< "$LV" && grep -qF 'c.evaluatePolicy(.deviceOwnerAuthentication,' Alma/Health/EscaneoEresTu.swift \
+            || { echo "::error file=$V::El 3D de antes se toma y se borra en un solo lugar cada uno (EscaneoModelo.toma y borraDeAntes), después de EscaneoEresTu, y al borrar se dice si hay algo apartado."; exit 1; }
           # Con un escaneo abierto en otra ventana, lo guardado no se borra ni se deshace: se dice.
           for f in 'func borrar()' 'func borrarTodo()' 'func deshaceToma()'; do
             grep -A2 -F "$f" <<< "$LV" | grep -q 'guard !ocupado(' || { echo "::error file=$V::«$f» empieza con «guard !ocupado(…)»: en el iPad puede haber un escaneo abierto en otra ventana."; exit 1; }

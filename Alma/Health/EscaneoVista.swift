@@ -78,20 +78,23 @@ private enum EscaneoGuardado {
         try preparaBase()
         try FileManager.default.createDirectory(at: base.appendingPathComponent(EscaneoDuenoReglas.carpeta(d), isDirectory: true), withIntermediateDirectories: true, attributes: cifrado)
     }
-    /// Lo guardado antes de que cada cuenta tuviera su carpeta: pasa a la cuenta abierta o se aparta, sin perderse. true = se movió algo.
-    static func reparte() -> Bool {
+    /// El 3D de antes de que cada cuenta tuviera su carpeta se aparta, sin perderse. true = se movió algo.
+    static func aparta() -> Bool {
         guard !EscaneoDuenoReglas.sueltas(base).isEmpty, (try? preparaBase()) != nil else { return false }
-        if dueno != nil { try? preparaRaiz() }
-        let bien = EscaneoDuenoReglas.reparte(base, huella: dueno)
-        if bien { repara() }   // la figura que iba de paso, ya en su cuenta
-        return bien
+        return EscaneoDuenoReglas.aparta(base)
     }
     static var hayPorTomar: Bool { !EscaneoDuenoReglas.porTomar(base, huella: dueno).isEmpty }
     static func toma() -> Bool {
         guard (try? preparaRaiz()) != nil else { return false }
         let bien = EscaneoDuenoReglas.toma(base, huella: dueno)
-        repara()
+        repara()   // la figura que iba de paso, ya en su cuenta
         return bien
+    }
+    static var hayDeAntes: Bool { !EscaneoDuenoReglas.porBorrar(base).isEmpty }
+    /// Borra lo apartado, y dice si de verdad ya no está.
+    static func borraDeAntes() -> Bool {
+        EscaneoDuenoReglas.porBorrar(base).forEach { try? FileManager.default.removeItem(at: $0) }
+        return !hayDeAntes
     }
     /// Deja esa carpeta vacía, dentro de la raíz.
     private static func vacia(_ u: URL) throws {
@@ -301,10 +304,10 @@ private enum EscaneoGuardado {
         EscaneoParte.allCases.forEach { EscaneoGuardado.borra($0, soloEnCurso: true) }
         EscaneoGuardado.borraNueva()
         EscaneoGuardado.repara()
-        // Lo guardado antes de que cada cuenta tuviera lo suyo. Al arrancar corre un instante después, con la app ya lista, y
-        // con el teléfono bloqueado espera: ahí no se sabe qué cuenta está abierta.
+        // El 3D de antes de que cada cuenta tuviera lo suyo se aparta. Al arrancar corre un instante después, con la app ya
+        // lista, y con el teléfono bloqueado espera.
         Task { @MainActor in
-            guard UIApplication.shared.isProtectedDataAvailable, !despierta, !porRevisar, EscaneoGuardado.reparte() else { return }
+            guard UIApplication.shared.isProtectedDataAvailable, !despierta, !porRevisar, EscaneoGuardado.aparta() else { return }
             NotificationCenter.default.post(name: cambioDeLugar, object: nil)
         }
     }
@@ -332,9 +335,18 @@ private enum EscaneoGuardado {
     /// De quién era la cuenta al abrir esta pantalla.
     let dueno = EscaneoGuardado.dueno
     var cambioLaCuenta: Bool { EscaneoGuardado.dueno != dueno }
-    /// La persona dijo que lo que había de antes es suyo.
-    func toma() -> Bool {
+    /// ¿Eres tú? Sin sí, nada cambia. Al volver se mira otra vez que nadie más esté escaneando y que siga la misma cuenta.
+    private func confirma(_ motivo: String) async -> Bool {
         guard !ocupado(.inicio) else { return false }
+        switch await EscaneoEresTu.confirma(motivo) {
+        case .si: return !cambioLaCuenta && paso == .inicio && !ocupado(.inicio)
+        case .no: return false
+        case .sinCodigo: otraVez = .inicio; paso = .falla(EscaneoDuenoReglas.sinCodigo); return false
+        }
+    }
+    /// La persona dijo que el 3D de antes es suyo.
+    func toma() async -> Bool {
+        guard await confirma(EscaneoDuenoReglas.motivoTomar) else { return false }
         let bien = EscaneoGuardado.toma()
         if !bien { otraVez = .inicio; paso = .falla(FiguraFallo.noSeGuardo.texto) }
         return bien
@@ -353,6 +365,12 @@ private enum EscaneoGuardado {
         for p in EscaneoParte.allCases where !EscaneoGuardado.borra(p, soloGuardado: true) { bien = false }
         if !bien { otraVez = .inicio; paso = .falla(EscaneoReglas.noSeBorro) }
         return bien
+    }
+    /// Borra el 3D de antes y, si se pidió, también todo lo de esta cuenta.
+    func borraDeAntes(yLoMio: Bool) async -> Bool {
+        guard await confirma(EscaneoDuenoReglas.motivoBorrar) else { return false }
+        guard EscaneoGuardado.borraDeAntes() else { otraVez = .inicio; paso = .falla(EscaneoReglas.noSeBorro); return false }
+        return yLoMio ? borrarTodo() : true
     }
     func recupera() -> Bool {
         let bien = EscaneoGuardado.cambia()
@@ -709,18 +727,22 @@ struct EscaneoVista: View {
                 Fila(t, EscaneoGuardado.hayFigura ? "La de ahora se guarda" : "La que guardaste antes") { Image(systemName: "arrow.uturn.backward").foregroundStyle(Tinta.suave) }.boton { if m.recupera() { vuelve() } }
             }
             if EscaneoGuardado.hayPorTomar { Fila(EscaneoDuenoReglas.hayUno, "Si es tuyo, tócalo para guardarlo en tu cuenta") { flecha }.boton { esMio = true } }
-            if EscaneoGuardado.hayAlgo { BotonClaro("Borrar mi 3D", rojo: true) { borrarTodo = true } }
+            if EscaneoGuardado.hayAlgo || EscaneoGuardado.hayDeAntes { BotonClaro("Borrar mi 3D", rojo: true) { borrarTodo = true } }
             Text("Solo adultos, y con su permiso.").font(Tipo.sans(14)).foregroundStyle(Tinta.suave)
         }
         .confirmationDialog("¿Ese 3D es tuyo?", isPresented: $esMio, titleVisibility: .visible) {
-            Button("Sí, es mío") { if m.toma() { vuelve() } }
+            Button("Sí, es mío") { Task { if await m.toma() { vuelve() } } }
             Button("No", role: .cancel) {}
         } message: { Text("Se guardó en este aparato antes de que cada cuenta tuviera el suyo. Si no es tuyo, se queda donde está.") }
         .confirmationDialog("¿Borrar tu 3D de este aparato?", isPresented: $borrarTodo, titleVisibility: .visible) {
-            Button("Borrar todo", role: .destructive) { if m.borrarTodo() { vuelve() } }
+            if EscaneoGuardado.hayAlgo { Button(EscaneoGuardado.hayDeAntes ? "Borrar solo lo mío" : "Borrar todo", role: .destructive) { if m.borrarTodo() { vuelve() } } }
+            if EscaneoGuardado.hayDeAntes {
+                let mio = EscaneoGuardado.hayAlgo
+                Button(EscaneoDuenoReglas.botonDeAntes(hayMio: mio), role: .destructive) { Task { if await m.borraDeAntes(yLoMio: mio) { vuelve() } } }
+            }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text("Se borran tu figura, la anterior y tus escaneos. No se pueden recuperar. Health vuelve al avatar estándar.")
+            Text(EscaneoDuenoReglas.alBorrar(hayMio: EscaneoGuardado.hayAlgo, hayDeAntes: EscaneoGuardado.hayDeAntes))
         }
     }
     /// Hombre o mujer: un toque y queda. Si es lo que se ve en la portada, vuelve a enseñarla.
@@ -1039,6 +1061,8 @@ struct EscaneoAvatar: View {
     @State private var suelto = false
     /// De quién es lo que se está viendo.
     @State private var dueno = EscaneoGuardado.dueno
+    /// Hay un 3D de antes por tomar: se avisa junto a «Mejorar mi 3D», donde se pregunta de quién es.
+    @State private var hayUno = EscaneoGuardado.hayPorTomar
     @State private var tapada = UIScreen.main.isCaptured
     @State private var aLaVista = false
     @State private var roto = false
@@ -1068,6 +1092,7 @@ struct EscaneoAvatar: View {
         dueno = EscaneoGuardado.dueno
         estandar = EscaneoGuardado.estandar ?? estandar
         fuentes = EscaneoGuardado.fuentes(estandar)
+        hayUno = EscaneoGuardado.hayPorTomar
         if roto { roto = false; seVe = nil; vuelta += 1 }
     }
     /// Es otra cuenta, o lo guardado cambió de lugar: se suelta lo que se veía y se arma lo de ahora.
@@ -1109,6 +1134,7 @@ struct EscaneoAvatar: View {
                     if seVe != nil || eligiendo, let aviso = FiguraReglas.aviso(hayFigura: fuentes.contains { $0.origen == .figura }, seVe: seVe) {
                         Text(aviso).font(Tipo.sans(13)).fixedSize(horizontal: false, vertical: true)
                     }
+                    if hayUno, !tapada { Text(EscaneoDuenoReglas.hayUno + ". ¿Es tuyo? Toca «Mejorar mi 3D».").font(Tipo.sans(13)).fixedSize(horizontal: false, vertical: true) }
                     HStack(spacing: 8) {
                         chico("Mejorar mi 3D") { Portal.shared.pasar(tono: .claro) { suelto = true; seVe = nil; mejorar = true } }
                             .accessibilityHint("Escanéate o trae un 3D de otra app")
