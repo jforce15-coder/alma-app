@@ -69,6 +69,12 @@ extension AlmaApp {
     static func abrirEnlace(_ u: URL, _ navegador: Navegador) {
         if let s = SalaReglas.desdeEnlace(u) { NotificationCenter.default.post(name: .abrirSala, object: nil, userInfo: ["url": s]) }   // la pantalla Sala (SalaVista.swift)
         else if let d = EnlaceUniversalReglas.destino(u) { navegador.abrir(texto: d.absoluteString) }
+        // Una figura propia (.almafigura) abre en Health y se queda en el teléfono: nunca va al chat, que manda al Hub lo que recibe.
+        else if u.isFileURL, CuerpoPropioReglas.esFigura(u.lastPathComponent) {
+            NotificationCenter.default.post(name: .manosAlma, object: nil)
+            NotificationCenter.default.post(name: .abrirSalud, object: nil)
+            CuerpoPropioModelo.shared.trae(u)
+        }
         else if u.isFileURL { AlmaApp.recibirArchivo(u, navegador) }
         else if SpotifyReglas.esRedirect(u) { SpotifyAlma.shared.abrir(u) }
         else if SpotifyReglas.esPantalla(u) { NotificationCenter.default.post(name: .abrirSpotify, object: nil) }

@@ -589,7 +589,7 @@ jobs:
           fi
           # Los archivos que nombran las carpetas de la app (Application Support, Library, la carpeta de inicio). Uno nuevo se
           # suma aquí, y no lee Application Support entera ni la carpeta de Mi voz.
-          CARPETAS="Alma/CamaraRollos.swift Alma/CategoriasGuardadas.swift Alma/ClaudioLocal.swift Alma/FalloApp.swift Alma/FotoFundida.swift Alma/FotoHablaAlmacen.swift Alma/Guia3D.swift Alma/Health/CoachModelo.swift Alma/Health/EscaneoVista.swift Alma/Health/MiCuerpoModelo.swift Alma/LoDeHoy.swift Alma/Macro.swift Alma/MiVoz.swift Alma/MundosGuardados.swift Alma/Ocultos.swift Alma/OrdenarFotos.swift Alma/PedidosGuardados.swift Alma/SaludosGrabados.swift Alma/SesionAgente.swift Alma/TarjetasClub.swift Alma/VozKokoro.swift Alma/Wearables.swift Alma/XboxVista.swift Clubs/ClubsPuerta.swift Clubs/ClubsServidor.swift Pedazos/PedazosMotor.swift"
+          CARPETAS="Alma/CamaraRollos.swift Alma/CategoriasGuardadas.swift Alma/ClaudioLocal.swift Alma/FalloApp.swift Alma/FotoFundida.swift Alma/FotoHablaAlmacen.swift Alma/Guia3D.swift Alma/Health/CoachModelo.swift Alma/Health/CuerpoPropioModelo.swift Alma/Health/EscaneoVista.swift Alma/Health/MiCuerpoModelo.swift Alma/LoDeHoy.swift Alma/Macro.swift Alma/MiVoz.swift Alma/MundosGuardados.swift Alma/Ocultos.swift Alma/OrdenarFotos.swift Alma/PedidosGuardados.swift Alma/SaludosGrabados.swift Alma/SesionAgente.swift Alma/TarjetasClub.swift Alma/VozKokoro.swift Alma/Wearables.swift Alma/XboxVista.swift Clubs/ClubsPuerta.swift Clubs/ClubsServidor.swift Pedazos/PedazosMotor.swift"
           for f in $(grep -rlE --include='*.swift' --exclude-dir=.git --exclude-dir=build --exclude-dir=DerivedData 'applicationSupportDirectory|libraryDirectory|NSHomeDirectory|homeDirectory|NSSearchPathForDirectoriesInDomains|userDomainMask|expandingTildeInPath' . | sed 's:^[.]/::'); do
             case " $CARPETAS " in
               *" $f "*) ;;
@@ -3495,6 +3495,31 @@ jobs:
           done
           xcrun swiftc Alma/Health/FiguraReglas.swift Pruebas/Figura/main.swift -o /tmp/figura && /tmp/figura
           xcrun swiftc Alma/Health/FiguraReglas.swift Alma/Health/FiguraEscena.swift Pruebas/FiguraEscena/main.swift -o /tmp/figura-escena && /tmp/figura-escena
+
+      # La figura propia en Health (Juan, 31-dic-2026: «deberíamos tener una versión muy parecida a mí ya en Health»): el archivo de una
+      # persona es un dato que se revisa antes de verse, vive cifrado en su aparato y nunca entra al repo, al chat ni a la red.
+      - name: Probar la figura propia
+        if: env.SUBIR != 'true'
+        run: |
+          R=Alma/Health/CuerpoPropioReglas.swift; M=Alma/Health/CuerpoPropioModelo.swift; V=Alma/Health/CuerpoPropioVista.swift; W=Alma/Recursos/Cuerpo
+          limpio() { sed -E 's#(^|[[:space:]])//.*$##' "$1"; }
+          LM=$(limpio "$M"); LV=$(limpio "$V"); LA=$(limpio Alma/AlmaApp.swift)
+          if git ls-files | grep -iE '[.]almafigura$' | grep .; then echo "::error::La figura de una persona nunca entra al repo (es público)."; exit 1; fi
+          for f in "$W"/*; do case "$f" in */cuerpo-visor.html|*/cuerpo-visor.js|*/cuerpo-motor.js) ;; *) echo "::error file=$f::En Recursos/Cuerpo solo va el visor y el motor genérico, sin el cuerpo de nadie."; exit 1;; esac; done
+          if printf '%s\n%s\n%s\n' "$LM" "$LV" "$(limpio "$R")" | grep -nE 'URLSession|https?:|Puente|NWConnection|Pasteboard|UIActivity|ShareLink|PHPhoto|PHAsset|SavedPhotos|[^.[:alnum:]]print\(|debugPrint|dump\(|NSLog|os_log|Logger|fileExporter|draggable|onDrag|Transferable|UIDocument|temporaryDirectory|cachesDirectory|documentDirectory|copyItem|UserDefaults|takeSnapshot|drawHierarchy|ImageRenderer|UIGraphics|isInspectable' | grep .; then
+            echo "::error file=$V::La figura propia se queda en el teléfono: sin red, puente, Fotos, portapapeles, compartir, registros ni capturas."; exit 1
+          fi
+          if grep -nE 'https?:|eval\(|new Function|WebSocket|sendBeacon|XMLHttpRequest|localStorage|indexedDB|import\(|window[.]open' "$W"/cuerpo-visor.*; then echo "::error file=$W/cuerpo-visor.js::El visor no tiene red, no guarda nada y no corre código que llegue de afuera."; exit 1; fi
+          for q in 'private enum CuerpoPropioGuardado' 'isExcludedFromBackup = true' 'FileProtectionType.complete' '.completeFileProtection' 'try R.lee(d, huella: huella)' 'd.count <= R.maxArchivo'; do
+            grep -qF -- "$q" <<< "$LM" || { echo "::error file=$M::Falta «$q»: la figura va cifrada, fuera de iCloud, con tope de tamaño y revisada al traerla y al abrirla."; exit 1; }
+          done
+          for q in 'websiteDataStore = .nonPersistent()' 'R.pedido(a.request.url) == .pagina && a.targetFrame?.isMainFrame == true ? .allow : .cancel' '"Content-Security-Policy": R.candado' 'EscaneoReglas.tapada(' 'willResignActiveNotification)) { _ in tapada = true }' 'capturedDidChangeNotification' 'if tapada {' 'coordinator.suelta()' 'didReceiveMemoryWarningNotification' 'Pildora("Usar esta") { m.usa() }' 'BodyParts3D, © The Database Center for Life Science'; do
+            grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: la página no sale de la app, el cuerpo se tapa y se suelta, nada reemplaza a la figura sin verla y el crédito se ve."; exit 1; }
+          done
+          [ "$(grep -c 'CuerpoPropioGuardado.acepta()' <<< "$LM")" = 1 ] || { echo "::error file=$M::Una figura nueva solo queda guardada desde usa(), el botón «Usar esta»."; exit 1; }
+          awk '/CuerpoPropioReglas.esFigura\(/{a=NR} /AlmaApp.recibirArchivo\(u/{if(!b)b=NR} END{exit (a&&b&&a<b)?0:1}' <<< "$LA" || { echo "::error file=Alma/AlmaApp.swift::Una figura se reconoce antes de recibirArchivo: el chat manda al Hub lo que recibe."; exit 1; }
+          grep -qF "default-src 'none'; script-src alma-cuerpo:; connect-src alma-cuerpo:" "$W/cuerpo-visor.html" || { echo "::error file=$W/cuerpo-visor.html::La página del cuerpo lleva su candado (Content-Security-Policy)."; exit 1; }
+          xcrun swiftc "$R" Pruebas/CuerpoPropio/main.swift -o /tmp/cuerpo-propio && /tmp/cuerpo-propio
 
       # La imagen de cine del 3D de Body y de Health (Juan, 30-dic-2026: «Todo debe verse cinemático», y plantillas delante
       # de la luz para que las sombras tengan dibujo; specs/2026-12-30-cuerpo-imagen-cine): una sola receta para las escenas de cuerpo
