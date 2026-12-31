@@ -8,7 +8,7 @@ const sh=(t,s)=>{const o=g.createShader(t);g.shaderSource(o,s);g.compileShader(o
 g.attachShader(p,sh(g.VERTEX_SHADER,`#version 300 es
 in vec3 p,n;uniform float a,f,z,m,l;out vec3 k;void main(){float c=cos(a),s=sin(a);vec3 q=vec3(c*p.x+s*p.z,p.y-m,c*p.z-s*p.x);k=normalize(vec3(c*n.x+s*n.z,n.y,c*n.z-s*n.x));gl_Position=vec4(q.x*z/f,q.y*z+l,-q.z*.2,1.);}`));
 g.attachShader(p,sh(g.FRAGMENT_SHADER,`#version 300 es
-precision highp float;in vec3 k;out vec4 o;void main(){float d=max(dot(normalize(k),normalize(vec3(.6,.6,.8))),0.);o=vec4(vec3(.80,.62,.52)*(.35+.75*d),1.);}`));
+precision highp float;in vec3 k;out vec4 o;void main(){float d=max(dot(normalize(k),normalize(vec3(.6,.6,.8))),0.);o=vec4(vec3(.42,.41,.40)*(.35+.75*d),1.);}`));
 g.linkProgram(p);g.useProgram(p);[['p',V],['n',N]].forEach(([k,d])=>{const b=g.createBuffer(),l=g.getAttribLocation(p,k);g.bindBuffer(g.ARRAY_BUFFER,b);g.bufferData(g.ARRAY_BUFFER,d,g.STATIC_DRAW);g.enableVertexAttribArray(l);g.vertexAttribPointer(l,3,g.FLOAT,false,0,0)});
 g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ELEMENT_ARRAY_BUFFER,I,g.STATIC_DRAW);g.enable(g.DEPTH_TEST);
 let ang=.4,zo=1,aire=[0,0,0,0],vivo=true;const U=k=>g.getUniformLocation(p,k);
