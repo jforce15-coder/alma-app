@@ -54,12 +54,16 @@ final class Companero {
         // Y en qué red está (la huella, nunca la dirección): con el escritorio en la misma, el Modo compañero se enciende solo
         RedPublica.shared.leer { red in
             var b: [String: Any] = ["hub": 1, "action": "vivoTelefono", "token": token, "session": sesion, "dispositivo": self.dispositivo, "activo": activo]
+            if self.dispositivo == "iPhone" { b["busca"] = 1 }   // esta versión sabe Buscar en mi teléfono (BuscarTelefono.swift)
             if !red.isEmpty { b["red"] = red }
             var r = URLRequest(url: u); r.httpMethod = "POST"; r.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type"); r.timeoutInterval = 10
             r.httpBody = try? JSONSerialization.data(withJSONObject: b)
             // La respuesta trae la huella de los Temporizadores con Alma (Hub vivo.js): si cambió, se pide la lista.
             URLSession.shared.dataTask(with: r) { d, _, _ in
-                guard let j = d.flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }), let h = j["tempo"] as? String else { return }
+                guard let j = d.flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) else { return }
+                // Y si Juan pidió buscar algo en su teléfono (también al abrir la app desde el aviso). Decisión 260 del Hub (docs/decisiones/260-alma-busca-en-tu-telefono.md)
+                if BuscarTelefonoReglas.hayPedido(j) { Task { @MainActor in BuscarTelefono.shared.revisar() } }
+                guard let h = j["tempo"] as? String else { return }
                 Temporizadores.shared.huellaDelHub(h)
             }.resume()
         }
