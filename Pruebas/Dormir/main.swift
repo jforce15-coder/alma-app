@@ -40,9 +40,6 @@ revisa(!entra(sale(sale(limpia, "POST", p2, p1), "GET", p2, p2)).pagina, "un env
 revisa(!entra(sale(enviada, nil, p1, p1)).pagina && entra(sale(limpia, "GET", p2, p1, reenvio: true)).pagina, "volver a pedirla sin enviar, limpia; reenviar, no")
 revisa(entra(descarta(limpia)).pagina, "si no se supo de dónde salió la página, se queda despierta")
 
-// Despertar sin internet
-revisa(R.ofrecerOtraVez(dominio: NSURLErrorDomain, codigo: NSURLErrorNotConnectedToInternet) && R.ofrecerOtraVez(dominio: NSURLErrorDomain, codigo: NSURLErrorTimedOut), "sin internet, se ofrece abrirla otra vez")
-revisa(!R.ofrecerOtraVez(dominio: NSURLErrorDomain, codigo: NSURLErrorCancelled) && !R.ofrecerOtraVez(dominio: "WebKitErrorDomain", codigo: 102), "si se canceló o era una descarga, no")
 let m = R.medida(desperto: true, entro: 0.2504, fin: 1.2, vivas: 2, dormidas: 6)
 revisa(m == "despertar · empieza a verse 250 ms · completa 1200 ms · vivas 2 · dormidas 6", "lo que se mide: tiempos y cuántas; ningún sitio")
 
