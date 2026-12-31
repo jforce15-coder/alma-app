@@ -436,6 +436,8 @@ enum SesionesReglas {
     enum Pide: Equatable {
         case alerta(String), confirmacion(String), pregunta(String), ventana(String), app(String), camara, archivos, llaveAcceso
     }
+    /// Lo que la página pidió en un paso: seis como mucho, y la llave de acceso una sola vez.
+    static func sumar(_ p: Pide, a l: [Pide]) -> [Pide] { l.count >= 6 || (p == .llaveAcceso && l.contains(p)) ? l : l + [p] }
     static let pideMax = 160
     /// Lo que contesta la pestaña a un confirm() de la página: siempre que no. No lo cambies a «sí»: lo que borra, envía o
     /// paga pasa por el permiso de Juan en el Hub, nunca por una ventana que nadie ve.

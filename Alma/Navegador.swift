@@ -196,7 +196,7 @@ final class Navegador: NSObject, ObservableObject {
         if #available(iOS 16.4, *) { web.isInspectable = true }
         web.configuration.userContentController.add(PuenteDebil(puente), name: Puente.nombre)
         web.configuration.userContentController.add(PuenteDebil(self), name: "almaCampo")
-        LlaveAcceso.oir(web.configuration.userContentController)
+        LlaveAcceso.oir(web)
         // El detector de privacidad corre en el mundo de la app (la página no puede leerlo, llamarlo ni apagarlo) y solo dice qué hay
         // a la vista, nunca un valor.
         web.configuration.userContentController.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaPrivada")

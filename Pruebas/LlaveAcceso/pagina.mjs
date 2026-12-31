@@ -12,7 +12,7 @@ let pw; try { pw = require('playwright'); } catch { pw = require('/opt/node22/li
 const raiz = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const s = readFileSync(path.join(raiz, 'Alma', 'LlaveAccesoReglas.swift'), 'utf8');
 const js = (n) => { const a = s.indexOf(`static let ${n} = #"""`); if (a < 0) throw new Error('No encuentro ' + n); return s.slice(s.indexOf('\n', a) + 1, s.indexOf('\n    """#', a)); };
-const JS = js('js'), IR = js('jsIr');
+const JS = js('js'), IR = js('jsIr'), MARCOS = js('jsMarcos');
 let fallos = 0;
 const revisa = (ok, que) => { console.log((ok ? '✓ ' : '✗ ') + que); if (!ok) fallos++; };
 
@@ -21,10 +21,12 @@ const ENTRA = `<script>var habia = !!window.PublicKeyCredential;</script><body><
 const paginas = {
   '/entrar': ENTRA,
   '/con-marco': '<script>var habia = !!window.PublicKeyCredential;</script><iframe src="http://127.0.0.1:PUERTO/entrar" allow="publickey-credentials-get *"></iframe>',
+  '/marcos': '<iframe src="http://127.0.0.1:PUERTO/usar" allow="camera; publickey-credentials-get *"></iframe><iframe src="http://sin.ejemplo:1/x" allow="camera"></iframe><iframe src="http://nada.ejemplo:1/x"></iframe>',
+  '/usar': '<body><button id=b onclick="window.tocado=1">Usar contraseña</button><script>if (location.search) document.body.innerHTML += "<input id=c type=password>";</script>',
   '/insiste': '<script>var dijo = navigator.credentials.get({ publicKey: { challenge: 1 } }).then(() => "nada", (e) => e.name + (e instanceof DOMException));</script>',
   '/vacia': '<body></body>',
 };
-const servidor = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); r.end('<!doctype html><meta name=viewport content="width=device-width">' + (paginas[q.url] || '').replace('PUERTO', servidor.address().port)); });
+const servidor = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); r.end('<!doctype html><meta name=viewport content="width=device-width">' + (paginas[q.url.split('?')[0]] || '').replace('PUERTO', servidor.address().port)); });
 await new Promise((f) => servidor.listen(0, f));
 const base = 'http://localhost:' + servidor.address().port;
 const nav = await pw.chromium.launch();
@@ -55,10 +57,7 @@ revisa(await p.evaluate(() => window.__avisos.length === 0), 'mirar no saca el a
 
 await p.goto(base + '/insiste');
 let r = await p.evaluate(async () => [await dijo, window.__avisos, window.__siempre]);
-revisa(r[2] === 0 && r[0] === 'NotAllowedErrortrue' && r[1].length === 1 && r[1][0].tocado === false && Object.keys(r[1][0]).length === 1, 'si insiste, contesta «no» en el acto y avisa sin un dato de la página');
-await p.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<button id=b>x</button>'); b.onclick = () => navigator.credentials.get({ publicKey: {} }).catch(() => {}); });
-await p.click('#b');
-revisa(await p.evaluate(() => window.__avisos.at(-1).tocado === true), 'con un toque, lo dice');
+revisa(r[2] === 0 && r[0] === 'NotAllowedErrortrue' && r[1].length === 1 && r[1][0] === true, 'si insiste, contesta «no» en el acto y avisa sin un dato de la página');
 r = await p.evaluate(async () => {
   const n = window.__avisos.length, c = new AbortController(); let v = 'espera';
   const q = navigator.credentials.get({ publicKey: {}, mediation: 'conditional', signal: c.signal }).then(() => { v = 'si'; }, (e) => { v = e.name; });
@@ -72,6 +71,13 @@ revisa(r.join() === 'NotAllowedError,0', 'crear una tampoco, y sin aviso');
 await p.goto(base + '/con-marco'); await p.waitForTimeout(300);
 const marco = p.frames().find((f) => f.url().includes('127.0.0.1'));
 revisa(await p.evaluate(() => habia === false) && await marco.evaluate(() => habia === false && !!document.querySelector('#c')), 'también en un marco de otro dominio');
+
+await p.goto(base + '/marcos');
+revisa((await p.evaluate(MARCOS)).join() === 'localhost,127.0.0.1', 'solo cuenta el marco al que la página le dio permiso');
+const dentro = p.frames().find((f) => f.url().includes('127.0.0.1'));
+revisa(await dentro.evaluate(IR) === '' && await dentro.evaluate(() => window.tocado === undefined), '«Ir a la contraseña» dentro de un marco no toca nada');
+await dentro.goto(dentro.url() + '?campo');
+revisa(await dentro.evaluate(IR) === 'clave' && await dentro.evaluate(() => window.tocado === undefined && document.querySelector('#c').style.outline !== ''), 'ahí solo marca el campo');
 
 await p.goto('https://hub.spacioam.com/entrar');
 revisa(await p.evaluate(() => habia && typeof PublicKeyCredential === 'function' && navigator.credentials.get({ publicKey: {} }).then(() => window.__siempre === 1 && window.__avisos.length === 0)), 'en Spacio AM no cambia nada');

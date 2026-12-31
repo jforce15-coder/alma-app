@@ -21,16 +21,36 @@ enum LlaveAccesoReglas {
     static let boton = "Ir a la contraseña"
     static let sinCampo = "No veo dónde va la contraseña. Busca en la página «Usar contraseña» o «Probar de otra forma»."
 
-    /// Lo que dice `js` cuando la página insiste: si fue con un toque. Nada más llega a la app.
-    static func tocado(_ v: Any?) -> Bool? { (v as? [String: Any])?["tocado"] as? Bool }
+    /// Quién la pide, encima de la frase: el dominio del marco, que dice iOS y no la página.
+    static func pide(_ dominio: String) -> String { "Lo pide " + dominio }
 
-    /// Un toque repetido antes de esto es el mismo.
-    static let respiro: TimeInterval = 3
-    /// ¿Se avisa? `antes`: el último aviso en esa pestaña. Sin un toque, una vez por página, y nunca lo que pide un marco solo.
-    static func avisa(tocado: Bool, principal: Bool, url: String, antes: (url: String, hora: Date)?, ahora: Date) -> Bool {
-        guard tocado || principal else { return false }
-        guard let antes, antes.url == url else { return true }
-        return tocado && ahora.timeIntervalSince(antes.hora) >= respiro
+    /// Un toque de Juan vale este rato para un marco de adentro.
+    static let valeToque: TimeInterval = 5
+    /// Los sitios que ya avisaron en una pestaña, y cuándo salió o se quitó su último aviso.
+    typealias Vistos = [String: Date]
+    static let topeVistos = 20
+    /// ¿Se avisa? `toque`: el último toque de su dedo en esa página, medido por la app (DedoEnPagina); lo que diga la página no
+    /// cuenta. La página principal avisa sola una vez por sitio; un marco, solo recién tocada la página; y en un sitio que ya
+    /// avisó (también si lo cerró), solo con un toque más nuevo. Con la lista llena, un sitio más también lo necesita.
+    static func avisa(principal: Bool, sitio: String, toque: Date?, vistos: Vistos, ahora: Date) -> Bool {
+        if !principal { guard let toque, ahora.timeIntervalSince(toque) < valeToque else { return false } }
+        guard let antes = vistos[sitio] ?? (vistos.count < topeVistos ? nil : vistos.values.max()) else { return true }
+        return toque.map { $0 > antes } ?? false
+    }
+    /// La lista con ese sitio al día; si no cabe, sale el más viejo.
+    static func anotar(_ sitio: String, _ hora: Date, en vistos: Vistos) -> Vistos {
+        var v = vistos
+        if v[sitio] == nil, v.count >= topeVistos, let viejo = v.min(by: { $0.value < $1.value })?.key { v[viejo] = nil }
+        v[sitio] = hora
+        return v
+    }
+
+    static func mismo(_ a: String, _ b: String) -> Bool { !a.isEmpty && a.lowercased() == b.lowercased() }
+    /// Un marco avisa si es del mismo sitio o si la página le dio el permiso de pedir la llave. `lista`: lo que contesta
+    /// `jsMarcos` (primero el sitio de la página). Sin respuesta, o si ya es otra página, no.
+    static func conPermiso(_ lista: Any?, sitio: String, dominio: String) -> Bool {
+        guard let l = lista as? [String], let casa = l.first, mismo(casa, sitio) else { return false }
+        return l.contains { mismo($0, dominio) }
     }
 
     /// Qué queda en el aviso después de «Ir a la contraseña»: nil, se va (`jsIr` encontró por dónde).
@@ -50,10 +70,7 @@ enum LlaveAccesoReglas {
       var C = window.CredentialsContainer, P = C && C.prototype;
       if (!P) return;
       function no() { return new DOMException('The operation is not allowed.', 'NotAllowedError'); }
-      function avisa() {
-        var u = navigator.userActivation;
-        try { webkit.messageHandlers.almaLlaveAcceso.postMessage({ tocado: !!(u && u.isActive) }); } catch (x) {}
-      }
+      function avisa() { try { webkit.messageHandlers.almaLlaveAcceso.postMessage(true); } catch (x) {} }
       function sinLlave(o, pide) {
         var s = o.signal;
         if (s && s.aborted) return Promise.reject(s.reason);
@@ -75,11 +92,32 @@ enum LlaveAccesoReglas {
     })();
     """#
 
+    /// En la página principal: su sitio y los de sus marcos con permiso para pedir una llave de acceso (allow). Solo mira.
+    static let jsMarcos = #"""
+    (function () {
+      var l = [location.hostname];
+      Array.prototype.forEach.call(document.querySelectorAll('iframe[allow]'), function (f) {
+        var m = /^https?:\/\/([^\/:?#@]+)(:\d+)?([\/?#]|$)/i.exec(f.src || '');
+        if (!m || f.getAttribute('srcdoc') !== null) return;
+        var p = String(f.getAttribute('allow')).toLowerCase().split(';').map(function (x) { return x.trim().split(/\s+/); })
+          .filter(function (x) { return x[0] === 'publickey-credentials-get'; })[0];
+        if (!p) return;
+        var si = p.length === 1 || p.slice(1).some(function (x) {
+          return x === '*' || x === "'src'" || x.replace(/^https?:\/\//, '').replace(/:\d+$/, '') === m[1].toLowerCase();
+        });
+        if (si) l.push(m[1]);
+      });
+      return l;
+    })()
+    """#
+
     /// «Ir a la contraseña», con el dedo de Juan (nunca un agente): deja a la vista y marca el campo de la contraseña; si no
     /// está, toca el «Usar contraseña» de la página; si no, marca el del usuario; si no, toca «Probar de otra forma». No pone
     /// el cursor (sin un toque suyo iOS no abre el teclado ni ofrece la contraseña), no lee ni escribe nada. Dice qué encontró.
+    /// Dentro de un marco solo marca el campo: ahí nunca toca un botón.
     static let jsIr = #"""
     (function () {
+      var marco = window !== window.top;
       function vis(e) {
         var r = e.getBoundingClientRect(), s = getComputedStyle(e);
         return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05;
@@ -96,6 +134,7 @@ enum LlaveAccesoReglas {
       }
       function dice(e) { return String(e.innerText || e.value || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim(); }
       function toca(re) {
+        if (marco) return false;
         var b = lista('button,a,[role=button],[role=link],input[type=button],input[type=submit]').filter(function (e) { return re.test(dice(e)); })[0];
         if (b) b.click();
         return !!b;
