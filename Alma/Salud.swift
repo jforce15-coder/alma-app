@@ -8,7 +8,8 @@ final class Salud {
     static let shared = Salud()
     private let store = HKHealthStore()
 
-    private var tipos: Set<HKObjectType> {
+    /// También los pide la portada de Health junto con los suyos (SignosVitalesLector), para preguntar una sola vez.
+    var tipos: Set<HKObjectType> {
         let q: [HKQuantityTypeIdentifier] = [.stepCount, .distanceWalkingRunning, .activeEnergyBurned, .heartRate,
                                              .heartRateVariabilitySDNN, .oxygenSaturation, .bodyTemperature, .restingHeartRate]
         var s = Set<HKObjectType>(q.map { HKQuantityType($0) })
@@ -131,9 +132,10 @@ final class Salud {
         ]
         for (k, id, unidad, factor, redondeo) in series {
             g.enter()
-            let orden = [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]
+            // Las 600 más nuevas: con un reloj hay más de 600 pulsos al día, y pidiéndolas desde la mañana faltaban las últimas.
+            let orden = [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: false)]
             store.execute(HKSampleQuery(sampleType: HKQuantityType(id), predicate: deHoy, limit: 600, sortDescriptors: orden) { _, m, _ in
-                let puntos: [[String: Double]] = (m as? [HKQuantitySample] ?? []).map {
+                let puntos: [[String: Double]] = (m as? [HKQuantitySample] ?? []).reversed().map {
                     ["t": minuto($0.startDate).rounded(), "v": ($0.quantity.doubleValue(for: unidad) * factor * redondeo).rounded() / redondeo]
                 }
                 if !puntos.isEmpty { pon(k, puntos) }

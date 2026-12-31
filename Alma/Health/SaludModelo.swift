@@ -32,7 +32,9 @@ final class SaludModelo: ObservableObject {
     @Published var auto = true
     @Published var minutos = 5
     @Published var vivo: [String: Double] = [:]       // ritmo / oxigeno medidos ahora
+    @Published var vivoCuando: [String: Date] = [:]
     @Published var midiendo: String?
+    private var tomadas: [Int] = []                    // lo que manda el anillo mientras mide
     @Published var pasoConexion = 0                    // 0 ponte · 1 buscando · 2 elige · 3 conectando · 4 listo
     @Published var textoConexion = ("Ponte tu anillo", "En el índice, con el sensor hacia la palma. Cierra la app del anillo para que quede libre.")
     @Published var encontrados: [Encontrado] = []
@@ -154,14 +156,20 @@ final class SaludModelo: ObservableObject {
     func encontrarAnillo() { Anillo.shared.comando("buscarAnillo", [:]) }
     func igualarHora() { Anillo.shared.comando("hora", [:]) }
 
-    /// Medición en vivo (30 s) de ritmo u oxígeno.
-    func medir(_ tipo: String) {
-        guard conectado, midiendo == nil else { return }
-        midiendo = tipo
+    /// Medición en vivo (30 s) de ritmo u oxígeno. Se queda en esta pantalla: no pasa por AnilloAlma, que manda sus lecturas al Hub.
+    /// Al terminar dice si el anillo logró una lectura buena.
+    func medir(_ tipo: String, _ fin: @escaping (Bool) -> Void = { _ in }) {
+        guard conectado, midiendo == nil, AnilloAlma.shared.midiendo == nil else { return }
+        midiendo = tipo; tomadas = []
         Anillo.shared.comando(tipo == "ritmo" ? "ritmoAhora" : "oxigenoAhora", [:])
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
             Anillo.shared.comando("pararMedicion", ["tipo": tipo == "ritmo" ? 1 : 3])
-            self?.midiendo = nil
+            guard let self else { return }
+            let v = AnilloDatos.medicionLista(self.tomadas, tipo: tipo == "ritmo" ? .ritmo : .oxigeno, tiempoCumplido: true)
+            // Sin una lectura buena, lo que bailó mientras medía no se queda como dato.
+            self.vivo[tipo] = v.map(Double.init); self.vivoCuando[tipo] = v == nil ? nil : Date()
+            self.midiendo = nil
+            fin(v != nil)
         }
     }
 
@@ -195,7 +203,10 @@ final class SaludModelo: ObservableObject {
             if pasoConexion == 3 { pasoConexion = 0; textoConexion = ("No se pudo conectar", e["mensaje"] as? String ?? "Intenta de nuevo.") }
         case "bateria": bateria = Int(SaludModelo.num(e["nivel"]) ?? 0); cargando = (e["cargando"] as? Bool) ?? false
         case "ritmo", "oxigeno":
-            if let v = SaludModelo.num(e["valor"]), v > 0, let k = e["tipo"] as? String { vivo[k] = v }
+            if let v = SaludModelo.num(e["valor"]), v > 0, let k = e["tipo"] as? String {
+                vivo[k] = v; vivoCuando[k] = Date()
+                if k == midiendo { tomadas.append(Int(v)) }
+            }
         case "ritmoAjustes":
             auto = (e["activo"] as? Bool) ?? auto
             if let m = SaludModelo.num(e["minutos"]), m > 0 { minutos = Int(m) }
