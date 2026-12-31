@@ -385,9 +385,10 @@ final class MiVozModelo: ObservableObject {
                 }
             }
             let a = self.verdad, res = Resultado(frase: frase, revision: r, guardado: guardado)
+            let dicho = R.titulo(r.estado) + ". " + R.textoGuardado(res.guardado)
             DispatchQueue.main.async {
                 self.trabajando = false; self.archivo = a; self.resultado = res
-                self.decir(R.titulo(r.estado) + ". " + R.textoGuardado(guardado))
+                self.decir(dicho)
             }
         }
     }
@@ -413,11 +414,11 @@ final class MiVozModelo: ObservableObject {
                 MiVozAlmacen.borrarAudio(id)
                 self.verdad = copia; ok = true
             }
-            let a = self.verdad
+            let a = self.verdad, borrada = ok
             DispatchQueue.main.async {
                 self.trabajando = false; self.archivo = a; self.resultado = nil
                 if self.objetivo == nil { self.objetivo = R.siguiente(a, guion: R.guionPrimera, de: self.total) }
-                self.aviso = ok ? "Listo: borré esa toma de este aparato." : "No pude borrar esa toma. Prueba otra vez."
+                self.aviso = borrada ? "Listo: borré esa toma de este aparato." : "No pude borrar esa toma. Prueba otra vez."
             }
         }
     }
@@ -697,6 +698,8 @@ struct MiVozVista: View {
                     Text(resultado == nil ? "Grabar" : "Repetirla").font(Tipo.sans(15, .medium)).frame(maxWidth: .infinity)
                 }
                 .disabled(!quieto || ocupado)
+                // Llegó aquí para repetir una frase que ya tenía toma y cambió de idea.
+                if guardada, resultado == nil { Button("Dejarla como está") { m.seguir() }.disabled(!quieto) }
             }
         }
     }
