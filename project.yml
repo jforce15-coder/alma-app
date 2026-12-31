@@ -198,6 +198,19 @@ targets:
               - public.plain-text
               - public.image
               - public.audio
+          # La figura propia de una persona para Health (CuerpoPropioReglas): solo la abre Alma y no sale del teléfono.
+          - CFBundleTypeName: Figura de Alma
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - com.spacioam.alma.figura
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.spacioam.alma.figura
+            UTTypeDescription: Figura de Alma
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - almafigura
         LSSupportsOpeningDocumentsInPlace: false
         # «Abrir en Alma»: alma://abrir?u=<enlace> (atajo de Compartir de iOS)
         CFBundleURLTypes:

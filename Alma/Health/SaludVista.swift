@@ -13,6 +13,9 @@ import UIKit
 struct SaludVista: View {
     @StateObject private var m = SaludModelo()
     @StateObject private var vitales = SignosVitalesModelo()
+    /// La figura propia de la persona, si la trajo (CuerpoPropioModelo).
+    @ObservedObject private var propia = CuerpoPropioModelo.shared
+    @State private var miFigura = false
     @Environment(\.dismiss) private var cerrar
     @Environment(\.scenePhase) private var fase
     @State private var revisar: SaludPortadaReglas.Dato?
@@ -34,12 +37,20 @@ struct SaludVista: View {
             let altoFilas = alLado ? 0 : CGFloat(filas.count) * CGFloat(SaludPortadaReglas.altoDato + SaludPortadaReglas.hueco)
             ZStack {
                 // El cubo llena la pantalla; sus botones y su invitación se quedan dentro de lo que la portada deja libre.
-                EscaneoAvatar()
-                    .aire(EdgeInsets(top: s.top + CGFloat(SaludPortadaReglas.firma), leading: s.leading + (alLado ? margen + columna : lado - 12),
-                                     bottom: abajo + 52 + altoFilas, trailing: s.trailing + (alLado ? margen + columna : lado - 12)))
-                    .pausa(masDatos)
-                    .pausa(miCuerpo)
-                    .ignoresSafeArea()
+                let aire = EdgeInsets(top: s.top + CGFloat(SaludPortadaReglas.firma), leading: s.leading + (alLado ? margen + columna : lado - 12),
+                                      bottom: abajo + 52 + altoFilas, trailing: s.trailing + (alLado ? margen + columna : lado - 12))
+                // Quien trajo su figura se ve a sí mismo; quien no, su escaneo o el avatar estándar.
+                if let f = propia.figura {
+                    CuerpoPropioCubo(leida: f, latido: vitales.latido(m), detenido: masDatos || miCuerpo || miFigura, aire: aire).id(f.id).ignoresSafeArea()
+                } else if !propia.buscando, !propia.trayendo || EscaneoModelo.despierta {   // con un escaneo en curso no se toca
+                    EscaneoAvatar()
+                        .aire(aire)
+                        .pausa(masDatos)
+                        .pausa(miCuerpo)
+                        .ignoresSafeArea()
+                }
+                HStack { Spacer(minLength: 0); BotonMiFigura { miFigura = true } }
+                    .padding(12).padding(aire).frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea()
                 VStack(spacing: CGFloat(SaludPortadaReglas.hueco)) {
                     firma.padding(.horizontal, margen)
                     Spacer(minLength: 0)
@@ -97,6 +108,9 @@ struct SaludVista: View {
         .fullScreenCover(isPresented: $conexion, onDismiss: { vitales.leer() }) { ConexionVista(m: m) }
         .fullScreenCover(isPresented: $masDatos) { SaludMasDatos(m: m) }
         .fullScreenCover(isPresented: $miCuerpo) { MiCuerpoVista() }
+        .modifier(CuerpoPropioEnHealth(abierta: $miFigura))
+        // Llegó una figura con otra pantalla encima: se baja para poder verla.
+        .onChange(of: propia.trayendo) { _, t in if t { masDatos = false; miCuerpo = false; conexion = false; detalle = nil; miFigura = false } }
     }
 
     private func abrirConexion() { m.reiniciarConexion(); Portal.shared.pasar(tono: .claro) { conexion = true } }
