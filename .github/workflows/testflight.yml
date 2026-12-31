@@ -1602,7 +1602,7 @@ jobs:
       - name: Probar Los 4 te ayudan al navegar
         if: env.SUBIR != 'true'
         run: |
-          xcrun swiftc Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Alma/NavegadorReglas.swift Alma/DireccionReglas.swift Alma/LlavesReglas.swift Alma/MundoReglas.swift Alma/Los4SenalanReglas.swift Pruebas/Los4Senalan/main.swift -o /tmp/los4senalan
+          xcrun swiftc Alma/SesionesReglas.swift Alma/AlmaEnIslaReglas.swift Alma/LosCuatroIslaReglas.swift Alma/NavegadorReglas.swift Alma/DireccionReglas.swift Alma/LlavesReglas.swift Alma/MundoReglas.swift Alma/Los4SenalanReglas.swift Alma/Los4EntradaReglas.swift Pruebas/Los4Senalan/main.swift -o /tmp/los4senalan
           /tmp/los4senalan
           grep -q 'Los4SenalanCapa(ap: AlmaEnIslaReglas.siempre(' Alma/ContentView.swift && grep -q 'Los4SenalanReglas.presencia(' Alma/ContentView.swift && grep -q 'Los4Senalan.shared.llego(nav)' Alma/ContentView.swift || { echo "::error file=Alma/ContentView.swift::Los 4 te ayudan van en el navegador: la capa Los4SenalanCapa (solo si Los4SenalanReglas.presencia lo deja) y Los4Senalan.shared.llego(nav) al terminar de cargar"; exit 1; }
           grep -q 'onChange(of: presenciaLos4, initial: true) { _, p in Los4Senalan.shared.cambia(p, nav) }' Alma/ContentView.swift && grep -q 'if presenciaLos4 != .nadie {' Alma/ContentView.swift && grep -q 'privada: nav.privada?.rawValue)' Alma/ContentView.swift && grep -q 'solo: presenciaLos4 != .fila)' Alma/ContentView.swift && grep -q 'modifier(MideAvisoTeToca())' Alma/ContentView.swift && grep -q 'allowsHitTesting(!solo)' Alma/Los4Senalan.swift && grep -q 'R.seDice(m, self.presencia' Alma/Los4Senalan.swift && grep -q 'presencia == .fila ? R.sondeo : R.sondeoClave' Alma/Los4Senalan.swift && grep -q 'otraPagina(oldValue, direccion) { VideoCompleto.shared.olvidar(); Los4Senalan.shared.calla() }' Alma/Navegador.swift || { echo "::error file=Alma/ContentView.swift::Los 4 te ayudan: con la fila escondida o al cambiar de dirección, callan (Los4Senalan.cambia y calla); con la pausa de privacidad solo sale el Revisor (presencia .solo), debajo del aviso, sin recibir toques ni hablar encima de él"; exit 1; }
@@ -1862,6 +1862,16 @@ jobs:
           grep -q 'TeTocaReglas.primero(agentes())' Alma/TeToca.swift && grep -q 'TeTocaReglas.mostrar(' Alma/TeToca.swift || { echo "::error file=Alma/TeToca.swift::cuándo sale la ventanita lo deciden TeTocaReglas.primero y TeTocaReglas.mostrar (10 min entre avisos)"; exit 1; }
           grep -q 'TeToca.shared.arrancar()' Alma/SesionAgente.swift && grep -q 'TeToca.shared.desdeNotificacion' Alma/Notificaciones.swift && grep -q 'TeToca.shared.panelAbierto' Alma/SesionesVista.swift || { echo "::error::Te toca a ti: falta el arranque (SesionAgente), la notificación (Notificaciones) o la pantalla de Los 4"; exit 1; }
 
+      # La instrucción completa (Juan, 31-dic-2026: «una instrucción que no se lograba terminar de leer porque aparecía cortada. No
+      # podía hacer tap en eso»). Ningún aviso de Los 4 corta un texto sin que un toque lo abra entero ahí mismo.
+      - name: Probar la instrucción completa de Los 4
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/InstruccionReglas.swift Alma/GuiaPaginaReglas.swift Alma/EntrarReglas.swift Pruebas/Instruccion/main.swift -o /tmp/instruccion
+          /tmp/instruccion
+          [ "$(sed -n '/private func completa(/,/^}/p' Alma/TeToca.swift | grep -c 'InstruccionLos4(')" = 1 ] && [ "$(sed -n '/^struct AvisoTeToca/,/^}/p' Alma/GuiaNavegador.swift | grep -c 'InstruccionLos4(')" = 1 ] && [ "$(sed -n '/^struct AvisoPasos/,/^}/p' Alma/PasosPedido.swift | grep -c 'InstruccionLos4(')" = 1 ] \
+            && ! { sed -n '/private func completa(/,/^}/p' Alma/TeToca.swift; sed -n '/^struct AvisoTeToca/,/^}/p' Alma/GuiaNavegador.swift; sed -n '/^struct AvisoPasos/,/^}/p' Alma/PasosPedido.swift; cat Alma/InstruccionLos4.swift; } | grep -qE 'lineLimit|minimumScaleFactor|truncationMode' \
+            || { echo "::error::Lo que Los 4 le piden a Juan se escribe con InstruccionLos4 (Alma/InstruccionLos4.swift): la frase corta y, de un toque, todo. Sin lineLimit: un texto cortado que no se puede abrir lo obliga a salir de la página."; exit 1; }
       # Entrar sin interrupciones (Juan, 26-dic-2026: la página se reinició dos veces con la contraseña a medio escribir). Mientras
       # le toca a Juan nadie más mueve esa pestaña. Una sola puerta la navega: un load, goBack o reload suelto no pasa de aquí.
       - name: Probar entrar sin interrupciones

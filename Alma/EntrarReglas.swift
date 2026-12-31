@@ -165,6 +165,74 @@ enum EntrarReglas {
         return o
     }
 
+    // MARK: - Ya entró: lo llevan a donde hace falta
+
+    /// Juan, 31-dic-2026: «una vez que ya hice login, los 4 fantásticos deberían tomar el mando y llevarme específicamente a la
+    /// página que se necesita… ya se hizo login, ok, ahora espera, te voy a llevar». Tras entrar, un sitio cae en su inicio: nadie
+    /// volvía a la página del encargo hasta «Listo, sigue». Ahora, si la entrada ya quedó atrás y Juan no la está usando, la
+    /// página vuelve a ser del agente y va a la última que él pidió abrir. Un solo dueño a la vez, como siempre.
+    enum TrasEntrar: Equatable {
+        /// Todavía no: falta la segunda verificación, sigue cargando o Juan la está usando.
+        case espera
+        /// Ya entró: la página es otra vez del agente, que sigue desde ahí.
+        case suelta
+        /// Ya entró y cayó en otra parte: se le lleva a la página del encargo.
+        case lleva(String)
+    }
+    static let fraseLlevo = "Listo, ya entraste. Te llevo."
+    /// Lo que se queda esa frase si nadie pide nada más.
+    static let llevoDura: TimeInterval = 45
+    /// Tras su último toque en la página nueva (cerrar un aviso, decir «ahora no»), lo que se espera antes de moverla.
+    static let trasSuToque: TimeInterval = 8
+
+    /// Lo que se ve de la página en ese momento. Nada de lo que hay escrito en ella.
+    struct Ahora: Equatable {
+        var url = ""
+        /// Pide algo privado, hay un marco para entrar, o es un pago o dar acceso.
+        var delicada = false
+        var cargando = false
+        /// Hace cuánto que la página es la misma, ya cargada y sin nada privado.
+        var quieta: TimeInterval = 0
+        var teclado = false
+        /// Hace cuánto que la tocó (esta misma carga); nil: no la ha tocado.
+        var toco: TimeInterval? = nil
+        /// Un paso corriendo, una tarjeta puesta o algo que Juan está haciendo con su dedo.
+        var ocupada = false
+    }
+    /// `pidio`: esta pestaña mostró una entrada (contraseña, código o captcha) y todavía no se resolvió. `meta`: la última página que
+    /// el agente pidió abrir, o nil si no hay o no se puede abrir sola. `dijo`: Juan tocó «Listo, sigue», no hace falta esperar más.
+    static func trasEntrar(pidio: Bool, _ x: Ahora, meta: String?, dijo: Bool = false) -> TrasEntrar {
+        guard pidio, !x.delicada, !x.ocupada, !x.teclado, !x.url.isEmpty, x.url != "about:blank", !pareceEntrada(x.url) else { return .espera }
+        if !dijo {
+            guard !x.cargando, x.quieta >= trasCargar else { return .espera }
+            if let t = x.toco, t < trasSuToque { return .espera }
+        }
+        guard let m = meta, !mismaPagina(m, x.url), !pareceEntrada(m), familia(m) == familia(x.url), !familia(m).isEmpty else { return .suelta }
+        return .lleva(m)
+    }
+
+    /// ¿Podría seguir en la entrada? El espejo de sesSigueEntrada_ del Hub: mira el sitio, la ruta y lo de después de «#»
+    /// (contraseña, código, verificación, recuperar). Ante la duda, sí.
+    static func pareceEntrada(_ url: String) -> Bool {
+        guard let r = url.range(of: "://") else { return true }
+        let resto = String(url[r.upperBound...])
+        if resto.range(of: "^(auth|login|signin|sso|accounts|appleid|idmsa)\\d?\\.", options: [.regularExpression, .caseInsensitive]) != nil { return true }
+        let p = resto.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).map { String($0.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first ?? "") }
+        guard let ruta = p.joined(separator: "/").removingPercentEncoding else { return true }
+        return ruta.folding(options: .diacriticInsensitive, locale: nil).split(whereSeparator: { "/#".contains($0) }).dropFirst()
+            .contains { $0.range(of: entradaRE, options: [.regularExpression, .caseInsensitive]) != nil }
+    }
+    private static let entradaRE = "(^|[-_.])(log-?in|log-?on|sign-?in|iniciar|inicio-?sesion|acceder|acceso|ingres|entrar|password|passwd|passkey|contrase|clave|mfa|2fa|two-?(factor|step)|2-?step|dos-?pasos|otp|totp|challenge|checkpoint|captcha|verif|forgot|recover|recuper|reset|codigo|security-?code|sso(?![a-z])|oauth|auth(?!or)|identifier)"
+
+    /// El sitio sin su subdominio («dashboard.ejemplo.com» → «ejemplo.com»; «app.ejemplo.com.gt» → «ejemplo.com.gt»). Solo https.
+    static func familia(_ url: String) -> String {
+        guard url.lowercased().hasPrefix("https://"), let h = URL(string: url)?.host?.lowercased() else { return "" }
+        let l = h.split(separator: ".").map(String.init)
+        guard l.count > 2 else { return h }
+        let n = l[l.count - 1].count == 2 && ["com", "co", "org", "net", "gob", "gov", "edu", "ac", "or", "ne"].contains(l[l.count - 2]) ? 3 : 2
+        return l.suffix(n).joined(separator: ".")
+    }
+
     // MARK: - Avisarle al Hub, en orden
 
     /// Los avisos «mano» de una pestaña: uno a la vez, y el de soltar se repite hasta que el Hub conteste.

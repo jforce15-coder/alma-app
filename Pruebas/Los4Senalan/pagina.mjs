@@ -53,6 +53,7 @@ await es('<input name=opinion required><input name=pin_de_mapa required>', 'falt
 // qué botones son «seguir»
 for (const b of ['Enviar', 'Confirmar', 'Aceptar', 'Submit', 'Confirm', 'Confirmar compra', 'Pagar']) await es(`<button>${b}</button>`, '', `«${b}» no es seguir`);
 for (const b of ['Continuar', 'Siguiente', 'Entrar', 'Iniciar sesión', 'Next', 'Log in']) await es(`<button>${b}</button>`, 'sigue', `«${b}» sí`);
+for (const b of ['Continuar con Google', 'Entrar con Facebook', 'Continue with Apple', 'Log in with a passkey', 'Continuar y crear cuenta']) await es(`<button>${b}</button>`, '', `«${b}» no es seguir`);
 await es('<button style="opacity:0">Continuar</button><button>Siguiente</button>', 'sigue', 'si el primero no se ve, sigue con el otro');
 
 // nada de lo escrito sale

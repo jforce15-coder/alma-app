@@ -34,6 +34,12 @@ do {
     revisa(E.preparar.contains("'" + E.estiloFabrica + "'") && E.estiloFabrica == "atenuar", "de fábrica, «atenuar» (hasta que Juan elija en el banco)")
 }
 
+// Señalar lo que se pide por su nombre: el nombre va como dato, nunca como código
+do {
+    let j = E.senalar("App \"ID\"); alert(1); (\\")
+    revisa(j.contains(#"[""# + #"App \"ID\"); alert(1); (\\"#) && j.contains("soloVer: true, soloMarca: true"), "un nombre con comillas no se sale de su texto, y solo se marca: \(j)")
+}
+
 // El JavaScript único: lo mismo que Swift, en JavaScriptCore (sin página: lo de arriba no toca el DOM)
 do {
     let js = JSContext()!

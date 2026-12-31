@@ -47,6 +47,8 @@ enum TeTocaReglas {
         /// «pago» de otro paso no trae la marca y no habla de tu tarjeta.
         var puesta = false
         var medias = false
+        /// Lo que acompaña a un pedido específico del Hub (pideClaro_): dónde está, cómo es, qué no tocar.
+        var explica = ""
     }
 
     struct Aviso: Equatable {
@@ -61,6 +63,8 @@ enum TeTocaReglas {
         var puesta = false
         /// Quedó a medias: la página no tomó algún dato o no contestó.
         var medias = false
+        /// Con «boton»: dónde está, cómo es y qué no tocar (Agente.explica).
+        var explica = ""
         /// Con la tarjeta puesta, el pago también se cierra con «Listo, sigue» y se abre grande: lo toca Juan en la página.
         var conListo: Bool { que.conListo || puesta }
         var abreGrande: Bool { que.abreGrande || puesta }
@@ -79,6 +83,15 @@ enum TeTocaReglas {
             case .boton: return detalle.isEmpty ? "Toca tú el botón en " + donde : detalle
             case .pago where tarjeta: return "Aprobar compra" + (detalle.isEmpty ? "" : ": " + detalle)
             default: return EnfoqueReglas.frase(EnfoqueReglas.Motivo(rawValue: que.rawValue) ?? .clave, sitio: sitio)
+            }
+        }
+        /// Lo que se lee al abrir la instrucción (InstruccionReglas.de(accion, detalle: mas)). Vacío: va entera en `ayuda`.
+        var mas: String {
+            switch que {
+            case .clave, .codigo, .captcha: return "Los agentes no miran. Apenas entres, siguen solos y te llevan a donde hace falta; si no, toca «Listo, sigue»."
+            case .tarjeta, .llave: return "Los agentes no miran. Cuando termines, toca «Listo, sigue»."
+            case .boton: return (explica.isEmpty ? "Los agentes no lo tocan." : explica) + " Al terminar, toca «Listo, sigue»."
+            case .acceso, .permiso, .pago, .safari: return ""
             }
         }
         /// Lo de arriba de la pestaña abierta: qué hacer y cómo seguir.
@@ -110,7 +123,7 @@ enum TeTocaReglas {
         let base = Aviso(rol: a.rol, nombre: a.nombre, que: .clave, sitio: a.sitio)
         if a.estado == "durmiendo", a.espera == "pago" { var x = base; x.que = .pago; x.tarjeta = a.conTarjeta; x.detalle = a.compra ?? ""; return x }
         if let p = a.pide, activos.contains(a.estado) { var x = base; x.que = .permiso; x.detalle = p; return x }
-        if let b = a.boton, a.pausa != nil || activos.contains(a.estado) { var x = base; x.que = .boton; x.detalle = b; return x }
+        if let b = a.boton, a.pausa != nil || activos.contains(a.estado) { var x = base; x.que = .boton; x.detalle = b; x.explica = a.explica; return x }
         if let q = motivo(a.pausa) { var x = base; x.que = q; x.puesta = q == .pago && a.puesta; x.medias = x.puesta && a.medias; return x }
         if let q = motivo(a.privadaLocal), activos.contains(a.estado) { var x = base; x.que = q; return x }
         if a.esperaSafari, a.estado == "durmiendo" { var x = base; x.que = .safari; return x }

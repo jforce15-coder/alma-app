@@ -15,9 +15,11 @@ LOCALES = {
     'Alma/DormirReglas.swift': 1,
     'Alma/EnfoqueReglas.swift': 8,
     'Alma/GiroVista.swift': 2,
+    'Alma/GuiaPagina.swift': 4,   # si esta página es la de la guía: se compara en el aparato y no sale
     'Alma/InicioVivoReglas.swift': 1,
     'Alma/Los4AyudaReglas.swift': 1,
     'Alma/EntrarReglas.swift': 1,   # el marco mira si su propia ruta es de entrar: solo sale un sí o un no
+    'Alma/Los4EntradaReglas.swift': 1,   # la página mira si su propia ruta es de entrar: solo sale qué paso falta y su recuadro
     'Alma/Macro.swift': 9,
     'Alma/ManosAlma.swift': 21,
     'Alma/Navegador.swift': 14,   # la 13.ª y la 14.ª van a MundosGuardados: solo en el teléfono, protegidas con su código

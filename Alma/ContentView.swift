@@ -795,10 +795,12 @@ struct ContentView: View {
                         .padding(.top, navega ? arribaPagina + 8 : 52)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 } else if !nav.enInicio, let q = nav.tocaTuya, SesionesAgentes.shared.esPrestada(nav.web), anchoPasos == 0 {   // con los pasos, lo dice su renglón de abajo
-                    AvisoTeToca(boton: q) { SesionesAgentes.shared.listo(.navegador) }
+                    AvisoTeToca(boton: q, explica: SesionesAgentes.shared.pedido(.navegador).flatMap { $0.que == q ? $0.detalle : nil } ?? "") { SesionesAgentes.shared.listo(.navegador) }
                         .padding(.top, navega ? arribaPagina + 8 : 52)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
+                // Lo que hay que buscar en la página que abrió desde Ajustes › Llaves, sin volver a leerlo allá.
+                if !nav.enInicio { GuiaPaginaCapa(nav: nav).padding(.top, navega ? arribaPagina + 8 : 52) }
                 if !nav.enInicio && macro.aLaVista {
                     MacroFranja()
                         .padding(.top, (navega ? arribaPagina + 8 : 52) + (nav.privada == nil ? 0 : 60))

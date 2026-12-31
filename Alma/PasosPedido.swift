@@ -418,17 +418,15 @@ struct AvisoPasos: View {
     @ObservedObject private var p = PasosPedido.shared
     @State private var pidiendo = false
     @State private var noPudo: String?
+    @State private var abierta = false
     private typealias R = PasosPedidoReglas
 
     var body: some View {
         if let l = p.linea, let x = que(l) {
             HStack(spacing: 10) {
                 PuntoPaso(estado: x.estado, numero: 0, quieto: true, tam: 26).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(x.titulo).font(.subheadline.weight(.semibold)).lineLimit(2)
-                    if !x.nota.isEmpty { Text(x.nota).font(.footnote).foregroundStyle(C.suave).lineLimit(2) }
-                }
-                .accessibilityElement(children: .combine)
+                // Nunca cortado: lo que no cabe se abre de un toque, ahí mismo (InstruccionReglas).
+                InstruccionLos4(texto: texto(x), nota: InstruccionReglas.de(x.nota).corta, tinta: .primary, suave: C.suave, abierta: $abierta)
                 Spacer(minLength: 0)
                 if let b = x.boton {
                     Button(action: x.hace) {
@@ -448,7 +446,11 @@ struct AvisoPasos: View {
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
     }
-    private struct Dice { var estado: R.Estado; var titulo: String; var nota = ""; var boton: String?; var cierra = false; var hace: () -> Void = {} }
+    private func texto(_ x: Dice) -> InstruccionReglas.Texto {
+        let nota = InstruccionReglas.de(x.nota)
+        return InstruccionReglas.de(x.titulo, detalle: x.mas.isEmpty ? nota.completa : x.mas)
+    }
+    private struct Dice { var estado: R.Estado; var titulo: String; var nota = ""; var mas = ""; var boton: String?; var cierra = false; var hace: () -> Void = {} }
     private func que(_ l: R.Linea) -> Dice? {
         if let v = p.volvio, l.pasos.indices.contains(v) {
             if l.viva { return Dice(estado: .hecho, titulo: "Volviste a «" + l.pasos[v].nombre + "»", nota: "Los 4 esperan. Al seguir, parten de la página que tengas aquí.", boton: "Seguir") { p.seguir() } }
@@ -458,6 +460,8 @@ struct AvisoPasos: View {
         case .trabaja: return nil
         case .toca(let q):
             if q.isEmpty { return nil }   // la pantalla privada ya tiene su aviso
+            // Un pedido específico del Hub (pideClaro_) dice la acción completa; lo demás, el botón de la página.
+            if let e = SesionesAgentes.shared.pedido(.navegador), e.que == q { return Dice(estado: .toca, titulo: q, mas: e.detalle, boton: "Listo") { SesionesAgentes.shared.listo(.navegador) } }
             return Dice(estado: .toca, titulo: "Te toca a ti", nota: "Toca «" + q + "» en la página", boton: "Listo") { SesionesAgentes.shared.listo(.navegador) }
         case .llego: return Dice(estado: .hecho, titulo: "Listo", nota: "Los pasos se quitan en \(p.quedan) s", boton: "Quitar") { p.quitar() }
         case .termino(let t): return Dice(estado: .hecho, titulo: t, nota: "Los pasos se quitan en \(p.quedan) s", boton: "Quitar") { p.quitar() }
