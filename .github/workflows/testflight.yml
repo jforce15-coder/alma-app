@@ -1901,6 +1901,22 @@ jobs:
           [ "$(awk '/private func completa\(_ rol/,/^}/' Alma/TeToca.swift | grep -c 'ignoresSafeArea(.keyboard)')" = 1 ] && grep -q 'ignoresSafeArea(.keyboard)' Alma/SesionesVista.swift && grep -q 'arrastre.isEnabled = m == .ventanita' Alma/TeToca.swift \
             || { echo "::error file=Alma/TeToca.swift::El teclado no encoge la página de Juan (ignoresSafeArea(.keyboard)) y el arrastre de la ventanita se apaga con la página grande."; exit 1; }
 
+      # Entrar sin la llave de acceso (Juan, 31-dic-2026): mientras la app no tenga el permiso de navegador, ninguna página de fuera
+      # cree que hay llaves de acceso. Lo decide solo LlaveAccesoReglas.disponibles, por el «https» que el paso «Navegador por
+      # defecto» pone junto con el permiso. La página se prueba con node Pruebas/LlaveAcceso/pagina.mjs (Chromium).
+      - name: Probar entrar sin la llave de acceso
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/LlaveAccesoReglas.swift Pruebas/LlaveAcceso/main.swift -o /tmp/llave-acceso
+          /tmp/llave-acceso
+          grep -A1 'userContentController.removeAllUserScripts()' Alma/Navegador.swift | grep -q 'LlaveAcceso.poner(en: web.configuration.userContentController)' && grep -q 'LlaveAcceso.oir(web.configuration.userContentController)' Alma/Navegador.swift && grep -q 'LlaveAcceso.oir(uc); LlaveAcceso.poner(en: uc)' Alma/SesionAgente.swift \
+            || { echo "::error file=Alma/LlaveAcceso.swift::Cada página del Navegador y de Los 4 lleva LlaveAcceso.oir y LlaveAcceso.poner: sin eso ofrece una llave de acceso que aquí no funciona."; exit 1; }
+          [ "$(grep -rn 'PublicKeyCredential' Alma --include=*.swift | grep -v '^Alma/LlaveAccesoReglas.swift:' | wc -l | tr -d ' ')" = 0 ] && [ "$(grep -c 'R.disponibles(' Alma/LlaveAcceso.swift)" = 1 ] \
+            || { echo "::error file=Alma/LlaveAccesoReglas.swift::Si hay llaves de acceso lo decide un solo lugar: LlaveAccesoReglas.disponibles."; exit 1; }
+          P="$(awk '/- name: Navegador por defecto/{s=1;next} s&&/- name:/{exit} s' .github/workflows/testflight.yml)"
+          grep -q 'com.apple.developer.web-browser bool true' <<< "$P" && grep -q 'CFBundleURLSchemes:1 string https' <<< "$P" && ! grep -A12 'CFBundleURLTypes:' project.yml | grep -qE '^ *- https$' \
+            || { echo "::error file=.github/workflows/testflight.yml::El esquema https va solo junto con el permiso com.apple.developer.web-browser: por él sabe la app que ya no debe esconder las llaves de acceso."; exit 1; }
+
       # Tarjeta de Alma (Hub Decisión 071, 16-dic-2026): el Hub pone la tarjeta en la entrega del paso «tarjeta» y la pestaña
       # del Navegador la escribe en los campos del pago sin que el agente la vea; nada de la tarjeta vuelve al Hub ni al
       # registro (TarjetaReglas.salida). «Aprobar compra» en Te toca a ti: Sí con la tarjeta · No.

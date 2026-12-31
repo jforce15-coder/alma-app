@@ -59,12 +59,14 @@ final class GuiaPagina: ObservableObject {
 /// Arriba de la página, con la misma pieza de «Te toca a ti»: la frase corta y, al tocarla, todo.
 struct GuiaPaginaCapa: View {
     @ObservedObject var nav: Navegador
+    /// Hay otro aviso en ese lugar (la llave de acceso que aquí no funciona): la guía espera a que se vaya.
+    var calla = false
     @ObservedObject private var g = GuiaPagina.shared
     private var estado: [String] { [nav.direccion, nav.privada?.rawValue ?? "", nav.cargando ? "1" : ""] }
     var body: some View {
         ZStack(alignment: .top) {
             Color.clear.allowsHitTesting(false)   // siempre hay vista: así se entera de lo que cambia en la página
-            if let x = g.guia, nav.privada == nil, nav.tocaTuya == nil, GuiaPaginaReglas.seVe(x, en: nav.direccion, ahora: Date()) {
+            if let x = g.guia, nav.privada == nil, nav.tocaTuya == nil, !calla, GuiaPaginaReglas.seVe(x, en: nav.direccion, ahora: Date()) {
                 AvisoTeToca(boton: x.que, explica: x.detalle) { g.quitar() }
             }
         }
