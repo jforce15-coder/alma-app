@@ -121,7 +121,16 @@ jobs:
             P="$(SIMCTL_CHILD_ALMA_CONTROL_ESCENA=$e xcrun simctl launch --terminate-running-process "$SIM" com.spacioam.alma | awk '{print $2}')"
             sleep 12
             kill -0 "$P" || { echo "::error::Alma se cerró al abrir «$e»."; exit 1; }
-            xcrun simctl io "$SIM" screenshot "/tmp/capturas/$e.png" >/dev/null 2>&1; echo "$(date -u +%T) $e: abierta"
+            # Con la Mac cargada Alma tarda más en pintarse: una captura en blanco pesa mucho menos que cualquier pantalla. Se espera
+            # hasta 60 s más; si sigue en blanco, es una falla.
+            for v in 0 1 2 3 4 5 6; do
+              [ $v = 0 ] || sleep 10
+              xcrun simctl io "$SIM" screenshot "/tmp/capturas/$e.png" >/dev/null 2>&1
+              [ "$(stat -f %z "/tmp/capturas/$e.png")" -lt 90000 ] || break
+              [ $v != 6 ] || { echo "::error::«$e» se quedó en blanco."; exit 1; }
+            done
+            kill -0 "$P" || { echo "::error::Alma se cerró al abrir «$e»."; exit 1; }
+            echo "$(date -u +%T) $e: abierta"
           done
       - if: always()
         uses: actions/upload-artifact@v4

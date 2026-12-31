@@ -207,9 +207,14 @@ private struct DiagnosticoVista: View {
     let d: MandoDiagnostico
     var body: some View {
         ForEach(MandoDiagnostico.Paso.allCases, id: \.self) { p in
-            LabeledContent(p.nombre) {
-                Label(d.marca(p).rawValue, systemImage: Self.dibujo(d.marca(p))).foregroundStyle(d.marca(p) == .mal ? .primary : .secondary)
+            HStack(spacing: 8) {
+                Text(p.nombre)
+                Spacer(minLength: 8)
+                Image(systemName: Self.dibujo(d.marca(p))).accessibilityHidden(true)
+                Text(d.marca(p).rawValue)
             }
+            .foregroundStyle(d.marca(p) == .mal ? .primary : .secondary)
+            .accessibilityElement(children: .combine)
         }
         LabeledContent("iOS", value: UIDevice.current.systemVersion)
         if let c = d.cuando { LabeledContent("Último intento", value: c.formatted(date: .abbreviated, time: .standard)) }
