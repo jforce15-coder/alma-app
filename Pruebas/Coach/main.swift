@@ -1,7 +1,7 @@
 // Pruebas del coach de Alma, «Flexibilidad guiada» (Alma/Health/CoachReglas.swift y CoachMovimientoReglas.swift): los ángulos, qué corrige y
 // hacia qué lado, la paciencia de las frases, la marca sostenida, seguir a la misma persona y que el palito caiga donde el video.
 // Corren solas, sin iOS:
-//   swiftc Alma/Health/CoachReglas.swift Alma/Health/CoachMovimientoReglas.swift Pruebas/Coach/main.swift -o /tmp/coach && /tmp/coach
+//   swiftc Alma/Health/CoachReglas.swift Alma/Health/CoachMovimientoReglas.swift Pruebas/Cuerpo/RevisaCuerpo.swift Pruebas/Coach/main.swift -o /tmp/coach && /tmp/coach
 // Las corre el robot en cada PR (testflight.yml, «Probar el coach»). Las poses y los números son inventados, de nadie.
 import Foundation
 #if canImport(SceneKit)
@@ -70,21 +70,76 @@ for t in CoachTanda.todas {
 }
 vale(salta < 0.06, "la demostración se mueve sin saltos, también al repetir")
 
-// Los movimientos son datos: los pies no resbalan, los huesos no se estiran y todo cabe en el cuadro
-var resbala = 0.0, estira = 0.0, cabe = true
+// Los movimientos son datos: los huesos no se estiran y todo cabe en el cuadro
+var estira = 0.0, cabe = true
 for t in CoachTanda.todas {
     let m = CoachMovimiento.de(t.ejercicio, lado: t.lado), e0 = CoachEsqueleto(m.postura(0), giro: m.giro)
     for i in 0...82 {
         let e = CoachEsqueleto(m.postura(Double(i) / 10), giro: m.giro), p = e.pose
-        for u in [CoachUnion.tobilloDerecho, .tobilloIzquierdo] { resbala = max(resbala, (e.uniones[u]! - e0.uniones[u]!).largo) }
         for (a, b) in [(CoachUnion.cuello, CoachUnion.raiz), (.hombroDerecho, .codoDerecho), (.codoIzquierdo, .munecaIzquierda), (.caderaDerecha, .rodillaDerecha), (.rodillaIzquierda, .tobilloIzquierdo)] {
             estira = max(estira, abs((e.uniones[a]! - e.uniones[b]!).largo - (e0.uniones[a]! - e0.uniones[b]!).largo))
         }
         if !p.puntos.values.allSatisfy({ $0.x > 0.05 && $0.x < 0.95 && $0.y > 0.01 && $0.y < 0.97 }) { cabe = false }
     }
 }
-vale(resbala < 0.035, "los pies se quedan en su lugar (\(Int((resbala * 1000).rounded())) mm)")
 vale(estira < 1e-9 && cabe, "los huesos no se estiran y la figura siempre cabe en su cuadro")
+
+// Se mueve como un cuerpo de verdad (Pruebas/Cuerpo): topes, saltos, cierre del ciclo y pies que no resbalan
+let porSegundo = 60.0
+func cuadro(_ p: CoachPostura, _ piernas: CoachPiernas = CoachPiernas()) -> CuerpoCuadro {
+    func g(_ a: CoachAngulo) -> Double { p[a] ?? a.dePie }
+    func v(_ e: CoachEspacio) -> SIMD3<Double> { .init(e.x, e.y, e.z) }
+    let e = CoachEsqueleto(p, piernas: piernas), d = e.direcciones, enPelvis = CoachEsqueleto.enPelvis
+    // El codo se mide entre los dos huesos; doblado al revés sale negativo.
+    func codo(_ a: CoachAngulo, _ b: CoachSegmento, _ c: CoachSegmento) -> Double { g(a) < 0 ? g(a) : RevisaCuerpo.entre(v(d[b]!), v(d[c]!)) }
+    return CuerpoCuadro(
+        angulos: [.columnaAdelante: g(.troncoAdelante) * (1 - enPelvis), .columnaDeLado: g(.troncoASuDerecha), .cuelloAdelante: g(.cabezaAdelante),
+                  .hombroDerechoAfuera: g(.brazoDerechoAfuera), .hombroIzquierdoAfuera: g(.brazoIzquierdoAfuera), .hombroDerechoAdelante: g(.brazoDerechoAdelante), .hombroIzquierdoAdelante: g(.brazoIzquierdoAdelante),
+                  .codoDerecho: codo(.codoDerecho, .brazoDerecho, .antebrazoDerecho), .codoIzquierdo: codo(.codoIzquierdo, .brazoIzquierdo, .antebrazoIzquierdo),
+                  .caderaAdelante: g(.troncoAdelante) * enPelvis + g(.musloAdelante), .caderaAfuera: g(.musloAfuera), .rodilla: g(.rodilla), .tobillo: g(.rodilla) - g(.musloAdelante)],
+        segmentos: Dictionary(uniqueKeysWithValues: d.map { ($0.key.rawValue, v($0.value)) }), cabeza: v(d[.cabeza]!),
+        apoyados: ["pie derecho": v(e.uniones[.tobilloDerecho]!), "pie izquierdo": v(e.uniones[.tobilloIzquierdo]!)])
+}
+func vuelta(_ t: CoachTanda, alcance: Double = 1, piernas: CoachPiernas = CoachPiernas()) -> [CuerpoCuadro] {
+    let m = CoachMovimiento.de(t.ejercicio, lado: t.lado)
+    return (0..<Int((m.ciclo * porSegundo).rounded())).map { cuadro(m.postura(Double($0) / porSegundo, alcance: alcance), piernas) }
+}
+for t in CoachTanda.todas + [tanda(.encuadre)] {
+    let mal = [CoachAdapta.minimo, 0.7, 1].flatMap { RevisaCuerpo.fallas(vuelta(t, alcance: $0), porSegundo: porSegundo) }
+    vale(mal.isEmpty, "«\(t.nombre)» se mueve como un cuerpo de verdad \(mal) · \(RevisaCuerpo.resumen(vuelta(t), porSegundo: porSegundo))")
+}
+vale(RevisaCuerpo.fallas(vuelta(tanda(.sentadilla), piernas: CoachPiernas(muslo: 0.48, pierna: 0.38)), porSegundo: porSegundo).isEmpty, "con otras piernas (las de la figura 3D) los pies tampoco resbalan")
+// El ritmo: bajar y subir toman de 1 a 2 segundos, o un poco más por ir despacio (American College of Sports Medicine, 2009, doi 10.1249/mss.0b013e3181915670)
+for t in CoachTanda.todas {
+    let c = CoachMovimiento.de(t.ejercicio, lado: t.lado).claves, i = c.firstIndex(where: \.honda)!, j = c.lastIndex(where: \.honda)!
+    let baja = c[i].t - c[i - 1].t, sube = c[j + 1].t - c[j].t
+    vale((1.0...2.5).contains(baja) && (1.0...2.5).contains(sube), "«\(t.nombre)» baja en \((baja * 10).rounded() / 10) s y sube en \((sube * 10).rounded() / 10) s: despacio y parejo")
+}
+// La cabeza estable y el codo que sigue al hombro
+let agacha = vuelta(tanda(.sentadilla))
+vale(RevisaCuerpo.cabecea(agacha) <= RevisaCuerpo.cabezaQuieta, "en la sentadilla la mirada sigue al frente (la cabeza se inclina \(Int(RevisaCuerpo.cabecea(agacha).rounded()))°)")
+for (t, b, a) in [(tanda(.sentadilla), CoachSegmento.brazoDerecho, CoachSegmento.antebrazoDerecho), (tanda(.lateral, .derecha), .brazoIzquierdo, .antebrazoIzquierdo), (tanda(.lateral, .izquierda), .brazoDerecho, .antebrazoDerecho)] {
+    let c = Array(vuelta(t).prefix(90)), tras = RevisaCuerpo.pico(c, a.rawValue, porSegundo: porSegundo) - RevisaCuerpo.pico(c, b.rawValue, porSegundo: porSegundo)
+    vale(cerca(tras, CoachMovimiento.desfase, 0.03), "en «\(t.nombre)» el antebrazo sigue al brazo \(Int((tras * 1000).rounded())) ms después")
+}
+let suelta = vuelta(tanda(.piernas)), dobleCuello = suelta.map { $0.angulos[.cuelloAdelante]! }, dobleTronco = suelta.map { $0.angulos[.columnaAdelante]! }
+vale(dobleCuello.firstIndex { $0 > 12.5 }! > dobleTronco.firstIndex { $0 > 22.4 }! && dobleCuello.lastIndex { $0 > 12.5 }! > dobleTronco.lastIndex { $0 > 22.4 }!, "al bajar hacia los pies la cabeza se suelta después del tronco, y al subir llega de última")
+
+// Y la revisión sí encuentra lo que está mal
+func rompe(_ n: Int = 100, _ que: (inout CuerpoCuadro) -> Void) -> [String] { var c = agacha; que(&c[n]); return RevisaCuerpo.fallas(c, porSegundo: porSegundo) }
+vale(rompe { $0.angulos[.codoDerecho] = -5 }.contains { $0.contains("codoDerecho") && $0.contains("tope") }, "un codo doblado al revés se encuentra")
+vale(rompe { $0.angulos[.columnaDeLado] = 34 }.contains { $0.contains("columnaDeLado") && $0.contains("tope") }, "una columna más doblada de lo normal se encuentra")
+vale(rompe { $0.cabeza = SIMD3(1, 0, 0) }.contains { $0.contains("cabeza") && $0.contains("salta") }, "un hueso que salta un cuadro se encuentra")
+let rebota = (0..<120).map { i -> CuerpoCuadro in   // va y vuelve parejo: la velocidad no cambia, el sentido sí
+    let a = Double(i < 60 ? i : 120 - i) * .pi / 180, v = SIMD3(sin(a), cos(a), 0)
+    return CuerpoCuadro(angulos: [:], segmentos: ["tronco": v], cabeza: v, apoyados: [:])
+}
+vale(RevisaCuerpo.fallas(rebota, porSegundo: porSegundo).contains("tronco da un tirón"), "un hueso que cambia de sentido de golpe se encuentra")
+vale(rompe { $0.apoyados["pie derecho"]!.x += 0.02 }.contains { $0.contains("pie derecho resbala") }, "un pie que resbala 2 cm se encuentra")
+vale(RevisaCuerpo.fallas(Array(agacha.prefix(200)), porSegundo: porSegundo).contains { $0.contains("no cierra") }, "un ciclo que no cierra se encuentra")
+vale(rompe { $0.angulos[.rodilla] = .nan }.contains { $0.contains("rodilla") } && !RevisaCuerpo.fallas([], porSegundo: porSegundo).isEmpty, "un número roto o un movimiento vacío no pasan")
+let onda = (0..<60).map { 5 * sin(Double($0) / 60 * 2 * .pi) }
+vale(RevisaCuerpo.contrarrota(pelvis: onda, torso: onda.map { -$0 }) && !RevisaCuerpo.contrarrota(pelvis: onda, torso: onda), "al caminar, el torso gira al revés que la pelvis: si giran juntos, se encuentra")
 
 // Alma se adapta: si la persona llega menos, baja un poco menos, y la meta sube de a poco
 for t in CoachTanda.todas {
@@ -111,7 +166,7 @@ vale(CoachAdapta(tanda(.lateral, .derecha), antes: 1).alcance == CoachAdapta.min
 // La figura 3D: direcciones y la tabla de huesos
 let bajaEsq = CoachEsqueleto(CoachMovimiento.de(.lateral, lado: .derecha).postura(4))
 vale(bajaEsq.direcciones.count == CoachSegmento.allCases.count && bajaEsq.direcciones.values.allSatisfy { abs($0.largo - 1) < 1e-9 }, "cada segmento de la figura 3D sabe hacia dónde apunta")
-vale(bajaEsq.direcciones[.tronco]!.x < -0.5 && bajaEsq.direcciones[.brazoIzquierdo]!.y > 0.5, "inclinada a su derecha: el tronco va hacia su derecha y el brazo izquierdo, arriba")
+vale(bajaEsq.direcciones[.tronco]!.x < -0.49 && bajaEsq.direcciones[.brazoIzquierdo]!.y > 0.5, "inclinada a su derecha: el tronco va hacia su derecha y el brazo izquierdo, arriba")
 let unreal = ["root", "pelvis", "spine_01", "spine_02", "spine_03", "spine_04", "spine_05", "neck_01", "neck_02", "head", "ik_foot_root", "ik_foot_l", "ik_foot_r", "ik_hand_gun"]
     + ["l", "r"].flatMap { l in ["clavicle", "upperarm", "upperarm_twist_01", "lowerarm", "lowerarm_twist_01", "hand", "index_01", "thigh", "thigh_twist_01", "calf", "calf_twist_02", "foot", "ball"].map { $0 + "_" + l } }
 vale(CoachHueso.alcanza(unreal) && unreal.compactMap(CoachHueso.de).count == CoachHueso.estandar.count, "el esqueleto estándar de Unreal Engine 5 entra entero, y lo demás (dedos, giros, ayudas) se queda quieto")
@@ -163,7 +218,7 @@ for u in [CoachUnion.codoDerecho, .codoIzquierdo, .munecaDerecha, .munecaIzquier
 vale(peores(s, sinBrazos) == [.brazosAbajo], "brazos abajo en la sentadilla: se corrige")
 let ld = tanda(.lateral, .derecha), li = tanda(.lateral, .izquierda)
 let alaDer = CoachPose.muestra(.lateral, lado: .derecha, t: 4.1), alaIzq = CoachPose.muestra(.lateral, lado: .izquierda, t: 4.1)
-vale(cerca(R.inclinacion(alaDer), 34, 0.5) && cerca(R.inclinacion(alaIzq), -34, 0.5), "hacia su derecha es +34 y hacia su izquierda es -34")
+vale(cerca(R.inclinacion(alaDer), 30, 0.5) && cerca(R.inclinacion(alaIzq), -30, 0.5), "hacia su derecha es +30 y hacia su izquierda es -30")
 vale(peores(ld, alaIzq).first == .otroLado && peores(li, alaDer).first == .otroLado, "si se inclina hacia el otro lado, se le dice")
 vale(R.valor(ld, alaIzq, base) == 0, "y hacia el otro lado no suma")
 let cad: [CoachUnion] = CoachUnion.allCases.filter { ![.rodillaDerecha, .rodillaIzquierda, .tobilloDerecho, .tobilloIzquierdo].contains($0) }

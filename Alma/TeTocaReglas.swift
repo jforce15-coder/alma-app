@@ -43,6 +43,10 @@ enum TeTocaReglas {
         /// pagarla con el sí de Juan («Aprobar compra», Hub Decisión 071).
         var compra: String? = nil
         var conTarjeta = false
+        /// Con la pausa «pago»: la tarjeta del teléfono quedó puesta, o puesta a medias (Hub sesVista_ pausa.puesta y .medias). Un
+        /// «pago» de otro paso no trae la marca y no habla de tu tarjeta.
+        var puesta = false
+        var medias = false
     }
 
     struct Aviso: Equatable {
@@ -53,6 +57,13 @@ enum TeTocaReglas {
         var detalle: String = ""
         /// «Aprobar compra»: el sí de Juan la paga con la Tarjeta de Alma (TeToca: botones Sí · No).
         var tarjeta = false
+        /// La tarjeta del teléfono ya quedó puesta (Hub Decisión 071): Juan ve el total, toca Pagar y después «Listo, sigue».
+        var puesta = false
+        /// Quedó a medias: la página no tomó algún dato o no contestó.
+        var medias = false
+        /// Con la tarjeta puesta, el pago también se cierra con «Listo, sigue» y se abre grande: lo toca Juan en la página.
+        var conListo: Bool { que.conListo || puesta }
+        var abreGrande: Bool { que.abreGrande || puesta }
         /// El mismo aviso (para no repetirlo): el agente, qué necesita y dónde.
         var clave: String { rol + "|" + que.rawValue + "|" + sitio + (que == .boton ? "|" + detalle : "") }
         private var donde: String { sitio.isEmpty ? "la página" : sitio }
@@ -63,6 +74,8 @@ enum TeTocaReglas {
             switch que {
             case .permiso: return detalle.isEmpty ? "¿Le das permiso?" : "¿Le das permiso? " + detalle
             case .safari: return "Espera el Safari"
+            case .pago where puesta && medias: return "Revisa tu tarjeta en " + donde + ": faltó algún dato"
+            case .pago where puesta: return "Tu tarjeta ya está puesta: mira el total y toca Pagar en " + donde
             case .boton: return detalle.isEmpty ? "Toca tú el botón en " + donde : detalle
             case .pago where tarjeta: return "Aprobar compra" + (detalle.isEmpty ? "" : ": " + detalle)
             default: return EnfoqueReglas.frase(EnfoqueReglas.Motivo(rawValue: que.rawValue) ?? .clave, sitio: sitio)
@@ -74,7 +87,8 @@ enum TeTocaReglas {
             case .clave, .codigo, .tarjeta, .captcha, .llave: return accion + ". Los agentes no miran; cuando termines, toca «Listo, sigue»."
             case .acceso: return accion + ". Los agentes nunca lo aceptan por ti; cuando termines, toca «Listo, sigue»."
             case .permiso: return accion + ". Mira la pestaña y dile sí o no."
-            case .pago where tarjeta: return accion + ". Si dices sí, la paga la Tarjeta de Alma; si no, no se compra."
+            case .pago where puesta: return accion + ". Alma no lo toca; cuando termines, toca «Listo, sigue»."
+            case .pago where tarjeta: return accion + ". Si dices sí, se usa la Tarjeta de Alma; si no, no se compra. Con la de tu teléfono, Alma la llena y tú tocas Pagar."
             case .pago: return accion + ". Los agentes nunca pagan: si quieres, págalo tú en la pestaña."
             case .boton: return "Tócalo tú en la página: " + accion + ". Los agentes no lo tocan. Al terminar, toca «Listo, sigue»."
             case .safari: return "Se quedó esperando el Safari. Si hace falta, entra en su pestaña aquí y toca «Listo, sigue»: sigue desde la app."
@@ -97,7 +111,7 @@ enum TeTocaReglas {
         if a.estado == "durmiendo", a.espera == "pago" { var x = base; x.que = .pago; x.tarjeta = a.conTarjeta; x.detalle = a.compra ?? ""; return x }
         if let p = a.pide, activos.contains(a.estado) { var x = base; x.que = .permiso; x.detalle = p; return x }
         if let b = a.boton, a.pausa != nil || activos.contains(a.estado) { var x = base; x.que = .boton; x.detalle = b; return x }
-        if let q = motivo(a.pausa) { var x = base; x.que = q; return x }
+        if let q = motivo(a.pausa) { var x = base; x.que = q; x.puesta = q == .pago && a.puesta; x.medias = x.puesta && a.medias; return x }
         if let q = motivo(a.privadaLocal), activos.contains(a.estado) { var x = base; x.que = q; return x }
         if a.esperaSafari, a.estado == "durmiendo" { var x = base; x.que = .safari; return x }
         return nil

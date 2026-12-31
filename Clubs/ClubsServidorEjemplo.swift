@@ -233,6 +233,35 @@ final class ClubsServidorEjemplo: ClubsServidor {
         return ClubsResumen(lineas: resumenLineas, reunion: laReunion)
     }
 
+    // MARK: - Descubre
+
+    func descubre() async throws -> [ClubsClub] { Self.clubsEjemplo }
+
+    func pedirEntrar(club: String) async throws { try pedirEntrarAhora(club: club) }
+
+    /// Pedir entrar en el ejemplo: entrar a un club de verdad necesita el servidor (fase 2).
+    func pedirEntrarAhora(club: String) throws {
+        guard Self.clubsEjemplo.contains(where: { $0.id == club }) else { throw ClubsFallo.noExiste }
+        throw ClubsFallo.soloConServidor
+    }
+
+    /// Los clubes de ejemplo de Descubre: inventados, sin personas ni datos de nadie (Pruebas/ClubsDescubre lo revisa).
+    static let clubsEjemplo: [ClubsClub] = [
+        ClubsClub(id: "ej-correr-rio", nombre: "Correr por el río", categoria: .bodySkills, lema: "Diez kilómetros los domingos, a tu ritmo.", personas: 42, notasSemana: 31, lugar: "Al aire libre", esEjemplo: true),
+        ClubsClub(id: "ej-boxeo-abierto", nombre: "Boxeo abierto", categoria: .bodySkills, lema: "Guantes, cuerda y técnica para empezar.", personas: 18, notasSemana: 12, lugar: "Gimnasio", esEjemplo: true),
+        ClubsClub(id: "ej-yoga-temprano", nombre: "Yoga temprano", categoria: .bodySkills, lema: "Media hora antes del trabajo.", personas: 27, notasSemana: 9, lugar: "En línea", esEjemplo: true),
+        ClubsClub(id: "ej-escalar", nombre: "Escalada en bloque", categoria: .bodySkills, lema: "Rutas nuevas cada semana.", personas: 15, notasSemana: 6, lugar: nil, esEjemplo: true),
+        ClubsClub(id: "ej-conciertos", nombre: "Conciertos chicos", categoria: .moments, lema: "Salas pequeñas, música en vivo.", personas: 64, notasSemana: 40, lugar: "En la ciudad", esEjemplo: true),
+        ClubsClub(id: "ej-cine-jueves", nombre: "Cine de los jueves", categoria: .moments, lema: "Una película y una charla después.", personas: 23, notasSemana: 14, lugar: nil, esEjemplo: true),
+        ClubsClub(id: "ej-ferias", nombre: "Ferias y mercados", categoria: .moments, lema: "Lo que se arma cada fin de semana.", personas: 38, notasSemana: 11, lugar: nil, esEjemplo: true),
+        ClubsClub(id: "ej-jam-domingo", nombre: "Jam del domingo", categoria: .musica, lema: "Trae tu instrumento o tu voz.", personas: 21, notasSemana: 19, lugar: nil, esEjemplo: true),
+        ClubsClub(id: "ej-vinilos", nombre: "Vinilos y café", categoria: .musica, lema: "Un disco por semana, de lado A a lado B.", personas: 33, notasSemana: 8, lugar: nil, esEjemplo: true),
+        ClubsClub(id: "ej-pan-casa", nombre: "Pan en casa", categoria: .cocina, lema: "Masa madre sin miedo.", personas: 51, notasSemana: 22, lugar: "En línea", esEjemplo: true),
+        ClubsClub(id: "ej-mesa-larga", nombre: "Mesa larga", categoria: .cocina, lema: "Cada quien trae un plato.", personas: 17, notasSemana: 7, lugar: nil, esEjemplo: true),
+        ClubsClub(id: "ej-anfitriones", nombre: "Anfitriones de renta corta", categoria: .negocio, lema: "Limpieza, reseñas y precios del día.", personas: 46, notasSemana: 25, lugar: "En línea", esEjemplo: true),
+        ClubsClub(id: "ej-diseno", nombre: "Diseño y oficio", categoria: .negocio, lema: "Muestra lo que haces, pide opinión.", personas: 29, notasSemana: 10, lugar: nil, esEjemplo: true)
+    ]
+
     func cerrar() {
         try? FileManager.default.removeItem(at: carpeta)
         // La carpeta de antes de T12 (Application Support/ClubsEjemplo), por si quedó algo de una versión anterior.

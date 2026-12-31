@@ -18,7 +18,7 @@ import concurrent.futures as cf, hashlib, json, os, re, shlex, shutil, subproces
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 YML = os.path.join(RAIZ, '.github', 'workflows', 'testflight.yml')
-APPLE = re.compile(r'^\s*(?:@\w+ )?import (?:SwiftUI|UIKit|AppKit|WebKit|CoreGraphics|CoreText|JavaScriptCore|AVFoundation|AVFAudio|Accelerate|Vision|CryptoKit|CoreImage|Photos|Speech|simd|os|Security|MapKit|CoreLocation|UniformTypeIdentifiers)\b', re.M)
+APPLE = re.compile(r'^\s*(?:@\w+ )?import (?:SwiftUI|UIKit|AppKit|WebKit|CoreGraphics|CoreText|JavaScriptCore|AVFoundation|AVFAudio|Accelerate|Vision|CryptoKit|CoreImage|Photos|Speech|simd|os|Security|MapKit|CoreLocation|UniformTypeIdentifiers|SceneKit)\b', re.M)
 # Pasan en la Mac y aquí no, por diferencias del Foundation de Linux (comprobado el 22-dic-2026): siguen corriendo en la Mac.
 SOLO_MAC = {
     'SesionGuardada': 'usa HTTPCookiePropertyKey',

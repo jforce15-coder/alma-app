@@ -41,6 +41,10 @@ protocol ClubsServidor: AnyObject {
     func subir(pieza: ClubsPieza, datos: Data?, grupo: String) async throws -> ClubsPieza
     /// Borra una pieza (la mía, o cualquiera si soy el anfitrión).
     func borrar(pieza: String, grupo: String) async throws
+    /// Descubre: los clubes abiertos que se pueden conocer (nunca un Grupo privado).
+    func descubre() async throws -> [ClubsClub]
+    /// Pedir entrar a un club de Descubre (fase 2: el de ejemplo contesta soloConServidor).
+    func pedirEntrar(club: String) async throws
     /// La carpeta privada (protegida y fuera de iCloud: ClubsDisco) donde queda lo que grabas antes de mandarlo (T3). En la
     /// fase 1 no sale de ahí: el de ejemplo la borra al cerrar.
     func carpetaLista() throws -> URL

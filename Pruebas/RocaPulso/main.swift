@@ -71,5 +71,11 @@ ok(Double(parp.filter { $0 > 0 }.count) * 0.01 <= 3 * O.dura + 0.05, "7 · el pa
 ok(RocaPulso.parpadeo(O.parpadeo / 2 + O.dura / 2, quieto: true) == 0 && RocaPulso.parpadeo(.nan, quieto: false) == 0, "7 · con «reducir movimiento» o un reloj inválido, los ojos quedan abiertos")
 ok(RocaPulso.parpadeo(-O.parpadeo / 2 + O.dura / 2, quieto: false) > 0, "7 · con reloj negativo también parpadea (sin saltos)")
 
+// 8 · el borde de Alma expandida respira con la piedra (la web: .84 + .32 · el pulso de sa-nav; nunca un ciclo propio)
+let P = RocaPulso.periodo
+ok(abs(RocaPulso.borde(0, quieto: false) - 0.84) < 1e-9 && abs(RocaPulso.borde(P / 2, quieto: false) - 1.16) < 1e-9, "8 · el borde va de 0,84 a 1,16, como en la web")
+ok(stride(from: 0.0, to: P * 3, by: 0.05).allSatisfy { abs(RocaPulso.borde($0, quieto: false) - (0.84 + 0.32 * RocaPulso.fase($0))) < 1e-9 }, "8 · el borde sube y baja en fase con el halo (el mismo ciclo de la piedra)")
+ok(RocaPulso.borde(P / 2, quieto: true) == 1 && RocaPulso.borde(.nan, quieto: false) == 0.84, "8 · con «reducir movimiento», fijo en 1; con un reloj inválido, sin saltar")
+
 if fallas > 0 { print("\(fallas) falla(s)"); exit(1) }
 print("Todo bien.")

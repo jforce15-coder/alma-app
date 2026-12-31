@@ -198,3 +198,60 @@ struct ClubsPieza: Codable, Hashable, Identifiable {
     /// Alguien la movió de categoría a mano: Alma ya no la cambia.
     var movidaAMano: Bool
 }
+
+// MARK: - Descubre (los clubes abiertos)
+
+/// La categoría de un club en Descubre: lo social de cada Módulo (Body Skills, Moments, Música, Cocina) y el de negocio o
+/// profesión (glosario: Clubs). El orden de los casos es el de la revista.
+enum ClubsCategoria: String, Codable, CaseIterable, Hashable {
+    case bodySkills, moments, musica, cocina, negocio
+
+    var nombre: String {
+        switch self {
+        case .bodySkills: return "Body Skills"
+        case .moments: return "Moments"
+        case .musica: return "Música"
+        case .cocina: return "Cocina"
+        case .negocio: return "Negocio"
+        }
+    }
+
+    /// La línea de la sección en la revista.
+    var bajada: String {
+        switch self {
+        case .bodySkills: return "Para moverse juntos"
+        case .moments: return "Eventos y conciertos"
+        case .musica: return "Tocar, cantar, escuchar"
+        case .cocina: return "Recetas y mesas largas"
+        case .negocio: return "Oficios y profesiones"
+        }
+    }
+
+    /// Su símbolo de iOS.
+    var simbolo: String {
+        switch self {
+        case .bodySkills: return "figure.run"
+        case .moments: return "sparkles"
+        case .musica: return "music.note"
+        case .cocina: return "fork.knife"
+        case .negocio: return "briefcase"
+        }
+    }
+}
+
+/// Un club abierto que se puede descubrir (no es un Grupo privado: esos son por invitación y nunca salen en Descubre).
+struct ClubsClub: Codable, Hashable, Identifiable {
+    var id: String
+    var nombre: String
+    var categoria: ClubsCategoria
+    /// Una línea: de qué va el club.
+    var lema: String
+    /// Cuántas personas tiene.
+    var personas: Int
+    /// Cuántas notas dejaron en los últimos 7 días (lo que dice qué tan vivo está).
+    var notasSemana: Int
+    /// Dónde se juntan, si se juntan en un lugar («Valencia», «En línea»).
+    var lugar: String?
+    /// Solo el ejemplo: el club es inventado.
+    var esEjemplo: Bool
+}

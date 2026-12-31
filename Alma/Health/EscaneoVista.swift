@@ -1,9 +1,13 @@
 import AVFoundation
 import SceneKit
 import SwiftUI
+import UniformTypeIdentifiers
 #if !targetEnvironment(simulator)
 import RealityKit
 #endif
+
+/// Un 3D guardado o por aceptar: dónde está, de dónde salió, qué parte es y si viene en metros (los escaneos de este aparato).
+private struct FiguraFuente: Equatable { let url: URL, origen: FiguraOrigen, parte: EscaneoParte, enMetros: Bool }
 
 /// Dónde vive un escaneo: solo en este teléfono, cifrado con el bloqueo del iPhone y fuera de la copia de iCloud.
 /// Nada de esta pantalla usa la red ni el Hub: lo cuida «Probar el escaneo» (testflight.yml). Es privado a este archivo a
@@ -11,32 +15,149 @@ import RealityKit
 private enum EscaneoGuardado {
     static var raiz: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Escaneo", isDirectory: true) }
     static func carpeta(_ p: EscaneoParte, enCurso: Bool = false) -> URL { raiz.appendingPathComponent(EscaneoReglas.carpeta(p, enCurso: enCurso), isDirectory: true) }
-    static func modelo(_ p: EscaneoParte) -> URL? {
-        let u = carpeta(p).appendingPathComponent(EscaneoReglas.archivo)
-        return FileManager.default.fileExists(atPath: u.path) ? u : nil
+    /// La figura de la persona (lo que trajo o el último escaneo que aceptó), la que se está trayendo y la anterior.
+    static func carpeta(_ nombre: String) -> URL { raiz.appendingPathComponent(nombre, isDirectory: true) }
+    private static let cifrado: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUnlessOpen]
+
+    static func modelo(_ p: EscaneoParte) -> URL? { modelo(en: carpeta(p)) }
+    /// Solo mira si el archivo está: no lo abre.
+    static func modelo(en c: URL) -> URL? {
+        FiguraTipo.allCases.map { c.appendingPathComponent(FiguraReglas.archivo($0)) }.first { FileManager.default.fileExists(atPath: $0.path) }
     }
-    static func nueva(_ p: EscaneoParte) throws -> URL {
-        let f = FileManager.default, u = carpeta(p, enCurso: true), cifrado: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUnlessOpen]
-        try? f.removeItem(at: u)
-        try f.createDirectory(at: raiz, withIntermediateDirectories: true, attributes: cifrado)
+    /// El avatar estándar que la persona eligió, o nil si todavía no elige.
+    static var estandar: FiguraEstandar? { FiguraEstandar.lee(FileManager.default.contents(atPath: raiz.appendingPathComponent(FiguraReglas.elegido).path)) }
+    static func guarda(_ e: FiguraEstandar) {
+        guard (try? preparaRaiz()) != nil else { return }
+        FileManager.default.createFile(atPath: raiz.appendingPathComponent(FiguraReglas.elegido).path, contents: e.guardado, attributes: [.protectionKey: FileProtectionType.complete])
+    }
+    /// La malla de un avatar estándar: viene con la app y no es de nadie.
+    static func fuente(_ e: FiguraEstandar) -> FiguraFuente? {
+        Bundle.main.url(forResource: e.recurso, withExtension: "malla").map { FiguraFuente(url: $0, origen: .estandar, parte: .cuerpo, enMetros: true) }
+    }
+    /// Lo que puede abrir la portada, en orden (FiguraReglas.candidatas).
+    static func fuentes(_ e: FiguraEstandar?) -> [FiguraFuente] {
+        let figura = modelo(en: carpeta(FiguraReglas.carpeta)), escaneo = modelo(.cuerpo)
+        return FiguraReglas.candidatas(hayFigura: figura != nil, hayEscaneo: escaneo != nil, hayEstandar: e != nil).compactMap { o -> FiguraFuente? in
+            if o == .estandar { return e.flatMap { fuente($0) } }
+            return (o == .figura ? figura : escaneo).map { FiguraFuente(url: $0, origen: o, parte: .cuerpo, enMetros: o == .escaneo) }
+        }
+    }
+    static var hayFigura: Bool { modelo(en: carpeta(FiguraReglas.carpeta)) != nil }
+    static var hayAnterior: Bool { modelo(en: carpeta(FiguraReglas.carpetaAnterior)) != nil }
+    static var hayAlgo: Bool { hayFigura || hayAnterior || EscaneoParte.allCases.contains { modelo($0) != nil } }
+
+    /// La raíz, cifrada y fuera de la copia de iCloud.
+    private static func preparaRaiz() throws {
+        try FileManager.default.createDirectory(at: raiz, withIntermediateDirectories: true, attributes: cifrado)
         var r = raiz, v = URLResourceValues()
         v.isExcludedFromBackup = true
         try r.setResourceValues(v)
+    }
+    /// Deja esa carpeta vacía, dentro de la raíz.
+    private static func vacia(_ u: URL) throws {
+        let f = FileManager.default
+        try? f.removeItem(at: u)
+        try preparaRaiz()
+        try f.createDirectory(at: u, withIntermediateDirectories: true, attributes: cifrado)
+    }
+    static func nueva(_ p: EscaneoParte) throws -> URL {
+        let f = FileManager.default, u = carpeta(p, enCurso: true)
+        try vacia(u)
         for n in ["Fotos", "Puntos"] { try f.createDirectory(at: u.appendingPathComponent(n, isDirectory: true), withIntermediateDirectories: true, attributes: cifrado) }
         return u
     }
-    /// El nuevo reemplaza al anterior solo cuando ya está armado. Las fotos se borran ahí mismo: ya no hacen falta.
-    static func acepta(_ p: EscaneoParte) throws {
-        let f = FileManager.default, nuevo = carpeta(p, enCurso: true), final = carpeta(p), m = nuevo.appendingPathComponent(EscaneoReglas.archivo)
+
+    /// Trae el archivo que la persona eligió en Archivos a su carpeta, todavía sin aceptar. Se lee por pedazos y con tope, y se
+    /// revisa antes de abrirlo. El original no se toca.
+    static func trae(_ origen: URL) throws -> FiguraFuente {
+        let permiso = origen.startAccessingSecurityScopedResource()
+        defer { if permiso { origen.stopAccessingSecurityScopedResource() } }
+        var fallo: NSError?, r: Result<FiguraFuente, Error> = .failure(FiguraFallo.roto)
+        // Si está en iCloud, esto espera a que baje.
+        NSFileCoordinator().coordinate(readingItemAt: origen, options: .withoutChanges, error: &fallo) { u in r = Result { try entra(u, nombre: origen.lastPathComponent) } }
+        return try r.get()
+    }
+    private static func entra(_ u: URL, nombre: String) throws -> FiguraFuente {
+        let v = try u.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard v.isRegularFile == true, let peso = v.fileSize else { throw FiguraFallo.noEsTresD }
+        let lee = try FileHandle(forReadingFrom: u)
+        defer { try? lee.close() }
+        guard let t = FiguraReglas.tipo(nombre: nombre, cabeza: [UInt8](try lee.read(upToCount: 512) ?? Data())) else { throw FiguraFallo.noEsTresD }
+        let tope = FiguraReglas.tope(t)
+        guard peso <= tope else { throw FiguraFallo.muyPesado }
+        if let libre, libre < Int64(peso) + 200_000_000 { throw FiguraFallo.sinEspacio }
+        let c = carpeta(FiguraReglas.carpetaNueva), m = c.appendingPathComponent(FiguraReglas.archivo(t))
+        try Task.checkCancellation()
+        try vacia(c)
+        guard FileManager.default.createFile(atPath: m.path, contents: nil, attributes: cifrado) else { throw FiguraFallo.noSeGuardo }
+        let pone = try FileHandle(forWritingTo: m)
+        defer { try? pone.close() }
+        try lee.seek(toOffset: 0)
+        var van = 0
+        while try autoreleasepool(invoking: { () throws -> Bool in
+            try Task.checkCancellation()
+            guard let d = try lee.read(upToCount: 1 << 20), !d.isEmpty else { return false }
+            van += d.count
+            guard van <= tope else { throw FiguraFallo.muyPesado }
+            try pone.write(contentsOf: d)
+            return true
+        }) {}
+        if t == .usdz {
+            let mira = try FileHandle(forReadingFrom: m)
+            defer { try? mira.close() }
+            let sano = FiguraReglas.usdzSano(tamano: van) { desde, cuantos in
+                guard desde >= 0, cuantos > 0, (try? mira.seek(toOffset: UInt64(desde))) != nil, let d = try? mira.read(upToCount: cuantos) else { return nil }
+                return [UInt8](d)
+            }
+            guard sano else { throw FiguraFallo.roto }
+        }
+        return FiguraFuente(url: m, origen: .figura, parte: .cuerpo, enMetros: false)
+    }
+
+    /// Lo nuevo queda en su lugar solo cuando la persona lo vio y lo aceptó. Las fotos se borran ahí mismo: ya no hacen falta.
+    /// Un cuerpo pasa a ser su figura, y la que tenía queda de anterior; una cara reemplaza a la cara.
+    static func acepta(_ n: FiguraFuente) throws {
+        let f = FileManager.default, m = n.url, nuevo = m.deletingLastPathComponent(), final = n.parte == .cara ? carpeta(.cara) : carpeta(FiguraReglas.carpeta), anterior = carpeta(FiguraReglas.carpetaAnterior)
         for n in ["Fotos", "Puntos"] {
             let u = nuevo.appendingPathComponent(n, isDirectory: true)
             if f.fileExists(atPath: u.path) { try f.removeItem(at: u) }
         }
         // Se pone y se lee de vuelta: si el modelo no queda cifrado, no se guarda.
         try f.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: m.path)
+#if !targetEnvironment(simulator)
         guard try f.attributesOfItem(atPath: m.path)[.protectionKey] as? FileProtectionType == .complete else { throw CocoaError(.fileWriteNoPermission) }
-        if f.fileExists(atPath: final.path) { _ = try f.replaceItemAt(final, withItemAt: nuevo) } else { try f.moveItem(at: nuevo, to: final) }
+#endif
+        guard f.fileExists(atPath: final.path) else { return try f.moveItem(at: nuevo, to: final) }
+        if n.parte == .cara { _ = try f.replaceItemAt(final, withItemAt: nuevo); return }
+        if f.fileExists(atPath: anterior.path) { try f.removeItem(at: anterior) }
+        try f.moveItem(at: final, to: anterior)
+        do { try f.moveItem(at: nuevo, to: final) } catch { try? f.moveItem(at: anterior, to: final); throw error }
     }
+    /// La figura y la anterior se cambian de lugar. Sin anterior, la figura se guarda aparte y la portada vuelve a lo que
+    /// había antes (el escaneo o el avatar estándar). Hacerlo dos veces deja todo como estaba.
+    static func cambia() -> Bool {
+        let f = FileManager.default, a = carpeta(FiguraReglas.carpeta), b = carpeta(FiguraReglas.carpetaAnterior), paso = carpeta(FiguraReglas.carpetaCambio)
+        repara()
+        do {
+            if f.fileExists(atPath: a.path) { try f.moveItem(at: a, to: paso) }
+            if f.fileExists(atPath: b.path) { try f.moveItem(at: b, to: a) }
+        } catch { repara(); return false }
+        repara()
+        return !f.fileExists(atPath: paso.path)
+    }
+    /// Si el cambio se cortó a la mitad (la app se cerró), la figura que iba de paso vuelve a un lugar libre: nunca se pierde.
+    static func repara() {
+        let f = FileManager.default, paso = carpeta(FiguraReglas.carpetaCambio)
+        guard f.fileExists(atPath: paso.path) else { return }
+        for n in [FiguraReglas.carpetaAnterior, FiguraReglas.carpeta] where !f.fileExists(atPath: carpeta(n).path) { try? f.moveItem(at: paso, to: carpeta(n)); return }
+    }
+    /// Borra la figura, la anterior y la que iba de paso, y dice si de verdad ya no están.
+    static func borraFigura() -> Bool {
+        let us = [FiguraReglas.carpeta, FiguraReglas.carpetaAnterior, FiguraReglas.carpetaCambio].map { carpeta($0) }
+        us.forEach { try? FileManager.default.removeItem(at: $0) }
+        return !us.contains { FileManager.default.fileExists(atPath: $0.path) }
+    }
+    static func borraNueva() { try? FileManager.default.removeItem(at: carpeta(FiguraReglas.carpetaNueva)) }
     /// Borra lo guardado y lo que haya quedado a medias (o solo una de las dos cosas: EscaneoReglas.carpetasQueBorra), y dice
     /// si de verdad ya no está.
     @discardableResult static func borra(_ p: EscaneoParte, soloEnCurso: Bool = false, soloGuardado: Bool = false) -> Bool {
@@ -49,7 +170,7 @@ private enum EscaneoGuardado {
 }
 
 @MainActor final class EscaneoModelo: ObservableObject {
-    enum Paso: Equatable { case inicio, preparar, camara, armando(Double), listo, falla(String) }
+    enum Paso: Equatable { case inicio, preparar, camara, armando(Double), trayendo, revisar, listo, falla(String) }
     @Published var paso: Paso = .inicio
     @Published var parte: EscaneoParte = .cuerpo
     @Published var fotos = 0
@@ -60,8 +181,10 @@ private enum EscaneoGuardado {
     /// Fotos a medias de un escaneo que se cortó (la app se cerró a la fuerza). Corre al arrancar Alma, cuando Alma vuelve al
     /// frente, al abrir esta pantalla y unos segundos después de soltar un escaneo; nunca mientras hay uno en curso.
     static func limpiaRestos() {
-        guard !despierta else { return }
+        guard !despierta, !porRevisar else { return }
         EscaneoParte.allCases.forEach { EscaneoGuardado.borra($0, soloEnCurso: true) }
+        EscaneoGuardado.borraNueva()
+        EscaneoGuardado.repara()
     }
     /// La cámara de Apple puede seguir escribiendo un momento después de cancelar: la limpieza se repite sola un poco más tarde.
     private static func repasa() {
@@ -75,14 +198,70 @@ private enum EscaneoGuardado {
     func borrar() { paso = EscaneoGuardado.borra(parte) ? .inicio : .falla(EscaneoReglas.noSeBorro) }
 
     func elegir(_ p: EscaneoParte) { parte = p; paso = EscaneoGuardado.modelo(p) == nil ? .preparar : .listo }
-    /// Desde el avatar de Health se entra directo a repetir una parte. Solo vale al abrir: después manda la persona.
-    func entra(_ e: EscaneoEntrada) {
-        guard !entro else { return }
-        entro = true
-        guard paso == .inicio, let p = e.parte else { return }
-        parte = p; paso = .preparar
+    /// Borra todo lo que hay de la persona: su figura, la anterior y los escaneos. No toca un escaneo que otra ventana tenga a medias.
+    func borrarTodo() -> Bool {
+        var bien = EscaneoGuardado.borraFigura()
+        for p in EscaneoParte.allCases where !EscaneoGuardado.borra(p, soloGuardado: true) { bien = false }
+        if !bien { otraVez = .inicio; paso = .falla(EscaneoReglas.noSeBorro) }
+        return bien
     }
-    private var entro = false
+    func recupera() -> Bool {
+        let bien = EscaneoGuardado.cambia()
+        if !bien { otraVez = .inicio; paso = .falla(FiguraFallo.noSeGuardo.texto) }
+        return bien
+    }
+
+    // MARK: Lo nuevo, antes de aceptarlo
+
+    /// Lo recién escaneado o recién traído, mientras la persona lo mira y decide. Lo guardado no se toca hasta que dice que sí.
+    fileprivate private(set) var nueva: FiguraFuente?
+    /// A dónde lleva «Probar otra vez».
+    private(set) var otraVez: Paso = .preparar
+    /// Hay algo por aceptar en alguna ventana: la limpieza espera.
+    static private(set) var porRevisar = false
+    private var espera = false
+
+    fileprivate func propone(_ f: FiguraFuente) { nueva = f; espera = true; Self.porRevisar = true; paso = .revisar }
+    /// Sin aceptar: lo nuevo se borra y lo guardado queda como estaba.
+    private func dejaNueva() {
+        guard espera else { return }
+        espera = false; Self.porRevisar = false; nueva = nil
+        Self.limpiaRestos()
+    }
+    func descarta() {
+        let eraEscaneo = nueva?.origen == .escaneo
+        dejaNueva()
+        paso = eraEscaneo ? .preparar : .inicio
+    }
+    /// true = ya es su figura, y se vuelve a Health a verla.
+    func usa() -> Bool {
+        guard let n = nueva else { return false }
+        do { try EscaneoGuardado.acepta(n) } catch {
+            dejaNueva()
+            otraVez = .inicio; paso = .falla(FiguraFallo.noSeGuardo.texto)
+            return false
+        }
+        dejaNueva()
+        guard n.parte == .cara else { return true }
+        paso = .listo
+        return false
+    }
+    func trae(_ u: URL) {
+        otraVez = .inicio
+        guard !Self.despierta, !Self.porRevisar else { paso = .falla("Ya hay un 3D abierto en otra ventana."); return }
+        espera = true; Self.porRevisar = true; paso = .trayendo
+        tareas = [Task { [weak self] in
+            let lee = Task.detached(priority: .userInitiated) { Result { try EscaneoGuardado.trae(u) } }
+            let r = await withTaskCancellationHandler { await lee.value } onCancel: { lee.cancel() }
+            // Cerró la pantalla mientras se traía: lo que alcanzó a llegar se borra.
+            guard let self, !Task.isCancelled else { return EscaneoModelo.limpiaRestos() }
+            switch r {
+            case .success(let f): self.propone(f)
+            case .failure(let e): self.dejaNueva(); self.paso = .falla((e as? FiguraFallo ?? .roto).texto)
+            }
+        }]
+    }
+
     /// Mientras escanea o arma, la pantalla no se apaga. Al soltarla queda como estaba (una llamada o la guía pueden pedirla).
     static private(set) var despierta = false
     private var antes = false, mia = false
@@ -100,7 +279,7 @@ private enum EscaneoGuardado {
 #if targetEnvironment(simulator)
     static var conLidar: Bool { false }
     func empezar() { falla(EscaneoReglas.freno(conLidar: false, camaraNegada: false, libre: nil) ?? "") }
-    func salir() { suelta(); despierto(false) }
+    func salir() { suelta(); despierto(false); dejaNueva() }
 #else
     static var conLidar: Bool { ObjectCaptureSession.isSupported && PhotogrammetrySession.isSupported }
     @Published private(set) var sesion: ObjectCaptureSession?
@@ -108,7 +287,8 @@ private enum EscaneoGuardado {
     private var armado: PhotogrammetrySession?
 
     func empezar() {
-        guard !Self.despierta else { paso = .falla("Ya hay un escaneo abierto en otra ventana."); return }
+        otraVez = .preparar
+        guard !Self.despierta, !Self.porRevisar else { paso = .falla("Ya hay un escaneo abierto en otra ventana."); return }
         despierto(true)
         Task {
             var permiso = AVCaptureDevice.authorizationStatus(for: .video)
@@ -209,8 +389,9 @@ private enum EscaneoGuardado {
                 guard let self, !Task.isCancelled else { return }
                 self.armado = nil
                 guard bien else { return self.falla("No alcanzó para armar el modelo. Da una vuelta más y prueba otra vez.") }
-                try EscaneoGuardado.acepta(p)
-                self.despierto(false); self.paso = .listo
+                // Primero se enseña: reemplaza a lo de antes solo si la persona lo acepta.
+                self.propone(FiguraFuente(url: u.appendingPathComponent(EscaneoReglas.archivo), origen: .escaneo, parte: p, enMetros: true))
+                self.despierto(false)
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.armado = nil
@@ -223,20 +404,28 @@ private enum EscaneoGuardado {
         suelta(); sesion?.cancel(); sesion = nil; armado?.cancel(); armado = nil
         if mia { EscaneoGuardado.borra(parte, soloEnCurso: true) }
         despierto(false)
+        dejaNueva()
     }
 #endif
 }
 
-/// Tu cuerpo en 3D: elegir la parte, prepararse, escanear, armar y girarlo con el dedo.
+/// Mejorar mi 3D: escanearse con este aparato (si tiene LiDAR) o traer un 3D hecho en otra app, verlo como quedaría en Health y
+/// decidir si se usa. También se vuelve a la figura anterior o se borra todo.
 struct EscaneoVista: View {
-    let entrada: EscaneoEntrada
     @StateObject private var m = EscaneoModelo()
     @Environment(\.dismiss) private var cerrar
     @State private var borrar = false
+    @State private var borrarTodo = false
+    @State private var traer = false
+    @State private var abierta = false
+    @State private var fallo: FiguraFallo?
+    @State private var estandar = EscaneoGuardado.estandar
     @State private var tapada = UIScreen.main.isCaptured
+    @Environment(\.accessibilityReduceMotion) private var quieto
     @State private var solo = false
 
-    init(entrada: EscaneoEntrada = .inicio) { self.entrada = entrada }
+    private static let tipos: [UTType] = [.usdz, UTType(filenameExtension: "obj") ?? .threeDContent]
+    private func vuelve() { m.salir(); Portal.shared.pasar(tono: .claro) { cerrar() } }
 
     var body: some View {
         ZStack {
@@ -246,6 +435,8 @@ struct EscaneoVista: View {
             case .preparar: preparar
             case .camara: camara
             case .armando(let f): armando(f)
+            case .trayendo: trayendo
+            case .revisar: revisar
             case .listo: listo
             case .falla(let t): falla(t)
             }
@@ -253,13 +444,13 @@ struct EscaneoVista: View {
             if tapada {
                 VStack(spacing: 22) {
                     RocaAlma(diametro: RocaTokens.Tam.salud)
-                    Text("Tu escaneo se oculta si sales de Alma o se graba la pantalla.").font(Tipo.sans(16)).multilineTextAlignment(.center)
+                    Text("Tu 3D se oculta si sales de Alma o se graba la pantalla.").font(Tipo.sans(16)).multilineTextAlignment(.center)
                 }.padding(32).frame(maxWidth: .infinity, maxHeight: .infinity).background(Tinta.papel.ignoresSafeArea())
             }
             // La X va después de la tapa, o sea encima: con la pantalla grabándose también se puede salir.
             VStack {
                 HStack {
-                    Button { m.salir(); Portal.shared.pasar(tono: .claro) { cerrar() } } label: {
+                    Button { vuelve() } label: {
                         Image(systemName: "xmark").font(.system(size: 15, weight: .medium)).frame(width: 44, height: 44).background(Circle().fill(.ultraThinMaterial)).foregroundStyle(Tinta.tinta)
                     }.accessibilityLabel("Cerrar")
                     Spacer()
@@ -267,7 +458,7 @@ struct EscaneoVista: View {
                 Spacer()
             }.padding(18)
         }
-        .onAppear { EscaneoModelo.limpiaRestos(); m.entra(entrada) }
+        .onAppear { EscaneoModelo.limpiaRestos() }
         .onDisappear { m.salir() }
         .modifier(EscaneoVigia(tapada: $tapada))
         .foregroundStyle(Tinta.tinta)
@@ -276,23 +467,101 @@ struct EscaneoVista: View {
             Button("Borrar", role: .destructive) { m.borrar() }
             Button("Cancelar", role: .cancel) {}
         }
+        .fileImporter(isPresented: $traer, allowedContentTypes: Self.tipos) { r in if case .success(let u) = r { m.trae(u) } }
     }
 
-    private func hoja<C: View>(@ViewBuilder _ c: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 14) { Spacer(minLength: 70); c() }
-            .padding(.horizontal, 24).padding(.bottom, 28).frame(maxWidth: 560, maxHeight: .infinity, alignment: .bottomLeading)
+    /// Con la letra grande o el teléfono acostado, la hoja baja; si cabe, se queda quieta.
+    private func hoja<C: View>(@ViewBuilder _ c: @escaping () -> C) -> some View {
+        GeometryReader { g in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) { Spacer(minLength: 70); c() }
+                    .padding(.horizontal, 24).padding(.bottom, 28).frame(maxWidth: 560, minHeight: g.size.height, alignment: .bottomLeading)
+                    .frame(maxWidth: .infinity)
+            }.scrollBounceBehavior(.basedOnSize)
+        }
     }
 
     private var inicio: some View {
         hoja {
-            Text("Tu cuerpo\nen 3D").font(Tipo.serif(48))
-            Text("Escanéate para que tu avatar se parezca más a ti. Se queda solo en este teléfono. Al armarlo, las fotos se borran.").font(Tipo.sans(16))
-            ForEach(EscaneoParte.allCases) { p in
-                Fila(p.nombre, EscaneoGuardado.modelo(p) == nil ? "Toca para empezar" : "Listo. Toca para verlo") { Image(systemName: "chevron.right").foregroundStyle(Tinta.suave) }
+            Text("Mejorar\nmi 3D").font(Tipo.serif(48)).accessibilityAddTraits(.isHeader)
+            Text(EscaneoModelo.conLidar ? "Escanéate, o trae un 3D hecho en otra app. Lo ves antes de cambiar nada, y se queda solo en este aparato."
+                 : "Trae un 3D hecho en otra app. Lo ves antes de cambiar nada, y se queda solo en este aparato. Para escanearte aquí hace falta un iPhone o iPad con LiDAR.").font(Tipo.sans(16))
+            ForEach(EscaneoParte.allCases.filter { EscaneoModelo.conLidar || EscaneoGuardado.modelo($0) != nil }) { p in
+                Fila(p == .cara ? "Escanear mi cara" : "Escanear mi cuerpo", EscaneoGuardado.modelo(p) == nil ? p == .cara ? "Se guarda aparte: en la portada va el cuerpo" : "Una vuelta entera, por tu cuenta o con ayuda" : "Hay uno guardado. Toca para verlo") { flecha }
                     .boton { m.elegir(p) }
             }
+            Fila("Traer un archivo", "USDZ u OBJ, por ejemplo de Polycam") { flecha }.boton { traer = true }
+            Fila("Avatar estándar", EscaneoGuardado.fuentes(nil).isEmpty ? "El que se ve en tu portada" : "Se ve si no hay un 3D tuyo") {
+                HStack(spacing: 6) { ForEach(FiguraEstandar.allCases) { opcion($0) } }
+            }
+            if let t = FiguraReglas.recuperar(hayFigura: EscaneoGuardado.hayFigura, hayAnterior: EscaneoGuardado.hayAnterior) {
+                Fila(t, EscaneoGuardado.hayFigura ? "La de ahora se guarda" : "La que guardaste antes") { Image(systemName: "arrow.uturn.backward").foregroundStyle(Tinta.suave) }.boton { if m.recupera() { vuelve() } }
+            }
+            if EscaneoGuardado.hayAlgo { BotonClaro("Borrar mi 3D", rojo: true) { borrarTodo = true } }
             Text("Solo adultos, y con su permiso.").font(Tipo.sans(14)).foregroundStyle(Tinta.suave)
         }
+        .confirmationDialog("¿Borrar tu 3D de este aparato?", isPresented: $borrarTodo, titleVisibility: .visible) {
+            Button("Borrar todo", role: .destructive) { if m.borrarTodo() { vuelve() } }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Se borran tu figura, la anterior y tus escaneos. No se pueden recuperar. Health vuelve al avatar estándar.")
+        }
+    }
+    /// Hombre o mujer: un toque y queda. Si es lo que se ve en la portada, vuelve a enseñarla.
+    private func opcion(_ e: FiguraEstandar) -> some View {
+        Text(e.nombre).font(Tipo.sans(13, .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+            .padding(.horizontal, 14).frame(height: 44)
+            .background(Capsule().fill(estandar == e ? Tinta.tinta : Tinta.papel)).foregroundStyle(estandar == e ? Tinta.papel : Tinta.tinta)
+            .boton {
+                let cambio = estandar != e
+                estandar = e
+                EscaneoGuardado.guarda(e)
+                if cambio, EscaneoGuardado.fuentes(nil).isEmpty { vuelve() }
+            }
+            .accessibilityAddTraits(estandar == e ? .isSelected : [])
+    }
+    private var flecha: some View { Image(systemName: "chevron.right").foregroundStyle(Tinta.suave) }
+
+    private var trayendo: some View {
+        VStack(spacing: 22) {
+            RocaAlma(diametro: RocaTokens.Tam.salud)
+            Text("Abriendo tu 3D").font(Tipo.serif(40))
+            Text("Si está en iCloud, primero tiene que bajar.").font(Tipo.sans(16)).foregroundStyle(Tinta.suave)
+        }.padding(24).multilineTextAlignment(.center)
+    }
+
+    /// Lo nuevo, como se verá en Health: en silueta y de cuerpo entero. Lo de antes no se toca hasta «Usar esta».
+    private var revisar: some View {
+        VStack(spacing: 0) {
+            GeometryReader { g in
+                ZStack {
+                    if let f = m.nueva, fallo == nil {
+                        if !abierta { Text("Abriendo tu 3D…").font(Tipo.sans(14)).foregroundStyle(Tinta.suave) }
+                        Avatar3D(fuentes: [f], entero: true, forma: AvatarReglas.forma(ancho: Double(g.size.width), alto: Double(g.size.height)), quieto: quieto, activo: !tapada) { r in
+                            switch r {
+                            case .success: abierta = true
+                            case .failure(let e): fallo = e
+                            }
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("La figura nueva, en silueta. Arrástrala de lado para girarla; con dos dedos se acerca y se aleja")
+                        .accessibilityAddTraits(.isImage)
+                    }
+                }.frame(width: g.size.width, height: g.size.height)
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                Text(fallo == nil ? "¿Usamos esta?" : "Casi").font(Tipo.serif(40)).accessibilityAddTraits(.isHeader)
+                Text(fallo?.texto ?? (m.nueva?.parte == .cara ? "Reemplaza la cara que tenías guardada. En la portada de Health va el cuerpo." : "Así se verá en Health, siempre en sombra. La de ahora se guarda y puedes volver a ella."))
+                    .font(Tipo.sans(16)).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    if abierta, fallo == nil { Pildora("Usar esta") { if m.usa() { vuelve() } } }
+                    BotonClaro(fallo == nil ? "Descartar" : "Volver") { m.descarta() }
+                }
+            }
+            .padding(.horizontal, 24).padding(.bottom, 24).frame(maxWidth: 560, alignment: .leading)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        }
+        .onAppear { abierta = false; fallo = nil }
     }
 
     @ViewBuilder private var preparar: some View {
@@ -368,7 +637,7 @@ struct EscaneoVista: View {
         hoja {
             Text("Casi").font(Tipo.serif(48))
             Text(t).font(Tipo.sans(17))
-            Pildora("Probar otra vez") { m.paso = .preparar }.padding(.top, 8)
+            Pildora("Probar otra vez") { m.paso = m.otraVez }.padding(.top, 8)
         }
     }
 }
@@ -397,47 +666,63 @@ private struct EscaneoVigia: ViewModifier {
     }
 }
 
-/// El modelo guardado, para girarlo y acercarlo con los dedos.
+/// El modelo guardado, para girarlo y acercarlo con los dedos. Aquí sí va con su piel, y con la imagen de cine
+/// (ImagenCineReglas, lugar `.body`): escenario claro, luz de ventana con su plantilla, sombra y HDR. La escena no sale de
+/// esta vista: el montaje solo le suma luces, piso y pared.
 private struct Modelo3D: UIViewRepresentable {
     let archivo: URL
+    final class Caja { var cine: ImagenCineMontaje? }
+    func makeCoordinator() -> Caja { Caja() }
     func makeUIView(context: Context) -> SCNView {
         let v = SCNView()
-        v.scene = try? SCNScene(url: archivo)
+        let e = try? SCNScene(url: archivo)
+        v.scene = e
         v.backgroundColor = .clear
         v.allowsCameraControl = true
-        v.autoenablesDefaultLighting = true
         v.antialiasingMode = .multisampling4X
+        if let e {
+            let cine = ImagenCineMontaje(e, lugar: .body, quieto: UIAccessibility.isReduceMotionEnabled)
+            cine.viste(v)
+            context.coordinator.cine = cine
+            v.preferredFramesPerSecond = 30
+        } else {
+            v.autoenablesDefaultLighting = true
+        }
         return v
     }
-    func updateUIView(_ v: SCNView, context: Context) {}
+    func updateUIView(_ v: SCNView, context: Context) { context.coordinator.cine?.pon(quieto: UIAccessibility.isReduceMotionEnabled) }
+    static func dismantleUIView(_ v: SCNView, coordinator: Caja) {
+        coordinator.cine?.suelta()
+        coordinator.cine = nil
+        v.scene = nil
+    }
 }
 
+/// Decisión 247 del Hub (docs/decisiones/247-silueta-de-health.md): en Health el cuerpo se ve solo como silueta, en un solo lugar.
 /// Tu avatar, la portada de Health (Juan, 28-dic-2026: «la persona debería poder verse a ellos mismos», «Siempre como
 /// neblina»; 29-dic-2026: «la página principal de Health… va a ser el 3D»): el cubo llena lo que le den (en la portada, la
-/// pantalla entera). Si ya hay un escaneo guardado, se ve su silueta dentro del cubo (el cuerpo en sombra, sin piel ni
-/// textura, sobre fondo claro), saliendo de la neblina y respirando con el ritmo de Alma; si no, el mismo cubo con su neblina
-/// invita a escanearse. Vive en este archivo a propósito: es el único que puede leer el modelo, y de aquí no sale a ningún
-/// lado. Las cuentas: AvatarReglas (prueba: Pruebas/Escaneo).
+/// pantalla entera). Siempre hay un cuerpo, en silueta (en sombra, sin piel ni textura, sobre fondo claro), saliendo de la
+/// neblina y respirando con el ritmo de Alma: la figura que la persona trajo o mejoró; si no, su escaneo de cuerpo; si no, el
+/// avatar estándar de hombre o de mujer que eligió la primera vez, con un toque: la portada abre siempre con un cuerpo. Una cara
+/// sola o un escaneo incompleto no ocupan su lugar. Vive en este archivo a propósito: es el único que puede leer el modelo, y de
+/// aquí no sale a ningún lado. Las cuentas: AvatarReglas y FiguraReglas.
 struct EscaneoAvatar: View {
-    @State private var parte = EscaneoAvatar.guardada
-    @State private var entrada: EscaneoEntrada?
+    @State private var estandar = EscaneoGuardado.estandar
+    @State private var fuentes = EscaneoGuardado.fuentes(EscaneoGuardado.estandar)
+    @State private var vuelta = 0
+    @State private var seVe: FiguraOrigen?
+    @State private var mejorar = false
+    /// El modelo está suelto mientras «Mejorar mi 3D» está abierta y hasta saber qué quedó guardado.
+    @State private var suelto = false
     @State private var tapada = UIScreen.main.isCaptured
     @State private var aLaVista = false
-    @State private var listo = false
     @State private var roto = false
-    @State private var borrar = false
-    @State private var aviso: String?
     @Environment(\.accessibilityReduceMotion) private var quieto
-    /// Lo que la portada ocupa en cada orilla con lo suyo (la firma, los datos, «Ver más datos»): los botones del cubo y la
-    /// invitación se quedan dentro de lo que sobra. La silueta y la neblina sí llenan todo.
+    /// Lo que la portada ocupa en cada orilla con lo suyo (la firma, los datos, «Ver más datos»): el botón del cubo
+    /// se queda dentro de lo que sobra. La silueta y la neblina sí llenan todo.
     private var orillas = EdgeInsets()
     /// La portada quedó tapada por otra pantalla (Más datos): el modelo deja de dibujarse y de respirar hasta que vuelva.
     private var detenido = false
-
-    /// Solo mira si el archivo está: no lo abre.
-    nonisolated private static var guardada: EscaneoParte? {
-        AvatarReglas.parte(hayCuerpo: EscaneoGuardado.modelo(.cuerpo) != nil, hayCara: EscaneoGuardado.modelo(.cara) != nil)
-    }
 
     /// El mismo cubo, dejando libres esas orillas para lo que la portada pone encima.
     func aire(_ e: EdgeInsets) -> EscaneoAvatar { var c = self; c.orillas = e; return c }
@@ -445,93 +730,63 @@ struct EscaneoAvatar: View {
     func pausa(_ si: Bool) -> EscaneoAvatar { var c = self; c.detenido = c.detenido || si; return c }
 
     var body: some View {
-        // Un contenedor fijo: la pantalla del escaneo y la pregunta de borrar no se caen cuando la silueta aparece o se va.
         cubo
             .onAppear { busca() }
             .modifier(EscaneoVigia(tapada: $tapada))
-            .fullScreenCover(item: $entrada, onDismiss: { busca() }) { e in EscaneoVista(entrada: e) }
-            .confirmationDialog(parte.map(EscaneoReglas.preguntaBorrar) ?? "¿Borrar este escaneo?", isPresented: $borrar, titleVisibility: .visible) {
-                Button("Borrar", role: .destructive) { borra() }
-                Button("Cancelar", role: .cancel) {}
-            } message: {
-                Text("Se borra de este teléfono y no se puede recuperar.")
-            }
+            .fullScreenCover(isPresented: $mejorar, onDismiss: { busca(); suelto = false }) { EscaneoVista() }
     }
 
-    /// Lo que hay guardado ahora: al entrar y al volver de la pantalla del escaneo.
-    private func busca() { parte = EscaneoAvatar.guardada; roto = false; aviso = nil }
-
-    /// Borra siempre lo guardado, y solo lo guardado: un escaneo que otra ventana tenga a medias se queda quieto. Lo que
-    /// haya quedado a medias sin nadie escaneando lo recoge la limpieza de siempre.
-    private func borra() {
-        guard let p = parte else { return }
-        let bien = EscaneoGuardado.borra(p, soloGuardado: true)
-        EscaneoModelo.limpiaRestos()
-        busca()
-        if !bien { aviso = EscaneoReglas.noSeBorro }
+    /// Lo que hay guardado ahora: al entrar y al volver de «Mejorar mi 3D». Si cambió la figura, el cubo se arma otra vez.
+    private func busca() {
+        estandar = EscaneoGuardado.estandar ?? estandar
+        fuentes = EscaneoGuardado.fuentes(estandar)
+        if roto { roto = false; seVe = nil; vuelta += 1 }
     }
-
-    /// Sin escaneo: el mismo cubo con su neblina, y la invitación a hacerlo.
-    private var invita: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Tu cuerpo en 3D").font(Tipo.serif(40)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            Text("Escanéate con tu iPhone y aquí verás tu silueta. Se queda solo en este teléfono.").font(Tipo.sans(15)).fixedSize(horizontal: false, vertical: true)
-            Pildora("Hazte tu escaneo") { Portal.shared.pasar(tono: .claro) { entrada = .inicio } }
-                .padding(.top, 4).accessibilityHint("Abre el escaneo de tu cara o tu cuerpo")
-        }
-        .frame(maxWidth: 420, alignment: .leading)
-        .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    }
+    /// La persona eligió: se guarda en este aparato y se ve ahí mismo, aunque no se haya podido guardar.
+    private func escoge(_ e: FiguraEstandar) { estandar = e; EscaneoGuardado.guarda(e); busca() }
+    private var eligiendo: Bool { FiguraReglas.elige(candidatas: fuentes.map(\.origen), ningunaAbre: roto) }
 
     private var cubo: some View {
         GeometryReader { g in
             ZStack(alignment: .bottom) {
                 LinearGradient(colors: [Color.white, Tinta.papel], startPoint: .top, endPoint: .bottom)
-                if let p = parte {
-                    if roto {
-                        Text("No se pudo abrir tu escaneo. Sal de Health y vuelve a entrar; si sigue igual, repítelo.").font(Tipo.sans(15)).multilineTextAlignment(.center)
-                            .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else if entrada == nil, let u = EscaneoGuardado.modelo(p) {
-                        if !listo { Text("Abriendo tu avatar…").font(Tipo.sans(14)).foregroundStyle(Tinta.suave).frame(maxWidth: .infinity, maxHeight: .infinity) }
-                        // Mientras la pantalla del escaneo está abierta el modelo se suelta: armar uno nuevo necesita toda la memoria.
-                        Avatar3D(archivo: u, parte: p, forma: AvatarReglas.forma(ancho: Double(g.size.width), alto: Double(g.size.height)), quieto: quieto,
-                                 activo: AvatarReglas.corre(tapada: tapada, aLaVista: aLaVista && !detenido)) { bien in
-                            listo = bien; roto = !bien
-                        }
-                        .id(p)
-                        .onDisappear { listo = false }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Tu silueta en 3D. Arrástrala de lado para girarla; con dos dedos se acerca y se aleja")
-                        .accessibilityAddTraits(.isImage)
+                if eligiendo {
+                    Color.clear   // los dos avatares van arriba de la neblina, con sus botones
+                } else if roto || fuentes.isEmpty {
+                    Text("No se pudo abrir el 3D. Sal de Health y vuelve a entrar.").font(Tipo.sans(15)).multilineTextAlignment(.center)
+                        .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if !suelto {
+                    if seVe == nil { Text("Abriendo tu 3D…").font(Tipo.sans(14)).foregroundStyle(Tinta.suave).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                    // Mientras «Mejorar mi 3D» está abierta el modelo se suelta: armar uno nuevo necesita toda la memoria.
+                    Avatar3D(fuentes: fuentes, entero: false, forma: AvatarReglas.forma(ancho: Double(g.size.width), alto: Double(g.size.height)), quieto: quieto,
+                             activo: AvatarReglas.corre(tapada: tapada, aLaVista: aLaVista && !detenido)) { r in
+                        if case .success(let o) = r { seVe = o } else { roto = true }
                     }
+                    .id(vuelta)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel((seVe == .estandar ? "Avatar estándar en 3D: \(estandar?.nombre ?? "")." : "Tu silueta en 3D.") + " Arrástrala de lado para girarla; con dos dedos se acerca y se aleja")
+                    .accessibilityAddTraits(.isImage)
                 }
                 // Neblina clara: la silueta se va aclarando y se pierde hacia abajo, no se para sobre un piso.
-                LinearGradient(stops: AvatarReglas.neblinaParadas.map { Gradient.Stop(color: Tinta.papel.opacity($0.alfa), location: CGFloat($0.en)) },
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: g.size.height * CGFloat(AvatarReglas.neblina)).allowsHitTesting(false).accessibilityHidden(true)
-                // La tapa cubre el cuerpo si Alma no está al frente o la pantalla se graba; los botones quedan encima.
+                neblina(g.size.height)
+                // La tapa cubre el cuerpo si Alma no está al frente o la pantalla se graba; el botón queda encima.
                 if tapada {
-                    if parte != nil {
-                        Text("Tu avatar se oculta si sales de Alma o se graba la pantalla.").font(Tipo.sans(14)).multilineTextAlignment(.center)
-                            .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity).background(Tinta.papel)
-                    }
+                    Text("Tu 3D se oculta si sales de Alma o se graba la pantalla.").font(Tipo.sans(14)).multilineTextAlignment(.center)
+                        .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity).background(Tinta.papel)
                 }
-                Group {
-                    if let p = parte {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if let aviso { Text(aviso).font(Tipo.sans(13)).fixedSize(horizontal: false, vertical: true) }
-                            HStack(spacing: 8) {
-                                chico("Repetir escaneo") { Portal.shared.pasar(tono: .claro) { entrada = .repetir(p) } }
-                                chico("Borrar", rojo: true) { borrar = true }
-                                Spacer(minLength: 0)
-                            }
-                        }.padding(12)
-                    } else {
-                        invita
+                VStack(alignment: .leading, spacing: 8) {
+                    if eligiendo, !suelto, !tapada { elegir(g.size) }
+                    if seVe != nil || eligiendo, let aviso = FiguraReglas.aviso(hayFigura: fuentes.contains { $0.origen == .figura }, seVe: seVe) {
+                        Text(aviso).font(Tipo.sans(13)).fixedSize(horizontal: false, vertical: true)
                     }
-                }
+                    HStack(spacing: 8) {
+                        chico("Mejorar mi 3D") { Portal.shared.pasar(tono: .claro) { suelto = true; seVe = nil; mejorar = true } }
+                            .accessibilityHint("Escanéate o trae un 3D de otra app")
+                        Spacer(minLength: 0)
+                    }
+                }.padding(12)
                 .padding(orillas)
-                // El cubo no baja: con letra muy grande, sus botones y su invitación no crecen hasta cortarse.
+                // El cubo no baja: con letra muy grande, su botón no crece hasta cortarse.
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
             .frame(width: g.size.width, height: g.size.height)
@@ -546,31 +801,77 @@ struct EscaneoAvatar: View {
         })
     }
 
+    private func neblina(_ alto: CGFloat) -> some View {
+        LinearGradient(stops: AvatarReglas.neblinaParadas.map { Gradient.Stop(color: Tinta.papel.opacity($0.alfa), location: CGFloat($0.en)) },
+                       startPoint: .top, endPoint: .bottom)
+            .frame(height: alto * CGFloat(AvatarReglas.neblina)).allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    /// La primera vez: los dos avatares estándar, lado a lado y en silueta. Se toca uno (la figura o su nombre) y ya es la portada.
+    private func elegir(_ t: CGSize) -> some View {
+        VStack(spacing: 10) {
+            Text("Elige tu avatar").font(Tipo.serif(t.height > 500 ? 40 : 26)).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
+            HStack(spacing: 8) {
+                ForEach(FiguraEstandar.allCases) { e in
+                    VStack(spacing: 8) {
+                        GeometryReader { g in
+                            ZStack(alignment: .bottom) {
+                                if let f = EscaneoGuardado.fuente(e) {
+                                    Avatar3D(fuentes: [f], entero: true, forma: AvatarReglas.forma(ancho: Double(g.size.width), alto: Double(g.size.height)), quieto: quieto,
+                                             activo: AvatarReglas.corre(tapada: tapada, aLaVista: aLaVista && !detenido)) { _ in }
+                                        .allowsHitTesting(false)
+                                }
+                                neblina(g.size.height)
+                            }.frame(width: g.size.width, height: g.size.height)
+                        }
+                        Text(e.nombre).font(Tipo.sans(15, .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                            .padding(.horizontal, 26).frame(height: 48).background(Capsule().fill(Color.white))
+                    }
+                    .contentShape(Rectangle())
+                    .boton { escoge(e) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Avatar de \(e.nombre.lowercased())")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { escoge(e) }
+                }
+            }
+            .frame(maxWidth: 620)
+            if t.height > 500 {
+                Text("Se queda en este aparato. Lo cambias cuando quieras en «Mejorar mi 3D».").font(Tipo.sans(13)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
     /// Botón chico del cubo: blanco sobre la neblina, con 44 pt de alto para el dedo.
-    private func chico(_ t: String, rojo: Bool = false, _ accion: @escaping () -> Void) -> some View {
+    private func chico(_ t: String, _ accion: @escaping () -> Void) -> some View {
         Text(t.uppercased()).tracking(1.5).font(Tipo.sans(11, .semibold)).lineLimit(1).minimumScaleFactor(0.7)
             .padding(.horizontal, 16).frame(height: 44)
-            .background(Capsule().fill(Color.white)).foregroundStyle(rojo ? Color(hex: 0xB5624E) : Tinta.tinta)
+            .background(Capsule().fill(Color.white)).foregroundStyle(Tinta.tinta)
             .boton(accion)
     }
 }
 
 /// El modelo del avatar en su cubo: a altura 1 y en silueta, gira solo de lado con un dedo (con inercia), se acerca con dos
-/// dedos y respira. La cámara se acomoda a la forma del cubo (de pie, acostado, iPad) para que la silueta no se corte. Se lee desde su lugar (cifrado, fuera de iCloud), fuera del hilo principal, y se suelta al salir de la
-/// pantalla. La silueta se pone solo en memoria: el archivo guardado no se toca y su textura ni se dibuja.
+/// dedos y respira. La cámara se acomoda a la forma del cubo (de pie, acostado, iPad) para que la silueta no se
+/// corte. Se lee desde su lugar (cifrado, fuera de iCloud), fuera del hilo principal, y se suelta al salir de la pantalla. La silueta se pone solo en memoria: el archivo guardado no se toca y su textura ni se dibuja.
 private struct Avatar3D: UIViewRepresentable {
-    let archivo: URL, parte: EscaneoParte, forma: Double, quieto: Bool, activo: Bool
-    /// Avisa cuando el modelo ya se ve (true) o no se pudo abrir (false).
-    let llego: (Bool) -> Void
+    /// En orden: se ve la primera que abra y sea un cuerpo entero.
+    let fuentes: [FiguraFuente]
+    /// Abre viéndose entero (para revisar uno nuevo) o acercado, hasta el pecho (la portada).
+    let entero: Bool
+    let forma: Double, quieto: Bool, activo: Bool
+    /// Avisa cuál se ve ya, o por qué no se pudo abrir ninguna.
+    let llego: (Result<FiguraOrigen, FiguraFallo>) -> Void
 
-    func makeCoordinator() -> Motor { Motor(parte, forma: forma) }
+    func makeCoordinator() -> Motor { Motor(fuentes.first?.parte ?? .cuerpo, entero: entero, forma: forma) }
     func makeUIView(context: Context) -> SCNView {
         let v = SCNView()
         v.backgroundColor = .clear
         v.autoenablesDefaultLighting = false   // la escena trae sus luces: una pareja y dos de contra
         v.antialiasingMode = .multisampling4X
         v.preferredFramesPerSecond = Motor.calmado
-        context.coordinator.monta(v, archivo: archivo, quieto: quieto, activo: activo, llego: llego)
+        context.coordinator.monta(v, fuentes: fuentes, quieto: quieto, activo: activo, llego: llego)
         return v
     }
     func updateUIView(_ v: SCNView, context: Context) { context.coordinator.ajusta(forma: forma, quieto: quieto, activo: activo) }
@@ -578,29 +879,32 @@ private struct Avatar3D: UIViewRepresentable {
 
     /// Lo armado fuera del hilo principal: la escena con el modelo ya centrado, a altura 1 y en silueta, los nodos que se
     /// mueven y el giro con que abre.
-    struct Armado { let escena: SCNScene, giro: SCNNode, aire: SCNNode, ojo: SCNNode, angulo: Double }
+    struct Armado { let escena: SCNScene, giro: SCNNode, aire: SCNNode, ojo: SCNNode, angulo: Double, origen: FiguraOrigen }
 
     @MainActor final class Motor: NSObject, UIGestureRecognizerDelegate {
         /// Cuadros por segundo: mientras solo respira, 30; con el dedo encima o en la inercia, 60.
         static let calmado = 30, conDedo = 60
-        private let parte: EscaneoParte
+        private let parte: EscaneoParte, entero: Bool
         private weak var vista: SCNView?
         private var giro: SCNNode?, aire: SCNNode?, ojo: SCNNode?
+        /// La imagen de cine de esta escena (ImagenCineReglas). En Health no toca el cuerpo: Decisión 247 del Hub.
+        private var cine: ImagenCineMontaje?
         private var angulo = 0.0, alArrastrar = 0.0, alPellizcar = 0.0, distancia: Double
         private var suelto: (angulo: Double, velocidad: Double, cuando: Double)?
         private var quieto = false, activo = true, vivo = true, ultimoToque = 0.0
         /// La forma del cubo (ancho entre alto) y si la persona ya lo acercó o lo alejó con los dedos.
         private var forma: Double, movida = false
-        private var llego: ((Bool) -> Void)?
+        private var llego: ((Result<FiguraOrigen, FiguraFallo>) -> Void)?
 
-        init(_ p: EscaneoParte, forma f: Double) {
+        init(_ p: EscaneoParte, entero e: Bool, forma f: Double) {
             parte = p
+            entero = e
             forma = f
-            distancia = AvatarReglas.distanciaInicial(p, forma: f)
+            distancia = e ? AvatarReglas.lejos(p, forma: f) : AvatarReglas.distanciaInicial(p, forma: f)
             super.init()
         }
 
-        func monta(_ v: SCNView, archivo: URL, quieto q: Bool, activo a: Bool, llego: @escaping (Bool) -> Void) {
+        func monta(_ v: SCNView, fuentes: [FiguraFuente], quieto q: Bool, activo a: Bool, llego: @escaping (Result<FiguraOrigen, FiguraFallo>) -> Void) {
             vista = v; quieto = q; activo = a; self.llego = llego
             let pan = UIPanGestureRecognizer(target: self, action: #selector(arrastra(_:)))
             pan.maximumNumberOfTouches = 1
@@ -608,28 +912,65 @@ private struct Avatar3D: UIViewRepresentable {
             v.addGestureRecognizer(pan)
             v.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pellizca(_:))))
             Task.detached(priority: .userInitiated) { [weak self] in
-                let armado = Motor.arma(archivo)
+                let armado = Motor.arma(fuentes)
                 await self?.llega(armado)
             }
         }
 
+        /// La primera que abra. Si ninguna, por qué falló la última.
+        nonisolated private static func arma(_ fuentes: [FiguraFuente]) -> Result<Armado, FiguraFallo> {
+            var fallo = FiguraFallo.roto
+            for f in fuentes {
+                do { return .success(try autoreleasepool { try arma(f) }) } catch { fallo = error as? FiguraFallo ?? .roto }
+            }
+            return .failure(fallo)
+        }
+        /// Un USDZ lo abre Apple; un OBJ, FiguraReglas (solo su forma: ni materiales ni otros archivos).
+        nonisolated private static func escena(_ u: URL) throws -> SCNScene {
+            if u.pathExtension == FiguraTipo.usdz.rawValue {
+                guard let e = try? SCNScene(url: u, options: nil) else { throw FiguraFallo.roto }
+                return e
+            }
+            let h = try FileHandle(forReadingFrom: u)
+            defer { try? h.close() }
+            let d = try h.read(upToCount: FiguraReglas.tope(.obj)) ?? Data(), e = SCNScene()
+            e.rootNode.addChildNode(FiguraEscena.nodo(try d.withUnsafeBytes { try FiguraReglas.malla($0) }))
+            return e
+        }
+
         /// Lee el modelo desde su carpeta, sin copiarlo a ningún lado, y lo acomoda: en silueta, centrado, con los pies en 0,
-        /// altura 1 y de perfil.
-        nonisolated private static func arma(_ u: URL) -> Armado? {
-            guard let e = try? SCNScene(url: u, options: nil) else { return nil }
-            let caja = e.rootNode.boundingBox
+        /// altura 1 y de perfil. Un cuerpo tiene que estar entero y de pie; si viene con Z hacia arriba, se para.
+        nonisolated private static func arma(_ f: FiguraFuente) throws -> Armado {
+            let e = try escena(f.url)
+            guard FiguraEscena.triangulos(e.rootNode) <= FiguraReglas.triangulosMaximos else { throw FiguraFallo.muyPesado }
+            var caja = e.rootNode.boundingBox, gira = false
+            if f.parte == .cuerpo {
+                let postura = FiguraReglas.postura(ancho: Float(caja.max.x - caja.min.x), alto: Float(caja.max.y - caja.min.y), fondo: Float(caja.max.z - caja.min.z))
+                guard postura != .acostada else { throw FiguraFallo.acostada }
+                gira = postura == .zArriba
+                let puntos = FiguraEscena.puntos(e.rootNode).map { gira ? SIMD3<Float>($0.x, $0.z, -$0.y) : $0 }
+                guard puntos.isEmpty || FiguraReglas.cuerpoEntero(puntos, enMetros: f.enMetros) else { throw FiguraFallo.incompleto }
+            }
+            if gira { caja = (min: SCNVector3(caja.min.x, caja.min.z, -caja.max.y), max: SCNVector3(caja.max.x, caja.max.z, -caja.min.y)) }
             let alto = Double(caja.max.y - caja.min.y)
-            guard alto.isFinite, alto > 0.001 else { return nil }
+            guard alto.isFinite, alto > 0.001 else { throw FiguraFallo.roto }
+            e.background.contents = nil; e.lightingEnvironment.contents = nil
             // En Health solo la silueta: el cuerpo en sombra, sin piel ni textura. Se cambia en memoria, nunca en el archivo.
+            // Decisión 247 del Hub (docs/decisiones/247-silueta-de-health.md).
             let sombra = SCNMaterial()
             sombra.lightingModel = .lambert
             sombra.diffuse.contents = UIColor(white: CGFloat(AvatarReglas.silueta), alpha: 1)
             e.rootNode.enumerateHierarchy { n, _ in
                 if let g = n.geometry { g.materials = [sombra] }
+                // De lo que traiga el archivo solo queda la forma: ni luces, cámaras, sonidos, movimiento ni partículas.
+                n.light = nil; n.camera = nil; n.physicsBody = nil
+                n.removeAllAnimations(); n.removeAllActions(); n.removeAllAudioPlayers(); n.removeAllParticleSystems()
             }
             let angulo = AvatarReglas.giroInicial(ancho: Double(caja.max.x - caja.min.x), fondo: Double(caja.max.z - caja.min.z))
-            let k = Float(1 / alto), cuerpo = SCNNode(), aire = SCNNode(), giro = SCNNode(), ojo = SCNNode()
-            for n in e.rootNode.childNodes { cuerpo.addChildNode(n) }
+            let k = Float(1 / alto), cuerpo = SCNNode(), parado = SCNNode(), aire = SCNNode(), giro = SCNNode(), ojo = SCNNode()
+            for n in e.rootNode.childNodes { parado.addChildNode(n) }
+            if gira { parado.eulerAngles.x = -Float.pi / 2 }
+            cuerpo.addChildNode(parado)
             let x: Float = -(caja.min.x + caja.max.x) / 2 * k, y: Float = -caja.min.y * k, z: Float = -(caja.min.z + caja.max.z) / 2 * k
             cuerpo.scale = SCNVector3(k, k, k)
             cuerpo.position = SCNVector3(x, y, z)
@@ -661,29 +1002,36 @@ private struct Avatar3D: UIViewRepresentable {
             c.zFar = 30
             ojo.camera = c
             e.rootNode.addChildNode(ojo)
-            return Armado(escena: e, giro: giro, aire: aire, ojo: ojo, angulo: angulo)
+            return Armado(escena: e, giro: giro, aire: aire, ojo: ojo, angulo: angulo, origen: f.origen)
         }
 
-        private func llega(_ a: Armado?) {
+        private func llega(_ r: Result<Armado, FiguraFallo>) {
             guard vivo, let v = vista else { return }
-            guard let a else { llego?(false); return }
+            guard case .success(let a) = r else {
+                if case .failure(let f) = r { llego?(.failure(f)) }
+                return
+            }
             giro = a.giro; aire = a.aire; ojo = a.ojo; angulo = a.angulo
+            // La portada (acercada, a pantalla completa) lleva su escenario; los cubos chicos van sobre la página.
+            let montaje = ImagenCineMontaje(a.escena, lugar: entero ? .healthChico : .health, ojo: a.ojo, medida: ImagenCineMedida(), quieto: quieto)
+            montaje.viste(v)
+            cine = montaje
             encuadra()
             v.scene = a.escena
             v.pointOfView = a.ojo
             respira()
             corre()
-            llego?(true)
+            llego?(.success(a.origen))
         }
 
         func ajusta(forma f: Double, quieto q: Bool, activo a: Bool) {
             activo = a
             if f != forma {
                 forma = f
-                distancia = AvatarReglas.distancia(parte, desde: distancia, movida: movida, forma: f)
+                distancia = entero && !movida ? AvatarReglas.lejos(parte, forma: f) : AvatarReglas.distancia(parte, desde: distancia, movida: movida, forma: f)
                 encuadra()
             }
-            if q != quieto { quieto = q; respira() }
+            if q != quieto { quieto = q; respira(); cine?.pon(quieto: q) }
             corre()
         }
 
@@ -692,6 +1040,8 @@ private struct Avatar3D: UIViewRepresentable {
             vivo = false
             giro?.removeAllActions()
             aire?.removeAllActions()
+            cine?.suelta()
+            cine = nil
             if let v = vista {
                 v.gestureRecognizers?.forEach { v.removeGestureRecognizer($0) }
                 v.isPlaying = false
@@ -711,6 +1061,7 @@ private struct Avatar3D: UIViewRepresentable {
         private func encuadra() {
             let y = Float(AvatarReglas.altura(parte, distancia: distancia, forma: forma)), z = Float(distancia)
             ojo?.position = SCNVector3(Float(0), y, z)
+            cine?.neblina(camara: distancia)
         }
 
         private func respira() {
@@ -840,7 +1191,8 @@ extension EscaneoModelo {
     /// Prepara el modo solo: el permiso, el espacio y la carpeta nueva. Devuelve dónde van las fotos; nil = no se pudo, y
     /// el paso ya dice por qué.
     func soloEmpieza() async -> URL? {
-        guard !Self.despierta else { paso = .falla("Ya hay un escaneo abierto en otra ventana."); return nil }
+        otraVez = .preparar
+        guard !Self.despierta, !Self.porRevisar else { paso = .falla("Ya hay un escaneo abierto en otra ventana."); return nil }
         despierto(true)
         var permiso = AVCaptureDevice.authorizationStatus(for: .video)
         if permiso == .notDetermined { permiso = await AVCaptureDevice.requestAccess(for: .video) ? .authorized : .denied }

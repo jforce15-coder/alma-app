@@ -92,6 +92,8 @@ struct XboxVista: View {
     @Published var version = ""
     @Published var aviso: String?
     @Published var cargando = true
+    /// Un nombre por control (XboxReglas.nombrarControles), en los mismos @match que el script.
+    private var controles = ""
     /// Cuándo se regresó a Xbox al sitio de siempre (XboxReglas.paso).
     private var vueltas: [Date] = []
 
@@ -121,6 +123,7 @@ struct XboxVista: View {
 
     private func usar(_ texto: String) {
         guard let c = XboxReglas.cabecera(texto) else { return }
+        controles = XboxReglas.envolver(XboxReglas.nombrarControles, matches: c.matches)
         script = XboxReglas.envolver(texto, matches: c.matches)
         version = c.version
     }
@@ -133,7 +136,7 @@ struct XboxVista: View {
             navegacion: { [weak self] url, principal in self?.navegar(url, principal) ?? .sigue },
             abreVentanasFuera: true,
             concedeMedios: { _, _, _, _ in false },
-            scripts: js.isEmpty ? [] : [js],
+            scripts: js.isEmpty ? [] : [controles, js],   // los nombres primero: Better xCloud los lee al empezar
             pantallaCompleta: true)
     }
 
