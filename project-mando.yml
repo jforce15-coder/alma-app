@@ -1,10 +1,11 @@
 # Alma con «Alma usa tu iPhone» (módulo Alma Control, AlmaControl/): el project.yml de siempre más la pieza y su permiso de red.
-# Va aparte para que TestFlight y las demás compilaciones de Alma no cambien en nada: ellas usan project.yml solo.
+# Va aparte para que la Alma de siempre no cambie en nada: main sube a TestFlight con project.yml solo.
+# Aquí la app ENTERA pide iOS 27: Apple no recibe una app de iOS 17 con un marco de iOS 27 (ITMS-90208).
 # Lo genera AlmaControl/Herramientas/compilar.sh, que antes baja las piezas de afuera a AlmaControl/.piezas.
-#   · AlmaMando: lo que mira y toca. Pide iOS 27 y Alma sigue en iOS 17, así que va dentro de la app SIN enlazar (link: false):
+#   · AlmaMando: lo que mira y toca. Pide iOS 27 y la Alma de siempre iOS 17, así que va dentro de la app SIN enlazar (link: false):
 #     Alma lo carga al abrir la función (Alma/MandoEnAlma.swift).
 #   · MandoTunel: el camino que da la vuelta dentro del mismo teléfono. Pide el permiso Network Extensions en la cuenta de Apple
-#     para com.spacioam.alma y com.spacioam.alma.tunel. Sin él se puede usar la app LocalDevVPN de la App Store.
+#     para com.spacioam.alma y com.spacioam.alma.tunel (version-especial.yml, paso «activar»). No usa App Groups.
 include:
   - project.yml
 packages:
@@ -16,6 +17,7 @@ packages:
     path: AlmaControl/.piezas/skydive-ios/.build/devicehub/Packages/DeviceHubKit
 targets:
   Alma:
+    deploymentTarget: "27.0"
     settings:
       base:
         # Lo mismo de project.yml más ALMA_PERMISOS_SIM: en el simulador los permisos van en el programa (compilar.sh --simulador
@@ -101,6 +103,7 @@ targets:
       - path: AlmaControl/MandoReglas.swift
       - path: AlmaControl/MandoCerebro.swift
       - path: AlmaControl/MandoOjos.swift
+      - path: AlmaControl/MandoDiagnostico.swift
       - path: AlmaControl/MandoVentanilla.swift
       - path: AlmaControl/Modulo
       - path: AlmaControl/AVISOS-DE-TERCEROS.md

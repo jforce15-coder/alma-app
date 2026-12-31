@@ -1,6 +1,11 @@
 # La versión especial de Alma, con «Alma usa tu iPhone» dentro (AlmaControl/), para el iPhone de Juan (su sí: 26-dic-2026).
 #   · Solo a mano: gh api -X POST repos/…/actions/workflows/version-especial.yml/dispatches -f ref=<rama> -f 'inputs[paso]=revisar'
-#   · NO sube nada a TestFlight, no invita a nadie y no borra ni revoca nada de la cuenta de Apple.
+#   · revisar: solo mira la cuenta (permisos, perfiles y a quién le llega TestFlight, en números).
+#   · validar: la firma para TestFlight y le pregunta a Apple si la recibiría. No publica nada.
+#   · activar: prende Network Extensions en Alma y crea el identificador de su camino. Cambia la cuenta: solo con el sí de Juan.
+#   · testflight: la sube, solo si ya está activado y solo si le llega únicamente al titular de la cuenta. No sube la de main.
+#   · entregar: la firma de desarrollo para el iPhone registrado y la deja en el enlace privado.
+#   · No invita a nadie, no toca grupos y no borra ni revoca nada de la cuenta de Apple.
 #   · El registro de Actions es público: ni identificadores, ni enlaces, ni la app firmada salen aquí (ni en artefactos).
 #   · Lo ajeno se compila en una máquina SIN llaves; la que firma no compila nada.
 name: Versión especial
@@ -9,9 +14,9 @@ on:
   workflow_dispatch:
     inputs:
       paso:
-        description: «revisar» solo mira la cuenta · «entregar» registra el iPhone, firma y la deja en el enlace privado
+        description: «revisar» solo mira · «validar» le pregunta a Apple sin publicar · «activar» cambia la cuenta (con el sí de Juan) · «testflight» la sube solo para él · «entregar» por el enlace privado
         type: choice
-        options: [revisar, entregar]
+        options: [revisar, validar, activar, testflight, entregar]
         default: revisar
   # Solo para que GitHub conozca este archivo antes de unirlo: en un PR no corre ningún trabajo.
   pull_request:
@@ -33,6 +38,7 @@ jobs:
       actions: read
     outputs:
       numero: ${{ steps.mira.outputs.numero }}
+      camino: ${{ steps.mira.outputs.camino }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,20 +53,39 @@ jobs:
       - id: mira
         env:
           SUBIDA: ${{ steps.main.outputs.subida }}
+          PASO: ${{ inputs.paso }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           python3 -I .github/version-especial.py revisar
-          python3 -I .github/version-especial.py permisos
-          python3 -I .github/version-especial.py quien
+          if [ "$PASO" = testflight ] || [ "$PASO" = entregar ]; then python3 -I .github/version-especial.py permisos --exige; fi
+          python3 -I .github/version-especial.py quien $([ "$PASO" != testflight ] || echo --exige)
+          if python3 -I .github/version-especial.py permisos | tee /dev/stderr | grep -q 'Network Extensions apagado'; then C=no; else C=si; fi
+          echo "camino=$C" >> "$GITHUB_OUTPUT"
           N="$(python3 -I .github/version-especial.py numero "$SUBIDA")"
           echo "Número de la versión especial: $N"
           echo "numero=$N" >> "$GITHUB_OUTPUT"
 
+  # El sí de Juan es para esto y nada más: Network Extensions en Alma y en el identificador nuevo de su camino.
+  activar:
+    needs: revisar
+    if: inputs.paso == 'activar'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: python3 -I .github/version-especial.py activar
+
   compilar:
     needs: revisar
-    if: inputs.paso == 'entregar'
+    if: contains(fromJSON('["validar", "testflight", "entregar"]'), inputs.paso)
     runs-on: xcode-27
     timeout-minutes: 90
     steps:
@@ -82,7 +107,9 @@ jobs:
         env:
           NUMERO: ${{ needs.revisar.outputs.numero }}
         run: |
-          bash AlmaControl/Herramientas/compilar.sh --archivo "$NUMERO" > compilar.log 2>&1 || { grep -E 'error:' compilar.log | sort -u | head -40; tail -20 compilar.log; exit 1; }
+          # Por TestFlight es la misma 1.0 de main con su «.1»; por el enlace, los dos números iguales (version-especial.py, entregar).
+          bash AlmaControl/Herramientas/compilar.sh --archivo "$NUMERO" ${{ inputs.paso != 'entregar' && '1.0' || '' }} > compilar.log 2>&1 || { grep -E 'error:' compilar.log | sort -u | head -40; tail -20 compilar.log; exit 1; }
+          sed -n '/^OK    /,$p' compilar.log | grep -vE '^/|^\*\*' | cut -c1-400 | tail -40
           rm -rf build/Alma.xcarchive/dSYMs
           COPYFILE_DISABLE=1 tar czf alma-sin-firmar.tgz -C build Alma.xcarchive
       # Sin firmar y sin llaves: no se puede instalar. La firmada nunca va en un artefacto.
@@ -91,6 +118,69 @@ jobs:
           name: alma-sin-firmar
           path: alma-sin-firmar.tgz
           retention-days: 1
+
+  testflight:
+    needs: [revisar, compilar]
+    if: contains(fromJSON('["validar", "testflight"]'), inputs.paso)
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: alma-sin-firmar
+          path: ${{ runner.temp }}/llego
+      - name: Sacar Alma sin firmar
+        run: |
+          mkdir "$RUNNER_TEMP/sacado" build
+          python3 -I .github/version-especial.py sacar "$RUNNER_TEMP/llego/alma-sin-firmar.tgz" "$RUNNER_TEMP/sacado"
+          mv "$RUNNER_TEMP/sacado/Alma.xcarchive" build/
+          git diff --exit-code --stat
+      - name: Firmar para TestFlight
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          GMAPS: ${{ secrets.GOOGLE_MAPS_IOS_KEY }}
+          # Solo «validar» puede ir sin el camino, y solo mientras no esté activado.
+          CAMINO: ${{ inputs.paso == 'validar' && needs.revisar.outputs.camino || 'si' }}
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_27{,.0,.0.*,.1,.1.*,.2,.2.*}.app 2>/dev/null | sort -V | tail -1)"
+          mkdir -p "$RUNNER_TEMP/asc"
+          (umask 077; printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8")
+          export ASC_KEY_PATH="$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
+          echo "ASC_KEY_PATH=$ASC_KEY_PATH" >> "$GITHUB_ENV"
+          bash .github/version-especial.sh testflight
+      - name: Preguntarle a Apple, sin publicar
+        run: bash .github/version-especial-apple.sh validar
+      - name: Subirla, solo para el titular
+        if: inputs.paso == 'testflight'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          python3 -I .github/version-especial.py quien --exige
+          bash .github/version-especial-apple.sh subir
+      - if: always()
+        run: rm -rf "$RUNNER_TEMP/asc" build/especial
+
+  procesada:
+    needs: [revisar, testflight]
+    if: inputs.paso == 'testflight'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          NUMERO: ${{ needs.revisar.outputs.numero }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: python3 -I .github/version-especial.py procesada "$NUMERO"
 
   firmar:
     needs: compilar
@@ -134,8 +224,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/asc"
           (umask 077; printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8")
           export ASC_KEY_PATH="$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
-          unset ASC_KEY_P8
-          bash .github/version-especial.sh
+          bash .github/version-especial.sh desarrollo
       - name: Dejarla en el enlace privado
         run: python3 -I .github/version-especial.py entregar build/especial/*.ipa
       - if: always()

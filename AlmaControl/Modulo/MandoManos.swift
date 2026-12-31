@@ -35,14 +35,10 @@ import MandoC
         }
     }
 
-    func conectar(tunelAparte: Bool, aparato: String? = nil) {
-        CellUseConnection.almaTunelAparte = tunelAparte
-        conexion.connect(deviceID: aparato)
-    }
-    func vincular(tunelAparte: Bool) {
-        CellUseConnection.almaTunelAparte = tunelAparte
-        conexion.pair()
-    }
+    func conectar(aparato: String? = nil) { CellUseConnection.almaError = ""; conexion.connect(deviceID: aparato) }
+    func vincular() { CellUseConnection.almaError = ""; conexion.pair() }
+    /// El nombre del último error, para el diagnóstico (MandoDiagnostico). Sin datos: solo su nombre o su número.
+    static var error: String { CellUseConnection.almaError }
     func desconectar() async { await conexion.disconnect(); foto = nil }
 
     /// `sigue` se pregunta antes de cada parte del gesto: si alguien tocó «Parar», el dedo se levanta a la mitad.

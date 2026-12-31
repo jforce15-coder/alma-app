@@ -4,7 +4,7 @@
 #   bash AlmaControl/Herramientas/compilar.sh              piezas + proyecto + Alma para iPhone sin firmar + revisión del binario
 #   bash AlmaControl/Herramientas/compilar.sh --proyecto   piezas + proyecto (Alma.xcodeproj con project-mando.yml)
 #   bash AlmaControl/Herramientas/compilar.sh --simulador  lo mismo para el simulador (arm64)
-#   bash AlmaControl/Herramientas/compilar.sh --archivo <número>   el archivo sin firmar de la versión especial (build/Alma.xcarchive)
+#   bash AlmaControl/Herramientas/compilar.sh --archivo <número> [versión]   el archivo sin firmar de la versión especial (build/Alma.xcarchive)
 #   bash AlmaControl/Herramientas/compilar.sh --rust       solo el Rust ya adaptado, sin compilar (también en Linux)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -74,7 +74,8 @@ fi
 if [ "$MODO" = --archivo ]; then
   [[ "${2:-}" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "Falta el número de la versión." >&2; exit 1; }
   xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Release -destination 'generic/platform=iOS' -archivePath build/Alma.xcarchive \
-    -skipMacroValidation -derivedDataPath build/mando CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$2" MARKETING_VERSION="$2" archive
+    -skipMacroValidation -derivedDataPath build/mando CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$2" MARKETING_VERSION="${3:-$2}" archive
+  python3 -I $C/Herramientas/revisar-binario.py build/Alma.xcarchive/Products/Applications/Alma.app
   exit 0
 fi
 xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \

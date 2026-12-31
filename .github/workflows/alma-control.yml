@@ -48,7 +48,7 @@ jobs:
           fi
       - name: Probar las reglas de Alma Control
         run: |
-          swiftc AlmaControl/MandoApps.swift AlmaControl/MandoReglas.swift AlmaControl/MandoCerebro.swift Pruebas/Mando/main.swift -o /tmp/mando
+          swiftc AlmaControl/MandoApps.swift AlmaControl/MandoReglas.swift AlmaControl/MandoCerebro.swift AlmaControl/MandoDiagnostico.swift Pruebas/Mando/main.swift -o /tmp/mando
           /tmp/mando
 
   # Lo que prepara el iPhone sin computadora (Herramientas/preparar-rust.py), con las pruebas de sus autores. No toca un iPhone.

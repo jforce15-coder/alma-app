@@ -3,7 +3,7 @@
 
 Antes de armarlas:
   1. Patches/quick-launch.rs: la lista de apps que se pueden abrir sale de MandoApps.swift (allá eran tres).
-  2. CellUseConnection.swift: la sesión se puede leer (para el botón de inicio) y se puede usar un túnel de otra app.
+  2. CellUseConnection.swift: la sesión se puede leer (para el botón de inicio) y queda el nombre del último error (diagnóstico).
   3. Scripts/build-glide-pairing.sh: corre preparar-rust.py (preparar el iPhone sin computadora) antes de compilar el Rust.
 Después (--despues), en la copia de Device Hub:
   4. DeviceHubCurrentDeviceName.swift: fuera las dos consultas privadas del nombre del iPhone (UIKit y MobileGestalt), que
@@ -79,14 +79,20 @@ def main():
          '    public var state: PhoneConnectionState { setup.state }\n'
          '    /// La sesión viva, solo con la pantalla y los toques listos.\n'
          '    public var almaSession: DeviceSession? { setup.state.isReady ? driver.session : nil }\n'
-         '    /// Con otra app que ya abrió el túnel (LocalDevVPN), no se abre el nuestro. La ruta se revisa igual.\n'
-         '    public static var almaTunelAparte = false\n'),
-        ('        do { try await tunnel.connect(configuration: configuration, displayName: displayName) }\n',
-         '        do {\n'
-         '            if !CellUseConnection.almaTunelAparte {\n'
-         '                try await tunnel.connect(configuration: configuration, displayName: displayName)\n'
-         '            }\n'
+         '    /// El nombre del último error, sin sus datos: para el diagnóstico de Alma.\n'
+         '    public static var almaError = ""\n'),
+        ('        catch { throw PhoneSetupIssue.tunnel }\n',
+         '        catch {\n'
+         '            let e = error as NSError\n'
+         '            CellUseConnection.almaError = "\\(e.domain) \\(e.code)"\n'
+         '            throw PhoneSetupIssue.tunnel\n'
          '        }\n'),
+        ('        guard let failure = error as? DeviceHubError else { return .failed }\n',
+         '        guard let failure = error as? DeviceHubError else {\n'
+         '            CellUseConnection.almaError = "\\((error as NSError).domain) \\((error as NSError).code)"\n'
+         '            return .failed\n'
+         '        }\n'
+         '        CellUseConnection.almaError = Mirror(reflecting: failure).children.first?.label ?? String(describing: failure)\n'),
     ])
     print(f'Piezas adaptadas: {len(lista)} apps.')
 

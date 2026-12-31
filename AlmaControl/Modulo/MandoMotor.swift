@@ -1,6 +1,7 @@
 #if canImport(CellUseRuntime)
 import CellUse
 import Foundation
+import MandoC
 import Observation
 import UIKit
 import UserNotifications
@@ -17,7 +18,15 @@ import UserNotifications
     }
 
     private(set) var estado: Estado = .quieta { didSet { avisar() } }
-    private(set) var conexion: PhoneConnectionState = .idle
+    private(set) var conexion: PhoneConnectionState = .idle { didSet { if conexion != oldValue { anotar() } } }
+    /// Dónde va o dónde se detuvo. Se guarda: prender el Modo de desarrollador reinicia el iPhone.
+    private(set) var diagnostico = MandoMotor.guardado() {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(diagnostico), forKey: Self.claveDiagnostico) }
+    }
+    private static let claveDiagnostico = "mando.diagnostico"
+    private static func guardado() -> MandoDiagnostico {
+        UserDefaults.standard.data(forKey: claveDiagnostico).flatMap { try? JSONDecoder().decode(MandoDiagnostico.self, from: $0) } ?? MandoDiagnostico()
+    }
     /// Lo que se hizo en esta orden. Solo en memoria: se borra con la siguiente.
     private(set) var hecho: [String] = [] { didSet { if estado.activa { avisar() } } }
     /// La pantalla sobre la que se pide el sí, para que la persona vea exactamente a qué le dice que sí.
@@ -60,26 +69,55 @@ import UserNotifications
     }
 
     // MARK: Conexión
-    func conectar(tunelAparte: Bool, aparato: String? = nil) {
+    /// Lo que dice la conexión, al diagnóstico.
+    private func anotar() {
+        let s: MandoDiagnostico.Senal
+        switch conexion {
+        case .idle, .stopping: return
+        case .startingTunnel: s = .abreCamino
+        case .pairingRequired, .chooseDevice: s = .faltaVinculo
+        case .pairing: s = .vincula
+        case .connecting: s = .busca
+        case .checkingReadiness: s = .revisa
+        case .ready: s = .lista
+        case .needsAction(let cual):
+            let en: MandoDiagnostico.Paso? = switch cual {
+            case .tunnel: .camino
+            case .pairing, .invalidSelection: .vinculo
+            case .developerMode: .modo
+            case .prepareServices: .piezas
+            case .screenUnavailable, .inputUnavailable, .portraitRequired: .pantalla
+            default: nil
+            }
+            var codigo = [String(describing: cual), MandoManos.error].filter { !$0.isEmpty }.joined(separator: " · ")
+            if cual == .prepareServices, alma_preparar_estado() != 0 { codigo += " · piezas \(alma_preparar_estado())" }
+            diagnostico.recibe(.falla(en: en), codigo: codigo)
+            return
+        }
+        diagnostico.recibe(s)
+    }
+
+    func conectar(aparato: String? = nil) {
         falloAlPreparar = nil
         Task {
             await MandoPreparar.usarSiEstan()  // Después de reiniciar el iPhone se instalan solas otra vez.
-            manos?.conectar(tunelAparte: tunelAparte, aparato: aparato)
+            manos?.conectar(aparato: aparato)
         }
     }
     /// El botón «Preparar este iPhone»: baja las piezas de apoyo y conecta otra vez, que es cuando se instalan.
-    func preparar(tunelAparte: Bool) {
+    func preparar() {
         guard !preparando else { return }
         preparando = true; falloAlPreparar = nil
+        diagnostico.recibe(.baja)
         Task {
             defer { preparando = false }
             do { try await MandoPreparar.bajar() }
-            catch let f as MandoPreparar.Fallo { falloAlPreparar = f.texto; return }
-            catch { falloAlPreparar = "No pude bajar las piezas de apoyo. Revisa tu internet y reintenta."; return }
-            manos?.conectar(tunelAparte: tunelAparte)
+            catch let f as MandoPreparar.Fallo { falloAlPreparar = f.texto; diagnostico.recibe(.falla(en: .piezas), codigo: "bajar"); return }
+            catch { falloAlPreparar = "No pude bajar las piezas de apoyo. Revisa tu internet y reintenta."; diagnostico.recibe(.falla(en: .piezas), codigo: "bajar · \((error as NSError).domain) \((error as NSError).code)"); return }
+            manos?.conectar()
         }
     }
-    func vincular(tunelAparte: Bool) { manos?.vincular(tunelAparte: tunelAparte) }
+    func vincular() { manos?.vincular() }
     func desconectar() { parar("Desconectaste."); Task { await manos?.desconectar() } }
 
     // MARK: La orden
@@ -292,7 +330,7 @@ import UserNotifications
         case "lista": conexion = .ready
         case "trabaja": conexion = .ready; hecho = ["Abro Reloj", "Toco la pantalla"]; estado = .trabaja("Deslizo")
         case "si": conexion = .ready; estado = .pideSi("¿Toco «Enviar» en WhatsApp?")
-        case "preparar": conexion = .needsAction(.prepareServices)
+        case "preparar": conexion = .connecting; conexion = .needsAction(.prepareServices)
         case "codigo": conexion = .pairing(code: "000000")
         default: break
         }

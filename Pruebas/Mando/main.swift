@@ -123,5 +123,30 @@ revisa(Set(MandoApps.todas.map(\.numero)).count == MandoApps.todas.count && Set(
 let nombres = MandoApps.todas.flatMap(\.nombres).map(MandoReglas.llano)
 revisa(Set(nombres).count == nombres.count, "dos apps con el mismo nombre")
 
+// 10. El diagnóstico: la captura dice en qué paso se detuvo.
+var d = MandoDiagnostico()
+revisa(d.sigue == .camino && d.marca(.pantalla) == .falta, "sin empezar, falta todo")
+d.recibe(.abreCamino); d.recibe(.falla(en: .camino), codigo: "NEVPNErrorDomain 5")
+revisa(d.marca(.camino) == .mal && d.marca(.vinculo) == .falta && d.codigo == "NEVPNErrorDomain 5", "se detuvo en el camino, con su código")
+d.recibe(.abreCamino)
+revisa(d.marca(.camino) == .va && d.codigo.isEmpty, "otro intento borra el error de antes")
+d.recibe(.faltaVinculo)
+revisa(d.marca(.camino) == .bien && d.sigue == .vinculo, "con el camino abierto falta vincular")
+d.recibe(.vincula); d.recibe(.falla(en: nil))
+revisa(d.marca(.vinculo) == .mal && d.marca(.modo) == .falta, "un error sin nombre es del paso que iba")
+d.recibe(.abreCamino); d.recibe(.busca); d.recibe(.falla(en: .modo))
+revisa(d.marca(.vinculo) == .bien && d.marca(.modo) == .mal && d.sigue == .modo, "vinculado y sin el Modo de desarrollador")
+d.recibe(.abreCamino); d.recibe(.busca); d.recibe(.falla(en: .piezas))
+revisa(d.marca(.modo) == .bien && d.marca(.piezas) == .mal, "faltan las piezas de Apple")
+d.recibe(.baja)
+revisa(d.marca(.piezas) == .va, "bajando las piezas")
+d.recibe(.abreCamino); d.recibe(.busca); d.recibe(.revisa)
+revisa(d.marca(.piezas) == .bien && d.marca(.pantalla) == .va, "ya solo falta ver la pantalla")
+d.recibe(.lista)
+revisa(d.sigue == nil && MandoDiagnostico.Paso.allCases.allSatisfy { d.marca($0) == .bien }, "conectado: todo listo")
+if let datos = try? JSONEncoder().encode(d), let otra = try? JSONDecoder().decode(MandoDiagnostico.self, from: datos) {
+    revisa(otra.sigue == nil && otra.marca(.camino) == .bien, "se guarda y se lee igual después de reiniciar")
+} else { revisa(false, "no se pudo guardar el diagnóstico") }
+
 print(fallas == 0 ? "Mando: OK (\(pruebas) pruebas)" : "Mando: \(fallas) de \(pruebas) fallan")
 exit(fallas == 0 ? 0 : 1)

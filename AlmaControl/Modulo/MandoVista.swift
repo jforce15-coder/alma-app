@@ -6,14 +6,8 @@ import UserNotifications
 struct MandoVista: View {
     @Bindable var motor: MandoMotor
     @AppStorage("mando.minutos") private var minutos = 3
-    /// Sin el camino propio dentro de Alma (MandoTunel), la única forma es la app LocalDevVPN.
-    @AppStorage("mando.tunelAparte") private var tunelAparte = !MandoVista.tieneCamino
     @State private var orden = ""
     @FocusState private var escribiendo: Bool
-
-    static let tieneCamino = Bundle.main.builtInPlugInsURL.map {
-        FileManager.default.fileExists(atPath: $0.appending(path: "MandoTunel.appex").path(percentEncoded: false))
-    } ?? false
 
     var body: some View {
         Group {
@@ -30,7 +24,10 @@ struct MandoVista: View {
         NavigationStack {
             Form {
                 resultado
-                Section("Tu iPhone") { ConexionVista(motor: motor, tunelAparte: $tunelAparte) }
+                Section("Tu iPhone") { ConexionVista(motor: motor) }
+                Section { DiagnosticoVista(d: motor.diagnostico) } header: { Text("Diagnóstico") } footer: {
+                    Text("Si algo no sale, manda una captura de esta parte.")
+                }
                 Section {
                     TextField("abre Reloj, toca Alarmas, baja y vuelve al inicio", text: $orden, axis: .vertical)
                         .lineLimit(2...5).focused($escribiendo).font(.body)
@@ -134,7 +131,6 @@ private struct PideSi: View {
 
 private struct ConexionVista: View {
     let motor: MandoMotor
-    @Binding var tunelAparte: Bool
 
     var body: some View {
         switch motor.conexion {
@@ -143,23 +139,24 @@ private struct ConexionVista: View {
                 .font(.subheadline).foregroundStyle(.secondary)
             boton("Conectar") {
                 _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
-                motor.conectar(tunelAparte: tunelAparte)
+                motor.conectar()
             }
-            Toggle("Uso la app LocalDevVPN", isOn: $tunelAparte)
         case .startingTunnel: espera("Abriendo el camino")
         case .pairingRequired:
-            Text("Falta vincular este iPhone una sola vez. Te voy a dar un código de seis números: apréndetelo y escríbelo en Ajustes › Privacidad y seguridad › Modo de desarrollador › Alma.")
-            boton("Vincular") { motor.vincular(tunelAparte: tunelAparte) }
+            Text("Falta vincular este iPhone una sola vez. Te voy a dar un código de seis números. Apréndetelo y ve a Ajustes › Privacidad y seguridad › Modo de desarrollador (al final): ahí sale Alma.")
+            boton("Vincular") { motor.vincular() }
         case .pairing(let codigo):
             if let codigo {
                 Text(codigo).font(.system(size: 40, weight: .bold, design: .monospaced)).privacySensitive().frame(maxWidth: .infinity)
                     .accessibilityLabel("Código \(codigo.map(String.init).joined(separator: " "))")
-                Text("Escríbelo en Ajustes › Privacidad y seguridad › Modo de desarrollador › Alma, y vuelve. No se lo des a nadie.")
+                Text("Ve ya a Ajustes › Privacidad y seguridad › Modo de desarrollador, toca Alma, escríbelo y vuelve. No se lo des a nadie.")
+                Text("¿No ves «Modo de desarrollador»? Está al final de la lista y puede salir solo mientras este código está a la vista. Cierra Ajustes y ábrelo otra vez.")
+                    .font(.subheadline).foregroundStyle(.secondary)
             } else { espera("Preparando el código") }
             boton("Cancelar") { motor.desconectar() }
         case .chooseDevice(let aparatos):
             Text("¿Cuál es este iPhone?")
-            ForEach(aparatos) { a in boton(a.name) { motor.conectar(tunelAparte: tunelAparte, aparato: a.id) } }
+            ForEach(aparatos) { a in boton(a.name) { motor.conectar(aparato: a.id) } }
         case .connecting: espera("Buscando este iPhone (la primera vez tarda más)")
         case .checkingReadiness: espera("Revisando la pantalla y los toques")
         case .ready:
@@ -168,14 +165,13 @@ private struct ConexionVista: View {
         case .needsAction(let cual):
             if cual == .prepareServices {
                 Text(motor.falloAlPreparar ?? MandoPreparar.fallo ?? Self.explica(cual))
-                if motor.preparando { espera("Bajando las piezas de apoyo") } else { boton("Preparar este iPhone") { motor.preparar(tunelAparte: tunelAparte) } }
+                if motor.preparando { espera("Bajando las piezas de apoyo") } else { boton("Preparar este iPhone") { motor.preparar() } }
             } else {
                 Text(Self.explica(cual))
                 boton(cual == .pairing ? "Vincular" : "Reintentar") {
-                    if cual == .pairing { motor.vincular(tunelAparte: tunelAparte) } else { motor.conectar(tunelAparte: tunelAparte) }
+                    if cual == .pairing { motor.vincular() } else { motor.conectar() }
                 }
             }
-            Toggle("Uso la app LocalDevVPN", isOn: $tunelAparte)
         case .stopping: espera("Desconectando")
         }
     }
@@ -187,7 +183,7 @@ private struct ConexionVista: View {
 
     static func explica(_ i: PhoneSetupIssue) -> String {
         switch i {
-        case .tunnel: "No se abrió el camino. Acepta la VPN de Alma y reintenta. Si usas LocalDevVPN, préndela y activa la opción de abajo."
+        case .tunnel: "No se abrió el camino. Acepta la VPN de Alma, apaga otra que tengas y reintenta."
         case .pairing: "El vínculo no quedó. Vincula otra vez y escribe el código en Ajustes."
         case .developerMode: "Prende el Modo de desarrollador en Ajustes › Privacidad y seguridad. El iPhone se reinicia; al volver, confirma."
         case .unlockPhone: "Desbloquea el iPhone y reintenta."
@@ -203,6 +199,24 @@ private struct ConexionVista: View {
         case .invalidSelection: "Ese iPhone ya no está vinculado. Vincula otra vez."
         case .failed: "No se pudo conectar. Reintenta."
         }
+    }
+}
+
+/// Cada paso y dónde se detuvo (MandoDiagnostico), con lo que hace falta para leer una captura.
+private struct DiagnosticoVista: View {
+    let d: MandoDiagnostico
+    var body: some View {
+        ForEach(MandoDiagnostico.Paso.allCases, id: \.self) { p in
+            LabeledContent(p.nombre) {
+                Label(d.marca(p).rawValue, systemImage: Self.dibujo(d.marca(p))).foregroundStyle(d.marca(p) == .mal ? .primary : .secondary)
+            }
+        }
+        LabeledContent("iOS", value: UIDevice.current.systemVersion)
+        if let c = d.cuando { LabeledContent("Último intento", value: c.formatted(date: .abbreviated, time: .standard)) }
+        if !d.codigo.isEmpty { LabeledContent("Código", value: d.codigo).textSelection(.enabled) }
+    }
+    private static func dibujo(_ m: MandoDiagnostico.Marca) -> String {
+        switch m { case .falta: "circle"; case .va: "ellipsis.circle"; case .bien: "checkmark.circle"; case .mal: "exclamationmark.triangle" }
     }
 }
 

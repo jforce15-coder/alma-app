@@ -25,7 +25,7 @@ def info(d):
 
 
 alma, marco, tunel = info(app), app / 'Frameworks/AlmaMando.framework', app / 'PlugIns/MandoTunel.appex'
-exige(alma['CFBundleIdentifier'] == 'com.spacioam.alma' and alma['MinimumOSVersion'].startswith('17'), f"Alma sigue pidiendo iOS {alma['MinimumOSVersion']}")
+exige(alma['CFBundleIdentifier'] == 'com.spacioam.alma' and alma['MinimumOSVersion'].startswith('27'), f"esta Alma pide iOS {alma['MinimumOSVersion']} entera (ITMS-90208)")
 exige(info(marco)['MinimumOSVersion'].startswith('27') and info(tunel)['MinimumOSVersion'].startswith('27'), 'la pieza y su túnel piden iOS 27')
 exige('AlmaMando' not in corre('otool', '-L', str(app / alma['CFBundleExecutable'])), 'Alma no enlaza la pieza (la carga al abrirla)')
 exige(info(tunel)['CFBundleIdentifier'] == 'com.spacioam.alma.tunel', 'el túnel cuelga de Alma')
