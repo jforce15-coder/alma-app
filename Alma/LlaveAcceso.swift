@@ -13,7 +13,9 @@ final class LlaveAcceso: NSObject, ObservableObject, WKScriptMessageHandler {
     private struct Aviso {
         weak var web: WKWebView?
         let url: String
-        var visto: R.Visto
+        let sitio: String
+        /// Los sitios que ya avisaron en esta pestaña: pasa de un aviso al siguiente.
+        var vistos: R.Vistos
         /// El marco que la pidió (el formulario de entrar puede vivir en uno de otro dominio) y su dominio.
         let marco: WKFrameInfo
         let dominio: String
@@ -44,12 +46,28 @@ final class LlaveAcceso: NSObject, ObservableObject, WKScriptMessageHandler {
     }
 
     func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) {
-        guard let w = m.webView, let u = w.url, let sitio = u.host, !m.frameInfo.securityOrigin.host.isEmpty else { return }
-        let ahora = Date(), antes = avisos.first { $0.web === w }?.visto
-        guard R.avisa(principal: m.frameInfo.isMainFrame, sitio: sitio, toque: toques.object(forKey: w) as Date?, antes: antes, ahora: ahora) else { return }
+        guard let w = m.webView, let sitio = w.url?.host, avisa(w, sitio, m.frameInfo) else { return }
+        let marco = m.frameInfo, dominio = marco.securityOrigin.host
+        if marco.isMainFrame {
+            if R.mismo(sitio, dominio) { mostrar(w, sitio, marco, dominio) }
+            return
+        }
+        // Un marco: antes de decir nada, la página principal contesta si le dio permiso.
+        w.evaluateJavaScript(R.jsMarcos, in: nil, in: .defaultClient) { [weak self, weak w] r in
+            guard let self, let w, case .success(let lista) = r, w.url?.host == sitio,
+                  R.conPermiso(lista, sitio: sitio, dominio: dominio), self.avisa(w, sitio, marco) else { return }
+            self.mostrar(w, sitio, marco, dominio)
+        }
+    }
+    private func vistos(_ w: WKWebView) -> R.Vistos { avisos.first { $0.web === w }?.vistos ?? [:] }
+    private func avisa(_ w: WKWebView, _ sitio: String, _ marco: WKFrameInfo) -> Bool {
+        R.avisa(principal: marco.isMainFrame, sitio: sitio, toque: toques.object(forKey: w) as Date?, vistos: vistos(w), ahora: Date())
+    }
+    private func mostrar(_ w: WKWebView, _ sitio: String, _ marco: WKFrameInfo, _ dominio: String) {
+        let v = R.anotar(sitio, Date(), en: vistos(w))
         pestana(w)?.pidioLlaveAcceso()
         avisos.removeAll { $0.web == nil || $0.web === w }
-        avisos.append(Aviso(web: w, url: u.absoluteString, visto: R.Visto(sitio: sitio, hora: ahora), marco: m.frameInfo, dominio: m.frameInfo.securityOrigin.host, texto: R.frase))
+        avisos.append(Aviso(web: w, url: w.url?.absoluteString ?? "", sitio: sitio, vistos: v, marco: marco, dominio: dominio, texto: R.frase))
     }
     /// La pestaña de Los 4 que trabaja en esa página, si hay una.
     private func pestana(_ w: WKWebView) -> PestanaAgente? { SesionesAgentes.shared.pestanas.values.first { $0.web === w } }
@@ -61,7 +79,7 @@ final class LlaveAcceso: NSObject, ObservableObject, WKScriptMessageHandler {
     private func cambiar(_ w: WKWebView, _ t: String?) {
         guard let i = avisos.firstIndex(where: { $0.web === w }) else { return }
         avisos[i].texto = t
-        avisos[i].visto.hora = Date()   // desde aquí, solo con un toque nuevo
+        avisos[i].vistos = R.anotar(avisos[i].sitio, Date(), en: avisos[i].vistos)   // desde aquí, solo con un toque nuevo
     }
 
     /// «Ir a la contraseña», con el dedo de Juan: primero en la página; si ahí no hay por dónde, en el marco que la pidió.

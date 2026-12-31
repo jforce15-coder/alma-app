@@ -1906,6 +1906,28 @@ jobs:
           P="$(awk '/- name: Navegador por defecto/{s=1;next} s&&/- name:/{exit} s' .github/workflows/testflight.yml)"
           grep -q 'com.apple.developer.web-browser bool true' <<< "$P" && grep -q 'CFBundleURLSchemes:1 string https' <<< "$P" && ! grep -A12 'CFBundleURLTypes:' project.yml | grep -qE '^ *- https$' \
             || { echo "::error file=.github/workflows/testflight.yml::El esquema https va solo junto con el permiso com.apple.developer.web-browser: por él sabe la app que ya no debe esconder las llaves de acceso."; exit 1; }
+          python3 -I - <<'PY'
+          import sys
+          s = open('Alma/LlaveAcceso.swift', encoding='utf-8').read()
+          a = open('Alma/SesionAgente.swift', encoding='utf-8').read()
+          def cuerpo(firma):
+              i = s.find(firma)
+              return s[i:s.find('\n    }\n', i)] if i >= 0 else ''
+          def orden(t, *xs):
+              p = [t.find(x) for x in xs]
+              return -1 not in p and p == sorted(p)
+          oye, pone, ir, cambia = (cuerpo(f) for f in ('func userContentController(', 'func mostrar(', 'func ir(', 'func cambiar('))
+          casos = [
+              (orden(ir, 'tocoJuan()', 'buscar(w, nil)', 'a.marco.isMainFrame { fin(r) }', 'buscar(w, a.marco'), '«Ir a la contraseña» cuenta como toque de Juan y busca primero en la página principal, después en el marco'),
+              ('dominio = marco.securityOrigin.host' in oye and 'R.mismo(sitio, dominio)' in oye and 'llave.dominio(web)' in s, 'el dominio del aviso sale de securityOrigin (lo dice iOS) y en la página principal es el de su dirección'),
+              (orden(oye, 'marco.isMainFrame', 'R.jsMarcos, in: nil, in: .defaultClient', 'R.conPermiso(', 'self.mostrar(') and s.count('pidioLlaveAcceso()') == s.count('avisos.append(') == 1 and 'pidioLlaveAcceso()' in pone and 'avisos.append(' in pone, 'un marco avisa solo después de R.conPermiso, y al agente se le dice en el mismo lugar (mostrar)'),
+              ('func quitar(_ w: WKWebView) { cambiar(w, nil) }' in s and 'llave.quitar(web)' in s and '.vistos = R.anotar(avisos[i].sitio, Date()' in cambia, 'la ✕ pone la hora: desde ahí solo se repite con un toque nuevo'),
+              ('else { llaveDe = web }' in a and orden(a, 'if self.llaveDe === self.web { self.pidio(.llaveAcceso) }', 'SesionesReglas.conPedidos(r, self.pedidos'), 'lo que la página pidió entre dos pasos lo dice el paso siguiente'),
+          ]
+          mal = [t for ok, t in casos if not ok]
+          for t in mal: print('::error file=Alma/LlaveAcceso.swift::' + t)
+          sys.exit(1 if mal else 0)
+          PY
 
       # Tarjeta de Alma (Hub Decisión 071, 16-dic-2026): el Hub pone la tarjeta en la entrega del paso «tarjeta» y la pestaña
       # del Navegador la escribe en los campos del pago sin que el agente la vea; nada de la tarjeta vuelve al Hub ni al
