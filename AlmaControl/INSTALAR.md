@@ -1,58 +1,62 @@
 # «Alma usa tu iPhone»: cómo se instala sin computadora
 
-Es una función dentro de Alma, apagada de fábrica. Para que exista hacen falta un iPhone con **iOS 27** (27.0.1 sirve según el código) y una compilación especial de
-Alma (`project-mando.yml`). La Alma de TestFlight no la trae y no cambia.
+Es una función dentro de Alma, apagada de fábrica. Hacen falta un iPhone con **iOS 27** y la **versión especial** de Alma (`project-mando.yml`),
+que llega por **TestFlight** encima de la de siempre, sin borrarla. La Alma de siempre no la trae y no cambia.
 
-> **Nadie la ha probado en un iPhone de verdad.** Esta guía sale del código, de la documentación de Apple y de lo que cuentan otros
-> proyectos. Lo que falta comprobar está marcado con **(sin comprobar)**.
+> **Nadie la ha probado en un iPhone de verdad.** Lo que falta comprobar está marcado con **(sin comprobar)**.
 
 ## De dónde sale la versión
 
-La Mac de GitHub hace de computadora: `.github/workflows/version-especial.yml`, solo a mano. Registra el iPhone en la cuenta de Apple,
-firma de desarrollo solo para ese iPhone y la deja en la puerta de entrega, que da un enlace privado que caduca. No sube nada a
-TestFlight. Juan dio su sí para su iPhone el 26-dic-2026; otro aparato pide otro sí.
+`.github/workflows/version-especial.yml`, solo a mano, con un `paso`:
 
-- **Quiere reemplazar a la Alma de TestFlight**: mismo identificador, equipo y llavero, y el número de la última de TestFlight con «.1»
-  (1281 → 1281.1), igual en la app y en el enlace. La primera (ad hoc, 1.0 · 1267) no entró: iOS dijo que Alma ya estaba instalada.
-  **Subir el número puede no bastar**: desde iOS 8.4 hay reportes de que iOS no pone una app de enlace encima de la que vino de Apple, con
-  cualquier número (foros de Apple 7790 y 15691; Apple no lo documenta). Entonces hay que quitar antes la de TestFlight, y se pierde lo
-  guardado solo en el iPhone.
-- **Avisos.** Con firma de desarrollo van por el entorno de pruebas de Apple. OneSignal lo detecta solo; llegan si su llave de Apple es
-  una `.p8` de los dos entornos **(sin comprobar)**.
-- **Firma de desarrollo, no ad hoc**: la documentación de Apple habla de apps «con firma de desarrollo» para el Modo de desarrollador; con ad hoc los
-  reportes se contradicen.
-- **Antes de instalar**, en TestFlight › Alma, apaga las actualizaciones automáticas. Para volver, instala Alma otra vez desde TestFlight,
-  sin borrarla: borrarla sí borra lo guardado en el iPhone.
-- **Sin camino propio.** Va sin `MandoTunel` para no pedirle a Apple un identificador y un permiso nuevos: se usa **LocalDevVPN**, una app de la
-  App Store. Tampoco lleva el App Clip de la Sala.
+| Paso | Qué hace | Cambia algo afuera |
+|---|---|---|
+| `revisar` | Mira permisos, perfiles y a cuántas personas les llega TestFlight | No |
+| `validar` | La compila, la firma para TestFlight y le pregunta a Apple si la recibiría | No publica nada |
+| `activar` | Prende **Network Extensions** en Alma y crea el identificador de su camino (`com.spacioam.alma.tunel`) | La cuenta de Apple: con el sí de Juan |
+| `testflight` | Lo mismo que `validar` y la sube. Se niega si falta `activar` o si le llegaría a alguien más que al titular | TestFlight, solo para él |
+| `entregar` | Firma de desarrollo para el iPhone registrado, por el enlace privado | El enlace |
+
+- **Por qué por TestFlight ahora sí:** Apple no recibe una app de iOS 17 con un marco de iOS 27 (ITMS-90208). Aquí la app **entera** pide iOS 27.
+- **Número:** el de la última de main con «.1» (1384 → 1384.1). La próxima de main queda por encima, así que hay que apagar las
+  actualizaciones automáticas mientras se prueba. Un aparato con iOS anterior no puede instalarla y sigue con la de main.
+- **Por el enlace privado no entró dos veces** (iOS dijo «ya instalada»). `entregar` queda por si hace falta.
+
+## Activar el permiso de red, y cómo se deshace
+
+- Solo Network Extensions, en `com.spacioam.alma` y en `com.spacioam.alma.tunel`. Sin App Groups: el camino recibe lo suyo por la configuración de la VPN.
+- **Qué le hace a la Alma de siempre:** Apple dice que cambiar un identificador deja **inválidos** los perfiles que lo usan y hay que
+  regenerarlos. Main firma con `-allowProvisioningUpdates`: Xcode los hace de nuevo al subir, como pasó con Salud, Siri y el App Clip.
+  Después de activar, se comprueba corriendo «TestFlight» en main sin cambios, **antes** de subir la especial.
+- Ojo: firmar con ese permiso lo prende solo en la cuenta. Por eso `version-especial.sh` se niega si no está activado antes.
+- **Deshacerlo:** developer.apple.com › Certificates, Identifiers & Profiles › Identifiers › `com.spacioam.alma` › quita Network Extensions ›
+  Save; lo mismo en `com.spacioam.alma.tunel`, o bórralo (Apple puede no dejar borrar uno que ya se subió). La próxima subida de main rehace su perfil.
 
 ## En el iPhone
 
-1. Abre el enlace de instalación en Safari y toca **Instalar**.
-   Para saber si quedó: `alma://control` en Safari abre «Alma usa tu iPhone» y dice **Versión especial** con su número.
-2. Abre Alma. Si iOS dice que hace falta el Modo de desarrollador, ve a Ajustes › Privacidad y seguridad › **Modo de
-   desarrollador**, préndelo y deja que se reinicie. **(Sin comprobar en iOS 27: es el paso del que depende todo.)**
-3. Instala **LocalDevVPN** de la App Store y préndela.
-4. En Safari escribe `alma://control` y acepta abrir Alma. Lee lo que dice y toca **Encender**.
-5. Wi-Fi prendido, el iPhone derecho y otra VPN apagada. Toca **Conectar** y acepta lo que pide iOS.
-6. Toca **Vincular**. Salen seis números: apréndetelos, ve a Ajustes › Privacidad y seguridad › Modo de desarrollador, elige **Alma** y
-   escríbelos. Vuelve.
-7. Si dice que falta preparar el iPhone, toca **Preparar este iPhone**. Baja 20 MB y los instala. **(Sin comprobar en un iPhone.)**
-   Después de reiniciar se preparan solas al conectar.
-8. Cuando diga **Conectado**, prueba en este orden: `abre Reloj` · `abre Reloj, toca Alarmas, baja` ·
-   `abre Reloj, toca Alarmas, baja y vuelve al inicio`.
+1. En TestFlight › Alma, apaga **Actualizaciones automáticas** y toca **Actualizar**. En Safari, `alma://control` abre «Alma usa tu iPhone» con su número.
+2. Toca **Encender** y después **Conectar**. Acepta la VPN de Alma y la red local. Es un camino dentro del teléfono, no sale a internet.
+3. Toca **Vincular**. Salen seis números: apréndetelos y, sin cerrar Alma, ve a Ajustes › Privacidad y seguridad › **Modo de desarrollador** (al final).
+   Toca **Alma** y escríbelos. **(Sin comprobar: Apple dice que ese ajuste sale al empezar el vínculo.)**
+4. Ahí mismo prende el **Modo de desarrollador**. El iPhone se reinicia; al volver, confirma y pon tu clave.
+5. Abre Alma, toca **Conectar** y, si lo pide, **Preparar este iPhone** (20 MB, con Wi-Fi). **(Sin comprobar en un iPhone.)**
+6. Cuando diga **Conectado**, prueba: `abre Reloj` · `abre Reloj, toca Alarmas, baja y vuelve al inicio`.
 
 **Para pararla:** toca **Parar** en la isla o vuelve a Alma.
 
 ## Si algo no sale
 
-| Dice | Haz esto |
+Manda una captura de **Diagnóstico**, en esa misma pantalla: dice en qué paso se detuvo y el código del error.
+
+| Se detuvo en | Qué suele ser |
 |---|---|
-| No se abrió el camino | Acepta la VPN y apaga otra que tengas. Con LocalDevVPN, préndela y activa su opción |
-| Apple no firmó las piezas, o el iPhone no las aceptó | Tu versión de iOS puede pedir unas más nuevas: se cambian en `MandoPreparar.swift` |
-| La app no se abrió | Tiene que estar instalada y en la lista de `MandoApps.swift` |
+| Camino dentro del iPhone | No se aceptó la VPN, o hay otra prendida |
+| Vínculo | Se acabó el tiempo o el código no coincidió: vincula otra vez |
+| Modo de desarrollador | Está apagado. Si no aparece en Ajustes: ciérralo y ábrelo con el código a la vista en Alma |
+| Piezas de Apple | Tu versión de iOS puede pedir unas más nuevas: se cambian en `MandoPreparar.swift` |
+| Pantalla y toques | Bloquea el giro, deja el iPhone derecho y reintenta |
 
 ## Para quitarla
 
-Apaga el **Modo de desarrollador**: con él prendido el iPhone queda menos protegido. Borra «Alma» en Ajustes › General › VPN y gestión de
-dispositivos, e instala otra vez Alma desde TestFlight.
+Apaga el **Modo de desarrollador** (con él prendido el iPhone queda menos protegido), quita «Alma» en Ajustes › General › VPN y gestión de
+dispositivos, e instala la última de siempre desde TestFlight, sin borrar Alma.

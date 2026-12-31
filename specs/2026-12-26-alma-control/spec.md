@@ -9,7 +9,7 @@ computadora ahora: solo su iPad.
 - **Dentro de Alma sin mover a Alma.** Las piezas piden iOS 27 y Alma sigue en iOS 17. Lo que mira y toca va en un marco (`AlmaMando`)
   metido en la app **sin enlazarlo**: Alma lo carga al abrir la función (`Alma/MandoEnAlma.swift`) y se hablan por la Ventanilla
   (`MandoVentanilla`).
-- **Una compilación aparte.** `project-mando.yml` = `project.yml` + la pieza + su camino de red. TestFlight usa `project.yml` solo, así
+- **Una compilación aparte.** `project-mando.yml` = `project.yml` + la pieza + su camino de red, con iOS 27 de mínimo. Main sube con `project.yml` solo, así
   que no lleva la función y para los demás no cambia nada.
 - **Apagada de fábrica, solo para el principal:** la pieza solo va en la compilación especial, firmada para un aparato registrado; el Hub
   la ofrecerá solo al principal (pendiente, en el repo del Hub); y la persona la enciende.
@@ -24,17 +24,18 @@ computadora ahora: solo su iPad.
 orden → cerebro propone → MandoReglas decide → manos → foto nueva → ojos (Vision, en el teléfono) → …
 ```
 
-## Sin computadora: qué eslabones hay
+## Sin computadora: qué eslabones hay (al 31-dic-2026)
 | Paso | Quién lo hace | Estado |
 |---|---|---|
-| Compilar y firmar | La Mac de GitHub | Con Xcode 27.2, para un solo iPhone (sí de Juan, 26-dic-2026). La ad hoc no se instaló: «ya instalada». La segunda va con firma de desarrollo y número propio |
-| Que aparezca «Modo de desarrollador» | Instalar una Alma con firma de desarrollo desde un enlace | **Sin comprobar.** Apple solo documenta el camino con Mac; Diawi dice que asoma al instalar una app con firma de desarrollo |
-| Vincular con seis números | El mismo iPhone (iOS 27) | Lo hacen skydive-ios y PhonePair; sin probar con Alma |
-| Instalar las piezas de Apple para desarrolladores | `alma_preparar.rs`, con `cryptexd` de idevice | Escrito; sin probar en un iPhone |
-| El camino dentro del teléfono | La app LocalDevVPN; `MandoTunel` después | Sin probar en un iPhone |
+| Que llegue al iPhone | TestFlight, con la app **entera** en iOS 27 (`version-especial.yml`). Las dos por enlace no entraron: «ya instalada» | Ver el PR: qué contestó Apple |
+| El motor con firma de TestFlight | No usa `get-task-allow`: habla con el iPhone por red, como lo haría una Mac. StikDebug, que usa el mismo camino, estuvo en la App Store | Sin probar con Alma |
+| El camino dentro del teléfono | `MandoTunel`, dentro de Alma (Juan, 31-dic-2026: todo dentro de Alma). Pide Network Extensions (paso `activar`) | Sin probar en un iPhone |
+| Que aparezca «Modo de desarrollador» | Apple: «solo aparece si inicias el vínculo». En iOS 27 el vínculo es por la red y lo inicia nuestro botón «Vincular» | **Sin comprobar** que sirva cuando quien vincula es el mismo iPhone y nunca se conectó a una Mac |
+| Vincular con seis números | El mismo iPhone (iOS 27) | Lo hacen skydive-ios, PhonePair y StikDebug; sin probar con Alma |
+| Las piezas de Apple para desarrolladores | `alma_preparar.rs`, con `cryptexd` de idevice | Escrito; sin probar en un iPhone |
 
-Si iOS vuelve a decir «ya instalada»: quitar antes la de TestFlight, o un identificador propio que conviva con ella (pide otro sí).
-Si ni así aparece el Modo de desarrollador, hace falta una Mac prestada una vez.
+Si el ajuste no aparece ni con el código a la vista: una app desechable con firma de desarrollo y otro identificador (lo que cuentan guías
+de terceros, no Apple), o una Mac prestada una vez.
 
 ## Rebanadas
 1. **Esta.** Conectar, preparar, ver la pantalla, y una orden escrita (o dictada con el teclado) que abre una app, toca, desliza, escribe
@@ -53,5 +54,4 @@ Si ni así aparece el Modo de desarrollador, hace falta una Mac prestada una vez
 - Un botón con solo un dibujo no se puede pedir por su nombre todavía. Escribe sin tildes ni ñ.
 - Las piezas de Apple se bajan de un repositorio de la comunidad, con su suma fija. Una versión nueva de iOS puede pedir otras.
 - Si iOS o los proyectos de afuera cambian, puede dejar de conectar.
-- App Store Connect probablemente no acepte esta compilación: el marco pide más iOS que la app (ITMS-90208, `.github/revisar-frameworks.sh`). Sin
-  comprobar; la versión especial no pasa por ahí.
+- Una app de iOS 17 con este marco no la recibe App Store Connect (ITMS-90208): por eso no puede ir en la de siempre mientras Alma acepte iOS 17.
