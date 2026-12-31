@@ -31,8 +31,8 @@ vale(CaraSuma.sobra(muchas) == 0 && CaraSuma.sobra(Array(muchas.dropLast())) == 
 // MARK: Lo ajeno y lo roto no se suman
 vale(sirve(CaraSuma.revisa(tomas[4], molde: molde, base: cuatro)) == nil && sirve(CaraSuma.revisa(tomas[1], molde: molde, base: una)) == nil, "otra toma de la misma cara sí se suma")
 vale(sirve(CaraSuma.revisa(tomas[0], molde: otroMolde, base: nil)) == nil, "la primera toma se acomoda en cualquiera de los dos moldes")
-vale([UInt64(77), 78, 81].allSatisfy { sirve(CaraSuma.revisa(toma(persona(molde, $0, 0.007, escala: 1), 9), molde: molde, base: cuatro)) == .otraCara }, "la cara de otra persona no se suma")
-vale(sirve(CaraSuma.revisa(toma(persona(otroMolde, 5, 0.006, escala: 1), 9), molde: molde, base: cuatro)) == .otraCara, "ni la de alguien con otra cabeza")
+vale([UInt64(77), 78, 81].allSatisfy { sirve(CaraSuma.revisa(toma(persona(molde, $0, 0.007, escala: 1), 9), molde: molde, base: cuatro)) == .noCalza }, "una forma que se aparta bastante de la base no se suma")
+vale(sirve(CaraSuma.revisa(toma(persona(otroMolde, 5, 0.006, escala: 1), 9), molde: molde, base: cuatro)) == .noCalza, "ni una cabeza de otra medida")
 func esfera(_ r: Float) -> CaraToma {
     var m = FiguraMalla()
     for i in 0...60 { for k in 0..<60 { let a = Double(i) / 60 * Double.pi, b = Double(k) / 60 * 2 * Double.pi; m.puntos.append(V3(Float(sin(a) * cos(b)), Float(cos(a)), Float(sin(a) * sin(b))) * r) } }
@@ -45,6 +45,10 @@ vale(sirve(CaraSuma.revisa(bultoRaro, molde: molde, base: nil)) != nil, "un bult
 var rota = tomas[1]; rota.forma.puntos[7].y = .nan
 var cortada = tomas[1]; cortada.forma.indices[0] = 9_999_999
 vale(sirve(CaraSuma.revisa(rota, molde: molde, base: cuatro)) == .rota && sirve(CaraSuma.revisa(cortada, molde: molde, base: cuatro)) == .rota && sirve(CaraSuma.revisa(CaraToma(), molde: molde, base: nil)) == .rota, "una malla rota, cortada o vacía no se suma")
+var enorme = tomas[1]; enorme.forma.puntos[7].y = 3e38
+var lejana = tomas[1]; lejana.forma.puntos[7].x = -2.5
+vale(!enorme.sana && !lejana.sana && tomas[1].sana && sirve(CaraSuma.revisa(enorme, molde: molde, base: cuatro)) == .rota && CaraSuma.leeToma(CaraSuma.guarda(enorme)) == nil, "un punto a más de dos metros es un archivo dañado: no se suma ni se abre")
+vale(CaraSuma.antigua(tomas[1].forma.puntos + [V3(3e38, 0, 0)], molde: molde) == nil && CaraFuera.allCases.allSatisfy { $0.texto.hasSuffix("Tu 3D sigue igual.") && !$0.texto.contains("persona") }, "tampoco en el 3D de antes, y se dice sin hablar de quién es")
 vale(CaraSuma.junta(Array(tomas.prefix(4)) + [rota, cortada, CaraToma()], molde: molde).map { separados($0, cuatro) == 0 } ?? false, "y aunque llegara a la cuenta, no cambia nada")
 
 // MARK: Lo que no se vio queda como estaba
@@ -69,7 +73,7 @@ vale(CaraSuma.antigua(bultoRaro.forma.puntos, molde: molde) == nil && CaraSuma.a
 // MARK: De la toma al resultado, y lo que se guarda
 let entera = R.arma(tomas[4], suelto: 0, base: R.Base(moldes: [molde, otroMolde], tomas: [])), ajena = R.arma(toma(persona(molde, 77, 0.007, escala: 1), 9), suelto: 0, base: R.Base(moldes: [molde], tomas: Array(tomas.prefix(2))))
 vale(entera.compuerta == .pasa && entera.hecha?.molde == 0 && entera.hecha?.falta == nil, "una toma completa pasa entera por la compuerta, sobre el molde que mejor le queda")
-vale(ajena.compuerta == .no(.otraCara, nil) && ajena.hecha == nil && R.texto(ajena.compuerta).contains("no se sumó"), "una toma ajena no deja nada que aceptar, y se dice")
+vale(ajena.compuerta == .no(.noCalza, nil) && ajena.hecha == nil && R.texto(ajena.compuerta).contains("no se sumó"), "una toma ajena no deja nada que aceptar, y se dice")
 vale(R.arma(tomas[4], suelto: 0.5, base: R.Base(moldes: [molde], tomas: [])).hecha == nil && R.arma(rota, suelto: 0, base: R.Base(moldes: [molde], tomas: [])).hecha == nil, "ni una en pedazos o rota")
 let medio = R.arma(toma(yo, 321) { $0.x > -0.03 }, suelto: 0, base: R.Base(moldes: [molde], tomas: [])), completado = R.arma(toma(yo, 322) { $0.x > -0.03 }, suelto: 0, base: R.Base(moldes: [molde], tomas: [tomas[0]]))
 vale(medio.compuerta == .falta(.derecha) && completado.compuerta == .pasa, "si a una toma le faltó un lado que otra ya vio, no hace falta repetirlo")
@@ -89,6 +93,9 @@ if let j = CaraSuma.junta([conColor], molde: molde) {
     vale(CaraSuma.leeCara(d).map { $0.forma.puntos == c.forma.puntos && $0.forma.indices == c.forma.indices && $0.colores == c.colores } ?? false, "lo que se guarda es lo que se lee")
     vale(CaraSuma.leeToma(t).map { $0.forma.puntos == conColor.forma.puntos && $0.confianza == conColor.confianza && $0.finos == conColor.finos && $0.calidad == conColor.calidad } ?? false, "la toma también, para poder volver a sumar")
     vale(CaraSuma.leeCara(d.prefix(d.count - 1)) == nil && CaraSuma.leeCara(Data()) == nil && CaraSuma.leeCara(Data(repeating: 7, count: 500)) == nil && CaraSuma.leeToma(d) == nil, "un archivo cortado, vacío o de otra cosa no se abre")
+    let otra = CaraSuma.guarda(tomas[1])
+    vale((try? CaraSuma.leeTomas([(n: 1, datos: t), (n: 4, datos: otra)]))?.map(\.n) == [1, 4] && (try? CaraSuma.leeTomas([]))?.isEmpty == true, "las tomas guardadas se leen todas, en su orden")
+    vale([nil, Data(), otra.prefix(otra.count - 9)].allSatisfy { mala in (try? CaraSuma.leeTomas([(n: 1, datos: t), (n: 2, datos: mala), (n: 3, datos: otra)])) == nil }, "si una no se puede leer, no se sigue con las demás: nada se suma ni se quita")
     var malo = d; malo.replaceSubrange((32 + c.forma.puntos.count * 12)..<(36 + c.forma.puntos.count * 12), with: [255, 255, 255, 255])
     vale(CaraSuma.leeCara(malo) == nil, "un índice que apunta a la nada no se dibuja")
 } else { vale(false, "con color también se suma") }

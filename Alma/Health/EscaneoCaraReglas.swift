@@ -81,6 +81,8 @@ enum EscaneoCaraReglas {
     // MARK: Antes de empezar
 
     static let antes = "Quítate los lentes y busca buena luz"
+    /// Antes de la toma: qué se guarda, dónde se queda y cómo se borra.
+    static let queSeGuarda = "Se guardan la forma y el color de tu cara, solo en este aparato: no van a internet ni a iCloud. Los borras cuando quieras en Mejorar mi 3D, con «Borrar mi 3D»."
     static let sinTrueDepth = "Para escanear tu cara hace falta un iPhone o iPad con Face ID."
     static let espacioMinimo: Int64 = 300_000_000
     /// Por qué no se puede empezar, dicho para la persona. nil = adelante.

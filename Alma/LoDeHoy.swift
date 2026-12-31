@@ -168,6 +168,9 @@ final class LoDeHoy {
         return e
     }
 
+    /// La huella de la cuenta de ahora para guardar algo suyo en este teléfono sin escribir su correo (el escaneo). nil sin cuenta.
+    static func quien(para: String) -> String? { yo().map { huella(para + ":" + $0) } }
+
     private static let codificador: JSONEncoder = { let e = JSONEncoder(); e.dateEncodingStrategy = .secondsSince1970; return e }()
     private static let decodificador: JSONDecoder = { let d = JSONDecoder(); d.dateDecodingStrategy = .secondsSince1970; return d }()
 

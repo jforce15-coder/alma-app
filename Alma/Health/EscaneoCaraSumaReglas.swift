@@ -24,9 +24,9 @@ struct CaraToma {
     var calidad: Float = 1
     static func fina(_ m: FiguraMalla) -> FiguraMalla { CaraMallaReglas.parte(CaraMallaReglas.parte(m)) }
 
-    /// Ni vacía, ni cortada, ni con números rotos.
+    /// Ni vacía, ni cortada, ni con números rotos o enormes.
     var sana: Bool {
-        guard forma.puntos.count >= 1_500, forma.puntos.count <= 400_000, confianza.count == forma.puntos.count, calidad.isFinite, forma.puntos.allSatisfy({ CaraCuenta.sano($0) }) else { return false }
+        guard forma.puntos.count >= 1_500, forma.puntos.count <= 400_000, confianza.count == forma.puntos.count, calidad.isFinite, forma.puntos.allSatisfy({ CaraCuenta.cabe($0) }) else { return false }
         return forma.indices.count % 3 == 0 && forma.indices.allSatisfy { Int($0) < forma.puntos.count }
     }
 }
@@ -53,12 +53,12 @@ enum CaraZona: Int, CaseIterable {
 
 /// Por qué una toma no se suma, dicho para la persona.
 enum CaraFuera: Error, Equatable, CaseIterable {
-    case rota, noEsCara, otraCara
+    case rota, noEsCara, noCalza
     var texto: String {
         switch self {
         case .rota: return "Esa toma salió incompleta y no se sumó. Tu 3D sigue igual."
         case .noEsCara: return "Ahí no se ve bien una cara, así que no se sumó. Tu 3D sigue igual."
-        case .otraCara: return "Esa toma no se parece a tu 3D, así que no se sumó. Tu 3D sigue igual."
+        case .noCalza: return "Esa toma no calza con tu 3D, así que no se sumó. Tu 3D sigue igual."
         }
     }
 }
@@ -330,7 +330,9 @@ enum CaraSuma {
     // MARK: ¿Se suma?
 
     /// Contra el molde (una cara cualquiera) y contra lo que ya se sumó (esta cara): cuánto se puede separar el centro, y
-    /// cuánto de él tiene que verse. La cara de otra persona se separa bastante más que un gesto o el grano de la cámara.
+    /// cuánto de él tiene que verse. Una forma que se aparta más
+    /// que un gesto o el grano de la cámara no calza. No dice de quién es la cara: una cabeza parecida puede calzar, y por eso cada
+    /// toma tiene su tope y se puede deshacer.
     static let caraSepara: Float = 0.003, mismaSepara: Float = 0.0013, viejaSepara: Float = 0.0019, cubreMinimo = 0.75
     static func revisa(_ t: CaraToma, molde m: CaraMolde, base: CaraJunta?) -> Result<Acomodo, CaraFuera> {
         guard t.sana else { return .failure(.rota) }
@@ -338,7 +340,7 @@ enum CaraSuma {
         guard let a = acomoda(l, molde: m), a.separa <= caraSepara, a.cubre >= cubreMinimo, a.lugar.escala > tamano.lowerBound, a.lugar.escala < tamano.upperBound else { return .failure(.noEsCara) }
         guard let b = base else { return .success(a) }
         let n = FiguraMalla(puntos: b.puntos, indices: m.forma.indices).normales(), e = escala(b)
-        guard let c = acomoda(l, a: b.puntos, normales: n, molde: m, desde: a.lugar, tamano: (e * 0.95)...(e * 1.05), radio: 0.012), c.separa <= mismaSepara, c.cubre >= cubreMinimo else { return .failure(.otraCara) }
+        guard let c = acomoda(l, a: b.puntos, normales: n, molde: m, desde: a.lugar, tamano: (e * 0.95)...(e * 1.05), radio: 0.012), c.separa <= mismaSepara, c.cubre >= cubreMinimo else { return .failure(.noCalza) }
         return .success(c)
     }
     private static func escala(_ j: CaraJunta) -> Float { CaraCuenta.mediana(j.lugares.map(\.escala)) ?? 1 }
@@ -346,7 +348,7 @@ enum CaraSuma {
     /// Un 3D guardado de antes (solo sus puntos, en metros y con y hacia arriba): no dice para dónde mira ni trae solo la cara.
     /// Se prueba en doce direcciones; si de verdad hay una cabeza, entra como una toma más, que pesa poco. Si no, nil.
     static func antigua(_ p: [SIMD3<Float>], molde m: CaraMolde) -> CaraToma? {
-        guard p.count >= 1_500, p.allSatisfy({ CaraCuenta.sano($0) }), let alto = p.map(\.y).max(), let tope = m.forma.puntos.map(\.y).max() else { return nil }
+        guard p.count >= 1_500, p.allSatisfy({ CaraCuenta.cabe($0, 50) }), let alto = p.map(\.y).max(), let tope = m.forma.puntos.map(\.y).max() else { return nil }
         let cabeza = p.filter { $0.y > alto - 0.30 }, cima = p.filter { $0.y > alto - 0.10 }
         guard cabeza.count >= 1_500, !cima.isEmpty else { return nil }
         let eje = cima.reduce(CaraCuenta.cero, +) / Float(cima.count)
@@ -565,6 +567,14 @@ enum CaraSuma {
         guard let t = lee(d), t.confianza.isEmpty, t.finos.count == t.forma.puntos.count, !t.forma.indices.isEmpty else { return nil }
         return CaraMalla(forma: t.forma, colores: t.finos)
     }
+    /// Las tomas guardadas, todas o ninguna: si falta leer una (nil = no se pudo abrir), no se suma ni se deshace nada, para no
+    /// quitar una buena por error.
+    static func leeTomas(_ a: [(n: Int, datos: Data?)]) throws -> [(n: Int, toma: CaraToma)] {
+        try a.map { x in
+            guard let d = x.datos, let t = leeToma(d) else { throw FiguraFallo.noSeLeyo }
+            return (n: x.n, toma: t)
+        }
+    }
     static func leeToma(_ d: Data) -> CaraToma? { lee(d).flatMap { $0.sana ? $0 : nil } }
 
     private static func escribe(_ f: FiguraMalla, _ confianza: [UInt8], _ colores: [SIMD4<UInt8>], _ calidad: Float) -> Data {
@@ -595,7 +605,7 @@ enum CaraSuma {
             t.forma.puntos.reserveCapacity(puntos); t.forma.indices.reserveCapacity(indices); t.finos.reserveCapacity(colores)
             for _ in 0..<puntos {
                 let p = SIMD3<Float>(Float(bitPattern: n(o)), Float(bitPattern: n(o + 4)), Float(bitPattern: n(o + 8)))
-                guard CaraCuenta.sano(p) else { return nil }
+                guard CaraCuenta.cabe(p) else { return nil }
                 t.forma.puntos.append(p); o += 12
             }
             for _ in 0..<indices { let v = n(o); guard v < UInt32(puntos) else { return nil }; t.forma.indices.append(v); o += 4 }

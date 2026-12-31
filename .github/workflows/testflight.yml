@@ -3512,6 +3512,22 @@ jobs:
           [ "$(grep -cF 'EscaneoRostroVista(' <<< "$LV")" = "1" ] && grep -qF 'case .cara: caraToma' <<< "$LV" && ! grep -E '(sheet|fullScreenCover|popover)\(' <<< "$LV" | grep -qE 'caraToma|EscaneoRostroVista' \
             || { echo "::error file=$V::La toma de la cara se dibuja una sola vez, dentro del ZStack («case .cara: caraToma»), debajo de la tapa: nunca en una hoja aparte."; exit 1; }
           # Una toma se suma, nunca reemplaza; se guarda cifrada y se puede deshacer. «Lo hago solo» es solo del cuerpo.
+          # Todas las tomas o ninguna, y antes de la toma se dice qué se guarda y cómo se borra.
+          for q in 'try CaraSuma.leeTomas(' 'Text(EscaneoCaraReglas.queSeGuarda)' 'guard cara == nil || r.tomas.contains'; do
+            grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: si una toma guardada no se puede leer, no se suma ni se deshace nada, y antes de la toma se dice qué se guarda."; exit 1; }
+          done
+          # Cada cuenta tiene su carpeta (EscaneoDuenoReglas): con otra, o sin cuenta, no se enseña, no se suma y no se borra.
+          D=Alma/Health/EscaneoDuenoReglas.swift
+          for q in 'static var dueno: String? { LoDeHoy.quien(para: "escaneo") }' 'static var raiz: URL { base.appendingPathComponent(EscaneoDuenoReglas.carpeta(dueno), isDirectory: true) }' 'guard let d = dueno else { throw FiguraFallo.sinCuenta }' 'guard n.url.path.hasPrefix(raiz.path + "/") else' 'EscaneoDuenoReglas.reparte(base, huella: dueno)' '{ _ in if m.cambioLaCuenta { vuelve() } }' '{ _ in if dueno != EscaneoGuardado.dueno { deNuevo() } }'; do
+            grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: el escaneo es de la cuenta que lo guardó, y al cambiar de cuenta la pantalla se cierra y la portada se arma de nuevo."; exit 1; }
+          done
+          [ "$(grep -cE '\bbase\b.*FiguraReglas\.elegido' <<< "$LV")" = "2" ] && [ "$(grep -E '^import ' "$D" | tr '\n' ' ')" = "import Foundation " ] && ! grep -nE 'removeItem|contents\(|copyItem|URLSession|UserDefaults' "$D" \
+            || { echo "::error file=$D::EscaneoDuenoReglas solo muda carpetas: no borra, no lee ni copia lo que llevan dentro. Fuera de la carpeta de cada cuenta solo se guarda el avatar estándar elegido."; exit 1; }
+          # Con un escaneo abierto en otra ventana, lo guardado no se borra ni se deshace: se dice.
+          for f in 'func borrar()' 'func borrarTodo()' 'func deshaceToma()'; do
+            grep -A2 -F "$f" <<< "$LV" | grep -q 'guard !ocupado(' || { echo "::error file=$V::«$f» empieza con «guard !ocupado(…)»: en el iPad puede haber un escaneo abierto en otra ventana."; exit 1; }
+          done
+          xcrun swiftc Alma/Health/EscaneoDuenoReglas.swift Pruebas/EscaneoDueno/main.swift -o /tmp/escaneo-dueno && /tmp/escaneo-dueno
           for q in 'EscaneoCaraReglas.seSuma(' 'try f.linkItem(at: t.url' 'attributes: [.protectionKey: FileProtectionType.complete]) else { throw FiguraFallo.noSeGuardo }' 'm.deshaceToma()' 'if m.parte == .cara { preparoCara } else { preparoCuerpo }' 'for x in try f.contentsOfDirectory(at: nuevo'; do
             grep -qF -- "$q" <<< "$LV" || { echo "::error file=$V::Falta «$q»: la toma nueva se suma a las de antes (que siguen guardadas, cifradas), se puede deshacer, y la cara no pasa por «Lo hago solo»."; exit 1; }
           done

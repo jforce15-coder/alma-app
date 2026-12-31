@@ -11,6 +11,8 @@ private struct FiguraFuente: Equatable { let url: URL, origen: FiguraOrigen, par
 
 /// La cara guardada, leída para sumarle una toma o quitarle la última: sus tomas en orden y los moldes que se pueden usar.
 private struct CaraLeida {
+    /// De qué cuenta es: si cambia a la mitad, no se guarda nada.
+    let raiz: URL
     var tomas: [(n: Int, url: URL, toma: CaraToma)] = [], nombres: [FiguraEstandar] = [], moldes: [CaraMolde] = []
     /// El 3D de antes de las tomas, si de verdad es una cabeza: entra como base (la toma 0) y no se cuenta como toma.
     var vieja: CaraToma?
@@ -21,7 +23,11 @@ private struct CaraLeida {
 /// Nada de esta pantalla usa la red ni el Hub: lo cuida «Probar el escaneo» (testflight.yml). Es privado a este archivo a
 /// propósito: el compilador no deja que otra parte de la app lea el cuerpo de nadie.
 private enum EscaneoGuardado {
-    static var raiz: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Escaneo", isDirectory: true) }
+    static var base: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Escaneo", isDirectory: true) }
+    /// La huella de la cuenta de ahora (nunca el correo), o nil si nadie entró.
+    static var dueno: String? { LoDeHoy.quien(para: "escaneo") }
+    /// Lo de esta cuenta y nada más (EscaneoDuenoReglas). Sin cuenta es una carpeta que nunca se crea: no hay nada que enseñar.
+    static var raiz: URL { base.appendingPathComponent(EscaneoDuenoReglas.carpeta(dueno), isDirectory: true) }
     static func carpeta(_ p: EscaneoParte, enCurso: Bool = false) -> URL { raiz.appendingPathComponent(EscaneoReglas.carpeta(p, enCurso: enCurso), isDirectory: true) }
     /// La figura de la persona (lo que trajo o el último escaneo que aceptó), la que se está trayendo y la anterior.
     static func carpeta(_ nombre: String) -> URL { raiz.appendingPathComponent(nombre, isDirectory: true) }
@@ -37,11 +43,11 @@ private enum EscaneoGuardado {
     static func modelo(en c: URL) -> URL? {
         FiguraTipo.allCases.map { c.appendingPathComponent(FiguraReglas.archivo($0)) }.first { FileManager.default.fileExists(atPath: $0.path) }
     }
-    /// El avatar estándar que la persona eligió, o nil si todavía no elige.
-    static var estandar: FiguraEstandar? { FiguraEstandar.lee(FileManager.default.contents(atPath: raiz.appendingPathComponent(FiguraReglas.elegido).path)) }
+    /// El avatar estándar que se eligió en este aparato (no es de nadie, sirve para todos), o nil si todavía no elige.
+    static var estandar: FiguraEstandar? { FiguraEstandar.lee(FileManager.default.contents(atPath: base.appendingPathComponent(FiguraReglas.elegido).path)) }
     static func guarda(_ e: FiguraEstandar) {
-        guard (try? preparaRaiz()) != nil else { return }
-        FileManager.default.createFile(atPath: raiz.appendingPathComponent(FiguraReglas.elegido).path, contents: e.guardado, attributes: [.protectionKey: FileProtectionType.complete])
+        guard (try? preparaBase()) != nil else { return }
+        FileManager.default.createFile(atPath: base.appendingPathComponent(FiguraReglas.elegido).path, contents: e.guardado, attributes: [.protectionKey: FileProtectionType.complete])
     }
     /// La malla de un avatar estándar: viene con la app y no es de nadie.
     static func fuente(_ e: FiguraEstandar) -> FiguraFuente? {
@@ -59,12 +65,33 @@ private enum EscaneoGuardado {
     static var hayAnterior: Bool { modelo(en: carpeta(FiguraReglas.carpetaAnterior)) != nil }
     static var hayAlgo: Bool { hayFigura || hayAnterior || EscaneoParte.allCases.contains { modelo($0) != nil } }
 
-    /// La raíz, cifrada y fuera de la copia de iCloud.
-    private static func preparaRaiz() throws {
-        try FileManager.default.createDirectory(at: raiz, withIntermediateDirectories: true, attributes: cifrado)
-        var r = raiz, v = URLResourceValues()
+    /// La carpeta de los escaneos, cifrada y fuera de la copia de iCloud (con todo lo que lleva dentro).
+    private static func preparaBase() throws {
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true, attributes: cifrado)
+        var r = base, v = URLResourceValues()
         v.isExcludedFromBackup = true
         try r.setResourceValues(v)
+    }
+    /// La de esta cuenta. Sin cuenta no se guarda nada.
+    private static func preparaRaiz() throws {
+        guard let d = dueno else { throw FiguraFallo.sinCuenta }
+        try preparaBase()
+        try FileManager.default.createDirectory(at: base.appendingPathComponent(EscaneoDuenoReglas.carpeta(d), isDirectory: true), withIntermediateDirectories: true, attributes: cifrado)
+    }
+    /// Lo guardado antes de que cada cuenta tuviera su carpeta: pasa a la cuenta abierta o se aparta, sin perderse. true = se movió algo.
+    static func reparte() -> Bool {
+        guard !EscaneoDuenoReglas.sueltas(base).isEmpty, (try? preparaBase()) != nil else { return false }
+        if dueno != nil { try? preparaRaiz() }
+        let bien = EscaneoDuenoReglas.reparte(base, huella: dueno)
+        if bien { repara() }   // la figura que iba de paso, ya en su cuenta
+        return bien
+    }
+    static var hayPorTomar: Bool { !EscaneoDuenoReglas.porTomar(base, huella: dueno).isEmpty }
+    static func toma() -> Bool {
+        guard (try? preparaRaiz()) != nil else { return false }
+        let bien = EscaneoDuenoReglas.toma(base, huella: dueno)
+        repara()
+        return bien
     }
     /// Deja esa carpeta vacía, dentro de la raíz.
     private static func vacia(_ u: URL) throws {
@@ -130,6 +157,8 @@ private enum EscaneoGuardado {
     /// Lo nuevo queda en su lugar solo cuando la persona lo vio y lo aceptó. Las fotos se borran ahí mismo: ya no hacen falta.
     /// Un cuerpo pasa a ser su figura, y la que tenía queda de anterior; en una cara, la carpeta nueva ya trae las tomas de antes.
     static func acepta(_ n: FiguraFuente) throws {
+        // Si la cuenta cambió mientras se miraba, esto ya no es de quien está.
+        guard n.url.path.hasPrefix(raiz.path + "/") else { throw FiguraFallo.noSeGuardo }
         let f = FileManager.default, m = n.url, nuevo = m.deletingLastPathComponent(), final = n.parte == .cara ? carpeta(.cara) : carpeta(FiguraReglas.carpeta), anterior = carpeta(FiguraReglas.carpetaAnterior)
         for n in ["Fotos", "Puntos"] {
             let u = nuevo.appendingPathComponent(n, isDirectory: true)
@@ -173,24 +202,30 @@ private enum EscaneoGuardado {
     }
     // MARK: La cara: una base a la que se suman tomas (Juan, 31-dic-2026)
 
-    private static func archivosToma() -> [(n: Int, url: URL)] {
-        let us = (try? FileManager.default.contentsOfDirectory(at: carpeta(.cara), includingPropertiesForKeys: nil)) ?? []
+    private static func archivosToma() throws -> [(n: Int, url: URL)] {
+        let c = carpeta(.cara)
+        guard FileManager.default.fileExists(atPath: c.path) else { return [] }
+        let us = try FileManager.default.contentsOfDirectory(at: c, includingPropertiesForKeys: nil)
         return us.compactMap { u in CaraSuma.numero(u.lastPathComponent).map { (n: $0, url: u) } }.sorted { $0.n < $1.n }
     }
     /// Cuántas tomas lleva (la base de antes, la 0, no cuenta) y qué se anotó.
-    static var tomasCara: Int { archivosToma().filter { $0.n > 0 }.count }
+    static var tomasCara: Int { ((try? archivosToma()) ?? []).filter { $0.n > 0 }.count }
     static var resumenCara: EscaneoCaraReglas.Resumen? { EscaneoCaraReglas.Resumen.lee(FileManager.default.contents(atPath: carpeta(.cara).appendingPathComponent(EscaneoCaraReglas.Resumen.archivo).path)) }
 
-    /// Lee las tomas y los moldes. Tarda un momento: va fuera del hilo principal. Una toma dañada no se usa.
-    static func leeCara() -> CaraLeida {
-        var r = CaraLeida()
+    /// Lee las tomas y los moldes. Tarda un momento: va fuera del hilo principal. Todas o ninguna: si una no se puede leer,
+    /// falla antes de tocar nada (CaraSuma.leeTomas).
+    static func leeCara() throws -> CaraLeida {
+        var r = CaraLeida(raiz: raiz)
         // El molde queda fijo desde la primera toma: así lo que ninguna vio no cambia solo.
         let suyo = resumenCara.flatMap { FiguraEstandar.lee(Data($0.molde.utf8)) } ?? estandar
         for e in suyo.map({ [$0] }) ?? FiguraEstandar.allCases {
             guard let u = fuente(e)?.url, let d = FileManager.default.contents(atPath: u.path), let c = try? d.withUnsafeBytes({ try FiguraReglas.malla($0) }), let m = CaraMolde(cuerpo: c) else { continue }
             r.nombres.append(e); r.moldes.append(m)
         }
-        for a in archivosToma() { if let d = FileManager.default.contents(atPath: a.url.path), let t = CaraSuma.leeToma(d) { r.tomas.append((n: a.n, url: a.url, toma: t)) } }
+        let us = try archivosToma(), ts = try CaraSuma.leeTomas(us.map { (n: $0.n, datos: FileManager.default.contents(atPath: $0.url.path)) })
+        r.tomas = zip(us, ts).map { (n: $0.n, url: $0.url, toma: $1.toma) }
+        // La cara ya sumada siempre tiene sus tomas al lado.
+        guard cara == nil || r.tomas.contains(where: { $0.n > 0 }) else { throw FiguraFallo.noSeLeyo }
         if r.tomas.isEmpty, let m = r.moldes.first, let u = modelo(en: carpeta(.cara)), let e = try? SCNScene(url: u, options: nil) { r.vieja = CaraSuma.antigua(FiguraEscena.puntos(e.rootNode, muestra: 40_000), molde: m) }
         return r
     }
@@ -199,7 +234,8 @@ private enum EscaneoGuardado {
     }
     /// Arma la carpeta por aceptar: las tomas que se quedan (las mismas, enlazadas), la cara ya sumada y su nota. Lo guardado no
     /// se toca. El 3D de antes de las tomas también se queda: si se deshacen todas, vuelve a verse.
-    private static func carpetaCara(_ quedan: [(n: Int, url: URL, toma: CaraToma)], _ malla: CaraMalla, molde: FiguraEstandar, falta: CaraZona?) throws -> URL {
+    private static func carpetaCara(_ quedan: [(n: Int, url: URL, toma: CaraToma)], _ malla: CaraMalla, molde: FiguraEstandar, falta: CaraZona?, en r: URL) throws -> URL {
+        guard r == raiz else { throw FiguraFallo.noSeGuardo }   // la cuenta cambió a la mitad
         let f = FileManager.default, u = carpeta(.cara, enCurso: true)
         try vacia(u)
         for t in quedan { try f.linkItem(at: t.url, to: u.appendingPathComponent(CaraSuma.archivoToma(t.n))) }
@@ -214,7 +250,7 @@ private enum EscaneoGuardado {
         guard l.nombres.indices.contains(h.molde) else { throw FiguraFallo.noSeGuardo }
         var quedan = l.tomas
         if let i = CaraSuma.sobra(quedan.map(\.toma)) { quedan.remove(at: i) }
-        let m = try carpetaCara(quedan, h.malla, molde: l.nombres[h.molde], falta: h.falta), u = m.deletingLastPathComponent()
+        let m = try carpetaCara(quedan, h.malla, molde: l.nombres[h.molde], falta: h.falta, en: l.raiz), u = m.deletingLastPathComponent()
         if let v = l.vieja { try pone(CaraSuma.guarda(v), u.appendingPathComponent(CaraSuma.archivoToma(0))) }
         try pone(CaraSuma.guarda(h.toma), u.appendingPathComponent(CaraSuma.archivoToma((l.tomas.map(\.n).max() ?? 0) + 1)))
         return (url: m, tomas: quedan.filter { $0.n > 0 }.count + 1)
@@ -222,23 +258,27 @@ private enum EscaneoGuardado {
     /// Quita la última toma y vuelve a sumar las demás: queda exactamente lo de antes. Sin más tomas, vuelve el 3D de antes (si
     /// había) o nada. Tarda un momento: va fuera del hilo principal.
     static func deshaceCara() throws {
-        let f = FileManager.default, final = carpeta(.cara), l = leeCara(), quedan = Array(l.tomas.dropLast())
+        let f = FileManager.default, final = carpeta(.cara), l = try leeCara(), quedan = Array(l.tomas.dropLast())
+        guard l.tomas.contains(where: { $0.n > 0 }), l.raiz == raiz else { throw FiguraFallo.noSeLeyo }
         guard quedan.contains(where: { $0.n > 0 }) else {
             if modelo(en: final) == nil { return try f.removeItem(at: final) }
-            for u in archivosToma().map(\.url) + [CaraSuma.archivo, EscaneoCaraReglas.Resumen.archivo].map({ final.appendingPathComponent($0) }) where f.fileExists(atPath: u.path) { try f.removeItem(at: u) }
+            for u in l.tomas.map(\.url) + [CaraSuma.archivo, EscaneoCaraReglas.Resumen.archivo].map({ final.appendingPathComponent($0) }) where f.fileExists(atPath: u.path) { try f.removeItem(at: u) }
             return
         }
         guard let m = l.moldes.first, let e = l.nombres.first, let j = CaraSuma.junta(quedan.map(\.toma), molde: m) else { throw FiguraFallo.noSeGuardo }
-        let nuevo = try carpetaCara(quedan, CaraSuma.viste(j, molde: m), molde: e, falta: CaraSuma.falta(CaraSuma.zonas(j, molde: m))).deletingLastPathComponent()
+        let nuevo = try carpetaCara(quedan, CaraSuma.viste(j, molde: m), molde: e, falta: CaraSuma.falta(CaraSuma.zonas(j, molde: m)), en: l.raiz).deletingLastPathComponent()
+        guard final == carpeta(.cara) else { throw FiguraFallo.noSeGuardo }
         _ = try f.replaceItemAt(final, withItemAt: nuevo)
     }
 
-    static func borraNueva() { try? FileManager.default.removeItem(at: carpeta(FiguraReglas.carpetaNueva)) }
+    /// Dónde puede haber quedado algo a medias: en cualquier cuenta de este aparato, o donde se guardaba antes de que hubiera dueños.
+    private static var todas: [URL] { [base] + EscaneoDuenoReglas.deTodos(base) }
+    static func borraNueva() { todas.forEach { try? FileManager.default.removeItem(at: $0.appendingPathComponent(FiguraReglas.carpetaNueva, isDirectory: true)) } }
     /// Borra lo guardado y lo que haya quedado a medias (o solo una de las dos cosas: EscaneoReglas.carpetasQueBorra), y dice
-    /// si de verdad ya no está.
+    /// si de verdad ya no está. Lo guardado, solo el de esta cuenta; lo que quedó a medias, el de cualquiera.
     @discardableResult static func borra(_ p: EscaneoParte, soloEnCurso: Bool = false, soloGuardado: Bool = false) -> Bool {
         let f = FileManager.default
-        let us = EscaneoReglas.carpetasQueBorra(p, soloEnCurso: soloEnCurso, soloGuardado: soloGuardado).map { raiz.appendingPathComponent($0, isDirectory: true) }
+        let us = EscaneoReglas.carpetasQueBorra(p, soloEnCurso: soloEnCurso, soloGuardado: soloGuardado).flatMap { n in (soloEnCurso ? todas : [raiz]).map { $0.appendingPathComponent(n, isDirectory: true) } }
         us.forEach { try? f.removeItem(at: $0) }
         return !us.contains { f.fileExists(atPath: $0.path) }
     }
@@ -261,7 +301,14 @@ private enum EscaneoGuardado {
         EscaneoParte.allCases.forEach { EscaneoGuardado.borra($0, soloEnCurso: true) }
         EscaneoGuardado.borraNueva()
         EscaneoGuardado.repara()
+        // Lo guardado antes de que cada cuenta tuviera lo suyo. Al arrancar corre un instante después, con la app ya lista, y
+        // con el teléfono bloqueado espera: ahí no se sabe qué cuenta está abierta.
+        Task { @MainActor in
+            guard UIApplication.shared.isProtectedDataAvailable, !despierta, !porRevisar, EscaneoGuardado.reparte() else { return }
+            NotificationCenter.default.post(name: cambioDeLugar, object: nil)
+        }
     }
+    static let cambioDeLugar = Notification.Name("alma.escaneo.cambioDeLugar")
     /// La cámara de Apple puede seguir escribiendo un momento después de cancelar: la limpieza se repite sola un poco más tarde.
     private static func repasa() {
         for s in EscaneoReglas.repasos {
@@ -271,11 +318,37 @@ private enum EscaneoGuardado {
             }
         }
     }
-    func borrar() { paso = EscaneoGuardado.borra(parte) ? .inicio : .falla(EscaneoReglas.noSeBorro) }
+    func borrar() {
+        guard !ocupado(.listo) else { return }
+        paso = EscaneoGuardado.borra(parte) ? .inicio : .falla(EscaneoReglas.noSeBorro)
+    }
+    /// En el iPad puede haber un escaneo abierto en otra ventana: mientras alguien lo hace o lo mira, lo guardado no se borra ni se
+    /// deshace, porque «Usar esta» lo volvería a poner. Se dice, y nada cambia.
+    private func ocupado(_ vuelve: Paso) -> Bool {
+        guard Self.despierta || Self.porRevisar else { return false }
+        otraVez = vuelve; paso = .falla(EscaneoReglas.otraVentana)
+        return true
+    }
+    /// De quién era la cuenta al abrir esta pantalla.
+    let dueno = EscaneoGuardado.dueno
+    var cambioLaCuenta: Bool { EscaneoGuardado.dueno != dueno }
+    /// La persona dijo que lo que había de antes es suyo.
+    func toma() -> Bool {
+        guard !ocupado(.inicio) else { return false }
+        let bien = EscaneoGuardado.toma()
+        if !bien { otraVez = .inicio; paso = .falla(FiguraFallo.noSeGuardo.texto) }
+        return bien
+    }
+    private func sinCuenta() -> Bool {
+        guard dueno == nil else { return false }
+        otraVez = .inicio; paso = .falla(FiguraFallo.sinCuenta.texto)
+        return true
+    }
 
-    func elegir(_ p: EscaneoParte) { parte = p; paso = EscaneoGuardado.modelo(p) == nil ? .preparar : .listo }
+    func elegir(_ p: EscaneoParte) { guard !sinCuenta() else { return }; parte = p; paso = EscaneoGuardado.modelo(p) == nil ? .preparar : .listo }
     /// Borra todo lo que hay de la persona: su figura, la anterior y los escaneos. No toca un escaneo que otra ventana tenga a medias.
     func borrarTodo() -> Bool {
+        guard !ocupado(.inicio) else { return false }
         var bien = EscaneoGuardado.borraFigura()
         for p in EscaneoParte.allCases where !EscaneoGuardado.borra(p, soloGuardado: true) { bien = false }
         if !bien { otraVez = .inicio; paso = .falla(EscaneoReglas.noSeBorro) }
@@ -323,6 +396,7 @@ private enum EscaneoGuardado {
         return false
     }
     func trae(_ u: URL) {
+        guard !sinCuenta() else { return }
         otraVez = .inicio
         guard !Self.despierta, !Self.porRevisar else { paso = .falla("Ya hay un 3D abierto en otra ventana."); return }
         espera = true; Self.porRevisar = true; paso = .trayendo
@@ -369,8 +443,9 @@ private enum EscaneoGuardado {
             if permiso == .notDetermined { permiso = await AVCaptureDevice.requestAccess(for: .video) ? .authorized : .denied }
             guard let self, !Task.isCancelled, self.mia else { return }   // cerró la pantalla mientras iOS preguntaba
             if let f = EscaneoCaraReglas.freno(conTrueDepth: EscaneoCaraAparato.sirve, camaraNegada: permiso != .authorized, libre: EscaneoGuardado.libre) { return self.falla(f) }
-            let l = await Task.detached(priority: .userInitiated) { autoreleasepool { EscaneoGuardado.leeCara() } }.value
+            let r = await Task.detached(priority: .userInitiated) { autoreleasepool { Result { try EscaneoGuardado.leeCara() } } }.value
             guard !Task.isCancelled, self.mia else { return }
+            guard let l = try? r.get() else { return self.falla(FiguraFallo.noSeLeyo.texto) }
             guard !l.moldes.isEmpty else { return self.falla("No se pudo preparar el escaneo. Prueba otra vez.") }
             self.cara = l
         }]
@@ -393,14 +468,14 @@ private enum EscaneoGuardado {
     }
     /// Quita la última toma. Mientras vuelve a sumar las demás, la limpieza espera.
     func deshaceToma() {
-        guard !Self.despierta, !Self.porRevisar else { return }
+        guard !ocupado(.listo) else { return }
         otraVez = .listo
         despierto(true)
         paso = .armando(0)
         tareas = [Task { [weak self] in
-            let bien = await Task.detached(priority: .userInitiated) { (try? autoreleasepool { try EscaneoGuardado.deshaceCara() }) != nil }.value
+            let r = await Task.detached(priority: .userInitiated) { autoreleasepool { Result { try EscaneoGuardado.deshaceCara() } } }.value
             guard let self, !Task.isCancelled, self.mia else { return EscaneoModelo.limpiaRestos() }
-            guard bien else { return self.falla("No se pudo deshacer. Tu 3D sigue igual.") }
+            if case .failure(let e) = r { return self.falla(e as? FiguraFallo == .noSeLeyo ? FiguraFallo.noSeLeyo.texto : "No se pudo deshacer. Tu 3D sigue igual.") }
             self.despierto(false)
             self.paso = EscaneoGuardado.modelo(.cara) == nil ? .inicio : .listo
         }]
@@ -547,6 +622,7 @@ struct EscaneoVista: View {
     @Environment(\.dismiss) private var cerrar
     @State private var borrar = false
     @State private var borrarTodo = false
+    @State private var esMio = false
     @State private var traer = false
     @State private var abierta = false
     @State private var fallo: FiguraFallo?
@@ -593,6 +669,8 @@ struct EscaneoVista: View {
         }
         .onAppear { EscaneoModelo.limpiaRestos() }
         .onDisappear { m.salir() }
+        // Entró o salió otra cuenta: esta pantalla era de la de antes.
+        .onReceive(NotificationCenter.default.publisher(for: MundosGuardados.cuentaNueva)) { _ in if m.cambioLaCuenta { vuelve() } }
         .modifier(EscaneoVigia(tapada: $tapada))
         .foregroundStyle(Tinta.tinta)
         .preferredColorScheme(.light)
@@ -630,9 +708,14 @@ struct EscaneoVista: View {
             if let t = FiguraReglas.recuperar(hayFigura: EscaneoGuardado.hayFigura, hayAnterior: EscaneoGuardado.hayAnterior) {
                 Fila(t, EscaneoGuardado.hayFigura ? "La de ahora se guarda" : "La que guardaste antes") { Image(systemName: "arrow.uturn.backward").foregroundStyle(Tinta.suave) }.boton { if m.recupera() { vuelve() } }
             }
+            if EscaneoGuardado.hayPorTomar { Fila(EscaneoDuenoReglas.hayUno, "Si es tuyo, tócalo para guardarlo en tu cuenta") { flecha }.boton { esMio = true } }
             if EscaneoGuardado.hayAlgo { BotonClaro("Borrar mi 3D", rojo: true) { borrarTodo = true } }
             Text("Solo adultos, y con su permiso.").font(Tipo.sans(14)).foregroundStyle(Tinta.suave)
         }
+        .confirmationDialog("¿Ese 3D es tuyo?", isPresented: $esMio, titleVisibility: .visible) {
+            Button("Sí, es mío") { if m.toma() { vuelve() } }
+            Button("No", role: .cancel) {}
+        } message: { Text("Se guardó en este aparato antes de que cada cuenta tuviera el suyo. Si no es tuyo, se queda donde está.") }
         .confirmationDialog("¿Borrar tu 3D de este aparato?", isPresented: $borrarTodo, titleVisibility: .visible) {
             Button("Borrar todo", role: .destructive) { if m.borrarTodo() { vuelve() } }
             Button("Cancelar", role: .cancel) {}
@@ -736,6 +819,7 @@ struct EscaneoVista: View {
             Text(EscaneoCaraReglas.antes).font(Tipo.serif(44)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             if EscaneoCaraAparato.sirve {
                 Text("Gira la cabeza, mueve el teléfono o las dos cosas: da igual.").font(Tipo.sans(16))
+                Text(EscaneoCaraReglas.queSeGuarda).font(Tipo.sans(14)).foregroundStyle(Tinta.suave).fixedSize(horizontal: false, vertical: true)
                 Pildora("Empezar") { m.empiezaCara() }.padding(.top, 8)
             } else {
                 Text(EscaneoCaraReglas.sinTrueDepth).font(Tipo.sans(16))
@@ -953,6 +1037,8 @@ struct EscaneoAvatar: View {
     @State private var mejorar = false
     /// El modelo está suelto mientras «Mejorar mi 3D» está abierta y hasta saber qué quedó guardado.
     @State private var suelto = false
+    /// De quién es lo que se está viendo.
+    @State private var dueno = EscaneoGuardado.dueno
     @State private var tapada = UIScreen.main.isCaptured
     @State private var aLaVista = false
     @State private var roto = false
@@ -971,16 +1057,21 @@ struct EscaneoAvatar: View {
     var body: some View {
         cubo
             .onAppear { busca() }
+            .onReceive(NotificationCenter.default.publisher(for: MundosGuardados.cuentaNueva)) { _ in if dueno != EscaneoGuardado.dueno { deNuevo() } }
+            .onReceive(NotificationCenter.default.publisher(for: EscaneoModelo.cambioDeLugar)) { _ in deNuevo() }
             .modifier(EscaneoVigia(tapada: $tapada))
             .fullScreenCover(isPresented: $mejorar, onDismiss: { busca(); suelto = false }) { EscaneoVista() }
     }
 
     /// Lo que hay guardado ahora: al entrar y al volver de «Mejorar mi 3D». Si cambió la figura, el cubo se arma otra vez.
     private func busca() {
+        dueno = EscaneoGuardado.dueno
         estandar = EscaneoGuardado.estandar ?? estandar
         fuentes = EscaneoGuardado.fuentes(estandar)
         if roto { roto = false; seVe = nil; vuelta += 1 }
     }
+    /// Es otra cuenta, o lo guardado cambió de lugar: se suelta lo que se veía y se arma lo de ahora.
+    private func deNuevo() { seVe = nil; roto = false; vuelta += 1; busca() }
     /// La persona eligió: se guarda en este aparato y se ve ahí mismo, aunque no se haya podido guardar.
     private func escoge(_ e: FiguraEstandar) { estandar = e; EscaneoGuardado.guarda(e); busca() }
     private var eligiendo: Bool { FiguraReglas.elige(candidatas: fuentes.map(\.origen), ningunaAbre: roto) }

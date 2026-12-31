@@ -46,6 +46,8 @@ enum CaraCuenta {
     static func largo(_ a: SIMD3<Float>) -> Float { punto(a, a).squareRoot() }
     static func unidad(_ a: SIMD3<Float>) -> SIMD3<Float> { let l = largo(a); return l > 1e-12 ? a / l : cero }
     static func sano(_ p: SIMD3<Float>) -> Bool { p.x.isFinite && p.y.isFinite && p.z.isFinite }
+    /// A menos de `m` metros en cada eje. Una cara, y hasta un cuerpo, caben de sobra; más lejos es un archivo dañado.
+    static func cabe(_ p: SIMD3<Float>, _ m: Float = 2) -> Bool { sano(p) && abs(p.x) < m && abs(p.y) < m && abs(p.z) < m }
     static func mediana(_ v: [Float]) -> Float? { v.isEmpty ? nil : v.sorted()[v.count / 2] }
 
     /// Resuelve un sistema de n por eliminación. nil = no se puede (no hay de dónde agarrarse en alguna dirección).
