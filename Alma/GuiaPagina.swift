@@ -23,10 +23,11 @@ final class GuiaPagina: ObservableObject {
     /// Cambió algo en la página: se mira un momento después, cuando ya se dibujó.
     func cambio(_ nav: Navegador) {
         guard let g = guia else { return }
+        let url = nav.direccion
         if let p = nav.privada, [.clave, .codigo, .captcha].contains(p) { pidio = true }
         // Si entró y cayó justo en la página de la guía, se sabe de una vez: aunque siga adelante enseguida, no se le devuelve.
-        else if nav.privada == nil { pidio = R.tras(pidio: pidio, EntrarReglas.Ahora(url: nav.direccion, cargando: true), meta: nil, guia: g.url).pidio }
-        mirar(nav, en: nav.web, url: nav.direccion, desde: Date(), va: 0)
+        else if nav.privada == nil { pidio = R.tras(pidio: pidio, EntrarReglas.Ahora(url: url, cargando: true), meta: nil, guia: g.url).pidio }
+        mirar(nav, en: nav.web, url: url, desde: Date(), va: 0)
     }
     private func mirar(_ nav: Navegador, en w: WKWebView, url: String, desde: Date, va: Int) {
         tarea?.cancel()
