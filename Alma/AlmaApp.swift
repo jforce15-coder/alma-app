@@ -132,6 +132,12 @@ private struct RaizCaptura: View {
     var body: some View {
         switch ProcessInfo.processInfo.environment["CAPTURA"] {
         case "salud": SaludVista()
+        case "figura": SaludVista().onAppear {
+            let e = ProcessInfo.processInfo.environment
+            CuerpoPropioModelo.shared.trae(URL(fileURLWithPath: e["CAPTURA_FIGURA"] ?? ""))
+            if e["CAPTURA_USA"] == "1" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { CuerpoPropioModelo.shared.usa() } }
+        }
+        case "hoja": SaludVista().sheet(isPresented: .constant(true)) { CuerpoPropioHoja() }
         case "acostado": SaludVista().onAppear {
             for e in UIApplication.shared.connectedScenes { (e as? UIWindowScene)?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { _ in } }
         }
