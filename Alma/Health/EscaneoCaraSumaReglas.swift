@@ -124,7 +124,7 @@ struct CaraCampo {
     init(_ p: [SIMD3<Float>], celda c: Float) {
         var x = p.first ?? CaraCuenta.cero, y = x
         for q in p { x = pointwiseMin(x, q); y = pointwiseMax(y, q) }
-        let borde = SIMD3<Float>(5, 5, 5) * c, t = (y - x + borde * 2) / c
+        let borde = SIMD3<Float>(repeating: 5 * c), largo: SIMD3<Float> = y - x + borde + borde, t: SIMD3<Float> = largo / c
         a = x - borde; celda = c
         nx = Int(t.x) + 2; ny = Int(t.y) + 2; nz = Int(t.z) + 2
         v = [SIMD4<Float>](repeating: SIMD4<Float>(0, 0, 0, 0), count: nx * ny * nz)
@@ -139,7 +139,7 @@ struct CaraCampo {
     mutating func pon(_ p: SIMD3<Float>, _ x: SIMD4<Float>) {
         guard let s = sitio(p) else { return }
         for e in 0..<8 {
-            let i = e & 1, j = e >> 1 & 1, k = e >> 2 & 1
+            let i: Int = e & 1, j: Int = (e / 2) & 1, k: Int = e / 4
             let w = (i == 1 ? s.f.x : 1 - s.f.x) * (j == 1 ? s.f.y : 1 - s.f.y) * (k == 1 ? s.f.z : 1 - s.f.z)
             v[s.n + i + j * nx + k * nx * ny] += x * w
         }
@@ -379,7 +379,12 @@ enum CaraSuma {
 
     /// Al pasar del tope, la que se deja de guardar: la peor de las de antes, que ya no contaba. Así deshacer sigue siendo exacto.
     static func sobra(_ t: [CaraToma]) -> Int? {
-        t.count < guardaMax ? nil : t.indices.min { (t[$0].calidad, t[$0].forma.puntos.count, t[$0].forma.puntos.first?.x ?? 0) < (t[$1].calidad, t[$1].forma.puntos.count, t[$1].forma.puntos.first?.x ?? 0) }
+        guard t.count >= guardaMax else { return nil }
+        func peso(_ i: Int) -> (Float, Int, Float) {
+            let p = t[i].forma.puntos, x: Float = p.first?.x ?? 0
+            return (t[i].calidad, p.count, x)
+        }
+        return t.indices.min { (a: Int, b: Int) -> Bool in peso(a) < peso(b) }
     }
 
     /// Las que cuentan, siempre en el mismo orden aunque lleguen en otro.
@@ -483,7 +488,11 @@ enum CaraSuma {
     }
     static let zonaBien = 0.6
     /// La que más falta mejorar, o nil si todas se vieron bien.
-    static func falta(_ z: [CaraZona: Double]) -> CaraZona? { CaraZona.allCases.filter { (z[$0] ?? 0) < zonaBien }.min { (z[$0] ?? 0) < (z[$1] ?? 0) } }
+    static func falta(_ z: [CaraZona: Double]) -> CaraZona? {
+        func van(_ c: CaraZona) -> Double { z[c] ?? 0 }
+        let pocas = CaraZona.allCases.filter { van($0) < zonaBien }
+        return pocas.min { van($0) < van($1) }
+    }
 
     // MARK: Como se ve
 
@@ -565,7 +574,11 @@ enum CaraSuma {
         for v in [version, UInt32(f.puntos.count), UInt32(f.indices.count), UInt32(confianza.count), UInt32(colores.count), calidad.bitPattern] { pon(v) }
         for p in f.puntos { pon(p.x.bitPattern); pon(p.y.bitPattern); pon(p.z.bitPattern) }
         for i in f.indices { pon(i) }
-        for c in colores { pon(UInt32(c.x) | UInt32(c.y) << 8 | UInt32(c.z) << 16 | UInt32(c.w) << 24) }
+        for c in colores {
+            let x = UInt32(c.x), y = UInt32(c.y) << 8, z = UInt32(c.z) << 16, w = UInt32(c.w) << 24
+            let xy: UInt32 = x | y, zw: UInt32 = z | w
+            pon(xy | zw)
+        }
         d.append(contentsOf: confianza)
         return d
     }
@@ -586,7 +599,11 @@ enum CaraSuma {
                 t.forma.puntos.append(p); o += 12
             }
             for _ in 0..<indices { let v = n(o); guard v < UInt32(puntos) else { return nil }; t.forma.indices.append(v); o += 4 }
-            for _ in 0..<colores { let v = n(o); t.finos.append(SIMD4<UInt8>(UInt8(v & 255), UInt8(v >> 8 & 255), UInt8(v >> 16 & 255), UInt8(v >> 24))); o += 4 }
+            for _ in 0..<colores { 
+                let v: UInt32 = n(o), x = UInt8(truncatingIfNeeded: v), y = UInt8(truncatingIfNeeded: v >> 8), z = UInt8(truncatingIfNeeded: v >> 16), w = UInt8(truncatingIfNeeded: v >> 24)
+                t.finos.append(SIMD4<UInt8>(x, y, z, w))
+                o += 4
+            }
             t.confianza = Array(b[o..<b.count])
             return t
         }

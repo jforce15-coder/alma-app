@@ -617,11 +617,10 @@ struct EscaneoVista: View {
     private var inicio: some View {
         hoja {
             Text("Mejorar\nmi 3D").font(Tipo.serif(48)).accessibilityAddTraits(.isHeader)
-            Text((EscaneoModelo.conLidar || EscaneoCaraAparato.sirve ? "Escanéate, o trae un 3D hecho en otra app." : "Trae un 3D hecho en otra app.") + " Lo ves antes de cambiar nada, y se queda solo en este aparato."
-                 + (EscaneoModelo.conLidar ? "" : " Para escanear tu cuerpo aquí hace falta un iPhone o iPad con LiDAR.")).font(Tipo.sans(16))
+            Text(queHay).font(Tipo.sans(16))
             if !EscaneoCaraAparato.sirve { Text(EscaneoCaraReglas.sinTrueDepth).font(Tipo.sans(16)) }
             ForEach(EscaneoParte.allCases.filter { ($0 == .cara ? EscaneoCaraAparato.sirve : EscaneoModelo.conLidar) || EscaneoGuardado.modelo($0) != nil }) { p in
-                Fila(p == .cara ? "Escanear mi cara" : "Escanear mi cuerpo", EscaneoGuardado.modelo(p) == nil ? p == .cara ? "Con la cámara de enfrente, como Face ID" : "Una vuelta entera, por tu cuenta o con ayuda" : p == .cara ? "Ya tienes una. Cada toma la mejora" : "Hay uno guardado. Toca para verlo") { flecha }
+                Fila(p == .cara ? "Escanear mi cara" : "Escanear mi cuerpo", detalle(p)) { flecha }
                     .boton { m.elegir(p) }
             }
             Fila("Traer un archivo", "USDZ u OBJ, por ejemplo de Polycam") { flecha }.boton { traer = true }
@@ -664,6 +663,16 @@ struct EscaneoVista: View {
         }.padding(24).multilineTextAlignment(.center)
     }
 
+    private var queHay: String {
+        let trae = EscaneoModelo.conLidar || EscaneoCaraAparato.sirve ? "Escanéate, o trae un 3D hecho en otra app." : "Trae un 3D hecho en otra app."
+        let falta = EscaneoModelo.conLidar ? "" : " Para escanear tu cuerpo aquí hace falta un iPhone o iPad con LiDAR."
+        return "\(trae) Lo ves antes de cambiar nada, y se queda solo en este aparato.\(falta)"
+    }
+    private func detalle(_ p: EscaneoParte) -> String {
+        let hay = EscaneoGuardado.modelo(p) != nil
+        if p == .cara { return hay ? "Ya tienes una. Cada toma la mejora" : "Con la cámara de enfrente, como Face ID" }
+        return hay ? "Hay uno guardado. Toca para verlo" : "Una vuelta entera, por tu cuenta o con ayuda"
+    }
     /// La toma de la cara, dentro de esta pantalla: debajo de la tapa de privacidad y de la X.
     @ViewBuilder private var caraToma: some View {
         if let l = m.cara {

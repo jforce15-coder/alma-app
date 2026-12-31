@@ -330,7 +330,9 @@ private final class EscaneoCaraTaller {
         v.lejos = Double(CaraCuenta.largo(pose.t))
         if let a = antes, f.timestamp > a.t {
             let g = pose.despues(de: a.pose.alReves), traza = Double(g.x.x + g.y.y + g.z.z)
-            prisa += (acos(min(1, max(-1, (traza - 1) / 2))) * 180 / Double.pi / (f.timestamp - a.t) - prisa) * 0.3
+            let coseno: Double = min(1, max(-1, (traza - 1) / 2)), grados: Double = acos(coseno) * 180 / Double.pi
+            let va: Double = grados / (f.timestamp - a.t)
+            prisa += (va - prisa) * 0.3
         }
         antes = (pose: pose, t: f.timestamp)
         v.prisa = prisa
@@ -430,11 +432,7 @@ struct EscaneoRostroVista: View {
             EscaneoCaraPrevia(vista: m.vista).frame(width: d * EscaneoCaraPrevia.sobra, height: d * EscaneoCaraPrevia.sobra).frame(width: d, height: d).clipShape(Circle())
                 .opacity(m.fase == .abriendo ? 0 : 1).accessibilityHidden(true)
             ForEach(0..<CaraAnillo.rayitas, id: \.self) { r in
-                let t = CaraAnillo.tramoDe(rayita: r), lleno = m.anillo.lleno(t), aqui = m.apunta.map { CaraAnillo.tramo($0) == t } ?? false
-                Capsule().fill(lleno ? Tinta.peach : Tinta.tinta.opacity(aqui ? 0.75 : 0.22))
-                    .frame(width: 3, height: lleno || aqui ? 20 : 12)
-                    .offset(y: -(d / 2 + 20))
-                    .rotationEffect(.degrees((Double(r) + 0.5) * 360 / Double(CaraAnillo.rayitas)))
+                rayita(r, d)
             }
             if let f = m.flecha {
                 Image(systemName: "arrow.up").font(.system(size: 26, weight: .bold)).foregroundStyle(Color.white).shadow(color: Color.black.opacity(0.55), radius: 5)
@@ -445,6 +443,14 @@ struct EscaneoRostroVista: View {
         .animation(quieto ? nil : .easeOut(duration: 0.25), value: m.anillo)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Avance: \(m.anillo.llenos) de \(CaraAnillo.tramos)")
+    }
+
+    private func rayita(_ r: Int, _ d: CGFloat) -> some View {
+        let t = CaraAnillo.tramoDe(rayita: r), lleno = m.anillo.lleno(t), aqui = m.apunta.map { CaraAnillo.tramo($0) == t } ?? false
+        let color: Color = lleno ? Tinta.peach : Tinta.tinta.opacity(aqui ? 0.75 : 0.22)
+        let alto: CGFloat = lleno || aqui ? 20 : 12, sube: CGFloat = d / 2 + 20
+        let giro: Double = (Double(r) + 0.5) * 360 / Double(CaraAnillo.rayitas)
+        return Capsule().fill(color).frame(width: 3, height: alto).offset(y: -sube).rotationEffect(.degrees(giro))
     }
 
     @ViewBuilder private var botones: some View {

@@ -212,7 +212,13 @@ enum EscaneoCaraReglas {
         let todos = Array(0..<CaraAnillo.tramos)
         guard let z, z != .centro else { return todos }
         let a = haciaZona(z)
-        let sabe = desde.enumerated().compactMap { t, d in d.map { (t: t, v: CaraCuenta.punto(CaraCuenta.unidad($0), a)) } }.filter { $0.v > 0.1 }.sorted { $0.v > $1.v }
+        var sabe: [(t: Int, v: Float)] = []
+        for (t, d) in desde.enumerated() {
+            guard let d else { continue }
+            let v: Float = CaraCuenta.punto(CaraCuenta.unidad(d), a)
+            if v > 0.1 { sabe.append((t: t, v: v)) }
+        }
+        sabe.sort { $0.v > $1.v }
         return sabe.isEmpty ? todos : sabe.prefix(3).map(\.t).sorted()
     }
 
@@ -239,7 +245,10 @@ enum EscaneoCaraReglas {
         if antes != nil, case .failure(let e) = CaraSuma.revisa(t, molde: m, base: antes) { return (compuerta: .no(e, nil), hecha: nil) }
         guard let sola = CaraSuma.junta([t], molde: m), let total = antes == nil ? sola : CaraSuma.junta(b.tomas + [t], molde: m) else { return (compuerta: .no(.rota, nil), hecha: nil) }
         let p = t.forma.puntos, x = p.map(\.x), y = p.map(\.y), z = p.map(\.z)
-        func largo(_ v: [Float]) -> Double { Double((v.max() ?? 0) - (v.min() ?? 0)) }
+        func largo(_ v: [Float]) -> Double {
+            let a: Float = v.min() ?? 0, b: Float = v.max() ?? 0
+            return Double(b - a)
+        }
         // El centro lo tiene que haber visto esta toma; los lados valen si alguna los vio.
         var zonas = CaraSuma.zonas(total, molde: m)
         zonas[.centro] = CaraSuma.zonas(sola, molde: m)[.centro]

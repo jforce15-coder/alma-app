@@ -51,9 +51,11 @@ for telefono in [false, true] {
     print("  \(quien): \(m.puntos.count) puntos, se aparta \(e) mm")
     vale(e < 1.2, quien + ": la malla tiene la forma de la cara, a menos de 1,2 mm")
     vale((y.min() ?? -1) > (caraArkit.puntos.map(\.y).min() ?? 0) - 0.012 && (x.max() ?? 1) < 0.12, quien + ": los hombros quedan fuera")
-    vale((x.max() ?? 0) - (x.min() ?? 0) > 0.13, quien + ": llega de oreja a oreja")
+    let oreja: Float = x.min() ?? 0, otra: Float = x.max() ?? 0
+    vale(otra - oreja > 0.13, quien + ": llega de oreja a oreja")
     let n = m.normales(), afuera = m.puntos.indices.filter { m.puntos[$0].z > 0.03 }
-    vale(!afuera.isEmpty && Double(afuera.filter { n[$0].z > 0 }.count) / Double(afuera.count) > 0.9, quien + ": la superficie mira hacia afuera")
+    let miran = afuera.filter { n[$0].z > 0 }.count
+    vale(!afuera.isEmpty && miran * 10 > afuera.count * 9, quien + ": la superficie mira hacia afuera")
     let t = CaraToma(forma: m, confianza: confianzas, finos: [], calidad: 0.8)
     vale(sirve(CaraSuma.revisa(t, molde: molde, base: nil)) == nil && sirve(CaraSuma.revisa(t, molde: molde, base: una)) == nil, quien + ": pasa la compuerta y se suma a las demás")
 }

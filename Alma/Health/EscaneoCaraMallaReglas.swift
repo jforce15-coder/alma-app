@@ -39,7 +39,10 @@ struct CaraPose: Equatable {
 enum CaraCuenta {
     static let cero = SIMD3<Float>(0, 0, 0)
     static func punto(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float { a.x * b.x + a.y * b.y + a.z * b.z }
-    static func cruz(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> SIMD3<Float> { SIMD3<Float>(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x) }
+    static func cruz(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> SIMD3<Float> {
+        let x: Float = a.y * b.z - a.z * b.y, y: Float = a.z * b.x - a.x * b.z, z: Float = a.x * b.y - a.y * b.x
+        return SIMD3<Float>(x, y, z)
+    }
     static func largo(_ a: SIMD3<Float>) -> Float { punto(a, a).squareRoot() }
     static func unidad(_ a: SIMD3<Float>) -> SIMD3<Float> { let l = largo(a); return l > 1e-12 ? a / l : cero }
     static func sano(_ p: SIMD3<Float>) -> Bool { p.x.isFinite && p.y.isFinite && p.z.isFinite }
@@ -306,7 +309,10 @@ struct CaraVolumen {
         let cx = nx - 1, cy = ny - 1, cz = nz - 1, fila = nx, capa = nx * ny, ny = ny, nx = nx
         var quien = [Int32](repeating: -1, count: cx * cy * cz)
         let esquina = [0, 1, fila, fila + 1, capa, capa + 1, capa + fila, capa + fila + 1]
-        let donde = (0..<8).map { SIMD3<Float>(Float($0 & 1), Float($0 >> 1 & 1), Float($0 >> 2 & 1)) }
+        let donde = (0..<8).map { (e: Int) -> SIMD3<Float> in
+            let x: Int = e & 1, y: Int = (e / 2) & 1, z: Int = e / 4
+            return SIMD3<Float>(Float(x), Float(y), Float(z))
+        }
         let aristas = [(0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7)]
         var v = [Float](repeating: 0, count: 8)
         for k in 0..<cz { for j in 0..<cy { for i in 0..<cx {
@@ -469,9 +475,16 @@ enum CaraMallaReglas {
                 lejos[i] = min(lejos[i], lejos[k] + l); lejos[k] = min(lejos[k], lejos[i] + l)
             } }
         }
-        return lejos.indices.map { let f = lejos[$0] / orilla; return UInt8(min(1, max(0, c[$0])) * f * f * 255) }
+        return lejos.indices.map { (i: Int) -> UInt8 in
+            let f: Float = lejos[i] / orilla, q: Float = min(1, max(0, c[i]))
+            let v: Float = q * f * f * 255
+            return UInt8(v)
+        }
     }
-    static func lado(_ a: UInt32, _ b: UInt32) -> UInt64 { UInt64(min(a, b)) << 32 | UInt64(max(a, b)) }
+    static func lado(_ a: UInt32, _ b: UInt32) -> UInt64 {
+        let menor = UInt64(min(a, b)), mayor = UInt64(max(a, b))
+        return (menor << 32) | mayor
+    }
 
     /// Parte por la mitad los lados que se pidan. La forma no cambia, pero hay más puntos donde afinar y poner color. El
     /// vecino se parte igual: nunca quedan rendijas.
