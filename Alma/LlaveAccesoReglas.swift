@@ -21,16 +21,20 @@ enum LlaveAccesoReglas {
     static let boton = "Ir a la contraseña"
     static let sinCampo = "No veo dónde va la contraseña. Busca en la página «Usar contraseña» o «Probar de otra forma»."
 
-    /// Lo que dice `js` cuando la página insiste: si fue con un toque. Nada más llega a la app.
-    static func tocado(_ v: Any?) -> Bool? { (v as? [String: Any])?["tocado"] as? Bool }
+    /// Quién la pide, encima de la frase: el dominio del marco, que dice iOS y no la página.
+    static func pide(_ dominio: String) -> String { "Lo pide " + dominio }
 
-    /// Un toque repetido antes de esto es el mismo.
-    static let respiro: TimeInterval = 3
-    /// ¿Se avisa? `antes`: el último aviso en esa pestaña. Sin un toque, una vez por página, y nunca lo que pide un marco solo.
-    static func avisa(tocado: Bool, principal: Bool, url: String, antes: (url: String, hora: Date)?, ahora: Date) -> Bool {
-        guard tocado || principal else { return false }
-        guard let antes, antes.url == url else { return true }
-        return tocado && ahora.timeIntervalSince(antes.hora) >= respiro
+    /// Un toque de Juan vale este rato para un marco de adentro.
+    static let valeToque: TimeInterval = 5
+    /// El último aviso de una pestaña: en qué sitio y cuándo salió o se quitó.
+    struct Visto: Equatable { var sitio: String; var hora: Date }
+    /// ¿Se avisa? `toque`: el último toque de su dedo en esa página, medido por la app (DedoEnPagina); lo que diga la página no
+    /// cuenta. La página principal avisa sola una vez por sitio; un marco, solo recién tocada la página; y después de un aviso
+    /// (también si lo cerró), solo con un toque más nuevo.
+    static func avisa(principal: Bool, sitio: String, toque: Date?, antes: Visto?, ahora: Date) -> Bool {
+        if !principal { guard let toque, ahora.timeIntervalSince(toque) < valeToque else { return false } }
+        guard let antes, antes.sitio == sitio else { return true }
+        return toque.map { $0 > antes.hora } ?? false
     }
 
     /// Qué queda en el aviso después de «Ir a la contraseña»: nil, se va (`jsIr` encontró por dónde).
@@ -50,10 +54,7 @@ enum LlaveAccesoReglas {
       var C = window.CredentialsContainer, P = C && C.prototype;
       if (!P) return;
       function no() { return new DOMException('The operation is not allowed.', 'NotAllowedError'); }
-      function avisa() {
-        var u = navigator.userActivation;
-        try { webkit.messageHandlers.almaLlaveAcceso.postMessage({ tocado: !!(u && u.isActive) }); } catch (x) {}
-      }
+      function avisa() { try { webkit.messageHandlers.almaLlaveAcceso.postMessage(true); } catch (x) {} }
       function sinLlave(o, pide) {
         var s = o.signal;
         if (s && s.aborted) return Promise.reject(s.reason);

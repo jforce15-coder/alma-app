@@ -1899,7 +1899,7 @@ jobs:
         run: |
           xcrun swiftc Alma/LlaveAccesoReglas.swift Pruebas/LlaveAcceso/main.swift -o /tmp/llave-acceso
           /tmp/llave-acceso
-          grep -A1 'userContentController.removeAllUserScripts()' Alma/Navegador.swift | grep -q 'LlaveAcceso.poner(en: web.configuration.userContentController)' && grep -q 'LlaveAcceso.oir(web.configuration.userContentController)' Alma/Navegador.swift && grep -q 'LlaveAcceso.oir(uc); LlaveAcceso.poner(en: uc)' Alma/SesionAgente.swift \
+          grep -A1 'userContentController.removeAllUserScripts()' Alma/Navegador.swift | grep -q 'LlaveAcceso.poner(en: web.configuration.userContentController)' && grep -q 'LlaveAcceso.oir(web)' Alma/Navegador.swift && grep -q 'LlaveAcceso.oir(propia); LlaveAcceso.poner(en: uc)' Alma/SesionAgente.swift \
             || { echo "::error file=Alma/LlaveAcceso.swift::Cada página del Navegador y de Los 4 lleva LlaveAcceso.oir y LlaveAcceso.poner: sin eso ofrece una llave de acceso que aquí no funciona."; exit 1; }
           [ "$(grep -rn 'PublicKeyCredential' Alma --include=*.swift | grep -v '^Alma/LlaveAccesoReglas.swift:' | wc -l | tr -d ' ')" = 0 ] && [ "$(grep -c 'R.disponibles(' Alma/LlaveAcceso.swift)" = 1 ] \
             || { echo "::error file=Alma/LlaveAccesoReglas.swift::Si hay llaves de acceso lo decide un solo lugar: LlaveAccesoReglas.disponibles."; exit 1; }

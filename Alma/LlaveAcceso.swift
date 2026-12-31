@@ -13,25 +13,29 @@ final class LlaveAcceso: NSObject, ObservableObject, WKScriptMessageHandler {
     private struct Aviso {
         weak var web: WKWebView?
         let url: String
-        let hora: Date
-        /// El marco que la pidió: el formulario de entrar puede vivir en uno de otro dominio.
+        var visto: R.Visto
+        /// El marco que la pidió (el formulario de entrar puede vivir en uno de otro dominio) y su dominio.
         let marco: WKFrameInfo
+        let dominio: String
         /// Lo que se lee; nil, Juan ya lo quitó.
         var texto: String?
     }
     @Published private var avisos: [Aviso] = []
+    /// El último toque de su dedo en cada página: solo cuándo.
+    private let toques = NSMapTable<WKWebView, NSDate>.weakToStrongObjects()
 
     private override init() {
         super.init()
         // Ya está escribiendo: el aviso no estorba.
         NotificationCenter.default.addObserver(self, selector: #selector(escribe), name: UIResponder.keyboardWillShowNotification, object: nil)
     }
-    @objc private func escribe() { if avisos.contains(where: { $0.texto != nil }) { for i in avisos.indices { avisos[i].texto = nil } } }
+    @objc private func escribe() { avisos.filter { $0.texto != nil }.compactMap { $0.web }.forEach { quitar($0) } }
 
-    /// Una vez por página nueva: por dónde avisa.
-    static func oir(_ uc: WKUserContentController) {
+    /// Una vez por pestaña nueva: por dónde avisa la página y cuándo la toca Juan.
+    static func oir(_ w: WKWebView) {
         guard !disponibles else { return }
-        uc.add(shared, contentWorld: .page, name: "almaLlaveAcceso")
+        w.configuration.userContentController.add(shared, contentWorld: .page, name: "almaLlaveAcceso")
+        w.addGestureRecognizer(DedoEnPagina { [weak w] in if let w { shared.toques.setObject(NSDate(), forKey: w) } })
     }
     /// Con los demás scripts de la página (se vuelven a poner todos juntos).
     static func poner(en uc: WKUserContentController) {
@@ -40,27 +44,33 @@ final class LlaveAcceso: NSObject, ObservableObject, WKScriptMessageHandler {
     }
 
     func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) {
-        guard let w = m.webView, let url = w.url?.absoluteString, let tocado = R.tocado(m.body) else { return }
-        SesionesAgentes.shared.pestanas.values.first { $0.web === w }?.pidioLlaveAcceso()
-        let antes = avisos.first { $0.web === w }.map { (url: $0.url, hora: $0.hora) }
-        guard R.avisa(tocado: tocado, principal: m.frameInfo.isMainFrame, url: url, antes: antes, ahora: Date()) else { return }
+        guard let w = m.webView, let u = w.url, let sitio = u.host, !m.frameInfo.securityOrigin.host.isEmpty else { return }
+        let ahora = Date(), antes = avisos.first { $0.web === w }?.visto
+        guard R.avisa(principal: m.frameInfo.isMainFrame, sitio: sitio, toque: toques.object(forKey: w) as Date?, antes: antes, ahora: ahora) else { return }
+        pestana(w)?.pidioLlaveAcceso()
         avisos.removeAll { $0.web == nil || $0.web === w }
-        avisos.append(Aviso(web: w, url: url, hora: Date(), marco: m.frameInfo, texto: R.frase))
+        avisos.append(Aviso(web: w, url: u.absoluteString, visto: R.Visto(sitio: sitio, hora: ahora), marco: m.frameInfo, dominio: m.frameInfo.securityOrigin.host, texto: R.frase))
     }
+    /// La pestaña de Los 4 que trabaja en esa página, si hay una.
+    private func pestana(_ w: WKWebView) -> PestanaAgente? { SesionesAgentes.shared.pestanas.values.first { $0.web === w } }
 
     /// El aviso de esa pestaña, mientras siga en la página que la pidió.
     func texto(_ w: WKWebView, _ url: String) -> String? { avisos.first { $0.web === w && $0.url == url }?.texto }
+    func dominio(_ w: WKWebView) -> String { avisos.first { $0.web === w }?.dominio ?? "" }
     func quitar(_ w: WKWebView) { cambiar(w, nil) }
     private func cambiar(_ w: WKWebView, _ t: String?) {
-        if let i = avisos.firstIndex(where: { $0.web === w }) { avisos[i].texto = t }
+        guard let i = avisos.firstIndex(where: { $0.web === w }) else { return }
+        avisos[i].texto = t
+        avisos[i].visto.hora = Date()   // desde aquí, solo con un toque nuevo
     }
 
-    /// «Ir a la contraseña»: primero en el marco que la pidió; si ahí no hay por dónde, en la página.
+    /// «Ir a la contraseña», con el dedo de Juan: primero en la página; si ahí no hay por dónde, en el marco que la pidió.
     func ir(_ w: WKWebView) {
         guard let a = avisos.first(where: { $0.web === w }) else { return }
+        pestana(w)?.tocoJuan()   // la página es suya: ningún agente la mueve
         let fin: (String?) -> Void = { [weak self] r in self?.cambiar(w, R.despues(r)) }
-        buscar(w, a.marco) { [weak self] r in
-            if R.despues(r) == nil || a.marco.isMainFrame { fin(r) } else { self?.buscar(w, nil, fin) }
+        buscar(w, nil) { [weak self] r in
+            if R.despues(r) == nil || a.marco.isMainFrame { fin(r) } else { self?.buscar(w, a.marco, fin) }
         }
     }
     private func buscar(_ w: WKWebView, _ marco: WKFrameInfo?, _ fin: @escaping (String?) -> Void) {
@@ -82,8 +92,14 @@ struct AvisoLlaveAcceso: View {
             AvisoTema { t in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .top, spacing: 4) {
-                        Text(texto).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(t.principal)
-                            .fixedSize(horizontal: false, vertical: true).padding(.top, 12)
+                        VStack(alignment: .leading, spacing: 2) {
+                            // Cortado por delante: el final del dominio dice de quién es.
+                            Text(LlaveAccesoReglas.pide(llave.dominio(web))).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave)
+                                .lineLimit(1).truncationMode(.head)
+                            Text(texto).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(t.principal)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.top, 12)
                         Spacer(minLength: 0)
                         Button { llave.quitar(web) } label: {
                             Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(t.suave)

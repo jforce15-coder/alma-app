@@ -18,19 +18,27 @@ revisa(!R.disponibles(esquemas: ["alma"]) && !R.disponibles(esquemas: []), "hoy 
 revisa(R.disponibles(esquemas: ["alma", "http", "https"]), "con el permiso de navegador (http y https), dejan de esconderse solas")
 revisa(!R.disponibles(esquemas: ["http", "httpsx"]), "un esquema parecido no cuenta")
 
-// Lo que dice la página
-revisa(R.tocado(["tocado": true]) == true && R.tocado(["tocado": false]) == false, "dice si fue con un toque")
-revisa(R.tocado("tocado") == nil && R.tocado(["otra": 1]) == nil && R.tocado(nil) == nil, "lo demás no cuenta")
-
-// Cuándo se avisa
-let u = "https://ejemplo.com/entrar"
-revisa(R.avisa(tocado: false, principal: true, url: u, antes: nil, ahora: t0), "la página la pide sola: se avisa")
-revisa(!R.avisa(tocado: false, principal: true, url: u, antes: (u, t0), ahora: a(60)), "en la misma página, sola no se repite")
-revisa(R.avisa(tocado: true, principal: true, url: u, antes: (u, t0), ahora: a(4)), "si Juan toca otra vez, sí")
-revisa(!R.avisa(tocado: true, principal: true, url: u, antes: (u, t0), ahora: a(1)), "un toque doble es uno")
-revisa(R.avisa(tocado: false, principal: true, url: u + "2", antes: (u, t0), ahora: a(1)), "en otra página cuenta de nuevo")
-revisa(!R.avisa(tocado: false, principal: false, url: u, antes: nil, ahora: t0), "un marco que la pide solo (un anuncio) no saca el aviso")
-revisa(R.avisa(tocado: true, principal: false, url: u, antes: nil, ahora: t0), "un marco donde Juan tocó, sí")
+// Cuándo se avisa: cuenta el dedo medido por la app, nunca lo que diga la página
+let s = "ejemplo.com"
+revisa(R.avisa(principal: true, sitio: s, toque: nil, antes: nil, ahora: t0), "la página principal la pide sola: se avisa una vez")
+revisa(!R.avisa(principal: false, sitio: s, toque: nil, antes: nil, ahora: t0), "un marco ajeno sin un toque de Juan no saca el aviso")
+revisa(!R.avisa(principal: false, sitio: s, toque: t0, antes: nil, ahora: a(R.valeToque)), "un toque de hace rato tampoco le sirve al marco")
+revisa(R.avisa(principal: false, sitio: s, toque: t0, antes: nil, ahora: a(1)), "un marco recién tocado, sí")
+let cerro = R.Visto(sitio: s, hora: a(10))   // la ✕, después del toque que lo sacó
+for p in [true, false] {
+    revisa(!R.avisa(principal: p, sitio: s, toque: a(9), antes: cerro, ahora: a(11)), "tras la ✕ no se repite con el toque de antes (principal: \(p))")
+    revisa(!R.avisa(principal: p, sitio: s, toque: nil, antes: cerro, ahora: a(60)), "ni sola más tarde (principal: \(p))")
+    revisa(R.avisa(principal: p, sitio: s, toque: a(12), antes: cerro, ahora: a(13)), "con un toque nuevo, sí (principal: \(p))")
+}
+revisa(R.avisa(principal: true, sitio: "otro.com", toque: nil, antes: cerro, ahora: a(11)), "en otro sitio cuenta de nuevo")
+do {   // seis mensajes seguidos, con un solo toque y sin ninguno
+    for toque in [t0, nil] as [Date?] {
+        var antes: R.Visto?, veces = 0
+        for i in 1...6 where R.avisa(principal: true, sitio: s, toque: toque, antes: antes, ahora: a(Double(i) / 10)) { veces += 1; antes = R.Visto(sitio: s, hora: a(Double(i) / 10)) }
+        revisa(veces == 1, "seis mensajes seguidos sacan un aviso (toque: \(toque != nil))")
+    }
+}
+revisa(R.pide("ejemplo.com") == "Lo pide ejemplo.com", "el aviso dice quién la pide")
 
 // Después de «Ir a la contraseña»
 for r in ["clave", "camino", "usuario"] { revisa(R.despues(r) == nil, "encontró \(r): el aviso se va") }
@@ -49,8 +57,8 @@ func pagina(_ sitio: String, _ mira: String) -> String {
     CredentialsContainer.prototype.get = function () { return 'la de siempre'; };
     CredentialsContainer.prototype.create = function () { return 'la de siempre'; };
     window.PublicKeyCredential = function () {};
-    var navigator = { credentials: new CredentialsContainer(), userActivation: { isActive: true } };
-    var webkit = { messageHandlers: { almaLlaveAcceso: { postMessage: function (o) { if (o.tocado === true) avisos++; } } } };
+    var navigator = { credentials: new CredentialsContainer() };
+    var webkit = { messageHandlers: { almaLlaveAcceso: { postMessage: function (o) { if (o === true) avisos++; } } } };
     """)
     c.evaluateScript(R.js)
     c.evaluateScript(mira)

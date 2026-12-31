@@ -102,7 +102,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         web = propia
         super.init()
         let uc = web.configuration.userContentController
-        LlaveAcceso.oir(uc); LlaveAcceso.poner(en: uc)
+        LlaveAcceso.oir(propia); LlaveAcceso.poner(en: uc)
         uc.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaPrivada")
         uc.addUserScript(WKUserScript(source: Navegador.jsPrivada + "\n;window.__almaPrivadaVigilar && __almaPrivadaVigilar();",
                                       injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
@@ -336,8 +336,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     private var ocupadaPorJuan: [String: Any] {
         deJuanAhora == .toca || prestada || privada == nil ? ["ok": false, "error": EntrarReglas.fraseUsa] : ["te_toca": true, "motivo": NavegadorReglas.Motivo.clave.rawValue]
     }
-    /// Un toque de su dedo en la página (DedoEnPagina): solo cuándo, nunca dónde ni qué.
-    private func tocoJuan() {
+    /// Un toque de su dedo en la página (DedoEnPagina) o en su aviso (LlaveAcceso.ir): solo cuándo, nunca dónde ni qué.
+    func tocoJuan() {
         guard lugar != .tarjeta || prestada else { return }
         juan.toque = Date(); juan.tocoEsta = true
         SesionesAgentes.shared.cuidarJuan()
@@ -979,7 +979,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// En la pestaña de un agente nadie mira: nada de esto presenta una ventana ni espera a una persona. Cada respuesta
     /// se da en el acto (si un aviso se quedara esperando, el JavaScript de la página queda detenido y el paso no
     /// contesta) y de la forma segura: un confirm() o un prompt() se cancela siempre, nunca se acepta solo.
-    private func pidio(_ p: SesionesReglas.Pide) { if pedidos.count < 6 { pedidos.append(p) } }
+    private func pidio(_ p: SesionesReglas.Pide) { pedidos = SesionesReglas.sumar(p, a: pedidos) }
     /// La página insistió en una llave de acceso (LlaveAcceso): el agente se entera de que por ahí no se entra.
     func pidioLlaveAcceso() { if corriendo { pidio(.llaveAcceso) } }
 

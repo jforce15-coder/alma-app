@@ -223,6 +223,8 @@ do {
     let v = S.conPedidos(ok, [S.Pide.ventana("example.com"), S.Pide.app("otraapp"), S.Pide.camara, S.Pide.archivos], actua: true)
     let vc = texto(v, "cambio")
     revisa(bien(v) == true && vc.contains("otra ventana (example.com)") && vc.contains("otra app (otraapp): no se abrió"), "otra ventana y otra app: se dice qué pasó y el paso sigue")
+    revisa((1...6).reduce([S.Pide]()) { l, _ in S.sumar(.llaveAcceso, a: l) } == [.llaveAcceso], "seis mensajes de la llave de acceso cuentan uno")
+    revisa((1...8).reduce([S.Pide]()) { l, _ in S.sumar(.camara, a: l) }.count == 6 && S.sumar(.llaveAcceso, a: [.camara]) == [.camara, .llaveAcceso], "lo demás sigue igual, seis como mucho")
     revisa(!S.cancela(.llaveAcceso) && S.frase(.llaveAcceso).contains("la escribe Juan"), "la llave de acceso no corta el paso: el agente busca la contraseña, que escribe Juan")
     revisa(S.frase(.camara).contains("se negó") && S.frase(.archivos).contains("adjuntar"), "la cámara se niega; los archivos van con adjuntar")
     let largo = S.frase(.confirmacion(String(repeating: "a ", count: 400) + "\n\tfin"))

@@ -55,10 +55,7 @@ revisa(await p.evaluate(() => window.__avisos.length === 0), 'mirar no saca el a
 
 await p.goto(base + '/insiste');
 let r = await p.evaluate(async () => [await dijo, window.__avisos, window.__siempre]);
-revisa(r[2] === 0 && r[0] === 'NotAllowedErrortrue' && r[1].length === 1 && r[1][0].tocado === false && Object.keys(r[1][0]).length === 1, 'si insiste, contesta «no» en el acto y avisa sin un dato de la página');
-await p.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<button id=b>x</button>'); b.onclick = () => navigator.credentials.get({ publicKey: {} }).catch(() => {}); });
-await p.click('#b');
-revisa(await p.evaluate(() => window.__avisos.at(-1).tocado === true), 'con un toque, lo dice');
+revisa(r[2] === 0 && r[0] === 'NotAllowedErrortrue' && r[1].length === 1 && r[1][0] === true, 'si insiste, contesta «no» en el acto y avisa sin un dato de la página');
 r = await p.evaluate(async () => {
   const n = window.__avisos.length, c = new AbortController(); let v = 'espera';
   const q = navigator.credentials.get({ publicKey: {}, mediation: 'conditional', signal: c.signal }).then(() => { v = 'si'; }, (e) => { v = e.name; });

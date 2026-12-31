@@ -792,20 +792,20 @@ struct ContentView: View {
                 }
                 // Pausa de privacidad («Te toca a ti»): arriba. La tarjeta de datos para copiar: abajo, encima de
                 // la roca (senalar deja lo que se marca al centro, así no lo tapa).
-                if avisoLlave {   // en el lugar de «Te toca a ti»: dice lo mismo con su camino, y al irse vuelve el otro
-                    AvisoLlaveAcceso(web: nav.web, url: nav.direccion)
-                        .padding(.top, navega ? arribaPagina + 8 : 52)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                } else if !nav.enInicio, let m = nav.privada {
-                    AvisoTeToca(motivo: m) { nav.listoPrivada() }
-                        .modifier(MideAvisoTeToca())
-                        .padding(.top, navega ? arribaPagina + 8 : 52)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                } else if !nav.enInicio, let q = nav.tocaTuya, SesionesAgentes.shared.esPrestada(nav.web), anchoPasos == 0 {   // con los pasos, lo dice su renglón de abajo
-                    AvisoTeToca(boton: q) { SesionesAgentes.shared.listo(.navegador) }
-                        .padding(.top, navega ? arribaPagina + 8 : 52)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                // «Te toca a ti» y su «Listo» siempre quedan arriba; el aviso de la llave de acceso va debajo, nunca encima.
+                if !nav.enInicio {
+                    VStack(spacing: 8) {
+                        if let m = nav.privada {
+                            AvisoTeToca(motivo: m) { nav.listoPrivada() }.modifier(MideAvisoTeToca())
+                        } else if let q = nav.tocaTuya, SesionesAgentes.shared.esPrestada(nav.web), anchoPasos == 0 {   // con los pasos, lo dice su renglón de abajo
+                            AvisoTeToca(boton: q) { SesionesAgentes.shared.listo(.navegador) }
+                        }
+                        if avisoLlave {
+                            AvisoLlaveAcceso(web: nav.web, url: nav.direccion).transition(.move(edge: .top).combined(with: .opacity))
+                        }
+                    }
+                    .padding(.top, navega ? arribaPagina + 8 : 52)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 if !nav.enInicio && macro.aLaVista {
                     MacroFranja()
