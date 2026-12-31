@@ -437,6 +437,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             guard m.frameInfo.isMainFrame else { return }
             if d["que"] as? String == "carga" { EscenaSalud.shared.corta(); return }
             EscenaSalud.shared.avisa = { [weak self] t in self?.responder("AlmaSaludEscena.tramo", [t], seguro: true) }
+            EscenaSalud.shared.avisaCorte = { [weak self] in self?.responder("AlmaSaludEscena.corta", [true], seguro: true) }
             if !EscenaSalud.shared.pedir(d["meta"], banda: d["banda"], lado: d["lado"]) { responder("AlmaSaludEscena.no", [true], seguro: true) }
         case "salud":
             Salud.shared.manejar(d["que"] as? String ?? "leer") { [weak self] datos in self?.responder("AlmaSalud.datos", [datos]) }

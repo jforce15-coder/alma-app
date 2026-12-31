@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 
@@ -24,6 +25,8 @@ import UIKit
     @Published var pideCuerpo = false
     /// A la página: el tramo que empieza.
     var avisa: (([String: Any]) -> Void)?
+    /// A la página: la escena se quitó sin viaje, que ponga el inicio en su lugar.
+    var avisaCorte: (() -> Void)?
     private var tramo = EscenaSaludReglas.Tramo()
     private var reloj: CADisplayLink?
 
@@ -48,6 +51,7 @@ import UIKit
 
     private func ir(_ meta: Int) {
         guard montada || meta > 0 else { return }
+        if meta == 0 { pideCuerpo = false }
         if Double(meta) != tramo.meta || !montada {
             tramo = EscenaSaludReglas.sigue(tramo, meta: Double(meta), ahora: Date().timeIntervalSince1970, reducido: UIAccessibility.isReduceMotionEnabled)
             cuadro.reducido = tramo.reducido
@@ -66,6 +70,7 @@ import UIKit
         tramo = EscenaSaludReglas.Tramo(n: tramo.n)
         guard montada else { return }
         cuadro.s = 0; quieta = false; montada = false; pideCuerpo = false
+        avisaCorte?()
     }
 
     @objc private func paso(_ l: CADisplayLink) {
@@ -117,7 +122,11 @@ struct EscenaPideCuerpo: ViewModifier {
     let abre: () -> Void
     func body(content: Content) -> some View {
         if let escena {
-            content.onReceive(escena.$pideCuerpo) { si in if si { DispatchQueue.main.async { escena.pideCuerpo = false; abre() } } }
+            // Cuando la cámara ya llegó: abrirlo antes cortaría el viaje.
+            content.onReceive(escena.$pideCuerpo.combineLatest(escena.$quieta)) { pide, quieta in
+                guard pide, quieta else { return }
+                DispatchQueue.main.async { if escena.pideCuerpo { escena.pideCuerpo = false; abre() } }
+            }
         } else { content }
     }
 }
@@ -131,8 +140,8 @@ struct EscenaSube: ViewModifier {
         content
             .overlay(alignment: .top) {
                 // Se va aclarando poco a poco: sin una orilla que se note al pasar encima del inicio.
-                LinearGradient(stops: [.init(color: .white.opacity(0), location: 0), .init(color: .white.opacity(0.18), location: 0.35),
-                                       .init(color: .white.opacity(0.72), location: 0.75), .init(color: .white, location: 1)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(stops: [.init(color: Tinta.papel.opacity(0), location: 0), .init(color: Tinta.papel.opacity(0.18), location: 0.35),
+                                       .init(color: Tinta.papel.opacity(0.72), location: 0.75), .init(color: .white, location: 1)], startPoint: .top, endPoint: .bottom)
                     .frame(height: h).offset(y: -h).allowsHitTesting(false).accessibilityHidden(true)
             }
             .offset(y: alto * CGFloat(r.falta(cuadro.s, reducido: cuadro.reducido)))

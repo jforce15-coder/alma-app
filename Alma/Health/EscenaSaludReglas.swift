@@ -70,8 +70,9 @@ enum EscenaSaludReglas {
         let t = min(1, max(0, (s - a) / (b - a)))
         return t * t * (3 - 2 * t)
     }
-    /// Cuánto le falta subir a la figura, en altos de pantalla: baja recta, así que sube derecho y al mismo paso que la cámara.
-    static func falta(_ s: Double, reducido: Bool) -> Double { reducido ? 0 : 1 - s }
+    /// Cuánto le falta subir a la figura, en altos de pantalla: derecho, y un poco más rápido que el cuarto porque está más cerca.
+    /// Empieza con su neblina entera debajo de la pantalla: en el primer cuadro no aparece nada de golpe.
+    static func falta(_ s: Double, reducido: Bool) -> Double { reducido ? 0 : (1 - s) * (1 + neblina) }
     /// Cuánto se ve Health cuando no hay viaje (Reducir movimiento); con viaje siempre entero, porque llega desde abajo.
     static func seVe(_ s: Double, reducido: Bool) -> Double { reducido ? min(1, max(0, s)) : 1 }
     /// Lo que va encima de la figura llega al final, uno tras otro: 0 la firma, 1… los signos, y al final los botones.

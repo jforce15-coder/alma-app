@@ -54,7 +54,7 @@ vale(calma.llego(calma.empieza + R.cruce) && abs(calma.punto(calma.empieza + R.c
 vale(R.falta(0.2, reducido: true) == 0 && R.seVe(0.2, reducido: true) == 0.2 && R.seVe(0.2, reducido: false) == 1, "y nada sube: solo aparece")
 
 // 6 · Lo que cuelga de s
-vale(R.falta(0, reducido: false) == 1 && R.falta(1, reducido: false) == 0, "la figura sube de abajo hasta su lugar")
+vale(R.falta(0, reducido: false) == 1 + R.neblina && R.falta(1, reducido: false) == 0, "la figura sube de abajo hasta su lugar, y al empezar no se ve ni su neblina")
 vale((0...5).allSatisfy { R.llega($0, 0.55, reducido: false) == 0 && R.llega($0, 1, reducido: false) == 1 }, "los datos llegan al final, y llegan todos")
 vale((0..<5).allSatisfy { R.llega($0, 0.72, reducido: false) >= R.llega($0 + 1, 0.72, reducido: false) }, "uno tras otro")
 
