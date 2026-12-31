@@ -52,6 +52,8 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           python3 -I .github/version-especial.py revisar
+          python3 -I .github/version-especial.py permisos
+          python3 -I .github/version-especial.py quien
           N="$(python3 -I .github/version-especial.py numero "$SUBIDA")"
           echo "Número de la versión especial: $N"
           echo "numero=$N" >> "$GITHUB_OUTPUT"
