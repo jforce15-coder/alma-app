@@ -98,7 +98,7 @@ private struct CuerpoPropioVisor: UIViewRepresentable {
     let avisa: (Aviso) -> Void
 
     static func archivo(_ n: String, _ e: String) -> URL? { Bundle.main.url(forResource: n, withExtension: e) }
-    static let hayMotor = archivo("cuerpo-motor", "js") != nil
+    static let hayMotor = archivo("cuerpo-motor", "js") != nil && ProcessInfo.processInfo.environment["CAPTURA_USA"] != "foto"
 
     func makeCoordinator() -> Guardia { Guardia(leida, avisa) }
     func makeUIView(context: Context) -> WKWebView {

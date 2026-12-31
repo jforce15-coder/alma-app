@@ -135,7 +135,7 @@ private struct RaizCaptura: View {
         case "figura": SaludVista().onAppear {
             let e = ProcessInfo.processInfo.environment
             CuerpoPropioModelo.shared.trae(URL(fileURLWithPath: e["CAPTURA_FIGURA"] ?? ""))
-            if e["CAPTURA_USA"] == "1" { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { CuerpoPropioModelo.shared.usa() } }
+            if e["CAPTURA_USA"] == "1" { Task { while CuerpoPropioModelo.shared.nueva == nil { try? await Task.sleep(for: .seconds(1)) }; try? await Task.sleep(for: .seconds(2)); CuerpoPropioModelo.shared.usa() } }
         }
         case "hoja": SaludVista().sheet(isPresented: .constant(true)) { CuerpoPropioHoja() }
         case "acostado": SaludVista().onAppear {
