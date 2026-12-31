@@ -52,7 +52,7 @@ struct CuerpoPropioCubo: View {
     }
 }
 
-/// La foto de la figura llenando la pantalla: en una más ancha, su propio fondo desenfocado sigue a los lados, sin orillas.
+/// La foto de la figura llenando la pantalla: en una más ancha, su fondo (la orilla de la foto, sin el cuerpo) sigue a los lados.
 private struct CuerpoPropioFoto: View {
     let foto: UIImage
     var body: some View {
@@ -60,7 +60,11 @@ private struct CuerpoPropioFoto: View {
             let e = CuerpoPropioReglas.encuadre(ancho: Double(g.size.width), alto: Double(g.size.height))
             let alto = g.size.height * CGFloat(e.alto), ancho = alto * CGFloat(CuerpoPropioReglas.fotoForma), sobra = g.size.width > ancho + 1
             ZStack(alignment: .top) {
-                if sobra { Image(uiImage: foto).resizable().scaledToFill().frame(width: g.size.width, height: g.size.height).blur(radius: 60, opaque: true) }
+                if sobra {
+                    HStack(spacing: 0) { orilla(0); orilla(1) }
+                        .frame(width: g.size.width, height: alto).blur(radius: 24, opaque: true)
+                        .offset(y: -g.size.height * CGFloat(e.sube))
+                }
                 Image(uiImage: foto).resizable().frame(width: ancho, height: alto)
                     .mask(LinearGradient(stops: [.init(color: sobra ? .clear : .black, location: 0), .init(color: .black, location: 0.16),
                                                  .init(color: .black, location: 0.84), .init(color: sobra ? .clear : .black, location: 1)], startPoint: .leading, endPoint: .trailing))
@@ -68,6 +72,13 @@ private struct CuerpoPropioFoto: View {
             }
             .frame(width: g.size.width, height: g.size.height, alignment: .top).clipped()
         }
+    }
+    /// Una tira de la orilla de la foto (0 izquierda, 1 derecha), estirada: ahí solo hay fondo.
+    @ViewBuilder private func orilla(_ lado: CGFloat) -> some View {
+        if let c = foto.cgImage, case let tira = max(1, c.width / 40),
+           let t = c.cropping(to: CGRect(x: lado * CGFloat(c.width - tira), y: 0, width: CGFloat(tira), height: CGFloat(c.height))) {
+            Image(uiImage: UIImage(cgImage: t)).resizable()
+        } else { Tinta.papel }
     }
 }
 
