@@ -3506,6 +3506,14 @@ jobs:
           grep -qF 'isReduceMotionEnabled' "$E" || { echo "::error file=$E::Con «Reducir movimiento» no hay viaje."; exit 1; }
           if sed -E 's#(^|[[:space:]])//.*$##' "$E" | grep -nE 'EscaneoGuardado|CuerpoPropioModelo|evaluateJavaScript|fullScreenCover|\.repeatForever'; then echo "::error file=$E::La escena solo mueve: no lee la figura, no se la da a la página y no abre otra pantalla."; exit 1; fi
           if [ "$(grep -oE '\.(sube|llega)\(escena' "$V" | wc -l)" -lt 6 ]; then echo "::error file=$V::La figura, la firma, los signos y los botones cuelgan de la cámara (.sube y .llega)."; exit 1; fi
+          # Body es la misma figura en la misma vista, más cerca (Decisión 263 del Hub, que amplía la 247 sin quitarle nada): una sola silueta
+          # y una sola figura propia, con su tapa, y las medidas del cuerpo sin salir de su archivo, tapadas y sin el peso.
+          [ "$(grep -oE 'EscaneoAvatar\(\)' "$V" | wc -l)" -eq 1 ] && [ "$(grep -oE 'CuerpoPropioCubo\(' "$V" | wc -l)" -eq 1 ] || { echo "::error file=$V::Body no dibuja otra figura: es la de la portada, con su tapa, y la cámara se le acerca."; exit 1; }
+          if grep -rnwE 'CuerpoPropioCubo|MiCuerpoTarjetas' Alma Clubs Moments --include='*.swift' | grep -vE '^Alma/Health/(CuerpoPropioVista|MiCuerpoVista|SaludVista)\.swift:' | grep .; then echo "::error::La figura propia y las medidas junto a ella solo van en la portada de Health. Para otro lado hace falta una decisión y revisar la privacidad."; exit 1; fi
+          T=$(awk '/^struct MiCuerpoTarjetas: View/{d=1} d{print} d&&/^}/{exit}' Alma/Health/MiCuerpoVista.swift)
+          for q in '@StateObject private var m = MiCuerpoModelo()' 'if tapada {' '.modifier(MiCuerpoVigia(tapada: $tapada))' '.onDisappear { m.sale() }' 'BodySkillsReglas.tarjetas('; do
+            grep -qF -- "$q" <<< "$T" || { echo "::error file=Alma/Health/MiCuerpoVista.swift::Falta «$q» en MiCuerpoTarjetas: las medidas junto a la figura se tapan igual que en Mi cuerpo, se sueltan al salir y salen de BodySkillsReglas.tarjetas (sin el peso)."; exit 1; }
+          done
           xcrun swiftc Alma/Health/EscenaSaludReglas.swift Pruebas/EscenaSalud/main.swift -o /tmp/escena-salud && /tmp/escena-salud
 
       # La figura propia en Health (Juan, 31-dic-2026: «deberíamos tener una versión muy parecida a mí ya en Health»): el archivo de una
@@ -3532,6 +3540,7 @@ jobs:
           awk '/CuerpoPropioReglas.esFigura\(/{a=NR} /AlmaApp.recibirArchivo\(u/{if(!b)b=NR} END{exit (a&&b&&a<b)?0:1}' <<< "$LA" || { echo "::error file=Alma/AlmaApp.swift::Una figura se reconoce antes de recibirArchivo: el chat manda al Hub lo que recibe."; exit 1; }
           grep -qF "default-src 'none'; script-src alma-cuerpo:; connect-src alma-cuerpo:" "$W/cuerpo-visor.html" || { echo "::error file=$W/cuerpo-visor.html::La página del cuerpo lleva su candado (Content-Security-Policy)."; exit 1; }
           xcrun swiftc "$R" Pruebas/CuerpoPropio/main.swift -o /tmp/cuerpo-propio && /tmp/cuerpo-propio
+          node Pruebas/CuerpoPropio/visor.js
 
       # La imagen de cine del 3D de Body y de Health (Juan, 30-dic-2026: «Todo debe verse cinemático», y plantillas delante
       # de la luz para que las sombras tengan dibujo; specs/2026-12-30-cuerpo-imagen-cine): una sola receta para las escenas de cuerpo
