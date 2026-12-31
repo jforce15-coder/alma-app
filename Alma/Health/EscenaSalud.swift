@@ -88,6 +88,8 @@ import UIKit
 /// En ContentView, encima de la página del inicio. Vacía mientras nadie baja. El menú sigue siendo el de la página: la escena
 /// termina donde él empieza (abajo de pie, a un lado acostado) y ahí se deshace en el papel de la página. Ahí no hay nada de Health, ni para el dedo.
 struct EscenaSaludCapa: View {
+    /// Lo que tarda en deshacerse la orilla de Health junto al menú de la página.
+    static let orla: CGFloat = 40
     let enInicio: Bool
     @ObservedObject private var escena = EscenaSalud.shared
     var body: some View {
@@ -95,6 +97,8 @@ struct EscenaSaludCapa: View {
             let s = g.safeAreaInsets, alto = g.size.height + s.top + s.bottom, b = escena.banda
             if escena.montada {
                 SaludVista(escena: escena, viaje: alto)
+                    // Los datos y los botones se quedan antes de la orilla que se deshace; la figura sí llega hasta ella.
+                    .safeAreaPadding(escena.lado == .abajo ? .bottom : escena.lado == .izquierda ? .leading : .trailing, Self.orla)
                     .padding(.bottom, escena.lado == .abajo ? max(0, b - s.bottom) : 0)
                     .padding(.leading, escena.lado == .izquierda ? max(0, b - s.leading) : 0)
                     .padding(.trailing, escena.lado == .derecha ? max(0, b - s.trailing) : 0)
@@ -105,7 +109,7 @@ struct EscenaSaludCapa: View {
         .onChange(of: enInicio) { _, si in if !si { escena.corta() } }
     }
     @ViewBuilder private func orilla(_ b: CGFloat) -> some View {
-        let n: CGFloat = 56
+        let n = Self.orla
         switch escena.lado {
         case .abajo:
             VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: n); Color.clear.frame(height: b) }
@@ -137,13 +141,20 @@ struct EscenaSube: ViewModifier {
     @ObservedObject var cuadro: EscenaSalud.Cuadro
     let alto: CGFloat
     func body(content: Content) -> some View {
-        let r = EscenaSaludReglas.self, h = alto * CGFloat(r.neblina)
+        let r = EscenaSaludReglas.self, h = alto * CGFloat(r.neblina), velo = r.velo(cuadro.s, reducido: cuadro.reducido)
         content
             .overlay(alignment: .top) {
                 // Se va aclarando poco a poco: sin una orilla que se note al pasar encima del inicio.
                 LinearGradient(stops: [.init(color: Tinta.papel.opacity(0), location: 0), .init(color: Tinta.papel.opacity(0.18), location: 0.35),
-                                       .init(color: Tinta.papel.opacity(0.72), location: 0.75), .init(color: .white, location: 1)], startPoint: .top, endPoint: .bottom)
+                                       .init(color: Tinta.papel.opacity(0.72), location: 0.75), .init(color: Tinta.papel, location: 1)], startPoint: .top, endPoint: .bottom)
                     .frame(height: h).offset(y: -h).allowsHitTesting(false).accessibilityHidden(true)
+            }
+            .overlay(alignment: .top) {
+                // Y sigue sobre la figura hasta deshacerse: así no se ve dónde empieza el cuarto de Health.
+                LinearGradient(stops: [.init(color: Tinta.papel, location: 0), .init(color: Tinta.papel.opacity(0.72), location: 0.3),
+                                       .init(color: Tinta.papel.opacity(0.18), location: 0.7), .init(color: Tinta.papel.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: alto * CGFloat(r.velo)).scaleEffect(x: 1, y: max(0.001, CGFloat(velo / r.velo)), anchor: .top)
+                    .opacity(velo > 0.0005 ? 1 : 0).allowsHitTesting(false).accessibilityHidden(true)
             }
             .offset(y: alto * CGFloat(r.falta(cuadro.s, reducido: cuadro.reducido)))
             .opacity(r.seVe(cuadro.s, reducido: cuadro.reducido))

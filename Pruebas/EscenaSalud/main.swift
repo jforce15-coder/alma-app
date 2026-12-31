@@ -55,8 +55,11 @@ vale(R.falta(0.2, reducido: true) == 0 && R.seVe(0.2, reducido: true) == 0.2 && 
 
 // 6 · Lo que cuelga de s
 vale(R.falta(0, reducido: false) == 1 + R.neblina && R.falta(1, reducido: false) == 0, "la figura sube de abajo hasta su lugar, y al empezar no se ve ni su neblina")
-vale((0...5).allSatisfy { R.llega($0, 0.55, reducido: false) == 0 && R.llega($0, 1, reducido: false) == 1 }, "los datos llegan al final, y llegan todos")
-vale((0..<5).allSatisfy { R.llega($0, 0.72, reducido: false) >= R.llega($0 + 1, 0.72, reducido: false) }, "uno tras otro")
+vale((0...5).allSatisfy { R.llega($0, 0.8, reducido: false) == 0 && R.llega($0, 1, reducido: false) == 1 }, "los datos llegan al final, y llegan todos")
+vale((0..<5).allSatisfy { R.llega($0, 0.92, reducido: false) >= R.llega($0 + 1, 0.92, reducido: false) }, "uno tras otro")
+vale((0...5).allSatisfy { R.llega($0, ida.punto(1.8).s, reducido: false) == 1 } && R.falta(0.86, reducido: false) < 0.23, "llegan con la figura casi en su lugar, y a los 1,8 s ya están todos")
+vale((0...100).allSatisfy { let q = Double($0) / 100; return R.velo(q, reducido: false) <= R.velo && R.velo(q, reducido: false) >= min(R.velo, R.falta(q, reducido: false)) } && R.velo(1, reducido: false) == 0 && R.velo(0.4, reducido: true) == 0,
+     "la neblina cubre donde empieza el cuarto en todo el viaje, y con la cámara quieta no tapa nada")
 
 // 7 · Lo que manda la página
 vale(R.meta(0) == 0 && R.meta(2) == 2 && R.meta(3) == nil && R.meta(-1) == nil && R.meta(0.5) == nil && R.meta("1") == nil && R.meta(Double.nan) == nil && R.meta(nil) == nil, "solo tres lugares; lo demás no se atiende")

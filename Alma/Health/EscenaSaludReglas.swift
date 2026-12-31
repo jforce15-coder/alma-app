@@ -75,11 +75,16 @@ enum EscenaSaludReglas {
     static func falta(_ s: Double, reducido: Bool) -> Double { reducido ? 0 : (1 - s) * (1 + neblina) }
     /// Cuánto se ve Health cuando no hay viaje (Reducir movimiento); con viaje siempre entero, porque llega desde abajo.
     static func seVe(_ s: Double, reducido: Bool) -> Double { reducido ? min(1, max(0, s)) : 1 }
-    /// Lo que va encima de la figura llega al final, uno tras otro: 0 la firma, 1… los signos, y al final los botones.
+    /// Lo que va encima de la figura llega al final, uno tras otro: 0 la firma, 1… los signos, y al final los botones. Empieza cuando
+    /// la cabeza ya pasó por donde van los datos: antes se leían encima de ella.
     static func llega(_ orden: Int, _ s: Double, reducido: Bool) -> Double {
-        let a = 0.6 + min(0.2, Double(max(0, orden)) * 0.04)
-        return reducido ? seVe(s, reducido: true) : tramo(s, a, a + 0.2)
+        let a = 0.86 + min(0.08, Double(max(0, orden)) * 0.016)
+        return reducido ? seVe(s, reducido: true) : tramo(s, a, a + 0.05)
     }
     /// La neblina que va delante de la figura al subir, en altos de pantalla: es lo primero que se ve.
     static let neblina = 0.55
+    /// Hasta dónde baja esa neblina sobre la figura, en altos de pantalla: donde se juntan no se nota una orilla. Se va cerrando al
+    /// llegar, y con la cámara quieta ya no tapa nada.
+    static let velo = 0.3
+    static func velo(_ s: Double, reducido: Bool) -> Double { min(velo, max(0, falta(s, reducido: reducido)) * 3) }
 }
