@@ -126,6 +126,9 @@ private struct RaizCaptura: View {
     var body: some View {
         switch ProcessInfo.processInfo.environment["CAPTURA"] {
         case "salud": SaludVista()
+        case "acostado": SaludVista().onAppear {
+            for e in UIApplication.shared.connectedScenes { (e as? UIWindowScene)?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { _ in } }
+        }
         case "mejorar": EscaneoVista()
         default: ContentView()
         }

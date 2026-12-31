@@ -50,6 +50,13 @@ import HealthKit
         lector.leer { [weak self] lecturas, hubo, permiso in
             guard let self, esta == self.vuelta else { return }   // una respuesta vieja no pisa a la nueva
             self.salud = DeSalud(lecturas: lecturas, hubo: hubo, permiso: permiso); self.ahora = Date()
+            // Solo en la rama de capturas: lecturas de ejemplo, de nadie.
+            if ProcessInfo.processInfo.environment["CAPTURA_CON"] == "1" {
+                let h = Date()
+                self.salud = DeSalud(lecturas: [.ritmo: R.Lectura(62, h.addingTimeInterval(-300)), .oxigeno: R.Lectura(97, h.addingTimeInterval(-2400)),
+                    .sueno: R.Lectura(425, h.addingTimeInterval(-7200), desde: h.addingTimeInterval(-34000)), .pasos: R.Lectura(12432, h),
+                    .temperatura: R.Lectura(34.6, h.addingTimeInterval(-90000), muneca: true)], hubo: [.hrv], permiso: Dictionary(uniqueKeysWithValues: Dato.allCases.map { ($0, .preguntado) }))
+            }
         }
     }
     func pedirPermiso(_ fin: @escaping () -> Void) {
