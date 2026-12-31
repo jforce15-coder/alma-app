@@ -523,6 +523,34 @@ jobs:
           xcrun swiftc -O Alma/VozIDReglas.swift Pruebas/VozID/main.swift -o /tmp/voz-id
           /tmp/voz-id
 
+      # Mi voz (Juan, 30-dic-2026: «un primer recording para clonar mi voz… un archivo específico de mi voz»): la primera
+      # grabación guiada. El semáforo de cada toma usa los umbrales del Mini estudio del Hub (js/estudio-calidad.js), y solo las
+      # tomas que sirven entran al Archivo de voz. Señales sintéticas, sin micrófono.
+      - name: Probar Mi voz
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc -O Alma/MiVozReglas.swift Pruebas/MiVoz/main.swift -o /tmp/mi-voz
+          /tmp/mi-voz
+
+      # La voz y lo que se dijo nunca salen del aparato: en Mi voz no hay red, ni registro, ni compartir, ni llavero; el Archivo
+      # de voz queda fuera de la copia de iCloud y el audio se graba crudo, por la escucha segura.
+      - name: Probar que Mi voz no sale del aparato
+        if: env.SUBIR != 'true'
+        run: |
+          sincom() { grep -vE '^[^:]+:[0-9]+:[[:space:]]*//'; }
+          if grep -HnE 'URLSession|URLRequest|NWConnection|https?://|HubReintento|mandarAlHub|WKWebView|evaluateJavaScript|Puente[.]|[.]anotar[(]|print[(]|NSLog|os_log|Logger[(]|SFSpeech|UIPasteboard|UIActivityViewController|ShareLink|fileExporter|UIDocumentPicker|PHPhotoLibrary|Llave[.]|UserDefaults|NSUbiquitous|CKContainer' Alma/MiVoz*.swift | sincom | grep .; then
+            echo "::error::En Mi voz la voz y lo que se dijo no salen del aparato: nada de red, Hub, registro, portapapeles, compartir, Fotos, llavero ni iCloud en Alma/MiVoz*.swift. El audio vive solo en MiVozAlmacen (Application Support/MiVoz)."; exit 1
+          fi
+          if grep -HnE 'VozNativa[.]' Alma/MiVoz*.swift | sincom | grep -v 'VozNativa[.]soltarAudio[(][)]' | grep .; then
+            echo "::error::De VozNativa, Mi voz solo llama soltarAudio(): nada de la llamada ni de su registro, que puede llegar al Hub."; exit 1
+          fi
+          grep -q 'isExcludedFromBackup = true' Alma/MiVoz.swift && grep -q 'completeFileProtection' Alma/MiVoz.swift \
+            || { echo "::error file=Alma/MiVoz.swift::El Archivo de voz se guarda fuera de la copia de iCloud (isExcludedFromBackup) y con protección completa."; exit 1; }
+          grep -q 'modo: [.]measurement' Alma/MiVoz.swift && grep -q 'TapSeguro[.]instalar' Alma/MiVoz.swift \
+            || { echo "::error file=Alma/MiVoz.swift::Mi voz graba crudo (modo de medición, sin los arreglos de iOS) y pone la escucha por TapSeguro."; exit 1; }
+          grep -q '!MiVozGraba.activa' Alma/VozNativa.swift \
+            || { echo "::error file=Alma/VozNativa.swift::VozNativa.soltarAudio no suelta el audio mientras Mi voz graba (!MiVozGraba.activa): cortaría la toma."; exit 1; }
+
       # Pantalla sin lectura (Hub #908, 19-nov-2026): Alma no dice que ve la pantalla sin la lectura de la captura; si no se
       # pudo leer, el aviso es firme y trae el motivo. Lógica pura.
       - name: Probar que Alma no finge ver la pantalla
