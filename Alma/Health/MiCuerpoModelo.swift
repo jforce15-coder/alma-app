@@ -88,6 +88,8 @@ private enum MiCuerpoCaptura {
     /// Al abrir la pantalla y cada vez que Alma vuelve al frente.
     func refresca() {
         do { guardado = try MiCuerpoGuardado.lee(); roto = false } catch { guardado = BodySkillsGuardado(usaPeso: false); roto = true }
+        // Solo en la rama de capturas: medidas de ejemplo, de nadie.
+        if ProcessInfo.processInfo.environment["CAPTURA_CON"] == "1" { let h = BodySkillsReglas.dia(Date().addingTimeInterval(-9 * 86400)); guardado = BodySkillsGuardado(usaPeso: false); guardado.mediciones = [BodySkillsMedicion(dia: h, componentes: [.fuerza: 31, .flexibilidad: 44, .cardio: 38, .edad: 40])] }
         leeSalud()
     }
     private func leeSalud() { vuelta += 1; let v = vuelta; fuente.leer(usaPeso: guardado.usaPeso) { [weak self] r in self?.llega(r, v) } }

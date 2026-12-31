@@ -46,11 +46,15 @@ for a in iPhone; do
   xcrun simctl status_bar "$U" override --time 9:41 --batteryState charged --batteryLevel 100 || true
   xcrun simctl install "$U" "$APP"
   saca "$a" 0-calienta salud hombre
-  saca "$a" 1-s35 escena hombre 1 juguete.almafigura 0.35
-  saca "$a" 2-s60 escena mujer 1 juguete.almafigura 0.6
-  saca "$a" 3-s80 escena mujer 1 juguete.almafigura 0.8
-  saca "$a" 4-s100 escena mujer 1 juguete.almafigura 1
-  saca "$a" 5-acostado escena-acostado mujer 1 juguete.almafigura 1
+  saca "$a" 1-s60 escena mujer 1 juguete.almafigura 0.6
+  saca "$a" 2-s100 escena mujer 1 juguete.almafigura 1
+  saca "$a" 3-s130 escena mujer 1 juguete.almafigura 1.3
+  saca "$a" 4-s170 escena mujer 1 juguete.almafigura 1.7
+  saca "$a" 5-s200 escena mujer 1 juguete.almafigura 2
+  saca "$a" 6-s200-sin escena hombre 0 juguete.almafigura 2
+  saca "$a" 7-s200-acostado escena-acostado mujer 1 juguete.almafigura 2
+  saca "$a" 8-usa figura mujer 1 juguete.almafigura 1
+  saca "$a" 9-s200-propia escena mujer 1 juguete.almafigura 2
   xcrun simctl shutdown "$U" || true
 done
 ls -la capturas
