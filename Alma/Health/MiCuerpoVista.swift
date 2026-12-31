@@ -452,6 +452,69 @@ private struct MiCuerpoRevision: View {
     }
 }
 
+/// Los datos de Body en la escena de Health (Decisión 263 del Hub): la figura es la misma y en los mismos lugares de los signos van los de
+/// Mi cuerpo. Vive en este archivo para que las medidas sigan sin salir de aquí: la portada solo dice dónde van. El peso y lo que
+/// deja sacarlo no salen nunca en las tarjetas; se ven en Mi cuerpo. Con su misma tapa si Alma no está al frente o la pantalla se graba.
+struct MiCuerpoTarjetas: View {
+    let escena: EscenaSalud
+    /// Acostado, una columna a cada lado de la figura; de pie, dos filas abajo.
+    let alLado: Bool
+    let abre: () -> Void
+    @StateObject private var m = MiCuerpoModelo()
+    @Environment(\.scenePhase) private var fase
+    @State private var tapada = UIScreen.main.isCaptured
+
+    var body: some View {
+        let hueco = CGFloat(SaludPortadaReglas.hueco), filas = SaludPortadaReglas.filas(BodySkillsReglas.tarjetas(m.guardado.mediciones, vo2: vo2, hoy: BodySkillsReglas.dia(Date())))
+        ZStack {
+            if tapada {
+                Vidrio { Text("Tus medidas se ocultan si sales de Alma o se graba la pantalla.").font(Tipo.sans(14)).multilineTextAlignment(.center).frame(maxWidth: .infinity) }
+                    .frame(maxWidth: 340).llegaCuerpo(escena, 1)
+            } else if alLado {
+                HStack(spacing: 0) {
+                    ForEach(filas.indices, id: \.self) { i in
+                        if i > 0 { Spacer(minLength: 0) }
+                        VStack(spacing: hueco) { ForEach(filas[i]) { tarjeta($0) } }.frame(width: CGFloat(SaludPortadaReglas.columna)).llegaCuerpo(escena, i + 1)
+                    }
+                }
+            } else {
+                VStack(spacing: hueco) { ForEach(filas.indices, id: \.self) { i in HStack(spacing: hueco) { ForEach(filas[i]) { tarjeta($0) } }.llegaCuerpo(escena, i + 1) } }
+            }
+        }
+        .modifier(MiCuerpoVigia(tapada: $tapada))
+        .onAppear { m.refresca() }
+        .onDisappear { m.sale() }
+        .onChange(of: fase) { _, f in if f == .active { m.refresca() } }
+    }
+    private var vo2: BodySkillsReglas.Lectura? {
+        guard case .lista(let d) = m.salud else { return nil }
+        return d.lecturas[.vo2]?.max { $0.fecha < $1.fecha }
+    }
+    private func tarjeta(_ t: BodySkillsReglas.Tarjeta) -> some View {
+        Vidrio {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(t.nombre).font(Tipo.sans(12, .medium)).foregroundStyle(Tinta.suave).lineLimit(1).minimumScaleFactor(0.7)
+                if let v = t.valor {
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(v).font(Tipo.serif(30, .medium)).lineLimit(1).minimumScaleFactor(0.5)
+                        Text(t.unidad).font(Tipo.sans(12)).foregroundStyle(Tinta.suave).lineLimit(1).minimumScaleFactor(0.6)
+                    }
+                    Spacer(minLength: 0)
+                    Text(t.cuando).font(Tipo.sans(11)).foregroundStyle(Tinta.suave).lineLimit(1).minimumScaleFactor(0.7)
+                } else {
+                    Spacer(minLength: 2)
+                    Text("Sin dato").font(Tipo.sans(13, .medium)).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .frame(height: CGFloat(SaludPortadaReglas.altoDato))
+        .boton(abre)
+        .accessibilityElement(children: .ignore).accessibilityLabel(t.voz).accessibilityHint("Abre Mi cuerpo").accessibilityAddTraits(.isButton)
+        .accessibilityAction { abre() }
+    }
+}
+
 /// La tapa de privacidad: ni la vista previa de apps, ni una grabación, ni Alma mirando la pantalla alcanzan estas cifras.
 private struct MiCuerpoTapa: View {
     var body: some View {

@@ -6,16 +6,34 @@
 'use strict';
 (function () {
   const base = 'alma-cuerpo://figura/', di = m => window.webkit.messageHandlers.cuerpo.postMessage(m);
-  let cuerpo = null, estado = { quieto: true, pausa: false, pulso: null, respira: null, aire: [0, 0, 0, 0] };
+  let cuerpo = null, estado = { quieto: true, pausa: false, pulso: null, respira: null, aire: [0, 0, 0, 0], giro: 0 };
   const pide = async u => { const r = await fetch(base + u); if (!r.ok) throw new Error('falta'); return r; };
   function aplica() {
     if (!cuerpo) return;
     if (cuerpo.encuadra) cuerpo.encuadra(estado.aire);
     cuerpo.quieto(!!estado.quieto); cuerpo.pulso(estado.pulso); cuerpo.respira(estado.respira); cuerpo.pausa(!!estado.pausa);
+    vira();
+  }
+  // El giro que pide la portada (Body se ve de otro lado): arranca y llega suave, sigue de donde va si cambia, y se suma a lo que la
+  // persona giró con el dedo. Con «Reducir movimiento» o en pausa va de una vez: nadie lo está viendo girar.
+  let giro = { x: 0, v: 0, g: 0, marco: 0, hora: 0 };
+  function vira() {
+    if (!Number.isFinite(estado.giro) || Math.abs(estado.giro) > 3.2) estado.giro = 0;
+    if (estado.quieto || estado.pausa) { cancelAnimationFrame(giro.marco); giro.marco = 0; pon(estado.giro); giro.v = 0; giro.g = estado.giro; return; }
+    if (!giro.marco && Math.abs(estado.giro - giro.x) > 0.001) { giro.hora = 0; giro.marco = requestAnimationFrame(paso); }
+  }
+  function pon(x) { if (cuerpo && x !== giro.x) cuerpo.gira(x - giro.x); giro.x = x; }
+  function paso(t) {
+    const dt = giro.hora ? Math.min(0.05, (t - giro.hora) / 1000) : 0; giro.hora = t; giro.marco = 0;
+    if (!cuerpo) return;
+    giro.g += (estado.giro - giro.g) * (1 - Math.exp(-6.5 * dt));
+    let x = giro.x; for (let i = 0; i < 4; i++) { giro.v += (4.6 * 4.6 * (giro.g - x) - 9.2 * giro.v) * dt / 4; x += giro.v * dt / 4; }
+    if (Math.abs(estado.giro - x) < 0.001 && Math.abs(giro.v) < 0.004) { pon(estado.giro); giro.v = 0; giro.g = estado.giro; return; }
+    pon(x); giro.marco = requestAnimationFrame(paso);
   }
   window.visor = {
     pon(e) { estado = Object.assign(estado, e); aplica(); },
-    suelta() { const c = cuerpo; cuerpo = null; if (c) c.suelta(); }
+    suelta() { const c = cuerpo; cuerpo = null; cancelAnimationFrame(giro.marco); if (c) c.suelta(); }
   };
   async function abre() {
     const cabecera = await (await pide('figura.json')).json(), piezas = {};

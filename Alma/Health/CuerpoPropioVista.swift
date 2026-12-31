@@ -13,6 +13,8 @@ struct CuerpoPropioCubo: View {
     let detenido: Bool
     /// Lo que la portada ocupa en cada orilla: el 3D se acomoda en lo que queda libre.
     let aire: EdgeInsets
+    /// Cuánto gira sola respecto de como la persona la dejó (radianes): en Body se ve de otro lado y en Health vuelve.
+    var giro = 0.0
     @ObservedObject private var m = CuerpoPropioModelo.shared
     @Environment(\.accessibilityReduceMotion) private var quieto
     @State private var tapada = UIScreen.main.isCaptured
@@ -26,7 +28,7 @@ struct CuerpoPropioCubo: View {
             CuerpoPropioFoto(foto: leida.foto)
                 .opacity(CuerpoPropioReglas.capa(pinto: pinto, fallo: fallo) == .foto ? 1 : 0)
             if CuerpoPropioReglas.arma(hayMotor: CuerpoPropioVisor.hayMotor, tapada: false, aLaVista: !suelto, caidas: m.caidas), !fallo {
-                CuerpoPropioVisor(leida: leida, latido: latido, quieto: quieto, pausa: tapada || detenido, aire: aire) { a in
+                CuerpoPropioVisor(leida: leida, latido: latido, quieto: quieto, pausa: tapada || detenido, aire: aire, giro: giro) { a in
                     switch a {
                     case .pinto: withAnimation(quieto ? nil : .easeOut(duration: 0.5)) { pinto = true }
                     case .fallo: fallo = true
@@ -105,7 +107,7 @@ struct CuerpoPropioTapa: ViewModifier {
 private struct CuerpoPropioVisor: UIViewRepresentable {
     typealias R = CuerpoPropioReglas
     enum Aviso { case pinto, fallo, cayo }
-    let leida: CuerpoPropioLeida, latido: Double?, quieto: Bool, pausa: Bool, aire: EdgeInsets
+    let leida: CuerpoPropioLeida, latido: Double?, quieto: Bool, pausa: Bool, aire: EdgeInsets, giro: Double
     let avisa: (Aviso) -> Void
 
     static func archivo(_ n: String, _ e: String) -> URL? { Bundle.main.url(forResource: n, withExtension: e) }
@@ -140,7 +142,8 @@ private struct CuerpoPropioVisor: UIViewRepresentable {
         func pon(_ v: CuerpoPropioVisor) {
             let p = v.latido.map { String(Int(min(max($0, 30), 220))) } ?? "null"
             let o = [v.aire.top, v.aire.trailing, v.aire.bottom, v.aire.leading].map { String(Int($0)) }.joined(separator: ",")
-            let e = "{quieto:\(v.quieto),pausa:\(v.pausa),pulso:\(p),respira:null,aire:[\(o)]}"
+            let giro = String(format: "%.3f", locale: nil, v.giro.isFinite ? min(max(v.giro, -3.2), 3.2) : 0)
+            let e = "{quieto:\(v.quieto),pausa:\(v.pausa),pulso:\(p),respira:null,aire:[\(o)],giro:\(giro)}"
             guard e != estado else { return }
             estado = e
             if listo { vista?.evaluateJavaScript("visor.pon(\(e))") }

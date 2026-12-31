@@ -15,6 +15,8 @@ struct SaludVista: View {
     var escena: EscenaSalud? = nil
     /// Cuánto sube la figura al llegar: la pantalla entera (la escena deja libre el menú de la página).
     var viaje: CGFloat = 0
+    /// En la escena: la cámara está en Body o va para allá, y sus datos ya están puestos (EscenaSalud.meta y enCuerpo).
+    var enBody = false, conCuerpo = false
     @StateObject private var m = SaludModelo()
     @StateObject private var vitales = SignosVitalesModelo()
     /// La figura propia de la persona, si la trajo (CuerpoPropioModelo).
@@ -27,6 +29,7 @@ struct SaludVista: View {
     @State private var miCuerpo = false
     @State private var detalle: Medida?
     @State private var conexion = false
+    @Environment(\.accessibilityReduceMotion) private var quieto
 
     var body: some View {
         GeometryReader { g in
@@ -45,27 +48,31 @@ struct SaludVista: View {
                                       bottom: abajo + 52 + altoFilas, trailing: s.trailing + (alLado ? margen + columna : lado - 12))
                 // Quien trajo su figura se ve a sí mismo; quien no, su escaneo o el avatar estándar.
                 Group { if let f = propia.figura {
-                    CuerpoPropioCubo(leida: f, latido: vitales.latido(m), detenido: masDatos || miCuerpo || miFigura, aire: aire).id(f.id)
+                    CuerpoPropioCubo(leida: f, latido: vitales.latido(m), detenido: masDatos || miCuerpo || miFigura, aire: aire,
+                                    giro: enBody && !quieto ? EscenaSaludReglas.giro : 0).id(f.id)
                 } else if !propia.buscando, !propia.trayendo || EscaneoModelo.despierta {   // con un escaneo en curso no se toca
                     EscaneoAvatar()
                         .aire(aire)
                         .pausa(masDatos)
                         .pausa(miCuerpo)
                 } }
-                .sube(escena, alto: viaje).ignoresSafeArea()   // en este orden: la neblina se junta con la orilla de arriba del cubo, no con la de la hora
+                .sube(escena, alto: viaje, pie: aire.bottom + 60).ignoresSafeArea()   // en este orden: la neblina se junta con la orilla de arriba del cubo, no con la de la hora
                 HStack { Spacer(minLength: 0); BotonMiFigura { miFigura = true } }
                     .padding(12).padding(aire).frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea().llega(escena, 5)
                 VStack(spacing: CGFloat(SaludPortadaReglas.hueco)) {
-                    firma.padding(.horizontal, margen).llega(escena, 0)
+                    firma.padding(.horizontal, margen).llega(escena, 0, siempre: true)
                     Spacer(minLength: 0)
                     if !alLado {
-                        ForEach(filas.indices, id: \.self) { i in
-                            HStack(spacing: CGFloat(SaludPortadaReglas.hueco)) { ForEach(filas[i]) { c in dato(c) } }.frame(width: franja).llega(escena, i + 1)
+                        VStack(spacing: CGFloat(SaludPortadaReglas.hueco)) {
+                            ForEach(filas.indices, id: \.self) { i in
+                                HStack(spacing: CGFloat(SaludPortadaReglas.hueco)) { ForEach(filas[i]) { c in dato(c) } }.frame(width: franja).llega(escena, i + 1)
+                            }
                         }
+                        .overlay { if let escena, conCuerpo { MiCuerpoTarjetas(escena: escena, alLado: false) { abrirCuerpo() } } }
                     }
-                    botones
+                    botones.llega(escena, 5)
+                        .overlay { if let escena, conCuerpo { BotonClaro("Ver mi cuerpo") { abrirCuerpo() }.accessibilityHint("Abre todas tus medidas y tu flexibilidad").llegaCuerpo(escena, 5) } }
                         .frame(width: alLado ? max(180, min(320, g.size.width - (margen + columna + 12) * 2)) : franja)
-                        .llega(escena, 5)
                 }
                 .padding(.top, 4)
                 .padding(.bottom, abajo - s.bottom)
@@ -80,6 +87,7 @@ struct SaludVista: View {
                             VStack(spacing: CGFloat(SaludPortadaReglas.hueco)) { ForEach(filas[i]) { c in dato(c) } }.frame(width: columna).llega(escena, i + 1)
                         }
                     }
+                    .overlay { if let escena, conCuerpo { MiCuerpoTarjetas(escena: escena, alLado: true) { abrirCuerpo() } } }
                     .padding(.horizontal, margen)
                     .padding(.top, CGFloat(SaludPortadaReglas.firma))
                     .padding(.bottom, abajo - s.bottom)
@@ -90,7 +98,6 @@ struct SaludVista: View {
         }
         .foregroundStyle(Tinta.tinta)
         .enSuPantalla(escena == nil)
-        .modifier(EscenaPideCuerpo(escena: escena) { Portal.shared.pasar(tono: .claro) { miCuerpo = true } })
         .onAppear { m.cargar(); vitales.leer() }
         .onChange(of: fase) { _, f in if f == .active { m.cargar() } }
         // Al frente, los signos se leen al llegar y cada minuto; detrás, nada.
@@ -117,6 +124,8 @@ struct SaludVista: View {
         .onChange(of: propia.trayendo) { _, t in if t { masDatos = false; miCuerpo = false; conexion = false; detalle = nil; miFigura = false } }
     }
 
+    /// Mi cuerpo entero, su pantalla de siempre: las capturas del gimnasio, el peso y el avance viven ahí.
+    private func abrirCuerpo() { Portal.shared.pasar(tono: .claro) { miCuerpo = true } }
     private func abrirConexion() { m.reiniciarConexion(); Portal.shared.pasar(tono: .claro) { conexion = true } }
 
     /// Abajo: «Ver más datos» y la entrada a Mi cuerpo, en el mismo renglón para no quitarle alto a la silueta.
@@ -124,7 +133,7 @@ struct SaludVista: View {
         HStack(spacing: CGFloat(SaludPortadaReglas.hueco)) {
             BotonClaro("Ver más datos") { Portal.shared.pasar(tono: .claro) { masDatos = true } }
                 .accessibilityHint("Abre la página de Health con todos tus datos")
-            BotonClaro("Mi cuerpo") { Portal.shared.pasar(tono: .claro) { miCuerpo = true } }
+            BotonClaro("Mi cuerpo") { if let escena { escena.aCuerpo() } else { abrirCuerpo() } }
                 .accessibilityHint("Abre tus medidas y tu flexibilidad")
                 .frame(width: 128)
         }
@@ -140,7 +149,7 @@ struct SaludVista: View {
             }
             .accessibilityLabel("Volver a Alma")
             Spacer()
-            Text("HEALTH").tracking(3.5).accessibilityAddTraits(.isHeader)
+            Text(enBody ? "BODY" : "HEALTH").tracking(3.5).accessibilityAddTraits(.isHeader).contentTransition(.opacity).animation(.easeInOut(duration: 0.4), value: enBody)
         }
         .font(Tipo.sans(11, .medium))
         .frame(height: CGFloat(SaludPortadaReglas.firma) - 4)

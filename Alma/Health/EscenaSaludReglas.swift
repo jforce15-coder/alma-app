@@ -1,7 +1,7 @@
 import Foundation
 
 /// La cámara baja a Health (Juan, 31-dic-2026: «zoom down hacia abajo», «seamless, como with ease»; eligió A · Baja recta).
-/// Una sola línea, s: 0 es el inicio de Alma y 1 es Health. Todo lo que se mueve sale de s, aquí y en la página
+/// Una sola línea, s: 0 es el inicio de Alma, 1 es Health y 2 es Body (la misma figura, más cerca). Todo lo que se mueve sale de s, aquí y en la página
 /// (js/alma-salud-escena.js del Hub), que resuelve la misma fórmula para la misma hora: por eso no se mandan los cuadros.
 /// Un resorte amortiguado que persigue a su meta suavizada, en forma cerrada: arranca suave, llega suave, no se pasa, y un cambio
 /// de rumbo a medio camino sigue con el lugar y la velocidad que traía. Las dos copias se comparan con Pruebas/EscenaSalud/tabla.json.
@@ -72,7 +72,7 @@ enum EscenaSaludReglas {
     }
     /// Cuánto le falta subir a la figura, en altos de pantalla: derecho, y un poco más rápido que el cuarto porque está más cerca.
     /// Empieza con su neblina entera debajo de la pantalla: en el primer cuadro no aparece nada de golpe.
-    static func falta(_ s: Double, reducido: Bool) -> Double { reducido ? 0 : (1 - s) * (1 + neblina) }
+    static func falta(_ s: Double, reducido: Bool) -> Double { reducido ? 0 : max(0, 1 - s) * (1 + neblina) }
     /// Cuánto se ve Health cuando no hay viaje (Reducir movimiento); con viaje siempre entero, porque llega desde abajo.
     static func seVe(_ s: Double, reducido: Bool) -> Double { reducido ? min(1, max(0, s)) : 1 }
     /// Lo que va encima de la figura llega al final, uno tras otro: 0 la firma, 1… los signos, y al final los botones. Empieza cuando
@@ -81,6 +81,33 @@ enum EscenaSaludReglas {
         let a = 0.86 + min(0.08, Double(max(0, orden)) * 0.016)
         return reducido ? seVe(s, reducido: true) : tramo(s, a, a + 0.05)
     }
+
+    // MARK: De Health a Body (s de 1 a 2): la misma figura en el mismo lugar, y la cámara se acerca
+
+    /// Cuánto se acerca y hacia dónde: la cabeza y los hombros, nunca más abajo. Lo de abajo se pierde en la neblina, debajo de los datos.
+    static let zoom = 0.22, mira = 0.2
+    /// Cuánto gira sola la figura al llegar a Body (radianes); en Health vuelve a como estaba.
+    static let giro = -0.9
+    static func acerca(_ s: Double, reducido: Bool) -> Double { reducido ? 1 : 1 + zoom * min(1, max(0, s - 1)) }
+    /// La neblina que sube en Body hasta los datos.
+    static func neblinaCuerpo(_ s: Double, reducido: Bool) -> Double { reducido ? min(1, max(0, s - 1)) : tramo(s, 1, 1.4) }
+    /// En los mismos lugares: primero se van los datos de Health y después llegan los de Body, uno tras otro. Nunca dos cifras encimadas.
+    static func seVa(_ orden: Int, _ s: Double, reducido: Bool) -> Double {
+        let a = 1 + min(0.1, Double(max(0, orden)) * 0.02)
+        return reducido ? max(0, 1 - 2 * max(0, s - 1)) : 1 - tramo(s, a, a + 0.3)
+    }
+    static func llegaCuerpo(_ orden: Int, _ s: Double, reducido: Bool) -> Double {
+        let a = 1.5 + min(0.2, Double(max(0, orden)) * 0.04)
+        return reducido ? max(0, 2 * min(2, max(1, s)) - 3) : tramo(s, a, a + 0.25)
+    }
+    /// Los datos de Health solo se enseñan si la cámara va a Health: entre el inicio y Body pasa de largo y no parpadean. Va de 0 a 1 poco
+    /// a poco, así un cambio de rumbo tampoco los pone o los quita de golpe.
+    static let asoma = 0.2
+    static func paraHealth(_ antes: Double, meta: Double, seg: Double) -> Double {
+        let paso = max(0, seg) / asoma
+        return meta == 1 ? min(1, antes + paso) : max(0, antes - paso)
+    }
+
     /// La neblina que va delante de la figura al subir, en altos de pantalla: es lo primero que se ve.
     static let neblina = 0.55
     /// Hasta dónde baja esa neblina sobre la figura, en altos de pantalla: donde se juntan no se nota una orilla. Se va cerrando al

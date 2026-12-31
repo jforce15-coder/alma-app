@@ -86,6 +86,13 @@ vale(R.avance(.vo2, [d("2031-11-18", 33), d("2031-11-19", 34)], libras: false, p
 vale(R.avance(.grasa, [d("2031-11-18", 33), d("2031-11-19", 33.01)], libras: false, pulgadas: false, hoy: hoy, gt) == "Igual que el 18 nov", "un cambio que no se nota es igual")
 vale(R.avance(.peso, [d("2031-11-19", 100), d("2031-11-19", 101)], libras: false, pulgadas: false, hoy: hoy, gt) == nil && R.avance(.altura, pesos, libras: false, pulgadas: false, hoy: hoy, gt) == nil, "el mismo día no es avance, y la altura no avanza")
 
+// Las tarjetas junto a la figura
+let tj = R.tarjetas(l, vo2: d("2031-11-18", 33), hoy: hoy, gt), tv = R.tarjetas([], vo2: nil, hoy: hoy, gt)
+vale(tj.map(\.id) == ["fuerza", "flexibilidad", "cardio", "metabolismo", "edad", "vo2"] && tv.map(\.id) == tj.map(\.id) && tv.allSatisfy { $0.valor == nil && $0.voz.hasSuffix("sin dato") }, "seis tarjetas, siempre en su lugar, y la que falta lo dice")
+vale(tj.last?.valor == "33" && tj.last?.cuando == "18 nov" && tj.last?.voz == "VO2 máx: 33", "el VO2 máx con su fecha")
+vale(tj.first { $0.id == "cardio" }?.valor == R.componente(.cardio, l).last.map { "\($0.valor)" }, "cada componente con su última cifra")
+vale(Set(tj.map(\.id)).isDisjoint(with: BodySkillsReglas.Medida.allCases.filter(R.dicePeso).map(\.rawValue)) && tj.allSatisfy { !["kg", "lb"].contains($0.unidad) }, "junto a la figura nunca sale el peso ni lo que deja sacarlo")
+
 // Los ejercicios
 func e(_ dia: String, _ o: String, min: Double = 45, kcal: Double = 0) -> BodySkillsReglas.Ejercicio { .init(id: dia + o, tipo: "Fuerza", fecha: R.fecha(dia, gt)!, minutos: min, kcal: kcal, origen: o) }
 vale(R.recientes((1...28).map { e(String(format: "2031-10-%02d", $0), "Una app") }).map { R.dia($0.fecha, gt) }.prefix(2) == ["2031-10-28", "2031-10-27"] && R.recientes((1...28).map { e(String(format: "2031-10-%02d", $0), "x") }).count == R.cuantosEjercicios, "los más nuevos primero, y pocos")
