@@ -3496,6 +3496,18 @@ jobs:
           xcrun swiftc Alma/Health/FiguraReglas.swift Pruebas/Figura/main.swift -o /tmp/figura && /tmp/figura
           xcrun swiftc Alma/Health/FiguraReglas.swift Alma/Health/FiguraEscena.swift Pruebas/FiguraEscena/main.swift -o /tmp/figura-escena && /tmp/figura-escena
 
+      # La cámara baja a Health (Juan, 31-dic-2026: «seamless, como with ease»; A · Baja recta): un solo resorte para la app y la página
+      # (js/alma-salud-escena.js del Hub), que no se pasa ni salta al cambiar de rumbo; la figura nunca se le manda a la página.
+      - name: Probar la escena de Health
+        if: env.SUBIR != 'true'
+        run: |
+          E=Alma/Health/EscenaSalud.swift; V=Alma/Health/SaludVista.swift
+          grep -qF 'nonisolated static var encendida: Bool { UserDefaults.standard.bool(forKey: llave) }' "$E" || { echo "::error file=$E::La escena nace apagada: se prende con alma://salud-escena mientras se prueba en un iPhone y un iPad."; exit 1; }
+          grep -qF 'isReduceMotionEnabled' "$E" || { echo "::error file=$E::Con «Reducir movimiento» no hay viaje."; exit 1; }
+          if sed -E 's#(^|[[:space:]])//.*$##' "$E" | grep -nE 'EscaneoGuardado|CuerpoPropioModelo|evaluateJavaScript|fullScreenCover|\.repeatForever'; then echo "::error file=$E::La escena solo mueve: no lee la figura, no se la da a la página y no abre otra pantalla."; exit 1; fi
+          if [ "$(grep -oE '\.(sube|llega)\(escena' "$V" | wc -l)" -lt 6 ]; then echo "::error file=$V::La figura, la firma, los signos y los botones cuelgan de la cámara (.sube y .llega)."; exit 1; fi
+          xcrun swiftc Alma/Health/EscenaSaludReglas.swift Pruebas/EscenaSalud/main.swift -o /tmp/escena-salud && /tmp/escena-salud
+
       # La figura propia en Health (Juan, 31-dic-2026: «deberíamos tener una versión muy parecida a mí ya en Health»): el archivo de una
       # persona es un dato que se revisa antes de verse, vive cifrado en su aparato y nunca entra al repo, al chat ni a la red.
       - name: Probar la figura propia

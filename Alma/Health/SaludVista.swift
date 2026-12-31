@@ -11,6 +11,10 @@ import UIKit
 /// (SaludMasDatos); a su lado, «Mi cuerpo» (MiCuerpoVista: las medidas del gimnasio). Aquí no hay página que baje: un dedo de
 /// lado gira la silueta y nada más se mueve.
 struct SaludVista: View {
+    /// Dentro del inicio, cuando la cámara baja (EscenaSalud); nil en su pantalla de siempre.
+    var escena: EscenaSalud? = nil
+    /// Cuánto sube la figura al llegar: la pantalla entera (la escena deja libre el menú de la página).
+    var viaje: CGFloat = 0
     @StateObject private var m = SaludModelo()
     @StateObject private var vitales = SignosVitalesModelo()
     /// La figura propia de la persona, si la trajo (CuerpoPropioModelo).
@@ -40,27 +44,28 @@ struct SaludVista: View {
                 let aire = EdgeInsets(top: s.top + CGFloat(SaludPortadaReglas.firma), leading: s.leading + (alLado ? margen + columna : lado - 12),
                                       bottom: abajo + 52 + altoFilas, trailing: s.trailing + (alLado ? margen + columna : lado - 12))
                 // Quien trajo su figura se ve a sí mismo; quien no, su escaneo o el avatar estándar.
-                if let f = propia.figura {
-                    CuerpoPropioCubo(leida: f, latido: vitales.latido(m), detenido: masDatos || miCuerpo || miFigura, aire: aire).id(f.id).ignoresSafeArea()
+                Group { if let f = propia.figura {
+                    CuerpoPropioCubo(leida: f, latido: vitales.latido(m), detenido: masDatos || miCuerpo || miFigura, aire: aire).id(f.id)
                 } else if !propia.buscando, !propia.trayendo || EscaneoModelo.despierta {   // con un escaneo en curso no se toca
                     EscaneoAvatar()
                         .aire(aire)
                         .pausa(masDatos)
                         .pausa(miCuerpo)
-                        .ignoresSafeArea()
-                }
+                } }
+                .ignoresSafeArea().sube(escena, alto: viaje)
                 HStack { Spacer(minLength: 0); BotonMiFigura { miFigura = true } }
-                    .padding(12).padding(aire).frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea()
+                    .padding(12).padding(aire).frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea().llega(escena, 5)
                 VStack(spacing: CGFloat(SaludPortadaReglas.hueco)) {
-                    firma.padding(.horizontal, margen)
+                    firma.padding(.horizontal, margen).llega(escena, 0)
                     Spacer(minLength: 0)
                     if !alLado {
                         ForEach(filas.indices, id: \.self) { i in
-                            HStack(spacing: CGFloat(SaludPortadaReglas.hueco)) { ForEach(filas[i]) { c in dato(c) } }.frame(width: franja)
+                            HStack(spacing: CGFloat(SaludPortadaReglas.hueco)) { ForEach(filas[i]) { c in dato(c) } }.frame(width: franja).llega(escena, i + 1)
                         }
                     }
                     botones
                         .frame(width: alLado ? max(180, min(320, g.size.width - (margen + columna + 12) * 2)) : franja)
+                        .llega(escena, 5)
                 }
                 .padding(.top, 4)
                 .padding(.bottom, abajo - s.bottom)
@@ -72,7 +77,7 @@ struct SaludVista: View {
                     HStack(spacing: 0) {
                         ForEach(filas.indices, id: \.self) { i in
                             if i > 0 { Spacer(minLength: 0) }
-                            VStack(spacing: CGFloat(SaludPortadaReglas.hueco)) { ForEach(filas[i]) { c in dato(c) } }.frame(width: columna)
+                            VStack(spacing: CGFloat(SaludPortadaReglas.hueco)) { ForEach(filas[i]) { c in dato(c) } }.frame(width: columna).llega(escena, i + 1)
                         }
                     }
                     .padding(.horizontal, margen)
@@ -83,10 +88,9 @@ struct SaludVista: View {
                 }
             }
         }
-        .background(Tinta.papel.ignoresSafeArea())
         .foregroundStyle(Tinta.tinta)
-        .statusBarHidden(false)
-        .preferredColorScheme(.light)
+        .enSuPantalla(escena == nil)
+        .modifier(EscenaPideCuerpo(escena: escena) { Portal.shared.pasar(tono: .claro) { miCuerpo = true } })
         .onAppear { m.cargar(); vitales.leer() }
         .onChange(of: fase) { _, f in if f == .active { m.cargar() } }
         // Al frente, los signos se leen al llegar y cada minuto; detrás, nada.
@@ -130,7 +134,7 @@ struct SaludVista: View {
     /// La firma del deck: «ALMA» cierra Health; a la derecha, dónde estás.
     private var firma: some View {
         HStack {
-            Button { Portal.shared.pasar(tono: Navegador.tonoActual) { cerrar() } } label: {
+            Button { if let escena { escena.volver() } else { Portal.shared.pasar(tono: Navegador.tonoActual) { cerrar() } } } label: {
                 HStack(spacing: 8) { Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold)); Text("ALMA").tracking(3.5) }
                     .frame(minHeight: 44).contentShape(Rectangle())
             }

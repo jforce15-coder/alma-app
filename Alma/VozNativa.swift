@@ -982,6 +982,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                                 "agente": agente.rawValue, "diagBle": true, "estabilizador": true, "estabWear": true, "dispositivos": true, "tarjetas": true, "vocesLocales": true, "vozId": true, "ordenar": true, "ordenarCarpeta": true, "camara": true, "contexto": true, "clubs": true, "entretenimiento": true, "alice": true, "aliceEnLinea": true, "spotify": true,
                                 "wearables": WearablesReglas.resumenWeb(WearablesModelo.shared.lista),
                                 "karaoke": local == nil, "soloTexto": modoTexto == .soloTexto, "soloTextoDisponible": true]   // Ajustes → Wearables: una tarjeta por wearable con su batería   // la app sabe abrir el Diagnóstico del anillo (Bluetooth) y las Tarjetas de clubes (TarjetasClub.swift)
+        r["saludEnEscena"] = EscenaSalud.encendida   // Health y Body en el menú, y la cámara baja a Health (Health/EscenaSalud.swift)
         r["miVoz"] = true   // la app sabe abrir Mi voz, la primera grabación guiada (MiVoz.swift)
         // la página que se abre a media llamada (o se recarga) pinta los chips con esto
         if estado == .hablando || estado == .conectando, let p = personalidad { r["personalidad"] = p }

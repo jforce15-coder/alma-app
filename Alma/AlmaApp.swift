@@ -87,6 +87,11 @@ extension AlmaApp {
             if AccionRapidaReglas.pideGrabar(u) { CamaraEnVivo.tipoAlAbrir = .moments; CamaraEnVivo.grabarAlAbrir = Date() }
             NotificationCenter.default.post(name: .abrirCamara, object: nil)
         }
+        else if u.host?.lowercased() == "salud-escena" {   // La cámara baja a Health: se prende o se apaga para probarla (Health/EscenaSalud.swift)
+            UserDefaults.standard.set(!EscenaSalud.encendida, forKey: EscenaSalud.llave)
+            EscenaSalud.shared.corta()
+            navegador.webDelInicio.reload()
+        }
         else if u.host?.lowercased() == "clubs" { NotificationCenter.default.post(name: .abrirClubs, object: nil) }   // Clubs (Alma/ClubsEnAlma.swift, Hub Decisión 067)
         else if ActividadReglas.esIsla(u) { IslaActividades.abrir(u, navegador) }   // un toque en la isla (Actividades en vivo, IslaAlma)
         else if OrdenarReglas.esPantalla(u) { NotificationCenter.default.post(name: .abrirOrdenar, object: nil) }   // Ordenar el teléfono (OrdenarVista.swift)

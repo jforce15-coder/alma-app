@@ -433,6 +433,11 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "health":   // Health es nativo (Health/SaludVista.swift): se abre encima de la página
             NotificationCenter.default.post(name: .abrirSalud, object: nil)
             responder("AlmaHealth.abierto", [true])
+        case "camara_salud":   // La cámara baja a Health dentro del inicio (Health/EscenaSalud.swift): { meta: 0 | 1 | 2, banda, lado } · { que: "carga" }
+            guard m.frameInfo.isMainFrame else { return }
+            if d["que"] as? String == "carga" { EscenaSalud.shared.corta(); return }
+            EscenaSalud.shared.avisa = { [weak self] t in self?.responder("AlmaSaludEscena.tramo", [t], seguro: true) }
+            if !EscenaSalud.shared.pedir(d["meta"], banda: d["banda"], lado: d["lado"]) { responder("AlmaSaludEscena.no", [true], seguro: true) }
         case "salud":
             Salud.shared.manejar(d["que"] as? String ?? "leer") { [weak self] datos in self?.responder("AlmaSalud.datos", [datos]) }
         default: break
