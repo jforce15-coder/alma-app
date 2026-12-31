@@ -214,6 +214,7 @@ struct PestanasVista: View {
             let cols = PestanasReglas.columnas(ancho: Double(g.size.width))
             let alto = min(g.size.height * 0.36, 300)
             VStack(spacing: 0) {
+                NoAbrioEnLista { cerrar() }
                 aMundos
                 if pregunta { PreguntaMundos { si in mundos.permitir(si); pregunta = false }.padding(.horizontal, 16).padding(.top, 8) }
                 ScrollViewReader { sv in

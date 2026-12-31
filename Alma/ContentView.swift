@@ -552,9 +552,14 @@ struct ContentView: View {
     private var barraVisible: Bool { !limpio && !navega && !nav.barraOculta }
     /// El navegador con Alma en la isla (NavegadorIsla): nada flota encima de la página.
     private var navega: Bool { PantallaPropiaReglas.navega(direccion: nav.direccion, enInicio: nav.enInicio) }
-    /// Los controles de abajo; con el teclado de la página o de la isla abierto no estorban. Con el de su propio cuadro, suben
-    /// encima de él y la página se queda como estaba, detrás.
-    private var conAbajo: Bool { navega && (isla.abajo || !textoActivo) }
+    /// Los controles de abajo; con el teclado de la página o de la isla arriba no estorban (un cursor puesto por la página, sin
+    /// teclado, no los quita: SalidaReglas). Con el de su propio cuadro, suben encima de él y la página se queda detrás.
+    private var conAbajo: Bool { SalidaReglas.barra(salida) }
+    /// Lo que hay en la pantalla, para que siempre haya cómo volver al inicio y ver las pestañas (SalidaReglas).
+    private var salida: SalidaReglas.Pantalla {
+        SalidaReglas.Pantalla(direccion: nav.direccion, deAlma: nav.actual == 0, motivo: nav.noAbrio, casita: nav.casita,
+                              campo: nav.campo != nil, escribiendo: nav.escribiendo, teclado: nav.teclado, cuadro: isla.abajo, panel: isla.abierta)
+    }
     /// Alma ya está en otra cosa: la isla no dice su frase.
     private var ocupado: Bool {
         enOtraCosa || nav.encogida || nav.verPestanas || NavegadorVoz.shared.fase != .quieta || SesionesAgentes.shared.prestamo != nil
@@ -564,7 +569,7 @@ struct ContentView: View {
     }
     /// La pantalla está libre para un video; lo de la página lo sabe VideoCompleto.permiso.
     private var videoCabe: Bool {
-        navega && !enOtraCosa && !isla.abierta && !isla.abajo && anchoPasos == 0 && nav.tocaTuya == nil && !pantallasPropias.contains(true)
+        navega && !enOtraCosa && !isla.abierta && !isla.abajo && anchoPasos == 0 && nav.noAbrio == nil && nav.tocaTuya == nil && !pantallasPropias.contains(true)
     }
     /// Corre un video y las barras se quitan: la página ocupa toda la pantalla. Cada barra vuelve con su orilla. Con VoiceOver o los
     /// controles por botón se quedan: ahí no hay cómo tocar una orilla.
@@ -780,9 +785,14 @@ struct ContentView: View {
                 if !nav.esSpacio && !navega && mejora.estado != .apagada {
                     AvisoMejora(zona: roca.zona, texto: mejora.textoAviso)
                 }
-                // El ✕ también es cromo: no en las páginas de Spacio AM que traen su roca (PantallaPropiaReglas.conCerrar).
-                if PantallaPropiaReglas.conCerrar(enInicio: nav.enInicio, propia: nav.pantallaPropia, sinRoca: nav.webSinRoca) {
-                    BotonInicio(flota: true) { cerrarNavegador() }
+                // La página que no abrió lo dice, con cómo cerrarla y probarla otra vez.
+                NoAbrioAqui { cerrarNavegador() }
+                // La salida de una página de Spacio AM que no trae la suya (SalidaReglas.flota): volver al inicio y las pestañas.
+                if SalidaReglas.flota(salida) {
+                    HStack(spacing: 0) {
+                        BotonInicio(flota: true) { cerrarNavegador() }
+                        BotonPestanas(flota: true)
+                    }
                         .padding(.leading, cerrarCorrido ? 76 : 6).padding(.top, 4)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .transition(.opacity)
@@ -1052,12 +1062,17 @@ extension BarraDireccion {
 /// la de dirección.
 struct BotonPestanas: View {
     @EnvironmentObject private var nav: Navegador
+    /// Encima de una página, junto a la casita: con su mismo fondo.
+    var flota = false
     var body: some View {
         Button { nav.mostrarPestanas() } label: {
             Text("\(max(nav.deNavegar, 1))")
-                .font(.system(size: 12, weight: .bold)).foregroundStyle(Color.almaTinta)
-                .frame(width: 22, height: 22)
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Color.almaTinta, lineWidth: 1.6))
+                .font(.system(size: flota ? 11 : 12, weight: .bold)).foregroundStyle(flota ? Color.white : Color.almaTinta)
+                .frame(width: flota ? 18 : 22, height: flota ? 18 : 22)
+                .overlay(RoundedRectangle(cornerRadius: flota ? 5 : 6, style: .continuous).stroke(flota ? Color.white : Color.almaTinta, lineWidth: 1.6))
+                .frame(width: 36, height: 36)
+                .background { if flota { Circle().fill(Color.black.opacity(0.45)) } }
+                .overlay { if flota { Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.5) } }
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
