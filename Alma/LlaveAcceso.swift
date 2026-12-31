@@ -2,42 +2,36 @@ import SwiftUI
 import WebKit
 
 /// Las llaves de acceso en las páginas del Navegador de Alma y de Los 4: las esconde mientras la app no pueda usarlas y, si una
-/// página insiste, guarda el aviso de esa pestaña. Las reglas y por qué: LlaveAccesoReglas.
+/// página insiste, enseña el aviso de esa pestaña. Aquí solo está el cable con WebKit; toda decisión es de
+/// LlaveAccesoReglas.Pestana, con su prueba.
 final class LlaveAcceso: NSObject, ObservableObject, WKScriptMessageHandler {
     static let shared = LlaveAcceso()
     typealias R = LlaveAccesoReglas
+    /// Se avisa a mano: un toque de Juan no vuelve a dibujar nada.
+    let objectWillChange = ObservableObjectPublisher()
 
     static let disponibles = R.disponibles(esquemas: (Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? [])
         .flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] })
 
-    private struct Aviso {
-        weak var web: WKWebView?
-        let url: String
-        let sitio: String
-        /// Los sitios que ya avisaron en esta pestaña: pasa de un aviso al siguiente.
-        var vistos: R.Vistos
-        /// El marco que la pidió (el formulario de entrar puede vivir en uno de otro dominio) y su dominio.
-        let marco: WKFrameInfo
-        let dominio: String
-        /// Lo que se lee; nil, Juan ya lo quitó.
-        var texto: String?
+    private final class Caja {
+        var pestana = R.Pestana()
+        /// El marco que sacó el aviso: ahí se busca el campo si en la página no está.
+        var marco: WKFrameInfo?
     }
-    @Published private var avisos: [Aviso] = []
-    /// El último toque de su dedo en cada página: solo cuándo.
-    private let toques = NSMapTable<WKWebView, NSDate>.weakToStrongObjects()
+    private let cajas = NSMapTable<WKWebView, Caja>.weakToStrongObjects()
 
     private override init() {
         super.init()
         // Ya está escribiendo: el aviso no estorba.
         NotificationCenter.default.addObserver(self, selector: #selector(escribe), name: UIResponder.keyboardWillShowNotification, object: nil)
     }
-    @objc private func escribe() { avisos.filter { $0.texto != nil }.compactMap { $0.web }.forEach { quitar($0) } }
+    @objc private func escribe() { (cajas.keyEnumerator().allObjects as? [WKWebView] ?? []).filter { caja($0).pestana.aviso?.texto != nil }.forEach { quitar($0) } }
 
     /// Una vez por pestaña nueva: por dónde avisa la página y cuándo la toca Juan.
     static func oir(_ w: WKWebView) {
         guard !disponibles else { return }
         w.configuration.userContentController.add(shared, contentWorld: .page, name: "almaLlaveAcceso")
-        w.addGestureRecognizer(DedoEnPagina { [weak w] in if let w { shared.toques.setObject(NSDate(), forKey: w) } })
+        w.addGestureRecognizer(DedoEnPagina { [weak w] in if let w { shared.caja(w).pestana.toco() } })
     }
     /// Con los demás scripts de la página (se vuelven a poner todos juntos).
     static func poner(en uc: WKUserContentController) {
@@ -45,54 +39,52 @@ final class LlaveAcceso: NSObject, ObservableObject, WKScriptMessageHandler {
         uc.addUserScript(WKUserScript(source: R.js, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
     }
 
+    private func caja(_ w: WKWebView) -> Caja {
+        if let c = cajas.object(forKey: w) { return c }
+        let c = Caja()
+        cajas.setObject(c, forKey: w)
+        return c
+    }
+
     func userContentController(_ uc: WKUserContentController, didReceive m: WKScriptMessage) {
-        guard let w = m.webView, let sitio = w.url?.host, avisa(w, sitio, m.frameInfo) else { return }
-        let marco = m.frameInfo, dominio = marco.securityOrigin.host
-        if marco.isMainFrame {
-            if R.mismo(sitio, dominio) { mostrar(w, sitio, marco, dominio) }
-            return
-        }
-        // Un marco: antes de decir nada, la página principal contesta si le dio permiso.
-        w.evaluateJavaScript(R.jsMarcos, in: nil, in: .defaultClient) { [weak self, weak w] r in
-            guard let self, let w, case .success(let lista) = r, w.url?.host == sitio,
-                  R.conPermiso(lista, sitio: sitio, dominio: dominio), self.avisa(w, sitio, marco) else { return }
-            self.mostrar(w, sitio, marco, dominio)
-        }
+        if let w = m.webView { pide(w, m.frameInfo, nil) }
     }
-    private func vistos(_ w: WKWebView) -> R.Vistos { avisos.first { $0.web === w }?.vistos ?? [:] }
-    private func avisa(_ w: WKWebView, _ sitio: String, _ marco: WKFrameInfo) -> Bool {
-        R.avisa(principal: marco.isMainFrame, sitio: sitio, toque: toques.object(forKey: w) as Date?, vistos: vistos(w), ahora: Date())
-    }
-    private func mostrar(_ w: WKWebView, _ sitio: String, _ marco: WKFrameInfo, _ dominio: String) {
-        let v = R.anotar(sitio, Date(), en: vistos(w))
-        pestana(w)?.pidioLlaveAcceso()
-        avisos.removeAll { $0.web == nil || $0.web === w }
-        avisos.append(Aviso(web: w, url: w.url?.absoluteString ?? "", sitio: sitio, vistos: v, marco: marco, dominio: dominio, texto: R.frase))
+    private func pide(_ w: WKWebView, _ marco: WKFrameInfo, _ permiso: R.Permiso?) {
+        let c = caja(w)
+        switch c.pestana.pide(R.Marco(principal: marco.isMainFrame, dominio: marco.securityOrigin.host), en: w.url, permiso: permiso) {
+        case .nada: break
+        case .pregunta(let sitio):
+            w.evaluateJavaScript(R.jsMarcos, in: nil, in: .defaultClient) { [weak self, weak w] r in
+                if let self, let w, case .success(let lista) = r { self.pide(w, marco, R.Permiso(sitio: sitio, lista: lista)) }
+            }
+        case .avisa:
+            c.marco = marco
+            pestana(w)?.pidioLlaveAcceso()
+            objectWillChange.send()
+        }
     }
     /// La pestaña de Los 4 que trabaja en esa página, si hay una.
     private func pestana(_ w: WKWebView) -> PestanaAgente? { SesionesAgentes.shared.pestanas.values.first { $0.web === w } }
 
-    /// El aviso de esa pestaña, mientras siga en la página que la pidió.
-    func texto(_ w: WKWebView, _ url: String) -> String? { avisos.first { $0.web === w && $0.url == url }?.texto }
-    func dominio(_ w: WKWebView) -> String { avisos.first { $0.web === w }?.dominio ?? "" }
-    func quitar(_ w: WKWebView) { cambiar(w, nil) }
-    private func cambiar(_ w: WKWebView, _ t: String?) {
-        guard let i = avisos.firstIndex(where: { $0.web === w }) else { return }
-        avisos[i].texto = t
-        avisos[i].vistos = R.anotar(avisos[i].sitio, Date(), en: avisos[i].vistos)   // desde aquí, solo con un toque nuevo
+    func texto(_ w: WKWebView, _ url: String) -> String? { cajas.object(forKey: w)?.pestana.texto(en: url) }
+    func quien(_ w: WKWebView) -> [String] { cajas.object(forKey: w)?.pestana.quien ?? [] }
+    func quitar(_ w: WKWebView) { deja(w, nil) }
+    private func deja(_ w: WKWebView, _ t: String?) {
+        objectWillChange.send()
+        caja(w).pestana.deja(t)
     }
 
     /// «Ir a la contraseña», con el dedo de Juan: primero en la página; si ahí no hay por dónde, en el marco que la pidió.
     func ir(_ w: WKWebView) {
-        guard let a = avisos.first(where: { $0.web === w }) else { return }
+        guard let marco = caja(w).marco else { return }
         pestana(w)?.tocoJuan()   // la página es suya: ningún agente la mueve
-        let fin: (String?) -> Void = { [weak self] r in self?.cambiar(w, R.despues(r)) }
+        let fin: (String?) -> Void = { [weak self] r in self?.deja(w, R.despues(r)) }
         buscar(w, nil) { [weak self] r in
-            if R.despues(r) == nil || a.marco.isMainFrame { fin(r) } else { self?.buscar(w, a.marco, fin) }
+            if R.despues(r) == nil || marco.isMainFrame { fin(r) } else { self?.buscar(w, marco, fin) }
         }
     }
     private func buscar(_ w: WKWebView, _ marco: WKFrameInfo?, _ fin: @escaping (String?) -> Void) {
-        w.evaluateJavaScript(R.jsIr, in: marco, in: .defaultClient) { r in
+        w.evaluateJavaScript(R.ir(marco?.securityOrigin.host), in: marco, in: .defaultClient) { r in
             if case .success(let v) = r { fin(v as? String) } else { fin(nil) }
         }
     }
@@ -112,8 +104,9 @@ struct AvisoLlaveAcceso: View {
                     HStack(alignment: .top, spacing: 4) {
                         VStack(alignment: .leading, spacing: 2) {
                             // Cortado por delante: el final del dominio dice de quién es.
-                            Text(LlaveAccesoReglas.pide(llave.dominio(web))).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave)
-                                .lineLimit(1).truncationMode(.head)
+                            ForEach(llave.quien(web), id: \.self) { q in
+                                Text(q).font(Tema.letra(TemaReglas.nota)).foregroundStyle(t.suave).lineLimit(1).truncationMode(.head)
+                            }
                             Text(texto).font(Tema.letra(TemaReglas.cuerpo, .seminegrita)).foregroundStyle(t.principal)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
