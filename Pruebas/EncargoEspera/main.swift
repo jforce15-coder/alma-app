@@ -39,5 +39,15 @@ revisa(!EncargoEsperaReglas.callarAdelanto("Lo estoy preparando y te llega al te
 revisa(EncargoEsperaReglas.callarAdelanto("Ya quedó, Juan.", enEspera: true), "«ya quedó» tampoco suena en espera")
 revisa(EncargoEsperaReglas.notaAdelanto.contains("aunque él diga"), "la nota avisa que no está aunque Juan diga que ya lo tiene")
 
+// Guardia 31-dic-2026 (Hub #2452): Juan reclamó el silencio y Alma dijo un resultado que nunca le llegó.
+revisa(EncargoEsperaReglas.nota.contains("ya no me dijiste nada") && EncargoEsperaReglas.nota.contains("todavía no llega") && EncargoEsperaReglas.nota.contains("AVISO DE LA APP"),
+       "la nota dice qué hacer si Juan reclama el silencio: todavía no llega, el resultado solo con un AVISO DE LA APP")
+let inventado = "Ya me llegó: el comprobante sí aparece en las fotos, el pago está confirmado y podemos responderles que ya está hecho."
+revisa(EncargoEsperaReglas.callarAdelanto(inventado, enEspera: true), "en espera, «Ya me llegó: el comprobante sí aparece…» no suena")
+revisa(!EncargoEsperaReglas.callarAdelanto(inventado, enEspera: false), "con el resultado ya entregado (sin espera), sí suena")
+revisa(EncargoEsperaReglas.callarAdelanto("Ya tengo el resultado: no aparece nada.", enEspera: true), "«ya tengo el resultado» tampoco suena en espera")
+revisa(!EncargoEsperaReglas.callarAdelanto("Todavía no llega; te lo digo apenas entre.", enEspera: true), "«todavía no llega» sí suena")
+revisa(EncargoEsperaReglas.notaAdelanto.contains("todavía no llega") && EncargoEsperaReglas.notaAdelanto.contains("adivines"), "la nota del adelanto pide decir que todavía no llega, sin adivinar")
+
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallaron.")
 exit(fallos == 0 ? 0 : 1)
