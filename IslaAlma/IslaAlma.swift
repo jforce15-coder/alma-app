@@ -326,7 +326,10 @@ struct Abajo: View {
             case .reloj, .los4:
                 EmptyView()
             case .etapas:
-                if let p = e.progreso { EtapasIsla(p: p) }
+                if let p = e.progreso {
+                    let r = ProgresoReglas.renglonesTramite(p.actual?.pasos ?? [], max: ProgresoReglas.renglonesMax(conBoton: boton != nil))
+                    if r.isEmpty { EtapasIsla(p: p) } else { PasosTramite(renglones: r) }
+                }
             }
             if tipo == .notas, !e.listo { BotonesNotas(e: e) }
             if let u = URL(string: e.enlace), let b = boton {
@@ -339,7 +342,7 @@ struct Abajo: View {
     }
 
     private var boton: String? {
-        if e.teToca { return "Abrir su pestaña" }
+        if e.teToca { return ProgresoReglas.actividadDeTramite(e) ? "Abrir" : "Abrir su pestaña" }
         if e.listo { return "Ver lo que hicieron" }
         switch tipo {
         case .encargo: return "Ver Los 4"
@@ -352,7 +355,9 @@ struct Abajo: View {
         case .progreso:
             // Un trámite (Hub Decisión 124): tocar abre la hoja con todos sus pasos.
             if ProgresoReglas.atorado(e) { return "Ver qué se atoró" }
-            return ProgresoReglas.actividadDeTramite(e) ? "Ver sus pasos" : "Ver su línea de tiempo"
+            // Con sus pasos escritos no hace falta un botón: toda la tarjeta abre la hoja.
+            if ProgresoReglas.actividadDeTramite(e) { return (e.progreso?.actual?.pasos ?? []).allSatisfy { $0.t != nil } ? nil : "Ver sus pasos" }
+            return "Ver su línea de tiempo"
         }
     }
 }
@@ -392,7 +397,14 @@ struct Bloqueada: View {
                 }
                 .animation(Isla.resorte, value: e.linea)
                 Spacer(minLength: 6)
-                Dato(tipo: tipo, e: e, grande: true)
+                if ProgresoReglas.actividadDeTramite(e) {
+                    // Un trámite (Hub Decisión 124, B · Línea de pasos): en qué paso va ya lo dice su línea; aquí, si está fijo.
+                    if e.progreso?.actual?.fijo == true {
+                        Label("Fijo", systemImage: "pin.fill").font(Tema.letra(TemaReglas.nota, .seminegrita)).foregroundStyle(Isla.tenue).lineLimit(1)
+                    }
+                } else {
+                    Dato(tipo: tipo, e: e, grande: true)
+                }
             }
             if ActividadReglas.dato(tipo) != .reloj || tipo == .notas { Abajo(tipo: tipo, e: e) }
         }
@@ -622,6 +634,46 @@ struct EtapasIsla: View {
         }
         .animation(Isla.resorte, value: p)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Los pasos de un trámite con sus palabras (Hub Decisión 124; Juan, 29-dic-2026, «B · Línea de pasos»): en la pantalla
+/// bloqueada y al mantener la isla, en vez de la barra. Cuáles caben lo decide ProgresoReglas.renglonesTramite.
+struct PasosTramite: View {
+    let renglones: [ProgresoReglas.RenglonTramite]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(Array(renglones.enumerated()), id: \.offset) { _, r in
+                HStack(spacing: 8) {
+                    marca(r.punto).frame(width: 14, height: 14)
+                    Text(r.texto).font(Tema.letra(TemaReglas.nota, r.ahora ? .seminegrita : .medio))
+                        .foregroundStyle(r.ahora ? Isla.tinta.principal : Isla.tenue).lineLimit(1).minimumScaleFactor(0.85)
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(r.texto + ". " + dicho(r.punto))
+            }
+        }
+        .animation(Isla.resorte, value: renglones)
+    }
+    @ViewBuilder private func marca(_ p: ProgresoReglas.PuntoTramite) -> some View {
+        switch p {
+        case .hecho: Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Isla.tenue)
+        case .ahora(let r): ChispaIsla(i: r, radio: 3.2, trabaja: true)
+        case .teToca: Circle().fill(Isla.acento(ProgresoReglas.lila)).frame(width: 9, height: 9)
+        case .atorado: Image(systemName: "exclamationmark.circle.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(Isla.acento(ProgresoReglas.rojo))
+        case .futuro: Circle().stroke(Isla.tenue, lineWidth: 1.2).frame(width: 8, height: 8)
+        }
+    }
+    /// Lo que el color y la forma dicen, en palabras (VoiceOver).
+    private func dicho(_ p: ProgresoReglas.PuntoTramite) -> String {
+        switch p {
+        case .hecho: return "Listo"
+        case .ahora: return "Va en este"
+        case .teToca: return "Te toca a ti"
+        case .atorado: return "Atorado"
+        case .futuro: return "Por venir"
+        }
     }
 }
 

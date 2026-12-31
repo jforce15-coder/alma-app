@@ -2528,7 +2528,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
 
     /// La señal de Alma suena siempre que empieza a escuchar: el anillo, la roca, «Alma» en el inicio, el modo conferencia,
     /// el dictado y la voz de las páginas (que la piden por el puente: suena igual aunque la página esté tomando el micrófono).
-    /// Sonidos de Alma (Hub specs/2026-12-18-sonidos-de-alma, familia Madera tibia): esta es su única puerta. Inicio y fin
+    /// Sonidos de Alma (Hub specs/2026-12-18-sonidos-de-alma, familia Cristal): esta es su única puerta. Inicio y fin
     /// suenan como siempre; los de la isla, las barras y el botón clave pasan por SonidosReglas y suenan como sonido del sistema.
     func sonar(_ n: String) {
         if n == "alma-inicio" || n == "alma-fin" { sonido(n); return }

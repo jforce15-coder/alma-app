@@ -71,6 +71,20 @@ revisa(g1[0].cantidad == 1 && !g1[0].ids.contains("c24"), "lo que el usuario gua
 g1 = L.grupos(sug, fotos: todas.filter { $0.id != "c25" }, carpetas: sin)
 revisa(!g1[0].ids.contains("c25"), "una sugerencia cuya foto ya no está no entra")
 
+// 2b) El mosaico de carpetas (Juan eligió C el 31-dic-2026): mismas fotos, otra forma de verlas.
+let celdas = L.celdas(gsc)
+revisa(celdas.flatMap { $0.ids }.sorted() == gsc.flatMap { $0.ids }.sorted(), "el mosaico tiene exactamente las mismas fotos que los grupos: ni una más, ni una menos")
+revisa(L.total(celdas).bytes == L.total(gsc).bytes, "y suma lo mismo")
+revisa(L.celdas(gs).map(L.corto).prefix(3) == ["Capturas › 2025", "Capturas › 2024", "Memes › 2025"], "cada celda es una carpeta: «Capturas › 2025»")
+revisa(L.corto(memes.hijos[0]) == "Memes › Familia", "la celda de una carpeta dice la clase y su carpeta")
+revisa(L.adentro(memes.hijos[0]).isEmpty, "una carpeta con un solo año adentro abre sus fotos de una vez")
+let dosAnios = L.grupos([O.Sugerencia(id: "x0", motivo: .capturaVieja, bytes: 1), O.Sugerencia(id: "c24", motivo: .capturaVieja, bytes: 1)],
+                        fotos: muchas + [c24]) { _ in ["Bancos"] }
+revisa(L.adentro(L.celdas(dosAnios)[0]).map { $0.titulo } == ["2025", "2024"], "con dos años adentro, se abren para elegir cuál se va")
+revisa(L.buscar("Capturas de pantalla › Bancos › 2024", en: dosAnios)?.ids == ["c24"], "un grupo se encuentra por su ruta")
+revisa(L.buscar("Capturas de pantalla › Bancos › 2019", en: dosAnios) == nil, "uno que ya se movió no está")
+revisa(L.pregunta(L.celdas(dosAnios)[0]) == "¿Mover 2 fotos de «Capturas de pantalla › Bancos» a Eliminado?", "la pregunta de Alma no cambió")
+
 // 3) Una foto protegida NUNCA entra a un grupo de borrado, aunque llegue como sugerencia (segundo candado).
 var pCara = captura("pc", dia(2025, 1, 1)); pCara.caras = 2
 var pFav = captura("pf", dia(2025, 1, 2)); pFav.esFavorita = true
