@@ -251,7 +251,8 @@ struct CuerpoPropioEnHealth: ViewModifier {
             .onAppear { m.busca() }
             .onDisappear { m.suelta() }
             .sheet(isPresented: $abierta) { CuerpoPropioHoja() }
-            .background(Color.clear.fullScreenCover(item: $m.nueva) { CuerpoPropioRevisa(leida: $0) })
+            // En una hoja, no en otra pantalla completa: Health y Body van hacia una sola escena.
+            .background(Color.clear.sheet(item: $m.nueva) { CuerpoPropioRevisa(leida: $0).presentationDetents([.large]) })
             .background(Color.clear.alert("Tu figura", isPresented: Binding(get: { m.aviso != nil }, set: { if !$0 { m.aviso = nil } })) {
                 Button("Entendido", role: .cancel) {}
             } message: { Text(m.aviso ?? "") })

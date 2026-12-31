@@ -40,18 +40,18 @@ saca() {   # aparato, nombre, pantalla, avatar elegido (vacío = primera vez)
   xcrun simctl terminate "$U" "$ID" 2>/dev/null || true; sleep 1
 }
 python3 .github/juguete.py juguete.almafigura
-for a in SE iPhone iPad; do
+for a in iPhone; do
   if [ "$a" = SE ]; then U=$(xcrun simctl create chico com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation 2>/dev/null) || { echo "sin SE"; continue; }; else U=$(elige "$a"); fi
   xcrun simctl boot "$U" || { echo "$a no prende"; continue; }; xcrun simctl bootstatus "$U" -b >/dev/null
   xcrun simctl status_bar "$U" override --time 9:41 --batteryState charged --batteryLevel 100 || true
   xcrun simctl install "$U" "$APP"
   saca "$a" 0-calienta salud hombre
   saca "$a" 4-llega figura hombre 1
-  saca "$a" 5-rota figura hombre 1 project.yml
   saca "$a" 6-usa figura hombre 1 juguete.almafigura 1
   saca "$a" 7-vuelve salud hombre 1
   saca "$a" 8-hoja hoja hombre 1
   saca "$a" 9-acostado acostado hombre 1
+  saca "$a" 5-rota figura hombre 1 project.yml
   xcrun simctl shutdown "$U" || true
 done
 ls -la capturas
