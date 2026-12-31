@@ -983,6 +983,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                                 "wearables": WearablesReglas.resumenWeb(WearablesModelo.shared.lista),
                                 "karaoke": local == nil, "soloTexto": modoTexto == .soloTexto, "soloTextoDisponible": true]   // Ajustes → Wearables: una tarjeta por wearable con su batería   // la app sabe abrir el Diagnóstico del anillo (Bluetooth) y las Tarjetas de clubes (TarjetasClub.swift)
         r["miVoz"] = true   // la app sabe abrir Mi voz, la primera grabación guiada (MiVoz.swift)
+        r["tactil"] = true; r["tactilOn"] = Tactil.shared.encendida   // la app sabe la vibración del menú (Tactil.swift), y su ajuste
         // la página que se abre a media llamada (o se recarga) pinta los chips con esto
         if estado == .hablando || estado == .conectando, let p = personalidad { r["personalidad"] = p }
         if estado == .hablando || estado == .conectando, let t = tarjeta, tarjetaVista != .nada { r["tarjeta"] = t.crudo; r["tarjetaVista"] = tarjetaVista.rawValue }
