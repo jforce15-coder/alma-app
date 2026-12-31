@@ -27,7 +27,7 @@ orden → cerebro propone → MandoReglas decide → manos → foto nueva → oj
 ## Sin computadora: qué eslabones hay (al 31-dic-2026)
 | Paso | Quién lo hace | Estado |
 |---|---|---|
-| Que llegue al iPhone | TestFlight, con la app **entera** en iOS 27 (`version-especial.yml`). Las dos por enlace no entraron: «ya instalada» | Ver el PR: qué contestó Apple |
+| Que llegue al iPhone | TestFlight, con la app **entera** en iOS 27 (`version-especial.yml`). Las dos por enlace no entraron: «ya instalada» | Apple la validó sin errores el 31-dic («No errors validating archive»), sin `MandoTunel` porque faltaba el permiso. Sin subir todavía |
 | El motor con firma de TestFlight | No usa `get-task-allow`: habla con el iPhone por red, como lo haría una Mac. StikDebug, que usa el mismo camino, estuvo en la App Store | Sin probar con Alma |
 | El camino dentro del teléfono | `MandoTunel`, dentro de Alma (Juan, 31-dic-2026: todo dentro de Alma). Pide Network Extensions (paso `activar`) | Sin probar en un iPhone |
 | Que aparezca «Modo de desarrollador» | Apple: «solo aparece si inicias el vínculo». En iOS 27 el vínculo es por la red y lo inicia nuestro botón «Vincular» | **Sin comprobar** que sirva cuando quien vincula es el mismo iPhone y nunca se conectó a una Mac |

@@ -26,7 +26,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: version-especial
+  group: version-especial-${{ github.event_name }}   # un cambio en el PR no cancela una corrida a mano que espera
 
 jobs:
   revisar:
