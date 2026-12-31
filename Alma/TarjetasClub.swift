@@ -284,7 +284,7 @@ struct TarjetasClubVista: View {
                         }
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Tarjetas")
-                            Text("y boletos").italic()
+                            Text("y boletos")
                         }.font(Tipo.serif(44)).lineSpacing(-4).accessibilityAddTraits(.isHeader)
                         Text("Las del supermercado y de cliente frecuente, y tus boletos de avión, tren, conciertos y eventos. Se guardan solo en este iPhone. Agrégalos escaneando el código, subiendo una imagen o una captura, o tecleando el número. Dile a Alma «enséñame mi tarjeta de…» o «mi boleto del concierto» y lo pone en pantalla.")
                             .font(Tipo.sans(13)).foregroundStyle(Tinta.suave)

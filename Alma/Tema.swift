@@ -12,10 +12,18 @@ enum Tema {
         return Color(.sRGB, red: k.r, green: k.g, blue: k.b, opacity: alfa)
     }
 
-    /// La letra de la escala (Montserrat o Cormorant Garamond; donde no están, como en la isla, la del sistema).
+    /// La letra de la escala (Montserrat; donde no está, como en la isla, la del sistema).
     static func letra(_ e: TemaReglas.Estilo, _ peso: TemaReglas.Peso? = nil) -> Font {
-        Font.custom(TemaReglas.fuente(e.familia), size: CGFloat(e.tam)).weight(grosor(peso ?? e.peso))
+        Font.custom(TemaReglas.fuente(e.familia), size: CGFloat(TemaReglas.tam(e))).weight(grosor(peso ?? e.peso))
     }
+
+    /// Un título, con la letra del logo de Alma. `t` es el tamaño de diseño (TemaReglas.tamTitulo lo ajusta).
+    static func titular(_ t: CGFloat, _ peso: Font.Weight? = nil, relativo: Font.TextStyle = .body) -> Font {
+        Font.custom(TemaReglas.letraTitulos, size: CGFloat(TemaReglas.tamTitulo(Double(t))), relativeTo: relativo).weight(peso ?? grosor(TemaReglas.pesoTitulo))
+    }
+
+    /// Un número grande: la misma letra, más ligera.
+    static func numero(_ t: CGFloat, relativo: Font.TextStyle = .body) -> Font { titular(t, grosor(TemaReglas.pesoNumero), relativo: relativo) }
 
     static func grosor(_ p: TemaReglas.Peso) -> Font.Weight {
         switch p {

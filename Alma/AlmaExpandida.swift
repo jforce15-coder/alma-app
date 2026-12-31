@@ -287,7 +287,7 @@ struct CapaExpandida: View {
                 botones(bajo).opacity(x.quiere ? max(0, (p.k - 0.75) / 0.25) * x.velo : 0).allowsHitTesting(x.quiere)
             }
             if x.armada {
-                Text("Suelta para escribir · la llamada sigue").font(.custom("Montserrat", size: 15).weight(.semibold))
+                Text("Suelta para escribir · la llamada sigue").font(.custom(TemaReglas.letraTexto, size: 15).weight(.semibold))
                     .foregroundStyle(.white).padding(.horizontal, 20).frame(height: 46)
                     .background(Capsule().fill(Color(red: 0.18, green: 0.19, blue: 0.19)))
                     .position(x: x.pantalla.width / 2, y: x.pantalla.height * 0.12).allowsHitTesting(false).transition(.opacity)
@@ -316,7 +316,7 @@ struct CapaExpandida: View {
 
 private extension View {
     func boton(claro: Bool, ancho: CGFloat = 132) -> some View {
-        font(.custom("Montserrat", size: 17).weight(.semibold)).padding(.horizontal, ancho < 100 ? 0 : 20).frame(minWidth: ancho, minHeight: 60)
+        font(.custom(TemaReglas.letraTexto, size: 17).weight(.semibold)).padding(.horizontal, ancho < 100 ? 0 : 20).frame(minWidth: ancho, minHeight: 60)
             .foregroundStyle(claro ? Color(red: 0.18, green: 0.18, blue: 0.18) : .white)
             .background(Capsule().fill(claro ? Color.white.opacity(0.78) : Color(red: 0.18, green: 0.19, blue: 0.19)))
             .contentShape(Capsule())
@@ -335,14 +335,14 @@ private struct CuadritoVista: View {
                 HStack(spacing: 20) {
                     Image(systemName: Self.flechas[c.giro] ?? "arrow.up").font(.system(size: 64 * k, weight: .bold))
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(c.grande).font(.custom("Montserrat", fixedSize: 54 * k).weight(.semibold)).lineLimit(2)
-                        if !c.chico.isEmpty { Text(c.chico).font(.custom("Montserrat", fixedSize: 24 * k).weight(.semibold)).lineLimit(2) }
+                        Text(c.grande).font(.custom(TemaReglas.letraTexto, fixedSize: 54 * k).weight(.semibold)).lineLimit(2)
+                        if !c.chico.isEmpty { Text(c.chico).font(.custom(TemaReglas.letraTexto, fixedSize: 24 * k).weight(.semibold)).lineLimit(2) }
                     }
                 }
             } else {
                 VStack(spacing: 6) {
-                    if !c.chico.isEmpty { Text(c.chico).font(.custom("Montserrat", fixedSize: 17 * k).weight(.semibold)).opacity(0.75) }
-                    Text(c.grande).font(.custom("Montserrat", fixedSize: 34 * k).weight(.semibold)).multilineTextAlignment(.center).lineLimit(5)
+                    if !c.chico.isEmpty { Text(c.chico).font(.custom(TemaReglas.letraTexto, fixedSize: 17 * k).weight(.semibold)).opacity(0.75) }
+                    Text(c.grande).font(.custom(TemaReglas.letraTexto, fixedSize: 34 * k).weight(.semibold)).multilineTextAlignment(.center).lineLimit(5)
                 }
             }
         }

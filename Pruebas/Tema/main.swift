@@ -62,11 +62,20 @@ for r in stride(from: 0, through: 255, by: 16) { for g in stride(from: 0, throug
 }}}
 revisa(peor >= T.minimoTexto, "en todo el barrido la letra, la suave y el coral pasan 4,5 (el peor: #\(hex(peorFondo)), \(r2(peor)))")
 
-// 6 · la escala del Hub (ds/tokens/typography.css): título 22 serif, subtítulo 18, cuerpo 15, nota 12, etiqueta 11
+// 6 · la escala del Hub (ds/tokens/typography.css): título 22, subtítulo 18, cuerpo 15, nota 12, etiqueta 11
 revisa(T.escala.map { $0.tam } == [22, 18, 15, 12, 11], "la escala: 22 · 18 · 15 · 12 · 11 (--t-h3, --t-h4, --t-body, --t-small, --t-eyebrow)")
-revisa(T.titulo.familia == .serif && T.escala.dropFirst().allSatisfy { $0.familia == .sans }, "el título en serif (Valky → Cormorant Garamond); el resto en Montserrat")
+revisa(T.titulo.familia == .titulos && T.escala.dropFirst().allSatisfy { $0.familia == .texto }, "el título con la letra de los títulos; el resto con la del texto")
 revisa(zip(T.escala, T.escala.dropFirst()).allSatisfy { $0.0.tam > $0.1.tam }, "de mayor a menor, sin dos iguales")
-revisa(T.fuente(.serif) == "Cormorant Garamond" && T.fuente(.sans) == "Montserrat", "las letras que trae la app (UIAppFonts)")
+revisa(T.fuente(.titulos) == T.aDeTitulos.rawValue && T.fuente(.texto) == "Montserrat", "los títulos con la letra del logo (\(T.fuente(.titulos))) y el texto en Montserrat")
+revisa(T.A.normal.rawValue == T.letraTexto && Set(T.A.allCases.map { $0.rawValue }).count == 3, "la A normal es Montserrat; las dos con Λ son otras dos letras")
+revisa(T.pesoTitulo == .medio && T.pesoNumero == .regular, "títulos en 500 y números en 400")
+
+// 6b · el ajuste de tamaño: Montserrat mide 1,34 veces el ancho de la letra de antes
+let ancho = 1.34
+revisa((40...190).allSatisfy { T.tamTitulo(Double($0)) * ancho <= Double($0) * 1.02 }, "de 40 puntos en adelante un título ocupa el ancho de antes: no se corta")
+revisa((12...190).allSatisfy { T.tamTitulo(Double($0)) * ancho <= Double($0) * 1.18 }, "ninguno crece más de 18 %")
+revisa((12..<190).allSatisfy { T.tamTitulo(Double($0)) < T.tamTitulo(Double($0) + 1) }, "un título mayor nunca queda más chico que uno menor")
+revisa(T.tam(T.titulo) > T.tam(T.subtitulo) && T.tam(T.cuerpo) == 15, "ya ajustado, el título sigue mayor que el subtítulo y el texto no cambia")
 
 // 7 · la píldora de título: una línea, al centro, se encoge antes de cortar
 revisa(T.pildoraLineas == 1 && T.pildoraReduce >= 0.7 && T.pildoraReduce < 1, "la píldora: una línea, se encoge hasta el 75 % y luego «…»")

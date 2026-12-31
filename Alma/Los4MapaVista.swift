@@ -377,11 +377,11 @@ struct Burbuja: ViewModifier {
     }
 }
 
-/// La letra y las etiquetas de Lo que pienso (Montserrat; los títulos en la serif del tema).
+/// La letra y las etiquetas de Lo que pienso (Montserrat; los títulos con la letra del logo).
 enum Los4Estilo {
     static let suave = Color(red: 0x6F / 255, green: 0x68 / 255, blue: 0x67 / 255)
-    static func letra(_ tam: CGFloat, _ peso: Font.Weight = .regular) -> Font { Font.custom(TemaReglas.sans, size: tam).weight(peso) }
-    static func titulo(_ tam: CGFloat) -> Font { Font.custom(TemaReglas.serif, size: tam).weight(.medium) }
+    static func letra(_ tam: CGFloat, _ peso: Font.Weight = .regular) -> Font { Font.custom(TemaReglas.letraTexto, size: tam).weight(peso) }
+    static func titulo(_ tam: CGFloat) -> Font { Tema.titular(tam) }
     /// «EN PROCESO», «CON RESULTADO»: mayúsculas espaciadas, claras sobre el cielo.
     static func seccion(_ t: String) -> some View {
         Text(t.uppercased()).font(letra(10.5, .semibold)).kerning(2).foregroundStyle(Color.white.opacity(0.88))

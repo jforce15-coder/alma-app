@@ -15,8 +15,8 @@ struct ClubsDescubreVista: View {
     @State private var abierto: ClubsClub?
 
     /// La letra grande de la revista: la serif del título, más grande en la portada y en el club a lo ancho.
-    static let letraPortada = TemaReglas.Estilo(nombre: "portada", tam: 34, familia: .serif, peso: .medio)
-    static let letraPrincipal = TemaReglas.Estilo(nombre: "principal", tam: 26, familia: .serif, peso: .medio)
+    static let letraPortada = TemaReglas.Estilo(nombre: "portada", tam: 34, familia: .titulos, peso: .medio)
+    static let letraPrincipal = TemaReglas.Estilo(nombre: "principal", tam: 26, familia: .titulos, peso: .medio)
 
     var body: some View {
         let t = Tema.tintas(sobre: fondo)

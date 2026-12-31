@@ -129,7 +129,7 @@ struct OrdenarVista: View {
                     .overlay(Circle().strokeBorder(Color.white.opacity(noche ? 0.35 : 0), lineWidth: 0.5))
             }.buttonStyle(.plain).accessibilityLabel("Cerrar")
             Spacer()
-            (Text("Ordenar ") + Text("el teléfono").italic()).font(Tipo.serif(26)).accessibilityAddTraits(.isHeader)
+            Text("Ordenar el teléfono").font(Tipo.serif(26)).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
             Spacer()
             Color.clear.frame(width: 40, height: 40)
         }

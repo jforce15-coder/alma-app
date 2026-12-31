@@ -94,7 +94,7 @@ struct CoachVista: View {
     }
     private func paso(_ n: String, _ t: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Text(n).font(Tipo.serif(26, .medium)).foregroundStyle(Tinta.peach).frame(width: 18)
+            Text(n).font(Tipo.numero(26)).foregroundStyle(Tinta.peach).frame(width: 18)
             Text(t).font(Tipo.sans(16)).foregroundStyle(Tinta.tinta).fixedSize(horizontal: false, vertical: true)
         }.accessibilityElement(children: .combine)
     }
@@ -109,7 +109,7 @@ struct CoachVista: View {
             }
             VStack(alignment: .leading, spacing: 12) {
                 Etiqueta("Mira a Alma")
-                Text(m.tanda.nombre).font(Tipo.serif(38, .medium)).foregroundStyle(Tinta.tinta).accessibilityAddTraits(.isHeader)
+                Text(m.tanda.nombre).font(Tipo.serif(38)).foregroundStyle(Tinta.tinta).accessibilityAddTraits(.isHeader)
                 if m.muestra != .video { Text(m.texto).font(Tipo.sans(18)).foregroundStyle(Tinta.tinta).fixedSize(horizontal: false, vertical: true) }
                 BotonClaro("Ya lo vi") { m.yaVi() }
             }
@@ -128,11 +128,11 @@ struct CoachVista: View {
             Spacer()
             Etiqueta(r.tanda.nombre, punto: true)
             if r.valor > 0 {
-                Text(CoachReglas.texto(r.valor, r.ejercicio)).font(Tipo.serif(120, .medium)).foregroundStyle(Tinta.tinta).minimumScaleFactor(0.5).lineLimit(1)
+                Text(CoachReglas.texto(r.valor, r.ejercicio)).font(Tipo.numero(120)).foregroundStyle(Tinta.tinta).minimumScaleFactor(0.5).lineLimit(1)
                 Text(r.ejercicio.mide.prefix(1).uppercased() + r.ejercicio.mide.dropFirst()).font(Tipo.sans(16)).foregroundStyle(Tinta.suave)
                 CoachNiveles(r: r).padding(.top, 26)
             }
-            Text(m.texto).font(Tipo.serif(34, .medium)).foregroundStyle(Tinta.tinta).padding(.top, 26).fixedSize(horizontal: false, vertical: true)
+            Text(m.texto).font(Tipo.serif(34)).foregroundStyle(Tinta.tinta).padding(.top, 26).fixedSize(horizontal: false, vertical: true)
             Spacer()
             BotonClaro("Siguiente") { m.siguiente() }
         }
@@ -161,7 +161,7 @@ struct CoachVista: View {
     private func tabla(_ rs: [CoachResultado]) -> some View {
         VStack(spacing: 8) {
             ForEach(Array(rs.enumerated()), id: \.offset) { _, r in
-                Fila(r.tanda.nombre, r.nivel.nombre + " · " + CoachTexto.meta(r)) { Text(CoachReglas.texto(r.valor, r.ejercicio)).font(Tipo.serif(26, .medium)).foregroundStyle(Tinta.tinta) }
+                Fila(r.tanda.nombre, r.nivel.nombre + " · " + CoachTexto.meta(r)) { Text(CoachReglas.texto(r.valor, r.ejercicio)).font(Tipo.numero(26)).foregroundStyle(Tinta.tinta) }
                     .accessibilityElement(children: .combine)
             }
         }
@@ -169,7 +169,7 @@ struct CoachVista: View {
 
     private func aviso(_ t: String, _ boton: String?) -> some View {
         VStack(spacing: 24) {
-            Text(t).font(Tipo.serif(32, .medium)).foregroundStyle(Tinta.tinta).multilineTextAlignment(.center)
+            Text(t).font(Tipo.serif(32)).foregroundStyle(Tinta.tinta).multilineTextAlignment(.center)
             if let boton { Pildora(boton) { m.seguir() } } else { ProgressView() }
         }
         .frame(maxWidth: 480).padding(30).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -227,7 +227,7 @@ private struct CoachEnVivo: View {
                 VStack(spacing: 14) {
                     Spacer()
                     if case .cuenta(let n) = m.fase {
-                        Text("\(n)").font(Tipo.serif(190, .medium)).foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 12).accessibilityLabel("Empieza en \(n)")
+                        Text("\(n)").font(Tipo.numero(190)).foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 12).accessibilityLabel("Empieza en \(n)")
                         Spacer()
                     }
                     if m.conVista { cartel }
@@ -266,7 +266,7 @@ private struct CoachMedida: View {
     let tanda: CoachTanda
     var body: some View {
         HStack(spacing: 16) {
-            Text(trazo.valor.map { CoachReglas.texto($0, tanda.ejercicio) } ?? "—").font(Tipo.serif(44, .medium)).monospacedDigit().frame(minWidth: 96, alignment: .leading)
+            Text(trazo.valor.map { CoachReglas.texto($0, tanda.ejercicio) } ?? "—").font(Tipo.numero(44)).monospacedDigit().frame(minWidth: 96, alignment: .leading)
             CoachBarra(valor: trazo.valor ?? 0, u: CoachUmbral.nivel(tanda.ejercicio), lleno: trazo.sostiene > 0 ? CoachDibujo.verde : CoachDibujo.crema, fondo: .white.opacity(0.25), marca: .white)
                 .frame(height: 30)
             ZStack {

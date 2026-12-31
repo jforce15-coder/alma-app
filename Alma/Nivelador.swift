@@ -96,7 +96,7 @@ struct CalibrarVista: View {
         VStack(spacing: 0) {
             RocaAlma(diametro: diametro, luzColor: m.barridoListo ? Self.luzNivelado : nil)
                 .frame(height: diametro * 2.6)
-            Text("\(Int((m.progreso * 100).rounded())) %").font(WTipo.serif(44, .medium)).monospacedDigit()
+            Text("\(Int((m.progreso * 100).rounded())) %").font(WTipo.numero(44)).monospacedDigit()
             ProgressView(value: m.progreso).tint(Tinta.peach).frame(maxWidth: 260).padding(.top, 6)
             HStack(spacing: 6) {
                 ForEach(["arriba", "abajo", "a la izquierda", "a la derecha"], id: \.self) { q in
@@ -122,7 +122,7 @@ struct CalibrarVista: View {
             subibaja(md, fijo: false)
             Spacer(minLength: 12)
             VStack(spacing: 6) {
-                Text(md.roll.map { Nivelador.grados($0) } ?? "—").font(WTipo.serif(44, .medium)).monospacedDigit()
+                Text(md.roll.map { Nivelador.grados($0) } ?? "—").font(WTipo.numero(44)).monospacedDigit()
                 Text(md.nivelado ? "Nivelado." : (md.estado == .casi ? "Así. Quieto un momento…" : Nivelador.consejo(md)))
                     .font(WTipo.sans(14, .medium)).multilineTextAlignment(.center)
                     .foregroundStyle(md.nivelado ? Tinta.peach : WColor.tinta)

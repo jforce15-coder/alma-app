@@ -109,7 +109,7 @@ struct SelectorMedio: View {
     }
 
     private func texto(_ m: String, _ si: Bool) -> some View {
-        Text(GuiaPanelMedio.nombre(m)).font(.custom("Montserrat", size: 11.5).weight(si ? .bold : .medium))
+        Text(GuiaPanelMedio.nombre(m)).font(.custom(TemaReglas.letraTexto, size: 11.5).weight(si ? .bold : .medium))
             .foregroundStyle(si ? GuiaColor.tinta : GuiaColor.tinta2).lineLimit(1).minimumScaleFactor(0.75)
     }
 }
@@ -128,9 +128,9 @@ struct VelocidadGuia: View {
     var body: some View {
         VStack(alignment: aLaDerecha ? .trailing : .leading, spacing: 4) {
             HStack(alignment: .lastTextBaseline, spacing: 4) {
-                Text(GuiaPantalla.velocidad(ms)).font(.custom("Cormorant Garamond", size: grande).weight(.light))
+                Text(GuiaPantalla.velocidad(ms)).font(Tema.numero(grande))
                     .foregroundStyle(GuiaColor.tinta).monospacedDigit().contentTransition(.numericText())
-                Text("km/h").font(.custom("Montserrat", size: 15).weight(.medium)).foregroundStyle(GuiaColor.tinta2)
+                Text("km/h").font(.custom(TemaReglas.letraTexto, size: 15).weight(.medium)).foregroundStyle(GuiaColor.tinta2)
             }
             sub
         }
@@ -144,14 +144,14 @@ struct VelocidadGuia: View {
     @ViewBuilder private var sub: some View {
         if let l = motor.limite, medio == "carro" || medio == "bus" {
             HStack(spacing: 8) {
-                Text("límite").font(.custom("Montserrat", size: 13.5).weight(.medium)).foregroundStyle(GuiaColor.tinta2)
+                Text("límite").font(.custom(TemaReglas.letraTexto, size: 13.5).weight(.medium)).foregroundStyle(GuiaColor.tinta2)
                 Text("\(l)").font(.system(size: 13, weight: .bold)).foregroundStyle(GuiaColor.tinta)
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(Color.white))
                     .overlay(Circle().strokeBorder(GuiaColor.limite, lineWidth: 3.5))
             }
         } else {
-            Text(subtitulo).font(.custom("Montserrat", size: 13.5).weight(.medium)).foregroundStyle(GuiaColor.tinta2).lineLimit(1)
+            Text(subtitulo).font(.custom(TemaReglas.letraTexto, size: 13.5).weight(.medium)).foregroundStyle(GuiaColor.tinta2).lineLimit(1)
         }
     }
 
@@ -174,7 +174,7 @@ struct SelectorVista: View {
         let botones = ForEach(lista, id: \.self) { v in
             let si = v == actual
             Button { elegir(v) } label: {
-                Text(v.nombre).font(.custom("Montserrat", size: forma == .horizontal ? 12.5 : 13.5).weight(si ? .bold : .medium))
+                Text(v.nombre).font(.custom(TemaReglas.letraTexto, size: forma == .horizontal ? 12.5 : 13.5).weight(si ? .bold : .medium))
                     .foregroundStyle(si ? GuiaColor.tinta : GuiaColor.tinta2).lineLimit(1)
                     .padding(.horizontal, 12).padding(.vertical, forma == .horizontal ? 6 : 8)
                     .frame(maxWidth: columna ? .infinity : nil)
@@ -203,12 +203,12 @@ struct FuenteChip: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Text("Fuente").font(.custom("Montserrat", size: 12.5).weight(.medium)).foregroundStyle(GuiaColor.tinta2).padding(.leading, 8)
-            Text("Simulación").font(.custom("Montserrat", size: 12.5).weight(.bold)).foregroundStyle(GuiaColor.tinta)
+            Text("Fuente").font(.custom(TemaReglas.letraTexto, size: 12.5).weight(.medium)).foregroundStyle(GuiaColor.tinta2).padding(.leading, 8)
+            Text("Simulación").font(.custom(TemaReglas.letraTexto, size: 12.5).weight(.bold)).foregroundStyle(GuiaColor.tinta)
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background(Color.white, in: Capsule())
             Button { aviso = true } label: {
-                Text("Cámara · pronto").font(.custom("Montserrat", size: 12.5).weight(.medium)).foregroundStyle(GuiaColor.tinta3)
+                Text("Cámara · pronto").font(.custom(TemaReglas.letraTexto, size: 12.5).weight(.medium)).foregroundStyle(GuiaColor.tinta3)
                     .padding(.horizontal, 10).padding(.vertical, 5)
             }
             .buttonStyle(.plain)
@@ -220,7 +220,7 @@ struct FuenteChip: View {
         .overlay(alignment: .top) {
             if aviso {
                 Text("La cámara llega pronto. Hoy lo gris sale del mapa.")
-                    .font(.custom("Montserrat", size: 13).weight(.medium)).foregroundStyle(.white)
+                    .font(.custom(TemaReglas.letraTexto, size: 13).weight(.medium)).foregroundStyle(.white)
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .background(GuiaColor.tinta.opacity(0.9), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .fixedSize()

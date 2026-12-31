@@ -2081,6 +2081,7 @@ jobs:
           xcrun swiftc Alma/SesionesReglas.swift Alma/TemaReglas.swift Pruebas/Tema/main.swift -o /tmp/tema
           /tmp/tema
           python3 -I .github/revisar-local.py --avisos
+          python3 -I .github/revisar-local.py --letra
           grep -q 'activityBackgroundTint(Tema.color(TemaReglas.isla, TemaReglas.islaVelo))' IslaAlma/IslaAlma.swift || { echo "::error file=IslaAlma/IslaAlma.swift::la tarjeta de la pantalla bloqueada usa el negro de la isla de TemaReglas (isla, islaVelo): es el fondo que revisa la prueba"; exit 1; }
           grep -q 'Alma/TemaReglas.swift' project.yml && grep -q 'Alma/Tema.swift' project.yml || { echo "::error file=project.yml::la extensión IslaAlma compila Alma/TemaReglas.swift y Alma/Tema.swift (la letra legible de la isla)"; exit 1; }
           grep -q 'PildoraTitulo(texto: b, fondo:' IslaAlma/IslaAlma.swift && grep -q 'PildoraTitulo(texto:' Alma/LlamadaVista.swift || { echo "::error::el botón de la isla y la pestaña de la llamada son PildoraTitulo (al centro, se encoge y corta con «…»)"; exit 1; }

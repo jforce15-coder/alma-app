@@ -5,7 +5,7 @@ import UIKit
 /// Más datos de Health: la página de Health de antes, completa (Juan, 29-dic-2026: «Lo que tenemos actualmente va a
 /// permanecer, pero como opciones secundarias»). Se llega desde la portada 3D (SaludVista) con «Ver más datos» y se vuelve a
 /// ella con la flecha de arriba. El cuerpo contado como la Colección 2026 de Alma: siete capítulos a pantalla completa (foto
-/// editorial, titular en Cormorant con la segunda línea en itálica, la vuelta a Health a la izquierda y el capítulo a la
+/// editorial, titular con la letra del logo en dos líneas, la vuelta a Health a la izquierda y el capítulo a la
 /// derecha) con tarjetas de vidrio que muestran Apple Salud y el anillo. Usa los mismos datos que la portada (un solo SaludModelo).
 struct SaludMasDatos: View {
     @ObservedObject var m: SaludModelo
@@ -106,7 +106,7 @@ struct SaludMasDatos: View {
         } tarjetas: {
             Vidrio(oscuro: true) {
                 Etiqueta("Tu noche", color: Color(hex: 0xF2B39E))
-                Text(s.map { Formato.hm($0.minutos) } ?? "—").font(Tipo.serif(58, .medium)).padding(.top, 2)
+                Text(s.map { Formato.hm($0.minutos) } ?? "—").font(Tipo.numero(58)).padding(.top, 2)
                 if let s { Hipnograma(fases: s.fases).frame(height: 70).padding(.top, 12) }
                 Text(s == nil ? "Duerme con tu anillo y aquí verás tu noche." : "Profundo \(Formato.hm(m.suma("p"))) · REM \(Formato.hm(m.suma("r")))")
                     .font(Tipo.sans(12)).opacity(0.75).padding(.top, 10)
@@ -130,7 +130,7 @@ struct SaludMasDatos: View {
             Vidrio {
                 Etiqueta("Ritmo cardíaco", punto: true)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(Formato.n(m.ultimo("ritmo"))).font(Tipo.serif(58, .medium)).contentTransition(.numericText())
+                    Text(Formato.n(m.ultimo("ritmo"))).font(Tipo.numero(58)).contentTransition(.numericText())
                     Text("lpm").font(Tipo.sans(14)).foregroundStyle(Tinta.suave)
                     Image(systemName: "heart.fill").font(.system(size: 13)).foregroundStyle(Tinta.peach)
                         .symbolEffect(.pulse, isActive: m.midiendo == "ritmo")
@@ -153,7 +153,7 @@ struct SaludMasDatos: View {
             Pildora("Flexibilidad guiada") { Portal.shared.pasar(tono: .claro) { coach = true } }.aparece(1)
             Vidrio {
                 Etiqueta("Pasos")
-                Text(Formato.miles(m.pasos)).font(Tipo.serif(58, .medium)).contentTransition(.numericText())
+                Text(Formato.miles(m.pasos)).font(Tipo.numero(58)).contentTransition(.numericText())
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
                         Capsule().fill(Tinta.tinta.opacity(0.12))
@@ -216,7 +216,7 @@ struct SaludMasDatos: View {
                 HStack(spacing: 14) {
                     VStack(alignment: .leading, spacing: 2) {
                         Etiqueta("Tu anillo")
-                        Text(m.conectado || m.guardado ? (m.nombreAnillo.isEmpty ? "Tu anillo" : m.nombreAnillo) : "Sin anillo").font(Tipo.serif(24, .medium))
+                        Text(m.conectado || m.guardado ? (m.nombreAnillo.isEmpty ? "Tu anillo" : m.nombreAnillo) : "Sin anillo").font(Tipo.serif(24))
                         Text(m.conectado ? "Conectado" + (m.bateria.map { " · batería \($0) %" + (m.cargando ? ", cargando" : "") } ?? "") : m.guardado ? "Esperando al anillo…" : "Toca para conectarlo")
                             .font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
                     }
@@ -228,7 +228,7 @@ struct SaludMasDatos: View {
                 HStack(spacing: 14) {
                     VStack(alignment: .leading, spacing: 2) {
                         Etiqueta("Apple Salud")
-                        Text("Tu reloj y tu iPhone").font(Tipo.serif(24, .medium))
+                        Text("Tu reloj y tu iPhone").font(Tipo.serif(24))
                         Text(m.permiso == true ? "Leyendo tu último año" : "Pasos, pulso, sueño y ejercicios").font(Tipo.sans(12)).foregroundStyle(Tinta.suave)
                     }
                     Spacer()

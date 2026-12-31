@@ -89,7 +89,7 @@ struct HojaLlenarVista: View {
                 VStack(spacing: 6) {
                     (Text(hoja.antes).font(Tipo.sans(20)).foregroundColor(c.suave) + Text(hoja.sitio).font(Tipo.sans(26, .semibold)))
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    Text(hoja.monto).font(Tipo.serif(40)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
+                    Text(hoja.monto).font(Tipo.numero(40)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
                 }
                 Text(hoja.nota).font(Tipo.sans(14)).foregroundStyle(c.suave).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 VStack(spacing: 8) {

@@ -114,7 +114,7 @@ enum TemaReglas {
 
     // MARK: - Escala de letra (ds/tokens/typography.css)
 
-    enum Familia: Equatable { case serif, sans }
+    enum Familia: Equatable { case titulos, texto }
     enum Peso: Equatable { case regular, medio, seminegrita, negrita }
     struct Estilo: Equatable {
         let nombre: String
@@ -124,20 +124,42 @@ enum TemaReglas {
         let peso: Peso
     }
 
-    /// --t-h3: Valky en el Hub; en la app, Cormorant Garamond (el respaldo visible de Valky).
-    static let titulo = Estilo(nombre: "título", tam: 22, familia: .serif, peso: .medio)
+    /// --t-h3, con la letra del logo.
+    static let titulo = Estilo(nombre: "título", tam: 22, familia: .titulos, peso: .medio)
     /// --t-h4.
-    static let subtitulo = Estilo(nombre: "subtítulo", tam: 18, familia: .sans, peso: .medio)
+    static let subtitulo = Estilo(nombre: "subtítulo", tam: 18, familia: .texto, peso: .medio)
     /// --t-body: Montserrat.
-    static let cuerpo = Estilo(nombre: "cuerpo", tam: 15, familia: .sans, peso: .regular)
+    static let cuerpo = Estilo(nombre: "cuerpo", tam: 15, familia: .texto, peso: .regular)
     /// --t-small.
-    static let nota = Estilo(nombre: "nota", tam: 12, familia: .sans, peso: .regular)
+    static let nota = Estilo(nombre: "nota", tam: 12, familia: .texto, peso: .regular)
     /// --t-eyebrow.
-    static let etiqueta = Estilo(nombre: "etiqueta", tam: 11, familia: .sans, peso: .medio)
+    static let etiqueta = Estilo(nombre: "etiqueta", tam: 11, familia: .texto, peso: .medio)
     /// De mayor a menor.
     static let escala: [Estilo] = [titulo, subtitulo, cuerpo, nota, etiqueta]
-    static let serif = "Cormorant Garamond", sans = "Montserrat"
-    static func fuente(_ f: Familia) -> String { f == .serif ? serif : sans }
+
+    // MARK: - La letra (Juan, 31-dic-2026: «la misma que utilizamos para el logo de Alma»)
+
+    /// La A de los títulos: normal, sin su puente (Λ, la del logo) en las palabras en mayúsculas como «ALMA», o en toda A
+    /// mayúscula. Las tres letras ya están en la app (UIAppFonts): se cambia SOLO `aDeTitulos`.
+    enum A: String, CaseIterable { case normal = "Montserrat", enMayusculas = "Alma Rotulos", siempre = "Alma Titulos" }
+    static let aDeTitulos = A.normal
+
+    /// La letra de los títulos y los números grandes, y la del texto. Nadie más nombra una letra (revisar-local.py --letra).
+    static var letraTitulos: String { aDeTitulos.rawValue }
+    static let letraTexto = "Montserrat"
+    static func fuente(_ f: Familia) -> String { f == .titulos ? letraTitulos : letraTexto }
+
+    /// Un título va en 500 y un número grande en 400; nunca en cursiva (la letra del logo no tiene).
+    static let pesoTitulo = Peso.medio, pesoNumero = Peso.regular
+
+    /// Los tamaños de las pantallas se eligieron con Cormorant Garamond, que es angosta: Montserrat mide 1,34 veces su ancho.
+    /// Un título grande ocupa el mismo ancho de siempre (0,76) y uno chico queda un poco mayor (0,88), para que no baje del
+    /// subtítulo. Entre 22 y 40 puntos pasa de uno al otro.
+    static func tamTitulo(_ t: Double) -> Double {
+        let k = min(1, max(0, (t - 22) / 18))
+        return t * (0.88 - 0.12 * k)
+    }
+    static func tam(_ e: Estilo) -> Double { e.familia == .titulos ? tamTitulo(e.tam) : e.tam }
 
     // MARK: - Píldora de título (PildoraTitulo)
 

@@ -189,7 +189,7 @@ struct CategoriasVista: View {
 
     private var cabeza: some View {
         HStack(alignment: .center, spacing: 10) {
-            Text("Categorías").font(Tipo.serif(28)).accessibilityAddTraits(.isHeader)
+            Text("Categorías").font(Tipo.serif(28)).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
             Text(C.textoPiezas(C.cuantasPiezas(g.estado, filtro, hoy: Date())))
                 .font(Tipo.sans(12, .semibold)).monospacedDigit()
                 .padding(.horizontal, 10).padding(.vertical, 5)
