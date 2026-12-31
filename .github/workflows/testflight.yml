@@ -314,6 +314,7 @@ jobs:
         run: |
           grep -q 'enum Direcciones' Alma/DireccionReglas.swift
           python3 -I .github/direcciones-limpias.py
+          python3 -I .github/listas-del-hub.py
           xcrun swiftc Alma/DireccionReglas.swift Alma/LlavesReglas.swift Pruebas/Direcciones/main.swift -o /tmp/direcciones
           /tmp/direcciones
 

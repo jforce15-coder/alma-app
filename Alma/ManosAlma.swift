@@ -425,7 +425,7 @@ final class ManosAlma {
     if (/one-time-code/.test(ac)) return 'es un código de verificación';
     if (typeof window.__almaCampoTarjeta === 'function' && window.__almaCampoTarjeta(e)) return 'es un dato de tarjeta o una contraseña';
     var pista = [e.name, e.id, e.placeholder, e.getAttribute('aria-label'), e.labels && e.labels[0] && sinControl(e.labels[0], e)].join(' ');
-    if (SENSIBLE.test(pista)) return 'parece un dato de tarjeta o una contraseña';
+    if (SENSIBLE.test(pista) || CAMPO.test(voces(pista))) return 'parece un dato de tarjeta o una contraseña';
     return '';
   }
   /* Campos personales tapados: de un teléfono o un correo ya escrito sale que hay uno (y las 2 últimas cifras del teléfono).
@@ -658,7 +658,7 @@ final class ManosAlma {
     return !SIN_VOZ.test(llano(t.filter(Boolean).join(' \n ')));
   }
   /* Lo delicado: una sola lista (DelicadoReglas), para el texto del botón y para la dirección de un enlace. */
-  var ACCION = new RegExp('\\b(?:' + DELICADO.accion + ')\\b'), RUTA = new RegExp('\\b(?:' + DELICADO.accion + '|' + DELICADO.ruta + ')\\b'), LECTURA = new RegExp(DELICADO.lectura), BUSCA = new RegExp(DELICADO.busca), SIEMPRE = new RegExp(DELICADO.siempre, 'i'), OCULTAS = new RegExp(DELICADO.ocultas, 'g');
+  var ACCION = new RegExp('\\b(?:' + DELICADO.accion + ')\\b'), RUTA = new RegExp('\\b(?:' + DELICADO.accion + '|' + DELICADO.ruta + ')\\b'), CAMPO = new RegExp('\\b(?:' + DELICADO.campo + ')\\b'), LECTURA = new RegExp(DELICADO.lectura), BUSCA = new RegExp(DELICADO.busca), SIEMPRE = new RegExp(DELICADO.siempre, 'i'), OCULTAS = new RegExp(DELICADO.ocultas, 'g');
   /* Un texto como se ve: sin letras ocultas y con las de otro alfabeto cambiadas por las nuestras. */
   var PARES = {}; Array.from(DELICADO.letras).forEach(function (c, i, l) { if (!(i % 2)) PARES[c] = l[i + 1]; });
   function claro(s) {

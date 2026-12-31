@@ -90,6 +90,13 @@ const numero = async (p, nombre) => (await linea(p, nombre)).split(' · ')[0];
     '<ul><li>Reserva 12 <button>Cancelar</button><input aria-label="Nota"><button>Guardar</button></li></ul>', '<div role="dialog" aria-label="Filtros"><input type="checkbox"><button>Cancelar</button><button>Aplicar</button></div>'.replace('<input type="checkbox">', ''), '<div role="dialog">Reservas <button>Cerrar</button></div>', '<button role="tab">Aceptar</button>']) if (!(await sale(h)).toca) mal.push('de más: ' + h);
   revisa(!mal.length, '«Cancelar» solo pide si lo que lo rodea es una reserva o algo así ' + mal);
 }
+{ // Los campos que solo llena Juan, por su rótulo o por su nombre
+  const como = t => ['<input aria-label="' + t + '">', '<label>' + t + ' <input></label>', '<input name="' + t + '" placeholder="Escribe aquí">'], mal = [];
+  const dice = async h => { const p = await abrir('<main>' + h + '</main>'), l = (await manos(p, 'leer')).elementos; await p.close(); return l.some(x => x.includes('(dato sensible: lo escribe Juan)')); };
+  for (const t of CASOS.campos_de_juan) for (const h of como(t)) if (!(await dice(h))) mal.push(h);
+  for (const t of CASOS.campos_no) for (const h of como(t)) if (await dice(h)) mal.push('de más: ' + h);
+  revisa(!mal.length, 'claves, tokens y códigos: ' + CASOS.campos_de_juan.length + ' los escribe Juan y ' + CASOS.campos_no.length + ' no ' + mal);
+}
 { // El sí es de esa fila y de esa carga de la página
   const lista = l => '<script>window.borro=[]</script><ul>' + l.map(x => '<li><b>' + x + '</b> <button onclick="borro.push(this.parentNode.querySelector(\'b\').innerText)">Eliminar</button></li>').join('') + '</ul>';
   const borro = p => p.evaluate(() => window.borro.join()), con = r => ({ confirmado: true, sello: r.sello });

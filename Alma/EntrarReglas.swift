@@ -222,7 +222,7 @@ enum EntrarReglas {
         return ruta.folding(options: .diacriticInsensitive, locale: nil).split(whereSeparator: { "/#".contains($0) }).dropFirst()
             .contains { $0.range(of: entradaRE, options: [.regularExpression, .caseInsensitive]) != nil }
     }
-    private static let entradaRE = "(^|[-_.])(log-?in|log-?on|sign-?in|iniciar|inicio-?sesion|acceder|acceso|ingres|entrar|password|passwd|passkey|contrase|clave|mfa|2fa|two-?(factor|step)|2-?step|dos-?pasos|otp|totp|challenge|checkpoint|captcha|verif|forgot|recover|recuper|reset|codigo|security-?code|sso(?![a-z])|oauth|auth(?!or)|identifier)"
+    private static let entradaRE = "(^|[-_.])(log-?in|log-?on|sign-?in|iniciar|inicio-?sesion|acceder|acceso|ingres|entrar|password|passwd|passkey|contrase|clave|mfa|2fa|two-?(factor|step)|2-?step|dos-?pasos|otp|totp|challenge|checkpoint|captcha|verif|forgot|recover|recuper|reset|codigo|security-?code|sso(?![a-z])|oauth|auth(?!or)|identifier|approve(?![a-z])|authori[sz](?:e(?!d)|ation)|device(?=$|[-_.](?:auth|code|login|activat|confirm|link|verif)))"
 
     /// El sitio sin su subdominio («dashboard.ejemplo.com» → «ejemplo.com»; «app.ejemplo.com.gt» → «ejemplo.com.gt»). Solo https.
     static func familia(_ url: String) -> String {
