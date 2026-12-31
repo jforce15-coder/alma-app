@@ -38,13 +38,8 @@ do {
     revisa(P.conBarra(direccion: "https://www.google.com/", pedida: true), "fuera, la barra sigue")
 }
 
-// El ✕: nunca una pantalla sin salida
+// El navegador con su isla (cómo se sale de una pantalla propia: Pruebas/Salida)
 do {
-    revisa(!P.conCerrar(enInicio: true, propia: true, sinRoca: false), "en el inicio no hay ✕")
-    revisa(!P.conCerrar(enInicio: true, propia: true, sinRoca: true), "en el inicio no hay ✕ aunque falte la roca")
-    revisa(!P.conCerrar(enInicio: false, propia: true, sinRoca: false), "página de Spacio AM con su roca: sin ✕ (tiene «‹ Volver» y la roca)")
-    revisa(P.conCerrar(enInicio: false, propia: true, sinRoca: true), "página de Spacio AM sin roca: queda el ✕")
-    revisa(!P.conCerrar(enInicio: false, propia: false, sinRoca: false), "sitio de fuera: sin ✕ encima de la página (se sale desde la isla)")
     revisa(P.navega(direccion: "https://es.airbnb.com/", enInicio: false) && P.navega(direccion: "about:blank", enInicio: false), "fuera o en blanco: el navegador con su isla")
     revisa(!P.navega(direccion: "https://hub.spacioam.com/alma/cocina.html", enInicio: false) && !P.navega(direccion: "", enInicio: false) && !P.navega(direccion: "https://www.google.com/", enInicio: true), "en Spacio AM y al abrir, no")
 }
@@ -79,7 +74,7 @@ do {
 do {
     let vista = (try? String(contentsOfFile: "Alma/ContentView.swift", encoding: .utf8)) ?? ""   // corre desde la raíz del repo
     revisa(vista.contains("PantallaPropiaReglas.conBarra(direccion: nav.direccion, pedida: nav.barraPedida)"), "ContentView decide la barra con PantallaPropiaReglas.conBarra")
-    revisa(vista.contains("PantallaPropiaReglas.conCerrar(enInicio: nav.enInicio, propia: nav.pantallaPropia, sinRoca: nav.webSinRoca)"), "ContentView decide el ✕ con PantallaPropiaReglas.conCerrar")
+    revisa(vista.contains("if SalidaReglas.flota(salida) {") && !vista.contains("webSinRoca"), "ContentView decide la salida con SalidaReglas.flota (traer la roca no es traer salida)")
     revisa(!vista.contains("limpio: Bool { nav.enInicio"), "el modo limpio ya no sale de enInicio (la lista fija)")
     revisa(vista.contains("PantallaPropiaReglas.hastaArriba(direccion: nav.direccion, enInicio: nav.enInicio, pedida: nav.barraPedida)"), "ContentView decide hasta arriba con PantallaPropiaReglas.hastaArriba")
     revisa(!vista.contains("nav.enInicio && limpio"), "hasta arriba ya no es solo el inicio (la vista no lo decide sola)")
