@@ -429,6 +429,16 @@ jobs:
           xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/PantallaPropiaReglas.swift Pruebas/PantallaPropia/main.swift -o /tmp/pantalla-propia
           /tmp/pantalla-propia
 
+      # Ninguna pantalla sin salida (Juan, 31-dic-2026: «no permite volver a la pantalla de inicio de ninguna forma, ni abrir nuevas
+      # pestañas»): la prueba recorre todas las combinaciones de página, pestaña, falla, video, panel, privacidad, préstamo y teclado.
+      - name: Probar la salida
+        if: env.SUBIR != 'true'
+        run: |
+          xcrun swiftc Alma/NavegadorReglas.swift Alma/BloqueoReglas.swift Alma/PestanasReglas.swift Alma/PantallaPropiaReglas.swift Alma/SalidaReglas.swift Pruebas/Salida/main.swift -o /tmp/salida
+          /tmp/salida
+          grep -q 'case .cargar = r.que { caida(p, webView); return }' Alma/Navegador.swift && grep -q 'SalidaReglas.rebota(vacia: p.vacia' Alma/Navegador.swift && grep -q 'if SalidaReglas.cargaSola(fallas\[p.url\]) { despertar(p, w) }' Alma/Navegador.swift \
+            || { echo "::error file=Alma/Navegador.swift::Una pestaña que se cae, que manda al inicio sin abrir o que ya falló dos veces se queda en su lugar y lo dice (SalidaReglas): nunca se cambia sola por el inicio ni se vuelve a cargar a ciegas."; exit 1; }
+
       # La Macro del Navegador de Alma (Juan, 7-dic-2026): Alma empieza un recorrido en la llamada y la app lo repite sola,
       # sin llamada, con ritmo humano; se detiene con «te toca a ti» y guarda fecha, monto, dirección y enlace. Lógica pura.
       - name: Probar la Macro del navegador

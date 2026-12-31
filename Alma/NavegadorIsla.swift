@@ -208,6 +208,7 @@ struct PanelIslaNavegador<Macros: View>: View {
                 ShareLink(item: u) { RotuloAccion(texto: "Compartir", simbolo: "square.and.arrow.up", bajo: deLado) }.buttonStyle(.plain)
             } else { accion("Compartir", "square.and.arrow.up", activa: false) {} }
             macros()
+            accion("Pestañas", "square.on.square") { isla.cerrar(); nav.mostrarPestanas() }
             accion("Inicio", BotonInicio.simbolo) { isla.cerrar(); salir() }
                 .accessibilityHint("Vuelve al inicio. Tus pestañas quedan abiertas.")
         }

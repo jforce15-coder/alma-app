@@ -8,24 +8,32 @@ enum Avisos {
     /// aparte y en el App Clip, siempre sí.
     static var pideCamara: (UIView) -> Bool = { _ in true }
 
-    static func alerta(_ texto: String, _ listo: @escaping () -> Void) {
+    /// `callar`: la página ya repite avisos (SalidaReglas.Dialogos); el aviso trae cómo no verlos más.
+    static func alerta(_ texto: String, _ listo: @escaping () -> Void, callar: (() -> Void)? = nil) {
         let a = UIAlertController(title: nil, message: texto, preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "OK", style: .default) { _ in listo() })
+        if let callar { a.addAction(noMas { callar(); listo() }) }
         if !mostrar(a) { listo() }
     }
 
-    static func confirmar(_ texto: String, _ listo: @escaping (Bool) -> Void) {
+    private static func noMas(_ hacer: @escaping () -> Void) -> UIAlertAction {
+        UIAlertAction(title: "No dejar que avise más", style: .destructive) { _ in hacer() }
+    }
+
+    static func confirmar(_ texto: String, _ listo: @escaping (Bool) -> Void, callar: (() -> Void)? = nil) {
         let a = UIAlertController(title: nil, message: texto, preferredStyle: .alert)
         a.addAction(UIAlertAction(title: "Cancelar", style: .cancel) { _ in listo(false) })
         a.addAction(UIAlertAction(title: "Aceptar", style: .default) { _ in listo(true) })
+        if let callar { a.addAction(noMas { callar(); listo(false) }) }
         if !mostrar(a) { listo(false) }
     }
 
-    static func preguntar(_ texto: String, _ inicial: String?, _ listo: @escaping (String?) -> Void) {
+    static func preguntar(_ texto: String, _ inicial: String?, _ listo: @escaping (String?) -> Void, callar: (() -> Void)? = nil) {
         let a = UIAlertController(title: nil, message: texto, preferredStyle: .alert)
         a.addTextField { $0.text = inicial }
         a.addAction(UIAlertAction(title: "Cancelar", style: .cancel) { _ in listo(nil) })
         a.addAction(UIAlertAction(title: "Aceptar", style: .default) { _ in listo(a.textFields?.first?.text) })
+        if let callar { a.addAction(noMas { callar(); listo(nil) }) }
         if !mostrar(a) { listo(nil) }
     }
 
