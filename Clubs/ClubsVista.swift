@@ -13,6 +13,8 @@ struct ClubsVista: View {
     /// Tu foto de perfil de Clubs (la Ventanilla) y su hoja.
     @State private var miFoto: UIImage?
     @State private var hojaFoto = false
+    /// Tus grupos o Descubre (los clubes abiertos, como revista).
+    @State private var descubre = false
     @Environment(\.dismiss) private var cerrar
     @Environment(\.colorScheme) private var esquema
 
@@ -27,28 +29,38 @@ struct ClubsVista: View {
         let t = Tema.tintas(sobre: fondo)
         NavigationStack {
             VStack(alignment: .leading, spacing: 0) {
-                ClubsCabecera(volver: ventanilla.volverA, titulo: "Clubs", detalle: "Tus grupos privados", tintas: t) { cerrar() }
-                if ventanilla.hojaMiFoto({}) != nil {
+                ClubsCabecera(volver: ventanilla.volverA, titulo: "Clubs", detalle: descubre ? "Clubes abiertos para conocer" : "Tus grupos privados", tintas: t) { cerrar() }
+                ClubsPestanas(descubre: $descubre, tintas: t)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 6)
+                if !descubre, ventanilla.hojaMiFoto({}) != nil {
                     Button { hojaFoto = true } label: { tuFoto(t) }
                         .buttonStyle(.plain)
                         .padding(.horizontal, 20)
                         .padding(.bottom, 4)
                 }
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(fichas) { f in
-                            Button { abierto = f.grupo } label: { ClubsFilaGrupo(ficha: f, fondo: fondo, oscuro: oscuro) }
-                                .buttonStyle(.plain)
+                    if descubre {
+                        ClubsDescubreVista(servidor: servidor, fondo: fondo, oscuro: oscuro)
+                            .padding(.horizontal, 20)
+                            .padding(.top, 8)
+                            .padding(.bottom, 40)
+                    } else {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(fichas) { f in
+                                Button { abierto = f.grupo } label: { ClubsFilaGrupo(ficha: f, fondo: fondo, oscuro: oscuro) }
+                                    .buttonStyle(.plain)
+                            }
+                            if !cargando && fichas.isEmpty {
+                                Text("Todavía no estás en ningún grupo.")
+                                    .font(Tema.letra(TemaReglas.cuerpo))
+                                    .foregroundStyle(t.suave)
+                            }
                         }
-                        if !cargando && fichas.isEmpty {
-                            Text("Todavía no estás en ningún grupo.")
-                                .font(Tema.letra(TemaReglas.cuerpo))
-                                .foregroundStyle(t.suave)
-                        }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                        .padding(.bottom, 40)
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 8)
-                    .padding(.bottom, 40)
                 }
             }
             .background(Tema.color(fondo).ignoresSafeArea())
@@ -147,6 +159,40 @@ struct ClubsCabecera: View {
         .padding(.top, 10)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Las dos pestañas de Clubs: «Tus grupos» (los Grupos privados) y «Descubre» (los clubes abiertos).
+struct ClubsPestanas: View {
+    @Binding var descubre: Bool
+    let tintas: Tema.Tintas
+
+    var body: some View {
+        HStack(spacing: 20) {
+            pestana("Tus grupos", elegida: !descubre) { descubre = false }
+            pestana("Descubre", elegida: descubre) { descubre = true }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func pestana(_ texto: String, elegida: Bool, _ accion: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.2)) { accion() }
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(texto)
+                    .font(Tema.letra(TemaReglas.cuerpo, elegida ? .seminegrita : .regular))
+                    .foregroundStyle(elegida ? tintas.principal : tintas.suave)
+                Rectangle()
+                    .fill(elegida ? tintas.principal : Color.clear)
+                    .frame(height: 2)
+            }
+            .fixedSize()
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(elegida ? .isSelected : [])
     }
 }
 

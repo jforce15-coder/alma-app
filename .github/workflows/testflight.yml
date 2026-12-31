@@ -3818,6 +3818,10 @@ jobs:
           # T18 · La Carpeta del grupo (elección de Juan, 16-dic-2026): a dónde va cada cosa, el abanico, los filtros y la cámara.
           xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsServidor.swift Clubs/ClubsServidorEjemplo.swift Clubs/ClubsGrabarReglas.swift Clubs/ClubsReunionReglas.swift Clubs/ClubsCarpetaReglas.swift Pruebas/ClubsCarpeta/main.swift -o /tmp/clubs-carpeta
           /tmp/clubs-carpeta
+          # Descubre (Juan eligió «C · Revista» en la prueba «Clubs, la red», 30-dic-2026): la revista por categorías, la portada
+          # que cambia cada 3 h, la búsqueda sin acentos y los clubes de ejemplo inventados.
+          xcrun swiftc Clubs/ClubsModelo.swift Clubs/ClubsServidor.swift Clubs/ClubsServidorEjemplo.swift Clubs/ClubsGrabarReglas.swift Clubs/ClubsReunionReglas.swift Clubs/ClubsCarpetaReglas.swift Clubs/ClubsDescubreReglas.swift Pruebas/ClubsDescubre/main.swift -o /tmp/clubs-descubre
+          /tmp/clubs-descubre
           # T12 · Capa privada del grupo (supuestos S12 y S13; Hub Decisión 067): todo lo del grupo va dentro de ClubsPrivado (la
           # capa segura, el tapado al grabar la pantalla y en el selector de apps, el aviso de captura) y nada sale del grupo.
           SALIDA="Clubs no deja sacar nada del grupo: Decisión 067"
