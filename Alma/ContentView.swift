@@ -630,7 +630,7 @@ struct ContentView: View {
     /// Quién de Los 4 puede salir a señalar: los 4 en su fila, solo el Revisor (con «Te toca a ti») o nadie.
     private var presenciaLos4: Los4SenalanReglas.Presencia {
         Los4SenalanReglas.presencia(navega: navega, enInicio: nav.enInicio, propia: nav.pantallaPropia || nav.esSpacio,
-                                    frase: !fraseIsla.isEmpty, panel: isla.abierta || isla.abajo || avisoLlave, video: aTodaPantalla,
+                                    frase: !fraseIsla.isEmpty, panel: isla.abierta || isla.abajo || avisoLlave || nav.noAbrio != nil, video: aTodaPantalla,
                                     pasos: anchoPasos > 0, pregunta: pregunta.abierta, privada: nav.privada?.rawValue)
     }
 

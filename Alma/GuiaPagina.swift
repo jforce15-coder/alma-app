@@ -28,7 +28,7 @@ final class GuiaPagina: ObservableObject {
     }
     private func mirar(_ nav: Navegador, en w: WKWebView, url: String, desde: Date, va: Int) {
         tarea?.cancel()
-        guard va < R.intentos, !nav.enInicio, nav.privada == nil, R.seVe(guia, en: url, ahora: Date()) else { return }
+        guard va < R.intentos, !nav.enInicio, nav.privada == nil, nav.noAbrio == nil, R.seVe(guia, en: url, ahora: Date()) else { return }
         let t = DispatchWorkItem { [weak self, weak nav, weak w] in
             guard let self, let nav, let w, let g = self.guia, nav.web === w, nav.direccion == url, nav.privada == nil, !nav.enInicio else { return }
             let escribe = w.scrollView.subviews.contains { $0.isFirstResponder }
@@ -62,11 +62,11 @@ struct GuiaPaginaCapa: View {
     /// Hay otro aviso en ese lugar (la llave de acceso que aquí no funciona): la guía espera a que se vaya.
     var calla = false
     @ObservedObject private var g = GuiaPagina.shared
-    private var estado: [String] { [nav.direccion, nav.privada?.rawValue ?? "", nav.cargando ? "1" : ""] }
+    private var estado: [String] { [nav.direccion, nav.privada?.rawValue ?? "", nav.cargando ? "1" : "", nav.noAbrio == nil ? "" : "no"] }   // una página que no abrió lo dice ella: la guía espera
     var body: some View {
         ZStack(alignment: .top) {
             Color.clear.allowsHitTesting(false)   // siempre hay vista: así se entera de lo que cambia en la página
-            if let x = g.guia, nav.privada == nil, nav.tocaTuya == nil, !calla, GuiaPaginaReglas.seVe(x, en: nav.direccion, ahora: Date()) {
+            if let x = g.guia, nav.privada == nil, nav.tocaTuya == nil, nav.noAbrio == nil, !calla, GuiaPaginaReglas.seVe(x, en: nav.direccion, ahora: Date()) {
                 AvisoTeToca(boton: x.que, explica: x.detalle) { g.quitar() }
             }
         }
