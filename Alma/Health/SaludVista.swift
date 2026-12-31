@@ -52,7 +52,7 @@ struct SaludVista: View {
                         .pausa(masDatos)
                         .pausa(miCuerpo)
                 } }
-                .ignoresSafeArea().sube(escena, alto: viaje)
+                .sube(escena, alto: viaje).ignoresSafeArea()   // en este orden: la neblina se junta con la orilla de arriba del cubo, no con la de la hora
                 HStack { Spacer(minLength: 0); BotonMiFigura { miFigura = true } }
                     .padding(12).padding(aire).frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea().llega(escena, 5)
                 VStack(spacing: CGFloat(SaludPortadaReglas.hueco)) {
