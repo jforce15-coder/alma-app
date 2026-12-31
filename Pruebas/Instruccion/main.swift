@@ -52,5 +52,39 @@ do {
     }
 }
 
+// Después de entrar: llega una vez y no se le devuelve
+do {
+    typealias G = GuiaPaginaReglas
+    let guia = "https://dashboard.ejemplo.com/apps"
+    let en = { (u: String, q: TimeInterval) in EntrarReglas.Ahora(url: u, quieta: q) }
+    var r = G.tras(pidio: true, en(guia, 30), meta: guia, guia: guia)
+    revisa(!r.pidio && r.lleva == nil, "entró y cayó en la página de la guía: llegó")
+    r = G.tras(pidio: r.pidio, en("https://dashboard.ejemplo.com/apps/1/settings", 30), meta: guia, guia: guia)
+    revisa(!r.pidio && r.lleva == nil, "y al avanzar no se le devuelve")
+    r = G.tras(pidio: true, EntrarReglas.Ahora(url: guia + "/", cargando: true), meta: nil, guia: guia)
+    revisa(!r.pidio, "llegó aunque la página todavía cargue: seguir enseguida tampoco lo devuelve")
+    r = G.tras(pidio: true, en("https://dashboard.ejemplo.com/home", 30), meta: guia, guia: guia)
+    revisa(!r.pidio && r.lleva == guia, "si cayó en otra parte, se le lleva una vez")
+    r = G.tras(pidio: true, en("https://dashboard.ejemplo.com/home", 30), meta: nil, guia: guia)
+    revisa(!r.pidio && r.lleva == nil, "sin página a dónde llevarlo, se suelta y queda apagado")
+    r = G.tras(pidio: true, en("https://dashboard.ejemplo.com/login/2fa", 30), meta: guia, guia: guia)
+    revisa(r.pidio && r.lleva == nil, "con la segunda verificación pendiente, espera")
+    r = G.tras(pidio: true, en("https://dashboard.ejemplo.com/home", 0), meta: guia, guia: guia)
+    revisa(r.pidio && r.lleva == nil, "recién cambió la página: espera")
+    var d = en(guia, 30); d.delicada = true
+    revisa(G.tras(pidio: true, d, meta: guia, guia: guia).pidio, "si la misma página todavía pide entrar, espera")
+    revisa(!G.tras(pidio: false, en("https://dashboard.ejemplo.com/home", 30), meta: guia, guia: guia).pidio, "sin entrada de por medio, nada")
+}
+
+// Solo el inicio de Alma pone una guía
+do {
+    let de = { (e: String, s: String, p: Int, f: Bool, i: Bool) in GuiaPaginaReglas.deAlma(esquema: e, sitio: s, puerto: p, principal: f, enInicio: i) }
+    revisa(de("https", "hub.spacioam.com", 0, true, true) && de("https", "hub.spacioam.com", 443, true, true), "el inicio de Alma, sí")
+    revisa(!de("http", "hub.spacioam.com", 0, true, true) && !de("https", "hub.spacioam.com", 8443, true, true), "sin candado o por otro puerto, no")
+    revisa(["spacioam.com", "otra.hub.spacioam.com", "hub.spacioam.com.ejemplo.com", ""].allSatisfy { !de("https", $0, 0, true, true) }, "otro sitio, no")
+    revisa(!de("https", "hub.spacioam.com", 0, false, true), "un marco adentro, no")
+    revisa(!de("https", "hub.spacioam.com", 0, true, false), "otra página del Hub, no")
+}
+
 print(fallos == 0 ? "\nTodo bien." : "\n\(fallos) fallos.")
 exit(fallos == 0 ? 0 : 1)

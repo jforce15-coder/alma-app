@@ -1877,6 +1877,9 @@ jobs:
       - name: Probar la instrucción completa de Los 4
         if: env.SUBIR != 'true'
         run: |
+          # Lo que llega para la guía es texto: se pinta con Text y entra a la página como dato (JSON), nunca como HTML ni como código.
+          grep -q 'GuiaPaginaReglas.deAlma(' Alma/Puente.swift || { echo "::error file=Alma/Puente.swift::La guía solo la pone el inicio de Alma: GuiaPaginaReglas.deAlma."; exit 1; }
+          if grep -nE 'innerHTML|loadHTML|LocalizedStringKey|AttributedString|markdown' Alma/GuiaPagina.swift Alma/InstruccionLos4.swift; then echo "::error::La guía y la instrucción son texto simple."; exit 1; fi
           xcrun swiftc Alma/InstruccionReglas.swift Alma/GuiaPaginaReglas.swift Alma/EntrarReglas.swift Pruebas/Instruccion/main.swift -o /tmp/instruccion
           /tmp/instruccion
           [ "$(sed -n '/private func completa(/,/^}/p' Alma/TeToca.swift | grep -c 'InstruccionLos4(')" = 1 ] && [ "$(sed -n '/^struct AvisoTeToca/,/^}/p' Alma/GuiaNavegador.swift | grep -c 'InstruccionLos4(')" = 1 ] && [ "$(sed -n '/^struct AvisoPasos/,/^}/p' Alma/PasosPedido.swift | grep -c 'InstruccionLos4(')" = 1 ] \

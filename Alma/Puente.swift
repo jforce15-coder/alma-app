@@ -402,7 +402,9 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "archivos":   // un archivo nuevo en órbita (Hub archivosorbita.js): la próxima llamada lleva la ficha con él
             if d["que"] as? String == "nuevo" { VozNativa.shared.fichaVieja() }
         case "guia":   // Ajustes › Llaves › «Conseguir la llave»: qué buscar en la página que se abre (GuiaPagina.swift; Hub Decisión 259)
-            guard m.frameInfo.isMainFrame else { return }
+            let o = m.frameInfo.securityOrigin
+            guard GuiaPaginaReglas.deAlma(esquema: o.`protocol`, sitio: o.host, puerto: o.port, principal: m.frameInfo.isMainFrame,
+                                          enInicio: m.webView?.url.map(Navegador.esInicio) ?? false) else { return }
             GuiaPagina.shared.poner(d)
         case "navegador":   // llevaste a Alma hacia un lado en el inicio: se abre el navegador con la búsqueda lista
             // Con abrir: true (el icono del navegador): se abre Google de una vez. En el iPad la barra sola no llegaba a

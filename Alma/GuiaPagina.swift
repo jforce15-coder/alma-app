@@ -22,8 +22,10 @@ final class GuiaPagina: ObservableObject {
 
     /// Cambió algo en la página: se mira un momento después, cuando ya se dibujó.
     func cambio(_ nav: Navegador) {
-        guard guia != nil else { return }
+        guard let g = guia else { return }
         if let p = nav.privada, [.clave, .codigo, .captcha].contains(p) { pidio = true }
+        // Si entró y cayó justo en la página de la guía, se sabe de una vez: aunque siga adelante enseguida, no se le devuelve.
+        else if nav.privada == nil { pidio = R.tras(pidio: pidio, EntrarReglas.Ahora(url: nav.direccion, cargando: true), meta: nil, guia: g.url).pidio }
         mirar(nav, en: nav.web, url: nav.direccion, desde: Date(), va: 0)
     }
     private func mirar(_ nav: Navegador, en w: WKWebView, url: String, desde: Date, va: Int) {
@@ -33,8 +35,9 @@ final class GuiaPagina: ObservableObject {
             guard let self, let nav, let w, let g = self.guia, nav.web === w, nav.direccion == url, nav.privada == nil, !nav.enInicio else { return }
             let escribe = w.scrollView.subviews.contains { $0.isFirstResponder }
             let x = EntrarReglas.Ahora(url: url, cargando: nav.cargando, quieta: Date().timeIntervalSince(desde), teclado: escribe, ocupada: w.scrollView.isDragging)
-            if case .lleva(let u) = EntrarReglas.trasEntrar(pidio: self.pidio, x, meta: DelicadoReglas.enRuta(g.url) == nil ? g.url : nil) {
-                self.pidio = false
+            let r = GuiaPaginaReglas.tras(pidio: self.pidio, x, meta: DelicadoReglas.enRuta(g.url) == nil ? g.url : nil, guia: g.url)
+            self.pidio = r.pidio
+            if let u = r.lleva {
                 nav.abrir(texto: u)
                 return
             }
