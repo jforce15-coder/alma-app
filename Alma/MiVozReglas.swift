@@ -457,6 +457,18 @@ enum MiVozReglas {
         return true
     }
 
+    /// Lo que se dice después de borrar una toma. «Listo» solo si el audio ya no está en el aparato y la lista quedó al día.
+    static func textoBorrada(audioFuera: Bool, listaAlDia: Bool) -> String {
+        if !audioFuera { return "No pude borrar esa toma: sigue en este aparato. Prueba otra vez." }
+        if !listaAlDia { return "Borré el audio de esa toma, pero no pude guardar la lista. Cierra Mi voz y ábrela otra vez." }
+        return "Listo: borré esa toma de este aparato."
+    }
+
+    /// Lo que se dice después de borrar todo el Archivo de voz. «Listo» solo si la carpeta ya no está en el aparato.
+    static func textoBorradoTodo(_ fuera: Bool) -> String {
+        fuera ? "Listo: borré tu Archivo de voz de este aparato." : "No pude borrar tu Archivo de voz: sigue en este aparato. Prueba otra vez."
+    }
+
     /// Segundos limpios: la voz de las tomas en verde.
     static func segundosLimpios(_ a: Archivo) -> Double { a.tomas.filter { $0.estado == .verde }.reduce(0) { $0 + $1.voz } }
     /// La voz de las tomas en amarillo: sirven, pero se pueden mejorar.

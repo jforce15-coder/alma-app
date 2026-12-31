@@ -32,8 +32,7 @@ enum MiVozAlmacen {
     private static func carpeta() -> URL? {
         guard var dir = raiz else { return nil }
         do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
-                                                    attributes: [.protectionKey: FileProtectionType.complete])
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
             var fuera = URLResourceValues()
             fuera.isExcludedFromBackup = true
             try dir.setResourceValues(fuera)
@@ -82,16 +81,19 @@ enum MiVozAlmacen {
         return escribir(wav, id + ".wav", en: dir)
     }
 
-    static func borrarAudio(_ id: String) {
-        guard R.idValido(id), let dir = raiz else { return }
-        try? FileManager.default.removeItem(at: dir.appendingPathComponent(id + ".wav"))
+    /// Borra el audio de una toma, de verdad (no hay papelera). true solo si el archivo ya no está en el aparato.
+    static func borrarAudio(_ id: String) -> Bool {
+        guard R.idValido(id), let dir = raiz else { return false }
+        let u = dir.appendingPathComponent(id + ".wav")
+        try? FileManager.default.removeItem(at: u)
+        return !FileManager.default.fileExists(atPath: u.path)
     }
 
-    /// Borra la carpeta entera, de verdad (no hay papelera). true si ya no queda nada.
+    /// Borra la carpeta entera, de verdad (no hay papelera). true solo si la carpeta ya no está en el aparato.
     static func borrarTodo() -> Bool {
         guard let dir = raiz else { return false }
-        guard FileManager.default.fileExists(atPath: dir.path) else { return true }
-        return (try? FileManager.default.removeItem(at: dir)) != nil
+        try? FileManager.default.removeItem(at: dir)
+        return !FileManager.default.fileExists(atPath: dir.path)
     }
 }
 
@@ -131,35 +133,54 @@ final class MiVozGraba: ObservableObject {
     private var paraSola = false
     // En el hilo principal.
     private var corrida = 0
+    private var pedido = 0             // sube con cada grabar() y cada parar(): lo que quedó esperando de un pedido anterior ya no arranca
+    private var permiso = false        // iOS está preguntando por el micrófono (su cartel deja la app inactiva un momento)
+    private var alVolver: (() -> Void)?   // arrancar cuando Alma vuelva a estar a la vista
+    private var ultimoAudio = Date()   // cuándo llegó el último trozo del micrófono
     private var reloj: Timer?
     private var fin: ((Fin) -> Void)?
     private var avisos: [NSObjectProtocol] = []
 
     init() {
         // Una llamada, salir de Alma o un cambio del audio (se conectó otro micrófono) cortan la toma: se dice y se repite.
+        // Salir de Alma también corta lo que estaba abriendo: una toma solo arranca y sigue con Alma a la vista.
         let nc = NotificationCenter.default
         avisos = [
-            nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
-                // Solo cuando empieza la interrupción (el aviso de que terminó una anterior no corta nada).
-                let tipo = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init(rawValue:))
-                if tipo == .began { self?.cortar() }
-            },
-            nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.cortar() },
-            nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: motor, queue: .main) { [weak self] _ in
-                // iOS para el motor cuando cambia el micrófono. Si sigue andando, el aviso es de un cambio anterior.
-                guard let self, !self.motor.isRunning else { return }
+            nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] _ in self?.mirarMotor() },
+            nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: motor, queue: .main) { [weak self] _ in self?.mirarMotor() },
+            nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                guard let self, !self.permiso else { return }   // el cartel del permiso no es salir de Alma
                 self.cortar()
             },
+            nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                guard let self, let arrancar = self.alVolver else { return }
+                self.alVolver = nil
+                arrancar()
+            },
         ]
+    }
+
+    /// Llegó un aviso del audio. iOS para el motor cuando una llamada u otro micrófono interrumpen la toma: si ya no corre, la
+    /// toma se corta; si sigue, el aviso era de algo anterior. Se mira otra vez medio segundo después, por si iOS avisó antes
+    /// de pararlo (y el reloj de la toma la corta si el micrófono deja de mandar audio).
+    private func mirarMotor() {
+        guard grabando != nil else { return }
+        if !motor.isRunning { cortar(); return }
+        let n = corrida
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, self.corrida == n, self.grabando != nil, !self.motor.isRunning else { return }
+            self.cortar()
+        }
     }
 
     deinit {
         avisos.forEach { NotificationCenter.default.removeObserver($0) }
         reloj?.invalidate()
-        if grabando != nil {
+        if grabando != nil || abriendo {
             MiVozGraba.activa = false
             motor.inputNode.removeTap(onBus: 0)
             motor.stop()
+            SesionAudio.termino(.miVoz)
             VozNativa.soltarAudio()
         }
     }
@@ -170,18 +191,40 @@ final class MiVozGraba: ObservableObject {
         let s = AVAudioSession.sharedInstance()
         if s.recordPermission == .denied { sinPermiso = true; return }
         abriendo = true
+        self.fin = fin
+        pedido += 1
+        let p = pedido
+        permiso = s.recordPermission == .undetermined
         s.requestRecordPermission { si in
             DispatchQueue.main.async {
-                guard si else { self.abriendo = false; self.sinPermiso = true; return }
+                guard p == self.pedido else { return }   // se cerró la hoja o se cortó mientras iOS preguntaba
+                self.permiso = false
+                guard si else { self.noAbre(nil); self.sinPermiso = true; return }
                 self.sinPermiso = false
-                self.empezar(que, ruidoSala, fin, intento: 1)
+                if UIApplication.shared.applicationState == .active { self.empezar(que, ruidoSala, pedido: p, intento: 1); return }
+                // El cartel de iOS todavía se está yendo: la toma arranca cuando Alma vuelve a estar a la vista. Si tarda, no arranca.
+                self.alVolver = { [weak self] in self?.empezar(que, ruidoSala, pedido: p, intento: 1) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                    guard let self, p == self.pedido, self.alVolver != nil else { return }
+                    self.cortar()
+                }
             }
         }
     }
 
-    private func empezar(_ que: Que, _ ruidoSala: Double?, _ fin: @escaping (Fin) -> Void, intento: Int) {
-        guard abriendo, grabando == nil else { return }
-        guard !GrabaHuella.microfonoOcupado, !GrabaHuella.activa else { abriendo = false; fin(.noAbrio); return }
+    /// Deja de abrir. `f`: lo que se le dice a quien pidió la toma (nil: nada). `tomado`: Mi voz ya había tomado el audio
+    /// (venía de un primer intento): se suelta todo.
+    private func noAbre(_ f: Fin?, tomado: Bool = false) {
+        let avisar = fin
+        if tomado { parar() } else { fin = nil; abriendo = false; permiso = false; alVolver = nil; pedido += 1 }
+        if let f { avisar?(f) }
+    }
+
+    private func empezar(_ que: Que, _ ruidoSala: Double?, pedido p: Int, intento: Int) {
+        guard p == pedido, abriendo, grabando == nil else { return }
+        // Una toma solo arranca con Alma a la vista: en segundo plano o con la app inactiva, no.
+        guard UIApplication.shared.applicationState == .active else { noAbre(.cortada, tomado: intento > 1); return }
+        guard !GrabaHuella.microfonoOcupado, !GrabaHuella.activa else { noAbre(.noAbrio, tomado: intento > 1); return }
         // Crudo: el modo de medición es como iOS entrega el micrófono sin sus arreglos (sin volumen automático ni filtro de
         // ruido). Sin Bluetooth: ese micrófono llega comprimido. No se mezcla: si suena música, se pausa mientras se graba.
         SesionAudio.tomar(.miVoz, .playAndRecord, modo: .measurement, opciones: [.defaultToSpeaker])
@@ -206,20 +249,21 @@ final class MiVozGraba: ObservableObject {
             motor.inputNode.removeTap(onBus: 0)
             if motor.isRunning { motor.stop() }
             cola.async { self.corridaCola = -1 }
-            guard intento < 2 else { parar(); fin(.noAbrio); return }
+            guard intento < 2 else { noAbre(.noAbrio, tomado: true); return }
             DispatchQueue.main.asyncAfter(deadline: .now() + TapSeguro.espera) { [weak self] in
-                guard let self else { return }
-                guard self.abriendo else { return }   // se cerró la hoja mientras esperaba
-                self.empezar(que, ruidoSala, fin, intento: intento + 1)
+                self?.empezar(que, ruidoSala, pedido: p, intento: intento + 1)   // si se cerró la hoja o se cortó, el pedido ya es otro
             }
             return
         }
-        abriendo = false; grabando = que; self.fin = fin
+        abriendo = false; grabando = que
         nivel.pico = -200; nivel.puedeLeer = false; nivel.avance = 0
         let desde = Date()
+        ultimoAudio = desde
         reloj = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] t in
             guard let self, self.corrida == n, self.grabando != nil else { t.invalidate(); return }
             let va = Date().timeIntervalSince(desde)
+            // El micrófono dejó de mandar audio (iOS se lo dio a una llamada o a otra app): la toma se corta.
+            if Date().timeIntervalSince(self.ultimoAudio) > 3 { self.cortar(); return }
             if que == .sala {
                 self.nivel.avance = min(1, va / R.salaSegundos)
                 if va >= R.salaSegundos { self.entregar() }
@@ -246,6 +290,7 @@ final class MiVozGraba: ObservableObject {
         let leer = para.puedeLeer
         DispatchQueue.main.async { [weak self] in
             guard let self, self.corrida == n, self.grabando != nil else { return }
+            self.ultimoAudio = Date()
             self.nivel.pico = max(pico, self.nivel.pico - 2)   // baja de a poco: el medidor no parpadea entre sílabas
             if self.nivel.puedeLeer != leer { self.nivel.puedeLeer = leer }
             if yaPara { self.entregar() }
@@ -265,8 +310,9 @@ final class MiVozGraba: ObservableObject {
         cola.async { self.muestras = []; self.corridaCola = -1 }
     }
 
+    /// Corta la toma, o lo que estaba abriendo, y se lo dice a quien la pidió. No se guarda nada.
     private func cortar() {
-        guard grabando != nil else { return }
+        guard grabando != nil || abriendo else { return }
         let f = fin
         cancelar()
         f?(.cortada)
@@ -289,7 +335,9 @@ final class MiVozGraba: ObservableObject {
         motor.inputNode.removeTap(onBus: 0)
         if motor.isRunning { motor.stop() }
         fin = nil; grabando = nil; abriendo = false; MiVozGraba.activa = false
+        permiso = false; alVolver = nil; pedido += 1
         nivel.pico = -200; nivel.puedeLeer = false; nivel.avance = 0
+        SesionAudio.termino(.miVoz)
         VozNativa.soltarAudio()   // suelta solo si nadie más usa el audio (nunca corta otra escucha)
     }
 }
@@ -376,11 +424,11 @@ final class MiVozModelo: ObservableObject {
                     guardado = puesto
                 } else if MiVozAlmacen.guardarAudio(R.wav24(x, hz: t.hz), id: t.id), MiVozAlmacen.guardarIndice(copia) {
                     // «Guardada» solo con el audio y el índice ya escritos; el audio de la anterior se va después.
-                    if let vieja = puesto.anterior { MiVozAlmacen.borrarAudio(vieja) }
+                    if let vieja = puesto.anterior { _ = MiVozAlmacen.borrarAudio(vieja) }
                     self.verdad = copia
                     guardado = puesto
                 } else {
-                    MiVozAlmacen.borrarAudio(t.id)
+                    _ = MiVozAlmacen.borrarAudio(t.id)
                     guardado = nil
                 }
             }
@@ -408,17 +456,21 @@ final class MiVozModelo: ObservableObject {
     func borrar(_ id: String) {
         trabajando = true
         cola.async {
+            // Primero el audio, y se comprueba que ya no está; después la lista. Si el audio sigue ahí, la toma sigue en la lista.
             var copia = self.verdad
-            var ok = false
-            if R.quitar(id, de: &copia), MiVozAlmacen.guardarIndice(copia) {
-                MiVozAlmacen.borrarAudio(id)
-                self.verdad = copia; ok = true
+            var audioFuera = false, listaAlDia = false
+            if R.quitar(id, de: &copia) {
+                audioFuera = MiVozAlmacen.borrarAudio(id)
+                if audioFuera {
+                    self.verdad = copia
+                    listaAlDia = MiVozAlmacen.guardarIndice(copia)
+                }
             }
-            let a = self.verdad, borrada = ok
+            let a = self.verdad, texto = R.textoBorrada(audioFuera: audioFuera, listaAlDia: listaAlDia)
             DispatchQueue.main.async {
                 self.trabajando = false; self.archivo = a; self.resultado = nil
                 if self.objetivo == nil { self.objetivo = R.siguiente(a, guion: R.guionPrimera, de: self.total) }
-                self.aviso = borrada ? "Listo: borré esa toma de este aparato." : "No pude borrar esa toma. Prueba otra vez."
+                self.aviso = texto
             }
         }
     }
@@ -431,9 +483,9 @@ final class MiVozModelo: ObservableObject {
             let a = self.verdad
             DispatchQueue.main.async {
                 self.trabajando = false
-                guard ok else { self.aviso = "No pude borrar tu Archivo de voz. Prueba otra vez."; return }
+                self.aviso = R.textoBorradoTodo(ok)
+                guard ok else { return }
                 self.archivo = a; self.resultado = nil; self.sala = nil; self.objetivo = 0; self.estado = .lista
-                self.aviso = "Listo: borré tu Archivo de voz de este aparato."
             }
         }
     }

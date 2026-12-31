@@ -108,9 +108,10 @@ enum SpotifyReglas {
            : "Spotify en la app no pudo retomarla" + (error.map { ": " + String($0.prefix(80)) } ?? "")
     }
 
-    /// El cambio de Spotify que va al registro (para saber quién la pausó): nil si no cambió.
-    static func textoCambio(sonaba: Bool?, suena: Bool, almaOcupada: Bool, ultimoAudio: String?) -> String? {
-        guard let sonaba, sonaba != suena else { return nil }
+    /// El cambio de Spotify que va al registro (para saber quién la pausó): nil si no cambió. `sinRegistro`: el audio lo tiene
+    /// quien no anota (Mi voz, SesionAudio.sinRegistro): tampoco se anota el cambio de la música.
+    static func textoCambio(sonaba: Bool?, suena: Bool, almaOcupada: Bool, ultimoAudio: String?, sinRegistro: Bool = false) -> String? {
+        guard !sinRegistro, let sonaba, sonaba != suena else { return nil }
         if suena { return "Spotify: sonando" }
         var t = "Spotify: en pausa"
         if almaOcupada { t += " (Alma atendía)" }

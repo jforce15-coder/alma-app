@@ -248,5 +248,16 @@ ok(Array(w[44...]) == [0, 0, 0, 255, 255, 127, 0, 0, 128, 0, 0, 64, 0, 0, 192], 
 ok([UInt8](R.wav24([2, -3, .nan], hz: 48000))[44...].elementsEqual([255, 255, 127, 0, 0, 128, 0, 0, 0]), "lo que se sale de −1 a 1 se topa y un valor roto queda en silencio")
 ok(R.wav24([], hz: 48000).count == 44, "una toma vacía es solo la cabecera")
 
+// MARK: - Borrar: «Listo» solo cuando ya no está en el aparato
+
+ok(R.textoBorrada(audioFuera: true, listaAlDia: true) == "Listo: borré esa toma de este aparato.", "borrar una toma: «Listo» con el audio fuera y la lista al día")
+ok(!R.textoBorrada(audioFuera: false, listaAlDia: false).contains("Listo") && R.textoBorrada(audioFuera: false, listaAlDia: false).contains("sigue en este aparato"),
+   "si el audio sigue en el aparato, no dice «Listo»: dice que sigue ahí")
+ok(!R.textoBorrada(audioFuera: false, listaAlDia: true).contains("Listo"), "con el audio todavía ahí nunca dice «Listo»")
+ok(!R.textoBorrada(audioFuera: true, listaAlDia: false).contains("Listo") && R.textoBorrada(audioFuera: true, listaAlDia: false).contains("lista"),
+   "si el audio se fue pero la lista no se guardó, lo dice")
+ok(R.textoBorradoTodo(true) == "Listo: borré tu Archivo de voz de este aparato.", "borrar todo: «Listo» cuando la carpeta ya no está")
+ok(!R.textoBorradoTodo(false).contains("Listo") && R.textoBorradoTodo(false).contains("sigue en este aparato"), "si la carpeta sigue ahí, lo dice")
+
 if fallos > 0 { print("::error::Mi voz: \(fallos) pruebas fallaron"); exit(1) }
 print("Mi voz: todo bien")

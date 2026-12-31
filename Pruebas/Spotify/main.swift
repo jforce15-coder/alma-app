@@ -85,6 +85,10 @@ revisa(S.textoCambio(sonaba: true, suena: true, almaOcupada: false, ultimoAudio:
 revisa(S.textoCambio(sonaba: false, suena: true, almaOcupada: false, ultimoAudio: nil) == "Spotify: sonando", "empezó a sonar")
 let pausa = S.textoCambio(sonaba: true, suena: false, almaOcupada: true, ultimoAudio: "la llamada (no se mezcla)") ?? ""
 revisa(pausa.contains("en pausa") && pausa.contains("Alma atendía") && pausa.contains("la llamada"), "se pausó: dice qué hacía Alma y quién tomó el audio")
+revisa(S.textoCambio(sonaba: true, suena: false, almaOcupada: false, ultimoAudio: nil, sinRegistro: true) == nil
+       && S.textoCambio(sonaba: false, suena: true, almaOcupada: true, ultimoAudio: "la llamada (no se mezcla)", sinRegistro: true) == nil,
+       "con el audio en manos de quien no anota (Mi voz), el cambio de la música no se anota")
+revisa(S.textoCambio(sonaba: true, suena: false, almaOcupada: false, ultimoAudio: nil, sinRegistro: false) == "Spotify: en pausa", "sin eso, se anota como siempre")
 
 if fallos > 0 { print("\(fallos) fallaron"); exit(1) }
 print("Todo bien")

@@ -38,7 +38,7 @@ enum SesionAudioReglas {
             case .navegador: return "la navegación por voz"
             case .transporte: return "el lo-fi del transporte"
             case .huella: return "la huella de Voice ID"
-            case .miVoz: return "la grabación de Mi voz"
+            case .miVoz: return "el micrófono de la app"   // Mi voz no anota (anota): este nombre no se escribe en el registro
             case .coach: return "una voz de Alma"   // neutro a propósito: este nombre va al registro, que puede llegar al Hub
             }
         }
@@ -76,6 +76,7 @@ enum SesionAudioReglas {
     /// La línea del registro (nil: nada que anotar). `antes`: si el audio de la app se mezclaba (nil: no tenía puesto el de
     /// hablar y escuchar, o no se sabe).
     static func texto(_ q: Quien, antes: Bool?, pone o: Set<OpcionAudio>, guardia g: Guardia, musica: Bool) -> String? {
+        guard anota(q) else { return nil }
         switch g {
         case .bajar: return "Audio · " + q.texto + " pedía el audio que pausa la música: la música baja en vez de pausarse"
         case .pausarSpotify: return "Audio · " + q.texto + ": Alma pausa Spotify (lo elegiste en Ajustes) y lo retoma al terminar"
@@ -93,4 +94,42 @@ enum SesionAudioReglas {
     /// setActive(false): a media llamada apaga el motor y deja la salida en 0 Hz, el camino que ya cerró la app el 21-nov.
     /// Antes cualquiera (la guía, la cámara, la navegación por voz, el Moment, Clubs) lo hacía sin mirar.
     static func puedeSoltar(_ quien: Quien, llamadaAlma: Bool) -> Bool { !llamadaAlma || quien == .llamada }
+
+    /// La línea de quien quiso soltar el audio a media llamada y no pudo (nil: no anota).
+    static func textoNoSuelta(_ q: Quien) -> String? {
+        anota(q) ? q.texto + " quiso soltar el audio a media llamada: no lo suelto" : nil
+    }
+
+    // MARK: - Quien no anota (Mi voz)
+
+    /// ¿`q` deja líneas en el registro de la voz? Mi voz no: toma el audio y no se anota nada, ni de ella ni de la música.
+    static func anota(_ q: Quien) -> Bool { q != .miVoz }
+
+    /// Quién tomó el audio por última vez, en palabras (nil: no anota).
+    static func textoUltimo(_ q: Quien, mezcla: Bool) -> String? {
+        anota(q) ? q.texto + (mezcla ? " (se mezcla)" : " (no se mezcla)") : nil
+    }
+
+    /// Lo que SesionAudio lleva de quien no anota.
+    ///   · `ahora`: tiene el audio. Mientras, tampoco se anotan los cambios de la música (SpotifyReglas.textoCambio) ni
+    ///     «La música vuelve» pide nada (VigiaMusica).
+    ///   · `antes`: fue el último en poner la sesión. El que la pone después no anota el cambio de mezcla.
+    struct Callado: Equatable {
+        private(set) var ahora = false
+        private(set) var antes = false
+
+        /// `q` pone la sesión. Devuelve si el anterior era de los que no anotan.
+        @discardableResult
+        mutating func puso(_ q: Quien) -> Bool {
+            let era = antes
+            antes = !SesionAudioReglas.anota(q)
+            ahora = antes
+            return era
+        }
+
+        /// `q` terminó con el audio, sin soltarlo.
+        mutating func termino(_ q: Quien) {
+            if !SesionAudioReglas.anota(q) { ahora = false }
+        }
+    }
 }

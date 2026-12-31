@@ -10,6 +10,7 @@ final class VigiaMusica {
     private var reglas = MusicaVuelve()
     private var reloj: Timer?
     private var pidiendo = false
+    private var paroCallado = false   // la última parada llegó con el audio en manos de quien no anota
 
     func empezar() {
         guard reloj == nil else { return }
@@ -30,10 +31,18 @@ final class VigiaMusica {
         let ocupada = v.estado == .hablando || v.estado == .conectando || ModoCalle.shared.atendiendo
         let ios = AVAudioSession.sharedInstance().isOtherAudioPlaying
         if ios { SpotifyAlma.shared.quizaConectar() }   // con música sonando, Spotify en la app se conecta sola (nunca seguido)
+        // Con el audio en manos de quien no anota (Mi voz, SesionAudio.sinRegistro) las reglas siguen al día, pero esa parada
+        // ni se anota ni se le pide al Hub, tampoco después.
+        let callado = SesionAudio.sinRegistro
         switch reglas.mirar(suena: ios || SpotifyAlma.shared.sonando, almaOcupada: ocupada, ahora: Date()) {
         case .nada: return
-        case .paro(let m): v.anotar("La música de otra app paró (" + m + "): vuelve cuando Alma termine")
-        case .pedir: pedir()
+        case .paro(let m):
+            paroCallado = callado
+            if !callado { v.anotar("La música de otra app paró (" + m + "): vuelve cuando Alma termine") }
+        case .pedir:
+            let saltar = callado || paroCallado
+            paroCallado = false
+            if !saltar { pedir() }
         }
     }
 

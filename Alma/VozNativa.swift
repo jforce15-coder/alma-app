@@ -1278,7 +1278,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             self.paso("iOS interrumpió el audio de la llamada" + motivo + self.corteNota())
             // Guardia 18-dic-2026: quién tenía el audio, en un paso aparte (el de arriba se corta a 140 caracteres).
             let u = SesionAudio.ultimo
-            self.paso(LlamadaContinua.notaAudio(ultimo: u.map { $0.quien.texto + ($0.mezcla ? " (se mezcla)" : " (no se mezcla)") },
+            self.paso(LlamadaContinua.notaAudio(ultimo: u.flatMap { SesionAudioReglas.textoUltimo($0.quien, mezcla: $0.mezcla) },
                                                 hace: u.map { Date().timeIntervalSince($0.cuando) },
                                                 otraSuena: SesionAudio.otraAppSuena,
                                                 callarOtras: AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint))

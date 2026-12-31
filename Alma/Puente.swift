@@ -331,6 +331,7 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         case "vozId":   // Ajustes → Voz y modos → «Voice ID» (VozID.swift, Hub #2011): grabar o borrar la huella de voz
             NotificationCenter.default.post(name: .abrirVozID, object: nil)
         case "miVoz":   // Ajustes → Voz y modos → «Mi voz» (MiVoz.swift): la primera grabación guiada; la voz no sale del aparato
+            guard m.frameInfo.isMainFrame else { return }   // solo la página, no un marco dentro de ella
             NotificationCenter.default.post(name: .abrirMiVoz, object: nil)
         case "vocesLocales":   // Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift): Kokoro o el iPhone para Claudio y Maricarmen
             NotificationCenter.default.post(name: .abrirVocesLocales, object: nil)
