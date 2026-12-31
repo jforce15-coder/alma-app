@@ -261,6 +261,8 @@ final class MiVozGraba: ObservableObject {
         ultimoAudio = desde
         reloj = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] t in
             guard let self, self.corrida == n, self.grabando != nil else { t.invalidate(); return }
+            // Otra escucha abrió el micrófono (una llamada, el anillo, el Modo calle): la toma se corta.
+            if GrabaHuella.microfonoOcupado { self.cortar(); return }
             let va = Date().timeIntervalSince(desde)
             // El micrófono dejó de mandar audio (iOS se lo dio a una llamada o a otra app): la toma se corta.
             if Date().timeIntervalSince(self.ultimoAudio) > 3 { self.cortar(); return }
