@@ -115,11 +115,15 @@ enum LlamadaContinua {
     /// `interrumpida`: la conexión se cayó mientras iOS tenía el audio interrumpido y el audio ya volvió (guardia 20-nov-2026):
     /// Juan no colgó ni se calló; otra app tomó el audio un momento. Se reabre también en conferencia y en el Modo calle.
     /// `cambio`: se cayó justo después de que el teléfono cambió de red o de salida de audio (`corteDeCambio`): Juan no colgó.
-    static func trasCorte(claudio: Bool, calle: Bool, conferencia: Bool, conectada: TimeInterval?, reabiertas: Int, sinCreditos: Bool, buscando: Bool = false, esperando: Bool = false, interrumpida: Bool = false, cambio: Bool = false) -> TrasCorte {
+    /// `encargo`: hay un encargo en espera que sostiene la llamada (Decisión 054 del Hub): Juan espera su resultado. Guardia
+    /// 30-dic-2026 (Hub #2402, conv_4801mb36bfgkfs48pmjes4wvfmkq): la secretaria devolvió «en proceso», el socket se cayó
+    /// (NSPOSIXErrorDomain 57, app en segundo plano) y la conferencia colgó sola con Juan esperando; el resultado llegó al chat
+    /// 94 s después. Ahora se reabre la misma conversación y el resultado entra a la llamada como siempre.
+    static func trasCorte(claudio: Bool, calle: Bool, conferencia: Bool, conectada: TimeInterval?, reabiertas: Int, sinCreditos: Bool, buscando: Bool = false, esperando: Bool = false, interrumpida: Bool = false, cambio: Bool = false, encargo: Bool = false) -> TrasCorte {
         if sinCreditos { return .fallar }                                    // sin créditos no hay con quién volver
         if claudio { return reabiertas < maxReabrir ? .volverConAlma : .fallar }
         guard let c = conectada else { return .fallar }                      // Alma nunca contestó: se dice por qué
-        if (calle || conferencia) && !buscando && !esperando && !interrumpida && !cambio { return .colgar }
+        if (calle || conferencia) && !buscando && !esperando && !interrumpida && !cambio && !encargo { return .colgar }
         return c >= minimoConectada && reabiertas < maxReabrir ? .reabrir : .fallar
     }
 

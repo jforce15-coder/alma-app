@@ -46,12 +46,14 @@ import WebKit
 ///                                               desde el 11-dic-2026 el Hub abre Wearables con id "estabilizador" si la app dice estabWear
 ///   { accion: "dispositivos", id? }          → abre Wearables: el anillo, los lentes y los audífonos (Wearables.swift); con id, ese
 ///   { accion: "tarjetas" }                   → abre Tarjetas de clubes (TarjetasClub.swift)
+///   { accion: "tarjetaAlma", que: "abrir" | "estado" } → «Tu tarjeta» (TarjetaTelefonoVista.swift) → AlmaTuTarjeta.evento(estado, sin el número)
 ///   { accion: "alice" }                      → abre el Modo Alice: traducción en vivo al oído (ModoAliceVista.swift, Hub #988)
 ///   { accion: "alice", que, destino? }       → el Modo Alice en línea, dentro del inicio (AliceEnLinea.swift; la app avisa
 ///                                              aliceEnLinea): encender · apagar · pausa · destino · estado · lista · ajustes
 ///                                              → AlmaAlice.evento({ tipo: estado | linea | oyendo | nivel, … })
 ///   { accion: "spotify" }                    → abre Spotify en la app: qué suena, pausa/sigue y cómo conectarlo (SpotifyVista.swift)
 ///   { accion: "vozId" }                      → abre Voice ID: la huella de voz que frena enviar, pagar o abrir puertas si no es tu voz (VozID.swift)
+///   { accion: "miVoz" }                      → abre Mi voz: la primera grabación guiada y el Archivo de voz, solo en este aparato (MiVoz.swift)
 ///   { accion: "vocesLocales" }               → abre Voces locales: Kokoro o la voz del iPhone para Claudio y Maricarmen (VocesLocalesVista.swift)
 ///   { accion: "ordenar" }                    → abre Ordenar el teléfono: fotos y archivos por tipo y año, todo en el teléfono (OrdenarVista.swift)
 ///   { accion: "ordenar", que, … }            → la Carpeta de archivos (B · Ordenar todo): estado · todo · ritmo · fuentes… (OrdenarRitmo.swift)
@@ -117,6 +119,10 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
         NotificationCenter.default.addObserver(forName: Temporizadores.cambio, object: nil, queue: .main) { [weak self] n in
             guard let e = n.object as? [String: Any] else { return }
             self?.responder(TemporizadorReglas.funcionPagina, [e], seguro: true)
+        }
+        // Se guardó, se cambió o se quitó «Tu tarjeta», o cambiaron sus montos (TarjetaTelefono.swift, TarjetaMontos.swift): la fila de Ajustes, al día.
+        NotificationCenter.default.addObserver(forName: TarjetaTelefono.cambio, object: nil, queue: .main) { [weak self] _ in
+            self?.responder("AlmaTuTarjeta.evento", [TarjetaTelefonoReglas.paraPagina(TarjetaTelefono.shared.resumen, montos: TarjetaMontos.shared.delHub, ajena: TarjetaTelefono.shared.ajena)], seguro: true)
         }
         // El giro que Alma acaba de decir, para el Cuadrito de Alma expandida en el inicio (AlmaExpandida.swift; Hub Decisión 227).
         NotificationCenter.default.addObserver(forName: AlmaExpandida.paraPagina, object: nil, queue: .main) { [weak self] n in
@@ -235,6 +241,11 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             NotificationCenter.default.post(name: .abrirWearables, object: d["id"] as? String)
         case "tarjetas":   // Ajustes → «Tarjetas de clubes» (TarjetasClub.swift): pantalla nativa, guardadas solo en este iPhone
             NotificationCenter.default.post(name: .abrirTarjetasClub, object: nil)
+        case "tarjetaAlma":   // Ajustes → Tarjeta de Alma → «Tu tarjeta» (TarjetaTelefonoVista.swift, Hub Decisión 071): { que: "abrir" | "estado" }
+            // → AlmaTuTarjeta.evento({ hay, ultimos4, vencida, ajena?, dia?, mes? }); solo la página principal, nunca un iframe
+            guard m.frameInfo.isMainFrame else { return }
+            if (d["que"] as? String) == "abrir", !TarjetaTelefono.shared.ajena { NotificationCenter.default.post(name: .abrirTarjetaTelefono, object: nil) }
+            responder("AlmaTuTarjeta.evento", [TarjetaTelefonoReglas.paraPagina(TarjetaTelefono.shared.resumen, montos: TarjetaMontos.shared.delHub, ajena: TarjetaTelefono.shared.ajena)], seguro: true)
         case "alice":   // Ajustes → Voz y modos → «Modo Alice» (ModoAlice.swift, Hub #988): la traducción en vivo al oído, pantalla nativa
             let p = AliceReglas.pedidoWeb(d)
             if p == .pantalla { NotificationCenter.default.post(name: .abrirAlice, object: nil); return }
@@ -321,6 +332,9 @@ final class Puente: NSObject, WKScriptMessageHandler, ASWebAuthenticationPresent
             }
         case "vozId":   // Ajustes → Voz y modos → «Voice ID» (VozID.swift, Hub #2011): grabar o borrar la huella de voz
             NotificationCenter.default.post(name: .abrirVozID, object: nil)
+        case "miVoz":   // Ajustes → Voz y modos → «Mi voz» (MiVoz.swift): la primera grabación guiada; la voz no sale del aparato
+            guard m.frameInfo.isMainFrame else { return }   // solo la página, no un marco dentro de ella
+            NotificationCenter.default.post(name: .abrirMiVoz, object: nil)
         case "vocesLocales":   // Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift): Kokoro o el iPhone para Claudio y Maricarmen
             NotificationCenter.default.post(name: .abrirVocesLocales, object: nil)
         case "anilloBle":   // Ajustes → Alma con el anillo → «Diagnóstico del anillo (Bluetooth)» (DiagnosticoAnillo.swift): pantalla nativa

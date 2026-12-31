@@ -150,7 +150,7 @@ struct BordeAlma: View {
     private static let paradas: [Gradient.Stop] = [.init(color: .black, location: 0), .init(color: .black.opacity(0.42), location: 0.3), .init(color: .black.opacity(0.12), location: 0.65), .init(color: .clear, location: 1)]
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: quieto)) { ctx in
-            let r = quieto ? 0.5 : 0.5 + 0.5 * sin(ctx.date.timeIntervalSinceReferenceDate * 2 * .pi / 4.6)
+            let r = RocaPulso.borde(ctx.date.timeIntervalSinceReferenceDate, quieto: quieto)   // el pulso de la roca, en fase con su halo
             LinearGradient(stops: RocaAlma.paradas(claudio ? RocaTokens.haloClaudio : RocaTokens.haloAlma), startPoint: .top, endPoint: .bottom)
                 .mask {
                     ZStack {
@@ -158,7 +158,7 @@ struct BordeAlma: View {
                         VStack(spacing: 0) { lado(.top).frame(height: ancho); Spacer(minLength: 0); lado(.bottom).frame(height: ancho) }
                     }
                 }
-                .opacity(min(1, luz * (0.84 + 0.32 * r)))
+                .opacity(min(1, luz * r))
         }
         .opacity(min(1, 0.8 + voz * 0.4 * Double(nivel)))
         .animation(.easeOut(duration: 0.45), value: nivel)

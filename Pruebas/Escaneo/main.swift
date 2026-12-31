@@ -6,7 +6,7 @@ func vale(_ c: Bool, _ q: String) { print((c ? "✓ " : "✗ ") + q); if !c { fa
 vale(EscaneoReglas.aviso([]) == nil, "sin avisos, no se dice nada")
 vale(EscaneoReglas.aviso([.pocaLuz, .muyRapido, .muyLejos]) == .muyRapido, "uno a la vez: primero el que detiene la captura")
 vale(EscaneoReglas.aviso([.sinCaja, .muyOscuro]) == .muyOscuro, "sin luz manda sobre la caja")
-vale(EscaneoReglas.freno(conLidar: false, camaraNegada: true, libre: 0)?.contains("LiDAR") == true, "sin LiDAR se dice primero y se ofrecen las fotos")
+vale(EscaneoReglas.freno(conLidar: false, camaraNegada: true, libre: 0)?.contains("USDZ") == true, "sin LiDAR se dice primero y se ofrece traer un archivo")
 vale(EscaneoReglas.freno(conLidar: true, camaraNegada: true, libre: nil)?.contains("Ajustes") == true, "sin permiso manda a Ajustes")
 vale(EscaneoReglas.freno(conLidar: true, camaraNegada: false, libre: 1_000)?.contains("espacio") == true, "sin espacio no empieza")
 vale(EscaneoReglas.freno(conLidar: true, camaraNegada: false, libre: nil) == nil, "si no se sabe el espacio, no se frena")
@@ -24,14 +24,11 @@ let carpetas = EscaneoParte.allCases.flatMap { p in [true, false].map { EscaneoR
 vale(Set(carpetas).count == carpetas.count, "cara y cuerpo, viejo y nuevo, nunca comparten carpeta")
 vale(EscaneoParte.allCases.allSatisfy { $0.antes.count == 4 && $0.vueltas > 1 }, "cada parte dice cómo prepararse")
 vale(EscaneoReglas.repasos.count >= 2 && EscaneoReglas.repasos.allSatisfy { $0 >= 2 && $0 <= 30 } && EscaneoReglas.repasos == EscaneoReglas.repasos.sorted(), "la limpieza se repasa más de una vez, unos segundos después de salir")
-vale(EscaneoEntrada.inicio.parte == nil && EscaneoEntrada.repetir(.cara).parte == .cara, "repetir entra con la parte ya elegida; el inicio deja elegir")
-vale(Set([EscaneoEntrada.inicio.id, EscaneoEntrada.repetir(.cara).id, EscaneoEntrada.repetir(.cuerpo).id]).count == 3, "cada entrada es distinta")
 let R = EscaneoReglas.self
 vale(R.carpetasQueBorra(.cuerpo, soloEnCurso: false, soloGuardado: false) == [R.carpeta(.cuerpo, enCurso: false), R.carpeta(.cuerpo, enCurso: true)], "borrar desde la pantalla del escaneo se lleva lo guardado y lo que quedó a medias")
 vale(R.carpetasQueBorra(.cara, soloEnCurso: true, soloGuardado: false) == [R.carpeta(.cara, enCurso: true)], "al salir o fallar solo se borra lo que quedó a medias: el modelo guardado se queda")
 vale(EscaneoParte.allCases.allSatisfy { R.carpetasQueBorra($0, soloEnCurso: false, soloGuardado: true) == [R.carpeta($0, enCurso: false)] }, "borrar desde el cubo de Health borra el modelo guardado y no toca un escaneo a medias")
 vale(R.carpetasQueBorra(.cuerpo, soloEnCurso: true, soloGuardado: true) == [R.carpeta(.cuerpo, enCurso: true)], "si piden las dos cosas, gana lo más chico: nunca se borra el modelo de más")
-vale(R.preguntaBorrar(.cuerpo).contains("cuerpo") && R.preguntaBorrar(.cara).contains("cara") && !R.preguntaBorrar(.cara).contains("cuerpo"), "la pregunta de borrar dice qué parte se borra")
 vale(!R.tapada(ventanaAlFrente: true, appAlFrente: true, ventanas: 1, grabando: false), "con la ventana al frente y sin grabar, el cuerpo se ve")
 vale(R.tapada(ventanaAlFrente: true, appAlFrente: true, ventanas: 1, grabando: true) && R.tapada(ventanaAlFrente: true, appAlFrente: true, ventanas: 3, grabando: true), "si la pantalla se graba o se duplica, se tapa siempre")
 vale(R.tapada(ventanaAlFrente: false, appAlFrente: true, ventanas: 2, grabando: false), "en el iPad, la ventana que quedó atrás sigue tapada aunque Alma esté al frente en otra")
@@ -42,8 +39,6 @@ vale(!R.tapada(ventanaAlFrente: false, appAlFrente: true, ventanas: 1, grabando:
 // Tu avatar en Health
 func cerca(_ a: Double, _ b: Double, _ e: Double = 1e-9) -> Bool { abs(a - b) <= e }
 let A = AvatarReglas.self
-vale(A.parte(hayCuerpo: false, hayCara: false) == nil, "sin escaneo, la portada invita como antes")
-vale(A.parte(hayCuerpo: true, hayCara: true) == .cuerpo && A.parte(hayCuerpo: false, hayCara: true) == .cara, "el cuerpo manda; si solo hay cara, la cara")
 vale(A.aLaVista(arriba: 300, abajo: 740, pantalla: 800) && A.aLaVista(arriba: -400, abajo: 40, pantalla: 800) && !A.aLaVista(arriba: -900, abajo: -460, pantalla: 800) && !A.aLaVista(arriba: 800, abajo: 1240, pantalla: 800), "el cubo está a la vista si algo de él cae en la pantalla")
 vale(A.corre(tapada: false, aLaVista: true) && !A.corre(tapada: true, aLaVista: true) && !A.corre(tapada: false, aLaVista: false), "solo se dibuja y respira cuando de verdad se ve")
 for p in EscaneoParte.allCases {

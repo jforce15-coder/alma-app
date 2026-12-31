@@ -6,6 +6,7 @@ import UIKit
 /// inicio, el Modo Alice, la Guía de camino, las voces de prueba y el Modo compañero.
 ///   · poner: la categoría y sus opciones, con la guardia de la música (la llamada no pausa la música sin querer) y una línea
 ///     en el registro de la voz cuando algo puede pausar la música (así el próximo corte dice quién fue).
+///     Mi voz no anota (SesionAudioReglas.anota): toma el audio sin dejar ninguna línea.
 ///   · activar / soltar: soltar siempre avisa a las otras apps (notifyOthersOnDeactivation), que es lo que deja seguir a Spotify.
 ///   · La música suena en este teléfono: lo dice iOS (otra app con su audio). Spotify en la app (SpotifyAlma) dice además si
 ///     Spotify suena o está en pausa, aunque sea en otro dispositivo: lo usan «La música vuelve» y el registro.
@@ -18,8 +19,15 @@ enum SesionAudio {
     /// Lo último que pasó con el audio, en palabras (va en la línea de Spotify cuando se pausa).
     static var ultimoTexto: String? {
         guard let u = ultimo, Date().timeIntervalSince(u.cuando) < 15 else { return nil }
-        return u.quien.texto + (u.mezcla ? " (se mezcla)" : " (no se mezcla)")
+        return SesionAudioReglas.textoUltimo(u.quien, mezcla: u.mezcla)
     }
+
+    /// Quien no anota (Mi voz): SesionAudioReglas.Callado.
+    private static var callado = SesionAudioReglas.Callado()
+    /// Quien no anota tiene el audio: mientras, nada del audio ni de la música va al registro de la voz.
+    static var sinRegistro: Bool { callado.ahora }
+    /// `quien` terminó con el audio sin soltarlo (lo suelta después VozNativa.soltarAudio, si ya nadie lo usa).
+    static func termino(_ quien: Quien) { callado.termino(quien) }
 
     /// Otra app suena con su propio audio (iOS). Tomar el audio que no se mezcla la pausaría.
     static var otraAppSuena: Bool {
@@ -43,11 +51,14 @@ enum SesionAudio {
         if SpotifyReglas.pausarAntes(g, suena: SpotifyAlma.shared.sonando, conectado: SpotifyAlma.shared.conectado) {
             SpotifyAlma.shared.pausarPorAlma(quien.texto)
         }
-        let antes: Bool? = s.category == .playAndRecord || s.category == .playback ? SesionAudioReglas.mezcla(AudioCalle.desde(ios: s.categoryOptions)) : nil
+        // Si el anterior no anotaba (Mi voz), este no tiene «antes» que contar.
+        let sinAntes = callado.puso(quien)
+        let teniaAudio = s.category == .playAndRecord || s.category == .playback
+        let antes: Bool? = teniaAudio && !sinAntes ? SesionAudioReglas.mezcla(AudioCalle.desde(ios: s.categoryOptions)) : nil
         let pone = SesionAudioReglas.aplicar(g, pide)
         try s.setCategory(categoria, mode: modo, options: o)
         let mezcla = SesionAudioReglas.mezcla(pone)
-        ultimo = (quien, mezcla, Date())
+        if SesionAudioReglas.anota(quien) { ultimo = (quien, mezcla, Date()) } else { ultimo = nil }
         if let t = SesionAudioReglas.texto(quien, antes: antes, pone: pone, guardia: g, musica: musica) { anotar(t) }
         return o
     }
@@ -74,7 +85,8 @@ enum SesionAudio {
     static func soltar(_ quien: Quien) {
         let e = VozNativa.shared.estado
         guard SesionAudioReglas.puedeSoltar(quien, llamadaAlma: e == .hablando || e == .conectando) else {
-            anotar(quien.texto + " quiso soltar el audio a media llamada: no lo suelto"); return
+            if let t = SesionAudioReglas.textoNoSuelta(quien) { anotar(t) }
+            return
         }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         activa = false

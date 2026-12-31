@@ -62,11 +62,21 @@ vale(R.lados(BodySkillsFlex(izq: 10, der: 14)) == "4° de diferencia: llega más
 vale(R.lados(BodySkillsFlex(izq: 10, der: 10)) == "Los dos lados, iguales" && R.lados(BodySkillsFlex(izq: 10)) == nil, "iguales se dice; con un solo lado no hay diferencia")
 
 // Lo de Apple Salud
-vale(!R.medidas(usaPeso: false).contains(.peso) && R.medidas(usaPeso: false).count == R.medidas(usaPeso: true).count - 1, "si la persona no usa su peso, ni se pide")
+vale(!R.medidas(usaPeso: false).contains(.peso) && R.medidas(usaPeso: true) == BodySkillsReglas.Medida.allCases, "si la persona no usa su peso, ni se pide")
 func c(_ m: BodySkillsReglas.Medida, _ v: Double, _ i: Bool) -> String? { R.cifra(m, v, libras: i, pulgadas: i).map { $0.valor + "|" + $0.unidad } }
 vale(c(.peso, 100, false) == "100|kg" && c(.peso, 100, true) == "220.5|lb" && c(.magra, 40.25, false).map { $0.hasSuffix("|kg") } == true, "kilos o libras, como la usa la persona")
 vale(c(.altura, 200, false) == "200|cm" && c(.altura, 182.88, true) == "6′ 0″|" && c(.altura, 182, true) == "6′ 0″|" && c(.cintura, 101.6, true) == "40|in", "la altura en pies no pone 12 pulgadas")
 vale(c(.grasa, 33.33, false) == "33.3|%" && c(.grasa, 133, false) == nil && c(.vo2, 33, true) == "33|ml/kg·min", "grasa en por ciento y VO2 máx")
+// Con el peso oculto no sale nada de lo que se pueda sacar: masa magra ÷ (1 − grasa) es el peso.
+let magraKg = 60.0, grasaPct = 25.0
+vale(c(.peso, magraKg / (1 - grasaPct / 100), false) == "80|kg" && R.dicePeso(.magra) && R.dicePeso(.peso), "con la masa magra y la grasa sale el peso: la masa magra va con el peso")
+vale(R.medidas(usaPeso: false) == [.grasa, .altura, .cintura, .vo2], "sin usar el peso, la masa magra tampoco se pide ni se lee")
+vale(BodySkillsReglas.Medida.allCases.allSatisfy { m in [false, true].allSatisfy { i in R.dicePeso(m) || !["kg", "lb"].contains(R.cifra(m, 50, libras: i, pulgadas: i)?.unidad ?? "") } }, "ninguna cifra en kilos o libras queda fuera de lo que va con el peso")
+vale(R.oculta(.peso, pesoVisible: false) && R.oculta(.magra, pesoVisible: false) && !R.oculta(.peso, pesoVisible: true) && !R.oculta(.magra, pesoVisible: true), "el peso y la masa magra se ocultan y se muestran juntos")
+vale([.grasa, .altura, .cintura, .vo2].allSatisfy { !R.oculta($0, pesoVisible: false) && !R.dicePeso($0) }, "lo demás no se oculta: solo no dice el peso")
+let todas = Dictionary(uniqueKeysWithValues: BodySkillsReglas.Medida.allCases.map { ($0, [BodySkillsReglas.Lectura(valor: 50, fecha: Date(timeIntervalSince1970: 0))]) })
+vale(Set(R.sinPeso(todas).keys) == Set(R.medidas(usaPeso: false)) && R.sinPeso(todas)[.grasa] == todas[.grasa], "al apagar el peso se sueltan ya el peso y la masa magra, y lo demás se queda")
+vale(R.notaPeso(usa: true).contains("masa magra") && R.notaPeso(usa: false).contains("masa magra") && R.notaOculta(.peso) == "Oculto" && R.notaOculta(.magra) == "Va con tu peso", "el interruptor y la casilla tapada dicen que la masa magra va con el peso")
 vale([0, -1, .nan, .infinity, 5000].allSatisfy { v in BodySkillsReglas.Medida.allCases.allSatisfy { c($0, v, false) == nil } }, "un cero o un dato roto no sale")
 func d(_ dia: String, _ v: Double) -> BodySkillsReglas.Lectura { .init(valor: v, fecha: R.fecha(dia, gt)!) }
 let pesos = [d("2031-11-19", 100), d("2031-11-18", 101), d("2031-10-01", 103), d("2031-01-01", 110)]

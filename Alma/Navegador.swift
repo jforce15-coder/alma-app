@@ -653,7 +653,7 @@ final class Navegador: NSObject, ObservableObject {
         if(t==='TEXTAREA') return !e.readOnly && !e.disabled; if(t!=='INPUT') return false;
         var ty=(e.type||'text').toLowerCase(); return ['text','search','email','url','tel','password','number'].indexOf(ty)>=0 && !e.readOnly && !e.disabled; }
       function val(e){ return e.isContentEditable ? e.innerText : e.value; }
-      var PRIV=/(one.?time|otp|2fa|mfa|verification.?code|c[oó]digo de (verificaci|segur|acceso)|security.?code|cvv|cvc|csc|card.?num|cc-?num|tarjeta|password|contrase|passcode|\\bpin\\b)/i;
+      var PRIV=/(one.?time|otp|2fa|mfa|verification.?code|c[oó]digo de (verificaci|segur|acceso)|security.?code|cvv|cvc|csc|card.?num|cc.?num|cc.?exp|tarjeta|password|contrase|passcode|\\bpin\\b)/i;
       function privado(e){ if((e.type||'')==='password') return true; var ac=(e.getAttribute('autocomplete')||'').toLowerCase();
         if(/current-password|new-password|one-time-code|cc-/.test(ac)) return true;
         return PRIV.test([e.name,e.id,e.placeholder,e.getAttribute('aria-label')].join(' ')); }
@@ -1193,7 +1193,9 @@ extension Navegador {
     /// texto, campos, botones de copiar, marcos del mismo sitio). Solo dice sí o no, nunca un valor. __almaPrivada() lo dice al momento
     /// (lo usan las manos antes de leer o actuar) y __almaPrivadaVigilar() avisa a la app cada vez que cambia.
     /// Probado en un navegador de verdad: Pruebas/Navegador/pagina.mjs.
-    static let jsPrivada = LlavesReglas.js + jsDetector
+    /// Qué campo es de tarjeta lo dice además TarjetaCampos, la lista con la que la Tarjeta de Alma se llena (`campo`): todo lo que
+    /// se puede llenar se detecta.
+    static let jsPrivada = LlavesReglas.js + jsDetector + "\n" + TarjetaCampos.js
     static let jsDetector = #"""
 (function(){
   if (window.__almaPrivada) return;
@@ -1221,6 +1223,12 @@ extension Navegador {
     if (TARJETA.test(p)) return 'tarjeta';
     if (CODIGO.test(p)) return 'codigo';
     return '';
+  }
+  /* tipo, más los nombres con los que la Tarjeta de Alma llena (TarjetaCampos): «security code» junto a un número de tarjeta es de ella. */
+  function campo(e) {
+    var t = tipo(e);
+    if (t === 'clave' || t === 'tarjeta' || /one-time-code/.test((e.getAttribute('autocomplete') || '').toLowerCase()) || /^(hidden|checkbox|radio|submit|button)$/i.test(e.type || '')) return t;
+    return typeof window.__almaCampoTarjeta === 'function' && window.__almaCampoTarjeta(e) ? 'tarjeta' : t;
   }
   /* El sello de reCAPTCHA invisible no es una prueba. */
   function marco(f) {
@@ -1272,7 +1280,7 @@ extension Navegador {
   window.__almaPrivadaEn = function (raiz) {
     function todos(s) { var l = Array.prototype.slice.call(raiz.querySelectorAll(s)); if (raiz.matches(s)) l.push(raiz); return l; }
     var campos = todos('input,textarea');
-    if (campos.some(function (e) { return tipo(e) || llaveEn(e, e.value); }) || todos(COPIAR).some(llaveEnBoton)) return true;
+    if (campos.some(function (e) { return campo(e) || llaveEn(e, e.value); }) || todos(COPIAR).some(llaveEnBoton)) return true;
     if (campos.some(cajita) && Array.prototype.filter.call(document.querySelectorAll('input'), cajita).length >= 4) return true;
     if (todos('iframe').some(marco) || todos(CAJAS).some(caja)) return true;
     var t = '', junto = '', n, w = document.createTreeWalker(raiz, 5, { acceptNode: function (x) { return x.nodeType === 1 && /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(x.tagName) ? 2 : 1; } });
@@ -1284,7 +1292,7 @@ extension Navegador {
     var act = document.activeElement, cajitas = 0;
     var campos = document.querySelectorAll('input,textarea');
     for (var i = 0; i < campos.length; i++) {
-      var e = campos[i], t = tipo(e), foco = e === act;
+      var e = campos[i], t = campo(e), foco = e === act;
       if (!t && e.tagName === 'INPUT' && e.maxLength === 1 && vis(e)) cajitas++;   // el código en cajitas de una cifra
       if (!t || !(foco || vis(e))) continue;
       o[t] = true; if (foco) o.enfocado = true;

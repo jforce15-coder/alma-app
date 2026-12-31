@@ -3,6 +3,9 @@
 // (play.xbox.com vuelve al sitio de siempre, sin pelear sin fin) y qué se queda en la pantalla. Las corre el robot en cada PR
 // (testflight.yml, «Probar Entretenimiento»). El script de aquí es uno de mentira con la forma de Better xCloud.
 import Foundation
+#if canImport(JavaScriptCore)
+import JavaScriptCore
+#endif
 
 var fallos = 0
 func revisa(_ ok: Bool, _ que: String, linea: Int = #line) {
@@ -49,6 +52,31 @@ revisa(!X.coincide(URL(string: "https://login.live.com/oauth20_authorize.srf")!,
 revisa(!X.coincide(URL(string: "https://evil.example/https://www.xbox.com/es-ES/play")!, matches: m), "no corre en otra página que la nombra")
 let env = X.envolver("console.log(1)", matches: m)
 revisa(env.hasPrefix("(function(){") && env.hasSuffix("\n})();") && env.contains("console.log(1)") && env.contains("location.href"), "el script va envuelto y mira la dirección primero")
+
+// Un nombre por control: tres controles iguales, en el mismo motor de JavaScript del iPad (solo en la Mac)
+#if canImport(JavaScriptCore)
+func pagina(_ href: String, antes: String = "", veces: Int = 1) -> JSContext {
+    let js = JSContext()!
+    js.evaluateScript("""
+    var window=globalThis,location={href:"\(href)"};
+    class Gamepad{constructor(i){this.i=i} get index(){return this.i} get id(){return "Xbox Wireless Controller Extended Gamepad"}}
+    var g=[0,1,2].map(function(i){return new Gamepad(i)}),virtual={id:"Better xCloud Virtual Controller",index:0};\(antes)
+    """)
+    for _ in 0..<veces { js.evaluateScript(X.envolver(X.nombrarControles, matches: m)) }
+    return js
+}
+func nombres(_ js: JSContext) -> [String] { js.evaluateScript("g.map(function(x){return x.id})")?.toArray() as? [String] ?? [] }
+let unoPorControl = [1, 2, 3].map { "Control \($0) · Xbox Wireless Controller Extended Gamepad" }
+let iguales = Array(repeating: "Xbox Wireless Controller Extended Gamepad", count: 3)
+let casa = "https://www.xbox.com/es-ES/play"
+revisa(nombres(pagina(casa)) == unoPorControl, "tres controles iguales, tres nombres")
+revisa(nombres(pagina(casa, veces: 2)) == unoPorControl, "dos veces no lo nombra doble")
+revisa(pagina(casa).evaluateScript("virtual.id")?.toString() == "Better xCloud Virtual Controller", "el control virtual de Better xCloud conserva su nombre")
+revisa(nombres(pagina("https://login.live.com/oauth20_authorize.srf")) == iguales, "fuera de sus @match no cambia nada")
+revisa(nombres(pagina(casa, antes: "Object.freeze(Gamepad.prototype);")) == iguales, "si la página no deja, quedan como antes")
+let sinControles = pagina(casa, antes: "Gamepad=undefined;")
+revisa(sinControles.exception == nil && nombres(sinControles) == iguales, "sin Gamepad no rompe la página")
+#endif
 
 // La nueva URL
 revisa(X.inicio.absoluteString == "https://www.xbox.com/es-ES/play", "entra por el sitio de siempre")

@@ -9,8 +9,8 @@ enum EscaneoParte: String, CaseIterable, Identifiable {
     /// Lo que hay que preparar antes, en orden. La cámara da la vuelta: lo escaneado tiene que estarse quieto.
     var antes: [String] {
         self == .cara
-            ? ["Quítate las gafas y despeja la frente.", "Siéntate con luz pareja, sin sol directo.", "Mira a un punto fijo, con cara tranquila.", "Pídele a alguien que camine despacio a tu alrededor con el teléfono."]
-            : ["Ponte ropa pegada al cuerpo o ropa interior, sin brillos.", "Párate con los pies y los brazos un poco abiertos.", "Deja espacio para caminar a tu alrededor, con luz pareja.", "Pídele a alguien que dé la vuelta despacio: a la altura del pecho, luego más arriba y más abajo."]
+            ? ["Quítate las gafas, despeja la frente y cierra los ojos.", "Siéntate con luz pareja, sin sol directo.", "Deja la cara tranquila.", "Pídele a alguien que camine despacio a tu alrededor con el teléfono."]
+            : ["Quítate las gafas y ponte ropa pegada al cuerpo, sin brillos.", "Párate con los pies y los brazos un poco abiertos y cierra los ojos.", "Deja espacio para caminar a tu alrededor, con luz pareja.", "Pídele a alguien que dé la vuelta despacio: a la altura del pecho, luego más arriba y más abajo."]
     }
     var vueltas: Int { self == .cara ? 2 : 3 }
 }
@@ -42,7 +42,7 @@ enum EscaneoReglas {
 
     /// Por qué no se puede empezar, dicho para la persona. nil = adelante.
     static func freno(conLidar: Bool, camaraNegada: Bool, libre: Int64?) -> String? {
-        if !conLidar { return "Para escanear hace falta un iPhone o iPad con LiDAR. Con tus fotos también funciona." }
+        if !conLidar { return "Para escanear hace falta un iPhone o iPad con LiDAR. También puedes traer un archivo USDZ u OBJ." }
         if camaraNegada { return "Alma no tiene permiso para usar la cámara. Actívalo en Ajustes y vuelve." }
         if let libre, libre < espacioMinimo { return "Falta espacio en tu teléfono. Libera unos 3 GB y vuelve." }
         return nil
@@ -77,9 +77,6 @@ enum EscaneoReglas {
         if soloGuardado { return [carpeta(p, enCurso: false)] }
         return [carpeta(p, enCurso: false), carpeta(p, enCurso: true)]
     }
-    /// La pregunta antes de borrar dice qué se borra.
-    static func preguntaBorrar(_ p: EscaneoParte) -> String { p == .cara ? "¿Borrar el escaneo de tu cara?" : "¿Borrar el escaneo de tu cuerpo?" }
-
     /// La tapa de privacidad, una sola cuenta para la pantalla del escaneo y el avatar de Health: el cuerpo se tapa si esta
     /// ventana no está al frente, o si la pantalla se graba o se duplica. Con una sola ventana abierta, que la app esté al
     /// frente es lo mismo que la ventana lo esté; con varias, cada ventana responde por la suya.
@@ -89,34 +86,13 @@ enum EscaneoReglas {
     }
 }
 
-/// Por dónde se entra a la pantalla del escaneo: desde el principio, o directo a repetir una parte (desde el avatar de Health).
-enum EscaneoEntrada: Identifiable, Equatable {
-    case inicio, repetir(EscaneoParte)
-    var id: String {
-        switch self {
-        case .inicio: return "inicio"
-        case .repetir(let p): return "repetir-" + p.rawValue
-        }
-    }
-    /// La parte que ya viene elegida. nil = la persona elige.
-    var parte: EscaneoParte? {
-        if case .repetir(let p) = self { return p }
-        return nil
-    }
-}
-
 /// Tu avatar en Health (Juan, 28-dic-2026: «la persona debería poder verse a ellos mismos»): el modelo guardado, dentro de su
 /// cubo, sobre fondo claro y saliendo de la neblina. En Health solo se ve la silueta (Juan, 28-dic-2026: «todo el cuerpo como
 /// oscurecido, como que está todo el cuerpo en sombra y todo lo demás iluminado y con el fog»): sin piel ni textura, solo la
 /// forma. Aquí va la cuenta, sin pantalla: cuál se muestra, qué tan oscura, hasta dónde sube la neblina, cómo abre, cuánto gira,
 /// cuánto se acerca y cómo respira. El modelo se lleva a altura 1 (pies en 0, coronilla en 1): sirve para cualquier persona.
+/// Decisión 247 del Hub (docs/decisiones/247-silueta-de-health.md).
 enum AvatarReglas {
-    /// El cuerpo manda; si solo hay cara, la cara. Sin ninguno, el cubo de la portada invita a escanearse.
-    static func parte(hayCuerpo: Bool, hayCara: Bool) -> EscaneoParte? {
-        if hayCuerpo { return .cuerpo }
-        return hayCara ? .cara : nil
-    }
-
     /// Alto del cubo cuando nadie le da uno (pt): en la portada de Health llena la pantalla (Juan, 29-dic-2026: «la página
     /// principal de Health… va a ser el 3D»). Y cuánto del cubo cubre la neblina, contado desde abajo: de lejos tapa de la
     /// cintura para abajo; de cerca aclara el pecho y deja la cabeza y los hombros oscuros.

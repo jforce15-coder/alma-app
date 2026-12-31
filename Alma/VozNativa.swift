@@ -982,6 +982,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                                 "agente": agente.rawValue, "diagBle": true, "estabilizador": true, "estabWear": true, "dispositivos": true, "tarjetas": true, "vocesLocales": true, "vozId": true, "ordenar": true, "ordenarCarpeta": true, "camara": true, "contexto": true, "clubs": true, "control": MandoEnAlma.cabe, "entretenimiento": true, "alice": true, "aliceEnLinea": true, "spotify": true,
                                 "wearables": WearablesReglas.resumenWeb(WearablesModelo.shared.lista),
                                 "karaoke": local == nil, "soloTexto": modoTexto == .soloTexto, "soloTextoDisponible": true]   // Ajustes → Wearables: una tarjeta por wearable con su batería   // la app sabe abrir el Diagnóstico del anillo (Bluetooth) y las Tarjetas de clubes (TarjetasClub.swift)
+        r["miVoz"] = true   // la app sabe abrir Mi voz, la primera grabación guiada (MiVoz.swift)
         // la página que se abre a media llamada (o se recarga) pinta los chips con esto
         if estado == .hablando || estado == .conectando, let p = personalidad { r["personalidad"] = p }
         if estado == .hablando || estado == .conectando, let t = tarjeta, tarjetaVista != .nada { r["tarjeta"] = t.crudo; r["tarjetaVista"] = tarjetaVista.rawValue }
@@ -1072,7 +1073,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             let v = VozNativa.shared
             guard !v.anilloListo, v.estado == .apagada, !Conferencia.shared.activa, !EscuchaInicio.shared.escuchando, !ModoAlice.shared.activo, !GestosMano.shared.dictando,
-                  !ModoCalle.shared.ocupaMicrofono, !GrabaHuella.activa, MejoraCampo.shared.estado == .apagada, !v.campanas.values.contains(where: { $0.isPlaying }) else { return }
+                  !ModoCalle.shared.ocupaMicrofono, !GrabaHuella.activa, !MiVozGraba.activa, MejoraCampo.shared.estado == .apagada, !v.campanas.values.contains(where: { $0.isPlaying }) else { return }
             VigiaMusica.tomo("al soltar el audio")
             SesionAudio.soltar(.escucha)
             // Queda la sesión que se mezcla: un sonido suelto (la señal de la voz de las páginas) ya no pausa a las otras apps.
@@ -1277,7 +1278,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             self.paso("iOS interrumpió el audio de la llamada" + motivo + self.corteNota())
             // Guardia 18-dic-2026: quién tenía el audio, en un paso aparte (el de arriba se corta a 140 caracteres).
             let u = SesionAudio.ultimo
-            self.paso(LlamadaContinua.notaAudio(ultimo: u.map { $0.quien.texto + ($0.mezcla ? " (se mezcla)" : " (no se mezcla)") },
+            self.paso(LlamadaContinua.notaAudio(ultimo: u.flatMap { SesionAudioReglas.textoUltimo($0.quien, mezcla: $0.mezcla) },
                                                 hace: u.map { Date().timeIntervalSince($0.cuando) },
                                                 otraSuena: SesionAudio.otraAppSuena,
                                                 callarOtras: AVAudioSession.sharedInstance().secondaryAudioShouldBeSilencedHint))
@@ -3726,9 +3727,11 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
         let desdeAlma: TimeInterval? = almaHabla || ahoraCorte < finVozAlma ? 0 : finVozAlma == .distantPast ? nil : ahoraCorte.timeIntervalSince(finVozAlma)
         let turno = LlamadaContinua.turnoAlCorte(vozJuanSeg: vozTurnoSeg, desdeVozJuan: ultimaVozJuanMic.map { ahoraCorte.timeIntervalSince($0) }, desdeVozAlma: desdeAlma)
         let juanHablaba = turno == .juan && !buscando && !esperando && agente == .alma && conectada != nil && !trasInterrupcion
+        // Guardia 30-dic-2026 (Hub #2402): con un encargo en espera (Decisión 054) Juan espera su resultado: no se cuelga.
+        let encargo = agente == .alma && encargoEnEspera && EncargoEsperaReglas.sostieneLlamada(desde: encargoDesde, ahora: ahoraCorte)
         switch LlamadaContinua.trasCorte(claudio: agente == .claudio, calle: desdeCalle, conferencia: conferencia != nil, conectada: conectada,
                                          reabiertas: reabiertas, sinCreditos: sinCreditos, buscando: buscando, esperando: esperando,
-                                         interrumpida: trasInterrupcion, cambio: cambio) {
+                                         interrumpida: trasInterrupcion, cambio: cambio, encargo: encargo) {
         case .fallar: fallo(m, conexion: true)
         case .colgar: paso("Se cortó la conexión (" + m + ")"); colgarCalle(.corte)
         case .volverConAlma: reabrir(por: m, frase: LlamadaContinua.fraseSinClaudio(conectado: conectada != nil), porClaudio: true)
@@ -3738,6 +3741,7 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
             if esperando { textoInicial = LlamadaContinua.pedidoTrasCorteEsperando; paso("Se cortó con Juan esperando respuesta: la reabro y Alma lo atiende") }
             let porInterrupcion = trasInterrupcion && !buscando && !esperando
             if porInterrupcion { textoInicial = LlamadaContinua.pedidoTrasInterrupcion; paso("Se cortó mientras otra app tenía el audio: la reabro") }
+            if encargo && !buscando && !esperando && !porInterrupcion && !cambio { paso("Se cortó con un encargo en espera: la reabro para que su resultado entre a la llamada") }
             if juanHablaba { paso(String(format: "Se cortó mientras Juan hablaba (%.1f s de voz sin turno): se la paso a la conversación nueva", vozTurnoSeg)) }
             if cambio && !buscando && !esperando && !porInterrupcion {   // cuál fue (Hub #1526, parte 4): la red o la salida de audio
                 let causa = LlamadaContinua.causaCambio(desdeRuta: cambioRuta.map { ahoraCorte.timeIntervalSince($0.cuando) },
@@ -3823,7 +3827,9 @@ final class VozNativa: NSObject, ObservableObject, URLSessionWebSocketDelegate {
                     self.fallo(m, conexion: true); return
                 }
                 self.reabierta = (frase, charla, porClaudio, juanHablaba)
+                let encargo = self.encargoDesde   // guardia 30-dic-2026 (Hub #2402): el encargo en espera sigue en la conversación reabierta
                 self.reconectar(.alma, ficha: j)
+                if self.encargoDesde == nil { self.encargoDesde = encargo }
             }
         }.resume()
     }

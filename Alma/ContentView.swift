@@ -28,6 +28,7 @@ struct ContentView: View {
     /// Ajustes → Voz y modos → «Voces locales» (VocesLocalesVista.swift).
     @State private var vocesLocales = false
     @State private var vozID = false
+    @State private var miVoz = false
     /// Ajustes → Música → «Spotify en la app» (SpotifyVista.swift).
     @State private var spotify = false
     /// Modo Alice (ModoAliceVista.swift, Hub #988): la traducción en vivo al oído, a pantalla completa.
@@ -88,7 +89,7 @@ struct ContentView: View {
     /// Las pantallas de ContentView que tapan el inicio (Hub Decisión 142, IslaTapada): hojas y pantallas completas. Una nueva
     /// se agrega aquí; las de otro archivo se anotan en PantallasEncima (Progreso, el Xbox).
     private var pantallasPropias: [Bool] {
-        [almaAbierta, salud, diagAnillo, estabilizador, wearables, mapaCamino, tarjetasClub, vocesLocales, vozID, spotify, alice, listaAlice,
+        [almaAbierta, salud, diagAnillo, estabilizador, wearables, mapaCamino, tarjetasClub, vocesLocales, vozID, miVoz, spotify, alice, listaAlice,
          ajustesAlice, creator, sesiones, camara, clubs, sala, ordenar, llamada.wrappedValue, nav.verPestanas]
     }
 
@@ -202,6 +203,7 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: .abrirGuiaCamino)) { _ in abrirGuiaCamino() }
             .background { Color.clear.sheet(isPresented: $tarjetasClub) { TarjetasClubVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirTarjetasClub)) { _ in llamadaOculta = true; tarjetasClub = true }
+            .modifier(TarjetaTelefonoHoja { llamadaOculta = true })   // Ajustes → Tarjeta de Alma → «Tu tarjeta» (Hub Decisión 071)
             .background { Color.clear.sheet(isPresented: $vocesLocales) { VocesLocalesVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirVocesLocales)) { _ in vocesLocales = true }
             .background { Color.clear.fullScreenCover(isPresented: $creator) { CreatorVista() } }
@@ -221,6 +223,9 @@ struct ContentView: View {
         conDiagnostico
             .background { Color.clear.sheet(isPresented: $vozID) { VozIDVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
             .onReceive(NotificationCenter.default.publisher(for: .abrirVozID)) { _ in vozID = true }
+            // Mi voz (MiVoz.swift): la primera grabación guiada, junto a Voice ID.
+            .background { Color.clear.sheet(isPresented: $miVoz) { MiVozVista().presentationDragIndicator(.visible).presentationCornerRadius(28) } }
+            .onReceive(NotificationCenter.default.publisher(for: .abrirMiVoz)) { _ in miVoz = true }
         )
     }
 
@@ -402,7 +407,7 @@ struct ContentView: View {
         // El ejemplo del banner va siempre a la Pregunta, también si Los 4 trabajan: se tocó para ver ese ejemplo escrito.
         if toque, let e = n.userInfo?["ejemplo"] as? String { nav.nuevaPestana(); pregunta.abrir(ejemplo: e); return }
         // Le toca entrar en una página: el toque la abre grande, sin pasar por las pestañas (EntrarReglas).
-        if toque, let a = TeToca.shared.aviso, a.que.abreGrande, let rol = SesionesReglas.Rol(rawValue: a.rol) { TeToca.shared.abrir(rol); return }
+        if toque, let a = TeToca.shared.aviso, a.abreGrande, let rol = SesionesReglas.Rol(rawValue: a.rol) { TeToca.shared.abrir(rol); return }
         if toque && Los4ToqueReglas.destino(SesionesAgentes.shared.vista, teToca: TeToca.shared.aviso != nil) == .pregunta {
             nav.nuevaPestana(); pregunta.abrir()
         } else { sesiones = true }

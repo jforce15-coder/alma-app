@@ -263,7 +263,8 @@ final class SpotifyAlma: NSObject, ObservableObject {
     private func anotarCambio(suena: Bool) {
         let v = VozNativa.shared
         let ocupada = v.estado == .hablando || v.estado == .conectando || ModoCalle.shared.atendiendo
-        if let t = SpotifyReglas.textoCambio(sonaba: sonaba, suena: suena, almaOcupada: ocupada, ultimoAudio: SesionAudio.ultimoTexto) { v.anotar(t) }
+        if let t = SpotifyReglas.textoCambio(sonaba: sonaba, suena: suena, almaOcupada: ocupada, ultimoAudio: SesionAudio.ultimoTexto,
+                                             sinRegistro: SesionAudio.sinRegistro) { v.anotar(t) }
         sonaba = suena
     }
 }
