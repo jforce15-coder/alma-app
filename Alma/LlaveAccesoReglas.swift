@@ -64,18 +64,28 @@ enum LlaveAccesoReglas {
     struct Permiso { let sitio: String; let lista: Any? }
     /// Qué hace la app con un pedido: nada, preguntarle a la página principal por el permiso de ese marco, o avisar.
     enum Paso: Equatable { case nada, pregunta(String), avisa }
+    /// Un lugar donde buscar el campo y el sitio que tiene que seguir siendo.
+    struct Busca: Equatable { let enMarco: Bool; let dominio: String }
     struct Aviso: Equatable {
+        /// Cuál es, de los que han salido en la pestaña.
+        let numero: Int
+        let principal: Bool
         let url: String
         let sitio: String
         let dominio: String
         /// Lo que se lee; nil, Juan ya lo quitó.
         var texto: String?
+        /// Dónde busca «Ir a la contraseña», en orden: donde la pidieron y, si fue un marco, después en la página.
+        var donde: [Busca] {
+            (principal ? [] : [Busca(enMarco: true, dominio: dominio)]) + [Busca(enMarco: false, dominio: sitio)]
+        }
     }
     /// Todo lo que se sabe de una pestaña y TODA la decisión: LlaveAcceso solo le cuenta lo que pasó y hace lo que contesta.
     struct Pestana {
         private(set) var aviso: Aviso?
         private(set) var vistos: Vistos = [:]
         private(set) var toque: Date?
+        private var numero = 0
 
         mutating func toco(ahora: Date = Date()) { toque = ahora }
 
@@ -89,16 +99,19 @@ enum LlaveAccesoReglas {
                 guard let permiso else { return .pregunta(sitio) }
                 guard permiso.sitio == sitio, conPermiso(permiso.lista, sitio: sitio, dominio: m.dominio) else { return .nada }
             }
-            aviso = Aviso(url: url.absoluteString, sitio: sitio, dominio: m.dominio, texto: frase)
+            numero += 1
+            aviso = Aviso(numero: numero, principal: m.principal, url: url.absoluteString, sitio: sitio, dominio: m.dominio, texto: frase)
             vistos = anotar(sitio, ahora, en: vistos)
             return .avisa
         }
         /// El aviso, mientras la pestaña siga en la página que la pidió.
         func texto(en direccion: String) -> String? { aviso?.url == direccion ? aviso?.texto : nil }
         var quien: [String] { aviso.map { LlaveAccesoReglas.quien($0.dominio, dentroDe: $0.sitio) } ?? [] }
+        func sigue(_ a: Aviso) -> Bool { aviso?.numero == a.numero && aviso?.texto != nil }
         /// La ✕ (nil) o lo que quedó después del botón: desde aquí, solo se repite con un toque nuevo.
-        mutating func deja(_ texto: String?, ahora: Date = Date()) {
-            guard let a = aviso else { return }
+        /// `a`: el aviso que tocó. Si ya se fue o hay otro, no cambia nada.
+        mutating func deja(_ texto: String?, de a: Aviso, ahora: Date = Date()) {
+            guard sigue(a) else { return }
             aviso?.texto = texto
             vistos = anotar(a.sitio, ahora, en: vistos)
         }
@@ -162,16 +175,15 @@ enum LlaveAccesoReglas {
     /// «Ir a la contraseña», con el dedo de Juan (nunca un agente): deja a la vista y marca el campo de la contraseña; si no
     /// está, toca el «Usar contraseña» de la página; si no, marca el del usuario; si no, toca «Probar de otra forma». No pone
     /// el cursor (sin un toque suyo iOS no abre el teclado ni ofrece la contraseña), no lee ni escribe nada. Dice qué encontró.
-    /// Dentro de un marco solo marca el campo, y solo si sigue siendo el sitio que dice el aviso: ahí nunca toca un botón.
-    /// `dominio`: el de ese marco; nil, la página principal.
-    static func ir(_ dominio: String?) -> String {
-        let d = dominio.flatMap { try? JSONEncoder().encode([$0.lowercased()]) }.flatMap { String(data: $0, encoding: .utf8) }
+    /// Solo si sigue siendo el sitio que dice el aviso (`dominio`). Dentro de un marco solo marca el campo: ahí nunca toca un botón.
+    static func ir(_ dominio: String) -> String {
+        let d = (try? JSONEncoder().encode([dominio.lowercased()])).flatMap { String(data: $0, encoding: .utf8) }
         return jsIr + "(" + (d ?? "[]") + ")"
     }
     static let jsIr = #"""
     (function (espera) {
       var marco = window !== window.top;
-      if (marco && location.hostname.toLowerCase() !== espera[0]) return '';
+      if (location.hostname.toLowerCase() !== espera[0]) return '';
       function vis(e) {
         var r = e.getBoundingClientRect(), s = getComputedStyle(e);
         return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05;

@@ -84,10 +84,11 @@ await p.goto('https://hub.spacioam.com/entrar');
 revisa(await p.evaluate(() => habia && typeof PublicKeyCredential === 'function' && navigator.credentials.get({ publicKey: {} }).then(() => window.__siempre === 1 && window.__avisos.length === 0)), 'en Spacio AM no cambia nada');
 
 // «Ir a la contraseña»
-const ir = async (html) => { await p.goto(base + '/vacia'); await p.evaluate((h) => { document.body.innerHTML = h; window.tocados = []; document.addEventListener('click', (e) => { tocados.push(e.target.id); e.preventDefault(); }); }, html); return [await p.evaluate(IR + '([])'), await p.evaluate(() => tocados.join()), await p.evaluate(() => [...document.querySelectorAll('input')].filter((e) => e.style.outline).map((e) => e.id).join()), await p.evaluate(() => document.activeElement === document.body)]; };
+const ir = async (html) => { await p.goto(base + '/vacia'); await p.evaluate((h) => { document.body.innerHTML = h; window.tocados = []; document.addEventListener('click', (e) => { tocados.push(e.target.id); e.preventDefault(); }); }, html); return [await p.evaluate(IR + '(["localhost"])'), await p.evaluate(() => tocados.join()), await p.evaluate(() => [...document.querySelectorAll('input')].filter((e) => e.style.outline).map((e) => e.id).join()), await p.evaluate(() => document.activeElement === document.body)]; };
 const es = (r, que, toco, marco) => r[0] === que && r[1] === toco && r[2] === marco && r[3];
 revisa(es(await ir('<div style="height:2000px"></div><input id=u type=email><input id=c type=password><a href="#" id=o>¿Olvidaste tu contraseña?</a>'), 'clave', '', 'c'), 'marca la contraseña, sin poner el cursor ni tocar nada');
 revisa(await p.evaluate(() => { const x = document.querySelector('#c').getBoundingClientRect(); return x.top > 0 && x.bottom < innerHeight; }), 'y la deja a la vista');
+revisa(await p.evaluate(IR + '(["otro.com"])') === '', 'si la página ya es otro sitio, no hace nada');
 await p.click('#c');
 revisa(await p.evaluate(() => document.querySelector('#c').style.outline === ''), 'al tocarla, la marca se va');
 revisa(es(await ir('<input id=u type=email><button id=k>Usar llave de acceso</button><button id=b>Usar contraseña</button>'), 'camino', 'b', ''), 'sin campo, toca «Usar contraseña»');

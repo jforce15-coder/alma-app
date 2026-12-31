@@ -1926,13 +1926,13 @@ jobs:
           def orden(t, *xs):
               p = [t.find(x) for x in xs]
               return -1 not in p and p == sorted(p)
-          ir = tras(s, 'func ir(')
+          ir, busca = tras(s, 'func ir('), tras(s, 'func buscar(')
           # La decisión es de LlaveAccesoReglas.Pestana, con su prueba; aquí, solo el cable con WebKit, que no puede ser puro.
           casos = [
               ('source: R.js, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page' in s, 'el script va al empezar cada documento, en todos los marcos y en el mundo de la página'),
-              ('R.jsMarcos, in: nil, in: .defaultClient' in s and 'R.ir(marco?.securityOrigin.host), in: marco, in: .defaultClient' in s and s.count('evaluateJavaScript(') == 2, 'lo que la app le pregunta a la página corre en el mundo de la app'),
+              ('R.jsMarcos, in: nil, in: .defaultClient' in s and 'R.ir(b.dominio), in: b.enMarco ? marco : nil, in: .defaultClient' in busca and s.count('evaluateJavaScript(') == 2, 'lo que la app le pregunta a la página corre en el mundo de la app'),
               ('R.Marco(principal: marco.isMainFrame, dominio: marco.securityOrigin.host), en: w.url, permiso: permiso)' in s and s.count('.toco()') == s.count('DedoEnPagina {') == 1, 'a Pestana.pide le llega lo que dice iOS, y el toque lo mide DedoEnPagina'),
-              (orden(ir, 'tocoJuan()', 'buscar(w, nil)', 'marco.isMainFrame { fin(r) }', 'buscar(w, marco'), '«Ir a la contraseña» cuenta como toque de Juan y busca primero en la página principal, después en el marco'),
+              (orden(ir, 'let a = c.pestana.aviso, let marco = c.marco', 'tocoJuan()', 'buscar(w, marco, a, a.donde)') and orden(busca, 'let b = lugares.first, caja(w).pestana.sigue(a) else { return }', 'R.ir(b.dominio)', 'lugares.dropFirst()', 'self?.deja(w, queda, a)', 'self?.buscar(w, marco, a, faltan)') and 'pestana.deja(t, de: a)' in s, '«Ir a la contraseña» cuenta como toque de Juan, busca en el orden de Aviso.donde y cambia solo el aviso que se tocó'),
               ('else { llaveDe = web }' in a and 'llaveDe = nil' in (re.search(r'func empezoPagina\(\) \{.*', a) or [''])[0] and orden(a, 'if self.llaveDe === self.web { self.pidio(.llaveAcceso) }', 'SesionesReglas.conPedidos(r, self.pedidos'), 'lo que la página pidió entre dos pasos lo dice el paso siguiente, si sigue en ella'),
           ]
           mal = [t for ok, t in casos if not ok]
