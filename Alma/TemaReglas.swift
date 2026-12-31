@@ -142,7 +142,7 @@ enum TemaReglas {
     // MARK: - La letra (Juan, 31-dic-2026: «la misma que utilizamos para el logo de Alma»)
 
     /// La A del logo, sin su puente (Λ), solo en los rótulos: las palabras todas en mayúsculas («ALMA», «HEALTH»). Un título
-    /// normal lleva su A (Juan, 31-dic-2026: «Deja la Λ solo en los rótulos»). Lo hace el archivo de la letra al dibujar: el
+    /// lleva su A, también en una sigla junto a minúsculas («Spacio AM»; Juan, 31-dic-2026: «Deja la Λ solo en los rótulos»). Lo hace el archivo de la letra al dibujar: el
     /// texto sigue diciendo «ALMA» para VoiceOver, copiar y buscar; nunca se escribe el signo Λ. Se cambia SOLO `aDeTitulos`.
     enum A: String, CaseIterable { case normal = "Montserrat", enMayusculas = "Alma Rotulos" }
     static let aDeTitulos = A.enMayusculas

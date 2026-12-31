@@ -2,7 +2,7 @@ import CoreGraphics
 import CoreText
 import Foundation
 
-// La letra de los rótulos, dibujada como la dibuja el iPhone (CoreText): la A sale sin su puente (Λ) solo en las palabras en
+// La letra de los rótulos, dibujada como la dibuja el iPhone (CoreText): la A sale sin su puente (Λ) solo en los rótulos en
 // mayúsculas, también con las letras separadas (.tracking), y el texto sigue siendo «A» (el dibujo cambia, la letra no: así
 // VoiceOver, copiar y buscar leen «ALMA»).
 var fallos = 0
@@ -36,6 +36,14 @@ for peso in ["Regular", "Medium"] {
         }
         for s in ["Alma", "Agregar un wearable", "Abriendo tu 3D"] {
             revisa(dibujo(s, separadas: separadas).first == normal("A"), "«\(s)» lleva su A (\(cuando))")
+        }
+        // Un rótulo entero lleva la Λ en todas sus A; una sigla junto a minúsculas («Spacio AM») lleva la A de siempre.
+        for s in ["TOCA A ALMA", "SPACIO AM · AJUSTES", "CAPÍTULO · PARA LOS NIÑOS"] {
+            revisa(!dibujo(s, separadas: separadas).contains(normal("A")), "«\(s)»: ninguna A lleva puente (\(cuando))")
+        }
+        for s in ["Spacio AM", "La IA de Alma", "IA para todos", "Factura SAT"] {
+            let deben = s.filter { $0 == "A" }.count, hay = dibujo(s, separadas: separadas).filter { $0 == normal("A") }.count
+            revisa(hay == deben, "«\(s)» lleva su A en la sigla (\(cuando))")
         }
     }
 }
