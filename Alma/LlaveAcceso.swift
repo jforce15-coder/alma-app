@@ -69,24 +69,26 @@ final class LlaveAcceso: NSObject, ObservableObject, WKScriptMessageHandler {
 
     func texto(_ w: WKWebView, _ url: String) -> String? { cajas.object(forKey: w)?.pestana.texto(en: url) }
     func quien(_ w: WKWebView) -> [String] { cajas.object(forKey: w)?.pestana.quien ?? [] }
-    func quitar(_ w: WKWebView) { deja(w, nil) }
-    private func deja(_ w: WKWebView, _ t: String?) {
+    func quitar(_ w: WKWebView) { if let a = caja(w).pestana.aviso { deja(w, nil, a) } }
+    private func deja(_ w: WKWebView, _ t: String?, _ a: R.Aviso) {
         objectWillChange.send()
-        caja(w).pestana.deja(t)
+        caja(w).pestana.deja(t, de: a)
     }
 
-    /// «Ir a la contraseña», con el dedo de Juan: primero en la página; si ahí no hay por dónde, en el marco que la pidió.
+    /// «Ir a la contraseña», con el dedo de Juan: donde dice Aviso.donde, en ese orden.
     func ir(_ w: WKWebView) {
-        guard let marco = caja(w).marco else { return }
+        let c = caja(w)
+        guard let a = c.pestana.aviso, let marco = c.marco else { return }
         pestana(w)?.tocoJuan()   // la página es suya: ningún agente la mueve
-        let fin: (String?) -> Void = { [weak self] r in self?.deja(w, R.despues(r)) }
-        buscar(w, nil) { [weak self] r in
-            if R.despues(r) == nil || marco.isMainFrame { fin(r) } else { self?.buscar(w, marco, fin) }
-        }
+        buscar(w, marco, a, a.donde)
     }
-    private func buscar(_ w: WKWebView, _ marco: WKFrameInfo?, _ fin: @escaping (String?) -> Void) {
-        w.evaluateJavaScript(R.ir(marco?.securityOrigin.host), in: marco, in: .defaultClient) { r in
-            if case .success(let v) = r { fin(v as? String) } else { fin(nil) }
+    private func buscar(_ w: WKWebView, _ marco: WKFrameInfo, _ a: R.Aviso, _ lugares: [R.Busca]) {
+        guard let b = lugares.first, caja(w).pestana.sigue(a) else { return }
+        w.evaluateJavaScript(R.ir(b.dominio), in: b.enMarco ? marco : nil, in: .defaultClient) { [weak self] r in
+            var dijo: String?
+            if case .success(let v) = r { dijo = v as? String }
+            let queda = R.despues(dijo), faltan = Array(lugares.dropFirst())
+            if queda == nil || faltan.isEmpty { self?.deja(w, queda, a) } else { self?.buscar(w, marco, a, faltan) }
         }
     }
 }

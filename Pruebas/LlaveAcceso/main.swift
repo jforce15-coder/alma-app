@@ -67,24 +67,22 @@ let si = R.Permiso(sitio: s, lista: [s, "entrar.com"])
 func tocada(_ t: Date?) -> R.Pestana { var p = R.Pestana(); if let t { p.toco(ahora: t) }; return p }
 do {
     var p = tocada(nil)
-    revisa(p.pide(pagina0, en: casa, ahora: t0) == .avisa && p.aviso == R.Aviso(url: casa.absoluteString, sitio: s, dominio: s, texto: R.frase), "la página la pide: aviso con su sitio")
+    revisa(p.pide(pagina0, en: casa, ahora: t0) == .avisa && p.aviso == R.Aviso(numero: 1, principal: true, url: casa.absoluteString, sitio: s, dominio: s, texto: R.frase), "la página la pide: aviso con su sitio")
     revisa(p.texto(en: casa.absoluteString) == R.frase && p.texto(en: otra.absoluteString) == nil && p.texto(en: "https://ejemplo.com/otra") == nil, "se lee solo en la página que la pidió")
     revisa(p.vistos == [s: t0] && p.pide(pagina0, en: casa, ahora: a(1)) == .nada, "al mostrarlo queda anotado: no se repite")
     revisa(p.quien == ["Lo pide ejemplo.com"], "y dice quién")
-    p.deja(nil, ahora: a(5))
+    p.deja(nil, de: p.aviso!, ahora: a(5))
     revisa(p.texto(en: casa.absoluteString) == nil && p.vistos == [s: a(5)], "la ✕ lo quita y pone la hora")
     p.toco(ahora: a(4))
     revisa(p.pide(pagina0, en: casa, ahora: a(6)) == .nada, "un toque de antes de la ✕ no lo repite")
     p.toco(ahora: a(7))
     revisa(p.pide(pagina0, en: casa, ahora: a(8)) == .avisa, "uno nuevo, sí")
-    p.deja(R.sinCampo, ahora: a(9))
+    p.deja(R.sinCampo, de: p.aviso!, ahora: a(9))
     revisa(p.texto(en: casa.absoluteString) == R.sinCampo && p.vistos[s] == a(9), "si no encontró el campo, el aviso lo dice")
 }
 do {
     var p = tocada(nil)
     revisa(p.pide(R.Marco(principal: true, dominio: "otro.com"), en: casa, ahora: t0) == .nada && p.pide(R.Marco(principal: true, dominio: ""), en: casa, ahora: t0) == .nada && p.pide(pagina0, en: nil, ahora: t0) == .nada && p.aviso == nil && p.vistos.isEmpty, "si el documento no es el de la dirección, o no hay dirección, nada")
-    p.deja(nil, ahora: t0)
-    revisa(p.aviso == nil && p.vistos.isEmpty, "quitar sin aviso no anota nada")
 }
 do {
     var p = tocada(t0)
@@ -108,8 +106,33 @@ for r in ["clave", "camino", "usuario"] { revisa(R.despues(r) == nil, "encontró
 revisa(R.despues("") == R.sinCampo && R.despues(nil) == R.sinCampo, "si no encontró nada, dice qué buscar")
 revisa(R.frase.contains("contraseña") && !R.frase.contains("passkey") && R.boton.split(separator: " ").count <= 4, "el aviso habla simple")
 
+do {   // el botón cambia solo el aviso que se tocó
+    var p = tocada(nil)
+    _ = p.pide(pagina0, en: casa, ahora: t0)
+    let primero = p.aviso!
+    _ = p.pide(R.Marco(principal: true, dominio: "otro.com"), en: otra, ahora: a(1))
+    let antes = p.aviso, v = p.vistos
+    p.deja(nil, de: primero, ahora: a(2)); p.deja(R.sinCampo, de: primero, ahora: a(2))
+    revisa(p.aviso == antes && p.vistos == v && p.texto(en: otra.absoluteString) == R.frase && !p.sigue(primero), "lo que contesta un aviso viejo no toca el nuevo")
+    p.toco(ahora: a(3))
+    _ = p.pide(R.Marco(principal: true, dominio: "otro.com"), en: otra, ahora: a(4))
+    p.deja(nil, de: antes!, ahora: a(5))
+    revisa(p.texto(en: otra.absoluteString) == R.frase, "ni otro aviso de la misma página")
+    let ultimo = p.aviso!
+    p.deja(nil, de: ultimo, ahora: a(6)); p.deja(R.sinCampo, de: ultimo, ahora: a(7))
+    revisa(p.texto(en: otra.absoluteString) == nil && p.vistos["otro.com"] == a(6), "uno ya cerrado no vuelve a salir")
+}
+do {   // dónde busca el botón
+    var p = tocada(t0)
+    _ = p.pide(dentro, en: casa, permiso: si, ahora: a(1))
+    revisa(p.aviso?.donde == [R.Busca(enMarco: true, dominio: "entrar.com"), R.Busca(enMarco: false, dominio: s)], "la pidió un marco: primero ese marco, después la página")
+    var q = tocada(nil)
+    _ = q.pide(pagina0, en: casa, ahora: t0)
+    revisa(q.aviso?.donde == [R.Busca(enMarco: false, dominio: s)], "la pidió la página: solo la página")
+}
+
 // Lo que se le manda a la página: el dominio va como dato
-revisa(R.ir(nil).hasSuffix("})([])") && R.ir("Entrar.com").hasSuffix("})([\"entrar.com\"])") && R.ir("a\"b").hasSuffix("})([\"a\\\"b\"])"), "«Ir a la contraseña» lleva el dominio esperado del marco")
+revisa(R.ir("ejemplo.com").hasSuffix("})([\"ejemplo.com\"])") && R.ir("Entrar.com").hasSuffix("})([\"entrar.com\"])") && R.ir("a\"b").hasSuffix("})([\"a\\\"b\"])"), "«Ir a la contraseña» lleva el dominio esperado del marco")
 
 #if canImport(JavaScriptCore)
 // El script, en JavaScriptCore con una página de mentira (lo completo, en pagina.mjs)
@@ -165,11 +188,12 @@ func mira(_ js: String, marco: Bool = false, _ arma: String) -> String {
     return error.isEmpty ? v : "error: " + error
 }
 let usar = "botones = [pon('b', { innerText: 'Usar contraseña' }), pon('o', { innerText: 'Probar de otra forma' })];"
-revisa(mira(R.ir(nil), usar) == "camino|b|", "en la página, sin campo, toca «Usar contraseña»")
+revisa(mira(R.ir("ejemplo.com"), usar) == "camino|b|", "en la página, sin campo, toca «Usar contraseña»")
 revisa(mira(R.ir("ejemplo.com"), marco: true, usar) == "||", "dentro de un marco no toca nada")
 revisa(mira(R.ir("ejemplo.com"), marco: true, usar + "campos = [pon('c', { type: 'password' })];") == "clave||c", "dentro de un marco marca la contraseña")
 revisa(mira(R.ir("ejemplo.com"), marco: true, usar + "campos = [pon('u', { type: 'email' })];") == "usuario||u", "o el usuario")
-for d in ["otro.com", nil] as [String?] { revisa(mira(R.ir(d), marco: true, usar + "campos = [pon('c', { type: 'password' })];") == "||" && R.despues("") == R.sinCampo, "si el marco ya no es ese sitio (\(d ?? "sin dominio")), no hace nada") }
+for d in ["otro.com", ""] { revisa(mira(R.ir(d), marco: true, usar + "campos = [pon('c', { type: 'password' })];") == "||" && R.despues("") == R.sinCampo, "si el marco ya no es ese sitio («\(d)»), no hace nada") }
+revisa(mira(R.ir("otro.com"), usar) == "||" && mira(R.ir("otro.com"), usar + "campos = [pon('c', { type: 'password' })];") == "||", "en la página, si ya es otro sitio, tampoco")
 func conAllow(_ src: String, _ allow: String, _ mas: String = "") -> String { mira(R.jsMarcos, "marcos = [pon('m', { src: '\(src)', allow: \"\(allow)\"\(mas) })];") }
 let pk = "publickey-credentials-get"
 for x in [pk, "camera; \(pk) *; microphone", "\(pk) 'src'", "\(pk) https://entrar.com"] { revisa(conAllow("https://entrar.com/x", x) == "ejemplo.com,entrar.com||", "marco con permiso: \(x)") }
