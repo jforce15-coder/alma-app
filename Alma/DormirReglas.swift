@@ -33,11 +33,6 @@ enum DormirReglas {
 
     /// Media hora; diez minutos en Modo de bajo consumo o en un aparato con poca memoria.
     static func espera(ahorro: Bool, memoriaGB: Double) -> TimeInterval { ahorro || memoriaGB < 4 ? 600 : 1800 }
-    /// Despertar falló: ¿se le pregunta a Juan si la abre otra vez? No si la carga se canceló (otra la reemplazó) o si era una
-    /// descarga o algo que no se muestra (WebKit, 102). La pestaña sigue dormida en todos los casos.
-    static func ofrecerOtraVez(dominio: String, codigo: Int) -> Bool {
-        !(dominio == NSURLErrorDomain && codigo == NSURLErrorCancelled) && !(dominio == "WebKitErrorDomain" && codigo == 102)
-    }
     /// Lo que se anota en el registro del aparato (Consola de la Mac): tiempos y cuántas pestañas, nunca qué sitio.
     static func medida(desperto: Bool, entro: TimeInterval, fin: TimeInterval, vivas: Int, dormidas: Int) -> String {
         "\(desperto ? "despertar" : "abrir") · empieza a verse \(Int((entro * 1000).rounded())) ms · completa \(Int((fin * 1000).rounded())) ms · vivas \(vivas) · dormidas \(dormidas)"
