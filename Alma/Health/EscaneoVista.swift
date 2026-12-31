@@ -9,6 +9,14 @@ import RealityKit
 /// Un 3D guardado o por aceptar: dónde está, de dónde salió, qué parte es y si viene en metros (los escaneos de este aparato).
 private struct FiguraFuente: Equatable { let url: URL, origen: FiguraOrigen, parte: EscaneoParte, enMetros: Bool }
 
+/// La cara guardada, leída para sumarle una toma o quitarle la última: sus tomas en orden y los moldes que se pueden usar.
+private struct CaraLeida {
+    var tomas: [(n: Int, url: URL, toma: CaraToma)] = [], nombres: [FiguraEstandar] = [], moldes: [CaraMolde] = []
+    /// El 3D de antes de las tomas, si de verdad es una cabeza: entra como base (la toma 0) y no se cuenta como toma.
+    var vieja: CaraToma?
+    var base: EscaneoCaraReglas.Base { EscaneoCaraReglas.Base(moldes: moldes, tomas: (vieja.map { [$0] } ?? []) + tomas.map(\.toma)) }
+}
+
 /// Dónde vive un escaneo: solo en este teléfono, cifrado con el bloqueo del iPhone y fuera de la copia de iCloud.
 /// Nada de esta pantalla usa la red ni el Hub: lo cuida «Probar el escaneo» (testflight.yml). Es privado a este archivo a
 /// propósito: el compilador no deja que otra parte de la app lea el cuerpo de nadie.
@@ -19,7 +27,12 @@ private enum EscaneoGuardado {
     static func carpeta(_ nombre: String) -> URL { raiz.appendingPathComponent(nombre, isDirectory: true) }
     private static let cifrado: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUnlessOpen]
 
-    static func modelo(_ p: EscaneoParte) -> URL? { modelo(en: carpeta(p)) }
+    static func modelo(_ p: EscaneoParte) -> URL? { (p == .cara ? cara : nil) ?? modelo(en: carpeta(p)) }
+    /// La cara hecha con tomas (EscaneoCaraReglas). Si no hay, vale la que se haya escaneado antes.
+    static var cara: URL? {
+        let u = carpeta(.cara).appendingPathComponent(CaraSuma.archivo)
+        return FileManager.default.fileExists(atPath: u.path) ? u : nil
+    }
     /// Solo mira si el archivo está: no lo abre.
     static func modelo(en c: URL) -> URL? {
         FiguraTipo.allCases.map { c.appendingPathComponent(FiguraReglas.archivo($0)) }.first { FileManager.default.fileExists(atPath: $0.path) }
@@ -115,7 +128,7 @@ private enum EscaneoGuardado {
     }
 
     /// Lo nuevo queda en su lugar solo cuando la persona lo vio y lo aceptó. Las fotos se borran ahí mismo: ya no hacen falta.
-    /// Un cuerpo pasa a ser su figura, y la que tenía queda de anterior; una cara reemplaza a la cara.
+    /// Un cuerpo pasa a ser su figura, y la que tenía queda de anterior; en una cara, la carpeta nueva ya trae las tomas de antes.
     static func acepta(_ n: FiguraFuente) throws {
         let f = FileManager.default, m = n.url, nuevo = m.deletingLastPathComponent(), final = n.parte == .cara ? carpeta(.cara) : carpeta(FiguraReglas.carpeta), anterior = carpeta(FiguraReglas.carpetaAnterior)
         for n in ["Fotos", "Puntos"] {
@@ -127,6 +140,7 @@ private enum EscaneoGuardado {
 #if !targetEnvironment(simulator)
         guard try f.attributesOfItem(atPath: m.path)[.protectionKey] as? FileProtectionType == .complete else { throw CocoaError(.fileWriteNoPermission) }
 #endif
+        if n.parte == .cara { for x in try f.contentsOfDirectory(at: nuevo, includingPropertiesForKeys: nil) { try f.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: x.path) } }
         guard f.fileExists(atPath: final.path) else { return try f.moveItem(at: nuevo, to: final) }
         if n.parte == .cara { _ = try f.replaceItemAt(final, withItemAt: nuevo); return }
         if f.fileExists(atPath: anterior.path) { try f.removeItem(at: anterior) }
@@ -157,6 +171,68 @@ private enum EscaneoGuardado {
         us.forEach { try? FileManager.default.removeItem(at: $0) }
         return !us.contains { FileManager.default.fileExists(atPath: $0.path) }
     }
+    // MARK: La cara: una base a la que se suman tomas (Juan, 31-dic-2026)
+
+    private static func archivosToma() -> [(n: Int, url: URL)] {
+        let us = (try? FileManager.default.contentsOfDirectory(at: carpeta(.cara), includingPropertiesForKeys: nil)) ?? []
+        return us.compactMap { u in CaraSuma.numero(u.lastPathComponent).map { (n: $0, url: u) } }.sorted { $0.n < $1.n }
+    }
+    /// Cuántas tomas lleva (la base de antes, la 0, no cuenta) y qué se anotó.
+    static var tomasCara: Int { archivosToma().filter { $0.n > 0 }.count }
+    static var resumenCara: EscaneoCaraReglas.Resumen? { EscaneoCaraReglas.Resumen.lee(FileManager.default.contents(atPath: carpeta(.cara).appendingPathComponent(EscaneoCaraReglas.Resumen.archivo).path)) }
+
+    /// Lee las tomas y los moldes. Tarda un momento: va fuera del hilo principal. Una toma dañada no se usa.
+    static func leeCara() -> CaraLeida {
+        var r = CaraLeida()
+        // El molde queda fijo desde la primera toma: así lo que ninguna vio no cambia solo.
+        let suyo = resumenCara.flatMap { FiguraEstandar.lee(Data($0.molde.utf8)) } ?? estandar
+        for e in suyo.map({ [$0] }) ?? FiguraEstandar.allCases {
+            guard let u = fuente(e)?.url, let d = FileManager.default.contents(atPath: u.path), let c = try? d.withUnsafeBytes({ try FiguraReglas.malla($0) }), let m = CaraMolde(cuerpo: c) else { continue }
+            r.nombres.append(e); r.moldes.append(m)
+        }
+        for a in archivosToma() { if let d = FileManager.default.contents(atPath: a.url.path), let t = CaraSuma.leeToma(d) { r.tomas.append((n: a.n, url: a.url, toma: t)) } }
+        if r.tomas.isEmpty, let m = r.moldes.first, let u = modelo(en: carpeta(.cara)), let e = try? SCNScene(url: u, options: nil) { r.vieja = CaraSuma.antigua(FiguraEscena.puntos(e.rootNode, muestra: 40_000), molde: m) }
+        return r
+    }
+    private static func pone(_ d: Data, _ u: URL) throws {
+        guard FileManager.default.createFile(atPath: u.path, contents: d, attributes: [.protectionKey: FileProtectionType.complete]) else { throw FiguraFallo.noSeGuardo }
+    }
+    /// Arma la carpeta por aceptar: las tomas que se quedan (las mismas, enlazadas), la cara ya sumada y su nota. Lo guardado no
+    /// se toca. El 3D de antes de las tomas también se queda: si se deshacen todas, vuelve a verse.
+    private static func carpetaCara(_ quedan: [(n: Int, url: URL, toma: CaraToma)], _ malla: CaraMalla, molde: FiguraEstandar, falta: CaraZona?) throws -> URL {
+        let f = FileManager.default, u = carpeta(.cara, enCurso: true)
+        try vacia(u)
+        for t in quedan { try f.linkItem(at: t.url, to: u.appendingPathComponent(CaraSuma.archivoToma(t.n))) }
+        if let v = modelo(en: carpeta(.cara)) { try f.linkItem(at: v, to: u.appendingPathComponent(v.lastPathComponent)) }
+        try pone(EscaneoCaraReglas.Resumen(molde: molde.rawValue, falta: falta).guardado, u.appendingPathComponent(EscaneoCaraReglas.Resumen.archivo))
+        let m = u.appendingPathComponent(CaraSuma.archivo)
+        try pone(CaraSuma.guarda(malla), m)
+        return m
+    }
+    /// La cara con la toma nueva sumada, sin aceptar todavía. `tomas`: cuántas llevaría.
+    static func nuevaCara(_ h: EscaneoCaraReglas.Hecha, _ l: CaraLeida) throws -> (url: URL, tomas: Int) {
+        guard l.nombres.indices.contains(h.molde) else { throw FiguraFallo.noSeGuardo }
+        var quedan = l.tomas
+        if let i = CaraSuma.sobra(quedan.map(\.toma)) { quedan.remove(at: i) }
+        let m = try carpetaCara(quedan, h.malla, molde: l.nombres[h.molde], falta: h.falta), u = m.deletingLastPathComponent()
+        if let v = l.vieja { try pone(CaraSuma.guarda(v), u.appendingPathComponent(CaraSuma.archivoToma(0))) }
+        try pone(CaraSuma.guarda(h.toma), u.appendingPathComponent(CaraSuma.archivoToma((l.tomas.map(\.n).max() ?? 0) + 1)))
+        return (url: m, tomas: quedan.filter { $0.n > 0 }.count + 1)
+    }
+    /// Quita la última toma y vuelve a sumar las demás: queda exactamente lo de antes. Sin más tomas, vuelve el 3D de antes (si
+    /// había) o nada. Tarda un momento: va fuera del hilo principal.
+    static func deshaceCara() throws {
+        let f = FileManager.default, final = carpeta(.cara), l = leeCara(), quedan = Array(l.tomas.dropLast())
+        guard quedan.contains(where: { $0.n > 0 }) else {
+            if modelo(en: final) == nil { return try f.removeItem(at: final) }
+            for u in archivosToma().map(\.url) + [CaraSuma.archivo, EscaneoCaraReglas.Resumen.archivo].map({ final.appendingPathComponent($0) }) where f.fileExists(atPath: u.path) { try f.removeItem(at: u) }
+            return
+        }
+        guard let m = l.moldes.first, let e = l.nombres.first, let j = CaraSuma.junta(quedan.map(\.toma), molde: m) else { throw FiguraFallo.noSeGuardo }
+        let nuevo = try carpetaCara(quedan, CaraSuma.viste(j, molde: m), molde: e, falta: CaraSuma.falta(CaraSuma.zonas(j, molde: m))).deletingLastPathComponent()
+        _ = try f.replaceItemAt(final, withItemAt: nuevo)
+    }
+
     static func borraNueva() { try? FileManager.default.removeItem(at: carpeta(FiguraReglas.carpetaNueva)) }
     /// Borra lo guardado y lo que haya quedado a medias (o solo una de las dos cosas: EscaneoReglas.carpetasQueBorra), y dice
     /// si de verdad ya no está.
@@ -170,7 +246,7 @@ private enum EscaneoGuardado {
 }
 
 @MainActor final class EscaneoModelo: ObservableObject {
-    enum Paso: Equatable { case inicio, preparar, camara, armando(Double), trayendo, revisar, listo, falla(String) }
+    enum Paso: Equatable { case inicio, preparar, camara, cara, armando(Double), trayendo, revisar, listo, falla(String) }
     @Published var paso: Paso = .inicio
     @Published var parte: EscaneoParte = .cuerpo
     @Published var fotos = 0
@@ -273,7 +349,62 @@ private enum EscaneoGuardado {
         UIApplication.shared.isIdleTimerDisabled = v || antes
         if !v { Self.repasa() }
     }
-    private func suelta() { tareas.forEach { $0.cancel() }; tareas = [] }
+    private func suelta() { tareas.forEach { $0.cancel() }; tareas = []; cara = nil }
+
+    // MARK: Escanear mi cara (Juan, 31-dic-2026)
+
+    /// La base a la que se suma la toma, ya leída (nil = todavía se está leyendo).
+    @Published fileprivate private(set) var cara: CaraLeida?
+    /// Lo que se dice al revisar: cuántas tomas llevaría y qué falta mejorar.
+    private(set) var carasVan = 0, caraFalta: CaraZona?
+
+    /// El permiso, el espacio y la base; después, la toma (EscaneoRostroVista).
+    func empiezaCara() {
+        otraVez = .preparar
+        guard !Self.despierta, !Self.porRevisar else { paso = .falla("Ya hay un escaneo abierto en otra ventana."); return }
+        despierto(true)
+        paso = .cara
+        tareas = [Task { [weak self] in
+            var permiso = AVCaptureDevice.authorizationStatus(for: .video)
+            if permiso == .notDetermined { permiso = await AVCaptureDevice.requestAccess(for: .video) ? .authorized : .denied }
+            guard let self, !Task.isCancelled, self.mia else { return }   // cerró la pantalla mientras iOS preguntaba
+            if let f = EscaneoCaraReglas.freno(conTrueDepth: EscaneoCaraAparato.sirve, camaraNegada: permiso != .authorized, libre: EscaneoGuardado.libre) { return self.falla(f) }
+            let l = await Task.detached(priority: .userInitiated) { autoreleasepool { EscaneoGuardado.leeCara() } }.value
+            guard !Task.isCancelled, self.mia else { return }
+            guard !l.moldes.isEmpty else { return self.falla("No se pudo preparar el escaneo. Prueba otra vez.") }
+            self.cara = l
+        }]
+    }
+    /// La toma ya se sumó en la memoria: se deja lista para verla. Lo guardado no cambia hasta «Usar esta».
+    func llegaCara(_ h: EscaneoCaraReglas.Hecha) {
+        guard mia, let l = cara else { return }
+        tareas = [Task { [weak self] in
+            let r = await Task.detached(priority: .userInitiated) { Result { try EscaneoGuardado.nuevaCara(h, l) } }.value
+            // Cerró la pantalla mientras se guardaba: lo que alcanzó a escribirse se borra.
+            guard let self, !Task.isCancelled, self.mia else { return EscaneoModelo.limpiaRestos() }
+            switch r {
+            case .success(let n):
+                self.carasVan = n.tomas; self.caraFalta = h.falta; self.cara = nil
+                self.propone(FiguraFuente(url: n.url, origen: .escaneo, parte: .cara, enMetros: true))
+                self.despierto(false)
+            case .failure: self.falla(FiguraFallo.noSeGuardo.texto)
+            }
+        }]
+    }
+    /// Quita la última toma. Mientras vuelve a sumar las demás, la limpieza espera.
+    func deshaceToma() {
+        guard !Self.despierta, !Self.porRevisar else { return }
+        otraVez = .listo
+        despierto(true)
+        paso = .armando(0)
+        tareas = [Task { [weak self] in
+            let bien = await Task.detached(priority: .userInitiated) { (try? autoreleasepool { try EscaneoGuardado.deshaceCara() }) != nil }.value
+            guard let self, !Task.isCancelled, self.mia else { return EscaneoModelo.limpiaRestos() }
+            guard bien else { return self.falla("No se pudo deshacer. Tu 3D sigue igual.") }
+            self.despierto(false)
+            self.paso = EscaneoGuardado.modelo(.cara) == nil ? .inicio : .listo
+        }]
+    }
     private func falla(_ t: String) { suelta(); if mia { EscaneoGuardado.borra(parte, soloEnCurso: true) }; despierto(false); paso = .falla(t) }
 
 #if targetEnvironment(simulator)
@@ -423,6 +554,7 @@ struct EscaneoVista: View {
     @State private var tapada = UIScreen.main.isCaptured
     @Environment(\.accessibilityReduceMotion) private var quieto
     @State private var solo = false
+    @State private var deshacer = false
 
     private static let tipos: [UTType] = [.usdz, UTType(filenameExtension: "obj") ?? .threeDContent]
     private func vuelve() { m.salir(); Portal.shared.pasar(tono: .claro) { cerrar() } }
@@ -434,6 +566,7 @@ struct EscaneoVista: View {
             case .inicio: inicio
             case .preparar: preparar
             case .camara: camara
+            case .cara: caraToma
             case .armando(let f): armando(f)
             case .trayendo: trayendo
             case .revisar: revisar
@@ -484,10 +617,11 @@ struct EscaneoVista: View {
     private var inicio: some View {
         hoja {
             Text("Mejorar\nmi 3D").font(Tipo.serif(48)).accessibilityAddTraits(.isHeader)
-            Text(EscaneoModelo.conLidar ? "Escanéate, o trae un 3D hecho en otra app. Lo ves antes de cambiar nada, y se queda solo en este aparato."
-                 : "Trae un 3D hecho en otra app. Lo ves antes de cambiar nada, y se queda solo en este aparato. Para escanearte aquí hace falta un iPhone o iPad con LiDAR.").font(Tipo.sans(16))
-            ForEach(EscaneoParte.allCases.filter { EscaneoModelo.conLidar || EscaneoGuardado.modelo($0) != nil }) { p in
-                Fila(p == .cara ? "Escanear mi cara" : "Escanear mi cuerpo", EscaneoGuardado.modelo(p) == nil ? p == .cara ? "Se guarda aparte: en la portada va el cuerpo" : "Una vuelta entera, por tu cuenta o con ayuda" : "Hay uno guardado. Toca para verlo") { flecha }
+            Text((EscaneoModelo.conLidar || EscaneoCaraAparato.sirve ? "Escanéate, o trae un 3D hecho en otra app." : "Trae un 3D hecho en otra app.") + " Lo ves antes de cambiar nada, y se queda solo en este aparato."
+                 + (EscaneoModelo.conLidar ? "" : " Para escanear tu cuerpo aquí hace falta un iPhone o iPad con LiDAR.")).font(Tipo.sans(16))
+            if !EscaneoCaraAparato.sirve { Text(EscaneoCaraReglas.sinTrueDepth).font(Tipo.sans(16)) }
+            ForEach(EscaneoParte.allCases.filter { ($0 == .cara ? EscaneoCaraAparato.sirve : EscaneoModelo.conLidar) || EscaneoGuardado.modelo($0) != nil }) { p in
+                Fila(p == .cara ? "Escanear mi cara" : "Escanear mi cuerpo", EscaneoGuardado.modelo(p) == nil ? p == .cara ? "Con la cámara de enfrente, como Face ID" : "Una vuelta entera, por tu cuenta o con ayuda" : p == .cara ? "Ya tienes una. Cada toma la mejora" : "Hay uno guardado. Toca para verlo") { flecha }
                     .boton { m.elegir(p) }
             }
             Fila("Traer un archivo", "USDZ u OBJ, por ejemplo de Polycam") { flecha }.boton { traer = true }
@@ -530,32 +664,49 @@ struct EscaneoVista: View {
         }.padding(24).multilineTextAlignment(.center)
     }
 
-    /// Lo nuevo, como se verá en Health: en silueta y de cuerpo entero. Lo de antes no se toca hasta «Usar esta».
+    /// La toma de la cara, dentro de esta pantalla: debajo de la tapa de privacidad y de la X.
+    @ViewBuilder private var caraToma: some View {
+        if let l = m.cara {
+            EscaneoRostroVista(base: l.base, alTerminar: { m.llegaCara($0) }, alCancelar: { m.soloCancela() })
+        } else {
+            Text(CaraFrase.abriendo.texto).font(Tipo.serif(38)).multilineTextAlignment(.center).padding(24)
+        }
+    }
+
+    /// Lo nuevo, antes de aceptarlo. El cuerpo, como se verá en Health: en silueta y entero. La cara se revisa con su color, de
+    /// frente y girando un poco: en silueta no se ve si salió bien. Lo de antes no se toca hasta «Usar esta».
     private var revisar: some View {
         VStack(spacing: 0) {
             GeometryReader { g in
                 ZStack {
                     if let f = m.nueva, fallo == nil {
                         if !abierta { Text("Abriendo tu 3D…").font(Tipo.sans(14)).foregroundStyle(Tinta.suave) }
-                        Avatar3D(fuentes: [f], entero: true, forma: AvatarReglas.forma(ancho: Double(g.size.width), alto: Double(g.size.height)), quieto: quieto, activo: !tapada) { r in
-                            switch r {
-                            case .success: abierta = true
-                            case .failure(let e): fallo = e
+                        if f.parte == .cara {
+                            Modelo3D(archivo: f.url) { bien in if bien { abierta = true } else { fallo = .roto } }
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("Tu cara en 3D, con la toma nueva. Arrástrala para girarla")
+                                .accessibilityAddTraits(.isImage)
+                        } else {
+                            Avatar3D(fuentes: [f], entero: true, forma: AvatarReglas.forma(ancho: Double(g.size.width), alto: Double(g.size.height)), quieto: quieto, activo: !tapada) { r in
+                                switch r {
+                                case .success: abierta = true
+                                case .failure(let e): fallo = e
+                                }
                             }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("La figura nueva, en silueta. Arrástrala de lado para girarla; con dos dedos se acerca y se aleja")
+                            .accessibilityAddTraits(.isImage)
                         }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("La figura nueva, en silueta. Arrástrala de lado para girarla; con dos dedos se acerca y se aleja")
-                        .accessibilityAddTraits(.isImage)
                     }
                 }.frame(width: g.size.width, height: g.size.height)
             }
             VStack(alignment: .leading, spacing: 12) {
                 Text(fallo == nil ? "¿Usamos esta?" : "Casi").font(Tipo.serif(40)).accessibilityAddTraits(.isHeader)
-                Text(fallo?.texto ?? (m.nueva?.parte == .cara ? "Reemplaza la cara que tenías guardada. En la portada de Health va el cuerpo." : "Así se verá en Health, siempre en sombra. La de ahora se guarda y puedes volver a ella."))
+                Text(fallo?.texto ?? (m.nueva?.parte == .cara ? EscaneoCaraReglas.seSuma(tomas: m.carasVan, falta: m.caraFalta) : "Así se verá en Health, siempre en sombra. La de ahora se guarda y puedes volver a ella."))
                     .font(Tipo.sans(16)).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
                     if abierta, fallo == nil { Pildora("Usar esta") { if m.usa() { vuelve() } } }
-                    BotonClaro(fallo == nil ? "Descartar" : "Volver") { m.descarta() }
+                    BotonClaro(fallo != nil ? "Volver" : m.nueva?.parte == .cara ? "Repetir" : "Descartar") { m.descarta() }
                 }
             }
             .padding(.horizontal, 24).padding(.bottom, 24).frame(maxWidth: 560, alignment: .leading)
@@ -567,7 +718,22 @@ struct EscaneoVista: View {
     @ViewBuilder private var preparar: some View {
         if solo { modoSolo } else { preparo }
     }
-    private var preparo: some View {
+    @ViewBuilder private var preparo: some View {
+        if m.parte == .cara { preparoCara } else { preparoCuerpo }
+    }
+    /// Una sola pantalla antes de la toma: lo que hay que hacer y el botón.
+    private var preparoCara: some View {
+        hoja {
+            Text(EscaneoCaraReglas.antes).font(Tipo.serif(44)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            if EscaneoCaraAparato.sirve {
+                Text("Gira la cabeza, mueve el teléfono o las dos cosas: da igual.").font(Tipo.sans(16))
+                Pildora("Empezar") { m.empiezaCara() }.padding(.top, 8)
+            } else {
+                Text(EscaneoCaraReglas.sinTrueDepth).font(Tipo.sans(16))
+            }
+        }
+    }
+    private var preparoCuerpo: some View {
         hoja {
             Text(m.parte.nombre).font(Tipo.serif(44))
             ForEach(m.parte.antes.dropLast(), id: \.self) { t in
@@ -618,19 +784,39 @@ struct EscaneoVista: View {
         VStack(spacing: 22) {
             RocaAlma(diametro: RocaTokens.Tam.salud)
             Text("Armando tu 3D").font(Tipo.serif(40))
-            Text(EscaneoReglas.progreso(f)).font(Tipo.sans(20, .semibold)).monospacedDigit()
-            Text("Tarda unos minutos. Deja Alma abierta.").font(Tipo.sans(16)).foregroundStyle(Tinta.suave)
+            if m.parte == .cuerpo { Text(EscaneoReglas.progreso(f)).font(Tipo.sans(20, .semibold)).monospacedDigit() }
+            Text(m.parte == .cara ? "Unos segundos. Deja Alma abierta." : "Tarda unos minutos. Deja Alma abierta.").font(Tipo.sans(16)).foregroundStyle(Tinta.suave)
         }.padding(24).multilineTextAlignment(.center)
     }
 
     private var listo: some View {
         ZStack(alignment: .bottom) {
             if let u = EscaneoGuardado.modelo(m.parte) { Modelo3D(archivo: u).ignoresSafeArea().accessibilityLabel("Tu escaneo en 3D. Arrástralo para girarlo") }
-            HStack(spacing: 10) {
-                BotonClaro("Repetir") { m.paso = .preparar }
-                BotonClaro("Borrar", rojo: true) { borrar = true }
-            }.padding(.horizontal, 24).padding(.bottom, 28).frame(maxWidth: 520)
+            if m.parte == .cara { listoCara } else {
+                HStack(spacing: 10) {
+                    BotonClaro("Repetir") { m.paso = .preparar }
+                    BotonClaro("Borrar", rojo: true) { borrar = true }
+                }.padding(.horizontal, 24).padding(.bottom, 28).frame(maxWidth: 520)
+            }
         }
+    }
+    /// La cara guardada: cuántas tomas lleva, qué falta mejorar, y sumar otra o deshacer la última.
+    private var listoCara: some View {
+        let van = EscaneoGuardado.cara == nil ? 0 : EscaneoGuardado.tomasCara
+        return VStack(alignment: .leading, spacing: 12) {
+            if van > 0 { Text(EscaneoCaraReglas.van(tomas: van, falta: EscaneoGuardado.resumenCara?.falta)).font(Tipo.sans(16)).fixedSize(horizontal: false, vertical: true) }
+            if EscaneoCaraAparato.sirve { Pildora(van > 0 ? "Sumar otra toma" : "Mejorarla con una toma") { m.paso = .preparar } }
+            HStack(spacing: 10) {
+                if van > 0 { BotonClaro("Deshacer la última") { deshacer = true } }
+                BotonClaro("Borrar", rojo: true) { borrar = true }
+            }
+        }
+        .padding(.horizontal, 24).padding(.bottom, 28).frame(maxWidth: 520, alignment: .leading)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .confirmationDialog("¿Deshacer la última toma?", isPresented: $deshacer, titleVisibility: .visible) {
+            Button("Deshacer", role: .destructive) { m.deshaceToma() }
+            Button("Cancelar", role: .cancel) {}
+        } message: { Text("Tu 3D vuelve a como estaba antes de esa toma.") }
     }
 
     private func falla(_ t: String) -> some View {
@@ -671,10 +857,13 @@ private struct EscaneoVigia: ViewModifier {
 /// esta vista: el montaje solo le suma luces, piso y pared.
 private struct Modelo3D: UIViewRepresentable {
     let archivo: URL
+    /// Avisa si abrió.
+    var abrio: ((Bool) -> Void)?
     final class Caja { var cine: ImagenCineMontaje? }
     func makeCoordinator() -> Caja { Caja() }
     func makeUIView(context: Context) -> SCNView {
         let v = SCNView()
+        if archivo.lastPathComponent == CaraSuma.archivo { cara(v); return v }
         let e = try? SCNScene(url: archivo)
         v.scene = e
         v.backgroundColor = .clear
@@ -689,6 +878,47 @@ private struct Modelo3D: UIViewRepresentable {
             v.autoenablesDefaultLighting = true
         }
         return v
+    }
+    /// La cara hecha con tomas: su color ya trae la luz con que se tomó, así que aquí lleva una luz pareja, sin sombras encima.
+    /// Abre de frente y se mece un poco para que se vea el volumen (quieta con «Reducir movimiento»).
+    private func cara(_ v: SCNView) {
+        v.backgroundColor = .clear
+        v.allowsCameraControl = true
+        v.antialiasingMode = .multisampling4X
+        v.preferredFramesPerSecond = 30
+        let u = archivo, avisa = abrio, quieta = UIAccessibility.isReduceMotionEnabled
+        Task { @MainActor [weak v] in
+            let e = await Task.detached(priority: .userInitiated) { Self.escenaCara(u, quieta: quieta) }.value
+            v?.scene = e
+            v?.isPlaying = !quieta
+            v?.pointOfView = e?.rootNode.childNode(withName: "ojo", recursively: false)
+            avisa?(e != nil)
+        }
+    }
+    nonisolated private static func escenaCara(_ u: URL, quieta: Bool) -> SCNScene? {
+        guard let d = FileManager.default.contents(atPath: u.path), let c = CaraSuma.leeCara(d) else { return nil }
+        let e = SCNScene(), n = FiguraEscena.nodo(c.forma, colores: c.colores), giro = SCNNode(), ojo = SCNNode(), b = n.boundingBox
+        n.position = SCNVector3(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -(b.min.z + b.max.z) / 2)
+        giro.addChildNode(n)
+        e.rootNode.addChildNode(giro)
+        let luces: [(tipo: SCNLight.LightType, fuerza: CGFloat, desde: SCNVector3)] = [(tipo: .ambient, fuerza: 780, desde: SCNVector3(0, 0, 0)), (tipo: .directional, fuerza: 320, desde: SCNVector3(0.3, 0.7, 1))]
+        for (tipo, fuerza, desde) in luces {
+            let l = SCNLight(), ln = SCNNode()
+            l.type = tipo; l.intensity = fuerza
+            ln.light = l; ln.position = desde
+            e.rootNode.addChildNode(ln)
+            if tipo == .directional { ln.look(at: SCNVector3(0, 0, 0)) }
+        }
+        let lente = SCNCamera()
+        lente.fieldOfView = 26; lente.zNear = 0.02; lente.zFar = 10
+        ojo.name = "ojo"; ojo.camera = lente; ojo.position = SCNVector3(0, 0, 0.85)
+        e.rootNode.addChildNode(ojo)
+        if !quieta {
+            let va = SCNAction.rotateTo(x: 0, y: 0.45, z: 0, duration: 2.6), viene = SCNAction.rotateTo(x: 0, y: -0.45, z: 0, duration: 5.2), centro = SCNAction.rotateTo(x: 0, y: 0, z: 0, duration: 2.6)
+            for a in [va, viene, centro] { a.timingMode = .easeInEaseOut }
+            giro.runAction(.repeatForever(.sequence([va, viene, centro])))
+        }
+        return e
     }
     func updateUIView(_ v: SCNView, context: Context) { context.coordinator.cine?.pon(quieto: UIAccessibility.isReduceMotionEnabled) }
     static func dismantleUIView(_ v: SCNView, coordinator: Caja) {
