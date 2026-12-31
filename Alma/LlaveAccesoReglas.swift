@@ -1,0 +1,114 @@
+import Foundation
+
+/// Las llaves de acceso (passkeys) dentro de la app (Juan, 31-dic-2026: «Alma no permite el ingreso al KeyPass. Y eso hace todo
+/// más difícil»). iOS solo deja usarlas en una página de la app si su sitio está vinculado a la app; con las demás la página ve
+/// que la función existe, la pide y falla ahí mismo. Mientras la app no sea navegador para Apple:
+///  · `js` esconde la función antes de que la página cargue, así ofrece su camino de siempre: usuario, contraseña y código;
+///  · si la página insiste, no falla en silencio: la app dice qué hacer (`frase`) y lleva al campo (`jsIr`).
+/// No es una llave de API (LlavesReglas): una llave de acceso la guarda iOS y la app nunca la ve, igual que la contraseña.
+/// Lógica pura: Pruebas/LlaveAcceso (main.swift en la Mac; pagina.mjs en un navegador de verdad).
+enum LlaveAccesoReglas {
+
+    /// EL ÚNICO lugar que decide si las páginas pueden usar llaves de acceso. `esquemas`: los de CFBundleURLTypes. El paso
+    /// «Navegador por defecto» de testflight.yml pone juntos «https» y el permiso com.apple.developer.web-browser, y iOS no deja
+    /// leer el permiso desde la app: con «https» ahí, la app salió con él y ya no se esconde nada. Ese día hay que probar una en
+    /// un iPhone: Apple no dice que el permiso baste.
+    static func disponibles(esquemas: [String]) -> Bool { esquemas.contains { $0.lowercased() == "https" } }
+
+    // MARK: - El aviso
+
+    static let frase = "Aquí todavía no funciona tu llave de acceso. Usa tu contraseña: toca el campo y elígela con Face ID."
+    static let boton = "Ir a la contraseña"
+    static let sinCampo = "No veo dónde va la contraseña. Busca en la página «Usar contraseña» o «Probar de otra forma»."
+
+    /// Lo que dice `js` cuando la página insiste: si fue con un toque. Nada más llega a la app.
+    static func tocado(_ v: Any?) -> Bool? { (v as? [String: Any])?["tocado"] as? Bool }
+
+    /// Un toque repetido antes de esto es el mismo.
+    static let respiro: TimeInterval = 3
+    /// ¿Se avisa? `antes`: el último aviso en esa pestaña. Sin un toque, una vez por página, y nunca lo que pide un marco solo.
+    static func avisa(tocado: Bool, principal: Bool, url: String, antes: (url: String, hora: Date)?, ahora: Date) -> Bool {
+        guard tocado || principal else { return false }
+        guard let antes, antes.url == url else { return true }
+        return tocado && ahora.timeIntervalSince(antes.hora) >= respiro
+    }
+
+    /// Qué queda en el aviso después de «Ir a la contraseña»: nil, se va (`jsIr` encontró por dónde).
+    static func despues(_ r: String?) -> String? { ["clave", "camino", "usuario"].contains(r ?? "") ? nil : sinCampo }
+
+    // MARK: - En la página
+
+    /// Al empezar cada documento, en todos los marcos y en el mundo de la página. Sin PublicKeyCredential, la página sabe que
+    /// este navegador no las tiene. Lo demás de navigator.credentials sigue igual. En las páginas de Spacio AM no hace nada
+    /// (su Face ID de la web pregunta por esta función).
+    static let js = #"""
+    (function () {
+      var casa = location.hostname || String(window.origin || '').replace(/^https?:\/\//, '').replace(/:\d+$/, '');
+      if (/(^|\.)spacioam\.com$/i.test(casa)) return;
+      try { delete window.PublicKeyCredential; } catch (x) {}
+      if (window.PublicKeyCredential) try { Object.defineProperty(window, 'PublicKeyCredential', { value: undefined, configurable: true, writable: true }); } catch (x) {}
+      var C = window.CredentialsContainer, P = C && C.prototype;
+      if (!P) return;
+      function no() { return new DOMException('The operation is not allowed.', 'NotAllowedError'); }
+      function avisa() {
+        var u = navigator.userActivation;
+        try { webkit.messageHandlers.almaLlaveAcceso.postMessage({ tocado: !!(u && u.isActive) }); } catch (x) {}
+      }
+      function sinLlave(o, pide) {
+        var s = o.signal;
+        if (s && s.aborted) return Promise.reject(s.reason);
+        // La sugerencia en el campo de usuario: espera callada, como cuando no hay ninguna guardada.
+        if (pide && o.mediation === 'conditional') return new Promise(function (_, mal) {
+          if (s) s.addEventListener('abort', function () { mal(s.reason); }, { once: true });
+        });
+        if (pide && o.mediation !== 'silent') avisa();
+        return Promise.reject(no());
+      }
+      function cambia(n, hacer) {
+        var d = Object.getOwnPropertyDescriptor(P, n);
+        if (!d || typeof d.value !== 'function') return;
+        d.value = hacer(d.value);
+        try { Object.defineProperty(P, n, d); } catch (x) {}
+      }
+      cambia('get', function (antes) { return ({ get() { var o = arguments[0]; return o && o.publicKey ? sinLlave(o, true) : antes.apply(this, arguments); } }).get; });
+      cambia('create', function (antes) { return ({ create() { var o = arguments[0]; return o && o.publicKey ? sinLlave(o, false) : antes.apply(this, arguments); } }).create; });
+    })();
+    """#
+
+    /// «Ir a la contraseña», con el dedo de Juan (nunca un agente): deja a la vista y marca el campo de la contraseña; si no
+    /// está, toca el «Usar contraseña» de la página; si no, marca el del usuario; si no, toca «Probar de otra forma». No pone
+    /// el cursor (sin un toque suyo iOS no abre el teclado ni ofrece la contraseña), no lee ni escribe nada. Dice qué encontró.
+    static let jsIr = #"""
+    (function () {
+      function vis(e) {
+        var r = e.getBoundingClientRect(), s = getComputedStyle(e);
+        return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05;
+      }
+      function lista(q) { return Array.prototype.filter.call(document.querySelectorAll(q), function (e) { return !e.disabled && vis(e); }); }
+      function ac(e) { return (e.getAttribute('autocomplete') || '').toLowerCase(); }
+      function marca(e, que) {
+        e.scrollIntoView({ block: 'center' });
+        var o = e.style.outline, f = e.style.outlineOffset, t = 0;
+        function quita() { clearTimeout(t); e.removeEventListener('focus', quita); e.style.outline = o; e.style.outlineOffset = f; }
+        e.style.outline = '3px solid #B54D36'; e.style.outlineOffset = '2px';
+        e.addEventListener('focus', quita); t = setTimeout(quita, 8000);
+        return que;
+      }
+      function dice(e) { return String(e.innerText || e.value || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim(); }
+      function toca(re) {
+        var b = lista('button,a,[role=button],[role=link],input[type=button],input[type=submit]').filter(function (e) { return re.test(dice(e)); })[0];
+        if (b) b.click();
+        return !!b;
+      }
+      var campos = lista('input').filter(function (e) { return !e.readOnly; });
+      var clave = campos.filter(function (e) { return ac(e).indexOf('new-password') < 0 && (e.type === 'password' || ac(e).indexOf('current-password') >= 0); })[0];
+      if (clave) return marca(clave, 'clave');
+      if (toca(/^(usar|ingresar|escribir|entrar con|iniciar sesi[oó]n con|continuar con|use|enter|sign in with|log in with|continue with)( (mi|tu|la|una|my|your|a))? (contrase[nñ]a|password)( (instead|en su lugar))?$/i)) return 'camino';
+      var usuario = campos.filter(function (e) {
+        return /^(text|email|tel)$/.test(e.type) && (/\b(username|email|tel)\b/.test(ac(e)) || e.type === 'email' || /(user|usuario|e-?mail|correo|login|phone|tel[eé]fono)/i.test([e.name, e.id, e.placeholder].join(' ')));
+      })[0];
+      if (usuario) return marca(usuario, 'usuario');
+      return toca(/^((probar|intentar|usar)( (de|con))? otr[oa] (m[eé]todo|forma|manera|modo|opci[oó]n)|try another way|(use|try) another method)$/i) ? 'camino' : '';
+    })()
+    """#
+}

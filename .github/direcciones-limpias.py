@@ -18,6 +18,7 @@ LOCALES = {
     'Alma/InicioVivoReglas.swift': 1,
     'Alma/Los4AyudaReglas.swift': 1,
     'Alma/EntrarReglas.swift': 1,   # el marco mira si su propia ruta es de entrar: solo sale un sí o un no
+    'Alma/LlaveAcceso.swift': 1,   # para saber si el aviso es de la página de ahora: solo en memoria
     'Alma/Macro.swift': 9,
     'Alma/ManosAlma.swift': 21,
     'Alma/Navegador.swift': 14,   # la 13.ª y la 14.ª van a MundosGuardados: solo en el teléfono, protegidas con su código
@@ -31,7 +32,7 @@ LOCALES = {
     'Alma/PasosPedido.swift': 3,   # la página de cada paso, para volver a pedirla: solo en memoria
     'Alma/PasosPedidoReglas.swift': 1,   # compara dos direcciones sin su ancla: no sale de ahí
     'Alma/SesionAgente.swift': 11,   # la 11.ª (detener) entra a mano(), que la limpia
-    'Alma/SesionesVista.swift': 5,
+    'Alma/SesionesVista.swift': 6,   # la 6.ª: el aviso de la llave de acceso compara si es de esta página
     'Alma/TeToca.swift': 1,
     'Alma/TecladoFicha.swift': 1,
     'Alma/TransicionReglas.swift': 1,

@@ -102,6 +102,7 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
         web = propia
         super.init()
         let uc = web.configuration.userContentController
+        LlaveAcceso.oir(uc); LlaveAcceso.poner(en: uc)
         uc.add(PuenteDebil(self), contentWorld: .defaultClient, name: "almaPrivada")
         uc.addUserScript(WKUserScript(source: Navegador.jsPrivada + "\n;window.__almaPrivadaVigilar && __almaPrivadaVigilar();",
                                       injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient))
@@ -979,6 +980,8 @@ final class PestanaAgente: NSObject, ObservableObject, WKNavigationDelegate, WKU
     /// se da en el acto (si un aviso se quedara esperando, el JavaScript de la página queda detenido y el paso no
     /// contesta) y de la forma segura: un confirm() o un prompt() se cancela siempre, nunca se acepta solo.
     private func pidio(_ p: SesionesReglas.Pide) { if pedidos.count < 6 { pedidos.append(p) } }
+    /// La página insistió en una llave de acceso (LlaveAcceso): el agente se entera de que por ahí no se entra.
+    func pidioLlaveAcceso() { if corriendo { pidio(.llaveAcceso) } }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
         pidio(.alerta(message))

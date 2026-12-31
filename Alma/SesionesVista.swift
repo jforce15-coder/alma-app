@@ -612,6 +612,9 @@ struct PestanaViva: View {
                 }
                 .padding(16).allowsHitTesting(false)
             }
+            if lugar != .tarjeta {
+                AvisoLlaveAcceso(web: tab.web, url: tab.direccion).padding(.top, 8).frame(maxHeight: .infinity, alignment: .top)
+            }
         }
     }
 }

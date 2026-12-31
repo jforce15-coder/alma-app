@@ -55,6 +55,7 @@ struct ContentView: View {
     @ObservedObject private var tarjeta = TarjetaDatos.shared
     /// La Macro (Macro.swift): la franja del recorrido, arriba del navegador; sigue aunque la llamada termine.
     @ObservedObject private var macro = Macro.shared
+    @ObservedObject private var llaveAcceso = LlaveAcceso.shared
     @ObservedObject private var pregunta = PreguntaLos4.shared   // la Pregunta de Los 4 (PreguntaLos4Vista.swift)
     /// La roca de Alma del navegador: la misma de las web apps, en una capa encima de la página.
     @StateObject private var roca = RocaNavegador()
@@ -559,8 +560,10 @@ struct ContentView: View {
     private var ocupado: Bool {
         enOtraCosa || nav.encogida || nav.verPestanas || NavegadorVoz.shared.fase != .quieta || SesionesAgentes.shared.prestamo != nil
     }
+    /// La página pide una llave de acceso que aquí no funciona (LlaveAcceso).
+    private var avisoLlave: Bool { !nav.enInicio && !macro.aLaVista && llaveAcceso.texto(nav.web, nav.direccion) != nil }
     private var enOtraCosa: Bool {
-        nav.privada != nil || textoActivo || macro.aLaVista || pregunta.abierta || !tarjeta.datos.isEmpty || islaEscucha || mejora.estado != .apagada
+        nav.privada != nil || avisoLlave || textoActivo || macro.aLaVista || pregunta.abierta || !tarjeta.datos.isEmpty || islaEscucha || mejora.estado != .apagada
     }
     /// La pantalla está libre para un video; lo de la página lo sabe VideoCompleto.permiso.
     private var videoCabe: Bool {
@@ -622,7 +625,7 @@ struct ContentView: View {
     /// Quién de Los 4 puede salir a señalar: los 4 en su fila, solo el Revisor (con «Te toca a ti») o nadie.
     private var presenciaLos4: Los4SenalanReglas.Presencia {
         Los4SenalanReglas.presencia(navega: navega, enInicio: nav.enInicio, propia: nav.pantallaPropia || nav.esSpacio,
-                                    frase: !fraseIsla.isEmpty, panel: isla.abierta || isla.abajo, video: aTodaPantalla,
+                                    frase: !fraseIsla.isEmpty, panel: isla.abierta || isla.abajo || avisoLlave, video: aTodaPantalla,
                                     pasos: anchoPasos > 0, pregunta: pregunta.abierta, privada: nav.privada?.rawValue)
     }
 
@@ -789,7 +792,12 @@ struct ContentView: View {
                 }
                 // Pausa de privacidad («Te toca a ti»): arriba. La tarjeta de datos para copiar: abajo, encima de
                 // la roca (senalar deja lo que se marca al centro, así no lo tapa).
-                if !nav.enInicio, let m = nav.privada {
+                if avisoLlave {   // en el lugar de «Te toca a ti»: dice lo mismo con su camino, y al irse vuelve el otro
+                    AvisoLlaveAcceso(web: nav.web, url: nav.direccion)
+                        .padding(.top, navega ? arribaPagina + 8 : 52)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                } else if !nav.enInicio, let m = nav.privada {
                     AvisoTeToca(motivo: m) { nav.listoPrivada() }
                         .modifier(MideAvisoTeToca())
                         .padding(.top, navega ? arribaPagina + 8 : 52)
@@ -823,6 +831,7 @@ struct ContentView: View {
             .animation(sinMovimiento ? .easeOut(duration: 0.2) : (islaAparato?.simulada == true ? IslaSimuladaVista.muelle : Animation.spring(response: 0.42, dampingFraction: 0.84)), value: islaModo)
             .animation(.spring(response: 0.38, dampingFraction: 0.86), value: nav.privada)
             .animation(.spring(response: 0.38, dampingFraction: 0.86), value: nav.tocaTuya)
+            .animation(sinMovimiento ? nil : .spring(response: 0.38, dampingFraction: 0.86), value: avisoLlave)
         )
     }
 
