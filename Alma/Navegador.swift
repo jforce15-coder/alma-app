@@ -40,8 +40,17 @@ final class Navegador: NSObject, ObservableObject {
         fileprivate var sello: MundoReglas.DeLaPersona?
         /// La sesión de pestaña que se le devuelve a la página que despierta (una sola vez).
         fileprivate var sesionPorDevolver: String?
-        fileprivate init(web: WKWebView? = nil, pendiente: URL? = nil) { self.web = web; self.pendiente = pendiente }
-        var url: String { (dormida?.url ?? web?.url ?? pendiente)?.absoluteString ?? "" }
+        /// Por qué no abrió (SalidaReglas): lo dicen su aviso y la lista de pestañas. nil: va bien.
+        fileprivate(set) var motivo: SalidaReglas.Motivo?
+        /// Lo que se le pidió a la de Alma mientras su vista no tiene ninguna página: si falla, su dirección no queda vacía.
+        fileprivate var pedida: URL?
+        /// La carga que se vigila, y la dirección que ya contó como intento.
+        fileprivate var turno = 0
+        fileprivate var intento: String?
+        fileprivate var dialogos = SalidaReglas.Dialogos()
+        fileprivate var vacia: Bool { dormida != nil || pedida != nil }
+        fileprivate init(web: WKWebView? = nil, pendiente: URL? = nil, pedida: URL? = nil) { self.web = web; self.pendiente = pendiente; self.pedida = pedida }
+        var url: String { (dormida?.url ?? web?.url ?? pendiente ?? pedida)?.absoluteString ?? "" }
         var nombre: String { NavegadorReglas.nombrePestana(titulo: dormida?.titulo ?? web?.title ?? "", url: url) }
     }
     @Published private(set) var pestanas: [Pestana] = []
@@ -71,6 +80,7 @@ final class Navegador: NSObject, ObservableObject {
             // La barra que Juan pidió deslizando desde arriba se va al cambiar de página (no con un #ancla o un ?parámetro).
             if barraPedida, PantallaPropiaReglas.otraPagina(oldValue, direccion) { barraPedida = false }
             if PantallaPropiaReglas.otraPagina(oldValue, direccion) { VideoCompleto.shared.olvidar(); Los4Senalan.shared.calla() }
+            if PantallaPropiaReglas.otraPagina(oldValue, direccion) { vigilarCasita(nueva: true) }
         }
     }
     /// Para enseñar dónde está Juan: solo el sitio, y si va cifrado.
@@ -85,6 +95,20 @@ final class Navegador: NSObject, ObservableObject {
     /// Una sola roca (Hub #1067): una página de Spacio AM que, ya cargada, no trae su roca (ni sa-nav ni SANav.roca). Entonces
     /// la app no esconde la suya: nunca una pantalla sin roca, y nunca dos.
     @Published var webSinRoca = false
+    /// Ninguna pantalla sin salida (SalidaReglas): la página de Spacio AM que se ve contestó que trae su casita (true mientras
+    /// se le da su momento), y el teclado de la pantalla está arriba.
+    @Published private(set) var casita = true
+    @Published private(set) var teclado = false
+    private var turnoCasita = 0, casitaDesde = Date.distantPast
+    /// La página de la pestaña de Alma ni contesta.
+    private var trabada = false
+    /// Las veces seguidas que no abrió cada dirección de las pestañas (SalidaReglas.cargaSola).
+    private var fallas = (UserDefaults.standard.dictionary(forKey: Navegador.claveFallas) as? [String: Int]) ?? [:] {
+        didSet { if fallas != oldValue { UserDefaults.standard.set(fallas, forKey: Navegador.claveFallas) } }
+    }
+    private static let claveFallas = "nav_fallas"
+    /// La pestaña de la que habla el aviso de la lista: la que el botón Navegador no pudo abrir.
+    private(set) var avisada: UUID?
     /// La página a la vista llega hasta los bordes de los costados en horizontal (NavegadorReglas.bordeCompleto).
     @Published private(set) var bordeCompleto = false
     /// Desliza para actualizar (Juan, 16-nov-2026): reemplaza el botón de recargar de la barra.
@@ -164,7 +188,7 @@ final class Navegador: NSObject, ObservableObject {
         let primera = WKWebView(frame: .zero, configuration: Navegador.configuracion())
         web = primera
         super.init()
-        pestanas = [Pestana(web: primera)]
+        pestanas = [Pestana(web: primera, pedida: Navegador.inicio)]
         ManosAlma.shared.nav = self   // Manos de Alma (navegador): la voz lee y actúa en esta página (ManosAlma.swift)
         tirar.tintColor = UIColor(red: 0xE9 / 255, green: 0x82 / 255, blue: 0x6A / 255, alpha: 1)
         tirar.addTarget(self, action: #selector(alTirar), for: .valueChanged)
@@ -174,7 +198,10 @@ final class Navegador: NSObject, ObservableObject {
         NotificationCenter.default.addObserver(self, selector: #selector(cambioAhorro), name: .NSProcessInfoPowerStateDidChange, object: nil)
         // Con poca memoria, el inicio estacionado es lo primero que se suelta (volver lo carga como antes).
         NotificationCenter.default.addObserver(self, selector: #selector(pocaMemoria), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(cambioTeclado(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(sinTeclado), name: UIResponder.keyboardWillHideNotification, object: nil)
         web.load(URLRequest(url: Navegador.inicio))
+        vigilarCarga(pestanas[0])
         leerPosicion()
         // Pestañas dormidas (DormirReglas): cada minuto se mira si alguna lleva rato sin verse. iOS lo para con la app cerrada.
         let reloj = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.dormirLasQuietas() }
@@ -185,6 +212,8 @@ final class Navegador: NSObject, ObservableObject {
                                              ultima: UserDefaults.standard.object(forKey: Navegador.claveUltima) as? Int)
         pestanas += antes.urls.prefix(NavegadorReglas.pestanasTope).compactMap { URL(string: $0) }.map { Pestana(pendiente: $0) }
         if let i = PestanasReglas.retomar(guardada: antes.ultima, deNavegar: deNavegar) { ultimaDeNavegar = pestanas[i].id }
+        // La que ya falló dos veces seguidas no se carga sola: el Navegador abre la lista y lo dice.
+        for p in pestanas.dropFirst() where !SalidaReglas.cargaSola(fallas[p.url]) { p.motivo = .variasVeces }
     }
 
     /// Lo que lleva cada página nueva (la de Alma y cada pestaña): los puentes, los detectores y el bloqueo.
@@ -278,7 +307,7 @@ final class Navegador: NSObject, ObservableObject {
         direccion = direccionDe(web)
         titulo = web.title ?? ""; puedeAtras = atrasPosible(web); puedeAdelante = web.canGoForward
         progreso = web.estimatedProgress; cargando = web.isLoading; desencoger(); mirarTope(web.scrollView)
-        revisarPrivada(); revisarBorde()
+        revisarPrivada(); revisarBorde(); vigilarCasita(nueva: true)
         let w = web
         Navegador.preguntar(w) { [weak self] s in
             guard let self, self.web === w, let s else { return }
@@ -306,7 +335,8 @@ final class Navegador: NSObject, ObservableObject {
 
     /// La dirección que se enseña: mientras una pestaña despierta, la suya (sin internet, la página está en blanco).
     private func direccionDe(_ w: WKWebView) -> String {
-        (pestanas.first { $0.web === w }?.dormida?.url ?? w.url)?.absoluteString ?? ""
+        let p = pestanas.first { $0.web === w }
+        return (p?.dormida?.url ?? w.url ?? p?.pedida)?.absoluteString ?? ""
     }
 
     // MARK: - Pestañas
@@ -339,7 +369,9 @@ final class Navegador: NSObject, ObservableObject {
         if let deja, deja.dormida != nil, let v = deja.web, !v.isLoading { deja.web = nil; soltar(v) }   // no llegó a abrir: vuelve a quedar dormida
         // Una que nunca se ha cargado despierta igual: su dirección se conserva hasta que la página entre.
         if let u = p.pendiente { p.pendiente = nil; p.dormida = Pestana.Dormida(url: u, titulo: "", estado: nil, agente: nil, sesion: nil) }
-        if p.dormida != nil, !w.isLoading { despertar(p, w) }
+        if p.dormida != nil, !w.isLoading {
+            if SalidaReglas.cargaSola(fallas[p.url]) { despertar(p, w) } else { marcar(p, p.motivo ?? .variasVeces); previaDice(.seFue) }
+        }
         atar()
         guardarPestanas()
     }
@@ -356,7 +388,9 @@ final class Navegador: NSObject, ObservableObject {
         if deNavegar >= NavegadorReglas.pestanasTope {
             irA(pestanas.count - 1, laAbrioLaPagina: laAbrioLaPagina); cargarAqui(u); return
         }
-        pestanas.append(Pestana(pendiente: u))
+        let nueva = Pestana(pendiente: u)
+        fallas[nueva.url] = nil   // la pidió alguien ahora: se intenta
+        pestanas.append(nueva)
         irA(pestanas.count - 1, laAbrioLaPagina: laAbrioLaPagina)
         if direccion.isEmpty { direccion = u.absoluteString }
     }
@@ -371,9 +405,8 @@ final class Navegador: NSObject, ObservableObject {
         fotos[p.id] = nil
         if let w = p.web, SesionesAgentes.shared.esPrestada(w) { SesionesAgentes.shared.terminarPrestamo() }
         if let w = p.web, PasosPedido.shared.en(w) { PasosPedido.shared.quitar() }
-        p.web?.stopLoading()
-        p.web?.configuration.userContentController.removeAllScriptMessageHandlers()
-        p.web = nil
+        if let w = p.web { soltar(w) }   // no se le pregunta nada a la página: una trabada también se cierra
+        p.web = nil; p.turno += 1
         guardarPestanas()
     }
 
@@ -383,6 +416,7 @@ final class Navegador: NSObject, ObservableObject {
     private func despertar(_ p: Pestana, _ w: WKWebView) {
         guard let d = p.dormida else { return }
         p.fallo = false
+        marcar(p, nil); contar(p); vigilarCarga(p)
         guard let e = d.estado else { w.load(URLRequest(url: d.url)); return }
         w.interactionState = e
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak p, weak w] in
@@ -393,13 +427,107 @@ final class Navegador: NSObject, ObservableObject {
 
     /// Recargar lo que se ve. Una pestaña que no pudo despertar se intenta de nuevo.
     func recargar() {
-        if let p = pestanas.first(where: { $0.web === web }), p.dormida != nil { despertar(p, web) } else { web.reload() }
+        guard let p = pestanas.first(where: { $0.web === web }) else { web.reload(); return }
+        if p.dormida != nil { despertar(p, web) }
+        else if let u = p.pedida, web.url == nil { marcar(p, nil); vigilarCarga(p); web.load(URLRequest(url: u)) }
+        else { web.reload() }
+    }
+
+    // MARK: - Ninguna pantalla sin salida (SalidaReglas)
+
+    /// Por qué no abrió la que se ve.
+    var noAbrio: SalidaReglas.Motivo? { pestanas.indices.contains(actual) ? pestanas[actual].motivo : nil }
+    /// La que no abrió, para el aviso de la lista: la que se acaba de pedir o, si no, la primera.
+    var queNoAbrio: Pestana? { pestanas.first { $0.id == avisada && $0.motivo != nil } ?? pestanas.dropFirst().first { $0.motivo != nil } }
+
+    private func marcar(_ p: Pestana, _ m: SalidaReglas.Motivo?) {
+        guard p.motivo != m else { return }
+        objectWillChange.send()
+        p.motivo = m
+    }
+    /// Una página que no muestra nada en unos segundos lo dice; si después llega, el aviso se va solo (entro).
+    private func vigilarCarga(_ p: Pestana) {
+        p.turno += 1
+        let t = p.turno
+        DispatchQueue.main.asyncAfter(deadline: .now() + SalidaReglas.tarda) { [weak self, weak p] in
+            guard let self, let p, p.turno == t, p.vacia, p.motivo == nil else { return }
+            guard UIApplication.shared.applicationState == .active else { self.vigilarCarga(p); return }   // sin nadie mirando, no se cuenta
+            self.marcar(p, .tarda)
+        }
+    }
+    private func contar(_ p: Pestana) {
+        let d = p.url
+        guard p.intento != d, NavegadorReglas.seGuarda(d) else { return }
+        p.intento = d; fallas = SalidaReglas.suma(fallas, d)
+    }
+    /// «Probar otra vez», desde el aviso o desde la lista.
+    func otraVez(_ i: Int) {
+        guard pestanas.indices.contains(i) else { return }
+        let p = pestanas[i]
+        fallas[p.url] = nil; p.intento = nil
+        marcar(p, nil)
+        if i != actual { elegir(i); vigilarCarga(p) } else { web.stopLoading(); recargar() }
+    }
+    /// iOS cerró dos veces seguidas la página de una pestaña de navegar: se queda en su pestaña y lo dice. Antes iba a la vista
+    /// liviana del Hub, que es el inicio: el Navegador «no entraba a ningún lado» y la pestaña quedaba muerta y en blanco.
+    private func caida(_ p: Pestana, _ w: WKWebView) {
+        guard let u = p.dormida?.url ?? w.url else { return }
+        p.dormida = Pestana.Dormida(url: u, titulo: "", estado: nil, agente: w.customUserAgent, sesion: nil)
+        p.fallo = true; p.intento = nil
+        fallas[p.url] = SalidaReglas.maximo
+        marcar(p, .seCayo)
+        if w === web { direccion = direccionDe(w); VideoCompleto.shared.olvidar() }
+    }
+
+    /// La página de Spacio AM a la vista, ¿trae su casita? Se le pregunta seguido al entrar y después cada tanto: si no contesta
+    /// (trabada, cerrada, sin cargar), la pone la app.
+    private func vigilarCasita(nueva: Bool = false) {
+        turnoCasita += 1; trabada = false
+        if nueva { casitaDesde = Date() }
+        if actual == 0, esElInicio, !casita { casita = true }
+        preguntarCasita(turnoCasita)
+    }
+    private func preguntarCasita(_ t: Int) {
+        guard t == turnoCasita, actual == 0, pantallaPropia, !esElInicio else { return }
+        var ya = false
+        let dijo: (Bool?) -> Void = { [weak self] r in
+            guard !ya, let self, t == self.turnoCasita else { return }
+            ya = true
+            self.trabada = r == nil
+            let si = r ?? false
+            let hace = Date().timeIntervalSince(self.casitaDesde), hay = SalidaReglas.casita(contesto: si, hace: hace)
+            // Dentro de su momento no se cambia nada: ni parpadea la de la app ni se quita la que ya estaba.
+            if si || hace >= SalidaReglas.gracia, hay != self.casita { self.casita = hay }
+            DispatchQueue.main.asyncAfter(deadline: .now() + SalidaReglas.otraVez(hace: hace)) { [weak self] in self?.preguntarCasita(t) }
+        }
+        web.evaluateJavaScript(SalidaReglas.jsCasita) { r, _ in dijo((r as? Bool) ?? false) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + SalidaReglas.gracia) { dijo(nil) }
+    }
+
+    /// El teclado de la pantalla, de verdad: con uno conectado, iOS solo pone su tira de atajos.
+    @objc private func cambioTeclado(_ n: Notification) {
+        guard let f = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
+        let si = UIScreen.main.bounds.intersection(f).height > 120
+        if si != teclado { teclado = si }
+    }
+    @objc private func sinTeclado() { if teclado { teclado = false } }
+
+    /// Un aviso de la página (alert, confirm, prompt): se muestra, con cómo callarla cuando ya repite, o ya está callada.
+    private func dialogo(_ w: WKWebView, _ frame: WKFrameInfo, callada: () -> Void, mostrar: ((() -> Void)?) -> Void) {
+        guard let p = pestanas.first(where: { $0.web === w }) else { mostrar(nil); return }
+        switch p.dialogos.llega(frame.securityOrigin.host, ahora: Date().timeIntervalSince1970) {
+        case .callada: callada()
+        case .mostrar: mostrar(nil)
+        case .conCallar: mostrar { [weak p] in p?.dialogos.callar() }
+        }
     }
 
     /// La página entró: ya no hace falta lo guardado y se sabe si salió de un envío.
     private func entro(_ p: Pestana, _ w: WKWebView) {
         guard let u = w.url, u.absoluteString != "about:blank" else { return }
         p.envio.entra(); p.formulario.entra(); p.escribioEnMarco = false; p.fallo = false
+        marcar(p, nil)
+        if let d = p.intento { p.intento = nil; fallas[d] = nil }
         if p.dormida != nil { objectWillChange.send(); p.dormida = nil; if w === web { direccion = direccionDe(w) } }
         if p.sesionPorDevolver != nil { p.sesionPorDevolver = nil; ponerScripts(w, navegar: true) }
         if let a = p.arranque { p.arranque?.entro = Date().timeIntervalSince(a.t) }
@@ -412,14 +540,13 @@ final class Navegador: NSObject, ObservableObject {
         DispatchQueue.main.async { [weak self, weak w] in
             guard let self, let w, !w.isLoading, let p = self.pestanas.first(where: { $0.web === w }) else { return }
             p.envio.descarta(); p.formulario.descarta(); p.arranque = nil
-            guard p.dormida != nil else { Bloqueo.shared.aplicar(en: w, hacia: w.url?.host); return }
+            guard p.vacia else { Bloqueo.shared.aplicar(en: w, hacia: w.url?.host); return }
             p.fallo = true
-            guard w === self.web else { p.web = nil; self.soltar(w); return }
+            let m = SalidaReglas.motivo(dominio: e.domain, codigo: e.code)
+            if m == .sinInternet, let d = p.intento { p.intento = nil; self.fallas = SalidaReglas.resta(self.fallas, d) }
+            if p.motivo == nil || p.motivo == .tarda { self.marcar(p, m) }   // si ya se sabe por qué, ese motivo manda
+            guard w === self.web else { if p.dormida != nil { p.web = nil; self.soltar(w) }; return }
             self.direccion = self.direccionDe(w)
-            guard DormirReglas.ofrecerOtraVez(dominio: e.domain, codigo: e.code) else { return }
-            Avisos.confirmar("No se pudo abrir esta pestaña. Puede ser el internet. No se perdió: ¿la abro otra vez?") { [weak self] si in
-                if si, let self, p.web === self.web { self.recargar() }
-            }
         }
     }
 
@@ -597,7 +724,11 @@ final class Navegador: NSObject, ObservableObject {
     /// El botón Navegador del inicio: vuelve a la pestaña donde quedaste; sin ninguna, abre una con Google.
     func abrirNavegador() {
         let ultima = ultimaDeNavegar.flatMap { id in pestanas.firstIndex { $0.id == id } }
-        if let i = PestanasReglas.paraNavegar(pestanas.dropFirst().map { $0.url }, ultima: ultima) { irA(i) } else { nuevaPestana() }
+        switch SalidaReglas.alNavegador(pestanas.dropFirst().map { $0.url }, motivos: pestanas.dropFirst().map { $0.motivo }, ultima: ultima) {
+        case .ir(let i): if i == actual { desencoger() } else { irA(i) }
+        case .lista(let i): avisada = pestanas[i].id; mostrarPestanas()
+        case .nueva: nuevaPestana()
+        }
     }
 
     /// Una página guardada que la persona tocó en Tus mundos: en su pestaña si sigue abierta, o en una nueva.
@@ -631,7 +762,9 @@ final class Navegador: NSObject, ObservableObject {
     private func cargarAqui(_ u: URL) {
         if let p = pestanas.first(where: { $0.web === web }), p.dormida != nil {
             p.dormida = Pestana.Dormida(url: u, titulo: "", estado: nil, agente: nil, sesion: nil)
-            p.fallo = false
+            p.fallo = false; p.intento = nil
+            fallas[p.url] = nil
+            marcar(p, nil); vigilarCarga(p)
             if p.sesionPorDevolver != nil { p.sesionPorDevolver = nil; ponerScripts(web, navegar: true) }
             direccion = u.absoluteString
         }
@@ -642,6 +775,7 @@ final class Navegador: NSObject, ObservableObject {
     func guardarPestanas() {
         let urls = pestanas.dropFirst().map { $0.url }.filter { NavegadorReglas.seGuarda($0) }
         UserDefaults.standard.set(Array(urls.prefix(NavegadorReglas.pestanasTope)), forKey: Navegador.clavePestanas)
+        fallas = SalidaReglas.soloAbiertas(fallas, Array(urls))
     }
 
     static let posiciones = ["tl", "tc", "tr", "ml", "mr", "bl", "bc", "br"]
@@ -774,9 +908,13 @@ final class Navegador: NSObject, ObservableObject {
     /// Ya no decide la barra: toda página de Spacio AM va sin barra (PantallaPropiaReglas), esté o no en esta lista.
     static let pantallasCompletas = ["/alma/inicio.html", "/health/", "/health/index.html"]
     var enInicio: Bool {
+        guard actual == 0 else { return false }   // en una pestaña de navegar nunca: una vacía o Health se quedaban sin salida
         guard let u = URL(string: direccion) else { return true }
         return u.host?.lowercased() == Navegador.inicio.host && Navegador.pantallasCompletas.contains { NavegadorReglas.mismaRuta($0, u.path) }
     }
+
+    /// El inicio de verdad (Health cuenta en enInicio, pero también necesita cómo volver).
+    var esElInicio: Bool { SalidaReglas.esElInicio(direccion: direccion, deAlma: actual == 0) }
 
     /// Lo que se escribe en la barra: una dirección o una búsqueda en Google. `persona`: lo escribió ella y le dio a ir. Todo lo
     /// demás (las manos, la Macro, la voz, un enlace alma://) no lo dice, y entonces la página no entra en sus mundos (MundoReglas).
@@ -820,7 +958,21 @@ final class Navegador: NSObject, ObservableObject {
     func irAlInicio() {
         irA(0)
         if inicioVivo != nil { volverAlInicio(); return }
-        if !enInicio { web.load(URLRequest(url: Navegador.inicio)) }
+        if !(web.url.map(Navegador.esInicio) ?? false) { cargarInicio() }   // también desde Health, o si no llegó a cargar
+    }
+    private func cargarInicio() {
+        let p = pestanas[0]
+        // Una página trabada tampoco deja entrar a la siguiente en su misma vista: se cambia la vista.
+        if trabada, web === p.web {
+            let vieja = web, nueva = WKWebView(frame: .zero, configuration: Navegador.configuracion())
+            preparar(nueva); nueva.customUserAgent = vieja.customUserAgent
+            objectWillChange.send()
+            p.web = nueva; web = nueva; p.pedida = Navegador.inicio
+            atar(); soltar(vieja)
+        }
+        if p.pedida != nil { p.pedida = Navegador.inicio; vigilarCarga(p) }
+        marcar(p, nil)
+        web.load(URLRequest(url: Navegador.inicio))
     }
 
     // MARK: - El inicio vivo (InicioVivoReglas; Hub Decisión 138)
@@ -840,7 +992,7 @@ final class Navegador: NSObject, ObservableObject {
         guard inicioVivo != nil else { return }
         if InicioVivoReglas.volverDestapa(estacionadoHace: estacionadoHace) { revelarInicio(); return }
         soltarInicio()
-        web.load(URLRequest(url: Navegador.inicio))
+        cargarInicio()
     }
 
     private static var memoriaGB: Double { Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824 }
@@ -870,6 +1022,7 @@ final class Navegador: NSObject, ObservableObject {
         vivo.evaluateJavaScript(InicioVivoReglas.jsEstacionado)
         objectWillChange.send()
         inicioVivo = vivo; estacionadoEn = Date(); pestanas[0].web = capa; web = capa
+        pestanas[0].pedida = u; pestanas[0].motivo = nil; vigilarCarga(pestanas[0])
         atar()
         capa.load(q)
     }
@@ -910,6 +1063,7 @@ final class Navegador: NSObject, ObservableObject {
         let habiaPortal = cargaTapada
         objectWillChange.send()
         inicioVivo = nil; pestanas[0].web = vivo; web = vivo
+        pestanas[0].pedida = nil; pestanas[0].motivo = nil
         previaDice(.seFue)
         if cargaTapada { cargaTapada = false; Portal.shared.descubrir(hacia: puntoRoca?()) }
         atar(); revisarRoca()
@@ -1379,6 +1533,9 @@ extension Navegador: WKNavigationDelegate {
         if navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url, Navegador.esInicio(u),
            pestanas.dropFirst().contains(where: { $0.web === webView }) {
             decisionHandler(.cancel, preferences)
+            if let p = pestanas.dropFirst().first(where: { $0.web === webView }), SalidaReglas.rebota(vacia: p.vacia, tocado: navigationAction.navigationType == .linkActivated) {
+                p.fallo = true; marcar(p, .alInicio); return
+            }
             if webView === web { inicioEnAlma(u) }
             return
         }
@@ -1387,12 +1544,19 @@ extension Navegador: WKNavigationDelegate {
         if navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url,
            pestanas.dropFirst().contains(where: { $0.web === webView }),
            let j = SitioSeguroReglas.preguntar(u.absoluteString, permitidos: sitiosPermitidos) {
-            pestanas.first { $0.web === webView }?.fallo = true   // si estaba despertando, no insiste: espera la respuesta
+            if let p = pestanas.first(where: { $0.web === webView }) {
+                p.fallo = true   // si estaba despertando, no insiste: espera la respuesta
+                if p.vacia { marcar(p, .noSegura) }
+            }
             decisionHandler(.cancel, preferences)
             preguntarSitio(j, u, webView)
             return
         }
         Navegador.decidir(navigationAction) { [weak self] pol in
+            // Una pestaña que todavía no abrió y termina en un archivo o en otra app: no queda en blanco sin decirlo.
+            if pol == .cancel, navigationAction.targetFrame?.isMainFrame ?? true, let p = self?.pestanas.first(where: { $0.web === webView }), p.vacia {
+                p.fallo = true; self?.marcar(p, .noEsPagina)
+            }
             let seguir: () -> Void = { [weak self] in
                 if pol != .cancel, navigationAction.targetFrame?.isMainFrame == true { self?.alSalirHacia(navigationAction, webView) }
                 if pol != .cancel, webView === self?.web, navigationAction.targetFrame?.isMainFrame ?? true, let u = navigationAction.request.url, self?.taparCarga(hacia: u) == true {
@@ -1464,6 +1628,7 @@ extension Navegador: WKNavigationDelegate {
         weak var vc: UIViewController?
         let vista = PaginaNoSeguraVista(juicio: j, volver: { vc?.dismiss(animated: true) }, entrar: { [weak self, weak webView] in
             self?.sitiosPermitidos.insert(j.sitio)
+            if let self, let p = self.pestanas.first(where: { $0.web === webView }) { self.marcar(p, nil); self.vigilarCarga(p) }
             vc?.dismiss(animated: true) { webView?.load(URLRequest(url: u)) }
         })
         let h = UIHostingController(rootView: vista)
@@ -1542,6 +1707,8 @@ extension Navegador: WKNavigationDelegate {
         if webView === web { esperarPinta(webView) }
         if webView === web { VideoCompleto.shared.pagina(webView) }
         if let p = pestanas.dropFirst().first(where: { $0.web === webView }) { entro(p, webView) }
+        if webView === pestanas[0].web { pestanas[0].pedida = nil; marcar(pestanas[0], nil) }
+        if webView === web { vigilarCasita() }
         // El encargo (una notificación tocada) entra en cuanto la página existe, sin esperar a que termine de cargar; la
         // página lo corre una vez, y en didFinish solo vuelve a correr si entretanto cambió de documento.
         if webView === web, jsTemprano, let js = jsInicio, let u = webView.url, Navegador.esInicio(u) { correrEnInicio(js) }
@@ -1556,12 +1723,22 @@ extension Navegador: WKNavigationDelegate {
                                         vivas: pestanas.filter { $0.web != nil }.count, dormidas: pestanas.filter { $0.web == nil }.count)
             Navegador.registro.info("\(m, privacy: .public)")
         }
-        if let p = pestanas.dropFirst().first(where: { $0.web === webView }) { ordenar(p, webView) }
+        if let p = pestanas.dropFirst().first(where: { $0.web === webView }) { ordenar(p, webView); siguioBien(p) }
         guard webView === web else { return }   // una pestaña de atrás terminó de cargar: nada que mover en pantalla
-        terminarTirar(); destapar(); revisarRoca(); revisarBorde(); aprenderTono(webView)
+        terminarTirar(); destapar(); revisarRoca(); revisarBorde(); aprenderTono(webView); vigilarCasita()
         if actual > 0, !VideoCompleto.shared.mirada { comprobar { _ in } }
         Bloqueo.shared.visitada(webView.url)   // para «Medir» en Ajustes (solo el inicio del sitio, fuera de los de trabajo)
         if let js = jsInicio, enInicio { jsInicio = nil; correrEnInicio(js) }
+    }
+
+    /// Cargó y sigue viva un rato después: sus fallas de antes ya no cuentan.
+    private func siguioBien(_ p: Pestana) {
+        let u = p.url
+        guard fallas[u] != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self, weak p] in
+            guard let self, let p, p.web != nil, p.motivo == nil, p.dormida == nil, p.url == u else { return }
+            self.fallas[u] = nil
+        }
     }
 
     /// Corre `js` en el inicio: ya, si está abierto y cargado; si no, va al inicio y corre al terminar de cargar.
@@ -1598,6 +1775,16 @@ extension Navegador: WKNavigationDelegate {
         let antes = d.string(forKey: "proceso_muerto_url").map { ProcesoMuertoReglas.Muerte(url: $0, t: d.double(forKey: "proceso_muerto_t")) }
         let r = ProcesoMuertoReglas.decidir(murio: webView.url, antes: antes, ahora: Date().timeIntervalSince1970)
         if let g = r.guardar { d.set(g.url, forKey: "proceso_muerto_url"); d.set(g.t, forKey: "proceso_muerto_t") }
+        // En una pestaña de navegar nunca se va a la vista liviana (es el inicio): la primera vez se vuelve a abrir aquí; la
+        // segunda seguida, se queda y lo dice (SalidaReglas).
+        if let p = pestanas.dropFirst().first(where: { $0.web === webView }) {
+            if case .cargar = r.que { caida(p, webView); return }
+            if p.dormida == nil, let u = webView.url {
+                p.dormida = Pestana.Dormida(url: u, titulo: webView.title ?? "", estado: nil, agente: webView.customUserAgent, sesion: nil)
+            }
+            fallas = SalidaReglas.suma(fallas, p.url)
+            vigilarCarga(p)
+        }
         switch r.que {
         case .recargar:
             d.set("La página se cerró sola (iOS) y se volvió a abrir", forKey: "voz_ultimo_error")
@@ -1672,15 +1859,15 @@ extension Navegador: WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
-        Avisos.alerta(message, completionHandler)
+        dialogo(webView, frame, callada: completionHandler) { Avisos.alerta(message, completionHandler, callar: $0) }
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
-        Avisos.confirmar(message, completionHandler)
+        dialogo(webView, frame, callada: { completionHandler(false) }) { Avisos.confirmar(message, completionHandler, callar: $0) }
     }
 
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
-        Avisos.preguntar(prompt, defaultText, completionHandler)
+        dialogo(webView, frame, callada: { completionHandler(nil) }) { Avisos.preguntar(prompt, defaultText, completionHandler, callar: $0) }
     }
 }
 
