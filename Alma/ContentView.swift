@@ -565,8 +565,8 @@ struct ContentView: View {
     private var ocupado: Bool {
         enOtraCosa || nav.encogida || nav.verPestanas || NavegadorVoz.shared.fase != .quieta || SesionesAgentes.shared.prestamo != nil
     }
-    /// La página pide una llave de acceso que aquí no funciona (LlaveAcceso).
-    private var avisoLlave: Bool { !nav.enInicio && !macro.aLaVista && llaveAcceso.texto(nav.web, nav.direccion) != nil }
+    /// La página pide una llave de acceso que aquí no funciona (LlaveAcceso). Si la página no abrió, manda ese aviso (NoAbrioAqui).
+    private var avisoLlave: Bool { !nav.enInicio && nav.noAbrio == nil && !macro.aLaVista && llaveAcceso.texto(nav.web, nav.direccion) != nil }
     private var enOtraCosa: Bool {
         nav.privada != nil || avisoLlave || textoActivo || macro.aLaVista || pregunta.abierta || !tarjeta.datos.isEmpty || islaEscucha || mejora.estado != .apagada
     }
