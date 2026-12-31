@@ -58,6 +58,9 @@ enum MandoPreparar {
         guard await usarSiEstan() else { throw Fallo(texto: "No pude guardar las piezas de apoyo. Revisa que haya espacio.") }
     }
 
+    /// Para el Diagnóstico: en qué quedó, qué falta (1 pantalla · 2 toques · 4 teclas · 8 giro) y el número del error.
+    static var detalle: String { " · piezas \(alma_preparar_estado()) · falta \(alma_preparar_faltan()) · error \(alma_preparar_error())" }
+
     /// Qué pasó la última vez que la conexión quiso instalarlas (los números son los de alma_preparar.rs). nil = nada que decir.
     static var fallo: String? {
         switch alma_preparar_estado() {
@@ -66,6 +69,8 @@ enum MandoPreparar {
         case -3: "Apple no firmó las piezas de apoyo para este iPhone. Reintenta en un rato; si sigue, tu versión de iOS pide unas más nuevas."
         case -4: "El iPhone no aceptó las piezas de apoyo. Reinícialo y reintenta; si sigue, tu versión de iOS pide unas más nuevas."
         case -5: "Se cortó la conexión mientras preparaba el iPhone. Reintenta."
+        case -6: "Las piezas quedaron instaladas, pero el iPhone todavía no deja ver o tocar. Reinícialo, abre Alma y toca Conectar."
+        case -7: "Este iPhone no dejó abrir la puerta para instalar las piezas. Manda una captura del Diagnóstico."
         default: nil
         }
     }

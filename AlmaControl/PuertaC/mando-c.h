@@ -9,3 +9,5 @@ bool skydive_launch_available(void);
 
 bool alma_preparar_carpeta(const char *ruta);
 int32_t alma_preparar_estado(void);
+int32_t alma_preparar_faltan(void);
+int32_t alma_preparar_error(void);

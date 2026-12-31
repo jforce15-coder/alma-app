@@ -90,7 +90,7 @@ import UserNotifications
             default: nil
             }
             var codigo = [String(describing: cual), MandoManos.error].filter { !$0.isEmpty }.joined(separator: " · ")
-            if cual == .prepareServices, alma_preparar_estado() != 0 { codigo += " · piezas \(alma_preparar_estado())" }
+            if cual == .prepareServices { codigo += MandoPreparar.detalle }
             diagnostico.recibe(.falla(en: en), codigo: codigo)
             return
         }

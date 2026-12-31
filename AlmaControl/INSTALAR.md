@@ -3,7 +3,8 @@
 Es una función dentro de Alma, apagada de fábrica. Hacen falta un iPhone con **iOS 27** y la **versión especial** de Alma (`project-mando.yml`),
 que llega por **TestFlight** encima de la de siempre, sin borrarla. La Alma de siempre no la trae y no cambia.
 
-> **Nadie la ha probado en un iPhone de verdad.** Lo que falta comprobar está marcado con **(sin comprobar)**.
+> **Probada en un iPhone de verdad (iOS 27.0.1, 1-ene-2027) hasta el Modo de desarrollador:** la conexión y el vínculo funcionan. Lo que falta
+> comprobar está marcado con **(sin comprobar)**.
 
 ## De dónde sale la versión
 
@@ -37,7 +38,7 @@ que llega por **TestFlight** encima de la de siempre, sin borrarla. La Alma de s
 1. En TestFlight › Alma, apaga **Actualizaciones automáticas** y toca **Actualizar**. En Safari, `alma://control` abre «Alma usa tu iPhone» con su número.
 2. Toca **Encender** y después **Conectar**. Acepta la VPN de Alma y la red local. Es un camino dentro del teléfono, no sale a internet.
 3. Toca **Vincular**. Salen seis números: apréndetelos y, sin cerrar Alma, ve a Ajustes › Privacidad y seguridad › **Modo de desarrollador** (al final).
-   Toca **Alma** y escríbelos. **(Sin comprobar: Apple dice que ese ajuste sale al empezar el vínculo.)**
+   Toca **Alma** y escríbelos.
 4. Ahí mismo prende el **Modo de desarrollador**. El iPhone se reinicia; al volver, confirma y pon tu clave.
 5. Abre Alma, toca **Conectar** y, si lo pide, **Preparar este iPhone** (20 MB, con Wi-Fi). **(Sin comprobar en un iPhone.)**
 6. Cuando diga **Conectado**, prueba: `abre Reloj` · `abre Reloj, toca Alarmas, baja y vuelve al inicio`.
@@ -53,7 +54,7 @@ Manda una captura de **Diagnóstico**, en esa misma pantalla: dice en qué paso 
 | Camino dentro del iPhone | No se aceptó la VPN, o hay otra prendida |
 | Vínculo | Se acabó el tiempo o el código no coincidió: vincula otra vez |
 | Modo de desarrollador | Está apagado. Si no aparece en Ajustes: ciérralo y ábrelo con el código a la vista en Alma |
-| Piezas de Apple | Tu versión de iOS puede pedir unas más nuevas: se cambian en `MandoPreparar.swift` |
+| Piezas de Apple | El Código dice en qué quedó (`piezas`), qué falta (`falta`: 1 pantalla · 2 toques · 4 teclas · 8 giro) y el error; los números están en `alma_preparar.rs`. Si iOS pide unas más nuevas, se cambian en `MandoPreparar.swift` |
 | Pantalla y toques | Bloquea el giro, deja el iPhone derecho y reintenta |
 
 ## Para quitarla
