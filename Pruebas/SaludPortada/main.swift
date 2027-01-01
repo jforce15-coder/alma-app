@@ -1,4 +1,4 @@
-// Pruebas de la portada de Health (Alma/Health/SaludPortadaReglas.swift): qué datos van junto a la silueta, en qué orden, cómo
+// Pruebas de la portada de Health (Alma/Health/SaludPortadaReglas.swift): los signos junto a la silueta, en qué orden, cómo
 // se leen y si caben al lado o van abajo. Corren solas, sin iOS:
 //   swiftc Alma/Health/SaludPortadaReglas.swift Pruebas/SaludPortada/main.swift -o /tmp/salud-portada && /tmp/salud-portada
 // Las corre el robot en cada PR (testflight.yml, «Probar la portada de Health»). Los números de aquí son de ejemplo, de nadie.
@@ -10,33 +10,19 @@ func vale(_ c: Bool, _ q: String) { print((c ? "✓ " : "✗ ") + q); if !c { fa
 let S = SaludPortadaReglas.self
 typealias D = SaludPortadaReglas.Dato
 
-// Qué datos salen y en qué orden
+// Qué datos salen y en qué orden: los seis, siempre, cada uno en su lugar (Juan, 31-dic-2026).
 let todo: [D: Double] = [.ritmo: 62, .oxigeno: 98, .sueno: 425, .pasos: 8432, .hrv: 45, .temperatura: 36.5]
-vale(S.cuantos == 3, "pocos: como mucho tres")
-vale(S.datos(todo).map(\.dato) == [.ritmo, .oxigeno, .sueno], "con todo, salen pulso, oxígeno y sueño, en ese orden")
-vale(S.datos([:]).isEmpty, "sin datos no sale ninguno: nada se inventa")
-vale(S.datos([.sueno: 425, .pasos: 8432]).map(\.dato) == [.sueno, .pasos], "si faltan, salen solo los que hay")
-vale(S.datos([.oxigeno: 98, .pasos: 8432, .hrv: 45, .temperatura: 36.5]).map(\.dato) == [.oxigeno, .pasos, .hrv], "el lugar del que falta lo toma el siguiente")
-vale(S.datos([.temperatura: 36.5]).map(\.dato) == [.temperatura], "con un solo dato, sale ese")
+vale(S.cuantos == 6 && S.datos({ $0 }).count == S.cuantos, "siempre los seis")
+vale(S.datos({ $0 }) == [.ritmo, .oxigeno, .sueno, .pasos, .hrv, .temperatura], "primero pulso, oxígeno y sueño; después pasos, variabilidad y temperatura")
 vale(Set(S.orden) == Set(D.allCases) && S.orden.count == D.allCases.count, "todos los datos tienen su lugar en el orden, una sola vez")
-vale(Array(S.orden.prefix(3)) == [.ritmo, .oxigeno, .sueno], "primero pulso, oxígeno y sueño")
-var nuncaMas = true, sinRepetir = true
-for bits in 0..<(1 << D.allCases.count) {
-    var hay: [D: Double] = [:]
-    for (i, d) in D.allCases.enumerated() where bits & (1 << i) != 0 { hay[d] = todo[d] }
-    let r = S.datos(hay)
-    if r.count != min(S.cuantos, hay.count) { nuncaMas = false }
-    if Set(r.map(\.id)).count != r.count || !r.allSatisfy({ hay[$0.dato] != nil }) { sinRepetir = false }
-}
-vale(nuncaMas, "con cualquier mezcla de datos salen los que hay, hasta tres")
-vale(sinRepetir, "ninguno se repite ni sale uno que no hay")
+vale(S.filas(S.orden).map(\.count) == [3, 3] && S.filas(S.orden).flatMap { $0 } == S.orden, "van en dos filas de tres, sin perder ninguno")
+vale(S.filas([Int]()).isEmpty && S.filas([1, 2, 3, 4]).map(\.count) == [3, 1], "las filas aguantan cualquier cantidad")
 
 // Nunca un cero ni un dato roto
 let rotos: [Double] = [0, -1, -72, 0.2, .nan, .infinity, -.infinity, 1e12]
 let sinCeros = D.allCases.allSatisfy { d in rotos.allSatisfy { v in S.cifra(d, v) == nil || (d == .temperatura && v == 0.2) || (d == .sueno && v == 0.2) } }
 vale(sinCeros, "un dato en cero, negativo o roto no sale")
 vale(S.cifra(.sueno, 0.2) == nil && S.cifra(.ritmo, 0.4) == nil && S.cifra(.pasos, 0.49) == nil && S.cifra(.temperatura, 0.04) == nil, "lo que al redondear queda en cero tampoco sale")
-vale(S.datos([.ritmo: 0, .oxigeno: .nan, .sueno: 425]).map(\.dato) == [.sueno], "un cero no ocupa lugar: sale el que sí tiene dato")
 var ningunCero = true
 for d in D.allCases {
     for v in stride(from: 0.0, through: 3.0, by: 0.01) {

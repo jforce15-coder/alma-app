@@ -2,9 +2,9 @@ import Foundation
 
 /// La portada de Health es el 3D (Juan, 29-dic-2026: «la página principal de Health ya no va a ser la que teníamos antes.
 /// Sino que va a ser el 3D», «Lo que tenemos actualmente va a permanecer, pero como opciones secundarias»): el cubo a pantalla
-/// completa con la silueta, como mucho tres datos junto a ella y «Ver más datos», que abre la página de antes. Aquí va la
+/// completa con la silueta, los signos vitales junto a ella y «Ver más datos», que abre la página de antes. Aquí va la
 /// cuenta, sin pantalla: qué datos se ven, en qué orden, cómo se leen (y cómo los dice VoiceOver) y si caben al lado de la
-/// silueta o van abajo. Prueba: Pruebas/SaludPortada.
+/// silueta o van abajo. Qué lectura vale, su hora y qué decir cuando falta: SignosVitalesReglas. Prueba: Pruebas/SaludPortada.
 enum SaludPortadaReglas {
     /// Los datos que puede mostrar la portada. Se llaman igual que la medida que abre cada uno (Medida, en SaludVista.swift).
     enum Dato: String, CaseIterable { case ritmo, oxigeno, sueno, pasos, hrv, temperatura }
@@ -15,16 +15,15 @@ enum SaludPortadaReglas {
         var id: String { dato.rawValue }
     }
 
-    /// Pocos, grandes y legibles: como mucho tres.
-    static let cuantos = 3
-    /// El orden: primero pulso, oxígeno y sueño; si alguno falta, su lugar lo toma el siguiente que sí haya.
+    /// Los seis, siempre (Juan, 31-dic-2026: «Los signos vitales y todo esto todavía no está presente»). Antes eran como mucho
+    /// tres y el que faltaba no salía: sin datos, la portada no enseñaba ninguno ni decía por qué.
+    static let cuantos = 6, porFila = 3
     static let orden: [Dato] = [.ritmo, .oxigeno, .sueno, .pasos, .hrv, .temperatura]
 
-    /// Los datos de la portada, de lo que hay ahora (el sueño en minutos). Lo que no hay, o vale cero, o viene roto, no sale:
-    /// nunca se inventa una cifra ni se muestra un cero.
-    static func datos(_ hay: [Dato: Double]) -> [Cifra] {
-        Array(orden.compactMap { d in hay[d].flatMap { cifra(d, $0) } }.prefix(cuantos))
-    }
+    /// Un lugar por dato, en su orden: ninguno se quita ni se corre porque otro falte.
+    static func datos<T>(_ cada: (Dato) -> T) -> [T] { orden.map(cada) }
+    /// Los seis en filas de tres: abajo, una sobre otra; acostado, una columna a cada lado de la silueta.
+    static func filas<T>(_ t: [T]) -> [[T]] { stride(from: 0, to: t.count, by: porFila).map { Array(t[$0..<min($0 + porFila, t.count)]) } }
 
     /// Un dato con su cifra, o nil si no hay nada que mostrar.
     static func cifra(_ d: Dato, _ v: Double) -> Cifra? {
@@ -71,13 +70,13 @@ enum SaludPortadaReglas {
     /// La columna de datos al lado de la silueta: su ancho y el aire que lleva a cada lado (pt).
     static let columna = 150.0, margen = 24.0
     /// El alto de cada dato, el hueco entre dos, y lo que la portada ocupa arriba (la firma) y abajo (pt).
-    static let altoDato = 92.0, hueco = 10.0, firma = 56.0, pie = 16.0
+    static let altoDato = 84.0, hueco = 10.0, firma = 56.0, pie = 16.0
 
-    /// Los datos van al lado de la silueta solo si ahí caben sin tocarla ni cortarse: a ese lado queda sitio para la columna
+    /// Los datos van a los lados de la silueta (una columna en cada uno) solo si ahí caben sin tocarla ni cortarse: queda sitio para la columna
     /// (quitando la orilla que el teléfono se guarda a los lados, arriba y abajo: la cámara, las esquinas, la barra) y la
     /// columna entera cabe a lo alto, debajo de la firma. Si no, van abajo, en fila, sobre la neblina. Así sirve en iPhone y
     /// iPad, de pie y acostado, y en una ventana partida. `ancho` y `alto` son los de la pantalla entera (los del cubo).
-    static func alLado(ancho: Double, alto: Double, orilla: Double, arriba: Double = 0, abajo: Double = 0, cuantos n: Int) -> Bool {
+    static func alLado(ancho: Double, alto: Double, orilla: Double, arriba: Double = 0, abajo: Double = 0, cuantos n: Int = porFila) -> Bool {
         guard ancho.isFinite, alto.isFinite, orilla.isFinite, arriba.isFinite, abajo.isFinite, ancho > 0, alto > 0, n > 0 else { return false }
         let libre = (ancho - alto * silueta) / 2 - max(0, orilla)
         return libre >= columna + margen && altoColumna(n) <= alto - max(0, arriba) - firma - max(pie, abajo)
@@ -85,7 +84,7 @@ enum SaludPortadaReglas {
 
     /// Lo que mide la columna con `n` datos, uno debajo del otro.
     static func altoColumna(_ n: Int) -> Double {
-        let k = Double(min(cuantos, max(0, n)))
+        let k = Double(min(porFila, max(0, n)))
         return k * altoDato + max(0, k - 1) * hueco
     }
 }

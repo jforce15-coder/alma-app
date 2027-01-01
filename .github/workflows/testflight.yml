@@ -3554,7 +3554,7 @@ jobs:
 
       # La portada de Health es el 3D (Juan, 29-dic-2026: «la página principal de Health ya no va a ser la que teníamos antes.
       # Sino que va a ser el 3D», «Lo que tenemos actualmente va a permanecer, pero como opciones secundarias»): el cubo a
-      # pantalla completa, como mucho tres datos junto a la silueta (los que hay; nunca un cero) y «Ver más datos», que abre la
+      # pantalla completa, los signos vitales junto a la silueta (paso de abajo; nunca un cero) y «Ver más datos», que abre la
       # página de antes, completa. Las cuentas (qué datos, en qué orden, si van al lado o abajo): SaludPortadaReglas.
       - name: Probar la portada de Health
         if: env.SUBIR != 'true'
@@ -3564,7 +3564,7 @@ jobs:
           PORTADA=$(limpio "$P" | awk '/^struct SaludVista: View/{d=1} d{print} d&&/^[}]/{exit}'); LM=$(limpio "$M")
           [ -n "$PORTADA" ] || { echo "::error file=$P::La portada de Health es «struct SaludVista: View», en $P."; exit 1; }
           # La portada es el cubo a pantalla completa, y sus datos y su lugar salen de las reglas (no se arman a mano).
-          for q in 'EscaneoAvatar()' '.ignoresSafeArea()' '.pausa(masDatos)' 'SaludPortadaReglas.datos(' 'SaludPortadaReglas.alLado(' 'accessibilityLabel(c.voz)'; do
+          for q in 'EscaneoAvatar()' '.ignoresSafeArea()' '.pausa(masDatos)' 'SaludPortadaReglas.filas(' 'SaludPortadaReglas.alLado(' 'accessibilityLabel(c.voz)'; do
             grep -qF -- "$q" <<< "$PORTADA" || { echo "::error file=$P::Falta «$q»: la portada de Health es el cubo 3D a pantalla completa (EscaneoAvatar), que se detiene mientras Más datos lo tapa, con los datos de SaludPortadaReglas (cuáles, en qué orden, al lado o abajo) y su frase para VoiceOver."; exit 1; }
           done
           # La portada no baja: un dedo de lado gira la silueta y no pelea con ninguna página.
@@ -3598,6 +3598,29 @@ jobs:
           [ "$(grep -E '^import ' Alma/Health/SaludPortadaReglas.swift | tr '\n' ' ')" = "import Foundation " ] || { echo "::error file=Alma/Health/SaludPortadaReglas.swift::Las reglas de la portada solo importan Foundation."; exit 1; }
           xcrun swiftc Alma/Health/SaludPortadaReglas.swift Pruebas/SaludPortada/main.swift -o /tmp/salud-portada && /tmp/salud-portada
           xcrun swiftc Alma/RocaTokens.swift Alma/RocaPulso.swift Alma/Health/EscaneoReglas.swift Alma/Health/SaludPortadaReglas.swift Pruebas/SaludCubo/main.swift -o /tmp/salud-cubo && /tmp/salud-cubo
+
+      # Los signos vitales de la portada (Juan, 31-dic-2026: «Los signos vitales y todo esto todavía no está presente»): los seis,
+      # siempre, con su hora; si falta uno, su lugar lo dice y el toque lo resuelve. Son datos de salud: solo se leen y se enseñan.
+      - name: Probar los signos vitales
+        if: env.SUBIR != 'true'
+        run: |
+          P=Alma/Health/SaludVista.swift; M=Alma/Health/SignosVitalesModelo.swift; R=Alma/Health/SignosVitalesReglas.swift; V=Alma/Health/SignosVitalesVista.swift
+          limpio() { sed -E 's#(^|[[:space:]])//.*$##' "$1"; }
+          PORTADA=$(limpio "$P" | awk '/^struct SaludVista: View/{d=1} d{print} d&&/^[}]/{exit}')
+          for q in 'SaludPortadaReglas.filas(vitales.signos(m))' 'case .permiso: vitales.pedirPermiso' 'case .anillo: abrirConexion()' 'case .medir: vitales.medir(c.dato, m)' 'case .revisar: revisar = c.dato'; do
+            grep -qF -- "$q" <<< "$PORTADA" || { echo "::error file=$P::Falta «$q»: la portada enseña siempre los seis signos vitales, y el que falta se resuelve con un toque (permiso, anillo, medir o cómo revisarlo)."; exit 1; }
+          done
+          [ "$(grep -E '^import ' $R | tr '\n' ' ')" = "import Foundation " ] || { echo "::error file=$R::Las reglas de los signos vitales solo importan Foundation."; exit 1; }
+          for f in $M $R $V; do
+            if limpio "$f" | grep -nE 'URLSession|https?://|Puente|UserDefaults|FileManager|\.write\(|print\(|NSLog|os_log|Logger\(|UIPasteboard|ShareLink|requestAuthorization\(toShare: *[^n ]' | grep .; then
+              echo "::error file=$f::Los signos vitales solo se leen y se enseñan: sin red, sin guardarlos, sin registros y sin escribir en Apple Salud."; exit 1
+            fi
+          done
+          # Medir desde Health se queda en el teléfono: AnilloAlma.medir guarda la lectura y la manda al Hub.
+          if limpio "$M" | cat - <(limpio Alma/Health/SaludModelo.swift) | grep -nF 'AnilloAlma.shared.medir(' | grep .; then
+            echo "::error file=Alma/Health/SaludModelo.swift::Medir desde Health no pasa por AnilloAlma.medir: esa lectura se manda al Hub y esta se queda en el teléfono."; exit 1
+          fi
+          xcrun swiftc Alma/Health/SaludPortadaReglas.swift Alma/Health/SignosVitalesReglas.swift Pruebas/SignosVitales/main.swift -o /tmp/signos-vitales && /tmp/signos-vitales
 
       # El coach de Alma, «Flexibilidad guiada» (Juan, 29-dic-2026: «primero te sale un video del coach… luego tú lo haces… viéndote»,
       # «poner los palitos y los puntitos en las articulaciones e ir guiando a la persona»): la cámara de enfrente se mira solo en el
