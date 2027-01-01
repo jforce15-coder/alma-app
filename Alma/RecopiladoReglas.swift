@@ -71,6 +71,9 @@ enum RecopiladoReglas {
     /// Lo que dura el Recopilado: cada Moment entero, uno tras otro.
     static func duracion(_ elegidos: [Elegible]) -> Double { elegidos.reduce(0) { $0 + max(0, $1.toma.duracion) } }
 
+    /// Lo que dice «Tus Moments» debajo de su nombre.
+    static func cuenta(_ n: Int) -> String { n == 0 ? "AQUÍ QUEDAN TODOS" : (n == 1 ? "1 MOMENT" : "\(n) MOMENTS") + " · TOCA UNO PARA VERLO" }
+
     /// «Recopilado 03» (el mismo número que llevaría como rollo).
     static func nombre(numero: Int) -> String { C.nombre(numero, recopilado: true) }
 
@@ -84,6 +87,8 @@ enum RecopiladoReglas {
             // Un Moment sin color encima lo sigue diciendo (y su luz); la grabación base se queda en su rollo.
             t.neutro = $0.toma.neutro
             t.medida = $0.toma.medida
+            // Si ya está en Fotos, lo sigue recordando aunque se borre su rollo de origen.
+            t.enFotos = $0.toma.enFotos
             return t
         }
         return r

@@ -49,7 +49,9 @@ struct EdicionCamaraVista: View {
         .toolbarBackground(EstiloCamara.negro, for: .navigationBar)
         .toolbarColorScheme(.dark, for: .navigationBar)
         .task(id: rollo) { await rearmar() }
+        .onAppear { MomentsGuardado.shared.editar(true) }
         .onDisappear {
+            MomentsGuardado.shared.editar(false)
             rep.pause()
             if voz.grabando { Task { await voz.terminar() } }
         }
