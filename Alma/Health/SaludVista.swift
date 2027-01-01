@@ -168,13 +168,19 @@ struct SaludVista: View {
 
     /// Un signo junto a la silueta: grande y legible, sobre vidrio para que se lea con la neblina o el cuerpo detrás. Con cifra,
     /// abre su detalle; si falta, el toque lo resuelve.
-    private func dato(_ c: SignosVitalesReglas.Signo) -> some View {
-        Vidrio { if tapada { Text("Oculto").font(Tipo.sans(14)).foregroundStyle(Tinta.suave).frame(maxWidth: .infinity, maxHeight: .infinity) } else { SignoVitalDentro(s: c, latido: vitales.latido(m)) } }
-            .frame(height: CGFloat(SaludPortadaReglas.altoDato))
-            .boton { resuelve(c) }
-            .disabled(tapada || c.accion == .nada)
-            .accessibilityLabel(tapada ? "Signo oculto: Alma no está al frente o se graba la pantalla" : c.voz)
-            .accessibilityHint(tapada ? "" : pista(c.accion))
+    @ViewBuilder private func dato(_ c: SignosVitalesReglas.Signo) -> some View {
+        if tapada {
+            Vidrio { Text("Oculto").font(Tipo.sans(14)).foregroundStyle(Tinta.suave).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                .frame(height: CGFloat(SaludPortadaReglas.altoDato))
+                .accessibilityLabel("Signo oculto: Alma no está al frente o se graba la pantalla")
+        } else {
+            Vidrio { SignoVitalDentro(s: c, latido: vitales.latido(m)) }
+                .frame(height: CGFloat(SaludPortadaReglas.altoDato))
+                .boton { resuelve(c) }
+                .disabled(c.accion == .nada)
+                .accessibilityLabel(c.voz)
+                .accessibilityHint(pista(c.accion))
+        }
     }
     private func resuelve(_ c: SignosVitalesReglas.Signo) {
         switch c.accion {
