@@ -158,7 +158,11 @@ private struct ConexionVista: View {
             Text("¿Cuál es este iPhone?")
             ForEach(aparatos) { a in boton(a.name) { motor.conectar(aparato: a.id) } }
         case .connecting: espera("Buscando este iPhone (la primera vez tarda más)")
-        case .checkingReadiness: espera("Revisando la pantalla y los toques")
+        case .checkingReadiness:
+            if motor.preparado { espera("Revisando la pantalla y los toques") } else {
+                espera("Preparando este iPhone")
+                Text("Puede tardar unos minutos. Deja Alma abierta.").font(.subheadline).foregroundStyle(.secondary)
+            }
         case .ready:
             Label("Conectado", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             boton("Desconectar") { motor.desconectar() }

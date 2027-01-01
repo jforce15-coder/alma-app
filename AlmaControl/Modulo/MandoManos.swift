@@ -35,10 +35,16 @@ import MandoC
         }
     }
 
-    func conectar(aparato: String? = nil) { CellUseConnection.almaError = ""; conexion.connect(deviceID: aparato) }
-    func vincular() { CellUseConnection.almaError = ""; conexion.pair() }
+    func conectar(aparato: String? = nil) { Self.borrarError(); conexion.connect(deviceID: aparato) }
+    func vincular() { Self.borrarError(); conexion.pair() }
     /// El nombre del último error, para el diagnóstico (MandoDiagnostico). Sin datos: solo su nombre o su número.
     static var error: String { CellUseConnection.almaError }
+    private static func borrarError() { CellUseConnection.almaBorrarError() }
+    /// Las piezas de Apple ya están y se puede tocar: falta la foto.
+    var alPreparar: (() -> Void)? {
+        get { conexion.almaPreparado }
+        set { conexion.almaPreparado = newValue }
+    }
     func desconectar() async { await conexion.disconnect(); foto = nil }
 
     /// `sigue` se pregunta antes de cada parte del gesto: si alguien tocó «Parar», el dedo se levanta a la mitad.

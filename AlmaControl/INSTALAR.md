@@ -3,7 +3,8 @@
 Es una función dentro de Alma, apagada de fábrica. Hacen falta un iPhone con **iOS 27** y la **versión especial** de Alma (`project-mando.yml`),
 que llega por **TestFlight** encima de la de siempre, sin borrarla. La Alma de siempre no la trae y no cambia.
 
-> **Probada en un iPhone de verdad (iOS 27.0.1, 1-ene-2027) hasta el Modo de desarrollador:** la conexión y el vínculo funcionan. Lo que falta
+> **Probada en un iPhone de verdad (iOS 27.0.1, 1-ene-2027) hasta el Modo de desarrollador:** la conexión y el vínculo funcionan. Ese día la foto
+> de la pantalla no llegó: la conexión se cortaba a los 30 s, con las piezas de Apple a medio instalar. Ahora preparar tiene 7 min. Lo que falta
 > comprobar está marcado con **(sin comprobar)**.
 
 ## De dónde sale la versión
@@ -55,7 +56,7 @@ Manda una captura de **Diagnóstico**, en esa misma pantalla: dice en qué paso 
 | Vínculo | Se acabó el tiempo o el código no coincidió: vincula otra vez |
 | Modo de desarrollador | Está apagado. Si no aparece en Ajustes: ciérralo y ábrelo con el código a la vista en Alma |
 | Piezas de Apple | El Código dice en qué quedó (`piezas`), qué falta (`falta`: 1 pantalla · 2 toques · 4 teclas · 8 giro) y el error; los números están en `alma_preparar.rs`. Si iOS pide unas más nuevas, se cambian en `MandoPreparar.swift` |
-| Pantalla y toques | Bloquea el giro, deja el iPhone derecho y reintenta |
+| Pantalla y toques | El iPhone ya está preparado y no llegó la foto en 30 s. El Código dice el error de la conexión. Bloquea el giro, déjalo derecho y reintenta |
 
 ## Para quitarla
 

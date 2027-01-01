@@ -18,7 +18,7 @@ import UserNotifications
     }
 
     private(set) var estado: Estado = .quieta { didSet { avisar() } }
-    private(set) var conexion: PhoneConnectionState = .idle { didSet { if conexion != oldValue { anotar() } } }
+    private(set) var conexion: PhoneConnectionState = .idle { didSet { if conexion != oldValue { anotar(); despierta() } } }
     /// Dónde va o dónde se detuvo. Se guarda: prender el Modo de desarrollador reinicia el iPhone.
     private(set) var diagnostico = MandoMotor.guardado() {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(diagnostico), forKey: Self.claveDiagnostico) }
@@ -47,11 +47,15 @@ import UserNotifications
     @ObservationIgnored private var respuesta: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var corrida = UUID()
     @ObservationIgnored private var salio = false
+    /// En esta conexión, las piezas de Apple ya están puestas.
+    private(set) var preparado = false { didSet { if preparado, conexion == .checkingReadiness { diagnostico.recibe(.revisa) } } }
+    @ObservationIgnored private var laDesperte = false
 
     init() {
         do {
             let m = try MandoManos()
             m.alCambiar = { [weak self] e in self?.conexion = e }
+            m.alPreparar = { [weak self] in self?.preparado = true }
             manos = m
         } catch { falloAlArmar = "No pude preparar la conexión en este iPhone." }
         alVolver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -74,11 +78,11 @@ import UserNotifications
         let s: MandoDiagnostico.Senal
         switch conexion {
         case .idle, .stopping: return
-        case .startingTunnel: s = .abreCamino
+        case .startingTunnel: preparado = false; s = .abreCamino
         case .pairingRequired, .chooseDevice: s = .faltaVinculo
         case .pairing: s = .vincula
         case .connecting: s = .busca
-        case .checkingReadiness: s = .revisa
+        case .checkingReadiness: s = preparado ? .revisa : .prepara
         case .ready: s = .lista
         case .needsAction(let cual):
             let en: MandoDiagnostico.Paso? = switch cual {
@@ -90,11 +94,22 @@ import UserNotifications
             default: nil
             }
             var codigo = [String(describing: cual), MandoManos.error].filter { !$0.isEmpty }.joined(separator: " · ")
-            if cual == .prepareServices { codigo += MandoPreparar.detalle }
+            if en == .piezas || en == .pantalla || diagnostico.marca(.piezas) == .va { codigo += MandoPreparar.detalle }
             diagnostico.recibe(.falla(en: en), codigo: codigo)
             return
         }
         diagnostico.recibe(s)
+    }
+
+    /// Instalar las piezas tarda más que el bloqueo automático, y con el iPhone bloqueado se corta.
+    private func despierta() {
+        let app = UIApplication.shared
+        switch conexion {
+        case .startingTunnel, .connecting, .checkingReadiness:
+            if !app.isIdleTimerDisabled { laDesperte = true; app.isIdleTimerDisabled = true }
+        default:
+            if laDesperte { laDesperte = false; app.isIdleTimerDisabled = false }
+        }
     }
 
     func conectar(aparato: String? = nil) {

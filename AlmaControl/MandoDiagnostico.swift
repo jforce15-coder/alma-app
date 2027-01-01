@@ -20,7 +20,7 @@ struct MandoDiagnostico: Codable, Equatable {
         case falta = "Falta", va = "En eso", bien = "Listo", mal = "Se detuvo aquí"
     }
     enum Senal: Equatable {
-        case abreCamino, faltaVinculo, vincula, busca, revisa, lista, baja
+        case abreCamino, faltaVinculo, vincula, busca, prepara, revisa, lista, baja
         /// `en`: el paso que nombra el error; nil si no lo dice (entonces es el que iba).
         case falla(en: Paso?)
     }
@@ -41,9 +41,10 @@ struct MandoDiagnostico: Codable, Equatable {
         case .faltaVinculo: hasta(.vinculo, .falta)
         case .vincula: hasta(.vinculo, .va)
         case .busca: hasta(.modo, .va)
+        // La conexión se abre antes de instalar las piezas: todavía no están listas.
+        case .prepara, .baja: hasta(.piezas, .va)
         case .revisa: hasta(.pantalla, .va)
         case .lista: hasta(.pantalla, .bien)
-        case .baja: hasta(.piezas, .va)
         case .falla(let en?): hasta(en, .mal)
         case .falla(nil): marcas[Paso.allCases.first { marca($0) == .va } ?? sigue ?? .pantalla] = .mal
         }
